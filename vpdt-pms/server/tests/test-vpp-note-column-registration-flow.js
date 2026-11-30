@@ -230,7 +230,10 @@ async function main() {
     `alerts=${JSON.stringify(v1.alerts)} catalogItems=${JSON.stringify(v1.saved?.catalogItems)}`
   );
 
-  // ===================== 2 — bảng chọn mặt hàng lúc đăng ký (#vppRegItemsTableBody) phải hiện cột Ghi Chú =====
+  // ===================== 2 — bảng chọn mặt hàng lúc đăng ký: cột Ghi Chú ĐÃ dời XUỐNG CUỐI (sau Số
+  // Lượng) và là Ô NHẬP TỰ DO của người đăng ký (không còn ô text tĩnh) — 12/2026, theo yêu cầu người
+  // dùng kèm ảnh chụp: "cho cột ghi chú đứng cuối sau cột số lượng và đảm bảo người đăng ký vpp phải ghi
+  // được vào đây khi đk vpp giống cột số lượng" =====
   await loginAs(page, employeeUser);
   const periodId = v1.saved.id;
   const v2 = await page.evaluate(async (periodId) => {
@@ -238,23 +241,43 @@ async function main() {
     setVppSubTab('REGISTER');
     document.getElementById('vppRegPeriodSelect').value = String(periodId);
     await onVppRegPeriodChange();
+    const theadThs = [...document.querySelectorAll('#vppRegItemsWrap thead th')].map(th => th.textContent.trim());
     const rows = [...document.querySelectorAll('#vppRegItemsTableBody tr')];
-    const cellTexts = rows.map(tr => [...tr.querySelectorAll('td')].map(td => td.textContent.trim()));
-    // Cột Ghi Chú là ô td THỨ 7 (index 6) theo đúng thứ tự thead: Mã/Tên/Xuất Xứ/ĐVT/Quy Cách/Đơn Giá/Ghi Chú (input SL nằm trong <td> riêng, không phải <td> text)
-    return { rowCount: rows.length, noteCol: cellTexts.map(c => c[6]) };
+    // Cột Ghi Chú giờ là <input id="vppItemNote_N"> NẰM SAU input Số Lượng (<input id="vppItemQty_N">)
+    // trong CÙNG 1 dòng — đọc đúng theo id thay vì theo thứ tự <td> text như trước.
+    const noteInputVals = rows.map((_, idx) => document.getElementById(`vppItemNote_${idx}`)?.value);
+    const noteIsEditable = rows.map((_, idx) => {
+      const inp = document.getElementById(`vppItemNote_${idx}`);
+      return !!inp && inp.tagName === 'INPUT' && inp.type === 'text' && !inp.disabled && !inp.readOnly;
+    });
+    return { theadThs, rowCount: rows.length, noteInputVals, noteIsEditable };
   }, periodId);
 
   record(
-    'VPP Ghi Chú: bảng chọn mặt hàng lúc đăng ký (#vppRegItemsTableBody) hiện đúng cột Ghi Chú cho từng dòng',
-    v2.rowCount === 2 && v2.noteCol[0] === 'Chỉ cấp cho khối Kinh Doanh' && v2.noteCol[1] === '',
-    `rowCount=${v2.rowCount} noteCol=${JSON.stringify(v2.noteCol)}`
+    'VPP Ghi Chú: thead hiện cột "Ghi Chú" NGAY SAU "Số Lượng" (cuối cùng), khớp đúng vị trí người dùng yêu cầu',
+    v2.theadThs[v2.theadThs.length - 1] === 'Ghi Chú' && v2.theadThs[v2.theadThs.length - 2] === 'Số Lượng',
+    `theadThs=${JSON.stringify(v2.theadThs)}`
+  );
+  record(
+    'VPP Ghi Chú: ô Ghi Chú của mỗi dòng LÀ Ô NHẬP TỰ DO (input text, không disabled/readonly) — người đăng ký ghi được, giống ô Số Lượng',
+    v2.rowCount === 2 && v2.noteIsEditable.every(Boolean),
+    `rowCount=${v2.rowCount} noteIsEditable=${JSON.stringify(v2.noteIsEditable)}`
+  );
+  record(
+    'VPP Ghi Chú: ô Ghi Chú PREFILL sẵn đúng ghi chú mặc định của danh mục (nếu admin có khai) làm giá trị khởi điểm',
+    v2.noteInputVals[0] === 'Chỉ cấp cho khối Kinh Doanh' && v2.noteInputVals[1] === '',
+    `noteInputVals=${JSON.stringify(v2.noteInputVals)}`
   );
 
-  // ===================== 3 — gửi đăng ký chọn cả 2 mặt hàng, phê duyệt, note phải SNAPSHOT đúng vào hồ sơ =====
-  const v3 = await page.evaluate(async () => {
+  // ===================== 3 — gửi đăng ký chọn cả 2 mặt hàng, SỬA TAY ghi chú 1 mặt hàng (mô phỏng người
+  // đăng ký tự gõ ghi chú riêng), note phải SNAPSHOT ĐÚNG GIÁ TRỊ ĐÃ SỬA (không phải ghi chú gốc của
+  // danh mục) vào hồ sơ đã gửi =====
+  const GHI_CHU_NGUOI_DANG_KY = 'Dùng gấp cho sự kiện cuối tháng, xin ưu tiên cấp sớm.';
+  const v3 = await page.evaluate(async (customNote) => {
     window.__alerts = [];
     document.getElementById('vppItemQty_0').value = '2'; // Bút bi Note Test x2
-    document.getElementById('vppItemQty_1').value = '1'; // Giấy A4 Note Test x1 (note rỗng)
+    document.getElementById('vppItemNote_0').value = customNote; // Người đăng ký TỰ SỬA đè lên ghi chú mặc định của danh mục
+    document.getElementById('vppItemQty_1').value = '1'; // Giấy A4 Note Test x1 (không gõ gì thêm -> giữ nguyên rỗng)
     updateVppRegTotalDisplay();
     await saveVppRegDraft();
     const regId = DB.vppRegistrations[0].id;
@@ -262,12 +285,12 @@ async function main() {
     if (typeof _pendingConfirmAction === 'function') await _pendingConfirmAction();
     const item = DB.vppRegistrations.find(r => r.id === regId);
     return { alerts: window.__alerts.slice(), regId, status: item.status, items: item.items };
-  });
+  }, GHI_CHU_NGUOI_DANG_KY);
 
   record(
-    'VPP Ghi Chú: submitVppRegistration() snapshot ĐÚNG note từ danh mục vào items[] của hồ sơ đã gửi (validateRegistrationItems fix)',
+    'VPP Ghi Chú: submitVppRegistration() snapshot ĐÚNG ghi chú NGƯỜI ĐĂNG KÝ ĐÃ TỰ SỬA (không phải ghi chú gốc của danh mục) vào items[] của hồ sơ đã gửi',
     v3.status === 'PENDING' && v3.items.length === 2 &&
-    v3.items.find(it => it.name === 'Bút bi Note Test')?.note === 'Chỉ cấp cho khối Kinh Doanh' &&
+    v3.items.find(it => it.name === 'Bút bi Note Test')?.note === GHI_CHU_NGUOI_DANG_KY &&
     v3.items.find(it => it.name === 'Giấy A4 Note Test')?.note === '',
     `status=${v3.status} items=${JSON.stringify(v3.items)} alerts=${JSON.stringify(v3.alerts)}`
   );
@@ -288,8 +311,8 @@ async function main() {
   }, v3.regId);
 
   record(
-    'VPP Ghi Chú: modal xử lý phê duyệt (#vppRegModalItems) có cột "Ghi chú" trong thead và đúng giá trị từng dòng',
-    v4.theadThs.includes('Ghi chú') && v4.noteCol[0] === 'Chỉ cấp cho khối Kinh Doanh' && v4.noteCol[1] === '',
+    'VPP Ghi Chú: modal xử lý phê duyệt (#vppRegModalItems) có cột "Ghi chú" trong thead và đúng giá trị NGƯỜI ĐĂNG KÝ ĐÃ TỰ SỬA (không phải ghi chú gốc danh mục) từng dòng',
+    v4.theadThs.includes('Ghi chú') && v4.noteCol[0] === GHI_CHU_NGUOI_DANG_KY && v4.noteCol[1] === '',
     `thead=${JSON.stringify(v4.theadThs)} noteCol=${JSON.stringify(v4.noteCol)}`
   );
   record(
@@ -314,9 +337,9 @@ async function main() {
     `status=${v5.status} alerts=${JSON.stringify(v5.alerts)}`
   );
   record(
-    'VPP Ghi Chú: phiếu phê duyệt in/tải (buildVppRegistrationApprovalSlipHTML) có cột "Ghi chú" trong <thead> và đúng giá trị trong <tbody>',
-    v5.html.includes('<th>Ghi chú</th>') && v5.html.includes('Chỉ cấp cho khối Kinh Doanh'),
-    `html chứa Ghi chú thead? ${v5.html.includes('<th>Ghi chú</th>')} chứa note thật? ${v5.html.includes('Chỉ cấp cho khối Kinh Doanh')}`
+    'VPP Ghi Chú: phiếu phê duyệt in/tải (buildVppRegistrationApprovalSlipHTML) có cột "Ghi chú" trong <thead> và đúng giá trị NGƯỜI ĐĂNG KÝ ĐÃ TỰ SỬA trong <tbody>',
+    v5.html.includes('<th>Ghi chú</th>') && v5.html.includes(GHI_CHU_NGUOI_DANG_KY),
+    `html chứa Ghi chú thead? ${v5.html.includes('<th>Ghi chú</th>')} chứa note đã sửa? ${v5.html.includes(GHI_CHU_NGUOI_DANG_KY)}`
   );
 
   // ===================== Tổng kết =====================
