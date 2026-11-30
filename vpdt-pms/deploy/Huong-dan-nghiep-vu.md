@@ -846,16 +846,21 @@ Nguyên tắc quan trọng cần biết trước khi dùng:
   này cho bước nào thì mọi phòng ban/mức đang thiếu cấu hình trong phạm vi
   module đã chọn sẽ áp dụng NGAY "chỉ cần ĐÚNG 1 trong số những người được
   gán duyệt bước đó là đủ" (không cần tất cả), khớp đúng công tắc cùng tên
-  đã có sẵn ở màn "🔄 Quy Trình & Phê Duyệt" (mục 3.2) khi cấu hình tay từng
-  phòng ban — chỉ khác là áp dụng ĐỒNG LOẠT cho nhiều phòng ban/mức cùng
-  lúc. Có thể bật CÙNG LÚC với "🧭 Gán theo Chức Danh"/"👤 Gán Người Cụ Thể"
-  ở cùng 1 bước (2 việc khác nhau: "cần bao nhiêu người" và "gán ai"). **Lưu
-  ý an toàn**: tuỳ chọn này CHỈ có tác dụng thật cho các module ĐÃ hỗ trợ
-  (xem danh sách module có công tắc này ở mục 3.2) — nếu 1 cấu hình gắn
-  đồng thời module có hỗ trợ lẫn module chưa hỗ trợ, module chưa hỗ trợ sẽ
-  KHÔNG bị áp dụng gì (hộp thoại xác nhận trước khi bấm "⚡ Áp Dụng" luôn nêu
-  rõ module nào không áp dụng được), tránh bật nhầm 1 hành vi chưa được xác
-  nhận an toàn cho module đó.
+  đã có sẵn ở màn "🔄 Quy Trình & Phê Duyệt" khi cấu hình tay từng phòng ban
+  (cạnh ô chọn người duyệt của từng bước) — chỉ khác là áp dụng ĐỒNG LOẠT
+  cho nhiều phòng ban/mức cùng lúc. Có thể bật CÙNG LÚC với "🧭 Gán theo
+  Chức Danh"/"👤 Gán Người Cụ Thể" ở cùng 1 bước (2 việc khác nhau: "cần bao
+  nhiêu người" và "gán ai"). **Lưu ý an toàn**: tuỳ chọn này CHỈ có tác dụng
+  thật cho các module ĐÃ xác nhận an toàn — hiện gồm Tài Liệu, Đăng Ký Xe,
+  Mua Bán VP, Sửa Chữa VP, Văn Phòng Phẩm, Hợp Đồng - Quản Lý HĐ, Thanh
+  Toán, Phê Duyệt Giá Bán Lẻ, Ngân Sách - Đề Xuất; CHƯA áp dụng cho Văn Bản
+  Trình, Hợp Đồng - Phê Duyệt, Ngân Sách - Phê Duyệt, Phê Duyệt Giá Bán
+  Buôn, Vận Hành - Đặt Hàng Tại Siêu Thị/HO (các luồng này snapshot sẵn quy
+  trình lúc tạo hoặc có quy tắc duyệt hỗn hợp riêng, chưa kiểm chứng tương
+  thích) — nếu 1 cấu hình Áp Dụng Nhanh gắn ĐỒNG THỜI module có hỗ trợ lẫn
+  module chưa hỗ trợ, module chưa hỗ trợ sẽ KHÔNG bị áp dụng gì (hộp thoại
+  xác nhận trước khi bấm "⚡ Áp Dụng" luôn nêu rõ module nào không áp dụng
+  được), tránh bật nhầm 1 hành vi chưa được xác nhận an toàn cho module đó.
 - **"2b. Loại áp dụng" (10/2026, ban đầu CHỈ cho "Văn bản trình"; mở rộng
   11/2026 sang "Hợp đồng - Phê duyệt") — CHỈ hiện khi ÍT NHẤT 1 module có
   khái niệm "loại" riêng được tick ở khối 2** — giải quyết bài toán Văn Bản
