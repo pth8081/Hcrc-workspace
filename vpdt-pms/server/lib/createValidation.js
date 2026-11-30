@@ -2754,7 +2754,8 @@ const CREATE_MODULE_CONFIGS = {
           origin: String(it?.origin || '').trim(),
           spec: String(it?.spec || '').trim(),
           price: (it?.price === null || it?.price === undefined || it?.price === '') ? null
-            : (Number.isFinite(Number(it.price)) ? Number(it.price) : null)
+            : (Number.isFinite(Number(it.price)) ? Number(it.price) : null),
+          note: String(it?.note || '').trim()
         }))
         .filter(it => it.name);
       if (!cleaned.length) throw new CreateError(400, 'Danh mục mặt hàng trống — vui lòng tải lên file danh mục hợp lệ');

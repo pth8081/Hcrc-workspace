@@ -149,7 +149,7 @@
         </div>
         <div class="bg-white p-3 rounded border space-y-2">
           <div class="flex items-start justify-between gap-2 flex-wrap">
-            <label class="block text-xs font-semibold text-gray-600">File danh mục mặt hàng (Excel .xlsx/.xls hoặc CSV — tự nhận diện cột theo tiêu đề: Tên mặt hàng, ĐVT, Mã hàng, Xuất xứ, Quy cách, Đơn giá; nếu không có tiêu đề thì cột 1 = tên, cột 2 = đơn vị)</label>
+            <label class="block text-xs font-semibold text-gray-600">File danh mục mặt hàng (Excel .xlsx/.xls hoặc CSV — tự nhận diện cột theo tiêu đề: Tên mặt hàng, ĐVT, Mã hàng, Xuất xứ, Quy cách, Đơn giá, Ghi Chú (tuỳ chọn); nếu không có tiêu đề thì cột 1 = tên, cột 2 = đơn vị)</label>
             <a href="/api/vpp/catalog-template" class="shrink-0 text-indigo-600 font-bold text-[11px] hover:underline whitespace-nowrap">⬇️ Tải Mẫu Excel</a>
           </div>
           <input id="vppCatalogFileInput" type="file" accept=".xlsx,.xls,.csv" data-op-change="onVppCatalogFileChange" data-arg-event="0" class="text-xs">
@@ -164,6 +164,7 @@
                   <th class="border p-1 text-left">Mã hàng</th><th class="border p-1 text-left">Tên mặt hàng</th>
                   <th class="border p-1 text-left">Xuất xứ</th><th class="border p-1 text-left">ĐVT</th>
                   <th class="border p-1 text-left">Quy cách</th><th class="border p-1 text-right">Đơn giá</th>
+                  <th class="border p-1 text-left">Ghi Chú</th>
                 </tr></thead>
                 <tbody id="vppCatalogPreviewBody"></tbody>
               </table>

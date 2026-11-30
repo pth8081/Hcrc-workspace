@@ -24,7 +24,12 @@ const FIELD_HINTS = {
   unit: ['don vi tinh', 'don vi', 'unit', 'dvt'],
   code: ['ma hang', 'ma vat tu', 'ma vt', 'ma so', 'ma'],
   origin: ['xuat xu', 'nuoc san xuat', 'nsx'],
-  spec: ['quy cach dong goi', 'quy cach']
+  spec: ['quy cach dong goi', 'quy cach'],
+  // note (12/2026, theo yêu cầu người dùng "thêm cột ghi chú ở ngoài cùng") — cột TUỲ CHỌN, không ảnh
+  // hưởng gì tới đơn giá/số lượng, chỉ mang thông tin tham khảo thêm cho mặt hàng (VD "hàng đặt theo yêu
+  // cầu, giao sau 1 tuần"). Đặt sau cùng trong FIELD_HINTS/CATALOG_TEMPLATE_COLUMNS (lib/vppExport.js) để
+  // luôn là cột ngoài cùng bên phải, đúng vị trí người dùng yêu cầu.
+  note: ['ghi chu', 'note']
 };
 // Cột đơn giá thường kèm ghi chú xuống dòng ("ĐƠN GIÁ\nCHƯA VAT") nên dò theo kiểu CHỨA cụm "don gia"
 // thay vì so khớp tuyệt đối — vẫn phải phân biệt được với cột "Giá mới ..." (giá tương lai, bỏ qua).
@@ -93,7 +98,8 @@ function rowToCatalogItem(cells, idx, seenNames) {
     unit: idx.unit !== undefined ? String(cells[idx.unit] ?? '').trim() : '',
     origin: idx.origin !== undefined ? String(cells[idx.origin] ?? '').trim() : '',
     spec: idx.spec !== undefined ? String(cells[idx.spec] ?? '').trim() : '',
-    price: idx.price !== undefined ? parsePrice(cells[idx.price]) : null
+    price: idx.price !== undefined ? parsePrice(cells[idx.price]) : null,
+    note: idx.note !== undefined ? String(cells[idx.note] ?? '').trim() : ''
   };
 }
 
