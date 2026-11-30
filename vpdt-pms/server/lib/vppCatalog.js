@@ -189,7 +189,7 @@ function validateRegistrationItems(rawItems, catalogItems) {
     if (!cat) throw new HttpError(400, `Mặt hàng "${name}" không có trong danh mục kỳ này`);
     cleaned.push({
       code: cat.code || '', name, unit: cat.unit || '', origin: cat.origin || '', spec: cat.spec || '',
-      price: cat.price ?? null, qty
+      price: cat.price ?? null, qty, note: cat.note || ''
     });
   }
   if (!cleaned.length) throw new HttpError(400, 'Vui lòng chọn ít nhất 1 mặt hàng với số lượng hợp lệ');
