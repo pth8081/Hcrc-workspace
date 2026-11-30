@@ -174,7 +174,14 @@ async function parseCatalogFile(buffer, ext) {
 // riêng khỏi lib/createValidation.js (file đó không tự đọc DB, chỉ nhận payload đã có sẵn appData.vppPeriods
 // — nhưng route sửa nháp cũng cần đúng logic này, đặt ở đây để dùng lại 1 chỗ duy nhất, không chép 2 nơi).
 // Chốt số liệu (đơn giá/mã hàng/ĐVT/quy cách) LUÔN lấy theo danh mục hiện tại của kỳ tại thời điểm gọi
-// (snapshot vào chính hồ sơ đăng ký) — không tin số liệu client tự gửi kèm ngoài name/qty.
+// (snapshot vào chính hồ sơ đăng ký) — không tin số liệu client tự gửi kèm ngoài name/qty/note.
+// note (12/2026, yêu cầu người dùng kèm ảnh chụp: "đảm bảo người đăng ký vpp phải ghi được vào đây khi
+// đk vpp giống cột số lượng") — TỪ ĐỢT NÀY note là Ô NHẬP TỰ DO của NGƯỜI ĐĂNG KÝ (ô "Ghi Chú" ở bảng
+// chọn mặt hàng, prefill sẵn ghi chú mặc định của danh mục nhưng người đăng ký sửa/xoá được), KHÔNG còn
+// luôn lấy cố định từ danh mục như trước — tin TRỰC TIẾP it.note client gửi (đã là text tự do, không
+// phải field định danh/giá trị tính toán nên không cần đối chiếu lại danh mục như code/unit/price/spec),
+// chỉ cắt gọn + giới hạn độ dài để tránh lạm dụng (cùng khuôn các field ghi chú tự do khác, VD
+// wholesaleApplyUnit ở lib/createValidation.js).
 function validateRegistrationItems(rawItems, catalogItems) {
   const catalogByName = new Map((catalogItems || []).map(it => [it.name, it]));
   const items = Array.isArray(rawItems) ? rawItems : [];
@@ -187,9 +194,10 @@ function validateRegistrationItems(rawItems, catalogItems) {
     if (!name || !Number.isFinite(qty) || qty <= 0) continue;
     const cat = catalogByName.get(name);
     if (!cat) throw new HttpError(400, `Mặt hàng "${name}" không có trong danh mục kỳ này`);
+    const note = String(it?.note ?? '').trim().slice(0, 300);
     cleaned.push({
       code: cat.code || '', name, unit: cat.unit || '', origin: cat.origin || '', spec: cat.spec || '',
-      price: cat.price ?? null, qty, note: cat.note || ''
+      price: cat.price ?? null, qty, note
     });
   }
   if (!cleaned.length) throw new HttpError(400, 'Vui lòng chọn ít nhất 1 mặt hàng với số lượng hợp lệ');

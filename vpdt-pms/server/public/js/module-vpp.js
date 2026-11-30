@@ -370,6 +370,12 @@ async function onVppRegPeriodChange() {
 
   vppFormDraftId = existing ? existing.id : null; // existing (nếu có) chắc chắn đang DRAFT ở nhánh này
   const savedQtyByName = new Map((existing?.items || []).map(it => [it.name, it.qty]));
+  // savedNoteByName (12/2026, yêu cầu người dùng kèm ảnh chụp: "đảm bảo người đăng ký vpp phải ghi được
+  // vào đây khi đk vpp giống cột số lượng"): Ghi Chú giờ là Ô NHẬP TỰ DO của NGƯỜI ĐĂNG KÝ (không còn chỉ
+  // hiển thị tĩnh ghi chú của danh mục do admin khai) — ưu tiên note đã lưu ở NHÁP đang sửa tiếp (nếu có,
+  // giữ đúng nội dung người đăng ký đã gõ trước đó), KHÔNG CÓ thì mới rơi về ghi chú mặc định của danh mục
+  // (it.note, nếu admin có khai lúc upload) làm giá trị khởi điểm — người đăng ký vẫn sửa/xoá được tự do.
+  const savedNoteByName = new Map((existing?.items || []).map(it => [it.name, it.note || '']));
   // "Nhóm Phê Duyệt Cuối" (10/2026) — LỖI ĐÃ VÁ (đợt audit chuyên sâu 8-agent song song, mức Trung bình):
   // dựng lại mount MỖI LẦN đổi kỳ (mount trước đây chỉ dựng 1 lần lúc vào tab, giữ nguyên trạng thái cũ
   // khi đổi qua kỳ khác) rồi tô sẵn ĐÚNG lựa chọn đã đông cứng của nháp đang sửa (nếu có) — tránh hiện
@@ -385,8 +391,8 @@ async function onVppRegPeriodChange() {
       <td class="border p-2 text-gray-500">${escapeHtml(it.unit || '')}</td>
       <td class="border p-2 text-gray-500">${escapeHtml(it.spec || '')}</td>
       <td class="border p-2 text-right text-gray-500">${it.price != null ? Number(it.price).toLocaleString('vi-VN') : ''}</td>
-      <td class="border p-2 text-gray-500">${escapeHtml(it.note || '')}</td>
       <td class="border p-1"><input type="number" min="0" step="1" id="vppItemQty_${idx}" value="${savedQtyByName.get(it.name) || ''}" data-op-input="updateVppRegTotalDisplay" class="w-full border p-1 rounded text-xs" placeholder="0"></td>
+      <td class="border p-1"><input type="text" maxlength="300" id="vppItemNote_${idx}" value="${escapeHtml(savedNoteByName.has(it.name) ? savedNoteByName.get(it.name) : (it.note || ''))}" class="w-full border p-1 rounded text-xs" placeholder="Ghi chú (nếu có)"></td>
     </tr>
   `).join('');
   document.getElementById('vppRegItemSearch').value = '';
@@ -424,7 +430,10 @@ function filterVppRegItemsTable() {
 function resetVppRegForm() {
   const wrap = document.getElementById('vppRegItemsWrap');
   if (!wrap) return;
-  wrap.querySelectorAll('#vppRegItemsTableBody input[type="number"]').forEach(inp => { inp.value = inp.defaultValue || ''; });
+  // input[type="number"] (Số Lượng) lẫn input[type="text"] (Ghi Chú, 12/2026 — giờ cũng là ô nhập tự do
+  // của người đăng ký) đều quay về ĐÚNG giá trị mặc định lúc render (defaultValue phản ánh nháp đã lưu
+  // hoặc ghi chú mặc định của danh mục — xem onVppRegPeriodChange()).
+  wrap.querySelectorAll('#vppRegItemsTableBody input').forEach(inp => { inp.value = inp.defaultValue || ''; });
   document.getElementById('vppRegItemSearch').value = '';
   filterVppRegItemsTable();
   updateVppRegTotalDisplay();
@@ -432,7 +441,13 @@ function resetVppRegForm() {
 
 function collectVppRegFormItems(period) {
   return period.catalogItems
-    .map((it, idx) => ({ name: it.name, qty: Number(document.getElementById(`vppItemQty_${idx}`)?.value) || 0 }))
+    .map((it, idx) => ({
+      name: it.name,
+      qty: Number(document.getElementById(`vppItemQty_${idx}`)?.value) || 0,
+      // note (12/2026): LẤY TỪ Ô NGƯỜI ĐĂNG KÝ GÕ (vppItemNote_${idx}), không còn lấy cố định từ danh
+      // mục — xem validateRegistrationItems() (lib/vppCatalog.js) nhận đúng giá trị này, không override.
+      note: (document.getElementById(`vppItemNote_${idx}`)?.value || '').trim()
+    }))
     .filter(it => it.qty > 0);
 }
 
