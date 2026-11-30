@@ -40,8 +40,8 @@ async function main() {
   record('buildCatalogTemplateWorkbook(): tạo đúng 1 sheet "Danh Mục Mặt Hàng"', !!templateSheet);
 
   const headers = headerRowValues(templateSheet);
-  record('File mẫu: tiêu đề cột ĐÚNG thứ tự Mã Hàng/Tên Mặt Hàng/Đơn Vị Tính/Xuất Xứ/Quy Cách Đóng Gói/Đơn Giá',
-    JSON.stringify(headers) === JSON.stringify(['Mã Hàng', 'Tên Mặt Hàng', 'Đơn Vị Tính', 'Xuất Xứ', 'Quy Cách Đóng Gói', 'Đơn Giá']),
+  record('File mẫu: tiêu đề cột ĐÚNG thứ tự Mã Hàng/Tên Mặt Hàng/Đơn Vị Tính/Xuất Xứ/Quy Cách Đóng Gói/Đơn Giá/Ghi Chú (cột Ghi Chú NGOÀI CÙNG)',
+    JSON.stringify(headers) === JSON.stringify(['Mã Hàng', 'Tên Mặt Hàng', 'Đơn Vị Tính', 'Xuất Xứ', 'Quy Cách Đóng Gói', 'Đơn Giá', 'Ghi Chú']),
     JSON.stringify(headers));
 
   record('File mẫu: có đúng 1 dòng ví dụ (in nghiêng)', templateSheet.rowCount === 2 && templateSheet.getRow(2).font?.italic === true);
@@ -50,34 +50,35 @@ async function main() {
   // dòng rồi nộp lại, phải nhận diện được tiêu đề cột và đọc đúng dòng ví dụ.
   const templateBuf = await workbookToBuffer(templateWb);
   const templateParsed = await parseCatalogFile(templateBuf, '.xlsx');
-  record('File mẫu: parseCatalogFile() đọc lại được đúng 1 mặt hàng ví dụ, đủ 6 trường',
+  record('File mẫu: parseCatalogFile() đọc lại được đúng 1 mặt hàng ví dụ, đủ 7 trường (kể cả Ghi Chú)',
     templateParsed.length === 1 &&
     templateParsed[0].code === 'VPP001' &&
     templateParsed[0].name.includes('Bút bi Thiên Long') &&
     templateParsed[0].unit === 'Cái' && templateParsed[0].origin === 'Việt Nam' &&
-    templateParsed[0].spec === 'Hộp 10 cái' && templateParsed[0].price === 3000,
+    templateParsed[0].spec === 'Hộp 10 cái' && templateParsed[0].price === 3000 &&
+    templateParsed[0].note === 'Ghi chú tuỳ chọn, để trống nếu không cần',
     JSON.stringify(templateParsed));
 
   // ===== 2) Xuất lại danh mục của 1 kỳ đăng ký đã có dữ liệu =====
   const period = {
     id: 1, code: 'VPP-20260901-00001',
     catalogItems: [
-      { code: 'A01', name: 'Bút bi', unit: 'Cái', origin: 'Việt Nam', spec: 'Hộp 10', price: 3000 },
-      { code: '', name: 'Giấy A4', unit: 'Ream', origin: '', spec: '', price: null }, // thiếu vài field -> vẫn phải xuất được, không throw
+      { code: 'A01', name: 'Bút bi', unit: 'Cái', origin: 'Việt Nam', spec: 'Hộp 10', price: 3000, note: 'Hàng order theo yêu cầu, giao sau 1 tuần' },
+      { code: '', name: 'Giấy A4', unit: 'Ream', origin: '', spec: '', price: null }, // thiếu vài field (kể cả note) -> vẫn phải xuất được, không throw
       // Formula-injection payload (bắt đầu bằng "=") — phải bị sanitizeRowForFormulaInjection() vô hiệu hoá.
-      { code: 'A02', name: '=cmd|"/c calc"!A1', unit: 'Cái', origin: '', spec: '', price: 5000 }
+      { code: 'A02', name: '=cmd|"/c calc"!A1', unit: 'Cái', origin: '', spec: '', price: 5000, note: '=cmd|"/c calc"!A1' }
     ]
   };
   const catalogWb = buildCatalogWorkbook(period);
   const catalogSheet = catalogWb.getWorksheet('Danh Mục Mặt Hàng');
   record('buildCatalogWorkbook(): tiêu đề cột GIỐNG HỆT file mẫu (cùng khuôn, import lại được)',
-    JSON.stringify(headerRowValues(catalogSheet)) === JSON.stringify(['Mã Hàng', 'Tên Mặt Hàng', 'Đơn Vị Tính', 'Xuất Xứ', 'Quy Cách Đóng Gói', 'Đơn Giá']));
+    JSON.stringify(headerRowValues(catalogSheet)) === JSON.stringify(['Mã Hàng', 'Tên Mặt Hàng', 'Đơn Vị Tính', 'Xuất Xứ', 'Quy Cách Đóng Gói', 'Đơn Giá', 'Ghi Chú']));
 
   record('buildCatalogWorkbook(): xuất đủ 3 dòng (đúng số mặt hàng của kỳ)', catalogSheet.rowCount === 4); // 1 header + 3 items
 
   const rowA01 = catalogSheet.getRow(2).values.slice(1);
-  record('buildCatalogWorkbook(): dòng đầy đủ field xuất đúng giá trị (số Đơn Giá giữ nguyên dạng số, không format chuỗi VNĐ)',
-    rowA01[0] === 'A01' && rowA01[1] === 'Bút bi' && rowA01[2] === 'Cái' && rowA01[3] === 'Việt Nam' && rowA01[4] === 'Hộp 10' && rowA01[5] === 3000,
+  record('buildCatalogWorkbook(): dòng đầy đủ field xuất đúng giá trị (số Đơn Giá giữ nguyên dạng số, không format chuỗi VNĐ; Ghi Chú xuất đúng ở cột ngoài cùng)',
+    rowA01[0] === 'A01' && rowA01[1] === 'Bút bi' && rowA01[2] === 'Cái' && rowA01[3] === 'Việt Nam' && rowA01[4] === 'Hộp 10' && rowA01[5] === 3000 && rowA01[6] === 'Hàng order theo yêu cầu, giao sau 1 tuần',
     JSON.stringify(rowA01));
 
   const rowGiayA4 = catalogSheet.getRow(3).values.slice(1);
@@ -88,11 +89,17 @@ async function main() {
   const rowInjection = catalogSheet.getRow(4).values.slice(1);
   const nameCellSanitized = typeof rowInjection[1] === 'string' && !rowInjection[1].startsWith('=');
   record('buildCatalogWorkbook(): tên mặt hàng bắt đầu bằng "=" (formula injection) ĐÃ bị sanitizeRowForFormulaInjection() vô hiệu hoá', nameCellSanitized, JSON.stringify(rowInjection));
+  const noteCellSanitized = typeof rowInjection[6] === 'string' && !rowInjection[6].startsWith('=');
+  record('buildCatalogWorkbook(): cột Ghi Chú bắt đầu bằng "=" (formula injection) CŨNG bị sanitizeRowForFormulaInjection() vô hiệu hoá', noteCellSanitized, JSON.stringify(rowInjection));
 
   // Đọc lại qua parseCatalogFile() — xuất ra rồi nộp lại phải cho đúng 3 mặt hàng (đối chiếu với round-trip thật).
   const catalogBuf = await workbookToBuffer(catalogWb);
   const catalogParsed = await parseCatalogFile(catalogBuf, '.xlsx');
   record('buildCatalogWorkbook(): file xuất ra IMPORT LẠI ĐƯỢC qua parseCatalogFile(), đủ 3 mặt hàng (round-trip)', catalogParsed.length === 3, JSON.stringify(catalogParsed));
+  record('buildCatalogWorkbook(): Ghi Chú round-trip đúng nguyên văn cho mặt hàng có điền (A01)',
+    catalogParsed[0].note === 'Hàng order theo yêu cầu, giao sau 1 tuần', JSON.stringify(catalogParsed[0]));
+  record('buildCatalogWorkbook(): mặt hàng không điền Ghi Chú (Giấy A4) round-trip về chuỗi rỗng, không throw',
+    catalogParsed[1].note === '', JSON.stringify(catalogParsed[1]));
 
   // ===== 3) Kỳ đăng ký chưa có mặt hàng nào — không throw, có dòng ghi chú =====
   const emptyPeriod = { id: 2, code: 'VPP-EMPTY', catalogItems: [] };

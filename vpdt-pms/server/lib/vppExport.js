@@ -133,13 +133,16 @@ async function buildByDeptWorkbook(period, registrations) {
 // đề mà lib/vppCatalog.js::FIELD_HINTS nhận diện được lúc đọc lại (Mã hàng/Tên mặt hàng/Đơn vị tính/
 // Xuất xứ/Quy cách đóng gói/Đơn giá), để 2 file này import ngược lại qua parse-catalog không bị rơi về
 // nhánh "không có tiêu đề" (cột 1 = tên, cột 2 = đơn vị).
+// "Ghi Chú" (12/2026, theo yêu cầu người dùng — "thêm cột ghi chú ở ngoài cùng") LUÔN đặt SAU CÙNG
+// (cột ngoài cùng bên phải) — cột TUỲ CHỌN, không bắt buộc điền, không ảnh hưởng đơn giá/số lượng.
 const CATALOG_TEMPLATE_COLUMNS = [
   { header: 'Mã Hàng', key: 'code', width: 14 },
   { header: 'Tên Mặt Hàng', key: 'name', width: 32 },
   { header: 'Đơn Vị Tính', key: 'unit', width: 14 },
   { header: 'Xuất Xứ', key: 'origin', width: 16 },
   { header: 'Quy Cách Đóng Gói', key: 'spec', width: 20 },
-  { header: 'Đơn Giá', key: 'price', width: 14 }
+  { header: 'Đơn Giá', key: 'price', width: 14 },
+  { header: 'Ghi Chú', key: 'note', width: 24 }
 ];
 
 // File mẫu rỗng (1 dòng ví dụ, in nghiêng để dễ nhận ra là mẫu) — để bộ phận hành chính tải về điền
@@ -151,7 +154,7 @@ function buildCatalogTemplateWorkbook() {
   styleHeaderRow(sheet.getRow(1));
   const exampleRow = sheet.addRow({
     code: 'VPP001', name: 'Bút bi Thiên Long (VD, xoá dòng này trước khi nộp)',
-    unit: 'Cái', origin: 'Việt Nam', spec: 'Hộp 10 cái', price: 3000
+    unit: 'Cái', origin: 'Việt Nam', spec: 'Hộp 10 cái', price: 3000, note: 'Ghi chú tuỳ chọn, để trống nếu không cần'
   });
   exampleRow.font = { italic: true, color: { argb: 'FF6B7280' } };
   return wb;
@@ -168,7 +171,7 @@ function buildCatalogWorkbook(period) {
   (period.catalogItems || []).forEach(it => {
     sheet.addRow(sanitizeRowForFormulaInjection({
       code: it.code || '', name: it.name, unit: it.unit || '', origin: it.origin || '', spec: it.spec || '',
-      price: it.price != null ? it.price : ''
+      price: it.price != null ? it.price : '', note: it.note || ''
     }));
   });
   if (!(period.catalogItems || []).length) {

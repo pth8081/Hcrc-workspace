@@ -1747,6 +1747,16 @@ môn hằng ngày mà là các yêu cầu hậu cần phát sinh không đều �
   đăng ký/phê duyệt (vốn đã dùng field `dept` chung cho cả 2 loại từ trước).
   Đổi tên 1 phòng ban/siêu thị đã chọn vẫn tự cascade đúng tên mới (dùng chung
   hạ tầng đổi tên phòng ban/siêu thị sẵn có, `lib/catalogRename.js`).
+  **Cột "Ghi Chú" ở danh mục mặt hàng (12/2026, theo yêu cầu người dùng "thêm
+  cột ghi chú ở ngoài cùng")** — file Excel/CSV nhập danh mục mặt hàng (lúc
+  Tạo Kỳ/Sửa Kỳ) giờ nhận diện thêm cột tiêu đề **"Ghi Chú"** (tuỳ chọn,
+  không bắt buộc điền, không ảnh hưởng gì tới đơn giá/ngân sách) — LUÔN là
+  cột **ngoài cùng bên phải** trong cả file mẫu (nút "⬇️ Tải Mẫu Excel") lẫn
+  file xuất lại danh mục của 1 kỳ (nút "📤 Xuất Excel"), để admin ghi chú
+  thêm thông tin tham khảo cho từng mặt hàng (VD "hàng đặt theo yêu cầu,
+  giao sau 1 tuần"). Hiện ngay ở bảng "Xem trước danh mục" sau khi tải file
+  lên (cột cuối cùng). Sửa Kỳ (xem mục "✏️ Sửa Kỳ" ở trên) vẫn giữ nguyên
+  Ghi Chú của từng mặt hàng nếu không tải file mới lên để thay thế.
   **"✏️ Sửa Kỳ" + "🔓 Mở Lại Kỳ" (từ 12/2026, theo yêu cầu người dùng kèm ảnh
   chụp màn "Các Kỳ Đăng Ký")** — người có quyền quản lý VPP (`vppManage` hoặc
   admin) giờ sửa/mở lại được 1 kỳ đã tạo, thay vì chỉ tạo mới/kết thúc/xóa như

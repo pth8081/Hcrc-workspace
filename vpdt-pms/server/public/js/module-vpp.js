@@ -1107,6 +1107,7 @@ async function onVppCatalogFileChange(event) {
       <td class="border p-1 text-gray-500">${escapeHtml(it.unit || '')}</td>
       <td class="border p-1 text-gray-500">${escapeHtml(it.spec || '')}</td>
       <td class="border p-1 text-right text-gray-500">${it.price != null ? Number(it.price).toLocaleString('vi-VN') : ''}</td>
+      <td class="border p-1 text-gray-500">${escapeHtml(it.note || '')}</td>
     </tr>`).join('');
     document.getElementById('vppCatalogPreviewWrap').classList.remove('hidden');
   } catch (err) {
