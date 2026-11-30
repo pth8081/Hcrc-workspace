@@ -198,7 +198,18 @@ function collectQuickApplyUnconfiguredTargets(moduleKeys, submissionTypeKeys) {
   // approvers (tham số 5, "👤 Gán Người Cụ Thể", 11/2026): {stepOrder: [username,...]} — KHÔNG cần biến
   // đổi theo dept như approversByPosition (chức danh mới cần tự khớp phòng ban của từng target, 1 người
   // cụ thể thì ÁP DỤNG Y HỆT cho mọi target được chọn) — chỉ truyền thẳng qua.
-  const emptyConfig = (workflowId, approverMode, approversByPosition, dept, approvers) => {
+  //
+  // coApprovalMode (tham số 6, "⚡ Chỉ cần 1 người duyệt", 12/2026, theo yêu cầu người dùng — mở rộng Áp
+  // Dụng Nhanh vốn trước đây chỉ có 3 lựa chọn mỗi bước) + supportsAnyApprover (tham số 7): CÙNG shape
+  // {stepOrder: 'ANY'} đã dùng ở renderWorkflowTab()/module-itsupport-tier.js (cấu hình theo phòng ban/
+  // mức) — truyền thẳng qua KHÔNG cần biến đổi theo dept (giống approvers). CHỈ ghi thật khi
+  // supportsAnyApprover===true (đúng WF_MODULE_CONFIG[modKey].supportsAnyApprover của module đang xét,
+  // truyền từ closure gọi emptyConfig() — xem chú thích PHASE 1 đầy đủ tại khai báo WF_MODULE_CONFIG) —
+  // module CHƯA xác nhận an toàn (snapshot effectiveSteps, hoặc quy tắc duyệt hỗn hợp riêng ghi đè sau)
+  // LUÔN ghi {} dù checkbox có bật hay không, để không âm thầm bật 1 hành vi chưa được kiểm chứng cho các
+  // module đó (an toàn tuyệt đối — 1 cấu hình Áp Dụng Nhanh có thể gắn CÙNG LÚC cho nhiều module khác
+  // supportsAnyApprover khác nhau).
+  const emptyConfig = (workflowId, approverMode, approversByPosition, dept, approvers, coApprovalMode, supportsAnyApprover) => {
     const finalMode = {};
     const finalPositions = {};
     Object.keys(approverMode || {}).forEach((stepOrder) => {
@@ -212,7 +223,10 @@ function collectQuickApplyUnconfiguredTargets(moduleKeys, submissionTypeKeys) {
         finalPositions[stepOrder] = (approversByPosition || {})[stepOrder];
       }
     });
-    return { workflowId, approvers: approvers || {}, approverMode: finalMode, approversByPosition: finalPositions };
+    return {
+      workflowId, approvers: approvers || {}, approverMode: finalMode, approversByPosition: finalPositions,
+      coApprovalMode: supportsAnyApprover ? (coApprovalMode || {}) : {}
+    };
   };
   // Tương thích ngược (10/2026, đợt tách ITPRICE thành ITPRICE_RETAIL/ITPRICE_WHOLESALE): cấu hình Áp
   // Dụng Nhanh đã lưu TỪ TRƯỚC có thể còn chứa khoá 'ITPRICE' cũ (không còn tồn tại trong
@@ -235,7 +249,7 @@ function collectQuickApplyUnconfiguredTargets(moduleKeys, submissionTypeKeys) {
         if (tierMap[tier.key]) return;
         targets.push({
           label: `${cfg.label} — ${tier.label}`, dbKey: cfg.tierDbKeyForWholesale,
-          apply: (workflowId, approverMode, approversByPosition, approvers) => { tierMap[tier.key] = emptyConfig(workflowId, approverMode, approversByPosition, null, approvers); }
+          apply: (workflowId, approverMode, approversByPosition, approvers, coApprovalMode) => { tierMap[tier.key] = emptyConfig(workflowId, approverMode, approversByPosition, null, approvers, coApprovalMode, cfg.supportsAnyApprover); }
         });
       });
       return;
@@ -254,9 +268,9 @@ function collectQuickApplyUnconfiguredTargets(moduleKeys, submissionTypeKeys) {
         if (resolveItPriceDeptWorkflowConfigClient(dept, 'RETAIL')) return;
         targets.push({
           label: `${cfg.label} — ${dept}`, dbKey: cfg.dbKey,
-          apply: (workflowId, approverMode, approversByPosition, approvers) => {
+          apply: (workflowId, approverMode, approversByPosition, approvers, coApprovalMode) => {
             if (!deptMap[dept] || typeof deptMap[dept] !== 'object') deptMap[dept] = {};
-            deptMap[dept].RETAIL = emptyConfig(workflowId, approverMode, approversByPosition, dept, approvers);
+            deptMap[dept].RETAIL = emptyConfig(workflowId, approverMode, approversByPosition, dept, approvers, coApprovalMode, cfg.supportsAnyApprover);
           }
         });
       });
@@ -282,9 +296,9 @@ function collectQuickApplyUnconfiguredTargets(moduleKeys, submissionTypeKeys) {
           if ((typeMap[type.key] && typeMap[type.key][dept]) || legacyMap[dept]) return;
           targets.push({
             label: `${cfg.label} (${type.label}) — ${dept}`, dbKey: cfg.dbKey,
-            apply: (workflowId, approverMode, approversByPosition, approvers) => {
+            apply: (workflowId, approverMode, approversByPosition, approvers, coApprovalMode) => {
               if (!typeMap[type.key]) typeMap[type.key] = {};
-              typeMap[type.key][dept] = emptyConfig(workflowId, approverMode, approversByPosition, dept, approvers);
+              typeMap[type.key][dept] = emptyConfig(workflowId, approverMode, approversByPosition, dept, approvers, coApprovalMode, cfg.supportsAnyApprover);
             }
           });
         });
@@ -299,7 +313,7 @@ function collectQuickApplyUnconfiguredTargets(moduleKeys, submissionTypeKeys) {
       if (deptMap[dept]) return;
       targets.push({
         label: `${cfg.label} — ${dept}`, dbKey: cfg.dbKey,
-        apply: (workflowId, approverMode, approversByPosition, approvers) => { deptMap[dept] = emptyConfig(workflowId, approverMode, approversByPosition, dept, approvers); }
+        apply: (workflowId, approverMode, approversByPosition, approvers, coApprovalMode) => { deptMap[dept] = emptyConfig(workflowId, approverMode, approversByPosition, dept, approvers, coApprovalMode, cfg.supportsAnyApprover); }
       });
     });
   });
@@ -330,6 +344,15 @@ let qaEditingApproversByPosition = {};
 // 'POSITION'/'POSITION_AUTO_DEPT' (bật cái này tự tắt cái kia, xem onQaStepPeopleToggle()/
 // onQaStepPositionToggle()).
 let qaEditingApprovers = {};
+
+// qaEditingCoApprovalMode (12/2026, "⚡ Chỉ cần 1 người duyệt" — theo yêu cầu người dùng, mở rộng Áp Dụng
+// Nhanh thêm tuỳ chọn thứ 4 giống hệt checkbox cùng tên ở renderWorkflowTab()/module-itsupport-tier.js):
+// {stepOrder: 'ANY'} — thiếu/khác 'ANY' = hành vi ĐỒNG PHÊ DUYỆT cũ (ALL). KHÔNG loại trừ lẫn nhau với
+// Theo Chức Danh/Người Cụ Thể/để trống (đây là tuỳ chọn ĐỘC LẬP — "cần bao nhiêu người" chứ không phải
+// "gán ai") nên không cần onXxxToggle() tắt chéo như 3 lựa chọn approverMode kia. Chỉ ÁP DỤNG THẬT cho
+// module có WF_MODULE_CONFIG[modKey].supportsAnyApprover===true (xem emptyConfig() ở
+// collectQuickApplyUnconfiguredTargets() — PHASE 1, module khác luôn ghi {} dù checkbox bật).
+let qaEditingCoApprovalMode = {};
 
 // Gọi mỗi lần vào sub-tab "⚡ Áp Dụng Nhanh" (setSystemSubTab() nhánh QUICKAPPLY) VÀ mỗi lần danh sách
 // DB.workflows đổi (renderWorkflowTemplatesTable() gọi lại) để luôn khớp mẫu mới nhất, tránh chọn nhầm
@@ -438,6 +461,7 @@ function renderQuickApplyPositionSteps() {
     const isAutoDeptMode = qaEditingApproverMode[step.order] === 'POSITION_AUTO_DEPT';
     const isPositionMode = qaEditingApproverMode[step.order] === 'POSITION' || isAutoDeptMode;
     const isPeopleMode = qaEditingApproverMode[step.order] === 'PEOPLE';
+    const isAnyApproverMode = qaEditingCoApprovalMode[step.order] === 'ANY';
     const currentPositions = qaEditingApproversByPosition[step.order] || [];
     const currentApprovers = qaEditingApprovers[step.order] || [];
     const positionPickerId = `qaPositionPicker_${stepKey}`;
@@ -463,6 +487,10 @@ function renderQuickApplyPositionSteps() {
             <label class="flex items-center gap-1 text-[11px] font-semibold text-rose-700 cursor-pointer whitespace-nowrap" title="Bật để MỌI mục thiếu cấu hình trong phạm vi module đã chọn được gán NGAY (các) người cụ thể này làm người duyệt bước này — không cần vào từng màn Quy Trình & Phê Duyệt gán tay">
               <input type="checkbox" id="qaPeopleModeToggle_${stepKey}" data-op-change="onQaStepPeopleToggle" data-arg0="${stepKey}" data-arg-el="1" ${isPeopleMode ? 'checked' : ''}>
               👤 Gán Người Cụ Thể
+            </label>
+            <label class="flex items-center gap-1 text-[11px] font-semibold text-amber-700 cursor-pointer whitespace-nowrap" title="Bật để bước này chỉ cần ĐÚNG 1 trong số những người được gán duyệt là đủ (không cần tất cả) — chỉ áp dụng cho các module đã hỗ trợ tuỳ chọn này ở màn Quy Trình & Phê Duyệt (module khác trong phạm vi áp dụng sẽ bỏ qua, không bị ảnh hưởng gì)">
+              <input type="checkbox" id="qaAnyApproverToggle_${stepKey}" ${isAnyApproverMode ? 'checked' : ''}>
+              ⚡ Chỉ cần 1 người duyệt
             </label>
           </div>
         </div>
@@ -570,8 +598,13 @@ function collectQaStepModesAndPositions(wf) {
   const approverMode = {};
   const approversByPosition = {};
   const approvers = {};
+  const coApprovalMode = {};
   wf.steps.forEach(step => {
     const stepKey = `qa_${step.order}`;
+    // "⚡ Chỉ cần 1 người duyệt" (12/2026) — ĐỘC LẬP với 3 lựa chọn approverMode bên dưới (không return
+    // sớm), đọc TRƯỚC để luôn ghi nhận đúng bất kể bước đó để trống/Theo Chức Danh/Người Cụ Thể.
+    const anyApproverToggle = document.getElementById(`qaAnyApproverToggle_${stepKey}`);
+    if (anyApproverToggle && anyApproverToggle.checked) coApprovalMode[step.order] = 'ANY';
     const peopleToggle = document.getElementById(`qaPeopleModeToggle_${stepKey}`);
     if (peopleToggle && peopleToggle.checked) {
       approverMode[step.order] = 'PEOPLE';
@@ -589,7 +622,7 @@ function collectQaStepModesAndPositions(wf) {
       approversByPosition[step.order] = getMultiSelectValues(`qaPositionPicker_${stepKey}`).map(decodeWfPositionPair).filter(Boolean);
     }
   });
-  return { approverMode, approversByPosition, approvers };
+  return { approverMode, approversByPosition, approvers, coApprovalMode };
 }
 
 function renderQuickApplyConfigList() {
@@ -606,6 +639,7 @@ function renderQuickApplyConfigList() {
     const positionStepCount = Object.keys(cfg.approverMode || {}).filter(k => cfg.approverMode[k] === 'POSITION' || cfg.approverMode[k] === 'POSITION_AUTO_DEPT').length;
     const autoDeptStepCount = Object.keys(cfg.approverMode || {}).filter(k => cfg.approverMode[k] === 'POSITION_AUTO_DEPT').length;
     const peopleStepCount = Object.keys(cfg.approverMode || {}).filter(k => cfg.approverMode[k] === 'PEOPLE').length;
+    const anyApproverStepCount = Object.keys(cfg.coApprovalMode || {}).filter(k => cfg.coApprovalMode[k] === 'ANY').length;
     // submissionTypeLabels: nhãn hiện tại của các loại đã chọn lọc (xem cfg.submissionTypeKeys ở
     // saveQuickApplyConfig() — tên field giữ nguyên vì lý do tương thích ngược dữ liệu đã lưu, nhưng từ
     // Release 3/3 chứa CẢ khoá loại tờ trình lẫn khoá Loại Pháp Lý, tuỳ cfg.modules đã chọn gì). Tra theo
@@ -627,6 +661,7 @@ function renderQuickApplyConfigList() {
             ${positionStepCount ? `<span class="bg-indigo-50 border border-indigo-200 text-indigo-700 font-bold px-2 py-1 rounded-full">🧭 ${positionStepCount} bước theo Chức Danh</span>` : ''}
             ${autoDeptStepCount ? `<span class="bg-emerald-50 border border-emerald-200 text-emerald-700 font-bold px-2 py-1 rounded-full">🏢 Tự động khớp phòng ban (${autoDeptStepCount} bước)</span>` : ''}
             ${peopleStepCount ? `<span class="bg-rose-50 border border-rose-200 text-rose-700 font-bold px-2 py-1 rounded-full">👤 ${peopleStepCount} bước theo Người Cụ Thể</span>` : ''}
+            ${anyApproverStepCount ? `<span class="bg-amber-50 border border-amber-200 text-amber-700 font-bold px-2 py-1 rounded-full">⚡ ${anyApproverStepCount} bước chỉ cần 1 người duyệt</span>` : ''}
             ${submissionTypeLabels.length ? `<span class="bg-rose-50 border border-rose-200 text-rose-700 font-bold px-2 py-1 rounded-full">📑 Chỉ loại: ${submissionTypeLabels.map(escapeHtml).join(', ')}</span>` : ''}
             <span class="text-gray-400">→ gắn cho:</span>
             ${modLabels.map(l => `<span class="bg-white border rounded-full px-2 py-0.5">${escapeHtml(l)}</span>`).join('')}
@@ -689,15 +724,24 @@ async function applyQuickApplyConfig(configId) {
     ? `Lưu ý: ${positionStepCount} bước đã gán "Theo Chức Danh" sẽ có người duyệt NGAY theo đúng chức danh đó — các bước còn lại vẫn để trống, bạn vẫn cần vào "🔄 Quy Trình & Phê Duyệt" để gán tay.${autoDeptStepCount ? ` ${autoDeptStepCount} bước đã bật "🏢 Tự động khớp đúng phòng ban" — mỗi mục sẽ tự ra đúng người giữ chức danh đó CỦA RIÊNG phòng ban/mức tương ứng, không dùng chung 1 danh sách.` : ''}`
     : `Lưu ý: chỉ set số bước, KHÔNG tự gán người duyệt — bạn vẫn cần vào "🔄 Quy Trình & Phê Duyệt" để gán người duyệt cho từng bước sau khi áp dụng.`;
   const peopleNote = peopleStepCount ? ` ${peopleStepCount} bước đã gán "👤 Người Cụ Thể" sẽ có ĐÚNG (các) người đó làm người duyệt NGAY, áp dụng Y HỆT cho mọi mục trong phạm vi này.` : '';
+  const anyApproverStepCount = Object.keys(cfg.coApprovalMode || {}).filter(k => cfg.coApprovalMode[k] === 'ANY').length;
+  // Lưu ý RÕ module KHÔNG hỗ trợ "⚡ Chỉ cần 1 người duyệt" (xem supportsAnyApprover trong
+  // emptyConfig()/WF_MODULE_CONFIG) sẽ KHÔNG áp dụng tuỳ chọn này dù checkbox có bật — tránh hiểu nhầm
+  // tưởng TẤT CẢ module trong phạm vi đã chọn đều được áp dụng.
+  const anyApproverModulesSupported = (cfg.modules || []).filter(k => WF_MODULE_CONFIG[k]?.supportsAnyApprover).map(k => WF_MODULE_CONFIG[k]?.label || k);
+  const anyApproverModulesUnsupported = (cfg.modules || []).filter(k => !WF_MODULE_CONFIG[k]?.supportsAnyApprover).map(k => WF_MODULE_CONFIG[k]?.label || k);
+  const anyApproverNote = anyApproverStepCount
+    ? ` ${anyApproverStepCount} bước đã bật "⚡ Chỉ cần 1 người duyệt" sẽ áp dụng NGAY cho các module hỗ trợ (${anyApproverModulesSupported.join(', ') || 'không có'})${anyApproverModulesUnsupported.length ? ` — KHÔNG áp dụng cho: ${anyApproverModulesUnsupported.join(', ')} (module này chưa hỗ trợ tuỳ chọn đó).` : '.'}`
+    : '';
   const proceed = confirm(
     `Sẽ áp dụng mẫu "${wf.name}" (${wf.steps.length} bước) cho ${targets.length} mục ĐANG THIẾU cấu hình, trong phạm vi module: ${modLabels} — KHÔNG đụng tới module ngoài phạm vi này, KHÔNG đụng tới bất kỳ mục nào đã có sẵn cấu hình.${submissionTypeNote}\n\n` +
-    `${positionNote}${peopleNote}\n\nTiếp tục?`
+    `${positionNote}${peopleNote}${anyApproverNote}\n\nTiếp tục?`
   );
   if (!proceed) return;
 
   const dirtyKeys = [...new Set(targets.map(t => t.dbKey))];
   const snapshot = JSON.parse(JSON.stringify(Object.fromEntries(dirtyKeys.map(k => [k, DB[k] || {}]))));
-  targets.forEach(t => t.apply(cfg.workflowId, cfg.approverMode, cfg.approversByPosition, cfg.approvers));
+  targets.forEach(t => t.apply(cfg.workflowId, cfg.approverMode, cfg.approversByPosition, cfg.approvers, cfg.coApprovalMode));
 
   const savedKeys = [];
   const failedKeys = [];
@@ -740,7 +784,7 @@ async function saveQuickApplyConfig(e) {
   const modules = Array.from(document.querySelectorAll('.qaModuleCheck:checked')).map(el => el.value);
   if (!modules.length) return alert('Chọn ít nhất 1 module để gắn cấu hình này.');
   const wf = DB.workflows.find(w => w.id === workflowId);
-  const { approverMode, approversByPosition, approvers } = wf ? collectQaStepModesAndPositions(wf) : { approverMode: {}, approversByPosition: {}, approvers: {} };
+  const { approverMode, approversByPosition, approvers, coApprovalMode } = wf ? collectQaStepModesAndPositions(wf) : { approverMode: {}, approversByPosition: {}, approvers: {}, coApprovalMode: {} };
   // submissionTypeKeys (tên field giữ nguyên để tương thích ngược dữ liệu đã lưu TRƯỚC Release 3 — từ
   // Release 3/3 thực chất là "danh sách khoá LOẠI đã chọn lọc", gộp CẢ khoá loại tờ trình (SUBMISSION)
   // lẫn khoá Loại Pháp Lý (CONTRACT_APPROVAL), xem qaTypePickerItems()/updateQaSubmissionTypesVisibility()):
@@ -757,10 +801,10 @@ async function saveQuickApplyConfig(e) {
   let configId = editingQuickApplyConfigId;
   if (configId) {
     const cfg = (DB.quickApplyConfigs || []).find(c => c.id === configId);
-    if (cfg) { cfg.workflowId = workflowId; cfg.modules = modules; cfg.approverMode = approverMode; cfg.approversByPosition = approversByPosition; cfg.approvers = approvers; cfg.submissionTypeKeys = submissionTypeKeys; }
+    if (cfg) { cfg.workflowId = workflowId; cfg.modules = modules; cfg.approverMode = approverMode; cfg.approversByPosition = approversByPosition; cfg.approvers = approvers; cfg.coApprovalMode = coApprovalMode; cfg.submissionTypeKeys = submissionTypeKeys; }
   } else {
     configId = Math.max(0, ...(DB.quickApplyConfigs || []).map(c => c.id)) + 1;
-    DB.quickApplyConfigs = [...(DB.quickApplyConfigs || []), { id: configId, workflowId, modules, approverMode, approversByPosition, approvers, submissionTypeKeys }];
+    DB.quickApplyConfigs = [...(DB.quickApplyConfigs || []), { id: configId, workflowId, modules, approverMode, approversByPosition, approvers, coApprovalMode, submissionTypeKeys }];
   }
   if (!await syncStorage('quickApplyConfigs', { baseline: snapshot })) {
     DB.quickApplyConfigs = snapshot;
@@ -790,6 +834,7 @@ function editQuickApplyConfig(configId) {
   qaEditingApproverMode = JSON.parse(JSON.stringify(cfg.approverMode || {}));
   qaEditingApproversByPosition = JSON.parse(JSON.stringify(cfg.approversByPosition || {}));
   qaEditingApprovers = JSON.parse(JSON.stringify(cfg.approvers || {}));
+  qaEditingCoApprovalMode = JSON.parse(JSON.stringify(cfg.coApprovalMode || {}));
   renderQuickApplyPositionSteps();
   const btnSave = document.getElementById('btnSaveQaConfig');
   if (btnSave) btnSave.textContent = '💾 Lưu Thay Đổi';
@@ -808,6 +853,7 @@ function resetQuickApplyConfigForm() {
   qaEditingApproverMode = {};
   qaEditingApproversByPosition = {};
   qaEditingApprovers = {};
+  qaEditingCoApprovalMode = {};
   renderQuickApplyPositionSteps();
   const btnSave = document.getElementById('btnSaveQaConfig');
   if (btnSave) btnSave.textContent = '💾 Lưu Cấu Hình';

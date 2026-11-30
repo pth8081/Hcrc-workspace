@@ -134,7 +134,22 @@ async function saveSecondaryPositionQuickEdit() {
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Lỗi không xác định');
     alert('✅ Đã lưu Vị Trí Kiêm Nhiệm.');
-    renderSecondaryPositionQuickEditor(username);
+    // LỖI ĐÃ VÁ (12/2026, báo cáo người dùng thật — "lưu Kiêm Nhiệm Phê Duyệt Quy Trình qua Gán Nhanh
+    // xong, nếu lỡ bấm thêm 'Lưu Người Dùng & Phân Quyền' thì mất luôn kiêm nhiệm vừa lưu, kể cả khi
+    // không cố ý — VD IT vô tình bấm cả 2 nút"): route POST này ghi ĐÚNG xuống server, nhưng ô CHÍNH
+    // "uSecondaryPositionsMultiSelect" (bị khoá, chỉ hiển thị) vẫn giữ nguyên _gmsSelected nội bộ từ
+    // lúc MỞ FORM (xem getMultiSelectValues() ở core.js đọc thẳng _gmsSelected, không quét DOM) — giá
+    // trị CŨ đó lại bị saveUser() (module-admin-submissiongroups.js) gửi đè lên server nếu admin bấm
+    // thêm "Lưu Người Dùng & Phân Quyền" ngay sau đó mà KHÔNG tải lại trang, xoá mất thay đổi vừa lưu ở
+    // đây. Gọi lại renderSecondaryPositionsWidget() với giá trị MỚI (server vừa xác nhận qua
+    // data.secondaryPositions) để đồng bộ lại _gmsSelected của ô chính — vẫn giữ khoá (locked=true, đúng
+    // trạng thái hiện tại), chỉ cập nhật GIÁ TRỊ bên trong (hàm này tự gọi lại renderSecondaryPositionQuickEditor()
+    // ở cuối, không cần gọi riêng nữa). Đồng bộ luôn DB.users trong bộ nhớ để các chỗ khác đọc trực tiếp
+    // (VD badge kiêm nhiệm ở bảng danh sách người dùng) cũng không bị lệch tới lần tải lại trang kế tiếp.
+    const freshPositions = data.secondaryPositions || secondaryPositions;
+    renderSecondaryPositionsWidget(freshPositions, true, username);
+    const u = (DB.users || []).find(x => x.username === username);
+    if (u) u.secondaryPositions = freshPositions;
   } catch (err) {
     alert('⛔ ' + err.message);
   }
