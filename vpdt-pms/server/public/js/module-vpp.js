@@ -588,8 +588,27 @@ function previewVppWorkflow() {
 // Giai đoạn 3b "HCRC Workspace Refresh" (11/2026): badge trạng thái đổi sang .badge-* DÙNG CHUNG.
 // DRAFT ở đây là "Nháp" (chưa gửi duyệt, khác hẳn nghĩa "cần bổ sung sau khi bị trả về" ở Tài liệu/Văn
 // Bản Trình/Đăng Ký Xe) -> badge-neutral, không phải warning.
+// vppRegLastRequestChangesComment: hồ sơ đang ở DRAFT có thể là (a) nháp CHƯA TỪNG gửi lần nào, hoặc
+// (b) bị người duyệt trả về qua "🔄 Yêu Cầu Bổ Sung" (REQUEST_CHANGES, workflowEngine.js luôn reset
+// status về 'DRAFT' + step về 0) — phân biệt 2 trường hợp bằng cách xem hành động CUỐI trong history:
+// nếu là REQUEST_CHANGES thì đây chắc chắn là (b) (DRAFT không có hành động nào khác xảy ra SAU đó),
+// trả về đúng comment người duyệt đã nhập để hiện cho người đăng ký biết lý do mà KHÔNG cần mở modal.
+// LỖI ĐÃ VÁ (12/2026, người dùng phản ánh kèm ảnh chụp: "người đăng ký không có nút xem chi tiết để biết
+// lý do gửi bổ sung là gì... chỉ có phần thông tin như email") — trước đây isOwnDraft chỉ có "✏️ Sửa
+// Nháp" + "Gửi phê duyệt", KHÔNG có cách nào xem lại lý do/lịch sử xử lý trên giao diện, người đăng ký
+// phải lục lại email cũ (dễ thất lạc/khó tra khi đã xử lý nhiều hồ sơ).
+function vppRegLastRequestChangesComment(r) {
+  const hist = r.history || [];
+  const last = hist[hist.length - 1];
+  return (r.status === 'DRAFT' && last && last.action === 'REQUEST_CHANGES') ? (last.comment || '') : null;
+}
+
 function vppRegStatusBadge(r) {
-  if (r.status === 'DRAFT') return `<span class="badge-neutral">📝 Nháp</span>`;
+  if (r.status === 'DRAFT') {
+    return vppRegLastRequestChangesComment(r) !== null
+      ? `<span class="badge-warning">✏️ Cần bổ sung — chờ sửa lại</span>`
+      : `<span class="badge-neutral">📝 Nháp</span>`;
+  }
   // "bước đã làm/tổng bước" (11/2026, yêu cầu người dùng) — xem chú thích tại
   // getWorkflowStepProgress()/workflowStepProgressText() (core.js).
   const stepRatioText = workflowStepProgressText(resolveVppWorkflowConfigForItemClient(r), r.currentStep, r.status);
@@ -649,6 +668,10 @@ function renderVppRegistrations() {
     if (isOwnDraft) {
       primaryBtnHTML = `<button data-op="editVppRegDraft" data-arg0="${r.id}" class="px-2.5 py-1 bg-gray-600 text-white rounded text-xs hover:opacity-90 font-bold">✏️ Sửa Nháp</button>`;
       secondaryOptions.push({ value: 'submit', label: 'Gửi phê duyệt' });
+      // "👁️ Xem Chi Tiết / Lịch Sử" — mở LẠI modal xử lý (openVppRegModal, canApprove=false vì status
+      // không PENDING -> tự rơi vào nhánh chỉ-xem) để người đăng ký coi được TOÀN BỘ lịch sử xử lý, kể cả
+      // khi đã bị trả về bổ sung NHIỀU LẦN (không chỉ lần gần nhất đã hiện sẵn ở dòng Ghi Chú dưới đây).
+      secondaryOptions.push({ value: 'viewDetail', label: '👁️ Xem Chi Tiết / Lịch Sử' });
     } else {
       primaryBtnHTML = canApprove
         ? `<button data-op="openVppRegModal" data-arg0="${r.id}" class="px-2.5 py-1 bg-emerald-600 text-white rounded text-xs hover:opacity-90 font-bold">✍️ Xử lý / Duyệt</button>`
@@ -667,12 +690,20 @@ function renderVppRegistrations() {
       secondaryOptions.push({ value: 'viewSlip', label: '👁️ Xem Phiếu' });
       secondaryOptions.push({ value: 'downloadSlip', label: '⬇️ Tải Phiếu' });
     }
+    // Hiện NGAY lý do yêu cầu bổ sung ngay dưới badge trạng thái — không bắt người đăng ký phải bấm vào
+    // đâu mới thấy (đúng phản hồi người dùng: "chưa tiện cho người dùng... phải xem được cái phần lý do
+    // là yêu cầu bổ sung là gì" ngay trên danh sách, nút "Xem Chi Tiết/Lịch Sử" ở trên chỉ dành cho ai
+    // cần coi lại TOÀN BỘ lịch sử nhiều vòng bổ sung, không phải cách DUY NHẤT để biết lý do).
+    const requestChangesComment = vppRegLastRequestChangesComment(r);
+    const requestChangesNoteHTML = requestChangesComment
+      ? `<div class="text-xs text-amber-700 mt-1 italic">📝 Lý do: "${escapeHtml(requestChangesComment)}"</div>`
+      : '';
     return `
       <tr class="hover:bg-gray-50 border-b">
         <td class="border p-2">${escapeHtml(r.periodName || '')}</td>
         <td class="border p-2">${escapeHtml(r.creatorName)}<br><span class="text-xs text-gray-500">${escapeHtml(r.dept)}</span></td>
         <td class="border p-2 text-center">${r.items.length}</td>
-        <td class="border p-2">${vppRegStatusBadge(r)}</td>
+        <td class="border p-2">${vppRegStatusBadge(r)}${requestChangesNoteHTML}</td>
         <td class="border p-2 text-center space-x-1">${buildActionCell(r.id, primaryBtnHTML, secondaryOptions, 'runVppRegAction')}</td>
       </tr>
     `;
@@ -705,6 +736,7 @@ function runVppRegAction(id, action) {
     case 'delete': deleteVppRegAction(id); break;
     case 'viewSlip': viewVppRegistrationApprovalSlip(id); break;
     case 'downloadSlip': downloadVppRegistrationApprovalSlip(id); break;
+    case 'viewDetail': openVppRegModal(id); break;
   }
 }
 
