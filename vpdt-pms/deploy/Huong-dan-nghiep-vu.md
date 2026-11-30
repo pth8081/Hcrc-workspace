@@ -1777,6 +1777,24 @@ môn hằng ngày mà là các yêu cầu hậu cần phát sinh không đều �
   giao sau 1 tuần"). Hiện ngay ở bảng "Xem trước danh mục" sau khi tải file
   lên (cột cuối cùng). Sửa Kỳ (xem mục "✏️ Sửa Kỳ" ở trên) vẫn giữ nguyên
   Ghi Chú của từng mặt hàng nếu không tải file mới lên để thay thế.
+  **SỬA 12/2026 (lỗi thật người dùng báo cáo trên production, bản 31.72): cột
+  Ghi Chú chỉ mới hiện ở bảng "Xem trước danh mục" của Hành Chính lúc upload —
+  CHƯA hề lan tới các màn nhân viên/người duyệt thực tế dùng hằng ngày.** Đã
+  bổ sung đủ cho toàn bộ chuỗi còn lại:
+  - Bảng **"Chọn mặt hàng & số lượng"** lúc nhân viên đăng ký (tab 📝 Đăng Ký)
+    giờ hiện thêm cột **Ghi Chú** (trước cột Số Lượng) — đọc trực tiếp từ
+    danh mục của kỳ, không cần nhập gì thêm.
+  - Khi nhân viên **Gửi phê duyệt**, Ghi Chú của mặt hàng được LƯU LẠI (snapshot)
+    vào chính hồ sơ đăng ký đã gửi — không bị mất dù sau đó admin có sửa/thay
+    đổi lại danh mục của kỳ.
+  - Modal **"🖇️ Xử Lý Đăng Ký Văn Phòng Phẩm"** (người duyệt mở để Duyệt/Từ
+    Chối/Yêu Cầu Bổ Sung) hiện thêm cột Ghi Chú trong bảng mặt hàng.
+  - **Phiếu Phê Duyệt** (xem/tải sau khi đã duyệt xong) cũng hiện thêm cột
+    Ghi Chú trong bảng mặt hàng.
+  Lưu ý: báo cáo **"📊 Theo Dõi Đăng Ký – Đặt Hàng – Cấp Phát"** (xuất Excel)
+  CHƯA thêm cột này ở đợt sửa này (cột `note` trong file xuất đó đang mang
+  nghĩa khác — "ý kiến phê duyệt gần nhất" — nên cần đặt tên cột riêng để
+  tránh nhầm lẫn; sẽ bổ sung ở đợt sau nếu người dùng cần).
   **"✏️ Sửa Kỳ" + "🔓 Mở Lại Kỳ" (từ 12/2026, theo yêu cầu người dùng kèm ảnh
   chụp màn "Các Kỳ Đăng Ký")** — người có quyền quản lý VPP (`vppManage` hoặc
   admin) giờ sửa/mở lại được 1 kỳ đã tạo, thay vì chỉ tạo mới/kết thúc/xóa như

@@ -385,6 +385,7 @@ async function onVppRegPeriodChange() {
       <td class="border p-2 text-gray-500">${escapeHtml(it.unit || '')}</td>
       <td class="border p-2 text-gray-500">${escapeHtml(it.spec || '')}</td>
       <td class="border p-2 text-right text-gray-500">${it.price != null ? Number(it.price).toLocaleString('vi-VN') : ''}</td>
+      <td class="border p-2 text-gray-500">${escapeHtml(it.note || '')}</td>
       <td class="border p-1"><input type="number" min="0" step="1" id="vppItemQty_${idx}" value="${savedQtyByName.get(it.name) || ''}" data-op-input="updateVppRegTotalDisplay" class="w-full border p-1 rounded text-xs" placeholder="0"></td>
     </tr>
   `).join('');
@@ -760,7 +761,7 @@ function openVppRegModal(regId) {
       <table class="w-full border-collapse border text-xs bg-white">
         <thead><tr class="bg-gray-100 text-left">
           <th class="border p-1">Mã hàng</th><th class="border p-1">Mặt hàng</th><th class="border p-1">Đơn vị</th>
-          <th class="border p-1 text-center">Số lượng</th><th class="border p-1 text-right">Đơn giá</th><th class="border p-1 text-right">Thành tiền</th>
+          <th class="border p-1 text-center">Số lượng</th><th class="border p-1 text-right">Đơn giá</th><th class="border p-1 text-right">Thành tiền</th><th class="border p-1">Ghi chú</th>
         </tr></thead>
         <tbody>
           ${r.items.map(it => `<tr>
@@ -770,9 +771,10 @@ function openVppRegModal(regId) {
             <td class="border p-1 text-center">${it.qty}</td>
             <td class="border p-1 text-right">${it.price != null ? Number(it.price).toLocaleString('vi-VN') : ''}</td>
             <td class="border p-1 text-right">${it.price != null ? (it.price * it.qty).toLocaleString('vi-VN') : ''}</td>
+            <td class="border p-1 text-gray-500">${escapeHtml(it.note || '')}</td>
           </tr>`).join('')}
         </tbody>
-        ${itemsTotal ? `<tfoot><tr class="font-bold bg-gray-50"><td class="border p-1" colspan="5">Tổng cộng</td><td class="border p-1 text-right">${itemsTotal.toLocaleString('vi-VN')}</td></tr></tfoot>` : ''}
+        ${itemsTotal ? `<tfoot><tr class="font-bold bg-gray-50"><td class="border p-1" colspan="5">Tổng cộng</td><td class="border p-1 text-right">${itemsTotal.toLocaleString('vi-VN')}</td><td class="border p-1"></td></tr></tfoot>` : ''}
       </table>
     </div>
   `;
@@ -859,6 +861,7 @@ function buildVppRegistrationApprovalSlipHTML(r) {
       <td class="as-items-right">${it.qty}</td>
       <td class="as-items-right">${it.price != null ? Number(it.price).toLocaleString('vi-VN') : ''}</td>
       <td class="as-items-right">${it.price != null ? (it.price * it.qty).toLocaleString('vi-VN') : ''}</td>
+      <td>${escapeHtml(it.note || '')}</td>
     </tr>`).join('');
 
   const bodyHTML = `
@@ -869,7 +872,7 @@ function buildVppRegistrationApprovalSlipHTML(r) {
     </table>
     <div class="as-section-title">Danh Sách Mặt Hàng Đăng Ký</div>
     <table class="as-items-table">
-      <thead><tr><th>STT</th><th>Mặt hàng</th><th>Mã hàng</th><th>ĐVT</th><th>SL</th><th>Đơn giá</th><th>Thành tiền</th></tr></thead>
+      <thead><tr><th>STT</th><th>Mặt hàng</th><th>Mã hàng</th><th>ĐVT</th><th>SL</th><th>Đơn giá</th><th>Thành tiền</th><th>Ghi chú</th></tr></thead>
       <tbody>${itemsRows}</tbody>
     </table>
   `;
