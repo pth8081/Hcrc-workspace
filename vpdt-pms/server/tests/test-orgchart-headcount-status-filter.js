@@ -184,11 +184,11 @@ async function main() {
   await page.selectOption('#ocHeadcountFilterStatus', 'probation');
   await page.waitForTimeout(150);
 
-  check('CÓ lọc "Đang thử việc" -> banner cảnh báo hiện ra, đúng nội dung', (async () => {
-    const visible = await page.isVisible('#orgChartHeadcountStatusFilterNote');
-    const text = await page.textContent('#orgChartHeadcountStatusFilterNote');
-    return visible && text.includes('Đang thử việc') && text.includes('MỌI dòng');
-  })(), 'Kiểm tra banner');
+  const bannerVisible = await page.isVisible('#orgChartHeadcountStatusFilterNote');
+  const bannerText = await page.textContent('#orgChartHeadcountStatusFilterNote');
+  check('CÓ lọc "Đang thử việc" -> banner cảnh báo hiện ra, đúng nội dung',
+    bannerVisible && bannerText.includes('Đang thử việc') && bannerText.includes('MỌI dòng'),
+    `visible=${bannerVisible} text=${bannerText}`);
 
   const rootCellsAfter = await getRowCells('Công Ty');
   const [quotaA, actualA, , , , , , , varianceA] = lastN(rootCellsAfter, 9);
