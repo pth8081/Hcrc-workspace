@@ -263,7 +263,14 @@ function buildFlatGroupedHeadcountReport(version, employeeProfiles, hrProcesses,
       kind, nodeId: deptNode.nodeId, sttLabel, label: deptNode.nodeName, abbr: abbrForNode(deptNode, deptAbbrs),
       quota: s.quota, actualTotal: s.actualTotal, variance: s.variance,
       active: s.active, onLeave: s.onLeave, offboarding: s.offboarding, secondary: s.secondary,
-      fullTime: s.fullTime, partTime: s.partTime, probation: s.probation
+      fullTime: s.fullTime, partTime: s.partTime, probation: s.probation,
+      // selfOnly (MỚI, 12/2026, theo lỗi agent review độc lập phát hiện khi thêm lọc client-side tính lại
+      // sub total — xem ocHeadcountFilteredReport()/module-orgchart.js): client cần biết node này có bật
+      // headcountSelfOnly hay không để khi lọc, CHỈ cộng dồn lại từ các Vị Trí TRỰC THUỘC node này (không
+      // cộng cả Phòng/Ban con), đúng ý nghĩa "chỉ tính TGĐ + Phó TGĐ gắn trực tiếp, không cộng luôn các
+      // Ban khác nằm dưới nó" — giữ NHẤT QUÁN với computeHeadcountReport() ở trên (displayAgg = selfOnly ?
+      // ownAgg : agg).
+      selfOnly: !!deptNode.headcountSelfOnly
     });
   }
 

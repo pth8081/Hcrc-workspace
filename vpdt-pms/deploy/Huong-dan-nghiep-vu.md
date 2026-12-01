@@ -9531,46 +9531,47 @@ Nhân Sự/Hợp Đồng) sẽ bị 403 nếu không mở rộng. Khớp theo `e
 1. Đoạn giải thích các cột ("Định biên = số chỗ được duyệt...", khá dài) —
    thu gọn được, mặc định ĐÓNG, bấm "📖 Xem Giải Thích Các Cột" để mở, nội
    dung giữ NGUYÊN VĂN.
-2. Bộ lọc MỚI **Phòng Ban** + **Vị Trí / Chức Danh** (gõ tự do, có gợi ý sdd*
-   lấy thẳng từ báo cáo vừa tải, không gọi API riêng) **+ 🔍 Tìm Kiếm Nhanh**
-   (MỚI, thêm sau khi người dùng xem demo và yêu cầu thêm: *"cho cái mục một
-   cái tìm kiếm nữa là tìm kiếm nhanh ấy, gõ bất cứ một cái ký tự nào cũng
-   hiện ra"*) — thu gọn được, mặc định ĐÓNG (3 ô cùng nằm trong 1 panel, chung
-   1 nút thu gọn). **Tìm Kiếm Nhanh** (`#ocHeadcountFilterQuick`) khác 2 ô
-   Phòng Ban/Vị Trí: nó khớp GỘP tất cả cột (phòng ban/bộ phận/nhóm/chức
-   danh/cấp bậc/mã vị trí) trong CÙNG 1 ô duy nhất — gõ 1 ký tự bất kỳ (VD mã
-   vị trí "VT3", cấp bậc "TK", hoặc tên phòng ban) là lọc ngay không cần biết
-   trước nó thuộc cột nào, theo đúng khuôn ô-tìm-từ-khoá-đơn-lẻ đã có ở Hồ Sơ
-   Nhân Sự (`#hrpfManageSearch`) — input thường, không dùng sdd (vì đây là
-   tìm "mọi cột" chứ không phải chọn đúng 1 giá trị cụ thể của 1 cột). Báo
-   cáo là bảng PHẲNG đã nhóm sẵn theo cây (GROUP1 ⊃ GROUP2 ⊃ vị trí, xem
-   `buildFlatGroupedHeadcountReport()`, `lib/headcountReport.js`) — cả 3 ô
-   lọc đều giữ ĐÚNG cấu trúc phân cấp này (`ocHeadcountFilteredRows()`,
-   `module-orgchart.js`): dựng lại cây tạm, chỉ giữ vị trí khớp từ khoá, rồi
-   CHỈ hiện nhóm cha (GROUP1/GROUP2) nào còn ít nhất 1 vị trí con khớp — ẩn
-   HẲN nhóm cha rỗng sau khi lọc (không lọc phẳng đơn thuần, sẽ mất ngữ cảnh
-   "thuộc phòng ban/nhóm nào" của vị trí còn lại). Lọc THUẦN PHÍA CLIENT
-   (không gọi lại API — báo cáo đã tải sẵn trong bộ nhớ, cache lại để lọc
-   nhiều lần không cần tải lại).
-3. **Lọc theo Trạng Thái Nhân Sự (12/2026, theo yêu cầu người dùng "khi nhân
-   sự filter lấy theo trạng thái nào thì tất cả các dòng tổng sẽ là sub
-   total... lọc học việc thì tổng các dòng cũng chỉ tính học việc thôi")** —
-   thêm ô thứ 4 **"Trạng Thái Nhân Sự"** (`#ocHeadcountFilterStatus`, `<select>`
-   6 giá trị: Full Time/Part Time/Đang thử việc/Kiêm Nhiệm/Đang bàn giao nghỉ
-   việc/Thai sản-nghỉ ốm) vào CÙNG panel bộ lọc trên (nay 4 cột). **KHÁC HẲN**
-   3 ô Phòng Ban/Vị Trí/Tìm Kiếm Nhanh (không ẩn/hiện dòng nào) — khi chọn 1
-   trạng thái, 2 cột **"Thực Tế"** và **"Chênh Lệch"** ở **MỌI dòng** (kể cả
-   dòng tổng Công Ty và các dòng nhóm Phòng Ban/Khối theo cây) tự đổi sang
-   CHỈ tính sub-total của đúng trạng thái đã chọn (VD chọn "Đang thử việc" ở
-   dòng Công Ty thì Thực Tế = tổng số đang thử việc toàn công ty, Chênh Lệch
-   = Định Biên − số đó), thay vì luôn hiện tổng đầy đủ actualTotal/variance
-   như mặc định. Có banner cảnh báo màu vàng nhắc rõ đang lọc theo trạng thái
-   nào ngay dưới panel. Thuần client-side (`ocHeadcountDisplayTotal()`/
-   `ocHeadcountDisplayVariance()`, `module-orgchart.js`) — đọc lại đúng field
-   breakdown đã cộng dồn sẵn theo cây từ server (`lib/headcountReport.js`,
-   không đổi gì), không gọi API riêng. Chọn lại "Tất cả" hoặc mở lại modal thì
-   trở về đúng Thực Tế/Chênh Lệch mặc định. Test mới:
-   `tests/test-orgchart-headcount-status-filter.js`.
+2. Bộ lọc MỚI 4 ô **Phòng Ban** / **Vị Trí / Chức Danh** / **🔍 Tìm Kiếm
+   Nhanh** / **Trạng Thái Nhân Sự** (`<select>` 6 giá trị: Full Time/Part
+   Time/Đang thử việc/Kiêm Nhiệm/Đang bàn giao nghỉ việc/Thai sản-nghỉ ốm) —
+   gộp chung 1 panel thu gọn được, mặc định ĐÓNG. **Tìm Kiếm Nhanh**
+   (`#ocHeadcountFilterQuick`) khác 2 ô Phòng Ban/Vị Trí: khớp GỘP tất cả cột
+   (phòng ban/bộ phận/nhóm/chức danh/cấp bậc/mã vị trí) trong CÙNG 1 ô duy
+   nhất, input thường không dùng sdd (tìm "mọi cột" chứ không chọn đúng 1 giá
+   trị). Báo cáo là bảng PHẲNG đã nhóm sẵn theo cây (GROUP1 ⊃ GROUP2 ⊃ vị trí,
+   xem `buildFlatGroupedHeadcountReport()`, `lib/headcountReport.js`).
+
+   **Quy tắc ÁP DỤNG ĐỒNG NHẤT cho CẢ 4 ô lọc** (12/2026, sau khi người dùng
+   phản hồi lại đợt demo đầu tiên vốn chỉ đổi cột hiển thị cho ô Trạng Thái:
+   *"filter theo chức danh và phòng ban đang không hiện sub total mà vẫn
+   hiện tất cả... các phòng ban và siêu thị không có nội dung trong filter
+   thì ẩn đi... cả định biên và thực tế chỉ hiện thị phần lọc thay vì hiển
+   thị all"*) — xem `ocHeadcountFilteredReport()`, `module-orgchart.js`:
+   - **Ẩn hẳn** vị trí không khớp BẤT KỲ điều kiện đang bật (kể cả khi lọc
+     Trạng Thái mà vị trí đó có số 0 ở đúng trạng thái đang lọc — không còn
+     hiện dòng "0" nữa); Phòng Ban/Khối/GROUP2 không còn vị trí con nào khớp
+     cũng ẨN HẲN (giữ nguyên quy tắc đã có từ đầu).
+   - **Định Biên + Thực Tế + Chênh Lệch + mọi cột breakdown khác** (Kiêm
+     Nhiệm/Đang Bàn Giao/Thai Sản-Nghỉ Ốm/Full Time/Part Time/Đang Thử Việc)
+     ở MỌI dòng tổng (Công Ty, Phòng Ban/Khối, GROUP2) được **CỘNG DỒN LẠI
+     chỉ từ các vị trí còn hiển thị sau lọc** — không còn giữ nguyên tổng ĐẦY
+     ĐỦ chưa lọc như trước. Tôn trọng ĐÚNG quy tắc "hasAnyQuota" (Định Biên
+     để trống "—" nếu không vị trí nào còn hiển thị có đặt Định Biên) và
+     **tôn trọng cờ "☑ Chỉ tính Định Biên/Thực Tế riêng của node này"**
+     (`headcountSelfOnly`) — Phòng/Ban bật cờ này khi lọc vẫn CHỈ cộng dồn
+     lại từ các Vị Trí TRỰC THUỘC chính nó, không cộng cả Phòng/Ban con dù
+     đang hiển thị khớp (server trả thêm field `selfOnly` trên mỗi dòng
+     GROUP1/GROUP2 để client biết, xem `pushGroupRow()` trong
+     `lib/headcountReport.js`).
+   - Có thể **kết hợp nhiều ô lọc cùng lúc** (VD vừa lọc Phòng Ban vừa lọc
+     Trạng Thái) — subtotal tính đúng theo giao của TẤT CẢ điều kiện đang bật.
+   - Banner cảnh báo màu vàng hiện khi đang lọc theo Trạng Thái, nhắc rõ cả
+     việc ẩn vị trí không khớp. Chọn lại "Tất cả" (cả 4 ô) hoặc mở lại modal
+     thì trở về đúng số liệu mặc định ban đầu.
+   - Thuần client-side (không gọi lại API — báo cáo đã tải sẵn trong bộ nhớ,
+     cache lại để lọc nhiều lần không cần tải lại). Test:
+     `tests/test-orgchart-headcount-status-filter.js`,
+     `tests/test-orgchart-headcount-filter-explain.js`.
 
 Test mới cho cả 4 màn: `tests/test-hrprofile-manage-filter-panel.js`,
 `tests/test-hrcontract-filter-panel.js`, `tests/test-hrlifecycle-filter-panel.js`,
