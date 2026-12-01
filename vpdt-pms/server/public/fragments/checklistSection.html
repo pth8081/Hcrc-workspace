@@ -132,6 +132,17 @@
         <div id="checklistVsattpUnclassifiedWarn" class="hidden bg-amber-50 border border-amber-300 text-amber-800 text-[11px] rounded p-2"></div>
         <div id="checklistVsattpStatsWrap" class="grid grid-cols-2 md:grid-cols-4 gap-3"></div>
 
+        <!-- Danh sách bài đã nộp (12/2026, theo yêu cầu người dùng: "người quản lý có thể xem được hết
+             các checklist VSATTP của nhân viên" — quyền checklistAtvstpReportView ĐÃ CÓ SẴN, cho phép xem
+             mọi bài, nhưng trước đây KHÔNG CÓ danh sách nào ở đây để bấm vào xem chi tiết/ảnh minh chứng —
+             bảng phẳng bên panel "Checklist Thường" gần đó KHÔNG tới được vì nằm sau quyền
+             checklistReportView riêng, người chỉ có checklistAtvstpReportView không thấy panel đó) — xem
+             renderChecklistVsattpDashboard()/module-checklist.js. -->
+        <div class="bg-white border rounded p-3">
+          <h4 class="font-bold text-gray-700 text-xs mb-2">📋 Danh Sách Bài Đã Nộp (theo bộ lọc đang chọn)</h4>
+          <div id="checklistVsattpTableWrap" class="overflow-x-auto"></div>
+        </div>
+
         <!-- Dashboard "Đã làm/Chưa làm" (10/2026, yêu cầu người dùng) — coverage tính trên TOÀN BỘ
              DB.stores, không lọc theo bộ lọc siêu thị/cửa hàng ở trên. -->
         <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
@@ -191,6 +202,24 @@
           <h4 class="font-bold text-red-800 text-xs mb-1">🚨 Tỷ lệ Cửa Hàng vi phạm theo từng tiêu chí</h4>
           <p class="text-[11px] text-gray-400 mb-2">% số Cửa Hàng (trên tổng số CH đã kiểm tra trong kỳ) có ít nhất 1 lần mắc lỗi này</p>
           <div id="checklistVsattpViolCh" class="space-y-1"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal "Xem chi tiết" 1 bài checklist đã nộp — CHỈ ĐỌC (12/2026, theo yêu cầu người dùng: "người
+         làm checklist có tự xem lại được... thông tin họ đánh giá, hình ảnh họ đánh giá hay không") —
+         dùng CHUNG cho nút "🔍 Xem chi tiết" ở tab Kết Quả & Phản Hồi LẪN bảng Báo Cáo (xem
+         openChecklistSubmissionDetailView()/module-checklist.js). KHÁC HẲN #checklistSubmissionFormWrap
+         (form LÀM BÀI, có input sửa được, chỉ mở khi còn DRAFT) — modal này không có input/nút sửa nào. -->
+    <div id="checklistSubmissionDetailModal" class="hidden fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center z-[60] p-4">
+      <div class="bg-white rounded-lg shadow-xl w-full max-w-2xl max-h-[90vh] overflow-y-auto">
+        <div class="p-4 border-b flex justify-between items-center sticky top-0 bg-white">
+          <h3 id="checklistSubmissionDetailTitle" class="font-bold text-base text-gray-800">Chi tiết checklist</h3>
+          <button type="button" data-op="closeChecklistSubmissionDetailView" class="text-gray-400 hover:text-gray-600 text-2xl leading-none">&times;</button>
+        </div>
+        <div id="checklistSubmissionDetailBody" class="p-4 space-y-2"></div>
+        <div class="p-4 border-t flex justify-end">
+          <button type="button" data-op="closeChecklistSubmissionDetailView" class="px-3 py-1.5 rounded text-xs font-bold bg-gray-200 hover:bg-gray-300">Đóng</button>
         </div>
       </div>
     </div>

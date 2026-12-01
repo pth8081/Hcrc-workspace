@@ -44,7 +44,15 @@ function setChecklistSubTab(tab) {
 function updateChecklistSubTabVisibility() {
   const canReport = canViewChecklistReportsClient(currentUser) && hasModuleAccess(currentUser, 'checklistReport');
   const canExecute = (canExecuteChecklistGeneralClient(currentUser) || canExecuteChecklistAtvstpClient(currentUser)) && hasModuleAccess(currentUser, 'checklistExecute');
-  const canSeeResult = currentUser?.posType === 'STORE' && !!currentUser?.dept && hasModuleAccess(currentUser, 'checklistResult');
+  // LỖI ĐÃ VÁ (12/2026, theo yêu cầu người dùng "người làm checklist có tự xem lại được checklist của
+  // mình hay không"): trước đây CHỈ hiện tab cho `posType==='STORE'` (nhân viên gắn siêu thị) — người
+  // thực hiện "Checklist An Toàn Thực Phẩm" (CONTROL_AUDIT, thường là nhân viên Kiểm Soát/HO, KHÔNG gắn
+  // posType STORE) hay người thực hiện "Checklist Thường" theo phạm vi HO (checklistExecuteScope) KHÔNG
+  // BAO GIỜ thấy tab này dù server đã luôn cho tự xem bài mình nộp (canViewChecklistSubmission(),
+  // lib/recordViewScope.js). Nay OR thêm điều kiện "có quyền THỰC HIỆN checklist nào đó" — giữ nguyên
+  // nhánh posType STORE cũ (GĐ/NV siêu thị vẫn xem được bài đồng nghiệp làm tại siêu thị mình, không chỉ
+  // bài tự mình làm).
+  const canSeeResult = (canExecuteChecklistGeneralClient(currentUser) || canExecuteChecklistAtvstpClient(currentUser) || (currentUser?.posType === 'STORE' && !!currentUser?.dept)) && hasModuleAccess(currentUser, 'checklistResult');
   document.getElementById('btnChecklistSubExecute').classList.toggle('hidden', !canExecute);
   document.getElementById('btnChecklistSubResult').classList.toggle('hidden', !canSeeResult);
   document.getElementById('btnChecklistSubReport').classList.toggle('hidden', !canReport);
@@ -586,9 +594,12 @@ function renderChecklistResultTab() {
           <div class="font-bold text-gray-800 text-sm">${escapeHtml(s.templateName)} — ${escapeHtml(s.storeCode)}</div>
           <div class="text-[11px] text-gray-500">Nộp lúc ${escapeHtml(s.submittedAt || '')} bởi ${escapeHtml(s.submittedByName || '')}</div>
         </div>
-        <span class="px-2 py-0.5 rounded-full text-[11px] font-bold ${s.hasCriticalFail ? 'bg-red-100 text-red-700' : s.isPassed === false ? 'bg-amber-100 text-amber-700' : 'bg-emerald-100 text-emerald-700'}">
-          ${s.scorePercent != null ? s.scorePercent.toFixed(1) + '% · ' : ''}${s.hasCriticalFail ? 'Lỗi nghiêm trọng' : (s.isPassed === false ? 'Không đạt' : (s.isPassed === true ? 'Đạt' : '—'))}
-        </span>
+        <div class="flex items-center gap-2">
+          <span class="px-2 py-0.5 rounded-full text-[11px] font-bold ${s.hasCriticalFail ? 'bg-red-100 text-red-700' : s.isPassed === false ? 'bg-amber-100 text-amber-700' : 'bg-emerald-100 text-emerald-700'}">
+            ${s.scorePercent != null ? s.scorePercent.toFixed(1) + '% · ' : ''}${s.hasCriticalFail ? 'Lỗi nghiêm trọng' : (s.isPassed === false ? 'Không đạt' : (s.isPassed === true ? 'Đạt' : '—'))}
+          </span>
+          <button type="button" data-op="openChecklistSubmissionDetailView" data-arg0="${s.id}" class="px-2 py-0.5 rounded text-[11px] font-bold bg-sky-600 text-white hover:bg-sky-700">🔍 Xem chi tiết</button>
+        </div>
       </div>
       ${(() => {
         const canRespond = s.templateType === 'CONTROL_AUDIT' && s.storeCode === user.dept && user.posType === 'STORE';
@@ -626,6 +637,105 @@ async function submitChecklistStoreResponse(submissionId) {
     expandedChecklistResponseEdits.delete(submissionId);
     renderChecklistResultTab();
   } catch (err) { alert('⛔ ' + err.message); }
+}
+
+// ===================== Xem chi tiết 1 bài đã nộp — CHỈ ĐỌC (12/2026, theo yêu cầu người dùng: "người làm
+// checklist có tự xem lại được... thông tin họ đánh giá, hình ảnh họ đánh giá hay không") =====================
+// Dùng chung 1 modal cho MỌI nơi bấm "🔍 Xem chi tiết" (tab Kết Quả & Phản Hồi của người thực hiện, bảng
+// Báo Cáo của người có quyền checklistReportView/checklistAtvstpReportView) — an toàn gọi ở bất kỳ đâu vì
+// MỌI bản ghi có mặt trong DB.checklistSubmissions đã được server lọc sẵn đúng phạm vi người xem
+// (filterChecklistSubmissionsForUser()/lib/recordViewScope.js — "bài của ai thì người đó xem", quản lý có
+// quyền báo cáo xem được TOÀN BỘ). KHÔNG dùng lại renderChecklistSubmissionForm()/
+// renderChecklistDeductionSubmissionForm() (đó là FORM LÀM BÀI, chỉ mở được khi còn DRAFT, có input sửa
+// được) — viết riêng bản CHỈ HIỂN THỊ, không có input/nút sửa/nút xoá ảnh nào.
+function openChecklistSubmissionDetailView(submissionId) {
+  const sub = (DB.checklistSubmissions || []).find(s => s.id === Number(submissionId));
+  if (!sub) return alert('⛔ Không tìm thấy bài làm');
+  const template = (DB.checklistTemplates || []).find(t => t.id === sub.templateId);
+  if (!template) return alert('⛔ Không tìm thấy checklist gốc của bài làm này');
+  document.getElementById('checklistSubmissionDetailTitle').textContent = `${template.templateName} — ${sub.storeCode}`;
+  document.getElementById('checklistSubmissionDetailBody').innerHTML = renderChecklistSubmissionDetailBody(sub, template);
+  document.getElementById('checklistSubmissionDetailModal').classList.remove('hidden');
+}
+function closeChecklistSubmissionDetailView() {
+  document.getElementById('checklistSubmissionDetailModal').classList.add('hidden');
+  document.getElementById('checklistSubmissionDetailBody').innerHTML = '';
+}
+function renderChecklistSubmissionDetailBody(sub, template) {
+  const resultBadge = `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold ${sub.hasCriticalFail ? 'bg-red-100 text-red-700' : sub.isPassed === false ? 'bg-amber-100 text-amber-700' : 'bg-emerald-100 text-emerald-700'}">
+      ${sub.scorePercent != null ? sub.scorePercent.toFixed(1) + '% · ' : ''}${sub.hasCriticalFail ? 'Lỗi nghiêm trọng' : (sub.isPassed === false ? 'Không đạt' : (sub.isPassed === true ? 'Đạt' : '—'))}
+    </span>`;
+  const summary = `
+    <div class="flex items-start justify-between gap-2 flex-wrap bg-gray-50 rounded p-2 text-xs">
+      <div class="space-y-0.5">
+        <div><b>Siêu thị:</b> ${escapeHtml(sub.storeCode)}</div>
+        <div><b>Người làm:</b> ${escapeHtml(sub.submittedByName || '')}</div>
+        <div><b>Nộp lúc:</b> ${escapeHtml(sub.submittedAt || '')}</div>
+      </div>
+      ${resultBadge}
+    </div>`;
+  const body = template.templateKind === 'DEDUCTION' ? renderChecklistSubmissionDetailDeductionBody(sub, template) : renderChecklistSubmissionDetailQaBody(sub, template);
+  const storeResponse = sub.storeResponseText ? `<div class="text-xs text-gray-600 bg-sky-50 rounded p-2">💬 Phản hồi siêu thị: ${escapeHtml(sub.storeResponseText)}</div>` : '';
+  return summary + '<div class="space-y-2">' + body + '</div>' + storeResponse;
+}
+function renderChecklistSubmissionDetailQaBody(sub, template) {
+  const visibleQuestions = computeChecklistVisibleQuestionsClient(template, sub.answers);
+  const answersByQ = new Map((sub.answers || []).map(a => [a.questionId, a]));
+  return visibleQuestions.map(q => {
+    const ans = answersByQ.get(q.id) || { optionIds: [], note: '', deadline: '', attachments: [] };
+    const selectedTexts = (q.options || []).filter(o => (ans.optionIds || []).includes(o.id))
+      .map(o => escapeHtml(o.text) + (o.isCriticalFail ? ' <span class="text-red-600 font-bold">(Lỗi nghiêm trọng)</span>' : ''));
+    return `
+    <div class="border rounded p-3 space-y-1.5">
+      <div class="font-semibold text-gray-800 text-sm">${escapeHtml(q.text)} ${q.isRequired ? '<span class="text-red-500">*</span>' : ''}</div>
+      <div class="text-xs text-gray-700">${selectedTexts.length ? '✅ ' + selectedTexts.join(', ') : '<span class="text-gray-400 italic">Chưa trả lời</span>'}</div>
+      ${ans.note ? `<div class="text-[11px] text-gray-600 bg-gray-50 rounded p-1.5">💬 Kiến nghị: ${escapeHtml(ans.note)}</div>` : ''}
+      ${ans.deadline ? `<div class="text-[11px] text-gray-600">⏰ Thời hạn xử lý: ${escapeHtml(ans.deadline)}</div>` : ''}
+      <div class="flex flex-wrap gap-2">${renderChecklistAttachmentThumbnails(ans.attachments)}</div>
+    </div>`;
+  }).join('');
+}
+function renderChecklistSubmissionDetailDeductionBody(sub, template) {
+  const deductionsByCriteria = new Map((sub.deductions || []).map(d => [d.criteriaId, d]));
+  return (template.categories || []).map(cat => `
+    <div class="bg-rose-50 border border-rose-200 rounded p-3 space-y-2">
+      <div class="font-bold text-gray-800 text-sm">${escapeHtml(cat.name)} <span class="text-rose-600 font-normal">(tối đa ${cat.maxDeduction} điểm)</span></div>
+      ${(cat.subItems || []).map(sub2 => `
+        <div class="pl-3 border-l-2 border-rose-200 space-y-2">
+          <div class="font-semibold text-gray-700 text-xs">${escapeHtml(sub2.name)}</div>
+          ${(sub2.criteria || []).map(c => {
+            const d = deductionsByCriteria.get(c.id);
+            return `
+            <div class="bg-white border rounded p-2 space-y-1">
+              <div class="text-xs text-gray-800">${escapeHtml(c.description)}</div>
+              <div class="text-xs ${d && d.deductedPoints > 0 ? 'text-red-600 font-bold' : 'text-gray-400 italic'}">${d && d.deductedPoints > 0 ? `Trừ ${d.deductedPoints} điểm` : 'Không trừ điểm'}</div>
+              ${d?.description ? `<div class="text-[11px] text-gray-600">📝 ${escapeHtml(d.description)}</div>` : ''}
+              ${d?.note ? `<div class="text-[11px] text-gray-600 bg-gray-50 rounded p-1.5">💬 Kiến nghị: ${escapeHtml(d.note)}</div>` : ''}
+              ${d?.deadline ? `<div class="text-[11px] text-gray-600">⏰ Thời hạn xử lý: ${escapeHtml(d.deadline)}</div>` : ''}
+              <div class="flex flex-wrap gap-2">${renderChecklistAttachmentThumbnails(d?.attachments)}</div>
+            </div>`;
+          }).join('')}
+        </div>`).join('')}
+    </div>`).join('');
+}
+// renderChecklistAttachmentThumbnails()/viewChecklistAttachmentPhoto() — ảnh minh chứng checklist LUÔN
+// là ảnh (input chọn ảnh chỉ accept="image/*", xem renderChecklistPhotoInput()) nên luôn render được
+// trực tiếp dạng <img>. Bấm vào mở khung "Protected View" DÙNG CHUNG toàn hệ thống (watermark, chặn tải
+// về dễ dàng — xem openFileProtectedView()/module-tailieu.js) thay vì link tải thẳng như ở form làm bài
+// (form làm bài cho tải vì đó là CHÍNH người đang làm bài, còn đây có thể là người khác xem lại).
+// openFileProtectedView() thuộc cụm "formbuilder-nav" nạp lười — PHẢI qua ensureFnReady() trước khi gọi
+// trực tiếp (không đi qua data-op) vì module-checklist.js không đảm bảo cụm đó đã nạp sẵn.
+function renderChecklistAttachmentThumbnails(attachments) {
+  if (!(attachments || []).length) return '<span class="text-[11px] text-gray-400 italic">Không có ảnh minh chứng.</span>';
+  return attachments.map(a => `
+    <button type="button" data-op="viewChecklistAttachmentPhoto" data-arg0="${cspArgLiteral(a.fileUrl)}" data-arg1="${cspArgLiteral(a.fileType || '')}" data-arg2="${cspArgLiteral(a.fileName || '')}" class="block" title="Xem ảnh">
+      <img src="${escapeHtml(a.fileUrl)}" alt="${escapeHtml(a.fileName || 'ảnh minh chứng')}" class="w-20 h-20 object-cover rounded border hover:ring-2 hover:ring-sky-400" loading="lazy">
+    </button>`).join('');
+}
+function viewChecklistAttachmentPhoto(fileUrl, fileType, fileName) {
+  ensureFnReady('openFileProtectedView').then(() => {
+    window.openFileProtectedView({ title: `📎 ${fileName || 'Ảnh minh chứng'}`, fileSrc: fileUrl, fileType, fileName });
+  }).catch(err => alert('⛔ Không tải được bộ xem ảnh: ' + err.message));
 }
 
 // ===================== Sub-tab: Báo Cáo (checklistReportView, RIÊNG cho module này) =====================
@@ -976,13 +1086,14 @@ function applyChecklistReportFilter() {
   if (!rows.length) { tableEl.innerHTML = '<p class="text-xs text-gray-400 italic">Không có dữ liệu phù hợp bộ lọc.</p>'; return; }
   tableEl.innerHTML = `<table class="w-full text-xs border-collapse">
     <thead><tr class="border-b text-left text-gray-500">
-      <th class="p-1.5">Checklist</th><th class="p-1.5">Siêu Thị</th><th class="p-1.5">Người Làm</th><th class="p-1.5">Ngày Nộp</th><th class="p-1.5">Đã Trả Lời/Đạt</th><th class="p-1.5">Điểm</th><th class="p-1.5">Kết Quả</th>
+      <th class="p-1.5">Checklist</th><th class="p-1.5">Siêu Thị</th><th class="p-1.5">Người Làm</th><th class="p-1.5">Ngày Nộp</th><th class="p-1.5">Đã Trả Lời/Đạt</th><th class="p-1.5">Điểm</th><th class="p-1.5">Kết Quả</th><th class="p-1.5"></th>
     </tr></thead>
     <tbody>${rows.map(r => `<tr class="border-b">
       <td class="p-1.5">${escapeHtml(r.templateName)}</td><td class="p-1.5">${escapeHtml(r.storeCode)}</td><td class="p-1.5">${escapeHtml(r.submittedByName || '')}</td>
       <td class="p-1.5">${escapeHtml(r.submittedAt || '')}</td><td class="p-1.5">${formatChecklistAnswerBreakdown(r)}</td>
       <td class="p-1.5">${formatChecklistReportScoreCell(r)}</td>
       <td class="p-1.5">${formatChecklistReportResultCell(r)}</td>
+      <td class="p-1.5"><button type="button" data-op="openChecklistSubmissionDetailView" data-arg0="${r.id}" class="px-2 py-0.5 rounded text-[11px] font-bold bg-sky-600 text-white hover:bg-sky-700 whitespace-nowrap">🔍 Chi tiết</button></td>
     </tr>`).join('')}</tbody>
   </table>`;
 }
@@ -1139,6 +1250,7 @@ function renderChecklistVsattpDashboard() {
   const toDate = document.getElementById('checklistVsattpToDate').value;
   const selectedStores = Array.from(document.getElementById('checklistVsattpStoreFilter').selectedOptions).map(o => o.value);
   const subs = getChecklistVsattpFilteredSubmissions(fromDate, toDate, selectedStores);
+  renderChecklistVsattpSubmissionsTable(subs);
 
   const avgMap = computeChecklistVsattpStoreAverages(subs);
   const { st, ch, unclassified } = splitChecklistVsattpStoresByType([...avgMap.keys()]);
@@ -1199,6 +1311,29 @@ function renderChecklistVsattpDashboard() {
   };
   renderViol('checklistVsattpViolSt', computeChecklistVsattpViolationRates(subs, st));
   renderViol('checklistVsattpViolCh', computeChecklistVsattpViolationRates(subs, ch));
+}
+// renderChecklistVsattpSubmissionsTable() (12/2026, theo yêu cầu người dùng "quản lý xem được hết các
+// checklist VSATTP của nhân viên") — danh sách phẳng từng bài đã nộp KHỚP ĐÚNG bộ lọc đang chọn ở Dashboard
+// này, kèm nút "🔍 Chi tiết" (dùng chung openChecklistSubmissionDetailView() với tab Kết Quả & Phản Hồi) —
+// tái dùng ĐÚNG 3 hàm format đã có ở bảng phẳng panel GENERAL (formatChecklistAnswerBreakdown()/
+// formatChecklistReportScoreCell()/formatChecklistReportResultCell(), định nghĩa phía trên) để không lệch
+// cách hiển thị giữa 2 nơi.
+function renderChecklistVsattpSubmissionsTable(subs) {
+  const el = document.getElementById('checklistVsattpTableWrap');
+  if (!el) return;
+  if (!subs.length) { el.innerHTML = '<p class="text-xs text-gray-400 italic">Không có dữ liệu phù hợp bộ lọc.</p>'; return; }
+  el.innerHTML = `<table class="w-full text-xs border-collapse">
+    <thead><tr class="border-b text-left text-gray-500">
+      <th class="p-1.5">Checklist</th><th class="p-1.5">Siêu Thị/Cửa Hàng</th><th class="p-1.5">Người Làm</th><th class="p-1.5">Ngày Nộp</th><th class="p-1.5">Điểm</th><th class="p-1.5">Kết Quả</th><th class="p-1.5"></th>
+    </tr></thead>
+    <tbody>${subs.map(r => `<tr class="border-b">
+      <td class="p-1.5">${escapeHtml(r.templateName)}</td><td class="p-1.5">${escapeHtml(r.storeCode)}</td><td class="p-1.5">${escapeHtml(r.submittedByName || '')}</td>
+      <td class="p-1.5">${escapeHtml(r.submittedAt || '')}</td>
+      <td class="p-1.5">${formatChecklistReportScoreCell(r)}</td>
+      <td class="p-1.5">${formatChecklistReportResultCell(r)}</td>
+      <td class="p-1.5"><button type="button" data-op="openChecklistSubmissionDetailView" data-arg0="${r.id}" class="px-2 py-0.5 rounded text-[11px] font-bold bg-sky-600 text-white hover:bg-sky-700 whitespace-nowrap">🔍 Chi tiết</button></td>
+    </tr>`).join('')}</tbody>
+  </table>`;
 }
 function applyChecklistVsattpFilter() { renderChecklistVsattpDashboard(); }
 async function exportChecklistVsattpExcel() {
