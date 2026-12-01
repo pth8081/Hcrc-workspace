@@ -580,24 +580,28 @@ async function main() {
   await page.waitForSelector('#advWorkflowSubSpecialPerm', { state: 'visible' });
   await page.waitForTimeout(50);
 
-  // D1: Đơn Vị Tham Gia Quy Trình (NHIỀU NHÓM) — thêm 1 nhóm, chọn "Phòng CNTT" + module "Tài liệu", bấm Lưu
+  // D1: Đơn Vị Tham Gia Quy Trình (NHIỀU NHÓM) — thêm 1 nhóm, chọn "Phòng CNTT" + "Siêu Thị Quận 1"
+  // (12/2026, yêu cầu người dùng kèm ảnh chụp: "cho bộ lọc của các siêu thị vào đây để tôi add siêu thị
+  // vào quy trình... có siêu thị nào muốn đưa vào quy trình xử lý cùng HO" — ô chọn giờ liệt kê CẢ
+  // DB.depts lẫn DB.stores) + module "Tài liệu", bấm Lưu.
   await page.click('[data-op="addWorkflowParticipatingDeptGroup"]');
   await page.waitForTimeout(50);
   const grpId = await page.evaluate(() => _wfDeptGroupsDraft[0].id);
   await multiSelectPick(page, `wfDeptGroupDepts_${grpId}`, 'Phòng CNTT', 'Phòng CNTT');
+  await multiSelectPick(page, `wfDeptGroupDepts_${grpId}`, 'Siêu Thị Quận 1', 'Siêu Thị Quận 1');
   await multiSelectPick(page, `wfDeptGroupModules_${grpId}`, 'Tài liệu', 'Tài liệu');
   await page.click('button[data-op="saveWorkflowParticipatingDeptGroups"]');
   await page.waitForTimeout(80);
   const groupsAfterD1 = await page.evaluate(() => DB.workflowParticipatingDeptGroups);
-  record('D1. SPECIALPERM: thêm nhóm mới (Phòng CNTT + module DOC) qua UI + Lưu -> DB đúng',
+  record('D1. SPECIALPERM: thêm nhóm mới (Phòng CNTT + Siêu Thị Quận 1 + module DOC) qua UI + Lưu -> DB đúng, siêu thị chọn được CÙNG phòng ban trong 1 nhóm',
     Array.isArray(groupsAfterD1) && groupsAfterD1.length === 1 &&
-    JSON.stringify(groupsAfterD1[0].depts) === JSON.stringify(['Phòng CNTT']) &&
+    JSON.stringify(groupsAfterD1[0].depts) === JSON.stringify(['Phòng CNTT', 'Siêu Thị Quận 1']) &&
     JSON.stringify(groupsAfterD1[0].moduleKeys) === JSON.stringify(['DOC']), JSON.stringify(groupsAfterD1));
   const getDeptsCheck = await page.evaluate(() => typeof getWorkflowParticipatingDepts === 'function'
     ? { claimed: getWorkflowParticipatingDepts('DOC'), unclaimed: getWorkflowParticipatingDepts('CAR') }
     : null);
-  record('D1b. SPECIALPERM business logic: getWorkflowParticipatingDepts(moduleKey) — module ĐÃ claim (DOC) trả ĐÚNG danh sách nhóm, module CHƯA claim (CAR) vẫn hiện đủ DB.depts',
-    getDeptsCheck && JSON.stringify(getDeptsCheck.claimed) === JSON.stringify(['Phòng CNTT']) &&
+  record('D1b. SPECIALPERM business logic: getWorkflowParticipatingDepts(moduleKey) — module ĐÃ claim (DOC) trả ĐÚNG danh sách nhóm (gồm cả siêu thị), module CHƯA claim (CAR) vẫn hiện đủ DB.depts',
+    getDeptsCheck && JSON.stringify(getDeptsCheck.claimed) === JSON.stringify(['Phòng CNTT', 'Siêu Thị Quận 1']) &&
     Array.isArray(getDeptsCheck.unclaimed) && getDeptsCheck.unclaimed.length > 1, JSON.stringify(getDeptsCheck));
 
   // D2: Nhóm Không Cấp VPP — thêm "Trưởng Phòng" (đúng chức danh của tp.cntt), bấm Lưu

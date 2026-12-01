@@ -134,7 +134,7 @@ function renderWfDeptGroupsList() {
       </div>
       <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
         <div>
-          <div class="text-[10px] font-semibold text-gray-500 mb-1">📌 Phòng Ban Trong Nhóm</div>
+          <div class="text-[10px] font-semibold text-gray-500 mb-1">📌 Phòng Ban/Siêu Thị Trong Nhóm</div>
           <div id="wfDeptGroupDepts_${escapeHtml(g.id)}" class="border rounded p-2 bg-gray-50"></div>
         </div>
         <div>
@@ -145,9 +145,17 @@ function renderWfDeptGroupsList() {
     </div>
   `).join('');
   _wfDeptGroupsDraft.forEach(g => {
-    renderMultiSelectDropdown(`wfDeptGroupDepts_${g.id}`, DB.depts, g.depts, {
-      placeholder: '🔍 Tìm phòng ban để thêm...',
-      emptyText: 'Chưa thêm phòng ban nào cho nhóm này.'
+    // Nối thêm DB.stores vào danh sách lựa chọn (12/2026, yêu cầu người dùng: "cho bộ lọc của các siêu
+    // thị vào đây để tôi add siêu thị vào quy trình... nếu sau này có siêu thị nào muốn đưa vào quy
+    // trình xử lý cùng HO") — TRƯỚC đây ô này CHỈ liệt DB.depts, không cách nào thêm 1 siêu thị vào
+    // nhóm để nó cùng tham gia 1/nhiều quy trình với các phòng ban HO. Hạ tầng cascade xoá/đổi tên đã
+    // sẵn sàng từ trước (deleteStore()/cascadeStoreRename() ở module-admin.js/lib/catalogRename.js ĐÃ
+    // dọn/cascade workflowParticipatingDeptGroups[].depts[] cho CẢ tên siêu thị, không chỉ phòng ban) —
+    // chỉ thiếu đúng 1 chỗ này chưa đưa Danh Mục Siêu Thị vào nguồn chọn. Đúng khuôn
+    // vppParticipatingDeptsMultiSelect ("Phòng Ban Tham Gia VPP") đã làm trước đó.
+    renderMultiSelectDropdown(`wfDeptGroupDepts_${g.id}`, [...DB.depts, ...DB.stores], g.depts, {
+      placeholder: '🔍 Tìm phòng ban/siêu thị để thêm...',
+      emptyText: 'Chưa thêm phòng ban/siêu thị nào cho nhóm này.'
     });
     renderMultiSelectDropdown(`wfDeptGroupModules_${g.id}`, wfModuleKeyOptions(), g.moduleKeys, {
       placeholder: '🔍 Tìm quy trình để thêm...',
