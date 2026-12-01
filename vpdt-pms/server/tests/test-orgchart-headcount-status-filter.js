@@ -87,9 +87,17 @@ async function main() {
   //   II Khối Hành Chính: quota=50 actualTotal=45 probation=4
   //     II.1 Phòng Nhân Sự: quota=50 actualTotal=45 probation=4
   //       - Chuyên Viên Nhân Sự: quota=50 actualTotal=45 probation=4 secondary=2 offboarding=1 onLeave=1 fullTime=35 partTime=6
+  //   III Ban TGĐ (headcountSelfOnly=true — MỚI, theo lỗi agent review độc lập phát hiện: quota=1, CHỈ
+  //     tính Vị Trí "Tổng Giám Đốc" trực thuộc, KHÔNG được cộng cả "Ban Con" (GROUP2 con, quota=5) dù Ban
+  //     Con đang hiển thị khớp bộ lọc — đúng NHƯ server lib/headcountReport.js::ownAgg)
+  //     - Tổng Giám Đốc: quota=1 actualTotal=1 probation=1 fullTime=1
+  //     III.1 Ban Con (KHÔNG selfOnly): quota=5 actualTotal=5 probation=5
+  //       - NV Ban Con: quota=5 actualTotal=5 probation=5 fullTime=5
+  //   root CỘNG DỒN ĐẦY ĐỦ bất kể selfOnly (giống "agg" ở server, không phải "displayAgg"): +1(TGĐ)+5(NV
+  //   Ban Con) so với 3 khối trên -> quota=106 actualTotal=96 probation=16 fullTime=76
   const REPORT = {
     rootLabel: 'Công Ty',
-    rootStats: { quota: 100, actualTotal: 90, variance: 10, secondary: 5, offboarding: 3, onLeave: 2, fullTime: 70, partTime: 10, probation: 10 },
+    rootStats: { quota: 106, actualTotal: 96, variance: 10, secondary: 5, offboarding: 3, onLeave: 2, fullTime: 76, partTime: 10, probation: 16 },
     rows: [
       { kind: 'GROUP1', sttLabel: 'I', label: 'Khối Vận Hành', quota: 50, actualTotal: 45, variance: 5, secondary: 3, offboarding: 2, onLeave: 1, fullTime: 35, partTime: 4, probation: 6 },
       { stt: 1, banPhong: 'Khối Vận Hành', banPhongBoPhan: 'Khối Vận Hành', boPhanNhom: '', chucDanh: 'Trưởng Khối', capBac: 'TK', maViTri: 'VT1', quota: 1, actualTotal: 1, variance: 0, secondary: 0, offboarding: 0, onLeave: 0, fullTime: 1, partTime: 0, probation: 0 },
@@ -99,7 +107,11 @@ async function main() {
       { stt: 1, banPhong: 'Khối Vận Hành', banPhongBoPhan: 'Phòng Kinh Doanh', boPhanNhom: '', chucDanh: 'Nhân Viên Kinh Doanh', capBac: 'NV', maViTri: 'VT3', quota: 39, actualTotal: 35, variance: 4, secondary: 2, offboarding: 2, onLeave: 1, fullTime: 27, partTime: 4, probation: 4 },
       { kind: 'GROUP1', sttLabel: 'II', label: 'Khối Hành Chính', quota: 50, actualTotal: 45, variance: 5, secondary: 2, offboarding: 1, onLeave: 1, fullTime: 35, partTime: 6, probation: 4 },
       { kind: 'GROUP2', sttLabel: 'II.1', label: 'Phòng Nhân Sự', quota: 50, actualTotal: 45, variance: 5, secondary: 2, offboarding: 1, onLeave: 1, fullTime: 35, partTime: 6, probation: 4 },
-      { stt: 1, banPhong: 'Khối Hành Chính', banPhongBoPhan: 'Phòng Nhân Sự', boPhanNhom: '', chucDanh: 'Chuyên Viên Nhân Sự', capBac: 'NV', maViTri: 'VT4', quota: 50, actualTotal: 45, variance: 5, secondary: 2, offboarding: 1, onLeave: 1, fullTime: 35, partTime: 6, probation: 4 }
+      { stt: 1, banPhong: 'Khối Hành Chính', banPhongBoPhan: 'Phòng Nhân Sự', boPhanNhom: '', chucDanh: 'Chuyên Viên Nhân Sự', capBac: 'NV', maViTri: 'VT4', quota: 50, actualTotal: 45, variance: 5, secondary: 2, offboarding: 1, onLeave: 1, fullTime: 35, partTime: 6, probation: 4 },
+      { kind: 'GROUP1', sttLabel: 'III', label: 'Ban TGĐ', quota: 1, actualTotal: 1, variance: 0, secondary: 0, offboarding: 0, onLeave: 0, fullTime: 1, partTime: 0, probation: 1, selfOnly: true },
+      { stt: 1, banPhong: 'Ban TGĐ', banPhongBoPhan: 'Ban TGĐ', boPhanNhom: '', chucDanh: 'Tổng Giám Đốc', capBac: 'TGĐ', maViTri: 'VT5', quota: 1, actualTotal: 1, variance: 0, secondary: 0, offboarding: 0, onLeave: 0, fullTime: 1, partTime: 0, probation: 1 },
+      { kind: 'GROUP2', sttLabel: 'III.1', label: 'Ban Con', quota: 5, actualTotal: 5, variance: 0, secondary: 0, offboarding: 0, onLeave: 0, fullTime: 5, partTime: 0, probation: 5, selfOnly: false },
+      { stt: 1, banPhong: 'Ban TGĐ', banPhongBoPhan: 'Ban Con', boPhanNhom: '', chucDanh: 'NV Ban Con', capBac: 'NV', maViTri: 'VT6', quota: 5, actualTotal: 5, variance: 0, secondary: 0, offboarding: 0, onLeave: 0, fullTime: 5, partTime: 0, probation: 5 }
     ]
   };
 
@@ -198,8 +210,8 @@ async function main() {
     ['Trưởng Khối', 'Kế Toán Viên', 'Nhân Viên Kinh Doanh', 'Chuyên Viên Nhân Sự'].every(s => bodyText.includes(s)));
   const rootCellsBefore = await getRowCells('Công Ty');
   const [quotaB, actualB, , , , , , , varianceB] = lastN(rootCellsBefore, 9);
-  check('CHƯA lọc gì: dòng Công Ty hiện ĐÚNG Định Biên/Thực Tế/Chênh Lệch mặc định (100/90/10)',
-    quotaB === '100' && actualB === '90' && varianceB === '10', `quota=${quotaB} actual=${actualB} variance=${varianceB}`);
+  check('CHƯA lọc gì: dòng Công Ty hiện ĐÚNG Định Biên/Thực Tế/Chênh Lệch mặc định (106/96/10)',
+    quotaB === '106' && actualB === '96' && varianceB === '10', `quota=${quotaB} actual=${actualB} variance=${varianceB}`);
   check('Banner cảnh báo lọc trạng thái CHƯA hiện (chưa chọn gì)', (await page.isVisible('#orgChartHeadcountStatusFilterNote')) === false);
 
   // ===== 2) Lọc "Đang thử việc" (probation) -> ĐÚNG ví dụ người dùng nêu ở ĐỢT 1 ("lọc học việc thì tổng
@@ -225,8 +237,8 @@ async function main() {
 
   const rootCellsAfter = await getRowCells('Công Ty');
   const [quotaA, actualA, , , , , , , varianceA] = lastN(rootCellsAfter, 9);
-  check('Lọc "Đang thử việc": dòng Công Ty (root) -> Định Biên subtotal CHỈ cộng 3 vị trí còn hiển thị (10+39+50=99, KHÔNG cộng quota=1 của "Trưởng Khối" đã ẩn), Thực Tế = tổng probation (2+4+4=10), Chênh Lệch = 99-10 = 89',
-    quotaA === '99' && actualA === '10' && varianceA === '89', `quota=${quotaA} actual=${actualA} variance=${varianceA}`);
+  check('Lọc "Đang thử việc": dòng Công Ty (root) -> Định Biên subtotal CHỈ cộng 5 vị trí còn hiển thị, CẢ nhánh "Ban TGĐ" (10+39+50+1+5=105, KHÔNG cộng quota=1 của "Trưởng Khối" đã ẩn), Thực Tế = tổng probation (2+4+4+1+5=16), Chênh Lệch = 105-16 = 89',
+    quotaA === '105' && actualA === '16' && varianceA === '89', `quota=${quotaA} actual=${actualA} variance=${varianceA}`);
 
   const g1Cells = await getRowCells('Khối Vận Hành');
   const [g1Quota, g1Actual, , , , , , , g1Variance] = lastN(g1Cells, 9);
@@ -251,8 +263,8 @@ async function main() {
   check('Chọn lại "Tất cả" -> "Trưởng Khối" hiện LẠI (không còn bị ẩn)', bodyText.includes('Trưởng Khối'));
   const rootCellsReset = await getRowCells('Công Ty');
   const [quotaReset, actualReset, , , , , , , varianceReset] = lastN(rootCellsReset, 9);
-  check('Chọn lại "Tất cả" -> dòng Công Ty TRỞ VỀ ĐÚNG Định Biên/Thực Tế/Chênh Lệch mặc định (100/90/10)',
-    quotaReset === '100' && actualReset === '90' && varianceReset === '10', `quota=${quotaReset} actual=${actualReset} variance=${varianceReset}`);
+  check('Chọn lại "Tất cả" -> dòng Công Ty TRỞ VỀ ĐÚNG Định Biên/Thực Tế/Chênh Lệch mặc định (106/96/10)',
+    quotaReset === '106' && actualReset === '96' && varianceReset === '10', `quota=${quotaReset} actual=${actualReset} variance=${varianceReset}`);
 
   // ===== 4) ĐỢT 2: Lọc theo Phòng Ban = "Kế Toán" -> CHỈ còn "Kế Toán Viên" + nhóm cha "Khối Vận Hành"/
   // "Phòng Kế Toán", ẩn HẲN "Khối Hành Chính"/"Phòng Kinh Doanh" (rỗng sau lọc) -> Định Biên/Thực Tế của
@@ -291,6 +303,28 @@ async function main() {
     g1cQuota === '49' && g1cActual === '6', `quota=${g1cQuota} actual=${g1cActual}`);
   await page.fill('#ocHeadcountFilterDept', '');
   await page.selectOption('#ocHeadcountFilterStatus', '');
+  await page.waitForTimeout(150);
+
+  // ===== 5b) HỒI QUY (do agent review độc lập phát hiện): lọc Phòng Ban = "Ban" khớp ĐỦ cả 2 vị trí dưới
+  // "Ban TGĐ" (headcountSelfOnly=true) VÀ "Ban Con" (GROUP2 con, KHÔNG selfOnly) — nghĩa là bộ lọc này
+  // KHÔNG loại bỏ vị trí nào trong nhánh "Ban TGĐ" cả. Dòng tổng "Ban TGĐ" (selfOnly) PHẢI VẪN giữ ĐÚNG
+  // Định Biên=1 (CHỈ Tổng Giám Đốc, không được cộng thêm quota=5 của "Ban Con" dù đang hiển thị khớp) —
+  // lỗi cũ (trước khi sửa field selfOnly) làm số này nhảy sai thành 6 (1+5). "Ban Con" (không selfOnly)
+  // vẫn đúng Định Biên=5 như bình thường (chỉ có 1 vị trí con, không bị ảnh hưởng gì) =====
+  await page.fill('#ocHeadcountFilterDept', 'Ban');
+  await page.waitForTimeout(200);
+  bodyText = await fullBodyText();
+  check('Lọc Phòng Ban "Ban" -> khớp ĐỦ cả "Tổng Giám Đốc" + "NV Ban Con" (không loại vị trí nào trong nhánh Ban TGĐ)',
+    bodyText.includes('Tổng Giám Đốc') && bodyText.includes('NV Ban Con'));
+  const banTgdCells = await getRowCells('Ban TGĐ');
+  const [banTgdQuota, banTgdActual] = lastN(banTgdCells, 9);
+  check('HỒI QUY headcountSelfOnly: dòng "Ban TGĐ" (selfOnly=true) VẪN giữ ĐÚNG Định Biên=1/Thực Tế=1 (CHỈ Tổng Giám Đốc trực thuộc), KHÔNG được cộng thêm quota=5 của "Ban Con" dù đang hiển thị khớp bộ lọc (lỗi cũ sẽ ra 6)',
+    banTgdQuota === '1' && banTgdActual === '1', `quota=${banTgdQuota} actual=${banTgdActual}`);
+  const banConCells = await getRowCells('Ban Con');
+  const [banConQuota, banConActual] = lastN(banConCells, 9);
+  check('Dòng "Ban Con" (GROUP2, KHÔNG selfOnly) -> Định Biên=5/Thực Tế=5 như bình thường, không bị ảnh hưởng',
+    banConQuota === '5' && banConActual === '5', `quota=${banConQuota} actual=${banConActual}`);
+  await page.fill('#ocHeadcountFilterDept', '');
   await page.waitForTimeout(150);
 
   // ===== 6) Lọc ra 0 kết quả (status) -> thông báo rõ ràng, không phải bảng trống im lặng =====

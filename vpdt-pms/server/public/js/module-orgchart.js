@@ -1309,9 +1309,21 @@ function ocHeadcountFilteredReport(report, deptKw, posKw, quickKw, statusKey) {
       .filter(sub => sub.leaves.length);
     if (!matchingChildren.length) continue;
     const groupLeaves = matchingChildren.flatMap(sub => sub.leaves);
-    if (g.header) out.push({ ...g.header, ...ocHeadcountSumStats(groupLeaves) });
+    // headcountSelfOnly (MỚI, 12/2026, theo lỗi agent review độc lập phát hiện): dòng tổng GROUP1/GROUP2
+    // bật headcountSelfOnly chỉ được cộng dồn lại từ các Vị Trí TRỰC THUỘC chính nó, KHÔNG được cộng cả
+    // Vị Trí thuộc Phòng/Ban con (dù đang hiển thị), đúng NHƯ server (lib/headcountReport.js::ownAgg) —
+    // khác groupLeaves/sub.leaves (gộp CẢ con, dùng cho trường hợp KHÔNG bật selfOnly). "Trực thuộc chính
+    // nó": với GROUP1 là các Vị Trí nằm trong sub có header=null (không qua GROUP2 nào); với GROUP2 là
+    // các Vị Trí có boPhanNhom rỗng (không nằm trong Phòng/Ban con lồng sâu hơn bên trong GROUP2 đó, xem
+    // collectPositionsInBucket()/lib/headcountReport.js — boPhanNhom chỉ có giá trị khi Vị Trí đó bị gộp
+    // từ 1 cấp lồng sâu hơn GROUP2 TRỰC TIẾP).
+    const groupOwnLeaves = matchingChildren.filter(sub => !sub.header).flatMap(sub => sub.leaves);
+    if (g.header) out.push({ ...g.header, ...ocHeadcountSumStats(g.header.selfOnly ? groupOwnLeaves : groupLeaves) });
     for (const sub of matchingChildren) {
-      if (sub.header) out.push({ ...sub.header, ...ocHeadcountSumStats(sub.leaves) });
+      if (sub.header) {
+        const subOwnLeaves = sub.leaves.filter(l => !l.boPhanNhom);
+        out.push({ ...sub.header, ...ocHeadcountSumStats(sub.header.selfOnly ? subOwnLeaves : sub.leaves) });
+      }
       out.push(...sub.leaves);
     }
     allVisibleLeaves.push(...groupLeaves);
