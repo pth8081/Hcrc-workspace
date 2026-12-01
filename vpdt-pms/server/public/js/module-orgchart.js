@@ -1323,48 +1323,86 @@ function populateOcHeadcountFilterSuggestions(rows) {
   sddSetOptions('ocHeadcountFilterDeptDropdown', [...depts].sort((a, b) => a.localeCompare(b, 'vi')).map(v => ({ value: v, label: v })));
   sddSetOptions('ocHeadcountFilterPositionDropdown', [...positions].sort((a, b) => a.localeCompare(b, 'vi')).map(v => ({ value: v, label: v })));
 }
+// OC_HEADCOUNT_STATUS_OPTIONS — (MỚI, 12/2026, theo yêu cầu người dùng: "khi nhân sự filter lấy theo
+// trạng thái nào thì tất cả các dòng tổng sẽ là sub total... lọc học việc thì tổng các dòng cũng chỉ
+// tính học việc thôi") — mỗi option khớp ĐÚNG 1 field breakdown đã có sẵn trong report (Kiêm Nhiệm/Đang
+// Bàn Giao Nghỉ Việc/Thai Sản-Nghỉ Ốm/Full Time/Part Time/Đang Thử Việc, xem lib/headcountReport.js —
+// các field này đã được cộng dồn ĐÚNG theo cây ở MỌI cấp — GROUP1/GROUP2/root — không cần tính lại gì
+// thêm, chỉ cần đổi cột "Thực Tế"/"Chênh Lệch" sang đọc ĐÚNG field tương ứng thay vì actualTotal/variance
+// mặc định).
+const OC_HEADCOUNT_STATUS_OPTIONS = [
+  { value: '', label: 'Tất cả (Thực Tế đầy đủ)' },
+  { value: 'fullTime', label: 'Toàn thời gian (Full Time)' },
+  { value: 'partTime', label: 'Bán thời gian (Part Time)' },
+  { value: 'probation', label: 'Đang thử việc' },
+  { value: 'secondary', label: 'Kiêm nhiệm' },
+  { value: 'offboarding', label: 'Đang bàn giao nghỉ việc' },
+  { value: 'onLeave', label: 'Thai sản / nghỉ ốm' }
+];
+// ocHeadcountDisplayTotal()/ocHeadcountDisplayVariance() — statusKey rỗng -> hành vi CŨ (Thực Tế/Chênh
+// Lệch mặc định, không đổi gì). statusKey có giá trị -> "Thực Tế" đổi thành SUB TOTAL của ĐÚNG trạng thái
+// đang lọc (field đã cộng dồn sẵn theo cây), "Chênh Lệch" tính lại = Định Biên - sub total đó (giữ đúng
+// công thức "Chênh Lệch = Định Biên - Thực Tế" đang hiển thị, chỉ đổi vế "Thực Tế" sang sub total).
+function ocHeadcountDisplayTotal(stats, statusKey) {
+  if (!stats) return 0;
+  return statusKey ? (stats[statusKey] || 0) : stats.actualTotal;
+}
+function ocHeadcountDisplayVariance(stats, statusKey) {
+  if (!stats) return null;
+  if (!statusKey) return stats.variance;
+  return stats.quota == null ? null : stats.quota - (stats[statusKey] || 0);
+}
 function onOrgChartHeadcountFilterChanged() {
   if (!_ocHeadcountReportCache) return;
   const deptKw = document.getElementById('ocHeadcountFilterDept')?.value || '';
   const posKw = document.getElementById('ocHeadcountFilterPosition')?.value || '';
   const quickKw = document.getElementById('ocHeadcountFilterQuick')?.value || '';
-  renderOrgChartHeadcountTable({ ..._ocHeadcountReportCache, rows: ocHeadcountFilteredRows(_ocHeadcountReportCache.rows, deptKw, posKw, quickKw) });
+  const statusKey = document.getElementById('ocHeadcountFilterStatus')?.value || '';
+  renderOrgChartHeadcountTable({ ..._ocHeadcountReportCache, rows: ocHeadcountFilteredRows(_ocHeadcountReportCache.rows, deptKw, posKw, quickKw) }, statusKey);
 }
-function renderOrgChartHeadcountTable(report) {
+function renderOrgChartHeadcountTable(report, statusKey) {
   const tbody = document.getElementById('orgChartHeadcountTableBody');
+  const statusLabel = (OC_HEADCOUNT_STATUS_OPTIONS.find(o => o.value === statusKey) || {}).label;
+  const noteEl = document.getElementById('orgChartHeadcountStatusFilterNote');
+  if (noteEl) {
+    noteEl.classList.toggle('hidden', !statusKey);
+    if (statusKey) noteEl.textContent = `📌 Đang lọc theo trạng thái "${statusLabel}" — cột Thực Tế/Chênh Lệch ở MỌI dòng (kể cả dòng tổng) giờ chỉ tính nhân sự thuộc trạng thái này, không phải tổng toàn bộ nhân sự.`;
+  }
   const varianceCls = (v) => v == null ? '' : v > 0 ? 'text-amber-700 font-bold' : v < 0 ? 'text-red-600 font-bold' : '';
   const rootRow = `<tr class="bg-gray-100 font-bold">
     <td class="p-1.5 text-center">A</td>
     <td class="p-1.5" colspan="2">${escapeHtml(report.rootLabel || '')}</td>
     <td class="p-1.5"></td><td class="p-1.5"></td><td class="p-1.5"></td><td class="p-1.5"></td>
     <td class="p-1.5 text-right">${report.rootStats?.quota == null ? '—' : report.rootStats.quota}</td>
-    <td class="p-1.5 text-right">${ocFmtNum(report.rootStats?.actualTotal)}</td>
+    <td class="p-1.5 text-right">${ocFmtNum(ocHeadcountDisplayTotal(report.rootStats, statusKey))}</td>
     <td class="p-1.5 text-right">${ocFmtNum(report.rootStats?.secondary)}</td>
     <td class="p-1.5 text-right">${ocFmtNum(report.rootStats?.offboarding)}</td>
     <td class="p-1.5 text-right">${ocFmtNum(report.rootStats?.onLeave)}</td>
     <td class="p-1.5 text-right">${ocFmtNum(report.rootStats?.fullTime)}</td>
     <td class="p-1.5 text-right">${ocFmtNum(report.rootStats?.partTime)}</td>
     <td class="p-1.5 text-right">${ocFmtNum(report.rootStats?.probation)}</td>
-    <td class="p-1.5 text-right ${varianceCls(report.rootStats?.variance)}">${report.rootStats?.variance == null ? '—' : report.rootStats.variance}</td>
+    <td class="p-1.5 text-right ${varianceCls(ocHeadcountDisplayVariance(report.rootStats, statusKey))}">${(() => { const v = ocHeadcountDisplayVariance(report.rootStats, statusKey); return v == null ? '—' : v; })()}</td>
   </tr>`;
   const bodyRows = (report.rows || []).map(r => {
     if (r.kind === 'GROUP1' || r.kind === 'GROUP2') {
       const nameCls = r.kind === 'GROUP1' ? 'font-bold text-red-600' : 'font-bold text-gray-900';
+      const groupVariance = ocHeadcountDisplayVariance(r, statusKey);
       return `<tr class="bg-amber-200">
         <td class="p-1.5 font-bold text-center">${escapeHtml(r.sttLabel)}</td>
         <td class="p-1.5 ${nameCls}" colspan="2">${escapeHtml(r.label)}${r.abbr ? ` <span class="font-normal text-gray-600">(${escapeHtml(r.abbr)})</span>` : ''}</td>
         <td class="p-1.5"></td><td class="p-1.5"></td><td class="p-1.5"></td><td class="p-1.5"></td>
         <td class="p-1.5 text-right font-bold">${r.quota == null ? '—' : r.quota}</td>
-        <td class="p-1.5 text-right font-bold">${ocFmtNum(r.actualTotal)}</td>
+        <td class="p-1.5 text-right font-bold">${ocFmtNum(ocHeadcountDisplayTotal(r, statusKey))}</td>
         <td class="p-1.5 text-right font-bold">${ocFmtNum(r.secondary)}</td>
         <td class="p-1.5 text-right font-bold">${ocFmtNum(r.offboarding)}</td>
         <td class="p-1.5 text-right font-bold">${ocFmtNum(r.onLeave)}</td>
         <td class="p-1.5 text-right font-bold">${ocFmtNum(r.fullTime)}</td>
         <td class="p-1.5 text-right font-bold">${ocFmtNum(r.partTime)}</td>
         <td class="p-1.5 text-right font-bold">${ocFmtNum(r.probation)}</td>
-        <td class="p-1.5 text-right font-bold ${varianceCls(r.variance)}">${r.variance == null ? '—' : r.variance}</td>
+        <td class="p-1.5 text-right font-bold ${varianceCls(groupVariance)}">${groupVariance == null ? '—' : groupVariance}</td>
       </tr>`;
     }
+    const leafVariance = ocHeadcountDisplayVariance(r, statusKey);
     return `<tr class="border-t">
       <td class="p-1.5 text-center text-gray-500">${r.stt}</td>
       <td class="p-1.5">${escapeHtml(r.banPhong || '')}</td>
@@ -1374,14 +1412,14 @@ function renderOrgChartHeadcountTable(report) {
       <td class="p-1.5 text-center">${escapeHtml(r.capBac || '')}</td>
       <td class="p-1.5 text-center italic text-blue-600">${escapeHtml(r.maViTri || '')}</td>
       <td class="p-1.5 text-right font-bold text-blue-700">${r.quota == null ? '—' : r.quota}</td>
-      <td class="p-1.5 text-right">${ocFmtNum(r.actualTotal)}</td>
+      <td class="p-1.5 text-right">${ocFmtNum(ocHeadcountDisplayTotal(r, statusKey))}</td>
       <td class="p-1.5 text-right">${ocFmtNum(r.secondary)}</td>
       <td class="p-1.5 text-right">${ocFmtNum(r.offboarding)}</td>
       <td class="p-1.5 text-right">${ocFmtNum(r.onLeave)}</td>
       <td class="p-1.5 text-right">${ocFmtNum(r.fullTime)}</td>
       <td class="p-1.5 text-right">${ocFmtNum(r.partTime)}</td>
       <td class="p-1.5 text-right">${ocFmtNum(r.probation)}</td>
-      <td class="p-1.5 text-right ${varianceCls(r.variance)}">${r.variance == null ? '—' : r.variance}</td>
+      <td class="p-1.5 text-right ${varianceCls(leafVariance)}">${leafVariance == null ? '—' : leafVariance}</td>
     </tr>`;
   }).join('');
   const filterActive = !!((document.getElementById('ocHeadcountFilterDept')?.value || '').trim() || (document.getElementById('ocHeadcountFilterPosition')?.value || '').trim() || (document.getElementById('ocHeadcountFilterQuick')?.value || '').trim());
@@ -1405,9 +1443,16 @@ async function openOrgChartHeadcountModal() {
   const deptInput = document.getElementById('ocHeadcountFilterDept');
   const posInput = document.getElementById('ocHeadcountFilterPosition');
   const quickInput = document.getElementById('ocHeadcountFilterQuick');
+  const statusInput = document.getElementById('ocHeadcountFilterStatus');
   if (deptInput) deptInput.value = '';
   if (posInput) posInput.value = '';
   if (quickInput) quickInput.value = '';
+  if (statusInput) {
+    statusInput.innerHTML = OC_HEADCOUNT_STATUS_OPTIONS.map(o => `<option value="${escapeHtml(o.value)}">${escapeHtml(o.label)}</option>`).join('');
+    statusInput.value = '';
+  }
+  const statusNoteEl = document.getElementById('orgChartHeadcountStatusFilterNote');
+  if (statusNoteEl) statusNoteEl.classList.add('hidden');
   try {
     const report = await orgChartApiCall('GET', `/api/org-chart/versions/${_ocCurrentVersion.id}/headcount-report`);
     _ocHeadcountReportCache = report;

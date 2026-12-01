@@ -9552,6 +9552,25 @@ Nhân Sự/Hợp Đồng) sẽ bị 403 nếu không mở rộng. Khớp theo `e
    "thuộc phòng ban/nhóm nào" của vị trí còn lại). Lọc THUẦN PHÍA CLIENT
    (không gọi lại API — báo cáo đã tải sẵn trong bộ nhớ, cache lại để lọc
    nhiều lần không cần tải lại).
+3. **Lọc theo Trạng Thái Nhân Sự (12/2026, theo yêu cầu người dùng "khi nhân
+   sự filter lấy theo trạng thái nào thì tất cả các dòng tổng sẽ là sub
+   total... lọc học việc thì tổng các dòng cũng chỉ tính học việc thôi")** —
+   thêm ô thứ 4 **"Trạng Thái Nhân Sự"** (`#ocHeadcountFilterStatus`, `<select>`
+   6 giá trị: Full Time/Part Time/Đang thử việc/Kiêm Nhiệm/Đang bàn giao nghỉ
+   việc/Thai sản-nghỉ ốm) vào CÙNG panel bộ lọc trên (nay 4 cột). **KHÁC HẲN**
+   3 ô Phòng Ban/Vị Trí/Tìm Kiếm Nhanh (không ẩn/hiện dòng nào) — khi chọn 1
+   trạng thái, 2 cột **"Thực Tế"** và **"Chênh Lệch"** ở **MỌI dòng** (kể cả
+   dòng tổng Công Ty và các dòng nhóm Phòng Ban/Khối theo cây) tự đổi sang
+   CHỈ tính sub-total của đúng trạng thái đã chọn (VD chọn "Đang thử việc" ở
+   dòng Công Ty thì Thực Tế = tổng số đang thử việc toàn công ty, Chênh Lệch
+   = Định Biên − số đó), thay vì luôn hiện tổng đầy đủ actualTotal/variance
+   như mặc định. Có banner cảnh báo màu vàng nhắc rõ đang lọc theo trạng thái
+   nào ngay dưới panel. Thuần client-side (`ocHeadcountDisplayTotal()`/
+   `ocHeadcountDisplayVariance()`, `module-orgchart.js`) — đọc lại đúng field
+   breakdown đã cộng dồn sẵn theo cây từ server (`lib/headcountReport.js`,
+   không đổi gì), không gọi API riêng. Chọn lại "Tất cả" hoặc mở lại modal thì
+   trở về đúng Thực Tế/Chênh Lệch mặc định. Test mới:
+   `tests/test-orgchart-headcount-status-filter.js`.
 
 Test mới cho cả 4 màn: `tests/test-hrprofile-manage-filter-panel.js`,
 `tests/test-hrcontract-filter-panel.js`, `tests/test-hrlifecycle-filter-panel.js`,
