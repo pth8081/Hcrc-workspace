@@ -5952,6 +5952,26 @@ cây phân quyền 23 "Checklist Đánh Giá Siêu Thị". Quy tắc chung mới
 - **`checklistAtvstpReportView`** — xem báo cáo của loại checklist Kiểm Soát
   (CONTROL_AUDIT), **PHẲNG cho MỌI siêu thị**.
 
+**Người làm checklist tự xem lại được bài của mình, kể cả ảnh minh chứng
+(12/2026, theo yêu cầu người dùng)** — tab **"📣 Kết Quả & Phản Hồi"** hiện
+cho BẤT KỲ ai có quyền THỰC HIỆN checklist (`checklistExecute` hoặc
+`checklistAtvstpExecute`), không còn giới hạn chỉ nhân viên có sẵn 1 Vị Trí
+Siêu Thị (`posType='STORE'`) như trước — nhân viên Kiểm Soát/HO thực hiện
+"🔎 Kiểm Soát Siêu Thị" cũng thấy tab này và tự xem lại được bài mình đã
+nộp. Mỗi dòng có nút **"🔍 Xem chi tiết"** mở modal CHỈ ĐỌC hiện đủ: từng
+câu hỏi/tiêu chí, đáp án đã chọn/điểm trừ, kiến nghị, thời hạn xử lý, VÀ
+ảnh minh chứng đã tải lên (bấm vào ảnh mở xem phóng to có watermark, dùng
+chung cơ chế Protected View toàn hệ thống) — trước đây sau khi Nộp Bài thì
+KHÔNG còn cách nào xem lại ảnh/chi tiết câu trả lời ở bất kỳ đâu. Quy tắc:
+**bài của ai thì người đó xem** (không phải ai thực hiện checklist cũng
+thấy bài của đồng nghiệp). Cùng nút "🔍 Xem chi tiết"/"🔍 Chi tiết" này cũng
+có ở bảng phẳng panel "📋 Checklist Siêu Thị/Cửa Hàng" (quyền
+`checklistReportView`) VÀ ở Dashboard "🥗 Đánh Giá VSATTP" (quyền
+`checklistAtvstpReportView` — mục "📋 Danh Sách Bài Đã Nộp" mới thêm) — quản
+lý được cấp 1 trong 2 quyền báo cáo này xem được chi tiết/ảnh của TOÀN BỘ
+bài nộp đúng loại (Thường/VSATTP) ở mọi siêu thị, không cần quyền riêng nào
+khác.
+
 **Legacy-fallback khi nâng cấp (không mất quyền đột ngột)**: với tài khoản/
 nhóm ĐÃ LƯU quyền theo mô hình CŨ trước khi nâng cấp lên 11/2026 mà CHƯA
 được admin mở lại form lưu qua UI mới, hệ thống tự suy quyền mới từ dữ liệu
