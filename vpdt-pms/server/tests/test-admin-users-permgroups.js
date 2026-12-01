@@ -570,8 +570,13 @@ async function scenario(name, fn) {
         selectedAfterFakeAttempt: getMultiSelectValues(containerId),
       };
     });
-    record('(e) items nguồn của ô chọn-nhiều-thật là ĐÚNG DB.depts (3 phòng ban)',
-      r.itemsBefore.length === 3 && r.itemsBefore.includes('Kinh Doanh'), JSON.stringify(r.itemsBefore));
+    // (12/2026, yêu cầu người dùng kèm ảnh chụp: "cho bộ lọc của các siêu thị vào đây để tôi add siêu
+    // thị vào quy trình... nếu sau này có siêu thị nào muốn đưa vào quy trình xử lý cùng HO") — nguồn ô
+    // chọn giờ gồm CẢ DB.depts (3 phòng ban) LẪN DB.stores (2 siêu thị, xem seed đầu file), không còn
+    // chỉ DB.depts như trước.
+    record('(e) items nguồn của ô chọn-nhiều-thật là DB.depts + DB.stores (3 phòng ban + 2 siêu thị)',
+      r.itemsBefore.length === 5 && r.itemsBefore.includes('Kinh Doanh') && r.itemsBefore.includes('Siêu Thị Quận 1') && r.itemsBefore.includes('Siêu Thị Quận 3'),
+      JSON.stringify(r.itemsBefore));
     record('(e) gõ tìm rồi bấm đúng 1 gợi ý đang hiển thị -> thêm được vào danh sách chọn',
       r.pickedRealMatch === true && r.selectedAfterAdd.includes('Kinh Doanh'), JSON.stringify(r));
     record('(e) gõ 1 chuỗi không khớp phòng ban nào -> dropdown hiện "Không tìm thấy", không có dòng nào để bấm, không thêm được gì',
