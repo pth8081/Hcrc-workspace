@@ -1232,24 +1232,55 @@ function ocFmtNum(n) {
   if (n == null) return '—';
   return Number.isInteger(n) ? String(n) : n.toFixed(1);
 }
-// ocHeadcountFilteredRows() (MỚI, 12/2026, theo yêu cầu người dùng: "báo cáo định biên... lọc thông tin
-// phòng ban... thông tin vị trí") — report.rows là danh sách PHẲNG đã nhóm sẵn theo cây (GROUP1 ⊃ GROUP2
-// ⊃ POSITION, xem buildFlatGroupedHeadcountReport(), lib/headcountReport.js) — lọc THEO ĐÚNG CẤU TRÚC
-// NÀY: dựng lại cây tạm {GROUP1 -> [{GROUP2|null, leaves[]}]}, chỉ giữ POSITION khớp từ khoá, rồi CHỈ
-// hiện GROUP1/GROUP2 nào còn ít nhất 1 POSITION con khớp (ẩn mục cha rỗng hoàn toàn sau khi lọc) — không
-// lọc phẳng đơn thuần (sẽ làm mất ngữ cảnh "thuộc phòng ban/nhóm nào" của từng dòng vị trí còn lại).
-// quickKw (MỚI, 12/2026, theo yêu cầu người dùng "tìm kiếm nhanh... bất cứ một cái ký tự nào cũng hiện
-// ra"): gõ ký tự nào khớp BẤT KỲ cột nào (phòng ban/chức danh/cấp bậc/mã vị trí) là hiện ngay — khác với
-// deptKw/posKw (2 ô CHỈ khớp đúng nhóm cột của nó), quickKw khớp TOÀN BỘ các cột gộp vào 1 ô duy nhất.
-function ocHeadcountFilteredRows(rows, deptKw, posKw, quickKw) {
+// ocHeadcountSumStats() (MỚI, 12/2026, theo phản hồi người dùng sau khi xem demo lọc Trạng Thái: "filter
+// theo mỗi ô ở trên thì chỉ tính sub total theo filter... định biên và thực tế chỉ hiện thị phần lọc
+// thay vì hiển thị all như hiện tại") — cộng dồn Định Biên/breakdown của ĐÚNG tập POSITION đang hiển thị
+// (đã qua lọc), dùng để GÁN LẠI vào dòng GROUP1/GROUP2/root thay vì giữ nguyên tổng ĐẦY ĐỦ chưa lọc như
+// trước. Tái dùng ĐÚNG quy tắc "hasAnyQuota" của addStats()/lib/headcountReport.js (Định Biên chỉ có giá
+// trị nếu ÍT NHẤT 1 vị trí con còn hiển thị có đặt Định Biên, ngược lại để trống "—"/null).
+function ocHeadcountSumStats(leaves) {
+  let quota = 0, hasAnyQuota = false, actualTotal = 0, secondary = 0, offboarding = 0, onLeave = 0, fullTime = 0, partTime = 0, probation = 0;
+  for (const r of leaves) {
+    if (r.quota != null) { hasAnyQuota = true; quota += r.quota; }
+    actualTotal += r.actualTotal || 0;
+    secondary += r.secondary || 0;
+    offboarding += r.offboarding || 0;
+    onLeave += r.onLeave || 0;
+    fullTime += r.fullTime || 0;
+    partTime += r.partTime || 0;
+    probation += r.probation || 0;
+  }
+  return {
+    quota: hasAnyQuota ? quota : null, actualTotal, secondary, offboarding, onLeave, fullTime, partTime, probation,
+    variance: hasAnyQuota ? quota - actualTotal : null
+  };
+}
+// ocHeadcountFilteredReport() (MỚI, 12/2026 — thay thế ocHeadcountFilteredRows() cũ, mở rộng theo đúng
+// phản hồi người dùng sau demo đợt 1: "filter theo chức danh/phòng ban đang không hiện sub total mà vẫn
+// hiện tất cả... filter theo trạng thái nhân sự vẫn hiện các phòng/ban/siêu thị không có vị trí này") —
+// report.rows là danh sách PHẲNG đã nhóm sẵn theo cây (GROUP1 ⊃ GROUP2 ⊃ POSITION, xem
+// buildFlatGroupedHeadcountReport(), lib/headcountReport.js). Lọc THEO ĐÚNG CẤU TRÚC NÀY: dựng lại cây
+// tạm {GROUP1 -> [{GROUP2|null, leaves[]}]}, chỉ GIỮ POSITION khớp CẢ 4 điều kiện đang bật
+// (deptKw/posKw/quickKw khớp văn bản + statusKey, nếu có, đòi vị trí đó phải có SỐ > 0 ở ĐÚNG field
+// breakdown tương ứng — vị trí có số 0 ở trạng thái đang lọc bị ẨN HẲN, không còn hiện dòng "0" như
+// trước), rồi CỘNG DỒN LẠI (ocHeadcountSumStats()) Định Biên + MỌI cột breakdown (Kiêm Nhiệm/Đang Bàn
+// Giao/Thai Sản-Nghỉ Ốm/Full Time/Part Time/Đang Thử Việc) của GROUP1/GROUP2/root CHỈ TỪ các POSITION còn
+// hiển thị — khác hẳn bản cũ (giữ nguyên số liệu ĐẦY ĐỦ chưa lọc ở dòng tổng). GROUP1/GROUP2 nào không
+// còn POSITION con nào khớp thì ẨN HẲN (như cũ). quickKw: gõ ký tự nào khớp BẤT KỲ cột nào (phòng ban/
+// chức danh/cấp bậc/mã vị trí) là hiện ngay — khác với deptKw/posKw (2 ô CHỈ khớp đúng nhóm cột của nó).
+// Không có điều kiện lọc nào bật (kể cả statusKey) -> trả nguyên report gốc, không tính lại gì (an toàn,
+// tránh lệch số do làm tròn/thứ tự cộng khi không cần lọc).
+function ocHeadcountFilteredReport(report, deptKw, posKw, quickKw, statusKey) {
+  const rows = report.rows || [];
   const deptN = stripVnDiacritics(String(deptKw || '').trim().toLowerCase());
   const posN = stripVnDiacritics(String(posKw || '').trim().toLowerCase());
   const quickN = stripVnDiacritics(String(quickKw || '').trim().toLowerCase());
-  if (!deptN && !posN && !quickN) return rows;
+  if (!deptN && !posN && !quickN && !statusKey) return { rootStats: report.rootStats, rows };
   const matchLeaf = (r) => {
     if (deptN && !stripVnDiacritics(`${r.banPhong || ''} ${r.banPhongBoPhan || ''} ${r.boPhanNhom || ''}`.toLowerCase()).includes(deptN)) return false;
     if (posN && !stripVnDiacritics(`${r.chucDanh || ''} ${r.maViTri || ''}`.toLowerCase()).includes(posN)) return false;
     if (quickN && !stripVnDiacritics(`${r.banPhong || ''} ${r.banPhongBoPhan || ''} ${r.boPhanNhom || ''} ${r.chucDanh || ''} ${r.capBac || ''} ${r.maViTri || ''}`.toLowerCase()).includes(quickN)) return false;
+    if (statusKey && !((r[statusKey] || 0) > 0)) return false;
     return true;
   };
   const groups = [];
@@ -1271,18 +1302,21 @@ function ocHeadcountFilteredRows(rows, deptKw, posKw, quickKw) {
     }
   }
   const out = [];
+  const allVisibleLeaves = [];
   for (const g of groups) {
     const matchingChildren = g.children
       .map(sub => ({ header: sub.header, leaves: sub.leaves.filter(matchLeaf) }))
       .filter(sub => sub.leaves.length);
     if (!matchingChildren.length) continue;
-    if (g.header) out.push(g.header);
+    const groupLeaves = matchingChildren.flatMap(sub => sub.leaves);
+    if (g.header) out.push({ ...g.header, ...ocHeadcountSumStats(groupLeaves) });
     for (const sub of matchingChildren) {
-      if (sub.header) out.push(sub.header);
+      if (sub.header) out.push({ ...sub.header, ...ocHeadcountSumStats(sub.leaves) });
       out.push(...sub.leaves);
     }
+    allVisibleLeaves.push(...groupLeaves);
   }
-  return out;
+  return { rootStats: ocHeadcountSumStats(allVisibleLeaves), rows: out };
 }
 
 let _ocHeadcountReportCache = null; // report THÔ (chưa lọc) — lọc lại tại chỗ không cần gọi API lần nữa
@@ -1358,7 +1392,8 @@ function onOrgChartHeadcountFilterChanged() {
   const posKw = document.getElementById('ocHeadcountFilterPosition')?.value || '';
   const quickKw = document.getElementById('ocHeadcountFilterQuick')?.value || '';
   const statusKey = document.getElementById('ocHeadcountFilterStatus')?.value || '';
-  renderOrgChartHeadcountTable({ ..._ocHeadcountReportCache, rows: ocHeadcountFilteredRows(_ocHeadcountReportCache.rows, deptKw, posKw, quickKw) }, statusKey);
+  const filtered = ocHeadcountFilteredReport(_ocHeadcountReportCache, deptKw, posKw, quickKw, statusKey);
+  renderOrgChartHeadcountTable({ ..._ocHeadcountReportCache, rootStats: filtered.rootStats, rows: filtered.rows }, statusKey);
 }
 function renderOrgChartHeadcountTable(report, statusKey) {
   const tbody = document.getElementById('orgChartHeadcountTableBody');
@@ -1366,7 +1401,7 @@ function renderOrgChartHeadcountTable(report, statusKey) {
   const noteEl = document.getElementById('orgChartHeadcountStatusFilterNote');
   if (noteEl) {
     noteEl.classList.toggle('hidden', !statusKey);
-    if (statusKey) noteEl.textContent = `📌 Đang lọc theo trạng thái "${statusLabel}" — cột Thực Tế/Chênh Lệch ở MỌI dòng (kể cả dòng tổng) giờ chỉ tính nhân sự thuộc trạng thái này, không phải tổng toàn bộ nhân sự.`;
+    if (statusKey) noteEl.textContent = `📌 Đang lọc theo trạng thái "${statusLabel}" — chỉ hiện vị trí/phòng ban/siêu thị CÓ nhân sự thuộc trạng thái này (vị trí không có sẽ ẩn), cột Thực Tế/Chênh Lệch ở MỌI dòng (kể cả dòng tổng) chỉ tính nhân sự thuộc trạng thái này.`;
   }
   const varianceCls = (v) => v == null ? '' : v > 0 ? 'text-amber-700 font-bold' : v < 0 ? 'text-red-600 font-bold' : '';
   const rootRow = `<tr class="bg-gray-100 font-bold">
@@ -1422,7 +1457,7 @@ function renderOrgChartHeadcountTable(report, statusKey) {
       <td class="p-1.5 text-right ${varianceCls(leafVariance)}">${leafVariance == null ? '—' : leafVariance}</td>
     </tr>`;
   }).join('');
-  const filterActive = !!((document.getElementById('ocHeadcountFilterDept')?.value || '').trim() || (document.getElementById('ocHeadcountFilterPosition')?.value || '').trim() || (document.getElementById('ocHeadcountFilterQuick')?.value || '').trim());
+  const filterActive = !!((document.getElementById('ocHeadcountFilterDept')?.value || '').trim() || (document.getElementById('ocHeadcountFilterPosition')?.value || '').trim() || (document.getElementById('ocHeadcountFilterQuick')?.value || '').trim() || (document.getElementById('ocHeadcountFilterStatus')?.value || '').trim());
   const emptyRow = (report.rows || []).length === 0 && filterActive
     ? `<tr><td colspan="16" class="p-3 text-center text-gray-400 italic">Không có vị trí nào khớp bộ lọc đang chọn.</td></tr>`
     : '';

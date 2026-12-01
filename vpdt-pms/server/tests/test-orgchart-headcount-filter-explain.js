@@ -4,7 +4,7 @@
 // file cũng thu gọn vào") ở modal "📋 Báo Cáo Định Biên Nhân Sự":
 //   1. Đoạn giải thích các cột ("Định biên = số chỗ được duyệt...") — thu gọn được, mặc định ĐÓNG.
 //   2. Bộ lọc "Phòng Ban"/"Vị Trí / Chức Danh" — thu gọn được, mặc định ĐÓNG, lọc ĐÚNG CẤU TRÚC phân cấp
-//      (GROUP1 ⊃ GROUP2 ⊃ POSITION, xem ocHeadcountFilteredRows()/module-orgchart.js): chỉ hiện nhóm cha
+//      (GROUP1 ⊃ GROUP2 ⊃ POSITION, xem ocHeadcountFilteredReport()/module-orgchart.js): chỉ hiện nhóm cha
 //      nào còn ít nhất 1 vị trí con khớp, ẩn nhóm rỗng hoàn toàn sau khi lọc.
 //   3. Ô "🔍 Tìm Kiếm Nhanh" (#ocHeadcountFilterQuick, MỚI 12/2026, theo yêu cầu người dùng "thêm 1 cái
 //      tìm kiếm nữa là tìm kiếm nhanh ấy, gõ bất cứ ký tự nào cũng hiện ra") — khớp GỘP mọi cột (phòng
