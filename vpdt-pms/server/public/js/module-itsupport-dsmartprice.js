@@ -514,40 +514,70 @@ function renderDsmartPriceUploadPreview() {
   }).join('') || `<tr><td colspan="7" class="p-3 text-center text-gray-400 italic">Không có dòng nào khớp bộ lọc</td></tr>`;
 }
 
+// LỖI ĐÃ VÁ (12/2026, báo cáo thật người dùng — nhập file ~2000 dòng "Thêm Giá Mới", bấm "Ghi" báo lỗi
+// "Unexpected token '<', '<html'... is not valid JSON"): TRƯỚC ĐÂY gửi NGUYÊN 1 lượt gọi /apply chứa TOÀN
+// BỘ validRows (có thể tới 2000 dòng, đúng ngưỡng server cho phép ở routes/dsmartWholesalePrice.js) —
+// server xử lý TUẦN TỰ từng dòng (mỗi dòng, ở chế độ "🌐 Giá Theo API", lại gọi 1 lượt HTTP riêng sang API
+// đối tác), tổng thời gian 1 lượt gọi/apply có thể kéo dài NHIỀU PHÚT, vượt quá proxy_read_timeout của
+// Nginx — Nginx tự ngắt giữa chừng và trả về trang lỗi HTML (502/504) thay vì chờ, khiến `res.json()` ném
+// đúng lỗi "<html>... is not valid JSON" này (không phải lỗi logic chia nhỏ validate đã vá trước đó — đó
+// là bước XEM TRƯỚC, khác hẳn bước GHI THẬT ở đây). Vá: client tự chia validRows thành nhiều LƯỢT GHI nhỏ
+// (APPLY_BATCH_SIZE dòng/lượt), gọi TUẦN TỰ nhiều lượt /apply (vẫn đi ĐÚNG route cũ, không đổi gì phía
+// server), gộp lại kết quả (results/successCount/scheduledCount) trước khi báo cho người dùng — mỗi lượt
+// nhỏ hoàn thành nhanh, không còn bị Nginx ngắt giữa chừng. Hiện tiến độ ngay trên nút bấm khi có NHIỀU
+// HƠN 1 lượt (file nhỏ, phổ biến nhất, vẫn giữ nguyên 1 lượt gọi duy nhất như cũ).
+const DSMART_PRICE_APPLY_BATCH_SIZE = 200;
 async function applyDsmartPriceUpload() {
   if (!_dsmartPriceUploadRows) return;
   const validRows = _dsmartPriceUploadRows.filter(r => !r.errors.length);
   if (!validRows.length) return alert('⛔ Không có dòng hợp lệ nào để ghi');
   if (!confirm(`Xác nhận THÊM ${validRows.length} dòng giá MỚI vào CSPRICE (DSmart16 Trung Tâm)? Thao tác này ghi trực tiếp vào hệ thống bán hàng thật.`)) return;
   const schedule = !!document.getElementById('dsmartPriceScheduleApply')?.checked;
+  const sourceFileName = _dsmartPriceUploadFileName;
+  const targetStoreIds = resolveDsmartPriceTargetStoreIds('dsmartPriceApplyStoreMultiSelect');
   const btn = document.getElementById('btnDsmartPriceApplyUpload');
+  const btnOriginalText = btn.textContent;
   btn.disabled = true;
+  const batches = [];
+  for (let i = 0; i < validRows.length; i += DSMART_PRICE_APPLY_BATCH_SIZE) batches.push(validRows.slice(i, i + DSMART_PRICE_APPLY_BATCH_SIZE));
+  const allResults = [];
+  let scheduledCountTotal = 0;
   try {
-    const res = await fetch('/api/dsmart-price/apply', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ rows: validRows, sourceFileName: _dsmartPriceUploadFileName, sourceAction: 'UPLOAD', schedule, targetStoreIds: resolveDsmartPriceTargetStoreIds('dsmartPriceApplyStoreMultiSelect') })
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Lỗi không xác định');
+    for (let b = 0; b < batches.length; b++) {
+      if (batches.length > 1) btn.textContent = `⏳ Đang ghi... ${Math.min(b * DSMART_PRICE_APPLY_BATCH_SIZE, validRows.length)}/${validRows.length} dòng`;
+      const res = await fetch('/api/dsmart-price/apply', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ rows: batches[b], sourceFileName, sourceAction: 'UPLOAD', schedule, targetStoreIds })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        const doneNote = batches.length > 1 ? ` (đã ghi xong ${allResults.filter(r => r.success).length}/${validRows.length} dòng trước đó, dừng ở lượt ${b + 1}/${batches.length})` : '';
+        throw new Error((data.error || 'Lỗi không xác định') + doneNote);
+      }
+      allResults.push(...data.results);
+      scheduledCountTotal += data.scheduledCount || 0;
+    }
     // LỖI THẬT đã vá (12/2026, người dùng báo "Team IT của tôi vừa up giá ghi vào dsmart nhưng lỗi" kèm
     // ảnh chụp MOBILE — alert cũ chỉ ghi "xem console", nhưng trên điện thoại KHÔNG có cách nào mở
-    // DevTools để xem console, nên lỗi THẬT (server đã trả về đủ trong data.results[].error — xem
+    // DevTools để xem console, nên lỗi THẬT (server đã trả về đủ trong mỗi results[].error — xem
     // routes/dsmartWholesalePrice.js POST /apply) bị giấu kín hoàn toàn, người dùng chỉ thấy "0/1 dòng
     // thành công" mà không biết VÌ SAO). Nay hiện THẲNG nội dung lỗi thật của từng dòng ngay trong alert
     // (tối đa 5 dòng đầu, đủ cho hầu hết lượt upload thực tế — ít khi upload hàng trăm dòng lỗi cùng lúc)
     // — vẫn console.error() đầy đủ cho ai có DevTools, nhưng KHÔNG còn là cách DUY NHẤT để biết lý do.
-    const overwrittenCount = data.results.filter(r => r.success && r.overwritten).length;
+    const successCountTotal = allResults.filter(r => r.success).length;
+    const failCountTotal = allResults.length - successCountTotal;
+    const overwrittenCount = allResults.filter(r => r.success && r.overwritten).length;
     const overwriteNote = overwrittenCount ? ` (trong đó ${overwrittenCount} dòng GHI ĐÈ giá đã có)` : '';
-    const scheduledNote = data.scheduledCount ? ` (trong đó ${data.scheduledCount} dòng ĐÃ LÊN LỊCH, chưa áp dụng ngay — xem mục "2b. Giá Đã Lên Lịch")` : '';
-    const storeNote = dsmartPriceAggregateStoreSummary(data.results);
-    if (data.failCount) {
-      const failedRows = data.results.filter(r => !r.success);
+    const scheduledNote = scheduledCountTotal ? ` (trong đó ${scheduledCountTotal} dòng ĐÃ LÊN LỊCH, chưa áp dụng ngay — xem mục "2b. Giá Đã Lên Lịch")` : '';
+    const storeNote = dsmartPriceAggregateStoreSummary(allResults);
+    if (failCountTotal) {
+      const failedRows = allResults.filter(r => !r.success);
       const errLines = failedRows.slice(0, 5).map(r => `• ${r.custId}/${r.skuId}: ${r.error}`).join('\n');
       const moreNote = failedRows.length > 5 ? `\n... và ${failedRows.length - 5} dòng lỗi khác (xem console để biết đầy đủ)` : '';
-      alert(`✅ Đã thêm ${data.successCount}/${validRows.length} dòng thành công${overwriteNote}${scheduledNote}, ${data.failCount} dòng lỗi:\n${errLines}${moreNote}${storeNote}`);
+      alert(`✅ Đã thêm ${successCountTotal}/${validRows.length} dòng thành công${overwriteNote}${scheduledNote}, ${failCountTotal} dòng lỗi:\n${errLines}${moreNote}${storeNote}`);
       console.error('Dòng lỗi khi thêm giá DSmart:', failedRows);
     } else {
-      alert(`✅ Đã thêm ${data.successCount}/${validRows.length} dòng thành công${overwriteNote}${scheduledNote}${storeNote}`);
+      alert(`✅ Đã thêm ${successCountTotal}/${validRows.length} dòng thành công${overwriteNote}${scheduledNote}${storeNote}`);
     }
     _dsmartPriceUploadRows = null;
     document.getElementById('dsmartPriceUploadPreviewWrap').classList.add('hidden');
@@ -557,6 +587,7 @@ async function applyDsmartPriceUpload() {
     alert('⛔ ' + err.message);
   } finally {
     btn.disabled = false;
+    btn.textContent = btnOriginalText;
   }
 }
 
