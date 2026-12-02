@@ -11,6 +11,28 @@ function formatHoursLabel(h) {
   return `${(h / 24).toFixed(1)} ngày`;
 }
 
+// Thẻ số chung cho module CHỈ khai báo extraRows() (tóm tắt phục vụ Xuất Excel) mà CHƯA có renderExtra()
+// riêng (VD checklist/muaHang) — trước đây renderModuleReport() chỉ gọi config.renderExtra khi dựng
+// extraHTML, nên 2 số liệu tóm tắt này (Đã nộp Đạt/Chưa đạt, Tổng Doanh Số/Chiết Khấu) CHỈ tới được file
+// Excel xuất ra, không hề hiện trên màn hình — vi phạm đúng yêu cầu "thông tin chính xác, rõ ràng" của
+// 1 dashboard thật. Value đã format sẵn (string, VD "1.234.567đ") thì giữ nguyên, số thô thì tự
+// toLocaleString('vi-VN').
+function renderGenericExtraRowsHTML(rows) {
+  if (!rows || !rows.length) return '';
+  return `
+    <div class="bg-white p-4 rounded border">
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-center">
+        ${rows.map(([label, value]) => `
+          <div class="bg-sky-50 border border-sky-200 rounded p-3">
+            <div class="font-bold text-sky-700">${typeof value === 'number' ? value.toLocaleString('vi-VN') : escapeHtml(String(value))}</div>
+            <div class="text-[11px] text-gray-500 mt-1">${escapeHtml(label)}</div>
+          </div>
+        `).join('')}
+      </div>
+    </div>
+  `;
+}
+
 // Thanh tỷ lệ ngang dùng chung cho mọi báo cáo — không cần thêm thư viện biểu đồ ngoài, giữ trang nhẹ.
 function buildStatBarHTML(label, value, max, colorClass) {
   const pct = max > 0 ? Math.min(100, Math.round((value / max) * 100)) : 0;
@@ -445,7 +467,20 @@ const REPORT_MODULE_CONFIGS = {
     title: '🚗 Báo Cáo Đăng Ký Xe',
     getRecords: (dept, from, to) => fetchReportRecords('carRegs', dept, from, to,
       () => DB.carRegs.filter(r => (!dept || r.dept === dept) && isInDateRange(r.createdAt, from, to))),
-    statusOf: r => r.status
+    statusOf: r => r.status,
+    // Đủ 8 trạng thái thật của Đăng Ký Xe (khớp statusLabel ở module-dangkyxe.js:551) — trước đây
+    // thiếu statusBuckets nên rơi vào mặc định 3 trạng thái PENDING/APPROVED/REJECTED, âm thầm bỏ
+    // sót IN_PROGRESS/DRAFT/AWAITING_EVALUATION/COMPLETED/CANCELLED khỏi biểu đồ trạng thái.
+    statusBuckets: [
+      ['PENDING', 'Đang chờ duyệt', 'bg-yellow-500'],
+      ['APPROVED', 'Đã phê duyệt', 'bg-green-500'],
+      ['IN_PROGRESS', 'LX Đã Xác Nhận Chuyến', 'bg-indigo-500'],
+      ['AWAITING_EVALUATION', 'Chờ đánh giá', 'bg-amber-500'],
+      ['COMPLETED', 'Hoàn thành', 'bg-emerald-600'],
+      ['DRAFT', 'Cần bổ sung — chờ sửa lại', 'bg-gray-400'],
+      ['REJECTED', 'Từ chối', 'bg-red-500'],
+      ['CANCELLED', 'Đã hủy chuyến', 'bg-slate-500']
+    ]
   },
   office: {
     title: '🛒 Báo Cáo Văn Phòng Tổng Hợp',
@@ -879,7 +914,9 @@ async function renderModuleReport(moduleKey, container, renderSeq) {
     }
   }
 
-  const extraHTML = config.renderExtra ? config.renderExtra(records) : '';
+  const extraHTML = config.renderExtra
+    ? config.renderExtra(records)
+    : (config.extraRows ? renderGenericExtraRowsHTML(config.extraRows(records)) : '');
   // detailHTML PHẢI render trước previewLauncherHTML — renderReportDetailSection() là nơi gán
   // reportDetailContext/reportDetailSelectedCols[moduleKey] mà buildReportPreviewLauncherHTML() (qua
   // nút "Xem Trước") sẽ đọc lại khi bấm; thứ tự HIỂN THỊ trên trang (Mục 1 trước Mục 2, xem dưới) không
