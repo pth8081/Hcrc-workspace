@@ -433,12 +433,21 @@ async function submitHrpOnboarding(e) {
     note: document.getElementById('hrpOnbNote').value.trim(),
     customData
   };
+  // LỖI ĐÃ VÁ (12/2026, báo cáo thật người dùng — "sao lại tạo 2 onboarding trùng nhau được"): nút
+  // "📨 Tạo Quy Trình" TRƯỚC ĐÂY không hề bị khoá trong lúc chờ API — bấm 2 lần liên tiếp (dễ gặp trên
+  // di động/mạng chập chờn, đúng bối cảnh ảnh chụp người dùng gửi) gửi 2 request gần như đồng thời. Khoá
+  // nút NGAY TỪ LÚC bắt đầu gửi tới khi có kết quả (thành công/lỗi đều mở lại ở `finally`) — chặn đứng
+  // nguồn double-submit phổ biến nhất, bổ sung cho chặn trùng phía server (createOnboardingProcessRecord()).
+  const submitBtn = document.getElementById('btnSubmitHrpOnboarding');
+  if (submitBtn) submitBtn.disabled = true;
   let newItem;
   try {
     const result = await callCreateAction('hrProcesses', payload);
     newItem = result.item;
   } catch (err) {
     return alert(`⛔ ${err.message}`);
+  } finally {
+    if (submitBtn) submitBtn.disabled = false;
   }
   DB.hrProcesses = DB.hrProcesses || [];
   DB.hrProcesses.unshift(newItem);

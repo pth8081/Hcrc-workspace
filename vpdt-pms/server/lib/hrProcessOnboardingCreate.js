@@ -18,7 +18,7 @@
 'use strict';
 
 const { CREATE_MODULE_CONFIGS, CreateError, validateAndPrepareCreate } = require('./createValidation');
-const { createForCollection, createForCollectionSerialized, getTrashItems } = require('./recordStore');
+const { createForCollection, createForCollectionSerialized, getTrashItems, getAllForCollection } = require('./recordStore');
 const { withLockedAppDataValue } = require('./appData');
 const { assertPayloadFileUrlsOwnedByUser } = require('./uploadedFiles');
 const employeeProfile = require('./employeeProfile');
@@ -31,39 +31,6 @@ async function createOnboardingProcessRecord(payload, freshUser, appData) {
   const trashedItems = await getTrashItems(config.dbKey);
 
   const clientProvidedEmployeeCode = payload?.employeeCode ? String(payload.employeeCode).trim() : '';
-  if (clientProvidedEmployeeCode) {
-    const existing = (appData.employeeProfiles || []).find(p => p.employeeCode === clientProvidedEmployeeCode);
-    if (!existing) {
-      throw new CreateError(400, `Mã Nhân Viên "${clientProvidedEmployeeCode}" không có trong Hồ Sơ Nhân Sự — để TRỐNG ô Mã Nhân Viên nếu đây là nhân viên mới (hệ thống tự sinh mã), hoặc chọn lại đúng hồ sơ cũ qua "Kiểm Tra Nhân Sự Cũ"`);
-    }
-    const reusableDraft = existing.status === 'DRAFT' && existing.processId == null;
-    if (existing.status !== 'INACTIVE' && !reusableDraft) {
-      const guidance = existing.status === 'ACTIVE'
-        ? `Có thể hồ sơ này đã được Tái Tuyển qua màn Hồ Sơ Nhân Sự trước đó — vui lòng dùng chức năng "Kiểm Tra Nhân Sự Cũ" NGAY TRONG form Onboarding để tái tuyển (giữ đúng quy trình checklist), thay vì bấm Tái Tuyển ở Hồ Sơ Nhân Sự trước rồi mới quay lại đây.`
-        : 'Để trống ô Mã Nhân Viên nếu đây là nhân viên mới.';
-      throw new CreateError(409, `Mã Nhân Viên "${clientProvidedEmployeeCode}" đang gắn với 1 hồ sơ nhân sự khác đang hoạt động — chỉ tạo Onboarding theo mã cũ cho hồ sơ ĐÃ NGHỈ VIỆC (Tái Tuyển). ${guidance}`);
-    }
-    // LỖI ĐÃ VÁ (re-audit lần 7, mức Cao — "hrOnboardingManage đọc/ghi hồ sơ INACTIVE qua đường onboarding
-    // queue"): tái tuyển (existing.status === 'INACTIVE') trước đây CHẤP NHẬN bất kỳ employeeCode client
-    // gửi mà KHÔNG đối chiếu danh tính gì — khác hẳn đường "Kiểm Tra Nhân Sự Cũ" chính thức
-    // (searchInactiveProfilesForRehire(), tra theo CCCD/CMND + Ngày sinh). 1 actor chỉ có hrOnboardingManage
-    // (không có bất kỳ quyền Hồ Sơ Nhân Sự nào) đoán/biết mã nhân viên của BẤT KỲ người đã nghỉ việc nào
-    // (mã dạng tuần tự, dễ đoán) có thể "tái tuyển" hồ sơ đó dù không phải người đang ứng tuyển thật — hồ
-    // sơ chuyển sang onboardingQueueStatus=PENDING, mở khoá được PATCH /by-code (xem routes/employeeProfile.js)
-    // để đọc/ghi dữ liệu hồ sơ CŨ. Bắt buộc đối chiếu CCCD/CMND HOẶC Ngày sinh (payload client gửi, cùng 2
-    // field searchInactiveProfilesForRehire() đã dùng) khớp ĐÚNG hồ sơ INACTIVE trước khi cho tái tuyển qua
-    // đường tạo Onboarding trực tiếp này — không khớp field nào (thiếu cả 2, hoặc có nhập nhưng SAI cả 2)
-    // thì chặn 403, buộc dùng đúng "Kiểm Tra Nhân Sự Cũ" để tra cứu trước.
-    if (existing.status === 'INACTIVE') {
-      const payloadNid = String(payload?.nationalId || '').trim();
-      const payloadDob = String(payload?.dateOfBirth || '').trim();
-      const nidMatches = !!payloadNid && !!existing.nationalId && payloadNid === existing.nationalId;
-      const dobMatches = !!payloadDob && !!existing.dateOfBirth && payloadDob === existing.dateOfBirth;
-      if (!nidMatches && !dobMatches) {
-        throw new CreateError(403, `Không thể Tái Tuyển hồ sơ "${clientProvidedEmployeeCode}" — CCCD/CMND hoặc Ngày sinh trong form không khớp hồ sơ cũ. Vui lòng dùng "Kiểm Tra Nhân Sự Cũ" trong form Onboarding để tra đúng hồ sơ trước khi Tái Tuyển.`);
-      }
-    }
-  }
 
   // PHÁT HIỆN mức Cao (re-audit lần 4): assertNationalIdNotDuplicated() (gọi bên trong extraValidate()
   // của validateAndPrepareCreate() ngay dưới) trước đây so khớp trên `appData.employeeProfiles` — 1
@@ -83,9 +50,81 @@ async function createOnboardingProcessRecord(payload, freshUser, appData) {
   // tất trước khi request này được cấp khoá). withLockedAppDataValue() tự rollback TOÀN BỘ (kể cả mã
   // nhân viên vừa sinh) nếu bất kỳ bước nào bên trong throw (xem transaction thật ở lib/appData.js) —
   // không còn để lại hồ sơ DRAFT "mồ côi" mang mã đã dành nếu tạo hrProcesses thất bại vì lý do khác.
+  //
+  // LỖI ĐÃ VÁ (12/2026, báo cáo thật người dùng kèm ảnh chụp màn hình — "sao lại tạo 2 onboarding trùng
+  // nhau được, đây là bug à"): đoạn kiểm tra `clientProvidedEmployeeCode` NGAY DƯỚI đây (tái tuyển/dùng
+  // lại mã cũ) TRƯỚC ĐÂY nằm ở ĐÂY, chạy so khớp trên CHÍNH `appData.employeeProfiles` — CÙNG 1 lỗi
+  // snapshot-cũ-ngoài-khoá y hệt bug CCCD ở trên, chỉ khác đối tượng bị trùng (employeeCode đã gắn 1
+  // processId thay vì CCCD). 2 lượt gửi "Tạo Onboarding" gần như đồng thời (bấm 2 lần, hoặc gửi lại do
+  // mất kết nối/network chập chờn trên di động — ảnh người dùng gửi chụp từ điện thoại) cho CÙNG 1 mã
+  // (rehire) đều có thể đọc được snapshot "chưa ai giữ mã này" trước khi bên nào kịp ghi processId của
+  // mình xong, lọt cả 2 qua chặn trùng. Chuyển NGUYÊN khối kiểm tra này vào BÊN TRONG cùng
+  // `withLockedAppDataValue('employeeProfiles', ...)` DUY NHẤT bên dưới — so khớp trên `arr` (bản mới
+  // nhất ngay trong khoá), không phải `appData.employeeProfiles` (snapshot đọc từ đầu request).
   let record;
   await withLockedAppDataValue('employeeProfiles', async (list) => {
     const arr = Array.isArray(list) ? list : [];
+
+    if (clientProvidedEmployeeCode) {
+      const existing = arr.find(p => p.employeeCode === clientProvidedEmployeeCode);
+      if (!existing) {
+        throw new CreateError(400, `Mã Nhân Viên "${clientProvidedEmployeeCode}" không có trong Hồ Sơ Nhân Sự — để TRỐNG ô Mã Nhân Viên nếu đây là nhân viên mới (hệ thống tự sinh mã), hoặc chọn lại đúng hồ sơ cũ qua "Kiểm Tra Nhân Sự Cũ"`);
+      }
+      const reusableDraft = existing.status === 'DRAFT' && existing.processId == null;
+      if (existing.status !== 'INACTIVE' && !reusableDraft) {
+        const guidance = existing.status === 'ACTIVE'
+          ? `Có thể hồ sơ này đã được Tái Tuyển qua màn Hồ Sơ Nhân Sự trước đó — vui lòng dùng chức năng "Kiểm Tra Nhân Sự Cũ" NGAY TRONG form Onboarding để tái tuyển (giữ đúng quy trình checklist), thay vì bấm Tái Tuyển ở Hồ Sơ Nhân Sự trước rồi mới quay lại đây.`
+          : 'Để trống ô Mã Nhân Viên nếu đây là nhân viên mới.';
+        throw new CreateError(409, `Mã Nhân Viên "${clientProvidedEmployeeCode}" đang gắn với 1 hồ sơ nhân sự khác đang hoạt động — chỉ tạo Onboarding theo mã cũ cho hồ sơ ĐÃ NGHỈ VIỆC (Tái Tuyển). ${guidance}`);
+      }
+      // LỖI ĐÃ VÁ (re-audit lần 7, mức Cao — "hrOnboardingManage đọc/ghi hồ sơ INACTIVE qua đường onboarding
+      // queue"): tái tuyển (existing.status === 'INACTIVE') trước đây CHẤP NHẬN bất kỳ employeeCode client
+      // gửi mà KHÔNG đối chiếu danh tính gì — khác hẳn đường "Kiểm Tra Nhân Sự Cũ" chính thức
+      // (searchInactiveProfilesForRehire(), tra theo CCCD/CMND + Ngày sinh). 1 actor chỉ có hrOnboardingManage
+      // (không có bất kỳ quyền Hồ Sơ Nhân Sự nào) đoán/biết mã nhân viên của BẤT KỲ người đã nghỉ việc nào
+      // (mã dạng tuần tự, dễ đoán) có thể "tái tuyển" hồ sơ đó dù không phải người đang ứng tuyển thật — hồ
+      // sơ chuyển sang onboardingQueueStatus=PENDING, mở khoá được PATCH /by-code (xem routes/employeeProfile.js)
+      // để đọc/ghi dữ liệu hồ sơ CŨ. Bắt buộc đối chiếu CCCD/CMND HOẶC Ngày sinh (payload client gửi, cùng 2
+      // field searchInactiveProfilesForRehire() đã dùng) khớp ĐÚNG hồ sơ INACTIVE trước khi cho tái tuyển qua
+      // đường tạo Onboarding trực tiếp này — không khớp field nào (thiếu cả 2, hoặc có nhập nhưng SAI cả 2)
+      // thì chặn 403, buộc dùng đúng "Kiểm Tra Nhân Sự Cũ" để tra cứu trước.
+      if (existing.status === 'INACTIVE') {
+        const payloadNid = String(payload?.nationalId || '').trim();
+        const payloadDob = String(payload?.dateOfBirth || '').trim();
+        const nidMatches = !!payloadNid && !!existing.nationalId && payloadNid === existing.nationalId;
+        const dobMatches = !!payloadDob && !!existing.dateOfBirth && payloadDob === existing.dateOfBirth;
+        if (!nidMatches && !dobMatches) {
+          throw new CreateError(403, `Không thể Tái Tuyển hồ sơ "${clientProvidedEmployeeCode}" — CCCD/CMND hoặc Ngày sinh trong form không khớp hồ sơ cũ. Vui lòng dùng "Kiểm Tra Nhân Sự Cũ" trong form Onboarding để tra đúng hồ sơ trước khi Tái Tuyển.`);
+        }
+      }
+    }
+
+    // LỖI ĐÃ VÁ (12/2026, cùng báo cáo trên — ảnh chụp 2 dòng Onboarding TRÙNG HỆT "Đoàn Ngọc Minh
+    // (BL3898)", 1 dòng tiến độ 2/15, 1 dòng 0/15): khi để TRỐNG Mã Nhân Viên (ca thường gặp nhất, nhân
+    // viên mới), KHÔNG hề có bước nào kiểm tra "đã có quy trình Onboarding ĐANG THỰC HIỆN nào khớp ĐÚNG
+    // Họ Tên + Phòng Ban/Siêu Thị + Chức Danh hay chưa" trước khi tạo thêm — mỗi lượt gửi trùng (bấm 2
+    // lần/mạng di động chập chờn gửi lại) đều tự sinh ra 1 Mã Nhân Viên MỚI KHÁC NHAU (generateEmployeeCode()
+    // không có khái niệm "trùng ứng viên", chỉ đảm bảo KHÔNG trùng MÃ) nên không bị chặn trùng mã — thành
+    // ra 2 quy trình hoàn toàn độc lập cho CÙNG 1 ứng viên. Đọc TRỰC TIẾP hrProcesses NGAY TRONG cùng khoá
+    // employeeProfiles này (mọi lượt tạo Onboarding khác đều phải xếp hàng ở chính khoá này trước khi tới
+    // được bước ghi hrProcesses bên dưới, nên không có race giữa đọc-kiểm tra ở đây và ghi thật) — chặn
+    // NẾU đã có quy trình ONBOARDING nào `status === 'IN_PROGRESS'` khớp cả 3: Họ Tên (chuẩn hoá bỏ
+    // khoảng trắng thừa + không phân biệt hoa/thường) + Phòng Ban/Siêu Thị + Chức Danh. KHÔNG áp dụng cho
+    // nhánh `clientProvidedEmployeeCode` (Tái Tuyển) ở trên — Tái Tuyển đã có bộ kiểm tra riêng theo mã +
+    // CCCD/Ngày sinh, đủ chặt, không cần thêm điều kiện theo tên (tên có thể đổi/viết khác giữa 2 lần).
+    const normalizedFullName = String(payload?.fullName || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    const normalizedDept = String(payload?.employeeDept || '').trim();
+    const normalizedJobTitle = String(payload?.employeeJobTitle || '').trim();
+    if (!clientProvidedEmployeeCode && normalizedFullName && normalizedDept && normalizedJobTitle) {
+      const liveHrProcesses = await getAllForCollection(config.dbKey);
+      const dup = liveHrProcesses.find(p => p.processType === 'ONBOARDING' && p.status === 'IN_PROGRESS'
+        && String(p.fullName || '').trim().toLowerCase().replace(/\s+/g, ' ') === normalizedFullName
+        && String(p.employeeDept || '').trim() === normalizedDept
+        && String(p.employeeJobTitle || '').trim() === normalizedJobTitle);
+      if (dup) {
+        throw new CreateError(409, `Đã có 1 quy trình Onboarding ĐANG THỰC HIỆN cho "${payload.fullName}" ở đúng vị trí này (Mã Nhân Viên: ${dup.employeeCode}, tạo lúc ${dup.createdAt}) — có thể do gửi trùng (bấm nút 2 lần, hoặc mạng chập chờn gửi lại). Vui lòng kiểm tra lại ở tab "🕐 Hồ Sơ Onboarding" trước khi tạo thêm.`);
+      }
+    }
 
     if (!clientProvidedEmployeeCode) {
       const code = employeeProfile.generateEmployeeCode(arr);
