@@ -120,7 +120,20 @@ async function getStorePool(store) {
   return pool;
 }
 
-const STORE_FANOUT_CONCURRENCY = 5;
+// LỖI THẬT production (12/2026, "Unexpected token '<'... đã ghi xong 400/719 dòng" TÁI DIỄN sau khi đã vá
+// xong lỗi quét toàn bảng dsmartWholesalePriceEntries ở routes/dsmartWholesalePrice.js /apply — v31.88/89):
+// nguyên nhân THẬT SỰ nằm ở ĐÂY, không phải ở bản vá trước. `fanOutToStores()` được gọi TUẦN TỰ cho TỪNG
+// DÒNG trong vòng lặp /apply (xem routes/dsmartWholesalePrice.js, `await insertWholesalePrice(...)` trong
+// `for` xử lý từng dòng) — với CONCURRENCY=5 cũ và 34 siêu thị đang Enabled=1 (xác nhận qua ảnh người dùng
+// gửi "Tất Cả (34)"), MỖI DÒNG phải đợi 7 lượt tuần tự (34/5 làm tròn lên) round-trip mạng thật tới từng
+// SQL Server riêng của từng siêu thị trước khi xử lý dòng kế tiếp — hoàn toàn ĐỘC LẬP với lỗi quét bảng đã
+// vá (lỗi đó chỉ xảy ra khi `wasOverwrite`, còn cái này xảy ra ở MỌI dòng). Với file nhiều dòng, tổng thời
+// gian cộng dồn dễ vượt `proxy_read_timeout 300s` (Nginx) dù lỗi quét bảng đã hết. Mỗi siêu thị có pool
+// RIÊNG (`pool: { max: 3 }`, kết nối tới SQL Server RIÊNG của chính siêu thị đó, không chung hạ tầng với
+// siêu thị khác) nên chạy đồng thời CẢ 34 không hề dồn quá tải lên bất kỳ 1 siêu thị nào — tăng hẳn
+// ngưỡng lên để 1 lượt gộp đủ toàn bộ số siêu thị đang có (còn dư chỗ cho tăng trưởng), đổi 7 lượt tuần tự
+// thành 1 lượt duy nhất mỗi dòng (giảm ~7 lần thời gian chờ mạng phần fan-out).
+const STORE_FANOUT_CONCURRENCY = 40;
 
 // fanOutToStores(operation, targetStoreIds): operation(pool) thực hiện ĐÚNG 1 thao tác ghi/sửa/xoá trên
 // 1 pool — gọi LẶP LẠI cho từng siêu thị Enabled=1, chạy song song theo lô (không dồn quá nhiều kết nối
