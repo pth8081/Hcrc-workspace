@@ -15,7 +15,7 @@
 // cảnh báo rõ ràng, tự thử lại ở lượt chạy kế tiếp (dòng vẫn giữ nguyên SCHEDULED nếu áp thất bại).
 const { insertWholesalePrice, DsmartConfigError } = require('../lib/dsmartSqlClient');
 const { getAutoApplyConfig } = require('../lib/dsmartPriceConfigStore');
-const { getAllForCollection, withLockedRecordForCollection, withAppLock } = require('../lib/recordStore');
+const { withLockedRecordForCollection, withAppLock, queryDedicatedRecords } = require('../lib/recordStore');
 const { insertSystemLog } = require('../lib/systemLogStore');
 // Email thông báo Áp Giá thành công + hàng đợi tự động thử lại (12/2026, theo yêu cầu người dùng — xem
 // chú thích đầy đủ ở lib/dsmartPriceNotify.js/lib/dsmartStoreFanOutRetryStore.js). GỘP 1 email DUY NHẤT
@@ -52,13 +52,19 @@ async function runDsmartAutoApplyScheduledPrices() {
   }
   let entries;
   try {
-    entries = await getAllForCollection('dsmartWholesalePriceEntries');
+    // LỖI HIỆU NĂNG ĐÃ VÁ (12/2026, cùng đợt vá /apply — xem chú thích đầy đủ tại nhánh wasOverwrite phía
+    // dưới): trước đây tải NGUYÊN bảng (mọi ACTIVE/DELETED/SCHEDULED từ trước tới giờ) chỉ để lọc ra đúng
+    // những dòng SCHEDULED — đổi sang lọc ĐÚNG ở SQL theo Status (đã có index
+    // IX_DsmartWholesalePriceEntries_Status, sql/schema.sql), chỉ tải đúng các dòng ĐANG chờ lên lịch
+    // (thường rất ít so với tổng lịch sử), không ảnh hưởng gì tới dueForAutoApply() lọc tiếp theo FrDate.
+    const { items } = await queryDedicatedRecords('dsmartWholesalePriceEntries', { where: { Status: 'SCHEDULED' } });
+    entries = items;
   } catch (err) {
     console.error('⛔ jobs/dsmartAutoApplyScheduledPrices: không đọc được danh sách giá —', err.message);
     return { skipped: true, reason: 'entries-read-error' };
   }
 
-  const due = entries.filter(e => e.status === 'SCHEDULED' && dueForAutoApply(e, now, cfg));
+  const due = entries.filter(e => dueForAutoApply(e, now, cfg));
   let appliedCount = 0, errorCount = 0;
   const errorDetails = [];
   // appliedItems (12/2026): gom lại TẤT CẢ dòng áp dụng thành công trong LƯỢT CHẠY này — gửi GỘP 1 email
@@ -83,8 +89,12 @@ async function runDsmartAutoApplyScheduledPrices() {
         // đọc lại, job vẫn ghi giá XUỐNG THẬT CSPRICE/siêu thị dù lịch đã bị hủy — tạo ra 1 dòng giá "ma"
         // trên CSPRICE mà mirror nội bộ KHÔNG theo dõi được (vẫn báo CANCELLED, dsmartKey không được lưu).
         // Vá: đọc lại (fresh) TRONG khoá trước khi ghi DSmart, bỏ qua nếu KHÔNG còn SCHEDULED/chưa tới hạn.
-        const freshList = await getAllForCollection('dsmartWholesalePriceEntries');
-        const fresh = freshList.find(x => x.id === e.id);
+        // LỖI HIỆU NĂNG ĐÃ VÁ (12/2026, cùng đợt vá /apply): trước đây tải NGUYÊN bảng ở đây — CHO MỖI dòng
+        // SCHEDULED đến hạn trong lượt chạy — chỉ để tìm lại ĐÚNG 1 dòng theo id. Lọc ở SQL theo CustId+SkuId
+        // (đã có index IX_DsmartWholesalePriceEntries_Cust_Sku) — thường chỉ 1-2 dòng, rồi mới .find() theo id
+        // trong tập nhỏ đó (KHÔNG lọc thêm Status ở SQL vì cần đọc đúng trạng thái HIỆN TẠI, kể cả đã bị huỷ).
+        const { items: freshListForPair } = await queryDedicatedRecords('dsmartWholesalePriceEntries', { where: { CustId: e.custId, SkuId: e.skuId } });
+        const fresh = freshListForPair.find(x => x.id === e.id);
         if (!fresh || fresh.status !== 'SCHEDULED' || !dueForAutoApply(fresh, now, cfg)) return false;
         // targetStoreIds (12/2026): tái dùng đúng danh sách siêu thị đã ĐÓNG BĂNG lúc "Thêm Giá Mới"/tick
         // "Đặt Lịch Áp Giá" (null = đã chọn "Tất Cả" lúc đó) — xem chú thích tại fanOutToStores()/
@@ -98,8 +108,12 @@ async function runDsmartAutoApplyScheduledPrices() {
         // dsmartWholesalePrice.js::POST /apply) — tránh mirror có nhiều entry ACTIVE cùng trỏ 1 dòng
         // CSPRICE thật.
         if (wasOverwrite) {
-          const existingActive = await getAllForCollection('dsmartWholesalePriceEntries');
-          const staleList = existingActive.filter(x => x.custId === fresh.custId && x.skuId === fresh.skuId && x.status === 'ACTIVE');
+          // LỖI HIỆU NĂNG ĐÃ VÁ (12/2026, cùng đợt vá /apply — xem chú thích đầy đủ tại nhánh wasOverwrite
+          // ở routes/dsmartWholesalePrice.js::POST /apply) — lọc ĐÚNG ở SQL theo CustId+SkuId+Status thay
+          // vì tải nguyên bảng mỗi lần ghi đè.
+          const { items: staleList } = await queryDedicatedRecords('dsmartWholesalePriceEntries', {
+            where: { CustId: fresh.custId, SkuId: fresh.skuId, Status: 'ACTIVE' }
+          });
           for (const stale of staleList) {
             await withLockedRecordForCollection('dsmartWholesalePriceEntries', stale.id, (item) => {
               if (item.status !== 'ACTIVE') return item;

@@ -1445,15 +1445,20 @@ async function main() {
     assert.ok(scheduledEntry, 'phải có 1 entry SCHEDULED');
     scheduledEntry.frDate = today; // mô phỏng "đã tới Ngày Bắt Đầu" (cùng khuôn test "cặp đang chờ lên lịch" ở trên)
 
+    // LƯU Ý (12/2026, vá lỗi hiệu năng "tải nguyên bảng mỗi dòng" ở job này — xem chú thích đầy đủ ở
+    // jobs/dsmartAutoApplyScheduledPrices.js): job giờ đọc snapshot `due` BAN ĐẦU lẫn đọc lại (fresh)
+    // TRONG khoá đều qua queryDedicatedRecords() (không còn getAllForCollection()) — chặn ĐÚNG lần gọi
+    // ĐẦU TIÊN của hàm đó (thay vì getAllForCollection như trước bản vá) để tiêm đúng race y hệt.
     const recordStoreStub = require('../lib/recordStore');
-    const originalGetAll = recordStoreStub.getAllForCollection;
+    const originalQuery = recordStoreStub.queryDedicatedRecords;
     let callCount = 0;
-    recordStoreStub.getAllForCollection = async (c) => {
+    recordStoreStub.queryDedicatedRecords = async (c, opts) => {
       callCount++;
-      const snapshot = await originalGetAll(c);
+      const snapshot = await originalQuery(c, opts);
       if (c === 'dsmartWholesalePriceEntries' && callCount === 1) {
-        // Lần gọi ĐẦU TIÊN = snapshot `due` ban đầu của job — NGAY SAU khi job "cầm" snapshot này (nhưng
-        // TRƯỚC khi giành khoá/đọc lại), mô phỏng người dùng bấm "❌ Hủy Lịch" ĐÚNG dòng này.
+        // Lần gọi ĐẦU TIÊN = snapshot `due` ban đầu của job (lọc Status=SCHEDULED ở SQL) — NGAY SAU khi
+        // job "cầm" snapshot này (nhưng TRƯỚC khi giành khoá/đọc lại), mô phỏng người dùng bấm "❌ Hủy
+        // Lịch" ĐÚNG dòng này.
         await apiPost(`/entries/${scheduledEntry.id}/cancel-schedule`, {});
       }
       return snapshot;
@@ -1467,7 +1472,7 @@ async function main() {
       const fresh = ENTRIES.find(e => e.id === scheduledEntry.id);
       assert.strictEqual(fresh.status, 'CANCELLED', 'entry vẫn giữ đúng CANCELLED, KHÔNG bị job ghi đè');
     } finally {
-      recordStoreStub.getAllForCollection = originalGetAll;
+      recordStoreStub.queryDedicatedRecords = originalQuery;
     }
   });
 
