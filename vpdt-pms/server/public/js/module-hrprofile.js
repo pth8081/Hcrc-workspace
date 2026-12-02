@@ -77,11 +77,23 @@ async function hrProfileApiCall(method, path, body) {
 // tạm field này gây hiểu nhầm hồ sơ ĐÃ có chức danh chính thức dù chưa hề được gán vị trí nào. Hồ sơ chưa
 // gán chức vụ qua Cơ Cấu Tổ Chức nay hiện trống ("—") thay vì mượn tạm field phê duyệt của tài khoản.
 function hrpfIdentitySnapshot(profile) {
+  // LỖI ĐÃ VÁ (12/2026, người dùng báo "ấn đồng bộ mà chức danh và tên nhân viên vẫn chưa đồng bộ sang
+  // phần hồ sơ" — 1 số dòng ở "🕐 Hồ Sơ Onboarding" hiện trống hẳn cột Phòng Ban/Chức Danh dù quy trình
+  // Onboarding gốc có đủ dữ liệu): nhánh `profile.username` (hồ sơ ĐÃ liên kết tài khoản — luôn đúng với
+  // mọi hồ sơ "✅ Đã nhận việc") TRƯỚC ĐÂY chỉ fallback dept qua `u.dept` và KHÔNG fallback jobTitle đi
+  // đâu cả — nếu tự gán Chức Vụ CHÍNH THỨC lúc tạo Onboarding thất bại ÂM THẦM (autoAssignOnboardingPosition(),
+  // lib/employeeProfile.js — KHÔNG tìm được vị trí nào khớp đúng Phòng Ban/Chức Danh đã nhập trong Cơ Cấu Tổ
+  // Chức, trả `assigned:false` không kèm cảnh báo nào) thì `profile.dept`/`profile.jobTitle` (vị trí CHÍNH
+  // THỨC) ở lại rỗng VĨNH VIỄN, và tài khoản VPDT vừa tạo cho nhân viên mới thường CŨNG chưa có `dept` (IT
+  // tạo tài khoản không nhất thiết điền Phòng Ban) — ra trống trơn dù quy trình Onboarding gốc (`proc.
+  // employeeDept`/`employeeJobTitle`, nhập tay lúc tạo, LUÔN có giá trị) vẫn còn đó. Nay fallback CẢ 2 nhánh
+  // xuống cùng 1 nguồn cuối — dữ liệu THÔ đã nhập lúc tạo Onboarding — khớp đúng nhánh thứ 2 (chưa liên kết
+  // tài khoản) vốn đã làm đúng việc này từ trước.
+  const proc = (DB.hrProcesses || []).find(p => p.id === profile.processId);
   if (profile.username) {
     const u = (DB.users || []).find(x => x.username === profile.username);
-    if (u) return { fullName: u.name, dept: profile.dept || u.dept || '', jobTitle: profile.jobTitle || '', email: u.email || '', phone: u.phone || '' };
+    if (u) return { fullName: u.name, dept: profile.dept || u.dept || proc?.employeeDept || '', jobTitle: profile.jobTitle || proc?.employeeJobTitle || '', email: u.email || '', phone: u.phone || '' };
   }
-  const proc = (DB.hrProcesses || []).find(p => p.id === profile.processId);
   if (proc) return { fullName: proc.fullName || '', dept: profile.dept || proc.employeeDept || '', jobTitle: profile.jobTitle || proc.employeeJobTitle || '', email: proc.email || '', phone: proc.phone || '' };
   return { fullName: '', dept: profile.dept || '', jobTitle: profile.jobTitle || '', email: '', phone: '' };
 }

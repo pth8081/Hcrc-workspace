@@ -15,6 +15,13 @@
 //      -> KHÔNG hiện u.jobTitle — Chức Danh để trống (chỉ hiện Phòng Ban, không có " — <chức danh>").
 //   3. Phòng Ban (dept) vẫn rơi về u.dept khi profile.dept trống (hành vi KHÔNG đổi, chỉ jobTitle đổi).
 //
+// Kịch bản 4 (12/2026, LỖI ĐÃ VÁ — người dùng báo "ấn đồng bộ mà chức danh và tên nhân viên vẫn chưa đồng
+// bộ sang phần hồ sơ"): hồ sơ ĐÃ liên kết tài khoản (profile.username có giá trị — luôn đúng với mọi hồ sơ
+// "✅ Đã nhận việc") nhưng tự gán Chức Vụ CHÍNH THỨC lúc tạo Onboarding thất bại ÂM THẦM (không tìm được vị
+// trí khớp trong Cơ Cấu Tổ Chức) + tài khoản liên kết CŨNG chưa có u.dept — TRƯỚC ĐÂY ra TRỐNG HẲN dù quy
+// trình Onboarding gốc (hrProcesses, nhập tay lúc tạo) vẫn còn đủ employeeDept/employeeJobTitle. Nay fallback
+// thêm xuống đúng dữ liệu THÔ đó (cùng nguồn nhánh "chưa liên kết tài khoản" vốn đã dùng).
+//
 // Chạy: node server/tests/test-hr-profile-identity-jobtitle-source.js
 'use strict';
 const { startHarness } = require('./_harness-contract');
@@ -48,6 +55,22 @@ async function main() {
     }, ACC.username);
     check('CHƯA gán chức vụ -> KHÔNG mượn u.jobTitle (field phê duyệt) để hiện', !text2.includes('Người Duyệt Mua Hàng'));
     check('CHƯA gán chức vụ -> Phòng Ban vẫn rơi về u.dept như cũ (hành vi dept không đổi)', text2.includes('Phòng Kinh Doanh'));
+
+    // Kịch bản 4: hồ sơ ĐÃ liên kết tài khoản nhưng tự gán Chức Vụ thất bại + tài khoản CŨNG chưa có dept
+    // -> phải fallback xuống hrProcesses (dữ liệu nhập tay lúc tạo Onboarding), KHÔNG để trống.
+    const ACC_NO_DEPT = { username: 'NV701', name: 'Đỗ Thị Tám Trăm Linh Một', active: true };
+    const PROC = { id: 'proc-nv701', fullName: 'Đỗ Thị Tám Trăm Linh Một', employeeDept: 'Siêu thị BRGMart Phố Nối 2', employeeJobTitle: 'Nhân viên bán hàng' };
+    const snap = await page.evaluate(({ u, proc }) => {
+      const idx = DB.users.findIndex(x => x.username === u.username);
+      if (idx >= 0) DB.users[idx] = u; else DB.users.push(u);
+      DB.hrProcesses = DB.hrProcesses || [];
+      const pidx = DB.hrProcesses.findIndex(p => p.id === proc.id);
+      if (pidx >= 0) DB.hrProcesses[pidx] = proc; else DB.hrProcesses.push(proc);
+      const profile = { employeeCode: 'NV701', username: u.username, processId: proc.id, jobTitle: null, dept: null, status: 'ACTIVE' };
+      return hrpfIdentitySnapshot(profile);
+    }, { u: ACC_NO_DEPT, proc: PROC });
+    check('Hồ sơ đã liên kết tài khoản nhưng CHƯA gán Chức Vụ + tài khoản CŨNG chưa có dept -> fallback đúng Phòng Ban từ hrProcesses', snap.dept === 'Siêu thị BRGMart Phố Nối 2');
+    check('... và fallback đúng Chức Danh từ hrProcesses (thay vì để trống)', snap.jobTitle === 'Nhân viên bán hàng');
 
     check('Không có ngoại lệ JS chưa bắt (pageerror) nào phát sinh', pageErrors.length === 0);
     if (pageErrors.length) console.error('  pageerror:', pageErrors.join(' | '));
