@@ -137,14 +137,16 @@ async function testExternalApiConnection(cfg) {
 // LỖI ĐÃ VÁ (12/2026, báo cáo thật người dùng — nhập file "Thêm Giá Mới" nhiều dòng, xem trước báo lỗi
 // "API đối tác báo lỗi (.../wholesale-price/validate, status 400): skuIds vượt quá 500 mã mỗi lượt gọi"):
 // route POST /preview (routes/dsmartWholesalePrice.js) gửi THẲNG toàn bộ custId/skuId PHÂN BIỆT của file
-// (không giới hạn số dòng) trong ĐÚNG 1 lượt gọi — đối tác giới hạn tối đa 500 mã/trường mỗi lượt gọi
-// (đúng theo tài liệu "Yêu Cầu API: Giá Bán Buôn DSmart"), file lớn hơn 500 mã PHÂN BIỆT (dù số DÒNG có
-// thể ít hơn nếu trùng mã) là lập tức bị 400. Chia nhỏ CẢ custIds LẪN skuIds thành từng đợt tối đa
-// VALIDATE_CHUNK_SIZE mã — CHỈ khi 1 trong 2 trường vượt ngưỡng mới tách lượt gọi RIÊNG cho từng trường
-// (field còn lại để rỗng — API đã chấp nhận mảng rỗng từ trước, xem checkDealerAndSkuDef()/
-// lib/dsmartSqlClient.js gọi với skuIds:[] khi chỉ cần tra custId), giữ nguyên 1 lượt gọi gộp như cũ cho
-// trường hợp thông thường (cả 2 đều trong hạn mức) để không tốn thêm round-trip không cần thiết.
-const VALIDATE_CHUNK_SIZE = 500;
+// (không giới hạn số dòng) trong ĐÚNG 1 lượt gọi — đối tác giới hạn tối đa N mã/trường mỗi lượt gọi, file
+// lớn hơn ngưỡng mã PHÂN BIỆT (dù số DÒNG có thể ít hơn nếu trùng mã) là lập tức bị 400. Chia nhỏ CẢ
+// custIds LẪN skuIds thành từng đợt tối đa VALIDATE_CHUNK_SIZE mã — CHỈ khi 1 trong 2 trường vượt ngưỡng
+// mới tách lượt gọi RIÊNG cho từng trường (field còn lại để rỗng — API đã chấp nhận mảng rỗng từ trước,
+// xem checkDealerAndSkuDef()/lib/dsmartSqlClient.js gọi với skuIds:[] khi chỉ cần tra custId), giữ nguyên
+// 1 lượt gọi gộp như cũ cho trường hợp thông thường (cả 2 đều trong hạn mức) để không tốn thêm round-trip
+// không cần thiết.
+// NÂNG NGƯỠNG (12/2026, đối tác xác nhận nâng giới hạn từ 500 lên 2000 mã/trường/lượt gọi) — chỉ đổi đúng
+// hằng số dưới đây, toàn bộ logic chia nhỏ/gộp kết quả ở trên giữ nguyên không đổi.
+const VALIDATE_CHUNK_SIZE = 2000;
 function chunkArray(arr, size) {
   const out = [];
   for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size));
@@ -178,5 +180,5 @@ async function validateCustAndSkuViaApi({ custIds, skuIds }, cfg) {
 
 module.exports = {
   applyPriceViaApi, deletePriceViaApi, testExternalApiConnection, validateCustAndSkuViaApi,
-  DsmartApiConfigError, DsmartApiError
+  DsmartApiConfigError, DsmartApiError, VALIDATE_CHUNK_SIZE
 };
