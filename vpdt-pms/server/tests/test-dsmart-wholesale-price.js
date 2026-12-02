@@ -1817,6 +1817,76 @@ async function main() {
     assert.strictEqual(NOTIFY_APPLY_CALLS[0].items.length, 2);
   });
 
+  // ===== LỖI ĐÃ VÁ (12/2026, báo cáo thật người dùng — file ~2000 dòng "Ghi" báo lỗi "<html>... is not
+  // valid JSON" vì Nginx ngắt giữa chừng 1 lượt /apply quá lâu) — client giờ tự chia 1 lần "Ghi" thành
+  // NHIỀU lượt /apply nhỏ, cùng mang applyBatchId — xác nhận log/email vẫn GỘP ĐÚNG 1 LẦN cho CẢ chuỗi,
+  // không tách lẻ theo từng lượt (review độc lập phát hiện CONFIRMED, xem applyBatchAccumulators/
+  // flushApplyBatchAccumulator ở routes/dsmartWholesalePrice.js). =====
+  await test('POST /apply (applyBatchId, isFinalBatch=false): ghi THẬT thành công nhưng CHƯA log/CHƯA gửi email (đợi lượt cuối)', async () => {
+    CURRENT_USER = ADMIN.username;
+    CSPRICE = []; ENTRIES = []; NOTIFY_APPLY_CALLS = []; SYSTEM_LOGS.length = 0; RETRY_QUEUE_ENQUEUE_CALLS = [];
+    const res = await apiPost('/apply', { rows: [{ custId: 'BATCHID1', skuId: 'SKB1', price: 1, frDate: '2026-01-01', toDate: '2026-12-31' }], applyBatchId: 'TESTBATCH-1', isFinalBatch: false });
+    assert.strictEqual(res.status, 200);
+    assert.strictEqual(res.body.successCount, 1, 'VẪN ghi thật thành công dù chưa phải lượt cuối');
+    assert.ok(CSPRICE.some(r => r.CUST_ID === 'BATCHID1'), 'dữ liệu CSPRICE đã ghi THẬT ngay, không chờ lượt cuối');
+    assert.strictEqual(NOTIFY_APPLY_CALLS.length, 0, 'CHƯA gửi email — đợi lượt cuối (isFinalBatch=true)');
+    assert.strictEqual(SYSTEM_LOGS.length, 0, 'CHƯA ghi Nhật Ký Hệ Thống — đợi lượt cuối');
+    assert.strictEqual(RETRY_QUEUE_ENQUEUE_CALLS.length, 1, 'retry-queue fan-out VẪN enqueue NGAY mỗi lượt (không trì hoãn, khác hẳn log/email)');
+  });
+
+  await test('POST /apply (applyBatchId, isFinalBatch=true, lượt 2): GỘP đúng 1 email/1 log DUY NHẤT cho CẢ 2 lượt (không phải 2 email)', async () => {
+    const res = await apiPost('/apply', { rows: [{ custId: 'BATCHID2', skuId: 'SKB2', price: 2, frDate: '2026-01-01', toDate: '2026-12-31' }], applyBatchId: 'TESTBATCH-1', isFinalBatch: true });
+    assert.strictEqual(res.status, 200);
+    assert.strictEqual(res.body.successCount, 1, 'response của ĐÚNG lượt này vẫn chỉ phản ánh 1 dòng của lượt này (client tự gộp qua các lượt)');
+    assert.strictEqual(NOTIFY_APPLY_CALLS.length, 1, 'gọi notify ĐÚNG 1 LẦN khi tới lượt cuối, không phải 2 lần cho 2 lượt gọi');
+    assert.strictEqual(NOTIFY_APPLY_CALLS[0].items.length, 2, 'email GỘP đủ CẢ 2 dòng từ CẢ 2 lượt (BATCHID1 lẫn BATCHID2), không chỉ dòng của lượt cuối');
+    assert.deepStrictEqual(NOTIFY_APPLY_CALLS[0].items.map(i => i.custId).sort(), ['BATCHID1', 'BATCHID2']);
+    assert.strictEqual(SYSTEM_LOGS.length, 1, 'ghi ĐÚNG 1 dòng Nhật Ký Hệ Thống cho CẢ chuỗi, không phải 1 dòng/lượt');
+    assert.ok(SYSTEM_LOGS[0].description.includes('2/2 dòng thành công'), 'nội dung log GỘP đúng tổng 2/2 dòng (cả 2 lượt), không phải "1/1" của riêng lượt cuối: ' + SYSTEM_LOGS[0].description);
+  });
+
+  await test('POST /apply (applyBatchId): KHÔNG applyBatchId -> hành vi CŨ không đổi (email/log ngay lập tức, không chờ gì)', async () => {
+    CSPRICE = []; ENTRIES = []; NOTIFY_APPLY_CALLS = []; SYSTEM_LOGS.length = 0;
+    const res = await apiPost('/apply', { rows: [{ custId: 'NOBATCH1', skuId: 'SKNB1', price: 1, frDate: '2026-01-01', toDate: '2026-12-31' }] });
+    assert.strictEqual(res.status, 200);
+    assert.strictEqual(NOTIFY_APPLY_CALLS.length, 1, 'caller không gửi applyBatchId (VD REUSE) -> coi là lượt cuối NGAY, gửi email ngay như trước khi vá');
+    assert.strictEqual(SYSTEM_LOGS.length, 1);
+  });
+
+  await test('POST /apply (applyBatchId, lượt GIỮA CHỪNG lỗi -> client gửi FLUSH rỗng): chốt ĐÚNG log/email cho phần ĐàGHI THÀNH CÔNG trước đó, không mất trắng', async () => {
+    CSPRICE = []; ENTRIES = []; NOTIFY_APPLY_CALLS = []; SYSTEM_LOGS.length = 0;
+    const res1 = await apiPost('/apply', { rows: [{ custId: 'FLUSH1', skuId: 'SKF1', price: 1, frDate: '2026-01-01', toDate: '2026-12-31' }], applyBatchId: 'TESTBATCH-FLUSH', isFinalBatch: false });
+    assert.strictEqual(res1.status, 200);
+    assert.strictEqual(NOTIFY_APPLY_CALLS.length, 0, 'lượt 1 (chưa final) vẫn chưa gửi gì, giống kịch bản thường');
+    // Giả lập lượt 2 LỖI thật (client dừng vòng lặp, KHÔNG BAO GIỜ gửi tới lượt cuối mang isFinalBatch
+    // thật) -> client gửi 1 lượt FLUSH rỗng thay thế (xem catch() ở applyDsmartPriceUpload()/
+    // public/js/module-itsupport-dsmartprice.js).
+    const flushRes = await apiPost('/apply', { rows: [], applyBatchId: 'TESTBATCH-FLUSH', isFinalBatch: true });
+    assert.strictEqual(flushRes.status, 200, 'lượt flush (rows rỗng) PHẢI trả 200, không bị chặn bởi kiểm tra "Không có dòng nào để ghi"');
+    assert.strictEqual(NOTIFY_APPLY_CALLS.length, 1, 'flush chốt ĐÚNG 1 email cho phần đã ghi thành công (FLUSH1), không mất trắng');
+    assert.strictEqual(NOTIFY_APPLY_CALLS[0].items.length, 1);
+    assert.strictEqual(NOTIFY_APPLY_CALLS[0].items[0].custId, 'FLUSH1');
+    assert.strictEqual(SYSTEM_LOGS.length, 1);
+    assert.ok(SYSTEM_LOGS[0].description.includes('DỪNG GIỮA CHỪNG'), 'log flush nêu rõ đây là trường hợp dừng giữa chừng: ' + SYSTEM_LOGS[0].description);
+  });
+
+  await test('POST /apply (applyBatchId lạ/đã flush trước đó -> flush lần 2): no-op AN TOÀN, KHÔNG gửi email/log trùng lặp', async () => {
+    NOTIFY_APPLY_CALLS = []; SYSTEM_LOGS.length = 0;
+    // "TESTBATCH-FLUSH" đã bị xoá khỏi Map ngay sau khi flush ở test trên — gọi flush LẦN 2 (VD do mạng
+    // chập chờn, client tự động thử lại) PHẢI là no-op, không được gửi thêm 1 email/log nào nữa.
+    const res = await apiPost('/apply', { rows: [], applyBatchId: 'TESTBATCH-FLUSH', isFinalBatch: true });
+    assert.strictEqual(res.status, 200);
+    assert.strictEqual(NOTIFY_APPLY_CALLS.length, 0, 'applyBatchId đã bị xoá (flush rồi) -> no-op, không gửi lại');
+    assert.strictEqual(SYSTEM_LOGS.length, 0);
+
+    // applyBatchId HOÀN TOÀN MỚI (chưa từng có lượt nào trước đó) + flush rỗng -> cũng phải no-op (không
+    // có gì để chốt), KHÔNG được coi nhầm 0 dòng là "đã ghi 0/0 thành công" rồi vẫn gửi email rỗng.
+    const res2 = await apiPost('/apply', { rows: [], applyBatchId: 'TESTBATCH-NEVER-SEEN', isFinalBatch: true });
+    assert.strictEqual(res2.status, 200);
+    assert.strictEqual(NOTIFY_APPLY_CALLS.length, 0);
+    assert.strictEqual(SYSTEM_LOGS.length, 0);
+  });
+
   await test('POST /apply schedule=true + Ngày Bắt Đầu TƯƠNG LAI: KHÔNG gọi notify (chưa ghi gì vào CSPRICE)', async () => {
     CURRENT_USER = ADMIN.username;
     CSPRICE = []; ENTRIES = []; NOTIFY_APPLY_CALLS = [];

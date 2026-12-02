@@ -526,7 +526,23 @@ function renderDsmartPriceUploadPreview() {
 // server), gộp lại kết quả (results/successCount/scheduledCount) trước khi báo cho người dùng — mỗi lượt
 // nhỏ hoàn thành nhanh, không còn bị Nginx ngắt giữa chừng. Hiện tiến độ ngay trên nút bấm khi có NHIỀU
 // HƠN 1 lượt (file nhỏ, phổ biến nhất, vẫn giữ nguyên 1 lượt gọi duy nhất như cũ).
+//
+// applyBatchId/isFinalBatch (cùng đợt vá, theo phản hồi người dùng sau khi review phát hiện 2 hệ quả phụ
+// — xem routes/dsmartWholesalePrice.js/lib/uploadRateLimiter.js cho phần xử lý phía server):
+// (1) GỘP đúng 1 dòng Nhật Ký Hệ Thống + 1 email thông báo cho CẢ chuỗi lượt gọi (không tách lẻ theo
+//     từng lượt 200 dòng) — SINH applyBatchId 1 LẦN DUY NHẤT cho mỗi lần bấm "Ghi", gửi kèm mọi lượt +
+//     đánh dấu `isFinalBatch:true` ở lượt CUỐI CÙNG để server biết khi nào chốt log/email.
+// (2) KHÔNG để các lượt ghi theo lô tính thành NHIỀU lần vào giới hạn tải lên DÙNG CHUNG toàn hệ thống
+//     (30 lần/10 phút/IP) — server tự nhận diện qua applyBatchId (xem lib/uploadRateLimiter.js), client
+//     không cần làm gì thêm ngoài gửi đúng field này.
+// FLUSH lượt rỗng khi lỗi giữa chừng: nếu 1 lượt (không phải lượt đầu) lỗi, các lượt TRƯỚC đó đã ghi
+// THẬT thành công rồi nhưng server CHƯA kịp chốt log/email (đang chờ isFinalBatch) — gửi thêm 1 lượt
+// "flush" rỗng (rows:[], isFinalBatch:true) NGAY TRONG catch, best-effort (không chặn/che lỗi gốc hiện
+// cho người dùng), để không mất trắng audit log/thông báo của phần đã ghi thành công thật.
 const DSMART_PRICE_APPLY_BATCH_SIZE = 200;
+function dsmartPriceGenerateApplyBatchId() {
+  return `${Date.now()}_${Math.random().toString(36).slice(2)}`;
+}
 async function applyDsmartPriceUpload() {
   if (!_dsmartPriceUploadRows) return;
   const validRows = _dsmartPriceUploadRows.filter(r => !r.errors.length);
@@ -534,28 +550,33 @@ async function applyDsmartPriceUpload() {
   if (!confirm(`Xác nhận THÊM ${validRows.length} dòng giá MỚI vào CSPRICE (DSmart16 Trung Tâm)? Thao tác này ghi trực tiếp vào hệ thống bán hàng thật.`)) return;
   const schedule = !!document.getElementById('dsmartPriceScheduleApply')?.checked;
   const sourceFileName = _dsmartPriceUploadFileName;
+  const sourceAction = 'UPLOAD';
   const targetStoreIds = resolveDsmartPriceTargetStoreIds('dsmartPriceApplyStoreMultiSelect');
   const btn = document.getElementById('btnDsmartPriceApplyUpload');
   const btnOriginalText = btn.textContent;
   btn.disabled = true;
   const batches = [];
   for (let i = 0; i < validRows.length; i += DSMART_PRICE_APPLY_BATCH_SIZE) batches.push(validRows.slice(i, i + DSMART_PRICE_APPLY_BATCH_SIZE));
+  const applyBatchId = dsmartPriceGenerateApplyBatchId();
   const allResults = [];
   let scheduledCountTotal = 0;
+  let batchesCompleted = 0;
   try {
     for (let b = 0; b < batches.length; b++) {
       if (batches.length > 1) btn.textContent = `⏳ Đang ghi... ${Math.min(b * DSMART_PRICE_APPLY_BATCH_SIZE, validRows.length)}/${validRows.length} dòng`;
       const res = await fetch('/api/dsmart-price/apply', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ rows: batches[b], sourceFileName, sourceAction: 'UPLOAD', schedule, targetStoreIds })
+        body: JSON.stringify({ rows: batches[b], sourceFileName, sourceAction, schedule, targetStoreIds, applyBatchId, isFinalBatch: b === batches.length - 1 })
       });
-      const data = await res.json();
-      if (!res.ok) {
-        const doneNote = batches.length > 1 ? ` (đã ghi xong ${allResults.filter(r => r.success).length}/${validRows.length} dòng trước đó, dừng ở lượt ${b + 1}/${batches.length})` : '';
-        throw new Error((data.error || 'Lỗi không xác định') + doneNote);
-      }
+      const doneNote = batches.length > 1 ? ` (đã ghi xong ${allResults.filter(r => r.success).length}/${validRows.length} dòng trước đó, dừng ở lượt ${b + 1}/${batches.length})` : '';
+      // `res.json()` TỰ THROW (không phải nhánh `!res.ok` thường gặp) chính là kịch bản lỗi gốc (Nginx trả
+      // HTML thay vì JSON) — bọc riêng để VẪN nêu đúng doneNote dù lỗi tới từ đâu (HTTP lỗi hay parse lỗi).
+      let data;
+      try { data = await res.json(); } catch (parseErr) { throw new Error(parseErr.message + doneNote); }
+      if (!res.ok) throw new Error((data.error || 'Lỗi không xác định') + doneNote);
       allResults.push(...data.results);
       scheduledCountTotal += data.scheduledCount || 0;
+      batchesCompleted++;
     }
     // LỖI THẬT đã vá (12/2026, người dùng báo "Team IT của tôi vừa up giá ghi vào dsmart nhưng lỗi" kèm
     // ảnh chụp MOBILE — alert cũ chỉ ghi "xem console", nhưng trên điện thoại KHÔNG có cách nào mở
@@ -584,6 +605,16 @@ async function applyDsmartPriceUpload() {
     clearSingleFileInput('dsmartPriceFileInput', 'dsmartPriceFileName');
     await Promise.all([renderDsmartPriceEntries(), renderDsmartPriceHistory()]);
   } catch (err) {
+    // FLUSH best-effort (xem chú thích đầu hàm) — CHỈ cần khi có ít nhất 1 lượt ĐÃ ghi thành công trước
+    // lượt lỗi (batchesCompleted > 0) và có NHIỀU HƠN 1 lượt (chuỗi 1 lượt duy nhất thì server đã tự
+    // isFinalBatch=true ngay từ đầu, không có gì dở dang để chốt). Lỗi của chính lượt flush này KHÔNG
+    // được che lỗi gốc đã alert cho người dùng — chỉ console.error để không mất dấu hoàn toàn.
+    if (batchesCompleted > 0 && batches.length > 1) {
+      fetch('/api/dsmart-price/apply', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ rows: [], sourceFileName, sourceAction, schedule, targetStoreIds, applyBatchId, isFinalBatch: true })
+      }).catch((flushErr) => console.error('Không chốt được log/email cho phần đã ghi thành công trước lỗi:', flushErr.message));
+    }
     alert('⛔ ' + err.message);
   } finally {
     btn.disabled = false;
