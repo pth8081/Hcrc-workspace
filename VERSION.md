@@ -1,6 +1,6 @@
 # Phiên bản hiện tại
 
-**31.86** (nguồn: `server/package.json`, field `version`, cũng là số hiển thị ở badge góc màn hình +
+**31.87** (nguồn: `server/package.json`, field `version`, cũng là số hiển thị ở badge góc màn hình +
 `/api/health`). Từ v2.0 trở đi đổi sang định dạng `MAJOR.MINOR` (không còn semver 3 phần kiểu
 `1.100.0`) — xem quy tắc đánh version trong `CLAUDE.md`.
 
@@ -9,6 +9,31 @@
 > giữa (DSmart Giá Bán Buôn nhiều đợt, Ghép Xe Chung, tự gán Chức Vụ Onboarding...) chưa được chép
 > lại vào đây. Không tự suy diễn/viết lại các entry đã mất — chỉ tiếp tục ghi ĐÚNG từ đợt merge này
 > (v31.86) trở đi; nếu cần phục dựng đầy đủ các entry còn thiếu, cần người dùng xác nhận trước.
+
+## v31.87 (2026-12): Vá lỗi NGHIÊM TRỌNG — GET /api/data đọc snapshot CŨ đóng băng cho Kiểm Soát Hàng Hóa/Kiểm Kê + 3 lỗi nhỏ ở Báo Cáo dùng chung
+
+Người dùng báo trực tiếp kèm ảnh (production đang chạy): "Điểm 275 Nguyễn Trãi có ghi nhận quầy kệ mà
+tôi ko nhìn thấy, chỉ thấy đúng 3 ST" + lỗi "Mã quầy kệ '01' đã tồn tại" khi tạo mới dù danh sách hiện
+đang rỗng.
+
+- **Nguyên nhân**: `shelfLocations`/`shelfRecords` (Kiểm Soát Hàng Hóa) và `stocktakeSessions`/
+  `stocktakeCounts`/`stocktakeUserAccess`/`stocktakeShelfConfirmations`/
+  `stocktakeShelfKiemSoatConfirmations`/`stocktakeShelfGomMaConfirmations`/`kiemKeShelfLocations`
+  (Kiểm Kê) — 9 collection đã "tốt nghiệp" bảng riêng (DEDICATED_TABLES) nhưng chưa từng được thêm vào
+  MIGRATED_COLLECTIONS — route `GET /api/data` (routes/data.js) vẫn đọc snapshot CŨ đóng băng từ AppData
+  thay vì bảng thật, nên mọi Ghi Nhận/Quầy Kệ/Kỳ Kiểm Kê tạo/sửa sau thời điểm "tốt nghiệp" bảng không
+  bao giờ hiện trên màn hình, dù vẫn ghi đúng vào CSDL thật.
+- **Sửa**: đọc lại đúng cả 9 collection qua `getAllForCollectionCached()` (cùng cơ chế đã dùng cho hàng
+  chục collection khác), ghi đè snapshot cũ trước khi lọc quyền xem. `shelfStockThresholds` (chưa "tốt
+  nghiệp" bảng riêng) giữ nguyên đọc thẳng AppData như cũ (vốn đã luôn mới, không có lỗi này — phát hiện
+  qua agent review độc lập trước khi merge, tránh gộp nhầm).
+- Test mới: `tests/test-shelf-data-route-staleness-fix.js` — mount `routes/data.js` thật, mô phỏng đúng
+  2 tầng lưu trữ (AppData cũ tách biệt bảng DEDICATED_TABLES mới), xác nhận fail đúng kiểu khi revert bản
+  vá và pass sau khi vá. Toàn bộ 77 file test Quầy Kệ/Kiểm Kê hiện có chạy lại không regression.
+- Tiện thể sửa 3 lỗi nhỏ phát hiện khi rà soát Báo Cáo dùng chung theo yêu cầu người dùng (chuẩn bị cho
+  đợt mở rộng dashboard tổng quan phục vụ Ban TGĐ, làm theo giai đoạn): Đăng Ký Xe thiếu 5/8 trạng thái
+  thật trong biểu đồ trạng thái; Checklist/Mua Hàng (BAS) có số liệu tóm tắt tính sẵn nhưng chỉ tới được
+  Excel, không hiện trên màn hình; nhãn sai "🚗 QLDA" ở tab Tổng Hợp.
 
 ## v31.86 (2026-12): Giá Bán Buôn — thêm "📊 Báo Cáo Cài Đặt Giá" (dashboard theo kỳ) + Xuất Excel chọn số dòng/Tất Cả
 
