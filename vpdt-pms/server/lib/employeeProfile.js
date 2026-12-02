@@ -1100,7 +1100,23 @@ function countCommittedProfilesForPositionKey(employeeProfiles, positionKey) {
 function autoAssignOnboardingPosition(profile, orgChartVersion, employeeProfiles, dept, jobTitle, actorUsername, actorName) {
   const orgChart = require('./orgChart'); // require trễ — tránh vòng lặp require (cùng khuôn applyPositionAssignment())
   const candidates = orgChart.findAllPositionNodesForDeptJobTitle(orgChartVersion, { dept, jobTitle });
-  if (!candidates.length) return { assigned: false, warning: null, node: null };
+  // LỖI ĐÃ VÁ (12/2026, người dùng báo "ấn đồng bộ mà chức danh và tên nhân viên vẫn chưa đồng bộ sang
+  // phần hồ sơ" — xác nhận hồ sơ CHỨC DANH LUÔN phải lấy từ Cơ Cấu Tổ Chức, "quy tắc không đổi", không
+  // được tự ghi thẳng text thô của Onboarding vào profile.jobTitle): nhánh này (candidates rỗng — "lỗi dữ
+  // liệu bất thường, không nên xảy ra" theo chú thích gốc ở trên, do Cơ Cấu Tổ Chức đổi version giữa lúc
+  // submit form và lúc hàm này chạy) TRƯỚC ĐÂY trả `warning: null` — HR không hề biết hồ sơ vừa tạo
+  // CHƯA được gán Chức Vụ chính thức cho tới khi tự phát hiện qua 1 màn hình trống đâu đó sau này. Nay trả
+  // kèm cảnh báo rõ ràng (cùng cơ chế `positionAutoAssignWarning` đã có sẵn cho ca "Định Biên đã đủ" bên
+  // dưới — alert ngay lúc tạo Onboarding, xem module-hrlifecycle.js), để Nhân Sự chủ động vào "🏷️ Gán/Đổi
+  // Chức Vụ" gán tay NGAY — không ghi gì khác vào profile.dept/jobTitle, giữ đúng nguyên tắc nguồn DUY
+  // NHẤT là Cơ Cấu Tổ Chức.
+  if (!candidates.length) {
+    return {
+      assigned: false,
+      warning: `KHÔNG tìm được vị trí nào khớp đúng Phòng Ban "${dept}" + Chức Danh "${jobTitle}" trong Cơ Cấu Tổ Chức hiện tại (có thể do Cơ Cấu Tổ Chức vừa đổi phiên bản đúng lúc) — hồ sơ CHƯA được gán Chức Vụ chính thức, Phòng Ban/Chức Danh sẽ hiện trống ở Hồ Sơ Nhân Sự cho tới khi được gán. Đề nghị Nhân Sự vào "🏷️ Gán/Đổi Chức Vụ" ở Hồ Sơ Nhân Sự để gán tay ngay.`,
+      node: null
+    };
+  }
   let chosen = null, chosenCommitted = 0;
   for (const node of candidates) {
     const committed = countCommittedProfilesForPositionKey(employeeProfiles, node.positionKey);
