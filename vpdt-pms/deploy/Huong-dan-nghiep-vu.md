@@ -4841,6 +4841,17 @@ ticket Hỗ Trợ IT cấp/khoá tài khoản"). Tạo quy trình:
       hoặc đã **"Đã nghỉ"** (INACTIVE) KHÔNG tính vào số đang chiếm Định
       Biên của vị trí đó nữa — tự động giải phóng lại suất cho người kế
       tiếp, không cần HR tự tay gỡ gì thêm.
+    - **KHÔNG tìm được vị trí nào khớp (12/2026, LỖI ĐÃ VÁ — rất hiếm, chỉ
+      xảy ra khi Cơ Cấu Tổ Chức vừa đổi phiên bản đúng lúc giữa khi submit
+      form và lúc hệ thống tự gán — bình thường bước kiểm tra lúc submit
+      form đã chặn cứng không cho chọn cặp Phòng Ban/Chức Danh không khớp
+      vị trí nào)**: hệ thống KHÔNG tự ghi tạm Phòng Ban/Chức Danh đã nhập
+      vào Hồ Sơ Nhân Sự (đúng nguyên tắc **Chức Danh hồ sơ CHỈ lấy từ Cơ
+      Cấu Tổ Chức**, không có ngoại lệ) — Phòng Ban/Chức Danh của hồ sơ sẽ
+      hiện TRỐNG cho tới khi được gán. Thay vào đó hiện ngay 1 dòng cảnh
+      báo rõ ràng sau khi tạo Onboarding thành công, đề nghị Nhân Sự vào
+      **"🏷️ Gán/Đổi Chức Vụ"** (ở Hồ Sơ Nhân Sự) gán tay ngay — không phải
+      chờ tự phát hiện qua 1 ô trống ở màn khác về sau.
 - **Offboarding** — tra cứu nhân viên ĐÃ CÓ tài khoản (gõ tên/mã nhân viên,
   tự động lấy phòng ban/chức danh/email từ hệ thống), nhập **Ngày Nghỉ Việc
   (bắt buộc, validate cả server)**, tuỳ chọn tick "đang giữ vị trí quản lý" +

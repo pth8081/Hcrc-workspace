@@ -22,6 +22,10 @@
 //      chiếm.
 //   7) quota=null (chưa cấu hình Định Biên) dù đã có rất nhiều hồ sơ ACTIVE giữ node đó -> không giới
 //      hạn, không cảnh báo.
+//   8) (12/2026, LỖI ĐÃ VÁ) KHÔNG có node nào khớp dept+jobTitle (khe hở hiếm: Cơ Cấu Tổ Chức đổi version
+//      giữa lúc submit form và lúc autoAssignOnboardingPosition() chạy) -> assigned=false, KHÔNG ghi gì
+//      vào profile.dept/jobTitle/positionKey (giữ đúng nguyên tắc nguồn DUY NHẤT là Cơ Cấu Tổ Chức),
+//      nhưng TRẢ VỀ cảnh báo rõ ràng thay vì warning:null âm thầm như trước.
 //
 // Mirror ĐÚNG khuôn stub/lock thật (appData/recordStore/auth) đã có ở test-onboarding-nationalid-race.js
 // — gọi thẳng router THẬT (routes/create.js) qua HTTP, không gọi tắt hàm nội bộ, để kiểm chứng đúng
@@ -238,6 +242,20 @@ async function main() {
     check('6) Tạo thành công', r6.status === 200, r6.body);
     const p6 = profileFor(r6.body?.item?.employeeCode);
     check('6) quota=null -> không giới hạn, không cảnh báo dù đã 20 người', p6?.positionKey === 'pos-A' && !r6.body?.item?.positionAutoAssignWarning, { profile: p6, warning: r6.body?.item?.positionAutoAssignWarning });
+
+    // ===== 7) KHÔNG có node nào khớp dept+jobTitle (12/2026, LỖI ĐÃ VÁ — "quy tắc không đổi: hồ sơ lấy
+    // chức danh từ Cơ Cấu Tổ Chức", người dùng xác nhận KHÔNG ghi thẳng text thô vào profile.jobTitle, chỉ
+    // cảnh báo để Nhân Sự tự gán tay) — gọi TRỰC TIẾP autoAssignOnboardingPosition() (không qua HTTP, vì
+    // extraValidate() chặn cứng ngay lúc submit form nếu dept+jobTitle không khớp org chart, nên tình
+    // huống "candidates rỗng" CHỈ xảy ra qua đường rất hiếm — Cơ Cấu Tổ Chức đổi version giữa lúc submit
+    // và lúc hàm này chạy — test đơn vị trực tiếp mô phỏng đúng khe hở đó).
+    const employeeProfile = require('../lib/employeeProfile');
+    const freshProfile7 = { employeeCode: 'NV-CU-7', positionKey: null, jobTitle: null, dept: null };
+    const r7 = employeeProfile.autoAssignOnboardingPosition(
+      freshProfile7, APP_DATA_STORE.orgChartVersions[0], [], 'Phòng Không Tồn Tại', 'Chức Danh Không Tồn Tại', 'hr1', 'Nhân Sự 1'
+    );
+    check('7) Không khớp node nào -> assigned=false, KHÔNG gán gì vào profile', r7.assigned === false && freshProfile7.positionKey === null && freshProfile7.jobTitle === null && freshProfile7.dept === null, r7);
+    check('7) ... nhưng CÓ cảnh báo rõ ràng (không còn warning:null âm thầm)', typeof r7.warning === 'string' && r7.warning.includes('Phòng Không Tồn Tại') && r7.warning.includes('Chức Danh Không Tồn Tại'), r7.warning);
   } finally {
     server.close();
   }

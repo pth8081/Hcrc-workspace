@@ -1,8 +1,28 @@
 # Phiên bản hiện tại
 
-**31.91** (nguồn: `server/package.json`, field `version`, cũng là số hiển thị ở badge góc màn hình +
+**31.92** (nguồn: `server/package.json`, field `version`, cũng là số hiển thị ở badge góc màn hình +
 `/api/health`). Từ v2.0 trở đi đổi sang định dạng `MAJOR.MINOR` (không còn semver 3 phần kiểu
 `1.100.0`) — xem quy tắc đánh version trong `CLAUDE.md`.
+
+## v31.92 (2026-12): Hồ Sơ Onboarding — cảnh báo rõ ràng khi tự gán Chức Vụ thất bại âm thầm
+
+Tiếp nối v31.91 (fallback hiển thị dept/jobTitle). Người dùng xác nhận rõ ràng: "Hồ sơ là lấy
+chức danh từ cơ cấu tổ chức đó nhé bạn, quy tắc ko đổi" — không chấp nhận phương án ghi thẳng
+text thô của Onboarding vào `profile.dept`/`profile.jobTitle`.
+
+- **Sửa**: `autoAssignOnboardingPosition()` (`lib/employeeProfile.js`) — nhánh "KHÔNG tìm được
+  vị trí nào khớp trong Cơ Cấu Tổ Chức" (rất hiếm, chỉ do Cơ Cấu Tổ Chức đổi version đúng lúc
+  giữa submit form và lúc tự gán) trước đây trả `warning: null` âm thầm. Nay trả cảnh báo rõ
+  ràng (dùng chung cơ chế `positionAutoAssignWarning` đã có sẵn cho ca "Định Biên đã đủ") —
+  KHÔNG ghi gì vào `profile.dept`/`jobTitle`/`positionKey`, giữ đúng nguyên tắc nguồn DUY NHẤT
+  là Cơ Cấu Tổ Chức. Nhân Sự thấy cảnh báo ngay lúc tạo Onboarding, tự vào "🏷️ Gán/Đổi Chức Vụ"
+  gán tay thay vì phát hiện sau qua 1 màn hình trống.
+- Test: thêm kịch bản mới vào `test-hr-onboarding-auto-assign-position.js` (18/18 pass), không
+  regression trên `test-hr-lifecycle.js` (53/53), `test-hr-profile.js` (33/33). Agent review độc
+  lập xác nhận nhánh mới không đụng tới `profile` dưới bất kỳ hình thức nào, luồng cảnh báo tới
+  client đúng đầu-cuối, không có nơi nào khác hiểu sai tổ hợp `assigned:false` + có cảnh báo mới.
+- Cập nhật `Huong-dan-nghiep-vu.md`.
+- Deploy: chỉ cần copy code + `pm2 restart`, không có thay đổi schema.sql, không biến môi trường mới.
 
 ## v31.91 (2026-12): Hồ Sơ Nhân Sự — fallback Phòng Ban/Chức Danh về hrProcesses khi tự gán Chức Vụ thất bại âm thầm
 
