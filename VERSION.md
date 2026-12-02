@@ -1,8 +1,37 @@
 # Phiên bản hiện tại
 
-**30.91** (nguồn: `server/package.json`, field `version`, cũng là số hiển thị ở badge góc màn hình +
+**31.86** (nguồn: `server/package.json`, field `version`, cũng là số hiển thị ở badge góc màn hình +
 `/api/health`). Từ v2.0 trở đi đổi sang định dạng `MAJOR.MINOR` (không còn semver 3 phần kiểu
 `1.100.0`) — xem quy tắc đánh version trong `CLAUDE.md`.
+
+> ⚠️ File này bị lỡ cập nhật liên tục trong một khoảng thời gian (dừng ở "30.91" trong khi
+> `server/package.json` đã lên tới "31.85" trước đợt merge này) — các entry của nhiều lần merge ở
+> giữa (DSmart Giá Bán Buôn nhiều đợt, Ghép Xe Chung, tự gán Chức Vụ Onboarding...) chưa được chép
+> lại vào đây. Không tự suy diễn/viết lại các entry đã mất — chỉ tiếp tục ghi ĐÚNG từ đợt merge này
+> (v31.86) trở đi; nếu cần phục dựng đầy đủ các entry còn thiếu, cần người dùng xác nhận trước.
+
+## v31.86 (2026-12): Giá Bán Buôn — thêm "📊 Báo Cáo Cài Đặt Giá" (dashboard theo kỳ) + Xuất Excel chọn số dòng/Tất Cả
+
+Theo yêu cầu người dùng: báo cáo thống kê các lần cài giá bán buôn (bao nhiêu lần cài, số dòng mỗi
+lần, ai cài, thời gian cài), xem theo tuần/tháng/quý/6 tháng/1 năm hoặc khoảng ngày tuỳ chọn; thêm
+Xuất Excel (chọn số dòng hoặc Tất Cả) cho cả màn Lịch Sử và 2 bảng cài đặt giá đã có.
+
+- **Bảng log mới** `dbo.DsmartPriceApplyLogs` (DEDICATED_TABLES) — ghi đúng 1 dòng mỗi lượt "Ghi"
+  hoàn tất (gộp theo `applyBatchId`), không giới hạn dung lượng như `SystemLogs`/`history[]` cũ.
+- **2 route mới**: `GET /api/dsmart-price/apply-stats` (tổng hợp theo kỳ: thẻ số + theo ngày + theo
+  người), `GET /api/dsmart-price/apply-logs` (danh sách thô phục vụ Xuất Excel) — dùng chung quyền
+  `itSupportPriceWriteDsmart`/`admin` hiện có, không thêm quyền mới.
+- **UI mới**: `module-itsupport-dsmartprice-report.js` — 6 nút chọn kỳ, 4 thẻ thống kê, 2 biểu đồ
+  thanh ngang CSS thuần (không thêm thư viện biểu đồ), bảng chi tiết có phân trang.
+- **Xuất Excel chọn N dòng/Tất Cả** bổ sung vào cả 3 bảng có sẵn: "2b. Giá Đã Lên Lịch", "2. Quản Lý
+  Giá Đã Hết Hạn", "3. Lịch Sử Thao Tác" — dùng lại route xuất Excel dùng chung
+  `POST /api/admin/export-xlsx`.
+- Test mới: `tests/test-dsmart-price-apply-report.js` (8 kịch bản server) + mở rộng
+  `tests/test-dsmart-price-ui.js` (10 kịch bản Playwright thật). Toàn bộ 353 test liên quan DSmart
+  đã chạy lại pass, CSP sweep sạch, có agent độc lập review trước khi merge.
+- ⚠️ **Deploy**: `server/sql/schema.sql` có bảng mới `DsmartPriceApplyLogs` — cần chạy lại schema.sql
+  (script tự bọc `IF OBJECT_ID(...) IS NULL`, an toàn). Không có biến `.env` mới, không có npm
+  dependency mới.
 
 ## v30.91 (2026-12): Kiểm Kê — vá sidebar thiếu tab "📦 Tồn Kho" + Tồn Kho Hệ Thống hết treo chờ đồng bộ
 

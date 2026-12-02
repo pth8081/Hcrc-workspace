@@ -144,11 +144,25 @@ let ENTRIES = [];
 // CHUNG cho mọi module require('lib/recordStore') (kể cả module đã require 1 LẦN lúc đầu file như
 // routes/dsmartWholesalePrice.js), nên test xác nhận được ĐÚNG lệnh gọi mà không cần re-require module đó.
 let APP_LOCK_CALLS = [];
+// APPLY_LOGS (12/2026, "📊 Báo Cáo Cài Đặt Giá" — recordDsmartPriceApplyLog()/routes/dsmartWholesalePrice.js
+// ghi 1 dòng vào collection RIÊNG dsmartPriceApplyLogs mỗi khi 1 lượt "Ghi" hoàn tất) — PHẢI tách riêng
+// khỏi ENTRIES (collection dsmartWholesalePriceEntries) trong mock createForCollection/getAllForCollection
+// dưới đây, đúng theo tham số collection `c` — nếu gộp chung 1 mảng (như bản đầu, chỉ biết đúng 1
+// collection), mọi lượt Ghi sẽ tự chèn thêm 1 bản ghi "rác" vào ENTRIES, làm sai lệch MỌI assertion đếm
+// số lượng/duyệt entries trong file test này (không phải lỗi thật của route, chỉ là mock quá đơn giản).
+let APPLY_LOGS = [];
+function collectionArray(c) {
+  if (c === 'dsmartWholesalePriceEntries') return ENTRIES;
+  if (c === 'dsmartPriceApplyLogs') return APPLY_LOGS;
+  return null;
+}
 stubModule('lib/recordStore', {
-  getAllForCollection: async (c) => (c === 'dsmartWholesalePriceEntries' ? ENTRIES.slice() : []),
+  getAllForCollection: async (c) => (collectionArray(c) || []).slice(),
   createForCollection: async (c, builderFn) => {
-    const rec = await builderFn(ENTRIES);
-    ENTRIES.unshift(rec);
+    const arr = collectionArray(c);
+    if (!arr) throw new Error(`Mock createForCollection(): collection "${c}" chưa được khai báo trong test harness này`);
+    const rec = await builderFn(arr);
+    arr.unshift(rec);
     return rec;
   },
   withLockedRecordForCollection: async (c, id, mutatorFn) => {

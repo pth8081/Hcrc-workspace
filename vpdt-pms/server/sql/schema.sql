@@ -1850,6 +1850,31 @@ BEGIN
 END
 GO
 
+/* DsmartPriceApplyLogs (Hỗ Trợ IT > "💰 Cài Đặt Giá Bán Buôn" > "📊 Báo Cáo Cài Đặt Giá", 12/2026, theo
+   yêu cầu người dùng: "báo cáo cài đặt giá bán buôn thống kê các lần cài giá, bao nhiêu lần cài, số dòng
+   trong mỗi lần cài, ai là người cài, thời gian cài") — ghi ĐÚNG 1 dòng cho MỖI LƯỢT bấm "Ghi" đã hoàn tất
+   (gộp batch đúng theo applyBatchId — xem recordDsmartPriceApplyLog()/routes/dsmartWholesalePrice.js),
+   KHÁC HẲN 2 nguồn log đã có trước đây (không dùng được cho báo cáo này):
+   - dbo.SystemLogs (logDsmartPrice()) — log DÙNG CHUNG toàn hệ thống, tối đa 5000 dòng (tự dọn khi đầy,
+     log module khác có thể "lấn" mất log của tính năng này), API đọc giới hạn cứng 1000 dòng gần nhất,
+     KHÔNG lọc theo ngày ở server, số dòng/lượt chỉ nằm trong text mô tả (không phải cột số).
+   - history[] trong Payload của DsmartWholesalePriceEntries — chi tiết theo TỪNG DÒNG GIÁ (custId/skuId),
+     KHÔNG gộp theo lượt Ghi, không biết chính xác 1 lần bấm "Ghi" gồm bao nhiêu dòng.
+   Bảng này RIÊNG, KHÔNG giới hạn số dòng lưu trữ, có cột số liệu (SuccessCount/TotalRows) sẵn trong
+   Payload để báo cáo cộng dồn theo kỳ (tuần/tháng/quý/6 tháng/năm/tuỳ chọn) mà không cần parse text. */
+IF OBJECT_ID('dbo.DsmartPriceApplyLogs', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.DsmartPriceApplyLogs (
+        Id         BIGINT         NOT NULL CONSTRAINT PK_DsmartPriceApplyLogs PRIMARY KEY,
+        CreatedAt  DATETIME2(3)   NOT NULL DEFAULT SYSUTCDATETIME(),
+        Actor      NVARCHAR(100)  NOT NULL,
+        Payload    NVARCHAR(MAX)  NOT NULL
+    );
+    CREATE INDEX IX_DsmartPriceApplyLogs_CreatedAt ON dbo.DsmartPriceApplyLogs (CreatedAt);
+    CREATE INDEX IX_DsmartPriceApplyLogs_Actor ON dbo.DsmartPriceApplyLogs (Actor);
+END
+GO
+
 /* DsmartStoreFanOutRetryQueue (Hỗ Trợ IT > "💰 Cài Đặt Giá Bán Buôn", 12/2026, theo yêu cầu người dùng:
    "trong quá trình xử lý xóa... hoặc là áp giá, thì có thể lỗi do mạng... có bao giờ là bạn sẽ xử lý khi
    nó có kết nối trở lại") — hàng đợi TỰ ĐỘNG THỬ LẠI khi fan-out xuống 1 SIÊU THỊ CỤ THỂ bị lỗi (mất

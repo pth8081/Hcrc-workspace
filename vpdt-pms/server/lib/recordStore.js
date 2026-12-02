@@ -350,6 +350,16 @@ const DEDICATED_TABLES = {
       Status: { sqlType: () => sql.NVarChar(20), extract: r => r.status || null }
     }
   },
+  // dsmartPriceApplyLogs (12/2026, báo cáo "📊 Báo Cáo Cài Đặt Giá" — xem chú thích đầy đủ ở
+  // sql/schema.sql ngay trên CREATE TABLE dbo.DsmartPriceApplyLogs + recordDsmartPriceApplyLog()/
+  // routes/dsmartWholesalePrice.js) — Actor làm cột lọc để queryDedicatedRecords() có thể lọc theo người
+  // thao tác + khoảng ngày (CreatedAt, cột mặc định mọi DEDICATED_TABLES) ngay ở SQL, không cần tải hết.
+  dsmartPriceApplyLogs: {
+    table: 'DsmartPriceApplyLogs', hasCode: false,
+    columns: {
+      Actor: { sqlType: () => sql.NVarChar(100), extract: r => r.actor || null }
+    }
+  },
   checklistSubmissions: {
     table: 'ChecklistSubmissions', hasCode: false,
     columns: {

@@ -89,6 +89,24 @@ async function main() {
       const method = (opts && opts.method) || 'GET';
       if (u === '/api/dsmart-price/entries') return { ok: true, status: 200, json: async () => ({ ok: true, items: entries }) };
       if (u === '/api/dsmart-price/history') return { ok: true, status: 200, json: async () => ({ ok: true, items: history }) };
+      // 📊 Báo Cáo Cài Đặt Giá (12/2026) — mock tối giản cho GET /apply-stats + /apply-logs (query string
+      // from/to nên so khớp bằng startsWith, không phải === như 2 route trên) — đủ để
+      // initDsmartPriceReport()/renderDsmartPriceReportStatCards() không lỗi, không cần dữ liệu thật vì
+      // phạm vi file này là test luồng Ghi nhiều lượt, không phải test báo cáo (đã có
+      // tests/test-dsmart-price-apply-report.js riêng).
+      if (u.startsWith('/api/dsmart-price/apply-stats')) {
+        window.__lastApplyStatsUrl = u;
+        const d = window.__mockApplyStatsData || { summary: { totalBatches: 0, totalRows: 0, totalSuccess: 0, totalFail: 0, distinctActors: 0 }, byDay: [], byActor: [] };
+        return { ok: true, status: 200, json: async () => ({ ok: true, ...d }) };
+      }
+      if (u.startsWith('/api/dsmart-price/apply-logs')) {
+        window.__lastApplyLogsUrl = u;
+        return { ok: true, status: 200, json: async () => ({ ok: true, items: window.__mockApplyLogsData || [] }) };
+      }
+      if (u === '/api/admin/export-xlsx') {
+        window.__lastExportXlsxBody = JSON.parse(opts.body);
+        return { ok: true, status: 200, blob: async () => new Blob(['fake-xlsx']) };
+      }
       if (u === '/api/dsmart-price/auto-delete-config') {
         if (method === 'GET') return { ok: true, status: 200, json: async () => ({ ok: true, config: { autoDeleteEnabled: true, autoDeleteHour: 23, autoDeleteMinute: 0 } }) };
         return { ok: true, status: 200, json: async () => ({ ok: true, config: { autoDeleteEnabled: true, autoDeleteHour: 23, autoDeleteMinute: 0 } }) };
@@ -640,6 +658,66 @@ async function main() {
   await page.waitForTimeout(150);
   storeConnBodyText = await page.textContent('#dsmartStoreConnBody');
   check('Bấm "🗑️ Xoá" trên dòng siêu thị -> không còn trong bảng', !storeConnBodyText.includes('ST01'), storeConnBodyText);
+
+  // ===== 📊 Báo Cáo Cài Đặt Giá (12/2026, theo yêu cầu người dùng) =====
+  await page.evaluate(() => {
+    window.__mockApplyStatsData = {
+      summary: { totalBatches: 12, totalRows: 340, totalSuccess: 330, totalFail: 10, distinctActors: 2 },
+      byDay: [{ date: '2026-12-01', batches: 5, totalRows: 150, successRows: 148 }, { date: '2026-12-02', batches: 7, totalRows: 190, successRows: 182 }],
+      byActor: [{ actor: 'nguyenvana', actorName: 'Nguyễn Văn A', batches: 8, totalRows: 220, successRows: 215 }, { actor: 'tranthib', actorName: 'Trần Thị B', batches: 4, totalRows: 120, successRows: 115 }]
+    };
+    window.__mockApplyLogsData = [
+      { at: '2026-12-02T10:00:00.000Z', actor: 'nguyenvana', actorName: 'Nguyễn Văn A', sourceAction: 'UPLOAD', sourceFileName: 'gia-thang12.xlsx', totalRows: 100, successCount: 98, failCount: 2, overwriteCount: 3, scheduledCount: 0, interrupted: false },
+      { at: '2026-12-01T09:00:00.000Z', actor: 'tranthib', actorName: 'Trần Thị B', sourceAction: 'REUSE', totalRows: 1, successCount: 1, failCount: 0, overwriteCount: 0, scheduledCount: 0, interrupted: false }
+    ];
+  });
+  await page.evaluate(() => setDsmartPriceReportPeriod('30d'));
+  await page.waitForTimeout(150);
+  let reportStatCardsText = await page.textContent('#dsmartPriceReportStatCards');
+  check('Thẻ thống kê báo cáo hiện ĐÚNG số liệu tổng hợp (12 lượt/340 dòng/330 thành công/2 người)',
+    reportStatCardsText.includes('12') && reportStatCardsText.includes('340') && reportStatCardsText.includes('330') && reportStatCardsText.includes('2'), reportStatCardsText);
+  const byDayChartText = await page.textContent('#dsmartPriceReportByDayChart');
+  check('Biểu đồ "Theo Ngày" hiện đúng 2 dòng ngày đã mock', byDayChartText.includes('01/12/2026') && byDayChartText.includes('02/12/2026'), byDayChartText);
+  const byActorChartText = await page.textContent('#dsmartPriceReportByActorChart');
+  check('Biểu đồ "Theo Người Thực Hiện" hiện đúng tên 2 người đã mock', byActorChartText.includes('Nguyễn Văn A') && byActorChartText.includes('Trần Thị B'), byActorChartText);
+  const reportLogsBodyText = await page.textContent('#dsmartPriceReportLogsBody');
+  check('Bảng "Chi Tiết Từng Lượt Ghi" hiện đúng 2 dòng log đã mock (tên người + tên file)',
+    reportLogsBodyText.includes('Nguyễn Văn A') && reportLogsBodyText.includes('gia-thang12.xlsx') && reportLogsBodyText.includes('Trần Thị B'), reportLogsBodyText);
+  const applyStatsUrlAfter30d = await page.evaluate(() => window.__lastApplyStatsUrl);
+  check('Bấm "30 Ngày Qua" -> gọi API apply-stats kèm from/to (query string)', /from=.+&to=.+/.test(applyStatsUrlAfter30d || ''), applyStatsUrlAfter30d);
+
+  // Bấm "Tuỳ Chọn" -> hiện khung chọn ngày, CHƯA tự gọi lại API cho tới khi bấm "Xem"
+  await page.evaluate(() => { window.__lastApplyStatsUrl = null; });
+  await page.click('#btnDsmartPriceReportPeriod_custom');
+  await page.waitForTimeout(100);
+  check('Bấm "Tuỳ Chọn" -> hiện khung chọn Từ Ngày/Đến Ngày', await page.isVisible('#dsmartPriceReportCustomRangeWrap'));
+  check('Bấm "Tuỳ Chọn" -> CHƯA tự gọi lại API (chờ bấm "Xem")', (await page.evaluate(() => window.__lastApplyStatsUrl)) === null);
+  await page.fill('#dsmartPriceReportCustomFrom', '2026-11-01');
+  await page.fill('#dsmartPriceReportCustomTo', '2026-11-30');
+  await page.click('[data-op="applyDsmartPriceReportCustomRange"]');
+  await page.waitForTimeout(150);
+  const rangeLabelText = await page.textContent('#dsmartPriceReportRangeLabel');
+  check('Bấm "Xem" với khoảng tuỳ chọn -> nhãn khoảng ngày cập nhật đúng (1/11/2026 → 30/11/2026)',
+    rangeLabelText.includes('1/11/2026') && rangeLabelText.includes('30/11/2026'), rangeLabelText);
+
+  // Xuất Excel báo cáo — chọn "Tất Cả" rồi bấm xuất, xác nhận payload gửi đúng 2 dòng đã mock.
+  await page.selectOption('#dsmartPriceReportExportCount', 'all');
+  await page.click('[data-op="exportDsmartPriceReportLogsExcel"]');
+  await page.waitForTimeout(100);
+  let exportBody = await page.evaluate(() => window.__lastExportXlsxBody);
+  check('Xuất Excel báo cáo (chọn "Tất Cả") -> gửi đúng 2 dòng đã mock lên route xuất Excel dùng chung',
+    exportBody && exportBody.rows.length === 2 && exportBody.rows.some(r => r.actor === 'Nguyễn Văn A'), JSON.stringify(exportBody));
+
+  // Xuất Excel "3. Lịch Sử Thao Tác" (bảng CÓ SẴN, vừa thêm nút chọn N dòng/Tất Cả) — xác nhận chọn "20
+  // dòng" cắt đúng số dòng (dữ liệu mock `history` ở đầu file chỉ có 4 dòng nên vẫn ra đủ 4, nhưng xác
+  // nhận route export được gọi đúng tham số sheetName).
+  await page.evaluate(() => { window.__lastExportXlsxBody = null; });
+  await page.selectOption('#dsmartPriceHistoryExportCount', '20');
+  await page.click('[data-op="exportDsmartPriceHistoryExcel"]');
+  await page.waitForTimeout(100);
+  exportBody = await page.evaluate(() => window.__lastExportXlsxBody);
+  check('Xuất Excel "3. Lịch Sử Thao Tác" -> gọi đúng route xuất Excel dùng chung với sheetName đúng',
+    exportBody && exportBody.sheetName === 'Lịch Sử Thao Tác' && exportBody.rows.length > 0, JSON.stringify(exportBody));
 
   check('Không có lỗi JS (pageerror) nào trong suốt quá trình thao tác THẬT', pageErrors.length === 0, pageErrors.join('\n'));
 
