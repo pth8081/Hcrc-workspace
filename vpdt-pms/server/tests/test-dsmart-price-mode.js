@@ -305,6 +305,37 @@ async function main() {
     );
     check('validateCustAndSkuViaApi(): API đối tác báo lỗi -> DsmartApiError nêu đúng nội dung', true);
 
+    // ===== LỖI ĐÃ VÁ (12/2026, báo cáo thật — xem trước file "Thêm Giá Mới" nhiều dòng, lỗi 400 "skuIds
+    // vượt quá 500 mã mỗi lượt gọi") — validateCustAndSkuViaApi() giờ tự chia nhỏ khi 1 trong 2 mảng vượt
+    // 500 mã, KHÔNG còn gửi nguyên 1 lượt toàn bộ mảng =====
+    {
+      // a) Cả 2 mảng ĐỀU trong hạn mức (≤500) -> VẪN giữ đúng 1 lượt gọi gộp như cũ (không tốn thêm round-trip).
+      const allCalls1 = [];
+      global.fetch = async (url, opts) => { allCalls1.push({ url, opts }); return { ok: true, status: 200, json: async () => ({ ok: true, custResults: { C1: { valid: true } }, skuResults: { S1: { valid: true } } }) }; };
+      await apiClient.validateCustAndSkuViaApi({ custIds: ['C1'], skuIds: ['S1'] }, { externalApiBaseUrl: 'https://api.test/dsmart', externalApiKey: 'k' });
+      check('validateCustAndSkuViaApi(): cả 2 mảng ≤500 -> CHỈ 1 lượt gọi gộp (giữ hành vi cũ)', allCalls1.length === 1, allCalls1.length);
+
+      // b) skuIds vượt 500 (601 mã), custIds trong hạn mức -> tách riêng: 1 lượt cho custIds (skuIds rỗng)
+      // + 2 lượt cho skuIds (ceil(601/500)=2, custIds rỗng mỗi lượt), KHÔNG gửi quá 500 mã/lượt cho BẤT KỲ
+      // lượt gọi nào.
+      const allCalls2 = [];
+      const manySkuIds = Array.from({ length: 601 }, (_, i) => 'S' + i);
+      global.fetch = async (url, opts) => {
+        const body = JSON.parse(opts.body);
+        allCalls2.push(body);
+        const skuResults = {};
+        body.skuIds.forEach(id => { skuResults[id] = { valid: true }; });
+        const custResults = {};
+        body.custIds.forEach(id => { custResults[id] = { valid: true }; });
+        return { ok: true, status: 200, json: async () => ({ ok: true, custResults, skuResults }) };
+      };
+      const chunkedResult = await apiClient.validateCustAndSkuViaApi({ custIds: ['C1'], skuIds: manySkuIds }, { externalApiBaseUrl: 'https://api.test/dsmart', externalApiKey: 'k' });
+      check('validateCustAndSkuViaApi(): skuIds vượt 500 -> tách thành 3 lượt gọi (1 cho custIds + 2 cho skuIds)', allCalls2.length === 3, allCalls2.length);
+      check('validateCustAndSkuViaApi(): KHÔNG lượt gọi nào gửi quá 500 mã ở BẤT KỲ trường nào', allCalls2.every(b => b.custIds.length <= 500 && b.skuIds.length <= 500), allCalls2.map(b => ({ custIds: b.custIds.length, skuIds: b.skuIds.length })));
+      check('validateCustAndSkuViaApi(): lượt gọi riêng cho custIds có skuIds RỖNG (và ngược lại)', allCalls2.every(b => b.custIds.length === 0 || b.skuIds.length === 0), allCalls2);
+      check('validateCustAndSkuViaApi(): kết quả GỘP LẠI đủ cả 601 skuDefErrors + 1 validCustIds (không mất dữ liệu qua nhiều lượt gọi)', chunkedResult.skuDefErrors.size === 601 && chunkedResult.validCustIds.size === 1 && chunkedResult.validCustIds.has('C1'), { skuDefErrorsSize: chunkedResult.skuDefErrors.size, validCustIdsSize: chunkedResult.validCustIds.size });
+    }
+
     // ===== LỖI ĐÃ VÁ (12/2026, báo cáo thật — nhập hàng loạt 66 dòng, 20 dòng lỗi 429) =====
     // 429 thoáng qua (2 lần đầu), lần 3 thành công -> callExternalApi() tự retry, trả về kết quả thành
     // công cuối cùng, KHÔNG để lộ lỗi 429 ra ngoài cho người dùng.

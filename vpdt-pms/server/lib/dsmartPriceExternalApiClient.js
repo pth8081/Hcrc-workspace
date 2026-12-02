@@ -134,10 +134,41 @@ async function testExternalApiConnection(cfg) {
 // shape checkDealerCustIds()/checkSkuDefExists() (Set các custId hợp lệ + Map<skuId, lỗi|null>) để code
 // gọi (POST /preview, insertWholesalePrice()) dùng chung logic, không cần phân biệt đang tra qua SQL hay
 // qua API.
+// LỖI ĐÃ VÁ (12/2026, báo cáo thật người dùng — nhập file "Thêm Giá Mới" nhiều dòng, xem trước báo lỗi
+// "API đối tác báo lỗi (.../wholesale-price/validate, status 400): skuIds vượt quá 500 mã mỗi lượt gọi"):
+// route POST /preview (routes/dsmartWholesalePrice.js) gửi THẲNG toàn bộ custId/skuId PHÂN BIỆT của file
+// (không giới hạn số dòng) trong ĐÚNG 1 lượt gọi — đối tác giới hạn tối đa 500 mã/trường mỗi lượt gọi
+// (đúng theo tài liệu "Yêu Cầu API: Giá Bán Buôn DSmart"), file lớn hơn 500 mã PHÂN BIỆT (dù số DÒNG có
+// thể ít hơn nếu trùng mã) là lập tức bị 400. Chia nhỏ CẢ custIds LẪN skuIds thành từng đợt tối đa
+// VALIDATE_CHUNK_SIZE mã — CHỈ khi 1 trong 2 trường vượt ngưỡng mới tách lượt gọi RIÊNG cho từng trường
+// (field còn lại để rỗng — API đã chấp nhận mảng rỗng từ trước, xem checkDealerAndSkuDef()/
+// lib/dsmartSqlClient.js gọi với skuIds:[] khi chỉ cần tra custId), giữ nguyên 1 lượt gọi gộp như cũ cho
+// trường hợp thông thường (cả 2 đều trong hạn mức) để không tốn thêm round-trip không cần thiết.
+const VALIDATE_CHUNK_SIZE = 500;
+function chunkArray(arr, size) {
+  const out = [];
+  for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size));
+  return out;
+}
 async function validateCustAndSkuViaApi({ custIds, skuIds }, cfg) {
-  const data = await callExternalApi(cfg, '/wholesale-price/validate', { custIds: custIds || [], skuIds: skuIds || [] });
-  const custResults = data.custResults || {};
-  const skuResults = data.skuResults || {};
+  custIds = custIds || [];
+  skuIds = skuIds || [];
+  const custResults = {};
+  const skuResults = {};
+  if (custIds.length <= VALIDATE_CHUNK_SIZE && skuIds.length <= VALIDATE_CHUNK_SIZE) {
+    const data = await callExternalApi(cfg, '/wholesale-price/validate', { custIds, skuIds });
+    Object.assign(custResults, data.custResults || {});
+    Object.assign(skuResults, data.skuResults || {});
+  } else {
+    for (const chunk of chunkArray(custIds, VALIDATE_CHUNK_SIZE)) {
+      const data = await callExternalApi(cfg, '/wholesale-price/validate', { custIds: chunk, skuIds: [] });
+      Object.assign(custResults, data.custResults || {});
+    }
+    for (const chunk of chunkArray(skuIds, VALIDATE_CHUNK_SIZE)) {
+      const data = await callExternalApi(cfg, '/wholesale-price/validate', { custIds: [], skuIds: chunk });
+      Object.assign(skuResults, data.skuResults || {});
+    }
+  }
   const validCustIds = new Set(Object.keys(custResults).filter(id => custResults[id]?.valid === true));
   const skuDefErrors = new Map(Object.entries(skuResults).map(([id, r]) => [
     id, r?.valid === true ? null : (r?.reason || `Mã Sản Phẩm "${id}" không hợp lệ theo API đối tác`)
