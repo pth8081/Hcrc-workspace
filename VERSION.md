@@ -1,8 +1,31 @@
 # Phiên bản hiện tại
 
-**31.87** (nguồn: `server/package.json`, field `version`, cũng là số hiển thị ở badge góc màn hình +
+**31.88** (nguồn: `server/package.json`, field `version`, cũng là số hiển thị ở badge góc màn hình +
 `/api/health`). Từ v2.0 trở đi đổi sang định dạng `MAJOR.MINOR` (không còn semver 3 phần kiểu
 `1.100.0`) — xem quy tắc đánh version trong `CLAUDE.md`.
+
+## v31.88 (2026-12): Giá Bán Buôn — vá lỗi hiệu năng NGHIÊM TRỌNG ở /apply (tải nguyên bảng mỗi dòng ghi đè)
+
+Người dùng báo trực tiếp kèm ảnh (production): Áp Giá file 906 dòng báo lỗi "Unexpected token '<',
+\"<h\"... is not valid JSON", dừng ở lượt 1/5, 0/906 đã ghi — xác nhận KHÔNG liên quan deploy/restart.
+
+- **Nguyên nhân**: nhánh ghi đè (`wasOverwrite`) trong vòng lặp `/apply` gọi
+  `getAllForCollection('dsmartWholesalePriceEntries')` — tải NGUYÊN bảng (không lọc gì ở SQL) — cho MỖI
+  dòng ghi đè trong 1 lượt. Bảng này càng dùng lâu càng phình to, nên 1 lượt 200 dòng có nhiều dòng ghi
+  đè (hay gặp khi nộp lại file giá đã có) lặp lại việc tải nguyên bảng hàng trăm lần trong 1 request, đủ
+  chậm để vượt `proxy_read_timeout` của Nginx — trả về trang lỗi HTML thay vì JSON. Đây là cùng lớp lỗi
+  đã từng gặp trước đó (đã ghi chú sẵn trong code + tài liệu triển khai Nginx), lần này tái phát do bảng
+  phình to theo thời gian dù đã chia 200 dòng/lượt.
+- **Sửa**: đổi sang `queryDedicatedRecords()` lọc đúng ở SQL theo CustId+SkuId+Status (đã có index sẵn)
+  thay vì tải nguyên bảng — chỉ tải đúng vài dòng cần thiết (thường 0-1 dòng).
+- Test: chạy lại 266 test liên quan Giá Bán Buôn (bao gồm đúng 2 kịch bản ghi-đè-đánh-dấu-DELETED), không
+  regression. Agent review độc lập xác nhận nguyên nhân có bằng chứng vững (tài liệu triển khai + chú
+  thích code trước đó đã từng ghi nhận đúng lớp lỗi này cho đúng tính năng này).
+- **Ghi chú theo dõi** (chưa sửa trong đợt này, không phải nguyên nhân sự cố): cùng khuôn lỗi hiệu năng
+  này còn tồn tại ở `jobs/dsmartAutoApplyScheduledPrices.js` (job nền "Lên Lịch Áp Giá" tự động, chạy mỗi
+  10 phút) — chưa cấp bách vì không phải đường HTTP người dùng vừa gặp, nhưng nên vá tiếp khi có dịp.
+- Deploy: chỉ cần copy code + `pm2 restart`, không có thay đổi schema.sql (index đã có sẵn từ trước),
+  không biến môi trường mới, không npm dependency mới.
 
 > ⚠️ File này bị lỡ cập nhật liên tục trong một khoảng thời gian (dừng ở "30.91" trong khi
 > `server/package.json` đã lên tới "31.85" trước đợt merge này) — các entry của nhiều lần merge ở

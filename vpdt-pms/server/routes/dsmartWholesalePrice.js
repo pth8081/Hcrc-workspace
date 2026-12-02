@@ -26,7 +26,7 @@ const express = require('express');
 const multer = require('multer');
 const { requireAuth, blockIfMustChangePassword } = require('../lib/auth');
 const { hasModuleAccessServer } = require('../lib/recordViewScope');
-const { getAllForCollection, createForCollection, withLockedRecordForCollection, withAppLock } = require('../lib/recordStore');
+const { getAllForCollection, createForCollection, withLockedRecordForCollection, withAppLock, queryDedicatedRecords } = require('../lib/recordStore');
 const {
   getSanitizedConfig, saveConfig, getAutoDeleteConfig, saveAutoDeleteConfig, getAutoApplyConfig, saveAutoApplyConfig,
   getRawConfig, decryptSecret, getExternalApiConfig, savePriceOperationMode, saveExternalApiConfig
@@ -1012,8 +1012,21 @@ router.post('/apply', uploadRateLimiter, async (req, res) => {
         // thật trên DSmart nữa — tránh mirror có nhiều entry ACTIVE cùng trỏ 1 dòng CSPRICE thật, đồng thời
         // tự dọn luôn dòng dữ liệu cũ lỗi (thiếu cột) từ sự cố Lần 3 nếu có.
         if (wasOverwrite) {
-          const existingActive = await getAllForCollection('dsmartWholesalePriceEntries');
-          const staleList = existingActive.filter(e => e.custId === custId && e.skuId === skuId && e.status === 'ACTIVE');
+          // LỖI HIỆU NĂNG ĐÃ VÁ (12/2026, báo cáo thật người dùng — "<html>... is not valid JSON" khi Áp
+          // Giá file lớn, NGAY CẢ SAU KHI đã chia theo lượt 200 dòng/lần, KHÔNG liên quan deploy/restart):
+          // dòng này TRƯỚC ĐÂY tải TOÀN BỘ bảng DsmartWholesalePriceEntries (getAllForCollection, không
+          // lọc gì ở SQL) rồi mới filter ra đúng cặp CUST_ID/SKU_ID này ở phía Node — chạy LẠI cho MỖI
+          // dòng GHI ĐÈ trong 1 lượt. Bảng này càng dùng lâu càng phình to (mọi lượt Thêm/Sửa/Xoá giá bán
+          // buôn từ trước tới giờ còn lưu lại, kể cả DELETED), nên 1 lượt 200 dòng có nhiều dòng ghi đè
+          // (hay gặp khi nộp lại nguyên file giá đã có — đúng kịch bản 906 dòng người dùng báo) lặp lại
+          // việc tải NGUYÊN bảng hàng trăm lần trong 1 request, đủ chậm để vượt thời gian chờ của Nginx/
+          // reverse proxy -> trả về trang lỗi HTML thay vì JSON, đúng y hệt triệu chứng báo. Đổi sang
+          // queryDedicatedRecords() lọc ĐÚNG ở SQL theo CustId+SkuId+Status (đã có index
+          // IX_DsmartWholesalePriceEntries_Cust_Sku + IX_DsmartWholesalePriceEntries_Status, sql/
+          // schema.sql) — chỉ tải đúng vài dòng cần thiết (thường 0-1 dòng) thay vì nguyên bảng.
+          const { items: staleList } = await queryDedicatedRecords('dsmartWholesalePriceEntries', {
+            where: { CustId: custId, SkuId: skuId, Status: 'ACTIVE' }
+          });
           for (const stale of staleList) {
             await withLockedRecordForCollection('dsmartWholesalePriceEntries', stale.id, async (item) => {
               if (item.status !== 'ACTIVE') return item;
