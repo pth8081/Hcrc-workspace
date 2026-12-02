@@ -171,6 +171,19 @@ stubModule('lib/recordStore', {
     ENTRIES[idx] = await mutatorFn(ENTRIES[idx]);
     return ENTRIES[idx];
   },
+  // queryDedicatedRecords() (12/2026, vá lỗi hiệu năng "tải nguyên bảng mỗi dòng ghi đè" — xem chú thích
+  // đầy đủ tại nhánh wasOverwrite ở routes/dsmartWholesalePrice.js) — mock lọc ĐÚNG khuôn SQL thật: tên
+  // cột PascalCase trong `where` (CustId/SkuId/Status) ứng với field lowerCamel trên bản ghi
+  // (custId/skuId/status), khớp đúng quy ước columns[].extract() dùng xuyên suốt DEDICATED_TABLES.
+  queryDedicatedRecords: async (c, { where = {} } = {}) => {
+    const arr = (collectionArray(c) || []).slice();
+    const items = arr.filter(item => Object.entries(where).every(([col, val]) => {
+      if (val == null) return true;
+      const field = col.charAt(0).toLowerCase() + col.slice(1);
+      return item[field] === val;
+    }));
+    return { items, total: items.length };
+  },
   // withAppLock() (Lần 5, audit chéo) — mock chạy thẳng fn() không khoá thật (test này đơn luồng, không có
   // race thật để mô phỏng bằng luồng song song) — chỉ cần đúng chữ ký để route gọi được, có ghi lại key đã
   // gọi vào APP_LOCK_CALLS để test xác nhận ĐÚNG khoá đã giành (xem chú thích ở trên).
