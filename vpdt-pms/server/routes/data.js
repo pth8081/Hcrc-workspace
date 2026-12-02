@@ -1885,28 +1885,73 @@ router.get('/', async (req, res) => {
     // shelfLocations/shelfRecords (Kiểm Soát Hàng Hóa, Phase 1 MVP 11/2026) — cùng khuôn 3 collection
     // Vận Hành ở trên: mặc định mỗi siêu thị chỉ xem đúng dept mình, shelfReportView {all,depts[]}
     // (12/2026) xem theo danh sách siêu thị được gán (nhiều Quản lý vùng độc lập).
-    if (data.shelfLocations) data.shelfLocations = filterShelfLocationsForUser(data.shelfLocations, req.freshUser);
-    if (data.shelfRecords) data.shelfRecords = filterShelfRecordsForUser(data.shelfRecords, req.freshUser);
-    if (data.shelfStockThresholds) data.shelfStockThresholds = filterShelfStockThresholdsForUser(data.shelfStockThresholds, req.freshUser);
+    // LỖI NGHIÊM TRỌNG ĐÃ VÁ (12/2026, người dùng báo trực tiếp — "vài siêu thị báo đã ghi nhận lên
+    // kệ nhưng admin không thấy" + lỗi "Mã quầy kệ đã tồn tại" dù danh sách hiện rỗng): shelfLocations/
+    // shelfRecords đã "tốt nghiệp" bảng riêng dbo.ShelfLocations/ShelfRecords (BƯỚC 8, DEDICATED_TABLES ở
+    // lib/recordStore.js) nhưng CHƯA được thêm vào migratedList/MIGRATED_COLLECTIONS ở trên — nên trước
+    // đây `data.shelfLocations`/`shelfRecords` ở đây vẫn là NGUYÊN giá trị cũ lấy từ `cachedAppData`
+    // (đóng băng ĐÚNG lúc "tốt nghiệp" bảng, KHÔNG BAO GIỜ cập nhật nữa) thay vì đọc bảng thật — mọi Ghi
+    // Nhận/Quầy Kệ tạo/sửa SAU thời điểm đó không bao giờ hiện trên màn hình ở BẤT KỲ phiên tải trang
+    // nào (dù vẫn ghi đúng vào CSDL thật qua createForCollection/withLockedRecordForCollection — nên
+    // dup-check lúc Tạo Mới vẫn phát hiện đúng trùng mã dù danh sách hiển thị trống, đúng y hệt triệu
+    // chứng người dùng báo). Đọc lại ĐÚNG bảng thật ở đây (cùng cơ chế getAllForCollectionCached() dùng
+    // cho migratedList phía trên), ghi đè hẳn snapshot cũ TRƯỚC khi lọc quyền xem.
+    // shelfStockThresholds CỐ Ý KHÔNG nằm trong đợt vá này (khác 2 key ngay trên) — collection này CHƯA
+    // từng "tốt nghiệp" bảng riêng (KHÔNG có trong DEDICATED_TABLES/sql/schema.sql, vẫn là 1 key AppData
+    // thường qua withLockedAppDataValue, xem routes/shelfStock.js) nên `data.shelfStockThresholds` ở
+    // dưới (từ cachedAppData) vốn LUÔN mới nhất sẵn (lib/appData.js tự kiểm SELECT MAX(UpdatedAt) mỗi lần
+    // gọi) — KHÔNG có lỗi đóng băng nào ở đây. LỖI ĐÃ VÁ (phát hiện qua agent review độc lập, trước khi
+    // merge): bản vá lần đầu lỡ gộp CẢ shelfStockThresholds vào getAllForCollectionCached() như 2 key
+    // trên — vì key này KHÔNG có trong DEDICATED_TABLES, hàm đó rơi về đọc AppData qua
+    // collectionCache 3 giây (lib/recordStore.js) mà writes KHÔNG hề invalidate (chỉ appData.js tự biết
+    // invalidate cache CỦA RIÊNG NÓ) — vô tình TẠO MỚI 1 cửa sổ trễ ~3 giây trước đó không hề có. Giữ
+    // nguyên đọc thẳng data.shelfStockThresholds (đã luôn mới), chỉ lọc quyền xem như cũ.
+    const [freshShelfLocations, freshShelfRecords] = await Promise.all([
+      getAllForCollectionCached('shelfLocations'),
+      getAllForCollectionCached('shelfRecords')
+    ]);
+    data.shelfLocations = filterShelfLocationsForUser(freshShelfLocations, req.freshUser);
+    data.shelfRecords = filterShelfRecordsForUser(freshShelfRecords, req.freshUser);
+    data.shelfStockThresholds = filterShelfStockThresholdsForUser(data.shelfStockThresholds, req.freshUser);
     // stocktakeSessions (📋 Kiểm Kê Tab 1, Phase 1 MVP 11/2026) — PHÁT HIỆN lúc code Tab 1: collection
     // KHÔNG nằm trong danh sách chặn hẳn ở trên (chỉ employeeProfiles/.../payrollPeriods), nên nếu không
     // lọc ở đây sẽ lộ kỳ kiểm kê của MỌI siêu thị cho MỌI tài khoản qua GET /api/data chung — xem
     // filterStocktakeSessionsForUser() ở lib/recordViewScope.js.
-    if (data.stocktakeSessions) data.stocktakeSessions = filterStocktakeSessionsForUser(data.stocktakeSessions, req.freshUser);
+    // LỖI NGHIÊM TRỌNG ĐÃ VÁ (12/2026, cùng đợt rà soát phát hiện bug shelfLocations/shelfRecords/
+    // shelfStockThresholds ở trên): 7 collection Kiểm Kê dưới đây CŨNG đã "tốt nghiệp" bảng riêng
+    // (DEDICATED_TABLES, BƯỚC 8) nhưng CŨNG chưa vào migratedList/MIGRATED_COLLECTIONS — cùng rủi ro đọc
+    // snapshot CŨ đóng băng từ cachedAppData thay vì bảng thật. Tác động thực tế NHẸ HƠN shelfLocations
+    // (module Kiểm Kê dùng route /api/stocktake/* riêng cho hầu hết thao tác, không phụ thuộc DB.* bulk
+    // này làm nguồn chính — trừ fallback của 📊 Báo Cáo dùng chung và lần nạp đầu DB.kiemKeShelfLocations)
+    // nhưng vẫn là cùng 1 lỗ hổng — vá dứt điểm luôn, không để dành gây lỗi ẩn về sau.
+    const [
+      freshStocktakeSessions, freshStocktakeCounts, freshStocktakeUserAccess,
+      freshStocktakeShelfConfirmations, freshStocktakeShelfKiemSoatConfirmations,
+      freshStocktakeShelfGomMaConfirmations, freshKiemKeShelfLocations
+    ] = await Promise.all([
+      getAllForCollectionCached('stocktakeSessions'),
+      getAllForCollectionCached('stocktakeCounts'),
+      getAllForCollectionCached('stocktakeUserAccess'),
+      getAllForCollectionCached('stocktakeShelfConfirmations'),
+      getAllForCollectionCached('stocktakeShelfKiemSoatConfirmations'),
+      getAllForCollectionCached('stocktakeShelfGomMaConfirmations'),
+      getAllForCollectionCached('kiemKeShelfLocations')
+    ]);
+    data.stocktakeSessions = filterStocktakeSessionsForUser(freshStocktakeSessions, req.freshUser);
     // stocktakeCounts/stocktakeUserAccess (Tab 2/3/4 + Tab 8, 12/2026) — CÙNG lý do stocktakeSessions
     // ngay trên: chặn lộ chéo siêu thị / lộ cấu hình quyền người khác qua GET /api/data chung.
-    if (data.stocktakeCounts) data.stocktakeCounts = filterStocktakeCountsForUser(data.stocktakeCounts, req.freshUser);
-    if (data.stocktakeUserAccess) data.stocktakeUserAccess = filterStocktakeUserAccessForUser(data.stocktakeUserAccess, req.freshUser);
-    if (data.stocktakeShelfConfirmations) data.stocktakeShelfConfirmations = filterStocktakeShelfConfirmationsForUser(data.stocktakeShelfConfirmations, req.freshUser);
+    data.stocktakeCounts = filterStocktakeCountsForUser(freshStocktakeCounts, req.freshUser);
+    data.stocktakeUserAccess = filterStocktakeUserAccessForUser(freshStocktakeUserAccess, req.freshUser);
+    data.stocktakeShelfConfirmations = filterStocktakeShelfConfirmationsForUser(freshStocktakeShelfConfirmations, req.freshUser);
     // LỖI ĐÃ VÁ (đợt audit chuyên sâu 12/2026): 2 collection song sinh của stocktakeShelfConfirmations
     // ngay trên (Tab 6 Xác Nhận Kiểm Soát/Gom Mã, thêm SAU) bị bỏ sót khỏi lọc này — lộ chéo siêu thị
     // qua GET /api/data chung cho mọi tài khoản đã đăng nhập.
-    if (data.stocktakeShelfKiemSoatConfirmations) data.stocktakeShelfKiemSoatConfirmations = filterStocktakeShelfKiemSoatConfirmationsForUser(data.stocktakeShelfKiemSoatConfirmations, req.freshUser);
-    if (data.stocktakeShelfGomMaConfirmations) data.stocktakeShelfGomMaConfirmations = filterStocktakeShelfGomMaConfirmationsForUser(data.stocktakeShelfGomMaConfirmations, req.freshUser);
+    data.stocktakeShelfKiemSoatConfirmations = filterStocktakeShelfKiemSoatConfirmationsForUser(freshStocktakeShelfKiemSoatConfirmations, req.freshUser);
+    data.stocktakeShelfGomMaConfirmations = filterStocktakeShelfGomMaConfirmationsForUser(freshStocktakeShelfGomMaConfirmations, req.freshUser);
     // kiemKeShelfLocations (Tab 5, 12/2026) — danh mục quầy kệ RIÊNG của Kiểm Kê (tách khỏi shelfLocations
     // dùng chung với Kiểm Soát Hàng Hóa) — cùng lý do lọc chéo siêu thị như các collection Kiểm Kê khác ở
     // trên, truyền thêm `data` để filter đọc được data.stocktakeUserAccess (allowlist đa siêu thị).
-    if (data.kiemKeShelfLocations) data.kiemKeShelfLocations = filterKiemKeShelfLocationsForUser(data.kiemKeShelfLocations, req.freshUser, data);
+    data.kiemKeShelfLocations = filterKiemKeShelfLocationsForUser(freshKiemKeShelfLocations, req.freshUser, data);
     // operationExecutionPeriods/operationWorkItems: LỖI ĐÃ VÁ (rà soát chuyên sâu mới, mức Cao) — dời
     // xuống SAU vòng lặp Khối 0 (PQ-01, bên dưới), xem chú thích đầy đủ tại đó. TRƯỚC ĐÂY 2 khối này
     // chạy Ở ĐÂY (trước Khối 0), tính visibleStoreOpeningIds/visibleRepairIds từ data.operationStoreOpenings/
