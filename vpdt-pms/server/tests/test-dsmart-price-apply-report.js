@@ -1,0 +1,281 @@
+// tests/test-dsmart-price-apply-report.js — "📊 Báo Cáo Cài Đặt Giá" (12/2026, theo yêu cầu người dùng:
+// "báo cáo cài đặt giá bán buôn thống kê các lần cài giá, bao nhiêu lần cài, số dòng trong mỗi lần cài,
+// ai là người cài, thời gian cài... theo tuần, tháng, quý, 6 tháng, 1 năm hoặc theo khoảng từ ngày đến
+// ngày"). Test route THẬT (routes/dsmartWholesalePrice.js) qua http.createServer, mirror khuôn
+// tests/test-dsmart-wholesale-price.js (stub lib/recordStore bằng mảng trong bộ nhớ theo từng collection).
+//
+// Phạm vi: recordDsmartPriceApplyLog() (ghi log có cấu trúc khi 1 lượt "Ghi" hoàn tất) + GET /apply-stats
+// (dashboard tổng hợp theo kỳ) + GET /apply-logs (danh sách thô, phục vụ bảng + Xuất Excel).
+//
+// Chạy: node server/tests/test-dsmart-price-apply-report.js
+'use strict';
+
+const assert = require('assert');
+const path = require('path');
+const http = require('http');
+
+let passed = 0, failed = 0;
+async function test(name, fn) {
+  try { await fn(); passed++; console.log(`  ✅ ${name}`); }
+  catch (err) { failed++; console.error(`  ❌ ${name}\n     ${err.stack || err.message}`); }
+}
+function stubModule(relPath, exportsObj) {
+  const full = require.resolve(path.join(__dirname, '..', relPath));
+  require.cache[full] = { id: full, filename: full, path: path.dirname(full), loaded: true, exports: exportsObj, children: [], paths: [] };
+  return exportsObj;
+}
+
+let CSPRICE = [];
+let ENTRIES = [];
+let APPLY_LOGS = [];
+let FORCE_APPLY_LOG_FAIL = false;
+function collectionArray(c) {
+  if (c === 'dsmartWholesalePriceEntries') return ENTRIES;
+  if (c === 'dsmartPriceApplyLogs') return FORCE_APPLY_LOG_FAIL ? null : APPLY_LOGS;
+  return null;
+}
+let nextId = 1;
+stubModule('lib/recordStore', {
+  getAllForCollection: async (c) => (collectionArray(c) || []).slice(),
+  createForCollection: async (c, builderFn) => {
+    const arr = collectionArray(c);
+    if (!arr) throw new Error(`Mock createForCollection(): collection "${c}" chưa được khai báo`);
+    const rec = await builderFn(arr);
+    if (rec.id == null) rec.id = nextId++;
+    arr.unshift(rec);
+    return rec;
+  },
+  withLockedRecordForCollection: async (c, id, mutatorFn) => {
+    const arr = collectionArray(c);
+    const idx = arr.findIndex(x => x.id === Number(id));
+    if (idx === -1) throw new Error('Không tìm thấy hồ sơ');
+    arr[idx] = await mutatorFn(arr[idx]);
+    return arr[idx];
+  },
+  withAppLock: async (lockKeyOrKeys, fn) => fn()
+});
+
+stubModule('lib/httpErrors', { HttpError: class FakeHttpError extends Error { constructor(status, message) { super(message); this.status = status; } } });
+stubModule('lib/uploadRateLimiter', (req, res, next) => next());
+
+stubModule('lib/dsmartPriceConfigStore', {
+  getRawConfig: async () => ({ host: 'h', port: 1433, database: 'd', user: 'u', passwordEnc: 'enc', autoDeleteEnabled: false, autoDeleteHour: 23, autoDeleteMinute: 0, autoApplyHour: 0, autoApplyMinute: 0 }),
+  getSanitizedConfig: async () => ({}),
+  saveConfig: async () => ({}),
+  getAutoDeleteConfig: async () => ({ autoDeleteEnabled: false, autoDeleteHour: 23, autoDeleteMinute: 0 }),
+  saveAutoDeleteConfig: async () => ({}),
+  getAutoApplyConfig: async () => ({ autoApplyHour: 0, autoApplyMinute: 0 }),
+  saveAutoApplyConfig: async () => ({}),
+  getExternalApiConfig: async () => ({ externalApiBaseUrl: '', externalApiKey: null }),
+  savePriceOperationMode: async () => 'DIRECT_DB',
+  saveExternalApiConfig: async () => ({}),
+  decryptSecret: (v) => v
+});
+stubModule('lib/dsmartPriceExternalApiClient', { testExternalApiConnection: async () => ({ ms: 1 }) });
+stubModule('lib/dsmartStorePriceConnectionsStore', {
+  listSanitized: async () => [], listRaw: async () => [], getRawById: async () => null,
+  createStore: async () => { throw new Error('not used'); }, updateStore: async () => { throw new Error('not used'); },
+  deleteStore: async () => { throw new Error('not used'); }
+});
+stubModule('lib/dsmartWholesalePriceFileParser', { parseWholesalePriceFile: async () => ({ rows: [] }), buildWholesalePriceTemplateWorkbook: () => ({}) });
+stubModule('lib/dsmartStoreConnectionFileParser', { parseStoreConnectionFile: async () => ({}), buildStoreConnectionTemplateWorkbook: () => ({}), buildStoreConnectionExportWorkbook: () => ({}) });
+
+stubModule('lib/dsmartSqlClient', {
+  insertWholesalePrice: async ({ custId, skuId, price, frDate, toDate }) => {
+    const existing = CSPRICE.find(r => r.CUST_ID === custId && r.SKU_ID === skuId);
+    if (existing) { Object.assign(existing, { WSPRICE: price, FR_DATE: frDate, TO_DATE: toDate }); return { custId, skuId, wasOverwrite: true }; }
+    CSPRICE.push({ CUST_ID: custId, SKU_ID: skuId, WSPRICE: price, FR_DATE: frDate, TO_DATE: toDate });
+    return { custId, skuId, wasOverwrite: false };
+  },
+  updateWholesalePrice: async () => { throw new Error('not used'); },
+  deleteWholesalePrice: async () => { throw new Error('not used'); },
+  testDsmartConnection: async () => ({}), testSkuDefAccess: async () => ({}), testDealerAccess: async () => ({}),
+  checkDealerAndSkuDef: async () => ({}), inspectCspriceColumns: async () => ({}), testStoreConnection: async () => ({}),
+  closeStorePool: async () => {}, DsmartConfigError: class DsmartConfigError extends Error {}
+});
+stubModule('lib/dsmartPriceNotify', { notifyDsmartPriceApplyBatch: async () => {}, notifyDsmartPriceDeleteBatch: async () => {} });
+stubModule('lib/dsmartStoreFanOutRetryStore', { enqueueFailedStores: async () => {} });
+let SYSTEM_LOGS = [];
+stubModule('lib/systemLogStore', { insertSystemLog: async (entry) => { SYSTEM_LOGS.push(entry); return entry; } });
+
+const USER_ADMIN = { username: 'admin1', name: 'Admin Một', perms: { admin: true }, active: true, moduleAccess: { itSupport: true } };
+const USER_PRICE = { username: 'price1', name: 'Nhân Viên Giá 1', perms: { itSupportPriceWriteDsmart: true }, active: true, moduleAccess: { itSupport: true } };
+const USER_PRICE2 = { username: 'price2', name: 'Nhân Viên Giá 2', perms: { itSupportPriceWriteDsmart: true }, active: true, moduleAccess: { itSupport: true } };
+const USER_NONE = { username: 'none1', name: 'Không Quyền', perms: {}, active: true, moduleAccess: { itSupport: true } };
+const USERS = [USER_ADMIN, USER_PRICE, USER_PRICE2, USER_NONE];
+
+stubModule('lib/auth', {
+  requireAuth: (req, res, next) => {
+    const username = req.headers['x-test-user'];
+    const fresh = USERS.find((u) => u.username === username);
+    if (!fresh) return res.status(401).json({ error: 'Chưa đăng nhập' });
+    req.user = { username: fresh.username, name: fresh.name };
+    req.freshUser = fresh;
+    next();
+  },
+  blockIfMustChangePassword: (req, res, next) => next()
+});
+stubModule('lib/recordViewScope', { hasModuleAccessServer: (user, key) => !!user?.moduleAccess?.[key] });
+
+const express = require('express');
+const dsmartRoutes = require('../routes/dsmartWholesalePrice');
+
+async function startApp() {
+  const app = express();
+  app.use(express.json());
+  app.use('/api/dsmart-price', dsmartRoutes);
+  return new Promise((resolve, reject) => {
+    const server = http.createServer(app);
+    server.on('error', reject);
+    server.listen(0, '127.0.0.1', () => resolve(server));
+  });
+}
+async function api(server, method, pathStr, body, asUser) {
+  const port = server.address().port;
+  const res = await fetch(`http://127.0.0.1:${port}${pathStr}`, {
+    method, headers: { 'Content-Type': 'application/json', 'x-test-user': asUser.username },
+    body: body !== undefined ? JSON.stringify(body) : undefined
+  });
+  let payload = null;
+  try { payload = await res.json(); } catch (e) { payload = null; }
+  return { status: res.status, body: payload };
+}
+function reset() { CSPRICE = []; ENTRIES = []; APPLY_LOGS = []; SYSTEM_LOGS = []; }
+
+function applyPayload(overrides) {
+  return Object.assign({
+    rows: [{ custId: '240000000001', skuId: '2001326541', price: 1000, frDate: '2026-01-01', toDate: '2026-12-31' }],
+    sourceFileName: 'test.xlsx', sourceAction: 'UPLOAD'
+  }, overrides || {});
+}
+
+async function main() {
+  const server = await startApp();
+  try {
+    // ===== recordDsmartPriceApplyLog() — ghi log khi /apply thành công =====
+    await test('POST /apply thành công -> ghi ĐÚNG 1 dòng vào dsmartPriceApplyLogs (actor/thời gian/số dòng)', async () => {
+      reset();
+      const res = await api(server, 'POST', '/api/dsmart-price/apply', applyPayload(), USER_PRICE);
+      assert.strictEqual(res.status, 200, JSON.stringify(res.body));
+      assert.strictEqual(APPLY_LOGS.length, 1, JSON.stringify(APPLY_LOGS));
+      const log = APPLY_LOGS[0];
+      assert.strictEqual(log.actor, 'price1');
+      assert.strictEqual(log.actorName, 'Nhân Viên Giá 1');
+      assert.strictEqual(log.totalRows, 1);
+      assert.strictEqual(log.successCount, 1);
+      assert.strictEqual(log.failCount, 0);
+      assert.ok(typeof log.at === 'string' && !isNaN(new Date(log.at).getTime()), 'at phải là chuỗi ISO hợp lệ');
+      assert.strictEqual(log.interrupted, false);
+    });
+
+    await test('POST /apply chia 2 batch CÙNG applyBatchId -> chỉ ghi ĐÚNG 1 dòng log gộp (không phải 2)', async () => {
+      reset();
+      const batchId = 'batch-report-1';
+      const r1 = await api(server, 'POST', '/api/dsmart-price/apply', { rows: [{ custId: 'C1', skuId: 'S1', price: 100, frDate: '2026-01-01', toDate: '2026-12-31' }], applyBatchId: batchId, isFinalBatch: false }, USER_PRICE);
+      assert.strictEqual(r1.status, 200, JSON.stringify(r1.body));
+      assert.strictEqual(APPLY_LOGS.length, 0, 'batch chưa final -> chưa ghi log');
+      const r2 = await api(server, 'POST', '/api/dsmart-price/apply', { rows: [{ custId: 'C2', skuId: 'S2', price: 200, frDate: '2026-01-01', toDate: '2026-12-31' }], applyBatchId: batchId, isFinalBatch: true }, USER_PRICE);
+      assert.strictEqual(r2.status, 200, JSON.stringify(r2.body));
+      assert.strictEqual(APPLY_LOGS.length, 1, JSON.stringify(APPLY_LOGS));
+      assert.strictEqual(APPLY_LOGS[0].totalRows, 2, 'gộp đúng 2 dòng (1 batch/dòng) của cả chuỗi');
+      assert.strictEqual(APPLY_LOGS[0].successCount, 2);
+    });
+
+    await test('Lỗi ghi report log KHÔNG được làm hỏng response /apply chính (fire-and-forget, best-effort)', async () => {
+      reset();
+      // Ép createForCollection('dsmartPriceApplyLogs', ...) ném lỗi (collection "biến mất" tạm thời) ->
+      // recordDsmartPriceApplyLog() phải tự bắt (try/catch nội bộ), route /apply vẫn trả 200 bình thường,
+      // KHÔNG lọt thành unhandledRejection/lỗi 500 — đúng tinh thần "fire-and-forget, best-effort".
+      FORCE_APPLY_LOG_FAIL = true;
+      let caughtUnhandled = null;
+      const onUnhandled = (err) => { caughtUnhandled = err; };
+      process.on('unhandledRejection', onUnhandled);
+      try {
+        const res = await api(server, 'POST', '/api/dsmart-price/apply', applyPayload({ rows: [{ custId: 'FAILLOG1', skuId: 'SKFL1', price: 50, frDate: '2026-01-01', toDate: '2026-12-31' }] }), USER_PRICE);
+        assert.strictEqual(res.status, 200, JSON.stringify(res.body));
+        assert.strictEqual(res.body.successCount, 1, 'dòng giá vẫn ghi thành công dù log báo cáo lỗi');
+        await new Promise((r) => setTimeout(r, 20)); // nhường 1 nhịp cho fire-and-forget kịp reject/catch
+        assert.strictEqual(caughtUnhandled, null, 'KHÔNG được để lọt unhandledRejection');
+      } finally {
+        FORCE_APPLY_LOG_FAIL = false;
+        process.removeListener('unhandledRejection', onUnhandled);
+      }
+    });
+
+    // ===== GET /apply-stats =====
+    await test('GET /apply-stats: quyền itSupportPriceWriteDsmart xem được, KHÔNG có quyền -> 403', async () => {
+      reset();
+      const resNone = await api(server, 'GET', '/api/dsmart-price/apply-stats', undefined, USER_NONE);
+      assert.strictEqual(resNone.status, 403, JSON.stringify(resNone.body));
+      const resOk = await api(server, 'GET', '/api/dsmart-price/apply-stats', undefined, USER_PRICE);
+      assert.strictEqual(resOk.status, 200, JSON.stringify(resOk.body));
+    });
+
+    await test('GET /apply-stats: tổng hợp ĐÚNG summary + byDay + byActor từ dữ liệu có sẵn', async () => {
+      reset();
+      APPLY_LOGS = [
+        { id: 1, actor: 'price1', actorName: 'Nhân Viên Giá 1', at: '2026-06-01T02:00:00.000Z', totalRows: 10, successCount: 9, failCount: 1 },
+        { id: 2, actor: 'price1', actorName: 'Nhân Viên Giá 1', at: '2026-06-01T08:00:00.000Z', totalRows: 5, successCount: 5, failCount: 0 },
+        { id: 3, actor: 'price2', actorName: 'Nhân Viên Giá 2', at: '2026-06-02T02:00:00.000Z', totalRows: 20, successCount: 18, failCount: 2 }
+      ];
+      const res = await api(server, 'GET', '/api/dsmart-price/apply-stats', undefined, USER_PRICE);
+      assert.strictEqual(res.status, 200, JSON.stringify(res.body));
+      assert.strictEqual(res.body.summary.totalBatches, 3);
+      assert.strictEqual(res.body.summary.totalRows, 35);
+      assert.strictEqual(res.body.summary.totalSuccess, 32);
+      assert.strictEqual(res.body.summary.totalFail, 3);
+      assert.strictEqual(res.body.summary.distinctActors, 2);
+      assert.strictEqual(res.body.byDay.length, 2, JSON.stringify(res.body.byDay));
+      const day1 = res.body.byDay.find(d => d.date === '2026-06-01');
+      assert.ok(day1, 'phải có bucket ngày 2026-06-01');
+      assert.strictEqual(day1.batches, 2);
+      assert.strictEqual(day1.totalRows, 15);
+      const byActorPrice1 = res.body.byActor.find(a => a.actor === 'price1');
+      assert.strictEqual(byActorPrice1.batches, 2);
+      assert.strictEqual(byActorPrice1.totalRows, 15);
+    });
+
+    await test('GET /apply-stats: lọc đúng theo from/to (bỏ ngoài khoảng)', async () => {
+      reset();
+      APPLY_LOGS = [
+        { id: 1, actor: 'price1', actorName: 'A', at: '2026-01-01T00:00:00.000Z', totalRows: 1, successCount: 1, failCount: 0 },
+        { id: 2, actor: 'price1', actorName: 'A', at: '2026-06-15T00:00:00.000Z', totalRows: 2, successCount: 2, failCount: 0 },
+        { id: 3, actor: 'price1', actorName: 'A', at: '2026-12-31T23:59:59.000Z', totalRows: 3, successCount: 3, failCount: 0 }
+      ];
+      const res = await api(server, 'GET', `/api/dsmart-price/apply-stats?from=${encodeURIComponent('2026-06-01T00:00:00.000Z')}&to=${encodeURIComponent('2026-06-30T23:59:59.999Z')}`, undefined, USER_PRICE);
+      assert.strictEqual(res.status, 200, JSON.stringify(res.body));
+      assert.strictEqual(res.body.summary.totalBatches, 1);
+      assert.strictEqual(res.body.summary.totalRows, 2);
+    });
+
+    // ===== GET /apply-logs =====
+    await test('GET /apply-logs: trả đúng danh sách thô, mới nhất trước, lọc theo actor', async () => {
+      reset();
+      APPLY_LOGS = [
+        { id: 1, actor: 'price1', actorName: 'A', at: '2026-06-01T00:00:00.000Z', totalRows: 1, successCount: 1, failCount: 0 },
+        { id: 2, actor: 'price2', actorName: 'B', at: '2026-06-02T00:00:00.000Z', totalRows: 2, successCount: 2, failCount: 0 }
+      ];
+      const resAll = await api(server, 'GET', '/api/dsmart-price/apply-logs', undefined, USER_PRICE);
+      assert.strictEqual(resAll.status, 200, JSON.stringify(resAll.body));
+      assert.strictEqual(resAll.body.items.length, 2);
+      assert.strictEqual(resAll.body.items[0].id, 2, 'mới nhất (2026-06-02) phải đứng đầu');
+      const resFiltered = await api(server, 'GET', '/api/dsmart-price/apply-logs?actor=price1', undefined, USER_PRICE);
+      assert.strictEqual(resFiltered.body.items.length, 1);
+      assert.strictEqual(resFiltered.body.items[0].actor, 'price1');
+    });
+
+    await test('GET /apply-logs: không giới hạn số dòng trả về (phục vụ Xuất Tất Cả) — trả đủ > 50 dòng', async () => {
+      reset();
+      APPLY_LOGS = Array.from({ length: 73 }, (_, i) => ({ id: i + 1, actor: 'price1', actorName: 'A', at: `2026-01-${String((i % 28) + 1).padStart(2, '0')}T00:00:00.000Z`, totalRows: 1, successCount: 1, failCount: 0 }));
+      const res = await api(server, 'GET', '/api/dsmart-price/apply-logs', undefined, USER_PRICE);
+      assert.strictEqual(res.status, 200, JSON.stringify(res.body).slice(0, 200));
+      assert.strictEqual(res.body.items.length, 73);
+    });
+  } finally {
+    server.close();
+  }
+  console.log(`\n${passed} passed, ${failed} failed`);
+  process.exitCode = failed ? 1 : 0;
+}
+
+main().catch((e) => { console.error('FATAL:', e && e.stack || e); process.exitCode = 1; });

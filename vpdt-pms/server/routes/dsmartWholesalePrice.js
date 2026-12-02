@@ -74,6 +74,32 @@ function logDsmartPrice(req, actionType, targetObject, description) {
   }).catch(err => console.error('Ghi log Cài Đặt Giá Bán Buôn lỗi:', err.message));
 }
 
+// recordDsmartPriceApplyLog() (12/2026, "📊 Báo Cáo Cài Đặt Giá" — theo yêu cầu người dùng: thống kê số
+// lần cài giá, số dòng mỗi lần, ai cài, lúc nào, theo tuần/tháng/quý/6 tháng/năm/tuỳ chọn) — ghi 1 dòng
+// CÓ CẤU TRÚC (không phải text mô tả) vào collection RIÊNG dsmartPriceApplyLogs mỗi khi 1 LƯỢT "Ghi" thật
+// sự hoàn tất (gộp batch đúng theo applyBatchId, cùng đúng điểm gọi logDsmartPrice('INSERT_DSMART_PRICE',
+// ...) hiện có — xem finalizeApplyBatch()/flushApplyBatchAccumulator() bên dưới). KHÁC HẲN logDsmartPrice()
+// (log dùng CHUNG toàn hệ thống, dbo.SystemLogs, tối đa 5000 dòng tự dọn, API đọc giới hạn 1000 dòng gần
+// nhất, không lọc theo ngày ở server) — bảng riêng này KHÔNG giới hạn số dòng, có cột số liệu sẵn, lọc
+// theo ngày/actor thật ở SQL qua queryDedicatedRecords() (xem routes GET /apply-stats, /apply-logs).
+// Fire-and-forget (không chặn response /apply) — lỗi ghi log thống kê KHÔNG được làm hỏng việc Ghi giá đã
+// thành công, chỉ log cảnh báo console (cùng tinh thần logDsmartPrice() ở trên).
+async function recordDsmartPriceApplyLog(req, { successCount, totalRows, overwriteCount, scheduledCount, sourceFileName, sourceAction, interrupted, applyBatchId }) {
+  try {
+    await createForCollection('dsmartPriceApplyLogs', () => ({
+      id: Date.now() + Math.floor(Math.random() * 1000),
+      actor: req.freshUser.username, actorName: req.freshUser.name,
+      at: new Date().toISOString(),
+      totalRows, successCount, failCount: Math.max(0, totalRows - successCount),
+      overwriteCount: overwriteCount || 0, scheduledCount: scheduledCount || 0,
+      sourceFileName: sourceFileName || null, sourceAction, applyBatchId: applyBatchId || null,
+      interrupted: !!interrupted
+    }));
+  } catch (err) {
+    console.error('Ghi báo cáo thống kê Cài Đặt Giá Bán Buôn lỗi:', err.message);
+  }
+}
+
 // applyBatchAccumulators (12/2026, báo cáo thật người dùng — file ~2000 dòng "Ghi" báo lỗi "<html>... is
 // not valid JSON" vì Nginx ngắt giữa chừng 1 lượt /apply xử lý quá nhiều dòng tuần tự) — client giờ TỰ
 // CHIA 1 lần "Ghi" lớn thành nhiều lượt gọi /apply nhỏ (applyDsmartPriceUpload()/
@@ -129,6 +155,10 @@ async function flushApplyBatchAccumulator(req, applyBatchId, sourceFileName, sou
   const acc = applyBatchAccumulators.get(applyBatchId);
   if (!acc) return;
   logDsmartPrice(req, 'INSERT_DSMART_PRICE', sourceFileName || 'reuse', `Thêm giá bán buôn: ${acc.successCount}/${acc.totalRows} dòng thành công (${sourceAction})${acc.overwriteCount ? `, trong đó ${acc.overwriteCount} dòng GHI ĐÈ giá đã có` : ''}${acc.scheduledCount ? `, trong đó ${acc.scheduledCount} dòng ĐÃ LÊN LỊCH (chưa áp dụng ngay)` : ''} — DỪNG GIỮA CHỪNG do 1 lượt sau đó lỗi`);
+  recordDsmartPriceApplyLog(req, {
+    successCount: acc.successCount, totalRows: acc.totalRows, overwriteCount: acc.overwriteCount,
+    scheduledCount: acc.scheduledCount, sourceFileName, sourceAction, interrupted: true, applyBatchId
+  });
   if (acc.appliedItems.length) notifyDsmartPriceApplyBatch({ mode: 'MANUAL', actor: req.freshUser.username, items: acc.appliedItems }).catch(() => {});
   applyBatchAccumulators.delete(applyBatchId);
 }
@@ -704,6 +734,73 @@ router.get('/history', async (req, res) => {
   } catch (err) { sendCatchError(res, err, 'GET /api/dsmart-price/history'); }
 });
 
+// ===== 📊 Báo Cáo Cài Đặt Giá (12/2026, theo yêu cầu người dùng) — GET /apply-stats (dashboard tổng hợp
+// theo kỳ: thẻ số + chi tiết theo ngày/theo người) + GET /apply-logs (danh sách thô từng lượt Ghi, phục
+// vụ bảng chi tiết + Xuất Excel "chọn N dòng hoặc Tất Cả"). Đọc TOÀN BỘ collection dsmartPriceApplyLogs
+// (khối lượng THẤP — đúng 1 dòng/1 lượt "Ghi" hoàn tất, không phải dữ liệu nóng như CSPRICE) rồi lọc/
+// gộp bằng JS, mirror đúng khuôn GET /history ở trên (đã chấp nhận đọc hết rồi lọc ở Node cho collection
+// nhỏ) — KHÔNG dùng queryDedicatedRecords() SQL-side ở đây dù có thể, vì khối lượng quá nhỏ để cần tối ưu
+// và tránh rủi ro lệch múi giờ khi so sánh biên ngày ở tầng SQL (xem chú thích getFilteredApplyLogs()).
+//
+// from/to: chuỗi ISO 8601 UTC (client tự tính từ mốc NGÀY ĐỊA PHƯƠNG đã chọn trên UI — VD 00:00:00 ngày
+// bắt đầu / 23:59:59.999 ngày kết thúc theo giờ trình duyệt — rồi gọi .toISOString() — đảm bảo đúng ranh
+// giới ngày theo múi giờ người dùng, KHÔNG để server tự đoán). So sánh trực tiếp dạng chuỗi với `at`
+// (cũng luôn là new Date().toISOString(), xem recordDsmartPriceApplyLog() ở trên) — so sánh lexicographic
+// trên chuỗi ISO 8601 UTC cho kết quả đúng thứ tự thời gian, không cần parse Date.
+async function getFilteredApplyLogs({ from, to, actor } = {}) {
+  const all = await getAllForCollection('dsmartPriceApplyLogs');
+  return all.filter(item => {
+    if (from && item.at < from) return false;
+    if (to && item.at > to) return false;
+    if (actor && item.actor !== actor) return false;
+    return true;
+  }).sort((a, b) => new Date(b.at) - new Date(a.at));
+}
+
+router.get('/apply-stats', async (req, res) => {
+  try {
+    const from = req.query.from ? String(req.query.from) : null;
+    const to = req.query.to ? String(req.query.to) : null;
+    const items = await getFilteredApplyLogs({ from, to });
+    const summary = {
+      totalBatches: items.length,
+      totalRows: items.reduce((s, i) => s + (i.totalRows || 0), 0),
+      totalSuccess: items.reduce((s, i) => s + (i.successCount || 0), 0),
+      totalFail: items.reduce((s, i) => s + (i.failCount || 0), 0),
+      distinctActors: new Set(items.map(i => i.actor)).size
+    };
+    // byDay: gộp theo NGÀY ĐỊA PHƯƠNG máy chủ (todayDateOnlyIso() dùng getFullYear/getMonth/getDate —
+    // KHÔNG dùng toISOString().slice(0,10), xem chú thích tại định nghĩa hàm này — máy chủ production
+    // chạy giờ VN nên cho đúng ngày lịch VN, cùng khuôn localDateStr()/lib/attendance.js).
+    const byDayMap = new Map();
+    for (const it of items) {
+      const day = todayDateOnlyIso(new Date(it.at));
+      const bucket = byDayMap.get(day) || { date: day, batches: 0, totalRows: 0, successRows: 0 };
+      bucket.batches++; bucket.totalRows += it.totalRows || 0; bucket.successRows += it.successCount || 0;
+      byDayMap.set(day, bucket);
+    }
+    const byDay = Array.from(byDayMap.values()).sort((a, b) => a.date.localeCompare(b.date));
+    const byActorMap = new Map();
+    for (const it of items) {
+      const bucket = byActorMap.get(it.actor) || { actor: it.actor, actorName: it.actorName, batches: 0, totalRows: 0, successRows: 0 };
+      bucket.batches++; bucket.totalRows += it.totalRows || 0; bucket.successRows += it.successCount || 0;
+      byActorMap.set(it.actor, bucket);
+    }
+    const byActor = Array.from(byActorMap.values()).sort((a, b) => b.batches - a.batches);
+    res.json({ ok: true, summary, byDay, byActor });
+  } catch (err) { sendCatchError(res, err, 'GET /api/dsmart-price/apply-stats'); }
+});
+
+router.get('/apply-logs', async (req, res) => {
+  try {
+    const from = req.query.from ? String(req.query.from) : null;
+    const to = req.query.to ? String(req.query.to) : null;
+    const actor = req.query.actor ? String(req.query.actor) : null;
+    const items = await getFilteredApplyLogs({ from, to, actor });
+    res.json({ ok: true, items });
+  } catch (err) { sendCatchError(res, err, 'GET /api/dsmart-price/apply-logs'); }
+});
+
 // overlapsExisting(): dòng MỚI (frDate/toDate) có trùng khoảng ngày với 1 dòng ACTIVE đã có (CÙNG
 // custId+skuId) không — chỉ để CẢNH BÁO MỀM ở bước xem trước, KHÔNG chặn cứng (người dùng tự quyết định,
 // CSPRICE vẫn chấp nhận nhiều dòng trùng — DSmart tự chọn dòng nào áp dụng theo logic riêng của nó).
@@ -996,6 +1093,10 @@ router.post('/apply', uploadRateLimiter, async (req, res) => {
     }
     if (isFinalBatch) {
       logDsmartPrice(req, 'INSERT_DSMART_PRICE', sourceFileName || 'reuse', `Thêm giá bán buôn: ${logSuccessCount}/${logTotalRows} dòng thành công (${sourceAction})${logOverwriteCount ? `, trong đó ${logOverwriteCount} dòng GHI ĐÈ giá đã có` : ''}${logScheduledCount ? `, trong đó ${logScheduledCount} dòng ĐÃ LÊN LỊCH (chưa áp dụng ngay)` : ''}`);
+      recordDsmartPriceApplyLog(req, {
+        successCount: logSuccessCount, totalRows: logTotalRows, overwriteCount: logOverwriteCount,
+        scheduledCount: logScheduledCount, sourceFileName, sourceAction, interrupted: false, applyBatchId
+      });
       // KHÔNG await notify (không chặn response trả về người dùng bằng thời gian gửi SMTP thật) — lỗi
       // gửi mail tự log cảnh báo bên trong, không ảnh hưởng gì tới việc Áp Giá đã ghi CSPRICE thành công.
       if (notifyItems.length) notifyDsmartPriceApplyBatch({ mode: 'MANUAL', actor: req.freshUser.username, items: notifyItems }).catch(() => {});

@@ -518,7 +518,16 @@
 
       <!-- 2b. Giá Đã Lên Lịch (chưa áp dụng) — danh sách status='SCHEDULED', chưa ghi gì vào CSPRICE. -->
       <div class="bg-white border rounded-lg p-4 space-y-3">
-        <div class="font-bold text-sm text-gray-800">2b. Giá Đã Lên Lịch <span id="dsmartPriceScheduledCount"></span></div>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="font-bold text-sm text-gray-800">2b. Giá Đã Lên Lịch <span id="dsmartPriceScheduledCount"></span></div>
+          <!-- Xuất Excel (12/2026, theo yêu cầu người dùng — chọn số dòng xuất hoặc Tất Cả) -->
+          <div class="flex items-center gap-1.5">
+            <select id="dsmartPriceScheduledExportCount" class="border rounded p-1 text-[11px]">
+              <option value="20">20 dòng</option><option value="50">50 dòng</option><option value="all" selected>Tất Cả</option>
+            </select>
+            <button type="button" data-op="exportDsmartPriceScheduledExcel" class="bg-emerald-700 text-white px-2 py-1 rounded text-[11px] font-bold">📊 Xuất Excel</button>
+          </div>
+        </div>
         <div class="text-[11px] text-gray-500">Các dòng đã tick "📅 Đặt Lịch Áp Giá" với Ngày Bắt Đầu ở tương lai — CHƯA ghi gì vào CSPRICE, hệ thống tự áp dụng (kèm đồng bộ mọi siêu thị) ngay khi tới Ngày Bắt Đầu.</div>
         <!-- Giờ Lên Lịch Áp Giá (12/2026, theo yêu cầu người dùng "cho cái ô điều chỉnh, tự điều chỉnh bắt
              đầu từ giờ nào, giống xóa để cho chủ động") — mirror ĐÚNG khuôn công tắc "🔁 Tự động xoá khi
@@ -551,9 +560,18 @@
             <div class="font-bold text-sm text-gray-800">2. Quản Lý Giá Đã Hết Hạn (Xoá Khỏi DSmart)</div>
             <button type="button" data-op="toggleDsmartPriceMgFilter" id="btnToggleDsmartPriceMgFilter" class="text-xs font-bold text-teal-700 hover:underline">🔍 Hiện Bộ Lọc</button>
           </div>
-          <label class="flex items-center gap-1.5 text-xs text-gray-600">
-            <input type="checkbox" id="dsmartPriceMgOnlyExpired" checked data-op-change="onDsmartPriceEntriesFilterChange"> Chỉ hiện Đã hết hạn
-          </label>
+          <div class="flex items-center gap-3 flex-wrap">
+            <label class="flex items-center gap-1.5 text-xs text-gray-600">
+              <input type="checkbox" id="dsmartPriceMgOnlyExpired" checked data-op-change="onDsmartPriceEntriesFilterChange"> Chỉ hiện Đã hết hạn
+            </label>
+            <!-- Xuất Excel (12/2026, theo yêu cầu người dùng — chọn số dòng xuất hoặc Tất Cả) -->
+            <div class="flex items-center gap-1.5">
+              <select id="dsmartPriceManagedExportCount" class="border rounded p-1 text-[11px]">
+                <option value="20">20 dòng</option><option value="50">50 dòng</option><option value="all" selected>Tất Cả</option>
+              </select>
+              <button type="button" data-op="exportDsmartPriceManagedExcel" class="bg-emerald-700 text-white px-2 py-1 rounded text-[11px] font-bold">📊 Xuất Excel</button>
+            </div>
+          </div>
         </div>
         <div id="dsmartPriceMgFilterPanel" class="hidden grid grid-cols-1 md:grid-cols-2 gap-2 bg-gray-50 border rounded p-2 text-xs">
           <div>
@@ -604,9 +622,18 @@
 
       <!-- 3. Lịch Sử Thao Tác -->
       <div class="bg-white border rounded-lg p-4 space-y-3">
-        <div class="flex items-center gap-2">
-          <div class="font-bold text-sm text-gray-800">3. Lịch Sử Thao Tác</div>
-          <button type="button" data-op="toggleDsmartPriceHistoryFilter" id="btnToggleDsmartPriceHistoryFilter" class="text-xs font-bold text-teal-700 hover:underline">🔍 Hiện Bộ Lọc</button>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <div class="font-bold text-sm text-gray-800">3. Lịch Sử Thao Tác</div>
+            <button type="button" data-op="toggleDsmartPriceHistoryFilter" id="btnToggleDsmartPriceHistoryFilter" class="text-xs font-bold text-teal-700 hover:underline">🔍 Hiện Bộ Lọc</button>
+          </div>
+          <!-- Xuất Excel (12/2026, theo yêu cầu người dùng — chọn số dòng xuất hoặc Tất Cả) -->
+          <div class="flex items-center gap-1.5">
+            <select id="dsmartPriceHistoryExportCount" class="border rounded p-1 text-[11px]">
+              <option value="20">20 dòng</option><option value="50">50 dòng</option><option value="all" selected>Tất Cả</option>
+            </select>
+            <button type="button" data-op="exportDsmartPriceHistoryExcel" class="bg-emerald-700 text-white px-2 py-1 rounded text-[11px] font-bold">📊 Xuất Excel</button>
+          </div>
         </div>
         <div id="dsmartPriceHistoryFilterPanel" class="hidden grid grid-cols-1 md:grid-cols-2 gap-2 bg-gray-50 border rounded p-2 text-xs">
           <div>
@@ -629,6 +656,64 @@
         </div>
         <!-- Phân trang (12/2026, theo yêu cầu người dùng) — cùng khuôn mục "2. Quản Lý Giá Đã Hết Hạn" ở trên. -->
         <div id="paginationContainer_dsmartPriceHistory"></div>
+      </div>
+
+      <!-- 📊 Báo Cáo Cài Đặt Giá (12/2026, theo yêu cầu người dùng: "thống kê các lần cài giá, bao nhiêu
+           lần cài, số dòng trong mỗi lần cài, ai là người cài, thời gian cài... theo tuần, tháng, quý, 6
+           tháng, 1 năm hoặc theo khoảng từ ngày đến ngày") — xem routes GET /apply-stats, /apply-logs
+           (routes/dsmartWholesalePrice.js) + module-itsupport-dsmartprice-report.js. -->
+      <div class="bg-white border rounded-lg p-4 space-y-3">
+        <div class="font-bold text-sm text-gray-800">📊 Báo Cáo Cài Đặt Giá</div>
+        <div class="flex flex-wrap gap-2 items-center">
+          <button type="button" data-op="setDsmartPriceReportPeriod" data-arg0="7d" id="btnDsmartPriceReportPeriod_7d" class="dsmart-price-report-period-btn px-2.5 py-1 rounded text-xs font-bold border">7 Ngày Qua</button>
+          <button type="button" data-op="setDsmartPriceReportPeriod" data-arg0="30d" id="btnDsmartPriceReportPeriod_30d" class="dsmart-price-report-period-btn px-2.5 py-1 rounded text-xs font-bold border">30 Ngày Qua</button>
+          <button type="button" data-op="setDsmartPriceReportPeriod" data-arg0="quarter" id="btnDsmartPriceReportPeriod_quarter" class="dsmart-price-report-period-btn px-2.5 py-1 rounded text-xs font-bold border">Quý (90 Ngày)</button>
+          <button type="button" data-op="setDsmartPriceReportPeriod" data-arg0="half_year" id="btnDsmartPriceReportPeriod_half_year" class="dsmart-price-report-period-btn px-2.5 py-1 rounded text-xs font-bold border">6 Tháng (182 Ngày)</button>
+          <button type="button" data-op="setDsmartPriceReportPeriod" data-arg0="year" id="btnDsmartPriceReportPeriod_year" class="dsmart-price-report-period-btn px-2.5 py-1 rounded text-xs font-bold border">1 Năm (365 Ngày)</button>
+          <button type="button" data-op="setDsmartPriceReportPeriod" data-arg0="custom" id="btnDsmartPriceReportPeriod_custom" class="dsmart-price-report-period-btn px-2.5 py-1 rounded text-xs font-bold border">Tuỳ Chọn</button>
+        </div>
+        <div id="dsmartPriceReportCustomRangeWrap" class="hidden flex flex-wrap gap-2 items-end bg-gray-50 border rounded p-2">
+          <div><label class="block text-[10px] text-gray-500 mb-0.5">Từ Ngày</label><input type="date" id="dsmartPriceReportCustomFrom" class="border rounded p-1 text-xs"></div>
+          <div><label class="block text-[10px] text-gray-500 mb-0.5">Đến Ngày</label><input type="date" id="dsmartPriceReportCustomTo" class="border rounded p-1 text-xs"></div>
+          <button type="button" data-op="applyDsmartPriceReportCustomRange" class="bg-teal-700 text-white px-3 py-1 rounded text-xs font-bold">Xem</button>
+        </div>
+        <div id="dsmartPriceReportRangeLabel" class="text-[11px] text-gray-400"></div>
+
+        <div id="dsmartPriceReportStatCards" class="grid grid-cols-2 md:grid-cols-4 gap-2"></div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div>
+            <div class="font-bold text-xs text-gray-700 mb-1">Theo Ngày</div>
+            <div id="dsmartPriceReportByDayChart" class="space-y-1"></div>
+          </div>
+          <div>
+            <div class="font-bold text-xs text-gray-700 mb-1">Theo Người Thực Hiện</div>
+            <div id="dsmartPriceReportByActorChart" class="space-y-1"></div>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between flex-wrap gap-2 pt-2 border-t">
+          <div class="font-bold text-xs text-gray-700">Chi Tiết Từng Lượt Ghi</div>
+          <div class="flex items-center gap-1.5">
+            <select id="dsmartPriceReportExportCount" class="border rounded p-1 text-[11px]">
+              <option value="20">20 dòng gần nhất</option>
+              <option value="50" selected>50 dòng gần nhất</option>
+              <option value="100">100 dòng gần nhất</option>
+              <option value="all">Tất Cả (theo kỳ đang xem)</option>
+            </select>
+            <button type="button" data-op="exportDsmartPriceReportLogsExcel" class="bg-emerald-700 text-white px-2 py-1 rounded text-[11px] font-bold">📊 Xuất Excel</button>
+          </div>
+        </div>
+        <div class="overflow-x-auto border rounded">
+          <table class="w-full text-xs">
+            <thead class="bg-gray-100 text-left"><tr>
+              <th class="p-1.5">Thời Gian</th><th class="p-1.5">Người Thực Hiện</th><th class="p-1.5">Nguồn</th>
+              <th class="p-1.5 text-right">Tổng Dòng</th><th class="p-1.5 text-right">Thành Công</th><th class="p-1.5 text-right">Lỗi</th><th class="p-1.5">Ghi Chú</th>
+            </tr></thead>
+            <tbody id="dsmartPriceReportLogsBody"></tbody>
+          </table>
+        </div>
+        <div id="paginationContainer_dsmartPriceReportLogs"></div>
       </div>
     </div>
 

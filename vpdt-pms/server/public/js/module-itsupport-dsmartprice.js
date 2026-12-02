@@ -38,7 +38,7 @@ async function initDsmartPriceTab() {
   applyDsmartPriceMgFilterState();
   applyDsmartPriceHistoryFilterState();
   await Promise.all([loadDsmartPriceAutoDeleteConfig(), loadDsmartPriceAutoApplyConfig()]);
-  const tasks = [renderDsmartPriceEntries(), renderDsmartPriceHistory(), loadDsmartPriceStoreOptions()];
+  const tasks = [renderDsmartPriceEntries(), renderDsmartPriceHistory(), loadDsmartPriceStoreOptions(), initDsmartPriceReport()];
   if (isAdmin) { tasks.push(renderDsmartStoreConnList()); tasks.push(loadDsmartPricePriceMode()); }
   await Promise.all(tasks);
 }
@@ -763,6 +763,51 @@ function renderDsmartPriceScheduled() {
     </tr>`).join('') || `<tr><td colspan="6" class="p-3 text-center text-gray-400 italic">Không có dòng nào đang chờ áp dụng</td></tr>`;
 }
 
+// exportDsmartPriceScheduledExcel() (12/2026, theo yêu cầu người dùng — "ở phần cài đặt giá ở trên có thể
+// xuất ra file excel theo từng dòng, khi xuất có thể chọn số dòng xuất hoặc chọn all") — tái dùng NGUYÊN
+// dữ liệu đã tải (_dsmartPriceEntries, không gọi lại API), lọc + sắp xếp ĐÚNG như renderDsmartPriceScheduled()
+// rồi cắt theo số dòng đã chọn ở #dsmartPriceScheduledExportCount ("all" = không cắt). Dùng route xuất
+// Excel DÙNG CHUNG downloadXlsxFromServer() (core.js) — đúng quy ước CLAUDE.md, không viết route riêng.
+function exportDsmartPriceScheduledExcel() {
+  const list = _dsmartPriceEntries.filter(e => e.status === 'SCHEDULED').sort((a, b) => (a.frDate || '').localeCompare(b.frDate || ''));
+  const countSel = document.getElementById('dsmartPriceScheduledExportCount')?.value || 'all';
+  const rows = (countSel === 'all' ? list : list.slice(0, Number(countSel))).map(e => ({
+    custId: e.custId, skuId: e.skuId, price: e.price, frDate: dsmartPriceFmtDate(e.frDate), toDate: dsmartPriceFmtDate(e.toDate),
+    createdAt: dsmartPriceFmtDate((e.createdAt || '').slice(0, 10)), createdBy: e.createdBy || ''
+  }));
+  downloadXlsxFromServer('dsmart_price_scheduled.xlsx', 'Giá Đã Lên Lịch', [
+    { key: 'custId', header: 'Mã Khách B2B', width: 18 }, { key: 'skuId', header: 'Mã Sản Phẩm', width: 18 }, { key: 'price', header: 'Giá', width: 14 },
+    { key: 'frDate', header: 'Ngày Bắt Đầu', width: 14 }, { key: 'toDate', header: 'Ngày Kết Thúc', width: 14 },
+    { key: 'createdAt', header: 'Ngày Nộp', width: 14 }, { key: 'createdBy', header: 'Người Nộp', width: 16 }
+  ], rows);
+}
+
+// exportDsmartPriceManagedExcel() — cùng khuôn exportDsmartPriceScheduledExcel() ở trên, cho mục "2. Quản
+// Lý Giá Đã Hết Hạn" — lọc ĐÚNG như renderDsmartPriceEntries() (status ACTIVE/DELETED + bộ lọc đang áp
+// dụng trên màn: "Chỉ hiện Đã hết hạn"/Mã Khách B2B/Mã Sản Phẩm), KHÔNG chỉ xuất đúng trang đang xem.
+function exportDsmartPriceManagedExcel() {
+  const onlyExpired = document.getElementById('dsmartPriceMgOnlyExpired')?.checked;
+  const custKw = (document.getElementById('dsmartPriceMgFilterCust')?.value || '').trim().toLowerCase();
+  const skuKw = (document.getElementById('dsmartPriceMgFilterSku')?.value || '').trim().toLowerCase();
+  const today = new Date().toISOString().slice(0, 10);
+  let list = [..._dsmartPriceEntries].filter(e => e.status === 'ACTIVE' || e.status === 'DELETED')
+    .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+  if (onlyExpired) list = list.filter(e => e.status === 'DELETED' || e.toDate < today);
+  if (custKw) list = list.filter(e => e.custId.toLowerCase().includes(custKw));
+  if (skuKw) list = list.filter(e => e.skuId.toLowerCase().includes(skuKw));
+  const countSel = document.getElementById('dsmartPriceManagedExportCount')?.value || 'all';
+  const rows = (countSel === 'all' ? list : list.slice(0, Number(countSel))).map(e => ({
+    custId: e.custId, skuId: e.skuId, price: e.price, frDate: dsmartPriceFmtDate(e.frDate), toDate: dsmartPriceFmtDate(e.toDate),
+    status: e.status === 'ACTIVE' ? 'Đang hiệu lực' : 'Đã xoá',
+    note: e.status === 'ACTIVE' ? `Nộp ${dsmartPriceFmtDate((e.createdAt || '').slice(0, 10))} bởi ${e.createdBy || ''}` : `Xoá bởi ${e.deletedBy || 'hệ thống tự động'}`
+  }));
+  downloadXlsxFromServer('dsmart_price_managed.xlsx', 'Quản Lý Giá Đã Hết Hạn', [
+    { key: 'custId', header: 'Mã Khách B2B', width: 18 }, { key: 'skuId', header: 'Mã Sản Phẩm', width: 18 }, { key: 'price', header: 'Giá', width: 14 },
+    { key: 'frDate', header: 'Ngày Bắt Đầu', width: 14 }, { key: 'toDate', header: 'Ngày Kết Thúc', width: 14 },
+    { key: 'status', header: 'Trạng Thái', width: 14 }, { key: 'note', header: 'Ghi Chú', width: 30 }
+  ], rows);
+}
+
 async function cancelDsmartPriceSchedule(id) {
   id = Number(id);
   const entry = _dsmartPriceEntries.find(e => e.id === id);
@@ -1066,6 +1111,34 @@ async function renderDsmartPriceHistory() {
       <td class="p-1.5">${canReuse && entry ? `<button type="button" data-op="startDsmartPriceReuse" data-arg0="${h.entryId}" class="bg-indigo-50 border border-indigo-200 text-indigo-700 text-[10.5px] font-bold px-2 py-0.5 rounded">↩️ Dùng Lại</button>` : ''}</td>
     </tr>`;
   }).join('') || `<tr><td colspan="7" class="p-3 text-center text-gray-400 italic">Không có lịch sử nào khớp</td></tr>`;
+}
+
+// exportDsmartPriceHistoryExcel() — cùng khuôn exportDsmartPriceScheduledExcel()/exportDsmartPriceManagedExcel()
+// ở trên, cho mục "3. Lịch Sử Thao Tác" — gọi lại GET /history (collection này không phân trang/giới hạn
+// server-side, xem chú thích route) rồi lọc ĐÚNG như renderDsmartPriceHistory() + cắt theo số dòng chọn.
+async function exportDsmartPriceHistoryExcel() {
+  let items;
+  try {
+    const res = await fetch('/api/dsmart-price/history');
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error);
+    items = data.items || [];
+  } catch (err) { return alert('⛔ ' + err.message); }
+  const custKw = (document.getElementById('dsmartPriceHistoryFilterCust')?.value || '').trim().toLowerCase();
+  const skuKw = (document.getElementById('dsmartPriceHistoryFilterSku')?.value || '').trim().toLowerCase();
+  let list = items;
+  if (custKw) list = list.filter(h => h.custId.toLowerCase().includes(custKw));
+  if (skuKw) list = list.filter(h => h.skuId.toLowerCase().includes(skuKw));
+  const countSel = document.getElementById('dsmartPriceHistoryExportCount')?.value || 'all';
+  const rows = (countSel === 'all' ? list : list.slice(0, Number(countSel))).map(h => ({
+    at: h.at ? new Date(h.at).toLocaleString('vi-VN') : '', actor: h.actor || 'Hệ thống (tự động)',
+    action: (DSMART_PRICE_ACTION_LABELS[h.action] || h.action || '').replace(/^[^\s]+\s/, ''),
+    custId: h.custId, skuId: h.skuId, detail: dsmartPriceHistoryDetail(h).replace(/<[^>]*>/g, '')
+  }));
+  downloadXlsxFromServer('dsmart_price_history.xlsx', 'Lịch Sử Thao Tác', [
+    { key: 'at', header: 'Thời Gian', width: 20 }, { key: 'actor', header: 'Người Thực Hiện', width: 18 }, { key: 'action', header: 'Hành Động', width: 16 },
+    { key: 'custId', header: 'Mã Khách B2B', width: 18 }, { key: 'skuId', header: 'Mã Sản Phẩm', width: 18 }, { key: 'detail', header: 'Chi Tiết', width: 30 }
+  ], rows);
 }
 
 // ===================== Cấu Hình Kết Nối (Admin) — CHỈ CSDL DSmart16 Trung Tâm (12/2026, LẦN 3: tách hẳn

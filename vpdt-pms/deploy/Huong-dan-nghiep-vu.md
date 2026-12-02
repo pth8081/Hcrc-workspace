@@ -11607,3 +11607,78 @@ sạch (không `onclick=`/`style=` nội tuyến, dùng đúng `data-op`/`escape
 
 Không cần thao tác deploy gì thêm ngoài copy code + `pm2 restart` — không đổi `schema.sql`, không thêm biến
 `.env`, không thêm package npm.
+
+## 6y. Giá Bán Buôn: thêm "📊 Báo Cáo Cài Đặt Giá" (dashboard thống kê theo kỳ) + Xuất Excel chọn số dòng/Tất Cả (12/2026)
+
+Theo yêu cầu người dùng: *"tôi muốn có phần báo cáo cài đặt giá bán buôn
+thông kê các lần cài giá, bao nhiêu lần cài, số dòng trong mỗi lần cài, ai
+là người cài, thời gian cài. Thóng kê dạng dashboard và có báo cáo theo
+tuần, tháng, quý, 6 tháng, 1 năm hoặc theo khoảng từ ngày đến ngày... ở
+phần lịch sử và ở phần cài đặt giá ở trên có thể xuât ra file excel theo
+từng dòng... khi xuất có thể chọn số dòng xuất hoặc chọn all"*.
+
+**Nguồn dữ liệu MỚI, tách riêng khỏi 2 nguồn log đã có** (khảo sát trước khi
+làm phát hiện cả 2 nguồn cũ đều không đủ dùng cho báo cáo này): log hệ thống
+chung `logDsmartPrice()`/`dbo.SystemLogs` bị giới hạn cứng 1000 dòng gần
+nhất CỦA TOÀN BỘ hệ thống (không riêng module này), tự dọn khi vượt 5000
+dòng, không lọc theo ngày ở server, số dòng/lượt chỉ nằm trong text mô tả
+(không phải cột số); còn `history[]` trong mirror `DsmartWholesalePriceEntries`
+ghi theo TỪNG DÒNG GIÁ (1 cặp khách+sản phẩm), không gộp theo đúng 1 lượt
+bấm "Ghi" nên không cho ra chính xác số liệu "bao nhiêu dòng/1 lần cài".
+
+Bảng mới **`dbo.DsmartPriceApplyLogs`** ghi ĐÚNG 1 dòng mỗi khi 1 lượt "Ghi"
+hoàn tất (gộp đúng theo `applyBatchId` — cùng 1 lượt dù client tự chia
+nhiều lượt gọi `/apply` nhỏ, xem mục 6s/các mục trước về cơ chế gộp batch),
+có sẵn cột số liệu (actor/actorName/at/totalRows/successCount/failCount/
+overwriteCount/scheduledCount/sourceFileName/sourceAction) — KHÔNG giới
+hạn số dòng lưu trữ, lọc theo ngày/actor chính xác tuyệt đối. `recordDsmartPriceApplyLog()`
+(`routes/dsmartWholesalePrice.js`) ghi fire-and-forget (không chặn response
+`/apply`, lỗi ghi log thống kê không làm hỏng việc Ghi giá đã thành công —
+cùng tinh thần `logDsmartPrice()`).
+
+**2 route mới** (quyền xem = quyền thao tác giá hiện có `itSupportPriceWriteDsmart`/
+`admin`, theo xác nhận người dùng — không tách quyền xem riêng):
+- `GET /api/dsmart-price/apply-stats?from=&to=` — tổng hợp: thẻ số (tổng
+  lượt/tổng dòng/dòng thành công/số người thực hiện), nhóm theo ngày
+  (`byDay`) và theo người thực hiện (`byActor`).
+- `GET /api/dsmart-price/apply-logs?from=&to=&actor=` — danh sách thô từng
+  lượt Ghi, KHÔNG giới hạn số dòng trả về (phục vụ bảng chi tiết + Xuất Tất
+  Cả). `from`/`to` là chuỗi ISO 8601 UTC do CLIENT tự tính từ mốc ngày địa
+  phương đã chọn (đảm bảo đúng ranh giới ngày theo giờ trình duyệt người
+  dùng, server chỉ so sánh chuỗi, không tự đoán múi giờ).
+
+**UI mới** (`module-itsupport-dsmartprice-report.js`, tách riêng khỏi
+`module-itsupport-dsmartprice.js` đã khá dài — cùng cụm lazy-load
+`itsupport-price`): khối "📊 Báo Cáo Cài Đặt Giá" ở cuối tab, 6 nút chọn kỳ
+(7 Ngày Qua/30 Ngày Qua/Quý = 90 ngày/6 Tháng = 182 ngày/1 Năm = 365 ngày/
+Tuỳ Chọn — hiểu theo khuôn phổ biến "N ngày gần nhất tính tới hôm nay", không
+phải "tháng dương lịch hiện tại", để luôn có dữ liệu ngay khi mở), khung chọn
+Từ Ngày–Đến Ngày khi bấm "Tuỳ Chọn", 4 thẻ thống kê, 2 biểu đồ thanh ngang
+CSS thuần (hệ thống CHƯA từng có thư viện vẽ biểu đồ nào — theo lựa chọn
+người dùng, KHÔNG thêm dependency mới) theo ngày + theo người thực hiện, và
+bảng chi tiết từng lượt Ghi có phân trang.
+
+**Xuất Excel chọn số dòng/Tất Cả** — thêm vào CẢ bảng báo cáo mới LẪN 3 bảng
+có sẵn trong cùng tab (đúng yêu cầu người dùng "ở phần lịch sử và ở phần
+cài đặt giá ở trên"): "2b. Giá Đã Lên Lịch", "2. Quản Lý Giá Đã Hết Hạn",
+"3. Lịch Sử Thao Tác" — mỗi bảng có 1 dropdown chọn 20/50/100 dòng hoặc
+"Tất Cả" ngay cạnh nút "📊 Xuất Excel", xuất ĐÚNG dữ liệu đang lọc/xem trên
+màn (không phải toàn bộ dữ liệu hệ thống), dùng lại route xuất Excel DÙNG
+CHUNG `POST /api/admin/export-xlsx` (không viết route riêng).
+
+**Test**: `tests/test-dsmart-price-apply-report.js` (8 kịch bản mới — ghi
+log đúng cấu trúc khi Ghi thành công, gộp đúng 1 dòng log cho batch chia
+nhiều lượt, lỗi ghi log KHÔNG làm hỏng response `/apply` chính, quyền xem,
+tổng hợp đúng summary/byDay/byActor, lọc đúng from/to, không giới hạn số
+dòng trả về) + mở rộng `tests/test-dsmart-price-ui.js` (10 kịch bản Playwright
+thật cho dashboard + 3 nút Xuất Excel mới). Đã chạy lại toàn bộ test DSmart
+liên quan (`test-dsmart-wholesale-price.js` 125, `test-dsmart-price-ui.js`
+87, `test-dsmart-price-mode.js` 65, `test-dsmart-apply-batch-race.js` 10,
+`test-upload-rate-limiter-apply-batch.js` 5, `test-dsmart-natural-key-matching.js`
+30) — không hồi quy. CSP sweep sạch.
+
+**⚠️ Lưu ý khi deploy — BẮT BUỘC chạy lại `schema.sql`**: đợt này thêm 1
+bảng mới (`dbo.DsmartPriceApplyLogs`) — chạy lại `server/sql/schema.sql`
+trên CSDL thật trước khi khởi động code mới (script tự bọc
+`IF OBJECT_ID(...) IS NULL`, an toàn chạy lại nhiều lần). Không thêm biến
+môi trường/`dependencies` npm mới.
