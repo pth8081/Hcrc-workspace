@@ -104,6 +104,16 @@ async function main() {
       }
       if (u === '/api/dsmart-price/preview') {
         window.__dsmartPricePreviewCalled = (window.__dsmartPricePreviewCalled || 0) + 1;
+        // LỖI ĐÃ VÁ (12/2026, báo cáo thật người dùng — file ~2000 dòng "Ghi" báo lỗi "<html>... is not
+        // valid JSON" vì Nginx ngắt giữa chừng lượt /apply quá lâu) — window.__mockPreviewManyRowsCount
+        // giả lập file NHIỀU dòng (khác hẳn 19 scenario khác ở file này chỉ cần đúng 1 dòng) để test riêng
+        // hành vi chia lượt ghi (xem scenario "Ghi nhiều dòng -> chia nhiều lượt /apply" phía dưới).
+        if (window.__mockPreviewManyRowsCount) {
+          const n = window.__mockPreviewManyRowsCount;
+          const rows = [];
+          for (let i = 0; i < n; i++) rows.push({ rowNumber: i + 2, custId: '240000000009', skuId: `SKU_BATCH_${i}`, price: 1000 + i, frDate: '2026-12-01', toDate: '2026-12-31', errors: [], hasOverlap: false });
+          return { ok: true, status: 200, json: async () => ({ ok: true, fileName: 'test-upload-many.xlsx', rows }) };
+        }
         return { ok: true, status: 200, json: async () => ({ ok: true, fileName: 'test-upload.xlsx', rows: [
           { rowNumber: 2, custId: '240000000009', skuId: '2900999900', price: 12345, frDate: '2026-12-01', toDate: '2026-12-31', errors: [], hasOverlap: !!window.__mockPreviewHasOverlap }
         ] }) };
@@ -119,6 +129,26 @@ async function main() {
         window.__dsmartPriceApplyCalled = (window.__dsmartPriceApplyCalled || 0) + 1;
         const body = JSON.parse(opts.body);
         window.__dsmartPriceLastApplyBody = body; // 12/2026 — xác nhận UI gửi đúng cờ schedule
+        // LỖI ĐÃ VÁ (12/2026) — window.__dsmartPriceApplyBatchSizes ghi lại SỐ DÒNG của MỖI lượt gọi
+        // /apply (xác nhận client chia nhỏ đúng DSMART_PRICE_APPLY_BATCH_SIZE, không còn gửi nguyên 1
+        // lượt toàn bộ file như trước khi vá).
+        window.__dsmartPriceApplyBatchSizes = window.__dsmartPriceApplyBatchSizes || [];
+        window.__dsmartPriceApplyBatchSizes.push(body.rows.length);
+        // window.__mockApplyManyRows: trả về ĐÚNG 1 kết quả cho MỖI dòng trong lượt (thay vì chỉ rows[0]
+        // như các scenario khác) — dòng có skuId nằm trong window.__mockApplyFailSkuIds (nếu có) trả lỗi,
+        // còn lại thành công, để xác nhận gộp đúng kết quả qua NHIỀU lượt gọi khác nhau.
+        if (window.__mockApplyManyRows) {
+          // Trễ giả lập THẬT (60ms/lượt, KHÔNG phải 0ms) — để quan sát được chữ tiến độ trên nút bấm GIỮA
+          // LÚC nhiều lượt /apply đang chạy nối tiếp nhau (mock fetch() trả về "tức thì" sẽ khiến cả 3
+          // lượt gộp xong trong cùng 1 loạt microtask trước khi kịp đọc DOM, không mô phỏng đúng thực tế).
+          await new Promise((r) => setTimeout(r, 60));
+          const failSet = new Set(window.__mockApplyFailSkuIds || []);
+          const results = body.rows.map(row => failSet.has(row.skuId)
+            ? { custId: row.custId, skuId: row.skuId, success: false, error: `Mã Sản Phẩm "${row.skuId}" không hợp lệ (giả lập lỗi thật)` }
+            : { custId: row.custId, skuId: row.skuId, success: true, entryId: Date.now() + Math.floor(Math.random() * 100000) });
+          const successCount = results.filter(r => r.success).length;
+          return { ok: true, status: 200, json: async () => ({ ok: true, results, successCount, failCount: results.length - successCount, scheduledCount: 0 }) };
+        }
         const r = body.rows[0];
         if (window.__mockApplyScheduled) {
           return { ok: true, status: 200, json: async () => ({
@@ -505,7 +535,67 @@ async function main() {
   const alertsAfterSchedule = await page.evaluate(() => window.__alerts || []);
   check('Alert kết quả nêu rõ "ĐÃ LÊN LỊCH" khi server trả scheduledCount > 0',
     alertsAfterSchedule.some(a => a.includes('LÊN LỊCH')), alertsAfterSchedule.slice(-1));
-  await page.evaluate(() => { window.__mockApplyScheduled = false; });
+  await page.evaluate(() => { window.__mockApplyScheduled = false; document.getElementById('dsmartPriceScheduleApply').checked = false; });
+
+  // ===== LỖI ĐÃ VÁ (12/2026, báo cáo thật người dùng — file ~2000 dòng "Thêm Giá Mới", bấm "Ghi" báo lỗi
+  // "Unexpected token '<', '<html'... is not valid JSON" vì Nginx proxy_read_timeout ngắt giữa chừng 1
+  // lượt /apply xử lý QUÁ NHIỀU dòng tuần tự) — applyDsmartPriceUpload() giờ TỰ CHIA validRows thành nhiều
+  // lượt /apply nhỏ (DSMART_PRICE_APPLY_BATCH_SIZE=200 dòng/lượt). Giả lập file 450 dòng (3 lượt:
+  // 200+200+50), kèm 2 dòng cố ý lỗi NẰM Ở 2 LƯỢT KHÁC NHAU (SKU_BATCH_5 ở lượt 1, SKU_BATCH_250 ở lượt
+  // 2) để xác nhận: (a) đúng số lượt gọi + đúng kích thước từng lượt, (b) kết quả GỘP ĐÚNG qua nhiều lượt
+  // (không mất/trùng), (c) alert cuối cùng hiện đúng tổng thành công/lỗi trên CẢ 450 dòng (không phải chỉ
+  // lượt cuối), (d) nút bấm hiện tiến độ trong lúc đang chạy nhiều lượt.
+  await page.evaluate(() => {
+    window.__mockPreviewManyRowsCount = 450;
+    window.__mockApplyManyRows = true;
+    window.__mockApplyFailSkuIds = ['SKU_BATCH_5', 'SKU_BATCH_250'];
+    window.__dsmartPriceApplyCalled = 0;
+    window.__dsmartPriceApplyBatchSizes = [];
+    window.__alerts = [];
+  });
+  const realXlsxPath4 = path.join(require('os').tmpdir(), `dsmart-price-ui-test-manyrows-${Date.now()}.xlsx`);
+  const wbReal4 = new (require('exceljs')).Workbook();
+  const wsReal4 = wbReal4.addWorksheet('Sheet1');
+  wsReal4.addRow(['Mã Khách B2B', 'Mã sản phẩm', 'Giá sản phẩm', 'Ngày bắt đầu', 'Ngày kết thúc']);
+  wsReal4.addRow(['240000000009', 'placeholder-khong-dung-toi (mock /preview tu sinh 450 dong)', 12345, '2026-12-01', '2026-12-31']);
+  await wbReal4.xlsx.writeFile(realXlsxPath4);
+  await page.setInputFiles('#dsmartPriceFileInput', realXlsxPath4);
+  await page.waitForTimeout(300);
+  fs.unlinkSync(realXlsxPath4);
+  const manyRowsPreviewText = await page.textContent('#dsmartPriceUploadStats');
+  check('File 450 dòng -> bảng xem trước hiện đúng tổng số dòng', manyRowsPreviewText.includes('450'), manyRowsPreviewText);
+
+  // Click KHÔNG await ngay để có thể kiểm tra chữ trên nút đang đổi GIỮA LÚC các lượt /apply đang chạy —
+  // dùng waitForFunction (không phải sleep cố định) để không phụ thuộc đúng mốc thời gian click thật sự
+  // dispatch (Playwright có thể mất vài chục ms cho bước actionability-check trước khi bắn sự kiện click
+  // vào trang) — mock /apply cố ý trễ 60ms/lượt (xem window.__mockApplyManyRows) để có đủ thời gian quan
+  // sát trước khi lượt đầu tiên hoàn tất.
+  const applyManyRowsClick = page.click('#btnDsmartPriceApplyUpload');
+  let btnTextDuring = '';
+  try {
+    await page.waitForFunction(() => document.getElementById('btnDsmartPriceApplyUpload')?.textContent?.includes('Đang ghi'), null, { timeout: 2000 });
+    btnTextDuring = await page.textContent('#btnDsmartPriceApplyUpload');
+  } catch (e) { /* để trống -> check bên dưới tự báo FAIL với nội dung rỗng */ }
+  await applyManyRowsClick;
+  await page.waitForTimeout(300);
+
+  const batchSizes = await page.evaluate(() => window.__dsmartPriceApplyBatchSizes || []);
+  check('File 450 dòng -> chia ĐÚNG 3 lượt gọi /apply (200+200+50), KHÔNG còn gửi nguyên 1 lượt 450 dòng như trước khi vá',
+    batchSizes.length === 3 && batchSizes[0] === 200 && batchSizes[1] === 200 && batchSizes[2] === 50, JSON.stringify(batchSizes));
+  check('Nút bấm hiện chữ tiến độ ("Đang ghi...") trong lúc đang chạy nhiều lượt (UX theo dõi được, không đứng im)',
+    btnTextDuring.includes('Đang ghi'), btnTextDuring);
+  const btnTextAfterManyRows = await page.textContent('#btnDsmartPriceApplyUpload');
+  check('Sau khi ghi xong, nút quay lại ĐÚNG chữ gốc (không bị kẹt chữ tiến độ)',
+    btnTextAfterManyRows.includes('Thêm Giá Mới Vào DSmart'), btnTextAfterManyRows);
+
+  const manyRowsAlerts = await page.evaluate(() => window.__alerts.slice());
+  const manyRowsAlert = manyRowsAlerts[manyRowsAlerts.length - 1] || '';
+  check('Alert kết quả GỘP ĐÚNG qua cả 3 lượt: 448/450 thành công, 2 dòng lỗi (không phải chỉ tính lượt cuối 50 dòng)',
+    manyRowsAlert.includes('448/450') && manyRowsAlert.includes('2 dòng lỗi'), manyRowsAlert);
+  check('Alert nêu đúng 2 dòng lỗi THẬT (SKU_BATCH_5 ở lượt 1, SKU_BATCH_250 ở lượt 2 — xác nhận không mất lỗi của lượt ĐẦU khi gộp với lượt SAU)',
+    manyRowsAlert.includes('SKU_BATCH_5') && manyRowsAlert.includes('SKU_BATCH_250'), manyRowsAlert);
+  check('Không có pageerror nào phát sinh trong cả luồng ghi nhiều lượt THẬT', pageErrors.length === 0, pageErrors.join('\n'));
+  await page.evaluate(() => { window.__mockPreviewManyRowsCount = 0; window.__mockApplyManyRows = false; window.__mockApplyFailSkuIds = []; });
 
   // Đóng modal "⚙️ Cấu Hình Kết Nối" (12/2026, khối "🖥️ Kết Nối CSDL"/"🌐 Kết Nối API Đối Tác" giờ LUÔN
   // hiện đầy đủ cùng lúc theo phản hồi người dùng — modal đóng trước khi thao tác tiếp ở các mục khác,
