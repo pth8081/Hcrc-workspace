@@ -23,18 +23,26 @@ const rateLimit = require('express-rate-limit');
 // file) — dễ làm người dùng khác (VD cùng văn phòng, chung IP qua NAT) bị 429 oan dù KHÔNG hề spam gì.
 // Giải pháp: client gửi kèm `applyBatchId` (1 chuỗi SINH RA 1 LẦN cho CẢ chuỗi lượt gọi của đúng 1 lần
 // "Ghi") trong body mọi lượt — CHỈ lượt ĐẦU TIÊN mang 1 applyBatchId MỚI (chưa thấy bao giờ) mới bị tính
-// vào giới hạn, các lượt SAU mang CÙNG applyBatchId được bỏ qua (skip) không tính thêm. An toàn trước lạm
-// dụng: 1 applyBatchId CHỈ "miễn tính" được 1 lần — client (hoặc kẻ cố ý giả mạo) muốn né giới hạn hoàn
-// toàn vẫn phải gửi applyBatchId MỚI mỗi lần, và lượt ĐẦU TIÊN của mỗi ID MỚI luôn bị tính như bình
-// thường (không có cách nào bypass giới hạn hẳn, chỉ gộp đúng các lượt THẬT SỰ thuộc cùng 1 hành động).
-// KHÔNG ảnh hưởng 24 route upload khác dùng chung middleware này — chúng không bao giờ gửi field này nên
-// luôn rơi vào nhánh `!batchId` (tính như cũ, không đổi hành vi).
-const recentApplyBatchIds = new Map(); // applyBatchId -> thời điểm thấy LẦN ĐẦU (ms)
+// vào giới hạn, TỐI ĐA MAX_SKIPS_PER_BATCH_ID lượt SAU mang CÙNG applyBatchId được bỏ qua (skip) không
+// tính thêm. KHÔNG ảnh hưởng 24 route upload khác dùng chung middleware này — chúng không bao giờ gửi
+// field này nên luôn rơi vào nhánh `!batchId` (tính như cũ, không đổi hành vi).
+//
+// LỖI ĐÃ VÁ (review độc lập, cùng đợt) — bản đầu CHO PHÉP 1 applyBatchId skip VÔ HẠN LẦN (không giới hạn
+// số lần tái dùng, chỉ hết hạn theo TTL 10 phút): bất kỳ client nào (vô tình hay cố ý) chỉ cần LUÔN gửi
+// CÙNG 1 chuỗi applyBatchId cố định là bypass HOÀN TOÀN giới hạn 30 lần/10 phút — vô hiệu hoá hẳn mục
+// đích chống lạm dụng dùng chung cho mọi route upload/import, không chỉ "gộp đúng các lượt thật thuộc 1
+// hành động" như ý định ban đầu. Vá: giới hạn CỨNG số lần 1 applyBatchId được skip
+// (MAX_SKIPS_PER_BATCH_ID) — đủ rộng cho kịch bản THẬT (file lớn nhất server cho phép 2000 dòng / 200
+// dòng/lượt = 10 lượt, +1 lượt flush khi lỗi giữa chừng = tối đa 10 lần skip thật sự cần), nhưng CHẶN
+// ĐỨNG việc dùng 1 ID y hệt để né giới hạn vô thời hạn — vượt ngưỡng này, các lượt tiếp theo của CÙNG ID
+// đó rơi trở lại tính bình thường (có thể bị 429 nếu thật sự đang lạm dụng).
+const MAX_SKIPS_PER_BATCH_ID = 20;
+const recentApplyBatchIds = new Map(); // applyBatchId -> { firstSeenAt, skipCount }
 const APPLY_BATCH_ID_DEDUPE_TTL_MS = 10 * 60 * 1000; // khớp đúng windowMs bên dưới
 function cleanupStaleApplyBatchIds() {
   const cutoff = Date.now() - APPLY_BATCH_ID_DEDUPE_TTL_MS;
-  for (const [id, firstSeenAt] of recentApplyBatchIds) {
-    if (firstSeenAt < cutoff) recentApplyBatchIds.delete(id);
+  for (const [id, entry] of recentApplyBatchIds) {
+    if (entry.firstSeenAt < cutoff) recentApplyBatchIds.delete(id);
   }
 }
 
@@ -48,8 +56,13 @@ const sharedUploadRateLimiter = rateLimit({
     const batchId = req.body?.applyBatchId;
     if (!batchId || typeof batchId !== 'string') return false;
     cleanupStaleApplyBatchIds();
-    if (recentApplyBatchIds.has(batchId)) return true; // đã tính 1 lần cho ID này -> các lượt sau bỏ qua
-    recentApplyBatchIds.set(batchId, Date.now()); // lượt ĐẦU TIÊN của ID này -> vẫn tính bình thường
+    const entry = recentApplyBatchIds.get(batchId);
+    if (entry) {
+      if (entry.skipCount >= MAX_SKIPS_PER_BATCH_ID) return false; // vượt ngưỡng -> tính bình thường trở lại
+      entry.skipCount++;
+      return true; // đã tính 1 lần cho ID này, còn hạn mức skip -> bỏ qua không tính thêm
+    }
+    recentApplyBatchIds.set(batchId, { firstSeenAt: Date.now(), skipCount: 0 }); // lượt ĐẦU TIÊN -> vẫn tính bình thường
     return false;
   }
 });

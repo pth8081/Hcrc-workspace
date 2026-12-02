@@ -6,6 +6,12 @@
 // log/email gộp đúng) — nếu KHÔNG xử lý riêng, 1 lần "Ghi" file lớn sẽ tốn NHIỀU suất trong giới hạn
 // DÙNG CHUNG này, dễ làm người khác (chung IP) bị 429 oan dù không hề spam gì.
 //
+// LỖI ĐÃ VÁ (review độc lập phát hiện CONFIRMED, cùng đợt) — bản đầu cho phép skip VÔ HẠN LẦN cho 1
+// applyBatchId cố định (chỉ hết hạn theo TTL 10 phút) -> bất kỳ client nào LUÔN gửi CÙNG 1 chuỗi
+// applyBatchId là bypass HOÀN TOÀN giới hạn 30/10 phút. Vá: giới hạn CỨNG MAX_SKIPS_PER_BATCH_ID=20 lần
+// skip/1 ID — bộ test này PHẢI khớp đúng hằng số đó (ghi lại ở MAX_SKIPS dưới đây, phải SỬA CẢ 2 NƠI nếu
+// đổi ngưỡng ở lib/uploadRateLimiter.js).
+//
 // Dùng THẲNG lib/uploadRateLimiter.js thật (không stub) — spin 1 Express app tối giản, gọi /test nhiều
 // lần qua http.createServer để chạm ĐÚNG giới hạn 30/10 phút thật (chạy 1 lần, process riêng, state
 // không ảnh hưởng gì tới các file test khác vì mỗi `node` process có module cache riêng).
@@ -14,6 +20,9 @@
 'use strict';
 const express = require('express');
 const uploadRateLimiter = require('../lib/uploadRateLimiter');
+
+const MAX_SKIPS = 20; // PHẢI khớp đúng MAX_SKIPS_PER_BATCH_ID ở lib/uploadRateLimiter.js
+const LIMIT = 30; // PHẢI khớp đúng `limit` ở lib/uploadRateLimiter.js
 
 let pass = 0, fail = 0;
 function check(name, cond, detail) {
@@ -38,29 +47,40 @@ async function main() {
     const s1 = await post({ applyBatchId: 'RL-BATCH-1' });
     check('Lượt ĐẦU với applyBatchId MỚI -> thành công, tính 1 suất bình thường', s1 === 200, s1);
 
-    // ===== 2) NHIỀU lượt SAU, CÙNG applyBatchId -> KHÔNG tính thêm (skip), dù gọi RẤT NHIỀU lần (40 lần,
-    // nhiều hơn hẳn giới hạn 30) -> TẤT CẢ phải thành công, không có cái nào bị 429 =====
+    // ===== 2) ĐÚNG MAX_SKIPS lượt SAU, CÙNG applyBatchId -> KHÔNG tính thêm (skip) =====
     let allSkippedOk = true;
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < MAX_SKIPS; i++) {
       const s = await post({ applyBatchId: 'RL-BATCH-1' });
       if (s !== 200) { allSkippedOk = false; break; }
     }
-    check('40 lượt SAU cùng applyBatchId (quá cả giới hạn 30 nếu bị tính) -> TOÀN BỘ vẫn thành công (skip đúng, không tính thêm suất nào)', allSkippedOk);
+    check(`${MAX_SKIPS} lượt SAU cùng applyBatchId (trong hạn mức skip) -> TOÀN BỘ thành công (skip đúng, không tính thêm suất nào)`, allSkippedOk);
 
-    // ===== 3) applyBatchId MỚI KHÁC -> tính 1 suất MỚI (không được "ăn theo" lần skip ở trên) =====
+    // ===== 3) LỖI ĐÃ VÁ — vượt hạn mức skip (lượt tái dùng applyBatchId thứ MAX_SKIPS+1): PHẢI quay lại
+    // bị TÍNH bình thường (không còn skip vô hạn) — bản đầu (CHƯA vá) sẽ skip ở đây, dẫn tới bypass hoàn
+    // toàn giới hạn nếu cứ dùng mãi 1 applyBatchId cố định. Chứng minh bằng cách: GOM đủ số suất thật còn
+    // lại (LIMIT - 2, trừ 2 suất đã dùng ở bước 1 + bước này) bằng request THƯỜNG, rồi xác nhận request
+    // THƯỜNG tiếp theo (vượt giới hạn) bị 429 — nếu bước này (lượt tái dùng thứ MAX_SKIPS+1) KHÔNG bị
+    // tính, phép tính dưới sẽ lệch 1 và assertion sẽ FAIL, lộ đúng lỗi bypass nếu còn tồn tại.
+    const sOverCap = await post({ applyBatchId: 'RL-BATCH-1' });
+    check(`Lượt tái dùng applyBatchId thứ ${MAX_SKIPS + 1} (VƯỢT hạn mức skip) -> vẫn trả 200 (chưa chạm giới hạn 30) nhưng giờ PHẢI được TÍNH lại (không skip vô hạn)`, sOverCap === 200, sOverCap);
+
+    // ===== 4) applyBatchId MỚI KHÁC -> tính 1 suất MỚI (không được "ăn theo" lần skip ở trên) =====
     const s2 = await post({ applyBatchId: 'RL-BATCH-2' });
     check('applyBatchId MỚI KHÁC (chưa từng thấy) -> VẪN tính 1 suất bình thường, không bị skip nhầm', s2 === 200, s2);
 
-    // ===== 4) KHÔNG applyBatchId (request thường, 23 route khác vẫn gọi kiểu này) -> tính như cũ, vẫn bị
-    // chặn đúng khi chạm giới hạn thật. Đã tốn 2 suất ở bước 1+3 -> gửi thêm 28 request thường (tổng 30),
-    // request thứ 29 (tổng request thường thứ 29, tổng suất thứ 31) phải bị 429. =====
+    // ===== 5) Request THƯỜNG (không applyBatchId) -> tính như cũ. Tổng suất THẬT đã dùng tới đây: bước 1
+    // (1) + bước 3 vượt hạn mức (1) + bước 4 (1) = 3. Gửi tiếp request thường cho tới khi chạm giới hạn —
+    // request thường thứ (LIMIT - 3 + 1) = 28 phải là request VƯỢT giới hạn đầu tiên (bị 429). Nếu bước 3
+    // VẪN bị skip nhầm (lỗi CHƯA được vá) thì tổng suất thật chỉ là 2, và request thường bị chặn sẽ lệch
+    // thành thứ 29 thay vì 28 -> assertion dưới lộ đúng sai khác này. =====
+    const expectedBlockedAt = LIMIT - 3 + 1;
     let plainBlockedAt = null;
-    for (let i = 1; i <= 29; i++) {
-      const s = await post({}); // không applyBatchId -> luôn tính (skip=false)
+    for (let i = 1; i <= expectedBlockedAt + 1; i++) {
+      const s = await post({});
       if (s === 429) { plainBlockedAt = i; break; }
     }
-    check('Request THƯỜNG (không applyBatchId) vẫn bị CHẶN đúng khi tổng số suất thật chạm giới hạn 30/10 phút (giới hạn gốc KHÔNG bị vô hiệu hoá bởi cơ chế skip)',
-      plainBlockedAt === 29, { plainBlockedAt, note: '2 suất đã dùng ở bước 1+3, nên request thường thứ 29 là suất thứ 31 -> phải bị chặn' });
+    check(`Request THƯỜNG bị CHẶN đúng vị trí thứ ${expectedBlockedAt} (chứng minh lượt vượt hạn mức skip ở bước 3 ĐÃ được tính vào giới hạn, không bypass được)`,
+      plainBlockedAt === expectedBlockedAt, { plainBlockedAt, expectedBlockedAt });
 
     console.log(`\n${pass} passed, ${fail} failed`);
   } finally {

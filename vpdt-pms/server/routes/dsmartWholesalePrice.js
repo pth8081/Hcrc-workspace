@@ -105,7 +105,26 @@ function touchApplyBatchAccumulator(applyBatchId) {
 // log/thông báo dù dữ liệu CSPRICE của các lượt trước đã ghi đúng. KHÔNG làm gì nếu applyBatchId lạ
 // (chưa từng tích luỹ gì — VD lượt đầu tiên đã lỗi ngay, chưa có gì để chốt) hoặc trùng gọi (đã bị xoá
 // khỏi Map sau lần chốt trước, gọi lần 2 là no-op an toàn).
+//
+// applyBatchInFlightCount (review độc lập, cùng đợt — LỖI ĐÃ VÁ): bản đầu để flush CHỐT NGAY bất cứ lúc
+// nào accumulator có dữ liệu — nhưng Nginx ngắt kết nối phía TRÌNH DUYỆT không hề huỷ request đang chạy
+// phía SERVER (Node KHÔNG tự abort code đang xử lý chỉ vì client đã mất kết nối, trừ khi code tự kiểm tra
+// req.aborted) — đúng kịch bản gốc sinh ra tính năng này: 1 lượt CUỐI (isFinalBatch thật) có dòng thật vẫn
+// đang chạy DỞ DANG trên server (đang ghi CSPRICE/gọi API đối tác) trong khi CLIENT đã bỏ cuộc và gửi 1
+// lượt flush thay thế — nếu flush chốt NGAY LÚC ĐÓ (đọc accumulator CHƯA có dữ liệu của lượt đang chạy
+// dở), rồi lượt đang chạy dở đó sau đó MỚI xong và TỰ chốt tiếp (vì nó cũng mang isFinalBatch thật của
+// chính nó) -> gửi TRÙNG 2 lần log/email, mỗi lần chỉ có 1 phần dữ liệu — ĐÚNG LOẠI LỖI mà toàn bộ tính
+// năng gộp log/email này được tạo ra để fix, chỉ thu hẹp phạm vi (1 lượt 200 dòng) thay vì mất hẳn (toàn
+// bộ file). Đếm số lượt THẬT (có dòng, không phải flush) ĐANG XỬ LÝ cho mỗi applyBatchId — flush CHỈ được
+// chốt khi KHÔNG còn lượt nào đang chạy dở (count=0); nếu còn, flush im lặng bỏ qua (không log/email gì)
+// — lượt đang chạy dở đó, khi xong, sẽ TỰ thấy accumulator ĐÃ ĐỦ (gồm cả phần trước) và tự chốt đúng 1
+// lần duy nhất. Trường hợp cực hiếm "lượt đang chạy dở đó KHÔNG PHẢI lượt cuối thật" (client gửi flush
+// nhầm dù vẫn còn lượt khác sắp gửi tiếp) thì KHÔNG ai chốt ngay — chấp nhận được, TTL 30 phút
+// (APPLY_BATCH_ACCUMULATOR_TTL_MS) sẽ tự dọn, chỉ mất 1 dòng log/email của chuỗi đó, không mất dữ liệu
+// CSPRICE (đã ghi thật ngay mỗi lượt, không phụ thuộc gì vào accumulator này).
+const applyBatchInFlightCount = new Map();
 async function flushApplyBatchAccumulator(req, applyBatchId, sourceFileName, sourceAction) {
+  if (applyBatchInFlightCount.get(applyBatchId) > 0) return; // còn lượt THẬT đang xử lý dở -> để nó tự chốt, flush im lặng bỏ qua
   cleanupStaleApplyBatchAccumulators();
   const acc = applyBatchAccumulators.get(applyBatchId);
   if (!acc) return;
@@ -805,12 +824,23 @@ router.post('/apply', uploadRateLimiter, async (req, res) => {
     // (client dừng vòng lặp, không bao giờ gửi tới lượt cuối mang isFinalBatch thật) — nếu không có bước
     // này, phần ĐÃ GHI THÀNH CÔNG trước lượt lỗi sẽ MẤT TRẮNG log/email dù dữ liệu CSPRICE vẫn đúng.
     if (applyBatchId && isFinalBatch) {
-      await flushApplyBatchAccumulator(req, applyBatchId, sourceFileName, sourceAction);
+      // Khoá CÙNG key với khối gộp/chốt log-email ở nhánh có dòng thật bên dưới (xem chú thích đầy đủ tại
+      // withAppLock(`dsmartApplyBatch:...`) ở đó) — tránh đúng race: 1 lượt CUỐI có dòng thật chạy CHẬM
+      // (đang giữa chừng ghi CSPRICE) trùng lúc với 1 lượt flush rỗng của CÙNG applyBatchId -> cả 2 cùng
+      // đọc/đóng accumulator mà không biết tới nhau -> gửi TRÙNG log/email, mỗi cái chỉ có 1 phần dữ liệu.
+      await withAppLock(`dsmartApplyBatch:${applyBatchId}`, () => flushApplyBatchAccumulator(req, applyBatchId, sourceFileName, sourceAction));
       return res.json({ ok: true, results: [], successCount: 0, failCount: 0, scheduledCount: 0 });
     }
     return res.status(400).json({ error: 'Không có dòng nào để ghi' });
   }
   if (rows.length > 2000) return res.status(400).json({ error: 'Quá nhiều dòng trong 1 lượt ghi (tối đa 2000)' });
+
+  // Đánh dấu "đang xử lý" NGAY TỪ ĐÂY (trước khi ghi dòng nào) cho tới hết phần accumulate/chốt log-email
+  // phía dưới — xem applyBatchInFlightCount ở flushApplyBatchAccumulator() (đầu file) để biết LÝ DO: 1
+  // lượt flush (rows rỗng) tới GIỮA LÚC lượt này còn đang chạy dở KHÔNG được chốt log/email ngay, phải đợi
+  // lượt này thật sự xong. finally đảm bảo luôn giảm đếm dù throw lỗi ở đâu trong khối try bên dưới.
+  if (applyBatchId) applyBatchInFlightCount.set(applyBatchId, (applyBatchInFlightCount.get(applyBatchId) || 0) + 1);
+  try {
 
   // Trùng Mã Khách B2B + Mã sản phẩm TRONG CÙNG 1 LƯỢT GHI (12/2026, theo yêu cầu người dùng — xem chú
   // thích đầy đủ tại parseWholesalePriceFile()/lib/dsmartWholesalePriceFileParser.js) — CHẶN CỨNG lại ở
@@ -935,24 +965,42 @@ router.post('/apply', uploadRateLimiter, async (req, res) => {
   // log + gửi email ĐÚNG 1 LẦN khi isFinalBatch — giữ NGUYÊN "1 lần Ghi = 1 dòng log + 1 email" dù client
   // đã tự chia thành nhiều lượt gọi /apply nhỏ. KHÔNG có applyBatchId (REUSE/caller khác) -> isFinalBatch
   // luôn true -> log/email ngay lập tức, Y HỆT hành vi cũ, không đổi gì.
-  let logSuccessCount = successCount, logTotalRows = rows.length, logOverwriteCount = overwriteCount,
-    logScheduledCount = scheduledCount, notifyItems = appliedItems;
-  if (applyBatchId) {
-    const acc = touchApplyBatchAccumulator(applyBatchId);
-    acc.successCount += successCount; acc.totalRows += rows.length; acc.overwriteCount += overwriteCount;
-    acc.scheduledCount += scheduledCount; acc.appliedItems.push(...appliedItems);
-    logSuccessCount = acc.successCount; logTotalRows = acc.totalRows; logOverwriteCount = acc.overwriteCount;
-    logScheduledCount = acc.scheduledCount; notifyItems = acc.appliedItems;
-  }
-  if (isFinalBatch) {
-    logDsmartPrice(req, 'INSERT_DSMART_PRICE', sourceFileName || 'reuse', `Thêm giá bán buôn: ${logSuccessCount}/${logTotalRows} dòng thành công (${sourceAction})${logOverwriteCount ? `, trong đó ${logOverwriteCount} dòng GHI ĐÈ giá đã có` : ''}${logScheduledCount ? `, trong đó ${logScheduledCount} dòng ĐÃ LÊN LỊCH (chưa áp dụng ngay)` : ''}`);
-    // KHÔNG await (không chặn response trả về người dùng bằng thời gian gửi SMTP thật) — lỗi gửi mail tự
-    // log cảnh báo bên trong, không ảnh hưởng gì tới việc Áp Giá đã ghi CSPRICE thành công ở trên.
-    if (notifyItems.length) notifyDsmartPriceApplyBatch({ mode: 'MANUAL', actor: req.freshUser.username, items: notifyItems }).catch(() => {});
-    if (applyBatchId) applyBatchAccumulators.delete(applyBatchId);
-  }
+  //
+  // LỖI ĐÃ VÁ (review độc lập, cùng đợt) — ĐỌC/GHI applyBatchAccumulators ở đây TRƯỚC KHI vá KHÔNG được
+  // khoá gì — 1 lượt CUỐI (isFinalBatch thật) có dòng thật chạy CHẬM (còn đang ở vòng lặp ghi CSPRICE phía
+  // trên, nhường CPU qua lại event loop mỗi lần `await withAppLock(...)`) có thể trùng lúc với 1 lượt
+  // flush rỗng của CÙNG applyBatchId (client gửi khi 1 lượt giữa chừng khác lỗi) — cả 2 cùng đọc rồi xoá
+  // Map mà không biết tới nhau, gửi TRÙNG log/email (mỗi cái chỉ có 1 phần dữ liệu). Khoá theo
+  // `dsmartApplyBatch:${applyBatchId}` (CÙNG key với nhánh flush phía trên) bọc TRỌN đoạn
+  // accumulate+kiểm tra isFinalBatch+log/email+xoá Map — 2 lượt cùng applyBatchId giờ PHẢI xếp hàng qua
+  // đúng đoạn này, không còn chen được vào giữa nhau.
+  const finalizeApplyBatch = async () => {
+    let logSuccessCount = successCount, logTotalRows = rows.length, logOverwriteCount = overwriteCount,
+      logScheduledCount = scheduledCount, notifyItems = appliedItems;
+    if (applyBatchId) {
+      const acc = touchApplyBatchAccumulator(applyBatchId);
+      acc.successCount += successCount; acc.totalRows += rows.length; acc.overwriteCount += overwriteCount;
+      acc.scheduledCount += scheduledCount; acc.appliedItems.push(...appliedItems);
+      logSuccessCount = acc.successCount; logTotalRows = acc.totalRows; logOverwriteCount = acc.overwriteCount;
+      logScheduledCount = acc.scheduledCount; notifyItems = acc.appliedItems;
+    }
+    if (isFinalBatch) {
+      logDsmartPrice(req, 'INSERT_DSMART_PRICE', sourceFileName || 'reuse', `Thêm giá bán buôn: ${logSuccessCount}/${logTotalRows} dòng thành công (${sourceAction})${logOverwriteCount ? `, trong đó ${logOverwriteCount} dòng GHI ĐÈ giá đã có` : ''}${logScheduledCount ? `, trong đó ${logScheduledCount} dòng ĐÃ LÊN LỊCH (chưa áp dụng ngay)` : ''}`);
+      // KHÔNG await notify (không chặn response trả về người dùng bằng thời gian gửi SMTP thật) — lỗi
+      // gửi mail tự log cảnh báo bên trong, không ảnh hưởng gì tới việc Áp Giá đã ghi CSPRICE thành công.
+      if (notifyItems.length) notifyDsmartPriceApplyBatch({ mode: 'MANUAL', actor: req.freshUser.username, items: notifyItems }).catch(() => {});
+      if (applyBatchId) applyBatchAccumulators.delete(applyBatchId);
+    }
+  };
+  if (applyBatchId) await withAppLock(`dsmartApplyBatch:${applyBatchId}`, finalizeApplyBatch);
+  else await finalizeApplyBatch();
 
   res.json({ ok: true, results, successCount, failCount: results.length - successCount, scheduledCount });
+  } finally {
+    // Giảm đếm "đang xử lý" SAU KHI accumulate/chốt đã chạy xong (dù thành công hay lỗi) — 1 lượt flush
+    // kiểm tra đếm này SAU thời điểm giảm sẽ thấy ĐÚNG đóng góp của lượt này đã có trong accumulator.
+    if (applyBatchId) applyBatchInFlightCount.set(applyBatchId, Math.max(0, (applyBatchInFlightCount.get(applyBatchId) || 0) - 1));
+  }
 });
 
 // ===================== 2. Sửa (UPDATE đúng 1 dòng CHƯA xoá) =====================
