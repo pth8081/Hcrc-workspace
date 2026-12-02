@@ -1,8 +1,31 @@
 # Phiên bản hiện tại
 
-**31.88** (nguồn: `server/package.json`, field `version`, cũng là số hiển thị ở badge góc màn hình +
+**31.89** (nguồn: `server/package.json`, field `version`, cũng là số hiển thị ở badge góc màn hình +
 `/api/health`). Từ v2.0 trở đi đổi sang định dạng `MAJOR.MINOR` (không còn semver 3 phần kiểu
 `1.100.0`) — xem quy tắc đánh version trong `CLAUDE.md`.
+
+## v31.89 (2026-12): Giá Bán Buôn — vá thêm lỗi hiệu năng tương tự ở job nền "Lên Lịch Áp Giá"
+
+Theo câu hỏi người dùng sau đợt vá v31.88 ("Sao bạn ko vá luôn job nền nếu đặt lịch có bị ảnh hưởng
+không?") — kiểm tra lại `jobs/dsmartAutoApplyScheduledPrices.js` (chạy mỗi 10 phút, tự áp các dòng
+SCHEDULED đã tới Ngày Bắt Đầu) và xác nhận CÓ cùng khuôn lỗi hiệu năng, thực ra NẶNG hơn (2 điểm gọi
+`getAllForCollection()` trong vòng lặp, không phải 1 như `/apply`).
+
+- **Đánh giá rủi ro thật**: job chạy ngầm (cron, không qua HTTP) nên KHÔNG thể tạo ra đúng lỗi
+  "`<html>`...is not valid JSON" người dùng đã gặp. Nhưng RỦI RO THẬT KHÁC được xác nhận qua code: job
+  dùng CHUNG khoá `dsmartWholesalePrice:{custId}:{skuId}` (khoá cấp CSDL qua `sp_getapplock`, timeout
+  15s) với `POST /apply`/`PATCH /entries/:id`/`POST /entries/:id/delete`/`cancel-schedule` — nếu job
+  chạy chậm (quét nguyên bảng) đúng lúc giữ khoá cho 1 cặp Mã Khách B2B/Mã Sản Phẩm, thao tác tay của
+  người dùng cho ĐÚNG cặp đó có thể bị treo tới 15s rồi báo lỗi 409 "Hệ thống đang bận". Phạm vi hẹp hơn
+  lỗi `/apply` gốc (chỉ ảnh hưởng khi trùng đúng 1 cặp tại cùng thời điểm) nhưng là rủi ro thật, không
+  phải suy diễn.
+- **Sửa**: đổi cả 3 điểm gọi `getAllForCollection()` (snapshot ban đầu lọc Status=SCHEDULED, đọc lại
+  "fresh" chống race trong khoá, nhánh dọn entry ghi đè) sang `queryDedicatedRecords()` lọc đúng ở SQL
+  (CustId+SkuId+Status, đã có index sẵn) — cùng mẫu đã áp dụng cho `/apply`.
+- Test: cập nhật 1 test race-condition cho khớp điểm chặn mới (đã xác nhận KHÔNG vô nghĩa — tắt bản vá
+  thì test fail đúng kiểu). Chạy lại 266 test liên quan Giá Bán Buôn, không regression. Agent review độc
+  lập xác nhận đúng cấu trúc vòng lặp/khoá, không phát hiện lỗi.
+- Deploy: chỉ cần copy code + `pm2 restart`, không có thay đổi schema.sql, không biến môi trường mới.
 
 ## v31.88 (2026-12): Giá Bán Buôn — vá lỗi hiệu năng NGHIÊM TRỌNG ở /apply (tải nguyên bảng mỗi dòng ghi đè)
 
