@@ -1,8 +1,36 @@
 # Phiên bản hiện tại
 
-**31.90** (nguồn: `server/package.json`, field `version`, cũng là số hiển thị ở badge góc màn hình +
+**31.91** (nguồn: `server/package.json`, field `version`, cũng là số hiển thị ở badge góc màn hình +
 `/api/health`). Từ v2.0 trở đi đổi sang định dạng `MAJOR.MINOR` (không còn semver 3 phần kiểu
 `1.100.0`) — xem quy tắc đánh version trong `CLAUDE.md`.
+
+## v31.91 (2026-12): Hồ Sơ Nhân Sự — fallback Phòng Ban/Chức Danh về hrProcesses khi tự gán Chức Vụ thất bại âm thầm
+
+Người dùng báo: ấn "🔄 Đồng Bộ Hồ Sơ Nháp" nhưng chức danh/tên nhân viên vẫn chưa hiện cho 1 số
+dòng ở "🕐 Hồ Sơ Onboarding" (VD "Đỗ Thị Duyên" hiện trống hẳn cột Phòng Ban/Chức Danh, dù dòng
+khác bên cạnh hiện đúng).
+
+- **Nguyên nhân**: `hrpfIdentitySnapshot()` (`module-hrprofile.js`, dùng chung cho mọi màn hiện
+  Phòng Ban/Chức Danh của hồ sơ) — nhánh "hồ sơ ĐÃ liên kết tài khoản" (luôn đúng với mọi hồ sơ
+  "✅ Đã nhận việc") chỉ fallback Phòng Ban qua `u.dept` (tài khoản), KHÔNG fallback Chức Danh đi
+  đâu cả. Nếu tự gán Chức Vụ CHÍNH THỨC lúc tạo Onboarding (`autoAssignOnboardingPosition()`) thất
+  bại ÂM THẦM — không tìm được vị trí nào khớp đúng Phòng Ban/Chức Danh đã nhập trong Cơ Cấu Tổ
+  Chức, không kèm cảnh báo nào — thì `profile.dept`/`profile.jobTitle` ở lại trống VĨNH VIỄN, dù
+  quy trình Onboarding gốc (`hrProcesses.employeeDept`/`employeeJobTitle`, nhập tay lúc tạo) vẫn
+  còn đủ dữ liệu.
+- **Sửa**: fallback CẢ 2 nhánh của `hrpfIdentitySnapshot()` xuống cùng nguồn
+  `hrProcesses.employeeDept`/`employeeJobTitle` — khớp đúng nhánh "chưa liên kết tài khoản" vốn đã
+  làm đúng việc này từ trước (không phải field có mục đích khác như `u.jobTitle` đã từng bị gỡ ở
+  bản vá 11/2026 — dữ liệu Onboarding đã được validate khớp đúng 1 vị trí Cơ Cấu Tổ Chức lúc nhập).
+- **Phạm vi**: chỉ sửa hiển thị ở các màn dùng `hrpfIdentitySnapshot()` (Hồ Sơ Onboarding, Quản Lý
+  Hồ Sơ, Chi Tiết hồ sơ). Agent review độc lập xác nhận CÒN gap tương tự ở 1 số báo cáo/Excel/màn
+  Hợp Đồng Lao Động đọc thẳng `profile.dept`/`profile.jobTitle` không qua hàm này — chưa xử lý đợt
+  này, cần người dùng xác nhận hướng xử lý (copy dữ liệu thẳng vào profile lúc Xác Nhận, hay thêm
+  fallback riêng ở từng báo cáo) trước khi làm tiếp.
+- Test: thêm kịch bản mới vào `test-hr-profile-identity-jobtitle-source.js` (7/7 pass), không
+  regression trên `test-hr-lifecycle.js` (53/53), `test-hr-profile.js` (33/33),
+  `test-hr-onboarding-queue-export.js`.
+- Deploy: chỉ cần copy code + `pm2 restart`, không có thay đổi schema.sql, không biến môi trường mới.
 
 ## v31.90 (2026-12): Giá Bán Buôn — vá nguyên nhân THẬT của lỗi TÁI DIỄN sau v31.88/89 (fan-out tuần tự xuống từng siêu thị)
 
