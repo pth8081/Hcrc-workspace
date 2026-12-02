@@ -1886,25 +1886,33 @@ router.get('/', async (req, res) => {
     // Vận Hành ở trên: mặc định mỗi siêu thị chỉ xem đúng dept mình, shelfReportView {all,depts[]}
     // (12/2026) xem theo danh sách siêu thị được gán (nhiều Quản lý vùng độc lập).
     // LỖI NGHIÊM TRỌNG ĐÃ VÁ (12/2026, người dùng báo trực tiếp — "vài siêu thị báo đã ghi nhận lên
-    // kệ nhưng admin không thấy" + lỗi "Mã quầy kệ đã tồn tại" dù danh sách hiện rỗng): 3 collection
-    // này đã "tốt nghiệp" bảng riêng dbo.ShelfLocations/ShelfRecords/ShelfStockThresholds (BƯỚC 8,
-    // DEDICATED_TABLES ở lib/recordStore.js) nhưng CHƯA được thêm vào migratedList/MIGRATED_COLLECTIONS
-    // ở trên — nên trước đây `data.shelfLocations`/`shelfRecords`/`shelfStockThresholds` ở đây vẫn là
-    // NGUYÊN giá trị cũ lấy từ `cachedAppData` (đóng băng ĐÚNG lúc "tốt nghiệp" bảng, KHÔNG BAO GIỜ cập
-    // nhật nữa) thay vì đọc bảng thật — mọi Ghi Nhận/Quầy Kệ/Ngưỡng Tồn tạo/sửa SAU thời điểm đó không
-    // bao giờ hiện trên màn hình ở BẤT KỲ phiên tải trang nào (dù vẫn ghi đúng vào CSDL thật qua
-    // createForCollection/withLockedRecordForCollection — nên dup-check lúc Tạo Mới vẫn phát hiện đúng
-    // trùng mã dù danh sách hiển thị trống, đúng y hệt triệu chứng người dùng báo). Đọc lại ĐÚNG bảng
-    // thật ở đây (cùng cơ chế getAllForCollectionCached() dùng cho migratedList phía trên), ghi đè hẳn
-    // snapshot cũ TRƯỚC khi lọc quyền xem.
-    const [freshShelfLocations, freshShelfRecords, freshShelfStockThresholds] = await Promise.all([
+    // kệ nhưng admin không thấy" + lỗi "Mã quầy kệ đã tồn tại" dù danh sách hiện rỗng): shelfLocations/
+    // shelfRecords đã "tốt nghiệp" bảng riêng dbo.ShelfLocations/ShelfRecords (BƯỚC 8, DEDICATED_TABLES ở
+    // lib/recordStore.js) nhưng CHƯA được thêm vào migratedList/MIGRATED_COLLECTIONS ở trên — nên trước
+    // đây `data.shelfLocations`/`shelfRecords` ở đây vẫn là NGUYÊN giá trị cũ lấy từ `cachedAppData`
+    // (đóng băng ĐÚNG lúc "tốt nghiệp" bảng, KHÔNG BAO GIỜ cập nhật nữa) thay vì đọc bảng thật — mọi Ghi
+    // Nhận/Quầy Kệ tạo/sửa SAU thời điểm đó không bao giờ hiện trên màn hình ở BẤT KỲ phiên tải trang
+    // nào (dù vẫn ghi đúng vào CSDL thật qua createForCollection/withLockedRecordForCollection — nên
+    // dup-check lúc Tạo Mới vẫn phát hiện đúng trùng mã dù danh sách hiển thị trống, đúng y hệt triệu
+    // chứng người dùng báo). Đọc lại ĐÚNG bảng thật ở đây (cùng cơ chế getAllForCollectionCached() dùng
+    // cho migratedList phía trên), ghi đè hẳn snapshot cũ TRƯỚC khi lọc quyền xem.
+    // shelfStockThresholds CỐ Ý KHÔNG nằm trong đợt vá này (khác 2 key ngay trên) — collection này CHƯA
+    // từng "tốt nghiệp" bảng riêng (KHÔNG có trong DEDICATED_TABLES/sql/schema.sql, vẫn là 1 key AppData
+    // thường qua withLockedAppDataValue, xem routes/shelfStock.js) nên `data.shelfStockThresholds` ở
+    // dưới (từ cachedAppData) vốn LUÔN mới nhất sẵn (lib/appData.js tự kiểm SELECT MAX(UpdatedAt) mỗi lần
+    // gọi) — KHÔNG có lỗi đóng băng nào ở đây. LỖI ĐÃ VÁ (phát hiện qua agent review độc lập, trước khi
+    // merge): bản vá lần đầu lỡ gộp CẢ shelfStockThresholds vào getAllForCollectionCached() như 2 key
+    // trên — vì key này KHÔNG có trong DEDICATED_TABLES, hàm đó rơi về đọc AppData qua
+    // collectionCache 3 giây (lib/recordStore.js) mà writes KHÔNG hề invalidate (chỉ appData.js tự biết
+    // invalidate cache CỦA RIÊNG NÓ) — vô tình TẠO MỚI 1 cửa sổ trễ ~3 giây trước đó không hề có. Giữ
+    // nguyên đọc thẳng data.shelfStockThresholds (đã luôn mới), chỉ lọc quyền xem như cũ.
+    const [freshShelfLocations, freshShelfRecords] = await Promise.all([
       getAllForCollectionCached('shelfLocations'),
-      getAllForCollectionCached('shelfRecords'),
-      getAllForCollectionCached('shelfStockThresholds')
+      getAllForCollectionCached('shelfRecords')
     ]);
     data.shelfLocations = filterShelfLocationsForUser(freshShelfLocations, req.freshUser);
     data.shelfRecords = filterShelfRecordsForUser(freshShelfRecords, req.freshUser);
-    data.shelfStockThresholds = filterShelfStockThresholdsForUser(freshShelfStockThresholds, req.freshUser);
+    data.shelfStockThresholds = filterShelfStockThresholdsForUser(data.shelfStockThresholds, req.freshUser);
     // stocktakeSessions (📋 Kiểm Kê Tab 1, Phase 1 MVP 11/2026) — PHÁT HIỆN lúc code Tab 1: collection
     // KHÔNG nằm trong danh sách chặn hẳn ở trên (chỉ employeeProfiles/.../payrollPeriods), nên nếu không
     // lọc ở đây sẽ lộ kỳ kiểm kê của MỌI siêu thị cho MỌI tài khoản qua GET /api/data chung — xem

@@ -4,19 +4,29 @@
 // (12/2026): "Điểm 275 Nguyễn Trãi có ghi nhận quầy kệ mà tôi ko nhìn thấy, chỉ thấy đúng 3 ST" + lỗi
 // "Mã quầy kệ '01' đã tồn tại" khi tạo mới dù danh sách hiện đang rỗng.
 //
-// Nguyên nhân: shelfLocations/shelfRecords/shelfStockThresholds (Kiểm Soát Hàng Hóa) VÀ stocktakeSessions/
-// stocktakeCounts/stocktakeUserAccess/stocktakeShelfConfirmations/stocktakeShelfKiemSoatConfirmations/
-// stocktakeShelfGomMaConfirmations/kiemKeShelfLocations (Kiểm Kê) đều đã "tốt nghiệp" bảng riêng
-// (DEDICATED_TABLES, lib/recordStore.js) nhưng CHƯA được thêm vào MIGRATED_COLLECTIONS — route GET
-// /api/data (routes/data.js) vẫn đọc `data.<key>` NGUYÊN VĂN từ cachedAppData (snapshot CŨ đóng băng
-// đúng lúc "tốt nghiệp" bảng, không bao giờ cập nhật nữa) thay vì đọc bảng thật qua
+// Nguyên nhân: shelfLocations/shelfRecords (Kiểm Soát Hàng Hóa) VÀ stocktakeSessions/stocktakeCounts/
+// stocktakeUserAccess/stocktakeShelfConfirmations/stocktakeShelfKiemSoatConfirmations/
+// stocktakeShelfGomMaConfirmations/kiemKeShelfLocations (Kiểm Kê) — 9 collection — đều đã "tốt nghiệp"
+// bảng riêng (DEDICATED_TABLES, lib/recordStore.js) nhưng CHƯA được thêm vào MIGRATED_COLLECTIONS —
+// route GET /api/data (routes/data.js) vẫn đọc `data.<key>` NGUYÊN VĂN từ cachedAppData (snapshot CŨ
+// đóng băng đúng lúc "tốt nghiệp" bảng, không bao giờ cập nhật nữa) thay vì đọc bảng thật qua
 // getAllForCollectionCached() — mọi Ghi Nhận/Quầy Kệ tạo/sửa SAU thời điểm đó không bao giờ hiện trên
 // màn hình ở bất kỳ phiên tải trang nào, dù vẫn ghi đúng vào CSDL thật (nên dup-check lúc Tạo Mới vẫn
 // phát hiện đúng trùng mã dù danh sách hiển thị trống — đúng y hệt triệu chứng người dùng báo).
 //
+// shelfStockThresholds CỐ Ý KHÔNG nằm trong danh sách 9 collection trên (LỖI ĐÃ VÁ, phát hiện qua agent
+// review độc lập TRƯỚC khi merge, bản vá lần đầu lỡ gộp nhầm key này vào) — key này CHƯA từng "tốt
+// nghiệp" bảng riêng (không có trong DEDICATED_TABLES/schema.sql, vẫn là 1 key AppData thường), nên
+// `data.shelfStockThresholds` đọc thẳng từ cachedAppData VỐN LUÔN MỚI SẴN (lib/appData.js tự kiểm
+// SELECT MAX(UpdatedAt) mỗi lần gọi) — không hề có lỗi đóng băng. Gộp nhầm key này vào
+// getAllForCollectionCached() (rơi về đọc qua collectionCache 3 giây của lib/recordStore.js, writes
+// KHÔNG invalidate cache đó) sẽ TẠO MỚI 1 cửa sổ trễ ~3 giây trước đó không hề có — test này cũng canh
+// gác luôn để không lặp lại nhầm lẫn đó.
+//
 // Test này mô phỏng ĐÚNG kiến trúc 2 tầng lưu trữ thật: APP_DATA (đứng thế cachedAppData/dbo.AppData,
-// giữ snapshot CŨ) tách biệt hẳn với mock getAllForCollectionCached() (đứng thế bảng DEDICATED_TABLES
-// thật, giữ dữ liệu MỚI) — khớp đúng khuôn test-budget-lines-dept-scope.js/test-car-regs-scope.js.
+// giữ snapshot CŨ cho 9 key đã tốt nghiệp + giá trị LUÔN MỚI cho riêng shelfStockThresholds) tách biệt
+// hẳn với mock getAllForCollectionCached() (đứng thế bảng DEDICATED_TABLES thật, giữ dữ liệu MỚI cho 9
+// key) — khớp đúng khuôn test-budget-lines-dept-scope.js/test-car-regs-scope.js.
 //
 // Chạy: node server/tests/test-shelf-data-route-staleness-fix.js
 'use strict';
@@ -42,8 +52,9 @@ const STALE_SHELF_LOCATIONS = [{ id: 'STALE-1', dept: 'Siêu thị cũ', code: '
 const FRESH_SHELF_LOCATIONS = [{ id: 'FRESH-1', dept: 'Siêu thị số 275 Nguyễn Trãi', code: '01' }];
 const STALE_SHELF_RECORDS = [{ id: 'STALE-2', dept: 'Siêu thị cũ', maHang: 'OLD' }];
 const FRESH_SHELF_RECORDS = [{ id: 'FRESH-2', dept: 'Siêu thị số 275 Nguyễn Trãi', maHang: 'NEW' }];
-const STALE_SHELF_THRESHOLDS = [{ id: 'STALE-3', dept: 'Siêu thị cũ' }];
-const FRESH_SHELF_THRESHOLDS = [{ id: 'FRESH-3', dept: 'Siêu thị số 275 Nguyễn Trãi' }];
+// shelfStockThresholds: KHÔNG có bản "stale/fresh" tách biệt — collection này KHÔNG thuộc phạm vi bản
+// vá (xem giải thích ở đầu file), chỉ có ĐÚNG 1 giá trị đi thẳng từ APP_DATA (luôn mới sẵn trong thật).
+const CURRENT_SHELF_THRESHOLDS = [{ id: 'CURRENT-3', dept: 'Siêu thị số 275 Nguyễn Trãi' }];
 const STALE_STOCKTAKE_SESSIONS = [{ id: 'STALE-4', dept: 'Siêu thị cũ' }];
 const FRESH_STOCKTAKE_SESSIONS = [{ id: 'FRESH-4', dept: 'Siêu thị số 275 Nguyễn Trãi' }];
 const STALE_STOCKTAKE_COUNTS = [{ id: 'STALE-5', dept: 'Siêu thị cũ' }];
@@ -62,7 +73,6 @@ const FRESH_KIEMKE_SHELF_LOCATIONS = [{ id: 'FRESH-10', dept: 'Siêu thị số 
 const FRESH_BY_COLLECTION = {
   shelfLocations: FRESH_SHELF_LOCATIONS,
   shelfRecords: FRESH_SHELF_RECORDS,
-  shelfStockThresholds: FRESH_SHELF_THRESHOLDS,
   stocktakeSessions: FRESH_STOCKTAKE_SESSIONS,
   stocktakeCounts: FRESH_STOCKTAKE_COUNTS,
   stocktakeUserAccess: FRESH_STOCKTAKE_USER_ACCESS,
@@ -72,14 +82,16 @@ const FRESH_BY_COLLECTION = {
   kiemKeShelfLocations: FRESH_KIEMKE_SHELF_LOCATIONS
 };
 
-// APP_DATA đứng thế cachedAppData.data (dbo.AppData thật) — CỐ Ý giữ nguyên bản STALE cho cả 10 key,
-// mô phỏng CHÍNH XÁC tình huống sản xuất: dữ liệu "tốt nghiệp" bảng riêng rồi nhưng AppData cũ không
-// bao giờ bị xoá/đồng bộ lại.
+// APP_DATA đứng thế cachedAppData.data (dbo.AppData thật) — CỐ Ý giữ nguyên bản STALE cho 9 key đã
+// "tốt nghiệp" bảng riêng, mô phỏng CHÍNH XÁC tình huống sản xuất: dữ liệu tốt nghiệp bảng riêng rồi
+// nhưng AppData cũ không bao giờ bị xoá/đồng bộ lại. shelfStockThresholds KHÔNG có bản stale/fresh
+// riêng (xem giải thích đầu file) — chỉ 1 giá trị CURRENT_SHELF_THRESHOLDS, đứng thế đúng thực tế là
+// giá trị AppData này vốn luôn mới, không có khái niệm "cũ" ở đây.
 const APP_DATA = {
   users: USERS,
   shelfLocations: STALE_SHELF_LOCATIONS,
   shelfRecords: STALE_SHELF_RECORDS,
-  shelfStockThresholds: STALE_SHELF_THRESHOLDS,
+  shelfStockThresholds: CURRENT_SHELF_THRESHOLDS,
   stocktakeSessions: STALE_STOCKTAKE_SESSIONS,
   stocktakeCounts: STALE_STOCKTAKE_COUNTS,
   stocktakeUserAccess: STALE_STOCKTAKE_USER_ACCESS,
@@ -164,7 +176,6 @@ async function main() {
     const checks = [
       ['shelfLocations', FRESH_SHELF_LOCATIONS, STALE_SHELF_LOCATIONS],
       ['shelfRecords', FRESH_SHELF_RECORDS, STALE_SHELF_RECORDS],
-      ['shelfStockThresholds', FRESH_SHELF_THRESHOLDS, STALE_SHELF_THRESHOLDS],
       ['stocktakeSessions', FRESH_STOCKTAKE_SESSIONS, STALE_STOCKTAKE_SESSIONS],
       ['stocktakeCounts', FRESH_STOCKTAKE_COUNTS, STALE_STOCKTAKE_COUNTS],
       ['stocktakeUserAccess', FRESH_STOCKTAKE_USER_ACCESS, STALE_STOCKTAKE_USER_ACCESS],
@@ -182,10 +193,19 @@ async function main() {
       });
     }
 
-    await run.run('getAllForCollectionCached() ĐÃ được gọi cho cả 10 collection (xác nhận route đọc bảng thật, không bỏ sót key nào)', async () => {
+    await run.run('getAllForCollectionCached() ĐÃ được gọi cho cả 9 collection (xác nhận route đọc bảng thật, không bỏ sót key nào)', async () => {
       for (const [key] of checks) {
         assert(getAllForCollectionCachedCalls.includes(key), `phải gọi getAllForCollectionCached('${key}')`);
       }
+    });
+
+    // shelfStockThresholds: CỐ Ý KHÔNG thuộc bản vá — vẫn phải đọc thẳng từ APP_DATA (đứng thế
+    // cachedAppData, vốn luôn mới sẵn), và PHẢI KHÔNG đi qua getAllForCollectionCached() (canh gác đúng
+    // lỗi agent review độc lập phát hiện: gộp nhầm key này vào sẽ tạo ra cửa sổ trễ ~3s không hề có).
+    await run.run('GET /api/data: data.shelfStockThresholds đọc THẲNG từ AppData (không qua getAllForCollectionCached — tránh tạo mới cửa sổ trễ 3s)', async () => {
+      const ids = (body.shelfStockThresholds || []).map(r => r.id).sort();
+      assertEqual(ids.join(','), CURRENT_SHELF_THRESHOLDS.map(r => r.id).sort().join(','), 'data.shelfStockThresholds phải khớp đúng giá trị AppData (đã luôn mới sẵn)');
+      assert(!getAllForCollectionCachedCalls.includes('shelfStockThresholds'), 'KHÔNG được gọi getAllForCollectionCached(\'shelfStockThresholds\') — key này chưa "tốt nghiệp" bảng riêng, đọc qua đó sẽ dính cache 3s không được invalidate khi ghi');
     });
   } finally {
     server.close();
