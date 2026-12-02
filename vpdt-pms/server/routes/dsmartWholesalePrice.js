@@ -828,8 +828,18 @@ router.post('/apply', uploadRateLimiter, async (req, res) => {
       // withAppLock(`dsmartApplyBatch:...`) ở đó) — tránh đúng race: 1 lượt CUỐI có dòng thật chạy CHẬM
       // (đang giữa chừng ghi CSPRICE) trùng lúc với 1 lượt flush rỗng của CÙNG applyBatchId -> cả 2 cùng
       // đọc/đóng accumulator mà không biết tới nhau -> gửi TRÙNG log/email, mỗi cái chỉ có 1 phần dữ liệu.
-      await withAppLock(`dsmartApplyBatch:${applyBatchId}`, () => flushApplyBatchAccumulator(req, applyBatchId, sourceFileName, sourceAction));
-      return res.json({ ok: true, results: [], successCount: 0, failCount: 0, scheduledCount: 0 });
+      // LỖI ĐÃ VÁ (review độc lập, cùng đợt — MỨC NGHIÊM TRỌNG): withAppLock() THẬT SỰ CÓ THỂ throw (hết
+      // hạn chờ khoá sp_getapplock sau 15s, hoặc lỗi SQL Server transient) — TRƯỚC KHI vá, lời gọi này
+      // KHÔNG nằm trong try/catch nào -> Promise bị reject lọt thẳng thành unhandledRejection (Express 4
+      // KHÔNG tự bắt async handler reject, xem server.js) -> lib/errorLogCapture.js tự exit(1) tiến trình
+      // -> CRASH TOÀN BỘ SERVER (mọi người dùng, mọi module), không chỉ fail đúng 1 request này. Bọc
+      // try/catch, trả lỗi an toàn qua sendCatchError() như MỌI route khác trong file này.
+      try {
+        await withAppLock(`dsmartApplyBatch:${applyBatchId}`, () => flushApplyBatchAccumulator(req, applyBatchId, sourceFileName, sourceAction));
+        return res.json({ ok: true, results: [], successCount: 0, failCount: 0, scheduledCount: 0 });
+      } catch (err) {
+        return sendCatchError(res, err, 'POST /api/dsmart-price/apply (flush applyBatchId)');
+      }
     }
     return res.status(400).json({ error: 'Không có dòng nào để ghi' });
   }
@@ -996,10 +1006,27 @@ router.post('/apply', uploadRateLimiter, async (req, res) => {
   else await finalizeApplyBatch();
 
   res.json({ ok: true, results, successCount, failCount: results.length - successCount, scheduledCount });
+  } catch (err) {
+    // LỖI ĐÃ VÁ (review độc lập, cùng đợt — MỨC NGHIÊM TRỌNG): toàn bộ khối try này (gồm cả
+    // withAppLock(`dsmartApplyBatch:...`, finalizeApplyBatch) có thể throw — TRƯỚC KHI vá, khối try chỉ có
+    // `finally` (giảm đếm), KHÔNG có `catch` nào -> lỗi lọt thành unhandledRejection -> CRASH TOÀN BỘ
+    // SERVER (xem chú thích đầy đủ tại nhánh flush phía trên, cùng nguyên nhân/hậu quả y hệt). Bọc
+    // sendCatchError() đúng khuôn mọi route khác trong file — finally bên dưới VẪN chạy để giảm đếm dù
+    // nhánh catch này có chạy hay không (thứ tự catch rồi finally là ngữ nghĩa chuẩn try/catch/finally).
+    sendCatchError(res, err, 'POST /api/dsmart-price/apply');
   } finally {
     // Giảm đếm "đang xử lý" SAU KHI accumulate/chốt đã chạy xong (dù thành công hay lỗi) — 1 lượt flush
     // kiểm tra đếm này SAU thời điểm giảm sẽ thấy ĐÚNG đóng góp của lượt này đã có trong accumulator.
-    if (applyBatchId) applyBatchInFlightCount.set(applyBatchId, Math.max(0, (applyBatchInFlightCount.get(applyBatchId) || 0) - 1));
+    // LỖI ĐÃ VÁ (review độc lập, cùng đợt — rò rỉ bộ nhớ nhẹ): TRƯỚC KHI vá chỉ `.set(id, 0)` chứ KHÔNG
+    // BAO GIỜ `.delete(id)` — mỗi applyBatchId (sinh MỚI cho MỖI lần "Ghi") để lại đúng 1 entry tồn VĨNH
+    // VIỄN trong Map tới khi restart server. Xoá hẳn key khi đếm về 0 (khớp đúng khuôn 2 Map TTL khác
+    // trong cùng file/lib/uploadRateLimiter.js — chỉ khác là Map này tự dọn NGAY khi về 0, không cần đợi
+    // TTL, vì "đang xử lý xong" là tín hiệu dọn chính xác hơn hẳn 1 mốc thời gian cố định).
+    if (applyBatchId) {
+      const next = (applyBatchInFlightCount.get(applyBatchId) || 0) - 1;
+      if (next > 0) applyBatchInFlightCount.set(applyBatchId, next);
+      else applyBatchInFlightCount.delete(applyBatchId);
+    }
   }
 });
 

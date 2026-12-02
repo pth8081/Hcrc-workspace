@@ -38,6 +38,12 @@ class FakeHttpError extends Error { constructor(status, message) { super(message
 // hàng tuần tự (lượt sau đợi lượt trước release xong mới được vào), không có cửa sổ nào cho race. =====
 const APP_LOCK_CALLS = [];
 const _lockTailByKey = new Map();
+// THROW_ON_LOCK_KEY (LỖI ĐÃ VÁ, review độc lập phát hiện MỨC NGHIÊM TRỌNG — cùng đợt) — mô phỏng
+// sp_getapplock THẬT SỰ throw (hết hạn chờ khoá 15s, hoặc lỗi SQL Server transient) khi giành key khớp
+// chuỗi này, để xác nhận route KHÔNG để lọt lỗi thành unhandledRejection (trước khi vá, 2 lời gọi
+// withAppLock(`dsmartApplyBatch:...`) KHÔNG nằm trong try/catch nào -> crash toàn bộ server, xem
+// routes/dsmartWholesalePrice.js).
+let THROW_ON_LOCK_KEY = null;
 async function queuedWithAppLock(lockKeyOrKeys, fn) {
   APP_LOCK_CALLS.push(lockKeyOrKeys);
   const keys = Array.isArray(lockKeyOrKeys) ? [...new Set(lockKeyOrKeys)].sort() : [lockKeyOrKeys];
@@ -46,7 +52,10 @@ async function queuedWithAppLock(lockKeyOrKeys, fn) {
   const myTail = new Promise((r) => { release = r; });
   keys.forEach((k) => _lockTailByKey.set(k, myTail));
   await waitFor;
-  try { return await fn(); } finally { release(); }
+  try {
+    if (THROW_ON_LOCK_KEY && keys.includes(THROW_ON_LOCK_KEY)) throw new FakeHttpError(409, 'Hệ thống đang bận xử lý một yêu cầu trùng (giả lập sp_getapplock hết hạn)');
+    return await fn();
+  } finally { release(); }
 }
 
 // ===== Dữ liệu giả lập tối giản (CSPRICE/ENTRIES trong bộ nhớ) =====
@@ -126,6 +135,15 @@ const app = express();
 app.use(express.json());
 app.use('/', dsmartRouter);
 
+// LỖI ĐÃ VÁ (review độc lập, cùng đợt — MỨC NGHIÊM TRỌNG): withAppLock(`dsmartApplyBatch:...`) CÓ THỂ
+// throw thật (hết hạn chờ khoá sp_getapplock, lỗi SQL Server transient) — TRƯỚC KHI vá, 2 lời gọi
+// (nhánh flush + nhánh finalize) KHÔNG nằm trong try/catch nào, lọt thành unhandledRejection — Node THẬT
+// (lib/errorLogCapture.js) sẽ exit(1) ngay khi bắt được sự kiện này, nghĩa là bug đó đồng nghĩa với CRASH
+// TOÀN BỘ TIẾN TRÌNH. Bắt sự kiện này ở ĐÚNG tầng Node thật (không mock) — nếu code đã vá đúng (bọc
+// try/catch, trả lỗi qua sendCatchError thay vì để throw lọt ra ngoài), sự kiện này KHÔNG BAO GIỜ nổ.
+let unhandledRejectionFired = null;
+process.on('unhandledRejection', (err) => { unhandledRejectionFired = err; });
+
 async function main() {
   const server = app.listen(0);
   await new Promise((r) => server.once('listening', r));
@@ -182,6 +200,37 @@ async function main() {
       CSPRICE.some((r) => r.CUST_ID === 'RACE_FAST') && CSPRICE.some((r) => r.CUST_ID === 'RACE_SLOW'), CSPRICE);
     check('2 lượt CÙNG applyBatchId (flush + final) có giành khoá ĐÚNG key dsmartApplyBatch:RACE-BATCH',
       APP_LOCK_CALLS.filter((k) => k === 'dsmartApplyBatch:RACE-BATCH').length >= 2, APP_LOCK_CALLS);
+
+    // ===== LỖI ĐÃ VÁ (review độc lập, cùng đợt — MỨC NGHIÊM TRỌNG): withAppLock(`dsmartApplyBatch:...`)
+    // throw (giả lập sp_getapplock hết hạn/lỗi SQL transient) ở NHÁNH FLUSH — xác nhận route trả lỗi JSON
+    // an toàn (KHÔNG hang, KHÔNG unhandledRejection/crash). =====
+    {
+      THROW_ON_LOCK_KEY = 'dsmartApplyBatch:THROW-FLUSH';
+      // Cần ÍT NHẤT 1 lượt trước đó để accumulator có gì (không thì flush tự no-op SỚM hơn, không chạm
+      // tới withAppLock của nhánh flush) — gửi 1 lượt chưa-final trước.
+      await apiPost('/apply', { rows: [{ custId: 'THROWF1', skuId: 'SKTF1', price: 1, frDate: '2026-01-01', toDate: '2026-12-31' }], applyBatchId: 'THROW-FLUSH', isFinalBatch: false });
+      const throwFlushRes = await apiPost('/apply', { rows: [], applyBatchId: 'THROW-FLUSH', isFinalBatch: true });
+      check('withAppLock throw ở NHÁNH FLUSH -> route trả lỗi JSON an toàn (status lỗi, có field "error"), KHÔNG hang/crash',
+        throwFlushRes.status >= 400 && typeof throwFlushRes.body?.error === 'string', throwFlushRes);
+      THROW_ON_LOCK_KEY = null;
+    }
+
+    // ===== LỖI ĐÃ VÁ (review độc lập, cùng đợt — MỨC NGHIÊM TRỌNG): withAppLock(`dsmartApplyBatch:...`)
+    // throw ở NHÁNH FINALIZE (có dòng thật, isFinalBatch=true) — xác nhận tương tự. =====
+    {
+      THROW_ON_LOCK_KEY = 'dsmartApplyBatch:THROW-FINAL';
+      const throwFinalRes = await apiPost('/apply', { rows: [{ custId: 'THROWFIN1', skuId: 'SKTFN1', price: 1, frDate: '2026-01-01', toDate: '2026-12-31' }], applyBatchId: 'THROW-FINAL', isFinalBatch: true });
+      check('withAppLock throw ở NHÁNH FINALIZE -> route trả lỗi JSON an toàn, KHÔNG hang/crash',
+        throwFinalRes.status >= 400 && typeof throwFinalRes.body?.error === 'string', throwFinalRes);
+      THROW_ON_LOCK_KEY = null;
+    }
+
+    // Khẳng định CUỐI CÙNG, quan trọng nhất: server THẬT (không mock process.on) vẫn SỐNG, không hề có
+    // unhandledRejection nào nổ ra trong suốt 2 kịch bản throw ở trên — đây chính là bug CONFIRMED mức
+    // nghiêm trọng nhất mà review độc lập phát hiện (trước khi vá, cả 2 kịch bản trên sẽ làm nổ sự kiện
+    // này và tiến trình thật sẽ tự exit(1)).
+    check('KHÔNG có unhandledRejection nào nổ ra trong suốt 2 kịch bản withAppLock throw ở trên (tiến trình thật sẽ KHÔNG bị exit(1)/crash)',
+      unhandledRejectionFired === null, unhandledRejectionFired && (unhandledRejectionFired.message || String(unhandledRejectionFired)));
 
     console.log(`\n${pass} passed, ${fail} failed`);
   } finally {
