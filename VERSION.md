@@ -1,8 +1,35 @@
 # Phiên bản hiện tại
 
-**31.89** (nguồn: `server/package.json`, field `version`, cũng là số hiển thị ở badge góc màn hình +
+**31.90** (nguồn: `server/package.json`, field `version`, cũng là số hiển thị ở badge góc màn hình +
 `/api/health`). Từ v2.0 trở đi đổi sang định dạng `MAJOR.MINOR` (không còn semver 3 phần kiểu
 `1.100.0`) — xem quy tắc đánh version trong `CLAUDE.md`.
+
+## v31.90 (2026-12): Giá Bán Buôn — vá nguyên nhân THẬT của lỗi TÁI DIỄN sau v31.88/89 (fan-out tuần tự xuống từng siêu thị)
+
+Sau khi merge v31.88/89, người dùng báo lỗi "Unexpected token '<'... is not valid JSON" TÁI DIỄN trên
+1 file KHÁC (719 dòng, dừng ở lượt 3/4 sau khi đã ghi 400 dòng) — "Bạn ơi sao vẫn lỗi vậy nhỉ?". Rà soát
+lại xác nhận v31.88/89 đã vá ĐÚNG nhưng CHƯA ĐỦ — còn 1 nguyên nhân khác, độc lập, nặng hơn.
+
+- **Nguyên nhân THẬT**: `fanOutToStores()` (`lib/dsmartSqlClient.js`) được gọi TUẦN TỰ cho TỪNG DÒNG
+  trong vòng lặp `/apply` — với `STORE_FANOUT_CONCURRENCY=5` (cũ) và 34 siêu thị đang Enabled=1 (xác
+  nhận qua ảnh người dùng gửi "Tất Cả (34)"), MỖI DÒNG phải đợi 7 lượt tuần tự round-trip mạng thật tới
+  từng SQL Server RIÊNG của từng siêu thị trước khi xử lý dòng kế tiếp — hoàn toàn ĐỘC LẬP với lỗi quét
+  bảng đã vá ở v31.88 (lỗi đó chỉ xảy ra khi ghi đè, cái này xảy ra ở MỌI dòng). Với file nhiều dòng,
+  tổng thời gian cộng dồn dễ vượt `proxy_read_timeout 300s` của Nginx dù lỗi quét bảng đã hết hẳn.
+- **Sửa**: tăng `STORE_FANOUT_CONCURRENCY` từ 5 lên 40 — mỗi siêu thị có `ConnectionPool` RIÊNG, kết nối
+  tới SQL Server RIÊNG của chính siêu thị đó (không chung hạ tầng với siêu thị khác), nên chạy đồng thời
+  cả 34 không hề dồn quá tải lên bất kỳ siêu thị nào — đổi 7 lượt tuần tự mỗi dòng thành 1 lượt duy nhất
+  (giảm ~7 lần thời gian chờ mạng phần fan-out mỗi dòng).
+- **Lưu ý**: đây là bản vá tăng ngưỡng (buys headroom), không phải tái kiến trúc — nếu số siêu thị
+  Enabled=1 tăng vượt xa ~40-50 trong tương lai, hoặc độ trễ mạng tới các siêu thị tăng lên, lớp lỗi này
+  có thể tái diễn — khi đó cần tách hẳn fan-out ra khỏi vòng đời HTTP request (hàng đợi nền), không chỉ
+  tăng ngưỡng.
+- Test: chạy lại `test-dsmart-store-fanout.js` (23/23), `test-dsmart-wholesale-price.js` (125/125),
+  `test-dsmart-natural-key-matching.js` (30/30) — không regression. Agent review độc lập xác nhận
+  `STORE_FANOUT_CONCURRENCY=5` trước đây là giá trị mặc định tuỳ ý (không gắn với giới hạn thực tế nào
+  đã phát hiện), không có tài nguyên dùng chung nào bị quá tải khi tăng lên 40, luồng xử lý lỗi/partial
+  failure không đổi.
+- Deploy: chỉ cần copy code + `pm2 restart`, không có thay đổi schema.sql, không biến môi trường mới.
 
 ## v31.89 (2026-12): Giá Bán Buôn — vá thêm lỗi hiệu năng tương tự ở job nền "Lên Lịch Áp Giá"
 
