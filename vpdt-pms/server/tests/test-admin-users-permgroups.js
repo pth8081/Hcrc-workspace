@@ -2410,6 +2410,118 @@ async function scenario(name, fn) {
     record('(w4) nv.pgtest2/nv.pgtest3 đã được gỡ groupIds của nhóm vừa xoá', (r.nv2GroupIds || []).length === 0 && (r.nv3GroupIds || []).length === 0, JSON.stringify(r));
   });
 
+  // ==========================================================================
+  // (x) LỖI THẬT PRODUCTION đã vá (12/2026, người dùng báo kèm ảnh chụp mobile: "Mình add mình vào một
+  //     cái nhóm nào khác lại mất quyền admin luôn... không hiểu sao tự nhiên add mình vào một cái
+  //     nhóm nào khác lại mất quyền admin luôn") — savePermGroup()/deletePermGroup()/
+  //     applyUserBulkGroupAction() TRƯỚC ĐÂY tự `u.permOverrides = null` bất kỳ khi nào tư cách thành
+  //     viên 1 nhóm đổi, xoá mất quyền `admin: true` CẤP RIÊNG (không qua nhóm nào) của user, dù nhóm
+  //     đang thêm/bớt/xoá hoàn toàn không liên quan. 3 scenario dưới đây dựng lại ĐÚNG 3 đường gây lỗi.
+  // ==========================================================================
+  await scenario('(x1) LỖI ĐÃ VÁ: savePermGroup() thêm 1 người ĐANG có quyền admin riêng (permOverrides) vào 1 nhóm KHÁC KHÔNG liên quan -> vẫn giữ nguyên admin', async () => {
+    const r = await page.evaluate(async () => {
+      const groupId = 'pg-x1-vpp';
+      DB.permGroups.push({ id: groupId, name: 'Văn Phòng Phẩm (x1)', perms: { officeSupplyManage: true }, jobTitles: [] });
+      DB.users.push({
+        id: 90101, username: 'nv.adminoverride.x1', name: 'Có Quyền Admin Riêng X1', dept: 'Ban Giám Đốc',
+        perms: { admin: true }, groupIds: [], permOverrides: { admin: true }, active: true
+      });
+
+      const savedFetch = window.fetch;
+      window.fetch = async (url, opts) => {
+        const method = (opts && opts.method) || 'GET';
+        if (url === '/api/data/permGroups' && method === 'POST') return { ok: true, status: 200, json: async () => ({ ok: true, version: 'v-pg-x1' }) };
+        if (url === '/api/data/users' && method === 'POST') {
+          const body = JSON.parse(opts.body);
+          return { ok: true, status: 200, json: async () => ({ ok: true, usersVersion: 'v-users-x1', items: body.__patchUsers || [] }) };
+        }
+        return savedFetch(url, opts);
+      };
+
+      editPermGroup(groupId); // render form SỬA nhóm hiện có (KHÔNG có thành viên nào).
+      pmsAdd('groupMembersPicker', 'nv.adminoverride.x1'); // thêm làm thành viên MỚI.
+      window.__alerts.length = 0;
+      await savePermGroup({ preventDefault() {} });
+      window.fetch = savedFetch;
+
+      const u = DB.users.find(x => x.username === 'nv.adminoverride.x1');
+      return { alerts: window.__alerts.slice(), permsAdmin: u?.perms?.admin, overridesAdmin: u?.permOverrides?.admin, groupIds: u?.groupIds };
+    });
+    record('(x1) không có alert lỗi', !r.alerts.some(a => a.includes('⚠️') || a.includes('⛔')), JSON.stringify(r));
+    record('(x1) ĐIỂM MẤU CHỐT: permOverrides.admin VẪN còn true (KHÔNG bị null hoá)', r.overridesAdmin === true, JSON.stringify(r));
+    record('(x1) ĐIỂM MẤU CHỐT: perms.admin hiệu lực VẪN true (không mất quyền admin chỉ vì thêm vào nhóm Văn Phòng Phẩm không liên quan)', r.permsAdmin === true, JSON.stringify(r));
+    record('(x1) đã thêm đúng vào groupIds của nhóm mới', (r.groupIds || []).includes('pg-x1-vpp'), JSON.stringify(r));
+  });
+
+  await scenario('(x2) LỖI ĐÃ VÁ: applyUserBulkGroupAction(\'ADD\') gán hàng loạt 1 nhóm KHÔNG liên quan -> người có quyền admin riêng vẫn giữ nguyên admin', async () => {
+    const r = await page.evaluate(async () => {
+      const groupId = 'pg-x2-vpp';
+      DB.permGroups.push({ id: groupId, name: 'Văn Phòng Phẩm (x2)', perms: { officeSupplyManage: true }, jobTitles: [] });
+      DB.users.push({
+        id: 90102, username: 'nv.adminoverride.x2', name: 'Có Quyền Admin Riêng X2', dept: 'Ban Giám Đốc',
+        perms: { admin: true }, groupIds: [], permOverrides: { admin: true }, active: true
+      });
+
+      const savedFetch = window.fetch;
+      window.fetch = async (url, opts) => {
+        const method = (opts && opts.method) || 'GET';
+        if (url === '/api/data/users' && method === 'POST') return { ok: true, status: 200, json: async () => ({ ok: true, version: 'v-users-x2' }) };
+        return savedFetch(url, opts);
+      };
+      window.confirm = () => true;
+
+      renderUserBulkPeoplePicker();
+      document.getElementById('userBulkPeoplePicker')._gmsSelected = new Set(['nv.adminoverride.x2']);
+      renderUserBulkGroupSelect();
+      document.getElementById('userBulkGroupSelect').value = groupId;
+
+      window.__alerts.length = 0;
+      await applyUserBulkGroupAction('ADD');
+      window.fetch = savedFetch;
+
+      const u = DB.users.find(x => x.username === 'nv.adminoverride.x2');
+      return { alerts: window.__alerts.slice(), permsAdmin: u?.perms?.admin, overridesAdmin: u?.permOverrides?.admin, groupIds: u?.groupIds };
+    });
+    record('(x2) không có alert lỗi', !r.alerts.some(a => a.includes('⚠️') || a.includes('⛔')), JSON.stringify(r));
+    record('(x2) ĐIỂM MẤU CHỐT: permOverrides.admin VẪN còn true (KHÔNG bị null hoá)', r.overridesAdmin === true, JSON.stringify(r));
+    record('(x2) ĐIỂM MẤU CHỐT: perms.admin hiệu lực VẪN true', r.permsAdmin === true, JSON.stringify(r));
+    record('(x2) đã thêm đúng vào groupIds của nhóm mới', (r.groupIds || []).includes('pg-x2-vpp'), JSON.stringify(r));
+  });
+
+  await scenario('(x3) LỖI ĐÃ VÁ: deletePermGroup() xoá 1 nhóm KHÔNG liên quan -> người có quyền admin riêng (đang là thành viên nhóm đó) vẫn giữ nguyên admin', async () => {
+    const r = await page.evaluate(async () => {
+      const groupId = 'pg-x3-vpp';
+      DB.permGroups.push({ id: groupId, name: 'Văn Phòng Phẩm (x3)', perms: { officeSupplyManage: true }, jobTitles: [] });
+      DB.users.push({
+        id: 90103, username: 'nv.adminoverride.x3', name: 'Có Quyền Admin Riêng X3', dept: 'Ban Giám Đốc',
+        perms: { admin: true, officeSupplyManage: true }, groupIds: [groupId], permOverrides: { admin: true }, active: true
+      });
+
+      const savedFetch = window.fetch;
+      window.fetch = async (url, opts) => {
+        const method = (opts && opts.method) || 'GET';
+        if (url === '/api/data/permGroups' && method === 'POST') return { ok: true, status: 200, json: async () => ({ ok: true, version: 'v-pg-x3' }) };
+        if (url === '/api/data/users' && method === 'POST') {
+          const body = JSON.parse(opts.body);
+          return { ok: true, status: 200, json: async () => ({ ok: true, usersVersion: 'v-users-x3', items: body.__patchUsers || [] }) };
+        }
+        return savedFetch(url, opts);
+      };
+      window.confirm = () => true;
+
+      window.__alerts.length = 0;
+      await deletePermGroup(groupId);
+      window.fetch = savedFetch;
+
+      const u = DB.users.find(x => x.username === 'nv.adminoverride.x3');
+      return { alerts: window.__alerts.slice(), permsAdmin: u?.perms?.admin, overridesAdmin: u?.permOverrides?.admin, groupIds: u?.groupIds, groupStillExists: !!DB.permGroups.find(g => g.id === groupId) };
+    });
+    record('(x3) nhóm đã bị xoá khỏi DB.permGroups', !r.groupStillExists, JSON.stringify(r));
+    record('(x3) ĐIỂM MẤU CHỐT: permOverrides.admin VẪN còn true (KHÔNG bị null hoá)', r.overridesAdmin === true, JSON.stringify(r));
+    record('(x3) ĐIỂM MẤU CHỐT: perms.admin hiệu lực VẪN true dù nhóm duy nhất đang thuộc bị xoá', r.permsAdmin === true, JSON.stringify(r));
+    record('(x3) groupIds đã được gỡ đúng nhóm vừa xoá', (r.groupIds || []).length === 0, JSON.stringify(r));
+  });
+
   await browser.close();
   server.close();
 

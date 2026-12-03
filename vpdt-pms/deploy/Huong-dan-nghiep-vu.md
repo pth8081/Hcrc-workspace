@@ -11793,3 +11793,67 @@ nhận màn hoạt động đúng với dữ liệu giả lập trước khi mer
 
 **Thao tác deploy**: chỉ cần copy code + `pm2 restart`, không đổi
 `schema.sql`, không biến môi trường mới.
+
+## 6ab. LỖI THẬT PRODUCTION đã vá: mất quyền admin riêng khi được gán/gỡ 1 Nhóm Phân Quyền KHÔNG liên quan (12/2026)
+
+Người dùng (tài khoản Quản trị, Đào Phan Anh) báo kèm ảnh chụp mobile:
+"Mình add mình vào một cái nhóm nào khác lại mất quyền admin luôn... không
+hiểu sao tự nhiên add mình vào một cái nhóm nào khác lại mất quyền admin
+luôn" — vừa dùng tính năng "➕ Gán Vào Nhóm" (Nhân Sự → Phân Quyền → chọn
+nhiều người → gán vào 1 Nhóm Phân Quyền, xem mục 10/2026 ở Hướng Dẫn) để
+thêm mình vào nhóm "Văn phòng phẩm", ngay lập tức mất toàn bộ menu
+admin-only.
+
+**Nguyên nhân thật**: 3 hàm `savePermGroup()` (màn Sửa 1 Nhóm Phân Quyền —
+khối "Thành Viên Nhóm"), `deletePermGroup()` (Xoá hẳn 1 Nhóm), và
+`applyUserBulkGroupAction()` (`module-admin-permgroups.js`, nút "➕ Gán Vào
+Nhóm"/"➖ Gỡ Khỏi Nhóm") đều tự `u.permOverrides = null` NGAY KHI tư cách
+thành viên 1 nhóm bất kỳ của user đổi (được thêm vào HOẶC bị gỡ khỏi, kể cả
+khi CẢ NHÓM bị xoá hẳn) — xoá sạch MỌI quyền CẤP RIÊNG (`permOverrides`,
+VD `admin: true` cấp trực tiếp qua Cây Phân Quyền, không thông qua bất kỳ
+Nhóm Phân Quyền nào) của user đó, dù nhóm đang thêm/bớt/xoá hoàn toàn
+KHÔNG liên quan tới quyền bị mất. Riêng `applyUserBulkGroupAction()` còn
+có thêm 1 lỗi thứ 2: dù KHÔNG tự reset `permOverrides`, hàm tính quyền
+hiệu lực (`u.perms`) CHỈ gọi `mergeGroupsBasePerms()` (gộp quyền nền của
+các Nhóm), KHÔNG gọi tiếp `mergePerms()` để áp `permOverrides` lên trên —
+nghĩa là quyền riêng dù còn tồn tại trong dữ liệu vẫn KHÔNG được tính vào
+quyền hiệu lực thật sự dùng để kiểm tra quyền.
+
+Về bản chất, `permOverrides` là dữ liệu TUYỆT ĐỐI — `diffPerms()` (lúc
+Lưu) chỉ ghi vào đó ĐÚNG những quyền admin THỰC SỰ tuỳ chỉnh khác quyền
+nền tại thời điểm lưu, còn `mergePerms()` (lúc tính quyền hiệu lực) LUÔN
+cho giá trị trong `permOverrides` THẮNG bất kể quyền nền của Nhóm là gì —
+nên KHÔNG có lý do kỹ thuật nào cần reset `permOverrides` chỉ vì tập Nhóm
+của user vừa đổi.
+
+**Cách vá**: bỏ hẳn cả 3 chỗ tự `u.permOverrides = null`, giữ nguyên dữ
+liệu này qua mọi lần đổi tập Nhóm; sửa `applyUserBulkGroupAction()` dùng
+đúng công thức `mergePerms(mergeGroupsBasePerms(...), u.permOverrides)`
+(khớp đúng công thức `savePermGroup()`/`deletePermGroup()` đã dùng từ
+trước).
+
+**Test**: thêm 3 kịch bản Playwright mới vào
+`tests/test-admin-users-permgroups.js` (mục (x1)(x2)(x3)) — dựng lại
+ĐÚNG 1 user có `permOverrides: {admin: true}` không qua Nhóm nào, rồi lần
+lượt: (x1) thêm vào 1 Nhóm khác qua màn Sửa Nhóm, (x2) gán hàng loạt qua
+"➕ Gán Vào Nhóm", (x3) xoá hẳn 1 Nhóm user đang là thành viên — cả 3 đều
+xác nhận `permOverrides.admin`/`perms.admin` hiệu lực VẪN giữ nguyên
+`true` sau khi lưu (trước khi vá, cả 3 kịch bản sẽ fail vì bị null hoá).
+180/180 `test-admin-users-permgroups.js` pass (không hồi quy các mục (w)
+tối ưu patch hàng loạt đã có từ trước) + chạy lại toàn bộ test phân quyền
+liên quan khác (`test-perm-matrix-group-membership.js`,
+`test-perm-matrix-client.js`, `test-permgroup-jobtitle-match.js`,
+`test-permoverrides-moduleaccess-freeze.js`,
+`test-permoverrides-moduleaccess-groupgrant-not-shadowed.js`,
+`test-merge-groups-moduleaccess-abstain.js`,
+`test-diffperms-legacy-migration-freeze.js`) — không lỗi.
+
+**Lưu ý cho admin hệ thống**: nếu có tài khoản nào khác từng bị mất quyền
+riêng (không chỉ admin — BẤT KỲ quyền cấp riêng nào) theo đúng cách này
+TRƯỚC KHI bản vá này được deploy, dữ liệu `permOverrides` của người đó đã
+bị ghi `null` thật trên CSDL (không tự phục hồi được — bản vá chỉ ngăn lỗi
+xảy ra THÊM, không tự suy luận lại quyền cũ đã mất). Cần cấp lại tay qua
+Cây Phân Quyền cho đúng người bị ảnh hưởng sau khi deploy.
+
+**Thao tác deploy**: chỉ cần copy code + `pm2 restart`, không đổi
+`schema.sql`, không biến môi trường mới.

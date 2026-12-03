@@ -1,8 +1,33 @@
 # Phiên bản hiện tại
 
-**31.94** (nguồn: `server/package.json`, field `version`, cũng là số hiển thị ở badge góc màn hình +
+**31.95** (nguồn: `server/package.json`, field `version`, cũng là số hiển thị ở badge góc màn hình +
 `/api/health`). Từ v2.0 trở đi đổi sang định dạng `MAJOR.MINOR` (không còn semver 3 phần kiểu
 `1.100.0`) — xem quy tắc đánh version trong `CLAUDE.md`.
+
+## v31.95 (2026-12): LỖI THẬT PRODUCTION đã vá — mất quyền admin riêng khi được gán/gỡ 1 Nhóm Phân Quyền KHÔNG liên quan
+
+Người dùng (tài khoản Quản trị) báo kèm ảnh chụp mobile: tự nhiên mất quyền
+admin ngay khi được thêm vào 1 nhóm hoàn toàn không liên quan ("Văn phòng
+phẩm"). Nguyên nhân thật: `savePermGroup()`/`deletePermGroup()`/
+`applyUserBulkGroupAction()` (`module-admin-permgroups.js`) đều tự
+`u.permOverrides = null` bất kỳ khi nào tư cách thành viên 1 nhóm đổi —
+xoá sạch MỌI quyền cấp riêng (`permOverrides`, VD `admin: true` cấp riêng
+không qua nhóm nào) dù nhóm đang thêm/bớt/xoá không liên quan gì. Thực tế
+`permOverrides` là dữ liệu TUYỆT ĐỐI (`mergePerms()` luôn cho override
+THẮNG bất kể nền nhóm là gì) — không có lý do kỹ thuật nào cần reset khi
+đổi tập nhóm.
+
+- Bỏ hẳn 3 chỗ tự `permOverrides = null`, tính lại đúng công thức
+  `mergePerms(nền nhóm mới, permOverrides)` (riêng
+  `applyUserBulkGroupAction()` TRƯỚC ĐÂY còn thiếu hẳn bước gọi
+  `mergePerms()`, chỉ dùng `mergeGroupsBasePerms()` — nay đã bổ sung).
+- Test mới (3 kịch bản Playwright: thêm qua màn Sửa Nhóm, gán hàng loạt
+  "➕ Gán Vào Nhóm", xoá hẳn 1 nhóm — đều xác nhận quyền riêng cấp trước đó
+  sống sót) + hồi quy toàn bộ test phân quyền liên quan, không lỗi
+  (180/180 `test-admin-users-permgroups.js` + các file
+  `test-perm-matrix-*`/`test-permgroup-*`/`test-permoverrides-*`/
+  `test-diffperms-*`).
+- Thao tác deploy: chỉ copy code + `pm2 restart`, không đổi `schema.sql`.
 
 ## v31.94 (2026-12): Giá Bán Buôn — thêm màn "📡 Hàng Đợi Tự Động Thử Lại" cho admin tự xem
 
