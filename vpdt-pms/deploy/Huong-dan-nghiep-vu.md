@@ -12096,3 +12096,65 @@ không lỗi.
 **Thao tác deploy**: chỉ cần copy code + `pm2 restart`, không đổi
 `schema.sql` (Payload JSON schema-less, đủ thêm field mới ngay), không
 thêm biến môi trường/`dependencies` mới.
+
+## 6af. SỬA lại đúng cột "Siêu Thị" ở Báo Cáo Cài Đặt Giá — đếm theo SỐ SIÊU THỊ, không phải số dòng (12/2026)
+
+Ngay sau khi mục 6ae (v31.98) merge, người dùng xem demo cột "Siêu Thị"
+mới và chỉ ra NGAY: "Này sai nhé này phải là số lượng st/trên tổng số st
+cài đặt ko phải số dòng. Ví dụ tôi cài cho 35 siêu thị mà done hết sẽ là
+35/35 nếu chỉ được 30 thì sẽ là 30/35" — kèm ảnh cho thấy cột hiện
+"29104/29104", "170/170", "24786/29308" — số QUÁ LỚN so với số siêu thị
+thật đang cấu hình.
+
+**Lỗi thật**: bản 6ae đếm theo "LƯỢT-SIÊU-THỊ" = SỐ DÒNG × SỐ SIÊU THỊ
+(VD lượt Ghi 856 dòng, mỗi dòng fan-out xuống 34 siêu thị -> cộng dồn
+856×34=29104), hoàn toàn SAI đơn vị đếm so với ý người dùng muốn thấy
+(đếm theo SỐ SIÊU THỊ RIÊNG BIỆT), dù tên cột/thẻ vẫn ghi đúng là
+"Siêu Thị".
+
+**Cách vá**: đổi hẳn cách tính trong `routes/dsmartWholesalePrice.js`:
+- `tallyStoreSets(results, seenIds, failedIds)` thay cho hàm cũ
+  `tallyStoreResults()` — gom `storeResults[]` của mọi dòng vào 2 `Set`
+  theo `storeId` (KHÔNG đếm theo số lần xuất hiện) — `seenIds` = mọi
+  siêu thị đã nhắm tới, `failedIds` = siêu thị có ÍT NHẤT 1 lần lỗi
+  trong cả lượt.
+- `storeTotalCount = seenIds.size` (số siêu thị RIÊNG BIỆT), `storeDoneCount
+  = seenIds.size - failedIds.size` (số siêu thị KHÔNG có lần lỗi nào —
+  đã nhận ĐỦ mọi dòng của lượt này). 1 siêu thị lỗi dù chỉ 1/1000 dòng
+  trong cả lượt lớn vẫn tính "chưa xong" cho TOÀN lượt — đúng ý nghĩa
+  "còn việc dở dang, chưa xong hẳn", không phải "đã xong 999/1000 dòng
+  nên tạm coi là xong".
+- `touchApplyBatchAccumulator()` đổi 2 field đếm cũ (`storeAttemptCount`/
+  `storeSuccessCount`, kiểu số) thành 2 `Set` (`storeSeenIds`/
+  `storeFailedIds`) — khi client tự chia nhiều lượt gọi `/apply` con
+  (cùng `applyBatchId`), MỖI lượt con hợp (union) tiếp vào 2 Set này, 1
+  siêu thị xuất hiện ở NHIỀU lượt con khác nhau vẫn chỉ tính ĐÚNG 1 lần.
+- Siêu thị "chưa xong" KHÔNG bị mất dữ liệu — đã tự vào hàng đợi tự động
+  thử lại (`retryQueueStore.enqueueFailedStores()`, xem mục 6aa "📡 Hàng
+  Đợi Tự Động Thử Lại"), job nền tự chạy lại cho tới khi xong, không cần
+  thao tác gì thêm. Số liệu trong Báo Cáo là ẢNH CHỤP tại THỜI ĐIỂM Ghi
+  (không tự cập nhật lại sau khi job nền thử lại thành công) — muốn xem
+  trạng thái MỚI NHẤT của các siêu thị còn dở dang, xem màn "📡 Hàng Đợi
+  Tự Động Thử Lại" (cập nhật liên tục theo thời gian thực).
+- Đổi tên thẻ "Lượt Ghi Xuống Siêu Thị" (ý nghĩa sai) thành "Siêu Thị Đã
+  Ghi Nhận Đủ" (đúng ý nghĩa mới) + đổi nhãn cột Excel "Siêu Thị (Thành
+  Công/Tổng)" thành "Siêu Thị (Đã Xong/Tổng)".
+
+**Test**: viết lại hoàn toàn các kịch bản liên quan trong
+`tests/test-dsmart-price-apply-report.js` (15/15) — quan trọng nhất là
+kịch bản mô phỏng ĐÚNG tình huống người dùng nêu (3 dòng CÙNG fan-out
+xuống 35 siêu thị cố định, 1 siêu thị luôn lỗi ở mọi dòng -> phải ra
+đúng "34/35", TUYỆT ĐỐI KHÔNG được nhân lên thành "102/105" hay tương
+tự) + kịch bản 1 siêu thị xuất hiện ở nhiều lượt gọi `/apply` con không
+bị đếm trùng + kịch bản 1 siêu thị lỗi ở lượt con đầu nhưng thành công
+ở lượt con sau vẫn tính "chưa xong" cho cả lượt lớn (có ít nhất 1 lần
+lỗi là đủ). Hồi quy `test-dsmart-wholesale-price.js` (128/128) +
+`test-dsmart-price-ui.js` (87/87), không lỗi.
+
+**Thao tác deploy**: chỉ cần copy code + `pm2 restart`, không đổi
+`schema.sql` (Payload JSON schema-less), không thêm biến môi trường/
+`dependencies` mới. Lưu ý: dữ liệu `storeAttemptCount`/`storeSuccessCount`
+(đúng tên field cũ, sai ý nghĩa) nếu đã lỡ ghi trong khoảng thời gian rất
+ngắn chạy bản 6ae trước khi kịp vá tiếp bản này sẽ hiện "—" (không có
+`storeTotalCount`) ở các lượt Ghi đó thay vì số sai — không tự động quy
+đổi lại, chấp nhận được vì khoảng thời gian đó rất ngắn.

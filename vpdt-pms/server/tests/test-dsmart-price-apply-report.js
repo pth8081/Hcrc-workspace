@@ -207,10 +207,11 @@ async function main() {
       }
     });
 
-    // ===== storeAttemptCount/storeSuccessCount (12/2026, người dùng phát hiện: báo cáo không cho biết
-    // bao nhiêu/bao nhiêu SIÊU THỊ đã ghi nhận, chỉ có số DÒNG — xem tallyStoreResults()/routes/
-    // dsmartWholesalePrice.js) =====
-    await test('POST /apply: storeResults mỗi dòng -> cộng dồn ĐÚNG storeAttemptCount/storeSuccessCount vào dsmartPriceApplyLogs', async () => {
+    // ===== storeTotalCount/storeDoneCount (12/2026, người dùng phát hiện LẦN 2: bản đầu đếm "lượt-siêu
+    // thị" = số dòng × số siêu thị (VD 856 dòng × 34 siêu thị = 29104) — SAI hẳn ý người dùng muốn, đã
+    // SỬA LẠI đếm đúng theo SỐ SIÊU THỊ RIÊNG BIỆT: "tôi cài cho 35 siêu thị mà done hết sẽ là 35/35, nếu
+    // chỉ được 30 thì sẽ là 30/35" — xem tallyStoreSets()/routes/dsmartWholesalePrice.js =====
+    await test('POST /apply: 1 dòng, 3 siêu thị (1 lỗi) -> storeTotalCount=3 (3 siêu thị riêng biệt), storeDoneCount=2 (2 siêu thị không lỗi dòng nào)', async () => {
       reset();
       NEXT_STORE_RESULTS = [
         { storeId: 1, storeCode: 'ST01', storeName: 'ST01', ok: true },
@@ -220,25 +221,68 @@ async function main() {
       const res = await api(server, 'POST', '/api/dsmart-price/apply', applyPayload(), USER_PRICE);
       assert.strictEqual(res.status, 200, JSON.stringify(res.body));
       assert.strictEqual(APPLY_LOGS.length, 1);
-      assert.strictEqual(APPLY_LOGS[0].storeAttemptCount, 3);
-      assert.strictEqual(APPLY_LOGS[0].storeSuccessCount, 2);
+      assert.strictEqual(APPLY_LOGS[0].storeTotalCount, 3, 'ĐÚNG 3 siêu thị riêng biệt, KHÔNG phải số dòng×siêu thị');
+      assert.strictEqual(APPLY_LOGS[0].storeDoneCount, 2);
     });
 
-    await test('POST /apply chia 2 batch CÙNG applyBatchId -> cộng dồn storeAttemptCount/storeSuccessCount của CẢ chuỗi (không phải chỉ batch cuối)', async () => {
+    await test('POST /apply: NHIỀU dòng CÙNG fan-out xuống ĐÚNG 1 bộ siêu thị (VD "Tất Cả" 34) -> storeTotalCount vẫn ĐÚNG 34 (không nhân theo số dòng)', async () => {
+      reset();
+      // Mô phỏng đúng kịch bản thật người dùng nêu: "tôi cài cho 35 siêu thị" — 35 ở đây là SỐ SIÊU THỊ
+      // CỐ ĐỊNH, không đổi theo từng dòng (mỗi dòng trong file áp giá đều fan-out xuống CÙNG 1 danh sách
+      // siêu thị đã chọn/"Tất Cả"). 3 dòng × CÙNG 35 siêu thị (1 siêu thị ST05 luôn lỗi) vẫn phải ra
+      // storeTotalCount=35 (không phải 105), storeDoneCount=34.
+      const makeStoreResults = () => Array.from({ length: 35 }, (_, i) => ({
+        storeId: i + 1, storeCode: `ST${String(i + 1).padStart(2, '0')}`, storeName: `ST${i + 1}`,
+        ok: i !== 4 // storeId=5 (index 4) luôn lỗi ở MỌI dòng
+      }));
+      let callIdx = 0;
+      const originalNext = () => { NEXT_STORE_RESULTS = makeStoreResults(); };
+      const batchId = 'batch-report-store-allstores';
+      for (let i = 0; i < 3; i++) {
+        originalNext();
+        const res = await api(server, 'POST', '/api/dsmart-price/apply', {
+          rows: [{ custId: `ALLST${i}`, skuId: 'SK1', price: 100 + i, frDate: '2026-01-01', toDate: '2026-12-31' }],
+          applyBatchId: batchId, isFinalBatch: i === 2
+        }, USER_PRICE);
+        assert.strictEqual(res.status, 200, JSON.stringify(res.body));
+        callIdx++;
+      }
+      assert.strictEqual(callIdx, 3);
+      assert.strictEqual(APPLY_LOGS.length, 1, JSON.stringify(APPLY_LOGS));
+      assert.strictEqual(APPLY_LOGS[0].storeTotalCount, 35, 'KHÔNG được nhân lên theo số dòng (3 dòng × 35 ≠ 105) — phải ĐÚNG 35 siêu thị riêng biệt');
+      assert.strictEqual(APPLY_LOGS[0].storeDoneCount, 34, 'ST05 lỗi ở ít nhất 1 dòng -> tính "chưa xong" cho CẢ lượt, 34 siêu thị còn lại xong hết');
+    });
+
+    await test('POST /apply chia 2 batch CÙNG applyBatchId, CÙNG 1 siêu thị xuất hiện ở cả 2 batch -> KHÔNG đếm trùng (hợp theo Set, không cộng dồn số lần xuất hiện)', async () => {
       reset();
       const batchId = 'batch-report-store-1';
+      // Batch 1: ST01 ok, ST02 lỗi. Batch 2: ST01 (lại xuất hiện, vẫn ok) + ST03 ok. storeTotalCount phải
+      // là 3 (ST01/ST02/ST03 riêng biệt), KHÔNG phải 4 (nếu lỡ cộng dồn số lần ST01 xuất hiện).
       NEXT_STORE_RESULTS = [{ storeId: 1, storeCode: 'ST01', storeName: 'ST01', ok: true }, { storeId: 2, storeCode: 'ST02', storeName: 'ST02', ok: false, error: 'lỗi' }];
       const r1 = await api(server, 'POST', '/api/dsmart-price/apply', { rows: [{ custId: 'SC1', skuId: 'SK1', price: 100, frDate: '2026-01-01', toDate: '2026-12-31' }], applyBatchId: batchId, isFinalBatch: false }, USER_PRICE);
       assert.strictEqual(r1.status, 200, JSON.stringify(r1.body));
-      NEXT_STORE_RESULTS = [{ storeId: 1, storeCode: 'ST01', storeName: 'ST01', ok: true }, { storeId: 2, storeCode: 'ST02', storeName: 'ST02', ok: true }];
+      NEXT_STORE_RESULTS = [{ storeId: 1, storeCode: 'ST01', storeName: 'ST01', ok: true }, { storeId: 3, storeCode: 'ST03', storeName: 'ST03', ok: true }];
       const r2 = await api(server, 'POST', '/api/dsmart-price/apply', { rows: [{ custId: 'SC2', skuId: 'SK2', price: 200, frDate: '2026-01-01', toDate: '2026-12-31' }], applyBatchId: batchId, isFinalBatch: true }, USER_PRICE);
       assert.strictEqual(r2.status, 200, JSON.stringify(r2.body));
       assert.strictEqual(APPLY_LOGS.length, 1, JSON.stringify(APPLY_LOGS));
-      assert.strictEqual(APPLY_LOGS[0].storeAttemptCount, 4, 'gộp đúng 2+2 lượt-siêu thị của cả 2 batch');
-      assert.strictEqual(APPLY_LOGS[0].storeSuccessCount, 3, '1 lỗi ở batch 1 + 2 thành công ở batch 2');
+      assert.strictEqual(APPLY_LOGS[0].storeTotalCount, 3, 'ST01/ST02/ST03 riêng biệt — ST01 xuất hiện 2 lần vẫn chỉ tính 1');
+      assert.strictEqual(APPLY_LOGS[0].storeDoneCount, 2, 'ST01 (ok cả 2 lần) + ST03 (ok) = 2 siêu thị xong, ST02 lỗi = chưa xong');
     });
 
-    await test('POST /apply: dòng LÊN LỊCH (chưa fan-out xuống siêu thị) KHÔNG cộng vào storeAttemptCount', async () => {
+    await test('POST /apply: siêu thị lỗi ở batch 1 nhưng THÀNH CÔNG ở batch 2 (CÙNG applyBatchId) -> vẫn tính "chưa xong" cho CẢ lượt (có ít nhất 1 lần lỗi)', async () => {
+      reset();
+      const batchId = 'batch-report-store-recover';
+      NEXT_STORE_RESULTS = [{ storeId: 9, storeCode: 'ST09', storeName: 'ST09', ok: false, error: 'lỗi tạm thời' }];
+      const r1 = await api(server, 'POST', '/api/dsmart-price/apply', { rows: [{ custId: 'REC1', skuId: 'SK1', price: 100, frDate: '2026-01-01', toDate: '2026-12-31' }], applyBatchId: batchId, isFinalBatch: false }, USER_PRICE);
+      assert.strictEqual(r1.status, 200, JSON.stringify(r1.body));
+      NEXT_STORE_RESULTS = [{ storeId: 9, storeCode: 'ST09', storeName: 'ST09', ok: true }];
+      const r2 = await api(server, 'POST', '/api/dsmart-price/apply', { rows: [{ custId: 'REC2', skuId: 'SK2', price: 200, frDate: '2026-01-01', toDate: '2026-12-31' }], applyBatchId: batchId, isFinalBatch: true }, USER_PRICE);
+      assert.strictEqual(r2.status, 200, JSON.stringify(r2.body));
+      assert.strictEqual(APPLY_LOGS[0].storeTotalCount, 1);
+      assert.strictEqual(APPLY_LOGS[0].storeDoneCount, 0, 'ST09 có ít nhất 1 lần lỗi trong cả lượt -> "chưa xong đủ" dù lần sau đã thành công');
+    });
+
+    await test('POST /apply: dòng LÊN LỊCH (chưa fan-out xuống siêu thị) KHÔNG cộng vào storeTotalCount', async () => {
       reset();
       NEXT_STORE_RESULTS = [{ storeId: 1, storeCode: 'ST01', storeName: 'ST01', ok: true }];
       const futureDate = new Date(Date.now() + 365 * 86400000).toISOString().slice(0, 10);
@@ -247,7 +291,7 @@ async function main() {
       }), USER_PRICE);
       assert.strictEqual(res.status, 200, JSON.stringify(res.body));
       assert.strictEqual(APPLY_LOGS[0].scheduledCount, 1);
-      assert.strictEqual(APPLY_LOGS[0].storeAttemptCount, 0, 'dòng lên lịch không có storeResults, không được tính vào tổng lượt-siêu thị');
+      assert.strictEqual(APPLY_LOGS[0].storeTotalCount, 0, 'dòng lên lịch không có storeResults, không được tính vào tổng số siêu thị');
     });
 
     // ===== GET /apply-stats =====
@@ -283,28 +327,28 @@ async function main() {
       assert.strictEqual(byActorPrice1.totalRows, 15);
     });
 
-    await test('GET /apply-stats: summary cộng dồn ĐÚNG totalStoreAttempt/totalStoreSuccess (items cũ thiếu field này mặc định 0, không NaN)', async () => {
+    await test('GET /apply-stats: summary cộng dồn ĐÚNG totalStoreTotal/totalStoreDone (cộng theo TỪNG lượt Ghi riêng lẻ, items cũ thiếu field này mặc định 0, không NaN)', async () => {
       reset();
       APPLY_LOGS = [
-        { id: 1, actor: 'price1', actorName: 'A', at: '2026-06-01T00:00:00.000Z', totalRows: 1, successCount: 1, failCount: 0, storeAttemptCount: 34, storeSuccessCount: 30 },
-        { id: 2, actor: 'price1', actorName: 'A', at: '2026-06-02T00:00:00.000Z', totalRows: 2, successCount: 2, failCount: 0, storeAttemptCount: 68, storeSuccessCount: 68 },
+        { id: 1, actor: 'price1', actorName: 'A', at: '2026-06-01T00:00:00.000Z', totalRows: 1, successCount: 1, failCount: 0, storeTotalCount: 34, storeDoneCount: 30 },
+        { id: 2, actor: 'price1', actorName: 'A', at: '2026-06-02T00:00:00.000Z', totalRows: 2, successCount: 2, failCount: 0, storeTotalCount: 34, storeDoneCount: 34 },
         { id: 3, actor: 'price1', actorName: 'A', at: '2026-06-03T00:00:00.000Z', totalRows: 1, successCount: 1, failCount: 0 } // item CŨ (trước đợt vá) — không có field này
       ];
       const res = await api(server, 'GET', '/api/dsmart-price/apply-stats', undefined, USER_PRICE);
       assert.strictEqual(res.status, 200, JSON.stringify(res.body));
-      assert.strictEqual(res.body.summary.totalStoreAttempt, 102, '34+68+0 (item cũ coi như 0, không NaN)');
-      assert.strictEqual(res.body.summary.totalStoreSuccess, 98, '30+68+0');
-      assert.ok(!Number.isNaN(res.body.summary.totalStoreAttempt) && !Number.isNaN(res.body.summary.totalStoreSuccess));
+      assert.strictEqual(res.body.summary.totalStoreTotal, 68, '34+34+0 (item cũ coi như 0, không NaN)');
+      assert.strictEqual(res.body.summary.totalStoreDone, 64, '30+34+0');
+      assert.ok(!Number.isNaN(res.body.summary.totalStoreTotal) && !Number.isNaN(res.body.summary.totalStoreDone));
     });
 
-    await test('GET /apply-logs: items trả đúng storeAttemptCount/storeSuccessCount nguyên trạng', async () => {
+    await test('GET /apply-logs: items trả đúng storeTotalCount/storeDoneCount nguyên trạng (đếm theo siêu thị, không phải số dòng)', async () => {
       reset();
       NEXT_STORE_RESULTS = [{ storeId: 1, storeCode: 'ST01', storeName: 'ST01', ok: true }, { storeId: 2, storeCode: 'ST02', storeName: 'ST02', ok: false, error: 'lỗi' }];
       await api(server, 'POST', '/api/dsmart-price/apply', applyPayload(), USER_PRICE);
       const res = await api(server, 'GET', '/api/dsmart-price/apply-logs', undefined, USER_PRICE);
       assert.strictEqual(res.status, 200, JSON.stringify(res.body));
-      assert.strictEqual(res.body.items[0].storeAttemptCount, 2);
-      assert.strictEqual(res.body.items[0].storeSuccessCount, 1);
+      assert.strictEqual(res.body.items[0].storeTotalCount, 2);
+      assert.strictEqual(res.body.items[0].storeDoneCount, 1);
     });
 
     await test('GET /apply-stats: lọc đúng theo from/to (bỏ ngoài khoảng)', async () => {
