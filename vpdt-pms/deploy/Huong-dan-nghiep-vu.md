@@ -1735,6 +1735,25 @@ môn hằng ngày mà là các yêu cầu hậu cần phát sinh không đều �
   admin rút quyền đăng ký của ai đó, hoặc đưa chức danh của họ vào "Nhóm Không
   Cấp VPP", thì các bản nháp họ tạo trước đó KHÔNG còn gửi/sửa tiếp được nữa
   (trước đây vẫn lọt qua).
+  **"🔀 Đăng Ký Hộ Phòng Ban Khác" (MỚI 12/2026, theo yêu cầu người dùng)** —
+  mặc định MỌI người đăng ký chỉ đăng ký được cho ĐÚNG phòng ban của chính
+  mình (hành vi gốc, không đổi). Admin cấp thêm quyền **"🔀 Đăng Ký Hộ Phòng
+  Ban Khác"** (`vppRegisterOtherDept`, mục "12. Văn Phòng Phẩm" ở Cây Phân
+  Quyền) cho 1 người — tích **"Tất Cả Phòng Ban"** (đăng ký hộ được MỌI
+  phòng) hoặc dùng ô tìm-kiếm-gõ-chọn-nhiều để chọn đúng DANH SÁCH phòng ban
+  cụ thể người đó được đăng ký hộ (ngoài phòng của chính họ, vẫn luôn đăng ký
+  được). Người được cấp quyền này, khi vào tab "📝 Đăng Ký", sẽ thấy thêm ô
+  **"Đăng ký hộ phòng ban"** (chỉ hiện khi có quyền — người không có quyền
+  không thấy ô này, vẫn như cũ) để chọn ĐÚNG phòng muốn đăng ký hộ trước khi
+  chọn kỳ + mặt hàng; Ngân sách phòng ban còn lại hiển thị realtime theo
+  đúng phòng đang chọn (không phải phòng của người đăng ký). **1 người có
+  thể tạo NHIỀU hồ sơ trong CÙNG 1 kỳ nếu được cấp nhiều phòng** (mỗi hồ sơ
+  cho đúng 1 phòng khác nhau — quy tắc cũ "1 đăng ký/người/kỳ" nay là "1 đăng
+  ký/người/phòng ban/kỳ"), quỹ ngân sách/người duyệt vẫn tự đúng theo phòng
+  của TỪNG hồ sơ (không phải phòng của người tạo), không cần cấu hình gì
+  thêm. Phòng ban đã chọn lúc tạo **không đổi được sau khi đã lưu nháp**
+  (sửa nháp chỉ đổi được mặt hàng/số lượng, không đổi được phòng — muốn đổi
+  phòng phải xoá và tạo lại hồ sơ mới).
   **"🚫 Hủy Đăng Ký" khi chưa ai duyệt (từ 9/2026)** — cùng cơ chế "Hủy Đăng
   Ký" đã có ở Đăng Ký Xe (xem mục trên): đăng ký đang Chờ Duyệt mà CHƯA ai xử
   lý gì cả (còn đúng bước duyệt đầu tiên) thì người tạo (hoặc admin) tự hủy

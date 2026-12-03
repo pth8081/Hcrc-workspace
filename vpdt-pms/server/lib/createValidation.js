@@ -1871,8 +1871,9 @@ const CREATE_MODULE_CONFIGS = {
     }
   },
   // ===== VẬN HÀNH — 3 luồng ĐỘC LẬP (khác officeReqs: không dùng chung 1 collection theo subType, mỗi
-  // luồng có quyền tạo riêng + dept-workflow riêng, xem lib/workflowEngine.js). Cùng khuôn budgetEntries/
-  // vppRegistrations: forceOwnDept + getScope rỗng (không có khái niệm "tạo hộ phòng ban khác").
+  // luồng có quyền tạo riêng + dept-workflow riêng, xem lib/workflowEngine.js). Cùng khuôn budgetEntries:
+  // forceOwnDept + getScope rỗng (không có khái niệm "tạo hộ phòng ban khác" — KHÁC vppRegistrations đã
+  // thêm khái niệm này ở trên, 12/2026).
   operationOrders: {
     dbKey: 'operationOrders',
     getScope: () => ({}),
@@ -2808,10 +2809,19 @@ const CREATE_MODULE_CONFIGS = {
   // "Kết thúc chọn" (nút ở giao diện) LUÔN tạo hồ sơ ở trạng thái NHÁP — CHƯA vào quy trình duyệt (bấm
   // "Gửi" riêng mới chuyển NHÁP -> CHỜ DUYỆT, xem routes/records.js POST .../submit). NHÁP còn sửa được
   // (routes/records.js POST .../update, tái dùng đúng logic làm sạch mặt hàng ở dưới qua vppCatalog.js).
+  // vppRegisterOtherDept {all, depts[]} (12/2026, theo yêu cầu người dùng: "tôi muốn đăng ký hộ phòng ban
+  // khác thì tôi xử lý ntn") — CHUYỂN forceOwnDept: true -> false để payload.dept (client gửi, mặc định =
+  // phòng mình nếu không có quyền này, xem module-vpp.js) được dùng làm dept CUỐI CÙNG. scopeAllows() ở
+  // dưới vẫn LUÔN cho qua đúng phòng ban CỦA CHÍNH NGƯỜI ĐĂNG KÝ (nhánh `dept && user.dept === dept` —
+  // không đổi hành vi cũ cho ai chưa được cấp quyền mới), chỉ CHO THÊM phòng khác nếu
+  // user.perms.vppRegisterOtherDept có {all:true} hoặc dept nằm trong {depts:[...]} — admin tích chọn
+  // qua multi-select ở Cây Phân Quyền (systemSection.html khối 12, renderVppRegisterOtherDeptScopeCheckboxes()
+  // ở module-admin.js). Không có quyền này thì payload.dept khác user.dept sẽ bị scopeAllows() chặn 403
+  // ("Bạn không có quyền tạo hồ sơ cho phòng ban này") — không có cách lách qua payload thô.
   vppRegistrations: {
     dbKey: 'vppRegistrations',
-    forceOwnDept: true,
-    getScope: () => ({}),
+    forceOwnDept: false,
+    getScope: (user) => user.perms?.vppRegisterOtherDept || {},
     creatorField: 'creator', creatorNameField: 'creatorName',
     // "1 hồ sơ/người/kỳ" (kiểm tra "duplicate" ở extraValidate bên dưới) là điều kiện trùng lặp GIỮA
     // NHIỀU bản ghi — không diễn đạt được bằng UNIQUE INDEX (Collection, Code) đơn giản như trùng mã,
@@ -2826,6 +2836,10 @@ const CREATE_MODULE_CONFIGS = {
       if (!user.perms?.admin && !user.perms?.vppRegisterCreate) {
         throw new CreateError(403, 'Bạn không có quyền đăng ký Văn Phòng Phẩm — liên hệ người được uỷ quyền đăng ký của phòng mình');
       }
+      // payload.dept đã được dùng để gác quyền ở validateAndPrepareCreate() (scopeAllows(), trước khi tới
+      // đây) — chỉ trim lại cho SẠCH trước khi lưu vào record cuối cùng, KHÔNG đổi giá trị so với lúc gác
+      // quyền (client luôn gửi đúng nguyên 1 trong các chuỗi phòng ban thật, không có khoảng trắng thừa).
+      payload.dept = String(payload.dept || '').trim();
       const periodId = Number(payload.periodId);
       if (!Number.isFinite(periodId)) throw new CreateError(400, 'Thiếu kỳ đăng ký');
       const periods = appData?.vppPeriods || [];
@@ -2851,11 +2865,17 @@ const CREATE_MODULE_CONFIGS = {
       const excludedJobTitles = appData?.vppExcludedJobTitles || [];
       const isExcluded = !!user.jobTitle && excludedJobTitles.includes(user.jobTitle);
       if (isExcluded) throw new CreateError(403, 'Bạn không thuộc diện được đăng ký Văn phòng phẩm');
-      // 1 hồ sơ/người/kỳ — kể cả đang NHÁP (sửa nháp phải đi qua route .../update, không tạo hồ sơ thứ 2).
-      // Từ chối (REJECTED) là trạng thái kết thúc hẳn nên vẫn cho phép đăng ký lại từ đầu như trước.
+      // 1 hồ sơ/người/PHÒNG BAN/kỳ (12/2026, nới từ "1 hồ sơ/người/kỳ" — theo yêu cầu người dùng "đăng ký
+      // hộ phòng ban khác": người được cấp vppRegisterOtherDept cho NHIỀU phòng cần tạo được NHIỀU hồ sơ
+      // trong CÙNG 1 kỳ, mỗi hồ sơ cho đúng 1 phòng khác nhau — chặn theo (periodId, creator) KHÔNG kèm
+      // dept như trước sẽ chỉ cho họ đăng ký được ĐÚNG 1 trong số các phòng được uỷ quyền, vô hiệu hoá
+      // chính mục đích cấp quyền nhiều phòng). Người KHÔNG có quyền này vẫn hành xử Y HỆT cũ (dept luôn =
+      // phòng mình, không đổi được nên vẫn chỉ 1 hồ sơ/kỳ trên thực tế). Vẫn kể cả đang NHÁP (sửa nháp
+      // phải đi qua route .../update, không tạo hồ sơ thứ 2 cho CÙNG phòng). Từ chối (REJECTED) là trạng
+      // thái kết thúc hẳn nên vẫn cho phép đăng ký lại từ đầu như trước.
       const duplicate = (collection || []).some(r =>
-        r.periodId === periodId && r.creator === user.username && r.status !== 'REJECTED');
-      if (duplicate) throw new CreateError(409, 'Bạn đã có đăng ký ở kỳ này rồi (chỉ 1 đăng ký/người/kỳ) — vui lòng sửa hồ sơ nháp hiện có');
+        r.periodId === periodId && r.creator === user.username && r.dept === payload.dept && r.status !== 'REJECTED');
+      if (duplicate) throw new CreateError(409, 'Bạn đã có đăng ký cho phòng ban này ở kỳ này rồi (chỉ 1 đăng ký/người/phòng ban/kỳ) — vui lòng sửa hồ sơ nháp hiện có');
 
       payload.items = validateVppRegItems(payload.items, period.catalogItems);
       payload.periodCode = period.code;

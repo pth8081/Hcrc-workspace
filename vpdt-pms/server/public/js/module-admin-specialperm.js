@@ -283,6 +283,22 @@ function canRegisterVpp(user) {
   return !!(user?.perms?.admin || user?.perms?.vppRegisterCreate);
 }
 
+// vppRegisterableDepts(user) (12/2026, "đăng ký hộ phòng ban khác") — danh sách phòng ban user này được
+// phép CHỌN khi đăng ký VPP: LUÔN gồm phòng của chính mình (user.dept — hành vi gốc, không cần quyền gì
+// thêm, xem scopeAllows()/vppRegistrations ở lib/createValidation.js) CỘNG THÊM các phòng user được cấp
+// qua quyền vppRegisterOtherDept ({all:true} = toàn bộ DB.depts, hoặc {depts:[...]} = đúng danh sách đã
+// tích chọn). Trả về mảng ĐÃ LỌC trùng, dùng để render dropdown ở renderVppRegPeriodOptions()
+// (module-vpp.js) — dropdown chỉ hiện khi mảng này có >1 phần tử (có quyền đăng ký hộ thật sự).
+function vppRegisterableDepts(user) {
+  const ownDept = user?.dept;
+  const scope = user?.perms?.vppRegisterOtherDept || {};
+  const extra = user?.perms?.admin || scope.all ? (DB.depts || []) : (Array.isArray(scope.depts) ? scope.depts : []);
+  const set = new Set();
+  if (ownDept) set.add(ownDept);
+  extra.forEach(d => { if (d) set.add(d); });
+  return Array.from(set);
+}
+
 // ============ Nhóm Không Cấp Văn Phòng Phẩm (vppExcludedJobTitles) ============
 function isUserVppExcluded(user) {
   return !!(user?.jobTitle && (DB.vppExcludedJobTitles || []).includes(user.jobTitle));

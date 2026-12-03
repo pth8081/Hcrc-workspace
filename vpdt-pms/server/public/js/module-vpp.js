@@ -285,6 +285,32 @@ function setVppSubTab(subTab) {
 }
 
 // ============ ĐĂNG KÝ (mọi nhân viên) ============
+// vppRegSelectedDept() (12/2026, "đăng ký hộ phòng ban khác") — đọc đúng phòng đang chọn trên form,
+// dùng ở MỌI nơi cần biết "đang đăng ký cho phòng nào" (budget status, tìm nháp, gửi payload lúc Lưu).
+// Dropdown #vppRegDeptSelect chỉ hiện khi renderVppRegDeptOptions() thấy >1 phòng khả dụng — ẩn thì
+// luôn coi là phòng của chính mình (hành vi gốc, không đổi).
+function vppRegSelectedDept() {
+  const wrap = document.getElementById('vppRegDeptPickWrap');
+  const sel = document.getElementById('vppRegDeptSelect');
+  return (wrap && !wrap.classList.contains('hidden') && sel?.value) ? sel.value : currentUser.dept;
+}
+// renderVppRegDeptOptions() — nạp danh sách phòng khả dụng (vppRegisterableDepts()) vào dropdown, chỉ
+// HIỆN dropdown khi có >1 lựa chọn (có quyền đăng ký hộ thật sự) — mặc định chọn sẵn phòng của chính
+// mình, giữ nguyên lựa chọn cũ nếu đã chọn trước đó (gọi lại khi đổi kỳ không nên tự reset về phòng mình).
+function renderVppRegDeptOptions() {
+  const wrap = document.getElementById('vppRegDeptPickWrap');
+  const sel = document.getElementById('vppRegDeptSelect');
+  const depts = vppRegisterableDepts(currentUser);
+  const showPicker = depts.length > 1;
+  wrap.classList.toggle('hidden', !showPicker);
+  if (!showPicker) { sel.innerHTML = ''; return; }
+  const prevValue = sel.value;
+  sel.innerHTML = depts.map(d => `<option value="${escapeHtml(d)}">${escapeHtml(d)}${d === currentUser.dept ? ' (phòng của tôi)' : ''}</option>`).join('');
+  sel.value = depts.includes(prevValue) ? prevValue : currentUser.dept;
+}
+function onVppRegDeptChange() {
+  onVppRegPeriodChange();
+}
 function renderVppRegPeriodOptions() {
   const sel = document.getElementById('vppRegPeriodSelect');
   const noPerm = !canRegisterVpp(currentUser);
@@ -294,12 +320,14 @@ function renderVppRegPeriodOptions() {
   sel.disabled = noPerm || excluded;
   if (noPerm || excluded) {
     sel.innerHTML = '';
+    document.getElementById('vppRegDeptPickWrap').classList.add('hidden');
     document.getElementById('vppRegNoPeriodNote').classList.add('hidden');
     document.getElementById('vppRegItemsWrap').classList.add('hidden');
     document.getElementById('vppRegAlreadySentNote').classList.add('hidden');
     vppFormDraftId = null;
     return;
   }
+  renderVppRegDeptOptions();
   const openPeriods = DB.vppPeriods.filter(vppPeriodIsOpen);
   sel.innerHTML = `<option value="">-- Chọn kỳ đăng ký --</option>` +
     openPeriods.map(p => `<option value="${p.id}">${escapeHtml(p.name)}${p.endDate ? ` (hạn ${escapeHtml(p.endDate)})` : ''}</option>`).join('');
@@ -320,8 +348,13 @@ function vppStripAccents(s) {
 // Tìm hồ sơ đăng ký (khác REJECTED — REJECTED coi như kết thúc, cho đăng ký lại từ đầu) của CHÍNH
 // người dùng hiện tại ở 1 kỳ — quyết định form ở trên hiển thị tạo mới trống, sửa tiếp NHÁP đã lưu,
 // hay chỉ xem (đã Gửi/đã duyệt, không sửa qua form này được nữa).
-function findOwnVppRegForPeriod(periodId) {
-  return DB.vppRegistrations.find(r => r.periodId === periodId && r.creator === currentUser.username && r.status !== 'REJECTED');
+// dept (12/2026, "đăng ký hộ phòng ban khác") — nay THÊM điều kiện khớp đúng dept đang chọn trên form:
+// 1 người có quyền vppRegisterOtherDept có thể có NHIỀU hồ sơ trong CÙNG 1 kỳ (mỗi hồ sơ 1 phòng khác
+// nhau — xem duplicate-check theo (periodId, creator, dept) ở lib/createValidation.js), nên không còn
+// tìm đúng "DUY NHẤT 1 hồ sơ của mình ở kỳ này" nữa mà phải tìm đúng hồ sơ CỦA PHÒNG đang chọn. Người
+// KHÔNG có quyền này luôn chỉ có 1 dept khả dụng (phòng mình) nên hành vi không đổi.
+function findOwnVppRegForPeriod(periodId, dept) {
+  return DB.vppRegistrations.find(r => r.periodId === periodId && r.creator === currentUser.username && r.dept === dept && r.status !== 'REJECTED');
 }
 
 // vppDeptBudgetStatus: cache trạng thái quỹ ngân sách CỦA PHÒNG BAN currentUser cho kỳ đang mở form
@@ -332,9 +365,13 @@ function findOwnVppRegForPeriod(periodId) {
 // null = kỳ này chưa đặt ngân sách cho phòng (totalBudget=0) hoặc chưa tải xong/lỗi mạng.
 let vppDeptBudgetStatus = null;
 
-async function fetchVppDeptBudgetStatus(periodId) {
+// dept (12/2026, tuỳ chọn — "đăng ký hộ phòng ban khác") — không truyền/đúng phòng mình thì hành vi y
+// hệt cũ; khác phòng mình thì server tự gác qua quyền vppRegisterOtherDept (xem GET /dept-budget-status,
+// routes/vppCatalog.js), 403 nếu không có quyền.
+async function fetchVppDeptBudgetStatus(periodId, dept) {
   try {
-    const res = await fetch(`/api/vpp/dept-budget-status/${periodId}`);
+    const qs = dept ? `?dept=${encodeURIComponent(dept)}` : '';
+    const res = await fetch(`/api/vpp/dept-budget-status/${periodId}${qs}`);
     if (!res.ok) return null;
     return await res.json();
   } catch (e) {
@@ -342,8 +379,8 @@ async function fetchVppDeptBudgetStatus(periodId) {
   }
 }
 
-async function refreshVppDeptBudgetStatus(periodId) {
-  vppDeptBudgetStatus = periodId ? await fetchVppDeptBudgetStatus(periodId) : null;
+async function refreshVppDeptBudgetStatus(periodId, dept) {
+  vppDeptBudgetStatus = periodId ? await fetchVppDeptBudgetStatus(periodId, dept) : null;
   updateVppRegTotalDisplay();
 }
 
@@ -357,7 +394,8 @@ async function onVppRegPeriodChange() {
   const period = DB.vppPeriods.find(p => p.id === periodId);
   if (!period) { wrap.classList.add('hidden'); noteEl.classList.add('hidden'); return; }
 
-  const existing = findOwnVppRegForPeriod(periodId);
+  const selectedDept = vppRegSelectedDept();
+  const existing = findOwnVppRegForPeriod(periodId, selectedDept);
   if (existing && existing.status !== 'DRAFT') {
     wrap.classList.add('hidden');
     noteEl.innerHTML = existing.status === 'APPROVED'
@@ -399,7 +437,7 @@ async function onVppRegPeriodChange() {
   document.getElementById('vppRegItemsNoMatch').classList.add('hidden');
   wrap.classList.remove('hidden');
   updateVppRegTotalDisplay();
-  refreshVppDeptBudgetStatus(periodId); // async, tự cập nhật lại hiển thị khi tải xong (xem hàm ở trên)
+  refreshVppDeptBudgetStatus(periodId, selectedDept); // async, tự cập nhật lại hiển thị khi tải xong (xem hàm ở trên)
 
   const submitBtn = document.getElementById('btnVppRegSubmitDraft');
   submitBtn.classList.toggle('hidden', !vppFormDraftId);
@@ -506,6 +544,10 @@ async function saveVppRegDraft() {
     } else {
       const payload = {
         code: `DK-VPP-${period.code || period.id}-${currentUser.username}-${Date.now()}`,
+        // dept (12/2026, "đăng ký hộ phòng ban khác") — mặc định phòng của chính mình, CHỈ đổi được nếu
+        // có quyền vppRegisterOtherDept (dropdown #vppRegDeptSelect mới hiện khi đó, xem vppRegSelectedDept()).
+        // Server vẫn tự gác lại qua scopeAllows() (lib/createValidation.js) — không có cách lách qua payload thô.
+        dept: vppRegSelectedDept(),
         periodId, items, createdAt: new Date().toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }),
         ...extraApprovalFields
       };
@@ -541,7 +583,9 @@ async function submitVppRegDraftAction(regId, fromForm) {
   // withAppLock ở routes/records.js) nên không tin riêng bước này.
   const period = DB.vppPeriods.find(p => p.id === r.periodId);
   if (period) {
-    const status = await fetchVppDeptBudgetStatus(period.id);
+    // r.dept (12/2026) — PHÒNG CỦA HỒ SƠ, không phải phòng người đang bấm Gửi (có thể khác nhau nếu đăng
+    // ký hộ) — truyền đúng dept này để server trả về đúng ngân sách CỦA PHÒNG HỒ SƠ.
+    const status = await fetchVppDeptBudgetStatus(period.id, r.dept);
     const total = vppCalcItemsTotal(r.items);
     if (status && status.totalBudget > 0 && total > status.remaining) {
       return alert(
@@ -734,12 +778,17 @@ async function refreshVpp() {
   moduleRefreshLastUpdatedLabel('vppLastUpdated');
 }
 
-// "Sửa Nháp" ở danh sách -> chọn đúng kỳ trong form phía trên rồi nạp lại nội dung NHÁP để sửa tiếp
-// (dùng chung onVppRegPeriodChange() — form tự nhận ra đây là NHÁP của chính mình qua findOwnVppRegForPeriod()).
+// "Sửa Nháp" ở danh sách -> chọn đúng kỳ (VÀ đúng phòng, 12/2026) trong form phía trên rồi nạp lại nội
+// dung NHÁP để sửa tiếp (dùng chung onVppRegPeriodChange() — form tự nhận ra đây là NHÁP của chính mình
+// qua findOwnVppRegForPeriod()). PHẢI gán #vppRegDeptSelect TRƯỚC khi gọi onVppRegPeriodChange() —
+// vppRegSelectedDept() đọc đúng giá trị đang chọn trên dropdown, sai thứ tự sẽ không tìm ra đúng nháp
+// nếu người này có >1 nháp ở CÙNG kỳ cho các phòng KHÁC nhau.
 function editVppRegDraft(id) {
   const r = DB.vppRegistrations.find(x => x.id === id);
   if (!r) return;
   document.getElementById('vppRegPeriodSelect').value = String(r.periodId);
+  const deptSel = document.getElementById('vppRegDeptSelect');
+  if (deptSel && [...deptSel.options].some(o => o.value === r.dept)) deptSel.value = r.dept;
   onVppRegPeriodChange();
   document.getElementById('vppRegItemsWrap').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }

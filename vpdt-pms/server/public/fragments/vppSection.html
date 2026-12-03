@@ -11,6 +11,13 @@
       <div id="vppDashboardCards"></div>
       <div class="bg-orange-50 p-4 rounded border border-orange-200 space-y-3">
         <h3 class="font-bold text-orange-900 text-sm flex items-center gap-1">📝 Đăng Ký Văn Phòng Phẩm</h3>
+        <!-- vppRegDeptPickWrap (12/2026, "đăng ký hộ phòng ban khác") — CHỈ hiện khi người này được cấp
+             quyền vppRegisterOtherDept cho ít nhất 1 phòng ngoài phòng mình (renderVppRegDeptOptions(),
+             module-vpp.js) — ẩn mặc định thì luôn đăng ký cho đúng phòng mình như trước, không đổi gì. -->
+        <div id="vppRegDeptPickWrap" class="hidden">
+          <label class="block text-xs font-semibold text-gray-600 mb-1">Đăng ký hộ phòng ban</label>
+          <select id="vppRegDeptSelect" data-op-change="onVppRegDeptChange" class="w-full border p-2 rounded text-sm bg-white"></select>
+        </div>
         <div>
           <label class="block text-xs font-semibold text-gray-600 mb-1">Chọn kỳ đăng ký (đang mở)</label>
           <select id="vppRegPeriodSelect" data-op-change="onVppRegPeriodChange" class="w-full border p-2 rounded text-sm bg-white"></select>

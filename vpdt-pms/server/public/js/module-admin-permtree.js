@@ -196,6 +196,9 @@ function collectPermsFromForm() {
     // vppAllowSelfApprove (11/2026) — xem chú thích đầy đủ ở docAllowSelfApprove phía trên +
     // MODULE_CONFIGS.vppRegistrations.allowSelfDeciding (lib/workflowEngine.js).
     vppAllowSelfApprove: document.getElementById('pVppAllowSelfApprove').checked,
+    // vppRegisterOtherDept {all, depts[]} (12/2026) — xem chú thích đầy đủ ở
+    // renderVppRegisterOtherDeptScopeCheckboxes() (module-admin.js)/systemSection.html.
+    vppRegisterOtherDept: scopeFromMultiSelectDropdown('pVppRegisterOtherDeptAll', 'pVppRegisterOtherDeptDeptContainer'),
     reportManage: document.getElementById('pReportManage').checked,
     reportAggregate: document.getElementById('pReportAggregate').checked,
     reportEntryCreate: document.getElementById('pReportEntryCreate').checked,
@@ -572,6 +575,11 @@ function populatePermsForm(permsInput, targetDept) {
   document.getElementById('pVppReportView').checked = !!perms.vppReportView;
   document.getElementById('pVppRegisterCreate').checked = !!perms.vppRegisterCreate;
   document.getElementById('pVppAllowSelfApprove').checked = !!perms.vppAllowSelfApprove;
+  // vppRegisterOtherDept {all, depts[]} (12/2026) — quyền hoàn toàn MỚI, không có dữ liệu cũ boolean nào
+  // cần tương thích ngược (mặc định rỗng = chưa cấp, chỉ đăng ký được đúng phòng của chính mình).
+  const vppRegisterOtherDeptScope = perms.vppRegisterOtherDept || {};
+  document.getElementById('pVppRegisterOtherDeptAll').checked = !!vppRegisterOtherDeptScope.all;
+  setVppRegisterOtherDeptScopeCheckboxes(vppRegisterOtherDeptScope.depts);
   document.getElementById('pReportManage').checked = !!perms.reportManage;
   document.getElementById('pReportAggregate').checked = !!perms.reportAggregate;
   document.getElementById('pReportEntryCreate').checked = !!perms.reportEntryCreate;
@@ -620,6 +628,7 @@ function populatePermsForm(permsInput, targetDept) {
   toggleKiemKePeriodCloseScopeGroup();
   toggleKiemKeShelfLockScopeGroup();
   toggleKiemKeConfirmDoScopeGroup();
+  toggleVppRegisterOtherDeptScopeGroup();
 
   refreshPermTreeBadges();
   clearPermTreeDirtyMarks();

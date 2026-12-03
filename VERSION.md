@@ -1,9 +1,48 @@
 # Phiên bản hiện tại
 
-**32.0** (nguồn: `server/package.json`, field `version`, cũng là số hiển thị ở badge góc màn hình +
+**32.1** (nguồn: `server/package.json`, field `version`, cũng là số hiển thị ở badge góc màn hình +
 `/api/health`). Từ v2.0 trở đi đổi sang định dạng `MAJOR.MINOR` (không còn semver 3 phần kiểu
-`1.100.0`) — xem quy tắc đánh version trong `CLAUDE.md`. MINOR đã chạm trần 99 ở v31.99 nên lần merge
-này cuộn sang MAJOR mới `32.0`, đúng quy tắc đánh version trong `CLAUDE.md`.
+`1.100.0`) — xem quy tắc đánh version trong `CLAUDE.md`.
+
+## v32.1 (2026-12): Văn Phòng Phẩm — cho phép "Đăng Ký Hộ Phòng Ban Khác" (quyền mới)
+
+Theo yêu cầu người dùng: "ở đăng ký vpp khi người dùng đăng nhập thì đã fix
+phòng ban và họ chỉ đk được phòng ban của họ, nhưng vấn đề tôi muốn đăng ký
+hộ phòng ban khác thì tôi xử lý ntn?" — trước đây `vppRegistrations` có
+`forceOwnDept: true` (`lib/createValidation.js`), ép CỨNG `record.dept` =
+đúng phòng của người đăng nhập, không ai (kể cả admin) đăng ký hộ được
+phòng khác.
+
+- **Quyền mới `vppRegisterOtherDept` {all, depts[]}** (Cây Phân Quyền, khối
+  "12. Văn Phòng Phẩm") — đúng khuôn `{all,depts[]}` đã dùng cho
+  `shelfReportView`/`kiemKeConfirmDo`: admin tích "Tất Cả Phòng Ban" hoặc
+  dùng ô tìm-kiếm-gõ-chọn-nhiều để cấp đúng danh sách phòng ban cụ thể 1
+  người được đăng ký hộ (ngoài phòng của chính họ — phòng mình LUÔN đăng ký
+  được, không cần quyền này).
+- **`forceOwnDept: true` → `false`** cho `vppRegistrations`, `getScope`
+  đọc đúng quyền mới, gác qua `scopeAllows()` dùng chung toàn hệ thống —
+  không ai lách được qua payload thô (thiếu quyền vẫn 403 dù tự soạn
+  request).
+- **Form "📝 Đăng Ký"**: thêm dropdown "Đăng ký hộ phòng ban" — CHỈ hiện khi
+  có quyền (người không có quyền không thấy gì khác, vẫn y hệt cũ). Chọn
+  phòng nào thì Ngân sách phòng ban còn lại hiển thị ĐÚNG theo phòng đó
+  (không phải phòng của người đăng ký) — `GET /api/vpp/dept-budget-status`
+  nhận thêm `?dept=` tuỳ chọn, gác quyền y hệt.
+- **"1 đăng ký/người/kỳ" nới thành "1 đăng ký/người/PHÒNG BAN/kỳ"** — người
+  được cấp nhiều phòng tạo được NHIỀU hồ sơ trong CÙNG 1 kỳ (mỗi hồ sơ 1
+  phòng khác nhau); quỹ ngân sách/người duyệt vẫn tự đúng theo phòng của
+  TỪNG hồ sơ, không cần cấu hình gì thêm (đã sẵn có từ trước, chỉ cần dept
+  đúng). Phòng đã chọn lúc tạo KHÔNG đổi được sau khi lưu nháp.
+- Test: file mới `tests/test-vpp-register-other-dept.js` (14 kịch bản, trực
+  tiếp `validateAndPrepareCreate()`/`scopeAllows()`, không cần DB) + sửa 2
+  fixture cũ (`test-vpp.js`, `test-extra-approval-groups.js`) thiếu field
+  `dept` do hợp đồng client giờ luôn phải gửi field này. Hồi quy toàn bộ
+  test VPP/Cây Phân Quyền/Ma Trận liên quan — không lỗi (1 lỗi carRegs
+  không liên quan, xác nhận PRE-EXISTING qua `git stash` trước khi sửa gì).
+- Demo Playwright gửi người dùng xác nhận trước khi merge (Cây Phân Quyền +
+  form đăng ký, cả 2 trạng thái trước/sau khi chọn phòng).
+- Thao tác deploy: chỉ copy code + `pm2 restart`, không đổi `schema.sql`/
+  `.env`/`dependencies`.
 
 ## v32.0 (2026-12): LỖI THẬT PRODUCTION đã vá — quỹ Phép Năm CHƯA TỪNG được tự động tạo thành công (NULL Id)
 
