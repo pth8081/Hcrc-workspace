@@ -11781,7 +11781,7 @@ cả, chỉ thêm 1 đường đọc.
 
 **Test**: `tests/test-dsmart-wholesale-price.js` thêm 3 kịch bản (403 cho
 user không phải admin, trả đúng danh sách, lỗi CSDL trả 500 kèm thông báo
-rõ — 131/131 pass); chạy lại toàn bộ `tests/test-dsmart-store-fanout.js`
+rõ — 128/128 pass); chạy lại toàn bộ `tests/test-dsmart-store-fanout.js`
 (26/26), `tests/test-dsmart-natural-key-matching.js` (30/30),
 `tests/test-dsmart-apply-batch-race.js` (10/10),
 `tests/test-dsmart-price-apply-report.js` (8/8),

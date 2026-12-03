@@ -18,7 +18,7 @@ nên "cảm giác" như không ghi nhận.
 - Route mới `GET /api/dsmart-price/retry-queue` (CHỈ admin), gọi thẳng
   `retryQueueStore.listAll()` đã có sẵn — không đổi gì ở logic ghi
   nhận/thử lại.
-- Test mới (131/131 `test-dsmart-wholesale-price.js`) + hồi quy toàn bộ
+- Test mới (128/128 `test-dsmart-wholesale-price.js`) + hồi quy toàn bộ
   test DSmart liên quan, không lỗi. Đã lái Playwright thật xác nhận màn
   hoạt động đúng trước khi merge.
 - Thao tác deploy: chỉ copy code + `pm2 restart`, không đổi `schema.sql`.
