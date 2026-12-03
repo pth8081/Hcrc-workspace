@@ -331,6 +331,11 @@
                siêu thị và máy HO trong cấu hình... để tôi vào tôi mở ra tôi xem là cái trạng thái nó đang
                kết nối hoặc không kết nối"). CHỈ admin, cùng khuôn ẩn/hiện #btnDsmartStoreConnToggle. -->
           <button type="button" data-op="toggleDsmartConnStatusSection" id="btnDsmartConnStatusToggle" class="hidden bg-teal-700 text-white px-2.5 py-1.5 rounded text-xs font-semibold hover:bg-teal-800">📡 Giám Sát Kết Nối (Admin)</button>
+          <!-- "📡 Hàng Đợi Tự Động Thử Lại" (12/2026, theo yêu cầu người dùng: "đang ko ghi nhận khi up
+               file apply cho nhiều ST mà một vài ST lỗi do mất mạng" — hệ thống VẪN ghi nhận đúng vào
+               hàng đợi, chỉ là chưa có màn nào cho admin tự xem). CHỈ admin, cùng khuôn ẩn/hiện
+               #btnDsmartConnStatusToggle. -->
+          <button type="button" data-op="toggleDsmartRetryQueueSection" id="btnDsmartRetryQueueToggle" class="hidden bg-rose-700 text-white px-2.5 py-1.5 rounded text-xs font-semibold hover:bg-rose-800">📡 Hàng Đợi Tự Động Thử Lại (Admin)</button>
         </div>
       </div>
 
@@ -368,6 +373,32 @@
               <th class="p-1.5 text-right">Phản Hồi</th><th class="p-1.5">Chi Tiết</th>
             </tr></thead>
             <tbody id="dsmartConnStatusBody"><tr><td colspan="5" class="p-3 text-center text-gray-400 italic">Bấm "📡 Giám Sát Kết Nối" để kiểm tra</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- "📡 Hàng Đợi Tự Động Thử Lại" (12/2026, theo yêu cầu người dùng — xem chú thích đầy đủ tại
+           GET /retry-queue, routes/dsmartWholesalePrice.js): hiện NGUYÊN hàng đợi
+           dbo.DsmartStoreFanOutRetryQueue — những siêu thị đang CHỜ job nền (chạy mỗi 10 phút) tự thử lại
+           sau khi lỗi lúc Áp Giá/Sửa/Xoá (mất mạng...). Thu gọn mặc định, tự tải lần đầu mở, có nút Làm
+           Mới (cùng khuôn #dsmartConnStatusSection) — KHÔNG có hành động Xoá/Thử Ngay ở đợt này (chỉ xem,
+           job nền tự xử lý). -->
+      <div id="dsmartRetryQueueSection" class="hidden bg-white border rounded-lg p-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div class="font-bold text-sm text-gray-800">📡 Hàng Đợi Tự Động Thử Lại Fan-Out Xuống Siêu Thị</div>
+            <div class="text-[11px] text-gray-500 leading-relaxed">Siêu thị lỗi (mất mạng...) lúc Áp Giá/Sửa/Xoá được ghi nhận TẠI ĐÂY — job nền tự động thử lại mỗi 10 phút, KHÔNG cần thao tác gì thêm. Dòng tự biến mất khỏi danh sách khi thử lại thành công.</div>
+          </div>
+          <button type="button" data-op="refreshDsmartRetryQueue" id="btnDsmartRetryQueueRefresh" class="bg-rose-600 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-rose-700">🔄 Làm Mới</button>
+        </div>
+        <div class="overflow-x-auto border rounded">
+          <table class="w-full text-xs">
+            <thead class="bg-gray-100 text-left"><tr>
+              <th class="p-1.5">Siêu Thị</th><th class="p-1.5">Hành Động</th><th class="p-1.5">Mã Khách B2B</th>
+              <th class="p-1.5">Mã Sản Phẩm</th><th class="p-1.5 text-right">Đã Thử</th>
+              <th class="p-1.5">Lỗi Gần Nhất</th><th class="p-1.5">Lần Cuối Thử</th>
+            </tr></thead>
+            <tbody id="dsmartRetryQueueBody"><tr><td colspan="7" class="p-3 text-center text-gray-400 italic">Bấm "📡 Hàng Đợi Tự Động Thử Lại" để xem</td></tr></tbody>
           </table>
         </div>
       </div>

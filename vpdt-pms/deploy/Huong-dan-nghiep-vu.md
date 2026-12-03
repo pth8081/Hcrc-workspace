@@ -11748,3 +11748,48 @@ CHƯA xác định được chắc chắn, cần theo dõi thêm nếu tái di�
 
 **Thao tác deploy**: chỉ cần copy code + `pm2 restart`, không đổi
 `schema.sql`, không biến môi trường mới.
+
+## 6aa. Giá Bán Buôn: thêm màn "📡 Hàng Đợi Tự Động Thử Lại" cho admin tự xem (12/2026)
+
+Sau bản vá cooldown ở mục 6z, người dùng hỏi tiếp: "Đang ko ghi nhận khi up
+file apply cho nhiều st mà môt vài st lỗi do mất mạng, job nền tự chạy bao
+lâu?". Rà soát lại code xác nhận hệ thống VẪN GHI NHẬN ĐÚNG — bất kỳ siêu
+thị nào lỗi lúc Áp Giá/Sửa/Xoá đều được `enqueueFailedStores()` ghi vào
+bảng `dbo.DsmartStoreFanOutRetryQueue` (xem mục 6s), và job nền
+`jobs/dsmartRetryStoreFanOutQueue.js` tự chạy ngay lúc khởi động server rồi
+lặp lại MỖI 10 PHÚT (`server.js`) để tự thử lại — nhưng TRƯỚC ĐÂY không có
+màn hình nào cho admin TỰ XEM hàng đợi này đang có gì, nên dù ghi nhận
+đúng vẫn không có cách nào tự kiểm tra/tin tưởng được (đây là gap về khả
+năng quan sát — observability — không phải lỗi ghi nhận).
+
+**Đã thêm**: nút "📡 Hàng Đợi Tự Động Thử Lại (Admin)" ngay cạnh nút
+"📡 Giám Sát Kết Nối (Admin)" ở "💰 Cài Đặt Giá Bán Buôn" (Hỗ Trợ IT) — bấm
+mở ra bảng hiện NGUYÊN `dbo.DsmartStoreFanOutRetryQueue`: Siêu Thị, Hành
+Động (✅ Áp Dụng/🗑️ Xoá), Mã Khách B2B, Mã Sản Phẩm, Đã Thử (số lần job
+nền đã thử), Lỗi Gần Nhất, Lần Cuối Thử. Thu gọn mặc định, tự tải dữ liệu
+LẦN ĐẦU mở khung (giống "📡 Giám Sát Kết Nối"), có nút "🔄 Làm Mới" cho các
+lần xem lại sau. CHỈ XEM — không có nút Xoá/Thử Ngay ở đợt này, vì job nền
+đã tự xử lý mỗi 10 phút, không cần người dùng can thiệp. Dòng tự biến mất
+khỏi danh sách khi job nền thử lại thành công (do `removeById()` vốn đã có
+từ trước, không đổi gì ở phần xử lý nền).
+
+**Route mới**: `GET /api/dsmart-price/retry-queue` (CHỈ admin, cùng mức
+nhạy cảm với `GET /store-connections`/`GET /connections/status` vì hé lộ
+Mã Khách B2B/Mã Sản Phẩm đang chờ đồng bộ xuống từng siêu thị) — gọi thẳng
+`retryQueueStore.listAll()` đã có sẵn, không đổi logic ghi nhận/thử lại gì
+cả, chỉ thêm 1 đường đọc.
+
+**Test**: `tests/test-dsmart-wholesale-price.js` thêm 3 kịch bản (403 cho
+user không phải admin, trả đúng danh sách, lỗi CSDL trả 500 kèm thông báo
+rõ — 131/131 pass); chạy lại toàn bộ `tests/test-dsmart-store-fanout.js`
+(26/26), `tests/test-dsmart-natural-key-matching.js` (30/30),
+`tests/test-dsmart-apply-batch-race.js` (10/10),
+`tests/test-dsmart-price-apply-report.js` (8/8),
+`tests/test-dsmart-price-mode.js` (65/65),
+`tests/test-dsmart-price-notify-retry.js` (36/36),
+`tests/test-dsmart-price-ui.js` (87/87) — không hồi quy. Đã lái Playwright
+thật (mở tab, bấm nút, chờ bảng tải, kiểm tra đúng nội dung từng cột) xác
+nhận màn hoạt động đúng với dữ liệu giả lập trước khi merge.
+
+**Thao tác deploy**: chỉ cần copy code + `pm2 restart`, không đổi
+`schema.sql`, không biến môi trường mới.
