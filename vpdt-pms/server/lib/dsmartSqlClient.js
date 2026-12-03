@@ -200,6 +200,20 @@ async function fanOutToStores(operation, targetStoreIds) {
         await operation(pool);
         storeResults.push({ storeId: store.id, storeCode: store.storeCode, storeName: store.storeName, ok: true });
       } catch (err) {
+        // LỖI THẬT PRODUCTION TÁI DIỄN LẦN 3 đã vá (12/2026, log Nginx thật xác nhận "504 Gateway Timeout"
+        // lặp lại nhiều lần trong 1 buổi sáng, kể cả với file CHỈ 12-88 dòng — quá nhỏ để tự nó chạm 300s
+        // nếu không có gì bất thường): cooldown ở trên CHỈ áp dụng cho lỗi KẾT NỐI (getStorePool() thất
+        // bại) — nếu 1 siêu thị kết nối (TCP) THÀNH CÔNG nhưng câu lệnh ghi CSPRICE thật sự tại đó bị TREO
+        // (lock contention/blocking session phía CSDL siêu thị, ngoài tầm kiểm soát của app này) tới hết
+        // `requestTimeout=15000ms`, driver `mssql`/`tedious` ném lỗi mã `ETIMEOUT` — TRƯỚC ĐÂY lỗi này rơi
+        // vào đúng nhánh "lỗi nghiệp vụ" (cố ý KHÔNG cooldown, xem chú thích ở nhánh getStorePool() trên),
+        // nên MỖI DÒNG kế tiếp trong vòng lặp /apply lại tự trả giá ĐỦ 15s cho ĐÚNG siêu thị đó — 1 file
+        // chỉ 20+ dòng (20×15s=300s) đã đủ vượt ngưỡng Nginx dù không hề có dòng nào "khổng lồ". Nay coi
+        // ETIMEOUT (treo quá requestTimeout) là MỘT DẠNG "siêu thị tạm không khả dụng" GIỐNG lỗi kết nối —
+        // áp cooldown NGAY để các dòng kế tiếp bỏ qua nhanh, không trả giá timeout lặp lại. Lỗi nghiệp vụ
+        // khác (duplicate key, "chưa từng có dòng này"...) KHÔNG có mã ETIMEOUT, KHÔNG bị ảnh hưởng — giữ
+        // nguyên hành vi cũ.
+        if (err && err.code === 'ETIMEOUT') storeFailureCooldown.set(store.id, Date.now());
         storeResults.push({ storeId: store.id, storeCode: store.storeCode, storeName: store.storeName, ok: false, error: err.message || 'Lỗi không xác định' });
       }
     }));
@@ -223,7 +237,17 @@ function configSignature(cfg) {
 // thuật, đội vận hành CẦN thấy đúng lỗi SQL/kết nối thật để tự chẩn đoán (VD thiếu cột NOT NULL ở
 // CSPRICE ngoài 5 cột đã xác nhận — xem rủi ro nêu ở đầu file).
 class DsmartConfigError extends HttpError { constructor(message) { super(400, message); } }
-class DsmartSqlError extends HttpError { constructor(message) { super(502, message); } }
+// DsmartSqlError(message, cause?) — `cause` (12/2026, Lần 3) là lỗi driver GỐC đã bị bọc vào thông điệp
+// tiếng Việt ở trên; giữ lại `cause.code` (VD 'ETIMEOUT' từ mssql/tedious khi câu lệnh bị treo quá
+// requestTimeout) NGUYÊN VẸN trên lỗi mới — fanOutToStores() cần đọc đúng field này ở operation(pool) để
+// biết 1 lỗi có phải "siêu thị tạm không khả dụng" (cần cooldown) hay chỉ là lỗi nghiệp vụ thường (không
+// cooldown), xem chú thích đầy đủ tại fanOutToStores(). KHÔNG đổi message/status hiển thị cho người dùng.
+class DsmartSqlError extends HttpError {
+  constructor(message, cause) {
+    super(502, message);
+    if (cause && cause.code) this.code = cause.code;
+  }
+}
 
 // getDsmartPool(): mở (hoặc tái dùng) 1 ConnectionPool riêng cho DSmart16 Trung Tâm — tự đóng + mở lại
 // nếu admin vừa đổi cấu hình (so sánh "chữ ký" cấu hình hiện tại với lần mở pool gần nhất).
@@ -446,7 +470,7 @@ async function tryOverwriteExistingRow(pool, { custId, skuId, unit, unitConv, pr
       WHERE CUST_ID = @custId AND SKU_ID = @skuId;
     `);
   } catch (err) {
-    throw new DsmartSqlError(`Lỗi ghi đè CSPRICE (CUST_ID=${custId}, SKU_ID=${skuId}): ${err.message}`);
+    throw new DsmartSqlError(`Lỗi ghi đè CSPRICE (CUST_ID=${custId}, SKU_ID=${skuId}): ${err.message}`, err);
   }
   const rows = result.recordset || [];
   if (!rows.length) return null; // chưa có dòng nào khớp -> caller tự INSERT mới
@@ -474,7 +498,7 @@ async function insertNewRow(pool, { custId, skuId, unit, unitConv, price, taxCod
     `);
   } catch (err) {
     // Hiếm gặp: 2 request đồng thời cùng thêm giá MỚI cho đúng 1 cặp — xem chú thích ở insertWholesalePrice().
-    throw new DsmartSqlError(`Lỗi ghi CSPRICE (THÊM MỚI, CUST_ID=${custId}, SKU_ID=${skuId}): ${err.message}`);
+    throw new DsmartSqlError(`Lỗi ghi CSPRICE (THÊM MỚI, CUST_ID=${custId}, SKU_ID=${skuId}): ${err.message}`, err);
   }
   const rows = result.recordset || [];
   if (!rows.length) {
@@ -497,7 +521,7 @@ async function lookupSkuDefUnitInfo(pool, skuId) {
   try {
     result = await req.query('SELECT PICEUNIT, UNITCONV, TAX_CODE FROM dbo.SKU_DEF WHERE SKU_ID = @skuId;');
   } catch (err) {
-    throw new DsmartSqlError(`Lỗi tra Đơn Vị Tính/Thuế theo Mã Sản Phẩm (bảng SKU_DEF, SKU_ID=${skuId}): ${err.message} — kiểm tra tài khoản SQL đã được GRANT SELECT trên dbo.SKU_DEF chưa (khác quyền trên CSPRICE).`);
+    throw new DsmartSqlError(`Lỗi tra Đơn Vị Tính/Thuế theo Mã Sản Phẩm (bảng SKU_DEF, SKU_ID=${skuId}): ${err.message} — kiểm tra tài khoản SQL đã được GRANT SELECT trên dbo.SKU_DEF chưa (khác quyền trên CSPRICE).`, err);
   }
   const row = result.recordset?.[0];
   if (!row) {
@@ -686,7 +710,7 @@ async function updatePriceOnPool(pool, { dsmartKey, price, frDate, toDate }) {
   try {
     await transaction.begin();
   } catch (err) {
-    throw new DsmartSqlError(`Lỗi mở giao dịch (transaction) CSPRICE trước khi sửa: ${err.message}`);
+    throw new DsmartSqlError(`Lỗi mở giao dịch (transaction) CSPRICE trước khi sửa: ${err.message}`, err);
   }
   let rows;
   try {
@@ -703,7 +727,7 @@ async function updatePriceOnPool(pool, { dsmartKey, price, frDate, toDate }) {
     rows = result.recordset || [];
   } catch (err) {
     try { await transaction.rollback(); } catch (_) { /* transaction có thể đã tự đóng nếu lỗi kết nối giữa chừng */ }
-    throw new DsmartSqlError(`Lỗi ghi CSPRICE (SỬA, CUST_ID=${dsmartKey?.custId}/SKU_ID=${dsmartKey?.skuId}): ${err.message}`);
+    throw new DsmartSqlError(`Lỗi ghi CSPRICE (SỬA, CUST_ID=${dsmartKey?.custId}/SKU_ID=${dsmartKey?.skuId}): ${err.message}`, err);
   }
   if (rows.length > 1) {
     try { await transaction.rollback(); } catch (_) { /* vẫn báo lỗi chính dù rollback lỗi */ }
@@ -716,7 +740,7 @@ async function updatePriceOnPool(pool, { dsmartKey, price, frDate, toDate }) {
   try {
     await transaction.commit();
   } catch (err) {
-    throw new DsmartSqlError(`Lỗi xác nhận (commit) giao dịch CSPRICE sau khi sửa: ${err.message}`);
+    throw new DsmartSqlError(`Lỗi xác nhận (commit) giao dịch CSPRICE sau khi sửa: ${err.message}`, err);
   }
   return naturalKeyFromRow(rows[0]);
 }
@@ -745,7 +769,7 @@ async function deletePriceOnPool(pool, { dsmartKey }) {
   try {
     await transaction.begin();
   } catch (err) {
-    throw new DsmartSqlError(`Lỗi mở giao dịch (transaction) CSPRICE trước khi xoá: ${err.message}`);
+    throw new DsmartSqlError(`Lỗi mở giao dịch (transaction) CSPRICE trước khi xoá: ${err.message}`, err);
   }
   let rows;
   try {
@@ -759,7 +783,7 @@ async function deletePriceOnPool(pool, { dsmartKey }) {
     rows = result.recordset || [];
   } catch (err) {
     try { await transaction.rollback(); } catch (_) { /* transaction có thể đã tự đóng nếu lỗi kết nối giữa chừng */ }
-    throw new DsmartSqlError(`Lỗi xoá CSPRICE (CUST_ID=${dsmartKey?.custId}/SKU_ID=${dsmartKey?.skuId}): ${err.message}`);
+    throw new DsmartSqlError(`Lỗi xoá CSPRICE (CUST_ID=${dsmartKey?.custId}/SKU_ID=${dsmartKey?.skuId}): ${err.message}`, err);
   }
   if (rows.length > 1) {
     try { await transaction.rollback(); } catch (_) { /* vẫn báo lỗi chính dù rollback lỗi */ }
@@ -774,7 +798,7 @@ async function deletePriceOnPool(pool, { dsmartKey }) {
   try {
     await transaction.commit();
   } catch (err) {
-    throw new DsmartSqlError(`Lỗi xác nhận (commit) giao dịch CSPRICE sau khi xoá: ${err.message}`);
+    throw new DsmartSqlError(`Lỗi xác nhận (commit) giao dịch CSPRICE sau khi xoá: ${err.message}`, err);
   }
   return { alreadyGone: false };
 }

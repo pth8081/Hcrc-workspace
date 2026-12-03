@@ -1,8 +1,34 @@
 # Phiên bản hiện tại
 
-**31.95** (nguồn: `server/package.json`, field `version`, cũng là số hiển thị ở badge góc màn hình +
+**31.96** (nguồn: `server/package.json`, field `version`, cũng là số hiển thị ở badge góc màn hình +
 `/api/health`). Từ v2.0 trở đi đổi sang định dạng `MAJOR.MINOR` (không còn semver 3 phần kiểu
 `1.100.0`) — xem quy tắc đánh version trong `CLAUDE.md`.
+
+## v31.96 (2026-12): LỖI THẬT PRODUCTION TÁI DIỄN LẦN 3 đã vá — Giá Bán Buôn /apply vẫn timeout dù file CHỈ 12-88 dòng
+
+Log Nginx thật xác nhận "504 Gateway Timeout" tái diễn 7 lần trong 1 buổi
+sáng trên `/apply`, kể cả với file rất nhỏ (12-88 dòng) — quá nhỏ để tự nó
+chạm ngưỡng 300s nếu không có gì bất thường, chứng tỏ bản vá v31.93 (cooldown
++ giảm batch size) chưa giải quyết hết nguyên nhân.
+
+- **Nguyên nhân thật**: cooldown (`storeFailureCooldown`) ở `fanOutToStores()`
+  CHỈ áp dụng cho lỗi KẾT NỐI (`getStorePool()` thất bại) — nếu 1 siêu thị kết
+  nối (TCP) THÀNH CÔNG nhưng câu lệnh ghi CSPRICE thật sự bị TREO (lock
+  contention phía CSDL siêu thị) tới hết `requestTimeout=15000ms`, driver
+  `mssql`/`tedious` ném lỗi mã `ETIMEOUT` — lỗi này TRƯỚC ĐÂY rơi vào nhánh
+  "lỗi nghiệp vụ" (cố ý không cooldown), khiến MỖI DÒNG kế tiếp trong vòng lặp
+  `/apply` lại tự trả giá ĐỦ 15s cho ĐÚNG siêu thị đó — 1 file chỉ 20+ dòng
+  (20×15s=300s) đã đủ vượt ngưỡng Nginx dù không hề có dòng nào "khổng lồ".
+- **Cách vá**: coi `ETIMEOUT` (treo quá requestTimeout) là MỘT DẠNG "siêu thị
+  tạm không khả dụng" GIỐNG lỗi kết nối — áp cooldown NGAY để các dòng kế
+  tiếp bỏ qua nhanh. Phải sửa thêm `DsmartSqlError` (lớp bọc lỗi driver gốc
+  thành thông điệp tiếng Việt) giữ lại `err.code` gốc qua lớp bọc — nếu không
+  `fanOutToStores()` không bao giờ thấy được mã `ETIMEOUT` thật.
+- Test mới (2 kịch bản mô phỏng ETIMEOUT bằng mã lỗi thật của driver, không
+  phải lỗi giả) + hồi quy toàn bộ test DSmart liên quan (28/28
+  `test-dsmart-store-fanout.js`, 128/128 `test-dsmart-wholesale-price.js`,
+  30/30, 10/10, 8/8, 65/65, 36/36, 87/87) — không lỗi.
+- Thao tác deploy: chỉ copy code + `pm2 restart`, không đổi `schema.sql`.
 
 ## v31.95 (2026-12): LỖI THẬT PRODUCTION đã vá — mất quyền admin riêng khi được gán/gỡ 1 Nhóm Phân Quyền KHÔNG liên quan
 

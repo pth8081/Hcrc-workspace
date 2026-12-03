@@ -46,6 +46,10 @@ function getOrCreateDb(key) {
   return databases.get(key);
 }
 let forceConnectFailFor = null; // key chữ ký kết nối sẽ giả lập connect() thất bại (mô phỏng mất mạng)
+// forceOperationTimeoutFor (12/2026, Lần 3) — giả lập connect() THÀNH CÔNG nhưng câu lệnh ghi CSPRICE
+// thật sự bị TREO quá requestTimeout, ném lỗi mã 'ETIMEOUT' (đúng mã thật mssql/tedious dùng) — KHÁC
+// forceConnectFailFor (connect() thất bại ngay, chưa tới bước ghi).
+let forceOperationTimeoutFor = null;
 
 function dispatchQuery(db, rawText, params) {
   const t = rawText.replace(/\s+/g, ' ').trim();
@@ -147,16 +151,23 @@ function dispatchQuery(db, rawText, params) {
 }
 
 class FakeRequest {
-  constructor(db) { this.db = db; this.params = {}; }
+  constructor(db, key) { this.db = db; this.key = key; this.params = {}; }
   input(name, _type, value) { this.params[name] = value; return this; }
-  async query(text) { return dispatchQuery(this.db, text, this.params); }
+  async query(text) {
+    if (forceOperationTimeoutFor != null && forceOperationTimeoutFor === this.key) {
+      const err = new Error('Timeout: Request failed to complete in 15000ms (giả lập treo thật)');
+      err.code = 'ETIMEOUT';
+      throw err;
+    }
+    return dispatchQuery(this.db, text, this.params);
+  }
 }
 class FakeTransaction {
   constructor(pool) { this.pool = pool; }
   async begin() {}
   async commit() {}
   async rollback() {}
-  request() { return new FakeRequest(this.pool.db); }
+  request() { return new FakeRequest(this.pool.db, this.pool.key); }
 }
 class FakeConnectionPool {
   constructor(cfg) { this.cfg = cfg; this.key = dbKey(cfg); this.db = getOrCreateDb(this.key); }
@@ -164,7 +175,7 @@ class FakeConnectionPool {
     if (forceConnectFailFor === this.key) throw new Error('Simulated: mất kết nối mạng');
     return this;
   }
-  request() { return new FakeRequest(this.db); }
+  request() { return new FakeRequest(this.db, this.key); }
   async close() {}
 }
 const fakeMssql = {
@@ -204,7 +215,7 @@ async function main() {
   hoDbForSeed.skuDef.set('SKU01', skuRow);
   // Seed DEALER ở HO (validateDealerExists() chỉ tra 1 lần tại Trung Tâm, xem dispatchQuery() ở trên) —
   // toàn bộ Mã Khách B2B dùng trong file test này (CUST01-CUST06) đều hợp lệ, không bị khoá.
-  for (const custId of ['CUST01', 'CUST02', 'CUST03', 'CUST04', 'CUST04B', 'CUST04C', 'CUST04D', 'CUST05', 'CUST06']) {
+  for (const custId of ['CUST01', 'CUST02', 'CUST03', 'CUST04', 'CUST04B', 'CUST04C', 'CUST04D', 'CUST05', 'CUST06', 'CUST07', 'CUST08', 'CUST08B']) {
     hoDbForSeed.dealer.set(custId, { BLOCK_CODE: 0 });
   }
 
@@ -294,6 +305,39 @@ async function main() {
       st01Result4 && st01Result4.ok === true, st01Result4);
   }
   forceConnectFailFor = null;
+
+  // ===== LỖI THẬT PRODUCTION TÁI DIỄN LẦN 3 đã vá (12/2026, log Nginx thật xác nhận "504 Gateway
+  // Timeout" lặp lại nhiều lần dù file CHỈ 12-88 dòng — quá nhỏ để tự nó chạm 300s): ST01 kết nối
+  // (connect()) THÀNH CÔNG nhưng câu lệnh ghi CSPRICE thật sự TREO quá requestTimeout (mã lỗi ETIMEOUT) —
+  // TRƯỚC ĐÂY rơi vào nhánh "lỗi nghiệp vụ" (không cooldown), khiến dòng KẾ TIẾP cùng lượt /apply lại
+  // phải trả giá ĐỦ 15s cho ĐÚNG ST01 một lần nữa. Nay ETIMEOUT phải áp cooldown NGAY, giống hệt lỗi
+  // kết nối.
+  forceOperationTimeoutFor = dbKey({ server: 'store01-host', port: 1433, database: 'CSDL_ST01', user: 'st01_user' });
+  {
+    const result1 = await dsmartSqlClient.insertWholesalePrice({ custId: 'CUST07', skuId: 'SKU01', price: 7000, frDate: '2026-07-01', toDate: '2026-12-31' });
+    const st01Result1 = result1.storeResults.find(r => r.storeCode === 'ST01');
+    check('ST01 kết nối tốt nhưng câu lệnh ghi bị treo (ETIMEOUT) -> báo lỗi rõ cho đúng ST01',
+      st01Result1 && st01Result1.ok === false && /treo thật/i.test(st01Result1.error || ''), st01Result1);
+  }
+  {
+    const result2 = await dsmartSqlClient.insertWholesalePrice({ custId: 'CUST08', skuId: 'SKU01', price: 8000, frDate: '2026-07-01', toDate: '2026-12-31' });
+    const st01Result2 = result2.storeResults.find(r => r.storeCode === 'ST01');
+    check('ĐIỂM MẤU CHỐT (Lần 3): dòng kế tiếp CÙNG lượt -> ST01 bị cooldown NGAY dù lỗi là ETIMEOUT (không phải lỗi connect()) -> bỏ qua nhanh, KHÔNG trả giá 15s lần nữa',
+      st01Result2 && st01Result2.ok === false && /vừa lỗi/i.test(st01Result2.error || ''), st01Result2);
+  }
+  forceOperationTimeoutFor = null;
+  // Dọn cooldown ST01 vừa đặt ở trên (thời gian THẬT, không mock) trước khi sang các scenario khác —
+  // nếu không, ST01 vẫn còn "vừa lỗi gần đây" trong 30s thật tiếp theo, làm SAI các scenario Sửa/Xoá
+  // ngay sau đây (vốn không liên quan/không mong đợi cooldown còn sót lại).
+  {
+    const realDateNow = Date.now;
+    Date.now = () => realDateNow() + 31000;
+    try {
+      await dsmartSqlClient.insertWholesalePrice({ custId: 'CUST08B', skuId: 'SKU01', price: 8100, frDate: '2026-07-01', toDate: '2026-12-31' });
+    } finally {
+      Date.now = realDateNow;
+    }
+  }
 
   // ===== updateWholesalePrice (Sửa) fan-out — ST02 CHƯA từng có dòng CUST05 -> báo lỗi rõ cho ST02, HO/ST01 vẫn đúng =====
   {
