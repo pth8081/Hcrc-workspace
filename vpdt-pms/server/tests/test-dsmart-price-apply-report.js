@@ -29,6 +29,10 @@ let CSPRICE = [];
 let ENTRIES = [];
 let APPLY_LOGS = [];
 let FORCE_APPLY_LOG_FAIL = false;
+// NEXT_STORE_RESULTS (12/2026, "📊 Báo Cáo Cài Đặt Giá" — thêm tổng hợp lượt-siêu-thị) — gán mảng
+// storeResults[] mock trả về cho MỖI dòng insertWholesalePrice() tiếp theo (mô phỏng fan-out xuống
+// siêu thị thật, xem lib/dsmartSqlClient.js) — reset về null sau mỗi lần dùng bởi reset() của test.
+let NEXT_STORE_RESULTS = null;
 function collectionArray(c) {
   if (c === 'dsmartWholesalePriceEntries') return ENTRIES;
   if (c === 'dsmartPriceApplyLogs') return FORCE_APPLY_LOG_FAIL ? null : APPLY_LOGS;
@@ -82,10 +86,11 @@ stubModule('lib/dsmartStoreConnectionFileParser', { parseStoreConnectionFile: as
 
 stubModule('lib/dsmartSqlClient', {
   insertWholesalePrice: async ({ custId, skuId, price, frDate, toDate }) => {
+    const storeResults = NEXT_STORE_RESULTS;
     const existing = CSPRICE.find(r => r.CUST_ID === custId && r.SKU_ID === skuId);
-    if (existing) { Object.assign(existing, { WSPRICE: price, FR_DATE: frDate, TO_DATE: toDate }); return { custId, skuId, wasOverwrite: true }; }
+    if (existing) { Object.assign(existing, { WSPRICE: price, FR_DATE: frDate, TO_DATE: toDate }); return { custId, skuId, wasOverwrite: true, storeResults }; }
     CSPRICE.push({ CUST_ID: custId, SKU_ID: skuId, WSPRICE: price, FR_DATE: frDate, TO_DATE: toDate });
-    return { custId, skuId, wasOverwrite: false };
+    return { custId, skuId, wasOverwrite: false, storeResults };
   },
   updateWholesalePrice: async () => { throw new Error('not used'); },
   deleteWholesalePrice: async () => { throw new Error('not used'); },
@@ -140,7 +145,7 @@ async function api(server, method, pathStr, body, asUser) {
   try { payload = await res.json(); } catch (e) { payload = null; }
   return { status: res.status, body: payload };
 }
-function reset() { CSPRICE = []; ENTRIES = []; APPLY_LOGS = []; SYSTEM_LOGS = []; }
+function reset() { CSPRICE = []; ENTRIES = []; APPLY_LOGS = []; SYSTEM_LOGS = []; NEXT_STORE_RESULTS = null; }
 
 function applyPayload(overrides) {
   return Object.assign({
@@ -202,6 +207,49 @@ async function main() {
       }
     });
 
+    // ===== storeAttemptCount/storeSuccessCount (12/2026, người dùng phát hiện: báo cáo không cho biết
+    // bao nhiêu/bao nhiêu SIÊU THỊ đã ghi nhận, chỉ có số DÒNG — xem tallyStoreResults()/routes/
+    // dsmartWholesalePrice.js) =====
+    await test('POST /apply: storeResults mỗi dòng -> cộng dồn ĐÚNG storeAttemptCount/storeSuccessCount vào dsmartPriceApplyLogs', async () => {
+      reset();
+      NEXT_STORE_RESULTS = [
+        { storeId: 1, storeCode: 'ST01', storeName: 'ST01', ok: true },
+        { storeId: 2, storeCode: 'ST02', storeName: 'ST02', ok: false, error: 'Vừa lỗi/chậm bất thường gần đây' },
+        { storeId: 3, storeCode: 'ST03', storeName: 'ST03', ok: true }
+      ];
+      const res = await api(server, 'POST', '/api/dsmart-price/apply', applyPayload(), USER_PRICE);
+      assert.strictEqual(res.status, 200, JSON.stringify(res.body));
+      assert.strictEqual(APPLY_LOGS.length, 1);
+      assert.strictEqual(APPLY_LOGS[0].storeAttemptCount, 3);
+      assert.strictEqual(APPLY_LOGS[0].storeSuccessCount, 2);
+    });
+
+    await test('POST /apply chia 2 batch CÙNG applyBatchId -> cộng dồn storeAttemptCount/storeSuccessCount của CẢ chuỗi (không phải chỉ batch cuối)', async () => {
+      reset();
+      const batchId = 'batch-report-store-1';
+      NEXT_STORE_RESULTS = [{ storeId: 1, storeCode: 'ST01', storeName: 'ST01', ok: true }, { storeId: 2, storeCode: 'ST02', storeName: 'ST02', ok: false, error: 'lỗi' }];
+      const r1 = await api(server, 'POST', '/api/dsmart-price/apply', { rows: [{ custId: 'SC1', skuId: 'SK1', price: 100, frDate: '2026-01-01', toDate: '2026-12-31' }], applyBatchId: batchId, isFinalBatch: false }, USER_PRICE);
+      assert.strictEqual(r1.status, 200, JSON.stringify(r1.body));
+      NEXT_STORE_RESULTS = [{ storeId: 1, storeCode: 'ST01', storeName: 'ST01', ok: true }, { storeId: 2, storeCode: 'ST02', storeName: 'ST02', ok: true }];
+      const r2 = await api(server, 'POST', '/api/dsmart-price/apply', { rows: [{ custId: 'SC2', skuId: 'SK2', price: 200, frDate: '2026-01-01', toDate: '2026-12-31' }], applyBatchId: batchId, isFinalBatch: true }, USER_PRICE);
+      assert.strictEqual(r2.status, 200, JSON.stringify(r2.body));
+      assert.strictEqual(APPLY_LOGS.length, 1, JSON.stringify(APPLY_LOGS));
+      assert.strictEqual(APPLY_LOGS[0].storeAttemptCount, 4, 'gộp đúng 2+2 lượt-siêu thị của cả 2 batch');
+      assert.strictEqual(APPLY_LOGS[0].storeSuccessCount, 3, '1 lỗi ở batch 1 + 2 thành công ở batch 2');
+    });
+
+    await test('POST /apply: dòng LÊN LỊCH (chưa fan-out xuống siêu thị) KHÔNG cộng vào storeAttemptCount', async () => {
+      reset();
+      NEXT_STORE_RESULTS = [{ storeId: 1, storeCode: 'ST01', storeName: 'ST01', ok: true }];
+      const futureDate = new Date(Date.now() + 365 * 86400000).toISOString().slice(0, 10);
+      const res = await api(server, 'POST', '/api/dsmart-price/apply', applyPayload({
+        rows: [{ custId: 'SCHED1', skuId: 'SKS1', price: 300, frDate: futureDate, toDate: '2030-12-31' }], schedule: true
+      }), USER_PRICE);
+      assert.strictEqual(res.status, 200, JSON.stringify(res.body));
+      assert.strictEqual(APPLY_LOGS[0].scheduledCount, 1);
+      assert.strictEqual(APPLY_LOGS[0].storeAttemptCount, 0, 'dòng lên lịch không có storeResults, không được tính vào tổng lượt-siêu thị');
+    });
+
     // ===== GET /apply-stats =====
     await test('GET /apply-stats: quyền itSupportPriceWriteDsmart xem được, KHÔNG có quyền -> 403', async () => {
       reset();
@@ -233,6 +281,30 @@ async function main() {
       const byActorPrice1 = res.body.byActor.find(a => a.actor === 'price1');
       assert.strictEqual(byActorPrice1.batches, 2);
       assert.strictEqual(byActorPrice1.totalRows, 15);
+    });
+
+    await test('GET /apply-stats: summary cộng dồn ĐÚNG totalStoreAttempt/totalStoreSuccess (items cũ thiếu field này mặc định 0, không NaN)', async () => {
+      reset();
+      APPLY_LOGS = [
+        { id: 1, actor: 'price1', actorName: 'A', at: '2026-06-01T00:00:00.000Z', totalRows: 1, successCount: 1, failCount: 0, storeAttemptCount: 34, storeSuccessCount: 30 },
+        { id: 2, actor: 'price1', actorName: 'A', at: '2026-06-02T00:00:00.000Z', totalRows: 2, successCount: 2, failCount: 0, storeAttemptCount: 68, storeSuccessCount: 68 },
+        { id: 3, actor: 'price1', actorName: 'A', at: '2026-06-03T00:00:00.000Z', totalRows: 1, successCount: 1, failCount: 0 } // item CŨ (trước đợt vá) — không có field này
+      ];
+      const res = await api(server, 'GET', '/api/dsmart-price/apply-stats', undefined, USER_PRICE);
+      assert.strictEqual(res.status, 200, JSON.stringify(res.body));
+      assert.strictEqual(res.body.summary.totalStoreAttempt, 102, '34+68+0 (item cũ coi như 0, không NaN)');
+      assert.strictEqual(res.body.summary.totalStoreSuccess, 98, '30+68+0');
+      assert.ok(!Number.isNaN(res.body.summary.totalStoreAttempt) && !Number.isNaN(res.body.summary.totalStoreSuccess));
+    });
+
+    await test('GET /apply-logs: items trả đúng storeAttemptCount/storeSuccessCount nguyên trạng', async () => {
+      reset();
+      NEXT_STORE_RESULTS = [{ storeId: 1, storeCode: 'ST01', storeName: 'ST01', ok: true }, { storeId: 2, storeCode: 'ST02', storeName: 'ST02', ok: false, error: 'lỗi' }];
+      await api(server, 'POST', '/api/dsmart-price/apply', applyPayload(), USER_PRICE);
+      const res = await api(server, 'GET', '/api/dsmart-price/apply-logs', undefined, USER_PRICE);
+      assert.strictEqual(res.status, 200, JSON.stringify(res.body));
+      assert.strictEqual(res.body.items[0].storeAttemptCount, 2);
+      assert.strictEqual(res.body.items[0].storeSuccessCount, 1);
     });
 
     await test('GET /apply-stats: lọc đúng theo from/to (bỏ ngoài khoảng)', async () => {

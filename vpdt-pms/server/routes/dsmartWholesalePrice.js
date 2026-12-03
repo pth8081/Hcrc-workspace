@@ -84,7 +84,13 @@ function logDsmartPrice(req, actionType, targetObject, description) {
 // theo ngày/actor thật ở SQL qua queryDedicatedRecords() (xem routes GET /apply-stats, /apply-logs).
 // Fire-and-forget (không chặn response /apply) — lỗi ghi log thống kê KHÔNG được làm hỏng việc Ghi giá đã
 // thành công, chỉ log cảnh báo console (cùng tinh thần logDsmartPrice() ở trên).
-async function recordDsmartPriceApplyLog(req, { successCount, totalRows, overwriteCount, scheduledCount, sourceFileName, sourceAction, interrupted, applyBatchId }) {
+// storeAttemptCount/storeSuccessCount (12/2026, "📊 Báo Cáo Cài Đặt Giá" — xem tallyStoreResults() ở trên):
+// cộng dồn số LƯỢT-SIÊU-THỊ đã thử/thành công của CẢ lượt "Ghi" (gộp đúng theo applyBatchId như các cột
+// khác) — KHÁC với successCount/totalRows (đếm theo DÒNG giá, không phải theo siêu thị). VD 10 dòng × 34
+// siêu thị = 340 lượt-siêu-thị thử, có thể chỉ 320 thành công dù cả 10 dòng đều "success" (ghi đè/ghi mới
+// ở DSmart16 Trung Tâm vẫn tính là thành công ngay cả khi 1 vài siêu thị tạm chưa nhận được — các siêu thị
+// đó đã tự vào hàng đợi tự động thử lại, xem retryQueueStore.enqueueFailedStores()).
+async function recordDsmartPriceApplyLog(req, { successCount, totalRows, overwriteCount, scheduledCount, sourceFileName, sourceAction, interrupted, applyBatchId, storeAttemptCount, storeSuccessCount }) {
   try {
     await createForCollection('dsmartPriceApplyLogs', () => ({
       id: Date.now() + Math.floor(Math.random() * 1000),
@@ -93,7 +99,8 @@ async function recordDsmartPriceApplyLog(req, { successCount, totalRows, overwri
       totalRows, successCount, failCount: Math.max(0, totalRows - successCount),
       overwriteCount: overwriteCount || 0, scheduledCount: scheduledCount || 0,
       sourceFileName: sourceFileName || null, sourceAction, applyBatchId: applyBatchId || null,
-      interrupted: !!interrupted
+      interrupted: !!interrupted,
+      storeAttemptCount: storeAttemptCount || 0, storeSuccessCount: storeSuccessCount || 0
     }));
   } catch (err) {
     console.error('Ghi báo cáo thống kê Cài Đặt Giá Bán Buôn lỗi:', err.message);
@@ -120,10 +127,26 @@ function touchApplyBatchAccumulator(applyBatchId) {
   cleanupStaleApplyBatchAccumulators();
   let acc = applyBatchAccumulators.get(applyBatchId);
   if (!acc) {
-    acc = { firstSeenAt: Date.now(), successCount: 0, totalRows: 0, overwriteCount: 0, scheduledCount: 0, appliedItems: [] };
+    acc = { firstSeenAt: Date.now(), successCount: 0, totalRows: 0, overwriteCount: 0, scheduledCount: 0, appliedItems: [], storeAttemptCount: 0, storeSuccessCount: 0 };
     applyBatchAccumulators.set(applyBatchId, acc);
   }
   return acc;
+}
+// tallyStoreResults(results) (12/2026, "📊 Báo Cáo Cài Đặt Giá" — người dùng phát hiện: báo cáo không hề
+// cho biết MỖI lượt "Ghi" đã ghi nhận được xuống bao nhiêu/bao nhiêu siêu thị, chỉ thấy số DÒNG thành
+// công — trong khi dòng "thành công" vẫn có thể mới chỉ ghi được ở 1 vài siêu thị trong tổng số đã chọn,
+// các siêu thị còn lại đang chờ hàng đợi tự động thử lại — xem storeFailureCooldown/retryQueueStore).
+// Cộng dồn storeResults[] của MỌI dòng ĐÃ GHI THẬT (success && !scheduled — dòng lên lịch/lỗi không có
+// storeResults) trong 1 lượt /apply thành 2 số duy nhất (đã thử bao nhiêu lượt-siêu thị, thành công bao
+// nhiêu) để accumulate dễ dàng qua nhiều lượt gọi /apply (khi client tự chia batch) giống các cột khác.
+function tallyStoreResults(results) {
+  let attempt = 0, success = 0;
+  for (const r of results) {
+    if (!Array.isArray(r.storeResults)) continue;
+    attempt += r.storeResults.length;
+    success += r.storeResults.filter((sr) => sr.ok).length;
+  }
+  return { attempt, success };
 }
 // flushApplyBatchAccumulator(): gọi khi client gửi lượt "flush" rỗng (rows:[], isFinalBatch:true) SAU 1
 // lượt giữa chừng của chuỗi bị lỗi (client dừng vòng lặp, không bao giờ tới được lượt cuối mang
@@ -157,7 +180,8 @@ async function flushApplyBatchAccumulator(req, applyBatchId, sourceFileName, sou
   logDsmartPrice(req, 'INSERT_DSMART_PRICE', sourceFileName || 'reuse', `Thêm giá bán buôn: ${acc.successCount}/${acc.totalRows} dòng thành công (${sourceAction})${acc.overwriteCount ? `, trong đó ${acc.overwriteCount} dòng GHI ĐÈ giá đã có` : ''}${acc.scheduledCount ? `, trong đó ${acc.scheduledCount} dòng ĐÃ LÊN LỊCH (chưa áp dụng ngay)` : ''} — DỪNG GIỮA CHỪNG do 1 lượt sau đó lỗi`);
   recordDsmartPriceApplyLog(req, {
     successCount: acc.successCount, totalRows: acc.totalRows, overwriteCount: acc.overwriteCount,
-    scheduledCount: acc.scheduledCount, sourceFileName, sourceAction, interrupted: true, applyBatchId
+    scheduledCount: acc.scheduledCount, sourceFileName, sourceAction, interrupted: true, applyBatchId,
+    storeAttemptCount: acc.storeAttemptCount, storeSuccessCount: acc.storeSuccessCount
   });
   if (acc.appliedItems.length) notifyDsmartPriceApplyBatch({ mode: 'MANUAL', actor: req.freshUser.username, items: acc.appliedItems }).catch(() => {});
   applyBatchAccumulators.delete(applyBatchId);
@@ -782,7 +806,14 @@ router.get('/apply-stats', async (req, res) => {
       totalRows: items.reduce((s, i) => s + (i.totalRows || 0), 0),
       totalSuccess: items.reduce((s, i) => s + (i.successCount || 0), 0),
       totalFail: items.reduce((s, i) => s + (i.failCount || 0), 0),
-      distinctActors: new Set(items.map(i => i.actor)).size
+      distinctActors: new Set(items.map(i => i.actor)).size,
+      // totalStoreAttempt/totalStoreSuccess (12/2026, xem chú thích tallyStoreResults()/recordDsmartPriceApplyLog()
+      // — routes/dsmartWholesalePrice.js) — cộng dồn theo LƯỢT-SIÊU-THỊ (KHÁC totalRows đếm theo dòng giá),
+      // giúp admin thấy ngay có bao nhiêu lượt ghi xuống siêu thị chưa thành công trong kỳ đang xem, dù dòng
+      // giá ở DSmart16 Trung Tâm vẫn báo "thành công" (siêu thị chưa nhận được đang chờ hàng đợi tự động
+      // thử lại — items cũ (ghi TRƯỚC đợt vá này) không có field này, mặc định 0, không gây NaN).
+      totalStoreAttempt: items.reduce((s, i) => s + (i.storeAttemptCount || 0), 0),
+      totalStoreSuccess: items.reduce((s, i) => s + (i.storeSuccessCount || 0), 0)
     };
     // byDay: gộp theo NGÀY ĐỊA PHƯƠNG máy chủ (todayDateOnlyIso() dùng getFullYear/getMonth/getDate —
     // KHÔNG dùng toISOString().slice(0,10), xem chú thích tại định nghĩa hàm này — máy chủ production
@@ -1109,21 +1140,26 @@ router.post('/apply', uploadRateLimiter, async (req, res) => {
   // `dsmartApplyBatch:${applyBatchId}` (CÙNG key với nhánh flush phía trên) bọc TRỌN đoạn
   // accumulate+kiểm tra isFinalBatch+log/email+xoá Map — 2 lượt cùng applyBatchId giờ PHẢI xếp hàng qua
   // đúng đoạn này, không còn chen được vào giữa nhau.
+  const storeTally = tallyStoreResults(results);
   const finalizeApplyBatch = async () => {
     let logSuccessCount = successCount, logTotalRows = rows.length, logOverwriteCount = overwriteCount,
-      logScheduledCount = scheduledCount, notifyItems = appliedItems;
+      logScheduledCount = scheduledCount, notifyItems = appliedItems,
+      logStoreAttemptCount = storeTally.attempt, logStoreSuccessCount = storeTally.success;
     if (applyBatchId) {
       const acc = touchApplyBatchAccumulator(applyBatchId);
       acc.successCount += successCount; acc.totalRows += rows.length; acc.overwriteCount += overwriteCount;
       acc.scheduledCount += scheduledCount; acc.appliedItems.push(...appliedItems);
+      acc.storeAttemptCount += storeTally.attempt; acc.storeSuccessCount += storeTally.success;
       logSuccessCount = acc.successCount; logTotalRows = acc.totalRows; logOverwriteCount = acc.overwriteCount;
       logScheduledCount = acc.scheduledCount; notifyItems = acc.appliedItems;
+      logStoreAttemptCount = acc.storeAttemptCount; logStoreSuccessCount = acc.storeSuccessCount;
     }
     if (isFinalBatch) {
-      logDsmartPrice(req, 'INSERT_DSMART_PRICE', sourceFileName || 'reuse', `Thêm giá bán buôn: ${logSuccessCount}/${logTotalRows} dòng thành công (${sourceAction})${logOverwriteCount ? `, trong đó ${logOverwriteCount} dòng GHI ĐÈ giá đã có` : ''}${logScheduledCount ? `, trong đó ${logScheduledCount} dòng ĐÃ LÊN LỊCH (chưa áp dụng ngay)` : ''}`);
+      logDsmartPrice(req, 'INSERT_DSMART_PRICE', sourceFileName || 'reuse', `Thêm giá bán buôn: ${logSuccessCount}/${logTotalRows} dòng thành công (${sourceAction})${logOverwriteCount ? `, trong đó ${logOverwriteCount} dòng GHI ĐÈ giá đã có` : ''}${logScheduledCount ? `, trong đó ${logScheduledCount} dòng ĐÃ LÊN LỊCH (chưa áp dụng ngay)` : ''}${logStoreAttemptCount ? ` — ${logStoreSuccessCount}/${logStoreAttemptCount} lượt ghi xuống siêu thị thành công` : ''}`);
       recordDsmartPriceApplyLog(req, {
         successCount: logSuccessCount, totalRows: logTotalRows, overwriteCount: logOverwriteCount,
-        scheduledCount: logScheduledCount, sourceFileName, sourceAction, interrupted: false, applyBatchId
+        scheduledCount: logScheduledCount, sourceFileName, sourceAction, interrupted: false, applyBatchId,
+        storeAttemptCount: logStoreAttemptCount, storeSuccessCount: logStoreSuccessCount
       });
       // KHÔNG await notify (không chặn response trả về người dùng bằng thời gian gửi SMTP thật) — lỗi
       // gửi mail tự log cảnh báo bên trong, không ảnh hưởng gì tới việc Áp Giá đã ghi CSPRICE thành công.

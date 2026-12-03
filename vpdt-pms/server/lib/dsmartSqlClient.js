@@ -162,6 +162,10 @@ const STORE_FANOUT_CONCURRENCY = 40;
 // nhớ đệm ngay khi có 1 lần thành công (phục hồi được là nhận lại ngay, không đợi hết cooldown).
 const STORE_FAILURE_COOLDOWN_MS = 30000;
 const storeFailureCooldown = new Map(); // storeId -> timestamp lần lỗi gần nhất
+// STORE_SLOW_THRESHOLD_MS (12/2026, xem chú thích đầy đủ tại nhánh operation() thành công bên dưới) —
+// quá nửa requestTimeout=15000ms vẫn còn room an toàn (không bắt nhầm 1 lần chậm bình thường do tải cao
+// nhất thời), nhưng đủ thấp để bắt được đúng kịch bản "siêu thị LUÔN chậm gần kịch trần timeout".
+const STORE_SLOW_THRESHOLD_MS = 8000;
 
 async function fanOutToStores(operation, targetStoreIds) {
   let stores;
@@ -180,7 +184,7 @@ async function fanOutToStores(operation, targetStoreIds) {
     await Promise.all(chunk.map(async (store) => {
       const lastFailAt = storeFailureCooldown.get(store.id);
       if (lastFailAt != null && Date.now() - lastFailAt < STORE_FAILURE_COOLDOWN_MS) {
-        storeResults.push({ storeId: store.id, storeCode: store.storeCode, storeName: store.storeName, ok: false, error: 'Vừa lỗi kết nối gần đây — tạm bỏ qua để tránh chờ lâu, sẽ tự thử lại ở dòng/lượt sau' });
+        storeResults.push({ storeId: store.id, storeCode: store.storeCode, storeName: store.storeName, ok: false, error: 'Vừa lỗi/chậm bất thường gần đây — tạm bỏ qua để tránh chờ lâu, sẽ tự thử lại ở dòng/lượt sau' });
         return;
       }
       // Cooldown CHỈ áp dụng cho lỗi KẾT NỐI (getStorePool() thất bại — mất mạng/sai mật khẩu/SQL Server
@@ -197,7 +201,24 @@ async function fanOutToStores(operation, targetStoreIds) {
         return;
       }
       try {
+        const opStartedAt = Date.now();
         await operation(pool);
+        // LỖI THẬT PRODUCTION đã vá (12/2026, người dùng báo "chạy cho 1 siêu thị và 2 siêu thị thì đều
+        // ổn, nhưng khi chọn Tất Cả (34) thì lỗi ngay ở lượt ĐẦU TIÊN" — "Unexpected token '<'...", tức
+        // Nginx timeout y hệt các lần trước, dù 50 dòng/lượt đã an toàn với vài siêu thị): cooldown ở trên
+        // CHỈ áp dụng khi operation() THẤT BẠI (ETIMEOUT/lỗi kết nối) — nếu 1 siêu thị LUÔN THÀNH CÔNG
+        // nhưng cứ mất gần hết `requestTimeout=15000ms` MỖI LẦN (mạng/VPN tới siêu thị đó chậm thật sự,
+        // KHÔNG đủ chậm để ném lỗi ETIMEOUT), nó KHÔNG BAO GIỜ bị cooldown — chọn "1-2 siêu thị" cụ thể
+        // (không trúng siêu thị chậm này) thì nhanh/ổn, nhưng chọn "Tất Cả" THÌ CHẮC CHẮN LUÔN gồm siêu thị
+        // chậm đó, nên MỖI DÒNG trong lượt lại tự trả giá gần 15s cho ĐÚNG siêu thị này — 50 dòng/lượt ×
+        // ~14s đã đủ vượt xa 300s của Nginx ngay ở lượt ĐẦU TIÊN (khớp đúng báo cáo: 0/906 dòng, dừng ở
+        // lượt 1/19). Nay đo luôn THỜI GIAN operation() THÀNH CÔNG mất bao lâu — nếu vượt
+        // STORE_SLOW_THRESHOLD_MS (quá nửa requestTimeout, đủ bất thường để coi là "chậm nguy hiểm"), áp
+        // CÙNG cơ chế cooldown như lỗi thật (dòng NÀY vẫn ghi thật THÀNH CÔNG, không mất dữ liệu — chỉ các
+        // dòng KẾ TIẾP trong cùng lượt/cùng cooldown mới bị bỏ qua nhanh, và sẽ tự ghi bù qua hàng đợi tự
+        // động thử lại — xem retryQueueStore.enqueueFailedStores() ở routes/dsmartWholesalePrice.js).
+        const opDurationMs = Date.now() - opStartedAt;
+        if (opDurationMs >= STORE_SLOW_THRESHOLD_MS) storeFailureCooldown.set(store.id, Date.now());
         storeResults.push({ storeId: store.id, storeCode: store.storeCode, storeName: store.storeName, ok: true });
       } catch (err) {
         // LỖI THẬT PRODUCTION TÁI DIỄN LẦN 3 đã vá (12/2026, log Nginx thật xác nhận "504 Gateway Timeout"
