@@ -204,7 +204,7 @@ async function main() {
   hoDbForSeed.skuDef.set('SKU01', skuRow);
   // Seed DEALER ở HO (validateDealerExists() chỉ tra 1 lần tại Trung Tâm, xem dispatchQuery() ở trên) —
   // toàn bộ Mã Khách B2B dùng trong file test này (CUST01-CUST06) đều hợp lệ, không bị khoá.
-  for (const custId of ['CUST01', 'CUST02', 'CUST03', 'CUST04', 'CUST05', 'CUST06']) {
+  for (const custId of ['CUST01', 'CUST02', 'CUST03', 'CUST04', 'CUST04B', 'CUST04C', 'CUST04D', 'CUST05', 'CUST06']) {
     hoDbForSeed.dealer.set(custId, { BLOCK_CODE: 0 });
   }
 
@@ -256,6 +256,42 @@ async function main() {
     check('Siêu thị khác (ST02) KHÔNG bị ảnh hưởng, vẫn ghi thành công', st02Result && st02Result.ok === true, st02Result);
     const hoDb = getOrCreateDb(dbKey({ server: 'ho-dsmart16', port: 1433, database: 'DSMART16', user: 'b2b_price' }));
     check('Ghi HO vẫn THÀNH CÔNG dù 1 siêu thị lỗi fan-out (không rollback HO)', hoDb.csprice.has('CUST04|SKU01'));
+  }
+
+  // ===== LỖI ĐÃ VÁ (12/2026, TÁI DIỄN LẦN 2 — log Nginx xác nhận timeout THẬT trên /apply dù v31.90 đã
+  // tăng ngưỡng đồng thời): 1 siêu thị lỗi kết nối LIÊN TỤC nhiều dòng trong 1 lượt /apply TRƯỚC ĐÂY phải
+  // trả giá ĐỦ connectionTimeout cho MỖI dòng — ngay dòng kế tiếp (cùng ST01 vẫn đang forceConnectFailFor)
+  // PHẢI nhận lỗi "vừa lỗi gần đây" (bỏ qua hẳn, KHÔNG thử connect() lại) thay vì lỗi "Simulated: mất kết
+  // nối mạng" (chứng tỏ code đã thử connect() lại — đúng hành vi CŨ, sai).
+  {
+    const result2 = await dsmartSqlClient.insertWholesalePrice({ custId: 'CUST04B', skuId: 'SKU01', price: 4100, frDate: '2026-04-01', toDate: '2026-12-31' });
+    const st01Result2 = result2.storeResults.find(r => r.storeCode === 'ST01');
+    check('Dòng kế tiếp CÙNG lượt: ST01 vừa lỗi -> bỏ qua NGAY (không thử connect() lại), lỗi là thông báo cooldown',
+      st01Result2 && st01Result2.ok === false && /vừa lỗi/i.test(st01Result2.error || ''), st01Result2);
+  }
+  // Hết cooldown (giả lập trôi qua >30s bằng cách tua Date.now(), KHÔNG dùng setTimeout thật để test
+  // chạy nhanh) + siêu thị đã phục hồi (bỏ forceConnectFailFor) -> dòng sau đó PHẢI thử connect() lại và
+  // thành công, KHÔNG còn bị bỏ qua oan dù đã quá hạn cooldown.
+  forceConnectFailFor = null;
+  {
+    const realDateNow = Date.now;
+    Date.now = () => realDateNow() + 31000;
+    try {
+      const result3 = await dsmartSqlClient.insertWholesalePrice({ custId: 'CUST04C', skuId: 'SKU01', price: 4200, frDate: '2026-04-01', toDate: '2026-12-31' });
+      const st01Result3 = result3.storeResults.find(r => r.storeCode === 'ST01');
+      check('Hết cooldown (>30s) + siêu thị đã phục hồi -> thử connect() lại, thành công bình thường',
+        st01Result3 && st01Result3.ok === true, st01Result3);
+    } finally {
+      Date.now = realDateNow;
+    }
+  }
+  // Ngay sau khi phục hồi, dòng kế tiếp (thời gian thật, không tua) vẫn phải thành công NGAY — chứng tỏ
+  // cooldown đã tự xoá khi có 1 lần thành công, không bị kẹt chờ hết cooldown oan lần nữa.
+  {
+    const result4 = await dsmartSqlClient.insertWholesalePrice({ custId: 'CUST04D', skuId: 'SKU01', price: 4300, frDate: '2026-04-01', toDate: '2026-12-31' });
+    const st01Result4 = result4.storeResults.find(r => r.storeCode === 'ST01');
+    check('Sau 1 lần thành công -> cooldown tự xoá ngay, dòng kế tiếp (không cần đợi) vẫn thành công',
+      st01Result4 && st01Result4.ok === true, st01Result4);
   }
   forceConnectFailFor = null;
 
