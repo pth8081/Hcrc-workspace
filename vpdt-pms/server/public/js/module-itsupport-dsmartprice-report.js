@@ -95,12 +95,14 @@ function dsmartPriceReportStatCardHTML(label, value, colorClass) {
     <div class="text-lg font-bold text-gray-800">${value}</div>
   </div>`;
 }
-// Thẻ "Lượt Ghi Xuống Siêu Thị" (12/2026, người dùng phát hiện: báo cáo trước đây chỉ có số DÒNG thành
-// công ở DSmart16 Trung Tâm, không hề cho biết bao nhiêu/bao nhiêu LƯỢT-SIÊU-THỊ đã ghi nhận thật — 1 dòng
-// "thành công" vẫn có thể còn vài siêu thị chưa nhận được, đang chờ hàng đợi tự động thử lại) — chỉ hiện
-// khi có dữ liệu (totalStoreAttempt > 0, tránh "0/0" gây hiểu nhầm với kỳ không có lượt Ghi nào/toàn dòng
-// LÊN LỊCH chưa áp dụng xuống siêu thị nào); items cũ (ghi trước đợt vá này) không có field này, cộng dồn
-// ra 0 — vẫn hiển thị đúng, chỉ là không tính được phần lịch sử cũ.
+// Thẻ "Siêu Thị Đã Ghi Nhận Đủ" (12/2026, SỬA lại đúng theo yêu cầu người dùng: "phải là số lượng st trên
+// tổng số st cài đặt, ko phải số dòng... tôi cài cho 35 siêu thị mà done hết sẽ là 35/35, nếu chỉ được 30
+// thì sẽ là 30/35" — bản đầu lỡ đếm theo LƯỢT-SIÊU-THỊ (dòng × siêu thị, VD 856×34=29104), ra số sai hẳn
+// ý nghĩa, đã sửa sang đếm đúng theo SỐ SIÊU THỊ RIÊNG BIỆT, xem recordDsmartPriceApplyLog()/
+// routes/dsmartWholesalePrice.js) — chỉ hiện khi có dữ liệu (totalStoreTotal > 0, tránh "0/0" gây hiểu
+// nhầm với kỳ không có lượt Ghi nào/toàn dòng LÊN LỊCH chưa áp dụng xuống siêu thị nào); items cũ (ghi
+// trước đợt vá này) không có field này, cộng dồn ra 0 — vẫn hiển thị đúng, chỉ là không tính được phần
+// lịch sử cũ.
 function renderDsmartPriceReportStatCards(summary) {
   const cards = [
     dsmartPriceReportStatCardHTML('Số Lượt "Ghi"', summary.totalBatches.toLocaleString('vi-VN'), 'bg-teal-50 border-teal-200'),
@@ -108,12 +110,12 @@ function renderDsmartPriceReportStatCards(summary) {
     dsmartPriceReportStatCardHTML('Dòng Thành Công', summary.totalSuccess.toLocaleString('vi-VN'), 'bg-emerald-50 border-emerald-200'),
     dsmartPriceReportStatCardHTML('Số Người Thực Hiện', summary.distinctActors.toLocaleString('vi-VN'), 'bg-amber-50 border-amber-200')
   ];
-  if (summary.totalStoreAttempt) {
-    const storeFail = summary.totalStoreAttempt - summary.totalStoreSuccess;
+  if (summary.totalStoreTotal) {
+    const storeNotDone = summary.totalStoreTotal - summary.totalStoreDone;
     cards.push(dsmartPriceReportStatCardHTML(
-      'Lượt Ghi Xuống Siêu Thị',
-      `${summary.totalStoreSuccess.toLocaleString('vi-VN')}/${summary.totalStoreAttempt.toLocaleString('vi-VN')}`,
-      storeFail ? 'bg-orange-50 border-orange-200' : 'bg-emerald-50 border-emerald-200'
+      'Siêu Thị Đã Ghi Nhận Đủ',
+      `${summary.totalStoreDone.toLocaleString('vi-VN')}/${summary.totalStoreTotal.toLocaleString('vi-VN')}`,
+      storeNotDone ? 'bg-orange-50 border-orange-200' : 'bg-emerald-50 border-emerald-200'
     ));
   }
   document.getElementById('dsmartPriceReportStatCards').innerHTML = cards.join('');
@@ -172,12 +174,13 @@ function dsmartPriceReportSourceLabel(sourceAction) {
   return sourceAction === 'REUSE' ? '↩️ Dùng Lại' : '📤 Nộp File';
 }
 // dsmartPriceReportStoreCellHTML(log) (12/2026, xem chú thích renderDsmartPriceReportStatCards() — cột
-// "Siêu Thị" mới): items cũ (ghi TRƯỚC đợt vá này, không có storeAttemptCount) hiện "—" thay vì "0/0" gây
-// hiểu nhầm là "0 siêu thị nào nhận được" (thực ra là KHÔNG CÓ DỮ LIỆU, không phải 0 thành công).
+// "Siêu Thị" hiện ĐÚNG số siêu thị đã ghi nhận đủ / tổng số siêu thị đã nhắm tới trong lượt Ghi này, VD
+// "30/35" — KHÔNG phải số dòng). Items cũ (ghi TRƯỚC đợt vá này, không có storeTotalCount) hiện "—" thay
+// vì "0/0" gây hiểu nhầm là "0 siêu thị nào nhận được" (thực ra là KHÔNG CÓ DỮ LIỆU, không phải 0 xong).
 function dsmartPriceReportStoreCellHTML(log) {
-  if (!log.storeAttemptCount) return '<span class="text-gray-300">—</span>';
-  const fail = log.storeAttemptCount - (log.storeSuccessCount || 0);
-  return `<span class="${fail ? 'text-orange-600 font-bold' : 'text-emerald-700'}">${log.storeSuccessCount || 0}/${log.storeAttemptCount}</span>`;
+  if (!log.storeTotalCount) return '<span class="text-gray-300">—</span>';
+  const notDone = log.storeTotalCount - (log.storeDoneCount || 0);
+  return `<span class="${notDone ? 'text-orange-600 font-bold' : 'text-emerald-700'}">${log.storeDoneCount || 0}/${log.storeTotalCount}</span>`;
 }
 function renderDsmartPriceReportLogs() {
   document.getElementById('paginationContainer_dsmartPriceReportLogs').innerHTML = buildPaginationBoxHTML('dsmartPriceReportLogs', 'renderDsmartPriceReportLogs');
@@ -206,13 +209,13 @@ function exportDsmartPriceReportLogsExcel() {
     at: log.at ? new Date(log.at).toLocaleString('vi-VN') : '', actor: log.actorName || log.actor || '',
     source: dsmartPriceReportSourceLabel(log.sourceAction) + (log.sourceFileName ? ` — ${log.sourceFileName}` : ''),
     totalRows: log.totalRows, successCount: log.successCount, failCount: log.failCount,
-    storeResult: log.storeAttemptCount ? `${log.storeSuccessCount || 0}/${log.storeAttemptCount}` : '',
+    storeResult: log.storeTotalCount ? `${log.storeDoneCount || 0}/${log.storeTotalCount}` : '',
     note: [log.interrupted ? 'Dừng giữa chừng' : '', log.overwriteCount ? `${log.overwriteCount} ghi đè` : '', log.scheduledCount ? `${log.scheduledCount} lên lịch` : ''].filter(Boolean).join(', ')
   }));
   downloadXlsxFromServer('dsmart_price_apply_report.xlsx', 'Báo Cáo Cài Đặt Giá', [
     { key: 'at', header: 'Thời Gian', width: 20 }, { key: 'actor', header: 'Người Thực Hiện', width: 18 }, { key: 'source', header: 'Nguồn', width: 24 },
     { key: 'totalRows', header: 'Tổng Dòng', width: 12 }, { key: 'successCount', header: 'Thành Công', width: 12 }, { key: 'failCount', header: 'Lỗi', width: 10 },
-    { key: 'storeResult', header: 'Siêu Thị (Thành Công/Tổng)', width: 20 },
+    { key: 'storeResult', header: 'Siêu Thị (Đã Xong/Tổng)', width: 20 },
     { key: 'note', header: 'Ghi Chú', width: 30 }
   ], rows);
 }

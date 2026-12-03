@@ -1,8 +1,54 @@
 # Phiên bản hiện tại
 
-**31.98** (nguồn: `server/package.json`, field `version`, cũng là số hiển thị ở badge góc màn hình +
+**31.99** (nguồn: `server/package.json`, field `version`, cũng là số hiển thị ở badge góc màn hình +
 `/api/health`). Từ v2.0 trở đi đổi sang định dạng `MAJOR.MINOR` (không còn semver 3 phần kiểu
-`1.100.0`) — xem quy tắc đánh version trong `CLAUDE.md`.
+`1.100.0`) — xem quy tắc đánh version trong `CLAUDE.md`. **Lưu ý**: MINOR đã chạm trần 99 — lần merge
+KẾ TIẾP phải cuộn sang `32.0` (không phải `.100`), đúng quy tắc đánh version trong `CLAUDE.md`.
+
+## v31.99 (2026-12): SỬA lại đúng cột "Siêu Thị" ở Báo Cáo Cài Đặt Giá — đếm theo SỐ SIÊU THỊ, không phải số dòng
+
+Ngay sau khi v31.98 merge (thêm cột "Siêu Thị" vào Báo Cáo lần đầu), người
+dùng xem demo và chỉ ra NGAY: "Này sai nhé này phải là số lượng st/trên
+tổng số st cài đặt ko phải số dòng. Ví dụ tôi cài cho 35 siêu thị mà done
+hết sẽ là 35/35 nếu chỉ được 30 thì sẽ là 30/35" — kèm ảnh cho thấy cột
+hiện "29104/29104", "24786/29308"... (số QUÁ LỚN so với số siêu thị thật).
+
+- **Lỗi thật**: bản v31.98 đếm theo "LƯỢT-SIÊU-THỊ" = SỐ DÒNG × SỐ SIÊU
+  THỊ (VD 856 dòng × 34 siêu thị = 29104), không phải SỐ SIÊU THỊ RIÊNG
+  BIỆT như ý người dùng — sai hẳn đơn vị đếm, dù tên cột/thẻ vẫn ghi
+  "Siêu Thị".
+- **Cách vá**: đổi hẳn cách tính — `storeTotalCount` = số siêu thị RIÊNG
+  BIỆT đã được nhắm tới trong CẢ lượt "Ghi" (hợp theo mọi dòng, dùng
+  `Set` theo `storeId` để không đếm trùng); `storeDoneCount` = số siêu
+  thị trong đó đã nhận ĐỦ MỌI dòng của lượt này (không có dòng nào lỗi
+  cho đúng siêu thị đó — 1 siêu thị lỗi dù chỉ 1 dòng trong cả lượt lớn
+  vẫn tính "chưa xong" cho TOÀN lượt). VD đúng ý người dùng: cài cho 35
+  siêu thị, xong hết -> "35/35"; chỉ 30 xong -> "30/35". Siêu thị "chưa
+  xong" KHÔNG bị mất dữ liệu — đã tự vào hàng đợi tự động thử lại
+  (`retryQueueStore.enqueueFailedStores()`, xem "📡 Hàng Đợi Tự Động Thử
+  Lại" đã có từ v31.94), job nền tự chạy lại cho tới khi xong, không cần
+  thao tác gì thêm — số liệu trong Báo Cáo là ẢNH CHỤP tại thời điểm Ghi,
+  muốn xem trạng thái MỚI NHẤT của các siêu thị còn dở dang thì xem màn
+  Hàng Đợi Tự Động Thử Lại (cập nhật liên tục).
+- Đổi tên thẻ "Lượt Ghi Xuống Siêu Thị" (ý nghĩa sai) thành "Siêu Thị Đã
+  Ghi Nhận Đủ" (đúng ý nghĩa mới) + đổi nhãn cột Excel "Siêu Thị (Thành
+  Công/Tổng)" thành "Siêu Thị (Đã Xong/Tổng)".
+- Test: viết lại hoàn toàn 5 kịch bản liên quan trong
+  `tests/test-dsmart-price-apply-report.js` (15/15) — thêm kịch bản mô
+  phỏng ĐÚNG kịch bản người dùng nêu (3 dòng cùng fan-out xuống 35 siêu
+  thị, 1 siêu thị luôn lỗi -> phải ra "34/35", KHÔNG được nhân lên
+  "102/105"), + kịch bản 1 siêu thị xuất hiện ở nhiều lượt gọi /apply con
+  không bị đếm trùng, + kịch bản 1 siêu thị lỗi ở lượt con đầu nhưng
+  thành công ở lượt con sau vẫn tính "chưa xong" cho cả lượt lớn. Hồi quy
+  `test-dsmart-wholesale-price.js` (128/128) + `test-dsmart-price-ui.js`
+  (87/87), không lỗi.
+- Thao tác deploy: chỉ copy code + `pm2 restart`, không đổi `schema.sql`
+  (Payload JSON schema-less), không thêm biến môi trường/`dependencies`
+  mới. Dữ liệu `storeAttemptCount`/`storeSuccessCount` đã ghi TRƯỚC bản
+  vá này (đúng v31.98, có thể chỉ tồn tại rất ngắn nếu chưa deploy kịp)
+  sẽ hiện "—" (không có `storeTotalCount`) thay vì số sai — không tự
+  động quy đổi lại, chấp nhận được vì khoảng thời gian v31.98 chạy thật
+  rất ngắn.
 
 ## v31.98 (2026-12): LỖI THẬT PRODUCTION đã vá — Giá Bán Buôn `/apply` lỗi khi chọn "Tất Cả" siêu thị + bổ sung báo cáo lượt-siêu-thị
 
