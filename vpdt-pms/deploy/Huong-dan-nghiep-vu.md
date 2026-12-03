@@ -11857,3 +11857,52 @@ Cây Phân Quyền cho đúng người bị ảnh hưởng sau khi deploy.
 
 **Thao tác deploy**: chỉ cần copy code + `pm2 restart`, không đổi
 `schema.sql`, không biến môi trường mới.
+
+## 6ac. LỖI THẬT PRODUCTION TÁI DIỄN LẦN 3 đã vá: Giá Bán Buôn `/apply` vẫn timeout dù file CHỈ 12-88 dòng (12/2026)
+
+Sau mục 6z (v31.93), người dùng báo lại ĐÚNG lỗi "Unexpected token '<'...
+is not valid JSON" — lần này kèm ảnh chụp cho thấy file CHỈ 12-88 dòng
+cũng lỗi, không cần tới hàng trăm/ngàn dòng như các lần trước. Rà soát
+log thật trên server (đúng quy trình: `pm2 list`/`pm2 describe` xác nhận
+không phải crash-loop OOM — lần OOM thật gần nhất là 4/11/2026, không
+khớp thời điểm báo lỗi; `dmesg` không có gì mới; `grep` log truy cập
+Nginx theo đúng khung giờ lỗi tìm ra bằng chứng quyết định) xác nhận: **7
+trên 10 lượt gọi `POST /api/dsmart-price/apply` trong 1 buổi sáng trả về
+HTTP 504 (Gateway Timeout) THẬT** từ Nginx, xen kẽ với vài lượt 200 thành
+công — không phải crash, không phải OOM, không phải lỗi nghiệp vụ (file
+mẫu).
+
+**Nguyên nhân thật**: `storeFailureCooldown` ở `fanOutToStores()`
+(`lib/dsmartSqlClient.js`) — cơ chế "bỏ qua nhanh 1 siêu thị vừa lỗi" vá ở
+mục 6z — CHỈ áp dụng khi `getStorePool()` (bước KẾT NỐI) thất bại. Nếu 1
+siêu thị kết nối (TCP) THÀNH CÔNG nhưng câu lệnh GHI CSPRICE thật sự tại
+đó bị TREO (lock contention/blocking session phía CSDL siêu thị, hoàn
+toàn ngoài tầm kiểm soát ứng dụng này) tới hết `requestTimeout=15000ms`,
+driver `mssql`/`tedious` ném lỗi mã `ETIMEOUT` — lỗi này rơi vào đúng
+nhánh "lỗi nghiệp vụ" (cố ý KHÔNG cooldown, để không chặn oan siêu thị
+vẫn kết nối tốt chỉ vì 1 dòng lỗi dữ liệu). Hậu quả: MỖI DÒNG kế tiếp
+trong vòng lặp `/apply` lại tự trả giá ĐỦ 15 giây cho ĐÚNG siêu thị đang
+treo — 1 file chỉ 20+ dòng (20×15s = 300s) đã đủ vượt ngưỡng
+`proxy_read_timeout` 300s của Nginx, dù không hề có dòng nào "khổng lồ"
+và các siêu thị khác vẫn hoàn toàn bình thường.
+
+**Cách vá**: coi lỗi mã `ETIMEOUT` (treo quá `requestTimeout`) là MỘT
+DẠNG "siêu thị tạm không khả dụng" GIỐNG HỆT lỗi kết nối — áp cooldown
+30 giây NGAY khi gặp, để các dòng kế tiếp cùng lượt bỏ qua nhanh thay vì
+trả giá 15 giây lặp lại. Phải vá thêm 1 lớp nữa: `DsmartSqlError` (lớp
+bọc lỗi driver gốc thành thông điệp tiếng Việt dễ hiểu cho đội IT, dùng
+xuyên suốt các hàm ghi/sửa/xoá CSPRICE per-siêu-thị) TRƯỚC ĐÂY làm MẤT
+`err.code` gốc khi bọc — nếu không vá thêm bước này, `fanOutToStores()`
+sẽ không bao giờ thấy được mã `ETIMEOUT` thật (luôn nhận lỗi đã bọc,
+không còn mã gốc) nên bản vá cooldown phía trên vô tác dụng trong thực
+tế. Lỗi nghiệp vụ khác (duplicate key, "chưa từng có dòng này"...) không
+mang mã `ETIMEOUT`, không bị ảnh hưởng — giữ nguyên hành vi cũ.
+
+**Test**: thêm 2 kịch bản vào `tests/test-dsmart-store-fanout.js` — mô
+phỏng ĐÚNG mã lỗi thật `ETIMEOUT` (không phải lỗi giả) khi siêu thị kết
+nối tốt nhưng câu lệnh ghi bị treo, xác nhận dòng kế tiếp cùng lượt được
+cooldown ngay thay vì trả giá 15s lần nữa (28/28 pass, tăng từ 26) + hồi
+quy toàn bộ test DSmart liên quan khác, không lỗi.
+
+**Thao tác deploy**: chỉ cần copy code + `pm2 restart`, không đổi
+`schema.sql`, không biến môi trường mới.
