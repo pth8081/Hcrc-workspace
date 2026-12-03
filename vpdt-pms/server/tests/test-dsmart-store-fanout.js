@@ -50,6 +50,13 @@ let forceConnectFailFor = null; // key chữ ký kết nối sẽ giả lập co
 // thật sự bị TREO quá requestTimeout, ném lỗi mã 'ETIMEOUT' (đúng mã thật mssql/tedious dùng) — KHÁC
 // forceConnectFailFor (connect() thất bại ngay, chưa tới bước ghi).
 let forceOperationTimeoutFor = null;
+// forceSlowOperationFor (12/2026, LỖI THẬT PRODUCTION đã vá — người dùng báo "chạy cho 1 siêu thị và 2
+// siêu thị thì đều ổn, nhưng chọn Tất Cả (34) thì lỗi ngay ở lượt đầu tiên") — giả lập query() THÀNH
+// CÔNG (không ném lỗi, KHÁC forceOperationTimeoutFor ở trên) nhưng mất THẬT (real setTimeout, không mock
+// Date.now — đáng tin cậy hơn khi chạy đồng thời nhiều siêu thị khác trong cùng Promise.all) gần hết
+// requestTimeout, đúng kịch bản "siêu thị LUÔN chậm nhưng không đủ chậm để bị ném lỗi ETIMEOUT".
+let forceSlowOperationFor = null;
+const FORCE_SLOW_OPERATION_DELAY_MS = 8200; // > STORE_SLOW_THRESHOLD_MS (8000ms, lib/dsmartSqlClient.js)
 
 function dispatchQuery(db, rawText, params) {
   const t = rawText.replace(/\s+/g, ' ').trim();
@@ -159,6 +166,9 @@ class FakeRequest {
       err.code = 'ETIMEOUT';
       throw err;
     }
+    if (forceSlowOperationFor != null && forceSlowOperationFor === this.key) {
+      await new Promise((r) => setTimeout(r, FORCE_SLOW_OPERATION_DELAY_MS));
+    }
     return dispatchQuery(this.db, text, this.params);
   }
 }
@@ -215,7 +225,7 @@ async function main() {
   hoDbForSeed.skuDef.set('SKU01', skuRow);
   // Seed DEALER ở HO (validateDealerExists() chỉ tra 1 lần tại Trung Tâm, xem dispatchQuery() ở trên) —
   // toàn bộ Mã Khách B2B dùng trong file test này (CUST01-CUST06) đều hợp lệ, không bị khoá.
-  for (const custId of ['CUST01', 'CUST02', 'CUST03', 'CUST04', 'CUST04B', 'CUST04C', 'CUST04D', 'CUST05', 'CUST06', 'CUST07', 'CUST08', 'CUST08B']) {
+  for (const custId of ['CUST01', 'CUST02', 'CUST03', 'CUST04', 'CUST04B', 'CUST04C', 'CUST04D', 'CUST05', 'CUST06', 'CUST07', 'CUST08', 'CUST08B', 'CUST09', 'CUST10', 'CUST10B']) {
     hoDbForSeed.dealer.set(custId, { BLOCK_CODE: 0 });
   }
 
@@ -334,6 +344,51 @@ async function main() {
     Date.now = () => realDateNow() + 31000;
     try {
       await dsmartSqlClient.insertWholesalePrice({ custId: 'CUST08B', skuId: 'SKU01', price: 8100, frDate: '2026-07-01', toDate: '2026-12-31' });
+    } finally {
+      Date.now = realDateNow;
+    }
+  }
+
+  // ===== LỖI THẬT PRODUCTION đã vá (12/2026, người dùng báo "chạy cho 1 và 2 siêu thị thì đều ổn, nhưng
+  // chọn Tất Cả (34) thì lỗi ngay ở lượt ĐẦU TIÊN" — "Unexpected token '<'...", Nginx timeout): ST01
+  // LUÔN THÀNH CÔNG nhưng mất gần hết requestTimeout mỗi lần (mạng/VPN chậm thật, KHÔNG đủ chậm để ném
+  // ETIMEOUT) — trước bản vá này, cooldown chỉ áp dụng khi operation() THẤT BẠI, nên ST01 không bao giờ
+  // bị cooldown dù luôn chậm, khiến MỖI DÒNG trong lượt phải trả giá ĐỦ gần 15s cho ST01. Test này dùng
+  // ĐỘ TRỄ THẬT (không mock Date.now — đáng tin cậy hơn khi Promise.all chạy đồng thời với ST02) để xác
+  // nhận: (1) lần ĐẦU vẫn ghi THẬT thành công (không mất dữ liệu) dù chậm; (2) dòng kế tiếp CÙNG lượt bị
+  // cooldown NGAY (bỏ qua nhanh, không phải đợi lại ~8.2s) — đây chính là cơ chế bảo vệ Nginx timeout khi
+  // chọn "Tất Cả" siêu thị. Timeout mặc định mocha/test runner không áp dụng ở đây (file test thuần Node,
+  // không giới hạn thời gian) nhưng CHẤP NHẬN tốn thêm ~8.2s thật cho scenario này (đúng tinh thần CLAUDE.md
+  // "test thật kỹ, chấp nhận tốn thời gian hơn là lọt lỗi production").
+  forceSlowOperationFor = dbKey({ server: 'store01-host', port: 1433, database: 'CSDL_ST01', user: 'st01_user' });
+  {
+    const start = Date.now();
+    const result1 = await dsmartSqlClient.insertWholesalePrice({ custId: 'CUST09', skuId: 'SKU01', price: 9000, frDate: '2026-09-01', toDate: '2026-12-31' });
+    const elapsed = Date.now() - start;
+    const st01Result1 = result1.storeResults.find(r => r.storeCode === 'ST01');
+    check('ST01 chậm (~8.2s, không lỗi) -> VẪN ghi THẬT thành công (không mất dữ liệu dù chậm)',
+      st01Result1 && st01Result1.ok === true, st01Result1);
+    check('Thời gian chờ thực tế phản ánh đúng độ trễ giả lập (không bị bỏ qua/rút ngắn sai)',
+      elapsed >= FORCE_SLOW_OPERATION_DELAY_MS, { elapsed });
+  }
+  {
+    const start = Date.now();
+    const result2 = await dsmartSqlClient.insertWholesalePrice({ custId: 'CUST10', skuId: 'SKU01', price: 10000, frDate: '2026-09-01', toDate: '2026-12-31' });
+    const elapsed = Date.now() - start;
+    const st01Result2 = result2.storeResults.find(r => r.storeCode === 'ST01');
+    check('ĐIỂM MẤU CHỐT: dòng kế tiếp CÙNG lượt -> ST01 bị cooldown NGAY dù THÀNH CÔNG (chỉ chậm) -> bỏ qua nhanh',
+      st01Result2 && st01Result2.ok === false && /vừa lỗi.*chậm/i.test(st01Result2.error || ''), st01Result2);
+    check('Bỏ qua NHANH THẬT (không phải đợi lại ~8.2s) — đây chính là cơ chế bảo vệ Nginx timeout khi chọn Tất Cả siêu thị',
+      elapsed < FORCE_SLOW_OPERATION_DELAY_MS / 2, { elapsed });
+  }
+  forceSlowOperationFor = null;
+  // Dọn cooldown ST01 (thời gian THẬT, không tua) trước khi sang các scenario khác — cùng lý do/khuôn đã
+  // áp dụng cho scenario ETIMEOUT ở trên.
+  {
+    const realDateNow = Date.now;
+    Date.now = () => realDateNow() + 31000;
+    try {
+      await dsmartSqlClient.insertWholesalePrice({ custId: 'CUST10B', skuId: 'SKU01', price: 10100, frDate: '2026-09-01', toDate: '2026-12-31' });
     } finally {
       Date.now = realDateNow;
     }

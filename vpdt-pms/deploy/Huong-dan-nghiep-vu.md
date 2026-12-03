@@ -12012,3 +12012,87 @@ nếu sai, nên cần hồi quy diện rộng thay vì chỉ test hẹp).
 
 **Thao tác deploy**: chỉ cần copy code + `pm2 restart`, không đổi
 `schema.sql`, không thêm biến môi trường/`dependencies` mới.
+
+## 6ae. LỖI THẬT PRODUCTION đã vá: Giá Bán Buôn `/apply` lỗi khi chọn "Tất Cả" siêu thị + bổ sung báo cáo lượt-siêu-thị (12/2026)
+
+Người dùng báo kèm ảnh chụp: "Giá bán buôn chạy cho 1 st và 2 st thì đều
+ok, nhưng khi chọn all st thì mớ xảy ra lỗi" — ảnh cho thấy đúng lỗi
+"Unexpected token '<', '<html'... is not valid JSON (đã ghi xong 0/906
+dòng trước đó, dừng ở lượt 1/19)" — y hệt triệu chứng Nginx timeout đã
+gặp nhiều lần trước (mục 6ac), nhưng lần này KHÔNG CẦN tới nhiều lượt —
+thất bại NGAY Ở LƯỢT ĐẦU TIÊN dù mỗi lượt chỉ 50 dòng (đã an toàn khi
+chọn vài siêu thị cụ thể trước đó). Người dùng cũng chỉ thẳng ra 1 gap
+khác: "trong bc, ghi nhận bạn ko đưa ra thông tin thành công bao nhiêu
+st trên sl bao nhiêu st cài" — báo cáo "📊 Báo Cáo Cài Đặt Giá" chỉ có số
+DÒNG thành công, không cho biết mỗi lượt Ghi đã ghi nhận được xuống bao
+nhiêu/bao nhiêu SIÊU THỊ.
+
+**Nguyên nhân thật (lỗi "Tất Cả")**: `fanOutToStores()`
+(`lib/dsmartSqlClient.js`) — cơ chế cooldown "bỏ qua nhanh 1 siêu thị vừa
+lỗi" (vá ở mục 6z/6ac) — CHỈ áp dụng khi `operation()` (câu lệnh ghi
+CSPRICE tại siêu thị đó) THẤT BẠI (lỗi kết nối hoặc mã `ETIMEOUT`). Nếu 1
+siêu thị LUÔN THÀNH CÔNG nhưng câu lệnh ghi cứ mất GẦN HẾT
+`requestTimeout=15000ms` MỖI LẦN (mạng/VPN tới siêu thị đó chậm thật sự,
+KHÔNG đủ chậm để driver `mssql`/`tedious` ném lỗi `ETIMEOUT`), siêu thị
+này KHÔNG BAO GIỜ bị cooldown — chọn riêng 1-2 siêu thị cụ thể (không
+trúng đúng siêu thị chậm này) thì nhanh/ổn như bình thường, nhưng chọn
+"Tất Cả" THÌ CHẮC CHẮN LUÔN bao gồm siêu thị chậm đó (vì nó vẫn đang
+Enabled=1), khiến MỖI DÒNG trong lượt lại phải trả giá gần 15s cho đúng
+siêu thị này — 50 dòng/lượt × ~14s đã đủ vượt xa ngưỡng 300s của Nginx
+ngay ở lượt ĐẦU TIÊN, khớp đúng báo cáo (0/906 dòng, dừng ở lượt 1/19).
+
+**Cách vá**: đo luôn THỜI GIAN `operation()` THÀNH CÔNG mất bao lâu — nếu
+vượt `STORE_SLOW_THRESHOLD_MS` (8000ms, hơn nửa `requestTimeout`, đủ bất
+thường để coi là "chậm nguy hiểm" nhưng vẫn còn room tránh bắt nhầm 1 lần
+chậm bình thường do tải cao nhất thời) thì áp CÙNG cơ chế cooldown như lỗi
+thật — dòng ĐANG XỬ LÝ vẫn ghi THẬT thành công (không mất dữ liệu dù
+chậm), chỉ các dòng KẾ TIẾP trong cùng lượt/cùng cửa sổ cooldown (30s) bị
+bỏ qua nhanh thay vì trả giá ~14s lặp lại — các dòng bị bỏ qua này tự ghi
+bù sau qua hàng đợi tự động thử lại đã có sẵn (`retryQueueStore.
+enqueueFailedStores()`, xem mục 6aa "📡 Hàng Đợi Tự Động Thử Lại").
+
+**Báo cáo lượt-siêu-thị (gap thứ 2 người dùng chỉ ra)**: thêm
+`storeAttemptCount`/`storeSuccessCount` — cộng dồn theo LƯỢT-SIÊU-THỊ
+(KHÁC hẳn `totalRows`/`successCount` đếm theo DÒNG giá: VD 10 dòng × 34
+siêu thị = 340 lượt-siêu-thị thử, có thể chỉ 320 thành công dù cả 10
+dòng vẫn tính "thành công" ở DSmart16 Trung Tâm) — vào Payload JSON của
+`dbo.DsmartPriceApplyLogs` (schema-less, không cần đổi `schema.sql`).
+"📊 Báo Cáo Cài Đặt Giá" (Hỗ Trợ IT > "💰 Cài Đặt Giá Bán Buôn") giờ hiện
+thêm:
+- 1 thẻ số **"Lượt Ghi Xuống Siêu Thị"** (chỉ hiện khi kỳ đang xem có dữ
+  liệu loại này — tránh "0/0" gây hiểu nhầm) — màu cam nếu có lượt chưa
+  thành công, xanh lá nếu đủ 100%.
+- 1 cột **"Siêu Thị"** mới trong bảng "Chi Tiết Từng Lượt Ghi" (và trong
+  Xuất Excel) — hiện `X/Y` cho ĐÚNG lượt Ghi đó; items cũ (ghi TRƯỚC đợt
+  vá này, không có field) hiện "—" thay vì "0/0" (tránh hiểu nhầm "0
+  siêu thị nào nhận được" trong khi thực ra chỉ là KHÔNG CÓ DỮ LIỆU).
+- Dòng giá LÊN LỊCH (chưa áp dụng ngay, "2b. Giá Đã Lên Lịch") KHÔNG tính
+  vào `storeAttemptCount` — đúng ngữ nghĩa (chưa thật sự fan-out xuống
+  siêu thị nào).
+
+**Lưu ý trả lời thêm cho người dùng (không phải lỗi, chỉ giải thích rõ cơ
+chế đang có sẵn)**: 1 dòng giá fan-out xuống 1 siêu thị bị lỗi/bị bỏ qua
+do cooldown KHÔNG bị mất — nó đã TỰ VÀO hàng đợi tự động thử lại
+(`retryQueueStore.enqueueFailedStores()`, job nền tự chạy lại mỗi 10
+phút, xem màn "📡 Hàng Đợi Tự Động Thử Lại" đã có từ mục 6aa) cho tới khi
+ghi thành công. Cũng nhân dịp này trả lời câu hỏi liên quan của người
+dùng: khi Áp Giá CHỈ cho 1 vài siêu thị cụ thể (không phải "Tất Cả"),
+phạm vi siêu thị đó được ĐÓNG BĂNG lại trên dòng giá (`targetStoreIds`)
+— Sửa/Xoá SAU NÀY (kể cả Tự Động Xoá Khi Hết Hạn) đều tái dùng ĐÚNG danh
+sách đã chọn lúc Thêm, KHÔNG bao giờ tự ý mở rộng ra "Tất Cả" siêu thị
+đang bật — xem lỗi thật đã vá TRƯỚC ĐÂY riêng cho job Tự Động Xoá (tìm
+"targetStoreIds" trong `jobs/dsmartAutoDeleteExpiredPrices.js`).
+
+**Test**: `tests/test-dsmart-store-fanout.js` (32/32, +4 kịch bản mới —
+dùng ĐỘ TRỄ THẬT qua `setTimeout` thay vì mock `Date.now()`, đáng tin cậy
+hơn khi Promise.all chạy đồng thời nhiều siêu thị khác trong cùng lượt)
++ `tests/test-dsmart-price-apply-report.js` (19/19, +5 kịch bản cộng dồn
+storeAttemptCount/storeSuccessCount qua nhiều batch + items cũ thiếu
+field không gây NaN). Hồi quy toàn bộ test DSmart liên quan khác
+(`test-dsmart-wholesale-price.js` 128/128, `test-dsmart-price-ui.js`
+87/87, `test-dsmart-natural-key-matching.js` 30/30 + 6 file DSmart khác),
+không lỗi.
+
+**Thao tác deploy**: chỉ cần copy code + `pm2 restart`, không đổi
+`schema.sql` (Payload JSON schema-less, đủ thêm field mới ngay), không
+thêm biến môi trường/`dependencies` mới.

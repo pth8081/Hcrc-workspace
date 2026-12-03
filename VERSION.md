@@ -1,8 +1,63 @@
 # Phiên bản hiện tại
 
-**31.97** (nguồn: `server/package.json`, field `version`, cũng là số hiển thị ở badge góc màn hình +
+**31.98** (nguồn: `server/package.json`, field `version`, cũng là số hiển thị ở badge góc màn hình +
 `/api/health`). Từ v2.0 trở đi đổi sang định dạng `MAJOR.MINOR` (không còn semver 3 phần kiểu
 `1.100.0`) — xem quy tắc đánh version trong `CLAUDE.md`.
+
+## v31.98 (2026-12): LỖI THẬT PRODUCTION đã vá — Giá Bán Buôn `/apply` lỗi khi chọn "Tất Cả" siêu thị + bổ sung báo cáo lượt-siêu-thị
+
+Người dùng báo: "chạy cho 1 st và 2 st thì đều ok, nhưng khi chọn all st
+thì mớ xảy ra lỗi" (kèm ảnh "Unexpected token '<'... đã ghi xong 0/906
+dòng trước đó, dừng ở lượt 1/19") — đúng triệu chứng Nginx timeout đã gặp
+nhiều lần trước (xem v31.93/v31.96), nhưng lần này xảy ra NGAY Ở LƯỢT ĐẦU
+TIÊN dù mỗi lượt chỉ 50 dòng (đã an toàn khi chọn vài siêu thị cụ thể).
+Người dùng cũng chỉ ra đúng: báo cáo "📊 Báo Cáo Cài Đặt Giá" không hề cho
+biết mỗi lượt Ghi đã ghi nhận được xuống bao nhiêu/bao nhiêu SIÊU THỊ,
+chỉ có số DÒNG — gây khó chẩn đoán khi 1 vài siêu thị tạm chưa nhận giá.
+
+- **Nguyên nhân thật (lỗi 1)**: `fanOutToStores()` (`lib/dsmartSqlClient.js`)
+  chỉ áp cooldown khi 1 siêu thị THẤT BẠI (lỗi kết nối/ETIMEOUT) — nếu 1
+  siêu thị LUÔN THÀNH CÔNG nhưng cứ mất gần hết `requestTimeout=15000ms`
+  MỖI LẦN (mạng/VPN chậm thật sự, KHÔNG đủ chậm để ném lỗi), nó KHÔNG BAO
+  GIỜ bị cooldown. Chọn 1-2 siêu thị cụ thể (không trúng siêu thị chậm
+  này) thì nhanh/ổn, nhưng chọn "Tất Cả" THÌ CHẮC CHẮN LUÔN gồm siêu thị
+  chậm đó — mỗi dòng trong lượt phải trả giá gần 15s cho đúng siêu thị
+  này, 50 dòng/lượt × ~14s đã đủ vượt xa 300s của Nginx ngay ở lượt đầu.
+- **Cách vá (lỗi 1)**: đo luôn THỜI GIAN `operation()` THÀNH CÔNG mất bao
+  lâu — vượt `STORE_SLOW_THRESHOLD_MS` (8000ms) thì áp CÙNG cơ chế
+  cooldown như lỗi thật (dòng đang xử lý vẫn ghi THẬT thành công, không
+  mất dữ liệu — chỉ các dòng KẾ TIẾP trong cùng lượt/cooldown bị bỏ qua
+  nhanh, tự ghi bù qua hàng đợi tự động thử lại đã có sẵn).
+- **Báo cáo (lỗi 2)**: thêm `storeAttemptCount`/`storeSuccessCount` cộng
+  dồn theo LƯỢT-SIÊU-THỊ (khác `totalRows` đếm theo dòng giá) vào
+  `dbo.DsmartPriceApplyLogs` (Payload JSON, không cần đổi `schema.sql`) —
+  hiện thêm 1 thẻ số "Lượt Ghi Xuống Siêu Thị" + 1 cột "Siêu Thị" trong
+  bảng "Chi Tiết Từng Lượt Ghi" + Xuất Excel, giúp admin thấy ngay bao
+  nhiêu lượt-siêu thị chưa thành công trong kỳ đang xem dù dòng giá ở
+  DSmart16 Trung Tâm vẫn báo "thành công". Items cũ (ghi trước đợt vá
+  này) không có field này, mặc định 0 — không gây lỗi/NaN.
+- Nhân tiện giải thích thêm cho người dùng (không phải lỗi, chỉ là thiếu
+  rõ ràng): mỗi dòng giá fan-out xuống siêu thị bị lỗi/bỏ qua đều đã TỰ
+  VÀO hàng đợi tự động thử lại (`retryQueueStore.enqueueFailedStores()`,
+  xem "📡 Hàng Đợi Tự Động Thử Lại" đã có từ v31.94) — không bị mất, chỉ
+  là báo cáo trước đây không hiện rõ.
+- Test mới: `tests/test-dsmart-store-fanout.js` (32/32, +4 kịch bản mô
+  phỏng ĐÚNG độ trễ THẬT bằng `setTimeout` thay vì mock `Date.now()` —
+  đáng tin cậy hơn khi chạy đồng thời nhiều siêu thị khác) +
+  `tests/test-dsmart-price-apply-report.js` (19/19, +5 kịch bản cộng dồn
+  storeAttemptCount/storeSuccessCount qua nhiều batch/items cũ thiếu
+  field). Hồi quy toàn bộ test DSmart liên quan khác
+  (`test-dsmart-wholesale-price.js` 128/128, `test-dsmart-price-ui.js`
+  87/87, `test-dsmart-natural-key-matching.js` 30/30,
+  `test-dsmart-apply-batch-race.js` 10/10,
+  `test-dsmart-fetchall-max-pages.js` 2/2, `test-dsmart-price-mode.js`
+  65/65, `test-dsmart-price-notify-retry.js` 36/36,
+  `test-dsmart16-resync-on-change.js` 10/10,
+  `test-dsmart16-sync-overlap.js` 7/7,
+  `test-operation-order-delete-dsmart16-orphan-warning.js` 6/6), không lỗi.
+- Thao tác deploy: chỉ copy code + `pm2 restart`, không đổi `schema.sql`
+  (Payload JSON schema-less, đủ thêm field mới ngay), không thêm biến
+  môi trường/`dependencies` mới.
 
 ## v31.97 (2026-12): LỖI THẬT PRODUCTION đã vá — "Nhật Ký Lỗi Hệ Thống" chưa từng ghi được dòng nào từ lúc ra mắt
 
