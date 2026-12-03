@@ -269,9 +269,13 @@ async function savePermGroup(e) {
   // trên nền quyền của nhóm (xem diffPerms()/mergePerms() + saveUser()). Đồng thời áp luôn kết quả
   // thêm/bớt hàng loạt từ khối "Thành Viên Nhóm" (xem renderGroupMembersPicker()) — 1 người giờ THUỘC
   // ĐƯỢC NHIỀU nhóm cùng lúc (mergeGroupsBasePerms()), nên thêm/bớt CHỈ ĐÚNG NHÓM ĐANG SỬA khỏi
-  // groupIds của họ, không đụng tới các nhóm khác họ đang có; người bị bỏ chọn khỏi nhóm này thì mất
-  // đúng phần đóng góp của nhóm này (permOverrides reset về rỗng vì "nền" đã đổi, khớp hành vi
-  // deletePermGroup() hiện có).
+  // groupIds của họ, không đụng tới các nhóm khác họ đang có.
+  // LỖI THẬT PRODUCTION đã vá (12/2026, người dùng báo mất quyền admin ngay khi được gán vào 1 nhóm
+  // KHÔNG liên quan): đoạn trên TỪNG ghi "permOverrides reset về rỗng vì nền đã đổi" rồi tự
+  // `u.permOverrides = null` bên dưới — SAI, vì permOverrides là dữ liệu TUYỆT ĐỐI (mergePerms() luôn
+  // cho override THẮNG bất kể nền nhóm là gì, xem diffPerms()), không có lý do kỹ thuật nào cần reset
+  // khi đổi tập nhóm. Nay GIỮ NGUYÊN permOverrides ở cả 2 nhánh thêm/bớt dưới đây, chỉ tính lại đúng
+  // công thức mergePerms(nền mới, permOverrides).
   const changedUsers = [];
   const changedUsersSnapshot = [];
   DB.users.forEach(u => {
@@ -289,12 +293,16 @@ async function savePermGroup(e) {
 
     changedUsersSnapshot.push(JSON.parse(JSON.stringify(u))); // chụp RIÊNG đúng người này để phục hồi khi lưu thất bại.
 
+    // LỖI THẬT PRODUCTION đã vá (12/2026 — xem chú thích đầy đủ tại applyUserBulkGroupAction() cùng file,
+    // nơi phát hiện gốc rễ): trước đây 2 nhánh dưới đây tự `u.permOverrides = null` ngay khi tư cách
+    // thành viên nhóm đổi — xoá mất BẤT KỲ quyền riêng nào user đang có (VD `admin: true` cấp riêng,
+    // không qua nhóm nào) dù nhóm đang thêm/bớt hoàn toàn không liên quan. permOverrides là dữ liệu
+    // TUYỆT ĐỐI (mergePerms() ngay dưới luôn cho override THẮNG bất kể nền nhóm là gì) — KHÔNG cần reset
+    // khi đổi tập nhóm, chỉ cần tính lại đúng công thức mergePerms(nền mới, permOverrides) là đủ.
     if (shouldBeMember && !wasMember) {
       u.groupIds = [...currentGroupIds, group.id];
-      u.permOverrides = null;
     } else if (!shouldBeMember && wasMember) {
       u.groupIds = currentGroupIds.filter(gid => gid !== group.id);
-      u.permOverrides = null;
     }
     const autoGroupIds = DB.permGroups.filter(g => userMatchesPermGroupJobTitles(u, g.jobTitles)).map(g => g.id);
     u.jobTitleGroupIds = autoGroupIds;
@@ -361,9 +369,13 @@ async function deletePermGroup(id) {
     const matchedJobTitleBefore = (u.jobTitleGroupIds || []).includes(id);
     if (!wasExplicitMember && !matchedJobTitleBefore) return;
     changedUsersSnapshot.push(JSON.parse(JSON.stringify(u)));
+    // LỖI THẬT PRODUCTION đã vá (12/2026 — xem chú thích đầy đủ tại applyUserBulkGroupAction()/
+    // savePermGroup() cùng file, nơi phát hiện gốc rễ): KHÔNG tự `u.permOverrides = null` nữa — xoá
+    // nhóm này không có lý do gì làm mất quyền riêng (VD `admin: true` cấp riêng) của user thuộc nhóm
+    // đó, nếu quyền riêng đó không liên quan gì tới nhóm bị xoá. Cũng ĐỔI sang mergePerms(nền còn lại,
+    // permOverrides) thay vì chỉ mergeGroupsBasePerms() — khớp đúng công thức 2 hàm kia.
     if (wasExplicitMember) {
       u.groupIds = (u.groupIds || []).filter(gid => gid !== id);
-      u.permOverrides = null;
     }
     // Nhóm bị xoá hẳn khỏi permGroups -> không còn ai khớp jobTitles của nhóm đó nữa, tính lại theo các
     // nhóm CÒN LẠI (remainingGroupsList).
@@ -371,7 +383,7 @@ async function deletePermGroup(id) {
     u.jobTitleGroupIds = autoGroupIds;
     const allGroupIds = [...new Set([...(u.groupIds || []), ...autoGroupIds])];
     const remainingGroups = allGroupIds.map(gid => remainingGroupsList.find(g => g.id === gid)).filter(Boolean);
-    u.perms = remainingGroups.length ? mergeGroupsBasePerms(remainingGroups.map(g => g.perms)) : u.perms;
+    u.perms = remainingGroups.length ? mergePerms(mergeGroupsBasePerms(remainingGroups.map(g => g.perms)), u.permOverrides) : u.perms;
     changedUsers.push(u);
   });
   DB.permGroups = remainingGroupsList;
@@ -1517,10 +1529,18 @@ async function applyUserBulkGroupAction(mode) { // mode: 'ADD' | 'REMOVE'
     const isMember = currentGroupIds.includes(group.id);
     if (mode === 'ADD' && isMember) return;
     if (mode === 'REMOVE' && !isMember) return;
+    // LỖI THẬT PRODUCTION đã vá (12/2026, người dùng báo mất quyền admin ngay khi được gán nhanh vào 1
+    // nhóm KHÔNG liên quan "Văn phòng phẩm"): TRƯỚC ĐÂY dòng này tự `u.permOverrides = null` + tính
+    // `u.perms` CHỈ từ `mergeGroupsBasePerms()` (bỏ hẳn permOverrides, không gọi mergePerms()) — bất kỳ
+    // quyền riêng nào user đang có (VD `admin: true` cấp riêng qua Cây Phân Quyền, không qua nhóm nào)
+    // đều bị XOÁ SẠCH + GHI ĐÈ bằng quyền nền của nhóm vừa gán/gỡ, dù nhóm đó hoàn toàn không liên quan.
+    // permOverrides là dữ liệu TUYỆT ĐỐI (diffPerms() chỉ ghi ĐÚNG key thực sự khác nền tại thời điểm
+    // lưu, mergePerms() luôn cho override THẮNG bất kể nền là gì) — gán/gỡ 1 nhóm KHÁC không có lý do gì
+    // làm mất hiệu lực override đó. Nay GIỮ NGUYÊN u.permOverrides, tính lại u.perms bằng ĐÚNG công thức
+    // mergePerms(mergeGroupsBasePerms(...), u.permOverrides) — khớp savePermGroup() ngay trên.
     u.groupIds = mode === 'ADD' ? [...currentGroupIds, group.id] : currentGroupIds.filter(gid => gid !== group.id);
-    u.permOverrides = null; // đổi tập nhóm -> reset override riêng, khớp đúng luật savePermGroup()
     const userGroups = (u.groupIds || []).map(gid => DB.permGroups.find(g => g.id === gid)).filter(Boolean);
-    u.perms = userGroups.length ? mergeGroupsBasePerms(userGroups.map(g => g.perms)) : u.perms;
+    u.perms = userGroups.length ? mergePerms(mergeGroupsBasePerms(userGroups.map(g => g.perms)), u.permOverrides) : u.perms;
     changed++;
   });
 
