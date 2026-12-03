@@ -149,6 +149,20 @@ const STORE_FANOUT_CONCURRENCY = 40;
 // CHƯA từng có dòng giá đó" nếu sau này có thêm siêu thị mới Enabled nhưng chưa từng được chọn cho dòng cụ
 // thể này. LUÔN giao với danh sách đang Enabled=1 (siêu thị bị Tắt sau khi chọn thì vẫn KHÔNG nhận được,
 // an toàn đúng ý nghĩa "Tắt" hiện có).
+// LỖI THẬT production (12/2026, TÁI DIỄN LẦN 2 sau v31.90 — log Nginx xác nhận "upstream timed out
+// (110)" THẬT trên /apply, KHÔNG phải crash/exception — Nhật Ký Lỗi Hệ Thống trống trơn đúng lúc đó):
+// tăng STORE_FANOUT_CONCURRENCY (v31.90) giúp 1 lượt gộp đủ 34 siêu thị thành 1 đợt thay vì 7, nhưng
+// KHÔNG giải quyết được trường hợp 1 (hoặc vài) siêu thị CHẬM/KHÔNG kết nối được kéo dài — getStorePool()
+// KHÔNG nhớ gì về lần thất bại trước, nên MỖI DÒNG trong vòng lặp /apply lại tự trả giá ĐỦ
+// connectionTimeout=15000ms cho ĐÚNG siêu thị đó, hàng trăm lần liên tiếp (200 dòng × 15s = 3000s, vượt xa
+// 300s của Nginx dù chỉ 1 siêu thị có vấn đề tạm thời — các siêu thị khác vẫn ổn không giúp được gì vì
+// Promise.all đợi ĐỦ cả lô mới qua dòng kế tiếp). Thêm bộ nhớ đệm "vừa lỗi" (storeFailureCooldown) — 1
+// siêu thị vừa lỗi kết nối/thao tác thì BỎ QUA hẳn (không thử kết nối lại, trả ok:false NGAY LẬP TỨC) cho
+// các dòng kế tiếp trong khoảng COOLDOWN, thay vì trả giá đủ timeout lại từ đầu mỗi dòng — tự xoá khỏi bộ
+// nhớ đệm ngay khi có 1 lần thành công (phục hồi được là nhận lại ngay, không đợi hết cooldown).
+const STORE_FAILURE_COOLDOWN_MS = 30000;
+const storeFailureCooldown = new Map(); // storeId -> timestamp lần lỗi gần nhất
+
 async function fanOutToStores(operation, targetStoreIds) {
   let stores;
   try {
@@ -164,8 +178,25 @@ async function fanOutToStores(operation, targetStoreIds) {
   for (let i = 0; i < stores.length; i += STORE_FANOUT_CONCURRENCY) {
     const chunk = stores.slice(i, i + STORE_FANOUT_CONCURRENCY);
     await Promise.all(chunk.map(async (store) => {
+      const lastFailAt = storeFailureCooldown.get(store.id);
+      if (lastFailAt != null && Date.now() - lastFailAt < STORE_FAILURE_COOLDOWN_MS) {
+        storeResults.push({ storeId: store.id, storeCode: store.storeCode, storeName: store.storeName, ok: false, error: 'Vừa lỗi kết nối gần đây — tạm bỏ qua để tránh chờ lâu, sẽ tự thử lại ở dòng/lượt sau' });
+        return;
+      }
+      // Cooldown CHỈ áp dụng cho lỗi KẾT NỐI (getStorePool() thất bại — mất mạng/sai mật khẩu/SQL Server
+      // không phản hồi) — tách RIÊNG khỏi operation() để KHÔNG cooldown oan khi siêu thị kết nối TỐT
+      // nhưng 1 dòng cụ thể lỗi vì lý do nghiệp vụ (VD "chưa từng có dòng này" lúc Sửa/Xoá) — siêu thị vẫn
+      // hoàn toàn sẵn sàng nhận dòng KẾ TIẾP ngay, không có gì phải chờ.
+      let pool;
       try {
-        const pool = await getStorePool(store);
+        pool = await getStorePool(store);
+        storeFailureCooldown.delete(store.id);
+      } catch (err) {
+        storeFailureCooldown.set(store.id, Date.now());
+        storeResults.push({ storeId: store.id, storeCode: store.storeCode, storeName: store.storeName, ok: false, error: err.message || 'Lỗi không xác định' });
+        return;
+      }
+      try {
         await operation(pool);
         storeResults.push({ storeId: store.id, storeCode: store.storeCode, storeName: store.storeName, ok: true });
       } catch (err) {

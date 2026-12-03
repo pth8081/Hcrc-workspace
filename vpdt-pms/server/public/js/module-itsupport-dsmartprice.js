@@ -539,7 +539,14 @@ function renderDsmartPriceUploadPreview() {
 // THẬT thành công rồi nhưng server CHƯA kịp chốt log/email (đang chờ isFinalBatch) — gửi thêm 1 lượt
 // "flush" rỗng (rows:[], isFinalBatch:true) NGAY TRONG catch, best-effort (không chặn/che lỗi gốc hiện
 // cho người dùng), để không mất trắng audit log/thông báo của phần đã ghi thành công thật.
-const DSMART_PRICE_APPLY_BATCH_SIZE = 200;
+//
+// LỖI THẬT TÁI DIỄN (12/2026, log Nginx xác nhận "upstream timed out (110)" THẬT trên /apply nhiều lần
+// dù đã tăng ngưỡng đồng thời fan-out xuống siêu thị ở v31.90 — xem lib/dsmartSqlClient.js): dù đã vá
+// bộ nhớ đệm "vừa lỗi" (bỏ qua ngay, không trả giá timeout lặp lại cho 1 siêu thị đang chập chờn), 200
+// dòng/lượt vẫn là khá nhiều khi phải đợi fan-out TUẦN TỰ qua TỪNG dòng (an toàn khoá theo cặp Mã Khách/
+// Mã Sản Phẩm, không thể song song giữa các dòng) — giảm xuống 50 dòng/lượt để có thêm biên an toàn thật
+// sự dưới ngưỡng 300s của Nginx, kể cả khi mạng tới nhiều siêu thị cùng lúc chậm hơn bình thường.
+const DSMART_PRICE_APPLY_BATCH_SIZE = 50;
 function dsmartPriceGenerateApplyBatchId() {
   return `${Date.now()}_${Math.random().toString(36).slice(2)}`;
 }

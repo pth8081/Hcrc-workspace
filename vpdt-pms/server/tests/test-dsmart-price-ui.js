@@ -558,11 +558,13 @@ async function main() {
   // ===== LỖI ĐÃ VÁ (12/2026, báo cáo thật người dùng — file ~2000 dòng "Thêm Giá Mới", bấm "Ghi" báo lỗi
   // "Unexpected token '<', '<html'... is not valid JSON" vì Nginx proxy_read_timeout ngắt giữa chừng 1
   // lượt /apply xử lý QUÁ NHIỀU dòng tuần tự) — applyDsmartPriceUpload() giờ TỰ CHIA validRows thành nhiều
-  // lượt /apply nhỏ (DSMART_PRICE_APPLY_BATCH_SIZE=200 dòng/lượt). Giả lập file 450 dòng (3 lượt:
-  // 200+200+50), kèm 2 dòng cố ý lỗi NẰM Ở 2 LƯỢT KHÁC NHAU (SKU_BATCH_5 ở lượt 1, SKU_BATCH_250 ở lượt
-  // 2) để xác nhận: (a) đúng số lượt gọi + đúng kích thước từng lượt, (b) kết quả GỘP ĐÚNG qua nhiều lượt
-  // (không mất/trùng), (c) alert cuối cùng hiện đúng tổng thành công/lỗi trên CẢ 450 dòng (không phải chỉ
-  // lượt cuối), (d) nút bấm hiện tiến độ trong lúc đang chạy nhiều lượt.
+  // lượt /apply nhỏ (DSMART_PRICE_APPLY_BATCH_SIZE — 50 dòng/lượt từ 12/2026, giảm từ 200 sau khi log
+  // Nginx xác nhận timeout THẬT tái diễn ngay cả với 200 dòng/lượt, xem chú thích đầy đủ tại hằng số đó).
+  // Giả lập file 450 dòng (9 lượt, mỗi lượt đúng 50 dòng), kèm 2 dòng cố ý lỗi NẰM Ở 2 LƯỢT KHÁC NHAU
+  // (SKU_BATCH_5 ở lượt 1, SKU_BATCH_250 ở lượt 5) để xác nhận: (a) đúng số lượt gọi + đúng kích thước
+  // từng lượt, (b) kết quả GỘP ĐÚNG qua nhiều lượt (không mất/trùng), (c) alert cuối cùng hiện đúng tổng
+  // thành công/lỗi trên CẢ 450 dòng (không phải chỉ lượt cuối), (d) nút bấm hiện tiến độ trong lúc đang
+  // chạy nhiều lượt.
   await page.evaluate(() => {
     window.__mockPreviewManyRowsCount = 450;
     window.__mockApplyManyRows = true;
@@ -595,11 +597,15 @@ async function main() {
     btnTextDuring = await page.textContent('#btnDsmartPriceApplyUpload');
   } catch (e) { /* để trống -> check bên dưới tự báo FAIL với nội dung rỗng */ }
   await applyManyRowsClick;
-  await page.waitForTimeout(300);
+  // Đợi nút quay lại chữ gốc (hết "Đang ghi...") thay vì chờ cố định — số lượt gọi /apply phụ thuộc
+  // DSMART_PRICE_APPLY_BATCH_SIZE (có thể đổi theo thời gian, xem chú thích tại hằng số đó), chờ cố định
+  // dễ không đủ nếu số lượt tăng lên.
+  await page.waitForFunction(() => !document.getElementById('btnDsmartPriceApplyUpload')?.textContent?.includes('Đang ghi'), null, { timeout: 5000 });
+  await page.waitForTimeout(100);
 
   const batchSizes = await page.evaluate(() => window.__dsmartPriceApplyBatchSizes || []);
-  check('File 450 dòng -> chia ĐÚNG 3 lượt gọi /apply (200+200+50), KHÔNG còn gửi nguyên 1 lượt 450 dòng như trước khi vá',
-    batchSizes.length === 3 && batchSizes[0] === 200 && batchSizes[1] === 200 && batchSizes[2] === 50, JSON.stringify(batchSizes));
+  check('File 450 dòng -> chia ĐÚNG 9 lượt gọi /apply (50 dòng/lượt), KHÔNG còn gửi nguyên 1 lượt 450 dòng như trước khi vá',
+    batchSizes.length === 9 && batchSizes.every(s => s === 50), JSON.stringify(batchSizes));
   check('Nút bấm hiện chữ tiến độ ("Đang ghi...") trong lúc đang chạy nhiều lượt (UX theo dõi được, không đứng im)',
     btnTextDuring.includes('Đang ghi'), btnTextDuring);
   const btnTextAfterManyRows = await page.textContent('#btnDsmartPriceApplyUpload');
@@ -608,9 +614,9 @@ async function main() {
 
   const manyRowsAlerts = await page.evaluate(() => window.__alerts.slice());
   const manyRowsAlert = manyRowsAlerts[manyRowsAlerts.length - 1] || '';
-  check('Alert kết quả GỘP ĐÚNG qua cả 3 lượt: 448/450 thành công, 2 dòng lỗi (không phải chỉ tính lượt cuối 50 dòng)',
+  check('Alert kết quả GỘP ĐÚNG qua cả 9 lượt: 448/450 thành công, 2 dòng lỗi (không phải chỉ tính lượt cuối)',
     manyRowsAlert.includes('448/450') && manyRowsAlert.includes('2 dòng lỗi'), manyRowsAlert);
-  check('Alert nêu đúng 2 dòng lỗi THẬT (SKU_BATCH_5 ở lượt 1, SKU_BATCH_250 ở lượt 2 — xác nhận không mất lỗi của lượt ĐẦU khi gộp với lượt SAU)',
+  check('Alert nêu đúng 2 dòng lỗi THẬT (SKU_BATCH_5 ở lượt 1, SKU_BATCH_250 ở lượt 5 — xác nhận không mất lỗi của lượt ĐẦU khi gộp với lượt SAU)',
     manyRowsAlert.includes('SKU_BATCH_5') && manyRowsAlert.includes('SKU_BATCH_250'), manyRowsAlert);
   check('Không có pageerror nào phát sinh trong cả luồng ghi nhiều lượt THẬT', pageErrors.length === 0, pageErrors.join('\n'));
   await page.evaluate(() => { window.__mockPreviewManyRowsCount = 0; window.__mockApplyManyRows = false; window.__mockApplyFailSkuIds = []; });
