@@ -11693,3 +11693,58 @@ bảng mới (`dbo.DsmartPriceApplyLogs`) — chạy lại `server/sql/schema.sq
 trên CSDL thật trước khi khởi động code mới (script tự bọc
 `IF OBJECT_ID(...) IS NULL`, an toàn chạy lại nhiều lần). Không thêm biến
 môi trường/`dependencies` npm mới.
+
+## 6z. LỖI THẬT PRODUCTION TÁI DIỄN NHIỀU LẦN đã vá: Giá Bán Buôn `/apply` vẫn timeout dù đã tăng ngưỡng fan-out đồng thời (12/2026)
+
+Sau mục 6n-6y, người dùng vẫn báo lỗi "Unexpected token '<'... is not valid
+JSON" TÁI DIỄN nhiều lần trên `/apply` dù đã tăng `STORE_FANOUT_CONCURRENCY`
+từ 5 lên 40 (1 lượt gộp đủ toàn bộ siêu thị thay vì 7 lượt tuần tự). Rà
+soát sâu bằng log Nginx thật trên server (`/var/log/nginx/*.error.log`) xác
+nhận đây là `upstream timed out (110: Connection timed out)` THẬT trên
+`/apply` — tái diễn 6 lần trong 2 giờ — và "Nhật Ký Lỗi Hệ Thống" (bảng
+`dbo.ErrorLogs`, ghi MỌI exception/crash) HOÀN TOÀN TRỐNG đúng lúc đó, xác
+nhận KHÔNG phải lỗi crash/exception mà là xử lý chạy thật nhưng quá lâu.
+
+**Nguyên nhân THẬT**: `getStorePool()` (`lib/dsmartSqlClient.js`) KHÔNG nhớ
+gì về lần kết nối thất bại trước đó. Nếu 1 siêu thị chập chờn/chậm mạng,
+MỖI DÒNG trong vòng lặp `/apply` (tuần tự, khoá theo cặp Mã Khách B2B/Mã
+Sản Phẩm nên không song song được giữa các dòng) đều tự trả giá ĐỦ
+`connectionTimeout=15000ms` thử kết nối lại đúng siêu thị đó — lặp lại hàng
+trăm lần trong 1 lượt — dù các siêu thị khác vẫn hoàn toàn ổn (Promise.all
+đợi ĐỦ cả lô xong mới qua dòng kế tiếp, không có gì "bù" được thời gian
+chờ của 1 siêu thị chậm).
+
+**Cách vá**:
+- Thêm bộ nhớ đệm `storeFailureCooldown` ngay trong `fanOutToStores()` — 1
+  siêu thị vừa lỗi KẾT NỐI (tách riêng khỏi lỗi nghiệp vụ như "chưa từng có
+  dòng này" lúc Sửa/Xoá — lỗi nghiệp vụ KHÔNG đưa vào cooldown, vì siêu thị
+  đó vẫn hoàn toàn kết nối tốt) thì BỎ QUA NGAY cho các dòng kế tiếp trong
+  30 giây, không thử kết nối lại — tự xoá khỏi bộ nhớ đệm ngay khi có 1 lần
+  kết nối thành công (phục hồi được là nhận lại ngay, không phải đợi hết
+  30 giây). Hàng đợi tự động thử lại (`dsmartRetryStoreFanOutQueue`, mục
+  6s) vẫn hoạt động bình thường — job nền gọi thẳng `getStorePool()` không
+  qua `fanOutToStores()`, không bị ảnh hưởng bởi bộ nhớ đệm này.
+- Giảm `DSMART_PRICE_APPLY_BATCH_SIZE` (số dòng/lượt gọi `/apply`, mục đã
+  có từ trước — xem comment tại hằng số này) từ 200 xuống 50 dòng/lượt, có
+  thêm biên an toàn thật sự dưới ngưỡng 300s của Nginx.
+
+**Test**: `tests/test-dsmart-store-fanout.js` thêm 3 kịch bản cooldown
+(dùng `Date.now()` giả lập trôi qua 31 giây, không `setTimeout` thật —
+26/26 pass), `tests/test-dsmart-price-ui.js` cập nhật theo batch size mới
+(87/87 pass), `tests/test-dsmart-wholesale-price.js` (125/125),
+`tests/test-dsmart-natural-key-matching.js` (30/30) — không hồi quy. Agent
+review độc lập xác nhận: cooldown KHÔNG lẫn lộn giữa lỗi kết nối/lỗi
+nghiệp vụ (2 try/catch tách riêng), không caller nào phụ thuộc hành vi cũ
+theo cách bị phá vỡ, `GET /connections/status`/"🔌 Kiểm Tra Kết Nối" (test
+on-demand) hoàn toàn ĐỘC LẬP với bộ nhớ đệm này (không bị ảnh hưởng/không
+làm ảnh hưởng).
+
+**Lưu ý**: đây vẫn là bản vá giảm thiểu/tăng hiệu quả (mitigation), không
+phải tái kiến trúc hẳn luồng fan-out. Log Nginx cùng thời điểm còn cho
+thấy vài lỗi "connection reset"/timeout RẢI RÁC trên NHIỀU tính năng khác
+hoàn toàn không liên quan (Thông Báo, Phê Duyệt, file tĩnh) — người dùng
+xác nhận KHÔNG có thay đổi hạ tầng/mạng gần đây, nguyên nhân của phần này
+CHƯA xác định được chắc chắn, cần theo dõi thêm nếu tái diễn.
+
+**Thao tác deploy**: chỉ cần copy code + `pm2 restart`, không đổi
+`schema.sql`, không biến môi trường mới.

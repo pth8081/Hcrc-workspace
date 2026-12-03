@@ -1,8 +1,37 @@
 # Phiên bản hiện tại
 
-**31.92** (nguồn: `server/package.json`, field `version`, cũng là số hiển thị ở badge góc màn hình +
+**31.93** (nguồn: `server/package.json`, field `version`, cũng là số hiển thị ở badge góc màn hình +
 `/api/health`). Từ v2.0 trở đi đổi sang định dạng `MAJOR.MINOR` (không còn semver 3 phần kiểu
 `1.100.0`) — xem quy tắc đánh version trong `CLAUDE.md`.
+
+## v31.93 (2026-12): Giá Bán Buôn — vá nguyên nhân thật của timeout /apply tái diễn (bộ nhớ đệm lỗi kết nối siêu thị)
+
+Sau v31.90 (tăng ngưỡng đồng thời fan-out 5->40), lỗi "Unexpected token '<'"
+vẫn tái diễn. Log Nginx production xác nhận "upstream timed out (110)"
+THẬT trên `/apply` (6 lần/2h), "Nhật Ký Lỗi Hệ Thống" trống trơn đúng lúc
+đó — xác nhận không phải crash, mà xử lý chạy thật quá lâu.
+
+- **Nguyên nhân thật**: `getStorePool()` không nhớ gì về lần kết nối thất
+  bại trước — 1 siêu thị chập chờn khiến MỖI DÒNG trong vòng lặp `/apply`
+  tự trả giá ĐỦ `connectionTimeout=15s` thử lại, lặp lại hàng trăm lần,
+  vượt xa 300s của Nginx dù các siêu thị khác vẫn ổn.
+- **Sửa**: thêm bộ nhớ đệm `storeFailureCooldown` (30s) — siêu thị vừa lỗi
+  KẾT NỐI thì bỏ qua ngay cho dòng kế tiếp, không thử lại; tách RIÊNG lỗi
+  kết nối khỏi lỗi nghiệp vụ (không cooldown oan khi siêu thị vẫn kết nối
+  tốt nhưng 1 dòng cụ thể lỗi vì lý do khác). Giảm
+  `DSMART_PRICE_APPLY_BATCH_SIZE` 200->50 dòng/lượt, thêm biên an toàn.
+- **Lưu ý**: log Nginx cùng lúc còn cho thấy vài lỗi connection-reset rải
+  rác trên tính năng KHÁC không liên quan — người dùng xác nhận không có
+  thay đổi hạ tầng/mạng gần đây, nguyên nhân phần này chưa xác định chắc
+  chắn, cần theo dõi thêm nếu tái diễn.
+- Test: `test-dsmart-store-fanout.js` (26/26, +3 kịch bản cooldown),
+  `test-dsmart-wholesale-price.js` (125/125), `test-dsmart-natural-key-matching.js`
+  (30/30), `test-dsmart-price-ui.js` (87/87). Agent review độc lập xác
+  nhận không lẫn lộn lỗi kết nối/nghiệp vụ, không caller nào phụ thuộc
+  hành vi cũ bị phá vỡ, cơ chế test-connection/hàng đợi thử lại độc lập
+  với bộ nhớ đệm này.
+- Deploy: chỉ cần copy code + `pm2 restart`, không đổi schema.sql, không
+  biến môi trường mới.
 
 ## v31.92 (2026-12): Hồ Sơ Onboarding — cảnh báo rõ ràng khi tự gán Chức Vụ thất bại âm thầm
 
