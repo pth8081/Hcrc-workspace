@@ -29,12 +29,18 @@ async function main() {
   console.log('== jobs/leaveBalanceYearRollover.js (recordStore/systemLogStore giả) ==');
 
   const STORE = { employeeProfiles: [], laborContracts: [], leaveBalances: [] };
-  let nextId = 1;
   stubModule('lib/recordStore', {
     getAllForCollection: async (c) => (STORE[c] || []).slice(),
+    // leaveBalances là bảng riêng (DEDICATED_TABLES) — mô phỏng ĐÚNG ràng buộc SQL thật
+    // (cột Id NOT NULL, lib/recordStore.js::insertDedicatedRecord() đọc thẳng record.id,
+    // KHÔNG tự sinh nếu thiếu) để bắt lại chính lỗi NULL Id đã xảy ra ở production
+    // (trước bản vá, defaultLeaveBalance() không trả về field `id`).
     createForCollection: async (c, builderFn) => {
       const draft = await builderFn((STORE[c] || []).slice());
-      const item = Object.assign({ id: nextId++ }, draft);
+      if (c === 'leaveBalances' && (draft.id === undefined || draft.id === null)) {
+        throw new Error(`Cannot insert the value NULL into column 'Id', table 'VPDT_DMS.dbo.LeaveBalances'; column does not allow nulls. INSERT fails.`);
+      }
+      const item = Object.assign({}, draft);
       STORE[c] = [...(STORE[c] || []), item];
       return item;
     }
@@ -70,6 +76,7 @@ async function main() {
     await ensureLeaveBalancesForCurrentYear();
     const nv1Balance = STORE.leaveBalances.find(b => b.employeeCode === 'NV1' && b.year === currentYear);
     assert.ok(nv1Balance, 'phải tạo được bản ghi leaveBalances cho NV1 năm hiện tại');
+    assert.ok(nv1Balance.id !== undefined && nv1Balance.id !== null, 'bản ghi leaveBalances mới tạo PHẢI có id (bảng riêng DEDICATED_TABLES, cột Id NOT NULL) — thiếu id sẽ làm INSERT thật ở SQL Server lỗi NULL');
     const expectedTotal = attendance.computeAnnualLeaveDays('2020-01-10', currentYear);
     assert.strictEqual(nv1Balance.totalDays, expectedTotal, 'phải tính thâm niên theo NGÀY HỢP ĐỒNG CŨ NHẤT (2020-01-10, thử việc), không phải hợp đồng ACTIVE hiện tại (2020-04-10)');
     assert.strictEqual(nv1Balance.usedDays, 0, 'quỹ phép mới tạo phải chưa dùng ngày nào');
