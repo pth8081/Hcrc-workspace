@@ -276,6 +276,32 @@ async function main() {
     await retryQueueStore.removeById(items[0].id);
   }
 
+  // LỖI ĐÃ VÁ (12/2026, phát hiện qua agent review độc lập) — storeId="UNMAPPED:<storeCode>" (CHUỖI, xem
+  // mapApiStoreResults()/lib/dsmartSqlClient.js, chế độ "🌐 Theo API" khi đối tác trả về 1 storeCode KHÔNG
+  // khớp danh mục đã khai báo) từng khiến enqueue() ném lỗi (cột StoreId là BigInt, không nhận chuỗi) —
+  // lỗi đó bị try/catch của enqueueFailedStores() nuốt im lặng, nên siêu thị đó VĨNH VIỄN không được thử
+  // lại mà không ai biết. Nay enqueueFailedStores() tự lọc bỏ ĐÚNG entry này TRƯỚC khi gọi enqueue() (không
+  // đụng tới SQL/BigInt thật) — xác nhận: (a) KHÔNG văng lỗi ra ngoài (vẫn đúng tinh thần cũ), (b) entry
+  // hợp lệ (storeId số) CÙNG lượt vẫn được enqueue bình thường, (c) đúng entry UNMAPPED KHÔNG xuất hiện
+  // trong hàng đợi.
+  {
+    let threwUnmapped = null;
+    try {
+      await retryQueueStore.enqueueFailedStores({
+        action: 'APPLY', entryId: 223, custId: 'C3', skuId: 'S3', payload: { custId: 'C3', skuId: 'S3', price: 1, frDate: '2026-01-01', toDate: '2026-12-31' },
+        storeResults: [
+          { storeId: 'UNMAPPED:ST-LA', storeCode: 'ST-LA', storeName: 'Siêu Thị Lạ Chưa Khai Báo', ok: false, error: 'Mất mạng' },
+          { storeId: store1.id, storeCode: 'ST01', storeName: 'Siêu Thị 1', ok: false, error: 'Mất mạng' }
+        ]
+      });
+    } catch (err) { threwUnmapped = err; }
+    check('enqueueFailedStores(): storeId="UNMAPPED:..." (CHUỖI) -> KHÔNG văng lỗi ra ngoài', threwUnmapped === null, threwUnmapped);
+    const itemsAfterUnmapped = await retryQueueStore.listAll();
+    check('enqueueFailedStores(): entry UNMAPPED KHÔNG được đưa vào hàng đợi (storeId không phải số, cột StoreId là BigInt)', !itemsAfterUnmapped.some(it => it.storeCode === 'ST-LA'), itemsAfterUnmapped);
+    check('enqueueFailedStores(): entry HỢP LỆ (storeId số) CÙNG lượt vẫn được enqueue bình thường', itemsAfterUnmapped.length === 1 && itemsAfterUnmapped[0].storeId === store1.id && itemsAfterUnmapped[0].action === 'APPLY', itemsAfterUnmapped);
+    await retryQueueStore.removeById(itemsAfterUnmapped[0].id);
+  }
+
   // ===================== 3. retryStoreFanOut() — thử lại ĐÚNG 1 thao tác trên ĐÚNG 1 siêu thị =====================
   {
     const result = await dsmartSqlClient.retryStoreFanOut(store1.id, 'APPLY', { custId: 'CRETRY1', skuId: 'SKU01', price: 500, frDate: '2026-01-01', toDate: '2026-12-31' });

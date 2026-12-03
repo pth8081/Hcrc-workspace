@@ -5,15 +5,23 @@
 //
 // ĐÚNG THEO hợp đồng đã ghi trong tài liệu gửi đối tác ("Yêu Cầu API: Giá Bán Buôn DSmart") — 2 operation
 // DUY NHẤT, cùng ngữ nghĩa upsert như lib/dsmartSqlClient.js (Thêm/Sửa giá đều gọi "Set/Upsert Price"):
-//   POST {baseUrl}/wholesale-price/apply  — body {custId, skuId, price, frDate, toDate}
-//                                            trả về {ok, custId, skuId, overwritten}
-//   POST {baseUrl}/wholesale-price/delete — body {custId, skuId}
-//                                            trả về {ok, alreadyGone}
+//   POST {baseUrl}/wholesale-price/apply  — body {custId, skuId, price, frDate, toDate, storeScope}
+//                                            trả về {ok, custId, skuId, overwritten, results}
+//   POST {baseUrl}/wholesale-price/delete — body {custId, skuId, storeScope}
+//                                            trả về {ok, alreadyGone, results}
 //   POST {baseUrl}/ping                   — dùng cho "🔌 Kiểm Tra Kết Nối API", body {}, trả về {ok}
 //
-// Ở CHẾ ĐỘ NÀY, hệ thống KHÔNG tự fan-out xuống từng siêu thị nữa (xem fanOutToStores() ở
-// lib/dsmartSqlClient.js) — người dùng xác nhận rõ: đối tác (DSmart) TỰ chịu trách nhiệm đồng bộ giá
-// xuống mọi siêu thị qua hạ tầng của họ, giống cách phần mềm DSmart desktop vẫn tự đồng bộ từ trước giờ.
+// `results` (THÊM bản 23/11/2026 tài liệu API, "CHỈ THÊM, field cũ giữ nguyên") — mảng chi tiết TỪNG nơi
+// đã ghi/xoá (LUÔN có phần tử storeCode="HO" + đúng các storeCode đã gửi trong storeScope), mỗi phần tử
+// {storeCode, storeName, ok, overwritten|alreadyGone (khi ok=true) hoặc error (khi ok=false)} — dùng để
+// biết CHÍNH XÁC nơi nào đã ghi/xoá thành công dù response tổng ok=false (xem applyPriceViaApi()/
+// deletePriceViaApi() bên dưới + mapApiStoreResults(), lib/dsmartSqlClient.js, đổi sang khuôn
+// storeResults chung của hệ thống — khớp đúng cái "mã siêu thị mình đã khai báo" theo yêu cầu người dùng).
+//
+// Ở CHẾ ĐỘ NÀY, hệ thống KHÔNG tự fan-out xuống từng siêu thị bằng kết nối SQL trực tiếp nữa (xem
+// fanOutToStores() ở lib/dsmartSqlClient.js, chỉ dùng cho DIRECT_DB) — đối tác (DSmart) TỰ chịu trách
+// nhiệm đồng bộ giá xuống mọi siêu thị qua hạ tầng của họ, giống cách phần mềm DSmart desktop vẫn tự
+// đồng bộ từ trước giờ; hệ thống này chỉ ĐỌC LẠI kết quả qua `results` để biết nơi nào xong/chưa xong.
 //
 // XÁC THỰC: API Key tĩnh — gửi kèm mỗi request qua header `X-API-Key: <key>` (12/2026, theo ĐÚNG tài liệu
 // chính thức đối tác gửi lại "Tài Liệu API: Giá Bán Buôn DSmart", mục 2 — đối tác KHÔNG chấp nhận
@@ -80,6 +88,20 @@ async function callExternalApi(cfg, path, body) {
     } catch (err) {
       throw new DsmartApiError(`API đối tác trả về không phải JSON hợp lệ (${url}, status ${res.status}).`);
     }
+    // `results` (bản 23/11/2026 tài liệu API, mục 5.3/6.3) — "QUAN TRỌNG: ghi KHÔNG phải tất cả-hoặc-
+    // không-gì": apply/delete ghi/xoá ĐỘC LẬP ở HO + từng siêu thị, 1 nơi lỗi KHÔNG đồng nghĩa MỌI nơi
+    // đều lỗi — response ok=false VẪN kèm `results` liệt kê đầy đủ từng nơi đã/chưa thành công. TRƯỚC
+    // ĐÂY ném lỗi ngay khi `ok:false` (bất kể status/body) khiến applyPriceViaApi()/deletePriceViaApi()
+    // KHÔNG BAO GIỜ đọc được `results` trong trường hợp lỗi — hệ thống tưởng CẢ DÒNG GIÁ thất bại dù HO
+    // + phần lớn siêu thị có thể đã ghi thành công (ngược hẳn với DIRECT_DB, nơi 1 siêu thị lỗi KHÔNG
+    // làm hỏng các siêu thị khác — xem fanOutToStores(), lib/dsmartSqlClient.js). Trả thẳng `data` (không
+    // throw) khi path là apply/delete VÀ có `results` dạng mảng không rỗng, để caller tự đọc + quyết định
+    // (dựa vào đúng HO có thành công hay không — xem applyPriceViaApi()/deletePriceViaApi() ngay dưới).
+    // validate/ping (không có ngữ nghĩa "từng phần") VẪN ném lỗi ngay như cũ.
+    const supportsPartialResults = (path === '/wholesale-price/apply' || path === '/wholesale-price/delete');
+    if (supportsPartialResults && Array.isArray(data.results) && data.results.length) {
+      return data;
+    }
     if (!res.ok || data.ok === false) {
       throw new DsmartApiError(`API đối tác báo lỗi (${url}, status ${res.status}): ${data && data.error ? data.error : JSON.stringify(data)}`);
     }
@@ -94,21 +116,42 @@ async function callExternalApi(cfg, path, body) {
 // nhầm xuống TOÀN BỘ siêu thị dù người dùng chỉ chọn 1 vài siêu thị cụ thể.
 
 // applyPriceViaApi(): trả về shape TƯƠNG THÍCH với upsertPriceOnPool() (lib/dsmartSqlClient.js) —
-// {custId, skuId, wasOverwrite} — để insertWholesalePrice()/updateWholesalePrice() không cần đổi gì ở
-// phía caller (routes/jobs) khi chuyển qua lại giữa 2 chế độ.
+// {custId, skuId, wasOverwrite, results} — để insertWholesalePrice()/updateWholesalePrice() không cần
+// đổi gì nhiều ở phía caller (routes/jobs) khi chuyển qua lại giữa 2 chế độ.
+//
+// `results` (12/2026, tài liệu API bản 23/11/2026) — mảng CHI TIẾT từng nơi đã ghi (LUÔN có "HO" + đúng
+// các storeCode trong storeScope). callExternalApi() không còn tự throw khi ok=false NẾU có results —
+// TỰ quyết định ở đây: HO (DSmart16 Trung Tâm) THÀNH CÔNG thì coi CẢ DÒNG GIÁ này là thành công (khớp
+// đúng ngữ nghĩa DIRECT_DB, nơi fanOutToStores() lỗi ở TỪNG SIÊU THỊ không làm hỏng HO đã ghi xong) —
+// trả `results` nguyên vẹn để caller (lib/dsmartSqlClient.js::mapApiStoreResults()) tự đổi sang khuôn
+// storeResults{storeId,storeCode,storeName,ok} dùng chung toàn hệ thống. HO LỖI (hoặc response không có
+// `results` — lỗi hệ thống/dữ liệu đầu vào thật, không có breakdown) thì MỚI coi là lỗi thật của cả dòng
+// giá, ném lỗi như cũ (CHƯA ghi được gì).
 async function applyPriceViaApi({ custId, skuId, price, frDate, toDate, storeScope }, cfg) {
   const data = await callExternalApi(cfg, '/wholesale-price/apply', { custId, skuId, price, frDate, toDate, storeScope: storeScope || { mode: 'ALL' } });
+  const results = Array.isArray(data.results) ? data.results : [];
+  const hoResult = results.find(r => r && r.storeCode === 'HO');
+  if (!data.ok && (!hoResult || !hoResult.ok)) {
+    throw new DsmartApiError(data.error || 'API đối tác báo ghi giá thất bại ở HO (DSmart16 Trung Tâm)');
+  }
   return {
     custId: String(data.custId != null ? data.custId : custId),
     skuId: String(data.skuId != null ? data.skuId : skuId),
-    wasOverwrite: !!data.overwritten
+    wasOverwrite: !!data.overwritten,
+    results
   };
 }
 
-// deletePriceViaApi(): trả về shape TƯƠNG THÍCH với deletePriceOnPool() — {alreadyGone}.
+// deletePriceViaApi(): trả về shape TƯƠNG THÍCH với deletePriceOnPool() — {alreadyGone, results}. Cùng
+// logic "HO thành công -> coi cả dòng là thành công" như applyPriceViaApi() ở trên.
 async function deletePriceViaApi({ custId, skuId, storeScope }, cfg) {
   const data = await callExternalApi(cfg, '/wholesale-price/delete', { custId, skuId, storeScope: storeScope || { mode: 'ALL' } });
-  return { alreadyGone: !!data.alreadyGone };
+  const results = Array.isArray(data.results) ? data.results : [];
+  const hoResult = results.find(r => r && r.storeCode === 'HO');
+  if (!data.ok && (!hoResult || !hoResult.ok)) {
+    throw new DsmartApiError(data.error || 'API đối tác báo xoá giá thất bại ở HO (DSmart16 Trung Tâm)');
+  }
+  return { alreadyGone: !!data.alreadyGone, results };
 }
 
 // testExternalApiConnection(): nút "🔌 Kiểm Tra Kết Nối API" — cùng tinh thần testDsmartConnection() ở

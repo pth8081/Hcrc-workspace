@@ -397,6 +397,56 @@ async function main() {
       check('callExternalApi(): lỗi 500 (KHÁC 429) KHÔNG retry -> ném lỗi NGAY, giữ nguyên nội dung cụ thể đối tác trả về', callCount === 1, callCount);
     }
 
+    // ===== MỚI (12/2026, đối tác cập nhật trả thêm `results[]` — "ghi KHÔNG phải tất cả-hoặc-không-gì",
+    // mỗi vị trí ghi/xoá ĐỘC LẬP, xem tài liệu API bản 23/11/2026) — callExternalApi()/applyPriceViaApi()/
+    // deletePriceViaApi() phải đọc `results[]` để biết đúng vị trí nào thành/bại, KHÔNG được coi ok:false
+    // ở mức tổng là "không ghi được gì ở đâu cả" khi HO (Trung Tâm) đã ghi/xoá xong. =====
+    {
+      // HO thành công, 1 siêu thị lỗi -> ok:false ở mức tổng NHƯNG KHÔNG ném lỗi (HO đã xong) — vẫn trả
+      // nguyên results[] để lớp trên (dsmartSqlClient.js::mapApiStoreResults()) tự đổi khuôn.
+      mockFetch(async () => ({
+        ok: true, status: 200, json: async () => ({
+          ok: false, custId: 'C1', skuId: 'S1', overwritten: false,
+          results: [
+            { storeCode: 'HO', storeName: 'Trung Tâm', ok: true },
+            { storeCode: 'ST01', storeName: 'Siêu thị 001', ok: false, error: 'Mất kết nối' }
+          ]
+        })
+      }));
+      const partialResult = await apiClient.applyPriceViaApi({ custId: 'C1', skuId: 'S1', price: 1, frDate: '2026-01-01', toDate: '2026-12-31' }, { externalApiBaseUrl: 'https://api.test/dsmart', externalApiKey: 'k' });
+      check('applyPriceViaApi(): ok:false NHƯNG HO thành công (chỉ 1 siêu thị lỗi) -> KHÔNG ném lỗi, trả results[] đầy đủ', Array.isArray(partialResult.results) && partialResult.results.length === 2, partialResult);
+      check('applyPriceViaApi(): results[] giữ đúng siêu thị lỗi (ST01, có error)', partialResult.results.find(r => r.storeCode === 'ST01').error === 'Mất kết nối', partialResult.results);
+
+      // HO CHÍNH NÓ thất bại -> vẫn phải NÉM LỖI dù results[] có mặt (HO luôn bắt buộc thành công).
+      mockFetch(async () => ({
+        ok: true, status: 200, json: async () => ({
+          ok: false, error: 'Lỗi ghi Trung Tâm',
+          results: [
+            { storeCode: 'HO', storeName: 'Trung Tâm', ok: false, error: 'Lỗi ghi Trung Tâm' },
+            { storeCode: 'ST01', storeName: 'Siêu thị 001', ok: true }
+          ]
+        })
+      }));
+      await assert.rejects(
+        () => apiClient.applyPriceViaApi({ custId: 'C1', skuId: 'S1', price: 1, frDate: '2026-01-01', toDate: '2026-12-31' }, { externalApiBaseUrl: 'https://api.test/dsmart', externalApiKey: 'k' }),
+        (err) => err instanceof apiClient.DsmartApiError && /Trung Tâm/.test(err.message)
+      );
+      check('applyPriceViaApi(): HO (Trung Tâm) CHÍNH NÓ lỗi -> vẫn NÉM LỖI dù results[] có mặt (HO bắt buộc)', true);
+
+      // deletePriceViaApi() cùng ngữ nghĩa — HO thành công, 1 siêu thị lỗi -> KHÔNG ném lỗi.
+      mockFetch(async () => ({
+        ok: true, status: 200, json: async () => ({
+          ok: false, alreadyGone: false,
+          results: [
+            { storeCode: 'HO', ok: true },
+            { storeCode: 'ST02', ok: false, error: 'Timeout' }
+          ]
+        })
+      }));
+      const partialDelResult = await apiClient.deletePriceViaApi({ custId: 'C1', skuId: 'S1' }, { externalApiBaseUrl: 'https://api.test/dsmart', externalApiKey: 'k' });
+      check('deletePriceViaApi(): ok:false NHƯNG HO thành công -> KHÔNG ném lỗi, trả results[] đầy đủ', Array.isArray(partialDelResult.results) && partialDelResult.results.length === 2, partialDelResult);
+    }
+
     global.setTimeout = originalSetTimeout;
     global.fetch = originalFetch;
   }
@@ -489,6 +539,90 @@ async function main() {
     const previewCheck = await dsmartSqlClient.checkDealerAndSkuDef(['CAPI1', 'CAPI-KHONG-TON-TAI'], ['SAPI1']);
     check('EXTERNAL_API: checkDealerAndSkuDef() gọi ĐÚNG validateCustAndSkuViaApi() (API đối tác), KHÔNG qua SQL', validateCalls.length === 1, validateCalls);
     check('EXTERNAL_API: checkDealerAndSkuDef() trả đúng validCustIds (CAPI1 hợp lệ, CAPI-KHONG-TON-TAI không)', previewCheck.validCustIds.has('CAPI1') && !previewCheck.validCustIds.has('CAPI-KHONG-TON-TAI'), [...previewCheck.validCustIds]);
+
+    // ===== mapApiStoreResults() (12/2026, đối tác đã cập nhật trả `results[]`) — đổi mảng THÔ đối tác trả
+    // về sang ĐÚNG khuôn storeResults{storeId,storeCode,storeName,ok,error?} dùng chung toàn hệ thống, bỏ
+    // hẳn phần tử "HO", khớp theo storeCode với danh mục ĐÃ khai báo (FAKE_STORES ST05/ST07/ST09),
+    // storeCode LẠ (chưa khai báo/lệch danh mục) -> storeId="UNMAPPED:<storeCode>" (không mất dữ liệu). =====
+    {
+      applyCalls = [];
+      stubModule('lib/dsmartPriceExternalApiClient', {
+        applyPriceViaApi: async (params) => {
+          applyCalls.push(params);
+          return {
+            custId: params.custId, skuId: params.skuId, wasOverwrite: true,
+            results: [
+              { storeCode: 'HO', storeName: 'Trung Tâm', ok: true },
+              { storeCode: 'ST05', storeName: 'Siêu Thị Quận 1', ok: true },
+              { storeCode: 'ST07', storeName: 'Siêu Thị Quận 7', ok: false, error: 'Mất kết nối' },
+              { storeCode: 'ST-LA', storeName: 'Siêu Thị Lạ Chưa Khai Báo', ok: true }
+            ]
+          };
+        },
+        deletePriceViaApi: async (params) => { deleteCalls.push(params); return { alreadyGone: false }; },
+        validateCustAndSkuViaApi: async ({ custIds, skuIds }) => ({
+          validCustIds: new Set(custIds.filter(id => VALID_DEALER_CUST_IDS.has(id))),
+          skuDefErrors: new Map(skuIds.map(id => [id, null]))
+        })
+      });
+      const dsmartSqlClient3 = freshRequire('lib/dsmartSqlClient');
+      const insResultMapped = await dsmartSqlClient3.insertWholesalePrice({ custId: 'CAPI1', skuId: 'SAPI1', price: 1000, frDate: '2026-01-01', toDate: '2026-12-31' }, null);
+      check('EXTERNAL_API: mapApiStoreResults() bỏ hẳn phần tử "HO" khỏi storeResults', !insResultMapped.storeResults.some(r => r.storeCode === 'HO'), insResultMapped.storeResults);
+      check('EXTERNAL_API: mapApiStoreResults() khớp ĐÚNG storeId theo storeCode đã khai báo (ST05->5, ST07->7)', insResultMapped.storeResults.find(r => r.storeCode === 'ST05').storeId === 5 && insResultMapped.storeResults.find(r => r.storeCode === 'ST07').storeId === 7, insResultMapped.storeResults);
+      check('EXTERNAL_API: mapApiStoreResults() giữ đúng ok/error của từng siêu thị (ST07 lỗi "Mất kết nối")', insResultMapped.storeResults.find(r => r.storeCode === 'ST07').ok === false && insResultMapped.storeResults.find(r => r.storeCode === 'ST07').error === 'Mất kết nối', insResultMapped.storeResults);
+      check('EXTERNAL_API: mapApiStoreResults() storeCode LẠ (chưa khai báo) -> storeId="UNMAPPED:<storeCode>" (không mất dữ liệu, không đoán nhầm siêu thị nào)', insResultMapped.storeResults.find(r => r.storeCode === 'ST-LA').storeId === 'UNMAPPED:ST-LA', insResultMapped.storeResults);
+    }
+
+    // ===== retryStoreFanOut() — chế độ EXTERNAL_API (12/2026, an toàn: KHÔNG được mở kết nối SQL trực
+    // tiếp xuống siêu thị dù là thử lại, PHẢI gọi lại ĐÚNG API đối tác giới hạn storeScope về đúng 1 siêu
+    // thị cụ thể, và đọc kết quả của RIÊNG siêu thị đó trong results[] — không suy luận từ `ok` tổng). =====
+    {
+      applyCalls = []; deleteCalls = [];
+      stubModule('lib/dsmartStorePriceConnectionsStore', {
+        listRaw: async () => { listRawCalls++; return FAKE_STORES; },
+        getRawById: async (id) => {
+          if (id === 999) return null;
+          if (id === 7) return { id: 7, storeCode: 'ST07', storeName: 'Siêu Thị Quận 7', enabled: false };
+          return { id: 5, storeCode: 'ST05', storeName: 'Siêu Thị Quận 1', enabled: true };
+        }
+      });
+      let deleteCallCount = 0;
+      stubModule('lib/dsmartPriceExternalApiClient', {
+        applyPriceViaApi: async (params) => {
+          applyCalls.push(params);
+          return { custId: params.custId, skuId: params.skuId, wasOverwrite: false, results: [{ storeCode: 'HO', ok: true }, { storeCode: 'ST05', ok: true }] };
+        },
+        deletePriceViaApi: async (params) => {
+          deleteCalls.push(params);
+          deleteCallCount++;
+          if (deleteCallCount === 1) return { alreadyGone: false, results: [{ storeCode: 'HO', ok: true }, { storeCode: 'ST05', ok: true }] };
+          return { alreadyGone: false, results: [{ storeCode: 'HO', ok: true }, { storeCode: 'ST05', ok: false, error: 'Timeout siêu thị' }] };
+        },
+        validateCustAndSkuViaApi: async ({ custIds, skuIds }) => ({ validCustIds: new Set(custIds), skuDefErrors: new Map(skuIds.map(id => [id, null])) })
+      });
+      const dsmartSqlClient4 = freshRequire('lib/dsmartSqlClient');
+
+      const retryApplyResult = await dsmartSqlClient4.retryStoreFanOut(5, 'APPLY', { custId: 'CRETRY1', skuId: 'SKU01', price: 500, frDate: '2026-01-01', toDate: '2026-12-31' });
+      check('retryStoreFanOut() EXTERNAL_API (APPLY): KHÔNG mở kết nối SQL (getStorePool), gọi applyPriceViaApi() với storeScope SPECIFIC đúng 1 siêu thị', applyCalls.length === 1 && JSON.stringify(applyCalls[0].storeScope) === JSON.stringify({ mode: 'SPECIFIC', storeCodes: ['ST05'] }), applyCalls);
+      check('retryStoreFanOut() EXTERNAL_API (APPLY): thành công -> trả đúng storeCode/storeName', retryApplyResult.skipped === false && retryApplyResult.storeCode === 'ST05' && retryApplyResult.storeName === 'Siêu Thị Quận 1', retryApplyResult);
+
+      const retryDelResult = await dsmartSqlClient4.retryStoreFanOut(5, 'DELETE', { dsmartKey: { custId: 'CRETRY1', skuId: 'SKU01' } });
+      check('retryStoreFanOut() EXTERNAL_API (DELETE): gọi deletePriceViaApi() với đúng dsmartKey (lấy custId/skuId TỪ dsmartKey, không phải payload gốc)', deleteCalls.length === 1 && deleteCalls[0].custId === 'CRETRY1' && deleteCalls[0].skuId === 'SKU01', deleteCalls);
+      check('retryStoreFanOut() EXTERNAL_API (DELETE): thành công -> skipped=false', retryDelResult.skipped === false, retryDelResult);
+
+      // Siêu thị cụ thể đang thử lại vẫn LỖI trong results[] (dù HO/field `results` tổng có vẻ ổn) ->
+      // retryStoreFanOut() PHẢI ném lỗi — không được coi thành công giả vì không đọc đúng phần tử của
+      // CHÍNH siêu thị đang thử lại.
+      let delThrew = null;
+      try { await dsmartSqlClient4.retryStoreFanOut(5, 'DELETE', { dsmartKey: { custId: 'CRETRY2', skuId: 'SKU02' } }); } catch (err) { delThrew = err; }
+      check('retryStoreFanOut() EXTERNAL_API: siêu thị thử lại vẫn lỗi trong results[] -> NÉM LỖI đúng nội dung (không báo thành công giả)', delThrew && /Timeout siêu thị/.test(delThrew.message), delThrew);
+
+      const skippedDisabled = await dsmartSqlClient4.retryStoreFanOut(7, 'APPLY', { custId: 'X', skuId: 'Y', price: 1, frDate: '2026-01-01', toDate: '2026-12-31' });
+      check('retryStoreFanOut() EXTERNAL_API: siêu thị đã TẮT -> skipped=true (giống DIRECT_DB, KHÔNG gọi API đối tác)', skippedDisabled.skipped === true && skippedDisabled.reason === 'store-disabled');
+
+      const skippedDeleted = await dsmartSqlClient4.retryStoreFanOut(999, 'APPLY', { custId: 'X', skuId: 'Y', price: 1, frDate: '2026-01-01', toDate: '2026-12-31' });
+      check('retryStoreFanOut() EXTERNAL_API: siêu thị không tồn tại -> skipped=true', skippedDeleted.skipped === true && skippedDeleted.reason === 'store-deleted');
+    }
 
     // Chuyển về DIRECT_DB — smoke check: fan-out ĐƯỢC gọi (listRaw), applyPriceViaApi/deletePriceViaApi
     // KHÔNG được gọi nữa, ghi SQL CSPRICE thật thành công (dùng fake mssql module-level ở trên).

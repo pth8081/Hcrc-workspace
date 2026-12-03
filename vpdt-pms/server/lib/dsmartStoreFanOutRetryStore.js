@@ -65,10 +65,22 @@ async function enqueue({ storeId, storeCode, storeName, action, custId, skuId, e
 // enqueueFailedStores(): tiện ích gọi tại nơi vừa Áp Giá/Xoá — lọc đúng storeResults có ok=false và
 // enqueue() từng cái. KHÔNG BAO GIỜ ném lỗi ra ngoài (lỗi ghi hàng đợi chỉ log cảnh báo, không được chặn
 // thao tác chính Áp Giá/Xoá đã ghi CSPRICE thành công).
+//
+// LỖI ĐÃ VÁ (12/2026, phát hiện qua agent review độc lập) — storeId="UNMAPPED:<storeCode>" (CHUỖI, xem
+// mapApiStoreResults()/lib/dsmartSqlClient.js, chế độ "🌐 Theo API" khi đối tác trả về 1 storeCode KHÔNG
+// khớp danh mục siêu thị đã khai báo) KHIẾN enqueue() NÉM LỖI ngay (cột StoreId là BigInt, không nhận
+// chuỗi) — lỗi đó bị try/catch dưới đây nuốt im lặng, nên siêu thị lệch danh mục đó VĨNH VIỄN không được
+// đưa vào hàng đợi tự động thử lại mà KHÔNG CÓ cảnh báo rõ ràng nào. Lọc bỏ TRƯỚC khi gọi enqueue() +
+// log cảnh báo RIÊNG, rõ nguyên nhân (lệch danh mục, không phải lỗi ghi hàng đợi) để admin biết cần tự
+// đối chiếu lại Mã Siêu Thị với đối tác — đúng gợi ý đã ghi ở mapApiStoreResults().
 async function enqueueFailedStores({ storeResults, action, entryId, custId, skuId, payload }) {
   if (!Array.isArray(storeResults)) return;
   for (const r of storeResults) {
     if (r.ok) continue;
+    if (typeof r.storeId !== 'number') {
+      console.error(`⚠️ dsmartStoreFanOutRetryStore: siêu thị "${r.storeCode}" (storeId=${r.storeId}) KHÔNG khớp được với danh mục Mã Siêu Thị đã khai báo trong hệ thống -- KHÔNG đưa được vào hàng đợi tự động thử lại (cần đối chiếu lại danh mục với đối tác). action=${action}, CustId=${custId}/SkuId=${skuId}.`);
+      continue;
+    }
     try {
       await enqueue({ storeId: r.storeId, storeCode: r.storeCode, storeName: r.storeName, action, custId, skuId, entryId, payload, error: r.error });
     } catch (err) {

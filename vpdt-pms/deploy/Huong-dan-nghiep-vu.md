@@ -12188,3 +12188,78 @@ lỗi là đủ). Hồi quy `test-dsmart-wholesale-price.js` (128/128) +
 ngắn chạy bản 6ae trước khi kịp vá tiếp bản này sẽ hiện "—" (không có
 `storeTotalCount`) ở các lượt Ghi đó thay vì số sai — không tự động quy
 đổi lại, chấp nhận được vì khoảng thời gian đó rất ngắn.
+
+## 6ag. Chế độ "🌐 Theo API": đọc `results[]` mới của đối tác để hiện đúng cột "Siêu Thị" + an toàn hơn cho hàng đợi tự động thử lại (12/2026)
+
+Từ lúc ra mắt chế độ "🌐 Theo API" (mục 6w), cột "Siêu Thị" ở "📊 Báo Cáo
+Cài Đặt Giá" LUÔN hiện "—" khi dùng chế độ này — vì API đối tác lúc đó
+CHƯA trả breakdown theo từng siêu thị, hệ thống chỉ biết "cả dòng giá
+thành công hay không", không biết ĐÚNG siêu thị nào đã nhận được giá.
+Đây là hạn chế đã CHẤP NHẬN TẠM THỜI lúc đó (ghi rõ ở mục 6w).
+
+Nay đối tác (đội DSmart) đã cập nhật API, bổ sung field `results` (mảng
+chi tiết từng nơi — LUÔN có "HO" + đúng các siêu thị đã gửi trong phạm
+vi) ở cả 2 endpoint `/wholesale-price/apply` và `/wholesale-price/delete`
+— người dùng yêu cầu khớp field `storeCode`/`storeName` đối tác trả về
+vào ĐÚNG mã siêu thị đã khai báo trong hệ thống ("để mình có thể match
+vào cái mã mình đã khai báo rồi để biết siêu thị nào").
+
+**Thay đổi**:
+- `lib/dsmartPriceExternalApiClient.js` — đọc đúng `results[]` mới: HO
+  (DSmart16 Trung Tâm) THÀNH CÔNG thì coi cả dòng giá là thành công (dù
+  response tổng `ok:false` — tài liệu đối tác nêu rõ "ghi KHÔNG phải
+  tất cả-hoặc-không-gì", mỗi vị trí ghi/xoá ĐỘC LẬP), chỉ báo lỗi thật
+  khi HO chính nó lỗi (hoặc đối tác chưa trả `results` — hành vi cũ,
+  coi cả dòng lỗi).
+- `lib/dsmartSqlClient.js` — hàm mới `mapApiStoreResults()` đổi
+  `results[]` thô của đối tác sang ĐÚNG khuôn `storeResults` dùng chung
+  toàn hệ thống (khớp `storeCode` với danh mục "🏬 Kết Nối Siêu Thị" đã
+  khai báo) — cột "Siêu Thị" ở Báo Cáo từ nay hiện ĐÚNG số liệu ở cả 2
+  chế độ, không còn "—" ở chế độ API (MIỄN đối tác đã deploy bản API có
+  `results`, nếu chưa thì vẫn tự rơi về "—" an toàn như cũ, không lỗi).
+  Siêu thị đối tác trả về mà KHÔNG khớp được mã nào đã khai báo (lệch
+  danh mục, 2 bên chưa đối chiếu đủ) vẫn giữ nguyên trong báo cáo (không
+  mất dữ liệu), chỉ không đếm được vào đúng 1 siêu thị cụ thể.
+- `retryStoreFanOut()` (hàng đợi tự động thử lại, "📡 Hàng Đợi Tự Động
+  Thử Lại", mục 6aa) — ở chế độ "🌐 Theo API", từ nay KHÔNG còn mở kết
+  nối SQL trực tiếp xuống siêu thị để thử lại nữa (trước đây vẫn mở, dù
+  đang dùng chế độ API) — gọi lại ĐÚNG API đối tác, giới hạn đúng 1 siêu
+  thị đang thử lại, đọc đúng kết quả của riêng siêu thị đó. Đây là bước
+  an toàn người dùng đã nói trước ("sau này vì an toàn mình sẽ chặn kết
+  nối sql trực tiếp") — hàng đợi tự động không được âm thầm lách qua
+  kết nối SQL trực tiếp khi hệ thống đã chuyển hẳn sang dùng API.
+
+**Lỗi phát hiện qua agent review độc lập, đã vá trước khi merge**: siêu
+thị đối tác trả về mà KHÔNG khớp được mã nào đã khai báo nhận
+`storeId="UNMAPPED:<storeCode>"` (CHUỖI, xem ngay trên) — nếu đúng siêu
+thị đó cũng bị lỗi ghi/xoá (`ok:false`), trước đây `enqueueFailedStores()`
+(`lib/dsmartStoreFanOutRetryStore.js`) vẫn cố đưa vào hàng đợi tự động
+thử lại, khiến `enqueue()` ném lỗi (cột `StoreId` của
+`dbo.DsmartStoreFanOutRetryQueue` là `BigInt`, không nhận chuỗi) — lỗi đó
+bị try/catch nuốt im lặng (chỉ ghi `console.error`), nên siêu thị lệch
+danh mục đó VĨNH VIỄN không được thử lại mà không ai biết. Đã vá: lọc bỏ
+ĐÚNG entry có `storeId` không phải số TRƯỚC khi gọi `enqueue()`, kèm
+cảnh báo console rõ nguyên nhân (lệch danh mục — cần đối chiếu lại với
+đối tác) — entry hợp lệ khác CÙNG lượt vẫn enqueue bình thường, không bị
+ảnh hưởng.
+
+**Test**: viết thêm trong `tests/test-dsmart-price-mode.js` (80/80) —
+`callExternalApi()`/`applyPriceViaApi()`/`deletePriceViaApi()` với HO
+thành công nhưng 1 siêu thị lỗi (không ném lỗi, vẫn trả `results[]` đầy
+đủ) và HO chính nó lỗi (vẫn ném lỗi dù có `results[]`); `mapApiStoreResults()`
+bỏ đúng "HO", khớp đúng `storeCode`→`storeId` theo danh mục, giữ nguyên
+siêu thị lạ chưa khai báo; `retryStoreFanOut()` ở chế độ API gọi đúng
+API đối tác (không mở SQL), đọc đúng kết quả của ĐÚNG siêu thị đang thử
+lại (không suy luận từ `ok` tổng), xử lý đúng cả 2 dạng payload APPLY
+(phẳng)/DELETE (`dsmartKey` lồng nhau). Hồi quy toàn bộ 11 file test
+DSmart liên quan khác, không lỗi.
+
+**Thao tác deploy**: chỉ cần copy code + `pm2 restart`, không đổi
+`schema.sql`, không thêm biến môi trường/`dependencies` mới. Tính năng
+này CHỈ có tác dụng SAU KHI đối tác đã deploy bản API thật có field
+`results` (theo tài liệu "Tài Liệu API: Giá Bán Buôn DSmart" đối tác
+gửi lại, bản 23/11/2026, có `storeName` từ bản 12.1) — nếu đối tác CHƯA
+deploy, cột "Siêu Thị" ở chế độ API vẫn tự hiện "—" như cũ (không lỗi,
+không cần làm gì thêm), người dùng nên xác nhận lại với đối tác là
+production đã lên đúng bản có `results` trước khi mong đợi thấy số liệu
+mới.
