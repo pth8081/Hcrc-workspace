@@ -1,9 +1,49 @@
 # Phiên bản hiện tại
 
-**31.99** (nguồn: `server/package.json`, field `version`, cũng là số hiển thị ở badge góc màn hình +
+**32.0** (nguồn: `server/package.json`, field `version`, cũng là số hiển thị ở badge góc màn hình +
 `/api/health`). Từ v2.0 trở đi đổi sang định dạng `MAJOR.MINOR` (không còn semver 3 phần kiểu
-`1.100.0`) — xem quy tắc đánh version trong `CLAUDE.md`. **Lưu ý**: MINOR đã chạm trần 99 — lần merge
-KẾ TIẾP phải cuộn sang `32.0` (không phải `.100`), đúng quy tắc đánh version trong `CLAUDE.md`.
+`1.100.0`) — xem quy tắc đánh version trong `CLAUDE.md`. MINOR đã chạm trần 99 ở v31.99 nên lần merge
+này cuộn sang MAJOR mới `32.0`, đúng quy tắc đánh version trong `CLAUDE.md`.
+
+## v32.0 (2026-12): LỖI THẬT PRODUCTION đã vá — quỹ Phép Năm CHƯA TỪNG được tự động tạo thành công (NULL Id)
+
+Người dùng báo qua ảnh chụp "Nhật Ký Lỗi Hệ Thống" (lần đầu thấy log lỗi
+này, nhờ bản vá v31.97 giúp log thật sự ghi được): "[Phép Năm] Lỗi khi tự
+động tạo quỹ phép năm hiện tại: Cannot insert the value NULL into column
+'Id', table 'VPDT_DMS.dbo.LeaveBalances'; column does not allow nulls."
+
+- **Lỗi thật, nghiêm trọng**: `defaultLeaveBalance()` (`lib/attendance.js`)
+  — hàm DUY NHẤT tạo mới 1 dòng `leaveBalances` (bảng riêng
+  `DEDICATED_TABLES`, `lib/recordStore.js` — không có route tạo tay nào
+  khác, chỉ `/adjust` sửa dòng ĐÃ CÓ) — từ lúc viết ra đã **thiếu hẳn field
+  `id`**. `insertDedicatedRecord()` đọc THẲNG `record.id` để ghi cột `Id`
+  (không tự sinh nếu thiếu, chỉ tự sinh lại khi ĐỤNG id cũ đã trùng — một
+  lỗi SQL khác hẳn lỗi NULL quan sát được). Vì vậy **CẢ 2 nơi** gọi tới hàm
+  này — lúc Onboarding hoàn tất (`routes/records.js`) VÀ job rollover 24h
+  tự tạo bù sang năm mới (`jobs/leaveBalanceYearRollover.js`, tính năng
+  9/2026) — **CHƯA TỪNG tạo quỹ Phép Năm thành công cho bất kỳ nhân viên
+  nào** từ lúc tính năng ra đời, lỗi bị nuốt im lặng (`try/catch` chỉ
+  `console.error`), chặn oan mọi yêu cầu xin nghỉ Phép Năm (quỹ mặc định
+  luôn 0) mà không ai biết nguyên nhân cho tới khi log lỗi hệ thống hoạt
+  động trở lại (v31.97).
+- **Cách vá**: thêm đúng 1 field `id: Date.now() + Math.floor(Math.random()
+  * 1000)` vào `defaultLeaveBalance()` — đúng khuôn mọi nơi khác trong hệ
+  thống đã dùng cho bảng `DEDICATED_TABLES`.
+- **Test**: củng cố `tests/test-leave-balance-year-rollover.js` — mock
+  `createForCollection` nay mô phỏng ĐÚNG ràng buộc SQL thật (ném lỗi NULL
+  Id giống hệt production nếu thiếu `id`) + thêm assertion xác nhận bản ghi
+  mới tạo PHẢI có `id` — xác nhận test MỚI này tự bắt lại được đúng lỗi cũ
+  nếu bỏ bản vá (đã kiểm chứng thủ công bằng cách revert tạm bản vá). 6/6
+  pass. Hồi quy toàn bộ 17 file test khác có đụng `lib/attendance.js` (Công
+  & Phép, Phân Ca, Đổi Ca, Tập Huấn, VPP, Biên Bản Họp, Tuyển Dụng Giới
+  Thiệu...) — không lỗi.
+- **Việc cần làm thêm (nghiệp vụ, không phải kỹ thuật)**: vì lỗi đã tồn tại
+  từ lúc tính năng ra đời, **HR cần tự rà soát và tạo/điều chỉnh tay quỹ
+  Phép Năm còn thiếu** cho những nhân viên bị ảnh hưởng (job chỉ tự tạo bù
+  cho năm HIỆN TẠI kể từ lúc chạy lại, không tự bù ngược năm đã qua) — xem
+  "Quản Lý & Cấu Hình" ở module Chấm Công/Công & Phép.
+- Thao tác deploy: chỉ copy code + `pm2 restart`, không đổi `schema.sql`/
+  `.env`/`dependencies`.
 
 ## v31.99 (2026-12): SỬA lại đúng cột "Siêu Thị" ở Báo Cáo Cài Đặt Giá — đếm theo SỐ SIÊU THỊ, không phải số dòng
 

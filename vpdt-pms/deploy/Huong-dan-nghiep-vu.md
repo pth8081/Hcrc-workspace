@@ -5691,6 +5691,17 @@ Cấu Hình) tự ẩn/hiện theo đúng quyền.
   ngay trên dòng công việc đó — **chỉ tham khảo**, kế toán tự quyết định có
   thêm vào phiếu lương kỳ cuối của nhân viên hay không (dòng "Thưởng khác" ở
   module **Lương**, mục 4.5.8) chứ hệ thống không tự động ghi thẳng vào phiếu.
+  **LỖI THẬT PRODUCTION đã vá (12/2026)**: do một thiếu sót kỹ thuật từ lúc
+  xây tính năng "Tự động tạo bù sang năm mới" (9/2026), cơ chế tự tạo quỹ
+  Phép Năm (cả lúc Onboarding hoàn tất LẪN job rollover 24h nói trên) **CHƯA
+  TỪNG tạo thành công cho bất kỳ nhân viên nào** — luôn báo lỗi ngầm
+  "Cannot insert the value NULL into column 'Id'..." (chỉ phát hiện được sau
+  khi vá xong lỗi "Nhật Ký Lỗi Hệ Thống" không ghi log ở v31.97, người dùng
+  mới thấy log lỗi này lần đầu). Đã vá tận gốc — quỹ Phép Năm nay tự tạo
+  đúng như thiết kế ban đầu. **Nhân viên có quỹ Phép Năm hiện 0/thiếu do lỗi
+  này cần được HR rà soát và tạo/điều chỉnh tay bổ sung** ở "Quản Lý & Cấu
+  Hình" cho đúng số ngày đáng lẽ đã có (job chỉ tự tạo cho năm HIỆN TẠI từ
+  lúc chạy lại, không tự bù ngược cho các năm đã qua).
 - **Lịch Phân Ca** (chỉ áp dụng Siêu Thị) — Quản Lý Siêu Thị (quyền **"📅 Quản
   Lý Lịch Phân Ca"**) hoặc HR lập lịch (chọn nhân viên, ngày, ca theo **Mẫu Ca
   Làm Việc** đã cấu hình sẵn, siêu thị), chặn phân trùng ngày cho cùng 1 nhân

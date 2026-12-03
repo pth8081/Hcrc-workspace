@@ -272,8 +272,17 @@ function computeAnnualLeaveDays(startDateStr, year, referenceDate) {
   return Math.round((proRated + seniorityBonus) * 10) / 10;
 }
 
+// LỖI THẬT PRODUCTION đã vá (12/2026, phát hiện qua Nhật Ký Lỗi Hệ Thống — "Cannot insert the value NULL
+// into column 'Id', table '...LeaveBalances'"): object trả về TRƯỚC ĐÂY thiếu hẳn field `id` — leaveBalances
+// là bảng riêng (DEDICATED_TABLES, lib/recordStore.js), insertDedicatedRecord() đọc THẲNG `record.id` để
+// ghi vào cột Id (không tự sinh nếu thiếu, chỉ tự sinh lại khi ĐỤNG ID cũ đã có — thiếu hẳn id thì ném lỗi
+// NULL ngay từ lần INSERT đầu, không rơi vào nhánh tự sinh lại đó). Vì đây là CÁCH DUY NHẤT tạo mới 1 dòng
+// leaveBalances (không có route tạo tay nào khác, chỉ có /adjust sửa dòng ĐÃ CÓ), lỗi này khiến TOÀN BỘ
+// nhân viên — từ lúc tính năng ra đời — KHÔNG BAO GIỜ được tự động tạo quỹ Phép Năm (cả lúc Onboarding
+// hoàn tất lẫn job rollover hằng năm, xem routes/records.js::syncLeaveBalanceOnOnboardingCompletion() và
+// jobs/leaveBalanceYearRollover.js), chặn oan mọi yêu cầu xin nghỉ Phép Năm (remaining mặc định 0).
 function defaultLeaveBalance(employeeCode, year, totalDays) {
-  return { employeeCode, year, totalDays, usedDays: 0, createdAt: nowVN(), updatedAt: nowVN() };
+  return { id: Date.now() + Math.floor(Math.random() * 1000), employeeCode, year, totalDays, usedDays: 0, createdAt: nowVN(), updatedAt: nowVN() };
 }
 
 // Gọi lúc HR_Process (ONBOARDING) Stage=COMPLETED — idempotent (không tạo trùng nếu đã có balance năm
