@@ -1271,6 +1271,47 @@ async function main() {
     }
   });
 
+  // ===== GET /retry-queue (12/2026, theo yêu cầu người dùng: "đang ko ghi nhận khi up file apply cho
+  // nhiều ST mà một vài ST lỗi do mất mạng, job nền tự chạy bao lâu?" — màn mới cho admin TỰ XEM
+  // dbo.DsmartStoreFanOutRetryQueue, backend vốn đã ghi nhận đúng từ trước, chỉ thiếu UI) =====
+  await test('GET /retry-queue: itSupportPriceWriteDsmart (KHÔNG phải admin) -> 403', async () => {
+    CURRENT_USER = IT_PRICE_WRITER.username;
+    const res = await apiGet('/retry-queue');
+    assert.strictEqual(res.status, 403);
+  });
+
+  await test('GET /retry-queue: admin -> trả đúng danh sách từ retryQueueStore.listAll()', async () => {
+    CURRENT_USER = ADMIN.username;
+    const retryQueueStoreStub = require('../lib/dsmartStoreFanOutRetryStore');
+    const originalListAll = retryQueueStoreStub.listAll;
+    const fakeItems = [
+      { id: 1, storeId: 5, storeCode: 'ST05', storeName: 'Siêu Thị 05', action: 'APPLY', custId: 'CUSTX', skuId: 'SKUX', attempts: 2, lastError: 'Connection timeout', createdAt: '2026-12-01T00:00:00.000Z', lastTriedAt: '2026-12-02T00:00:00.000Z' },
+      { id: 2, storeId: 6, storeCode: 'ST06', storeName: 'Siêu Thị 06', action: 'DELETE', custId: 'CUSTY', skuId: 'SKUY', attempts: 1, lastError: null, createdAt: '2026-12-01T00:00:00.000Z', lastTriedAt: null }
+    ];
+    retryQueueStoreStub.listAll = async () => fakeItems;
+    try {
+      const res = await apiGet('/retry-queue');
+      assert.strictEqual(res.status, 200);
+      assert.deepStrictEqual(res.body.items, fakeItems);
+    } finally {
+      retryQueueStoreStub.listAll = originalListAll;
+    }
+  });
+
+  await test('GET /retry-queue: admin -> listAll() lỗi -> 500 kèm thông báo rõ ràng, KHÔNG để sập cả route', async () => {
+    CURRENT_USER = ADMIN.username;
+    const retryQueueStoreStub = require('../lib/dsmartStoreFanOutRetryStore');
+    const originalListAll = retryQueueStoreStub.listAll;
+    retryQueueStoreStub.listAll = async () => { throw new Error('Invalid object name \'dbo.DsmartStoreFanOutRetryQueue\'.'); };
+    try {
+      const res = await apiGet('/retry-queue');
+      assert.strictEqual(res.status, 500);
+      assert.ok(res.body.error);
+    } finally {
+      retryQueueStoreStub.listAll = originalListAll;
+    }
+  });
+
   // ===== jobs/dsmartAutoApplyScheduledPrices (12/2026, "Lên Lịch Áp Giá") =====
   await test('jobs/dsmartAutoApplyScheduledPrices: Ngày Bắt Đầu ĐÃ ĐẾN -> tự áp dụng, ghi vào CSPRICE, chuyển ACTIVE', async () => {
     CSPRICE = []; ENTRIES = [];

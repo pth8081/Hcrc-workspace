@@ -19,6 +19,8 @@ let _dsmartStoreConnImportRows = null;
 let _dsmartStoreConnImportFileName = null;
 let _dsmartConnStatusSectionCollapsed = true;
 let _dsmartConnStatusLoaded = false; // chỉ tự gọi GET /connections/status LẦN ĐẦU mở khung, các lần mở lại sau không tự gọi lại (dùng nút "🔄 Kiểm Tra Lại Tất Cả")
+let _dsmartRetryQueueSectionCollapsed = true;
+let _dsmartRetryQueueLoaded = false; // cùng khuôn _dsmartConnStatusLoaded — chỉ tự gọi GET /retry-queue LẦN ĐẦU mở khung, các lần sau dùng nút "🔄 Làm Mới"
 // _dsmartPriceStoreOptions (12/2026, ô chọn "🏬 Áp Dụng Cho Siêu Thị") — danh sách RÚT GỌN (chỉ
 // id/storeCode/storeName) các siêu thị ĐANG BẬT, nạp qua GET /store-connections/options (KHÔNG cần
 // quyền admin, khác GET /store-connections đầy đủ chỉ admin xem được) — dùng cho CẢ 2 ô chọn: "1. Thêm
@@ -31,6 +33,7 @@ async function initDsmartPriceTab() {
   document.getElementById('btnDsmartPriceExternalApiConfig').classList.toggle('hidden', !isAdmin);
   document.getElementById('btnDsmartStoreConnToggle').classList.toggle('hidden', !isAdmin);
   document.getElementById('btnDsmartConnStatusToggle').classList.toggle('hidden', !isAdmin);
+  document.getElementById('btnDsmartRetryQueueToggle').classList.toggle('hidden', !isAdmin);
   document.getElementById('dsmartPricePriceModeBar').classList.toggle('hidden', !isAdmin);
   document.getElementById('dsmartPriceConnStatus').innerText = 'Xem "⚙️ Cấu Hình Kết Nối" (Admin) để kiểm tra/đổi thông tin kết nối DSmart16 Trung Tâm.';
   applyDsmartPriceAddFormState();
@@ -148,6 +151,48 @@ async function refreshDsmartConnStatus() {
     body.innerHTML = `<tr><td colspan="5" class="p-3 text-center text-red-500">⛔ ${escapeHtml(err.message)}</td></tr>`;
   } finally {
     if (btn) { btn.disabled = false; btn.textContent = '🔄 Kiểm Tra Lại Tất Cả'; }
+  }
+}
+
+// ===================== 📡 Hàng Đợi Tự Động Thử Lại — CHỈ admin =====================
+// toggleDsmartRetryQueueSection()/refreshDsmartRetryQueue() (12/2026, theo yêu cầu người dùng: "đang ko
+// ghi nhận khi up file apply cho nhiều ST mà một vài ST lỗi do mất mạng, job nền tự chạy bao lâu?") —
+// GET /api/dsmart-price/retry-queue trả NGUYÊN dbo.DsmartStoreFanOutRetryQueue, CHỈ XEM (không có hành
+// động Xoá/Thử Ngay ở đợt này — job nền tự xử lý mỗi 10 phút, xem server.js). Cùng khuôn tự tải 1 lần
+// khi mở khung lần đầu như #dsmartConnStatusSection.
+function toggleDsmartRetryQueueSection() {
+  _dsmartRetryQueueSectionCollapsed = !_dsmartRetryQueueSectionCollapsed;
+  document.getElementById('dsmartRetryQueueSection').classList.toggle('hidden', _dsmartRetryQueueSectionCollapsed);
+  if (!_dsmartRetryQueueSectionCollapsed && !_dsmartRetryQueueLoaded) {
+    _dsmartRetryQueueLoaded = true;
+    refreshDsmartRetryQueue();
+  }
+}
+async function refreshDsmartRetryQueue() {
+  const btn = document.getElementById('btnDsmartRetryQueueRefresh');
+  const body = document.getElementById('dsmartRetryQueueBody');
+  if (btn) { btn.disabled = true; btn.textContent = '⏳ Đang tải...'; }
+  body.innerHTML = `<tr><td colspan="7" class="p-3 text-center text-gray-400 italic">Đang tải...</td></tr>`;
+  try {
+    const res = await fetch('/api/dsmart-price/retry-queue');
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Lỗi không xác định');
+    const items = data.items || [];
+    body.innerHTML = items.length
+      ? items.map(it => `<tr>
+          <td class="p-1.5 font-semibold whitespace-nowrap">${escapeHtml(it.storeCode)} - ${escapeHtml(it.storeName)}</td>
+          <td class="p-1.5">${it.action === 'DELETE' ? '🗑️ Xoá' : '✅ Áp Dụng'}</td>
+          <td class="p-1.5">${escapeHtml(it.custId)}</td>
+          <td class="p-1.5">${escapeHtml(it.skuId)}</td>
+          <td class="p-1.5 text-right">${it.attempts}</td>
+          <td class="p-1.5 text-red-600">${escapeHtml(it.lastError || '—')}</td>
+          <td class="p-1.5 text-gray-500 whitespace-nowrap">${it.lastTriedAt ? new Date(it.lastTriedAt).toLocaleString('vi-VN') : '—'}</td>
+        </tr>`).join('')
+      : `<tr><td colspan="7" class="p-3 text-center text-emerald-600 italic">✅ Hàng đợi trống — không có siêu thị nào đang chờ thử lại.</td></tr>`;
+  } catch (err) {
+    body.innerHTML = `<tr><td colspan="7" class="p-3 text-center text-red-500">⛔ ${escapeHtml(err.message)}</td></tr>`;
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '🔄 Làm Mới'; }
   }
 }
 

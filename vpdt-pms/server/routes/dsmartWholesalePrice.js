@@ -447,6 +447,21 @@ router.get('/connections/status', async (req, res) => {
   } catch (err) { sendCatchError(res, err, 'GET /api/dsmart-price/connections/status'); }
 });
 
+// GET /retry-queue (12/2026, theo yêu cầu người dùng — "đang ko ghi nhận khi up file apply cho nhiều ST
+// mà một vài ST lỗi do mất mạng, job nền tự chạy bao lâu?"): hệ thống VẪN GHI NHẬN đúng vào
+// dbo.DsmartStoreFanOutRetryQueue ngay khi 1 siêu thị lỗi lúc Áp Giá (xem enqueueFailedStores() gọi ở
+// MỌI route Áp Giá/Sửa/Xoá + 2 job tự động), và jobs/dsmartRetryStoreFanOutQueue.js đã tự thử lại mỗi 10
+// phút (server.js) — nhưng TRƯỚC ĐÂY không có màn hình nào cho admin TỰ XEM hàng đợi này đang có gì, nên
+// dù ghi nhận đúng vẫn không có cách nào tự kiểm tra/tin tưởng được. CHỈ admin (cùng mức nhạy cảm "🏬 Kết
+// Nối Siêu Thị" — hé lộ Mã Khách B2B/Mã Sản Phẩm/giá đang chờ đồng bộ xuống từng siêu thị).
+router.get('/retry-queue', async (req, res) => {
+  if (!req.freshUser?.perms?.admin) return res.status(403).json({ error: 'Chỉ Quản Trị Viên mới xem được hàng đợi tự động thử lại' });
+  try {
+    const items = await retryQueueStore.listAll();
+    res.json({ items });
+  } catch (err) { sendCatchError(res, err, 'GET /api/dsmart-price/retry-queue'); }
+});
+
 // ===================== Nhập hàng loạt kết nối siêu thị qua file Excel (12/2026, theo yêu cầu người
 // dùng: "vì nó sẽ có rất nhiều siêu thị thì cho phép tôi có tải file mẫu và upload file mẫu được
 // không") — CHỈ admin, cùng mức nhạy cảm mọi route /store-connections khác (chứa mật khẩu hạ tầng).

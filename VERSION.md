@@ -1,8 +1,29 @@
 # Phiên bản hiện tại
 
-**31.93** (nguồn: `server/package.json`, field `version`, cũng là số hiển thị ở badge góc màn hình +
+**31.94** (nguồn: `server/package.json`, field `version`, cũng là số hiển thị ở badge góc màn hình +
 `/api/health`). Từ v2.0 trở đi đổi sang định dạng `MAJOR.MINOR` (không còn semver 3 phần kiểu
 `1.100.0`) — xem quy tắc đánh version trong `CLAUDE.md`.
+
+## v31.94 (2026-12): Giá Bán Buôn — thêm màn "📡 Hàng Đợi Tự Động Thử Lại" cho admin tự xem
+
+Sau v31.93, người dùng hỏi "đang ko ghi nhận khi up file apply cho nhiều ST
+mà một vài ST lỗi do mất mạng, job nền tự chạy bao lâu?". Xác nhận hệ
+thống VẪN GHI NHẬN ĐÚNG vào `dbo.DsmartStoreFanOutRetryQueue` và job nền
+tự thử lại mỗi 10 phút — gap thật là KHÔNG CÓ MÀN HÌNH cho admin tự xem,
+nên "cảm giác" như không ghi nhận.
+
+- Thêm nút "📡 Hàng Đợi Tự Động Thử Lại (Admin)" ở "💰 Cài Đặt Giá Bán Buôn"
+  — bảng hiện Siêu Thị/Hành Động/Mã Khách B2B/Mã Sản Phẩm/Đã Thử/Lỗi Gần
+  Nhất/Lần Cuối Thử, CHỈ XEM (job nền tự xử lý, không cần nút Thử Ngay).
+- Route mới `GET /api/dsmart-price/retry-queue` (CHỈ admin), gọi thẳng
+  `retryQueueStore.listAll()` đã có sẵn — không đổi gì ở logic ghi
+  nhận/thử lại.
+- Test mới (128/128 `test-dsmart-wholesale-price.js`) + hồi quy toàn bộ
+  test DSmart liên quan, không lỗi. Đã lái Playwright thật xác nhận màn
+  hoạt động đúng trước khi merge.
+- Thao tác deploy: chỉ copy code + `pm2 restart`, không đổi `schema.sql`.
+
+Xem chi tiết đầy đủ tại mục 6aa, `vpdt-pms/deploy/Huong-dan-nghiep-vu.md`.
 
 ## v31.93 (2026-12): Giá Bán Buôn — vá nguyên nhân thật của timeout /apply tái diễn (bộ nhớ đệm lỗi kết nối siêu thị)
 
