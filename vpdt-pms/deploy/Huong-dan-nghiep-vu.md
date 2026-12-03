@@ -11906,3 +11906,109 @@ quy toàn bộ test DSmart liên quan khác, không lỗi.
 
 **Thao tác deploy**: chỉ cần copy code + `pm2 restart`, không đổi
 `schema.sql`, không biến môi trường mới.
+
+## 6ad. LỖI THẬT PRODUCTION đã vá: "Nhật Ký Lỗi Hệ Thống" chưa từng ghi được dòng nào từ lúc ra mắt (12/2026)
+
+Người dùng xác nhận rõ ràng: "Nhật ký hệ thống [...] chưa bao giờ có log
+nào ở đây", dù hệ thống chạy production nhiều tuần liên tục và chắc chắn
+có lỗi thật xảy ra trong thời gian đó. Diễn dãy chẩn đoán trực tiếp trên
+server thật để loại trừ từng khả năng: chạy lại `sqlcmd -i sql/schema.sql`
+(bảng `dbo.ErrorLogs` đã tồn tại đúng cấu trúc — không phải nguyên nhân);
+so khớp byte-for-byte `db.js`/`lib/errorLogStore.js` thực tế đang chạy
+trên server với repo (khớp 100% — không phải do deploy thiếu đồng bộ);
+kiểm tra quyền (route dùng đúng `req.user.admin`, không phải lỗi 403).
+Cuối cùng lộ ra qua `pm2 logs`, đúng lúc người dùng tự bấm vào màn "Nhật
+Ký Lỗi Hệ Thống": **"GET /api/error-log lỗi: getPool is not a function"**.
+
+**Nguyên nhân thật**: lỗi *circular require()* trong Node.js, có từ lúc
+tính năng ra đời (10/2026), xảy ra ở MỌI lần khởi động server, không phân
+biệt deploy cẩn thận hay không. `db.js` (server root) gọi `console.warn()`
+ở TOP-LEVEL module (2 cảnh báo `DB_ENCRYPT` chưa bật/`LOG_ENCRYPTION_KEY`
+chưa đặt — cả 2 biến này thường KHÔNG được đặt, nên cảnh báo này chạy
+hầu như MỖI LẦN server khởi động) — cảnh báo này chạy ngay lúc `db.js`
+được `require()` LẦN ĐẦU, cực sớm trong chuỗi khởi động (hầu như trước cả
+`routes/`). `installErrorLogCapture()` (cài RẤT SỚM trong `server.js`,
+ngay sau `dotenv.config()`) bọc `console.warn()`/`console.error()` toàn
+cục để tự ghi thêm vào `dbo.ErrorLogs` — bên trong, nó LƯỜI
+`require('./errorLogStore')` (chỉ lúc thật sự cần ghi, không ở top-level).
+Vì `db.js` hầu như luôn là module ĐẦU TIÊN trong toàn ứng dụng gọi tới
+`console.warn()` đã bị bọc, chuỗi require tự quay vòng (circular) NGAY
+TRONG LÚC `db.js` đang chạy dở:
+
+```
+db.js (đang chạy dở, CHƯA xong) --console.warn() đã bị bọc-->
+  captureErrorLog() --require('./errorLogStore')-->
+    errorLogStore.js --require('../db')--> (quay lại ĐÚNG db.js đang chạy dở này!)
+```
+
+Vì dòng gán `module.exports = { sql, getPool }` của `db.js` TRƯỚC ĐÂY
+nằm SAU 2 dòng `console.warn()` nói trên, tại đúng thời điểm bị quay
+vòng, Node.js trả về `module.exports` CỦA `db.js` ĐÚNG NHƯ NÓ ĐANG LÀ LÚC
+ĐÓ — vẫn là object rỗng `{}` mặc định, vì dòng gán thật sự chưa kịp chạy
+tới. `lib/errorLogStore.js` TRƯỚC ĐÂY destructure
+`const { getPool, sql } = require('../db')` ở TOP-LEVEL module (chỉ chạy
+ĐÚNG 1 LẦN, lúc module được nạp lần đầu) — nên nó vĩnh viễn "chụp ảnh"
+`getPool = undefined` trong biến hằng (`const`) của chính nó, dù ngay sau
+đó `db.js` VẪN tiếp tục chạy và gán lại `module.exports` đúng — đã quá
+muộn, `errorLogStore.js` không bao giờ đọc lại giá trị mới. Hậu quả: MỌI
+lần gọi các hàm của `errorLogStore.js` (`insertErrorLog`,
+`getRecentErrorLogs`, `getDailyErrorCounts`, `clearAllErrorLogs`,
+`pruneOldErrorLogs`) sau đó đều ném `TypeError: getPool is not a
+function`. Lỗi này bị `captureErrorLog()` tự `.catch(() => {})` nuốt im
+lặng ở lớp ghi log tự động (console.error/warn vẫn in ra bình thường,
+không ai để ý thấy thiếu), chỉ lộ ra thành lỗi 500 thật cho người dùng
+khi họ tự mở màn "Nhật Ký Lỗi Hệ Thống" (route `GET /api/error-log` gọi
+trực tiếp `getRecentErrorLogs()`, không có `.catch()` nuốt lỗi như lớp
+ghi log tự động).
+
+**Cách vá (2 lớp, cả 2 đều áp dụng — phòng thủ kép)**:
+1. `db.js`: dời dòng `module.exports = { sql, getPool }` lên nằm TRƯỚC
+   cả 2 `console.warn()` (DB_ENCRYPT/LOG_ENCRYPTION_KEY) — đảm bảo bất kỳ
+   `require('../db')` nào lồng vào giữa lúc `db.js` đang chạy dở (dù do
+   module nào gây ra, không chỉ `errorLogStore.js`) đều luôn thấy đủ
+   `{sql, getPool}` thật, không còn phụ thuộc thứ tự console.warn() nào
+   chạy trước/sau.
+2. `lib/errorLogStore.js`: đổi `require('../db')` từ destructure
+   TOP-LEVEL (chạy 1 lần, có thể bị "chụp ảnh" giá trị cũ) sang LƯỜI —
+   gọi lại `const { getPool, sql } = require('../db')` NGAY BÊN TRONG
+   từng hàm (`insertErrorLog`/`getRecentErrorLogs`/`getDailyErrorCounts`/
+   `clearAllErrorLogs`/`pruneOldErrorLogs`) mỗi lần hàm đó được gọi —
+   phòng thủ thêm (defense-in-depth): dù thứ tự trong `db.js` có vô tình
+   bị đảo lại trong tương lai, `require('../db')` gọi LẠI mỗi lần vẫn
+   luôn lấy đúng `module.exports` MỚI NHẤT (lúc đó `db.js` chắc chắn đã
+   chạy xong từ lâu, Node cache module sau khi require() lần đầu hoàn
+   tất).
+
+**Lưu ý quan trọng khi báo cho người dùng sau khi deploy**: dữ liệu LỊCH
+SỬ (các lỗi thật đã xảy ra TRƯỚC khi vá bản này, suốt từ 10/2026 tới
+nay) KHÔNG thể khôi phục lại được — chưa từng ghi được vào
+`dbo.ErrorLogs` nên không có gì để lấy lại hồi tố. Từ SAU khi deploy bản
+vá này, "Nhật Ký Lỗi Hệ Thống" mới bắt đầu ghi nhận đúng các lỗi thật
+xảy ra kể từ thời điểm đó trở đi — khuyên người dùng kiểm tra lại bằng
+`GET /api/error-log?limit=5` (phải trả `{"items":[...]}`, không còn lỗi
+500) sau khi deploy.
+
+**Test**: file mới `tests/test-db-circular-require.js` (3/3 kịch bản) —
+1 kịch bản ĐỘNG tái tạo đúng chuỗi `require()` THẬT (không stub
+`errorLogStore.js` như `tests/test-error-log-capture.js` cũ đã làm — đây
+chính xác là lý do bug này lọt lưới test cũ suốt từ 10/2026, vì stub đó
+bỏ qua hoàn toàn chuỗi `require('../db')` thật), mock riêng
+`sql.ConnectionPool.prototype.connect` để không cần SQL Server thật
+trong sandbox + 2 kịch bản TĨNH đọc trực tiếp mã nguồn, chặn ai đó vô
+tình đảo lại 1 trong 2 lớp vá trên trong tương lai. Đã xác nhận: tạm
+`git stash` lùi cả 2 file vá (`db.js`+`lib/errorLogStore.js`) về bản gốc
+→ test FAIL ĐÚNG với thông báo "getPool is not a function" (y hệt triệu
+chứng thật trên production) → khôi phục lại bản vá → test PASS — chứng
+minh test này thật sự có khả năng bắt được đúng lớp bug đã xảy ra, không
+phải test "giả vờ pass". Hồi quy toàn bộ test liên quan khác đã chạm
+`db.js`/`errorLogStore.js` (`test-error-log-capture.js` 7/7,
+`test-system-health-audit.js` 9/9,
+`test-operation-workitem-sourceid-schema.js` 5/5,
+`test-audit-round2-vbt-hd-gp-tt-tl.js` 44/44) + chạy lại TOÀN BỘ bộ test
+server (948 file) để xác nhận không phát sinh regression nào ngoài
+phạm vi sửa (thay đổi chỉ sắp xếp lại thứ tự 1 dòng trong `db.js` +
+đổi cách `require()` 1 module dùng chung — có khả năng ảnh hưởng rộng
+nếu sai, nên cần hồi quy diện rộng thay vì chỉ test hẹp).
+
+**Thao tác deploy**: chỉ cần copy code + `pm2 restart`, không đổi
+`schema.sql`, không thêm biến môi trường/`dependencies` mới.

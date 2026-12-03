@@ -4,7 +4,13 @@
 // uncaughtException/unhandledRejection + middleware lỗi Express cuối chuỗi, KHÔNG có route POST nào cho
 // client tự ghi như /api/log — xem routes/errorLog.js). Yêu cầu người dùng: trước đây lỗi kỹ thuật CHỈ
 // xem được qua `pm2 logs` trên máy chủ, nay tra cứu/lọc/xuất được ngay trên giao diện Hệ Thống > Log.
-const { getPool, sql } = require('../db');
+// require('../db') LƯỜI (gọi lại trong TỪNG hàm bên dưới, không destructure ở top-level module này) —
+// phòng thủ thêm (defense-in-depth) sau lỗi thật production (12/2026, xem chú thích đầy đủ tại
+// module.exports trong db.js): nếu db.js VẪN đang chạy dở khi module NÀY bị require() lồng vào giữa
+// (dù db.js đã được vá đặt module.exports lên trước 2 console.warn()), require('../db') ở TOP-LEVEL
+// CHỈ chạy ĐÚNG 1 LẦN — gọi lại bên trong mỗi hàm đảm bảo luôn lấy `module.exports` MỚI NHẤT của db.js
+// (lúc đó chắc chắn đã chạy xong, vì Node cache module sau khi require() lần đầu hoàn tất), không bao
+// giờ bị "chụp ảnh" bản dở/rỗng như hàm destructure ngoài top-level.
 const { encryptLogField, decryptLogField } = require('./logCrypto');
 
 // Cao hơn SystemLogs.RETENTION_KEEP (5000) một chút không cần thiết — cùng mức là đủ, tránh phình bảng
@@ -33,6 +39,7 @@ function toEntry(row) {
 // nếu chính CSDL đang là nguyên nhân gây lỗi/không kết nối được). Caller chịu trách nhiệm bọc try/catch
 // hoặc .catch() quanh lời gọi này.
 async function insertErrorLog({ level, message, stack, source, username, ipAddress }) {
+  const { getPool, sql } = require('../db');
   const pool = await getPool();
   const encryptedIp = ipAddress ? encryptLogField(clip(ipAddress, 100)) : null;
   const result = await pool.request()
@@ -58,6 +65,7 @@ async function insertErrorLog({ level, message, stack, source, username, ipAddre
 }
 
 async function getRecentErrorLogs(limit) {
+  const { getPool, sql } = require('../db');
   const pool = await getPool();
   const result = await pool.request()
     .input('limit', sql.Int, limit)
@@ -71,6 +79,7 @@ async function getRecentErrorLogs(limit) {
 // trung bình chính xác, không bị lệch vì thiếu ngày "sạch" trong kết quả SQL (GROUP BY chỉ trả ngày CÓ
 // ít nhất 1 dòng).
 async function getDailyErrorCounts(days) {
+  const { getPool, sql } = require('../db');
   const pool = await getPool();
   const result = await pool.request()
     .input('days', sql.Int, days)
@@ -92,11 +101,13 @@ async function getDailyErrorCounts(days) {
 }
 
 async function clearAllErrorLogs() {
+  const { getPool } = require('../db');
   const pool = await getPool();
   await pool.request().query('DELETE FROM dbo.ErrorLogs');
 }
 
 async function pruneOldErrorLogs(keep = RETENTION_KEEP) {
+  const { getPool, sql } = require('../db');
   const pool = await getPool();
   await pool.request()
     .input('keep', sql.Int, keep)

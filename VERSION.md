@@ -1,8 +1,66 @@
 # Phiên bản hiện tại
 
-**31.96** (nguồn: `server/package.json`, field `version`, cũng là số hiển thị ở badge góc màn hình +
+**31.97** (nguồn: `server/package.json`, field `version`, cũng là số hiển thị ở badge góc màn hình +
 `/api/health`). Từ v2.0 trở đi đổi sang định dạng `MAJOR.MINOR` (không còn semver 3 phần kiểu
 `1.100.0`) — xem quy tắc đánh version trong `CLAUDE.md`.
+
+## v31.97 (2026-12): LỖI THẬT PRODUCTION đã vá — "Nhật Ký Lỗi Hệ Thống" chưa từng ghi được dòng nào từ lúc ra mắt
+
+Người dùng xác nhận "Nhật ký hệ thống [...] chưa bao giờ có log nào ở đây"
+dù hệ thống chạy production nhiều tuần, chắc chắn có lỗi thật xảy ra. Diễn
+dãy chẩn đoán trực tiếp trên server thật: `sqlcmd -i sql/schema.sql` (bảng
+`dbo.ErrorLogs` đã tồn tại đúng, không phải nguyên nhân), so khớp byte-for-
+byte `db.js`/`lib/errorLogStore.js` deploy với repo (khớp 100%, không phải
+do deploy thiếu đồng bộ) — cuối cùng lộ ra qua `pm2 logs`: **"GET
+/api/error-log lỗi: getPool is not a function"**.
+
+- **Nguyên nhân thật**: lỗi *circular require()* có từ lúc tính năng ra đời
+  (10/2026). `db.js` gọi `console.warn()` ở TOP-LEVEL module (2 cảnh báo
+  `DB_ENCRYPT`/`LOG_ENCRYPTION_KEY`, chạy ngay lúc `db.js` được require()
+  LẦN ĐẦU — cực sớm trong quá trình khởi động). `installErrorLogCapture()`
+  (cài rất sớm trong `server.js`) bọc `console.warn()` để LƯỜI
+  `require('./errorLogStore')` ngay bên trong. Vì `db.js` hầu như luôn là
+  module ĐẦU TIÊN gọi `console.warn()` đã bị bọc, chuỗi require tự quay
+  vòng NGAY TRONG LÚC `db.js` đang chạy dở: `db.js` → `console.warn()` (đã
+  bọc) → `captureErrorLog()` → `require('./errorLogStore')` →
+  `errorLogStore.js`: `require('../db')` ← quay lại ĐÚNG `db.js` đang chạy
+  dở! Vì dòng gán `module.exports = { sql, getPool }` của `db.js` TRƯỚC ĐÂY
+  nằm SAU 2 `console.warn()`, Node trả về `module.exports` HIỆN TẠI của
+  `db.js` (vẫn `{}` mặc định) cho lần `require('../db')` lồng vào đó —
+  `errorLogStore.js` (destructure `const { getPool, sql } = require('../db')`
+  ở TOP-LEVEL) vĩnh viễn giữ `getPool = undefined`, dù `db.js` VẪN gán lại
+  `module.exports` đúng ngay sau đó (quá muộn). Mọi lần gọi
+  `GET /api/error-log` sau đó đều ném "getPool is not a function" — lỗi này
+  bị `captureErrorLog()` tự `.catch(() => {})` nuốt im lặng ở lớp ghi log
+  tự động, chỉ lộ ra khi route `GET /api/error-log` (middleware lỗi riêng,
+  không nuốt) trả 500 thật cho người dùng.
+- **Cách vá (2 lớp, cả 2 đều áp dụng)**:
+  1. `db.js`: dời `module.exports = { sql, getPool }` lên TRƯỚC 2
+     `console.warn()` — đảm bảo bất kỳ `require('../db')` lồng vào giữa
+     lúc nào cũng thấy đủ `{sql, getPool}`.
+  2. `lib/errorLogStore.js`: đổi `require('../db')` từ destructure TOP-LEVEL
+     sang LƯỜI (gọi lại trong TỪNG hàm `insertErrorLog`/`getRecentErrorLogs`/
+     `getDailyErrorCounts`/`clearAllErrorLogs`/`pruneOldErrorLogs`) — phòng
+     thủ thêm, đảm bảo luôn lấy `module.exports` MỚI NHẤT của `db.js` dù thứ
+     tự nào xảy ra trước/sau trong tương lai.
+- **Lưu ý quan trọng khi deploy**: lỗi dữ liệu LỊCH SỬ (các lỗi thật xảy ra
+  TRƯỚC khi vá bản này) KHÔNG thể khôi phục lại được — chưa từng ghi được
+  vào `dbo.ErrorLogs` nên không có gì để lấy lại. Từ sau khi deploy bản vá
+  này, "Nhật Ký Lỗi Hệ Thống" mới bắt đầu ghi nhận đúng các lỗi thật xảy ra
+  kể từ lúc đó.
+- Test mới `tests/test-db-circular-require.js` (3/3 kịch bản — 1 kịch bản
+  ĐỘNG tái tạo đúng chuỗi require thật, không stub như
+  `test-error-log-capture.js` cũ đã từng khiến bug này lọt lưới test, + 2
+  kịch bản TĨNH chặn ai đó vô tình đảo lại 1 trong 2 lớp vá trên). Đã xác
+  nhận test FAIL đúng triệu chứng "getPool is not a function" khi tạm revert
+  cả 2 lớp vá, PASS khi khôi phục — chứng minh test có khả năng bắt được
+  đúng lớp bug này. Hồi quy toàn bộ `tests/test-*.js` liên quan
+  (`test-error-log-capture.js` 7/7, `test-system-health-audit.js` 9/9,
+  `test-operation-workitem-sourceid-schema.js` 5/5,
+  `test-audit-round2-vbt-hd-gp-tt-tl.js` 44/44) + chạy lại TOÀN BỘ bộ test
+  (948 file) không phát sinh regression nào ngoài phạm vi sửa.
+- Thao tác deploy: chỉ copy code + `pm2 restart`, không đổi `schema.sql`,
+  không thêm biến môi trường/`dependencies` mới.
 
 ## v31.96 (2026-12): LỖI THẬT PRODUCTION TÁI DIỄN LẦN 3 đã vá — Giá Bán Buôn /apply vẫn timeout dù file CHỈ 12-88 dòng
 
