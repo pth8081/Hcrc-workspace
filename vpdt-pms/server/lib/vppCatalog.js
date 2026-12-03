@@ -240,18 +240,26 @@ function resolveVppDeptBudget(period, dept) {
 // nghĩa khi còn người đủ điều kiện đăng ký nhưng CHƯA đăng ký, VD "có sót người đăng ký") — mirror ĐÚNG
 // 2 điều kiện "được đăng ký" ở CREATE_MODULE_CONFIGS.vppRegistrations.extraValidate (lib/createValidation.js):
 // (1) admin/vppRegisterCreate, (2) jobTitle KHÔNG thuộc "Nhóm Không Cấp VPP" (vppExcludedJobTitles) — rồi
-// loại tiếp những người ĐÃ có đăng ký (status != REJECTED) ở ĐÚNG kỳ này (khớp duplicate-check cùng file).
+// loại tiếp những người ĐÃ có đăng ký (status != REJECTED) CHO ĐÚNG PHÒNG CỦA CHÍNH HỌ ở ĐÚNG kỳ này.
 // Dùng CHUNG cho cả route reopen (chặn thật) lẫn client (hiện/ẩn nút "🔓 Mở Lại Kỳ" + số người còn thiếu).
+//
+// LỖI ĐÃ VÁ (phát hiện qua agent review độc lập, đợt "vppRegisterOtherDept" 12/2026): khoá trước đây CHỈ
+// gom theo `r.creator` (không kèm `r.dept`) — đúng khi dept LUÔN ép = user.dept (trước khi có tính năng
+// "đăng ký hộ phòng ban khác"), nhưng SAI từ khi 1 người có thể tạo hồ sơ CHỈ cho phòng KHÁC (chưa từng
+// đăng ký cho phòng của CHÍNH MÌNH) — hàm cũ vẫn coi họ "đã đăng ký" (dựa vào hồ sơ hộ phòng khác), loại
+// oan khỏi danh sách "còn thiếu", có thể khiến reopenVppPeriod() SAI khi chặn "Mở Lại Kỳ" (tưởng mọi
+// người đã đăng ký đủ) dù người đó vẫn chưa dùng suất của chính họ. Khoá lại theo CẶP (creator, dept) —
+// chỉ tính "đã đăng ký" khi có hồ sơ ĐÚNG phòng của chính người đó.
 function computeEligibleUnregisteredUsers(users, registrations, periodId, excludedJobTitles) {
-  const registeredUsernames = new Set((registrations || [])
+  const registeredKeys = new Set((registrations || [])
     .filter(r => r.periodId === periodId && r.status !== 'REJECTED')
-    .map(r => r.creator));
+    .map(r => `${r.creator}|${r.dept}`));
   const excluded = new Set(excludedJobTitles || []);
   return (users || []).filter(u =>
     u.active !== false &&
     !!(u.perms?.admin || u.perms?.vppRegisterCreate) &&
     !(u.jobTitle && excluded.has(u.jobTitle)) &&
-    !registeredUsernames.has(u.username));
+    !registeredKeys.has(`${u.username}|${u.dept}`));
 }
 
 module.exports = { parseCatalogFile, validateRegistrationItems, calcItemsTotal, resolveVppDeptBudget, computeEligibleUnregisteredUsers };

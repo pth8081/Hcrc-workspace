@@ -14,6 +14,7 @@
 'use strict';
 const assert = require('assert');
 const { validateAndPrepareCreate, scopeAllows, CreateError } = require('../lib/createValidation');
+const { computeEligibleUnregisteredUsers } = require('../lib/vppCatalog');
 
 let passed = 0, failed = 0;
 function test(name, fn) {
@@ -110,6 +111,35 @@ test('scopeAllows(): phòng khác, {depts:["Phòng Nhân Sự"]} -> true', () =>
 });
 test('scopeAllows(): phòng khác, {all:true} -> true', () => {
   assert.strictEqual(scopeAllows(makeUser(), { all: true }, 'Phòng Bất Kỳ'), true);
+});
+
+// LỖI ĐÃ VÁ (phát hiện qua agent review độc lập) — computeEligibleUnregisteredUsers() (lib/vppCatalog.js)
+// trước đây chỉ gom "đã đăng ký" theo r.creator (không kèm r.dept) — SAI khi 1 người có vppRegisterOtherDept
+// tạo hồ sơ CHỈ cho phòng KHÁC (chưa đăng ký cho đúng phòng của chính mình): bị loại oan khỏi danh sách
+// "còn thiếu", có thể khiến reopenVppPeriod() chặn nhầm "Mở Lại Kỳ".
+test('computeEligibleUnregisteredUsers(): người CHỈ đăng ký hộ phòng KHÁC (chưa đăng ký cho phòng mình) vẫn phải hiện "còn thiếu"', () => {
+  const users = [{ username: 'b', active: true, dept: 'Phòng Y', jobTitle: 'Nhân viên', perms: { vppRegisterCreate: true, vppRegisterOtherDept: { depts: ['Phòng Z'] } } }];
+  const registrations = [{ periodId: 10, creator: 'b', dept: 'Phòng Z', status: 'APPROVED' }];
+  const result = computeEligibleUnregisteredUsers(users, registrations, 10, []);
+  assert.strictEqual(result.length, 1, 'b chưa đăng ký cho ĐÚNG phòng của chính mình (Phòng Y) -> vẫn phải "còn thiếu"');
+  assert.strictEqual(result[0].username, 'b');
+});
+
+test('computeEligibleUnregisteredUsers(): đã đăng ký ĐÚNG phòng của chính mình -> không còn "thiếu" (hành vi gốc, không đổi)', () => {
+  const users = [{ username: 'a', active: true, dept: 'Phòng Y', jobTitle: 'Nhân viên', perms: { vppRegisterCreate: true } }];
+  const registrations = [{ periodId: 10, creator: 'a', dept: 'Phòng Y', status: 'APPROVED' }];
+  const result = computeEligibleUnregisteredUsers(users, registrations, 10, []);
+  assert.strictEqual(result.length, 0);
+});
+
+test('computeEligibleUnregisteredUsers(): đăng ký hộ phòng khác XONG rồi đăng ký ĐỦ cho phòng mình -> không còn "thiếu" (2 hồ sơ cùng kỳ)', () => {
+  const users = [{ username: 'b', active: true, dept: 'Phòng Y', jobTitle: 'Nhân viên', perms: { vppRegisterCreate: true, vppRegisterOtherDept: { depts: ['Phòng Z'] } } }];
+  const registrations = [
+    { periodId: 10, creator: 'b', dept: 'Phòng Z', status: 'APPROVED' },
+    { periodId: 10, creator: 'b', dept: 'Phòng Y', status: 'PENDING' }
+  ];
+  const result = computeEligibleUnregisteredUsers(users, registrations, 10, []);
+  assert.strictEqual(result.length, 0);
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

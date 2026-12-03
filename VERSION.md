@@ -41,6 +41,14 @@ phòng khác.
   không liên quan, xác nhận PRE-EXISTING qua `git stash` trước khi sửa gì).
 - Demo Playwright gửi người dùng xác nhận trước khi merge (Cây Phân Quyền +
   form đăng ký, cả 2 trạng thái trước/sau khi chọn phòng).
+- **Lỗi phát hiện qua agent review độc lập, đã vá trước khi merge**:
+  `computeEligibleUnregisteredUsers()` (`lib/vppCatalog.js`, dùng cho "🔓 Mở
+  Lại Kỳ" + số người "còn thiếu") trước đây chỉ gom "đã đăng ký" theo người
+  tạo (không kèm phòng ban) — người CHỈ đăng ký hộ phòng khác (chưa đăng ký
+  cho ĐÚNG phòng của chính mình) bị tính nhầm là "đã đăng ký", có thể khiến
+  admin không mở lại được kỳ dù người đó vẫn chưa dùng suất của chính họ.
+  Đã khoá lại theo đúng cặp (người, phòng) + thêm 3 kịch bản test tái hiện
+  đúng lỗi này.
 - Thao tác deploy: chỉ copy code + `pm2 restart`, không đổi `schema.sql`/
   `.env`/`dependencies`.
 
