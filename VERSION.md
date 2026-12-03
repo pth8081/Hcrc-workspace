@@ -1,8 +1,48 @@
 # Phiên bản hiện tại
 
-**32.1** (nguồn: `server/package.json`, field `version`, cũng là số hiển thị ở badge góc màn hình +
+**32.2** (nguồn: `server/package.json`, field `version`, cũng là số hiển thị ở badge góc màn hình +
 `/api/health`). Từ v2.0 trở đi đổi sang định dạng `MAJOR.MINOR` (không còn semver 3 phần kiểu
 `1.100.0`) — xem quy tắc đánh version trong `CLAUDE.md`.
+
+## v32.2 (2026-12): Giá Bán Buôn — chế độ "🌐 Theo API" đọc đúng `results[]` mới của đối tác để khớp đúng siêu thị + an toàn hơn cho hàng đợi tự động thử lại
+
+Theo yêu cầu người dùng: "API của đối tác đã trả cho mình siêu thị rồi
+nhé. Họ sẽ trả về cái mã siêu thị và tên st để mình có thể match vào cái
+mã mình đã khai báo rồi để biết siêu thị nào" — đối tác (đội DSmart) cập
+nhật API của họ, bổ sung field `results[]` (chi tiết từng nơi đã ghi/xoá,
+LUÔN có "HO" + đúng các siêu thị trong phạm vi) ở cả 2 endpoint
+`/wholesale-price/apply`/`/wholesale-price/delete` — trước đây hệ thống
+bỏ hẳn field này, khiến cột "Siêu Thị" ở "📊 Báo Cáo Cài Đặt Giá" LUÔN
+hiện "—" khi dùng chế độ "🌐 Theo API" (xem mục 6ag,
+`deploy/Huong-dan-nghiep-vu.md`).
+
+- `lib/dsmartPriceExternalApiClient.js`: đọc đúng `results[]` theo đúng
+  ngữ nghĩa đối tác nêu — "ghi KHÔNG phải tất cả-hoặc-không-gì" (mỗi vị
+  trí ghi/xoá ĐỘC LẬP) — HO (DSmart16 Trung Tâm) thành công thì coi cả
+  dòng giá là thành công dù response tổng `ok:false`, chỉ báo lỗi thật
+  khi HO chính nó lỗi.
+- `lib/dsmartSqlClient.js`: hàm mới `mapApiStoreResults()` đổi `results[]`
+  thô sang ĐÚNG khuôn `storeResults` dùng chung hệ thống (khớp `storeCode`
+  với danh mục "🏬 Kết Nối Siêu Thị" đã khai báo) — nối vào
+  `insertWholesalePrice()`/`updateWholesalePrice()`/`deleteWholesalePrice()`.
+- `retryStoreFanOut()` (hàng đợi tự động thử lại) — chế độ "🌐 Theo API"
+  từ nay KHÔNG còn mở kết nối SQL trực tiếp xuống siêu thị để thử lại
+  (an toàn hơn, đúng ý người dùng đã nói trước: "sau này vì an toàn mình
+  sẽ chặn kết nối sql trực tiếp") — gọi lại ĐÚNG API đối tác, giới hạn
+  đúng 1 siêu thị đang thử lại.
+- Test: thêm 25 kịch bản mới vào `tests/test-dsmart-price-mode.js`
+  (80/80) — bao phủ partial-success (HO xong/siêu thị lỗi không ném lỗi,
+  HO lỗi vẫn ném lỗi), `mapApiStoreResults()` (bỏ "HO", khớp đúng
+  storeId, siêu thị lạ chưa khai báo giữ nguyên dữ liệu), `retryStoreFanOut()`
+  ở chế độ API (không mở SQL, đọc đúng kết quả của ĐÚNG siêu thị đang
+  thử, cả 2 dạng payload APPLY/DELETE). Hồi quy 11 file test DSmart liên
+  quan khác, không lỗi.
+- Tính năng CHỈ có tác dụng SAU KHI đối tác đã deploy bản API thật có
+  `results` (tài liệu "Tài Liệu API: Giá Bán Buôn DSmart" bản
+  23/11/2026, `storeName` từ bản 12.1) — nếu chưa, cột "Siêu Thị" vẫn
+  tự hiện "—" an toàn như cũ, không lỗi.
+- Thao tác deploy: chỉ copy code + `pm2 restart`, không đổi `schema.sql`/
+  `.env`/`dependencies`.
 
 ## v32.1 (2026-12): Văn Phòng Phẩm — cho phép "Đăng Ký Hộ Phòng Ban Khác" (quyền mới)
 

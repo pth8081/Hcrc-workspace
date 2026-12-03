@@ -414,6 +414,48 @@ async function buildStoreScope(targetStoreIds) {
   const idSet = new Set(targetStoreIds.map(Number));
   return { mode: 'SPECIFIC', storeCodes: stores.filter(s => idSet.has(s.id)).map(s => s.storeCode) };
 }
+// mapApiStoreResults(apiResults) (12/2026, API đối tác đã bổ sung field `results` — xem "Tài Liệu API:
+// Giá Bán Buôn DSmart", bản 23/11/2026/12.1, lib/dsmartPriceExternalApiClient.js) — đổi mảng THÔ đối tác
+// trả về (mỗi phần tử {storeCode, storeName, ok, overwritten|alreadyGone|error}, LUÔN kèm "HO") sang
+// ĐÚNG khuôn storeResults dùng xuyên suốt hệ thống ({storeId, storeCode, storeName, ok, error?}) — khớp
+// CHÍNH XÁC khuôn fanOutToStores() trả về ở chế độ DIRECT_DB, để Báo Cáo Cài Đặt Giá/hàng đợi tự động
+// thử lại dùng CHUNG được 1 khuôn dữ liệu, không cần phân biệt 2 chế độ.
+//
+// Bỏ hẳn phần tử "HO" — HO KHÔNG nằm trong storeResults ở DIRECT_DB (xử lý RIÊNG qua hoResult, xem
+// insertWholesalePrice() ngay dưới), giữ đúng ý nghĩa "storeResults = CHỈ các siêu thị, không gồm HO".
+//
+// storeId lấy từ CHÍNH danh sách kết nối siêu thị hệ thống này đã khai báo (storeConnStore.listRaw(),
+// cùng nguồn `buildStoreScope()` đã dùng để GỬI storeCodes cho đối tác) — khớp theo storeCode, đúng ý
+// người dùng: "để mình có thể match vào cái mã mình đã khai báo rồi để biết siêu thị nào". storeCode đối
+// tác trả về mà KHÔNG khớp được với bất kỳ siêu thị nào đã khai báo (lệch danh mục, 2 bên chưa đối chiếu
+// đủ — xem mục 4 tài liệu API "2 bên cần thống nhất/đối chiếu danh sách đầy đủ trước khi go-live") vẫn
+// giữ nguyên trong kết quả (storeId=null, dùng CHÍNH storeCode làm khoá dự phòng để không bị đếm trùng/
+// đếm hụt giữa nhiều siêu thị lệch danh mục khác nhau) — không mất thông tin, nhưng Báo Cáo chỉ đếm được
+// đúng khi storeId khớp; admin cần tự đối chiếu lại danh mục với đối tác nếu thấy không khớp thường
+// xuyên.
+async function mapApiStoreResults(apiResults) {
+  const list = Array.isArray(apiResults) ? apiResults.filter(r => r && r.storeCode !== 'HO') : [];
+  if (!list.length) return [];
+  let catalog;
+  try {
+    catalog = await storeConnStore.listRaw({ onlyEnabled: true });
+  } catch (err) {
+    catalog = [];
+  }
+  const byCode = new Map(catalog.map(s => [s.storeCode, s]));
+  return list.map(r => {
+    const matched = byCode.get(r.storeCode);
+    const entry = {
+      storeId: matched ? matched.id : `UNMAPPED:${r.storeCode}`,
+      storeCode: r.storeCode,
+      storeName: (matched && matched.storeName) || r.storeName || r.storeCode,
+      ok: !!r.ok
+    };
+    if (!entry.ok) entry.error = r.error || 'Lỗi không xác định (API đối tác)';
+    return entry;
+  });
+}
+
 async function insertWholesalePrice(params, targetStoreIds) {
   if (!Number.isFinite(Number(params.price))) {
     throw new DsmartSqlError(`Giá trị Giá không hợp lệ: ${params.price}`);
@@ -437,7 +479,8 @@ async function insertWholesalePrice(params, targetStoreIds) {
     }
     const storeScope = await buildStoreScope(targetStoreIds);
     const apiResult = await applyPriceViaApi({ ...params, storeScope }, await getExternalApiConfig());
-    return { ...apiResult, storeResults: [], storeFanOutError: null };
+    const storeResults = await mapApiStoreResults(apiResult.results);
+    return { custId: apiResult.custId, skuId: apiResult.skuId, wasOverwrite: apiResult.wasOverwrite, storeResults, storeFanOutError: null };
   }
   const pool = await getDsmartPool();
   await validateDealerExists(pool, params.custId);
@@ -713,7 +756,8 @@ async function updateWholesalePrice(params, targetStoreIds) {
   if (await getPriceOperationMode() === 'EXTERNAL_API') {
     const storeScope = await buildStoreScope(targetStoreIds);
     const apiResult = await applyPriceViaApi({ custId: params.dsmartKey?.custId, skuId: params.dsmartKey?.skuId, price: params.price, frDate: params.frDate, toDate: params.toDate, storeScope }, await getExternalApiConfig());
-    return { custId: apiResult.custId, skuId: apiResult.skuId, storeResults: [], storeFanOutError: null };
+    const storeResults = await mapApiStoreResults(apiResult.results);
+    return { custId: apiResult.custId, skuId: apiResult.skuId, storeResults, storeFanOutError: null };
   }
   const pool = await getDsmartPool();
   const hoResult = await updatePriceOnPool(pool, params);
@@ -774,7 +818,8 @@ async function deleteWholesalePrice(params, targetStoreIds) {
   if (await getPriceOperationMode() === 'EXTERNAL_API') {
     const storeScope = await buildStoreScope(targetStoreIds);
     const apiResult = await deletePriceViaApi({ custId: params.dsmartKey?.custId, skuId: params.dsmartKey?.skuId, storeScope }, await getExternalApiConfig());
-    return { ...apiResult, storeResults: [], storeFanOutError: null };
+    const storeResults = await mapApiStoreResults(apiResult.results);
+    return { alreadyGone: apiResult.alreadyGone, storeResults, storeFanOutError: null };
   }
   const pool = await getDsmartPool();
   const hoResult = await deletePriceOnPool(pool, params);
@@ -1113,6 +1158,30 @@ async function retryStoreFanOut(storeId, action, payload) {
   const store = await storeConnStore.getRawById(storeId);
   if (!store) return { skipped: true, reason: 'store-deleted' };
   if (!store.enabled) return { skipped: true, reason: 'store-disabled' };
+
+  // Chế độ "🌐 Giá Theo API" (xem chú thích ở insertWholesalePrice()) — KHÔNG được mở kết nối SQL trực
+  // tiếp xuống siêu thị (getStorePool) như nhánh DIRECT_DB dưới, mà phải gọi lại ĐÚNG API đối tác, giới
+  // hạn storeScope về ĐÚNG 1 siêu thị này (SPECIFIC), rồi đọc kết quả của riêng siêu thị đó trong
+  // results[] trả về — vì "ghi KHÔNG phải tất cả-hoặc-không-gì" (mỗi vị trí ghi độc lập, xem tài liệu API
+  // đối tác), không thể suy luận thành/bại của 1 siêu thị từ field `ok` tổng.
+  if (await getPriceOperationMode() === 'EXTERNAL_API') {
+    const storeScope = { mode: 'SPECIFIC', storeCodes: [store.storeCode] };
+    const cfg = await getExternalApiConfig();
+    let apiResult;
+    if (action === 'APPLY') {
+      apiResult = await applyPriceViaApi({ custId: payload.custId, skuId: payload.skuId, price: payload.price, frDate: payload.frDate, toDate: payload.toDate, storeScope }, cfg);
+    } else if (action === 'DELETE') {
+      apiResult = await deletePriceViaApi({ custId: payload.dsmartKey?.custId, skuId: payload.dsmartKey?.skuId, storeScope }, cfg);
+    } else {
+      throw new DsmartSqlError(`retryStoreFanOut: action không hợp lệ: ${action}`);
+    }
+    const storeEntry = (apiResult.results || []).find(r => r && r.storeCode === store.storeCode);
+    if (!storeEntry || !storeEntry.ok) {
+      throw new DsmartSqlError((storeEntry && storeEntry.error) || 'API đối tác không trả về kết quả cho đúng siêu thị này');
+    }
+    return { skipped: false, storeCode: store.storeCode, storeName: store.storeName };
+  }
+
   const pool = await getStorePool(store);
   if (action === 'APPLY') await upsertPriceOnPool(pool, payload);
   else if (action === 'DELETE') await deletePriceOnPool(pool, payload);
