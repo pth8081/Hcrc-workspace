@@ -335,7 +335,7 @@ async function main() {
     };
     const vppUser = { username: 'u3', name: 'NV Đăng Ký VPP', dept: 'Phòng CNTT', jobTitle: 'Nhân viên', perms: { admin: true } };
     const rec = validateAndPrepareCreate('vppRegistrations',
-      { periodId: 1, items: [{ name: 'Bút bi', qty: 2 }], approvalLevel: 'L1', selectedExtraApprovalLayerKeys: ['CEO'] },
+      { periodId: 1, dept: vppUser.dept, items: [{ name: 'Bút bi', qty: 2 }], approvalLevel: 'L1', selectedExtraApprovalLayerKeys: ['CEO'] },
       vppUser, [], appData);
     assertEqual(rec.extraApprovalLevel, 'L1', 'VPP đã cấu hình -> phải đông cứng đúng level');
     assertEqual(rec.extraApprovalLayers.length, 1, 'VPP phải có đúng 1 lớp CEO');

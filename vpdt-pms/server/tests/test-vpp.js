@@ -557,7 +557,7 @@ async function main() {
     let serverError = null;
     try {
       await callCreateAction('vppRegistrations', {
-        code: `DK-VPP-TEST-EXCLUDED-${Date.now()}`, periodId,
+        code: `DK-VPP-TEST-EXCLUDED-${Date.now()}`, periodId, dept: currentUser.dept,
         items: [{ name: 'Bút bi Thiên Long', qty: 1 }], createdAt: new Date().toLocaleString('vi-VN')
       });
     } catch (err) { serverError = err.message; }
@@ -627,7 +627,7 @@ async function main() {
     let serverError = null;
     try {
       await callCreateAction('vppRegistrations', {
-        code: `DK-VPP-TEST-LATE-${Date.now()}`, periodId,
+        code: `DK-VPP-TEST-LATE-${Date.now()}`, periodId, dept: currentUser.dept,
         items: [{ name: 'Bút bi Thiên Long', qty: 1 }], createdAt: new Date().toLocaleString('vi-VN')
       });
     } catch (err) { serverError = err.message; }

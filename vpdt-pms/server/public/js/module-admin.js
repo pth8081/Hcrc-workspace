@@ -1879,6 +1879,9 @@ function renderDeptCheckboxes() {
   renderShelfReportViewScopeCheckboxes();
   // kiemKeConfirmDo (📋 Kiểm Kê > Tab 6 Xác Nhận Toàn Bộ Đợt, 12/2026) — cùng lý do gọi kèm tại đây.
   renderKiemKeConfirmDoScopeCheckboxes();
+  // vppRegisterOtherDept (🖇️ Văn Phòng Phẩm > "Đăng Ký Hộ", 12/2026) — cùng lý do gọi kèm tại đây,
+  // nguồn là DB.depts (phòng ban khối văn phòng, KHÔNG gồm siêu thị — khác các quyền trên dùng DB.stores).
+  renderVppRegisterOtherDeptScopeCheckboxes();
   // kiemKeShelfLockManage (📋 Kiểm Kê > Tab 5 riêng Khoá/Mở Khoá Quầy Kệ, 12/2026) + kiemKePeriodCloseManage
   // (📋 Kiểm Kê > Tab 1 Đóng Kỳ, MỚI 12/2026, TÁCH RIÊNG khỏi Mở Lại — quyền đó là checkbox phẳng ở
   // systemSection.html, không cần hàm render multi-select riêng) — cùng lý do gọi kèm tại đây.
@@ -2062,6 +2065,30 @@ function setKiemKeConfirmDoScopeCheckboxes(scopeKeyList) {
   renderMultiSelectDropdown('pKiemKeConfirmDoDeptContainer', DB.stores || [], Array.isArray(scopeKeyList) ? scopeKeyList : [], {
     placeholder: '🔍 Tìm siêu thị để thêm vào phạm vi Xác Nhận Toàn Bộ Đợt...',
     emptyText: 'Chưa chọn siêu thị nào (tick "Tất Cả Siêu Thị" nếu xác nhận được mọi siêu thị).',
+    resolveMissingLabel: (v) => `⛔ ${v} (đã xoá khỏi danh mục)`
+  });
+}
+
+// vppRegisterOtherDept {all, depts[]} (🖇️ Văn Phòng Phẩm > "Đăng Ký Hộ", 12/2026, theo yêu cầu người
+// dùng: "tôi muốn đăng ký hộ phòng ban khác thì tôi xử lý ntn") — CÙNG khuôn
+// renderKiemKeConfirmDoScopeCheckboxes() ngay trên, nhưng nguồn DB.depts (phòng ban khối văn phòng,
+// KHÔNG phải siêu thị — người dùng xác nhận chỉ cần Phòng Ban khi được hỏi, xem lib/createValidation.js
+// vppRegistrations).
+function renderVppRegisterOtherDeptScopeCheckboxes() {
+  renderMultiSelectDropdown('pVppRegisterOtherDeptDeptContainer', DB.depts || [], [], {
+    placeholder: '🔍 Tìm phòng ban để thêm vào phạm vi Đăng Ký Hộ...',
+    emptyText: 'Chưa chọn phòng ban nào (tick "Tất Cả Phòng Ban" nếu đăng ký hộ được mọi phòng).'
+  });
+}
+function toggleVppRegisterOtherDeptScopeGroup() {
+  const isAll = document.getElementById('pVppRegisterOtherDeptAll')?.checked;
+  document.getElementById('pVppRegisterOtherDeptDeptContainer')?.classList.toggle('opacity-40', isAll);
+  document.getElementById('pVppRegisterOtherDeptDeptContainer')?.classList.toggle('pointer-events-none', isAll);
+}
+function setVppRegisterOtherDeptScopeCheckboxes(scopeKeyList) {
+  renderMultiSelectDropdown('pVppRegisterOtherDeptDeptContainer', DB.depts || [], Array.isArray(scopeKeyList) ? scopeKeyList : [], {
+    placeholder: '🔍 Tìm phòng ban để thêm vào phạm vi Đăng Ký Hộ...',
+    emptyText: 'Chưa chọn phòng ban nào (tick "Tất Cả Phòng Ban" nếu đăng ký hộ được mọi phòng).',
     resolveMissingLabel: (v) => `⛔ ${v} (đã xoá khỏi danh mục)`
   });
 }

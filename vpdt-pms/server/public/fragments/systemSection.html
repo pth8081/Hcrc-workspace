@@ -2977,6 +2977,19 @@
             <label class="flex items-center gap-1.5 text-gray-700 cursor-pointer border-t pt-2 mt-1">
               <input type="checkbox" id="pVppAllowSelfApprove"> ⚠️ Cho Phép Tự Duyệt/Tự Xử Lý Văn Phòng Phẩm Do Chính Mình Tạo/Trình
             </label>
+            <!-- vppRegisterOtherDept {all, depts[]} (12/2026, theo yêu cầu người dùng: "tôi muốn đăng ký
+                 hộ phòng ban khác thì tôi xử lý ntn") — CÙNG khuôn kiemKeConfirmDo/shelfReportView (xem
+                 renderVppRegisterOtherDeptScopeCheckboxes() ở module-admin.js). Phòng CỦA CHÍNH người này
+                 LUÔN đăng ký được (không cần tick gì ở đây — xem scopeAllows()/vppRegistrations,
+                 lib/createValidation.js) — quyền này CHỈ mở rộng THÊM các phòng KHÁC. Vẫn cần tick
+                 "Người đăng ký" ở trên mới đăng ký được (quyền này không thay thế). -->
+            <div class="pt-2 border-t">
+              <label class="flex items-center gap-2 text-amber-700 font-semibold cursor-pointer mb-1">
+                <input type="checkbox" id="pVppRegisterOtherDeptAll" data-op-change="toggleVppRegisterOtherDeptScopeGroup"> 🔀 Đăng Ký Hộ — Tất Cả Phòng Ban
+              </label>
+              <div id="pVppRegisterOtherDeptDeptContainer" class="pl-1"></div>
+              <p class="text-[11px] text-gray-500 italic">Tắt "Tất Cả Phòng Ban" rồi chọn đúng danh sách phòng ban người này được ĐĂNG KÝ HỘ (ngoài phòng của chính họ) — để trống = chỉ đăng ký được đúng phòng của mình như trước.</p>
+            </div>
           </div>
         </details>
 

@@ -740,6 +740,11 @@ const PERM_KEY_VN_LABELS = {
   "vppAllowSelfApprove": "Văn Phòng Phẩm — ⚠️ Cho Phép Tự Duyệt/Tự Xử Lý Văn Phòng Phẩm Do Chính Mình Tạo/Trình",
   "vppManage": "Văn Phòng Phẩm — ✅ Quản lý (tạo/kết thúc kỳ, báo cáo tổng hợp)",
   "vppRegisterCreate": "Văn Phòng Phẩm — 📝 Người đăng ký (uỷ quyền đăng ký cho phòng mình)",
+  // vppRegisterOtherDept {all, depts[]} (12/2026, "đăng ký hộ phòng ban khác") — nhãn PHẲNG cho biết
+  // người này ĐƯỢC CẤP quyền đăng ký hộ ít nhất 1 phòng ngoài phòng mình; nhãn ".all" riêng cho dạng
+  // {all:true} (mọi phòng ban) — cùng khuôn kiemKeConfirmDo/kiemKeShelfLockManage ở trên.
+  "vppRegisterOtherDept": "Văn Phòng Phẩm — 🔀 Đăng Ký Hộ Phòng Ban Khác",
+  "vppRegisterOtherDept.all": "Văn Phòng Phẩm — 🔀 Đăng Ký Hộ Phòng Ban Khác — Tất Cả Phòng Ban",
   "vppReportView": "Văn Phòng Phẩm — 📊 Xem Báo Cáo (không kèm quyền cấu hình Kỳ Đăng Ký)"
 };
 // Chiều ngược lại (nhãn -> khoá) để đọc lại đúng cột khi import — cùng 1 bảng tĩnh ở trên nên LUÔN khớp
