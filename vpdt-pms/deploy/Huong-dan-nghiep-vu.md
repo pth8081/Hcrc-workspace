@@ -11901,7 +11901,7 @@ mang mã `ETIMEOUT`, không bị ảnh hưởng — giữ nguyên hành vi cũ.
 **Test**: thêm 2 kịch bản vào `tests/test-dsmart-store-fanout.js` — mô
 phỏng ĐÚNG mã lỗi thật `ETIMEOUT` (không phải lỗi giả) khi siêu thị kết
 nối tốt nhưng câu lệnh ghi bị treo, xác nhận dòng kế tiếp cùng lượt được
-cooldown ngay thay vì trả giá 15s lần nữa (28/28 pass, tăng từ 26) + hồi
+cooldown ngay thay vì trả giá 15s lần nữa (28/28 pass, tăng từ 27) + hồi
 quy toàn bộ test DSmart liên quan khác, không lỗi.
 
 **Thao tác deploy**: chỉ cần copy code + `pm2 restart`, không đổi
