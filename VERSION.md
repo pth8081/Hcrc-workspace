@@ -37,6 +37,15 @@ hiện "—" khi dùng chế độ "🌐 Theo API" (xem mục 6ag,
   ở chế độ API (không mở SQL, đọc đúng kết quả của ĐÚNG siêu thị đang
   thử, cả 2 dạng payload APPLY/DELETE). Hồi quy 11 file test DSmart liên
   quan khác, không lỗi.
+- **Lỗi phát hiện qua agent review độc lập, đã vá trước khi merge**:
+  `enqueueFailedStores()` (`lib/dsmartStoreFanOutRetryStore.js`) trước
+  đây ném lỗi (bị nuốt im lặng) khi gặp siêu thị có `storeId="UNMAPPED:
+  <storeCode>"` (CHUỖI, siêu thị lệch danh mục chưa đối chiếu được) —
+  cột `StoreId` thật là `BigInt`, không nhận chuỗi — khiến siêu thị đó
+  VĨNH VIỄN không được đưa vào hàng đợi tự động thử lại mà không ai
+  biết. Đã vá: lọc bỏ entry này trước khi gọi `enqueue()`, kèm cảnh báo
+  console rõ nguyên nhân; thêm 3 kịch bản test tái hiện đúng lỗi này vào
+  `tests/test-dsmart-price-notify-retry.js` (39/39).
 - Tính năng CHỈ có tác dụng SAU KHI đối tác đã deploy bản API thật có
   `results` (tài liệu "Tài Liệu API: Giá Bán Buôn DSmart" bản
   23/11/2026, `storeName` từ bản 12.1) — nếu chưa, cột "Siêu Thị" vẫn

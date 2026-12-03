@@ -12229,6 +12229,20 @@ vào cái mã mình đã khai báo rồi để biết siêu thị nào").
   nối sql trực tiếp") — hàng đợi tự động không được âm thầm lách qua
   kết nối SQL trực tiếp khi hệ thống đã chuyển hẳn sang dùng API.
 
+**Lỗi phát hiện qua agent review độc lập, đã vá trước khi merge**: siêu
+thị đối tác trả về mà KHÔNG khớp được mã nào đã khai báo nhận
+`storeId="UNMAPPED:<storeCode>"` (CHUỖI, xem ngay trên) — nếu đúng siêu
+thị đó cũng bị lỗi ghi/xoá (`ok:false`), trước đây `enqueueFailedStores()`
+(`lib/dsmartStoreFanOutRetryStore.js`) vẫn cố đưa vào hàng đợi tự động
+thử lại, khiến `enqueue()` ném lỗi (cột `StoreId` của
+`dbo.DsmartStoreFanOutRetryQueue` là `BigInt`, không nhận chuỗi) — lỗi đó
+bị try/catch nuốt im lặng (chỉ ghi `console.error`), nên siêu thị lệch
+danh mục đó VĨNH VIỄN không được thử lại mà không ai biết. Đã vá: lọc bỏ
+ĐÚNG entry có `storeId` không phải số TRƯỚC khi gọi `enqueue()`, kèm
+cảnh báo console rõ nguyên nhân (lệch danh mục — cần đối chiếu lại với
+đối tác) — entry hợp lệ khác CÙNG lượt vẫn enqueue bình thường, không bị
+ảnh hưởng.
+
 **Test**: viết thêm trong `tests/test-dsmart-price-mode.js` (80/80) —
 `callExternalApi()`/`applyPriceViaApi()`/`deletePriceViaApi()` với HO
 thành công nhưng 1 siêu thị lỗi (không ném lỗi, vẫn trả `results[]` đầy

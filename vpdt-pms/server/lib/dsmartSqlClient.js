@@ -429,10 +429,15 @@ async function buildStoreScope(targetStoreIds) {
 // người dùng: "để mình có thể match vào cái mã mình đã khai báo rồi để biết siêu thị nào". storeCode đối
 // tác trả về mà KHÔNG khớp được với bất kỳ siêu thị nào đã khai báo (lệch danh mục, 2 bên chưa đối chiếu
 // đủ — xem mục 4 tài liệu API "2 bên cần thống nhất/đối chiếu danh sách đầy đủ trước khi go-live") vẫn
-// giữ nguyên trong kết quả (storeId=null, dùng CHÍNH storeCode làm khoá dự phòng để không bị đếm trùng/
-// đếm hụt giữa nhiều siêu thị lệch danh mục khác nhau) — không mất thông tin, nhưng Báo Cáo chỉ đếm được
-// đúng khi storeId khớp; admin cần tự đối chiếu lại danh mục với đối tác nếu thấy không khớp thường
-// xuyên.
+// giữ nguyên trong kết quả (storeId=`"UNMAPPED:<storeCode>"`, CHUỖI — dùng CHÍNH storeCode làm khoá dự
+// phòng để không bị đếm trùng/đếm hụt giữa nhiều siêu thị lệch danh mục khác nhau) — không mất thông tin,
+// nhưng Báo Cáo chỉ đếm được đúng khi storeId khớp; admin cần tự đối chiếu lại danh mục với đối tác nếu
+// thấy không khớp thường xuyên. storeId dạng CHUỖI này KHÔNG được đưa vào hàng đợi tự động thử lại (cột
+// StoreId của dbo.DsmartStoreFanOutRetryQueue là BigInt, không nhận chuỗi) — xem
+// enqueueFailedStores()/lib/dsmartStoreFanOutRetryStore.js tự lọc bỏ + log cảnh báo riêng cho trường hợp
+// này (LỖI ĐÃ VÁ, phát hiện qua agent review độc lập 12/2026: trước đây enqueue() ném lỗi ngay khi gặp
+// storeId dạng chuỗi, bị try/catch của enqueueFailedStores() nuốt im lặng, khiến siêu thị lệch danh mục
+// vĩnh viễn không được thử lại mà không ai biết).
 async function mapApiStoreResults(apiResults) {
   const list = Array.isArray(apiResults) ? apiResults.filter(r => r && r.storeCode !== 'HO') : [];
   if (!list.length) return [];
