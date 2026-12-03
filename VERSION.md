@@ -13,19 +13,21 @@ này, nhờ bản vá v31.97 giúp log thật sự ghi được): "[Phép Năm] 
 'Id', table 'VPDT_DMS.dbo.LeaveBalances'; column does not allow nulls."
 
 - **Lỗi thật, nghiêm trọng**: `defaultLeaveBalance()` (`lib/attendance.js`)
-  — hàm DUY NHẤT tạo mới 1 dòng `leaveBalances` (bảng riêng
-  `DEDICATED_TABLES`, `lib/recordStore.js` — không có route tạo tay nào
-  khác, chỉ `/adjust` sửa dòng ĐÃ CÓ) — từ lúc viết ra đã **thiếu hẳn field
-  `id`**. `insertDedicatedRecord()` đọc THẲNG `record.id` để ghi cột `Id`
-  (không tự sinh nếu thiếu, chỉ tự sinh lại khi ĐỤNG id cũ đã trùng — một
-  lỗi SQL khác hẳn lỗi NULL quan sát được). Vì vậy **CẢ 2 nơi** gọi tới hàm
-  này — lúc Onboarding hoàn tất (`routes/records.js`) VÀ job rollover 24h
-  tự tạo bù sang năm mới (`jobs/leaveBalanceYearRollover.js`, tính năng
+  — hàm DUY NHẤT **TỰ ĐỘNG** tạo mới 1 dòng `leaveBalances` (bảng riêng
+  `DEDICATED_TABLES`, `lib/recordStore.js`) — từ lúc viết ra đã **thiếu hẳn
+  field `id`**. `insertDedicatedRecord()` đọc THẲNG `record.id` để ghi cột
+  `Id` (không tự sinh nếu thiếu, chỉ tự sinh lại khi ĐỤNG id cũ đã trùng —
+  một lỗi SQL khác hẳn lỗi NULL quan sát được). Vì vậy **CẢ 2 nơi** gọi tới
+  hàm này — lúc Onboarding hoàn tất (`routes/records.js`) VÀ job rollover
+  24h tự tạo bù sang năm mới (`jobs/leaveBalanceYearRollover.js`, tính năng
   9/2026) — **CHƯA TỪNG tạo quỹ Phép Năm thành công cho bất kỳ nhân viên
   nào** từ lúc tính năng ra đời, lỗi bị nuốt im lặng (`try/catch` chỉ
   `console.error`), chặn oan mọi yêu cầu xin nghỉ Phép Năm (quỹ mặc định
   luôn 0) mà không ai biết nguyên nhân cho tới khi log lỗi hệ thống hoạt
-  động trở lại (v31.97).
+  động trở lại (v31.97). (Route tạo TAY đã có từ trước qua UI "Tạo/Sửa
+  Phép Năm" — `POST /api/create/leaveBalances`, `lib/createValidation.js`
+  — KHÔNG đi qua `defaultLeaveBalance()` nên không bị lỗi này; HR vẫn dùng
+  được route này để bù tay cho các năm cũ đã bị ảnh hưởng, xem mục cuối.)
 - **Cách vá**: thêm đúng 1 field `id: Date.now() + Math.floor(Math.random()
   * 1000)` vào `defaultLeaveBalance()` — đúng khuôn mọi nơi khác trong hệ
   thống đã dùng cho bảng `DEDICATED_TABLES`.
@@ -33,9 +35,10 @@ này, nhờ bản vá v31.97 giúp log thật sự ghi được): "[Phép Năm] 
   `createForCollection` nay mô phỏng ĐÚNG ràng buộc SQL thật (ném lỗi NULL
   Id giống hệt production nếu thiếu `id`) + thêm assertion xác nhận bản ghi
   mới tạo PHẢI có `id` — xác nhận test MỚI này tự bắt lại được đúng lỗi cũ
-  nếu bỏ bản vá (đã kiểm chứng thủ công bằng cách revert tạm bản vá). 6/6
-  pass. Hồi quy toàn bộ 17 file test khác có đụng `lib/attendance.js` (Công
-  & Phép, Phân Ca, Đổi Ca, Tập Huấn, VPP, Biên Bản Họp, Tuyển Dụng Giới
+  nếu bỏ bản vá (đã kiểm chứng thủ công bằng cách revert tạm bản vá, agent
+  review độc lập tái kiểm chứng lại đúng cách này lần 2). 6/6 pass. Hồi quy
+  17 file test khác có `require('../lib/attendance')` trực tiếp (Công &
+  Phép, Phân Ca, Đổi Ca, Tập Huấn, VPP, Biên Bản Họp, Tuyển Dụng Giới
   Thiệu...) — không lỗi.
 - **Việc cần làm thêm (nghiệp vụ, không phải kỹ thuật)**: vì lỗi đã tồn tại
   từ lúc tính năng ra đời, **HR cần tự rà soát và tạo/điều chỉnh tay quỹ
