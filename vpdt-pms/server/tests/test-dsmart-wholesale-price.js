@@ -1960,6 +1960,48 @@ async function main() {
     assert.strictEqual(SYSTEM_LOGS.length, 0);
   });
 
+  // LỖI ĐÃ VÁ (12/2026, báo cáo thật người dùng — file 1812 dòng "Thêm Giá Mới" ở chế độ "🌐 Theo API"
+  // chạy xong đủ 1806/1812 (alert hiện đúng) NHƯNG KHÔNG hiện trong "📊 Báo Cáo Cài Đặt Giá" > "Chi Tiết
+  // Từng Lượt Ghi") — applyBatchAccumulators trước đây dọn theo `firstSeenAt` (thời điểm lượt ĐẦU TIÊN),
+  // nghĩa là 30 phút TTL tính theo TỔNG THỜI GIAN cả chuỗi, không phải "không hoạt động". Ở chế độ API
+  // (gọi tuần tự từng dòng ra mạng, chậm hơn hẳn ghi SQL trực tiếp), 1 file nhiều dòng HOÀN TOÀN có thể
+  // chạy quá 30 phút dù vẫn đang xử lý ĐỀU ĐẶN — accumulator bị xoá GIỮA CHỪNG trước khi lượt isFinalBatch
+  // thật tới, khiến log/email cuối chỉ phản ánh phần CÒN LẠI sau khi bị xoá, không phải TOÀN BỘ file. Đã
+  // vá: dọn theo `lastTouchedAt` (lượt GẦN NHẤT, refresh ở MỌI lần touchApplyBatchAccumulator()) — mô
+  // phỏng ĐÚNG kịch bản thật bằng cách giả lập 35 phút trôi qua (VƯỢT TTL 30 phút) GIỮA 2 lượt gọi CÙNG
+  // applyBatchId, xác nhận accumulator VẪN CÒN NGUYÊN (log/email gộp đủ cả 2 lượt) — với bản CŨ (tính
+  // theo firstSeenAt), accumulator đã bị xoá sạch ở đây, lượt 2 sẽ tạo accumulator MỚI RỖNG và chỉ log
+  // đúng 1/1 dòng của riêng nó thay vì 2/2 dòng của CẢ chuỗi.
+  await test('POST /apply (applyBatchId): TỔNG thời gian cả chuỗi VƯỢT 30 phút (TTL) nhưng MỖI khoảng cách giữa 2 lượt liên tiếp đều DƯỚI 30 phút -> accumulator KHÔNG bị xoá giữa chừng, log/email vẫn GỘP ĐỦ CẢ chuỗi', async () => {
+    CSPRICE = []; ENTRIES = []; NOTIFY_APPLY_CALLS = []; SYSTEM_LOGS.length = 0;
+    const realDateNow = Date.now;
+    let fakeNow = realDateNow();
+    Date.now = () => fakeNow;
+    try {
+      // 3 lượt, mỗi khoảng cách giữa 2 lượt LIÊN TIẾP chỉ 20 phút (DƯỚI 30 phút TTL) — nhưng TỔNG thời
+      // gian từ lượt 1 tới lượt 3 là 40 phút (VƯỢT 30 phút). Với bản CŨ (dọn theo firstSeenAt — mốc lượt
+      // ĐẦU TIÊN), tới lượt 3 accumulator đã "quá 30 phút kể từ lượt đầu" nên bị xoá sạch dù lượt 2 mới
+      // chỉ cách đó 20 phút (vẫn đang hoạt động bình thường) — lượt 3 tạo accumulator MỚI RỖNG, chỉ log
+      // đúng 1/1 dòng của riêng nó. Với bản ĐÃ VÁ (dọn theo lastTouchedAt — mốc lượt GẦN NHẤT), lượt 3 vẫn
+      // thấy accumulator còn "mới" (chỉ 20 phút kể từ lượt 2), nên giữ nguyên, gộp đủ cả 3 dòng.
+      const res1 = await apiPost('/apply', { rows: [{ custId: 'TTL1', skuId: 'SKT1', price: 1, frDate: '2026-01-01', toDate: '2026-12-31' }], applyBatchId: 'TESTBATCH-TTL', isFinalBatch: false });
+      assert.strictEqual(res1.status, 200);
+      fakeNow += 20 * 60 * 1000;
+      const res2 = await apiPost('/apply', { rows: [{ custId: 'TTL2', skuId: 'SKT2', price: 2, frDate: '2026-01-01', toDate: '2026-12-31' }], applyBatchId: 'TESTBATCH-TTL', isFinalBatch: false });
+      assert.strictEqual(res2.status, 200);
+      fakeNow += 20 * 60 * 1000; // tổng cộng 40 phút kể từ lượt 1 — VƯỢT 30 phút, nhưng khoảng cách tới lượt 2 vẫn chỉ 20 phút
+      const res3 = await apiPost('/apply', { rows: [{ custId: 'TTL3', skuId: 'SKT3', price: 3, frDate: '2026-01-01', toDate: '2026-12-31' }], applyBatchId: 'TESTBATCH-TTL', isFinalBatch: true });
+      assert.strictEqual(res3.status, 200);
+      assert.strictEqual(NOTIFY_APPLY_CALLS.length, 1, 'vẫn gửi ĐÚNG 1 email cho CẢ chuỗi dù tổng thời gian 40 phút (vượt TTL 30 phút)');
+      assert.strictEqual(NOTIFY_APPLY_CALLS[0].items.length, 3, 'email GỘP ĐỦ cả TTL1/TTL2/TTL3 — accumulator KHÔNG bị xoá giữa chừng dù TỔNG thời gian vượt mốc 30 phút (mỗi khoảng cách liên tiếp vẫn dưới 30 phút)');
+      assert.deepStrictEqual(NOTIFY_APPLY_CALLS[0].items.map(i => i.custId).sort(), ['TTL1', 'TTL2', 'TTL3']);
+      assert.strictEqual(SYSTEM_LOGS.length, 1);
+      assert.ok(SYSTEM_LOGS[0].description.includes('3/3 dòng thành công'), 'log GỘP đúng tổng 3/3 dòng của CẢ chuỗi, không chỉ phần CÒN LẠI sau khi (lẽ ra) bị xoá: ' + SYSTEM_LOGS[0].description);
+    } finally {
+      Date.now = realDateNow;
+    }
+  });
+
   await test('POST /apply schedule=true + Ngày Bắt Đầu TƯƠNG LAI: KHÔNG gọi notify (chưa ghi gì vào CSPRICE)', async () => {
     CURRENT_USER = ADMIN.username;
     CSPRICE = []; ENTRIES = []; NOTIFY_APPLY_CALLS = [];
