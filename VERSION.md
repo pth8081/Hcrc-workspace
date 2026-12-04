@@ -1,8 +1,38 @@
 # Phiên bản hiện tại
 
-**32.3** (nguồn: `server/package.json`, field `version`, cũng là số hiển thị ở badge góc màn hình +
+**32.4** (nguồn: `server/package.json`, field `version`, cũng là số hiển thị ở badge góc màn hình +
 `/api/health`). Từ v2.0 trở đi đổi sang định dạng `MAJOR.MINOR` (không còn semver 3 phần kiểu
 `1.100.0`) — xem quy tắc đánh version trong `CLAUDE.md`.
+
+## v32.4 (2026-12): LỖI THẬT PRODUCTION đã vá — hàng đợi tự động thử lại ghi lỗi "Violation of PRIMARY KEY constraint" khi file lớn
+
+Ngay sau v32.3, "Nhật Ký Lỗi Hệ Thống" báo tiếp: *"dsmartStoreFanOutRetryStore:
+lỗi khi ghi hàng đợi thử lại (store=275, action=APPLY, ...): Violation
+of PRIMARY KEY constraint 'PK_DsmartStoreFanOutRetryQueue'. Cannot
+insert duplicate key..."*.
+
+- Cột `Id` của `dbo.DsmartStoreFanOutRetryQueue` là BIGINT thủ công
+  (`Date.now() + random`, không phải IDENTITY) — đúng khuôn
+  `insertDedicatedRecord()`/`lib/recordStore.js` dùng cho hầu hết bảng
+  khác, nhưng `lib/dsmartStoreFanOutRetryStore.js` là store SQL trực
+  tiếp riêng nên THIẾU cơ chế "đụng PK thì tự sinh Id khác rồi thử lại".
+  Route `POST /apply` gọi `enqueueFailedStores()` cho mỗi dòng mà KHÔNG
+  `await` (fire-and-forget) — file lớn nhiều dòng cùng lỗi ở CÙNG 1 siêu
+  thị khiến nhiều lệnh INSERT chạy gần như đồng thời, thỉnh thoảng tính
+  ra trùng `Id` dưới tải cao.
+- Vá: dùng lại `isUniqueConstraintViolation()` (`lib/recordStore.js`) —
+  đụng PK (trùng Id) thì tự sinh Id khác rồi thử lại (tối đa 5 lần);
+  đụng khoá nghiệp vụ (race hiếm giữa 2 lệnh enqueue() cùng tổ hợp) thì
+  coi là thành công im lặng; lỗi SQL khác vẫn ném ra như cũ.
+- Test: file mới `tests/test-dsmart-retry-queue-id-collision.js` (8/8),
+  tự xác nhận THẤT BẠI đúng với code cũ qua `git stash`. Hồi quy các
+  file test DSmart liên quan + `test-code-autogen-retry.js`, không lỗi.
+- 2 mục khác trong ảnh chụp cùng lúc KHÔNG phải lỗi code: cảnh báo
+  `DB_ENCRYPT chưa bật` (cấu hình vận hành) và timeout đọc danh sách giá
+  của `jobs/dsmartAutoDeleteExpiredPrices` (job đã resilient sẵn, tự thử
+  lại 10 phút/lần, timeout trùng lúc hệ thống đang tải cao từ file lớn).
+- Thao tác deploy: chỉ copy code + `pm2 restart`, không đổi `schema.sql`/
+  `.env`/`dependencies`.
 
 ## v32.3 (2026-12): LỖI THẬT PRODUCTION đã vá — file lớn ở chế độ "🌐 Theo API" không hiện trong "📊 Báo Cáo Cài Đặt Giá"
 

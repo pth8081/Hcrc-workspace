@@ -6,6 +6,7 @@
 // dsmartAutoApplyScheduledPrices.js, jobs/dsmartAutoDeleteExpiredPrices.js (ghi vào hàng đợi khi 1 siêu
 // thị lỗi) và jobs/dsmartRetryStoreFanOutQueue.js (đọc + xử lý hàng đợi) được gọi tới file này.
 const { getPool, sql } = require('../db');
+const { isUniqueConstraintViolation } = require('./recordStore');
 
 function rowToItem(row) {
   let payload = {};
@@ -29,6 +30,25 @@ async function listAll() {
 // thử lại từ lần lỗi trước), INSERT nếu chưa có (cùng khuôn "UPDATE trước, INSERT sau" đã rút kinh
 // nghiệm ở lib/dsmartSqlClient.js::upsertPriceOnPool(), tránh exception-driven control flow cho tình
 // huống BÌNH THƯỜNG là ghi đè).
+//
+// LỖI THẬT PRODUCTION ĐÃ VÁ (12/2026, "Nhật Ký Lỗi Hệ Thống" báo "Violation of PRIMARY KEY constraint
+// 'PK_DsmartStoreFanOutRetryQueue'... Cannot insert duplicate key... The duplicate key value is (...)") —
+// `Id` ở bảng này là BIGINT THỦ CÔNG (`Date.now() + random 0-999`, KHÔNG phải IDENTITY — xem
+// sql/schema.sql), ĐÚNG khuôn `insertDedicatedRecord()` (lib/recordStore.js) dùng cho hầu hết bảng khác
+// trong hệ thống — NHƯNG file NÀY là 1 store SQL trực tiếp riêng (không đi qua recordStore.js) nên THIẾU
+// hẳn cơ chế "đụng PK thì tự sinh Id khác rồi thử lại" mà `insertDedicatedRecord()` đã có sẵn. Route
+// POST /apply (routes/dsmartWholesalePrice.js) gọi `enqueueFailedStores()` CHO MỖI DÒNG trong 1 lượt mà
+// KHÔNG `await` (fire-and-forget, `.catch(() => {})`) — với file lớn (VD 1812 dòng) có NHIỀU dòng cùng
+// lỗi fan-out ở CÙNG 1 siêu thị (khác CustId/SkuId), nhiều lệnh INSERT chạy GẦN NHƯ ĐỒNG THỜI có thể tính
+// ra TRÙNG `Id` (cùng mili-giây + cùng số ngẫu nhiên 0-999 — xác suất thấp nhưng không phải 0 dưới tải
+// cao). Vá: dùng lại ĐÚNG `isUniqueConstraintViolation()` (lib/recordStore.js) — đụng ĐÚNG
+// `PK_DsmartStoreFanOutRetryQueue` (trùng `Id`) thì tự sinh `Id` khác rồi thử lại (tối đa
+// `INSERT_MAX_ATTEMPTS` lần, cùng khuôn `insertDedicatedRecord()`); đụng ĐÚNG
+// `UX_DsmartStoreFanOutRetryQueue_Key` (trùng khoá nghiệp vụ StoreId+CustId+SkuId+Action — race HIẾM giữa
+// 2 lệnh `enqueue()` CÙNG tổ hợp chạy đồng thời, cả 2 đều thấy UPDATE khớp 0 dòng trước khi bên nào kịp
+// INSERT) thì coi là THÀNH CÔNG im lặng (1 trong 2 lệnh đã ghi được dòng đó rồi, không cần ghi thêm, đúng
+// ý nghĩa UPSERT ban đầu) — không ném lỗi nào khác ra ngoài.
+const INSERT_MAX_ATTEMPTS = 5;
 async function enqueue({ storeId, storeCode, storeName, action, custId, skuId, entryId, payload, error }) {
   const pool = await getPool();
   const payloadJson = JSON.stringify(payload || {});
@@ -46,20 +66,30 @@ async function enqueue({ storeId, storeCode, storeName, action, custId, skuId, e
       WHERE StoreId = @storeId AND CustId = @custId AND SkuId = @skuId AND Action = @action;
     `);
   if (updateResult.rowsAffected[0] > 0) return;
-  const id = Date.now() + Math.floor(Math.random() * 1000);
-  await pool.request()
-    .input('id', sql.BigInt, id)
-    .input('storeId', sql.BigInt, storeId).input('storeCode', sql.NVarChar(50), storeCode)
-    .input('storeName', sql.NVarChar(200), storeName).input('action', sql.NVarChar(10), action)
-    .input('custId', sql.NVarChar(50), custId).input('skuId', sql.NVarChar(50), skuId)
-    .input('entryId', sql.BigInt, entryId == null ? null : Number(entryId))
-    .input('payloadJson', sql.NVarChar(sql.MAX), payloadJson)
-    .input('lastError', sql.NVarChar(sql.MAX), error || null)
-    .query(`
-      INSERT INTO dbo.DsmartStoreFanOutRetryQueue
-        (Id, StoreId, StoreCode, StoreName, Action, CustId, SkuId, EntryId, PayloadJson, Attempts, LastError, LastTriedAt)
-      VALUES (@id, @storeId, @storeCode, @storeName, @action, @custId, @skuId, @entryId, @payloadJson, 1, @lastError, SYSUTCDATETIME());
-    `);
+  for (let attempt = 1; attempt <= INSERT_MAX_ATTEMPTS; attempt++) {
+    const id = Date.now() + Math.floor(Math.random() * 1000);
+    try {
+      await pool.request()
+        .input('id', sql.BigInt, id)
+        .input('storeId', sql.BigInt, storeId).input('storeCode', sql.NVarChar(50), storeCode)
+        .input('storeName', sql.NVarChar(200), storeName).input('action', sql.NVarChar(10), action)
+        .input('custId', sql.NVarChar(50), custId).input('skuId', sql.NVarChar(50), skuId)
+        .input('entryId', sql.BigInt, entryId == null ? null : Number(entryId))
+        .input('payloadJson', sql.NVarChar(sql.MAX), payloadJson)
+        .input('lastError', sql.NVarChar(sql.MAX), error || null)
+        .query(`
+          INSERT INTO dbo.DsmartStoreFanOutRetryQueue
+            (Id, StoreId, StoreCode, StoreName, Action, CustId, SkuId, EntryId, PayloadJson, Attempts, LastError, LastTriedAt)
+          VALUES (@id, @storeId, @storeCode, @storeName, @action, @custId, @skuId, @entryId, @payloadJson, 1, @lastError, SYSUTCDATETIME());
+        `);
+      return;
+    } catch (err) {
+      if (!isUniqueConstraintViolation(err)) throw err;
+      if (String(err.message || '').includes('UX_DsmartStoreFanOutRetryQueue_Key')) return;
+      if (attempt === INSERT_MAX_ATTEMPTS) throw err;
+      // đụng PK_DsmartStoreFanOutRetryQueue (trùng Id) -> vòng lặp tự sinh Id khác rồi thử lại
+    }
+  }
 }
 
 // enqueueFailedStores(): tiện ích gọi tại nơi vừa Áp Giá/Xoá — lọc đúng storeResults có ok=false và
