@@ -122,11 +122,25 @@ async function recordDsmartPriceApplyLog(req, { successCount, totalRows, overwri
 // để chỉ ghi ĐÚNG 1 dòng Nhật Ký Hệ Thống + gửi ĐÚNG 1 email khi lượt CUỐI (isFinalBatch) hoàn tất — giữ
 // nguyên đúng cam kết cũ "nhiều dòng 1 lượt Ghi = 1 email duy nhất" dù giờ tách thành nhiều lượt gọi HTTP.
 const applyBatchAccumulators = new Map();
-const APPLY_BATCH_ACCUMULATOR_TTL_MS = 30 * 60 * 1000; // 30 phút — đủ rộng cho cả file lớn nhất (2000 dòng)
+// APPLY_BATCH_ACCUMULATOR_TTL_MS: 30 phút KHÔNG HOẠT ĐỘNG (idle), KHÔNG PHẢI 30 phút TỔNG THỜI GIAN —
+// LỖI ĐÃ VÁ (12/2026, cùng báo cáo thật ở MAX_SKIPS_PER_BATCH_ID phía trên, file 1812 dòng): bản ĐẦU dọn
+// theo `acc.firstSeenAt` (thời điểm lượt ĐẦU TIÊN) — đúng ý "file lớn nhất (2000 dòng) vẫn xong trong 30
+// phút" CHỈ khi ghi SQL trực tiếp (DIRECT_DB, rất nhanh). Ở chế độ "🌐 Theo API" (gọi tuần tự từng dòng ra
+// API đối tác qua mạng, mỗi dòng có thể mất 1-2s bình thường, có dòng timeout hẳn 15s), 1 file ~1800+ dòng
+// HOÀN TOÀN có thể chạy QUÁ 30 phút dù vẫn đang xử lý bình thường (không hề bị bỏ dở) — khiến accumulator
+// bị xoá SẠCH GIỮA CHỪNG trước khi lượt isFinalBatch thật tới, lượt cuối đó tạo accumulator MỚI (rỗng) rồi
+// chỉ ghi đúng phần CÒN LẠI sau khi bị xoá vào "Chi Tiết Từng Lượt Ghi" — không phản ánh đúng/đủ tổng số
+// dòng của CẢ file, có thể trông như "không ghi vào báo cáo" nếu phần còn lại quá nhỏ để người dùng để ý.
+// Đổi sang dọn theo `acc.lastTouchedAt` (lượt GẦN NHẤT, refresh ở MỌI lần touchApplyBatchAccumulator()) —
+// 1 chuỗi lượt gọi vẫn đang ĐỀU ĐẶN tới (dù tổng thời gian bao lâu) sẽ KHÔNG BAO GIỜ bị xoá giữa chừng;
+// chỉ chuỗi THẬT SỰ bị bỏ dở (client crash/đóng tab, không bao giờ gửi tiếp hay gửi flush) mới bị dọn sau
+// đúng 30 phút KHÔNG có lượt nào tới — đúng mục đích chống rò rỉ bộ nhớ ban đầu, không đánh đổi tính đúng
+// của báo cáo cho file lớn/chậm.
+const APPLY_BATCH_ACCUMULATOR_TTL_MS = 30 * 60 * 1000;
 function cleanupStaleApplyBatchAccumulators() {
   const cutoff = Date.now() - APPLY_BATCH_ACCUMULATOR_TTL_MS;
   for (const [id, acc] of applyBatchAccumulators) {
-    if (acc.firstSeenAt < cutoff) applyBatchAccumulators.delete(id);
+    if (acc.lastTouchedAt < cutoff) applyBatchAccumulators.delete(id);
   }
 }
 function touchApplyBatchAccumulator(applyBatchId) {
@@ -136,8 +150,10 @@ function touchApplyBatchAccumulator(applyBatchId) {
     // storeSeenIds/storeFailedIds: Set (KHÔNG phải số đếm) — PHẢI dùng Set để hợp (union) đúng theo SỐ
     // SIÊU THỊ RIÊNG BIỆT qua NHIỀU lượt gọi /apply con (client tự chia batch, applyBatchId) mà không đếm
     // trùng 1 siêu thị xuất hiện ở nhiều lượt con khác nhau — xem tallyStoreSets()/finalizeApplyBatch().
-    acc = { firstSeenAt: Date.now(), successCount: 0, totalRows: 0, overwriteCount: 0, scheduledCount: 0, appliedItems: [], storeSeenIds: new Set(), storeFailedIds: new Set() };
+    acc = { firstSeenAt: Date.now(), lastTouchedAt: Date.now(), successCount: 0, totalRows: 0, overwriteCount: 0, scheduledCount: 0, appliedItems: [], storeSeenIds: new Set(), storeFailedIds: new Set() };
     applyBatchAccumulators.set(applyBatchId, acc);
+  } else {
+    acc.lastTouchedAt = Date.now();
   }
   return acc;
 }

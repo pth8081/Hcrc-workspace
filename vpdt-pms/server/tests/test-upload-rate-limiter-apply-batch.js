@@ -8,9 +8,14 @@
 //
 // LỖI ĐÃ VÁ (review độc lập phát hiện CONFIRMED, cùng đợt) — bản đầu cho phép skip VÔ HẠN LẦN cho 1
 // applyBatchId cố định (chỉ hết hạn theo TTL 10 phút) -> bất kỳ client nào LUÔN gửi CÙNG 1 chuỗi
-// applyBatchId là bypass HOÀN TOÀN giới hạn 30/10 phút. Vá: giới hạn CỨNG MAX_SKIPS_PER_BATCH_ID=20 lần
+// applyBatchId là bypass HOÀN TOÀN giới hạn 30/10 phút. Vá: giới hạn CỨNG MAX_SKIPS_PER_BATCH_ID lần
 // skip/1 ID — bộ test này PHẢI khớp đúng hằng số đó (ghi lại ở MAX_SKIPS dưới đây, phải SỬA CẢ 2 NƠI nếu
 // đổi ngưỡng ở lib/uploadRateLimiter.js).
+//
+// LỖI ĐÃ VÁ (12/2026, báo cáo thật người dùng — file 1812 dòng "Thêm Giá Mới" không hiện trong "📊 Báo
+// Cáo Cài Đặt Giá"): ngưỡng CŨ (20) tính từ lúc DSMART_PRICE_APPLY_BATCH_SIZE còn 200 dòng/lượt — sau khi
+// giảm xuống 50 dòng/lượt (module-itsupport-dsmartprice.js), 1 file 2000 dòng cần tới 40 lượt gọi, vượt xa
+// 20 — nâng lên 80 (giữ đúng tỷ lệ "x2 dự phòng" như công thức gốc, tính theo batch size HIỆN TẠI).
 //
 // Dùng THẲNG lib/uploadRateLimiter.js thật (không stub) — spin 1 Express app tối giản, gọi /test nhiều
 // lần qua http.createServer để chạm ĐÚNG giới hạn 30/10 phút thật (chạy 1 lần, process riêng, state
@@ -21,7 +26,7 @@
 const express = require('express');
 const uploadRateLimiter = require('../lib/uploadRateLimiter');
 
-const MAX_SKIPS = 20; // PHẢI khớp đúng MAX_SKIPS_PER_BATCH_ID ở lib/uploadRateLimiter.js
+const MAX_SKIPS = 80; // PHẢI khớp đúng MAX_SKIPS_PER_BATCH_ID ở lib/uploadRateLimiter.js
 const LIMIT = 30; // PHẢI khớp đúng `limit` ở lib/uploadRateLimiter.js
 
 let pass = 0, fail = 0;

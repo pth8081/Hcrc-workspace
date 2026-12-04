@@ -12263,3 +12263,67 @@ deploy, cột "Siêu Thị" ở chế độ API vẫn tự hiện "—" như cũ
 không cần làm gì thêm), người dùng nên xác nhận lại với đối tác là
 production đã lên đúng bản có `results` trước khi mong đợi thấy số liệu
 mới.
+
+## 6ah. LỖI THẬT PRODUCTION đã vá: file lớn ở chế độ "🌐 Theo API" không hiện trong "📊 Báo Cáo Cài Đặt Giá" (12/2026)
+
+Người dùng báo thật: file 1812 dòng "Thêm Giá Mới" (chế độ "🌐 Theo API",
+`https://api.hcrc.vn`) chạy xong, alert hiện đúng "Đã thêm 1806/1812 dòng
+thành công, 6 dòng lỗi: ... hết thời gian chờ (timeout)" — NHƯNG lượt
+"Ghi" này KHÔNG hề xuất hiện trong "📊 Báo Cáo Cài Đặt Giá" > "Chi Tiết
+Từng Lượt Ghi". Rà lại phát hiện 2 lỗi THẬT, CÙNG một nguyên nhân gốc:
+client tự chia 1 lần "Ghi" lớn thành nhiều lượt gọi `/apply` nhỏ (50
+dòng/lượt, xem mục 6ac) — batch size này đã giảm từ 200 xuống 50 dòng ở
+đợt vá trước đó, nhưng 2 hằng số PHỤ THUỘC vào batch size lại QUÊN cập
+nhật theo:
+
+1. **`lib/uploadRateLimiter.js::MAX_SKIPS_PER_BATCH_ID`** — số lượt được
+   "bỏ qua" (không tính vào giới hạn tải lên dùng chung 30 lần/10 phút)
+   cho 1 `applyBatchId` — vẫn giữ `20` (tính từ lúc batch size còn 200
+   dòng/lượt, 2000÷200=10 lượt thật cần, x2 dự phòng). Batch size 50 khiến
+   file 2000 dòng cần tới 40 lượt gọi — VƯỢT XA 20, nên từ lượt thứ ~22
+   trở đi, CHÍNH các lượt con của 1 lần "Ghi" lớn DUY NHẤT bắt đầu bị tính
+   vào giới hạn tải lên DÙNG CHUNG toàn hệ thống — dễ gây lỗi 429 giữa
+   chừng cho file lớn dù không ai lạm dụng. Đã nâng lên `80` (tính lại
+   đúng theo batch size HIỆN TẠI, giữ nguyên tỷ lệ "x2 dự phòng").
+2. **`routes/dsmartWholesalePrice.js::applyBatchAccumulators`** (bộ đếm
+   tạm trong bộ nhớ, tích luỹ kết quả nhiều lượt gọi con để chỉ ghi ĐÚNG 1
+   dòng "Chi Tiết Từng Lượt Ghi" + 1 email khi lượt CUỐI hoàn tất) — TTL
+   tự dọn 30 phút trước đây tính theo `firstSeenAt` (thời điểm lượt ĐẦU
+   TIÊN), nghĩa là "30 phút TỔNG THỜI GIAN cả chuỗi", không phải "30 phút
+   KHÔNG HOẠT ĐỘNG". Ở chế độ "🌐 Theo API" (gọi tuần tự từng dòng ra API
+   đối tác qua mạng — chậm hơn hẳn ghi SQL trực tiếp, có dòng còn timeout
+   hẳn 15 giây), 1 file ~1800+ dòng HOÀN TOÀN có thể chạy quá 30 phút dù
+   vẫn đang xử lý ĐỀU ĐẶN (không hề bị bỏ dở) — bộ đếm bị xoá SẠCH GIỮA
+   CHỪNG trước khi lượt cuối (isFinalBatch) tới, lượt cuối đó tạo bộ đếm
+   MỚI (rỗng) rồi chỉ ghi đúng phần CÒN LẠI sau khi bị xoá — không phản
+   ánh đúng/đủ tổng số dòng của CẢ file, đúng y hệt triệu chứng "không ghi
+   vào báo cáo" người dùng báo. Đã vá: dọn theo `lastTouchedAt` (lượt GẦN
+   NHẤT, refresh ở MỌI lần gọi) thay vì `firstSeenAt` — 1 chuỗi lượt gọi
+   vẫn ĐỀU ĐẶN tới (dù tổng thời gian bao lâu) sẽ KHÔNG BAO GIỜ bị xoá
+   giữa chừng nữa; chỉ chuỗi THẬT SỰ bị bỏ dở (client crash/đóng tab,
+   không bao giờ gửi tiếp hay gửi flush) mới bị dọn sau đúng 30 phút
+   KHÔNG có lượt nào tới — đúng mục đích chống rò rỉ bộ nhớ ban đầu.
+
+**6 dòng timeout không vào "Quản Lý Giá"/hàng đợi tự động thử lại**: đây
+là ĐÚNG thiết kế hiện tại (không phải lỗi) — khi gọi API đối tác bị
+timeout HẲN (chưa hề nhận được `results[]`, khác với lỗi RIÊNG 1 vài siêu
+thị của 1 dòng ĐÃ ghi — xem mục 6ag), hệ thống chưa xác nhận ghi được nên
+không tạo hồ sơ "Quản Lý Giá", và hàng đợi tự động thử lại hiện CHƯA cover
+trường hợp "cả dòng chưa từng ghi được" (chỉ cover lỗi riêng từng siêu thị
+của dòng ĐÃ ghi). Nếu phía đối tác thực ra đã ghi xong (chỉ phản hồi chậm
+hơn 15 giây), gửi lại ĐÚNG các mã Khách B2B/Sản Phẩm đã báo lỗi qua "Thêm
+Giá Mới" là AN TOÀN (ghi đè/upsert, không nhân đôi/không làm hỏng dữ liệu
+đối tác) và sẽ tạo lại đúng hồ sơ quản lý để tự xoá theo lịch sau này.
+
+**Test**: thêm kịch bản MỚI vào `tests/test-dsmart-wholesale-price.js`
+(129/129) mô phỏng ĐÚNG tình huống thật — 3 lượt gọi con, mỗi khoảng cách
+giữa 2 lượt LIÊN TIẾP chỉ 20 phút (dưới TTL) nhưng TỔNG thời gian cả
+chuỗi 40 phút (vượt TTL) — xác nhận log/email vẫn gộp đủ cả 3 lượt (với
+bản CŨ, assertion này THẤT BẠI — đã tự xác nhận bằng cách tạm phục hồi
+code cũ qua `git stash` rồi chạy lại, thấy đúng lỗi lộ ra). Cập nhật
+`MAX_SKIPS` ở `tests/test-upload-rate-limiter-apply-batch.js` khớp đúng
+hằng số mới (80). Hồi quy toàn bộ 9 file test DSmart liên quan khác,
+không lỗi.
+
+**Thao tác deploy**: chỉ cần copy code + `pm2 restart`, không đổi
+`schema.sql`/`.env`/`dependencies`.

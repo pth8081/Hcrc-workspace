@@ -32,11 +32,22 @@ const rateLimit = require('express-rate-limit');
 // CÙNG 1 chuỗi applyBatchId cố định là bypass HOÀN TOÀN giới hạn 30 lần/10 phút — vô hiệu hoá hẳn mục
 // đích chống lạm dụng dùng chung cho mọi route upload/import, không chỉ "gộp đúng các lượt thật thuộc 1
 // hành động" như ý định ban đầu. Vá: giới hạn CỨNG số lần 1 applyBatchId được skip
-// (MAX_SKIPS_PER_BATCH_ID) — đủ rộng cho kịch bản THẬT (file lớn nhất server cho phép 2000 dòng / 200
-// dòng/lượt = 10 lượt, +1 lượt flush khi lỗi giữa chừng = tối đa 10 lần skip thật sự cần), nhưng CHẶN
-// ĐỨNG việc dùng 1 ID y hệt để né giới hạn vô thời hạn — vượt ngưỡng này, các lượt tiếp theo của CÙNG ID
-// đó rơi trở lại tính bình thường (có thể bị 429 nếu thật sự đang lạm dụng).
-const MAX_SKIPS_PER_BATCH_ID = 20;
+// (MAX_SKIPS_PER_BATCH_ID) — CHẶN ĐỨNG việc dùng 1 ID y hệt để né giới hạn vô thời hạn — vượt ngưỡng này,
+// các lượt tiếp theo của CÙNG ID đó rơi trở lại tính bình thường (có thể bị 429 nếu thật sự đang lạm dụng).
+//
+// LỖI ĐÃ VÁ (12/2026, báo cáo thật người dùng — file 1812 dòng "Thêm Giá Mới" chạy xong đủ 1806/1812
+// nhưng KHÔNG hiện trong "📊 Báo Cáo Cài Đặt Giá" > "Chi Tiết Từng Lượt Ghi"): giá trị CŨ (20) được tính
+// từ lúc `DSMART_PRICE_APPLY_BATCH_SIZE` (public/js/module-itsupport-dsmartprice.js) còn là 200 dòng/lượt
+// (2000 dòng tối đa ÷ 200 = 10 lượt thật cần skip, x2 dự phòng = 20) — SAU ĐÓ batch size đã giảm xuống 50
+// dòng/lượt (để tránh Nginx timeout khi fan-out tuần tự xuống nhiều siêu thị) nhưng hằng số NÀY quên cập
+// nhật theo. Với batch size 50, file 2000 dòng cần tới 2000/50=40 lượt gọi (39 lượt cần skip, +1 lượt
+// flush dự phòng = 40) — VƯỢT XA ngưỡng cũ 20, nên từ lượt thứ ~22 trở đi, CHÍNH các lượt con của 1 lần
+// "Ghi" lớn DUY NHẤT bắt đầu bị tính vào giới hạn tải lên DÙNG CHUNG toàn hệ thống (30 lần/10 phút) dù
+// không hề có ai lạm dụng thật — dễ gây 429 giữa chừng cho file lớn, khiến client bỏ dở vòng lặp (xem
+// applyDsmartPriceUpload()/module-itsupport-dsmartprice.js). Tính lại theo ĐÚNG batch size hiện tại
+// (2000/50=40 lượt thật cần skip, x2 dự phòng như công thức gốc) — NẾU `DSMART_PRICE_APPLY_BATCH_SIZE`
+// đổi tiếp sau này, PHẢI rà lại đúng hằng số này (bài học đã lặp lại 1 lần).
+const MAX_SKIPS_PER_BATCH_ID = 80;
 const recentApplyBatchIds = new Map(); // applyBatchId -> { firstSeenAt, skipCount }
 const APPLY_BATCH_ID_DEDUPE_TTL_MS = 10 * 60 * 1000; // khớp đúng windowMs bên dưới
 function cleanupStaleApplyBatchIds() {

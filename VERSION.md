@@ -1,8 +1,45 @@
 # Phiên bản hiện tại
 
-**32.2** (nguồn: `server/package.json`, field `version`, cũng là số hiển thị ở badge góc màn hình +
+**32.3** (nguồn: `server/package.json`, field `version`, cũng là số hiển thị ở badge góc màn hình +
 `/api/health`). Từ v2.0 trở đi đổi sang định dạng `MAJOR.MINOR` (không còn semver 3 phần kiểu
 `1.100.0`) — xem quy tắc đánh version trong `CLAUDE.md`.
+
+## v32.3 (2026-12): LỖI THẬT PRODUCTION đã vá — file lớn ở chế độ "🌐 Theo API" không hiện trong "📊 Báo Cáo Cài Đặt Giá"
+
+Người dùng báo thật: file 1812 dòng "Thêm Giá Mới" (chế độ "🌐 Theo API")
+chạy xong đúng "1806/1812 dòng thành công, 6 dòng lỗi timeout" nhưng
+KHÔNG hề hiện trong "📊 Báo Cáo Cài Đặt Giá" > "Chi Tiết Từng Lượt Ghi".
+
+- **`lib/uploadRateLimiter.js`**: `MAX_SKIPS_PER_BATCH_ID` (số lượt gọi
+  con của 1 `applyBatchId` được bỏ qua, không tính vào giới hạn tải lên
+  dùng chung 30 lần/10 phút) vẫn giữ `20` — tính từ lúc batch size client
+  còn 200 dòng/lượt. Batch size đã giảm xuống 50 dòng/lượt từ đợt vá
+  trước (`DSMART_PRICE_APPLY_BATCH_SIZE`) mà hằng số này quên cập nhật
+  theo — file 2000 dòng cần tới 40 lượt gọi, vượt xa 20, khiến các lượt
+  con CÙNG 1 lần "Ghi" bắt đầu bị tính vào giới hạn chung, dễ gây 429
+  giữa chừng cho file lớn. Nâng lên `80` (đúng theo batch size hiện tại).
+- **`routes/dsmartWholesalePrice.js`**: bộ đếm tạm `applyBatchAccumulators`
+  (gộp kết quả nhiều lượt gọi con để ghi ĐÚNG 1 dòng báo cáo/1 email cho
+  CẢ chuỗi) tự dọn sau 30 phút tính theo `firstSeenAt` (lượt ĐẦU TIÊN) —
+  nghĩa là "30 phút TỔNG THỜI GIAN", không phải "30 phút không hoạt
+  động". Ở chế độ API (gọi tuần tự từng dòng ra mạng, chậm hơn ghi SQL
+  trực tiếp), file ~1800+ dòng hoàn toàn có thể chạy quá 30 phút dù vẫn
+  xử lý đều đặn — bộ đếm bị xoá sạch giữa chừng, lượt cuối chỉ ghi đúng
+  phần CÒN LẠI sau khi bị xoá. Đã đổi sang dọn theo `lastTouchedAt` (lượt
+  GẦN NHẤT) — chuỗi vẫn đều đặn tới sẽ không bao giờ bị xoá giữa chừng
+  nữa, chỉ chuỗi THẬT SỰ bị bỏ dở mới bị dọn sau 30 phút không hoạt động.
+- 6 dòng timeout không vào "Quản Lý Giá"/hàng đợi tự động thử lại là ĐÚNG
+  thiết kế hiện tại (chưa xác nhận ghi được thì chưa tạo hồ sơ) — nếu đối
+  tác thực ra đã ghi xong (chỉ phản hồi chậm), gửi lại đúng các mã đã báo
+  lỗi qua "Thêm Giá Mới" là AN TOÀN (ghi đè/upsert).
+- Test: thêm kịch bản mô phỏng đúng tình huống thật (3 lượt gọi con, mỗi
+  khoảng cách liên tiếp 20 phút nhưng tổng 40 phút) vào
+  `tests/test-dsmart-wholesale-price.js` (129/129) — tự xác nhận test
+  THẤT BẠI đúng với code cũ qua `git stash`. Cập nhật
+  `tests/test-upload-rate-limiter-apply-batch.js` khớp hằng số mới (80).
+  Hồi quy 9 file test DSmart liên quan khác, không lỗi.
+- Thao tác deploy: chỉ copy code + `pm2 restart`, không đổi `schema.sql`/
+  `.env`/`dependencies`.
 
 ## v32.2 (2026-12): Giá Bán Buôn — chế độ "🌐 Theo API" đọc đúng `results[]` mới của đối tác để khớp đúng siêu thị + an toàn hơn cho hàng đợi tự động thử lại
 
