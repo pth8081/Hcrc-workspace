@@ -12327,3 +12327,58 @@ không lỗi.
 
 **Thao tác deploy**: chỉ cần copy code + `pm2 restart`, không đổi
 `schema.sql`/`.env`/`dependencies`.
+
+## 6ai. LỖI THẬT PRODUCTION đã vá: hàng đợi tự động thử lại ghi lỗi "Violation of PRIMARY KEY constraint" khi file lớn (12/2026)
+
+Ngay sau bản vá mục 6ah, "Nhật Ký Lỗi Hệ Thống" báo tiếp 1 lỗi KHÁC (cùng
+đợt file lớn ở chế độ "🌐 Theo API"): *"dsmartStoreFanOutRetryStore: lỗi
+khi ghi hàng đợi thử lại (store=275, action=APPLY, ...): Violation of
+PRIMARY KEY constraint 'PK_DsmartStoreFanOutRetryQueue'. Cannot insert
+duplicate key..."*
+
+**Nguyên nhân**: cột `Id` của `dbo.DsmartStoreFanOutRetryQueue` là
+`BIGINT` THỦ CÔNG (`Date.now() + random 0-999`, KHÔNG phải `IDENTITY` —
+đúng khuôn `insertDedicatedRecord()`/`lib/recordStore.js` dùng cho hầu
+hết bảng khác trong hệ thống). Nhưng `lib/dsmartStoreFanOutRetryStore.js`
+là 1 store SQL trực tiếp RIÊNG (không đi qua `recordStore.js`) nên THIẾU
+hẳn cơ chế "đụng PK thì tự sinh Id khác rồi thử lại" mà
+`insertDedicatedRecord()` đã có sẵn. Route `POST /apply` gọi
+`enqueueFailedStores()` CHO MỖI DÒNG trong 1 lượt mà KHÔNG `await` (fire-
+and-forget) — file lớn có NHIỀU dòng cùng lỗi fan-out ở CÙNG 1 siêu thị
+(khác Mã Khách B2B/Mã Sản Phẩm) khiến nhiều lệnh INSERT chạy gần như
+đồng thời, thỉnh thoảng tính ra TRÙNG `Id` dưới tải cao.
+
+**Cách vá**: dùng lại ĐÚNG `isUniqueConstraintViolation()`
+(`lib/recordStore.js`, đã export sẵn) trong `enqueue()` — đụng ĐÚNG
+`PK_DsmartStoreFanOutRetryQueue` (trùng `Id`) thì tự sinh `Id` khác rồi
+thử lại (tối đa 5 lần, cùng khuôn `insertDedicatedRecord()`); đụng ĐÚNG
+`UX_DsmartStoreFanOutRetryQueue_Key` (trùng khoá nghiệp vụ — race HIẾM
+giữa 2 lệnh `enqueue()` CÙNG tổ hợp Siêu Thị/Mã Khách B2B/Mã Sản Phẩm/
+Thao Tác chạy đồng thời) thì coi là THÀNH CÔNG im lặng (1 trong 2 lệnh
+đã ghi được dòng đó rồi); lỗi SQL khác thì vẫn ném ra như cũ (không thử
+lại vô ích).
+
+**Test**: file mới `tests/test-dsmart-retry-queue-id-collision.js` (8/8)
+— tái hiện ĐÚNG lỗi thật (đụng PK 2 lần liên tiếp rồi thành công ở lần
+3, mỗi lần thử dùng Id khác nhau), đụng khoá nghiệp vụ (thành công im
+lặng, không thử lại thêm), đụng PK liên tục hết hạn mức (vẫn ném lỗi
+thật, không lặp vô hạn), lỗi SQL khác (ném ngay, không thử lại), và đối
+chứng hành vi bình thường không đổi. Tự xác nhận test THẤT BẠI đúng với
+code cũ qua `git stash` trước khi áp bản vá. Hồi quy toàn bộ các file
+test DSmart liên quan khác + `test-code-autogen-retry.js` (nơi
+`isUniqueConstraintViolation()` gốc được test), không lỗi.
+
+**Lưu ý 2 mục khác trong cùng ảnh chụp "Nhật Ký Lỗi Hệ Thống" người dùng
+gửi, KHÔNG phải lỗi code**:
+- *"⚠️ DB_ENCRYPT chưa bật"* — cảnh báo cấu hình in ra mỗi lần khởi động
+  server khi SQL Server chưa bật mã hoá kết nối (xem `.env.example`) —
+  quyết định vận hành của người dùng, không phải bug.
+- *"jobs/dsmartAutoDeleteExpiredPrices: không đọc được danh sách giá —
+  Timeout... 15000ms"* — job này ĐÃ xử lý đúng (bắt lỗi, ghi log, bỏ qua
+  lượt chạy, KHÔNG crash — xem `jobs/dsmartAutoDeleteExpiredPrices.js`),
+  tự động thử lại ở lượt chạy kế tiếp (10 phút/lần). Timeout này trùng
+  thời điểm hệ thống đang xử lý file 1812 dòng (tải DB cao tạm thời) —
+  không phải lỗi code cần sửa, job đã resilient sẵn.
+
+**Thao tác deploy**: chỉ cần copy code + `pm2 restart`, không đổi
+`schema.sql`/`.env`/`dependencies`.
