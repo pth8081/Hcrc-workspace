@@ -12382,3 +12382,64 @@ gửi, KHÔNG phải lỗi code**:
 
 **Thao tác deploy**: chỉ cần copy code + `pm2 restart`, không đổi
 `schema.sql`/`.env`/`dependencies`.
+
+## 6aj. LỖI THẬT PRODUCTION TÁI DIỄN đã vá: Nginx timeout "Unexpected token '<'" khi "Thêm Giá Mới" hàng loạt ở chế độ "🌐 Theo API" (12/2026)
+
+Người dùng gửi ảnh báo lỗi "Unexpected token '<', '<h'... is not valid
+JSON (đã ghi xong 0/906 dòng trước đó, dừng ở lượt 1/19)" — ĐÚNG khuôn
+lỗi đã từng xảy ra 5-6 bản trước (mục "6ae": timeout khi gọi SQL trực
+tiếp hàng loạt), nhưng bản gặp lỗi lần này đang chạy chế độ "🌐 Theo
+API" (`EXTERNAL_API`), KHÔNG phải `DIRECT_DB` — cơ chế hãm tốc độ theo
+"siêu thị chậm" đã vá ở 6ae CHỈ áp dụng cho `fanOutToStores()`
+(`lib/dsmartSqlClient.js`, riêng chế độ `DIRECT_DB`), không có tác dụng
+ở `EXTERNAL_API` vì chế độ này không tự fan-out từng siêu thị (đối tác
+tự lo việc đó, hệ thống chỉ nhận 1 kết quả gộp mỗi dòng).
+
+**Nguyên nhân thật**: `insertWholesalePrice()` ở chế độ `EXTERNAL_API`
+gọi **2 lượt API đối tác/dòng** — `validateCustAndSkuViaApi()` (kiểm
+tra Mã Khách B2B hợp lệ) RỒI MỚI `applyPriceViaApi()` (ghi giá), mỗi
+lượt có thể mất tới `REQUEST_TIMEOUT_MS=15000` (15s, chưa kể delay thử
+lại nếu đối tác trả 429). Với `DSMART_PRICE_APPLY_BATCH_SIZE=50` dòng/
+lượt gọi `/apply` (xử lý TUẦN TỰ từng dòng qua `withAppLock`), 1 lượt
+`/apply` có thể chạm tới 2×50×15s trong trường hợp xấu nhất — vượt xa
+`proxy_read_timeout` 300s của Nginx, khiến Nginx tự trả về trang lỗi
+HTML (`<html>...`) thay vì JSON, và client báo "Unexpected token '<'".
+
+**Cách vá (2 phần, không đổi ngữ nghĩa nghiệp vụ)**:
+1. **Giảm `DSMART_PRICE_APPLY_BATCH_SIZE` 50 → 15**
+   (`public/js/module-itsupport-dsmartprice.js`) — hạ trần tổng thời
+   gian tệ nhất của 1 lượt `/apply` xuống còn khoảng 15×2×15s ≈ 7.5
+   phút lý thuyết, còn thực tế đối tác trả lời nhanh hơn rất nhiều lần
+   15s — giữ biên an toàn rộng dưới 300s của Nginx. File lớn chia nhiều
+   lượt hơn (906 dòng → 61 lượt thay vì 19), không đổi tổng số dòng ghi
+   được, chỉ chia nhỏ hơn để mỗi lượt về kịp trước khi Nginx cắt.
+2. **Gộp validate Mã Khách B2B 1 lần/lượt thay vì 1 lần/dòng** — hàm
+   MỚI `preValidateCustIdsForExternalApi(custIds)`
+   (`lib/dsmartSqlClient.js`) gọi `validateCustAndSkuViaApi()` ĐÚNG 1
+   LẦN cho TOÀN BỘ Mã Khách B2B phân biệt trong 1 lượt `/apply`, trả về
+   1 `Set` hợp lệ; `insertWholesalePrice(params, targetStoreIds,
+   preValidatedCustIds)` nhận thêm tham số thứ 3 (tuỳ chọn, tương thích
+   ngược hoàn toàn — không truyền thì tự validate lại riêng từng dòng
+   như cũ) — dùng lại kết quả đã gộp thay vì gọi lại đối tác, giảm GẦN
+   MỘT NỬA tổng số lượt gọi API đối tác cho `/apply` hàng loạt. Đã nối
+   vào cả route `POST /apply` (`routes/dsmartWholesalePrice.js`) và job
+   nền `jobs/dsmartAutoApplyScheduledPrices.js`.
+3. **Cập nhật `MAX_SKIPS_PER_BATCH_ID`** (`lib/uploadRateLimiter.js`,
+   80 → 268 = 2×⌈2000/15⌉) — hằng số này PHẢI tính lại mỗi khi đổi
+   `DSMART_PRICE_APPLY_BATCH_SIZE` (file tối đa 2000 dòng, chia theo cỡ
+   lượt mới ra nhiều lượt hơn, hạn mức "tái dùng `applyBatchId`" cũng
+   phải nới theo đúng tỷ lệ, không thì bị chặn nhầm ở giữa 1 lượt tải
+   hợp lệ).
+
+**Test**: cập nhật `tests/test-dsmart-price-mode.js` (thêm 6 kịch bản
+mới cho `preValidateCustIdsForExternalApi()` + cách `insertWholesalePrice()`
+dùng/không dùng tham số mới), `tests/test-dsmart-price-ui.js` (sửa lại
+đúng số lượt/cỡ lượt cho cỡ lượt mới 15), `tests/test-upload-rate-limiter-apply-batch.js`
+(hạn mức mới 268), cùng 3 file test khác chỉ cần thêm mock cho hàm mới
+xuất ra (`test-dsmart-wholesale-price.js`,
+`test-dsmart-price-apply-report.js`, `test-dsmart-apply-batch-race.js`
+— không đổi logic test, chỉ bổ sung stub tương thích). Hồi quy toàn bộ
+file test liên quan DSmart Giá Bán Buôn, không lỗi.
+
+**Thao tác deploy**: chỉ cần copy code + `pm2 restart`, không đổi
+`schema.sql`/`.env`/`dependencies`.

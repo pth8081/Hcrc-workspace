@@ -461,7 +461,35 @@ async function mapApiStoreResults(apiResults) {
   });
 }
 
-async function insertWholesalePrice(params, targetStoreIds) {
+// preValidateCustIdsForExternalApi(custIds) (12/2026, LỖI THẬT PRODUCTION TÁI DIỄN — người dùng báo lại
+// ĐÚNG lỗi "Unexpected token '<'... is not valid JSON (đã ghi xong 0/906 dòng trước đó, dừng ở lượt
+// 1/19)" từng vá ở mục 6ae/Huong-dan-nghiep-vu.md, nhưng LẦN NÀY xảy ra ở chế độ "🌐 Theo API" — bản vá
+// 6ae (cooldown siêu thị chậm) CHỈ áp dụng cho `fanOutToStores()` ở chế độ DIRECT_DB, KHÔNG tồn tại khái
+// niệm "từng siêu thị" ở chế độ API (đối tác tự fan-out nội bộ, hệ thống này chỉ thấy ĐÚNG 1 kết quả/dòng).
+// Rà lại phát hiện: `insertWholesalePrice()` ở chế độ API gọi TỚI 2 LƯỢT API đối tác TUẦN TỰ cho MỖI
+// DÒNG — `validateCustAndSkuViaApi()` (tra Mã Khách B2B) RỒI MỚI `applyPriceViaApi()` (ghi giá thật) —
+// trong khi route `POST /apply` (routes/dsmartWholesalePrice.js) gọi hàm này LẦN LƯỢT cho TỪNG dòng trong
+// 1 lượt (`DSMART_PRICE_APPLY_BATCH_SIZE` dòng/lượt gọi HTTP). Nếu đối tác đang chậm (dù mỗi lượt gọi
+// CHƯA tới mức bị coi là lỗi/timeout thật — có thể chỉ 5-14 giây/lượt), 1 lượt HTTP 50 dòng × 2 lượt gọi
+// đối tác/dòng dễ dàng vượt `proxy_read_timeout` của Nginx NGAY Ở LƯỢT ĐẦU, khớp đúng triệu chứng báo.
+//
+// Hàm này gộp MỘT lượt gọi `validateCustAndSkuViaApi()` DUY NHẤT cho TẤT CẢ Mã Khách B2B PHÂN BIỆT của CẢ
+// lượt gọi `/apply` (y hệt cách `/preview` đã làm từ trước, kể cả tự chia nhỏ khi vượt
+// `VALIDATE_CHUNK_SIZE`) — giảm từ "N lượt validate + N lượt apply" xuống "1 lượt validate (gộp) + N lượt
+// apply", gần như giảm MỘT NỬA tổng số lượt gọi đối tác cho 1 lượt HTTP. Trả `null` khi KHÔNG ở chế độ
+// EXTERNAL_API (DIRECT_DB tự SELECT qua SQL trực tiếp, không tốn round-trip mạng, không cần gộp) —
+// `insertWholesalePrice()` thấy `null` thì tự validate lại NHƯ CŨ cho đúng dòng đang xử lý (vẫn đúng, chỉ
+// không được lợi tối ưu này). Caller KHÔNG truyền tham số này (test cũ, job khác chưa cập nhật) cũng AN
+// TOÀN — `insertWholesalePrice()` coi như `undefined`, tự validate per-dòng như hành vi gốc, không đổi gì.
+async function preValidateCustIdsForExternalApi(custIds) {
+  if (await getPriceOperationMode() !== 'EXTERNAL_API') return null;
+  const distinctCustIds = [...new Set((custIds || []).map(id => String(id || '').trim()).filter(Boolean))];
+  if (!distinctCustIds.length) return new Set();
+  const { validCustIds } = await validateCustAndSkuViaApi({ custIds: distinctCustIds, skuIds: [] }, await getExternalApiConfig());
+  return validCustIds;
+}
+
+async function insertWholesalePrice(params, targetStoreIds, preValidatedCustIds) {
   if (!Number.isFinite(Number(params.price))) {
     throw new DsmartSqlError(`Giá trị Giá không hợp lệ: ${params.price}`);
   }
@@ -476,9 +504,19 @@ async function insertWholesalePrice(params, targetStoreIds) {
   // NGAY TỪ ĐẦU: EXTERNAL_API tra qua API đối tác (`validateCustAndSkuViaApi()`,
   // lib/dsmartPriceExternalApiClient.js, endpoint `/wholesale-price/validate` mới thống nhất); DIRECT_DB
   // vẫn tự SELECT qua `getDsmartPool()` như trước (không đổi).
+  //
+  // preValidatedCustIds (tuỳ chọn — xem preValidateCustIdsForExternalApi() ngay trên): nếu caller đã TỰ
+  // gộp validate 1 lần cho CẢ lượt (Set), DÙNG LẠI kết quả đó thay vì gọi lại API đối tác riêng cho dòng
+  // này — nếu KHÔNG truyền (undefined/null, không phải instance Set), giữ NGUYÊN hành vi gốc (tự validate
+  // riêng cho ĐÚNG dòng này, như trước khi có tối ưu này).
   const mode = await getPriceOperationMode();
   if (mode === 'EXTERNAL_API') {
-    const { validCustIds } = await validateCustAndSkuViaApi({ custIds: [params.custId], skuIds: [] }, await getExternalApiConfig());
+    let validCustIds;
+    if (preValidatedCustIds instanceof Set) {
+      validCustIds = preValidatedCustIds;
+    } else {
+      ({ validCustIds } = await validateCustAndSkuViaApi({ custIds: [params.custId], skuIds: [] }, await getExternalApiConfig()));
+    }
     if (!validCustIds.has(params.custId)) {
       throw new DsmartSqlError(`Mã Khách B2B "${params.custId}" không hợp lệ theo kiểm tra của API đối tác (không có trong DEALER, hoặc đang bị khoá) — kiểm tra lại đúng mã.`);
     }
@@ -1196,6 +1234,6 @@ async function retryStoreFanOut(storeId, action, payload) {
 
 module.exports = {
   getDsmartPool, insertWholesalePrice, updateWholesalePrice, deleteWholesalePrice, closeDsmartPool,
-  closeAllStorePools, closeStorePool, testStoreConnection, retryStoreFanOut,
+  closeAllStorePools, closeStorePool, testStoreConnection, retryStoreFanOut, preValidateCustIdsForExternalApi,
   testDsmartConnection, testSkuDefAccess, testDealerAccess, checkDealerCustIds, checkSkuDefExists, checkDealerAndSkuDef, inspectCspriceColumns, DsmartConfigError, DsmartSqlError
 };

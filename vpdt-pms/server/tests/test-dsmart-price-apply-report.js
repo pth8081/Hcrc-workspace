@@ -85,6 +85,7 @@ stubModule('lib/dsmartWholesalePriceFileParser', { parseWholesalePriceFile: asyn
 stubModule('lib/dsmartStoreConnectionFileParser', { parseStoreConnectionFile: async () => ({}), buildStoreConnectionTemplateWorkbook: () => ({}), buildStoreConnectionExportWorkbook: () => ({}) });
 
 stubModule('lib/dsmartSqlClient', {
+  preValidateCustIdsForExternalApi: async () => null,
   insertWholesalePrice: async ({ custId, skuId, price, frDate, toDate }) => {
     const storeResults = NEXT_STORE_RESULTS;
     const existing = CSPRICE.find(r => r.CUST_ID === custId && r.SKU_ID === skuId);

@@ -68,6 +68,7 @@ let _slowGate = null; // { promise, resolve } — set bởi test trước khi g�
 stubModule('lib/dsmartSqlClient', {
   DsmartConfigError: class extends FakeHttpError { constructor(m) { super(400, m); } },
   DsmartSqlError: class extends FakeHttpError { constructor(m) { super(502, m); } },
+  preValidateCustIdsForExternalApi: async () => null,
   insertWholesalePrice: async ({ custId, skuId, price, frDate, toDate }) => {
     if (custId === SLOW_CUST_ID && _slowGate) await _slowGate.promise;
     CSPRICE.push({ CUST_ID: custId, SKU_ID: skuId, WSPRICE: price, FR_DATE: frDate, TO_DATE: toDate });

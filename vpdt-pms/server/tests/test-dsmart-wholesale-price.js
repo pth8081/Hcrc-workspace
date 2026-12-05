@@ -67,6 +67,11 @@ function findByNaturalKey(k) {
 
 stubModule('lib/dsmartSqlClient', {
   DsmartConfigError, DsmartSqlError,
+  // preValidateCustIdsForExternalApi() (12/2026, vá lỗi Nginx timeout ở chế độ "🌐 Theo API" — xem chú
+  // thích đầy đủ ở lib/dsmartSqlClient.js) — route POST /apply giờ LUÔN gọi hàm này 1 lần TRƯỚC vòng lặp
+  // từng dòng. Mock trả `null` (coi như KHÔNG ở chế độ EXTERNAL_API/không cần gộp) — khớp đúng hành vi
+  // `insertWholesalePrice()` mock ở file này vốn KHÔNG phân biệt chế độ, luôn upsert trực tiếp.
+  preValidateCustIdsForExternalApi: async () => null,
   // insertWholesalePrice() (Lần 5) — mô phỏng ĐÚNG hành vi upsert thật: trùng (CUST_ID, SKU_ID) -> GHI ĐÈ
   // (wasOverwrite=true), KHÔNG tạo dòng thứ 2 và KHÔNG ném lỗi.
   insertWholesalePrice: async ({ custId, skuId, price, frDate, toDate }, targetStoreIds) => {

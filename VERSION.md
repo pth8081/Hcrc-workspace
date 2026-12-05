@@ -1,8 +1,34 @@
 # Phiên bản hiện tại
 
-**32.4** (nguồn: `server/package.json`, field `version`, cũng là số hiển thị ở badge góc màn hình +
+**32.5** (nguồn: `server/package.json`, field `version`, cũng là số hiển thị ở badge góc màn hình +
 `/api/health`). Từ v2.0 trở đi đổi sang định dạng `MAJOR.MINOR` (không còn semver 3 phần kiểu
 `1.100.0`) — xem quy tắc đánh version trong `CLAUDE.md`.
+
+## v32.5 (2026-12): LỖI THẬT PRODUCTION TÁI DIỄN đã vá — Nginx timeout "Unexpected token '<'" khi "Thêm Giá Mới" hàng loạt ở chế độ "🌐 Theo API"
+
+**CHƯA MERGE VÀO MAIN — đang chờ xác nhận thêm từ người dùng.** Người dùng
+gửi ảnh báo lỗi "Unexpected token '<'... is not valid JSON (đã ghi xong
+0/906 dòng trước đó, dừng ở lượt 1/19)" — đúng khuôn lỗi timeout đã từng
+xảy ra 5-6 bản trước (v32.1.x/mục "6ae"), nhưng lần này ở chế độ "🌐 Theo
+API" (`EXTERNAL_API`), chế độ không được cơ chế hãm tốc độ cũ (chỉ áp
+dụng cho `DIRECT_DB`) bảo vệ.
+
+- Nguyên nhân: `insertWholesalePrice()` ở `EXTERNAL_API` gọi 2 lượt API
+  đối tác/dòng (validate Mã Khách B2B + ghi giá), mỗi lượt tới 15s —
+  với `DSMART_PRICE_APPLY_BATCH_SIZE=50` dòng/lượt `/apply`, 1 lượt có
+  thể chạm 2×50×15s, vượt xa `proxy_read_timeout` 300s của Nginx.
+- Vá: (1) giảm `DSMART_PRICE_APPLY_BATCH_SIZE` 50→15; (2) hàm mới
+  `preValidateCustIdsForExternalApi()` gộp validate Mã Khách B2B 1 lần/
+  lượt thay vì 1 lần/dòng (giảm gần một nửa lượt gọi đối tác),
+  `insertWholesalePrice()` nhận thêm tham số tuỳ chọn để tái dùng kết
+  quả đã gộp (tương thích ngược hoàn toàn); (3) cập nhật
+  `MAX_SKIPS_PER_BATCH_ID` 80→268 theo cỡ lượt mới.
+- Test: 6 kịch bản mới cho `preValidateCustIdsForExternalApi()` trong
+  `tests/test-dsmart-price-mode.js` + cập nhật 5 file test khác cho cỡ
+  lượt/hạn mức mới. Hồi quy toàn bộ file test DSmart liên quan, không
+  lỗi. Xem chi tiết đầy đủ ở `deploy/Huong-dan-nghiep-vu.md` mục "6aj".
+- Thao tác deploy: chỉ copy code + `pm2 restart`, không đổi `schema.sql`/
+  `.env`/`dependencies`.
 
 ## v32.4 (2026-12): LỖI THẬT PRODUCTION đã vá — hàng đợi tự động thử lại ghi lỗi "Violation of PRIMARY KEY constraint" khi file lớn
 

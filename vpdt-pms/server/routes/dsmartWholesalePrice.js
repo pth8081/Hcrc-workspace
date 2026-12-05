@@ -31,7 +31,7 @@ const {
   getSanitizedConfig, saveConfig, getAutoDeleteConfig, saveAutoDeleteConfig, getAutoApplyConfig, saveAutoApplyConfig,
   getRawConfig, decryptSecret, getExternalApiConfig, savePriceOperationMode, saveExternalApiConfig
 } = require('../lib/dsmartPriceConfigStore');
-const { insertWholesalePrice, updateWholesalePrice, deleteWholesalePrice, testDsmartConnection, testSkuDefAccess, testDealerAccess, checkDealerAndSkuDef, inspectCspriceColumns, testStoreConnection, closeStorePool, DsmartConfigError } = require('../lib/dsmartSqlClient');
+const { insertWholesalePrice, updateWholesalePrice, deleteWholesalePrice, testDsmartConnection, testSkuDefAccess, testDealerAccess, checkDealerAndSkuDef, inspectCspriceColumns, testStoreConnection, closeStorePool, preValidateCustIdsForExternalApi, DsmartConfigError } = require('../lib/dsmartSqlClient');
 const { testExternalApiConnection } = require('../lib/dsmartPriceExternalApiClient');
 const storeConnStore = require('../lib/dsmartStorePriceConnectionsStore');
 const { parseWholesalePriceFile, buildWholesalePriceTemplateWorkbook } = require('../lib/dsmartWholesalePriceFileParser');
@@ -1031,6 +1031,13 @@ router.post('/apply', uploadRateLimiter, async (req, res) => {
     dupCountByKey.set(key, (dupCountByKey.get(key) || 0) + 1);
   }
 
+  // preValidateCustIdsForExternalApi() (xem chú thích đầy đủ tại lib/dsmartSqlClient.js) — LỖI THẬT
+  // PRODUCTION TÁI DIỄN: "Unexpected token '<'... is not valid JSON" ở chế độ "🌐 Theo API" vì
+  // insertWholesalePrice() TRƯỚC ĐÂY gọi RIÊNG 1 lượt kiểm tra Mã Khách B2B CHO TỪNG DÒNG — gộp 1 lượt
+  // DUY NHẤT cho CẢ lượt gọi /apply này (null nếu đang ở DIRECT_DB, insertWholesalePrice() tự validate lại
+  // như cũ).
+  const preValidatedCustIds = await preValidateCustIdsForExternalApi(rows.map(r => r.custId));
+
   const today = todayDateOnlyIso();
   const results = [];
   for (const r of rows) {
@@ -1074,7 +1081,7 @@ router.post('/apply', uploadRateLimiter, async (req, res) => {
       // NGUYÊN cả bước ghi DSmart lẫn bước dọn mirror để 2 request đồng thời tự xếp hàng, request sau sẽ
       // thấy đúng entry MỚI của request trước là "cũ" khi tới lượt mình.
       const { entryId, overwritten, storeResults, storeFanOutError } = await withAppLock(`dsmartWholesalePrice:${custId}:${skuId}`, async () => {
-        const { wasOverwrite, storeResults, storeFanOutError, ...dsmartKey } = await insertWholesalePrice({ custId, skuId, price, frDate, toDate }, targetStoreIds);
+        const { wasOverwrite, storeResults, storeFanOutError, ...dsmartKey } = await insertWholesalePrice({ custId, skuId, price, frDate, toDate }, targetStoreIds, preValidatedCustIds);
         const now = new Date().toISOString();
         // Trùng khoá chính CSPRICE (CUST_ID, SKU_ID) -> insertWholesalePrice() đã TỰ GHI ĐÈ dòng cũ trên
         // DSmart thay vì báo lỗi (xem Lần 5, lib/dsmartSqlClient.js). Đánh dấu DELETED MỌI entry mirror

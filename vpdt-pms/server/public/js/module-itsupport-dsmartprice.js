@@ -591,7 +591,16 @@ function renderDsmartPriceUploadPreview() {
 // dòng/lượt vẫn là khá nhiều khi phải đợi fan-out TUẦN TỰ qua TỪNG dòng (an toàn khoá theo cặp Mã Khách/
 // Mã Sản Phẩm, không thể song song giữa các dòng) — giảm xuống 50 dòng/lượt để có thêm biên an toàn thật
 // sự dưới ngưỡng 300s của Nginx, kể cả khi mạng tới nhiều siêu thị cùng lúc chậm hơn bình thường.
-const DSMART_PRICE_APPLY_BATCH_SIZE = 50;
+//
+// LỖI THẬT TÁI DIỄN LẦN 2 (12/2026, chế độ "🌐 Theo API" — người dùng báo lại ĐÚNG y hệt lỗi
+// "Unexpected token '<'... is not valid JSON" ở file 906 dòng, dừng NGAY lượt đầu tiên 1/19): ở chế độ
+// API, insertWholesalePrice() gọi TỚI 2 lượt API đối tác TUẦN TỰ/DÒNG (kiểm tra Mã Khách B2B + ghi giá) —
+// ĐÃ gộp bớt 1 lượt validate xuống còn 1 lần/lượt gọi (xem preValidateCustIdsForExternalApi(),
+// lib/dsmartSqlClient.js), nhưng lượt ghi giá vẫn 1 lượt/dòng, và nếu đối tác đang chậm (không tới mức
+// lỗi/timeout, chỉ chậm thật sự — VD 5-14 giây/lượt) thì 50 dòng vẫn đủ dễ vượt 300s của Nginx. Giảm tiếp
+// xuống 15 dòng/lượt — đủ biên an toàn ngay cả khi MỌI dòng trong lượt đều rơi vào trường hợp chậm nhất
+// (15 dòng × ~14s ≈ 210s, còn cách xa 300s).
+const DSMART_PRICE_APPLY_BATCH_SIZE = 15;
 function dsmartPriceGenerateApplyBatchId() {
   return `${Date.now()}_${Math.random().toString(36).slice(2)}`;
 }

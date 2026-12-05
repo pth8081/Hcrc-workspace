@@ -13,7 +13,7 @@
 //
 // AN TOÀN: lỗi ghi 1 dòng (VD mất kết nối DSmart) KHÔNG làm hỏng các dòng khác trong cùng lượt chạy — log
 // cảnh báo rõ ràng, tự thử lại ở lượt chạy kế tiếp (dòng vẫn giữ nguyên SCHEDULED nếu áp thất bại).
-const { insertWholesalePrice, DsmartConfigError } = require('../lib/dsmartSqlClient');
+const { insertWholesalePrice, preValidateCustIdsForExternalApi, DsmartConfigError } = require('../lib/dsmartSqlClient');
 const { getAutoApplyConfig } = require('../lib/dsmartPriceConfigStore');
 const { withLockedRecordForCollection, withAppLock, queryDedicatedRecords } = require('../lib/recordStore');
 const { insertSystemLog } = require('../lib/systemLogStore');
@@ -65,6 +65,13 @@ async function runDsmartAutoApplyScheduledPrices() {
   }
 
   const due = entries.filter(e => dueForAutoApply(e, now, cfg));
+  // preValidateCustIdsForExternalApi() (12/2026, cùng đợt vá lỗi "Unexpected token '<'... is not valid
+  // JSON" ở routes/dsmartWholesalePrice.js::POST /apply — xem chú thích đầy đủ ở lib/dsmartSqlClient.js)
+  // — gộp 1 lượt kiểm tra Mã Khách B2B DUY NHẤT cho CẢ lượt chạy job này (thay vì insertWholesalePrice()
+  // tự gọi lại riêng cho TỪNG dòng đến hạn) — giảm số lượt gọi API đối tác khi nhiều dòng cùng đến hạn 1
+  // lúc. Job này chạy NỀN (không qua Nginx) nên không có áp lực timeout như route /apply, nhưng vẫn giảm
+  // tải không cần thiết lên API đối tác.
+  const preValidatedCustIds = await preValidateCustIdsForExternalApi(due.map(e => e.custId));
   let appliedCount = 0, errorCount = 0;
   const errorDetails = [];
   // appliedItems (12/2026): gom lại TẤT CẢ dòng áp dụng thành công trong LƯỢT CHẠY này — gửi GỘP 1 email
@@ -101,7 +108,7 @@ async function runDsmartAutoApplyScheduledPrices() {
         // lib/dsmartSqlClient.js.
         const { wasOverwrite, storeResults, storeFanOutError, ...dsmartKey } = await insertWholesalePrice({
           custId: fresh.custId, skuId: fresh.skuId, price: fresh.price, frDate: fresh.frDate, toDate: fresh.toDate
-        }, fresh.targetStoreIds);
+        }, fresh.targetStoreIds, preValidatedCustIds);
         const nowIso = new Date().toISOString();
         // Trùng khoá chính CSPRICE (CUST_ID, SKU_ID) -> insertWholesalePrice() đã TỰ GHI ĐÈ dòng cũ trên
         // DSmart. Đánh dấu DELETED MỌI entry mirror ACTIVE khác cho đúng cặp này (cùng logic routes/
