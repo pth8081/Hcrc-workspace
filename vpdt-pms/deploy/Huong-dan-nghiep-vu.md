@@ -12443,3 +12443,54 @@ file test liên quan DSmart Giá Bán Buôn, không lỗi.
 
 **Thao tác deploy**: chỉ cần copy code + `pm2 restart`, không đổi
 `schema.sql`/`.env`/`dependencies`.
+
+## 6ak. Giá Bán Buôn ở chế độ "🌐 Theo API": xử lý ĐỒNG THỜI nhiều dòng/lượt — vá tiếp phần CHẬM sau khi đã vá hết timeout (12/2026)
+
+Sau khi vá timeout ở mục "6aj" (không còn báo lỗi), người dùng báo tiếp:
+chạy ỔN nhưng CHẬM — 200+ dòng mất 25 phút. Nguyên nhân: ở chế độ "🌐
+Theo API", đối tác tự fan-out nội bộ tới ĐỦ 34 siêu thị TRƯỚC KHI trả
+lời 1 lượt ghi giá, nên MỖI DÒNG vốn đã chậm sẵn (vài giây tới hơn chục
+giây/dòng); route `POST /apply` (`routes/dsmartWholesalePrice.js`) xử
+lý các dòng trong 1 lượt (15 dòng/lượt, mục "6aj") TUẦN TỰ — chờ xong
+dòng này mới gọi dòng kế — dù các dòng hoàn toàn ĐỘC LẬP nhau (khoá
+theo `dsmartWholesalePrice:${custId}:${skuId}`, khác cặp không hề
+tranh chấp khoá, và đã CHẶN CỨNG 2 dòng cùng cặp trong 1 lượt từ trước)
+— tổng thời gian cộng dồn y hệt làm tuần tự dù có hạ tầng cho phép chạy
+song song.
+
+**Cách vá**: thêm hằng `APPLY_ROW_CONCURRENCY = 5` — vòng lặp xử lý
+từng dòng trong 1 lượt `/apply` đổi từ `for` tuần tự sang chạy theo
+từng "lượt đồng thời" (`Promise.all()` trên tối đa 5 dòng cùng lúc,
+`results[]` ghi theo index để giữ đúng thứ tự dù các dòng hoàn tất
+không theo thứ tự bắt đầu). Giảm thời gian theo đúng hệ số 5 mà KHÔNG
+tăng tổng số lượt gọi đối tác (vẫn đúng số lượt, chỉ đổi cách sắp xếp
+thời gian gọi) — ví dụ thực tế 25 phút/200+ dòng kỳ vọng còn khoảng
+~5 phút. Mức 5 là vừa phải — không quá cao để tránh đối tác tự giới
+hạn tốc độ (429, đã có cơ chế tự thử lại ở `callExternalApi()`,
+`lib/dsmartPriceExternalApiClient.js`) hay cạn pool kết nối SQL của
+chính hệ thống (`db.js`, `DB_POOL_MAX` mặc định 20, dư chỗ cho 5 lệnh
+`withAppLock()` đồng thời). `createForCollection()` cho bảng riêng
+(`DEDICATED_TABLES`) đã có cơ chế tự thử lại khi đụng `Id` sinh thủ
+công (`insertDedicatedRecord()`, `lib/recordStore.js`) nên 5 dòng sinh
+`Id` gần nhau cùng lúc không gây lỗi.
+
+Lỗi kết nối/cấu hình (`DsmartConfigError`, sẽ lặp lại y hệt cho mọi
+dòng còn lại) vẫn dừng sớm đúng tinh thần cũ, chỉ khác: các dòng CÙNG 1
+lượt đồng thời với dòng lỗi đầu tiên vẫn hoàn tất bình thường (tối đa
+lãng phí thêm `APPLY_ROW_CONCURRENCY - 1` lượt gọi), chỉ các lượt đồng
+thời KẾ TIẾP (chưa bắt đầu) mới bị bỏ qua hẳn không gọi gì thêm.
+
+**Test**: `tests/test-dsmart-wholesale-price.js` — cập nhật lại kịch
+bản `DsmartConfigError` cho đúng ngữ nghĩa mới (5 dòng đầu đều có lỗi
+THẬT, chỉ 2 dòng của lượt sau mới bị "Bỏ qua"), thêm 1 kịch bản MỚI
+dùng cơ chế "probe" (mock `insertWholesalePrice()` tự treo lại, chỉ
+resolve khi test chủ động release) để CHỨNG MINH THẬT có đúng 5 lệnh
+gọi cùng "đang treo" một lúc — không chỉ tin cấu trúc code `Promise.all()`
+mà không kiểm tra thật. Tự xác nhận kịch bản mới THẬT SỰ phát hiện
+được regression: chạy lại với code tuần tự cũ (qua `git stash` tạm bản
+vá route, giữ bản test mới) — kịch bản treo timeout, không bao giờ
+thấy 5 lệnh cùng chờ, đúng như kỳ vọng. Hồi quy toàn bộ file test DSmart
+Giá Bán Buôn liên quan, không lỗi.
+
+**Thao tác deploy**: chỉ cần copy code + `pm2 restart`, không đổi
+`schema.sql`/`.env`/`dependencies`.

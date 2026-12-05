@@ -1,8 +1,34 @@
 # Phiên bản hiện tại
 
-**32.5** (nguồn: `server/package.json`, field `version`, cũng là số hiển thị ở badge góc màn hình +
+**32.6** (nguồn: `server/package.json`, field `version`, cũng là số hiển thị ở badge góc màn hình +
 `/api/health`). Từ v2.0 trở đi đổi sang định dạng `MAJOR.MINOR` (không còn semver 3 phần kiểu
 `1.100.0`) — xem quy tắc đánh version trong `CLAUDE.md`.
+
+## v32.6 (2026-12): Giá Bán Buôn "🌐 Theo API" — xử lý ĐỒNG THỜI nhiều dòng/lượt, vá tiếp phần CHẬM sau khi đã vá hết timeout ở v32.5
+
+Sau v32.5 (hết timeout), người dùng báo tiếp: chạy ổn nhưng CHẬM — 200+
+dòng mất 25 phút. Nguyên nhân: đối tác tự fan-out nội bộ tới đủ 34 siêu
+thị trước khi trả lời 1 lượt ghi giá (mỗi dòng vốn đã chậm sẵn), mà
+route `/apply` xử lý các dòng trong 1 lượt TUẦN TỰ dù các dòng hoàn
+toàn độc lập nhau (khoá riêng theo từng cặp Mã Khách B2B/Mã Sản Phẩm).
+
+- Vá: thêm `APPLY_ROW_CONCURRENCY = 5` — chạy ĐỒNG THỜI tối đa 5 dòng/
+  lượt thay vì tuần tự 1 dòng/lần (`Promise.all()` theo từng "lượt
+  đồng thời", giữ đúng thứ tự kết quả qua index). Giảm thời gian theo
+  đúng hệ số 5 mà không tăng tổng số lượt gọi đối tác — ví dụ 25 phút/
+  200+ dòng kỳ vọng còn khoảng ~5 phút. Lỗi kết nối (`DsmartConfigError`)
+  vẫn dừng sớm đúng tinh thần cũ, chỉ khác các dòng CÙNG lượt đồng thời
+  với dòng lỗi đầu tiên vẫn hoàn tất bình thường, các lượt SAU đó mới
+  bị bỏ qua hẳn.
+- Test: cập nhật kịch bản `DsmartConfigError` cho đúng ngữ nghĩa mới +
+  thêm 1 kịch bản MỚI dùng cơ chế "probe" CHỨNG MINH THẬT có 5 lệnh
+  cùng "đang treo" một lúc (không chỉ tin cấu trúc code). Tự xác nhận
+  kịch bản mới phát hiện đúng regression qua `git stash` thử lại với
+  code tuần tự cũ (treo timeout, không bao giờ thấy 5 lệnh cùng chờ).
+  Hồi quy toàn bộ file test DSmart Giá Bán Buôn liên quan, không lỗi.
+  Xem chi tiết đầy đủ ở `deploy/Huong-dan-nghiep-vu.md` mục "6ak".
+- Thao tác deploy: chỉ copy code + `pm2 restart`, không đổi `schema.sql`/
+  `.env`/`dependencies`.
 
 ## v32.5 (2026-12): LỖI THẬT PRODUCTION TÁI DIỄN đã vá — Nginx timeout "Unexpected token '<'" khi "Thêm Giá Mới" hàng loạt ở chế độ "🌐 Theo API"
 

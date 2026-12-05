@@ -960,6 +960,21 @@ function todayDateOnlyIso(d = new Date()) {
 // Dòng hoãn lưu status='SCHEDULED' (dsmartKey=null, CHƯA ghi gì vào CSPRICE) — job
 // jobs/dsmartAutoApplyScheduledPrices.js chạy định kỳ, tới đúng frDate thì tự gọi insertWholesalePrice()
 // (kèm FAN-OUT xuống mọi siêu thị, xem lib/dsmartSqlClient.js) và chuyển ACTIVE.
+//
+// APPLY_ROW_CONCURRENCY (12/2026, báo cáo thật người dùng — sau khi vá timeout Nginx [mục "6aj"], chạy
+// KHÔNG còn lỗi nhưng QUÁ CHẬM: 200+ dòng mất 25 phút): nguyên nhân — ở chế độ "🌐 Theo API", đối tác tự
+// fan-out nội bộ tới ĐỦ 34 siêu thị TRƯỚC KHI trả lời 1 lượt ghi giá, nên MỖI DÒNG vốn đã chậm; vòng lặp
+// dưới đây trước đây xử lý TUẦN TỰ (chờ xong dòng này mới gọi dòng kế), dù các dòng hoàn toàn ĐỘC LẬP
+// nhau (khoá theo `dsmartWholesalePrice:${custId}:${skuId}` — khác cặp thì không hề tranh chấp khoá, và
+// dupCountByKey ở trên đã CHẶN CỨNG 2 dòng cùng cặp trong 1 lượt /apply). Chạy ĐỒNG THỜI tối đa N dòng
+// giảm thời gian theo đúng N lần mà KHÔNG tăng tổng số lượt gọi đối tác (vẫn đúng số lượt, chỉ đổi cách
+// sắp xếp thời gian gọi) — 5 là mức vừa phải, không quá cao để tránh đối tác tự giới hạn tốc độ (429, đã
+// có cơ chế tự thử lại ở callExternalApi()/lib/dsmartPriceExternalApiClient.js) hay làm cạn pool kết nối
+// SQL riêng (db.js, DB_POOL_MAX mặc định 20, dư chỗ cho 5 lệnh withAppLock() đồng thời). createForCollection()
+// cho bảng riêng (DEDICATED_TABLES) tự có cơ chế thử lại khi đụng Id (insertDedicatedRecord(), lib/recordStore.js)
+// nên tăng khả năng 2 dòng SINH Id GẦN NHAU cùng lúc không gây lỗi.
+const APPLY_ROW_CONCURRENCY = 5;
+
 router.post('/apply', uploadRateLimiter, async (req, res) => {
   const rows = Array.isArray(req.body?.rows) ? req.body.rows : [];
   const sourceFileName = req.body?.sourceFileName || null;
@@ -1039,20 +1054,24 @@ router.post('/apply', uploadRateLimiter, async (req, res) => {
   const preValidatedCustIds = await preValidateCustIdsForExternalApi(rows.map(r => r.custId));
 
   const today = todayDateOnlyIso();
-  const results = [];
-  for (const r of rows) {
+  // results[] GIỮ ĐÚNG THỨ TỰ rows (ghi theo index, không push() — cần thiết vì các dòng trong 1 "lượt
+  // đồng thời" dưới đây hoàn tất KHÔNG theo đúng thứ tự bắt đầu).
+  const results = new Array(rows.length);
+  let configErrorHit = false;
+
+  const processOneRow = async (r, i) => {
     const custId = String(r.custId || '').trim();
     const skuId = String(r.skuId || '').trim();
     const price = Number(r.price);
     const frDate = String(r.frDate || '');
     const toDate = String(r.toDate || '');
     if (!custId || !skuId || custId.length > 50 || skuId.length > 50 || !Number.isFinite(price) || price < 0 || !/^\d{4}-\d{2}-\d{2}$/.test(frDate) || !/^\d{4}-\d{2}-\d{2}$/.test(toDate) || frDate > toDate) {
-      results.push({ custId, skuId, success: false, error: 'Dữ liệu dòng không hợp lệ (đã kiểm tra lại server-side)' });
-      continue;
+      results[i] = { custId, skuId, success: false, error: 'Dữ liệu dòng không hợp lệ (đã kiểm tra lại server-side)' };
+      return;
     }
     if (dupCountByKey.get(`${custId}|${skuId}`) > 1) {
-      results.push({ custId, skuId, success: false, error: 'Trùng Mã Khách B2B + Mã sản phẩm với 1 dòng khác trong cùng lượt ghi — sửa lại file/dữ liệu và thử lại' });
-      continue;
+      results[i] = { custId, skuId, success: false, error: 'Trùng Mã Khách B2B + Mã sản phẩm với 1 dòng khác trong cùng lượt ghi — sửa lại file/dữ liệu và thử lại' };
+      return;
     }
     if (schedule && frDate > today) {
       try {
@@ -1067,11 +1086,11 @@ router.post('/apply', uploadRateLimiter, async (req, res) => {
           await createForCollection('dsmartWholesalePriceEntries', () => entry);
           return entry.id;
         });
-        results.push({ custId, skuId, success: true, entryId, scheduled: true });
+        results[i] = { custId, skuId, success: true, entryId, scheduled: true };
       } catch (err) {
-        results.push({ custId, skuId, success: false, error: err.message || 'Lỗi không xác định' });
+        results[i] = { custId, skuId, success: false, error: err.message || 'Lỗi không xác định' };
       }
-      continue;
+      return;
     }
     try {
       // Khoá theo đúng cặp (CUST_ID, SKU_ID) — audit chéo phát hiện: không khoá thì 2 request /apply THẬT
@@ -1079,7 +1098,10 @@ router.post('/apply', uploadRateLimiter, async (req, res) => {
       // dẫn tới mirror nội bộ có >1 entry ACTIVE cùng trỏ 1 dòng CSPRICE thật (dữ liệu THẬT trên CSPRICE vẫn
       // đúng nhờ PK, đây chỉ là nguy cơ lệch ở bảng theo dõi nội bộ của riêng tính năng này). Khoá bọc
       // NGUYÊN cả bước ghi DSmart lẫn bước dọn mirror để 2 request đồng thời tự xếp hàng, request sau sẽ
-      // thấy đúng entry MỚI của request trước là "cũ" khi tới lượt mình.
+      // thấy đúng entry MỚI của request trước là "cũ" khi tới lượt mình. (12/2026: cũng là khoá PHÂN BIỆT
+      // từng cặp CUST_ID/SKU_ID — các dòng trong CÙNG 1 lượt /apply không bao giờ đụng chung khoá này nhờ
+      // dupCountByKey ở trên, nên chạy ĐỒNG THỜI nhiều dòng — xem APPLY_ROW_CONCURRENCY — không hề làm các
+      // dòng phải xếp hàng chờ nhau qua khoá này.)
       const { entryId, overwritten, storeResults, storeFanOutError } = await withAppLock(`dsmartWholesalePrice:${custId}:${skuId}`, async () => {
         const { wasOverwrite, storeResults, storeFanOutError, ...dsmartKey } = await insertWholesalePrice({ custId, skuId, price, frDate, toDate }, targetStoreIds, preValidatedCustIds);
         const now = new Date().toISOString();
@@ -1128,18 +1150,28 @@ router.post('/apply', uploadRateLimiter, async (req, res) => {
         await createForCollection('dsmartWholesalePriceEntries', () => entry);
         return { entryId: entry.id, overwritten: wasOverwrite, storeResults, storeFanOutError };
       });
-      results.push({ custId, skuId, success: true, entryId, overwritten, price, frDate, toDate, storeResults, storeFanOutError });
+      results[i] = { custId, skuId, success: true, entryId, overwritten, price, frDate, toDate, storeResults, storeFanOutError };
     } catch (err) {
-      results.push({ custId, skuId, success: false, error: err instanceof DsmartConfigError ? err.message : (err.message || 'Lỗi không xác định') });
+      results[i] = { custId, skuId, success: false, error: err instanceof DsmartConfigError ? err.message : (err.message || 'Lỗi không xác định') };
       // Lỗi kết nối/cấu hình (DsmartConfigError) sẽ LẶP LẠI y hệt cho mọi dòng còn lại — dừng sớm thay vì
-      // thử tiếp hàng loạt lần vô ích (và tránh spam lỗi kết nối hàng chục/trăm lần trong 1 lượt).
-      if (err instanceof DsmartConfigError) {
-        for (const remaining of rows.slice(rows.indexOf(r) + 1)) {
-          results.push({ custId: remaining.custId, skuId: remaining.skuId, success: false, error: 'Bỏ qua do lỗi kết nối DSmart ở dòng trước' });
-        }
-        break;
-      }
+      // thử tiếp hàng loạt lần vô ích (và tránh spam lỗi kết nối hàng chục/trăm lần trong 1 lượt). Chạy
+      // đồng thời (APPLY_ROW_CONCURRENCY) nên không "break" ngay được như vòng lặp tuần tự cũ — chỉ đánh
+      // dấu cờ configErrorHit, các dòng CÙNG lượt đồng thời đang chạy dở vẫn hoàn tất bình thường (chấp
+      // nhận tối đa APPLY_ROW_CONCURRENCY-1 lượt gọi "lãng phí" thêm), còn các lượt đồng thời KẾ TIẾP (chưa
+      // bắt đầu) sẽ bị bỏ qua ngay dưới, không gọi thêm.
+      if (err instanceof DsmartConfigError) configErrorHit = true;
     }
+  };
+
+  for (let start = 0; start < rows.length; start += APPLY_ROW_CONCURRENCY) {
+    if (configErrorHit) {
+      for (let i = start; i < rows.length; i++) {
+        results[i] = { custId: rows[i].custId, skuId: rows[i].skuId, success: false, error: 'Bỏ qua do lỗi kết nối DSmart ở dòng trước' };
+      }
+      break;
+    }
+    const chunkEnd = Math.min(start + APPLY_ROW_CONCURRENCY, rows.length);
+    await Promise.all(Array.from({ length: chunkEnd - start }, (_, j) => processOneRow(rows[start + j], start + j)));
   }
   const successCount = results.filter(r => r.success).length;
   const overwriteCount = results.filter(r => r.success && r.overwritten).length;
