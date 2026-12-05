@@ -1,8 +1,33 @@
 # Phiên bản hiện tại
 
-**32.6** (nguồn: `server/package.json`, field `version`, cũng là số hiển thị ở badge góc màn hình +
+**32.7** (nguồn: `server/package.json`, field `version`, cũng là số hiển thị ở badge góc màn hình +
 `/api/health`). Từ v2.0 trở đi đổi sang định dạng `MAJOR.MINOR` (không còn semver 3 phần kiểu
 `1.100.0`) — xem quy tắc đánh version trong `CLAUDE.md`.
+
+## v32.7 (2026-12): "📊 Báo Cáo Cài Đặt Giá" — thêm "📥 Xuất File Lỗi" để up lại đúng dòng/mã hàng lỗi
+
+Người dùng hỏi có thể chỉ ra đúng siêu thị/dòng/mã hàng nào lỗi rồi xuất
+file để up lại không. Phát hiện 2 loại lỗi khác nhau: (1) lỗi "siêu thị"
+— đã có sẵn màn "📡 Hàng Đợi Tự Động Thử Lại", tự thử lại mỗi ~10 phút,
+không cần làm gì thêm; (2) lỗi "dòng" (chưa từng ghi được) — hệ thống
+trước đây chỉ lưu SỐ LƯỢNG lỗi, không lưu chi tiết dòng/mã hàng nào.
+
+- Vá: `POST /apply` giờ giữ đủ custId/skuId/price/frDate/toDate/lý do
+  lỗi cho MỌI dòng không thành công, lưu vào field mới `failedRows`
+  trong `dsmartPriceApplyLogs` (JSON tự do, không đổi `schema.sql`).
+  `GET /apply-logs` tự trả kèm field này — không cần route riêng.
+- UI "Chi Tiết Từng Lượt Ghi" thêm cột "📥 Xuất File Lỗi": chỉ hiện khi
+  lượt đó có dữ liệu chi tiết (lượt MỚI từ v32.7, lượt cũ thiếu dữ liệu
+  hiện "—"). Bấm tải Excel đúng 5 cột khuôn file nhập gốc + 1 cột lý do
+  lỗi tham khảo — up lại NGUYÊN file này được ngay, không cần dò lại cả
+  file gốc.
+- Test: 5 kịch bản mới trong `tests/test-dsmart-price-apply-report.js`
+  (giữ đủ dữ liệu dòng lỗi, mảng rỗng khi không lỗi, gộp đúng qua nhiều
+  batch, GET trả đúng nguyên trạng). Hồi quy toàn bộ file test DSmart
+  Giá Bán Buôn liên quan + CSP sweep, không lỗi. Xem chi tiết đầy đủ ở
+  `deploy/Huong-dan-nghiep-vu.md` mục "6al".
+- Thao tác deploy: chỉ copy code + `pm2 restart`, không đổi `schema.sql`/
+  `.env`/`dependencies`.
 
 ## v32.6 (2026-12): Giá Bán Buôn "🌐 Theo API" — xử lý ĐỒNG THỜI nhiều dòng/lượt, vá tiếp phần CHẬM sau khi đã vá hết timeout ở v32.5
 

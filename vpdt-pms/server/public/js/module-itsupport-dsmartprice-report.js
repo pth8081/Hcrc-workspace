@@ -165,7 +165,7 @@ async function loadDsmartPriceReportLogs() {
     _dsmartPriceReportLogsAll = data.items || [];
   } catch (err) {
     _dsmartPriceReportLogsAll = [];
-    document.getElementById('dsmartPriceReportLogsBody').innerHTML = `<tr><td colspan="7" class="p-3 text-center text-red-500">⛔ ${escapeHtml(err.message)}</td></tr>`;
+    document.getElementById('dsmartPriceReportLogsBody').innerHTML = `<tr><td colspan="9" class="p-3 text-center text-red-500">⛔ ${escapeHtml(err.message)}</td></tr>`;
     return;
   }
   renderDsmartPriceReportLogs();
@@ -182,6 +182,19 @@ function dsmartPriceReportStoreCellHTML(log) {
   const notDone = log.storeTotalCount - (log.storeDoneCount || 0);
   return `<span class="${notDone ? 'text-orange-600 font-bold' : 'text-emerald-700'}">${log.storeDoneCount || 0}/${log.storeTotalCount}</span>`;
 }
+// dsmartPriceReportFailedRowsCellHTML(log) (12/2026, "📥 Xuất File Lỗi" — theo yêu cầu người dùng: "chỉ ra
+// lỗi dòng nào, lỗi mã hàng nào... đẩy ra 1 file để người dùng up lại thôi") — chỉ hiện nút khi lượt Ghi
+// này THẬT SỰ có lưu chi tiết dòng lỗi (failedRows, chỉ có ở lượt Ghi MỚI từ v32.7 trở đi — xem
+// recordDsmartPriceApplyLog()/routes/dsmartWholesalePrice.js). Lượt KHÔNG có lỗi (failCount=0) hoặc lượt
+// CŨ (trước đợt vá này, failedRows rỗng dù failCount>0) đều hiện "—", không gây hiểu nhầm là "bấm được
+// nhưng không có gì" — phân biệt rõ 2 trường hợp bằng tooltip.
+function dsmartPriceReportFailedRowsCellHTML(log) {
+  if (!log.failCount) return '<span class="text-gray-300">—</span>';
+  if (!Array.isArray(log.failedRows) || !log.failedRows.length) {
+    return '<span class="text-gray-300" title="Lượt Ghi này từ TRƯỚC khi có tính năng xuất file lỗi — không còn lưu lại chi tiết dòng nào lỗi">—</span>';
+  }
+  return `<button type="button" data-op="downloadDsmartPriceFailedRowsExcel" data-arg0="${log.id}" class="bg-amber-50 border border-amber-300 text-amber-800 text-[10.5px] font-bold px-2 py-0.5 rounded whitespace-nowrap">📥 Xuất File Lỗi</button>`;
+}
 function renderDsmartPriceReportLogs() {
   document.getElementById('paginationContainer_dsmartPriceReportLogs').innerHTML = buildPaginationBoxHTML('dsmartPriceReportLogs', 'renderDsmartPriceReportLogs');
   const list = paginateList('dsmartPriceReportLogs', _dsmartPriceReportLogsAll, 'renderDsmartPriceReportLogs', 'lượt Ghi');
@@ -195,7 +208,32 @@ function renderDsmartPriceReportLogs() {
       <td class="p-1.5 text-right ${log.failCount ? 'text-red-600 font-bold' : 'text-gray-400'}">${log.failCount}</td>
       <td class="p-1.5 text-right">${dsmartPriceReportStoreCellHTML(log)}</td>
       <td class="p-1.5 text-gray-500">${log.interrupted ? '⚠️ Dừng giữa chừng (lỗi ở 1 lượt sau)' : ''}${log.overwriteCount ? ` · ${log.overwriteCount} ghi đè` : ''}${log.scheduledCount ? ` · ${log.scheduledCount} lên lịch` : ''}</td>
-    </tr>`).join('') || `<tr><td colspan="8" class="p-3 text-center text-gray-400 italic">Không có lượt "Ghi" nào trong kỳ đang xem</td></tr>`;
+      <td class="p-1.5">${dsmartPriceReportFailedRowsCellHTML(log)}</td>
+    </tr>`).join('') || `<tr><td colspan="9" class="p-3 text-center text-gray-400 italic">Không có lượt "Ghi" nào trong kỳ đang xem</td></tr>`;
+}
+
+// downloadDsmartPriceFailedRowsExcel(logId) — tái dùng NGUYÊN _dsmartPriceReportLogsAll đã tải (không
+// gọi lại API), xuất ĐÚNG khuôn 5 cột file nhập gốc (EXPECTED_HEADERS, lib/dsmartWholesalePriceFileParser.js)
+// + thêm cột "Lý Do Lỗi" tham khảo (parser chỉ dò cột theo TÊN, cột thừa không ảnh hưởng gì khi tải lại
+// thẳng file này lên "📤 Nộp File") — người dùng chỉ cần sửa đúng dòng/mã hàng bị lỗi rồi tải lại NGUYÊN
+// file này, không cần dò lại cả file gốc hàng trăm/nghìn dòng.
+function downloadDsmartPriceFailedRowsExcel(logId) {
+  const log = _dsmartPriceReportLogsAll.find((l) => String(l.id) === String(logId));
+  if (!log || !Array.isArray(log.failedRows) || !log.failedRows.length) {
+    return alert('⛔ Lượt Ghi này không có dữ liệu chi tiết dòng lỗi để xuất.');
+  }
+  const rows = log.failedRows.map((r) => ({
+    custId: r.custId || '', skuId: r.skuId || '',
+    price: Number.isFinite(r.price) ? r.price : '',
+    frDate: r.frDate || '', toDate: r.toDate || '',
+    error: r.error || ''
+  }));
+  downloadXlsxFromServer('dsmart_price_dong_loi.xlsx', 'Dòng Lỗi', [
+    { key: 'custId', header: 'Mã Khách B2B', width: 18 }, { key: 'skuId', header: 'Mã sản phẩm', width: 16 },
+    { key: 'price', header: 'Giá sản phẩm', width: 14 }, { key: 'frDate', header: 'Ngày bắt đầu', width: 14 },
+    { key: 'toDate', header: 'Ngày kết thúc', width: 14 },
+    { key: 'error', header: 'Lý Do Lỗi (chỉ để tham khảo, có thể xoá — hệ thống chỉ đọc đúng 5 cột đầu khi up lại)', width: 50 }
+  ], rows);
 }
 
 // exportDsmartPriceReportLogsExcel() (12/2026, theo yêu cầu người dùng — chọn số dòng xuất hoặc Tất Cả)

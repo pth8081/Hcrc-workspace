@@ -208,6 +208,70 @@ async function main() {
       }
     });
 
+    // ===== failedRows (12/2026, "📥 Xuất File Lỗi" — theo yêu cầu người dùng: "lỗi dòng nào, lỗi mã hàng
+    // nào... đẩy ra 1 file để người dùng up lại ĐÚNG mã hàng lỗi thôi") — xem failedRowDetails/
+    // recordDsmartPriceApplyLog(), routes/dsmartWholesalePrice.js =====
+    await test('POST /apply: dòng lỗi validate -> APPLY_LOGS[0].failedRows có ĐÚNG dòng đó (đủ custId/skuId/price/frDate/toDate/error, đúng khuôn file nhập gốc)', async () => {
+      reset();
+      const res = await api(server, 'POST', '/api/dsmart-price/apply', { rows: [
+        { custId: 'OK1', skuId: 'SK1', price: 100, frDate: '2026-01-01', toDate: '2026-12-31' },
+        { custId: '', skuId: 'SK2', price: 200, frDate: '2026-01-01', toDate: '2026-12-31' } // thiếu custId -> lỗi validate
+      ], sourceFileName: 'test.xlsx', sourceAction: 'UPLOAD' }, USER_PRICE);
+      assert.strictEqual(res.status, 200, JSON.stringify(res.body));
+      assert.strictEqual(APPLY_LOGS.length, 1);
+      const failedRows = APPLY_LOGS[0].failedRows;
+      assert.strictEqual(failedRows.length, 1, JSON.stringify(failedRows));
+      assert.strictEqual(failedRows[0].custId, '');
+      assert.strictEqual(failedRows[0].skuId, 'SK2');
+      assert.strictEqual(failedRows[0].price, 200);
+      assert.strictEqual(failedRows[0].frDate, '2026-01-01');
+      assert.strictEqual(failedRows[0].toDate, '2026-12-31');
+      assert.ok(failedRows[0].error.includes('không hợp lệ'), failedRows[0].error);
+    });
+
+    await test('POST /apply: không có dòng lỗi nào -> APPLY_LOGS[0].failedRows là mảng RỖNG (không phải undefined)', async () => {
+      reset();
+      const res = await api(server, 'POST', '/api/dsmart-price/apply', applyPayload(), USER_PRICE);
+      assert.strictEqual(res.status, 200, JSON.stringify(res.body));
+      assert.deepStrictEqual(APPLY_LOGS[0].failedRows, []);
+    });
+
+    await test('POST /apply chia 2 batch CÙNG applyBatchId, MỖI batch có 1 dòng lỗi khác nhau -> failedRows GỘP ĐỦ cả 2 batch (không phải chỉ batch cuối)', async () => {
+      reset();
+      const batchId = 'batch-failedrows-1';
+      const r1 = await api(server, 'POST', '/api/dsmart-price/apply', { rows: [
+        { custId: 'OK1', skuId: 'SK1', price: 100, frDate: '2026-01-01', toDate: '2026-12-31' },
+        { custId: '', skuId: 'SKBAD1', price: 10, frDate: '2026-01-01', toDate: '2026-12-31' }
+      ], applyBatchId: batchId, isFinalBatch: false }, USER_PRICE);
+      assert.strictEqual(r1.status, 200, JSON.stringify(r1.body));
+      const r2 = await api(server, 'POST', '/api/dsmart-price/apply', { rows: [
+        { custId: '', skuId: 'SKBAD2', price: 20, frDate: '2026-01-01', toDate: '2026-12-31' }
+      ], applyBatchId: batchId, isFinalBatch: true }, USER_PRICE);
+      assert.strictEqual(r2.status, 200, JSON.stringify(r2.body));
+      assert.strictEqual(APPLY_LOGS.length, 1);
+      const failedRows = APPLY_LOGS[0].failedRows;
+      assert.strictEqual(failedRows.length, 2, JSON.stringify(failedRows));
+      assert.deepStrictEqual(failedRows.map(r => r.skuId).sort(), ['SKBAD1', 'SKBAD2']);
+    });
+
+    await test('POST /apply (applyBatchId, lượt GIỮA CHỪNG lỗi -> client gửi FLUSH rỗng, xem flushApplyBatchAccumulator()): failedRows vẫn GHI ĐỦ cho phần đã chạy TRƯỚC khi dừng, không mất trắng', async () => {
+      reset();
+      const batchId = 'batch-failedrows-flush-1';
+      const r1 = await api(server, 'POST', '/api/dsmart-price/apply', { rows: [
+        { custId: 'OK1', skuId: 'SK1', price: 100, frDate: '2026-01-01', toDate: '2026-12-31' },
+        { custId: '', skuId: 'SKBADFLUSH', price: 10, frDate: '2026-01-01', toDate: '2026-12-31' }
+      ], applyBatchId: batchId, isFinalBatch: false }, USER_PRICE);
+      assert.strictEqual(r1.status, 200, JSON.stringify(r1.body));
+      assert.strictEqual(APPLY_LOGS.length, 0, 'batch chưa final -> chưa ghi log');
+      const flushRes = await api(server, 'POST', '/api/dsmart-price/apply', { rows: [], applyBatchId: batchId, isFinalBatch: true }, USER_PRICE);
+      assert.strictEqual(flushRes.status, 200, JSON.stringify(flushRes.body));
+      assert.strictEqual(APPLY_LOGS.length, 1, JSON.stringify(APPLY_LOGS));
+      assert.strictEqual(APPLY_LOGS[0].interrupted, true, 'phải đánh dấu interrupted=true (dừng giữa chừng)');
+      const failedRows = APPLY_LOGS[0].failedRows;
+      assert.strictEqual(failedRows.length, 1, JSON.stringify(failedRows));
+      assert.strictEqual(failedRows[0].skuId, 'SKBADFLUSH');
+    });
+
     // ===== storeTotalCount/storeDoneCount (12/2026, người dùng phát hiện LẦN 2: bản đầu đếm "lượt-siêu
     // thị" = số dòng × số siêu thị (VD 856 dòng × 34 siêu thị = 29104) — SAI hẳn ý người dùng muốn, đã
     // SỬA LẠI đếm đúng theo SỐ SIÊU THỊ RIÊNG BIỆT: "tôi cài cho 35 siêu thị mà done hết sẽ là 35/35, nếu
@@ -350,6 +414,17 @@ async function main() {
       assert.strictEqual(res.status, 200, JSON.stringify(res.body));
       assert.strictEqual(res.body.items[0].storeTotalCount, 2);
       assert.strictEqual(res.body.items[0].storeDoneCount, 1);
+    });
+
+    await test('GET /apply-logs: items trả đúng failedRows nguyên trạng (phục vụ "📥 Xuất File Lỗi" phía client, không cần route riêng)', async () => {
+      reset();
+      await api(server, 'POST', '/api/dsmart-price/apply', { rows: [
+        { custId: '', skuId: 'SKBADGET', price: 10, frDate: '2026-01-01', toDate: '2026-12-31' }
+      ], sourceFileName: 'test.xlsx', sourceAction: 'UPLOAD' }, USER_PRICE);
+      const res = await api(server, 'GET', '/api/dsmart-price/apply-logs', undefined, USER_PRICE);
+      assert.strictEqual(res.status, 200, JSON.stringify(res.body));
+      assert.strictEqual(res.body.items[0].failedRows.length, 1, JSON.stringify(res.body.items[0]));
+      assert.strictEqual(res.body.items[0].failedRows[0].skuId, 'SKBADGET');
     });
 
     await test('GET /apply-stats: lọc đúng theo from/to (bỏ ngoài khoảng)', async () => {

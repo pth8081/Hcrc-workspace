@@ -12494,3 +12494,67 @@ Giá Bán Buôn liên quan, không lỗi.
 
 **Thao tác deploy**: chỉ cần copy code + `pm2 restart`, không đổi
 `schema.sql`/`.env`/`dependencies`.
+
+## 6al. "📊 Báo Cáo Cài Đặt Giá": thêm "📥 Xuất File Lỗi" — xuất đúng dòng/mã hàng lỗi để up lại (12/2026)
+
+Người dùng xem lại 1 lượt "Ghi" cũ bị lỗi (480 dòng, 16 lỗi, 31/34 siêu
+thị) và hỏi: *"lỗi siêu thị này bạn có thể chỉ ra là lỗi siêu thị nào
+không... lỗi dòng nào không, lỗi mã hàng nào không. Đẩy ra một cái file
+để cho người dùng có thể lấy cái file đấy up lại giá đúng siêu thị ấy
+thôi"*. Rà lại thì phát hiện đây là **2 loại lỗi khác nhau**, mỗi loại
+cần cách xử lý riêng:
+
+1. **Lỗi "siêu thị"** (cột "Siêu Thị" chưa đủ, VD 31/34) — hệ thống
+   **đã có sẵn** màn "📡 Hàng Đợi Tự Động Thử Lại" (mục "6aa"), hiện
+   đúng siêu thị/CustId/SkuId đang kẹt + **tự động thử lại mỗi ~10
+   phút** (xem `jobs/dsmartRetryStoreFanOutQueue.js`) — KHÔNG cần
+   người dùng up lại tay, không cần sửa gì thêm ở mục này.
+2. **Lỗi "dòng"** (cột "Lỗi", dòng chưa từng ghi được vào đâu — validate
+   sai, trùng cặp trong file, lỗi kết nối...) — hệ thống **trước đây
+   CHỈ lưu SỐ LƯỢNG** (`failCount`) cho mỗi lượt Ghi, KHÔNG lưu chi
+   tiết chính xác dòng/mã hàng nào — nên các lượt Ghi **TRƯỚC** đợt vá
+   này (như ảnh người dùng gửi) **không thể khôi phục** lại đúng danh
+   sách dòng lỗi, dữ liệu đã không được giữ từ đầu.
+
+**Cách vá (chỉ áp dụng cho lượt Ghi MỚI từ nay)**:
+- `routes/dsmartWholesalePrice.js`, `POST /apply`: mọi nhánh lỗi của
+  `processOneRow()` (validate sai, trùng cặp trong lượt, lỗi khi ghi,
+  "Bỏ qua" do `DsmartConfigError` ở dòng trước — xem mục "6ak") giờ
+  giữ đủ `price`/`frDate`/`toDate` THÔ đã nhận (trước đây chỉ vài
+  nhánh có) — `failedRowDetails` gom TOÀN BỘ `results.filter(r =>
+  !r.success)` thành `{custId, skuId, price, frDate, toDate, error}`,
+  đúng khuôn `EXPECTED_HEADERS` của file nhập gốc
+  (`lib/dsmartWholesalePriceFileParser.js`).
+- Tích luỹ `failedRowDetails` qua `applyBatchAccumulators.failedRows`
+  (CÙNG cơ chế gộp `appliedItems`/`successCount`... qua nhiều lượt gọi
+  `/apply` con khi client tự chia batch, mục "6aj") — 1 lần "Ghi" lớn
+  chia nhiều lượt nhỏ vẫn gộp ĐỦ danh sách lỗi của CẢ chuỗi vào ĐÚNG 1
+  dòng `dsmartPriceApplyLogs`.
+- `recordDsmartPriceApplyLog()` lưu thêm field `failedRows` (mảng JSON,
+  `Payload NVARCHAR(MAX)` tự do — KHÔNG cần đổi `schema.sql`). Lượt Ghi
+  cũ (trước đợt vá) không có field này, coi như rỗng — không lỗi, không
+  xuất được file cho các lượt đó (đúng giới hạn đã nêu ở trên).
+- `GET /apply-logs` (đã có sẵn) TỰ ĐỘNG trả kèm `failedRows` của mỗi
+  lượt — KHÔNG cần route export riêng. UI
+  (`module-itsupport-dsmartprice-report.js`) thêm cột "Dòng Lỗi" vào
+  bảng "Chi Tiết Từng Lượt Ghi": nút "📥 Xuất File Lỗi" chỉ hiện khi
+  lượt đó CÓ `failedRows` (lượt mới, có lỗi thật) — lượt không lỗi hoặc
+  lượt cũ thiếu dữ liệu đều hiện "—" (phân biệt rõ bằng tooltip, không
+  gây hiểu nhầm "bấm được nhưng rỗng"). Bấm nút tải Excel ĐÚNG 5 cột
+  khuôn file nhập gốc (Mã Khách B2B/Mã sản phẩm/Giá sản phẩm/Ngày bắt
+  đầu/Ngày kết thúc) + 1 cột "Lý Do Lỗi" tham khảo — parser chỉ dò cột
+  theo TÊN (`EXPECTED_HEADERS`), cột thừa KHÔNG ảnh hưởng gì khi tải
+  file này thẳng lên lại "📤 Nộp File" — người dùng chỉ cần sửa đúng
+  dòng/mã hàng bị lỗi rồi tải lại NGUYÊN file, không cần dò lại cả file
+  gốc.
+
+**Test**: `tests/test-dsmart-price-apply-report.js` thêm 5 kịch bản —
+dòng lỗi validate giữ đủ dữ liệu để export, lượt không lỗi trả mảng
+rỗng (không phải `undefined`), gộp đúng `failedRows` qua nhiều batch
+CÙNG `applyBatchId`, và `GET /apply-logs` trả đúng nguyên trạng. Hồi
+quy toàn bộ file test DSmart Giá Bán Buôn liên quan + CSP sweep
+(`module-itsupport-dsmartprice-report.js`/`itSupportSection.html`),
+không lỗi.
+
+**Thao tác deploy**: chỉ cần copy code + `pm2 restart`, không đổi
+`schema.sql`/`.env`/`dependencies`.

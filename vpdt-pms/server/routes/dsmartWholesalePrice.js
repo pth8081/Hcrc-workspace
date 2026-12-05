@@ -96,7 +96,14 @@ function logDsmartPrice(req, actionType, targetObject, description) {
 // thử lại xử lý nốt, xem retryQueueStore.enqueueFailedStores() — job nền sẽ tự chạy tới khi siêu thị đó
 // xong, không cần thao tác gì thêm). Đây là ảnh chụp TẠI THỜI ĐIỂM Ghi — muốn xem trạng thái MỚI NHẤT của
 // các siêu thị còn dở dang, xem màn "📡 Hàng Đợi Tự Động Thử Lại" (cập nhật liên tục, không đóng băng).
-async function recordDsmartPriceApplyLog(req, { successCount, totalRows, overwriteCount, scheduledCount, sourceFileName, sourceAction, interrupted, applyBatchId, storeTotalCount, storeDoneCount }) {
+// failedRows (12/2026, "📥 Xuất File Lỗi" — theo yêu cầu người dùng, xem failedRowDetails ở POST /apply)
+// — lưu NGUYÊN mảng {custId, skuId, price, frDate, toDate, error} của MỌI dòng không thành công trong
+// lượt "Ghi" này, đúng khuôn cột file nhập gốc (EXPECTED_HEADERS, lib/dsmartWholesalePriceFileParser.js)
+// + thêm lý do lỗi — để "📊 Báo Cáo Cài Đặt Giá" xuất lại thành 1 file Excel re-upload được NGAY, không
+// cần người dùng tự dò/gõ lại. Payload là NVARCHAR(MAX) JSON tự do (sql/schema.sql), không cần đổi schema
+// khi thêm field mới — các lượt Ghi TỪ TRƯỚC đợt vá này không có field này (mặc định rỗng), KHÔNG xuất
+// được file lỗi cho những lượt CŨ đó (dữ liệu chi tiết chưa từng được lưu lại).
+async function recordDsmartPriceApplyLog(req, { successCount, totalRows, overwriteCount, scheduledCount, sourceFileName, sourceAction, interrupted, applyBatchId, storeTotalCount, storeDoneCount, failedRows }) {
   try {
     await createForCollection('dsmartPriceApplyLogs', () => ({
       id: Date.now() + Math.floor(Math.random() * 1000),
@@ -106,7 +113,8 @@ async function recordDsmartPriceApplyLog(req, { successCount, totalRows, overwri
       overwriteCount: overwriteCount || 0, scheduledCount: scheduledCount || 0,
       sourceFileName: sourceFileName || null, sourceAction, applyBatchId: applyBatchId || null,
       interrupted: !!interrupted,
-      storeTotalCount: storeTotalCount || 0, storeDoneCount: storeDoneCount || 0
+      storeTotalCount: storeTotalCount || 0, storeDoneCount: storeDoneCount || 0,
+      failedRows: Array.isArray(failedRows) ? failedRows : []
     }));
   } catch (err) {
     console.error('Ghi báo cáo thống kê Cài Đặt Giá Bán Buôn lỗi:', err.message);
@@ -150,7 +158,7 @@ function touchApplyBatchAccumulator(applyBatchId) {
     // storeSeenIds/storeFailedIds: Set (KHÔNG phải số đếm) — PHẢI dùng Set để hợp (union) đúng theo SỐ
     // SIÊU THỊ RIÊNG BIỆT qua NHIỀU lượt gọi /apply con (client tự chia batch, applyBatchId) mà không đếm
     // trùng 1 siêu thị xuất hiện ở nhiều lượt con khác nhau — xem tallyStoreSets()/finalizeApplyBatch().
-    acc = { firstSeenAt: Date.now(), lastTouchedAt: Date.now(), successCount: 0, totalRows: 0, overwriteCount: 0, scheduledCount: 0, appliedItems: [], storeSeenIds: new Set(), storeFailedIds: new Set() };
+    acc = { firstSeenAt: Date.now(), lastTouchedAt: Date.now(), successCount: 0, totalRows: 0, overwriteCount: 0, scheduledCount: 0, appliedItems: [], failedRows: [], storeSeenIds: new Set(), storeFailedIds: new Set() };
     applyBatchAccumulators.set(applyBatchId, acc);
   } else {
     acc.lastTouchedAt = Date.now();
@@ -205,7 +213,8 @@ async function flushApplyBatchAccumulator(req, applyBatchId, sourceFileName, sou
   recordDsmartPriceApplyLog(req, {
     successCount: acc.successCount, totalRows: acc.totalRows, overwriteCount: acc.overwriteCount,
     scheduledCount: acc.scheduledCount, sourceFileName, sourceAction, interrupted: true, applyBatchId,
-    storeTotalCount: acc.storeSeenIds.size, storeDoneCount: acc.storeSeenIds.size - acc.storeFailedIds.size
+    storeTotalCount: acc.storeSeenIds.size, storeDoneCount: acc.storeSeenIds.size - acc.storeFailedIds.size,
+    failedRows: acc.failedRows
   });
   if (acc.appliedItems.length) notifyDsmartPriceApplyBatch({ mode: 'MANUAL', actor: req.freshUser.username, items: acc.appliedItems }).catch(() => {});
   applyBatchAccumulators.delete(applyBatchId);
@@ -1066,11 +1075,14 @@ router.post('/apply', uploadRateLimiter, async (req, res) => {
     const frDate = String(r.frDate || '');
     const toDate = String(r.toDate || '');
     if (!custId || !skuId || custId.length > 50 || skuId.length > 50 || !Number.isFinite(price) || price < 0 || !/^\d{4}-\d{2}-\d{2}$/.test(frDate) || !/^\d{4}-\d{2}-\d{2}$/.test(toDate) || frDate > toDate) {
-      results[i] = { custId, skuId, success: false, error: 'Dữ liệu dòng không hợp lệ (đã kiểm tra lại server-side)' };
+      // price/frDate/toDate (12/2026, "📥 Xuất File Lỗi") vẫn giữ nguyên giá trị THÔ đã nhận (dù không hợp
+      // lệ) — để file xuất lại đúng nguyên dữ liệu người dùng đã nhập, họ tự sửa đúng chỗ sai rồi up lại,
+      // không phải gõ tay lại từ đầu.
+      results[i] = { custId, skuId, price, frDate, toDate, success: false, error: 'Dữ liệu dòng không hợp lệ (đã kiểm tra lại server-side)' };
       return;
     }
     if (dupCountByKey.get(`${custId}|${skuId}`) > 1) {
-      results[i] = { custId, skuId, success: false, error: 'Trùng Mã Khách B2B + Mã sản phẩm với 1 dòng khác trong cùng lượt ghi — sửa lại file/dữ liệu và thử lại' };
+      results[i] = { custId, skuId, price, frDate, toDate, success: false, error: 'Trùng Mã Khách B2B + Mã sản phẩm với 1 dòng khác trong cùng lượt ghi — sửa lại file/dữ liệu và thử lại' };
       return;
     }
     if (schedule && frDate > today) {
@@ -1088,7 +1100,7 @@ router.post('/apply', uploadRateLimiter, async (req, res) => {
         });
         results[i] = { custId, skuId, success: true, entryId, scheduled: true };
       } catch (err) {
-        results[i] = { custId, skuId, success: false, error: err.message || 'Lỗi không xác định' };
+        results[i] = { custId, skuId, price, frDate, toDate, success: false, error: err.message || 'Lỗi không xác định' };
       }
       return;
     }
@@ -1152,7 +1164,7 @@ router.post('/apply', uploadRateLimiter, async (req, res) => {
       });
       results[i] = { custId, skuId, success: true, entryId, overwritten, price, frDate, toDate, storeResults, storeFanOutError };
     } catch (err) {
-      results[i] = { custId, skuId, success: false, error: err instanceof DsmartConfigError ? err.message : (err.message || 'Lỗi không xác định') };
+      results[i] = { custId, skuId, price, frDate, toDate, success: false, error: err instanceof DsmartConfigError ? err.message : (err.message || 'Lỗi không xác định') };
       // Lỗi kết nối/cấu hình (DsmartConfigError) sẽ LẶP LẠI y hệt cho mọi dòng còn lại — dừng sớm thay vì
       // thử tiếp hàng loạt lần vô ích (và tránh spam lỗi kết nối hàng chục/trăm lần trong 1 lượt). Chạy
       // đồng thời (APPLY_ROW_CONCURRENCY) nên không "break" ngay được như vòng lặp tuần tự cũ — chỉ đánh
@@ -1166,7 +1178,10 @@ router.post('/apply', uploadRateLimiter, async (req, res) => {
   for (let start = 0; start < rows.length; start += APPLY_ROW_CONCURRENCY) {
     if (configErrorHit) {
       for (let i = start; i < rows.length; i++) {
-        results[i] = { custId: rows[i].custId, skuId: rows[i].skuId, success: false, error: 'Bỏ qua do lỗi kết nối DSmart ở dòng trước' };
+        results[i] = {
+          custId: rows[i].custId, skuId: rows[i].skuId, price: rows[i].price, frDate: rows[i].frDate, toDate: rows[i].toDate,
+          success: false, error: 'Bỏ qua do lỗi kết nối DSmart ở dòng trước'
+        };
       }
       break;
     }
@@ -1176,6 +1191,17 @@ router.post('/apply', uploadRateLimiter, async (req, res) => {
   const successCount = results.filter(r => r.success).length;
   const overwriteCount = results.filter(r => r.success && r.overwritten).length;
   const scheduledCount = results.filter(r => r.success && r.scheduled).length;
+
+  // failedRowDetails (12/2026, theo yêu cầu người dùng — "📥 Xuất File Lỗi": "lỗi dòng nào, lỗi mã hàng
+  // nào... đẩy ra 1 file để người dùng up lại ĐÚNG siêu thị/mã hàng lỗi thôi") — MỌI dòng KHÔNG thành công
+  // (validate sai, trùng cặp trong file, lỗi khi ghi, hoặc bị "Bỏ qua" do lỗi kết nối ở dòng trước — xem
+  // processOneRow()/configErrorHit ở trên) đều giữ đủ custId/skuId/price/frDate/toDate ĐÚNG khuôn file
+  // nhập gốc (EXPECTED_HEADERS, lib/dsmartWholesalePriceFileParser.js) để export thành file re-upload
+  // được NGAY — xem recordDsmartPriceApplyLog()/renderDsmartPriceReportLogs()
+  // (module-itsupport-dsmartprice-report.js).
+  const failedRowDetails = results.filter(r => !r.success).map(r => ({
+    custId: r.custId, skuId: r.skuId, price: r.price, frDate: r.frDate, toDate: r.toDate, error: r.error
+  }));
 
   // Hàng đợi tự động thử lại fan-out (12/2026) — LUÔN enqueue NGAY cho MỖI lượt (không gộp/trì hoãn theo
   // applyBatchId — khác hẳn log/email bên dưới): mục đích là phát hiện SỚM siêu thị nào fan-out lỗi để tự
@@ -1211,16 +1237,17 @@ router.post('/apply', uploadRateLimiter, async (req, res) => {
   tallyStoreSets(results, storeSeenIds, storeFailedIds);
   const finalizeApplyBatch = async () => {
     let logSuccessCount = successCount, logTotalRows = rows.length, logOverwriteCount = overwriteCount,
-      logScheduledCount = scheduledCount, notifyItems = appliedItems,
+      logScheduledCount = scheduledCount, notifyItems = appliedItems, logFailedRows = failedRowDetails,
       logStoreTotalCount = storeSeenIds.size, logStoreDoneCount = storeSeenIds.size - storeFailedIds.size;
     if (applyBatchId) {
       const acc = touchApplyBatchAccumulator(applyBatchId);
       acc.successCount += successCount; acc.totalRows += rows.length; acc.overwriteCount += overwriteCount;
       acc.scheduledCount += scheduledCount; acc.appliedItems.push(...appliedItems);
+      acc.failedRows.push(...failedRowDetails);
       for (const id of storeSeenIds) acc.storeSeenIds.add(id);
       for (const id of storeFailedIds) acc.storeFailedIds.add(id);
       logSuccessCount = acc.successCount; logTotalRows = acc.totalRows; logOverwriteCount = acc.overwriteCount;
-      logScheduledCount = acc.scheduledCount; notifyItems = acc.appliedItems;
+      logScheduledCount = acc.scheduledCount; notifyItems = acc.appliedItems; logFailedRows = acc.failedRows;
       logStoreTotalCount = acc.storeSeenIds.size; logStoreDoneCount = acc.storeSeenIds.size - acc.storeFailedIds.size;
     }
     if (isFinalBatch) {
@@ -1228,7 +1255,7 @@ router.post('/apply', uploadRateLimiter, async (req, res) => {
       recordDsmartPriceApplyLog(req, {
         successCount: logSuccessCount, totalRows: logTotalRows, overwriteCount: logOverwriteCount,
         scheduledCount: logScheduledCount, sourceFileName, sourceAction, interrupted: false, applyBatchId,
-        storeTotalCount: logStoreTotalCount, storeDoneCount: logStoreDoneCount
+        storeTotalCount: logStoreTotalCount, storeDoneCount: logStoreDoneCount, failedRows: logFailedRows
       });
       // KHÔNG await notify (không chặn response trả về người dùng bằng thời gian gửi SMTP thật) — lỗi
       // gửi mail tự log cảnh báo bên trong, không ảnh hưởng gì tới việc Áp Giá đã ghi CSPRICE thành công.
