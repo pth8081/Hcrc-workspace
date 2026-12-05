@@ -540,6 +540,42 @@ async function main() {
     check('EXTERNAL_API: checkDealerAndSkuDef() gọi ĐÚNG validateCustAndSkuViaApi() (API đối tác), KHÔNG qua SQL', validateCalls.length === 1, validateCalls);
     check('EXTERNAL_API: checkDealerAndSkuDef() trả đúng validCustIds (CAPI1 hợp lệ, CAPI-KHONG-TON-TAI không)', previewCheck.validCustIds.has('CAPI1') && !previewCheck.validCustIds.has('CAPI-KHONG-TON-TAI'), [...previewCheck.validCustIds]);
 
+    // ===== preValidateCustIdsForExternalApi() (12/2026, LỖI THẬT PRODUCTION TÁI DIỄN — "Unexpected token
+    // '<'... is not valid JSON (đã ghi xong 0/906 dòng trước đó, dừng ở lượt 1/19)" ở chế độ "🌐 Theo API":
+    // insertWholesalePrice() TRƯỚC ĐÂY gọi validateCustAndSkuViaApi() RIÊNG cho TỪNG dòng (2 lượt gọi API
+    // đối tác/dòng khi Thêm Giá Mới hàng loạt — validate + apply) — gộp 1 lượt DUY NHẤT cho CẢ danh sách
+    // Mã Khách B2B PHÂN BIỆT của 1 lượt gọi /apply, insertWholesalePrice() TÁI DÙNG kết quả đó thay vì gọi
+    // lại riêng, giảm gần MỘT NỬA tổng số lượt gọi đối tác. =====
+    {
+      validateCalls = [];
+      const preValidated = await dsmartSqlClient.preValidateCustIdsForExternalApi(['CAPI1', 'CAPI1', 'CAPI2', 'CAPI-KHONG-TON-TAI', '  ', '']);
+      check('preValidateCustIdsForExternalApi(): gọi validateCustAndSkuViaApi() ĐÚNG 1 LẦN cho CẢ danh sách (dedup trùng lặp, bỏ chuỗi rỗng/khoảng trắng)', validateCalls.length === 1 && [...validateCalls[0].custIds].sort().join(',') === 'CAPI-KHONG-TON-TAI,CAPI1,CAPI2', validateCalls);
+      check('preValidateCustIdsForExternalApi(): trả đúng Set validCustIds (CAPI1/CAPI2 hợp lệ, CAPI-KHONG-TON-TAI không)', preValidated instanceof Set && preValidated.has('CAPI1') && preValidated.has('CAPI2') && !preValidated.has('CAPI-KHONG-TON-TAI'), [...preValidated]);
+
+      // insertWholesalePrice() nhận preValidatedCustIds (tham số thứ 3) -> KHÔNG gọi lại validateCustAndSkuViaApi()
+      // riêng cho dòng này nữa (dùng ĐÚNG kết quả đã gộp).
+      applyCalls = []; validateCalls = [];
+      await dsmartSqlClient.insertWholesalePrice({ custId: 'CAPI1', skuId: 'SAPI-PV1', price: 100, frDate: '2026-01-01', toDate: '2026-12-31' }, null, preValidated);
+      check('insertWholesalePrice(): CÓ truyền preValidatedCustIds (Set) -> KHÔNG gọi lại validateCustAndSkuViaApi() riêng, dùng lại kết quả đã gộp', validateCalls.length === 0, validateCalls);
+      check('insertWholesalePrice(): vẫn gọi applyPriceViaApi() bình thường sau khi dùng preValidatedCustIds', applyCalls.length === 1 && applyCalls[0].custId === 'CAPI1', applyCalls);
+
+      // Mã Khách B2B KHÔNG có trong Set đã gộp -> vẫn CHẶN ĐÚNG, không vì dùng preValidatedCustIds mà lách
+      // được kiểm tra "chặn giá cho khách bị khoá".
+      applyCalls = [];
+      let threwPv = null;
+      try {
+        await dsmartSqlClient.insertWholesalePrice({ custId: 'CAPI-KHONG-TON-TAI', skuId: 'SAPI-PV2', price: 100, frDate: '2026-01-01', toDate: '2026-12-31' }, null, preValidated);
+      } catch (err) { threwPv = err; }
+      check('insertWholesalePrice(): preValidatedCustIds KHÔNG chứa Mã Khách B2B này -> vẫn NÉM LỖI đúng (không lách được kiểm tra)', threwPv && /DEALER/.test(threwPv.message), threwPv);
+      check('insertWholesalePrice(): Mã Khách B2B sai (dùng preValidatedCustIds) -> KHÔNG gọi applyPriceViaApi()', applyCalls.length === 0, applyCalls);
+
+      // KHÔNG truyền preValidatedCustIds (undefined — caller cũ/job khác chưa cập nhật) -> insertWholesalePrice()
+      // TỰ validate lại riêng cho ĐÚNG dòng này, GIỮ NGUYÊN hành vi gốc (backward-compat).
+      applyCalls = []; validateCalls = [];
+      await dsmartSqlClient.insertWholesalePrice({ custId: 'CAPI2', skuId: 'SAPI-PV3', price: 100, frDate: '2026-01-01', toDate: '2026-12-31' }, null);
+      check('insertWholesalePrice(): KHÔNG truyền preValidatedCustIds -> TỰ validate lại riêng cho dòng này (backward-compat, hành vi gốc không đổi)', validateCalls.length === 1 && validateCalls[0].custIds.join(',') === 'CAPI2', validateCalls);
+    }
+
     // ===== mapApiStoreResults() (12/2026, đối tác đã cập nhật trả `results[]`) — đổi mảng THÔ đối tác trả
     // về sang ĐÚNG khuôn storeResults{storeId,storeCode,storeName,ok,error?} dùng chung toàn hệ thống, bỏ
     // hẳn phần tử "HO", khớp theo storeCode với danh mục ĐÃ khai báo (FAKE_STORES ST05/ST07/ST09),

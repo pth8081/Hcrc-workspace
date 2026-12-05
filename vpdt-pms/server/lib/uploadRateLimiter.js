@@ -47,7 +47,12 @@ const rateLimit = require('express-rate-limit');
 // applyDsmartPriceUpload()/module-itsupport-dsmartprice.js). Tính lại theo ĐÚNG batch size hiện tại
 // (2000/50=40 lượt thật cần skip, x2 dự phòng như công thức gốc) — NẾU `DSMART_PRICE_APPLY_BATCH_SIZE`
 // đổi tiếp sau này, PHẢI rà lại đúng hằng số này (bài học đã lặp lại 1 lần).
-const MAX_SKIPS_PER_BATCH_ID = 80;
+//
+// LỖI ĐÃ VÁ LẦN 2 (12/2026, TÁI DIỄN ĐÚNG như cảnh báo ở trên — `DSMART_PRICE_APPLY_BATCH_SIZE` giảm tiếp
+// từ 50 xuống 15 dòng/lượt để vá lỗi Nginx timeout ở chế độ "🌐 Theo API", xem lib/dsmartSqlClient.js) —
+// RÀ LẠI ĐÚNG như đã nhắc: file 2000 dòng giờ cần ceil(2000/15)=134 lượt gọi (133 lượt cần skip, +1 lượt
+// flush dự phòng = 134), x2 dự phòng như công thức gốc = 268.
+const MAX_SKIPS_PER_BATCH_ID = 268;
 const recentApplyBatchIds = new Map(); // applyBatchId -> { firstSeenAt, skipCount }
 const APPLY_BATCH_ID_DEDUPE_TTL_MS = 10 * 60 * 1000; // khớp đúng windowMs bên dưới
 function cleanupStaleApplyBatchIds() {

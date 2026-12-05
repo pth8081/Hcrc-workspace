@@ -17,6 +17,9 @@
 // giảm xuống 50 dòng/lượt (module-itsupport-dsmartprice.js), 1 file 2000 dòng cần tới 40 lượt gọi, vượt xa
 // 20 — nâng lên 80 (giữ đúng tỷ lệ "x2 dự phòng" như công thức gốc, tính theo batch size HIỆN TẠI).
 //
+// LỖI ĐÃ VÁ LẦN 2 (12/2026, TÁI DIỄN — batch size giảm tiếp 50->15 để vá lỗi Nginx timeout ở chế độ
+// "🌐 Theo API") — nâng tiếp lên 268 (2000/15=134 lượt, x2 dự phòng), khớp đúng MAX_SKIPS_PER_BATCH_ID mới.
+//
 // Dùng THẲNG lib/uploadRateLimiter.js thật (không stub) — spin 1 Express app tối giản, gọi /test nhiều
 // lần qua http.createServer để chạm ĐÚNG giới hạn 30/10 phút thật (chạy 1 lần, process riêng, state
 // không ảnh hưởng gì tới các file test khác vì mỗi `node` process có module cache riêng).
@@ -26,7 +29,7 @@
 const express = require('express');
 const uploadRateLimiter = require('../lib/uploadRateLimiter');
 
-const MAX_SKIPS = 80; // PHẢI khớp đúng MAX_SKIPS_PER_BATCH_ID ở lib/uploadRateLimiter.js
+const MAX_SKIPS = 268; // PHẢI khớp đúng MAX_SKIPS_PER_BATCH_ID ở lib/uploadRateLimiter.js
 const LIMIT = 30; // PHẢI khớp đúng `limit` ở lib/uploadRateLimiter.js
 
 let pass = 0, fail = 0;
