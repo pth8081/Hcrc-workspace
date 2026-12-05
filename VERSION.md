@@ -6,9 +6,8 @@
 
 ## v32.5 (2026-12): LỖI THẬT PRODUCTION TÁI DIỄN đã vá — Nginx timeout "Unexpected token '<'" khi "Thêm Giá Mới" hàng loạt ở chế độ "🌐 Theo API"
 
-**CHƯA MERGE VÀO MAIN — đang chờ xác nhận thêm từ người dùng.** Người dùng
-gửi ảnh báo lỗi "Unexpected token '<'... is not valid JSON (đã ghi xong
-0/906 dòng trước đó, dừng ở lượt 1/19)" — đúng khuôn lỗi timeout đã từng
+Người dùng gửi ảnh báo lỗi "Unexpected token '<'... is not valid JSON (đã
+ghi xong 0/906 dòng trước đó, dừng ở lượt 1/19)" — đúng khuôn lỗi timeout đã từng
 xảy ra 5-6 bản trước (v32.1.x/mục "6ae"), nhưng lần này ở chế độ "🌐 Theo
 API" (`EXTERNAL_API`), chế độ không được cơ chế hãm tốc độ cũ (chỉ áp
 dụng cho `DIRECT_DB`) bảo vệ.
