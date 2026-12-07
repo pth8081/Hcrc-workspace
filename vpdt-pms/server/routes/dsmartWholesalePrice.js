@@ -977,12 +977,20 @@ function todayDateOnlyIso(d = new Date()) {
 // nhau (khoá theo `dsmartWholesalePrice:${custId}:${skuId}` — khác cặp thì không hề tranh chấp khoá, và
 // dupCountByKey ở trên đã CHẶN CỨNG 2 dòng cùng cặp trong 1 lượt /apply). Chạy ĐỒNG THỜI tối đa N dòng
 // giảm thời gian theo đúng N lần mà KHÔNG tăng tổng số lượt gọi đối tác (vẫn đúng số lượt, chỉ đổi cách
-// sắp xếp thời gian gọi) — 5 là mức vừa phải, không quá cao để tránh đối tác tự giới hạn tốc độ (429, đã
-// có cơ chế tự thử lại ở callExternalApi()/lib/dsmartPriceExternalApiClient.js) hay làm cạn pool kết nối
-// SQL riêng (db.js, DB_POOL_MAX mặc định 20, dư chỗ cho 5 lệnh withAppLock() đồng thời). createForCollection()
-// cho bảng riêng (DEDICATED_TABLES) tự có cơ chế thử lại khi đụng Id (insertDedicatedRecord(), lib/recordStore.js)
-// nên tăng khả năng 2 dòng SINH Id GẦN NHAU cùng lúc không gây lỗi.
-const APPLY_ROW_CONCURRENCY = 5;
+// sắp xếp thời gian gọi).
+//
+// TĂNG 5 -> 20 (12/2026, báo cáo thật người dùng — chế độ DIRECT_DB, 800+ dòng × 34 siêu thị mất 40
+// phút, 18 dòng lỗi): ở mức 5, 800 dòng cần 160 lượt đồng thời tuần tự — mỗi lượt vẫn phải đợi ĐỦ cả 5
+// dòng (mỗi dòng lại đợi xong cả 34 siêu thị) mới qua lượt kế, cộng dồn thành thời gian rất lớn. Mỗi
+// siêu thị có pool kết nối RIÊNG, ĐỘC LẬP hoàn toàn với siêu thị khác (xem getStorePool(),
+// lib/dsmartSqlClient.js) nên tăng số dòng xử lý đồng thời KHÔNG dồn tải chéo giữa các siêu thị — chỉ
+// cần tăng ĐỒNG THỜI cả `pool.max` mỗi siêu thị (3 -> 8, xem chú thích tại getStorePool()) để không dồn
+// toa hàng ngay trong pool của TỪNG siêu thị. Người dùng xác nhận áp dụng mức 20 cho CẢ 2 chế độ (DIRECT_DB
+// lẫn "🌐 Theo API") — ở "🌐 Theo API", callExternalApi() (lib/dsmartPriceExternalApiClient.js) đã có cơ
+// chế tự thử lại khi đối tác trả 429 (tôn trọng header `Retry-After`), nên tăng nguy cơ gặp 429 ở mức
+// đồng thời cao hơn vẫn được xử lý an toàn (chỉ chậm thêm ở đúng những dòng bị 429, không lỗi hẳn). Vẫn
+// giữ cùng 1 hằng số cho cả 2 chế độ (không tách riêng) theo đúng yêu cầu người dùng.
+const APPLY_ROW_CONCURRENCY = 20;
 
 router.post('/apply', uploadRateLimiter, async (req, res) => {
   const rows = Array.isArray(req.body?.rows) ? req.body.rows : [];
