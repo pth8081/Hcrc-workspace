@@ -493,6 +493,24 @@ function dsmartPriceFmtDateTime(iso) {
   return `${hh}:${mm} ${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`;
 }
 
+// dsmartPriceTargetStoreLabel(targetStoreIds) (12/2026, báo cáo thật người dùng — "Có cả siêu thị nhưng
+// bạn không ghi được siêu thị nào thành công và siêu thị nào thất bại, chỉ ghi mã"): alert lỗi/thành công
+// của "1. Thêm Giá Mới" TRƯỚC ĐÂY chỉ liệt kê custId/skuId, không hề nêu ĐANG áp dụng cho siêu thị nào —
+// dễ hiểu nhầm nhất đúng lúc lỗi xảy ra Ở TẦNG HO (TRƯỚC khi kịp chạm tới bước ghi từng siêu thị, xem
+// insertWholesalePrice()/lib/dsmartSqlClient.js — những dòng này chưa từng có storeResults để báo "siêu
+// thị nào thành công/thất bại" vì chưa bao giờ thử tới bước đó). Hàm này đổi targetStoreIds (null = "Tất
+// Cả", mảng = đã chọn riêng, rỗng = không siêu thị nào) sang nhãn đọc được từ _dsmartPriceStoreOptions
+// (đã nạp sẵn cho ô chọn siêu thị) — gắn vào ĐẦU alert để luôn rõ phạm vi đang áp dụng, bất kể lỗi xảy ra
+// ở tầng HO (không có storeResults) hay ở tầng từng siêu thị (CÓ storeResults, xem
+// dsmartPriceAggregateStoreSummary() ngay dưới — đã báo đúng "siêu thị nào thành công/thất bại" từ trước,
+// chỉ là không hiện ra được cho những dòng CHƯA từng chạm tới bước đó).
+function dsmartPriceTargetStoreLabel(targetStoreIds) {
+  if (!Array.isArray(targetStoreIds)) return 'Tất Cả siêu thị đang bật';
+  if (!targetStoreIds.length) return 'KHÔNG siêu thị nào (chỉ ghi ở DSmart16 Trung Tâm)';
+  const byId = new Map(_dsmartPriceStoreOptions.map(s => [s.id, s]));
+  return targetStoreIds.map(id => { const s = byId.get(id); return s ? `${s.storeCode} - ${s.storeName}` : `#${id}`; }).join(', ');
+}
+
 // dsmartPriceStoreResultsSummary()/dsmartPriceAggregateStoreSummary() (12/2026, FAN-OUT) — tóm tắt kết
 // quả đồng bộ xuống TỪNG siêu thị để nối thêm vào alert sau Thêm/Sửa/Xoá giá — xem fanOutToStores()/
 // lib/dsmartSqlClient.js. storeResults rỗng (không phải undefined) nghĩa là ĐÃ fan-out nhưng chưa cấu
@@ -652,14 +670,15 @@ async function applyDsmartPriceUpload() {
     const overwriteNote = overwrittenCount ? ` (trong đó ${overwrittenCount} dòng GHI ĐÈ giá đã có)` : '';
     const scheduledNote = scheduledCountTotal ? ` (trong đó ${scheduledCountTotal} dòng ĐÃ LÊN LỊCH, chưa áp dụng ngay — xem mục "2b. Giá Đã Lên Lịch")` : '';
     const storeNote = dsmartPriceAggregateStoreSummary(allResults);
+    const targetStoreNote = `\n🏬 Áp dụng cho: ${dsmartPriceTargetStoreLabel(targetStoreIds)}`;
     if (failCountTotal) {
       const failedRows = allResults.filter(r => !r.success);
       const errLines = failedRows.slice(0, 5).map(r => `• ${r.custId}/${r.skuId}: ${r.error}`).join('\n');
       const moreNote = failedRows.length > 5 ? `\n... và ${failedRows.length - 5} dòng lỗi khác (xem console để biết đầy đủ)` : '';
-      alert(`✅ Đã thêm ${successCountTotal}/${validRows.length} dòng thành công${overwriteNote}${scheduledNote}, ${failCountTotal} dòng lỗi:\n${errLines}${moreNote}${storeNote}`);
+      alert(`✅ Đã thêm ${successCountTotal}/${validRows.length} dòng thành công${overwriteNote}${scheduledNote}, ${failCountTotal} dòng lỗi:${targetStoreNote}\n${errLines}${moreNote}${storeNote}`);
       console.error('Dòng lỗi khi thêm giá DSmart:', failedRows);
     } else {
-      alert(`✅ Đã thêm ${successCountTotal}/${validRows.length} dòng thành công${overwriteNote}${scheduledNote}${storeNote}`);
+      alert(`✅ Đã thêm ${successCountTotal}/${validRows.length} dòng thành công${overwriteNote}${scheduledNote}${targetStoreNote}${storeNote}`);
     }
     _dsmartPriceUploadRows = null;
     document.getElementById('dsmartPriceUploadPreviewWrap').classList.add('hidden');

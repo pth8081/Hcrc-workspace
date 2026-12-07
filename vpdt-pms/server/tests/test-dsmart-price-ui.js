@@ -461,6 +461,13 @@ async function main() {
     applyAlert.includes('Khách hàng không tồn tại trong CSPRICE') && applyAlert.includes('240000000009'), applyAlert);
   check('Alert vẫn báo đúng số dòng thành công/lỗi (0/1 thành công, 1 lỗi)',
     applyAlert.includes('0/1') && applyAlert.includes('1 dòng lỗi'), applyAlert);
+  // dsmartPriceTargetStoreLabel() (12/2026, báo cáo thật người dùng — "Có cả siêu thị nhưng bạn không ghi
+  // được siêu thị nào thành công và siêu thị nào thất bại, chỉ ghi mã"): lỗi THẬT xảy ra ở đúng kịch bản
+  // này là lỗi ở TẦNG HO (trước khi kịp chạm siêu thị nào — không có storeResults để báo "siêu thị nào
+  // thành công/thất bại"), nên alert PHẢI nêu rõ phạm vi ĐANG áp dụng cho siêu thị nào (ở đây không mock
+  // store-connections/options -> _dsmartPriceStoreOptions rỗng -> targetStoreIds=null -> "Tất Cả").
+  check('LỖI THẬT đã vá (bạn báo "không ghi được siêu thị nào"): alert PHẢI nêu rõ phạm vi đang áp dụng cho siêu thị nào, không chỉ custId/skuId',
+    applyAlert.includes('🏬 Áp dụng cho: Tất Cả siêu thị đang bật'), applyAlert);
 
   // ===== LẦN 5 (12/2026, audit chéo yêu cầu thao tác THẬT qua cảnh báo ghi đè mới, không chỉ test
   // logic/route) — bật cờ giả lập /preview trả hasOverlap=true + /apply trả overwritten=true, chọn file
