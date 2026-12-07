@@ -813,6 +813,63 @@ async function main() {
     `modeAfterReset=${v11.modeAfterReset} groupsAfterReset=${v11.groupsAfterReset} groupsWrapHidden=${v11.groupsWrapHiddenAfterReset}`
   );
 
+  // ===================== V12 — bug thật (12/2026, "Biển tên cài mặt cười" mất giá sau sửa kỳ + thêm
+  // mặt hàng mới): file catalog còn mặt hàng không đọc được giá (price null) phải (1) hiện cảnh báo rõ
+  // ở DOM NGAY khi xem trước, và (2) saveVppPeriod() phải hỏi xác nhận (confirm) trước khi lưu — Hủy thì
+  // CHẶN lưu hẳn, không tạo kỳ mới; xác nhận thì vẫn lưu (admin đã biết và chủ động chấp nhận rủi ro). =====
+  await loginAs(page, managerUser);
+  const v12 = await page.evaluate(async () => {
+    switchTab('vpp'); setVppSubTab('PERIODS');
+    resetVppNewPeriodForm();
+    document.getElementById('vppNewPeriodName').value = 'Đăng ký VPP — kiểm tra cảnh báo thiếu giá';
+    document.getElementById('vppNewPeriodStart').value = new Date().toISOString().slice(0, 10);
+    const itemsWithMissingPrice = [
+      { code: 'VPP001', name: 'Bút bi Thiên Long', origin: 'Việt Nam', unit: 'Cây', spec: 'Mực xanh', price: 5000 },
+      { code: '3002272047', name: 'Biển tên cài mặt cười', origin: '', unit: 'Cái', spec: '', price: null }
+    ];
+    vppPendingCatalog = { items: itemsWithMissingPrice, fileUrl: '/uploads/vpp/catalog-missing-price.xlsx', fileName: 'catalog-missing-price.xlsx' };
+    renderVppCatalogMissingPriceWarning(itemsWithMissingPrice);
+    const warnEl = document.getElementById('vppCatalogMissingPriceWarning');
+    const warningShown = !warnEl.classList.contains('hidden');
+    const warningText = warnEl.innerText;
+
+    // Nhánh HỦY xác nhận -> PHẢI chặn lưu hẳn, không gọi API tạo kỳ, không thêm vào DB.vppPeriods.
+    const countBefore = DB.vppPeriods.length;
+    const confirmCalls = [];
+    window.confirm = (msg) => { confirmCalls.push(msg); return false; };
+    await saveVppPeriod();
+    const countAfterCancel = DB.vppPeriods.length;
+
+    // Nhánh XÁC NHẬN tiếp tục -> vẫn lưu được, mặt hàng thiếu giá lưu với price null (không tự chế giá giả).
+    window.confirm = (msg) => { confirmCalls.push(msg); return true; };
+    await saveVppPeriod();
+    const countAfterConfirm = DB.vppPeriods.length;
+    const saved = DB.vppPeriods[0];
+
+    return { warningShown, warningText, countBefore, countAfterCancel, countAfterConfirm, confirmCallCount: confirmCalls.length, confirmMsg: confirmCalls[0] || '', saved };
+  });
+
+  record(
+    'VPP-missing-price: xem trước danh mục hiện cảnh báo RÕ liệt kê đúng mặt hàng không đọc được giá',
+    v12.warningShown && v12.warningText.includes('Biển tên cài mặt cười') && v12.warningText.includes('1 mặt hàng'),
+    `warningShown=${v12.warningShown} warningText=${v12.warningText}`
+  );
+  record(
+    'VPP-missing-price: saveVppPeriod() PHẢI hỏi xác nhận (confirm) khi còn mặt hàng thiếu giá',
+    v12.confirmCallCount === 2 && v12.confirmMsg.includes('Biển tên cài mặt cười') && v12.confirmMsg.includes('1 mặt hàng'),
+    `confirmCallCount=${v12.confirmCallCount} confirmMsg=${v12.confirmMsg}`
+  );
+  record(
+    'VPP-missing-price: Hủy xác nhận -> CHẶN lưu hẳn, không tạo kỳ mới nào',
+    v12.countAfterCancel === v12.countBefore,
+    `countBefore=${v12.countBefore} countAfterCancel=${v12.countAfterCancel}`
+  );
+  record(
+    'VPP-missing-price: Xác nhận tiếp tục -> vẫn lưu được, mặt hàng thiếu giá giữ price=null (không tự chế giá giả)',
+    v12.countAfterConfirm === v12.countBefore + 1 && v12.saved.catalogItems.find(it => it.name === 'Biển tên cài mặt cười').price === null,
+    `countAfterConfirm=${v12.countAfterConfirm} saved=${JSON.stringify(v12.saved && v12.saved.catalogItems)}`
+  );
+
   await browser.close();
   server.close();
 

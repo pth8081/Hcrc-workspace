@@ -1209,10 +1209,32 @@ async function onVppCatalogFileChange(event) {
       <td class="border p-1 text-gray-500">${escapeHtml(it.note || '')}</td>
     </tr>`).join('');
     document.getElementById('vppCatalogPreviewWrap').classList.remove('hidden');
+    renderVppCatalogMissingPriceWarning(data.items);
   } catch (err) {
     statusEl.innerText = `⛔ ${err.message}`;
     clearSingleFileInput('vppCatalogFileInput', 'vppCatalogFileChip'); // dọn luôn chip — tệp vừa chọn bị xoá value, chip cũ hiện sai nếu không xoá theo (khớp lý do clearSingleFileInput() cần gọi tường minh, xem core.js).
   }
+}
+
+// renderVppCatalogMissingPriceWarning() (12/2026, theo bug thật "Biển tên cài mặt cười" mất giá sau khi
+// sửa kỳ + thêm mặt hàng mới — xem chú thích BUG THẬT ở detectColumnMap(), lib/vppCatalog.js): hiện
+// CẢNH BÁO RÕ liệt kê từng mặt hàng đọc được từ file nhưng KHÔNG có giá (price null/undefined), để admin
+// phát hiện NGAY lúc xem trước — không chỉ lộ ra thầm lặng ở cột "Đơn giá" trống trong bảng xem trước
+// (dễ bị lướt qua, đặc biệt file nhiều mặt hàng). saveVppPeriod() gọi lại đúng logic này (tính lại từ
+// vppPendingCatalog.items) để CHẶN lưu bằng 1 hộp thoại xác nhận nếu còn mặt hàng thiếu giá, không chỉ
+// hiện cảnh báo suông rồi admin có thể bỏ qua không để ý.
+function vppCatalogMissingPriceItems(items) {
+  return (items || []).filter(it => it.price === null || it.price === undefined);
+}
+function renderVppCatalogMissingPriceWarning(items) {
+  const warnEl = document.getElementById('vppCatalogMissingPriceWarning');
+  if (!warnEl) return;
+  const missing = vppCatalogMissingPriceItems(items);
+  if (!missing.length) { warnEl.classList.add('hidden'); warnEl.innerText = ''; return; }
+  const names = missing.slice(0, 8).map(it => it.name).join(', ');
+  const more = missing.length > 8 ? ` và ${missing.length - 8} mặt hàng khác` : '';
+  warnEl.innerText = `⛔ ${missing.length} mặt hàng KHÔNG đọc được giá (để trống): ${names}${more}. Kiểm tra lại cột "Đơn Giá" trong file (có thể để trống nhầm, hoặc file có cột đặt tên gây nhầm lẫn) — nên tải "File Mẫu" ở trên và điền đúng theo mẫu.`;
+  warnEl.classList.remove('hidden');
 }
 
 // saveVppPeriod() (12/2026, trước đây tên createVppPeriod() — đổi tên + rẽ nhánh theo vppEditingPeriodId
@@ -1230,6 +1252,17 @@ async function saveVppPeriod() {
   if (!name) return alert('Vui lòng nhập tên kỳ đăng ký!');
   if (!isEditing && !vppPendingCatalog) return alert('Vui lòng tải lên file danh mục mặt hàng!');
   if (startDate && endDate && endDate < startDate) return alert('Ngày kết thúc phải sau ngày bắt đầu!');
+  // CHẶN lưu nếu file vừa tải lên còn mặt hàng thiếu giá — không chỉ hiện cảnh báo suông, admin PHẢI bấm
+  // xác nhận đã biết mới lưu tiếp được (xem renderVppCatalogMissingPriceWarning() ngay trên).
+  if (vppPendingCatalog) {
+    const missing = vppCatalogMissingPriceItems(vppPendingCatalog.items);
+    if (missing.length) {
+      const names = missing.slice(0, 10).map(it => it.name).join('\n- ');
+      const more = missing.length > 10 ? `\n... và ${missing.length - 10} mặt hàng khác` : '';
+      const ok = confirm(`⛔ Có ${missing.length} mặt hàng KHÔNG đọc được giá từ file vừa tải lên:\n- ${names}${more}\n\nNhững mặt hàng này sẽ lưu với giá TRỐNG. Bạn có chắc muốn tiếp tục? (Khuyến nghị: Hủy, kiểm tra lại file theo đúng "File Mẫu" rồi tải lên lại)`);
+      if (!ok) return;
+    }
+  }
 
   const budgetInput = document.getElementById('vppNewPeriodBudget');
   const perPersonBudget = budgetInput.value.trim() ? getMoneyValue(budgetInput) : null;

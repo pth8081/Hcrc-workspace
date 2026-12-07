@@ -1814,6 +1814,35 @@ môn hằng ngày mà là các yêu cầu hậu cần phát sinh không đều �
   CHƯA thêm cột này ở đợt sửa này (cột `note` trong file xuất đó đang mang
   nghĩa khác — "ý kiến phê duyệt gần nhất" — nên cần đặt tên cột riêng để
   tránh nhầm lẫn; sẽ bổ sung ở đợt sau nếu người dùng cần).
+  **LỖI ĐÃ VÁ (12/2026, người dùng báo cáo trên production kèm ảnh chụp:
+  "sửa kỳ rồi thêm mặt hàng mới, giá không hiện") — chọn nhầm cột giá khi file
+  có 2 cột liên quan đến giá.** 1 số file báo giá thật có CẢ cột **"ĐƠN GIÁ
+  CHƯA VAT"** (giá tham khảo trước thuế) VÀ cột **"Đơn giá"** (giá CHÍNH THỨC
+  DUY NHẤT hệ thống dùng — VPP không có khái niệm thuế/VAT riêng). Do cột
+  "ĐƠN GIÁ CHƯA VAT" đứng trước cột "Đơn giá" và cũng chứa cụm "đơn giá" trong
+  tên, bộ nhận diện cột (`detectColumnMap()`, `lib/vppCatalog.js`) trước đây
+  chọn NHẦM cột "chưa VAT" làm cột giá chính thức. Mặt hàng cũ thường được
+  điền sẵn cả 2 cột nên không lộ ra sai lệch; mặt hàng MỚI thêm chỉ điền cột
+  "Đơn giá" chính thức, để trống cột "chưa VAT" → đọc ra giá TRỐNG trên phần
+  mềm. Đã sửa: khớp CHÍNH XÁC tên cột "Đơn giá" LUÔN được ưu tiên hơn khớp
+  "chứa cụm từ", bất kể cột nào đứng trước — khớp "chứa cụm từ" giờ chỉ còn là
+  phương án dự phòng cho file CHỈ CÓ 1 cột giá kiểu "ĐƠN GIÁ CHƯA VAT" (không
+  có cột "Đơn giá" riêng), giữ tương thích các file cũ không gặp lỗi này.
+  **Phòng ngừa thêm (cùng đợt, phòng cả những kiểu file lạ chưa từng gặp)**:
+  - Nút **"⬇️ Tải Mẫu Excel"** đổi từ link chữ nhỏ sang nút nổi bật (nền màu),
+    kèm 1 dòng nhắc màu cam ngay dưới khuyên nên tải và điền đúng theo mẫu.
+  - Sau khi tải file lên, nếu còn mặt hàng đọc được từ file nhưng KHÔNG đọc
+    được giá (ô giá trống/lỗi công thức Excel như `#REF!`/sai cột...), bảng
+    "Xem trước danh mục" hiện NGAY 1 dòng cảnh báo màu đỏ liệt kê đúng tên
+    từng mặt hàng thiếu giá (không chỉ lộ thầm lặng ở cột "Đơn giá" trống,
+    dễ bị lướt qua nếu file nhiều mặt hàng).
+  - Bấm **"Tạo Kỳ Đăng Ký"/"💾 Lưu Thay Đổi"** khi còn mặt hàng thiếu giá PHẢI
+    qua 1 hộp thoại xác nhận liệt kê lại đúng những mặt hàng đó — bấm **Hủy**
+    thì CHẶN lưu hẳn (không tạo/sửa kỳ), bấm **OK** thì vẫn lưu (admin đã biết
+    rõ và chủ động chấp nhận lưu mặt hàng đó với giá trống, không tự chế giá
+    giả). Giữ nguyên khả năng tự nhận diện cột linh hoạt theo tiêu đề (không
+    bắt buộc cứng phải dùng đúng file mẫu) — tránh làm hỏng việc tải lên của
+    phòng ban nào đang dùng file với tiêu đề hơi khác nhưng vẫn đang đọc đúng.
   **"✏️ Sửa Kỳ" + "🔓 Mở Lại Kỳ" (từ 12/2026, theo yêu cầu người dùng kèm ảnh
   chụp màn "Các Kỳ Đăng Ký")** — người có quyền quản lý VPP (`vppManage` hoặc
   admin) giờ sửa/mở lại được 1 kỳ đã tạo, thay vì chỉ tạo mới/kết thúc/xóa như
