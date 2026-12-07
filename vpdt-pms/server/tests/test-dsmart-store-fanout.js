@@ -57,6 +57,15 @@ let forceOperationTimeoutFor = null;
 // requestTimeout, đúng kịch bản "siêu thị LUÔN chậm nhưng không đủ chậm để bị ném lỗi ETIMEOUT".
 let forceSlowOperationFor = null;
 const FORCE_SLOW_OPERATION_DELAY_MS = 8200; // > STORE_SLOW_THRESHOLD_MS (8000ms, lib/dsmartSqlClient.js)
+// forceTimeoutForCustId/forceDelayMsForCustId (12/2026, phát hiện qua review độc lập — RACE CONDITION ở
+// callHoOperation() khi NHIỀU dòng chạy ĐỒNG THỜI qua Promise.all, đúng khuôn APPLY_ROW_CONCURRENCY):
+// forceConnectFailFor/forceOperationTimeoutFor/forceSlowOperationFor ở trên đều khoá theo CHỮ KÝ POOL
+// (dbKey) — áp dụng ĐỒNG LOẠT cho MỌI dòng đang chạy tới pool đó, không mô phỏng được đúng kịch bản "2
+// dòng chạy song song, 1 dòng lỗi NHANH còn 1 dòng khác (khởi động TRƯỚC) chỉ thành công SAU đó" cần để
+// bắt race condition. 2 biến mới khoá theo CUST_ID (param thật của câu lệnh, đọc qua req.input()) để điều
+// khiển ĐỘC LẬP hành vi của TỪNG dòng trong CÙNG 1 Promise.all.
+let forceTimeoutForCustId = null; // custId sẽ ném ETIMEOUT (sau 20ms thật, đủ để dòng khác "khởi động trước" còn đang chạy)
+let forceDelayMsForCustId = null; // { custId, delayMs } — custId sẽ CHẬM thật (setTimeout) trước khi query thật chạy, vẫn thành công
 
 function dispatchQuery(db, rawText, params) {
   const t = rawText.replace(/\s+/g, ' ').trim();
@@ -169,6 +178,15 @@ class FakeRequest {
     if (forceSlowOperationFor != null && forceSlowOperationFor === this.key) {
       await new Promise((r) => setTimeout(r, FORCE_SLOW_OPERATION_DELAY_MS));
     }
+    if (forceTimeoutForCustId != null && this.params.custId === forceTimeoutForCustId) {
+      await new Promise((r) => setTimeout(r, 20));
+      const err = new Error('Timeout: Request failed to complete in 15000ms (giả lập treo thật, race condition test)');
+      err.code = 'ETIMEOUT';
+      throw err;
+    }
+    if (forceDelayMsForCustId != null && this.params.custId === forceDelayMsForCustId.custId) {
+      await new Promise((r) => setTimeout(r, forceDelayMsForCustId.delayMs));
+    }
     return dispatchQuery(this.db, text, this.params);
   }
 }
@@ -225,7 +243,7 @@ async function main() {
   hoDbForSeed.skuDef.set('SKU01', skuRow);
   // Seed DEALER ở HO (validateDealerExists() chỉ tra 1 lần tại Trung Tâm, xem dispatchQuery() ở trên) —
   // toàn bộ Mã Khách B2B dùng trong file test này (CUST01-CUST06) đều hợp lệ, không bị khoá.
-  for (const custId of ['CUST01', 'CUST02', 'CUST03', 'CUST04', 'CUST04B', 'CUST04C', 'CUST04D', 'CUST05', 'CUST06', 'CUST07', 'CUST08', 'CUST08B', 'CUST09', 'CUST10', 'CUST10B']) {
+  for (const custId of ['CUST01', 'CUST02', 'CUST03', 'CUST04', 'CUST04B', 'CUST04C', 'CUST04D', 'CUST05', 'CUST06', 'CUST07', 'CUST08', 'CUST08B', 'CUST09', 'CUST10', 'CUST10B', 'CUST11', 'CUST11B', 'CUST11C', 'CUST12', 'CUST12B', 'CUST13', 'CUST14', 'CUST14B', 'CUST15', 'CUST16', 'CUST17', 'CUST17B']) {
     hoDbForSeed.dealer.set(custId, { BLOCK_CODE: 0 });
   }
 
@@ -454,6 +472,136 @@ async function main() {
     const after = await storeConnStore.getRawById(st01.id);
     check('updateStore() để trống mật khẩu -> PasswordEnc GIỮ NGUYÊN', after.passwordEnc === before.passwordEnc);
     check('updateStore() vẫn đổi được StoreName dù không đổi mật khẩu', after.storeName === 'Siêu Thị 01 (đổi tên)');
+  }
+
+  // ===== callHoOperation() — cooldown cho pool HO DÙNG CHUNG (12/2026, nghiên cứu hiệu năng sau sự cố
+  // mục "6am"/"6an": người dùng báo cáo THẬT "chạy 6 dòng mà lỗi 4" NGAY CẢ SAU KHI đã revert
+  // APPLY_ROW_CONCURRENCY về 5) — cùng khuôn 3 scenario đã test ở fanOutToStores() trên (mất kết nối,
+  // ETIMEOUT, chậm bất thường nhưng vẫn thành công), áp dụng cho pool HO thay vì pool từng siêu thị. =====
+  const hoDbKey = dbKey({ server: 'ho-dsmart16', port: 1433, database: 'DSMART16', user: 'b2b_price' });
+
+  // ----- HO mất kết nối -> cooldown NGAY, dòng kế tiếp CÙNG lượt bỏ qua nhanh (không thử connect() lại) -----
+  forceConnectFailFor = hoDbKey;
+  // Đổi mật khẩu HO để buộc getDsmartPool() mở pool MỚI (đúng khuôn đã dùng cho ST01 ở trên) — nếu không,
+  // pool HO đã cache từ các lần gọi trước sẽ không gọi lại connect().
+  await dsmartPriceConfigStore.saveConfig({
+    host: 'ho-dsmart16', port: 1433, database: 'DSMART16', user: 'b2b_price', password: 'ho-pass-doi-de-buoc-mo-pool-moi',
+    autoDeleteEnabled: false, autoDeleteHour: 23, autoDeleteMinute: 0
+  }, 'tester');
+  {
+    let threw = false, err1;
+    try { await dsmartSqlClient.insertWholesalePrice({ custId: 'CUST11', skuId: 'SKU01', price: 11000, frDate: '2026-11-01', toDate: '2026-12-31' }); }
+    catch (err) { threw = true; err1 = err; }
+    check('HO mất kết nối -> insertWholesalePrice() ném lỗi rõ ràng (toàn bộ dòng, không ghi được gì)', threw && /Không kết nối được/i.test(err1.message || ''), err1 && err1.message);
+  }
+  {
+    let threw = false, err2;
+    try { await dsmartSqlClient.insertWholesalePrice({ custId: 'CUST11B', skuId: 'SKU01', price: 11100, frDate: '2026-11-01', toDate: '2026-12-31' }); }
+    catch (err) { threw = true; err2 = err; }
+    check('Dòng kế tiếp CÙNG lượt: HO vừa lỗi -> bỏ qua NGAY (cooldown), lỗi là thông báo cooldown chứ không phải lỗi connect() lặp lại',
+      threw && /vừa lỗi.*chậm bất thường/i.test(err2.message || ''), err2 && err2.message);
+  }
+  forceConnectFailFor = null;
+  // Hết cooldown (tua Date.now() +31s, không setTimeout thật) + HO đã phục hồi -> dòng sau đó PHẢI thử
+  // connect() lại và thành công, KHÔNG còn bị bỏ qua oan dù đã quá hạn cooldown.
+  {
+    const realDateNow = Date.now;
+    Date.now = () => realDateNow() + 31000;
+    try {
+      const result = await dsmartSqlClient.insertWholesalePrice({ custId: 'CUST11C', skuId: 'SKU01', price: 11200, frDate: '2026-11-01', toDate: '2026-12-31' });
+      check('Hết cooldown (>30s) + HO đã phục hồi -> thử connect() lại, thành công bình thường', !!result.custId || !!result.storeResults, result);
+    } finally {
+      Date.now = realDateNow;
+    }
+  }
+
+  // ----- HO kết nối tốt nhưng câu lệnh ghi bị TREO (ETIMEOUT) -> cooldown NGAY giống lỗi kết nối -----
+  forceOperationTimeoutFor = hoDbKey;
+  {
+    let threw = false, err1;
+    try { await dsmartSqlClient.insertWholesalePrice({ custId: 'CUST12', skuId: 'SKU01', price: 12000, frDate: '2026-12-01', toDate: '2026-12-31' }); }
+    catch (err) { threw = true; err1 = err; }
+    check('HO kết nối tốt nhưng câu lệnh ghi bị treo (ETIMEOUT) -> báo lỗi rõ', threw && /treo thật/i.test(err1.message || ''), err1 && err1.message);
+  }
+  forceOperationTimeoutFor = null;
+  {
+    let threw = false, err2;
+    try { await dsmartSqlClient.insertWholesalePrice({ custId: 'CUST12B', skuId: 'SKU01', price: 12100, frDate: '2026-12-01', toDate: '2026-12-31' }); }
+    catch (err) { threw = true; err2 = err; }
+    check('ĐIỂM MẤU CHỐT: dòng kế tiếp CÙNG lượt -> HO bị cooldown NGAY dù lỗi là ETIMEOUT (không phải lỗi connect()), và dù đã bỏ forceOperationTimeoutFor -> bỏ qua nhanh, KHÔNG thử ghi lại',
+      threw && /vừa lỗi.*chậm bất thường/i.test(err2.message || ''), err2 && err2.message);
+  }
+  // Dọn cooldown HO trước khi sang scenario kế tiếp (cùng lý do/khuôn đã áp dụng cho ST01 ở trên).
+  {
+    const realDateNow = Date.now;
+    Date.now = () => realDateNow() + 31000;
+    try { await dsmartSqlClient.insertWholesalePrice({ custId: 'CUST12B', skuId: 'SKU01', price: 12150, frDate: '2026-12-01', toDate: '2026-12-31' }); }
+    finally { Date.now = realDateNow; }
+  }
+
+  // ----- HO LUÔN thành công nhưng mất gần hết requestTimeout (chậm bất thường, không đủ chậm để ném
+  // ETIMEOUT) -> dòng ĐẦU vẫn ghi thật thành công; dòng kế tiếp CÙNG lượt phải bị cooldown NGAY (bỏ qua
+  // nhanh) để không trả giá ~8.2s lặp lại cho mỗi dòng (đây CHÍNH LÀ kịch bản "chạy 6 dòng mà lỗi 4" đã
+  // báo cáo thật, root cause không liên quan tới số siêu thị áp dụng). -----
+  forceSlowOperationFor = hoDbKey;
+  {
+    const start = Date.now();
+    const result1 = await dsmartSqlClient.insertWholesalePrice({ custId: 'CUST13', skuId: 'SKU01', price: 13000, frDate: '2026-12-01', toDate: '2026-12-31' });
+    const elapsed = Date.now() - start;
+    check('HO chậm (~8.2s, không lỗi) -> VẪN ghi THẬT thành công (không mất dữ liệu dù chậm)', result1.custId === 'CUST13' || result1.storeResults !== undefined, result1);
+    check('Thời gian chờ thực tế phản ánh đúng độ trễ giả lập (không bị bỏ qua/rút ngắn sai)', elapsed >= FORCE_SLOW_OPERATION_DELAY_MS, { elapsed });
+  }
+  {
+    const start = Date.now();
+    let threw = false, err2;
+    try { await dsmartSqlClient.insertWholesalePrice({ custId: 'CUST14', skuId: 'SKU01', price: 14000, frDate: '2026-12-01', toDate: '2026-12-31' }); }
+    catch (err) { threw = true; err2 = err; }
+    const elapsed = Date.now() - start;
+    check('ĐIỂM MẤU CHỐT: dòng kế tiếp CÙNG lượt -> HO bị cooldown NGAY dù THÀNH CÔNG (chỉ chậm) -> bỏ qua nhanh',
+      threw && /vừa lỗi.*chậm bất thường/i.test(err2.message || ''), err2 && err2.message);
+    check('Bỏ qua NHANH THẬT (không phải đợi lại ~8.2s) — đây chính là cơ chế bảo vệ Nginx timeout dù chỉ CHỌN 1 SIÊU THỊ/0 siêu thị',
+      elapsed < FORCE_SLOW_OPERATION_DELAY_MS / 2, { elapsed });
+  }
+  forceSlowOperationFor = null;
+  // Dọn cooldown HO (thời gian THẬT, không tua) trước khi kết thúc file test.
+  {
+    const realDateNow = Date.now;
+    Date.now = () => realDateNow() + 31000;
+    try { await dsmartSqlClient.insertWholesalePrice({ custId: 'CUST14B', skuId: 'SKU01', price: 14100, frDate: '2026-12-01', toDate: '2026-12-31' }); }
+    finally { Date.now = realDateNow; }
+  }
+
+  // ----- RACE CONDITION ở callHoOperation() (phát hiện qua review độc lập, 12/2026): 2 dòng chạy ĐỒNG
+  // THỜI (Promise.all, đúng khuôn APPLY_ROW_CONCURRENCY) dùng CHUNG pool HO + CHUNG biến cooldown — dòng B
+  // (CUST16) lỗi ETIMEOUT SAU 20ms thật, còn dòng A (CUST15) khởi động CÙNG LÚC nhưng chỉ hoàn tất THÀNH
+  // CÔNG sau 150ms thật (SAU khi B đã ghi nhận cooldown). Bản ĐẦU (trước khi vá race condition) sẽ để
+  // thành công MUỘN của A ghi đè/xoá MẤT cooldown B vừa set (vì A khởi động TRƯỚC lúc cooldown tồn tại,
+  // không phải bằng chứng phục hồi THẬT) — khiến dòng C ngay sau đó KHÔNG còn được bảo vệ dù HO vừa lỗi. -----
+  forceDelayMsForCustId = { custId: 'CUST15', delayMs: 150 };
+  forceTimeoutForCustId = 'CUST16';
+  {
+    const [resultA, resultB] = await Promise.allSettled([
+      dsmartSqlClient.insertWholesalePrice({ custId: 'CUST15', skuId: 'SKU01', price: 15000, frDate: '2026-12-01', toDate: '2026-12-31' }),
+      dsmartSqlClient.insertWholesalePrice({ custId: 'CUST16', skuId: 'SKU01', price: 16000, frDate: '2026-12-01', toDate: '2026-12-31' })
+    ]);
+    check('Dòng A (CUST15, khởi động CÙNG LÚC nhưng chậm hơn) vẫn ghi THẬT thành công dù dòng B lỗi song song', resultA.status === 'fulfilled', resultA);
+    check('Dòng B (CUST16, ETIMEOUT nhanh hơn) ném lỗi rõ ràng', resultB.status === 'rejected' && /treo thật/i.test(resultB.reason?.message || ''), resultB);
+  }
+  forceDelayMsForCustId = null;
+  forceTimeoutForCustId = null;
+  {
+    let threw = false, err;
+    try { await dsmartSqlClient.insertWholesalePrice({ custId: 'CUST17', skuId: 'SKU01', price: 17000, frDate: '2026-12-01', toDate: '2026-12-31' }); }
+    catch (e) { threw = true; err = e; }
+    check('ĐIỂM MẤU CHỐT (vá race condition): cooldown của B KHÔNG bị xoá oan bởi thành công MUỘN của A -> dòng kế tiếp (CUST17) vẫn bị cooldown chặn',
+      threw && /vừa lỗi.*chậm bất thường/i.test(err && err.message || ''), err && err.message);
+  }
+  // Dọn cooldown trước khi kết thúc file test.
+  {
+    const realDateNow = Date.now;
+    Date.now = () => realDateNow() + 31000;
+    try { await dsmartSqlClient.insertWholesalePrice({ custId: 'CUST17B', skuId: 'SKU01', price: 17100, frDate: '2026-12-01', toDate: '2026-12-31' }); }
+    finally { Date.now = realDateNow; }
   }
 
   await dsmartSqlClient.closeDsmartPool();

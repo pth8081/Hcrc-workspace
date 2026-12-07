@@ -12674,3 +12674,107 @@ không lỗi. CSP sweep sạch (không thêm inline onclick/style nào).
 
 **Thao tác deploy**: chỉ cần copy code + `pm2 restart`, không đổi
 `schema.sql`/`.env`/`dependencies`.
+
+## 6ao. Giá Bán Buôn: nghiên cứu hiệu năng sau sự cố mục "6am" — gộp kiểm tra Mã Khách B2B dư thừa + thêm cooldown cho pool HO (12/2026)
+
+Theo yêu cầu người dùng ("nghiên cứu cách xử lý đảm bảo performance" sau
+sự cố mục "6am"/"6an"), đồng thời người dùng tiếp tục báo cáo THẬT sự cố
+MỚI xảy ra NGAY CẢ SAU KHI đã revert `APPLY_ROW_CONCURRENCY` về mức an
+toàn 5 (mục "6am"): chạy "🔄 Cập Nhật Giá" cho **chỉ 6 dòng** mà **4 dòng
+lỗi** timeout — chứng tỏ vấn đề KHÔNG (chỉ) nằm ở `APPLY_ROW_CONCURRENCY`
+hay số siêu thị áp dụng như đã phân tích ở mục "6am", mà còn ở 1 tầng
+HOÀN TOÀN KHÁC: **pool kết nối tới DSmart16 Trung Tâm (HO)** — pool DÙNG
+CHUNG cho MỌI dòng, MỌI chế độ (`getDsmartPool()`,
+`lib/dsmartSqlClient.js`), KHÁC pool riêng của từng siêu thị
+(`getStorePool()`, đã có cơ chế cooldown bảo vệ từ mục "6ak"/"6al"/"6am").
+
+**2 cải tiến đã triển khai cùng đợt** (đã cân nhắc 4 phương án theo mức
+độ an toàn tăng dần — chỉ làm 2 phương án AN TOÀN NHẤT, chưa làm phương
+án đo thực nghiệm concurrency an toàn thật qua IT và phương án gộp nhiều
+dòng/1 lượt SQL bằng `MERGE` do rủi ro/công sức cao hơn, sẽ đề xuất riêng
+sau khi theo dõi hiệu quả 2 cải tiến này):
+
+1. **Gộp kiểm tra Mã Khách B2B dư thừa cho chế độ DIRECT_DB** — trước
+   đây mỗi DÒNG trong 1 lượt "/apply" tự gọi `validateDealerExists()`
+   riêng (1 round-trip SQL tới pool HO) dù nhiều dòng CÙNG 1 Mã Khách
+   B2B (kịch bản thật hay gặp — toàn bộ các lần sự cố timeout đã ghi
+   nhận đều CÙNG 1 Mã Khách B2B cho mọi dòng lỗi). Chế độ "🌐 Theo API"
+   đã gộp 1 lượt DUY NHẤT cho cả batch từ mục "6aj" — nay DIRECT_DB cũng
+   làm tương tự: `preValidateCustIdsForExternalApi()` (tên hàm giữ
+   nguyên, nay dùng cho CẢ 2 chế độ) gọi 1 lượt `checkDealerCustIds()`
+   (hàm BULK có sẵn, trước chỉ dùng cho `/preview`) duy nhất cho TOÀN BỘ
+   custId phân biệt trong file, trả về 1 `Set` — `insertWholesalePrice()`
+   dùng lại Set này thay vì tự tra riêng từng dòng khi gọi qua `/apply`.
+   Giảm số round-trip tới pool HO từ N (N dòng) xuống 1 cho bước này.
+
+2. **`callHoOperation()` — cooldown cho pool HO, mirror ĐÚNG cơ chế đã
+   chứng minh hiệu quả ở `fanOutToStores()`** (mục "6ak" — cooldown theo
+   TỪNG siêu thị khi mất kết nối/ETIMEOUT/chậm bất thường). Khác biệt
+   mấu chốt: pool HO là DUY NHẤT dùng chung cho MỌI dòng (không tách
+   theo từng tài nguyên như pool từng siêu thị) — nên khi HO tạm chậm/
+   treo (lock contention tại CHÍNH DSmart16 Trung Tâm, hoặc phần mềm bán
+   hàng gốc đang dùng cùng lúc, ngoài tầm kiểm soát của app này), TRƯỚC
+   ĐÂY không có cơ chế nào "biết HO vừa chậm, bỏ qua nhanh cho dòng sau"
+   — mỗi dòng kế tiếp trong CÙNG 1 lượt lại tự trả giá ĐỦ
+   `requestTimeout=15000ms` một cách vô ích, đúng khớp sự cố "4/6 dòng
+   lỗi" đã báo cáo. `callHoOperation()` bọc quanh pool HO ở CẢ 3 hàm
+   `insert/update/deleteWholesalePrice()` (chế độ DIRECT_DB): timeout
+   thật (`ETIMEOUT`) hay lỗi kết nối (`DsmartConfigError`) đều cooldown
+   NGAY (30s, đúng `HO_FAILURE_COOLDOWN_MS` = `STORE_FAILURE_COOLDOWN_MS`
+   đã dùng cho từng siêu thị); chậm bất thường (≥ 8s,
+   `HO_SLOW_THRESHOLD_MS`) dù vẫn thành công cũng cooldown (dòng đó
+   không mất dữ liệu, chỉ các dòng SAU trong cooldown bị chặn sớm, tự
+   phục hồi ngay khi có 1 lần thành công nhanh); lỗi nghiệp vụ thường
+   (Mã Khách B2B không tồn tại, không tìm thấy dòng để sửa...) KHÔNG
+   cooldown — HO vẫn sẵn sàng cho dòng kế tiếp.
+   - **Lỗi phụ phát hiện + vá trong lúc làm**: `validateDealerExists()`
+     trước đó bọc lỗi SQL gốc thành `DsmartSqlError` mới nhưng KHÔNG giữ
+     lại `cause` (khác mọi hàm SQL khác trong file, đã giữ đúng từ mục
+     "6ac") — khiến `err.code` ('ETIMEOUT') bị mất nếu timeout xảy ra
+     NGAY Ở BƯỚC kiểm tra Mã Khách B2B (trước cả bước ghi CSPRICE), làm
+     `callHoOperation()` không nhận diện đúng đây là "HO tạm không khả
+     dụng". Đã vá bằng cách truyền thêm `err` làm `cause` (đúng khuôn
+     các hàm khác), không đổi message hiển thị.
+   - Phạm vi CHƯA bọc (cân nhắc, không phải thiếu sót): bước kiểm tra
+     hàng loạt `preValidateCustIdsForExternalApi()` ở DIRECT_DB — đây là
+     1 lượt BULK DUY NHẤT cho CẢ batch (xem cải tiến 1 ở trên), không
+     lặp lại theo từng dòng nên không thuộc nhóm rủi ro "trả giá timeout
+     lặp lại" mà cơ chế này nhằm giải quyết.
+   - **RACE CONDITION phát hiện + vá qua review độc lập (BẮT BUỘC sau
+     mỗi lần triển khai, xem CLAUDE.md)**: bản ĐẦU của `callHoOperation()`
+     xoá cooldown VÔ ĐIỀU KIỆN mỗi khi 1 lượt gọi thành công (`hoFailureCooldownAt
+     = ... : null`) — vì `APPLY_ROW_CONCURRENCY` chạy nhiều dòng ĐỒNG THỜI
+     dùng CHUNG đúng 1 biến cooldown này, nếu 1 dòng (khởi động TRƯỚC) chỉ
+     hoàn tất thành công SAU KHI 1 dòng KHÁC (chạy song song) đã ghi nhận
+     HO lỗi/chậm, thành công MUỘN đó sẽ XOÁ MẤT cooldown mới hơn — đúng
+     kịch bản thật đang cố vá ("N dòng chạy cùng lúc, 1 vài dòng lỗi") có
+     thể KHÔNG được bảo vệ triệt để dưới tải đồng thời thật. Đã vá: chỉ
+     cho phép cập nhật cooldown khi lượt gọi đó khởi động TẠI HOẶC SAU
+     thời điểm cooldown hiện tại được ghi (bằng chứng phục hồi THẬT) — nếu
+     KHÔNG, bỏ qua, giữ nguyên cooldown mới hơn của 1 lượt gọi khác. Thêm 1
+     kịch bản test THẬT mô phỏng đúng 2 dòng chạy đồng thời qua
+     `Promise.all` (đã xác nhận: revert bản vá thì test FAIL đúng kịch bản
+     mô tả, phục hồi bản vá thì PASS) — không chỉ tin suy luận lý thuyết.
+     Tiện thể vá kèm 2 chỗ khác cùng file cũng thiếu giữ `cause`
+     (`checkSkuDefExists()`/`checkDealerCustIds()`) để nhất quán, phòng
+     trường hợp sau này mở rộng phạm vi `callHoOperation()` bọc luôn các
+     hàm đó.
+
+**Test**: thêm 5 kịch bản vào `tests/test-dsmart-price-mode.js` (gộp
+kiểm tra DIRECT_DB — 92/92, trước 87) + 14 kịch bản vào
+`tests/test-dsmart-store-fanout.js` (cooldown pool HO — 3 nhóm mirror
+đúng khuôn 3 nhóm đã có cho từng siêu thị: mất kết nối, ETIMEOUT, chậm
+bất thường nhưng vẫn thành công — cộng 1 kịch bản race condition ở trên,
+44/44). Hồi quy toàn bộ 9 file test Giá Bán Buôn (463 kịch bản), không
+lỗi.
+
+**Thao tác deploy**: chỉ cần copy code + `pm2 restart`, không đổi
+`schema.sql`/`.env`/`dependencies`.
+
+**Việc còn lại, CHƯA làm trong đợt này** (sẽ đề xuất riêng sau khi theo
+dõi hiệu quả 2 cải tiến trên trong thực tế):
+- Đo thực nghiệm mức concurrency AN TOÀN THẬT cho pool HO/từng siêu thị
+  (cần IT phối hợp thử ở giờ ít tải, không phải việc code thuần).
+- Gộp nhiều dòng vào ÍT round-trip SQL hơn mỗi siêu thị (VD `MERGE` +
+  table-valued parameter) — tiềm năng tăng tốc nhiều nhất nhưng rủi
+  ro/công sức cao nhất, cần thiết kế lại kỹ phần ghi CSPRICE.

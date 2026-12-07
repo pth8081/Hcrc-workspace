@@ -1069,8 +1069,9 @@ router.post('/apply', uploadRateLimiter, async (req, res) => {
   // preValidateCustIdsForExternalApi() (xem chú thích đầy đủ tại lib/dsmartSqlClient.js) — LỖI THẬT
   // PRODUCTION TÁI DIỄN: "Unexpected token '<'... is not valid JSON" ở chế độ "🌐 Theo API" vì
   // insertWholesalePrice() TRƯỚC ĐÂY gọi RIÊNG 1 lượt kiểm tra Mã Khách B2B CHO TỪNG DÒNG — gộp 1 lượt
-  // DUY NHẤT cho CẢ lượt gọi /apply này (null nếu đang ở DIRECT_DB, insertWholesalePrice() tự validate lại
-  // như cũ).
+  // DUY NHẤT cho CẢ lượt gọi /apply này. TỪ 12/2026 (nghiên cứu hiệu năng sau sự cố mục "6am"/"6an") CŨNG
+  // gộp cho cả DIRECT_DB — giảm tải dư thừa lên ĐÚNG 1 pool HO dùng chung cho mọi dòng, nhất là kịch bản
+  // thật hay gặp (nhiều dòng CÙNG 1 Mã Khách B2B, khác Mã Sản Phẩm).
   const preValidatedCustIds = await preValidateCustIdsForExternalApi(rows.map(r => r.custId));
 
   const today = todayDateOnlyIso();
