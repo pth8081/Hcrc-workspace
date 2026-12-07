@@ -979,18 +979,21 @@ function todayDateOnlyIso(d = new Date()) {
 // giảm thời gian theo đúng N lần mà KHÔNG tăng tổng số lượt gọi đối tác (vẫn đúng số lượt, chỉ đổi cách
 // sắp xếp thời gian gọi).
 //
-// TĂNG 5 -> 20 (12/2026, báo cáo thật người dùng — chế độ DIRECT_DB, 800+ dòng × 34 siêu thị mất 40
-// phút, 18 dòng lỗi): ở mức 5, 800 dòng cần 160 lượt đồng thời tuần tự — mỗi lượt vẫn phải đợi ĐỦ cả 5
-// dòng (mỗi dòng lại đợi xong cả 34 siêu thị) mới qua lượt kế, cộng dồn thành thời gian rất lớn. Mỗi
-// siêu thị có pool kết nối RIÊNG, ĐỘC LẬP hoàn toàn với siêu thị khác (xem getStorePool(),
-// lib/dsmartSqlClient.js) nên tăng số dòng xử lý đồng thời KHÔNG dồn tải chéo giữa các siêu thị — chỉ
-// cần tăng ĐỒNG THỜI cả `pool.max` mỗi siêu thị (3 -> 8, xem chú thích tại getStorePool()) để không dồn
-// toa hàng ngay trong pool của TỪNG siêu thị. Người dùng xác nhận áp dụng mức 20 cho CẢ 2 chế độ (DIRECT_DB
-// lẫn "🌐 Theo API") — ở "🌐 Theo API", callExternalApi() (lib/dsmartPriceExternalApiClient.js) đã có cơ
-// chế tự thử lại khi đối tác trả 429 (tôn trọng header `Retry-After`), nên tăng nguy cơ gặp 429 ở mức
-// đồng thời cao hơn vẫn được xử lý an toàn (chỉ chậm thêm ở đúng những dòng bị 429, không lỗi hẳn). Vẫn
-// giữ cùng 1 hằng số cho cả 2 chế độ (không tách riêng) theo đúng yêu cầu người dùng.
-const APPLY_ROW_CONCURRENCY = 20;
+// TĂNG 5 -> 20 RỒI REVERT LẠI 5 (12/2026, cùng ngày): thử tăng lên 20 theo báo cáo "DIRECT_DB, 800+
+// dòng × 34 siêu thị mất 40 phút" — nhưng ngay sau khi deploy, người dùng báo cáo THẬT 2 sự cố mới xảy ra
+// khi áp dụng cho ÍT siêu thị (1 siêu thị): (1) 129/141 dòng lỗi "Timeout: Request failed to complete in
+// 15000ms"/"operation timed out for an unknown reason" — xác nhận qua file "Xuất File Lỗi" thật; (2) file
+// lớn hơn (906 dòng) TÁI DIỄN ĐÚNG lỗi Nginx timeout "<html>... is not valid JSON" đã vá ở mục "6aj"
+// (dừng ở lượt 10/61, chỉ ghi được 14/906 dòng). NGUYÊN NHÂN: khi áp dụng cho 34 siêu thị, 20 dòng đồng
+// thời tự "rải" ra 34 pool khác nhau (mỗi siêu thị 1 pool riêng, xem getStorePool()) nên không dồn tải —
+// nhưng khi áp dụng cho ÍT siêu thị (hay gặp thật: admin chọn áp dụng riêng 1 siêu thị), CẢ 20 dòng dồn
+// kết nối vào ĐÚNG 1 pool đó (pool.max dù đã tăng 3->8 vẫn không đủ), phần xếp hàng chờ pool + thời gian
+// SQL Server đó phản hồi cộng dồn vượt quá 15s (requestTimeout) cho nhiều dòng, và vượt luôn
+// proxy_read_timeout Nginx cho cả 1 lượt /apply khi file lớn. REVERT hẳn về 5 (mức đã chứng minh an toàn
+// qua thời gian dài chạy thật) — ưu tiên ĐỘ TIN CẬY hơn tốc độ cho tới khi có phương án tăng tốc an toàn
+// hơn (VD: chỉ tăng concurrency khi lượt áp dụng nhắm TỚI NHIỀU siêu thị cùng lúc, giữ nguyên mức thấp khi
+// nhắm ít/1 siêu thị — CHƯA làm ở đợt revert này, cần thiết kế + test kỹ riêng trước khi thử lại).
+const APPLY_ROW_CONCURRENCY = 5;
 
 router.post('/apply', uploadRateLimiter, async (req, res) => {
   const rows = Array.isArray(req.body?.rows) ? req.body.rows : [];

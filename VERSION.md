@@ -1,8 +1,27 @@
 # Phiên bản hiện tại
 
-**32.10** (nguồn: `server/package.json`, field `version`, cũng là số hiển thị ở badge góc màn hình +
+**32.11** (nguồn: `server/package.json`, field `version`, cũng là số hiển thị ở badge góc màn hình +
 `/api/health`). Từ v2.0 trở đi đổi sang định dạng `MAJOR.MINOR` (không còn semver 3 phần kiểu
 `1.100.0`) — xem quy tắc đánh version trong `CLAUDE.md`.
+
+## v32.11 (2026-12): KHẨN — revert v32.10 (tăng concurrency Giá Bán Buôn) do gây lỗi thật trên production
+
+v32.10 (tăng `APPLY_ROW_CONCURRENCY` 5→20 + `pool.max` siêu thị/HO) gây
+lỗi timeout hàng loạt NGAY SAU KHI deploy, khi IT áp dụng giá cho 1
+siêu thị riêng lẻ (không phải "Tất Cả"): 1 lượt 129/141 dòng lỗi
+timeout SQL, 1 file lớn hơn tái diễn lỗi Nginx timeout cũ. Xem chi tiết
+đầy đủ tại `deploy/Huong-dan-nghiep-vu.md` mục "6am".
+
+- Revert HẲN về mức v32.9 trở về trước: `APPLY_ROW_CONCURRENCY` 20→5,
+  `pool.max` siêu thị 8→3, `pool.max` DSmart16 HO 20→5.
+- Khôi phục lại 2 test đã sửa theo mức 20 về đúng mức 5 cũ.
+- Vấn đề tốc độ gốc (800 dòng/40 phút, mục "6am") CHƯA được giải
+  quyết — cần phương án khác, test kỹ với kịch bản "áp dụng cho 1 siêu
+  thị" trước khi thử lại.
+
+**Thao tác deploy: ƯU TIÊN NGAY** — copy code + `pm2 restart` càng sớm
+càng tốt để dừng lỗi đang xảy ra, không đổi `schema.sql`/`.env`/
+`dependencies`.
 
 ## v32.10 (2026-12): Vận Hành Giá Bán Buôn — tăng tốc "Ghi" giá (800+ dòng/40 phút -> ước tính nhanh hơn hẳn)
 
