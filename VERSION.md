@@ -1,8 +1,16 @@
 # Phiên bản hiện tại
 
-**32.8** (nguồn: `server/package.json`, field `version`, cũng là số hiển thị ở badge góc màn hình +
+**32.9** (nguồn: `server/package.json`, field `version`, cũng là số hiển thị ở badge góc màn hình +
 `/api/health`). Từ v2.0 trở đi đổi sang định dạng `MAJOR.MINOR` (không còn semver 3 phần kiểu
 `1.100.0`) — xem quy tắc đánh version trong `CLAUDE.md`.
+
+## v32.9 (2026-12): Không đổi code — chỉ bump version bắt kịp lần merge CLAUDE.md trước bị bỏ sót
+
+Lần merge "CLAUDE.md: ghi lại 2 vi phạm agent phụ tự chạm git trong đợt
+vá VPP" (chỉ sửa tài liệu nội bộ cho Claude, không đổi code/hành vi ứng
+dụng) đã quên bump version theo đúng quy tắc "mọi lần merge vào main
+đều phải tăng version, không phân biệt lớn nhỏ". Bump bắt kịp ở đây,
+không có thay đổi chức năng nào kèm theo.
 
 ## v32.8 (2026-12): Văn Phòng Phẩm — sửa lỗi chọn nhầm cột giá + cảnh báo mặt hàng thiếu giá trước khi lưu
 
