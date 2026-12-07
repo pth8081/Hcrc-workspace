@@ -12587,3 +12587,49 @@ không lỗi.
 
 **Thao tác deploy**: chỉ cần copy code + `pm2 restart`, không đổi
 `schema.sql`/`.env`/`dependencies`.
+
+## 6am. Giá Bán Buôn: tăng `APPLY_ROW_CONCURRENCY` 5→20 — vá tiếp phần CHẬM ở DIRECT_DB (800+ dòng/40 phút) (12/2026)
+
+Người dùng báo cáo thật (chế độ DIRECT_DB — "tôi đã cho chạy trực tiếp
+qua DB"): upload 800+ dòng, mất ~40 phút, 18 dòng lỗi, cập nhật xuống
+đủ 34 siêu thị. Mức `APPLY_ROW_CONCURRENCY=5` đặt ở mục "6ak" (ban đầu
+chỉ nhắm riêng chế độ "🌐 Theo API") hoá ra cũng chính là điểm nghẽn ở
+DIRECT_DB: 800 dòng / 5 = 160 "lượt đồng thời" tuần tự, mỗi lượt phải
+đợi ĐỦ 5 dòng xong (mỗi dòng lại đợi xong cả 34 siêu thị) mới qua lượt
+kế — cộng dồn ra đúng quy mô 40 phút.
+
+**Cách vá**: người dùng xác nhận tăng lên **20**, áp dụng CHO CẢ 2 chế
+độ (DIRECT_DB lẫn "🌐 Theo API", không tách riêng theo mode):
+- `APPLY_ROW_CONCURRENCY` (`routes/dsmartWholesalePrice.js`): 5 → 20.
+- `getStorePool()` (`lib/dsmartSqlClient.js`) — pool kết nối RIÊNG của
+  TỪNG siêu thị (hoàn toàn độc lập nhau): `pool.max` 3 → 8, tránh dồn
+  hàng chờ ngay trong pool của 1 siêu thị khi nhiều dòng cùng lúc ghi
+  vào đúng siêu thị đó.
+- `getDsmartPool()` (pool DSmart16 Trung Tâm/HO, DÙNG CHUNG cho MỌI
+  dòng — phát hiện qua agent review độc lập, không nằm trong báo cáo
+  gốc của người dùng): `pool.max` 5 → 20. `insertWholesalePrice()`
+  (DIRECT_DB) LUÔN đọc/ghi qua ĐÚNG pool HO này trước khi fan-out
+  xuống 34 siêu thị — nếu không tăng cùng lúc, pool HO (vốn chỉ có
+  ĐÚNG 1, không như pool siêu thị mỗi nơi 1 cái riêng) sẽ tái diễn
+  đúng kiểu nghẽn vừa vá, chỉ chuyển sang lớp khác.
+
+**Lưu ý thật (không phải lỗi, chỉ là giới hạn hiện có)**: mức 20 này là
+TRẦN tối đa — số dòng xử lý đồng thời THẬT trong 1 lượt tải lên còn bị
+chặn bởi `DSMART_PRICE_APPLY_BATCH_SIZE=15` (số dòng client gửi mỗi
+lượt gọi HTTP `/apply`, mục "6aj" — giữ nguyên ở đợt này, không đổi) —
+nghĩa là thực tế mỗi lượt vẫn chỉ đạt tối đa 15 dòng đồng thời (không
+phải 20) cho tới khi nào `DSMART_PRICE_APPLY_BATCH_SIZE` cũng được
+tăng theo (có đánh đổi riêng — timeout Nginx nếu tăng quá, xem mục
+"6aj"/"6ak" — chưa áp dụng đợt này).
+
+**Test**: cập nhật 2 kịch bản ở `tests/test-dsmart-wholesale-price.js`
+đang hardcode mức 5 cũ (fixture 7 dòng/5+2 → 22 dòng/20+2), xác nhận cả
+2 cơ chế an toàn hiện có (khoá `dsmartWholesalePrice:${custId}:${skuId}`,
+`dupCountByKey` chặn trùng cặp trong lượt, `configErrorHit` dừng sớm)
+không bị ảnh hưởng gì ở mức concurrency mới (đều khoá/kiểm theo ĐÚNG
+hằng số, không hardcode số 5 ở logic nghiệp vụ). Hồi quy toàn bộ 9 bộ
+test liên quan DSmart Giá Bán Buôn (443 kịch bản), không lỗi. Review
+độc lập trước khi merge.
+
+**Thao tác deploy**: chỉ cần copy code + `pm2 restart`, không đổi
+`schema.sql`/`.env`/`dependencies`.

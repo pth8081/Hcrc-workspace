@@ -302,7 +302,14 @@ async function getDsmartPool() {
     user: cfg.user,
     password,
     options: { encrypt: false, trustServerCertificate: true, enableArithAbort: true },
-    pool: { max: 5, min: 0, idleTimeoutMillis: 30000 },
+    // max: 5 -> 20 (12/2026, phát hiện qua agent review độc lập cùng đợt tăng APPLY_ROW_CONCURRENCY
+    // 5->20 — xem chú thích đầy đủ tại hằng số đó, routes/dsmartWholesalePrice.js): insertWholesalePrice()
+    // (DIRECT_DB) LUÔN đọc/ghi qua ĐÚNG pool này (validateDealerExists()/upsertPriceOnPool()) TRƯỚC KHI
+    // fan-out xuống 34 siêu thị — max=5 cũ tái diễn ĐÚNG kiểu nghẽn pool đã vá cho từng siêu thị (3->8,
+    // getStorePool() ở trên) nhưng ở lớp HO dùng CHUNG cho MỌI dòng đang chạy đồng thời (khác store pool,
+    // mỗi siêu thị 1 pool riêng — pool NÀY chỉ có 1, mọi dòng trong 1 lượt /apply đều tranh nhau đúng 1
+    // pool này). Tăng khớp đúng APPLY_ROW_CONCURRENCY=20 để không còn là điểm nghẽn ẩn.
+    pool: { max: 20, min: 0, idleTimeoutMillis: 30000 },
     requestTimeout: 15000,
     connectionTimeout: 15000
   });
