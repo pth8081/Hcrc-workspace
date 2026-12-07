@@ -1,8 +1,28 @@
 # Phiên bản hiện tại
 
-**32.9** (nguồn: `server/package.json`, field `version`, cũng là số hiển thị ở badge góc màn hình +
+**32.10** (nguồn: `server/package.json`, field `version`, cũng là số hiển thị ở badge góc màn hình +
 `/api/health`). Từ v2.0 trở đi đổi sang định dạng `MAJOR.MINOR` (không còn semver 3 phần kiểu
 `1.100.0`) — xem quy tắc đánh version trong `CLAUDE.md`.
+
+## v32.10 (2026-12): Vận Hành Giá Bán Buôn — tăng tốc "Ghi" giá (800+ dòng/40 phút -> ước tính nhanh hơn hẳn)
+
+Người dùng báo cáo thật: upload 800+ dòng giá ở chế độ DIRECT_DB mất 40
+phút, 18 dòng lỗi. Nguyên nhân: mỗi dòng phải fan-out xong cả 34 siêu
+thị mới xử lý dòng kế, mà hệ thống chỉ xử lý 5 dòng đồng thời một lúc
+-> 800 dòng cần 160 lượt tuần tự.
+
+- Tăng `APPLY_ROW_CONCURRENCY` (`routes/dsmartWholesalePrice.js`) từ
+  5 lên **20** — áp dụng CHO CẢ 2 chế độ "DIRECT_DB" và "🌐 Theo API"
+  theo yêu cầu người dùng (mỗi siêu thị có pool kết nối riêng, độc lập
+  hoàn toàn nên tăng không dồn tải chéo; "🌐 Theo API" đã có cơ chế tự
+  thử lại khi đối tác trả 429).
+- Tăng `pool.max` mỗi siêu thị (`getStorePool()`,
+  `lib/dsmartSqlClient.js`) từ 3 lên **8** — tránh dồn hàng chờ ngay
+  trong pool của từng siêu thị khi tăng concurrency ở tầng route.
+- Cập nhật 2 test hardcode mức concurrency cũ (=5) lên đúng mức mới
+  (=20) trong `tests/test-dsmart-wholesale-price.js`.
+- Chạy lại toàn bộ 9 bộ test liên quan DSmart (130+30+87+10+20+87+39+8+32
+  kịch bản), không regression. Review độc lập trước khi merge.
 
 ## v32.9 (2026-12): Không đổi code — chỉ bump version bắt kịp lần merge CLAUDE.md trước bị bỏ sót
 

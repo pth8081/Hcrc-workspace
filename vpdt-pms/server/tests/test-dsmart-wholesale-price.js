@@ -929,34 +929,28 @@ async function main() {
   });
 
   await test('POST /apply: lỗi DsmartConfigError dừng sớm, không thử tiếp các LƯỢT ĐỒNG THỜI sau đó', async () => {
-    // 12/2026 (vá hiệu năng — chạy ĐỒNG THỜI tối đa APPLY_ROW_CONCURRENCY=5 dòng/lượt, xem
-    // routes/dsmartWholesalePrice.js): 7 dòng -> lượt đồng thời ĐẦU (5 dòng đầu) TẤT CẢ đều thật sự gọi
-    // insertWholesalePrice() (mock forceConfigError ném lỗi THẬT cho MỌI lần gọi, không chỉ lần đầu) nên
-    // cả 5 đều có lỗi THẬT (DsmartConfigError, không phải "Bỏ qua"); chỉ 2 dòng của lượt đồng thời KẾ TIẾP
-    // (chưa kịp bắt đầu khi cờ configErrorHit đã lên) mới bị bỏ qua không gọi gì thêm.
+    // 12/2026 (vá hiệu năng — chạy ĐỒNG THỜI tối đa APPLY_ROW_CONCURRENCY dòng/lượt, xem
+    // routes/dsmartWholesalePrice.js; TĂNG 5->20 cùng đợt sửa báo cáo chậm 800 dòng/40 phút): 22 dòng ->
+    // lượt đồng thời ĐẦU (20 dòng đầu) TẤT CẢ đều thật sự gọi insertWholesalePrice() (mock
+    // forceConfigError ném lỗi THẬT cho MỌI lần gọi, không chỉ lần đầu) nên cả 20 đều có lỗi THẬT
+    // (DsmartConfigError, không phải "Bỏ qua"); chỉ 2 dòng của lượt đồng thời KẾ TIẾP (chưa kịp bắt đầu
+    // khi cờ configErrorHit đã lên) mới bị bỏ qua không gọi gì thêm.
     CSPRICE = []; ENTRIES = [];
     forceConfigError = true;
-    const res = await apiPost('/apply', { rows: [
-      { custId: 'A', skuId: 'B', price: 1, frDate: '2026-01-01', toDate: '2026-01-31' },
-      { custId: 'C', skuId: 'D', price: 1, frDate: '2026-01-01', toDate: '2026-01-31' },
-      { custId: 'E', skuId: 'F', price: 1, frDate: '2026-01-01', toDate: '2026-01-31' },
-      { custId: 'G', skuId: 'H', price: 1, frDate: '2026-01-01', toDate: '2026-01-31' },
-      { custId: 'I', skuId: 'J', price: 1, frDate: '2026-01-01', toDate: '2026-01-31' },
-      { custId: 'K', skuId: 'L', price: 1, frDate: '2026-01-01', toDate: '2026-01-31' },
-      { custId: 'M', skuId: 'N', price: 1, frDate: '2026-01-01', toDate: '2026-01-31' }
-    ] });
+    const rows = Array.from({ length: 22 }, (_, i) => ({ custId: `CFG${i}`, skuId: `SKU${i}`, price: 1, frDate: '2026-01-01', toDate: '2026-01-31' }));
+    const res = await apiPost('/apply', { rows });
     forceConfigError = false;
     assert.strictEqual(res.body.successCount, 0);
-    assert.strictEqual(res.body.results.length, 7);
-    for (let i = 0; i < 5; i++) {
+    assert.strictEqual(res.body.results.length, 22);
+    for (let i = 0; i < 20; i++) {
       assert.ok(res.body.results[i].error && !res.body.results[i].error.includes('Bỏ qua'), JSON.stringify(res.body.results[i]));
     }
-    for (let i = 5; i < 7; i++) {
+    for (let i = 20; i < 22; i++) {
       assert.ok(res.body.results[i].error.includes('Bỏ qua'), JSON.stringify(res.body.results[i]));
     }
   });
 
-  await test('POST /apply: THẬT SỰ xử lý ĐỒNG THỜI tối đa 5 dòng/lượt (không còn tuần tự 1-dòng-1-lần)', async () => {
+  await test('POST /apply: THẬT SỰ xử lý ĐỒNG THỜI tối đa 20 dòng/lượt (không còn tuần tự 1-dòng-1-lần)', async () => {
     CSPRICE = []; ENTRIES = [];
     let currentlyPending = 0, maxConcurrent = 0;
     const probe = {
@@ -965,21 +959,21 @@ async function main() {
       onEnd: () => { currentlyPending--; }
     };
     concurrencyProbe = probe;
-    const rows = Array.from({ length: 7 }, (_, i) => ({ custId: `CC${i}`, skuId: `SS${i}`, price: 1, frDate: '2026-01-01', toDate: '2026-01-31' }));
+    const rows = Array.from({ length: 22 }, (_, i) => ({ custId: `CC${i}`, skuId: `SS${i}`, price: 1, frDate: '2026-01-01', toDate: '2026-01-31' }));
     const resPromise = apiPost('/apply', { rows });
-    // Chờ tới khi ĐỦ 5 lệnh (lượt đồng thời đầu) cùng "đang treo" rồi mới release — nếu route vẫn xử lý
+    // Chờ tới khi ĐỦ 20 lệnh (lượt đồng thời đầu) cùng "đang treo" rồi mới release — nếu route vẫn xử lý
     // TUẦN TỰ (lỗi quay lại hành vi cũ), currentlyPending sẽ KHÔNG BAO GIỜ vượt quá 1 và vòng chờ dưới
     // đây tự ném lỗi rõ ràng sau ~1s, không treo test vô thời hạn.
-    for (let i = 0; i < 200 && currentlyPending < 5; i++) await new Promise(r => setTimeout(r, 5));
-    assert.strictEqual(currentlyPending, 5, 'Không thấy ĐỦ 5 lệnh insertWholesalePrice() cùng đang treo — có vẻ route vẫn xử lý TUẦN TỰ 1-dòng-1-lần');
+    for (let i = 0; i < 200 && currentlyPending < 20; i++) await new Promise(r => setTimeout(r, 5));
+    assert.strictEqual(currentlyPending, 20, 'Không thấy ĐỦ 20 lệnh insertWholesalePrice() cùng đang treo — có vẻ route vẫn xử lý TUẦN TỰ 1-dòng-1-lần');
     probe.pending.splice(0).forEach(release => release());
     for (let i = 0; i < 200 && currentlyPending < 2; i++) await new Promise(r => setTimeout(r, 5));
     assert.strictEqual(currentlyPending, 2, 'Lượt đồng thời THỨ 2 (2 dòng còn lại) không bắt đầu đúng ngay sau khi lượt đầu xong');
     probe.pending.splice(0).forEach(release => release());
     const res = await resPromise;
     concurrencyProbe = null;
-    assert.strictEqual(maxConcurrent, 5, `Số lệnh insertWholesalePrice() cùng đang treo tối đa phải ĐÚNG 5 — thực tế: ${maxConcurrent}`);
-    assert.strictEqual(res.body.successCount, 7);
+    assert.strictEqual(maxConcurrent, 20, `Số lệnh insertWholesalePrice() cùng đang treo tối đa phải ĐÚNG 20 — thực tế: ${maxConcurrent}`);
+    assert.strictEqual(res.body.successCount, 22);
   });
 
   // ===== Sửa (UPDATE dòng chưa xoá) =====
