@@ -54,6 +54,13 @@ function getOrCreateDb(key) {
   return databases.get(key);
 }
 
+// bulkDealerQueryCount/singleDealerQueryCount (12/2026, nghiên cứu hiệu năng sau sự cố mục "6am"/"6an",
+// deploy/Huong-dan-nghiep-vu.md) — đếm RIÊNG 2 kiểu câu hỏi DEALER (gộp IN-list vs 1-mã-1-lượt) để CHỨNG
+// MINH THẬT preValidateCustIdsForExternalApi()/insertWholesalePrice() ở DIRECT_DB gọi ĐÚNG 1 lượt gộp,
+// không còn tự validateDealerExists() riêng cho TỪNG dòng khi caller đã gộp sẵn — không chỉ tin cấu trúc
+// code mà không đếm số lượt gọi SQL thật.
+let bulkDealerQueryCount = 0, singleDealerQueryCount = 0;
+
 function dispatchQuery(db, rawText, params) {
   const t = rawText.replace(/\s+/g, ' ').trim();
   // checkDealerCustIds()/checkSkuDefExists() (12/2026, checkDealerAndSkuDef() ở chế độ DIRECT_DB) —
@@ -61,6 +68,7 @@ function dispatchQuery(db, rawText, params) {
   // tra 1 mã đơn bên dưới — cả 2 nhánh IN-list đều chứa substring "FROM dbo.SKU_DEF WHERE SKU_ID"/
   // "CUST_ID FROM dbo.DEALER" nên nếu đặt SAU sẽ bị nhánh không có anchor ^/$ bên dưới "nuốt" nhầm trước.
   if (/^SELECT CUST_ID FROM dbo\.DEALER WHERE BLOCK_CODE = 0 AND CUST_ID IN \(/i.test(t)) {
+    bulkDealerQueryCount++;
     const askedCustIds = Object.values(params);
     const valid = askedCustIds.filter(id => db.dealer.get(id)?.BLOCK_CODE === 0);
     return { recordset: valid.map(id => ({ CUST_ID: id })) };
@@ -77,6 +85,7 @@ function dispatchQuery(db, rawText, params) {
   // validateDealerExists() (12/2026) — insertWholesalePrice() NAY gọi ở CẢ 2 chế độ (DIRECT_DB lẫn
   // EXTERNAL_API), xem lib/dsmartSqlClient.js.
   if (/^SELECT CUST_ID FROM dbo\.DEALER WHERE CUST_ID = @custId AND BLOCK_CODE = 0;?$/i.test(t)) {
+    singleDealerQueryCount++;
     const info = db.dealer.get(params.custId);
     return { recordset: (info && info.BLOCK_CODE === 0) ? [{ CUST_ID: params.custId }] : [] };
   }
@@ -683,6 +692,41 @@ async function main() {
     // đối tác (applyCalls/deleteCalls/validateCalls của mock API đều không bị động tới).
     const previewCheckDirect = await dsmartSqlClient2.checkDealerAndSkuDef(['CDIRECT1'], ['SDIRECT1']);
     check('DIRECT_DB: checkDealerAndSkuDef() tự SELECT qua SQL — CDIRECT1 hợp lệ, SDIRECT1 không lỗi', previewCheckDirect.validCustIds.has('CDIRECT1') && previewCheckDirect.skuDefErrors.get('SDIRECT1') === null, previewCheckDirect);
+
+    // ===== preValidateCustIdsForExternalApi() MỞ RỘNG SANG DIRECT_DB (12/2026, nghiên cứu hiệu năng sau
+    // sự cố mục "6am"/"6an", deploy/Huong-dan-nghiep-vu.md — file lỗi người dùng gửi cho thấy kịch bản
+    // THẬT hay gặp: nhiều dòng CÙNG 1 Mã Khách B2B, khác Mã Sản Phẩm) — gộp 1 lượt kiểm tra DUY NHẤT thay
+    // vì validateDealerExists() tự chạy riêng cho TỪNG dòng lên ĐÚNG 1 pool HO dùng chung. =====
+    hoDbDirect.dealer.set('CDIRECT2', { BLOCK_CODE: 0 });
+    bulkDealerQueryCount = 0; singleDealerQueryCount = 0;
+    const preValidatedDirect = await dsmartSqlClient2.preValidateCustIdsForExternalApi(['CDIRECT1', 'CDIRECT1', 'CDIRECT2', 'CDIRECT-KHONG-TON-TAI']);
+    check('DIRECT_DB: preValidateCustIdsForExternalApi() gọi ĐÚNG 1 lượt SQL IN-list gộp (dedup trùng lặp), KHÔNG tự tra 1-mã-1-lượt',
+      bulkDealerQueryCount === 1 && singleDealerQueryCount === 0, { bulkDealerQueryCount, singleDealerQueryCount });
+    check('DIRECT_DB: preValidateCustIdsForExternalApi() trả đúng Set (CDIRECT1/CDIRECT2 hợp lệ, CDIRECT-KHONG-TON-TAI không)',
+      preValidatedDirect instanceof Set && preValidatedDirect.has('CDIRECT1') && preValidatedDirect.has('CDIRECT2') && !preValidatedDirect.has('CDIRECT-KHONG-TON-TAI'), [...preValidatedDirect]);
+
+    // insertWholesalePrice() nhận preValidatedCustIds (Set) ở DIRECT_DB -> KHÔNG gọi lại validateDealerExists()
+    // riêng cho dòng này (dùng ĐÚNG kết quả đã gộp) — đếm singleDealerQueryCount để chứng minh thật.
+    singleDealerQueryCount = 0;
+    const insDirect2 = await dsmartSqlClient2.insertWholesalePrice({ custId: 'CDIRECT2', skuId: 'SDIRECT1', price: 6000, frDate: '2026-01-01', toDate: '2026-12-31' }, null, preValidatedDirect);
+    check('DIRECT_DB: insertWholesalePrice() CÓ truyền preValidatedCustIds (Set) -> KHÔNG gọi lại validateDealerExists() riêng, dùng lại kết quả đã gộp',
+      singleDealerQueryCount === 0 && insDirect2.custId === 'CDIRECT2', { singleDealerQueryCount, insDirect2 });
+
+    // Mã Khách B2B KHÔNG có trong Set đã gộp -> vẫn CHẶN ĐÚNG, không vì dùng preValidatedCustIds mà lách
+    // được kiểm tra "chặn giá cho khách bị khoá/không tồn tại".
+    let threwDirectPv = null;
+    try {
+      await dsmartSqlClient2.insertWholesalePrice({ custId: 'CDIRECT-KHONG-TON-TAI', skuId: 'SDIRECT1', price: 1, frDate: '2026-01-01', toDate: '2026-12-31' }, null, preValidatedDirect);
+    } catch (err) { threwDirectPv = err; }
+    check('DIRECT_DB: preValidatedCustIds KHÔNG chứa Mã Khách B2B này -> vẫn NÉM LỖI đúng (không lách được kiểm tra)',
+      threwDirectPv && /DEALER/.test(threwDirectPv.message), threwDirectPv);
+
+    // KHÔNG truyền preValidatedCustIds (undefined — caller cũ/job khác chưa cập nhật) -> insertWholesalePrice()
+    // TỰ validate lại riêng cho ĐÚNG dòng này, GIỮ NGUYÊN hành vi gốc (backward-compat).
+    singleDealerQueryCount = 0;
+    await dsmartSqlClient2.insertWholesalePrice({ custId: 'CDIRECT1', skuId: 'SDIRECT1', price: 7000, frDate: '2026-01-01', toDate: '2026-12-31' }, null);
+    check('DIRECT_DB: KHÔNG truyền preValidatedCustIds -> TỰ validate lại riêng cho dòng này (backward-compat, hành vi gốc không đổi)',
+      singleDealerQueryCount === 1, singleDealerQueryCount);
   }
 
   console.log(`\n${pass} passed, ${fail} failed`);

@@ -275,6 +275,44 @@ class DsmartSqlError extends HttpError {
   }
 }
 
+// HO_FAILURE_COOLDOWN_MS/HO_SLOW_THRESHOLD_MS/callHoOperation() (12/2026, nghiên cứu hiệu năng sau sự cố
+// mục "6am"/"6an" — người dùng báo cáo THẬT "chạy 6 dòng mà lỗi 4" NGAY CẢ SAU KHI đã revert
+// APPLY_ROW_CONCURRENCY về mức an toàn 5): khác với fanOutToStores() ngay trên (mỗi siêu thị có pool RIÊNG,
+// cooldown theo TỪNG storeId), MỌI dòng ở MỌI chế độ DIRECT_DB đều dùng CHUNG DUY NHẤT 1 pool HO
+// (getDsmartPool()) — nên khi HO tạm chậm/treo (lock contention tại CHÍNH DSmart16 Trung Tâm, hoặc phần mềm
+// bán hàng gốc đang dùng cùng lúc, ngoài tầm kiểm soát của app này), KHÔNG có cơ chế "biết HO vừa chậm, bỏ
+// qua nhanh cho các dòng SAU" như đã có cho từng siêu thị — mỗi dòng kế tiếp trong CÙNG 1 lượt /apply lại tự
+// trả giá ĐỦ requestTimeout=15000ms một cách vô ích, đúng kịch bản đã xảy ra thật (4/6 dòng lỗi, không liên
+// quan tới số siêu thị áp dụng). callHoOperation() áp ĐÚNG cùng triết lý đã chứng minh ở fanOutToStores():
+// timeout thật (ETIMEOUT) hay lỗi kết nối (DsmartConfigError, VD mất mạng tới HO) đều cooldown NGAY; chậm
+// bất thường (>= HO_SLOW_THRESHOLD_MS) dù vẫn thành công cũng cooldown (dòng NÀY không mất dữ liệu, chỉ các
+// dòng KẾ TIẾP trong cooldown bị chặn sớm, tự phục hồi ngay khi có 1 lần thành công nhanh); lỗi nghiệp vụ
+// thường (VD "Mã Khách B2B không tồn tại", "không tìm thấy dòng để sửa", duplicate khoá) KHÔNG cooldown — HO
+// vẫn hoàn toàn sẵn sàng cho dòng kế tiếp, không có gì phải chờ. Dùng CHUNG cho CẢ 3 hàm
+// insert/update/deleteWholesalePrice() ở chế độ DIRECT_DB (cùng 1 pool, cùng 1 tài nguyên vật lý, nên cùng 1
+// trạng thái cooldown — không tách riêng theo loại thao tác). KHÔNG bọc preValidateCustIdsForExternalApi()
+// (chỉ 1 lượt BULK duy nhất cho CẢ batch, không lặp lại theo từng dòng — không thuộc nhóm rủi ro "trả giá
+// timeout lặp lại" mà cơ chế này nhằm giải quyết).
+const HO_FAILURE_COOLDOWN_MS = 30000;
+const HO_SLOW_THRESHOLD_MS = 8000;
+let hoFailureCooldownAt = null;
+
+async function callHoOperation(fn) {
+  if (hoFailureCooldownAt != null && Date.now() - hoFailureCooldownAt < HO_FAILURE_COOLDOWN_MS) {
+    throw new DsmartSqlError('DSmart16 Trung Tâm (HO) vừa lỗi/chậm bất thường gần đây — tạm bỏ qua để tránh chờ lâu, sẽ tự thử lại ở dòng/lượt sau (tự phục hồi ngay khi HO phản hồi nhanh trở lại).');
+  }
+  const startedAt = Date.now();
+  try {
+    const result = await fn();
+    const durationMs = Date.now() - startedAt;
+    hoFailureCooldownAt = durationMs >= HO_SLOW_THRESHOLD_MS ? Date.now() : null;
+    return result;
+  } catch (err) {
+    if (err instanceof DsmartConfigError || (err && err.code === 'ETIMEOUT')) hoFailureCooldownAt = Date.now();
+    throw err;
+  }
+}
+
 // getDsmartPool(): mở (hoặc tái dùng) 1 ConnectionPool riêng cho DSmart16 Trung Tâm — tự đóng + mở lại
 // nếu admin vừa đổi cấu hình (so sánh "chữ ký" cấu hình hiện tại với lần mở pool gần nhất).
 async function getDsmartPool() {
@@ -485,17 +523,35 @@ async function mapApiStoreResults(apiResults) {
 // Hàm này gộp MỘT lượt gọi `validateCustAndSkuViaApi()` DUY NHẤT cho TẤT CẢ Mã Khách B2B PHÂN BIỆT của CẢ
 // lượt gọi `/apply` (y hệt cách `/preview` đã làm từ trước, kể cả tự chia nhỏ khi vượt
 // `VALIDATE_CHUNK_SIZE`) — giảm từ "N lượt validate + N lượt apply" xuống "1 lượt validate (gộp) + N lượt
-// apply", gần như giảm MỘT NỬA tổng số lượt gọi đối tác cho 1 lượt HTTP. Trả `null` khi KHÔNG ở chế độ
-// EXTERNAL_API (DIRECT_DB tự SELECT qua SQL trực tiếp, không tốn round-trip mạng, không cần gộp) —
-// `insertWholesalePrice()` thấy `null` thì tự validate lại NHƯ CŨ cho đúng dòng đang xử lý (vẫn đúng, chỉ
-// không được lợi tối ưu này). Caller KHÔNG truyền tham số này (test cũ, job khác chưa cập nhật) cũng AN
-// TOÀN — `insertWholesalePrice()` coi như `undefined`, tự validate per-dòng như hành vi gốc, không đổi gì.
+// apply", gần như giảm MỘT NỬA tổng số lượt gọi đối tác cho 1 lượt HTTP.
+//
+// MỞ RỘNG SANG DIRECT_DB (12/2026, nghiên cứu hiệu năng sau sự cố mục "6am"/"6an" —
+// deploy/Huong-dan-nghiep-vu.md): phát hiện `insertWholesalePrice()` ở DIRECT_DB TRƯỚC ĐÂY luôn tự gọi
+// `validateDealerExists()` RIÊNG cho TỪNG DÒNG lên pool DSmart16 Trung Tâm (HO) — dùng CHUNG đúng 1 pool
+// cho MỌI dòng bất kể áp dụng cho bao nhiêu siêu thị, nên đây là tải THỪA trực tiếp lên đúng điểm nghẽn
+// chung đó. Kịch bản THẬT hay gặp (xem file lỗi người dùng gửi — nhiều dòng CÙNG 1 Mã Khách B2B, khác Mã
+// Sản Phẩm) khiến HO bị tra lại y hệt 1 câu hỏi hàng chục/trăm lần không cần thiết. Nay DIRECT_DB cũng gộp
+// 1 lượt DUY NHẤT — tái dùng `checkDealerCustIds()` (đã có sẵn cho `/preview`, cùng 1 câu SELECT IN-list
+// tham số hoá) thay vì tự viết lại. Giảm trực tiếp số lượt gọi dư thừa lên HO mà KHÔNG đổi ngữ nghĩa kiểm
+// tra (vẫn ĐÚNG điều kiện BLOCK_CODE=0 của `validateDealerExists()`).
+//
+// Trả `null` khi KHÔNG xác định được chế độ (hiếm, lỗi đọc cấu hình) — `insertWholesalePrice()` thấy
+// `null`/không phải Set thì tự validate lại NHƯ CŨ cho đúng dòng đang xử lý (vẫn đúng, chỉ không được lợi
+// tối ưu này). Caller KHÔNG truyền tham số này (test cũ, job khác chưa cập nhật) cũng AN TOÀN —
+// `insertWholesalePrice()` coi như `undefined`, tự validate per-dòng như hành vi gốc, không đổi gì.
 async function preValidateCustIdsForExternalApi(custIds) {
-  if (await getPriceOperationMode() !== 'EXTERNAL_API') return null;
+  const mode = await getPriceOperationMode();
   const distinctCustIds = [...new Set((custIds || []).map(id => String(id || '').trim()).filter(Boolean))];
   if (!distinctCustIds.length) return new Set();
-  const { validCustIds } = await validateCustAndSkuViaApi({ custIds: distinctCustIds, skuIds: [] }, await getExternalApiConfig());
-  return validCustIds;
+  if (mode === 'EXTERNAL_API') {
+    const { validCustIds } = await validateCustAndSkuViaApi({ custIds: distinctCustIds, skuIds: [] }, await getExternalApiConfig());
+    return validCustIds;
+  }
+  if (mode === 'DIRECT_DB') {
+    const pool = await getDsmartPool();
+    return await checkDealerCustIds(pool, distinctCustIds);
+  }
+  return null;
 }
 
 async function insertWholesalePrice(params, targetStoreIds, preValidatedCustIds) {
@@ -534,9 +590,22 @@ async function insertWholesalePrice(params, targetStoreIds, preValidatedCustIds)
     const storeResults = await mapApiStoreResults(apiResult.results);
     return { custId: apiResult.custId, skuId: apiResult.skuId, wasOverwrite: apiResult.wasOverwrite, storeResults, storeFanOutError: null };
   }
-  const pool = await getDsmartPool();
-  await validateDealerExists(pool, params.custId);
-  const hoResult = await upsertPriceOnPool(pool, params);
+  // callHoOperation() (xem chú thích đầy đủ tại định nghĩa, ngay trước getDsmartPool()) — bọc CẢ validate +
+  // upsert trên pool HO để cooldown áp dụng đúng ngay khi timeout/lỗi kết nối xảy ra ở BƯỚC NÀO cũng được.
+  // DIRECT_DB cũng dùng lại preValidatedCustIds khi caller đã gộp sẵn (xem preValidateCustIdsForExternalApi()
+  // ngay trên) — giảm tải dư thừa lên ĐÚNG pool HO dùng chung cho mọi dòng. Message giữ NGUYÊN VĂN
+  // validateDealerExists() để không đổi trải nghiệm người dùng đang thấy quen.
+  const hoResult = await callHoOperation(async () => {
+    const pool = await getDsmartPool();
+    if (preValidatedCustIds instanceof Set) {
+      if (!preValidatedCustIds.has(params.custId)) {
+        throw new DsmartSqlError(`Không tìm thấy Mã Khách B2B "${params.custId}" trong danh mục DEALER trên DSmart (hoặc khách hàng đang bị khoá — BLOCK_CODE khác 0) — kiểm tra lại đúng mã, hoặc khách hàng chưa được tạo/đã bị khoá trên DSmart.`);
+      }
+    } else {
+      await validateDealerExists(pool, params.custId);
+    }
+    return await upsertPriceOnPool(pool, params);
+  });
   const { storeResults, storeFanOutError } = await fanOutToStores((storePool) => upsertPriceOnPool(storePool, params), targetStoreIds);
   return { ...hoResult, storeResults, storeFanOutError };
 }
@@ -717,7 +786,11 @@ async function validateDealerExists(pool, custId) {
   try {
     result = await req.query('SELECT CUST_ID FROM dbo.DEALER WHERE CUST_ID = @custId AND BLOCK_CODE = 0;');
   } catch (err) {
-    throw new DsmartSqlError(`Lỗi kiểm tra Mã Khách B2B "${custId}" trong danh mục DEALER: ${err.message} — kiểm tra tài khoản SQL đã được GRANT SELECT trên dbo.DEALER chưa (khác quyền trên CSPRICE/SKU_DEF).`);
+    // Giữ `cause` (12/2026, phát hiện khi làm callHoOperation() ở trên — THIẾU `err` làm cause ở đây khiến
+    // `err.code` ('ETIMEOUT') KHÔNG được giữ lại trên lỗi mới, nên callHoOperation() không nhận diện được
+    // đây là "HO tạm không khả dụng" nếu timeout xảy ra NGAY Ở BƯỚC kiểm tra Mã Khách B2B, trước cả bước
+    // ghi CSPRICE — khác các hàm SQL khác trong file này đã giữ cause đúng, đây là chỗ duy nhất bị sót).
+    throw new DsmartSqlError(`Lỗi kiểm tra Mã Khách B2B "${custId}" trong danh mục DEALER: ${err.message} — kiểm tra tài khoản SQL đã được GRANT SELECT trên dbo.DEALER chưa (khác quyền trên CSPRICE/SKU_DEF).`, err);
   }
   if (!result.recordset?.length) {
     throw new DsmartSqlError(`Không tìm thấy Mã Khách B2B "${custId}" trong danh mục DEALER trên DSmart (hoặc khách hàng đang bị khoá — BLOCK_CODE khác 0) — kiểm tra lại đúng mã, hoặc khách hàng chưa được tạo/đã bị khoá trên DSmart.`);
@@ -811,8 +884,11 @@ async function updateWholesalePrice(params, targetStoreIds) {
     const storeResults = await mapApiStoreResults(apiResult.results);
     return { custId: apiResult.custId, skuId: apiResult.skuId, storeResults, storeFanOutError: null };
   }
-  const pool = await getDsmartPool();
-  const hoResult = await updatePriceOnPool(pool, params);
+  // callHoOperation() (xem chú thích đầy đủ tại định nghĩa, ngay trước getDsmartPool()).
+  const hoResult = await callHoOperation(async () => {
+    const pool = await getDsmartPool();
+    return await updatePriceOnPool(pool, params);
+  });
   const { storeResults, storeFanOutError } = await fanOutToStores((storePool) => updatePriceOnPool(storePool, params), targetStoreIds);
   return { ...hoResult, storeResults, storeFanOutError };
 }
@@ -873,8 +949,11 @@ async function deleteWholesalePrice(params, targetStoreIds) {
     const storeResults = await mapApiStoreResults(apiResult.results);
     return { alreadyGone: apiResult.alreadyGone, storeResults, storeFanOutError: null };
   }
-  const pool = await getDsmartPool();
-  const hoResult = await deletePriceOnPool(pool, params);
+  // callHoOperation() (xem chú thích đầy đủ tại định nghĩa, ngay trước getDsmartPool()).
+  const hoResult = await callHoOperation(async () => {
+    const pool = await getDsmartPool();
+    return await deletePriceOnPool(pool, params);
+  });
   const { storeResults, storeFanOutError } = await fanOutToStores((storePool) => deletePriceOnPool(storePool, params), targetStoreIds);
   return { ...hoResult, storeResults, storeFanOutError };
 }
