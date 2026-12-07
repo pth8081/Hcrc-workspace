@@ -12778,3 +12778,74 @@ dõi hiệu quả 2 cải tiến trên trong thực tế):
 - Gộp nhiều dòng vào ÍT round-trip SQL hơn mỗi siêu thị (VD `MERGE` +
   table-valued parameter) — tiềm năng tăng tốc nhiều nhất nhưng rủi
   ro/công sức cao nhất, cần thiết kế lại kỹ phần ghi CSPRICE.
+
+## 6ap. Giá Bán Buôn: gộp MỖI DÒNG thành 1 câu MERGE DUY NHẤT (thay 2-3 lượt SQL riêng) — tiếp tục nghiên cứu hiệu năng sau mục "6ao" (12/2026)
+
+Người dùng xác nhận "Bạn làm đi, đảm bảo performance được cải thiện" sau
+khi được nêu rõ 2 lựa chọn còn lại từ mục "6ao" (đo thực nghiệm qua IT —
+cần người dùng tự phối hợp, không phải việc code thuần; hoặc gộp SQL bằng
+`MERGE`). Trước khi code, đã phân tích sâu và phát hiện 2 rủi ro thật nếu
+gộp **NHIỀU DÒNG** vào 1 lượt ghi (phương án "cao nhất tiềm năng" đã nêu ở
+mục "6ao"):
+
+1. Tài khoản SQL ghi giá CHỈ được GRANT INSERT/UPDATE/DELETE trên CSPRICE,
+   KHÔNG có SELECT (đã gây lỗi production 3 lần — xem mục "LẦN 3" trong
+   code) — không có cách nào test THẬT giả định về quyền MERGE trong môi
+   trường phát triển (không có SQL Server thật đúng cấu hình production).
+2. Gộp nhiều dòng vào 1 câu sẽ đổi cả cách báo lỗi (1 lỗi bất thường làm
+   TOÀN BỘ các dòng trong lô cùng thất bại thay vì chỉ 1 dòng) — ảnh hưởng
+   tới báo cáo/hàng đợi tự động thử lại/log/thông báo, cần redesign lớn.
+
+Đã trình bày rõ 2 rủi ro này cho người dùng, người dùng CHỌN phương án AN
+TOÀN hơn: **chỉ gộp số lượt SQL CHO MỖI DÒNG** (không gộp nhiều dòng) —
+giữ nguyên 100% kiến trúc per-dòng/per-siêu thị hiện có.
+
+**Cách làm (LẦN 7 trong code, `lib/dsmartSqlClient.js`)**: `upsertPriceOnPool()`
+(hàm pool-agnostic dùng CHUNG cho cả ghi tại HO lẫn fan-out xuống TỪNG siêu
+thị) trước đây làm tới 2-3 lượt SQL/dòng/pool: `lookupSkuDefUnitInfo()`
+(tra Đơn Vị Tính/Thuế, 1 lượt) + `tryOverwriteExistingRow()` (thử ghi đè, 1
+lượt) + `insertNewRow()` NẾU chưa có dòng (thêm 1 lượt). Nay gộp thành ĐÚNG
+1 câu `MERGE` DUY NHẤT (`mergeUpsertRowWithSkuDefJoin()`) — tra SKU_DEF
+NGAY TRONG mệnh đề `USING` của MERGE (đúng công thức
+`INSERT ... SELECT ... FROM SKU_DEF` của stored procedure gốc
+`_job_sp_WEBAPP_Item_Price`, xem mục "LẦN 4") + tự quyết định ghi đè hay
+chèn mới trong CÙNG 1 câu — còn ĐÚNG 1 lượt SQL/dòng/pool, giảm 50-66%
+(tới 35 lượt/dòng nếu áp dụng cho Tất Cả 34 siêu thị + HO). GIỮ NGUYÊN
+100% công thức cột/giá trị ghi vào CSPRICE — chỉ đổi CÁCH GHI.
+
+**An toàn phòng rủi ro quyền chưa test được thật**: `upsertPriceOnPool()`
+TỰ PHÁT HIỆN nếu câu MERGE gặp lỗi chứa "permission" (hoặc mã lỗi SQL
+Server 229) — tự động RƠI VỀ ĐÚNG cách ghi CŨ (2-3 lượt riêng, giữ nguyên
+hoàn toàn trong code, không xoá) cho ĐÚNG pool đó. Vì mỗi siêu thị là 1 SQL
+Server THẬT riêng (cấu hình quyền có thể khác nhau giữa các siêu thị), nếu
+1-vài siêu thị cụ thể chặn MERGE vì thiếu quyền, hệ thống tự phục hồi ngay
+cho ĐÚNG siêu thị đó, không cần chờ vá code — các siêu thị khác (và HO,
+nếu không bị chặn) vẫn được hưởng tốc độ nhanh hơn như bình thường.
+
+Lỗi phụ phát hiện + vá trong lúc làm: `validateDealerExists()`/
+`checkSkuDefExists()` KHÔNG ảnh hưởng (không đụng), nhưng sẵn tiện soát lại
+2 chỗ cũ (`checkSkuDefExists()`, `checkDealerCustIds()`) thiếu giữ `cause`
+khi bọc lỗi SQL — đã vá đồng bộ cho nhất quán (không đổi hành vi, chỉ giữ
+lại `err.code` nếu sau này cần).
+
+**Test**: cập nhật 4 file test THẬT (không stub tầng SQL) để nhận diện câu
+MERGE mới: `test-dsmart-natural-key-matching.js` (thêm 2 kịch bản mới xác
+nhận: lỗi SQL khác KHÔNG tự rơi về fallback, VÀ lỗi quyền TỰ ĐỘNG rơi về
+cách ghi cũ vẫn ghi đúng dữ liệu — 31/31), `test-dsmart-price-mode.js`
+(92/92), `test-dsmart-price-notify-retry.js` (39/39),
+`test-dsmart-store-fanout.js` (44/44, bao gồm các kịch bản cooldown pool
+HO + race condition từ mục "6ao"). Hồi quy toàn bộ 9 file test Giá Bán
+Buôn (464 kịch bản), không lỗi.
+
+**Thao tác deploy**: chỉ cần copy code + `pm2 restart`, không đổi
+`schema.sql`/`.env`/`dependencies` — KHÔNG cần tạo thêm TYPE/thủ tục gì
+trên SQL Server (chủ động tránh dùng table-valued parameter/`CREATE TYPE`
+đúng vì sẽ cần chạy script thủ công trên CẢ 35 SQL Server — 1 HO + 34 siêu
+thị — rủi ro/công sức vận hành quá cao so với lợi ích, đã cân nhắc và loại
+ngay từ đầu khi thiết kế).
+
+**Việc còn lại, CHƯA làm (như mục "6ao" đã nêu, không đổi)**: đo thực
+nghiệm mức concurrency an toàn thật qua IT, và phương án gộp NHIỀU DÒNG
+vào 1 lượt SQL (rủi ro/công sức cao hơn nhiều, xem 2 rủi ro đã nêu ở trên)
+— chỉ làm nếu người dùng xác nhận muốn đánh đổi thêm sau khi theo dõi hiệu
+quả của đợt này.
