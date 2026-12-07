@@ -272,6 +272,12 @@ class DsmartSqlError extends HttpError {
   constructor(message, cause) {
     super(502, message);
     if (cause && cause.code) this.code = cause.code;
+    // cause.number (12/2026, phát hiện qua review độc lập LẦN 7 — xác nhận trực tiếp bằng mã nguồn thật
+    // của package `mssql`, node_modules/mssql/lib/error/request-error.js): mã lỗi SQL Server THẬT (VD 229
+    // = permission denied, 2627 = PK violation) nằm ở field `.number` của RequestError, KHÔNG nằm ở
+    // `.code` (field `.code` là mã driver dạng chuỗi, VD 'EREQUEST'/'ETIMEOUT') — giữ lại CẢ 2 field riêng
+    // biệt, không gộp chung, để caller kiểm tra đúng field tương ứng với loại mã đang cần.
+    if (cause && cause.number != null) this.number = cause.number;
   }
 }
 
@@ -459,7 +465,11 @@ async function upsertPriceOnPool(pool, { custId, skuId, price, frDate, toDate })
   try {
     mergeResult = await mergeUpsertRowWithSkuDefJoin(pool, { custId, skuId, price, frDate, toDate });
   } catch (err) {
-    if (!(err && (err.code === 229 || /permission/i.test(err.message || '')))) throw err;
+    // err.number (KHÔNG phải err.code — xem chú thích tại DsmartSqlError ở trên, lỗi đã vá qua review độc
+    // lập LẦN 7: err.code là mã driver dạng chuỗi như 'EREQUEST', KHÔNG BAO GIỜ bằng số 229 — bản trước
+    // ghi err.code === 229 là code CHẾT, không ảnh hưởng hành vi vì nhánh regex /permission/i vẫn bắt
+    // đúng, nhưng sửa lại cho đúng ý định đã ghi trong comment, tránh hiểu nhầm về sau).
+    if (!(err && (err.number === 229 || /permission/i.test(err.message || '')))) throw err;
     return await upsertRowLegacyTwoStep(pool, { custId, skuId, price, frDate, toDate });
   }
   if (mergeResult) return mergeResult;
@@ -475,6 +485,14 @@ async function upsertPriceOnPool(pool, { custId, skuId, price, frDate, toDate })
 // mergeUpsertRowWithSkuDefJoin(pool, ...): câu MERGE DUY NHẤT thay cho lookupSkuDefUnitInfo()+
 // tryOverwriteExistingRow()+insertNewRow() — xem chú thích "LẦN 7" ở trên. Trả về `null` (KHÔNG ném lỗi)
 // nếu 0 dòng OUTPUT (SKU_DEF không hợp lệ) — CHỈ ném lỗi cho lỗi SQL thật (kết nối/quyền/treo).
+//
+// `ISNULL(UNITCONV, 0)` (12/2026, vá qua review độc lập — phát hiện khác biệt hành vi THẬT so với bản
+// cũ): lookupSkuDefUnitInfo() (vẫn giữ nguyên, dùng làm fallback) kiểm tra hợp lệ bằng
+// `Number.isFinite(Number(row.UNITCONV))` ở tầng JS — nếu UNITCONV là SQL NULL, `Number(null) === 0`
+// (hữu hạn) nên KHÔNG bị coi là thiếu dữ liệu, vẫn ghi được với UNITCONV=0. Mệnh đề USING này PHẢI tái
+// tạo ĐÚNG quirk đó bằng `ISNULL(...,0)` thay vì lọc `UNITCONV IS NOT NULL` (bản đầu đã lọc SAI, chặt hơn
+// bản cũ) — để giữ ĐÚNG 100% hành vi quan sát được, không vô tình CHẶN GHI ở 1 tình huống trước đây vẫn
+// ghi được (dù UNITCONV=0 có thể tự nó đáng ngờ về nghiệp vụ, đây KHÔNG phải lúc đổi hành vi đó).
 async function mergeUpsertRowWithSkuDefJoin(pool, { custId, skuId, price, frDate, toDate }) {
   const req = pool.request();
   req.input('custId', sql.NVarChar(50), String(custId));
@@ -487,9 +505,9 @@ async function mergeUpsertRowWithSkuDefJoin(pool, { custId, skuId, price, frDate
     result = await req.query(`
       MERGE dbo.CSPRICE AS target
       USING (
-        SELECT @custId AS CUST_ID, SKU_ID, PICEUNIT, UNITCONV, TAX_CODE FROM dbo.SKU_DEF
+        SELECT @custId AS CUST_ID, SKU_ID, PICEUNIT, ISNULL(UNITCONV, 0) AS UNITCONV, TAX_CODE FROM dbo.SKU_DEF
         WHERE SKU_ID = @skuId AND PICEUNIT IS NOT NULL AND LTRIM(RTRIM(PICEUNIT)) <> ''
-          AND TAX_CODE IS NOT NULL AND LTRIM(RTRIM(TAX_CODE)) <> '' AND UNITCONV IS NOT NULL
+          AND TAX_CODE IS NOT NULL AND LTRIM(RTRIM(TAX_CODE)) <> ''
       ) AS src
         ON target.CUST_ID = src.CUST_ID AND target.SKU_ID = src.SKU_ID
       WHEN MATCHED THEN UPDATE SET

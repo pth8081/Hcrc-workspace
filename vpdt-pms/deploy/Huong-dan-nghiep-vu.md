@@ -12822,20 +12822,39 @@ Server THẬT riêng (cấu hình quyền có thể khác nhau giữa các siêu
 cho ĐÚNG siêu thị đó, không cần chờ vá code — các siêu thị khác (và HO,
 nếu không bị chặn) vẫn được hưởng tốc độ nhanh hơn như bình thường.
 
-Lỗi phụ phát hiện + vá trong lúc làm: `validateDealerExists()`/
-`checkSkuDefExists()` KHÔNG ảnh hưởng (không đụng), nhưng sẵn tiện soát lại
-2 chỗ cũ (`checkSkuDefExists()`, `checkDealerCustIds()`) thiếu giữ `cause`
-khi bọc lỗi SQL — đã vá đồng bộ cho nhất quán (không đổi hành vi, chỉ giữ
-lại `err.code` nếu sau này cần).
+**2 vòng review độc lập SONG SONG (bắt buộc cho thay đổi lớn, CLAUDE.md)
+phát hiện + đã vá NGAY**:
+
+1. `err.code === 229` trong điều kiện fallback là **code CHẾT, không bao
+   giờ đúng** — cả 2 agent độc lập đều tự xác nhận bằng cách đọc trực tiếp
+   mã nguồn package `mssql` đang dùng: mã lỗi SQL Server thật (229 =
+   permission denied) nằm ở field `.number` của lỗi driver, KHÔNG nằm ở
+   `.code` (field này là mã loại lỗi dạng chuỗi, VD `'EREQUEST'`). Chưa
+   gây lỗi hành vi (nhánh `/permission/i` còn lại vẫn bắt đúng vì thông
+   báo lỗi 229 thật luôn chứa chữ "permission"), nhưng SAI ý định đã ghi
+   trong comment — đã sửa thành `err.number === 229` + cho `DsmartSqlError`
+   giữ lại `cause.number` (tương tự `cause.code`) để đúng chỗ.
+2. **Khác biệt hành vi THẬT** so với bản cũ (1 agent phát hiện bằng đọc kỹ
+   mã nguồn, KHÔNG phải qua test — vì mock test mô phỏng theo logic JS của
+   `lookupSkuDefUnitInfo()`, không mô phỏng đúng văn bản SQL thật, nên có
+   "điểm mù" không bắt được): `lookupSkuDefUnitInfo()` (giữ nguyên, dùng
+   fallback) coi SKU_DEF.UNITCONV = SQL NULL là HỢP LỆ (do
+   `Number(null) === 0`, hữu hạn) — ghi CSPRICE.UNITCONV=0, KHÔNG chặn
+   ghi. Bản MERGE đầu tiên lọc cứng `UNITCONV IS NOT NULL` trong mệnh đề
+   USING — CHẶT HƠN bản cũ, khiến đúng tình huống này bị CHẶN GHI oan (SAI
+   khác yêu cầu "giữ nguyên 100% hành vi"). Đã vá bằng `ISNULL(UNITCONV,
+   0)` thay vì lọc bỏ — tái tạo đúng quirk cũ. Thêm 1 kịch bản test MỚI
+   xác nhận CẢ hành vi (ghi thành công, UNITCONV=0) LẪN văn bản câu SQL
+   thật (không còn `UNITCONV IS NOT NULL`) — khoá chặt để không tái diễn.
 
 **Test**: cập nhật 4 file test THẬT (không stub tầng SQL) để nhận diện câu
-MERGE mới: `test-dsmart-natural-key-matching.js` (thêm 2 kịch bản mới xác
-nhận: lỗi SQL khác KHÔNG tự rơi về fallback, VÀ lỗi quyền TỰ ĐỘNG rơi về
-cách ghi cũ vẫn ghi đúng dữ liệu — 31/31), `test-dsmart-price-mode.js`
-(92/92), `test-dsmart-price-notify-retry.js` (39/39),
-`test-dsmart-store-fanout.js` (44/44, bao gồm các kịch bản cooldown pool
-HO + race condition từ mục "6ao"). Hồi quy toàn bộ 9 file test Giá Bán
-Buôn (464 kịch bản), không lỗi.
+MERGE mới: `test-dsmart-natural-key-matching.js` (thêm 3 kịch bản: lỗi SQL
+khác KHÔNG tự rơi về fallback, lỗi quyền TỰ ĐỘNG rơi về cách ghi cũ vẫn
+ghi đúng dữ liệu, VÀ UNITCONV=NULL vẫn ghi được đúng khớp hành vi cũ —
+32/32), `test-dsmart-price-mode.js` (92/92), `test-dsmart-price-notify-retry.js`
+(39/39), `test-dsmart-store-fanout.js` (44/44, bao gồm các kịch bản
+cooldown pool HO + race condition từ mục "6ao"). Hồi quy toàn bộ 9 file
+test Giá Bán Buôn (465 kịch bản), không lỗi.
 
 **Thao tác deploy**: chỉ cần copy code + `pm2 restart`, không đổi
 `schema.sql`/`.env`/`dependencies` — KHÔNG cần tạo thêm TYPE/thủ tục gì

@@ -444,18 +444,25 @@ async function main() {
   await run.run('LẦN 7: câu MERGE bị chặn QUYỀN ở 1 SQL Server cụ thể -> TỰ ĐỘNG rơi về cách ghi CŨ (UPDATE/INSERT riêng), vẫn ghi đúng dữ liệu, KHÔNG để lỗi lọt ra người dùng', async () => {
     queryLog = []; CSPRICE_DB = []; seq = 0;
     MERGE_PERMISSION_DENIED = true;
-    const { insertWholesalePrice } = freshClient();
-    const key = await insertWholesalePrice({ custId: 'C1', skuId: 'S1', price: 100, frDate: '2026-01-01', toDate: '2026-01-31' });
-    assertEqual(key.custId, 'C1'); assertEqual(key.wasOverwrite, false, 'MERGE bị chặn quyền -> fallback INSERT, vẫn phải ghi THẬT thành công');
-    assertEqual(CSPRICE_DB.length, 1, 'fallback phải ghi được đúng 1 dòng dù MERGE bị chặn quyền');
-    assert(queryLog.some(q => /^MERGE dbo\.CSPRICE\b/.test(q)), 'phải THỬ MERGE trước (ưu tiên đường nhanh)');
-    assert(queryLog.some(q => /^INSERT INTO dbo\.CSPRICE/.test(q)), 'MERGE bị chặn quyền -> phải tự rơi về INSERT cũ (fallback)');
-    queryLog = [];
-    const key2 = await insertWholesalePrice({ custId: 'C1', skuId: 'S1', price: 999, frDate: '2026-03-01', toDate: '2026-03-31' });
-    assertEqual(key2.wasOverwrite, true, 'lần 2 (đã có dòng) -> fallback vẫn nhận diện đúng là GHI ĐÈ, không phải thêm mới');
-    assertEqual(CSPRICE_DB[0].WSPRICE, 999, 'fallback GHI ĐÈ phải đổi đúng giá mới');
-    assert(queryLog.some(q => /^UPDATE dbo\.CSPRICE/.test(q) && /TYPE = '04'/.test(q)), 'lần ghi đè -> fallback phải tự dùng ĐÚNG câu UPDATE ghi đè cũ (khuôn upsert 2 bước)');
-    MERGE_PERMISSION_DENIED = false;
+    // try/finally (12/2026, góp ý qua review độc lập LẦN 7): nếu 1 assert() ở giữa throw, phải vẫn RESET
+    // lại cờ global này — nếu không, các test CHẠY SAU (không liên quan) sẽ bị ảnh hưởng dây chuyền (MERGE
+    // vẫn bị coi là "chặn quyền" dù kịch bản đó không hề mong đợi vậy), gây khó chẩn đoán đúng nguyên nhân
+    // gốc khi có lỗi thật.
+    try {
+      const { insertWholesalePrice } = freshClient();
+      const key = await insertWholesalePrice({ custId: 'C1', skuId: 'S1', price: 100, frDate: '2026-01-01', toDate: '2026-01-31' });
+      assertEqual(key.custId, 'C1'); assertEqual(key.wasOverwrite, false, 'MERGE bị chặn quyền -> fallback INSERT, vẫn phải ghi THẬT thành công');
+      assertEqual(CSPRICE_DB.length, 1, 'fallback phải ghi được đúng 1 dòng dù MERGE bị chặn quyền');
+      assert(queryLog.some(q => /^MERGE dbo\.CSPRICE\b/.test(q)), 'phải THỬ MERGE trước (ưu tiên đường nhanh)');
+      assert(queryLog.some(q => /^INSERT INTO dbo\.CSPRICE/.test(q)), 'MERGE bị chặn quyền -> phải tự rơi về INSERT cũ (fallback)');
+      queryLog = [];
+      const key2 = await insertWholesalePrice({ custId: 'C1', skuId: 'S1', price: 999, frDate: '2026-03-01', toDate: '2026-03-31' });
+      assertEqual(key2.wasOverwrite, true, 'lần 2 (đã có dòng) -> fallback vẫn nhận diện đúng là GHI ĐÈ, không phải thêm mới');
+      assertEqual(CSPRICE_DB[0].WSPRICE, 999, 'fallback GHI ĐÈ phải đổi đúng giá mới');
+      assert(queryLog.some(q => /^UPDATE dbo\.CSPRICE/.test(q) && /TYPE = '04'/.test(q)), 'lần ghi đè -> fallback phải tự dùng ĐÚNG câu UPDATE ghi đè cũ (khuôn upsert 2 bước)');
+    } finally {
+      MERGE_PERMISSION_DENIED = false;
+    }
   });
 
   await run.run('insertWholesalePrice(): Mã Sản Phẩm KHÔNG có trong SKU_DEF -> báo lỗi rõ ràng, KHÔNG ghi gì vào CSPRICE', async () => {
@@ -746,6 +753,25 @@ async function main() {
     assertEqual(result.naturalKeyColumns.length, 2, 'naturalKeyColumns (Lần 5) phải có đúng 2 cột (CUST_ID, SKU_ID — đúng PK thật)');
     assert(result.naturalKeyColumns.includes('SKU_ID') && result.naturalKeyColumns.includes('CUST_ID'), 'naturalKeyColumns phải gồm đúng CUST_ID + SKU_ID');
     assertEqual(result.keyIndexes.length, 0, 'keyIndexes phải rỗng (giả lập CSPRICE không khai báo PK/unique index nào)');
+  });
+
+  // LẦN 7, vá qua review độc lập (12/2026): mệnh đề USING của MERGE PHẢI tái tạo ĐÚNG quirk hành vi cũ của
+  // lookupSkuDefUnitInfo() — SKU_DEF.UNITCONV = SQL NULL vẫn được coi là HỢP LỆ (Number(null)===0, hữu
+  // hạn), ghi CSPRICE.UNITCONV=0, KHÔNG bị chặn ghi. Bản MERGE đầu tiên lọc cứng `UNITCONV IS NOT NULL`
+  // (chặt hơn bản cũ, SAI) — đã vá bằng `ISNULL(UNITCONV, 0)` thay vì lọc bỏ. Test này khẳng định CẢ hành
+  // vi (ghi thành công, UNITCONV=0) LẪN văn bản câu SQL thật (không còn lọc `UNITCONV IS NOT NULL`) — chỉ
+  // kiểm hành vi qua mock KHÔNG đủ để bắt lỗi này (mock mô phỏng theo logic JS của lookupSkuDefUnitInfo(),
+  // không mô phỏng đúng văn bản SQL thật — xem chú thích tại mergeUpsertRowWithSkuDefJoin()).
+  await run.run('LẦN 7: SKU_DEF.UNITCONV = NULL (PICEUNIT/TAX_CODE vẫn có dữ liệu) -> VẪN ghi thành công với UNITCONV=0, khớp ĐÚNG hành vi cũ (không bị MERGE chặn ghi oan)', async () => {
+    queryLog = []; CSPRICE_DB = []; seq = 0;
+    SKU_DEF_DB = { S1: { PICEUNIT: 'BO ', UNITCONV: null, TAX_CODE: 'T5' } };
+    const { insertWholesalePrice } = freshClient();
+    const key = await insertWholesalePrice({ custId: 'C1', skuId: 'S1', price: 100, frDate: '2026-01-01', toDate: '2026-01-31' });
+    assertEqual(key.custId, 'C1', 'phải ghi THÀNH CÔNG dù UNITCONV là NULL (khớp đúng hành vi cũ)');
+    assertEqual(CSPRICE_DB[0].UNITCONV, 0, 'UNITCONV NULL phải được ghi thành 0 (ISNULL), không bị bỏ qua');
+    assert(queryLog.some(q => /^MERGE dbo\.CSPRICE\b/.test(q) && /ISNULL\(UNITCONV,\s*0\)/i.test(q)), 'câu MERGE thật phải dùng ISNULL(UNITCONV,0), KHÔNG lọc UNITCONV IS NOT NULL');
+    assert(!queryLog.some(q => /^MERGE dbo\.CSPRICE\b/.test(q) && /UNITCONV IS NOT NULL/i.test(q)), 'câu MERGE KHÔNG được còn lọc UNITCONV IS NOT NULL (sẽ chặn ghi oan, SAI khác hành vi cũ)');
+    SKU_DEF_DB = { S1: { PICEUNIT: 'BO ', UNITCONV: 1, TAX_CODE: 'T5' } }; // khôi phục cho các test sau
   });
 
   await run.run('Kết nối lỗi (override cfg, user sai) -> DsmartConfigError rõ ràng', async () => {
