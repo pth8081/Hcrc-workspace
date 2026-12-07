@@ -1,8 +1,30 @@
 # Phiên bản hiện tại
 
-**32.7** (nguồn: `server/package.json`, field `version`, cũng là số hiển thị ở badge góc màn hình +
+**32.8** (nguồn: `server/package.json`, field `version`, cũng là số hiển thị ở badge góc màn hình +
 `/api/health`). Từ v2.0 trở đi đổi sang định dạng `MAJOR.MINOR` (không còn semver 3 phần kiểu
 `1.100.0`) — xem quy tắc đánh version trong `CLAUDE.md`.
+
+## v32.8 (2026-12): Văn Phòng Phẩm — sửa lỗi chọn nhầm cột giá + cảnh báo mặt hàng thiếu giá trước khi lưu
+
+Người dùng báo cáo: sửa kỳ Văn Phòng Phẩm rồi thêm mặt hàng mới, giá
+không hiện trên phần mềm. Nguyên nhân: file báo giá có cả cột "ĐƠN GIÁ
+CHƯA VAT" và cột "Đơn giá" — bộ nhận diện cột cũ chọn nhầm cột "chưa
+VAT" (đứng trước) làm cột giá chính thức; mặt hàng mới thường chỉ điền
+cột "Đơn giá", để trống cột "chưa VAT" → đọc ra giá trống.
+
+- Vá: `detectColumnMap()` (`lib/vppCatalog.js`) — khớp CHÍNH XÁC tên cột
+  "Đơn giá" luôn thắng khớp "chứa cụm từ", bất kể cột nào đứng trước.
+  Khớp "chứa cụm từ" chỉ còn là dự phòng cho file CHỈ CÓ 1 cột giá kiểu
+  "ĐƠN GIÁ CHƯA VAT" (không có cột "Đơn giá" riêng).
+- Phòng ngừa thêm: nút "⬇️ Tải Mẫu Excel" nổi bật hơn + dòng nhắc nên
+  dùng đúng mẫu; bảng xem trước danh mục hiện cảnh báo rõ nếu còn mặt
+  hàng không đọc được giá; bấm Tạo Kỳ/Lưu Thay Đổi khi còn mặt hàng
+  thiếu giá phải xác nhận qua hộp thoại liệt kê rõ mặt hàng đó, Hủy thì
+  chặn lưu hẳn.
+- Test mới: `tests/test-vpp-catalog-dual-price-column.js` (5 kịch bản)
+  + 4 kịch bản mới trong `tests/test-vpp.js` (33/33 pass). Toàn bộ bộ
+  test VPP khác chạy lại không regression. Review độc lập 2 đợt (fix
+  gốc + tính năng cảnh báo) xác nhận không lỗi.
 
 ## v32.7 (2026-12): "📊 Báo Cáo Cài Đặt Giá" — thêm "📥 Xuất File Lỗi" để up lại đúng dòng/mã hàng lỗi
 

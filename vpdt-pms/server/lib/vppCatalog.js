@@ -35,12 +35,23 @@ const FIELD_HINTS = {
 // thay vì so khớp tuyệt đối — vẫn phải phân biệt được với cột "Giá mới ..." (giá tương lai, bỏ qua).
 const PRICE_HINT = 'don gia';
 
+// BUG THẬT (12/2026, "Biển tên cài mặt cười" 7.000đ bị mất giá sau khi sửa kỳ + thêm mặt hàng mới): 1
+// số phòng ban dùng file báo giá có CẢ 2 cột "ĐƠN GIÁ\nCHƯA VAT" (giá tham khảo trước thuế) VÀ "Đơn giá"
+// (giá chính thức, cột DUY NHẤT hệ thống dùng — vppCatalog không có khái niệm thuế/VAT riêng). Do cột
+// "ĐƠN GIÁ\nCHƯA VAT" đứng TRƯỚC cột "Đơn giá" và CHỨA cụm "don gia", khớp CHỨA (ở dưới) chọn nhầm cột
+// đó làm cột giá — mặt hàng cũ còn giá đúng ở hình do thường được điền sẵn cả 2 cột (trùng/gần giống
+// nên không lộ), còn mặt hàng MỚI thêm chỉ điền cột "Đơn giá" chính thức, để trống cột "chưa VAT" ->
+// đọc ra giá trống. Khớp TUYỆT ĐỐI "Đơn giá" phải LUÔN được ưu tiên hơn khớp CHỨA bất kể thứ tự cột,
+// khớp CHỨA chỉ còn là phương án dự phòng cho file CHỈ CÓ 1 cột giá kiểu "ĐƠN GIÁ\nCHƯA VAT" (không có
+// cột "Đơn giá" riêng nào khác) — giữ tương thích các file cũ không bị ảnh hưởng bởi lỗi này.
+
 // Dò dòng đầu tiên có ít nhất 1 cột khớp tiêu đề "Tên mặt hàng" — coi đó là dòng header, lập bản đồ cột.
 // Không tìm thấy (file không có header, hoặc đặt tên khác hẳn) -> trả về null, dùng lại kiểu cũ: cột 1 =
 // tên, cột 2 = đơn vị theo VỊ TRÍ (giữ tương thích các file catalog đơn giản 2 cột không header).
 function detectColumnMap(headerCells) {
   const map = {};
   let foundName = false;
+  let pricePartialIdx; // khớp CHỨA "don gia" đầu tiên gặp — chỉ dùng khi KHÔNG có cột khớp tuyệt đối nào
   headerCells.forEach((raw, idx) => {
     const h = normalizeHeader(raw);
     if (!h) return;
@@ -51,8 +62,12 @@ function detectColumnMap(headerCells) {
         if (field === 'name') foundName = true;
       }
     }
-    if (map.price === undefined && h.includes(PRICE_HINT)) map.price = idx;
+    if (map.price === undefined) {
+      if (h === PRICE_HINT) map.price = idx; // khớp tuyệt đối "Đơn giá" -> LUÔN thắng, bất kể thứ tự cột
+      else if (pricePartialIdx === undefined && h.includes(PRICE_HINT)) pricePartialIdx = idx;
+    }
   });
+  if (map.price === undefined && pricePartialIdx !== undefined) map.price = pricePartialIdx;
   return foundName ? map : null;
 }
 
