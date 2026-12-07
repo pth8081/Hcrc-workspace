@@ -1,8 +1,17 @@
 # Phiên bản hiện tại
 
-**32.11** (nguồn: `server/package.json`, field `version`, cũng là số hiển thị ở badge góc màn hình +
+**32.12** (nguồn: `server/package.json`, field `version`, cũng là số hiển thị ở badge góc màn hình +
 `/api/health`). Từ v2.0 trở đi đổi sang định dạng `MAJOR.MINOR` (không còn semver 3 phần kiểu
 `1.100.0`) — xem quy tắc đánh version trong `CLAUDE.md`.
+
+## v32.12 (2026-12): Giá Bán Buôn — alert "Thêm Giá Mới" nêu rõ phạm vi siêu thị đang áp dụng
+
+Người dùng báo cáo: alert kết quả chỉ ghi Mã Khách B2B/Mã Sản Phẩm,
+không nêu đang áp dụng cho siêu thị nào — nhất là khó hiểu khi lỗi xảy
+ra ở tầng HO (DSmart16 Trung Tâm, trước khi kịp chạm siêu thị nào).
+Thêm dòng "🏬 Áp dụng cho: ..." vào đầu alert (cả lỗi lẫn thành công).
+Test: 88/88 kịch bản `test-dsmart-price-ui.js` pass (thêm 1 kịch bản
+mới). CSP sweep sạch.
 
 ## v32.11 (2026-12): KHẨN — revert v32.10 (tăng concurrency Giá Bán Buôn) do gây lỗi thật trên production
 

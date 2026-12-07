@@ -12642,3 +12642,35 @@ production.
 
 **Thao tác deploy**: chỉ cần copy code + `pm2 restart` (cả lần tăng lẫn
 lần revert), không đổi `schema.sql`/`.env`/`dependencies`.
+
+## 6an. Giá Bán Buôn: alert kết quả "Thêm Giá Mới" phải nêu rõ phạm vi siêu thị đang áp dụng (12/2026)
+
+Người dùng báo cáo thật (đợt theo dõi sự cố mục "6am"): alert kết quả
+sau khi bấm "✅ Thêm Giá Mới Vào DSmart" chỉ liệt kê Mã Khách B2B/Mã Sản
+Phẩm của từng dòng lỗi, KHÔNG hề nêu đang áp dụng cho siêu thị nào —
+"Có cả siêu thị nhưng bạn không ghi được siêu thị nào thành công và
+siêu thị nào thất bại, chỉ ghi mã". Rà lại phát hiện: lỗi THẬT ở đúng
+sự cố đang theo dõi xảy ra ở TẦNG HO (DSmart16 Trung Tâm) — TRƯỚC KHI
+kịp chạm tới bước ghi từng siêu thị (xem `insertWholesalePrice()`,
+`lib/dsmartSqlClient.js`) — nên những dòng đó CHƯA TỪNG CÓ `storeResults`
+để báo "siêu thị nào thành công/thất bại" (phần tóm tắt đó,
+`dsmartPriceAggregateStoreSummary()`, đã có sẵn từ trước và vẫn hoạt
+động đúng cho các dòng ĐÃ tới được bước fan-out xuống siêu thị — chỉ là
+không hiện ra gì cho những dòng chưa từng chạm tới bước đó).
+
+**Cách vá**: thêm `dsmartPriceTargetStoreLabel(targetStoreIds)`
+(`public/js/module-itsupport-dsmartprice.js`) — đổi `targetStoreIds`
+(null = "Tất Cả", mảng = đã chọn riêng, rỗng = không siêu thị nào) sang
+nhãn đọc được (mã + tên siêu thị) từ danh sách đã nạp sẵn cho ô chọn
+siêu thị. Gắn dòng **"🏬 Áp dụng cho: ..."** vào NGAY ĐẦU alert kết quả
+của "1. Thêm Giá Mới" (cả nhánh thành công lẫn lỗi) — luôn rõ phạm vi
+đang áp dụng bất kể lỗi xảy ra ở tầng HO (không có storeResults) hay ở
+tầng từng siêu thị (có storeResults, hiện chi tiết thêm ở dòng dưới).
+
+**Test**: thêm 1 kịch bản vào `tests/test-dsmart-price-ui.js` xác nhận
+alert nêu đúng "🏬 Áp dụng cho: Tất Cả siêu thị đang bật" (kịch bản
+không chọn riêng siêu thị nào). Hồi quy toàn bộ 88 kịch bản trong file,
+không lỗi. CSP sweep sạch (không thêm inline onclick/style nào).
+
+**Thao tác deploy**: chỉ cần copy code + `pm2 restart`, không đổi
+`schema.sql`/`.env`/`dependencies`.
