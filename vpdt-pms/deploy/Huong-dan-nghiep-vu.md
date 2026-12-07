@@ -12740,13 +12740,33 @@ sau khi theo dõi hiệu quả 2 cải tiến này):
      1 lượt BULK DUY NHẤT cho CẢ batch (xem cải tiến 1 ở trên), không
      lặp lại theo từng dòng nên không thuộc nhóm rủi ro "trả giá timeout
      lặp lại" mà cơ chế này nhằm giải quyết.
+   - **RACE CONDITION phát hiện + vá qua review độc lập (BẮT BUỘC sau
+     mỗi lần triển khai, xem CLAUDE.md)**: bản ĐẦU của `callHoOperation()`
+     xoá cooldown VÔ ĐIỀU KIỆN mỗi khi 1 lượt gọi thành công (`hoFailureCooldownAt
+     = ... : null`) — vì `APPLY_ROW_CONCURRENCY` chạy nhiều dòng ĐỒNG THỜI
+     dùng CHUNG đúng 1 biến cooldown này, nếu 1 dòng (khởi động TRƯỚC) chỉ
+     hoàn tất thành công SAU KHI 1 dòng KHÁC (chạy song song) đã ghi nhận
+     HO lỗi/chậm, thành công MUỘN đó sẽ XOÁ MẤT cooldown mới hơn — đúng
+     kịch bản thật đang cố vá ("N dòng chạy cùng lúc, 1 vài dòng lỗi") có
+     thể KHÔNG được bảo vệ triệt để dưới tải đồng thời thật. Đã vá: chỉ
+     cho phép cập nhật cooldown khi lượt gọi đó khởi động TẠI HOẶC SAU
+     thời điểm cooldown hiện tại được ghi (bằng chứng phục hồi THẬT) — nếu
+     KHÔNG, bỏ qua, giữ nguyên cooldown mới hơn của 1 lượt gọi khác. Thêm 1
+     kịch bản test THẬT mô phỏng đúng 2 dòng chạy đồng thời qua
+     `Promise.all` (đã xác nhận: revert bản vá thì test FAIL đúng kịch bản
+     mô tả, phục hồi bản vá thì PASS) — không chỉ tin suy luận lý thuyết.
+     Tiện thể vá kèm 2 chỗ khác cùng file cũng thiếu giữ `cause`
+     (`checkSkuDefExists()`/`checkDealerCustIds()`) để nhất quán, phòng
+     trường hợp sau này mở rộng phạm vi `callHoOperation()` bọc luôn các
+     hàm đó.
 
 **Test**: thêm 5 kịch bản vào `tests/test-dsmart-price-mode.js` (gộp
-kiểm tra DIRECT_DB — 92/92, trước 87) + 11 kịch bản vào
-`tests/test-dsmart-store-fanout.js` (cooldown pool HO — 3 nhóm: mất kết
-nối, ETIMEOUT, chậm bất thường nhưng vẫn thành công, mirror đúng khuôn 3
-nhóm đã có cho từng siêu thị). Hồi quy toàn bộ 9 file test Giá Bán Buôn
-(458 kịch bản), không lỗi.
+kiểm tra DIRECT_DB — 92/92, trước 87) + 14 kịch bản vào
+`tests/test-dsmart-store-fanout.js` (cooldown pool HO — 3 nhóm mirror
+đúng khuôn 3 nhóm đã có cho từng siêu thị: mất kết nối, ETIMEOUT, chậm
+bất thường nhưng vẫn thành công — cộng 1 kịch bản race condition ở trên,
+44/44). Hồi quy toàn bộ 9 file test Giá Bán Buôn (463 kịch bản), không
+lỗi.
 
 **Thao tác deploy**: chỉ cần copy code + `pm2 restart`, không đổi
 `schema.sql`/`.env`/`dependencies`.

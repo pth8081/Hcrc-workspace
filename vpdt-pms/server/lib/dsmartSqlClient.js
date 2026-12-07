@@ -305,7 +305,17 @@ async function callHoOperation(fn) {
   try {
     const result = await fn();
     const durationMs = Date.now() - startedAt;
-    hoFailureCooldownAt = durationMs >= HO_SLOW_THRESHOLD_MS ? Date.now() : null;
+    // LỖI THẬT phát hiện qua review độc lập (12/2026) — RACE CONDITION khi NHIỀU dòng chạy ĐỒNG THỜI
+    // (Promise.all, xem APPLY_ROW_CONCURRENCY): nếu dòng NÀY khởi động (startedAt) TRƯỚC lúc 1 dòng KHÁC
+    // (chạy song song) vừa ghi nhận HO lỗi/chậm (hoFailureCooldownAt mới hơn startedAt của dòng này), thì
+    // 1 lần THÀNH CÔNG của dòng NÀY KHÔNG phải bằng chứng HO đã phục hồi SAU lỗi đó — ghi đè vô điều kiện
+    // (như bản đầu) sẽ XOÁ MẤT cooldown mới hơn, khiến các dòng kế tiếp mất bảo vệ ngay trong CÙNG lô. Chỉ
+    // cho phép cập nhật (xoá cooldown khi nhanh, hoặc set cooldown khi chậm) nếu dòng này khởi động TẠI
+    // HOẶC SAU thời điểm cooldown hiện tại được ghi (bằng chứng phục hồi THẬT, chạy sau khi biết có vấn đề)
+    // — nếu KHÔNG, bỏ qua, giữ nguyên cooldown mới hơn của dòng khác.
+    if (hoFailureCooldownAt == null || startedAt >= hoFailureCooldownAt) {
+      hoFailureCooldownAt = durationMs >= HO_SLOW_THRESHOLD_MS ? Date.now() : null;
+    }
     return result;
   } catch (err) {
     if (err instanceof DsmartConfigError || (err && err.code === 'ETIMEOUT')) hoFailureCooldownAt = Date.now();
@@ -745,7 +755,7 @@ async function checkSkuDefExists(pool, skuIds) {
   try {
     result = await req.query(`SELECT SKU_ID, PICEUNIT, UNITCONV, TAX_CODE FROM dbo.SKU_DEF WHERE SKU_ID IN (${placeholders.join(', ')});`);
   } catch (err) {
-    throw new DsmartSqlError(`Lỗi kiểm tra danh sách Mã Sản Phẩm trong danh mục SKU_DEF: ${err.message} — kiểm tra tài khoản SQL đã được GRANT SELECT trên dbo.SKU_DEF chưa (khác quyền trên CSPRICE).`);
+    throw new DsmartSqlError(`Lỗi kiểm tra danh sách Mã Sản Phẩm trong danh mục SKU_DEF: ${err.message} — kiểm tra tài khoản SQL đã được GRANT SELECT trên dbo.SKU_DEF chưa (khác quyền trên CSPRICE).`, err);
   }
   const foundBySkuId = new Map((result.recordset || []).map(r => [String(r.SKU_ID).trim(), r]));
   for (const skuId of unique) {
@@ -789,7 +799,12 @@ async function validateDealerExists(pool, custId) {
     // Giữ `cause` (12/2026, phát hiện khi làm callHoOperation() ở trên — THIẾU `err` làm cause ở đây khiến
     // `err.code` ('ETIMEOUT') KHÔNG được giữ lại trên lỗi mới, nên callHoOperation() không nhận diện được
     // đây là "HO tạm không khả dụng" nếu timeout xảy ra NGAY Ở BƯỚC kiểm tra Mã Khách B2B, trước cả bước
-    // ghi CSPRICE — khác các hàm SQL khác trong file này đã giữ cause đúng, đây là chỗ duy nhất bị sót).
+    // ghi CSPRICE. ĐÂY LÀ CHỖ QUAN TRỌNG NHẤT cần vá vì nằm trên đường gọi CHÍNH được callHoOperation() bọc
+    // — review độc lập (12/2026) phát hiện thêm 2 chỗ KHÁC cùng file cũng thiếu cause y hệt
+    // (checkSkuDefExists()/checkDealerCustIds() ở bản TRA HÀNG LOẠT ngay dưới) đã vá CÙNG lúc cho nhất
+    // quán, dù 2 hàm đó hiện CHƯA được callHoOperation() bọc (chỉ 1 lượt BULK/request, xem chú thích tại
+    // định nghĩa callHoOperation()) nên không gây lỗi chức năng ngay — chỉ là tránh để sót nếu sau này mở
+    // rộng phạm vi bọc.
     throw new DsmartSqlError(`Lỗi kiểm tra Mã Khách B2B "${custId}" trong danh mục DEALER: ${err.message} — kiểm tra tài khoản SQL đã được GRANT SELECT trên dbo.DEALER chưa (khác quyền trên CSPRICE/SKU_DEF).`, err);
   }
   if (!result.recordset?.length) {
@@ -819,7 +834,7 @@ async function checkDealerCustIds(pool, custIds) {
   try {
     result = await req.query(`SELECT CUST_ID FROM dbo.DEALER WHERE BLOCK_CODE = 0 AND CUST_ID IN (${placeholders.join(', ')});`);
   } catch (err) {
-    throw new DsmartSqlError(`Lỗi kiểm tra danh sách Mã Khách B2B trong danh mục DEALER: ${err.message} — kiểm tra tài khoản SQL đã được GRANT SELECT trên dbo.DEALER chưa (khác quyền trên CSPRICE/SKU_DEF).`);
+    throw new DsmartSqlError(`Lỗi kiểm tra danh sách Mã Khách B2B trong danh mục DEALER: ${err.message} — kiểm tra tài khoản SQL đã được GRANT SELECT trên dbo.DEALER chưa (khác quyền trên CSPRICE/SKU_DEF).`, err);
   }
   return new Set((result.recordset || []).map(r => String(r.CUST_ID).trim()));
 }
