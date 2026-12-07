@@ -106,6 +106,11 @@ async function main() {
       confirmResult.savedItems && confirmResult.savedItems.find(it => it.name === 'Biển tên cài mặt cười')?.price === null,
       JSON.stringify(confirmResult.savedItems));
 
+    // Lưu thành công -> resetVppNewPeriodForm() phải dọn sạch cảnh báo của lượt trước, không để sót lại
+    // cho form trắng của lượt tạo kỳ TIẾP THEO (dễ gây hoang mang "sao chưa tải file đã thấy cảnh báo").
+    const warningAfterReset = await page.evaluate(() => document.getElementById('vppCatalogMissingPriceWarning').classList.contains('hidden'));
+    record('Sau khi lưu thành công, resetVppNewPeriodForm() dọn sạch cảnh báo thiếu giá của lượt trước', warningAfterReset === true);
+
     // ===== 4) KHÔNG có mặt hàng thiếu giá: lưu luôn, KHÔNG hiện confirm() nào =====
     await openFormAndSetCatalog(page, ITEMS_ALL_PRICED);
     const noMissingResult = await page.evaluate(async () => {

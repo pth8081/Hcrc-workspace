@@ -1154,6 +1154,7 @@ function loadVppPeriodIntoForm(p) {
   document.getElementById('vppCatalogPreviewWrap').classList.add('hidden');
   clearSingleFileInput('vppCatalogFileInput', 'vppCatalogFileChip');
   document.getElementById('vppCatalogStatus').innerText = '';
+  document.getElementById('vppCatalogMissingPriceWarning').classList.add('hidden'); // dọn cảnh báo giá của file CŨ (nếu có) — đang mở lại kỳ, chưa chọn file mới nào
   const catInfo = document.getElementById('vppCatalogCurrentInfo');
   if (catInfo) {
     catInfo.classList.remove('hidden');
@@ -1335,6 +1336,7 @@ function resetVppNewPeriodForm() {
   document.getElementById('vppNewPeriodBudget').value = '100.000'; // mặc định ban đầu 100.000đ/người, admin vẫn sửa được ở lượt tạo kỳ tiếp theo
   document.getElementById('vppCatalogPreviewWrap').classList.add('hidden');
   document.getElementById('vppCatalogStatus').innerText = '';
+  document.getElementById('vppCatalogMissingPriceWarning').classList.add('hidden'); // dọn cảnh báo giá của lượt tạo/sửa TRƯỚC, tránh hiện nhầm cho form trắng mới
   const catInfo = document.getElementById('vppCatalogCurrentInfo');
   if (catInfo) catInfo.classList.add('hidden');
   vppPendingCatalog = null;
