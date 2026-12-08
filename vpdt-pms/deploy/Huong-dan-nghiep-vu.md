@@ -12778,3 +12778,65 @@ dõi hiệu quả 2 cải tiến trên trong thực tế):
 - Gộp nhiều dòng vào ÍT round-trip SQL hơn mỗi siêu thị (VD `MERGE` +
   table-valued parameter) — tiềm năng tăng tốc nhiều nhất nhưng rủi
   ro/công sức cao nhất, cần thiết kế lại kỹ phần ghi CSPRICE.
+
+## 6ap. KHẨN: thử gộp mỗi dòng ghi CSPRICE thành 1 câu `MERGE` (v32.14) RỒI REVERT NGAY (v32.15) — gây lỗi timeout thật trên production (12/2026)
+
+Sau mục "6ao", người dùng xác nhận "Bạn làm đi, đảm bảo performance được
+cải thiện" cho phương án còn lại (gộp số lượt SQL CHO MỖI DÒNG bằng
+`MERGE`, đã loại phương án gộp NHIỀU DÒNG vì rủi ro cao hơn — xem phân
+tích ở trên). Đã triển khai `mergeUpsertRowWithSkuDefJoin()` thay cho
+`lookupSkuDefUnitInfo()`+`tryOverwriteExistingRow()`+`insertNewRow()`,
+qua 2 vòng review độc lập song song (vá 2 phát hiện: code chết
+`err.code===229`, khác biệt hành vi UNITCONV=NULL), hồi quy 465 kịch bản
+test đều pass, merge thành v32.14.
+
+**NGAY SAU KHI deploy production, người dùng báo cáo THẬT**: upload 30
+dòng, 21 dòng lỗi "Timeout: Request failed to complete in 15000ms", chỉ
+9 dòng (toàn bộ là GHI ĐÈ giá đã có) thành công — tỷ lệ lỗi NẶNG HƠN HẲN
+so với trước khi có MERGE (dù áp dụng cho CẢ 34 siêu thị, đúng kịch bản
+từng chạy ổn ở các đợt trước). Người dùng yêu cầu rõ: "quay về cái phiên
+bản mà up 900 dòng ấy... có vẻ là có vấn đề ở phần logic xử lý rồi."
+
+**Xử lý KHẨN (revert trước, điều tra nguyên nhân gốc sau — đúng tinh thần
+đã áp dụng cho các sự cố production trước)**: `git revert -m 1` đúng 1
+merge commit của đợt MERGE (giữ nguyên các merge TRƯỚC đó, bao gồm cơ chế
+cooldown pool HO ở mục "6ao" — KHÔNG liên quan, không bị ảnh hưởng) — khôi
+phục nguyên vẹn `upsertPriceOnPool()` về cách ghi 2-3 lượt SQL riêng (đã
+chạy ổn định trước đó). Hồi quy lại 463 kịch bản test (đúng số lượng
+TRƯỚC khi có MERGE), pass hết. Version 32.14 -> 32.15 (revert).
+
+**Giả thuyết nguyên nhân gốc (CHƯA xác nhận chắc chắn — môi trường phát
+triển không có SQL Server thật để tái hiện, chỉ suy luận từ kiến thức
+chung về SQL Server, cần theo dõi thêm nếu muốn thử lại)**: câu lệnh
+`MERGE` trong SQL Server có đặc tính KHOÁ (locking)/tranh chấp tài nguyên
+khác hẳn 2 câu `UPDATE`/`INSERT` riêng biệt — đây là hạn chế ĐÃ ĐƯỢC BIẾT
+ĐẾN RỘNG RÃI của `MERGE` dưới tải đồng thời cao (nhiều nguồn tài liệu
+Microsoft/cộng đồng khuyến cáo cẩn trọng, thường cần thêm lock hint như
+`WITH (HOLDLOCK)` để đúng semantics nhưng CÓ THỂ làm tăng tranh chấp khoá
+nếu không tinh chỉnh kỹ). Thêm vào đó, bản MERGE mới GỘP LUÔN việc tra
+`SKU_DEF` vào CHUNG 1 câu lệnh với việc ghi `CSPRICE` (qua mệnh đề
+`USING`) — nghĩa là 1 câu lệnh DUY NHẤT nay giữ khoá trên CẢ 2 bảng cùng
+lúc, suốt thời gian chạy, KHÁC hẳn bản cũ (2 câu lệnh tách biệt, mỗi câu
+giữ khoá rất ngắn, không chồng lấn) — có thể đây là nguyên nhân chính gây
+tranh chấp/treo nhiều hơn, ĐẶC BIỆT nếu phần mềm bán hàng gốc (POS) cũng
+đang truy cập CSPRICE/SKU_DEF cùng lúc (ngoài tầm kiểm soát của app này,
+đã ghi nhận nhiều lần ở các sự cố trước). **Bài học quy trình quan trọng**:
+đây là đúng loại rủi ro đã được CẢNH BÁO TRƯỚC khi thiết kế (phần "RỦI RO
+CHƯA TEST ĐƯỢC THẬT" trong code/tài liệu mục "6ap" cũ) — nhưng lúc đó chỉ
+tập trung cảnh báo rủi ro QUYỀN HẠN (permission), KHÔNG lường trước được
+rủi ro về HIỆU NĂNG/KHOÁ dưới tải thật — môi trường test (mock JS thuần,
+không có SQL Server thật) về bản chất KHÔNG THỂ bắt được lớp rủi ro này,
+dù đã test "đủ kỹ" theo đúng quy trình (2 vòng review độc lập, 465 kịch
+bản). Xác nhận lại: **thay đổi hiệu năng chạm tới cách SQL Server THẬT xử
+lý khoá/tranh chấp tài nguyên không thể đảm bảo an toàn chỉ bằng test
+mock nội bộ — PHẢI đo thực nghiệm trên server thật (mục còn thiếu đã nêu
+ở "6ao") trước khi coi là đã đủ an toàn để triển khai các thay đổi tương
+tự trong tương lai.**
+
+**Việc còn lại sau đợt revert này**: KHÔNG thử lại phương án `MERGE` cho
+tới khi có cách đo thực nghiệm an toàn thật (qua IT, giờ ít tải, trên 1-2
+siêu thị trước khi áp dụng rộng) — xem đây là phương án TẠM GÁC, không
+phải đã loại bỏ hẳn, chỉ là chưa đủ cơ sở để triển khai lại an toàn.
+
+**Thao tác deploy**: chỉ cần copy code + `pm2 restart`, không đổi
+`schema.sql`/`.env`/`dependencies`.
