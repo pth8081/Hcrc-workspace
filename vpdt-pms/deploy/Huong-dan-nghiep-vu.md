@@ -13133,3 +13133,58 @@ admin vẫn bị chặn ở module gate) + `tests/test-dsmart-price-ui.js` (3
 kịch bản Playwright THẬT xác nhận nút ẩn/hiện đúng theo quyền, cấp rồi gỡ
 lại không bị kẹt). Thao tác deploy: chỉ copy code + `pm2 restart`, không
 đổi `schema.sql`/`.env`/`dependencies`.
+
+## 6au. LỖI THẬT PRODUCTION đã vá: "Thêm Giá Mới" nhiều dòng CÙNG 1 Mã Khách B2B tự tranh chấp khoá, gây timeout dây chuyền (12/2026)
+
+Người dùng báo cáo thật (ảnh chụp màn hình): upload 1 file 34 dòng (xác
+nhận CẢ 34 dòng CÙNG 1 Mã Khách B2B, chỉ khác Mã Sản Phẩm), 11/34 dòng
+thành công nhưng **23/34 dòng lỗi** `Timeout: Request failed to complete
+in 15000ms` — ngay cả SAU KHI đã có cơ chế cooldown HO (mục "6ao") đang
+chạy.
+
+**Nguyên nhân THẬT, KHÁC HẲN 2 sự cố trước ở cùng khu vực ("6am"/"6ap")**:
+`PK_CSPRICE = (CUST_ID, SKU_ID)` khiến nhiều dòng CÙNG 1 Mã Khách B2B nằm
+liền trang dữ liệu trên DSmart16. `runApplyQueueDrainLoop()` xử lý tối đa
+`APPLY_ROW_CONCURRENCY=5` dòng **đồng thời trên toàn hệ thống, không phân
+biệt khách hàng** — khi 1 file CHỈ có 1 khách hàng (rất phổ biến — 1 lượt
+"Thêm Giá Mới" thường là giá của ĐÚNG 1 khách), 5 dòng cùng ghi đồng thời
+cho CÙNG 1 khách tự TRANH CHẤP KHOÁ/TRANG với CHÍNH NHAU trên SQL Server
+DSmart16 → timeout dây chuyền. Khác "6am" (đè pool/siêu thị, chỉ xảy ra
+khi áp dụng ÍT siêu thị) — sự cố này xảy ra BẤT KỂ áp dụng cho bao nhiêu
+siêu thị, chỉ phụ thuộc số khách hàng phân biệt trong batch đang chạy
+đồng thời. Cooldown HO (mục "6ao") chỉ giúp các dòng SAU trong cooldown
+bỏ qua NHANH hơn (đỡ tốn 15s vô ích), **KHÔNG giúp dòng nào ghi THÀNH
+CÔNG** — gốc vấn đề (tự tranh chấp) vẫn còn nguyên.
+
+**Cách vá** (phạm vi hẹp, rút kinh nghiệm 2 sự cố thật "6am"/"6ap" ở cùng
+khu vực — KHÔNG đổi `APPLY_ROW_CONCURRENCY`/`pool.max` nào, chỉ đổi CÁCH
+CHỌN dòng để chạy đồng thời): `runApplyQueueDrainLoop()`
+(`routes/dsmartWholesalePrice.js`) rút 1 "cửa sổ" ứng viên LỚN HƠN
+(`APPLY_ROW_CONCURRENCY × SAME_CUST_ID_CONCURRENCY_WINDOW = 5×8 = 40`),
+rồi chỉ chọn tối đa 5 dòng **KHÔNG TRÙNG Mã Khách B2B nào trong CÙNG 1
+lượt đồng thời** — dòng cùng khách hàng với 1 dòng đã chọn bị để dành cho
+lượt rút KẾ TIẾP (không xử lý, không xoá khỏi hàng đợi ở lượt này). Khác
+khách hàng vẫn chạy ĐỒNG THỜI như cũ — giữ nguyên lợi ích tốc độ cho
+trường hợp phổ biến (file/nhiều job cùng lúc có nhiều khách hàng khác
+nhau). File CHỈ 1 khách hàng (như sự cố vừa báo) tự động chuyển sang xử
+lý TUẦN TỰ hoàn toàn — chậm hơn chạy song song nhưng loại bỏ hẳn nguồn
+gốc tranh chấp khoá, không còn 15s timeout vô ích cho từng dòng.
+
+**Test**: thêm 2 kịch bản "probe" vào `tests/test-dsmart-apply-queue.js`
+(mirror cơ chế probe đã dùng ở mục "6ak" — mock `insertWholesalePrice()`
+tự treo lại, chỉ resolve khi test chủ động release, CHỨNG MINH THẬT số
+lệnh cùng "đang treo" thay vì chỉ tin cấu trúc code):
+1. 10 dòng CÙNG 1 Mã Khách B2B → xác nhận KHÔNG BAO GIỜ có >1 lệnh cùng
+   đang treo (tuần tự hoàn toàn), vẫn ghi ĐỦ cả 10 dòng.
+2. 10 dòng, 5 Mã Khách B2B khác nhau (2 dòng/khách) → xác nhận VẪN chạy
+   đồng thời đúng 5 dòng/lượt như cũ (không giảm tốc oan cho trường hợp
+   phổ biến).
+
+Tự xác nhận cả 2 kịch bản THẬT SỰ phát hiện được regression: tạm `git
+stash` riêng bản vá route (giữ nguyên bản test mới) → kịch bản 1 FAIL
+đúng như kỳ vọng (5 lệnh cùng đang treo thay vì 1); khôi phục bản vá →
+PASS. Hồi quy toàn bộ 7 file test Giá Bán Buôn liên quan + Playwright
+`test-dsmart-price-ui.js` (93 kịch bản), không lỗi.
+
+**Thao tác deploy**: chỉ cần copy code + `pm2 restart`, không đổi
+`schema.sql`/`.env`/`dependencies`.
