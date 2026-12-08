@@ -68,6 +68,7 @@ const operationImportRoutes = require('./routes/operationImport');
 const operationOrderApiSyncRoutes = require('./routes/operationOrderApiSync');
 const inventorySyncAdminRoutes = require('./routes/inventorySyncAdmin');
 const dsmartWholesalePriceRoutes = require('./routes/dsmartWholesalePrice');
+const { isSchedulerInstance } = require('./lib/clusterInstance');
 const pwaManifestRoutes = require('./routes/pwaManifest');
 const budgetTemplateImportRoutes = require('./routes/budgetTemplateImport');
 const downloadRoutes = require('./routes/download');
@@ -525,7 +526,9 @@ async function start() {
     // cho từng tiến trình trong cluster; không đặt biến này khi chạy 1 tiến trình (fork mode, mặc
     // định trước đây) nên vẫn chạy như cũ. Không chặn ở đây thì mỗi tiến trình đều tự lặp lại job này,
     // gửi trùng email nhắc hạn N lần (N = số tiến trình).
-    const isSchedulerInstance = !process.env.NODE_APP_INSTANCE || process.env.NODE_APP_INSTANCE === '0';
+    // isSchedulerInstance giờ import từ lib/clusterInstance.js (12/2026, LẦN 8 — hàng đợi "Thêm Giá Mới"
+    // hàng loạt cũng cần đúng kiểm tra này ở routes/dsmartWholesalePrice.js, tách ra dùng CHUNG để không
+    // lệch logic giữa 2 nơi theo thời gian) — hành vi giữ NGUYÊN 100%, chỉ đổi nơi định nghĩa.
     if (isSchedulerInstance) {
       // Di trú quyền Xem cũ submissionView/contractView/carView/officeView -> deptViewScopeConfig.
       // extraViewers: CHẠY Ở ĐÂY (server, lúc khởi động) — KHÔNG lặp lại định kỳ như các job nhắc hạn
@@ -596,6 +599,24 @@ async function start() {
       // dsmartRetryStoreFanOutQueue.js).
       runDsmartRetryStoreFanOutQueue().catch(err => console.error('⛔ dsmartRetryStoreFanOutQueue lỗi:', err.message));
       setInterval(() => { runDsmartRetryStoreFanOutQueue().catch(err => console.error('⛔ dsmartRetryStoreFanOutQueue lỗi:', err.message)); }, 10 * 60 * 1000);
+      // Hàng đợi "Thêm Giá Mới" hàng loạt (12/2026, LẦN 8 — xem chú thích đầy đủ tại
+      // routes/dsmartWholesalePrice.js::runApplyQueueDrainLoop()/sql/schema.sql ngay trên CREATE TABLE
+      // dbo.DsmartPriceApplyJobs). resumeApplyQueueOnStartup() phục hồi job dở dang từ trước khi restart.
+      //
+      // setInterval NGẮN (5 giây, LỖI THẬT phát hiện lúc review độc lập — KHÁC các job khác ở trên dùng
+      // 10 PHÚT/lần): PM2 chạy cluster NHIỀU tiến trình, route POST /apply-jobs (routes/
+      // dsmartWholesalePrice.js) có thể được BẤT KỲ tiến trình nào xử lý (PM2 tự cân bằng tải request) —
+      // nếu để request đó TỰ đánh thức vòng lặp rút hàng đợi ngay tại ĐÚNG tiến trình vừa nhận request,
+      // NHIỀU tiến trình có thể mỗi tiến trình tự chạy 1 bản vòng lặp riêng cùng lúc, tổng số dòng xử lý
+      // ĐỒNG THỜI trên TOÀN HỆ THỐNG (DSmart16) vượt xa APPLY_ROW_CONCURRENCY đã chứng minh an toàn (VD 4
+      // tiến trình × 5 = 20 — ĐÚNG mức từng gây sự cố production thật, xem mục "6am"/"6ap"
+      // Huong-dan-nghiep-vu.md). Vá: runApplyQueueDrainLoop() (xem lib/clusterInstance.js) CHỈ thực sự
+      // chạy trên ĐÚNG isSchedulerInstance — route POST /apply-jobs vẫn gọi nó ngay (fire-and-forget, "best
+      // effort" — chạy NGAY nếu may mắn đúng tiến trình này xử lý request), còn setInterval 5 giây Ở ĐÂY
+      // (CHỈ chạy trên isSchedulerInstance) là lưới AN TOÀN đảm bảo job mới tạo ở BẤT KỲ tiến trình nào
+      // cũng được rút trong tối đa ~5 giây, không phụ thuộc may rủi tiến trình nào nhận request ban đầu.
+      dsmartWholesalePriceRoutes.resumeApplyQueueOnStartup().catch(err => console.error('⛔ resumeApplyQueueOnStartup lỗi:', err.message));
+      setInterval(() => { dsmartWholesalePriceRoutes.runApplyQueueDrainLoop().catch(err => console.error('⛔ dsmart apply-jobs drain loop (interval) lỗi:', err.message)); }, 5000);
       checkLaborContractExpiryReminders();
       setInterval(checkLaborContractExpiryReminders, 24 * 60 * 60 * 1000);
       // Tự tạo quỹ Phép Năm cho năm hiện tại (vá lỗ hổng thật — trước đây chỉ tạo đúng 1 lần lúc

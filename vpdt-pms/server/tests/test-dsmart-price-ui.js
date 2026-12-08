@@ -136,52 +136,88 @@ async function main() {
           { rowNumber: 2, custId: '240000000009', skuId: '2900999900', price: 12345, frDate: '2026-12-01', toDate: '2026-12-31', errors: [], hasOverlap: !!window.__mockPreviewHasOverlap }
         ] }) };
       }
-      // /apply (12/2026, "LỖI THẬT đã vá" — người dùng báo "Team IT vừa up giá ghi vào dsmart nhưng
-      // lỗi" kèm ảnh chụp MOBILE báo "0/1 dòng thành công, 1 dòng lỗi (xem console)" — trên điện thoại
-      // KHÔNG mở được DevTools nên không ai thấy được lý do thật) — giả lập ĐÚNG 1 dòng lỗi với thông
-      // điệp lỗi thật (giống hình dạng server trả về, routes/dsmartWholesalePrice.js) để xác nhận
-      // alert() MỚI hiện thẳng nội dung lỗi, không còn chỉ "xem console". `window.__mockApplyOverwritten`
-      // (Lần 5, audit chéo — thao tác THẬT qua cảnh báo ghi đè mới) chuyển sang kết quả THÀNH CÔNG kèm
-      // overwritten:true khi bật, giống hình dạng server trả về khi trùng CUST_ID/SKU_ID.
-      if (u === '/api/dsmart-price/apply' && method === 'POST') {
+      // /apply-jobs + /apply-jobs/:id (12/2026, "LỖI THẬT đã vá" — người dùng báo "Team IT vừa up giá ghi
+      // vào dsmart nhưng lỗi" kèm ảnh chụp MOBILE báo "0/1 dòng thành công, 1 dòng lỗi (xem console)" —
+      // trên điện thoại KHÔNG mở được DevTools nên không ai thấy được lý do thật) — giả lập ĐÚNG 1 dòng
+      // lỗi với thông điệp lỗi thật (giống hình dạng server trả về, routes/dsmartWholesalePrice.js) để
+      // xác nhận alert() MỚI hiện thẳng nội dung lỗi, không còn chỉ "xem console".
+      // LẦN 8 (12/2026) — route "Thêm Giá Mới" ĐÃ CHUYỂN hẳn sang job nền (applyDsmartPriceUpload() gọi
+      // POST /apply-jobs rồi POLL GET /apply-jobs/:id, xem chú thích đầy đủ tại hàm đó,
+      // public/js/module-itsupport-dsmartprice.js) — mock ở đây tạo job ở trạng thái RUNNING (doneRows=0),
+      // kết quả cuối (results) được TÍNH SẴN nhưng giữ riêng ở _pendingResults; mỗi lần GET
+      // /apply-jobs/:id (mock bên dưới) tiến thêm 1/3 tổng số dòng tới khi đủ thì mới chuyển DONE — vừa đủ
+      // để job 1 dòng xong NGAY ở lượt poll đầu (tick() đầu chạy ngay, không đợi interval 2s), vừa đủ để
+      // job NHIỀU dòng (450) cần vài lượt poll mới DONE, quan sát được chữ tiến độ "⏳ Đang xử lý" giữa lúc
+      // đang chạy (xem scenario "File 450 dòng" phía dưới).
+      // `window.__mockApplyOverwritten` (Lần 5, audit chéo — thao tác THẬT qua cảnh báo ghi đè mới)
+      // chuyển sang kết quả THÀNH CÔNG kèm overwritten:true khi bật, giống hình dạng server trả về khi
+      // trùng CUST_ID/SKU_ID. "↩️ Dùng Lại" (saveDsmartPriceReuse(), 1 dòng) vẫn gọi /apply đồng bộ cũ
+      // KHÔNG đổi — xem mock /apply riêng ngay dưới.
+      if (u === '/api/dsmart-price/apply-jobs' && method === 'POST') {
         window.__dsmartPriceApplyCalled = (window.__dsmartPriceApplyCalled || 0) + 1;
         const body = JSON.parse(opts.body);
         window.__dsmartPriceLastApplyBody = body; // 12/2026 — xác nhận UI gửi đúng cờ schedule
-        // LỖI ĐÃ VÁ (12/2026) — window.__dsmartPriceApplyBatchSizes ghi lại SỐ DÒNG của MỖI lượt gọi
-        // /apply (xác nhận client chia nhỏ đúng DSMART_PRICE_APPLY_BATCH_SIZE, không còn gửi nguyên 1
-        // lượt toàn bộ file như trước khi vá).
         window.__dsmartPriceApplyBatchSizes = window.__dsmartPriceApplyBatchSizes || [];
         window.__dsmartPriceApplyBatchSizes.push(body.rows.length);
-        // window.__mockApplyManyRows: trả về ĐÚNG 1 kết quả cho MỖI dòng trong lượt (thay vì chỉ rows[0]
+        let results;
+        // window.__mockApplyManyRows: trả về ĐÚNG 1 kết quả cho MỖI dòng của job (thay vì chỉ rows[0]
         // như các scenario khác) — dòng có skuId nằm trong window.__mockApplyFailSkuIds (nếu có) trả lỗi,
-        // còn lại thành công, để xác nhận gộp đúng kết quả qua NHIỀU lượt gọi khác nhau.
+        // còn lại thành công, để xác nhận gộp đúng kết quả của job nhiều dòng.
         if (window.__mockApplyManyRows) {
-          // Trễ giả lập THẬT (60ms/lượt, KHÔNG phải 0ms) — để quan sát được chữ tiến độ trên nút bấm GIỮA
-          // LÚC nhiều lượt /apply đang chạy nối tiếp nhau (mock fetch() trả về "tức thì" sẽ khiến cả 3
-          // lượt gộp xong trong cùng 1 loạt microtask trước khi kịp đọc DOM, không mô phỏng đúng thực tế).
-          await new Promise((r) => setTimeout(r, 60));
           const failSet = new Set(window.__mockApplyFailSkuIds || []);
-          const results = body.rows.map(row => failSet.has(row.skuId)
+          results = body.rows.map(row => failSet.has(row.skuId)
             ? { custId: row.custId, skuId: row.skuId, success: false, error: `Mã Sản Phẩm "${row.skuId}" không hợp lệ (giả lập lỗi thật)` }
             : { custId: row.custId, skuId: row.skuId, success: true, entryId: Date.now() + Math.floor(Math.random() * 100000) });
-          const successCount = results.filter(r => r.success).length;
-          return { ok: true, status: 200, json: async () => ({ ok: true, results, successCount, failCount: results.length - successCount, scheduledCount: 0 }) };
+        } else {
+          const r = body.rows[0];
+          if (window.__mockApplyScheduled) {
+            results = [{ custId: r.custId, skuId: r.skuId, success: true, entryId: 888, scheduled: true }];
+          } else if (window.__mockApplyOverwritten) {
+            results = [{ custId: r.custId, skuId: r.skuId, success: true, entryId: 777, overwritten: true }];
+          } else {
+            results = [{ custId: r.custId, skuId: r.skuId, success: false, error: 'Khách hàng không tồn tại trong CSPRICE (giả lập lỗi thật từ DSmart16)' }];
+          }
         }
+        const successCount = results.filter(x => x.success).length;
+        const failCount = results.length - successCount;
+        const overwriteCount = results.filter(x => x.overwritten).length;
+        const scheduledCount = results.filter(x => x.scheduled).length;
+        const failedRows = results.filter(x => !x.success).map(x => ({ custId: x.custId, skuId: x.skuId, error: x.error }));
+        const jobId = (window.__mockApplyJobIdSeq = (window.__mockApplyJobIdSeq || 0) + 1);
+        const startedAt = new Date().toISOString();
+        window.__mockApplyJobs = window.__mockApplyJobs || {};
+        window.__mockApplyJobs[jobId] = {
+          ok: true, status: 'RUNNING', totalRows: body.rows.length, doneRows: 0,
+          successCount: 0, failCount: 0, overwriteCount: 0, scheduledCount: 0, failedRows: [],
+          startedAt, finishedAt: null,
+          storeTotalCount: 0, storeDoneCount: 0, storeFailures: [],
+          _pendingResults: { successCount, failCount, overwriteCount, scheduledCount, failedRows }
+        };
+        return { ok: true, status: 200, json: async () => ({ ok: true, jobId, totalRows: body.rows.length }) };
+      }
+      const applyJobStatusMatch = /^\/api\/dsmart-price\/apply-jobs\/(\d+)$/.exec(u);
+      if (applyJobStatusMatch && method === 'GET') {
+        const job = (window.__mockApplyJobs || {})[applyJobStatusMatch[1]];
+        if (!job) return { ok: true, status: 200, json: async () => ({ ok: false, error: 'job not found (test)' }) };
+        if (job.status === 'RUNNING') {
+          const step = Math.max(1, Math.ceil(job.totalRows / 3));
+          job.doneRows = Math.min(job.totalRows, job.doneRows + step);
+          if (job.doneRows >= job.totalRows) {
+            Object.assign(job, job._pendingResults);
+            job.status = 'DONE';
+            job.finishedAt = new Date().toISOString();
+          }
+        }
+        const { _pendingResults, ...jobOut } = job;
+        return { ok: true, status: 200, json: async () => jobOut };
+      }
+      // /apply (đồng bộ cũ) — chỉ còn dùng cho "↩️ Dùng Lại" (saveDsmartPriceReuse(), 1 dòng), KHÔNG còn
+      // dùng cho "Thêm Giá Mới" (đã chuyển sang /apply-jobs ở trên) — không có scenario nào ở file này
+      // lái qua "↩️ Dùng Lại" nên nhánh này trả mặc định 1 kết quả lỗi, chỉ để không vỡ nếu có gọi tới.
+      if (u === '/api/dsmart-price/apply' && method === 'POST') {
+        window.__dsmartPriceReuseApplyCalled = (window.__dsmartPriceReuseApplyCalled || 0) + 1;
+        const body = JSON.parse(opts.body);
         const r = body.rows[0];
-        if (window.__mockApplyScheduled) {
-          return { ok: true, status: 200, json: async () => ({
-            ok: true,
-            results: [{ custId: r.custId, skuId: r.skuId, success: true, entryId: 888, scheduled: true }],
-            successCount: 1, failCount: 0, scheduledCount: 1
-          }) };
-        }
-        if (window.__mockApplyOverwritten) {
-          return { ok: true, status: 200, json: async () => ({
-            ok: true,
-            results: [{ custId: r.custId, skuId: r.skuId, success: true, entryId: 777, overwritten: true }],
-            successCount: 1, failCount: 0
-          }) };
-        }
         return { ok: true, status: 200, json: async () => ({
           ok: true,
           results: [{ custId: r.custId, skuId: r.skuId, success: false, error: 'Khách hàng không tồn tại trong CSPRICE (giả lập lỗi thật từ DSmart16)' }],
@@ -455,7 +491,7 @@ async function main() {
   await page.waitForTimeout(200);
   const applyCalled = await page.evaluate(() => window.__dsmartPriceApplyCalled || 0);
   const alertsAfterApply = await page.evaluate(() => window.__alerts.slice());
-  check('Bấm "✅ Thêm Giá Mới Vào DSmart" -> gọi đúng 1 lần POST /apply', applyCalled === 1, 'applyCalled=' + applyCalled);
+  check('Bấm "✅ Thêm Giá Mới Vào DSmart" -> gọi đúng 1 lần POST /apply-jobs', applyCalled === 1, 'applyCalled=' + applyCalled);
   const applyAlert = alertsAfterApply[alertsAfterApply.length - 1] || '';
   check('LỖI THẬT đã vá: alert khi có dòng lỗi phải hiện THẲNG nội dung lỗi thật (không chỉ "xem console", vì mobile không mở được DevTools)',
     applyAlert.includes('Khách hàng không tồn tại trong CSPRICE') && applyAlert.includes('240000000009'), applyAlert);
@@ -564,14 +600,16 @@ async function main() {
 
   // ===== LỖI ĐÃ VÁ (12/2026, báo cáo thật người dùng — file ~2000 dòng "Thêm Giá Mới", bấm "Ghi" báo lỗi
   // "Unexpected token '<', '<html'... is not valid JSON" vì Nginx proxy_read_timeout ngắt giữa chừng 1
-  // lượt /apply xử lý QUÁ NHIỀU dòng tuần tự) — applyDsmartPriceUpload() giờ TỰ CHIA validRows thành nhiều
-  // lượt /apply nhỏ (DSMART_PRICE_APPLY_BATCH_SIZE — 15 dòng/lượt từ 12/2026, giảm tiếp từ 50 sau khi lỗi
-  // Nginx timeout TÁI DIỄN LẦN 2 ở chế độ "🌐 Theo API" — xem chú thích đầy đủ tại hằng số đó). Giả lập
-  // file 450 dòng (30 lượt, mỗi lượt đúng 15 dòng), kèm 2 dòng cố ý lỗi NẰM Ở 2 LƯỢT KHÁC NHAU
-  // (SKU_BATCH_5 ở lượt 1, SKU_BATCH_250 ở lượt 17) để xác nhận: (a) đúng số lượt gọi + đúng kích thước
-  // từng lượt, (b) kết quả GỘP ĐÚNG qua nhiều lượt (không mất/trùng), (c) alert cuối cùng hiện đúng tổng
-  // thành công/lỗi trên CẢ 450 dòng (không phải chỉ lượt cuối), (d) nút bấm hiện tiến độ trong lúc đang
-  // chạy nhiều lượt.
+  // lượt /apply xử lý QUÁ NHIỀU dòng tuần tự trong 1 request HTTP) — LẦN 8 (12/2026, sự cố thật v32.14/
+  // v32.15, xem chú thích đầy đủ tại sql/schema.sql::CREATE TABLE dbo.DsmartPriceApplyJobs) đã THAY HẲN
+  // cơ chế "tự chia nhiều lượt /apply nhỏ tuần tự" (không còn DSMART_PRICE_APPLY_BATCH_SIZE) bằng 1 JOB
+  // CHẠY NỀN THẬT: applyDsmartPriceUpload() gửi TOÀN BỘ dòng hợp lệ trong ĐÚNG 1 lượt POST /apply-jobs,
+  // rồi tự POLL GET /apply-jobs/:id mỗi 2 giây tới khi DONE — không còn bị giới hạn bởi thời gian chờ của
+  // BẤT KỲ request HTTP nào. Giả lập file 450 dòng, kèm 2 dòng cố ý lỗi (SKU_BATCH_5, SKU_BATCH_250) để
+  // xác nhận: (a) gửi ĐÚNG 1 lượt POST /apply-jobs với ĐỦ 450 dòng (không còn chia nhỏ), (b) nút bấm hiện
+  // tiến độ "⏳ Đang xử lý" trong lúc job đang chạy (mock mô phỏng RUNNING qua vài lượt poll trước khi
+  // DONE, xem mock /apply-jobs/:id phía trên), (c) alert cuối cùng hiện đúng tổng thành công/lỗi trên CẢ
+  // 450 dòng.
   await page.evaluate(() => {
     window.__mockPreviewManyRowsCount = 450;
     window.__mockApplyManyRows = true;
@@ -592,40 +630,38 @@ async function main() {
   const manyRowsPreviewText = await page.textContent('#dsmartPriceUploadStats');
   check('File 450 dòng -> bảng xem trước hiện đúng tổng số dòng', manyRowsPreviewText.includes('450'), manyRowsPreviewText);
 
-  // Click KHÔNG await ngay để có thể kiểm tra chữ trên nút đang đổi GIỮA LÚC các lượt /apply đang chạy —
-  // dùng waitForFunction (không phải sleep cố định) để không phụ thuộc đúng mốc thời gian click thật sự
-  // dispatch (Playwright có thể mất vài chục ms cho bước actionability-check trước khi bắn sự kiện click
-  // vào trang) — mock /apply cố ý trễ 60ms/lượt (xem window.__mockApplyManyRows) để có đủ thời gian quan
-  // sát trước khi lượt đầu tiên hoàn tất.
+  // Click KHÔNG await ngay để có thể kiểm tra chữ tiến độ trên nút GIỮA LÚC job nền đang chạy — mock
+  // /apply-jobs/:id (xem phía trên) mô phỏng job tiến dần qua vài lượt poll (RUNNING, +1/3 tổng số dòng
+  // mỗi lượt) trước khi DONE, nên tick() đầu tiên (chạy ngay, không đợi interval) đã đủ để thấy chữ tiến
+  // độ với file 450 dòng này.
   const applyManyRowsClick = page.click('#btnDsmartPriceApplyUpload');
   let btnTextDuring = '';
   try {
-    await page.waitForFunction(() => document.getElementById('btnDsmartPriceApplyUpload')?.textContent?.includes('Đang ghi'), null, { timeout: 2000 });
+    await page.waitForFunction(() => document.getElementById('btnDsmartPriceApplyUpload')?.textContent?.includes('Đang xử lý'), null, { timeout: 3000 });
     btnTextDuring = await page.textContent('#btnDsmartPriceApplyUpload');
   } catch (e) { /* để trống -> check bên dưới tự báo FAIL với nội dung rỗng */ }
   await applyManyRowsClick;
-  // Đợi nút quay lại chữ gốc (hết "Đang ghi...") thay vì chờ cố định — số lượt gọi /apply phụ thuộc
-  // DSMART_PRICE_APPLY_BATCH_SIZE (có thể đổi theo thời gian, xem chú thích tại hằng số đó), chờ cố định
-  // dễ không đủ nếu số lượt tăng lên.
-  await page.waitForFunction(() => !document.getElementById('btnDsmartPriceApplyUpload')?.textContent?.includes('Đang ghi'), null, { timeout: 5000 });
+  // Đợi nút quay lại chữ gốc (hết "Đang xử lý...") thay vì chờ cố định — job cần vài lượt poll (mỗi lượt
+  // cách nhau DSMART_PRICE_APPLY_JOB_POLL_MS=2000ms THẬT) mới DONE, chờ cố định ngắn dễ không đủ.
+  await page.waitForFunction(() => !document.getElementById('btnDsmartPriceApplyUpload')?.textContent?.includes('Đang xử lý'), null, { timeout: 10000 });
   await page.waitForTimeout(100);
 
   const batchSizes = await page.evaluate(() => window.__dsmartPriceApplyBatchSizes || []);
-  check('File 450 dòng -> chia ĐÚNG 30 lượt gọi /apply (15 dòng/lượt), KHÔNG còn gửi nguyên 1 lượt 450 dòng như trước khi vá',
-    batchSizes.length === 30 && batchSizes.every(s => s === 15), JSON.stringify(batchSizes));
-  check('Nút bấm hiện chữ tiến độ ("Đang ghi...") trong lúc đang chạy nhiều lượt (UX theo dõi được, không đứng im)',
-    btnTextDuring.includes('Đang ghi'), btnTextDuring);
+  check('File 450 dòng -> gửi ĐÚNG 1 lượt POST /apply-jobs với ĐỦ 450 dòng (KHÔNG còn chia nhỏ nhiều lượt /apply như trước khi vá)',
+    batchSizes.length === 1 && batchSizes[0] === 450, JSON.stringify(batchSizes));
+  check('Nút bấm hiện chữ tiến độ ("⏳ Đang xử lý") trong lúc job nền đang chạy (UX theo dõi được, không đứng im)',
+    btnTextDuring.includes('Đang xử lý'), btnTextDuring);
   const btnTextAfterManyRows = await page.textContent('#btnDsmartPriceApplyUpload');
   check('Sau khi ghi xong, nút quay lại ĐÚNG chữ gốc (không bị kẹt chữ tiến độ)',
     btnTextAfterManyRows.includes('Thêm Giá Mới Vào DSmart'), btnTextAfterManyRows);
 
   const manyRowsAlerts = await page.evaluate(() => window.__alerts.slice());
   const manyRowsAlert = manyRowsAlerts[manyRowsAlerts.length - 1] || '';
-  check('Alert kết quả GỘP ĐÚNG qua cả 9 lượt: 448/450 thành công, 2 dòng lỗi (không phải chỉ tính lượt cuối)',
+  check('Alert kết quả GỘP ĐÚNG trên cả 450 dòng: 448/450 thành công, 2 dòng lỗi',
     manyRowsAlert.includes('448/450') && manyRowsAlert.includes('2 dòng lỗi'), manyRowsAlert);
-  check('Alert nêu đúng 2 dòng lỗi THẬT (SKU_BATCH_5 ở lượt 1, SKU_BATCH_250 ở lượt 17 — xác nhận không mất lỗi của lượt ĐẦU khi gộp với lượt SAU)',
+  check('Alert nêu đúng 2 dòng lỗi THẬT (SKU_BATCH_5, SKU_BATCH_250)',
     manyRowsAlert.includes('SKU_BATCH_5') && manyRowsAlert.includes('SKU_BATCH_250'), manyRowsAlert);
-  check('Không có pageerror nào phát sinh trong cả luồng ghi nhiều lượt THẬT', pageErrors.length === 0, pageErrors.join('\n'));
+  check('Không có pageerror nào phát sinh trong cả luồng ghi job nền THẬT', pageErrors.length === 0, pageErrors.join('\n'));
   await page.evaluate(() => { window.__mockPreviewManyRowsCount = 0; window.__mockApplyManyRows = false; window.__mockApplyFailSkuIds = []; });
 
   // Đóng modal "⚙️ Cấu Hình Kết Nối" (12/2026, khối "🖥️ Kết Nối CSDL"/"🌐 Kết Nối API Đối Tác" giờ LUÔN

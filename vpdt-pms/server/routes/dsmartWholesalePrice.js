@@ -49,6 +49,13 @@ const uploadRateLimiter = require('../lib/uploadRateLimiter');
 // giữ MÃI giá CŨ không bao giờ được đồng bộ lại.
 const { notifyDsmartPriceApplyBatch, notifyDsmartPriceDeleteBatch } = require('../lib/dsmartPriceNotify');
 const retryQueueStore = require('../lib/dsmartStoreFanOutRetryStore');
+const { isSchedulerInstance } = require('../lib/clusterInstance');
+// processDsmartPriceApplyRow() (12/2026, LẦN 8 — tách khỏi processOneRow() cũ ở route /apply để tái dùng
+// cho cả hàng đợi nền mới, xem chú thích đầy đủ tại lib/dsmartPriceApplyRowProcessor.js) + store hàng đợi
+// mới (lib/dsmartPriceApplyQueueStore.js) — xem chú thích đầy đủ tại sql/schema.sql ngay trên CREATE TABLE
+// dbo.DsmartPriceApplyQueue.
+const { processDsmartPriceApplyRow } = require('../lib/dsmartPriceApplyRowProcessor');
+const applyQueueStore = require('../lib/dsmartPriceApplyQueueStore');
 
 const router = express.Router();
 router.use(requireAuth, blockIfMustChangePassword);
@@ -1080,111 +1087,21 @@ router.post('/apply', uploadRateLimiter, async (req, res) => {
   const results = new Array(rows.length);
   let configErrorHit = false;
 
+  // processOneRow() (12/2026, LẦN 8) — LÕI xử lý đã tách ra lib/dsmartPriceApplyRowProcessor.js
+  // (processDsmartPriceApplyRow()) để TÁI DÙNG nguyên vẹn cho cả đường hàng đợi nền mới
+  // (runApplyQueueDrainLoop() bên dưới) — xem chú thích đầy đủ tại module đó. Wrapper này CHỈ còn việc gán
+  // kết quả vào đúng index + đọc cờ `isConfigError` do hàm lõi trả về để set configErrorHit (closure
+  // configErrorHit KHÔNG tách ra được cùng hàm lõi — mỗi caller của processDsmartPriceApplyRow() tự quyết
+  // định có dừng sớm hay không theo NGỮ CẢNH của chính mình).
   const processOneRow = async (r, i) => {
-    const custId = String(r.custId || '').trim();
-    const skuId = String(r.skuId || '').trim();
-    const price = Number(r.price);
-    const frDate = String(r.frDate || '');
-    const toDate = String(r.toDate || '');
-    if (!custId || !skuId || custId.length > 50 || skuId.length > 50 || !Number.isFinite(price) || price < 0 || !/^\d{4}-\d{2}-\d{2}$/.test(frDate) || !/^\d{4}-\d{2}-\d{2}$/.test(toDate) || frDate > toDate) {
-      // price/frDate/toDate (12/2026, "📥 Xuất File Lỗi") vẫn giữ nguyên giá trị THÔ đã nhận (dù không hợp
-      // lệ) — để file xuất lại đúng nguyên dữ liệu người dùng đã nhập, họ tự sửa đúng chỗ sai rồi up lại,
-      // không phải gõ tay lại từ đầu.
-      results[i] = { custId, skuId, price, frDate, toDate, success: false, error: 'Dữ liệu dòng không hợp lệ (đã kiểm tra lại server-side)' };
-      return;
-    }
-    if (dupCountByKey.get(`${custId}|${skuId}`) > 1) {
-      results[i] = { custId, skuId, price, frDate, toDate, success: false, error: 'Trùng Mã Khách B2B + Mã sản phẩm với 1 dòng khác trong cùng lượt ghi — sửa lại file/dữ liệu và thử lại' };
-      return;
-    }
-    if (schedule && frDate > today) {
-      try {
-        const entryId = await withAppLock(`dsmartWholesalePrice:${custId}:${skuId}`, async () => {
-          const now = new Date().toISOString();
-          const entry = {
-            id: Date.now() + Math.floor(Math.random() * 1000),
-            dsmartKey: null, custId, skuId, price, frDate, toDate, status: 'SCHEDULED', targetStoreIds,
-            createdBy: req.freshUser.username, createdAt: now, sourceFileName,
-            history: [{ action: 'SCHEDULE', mode: sourceAction, actor: req.freshUser.username, at: now, price, frDate, toDate, sourceFileName }]
-          };
-          await createForCollection('dsmartWholesalePriceEntries', () => entry);
-          return entry.id;
-        });
-        results[i] = { custId, skuId, success: true, entryId, scheduled: true };
-      } catch (err) {
-        results[i] = { custId, skuId, price, frDate, toDate, success: false, error: err.message || 'Lỗi không xác định' };
-      }
-      return;
-    }
-    try {
-      // Khoá theo đúng cặp (CUST_ID, SKU_ID) — audit chéo phát hiện: không khoá thì 2 request /apply THẬT
-      // chạy đồng thời cho cùng 1 cặp có thể cùng đọc "existingActive" TRƯỚC khi cái kia kịp ghi entry mới,
-      // dẫn tới mirror nội bộ có >1 entry ACTIVE cùng trỏ 1 dòng CSPRICE thật (dữ liệu THẬT trên CSPRICE vẫn
-      // đúng nhờ PK, đây chỉ là nguy cơ lệch ở bảng theo dõi nội bộ của riêng tính năng này). Khoá bọc
-      // NGUYÊN cả bước ghi DSmart lẫn bước dọn mirror để 2 request đồng thời tự xếp hàng, request sau sẽ
-      // thấy đúng entry MỚI của request trước là "cũ" khi tới lượt mình. (12/2026: cũng là khoá PHÂN BIỆT
-      // từng cặp CUST_ID/SKU_ID — các dòng trong CÙNG 1 lượt /apply không bao giờ đụng chung khoá này nhờ
-      // dupCountByKey ở trên, nên chạy ĐỒNG THỜI nhiều dòng — xem APPLY_ROW_CONCURRENCY — không hề làm các
-      // dòng phải xếp hàng chờ nhau qua khoá này.)
-      const { entryId, overwritten, storeResults, storeFanOutError } = await withAppLock(`dsmartWholesalePrice:${custId}:${skuId}`, async () => {
-        const { wasOverwrite, storeResults, storeFanOutError, ...dsmartKey } = await insertWholesalePrice({ custId, skuId, price, frDate, toDate }, targetStoreIds, preValidatedCustIds);
-        const now = new Date().toISOString();
-        // Trùng khoá chính CSPRICE (CUST_ID, SKU_ID) -> insertWholesalePrice() đã TỰ GHI ĐÈ dòng cũ trên
-        // DSmart thay vì báo lỗi (xem Lần 5, lib/dsmartSqlClient.js). Đánh dấu DELETED MỌI entry mirror
-        // ACTIVE cũ cho đúng cặp này (không chỉ entry đầu tiên khớp — phòng trường hợp tồn đọng >1 entry
-        // ACTIVE từ trước khi có khoá này) vì dữ liệu giá/ngày của NHỮNG entry đó không còn đúng với dòng
-        // thật trên DSmart nữa — tránh mirror có nhiều entry ACTIVE cùng trỏ 1 dòng CSPRICE thật, đồng thời
-        // tự dọn luôn dòng dữ liệu cũ lỗi (thiếu cột) từ sự cố Lần 3 nếu có.
-        if (wasOverwrite) {
-          // LỖI HIỆU NĂNG ĐÃ VÁ (12/2026, báo cáo thật người dùng — "<html>... is not valid JSON" khi Áp
-          // Giá file lớn, NGAY CẢ SAU KHI đã chia theo lượt 200 dòng/lần, KHÔNG liên quan deploy/restart):
-          // dòng này TRƯỚC ĐÂY tải TOÀN BỘ bảng DsmartWholesalePriceEntries (getAllForCollection, không
-          // lọc gì ở SQL) rồi mới filter ra đúng cặp CUST_ID/SKU_ID này ở phía Node — chạy LẠI cho MỖI
-          // dòng GHI ĐÈ trong 1 lượt. Bảng này càng dùng lâu càng phình to (mọi lượt Thêm/Sửa/Xoá giá bán
-          // buôn từ trước tới giờ còn lưu lại, kể cả DELETED), nên 1 lượt 200 dòng có nhiều dòng ghi đè
-          // (hay gặp khi nộp lại nguyên file giá đã có — đúng kịch bản 906 dòng người dùng báo) lặp lại
-          // việc tải NGUYÊN bảng hàng trăm lần trong 1 request, đủ chậm để vượt thời gian chờ của Nginx/
-          // reverse proxy -> trả về trang lỗi HTML thay vì JSON, đúng y hệt triệu chứng báo. Đổi sang
-          // queryDedicatedRecords() lọc ĐÚNG ở SQL theo CustId+SkuId+Status (đã có index
-          // IX_DsmartWholesalePriceEntries_Cust_Sku + IX_DsmartWholesalePriceEntries_Status, sql/
-          // schema.sql) — chỉ tải đúng vài dòng cần thiết (thường 0-1 dòng) thay vì nguyên bảng.
-          const { items: staleList } = await queryDedicatedRecords('dsmartWholesalePriceEntries', {
-            where: { CustId: custId, SkuId: skuId, Status: 'ACTIVE' }
-          });
-          for (const stale of staleList) {
-            await withLockedRecordForCollection('dsmartWholesalePriceEntries', stale.id, async (item) => {
-              if (item.status !== 'ACTIVE') return item;
-              return {
-                ...item, status: 'DELETED', deletedBy: req.freshUser.username, deletedAt: now,
-                history: [...(item.history || []), {
-                  action: 'DELETE', mode: 'AUTO_OVERWRITTEN', actor: req.freshUser.username, at: now,
-                  oldPrice: item.price, oldFrDate: item.frDate, oldToDate: item.toDate,
-                  note: 'Bị ghi đè tự động bởi 1 lượt "Thêm Giá Mới" khác cho cùng Mã Khách B2B/Mã Sản Phẩm (CSPRICE chỉ cho phép 1 dòng/cặp)'
-                }]
-              };
-            });
-          }
-        }
-        const entry = {
-          id: Date.now() + Math.floor(Math.random() * 1000),
-          dsmartKey, custId, skuId, price, frDate, toDate, status: 'ACTIVE', targetStoreIds,
-          createdBy: req.freshUser.username, createdAt: now, sourceFileName,
-          history: [{ action: wasOverwrite ? 'INSERT_OVERWRITE' : 'INSERT', mode: sourceAction, actor: req.freshUser.username, at: now, price, frDate, toDate, sourceFileName, storeResults }]
-        };
-        await createForCollection('dsmartWholesalePriceEntries', () => entry);
-        return { entryId: entry.id, overwritten: wasOverwrite, storeResults, storeFanOutError };
-      });
-      results[i] = { custId, skuId, success: true, entryId, overwritten, price, frDate, toDate, storeResults, storeFanOutError };
-    } catch (err) {
-      results[i] = { custId, skuId, price, frDate, toDate, success: false, error: err instanceof DsmartConfigError ? err.message : (err.message || 'Lỗi không xác định') };
-      // Lỗi kết nối/cấu hình (DsmartConfigError) sẽ LẶP LẠI y hệt cho mọi dòng còn lại — dừng sớm thay vì
-      // thử tiếp hàng loạt lần vô ích (và tránh spam lỗi kết nối hàng chục/trăm lần trong 1 lượt). Chạy
-      // đồng thời (APPLY_ROW_CONCURRENCY) nên không "break" ngay được như vòng lặp tuần tự cũ — chỉ đánh
-      // dấu cờ configErrorHit, các dòng CÙNG lượt đồng thời đang chạy dở vẫn hoàn tất bình thường (chấp
-      // nhận tối đa APPLY_ROW_CONCURRENCY-1 lượt gọi "lãng phí" thêm), còn các lượt đồng thời KẾ TIẾP (chưa
-      // bắt đầu) sẽ bị bỏ qua ngay dưới, không gọi thêm.
-      if (err instanceof DsmartConfigError) configErrorHit = true;
-    }
+    // isConfigError (cờ nội bộ của processDsmartPriceApplyRow(), KHÔNG thuộc hình dạng result cũ) — tách
+    // riêng ra khỏi phần gán vào results[i] để response JSON trả về client giữ NGUYÊN VẸN hình dạng cũ.
+    const { isConfigError, ...result } = await processDsmartPriceApplyRow({
+      r, schedule, targetStoreIds, today, dupCountByKey, preValidatedCustIds,
+      actorUsername: req.freshUser.username, sourceFileName, sourceAction
+    });
+    results[i] = result;
+    if (isConfigError) configErrorHit = true;
   };
 
   for (let start = 0; start < rows.length; start += APPLY_ROW_CONCURRENCY) {
@@ -1301,6 +1218,295 @@ router.post('/apply', uploadRateLimiter, async (req, res) => {
       else applyBatchInFlightCount.delete(applyBatchId);
     }
   }
+});
+
+// ===================== 1b. "Thêm Giá Mới" qua HÀNG ĐỢI NỀN (12/2026, LẦN 8) =====================
+// Sự cố THẬT production (xem chú thích đầy đủ tại sql/schema.sql ngay trên CREATE TABLE
+// dbo.DsmartPriceApplyJobs): POST /apply ở trên xử lý TOÀN BỘ các dòng NGAY TRONG 1 request/response HTTP
+// — bị giới hạn cứng bởi thời gian chờ Nginx, bất kể đã tối ưu SQL thế nào (đã thử MERGE, vẫn lỗi; revert
+// vẫn còn lỗi một phần). Người dùng yêu cầu rõ: ghi vào hàng đợi, 1 job NỀN tự chạy dần tới khi hết, không
+// còn phụ thuộc 1 request HTTP sống sót tới khi xong — ĐÚNG nguyên lý "📡 Hàng Đợi Tự Động Thử Lại"
+// (dbo.DsmartStoreFanOutRetryQueue) đã chứng minh hiệu quả, áp dụng cho CHÍNH bước ghi đầu tiên.
+//
+// PHẠM VI: CHỈ "Thêm Giá Mới" qua file tải lên (applyDsmartPriceUpload(), public/js/
+// module-itsupport-dsmartprice.js) — route POST /apply ở trên GIỮ NGUYÊN 100%, vẫn dùng cho "↩️ Dùng Lại"
+// 1 dòng (saveDsmartPriceReuse()) vì đó là thao tác 1 dòng, tức thì, không có rủi ro timeout. "Sửa"/"Xoá"
+// cũng giữ nguyên tức thì (1 dòng/lượt). "Đặt Lịch Áp Giá" (schedule=true, frDate tương lai) GIỮ NGUYÊN cơ
+// chế job nền RIÊNG đã có từ trước (jobs/dsmartAutoApplyScheduledPrices.js, 10 phút/lần — chỉ tạo 1 dòng
+// mirror SCHEDULED, KHÔNG đụng DSmart nên vốn đã không có rủi ro timeout) — route này vẫn TẠO ĐÚNG dòng
+// SCHEDULED đó qua processDsmartPriceApplyRow() khi schedule=true+frDate tương lai, chỉ khác là làm vậy
+// NGAY TRONG vòng lặp rút hàng đợi thay vì đồng bộ (dòng SCHEDULED tạo nhanh, không đáng phải qua hàng đợi
+// riêng, nhưng vẫn đi qua ĐÚNG 1 đường xử lý duy nhất — không viết thêm 1 nhánh code khác cho trường hợp
+// này).
+//
+// drainLoopRunning/runApplyQueueDrainLoop() — vòng lặp DUY NHẤT rút hàng đợi TRÊN TOÀN HỆ THỐNG (không
+// phải 1 vòng lặp riêng/job), rút từ dsmartPriceApplyQueueStore.listAnyQueueItems() — gộp CHUNG mọi job
+// đang RUNNING, xử lý tối đa APPLY_ROW_CONCURRENCY dòng ĐỒNG THỜI tại 1 thời điểm BẤT KỂ có bao nhiêu job
+// cùng chạy (tránh đúng rủi ro đã gây sự cố production trước đây — nếu mỗi job tự có vòng lặp 5-đồng-thời
+// riêng, nhiều lượt "Ghi" liên tiếp sẽ cộng dồn vượt mức an toàn đã chứng minh qua thực tế). Gọi lại chính
+// nó (fire-and-forget) mỗi khi có job mới tạo — nếu đã có 1 bản đang chạy (`drainLoopRunning`), bản gọi
+// sau chỉ return ngay (hàng đợi mới sẽ được bản ĐANG CHẠY tự thấy ở vòng lặp kế tiếp, không cần 2 bản chạy
+// song song).
+let drainLoopRunning = false;
+
+// todayDateOnlyIso() dùng lại hàm đã có ở đầu file (xem phía trên APPLY_ROW_CONCURRENCY).
+
+// buildFinalizeDescription(): dựng ĐÚNG văn bản mô tả Nhật Ký Hệ Thống/email như finalizeApplyBatch() của
+// POST /apply (đồng bộ) — tách ra dùng CHUNG cho cả 2 đường, tránh lệch câu chữ giữa 2 nơi theo thời gian.
+function buildFinalizeDescription({ successCount, totalRows, overwriteCount, scheduledCount, sourceAction, storeTotalCount, storeDoneCount }) {
+  return `Thêm giá bán buôn: ${successCount}/${totalRows} dòng thành công (${sourceAction})${overwriteCount ? `, trong đó ${overwriteCount} dòng GHI ĐÈ giá đã có` : ''}${scheduledCount ? `, trong đó ${scheduledCount} dòng ĐÃ LÊN LỊCH (chưa áp dụng ngay)` : ''}${storeTotalCount ? ` — ${storeDoneCount}/${storeTotalCount} siêu thị đã ghi nhận đủ` : ''}`;
+}
+
+// finalizeApplyJob(): chốt 1 job ĐÃ RÚT HẾT hàng đợi (hoặc rút hết NGAY TỪ ĐẦU vì mọi dòng đều bị loại ở
+// bước kiểm tra sơ bộ, xem POST /apply-jobs) — ghi Nhật Ký Hệ Thống + báo cáo thống kê (dsmartPriceApplyLogs,
+// GIỮ NGUYÊN 100% recordDsmartPriceApplyLog() cũ, không đổi gì) + email, ĐÚNG 1 LẦN DUY NHẤT/job (không
+// cần cơ chế applyBatchId/isFinalBatch/accumulator như đường đồng bộ cũ — 1 job ở đây tự nhiên chỉ có ĐÚNG
+// 1 lượt hoàn tất, không bị chia nhỏ thành nhiều request HTTP nữa).
+async function finalizeApplyJob(jobId, acc) {
+  const job = await applyQueueStore.getJob(jobId);
+  if (!job) return; // phòng thủ — không nên xảy ra (job bị xoá thủ công?), tránh ném lỗi làm hỏng vòng lặp
+  const failedRows = [...(acc?.failedRows || []), ...job.failedRows];
+  const storeTotalCount = acc?.storeSeenIds?.size || 0;
+  const storeDoneCount = storeTotalCount - (acc?.storeFailedIds?.size || 0);
+  // storeFailures (12/2026) — bản TÓM TẮT gộp theo TỪNG siêu thị lỗi (storeCode/storeName/count/error MỚI
+  // NHẤT), mirror ĐÚNG logic `byStore` của dsmartPriceAggregateStoreSummary()
+  // (public/js/module-itsupport-dsmartprice.js) nhưng tính server-side — xem chú thích tại
+  // touchJobAcc()/runApplyQueueDrainLoop() bên dưới cho nơi acc.storeFailureDetails được gom.
+  const storeFailures = [...(acc?.storeFailureDetails?.entries() || [])].map(([storeCode, v]) => ({ storeCode, storeName: v.storeName, count: v.count, error: v.error }));
+  await applyQueueStore.finishJob(jobId, { failedRows, storeTotalCount, storeDoneCount, storeFailures });
+  const shimReq = { freshUser: { username: job.actor, name: job.actorName }, ip: null };
+  logDsmartPrice(shimReq, 'INSERT_DSMART_PRICE', job.sourceFileName || 'upload', buildFinalizeDescription({
+    successCount: job.successCount, totalRows: job.totalRows, overwriteCount: job.overwriteCount,
+    scheduledCount: job.scheduledCount, sourceAction: job.sourceAction, storeTotalCount, storeDoneCount
+  }));
+  recordDsmartPriceApplyLog(shimReq, {
+    successCount: job.successCount, totalRows: job.totalRows, overwriteCount: job.overwriteCount,
+    scheduledCount: job.scheduledCount, sourceFileName: job.sourceFileName, sourceAction: job.sourceAction,
+    interrupted: false, applyBatchId: null, storeTotalCount, storeDoneCount, failedRows
+  });
+  const notifyItems = acc?.appliedItems || [];
+  if (notifyItems.length) notifyDsmartPriceApplyBatch({ mode: 'MANUAL', actor: job.actor, items: notifyItems }).catch(() => {});
+}
+
+async function runApplyQueueDrainLoop() {
+  // isSchedulerInstance (xem lib/clusterInstance.js — LỖI THẬT phát hiện lúc review độc lập): PM2 cluster
+  // nhiều tiến trình, route POST /apply-jobs có thể được BẤT KỲ tiến trình nào xử lý — CHỈ cho ĐÚNG 1 tiến
+  // trình (worker #0) thực sự rút hàng đợi, tránh nhiều tiến trình cùng chạy vòng lặp riêng khiến tổng số
+  // dòng xử lý đồng thời trên TOÀN HỆ THỐNG vượt xa APPLY_ROW_CONCURRENCY đã chứng minh an toàn. Các tiến
+  // trình khác gọi hàm này vẫn an toàn (chỉ no-op ngay) — server.js tự đánh thức ĐÚNG tiến trình này định
+  // kỳ (setInterval 5 giây) nên hàng đợi vẫn được rút sớm dù request ban đầu rơi vào tiến trình khác.
+  if (!isSchedulerInstance) return;
+  if (drainLoopRunning) return;
+  drainLoopRunning = true;
+  try {
+    // Gộp accumulator theo job CHỈ sống trong 1 LẦN GỌI hàm này (không persist) — nếu server restart giữa
+    // chừng, phần email/Nhật Ký của job đang dở sẽ chỉ phản ánh đúng những dòng xử lý ở LẦN CHẠY CUỐI
+    // trước khi job đó hoàn tất (DoneRows/SuccessCount/... trên chính job đã CỘNG DỒN ĐÚNG qua mọi lần
+    // chạy vì ghi thẳng xuống SQL ở advanceQueueItem() — chỉ có "accumulator phục vụ 1 email/log duy
+    // nhất" là bị giới hạn phạm vi trong 1 lần gọi — chấp nhận được, cùng tinh thần TTL
+    // APPLY_BATCH_ACCUMULATOR_TTL_MS đã chấp nhận ở đường đồng bộ cũ, trường hợp cực hiếm).
+    const jobAccumulators = new Map();
+    function touchJobAcc(jobId) {
+      let acc = jobAccumulators.get(jobId);
+      if (!acc) { acc = { appliedItems: [], failedRows: [], storeSeenIds: new Set(), storeFailedIds: new Set(), storeFailureDetails: new Map() }; jobAccumulators.set(jobId, acc); }
+      return acc;
+    }
+    // configErrorJobIds (12/2026, vá qua review độc lập — phát hiện khi làm LẦN ĐẦU, đặt BÊN TRONG for(;;)
+    // bên dưới nên bị RESET MỖI LƯỢT RÚT, chỉ bỏ qua được các dòng CÒN LẠI của 1 job CÙNG 1 đợt rút (tối đa
+    // APPLY_ROW_CONCURRENCY dòng) — lượt rút KẾ TIẾP lại thử lại TOÀN BỘ dòng còn lại y hệt, mỗi dòng "mở
+    // đầu" 1 chunk mới vẫn phải trả giá ĐỦ connectionTimeout=15000ms trước khi bị phát hiện lại là lỗi kết
+    // nối — 1 job vài trăm/nghìn dòng với lỗi kết nối DSmart kéo dài có thể khiến VÒNG LẶP DUY NHẤT (dùng
+    // CHUNG cho MỌI job) tự hâm lại kết nối đã biết hỏng hàng trăm lần liên tục, tốn hàng chục phút VÔ ÍCH
+    // VÀ chặn luôn các job KHÁC (không liên quan, kết nối vẫn tốt) phải xếp hàng chờ vì listAnyQueueItems()
+    // rút chung 1 hàng đợi theo thứ tự tạo — khác hẳn ý định gốc của POST /apply đồng bộ ("dừng sớm... tránh
+    // spam lỗi kết nối hàng chục/trăm lần"). Đặt NGOÀI for(;;) — sống suốt cả lượt chạy runApplyQueueDrainLoop()
+    // này (chỉ reset khi vòng lặp đi vào trạng thái nghỉ rồi được gọi lại từ đầu bởi 1 lượt "Ghi"/lúc khởi
+    // động SAU — đủ để tự phục hồi nếu admin đã sửa xong cấu hình kết nối).
+    const configErrorJobIds = new Set();
+
+    for (;;) {
+      const items = await applyQueueStore.listAnyQueueItems(APPLY_ROW_CONCURRENCY);
+      if (!items.length) break;
+
+      // Cache job + preValidatedCustIds THEO LƯỢT (không phải theo dòng) — gộp 1 lượt kiểm tra Mã Khách
+      // B2B/lượt rút hàng đợi (không phải 1 lượt/dòng) cho những job XUẤT HIỆN trong đợt rút NÀY, mirror
+      // tinh thần preValidateCustIdsForExternalApi() ở POST /apply nhưng không thể gộp CẢ job (job có thể
+      // trải dài qua NHIỀU lượt rút nếu hàng đợi chung lớn) — vẫn giảm đáng kể so với 1 lượt/dòng.
+      const jobCache = new Map();
+      const distinctJobIds = [...new Set(items.map(it => it.jobId))];
+      await Promise.all(distinctJobIds.map(async (jobId) => {
+        const job = await applyQueueStore.getJob(jobId);
+        if (!job) return;
+        const itemsForJob = items.filter(it => it.jobId === jobId);
+        const preValidatedCustIds = configErrorJobIds.has(jobId) ? null : await preValidateCustIdsForExternalApi(itemsForJob.map(it => it.r.custId));
+        jobCache.set(jobId, { job, preValidatedCustIds, today: todayDateOnlyIso() });
+      }));
+
+      await Promise.all(items.map(async (item) => {
+        const cached = jobCache.get(item.jobId);
+        if (!cached) { await applyQueueStore.removeQueueItem(item.id); return; } // job đã bị xoá thủ công — dọn hàng đợi mồ côi
+        const { job, preValidatedCustIds, today } = cached;
+        // Lỗi kết nối/cấu hình DSmart (giống hệt POST /apply đồng bộ): nếu job NÀY đã gặp lỗi cấu hình ở
+        // BẤT KỲ đợt rút nào TRƯỚC ĐÓ (cùng lượt chạy runApplyQueueDrainLoop() này — xem configErrorJobIds ở
+        // trên), bỏ qua NGAY, KHÔNG thử processDsmartPriceApplyRow() nữa (tránh trả giá connectionTimeout
+        // lặp lại vô ích) — đánh dấu lỗi rõ ràng, đúng văn bản route /apply đồng bộ cũ dùng cho các dòng bị
+        // bỏ qua vì lỗi kết nối ở dòng trước.
+        if (configErrorJobIds.has(job.id)) {
+          const { custId, skuId, price, frDate, toDate } = item.r;
+          const acc = touchJobAcc(job.id);
+          acc.failedRows.push({ custId, skuId, price, frDate, toDate, error: 'Bỏ qua do lỗi kết nối DSmart ở dòng trước' });
+          // advanceQueueItem() (vá qua review độc lập — xem chú thích đầy đủ tại lib/dsmartPriceApplyQueueStore.js):
+          // cộng dồn tiến độ + xoá dòng hàng đợi PHẢI atomic (1 transaction), không phải 2 lệnh SQL rời.
+          await applyQueueStore.advanceQueueItem(item.id, job.id, { doneRowsDelta: 1, failCountDelta: 1 });
+          return;
+        }
+        const { isConfigError, ...result } = await processDsmartPriceApplyRow({
+          r: item.r, schedule: job.schedule, targetStoreIds: job.targetStoreIds, today,
+          dupCountByKey: new Map(), preValidatedCustIds, actorUsername: job.actor,
+          sourceFileName: job.sourceFileName, sourceAction: job.sourceAction
+        });
+        if (isConfigError) configErrorJobIds.add(job.id);
+        const acc = touchJobAcc(job.id);
+        const deltas = { doneRowsDelta: 1 };
+        if (result.success) {
+          deltas.successCountDelta = 1;
+          if (result.overwritten) deltas.overwriteCountDelta = 1;
+          if (result.scheduled) deltas.scheduledCountDelta = 1;
+          if (!result.scheduled) {
+            acc.appliedItems.push({ custId: result.custId, skuId: result.skuId, price: result.price, frDate: result.frDate, toDate: result.toDate, storeResults: result.storeResults, storeFanOutError: result.storeFanOutError });
+            if (Array.isArray(result.storeResults)) {
+              for (const sr of result.storeResults) {
+                acc.storeSeenIds.add(sr.storeId);
+                if (!sr.ok) {
+                  acc.storeFailedIds.add(sr.storeId);
+                  if (!acc.storeFailureDetails.has(sr.storeCode)) acc.storeFailureDetails.set(sr.storeCode, { storeName: sr.storeName, count: 0, error: sr.error });
+                  const detail = acc.storeFailureDetails.get(sr.storeCode);
+                  detail.count++; detail.error = sr.error; // error GIỮ LẦN LỖI GẦN NHẤT (mirror client cũ)
+                }
+              }
+            }
+            retryQueueStore.enqueueFailedStores({
+              storeResults: result.storeResults, action: 'APPLY', entryId: result.entryId, custId: result.custId, skuId: result.skuId,
+              payload: { custId: result.custId, skuId: result.skuId, price: result.price, frDate: result.frDate, toDate: result.toDate }
+            }).catch(() => {});
+          }
+        } else {
+          deltas.failCountDelta = 1;
+          acc.failedRows.push({ custId: result.custId, skuId: result.skuId, price: result.price, frDate: result.frDate, toDate: result.toDate, error: result.error });
+        }
+        // advanceQueueItem() (vá qua review độc lập) — xem chú thích đầy đủ tại nhánh fast-skip phía trên/
+        // lib/dsmartPriceApplyQueueStore.js: atomic, tránh cộng dồn tiến độ 2 lần nếu xoá hàng đợi lỗi giữa chừng.
+        await applyQueueStore.advanceQueueItem(item.id, job.id, deltas);
+      }));
+
+      for (const jobId of distinctJobIds) {
+        const remaining = await applyQueueStore.countQueueItemsForJob(jobId);
+        if (remaining === 0) {
+          const acc = jobAccumulators.get(jobId);
+          await finalizeApplyJob(jobId, acc).catch(err => console.error(`⛔ finalizeApplyJob(${jobId}) lỗi:`, err.message));
+          jobAccumulators.delete(jobId);
+        }
+      }
+    }
+    // finalizeOrphanRunningJobs() (vá qua review độc lập — MỨC TRUNG BÌNH, xem chú thích đầy đủ tại hàm đó)
+    // — gọi lại ở ĐÂY (cuối mỗi lượt chạy vòng lặp, không chỉ lúc server khởi động) để TỰ PHỤC HỒI nếu
+    // finalizeApplyJob() ở trên từng lỗi do SQL thoáng qua (không crash tiến trình, chỉ log console) —
+    // server.js đánh thức lại runApplyQueueDrainLoop() mỗi 5 giây nên job mồ côi kiểu này sẽ được thử chốt
+    // lại sớm, không cần đợi tới lần restart kế tiếp.
+    await finalizeOrphanRunningJobs();
+  } finally {
+    drainLoopRunning = false;
+  }
+}
+
+// finalizeOrphanRunningJobs() (12/2026, vá qua review độc lập — MỨC TRUNG BÌNH): LỖI THẬT phát hiện lúc
+// review — nếu finalizeApplyJob() lỗi do SQL thoáng qua (không phải crash tiến trình, ví dụ 1 lượt gọi SQL
+// timeout/mất kết nối ngắn) ngay sau khi hàng đợi của 1 job đã rút hết, job đó giữ Status='RUNNING' MÃI MÃI
+// — cơ chế tự phục hồi job mồ côi (`listRunningJobsWithNoQueueItems()`) TRƯỚC ĐÂY chỉ gọi 1 LẦN lúc server
+// khởi động (`resumeApplyQueueOnStartup()`), không có gì gọi lại định kỳ — job sẽ kẹt ở "RUNNING"/"100%"
+// trên giao diện (client poll vô thời hạn tới khi status='DONE') cho tới lần restart/deploy kế tiếp. Tách
+// ra hàm riêng, gọi lại ở CẢ 2 nơi: lúc khởi động (`resumeApplyQueueOnStartup()`) VÀ cuối MỖI lượt
+// `runApplyQueueDrainLoop()` (được server.js đánh thức mỗi 5 giây) — tự thử chốt lại sớm, không cần đợi
+// restart.
+async function finalizeOrphanRunningJobs() {
+  try {
+    const orphanJobs = await applyQueueStore.listRunningJobsWithNoQueueItems();
+    for (const job of orphanJobs) {
+      await finalizeApplyJob(job.id, null).catch(err => console.error(`⛔ finalizeOrphanRunningJobs: finalize job mồ côi ${job.id} lỗi:`, err.message));
+    }
+  } catch (err) {
+    console.error('⛔ finalizeOrphanRunningJobs: không đọc được job RUNNING mồ côi —', err.message);
+  }
+}
+
+router.post('/apply-jobs', uploadRateLimiter, async (req, res) => {
+  try {
+    const rows = Array.isArray(req.body?.rows) ? req.body.rows : [];
+    const sourceFileName = req.body?.sourceFileName || null;
+    const sourceAction = req.body?.sourceAction === 'REUSE' ? 'REUSE' : 'UPLOAD';
+    const schedule = !!req.body?.schedule;
+    const rawTargetStoreIds = req.body?.targetStoreIds;
+    const targetStoreIds = Array.isArray(rawTargetStoreIds) ? rawTargetStoreIds.map(Number).filter(Number.isFinite) : null;
+    if (!rows.length) return res.status(400).json({ error: 'Không có dòng nào để ghi' });
+    if (rows.length > 2000) return res.status(400).json({ error: 'Quá nhiều dòng trong 1 lượt ghi (tối đa 2000)' });
+
+    // Kiểm tra sơ bộ ĐỒNG BỘ (nhanh, không đụng DSmart) NGAY TRONG request này — giống hệt dupCountByKey
+    // ở POST /apply — dòng trùng cặp trong CHÍNH lượt này bị loại NGAY, KHÔNG vào hàng đợi (tránh job
+    // "treo" mãi chờ xử lý 1 dòng chắc chắn sẽ lỗi).
+    const dupCountByKey = new Map();
+    for (const r of rows) {
+      const key = `${String(r.custId || '').trim()}|${String(r.skuId || '').trim()}`;
+      dupCountByKey.set(key, (dupCountByKey.get(key) || 0) + 1);
+    }
+    const queueRows = [];
+    const preFailedRows = [];
+    for (const r of rows) {
+      const custId = String(r.custId || '').trim(), skuId = String(r.skuId || '').trim();
+      if (dupCountByKey.get(`${custId}|${skuId}`) > 1) {
+        preFailedRows.push({ custId, skuId, price: r.price, frDate: r.frDate, toDate: r.toDate, error: 'Trùng Mã Khách B2B + Mã sản phẩm với 1 dòng khác trong cùng lượt ghi — sửa lại file/dữ liệu và thử lại' });
+      } else {
+        queueRows.push({ custId, skuId, price: r.price, frDate: r.frDate, toDate: r.toDate });
+      }
+    }
+
+    // preFailedRows (12/2026, vá qua review độc lập — xem chú thích đầy đủ tại
+    // lib/dsmartPriceApplyQueueStore.js::createJob()): ghi THẲNG vào job NGAY TRONG CÙNG giao dịch tạo job
+    // (không còn 1 lệnh setFailedRowsWhileRunning() riêng gọi SAU — loại bỏ hẳn khoảng hở có thể bị 1
+    // drain loop khác rút/finalize job này TRƯỚC KHI preFailedRows kịp ghi xong).
+    const jobId = await applyQueueStore.createJob({
+      actorUsername: req.freshUser.username, actorName: req.freshUser.name,
+      sourceFileName, sourceAction, targetStoreIds, schedule, rows: queueRows, preFailedRows
+    });
+
+    // Nếu KHÔNG còn dòng nào trong hàng đợi (mọi dòng đều bị loại ở bước kiểm tra sơ bộ) -> chốt NGAY tại
+    // đây (đồng bộ, rất nhanh — không đụng DSmart) thay vì chờ vòng lặp nền không bao giờ thấy job này
+    // (hàng đợi rỗng ngay từ đầu, không có gì để rút). `job.failedRows` ĐÃ có preFailedRows (ghi lúc tạo job
+    // ở trên) nên không cần truyền lại acc.failedRows — finalizeApplyJob() tự đọc lại từ job.
+    if (!queueRows.length) {
+      await finalizeApplyJob(jobId, null);
+    }
+
+    runApplyQueueDrainLoop().catch(err => console.error('⛔ dsmart apply-jobs drain loop lỗi:', err.message));
+    res.json({ ok: true, jobId, totalRows: rows.length });
+  } catch (err) { sendCatchError(res, err, 'POST /api/dsmart-price/apply-jobs'); }
+});
+
+router.get('/apply-jobs/:id', async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isFinite(id)) return res.status(400).json({ error: 'id không hợp lệ' });
+  try {
+    const job = await applyQueueStore.getJob(id);
+    if (!job) return res.status(404).json({ error: 'Không tìm thấy lượt Ghi này (có thể quá cũ, đã được dọn)' });
+    res.json({
+      ok: true, status: job.status, totalRows: job.totalRows, doneRows: job.doneRows,
+      successCount: job.successCount, failCount: job.failCount, overwriteCount: job.overwriteCount,
+      scheduledCount: job.scheduledCount, createdAt: job.createdAt, startedAt: job.startedAt, finishedAt: job.finishedAt,
+      failedRows: job.status === 'DONE' ? job.failedRows : undefined,
+      storeTotalCount: job.status === 'DONE' ? job.storeTotalCount : undefined,
+      storeDoneCount: job.status === 'DONE' ? job.storeDoneCount : undefined,
+      storeFailures: job.status === 'DONE' ? job.storeFailures : undefined
+    });
+  } catch (err) { sendCatchError(res, err, 'GET /api/dsmart-price/apply-jobs/:id'); }
 });
 
 // ===================== 2. Sửa (UPDATE đúng 1 dòng CHƯA xoá) =====================
@@ -1423,4 +1629,27 @@ router.post('/entries/:id/delete', async (req, res) => {
   } catch (err) { sendCatchError(res, err, 'POST /api/dsmart-price/entries/:id/delete'); }
 });
 
+// resumeApplyQueueOnStartup() (12/2026 — gọi 1 LẦN lúc server khởi động, xem server.js) — phục hồi sau
+// restart/crash giữa chừng (PM2 reload/deploy code mới...): (1) nếu còn dòng trong hàng đợi từ TRƯỚC khi
+// restart, khởi động lại runApplyQueueDrainLoop() NGAY (hàng đợi bền vững trong SQL, không mất việc, chỉ
+// tạm dừng xử lý tới khi server chạy lại); (2) job nào đã rút HẾT hàng đợi nhưng tiến trình chết NGAY GIỮA
+// lúc rút xong dòng cuối và lúc gọi finishJob() (hiếm) thì tự chốt nốt (không có accumulator email/log chi
+// tiết của lượt rút cuối cùng trước khi chết — chấp nhận được, mất đúng phần "gộp 1 email" của đúng lượt
+// rút đó, KHÔNG mất dữ liệu CSPRICE đã ghi, cùng tinh thần chấp nhận được đã áp dụng cho accumulator TTL ở
+// đường đồng bộ cũ).
+async function resumeApplyQueueOnStartup() {
+  try {
+    const pendingJobIds = await applyQueueStore.listJobIdsWithPendingItems();
+    if (pendingJobIds.length) {
+      console.log(`ℹ️ dsmart apply-jobs: tiếp tục ${pendingJobIds.length} job còn dòng dở dang từ trước khi khởi động lại.`);
+      runApplyQueueDrainLoop().catch(err => console.error('⛔ dsmart apply-jobs drain loop (resume) lỗi:', err.message));
+    }
+  } catch (err) {
+    console.error('⛔ resumeApplyQueueOnStartup: không đọc được hàng đợi dở dang —', err.message);
+  }
+  await finalizeOrphanRunningJobs();
+}
+
 module.exports = router;
+module.exports.runApplyQueueDrainLoop = runApplyQueueDrainLoop;
+module.exports.resumeApplyQueueOnStartup = resumeApplyQueueOnStartup;

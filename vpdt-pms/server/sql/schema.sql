@@ -1906,6 +1906,87 @@ BEGIN
 END
 GO
 
+/* DsmartPriceApplyJobs + DsmartPriceApplyQueue (Hỗ Trợ IT > "💰 Cài Đặt Giá Bán Buôn", 12/2026 — LỖI THẬT
+   PRODUCTION: v32.14 (gộp mỗi dòng ghi CSPRICE thành 1 câu MERGE, mục "6ap" Huong-dan-nghiep-vu.md) gây
+   HÀNG LOẠT lỗi timeout thật ngay sau khi deploy (21/30 dòng lỗi "Timeout: Request failed to complete in
+   15000ms"), đã revert khẩn về v32.15 — nhưng NGAY CẢ SAU KHI revert, người dùng báo cáo VẪN còn lỗi
+   timeout (17/30 dòng) khi "Thêm Giá Mới" hàng loạt, chứng tỏ gốc rễ sâu hơn 1 câu SQL cụ thể: route
+   `POST /apply` xử lý TOÀN BỘ các dòng NGAY TRONG 1 request/response HTTP, bị giới hạn bởi thời gian chờ
+   Nginx (proxy_read_timeout) — file càng nhiều dòng càng dễ chạm trần đó bất kể tối ưu SQL thế nào. Người
+   dùng yêu cầu rõ: "Bạn có thể xử lý theo hướng đưa vào hàng đợi chạy liên tục cho đến khi kết thúc thay
+   vì timeout ngắt luôn ko?... khi ấn chạy sẽ đưa vào job chạy đến khi kết thúc hết ko lỗi?" — tham chiếu
+   đúng màn "📡 Hàng Đợi Tự Động Thử Lại" (dbo.DsmartStoreFanOutRetryQueue) đã có, muốn "Thêm Giá Mới" cũng
+   hoạt động theo nguyên lý tương tự: ghi vào hàng đợi trước, 1 job NỀN tự xử lý dần tới khi hết, KHÔNG còn
+   bị giới hạn thời gian của 1 request HTTP.
+
+   2 BẢNG RIÊNG BIỆT, có chủ đích, KHÔNG gộp chung:
+   - KHÁC dbo.DsmartStoreFanOutRetryQueue: bảng đó chỉ theo dõi lỗi fan-out xuống TỪNG SIÊU THỊ CỤ THỂ SAU
+     KHI dòng đã ghi THÀNH CÔNG ở HO (Trung Tâm) — mỗi dòng hàng đợi đó gắn với ĐÚNG 1 siêu thị. Dòng
+     "chờ áp dụng" ở ĐÂY lại CHƯA từng chạm HO (chưa có khái niệm siêu thị nào thành công/thất bại) — khác
+     hẳn về bản chất, nhập chung sẽ phải thêm cột/trạng thái phân biệt 2 loại khác nhau trong CÙNG 1 bảng,
+     rối hơn hẳn 2 bảng riêng rõ ràng.
+   - KHÁC dbo.DsmartPriceApplyLogs: bảng đó là NHẬT KÝ LỊCH SỬ (ghi ĐÚNG 1 dòng khi 1 lượt "Ghi" đã HOÀN
+     TẤT, phục vụ "📊 Báo Cáo Cài Đặt Giá" — xem recordDsmartPriceApplyLog()) — KHÔNG đổi gì, vẫn được gọi
+     đúng 1 lần khi job ở đây hoàn tất, giữ nguyên 100% không ảnh hưởng gì tới báo cáo lịch sử đã có. 2 bảng
+     MỚI dưới đây CHỈ phục vụ theo dõi TIẾN ĐỘ TRỰC TIẾP trong lúc job đang chạy (RUNNING -> DONE).
+
+   DsmartPriceApplyJobs: 1 dòng/1 lượt bấm "Ghi" (hoặc "Đặt Lịch" — ScheduleFlag) — TotalRows chốt NGAY lúc
+   tạo (đã gồm cả những dòng lỗi validate/trùng dữ liệu ngay từ đầu, không bao giờ vào hàng đợi); DoneRows/
+   SuccessCount/FailCount/OverwriteCount/ScheduledCount CỘNG DỒN liên tục khi job nền xử lý xong từng dòng
+   (xem runApplyQueueDrainLoop()/routes/dsmartWholesalePrice.js) — client GET /apply-jobs/:id poll liên tục
+   để hiện tiến độ + thời gian đã chạy, KHÔNG còn phụ thuộc 1 request HTTP sống sót tới khi xong.
+
+   DsmartPriceApplyQueue: 1 dòng/1 dòng giá CÒN CHỜ xử lý — job nền rút dần (DELETE khi xong, bất kể thành
+   công hay lỗi hẳn — hàng đợi này CHỈ đại diện "việc còn phải làm", không phải nhật ký) tới khi rỗng thì
+   job chuyển DONE. RowJson tự do (JSON) để không cần đổi schema nếu sau này cần thêm trường. */
+IF OBJECT_ID('dbo.DsmartPriceApplyJobs', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.DsmartPriceApplyJobs (
+        Id                 BIGINT         NOT NULL CONSTRAINT PK_DsmartPriceApplyJobs PRIMARY KEY,
+        Status             NVARCHAR(20)   NOT NULL, -- 'RUNNING' | 'DONE'
+        Actor              NVARCHAR(100)  NOT NULL,
+        ActorName          NVARCHAR(200)  NOT NULL,
+        SourceFileName     NVARCHAR(255)  NULL,
+        SourceAction       NVARCHAR(20)   NOT NULL,
+        TargetStoreIdsJson NVARCHAR(MAX)  NULL, -- NULL = Tất Cả siêu thị đang Enabled (xem fanOutToStores())
+        ScheduleFlag       BIT            NOT NULL DEFAULT 0,
+        TotalRows          INT            NOT NULL,
+        DoneRows           INT            NOT NULL DEFAULT 0,
+        SuccessCount       INT            NOT NULL DEFAULT 0,
+        FailCount          INT            NOT NULL DEFAULT 0,
+        OverwriteCount     INT            NOT NULL DEFAULT 0,
+        ScheduledCount     INT            NOT NULL DEFAULT 0,
+        FailedRowsJson     NVARCHAR(MAX)  NULL,
+        -- StoreTotalCount/StoreDoneCount/StoreFailuresJson (ghi lúc job DONE) — bản TÓM TẮT gọn của
+        -- storeResults[] (không lưu đủ chi tiết TỪNG dòng × TỪNG siêu thị — sẽ phình to không cần thiết
+        -- với file lớn) — đủ để UI hiện lại ĐÚNG dạng tóm tắt "Đồng bộ siêu thị: X/Y lượt ghi thành công"
+        -- như alert cũ (xem dsmartPriceAggregateStoreSummary()/public/js/module-itsupport-dsmartprice.js),
+        -- StoreFailuresJson là mảng {storeCode, storeName, count, error} gộp theo từng siêu thị lỗi.
+        StoreTotalCount    INT            NOT NULL DEFAULT 0,
+        StoreDoneCount     INT            NOT NULL DEFAULT 0,
+        StoreFailuresJson  NVARCHAR(MAX)  NULL,
+        CreatedAt          DATETIME2(3)   NOT NULL DEFAULT SYSUTCDATETIME(),
+        StartedAt          DATETIME2(3)   NULL,
+        FinishedAt         DATETIME2(3)   NULL
+    );
+    CREATE INDEX IX_DsmartPriceApplyJobs_Status ON dbo.DsmartPriceApplyJobs (Status);
+    CREATE INDEX IX_DsmartPriceApplyJobs_Actor ON dbo.DsmartPriceApplyJobs (Actor);
+END
+GO
+
+IF OBJECT_ID('dbo.DsmartPriceApplyQueue', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.DsmartPriceApplyQueue (
+        Id        BIGINT         NOT NULL CONSTRAINT PK_DsmartPriceApplyQueue PRIMARY KEY,
+        JobId     BIGINT         NOT NULL,
+        RowJson   NVARCHAR(MAX)  NOT NULL, -- {custId, skuId, price, frDate, toDate}
+        CreatedAt DATETIME2(3)   NOT NULL DEFAULT SYSUTCDATETIME()
+    );
+    CREATE INDEX IX_DsmartPriceApplyQueue_JobId ON dbo.DsmartPriceApplyQueue (JobId);
+    CREATE INDEX IX_DsmartPriceApplyQueue_CreatedAt ON dbo.DsmartPriceApplyQueue (CreatedAt);
+END
+GO
+
 /* AppDataMigrations — LỖI THẬT PRODUCTION đã vá (12/2026, người dùng báo "đã xoá hết Kỳ Kiểm Kê mà mỗi
    lần lên code mới lại xuất hiện lại"): migrateLegacyAppDataCollection() (lib/recordStore.js) trước đây
    coi "bảng đích hiện ĐANG RỖNG" là dấu hiệu CHƯA di trú — nhưng bảng rỗng cũng xảy ra khi người dùng đã

@@ -618,10 +618,49 @@ function renderDsmartPriceUploadPreview() {
 // lỗi/timeout, chỉ chậm thật sự — VD 5-14 giây/lượt) thì 50 dòng vẫn đủ dễ vượt 300s của Nginx. Giảm tiếp
 // xuống 15 dòng/lượt — đủ biên an toàn ngay cả khi MỌI dòng trong lượt đều rơi vào trường hợp chậm nhất
 // (15 dòng × ~14s ≈ 210s, còn cách xa 300s).
-const DSMART_PRICE_APPLY_BATCH_SIZE = 15;
-function dsmartPriceGenerateApplyBatchId() {
-  return `${Date.now()}_${Math.random().toString(36).slice(2)}`;
+// LẦN 8 (12/2026) — THAY HẲN cơ chế "tự chia nhiều lượt gọi /apply nhỏ, tuần tự, đồng bộ" (DSMART_PRICE_APPLY_BATCH_SIZE,
+// dsmartPriceGenerateApplyBatchId()/applyBatchId/isFinalBatch — ĐÃ XOÁ, không còn nơi nào dùng tới sau khi
+// chuyển hẳn sang job nền; "↩️ Dùng Lại" (saveDsmartPriceReuse()) 1 dòng vẫn gọi /apply đồng bộ cũ nhưng
+// KHÔNG kèm applyBatchId — route tự hiểu isFinalBatch=true ngay, xem chú thích tại route đó — lịch sử đầy
+// đủ các lần vá timeout Nginx trước đây, xem routes/
+// dsmartWholesalePrice.js::POST /apply) bằng 1 JOB CHẠY NỀN THẬT: gửi TOÀN BỘ dòng hợp lệ trong ĐÚNG 1 lượt
+// gọi `POST /apply-jobs` (giới hạn 5MB, body JSON ~2000 dòng dư sức nằm trong hạn mức này — xem
+// server.js::express.json({limit:'5mb'})), server trả về `jobId` NGAY LẬP TỨC (không đợi ghi gì), rồi
+// client TỰ POLL `GET /apply-jobs/:id` mỗi 2 giây hiện tiến độ + thời gian đã chạy tới khi DONE. KHÔNG còn
+// khái niệm "lượt" nào ở phía client nữa — job nền (routes/dsmartWholesalePrice.js::runApplyQueueDrainLoop())
+// tự xử lý tới khi hết hàng đợi, KHÔNG bị giới hạn bởi thời gian chờ của BẤT KỲ request HTTP nào (kể cả
+// request /apply-jobs ban đầu, đã trả lời xong từ lâu trước khi job hoàn tất) — sự cố timeout (Nginx HOẶC
+// SQL Server treo) dù có xảy ra ở 1 vài dòng cũng KHÔNG còn làm mất/ngắt cả lượt "Ghi" nữa (xem chú thích
+// đầy đủ về sự cố thật v32.14/v32.15 tại sql/schema.sql ngay trên CREATE TABLE dbo.DsmartPriceApplyJobs).
+//
+// Đóng tab/mất mạng GIỮA CHỪNG giờ KHÔNG còn làm hỏng việc ghi (job vẫn chạy tiếp ở server) — CHỈ mất
+// khung xem tiến độ trực tiếp (xem lại kết quả ở "3. Lịch Sử Thao Tác" sau khi quay lại) — HẠN CHẾ ĐÃ BIẾT
+// (chấp nhận được cho đợt này): tải lại trang trong lúc job đang chạy KHÔNG tự nối lại polling, phải tự
+// vào "3. Lịch Sử Thao Tác" kiểm tra kết quả sau.
+const DSMART_PRICE_APPLY_JOB_POLL_MS = 2000;
+const DSMART_PRICE_APPLY_JOB_MAX_POLL_FAILURES = 10;
+
+function dsmartPriceFormatElapsed(startedAtIso) {
+  const ms = Date.now() - new Date(startedAtIso).getTime();
+  const totalSec = Math.max(0, Math.floor(ms / 1000));
+  const m = Math.floor(totalSec / 60), s = totalSec % 60;
+  return m > 0 ? `${m} phút ${s} giây` : `${s} giây`;
 }
+
+// dsmartPriceJobStoreSummary() — bản TƯƠNG ĐƯƠNG dsmartPriceAggregateStoreSummary() ở trên nhưng đọc từ
+// hình dạng dữ liệu TÓM TẮT server đã gộp sẵn (storeTotalCount/storeDoneCount/storeFailures — xem GET
+// /apply-jobs/:id) thay vì mảng storeResults[] THÔ của từng dòng (đường job KHÔNG lưu đủ chi tiết đó cho
+// MỌI dòng thành công — sẽ phình to không cần thiết với file lớn, chỉ lưu bản tóm tắt cuối cùng).
+function dsmartPriceJobStoreSummary(job) {
+  if (!job.storeTotalCount) return '';
+  let line = `\nĐồng bộ siêu thị: ${job.storeDoneCount}/${job.storeTotalCount} siêu thị đã ghi nhận đủ`;
+  if (Array.isArray(job.storeFailures) && job.storeFailures.length) {
+    const lines = job.storeFailures.slice(0, 5).map(f => `• ${f.storeCode} (${f.storeName}): ${f.count} lượt lỗi — ${f.error}`).join('\n');
+    line += `\n${lines}`;
+  }
+  return line;
+}
+
 async function applyDsmartPriceUpload() {
   if (!_dsmartPriceUploadRows) return;
   const validRows = _dsmartPriceUploadRows.filter(r => !r.errors.length);
@@ -634,67 +673,66 @@ async function applyDsmartPriceUpload() {
   const btn = document.getElementById('btnDsmartPriceApplyUpload');
   const btnOriginalText = btn.textContent;
   btn.disabled = true;
-  const batches = [];
-  for (let i = 0; i < validRows.length; i += DSMART_PRICE_APPLY_BATCH_SIZE) batches.push(validRows.slice(i, i + DSMART_PRICE_APPLY_BATCH_SIZE));
-  const applyBatchId = dsmartPriceGenerateApplyBatchId();
-  const allResults = [];
-  let scheduledCountTotal = 0;
-  let batchesCompleted = 0;
   try {
-    for (let b = 0; b < batches.length; b++) {
-      if (batches.length > 1) btn.textContent = `⏳ Đang ghi... ${Math.min(b * DSMART_PRICE_APPLY_BATCH_SIZE, validRows.length)}/${validRows.length} dòng`;
-      const res = await fetch('/api/dsmart-price/apply', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ rows: batches[b], sourceFileName, sourceAction, schedule, targetStoreIds, applyBatchId, isFinalBatch: b === batches.length - 1 })
-      });
-      const doneNote = batches.length > 1 ? ` (đã ghi xong ${allResults.filter(r => r.success).length}/${validRows.length} dòng trước đó, dừng ở lượt ${b + 1}/${batches.length})` : '';
-      // `res.json()` TỰ THROW (không phải nhánh `!res.ok` thường gặp) chính là kịch bản lỗi gốc (Nginx trả
-      // HTML thay vì JSON) — bọc riêng để VẪN nêu đúng doneNote dù lỗi tới từ đâu (HTTP lỗi hay parse lỗi).
-      let data;
-      try { data = await res.json(); } catch (parseErr) { throw new Error(parseErr.message + doneNote); }
-      if (!res.ok) throw new Error((data.error || 'Lỗi không xác định') + doneNote);
-      allResults.push(...data.results);
-      scheduledCountTotal += data.scheduledCount || 0;
-      batchesCompleted++;
-    }
-    // LỖI THẬT đã vá (12/2026, người dùng báo "Team IT của tôi vừa up giá ghi vào dsmart nhưng lỗi" kèm
-    // ảnh chụp MOBILE — alert cũ chỉ ghi "xem console", nhưng trên điện thoại KHÔNG có cách nào mở
-    // DevTools để xem console, nên lỗi THẬT (server đã trả về đủ trong mỗi results[].error — xem
-    // routes/dsmartWholesalePrice.js POST /apply) bị giấu kín hoàn toàn, người dùng chỉ thấy "0/1 dòng
-    // thành công" mà không biết VÌ SAO). Nay hiện THẲNG nội dung lỗi thật của từng dòng ngay trong alert
-    // (tối đa 5 dòng đầu, đủ cho hầu hết lượt upload thực tế — ít khi upload hàng trăm dòng lỗi cùng lúc)
-    // — vẫn console.error() đầy đủ cho ai có DevTools, nhưng KHÔNG còn là cách DUY NHẤT để biết lý do.
-    const successCountTotal = allResults.filter(r => r.success).length;
-    const failCountTotal = allResults.length - successCountTotal;
-    const overwrittenCount = allResults.filter(r => r.success && r.overwritten).length;
-    const overwriteNote = overwrittenCount ? ` (trong đó ${overwrittenCount} dòng GHI ĐÈ giá đã có)` : '';
-    const scheduledNote = scheduledCountTotal ? ` (trong đó ${scheduledCountTotal} dòng ĐÃ LÊN LỊCH, chưa áp dụng ngay — xem mục "2b. Giá Đã Lên Lịch")` : '';
-    const storeNote = dsmartPriceAggregateStoreSummary(allResults);
-    const targetStoreNote = `\n🏬 Áp dụng cho: ${dsmartPriceTargetStoreLabel(targetStoreIds)}`;
-    if (failCountTotal) {
-      const failedRows = allResults.filter(r => !r.success);
-      const errLines = failedRows.slice(0, 5).map(r => `• ${r.custId}/${r.skuId}: ${r.error}`).join('\n');
-      const moreNote = failedRows.length > 5 ? `\n... và ${failedRows.length - 5} dòng lỗi khác (xem console để biết đầy đủ)` : '';
-      alert(`✅ Đã thêm ${successCountTotal}/${validRows.length} dòng thành công${overwriteNote}${scheduledNote}, ${failCountTotal} dòng lỗi:${targetStoreNote}\n${errLines}${moreNote}${storeNote}`);
-      console.error('Dòng lỗi khi thêm giá DSmart:', failedRows);
-    } else {
-      alert(`✅ Đã thêm ${successCountTotal}/${validRows.length} dòng thành công${overwriteNote}${scheduledNote}${targetStoreNote}${storeNote}`);
-    }
+    const res = await fetch('/api/dsmart-price/apply-jobs', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ rows: validRows, sourceFileName, sourceAction, schedule, targetStoreIds })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Lỗi không xác định');
+    const jobId = data.jobId;
+
     _dsmartPriceUploadRows = null;
     document.getElementById('dsmartPriceUploadPreviewWrap').classList.add('hidden');
     clearSingleFileInput('dsmartPriceFileInput', 'dsmartPriceFileName');
-    await Promise.all([renderDsmartPriceEntries(), renderDsmartPriceHistory()]);
+
+    // Poll tới khi DONE — mirror khuôn approvalPollTimer/runApprovalPollTick() (public/js/core.js).
+    let pollFailureCount = 0;
+    await new Promise((resolve) => {
+      const tick = async () => {
+        let job;
+        try {
+          const jobRes = await fetch(`/api/dsmart-price/apply-jobs/${jobId}`);
+          job = await jobRes.json();
+          if (!jobRes.ok) throw new Error(job.error || 'Lỗi không xác định');
+          pollFailureCount = 0;
+        } catch (pollErr) {
+          pollFailureCount++;
+          console.warn(`Poll tiến độ "Ghi" lỗi (lần ${pollFailureCount}/${DSMART_PRICE_APPLY_JOB_MAX_POLL_FAILURES}):`, pollErr.message);
+          if (pollFailureCount >= DSMART_PRICE_APPLY_JOB_MAX_POLL_FAILURES) {
+            clearInterval(timer);
+            alert(`⛔ Mất kết nối liên tục khi theo dõi tiến độ "Ghi" (lượt #${jobId}) — việc ghi VẪN đang chạy ở server, xem lại kết quả ở "3. Lịch Sử Thao Tác" sau khi mạng ổn định trở lại.`);
+            resolve();
+          }
+          return;
+        }
+        if (job.status !== 'DONE') {
+          const percent = job.totalRows ? Math.round((job.doneRows / job.totalRows) * 100) : 0;
+          btn.textContent = `⏳ Đang xử lý: ${job.doneRows}/${job.totalRows} dòng (${percent}%) — đã chạy ${dsmartPriceFormatElapsed(job.startedAt)}`;
+          return;
+        }
+        clearInterval(timer);
+        const overwriteNote = job.overwriteCount ? ` (trong đó ${job.overwriteCount} dòng GHI ĐÈ giá đã có)` : '';
+        const scheduledNote = job.scheduledCount ? ` (trong đó ${job.scheduledCount} dòng ĐÃ LÊN LỊCH, chưa áp dụng ngay — xem mục "2b. Giá Đã Lên Lịch")` : '';
+        const storeNote = dsmartPriceJobStoreSummary(job);
+        const targetStoreNote = `\n🏬 Áp dụng cho: ${dsmartPriceTargetStoreLabel(targetStoreIds)}`;
+        const elapsedNote = job.finishedAt ? `\n⏱️ Tổng thời gian: ${dsmartPriceFormatElapsed(job.startedAt)}` : '';
+        if (job.failCount) {
+          const failedRows = job.failedRows || [];
+          const errLines = failedRows.slice(0, 5).map(r => `• ${r.custId}/${r.skuId}: ${r.error}`).join('\n');
+          const moreNote = failedRows.length > 5 ? `\n... và ${failedRows.length - 5} dòng lỗi khác (xem console để biết đầy đủ)` : '';
+          alert(`✅ Đã thêm ${job.successCount}/${job.totalRows} dòng thành công${overwriteNote}${scheduledNote}, ${job.failCount} dòng lỗi:${targetStoreNote}\n${errLines}${moreNote}${storeNote}${elapsedNote}`);
+          console.error('Dòng lỗi khi thêm giá DSmart:', failedRows);
+        } else {
+          alert(`✅ Đã thêm ${job.successCount}/${job.totalRows} dòng thành công${overwriteNote}${scheduledNote}${targetStoreNote}${storeNote}${elapsedNote}`);
+        }
+        await Promise.all([renderDsmartPriceEntries(), renderDsmartPriceHistory()]);
+        resolve();
+      };
+      const timer = setInterval(tick, DSMART_PRICE_APPLY_JOB_POLL_MS);
+      tick();
+    });
   } catch (err) {
-    // FLUSH best-effort (xem chú thích đầu hàm) — CHỈ cần khi có ít nhất 1 lượt ĐÃ ghi thành công trước
-    // lượt lỗi (batchesCompleted > 0) và có NHIỀU HƠN 1 lượt (chuỗi 1 lượt duy nhất thì server đã tự
-    // isFinalBatch=true ngay từ đầu, không có gì dở dang để chốt). Lỗi của chính lượt flush này KHÔNG
-    // được che lỗi gốc đã alert cho người dùng — chỉ console.error để không mất dấu hoàn toàn.
-    if (batchesCompleted > 0 && batches.length > 1) {
-      fetch('/api/dsmart-price/apply', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ rows: [], sourceFileName, sourceAction, schedule, targetStoreIds, applyBatchId, isFinalBatch: true })
-      }).catch((flushErr) => console.error('Không chốt được log/email cho phần đã ghi thành công trước lỗi:', flushErr.message));
-    }
     alert('⛔ ' + err.message);
   } finally {
     btn.disabled = false;

@@ -12797,6 +12797,18 @@ so với trước khi có MERGE (dù áp dụng cho CẢ 34 siêu thị, đúng 
 từng chạy ổn ở các đợt trước). Người dùng yêu cầu rõ: "quay về cái phiên
 bản mà up 900 dòng ấy... có vẻ là có vấn đề ở phần logic xử lý rồi."
 
+**Blast radius RỘNG HƠN ban đầu ghi nhận**: người dùng xác nhận thêm qua
+log PM2 thật cùng thời điểm — ngoài lỗi timeout ở "Thêm Giá Mới", CẢ
+HỆ THỐNG (không riêng module Giá Bán Buôn) cũng gặp hàng loạt lỗi cùng lúc
+(`requireAuth` timeout, `/api/approvals`/`/api/notifications` timeout,
+mất kết nối SQL Server CSDL CHÍNH của app, 1 deadlock ở `jobs/inventorySync`)
+— khớp với giả thuyết "MERGE gây tranh chấp khoá/tài nguyên nặng" bên
+dưới: nếu CSDL DSmart16 cùng chia sẻ hạ tầng SQL Server vật lý (CPU/IO/
+tempdb) với CSDL chính của app, tải khoá nặng từ MERGE có thể làm chậm/
+nghẽn LUÔN cả các kết nối khác tới cùng SQL Server, không chỉ riêng
+module Giá Bán Buôn — xác nhận mức độ nghiêm trọng của sự cố này cao hơn
+đánh giá ban đầu (chỉ tưởng ảnh hưởng độc lập trong phạm vi Giá Bán Buôn).
+
 **Xử lý KHẨN (revert trước, điều tra nguyên nhân gốc sau — đúng tinh thần
 đã áp dụng cho các sự cố production trước)**: `git revert -m 1` đúng 1
 merge commit của đợt MERGE (giữ nguyên các merge TRƯỚC đó, bao gồm cơ chế
@@ -12840,3 +12852,109 @@ phải đã loại bỏ hẳn, chỉ là chưa đủ cơ sở để triển khai
 
 **Thao tác deploy**: chỉ cần copy code + `pm2 restart`, không đổi
 `schema.sql`/`.env`/`dependencies`.
+
+## 6aq. Giá Bán Buôn: "Thêm Giá Mới" hàng loạt chuyển sang HÀNG ĐỢI NỀN — không còn phụ thuộc 1 request HTTP sống sót tới khi xong (12/2026)
+
+Sau 2 sự cố timeout liên tiếp (mục "6am" tăng `APPLY_ROW_CONCURRENCY` rồi
+revert, mục "6ap" thử `MERGE` rồi revert) — cả 2 lần đều là NỖ LỰC tối ưu
+TỐC ĐỘ của CHÍNH route `POST /apply` đồng bộ, vẫn bị giới hạn cứng bởi thời
+gian chờ Nginx/HTTP dù tối ưu thế nào — người dùng yêu cầu đổi hẳn HƯỚNG
+giải quyết: "Bạn có thể xử lý theo hướng đưa vào hàng đợi chạy liên tục cho
+đến khi kết thúc thay vì timeout ngắt luôn ko? ... Bạn nên làm cơ chế là khi
+ghi trực tiếp hoặc đặt lịch nó sẽ vào hàng đợi ở bảng này để chạy dần đến
+khi hết thì thôi, đảm bảo không sợ bị timoute hoặc lỗi" — lấy chính nguyên
+lý "📡 Hàng Đợi Tự Động Thử Lại" (mục "6aa", `dbo.DsmartStoreFanOutRetryQueue`)
+đã chứng minh hiệu quả, áp dụng cho BƯỚC GHI ĐẦU TIÊN (không chỉ fan-out
+xuống siêu thị như trước).
+
+**Cơ chế mới**: bấm "Ghi" (file upload) giờ gọi `POST /apply-jobs` — route
+này CHỈ kiểm tra sơ bộ (trùng cặp trong lượt), tạo 1 "job" +
+nạp TOÀN BỘ dòng hợp lệ vào 1 hàng đợi SQL (`dbo.DsmartPriceApplyJobs` +
+`dbo.DsmartPriceApplyQueue`, bảng MỚI — xem chi tiết tại `sql/schema.sql`
+ngay trên `CREATE TABLE dbo.DsmartPriceApplyJobs`), rồi trả về `jobId` NGAY
+LẬP TỨC (không đợi ghi xong dòng nào) — hoàn toàn không còn rủi ro timeout
+HTTP/Nginx dù file bao nhiêu dòng. Giao diện (`applyDsmartPriceUpload()`,
+`public/js/module-itsupport-dsmartprice.js`) sau đó tự `GET
+/apply-jobs/:id` lặp lại mỗi 2 giây để cập nhật tiến độ trực tiếp trên
+chính nút "Ghi" (dạng "⏳ Đang xử lý: X/Y dòng (Z%) — đã chạy ...") cho tới
+khi job `DONE`, rồi hiện đúng khuôn tổng kết cũ (thành công/lỗi/ghi đè/đã
+lên lịch + tóm tắt theo siêu thị) **cộng thêm dòng "⏱️ Tổng thời gian:
+..."** (theo đúng yêu cầu người dùng "đưa thêm thời gian hoàn thành để
+mình biết tổng thời gian ntn"). Việc xử lý THẬT SỰ (ghi CSPRICE + fan-out
+siêu thị) chạy ở 1 VÒNG LẶP NỀN DUY NHẤT trên server (`runApplyQueueDrainLoop()`),
+rút dần hàng đợi tới khi hết — hàng đợi bền trong SQL nên **không mất việc
+nếu server restart/deploy giữa chừng** (tự tiếp tục đúng phần dở dang lúc
+khởi động lại, xem `resumeApplyQueueOnStartup()`).
+
+**"↩️ Dùng Lại" (1 dòng) và "✏️ Sửa"/"🗑️ Xoá" GIỮ NGUYÊN 100%** — vẫn đi
+qua route đồng bộ `POST /apply`/các route sửa/xoá cũ, vì đó là thao tác 1
+dòng, tức thì, không có rủi ro timeout. "Đặt Lịch Áp Giá" cho ngày TƯƠNG
+LAI thật cũng giữ nguyên cơ chế job nền đã có từ trước
+(`jobs/dsmartAutoApplyScheduledPrices.js`, chạy 10 phút/lần, chỉ tạo 1
+dòng mirror `SCHEDULED` — vốn đã không có rủi ro timeout vì không đụng
+DSmart). Điểm người dùng từng thắc mắc ("Đặt lịch cũng đang bị lỗi") thực
+ra là vì phần lớn các dòng "Đặt Lịch" bị lỗi đều có Ngày Bắt Đầu = HÔM NAY/
+QUÁ KHỨ (xác nhận qua file "Xuất File Lỗi" thật người dùng gửi) — những
+dòng này đi ĐÚNG cùng đường xử lý NGAY LẬP TỨC như "Thêm Giá Mới" thường
+(không có gì để hoãn), nên tự động được vá theo đúng cơ chế hàng đợi mới
+này, không cần sửa riêng gì thêm cho "Đặt Lịch".
+
+**An toàn tải hệ thống (bài học trực tiếp từ 2 sự cố "6am"/"6ap")**: vòng
+lặp rút hàng đợi là DUY NHẤT trên toàn hệ thống (không phải 1 vòng lặp
+riêng/job) — dù có bao nhiêu lượt "Ghi" chạy chồng lên nhau, tổng số dòng
+xử lý ĐỒNG THỜI trên toàn hệ thống vẫn giữ đúng mức `APPLY_ROW_CONCURRENCY=5`
+đã chứng minh an toàn, không cộng dồn theo số lượt "Ghi"/job đang chạy.
+
+**4 lỗi THẬT phát hiện lúc review độc lập trước khi merge (đã vá, có test
+hồi quy riêng ở `tests/test-dsmart-apply-queue.js`) — 2 lỗi đầu do Claude
+chính tự phát hiện lúc tự review code của fork; 2 lỗi sau do 1 agent review
+độc lập thứ hai phát hiện khi rà soát lại toàn bộ, kể cả 2 bản vá đầu**:
+1. **Job lỗi kết nối DSmart kéo dài bị thử lại lãng phí**: cờ đánh dấu "job
+   này đang lỗi kết nối, bỏ qua các dòng còn lại" ban đầu bị đặt SAI vị trí
+   (reset mỗi lượt rút hàng đợi) — khiến job gặp lỗi kết nối kéo dài bị thử
+   lại TOÀN BỘ dòng còn lại ở MỖI lượt rút (mỗi dòng trả giá đủ 15 giây
+   timeout kết nối trước khi bị phát hiện lại là lỗi), vừa lãng phí thời
+   gian vừa CHẶN LUÔN các job khác (không liên quan, kết nối vẫn tốt) phải
+   xếp hàng chờ. Đã vá: cờ này sống suốt 1 lượt chạy vòng lặp, chỉ reset khi
+   vòng lặp nghỉ rồi được gọi lại (đủ để tự phục hồi sau khi admin sửa xong
+   cấu hình kết nối).
+2. **PM2 chạy nhiều tiến trình (cluster mode, xác nhận qua log PM2 thật —
+   4 tiến trình) có thể làm vòng lặp rút hàng đợi chạy TRÙNG LẶP**: route
+   `POST /apply-jobs` có thể được BẤT KỲ tiến trình nào trong cluster xử
+   lý, nên nếu không gác đúng, NHIỀU tiến trình có thể mỗi tiến trình tự
+   chạy 1 bản vòng lặp riêng — tổng tải xử lý đồng thời trên toàn hệ thống
+   sẽ vượt xa mức an toàn đã nêu trên (VD 4 tiến trình × 5 = 20, ĐÚNG mức
+   đã từng gây sự cố production thật ở mục "6am"). Đã vá
+   (`lib/clusterInstance.js`, `isSchedulerInstance`): vòng lặp rút hàng đợi
+   CHỈ THỰC SỰ chạy trên ĐÚNG 1 tiến trình (worker #0) — các tiến trình
+   khác gọi vẫn an toàn (chỉ bỏ qua ngay); server tự "đánh thức" đúng tiến
+   trình đó mỗi 5 giây (`setInterval` ở `server.js`) để đảm bảo hàng đợi
+   luôn được rút sớm dù request `/apply-jobs` ban đầu rơi vào tiến trình
+   khác.
+3. **Cộng dồn tiến độ job + xoá dòng hàng đợi không atomic**: 2 lệnh SQL
+   tách biệt (`updateJobProgress()` rồi `removeQueueItem()`) — nếu lệnh ĐẦU
+   thành công nhưng lệnh SAU lỗi mạng/SQL thoáng qua, dòng đó còn nguyên
+   trong hàng đợi nhưng tiến độ đã cộng dồn 1 lần, lượt rút sau xử lý lại sẽ
+   cộng dồn THÊM 1 lần nữa (số liệu báo cáo sai, CSPRICE không mất dữ liệu
+   vì `insertWholesalePrice()` tự upsert idempotent). Đã vá: gộp 2 lệnh vào
+   1 giao dịch SQL duy nhất (`advanceQueueItem()`) — hoặc cả 2 cùng thành
+   công, hoặc cả 2 cùng rollback.
+4. **Job có thể treo mãi RUNNING nếu bước chốt cuối lỗi thoáng qua**: trước
+   đây chỉ có 1 cơ chế tự phục hồi job "mồ côi" (hàng đợi đã rút hết nhưng
+   chưa chốt xong) chạy DUY NHẤT lúc server khởi động — nếu bước chốt lỗi
+   do SQL thoáng qua (không crash tiến trình), job kẹt ở "RUNNING"/"100%"
+   trên giao diện tới tận lần restart/deploy kế tiếp. Đã vá: cơ chế này giờ
+   cũng tự chạy lại ở CUỐI MỖI lượt rút hàng đợi (được "đánh thức" mỗi 5
+   giây như mục 2) — tự thử chốt lại ngay, không cần đợi restart.
+
+**1 điểm THẤP đã ghi nhận, CHƯA xử lý (không chặn merge)**: chưa có cơ chế
+dọn/xoá các job đã `DONE` lâu ngày khỏi `dbo.DsmartPriceApplyJobs` — bảng
+này sẽ phình dần theo thời gian (khác `dbo.DsmartPriceApplyQueue`, luôn
+rỗng sau khi job xong). Tốc độ phình chậm (1 dòng/lượt "Ghi", không phải
+1 dòng/dòng dữ liệu) nên chưa cấp bách — nếu cần, bổ sung sau bằng 1 job
+dọn định kỳ tương tự các job dọn dữ liệu cũ khác đã có trong hệ thống.
+
+**Thao tác deploy**: chạy lại `server/sql/schema.sql` (tạo mới 2 bảng
+`dbo.DsmartPriceApplyJobs` + `dbo.DsmartPriceApplyQueue`, script tự bọc
+`IF OBJECT_ID(...) IS NULL` nên an toàn chạy lại nhiều lần) + copy code +
+`pm2 restart`. Không có biến `.env` mới, không có `dependencies` mới.
