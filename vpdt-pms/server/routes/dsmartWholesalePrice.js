@@ -1010,6 +1010,27 @@ function todayDateOnlyIso(d = new Date()) {
 // nhắm ít/1 siêu thị — CHƯA làm ở đợt revert này, cần thiết kế + test kỹ riêng trước khi thử lại).
 const APPLY_ROW_CONCURRENCY = 5;
 
+// SAME_CUST_ID_CONCURRENCY_WINDOW (12/2026, báo cáo thật người dùng — file 34 dòng CÙNG 1 Mã Khách B2B,
+// 23/34 dòng lỗi "Timeout: Request failed to complete in 15000ms"): nguyên nhân KHÁC HẲN sự cố "6am" (đè
+// pool/siêu thị) — PK_CSPRICE=(CUST_ID, SKU_ID) khiến nhiều dòng CÙNG 1 Mã Khách B2B nằm liền trang dữ
+// liệu trên DSmart16; khi APPLY_ROW_CONCURRENCY=5 dòng xử lý ĐỒNG THỜI đều rơi vào ĐÚNG 1 khách hàng (hay
+// gặp thật — 1 file "Thêm Giá Mới" thường là giá của 1 khách), 5 lệnh ghi tự TRANH CHẤP KHOÁ/TRANG với
+// CHÍNH NHAU trên DSmart16 (khác sự cố "6am" vốn do NHIỀU khách rải đều, chỉ đụng khi áp dụng ÍT siêu thị).
+// callHoOperation() cooldown (mục "6ao") chỉ giúp các dòng SAU trong cooldown bỏ qua NHANH, KHÔNG giúp
+// dòng nào ghi THÀNH CÔNG — gốc vấn đề vẫn còn.
+//
+// CÁCH VÁ (phạm vi hẹp, KHÔNG đổi APPLY_ROW_CONCURRENCY/pool.max nào — rút kinh nghiệm 2 sự cố thật "6am"/
+// "6ap" ở khu vực này, chỉ đổi CÁCH CHỌN dòng để chạy đồng thời): runApplyQueueDrainLoop() rút 1 "cửa sổ"
+// ứng viên LỚN HƠN APPLY_ROW_CONCURRENCY (SAME_CUST_ID_CONCURRENCY_WINDOW lần), rồi chỉ chọn tối đa
+// APPLY_ROW_CONCURRENCY dòng KHÔNG TRÙNG Mã Khách B2B nào trong CÙNG 1 lượt đồng thời — dòng cùng khách
+// hàng với 1 dòng đã chọn bị BỎ QUA Ở LƯỢT NÀY (không xử lý, không xoá khỏi hàng đợi), tự động được xét
+// lại ở lượt rút KẾ TIẾP (sau khi dòng cùng khách đang xử lý đã xong, hàng đợi đã vơi đi 1 dòng). Khác
+// khách hàng vẫn chạy ĐỒNG THỜI như cũ (giữ nguyên lợi ích tốc độ cho trường hợp phổ biến — file nhiều
+// khách hàng khác nhau, hoặc nhiều job/nhiều IT cùng upload lúc đó). File CHỈ 1 khách hàng duy nhất (như
+// sự cố vừa báo) sẽ tự động chuyển sang xử lý TUẦN TỰ hoàn toàn (đúng 1 dòng/lượt) — chậm hơn chạy song
+// song nhưng KHÔNG còn tự tranh chấp khoá, loại bỏ hẳn nguồn gốc timeout này.
+const SAME_CUST_ID_CONCURRENCY_WINDOW = 8;
+
 router.post('/apply', uploadRateLimiter, async (req, res) => {
   const rows = Array.isArray(req.body?.rows) ? req.body.rows : [];
   const sourceFileName = req.body?.sourceFileName || null;
@@ -1333,8 +1354,25 @@ async function runApplyQueueDrainLoop() {
     const configErrorJobIds = new Set();
 
     for (;;) {
-      const items = await applyQueueStore.listAnyQueueItems(APPLY_ROW_CONCURRENCY);
-      if (!items.length) break;
+      // candidates/items (xem chú thích đầy đủ tại SAME_CUST_ID_CONCURRENCY_WINDOW phía trên) — rút 1 cửa
+      // sổ ứng viên LỚN hơn, rồi lọc xuống tối đa APPLY_ROW_CONCURRENCY dòng, KHÔNG quá 1 dòng/Mã Khách B2B
+      // trong CÙNG 1 lượt đồng thời (tránh tự tranh chấp khoá/trang trên DSmart16 khi 1 file "Thêm Giá
+      // Mới" có nhiều dòng CÙNG 1 khách hàng). Mã Khách B2B rỗng/không hợp lệ (sẽ tự bị chặn ở bước kiểm
+      // tra dữ liệu trong processDsmartPriceApplyRow()) KHÔNG bị gom nhóm — luôn cho qua đồng thời bình
+      // thường, không có rủi ro tranh chấp khoá thật nào để tránh.
+      const candidates = await applyQueueStore.listAnyQueueItems(APPLY_ROW_CONCURRENCY * SAME_CUST_ID_CONCURRENCY_WINDOW);
+      if (!candidates.length) break;
+      const seenCustIds = new Set();
+      const items = [];
+      for (const c of candidates) {
+        const custId = String(c.r?.custId || '').trim();
+        if (custId) {
+          if (seenCustIds.has(custId)) continue; // để dành cho lượt rút kế tiếp, tránh đồng thời với dòng cùng khách ở lượt NÀY
+          seenCustIds.add(custId);
+        }
+        items.push(c);
+        if (items.length >= APPLY_ROW_CONCURRENCY) break;
+      }
 
       // Cache job + preValidatedCustIds THEO LƯỢT (không phải theo dòng) — gộp 1 lượt kiểm tra Mã Khách
       // B2B/lượt rút hàng đợi (không phải 1 lượt/dòng) cho những job XUẤT HIỆN trong đợt rút NÀY, mirror

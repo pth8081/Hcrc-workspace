@@ -52,11 +52,25 @@ class FakeHttpError extends Error { constructor(status, message) { super(message
 class DsmartConfigError extends FakeHttpError { constructor(m) { super(400, m); } }
 class DsmartSqlError extends FakeHttpError { constructor(m) { super(502, m); } }
 
+// concurrencyProbe (12/2026, vá "tránh trùng Mã Khách B2B trong 1 lượt đồng thời" — xem chú thích đầy đủ
+// tại SAME_CUST_ID_CONCURRENCY_WINDOW, routes/dsmartWholesalePrice.js) — mirror ĐÚNG cơ chế đã dùng ở
+// tests/test-dsmart-wholesale-price.js (concurrencyProbe cho APPLY_ROW_CONCURRENCY gốc, mục "6ak"): khi
+// đặt, insertWholesalePrice() mock TỰ BÁO vào/ra + CHỦ ĐỘNG CHỜ (chỉ resolve khi test gọi release()) để
+// chứng minh THẬT SỰ có bao nhiêu lệnh "đang treo" cùng lúc, kèm ghi lại ĐÚNG custId của từng lệnh đang
+// treo — đủ để phát hiện nếu 2 lệnh CÙNG custId lỡ chạy đồng thời (lẽ ra phải bị chặn).
+let concurrencyProbe = null;
+
 stubModule('lib/dsmartSqlClient', {
   DsmartConfigError, DsmartSqlError,
   preValidateCustIdsForExternalApi: async () => null,
   insertWholesalePrice: async ({ custId, skuId, price, frDate, toDate }, targetStoreIds) => {
     FANOUT_TARGET_LOG.push({ op: 'insert', custId, skuId, targetStoreIds });
+    if (concurrencyProbe) {
+      await new Promise((resolve) => {
+        concurrencyProbe.onStart(custId);
+        concurrencyProbe.pending.push(() => { concurrencyProbe.onEnd(custId); resolve(); });
+      });
+    }
     if (forceConfigError) throw new DsmartConfigError('Chưa cấu hình kết nối (giả lập)');
     const existing = CSPRICE.find(r => r.CUST_ID === custId && r.SKU_ID === skuId);
     if (existing) {
@@ -469,6 +483,96 @@ async function main() {
     assert.strictEqual(job.totalRows, 3);
     // Dọn job này khỏi hàng đợi chung (chưa qua drain loop) để không ảnh hưởng các test SAU trong cùng file.
     await dsmartRouter.runApplyQueueDrainLoop();
+  });
+
+  // ===== Vá sự cố THẬT (12/2026, báo cáo người dùng — file 34 dòng CÙNG 1 Mã Khách B2B, 23/34 dòng lỗi
+  // "Timeout: Request failed to complete in 15000ms") — xem chú thích đầy đủ tại SAME_CUST_ID_CONCURRENCY_
+  // WINDOW, routes/dsmartWholesalePrice.js. 2 kịch bản probe dưới đây CHỨNG MINH THẬT (không chỉ tin cấu
+  // trúc code) cả 2 vế: (a) dòng CÙNG Mã Khách B2B KHÔNG BAO GIỜ chạy đồng thời — loại bỏ tự tranh chấp
+  // khoá/trang CSPRICE; (b) dòng KHÁC Mã Khách B2B vẫn chạy đồng thời đúng mức APPLY_ROW_CONCURRENCY cũ —
+  // KHÔNG giảm tốc oan cho trường hợp phổ biến (nhiều khách hàng khác nhau trong 1 file/nhiều job cùng lúc).
+  await test('runApplyQueueDrainLoop() — 10 dòng CÙNG 1 Mã Khách B2B: KHÔNG BAO GIỜ có 2 dòng cùng chạy đồng thời (tự động tuần tự hoá, tránh tự tranh chấp khoá CSPRICE)', async () => {
+    CSPRICE = []; FANOUT_TARGET_LOG = [];
+    const rows = Array.from({ length: 10 }, (_, i) => ({ custId: 'SAMECUST1', skuId: `SKU${i + 1}`, price: 100, frDate: '2026-01-01', toDate: '2026-12-31' }));
+    await applyQueueStoreFake.createJob({
+      actorUsername: 'itw1', actorName: 'IT Giá Bán Buôn', sourceFileName: 'samecust.xlsx', sourceAction: 'UPLOAD',
+      targetStoreIds: null, schedule: false, rows, preFailedRows: []
+    });
+    let currentlyPending = 0, maxConcurrent = 0;
+    const activeCustIds = new Set();
+    let concurrencyViolation = false;
+    const probe = {
+      pending: [],
+      onStart: (custId) => {
+        currentlyPending++;
+        if (currentlyPending > maxConcurrent) maxConcurrent = currentlyPending;
+        if (activeCustIds.has(custId)) concurrencyViolation = true;
+        activeCustIds.add(custId);
+      },
+      onEnd: (custId) => { currentlyPending--; activeCustIds.delete(custId); }
+    };
+    concurrencyProbe = probe;
+    const drainPromise = dsmartRouter.runApplyQueueDrainLoop();
+    let releasedCount = 0;
+    const deadline = Date.now() + 5000;
+    while (releasedCount < 10) {
+      if (probe.pending.length > 0) {
+        assert.strictEqual(probe.pending.length, 1, `Phải KHÔNG BAO GIỜ có >1 lệnh insertWholesalePrice() cùng "đang treo" khi mọi dòng CÙNG 1 Mã Khách B2B — thực tế: ${probe.pending.length}`);
+        probe.pending.shift()();
+        releasedCount++;
+      } else {
+        if (Date.now() > deadline) throw new Error(`Chờ quá lâu — chỉ release được ${releasedCount}/10 lệnh`);
+        await new Promise(r => setTimeout(r, 5));
+      }
+    }
+    await drainPromise;
+    concurrencyProbe = null;
+    assert.strictEqual(maxConcurrent, 1, `Số lệnh insertWholesalePrice() cùng đang treo tối đa phải ĐÚNG 1 (tuần tự hoàn toàn) khi mọi dòng cùng khách hàng — thực tế: ${maxConcurrent}`);
+    assert.strictEqual(concurrencyViolation, false, 'Không được có 2 lệnh CÙNG Mã Khách B2B chạy đồng thời');
+    assert.strictEqual(CSPRICE.filter(r => r.CUST_ID === 'SAMECUST1').length, 10, 'Vẫn phải ghi ĐỦ cả 10 dòng (chỉ tuần tự hoá, không mất dữ liệu)');
+  });
+
+  await test('runApplyQueueDrainLoop() — 10 dòng, 5 Mã Khách B2B KHÁC NHAU (2 dòng/khách): VẪN chạy đồng thời tối đa APPLY_ROW_CONCURRENCY=5 dòng (không giảm tốc oan — chỉ dòng CÙNG khách mới bị hoãn)', async () => {
+    CSPRICE = []; FANOUT_TARGET_LOG = [];
+    const custIds = ['MULTIA', 'MULTIB', 'MULTIC', 'MULTID', 'MULTIE'];
+    const rows = [];
+    for (const c of custIds) {
+      rows.push({ custId: c, skuId: 'SKU1', price: 100, frDate: '2026-01-01', toDate: '2026-12-31' });
+      rows.push({ custId: c, skuId: 'SKU2', price: 100, frDate: '2026-01-01', toDate: '2026-12-31' });
+    }
+    await applyQueueStoreFake.createJob({
+      actorUsername: 'itw1', actorName: 'IT Giá Bán Buôn', sourceFileName: 'multicust.xlsx', sourceAction: 'UPLOAD',
+      targetStoreIds: null, schedule: false, rows, preFailedRows: []
+    });
+    let currentlyPending = 0, maxConcurrent = 0;
+    const activeCustIds = new Set();
+    let concurrencyViolation = false;
+    const probe = {
+      pending: [],
+      onStart: (custId) => {
+        currentlyPending++;
+        if (currentlyPending > maxConcurrent) maxConcurrent = currentlyPending;
+        if (activeCustIds.has(custId)) concurrencyViolation = true;
+        activeCustIds.add(custId);
+      },
+      onEnd: (custId) => { currentlyPending--; activeCustIds.delete(custId); }
+    };
+    concurrencyProbe = probe;
+    const drainPromise = dsmartRouter.runApplyQueueDrainLoop();
+    for (const batchNum of [1, 2]) {
+      const deadline = Date.now() + 3000;
+      while (probe.pending.length < 5) {
+        if (Date.now() > deadline) throw new Error(`Lượt ${batchNum}: không thấy đủ 5 lệnh cùng đang treo — hiện tại: ${probe.pending.length}`);
+        await new Promise(r => setTimeout(r, 5));
+      }
+      assert.strictEqual(probe.pending.length, 5, `Lượt ${batchNum} phải ĐÚNG 5 lệnh cùng đang treo (5 khách khác nhau, không bị hoãn)`);
+      probe.pending.splice(0).forEach(release => release());
+    }
+    await drainPromise;
+    concurrencyProbe = null;
+    assert.strictEqual(maxConcurrent, 5, `Không được giảm tốc oan khi các dòng KHÁC khách hàng — tối đa đang treo thực tế: ${maxConcurrent}`);
+    assert.strictEqual(concurrencyViolation, false, 'Bất biến an toàn (không 2 lệnh cùng khách chạy đồng thời) vẫn phải giữ đúng dù đây là kịch bản nhiều khách khác nhau');
+    assert.strictEqual(CSPRICE.length, 10);
   });
 
   await stopServer();
