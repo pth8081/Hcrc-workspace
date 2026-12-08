@@ -546,6 +546,24 @@
             <button type="button" data-op="applyDsmartPriceUpload" id="btnDsmartPriceApplyUpload" class="bg-green-600 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-green-700">✅ Thêm Giá Mới Vào DSmart</button>
             <span class="text-[11px] text-gray-400">Cần quyền riêng: itSupportPriceWriteDsmart</span>
           </div>
+          <!-- "📡 Tiến Độ Từng Siêu Thị" (12/2026, theo yêu cầu người dùng: "muốn kiểm soát/theo dõi dễ
+               hơn" tiến độ TỪNG siêu thị trong lúc job nền đang chạy, thay vì chỉ thấy tổng hợp lúc job đã
+               xong) — hiện SỐNG trong lúc job RUNNING (GET /apply-jobs/:id trả storeProgress mỗi lượt poll
+               2 giây, xem applyDsmartPriceUpload()/renderDsmartPriceStoreProgress()). Vẫn giữ nguyên cơ chế
+               chạy SONG SONG tất cả siêu thị (KHÔNG đổi sang tuần tự từng siêu thị — sẽ chậm hơn hẳn vì mỗi
+               siêu thị có pool/CSDL RIÊNG, độc lập, vốn đang chạy song song hiệu quả) — đây CHỈ là lớp hiển
+               thị thêm, không đổi cách xử lý. -->
+          <div id="dsmartPriceStoreProgressWrap" class="hidden border rounded bg-gray-50 p-2">
+            <div class="text-xs font-bold text-gray-700 mb-1">📡 Tiến Độ Từng Siêu Thị</div>
+            <div class="overflow-x-auto max-h-48 overflow-y-auto">
+              <table class="w-full text-xs">
+                <thead class="bg-gray-100 text-left sticky top-0"><tr>
+                  <th class="p-1">Siêu Thị</th><th class="p-1 text-right">✅ Thành Công</th><th class="p-1 text-right">❌ Lỗi</th><th class="p-1">Lỗi Gần Nhất</th>
+                </tr></thead>
+                <tbody id="dsmartPriceStoreProgressBody"></tbody>
+              </table>
+            </div>
+          </div>
         </div>
         </div>
       </div>

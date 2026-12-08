@@ -1987,6 +1987,33 @@ BEGIN
 END
 GO
 
+/* DsmartPriceApplyJobStoreProgress (12/2026, theo yêu cầu người dùng: muốn theo dõi tiến độ TỪNG siêu thị
+   SỐNG trong lúc job đang chạy, thay vì chỉ thấy tổng hợp lúc job đã DONE — xem StoreTotalCount/StoreDoneCount/
+   StoreFailuresJson ở DsmartPriceApplyJobs phía trên, vốn CHỈ ghi lúc finishJob()). Bảng MỚI này cộng dồn
+   NGAY khi từng dòng hoàn tất fan-out xuống từng siêu thị (recordStoreProgress(), gọi fire-and-forget,
+   KHÔNG chặn luồng xử lý chính — lỗi ghi tiến độ KHÔNG được làm hỏng việc áp giá thật), GET /apply-jobs/:id
+   đọc lại ngay trong lúc RUNNING để client hiện bảng tiến độ từng siêu thị sống động.
+   1 dòng/1 (JobId, StoreId) — KHÔNG biết trước TRỌN danh sách siêu thị lúc tạo job (có thể thay đổi giữa
+   chừng nếu admin bật/tắt siêu thị), nên dòng được tạo LẦN ĐẦU khi 1 dòng giá THỰC SỰ chạm tới đúng siêu thị
+   đó (mirror đúng danh sách fanOutToStores() dùng khi xử lý THẬT, không suy đoán trước). DoneCount/FailCount
+   cộng dồn ở TẦNG SQL (UPDATE SET x = x + @delta, không đọc-rồi-ghi ở tầng Node) để an toàn dưới tải đồng
+   thời (nhiều dòng CÙNG job, KHÁC khách hàng, vẫn có thể chạm CÙNG 1 siêu thị gần như đồng thời). */
+IF OBJECT_ID('dbo.DsmartPriceApplyJobStoreProgress', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.DsmartPriceApplyJobStoreProgress (
+        JobId     BIGINT        NOT NULL,
+        StoreId   INT           NOT NULL,
+        StoreCode NVARCHAR(50)  NULL,
+        StoreName NVARCHAR(200) NULL,
+        DoneCount INT           NOT NULL DEFAULT 0,
+        FailCount INT           NOT NULL DEFAULT 0,
+        LastError NVARCHAR(500) NULL,
+        UpdatedAt DATETIME2(3)  NOT NULL DEFAULT SYSUTCDATETIME(),
+        CONSTRAINT PK_DsmartPriceApplyJobStoreProgress PRIMARY KEY (JobId, StoreId)
+    );
+END
+GO
+
 /* AppDataMigrations — LỖI THẬT PRODUCTION đã vá (12/2026, người dùng báo "đã xoá hết Kỳ Kiểm Kê mà mỗi
    lần lên code mới lại xuất hiện lại"): migrateLegacyAppDataCollection() (lib/recordStore.js) trước đây
    coi "bảng đích hiện ĐANG RỖNG" là dấu hiệu CHƯA di trú — nhưng bảng rỗng cũng xảy ra khi người dùng đã

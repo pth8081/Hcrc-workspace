@@ -59,6 +59,11 @@ class DsmartSqlError extends FakeHttpError { constructor(m) { super(502, m); } }
 // chứng minh THẬT SỰ có bao nhiêu lệnh "đang treo" cùng lúc, kèm ghi lại ĐÚNG custId của từng lệnh đang
 // treo — đủ để phát hiện nếu 2 lệnh CÙNG custId lỡ chạy đồng thời (lẽ ra phải bị chặn).
 let concurrencyProbe = null;
+// FORCE_STORE_RESULTS (12/2026, test riêng cho "📡 Tiến Độ Từng Siêu Thị" SỐNG) — khi đặt, insertWholesalePrice()
+// mock trả thêm storeResults[] (mặc định undefined, giữ nguyên hành vi mọi test khác trong file không khai
+// báo biến này — chỉ tập trung test tầng route/hàng đợi, không phải fan-out, xem test-dsmart-wholesale-
+// price.js/test-dsmart-store-fanout.js cho logic fan-out thật).
+let FORCE_STORE_RESULTS = null;
 
 stubModule('lib/dsmartSqlClient', {
   DsmartConfigError, DsmartSqlError,
@@ -72,13 +77,14 @@ stubModule('lib/dsmartSqlClient', {
       });
     }
     if (forceConfigError) throw new DsmartConfigError('Chưa cấu hình kết nối (giả lập)');
+    const storeResults = FORCE_STORE_RESULTS;
     const existing = CSPRICE.find(r => r.CUST_ID === custId && r.SKU_ID === skuId);
     if (existing) {
       existing.WSPRICE = price; existing.FR_DATE = frDate; existing.TO_DATE = toDate;
-      return { custId, skuId, wasOverwrite: true };
+      return { custId, skuId, wasOverwrite: true, storeResults };
     }
     CSPRICE.push({ CUST_ID: custId, TYPE: '4', STK_ID: '', SKU_ID: skuId, WS_ID: 30, WSPRICE: price, FR_DATE: frDate, TO_DATE: toDate });
-    return { custId, skuId, wasOverwrite: false };
+    return { custId, skuId, wasOverwrite: false, storeResults };
   },
   updateWholesalePrice: async ({ dsmartKey, price, frDate, toDate }, targetStoreIds) => {
     const matches = findByNaturalKey(dsmartKey);
@@ -173,6 +179,7 @@ stubModule('lib/dsmartStoreFanOutRetryStore', { enqueueFailedStores: async () =>
 // mà không giả lập nguyên lớp mssql — không cần thiết: logic ĐÁNG test nằm ở route, không ở store). =====
 let JOBS = [];
 let QUEUE = [];
+let STORE_PROGRESS = new Map(); // `${jobId}|${storeId}` -> {jobId, storeId, storeCode, storeName, doneCount, failCount, lastError}
 let jobIdSeq = 1, queueIdSeq = 1, queueCreatedSeq = 0;
 let listAnyQueueItemsCallCount = 0;
 function cloneJob(j) { return { ...j, targetStoreIds: j.targetStoreIds ? [...j.targetStoreIds] : null, failedRows: [...j.failedRows], storeFailures: [...j.storeFailures] }; }
@@ -217,7 +224,20 @@ const applyQueueStoreFake = {
   removeQueueItem: async (id) => { QUEUE = QUEUE.filter(q => q.id !== id); },
   countQueueItemsForJob: async (jobId) => QUEUE.filter(q => q.jobId === jobId).length,
   listJobIdsWithPendingItems: async () => [...new Set(QUEUE.map(q => q.jobId))],
-  listRunningJobsWithNoQueueItems: async () => JOBS.filter(j => j.status === 'RUNNING' && !QUEUE.some(q => q.jobId === j.id)).map(cloneJob)
+  listRunningJobsWithNoQueueItems: async () => JOBS.filter(j => j.status === 'RUNNING' && !QUEUE.some(q => q.jobId === j.id)).map(cloneJob),
+  // recordStoreProgress()/listStoreProgress() (12/2026) — bản giả lập ĐƠN GIẢN (không cần mô phỏng lại
+  // toàn bộ logic batch-update/race-PK thật — đã test riêng, kỹ, trong tests/test-dsmart-apply-store-
+  // progress.js) — CHỈ đủ để test tầng ROUTE (runApplyQueueDrainLoop() gọi đúng hàm này, KHÔNG bị throw
+  // làm rớt cả Promise.all() của lượt đang xử lý — xem try/catch bọc quanh lời gọi này ở route).
+  recordStoreProgress: async (jobId, storeResults) => {
+    for (const sr of (storeResults || [])) {
+      const key = `${jobId}|${sr.storeId}`;
+      let row = STORE_PROGRESS.get(key);
+      if (!row) { row = { jobId, storeId: sr.storeId, storeCode: sr.storeCode, storeName: sr.storeName, doneCount: 0, failCount: 0, lastError: null }; STORE_PROGRESS.set(key, row); }
+      if (sr.ok) row.doneCount++; else { row.failCount++; row.lastError = sr.error; }
+    }
+  },
+  listStoreProgress: async (jobId) => [...STORE_PROGRESS.values()].filter(r => r.jobId === jobId)
 };
 stubModule('lib/dsmartPriceApplyQueueStore', applyQueueStoreFake);
 
@@ -573,6 +593,29 @@ async function main() {
     assert.strictEqual(maxConcurrent, 5, `Không được giảm tốc oan khi các dòng KHÁC khách hàng — tối đa đang treo thực tế: ${maxConcurrent}`);
     assert.strictEqual(concurrencyViolation, false, 'Bất biến an toàn (không 2 lệnh cùng khách chạy đồng thời) vẫn phải giữ đúng dù đây là kịch bản nhiều khách khác nhau');
     assert.strictEqual(CSPRICE.length, 10);
+  });
+
+  await test('GET /apply-jobs/:id — trả đúng storeProgress SỐNG, phản ánh storeResults của từng dòng đã xử lý', async () => {
+    CSPRICE = []; FANOUT_TARGET_LOG = []; STORE_PROGRESS = new Map();
+    FORCE_STORE_RESULTS = [
+      { storeId: 1, storeCode: 'ST01', storeName: 'Siêu Thị 01', ok: true },
+      { storeId: 2, storeCode: 'ST02', storeName: 'Siêu Thị 02', ok: false, error: 'Timeout: Request failed to complete in 15000ms' }
+    ];
+    try {
+      const createRes = await apiPost('/apply-jobs', {
+        rows: [{ custId: 'STOREPROG1', skuId: 'SKU1', price: 100, frDate: '2026-01-01', toDate: '2026-12-31' }]
+      });
+      const done = await pollJobUntilDone(createRes.body.jobId);
+      const jobRes = await apiGet(`/apply-jobs/${createRes.body.jobId}`);
+      assert.strictEqual(jobRes.status, 200);
+      assert.ok(Array.isArray(jobRes.body.storeProgress), 'response phải có mảng storeProgress');
+      const st01 = jobRes.body.storeProgress.find(s => s.storeCode === 'ST01');
+      const st02 = jobRes.body.storeProgress.find(s => s.storeCode === 'ST02');
+      assert.ok(st01 && st01.doneCount === 1, st01);
+      assert.ok(st02 && st02.failCount === 1 && st02.lastError.includes('Timeout'), st02);
+    } finally {
+      FORCE_STORE_RESULTS = null;
+    }
   });
 
   await stopServer();

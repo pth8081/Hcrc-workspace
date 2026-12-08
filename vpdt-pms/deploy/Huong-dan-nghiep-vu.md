@@ -13188,3 +13188,57 @@ PASS. Hồi quy toàn bộ 7 file test Giá Bán Buôn liên quan + Playwright
 
 **Thao tác deploy**: chỉ cần copy code + `pm2 restart`, không đổi
 `schema.sql`/`.env`/`dependencies`.
+
+## 6av. Giá Bán Buôn: thêm "📡 Tiến Độ Từng Siêu Thị" — theo dõi SỐNG trong lúc job "Thêm Giá Mới" đang chạy (12/2026)
+
+Theo yêu cầu người dùng (sau khi thảo luận về sự cố mục "6au"): ban đầu
+đề xuất đẩy tuần tự từng siêu thị (xong hết 1 siêu thị mới sang siêu thị
+kế) để dễ kiểm soát hơn — nhưng xác nhận lại lý do THẬT là "muốn kiểm
+soát/theo dõi dễ hơn", KHÔNG phải do nghẽn mạng/VPN. Vì tuần tự từng
+siêu thị sẽ làm CHẬM HẲN tổng thời gian (hiện tại 34 siêu thị chạy SONG
+SONG, mỗi siêu thị có CSDL/pool riêng độc lập — tổng thời gian ≈ siêu thị
+chậm nhất; tuần tự sẽ thành ≈ TỔNG CỘNG cả 34 siêu thị), đã thống nhất
+phương án nhẹ hơn: **giữ nguyên cơ chế chạy song song, chỉ thêm 1 lớp
+HIỂN THỊ tiến độ từng siêu thị SỐNG** trong lúc job đang chạy.
+
+**Thiết kế**:
+- Bảng mới `dbo.DsmartPriceApplyJobStoreProgress` (1 dòng/(JobId, StoreId))
+  — `DoneCount`/`FailCount`/`LastError` cộng dồn Ở TẦNG SQL (`SET x = x +
+  @delta`, không đọc-rồi-ghi ở tầng Node) để an toàn dưới tải đồng thời
+  (nhiều dòng CÙNG job, KHÁC khách hàng, vẫn có thể chạm CÙNG 1 siêu thị
+  gần như đồng thời — xem mục "6au").
+- `recordStoreProgress(jobId, storeResults)` (`lib/dsmartPriceApplyQueueStore.js`)
+  — gọi **fire-and-forget** (bọc CẢ try/catch lẫn `.catch()`) ngay cạnh
+  `retryQueueStore.enqueueFailedStores()` đã có trong
+  `runApplyQueueDrainLoop()` — lỗi ở đây KHÔNG được làm hỏng/chậm việc áp
+  giá thật, chỉ ảnh hưởng bảng tiến độ hiển thị. BATCH theo CẢ
+  `storeResults` của 1 dòng (1 UPDATE qua `INNER JOIN (VALUES...)` + tối đa
+  1 SELECT + INSERT CHỈ cho siêu thị thật sự MỚI xuất hiện) — KHÔNG làm 1
+  round-trip SQL/siêu thị (file áp "Tất Cả" 30-40 siêu thị sẽ tự tạo tải dư
+  thừa không cần thiết lên CHÍNH CSDL nội bộ của app nếu làm vậy).
+- `GET /apply-jobs/:id` trả thêm `storeProgress: [...]` (LUÔN có, cả lúc
+  RUNNING lẫn DONE — khác `storeTotalCount`/`storeDoneCount`/`storeFailures`
+  vốn CHỈ có nghĩa lúc job đã chốt xong).
+- Client (`module-itsupport-dsmartprice.js`) — khung mới
+  `#dsmartPriceStoreProgressWrap` (ẩn mặc định, hiện khi có dữ liệu, tự
+  ẩn lại khi job DONE) hiện bảng từng siêu thị (mã/tên, số dòng thành
+  công/lỗi, lỗi gần nhất) cập nhật mỗi lượt poll 2 giây như các phần khác
+  của màn tiến độ.
+
+**Test**: file mới `tests/test-dsmart-apply-store-progress.js` (9 kịch
+bản, test TRỰC TIẾP `recordStoreProgress()`/`listStoreProgress()` qua giả
+lập `../db` thực sự ép buộc PK — bao gồm 1 kịch bản RACE CONDITION THẬT:
+2 lượt gọi đồng thời cùng chạm 1 siêu thị MỚI của CÙNG job, xác nhận
+KHÔNG mất cập nhật của bên nào nhờ bắt lỗi PK rồi tự UPDATE lại; tự xác
+nhận kịch bản này THẬT SỰ phát hiện regression bằng cách tạm vô hiệu hoá
+nhánh bắt lỗi rồi khôi phục lại ngay). Mở rộng `tests/test-dsmart-apply-
+queue.js` (2 kịch bản — route gọi đúng hàm, GET trả đúng storeProgress) +
+`tests/test-dsmart-price-ui.js` (4 kịch bản Playwright thật — khung
+ẩn/hiện đúng lúc, số liệu đúng, không lộ ra ngoài lúc chưa có job/sau khi
+job đã xong). Hồi quy toàn bộ 7 file test liên quan (303 kịch bản) +
+Playwright 98 kịch bản, không lỗi. CSP sweep sạch.
+
+**Thao tác deploy**: cần chạy lại `sql/schema.sql` (bảng mới
+`dbo.DsmartPriceApplyJobStoreProgress`, script tự bọc
+`IF OBJECT_ID(...) IS NULL`, an toàn chạy lại nhiều lần) + copy code +
+`pm2 restart`. Không đổi `.env`/`dependencies`.

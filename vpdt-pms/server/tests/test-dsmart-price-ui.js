@@ -191,6 +191,10 @@ async function main() {
           successCount: 0, failCount: 0, overwriteCount: 0, scheduledCount: 0, failedRows: [],
           startedAt, finishedAt: null,
           storeTotalCount: 0, storeDoneCount: 0, storeFailures: [],
+          // storeProgress (12/2026, "📡 Tiến Độ Từng Siêu Thị" SỐNG) — test set window.__mockStoreProgress
+          // TRƯỚC khi upload để mô phỏng dữ liệu tiến độ đang chạy; mặc định rỗng (không ảnh hưởng các
+          // scenario khác trong file không khai báo biến này).
+          storeProgress: window.__mockStoreProgress || [],
           _pendingResults: { successCount, failCount, overwriteCount, scheduledCount, failedRows }
         };
         return { ok: true, status: 200, json: async () => ({ ok: true, jobId, totalRows: body.rows.length }) };
@@ -689,6 +693,50 @@ async function main() {
     manyRowsAlert.includes('SKU_BATCH_5') && manyRowsAlert.includes('SKU_BATCH_250'), manyRowsAlert);
   check('Không có pageerror nào phát sinh trong cả luồng ghi job nền THẬT', pageErrors.length === 0, pageErrors.join('\n'));
   await page.evaluate(() => { window.__mockPreviewManyRowsCount = 0; window.__mockApplyManyRows = false; window.__mockApplyFailSkuIds = []; });
+
+  // ===== "📡 Tiến Độ Từng Siêu Thị" SỐNG (12/2026, theo yêu cầu người dùng muốn theo dõi/kiểm soát tiến độ
+  // TỪNG siêu thị dễ hơn trong lúc job đang chạy — KHÔNG đổi sang chạy tuần tự từng siêu thị, vẫn giữ
+  // nguyên chạy song song, CHỈ thêm lớp hiển thị) — xác nhận khung ẨN khi chưa có dữ liệu, HIỆN đúng bảng
+  // khi job RUNNING có storeProgress, rồi tự ẨN LẠI khi job DONE (xem renderDsmartPriceStoreProgress()).
+  await page.evaluate(() => {
+    // 10 dòng (thay vì 1) -> step = ceil(10/3) = 4 -> CẦN ÍT NHẤT 2 lượt poll RUNNING trước khi DONE, đủ
+    // thời gian để quan sát ĐƯỢC trạng thái "đang chạy" thật (file 1 dòng trước đó từng DONE ngay ở lượt
+    // poll ĐẦU TIÊN, không có cửa sổ RUNNING nào để kiểm tra khung này thật sự xuất hiện).
+    window.__mockPreviewManyRowsCount = 10;
+    window.__mockApplyManyRows = true;
+    window.__mockApplyFailSkuIds = [];
+    window.__mockStoreProgress = [
+      { storeId: 1, storeCode: 'ST01', storeName: 'Siêu Thị 01', doneCount: 3, failCount: 0, lastError: null },
+      { storeId: 2, storeCode: 'ST02', storeName: 'Siêu Thị 02', doneCount: 1, failCount: 2, lastError: 'Timeout: Request failed to complete in 15000ms' }
+    ];
+    window.__alerts = [];
+  });
+  const storeProgWrapHiddenBefore = !(await page.isVisible('#dsmartPriceStoreProgressWrap'));
+  check('Trước khi bấm Ghi -> khung "📡 Tiến Độ Từng Siêu Thị" vẫn ẨN (chưa có job nào đang chạy)', storeProgWrapHiddenBefore);
+  const realXlsxPath5 = path.join(require('os').tmpdir(), `dsmart-price-ui-test-storeprog-${Date.now()}.xlsx`);
+  const wbReal5 = new (require('exceljs')).Workbook();
+  const wsReal5 = wbReal5.addWorksheet('Sheet1');
+  wsReal5.addRow(['Mã Khách B2B', 'Mã sản phẩm', 'Giá sản phẩm', 'Ngày bắt đầu', 'Ngày kết thúc']);
+  wsReal5.addRow(['240000000009', 'placeholder-khong-dung-toi (mock /preview tu sinh 10 dong)', 12345, '2026-12-01', '2026-12-31']);
+  await wbReal5.xlsx.writeFile(realXlsxPath5);
+  await page.setInputFiles('#dsmartPriceFileInput', realXlsxPath5);
+  await page.waitForTimeout(300);
+  fs.unlinkSync(realXlsxPath5);
+  const storeProgClick = page.click('#btnDsmartPriceApplyUpload');
+  await page.waitForFunction(() => document.getElementById('btnDsmartPriceApplyUpload')?.textContent?.includes('Đang xử lý'), null, { timeout: 3000 }).catch(() => {});
+  const storeProgVisibleDuring = await page.isVisible('#dsmartPriceStoreProgressWrap');
+  const storeProgBodyText = await page.textContent('#dsmartPriceStoreProgressBody');
+  await storeProgClick;
+  await page.waitForFunction(() => !document.getElementById('btnDsmartPriceApplyUpload')?.textContent?.includes('Đang xử lý'), null, { timeout: 10000 });
+  await page.waitForTimeout(100);
+  await page.evaluate(() => { window.__mockPreviewManyRowsCount = 0; window.__mockApplyManyRows = false; });
+  check('Trong lúc job RUNNING -> khung "📡 Tiến Độ Từng Siêu Thị" HIỆN RA', storeProgVisibleDuring);
+  check('Bảng hiện đúng 2 siêu thị + đúng số liệu (ST01 3 thành công, ST02 1 thành công/2 lỗi)',
+    storeProgBodyText.includes('ST01') && storeProgBodyText.includes('ST02') && storeProgBodyText.includes('3') && storeProgBodyText.includes('Timeout'), storeProgBodyText);
+  const storeProgWrapHiddenAfterDone = !(await page.isVisible('#dsmartPriceStoreProgressWrap'));
+  check('Sau khi job DONE -> khung "📡 Tiến Độ Từng Siêu Thị" tự ẨN LẠI (không để sót hiện mãi sau khi job đã xong)', storeProgWrapHiddenAfterDone);
+  check('Không có pageerror nào phát sinh trong luồng hiện tiến độ từng siêu thị', pageErrors.length === 0, pageErrors.join('\n'));
+  await page.evaluate(() => { window.__mockStoreProgress = []; });
 
   // Đóng modal "⚙️ Cấu Hình Kết Nối" (12/2026, khối "🖥️ Kết Nối CSDL"/"🌐 Kết Nối API Đối Tác" giờ LUÔN
   // hiện đầy đủ cùng lúc theo phản hồi người dùng — modal đóng trước khi thao tác tiếp ở các mục khác,
