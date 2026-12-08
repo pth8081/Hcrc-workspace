@@ -12958,3 +12958,18 @@ dọn định kỳ tương tự các job dọn dữ liệu cũ khác đã có tr
 `dbo.DsmartPriceApplyJobs` + `dbo.DsmartPriceApplyQueue`, script tự bọc
 `IF OBJECT_ID(...) IS NULL` nên an toàn chạy lại nhiều lần) + copy code +
 `pm2 restart`. Không có biến `.env` mới, không có `dependencies` mới.
+
+**Vá thêm ngay sau khi merge (v32.17) — LỖI THẬT phát hiện qua chụp ảnh
+demo Playwright THẬT (không phải test logic thuần)**: khung "1. Thêm Giá
+Mới" (chứa đúng cái nút hiện chữ tiến độ "⏳ Đang xử lý...") bị ẩn NGAY khi
+job vừa tạo xong (dòng code giữ y hệt bản ĐỒNG BỘ cũ, nơi việc ẩn diễn ra
+SAU KHI ghi xong hoàn toàn — nhưng với job NỀN mới, lúc đó job còn CHƯA
+chạy xong) — khiến người dùng THẬT không bao giờ thấy được dòng tiến độ
+vừa thêm theo đúng yêu cầu, dù code vẫn cập nhật đúng ở tầng DOM (chỉ là bị
+ẩn, không hiện ra). Bộ test Playwright trước đó không bắt được vì chỉ đọc
+`textContent` qua DOM (không kiểm tra phần tử có THỰC SỰ hiển thị hay
+không) — đã bổ sung thêm kiểm tra `isVisible()` vào
+`tests/test-dsmart-price-ui.js` để tránh tái diễn. Đã vá: dời việc ẩn khung
+xem trước xuống đúng lúc job THẬT SỰ kết thúc (DONE hoặc bỏ cuộc do mất
+kết nối liên tục), không ẩn ngay lúc vừa tạo job nữa. Thao tác deploy: chỉ
+copy code + `pm2 restart`, không đổi gì khác.

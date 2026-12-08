@@ -682,9 +682,21 @@ async function applyDsmartPriceUpload() {
     if (!res.ok) throw new Error(data.error || 'Lỗi không xác định');
     const jobId = data.jobId;
 
+    // LỖI THẬT đã vá (12/2026, phát hiện qua chụp ảnh demo Playwright thật — KHÔNG phải test logic thuần,
+    // vì test chỉ đọc `btn.textContent` qua DOM mà không kiểm tra phần tử có THỰC SỰ hiển thị hay không):
+    // bản đầu ẩn NGAY `#dsmartPriceUploadPreviewWrap` tại đây (giữ nguyên dòng code y hệt bản ĐỒNG BỘ cũ,
+    // nơi việc ẩn diễn ra SAU KHI đã ghi xong hoàn toàn) — nhưng nút `btn` (nơi hiện chữ tiến độ "⏳ Đang
+    // xử lý...") lại nằm NGAY BÊN TRONG khung đó (xem public/fragments/itSupportSection.html) — ẩn khung
+    // NGAY khi job vừa mới TẠO (chưa chạy xong) khiến người dùng KHÔNG BAO GIỜ thấy được dòng tiến độ vừa
+    // thêm theo đúng yêu cầu ("đưa thêm thời gian hoàn thành để mình biết tổng thời gian ntn"), dù code
+    // vẫn cập nhật `btn.textContent` đúng ở tầng DOM (ẩn, không phải xoá) — mãi tới khi job DONE mới lại
+    // "thấy" được alert kết quả, coi như không có gì hiển thị suốt thời gian job chạy. Vá: CHỈ dọn
+    // `_dsmartPriceUploadRows`/ô chọn file NGAY (không ảnh hưởng gì tới việc hiển thị tiến độ), còn việc ẩn
+    // khung xem trước dời xuống sau khi job THẬT SỰ kết thúc (DONE hoặc bỏ cuộc do mất kết nối liên tục) —
+    // xem 2 vị trí gọi `dsmartPriceHideUploadPreview()` bên dưới.
     _dsmartPriceUploadRows = null;
-    document.getElementById('dsmartPriceUploadPreviewWrap').classList.add('hidden');
     clearSingleFileInput('dsmartPriceFileInput', 'dsmartPriceFileName');
+    const dsmartPriceHideUploadPreview = () => document.getElementById('dsmartPriceUploadPreviewWrap').classList.add('hidden');
 
     // Poll tới khi DONE — mirror khuôn approvalPollTimer/runApprovalPollTick() (public/js/core.js).
     let pollFailureCount = 0;
@@ -701,6 +713,7 @@ async function applyDsmartPriceUpload() {
           console.warn(`Poll tiến độ "Ghi" lỗi (lần ${pollFailureCount}/${DSMART_PRICE_APPLY_JOB_MAX_POLL_FAILURES}):`, pollErr.message);
           if (pollFailureCount >= DSMART_PRICE_APPLY_JOB_MAX_POLL_FAILURES) {
             clearInterval(timer);
+            dsmartPriceHideUploadPreview();
             alert(`⛔ Mất kết nối liên tục khi theo dõi tiến độ "Ghi" (lượt #${jobId}) — việc ghi VẪN đang chạy ở server, xem lại kết quả ở "3. Lịch Sử Thao Tác" sau khi mạng ổn định trở lại.`);
             resolve();
           }
@@ -712,6 +725,7 @@ async function applyDsmartPriceUpload() {
           return;
         }
         clearInterval(timer);
+        dsmartPriceHideUploadPreview();
         const overwriteNote = job.overwriteCount ? ` (trong đó ${job.overwriteCount} dòng GHI ĐÈ giá đã có)` : '';
         const scheduledNote = job.scheduledCount ? ` (trong đó ${job.scheduledCount} dòng ĐÃ LÊN LỊCH, chưa áp dụng ngay — xem mục "2b. Giá Đã Lên Lịch")` : '';
         const storeNote = dsmartPriceJobStoreSummary(job);
