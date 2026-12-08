@@ -13242,3 +13242,31 @@ Playwright 98 kịch bản, không lỗi. CSP sweep sạch.
 `dbo.DsmartPriceApplyJobStoreProgress`, script tự bọc
 `IF OBJECT_ID(...) IS NULL`, an toàn chạy lại nhiều lần) + copy code +
 `pm2 restart`. Không đổi `.env`/`dependencies`.
+
+## 6aw. Giá Bán Buôn: gọn lại hàng nút Admin (⚙️🌐🏬📡) sau khi thêm khối "Tiến Độ Từng Siêu Thị" (12/2026)
+
+Theo yêu cầu người dùng (ảnh chụp mobile, 5 nút full chữ + hậu tố
+"(Admin)" lặp lại 4 lần tràn lộn xộn 3 dòng): bỏ hậu tố "(Admin)" lặp lại
+trên CHỮ của 4 nút `⚙️ Cấu Hình Kết Nối`/`🌐 API Đối Tác` (rút ngắn luôn
+từ "Cấu Hình API Đối Tác", cùng tinh thần gọn chữ)/`🏬 Kết Nối Siêu Thị`/
+`📡 Giám Sát Kết Nối` (vẫn CHỈ admin thấy được — phần quyền hạn/ẩn-hiện
+không đổi gì, chỉ gọn phần CHỮ hiển thị), thay bằng `title="Chỉ Admin"`
+(tooltip hover) + rút gọn padding/cỡ chữ
+(`text-[11px] px-2 py-1` thay vì `text-xs px-2.5 py-1.5`) cho cả 5 nút
+(kể cả "📡 Hàng Đợi Tự Động Thử Lại" không còn chỉ-admin từ mục "6at") —
+còn gọn còn 2 dòng trên màn hình điện thoại thay vì tràn 3 dòng.
+
+Cũng xác nhận lại với người dùng: khối "📡 Tiến Độ Từng Siêu Thị" (mục
+"6av") KHÔNG cần thêm quyền riêng — đã tự động chỉ hiện cho người có
+`itSupportPriceWriteDsmart` (người up giá) vì nằm ngay trong màn họ đang
+dùng để up, không cần thêm lớp quyền nào khác.
+
+**Test**: không cần kịch bản mới (chỉ đổi CHỮ/class CSS hiển thị, không
+đổi hành vi/id/data-op/quyền hạn nào) — hồi quy lại
+`tests/test-dsmart-price-ui.js` (98 kịch bản, các kịch bản cũ chỉ kiểm
+`isVisible`/id phần tử, không kiểm nguyên văn chữ "(Admin)" nên không bị
+ảnh hưởng), CSP sweep sạch. Tự chụp ảnh demo qua Playwright (mobile
+390×844) gửi người dùng xác nhận trước khi merge.
+
+**Thao tác deploy**: chỉ cần copy code + `pm2 restart`, không đổi
+`schema.sql`/`.env`/`dependencies`.

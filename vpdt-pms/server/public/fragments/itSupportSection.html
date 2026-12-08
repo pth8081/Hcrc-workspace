@@ -316,21 +316,26 @@
           <span id="dsmartPriceConnDot" class="w-2 h-2 rounded-full bg-gray-300 inline-block"></span>
           <span id="dsmartPriceConnStatus">Đang kiểm tra kết nối DSmart16 Trung Tâm...</span>
         </div>
-        <div class="flex items-center gap-2">
-          <button type="button" data-op="openDsmartPriceConfigModal" id="btnDsmartPriceConfig" class="hidden bg-gray-700 text-white px-2.5 py-1.5 rounded text-xs font-semibold hover:bg-gray-800">⚙️ Cấu Hình Kết Nối (Admin)</button>
+        <!-- Hàng nút rút gọn (12/2026, theo yêu cầu người dùng "gọn lại" sau khi thêm khối "📡 Tiến Độ
+             Từng Siêu Thị" bên dưới — 5 nút full chữ + "(Admin)" lặp lại 4 lần tràn dòng xấu trên mobile):
+             bỏ hậu tố "(Admin)" lặp lại (đã tự ẩn/hiện đúng theo quyền rồi, không cần nhắc lại trên CHỮ),
+             thay bằng `title="Chỉ Admin"` (tooltip hover) + rút gọn chữ/padding/cỡ chữ (text-[11px],
+             px-2 py-1 thay vì text-xs px-2.5 py-1.5). KHÔNG đổi hành vi/quyền hạn, chỉ gọn phần hiển thị. -->
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button type="button" data-op="openDsmartPriceConfigModal" id="btnDsmartPriceConfig" title="Chỉ Admin" class="hidden bg-gray-700 text-white px-2 py-1 rounded text-[11px] font-semibold hover:bg-gray-800">⚙️ Cấu Hình Kết Nối</button>
           <!-- "🌐 Cấu Hình API Đối Tác" (12/2026) — tách RIÊNG hẳn khỏi "⚙️ Cấu Hình Kết Nối" ở trên (theo
                phản hồi người dùng: cấu hình CSDL thật ra kéo theo cả màn "🏬 Kết Nối Siêu Thị" bên dưới
                (~34 kết nối), gộp chung 1 modal với API dễ rối — xem comment đầy đủ tại
                #dsmartPriceExternalApiModal). CHỈ admin, cùng khuôn ẩn/hiện #btnDsmartPriceConfig. -->
-          <button type="button" data-op="openDsmartPriceExternalApiModal" id="btnDsmartPriceExternalApiConfig" class="hidden bg-sky-700 text-white px-2.5 py-1.5 rounded text-xs font-semibold hover:bg-sky-800">🌐 Cấu Hình API Đối Tác (Admin)</button>
+          <button type="button" data-op="openDsmartPriceExternalApiModal" id="btnDsmartPriceExternalApiConfig" title="Chỉ Admin" class="hidden bg-sky-700 text-white px-2 py-1 rounded text-[11px] font-semibold hover:bg-sky-800">🌐 API Đối Tác</button>
           <!-- "🏬 Kết Nối Siêu Thị" (12/2026, FAN-OUT — theo yêu cầu người dùng "tôi muốn cài đặt giá đến
                tận máy chủ db của siêu thị... khi tôi thay đổi như xóa, sửa nó cũng truyền xuống tất cả
                các siêu thị"). CHỈ admin, cùng khuôn ẩn/hiện #btnDsmartPriceConfig. -->
-          <button type="button" data-op="toggleDsmartStoreConnSection" id="btnDsmartStoreConnToggle" class="hidden bg-purple-700 text-white px-2.5 py-1.5 rounded text-xs font-semibold hover:bg-purple-800">🏬 Kết Nối Siêu Thị (Admin)</button>
+          <button type="button" data-op="toggleDsmartStoreConnSection" id="btnDsmartStoreConnToggle" title="Chỉ Admin" class="hidden bg-purple-700 text-white px-2 py-1 rounded text-[11px] font-semibold hover:bg-purple-800">🏬 Kết Nối Siêu Thị</button>
           <!-- "📡 Giám Sát Kết Nối" (12/2026, theo yêu cầu người dùng: "theo dõi việc kết nối đến các máy
                siêu thị và máy HO trong cấu hình... để tôi vào tôi mở ra tôi xem là cái trạng thái nó đang
                kết nối hoặc không kết nối"). CHỈ admin, cùng khuôn ẩn/hiện #btnDsmartStoreConnToggle. -->
-          <button type="button" data-op="toggleDsmartConnStatusSection" id="btnDsmartConnStatusToggle" class="hidden bg-teal-700 text-white px-2.5 py-1.5 rounded text-xs font-semibold hover:bg-teal-800">📡 Giám Sát Kết Nối (Admin)</button>
+          <button type="button" data-op="toggleDsmartConnStatusSection" id="btnDsmartConnStatusToggle" title="Chỉ Admin" class="hidden bg-teal-700 text-white px-2 py-1 rounded text-[11px] font-semibold hover:bg-teal-800">📡 Giám Sát Kết Nối</button>
           <!-- "📡 Hàng Đợi Tự Động Thử Lại" (12/2026, theo yêu cầu người dùng: "đang ko ghi nhận khi up
                file apply cho nhiều ST mà một vài ST lỗi do mất mạng" — hệ thống VẪN ghi nhận đúng vào
                hàng đợi, chỉ là chưa có màn nào cho admin tự xem). Admin HOẶC quyền riêng
@@ -338,7 +343,7 @@
                hàng đợi để IT có thể biết được") — xem initDsmartPriceTab()/
                public/js/module-itsupport-dsmartprice.js — KHÔNG còn CHỈ admin như 4 nút khác cùng hàng
                (Cấu Hình Kết Nối/API Đối Tác/Kết Nối Siêu Thị/Giám Sát Kết Nối vẫn giữ nguyên CHỈ admin). -->
-          <button type="button" data-op="toggleDsmartRetryQueueSection" id="btnDsmartRetryQueueToggle" class="hidden bg-rose-700 text-white px-2.5 py-1.5 rounded text-xs font-semibold hover:bg-rose-800">📡 Hàng Đợi Tự Động Thử Lại</button>
+          <button type="button" data-op="toggleDsmartRetryQueueSection" id="btnDsmartRetryQueueToggle" class="hidden bg-rose-700 text-white px-2 py-1 rounded text-[11px] font-semibold hover:bg-rose-800">📡 Hàng Đợi Tự Động Thử Lại</button>
         </div>
       </div>
 
