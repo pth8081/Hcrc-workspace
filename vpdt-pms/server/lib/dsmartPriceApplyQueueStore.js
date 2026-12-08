@@ -187,6 +187,90 @@ async function advanceQueueItem(itemId, jobId, { doneRowsDelta = 0, successCount
   }
 }
 
+// recordStoreProgress(jobId, storeResults) — cộng dồn tiến độ TỪNG siêu thị cho 1 job NGAY khi 1 dòng giá
+// vừa fan-out xong (12/2026, theo yêu cầu người dùng muốn theo dõi tiến độ từng siêu thị SỐNG trong lúc job
+// đang chạy — xem chú thích đầy đủ tại CREATE TABLE dbo.DsmartPriceApplyJobStoreProgress, sql/schema.sql).
+// Gọi FIRE-AND-FORGET từ runApplyQueueDrainLoop() (routes/dsmartWholesalePrice.js, cạnh
+// retryQueueStore.enqueueFailedStores() đã có) — lỗi ở đây KHÔNG được làm hỏng/chậm việc áp giá thật, chỉ
+// ảnh hưởng tới bảng tiến độ hiển thị.
+//
+// 2 bước, BATCH theo CẢ storeResults của 1 dòng (không phải 1 round-trip SQL/siêu thị — file áp cho "Tất
+// Cả" 30-40 siêu thị mà làm riêng từng siêu thị sẽ tự tạo ra ĐÚNG loại tải dư thừa mà tính năng này không
+// nên gây thêm, nhất là trên CSDL NỘI BỘ của chính app — xem db.js, DB_POOL_MAX mặc định 20):
+//   (1) UPDATE 1 lượt (JOIN với danh sách VALUES đã tham số hoá) cho MỌI siêu thị ĐÃ CÓ dòng cho job này —
+//       đa số các lượt gọi (trừ dòng ĐẦU TIÊN chạm tới 1 siêu thị nào đó của job) chỉ cần bước này.
+//   (2) Với siêu thị CHƯA TỪNG xuất hiện cho job này (ÍT gặp — chỉ lần đầu/job mới), thử INSERT; nếu đụng
+//       PK (1 dòng KHÁC, cùng job, khác khách hàng, chạm CÙNG siêu thị gần như đồng thời, cả 2 đều thấy
+//       "chưa có" trước khi 1 bên kịp insert) thì coi như ĐÃ CÓ, chạy lại UPDATE riêng cho đúng siêu thị đó
+//       để không mất tiến độ của lượt gọi NÀY — KHÔNG dùng MERGE (dù gọn hơn) để nhất quán với lựa chọn né
+//       MERGE dưới tải đồng thời cao đã rút ra ở mục "6ap" Huong-dan-nghiep-vu.md (dù bảng này ở CSDL nội
+//       bộ, không chia sẻ với phần mềm ngoài như CSPRICE, rủi ro khác hẳn — vẫn ưu tiên pattern đã quen
+//       thuộc/đã test kỹ trong chính file này: INSERT rồi bắt lỗi PK, xem createJob() ở trên).
+async function recordStoreProgress(jobId, storeResults) {
+  if (!Array.isArray(storeResults) || !storeResults.length) return;
+  const pool = await getPool();
+  const updateReq = pool.request();
+  updateReq.input('jobId', sql.BigInt, jobId);
+  const valueRows = storeResults.map((sr, i) => {
+    updateReq.input(`sid${i}`, sql.Int, sr.storeId);
+    updateReq.input(`done${i}`, sql.Int, sr.ok ? 1 : 0);
+    updateReq.input(`fail${i}`, sql.Int, sr.ok ? 0 : 1);
+    updateReq.input(`err${i}`, sql.NVarChar(500), sr.ok ? null : String(sr.error || '').slice(0, 500));
+    return `(@sid${i}, @done${i}, @fail${i}, @err${i})`;
+  }).join(', ');
+  await updateReq.query(`
+    UPDATE t SET
+      t.DoneCount = t.DoneCount + v.DoneDelta, t.FailCount = t.FailCount + v.FailDelta,
+      t.LastError = CASE WHEN v.FailDelta = 1 THEN v.LastErr ELSE t.LastError END,
+      t.UpdatedAt = SYSUTCDATETIME()
+    FROM dbo.DsmartPriceApplyJobStoreProgress t
+    INNER JOIN (VALUES ${valueRows}) AS v(StoreId, DoneDelta, FailDelta, LastErr) ON t.StoreId = v.StoreId
+    WHERE t.JobId = @jobId;
+  `);
+
+  const existingReq = pool.request();
+  const existingResult = await existingReq.input('jobId', sql.BigInt, jobId)
+    .query('SELECT StoreId FROM dbo.DsmartPriceApplyJobStoreProgress WHERE JobId = @jobId;');
+  const existingIds = new Set(existingResult.recordset.map(r => Number(r.StoreId)));
+  const missing = storeResults.filter(sr => !existingIds.has(Number(sr.storeId)));
+  for (const sr of missing) {
+    const doneCount = sr.ok ? 1 : 0, failCount = sr.ok ? 0 : 1;
+    const lastError = sr.ok ? null : String(sr.error || '').slice(0, 500);
+    try {
+      await pool.request()
+        .input('jobId', sql.BigInt, jobId).input('storeId', sql.Int, sr.storeId)
+        .input('storeCode', sql.NVarChar(50), sr.storeCode || null).input('storeName', sql.NVarChar(200), sr.storeName || null)
+        .input('doneCount', sql.Int, doneCount).input('failCount', sql.Int, failCount).input('lastError', sql.NVarChar(500), lastError)
+        .query(`
+          INSERT INTO dbo.DsmartPriceApplyJobStoreProgress (JobId, StoreId, StoreCode, StoreName, DoneCount, FailCount, LastError)
+          VALUES (@jobId, @storeId, @storeCode, @storeName, @doneCount, @failCount, @lastError);
+        `);
+    } catch (err) {
+      if (!isUniqueConstraintViolation(err)) throw err;
+      await pool.request()
+        .input('jobId', sql.BigInt, jobId).input('storeId', sql.Int, sr.storeId)
+        .input('doneDelta', sql.Int, doneCount).input('failDelta', sql.Int, failCount).input('lastError', sql.NVarChar(500), lastError)
+        .query(`
+          UPDATE dbo.DsmartPriceApplyJobStoreProgress
+          SET DoneCount = DoneCount + @doneDelta, FailCount = FailCount + @failDelta,
+              LastError = CASE WHEN @failDelta = 1 THEN @lastError ELSE LastError END,
+              UpdatedAt = SYSUTCDATETIME()
+          WHERE JobId = @jobId AND StoreId = @storeId;
+        `);
+    }
+  }
+}
+
+async function listStoreProgress(jobId) {
+  const pool = await getPool();
+  const result = await pool.request().input('jobId', sql.BigInt, jobId)
+    .query('SELECT StoreId, StoreCode, StoreName, DoneCount, FailCount, LastError FROM dbo.DsmartPriceApplyJobStoreProgress WHERE JobId = @jobId ORDER BY StoreCode;');
+  return result.recordset.map(r => ({
+    storeId: Number(r.StoreId), storeCode: r.StoreCode, storeName: r.StoreName,
+    doneCount: r.DoneCount, failCount: r.FailCount, lastError: r.LastError
+  }));
+}
+
 function queueRowToObject(row) {
   let r = {};
   try { r = JSON.parse(row.RowJson) || {}; } catch (_) { r = {}; }
@@ -243,5 +327,6 @@ async function listRunningJobsWithNoQueueItems() {
 module.exports = {
   createJob, getJob, finishJob, advanceQueueItem,
   listQueueItems, listAnyQueueItems, removeQueueItem, countQueueItemsForJob,
-  listJobIdsWithPendingItems, listRunningJobsWithNoQueueItems
+  listJobIdsWithPendingItems, listRunningJobsWithNoQueueItems,
+  recordStoreProgress, listStoreProgress
 };

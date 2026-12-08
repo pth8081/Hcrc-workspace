@@ -1435,6 +1435,14 @@ async function runApplyQueueDrainLoop() {
               storeResults: result.storeResults, action: 'APPLY', entryId: result.entryId, custId: result.custId, skuId: result.skuId,
               payload: { custId: result.custId, skuId: result.skuId, price: result.price, frDate: result.frDate, toDate: result.toDate }
             }).catch(() => {});
+            // recordStoreProgress() (12/2026, theo yêu cầu người dùng muốn theo dõi tiến độ TỪNG siêu thị
+            // SỐNG trong lúc job đang chạy — xem chú thích đầy đủ tại định nghĩa hàm,
+            // lib/dsmartPriceApplyQueueStore.js) — fire-and-forget NHƯ enqueueFailedStores() ở trên, lỗi ở
+            // đây KHÔNG được làm hỏng/chậm việc áp giá thật, chỉ ảnh hưởng bảng tiến độ hiển thị. Bọc thêm
+            // try/catch (không chỉ .catch()) — .catch() chỉ bắt được PROMISE bị reject, không bắt được lỗi
+            // NÉM NGAY TẠI LỜI GỌI (VD hàm vô tình không tồn tại) xảy ra TRƯỚC khi kịp trả về promise để
+            // gắn .catch(), tránh làm rớt cả lượt Promise.all() xử lý dòng này nếu lỡ xảy ra.
+            try { applyQueueStore.recordStoreProgress(job.id, result.storeResults).catch(() => {}); } catch (_) { /* không để lỗi ghi tiến độ hiển thị ảnh hưởng luồng áp giá thật */ }
           }
         } else {
           deltas.failCountDelta = 1;
@@ -1543,6 +1551,10 @@ router.get('/apply-jobs/:id', async (req, res) => {
   try {
     const job = await applyQueueStore.getJob(id);
     if (!job) return res.status(404).json({ error: 'Không tìm thấy lượt Ghi này (có thể quá cũ, đã được dọn)' });
+    // storeProgress (12/2026, theo yêu cầu người dùng muốn theo dõi tiến độ TỪNG siêu thị SỐNG trong lúc
+    // job đang chạy, không chỉ xem tổng hợp lúc job đã DONE) — LUÔN trả về (cả RUNNING lẫn DONE, khác các
+    // field storeTotalCount/storeDoneCount/storeFailures bên dưới vốn CHỈ có nghĩa lúc job đã chốt xong).
+    const storeProgress = await applyQueueStore.listStoreProgress(id);
     res.json({
       ok: true, status: job.status, totalRows: job.totalRows, doneRows: job.doneRows,
       successCount: job.successCount, failCount: job.failCount, overwriteCount: job.overwriteCount,
@@ -1550,7 +1562,8 @@ router.get('/apply-jobs/:id', async (req, res) => {
       failedRows: job.status === 'DONE' ? job.failedRows : undefined,
       storeTotalCount: job.status === 'DONE' ? job.storeTotalCount : undefined,
       storeDoneCount: job.status === 'DONE' ? job.storeDoneCount : undefined,
-      storeFailures: job.status === 'DONE' ? job.storeFailures : undefined
+      storeFailures: job.status === 'DONE' ? job.storeFailures : undefined,
+      storeProgress
     });
   } catch (err) { sendCatchError(res, err, 'GET /api/dsmart-price/apply-jobs/:id'); }
 });

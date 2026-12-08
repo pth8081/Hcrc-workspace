@@ -658,6 +658,29 @@ function dsmartPriceFormatElapsed(startedAtIso) {
 // hình dạng dữ liệu TÓM TẮT server đã gộp sẵn (storeTotalCount/storeDoneCount/storeFailures — xem GET
 // /apply-jobs/:id) thay vì mảng storeResults[] THÔ của từng dòng (đường job KHÔNG lưu đủ chi tiết đó cho
 // MỌI dòng thành công — sẽ phình to không cần thiết với file lớn, chỉ lưu bản tóm tắt cuối cùng).
+// renderDsmartPriceStoreProgress(storeProgress) (12/2026, theo yêu cầu người dùng muốn theo dõi/kiểm soát
+// tiến độ TỪNG siêu thị dễ hơn trong lúc job đang chạy) — hiện SỐNG mỗi lượt poll, KHÁC HẲN
+// dsmartPriceJobStoreSummary() ở trên (bản tóm tắt CHỈ có lúc job đã DONE). Rỗng (chưa có dòng nào chạm
+// tới siêu thị nào — VD job chọn "không siêu thị nào"/mới bắt đầu, dòng đầu còn đang xử lý ở HO) thì ẩn cả
+// khung đi, không hiện bảng trống vô nghĩa.
+function renderDsmartPriceStoreProgress(storeProgress) {
+  const wrap = document.getElementById('dsmartPriceStoreProgressWrap');
+  const body = document.getElementById('dsmartPriceStoreProgressBody');
+  if (!Array.isArray(storeProgress) || !storeProgress.length) { wrap.classList.add('hidden'); return; }
+  wrap.classList.remove('hidden');
+  body.innerHTML = storeProgress.map(s => {
+    const label = escapeHtml(`${s.storeCode || ''} ${s.storeName ? '(' + s.storeName + ')' : ''}`.trim() || `#${s.storeId}`);
+    const failCls = s.failCount ? 'text-red-600 font-semibold' : 'text-gray-400';
+    const errCell = s.lastError ? `<span class="text-red-600">${escapeHtml(s.lastError)}</span>` : '';
+    return `<tr class="border-t">
+      <td class="p-1 font-semibold">${label}</td>
+      <td class="p-1 text-right text-green-700">${s.doneCount}</td>
+      <td class="p-1 text-right ${failCls}">${s.failCount}</td>
+      <td class="p-1">${errCell}</td>
+    </tr>`;
+  }).join('');
+}
+
 function dsmartPriceJobStoreSummary(job) {
   if (!job.storeTotalCount) return '';
   let line = `\nĐồng bộ siêu thị: ${job.storeDoneCount}/${job.storeTotalCount} siêu thị đã ghi nhận đủ`;
@@ -721,11 +744,13 @@ async function applyDsmartPriceUpload() {
           if (pollFailureCount >= DSMART_PRICE_APPLY_JOB_MAX_POLL_FAILURES) {
             clearInterval(timer);
             dsmartPriceHideUploadPreview();
+            document.getElementById('dsmartPriceStoreProgressWrap').classList.add('hidden');
             alert(`⛔ Mất kết nối liên tục khi theo dõi tiến độ "Ghi" (lượt #${jobId}) — việc ghi VẪN đang chạy ở server, xem lại kết quả ở "3. Lịch Sử Thao Tác" sau khi mạng ổn định trở lại.`);
             resolve();
           }
           return;
         }
+        renderDsmartPriceStoreProgress(job.storeProgress);
         if (job.status !== 'DONE') {
           const percent = job.totalRows ? Math.round((job.doneRows / job.totalRows) * 100) : 0;
           btn.textContent = `⏳ Đang xử lý: ${job.doneRows}/${job.totalRows} dòng (${percent}%) — đã chạy ${dsmartPriceFormatElapsed(job.startedAt)}`;
@@ -733,6 +758,7 @@ async function applyDsmartPriceUpload() {
         }
         clearInterval(timer);
         dsmartPriceHideUploadPreview();
+        document.getElementById('dsmartPriceStoreProgressWrap').classList.add('hidden');
         const overwriteNote = job.overwriteCount ? ` (trong đó ${job.overwriteCount} dòng GHI ĐÈ giá đã có)` : '';
         const scheduledNote = job.scheduledCount ? ` (trong đó ${job.scheduledCount} dòng ĐÃ LÊN LỊCH, chưa áp dụng ngay — xem mục "2b. Giá Đã Lên Lịch")` : '';
         const storeNote = dsmartPriceJobStoreSummary(job);
