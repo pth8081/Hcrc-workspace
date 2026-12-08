@@ -80,9 +80,29 @@ async function createJob({ actorUsername, actorName, sourceFileName, sourceActio
         // đụng PK_DsmartPriceApplyJobs (trùng Id) -> vòng lặp tự sinh Id khác rồi thử lại.
       }
     }
-    for (const r of rows) {
+    // LỖI THẬT PRODUCTION đã vá (12/2026 — "Violation of PRIMARY KEY constraint 'PK_DsmartPriceApplyQueue'",
+    // xác nhận qua log PM2 thật khi "Ghi" file lớn ~900 dòng): genId() (mili-giây hiện tại + số ngẫu nhiên
+    // 0-999) chỉ có ĐÚNG 1000 "khe" mỗi mili-giây — khi 1 job nạp HÀNG TRĂM dòng liên tiếp (vòng lặp này,
+    // mỗi dòng chỉ 1 round-trip SQL rất nhanh, nhiều dòng rơi vào CÙNG 1 mili-giây dưới tải thật), xác suất
+    // 2 dòng TRÙNG id tăng vọt theo đúng bài toán sinh nhật (birthday paradox — VD ~37 lệnh gọi/mili-giây
+    // đã cho >50% khả năng đụng) — retry (tối đa 5 lần/dòng, gọi LẠI genId() mỗi lần) KHÔNG đủ cứu vì cả
+    // CỤM dòng cùng mili-giây đó vẫn tiếp tục đụng nhau liên tục theo xác suất y hệt ở MỖI lần thử lại.
+    // Thay vì gọi genId() RIÊNG, NGẪU NHIÊN cho MỖI dòng, sinh 1 `queueIdBase` DUY NHẤT cho CẢ job rồi CỘNG
+    // DỒN THEO CHỈ SỐ DÒNG (0,1,2...,rows.length-1) — đảm bảo KHÔNG trùng GIỮA các dòng CỦA CÙNG 1 job
+    // (chính là nguồn va chạm chính với job lớn hàng trăm/nghìn dòng) MIỄN LÀ base chưa từng phải sinh lại
+    // giữa chừng (>99.9% trường hợp thực tế — xem review độc lập trước merge: NẾU base phải sinh lại ở 1
+    // dòng giữa job rất lớn, về lý thuyết vẫn còn 1 xác suất RẤT NHỎ base mới trùng đúng dải id base cũ đã
+    // dùng cho các dòng TRƯỚC đó của CHÍNH job này — không phải "tuyệt đối 0" như diễn đạt ban đầu, nhưng
+    // vẫn AN TOÀN DỮ LIỆU 100%: SQL Server tự chặn bằng ràng buộc PK, rơi đúng vào nhánh catch bên dưới và
+    // thử lại như mọi va chạm khác, không bao giờ âm thầm ghi đè/mất dữ liệu).
+    // Vẫn giữ retry — giờ CHỈ còn phải xử lý trường hợp hiếm hơn nhiều: id tính ra trùng với 1 dòng của JOB
+    // KHÁC (2 job tạo gần như đồng thời VÀ đúng base trùng khớp) — khi đó sinh lại `queueIdBase` MỚI, áp
+    // dụng từ CHÍNH dòng đang lỗi trở đi (giữ nguyên các dòng đã chèn thành công trước đó, không ảnh hưởng).
+    let queueIdBase = genId();
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i];
       for (let attempt = 1; attempt <= INSERT_MAX_ATTEMPTS; attempt++) {
-        const itemId = genId();
+        const itemId = queueIdBase + i;
         try {
           const req = new sql.Request(tx);
           await req
@@ -92,6 +112,12 @@ async function createJob({ actorUsername, actorName, sourceFileName, sourceActio
           break;
         } catch (err) {
           if (!isUniqueConstraintViolation(err) || attempt === INSERT_MAX_ATTEMPTS) throw err;
+          // Đụng hàng với job KHÁC (hiếm, nhưng xác nhận qua test: 1 job RẤT LỚN chiếm gần hết "khe" trong
+          // 1 mili-giây khiến job tạo gần như CÙNG LÚC dễ rơi trúng khoảng đã chiếm đó nếu chỉ gọi lại
+          // genId() thường — genId() vẫn cùng nguồn entropy hẹp ~1000 khe/mili-giây) — CỘNG THÊM 1 bước
+          // nhảy ngẫu nhiên LỚN (tới 1 triệu) để THOÁT HẲN khỏi vùng đang dày đặc đó, không chỉ rút thẻ
+          // lại từ đúng cái hộp đã gần cạn.
+          queueIdBase = genId() + Math.floor(Math.random() * 1000000);
         }
       }
     }

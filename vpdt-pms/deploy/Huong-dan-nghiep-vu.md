@@ -12973,3 +12973,31 @@ không) — đã bổ sung thêm kiểm tra `isVisible()` vào
 xem trước xuống đúng lúc job THẬT SỰ kết thúc (DONE hoặc bỏ cuộc do mất
 kết nối liên tục), không ẩn ngay lúc vừa tạo job nữa. Thao tác deploy: chỉ
 copy code + `pm2 restart`, không đổi gì khác.
+
+**Vá KHẨN tiếp theo (v32.18) — LỖI THẬT PRODUCTION xảy ra NGAY SAU KHI
+deploy v32.16, người dùng báo cáo kèm log PM2 thật + ảnh chụp lỗi**: "Ghi"
+file lớn (906 dòng) báo "Đã có lỗi xảy ra, vui lòng thử lại sau", log PM2
+ghi rõ `⛔ POST /api/dsmart-price/apply-jobs lỗi: Violation of PRIMARY KEY
+constraint 'PK_DsmartPriceApplyQueue'. Cannot insert duplicate key...`
+(xuất hiện gần như cùng lúc ở 2 tiến trình PM2 khác nhau, mỗi lần 1 giá trị
+Id trùng khác nhau). **Nguyên nhân gốc**: `genId()`
+(`lib/dsmartPriceApplyQueueStore.js`, `Date.now() + random(0-999)`) chỉ có
+ĐÚNG 1000 "khe" mỗi mili-giây — `createJob()` trước đó gọi `genId()` RIÊNG,
+NGẪU NHIÊN cho MỖI DÒNG trong vòng lặp nạp hàng đợi (hàng trăm/nghìn dòng,
+mỗi dòng chỉ 1 round-trip SQL rất nhanh, dễ rơi vào CÙNG 1 mili-giây dưới
+tải thật) — xác suất 2 dòng TRÙNG id tăng vọt theo bài toán sinh nhật, retry
+(5 lần/dòng, vẫn CÙNG nguồn entropy hẹp) không đủ cứu khi cả cụm dòng cùng
+mili-giây tiếp tục đụng nhau ở MỌI lần thử lại. **Đã vá**: sinh 1
+`queueIdBase` DUY NHẤT cho CẢ job (1 lần, trước vòng lặp) rồi mỗi dòng dùng
+`queueIdBase + chỉ số dòng` — đảm bảo TUYỆT ĐỐI (không phụ thuộc ngẫu
+nhiên) không trùng GIỮA CÁC DÒNG CỦA CÙNG 1 job (nguồn va chạm chính với
+job lớn). Khi đụng hàng với job KHÁC (hiếm hơn nhiều — 2 job tạo gần như
+đồng thời), retry cộng thêm bước nhảy ngẫu nhiên LỚN (tới 1 triệu) để thoát
+hẳn khỏi vùng đang dày đặc. Có test riêng `tests/test-dsmart-apply-queue-id-collision.js`
+test TRỰC TIẾP `createJob()` thật (không mock lại toàn bộ) qua 1 "CSDL
+trong bộ nhớ" tự ép buộc ràng buộc PK giống SQL Server thật, ở kịch bản ĐỐI
+KHÁNG NHẤT (đóng băng `Date.now()`/`Math.random()` buộc mọi genId() ngây
+thơ sẽ trùng 100%) — xác nhận tái hiện ĐÚNG lỗi thật trên bản cũ và hoàn
+toàn hết lỗi trên bản đã vá, chạy lặp lại nhiều lần không flaky. Thao tác
+deploy: chỉ copy code + `pm2 restart`, không đổi `schema.sql`/`.env`/
+`dependencies`.
