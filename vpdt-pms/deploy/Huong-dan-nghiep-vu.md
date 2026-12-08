@@ -13001,3 +13001,42 @@ thơ sẽ trùng 100%) — xác nhận tái hiện ĐÚNG lỗi thật trên b�
 toàn hết lỗi trên bản đã vá, chạy lặp lại nhiều lần không flaky. Thao tác
 deploy: chỉ copy code + `pm2 restart`, không đổi `schema.sql`/`.env`/
 `dependencies`.
+
+## 6ar. LỖI THẬT đã vá: Hub "✅ Phê Duyệt" mất dấu hồ sơ Đăng Ký Xe đã duyệt ngay khi lái xe xác nhận chuyến (12/2026)
+
+Người dùng báo cáo (kèm ảnh chụp): đã duyệt vài phiếu "🚗 Đăng Ký Xe" nhưng
+lọc "Đã duyệt" ở Hub "✅ Phê Duyệt" (tổng hợp mọi module) chỉ thấy hồ sơ
+"📂 Tài liệu", không thấy phiếu xe nào, dù module Đăng Ký Xe gốc xác nhận rõ
+đã qua bước duyệt (trạng thái "LX Đã Xác Nhận Chuyến"/"Hoàn Thành").
+
+**Nguyên nhân**: `getMyProcessedApprovals()` (`public/js/core-approvalhub.js`)
+— mục "Hồ Sơ Đã Xử Lý" chỉ nhận hồ sơ đang Ở ĐÚNG `status==='APPROVED'`
+theo nghĩa đen. Nhưng Đăng Ký Xe sau khi duyệt KHÔNG dừng ở đó — tự động
+chuyển tiếp qua `IN_PROGRESS` (lái xe xác nhận chuyến, xảy ra RẤT NHANH sau
+khi duyệt) → `AWAITING_EVALUATION` (chờ đánh giá) → `COMPLETED` (hoàn
+thành), và có thể `CANCELLED` (hủy chuyến SAU KHI đã duyệt). Ngay khi status
+đổi khỏi `APPROVED`, hồ sơ "biến mất" khỏi mục "Đã duyệt" dù người dùng ĐÃ
+THẬT SỰ duyệt nó — CÙNG DẠNG lỗi đã vá trước đó cho "📦 Vận Hành - Đặt
+Hàng" (`operationOrders`, xem chú thích `matchStatuses` ngay tại định nghĩa
+`addProcessedItems()` trong cùng file) nhưng chưa từng áp dụng cho Đăng Ký
+Xe.
+
+**Đã vá**: thêm `matchStatuses: ['APPROVED', 'IN_PROGRESS',
+'AWAITING_EVALUATION', 'COMPLETED', 'CANCELLED']` cho lượt gọi
+`addProcessedItems(DB.carRegs, ...)` khi đang lọc "Đã duyệt" — mục "Đã Từ
+Chối" không đổi gì (hồ sơ bị từ chối luôn dừng hẳn, không có bước tiếp
+theo). Rà soát độc lập xác nhận: không module nào khác trong cùng hàm có
+lỗi tương tự (mọi module khác dừng hẳn ở APPROVED, không tự chuyển tiếp
+status); phát hiện phụ (không liên quan lỗi này, không xử lý đợt này) —
+2 lượt gọi `addProcessedItems()` cho "QLDA - Mở Mới/Sửa Chữa Siêu Thị" đã
+thành code chết từ khi 2 luồng đó bị gỡ phê duyệt hoàn toàn (status đi
+thẳng APPROVED lúc tạo, không qua `history` do người dùng duyệt) — vô hại,
+chỉ là tính năng "Đã Xử Lý" không còn tác dụng cho 2 module đó.
+
+Test riêng `tests/test-carreg-approval-hub-processed-status.js` gọi TRỰC
+TIẾP `getMyProcessedApprovals()` thật qua Playwright, xác nhận tái hiện
+đúng lỗi thật trên bản cũ (chỉ còn thấy hồ sơ vẫn giữ nguyên APPROVED, mất
+hết IN_PROGRESS/AWAITING_EVALUATION/COMPLETED/CANCELLED) và hết lỗi trên
+bản đã vá, kèm đối chứng: hồ sơ bị từ chối không lẫn vào, hồ sơ do người
+KHÁC duyệt không bị lộ. Thao tác deploy: chỉ copy code + `pm2 restart`,
+không đổi `schema.sql`/`.env`/`dependencies`.

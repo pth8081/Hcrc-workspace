@@ -686,7 +686,16 @@ function getMyProcessedApprovals(user, status, sinceMs) {
 
   addProcessedItems(DB.docs, { type: 'doc', typeLabel: '📂 Tài liệu', codeOf: r => r.displayCode || r.code, titleOf: r => r.title, submitterOf: r => resolveApprovalHubSubmitter(r, 'uploader', 'uploaderName') });
   addProcessedItems(DB.submissions, { type: 'submission', typeLabel: '📜 Văn bản trình', codeOf: r => r.code, titleOf: r => r.title, submitterOf: r => resolveApprovalHubSubmitter(r, 'creator', 'creatorName') });
-  addProcessedItems(DB.carRegs, { type: 'car', typeLabel: '🚗 Đăng ký xe', codeOf: r => r.code, titleOf: r => r.destination, submitterOf: r => resolveApprovalHubSubmitter(r, 'creator', 'creatorName') });
+  // LỖI THẬT đã vá (12/2026, người dùng báo "đã duyệt ở Đăng Ký Xe sao không hiện ở Hub Phê Duyệt"):
+  // CÙNG DẠNG lỗi đã vá cho operationOrders ở trên (xem chú thích đầy đủ tại định nghĩa addProcessedItems()) —
+  // sau khi duyệt, 1 chuyến xe KHÔNG dừng ở status==='APPROVED' mà module-dangkyxe.js tự chuyển tiếp qua
+  // IN_PROGRESS (lái xe xác nhận chuyến)/AWAITING_EVALUATION (chờ đánh giá)/COMPLETED (hoàn thành), và có
+  // thể CANCELLED (hủy chuyến SAU KHI đã duyệt, khác hẳn hủy lúc còn PENDING) — thiếu matchStatuses khiến
+  // mục "Hồ Sơ Đã Xử Lý > Đã Duyệt" KHÔNG BAO GIỜ còn thấy các chuyến đã qua bước duyệt (chỉ còn thấy đúng
+  // khoảnh khắc ngắn ngủi status vẫn còn APPROVED, trước khi lái xe xác nhận). REJECTED không cần override
+  // (hồ sơ bị từ chối luôn dừng hẳn ở đó).
+  addProcessedItems(DB.carRegs, { type: 'car', typeLabel: '🚗 Đăng ký xe', codeOf: r => r.code, titleOf: r => r.destination, submitterOf: r => resolveApprovalHubSubmitter(r, 'creator', 'creatorName') },
+    { matchStatuses: status === 'APPROVED' ? ['APPROVED', 'IN_PROGRESS', 'AWAITING_EVALUATION', 'COMPLETED', 'CANCELLED'] : null });
 
   [
     { subType: 'MUA_BAN', type: 'officeBuy', typeLabel: '🛒 Mua Bán' },
