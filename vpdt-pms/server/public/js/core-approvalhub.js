@@ -736,8 +736,15 @@ function getMyProcessedApprovals(user, status, sinceMs) {
   // approvedBy/rejectedBy + mốc thời gian riêng của từng bản ghi, cùng điều kiện quyền với nhánh PENDING
   // ở getMyPendingApprovals(). Phòng họp KHÔNG có khái niệm "từ chối" (chỉ Duyệt/Huỷ) nên bỏ qua khi
   // status === 'REJECTED'. Thanh toán tương tự — không có hành động từ chối.
+  // LỖI THẬT đã vá (12/2026, rà soát sau đợt vá carRegs — người dùng hỏi "còn module nào khác bị mất
+  // không"): CÙNG DẠNG lỗi — routes/meetingActions.js cho phép huỷ 1 lịch TỪ CẢ PENDING LẪN APPROVED
+  // ("huỷ hợp lệ từ PENDING/APPROVED", xem chú thích tại đó), nhưng chỉ lọc `m.status === 'APPROVED'`
+  // nghĩa đen ở đây — lịch đã duyệt rồi bị người tạo (hoặc meetingCancel) huỷ sau đó sẽ "biến mất" khỏi
+  // mục "Đã duyệt" dù người này ĐÃ THẬT SỰ duyệt nó. `approvedBy`/`approvedAt` KHÔNG bị xoá khi huỷ (xem
+  // routes/meetingActions.js — chỉ nhánh 'approve' mới ghi 2 field này) nên vẫn lọc đúng người/đúng mốc
+  // thời gian như cũ, chỉ cần nới thêm điều kiện status.
   if (status === 'APPROVED' && canApproveMeeting(user)) {
-    (DB.meetings || []).filter(m => m.status === 'APPROVED' && m.approvedBy === user.username && inWindow(m.approvedAt)).forEach(m => {
+    (DB.meetings || []).filter(m => (m.status === 'APPROVED' || m.status === 'CANCELLED') && m.approvedBy === user.username && inWindow(m.approvedAt)).forEach(m => {
       items.push({
         type: 'meeting', typeLabel: '📅 Phòng họp', code: m.code, title: m.title, dept: m.dept,
         submitter: resolveApprovalHubSubmitter(m, 'creator', 'creatorName'),
@@ -751,7 +758,13 @@ function getMyProcessedApprovals(user, status, sinceMs) {
   if (canApproveInternalPost(user)) {
     const actorField = status === 'APPROVED' ? 'approvedBy' : 'rejectedBy';
     const dateField = status === 'APPROVED' ? 'approvedAt' : 'rejectedAt';
-    (DB.internalPosts || []).filter(p => p.type === 'SHARE' && p.status === status && p[actorField] === user.username && inWindow(p[dateField])).forEach(p => {
+    // LỖI THẬT đã vá (12/2026, rà soát tiếp sau carRegs/meetings — cùng dạng): hideInternalPost()
+    // (lib/recordActions.js) cho phép ẩn 1 bài "💬 Góc chia sẻ" ĐÃ DUYỆT (status 'APPROVED' -> 'HIDDEN'),
+    // KHÔNG xoá approvedBy/approvedAt. Lọc đúng nghĩa đen `p.status === status` khiến bài biến mất khỏi
+    // "Đã duyệt" của người đã duyệt ngay khi bị ẩn. unhideInternalPost() trả lại đúng 'APPROVED' nên chỉ
+    // cần coi HIDDEN là 1 biến thể của APPROVED ở đây — REJECTED không có trạng thái HIDDEN tương ứng
+    // (hideInternalPost() chỉ nhận post đang APPROVED) nên không cần đụng tới nhánh đó.
+    (DB.internalPosts || []).filter(p => p.type === 'SHARE' && (p.status === status || (status === 'APPROVED' && p.status === 'HIDDEN')) && p[actorField] === user.username && inWindow(p[dateField])).forEach(p => {
       items.push({
         type: 'internalShare', typeLabel: '💬 Góc chia sẻ', code: p.code, title: p.title, dept: p.dept,
         submitter: resolveApprovalHubSubmitter(p, 'author', 'authorName'),

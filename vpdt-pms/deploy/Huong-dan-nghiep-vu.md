@@ -13040,3 +13040,50 @@ hết IN_PROGRESS/AWAITING_EVALUATION/COMPLETED/CANCELLED) và hết lỗi trên
 bản đã vá, kèm đối chứng: hồ sơ bị từ chối không lẫn vào, hồ sơ do người
 KHÁC duyệt không bị lộ. Thao tác deploy: chỉ copy code + `pm2 restart`,
 không đổi `schema.sql`/`.env`/`dependencies`.
+
+## 6as. Tiếp tục rà soát Hub "✅ Phê Duyệt" (sau mục 6ar) — thêm 2 module cùng lỗi: "📅 Phòng Họp" + "💬 Góc Chia Sẻ" (12/2026)
+
+Sau khi vá mục "6ar" (Đăng Ký Xe), người dùng hỏi tiếp: "còn module nào
+khác bị mất không vì có nhiều module có phê duyệt". Rà soát lại TOÀN BỘ
+~13 nhánh của `getMyProcessedApprovals()` (2 lượt độc lập — lượt 2 do 1
+agent review khác làm LẠI TỪ ĐẦU, không tin suông kết luận lượt 1), phát
+hiện thêm đúng 2 lỗi CÙNG DẠNG (status tự chuyển tiếp/bị người khác đổi
+SAU KHI đã duyệt, trong khi Hub chỉ lọc nghĩa đen `status==='APPROVED'`):
+
+1. **"📅 Phòng Họp"**: `routes/meetingActions.js` cho phép huỷ 1 lịch
+   HỌP TỪ CẢ `PENDING` LẪN `APPROVED` (khác hẳn Mua Bán/Sửa Chữa/VPP/
+   Giấy Phép — các module đó CHỈ cho huỷ từ `PENDING`) — lịch đã duyệt rồi
+   bị huỷ sau đó (do người tạo, hoặc người có quyền `meetingCancel`) sẽ
+   "biến mất" khỏi "Đã duyệt" dù người dùng ĐÃ THẬT SỰ duyệt nó.
+   `approvedBy`/`approvedAt` KHÔNG bị xoá khi huỷ. Đã vá: nới điều kiện
+   lọc thành `status==='APPROVED' || status==='CANCELLED'`.
+2. **"💬 Góc Chia Sẻ"** (internalPosts, type SHARE): `hideInternalPost()`
+   (`lib/recordActions.js`) cho phép ẨN 1 bài ĐÃ DUYỆT
+   (`status: 'APPROVED' -> 'HIDDEN'`), KHÔNG xoá `approvedBy`/`approvedAt`
+   — bài bị ẩn sau khi duyệt cũng "biến mất" khỏi "Đã duyệt" của người đã
+   duyệt nó. Đã vá: coi `HIDDEN` là 1 biến thể của `APPROVED` khi đang lọc
+   "Đã duyệt" (chỉ áp dụng cho type SHARE, đúng phạm vi nhánh đó — REJECTED
+   không có trạng thái HIDDEN tương ứng).
+
+**2 phát hiện CỐ Ý CHƯA vá ở đợt này** (đưa vào backlog, không phải lỗi kỹ
+thuật đơn thuần):
+- **"🏷️ Hỗ Trợ IT - Duyệt giá"** (itPriceApprovals): khi 1 đề xuất ĐÃ
+  duyệt xong bị "Từ chối khẩn cấp" sau đó (`approveItPriceEmergencyReject()`),
+  hồ sơ chuyển hẳn sang `REJECTED` — người đã duyệt gốc không còn thấy hồ
+  sơ này ở CẢ "Đã duyệt" lẫn "Đã từ chối" (dòng lịch sử REJECTED mang tên
+  người ra quyết định khẩn cấp, không phải người duyệt gốc). Khác hẳn 3
+  lỗi trên (nơi "đã duyệt" vẫn là sự thật lịch sử không đổi) — ở đây tình
+  huống là "duyệt rồi bị LẬT NGƯỢC bởi 1 quyết định độc lập khác", cần
+  người dùng xác nhận hướng xử lý nghiệp vụ (giữ ẩn như hiện tại, hay hiện
+  kèm nhãn phụ "đã bị từ chối khẩn cấp sau đó" để không gây hiểu lầm
+  ngược) trước khi sửa.
+- **"💰 Thanh toán"** (paymentRequests): "Yêu cầu bổ sung"
+  (`requestPaymentInfo()`) sau khi đã duyệt chuyển status về `NEED_INFO`
+  tạm thời (không xoá `approvedBy`) — hồ sơ tạm biến mất khỏi "Đã duyệt"
+  nhưng TỰ PHỤC HỒI khi được duyệt lại xong (ghi đè đúng `approvedBy` mới
+  nhất). Mức độ thấp (tạm thời, tự lành), không cấp bách.
+
+Test riêng (mở rộng `tests/test-carreg-approval-hub-processed-status.js`,
+cùng file với mục "6ar") — tổng 16 kịch bản, có đối chứng cho CẢ 2 module
+mới + xác nhận tái hiện đúng lỗi thật trên bản cũ. Thao tác deploy: chỉ
+copy code + `pm2 restart`, không đổi `schema.sql`/`.env`/`dependencies`.
