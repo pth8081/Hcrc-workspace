@@ -29,11 +29,16 @@ let _dsmartPriceStoreOptions = [];
 
 async function initDsmartPriceTab() {
   const isAdmin = !!currentUser?.perms?.admin;
+  // canViewDsmartRetryQueue (MỚI, 12/2026, theo yêu cầu người dùng: "thêm phân quyền xem hàng đợi để IT
+  // có thể biết được") — TÁCH RIÊNG khỏi isAdmin, CHỈ cho nút "📡 Hàng Đợi Tự Động Thử Lại" (không kèm
+  // theo 4 nút admin còn lại — Cấu Hình Kết Nối/API Đối Tác/Kết Nối Siêu Thị/Giám Sát Kết Nối vẫn giữ
+  // nguyên CHỈ admin, chứa thông tin hạ tầng/mật khẩu nhạy cảm hơn hẳn).
+  const canViewDsmartRetryQueue = isAdmin || !!currentUser?.perms?.itSupportPriceViewRetryQueue;
   document.getElementById('btnDsmartPriceConfig').classList.toggle('hidden', !isAdmin);
   document.getElementById('btnDsmartPriceExternalApiConfig').classList.toggle('hidden', !isAdmin);
   document.getElementById('btnDsmartStoreConnToggle').classList.toggle('hidden', !isAdmin);
   document.getElementById('btnDsmartConnStatusToggle').classList.toggle('hidden', !isAdmin);
-  document.getElementById('btnDsmartRetryQueueToggle').classList.toggle('hidden', !isAdmin);
+  document.getElementById('btnDsmartRetryQueueToggle').classList.toggle('hidden', !canViewDsmartRetryQueue);
   document.getElementById('dsmartPricePriceModeBar').classList.toggle('hidden', !isAdmin);
   document.getElementById('dsmartPriceConnStatus').innerText = 'Xem "⚙️ Cấu Hình Kết Nối" (Admin) để kiểm tra/đổi thông tin kết nối DSmart16 Trung Tâm.';
   applyDsmartPriceAddFormState();
@@ -154,12 +159,14 @@ async function refreshDsmartConnStatus() {
   }
 }
 
-// ===================== 📡 Hàng Đợi Tự Động Thử Lại — CHỈ admin =====================
+// ===================== 📡 Hàng Đợi Tự Động Thử Lại — admin HOẶC itSupportPriceViewRetryQueue =====================
 // toggleDsmartRetryQueueSection()/refreshDsmartRetryQueue() (12/2026, theo yêu cầu người dùng: "đang ko
 // ghi nhận khi up file apply cho nhiều ST mà một vài ST lỗi do mất mạng, job nền tự chạy bao lâu?") —
 // GET /api/dsmart-price/retry-queue trả NGUYÊN dbo.DsmartStoreFanOutRetryQueue, CHỈ XEM (không có hành
 // động Xoá/Thử Ngay ở đợt này — job nền tự xử lý mỗi 10 phút, xem server.js). Cùng khuôn tự tải 1 lần
-// khi mở khung lần đầu như #dsmartConnStatusSection.
+// khi mở khung lần đầu như #dsmartConnStatusSection. Nút chỉ hiện khi có isAdmin HOẶC
+// itSupportPriceViewRetryQueue (xem initDsmartPriceTab()) — không cần kiểm tra lại quyền ở đây, server
+// (GET /retry-queue) đã tự gác đúng.
 function toggleDsmartRetryQueueSection() {
   _dsmartRetryQueueSectionCollapsed = !_dsmartRetryQueueSectionCollapsed;
   document.getElementById('dsmartRetryQueueSection').classList.toggle('hidden', _dsmartRetryQueueSectionCollapsed);

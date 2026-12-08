@@ -516,10 +516,18 @@ router.get('/connections/status', async (req, res) => {
 // dbo.DsmartStoreFanOutRetryQueue ngay khi 1 siêu thị lỗi lúc Áp Giá (xem enqueueFailedStores() gọi ở
 // MỌI route Áp Giá/Sửa/Xoá + 2 job tự động), và jobs/dsmartRetryStoreFanOutQueue.js đã tự thử lại mỗi 10
 // phút (server.js) — nhưng TRƯỚC ĐÂY không có màn hình nào cho admin TỰ XEM hàng đợi này đang có gì, nên
-// dù ghi nhận đúng vẫn không có cách nào tự kiểm tra/tin tưởng được. CHỈ admin (cùng mức nhạy cảm "🏬 Kết
-// Nối Siêu Thị" — hé lộ Mã Khách B2B/Mã Sản Phẩm/giá đang chờ đồng bộ xuống từng siêu thị).
+// dù ghi nhận đúng vẫn không có cách nào tự kiểm tra/tin tưởng được.
+//
+// itSupportPriceViewRetryQueue (MỚI, 12/2026, theo yêu cầu người dùng: "thêm phân quyền xem hàng đợi để
+// IT có thể biết được") — quyền RIÊNG, CHỈ XEM route này, tách khỏi admin để IT tự theo dõi tiến độ đồng
+// bộ xuống siêu thị mà KHÔNG cần cấp quyền admin đầy đủ. Dữ liệu route này trả về (Mã Khách B2B/Mã Sản
+// Phẩm/giá đang chờ đồng bộ) không nhạy cảm hơn những gì 1 người có itSupportPriceWriteDsmart đã thấy
+// được ở "2. Quản Lý"/"3. Lịch Sử Thao Tác" của CHÍNH module này — KHÁC HẲN "🏬 Kết Nối Siêu Thị"/"🔌 Giám
+// Sát Kết Nối" (vẫn giữ nguyên CHỈ admin — chứa thông tin hạ tầng/mật khẩu).
 router.get('/retry-queue', async (req, res) => {
-  if (!req.freshUser?.perms?.admin) return res.status(403).json({ error: 'Chỉ Quản Trị Viên mới xem được hàng đợi tự động thử lại' });
+  if (!req.freshUser?.perms?.admin && !req.freshUser?.perms?.itSupportPriceViewRetryQueue) {
+    return res.status(403).json({ error: 'Bạn không có quyền xem hàng đợi tự động thử lại' });
+  }
   try {
     const items = await retryQueueStore.listAll();
     res.json({ items });
