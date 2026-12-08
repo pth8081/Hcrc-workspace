@@ -636,9 +636,16 @@ async function main() {
   // độ với file 450 dòng này.
   const applyManyRowsClick = page.click('#btnDsmartPriceApplyUpload');
   let btnTextDuring = '';
+  let btnVisibleDuring = false;
   try {
     await page.waitForFunction(() => document.getElementById('btnDsmartPriceApplyUpload')?.textContent?.includes('Đang xử lý'), null, { timeout: 3000 });
     btnTextDuring = await page.textContent('#btnDsmartPriceApplyUpload');
+    // LỖI THẬT đã vá (12/2026, phát hiện qua chụp ảnh demo Playwright — KHÔNG phải kịch bản test nào ở
+    // đây, vì page.textContent() đọc được nội dung DOM dù phần tử đang bị ẩn bởi `.hidden` ở thẻ cha
+    // (`#dsmartPriceUploadPreviewWrap`) — bản đầu ẩn khung đó NGAY khi job vừa tạo, khiến người dùng
+    // THẬT không bao giờ thấy được dòng tiến độ dù code vẫn cập nhật đúng ở tầng DOM) — kiểm tra THÊM
+    // bằng page.isVisible() (có tính tới CSS/ancestor ẩn), không chỉ page.textContent().
+    btnVisibleDuring = await page.isVisible('#btnDsmartPriceApplyUpload');
   } catch (e) { /* để trống -> check bên dưới tự báo FAIL với nội dung rỗng */ }
   await applyManyRowsClick;
   // Đợi nút quay lại chữ gốc (hết "Đang xử lý...") thay vì chờ cố định — job cần vài lượt poll (mỗi lượt
@@ -651,6 +658,8 @@ async function main() {
     batchSizes.length === 1 && batchSizes[0] === 450, JSON.stringify(batchSizes));
   check('Nút bấm hiện chữ tiến độ ("⏳ Đang xử lý") trong lúc job nền đang chạy (UX theo dõi được, không đứng im)',
     btnTextDuring.includes('Đang xử lý'), btnTextDuring);
+  check('LỖI THẬT đã vá: nút tiến độ phải THỰC SỰ HIỂN THỊ trên trang (không chỉ đúng nội dung DOM trong khi bị khung cha ẩn mất)',
+    btnVisibleDuring === true, `btnVisibleDuring=${btnVisibleDuring}`);
   const btnTextAfterManyRows = await page.textContent('#btnDsmartPriceApplyUpload');
   check('Sau khi ghi xong, nút quay lại ĐÚNG chữ gốc (không bị kẹt chữ tiến độ)',
     btnTextAfterManyRows.includes('Thêm Giá Mới Vào DSmart'), btnTextAfterManyRows);
