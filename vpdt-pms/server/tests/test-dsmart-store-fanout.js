@@ -69,28 +69,6 @@ let forceDelayMsForCustId = null; // { custId, delayMs } — custId sẽ CHẬM 
 
 function dispatchQuery(db, rawText, params) {
   const t = rawText.replace(/\s+/g, ' ').trim();
-  // mergeUpsertRowWithSkuDefJoin() (LẦN 7, 12/2026 — gộp upsertPriceOnPool() thành 1 câu MERGE DUY NHẤT,
-  // xem chú thích đầy đủ tại lib/dsmartSqlClient.js) — thay cho UPDATE/INSERT riêng ở đường ghi chính
-  // (insertWholesalePrice() CẢ ở HO lẫn fan-out từng siêu thị, cùng dùng upsertPriceOnPool()). PHẢI kiểm
-  // tra NGAY ĐẦU (trước nhánh tra SKU_DEF đơn lẻ ngay dưới, không có anchor ^/$ nên sẽ "nuốt" nhầm
-  // substring "FROM dbo.SKU_DEF WHERE SKU_ID..." nằm trong mệnh đề USING của MERGE nếu đặt sau).
-  if (/^MERGE dbo\.CSPRICE\b/i.test(t)) {
-    const info = db.skuDef.get(params.skuId);
-    const unit = info ? String(info.PICEUNIT || '').trim() : '';
-    const taxCode = info ? String(info.TAX_CODE || '').trim() : '';
-    const unitConvNum = info ? Number(info.UNITCONV) : NaN;
-    if (!info || !unit || !taxCode || !Number.isFinite(unitConvNum)) return { recordset: [] };
-    const key = `${params.custId}|${params.skuId}`;
-    if (db.csprice.has(key)) {
-      const row = db.csprice.get(key);
-      row.WSPRICE = params.price; row.FR_DATE = params.frDate; row.TO_DATE = params.toDate;
-      return { recordset: [{ ACT: 'UPDATE', CUST_ID: params.custId, SKU_ID: params.skuId }] };
-    }
-    db.csprice.set(key, { CUST_ID: params.custId, SKU_ID: params.skuId, WSPRICE: params.price, FR_DATE: params.frDate, TO_DATE: params.toDate });
-    return { recordset: [{ ACT: 'INSERT', CUST_ID: params.custId, SKU_ID: params.skuId }] };
-  }
-  // lookupSkuDefUnitInfo() — CHỈ còn gọi riêng (ngoài mệnh đề USING của MERGE ở trên) khi MERGE trả 0 dòng
-  // OUTPUT (SKU_DEF không hợp lệ) để lấy đúng thông báo lỗi, hoặc rơi về fallback khi MERGE bị chặn quyền.
   if (/FROM dbo\.SKU_DEF WHERE SKU_ID/i.test(t)) {
     const row = db.skuDef.get(params.skuId);
     return { recordset: row ? [row] : [] };

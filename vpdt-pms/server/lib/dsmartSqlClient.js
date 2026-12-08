@@ -272,12 +272,6 @@ class DsmartSqlError extends HttpError {
   constructor(message, cause) {
     super(502, message);
     if (cause && cause.code) this.code = cause.code;
-    // cause.number (12/2026, phát hiện qua review độc lập LẦN 7 — xác nhận trực tiếp bằng mã nguồn thật
-    // của package `mssql`, node_modules/mssql/lib/error/request-error.js): mã lỗi SQL Server THẬT (VD 229
-    // = permission denied, 2627 = PK violation) nằm ở field `.number` của RequestError, KHÔNG nằm ở
-    // `.code` (field `.code` là mã driver dạng chuỗi, VD 'EREQUEST'/'ETIMEOUT') — giữ lại CẢ 2 field riêng
-    // biệt, không gộp chung, để caller kiểm tra đúng field tương ứng với loại mã đang cần.
-    if (cause && cause.number != null) this.number = cause.number;
   }
 }
 
@@ -431,106 +425,7 @@ function toDateOnly(value) {
 // upsertPriceOnPool(pool, ...): phần LÕI pool-agnostic của insertWholesalePrice() — tách riêng để FAN-OUT
 // (xem fanOutToStores() ở đầu file) gọi LẶP LẠI ĐÚNG CÙNG logic này trên pool của từng siêu thị, không
 // viết lại 1 bộ công thức ghi CSPRICE khác cho siêu thị (tránh lệch công thức như các lỗi Lần 1-6 ở HO).
-//
-// LẦN 7 — GỘP THÀNH 1 LƯỢT SQL DUY NHẤT bằng MERGE (12/2026, nghiên cứu hiệu năng sau sự cố mục
-// "6am"/"6an"/"6ao" — người dùng xác nhận "Bạn làm đi, đảm bảo performance được cải thiện" sau khi đã cân
-// nhắc rủi ro, CHỌN phương án AN TOÀN: chỉ gộp số lượt SQL CHO MỖI DÒNG, KHÔNG gộp NHIỀU DÒNG vào 1 lượt
-// — giữ nguyên 100% kiến trúc per-dòng/per-siêu thị hiện có, báo cáo/hàng đợi thử lại/log KHÔNG đổi gì).
-// Bản TRƯỚC: lookupSkuDefUnitInfo() (1 lượt) + tryOverwriteExistingRow() (1 lượt) + insertNewRow() nếu
-// miss (thêm 1 lượt) = 2-3 lượt SQL/dòng/pool (HO lẫn TỪNG siêu thị, tức tới 35 lượt/dòng nếu áp cho Tất
-// Cả). mergeUpsertRowWithSkuDefJoin() gộp CẢ bước tra SKU_DEF lẫn bước ghi (update-hoặc-insert) vào ĐÚNG
-// 1 câu MERGE DUY NHẤT (nguồn dữ liệu Đơn Vị Tính/Hệ Số Quy Đổi/Mã Thuế lấy TRỰC TIẾP từ SKU_DEF ngay
-// trong mệnh đề USING — đúng y công thức `INSERT ... SELECT ... FROM SKU_DEF` của stored procedure gốc
-// `_job_sp_WEBAPP_Item_Price`, xem chú thích "LẦN 4" ở trên) — còn ĐÚNG 1 lượt SQL/dòng/pool, giảm 50-66%.
-// GIỮ NGUYÊN 100% công thức cột/giá trị ghi vào CSPRICE (TYPE/UNIT_SYMB/BASE_UNIT/UNITCONV/WSPRICE/
-// LASTWSPR/VAT_INCL/TAX_CODE/STATUS/FR_DATE/TO_DATE/MODI_DATE/OPEN_DATE) — CHỈ đổi CÁCH GHI, không đổi GIÁ
-// TRỊ. Nếu SKU_DEF không hợp lệ/thiếu dữ liệu, mệnh đề USING trả 0 dòng nguồn -> MERGE không khớp cũng
-// không chèn được gì (giữ đúng hành vi "không ghi gì nếu SKU_DEF sai" như bản cũ) -> gọi LẠI
-// lookupSkuDefUnitInfo() (giữ nguyên, không đổi) CHỈ để lấy đúng 1 trong 2 thông báo lỗi phân biệt rõ
-// nguyên nhân đã có từ trước — không viết lại logic validate, chỉ tái dùng. Race condition khi ghi MỚI
-// (2 request đồng thời cùng thêm 1 cặp CUST_ID+SKU_ID) GIỮ NGUYÊN VẸN như bản cũ (xem "LẦN 5") — KHÔNG
-// phải rủi ro MỚI do MERGE.
-//
-// RỦI RO CHƯA TEST ĐƯỢC THẬT (không có SQL Server thật với đúng cấu hình quyền sản xuất trong môi trường
-// phát triển): câu MERGE chỉ cần quyền SELECT trên SKU_DEF (ĐÃ có sẵn, xác nhận đang hoạt động qua
-// lookupSkuDefUnitInfo()) + INSERT/UPDATE/DELETE trên CSPRICE (ĐÃ có sẵn) — theo tài liệu chuẩn SQL Server,
-// MERGE KHÔNG cần quyền SELECT riêng trên bảng ĐÍCH (CSPRICE, tài khoản này KHÔNG có, xem "LẦN 3"). Để
-// phòng trường hợp giả định này SAI ở 1 vài SQL Server THẬT cụ thể (mỗi siêu thị là 1 SQL Server riêng,
-// cấu hình quyền có thể khác nhau giữa các siêu thị), upsertPriceOnPool() TỰ PHÁT HIỆN lỗi quyền (chứa
-// "permission", hoặc mã lỗi SQL Server 229) và TỰ ĐỘNG rơi về ĐÚNG cách ghi CŨ (tryOverwriteExistingRow()
-// + insertNewRow(), giữ nguyên hoàn toàn bên dưới, không xoá) cho ĐÚNG pool đó — tự phục hồi ngay, không
-// cần chờ vá code nếu 1 siêu thị cụ thể chặn MERGE vì thiếu quyền.
 async function upsertPriceOnPool(pool, { custId, skuId, price, frDate, toDate }) {
-  let mergeResult;
-  try {
-    mergeResult = await mergeUpsertRowWithSkuDefJoin(pool, { custId, skuId, price, frDate, toDate });
-  } catch (err) {
-    // err.number (KHÔNG phải err.code — xem chú thích tại DsmartSqlError ở trên, lỗi đã vá qua review độc
-    // lập LẦN 7: err.code là mã driver dạng chuỗi như 'EREQUEST', KHÔNG BAO GIỜ bằng số 229 — bản trước
-    // ghi err.code === 229 là code CHẾT, không ảnh hưởng hành vi vì nhánh regex /permission/i vẫn bắt
-    // đúng, nhưng sửa lại cho đúng ý định đã ghi trong comment, tránh hiểu nhầm về sau).
-    if (!(err && (err.number === 229 || /permission/i.test(err.message || '')))) throw err;
-    return await upsertRowLegacyTwoStep(pool, { custId, skuId, price, frDate, toDate });
-  }
-  if (mergeResult) return mergeResult;
-  // mergeResult === null -> MERGE chạy THÀNH CÔNG nhưng 0 dòng OUTPUT (SKU_DEF không hợp lệ/thiếu dữ liệu
-  // ở ĐÚNG lúc này) -> gọi lookupSkuDefUnitInfo() CHỈ để lấy đúng thông báo lỗi (hàm này sẽ TỰ ném lỗi nếu
-  // đúng như dự đoán, không cần code thêm gì ở đây).
-  await lookupSkuDefUnitInfo(pool, skuId);
-  // Không ném lỗi ở trên (SKU_DEF hoá ra VẪN hợp lệ, mâu thuẫn với MERGE 0 dòng) -> tình huống bất thường
-  // không lường trước, báo lỗi rõ để điều tra thủ công.
-  throw new DsmartSqlError('DSmart không trả lại dòng vừa ghi (OUTPUT INSERTED rỗng sau MERGE) dù Mã Sản Phẩm hợp lệ — kiểm tra thủ công trên DSmart xem dòng đã được ghi chưa.');
-}
-
-// mergeUpsertRowWithSkuDefJoin(pool, ...): câu MERGE DUY NHẤT thay cho lookupSkuDefUnitInfo()+
-// tryOverwriteExistingRow()+insertNewRow() — xem chú thích "LẦN 7" ở trên. Trả về `null` (KHÔNG ném lỗi)
-// nếu 0 dòng OUTPUT (SKU_DEF không hợp lệ) — CHỈ ném lỗi cho lỗi SQL thật (kết nối/quyền/treo).
-//
-// `ISNULL(UNITCONV, 0)` (12/2026, vá qua review độc lập — phát hiện khác biệt hành vi THẬT so với bản
-// cũ): lookupSkuDefUnitInfo() (vẫn giữ nguyên, dùng làm fallback) kiểm tra hợp lệ bằng
-// `Number.isFinite(Number(row.UNITCONV))` ở tầng JS — nếu UNITCONV là SQL NULL, `Number(null) === 0`
-// (hữu hạn) nên KHÔNG bị coi là thiếu dữ liệu, vẫn ghi được với UNITCONV=0. Mệnh đề USING này PHẢI tái
-// tạo ĐÚNG quirk đó bằng `ISNULL(...,0)` thay vì lọc `UNITCONV IS NOT NULL` (bản đầu đã lọc SAI, chặt hơn
-// bản cũ) — để giữ ĐÚNG 100% hành vi quan sát được, không vô tình CHẶN GHI ở 1 tình huống trước đây vẫn
-// ghi được (dù UNITCONV=0 có thể tự nó đáng ngờ về nghiệp vụ, đây KHÔNG phải lúc đổi hành vi đó).
-async function mergeUpsertRowWithSkuDefJoin(pool, { custId, skuId, price, frDate, toDate }) {
-  const req = pool.request();
-  req.input('custId', sql.NVarChar(50), String(custId));
-  req.input('skuId', sql.NVarChar(50), String(skuId));
-  req.input('price', sql.Decimal(18, 4), Number(price));
-  req.input('frDate', sql.DateTime, toDateOnly(frDate));
-  req.input('toDate', sql.DateTime, toDateOnly(toDate));
-  let result;
-  try {
-    result = await req.query(`
-      MERGE dbo.CSPRICE AS target
-      USING (
-        SELECT @custId AS CUST_ID, SKU_ID, PICEUNIT, ISNULL(UNITCONV, 0) AS UNITCONV, TAX_CODE FROM dbo.SKU_DEF
-        WHERE SKU_ID = @skuId AND PICEUNIT IS NOT NULL AND LTRIM(RTRIM(PICEUNIT)) <> ''
-          AND TAX_CODE IS NOT NULL AND LTRIM(RTRIM(TAX_CODE)) <> ''
-      ) AS src
-        ON target.CUST_ID = src.CUST_ID AND target.SKU_ID = src.SKU_ID
-      WHEN MATCHED THEN UPDATE SET
-        TYPE = '04', UNIT_SYMB = src.PICEUNIT, BASE_UNIT = src.PICEUNIT, UNITCONV = src.UNITCONV,
-        LASTWSPR = target.WSPRICE, WSPRICE = @price,
-        VAT_INCL = 1, TAX_CODE = src.TAX_CODE, STATUS = 1, FR_DATE = @frDate, TO_DATE = @toDate,
-        MODI_DATE = GETDATE(), OPEN_DATE = GETDATE()
-      WHEN NOT MATCHED THEN INSERT
-        (CUST_ID, TYPE, SKU_ID, UNIT_SYMB, BASE_UNIT, UNITCONV, WSPRICE, VAT_INCL, TAX_CODE, OPEN_DATE, MODI_DATE, STATUS, FR_DATE, TO_DATE)
-        VALUES (src.CUST_ID, '04', src.SKU_ID, src.PICEUNIT, src.PICEUNIT, src.UNITCONV, @price, 1, src.TAX_CODE, GETDATE(), GETDATE(), 1, @frDate, @toDate)
-      OUTPUT $action AS ACT, INSERTED.CUST_ID AS CUST_ID, INSERTED.SKU_ID AS SKU_ID;
-    `);
-  } catch (err) {
-    throw new DsmartSqlError(`Lỗi ghi CSPRICE (MERGE, CUST_ID=${custId}, SKU_ID=${skuId}): ${err.message}`, err);
-  }
-  const rows = result.recordset || [];
-  if (!rows.length) return null;
-  return { ...naturalKeyFromRow(rows[0]), wasOverwrite: rows[0].ACT === 'UPDATE' };
-}
-
-// upsertRowLegacyTwoStep(pool, ...): ĐÚNG cách ghi CŨ trước khi có MERGE (LẦN 5-6) — giữ nguyên hoàn toàn,
-// CHỈ dùng làm phương án dự phòng tự động khi mergeUpsertRowWithSkuDefJoin() gặp lỗi quyền (xem "LẦN 7").
-async function upsertRowLegacyTwoStep(pool, { custId, skuId, price, frDate, toDate }) {
   const { unit, unitConv, taxCode } = await lookupSkuDefUnitInfo(pool, skuId);
   const common = { custId, skuId, unit, unitConv, price, taxCode, frDate, toDate };
   const overwritten = await tryOverwriteExistingRow(pool, common);

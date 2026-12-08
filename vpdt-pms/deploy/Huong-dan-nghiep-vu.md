@@ -12779,92 +12779,64 @@ dõi hiệu quả 2 cải tiến trên trong thực tế):
   table-valued parameter) — tiềm năng tăng tốc nhiều nhất nhưng rủi
   ro/công sức cao nhất, cần thiết kế lại kỹ phần ghi CSPRICE.
 
-## 6ap. Giá Bán Buôn: gộp MỖI DÒNG thành 1 câu MERGE DUY NHẤT (thay 2-3 lượt SQL riêng) — tiếp tục nghiên cứu hiệu năng sau mục "6ao" (12/2026)
+## 6ap. KHẨN: thử gộp mỗi dòng ghi CSPRICE thành 1 câu `MERGE` (v32.14) RỒI REVERT NGAY (v32.15) — gây lỗi timeout thật trên production (12/2026)
 
-Người dùng xác nhận "Bạn làm đi, đảm bảo performance được cải thiện" sau
-khi được nêu rõ 2 lựa chọn còn lại từ mục "6ao" (đo thực nghiệm qua IT —
-cần người dùng tự phối hợp, không phải việc code thuần; hoặc gộp SQL bằng
-`MERGE`). Trước khi code, đã phân tích sâu và phát hiện 2 rủi ro thật nếu
-gộp **NHIỀU DÒNG** vào 1 lượt ghi (phương án "cao nhất tiềm năng" đã nêu ở
-mục "6ao"):
+Sau mục "6ao", người dùng xác nhận "Bạn làm đi, đảm bảo performance được
+cải thiện" cho phương án còn lại (gộp số lượt SQL CHO MỖI DÒNG bằng
+`MERGE`, đã loại phương án gộp NHIỀU DÒNG vì rủi ro cao hơn — xem phân
+tích ở trên). Đã triển khai `mergeUpsertRowWithSkuDefJoin()` thay cho
+`lookupSkuDefUnitInfo()`+`tryOverwriteExistingRow()`+`insertNewRow()`,
+qua 2 vòng review độc lập song song (vá 2 phát hiện: code chết
+`err.code===229`, khác biệt hành vi UNITCONV=NULL), hồi quy 465 kịch bản
+test đều pass, merge thành v32.14.
 
-1. Tài khoản SQL ghi giá CHỈ được GRANT INSERT/UPDATE/DELETE trên CSPRICE,
-   KHÔNG có SELECT (đã gây lỗi production 3 lần — xem mục "LẦN 3" trong
-   code) — không có cách nào test THẬT giả định về quyền MERGE trong môi
-   trường phát triển (không có SQL Server thật đúng cấu hình production).
-2. Gộp nhiều dòng vào 1 câu sẽ đổi cả cách báo lỗi (1 lỗi bất thường làm
-   TOÀN BỘ các dòng trong lô cùng thất bại thay vì chỉ 1 dòng) — ảnh hưởng
-   tới báo cáo/hàng đợi tự động thử lại/log/thông báo, cần redesign lớn.
+**NGAY SAU KHI deploy production, người dùng báo cáo THẬT**: upload 30
+dòng, 21 dòng lỗi "Timeout: Request failed to complete in 15000ms", chỉ
+9 dòng (toàn bộ là GHI ĐÈ giá đã có) thành công — tỷ lệ lỗi NẶNG HƠN HẲN
+so với trước khi có MERGE (dù áp dụng cho CẢ 34 siêu thị, đúng kịch bản
+từng chạy ổn ở các đợt trước). Người dùng yêu cầu rõ: "quay về cái phiên
+bản mà up 900 dòng ấy... có vẻ là có vấn đề ở phần logic xử lý rồi."
 
-Đã trình bày rõ 2 rủi ro này cho người dùng, người dùng CHỌN phương án AN
-TOÀN hơn: **chỉ gộp số lượt SQL CHO MỖI DÒNG** (không gộp nhiều dòng) —
-giữ nguyên 100% kiến trúc per-dòng/per-siêu thị hiện có.
+**Xử lý KHẨN (revert trước, điều tra nguyên nhân gốc sau — đúng tinh thần
+đã áp dụng cho các sự cố production trước)**: `git revert -m 1` đúng 1
+merge commit của đợt MERGE (giữ nguyên các merge TRƯỚC đó, bao gồm cơ chế
+cooldown pool HO ở mục "6ao" — KHÔNG liên quan, không bị ảnh hưởng) — khôi
+phục nguyên vẹn `upsertPriceOnPool()` về cách ghi 2-3 lượt SQL riêng (đã
+chạy ổn định trước đó). Hồi quy lại 463 kịch bản test (đúng số lượng
+TRƯỚC khi có MERGE), pass hết. Version 32.14 -> 32.15 (revert).
 
-**Cách làm (LẦN 7 trong code, `lib/dsmartSqlClient.js`)**: `upsertPriceOnPool()`
-(hàm pool-agnostic dùng CHUNG cho cả ghi tại HO lẫn fan-out xuống TỪNG siêu
-thị) trước đây làm tới 2-3 lượt SQL/dòng/pool: `lookupSkuDefUnitInfo()`
-(tra Đơn Vị Tính/Thuế, 1 lượt) + `tryOverwriteExistingRow()` (thử ghi đè, 1
-lượt) + `insertNewRow()` NẾU chưa có dòng (thêm 1 lượt). Nay gộp thành ĐÚNG
-1 câu `MERGE` DUY NHẤT (`mergeUpsertRowWithSkuDefJoin()`) — tra SKU_DEF
-NGAY TRONG mệnh đề `USING` của MERGE (đúng công thức
-`INSERT ... SELECT ... FROM SKU_DEF` của stored procedure gốc
-`_job_sp_WEBAPP_Item_Price`, xem mục "LẦN 4") + tự quyết định ghi đè hay
-chèn mới trong CÙNG 1 câu — còn ĐÚNG 1 lượt SQL/dòng/pool, giảm 50-66%
-(tới 35 lượt/dòng nếu áp dụng cho Tất Cả 34 siêu thị + HO). GIỮ NGUYÊN
-100% công thức cột/giá trị ghi vào CSPRICE — chỉ đổi CÁCH GHI.
+**Giả thuyết nguyên nhân gốc (CHƯA xác nhận chắc chắn — môi trường phát
+triển không có SQL Server thật để tái hiện, chỉ suy luận từ kiến thức
+chung về SQL Server, cần theo dõi thêm nếu muốn thử lại)**: câu lệnh
+`MERGE` trong SQL Server có đặc tính KHOÁ (locking)/tranh chấp tài nguyên
+khác hẳn 2 câu `UPDATE`/`INSERT` riêng biệt — đây là hạn chế ĐÃ ĐƯỢC BIẾT
+ĐẾN RỘNG RÃI của `MERGE` dưới tải đồng thời cao (nhiều nguồn tài liệu
+Microsoft/cộng đồng khuyến cáo cẩn trọng, thường cần thêm lock hint như
+`WITH (HOLDLOCK)` để đúng semantics nhưng CÓ THỂ làm tăng tranh chấp khoá
+nếu không tinh chỉnh kỹ). Thêm vào đó, bản MERGE mới GỘP LUÔN việc tra
+`SKU_DEF` vào CHUNG 1 câu lệnh với việc ghi `CSPRICE` (qua mệnh đề
+`USING`) — nghĩa là 1 câu lệnh DUY NHẤT nay giữ khoá trên CẢ 2 bảng cùng
+lúc, suốt thời gian chạy, KHÁC hẳn bản cũ (2 câu lệnh tách biệt, mỗi câu
+giữ khoá rất ngắn, không chồng lấn) — có thể đây là nguyên nhân chính gây
+tranh chấp/treo nhiều hơn, ĐẶC BIỆT nếu phần mềm bán hàng gốc (POS) cũng
+đang truy cập CSPRICE/SKU_DEF cùng lúc (ngoài tầm kiểm soát của app này,
+đã ghi nhận nhiều lần ở các sự cố trước). **Bài học quy trình quan trọng**:
+đây là đúng loại rủi ro đã được CẢNH BÁO TRƯỚC khi thiết kế (phần "RỦI RO
+CHƯA TEST ĐƯỢC THẬT" trong code/tài liệu mục "6ap" cũ) — nhưng lúc đó chỉ
+tập trung cảnh báo rủi ro QUYỀN HẠN (permission), KHÔNG lường trước được
+rủi ro về HIỆU NĂNG/KHOÁ dưới tải thật — môi trường test (mock JS thuần,
+không có SQL Server thật) về bản chất KHÔNG THỂ bắt được lớp rủi ro này,
+dù đã test "đủ kỹ" theo đúng quy trình (2 vòng review độc lập, 465 kịch
+bản). Xác nhận lại: **thay đổi hiệu năng chạm tới cách SQL Server THẬT xử
+lý khoá/tranh chấp tài nguyên không thể đảm bảo an toàn chỉ bằng test
+mock nội bộ — PHẢI đo thực nghiệm trên server thật (mục còn thiếu đã nêu
+ở "6ao") trước khi coi là đã đủ an toàn để triển khai các thay đổi tương
+tự trong tương lai.**
 
-**An toàn phòng rủi ro quyền chưa test được thật**: `upsertPriceOnPool()`
-TỰ PHÁT HIỆN nếu câu MERGE gặp lỗi chứa "permission" (hoặc mã lỗi SQL
-Server 229) — tự động RƠI VỀ ĐÚNG cách ghi CŨ (2-3 lượt riêng, giữ nguyên
-hoàn toàn trong code, không xoá) cho ĐÚNG pool đó. Vì mỗi siêu thị là 1 SQL
-Server THẬT riêng (cấu hình quyền có thể khác nhau giữa các siêu thị), nếu
-1-vài siêu thị cụ thể chặn MERGE vì thiếu quyền, hệ thống tự phục hồi ngay
-cho ĐÚNG siêu thị đó, không cần chờ vá code — các siêu thị khác (và HO,
-nếu không bị chặn) vẫn được hưởng tốc độ nhanh hơn như bình thường.
-
-**2 vòng review độc lập SONG SONG (bắt buộc cho thay đổi lớn, CLAUDE.md)
-phát hiện + đã vá NGAY**:
-
-1. `err.code === 229` trong điều kiện fallback là **code CHẾT, không bao
-   giờ đúng** — cả 2 agent độc lập đều tự xác nhận bằng cách đọc trực tiếp
-   mã nguồn package `mssql` đang dùng: mã lỗi SQL Server thật (229 =
-   permission denied) nằm ở field `.number` của lỗi driver, KHÔNG nằm ở
-   `.code` (field này là mã loại lỗi dạng chuỗi, VD `'EREQUEST'`). Chưa
-   gây lỗi hành vi (nhánh `/permission/i` còn lại vẫn bắt đúng vì thông
-   báo lỗi 229 thật luôn chứa chữ "permission"), nhưng SAI ý định đã ghi
-   trong comment — đã sửa thành `err.number === 229` + cho `DsmartSqlError`
-   giữ lại `cause.number` (tương tự `cause.code`) để đúng chỗ.
-2. **Khác biệt hành vi THẬT** so với bản cũ (1 agent phát hiện bằng đọc kỹ
-   mã nguồn, KHÔNG phải qua test — vì mock test mô phỏng theo logic JS của
-   `lookupSkuDefUnitInfo()`, không mô phỏng đúng văn bản SQL thật, nên có
-   "điểm mù" không bắt được): `lookupSkuDefUnitInfo()` (giữ nguyên, dùng
-   fallback) coi SKU_DEF.UNITCONV = SQL NULL là HỢP LỆ (do
-   `Number(null) === 0`, hữu hạn) — ghi CSPRICE.UNITCONV=0, KHÔNG chặn
-   ghi. Bản MERGE đầu tiên lọc cứng `UNITCONV IS NOT NULL` trong mệnh đề
-   USING — CHẶT HƠN bản cũ, khiến đúng tình huống này bị CHẶN GHI oan (SAI
-   khác yêu cầu "giữ nguyên 100% hành vi"). Đã vá bằng `ISNULL(UNITCONV,
-   0)` thay vì lọc bỏ — tái tạo đúng quirk cũ. Thêm 1 kịch bản test MỚI
-   xác nhận CẢ hành vi (ghi thành công, UNITCONV=0) LẪN văn bản câu SQL
-   thật (không còn `UNITCONV IS NOT NULL`) — khoá chặt để không tái diễn.
-
-**Test**: cập nhật 4 file test THẬT (không stub tầng SQL) để nhận diện câu
-MERGE mới: `test-dsmart-natural-key-matching.js` (thêm 3 kịch bản: lỗi SQL
-khác KHÔNG tự rơi về fallback, lỗi quyền TỰ ĐỘNG rơi về cách ghi cũ vẫn
-ghi đúng dữ liệu, VÀ UNITCONV=NULL vẫn ghi được đúng khớp hành vi cũ —
-32/32), `test-dsmart-price-mode.js` (92/92), `test-dsmart-price-notify-retry.js`
-(39/39), `test-dsmart-store-fanout.js` (44/44, bao gồm các kịch bản
-cooldown pool HO + race condition từ mục "6ao"). Hồi quy toàn bộ 9 file
-test Giá Bán Buôn (465 kịch bản), không lỗi.
+**Việc còn lại sau đợt revert này**: KHÔNG thử lại phương án `MERGE` cho
+tới khi có cách đo thực nghiệm an toàn thật (qua IT, giờ ít tải, trên 1-2
+siêu thị trước khi áp dụng rộng) — xem đây là phương án TẠM GÁC, không
+phải đã loại bỏ hẳn, chỉ là chưa đủ cơ sở để triển khai lại an toàn.
 
 **Thao tác deploy**: chỉ cần copy code + `pm2 restart`, không đổi
-`schema.sql`/`.env`/`dependencies` — KHÔNG cần tạo thêm TYPE/thủ tục gì
-trên SQL Server (chủ động tránh dùng table-valued parameter/`CREATE TYPE`
-đúng vì sẽ cần chạy script thủ công trên CẢ 35 SQL Server — 1 HO + 34 siêu
-thị — rủi ro/công sức vận hành quá cao so với lợi ích, đã cân nhắc và loại
-ngay từ đầu khi thiết kế).
-
-**Việc còn lại, CHƯA làm (như mục "6ao" đã nêu, không đổi)**: đo thực
-nghiệm mức concurrency an toàn thật qua IT, và phương án gộp NHIỀU DÒNG
-vào 1 lượt SQL (rủi ro/công sức cao hơn nhiều, xem 2 rủi ro đã nêu ở trên)
-— chỉ làm nếu người dùng xác nhận muốn đánh đổi thêm sau khi theo dõi hiệu
-quả của đợt này.
+`schema.sql`/`.env`/`dependencies`.
