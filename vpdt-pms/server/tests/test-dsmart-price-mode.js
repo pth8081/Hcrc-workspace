@@ -63,27 +63,6 @@ let bulkDealerQueryCount = 0, singleDealerQueryCount = 0;
 
 function dispatchQuery(db, rawText, params) {
   const t = rawText.replace(/\s+/g, ' ').trim();
-  // mergeUpsertRowWithSkuDefJoin() (LẦN 7, 12/2026 — gộp upsertPriceOnPool() thành 1 câu MERGE DUY NHẤT,
-  // xem chú thích đầy đủ tại lib/dsmartSqlClient.js) — thay cho UPDATE/INSERT riêng ở đường ghi chính.
-  // PHẢI kiểm tra NGAY ĐẦU (trước MỌI nhánh khác): mệnh đề USING của MERGE chứa substring
-  // "FROM dbo.SKU_DEF WHERE SKU_ID ..." trùng với nhánh tra SKU_DEF đơn lẻ không có anchor ^/$ ở dưới —
-  // nếu đặt sau sẽ bị nhánh đó "nuốt" nhầm, trả sai hình dạng kết quả (PICEUNIT/UNITCONV/TAX_CODE thay vì
-  // CUST_ID/SKU_ID/ACT mà mergeUpsertRowWithSkuDefJoin() cần).
-  if (/^MERGE dbo\.CSPRICE\b/i.test(t)) {
-    const info = db.skuDef.get(params.skuId);
-    const unit = info ? String(info.PICEUNIT || '').trim() : '';
-    const taxCode = info ? String(info.TAX_CODE || '').trim() : '';
-    const unitConvNum = info ? Number(info.UNITCONV) : NaN;
-    if (!info || !unit || !taxCode || !Number.isFinite(unitConvNum)) return { recordset: [] };
-    const key = `${params.custId}|${params.skuId}`;
-    if (db.csprice.has(key)) {
-      const row = db.csprice.get(key);
-      row.WSPRICE = params.price; row.FR_DATE = params.frDate; row.TO_DATE = params.toDate;
-      return { recordset: [{ ACT: 'UPDATE', CUST_ID: params.custId, SKU_ID: params.skuId }] };
-    }
-    db.csprice.set(key, { CUST_ID: params.custId, SKU_ID: params.skuId, WSPRICE: params.price, FR_DATE: params.frDate, TO_DATE: params.toDate });
-    return { recordset: [{ ACT: 'INSERT', CUST_ID: params.custId, SKU_ID: params.skuId }] };
-  }
   // checkDealerCustIds()/checkSkuDefExists() (12/2026, checkDealerAndSkuDef() ở chế độ DIRECT_DB) —
   // IN-list tham số hoá (@c0, @c1, ... / @s0, @s1, ...) cho nhiều mã cùng lúc. PHẢI kiểm tra TRƯỚC 2 nhánh
   // tra 1 mã đơn bên dưới — cả 2 nhánh IN-list đều chứa substring "FROM dbo.SKU_DEF WHERE SKU_ID"/
