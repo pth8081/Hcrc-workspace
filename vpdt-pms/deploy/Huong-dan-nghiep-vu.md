@@ -12797,6 +12797,18 @@ so với trước khi có MERGE (dù áp dụng cho CẢ 34 siêu thị, đúng 
 từng chạy ổn ở các đợt trước). Người dùng yêu cầu rõ: "quay về cái phiên
 bản mà up 900 dòng ấy... có vẻ là có vấn đề ở phần logic xử lý rồi."
 
+**Blast radius RỘNG HƠN ban đầu ghi nhận**: người dùng xác nhận thêm qua
+log PM2 thật cùng thời điểm — ngoài lỗi timeout ở "Thêm Giá Mới", CẢ
+HỆ THỐNG (không riêng module Giá Bán Buôn) cũng gặp hàng loạt lỗi cùng lúc
+(`requireAuth` timeout, `/api/approvals`/`/api/notifications` timeout,
+mất kết nối SQL Server CSDL CHÍNH của app, 1 deadlock ở `jobs/inventorySync`)
+— khớp với giả thuyết "MERGE gây tranh chấp khoá/tài nguyên nặng" bên
+dưới: nếu CSDL DSmart16 cùng chia sẻ hạ tầng SQL Server vật lý (CPU/IO/
+tempdb) với CSDL chính của app, tải khoá nặng từ MERGE có thể làm chậm/
+nghẽn LUÔN cả các kết nối khác tới cùng SQL Server, không chỉ riêng
+module Giá Bán Buôn — xác nhận mức độ nghiêm trọng của sự cố này cao hơn
+đánh giá ban đầu (chỉ tưởng ảnh hưởng độc lập trong phạm vi Giá Bán Buôn).
+
 **Xử lý KHẨN (revert trước, điều tra nguyên nhân gốc sau — đúng tinh thần
 đã áp dụng cho các sự cố production trước)**: `git revert -m 1` đúng 1
 merge commit của đợt MERGE (giữ nguyên các merge TRƯỚC đó, bao gồm cơ chế
