@@ -20,6 +20,28 @@
 // ĐÃ VÁ: thêm `matchStatuses: ['APPROVED', 'IN_PROGRESS', 'AWAITING_EVALUATION', 'COMPLETED', 'CANCELLED']`
 // cho lượt gọi addProcessedItems(DB.carRegs, ...) khi đang lọc 'APPROVED'.
 //
+// TIẾP THEO (cùng ngày, người dùng hỏi "còn module nào khác bị mất không vì có nhiều module có phê
+// duyệt") — rà soát lại TOÀN BỘ ~13 nhánh của getMyProcessedApprovals() (2 lượt, lượt 2 do 1 agent review
+// độc lập khác làm LẠI TỪ ĐẦU, không tin suông kết luận lượt 1), phát hiện thêm 2 lỗi cùng dạng:
+//
+// 1) "📅 Phòng họp": routes/meetingActions.js cho phép huỷ 1 lịch TỪ CẢ PENDING LẪN APPROVED ("huỷ hợp
+//    lệ từ PENDING/APPROVED" — khác hẳn officeReqs/vppRegistrations/licenses chỉ cho huỷ từ PENDING),
+//    nhưng nhánh Hub chỉ lọc `m.status === 'APPROVED'` nghĩa đen — lịch đã duyệt rồi bị huỷ sau đó (do
+//    người tạo hoặc người có quyền meetingCancel) sẽ "biến mất" khỏi "Đã duyệt". ĐÃ VÁ: nới điều kiện
+//    thành `m.status === 'APPROVED' || m.status === 'CANCELLED'` (approvedBy/approvedAt KHÔNG bị xoá khi
+//    huỷ nên vẫn lọc đúng người/đúng mốc thời gian như cũ).
+// 2) "💬 Góc chia sẻ" (internalPosts, type SHARE): hideInternalPost() (lib/recordActions.js) cho phép ẨN
+//    1 bài ĐÃ DUYỆT (status 'APPROVED' -> 'HIDDEN'), KHÔNG xoá approvedBy/approvedAt — nhánh Hub lọc
+//    nghĩa đen `p.status === status` khiến bài biến mất khỏi "Đã duyệt" ngay khi bị ẩn. ĐÃ VÁ: coi HIDDEN
+//    là 1 biến thể của APPROVED khi đang lọc 'APPROVED' (REJECTED không có trạng thái HIDDEN tương ứng).
+//
+// Các module/nhánh còn lại đã kiểm tra kỹ KHÔNG có lỗi tương tự (docs/submissions/officeReqs/
+// vppRegistrations/contracts/licenses đều dừng hẳn ở APPROVED hoặc chỉ cho huỷ từ PENDING; operationOrders
+// đã vá từ trước; budgetEntries/operationStoreOpenings/operationRepairs là code chết, không còn luồng phê
+// duyệt nào ghi dữ liệu vào đó nữa). 2 phát hiện KHÁC (itPriceApprovals qua "Từ chối khẩn cấp",
+// paymentRequests qua "Yêu cầu bổ sung") CỐ Ý CHƯA vá ở đợt này — cần người dùng xác nhận hướng xử lý
+// nghiệp vụ (itPriceApprovals) hoặc đã tự phục hồi khi duyệt lại xong (paymentRequests, mức thấp).
+//
 // File này test TRỰC TIẾP getMyProcessedApprovals() thật qua Playwright (cùng khuôn harness
 // tests/test-approval-hub.js — static server + browser, không mock lại hàm cần test).
 //
@@ -102,15 +124,41 @@ function check(name, cond, detail) {
       { id: 307, dept: 'Kế Toán', status: 'COMPLETED', currentStep: 1, history: [{ username: 'nguoi.khac', action: 'APPROVED', time: '2026-11-26T08:00:00.000Z' }], code: 'XE-OTHERAPPROVER', destination: 'Nha Trang', createdAt: '2026-11-26' }
     ];
 
-    const duyet1 = { username: 'duyet1', name: 'Người Duyệt Một', dept: 'Kế Toán', role: 'NHANVIEN', jobTitle: null, perms: { admin: false, moduleAccess: {} } };
+    // LỖI THẬT #2 (Phòng Họp, xem chú thích đầu file) — approvedBy/approvedAt KHÔNG dùng `history` như
+    // carRegs mà ghi thẳng vào bản ghi (quyền phẳng, không theo bước), nên fixture khác khuôn carRegs.
+    DB.meetings = [
+      // id=401: VẪN còn APPROVED — đối chứng không sửa hỏng ca cũ.
+      { id: 401, dept: 'Kế Toán', status: 'APPROVED', code: 'PH-APPROVED', title: 'Họp vẫn còn APPROVED', creator: 'nguoi.tao', approvedBy: 'duyet1', approvedAt: '2026-11-20T08:00:00.000Z' },
+      // id=402: ĐÚNG kịch bản lỗi thật — đã duyệt rồi bị huỷ sau đó (routes/meetingActions.js cho phép huỷ từ APPROVED).
+      { id: 402, dept: 'Kế Toán', status: 'CANCELLED', code: 'PH-CANCELLED', title: 'Họp đã duyệt rồi huỷ sau', creator: 'nguoi.tao', approvedBy: 'duyet1', approvedAt: '2026-11-21T08:00:00.000Z' },
+      // id=403: ĐỐI CHỨNG — CANCELLED nhưng chưa từng được duyệt (approvedBy rỗng, huỷ thẳng từ PENDING) -> KHÔNG được tính.
+      { id: 403, dept: 'Kế Toán', status: 'CANCELLED', code: 'PH-CANCELLED-NEVERAPPROVED', title: 'Họp huỷ thẳng từ PENDING', creator: 'nguoi.tao', approvedBy: null, approvedAt: null }
+    ];
+
+    // LỖI THẬT #3 (Góc Chia Sẻ, xem chú thích đầu file) — cùng khuôn quyền phẳng approvedBy/approvedAt
+    // như Phòng Họp, nhưng trạng thái "ẩn sau khi duyệt" tên là HIDDEN (không phải CANCELLED).
+    DB.internalPosts = [
+      // id=501: VẪN còn APPROVED — đối chứng không sửa hỏng ca cũ.
+      { id: 501, dept: 'Kế Toán', type: 'SHARE', status: 'APPROVED', code: 'CS-APPROVED', title: 'Bài vẫn còn APPROVED', author: 'nguoi.viet', approvedBy: 'duyet1', approvedAt: '2026-11-20T08:00:00.000Z' },
+      // id=502: ĐÚNG kịch bản lỗi thật — đã duyệt rồi bị ẨN sau đó (hideInternalPost() cho phép ẩn từ APPROVED).
+      { id: 502, dept: 'Kế Toán', type: 'SHARE', status: 'HIDDEN', code: 'CS-HIDDEN', title: 'Bài đã duyệt rồi bị ẩn', author: 'nguoi.viet', approvedBy: 'duyet1', approvedAt: '2026-11-21T08:00:00.000Z', hiddenBy: 'admin1', hiddenAt: '2026-11-22T08:00:00.000Z' },
+      // id=503: ĐỐI CHỨNG — type NEWS (không phải SHARE) status HIDDEN -> không thuộc phạm vi nhánh này, phải bị loại dù "giống" id=502.
+      { id: 503, dept: 'Kế Toán', type: 'NEWS', status: 'HIDDEN', code: 'TN-HIDDEN', title: 'Tin tức bị ẩn (khác SHARE)', author: 'nguoi.viet', approvedBy: 'duyet1', approvedAt: '2026-11-23T08:00:00.000Z' }
+    ];
+
+    const duyet1 = { username: 'duyet1', name: 'Người Duyệt Một', dept: 'Kế Toán', role: 'NHANVIEN', jobTitle: null, perms: { admin: false, moduleAccess: {}, meetingApprove: true, internalPostApprove: true } };
     DB.users.push(duyet1);
     finishLogin(duyet1);
 
     const approved = getMyProcessedApprovals(duyet1, 'APPROVED', 0);
     const carItems = approved.filter(x => x.type === 'car');
+    const meetingItems = approved.filter(x => x.type === 'meeting');
+    const shareItems = approved.filter(x => x.type === 'internalShare');
     return {
       codes: carItems.map(x => x.code).sort(),
-      rejectedList: getMyProcessedApprovals(duyet1, 'REJECTED', 0).filter(x => x.type === 'car').map(x => x.code)
+      rejectedList: getMyProcessedApprovals(duyet1, 'REJECTED', 0).filter(x => x.type === 'car').map(x => x.code),
+      meetingCodes: meetingItems.map(x => x.code).sort(),
+      shareCodes: shareItems.map(x => x.code).sort()
     };
   });
 
@@ -130,6 +178,24 @@ function check(name, cond, detail) {
     !result.codes.includes('XE-OTHERAPPROVER'), result);
   check('Mục "Đã từ chối" vẫn đúng (chỉ XE-REJECTED, không lẫn các dòng COMPLETED/IN_PROGRESS ở trên)',
     result.rejectedList.length === 1 && result.rejectedList[0] === 'XE-REJECTED', result);
+
+  check('LỖI THẬT #2 đã vá (Phòng Họp): lịch đã duyệt rồi bị huỷ sau đó vẫn hiện trong "Đã duyệt"',
+    result.meetingCodes.includes('PH-CANCELLED'), result);
+  check('ĐỐI CHỨNG Phòng Họp: lịch vẫn còn APPROVED tiếp tục hiện đúng như trước (không bị sửa hỏng)',
+    result.meetingCodes.includes('PH-APPROVED'), result);
+  check('ĐỐI CHỨNG Phòng Họp: lịch bị huỷ nhưng CHƯA TỪNG được duyệt (approvedBy rỗng) KHÔNG lọt vào "Đã duyệt"',
+    !result.meetingCodes.includes('PH-CANCELLED-NEVERAPPROVED'), result);
+  check('Phòng Họp: đúng 2 dòng trong "Đã duyệt" (không thừa/thiếu)',
+    result.meetingCodes.length === 2, result);
+
+  check('LỖI THẬT #3 đã vá (Góc Chia Sẻ): bài đã duyệt rồi bị ẩn (HIDDEN) vẫn hiện trong "Đã duyệt"',
+    result.shareCodes.includes('CS-HIDDEN'), result);
+  check('ĐỐI CHỨNG Góc Chia Sẻ: bài vẫn còn APPROVED tiếp tục hiện đúng như trước (không bị sửa hỏng)',
+    result.shareCodes.includes('CS-APPROVED'), result);
+  check('ĐỐI CHỨNG Góc Chia Sẻ: bài type NEWS (không phải SHARE) bị ẩn KHÔNG lọt vào nhánh "💬 Góc chia sẻ"',
+    !result.shareCodes.includes('TN-HIDDEN'), result);
+  check('Góc Chia Sẻ: đúng 2 dòng trong "Đã duyệt" (không thừa/thiếu)',
+    result.shareCodes.length === 2, result);
 
   await browser.close();
   await new Promise(r => server.close(r));
