@@ -243,6 +243,7 @@ function collectPermsFromForm() {
     itPriceSupport: document.getElementById('pItPriceSupport').checked,
     itServiceRenewalManage: document.getElementById('pItServiceRenewalManage').checked,
     itSupportPriceWriteDsmart: document.getElementById('pItSupportPriceWriteDsmart').checked,
+    itSupportPriceViewRetryQueue: document.getElementById('pItSupportPriceViewRetryQueue').checked,
     itPriceEmergencyRejectApproveWholesale: document.getElementById('pItPriceEmergencyRejectApproveWholesale').checked,
     itPriceEmergencyRejectApproveRetail: document.getElementById('pItPriceEmergencyRejectApproveRetail').checked,
     // itPriceAllowSelfApproveWholesale/Retail (11/2026, theo yêu cầu TRỰC TIẾP của người dùng — xem chú
@@ -442,6 +443,7 @@ function populatePermsForm(permsInput, targetDept) {
   document.getElementById('pItPriceSupport').checked = !!perms.itPriceSupport;
   document.getElementById('pItServiceRenewalManage').checked = !!perms.itServiceRenewalManage;
   document.getElementById('pItSupportPriceWriteDsmart').checked = !!perms.itSupportPriceWriteDsmart;
+  document.getElementById('pItSupportPriceViewRetryQueue').checked = !!perms.itSupportPriceViewRetryQueue;
   document.getElementById('pItPriceEmergencyRejectApproveWholesale').checked = !!perms.itPriceEmergencyRejectApproveWholesale;
   document.getElementById('pItPriceEmergencyRejectApproveRetail').checked = !!perms.itPriceEmergencyRejectApproveRetail;
   document.getElementById('pItPriceAllowSelfApproveWholesale').checked = !!perms.itPriceAllowSelfApproveWholesale;

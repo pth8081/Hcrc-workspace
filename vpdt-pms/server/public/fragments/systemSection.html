@@ -3049,6 +3049,17 @@
               <label class="flex items-center gap-2 text-rose-700 font-semibold cursor-pointer">
                 <input type="checkbox" id="pItSupportPriceWriteDsmart"> 💰 Cài Đặt Giá Bán Buôn (ghi trực tiếp CSDL DSmart16 Trung Tâm)
               </label>
+              <!-- itSupportPriceViewRetryQueue (MỚI, 12/2026, theo yêu cầu người dùng: "thêm phân quyền
+                   xem hàng đợi để IT có thể biết được") — quyền RIÊNG, CHỈ XEM "📡 Hàng Đợi Tự Động Thử
+                   Lại" (GET /retry-queue) — trước đây CHỈ admin xem được, giờ tách riêng cho IT biết tiến
+                   độ đồng bộ xuống siêu thị MÀ KHÔNG cần cấp quyền admin đầy đủ. KHÔNG gộp chung với
+                   itSupportPriceWriteDsmart (quyền đó vẫn giữ nguyên phạm vi ghi giá, không tự kèm xem
+                   hàng đợi) — tách để admin chủ động cấp/gỡ riêng từng quyền, không bị ép "muốn xem hàng
+                   đợi thì phải cho ghi giá luôn". KHÔNG kèm xem "🏬 Kết Nối Siêu Thị"/"🔌 Giám Sát Kết Nối"
+                   (vẫn giữ nguyên CHỈ admin — chứa thông tin hạ tầng/mật khẩu, mức nhạy cảm khác hẳn). -->
+              <label class="flex items-center gap-2 text-rose-700 font-semibold cursor-pointer">
+                <input type="checkbox" id="pItSupportPriceViewRetryQueue"> 📡 Xem Hàng Đợi Tự Động Thử Lại (Cài Đặt Giá Bán Buôn)
+              </label>
             </div>
           </div>
         </details>

@@ -315,7 +315,13 @@ const ADMIN = { username: 'admin1', name: 'Quản Trị', perms: { admin: true }
 const IT_PRICE_WRITER = { username: 'itw1', name: 'IT Giá Bán Buôn', perms: { itSupportPriceWriteDsmart: true }, active: true };
 const IT_NO_PERM = { username: 'itn1', name: 'IT Không Quyền', perms: { itManage: true }, active: true };
 const IT_NO_MODULE = { username: 'itnm1', name: 'IT Module Tắt', perms: { itSupportPriceWriteDsmart: true, moduleAccess: { itSupport: false } }, active: true };
-const USERS = [ADMIN, IT_PRICE_WRITER, IT_NO_PERM, IT_NO_MODULE];
+// itSupportPriceViewRetryQueue (MỚI, 12/2026, theo yêu cầu người dùng "thêm phân quyền xem hàng đợi để
+// IT có thể biết được") — quyền CHỈ BỔ SUNG (xác nhận với người dùng): CHỈ có tác dụng với người ĐÃ có
+// itSupportPriceWriteDsmart/admin (đã qua được router.use() module gate), KHÔNG tự mở module cho người
+// CHỈ có riêng quyền này (vẫn bị chặn ở module gate như trước, tránh UI nửa vời/lộ phần khác của module).
+const IT_PRICE_WRITER_RETRY_VIEWER = { username: 'itw2', name: 'IT Giá Bán Buôn + Xem Hàng Đợi', perms: { itSupportPriceWriteDsmart: true, itSupportPriceViewRetryQueue: true }, active: true };
+const IT_RETRY_VIEWER_ONLY = { username: 'itv1', name: 'IT Chỉ Xem Hàng Đợi', perms: { itSupportPriceViewRetryQueue: true }, active: true };
+const USERS = [ADMIN, IT_PRICE_WRITER, IT_NO_PERM, IT_NO_MODULE, IT_PRICE_WRITER_RETRY_VIEWER, IT_RETRY_VIEWER_ONLY];
 let CURRENT_USER = IT_PRICE_WRITER.username;
 stubModule('lib/auth', {
   requireAuth: (req, res, next) => {
@@ -1337,6 +1343,35 @@ async function main() {
     CURRENT_USER = IT_PRICE_WRITER.username;
     const res = await apiGet('/retry-queue');
     assert.strictEqual(res.status, 403);
+  });
+
+  // itSupportPriceViewRetryQueue (MỚI, 12/2026) — 3 ca xác nhận đúng thiết kế "CHỈ BỔ SUNG" đã chốt với
+  // người dùng (xem khai báo IT_PRICE_WRITER_RETRY_VIEWER/IT_RETRY_VIEWER_ONLY ở trên).
+  await test('GET /retry-queue: itSupportPriceWriteDsmart + itSupportPriceViewRetryQueue -> 200 (quyền mới mở route cho người ĐÃ có quyền module)', async () => {
+    CURRENT_USER = IT_PRICE_WRITER_RETRY_VIEWER.username;
+    const retryQueueStoreStub = require('../lib/dsmartStoreFanOutRetryStore');
+    const originalListAll = retryQueueStoreStub.listAll;
+    retryQueueStoreStub.listAll = async () => [];
+    try {
+      const res = await apiGet('/retry-queue');
+      assert.strictEqual(res.status, 200);
+    } finally {
+      retryQueueStoreStub.listAll = originalListAll;
+    }
+  });
+
+  await test('GET /retry-queue: CHỈ itSupportPriceViewRetryQueue, KHÔNG itSupportPriceWriteDsmart/admin -> 403 ở module gate (đúng thiết kế "chỉ bổ sung", KHÔNG mở module đứng riêng)', async () => {
+    CURRENT_USER = IT_RETRY_VIEWER_ONLY.username;
+    const res = await apiGet('/retry-queue');
+    assert.strictEqual(res.status, 403);
+    assert.ok(/Cài Đặt Giá Bán Buôn/.test(res.body.error), 'phải bị chặn đúng ở module gate (canManageDsmartPrice), không lọt xuống check riêng của route');
+  });
+
+  await test('GET /retry-queue: itSupportPriceWriteDsmart nhưng KHÔNG có itSupportPriceViewRetryQueue -> vẫn 403 (không tự mở theo quyền module cũ)', async () => {
+    CURRENT_USER = IT_PRICE_WRITER.username;
+    const res = await apiGet('/retry-queue');
+    assert.strictEqual(res.status, 403);
+    assert.ok(!/Cài Đặt Giá Bán Buôn/.test(res.body.error), 'phải qua được module gate rồi mới bị chặn ở check riêng của route (đúng thông báo cũ, không phải thông báo module gate)');
   });
 
   await test('GET /retry-queue: admin -> trả đúng danh sách từ retryQueueStore.listAll()', async () => {

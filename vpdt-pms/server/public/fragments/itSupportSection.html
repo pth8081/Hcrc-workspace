@@ -333,9 +333,12 @@
           <button type="button" data-op="toggleDsmartConnStatusSection" id="btnDsmartConnStatusToggle" class="hidden bg-teal-700 text-white px-2.5 py-1.5 rounded text-xs font-semibold hover:bg-teal-800">📡 Giám Sát Kết Nối (Admin)</button>
           <!-- "📡 Hàng Đợi Tự Động Thử Lại" (12/2026, theo yêu cầu người dùng: "đang ko ghi nhận khi up
                file apply cho nhiều ST mà một vài ST lỗi do mất mạng" — hệ thống VẪN ghi nhận đúng vào
-               hàng đợi, chỉ là chưa có màn nào cho admin tự xem). CHỈ admin, cùng khuôn ẩn/hiện
-               #btnDsmartConnStatusToggle. -->
-          <button type="button" data-op="toggleDsmartRetryQueueSection" id="btnDsmartRetryQueueToggle" class="hidden bg-rose-700 text-white px-2.5 py-1.5 rounded text-xs font-semibold hover:bg-rose-800">📡 Hàng Đợi Tự Động Thử Lại (Admin)</button>
+               hàng đợi, chỉ là chưa có màn nào cho admin tự xem). Admin HOẶC quyền riêng
+               itSupportPriceViewRetryQueue (MỚI, 12/2026, theo yêu cầu người dùng "thêm phân quyền xem
+               hàng đợi để IT có thể biết được") — xem initDsmartPriceTab()/
+               public/js/module-itsupport-dsmartprice.js — KHÔNG còn CHỈ admin như 4 nút khác cùng hàng
+               (Cấu Hình Kết Nối/API Đối Tác/Kết Nối Siêu Thị/Giám Sát Kết Nối vẫn giữ nguyên CHỈ admin). -->
+          <button type="button" data-op="toggleDsmartRetryQueueSection" id="btnDsmartRetryQueueToggle" class="hidden bg-rose-700 text-white px-2.5 py-1.5 rounded text-xs font-semibold hover:bg-rose-800">📡 Hàng Đợi Tự Động Thử Lại</button>
         </div>
       </div>
 

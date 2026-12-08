@@ -545,6 +545,23 @@ async function main() {
   check('LỖI THẬT đã vá: dòng DELETE mode=AUTO_OVERWRITTEN hiện badge "♻️ Bị ghi đè tự động" + Chi Tiết đúng nguyên văn ghi chú (trước khi vá sẽ hiện "Tick tay" thay vì ghi chú này)',
     historyText.includes('Bị ghi đè tự động') && historyText.includes('Bị ghi đè tự động bởi 1 lượt'), historyText);
 
+  // ===== "📡 Hàng Đợi Tự Động Thử Lại" — quyền itSupportPriceViewRetryQueue MỚI (12/2026, theo yêu cầu
+  // người dùng "thêm phân quyền xem hàng đợi để IT có thể biết được", thiết kế CHỈ BỔ SUNG đã xác nhận:
+  // chỉ có tác dụng với người ĐÃ có itSupportPriceWriteDsmart/admin). User đăng nhập ở đây (itw1) có
+  // itSupportPriceWriteDsmart, CHƯA có itSupportPriceViewRetryQueue, CHƯA admin -> nút phải ẨN trước.
+  check('Chưa có itSupportPriceViewRetryQueue (chỉ itSupportPriceWriteDsmart) -> nút "📡 Hàng Đợi Tự Động Thử Lại" ẨN',
+    !(await page.isVisible('#btnDsmartRetryQueueToggle')));
+  await page.evaluate(() => { currentUser.perms.itSupportPriceViewRetryQueue = true; initDsmartPriceTab(); });
+  await page.waitForTimeout(100);
+  check('Cấp thêm itSupportPriceViewRetryQueue (vẫn KHÔNG admin) -> nút "📡 Hàng Đợi Tự Động Thử Lại" HIỆN RA',
+    await page.isVisible('#btnDsmartRetryQueueToggle'));
+  check('Nhãn nút KHÔNG còn hậu tố "(Admin)" (quyền riêng, không còn chỉ-admin)',
+    (await page.textContent('#btnDsmartRetryQueueToggle')).trim() === '📡 Hàng Đợi Tự Động Thử Lại');
+  await page.evaluate(() => { currentUser.perms.itSupportPriceViewRetryQueue = false; initDsmartPriceTab(); });
+  await page.waitForTimeout(100);
+  check('Gỡ lại itSupportPriceViewRetryQueue -> nút ẨN LẠI (không bị kẹt hiện vĩnh viễn)',
+    !(await page.isVisible('#btnDsmartRetryQueueToggle')));
+
   // ===== Cấu Hình Kết Nối + "🔌 Kiểm Tra Kết Nối" (12/2026, chỉ admin) =====
   await page.evaluate(() => { currentUser.perms.admin = true; });
   await page.evaluate(() => openDsmartPriceConfigModal());

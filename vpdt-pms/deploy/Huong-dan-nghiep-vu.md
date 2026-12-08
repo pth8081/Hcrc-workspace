@@ -13087,3 +13087,49 @@ Test riêng (mở rộng `tests/test-carreg-approval-hub-processed-status.js`,
 cùng file với mục "6ar") — tổng 16 kịch bản, có đối chứng cho CẢ 2 module
 mới + xác nhận tái hiện đúng lỗi thật trên bản cũ. Thao tác deploy: chỉ
 copy code + `pm2 restart`, không đổi `schema.sql`/`.env`/`dependencies`.
+
+## 6at. Giá Bán Buôn: thêm quyền riêng "📡 Xem Hàng Đợi Tự Động Thử Lại" cho Hỗ Trợ IT, không cần cấp admin đầy đủ (12/2026)
+
+Theo yêu cầu người dùng ("Tôi muốn thêm phân quyền xem hàng đợi để IT có
+thể biết được ko?"): màn "📡 Hàng Đợi Tự Động Thử Lại" (xem mục "6ai" —
+`dbo.DsmartStoreFanOutRetryQueue`, ghi nhận các lượt gửi giá xuống siêu
+thị bị lỗi/đang chờ hệ thống tự thử lại) trước đây CHỈ admin xem được.
+Từ nay, admin có thể cấp riêng quyền `itSupportPriceViewRetryQueue`
+(Nhân Sự → Phân Quyền → cây quyền, khối "💰 Cài Đặt Giá Bán Buôn") cho 1
+nhân viên IT để họ tự theo dõi tiến độ đồng bộ xuống siêu thị, KHÔNG cần
+cấp quyền Quản Trị Viên đầy đủ.
+
+**Thiết kế đã xác nhận với người dùng: quyền này CHỈ BỔ SUNG, không đứng
+độc lập** — nghĩa là quyền `itSupportPriceViewRetryQueue` CHỈ có tác dụng
+với người ĐÃ có quyền `itSupportPriceWriteDsmart` (hoặc admin) từ trước
+(tức ĐÃ vào được module "💰 Cài Đặt Giá Bán Buôn"). Nếu admin lỡ cấp CHỈ
+riêng quyền này cho 1 người KHÔNG có `itSupportPriceWriteDsmart`/admin,
+người đó vẫn KHÔNG vào được module (không đổi gì ở tầng vào module/sub-tab
+"💰 Cài Đặt Giá Bán Buôn") — lý do: tránh 1 giao diện "nửa vời" (vào được
+module nhưng phải ẩn riêng từng mục Thêm Giá Mới/Quản Lý/Lịch Sử/Báo Cáo
+không thuộc phạm vi "xem hàng đợi"), giữ đúng tinh thần "cẩn thận, đơn
+giản, không ảnh hưởng phần khác" của hệ thống.
+
+Phạm vi thay đổi:
+- `routes/dsmartWholesalePrice.js` — `GET /retry-queue` giờ chấp nhận
+  `admin` HOẶC `itSupportPriceViewRetryQueue` (trước đây CHỈ admin). Gate
+  module-level (`router.use()`, chặn toàn bộ route khác của module) GIỮ
+  NGUYÊN không đổi — vẫn yêu cầu `admin`/`itSupportPriceWriteDsmart`.
+- `public/js/module-itsupport-dsmartprice.js` — nút "📡 Hàng Đợi Tự Động
+  Thử Lại" (đổi tên, bỏ hậu tố "(Admin)") hiện cho `admin` HOẶC
+  `itSupportPriceViewRetryQueue`; 4 nút admin còn lại cùng hàng (Cấu Hình
+  Kết Nối/API Đối Tác/Kết Nối Siêu Thị/Giám Sát Kết Nối — chứa thông tin
+  hạ tầng/mật khẩu nhạy cảm hơn) GIỮ NGUYÊN CHỈ admin.
+- Cây phân quyền (`public/fragments/systemSection.html` +
+  `collectPermsFromForm()`/`populatePermsForm()` ở
+  `module-admin-permtree.js`) + nhãn tiếng Việt duy nhất trong
+  `PERM_KEY_VN_LABELS` (`module-admin-permgroups.js`) — theo đúng quy ước
+  bắt buộc mỗi khi thêm quyền mới.
+
+Test: mở rộng `tests/test-dsmart-wholesale-price.js` (4 kịch bản mới xác
+nhận đúng thiết kế "chỉ bổ sung" — bao gồm trường hợp CHỈ có
+`itSupportPriceViewRetryQueue` mà KHÔNG có `itSupportPriceWriteDsmart`/
+admin vẫn bị chặn ở module gate) + `tests/test-dsmart-price-ui.js` (3
+kịch bản Playwright THẬT xác nhận nút ẩn/hiện đúng theo quyền, cấp rồi gỡ
+lại không bị kẹt). Thao tác deploy: chỉ copy code + `pm2 restart`, không
+đổi `schema.sql`/`.env`/`dependencies`.
