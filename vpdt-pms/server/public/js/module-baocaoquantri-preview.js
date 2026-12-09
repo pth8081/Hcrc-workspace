@@ -191,7 +191,7 @@ function renderContractReportExtra(records) {
         <div class="mt-3 overflow-x-auto">
           <table class="w-full border-collapse border text-xs">
             <thead><tr class="bg-gray-100"><th class="border p-2 text-left">Mã HĐ</th><th class="border p-2 text-left">Tên hợp đồng</th><th class="border p-2">Ngày hết hạn</th></tr></thead>
-            <tbody>${expiringSoon.map(c => `<tr><td class="border p-2 font-mono">${escapeHtml(c.code)}</td><td class="border p-2">${escapeHtml(c.title)}</td><td class="border p-2 text-center">${escapeHtml(c.endDate)}</td></tr>`).join('')}</tbody>
+            <tbody>${expiringSoon.map(c => `<tr><td class="border p-2 font-mono">${escapeHtml(c.code)}</td><td class="border p-2">${escapeHtml(c.title)}</td><td class="border p-2 text-center">${escapeHtml(formatDateVN(c.endDate))}</td></tr>`).join('')}</tbody>
           </table>
         </div>
       ` : ''}

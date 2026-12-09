@@ -1168,7 +1168,7 @@ function buildMeetingMinutesCoreHTML(m, { interactive, bodyHtml }) {
       }
     }
 
-    return `<tr><td>${idx + 1}</td><td>${escapeHtml(d.content)}</td><td>${escapeHtml(resolved ? resolved.name : 'Chưa gán')}</td><td>${collaboratorsHTML}</td><td>${escapeHtml(d.deadline || '')}</td>${interactive ? `<td class="md-items-center">${statusCell}</td>` : ''}</tr>`;
+    return `<tr><td>${idx + 1}</td><td>${escapeHtml(d.content)}</td><td>${escapeHtml(resolved ? resolved.name : 'Chưa gán')}</td><td>${collaboratorsHTML}</td><td>${escapeHtml(formatDateVN(d.deadline || ''))}</td>${interactive ? `<td class="md-items-center">${statusCell}</td>` : ''}</tr>`;
   }).join('') || `<tr><td colspan="${interactive ? 6 : 5}" class="md-empty-note">Không có ý kiến chỉ đạo</td></tr>`;
 
   return `

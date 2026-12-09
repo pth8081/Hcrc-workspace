@@ -10933,7 +10933,7 @@ async function onOperationWorkItemImportFileChange(event) {
         <td class="p-1">${escapeHtml(it.title)}</td>
         <td class="p-1">${escapeHtml((it.assignedTo || []).join(', '))}</td>
         <td class="p-1">${escapeHtml(it.acceptorUsername || '')}</td>
-        <td class="p-1">${escapeHtml(it.deadline || '')}</td>
+        <td class="p-1">${escapeHtml(formatDateVN(it.deadline || ''))}</td>
         <td class="p-1">${it.contractValue ? escapeHtml(formatMoneyDisplay(it.contractValue)) : ''}</td>
         <td class="p-1 text-amber-700">${escapeHtml([it.description, dupNote].filter(Boolean).join(' — '))}</td>
       </tr>`;

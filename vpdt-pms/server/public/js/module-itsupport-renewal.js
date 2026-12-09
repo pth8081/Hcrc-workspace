@@ -183,7 +183,7 @@ function buildItServiceRenewalRowHTML(item) {
       </td>
       <td class="border p-2 text-gray-700">${escapeHtml(item.category)}</td>
       <td class="border p-2 text-xs text-gray-600">${escapeHtml(item.vendor || '—')}<div class="text-gray-400">${escapeHtml(item.responsible || '')}</div></td>
-      <td class="border p-2 text-xs text-gray-600">${escapeHtml(item.expiryDate)}</td>
+      <td class="border p-2 text-xs text-gray-600">${escapeHtml(formatDateVN(item.expiryDate))}</td>
       <td class="border p-2 text-center">${lifecycleBadge}</td>
       <td class="border p-2 text-right text-gray-700">${item.cost ? Number(item.cost).toLocaleString('vi-VN') + ' đ' : '—'}</td>
       <td class="border p-2 text-center space-x-1">${buildActionCell(item.id, primaryBtnHTML, secondaryOptions, 'runItServiceRenewalAction')}</td>

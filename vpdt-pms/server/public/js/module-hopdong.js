@@ -1284,7 +1284,7 @@ function buildContractRowHTML(c, { addendumCount = 0, isExpanded = false, isChil
       </td>
       <td class="border p-2">
         <div class="font-bold text-purple-700">${(c.amount || 0).toLocaleString('vi-VN')} VNĐ</div>
-        <div class="text-xs text-gray-500">${escapeHtml(c.startDate || '')} ➔ ${escapeHtml(c.endDate || '')}</div>
+        <div class="text-xs text-gray-500">${escapeHtml(formatDateVN(c.startDate || ''))} ➔ ${escapeHtml(formatDateVN(c.endDate || ''))}</div>
       </td>
       <td class="border p-2">${escapeHtml(c.dept)}${(c.custodianDept && c.custodianDept !== c.dept) ? `<div class="text-[10px] text-cyan-700 mt-0.5">📌 Theo dõi &amp; TT: ${escapeHtml(c.custodianDept)}</div>` : ''}</td>
       <td class="border p-2 space-y-1"><div>${statusBadge}</div>${overdueBadge ? `<div>${overdueBadge}</div>` : ''}${warningBadge ? `<div>${warningBadge}</div>` : ''}</td>
@@ -1384,7 +1384,7 @@ function buildContractApprovalSlipHTML(c) {
       <tr><td class="as-label">Phòng ban đề xuất:</td><td>${escapeHtml(c.dept || '')}</td></tr>
       ${custodianRow}
       <tr><td class="as-label">Giá trị hợp đồng:</td><td>${(c.amount || 0).toLocaleString('vi-VN')} VNĐ</td></tr>
-      <tr><td class="as-label">Thời hạn:</td><td>${escapeHtml(c.startDate || '')} ➔ ${escapeHtml(c.endDate || '')}</td></tr>
+      <tr><td class="as-label">Thời hạn:</td><td>${escapeHtml(formatDateVN(c.startDate || ''))} ➔ ${escapeHtml(formatDateVN(c.endDate || ''))}</td></tr>
       ${addendumRow}
     </table>
     ${c.content ? `<div class="as-section-title">Nội Dung Hợp Đồng</div><table class="as-field-table"><tr><td>${escapeHtml(c.content)}</td></tr></table>` : ''}

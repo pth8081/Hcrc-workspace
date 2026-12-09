@@ -196,8 +196,8 @@ function renderHacSelfView() {
     return `
     <tr class="border-b hover:bg-gray-50">
       <td class="p-2">${escapeHtml(HAC_LEAVE_TYPE_LABELS[r.leaveType] || r.leaveType)}</td>
-      <td class="p-2">${escapeHtml(r.fromDate)}</td>
-      <td class="p-2">${escapeHtml(r.toDate)}</td>
+      <td class="p-2">${escapeHtml(formatDateVN(r.fromDate))}</td>
+      <td class="p-2">${escapeHtml(formatDateVN(r.toDate))}</td>
       <td class="p-2">${r.daysCount}</td>
       <td class="p-2">${HAC_LEAVE_STATUS_LABELS[r.status] || escapeHtml(r.status)}</td>
       <td class="p-2">${canCancel ? `<button type="button" data-op="cancelHacLeaveRequest" data-arg0="${r.id}" class="bg-gray-200 text-gray-700 px-2 py-1 rounded text-[11px] font-bold hover:bg-gray-300">Huỷ Đơn</button>` : ''}</td>
@@ -369,8 +369,8 @@ function renderHacApproveView() {
     <tr class="border-b hover:bg-gray-50">
       <td class="p-2 font-mono">${escapeHtml(r.employeeCode)}</td>
       <td class="p-2">${escapeHtml(HAC_LEAVE_TYPE_LABELS[r.leaveType] || r.leaveType)}</td>
-      <td class="p-2">${escapeHtml(r.fromDate)}</td>
-      <td class="p-2">${escapeHtml(r.toDate)}</td>
+      <td class="p-2">${escapeHtml(formatDateVN(r.fromDate))}</td>
+      <td class="p-2">${escapeHtml(formatDateVN(r.toDate))}</td>
       <td class="p-2">${r.daysCount}</td>
       <td class="p-2 text-gray-600">${escapeHtml(r.reason || '')}</td>
       <td class="p-2 space-x-1">
@@ -406,7 +406,7 @@ function approveHacLeaveRequest(id) {
   if (!r) return;
   showConfirmModal({
     title: 'Xác Nhận Phê Duyệt',
-    bodyHTML: `Bạn có chắc chắn muốn <b>duyệt</b> đơn nghỉ phép của <b>${escapeHtml(r.employeeCode)}</b> (${escapeHtml(r.fromDate)} → ${escapeHtml(r.toDate)}) không?`,
+    bodyHTML: `Bạn có chắc chắn muốn <b>duyệt</b> đơn nghỉ phép của <b>${escapeHtml(r.employeeCode)}</b> (${escapeHtml(formatDateVN(r.fromDate))} → ${escapeHtml(formatDateVN(r.toDate))}) không?`,
     confirmLabel: 'Duyệt',
     onConfirm: () => approveHacLeaveRequestConfirmed(id)
   });

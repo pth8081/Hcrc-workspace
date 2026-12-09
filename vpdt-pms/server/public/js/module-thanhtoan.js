@@ -732,7 +732,7 @@ function renderPaymentManageTab() {
     const totalAmount = (pr.installments || []).reduce((s, it) => s + (it.amount || 0), 0);
     const readOnlyRows = (pr.installments || []).map((it, idx) => `
       <div class="flex items-center justify-between gap-2 text-[11px] text-gray-700 border-b py-1">
-        <span>${escapeHtml(it.description || '')} — ${it.amount != null ? it.amount.toLocaleString('vi-VN') + ' VNĐ' : '<span class="italic text-gray-400">(chưa nhập số tiền)</span>'}${it.dueDate ? ` — hạn ${escapeHtml(it.dueDate)}` : ''}
+        <span>${escapeHtml(it.description || '')} — ${it.amount != null ? it.amount.toLocaleString('vi-VN') + ' VNĐ' : '<span class="italic text-gray-400">(chưa nhập số tiền)</span>'}${it.dueDate ? ` — hạn ${escapeHtml(formatDateVN(it.dueDate))}` : ''}
           ${it.confirmFileUrl ? `<button type="button" data-op="viewPaymentConfirmFile" data-arg0="${pr.id}" data-arg1="${idx}" class="text-cyan-600 hover:underline ml-1">📎 Xem tệp</button>` : ''}
           ${(it.files || []).map(f => `<button type="button" data-op="viewPaymentRequestFile" data-arg0="${pr.id}" data-arg1="${escapeHtml(f.fileUrl)}" data-arg2="${escapeHtml(f.fileName)}" data-arg3="${escapeHtml(f.fileType || '')}" class="text-cyan-600 hover:underline ml-1">📎 ${escapeHtml(f.fileName)}</button>`).join('')}
         </span>
@@ -1202,8 +1202,8 @@ function viewContractDetails(contractId) {
         <div class="md:col-span-2"><b>Tên Hợp Đồng / Giấy Phép:</b> ${escapeHtml(c.title)}</div>
         <div><b>Giá Trị Hợp Đồng:</b> ${(c.amount || 0).toLocaleString('vi-VN')} VNĐ</div>
         <div><b>Trạng Thái:</b> ${warningBadge}</div>
-        <div><b>Ngày Hiệu Lực:</b> ${escapeHtml(c.startDate)}</div>
-        <div><b>Ngày Hết Hạn:</b> ${escapeHtml(c.endDate)}</div>
+        <div><b>Ngày Hiệu Lực:</b> ${escapeHtml(formatDateVN(c.startDate))}</div>
+        <div><b>Ngày Hết Hạn:</b> ${escapeHtml(formatDateVN(c.endDate))}</div>
         <div><b>Người Tạo:</b> ${escapeHtml(c.creator)}</div>
         <div><b>Ngày Tạo:</b> ${escapeHtml(c.createdAt)}</div>
         ${c.lastEditedBy ? `
@@ -1220,7 +1220,7 @@ function viewContractDetails(contractId) {
         <div class="border-t mt-4 pt-3">
           <b>Các Đợt Thanh Toán:</b>
           <ul class="list-disc pl-5 mt-1 text-gray-800">
-            ${c.paymentInstallments.map(it => `<li>${escapeHtml(it.description || '')} — ${(it.amount || 0).toLocaleString('vi-VN')} VNĐ${it.dueDate ? ` (hạn ${escapeHtml(it.dueDate)})` : ''}</li>`).join('')}
+            ${c.paymentInstallments.map(it => `<li>${escapeHtml(it.description || '')} — ${(it.amount || 0).toLocaleString('vi-VN')} VNĐ${it.dueDate ? ` (hạn ${escapeHtml(formatDateVN(it.dueDate))})` : ''}</li>`).join('')}
           </ul>
         </div>
       ` : ''}

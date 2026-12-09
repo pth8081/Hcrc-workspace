@@ -13390,3 +13390,84 @@ CSP sweep sạch.
 
 **Thao tác deploy**: chỉ cần copy code + `pm2 restart`, không đổi
 `schema.sql`/`.env`/`dependencies`.
+
+## 6az. Chuẩn hoá hiển thị ngày dd/mm/yyyy toàn hệ thống (12/2026)
+
+Theo yêu cầu người dùng (ảnh chụp "📋 Danh Sách Quy Trình" Onboarding/
+Offboarding hiện ngày dạng ISO thô "2026-12-01" thay vì dd/mm/yyyy quen
+thuộc như các module khác đã làm): "bạn xem xử lý phần onboarding và
+offboarding thời gian theo định dạng giống các module khác là dd-mm-yyyy
+nhé, còn module nào chưa đúng thì chỉnh lại giúp mình".
+
+**Nguyên nhân**: nhiều màn hiển thị thẳng giá trị ngày lưu nội bộ (chuẩn
+ISO `yyyy-mm-dd`, từ `<input type="date">`) ra bảng/chi tiết mà không quy
+đổi — hệ thống ĐÃ CÓ sẵn khuôn quy đổi dd/mm/yyyy dùng ở vài nơi
+(`formatDateVN()` cục bộ tại `module-baocaodinhky-nhap.js`,
+`toDisplayDateVN()` ở `lib/employeeProfileImport.js` cho Excel xuất phía
+server) nhưng CHƯA được dùng CHUNG, nhiều module khác bỏ sót.
+
+**Giải pháp**: thêm `formatDateVN(value)` dùng CHUNG vào `core.js` (LUÔN
+được tải, không như các file `module-*.js` khác chỉ tải lười theo tab) —
+y hệt logic đã có (`toDisplayDateVN()`/`formatDateVN()` cũ): chỉ quy đổi
+khi chuỗi khớp ĐÚNG mẫu ISO `yyyy-mm-dd`, chuỗi khác (dữ liệu cũ gõ tay,
+rỗng, định dạng khác, chuỗi datetime `nowVN()`) trả nguyên văn, không
+đoán/parse mù. Rà soát toàn bộ `public/js/*.js`, bọc `formatDateVN()`
+quanh MỌI chỗ hiển thị (không phải ô nhập) các field ngày đã xác định là
+ISO — **tuyệt đối KHÔNG đụng tới `value="..."` của bất kỳ
+`<input type="date">` nào** (phải giữ nguyên ISO, đổi sẽ làm ô chọn ngày
+hiện trống do trình duyệt từ chối giá trị sai chuẩn).
+
+**Phạm vi sửa** (18 file, cùng 1 khuôn): `module-hrlifecycle.js` (bảng
+"Danh Sách Quy Trình"/Xem chi tiết/"Việc Của Tôi"/Nhập Excel xem trước/
+Xuất Excel — ĐÚNG màn người dùng báo lỗi), `module-hopdonglaodong.js`,
+`module-hopdong.js`, `module-hrprofile.js`, `module-thanhtoan.js`,
+`module-congviec.js`, `module-conghop.js`, `module-checklist.js`,
+`module-bienbanhop.js`, `module-tailieu.js`, `module-itsupport-price.js`
+(+ `itPriceExpiryLabel()`), `module-itsupport-renewal.js`,
+`module-orgchart.js`, `module-vpp.js`, `module-vanhanh.js`,
+`module-baocaodinhky-trinhchieu.js`, `module-baocaoquantri-preview.js`.
+
+**Review độc lập phát hiện thêm 2 chỗ sót** (cùng loại lỗi gốc, bị bỏ sót
+ở lần rà soát đầu vì không khớp từ khoá grep theo tên field *Date/
+deadline): `module-hopdonglaodong.js` — `c.terminationDate` (ngày chấm
+dứt hợp đồng, set bằng `todayISO()` ở `lib/laborContract.js`) hiện ISO
+thô ở dòng "Lý do chấm dứt" trong modal chi tiết hợp đồng TERMINATED;
+`module-congviec.js` — `p.newDeadline`/`t.pendingExtension.newDeadline`
+(hạn mới đề nghị khi xin gia hạn công việc, từ `<input type="date">`
+`#extReqNewDeadline`) hiện ISO thô ở cả modal "Duyệt yêu cầu gia hạn" lẫn
+badge "⏳ Đang chờ duyệt gia hạn" trong modal chi tiết công việc. Cả 2 đã
+được vá cùng khuôn `formatDateVN()`.
+
+**Test**: file mới `tests/test-date-format-dmy.js` (Playwright thật, hạ
+tầng `_harness-contract.js`) — 9 kịch bản unit `formatDateVN()` (ISO hợp
+lệ, rỗng/null/undefined, đã đúng dd/mm/yyyy thì giữ nguyên, chuỗi tự do/
+datetime thì giữ nguyên không parse mù) + đúng kịch bản người dùng báo
+lỗi (bảng Danh Sách Quy Trình/modal Xem chi tiết/"Việc Của Tôi"/Xuất
+Excel đều đúng dd/mm/yyyy) — 14/14 pass. File mới
+`tests/test-date-format-dmy-spotcheck.js` (hạ tầng `testHarness.js`,
+PROVEN cho đúng module này — `_harness-contract.js` không tải được tab
+"hrContract" trong môi trường sandbox hiện tại, lỗi hạ tầng CÓ TRƯỚC,
+không liên quan bản vá) — spot-check bảng + modal chi tiết "Hợp Đồng Lao
+Động" (cả ACTIVE lẫn TERMINATED, bao gồm 2 chỗ sót vừa vá) + modal "Duyệt
+yêu cầu gia hạn"/modal chi tiết công việc ở "Công Việc" — 6/6 pass. Tự
+xác nhận CẢ 2 file bắt được regression thật (tạm revert từng dòng sửa ở
+`module-hrlifecycle.js`/`module-hopdonglaodong.js`/`module-congviec.js`
+về `escapeHtml()` thô — từng kịch bản tương ứng FAIL đúng như kỳ vọng;
+khôi phục lại pass 100%). Hồi quy 16 bộ test hiện có liên quan trực tiếp
+tới các module đã sửa (`test-checklist.js` 58/58, `test-checklist-
+builder-ui.js` 6/6, `test-checklist-deduction-builder-ui.js` 7/7,
+`test-conghop-holiday-edit-ui.js` 7/7, `test-orgchart-v2.js` 18/18,
+`test-orgchart-diagram-tab.js` 23/23, `test-vpp.js` 33/33, `test-vpp-
+registrations-scope.js` 7/7, `test-hrprofile-manage-filter-panel.js`
+10/10, `test-labor-contract.js` 27/27, `test-labor-contract-excel.js`
+14/14, `test-hrcontract-filter-panel.js` 9/9, `test-task.js` 15/15,
+`test-minutes.js` 25/25, `test-payment.js` 110/110, `test-license.js`
+15/15, `test-it-service-renewal.js` 15/15, `test-itprice-scope-dates.js`
+25/25, `test-itprice-download.js` 28/28, `test-itprice-wholesale-
+approval-slip.js` 27/27, `test-vanhanh-itprice-chitiet-csp.js` 1/1) —
+500+ kịch bản, không lỗi. CSP sweep sạch trên toàn bộ 18 file đã sửa. 1
+agent review độc lập xác nhận an toàn để merge sau khi 2 chỗ sót trên
+được vá bổ sung.
+
+**Thao tác deploy**: chỉ cần copy code + `pm2 restart`, không đổi
+`schema.sql`/`.env`/`dependencies`.

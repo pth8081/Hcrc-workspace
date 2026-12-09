@@ -1072,7 +1072,7 @@ function buildItPriceWholesaleApprovalSlipHTML(p) {
       <tr><td class="as-label">Ngành hàng áp dụng:</td><td>${p.nganhHang && p.nganhHang.length ? escapeHtml(itPriceNganhHangNames(p.nganhHang).join(', ')) : '—'}</td></tr>
       <tr><td class="as-label">Lý do điều chỉnh:</td><td>${p.reason ? escapeHtml(p.reason) : '—'}</td></tr>
       ${p.masterListName ? `<tr><td class="as-label">Mẫu Giá áp dụng:</td><td>${escapeHtml(p.masterListName)}</td></tr>` : ''}
-      <tr><td class="as-label">Ngày áp dụng / Hết hiệu lực:</td><td>${p.effectiveDate ? escapeHtml(p.effectiveDate) : '—'} → ${escapeHtml(itPriceExpiryLabel(p))}</td></tr>
+      <tr><td class="as-label">Ngày áp dụng / Hết hiệu lực:</td><td>${p.effectiveDate ? escapeHtml(formatDateVN(p.effectiveDate)) : '—'} → ${escapeHtml(itPriceExpiryLabel(p))}</td></tr>
     </table>
     <div class="as-section-title">Danh Sách Mặt Hàng Đã Phê Duyệt</div>
     <table class="as-items-table">
@@ -1734,7 +1734,7 @@ function itPriceStoreScopeLabel(storeScope) {
 // tiếp trong template literal, chưa tách hàm nên không tái dùng được cho search). Tách ra đây để dùng
 // chung cho cả hiển thị lẫn mảng tìm kiếm (mirror itPriceTierLabel()).
 function itPriceExpiryLabel(p) {
-  return p.expiryMode === 'OTHER' && p.expiryDate ? p.expiryDate : 'Vĩnh viễn';
+  return p.expiryMode === 'OTHER' && p.expiryDate ? formatDateVN(p.expiryDate) : 'Vĩnh viễn';
 }
 
 // Xem trực tiếp 1 file "Tệp Bảng Giá" (p.files[], KHÁC extraFiles) trong Khung Xem Bảo Vệ — mở rộng
@@ -1825,7 +1825,7 @@ function renderItPriceModal() {
     <div><b>Lý do điều chỉnh:</b> ${p.reason ? escapeHtml(p.reason) : '<span class="text-gray-400">—</span>'}</div>
     <div><b>🏬 ${p.priceType === 'WHOLESALE' ? 'Siêu thị đề xuất' : 'Siêu thị áp dụng'}:</b> ${itPriceStoreScopeLabel(p.storeScope)}</div>
     ${p.priceType === 'WHOLESALE' ? `<div><b>🏷️ Ngành hàng áp dụng:</b> ${p.nganhHang && p.nganhHang.length ? escapeHtml(itPriceNganhHangNames(p.nganhHang).join(', ')) : '<span class="text-gray-400">—</span>'}</div>` : ''}
-    <div><b>📅 Ngày áp dụng:</b> ${p.effectiveDate ? escapeHtml(p.effectiveDate) : '<span class="text-gray-400">—</span>'} <b class="ml-2">⏳ Hết hiệu lực:</b> ${escapeHtml(itPriceExpiryLabel(p))}</div>
+    <div><b>📅 Ngày áp dụng:</b> ${p.effectiveDate ? escapeHtml(formatDateVN(p.effectiveDate)) : '<span class="text-gray-400">—</span>'} <b class="ml-2">⏳ Hết hiệu lực:</b> ${escapeHtml(itPriceExpiryLabel(p))}</div>
     ${wfStepsStatusHTML}
     ${historyRows}
     ${p.applied ? `<div><b>Đã áp giá:</b> ${escapeHtml(p.appliedByName || '')} · ${escapeHtml(p.appliedAt || '')}</div>` : ''}

@@ -330,7 +330,7 @@ function renderVppRegPeriodOptions() {
   renderVppRegDeptOptions();
   const openPeriods = DB.vppPeriods.filter(vppPeriodIsOpen);
   sel.innerHTML = `<option value="">-- Chọn kỳ đăng ký --</option>` +
-    openPeriods.map(p => `<option value="${p.id}">${escapeHtml(p.name)}${p.endDate ? ` (hạn ${escapeHtml(p.endDate)})` : ''}</option>`).join('');
+    openPeriods.map(p => `<option value="${p.id}">${escapeHtml(p.name)}${p.endDate ? ` (hạn ${escapeHtml(formatDateVN(p.endDate))})` : ''}</option>`).join('');
   document.getElementById('vppRegNoPeriodNote').classList.toggle('hidden', openPeriods.length > 0);
   document.getElementById('vppRegItemsWrap').classList.add('hidden');
   document.getElementById('vppRegAlreadySentNote').classList.add('hidden');
@@ -1404,7 +1404,7 @@ function renderVppPeriods() {
     return `
       <tr class="hover:bg-gray-50 border-b">
         <td class="border p-2 font-bold text-orange-800">${escapeHtml(p.name)}</td>
-        <td class="border p-2 text-xs">${p.startDate ? escapeHtml(p.startDate) : '(không giới hạn)'} ➔ ${p.endDate ? escapeHtml(p.endDate) : '(không giới hạn)'}</td>
+        <td class="border p-2 text-xs">${p.startDate ? escapeHtml(formatDateVN(p.startDate)) : '(không giới hạn)'} ➔ ${p.endDate ? escapeHtml(formatDateVN(p.endDate)) : '(không giới hạn)'}</td>
         <td class="border p-2 text-center">${p.catalogItems.length}</td>
         <td class="border p-2 text-center">${regCount}</td>
         <td class="border p-2">${vppPeriodStatusBadge(p)}</td>
