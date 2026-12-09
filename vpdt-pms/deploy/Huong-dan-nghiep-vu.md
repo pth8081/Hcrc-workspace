@@ -13316,3 +13316,77 @@ sạch.
 
 **Thao tác deploy**: chỉ cần copy code + `pm2 restart`, không đổi
 `schema.sql`/`.env`/`dependencies`.
+
+## 6ay. DSmart Giá Bán Buôn: "📡 Hàng Đợi Tự Động Thử Lại" đồng bộ bổ sung thành
+công → cập nhật lại "📊 Báo Cáo" + "2. Quản Lý Giá Đã Hết Hạn" (12/2026)
+
+Theo yêu cầu người dùng (ảnh chụp "3. Lịch Sử Thao Tác" một lượt Ghi 50
+dòng, "31/34 siêu thị" — 3 siêu thị còn lại lỗi mạng lúc ghi, đã tự rơi
+vào hàng đợi tự động thử lại): khi hàng đợi này SAU ĐÓ tự thử lại và
+THÀNH CÔNG cho 1 vài siêu thị, hệ thống TRƯỚC ĐÂY chỉ gửi email thông báo
+("📡 Hàng Đợi Tự Động Thử Lại" → `notifyDsmartPriceRetryBatch()`) mà
+KHÔNG cập nhật lại bất kỳ dữ liệu hiển thị nào khác — "📊 Báo Cáo" vẫn
+đứng mãi ở "31/34", và "2. Quản Lý Giá Đã Hết Hạn" (tra theo
+`dsmartWholesalePriceEntries.history[].storeResults`) vẫn hiện siêu thị
+đó là lỗi, dù CSPRICE của siêu thị đó thực tế ĐÃ CÓ giá đúng từ lâu.
+
+**Quyết định thiết kế (người dùng xác nhận qua AskUserQuestion)**: THÊM
+1 dòng MỚI vào "📊 Báo Cáo" ghi nhận đợt đồng bộ bổ sung, **KHÔNG sửa lại
+số liệu lượt Ghi cũ** (lịch sử là nhật ký, không sửa lại — đúng quy ước
+đã áp dụng xuyên suốt hệ thống). Lý do kỹ thuật thêm: hàng đợi tự động
+thử lại (`dbo.DsmartStoreFanOutRetryQueue`) KHÔNG lưu liên kết ngược tới
+đúng dòng `dsmartPriceApplyLogs` gốc (chỉ có `entryId`/`storeId`), nên
+sửa lại số liệu cũ sẽ cần thiết kế lại lớn hơn nhiều — không cần thiết so
+với lợi ích, vì "thêm dòng mới" vẫn cho thấy đầy đủ toàn bộ quá trình.
+
+**Phạm vi thay đổi** (`jobs/dsmartRetryStoreFanOutQueue.js`):
+- `markEntryStoreFixedByRetry(entryId, storeId, storeCode, storeName)` —
+  dùng `withLockedRecordForCollection('dsmartWholesalePriceEntries', ...)`
+  để cập nhật ĐÚNG `storeResults` của siêu thị vừa retry thành công trong
+  `history[]` (lượt GẦN NHẤT) của entry đó sang `ok:true` kèm dấu thời
+  gian `fixedByAutoRetryAt` — CHỈ đúng siêu thị đó, các siêu thị khác
+  trong cùng `storeResults` giữ nguyên. Entry đã bị xoá/dọn trong lúc chờ
+  (hiếm, do `revalidateQueueItem()` đã chặn từ trước khi tới bước này) →
+  bắt lỗi, ghi log cảnh báo, KHÔNG chặn các dòng khác trong lượt retry.
+- `recordDsmartPriceRetrySuccessLog(succeededItems)` — ghi 1 dòng MỚI
+  vào `dsmartPriceApplyLogs` với `sourceAction:'AUTO_RETRY'`, `actor:
+  'SYSTEM'`, `totalRows`/`successCount` = số dòng đã tự đồng bộ bổ sung
+  thành công trong lượt chạy này, `storeTotalCount`/`storeDoneCount` =
+  số SIÊU THỊ KHÁC NHAU đã fix được (1 siêu thị có thể fix nhiều Mã Khách
+  B2B/Mã Sản Phẩm), kèm `retryItems[]` (action/custId/skuId/storeCode chi
+  tiết từng dòng) để hiển thị. **CHỈ gọi khi có ít nhất 1 dòng thành công**
+  (`succeededItems.length` — giữ đúng hành vi cũ: hàng đợi chỉ còn lỗi/bỏ
+  qua thì KHÔNG gửi email, giờ cũng KHÔNG ghi gì vào Báo Cáo).
+- `public/js/module-itsupport-dsmartprice-report.js`:
+  `dsmartPriceReportSourceLabel()` thêm nhãn "🔄 Tự Đồng Bộ Bổ Sung" cho
+  `sourceAction='AUTO_RETRY'` (trước đây sẽ rơi nhầm vào nhãn mặc định
+  "📤 Nộp File"). Cột "Ghi Chú" (cả bảng hiển thị `renderDsmartPriceReportLogs()`
+  lẫn file xuất Excel `exportDsmartPriceReportLogsExcel()`) hiện thêm chi
+  tiết `Mã Khách B2B/Mã Sản Phẩm → Mã Siêu Thị` của đúng dòng AUTO_RETRY
+  đó, qua hàm mới `dsmartPriceReportRetryNoteText()`.
+
+**Tác động "2. Quản Lý Giá Đã Hết Hạn"**: đã xác nhận trước khi sửa —
+`jobs/dsmartAutoDeleteExpiredPrices.js` dùng `targetStoreIds` (KHÔNG
+dùng `storeResults` cũ) để quyết định xoá ở siêu thị nào, nên trước bản
+vá này đây CHỈ là vấn đề hiển thị sai (không phải rủi ro xoá nhầm/xoá
+sót dữ liệu) — bản vá sửa đúng phần hiển thị, không đổi logic xoá.
+
+**Test**: mở rộng `tests/test-dsmart-price-notify-retry.js` (39→44 kịch
+bản) — thêm fixture entry CJOB1 có `history[].storeResults` với ST01
+lỗi/ST99 đã ok sẵn, xác nhận sau khi job retry thành công: ST01 chuyển
+`ok:true` kèm `fixedByAutoRetryAt`, ST99 (không liên quan) giữ nguyên
+không đổi; xác nhận đúng 1 dòng MỚI ghi vào `dsmartPriceApplyLogs` với
+đủ `sourceAction`/`totalRows`/`storeTotalCount`/`retryItems`; thêm 1
+kịch bản riêng xác nhận lượt retry KHÔNG có dòng nào thành công (chỉ
+lỗi/bỏ qua) → KHÔNG gửi email, KHÔNG ghi gì vào Báo Cáo (giữ đúng hành
+vi cũ). Tự xác nhận test bắt được regression (tạm tắt 2 lệnh gọi
+`markEntryStoreFixedByRetry()`/`recordDsmartPriceRetrySuccessLog()`, 3
+kịch bản liên quan FAIL đúng như kỳ vọng; khôi phục lại 44/44 PASS). Hồi
+quy đầy đủ các file dùng chung: `test-dsmart-wholesale-price.js`
+(133/133), `test-dsmart-store-fanout.js` (44/44), `test-dsmart-apply-
+queue.js` (14/14), `test-dsmart-apply-store-progress.js` (9/9),
+`test-dsmart-price-ui.js` (98/98 Playwright thao tác thật) — không lỗi.
+CSP sweep sạch.
+
+**Thao tác deploy**: chỉ cần copy code + `pm2 restart`, không đổi
+`schema.sql`/`.env`/`dependencies`.
