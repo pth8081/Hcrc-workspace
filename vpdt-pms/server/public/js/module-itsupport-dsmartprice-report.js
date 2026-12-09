@@ -69,6 +69,21 @@ async function applyDsmartPriceReportCustomRange() {
 async function dsmartPriceReportReload() {
   resetListPage('dsmartPriceReportLogs');
   await Promise.all([loadDsmartPriceReportStats(), loadDsmartPriceReportLogs()]);
+  dsmartPriceSetLastUpdated('dsmartPriceReportLastUpdated');
+}
+
+// refreshDsmartPriceReport() — nút "🔄 Làm Mới" TAY cho "📊 Báo Cáo Cài Đặt Giá" (12/2026, theo yêu cầu
+// người dùng: "trang này cho thêm nút làm mới như các trang khác" — cùng chú thích đầy đủ về việc hệ
+// thống CỐ Ý không tự động polling, xem dsmartPriceSetLastUpdated() ở module-itsupport-dsmartprice.js).
+// Gọi lại ĐÚNG kỳ đang xem (_dsmartPriceReportRange đã tính sẵn), không reset về mặc định "7 Ngày Qua".
+async function refreshDsmartPriceReport() {
+  const btn = document.getElementById('btnDsmartPriceReportRefresh');
+  if (btn) { btn.disabled = true; btn.textContent = '⏳ Đang tải...'; }
+  try {
+    await dsmartPriceReportReload();
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '🔄 Làm Mới'; }
+  }
 }
 
 async function loadDsmartPriceReportStats() {

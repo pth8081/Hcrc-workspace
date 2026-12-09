@@ -488,6 +488,17 @@ function dsmartPriceFmtDate(iso) {
   return `${d}/${m}/${y}`;
 }
 
+// dsmartPriceSetLastUpdated(elId) (12/2026, theo yêu cầu người dùng — "trang này cho thêm nút làm mới
+// như các trang khác") — khuôn nhãn "Cập nhật lúc..." GIỐNG HỆT moduleRefreshLastUpdatedLabel() (core.js)
+// nhưng KHÔNG dùng chung hàm đó được: màn này không đọc DB.* qua initDatabase() như đa số module khác —
+// mỗi khối (Entries/Lên Lịch/Lịch Sử/Báo Cáo) tự fetch route riêng (GET /entries, /history, /apply-stats...),
+// nên mốc "cập nhật lúc" phải tính NGAY SAU lượt fetch của ĐÚNG khối đó, không có 1 mốc tải chung toàn
+// trang để tái dùng.
+function dsmartPriceSetLastUpdated(elId) {
+  const el = document.getElementById(elId);
+  if (el) el.innerText = `Cập nhật lúc ${new Date().toLocaleTimeString('vi-VN')}`;
+}
+
 // dsmartPriceFmtDateTime(iso) (12/2026, cờ retry lastAutoDeleteAt/lastAutoApplyAt) — khác dsmartPriceFmtDate()
 // ở trên (chỉ nhận chuỗi NGÀY "yyyy-mm-dd" thuần), hàm này nhận TIMESTAMP ISO đầy đủ (new Date().toISOString())
 // và hiện kèm giờ:phút theo giờ máy người xem (đủ để biết "lần thử gần nhất" cách đây bao lâu).
@@ -887,6 +898,27 @@ async function renderDsmartPriceEntries() {
   document.getElementById('dsmartPriceEditForm').classList.add('hidden');
   _dsmartPriceEditingId = null;
   updateDsmartPriceDeleteSelectedButtonState();
+  dsmartPriceSetLastUpdated('dsmartPriceEntriesLastUpdated');
+  dsmartPriceSetLastUpdated('dsmartPriceScheduledLastUpdated'); // cùng 1 lượt fetch, xem chú thích renderDsmartPriceScheduled()
+}
+
+// refreshDsmartPriceEntries() — nút "🔄 Làm Mới" TAY (12/2026, theo yêu cầu người dùng: "trang này cho
+// thêm nút làm mới như các trang khác"), dùng CHUNG cho mục "2. Quản Lý Giá Đã Hết Hạn" lẫn "2b. Giá Đã
+// Lên Lịch" (2 nút riêng, cùng gọi hàm này — cùng 1 lượt GET /entries). Hệ thống CỐ Ý KHÔNG tự động
+// polling liên tục cho màn này (xem chú thích đầy đủ tại dsmartPriceSetLastUpdated() — khớp đúng quy ước
+// "Làm Mới tay + nhãn Cập nhật lúc" dùng xuyên suốt hệ thống, KHÔNG module nào tự poll định kỳ) — đặc
+// biệt với ĐÚNG màn này, polling liên tục sẽ gọi thêm GET /entries lặp lại không cần thiết lên pool SQL
+// Server nội bộ của app (KHÔNG đụng DSmart16/siêu thị — route này chỉ đọc mirror nội bộ), nhưng vẫn giữ
+// nguyên tắc chung "không tự polling" cho nhất quán toàn hệ thống.
+async function refreshDsmartPriceEntries() {
+  const btn1 = document.getElementById('btnDsmartPriceEntriesRefresh');
+  const btn2 = document.getElementById('btnDsmartPriceScheduledRefresh');
+  [btn1, btn2].forEach((b) => { if (b) { b.disabled = true; b.textContent = '⏳ Đang tải...'; } });
+  try {
+    await renderDsmartPriceEntries();
+  } finally {
+    [btn1, btn2].forEach((b) => { if (b) { b.disabled = false; b.textContent = '🔄 Làm Mới'; } });
+  }
 }
 
 // updateDsmartPriceDeleteSelectedButtonState() (12/2026, theo phản hồi người dùng — nút "🗑️ Áp Dụng Xoá
@@ -1276,6 +1308,19 @@ async function renderDsmartPriceHistory() {
       <td class="p-1.5">${canReuse && entry ? `<button type="button" data-op="startDsmartPriceReuse" data-arg0="${h.entryId}" class="bg-indigo-50 border border-indigo-200 text-indigo-700 text-[10.5px] font-bold px-2 py-0.5 rounded">↩️ Dùng Lại</button>` : ''}</td>
     </tr>`;
   }).join('') || `<tr><td colspan="7" class="p-3 text-center text-gray-400 italic">Không có lịch sử nào khớp</td></tr>`;
+  dsmartPriceSetLastUpdated('dsmartPriceHistoryLastUpdated');
+}
+
+// refreshDsmartPriceHistory() — nút "🔄 Làm Mới" TAY cho mục "3. Lịch Sử Thao Tác" (12/2026, cùng yêu cầu
+// người dùng đã nêu ở refreshDsmartPriceEntries() ngay trên — xem chú thích đầy đủ ở đó).
+async function refreshDsmartPriceHistory() {
+  const btn = document.getElementById('btnDsmartPriceHistoryRefresh');
+  if (btn) { btn.disabled = true; btn.textContent = '⏳ Đang tải...'; }
+  try {
+    await renderDsmartPriceHistory();
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '🔄 Làm Mới'; }
+  }
 }
 
 // exportDsmartPriceHistoryExcel() — cùng khuôn exportDsmartPriceScheduledExcel()/exportDsmartPriceManagedExcel()
