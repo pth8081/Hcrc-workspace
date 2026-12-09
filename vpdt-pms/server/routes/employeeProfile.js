@@ -368,10 +368,14 @@ router.post('/by-code/:employeeCode/onboarding-queue/cancel', async (req, res) =
 // hrProcesses KHÔNG tự lưu 2 field đó — xem chú thích employmentType/latestContractStatus ngay dưới).
 // CÙNG tinh thần mở rộng đã có ở trên (hrProfileFullView/hrProfileEdit/hrContractManage) — mỗi lần có
 // module KHÁC cần tra cứu nhẹ, chỉ thêm ĐÚNG quyền của module đó, không mở rộng tràn lan.
+// trainingManage/trainingInstruct (12/2026, theo yêu cầu người dùng: thêm cột "Mã Nhân Viên" vào Excel
+// "Kết Quả Đào Tạo" — xem exportTrainingResultsExcel(), module-internalcomms-daotao.js — tra employeeCode
+// theo username (r.creator) để bên Đào Tạo biết đúng nhân viên nào đạt điểm bao nhiêu).
 function canReadEmployeeDirectory(user) {
   return !!(employeeProfile.canFullViewProfiles(user) || canManageContracts(user)
     || user?.perms?.hrOnboardingProcessManage || user?.perms?.hrOnboardingManage
-    || user?.perms?.hrOffboardingProcessManage || user?.perms?.hrOffboardingManage);
+    || user?.perms?.hrOffboardingProcessManage || user?.perms?.hrOffboardingManage
+    || user?.perms?.trainingManage || user?.perms?.trainingInstruct);
 }
 router.get('/employee-directory', async (req, res) => {
   try {
