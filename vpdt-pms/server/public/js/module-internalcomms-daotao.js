@@ -2306,13 +2306,38 @@ async function refreshTrainingCancelRequestsQueue() {
 // đã dùng cho các màn xuất Excel khác trong app (vd exportBudgetSummaryExcel()), KHÔNG có route riêng.
 // Chỉ những ai đã mở được modal Kết Quả (canManageTrainingClassLocal() — trainingManage hoặc đúng
 // giảng viên được gán, xem renderTrainingClasses()) mới thấy được nút này, vì nó nằm trong modal đó.
+// employeeCodeByUsername (12/2026, theo yêu cầu người dùng: "thêm phần mã nhân viên nhé, thì để cho bên
+// đào tạo họ biết nhân viên nào đạt điểm bao nhiêu") — tra qua GET /api/hr-profile/employee-directory
+// (route DÙNG CHUNG đã có sẵn cho các màn khác — module-hopdonglaodong.js/module-conghop.js — KHÔNG tạo
+// route riêng). trainingRegistrations KHÔNG tự lưu employeeCode (chỉ có r.creator=username snapshot lúc
+// đăng ký, xem lib/createValidation.js), nên phải tra NGOÀI theo username, khớp đúng khuôn mỗi module
+// khác đã làm với route này (tự fetch riêng, không chia sẻ cache global — xem
+// loadHrcEmployeeDirectory()/module-hopdonglaodong.js). Route gác quyền canReadEmployeeDirectory()
+// (routes/employeeProfile.js) — ĐÃ THÊM trainingManage/trainingInstruct vào danh sách quyền được đọc
+// (cùng tinh thần "mỗi module mới chỉ thêm ĐÚNG quyền của module đó" đã ghi ở route). Lỗi/không có quyền
+// -> coi như rỗng, CHỈ để trống cột Mã Nhân Viên, KHÔNG chặn xuất Excel (các cột khác vẫn đủ như cũ).
+async function loadTrainingResultsEmployeeCodeMap() {
+  const map = new Map();
+  try {
+    const res = await fetch('/api/hr-profile/employee-directory');
+    if (res.status === 401) { handleSessionExpired(); return map; }
+    if (res.ok) {
+      const data = await res.json();
+      (data.directory || []).forEach(p => { if (p.username && p.employeeCode) map.set(p.username, p.employeeCode); });
+    }
+  } catch (e) { /* để trống cột Mã Nhân Viên nếu lỗi mạng/thiếu quyền — không chặn xuất Excel */ }
+  return map;
+}
+
 async function exportTrainingResultsExcel() {
   const cls = DB.trainingClasses.find(c => c.id === trainingResultsModalClassId);
   if (!cls) return;
   const regs = DB.trainingRegistrations.filter(r => r.classId === trainingResultsModalClassId && r.result !== 'CANCELLED');
+  const employeeCodeByUsername = await loadTrainingResultsEmployeeCodeMap();
   const rows = regs.map(r => {
     const disp = getTrainingRegDisplayStatus(r, cls);
     return {
+      maNV: employeeCodeByUsername.get(r.creator) || '',
       hocVien: r.creatorName || '',
       phongBan: r.dept || '',
       trangThai: disp.label + (disp.sub ? ` (${disp.sub})` : ''),
@@ -2325,6 +2350,7 @@ async function exportTrainingResultsExcel() {
     `KetQuaDaoTao_${cls.code || cls.id}.xlsx`,
     'Kết Quả Đào Tạo',
     [
+      { header: 'Mã Nhân Viên', key: 'maNV', width: 14 },
       { header: 'Tên Học Viên', key: 'hocVien', width: 24 },
       { header: 'Phòng Ban', key: 'phongBan', width: 20 },
       { header: 'Trạng Thái', key: 'trangThai', width: 20 },

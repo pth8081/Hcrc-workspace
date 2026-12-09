@@ -61,11 +61,16 @@ const OUTSIDER = { username: 'nv2', name: 'Người Ngoài Cuộc', dept: 'Kế 
 // CHỈ hrContractManage (KHÔNG có hrProfileManage) — dùng để test GET /employee-directory mở quyền rộng hơn
 // GET / (module-hopdonglaodong.js cần tra được mã nhân viên dù không có hrProfileManage).
 const HR_CONTRACT_MGR = { username: 'hrc1', name: 'Phụ Trách Hợp Đồng LĐ', dept: 'Phòng Nhân Sự', perms: { hrContractManage: true }, active: true };
+// trainingManage/trainingInstruct (12/2026, theo yêu cầu người dùng "thêm mã nhân viên vào Excel Kết Quả
+// Đào Tạo") — module Đào Tạo cần tra employeeCode theo username, xem canReadEmployeeDirectory() mở rộng
+// quyền tương tự HR_CONTRACT_MGR ở trên, mỗi tài khoản CHỈ có đúng 1 quyền để test tách bạch rõ ràng.
+const TRAINING_MGR = { username: 'tm1', name: 'Phụ Trách Đào Tạo', dept: 'Phòng Nhân Sự', perms: { trainingManage: true }, active: true };
+const TRAINING_INSTRUCTOR = { username: 'ti1', name: 'Giảng Viên Nội Bộ', dept: 'Phòng Kinh Doanh', perms: { trainingInstruct: true }, active: true };
 // 3 quyền chi tiết mới (9/2026) — mỗi tài khoản CHỈ có đúng 1 quyền để test tách bạch rõ ràng.
 const HR_CREATE_ONLY = { username: 'hrcre1', name: 'Chỉ Tạo Hồ Sơ', dept: 'Phòng Nhân Sự', perms: { hrProfileCreate: true }, active: true };
 const HR_FULLVIEW_ONLY = { username: 'hrview1', name: 'Chỉ Xem Toàn Bộ', dept: 'Phòng Nhân Sự', perms: { hrProfileFullView: true }, active: true };
 const HR_EDIT_ONLY = { username: 'hredit1', name: 'Chỉ Sửa Hồ Sơ', dept: 'Phòng Nhân Sự', perms: { hrProfileEdit: true }, active: true };
-let USERS = [ADMIN, HR_MGR, DIRECT_MGR, EMP1, OUTSIDER, HR_CONTRACT_MGR, HR_CREATE_ONLY, HR_FULLVIEW_ONLY, HR_EDIT_ONLY];
+let USERS = [ADMIN, HR_MGR, DIRECT_MGR, EMP1, OUTSIDER, HR_CONTRACT_MGR, HR_CREATE_ONLY, HR_FULLVIEW_ONLY, HR_EDIT_ONLY, TRAINING_MGR, TRAINING_INSTRUCTOR];
 
 let APP_DATA;
 function resetAppData() {
@@ -262,7 +267,7 @@ async function main() {
       APP_DATA.employeeProfiles.push(Object.assign(employeeProfile.defaultProfile('NV003'), { status: 'INACTIVE' }));
       const deniedAdmin = await api('GET', '/api/hr-profile/employee-directory', undefined, ADMIN);
       assertEqual(deniedAdmin.status, 403, 'admin KHÔNG có hrProfileManage/hrContractManage -> vẫn bị chặn (không còn bypass mặc định)');
-      for (const u of [HR_MGR, HR_CONTRACT_MGR]) {
+      for (const u of [HR_MGR, HR_CONTRACT_MGR, TRAINING_MGR, TRAINING_INSTRUCTOR]) {
         const ok = await api('GET', '/api/hr-profile/employee-directory', undefined, u);
         assertEqual(ok.status, 200, `${u.username} (hrProfileManage hoặc hrContractManage) phải tra được`);
         const codes = ok.body.directory.map(d => d.employeeCode);

@@ -13270,3 +13270,49 @@ dùng để up, không cần thêm lớp quyền nào khác.
 
 **Thao tác deploy**: chỉ cần copy code + `pm2 restart`, không đổi
 `schema.sql`/`.env`/`dependencies`.
+
+## 6ax. Đào Tạo: thêm cột "Mã Nhân Viên" vào Excel "Kết Quả Đào Tạo" (12/2026)
+
+Theo yêu cầu người dùng (ảnh chụp modal "👥 Kết quả" của 1 lớp đào tạo
+thật): "thêm phần mã nhân viên nhé, thì để cho bên đào tạo họ biết nhân
+viên nào đạt điểm bao nhiêu". `exportTrainingResultsExcel()`
+(`public/js/module-internalcomms-daotao.js`) trước đây xuất 6 cột (Tên
+Học Viên/Phòng Ban/Trạng Thái/Điểm/Thời Gian Đăng Ký/Thời Gian Có Kết
+Quả) — `dbo.TrainingRegistrations` KHÔNG tự lưu Mã Nhân Viên (chỉ có
+`creator` = username snapshot lúc đăng ký), nên phải tra NGOÀI qua
+`GET /api/hr-profile/employee-directory` (route nhẹ DÙNG CHUNG đã có sẵn
+cho các màn khác — Hợp Đồng Lao Động/Công Hợp/Onboarding-Offboarding,
+xem `routes/employeeProfile.js`), khớp theo username.
+
+**Phạm vi thay đổi**:
+- `canReadEmployeeDirectory()` (`routes/employeeProfile.js`) — thêm
+  `trainingManage`/`trainingInstruct` vào danh sách quyền được đọc danh
+  bạ nhẹ này, đúng tinh thần đã ghi tại route: "mỗi lần có module KHÁC
+  cần tra cứu nhẹ, chỉ thêm ĐÚNG quyền của module đó, không mở rộng tràn
+  lan" — KHÔNG bypass cho `admin` thường (route này xác nhận từ trước
+  KHÔNG tự động cho admin, xem test `tests/test-hr-profile.js`).
+- `exportTrainingResultsExcel()` — thêm cột ĐẦU TIÊN "Mã Nhân Viên" (tra
+  qua `r.creator` username), còn 6 cột cũ GIỮ NGUYÊN thứ tự. Lỗi/không có
+  quyền đọc danh bạ (VD mạng chập chờn, hoặc quyền vừa bị thu hồi giữa
+  chừng) → CHỈ để trống cột Mã Nhân Viên, KHÔNG chặn xuất 6 cột còn lại
+  (fail-soft, đúng tinh thần route nhẹ không được làm hỏng chức năng
+  chính). Học viên chưa liên kết tài khoản với Hồ Sơ Nhân Sự nào (username
+  không có trong danh bạ) → Mã Nhân Viên để trống, không lỗi/crash.
+
+**Test**: file mới `tests/test-training-results-employee-code.js` (11
+kịch bản, harness độc lập — static server + stub `window.fetch` tối
+giản, gọi thẳng `exportTrainingResultsExcel()` thật) — xác nhận đúng cột/
+thứ tự, khớp đúng Mã Nhân Viên theo username, để trống khi chưa liên kết
+hồ sơ, vẫn xuất đủ khi route danh bạ bị 403, và KHÔNG ảnh hưởng hành vi
+lọc dòng CANCELLED đã có từ trước. Tự xác nhận test bắt được regression
+(tạm xoá logic tra cứu, 2 kịch bản khớp Mã Nhân Viên FAIL đúng như kỳ
+vọng; khôi phục lại PASS). Mở rộng `tests/test-hr-profile.js` (2 fixture
+mới `TRAINING_MGR`/`TRAINING_INSTRUCTOR`, xác nhận cả 2 tra được danh bạ
+qua quyền mới, admin thường vẫn bị chặn như cũ) — 33/33. Hồi quy
+`test-internal-training.js` (56/56), `test-training-report-full.js`
+(8/8), `test-admin-users-permgroups.js` (180/180),
+`test-people-multiselect-bulk-paste.js` (11/11) — không lỗi. CSP sweep
+sạch.
+
+**Thao tác deploy**: chỉ cần copy code + `pm2 restart`, không đổi
+`schema.sql`/`.env`/`dependencies`.
