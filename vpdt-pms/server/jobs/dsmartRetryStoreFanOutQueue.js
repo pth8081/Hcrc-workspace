@@ -26,10 +26,74 @@
 // ảnh chụp cũ có thể đã sai), tự thử lại ở lượt kế tiếp.
 // AN TOÀN: lỗi xử lý 1 dòng KHÔNG làm hỏng các dòng khác trong cùng lượt chạy.
 const { retryStoreFanOut } = require('../lib/dsmartSqlClient');
-const { getAllForCollection } = require('../lib/recordStore');
+const { getAllForCollection, withLockedRecordForCollection, createForCollection } = require('../lib/recordStore');
 const retryQueueStore = require('../lib/dsmartStoreFanOutRetryStore');
 const { notifyDsmartPriceRetryBatch } = require('../lib/dsmartPriceNotify');
 const { insertSystemLog } = require('../lib/systemLogStore');
+
+// markEntryStoreFixedByRetry()/recordDsmartPriceRetrySuccessLog() (12/2026, theo yêu cầu người dùng: khi
+// hàng đợi tự thử lại THÀNH CÔNG sau này, "Báo Cáo"/"Lịch Sử Thao Tác" + dữ liệu riêng của dòng giá (dùng
+// ở "2. Quản Lý Giá Đã Hết Hạn") đang KHÔNG hề được cập nhật lại — trước đây CHỈ gửi email, số liệu cũ
+// (VD "31/34 siêu thị") bị "đóng băng" mãi mãi dù thực tế đã lên đủ. Đã hỏi lại người dùng: GIỮ NGUYÊN số
+// liệu lịch sử CŨ (đúng sự thật tại thời điểm đó), chỉ THÊM 1 dòng MỚI ghi nhận đợt đồng bộ bổ sung —
+// KHÔNG sửa đè lịch sử cũ (đúng tinh thần "lịch sử là nhật ký" đã áp dụng xuyên suốt hệ thống).
+
+// markEntryStoreFixedByRetry(): cập nhật storeResults ở history MỚI NHẤT của ĐÚNG entry đã lỗi, đánh dấu
+// ĐÚNG siêu thị này giờ đã ok — phục vụ "2. Quản Lý Giá Đã Hết Hạn" hiện đúng trạng thái đồng bộ hiện tại
+// của TỪNG dòng giá (không phải để quyết định job Tự Động Xoá xoá ở đâu — job đó LUÔN thử đủ
+// targetStoreIds đã cấu hình, không đọc storeResults cũ, nên không có rủi ro mất đồng bộ nếu bước này lỡ
+// thất bại). Lỗi (entry đã bị dọn/không còn history hợp lệ) KHÔNG được chặn các dòng khác trong cùng lượt
+// chạy — dữ liệu CSPRICE thật đã ghi đúng rồi, bước này CHỈ ảnh hưởng hiển thị.
+async function markEntryStoreFixedByRetry(entryId, storeId, storeCode, storeName) {
+  if (entryId == null) return;
+  try {
+    await withLockedRecordForCollection('dsmartWholesalePriceEntries', entryId, (entry) => {
+      if (!entry || !Array.isArray(entry.history) || !entry.history.length) return entry;
+      const lastIdx = entry.history.length - 1;
+      const last = entry.history[lastIdx];
+      if (!Array.isArray(last.storeResults)) return entry;
+      let changed = false;
+      const storeResults = last.storeResults.map((sr) => {
+        if (sr.storeId !== storeId || sr.ok) return sr;
+        changed = true;
+        return { storeId: sr.storeId, storeCode: storeCode || sr.storeCode, storeName: storeName || sr.storeName, ok: true, fixedByAutoRetryAt: new Date().toISOString() };
+      });
+      if (!changed) return entry;
+      const history = entry.history.slice();
+      history[lastIdx] = { ...last, storeResults };
+      return { ...entry, history };
+    });
+  } catch (err) {
+    console.error(`⚠️ jobs/dsmartRetryStoreFanOutQueue: không cập nhật được history của entry ${entryId} sau khi retry thành công (có thể đã bị dọn) —`, err.message);
+  }
+}
+
+// recordDsmartPriceRetrySuccessLog(): thêm 1 dòng MỚI vào dbo.DsmartPriceApplyLogs (CÙNG collection đã
+// dùng cho "📊 Báo Cáo Cài Đặt Giá"/"3. Lịch Sử Thao Tác", xem recordDsmartPriceApplyLog(),
+// routes/dsmartWholesalePrice.js) — sourceAction='AUTO_RETRY' để client tự phân biệt, hiện đúng nhãn
+// riêng (xem dsmartPriceReportSourceLabel(), module-itsupport-dsmartprice-report.js). storeTotalCount/
+// storeDoneCount = số SIÊU THỊ PHÂN BIỆT vừa được đồng bộ bổ sung thành công (luôn bằng nhau vì dòng này
+// CHỈ ghi nhận các lượt ĐÃ THÀNH CÔNG — lượt vẫn lỗi tiếp tục nằm trong hàng đợi, không có gì để báo cáo
+// thêm cho tới khi chính nó cũng thành công).
+async function recordDsmartPriceRetrySuccessLog(succeededItems) {
+  try {
+    const distinctStoreIds = new Set(succeededItems.map((it) => it.storeId));
+    await createForCollection('dsmartPriceApplyLogs', () => ({
+      id: Date.now() + Math.floor(Math.random() * 1000),
+      actor: 'SYSTEM', actorName: 'Hệ thống (tự động)',
+      at: new Date().toISOString(),
+      totalRows: succeededItems.length, successCount: succeededItems.length, failCount: 0,
+      overwriteCount: 0, scheduledCount: 0,
+      sourceFileName: null, sourceAction: 'AUTO_RETRY', applyBatchId: null,
+      interrupted: false,
+      storeTotalCount: distinctStoreIds.size, storeDoneCount: distinctStoreIds.size,
+      failedRows: [],
+      retryItems: succeededItems.map((it) => ({ action: it.action, storeCode: it.storeCode, storeName: it.storeName, custId: it.custId, skuId: it.skuId }))
+    }));
+  } catch (err) {
+    console.error('Ghi báo cáo đợt tự động đồng bộ bổ sung lỗi:', err.message);
+  }
+}
 
 function revalidateQueueItem(item, entries) {
   if (item.action === 'APPLY') {
@@ -91,7 +155,8 @@ async function runDsmartRetryStoreFanOutQueue() {
       }
       await retryQueueStore.removeById(item.id);
       succeededCount++;
-      succeededItems.push({ action: item.action, storeCode: result.storeCode, storeName: result.storeName, custId: item.custId, skuId: item.skuId });
+      succeededItems.push({ action: item.action, storeCode: result.storeCode, storeName: result.storeName, custId: item.custId, skuId: item.skuId, storeId: item.storeId, entryId: item.entryId });
+      await markEntryStoreFixedByRetry(item.entryId, item.storeId, result.storeCode, result.storeName);
     } catch (err) {
       failedCount++;
       try { await retryQueueStore.markTried(item.id, err.message || 'Lỗi không xác định'); } catch (_) { /* phớt lờ lỗi ghi lại trạng thái, không chặn các dòng khác */ }
@@ -100,6 +165,7 @@ async function runDsmartRetryStoreFanOutQueue() {
 
   if (succeededItems.length) {
     await notifyDsmartPriceRetryBatch({ items: succeededItems }).catch(() => {});
+    await recordDsmartPriceRetrySuccessLog(succeededItems);
   }
 
   if (succeededCount || failedCount || staleCount) {

@@ -171,7 +171,17 @@ async function loadDsmartPriceReportLogs() {
   renderDsmartPriceReportLogs();
 }
 function dsmartPriceReportSourceLabel(sourceAction) {
+  if (sourceAction === 'AUTO_RETRY') return '🔄 Tự Đồng Bộ Bổ Sung';
   return sourceAction === 'REUSE' ? '↩️ Dùng Lại' : '📤 Nộp File';
+}
+// dsmartPriceReportRetryNoteHTML/Text(log) (12/2026, theo yêu cầu người dùng: khi "📡 Hàng Đợi Tự Động
+// Thử Lại" sau này đồng bộ bổ sung thành công cho 1 vài siêu thị bị lỗi mạng lúc trước, phải cập nhật lại
+// ở Báo Cáo — xem recordDsmartPriceRetrySuccessLog() ở jobs/dsmartRetryStoreFanOutQueue.js) — ghi THÊM 1
+// dòng MỚI (sourceAction=AUTO_RETRY, KHÔNG sửa lại số liệu lượt Ghi cũ — lịch sử là nhật ký) nêu rõ đúng
+// Mã Khách B2B/Mã Sản Phẩm/siêu thị nào đã tự đồng bộ bổ sung được, ở cột "Ghi Chú" của chính dòng mới đó.
+function dsmartPriceReportRetryNoteText(log) {
+  if (log.sourceAction !== 'AUTO_RETRY' || !Array.isArray(log.retryItems) || !log.retryItems.length) return '';
+  return log.retryItems.map((it) => `${it.custId || ''}/${it.skuId || ''} → ${it.storeCode || ''}`).join(', ');
 }
 // dsmartPriceReportStoreCellHTML(log) (12/2026, xem chú thích renderDsmartPriceReportStatCards() — cột
 // "Siêu Thị" hiện ĐÚNG số siêu thị đã ghi nhận đủ / tổng số siêu thị đã nhắm tới trong lượt Ghi này, VD
@@ -207,7 +217,7 @@ function renderDsmartPriceReportLogs() {
       <td class="p-1.5 text-right text-emerald-700 font-bold">${log.successCount}</td>
       <td class="p-1.5 text-right ${log.failCount ? 'text-red-600 font-bold' : 'text-gray-400'}">${log.failCount}</td>
       <td class="p-1.5 text-right">${dsmartPriceReportStoreCellHTML(log)}</td>
-      <td class="p-1.5 text-gray-500">${log.interrupted ? '⚠️ Dừng giữa chừng (lỗi ở 1 lượt sau)' : ''}${log.overwriteCount ? ` · ${log.overwriteCount} ghi đè` : ''}${log.scheduledCount ? ` · ${log.scheduledCount} lên lịch` : ''}</td>
+      <td class="p-1.5 text-gray-500">${log.interrupted ? '⚠️ Dừng giữa chừng (lỗi ở 1 lượt sau)' : ''}${log.overwriteCount ? ` · ${log.overwriteCount} ghi đè` : ''}${log.scheduledCount ? ` · ${log.scheduledCount} lên lịch` : ''}${dsmartPriceReportRetryNoteText(log) ? ' · ' + escapeHtml(dsmartPriceReportRetryNoteText(log)) : ''}</td>
       <td class="p-1.5">${dsmartPriceReportFailedRowsCellHTML(log)}</td>
     </tr>`).join('') || `<tr><td colspan="9" class="p-3 text-center text-gray-400 italic">Không có lượt "Ghi" nào trong kỳ đang xem</td></tr>`;
 }
@@ -248,7 +258,7 @@ function exportDsmartPriceReportLogsExcel() {
     source: dsmartPriceReportSourceLabel(log.sourceAction) + (log.sourceFileName ? ` — ${log.sourceFileName}` : ''),
     totalRows: log.totalRows, successCount: log.successCount, failCount: log.failCount,
     storeResult: log.storeTotalCount ? `${log.storeDoneCount || 0}/${log.storeTotalCount}` : '',
-    note: [log.interrupted ? 'Dừng giữa chừng' : '', log.overwriteCount ? `${log.overwriteCount} ghi đè` : '', log.scheduledCount ? `${log.scheduledCount} lên lịch` : ''].filter(Boolean).join(', ')
+    note: [log.interrupted ? 'Dừng giữa chừng' : '', log.overwriteCount ? `${log.overwriteCount} ghi đè` : '', log.scheduledCount ? `${log.scheduledCount} lên lịch` : '', dsmartPriceReportRetryNoteText(log)].filter(Boolean).join(', ')
   }));
   downloadXlsxFromServer('dsmart_price_apply_report.xlsx', 'Báo Cáo Cài Đặt Giá', [
     { key: 'at', header: 'Thời Gian', width: 20 }, { key: 'actor', header: 'Người Thực Hiện', width: 18 }, { key: 'source', header: 'Nguồn', width: 24 },

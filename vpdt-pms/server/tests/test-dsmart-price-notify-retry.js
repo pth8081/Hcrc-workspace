@@ -222,10 +222,30 @@ stubModule('lib/systemLogStore', { insertSystemLog: async (entry) => { SYSTEM_LO
 // tâm test ở file này (logic mirror thật đã test riêng ở test-dsmart-wholesale-price.js). =====
 let ENTRIES = [];
 let forceEntriesReadError = false;
+// APPLY_LOGS (12/2026, "Báo Cáo"/"Lịch Sử Thao Tác" phải hiện đợt tự đồng bộ bổ sung — xem
+// recordDsmartPriceRetrySuccessLog(), jobs/dsmartRetryStoreFanOutQueue.js) — mirror ĐƠN GIẢN
+// dbo.DsmartPriceApplyLogs bằng mảng trong bộ nhớ, cùng khuôn ENTRIES ở trên.
+let APPLY_LOGS = [];
 stubModule('lib/recordStore', {
   getAllForCollection: async (c) => {
     if (forceEntriesReadError) throw new Error('Mô phỏng lỗi đọc mirror (giả lập)');
     return c === 'dsmartWholesalePriceEntries' ? ENTRIES.slice() : [];
+  },
+  // withLockedRecordForCollection()/createForCollection() (12/2026) — bản giả lập ĐƠN GIẢN (không cần
+  // mô phỏng khoá thật — chỉ 1 "tiến trình" duy nhất trong test này) — ĐỦ để test đúng logic
+  // markEntryStoreFixedByRetry()/recordDsmartPriceRetrySuccessLog() gọi đúng hàm, đúng dữ liệu.
+  withLockedRecordForCollection: async (c, id, mutatorFn) => {
+    if (c !== 'dsmartWholesalePriceEntries') return null;
+    const idx = ENTRIES.findIndex((e) => e.id === id);
+    if (idx === -1) throw new Error('Không tìm thấy hồ sơ (giả lập)');
+    ENTRIES[idx] = await mutatorFn(ENTRIES[idx]);
+    return ENTRIES[idx];
+  },
+  createForCollection: async (c, builderFn) => {
+    if (c !== 'dsmartPriceApplyLogs') return null;
+    const rec = await builderFn(APPLY_LOGS);
+    APPLY_LOGS.unshift(rec);
+    return rec;
   }
 });
 
@@ -328,8 +348,17 @@ async function main() {
     SENT_MAILS = []; SYSTEM_LOGS = [];
     // Mirror ENTRIES (12/2026, kiểm tra lại đủ điều kiện trước khi thử) — CJOB1/CJOB3 phải còn ACTIVE để
     // job chịu thử (xem revalidateQueueItem()); CJOB2 (DELETE) không cần entry nào trong mirror.
+    // history/storeResults của CJOB1 (12/2026, "Báo Cáo"/"2. Quản Lý Giá Đã Hết Hạn" phải cập nhật lại
+    // SAU KHI retry thành công — xem markEntryStoreFixedByRetry()) — ST01 (store1.id) BAN ĐẦU ghi lỗi
+    // (đúng ảnh chụp thật lúc lỗi mạng), 1 siêu thị KHÁC (ST99, KHÔNG liên quan tới lượt retry này) vẫn
+    // ok=true từ đầu — assertion bên dưới phải xác nhận CHỈ ST01 được cập nhật, ST99 giữ nguyên.
+    APPLY_LOGS = [];
     ENTRIES = [
-      { id: 1, custId: 'CJOB1', skuId: 'SKU01', price: 100, frDate: '2026-01-01', toDate: '2026-12-31', status: 'ACTIVE' },
+      { id: 1, custId: 'CJOB1', skuId: 'SKU01', price: 100, frDate: '2026-01-01', toDate: '2026-12-31', status: 'ACTIVE',
+        history: [{ action: 'INSERT', at: '2026-01-01T00:00:00.000Z', storeResults: [
+          { storeId: store1.id, storeCode: 'ST01', storeName: 'Siêu Thị 1', ok: false, error: 'Mất mạng (giả lập lần đầu)' },
+          { storeId: 99, storeCode: 'ST99', storeName: 'Siêu Thị 99', ok: true }
+        ] }] },
       { id: 3, custId: 'CJOB3', skuId: 'SKU01', price: 1, frDate: '2026-01-01', toDate: '2026-12-31', status: 'ACTIVE' }
     ];
 
@@ -362,8 +391,35 @@ async function main() {
     check('job: đã gửi email thông báo đồng bộ bổ sung thành công (CJOB1), kèm file Excel liệt kê đúng siêu thị/mã', SENT_MAILS.length === 1 && /CJOB1/.test(attText4) && /ST01/.test(attText4), { text: SENT_MAILS[0]?.text, attText4 });
     check('job: ghi System Log đúng nội dung thành công/lỗi/bỏ qua', SYSTEM_LOGS.some(l => l.actionType === 'RETRY_DSMART_STORE_FANOUT' && /1 thành công/.test(l.description) && /1 vẫn lỗi/.test(l.description) && /1 bỏ qua/.test(l.description)), SYSTEM_LOGS);
 
+    // 12/2026: retry thành công (CJOB1/ST01) phải tự cập nhật lại entry.history.storeResults (để "2. Quản
+    // Lý Giá Đã Hết Hạn" không còn hiện ST01 là lỗi nữa) — xem markEntryStoreFixedByRetry().
+    const entry1After = ENTRIES.find(e => e.id === 1);
+    const lastHistory1 = entry1After?.history?.[entry1After.history.length - 1];
+    const st01Result = lastHistory1?.storeResults?.find(sr => sr.storeId === store1.id);
+    const st99Result = lastHistory1?.storeResults?.find(sr => sr.storeId === 99);
+    check('job: retry thành công -> entry.history.storeResults của ST01 (CJOB1) chuyển sang ok=true, có dấu thời gian fixedByAutoRetryAt', st01Result?.ok === true && typeof st01Result?.fixedByAutoRetryAt === 'string', lastHistory1);
+    check('job: retry thành công -> storeResults của ST99 (KHÔNG liên quan tới lượt retry) giữ NGUYÊN, không bị đụng vào', st99Result?.ok === true && !st99Result?.fixedByAutoRetryAt, lastHistory1);
+
+    // 12/2026: phải ghi 1 dòng MỚI vào Báo Cáo (dsmartPriceApplyLogs, sourceAction='AUTO_RETRY') — KHÔNG
+    // sửa lại số liệu lịch sử cũ (lịch sử là nhật ký, không sửa lại) — xem recordDsmartPriceRetrySuccessLog().
+    check('job: retry thành công -> ghi ĐÚNG 1 dòng MỚI vào Báo Cáo (sourceAction=AUTO_RETRY), KHÔNG sửa lại số liệu cũ', APPLY_LOGS.length === 1 && APPLY_LOGS[0].sourceAction === 'AUTO_RETRY' && APPLY_LOGS[0].totalRows === 1 && APPLY_LOGS[0].successCount === 1 && APPLY_LOGS[0].storeTotalCount === 1 && APPLY_LOGS[0].storeDoneCount === 1, APPLY_LOGS);
+    check('job: dòng Báo Cáo mới nêu đúng Mã Khách B2B/Mã Sản Phẩm/siêu thị đã tự đồng bộ bổ sung', Array.isArray(APPLY_LOGS[0]?.retryItems) && APPLY_LOGS[0].retryItems.length === 1 && APPLY_LOGS[0].retryItems[0].custId === 'CJOB1' && APPLY_LOGS[0].retryItems[0].skuId === 'SKU01' && APPLY_LOGS[0].retryItems[0].storeCode === 'ST01', APPLY_LOGS[0]?.retryItems);
+
     await retryQueueStore.removeById(afterItems[0].id); // dọn sạch cho khối test sau
     ENTRIES = [];
+    APPLY_LOGS = [];
+  }
+
+  // ===================== 4a. Không có dòng nào thành công (chỉ lỗi/bỏ qua) -> KHÔNG ghi gì vào Báo Cáo =====================
+  {
+    const { runDsmartRetryStoreFanOutQueue } = freshRequire('jobs/dsmartRetryStoreFanOutQueue');
+    getOrCreateDb(dbKey({ server: 'app-db-host', port: 1433, database: 'VPDT_DMS_TEST', user: 'app_user' })).appData.set('emailConfig', JSON.stringify({ enabled: true, dsmartPriceNotifyEmails: ['it@hcrc.vn'] }));
+    SENT_MAILS = []; SYSTEM_LOGS = []; APPLY_LOGS = [];
+    ENTRIES = [];
+    // Chỉ 1 dòng, trỏ tới siêu thị đã bị xoá -> job sẽ "bỏ qua" (skipped), không có dòng nào "thành công".
+    await retryQueueStore.enqueue({ storeId: 888888, storeCode: 'STGHOST2', storeName: 'Siêu Thị Ma 2', action: 'APPLY', custId: 'CJOB4', skuId: 'SKU01', entryId: 4, payload: { custId: 'CJOB4', skuId: 'SKU01', price: 1, frDate: '2026-01-01', toDate: '2026-12-31' }, error: 'x' });
+    await runDsmartRetryStoreFanOutQueue();
+    check('job: KHÔNG có dòng nào thành công (chỉ bỏ qua) -> KHÔNG gửi email, KHÔNG ghi gì vào Báo Cáo', SENT_MAILS.length === 0 && APPLY_LOGS.length === 0, { SENT_MAILS, APPLY_LOGS });
   }
 
   // ===================== 4b. Kiểm tra lại đủ điều kiện TRƯỚC khi thử lại (12/2026, người dùng: "Bạn cần
