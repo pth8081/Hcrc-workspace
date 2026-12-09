@@ -13471,3 +13471,47 @@ agent review độc lập xác nhận an toàn để merge sau khi 2 chỗ sót 
 
 **Thao tác deploy**: chỉ cần copy code + `pm2 restart`, không đổi
 `schema.sql`/`.env`/`dependencies`.
+
+## 6b0. "💰 Cài Đặt Giá Bán Buôn": thêm nút "🔄 Làm Mới" cho 4 khối còn
+thiếu (12/2026)
+
+Theo yêu cầu người dùng (ảnh chụp màn hình — "trang này cho thêm nút làm
+mới như các trang khác"): 4 khối "2b. Giá Đã Lên Lịch"/"2. Quản Lý Giá
+Đã Hết Hạn"/"3. Lịch Sử Thao Tác"/"📊 Báo Cáo Cài Đặt Giá" là những khối
+HIẾM HOI trong hệ thống chưa có nút "🔄 Làm Mới" + nhãn "Cập nhật lúc..."
+(mọi tab khác đã có — "Phê Duyệt Giá"/"Hỗ Trợ Yêu Cầu"/"📡 Hàng Đợi Tự
+Động Thử Lại" ở ngay cùng module này đã có sẵn).
+
+Người dùng cũng hỏi thêm: "hệ thống sao không tự động refresh trên các
+trang để nhận ra sự thay đổi" — trả lời rõ: đây là **chủ đích thiết kế
+xuyên suốt toàn hệ thống**, không riêng màn này — KHÔNG module nào tự
+động polling định kỳ (xem chú thích `refreshModuleScreen()`/
+`moduleRefreshLastUpdatedLabel()`, core.js) — mọi nơi đều dùng nút "Làm
+Mới" tay + nhãn "Cập nhật lúc..." để minh bạch thời điểm dữ liệu đang
+xem, KHÔNG tự âm thầm gọi lại API định kỳ. Đặc biệt với module DSmart
+Giá, việc KHÔNG tự polling càng quan trọng hơn — khu vực này từng gây 2
+sự cố production thật do tải quá mức lên pool SQL Server (xem mục "6am"/
+"6ap") — dù route `/entries`/`/history` chỉ đọc mirror nội bộ (không
+đụng DSmart16/siêu thị), giữ đúng quy ước "không tự poll" để nhất quán,
+không tạo tiền lệ khác biệt.
+
+**Giải pháp**: thêm 4 nút "🔄 Làm Mới" (2 nút cho "2b"/"2" DÙNG CHUNG 1
+hàm `refreshDsmartPriceEntries()` vì cùng đọc 1 lượt `GET /entries`; 1
+nút riêng cho "3" gọi `refreshDsmartPriceHistory()`; 1 nút riêng cho Báo
+Cáo gọi `refreshDsmartPriceReport()`, giữ nguyên kỳ đang xem thay vì reset
+về "7 Ngày Qua") — mỗi nút tự khoá + đổi chữ "⏳ Đang tải..." lúc đang gọi,
+kèm nhãn "Cập nhật lúc HH:MM:SS" cập nhật ngay sau mỗi lượt render thành
+công (hàm dùng chung mới `dsmartPriceSetLastUpdated()`,
+`module-itsupport-dsmartprice.js`).
+
+**Test**: mở rộng `tests/test-dsmart-price-ui.js` (98→102 kịch bản) — 4
+kịch bản mới xác nhận bấm từng nút hiện đúng nhãn "Cập nhật lúc HH:MM:SS"
++ tự mở khoá nút lại sau khi xong. Tự xác nhận bắt được regression thật
+(tạm tắt 1 dòng gọi `dsmartPriceSetLastUpdated()`, đúng 1 kịch bản FAIL
+như kỳ vọng; khôi phục lại 102/102 pass). Hồi quy đầy đủ
+`test-dsmart-wholesale-price.js` (133/133), `test-dsmart-store-fanout.js`
+(44/44), `test-dsmart-apply-queue.js` (14/14), `test-dsmart-price-notify-
+retry.js` (44/44) — không lỗi. CSP sweep sạch.
+
+**Thao tác deploy**: chỉ cần copy code + `pm2 restart`, không đổi
+`schema.sql`/`.env`/`dependencies`.

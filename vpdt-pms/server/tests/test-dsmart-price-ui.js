@@ -842,6 +842,24 @@ async function main() {
   check('Xuất Excel "3. Lịch Sử Thao Tác" -> gọi đúng route xuất Excel dùng chung với sheetName đúng',
     exportBody && exportBody.sheetName === 'Lịch Sử Thao Tác' && exportBody.rows.length > 0, JSON.stringify(exportBody));
 
+  // ===== Nút "🔄 Làm Mới" + nhãn "Cập nhật lúc..." cho 4 khối còn thiếu (12/2026, theo yêu cầu người
+  // dùng — "trang này cho thêm nút làm mới như các trang khác") — xác nhận bấm KHÔNG lỗi, nút tự khoá lúc
+  // đang tải rồi mở lại, VÀ nhãn "Cập nhật lúc" thực sự xuất hiện (chứng tỏ có gọi lại API thật). =====
+  for (const [btnId, labelId] of [
+    ['btnDsmartPriceEntriesRefresh', 'dsmartPriceEntriesLastUpdated'],
+    ['btnDsmartPriceScheduledRefresh', 'dsmartPriceScheduledLastUpdated'],
+    ['btnDsmartPriceHistoryRefresh', 'dsmartPriceHistoryLastUpdated'],
+    ['btnDsmartPriceReportRefresh', 'dsmartPriceReportLastUpdated']
+  ]) {
+    await page.evaluate((id) => { document.getElementById(id).innerText = ''; }, labelId); // xoá nhãn cũ (nếu có từ lượt render đầu) để chắc chắn PHẢI có lượt fetch mới mới hiện lại
+    await page.click(`#${btnId}`);
+    await page.waitForTimeout(150);
+    const labelText = await page.textContent(`#${labelId}`);
+    const btnDisabledDuring = await page.evaluate((id) => document.getElementById(id).disabled, btnId); // đã enable lại sau khi xong (await đã hoàn tất ở trên)
+    check(`Nút "#${btnId}": bấm xong hiện đúng nhãn "Cập nhật lúc..." + tự mở khoá nút lại`,
+      /^Cập nhật lúc \d{2}:\d{2}:\d{2}$/.test(labelText) && btnDisabledDuring === false, { labelText, btnDisabledDuring });
+  }
+
   check('Không có lỗi JS (pageerror) nào trong suốt quá trình thao tác THẬT', pageErrors.length === 0, pageErrors.join('\n'));
 
   console.log(`\n${pass} passed, ${fail} failed`);
