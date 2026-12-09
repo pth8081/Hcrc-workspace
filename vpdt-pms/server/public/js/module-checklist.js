@@ -690,7 +690,7 @@ function renderChecklistSubmissionDetailQaBody(sub, template) {
       <div class="font-semibold text-gray-800 text-sm">${escapeHtml(q.text)} ${q.isRequired ? '<span class="text-red-500">*</span>' : ''}</div>
       <div class="text-xs text-gray-700">${selectedTexts.length ? '✅ ' + selectedTexts.join(', ') : '<span class="text-gray-400 italic">Chưa trả lời</span>'}</div>
       ${ans.note ? `<div class="text-[11px] text-gray-600 bg-gray-50 rounded p-1.5">💬 Kiến nghị: ${escapeHtml(ans.note)}</div>` : ''}
-      ${ans.deadline ? `<div class="text-[11px] text-gray-600">⏰ Thời hạn xử lý: ${escapeHtml(ans.deadline)}</div>` : ''}
+      ${ans.deadline ? `<div class="text-[11px] text-gray-600">⏰ Thời hạn xử lý: ${escapeHtml(formatDateVN(ans.deadline))}</div>` : ''}
       <div class="flex flex-wrap gap-2">${renderChecklistAttachmentThumbnails(ans.attachments)}</div>
     </div>`;
   }).join('');
@@ -711,7 +711,7 @@ function renderChecklistSubmissionDetailDeductionBody(sub, template) {
               <div class="text-xs ${d && d.deductedPoints > 0 ? 'text-red-600 font-bold' : 'text-gray-400 italic'}">${d && d.deductedPoints > 0 ? `Trừ ${d.deductedPoints} điểm` : 'Không trừ điểm'}</div>
               ${d?.description ? `<div class="text-[11px] text-gray-600">📝 ${escapeHtml(d.description)}</div>` : ''}
               ${d?.note ? `<div class="text-[11px] text-gray-600 bg-gray-50 rounded p-1.5">💬 Kiến nghị: ${escapeHtml(d.note)}</div>` : ''}
-              ${d?.deadline ? `<div class="text-[11px] text-gray-600">⏰ Thời hạn xử lý: ${escapeHtml(d.deadline)}</div>` : ''}
+              ${d?.deadline ? `<div class="text-[11px] text-gray-600">⏰ Thời hạn xử lý: ${escapeHtml(formatDateVN(d.deadline))}</div>` : ''}
               <div class="flex flex-wrap gap-2">${renderChecklistAttachmentThumbnails(d?.attachments)}</div>
             </div>`;
           }).join('')}

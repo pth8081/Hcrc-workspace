@@ -507,7 +507,7 @@ function renderProgressSubtasksList(t) {
         <div class="flex items-center gap-1.5 text-xs bg-gray-50 border rounded px-2 py-1">
           <input type="checkbox" ${s.done ? 'checked' : ''} data-op-change="toggleSubtaskAction" data-arg0="${s.id}">
           <span class="flex-1 ${s.done ? 'line-through text-gray-400' : ''}">${escapeHtml(s.title)}</span>
-          <span class="text-gray-400">Hạn: ${escapeHtml(s.dueDate)}</span>
+          <span class="text-gray-400">Hạn: ${escapeHtml(formatDateVN(s.dueDate))}</span>
           <button type="button" data-op="openEditSubtask" data-arg0="${s.id}" class="text-blue-600 hover:text-blue-800 font-bold" title="Sửa">✏️</button>
           <button type="button" data-op="deleteSubtaskAction" data-arg0="${s.id}" class="text-red-500 hover:text-red-700 font-bold" title="Xoá">✕</button>
         </div>
@@ -681,8 +681,8 @@ function openExtensionApproveModal(taskId) {
   document.getElementById('extApproveInfo').innerHTML = `
     <p><b>Công việc:</b> ${escapeHtml(t.title)}</p>
     <p><b>Người xin gia hạn:</b> ${escapeHtml(p.requestedByName)} (lúc ${escapeHtml(p.requestedAt)})</p>
-    <p><b>Hạn hiện tại:</b> ${escapeHtml(t.deadline || 'Chưa đặt')}</p>
-    <p><b>Hạn mới đề nghị:</b> <span class="font-bold text-orange-700">${escapeHtml(p.newDeadline)}</span></p>
+    <p><b>Hạn hiện tại:</b> ${escapeHtml(formatDateVN(t.deadline || 'Chưa đặt'))}</p>
+    <p><b>Hạn mới đề nghị:</b> <span class="font-bold text-orange-700">${escapeHtml(formatDateVN(p.newDeadline))}</span></p>
     <p><b>Lý do:</b></p>
     <div class="bg-gray-50 p-2 rounded border italic">${escapeHtml(p.reason)}</div>
     <p class="text-[11px] text-amber-700">⚠️ Nếu đồng ý, số lần gia hạn và số lần trễ hạn của công việc này sẽ tăng thêm 1.</p>
@@ -986,16 +986,16 @@ function openTaskDetailModal(taskId) {
       </div>
       <div><b>Thời điểm bắt đầu (Nhận việc):</b> ${escapeHtml(t.startedAt || 'Chưa nhận việc')}</div>
       <div><b>Trạng thái:</b> ${TASK_STATUS_LABELS[t.status] || t.status}</div>
-      <div><b>Hạn hoàn thành hiện tại:</b> ${escapeHtml(t.deadline || 'Chưa đặt')}</div>
+      <div><b>Hạn hoàn thành hiện tại:</b> ${escapeHtml(formatDateVN(t.deadline || 'Chưa đặt'))}</div>
       <div><b>Số lần gia hạn:</b> <span class="font-bold text-orange-700">${t.extensionCount || 0}</span></div>
       <div><b>Số lần trễ hạn:</b> <span class="font-bold text-red-700">${t.lateCount || 0}</span></div>
     </div>
     ${collabRows.length ? `<div><b>Người phối hợp:</b><ul class="list-disc list-inside mt-1 space-y-0.5">${collabRows.join('')}</ul></div>` : ''}
-    ${(t.subtasks || []).length ? `<div><b>Công việc nhỏ:</b><ul class="list-disc list-inside mt-1 space-y-0.5">${t.subtasks.map(s => `<li>${s.done ? '<span class="line-through text-gray-400">' + escapeHtml(s.title) + '</span> <span class="text-emerald-700 font-bold">✅</span>' : escapeHtml(s.title)} — Hạn: ${escapeHtml(s.dueDate)}</li>`).join('')}</ul></div>` : ''}
+    ${(t.subtasks || []).length ? `<div><b>Công việc nhỏ:</b><ul class="list-disc list-inside mt-1 space-y-0.5">${t.subtasks.map(s => `<li>${s.done ? '<span class="line-through text-gray-400">' + escapeHtml(s.title) + '</span> <span class="text-emerald-700 font-bold">✅</span>' : escapeHtml(s.title)} — Hạn: ${escapeHtml(formatDateVN(s.dueDate))}</li>`).join('')}</ul></div>` : ''}
     ${t.description ? `<div><b>Mô tả / Nội dung:</b><div class="bg-gray-50 p-2 rounded border mt-1">${escapeHtml(t.description)}</div></div>` : ''}
     ${t.pendingExtension ? `
       <div class="bg-orange-50 border border-orange-200 p-2 rounded">
-        <b class="text-orange-800">⏳ Đang chờ duyệt gia hạn</b> tới <b>${escapeHtml(t.pendingExtension.newDeadline)}</b>
+        <b class="text-orange-800">⏳ Đang chờ duyệt gia hạn</b> tới <b>${escapeHtml(formatDateVN(t.pendingExtension.newDeadline))}</b>
         — Lý do: ${escapeHtml(t.pendingExtension.reason)}
         (xin lúc ${escapeHtml(t.pendingExtension.requestedAt)} bởi ${escapeHtml(t.pendingExtension.requestedByName)})
       </div>
@@ -1135,7 +1135,7 @@ function renderTasks() {
         </td>
         <td class="border p-2 text-xs">Nhận: ${t.assignedToName ? `<b>${escapeHtml(t.assignedToName)}</b>${t.externalAssignee ? ' <span class="text-gray-400">(ngoài hệ thống)</span>' : ''}` : '<span class="text-amber-600 font-bold">Chưa gán</span>'}<br>Giao: ${escapeHtml(t.assignedByName)}${collabNames.length ? `<br>Phối hợp: ${escapeHtml(collabNames.join(', '))}` : ''}</td>
         <td class="border p-2 text-xs">${escapeHtml(sourceLabels[t.sourceType] || t.sourceType || '—')}${t.sourceCode ? `<br><span class="text-gray-400">${escapeHtml(t.sourceCode)}</span>` : ''}</td>
-        <td class="border p-2 text-xs">${escapeHtml(t.deadline || 'Chưa đặt')}${t.pendingExtension ? `<br><span class="text-orange-600 font-bold">⏳ Chờ duyệt gia hạn</span>` : ''}${t.pendingCancellation ? `<br><span class="text-red-600 font-bold">⏳ Chờ duyệt huỷ</span>` : ''}</td>
+        <td class="border p-2 text-xs">${escapeHtml(formatDateVN(t.deadline || 'Chưa đặt'))}${t.pendingExtension ? `<br><span class="text-orange-600 font-bold">⏳ Chờ duyệt gia hạn</span>` : ''}${t.pendingCancellation ? `<br><span class="text-red-600 font-bold">⏳ Chờ duyệt huỷ</span>` : ''}</td>
         <td class="border p-2">${statusBadges[t.status] || t.status}</td>
         <td class="border p-2 text-center text-xs">
           <span class="font-bold text-orange-700">${t.extensionCount || 0}</span> gia hạn<br>
@@ -1237,7 +1237,7 @@ function buildTaskSlipHTML(t) {
           <tr><td class="td-label">Người nhận:</td><td>${escapeHtml(t.assignedToName || 'Chưa gán')}${t.externalAssignee ? ' (ngoài hệ thống)' : ''}</td></tr>
           <tr><td class="td-label">Người phối hợp:</td><td>${collabNames.length ? escapeHtml(collabNames.join(', ')) : 'Không có'}</td></tr>
           <tr><td class="td-label">Thời điểm bắt đầu:</td><td>${escapeHtml(t.startedAt || 'Chưa nhận việc')}</td></tr>
-          <tr><td class="td-label">Hạn hoàn thành:</td><td>${escapeHtml(t.deadline || 'Chưa đặt')}</td></tr>
+          <tr><td class="td-label">Hạn hoàn thành:</td><td>${escapeHtml(formatDateVN(t.deadline || 'Chưa đặt'))}</td></tr>
           <tr><td class="td-label">Trạng thái:</td><td>${escapeHtml(statusLabels[t.status] || t.status)}</td></tr>
           <tr><td class="td-label">Số lần gia hạn:</td><td>${t.extensionCount || 0}</td></tr>
           <tr><td class="td-label">Số lần trễ hạn:</td><td>${t.lateCount || 0}</td></tr>

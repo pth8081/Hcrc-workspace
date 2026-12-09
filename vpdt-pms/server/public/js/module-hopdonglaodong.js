@@ -145,8 +145,8 @@ function renderHrContractTable() {
       <td class="p-2">${escapeHtml(info.dept)}</td>
       <td class="p-2">${escapeHtml(laborContractTypeLabel(c.contractType))}</td>
       <td class="p-2">${escapeHtml(HRC_STATUS_LABELS[c.status] || c.status)}</td>
-      <td class="p-2">${escapeHtml(c.startDate || '')}</td>
-      <td class="p-2 whitespace-nowrap">${escapeHtml(c.endDate || '(Vô thời hạn)')}${hrcExpiryBadgeHtml(c)}</td>
+      <td class="p-2">${escapeHtml(formatDateVN(c.startDate || ''))}</td>
+      <td class="p-2 whitespace-nowrap">${escapeHtml(formatDateVN(c.endDate || '(Vô thời hạn)'))}${hrcExpiryBadgeHtml(c)}</td>
       <td class="p-2">
         <button type="button" data-op="openHrContractDetailModal" data-arg0="${c.id}" class="bg-teal-600 text-white px-2 py-1 rounded text-[11px] hover:bg-teal-700">Chi Tiết</button>
       </td>
@@ -409,7 +409,7 @@ function buildHrContractDetailHTML(c) {
   const amendmentsHTML = sortedAmendments.length
     ? sortedAmendments.map(a => `
         <div class="border rounded p-2 bg-gray-50">
-          <div class="font-semibold">${escapeHtml(a.amendmentType)}${a.applyDate ? ` — áp dụng ${escapeHtml(a.applyDate)}` : ''} — hiệu lực ${escapeHtml(a.effectiveDate)}</div>
+          <div class="font-semibold">${escapeHtml(a.amendmentType)}${a.applyDate ? ` — áp dụng ${escapeHtml(formatDateVN(a.applyDate))}` : ''} — hiệu lực ${escapeHtml(formatDateVN(a.effectiveDate))}</div>
           ${a.oldValue || a.newValue ? `<div class="text-gray-600">${escapeHtml(a.oldValue || '')} → ${escapeHtml(a.newValue || '')}</div>` : ''}
           ${a.note ? `<div class="text-gray-500 italic">${escapeHtml(a.note)}</div>` : ''}
           ${a.fileUrl ? `<div><a href="${attachmentDownloadUrl(a.fileUrl, null, a.fileName, c.code)}" target="_blank" class="text-teal-600 underline">📎 ${escapeHtml(a.fileName || 'Quyết định')}</a></div>` : ''}
@@ -494,11 +494,11 @@ function buildHrContractDetailHTML(c) {
       <div><span class="text-gray-500">Phòng Ban:</span> ${escapeHtml(empInfo.dept || '(chưa rõ)')}</div>
       <div><span class="text-gray-500">Loại HĐ:</span> ${escapeHtml(laborContractTypeLabel(c.contractType))}</div>
       <div><span class="text-gray-500">Trạng thái:</span> ${escapeHtml(HRC_STATUS_LABELS[c.status] || c.status)}</div>
-      <div><span class="text-gray-500">Ngày hiệu lực:</span> ${escapeHtml(c.startDate || '')}</div>
-      <div><span class="text-gray-500">Ngày hết hạn:</span> ${escapeHtml(c.endDate || '(Vô thời hạn)')}${hrcExpiryBadgeHtml(c)}</div>
+      <div><span class="text-gray-500">Ngày hiệu lực:</span> ${escapeHtml(formatDateVN(c.startDate || ''))}</div>
+      <div><span class="text-gray-500">Ngày hết hạn:</span> ${escapeHtml(formatDateVN(c.endDate || '(Vô thời hạn)'))}${hrcExpiryBadgeHtml(c)}</div>
       <div><span class="text-gray-500">Lương cơ bản:</span> ${c.baseSalary != null ? formatMoneyDisplay(c.baseSalary) + 'đ' : '(chưa điền)'}</div>
       <div><span class="text-gray-500">Tệp:</span> ${fileRow}</div>
-      ${c.status === 'TERMINATED' ? `<div class="col-span-2"><span class="text-gray-500">Lý do chấm dứt:</span> ${escapeHtml(c.terminationReason || '')} (${escapeHtml(c.terminationDate || '')})</div>` : ''}
+      ${c.status === 'TERMINATED' ? `<div class="col-span-2"><span class="text-gray-500">Lý do chấm dứt:</span> ${escapeHtml(c.terminationReason || '')} (${escapeHtml(formatDateVN(c.terminationDate || ''))})</div>` : ''}
       ${allowancesSummaryHTML}
       ${incomeSummaryHTML}
     </div>
@@ -1060,8 +1060,8 @@ function renderHrContractBulkActivateBody() {
       <td class="p-1">${escapeHtml(r.fullName)}</td>
       <td class="p-1 font-mono">${escapeHtml(r.code)}</td>
       <td class="p-1">${escapeHtml(laborContractTypeLabel(r.contractType))}</td>
-      <td class="p-1">${escapeHtml(r.startDate || '')}</td>
-      <td class="p-1">${escapeHtml(r.endDate || '(Vô thời hạn)')}</td>
+      <td class="p-1">${escapeHtml(formatDateVN(r.startDate || ''))}</td>
+      <td class="p-1">${escapeHtml(formatDateVN(r.endDate || '(Vô thời hạn)'))}</td>
       <td class="p-1">${noteCell}</td>
     </tr>`;
   }).join('');

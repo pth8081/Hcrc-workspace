@@ -421,7 +421,7 @@ function renderPrTaskCompilation() {
       bodyHTML = `
         <table class="w-full text-[11px] border-collapse">
           <thead><tr class="bg-gray-100 text-left"><th class="border p-1">Nội dung</th><th class="border p-1">Tiến độ</th><th class="border p-1">Deadline</th><th class="border p-1">Hỗ trợ</th></tr></thead>
-          <tbody>${(s.items || []).map(it => `<tr><td class="border p-1">${escapeHtml(it.content || '')}</td><td class="border p-1">${escapeHtml(it.progress || '')}</td><td class="border p-1">${escapeHtml(it.deadline || '')}</td><td class="border p-1">${escapeHtml(it.support || '')}</td></tr>`).join('')}</tbody>
+          <tbody>${(s.items || []).map(it => `<tr><td class="border p-1">${escapeHtml(it.content || '')}</td><td class="border p-1">${escapeHtml(it.progress || '')}</td><td class="border p-1">${escapeHtml(formatDateVN(it.deadline || ''))}</td><td class="border p-1">${escapeHtml(it.support || '')}</td></tr>`).join('')}</tbody>
         </table>
         ${s.sourceCreatorName ? `<div class="text-[11px] text-gray-500 mt-1">${escapeHtml(s.sourceCreatorName)} — ${escapeHtml(s.sourceDept || '')}</div>` : ''}
       `;

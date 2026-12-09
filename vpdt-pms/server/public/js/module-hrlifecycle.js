@@ -654,7 +654,7 @@ function exportHrProcessExcel() {
     fullName: p.fullName || '', dept: p.employeeDept || '', jobTitle: p.employeeJobTitle || '',
     posType: p.employeePosType || '', email: p.email || '', phone: p.phone || '',
     stage: HR_STAGE_LABELS[p.stage] || p.stage || '', progress: hrProcessProgressLabel(p),
-    startDate: p.startDate || '', targetEndDate: p.targetEndDate || '', actualEndDate: p.actualEndDate || '',
+    startDate: formatDateVN(p.startDate || ''), targetEndDate: formatDateVN(p.targetEndDate || ''), actualEndDate: formatDateVN(p.actualEndDate || ''),
     status: statusLabel(p.status), directManager: p.directManagerName || p.directManagerUsername || '',
     note: p.note || p.reason || p.resignationReason || ''
   }));
@@ -740,7 +740,7 @@ function renderHrpOnbCreateImportPreviewBody() {
       <td class="p-1">${escapeHtml(it.fullName || '')}</td>
       <td class="p-1 font-mono">${escapeHtml(it.employeeCode || '(tự sinh)')}</td>
       <td class="p-1">${it.valid ? escapeHtml(it.fields.employeePosType === 'STORE' ? 'Siêu Thị' : 'Khối VP/HO') : '-'}</td>
-      <td class="p-1">${it.valid ? escapeHtml(it.fields.startDate || '') : '-'}</td>
+      <td class="p-1">${it.valid ? escapeHtml(formatDateVN(it.fields.startDate || '')) : '-'}</td>
       <td class="p-1">${statusCell}</td>
     </tr>`;
   }).join('');
@@ -815,7 +815,7 @@ function renderHrProcessList() {
               <td class="p-2">${p.processType === 'ONBOARDING' ? '🆕 Onboarding' : '🚪 Offboarding'}</td>
               <td class="p-2">${escapeHtml(HR_STAGE_LABELS[p.stage] || p.stage)}</td>
               <td class="p-2 font-mono">${hrProcessProgressLabel(p)}</td>
-              <td class="p-2">${escapeHtml(p.targetEndDate || '')}</td>
+              <td class="p-2">${escapeHtml(formatDateVN(p.targetEndDate || ''))}</td>
               <td class="p-2">${HR_PROCESS_STATUS_BADGES[p.status] || escapeHtml(p.status)}</td>
               <td class="p-2"><button type="button" data-op="openHrProcessDetail" data-arg0="${p.id}" class="text-teal-700 font-bold hover:underline">Xem</button></td>
             </tr>`;
@@ -925,7 +925,7 @@ function renderHrProcessDetailBody(item) {
         <td class="p-2">${escapeHtml(HR_STAGE_LABELS[t.stage] || t.stage)}</td>
         <td class="p-2">${HR_DEPT_LABELS[t.department] || t.department}${t.assignedToName ? ` — <b>${escapeHtml(t.assignedToName)}</b>` : ''}${reassignSelect}</td>
         <td class="p-2">${escapeHtml(t.taskName)}${t.isRequired ? ' <span class="text-red-500">*</span>' : ''}</td>
-        <td class="p-2 ${overdue ? 'text-red-700 font-bold' : ''}">${escapeHtml(t.dueDate || '')}</td>
+        <td class="p-2 ${overdue ? 'text-red-700 font-bold' : ''}">${escapeHtml(formatDateVN(t.dueDate || ''))}</td>
         <td class="p-2">${HR_TASK_STATUS_BADGES[overdue ? 'OVERDUE' : t.status] || escapeHtml(t.status)}</td>
         <td class="p-2">${actions}</td>
       </tr>
@@ -1415,7 +1415,7 @@ function renderHrMyTasksList() {
       <div class="bg-white rounded border p-3 ${overdue ? 'border-red-300' : ''}">
         <div class="flex flex-wrap items-center gap-2 text-[11px] text-gray-500">
           ${p.processType === 'ONBOARDING' ? '🆕 Onboarding' : '🚪 Offboarding'} — <span class="font-semibold text-gray-700">${escapeHtml(employeeLabel)}</span>
-          <span class="${overdue ? 'text-red-700 font-bold' : ''}">Hạn: ${escapeHtml(t.dueDate || '')}</span>
+          <span class="${overdue ? 'text-red-700 font-bold' : ''}">Hạn: ${escapeHtml(formatDateVN(t.dueDate || ''))}</span>
         </div>
         <div class="text-sm mt-1">${escapeHtml(t.taskName)}</div>
         <div class="mt-2 flex gap-2">

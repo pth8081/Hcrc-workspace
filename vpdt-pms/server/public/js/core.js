@@ -1994,6 +1994,20 @@ function escapeHtml(str) {
   return String(str).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#039;");
 }
 
+// formatDateVN(value) (12/2026, theo yêu cầu người dùng — rà soát 2 màn "Danh Sách Quy Trình" Onboarding/
+// Offboarding hiện ngày dạng ISO "yyyy-mm-dd" thô thay vì dd/mm/yyyy quen thuộc như các module khác) —
+// ĐẶT Ở CORE.JS (không phải trong 1 file module riêng) vì core.js LUÔN được tải, trong khi các file
+// module-*.js khác được tải LƯỜI theo tab (xem loadModuleGroup()) — 1 hàm cùng tên đã có sẵn, cục bộ,
+// trong module-baocaodinhky-nhap.js (tự khai báo lại khi module đó được tải, logic giống hệt nên không
+// xung đột hành vi, không cần sửa). CHỈ quy đổi khi value khớp ĐÚNG mẫu ISO "yyyy-mm-dd" (từ
+// <input type="date">) — chuỗi khác (dữ liệu cũ gõ tay, rỗng, hoặc đã có định dạng khác) trả nguyên
+// văn, không đoán/parse mù để tránh hiện sai ngày.
+function formatDateVN(value) {
+  const str = String(value || '').trim();
+  const m = str.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : str;
+}
+
 // ==========================================
 // Ô NHẬP TIỀN — tự chèn dấu phân cách hàng nghìn ngay khi gõ (class "money-input"), khớp đúng cách
 // hiển thị tiền dùng chung toàn hệ thống (toLocaleString('vi-VN') — VD "100.000.000 VNĐ"), để ô nhập

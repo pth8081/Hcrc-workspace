@@ -156,7 +156,7 @@ async function loadOrgChartCurrentVersion(id) {
   document.getElementById('btnOrgChartRecomputeManagerUsernames').classList.toggle('hidden', !(_ocCurrentVersion.status === 'APPLIED' && canManageTree));
   const metaEl = document.getElementById('orgChartVersionMeta');
   const parts = [];
-  if (_ocCurrentVersion.effectiveDate) parts.push(`Áp dụng từ: ${escapeHtml(_ocCurrentVersion.effectiveDate)}`);
+  if (_ocCurrentVersion.effectiveDate) parts.push(`Áp dụng từ: ${escapeHtml(formatDateVN(_ocCurrentVersion.effectiveDate))}`);
   if (_ocCurrentVersion.createdBy) parts.push(`Tạo bởi: ${escapeHtml(_ocCurrentVersion.createdBy)}`);
   metaEl.innerText = parts.join(' — ');
   const badge = document.getElementById('orgChartVersionStatusBadge');

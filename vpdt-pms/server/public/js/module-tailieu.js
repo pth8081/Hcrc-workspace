@@ -1063,7 +1063,7 @@ function buildLicenseRowHTML(item, { versionCount = 0, isExpanded = false, isChi
       </td>
       <td class="border p-2 text-gray-700">${escapeHtml(item.licenseType)}</td>
       <td class="border p-2 text-gray-700">${escapeHtml(item.licenseNumber)}</td>
-      <td class="border p-2 text-xs text-gray-600">${escapeHtml(item.issueDate)} → ${escapeHtml(item.expiryDate)}</td>
+      <td class="border p-2 text-xs text-gray-600">${escapeHtml(formatDateVN(item.issueDate))} → ${escapeHtml(formatDateVN(item.expiryDate))}</td>
       <td class="border p-2 text-center">${approvalBadge}</td>
       <td class="border p-2 text-center">${lifecycleBadge}</td>
       <td class="border p-2 text-center whitespace-nowrap text-gray-500">${item.createdAt ? escapeHtml(item.createdAt) : (item.id ? escapeHtml(new Date(item.id).toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })) : '')}</td>
@@ -1327,7 +1327,7 @@ function viewLicenseDetails(anyId) {
           <div class="text-[10px] text-gray-400">${escapeHtml(v.createdAt || '')}</div>
         </td>
         <td class="border p-2">${approverHTML}</td>
-        <td class="border p-2 text-gray-700">Số: ${escapeHtml(v.licenseNumber)}<br>${escapeHtml(v.issueDate)} → ${escapeHtml(v.expiryDate)}</td>
+        <td class="border p-2 text-gray-700">Số: ${escapeHtml(v.licenseNumber)}<br>${escapeHtml(formatDateVN(v.issueDate))} → ${escapeHtml(formatDateVN(v.expiryDate))}</td>
         <td class="border p-2 text-center whitespace-nowrap">
           <button type="button" data-op="viewLicenseFile" data-arg0="${v.id}" class="px-2 py-1 bg-blue-600 text-white rounded text-[11px] font-bold hover:bg-blue-700">👁️ Xem</button>
           ${canDL ? `<button type="button" data-op="downloadLicenseFile" data-arg0="${v.id}" class="px-2 py-1 bg-slate-600 text-white rounded text-[11px] font-bold hover:bg-slate-700 ml-1">⬇️ Tải</button>` : ''}
