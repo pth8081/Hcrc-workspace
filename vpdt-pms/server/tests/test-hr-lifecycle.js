@@ -789,10 +789,36 @@ async function main() {
       await page.waitForFunction(() => window.__alerts.length > 0, null, { timeout: 5000 });
       const alerts = await page.evaluate(() => window.__alerts.slice(-1));
       assertIncludes(alerts[0], '⛔', 'phải báo LỖI rõ ràng, KHÔNG phải "✅ Đã đồng bộ" như hành vi lỗi cũ');
-      assertIncludes(alerts[0], 'TRÙNG', 'thông báo phải nêu rõ đang trùng Mã Nhân Viên');
+      assertIncludes(alerts[0], 'KHÔNG KHỚP', 'thông báo phải nêu rõ Chức Vụ đã gán không khớp quy trình này');
       const profile = state.employeeProfiles.find(p => p.employeeCode === 'NV9000');
       assertEqual(profile.processId, PROC_A_ID, 'hồ sơ Nháp KHÔNG được đổi processId sang quy trình Phương');
       assertEqual(profile.dept, 'Siêu thị Minh Khai', 'Phòng Ban KHÔNG được đổi — vẫn giữ đúng của Hiếu, không "cướp" sang hiện sai cho Phương');
+    });
+
+    // LỚP CHẮN MỚI, LẦN 2 (12/2026, báo cáo thật người dùng NGAY SAU đợt vá đầu — tự đổi qua đổi lại Mã
+    // Nhân Viên giữa Hiếu/Phương, "đổi về 3904 thì lại hiện Minh Khai"): real click xác nhận CHÍNH CHỦ
+    // quay lại đúng mã gốc của mình (hồ sơ Nháp đã "mồ côi" nhưng Phòng Ban/Chức Danh VẪN khớp đúng quy
+    // trình đang đồng bộ) PHẢI tự relink lại bình thường, KHÔNG bị chặn oan như người KHÁC tái sử dụng.
+    await run.run('Real click "🔄 Đồng Bộ Hồ Sơ Nháp" khi CHÍNH CHỦ quay lại đúng Mã Nhân Viên gốc của mình (hồ sơ Nháp đã "mồ côi" nhưng Phòng Ban/Chức Danh vẫn khớp) -> relink bình thường, KHÔNG báo lỗi oan', async () => {
+      const PROC_C_ID = 900003;
+      // Mã NV9004 dùng RIÊNG (khác NV9000 ở test trên, nơi profile vẫn đang processId=PROC_A_ID — cố ý
+      // giữ nguyên, không đụng) — mô phỏng hồ sơ Nháp ĐÃ "mồ côi" (processId=null, VD do 1 lượt đổi mã
+      // trước đó) nhưng Phòng Ban/Chức Danh đã cam kết TRÙNG KHỚP với chính procC (dữ liệu CŨ của CHÍNH
+      // Hiếu, không phải của ai khác).
+      const procC = { id: PROC_C_ID, processType: 'ONBOARDING', status: 'IN_PROGRESS', creator: HR1.username, employeeCode: 'NV9004', fullName: 'Hoàng Văn Hiếu (giả lập)', employeePosType: 'STORE', employeeDept: 'Siêu thị Minh Khai', employeeJobTitle: 'Nhân viên bán hàng', email: '', phone: '0900000003', startDate: '2026-12-01', targetEndDate: '2027-02-01', history: [] };
+      state.hrProcesses.push(procC);
+      state.employeeProfiles.push({ employeeCode: 'NV9004', status: 'DRAFT', processId: null, onboardingQueueStatus: null, positionKey: 'pos-minh-khai-nvbh-giaLap-2', dept: 'Siêu thị Minh Khai', jobTitle: 'Nhân viên bán hàng' });
+      await page.evaluate((item) => { DB.hrProcesses = DB.hrProcesses || []; DB.hrProcesses.unshift(item); }, procC);
+      await page.evaluate(() => { window.__alerts = window.__alerts || []; window.__alerts.length = 0; });
+      await page.evaluate((id) => { switchTab('hrLifecycle'); setHrLifecycleView('LIST'); openHrProcessDetail(id); }, PROC_C_ID);
+      await page.waitForSelector('#hrpDetailModal:not(.hidden)', { timeout: 5000 });
+      await page.click('button[data-op="hrpSyncDraftProfile"]');
+      await page.waitForFunction(() => window.__alerts.length > 0, null, { timeout: 5000 });
+      const alerts = await page.evaluate(() => window.__alerts.slice(-1));
+      assertIncludes(alerts[0], 'Đã đồng bộ lại hồ sơ Nháp', 'phải báo THÀNH CÔNG thật — đây là dữ liệu của chính chủ, không phải chặn oan');
+      const profile = state.employeeProfiles.find(p => p.employeeCode === 'NV9004');
+      assertEqual(profile.processId, PROC_C_ID, 'phải relink đúng về quy trình của chính chủ');
+      assertEqual(profile.onboardingQueueStatus, 'PENDING');
     });
 
     // ===================== VIEW-SCOPE (server-side) =====================

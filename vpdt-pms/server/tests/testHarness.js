@@ -360,15 +360,23 @@ function mockSyncDraftProfileOnOnboardingEdited(updated, u, state) {
   const employeeProfile = require('../lib/employeeProfile');
   state.employeeProfiles = state.employeeProfiles || [];
   const arr = state.employeeProfiles;
+  let profile = arr.find(p => p.employeeCode === updated.employeeCode);
+  // Mirror ĐÚNG lớp chắn thật (routes/records.js, đợt vá thứ 2) — chặn CẢ khi hồ sơ đã "mồ côi"
+  // (processId=null) nhưng Phòng Ban/Chức Danh ĐÃ CAM KẾT (profile.dept/jobTitle) KHÔNG KHỚP với chính
+  // Phòng Ban/Chức Danh quy trình đang đồng bộ tự khai (updated.employeeDept/employeeJobTitle) — phân
+  // biệt đúng "dữ liệu của CHÍNH quy trình này" (khớp, relink bình thường kể cả hồ sơ mồ côi) với "dữ
+  // liệu của NGƯỜI KHÁC" (không khớp, chặn), KHÔNG chặn oan người sở hữu thật quay lại đúng mã gốc.
+  const belongsToOther = profile && profile.processId !== updated.id && (profile.positionKey || profile.dept)
+    && (profile.dept !== updated.employeeDept || profile.jobTitle !== updated.employeeJobTitle);
+  if (belongsToOther) {
+    const blockedMessage = `Mã Nhân Viên "${updated.employeeCode}" đang gắn (hoặc từng gắn) Chức Vụ/Phòng Ban CHÍNH THỨC KHÔNG KHỚP với Phòng Ban/Chức Danh "${updated.employeeDept || ''} — ${updated.employeeJobTitle || ''}" của quy trình này${profile.processId ? ` (hồ sơ hiện đang thuộc quy trình #${profile.processId})` : ' (hồ sơ hiện không còn thuộc quy trình nào, nhưng vẫn còn dữ liệu Chức Vụ CŨ của người khác chưa dọn)'} — KHÔNG thể đồng bộ an toàn (sẽ hiện SAI Phòng Ban/Chức Danh cho "${updated.fullName || ''}"). Vui lòng đổi Mã Nhân Viên của quy trình này (qua "✏️ Sửa Quy Trình") sang 1 mã KHÁC, CHƯA từng được gán Chức Vụ nào, rồi thử Đồng Bộ lại — KHÔNG dùng lại đúng mã này.`;
+    return { linked: false, blocked: true, blockedMessage };
+  }
   const stale = arr.find(p => p.processId === updated.id && p.employeeCode !== updated.employeeCode && p.status === 'DRAFT');
   if (stale) { stale.processId = null; stale.onboardingQueueStatus = null; }
-  let profile = arr.find(p => p.employeeCode === updated.employeeCode);
   if (!profile) {
     profile = employeeProfile.createDraftProfileForOnboarding(updated.employeeCode, u.username, u.name);
     arr.push(profile);
-  } else if (profile.processId && profile.processId !== updated.id && (profile.positionKey || profile.dept)) {
-    const blockedMessage = `Mã Nhân Viên "${updated.employeeCode}" đang bị TRÙNG với 1 quy trình Onboarding KHÁC (processId=${profile.processId}) đã có Chức Vụ/Phòng Ban CHÍNH THỨC gán sẵn trên hồ sơ Nháp này — KHÔNG thể đồng bộ an toàn (sẽ hiện SAI Phòng Ban/Chức Danh của người kia cho "${updated.fullName || ''}"). Vào "✏️ Sửa Quy Trình" đổi Mã Nhân Viên của 1 trong 2 quy trình đang trùng mã này sang mã KHÁC, CHƯA ai dùng, rồi thử Đồng Bộ lại.`;
-    return { linked: false, blocked: true, blockedMessage };
   }
   profile.processId = updated.id;
   if (profile.status === 'DRAFT') {

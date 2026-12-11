@@ -368,7 +368,7 @@ async function partB() {
     const before = JSON.parse(JSON.stringify(PROFILES.find(p => p.employeeCode === 'BL9000')));
     const r = await call('hr1', 'POST', '/api/records/hrProcesses/10/sync-draft-profile', {});
     assert.strictEqual(r.status, 409, JSON.stringify(r.json));
-    assert.match(r.json.error, /TRÙNG/, 'thông báo phải nêu rõ đang trùng Mã Nhân Viên');
+    assert.match(r.json.error, /KHÔNG KHỚP/, 'thông báo phải nêu rõ Chức Vụ đã gán không khớp quy trình này');
     assert.match(r.json.error, /Sửa Quy Trình/, 'thông báo phải hướng dẫn đổi Mã Nhân Viên qua "✏️ Sửa Quy Trình"');
     const after = PROFILES.find(p => p.employeeCode === 'BL9000');
     assert.deepStrictEqual(after, before, 'hồ sơ Nháp KHÔNG được đổi gì (processId/dept giữ nguyên của Hiếu)');
@@ -391,6 +391,39 @@ async function partB() {
     const hieuProfile = PROFILES.find(p => p.employeeCode === 'BL9000');
     assert.strictEqual(hieuProfile.processId, 9, 'hồ sơ cũ (BL9000) vẫn thuộc đúng Hiếu, không bị đụng');
     assert.strictEqual(hieuProfile.dept, 'Siêu thị Minh Khai', 'Phòng Ban của Hiếu không bị mất');
+  });
+
+  // ===== LỚP CHẮN MỚI, LẦN 2 (12/2026, báo cáo thật người dùng NGAY SAU đợt vá đầu — tự đổi qua đổi lại
+  // Mã Nhân Viên giữa Hiếu/Phương nhiều lần, "đổi về 3904 thì lại hiện Minh Khai"): hồ sơ Nháp có thể bị
+  // "mồ côi" (processId=null) rồi SAU ĐÓ được dùng lại — cần phân biệt ĐÚNG giữa (a) CHÍNH CHỦ quay lại
+  // đúng mã gốc của mình (Phòng Ban/Chức Danh đã cam kết KHỚP với quy trình đang đồng bộ -> phải cho
+  // qua, KHÔNG chặn oan) và (b) người KHÁC tái sử dụng mã đó (KHÔNG khớp -> vẫn phải chặn, dù hồ sơ đã
+  // "mồ côi" chứ không còn ai SỐNG tranh chấp trực tiếp nữa).
+  await test('POST /hrProcesses/:id/edit: Hiếu rời BL9000 sang mã mới BL9002 -> hồ sơ BL9000 cũ "mồ côi" (processId=null), vẫn giữ nguyên dept Minh Khai', async () => {
+    const r = await call('hr1', 'POST', '/api/records/hrProcesses/9/edit', { employeeCode: 'BL9002' });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.json));
+    assert.strictEqual(r.json.draftProfileSynced, true);
+    const orphaned = PROFILES.find(p => p.employeeCode === 'BL9000');
+    assert.strictEqual(orphaned.processId, null, 'hồ sơ BL9000 phải mồ côi sau khi Hiếu rời đi');
+    assert.strictEqual(orphaned.dept, 'Siêu thị Minh Khai', 'Phòng Ban cũ của Hiếu vẫn giữ nguyên, không bị xoá');
+  });
+
+  await test('POST /hrProcesses/:id/edit: Hiếu quay LẠI đúng mã gốc BL9000 -> Phòng Ban/Chức Danh đã cam kết KHỚP với chính quy trình này -> PHẢI relink bình thường, KHÔNG chặn oan (chính chủ quay lại dữ liệu của mình)', async () => {
+    const r = await call('hr1', 'POST', '/api/records/hrProcesses/9/edit', { employeeCode: 'BL9000' });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.json));
+    assert.strictEqual(r.json.draftProfileSynced, true, 'phải relink thành công — đây LÀ dữ liệu của chính Hiếu, không phải của người khác');
+    const profile = PROFILES.find(p => p.employeeCode === 'BL9000');
+    assert.strictEqual(profile.processId, 9);
+    assert.strictEqual(profile.dept, 'Siêu thị Minh Khai');
+  });
+
+  await test('POST /hrProcesses/:id/sync-draft-profile: Phương (BL9001) thử đồng bộ sang đúng mã BL9000 (giờ đang SỐNG của Hiếu, Phòng Ban KHÔNG khớp Phương) -> vẫn CHẶN 409 như cũ', async () => {
+    STORE.hrProcesses.push({ id: 11, processType: 'ONBOARDING', status: 'IN_PROGRESS', creator: 'hr1', employeeCode: 'BL9000', fullName: 'Chu Thị Phương (thử lại)', employeeDept: 'Siêu thị Phố Nối 2', employeeJobTitle: 'Nhân viên bán hàng', history: [] });
+    const r = await call('hr1', 'POST', '/api/records/hrProcesses/11/sync-draft-profile', {});
+    assert.strictEqual(r.status, 409, JSON.stringify(r.json));
+    assert.match(r.json.error, /KHÔNG KHỚP/);
+    const profile = PROFILES.find(p => p.employeeCode === 'BL9000');
+    assert.strictEqual(profile.processId, 9, 'hồ sơ BL9000 vẫn phải thuộc đúng Hiếu, không bị cướp sang Phương');
   });
 
   server.close();
