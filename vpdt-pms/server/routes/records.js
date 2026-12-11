@@ -5026,15 +5026,36 @@ async function syncDraftProfileOnOnboardingEdited(hrProcessItem, actorUser, rout
     let blockedMessage = null;
     await withLockedAppDataValue('employeeProfiles', (list) => {
       const arr = Array.isArray(list) ? list : [];
+      let profile = arr.find(p => p.employeeCode === hrProcessItem.employeeCode);
+      // LỖI ĐÃ VÁ (12/2026, phát hiện thêm NGAY SAU đợt vá đầu — người dùng thử đổi qua đổi lại nhiều Mã
+      // Nhân Viên giữa 2 quy trình (Hiếu/Phương), báo cáo "đổi về 3904 thì lại hiện Minh Khai"): điều
+      // kiện CHẶN ban đầu chỉ xét `profile.processId` đang truthy (còn 1 quy trình SỐNG khác tranh chấp)
+      // — bỏ sót đúng tình huống hồ sơ đã "mồ côi" (processId=null, do 1 lượt đổi mã TRƯỚC ĐÓ) nhưng VẪN
+      // CÒN Chức Vụ/Phòng Ban CŨ — dùng lại đúng mã đó vẫn "thừa kế" nhầm dữ liệu, dù không còn ai khác
+      // đang SỐNG tranh chấp cả. NHƯNG bỏ thẳng điều kiện `profile.processId &&` (không xét gì thêm) lại
+      // CHẶN OAN đúng tình huống NGƯỢC LẠI: người sở hữu THẬT quay lại dùng đúng mã GỐC của chính mình
+      // (VD Hiếu rời BL3905 quay lại BL3904 — hồ sơ Nháp mồ côi ở BL3904 đó CHÍNH LÀ dữ liệu thật của
+      // Hiếu, không phải của ai khác) — chặn cả trường hợp hợp lệ này là sai.
+      // Cách phân biệt ĐÚNG: so sánh Phòng Ban/Chức Danh ĐÃ CAM KẾT trên hồ sơ Nháp (profile.dept/
+      // jobTitle) với CHÍNH Phòng Ban/Chức Danh quy trình đang đồng bộ tự khai (hrProcessItem.
+      // employeeDept/employeeJobTitle, luôn có giá trị — bắt buộc nhập lúc tạo/sửa Onboarding) — KHỚP
+      // thì chắc chắn là dữ liệu CỦA CHÍNH quy trình này (relink bình thường, kể cả hồ sơ đang mồ côi);
+      // KHÔNG khớp (hoặc hồ sơ đang SỐNG, trỏ quy trình khác) thì chắc chắn là dữ liệu của NGƯỜI KHÁC,
+      // chặn lại.
+      const belongsToOther = profile && profile.processId !== hrProcessItem.id && (profile.positionKey || profile.dept)
+        && (profile.dept !== hrProcessItem.employeeDept || profile.jobTitle !== hrProcessItem.employeeJobTitle);
+      if (belongsToOther) {
+        blockedMessage = `Mã Nhân Viên "${hrProcessItem.employeeCode}" đang gắn (hoặc từng gắn) Chức Vụ/Phòng Ban CHÍNH THỨC KHÔNG KHỚP với Phòng Ban/Chức Danh "${hrProcessItem.employeeDept || ''} — ${hrProcessItem.employeeJobTitle || ''}" của quy trình này${profile.processId ? ` (hồ sơ hiện đang thuộc quy trình #${profile.processId})` : ' (hồ sơ hiện không còn thuộc quy trình nào, nhưng vẫn còn dữ liệu Chức Vụ CŨ của người khác chưa dọn)'} — KHÔNG thể đồng bộ an toàn (sẽ hiện SAI Phòng Ban/Chức Danh cho "${hrProcessItem.fullName || ''}"). Vui lòng đổi Mã Nhân Viên của quy trình này (qua "✏️ Sửa Quy Trình") sang 1 mã KHÁC, CHƯA từng được gán Chức Vụ nào, rồi thử Đồng Bộ lại — KHÔNG dùng lại đúng mã này.`;
+        return arr; // KHÔNG đổi gì — kể cả KHÔNG gỡ hồ sơ CŨ (xem lý do ở nhánh "stale" ngay dưới)
+      }
+      // Chỉ gỡ hồ sơ Nháp CŨ (quy trình này vừa đổi SANG mã khác, bỏ lại mã trước) SAU KHI đã xác nhận
+      // mã MỚI an toàn để relink — nếu bị chặn ở trên mà vẫn gỡ hồ sơ cũ trước thì quy trình này mất
+      // luôn cả hồ sơ ĐÚNG đang có (tự làm xấu tình huống thay vì giữ nguyên hiện trạng khi bị chặn).
       const stale = arr.find(p => p.processId === hrProcessItem.id && p.employeeCode !== hrProcessItem.employeeCode && p.status === 'DRAFT');
       if (stale) { stale.processId = null; stale.onboardingQueueStatus = null; }
-      let profile = arr.find(p => p.employeeCode === hrProcessItem.employeeCode);
       if (!profile) {
         profile = employeeProfile.createDraftProfileForOnboarding(hrProcessItem.employeeCode, actorUser.username, actorUser.name);
         arr.push(profile);
-      } else if (profile.processId && profile.processId !== hrProcessItem.id && (profile.positionKey || profile.dept)) {
-        blockedMessage = `Mã Nhân Viên "${hrProcessItem.employeeCode}" đang bị TRÙNG với 1 quy trình Onboarding KHÁC (processId=${profile.processId}) đã có Chức Vụ/Phòng Ban CHÍNH THỨC gán sẵn trên hồ sơ Nháp này — KHÔNG thể đồng bộ an toàn (sẽ hiện SAI Phòng Ban/Chức Danh của người kia cho "${hrProcessItem.fullName || ''}"). Vào "✏️ Sửa Quy Trình" đổi Mã Nhân Viên của 1 trong 2 quy trình đang trùng mã này sang mã KHÁC, CHƯA ai dùng, rồi thử Đồng Bộ lại.`;
-        return arr; // KHÔNG đổi gì — giữ nguyên hồ sơ, chặn lại
       }
       profile.processId = hrProcessItem.id;
       if (profile.status === 'DRAFT') {

@@ -13626,5 +13626,40 @@ còn "✅ Đã đồng bộ" sai sự thật). Tự xác nhận bắt được r
 tắt điều kiện chặn trong mock, đúng 1 test FAIL — 53/54; khôi phục lại
 54/54 pass).
 
+**Phần 4 (v32.30, phát hiện NGAY SAU khi deploy v32.29 — người dùng tự
+tay thử đổi qua đổi lại Mã Nhân Viên giữa Hiếu/Phương để khắc phục dữ
+liệu thật)**: điều kiện chặn ở Phần 2 chỉ xét hồ sơ đang SỐNG (`profile.
+processId` đang trỏ 1 quy trình khác) — bỏ sót đúng tình huống hồ sơ đã
+"mồ côi" (`processId=null`, do chính 1 lượt đổi mã TRƯỚC ĐÓ) nhưng VẪN
+CÒN giữ Chức Vụ/Phòng Ban CŨ của người khác: người dùng báo "đổi về
+3904 thì lại hiện Minh Khai" — đổi mã của Phương quay lại `BL3904` (mã
+cũ, đã mồ côi, còn dữ liệu Chức Vụ của Hiếu) vẫn bị "thừa kế" nhầm dữ
+liệu, dù không còn ai SỐNG tranh chấp trực tiếp.
+
+Vá: bỏ điều kiện bắt buộc `profile.processId` phải đang truthy — nhưng
+KHÔNG chặn đơn giản mọi trường hợp hồ sơ có Chức Vụ cũ, vì sẽ chặn OAN
+đúng tình huống hợp lệ ngược lại (chính chủ quay lại dùng đúng mã GỐC
+của mình, VD Hiếu rời `BL3905` quay về `BL3904` — dữ liệu "Siêu thị
+Minh Khai" trên hồ sơ mồ côi đó CHÍNH LÀ của Hiếu, không phải của ai
+khác). Cách phân biệt: so sánh Phòng Ban/Chức Danh ĐÃ CAM KẾT trên hồ
+sơ Nháp (`profile.dept`/`jobTitle`) với CHÍNH Phòng Ban/Chức Danh quy
+trình đang đồng bộ tự khai (`hrProcessItem.employeeDept`/
+`employeeJobTitle`) — khớp thì chắc chắn là dữ liệu của CHÍNH quy trình
+này (cho relink bình thường, kể cả hồ sơ đang mồ côi); không khớp (dù
+đang sống hay đã mồ côi) thì chắc chắn là dữ liệu của người khác, chặn
+lại. Đồng thời đổi thứ tự xử lý: chỉ gỡ liên kết hồ sơ Nháp CŨ của quy
+trình (khi đổi sang mã khác) SAU KHI đã xác nhận mã MỚI an toàn để
+relink — tránh trường hợp bị chặn mà vẫn mất luôn hồ sơ ĐÚNG đang có.
+
+**Test**: mở rộng `test-hrprocess-edit.js` (30→33 kịch bản) + `test-hr-
+lifecycle.js` (54→55, thêm 1 real-click xác nhận chính chủ quay lại mã
+gốc KHÔNG bị chặn oan) — mô phỏng đúng chuỗi sự kiện Hiếu rời mã cũ (mồ
+côi) rồi quay lại (phải relink bình thường) + Phương thử dùng lại đúng
+mã đó (vẫn phải chặn). Tự xác nhận bắt được CẢ 2 chiều regression (tạm
+bỏ so sánh dept/jobTitle: 2 test liên quan FAIL đúng kỳ vọng ở cả 2
+file; khôi phục lại pass đủ). Hồi quy đầy đủ các test liên quan — không
+lỗi (`test-onboarding.js` 22/23 vẫn là lỗi không liên quan, có từ
+trước).
+
 **Thao tác deploy**: chỉ cần copy code + `pm2 restart`, không đổi
 `schema.sql`/`.env`/`dependencies`.
