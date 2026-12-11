@@ -224,6 +224,7 @@ async function partB() {
       return fn([]);
     }
   });
+  stubModule('lib/systemLogStore', { insertSystemLog: async () => {}, querySystemLogs: async () => ({ items: [], total: 0 }) });
 
   const recordRoutes = require('../routes/records');
   const app = express();
@@ -347,6 +348,49 @@ async function partB() {
     const r = await call('hr1', 'POST', '/api/records/hrProcesses/8/sync-draft-profile', {});
     assert.strictEqual(r.status, 200, JSON.stringify(r.json));
     assert.strictEqual(r.json.draftProfileSynced, false);
+  });
+
+  // ===== LỚP CHẮN MỚI (12/2026, báo cáo thật người dùng — "Hoàng Văn Hiếu (BL3904)"/"Chu Thị Phương
+  // (BL3904)" trùng Mã Nhân Viên, bấm "🔄 Đồng Bộ Hồ Sơ Nháp" NHIỀU LẦN ở quy trình Phương vẫn không sửa
+  // được Phòng Ban/Chức Danh hiển thị sai — "Ko đổi được"): mô phỏng ĐÚNG trạng thái này — 2 quy trình
+  // ONBOARDING KHÁC NGƯỜI cùng employeeCode BL9000, hồ sơ Nháp DUY NHẤT của mã này ĐÃ có Chức Vụ/Phòng
+  // Ban CHÍNH THỨC (positionKey/dept, mô phỏng autoAssignOnboardingPosition() lúc tạo quy trình #9) và
+  // đang trỏ processId=9 (Hiếu). Bấm "🔄 Đồng Bộ Hồ Sơ Nháp" ở quy trình #10 (Phương, KHÁC employeeCode
+  // thật nhưng do lỗi dữ liệu lại cùng mã) phải bị CHẶN (409) — KHÔNG được âm thầm đổi processId sang 10
+  // rồi báo "thành công" trong khi profile.dept vẫn hiện sai cho Phương.
+  STORE.hrProcesses.push(
+    { id: 9, processType: 'ONBOARDING', status: 'IN_PROGRESS', creator: 'hr1', employeeCode: 'BL9000', fullName: 'Hoàng Văn Hiếu', employeeDept: 'Siêu thị Minh Khai', employeeJobTitle: 'Nhân viên bán hàng', history: [] },
+    { id: 10, processType: 'ONBOARDING', status: 'IN_PROGRESS', creator: 'hr1', employeeCode: 'BL9000', fullName: 'Chu Thị Phương', employeeDept: 'Siêu thị Phố Nối 2', employeeJobTitle: 'Nhân viên bán hàng', history: [] }
+  );
+  PROFILES.push({ employeeCode: 'BL9000', status: 'DRAFT', processId: 9, onboardingQueueStatus: 'PENDING', positionKey: 'pos-minh-khai-nvbh', dept: 'Siêu thị Minh Khai', jobTitle: 'Nhân viên bán hàng' });
+
+  await test('POST /hrProcesses/:id/sync-draft-profile: hồ sơ Nháp ĐÃ CÓ Chức Vụ chính thức đang trỏ quy trình KHÁC (trùng mã) -> 409, KHÔNG đổi processId/dept, nêu rõ lý do', async () => {
+    const before = JSON.parse(JSON.stringify(PROFILES.find(p => p.employeeCode === 'BL9000')));
+    const r = await call('hr1', 'POST', '/api/records/hrProcesses/10/sync-draft-profile', {});
+    assert.strictEqual(r.status, 409, JSON.stringify(r.json));
+    assert.match(r.json.error, /TRÙNG/, 'thông báo phải nêu rõ đang trùng Mã Nhân Viên');
+    assert.match(r.json.error, /Sửa Quy Trình/, 'thông báo phải hướng dẫn đổi Mã Nhân Viên qua "✏️ Sửa Quy Trình"');
+    const after = PROFILES.find(p => p.employeeCode === 'BL9000');
+    assert.deepStrictEqual(after, before, 'hồ sơ Nháp KHÔNG được đổi gì (processId/dept giữ nguyên của Hiếu)');
+  });
+
+  await test('POST /hrProcesses/:id/sync-draft-profile: quy trình ĐANG giữ đúng hồ sơ (Hiếu, id=9) vẫn đồng bộ lại bình thường (không tự chặn chính nó)', async () => {
+    const r = await call('hr1', 'POST', '/api/records/hrProcesses/9/sync-draft-profile', {});
+    assert.strictEqual(r.status, 200, JSON.stringify(r.json));
+    assert.strictEqual(r.json.draftProfileSynced, true);
+  });
+
+  await test('POST /hrProcesses/:id/sync-draft-profile: sau khi đổi Mã Nhân Viên của Phương sang mã RIÊNG (qua "✏️ Sửa Quy Trình") -> tự tạo hồ sơ Nháp MỚI, SẠCH (không dính dept của Hiếu), đồng bộ đúng', async () => {
+    const r1 = await call('hr1', 'POST', '/api/records/hrProcesses/10/edit', { employeeCode: 'BL9001' });
+    assert.strictEqual(r1.status, 200, JSON.stringify(r1.json));
+    assert.strictEqual(r1.json.draftProfileSynced, true);
+    const phuongProfile = PROFILES.find(p => p.employeeCode === 'BL9001');
+    assert.ok(phuongProfile, 'phải tự tạo hồ sơ Nháp mới riêng cho Phương ở mã đã đổi');
+    assert.strictEqual(phuongProfile.processId, 10);
+    assert.ok(!phuongProfile.dept, 'hồ sơ MỚI phải SẠCH — không dính Phòng Ban của Hiếu');
+    const hieuProfile = PROFILES.find(p => p.employeeCode === 'BL9000');
+    assert.strictEqual(hieuProfile.processId, 9, 'hồ sơ cũ (BL9000) vẫn thuộc đúng Hiếu, không bị đụng');
+    assert.strictEqual(hieuProfile.dept, 'Siêu thị Minh Khai', 'Phòng Ban của Hiếu không bị mất');
   });
 
   server.close();
