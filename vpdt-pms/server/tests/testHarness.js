@@ -349,9 +349,14 @@ function buildActionHandlers(state) {
 // cùng khuôn operationWorkItems:progress/accept ở trên).
 // syncDraftProfileOnOnboardingEdited() (routes/records.js) — dùng chung cho CẢ 2 action
 // "edit"/"sync-draft-profile" ngay dưới (route thật cũng gọi đúng 1 hàm này cho cả 2 route). Trả về
-// true/false — true nếu có backfill/relink hồ sơ Nháp (khớp "draftProfileSynced" route thật trả về).
+// {linked, blocked, blockedMessage} (khớp ĐÚNG hợp đồng hàm thật từ 12/2026 — xem chú thích
+// LỖI ĐÃ VÁ ở routes/records.js::syncDraftProfileOnOnboardingEdited()): `linked` true nếu có
+// backfill/relink hồ sơ Nháp (khớp "draftProfileSynced" route thật trả về); `blocked` true nếu hồ sơ
+// Nháp (1 Mã Nhân Viên = 1 hồ sơ DUY NHẤT) ĐÃ có Chức Vụ/Phòng Ban CHÍNH THỨC của 1 quy trình KHÁC —
+// mirror ĐÚNG lớp chắn mới, để test "real click"/HTTP mô phỏng qua harness này (không gọi HTTP thật)
+// cũng bắt được regression nếu lớp chắn đó bị tắt/sai, không âm thầm cho qua như hành vi lỗi cũ.
 function mockSyncDraftProfileOnOnboardingEdited(updated, u, state) {
-  if (updated.processType !== 'ONBOARDING' || !updated.employeeCode) return false;
+  if (updated.processType !== 'ONBOARDING' || !updated.employeeCode) return { linked: false, blocked: false, blockedMessage: null };
   const employeeProfile = require('../lib/employeeProfile');
   state.employeeProfiles = state.employeeProfiles || [];
   const arr = state.employeeProfiles;
@@ -361,14 +366,17 @@ function mockSyncDraftProfileOnOnboardingEdited(updated, u, state) {
   if (!profile) {
     profile = employeeProfile.createDraftProfileForOnboarding(updated.employeeCode, u.username, u.name);
     arr.push(profile);
+  } else if (profile.processId && profile.processId !== updated.id && (profile.positionKey || profile.dept)) {
+    const blockedMessage = `Mã Nhân Viên "${updated.employeeCode}" đang bị TRÙNG với 1 quy trình Onboarding KHÁC (processId=${profile.processId}) đã có Chức Vụ/Phòng Ban CHÍNH THỨC gán sẵn trên hồ sơ Nháp này — KHÔNG thể đồng bộ an toàn (sẽ hiện SAI Phòng Ban/Chức Danh của người kia cho "${updated.fullName || ''}"). Vào "✏️ Sửa Quy Trình" đổi Mã Nhân Viên của 1 trong 2 quy trình đang trùng mã này sang mã KHÁC, CHƯA ai dùng, rồi thử Đồng Bộ lại.`;
+    return { linked: false, blocked: true, blockedMessage };
   }
   profile.processId = updated.id;
   if (profile.status === 'DRAFT') {
     profile.onboardingQueueStatus = 'PENDING';
     profile.onboardingQueueCancelReason = null; profile.onboardingQueueCancelledAt = null; profile.onboardingQueueCancelledBy = null;
-    return true;
+    return { linked: true, blocked: false, blockedMessage: null };
   }
-  return false;
+  return { linked: false, blocked: false, blockedMessage: null };
 }
 
 function registerHrProcessEditHandler(actionHandlers, state) {
@@ -377,7 +385,7 @@ function registerHrProcessEditHandler(actionHandlers, state) {
     appData.hrProcesses = state.hrProcesses;
     appData.employeeProfiles = state.employeeProfiles || [];
     const updated = recordActions.editHrProcess(u, item, body, appData);
-    mockSyncDraftProfileOnOnboardingEdited(updated, u, state);
+    mockSyncDraftProfileOnOnboardingEdited(updated, u, state); // fire-and-forget, cùng khuôn route thật
     return updated;
   };
 }
@@ -1096,8 +1104,9 @@ function createDispatcher(state) {
         if (!recordActions.canManageHrProcess(freshUser, item)) return { status: 403, body: { error: 'Bạn không có quyền đồng bộ hồ sơ của quy trình này' } };
         if (item.processType !== 'ONBOARDING') return { status: 400, body: { error: 'Chỉ áp dụng cho quy trình Onboarding' } };
         if (item.status !== 'IN_PROGRESS') return { status: 409, body: { error: 'Quy trình không còn ở trạng thái đang thực hiện' } };
-        const draftProfileSynced = mockSyncDraftProfileOnOnboardingEdited(item, freshUser, state);
-        return { status: 200, body: { ok: true, draftProfileSynced } };
+        const syncResult = mockSyncDraftProfileOnOnboardingEdited(item, freshUser, state);
+        if (syncResult.blocked) return { status: 409, body: { error: syncResult.blockedMessage } };
+        return { status: 200, body: { ok: true, draftProfileSynced: syncResult.linked } };
       }
 
       // NHÂN SỰ > Onboarding/Offboarding v2 — "Tạo Ticket IT" cho 1 task nhãn IT cụ thể trong 1 quy

@@ -13612,5 +13612,19 @@ thay vì 409; khôi phục lại 30/30 pass). Hồi quy đầy đủ
 `test-onboarding.js` (22/23, lỗi KHÔNG liên quan — hiện diện giống nhau
 cả trước/sau thay đổi, xác nhận qua `git stash`).
 
+**Phần 3 (theo phát hiện của agent review độc lập)** — mock
+`mockSyncDraftProfileOnOnboardingEdited()` (`tests/testHarness.js`,
+dùng bởi hàng trăm file test "real click"/Playwright-style KHÔNG gọi
+HTTP thật) CHƯA được cập nhật khớp lớp chắn mới ở Phần 2, nên 1 test
+real-click mô phỏng đúng tình huống Hiếu/Phương qua harness này (khác
+HTTP thật ở `test-hrprocess-edit.js`) sẽ KHÔNG bắt được regression nếu
+lớp chắn bị hỏng sau này. Đã cập nhật mock khớp đúng hành vi thật +
+thêm 1 kịch bản "real click" mới vào `tests/test-hr-lifecycle.js`
+(53→54, bấm "🔄 Đồng Bộ Hồ Sơ Nháp" thật qua trình duyệt khi hồ sơ Nháp
+đã có Chức Vụ của người khác, xác nhận alert báo lỗi ⛔ rõ ràng, không
+còn "✅ Đã đồng bộ" sai sự thật). Tự xác nhận bắt được regression (tạm
+tắt điều kiện chặn trong mock, đúng 1 test FAIL — 53/54; khôi phục lại
+54/54 pass).
+
 **Thao tác deploy**: chỉ cần copy code + `pm2 restart`, không đổi
 `schema.sql`/`.env`/`dependencies`.

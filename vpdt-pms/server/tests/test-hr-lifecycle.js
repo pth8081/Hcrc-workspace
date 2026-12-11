@@ -766,6 +766,35 @@ async function main() {
       assertEqual(profile.onboardingQueueStatus, 'PENDING');
     });
 
+    // LỚP CHẮN MỚI (12/2026, báo cáo thật người dùng — "Hoàng Văn Hiếu"/"Chu Thị Phương" trùng Mã Nhân
+    // Viên, bấm "🔄 Đồng Bộ Hồ Sơ Nháp" NHIỀU LẦN ở quy trình Phương vẫn không sửa được Phòng Ban/Chức
+    // Danh hiển thị sai — "Ko đổi được") — real click, mô phỏng ĐÚNG trạng thái bất thường (2 quy trình
+    // KHÁC NGƯỜI cùng employeeCode, hồ sơ Nháp DUY NHẤT của mã đó ĐÃ có Chức Vụ/Phòng Ban CHÍNH THỨC) 1
+    // CÁCH TRỰC TIẾP qua state/DB (KHÔNG qua callCreateAction() — đường tạo thật đã chặn việc gõ tay 1 Mã
+    // Nhân Viên đang gắn hồ sơ IN_PROGRESS khác, nên để tái hiện đúng tình huống "dữ liệu đã lỡ bị trùng"
+    // (root cause thật chưa xác định được) chỉ có thể bơm thẳng trạng thái bất thường, cùng khuôn đã
+    // dùng ở tests/test-hrprocess-edit.js kịch bản BL9000/BL9001).
+    await run.run('Real click "🔄 Đồng Bộ Hồ Sơ Nháp" khi hồ sơ Nháp ĐÃ có Chức Vụ chính thức của 1 quy trình KHÁC trùng Mã Nhân Viên -> báo lỗi rõ ràng (⛔), KHÔNG âm thầm đổi processId/báo "thành công" sai sự thật', async () => {
+      const PROC_A_ID = 900001, PROC_B_ID = 900002;
+      const procA = { id: PROC_A_ID, processType: 'ONBOARDING', status: 'IN_PROGRESS', creator: HR1.username, employeeCode: 'NV9000', fullName: 'Hoàng Văn Hiếu (giả lập)', employeePosType: 'STORE', employeeDept: 'Siêu thị Minh Khai', employeeJobTitle: 'Nhân viên bán hàng', email: '', phone: '0900000001', startDate: '2026-12-01', targetEndDate: '2027-02-01', history: [] };
+      const procB = { id: PROC_B_ID, processType: 'ONBOARDING', status: 'IN_PROGRESS', creator: HR1.username, employeeCode: 'NV9000', fullName: 'Chu Thị Phương (giả lập)', employeePosType: 'STORE', employeeDept: 'Siêu thị Phố Nối 2', employeeJobTitle: 'Nhân viên bán hàng', email: '', phone: '0900000002', startDate: '2026-12-01', targetEndDate: '2027-02-01', history: [] };
+      state.hrProcesses.push(procA, procB);
+      state.employeeProfiles = state.employeeProfiles || [];
+      state.employeeProfiles.push({ employeeCode: 'NV9000', status: 'DRAFT', processId: PROC_A_ID, onboardingQueueStatus: 'PENDING', positionKey: 'pos-minh-khai-nvbh-giaLap', dept: 'Siêu thị Minh Khai', jobTitle: 'Nhân viên bán hàng' });
+      await page.evaluate((items) => { DB.hrProcesses = DB.hrProcesses || []; DB.hrProcesses.unshift(...items); }, [procB, procA]);
+      await page.evaluate(() => { window.__alerts = window.__alerts || []; window.__alerts.length = 0; });
+      await page.evaluate((id) => { switchTab('hrLifecycle'); setHrLifecycleView('LIST'); openHrProcessDetail(id); }, PROC_B_ID);
+      await page.waitForSelector('#hrpDetailModal:not(.hidden)', { timeout: 5000 });
+      await page.click('button[data-op="hrpSyncDraftProfile"]');
+      await page.waitForFunction(() => window.__alerts.length > 0, null, { timeout: 5000 });
+      const alerts = await page.evaluate(() => window.__alerts.slice(-1));
+      assertIncludes(alerts[0], '⛔', 'phải báo LỖI rõ ràng, KHÔNG phải "✅ Đã đồng bộ" như hành vi lỗi cũ');
+      assertIncludes(alerts[0], 'TRÙNG', 'thông báo phải nêu rõ đang trùng Mã Nhân Viên');
+      const profile = state.employeeProfiles.find(p => p.employeeCode === 'NV9000');
+      assertEqual(profile.processId, PROC_A_ID, 'hồ sơ Nháp KHÔNG được đổi processId sang quy trình Phương');
+      assertEqual(profile.dept, 'Siêu thị Minh Khai', 'Phòng Ban KHÔNG được đổi — vẫn giữ đúng của Hiếu, không "cướp" sang hiện sai cho Phương');
+    });
+
     // ===================== VIEW-SCOPE (server-side) =====================
 
     await run.run('Người KHÔNG liên quan (không phải creator/quản lý/quản lý trực tiếp/được giao task) KHÔNG xem được quy trình của người khác; hrViewAll xem được TOÀN BỘ', async () => {
