@@ -21,6 +21,7 @@ const { CREATE_MODULE_CONFIGS, CreateError, validateAndPrepareCreate } = require
 const { createForCollection, createForCollectionSerialized, getTrashItems, getAllForCollection } = require('./recordStore');
 const { withLockedAppDataValue } = require('./appData');
 const { assertPayloadFileUrlsOwnedByUser } = require('./uploadedFiles');
+const { insertSystemLog } = require('./systemLogStore');
 const employeeProfile = require('./employeeProfile');
 
 // payload: req.body gốc (hoặc 1 object tương đương dựng từ 1 dòng Excel) — HÀM NÀY MUTATE payload.employeeCode
@@ -128,6 +129,34 @@ async function createOnboardingProcessRecord(payload, freshUser, appData) {
 
     if (!clientProvidedEmployeeCode) {
       const code = employeeProfile.generateEmployeeCode(arr);
+      // LỖI NGƯỜI DÙNG BÁO CÁO (12/2026, kèm ảnh chụp "Hoàng Văn Hiếu (BL3904)"/"Chu Thị Phương (BL3904)"
+      // — 2 quy trình KHÁC NGƯỜI, CÙNG Mã Nhân Viên, cả 2 đều ĐANG THỰC HIỆN; hệ quả: màn "🕐 Hồ Sơ
+      // Onboarding" tra chéo theo processId hiển thị SAI Phòng Ban/Chức Danh cho 1 trong 2 người, "Đồng
+      // Bộ" bấm lại không sửa được vì bản chất là 2 quy trình đang tranh nhau CÙNG 1 hồ sơ nháp). Rà soát
+      // sâu toàn bộ đường tạo Onboarding (tạo tay đơn lẻ + Nhập Excel hàng loạt, cả trong 1 lô lẫn 2 lô/2
+      // request riêng biệt) không tìm lại được đúng cơ chế race cụ thể (mọi kịch bản race đã biết đều test
+      // lại PASS) — HR xác nhận đây là 2 lượt tạo TAY RIÊNG BIỆT, CÁCH NHAU VÀI PHÚT (không phải bấm
+      // trùng/mạng lỗi tức thời), nên nhiều khả năng còn 1 cơ chế khác CHƯA xác định được. Thêm lớp CHẮN
+      // AN TOÀN CUỐI CÙNG tại đây — ĐỘC LẬP với giả định về nguyên nhân: đọc LẠI TRỰC TIẾP hrProcesses
+      // NGAY TRONG CÙNG KHOÁ employeeProfiles (không có race giữa đọc-kiểm tra này và bước ghi thật bên
+      // dưới), xác nhận chắc chắn KHÔNG CÓ quy trình ONBOARDING nào khác đang `IN_PROGRESS` lỡ dùng đúng
+      // mã VỪA sinh. Nếu có (bất kể vì sao) — CHẶN CỨNG, không âm thầm tạo thêm 1 hồ sơ trùng mã nữa như
+      // đã xảy ra, đồng thời ghi System Log đầy đủ thông tin CẢ 2 bên để có dấu vết điều tra tiếp (đúng
+      // yêu cầu người dùng "cho tôi thêm log thao tác để xác định nguyên nhân chính xác hơn").
+      const liveHrProcessesForCodeCheck = await getAllForCollection(config.dbKey);
+      const codeCollision = liveHrProcessesForCodeCheck.find(p => p.processType === 'ONBOARDING' && p.status === 'IN_PROGRESS' && p.employeeCode === code);
+      if (codeCollision) {
+        const candidateDept = String(payload?.employeeDept || '').trim();
+        const candidateJobTitle = String(payload?.employeeJobTitle || '').trim();
+        await insertSystemLog({
+          username: freshUser.username, fullName: freshUser.name, ipAddress: '',
+          module: 'HR', actionType: 'CODE_COLLISION_BLOCKED',
+          targetObject: code,
+          description: `⛔ CHẶN tạo Onboarding: Mã Nhân Viên "${code}" vừa tự sinh cho "${payload?.fullName || ''}" (${candidateDept}/${candidateJobTitle}) nhưng ĐÃ TRÙNG với 1 quy trình Onboarding KHÁC đang thực hiện: "${codeCollision.fullName}" (${codeCollision.employeeDept || ''}/${codeCollision.employeeJobTitle || ''}, processId=${codeCollision.id}, tạo lúc ${codeCollision.createdAt} bởi ${codeCollision.creator || '?'}). Đã chặn, không tạo thêm hồ sơ trùng mã — cần IT kiểm tra lại dữ liệu employeeProfiles/hrProcesses quanh thời điểm này.`,
+          status: 'FAILURE'
+        }).catch((e) => console.error('Lỗi ghi System Log (CODE_COLLISION_BLOCKED):', e.message));
+        throw new CreateError(500, `Lỗi hệ thống: Mã Nhân Viên "${code}" vừa được sinh ra nhưng phát hiện ĐANG TRÙNG với 1 quy trình Onboarding khác đang thực hiện ("${codeCollision.fullName}") — đã CHẶN lại để không ghi đè/trộn lẫn dữ liệu 2 người. Đã ghi System Log (mục "CODE_COLLISION_BLOCKED") — vui lòng thử "Tạo Onboarding" lại; nếu vẫn lặp lại, báo ngay IT kèm đúng thời điểm này.`);
+      }
       payload.employeeCode = code;
       arr.push(employeeProfile.createDraftProfileForOnboarding(code, freshUser.username, freshUser.name));
     }

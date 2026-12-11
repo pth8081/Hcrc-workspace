@@ -5001,11 +5001,29 @@ async function cleanupDraftProfileOnOnboardingClosed(hrProcessItem, actorUser, r
 //   (b) quy trình này TỪ TRƯỚC TỚI GIỜ chưa từng có hồ sơ DRAFT nào (VD do Nhập Excel hàng loạt cũ còn
 //       cho điền tay Mã Nhân Viên — đã chặn ở đợt này, nhưng dữ liệu CŨ có thể vẫn ở tình trạng này) —
 //       tự tạo bù 1 hồ sơ DRAFT mới, đưa vào hàng đợi PENDING, để HR cuối cùng cũng "Xác Nhận" được.
+//
+// LỖI ĐÃ VÁ (12/2026, báo cáo thật người dùng — 2 quy trình KHÁC NGƯỜI "Hoàng Văn Hiếu"/"Chu Thị Phương"
+// cùng trùng Mã Nhân Viên BL3904; bấm "🔄 Đồng Bộ Hồ Sơ Nháp" ở quy trình Phương NHIỀU LẦN vẫn không sửa
+// được Phòng Ban/Chức Danh hiển thị sai ở "🕐 Hồ Sơ Onboarding" — "Ko đổi được"): TRƯỚC ĐÂY hàm này luôn
+// gán `profile.processId = hrProcessItem.id` VÔ ĐIỀU KIỆN, kể cả khi hồ sơ Nháp (1 Mã Nhân Viên = 1 hồ
+// sơ DUY NHẤT) ĐANG giữ Chức Vụ/Phòng Ban CHÍNH THỨC (profile.dept/positionKey, đã gán qua Cơ Cấu Tổ
+// Chức — xem applyPositionAssignment()) của 1 quy trình KHÁC — vì hrpfIdentitySnapshot() ưu tiên
+// profile.dept/jobTitle TRƯỚC proc.employeeDept/employeeJobTitle (xem module-hrprofile.js), riêng đổi
+// processId KHÔNG đổi được gì hiển thị cả — bấm "🔄 Đồng Bộ Hồ Sơ Nháp" bao nhiêu lần cũng vẫn hiện ĐÚNG
+// dept/jobTitle của người CÒN LẠI, dù route vẫn báo "✅ Đã đồng bộ" (sai sự thật). Nay PHÁT HIỆN đúng
+// tình huống này (hồ sơ đã có Chức Vụ/Phòng Ban CHÍNH THỨC, đang trỏ tới 1 quy trình khác hẳn quy trình
+// đang đồng bộ) và CHẶN lại — trả `blocked: true` kèm lý do rõ ràng (tên/mã quy trình đang "chiếm" hồ sơ)
+// thay vì âm thầm đổi processId gây hiểu lầm "đã sửa xong". Hướng xử lý ĐÚNG (nêu trong thông báo): đổi
+// Mã Nhân Viên của 1 trong 2 quy trình sang mã KHÁC qua "✏️ Sửa Quy Trình" trước — khi đó quy trình đổi
+// mã sẽ tự có hồ sơ DRAFT RIÊNG, SẠCH (dept/jobTitle trống, đúng nhánh (a) ở trên), rồi mới đồng bộ lại.
+// Trả về {linked, blocked, blockedMessage} (KHÔNG còn boolean đơn — 2 route gọi hàm này tự rút gọn lại
+// về đúng field `draftProfileSynced: boolean` hiện có, giữ nguyên hợp đồng JSON cũ cho client/test).
 // Fire-and-forget, best-effort (không chặn response chính nếu lỗi — cùng khuôn mọi hàm cleanup* ở trên).
 async function syncDraftProfileOnOnboardingEdited(hrProcessItem, actorUser, routeLabel) {
-  if (!hrProcessItem || hrProcessItem.processType !== 'ONBOARDING' || !hrProcessItem.employeeCode) return false;
+  if (!hrProcessItem || hrProcessItem.processType !== 'ONBOARDING' || !hrProcessItem.employeeCode) return { linked: false, blocked: false, blockedMessage: null };
   try {
     let linked = false;
+    let blockedMessage = null;
     await withLockedAppDataValue('employeeProfiles', (list) => {
       const arr = Array.isArray(list) ? list : [];
       const stale = arr.find(p => p.processId === hrProcessItem.id && p.employeeCode !== hrProcessItem.employeeCode && p.status === 'DRAFT');
@@ -5014,6 +5032,9 @@ async function syncDraftProfileOnOnboardingEdited(hrProcessItem, actorUser, rout
       if (!profile) {
         profile = employeeProfile.createDraftProfileForOnboarding(hrProcessItem.employeeCode, actorUser.username, actorUser.name);
         arr.push(profile);
+      } else if (profile.processId && profile.processId !== hrProcessItem.id && (profile.positionKey || profile.dept)) {
+        blockedMessage = `Mã Nhân Viên "${hrProcessItem.employeeCode}" đang bị TRÙNG với 1 quy trình Onboarding KHÁC (processId=${profile.processId}) đã có Chức Vụ/Phòng Ban CHÍNH THỨC gán sẵn trên hồ sơ Nháp này — KHÔNG thể đồng bộ an toàn (sẽ hiện SAI Phòng Ban/Chức Danh của người kia cho "${hrProcessItem.fullName || ''}"). Vào "✏️ Sửa Quy Trình" đổi Mã Nhân Viên của 1 trong 2 quy trình đang trùng mã này sang mã KHÁC, CHƯA ai dùng, rồi thử Đồng Bộ lại.`;
+        return arr; // KHÔNG đổi gì — giữ nguyên hồ sơ, chặn lại
       }
       profile.processId = hrProcessItem.id;
       if (profile.status === 'DRAFT') {
@@ -5023,10 +5044,18 @@ async function syncDraftProfileOnOnboardingEdited(hrProcessItem, actorUser, rout
       }
       return arr;
     });
-    return linked;
+    if (blockedMessage) {
+      insertSystemLog({
+        username: actorUser?.username || 'system', fullName: actorUser?.name || 'system', ipAddress: '',
+        module: 'HR', actionType: 'DRAFT_PROFILE_SYNC_BLOCKED', targetObject: hrProcessItem.employeeCode,
+        description: `⛔ CHẶN "🔄 Đồng Bộ Hồ Sơ Nháp" cho quy trình #${hrProcessItem.id} (${hrProcessItem.fullName || ''}): ${blockedMessage}`,
+        status: 'FAILURE'
+      }).catch((e) => console.error('Lỗi ghi System Log (DRAFT_PROFILE_SYNC_BLOCKED):', e.message));
+    }
+    return { linked, blocked: !!blockedMessage, blockedMessage };
   } catch (err) {
     console.error(`${routeLabel}: lỗi đồng bộ hồ sơ nhân sự Nháp sau khi sửa Onboarding:`, err.message);
-    return false;
+    return { linked: false, blocked: false, blockedMessage: null };
   }
 }
 
@@ -5245,8 +5274,8 @@ router.post('/hrProcesses/:id/edit', async (req, res) => {
     appData.employeeProfiles = await getAllForCollection('employeeProfiles');
     const result = await withLockedRecordForCollection('hrProcesses', itemId, (item) =>
       recordActions.editHrProcess(freshUser, item, req.body, appData));
-    const draftProfileSynced = await syncDraftProfileOnOnboardingEdited(result, freshUser, `hrProcesses/${itemId}/edit`);
-    res.json({ ok: true, item: result, draftProfileSynced });
+    const syncResult = await syncDraftProfileOnOnboardingEdited(result, freshUser, `hrProcesses/${itemId}/edit`);
+    res.json({ ok: true, item: result, draftProfileSynced: syncResult.linked });
   } catch (err) {
     handleError(res, `hrProcesses/${req.params.id}/edit`, err);
   }
@@ -5273,8 +5302,9 @@ router.post('/hrProcesses/:id/sync-draft-profile', async (req, res) => {
     if (!recordActions.canManageHrProcess(freshUser, item)) throw new HttpError(403, 'Bạn không có quyền đồng bộ hồ sơ của quy trình này');
     if (item.processType !== 'ONBOARDING') throw new HttpError(400, 'Chỉ áp dụng cho quy trình Onboarding');
     if (item.status !== 'IN_PROGRESS') throw new HttpError(409, 'Quy trình không còn ở trạng thái đang thực hiện');
-    const draftProfileSynced = await syncDraftProfileOnOnboardingEdited(item, freshUser, `hrProcesses/${itemId}/sync-draft-profile`);
-    res.json({ ok: true, draftProfileSynced });
+    const syncResult = await syncDraftProfileOnOnboardingEdited(item, freshUser, `hrProcesses/${itemId}/sync-draft-profile`);
+    if (syncResult.blocked) throw new HttpError(409, syncResult.blockedMessage);
+    res.json({ ok: true, draftProfileSynced: syncResult.linked });
   } catch (err) {
     handleError(res, `hrProcesses/${req.params.id}/sync-draft-profile`, err);
   }

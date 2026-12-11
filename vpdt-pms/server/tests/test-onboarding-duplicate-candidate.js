@@ -122,7 +122,8 @@ stubModule('lib/recordStore', {
 });
 
 stubModule('lib/uploadedFiles', { assertPayloadFileUrlsOwnedByUser: async () => {} });
-stubModule('lib/systemLogStore', { insertSystemLog: async () => {}, querySystemLogs: async () => ({ items: [], total: 0 }) });
+let SYSTEM_LOGS_CAPTURED = [];
+stubModule('lib/systemLogStore', { insertSystemLog: async (entry) => { SYSTEM_LOGS_CAPTURED.push(entry); }, querySystemLogs: async () => ({ items: [], total: 0 }) });
 
 stubModule('lib/auth', {
   requireAuth: (req, res, next) => {
@@ -257,6 +258,26 @@ async function main() {
     check('chỉ có ĐÚNG 1 hrProcesses tạo ra, profile NV555 chỉ gắn ĐÚNG 1 processId',
       RECORDS.hrProcesses.length === 1 && APP_DATA_STORE.employeeProfiles.find(p => p.employeeCode === 'NV555')?.processId === RECORDS.hrProcesses[0].id,
       { hrProcesses: RECORDS.hrProcesses, profile: APP_DATA_STORE.employeeProfiles.find(p => p.employeeCode === 'NV555') });
+
+    // ===== (7) LỚP CHẮN AN TOÀN CUỐI CÙNG (12/2026, báo cáo thật người dùng — ảnh "Hoàng Văn Hiếu
+    // (BL3904)"/"Chu Thị Phương (BL3904)", 2 quy trình KHÁC NGƯỜI cùng IN_PROGRESS, CÙNG Mã Nhân Viên —
+    // KHÔNG tìm lại được đúng cơ chế race cụ thể dù rà soát sâu mọi kịch bản đã biết, HR xác nhận đây là
+    // 2 lượt tạo tay RIÊNG BIỆT cách nhau vài phút, không phải bấm trùng tức thời): mô phỏng ĐÚNG trạng
+    // thái bất thường đã xảy ra — 1 hrProcesses IN_PROGRESS đã có employeeCode "BL0001" nhưng (vì lý do
+    // gì đó CHƯA xác định) employeeProfiles lại KHÔNG có hồ sơ nào mã này (nên generateEmployeeCode() vẫn
+    // tự tin sinh ra ĐÚNG mã này cho ứng viên MỚI) — xác nhận lớp chắn mới ở
+    // createOnboardingProcessRecord() bắt được, CHẶN tạo + ghi System Log đầy đủ 2 bên. =====
+    resetAppData(); resetRecords();
+    RECORDS.hrProcesses.push({ id: 9001, processType: 'ONBOARDING', status: 'IN_PROGRESS', employeeCode: 'BL0001', fullName: 'Hồ Sơ Đã Có Trước (mô phỏng trạng thái bất thường)', employeeDept: 'Siêu thị Minh Khai', employeeJobTitle: 'Nhân viên bán hàng', creator: 'hr0', createdAt: '09:00:00 11/12/2026' });
+    SYSTEM_LOGS_CAPTURED = [];
+    const rCollision = await api(server, onboardingPayloadStore({ fullName: 'Ứng Viên Mã Bị Trùng', employeeDept: 'Siêu thị Phố Nối 2' }), HR1);
+    check('LỚP CHẮN MỚI: phát hiện Mã Nhân Viên vừa sinh ("BL0001") đã trùng 1 quy trình IN_PROGRESS khác -> CHẶN tạo (500), KHÔNG tạo thêm hồ sơ trùng mã',
+      rCollision.status === 500 && /ĐANG TRÙNG/.test(rCollision.body?.error || '') && RECORDS.hrProcesses.length === 1,
+      { rCollision, hrProcessesCount: RECORDS.hrProcesses.length });
+    check('LỚP CHẮN MỚI: ghi System Log đầy đủ thông tin CẢ 2 bên (actionType=CODE_COLLISION_BLOCKED) để điều tra tiếp',
+      SYSTEM_LOGS_CAPTURED.some((l) => l.actionType === 'CODE_COLLISION_BLOCKED' && l.targetObject === 'BL0001'
+        && /Ứng Viên Mã Bị Trùng/.test(l.description) && /Hồ Sơ Đã Có Trước/.test(l.description) && l.status === 'FAILURE'),
+      SYSTEM_LOGS_CAPTURED);
   } finally {
     server.close();
   }

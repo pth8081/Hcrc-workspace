@@ -13515,3 +13515,102 @@ retry.js` (44/44) — không lỗi. CSP sweep sạch.
 
 **Thao tác deploy**: chỉ cần copy code + `pm2 restart`, không đổi
 `schema.sql`/`.env`/`dependencies`.
+
+## 6b1. Onboarding: lớp chắn an toàn cuối cùng chống trùng Mã Nhân Viên
+giữa 2 quy trình KHÁC NGƯỜI + log điều tra (12/2026)
+
+Theo báo cáo thật người dùng (ảnh chụp "📋 Danh Sách Quy Trình" — 2 quy
+trình Onboarding KHÁC NGƯỜI "Hoàng Văn Hiếu (BL3904)"/"Chu Thị Phương
+(BL3904)" cùng "🔵 ĐANG THỰC HIỆN", CÙNG Mã Nhân Viên; hệ quả: màn "🕐 Hồ
+Sơ Onboarding" tra chéo theo `processId` hiện SAI Phòng Ban/Chức Danh
+cho Phương — tra ra "Siêu thị Minh Khai" thay vì đúng "Siêu thị Phố Nối
+2" của chính cô — vì cả 2 quy trình đang tranh nhau CÙNG 1 hồ sơ nháp
+`employeeProfiles`): "Sao tuyển dụng vẫn tạo trùng mã được nhỉ?... bạn
+điều tra nhanh nhé".
+
+**Điều tra**: rà soát lại TOÀN BỘ các kịch bản race đã biết (tạo tay đơn
+lẻ đồng thời, Nhập Excel hàng loạt trong 1 lô, mã dùng lại sau Huỷ) —
+viết test thật cho từng kịch bản, TẤT CẢ ĐỀU PASS (không tái hiện được
+lỗi). HR xác nhận: cả 2 quy trình được tạo TAY RIÊNG BIỆT, CÁCH NHAU VÀI
+PHÚT (không phải bấm trùng/mạng lỗi tức thời) — nên nhiều khả năng còn 1
+cơ chế khác gây trùng mã CHƯA xác định được chính xác (không loại trừ
+được hoàn toàn do thiếu log chi tiết ở thời điểm xảy ra).
+
+**Giải pháp (2 phần, không phụ thuộc giả định về nguyên nhân)**:
+1. **Lớp chắn an toàn cuối cùng** — `createOnboardingProcessRecord()`
+   (`lib/hrProcessOnboardingCreate.js`): ngay sau khi `generateEmployeeCode()`
+   sinh mã mới, đọc LẠI TRỰC TIẾP `hrProcesses` NGAY TRONG CÙNG KHOÁ
+   `employeeProfiles` (không có race giữa đọc-kiểm tra này và bước ghi
+   thật), xác nhận KHÔNG CÓ quy trình ONBOARDING nào khác đang
+   `IN_PROGRESS` lỡ dùng đúng mã vừa sinh. Nếu phát hiện (bất kể vì lý
+   do gì) — **CHẶN CỨNG** (lỗi 500 rõ ràng, yêu cầu thử lại), không còn
+   âm thầm tạo thêm 1 hồ sơ trùng mã như đã xảy ra.
+2. **Log điều tra** (đúng yêu cầu người dùng "cho tôi thêm log thao
+   tác"): mỗi lần lớp chắn trên kích hoạt, ghi 1 dòng System Log
+   (`module=HR`, `actionType=CODE_COLLISION_BLOCKED`, `status=FAILURE`)
+   nêu ĐẦY ĐỦ thông tin CẢ 2 bên (tên/Phòng Ban/Chức Danh/người tạo/thời
+   điểm) — xem được ngay ở Hệ Thống → Nhật Ký Hệ Thống, không cần truy
+   vấn CSDL trực tiếp.
+
+**Test**: mở rộng `tests/test-onboarding-duplicate-candidate.js` (14→16
+kịch bản) — mô phỏng ĐÚNG trạng thái bất thường đã xảy ra (1 hrProcesses
+IN_PROGRESS có sẵn 1 mã nhưng `employeeProfiles` KHÔNG có hồ sơ nào mã
+đó), xác nhận lớp chắn mới CHẶN đúng + ghi System Log đầy đủ 2 bên. Tự
+xác nhận bắt được regression thật (tạm tắt điều kiện chặn, assertion
+tương ứng FAIL đúng như kỳ vọng; khôi phục lại 16/16 pass). Hồi quy đầy
+đủ các test liên quan (`test-onboarding-nationalid-race.js` 13/13,
+`test-hr-process-onboarding-create-import.js` 14/14, `test-onboarding-
+employeecode-released-badge.js` 2/2, `test-hr-onboarding-queue.js` 9/9,
+`test-hr-onboarding-auto-assign-position.js` 18/18) — không lỗi.
+
+**Lưu ý quan trọng**: đây là lớp CHẮN AN TOÀN + LOG để phát hiện/chặn
+sớm nếu lặp lại, KHÔNG phải xác nhận đã tìm ra đúng nguyên nhân gốc —
+nếu lớp chắn này kích hoạt trong thực tế, dòng System Log
+`CODE_COLLISION_BLOCKED` sẽ là manh mối trực tiếp đầu tiên để điều tra
+tiếp.
+
+**Phần 2 (cùng đợt) — vá nốt "🔄 Đồng Bộ Hồ Sơ Nháp" để HR TỰ SỬA được
+dữ liệu đã trùng**: xác định đúng lý do "Ko đổi được" của Phương — nút
+"🔄 Đồng Bộ Hồ Sơ Nháp" (`hrpSyncDraftProfile()`, Danh Sách Quy Trình)
+TRƯỚC ĐÂY chỉ đổi `processId` của hồ sơ Nháp, KHÔNG BAO GIỜ đổi
+`dept`/`jobTitle` — mà `hrpfIdentitySnapshot()` lại ưu tiên
+`profile.dept`/`jobTitle` TRƯỚC `proc.employeeDept`/`employeeJobTitle`
+(xem `module-hrprofile.js`). Vì 1 Mã Nhân Viên chỉ có ĐÚNG 1 hồ sơ Nháp,
+và hồ sơ đó đã có Chức Vụ CHÍNH THỨC gán cho Hiếu từ trước (qua
+`autoAssignOnboardingPosition()` lúc tạo Onboarding), bấm "Đồng Bộ" ở
+quy trình Phương bao nhiêu lần cũng KHÔNG đổi được gì hiển thị — chỉ
+đổi `processId` trong khi `dept`/`jobTitle` vẫn của Hiếu.
+
+**Sửa**: `syncDraftProfileOnOnboardingEdited()` (`routes/records.js`,
+dùng CHUNG cho cả "✏️ Sửa Quy Trình" và nút "🔄 Đồng Bộ Hồ Sơ Nháp") nay
+PHÁT HIỆN đúng tình huống này — hồ sơ Nháp đã có Chức Vụ/Phòng Ban chính
+thức (`positionKey`/`dept`) nhưng đang trỏ `processId` tới 1 quy trình
+Onboarding KHÁC — và **CHẶN LẠI** (409, không đổi gì) thay vì âm thầm
+đổi `processId` rồi báo "✅ Đã đồng bộ" sai sự thật. Thông báo nêu rõ
+HƯỚNG XỬ LÝ ĐÚNG: vào "✏️ Sửa Quy Trình" đổi Mã Nhân Viên của 1 trong 2
+quy trình đang trùng sang mã KHÁC, CHƯA ai dùng — khi đó quy trình vừa
+đổi mã sẽ TỰ tạo 1 hồ sơ Nháp MỚI, SẠCH (không dính dept/jobTitle của
+người kia), hiện đúng ngay ở "🕐 Hồ Sơ Onboarding"; quy trình còn lại
+giữ nguyên hồ sơ cũ, không bị ảnh hưởng. Mọi lần chặn đều ghi 1 dòng
+System Log (`actionType=DRAFT_PROFILE_SYNC_BLOCKED`).
+
+**Test**: mở rộng `tests/test-hrprocess-edit.js` (28→30 kịch bản) — mô
+phỏng đúng tình huống Hiếu/Phương (2 quy trình, cùng Mã Nhân Viên, 1 hồ
+sơ Nháp đã có Chức Vụ chính thức của Hiếu), xác nhận: (1) đồng bộ ở quy
+trình "lạ" (Phương) bị chặn 409 đúng thông báo, hồ sơ không đổi gì; (2)
+đồng bộ ở quy trình ĐANG giữ đúng hồ sơ (Hiếu) vẫn chạy bình thường,
+không tự chặn oan; (3) sau khi đổi Mã Nhân Viên của Phương sang mã mới
+— đúng theo hướng dẫn trong thông báo — hồ sơ Nháp mới tự tạo SẠCH, hồ
+sơ cũ của Hiếu không bị ảnh hưởng. Tự xác nhận bắt được regression thật
+(tạm tắt điều kiện chặn, assertion tương ứng FAIL đúng kỳ vọng — 200
+thay vì 409; khôi phục lại 30/30 pass). Hồi quy đầy đủ
+(`test-hr-lifecycle.js` 53/53, `test-hr-onboarding-queue.js` 9/9,
+`test-onboarding-nationalid-race.js` 13/13,
+`test-hr-process-onboarding-create-import.js` 14/14,
+`test-onboarding-employeecode-released-badge.js` 2/2,
+`test-hr-onboarding-auto-assign-position.js` 18/18) — không lỗi.
+`test-onboarding.js` (22/23, lỗi KHÔNG liên quan — hiện diện giống nhau
+cả trước/sau thay đổi, xác nhận qua `git stash`).
+
+**Thao tác deploy**: chỉ cần copy code + `pm2 restart`, không đổi
+`schema.sql`/`.env`/`dependencies`.
