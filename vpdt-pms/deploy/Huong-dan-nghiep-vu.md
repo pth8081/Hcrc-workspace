@@ -13663,3 +13663,47 @@ trước).
 
 **Thao tác deploy**: chỉ cần copy code + `pm2 restart`, không đổi
 `schema.sql`/`.env`/`dependencies`.
+
+## 6b2. Checklist Đánh Giá Siêu Thị: thêm nút "🔄 Làm Mới" cho cả 3 tab con (v32.31)
+
+Báo cáo thật người dùng: 1 số siêu thị (VD Giám Đốc Siêu Thị dùng app
+trên điện thoại, để chạy nền nhiều ngày — không bao giờ tắt hẳn/mở lại
+từ đầu) không thấy bài checklist GẦN ĐÂY ở "📣 Kết Quả & Phản Hồi" (của
+chính mình hay đồng nghiệp cùng siêu thị), dù "📊 Báo Cáo" (xem từ phiên
+khác) vẫn đủ dữ liệu. Điều tra loại trừ lần lượt: cấu hình tài khoản
+(Vị Trí/Siêu Thị) đúng, "🔒 Phạm Vi Xem Theo Phòng Ban" (module
+checklist) đã bật "Cùng phòng tự động xem", không trùng/nhầm tài khoản,
+không phải lỗi lệch tên siêu thị (bài tự nộp của chính người xem LUÔN
+hiện, không phụ thuộc gì khác).
+
+**Nguyên nhân thật**: `checklistSubmissions` thuộc nhóm dữ liệu "lười"
+(`LAZY_DATA_GROUPS.checklist`, `routes/data.js`) — `loadDataGroup()`
+(`core.js`) chỉ tải đúng 1 LẦN mỗi phiên làm việc (cache theo Promise ở
+`_loadedDataGroups`), không tự tải lại. Nếu người dùng mở app rồi để
+chạy nền lâu dài (phổ biến trên mobile — không phải tải lại trang như
+đóng/mở tab trình duyệt thường), dữ liệu checklist "đứng yên" tại đúng
+thời điểm mở phiên đó — bài nộp mới (của chính mình hay đồng nghiệp)
+phát sinh SAU đó không tự hiện, dù server vẫn đủ dữ liệu. Module
+Checklist TRƯỚC ĐÂY không có nút "🔄 Làm Mới" nào — không có cách nào tự
+khắc phục ngoài tắt hẳn app/tải lại trang.
+
+**Vá**: thêm nút "🔄 Làm Mới" cho CẢ 3 tab con (✅ Thực Hiện/📣 Kết Quả &
+Phản Hồi/📊 Báo Cáo) — dùng chung `refreshModuleScreen()`/
+`moduleRefreshLastUpdatedLabel()` (`core.js`, ĐÃ TEST) với
+`lazyGroup: 'checklist'`, đúng khuôn các màn Nghỉ Phép/Đồng Phục/Tuyển
+Dụng... đã làm trước đây. Riêng tab Báo Cáo: nút đặt NGOÀI 2 panel con
+"📋 Checklist Siêu Thị/Cửa Hàng"/"🥗 Đánh Giá VSATTP" (toggle `.hidden`
+riêng từng panel) để luôn hiện bất kể đang xem sub-tab nào, bấm vào vẽ
+lại toàn bộ `renderChecklistReportTab()` áp dụng cho cả 2 panel.
+
+**Test**: `tests/test-checklist-lazy-refresh-ui.js` (file mới, 7 kịch
+bản, Playwright thật) — mô phỏng ĐÚNG tình huống báo cáo: mutate thẳng
+dữ liệu "server" (mock) để thêm 1 bài nộp mới SAU KHI trang đã tải lần
+đầu, xác nhận KHÔNG tự hiện cho tới khi bấm "🔄 Làm Mới" thật (real
+click), bài mới hiện ra ngay + nhãn "Cập nhật lúc" đổi mốc mới. Tự xác
+nhận bắt được regression (tạm tắt 1 dòng gọi `refreshModuleScreen()`,
+đúng 1 test FAIL; khôi phục lại pass đủ). Hồi quy đầy đủ 12 bộ test
+Checklist liên quan — không lỗi. CSP sweep sạch.
+
+**Thao tác deploy**: chỉ cần copy code + `pm2 restart`, không đổi
+`schema.sql`/`.env`/`dependencies`.

@@ -7,12 +7,31 @@
 
     <!-- Sub-tab: Thực Hiện (checklistExecute cho "Checklist Thường"/STORE_SELF, checklistAtvstpExecute cho "Kiểm Soát"/CONTROL_AUDIT — xem renderChecklistExecuteTab()/module-checklist.js). -->
     <div id="checklistSubExecute" class="hidden space-y-4">
+      <!-- Nút "🔄 Làm Mới" (12/2026, báo cáo thật người dùng — mở app trên điện thoại rồi để chạy nền
+           nhiều ngày, bài checklist mới của chính mình/đồng nghiệp không tự hiện ra vì dữ liệu nhóm lazy
+           "checklist" chỉ tải 1 lần mỗi phiên, xem LAZY_DATA_GROUPS.checklist ở routes/data.js) — dùng
+           chung refreshModuleScreen()/moduleRefreshLastUpdatedLabel() (core.js, ĐÃ TEST, đúng khuôn các
+           màn Nghỉ Phép/Đồng Phục/Tuyển Dụng...). CHỈ tải lại đúng dữ liệu/giao diện màn này. -->
+      <div class="flex justify-end">
+        <div class="text-right">
+          <button id="checklistExecuteRefreshBtn" type="button" data-op="refreshChecklistExecuteTab" class="border rounded px-3 py-1.5 text-sm bg-white hover:bg-gray-50 font-semibold text-gray-700 whitespace-nowrap">🔄 Làm Mới</button>
+          <div id="checklistExecuteLastUpdated" class="text-[11px] text-gray-400 mt-1"></div>
+        </div>
+      </div>
       <div id="checklistExecuteListWrap" class="space-y-3"></div>
       <div id="checklistSubmissionFormWrap" class="hidden bg-white p-4 rounded border space-y-3"></div>
     </div>
 
     <!-- Sub-tab: Kết Quả & Phản Hồi (nhân viên siêu thị xem kết quả CONTROL_AUDIT làm tại siêu thị mình). -->
     <div id="checklistSubResult" class="hidden space-y-3">
+      <!-- Nút "🔄 Làm Mới" (12/2026) — xem chú thích đầy đủ ở #checklistExecuteRefreshBtn phía trên,
+           cùng lazyGroup "checklist" (nguyên nhân thật khiến 1 số siêu thị "không thấy kết quả gần đây"). -->
+      <div class="flex justify-end">
+        <div class="text-right">
+          <button id="checklistResultRefreshBtn" type="button" data-op="refreshChecklistResultTab" class="border rounded px-3 py-1.5 text-sm bg-white hover:bg-gray-50 font-semibold text-gray-700 whitespace-nowrap">🔄 Làm Mới</button>
+          <div id="checklistResultLastUpdated" class="text-[11px] text-gray-400 mt-1"></div>
+        </div>
+      </div>
       <div id="checklistResultListWrap" class="space-y-2"></div>
     </div>
 
@@ -22,9 +41,19 @@
          Dashboard riêng cho mẫu "Kiểm Soát"/CONTROL_AUDIT — xem renderChecklistVsattpDashboard() ở
          module-checklist.js). -->
     <div id="checklistSubReport" class="hidden space-y-3">
-      <div class="flex gap-2 flex-wrap">
-        <button type="button" id="btnChecklistReportSubGeneral" data-op="setChecklistReportSubTab" data-arg0="GENERAL" class="px-3 py-1.5 rounded text-xs font-bold bg-rose-700 text-white">📋 Checklist Siêu Thị/Cửa Hàng</button>
-        <button type="button" id="btnChecklistReportSubVsattp" data-op="setChecklistReportSubTab" data-arg0="VSATTP" class="px-3 py-1.5 rounded text-xs font-bold bg-gray-200 text-gray-700">🥗 Đánh Giá VSATTP</button>
+      <div class="flex justify-between items-start flex-wrap gap-2">
+        <div class="flex gap-2 flex-wrap">
+          <button type="button" id="btnChecklistReportSubGeneral" data-op="setChecklistReportSubTab" data-arg0="GENERAL" class="px-3 py-1.5 rounded text-xs font-bold bg-rose-700 text-white">📋 Checklist Siêu Thị/Cửa Hàng</button>
+          <button type="button" id="btnChecklistReportSubVsattp" data-op="setChecklistReportSubTab" data-arg0="VSATTP" class="px-3 py-1.5 rounded text-xs font-bold bg-gray-200 text-gray-700">🥗 Đánh Giá VSATTP</button>
+        </div>
+        <!-- Nút "🔄 Làm Mới" (12/2026) — xem chú thích đầy đủ ở #checklistExecuteRefreshBtn phía trên.
+             Đặt NGOÀI 2 panel GENERAL/VSATTP (toggle .hidden riêng) để luôn hiện bất kể đang xem sub-tab
+             nào — refreshChecklistReportTab() vẽ lại toàn bộ renderChecklistReportTab(), áp dụng đúng cho
+             cả 2 panel dù chỉ 1 panel đang hiện tại thời điểm bấm. -->
+        <div class="text-right">
+          <button id="checklistReportRefreshBtn" type="button" data-op="refreshChecklistReportTab" class="border rounded px-3 py-1.5 text-sm bg-white hover:bg-gray-50 font-semibold text-gray-700 whitespace-nowrap">🔄 Làm Mới</button>
+          <div id="checklistReportLastUpdated" class="text-[11px] text-gray-400 mt-1"></div>
+        </div>
       </div>
 
       <div id="checklistReportGeneralPanel" class="space-y-3">
