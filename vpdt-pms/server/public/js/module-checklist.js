@@ -223,6 +223,14 @@ function renderChecklistExecuteTab() {
   if (showHoScopeBox) sddSetOptions('checklistExecuteScopeStoreSelectDatalist', executeScopeStores);
   if (auditTemplates.length) sddSetOptions('checklistAuditStoreSelectDatalist', auditStores);
   if (adminTestTemplates.length) sddSetOptions('checklistAdminTestStoreSelectDatalist', DB.stores || []);
+  moduleRefreshLastUpdatedLabel('checklistExecuteLastUpdated', 'checklist');
+}
+// Nút "🔄 Làm Mới" (12/2026, báo cáo thật người dùng — mở app trên điện thoại rồi để chạy nền nhiều
+// ngày, dữ liệu checklistSubmissions không tự cập nhật vì nhóm lazy "checklist" chỉ tải 1 lần mỗi phiên,
+// xem LAZY_DATA_GROUPS.checklist ở routes/data.js) — dùng chung refreshModuleScreen() (core.js, ĐÃ
+// TEST), đúng khuôn các màn Nghỉ Phép/Đồng Phục/Tuyển Dụng... CHỈ tải lại đúng dữ liệu/giao diện màn này.
+async function refreshChecklistExecuteTab() {
+  await refreshModuleScreen(document.getElementById('checklistExecuteRefreshBtn'), renderChecklistExecuteTab, { lazyGroup: 'checklist' });
 }
 function startChecklistAdminTestSubmission() {
   const templateId = Number(document.getElementById('checklistAdminTestTemplateSelect').value);
@@ -586,6 +594,7 @@ function renderChecklistResultTab() {
   const user = currentUser;
   const rows = sortByCreatedAtDesc((DB.checklistSubmissions || []).filter(s => s.status !== 'DRAFT'
     && ((s.submittedByUsername === user.username) || (s.storeCode === user.dept && user.posType === 'STORE'))), 'submittedAt');
+  moduleRefreshLastUpdatedLabel('checklistResultLastUpdated', 'checklist');
   if (!rows.length) { el.innerHTML = '<p class="text-xs text-gray-400 italic">Chưa có kết quả nào.</p>'; return; }
   el.innerHTML = rows.map(s => `
     <div class="bg-white border rounded p-3 space-y-1.5">
@@ -621,6 +630,11 @@ function renderChecklistResultTab() {
       })()}
     </div>
   `).join('');
+}
+// Nút "🔄 Làm Mới" (12/2026) — xem chú thích đầy đủ ở refreshChecklistExecuteTab() phía trên, cùng
+// lazyGroup "checklist" (nguyên nhân thật khiến 1 số siêu thị "không thấy kết quả gần đây" trên mobile).
+async function refreshChecklistResultTab() {
+  await refreshModuleScreen(document.getElementById('checklistResultRefreshBtn'), renderChecklistResultTab, { lazyGroup: 'checklist' });
 }
 const expandedChecklistResponseEdits = new Set();
 function toggleChecklistStoreResponseEdit(submissionId) {
@@ -784,6 +798,13 @@ function renderChecklistReportTab() {
   vsattpStoreSel.innerHTML = [...storeSet].sort().map(s => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join('');
   applyChecklistReportFilter();
   setChecklistReportSubTab(checklistReportActiveSubTab);
+  moduleRefreshLastUpdatedLabel('checklistReportLastUpdated', 'checklist');
+}
+// Nút "🔄 Làm Mới" (12/2026) — xem chú thích đầy đủ ở refreshChecklistExecuteTab() phía trên. Vẽ lại
+// TOÀN BỘ renderChecklistReportTab() (cả 2 panel GENERAL/VSATTP) dù nút chỉ hiện 1 lần, đặt NGOÀI cả 2
+// panel ở checklistSection.html.
+async function refreshChecklistReportTab() {
+  await refreshModuleScreen(document.getElementById('checklistReportRefreshBtn'), renderChecklistReportTab, { lazyGroup: 'checklist' });
 }
 async function exportChecklistReportByOriginalTemplate() {
   const templateId = document.getElementById('checklistReportTemplateFilter').value;
