@@ -66,11 +66,28 @@ async function createOnboardingProcessRecord(payload, freshUser, appData) {
   await withLockedAppDataValue('employeeProfiles', async (list) => {
     const arr = Array.isArray(list) ? list : [];
 
+    let releasedCodeReuse = false;
     if (clientProvidedEmployeeCode) {
       const existing = arr.find(p => p.employeeCode === clientProvidedEmployeeCode);
       if (!existing) {
-        throw new CreateError(400, `Mã Nhân Viên "${clientProvidedEmployeeCode}" không có trong Hồ Sơ Nhân Sự — để TRỐNG ô Mã Nhân Viên nếu đây là nhân viên mới (hệ thống tự sinh mã), hoặc chọn lại đúng hồ sơ cũ qua "Kiểm Tra Nhân Sự Cũ"`);
-      }
+        // MỚI (12/2026, theo yêu cầu người dùng — "Onboarding không xác nhận làm việc mà tôi muốn lấy lại
+        // mã đó để cấp cho nhân viên KHÁC thì xử lý ntn?"): trước đây NHÁNH NÀY LUÔN chặn 400 nếu hồ sơ
+        // không còn tồn tại — đúng cho ca "gõ nhầm mã" (không có gì để Tái Tuyển), nhưng CHẶN OAN đúng ca
+        // người dùng cần: quy trình CŨ bị Huỷ trước khi hoàn tất -> hồ sơ Nháp bị XOÁ hẳn (xem
+        // cleanupDraftProfileOnOnboardingClosed(), routes/records.js, đánh dấu employeeCodeReleased=true
+        // lên quy trình cũ) -> mã đã "trống" thật sự, không còn ai giữ. Khác Tái Tuyển (dùng lại hồ sơ CŨ
+        // của CHÍNH người cũ, cần đối chiếu CCCD/Ngày sinh), đây là cấp LẠI đúng mã số cho 1 ỨNG VIÊN MỚI
+        // HOÀN TOÀN KHÁC — không có hồ sơ cũ nào để đối chiếu danh tính, nên KHÔNG cần CCCD/Ngày sinh.
+        // Chỉ cho phép khi có BẰNG CHỨNG mã này ĐÃ ĐƯỢC GIẢI PHÓNG hợp lệ (employeeCodeReleased=true trên
+        // đúng 1 quy trình đã CANCELLED mang mã này) — gõ nhầm 1 mã CHƯA TỪNG tồn tại (không phải mã vừa
+        // giải phóng) vẫn bị chặn 400 như cũ, giữ nguyên lưới an toàn chống gõ sai.
+        const liveHrProcessesForReleaseCheck = await getAllForCollection(config.dbKey);
+        const releasedBy = liveHrProcessesForReleaseCheck.find(p => p.employeeCode === clientProvidedEmployeeCode && p.employeeCodeReleased === true);
+        if (!releasedBy) {
+          throw new CreateError(400, `Mã Nhân Viên "${clientProvidedEmployeeCode}" không có trong Hồ Sơ Nhân Sự — để TRỐNG ô Mã Nhân Viên nếu đây là nhân viên mới (hệ thống tự sinh mã), hoặc chọn lại đúng hồ sơ cũ qua "Kiểm Tra Nhân Sự Cũ"`);
+        }
+        releasedCodeReuse = true;
+      } else {
       const reusableDraft = existing.status === 'DRAFT' && existing.processId == null;
       if (existing.status !== 'INACTIVE' && !reusableDraft) {
         const guidance = existing.status === 'ACTIVE'
@@ -97,6 +114,7 @@ async function createOnboardingProcessRecord(payload, freshUser, appData) {
         if (!nidMatches && !dobMatches) {
           throw new CreateError(403, `Không thể Tái Tuyển hồ sơ "${clientProvidedEmployeeCode}" — CCCD/CMND hoặc Ngày sinh trong form không khớp hồ sơ cũ. Vui lòng dùng "Kiểm Tra Nhân Sự Cũ" trong form Onboarding để tra đúng hồ sơ trước khi Tái Tuyển.`);
         }
+      }
       }
     }
 
@@ -127,8 +145,10 @@ async function createOnboardingProcessRecord(payload, freshUser, appData) {
       }
     }
 
-    if (!clientProvidedEmployeeCode) {
-      const code = employeeProfile.generateEmployeeCode(arr);
+    if (!clientProvidedEmployeeCode || releasedCodeReuse) {
+      // releasedCodeReuse: dùng ĐÚNG mã HR đã gõ (đã xác nhận ở trên là mã THẬT SỰ đã giải phóng) thay vì
+      // tự sinh mã mới — mọi bước CÒN LẠI (chặn trùng/log/tạo hồ sơ Nháp mới) giống hệt nhánh tự sinh.
+      const code = clientProvidedEmployeeCode || employeeProfile.generateEmployeeCode(arr);
       // LỖI NGƯỜI DÙNG BÁO CÁO (12/2026, kèm ảnh chụp "Hoàng Văn Hiếu (BL3904)"/"Chu Thị Phương (BL3904)"
       // — 2 quy trình KHÁC NGƯỜI, CÙNG Mã Nhân Viên, cả 2 đều ĐANG THỰC HIỆN; hệ quả: màn "🕐 Hồ Sơ
       // Onboarding" tra chéo theo processId hiển thị SAI Phòng Ban/Chức Danh cho 1 trong 2 người, "Đồng

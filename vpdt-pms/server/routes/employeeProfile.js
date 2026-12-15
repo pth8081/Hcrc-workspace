@@ -1454,6 +1454,42 @@ router.post('/by-code/:employeeCode/rehire', requireProfileCreateOrEdit, async (
   } catch (err) { sendCatchError(res, err, `POST /api/hr-profile/by-code/${req.params.employeeCode}/rehire`); }
 });
 
+// POST /by-code/:employeeCode/delete-orphan — "🗑️ Xoá Hồ Sơ Nháp Mồ Côi" (12/2026, theo yêu cầu người
+// dùng, ngay sau đợt vá trùng Mã Nhân Viên Onboarding Hiếu/Phương): mỗi lần "✏️ Sửa Quy Trình" đổi Mã
+// Nhân Viên của 1 quy trình Onboarding (routes/records.js::syncDraftProfileOnOnboardingEdited(), nhánh
+// (a)), hồ sơ Nháp ở Mã CŨ cố ý KHÔNG bị xoá (chỉ gỡ processId/onboardingQueueStatus) — giữ lại để tra
+// soát nếu cần. Qua nhiều lần đổi mã thử-sai (VD xử lý sự cố trùng mã), những hồ sơ "mồ côi" này tích tụ
+// trong "Quản Lý Hồ Sơ" với tên "(chưa rõ)" + Phòng Ban trống, gây rối mắt mà không ai xoá được (trước
+// đây KHÔNG CÓ route xoá employeeProfiles nào cả). Chỉ cho phép xoá hồ sơ THẬT SỰ vô hại — CẢ 3 điều
+// kiện: còn DRAFT (chưa từng Xác Nhận/Kích Hoạt), KHÔNG còn gắn processId nào (không phải đang chờ 1 quy
+// trình Onboarding nào xử lý), và CHƯA liên kết tài khoản VPDT nào — hồ sơ thật sự "không ai cần tới"
+// nữa, xoá đi không mất dữ liệu có ý nghĩa gì. Khác Huỷ quy trình Onboarding (xoá hồ sơ TỰ ĐỘNG theo
+// đúng quy trình đang đóng) — đây là dọn tay 1 hồ sơ đã mồ côi SẴN, không gắn với quy trình nào đang xử lý.
+router.post('/by-code/:employeeCode/delete-orphan', requireProfileManage, async (req, res) => {
+  try {
+    let removed = false;
+    await withLockedAppDataValue('employeeProfiles', (list) => {
+      const arr = Array.isArray(list) ? list : [];
+      const idx = arr.findIndex(p => p.employeeCode === req.params.employeeCode);
+      if (idx === -1) throw new HttpError(404, 'Không tìm thấy hồ sơ');
+      const profile = arr[idx];
+      if (profile.status !== 'DRAFT') {
+        throw new HttpError(409, 'Chỉ xoá được hồ sơ còn ở trạng thái Nháp (chưa Xác Nhận/Kích Hoạt) — hồ sơ này đã qua giai đoạn Nháp, không thể xoá tại đây.');
+      }
+      if (profile.processId != null) {
+        throw new HttpError(409, 'Hồ sơ này đang gắn với 1 quy trình Onboarding — không thể xoá (nếu quy trình đó không còn cần nữa, vào Huỷ quy trình trước).');
+      }
+      if (profile.username) {
+        throw new HttpError(409, 'Hồ sơ này đã liên kết tài khoản VPDT — không thể xoá tại đây.');
+      }
+      removed = true;
+      return [...arr.slice(0, idx), ...arr.slice(idx + 1)];
+    });
+    logHrProfileAction(req, 'DELETE_ORPHAN_DRAFT_PROFILE', req.params.employeeCode, `Xoá hồ sơ Nháp mồ côi [${req.params.employeeCode}] (không còn gắn quy trình/tài khoản nào)`);
+    res.json({ ok: true, removed });
+  } catch (err) { sendCatchError(res, err, `POST /api/hr-profile/by-code/${req.params.employeeCode}/delete-orphan`); }
+});
+
 // GET /api/hr-profile/import-template — mẫu Excel để HR điền hàng loạt hồ sơ nhân viên cũ.
 router.get('/import-template', requireProfileCreate, async (req, res) => {
   try {

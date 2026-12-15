@@ -638,6 +638,7 @@ function renderHrProfileManageList() {
         <button type="button" data-op="openHrpfDetailModal" data-arg0="${escapeHtml(p.employeeCode)}" data-arg1="true" class="px-2 py-1 rounded text-[11px] font-bold bg-gray-500 text-white hover:bg-gray-600">👁️ Xem</button>
         ${hrpfCanEdit() ? `<button type="button" data-op="openHrpfDetailModal" data-arg0="${escapeHtml(p.employeeCode)}" data-arg1="false" class="px-2 py-1 rounded text-[11px] font-bold bg-teal-700 text-white hover:bg-teal-800">✏️ Sửa</button>` : ''}
         ${hrpfCanEdit() && p.onboardingQueueStatus === 'PENDING' ? `<button type="button" data-op="activateHrpfOnboardingProfile" data-arg0="${escapeHtml(p.employeeCode)}" class="px-2 py-1 rounded text-[11px] font-bold bg-indigo-600 text-white hover:bg-indigo-700">🚀 Kích Hoạt</button>` : ''}
+        ${!!currentUser.perms?.hrProfileManage && p.status === 'DRAFT' && p.processId == null && !p.username ? `<button type="button" data-op="deleteHrpfOrphanDraftProfile" data-arg0="${escapeHtml(p.employeeCode)}" class="px-2 py-1 rounded text-[11px] font-bold bg-rose-600 text-white hover:bg-rose-700" title="Hồ sơ Nháp đã mồ côi (không còn gắn quy trình/tài khoản nào) — có thể xoá hẳn">🗑️ Xoá</button>` : ''}
       </td>
     </tr>`;
   }).join('');
@@ -719,6 +720,23 @@ async function activateHrpfOnboardingProfile(employeeCode) {
     alert('✅ Đã kích hoạt hồ sơ!');
     loadHrProfileManageList();
     if (hrpfCanManageOnboarding()) loadHrpfOnboardingQueue();
+  } catch (err) {
+    alert('⛔ ' + err.message);
+  }
+}
+
+// deleteHrpfOrphanDraftProfile() — "🗑️ Xoá" ở danh sách Quản Lý Hồ Sơ (12/2026, theo yêu cầu người dùng
+// — hồ sơ Nháp "mồ côi" còn sót lại sau khi đổi Mã Nhân Viên nhiều lần để xử lý sự cố trùng mã, hiện
+// "(chưa rõ)" + Phòng Ban trống, trước đây không có cách nào xoá). Server tự kiểm tra lại đủ 3 điều kiện
+// an toàn (còn DRAFT, không gắn processId, chưa liên kết tài khoản) — nút chỉ hiện khi client ĐÃ thấy đủ
+// 3 điều kiện đó (xem renderHrProfileManageList()), nhưng vẫn luôn để server tự xác nhận lại (Zero-Trust).
+async function deleteHrpfOrphanDraftProfile(employeeCode) {
+  employeeCode = String(employeeCode);
+  if (!confirm(`Xoá hẳn hồ sơ Nháp mồ côi [${employeeCode}]? Hồ sơ này không còn gắn quy trình Onboarding/tài khoản nào — xoá xong KHÔNG hoàn tác được.`)) return;
+  try {
+    await hrProfileApiCall('POST', `/api/hr-profile/by-code/${encodeURIComponent(employeeCode)}/delete-orphan`, {});
+    alert('✅ Đã xoá hồ sơ Nháp mồ côi.');
+    loadHrProfileManageList();
   } catch (err) {
     alert('⛔ ' + err.message);
   }
