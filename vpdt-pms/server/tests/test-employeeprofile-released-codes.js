@@ -45,7 +45,17 @@ function resetData() {
     { id: 4, processType: 'ONBOARDING', status: 'IN_PROGRESS', employeeCode: 'BL4000', employeeCodeReleased: false,
       fullName: 'Đang Thực Hiện', employeeDept: 'Siêu thị A', employeeJobTitle: 'Nhân viên bán hàng', history: [] },
     // (5) OFFBOARDING, không liên quan employeeCode reuse (dù lỡ có employeeCodeReleased=true) -> loại trừ.
-    { id: 5, processType: 'OFFBOARDING', status: 'CANCELLED', employeeCode: 'BL4100', employeeCodeReleased: true, fullName: 'Offboarding', history: [] }
+    { id: 5, processType: 'OFFBOARDING', status: 'CANCELLED', employeeCode: 'BL4100', employeeCodeReleased: true, fullName: 'Offboarding', history: [] },
+    // (6a)+(6b) DEDUPE: mã BL9999 được giải phóng HAI LẦN (quy trình #6a Huỷ -> giải phóng -> cấp lại cho
+    // ứng viên khác ở 1 quy trình sau -> ứng viên đó CŨNG không nhận việc -> quy trình #6b lại Huỷ -> giải
+    // phóng LẦN NỮA) — id lớn hơn (6b, id=7) phải là bản được giữ lại trong kết quả, id nhỏ hơn (6a, id=6)
+    // phải bị loại dù cùng thoả điều kiện lọc (tái hiện đúng lỗi agent review độc lập phát hiện, 12/2026).
+    { id: 6, processType: 'ONBOARDING', status: 'CANCELLED', employeeCode: 'BL9999', employeeCodeReleased: true,
+      fullName: 'Ứng Viên Thứ Nhất (giải phóng lần 1)', employeeDept: 'Siêu thị X', employeeJobTitle: 'Nhân viên bán hàng',
+      cancelReason: 'Không liên hệ được', history: [{ action: 'CANCELLED', actionAt: '08:00:00 01/12/2026' }] },
+    { id: 7, processType: 'ONBOARDING', status: 'CANCELLED', employeeCode: 'BL9999', employeeCodeReleased: true,
+      fullName: 'Ứng Viên Thứ Hai (giải phóng lần 2, gần đây nhất)', employeeDept: 'Siêu thị Y', employeeJobTitle: 'Thủ kho',
+      cancelReason: 'Ứng viên từ chối đi làm', history: [{ action: 'CANCELLED', actionAt: '09:00:00 10/12/2026' }] }
   ];
   APP_DATA.employeeProfiles = [{ employeeCode: 'BL3800', status: 'DRAFT' }];
 }
@@ -109,7 +119,15 @@ async function main() {
       const r = await api(server, '/api/hr-profile/released-codes', HR_CREATE);
       assertEqual(r.status, 200, JSON.stringify(r.body));
       const codes = (r.body.results || []).map(x => x.employeeCode);
-      assertEqual(JSON.stringify(codes), JSON.stringify(['BL3900']), 'Chỉ đúng 1 mã (BL3900) đủ điều kiện — loại BL3777 (chưa released), BL3800 (đã có người dùng lại), BL4000 (IN_PROGRESS), BL4100 (OFFBOARDING)');
+      assertEqual(JSON.stringify(codes), JSON.stringify(['BL3900', 'BL9999']), 'Chỉ đúng 2 mã (BL3900, BL9999) đủ điều kiện — loại BL3777 (chưa released), BL3800 (đã có người dùng lại), BL4000 (IN_PROGRESS), BL4100 (OFFBOARDING); BL9999 dù có 2 bản ghi (6a+6b) chỉ tính 1 lần');
+    });
+
+    await run.run('GET /released-codes: DEDUPE — mã BL9999 được giải phóng 2 LẦN (2 quy trình khác nhau) chỉ hiện ĐÚNG 1 DÒNG, giữ bản gần đây nhất (id lớn nhất)', async () => {
+      const r = await api(server, '/api/hr-profile/released-codes', HR_CREATE);
+      const rows = (r.body.results || []).filter(x => x.employeeCode === 'BL9999');
+      assertEqual(rows.length, 1, 'BL9999 phải chỉ xuất hiện ĐÚNG 1 lần trong danh sách, không trùng lặp');
+      assertEqual(rows[0].formerCandidateName, 'Ứng Viên Thứ Hai (giải phóng lần 2, gần đây nhất)', 'Phải giữ bản ghi gần đây nhất (id=7), không phải id=6');
+      assertEqual(rows[0].cancelReason, 'Ứng viên từ chối đi làm');
     });
 
     await run.run('GET /released-codes: kết quả trả đủ thông tin tham khảo (tên ứng viên cũ, Phòng Ban, Chức Danh, lý do huỷ, thời điểm huỷ)', async () => {
@@ -125,7 +143,8 @@ async function main() {
     await run.run('GET /released-codes: sau khi mã BL3900 cũng được dùng lại (có hồ sơ mới) -> KHÔNG còn hiện trong danh sách nữa', async () => {
       APP_DATA.employeeProfiles.push({ employeeCode: 'BL3900', status: 'DRAFT' });
       const r = await api(server, '/api/hr-profile/released-codes', HR_CREATE);
-      assertEqual(JSON.stringify(r.body.results || []), '[]', 'Không còn mã nào thật sự trống nữa');
+      const codes = (r.body.results || []).map(x => x.employeeCode);
+      assertEqual(JSON.stringify(codes), JSON.stringify(['BL9999']), 'BL3900 không còn trống nữa (vừa có hồ sơ mới), chỉ còn BL9999 (vẫn trống) trong danh sách');
     });
 
     run.summary();

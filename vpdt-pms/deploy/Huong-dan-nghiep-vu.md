@@ -13771,12 +13771,23 @@ danh sách (không cần nhập gì), chọn 1 kết quả chỉ điền lại M
 (KHÔNG điền Họ Tên — khác "Kiểm Tra Nhân Sự Cũ", đây là ứng viên MỚI
 HOÀN TOÀN, không phải người cũ quay lại).
 
-**Test**: `test-employeeprofile-released-codes.js` (file mới, 4 kịch
-bản) — xác nhận quyền, lọc đúng chỉ mã thật sự trống (loại trừ: chưa
-giải phóng, đã có người dùng lại, đang IN_PROGRESS, OFFBOARDING), trả
-đủ thông tin tham khảo. Tự xác nhận bắt được regression (tạm bỏ điều
-kiện lọc "còn trống", 3/4 test FAIL đúng kỳ vọng; khôi phục lại 4/4
-pass). Hồi quy đầy đủ không lỗi. CSP sweep sạch.
+**Vá thêm cùng đợt (phát hiện bởi agent review độc lập)**: 1 Mã Nhân
+Viên có thể được giải phóng NHIỀU LẦN (quy trình #1 Huỷ → giải phóng →
+cấp lại cho ứng viên khác ở quy trình #2 → ứng viên đó CŨNG không nhận
+việc → quy trình #2 lại bị Huỷ → giải phóng LẦN NỮA) — trước đây route
+liệt kê THẲNG mọi quy trình khớp điều kiện mà KHÔNG dedupe theo
+`employeeCode`, khiến danh sách gợi ý hiện TRÙNG cùng 1 mã 2 lần (kèm
+thông tin ứng viên cũ khác nhau), gây nhiễu cho HR dù chọn dòng nào
+cũng điền đúng mã. Đã vá: dedupe theo `employeeCode`, mỗi mã chỉ giữ
+đúng 1 dòng, ưu tiên quy trình gần đây nhất (id lớn nhất).
+
+**Test**: `test-employeeprofile-released-codes.js` (5 kịch bản) — xác
+nhận quyền, lọc đúng chỉ mã thật sự trống (loại trừ: chưa giải phóng,
+đã có người dùng lại, đang IN_PROGRESS, OFFBOARDING), trả đủ thông tin
+tham khảo, VÀ dedupe đúng khi 1 mã được giải phóng 2 lần (giữ bản gần
+đây nhất). Tự xác nhận bắt được regression (tạm bỏ dedupe, 3/5 test
+FAIL đúng kỳ vọng; khôi phục lại 5/5 pass). Hồi quy đầy đủ (138 kịch
+bản liên quan HR/Onboarding) không lỗi. CSP sweep sạch.
 
 **Thao tác deploy**: chỉ cần copy code + `pm2 restart`, không đổi
 `schema.sql`/`.env`/`dependencies`.

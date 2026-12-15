@@ -1454,8 +1454,21 @@ router.get('/released-codes', requireProfileCreateOrEdit, async (req, res) => {
       getAllForCollection('hrProcesses'), getAppDataValue('employeeProfiles')
     ]);
     const stillTaken = new Set((employeeProfiles || []).map(p => p.employeeCode));
-    const results = (hrProcesses || [])
-      .filter(p => p.processType === 'ONBOARDING' && p.status === 'CANCELLED' && p.employeeCodeReleased === true && !stillTaken.has(p.employeeCode))
+    const candidates = (hrProcesses || [])
+      .filter(p => p.processType === 'ONBOARDING' && p.status === 'CANCELLED' && p.employeeCodeReleased === true && !stillTaken.has(p.employeeCode));
+    // LỖI ĐÃ VÁ (phát hiện bởi agent review độc lập, 12/2026): 1 Mã Nhân Viên có thể được giải phóng NHIỀU
+    // LẦN (quy trình #1 Huỷ -> giải phóng -> cấp lại cho ứng viên khác ở quy trình #2 -> ứng viên đó CŨNG
+    // không nhận việc -> quy trình #2 lại bị Huỷ -> giải phóng LẦN NỮA) — trước đây liệt kê THẲNG mọi quy
+    // trình khớp điều kiện mà KHÔNG dedupe theo employeeCode, hiện TRÙNG mã 2 lần trong gợi ý (kèm thông
+    // tin ứng viên cũ KHÁC NHAU), gây nhiễu cho HR dù chọn mã nào cũng điền đúng employeeCode. Dedupe —
+    // mỗi mã chỉ giữ ĐÚNG 1 dòng, ưu tiên quy trình gần đây nhất (id lớn nhất — hrProcesses.id tự tăng
+    // dần theo thời gian tạo, xem createForCollection()/lib/recordStore.js).
+    const latestByCode = new Map();
+    for (const p of candidates) {
+      const prev = latestByCode.get(p.employeeCode);
+      if (!prev || p.id > prev.id) latestByCode.set(p.employeeCode, p);
+    }
+    const results = [...latestByCode.values()]
       .map(p => ({
         employeeCode: p.employeeCode, formerCandidateName: p.fullName || '',
         dept: p.employeeDept || '', jobTitle: p.employeeJobTitle || '', cancelReason: p.cancelReason || '',
