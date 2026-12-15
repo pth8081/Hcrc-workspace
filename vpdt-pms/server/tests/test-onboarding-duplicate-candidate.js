@@ -350,6 +350,35 @@ async function main() {
       })(),
       APP_DATA_STORE.employeeProfiles.filter(x => x.employeeCode === 'BL3904'));
 
+    // ===== (8e) LỖI THẬT PRODUCTION (12/2026, báo cáo kèm ảnh chụp — "Nguyễn Viết Trưởng" bị CODE_COLLISION_
+    // BLOCKED ở CẢ 2 mã khác nhau cho CÙNG 1 người — dấu hiệu đã có 2+ bản ghi Onboarding trùng): gửi 1 lượt
+    // để TRỐNG Mã Nhân Viên tạo thành công (tự sinh mã), sau đó HR (tưởng lượt trước lỗi, hoặc chủ đích)
+    // tạo LẠI CHO ĐÚNG CÙNG NGƯỜI (cùng Họ Tên + Phòng Ban + Chức Danh) nhưng lần này dùng "♻️ Mã Đã Giải
+    // Phóng" (gõ sẵn 1 mã khác) — TRƯỚC ĐÂY nhánh clientProvidedEmployeeCode bỏ qua hẳn kiểm tra trùng tên
+    // (chỉ áp dụng Tái Tuyển có đối chiếu CCCD/Ngày sinh riêng), lọt qua tạo thêm 1 bản ghi Onboarding ĐỘC
+    // LẬP thứ 2 cho CÙNG 1 người ở mã KHÁC — PHẢI CHẶN 409 ngay, không được tạo thêm =====
+    resetAppData(); resetRecords();
+    RECORDS.hrProcesses.push({
+      id: 9105, processType: 'ONBOARDING', status: 'CANCELLED', employeeCode: 'BL3900',
+      fullName: 'Mai Thị Trúc Quỳnh (đã giải phóng)', employeeDept: 'Siêu thị 63 Hàng Trống', employeeJobTitle: 'Nhân viên bán hàng',
+      creator: 'hr1', createdAt: '10:03:33 08/12/2026'
+    });
+    const rFirstBlank = await api(server, onboardingPayloadStore({ fullName: 'Nguyễn Viết Trưởng' }), HR1);
+    check('(8e) setup: tạo Onboarding lần 1 cho "Nguyễn Viết Trưởng" (để trống Mã Nhân Viên) -> thành công',
+      rFirstBlank.status === 200, rFirstBlank);
+    const rSecondReleasedCode = await api(server, onboardingPayloadStore({
+      fullName: 'Nguyễn Viết Trưởng', employeeCode: 'BL3900'
+    }), HR1);
+    check('(8e) LỖI ĐÃ VÁ: tạo Onboarding lần 2 CÙNG "Nguyễn Viết Trưởng" (dùng Mã Đã Giải Phóng BL3900) -> PHẢI CHẶN 409, không tạo thêm bản ghi trùng',
+      rSecondReleasedCode.status === 409 && /ĐANG THỰC HIỆN cho/.test(rSecondReleasedCode.body?.error || ''),
+      rSecondReleasedCode);
+    check('(8e) KHÔNG có hồ sơ employeeProfiles nào được tạo thêm cho BL3900 (bị chặn trước khi push)',
+      !APP_DATA_STORE.employeeProfiles.some(x => x.employeeCode === 'BL3900'),
+      APP_DATA_STORE.employeeProfiles.filter(x => x.employeeCode === 'BL3900'));
+    check('(8e) chỉ ĐÚNG 1 quy trình Onboarding IN_PROGRESS cho "Nguyễn Viết Trưởng" trong toàn hệ thống',
+      RECORDS.hrProcesses.filter(p => p.fullName === 'Nguyễn Viết Trưởng' && p.status === 'IN_PROGRESS').length === 1,
+      RECORDS.hrProcesses.filter(p => p.fullName === 'Nguyễn Viết Trưởng'));
+
     // ===== (8d) BẪY CHẶN REGRESSION (theo khuyến nghị agent review độc lập, 12/2026): dù KHÔNG có đường
     // thật nào trong hệ thống hiện tại khiến 1 hồ sơ ACTIVE (nhân viên thật đang làm việc, đã liên kết tài
     // khoản) mang `onboardingQueueStatus==='CANCELLED'` (field này chỉ được gán bởi

@@ -13875,3 +13875,43 @@ HR/Onboarding không lỗi.
 
 **Thao tác deploy**: chỉ cần copy code + `pm2 restart`, không đổi
 `schema.sql`/`.env`/`dependencies`.
+
+**Vá tiếp — lỗ hổng thật trong lớp chắn chống trùng ứng viên (v32.35,
+cùng ngày, báo cáo thật kèm ảnh chụp — "Nguyễn Viết Trưởng" bị
+CODE_COLLISION_BLOCKED ở CẢ 2 mã KHÁC NHAU cho CÙNG 1 người)**:
+lớp chắn "trùng tên + Phòng Ban + Chức Danh" (thêm lúc vá lỗi "Đoàn
+Ngọc Minh" trước đây) chỉ áp dụng khi để TRỐNG Mã Nhân Viên
+(`!clientProvidedEmployeeCode`) — vô tình BỎ QUA luôn cả nhánh MỚI
+"cấp lại Mã Đã Giải Phóng cho ứng viên MỚI" (`releasedCodeReuse`),
+vì nhánh đó CŨNG dùng `clientProvidedEmployeeCode` (gõ sẵn mã chọn từ
+panel "♻️ Mã Đã Giải Phóng"), giống hệt điều kiện Tái Tuyển (vốn ĐÚNG
+khi bỏ qua, vì Tái Tuyển là cùng 1 người quay lại, có đối chiếu CCCD/
+Ngày sinh riêng). Kịch bản xảy ra thật: 1 lượt gửi để TRỐNG Mã Nhân
+Viên tạo thành công 1 người (tự sinh mã X) — HR không thấy phản hồi rõ
+(mạng chập chờn/nghi ngờ lỗi), gửi lại CHO CÙNG NGƯỜI nhưng lần này
+chọn mã qua "♻️ Mã Đã Giải Phóng" (mã Y) — lọt qua lớp chắn trùng tên,
+tạo thêm 1 quy trình Onboarding ĐỘC LẬP thứ 2 cho cùng 1 người ở mã
+khác, dẫn tới mọi lần tạo Onboarding SAU ĐÓ (dù dùng mã nào) đều có
+thể bị chặn nhầm nếu trùng 1 trong 2 mã của người này.
+
+**Sửa**: điều kiện kiểm tra trùng tên giờ là "không phải Tái Tuyển
+thật" — áp dụng khi `!clientProvidedEmployeeCode || releasedCodeReuse`
+(tức luôn kiểm tra trừ khi đang đi qua nhánh `existing` rehire có đối
+chiếu CCCD/Ngày sinh riêng).
+
+**Xử lý dữ liệu đã lỡ tạo trùng**: cần vào "Danh Sách Quy Trình" tìm
+tên ứng viên bị trùng (`Nguyễn Viết Trưởng` trong báo cáo này), xác
+định quy trình nào là THẬT (đang có checklist/tiến độ thật), Huỷ Quy
+Trình bản ghi THỪA còn lại (không xoá hẳn, giữ lịch sử tra soát).
+
+**Test**: thêm 1 kịch bản vào `test-onboarding-duplicate-candidate.js`
+(27 kịch bản) tái hiện CHÍNH XÁC sự cố thật (tạo trống mã thành công,
+tạo lại cùng người qua Mã Đã Giải Phóng -> phải chặn 409). Tự xác nhận
+bắt được regression — tắt thử điều kiện mới, test KHÔNG chỉ fail đúng
+chỗ mà còn tái hiện ĐÚNG hiện tượng thật (2 hrProcesses `IN_PROGRESS`
+riêng biệt cho cùng 1 tên — khớp hệt ảnh chụp người dùng gửi); khôi
+phục lại 27/27 pass. Hồi quy đầy đủ (158+ kịch bản liên quan HR/
+Onboarding, cả đường tạo tay lẫn Nhập Excel hàng loạt) không lỗi.
+
+**Thao tác deploy**: chỉ cần copy code + `pm2 restart`, không đổi
+`schema.sql`/`.env`/`dependencies`.
