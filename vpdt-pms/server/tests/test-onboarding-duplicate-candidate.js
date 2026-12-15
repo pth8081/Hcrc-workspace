@@ -350,6 +350,30 @@ async function main() {
       })(),
       APP_DATA_STORE.employeeProfiles.filter(x => x.employeeCode === 'BL3904'));
 
+    // ===== (8d) BẪY CHẶN REGRESSION (theo khuyến nghị agent review độc lập, 12/2026): dù KHÔNG có đường
+    // thật nào trong hệ thống hiện tại khiến 1 hồ sơ ACTIVE (nhân viên thật đang làm việc, đã liên kết tài
+    // khoản) mang `onboardingQueueStatus==='CANCELLED'` (field này chỉ được gán bởi
+    // cancelOnboardingQueueProfile(), luôn đi kèm status DRAFT — xem lib/employeeProfile.js), vẫn cần 1
+    // "bẫy" canh gác: nếu SAU NÀY có thay đổi vô tình nới lỏng `isCancelledQueuePlaceholder()` (VD bỏ sót
+    // điều kiện status==='DRAFT'), 1 hồ sơ ACTIVE/đã liên kết tài khoản như thế này KHÔNG ĐƯỢC PHÉP bị gỡ
+    // bỏ — phải tiếp tục CHẶN 409 như hồ sơ nhân sự thật đang hoạt động =====
+    resetAppData(); resetRecords();
+    RECORDS.hrProcesses.push({
+      id: 9104, processType: 'ONBOARDING', status: 'CANCELLED', employeeCode: 'BL3905',
+      fullName: 'Trường Hợp Giả Định (không xảy ra thật)', employeeDept: 'Siêu thị 63 Hàng Trống', employeeJobTitle: 'Nhân viên bán hàng',
+      creator: 'hr1', createdAt: '16:00:00 11/12/2026'
+    });
+    APP_DATA_STORE.employeeProfiles.push({
+      employeeCode: 'BL3905', status: 'ACTIVE', processId: 9104, username: 'bl3905user', onboardingQueueStatus: 'CANCELLED'
+    });
+    const rActiveGuard = await api(server, onboardingPayloadStore({
+      fullName: 'Ứng Viên Không Được Phép Cấp Mã Này', employeeCode: 'BL3905'
+    }), HR1);
+    check('BẪY CHẶN: hồ sơ ACTIVE + đã liên kết tài khoản (dù onboardingQueueStatus=CANCELLED giả định) KHÔNG ĐƯỢC coi là "mẩu ghi chú" -> vẫn CHẶN 409, KHÔNG xoá/cấp lại',
+      rActiveGuard.status === 409 && APP_DATA_STORE.employeeProfiles.filter(x => x.employeeCode === 'BL3905').length === 1
+      && APP_DATA_STORE.employeeProfiles.find(x => x.employeeCode === 'BL3905').status === 'ACTIVE',
+      rActiveGuard);
+
     // ===== (9) ĐỐI CHỨNG: gõ 1 Mã Nhân Viên CHƯA TỪNG tồn tại VÀ CHƯA TỪNG được giải phóng (gõ nhầm) ->
     // VẪN PHẢI CHẶN 400 như hành vi gốc — xác nhận (8) không nới lỏng quá tay, không phải "gõ mã nào cũng
     // được chấp nhận" =====
