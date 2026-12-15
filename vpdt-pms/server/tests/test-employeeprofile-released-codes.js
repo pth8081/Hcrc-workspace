@@ -66,9 +66,26 @@ function resetData() {
       cancelReason: 'Không liên hệ được', history: [{ action: 'CANCELLED', actionAt: '08:00:00 01/12/2026' }] },
     { id: 7, processType: 'ONBOARDING', status: 'CANCELLED', employeeCode: 'BL9999',
       fullName: 'Ứng Viên Thứ Hai (giải phóng lần 2, gần đây nhất)', employeeDept: 'Siêu thị Y', employeeJobTitle: 'Thủ kho',
-      cancelReason: 'Ứng viên từ chối đi làm', history: [{ action: 'CANCELLED', actionAt: '09:00:00 10/12/2026' }] }
+      cancelReason: 'Ứng viên từ chối đi làm', history: [{ action: 'CANCELLED', actionAt: '09:00:00 10/12/2026' }] },
+    // (9) TÁI HIỆN ĐÚNG SỰ CỐ THẬT PRODUCTION (script chẩn đoán phát hiện 11/11 mã bị chặn, 12/2026): quy
+    // trình CANCELLED, nhưng hồ sơ employeeProfiles vẫn còn 1 "mẩu ghi chú báo cáo" (Huỷ qua "✖ Hủy" ở tab
+    // Hồ Sơ Onboarding, route .../onboarding-queue/cancel CỐ Ý giữ nguyên, KHÔNG xoá — xem
+    // cancelOnboardingQueueProfile()) — DRAFT + CÒN processId (của quy trình #9 này) + CHƯA liên kết tài
+    // khoản + onboardingQueueStatus=CANCELLED -> VẪN PHẢI hiện trong gợi ý (bản sửa mới nhất).
+    { id: 9, processType: 'ONBOARDING', status: 'CANCELLED', employeeCode: 'BL3904',
+      fullName: 'Hoàng Văn Hiếu (Hủy qua Hồ Sơ Onboarding)', employeeDept: 'Siêu thị Minh Khai', employeeJobTitle: 'Nhân viên bán hàng',
+      cancelReason: 'Nhân sự không đến nhận việc', history: [{ action: 'CANCELLED', actionAt: '15:37:04 11/12/2026' }] },
+    // (10) ĐỐI CHỨNG: hồ sơ DRAFT còn processId, CHƯA liên kết tài khoản, nhưng onboardingQueueStatus vẫn
+    // "PENDING" (chưa thật sự Huỷ ở hàng đợi, dù hrProcesses dưới đã CANCELLED — tình huống cực hiếm, chỉ
+    // để xác nhận KHÔNG bị nới lỏng quá tay) -> KHÔNG được coi là "mẩu ghi chú", VẪN bị chặn (không hiện).
+    { id: 10, processType: 'ONBOARDING', status: 'CANCELLED', employeeCode: 'BL3850',
+      fullName: 'Đối Chứng Chưa Thật Sự Huỷ Hàng Đợi', employeeDept: 'Siêu thị A', employeeJobTitle: 'Nhân viên bán hàng', history: [] }
   ];
-  APP_DATA.employeeProfiles = [{ employeeCode: 'BL3800', status: 'DRAFT' }];
+  APP_DATA.employeeProfiles = [
+    { employeeCode: 'BL3800', status: 'DRAFT' },
+    { employeeCode: 'BL3904', status: 'DRAFT', processId: 9, username: null, onboardingQueueStatus: 'CANCELLED' },
+    { employeeCode: 'BL3850', status: 'DRAFT', processId: 10, username: null, onboardingQueueStatus: 'PENDING' }
+  ];
 }
 resetData();
 
@@ -130,7 +147,19 @@ async function main() {
       const r = await api(server, '/api/hr-profile/released-codes', HR_CREATE);
       assertEqual(r.status, 200, JSON.stringify(r.body));
       const codes = (r.body.results || []).map(x => x.employeeCode);
-      assertEqual(JSON.stringify(codes), JSON.stringify(['BL3777', 'BL3900', 'BL9999']), 'Đúng 3 mã (BL3777, BL3900, BL9999) đủ điều kiện — BL3777 dữ liệu lịch sử KHÔNG có cờ released vẫn phải hiện (bản sửa 12/2026); loại BL3800 (đã có người dùng lại), BL4000 (IN_PROGRESS), BL4100 (OFFBOARDING); BL9999 dù có 2 bản ghi (6a+6b) chỉ tính 1 lần');
+      assertEqual(JSON.stringify(codes), JSON.stringify(['BL3777', 'BL3900', 'BL3904', 'BL9999']), 'Đúng 4 mã đủ điều kiện (BL3777, BL3900, BL3904, BL9999) — BL3777 dữ liệu lịch sử KHÔNG có cờ released; BL3904 có hồ sơ "mẩu ghi chú báo cáo" (DRAFT/processId/chưa liên kết/onboardingQueueStatus=CANCELLED) vẫn phải hiện; loại BL3800 (đã có người dùng lại), BL3850 (onboardingQueueStatus vẫn PENDING, chưa phải mẩu ghi chú), BL4000 (IN_PROGRESS), BL4100 (OFFBOARDING); BL9999 dù có 2 bản ghi (6a+6b) chỉ tính 1 lần');
+    });
+
+    await run.run('GET /released-codes: BL3904 (mẩu ghi chú báo cáo, Huỷ qua "✖ Hủy" ở Hồ Sơ Onboarding) VẪN PHẢI hiện dù employeeProfiles còn 1 dòng DRAFT giữ mã', async () => {
+      const r = await api(server, '/api/hr-profile/released-codes', HR_CREATE);
+      const codes = (r.body.results || []).map(x => x.employeeCode);
+      assert(codes.includes('BL3904'), 'BL3904 phải có trong danh sách gợi ý: ' + JSON.stringify(codes));
+    });
+
+    await run.run('GET /released-codes: BL3850 (onboardingQueueStatus vẫn PENDING, KHÔNG phải mẩu ghi chú Huỷ) KHÔNG được hiện', async () => {
+      const r = await api(server, '/api/hr-profile/released-codes', HR_CREATE);
+      const codes = (r.body.results || []).map(x => x.employeeCode);
+      assert(!codes.includes('BL3850'), 'BL3850 KHÔNG được có trong danh sách gợi ý: ' + JSON.stringify(codes));
     });
 
     await run.run('GET /released-codes: DEDUPE — mã BL9999 được giải phóng 2 LẦN (2 quy trình khác nhau) chỉ hiện ĐÚNG 1 DÒNG, giữ bản gần đây nhất (id lớn nhất)', async () => {
@@ -162,7 +191,7 @@ async function main() {
       APP_DATA.employeeProfiles.push({ employeeCode: 'BL3900', status: 'DRAFT' });
       const r = await api(server, '/api/hr-profile/released-codes', HR_CREATE);
       const codes = (r.body.results || []).map(x => x.employeeCode);
-      assertEqual(JSON.stringify(codes), JSON.stringify(['BL3777', 'BL9999']), 'BL3900 không còn trống nữa (vừa có hồ sơ mới), chỉ còn BL3777 + BL9999 (vẫn trống) trong danh sách');
+      assertEqual(JSON.stringify(codes), JSON.stringify(['BL3777', 'BL3904', 'BL9999']), 'BL3900 không còn trống nữa (vừa có hồ sơ mới), chỉ còn BL3777 + BL3904 + BL9999 (vẫn trống) trong danh sách');
     });
 
     run.summary();

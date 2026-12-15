@@ -1459,12 +1459,20 @@ router.get('/search-inactive', requireProfileCreateOrEdit, async (req, res) => {
 // employeeProfiles hiện tại — mã có thật sự đang trống hay không) — khớp ĐÚNG điều kiện cho phép thật ở
 // createOnboardingProcessRecord() (xem sửa cùng đợt), không lệch pha "gợi ý được nhưng gõ tay vẫn bị
 // chặn" hoặc ngược lại.
+//
+// SỬA TIẾP (cùng ngày, theo script chẩn đoán thật trên production — 11/11 mã bị chặn, TẤT CẢ đều do còn
+// 1 hồ sơ employeeProfiles DRAFT, chưa liên kết tài khoản, `onboardingQueueStatus==='CANCELLED'`): đây là
+// hồ sơ "mẩu ghi chú báo cáo" do Huỷ qua nút "✖ Hủy" ở tab "🕐 Hồ Sơ Onboarding" (route .../onboarding-
+// queue/cancel) — route đó CỐ Ý giữ nguyên hồ sơ Nháp để báo cáo, không phải 1 nhân viên thật. KHÔNG nên
+// coi là "đang giữ mã" — loại khỏi `stillTaken` qua CẢ 3 điều kiện an toàn (DRAFT + chưa liên kết tài
+// khoản + đã đánh dấu Huỷ ở đúng hàng đợi) y hệt createOnboardingProcessRecord().
 router.get('/released-codes', requireProfileCreateOrEdit, async (req, res) => {
   try {
     const [hrProcesses, employeeProfiles] = await Promise.all([
       getAllForCollection('hrProcesses'), getAppDataValue('employeeProfiles')
     ]);
-    const stillTaken = new Set((employeeProfiles || []).map(p => p.employeeCode));
+    const isCancelledQueuePlaceholder = (p) => p.status === 'DRAFT' && !p.username && p.onboardingQueueStatus === 'CANCELLED';
+    const stillTaken = new Set((employeeProfiles || []).filter(p => !isCancelledQueuePlaceholder(p)).map(p => p.employeeCode));
     const candidates = (hrProcesses || [])
       .filter(p => p.processType === 'ONBOARDING' && p.status === 'CANCELLED' && !stillTaken.has(p.employeeCode));
     // LỖI ĐÃ VÁ (phát hiện bởi agent review độc lập, 12/2026): 1 Mã Nhân Viên có thể được giải phóng NHIỀU

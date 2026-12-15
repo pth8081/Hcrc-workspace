@@ -321,6 +321,59 @@ async function main() {
       rLegacyReleaseReuse.status === 200 && rLegacyReleaseReuse.body?.item?.employeeCode === 'BL3898',
       rLegacyReleaseReuse);
 
+    // ===== (8c) TÁI HIỆN ĐÚNG SỰ CỐ THẬT PRODUCTION (script chẩn đoán phát hiện 11/11 mã bị chặn, 12/2026,
+    // sau khi đã có bản vá 8b ở trên): quy trình CANCELLED, nhưng employeeProfiles vẫn còn 1 "mẩu ghi chú
+    // báo cáo" (Huỷ qua "✖ Hủy" ở tab Hồ Sơ Onboarding — route .../onboarding-queue/cancel CỐ Ý giữ
+    // nguyên hồ sơ Nháp, KHÔNG xoá — xem cancelOnboardingQueueProfile()/lib/employeeProfile.js) — DRAFT +
+    // CÒN processId + CHƯA liên kết tài khoản + onboardingQueueStatus=CANCELLED. Gõ ĐÚNG mã đó cho 1 ứng
+    // viên MỚI vẫn PHẢI thành công, VÀ hồ sơ "mẩu ghi chú" cũ phải được gỡ bỏ để không còn 2 dòng
+    // employeeProfiles cùng chung 1 employeeCode =====
+    resetAppData(); resetRecords();
+    RECORDS.hrProcesses.push({
+      id: 9103, processType: 'ONBOARDING', status: 'CANCELLED', employeeCode: 'BL3904',
+      fullName: 'Hoàng Văn Hiếu (Hủy qua Hồ Sơ Onboarding)', employeeDept: 'Siêu thị 63 Hàng Trống', employeeJobTitle: 'Nhân viên bán hàng',
+      creator: 'hr1', createdAt: '15:37:04 11/12/2026'
+    });
+    APP_DATA_STORE.employeeProfiles.push({
+      employeeCode: 'BL3904', status: 'DRAFT', processId: 9103, username: null, onboardingQueueStatus: 'CANCELLED'
+    });
+    const rQueuePlaceholderReuse = await api(server, onboardingPayloadStore({
+      fullName: 'Ứng Viên Mới Khác Hẳn (sau mẩu ghi chú báo cáo)', employeeCode: 'BL3904'
+    }), HR1);
+    check('MỚI: mã còn "mẩu ghi chú báo cáo" (Huỷ qua Hồ Sơ Onboarding) vẫn cho phép cấp lại -> tạo thành công (200)',
+      rQueuePlaceholderReuse.status === 200 && rQueuePlaceholderReuse.body?.item?.employeeCode === 'BL3904',
+      rQueuePlaceholderReuse);
+    check('MỚI: hồ sơ "mẩu ghi chú báo cáo" cũ đã được GỠ BỎ — chỉ còn ĐÚNG 1 hồ sơ employeeProfiles mang mã BL3904 (hồ sơ MỚI, gắn đúng processId quy trình mới)',
+      (() => {
+        const matches = APP_DATA_STORE.employeeProfiles.filter(x => x.employeeCode === 'BL3904');
+        return matches.length === 1 && matches[0].processId === rQueuePlaceholderReuse.body?.item?.id && matches[0].status === 'DRAFT';
+      })(),
+      APP_DATA_STORE.employeeProfiles.filter(x => x.employeeCode === 'BL3904'));
+
+    // ===== (8d) BẪY CHẶN REGRESSION (theo khuyến nghị agent review độc lập, 12/2026): dù KHÔNG có đường
+    // thật nào trong hệ thống hiện tại khiến 1 hồ sơ ACTIVE (nhân viên thật đang làm việc, đã liên kết tài
+    // khoản) mang `onboardingQueueStatus==='CANCELLED'` (field này chỉ được gán bởi
+    // cancelOnboardingQueueProfile(), luôn đi kèm status DRAFT — xem lib/employeeProfile.js), vẫn cần 1
+    // "bẫy" canh gác: nếu SAU NÀY có thay đổi vô tình nới lỏng `isCancelledQueuePlaceholder()` (VD bỏ sót
+    // điều kiện status==='DRAFT'), 1 hồ sơ ACTIVE/đã liên kết tài khoản như thế này KHÔNG ĐƯỢC PHÉP bị gỡ
+    // bỏ — phải tiếp tục CHẶN 409 như hồ sơ nhân sự thật đang hoạt động =====
+    resetAppData(); resetRecords();
+    RECORDS.hrProcesses.push({
+      id: 9104, processType: 'ONBOARDING', status: 'CANCELLED', employeeCode: 'BL3905',
+      fullName: 'Trường Hợp Giả Định (không xảy ra thật)', employeeDept: 'Siêu thị 63 Hàng Trống', employeeJobTitle: 'Nhân viên bán hàng',
+      creator: 'hr1', createdAt: '16:00:00 11/12/2026'
+    });
+    APP_DATA_STORE.employeeProfiles.push({
+      employeeCode: 'BL3905', status: 'ACTIVE', processId: 9104, username: 'bl3905user', onboardingQueueStatus: 'CANCELLED'
+    });
+    const rActiveGuard = await api(server, onboardingPayloadStore({
+      fullName: 'Ứng Viên Không Được Phép Cấp Mã Này', employeeCode: 'BL3905'
+    }), HR1);
+    check('BẪY CHẶN: hồ sơ ACTIVE + đã liên kết tài khoản (dù onboardingQueueStatus=CANCELLED giả định) KHÔNG ĐƯỢC coi là "mẩu ghi chú" -> vẫn CHẶN 409, KHÔNG xoá/cấp lại',
+      rActiveGuard.status === 409 && APP_DATA_STORE.employeeProfiles.filter(x => x.employeeCode === 'BL3905').length === 1
+      && APP_DATA_STORE.employeeProfiles.find(x => x.employeeCode === 'BL3905').status === 'ACTIVE',
+      rActiveGuard);
+
     // ===== (9) ĐỐI CHỨNG: gõ 1 Mã Nhân Viên CHƯA TỪNG tồn tại VÀ CHƯA TỪNG được giải phóng (gõ nhầm) ->
     // VẪN PHẢI CHẶN 400 như hành vi gốc — xác nhận (8) không nới lỏng quá tay, không phải "gõ mã nào cũng
     // được chấp nhận" =====
