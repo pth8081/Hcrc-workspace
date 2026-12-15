@@ -13832,3 +13832,46 @@ Onboarding không lỗi.
 
 **Thao tác deploy**: chỉ cần copy code + `pm2 restart`, không đổi
 `schema.sql`/`.env`/`dependencies`.
+
+**Vá tiếp — nguyên nhân thật khiến vẫn "0 mã đủ điều kiện" sau bản
+trên (v32.34, cùng ngày, phát hiện qua script chẩn đoán THẬT chạy
+production — `scripts/diagnose-released-codes.js` — cho kết quả 11/11
+mã bị chặn)**: TẤT CẢ các mã bị chặn đều do còn 1 hồ sơ
+`employeeProfiles` ở trạng thái DRAFT, chưa liên kết tài khoản, nhưng
+`onboardingQueueStatus==='CANCELLED'` — đây là hồ sơ "mẩu ghi chú báo
+cáo" do Huỷ qua nút "✖ Hủy" ở tab "🕐 Hồ Sơ Onboarding"
+(`POST .../onboarding-queue/cancel`) — route đó CỐ Ý giữ nguyên hồ sơ
+Nháp "để phục vụ báo cáo sau này" (xem
+`cancelOnboardingQueueProfile()`), KHÁC hẳn "Huỷ Quy Trình" (xoá hẳn
+hồ sơ Nháp). Bản v32.33/v32.34(bản đầu) chỉ xử lý đúng trường hợp "Huỷ
+Quy Trình" (xoá hẳn) — chưa xử lý trường hợp "✖ Hủy" (giữ lại) này.
+
+**Sửa**: nhận diện 1 hồ sơ employeeProfiles là "mẩu ghi chú báo cáo"
+(không còn tính là đang giữ mã) qua ĐÚNG 3 điều kiện: `status===
+'DRAFT'` + chưa liên kết tài khoản (`!username`) + `onboardingQueueStatus
+==='CANCELLED'`. Áp dụng ở cả `GET /api/hr-profile/released-codes`
+(loại khỏi `stillTaken`) VÀ `createOnboardingProcessRecord()` (loại
+khỏi điều kiện `existing`). Khi THẬT SỰ cấp lại mã, hồ sơ "mẩu ghi
+chú" cũ được GỠ BỎ (xoá hẳn khỏi mảng) ngay trước khi tạo hồ sơ Nháp
+mới — bắt buộc, để không có 2 dòng employeeProfiles cùng chung 1
+employeeCode (phá bất biến "employeeCode duy nhất" nhiều nơi khác dựa
+vào). Không mất dữ liệu báo cáo có ý nghĩa — lý do/thời điểm Huỷ đã
+được cascade ghi vào chính bản ghi hrProcesses (`cancelReason`/
+`history`), không chỉ tồn tại riêng ở hồ sơ Nháp bị gỡ.
+
+Cũng cập nhật `scripts/diagnose-released-codes.js` để không còn báo
+nhầm các mã này là "BỊ CHẶN".
+
+**Test**: thêm 2 kịch bản vào `test-employeeprofile-released-codes.js`
+(8 kịch bản) tái hiện đúng tình huống thật (mã có hồ sơ "mẩu ghi chú"
+vẫn phải hiện trong gợi ý) + 1 đối chứng (hồ sơ `onboardingQueueStatus`
+còn PENDING, chưa thật sự Huỷ ở hàng đợi, vẫn phải bị chặn như cũ).
+Thêm 1 kịch bản vào `test-onboarding-duplicate-candidate.js` (22 kịch
+bản) tái hiện đúng đường tạo Onboarding gõ tay, xác nhận hồ sơ cũ được
+gỡ bỏ đúng, không còn 2 dòng cùng mã. Tự xác nhận bắt được regression
+(tạm tắt điều kiện nhận diện, đúng 3/8 + 2/22 test FAIL ở các kịch bản
+mới; khôi phục lại pass hết). Hồi quy đầy đủ 157 kịch bản liên quan
+HR/Onboarding không lỗi.
+
+**Thao tác deploy**: chỉ cần copy code + `pm2 restart`, không đổi
+`schema.sql`/`.env`/`dependencies`.

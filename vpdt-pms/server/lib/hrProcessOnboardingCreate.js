@@ -66,9 +66,20 @@ async function createOnboardingProcessRecord(payload, freshUser, appData) {
   await withLockedAppDataValue('employeeProfiles', async (list) => {
     const arr = Array.isArray(list) ? list : [];
 
+    // MỚI (12/2026, theo yêu cầu TRỰC TIẾP người dùng, báo cáo thật kèm ảnh chụp — vẫn báo "0 mã đủ điều
+    // kiện" dù rất nhiều quy trình đã Huỷ, nguyên nhân xác định qua script chẩn đoán: các mã này bị Huỷ
+    // qua nút "✖ Hủy" ở tab "🕐 Hồ Sơ Onboarding" (POST .../onboarding-queue/cancel), route đó CỐ Ý GIỮ
+    // NGUYÊN hồ sơ Nháp — xem employeeProfile.cancelOnboardingQueueProfile() — "để phục vụ báo cáo sau
+    // này", KHÁC "Huỷ Quy Trình" (xoá hẳn hồ sơ Nháp). Hồ sơ còn sót này chỉ là 1 "mẩu ghi chú" (DRAFT,
+    // chưa từng liên kết tài khoản nào) — không phải 1 nhân viên thật — nên KHÔNG nên coi là "đang giữ
+    // mã". Nhận diện AN TOÀN qua CẢ 3 điều kiện (DRAFT + chưa liên kết tài khoản + đã đánh dấu Huỷ ở đúng
+    // hàng đợi này) — 1 hồ sơ ACTIVE/INACTIVE thật hoặc đã liên kết tài khoản KHÔNG BAO GIỜ khớp cả 3,
+    // nên không có rủi ro bỏ qua nhầm 1 nhân viên thật đang hoạt động.
+    const isCancelledQueuePlaceholder = (p) => p.status === 'DRAFT' && !p.username && p.onboardingQueueStatus === 'CANCELLED';
+
     let releasedCodeReuse = false;
     if (clientProvidedEmployeeCode) {
-      const existing = arr.find(p => p.employeeCode === clientProvidedEmployeeCode);
+      const existing = arr.find(p => p.employeeCode === clientProvidedEmployeeCode && !isCancelledQueuePlaceholder(p));
       if (!existing) {
         // MỚI (12/2026, theo yêu cầu người dùng — "Onboarding không xác nhận làm việc mà tôi muốn lấy lại
         // mã đó để cấp cho nhân viên KHÁC thì xử lý ntn?"): trước đây NHÁNH NÀY LUÔN chặn 400 nếu hồ sơ
@@ -194,6 +205,17 @@ async function createOnboardingProcessRecord(payload, freshUser, appData) {
         throw new CreateError(500, `Lỗi hệ thống: Mã Nhân Viên "${code}" vừa được sinh ra nhưng phát hiện ĐANG TRÙNG với 1 quy trình Onboarding khác đang thực hiện ("${codeCollision.fullName}") — đã CHẶN lại để không ghi đè/trộn lẫn dữ liệu 2 người. Đã ghi System Log (mục "CODE_COLLISION_BLOCKED") — vui lòng thử "Tạo Onboarding" lại; nếu vẫn lặp lại, báo ngay IT kèm đúng thời điểm này.`);
       }
       payload.employeeCode = code;
+      if (releasedCodeReuse) {
+        // Gỡ hẳn (các) hồ sơ "mẩu ghi chú báo cáo" còn sót ở ĐÚNG mã này (xem isCancelledQueuePlaceholder ở
+        // trên) TRƯỚC KHI tạo hồ sơ Nháp mới — bắt buộc, tránh 2 dòng employeeProfiles cùng chung 1
+        // employeeCode (phá bất biến "employeeCode duy nhất" mà nhiều nơi khác dựa vào, VD GET /by-code/
+        // :employeeCode, tra cứu theo mã ở Checklist/Chấm Công...). Không mất dữ liệu báo cáo có ý nghĩa —
+        // lý do/thời điểm Huỷ đã được cascade ghi vào CHÍNH bản ghi hrProcesses (releasedBy.cancelReason/
+        // history ở trên), không chỉ tồn tại riêng ở hồ sơ Nháp này.
+        for (let i = arr.length - 1; i >= 0; i--) {
+          if (arr[i].employeeCode === code && isCancelledQueuePlaceholder(arr[i])) arr.splice(i, 1);
+        }
+      }
       arr.push(employeeProfile.createDraftProfileForOnboarding(code, freshUser.username, freshUser.name));
     }
 

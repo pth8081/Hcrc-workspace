@@ -42,6 +42,14 @@ async function main() {
     if (!prev || p.id > prev.id) latestByCode.set(p.employeeCode, p);
   }
 
+  // isCancelledQueuePlaceholder() — PHẢI mirror ĐÚNG điều kiện ở lib/hrProcessOnboardingCreate.js và
+  // routes/employeeProfile.js::GET /released-codes (bản sửa sau script chẩn đoán này, cùng ngày, theo
+  // phát hiện THẬT từ chính lượt chạy script này trên production — 11/11 mã bị chặn, TẤT CẢ đều do còn 1
+  // hồ sơ employeeProfiles DRAFT dạng "mẩu ghi chú báo cáo" do Huỷ qua "✖ Hủy" ở tab Hồ Sơ Onboarding) —
+  // hồ sơ này KHÔNG còn tính là "đang giữ mã" nữa, không phải bỏ sót để sửa tiếp.
+  const isCancelledQueuePlaceholder = (prof) => prof.status === 'DRAFT' && !prof.username && prof.onboardingQueueStatus === 'CANCELLED';
+  const isOrphanDraft = (prof) => prof.status === 'DRAFT' && prof.processId == null && !prof.username;
+
   let countFree = 0, countBlocked = 0;
   const codesToShow = [...latestByCode.values()]
     .filter(p => !onlyFilter || onlyFilter.has((p.employeeCode || '').toUpperCase()))
@@ -50,14 +58,16 @@ async function main() {
   for (const p of codesToShow) {
     const code = p.employeeCode;
     const profiles = profileByCode.get(code) || [];
-    if (profiles.length === 0) {
+    const realBlockers = profiles.filter(prof => !isCancelledQueuePlaceholder(prof));
+    if (realBlockers.length === 0) {
       countFree++;
-      console.log(`✅ ${code} (từng là "${p.fullName || ''}") — KHÔNG có employeeProfiles nào giữ mã -> PHẢI hiện trong "♻️ Mã Đã Giải Phóng". Nếu không thấy, có thể trình duyệt/app đang cache cũ — thử "🔄 Làm Mới"/tải lại trang.`);
+      const note = profiles.length > 0 ? ` (hồ sơ "mẩu ghi chú báo cáo" không còn tính là giữ mã nữa, xem bản sửa cùng ngày)` : '';
+      console.log(`✅ ${code} (từng là "${p.fullName || ''}") — KHÔNG có employeeProfiles nào THẬT SỰ giữ mã${note} -> PHẢI hiện trong "♻️ Mã Đã Giải Phóng". Nếu không thấy, có thể trình duyệt/app đang cache cũ — thử "🔄 Làm Mới"/tải lại trang.`);
     } else {
       countBlocked++;
-      console.log(`⛔ ${code} (từng là "${p.fullName || ''}") — BỊ CHẶN, hiện có ${profiles.length} hồ sơ employeeProfiles giữ mã này:`);
-      for (const prof of profiles) {
-        const tag = prof.status === 'DRAFT' && prof.processId == null && !prof.username
+      console.log(`⛔ ${code} (từng là "${p.fullName || ''}") — BỊ CHẶN, hiện có ${realBlockers.length} hồ sơ employeeProfiles THẬT SỰ giữ mã này:`);
+      for (const prof of realBlockers) {
+        const tag = isOrphanDraft(prof)
           ? ' <-- MỒ CÔI (DRAFT, không gắn quy trình/tài khoản nào — có thể xoá qua "🗑️ Xoá" ở Quản Lý Hồ Sơ, hoặc script fix-bl3900-bl3906-hr-onboarding.js nếu trùng đúng 2 mã đó)'
           : '';
         console.log(`     - status=${prof.status}, processId=${prof.processId ?? 'null'}, username=${prof.username || '(chưa liên kết)'}${tag}`);
