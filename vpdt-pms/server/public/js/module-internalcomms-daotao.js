@@ -3941,6 +3941,29 @@ function computeYoutubeFurthestWatched(currentTime, furthestWatched) {
   return Math.max(Number(currentTime) || 0, Number(furthestWatched) || 0);
 }
 
+// buildTrainingVideoErrorMessage() (12/2026, theo yêu cầu người dùng — báo cáo thật kèm ảnh chụp "Lỗi
+// 153 — Lỗi cấu hình trình phát video" hiện ngay BÊN TRONG khung nhúng Youtube, không được hệ thống bắt
+// lại để hiện thông báo tiếng Việt + lối thoát rõ ràng): mã lỗi CHUẨN của Youtube IFrame API (sự kiện
+// onError) chỉ có 2/5/100/101/150 (xem https://developers.google.com/youtube/iframe_api_reference#onError)
+// — 2 (tham số không hợp lệ), 5 (lỗi trình phát HTML5), 100 (video không tồn tại/đã xoá/riêng tư),
+// 101/150 (chủ video đã TẮT nhúng cho trang khác). "Lỗi 153" trong ảnh KHÔNG nằm trong danh sách này —
+// đây là màn hình lỗi NỘI BỘ của chính Youtube (không đi qua sự kiện onError của parent), thường do trình
+// duyệt/thiết bị chặn Youtube truy cập cookie/bộ nhớ cần thiết để khởi tạo (VD Safari "Prevent Cross-Site
+// Tracking", trình duyệt nội bộ 1 số app) — KHÔNG PHẢI lỗi dữ liệu/cấu hình phía hệ thống này, và KHÔNG
+// BAO GIỜ gọi được onError (script bên trong iframe không chạy được) — xem showTrainingVideoEmbedFallback()/
+// viewTrainingVideoDoc() cho cơ chế "watchdog" hết giờ chờ onReady để bắt ĐÚNG cả trường hợp này.
+function buildTrainingVideoErrorMessage(errorCode) {
+  const KNOWN = {
+    2: 'Video không hợp lệ (ID hoặc tham số không đúng).',
+    5: 'Lỗi trình phát HTML5 của Youtube.',
+    100: 'Video không tồn tại, đã bị xoá, hoặc đang ở chế độ riêng tư.',
+    101: 'Chủ video đã tắt tính năng xem trên trang khác (nhúng) cho video này.',
+    150: 'Chủ video đã tắt tính năng xem trên trang khác (nhúng) cho video này.'
+  };
+  return KNOWN[errorCode]
+    || 'Trình phát video không khởi tạo được — có thể do trình duyệt/thiết bị đang chặn Youtube nhúng (VD Safari bật "Prevent Cross-Site Tracking").';
+}
+
 let ytApiLoadPromise = null;
 // Tải script bootstrap https://www.youtube.com/iframe_api (định nghĩa window.YT) — CSP (lib/securityHeaders.js)
 // đã mở scriptSrc cho domain này riêng cho mục đích này. Cache theo Promise (gọi lại nhiều lần trong 1
@@ -3964,7 +3987,22 @@ function loadYoutubeIframeApi() {
 }
 
 let ytPlayerState = null; // { docId, player, pollHandle, furthestWatched, duration, lastFlushAt }
+// ytReadyWatchdogHandle (12/2026, cùng đợt buildTrainingVideoErrorMessage() ở trên): "Lỗi 153" THẬT gặp
+// trên production KHÔNG đi qua sự kiện onError (script trong iframe không chạy được để gọi ngược lại) —
+// chỉ có thể phát hiện bằng cách CHỜ sự kiện onReady trong 1 khoảng thời gian hợp lý, hết giờ mà chưa
+// "sẵn sàng" thì coi như trình phát KHÔNG khởi tạo được, tự hiện fallback thay vì để màn hình mãi mãi là
+// khung lỗi tiếng Anh của chính Youtube (hoặc tệ hơn, 1 khung trống không giải thích gì).
+let ytReadyWatchdogHandle = null;
+function showTrainingVideoEmbedFallback(videoUrl, message) {
+  const mount = document.getElementById('trainingVideoPlayerMount');
+  if (!mount) return;
+  mount.innerHTML = `<div class="p-6 text-center text-sm flex flex-col items-center gap-3">
+    <div class="text-red-400">⛔ ${escapeHtml(message)}</div>
+    <a href="${escapeHtml(videoUrl)}" target="_blank" rel="noopener" class="inline-block px-4 py-2 bg-red-600 text-white rounded font-bold hover:bg-red-700">▶️ Mở video trên Youtube</a>
+  </div>`;
+}
 function closeTrainingVideoModal() {
+  if (ytReadyWatchdogHandle) { clearTimeout(ytReadyWatchdogHandle); ytReadyWatchdogHandle = null; }
   if (ytPlayerState) {
     clearInterval(ytPlayerState.pollHandle);
     flushYtProgress(true);
@@ -4024,11 +4062,23 @@ async function viewTrainingVideoDoc(docId) {
     duration: existing?.durationSeconds || 0,
     lastFlushAt: 0
   };
+  if (ytReadyWatchdogHandle) clearTimeout(ytReadyWatchdogHandle);
+  // Watchdog 8 giây (12/2026, xem chú thích ytReadyWatchdogHandle ở trên) — nếu onReady chưa kịp gọi,
+  // coi như trình phát không khởi tạo được (VD đúng "Lỗi 153" người dùng báo cáo), tự hiện fallback thay
+  // vì để màn hình mãi mãi là khung lỗi/trống của chính Youtube không ai giải thích gì.
+  ytReadyWatchdogHandle = setTimeout(() => {
+    ytReadyWatchdogHandle = null;
+    showTrainingVideoEmbedFallback(d.videoUrl, buildTrainingVideoErrorMessage(null));
+  }, 8000);
   ytPlayerState.player = new YT.Player('trainingVideoPlayerMount', {
     videoId,
     width: '100%', height: '100%',
-    playerVars: { modestbranding: 1, rel: 0 },
+    // origin (12/2026, khuyến nghị chính thức của Youtube IFrame API — có thể giảm bớt 1 số trường hợp
+    // lỗi do sai lệch cấu hình origin, dù KHÔNG khắc phục được hết mọi nguyên nhân, VD trình duyệt chặn
+    // cookie bên thứ 3 cho youtube.com): đặt khớp đúng origin thật của trang đang chạy.
+    playerVars: { modestbranding: 1, rel: 0, origin: window.location.origin },
     events: {
+      onReady: () => { if (ytReadyWatchdogHandle) { clearTimeout(ytReadyWatchdogHandle); ytReadyWatchdogHandle = null; } },
       onStateChange: (e) => {
         if (e.data === YT.PlayerState.PLAYING) startYtPolling();
         else stopYtPolling();
@@ -4037,6 +4087,11 @@ async function viewTrainingVideoDoc(docId) {
       onPlaybackRateChange: (e) => {
         const clamped = clampYoutubePlaybackRate(e.data);
         if (clamped !== e.data && ytPlayerState?.player) ytPlayerState.player.setPlaybackRate(clamped);
+      },
+      onError: (e) => {
+        if (ytReadyWatchdogHandle) { clearTimeout(ytReadyWatchdogHandle); ytReadyWatchdogHandle = null; }
+        stopYtPolling();
+        showTrainingVideoEmbedFallback(d.videoUrl, buildTrainingVideoErrorMessage(e.data));
       }
     }
   });
