@@ -156,12 +156,26 @@ async function createOnboardingProcessRecord(payload, freshUser, appData) {
     // được bước ghi hrProcesses bên dưới, nên không có race giữa đọc-kiểm tra ở đây và ghi thật) — chặn
     // NẾU đã có quy trình ONBOARDING nào `status === 'IN_PROGRESS'` khớp cả 3: Họ Tên (chuẩn hoá bỏ
     // khoảng trắng thừa + không phân biệt hoa/thường) + Phòng Ban/Siêu Thị + Chức Danh. KHÔNG áp dụng cho
-    // nhánh `clientProvidedEmployeeCode` (Tái Tuyển) ở trên — Tái Tuyển đã có bộ kiểm tra riêng theo mã +
-    // CCCD/Ngày sinh, đủ chặt, không cần thêm điều kiện theo tên (tên có thể đổi/viết khác giữa 2 lần).
+    // nhánh `clientProvidedEmployeeCode` CHO TÁI TUYỂN THẬT (existing.status==='INACTIVE' ở trên) — Tái
+    // Tuyển đã có bộ kiểm tra riêng theo mã + CCCD/Ngày sinh, đủ chặt, không cần thêm điều kiện theo tên
+    // (tên có thể đổi/viết khác giữa 2 lần).
+    //
+    // LỖI ĐÃ VÁ (12/2026, báo cáo thật production kèm ảnh chụp — "Nguyễn Viết Trưởng" bị CODE_COLLISION_
+    // BLOCKED ở CẢ 2 mã khác nhau (BL3900 VÀ BL3902) cho CÙNG 1 người — dấu hiệu rõ ràng đã có 2+ bản ghi
+    // Onboarding trùng cho cùng ứng viên): điều kiện gốc `!clientProvidedEmployeeCode` TRƯỚC ĐÂY vô tình bỏ
+    // qua kiểm tra trùng tên cho CẢ nhánh "cấp lại Mã Đã Giải Phóng cho ứng viên MỚI" (releasedCodeReuse)
+    // — nhánh này CŨNG là ứng viên MỚI HOÀN TOÀN (giống hệt để trống Mã Nhân Viên), không phải Tái Tuyển,
+    // nên PHẢI được kiểm tra trùng tên y hệt. Kịch bản xảy ra thật: 1 lượt gửi để TRỐNG Mã Nhân Viên tạo
+    // thành công "Nguyễn Viết Trưởng" ở mã X (tự sinh) — HR không thấy phản hồi rõ ràng (mạng chập chờn),
+    // gửi lại LẦN NỮA nhưng lần này chọn "♻️ Mã Đã Giải Phóng" (gõ sẵn mã Y) cho CÙNG người — nhánh
+    // `clientProvidedEmployeeCode` bỏ qua hẳn kiểm tra trùng tên, tạo thêm 1 bản ghi Onboarding thứ 2 độc
+    // lập cho cùng 1 người, ở mã KHÁC. Sửa: điều kiện giờ là "KHÔNG phải Tái Tuyển thật" — tức luôn kiểm
+    // tra trùng tên trừ khi `clientProvidedEmployeeCode` VÀ KHÔNG PHẢI `releasedCodeReuse` (nghĩa là đang
+    // đi qua nhánh `existing` ở trên, đúng ca Tái Tuyển có đối chiếu CCCD/Ngày sinh riêng).
     const normalizedFullName = String(payload?.fullName || '').trim().toLowerCase().replace(/\s+/g, ' ');
     const normalizedDept = String(payload?.employeeDept || '').trim();
     const normalizedJobTitle = String(payload?.employeeJobTitle || '').trim();
-    if (!clientProvidedEmployeeCode && normalizedFullName && normalizedDept && normalizedJobTitle) {
+    if ((!clientProvidedEmployeeCode || releasedCodeReuse) && normalizedFullName && normalizedDept && normalizedJobTitle) {
       const liveHrProcesses = await getAllForCollection(config.dbKey);
       const dup = liveHrProcesses.find(p => p.processType === 'ONBOARDING' && p.status === 'IN_PROGRESS'
         && String(p.fullName || '').trim().toLowerCase().replace(/\s+/g, ' ') === normalizedFullName
