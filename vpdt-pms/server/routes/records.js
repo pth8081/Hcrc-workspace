@@ -5024,7 +5024,7 @@ async function syncDraftProfileOnOnboardingEdited(hrProcessItem, actorUser, rout
   try {
     let linked = false;
     let blockedMessage = null;
-    await withLockedAppDataValue('employeeProfiles', (list) => {
+    await withLockedAppDataValue('employeeProfiles', async (list) => {
       const arr = Array.isArray(list) ? list : [];
       let profile = arr.find(p => p.employeeCode === hrProcessItem.employeeCode);
       // LỖI ĐÃ VÁ (12/2026, phát hiện thêm NGAY SAU đợt vá đầu — người dùng thử đổi qua đổi lại nhiều Mã
@@ -5065,6 +5065,20 @@ async function syncDraftProfileOnOnboardingEdited(hrProcessItem, actorUser, rout
       const stale = arr.find(p => p.processId === hrProcessItem.id && p.employeeCode !== hrProcessItem.employeeCode && p.status === 'DRAFT');
       if (stale) { stale.processId = null; stale.onboardingQueueStatus = null; }
       if (profile && isPlaceholder && profile.processId !== hrProcessItem.id) {
+        // PHÒNG VỆ THÊM (theo khuyến nghị agent review độc lập, 12/2026): toàn bộ an toàn của nhánh xoá
+        // này dựa vào 1 bất biến NGẦM ĐỊNH xuyên suốt codebase — "1 hồ sơ đã là mẩu ghi chú báo cáo
+        // (onboardingQueueStatus=CANCELLED) không bao giờ còn processId trỏ tới 1 quy trình KHÁC đang
+        // SỐNG (IN_PROGRESS)" (đúng ở MỌI đường đi hiện tại — xem cancelOnboardingQueueProfile() luôn
+        // cascade huỷ hrProcess liên kết nếu còn IN_PROGRESS). Không phụ thuộc HOÀN TOÀN vào bất biến ngầm
+        // đó — tự kiểm tra lại TRỰC TIẾP ngay tại đây trước khi xoá, phòng trường hợp về sau có 1 đường đi
+        // MỚI (VD migrate dữ liệu thủ công) vô tình phá vỡ bất biến này mà quên cập nhật chỗ này theo.
+        const oldLinkedProcess = profile.processId != null
+          ? (await getAllForCollection('hrProcesses')).find(p => p.id === profile.processId)
+          : null;
+        if (oldLinkedProcess && oldLinkedProcess.status === 'IN_PROGRESS') {
+          blockedMessage = `Mã Nhân Viên "${hrProcessItem.employeeCode}" đang gắn hồ sơ Nháp của 1 quy trình KHÁC (#${profile.processId}, "${oldLinkedProcess.fullName || ''}") ĐANG THỰC HIỆN — KHÔNG thể đồng bộ an toàn. Vui lòng đổi Mã Nhân Viên của quy trình này sang 1 mã KHÁC rồi thử lại.`;
+          return arr;
+        }
         // XOÁ HẲN (không mutate) mẩu ghi chú báo cáo cũ — mirror ĐÚNG cách createOnboardingProcessRecord()
         // xử lý tình huống này (splice rồi push hồ sơ MỚI SẠCH), tránh thừa kế nhầm dept/jobTitle/
         // positionKey/positionHistory CŨ của người KHÁC (đã Huỷ) sang quy trình hoàn toàn khác đang đồng

@@ -454,6 +454,27 @@ async function partB() {
     assert.strictEqual(profile.onboardingQueueStatus, 'PENDING');
   });
 
+  // ===== PHÒNG VỆ THÊM (theo khuyến nghị agent review độc lập, 12/2026): kịch bản GIẢ ĐỊNH (không tái
+  // hiện được qua route thật hiện có, nhưng cần "bẫy" canh gác cho tương lai) — 1 hồ sơ "mẩu ghi chú báo
+  // cáo" mà processId của nó LỠ vẫn trỏ tới 1 quy trình KHÁC đang CÒN SỐNG (IN_PROGRESS, không phải đã
+  // Huỷ) — KHÔNG được splice xoá hồ sơ đó (sẽ làm quy trình kia mất liên kết hồ sơ của chính nó) =====
+  STORE.hrProcesses.push(
+    { id: 20, processType: 'ONBOARDING', status: 'IN_PROGRESS', creator: 'hr1', employeeCode: 'BL8000', fullName: 'Người Đang Thực Hiện Khác', employeeDept: 'Siêu thị X', employeeJobTitle: 'Nhân viên bán hàng', history: [] },
+    { id: 21, processType: 'ONBOARDING', status: 'IN_PROGRESS', creator: 'hr1', employeeCode: 'BL7000', fullName: 'Ứng Viên Muốn Dùng Mã BL7000', employeeDept: 'Siêu thị Y', employeeJobTitle: 'Thủ kho', history: [] }
+  );
+  PROFILES.push({
+    employeeCode: 'BL7000', status: 'DRAFT', processId: 20, username: null, onboardingQueueStatus: 'CANCELLED',
+    dept: 'Siêu thị Z', jobTitle: 'Nhân viên khác'
+  });
+
+  await test('PHÒNG VỆ: mẩu ghi chú báo cáo nhưng processId CŨ vẫn trỏ tới 1 quy trình KHÁC đang IN_PROGRESS -> KHÔNG splice xoá, CHẶN 409 thay vì xoá nhầm hồ sơ của quy trình #20', async () => {
+    const r = await call('hr1', 'POST', '/api/records/hrProcesses/21/sync-draft-profile', {});
+    assert.strictEqual(r.status, 409, JSON.stringify(r.json));
+    const profile = PROFILES.find(p => p.employeeCode === 'BL7000');
+    assert.ok(profile, 'hồ sơ BL7000 KHÔNG được xoá mất');
+    assert.strictEqual(profile.processId, 20, 'vẫn phải thuộc đúng quy trình #20 (Người Đang Thực Hiện Khác), không bị cướp sang #21');
+  });
+
   server.close();
 }
 

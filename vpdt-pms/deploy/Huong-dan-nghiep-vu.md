@@ -13949,5 +13949,15 @@ thử điều kiện mới, đúng 2/35 test FAIL ở các kịch bản mới; k
 lại 35/35 pass). Hồi quy đầy đủ 229 kịch bản liên quan HR/Onboarding
 không lỗi.
 
+**Phòng vệ thêm** (theo khuyến nghị agent review độc lập): bước xoá
+(splice) mẩu ghi chú báo cáo cũ chỉ an toàn nhờ 1 bất biến NGẦM ĐỊNH
+xuyên suốt codebase ("mẩu ghi chú báo cáo không bao giờ còn processId
+trỏ tới 1 quy trình KHÁC đang IN_PROGRESS") — không phụ thuộc hoàn
+toàn vào bất biến ngầm đó, thêm 1 bước tự kiểm tra TRỰC TIẾP ngay
+trước khi xoá: nếu `processId` cũ của mẩu ghi chú vẫn trỏ tới 1
+hrProcess đang IN_PROGRESS thật, CHẶN lại (409) thay vì xoá — phòng
+trường hợp về sau có 1 đường đi MỚI vô tình phá vỡ bất biến này. Thêm
+1 kịch bản "bẫy" vào `test-hrprocess-edit.js` (36 kịch bản tổng).
+
 **Thao tác deploy**: chỉ cần copy code + `pm2 restart`, không đổi
 `schema.sql`/`.env`/`dependencies`.
