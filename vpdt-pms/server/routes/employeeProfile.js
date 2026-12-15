@@ -1442,12 +1442,23 @@ router.get('/search-inactive', requireProfileCreateOrEdit, async (req, res) => {
 // GET /api/hr-profile/released-codes — "♻️ Mã Đã Giải Phóng (có thể dùng lại)" ở form Tạo Onboarding
 // (12/2026, theo yêu cầu người dùng — "khi nhập OB bạn cho gợi ý các mã đã không nhận việc và có thể tái
 // sử dụng nhé, như vậy sẽ tốt hơn cho người dùng"): gợi ý SẴN danh sách Mã Nhân Viên đã giải phóng hợp lệ
-// (quy trình Onboarding CŨ bị Huỷ trước khi hoàn tất, employeeCodeReleased=true — xem
-// createOnboardingProcessRecord()/lib/hrProcessOnboardingCreate.js cho điều kiện cho phép cấp lại), thay
-// vì bắt HR phải tự nhớ/gõ tay chính xác mã cũ. CHỈ liệt kê mã THẬT SỰ còn trống (chưa có hồ sơ
-// employeeProfiles nào — nếu đã có người khác dùng lại rồi thì KHÔNG còn free nữa, loại khỏi danh sách
-// để tránh gợi ý nhầm 1 mã đã bị người khác lấy mất ngay sau khi HR mở form). Cùng quyền với "🔍 Kiểm Tra
-// Nhân Sự Cũ" (requireProfileCreateOrEdit) — 2 tính năng cùng nằm trong form Tạo Onboarding.
+// (quy trình Onboarding CŨ bị Huỷ trước khi hoàn tất — xem createOnboardingProcessRecord()/
+// lib/hrProcessOnboardingCreate.js cho điều kiện cho phép cấp lại), thay vì bắt HR phải tự nhớ/gõ tay
+// chính xác mã cũ. CHỈ liệt kê mã THẬT SỰ còn trống (chưa có hồ sơ employeeProfiles nào — nếu đã có
+// người khác dùng lại rồi thì KHÔNG còn free nữa, loại khỏi danh sách để tránh gợi ý nhầm 1 mã đã bị
+// người khác lấy mất ngay sau khi HR mở form). Cùng quyền với "🔍 Kiểm Tra Nhân Sự Cũ"
+// (requireProfileCreateOrEdit) — 2 tính năng cùng nằm trong form Tạo Onboarding.
+//
+// SỬA LẠI (12/2026, theo yêu cầu TRỰC TIẾP người dùng, BÁO CÁO THẬT PRODUCTION — "Mã Đã Giải Phóng" hiện
+// TRỐNG dù rõ có nhiều quy trình ONBOARDING đã Huỷ từ lâu và mã hiện không còn ai giữ, VD BL3900/BL3898):
+// ĐIỀU KIỆN CŨ đòi hỏi cờ `employeeCodeReleased===true` — cờ này chỉ được ghi bởi
+// cleanupDraftProfileOnOnboardingClosed() (routes/records.js) KỂ TỪ KHI cờ đó được thêm vào code, nên
+// mọi quy trình Huỷ TRƯỚC thời điểm deploy đó (dữ liệu lịch sử) vĩnh viễn thiếu cờ dù mã THẬT SỰ đã
+// trống từ lâu. Tính TRỰC TIẾP/SỐNG thay vì dựa cờ tĩnh: `processType==='ONBOARDING' && status===
+// 'CANCELLED'` (bằng chứng mã này từng tồn tại hợp lệ) + `!stillTaken` (đối chiếu SỐNG với
+// employeeProfiles hiện tại — mã có thật sự đang trống hay không) — khớp ĐÚNG điều kiện cho phép thật ở
+// createOnboardingProcessRecord() (xem sửa cùng đợt), không lệch pha "gợi ý được nhưng gõ tay vẫn bị
+// chặn" hoặc ngược lại.
 router.get('/released-codes', requireProfileCreateOrEdit, async (req, res) => {
   try {
     const [hrProcesses, employeeProfiles] = await Promise.all([
@@ -1455,7 +1466,7 @@ router.get('/released-codes', requireProfileCreateOrEdit, async (req, res) => {
     ]);
     const stillTaken = new Set((employeeProfiles || []).map(p => p.employeeCode));
     const candidates = (hrProcesses || [])
-      .filter(p => p.processType === 'ONBOARDING' && p.status === 'CANCELLED' && p.employeeCodeReleased === true && !stillTaken.has(p.employeeCode));
+      .filter(p => p.processType === 'ONBOARDING' && p.status === 'CANCELLED' && !stillTaken.has(p.employeeCode));
     // LỖI ĐÃ VÁ (phát hiện bởi agent review độc lập, 12/2026): 1 Mã Nhân Viên có thể được giải phóng NHIỀU
     // LẦN (quy trình #1 Huỷ -> giải phóng -> cấp lại cho ứng viên khác ở quy trình #2 -> ứng viên đó CŨNG
     // không nhận việc -> quy trình #2 lại bị Huỷ -> giải phóng LẦN NỮA) — trước đây liệt kê THẲNG mọi quy

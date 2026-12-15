@@ -13791,3 +13791,44 @@ bản liên quan HR/Onboarding) không lỗi. CSP sweep sạch.
 
 **Thao tác deploy**: chỉ cần copy code + `pm2 restart`, không đổi
 `schema.sql`/`.env`/`dependencies`.
+
+**Vá tiếp — gốc rễ thật, bỏ hẳn phụ thuộc cờ `employeeCodeReleased`
+(v32.33, cùng ngày, theo yêu cầu TRỰC TIẾP người dùng kèm ảnh chụp
+thật production — "đây là command đã hủy nhưng mà lại không cho phép
+dùng lại khi mà gửi thông tin đều báo ra trắng... phải xử lý là khi mà
+ấn đấy nó phải tìm lại tất cả những cái mã đã trong quy trình hủy và
+chưa tái sử dụng thì cho phép sử dụng... so sánh với cả cái hiện tại
+mà chưa sử dụng")**: bản vá trên (v32.32) vẫn đòi hỏi cờ
+`employeeCodeReleased=true` mới công nhận 1 mã đã giải phóng — cờ này
+CHỈ được ghi bởi `cleanupDraftProfileOnOnboardingClosed()` kể từ lúc
+code đó deploy, nên MỌI quy trình Huỷ TRƯỚC thời điểm đó (dữ liệu lịch
+sử — ví dụ BL3900/BL3898 Huỷ từ tháng 10-12/2026) vĩnh viễn thiếu cờ
+dù mã THẬT SỰ đã trống từ lâu — panel "♻️ Mã Đã Giải Phóng" hiện
+TRỐNG, gõ tay cũng bị chặn 400.
+
+**Sửa gốc rễ**: bỏ hẳn điều kiện cờ, tính SỐNG thay vì dựa side-effect
+ghi 1 lần: 1 mã được coi là "đã giải phóng, có thể cấp lại" khi và chỉ
+khi (a) có ÍT NHẤT 1 quy trình ONBOARDING mang đúng mã đã CANCELLED
+(bằng chứng mã từng tồn tại hợp lệ, không phải gõ nhầm) VÀ (b) hiện
+KHÔNG còn `employeeProfiles` nào giữ mã đó (đối chiếu SỐNG, không phụ
+thuộc cờ tĩnh). Áp dụng nhất quán ở cả 2 nơi: điều kiện cho phép gõ
+tay tạo Onboarding (`lib/hrProcessOnboardingCreate.js`) VÀ danh sách
+gợi ý (`GET /api/hr-profile/released-codes`) — không còn lệch pha.
+
+Hệ quả: script 1 lần `scripts/fix-bl3900-bl3906-hr-onboarding.js` (vá
+cờ cho riêng BL3900) giờ **không còn cần thiết nữa** — sau khi deploy
+bản này, BL3900 và mọi mã lịch sử tương tự tự động hiện đúng, không
+cần chạy script. Phần xoá hồ sơ Nháp mồ côi BL3906 trong script đó vẫn
+còn giá trị, không liên quan tới sửa đổi này.
+
+**Test**: cập nhật `test-employeeprofile-released-codes.js` (6 kịch
+bản, thêm 1 kịch bản "dữ liệu lịch sử không có cờ" — tái hiện đúng
+BL3777/BL3900 thật) + `test-onboarding-duplicate-candidate.js` (20
+kịch bản, thêm 1 kịch bản tương tự cho đường tạo Onboarding gõ tay).
+Tự xác nhận bắt được regression (tạm khôi phục điều kiện cờ cũ, 4/6 +
+1/20 test FAIL đúng kỳ vọng ở đúng các kịch bản dữ liệu lịch sử; khôi
+phục lại 6/6 + 20/20 pass). Hồi quy đầy đủ 153 kịch bản liên quan HR/
+Onboarding không lỗi.
+
+**Thao tác deploy**: chỉ cần copy code + `pm2 restart`, không đổi
+`schema.sql`/`.env`/`dependencies`.

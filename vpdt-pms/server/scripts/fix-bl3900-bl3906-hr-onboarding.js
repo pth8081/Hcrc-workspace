@@ -2,6 +2,16 @@
 // v32.32 (cấp lại Mã Nhân Viên đã giải phóng + Xoá Hồ Sơ Nháp Mồ Côi), theo yêu cầu TRỰC TIẾP người
 // dùng ("viết cho tôi script để xử lý cái BL3900 và 3906 nhé").
 //
+// CẬP NHẬT QUAN TRỌNG (ngay sau đó, cùng ngày, theo yêu cầu TRỰC TIẾP người dùng — hệ thống đang chạy):
+// gốc rễ thật của việc BL3900 "Huỷ rồi nhưng không cho dùng lại" đã được SỬA TRỰC TIẾP trong code (xem
+// lib/hrProcessOnboardingCreate.js + routes/employeeProfile.js::GET /released-codes) — điều kiện công
+// nhận "mã đã giải phóng" giờ tính SỐNG (CANCELLED + ONBOARDING + hiện không còn employeeProfiles nào
+// giữ mã), KHÔNG còn đòi hỏi cờ `employeeCodeReleased` nữa. Nghĩa là **Phần 1 (BL3900) của script này
+// giờ KHÔNG CÒN CẦN THIẾT** — sau khi deploy bản sửa đó, BL3900 (và mọi mã lịch sử tương tự) sẽ TỰ ĐỘNG
+// hiện đúng trong "♻️ Mã Đã Giải Phóng" mà không cần chạy phần này (chạy vẫn AN TOÀN, chỉ là thừa — gắn
+// thêm 1 cờ không còn ai đọc tới). **Phần 2 (BL3906 — xoá hồ sơ Nháp mồ côi) vẫn còn nguyên giá trị**,
+// không liên quan gì tới sửa đổi này — vẫn nên chạy nếu muốn dọn sạch "Quản Lý Hồ Sơ".
+//
 // BỐI CẢNH (giải thích cho đúng 2 trường hợp CỤ THỂ, không phải lỗi hệ thống):
 //
 //   BL3900 (Mai Thị Trúc Quỳnh) — quy trình Onboarding đã bị Huỷ ngày 08/12/2026 ("Ứng viên từ chối đi
@@ -78,32 +88,41 @@ async function main() {
   }
 
   // ===== Phần 2: BL3906 — xoá hồ sơ Nháp mồ côi =====
+  // LƯU Ý (theo khuyến nghị agent review độc lập, 12/2026): KHÔNG gọi withLockedAppDataValue() (ghi
+  // UPDATE thật lên DB + invalidate cache liên tiến trình, bất kể nội dung có đổi hay không — xem
+  // lib/appData.js) khi chỉ đang dry-run hoặc không tìm thấy/không đủ điều kiện xoá. Đọc THUẦN qua
+  // getAppDataValue() (không khoá) để quyết định + in log trước — CHỈ vào khối ghi khi THẬT SỰ sắp xoá
+  // (confirm=true VÀ đủ điều kiện), để câu "DRY-RUN — chưa ghi gì" đúng cả ở mức DB-row, không chỉ đúng
+  // về nội dung dữ liệu.
   console.log(`\n===== 2. Mã ${TARGET_ORPHAN_CODE} (hồ sơ Nháp mồ côi) =====`);
-  await withLockedAppDataValue('employeeProfiles', (list) => {
-    const arr = Array.isArray(list) ? list : [];
-    const idx = arr.findIndex(p => p.employeeCode === TARGET_ORPHAN_CODE);
-    if (idx === -1) {
-      console.log(`⛔ Không tìm thấy hồ sơ employeeProfiles nào mang Mã Nhân Viên "${TARGET_ORPHAN_CODE}" — bỏ qua.`);
-      return arr;
-    }
-    const profile = arr[idx];
-    if (profile.status !== 'DRAFT') {
-      console.log(`⛔ Hồ sơ "${TARGET_ORPHAN_CODE}" đang ở trạng thái "${profile.status}" (không phải DRAFT) — bỏ qua (không an toàn để xoá).`);
-      return arr;
-    }
-    if (profile.processId != null) {
-      console.log(`⛔ Hồ sơ "${TARGET_ORPHAN_CODE}" vẫn đang gắn processId=${profile.processId} — KHÔNG mồ côi, bỏ qua (không an toàn để xoá).`);
-      return arr;
-    }
-    if (profile.username) {
-      console.log(`⛔ Hồ sơ "${TARGET_ORPHAN_CODE}" đã liên kết tài khoản VPDT (${profile.username}) — bỏ qua (không an toàn để xoá).`);
-      return arr;
-    }
+  const employeeProfilesForOrphanCheck = (await getAppDataValue('employeeProfiles')) || [];
+  const orphanProfile = employeeProfilesForOrphanCheck.find(p => p.employeeCode === TARGET_ORPHAN_CODE);
+  let orphanEligible = false;
+  if (!orphanProfile) {
+    console.log(`⛔ Không tìm thấy hồ sơ employeeProfiles nào mang Mã Nhân Viên "${TARGET_ORPHAN_CODE}" — bỏ qua.`);
+  } else if (orphanProfile.status !== 'DRAFT') {
+    console.log(`⛔ Hồ sơ "${TARGET_ORPHAN_CODE}" đang ở trạng thái "${orphanProfile.status}" (không phải DRAFT) — bỏ qua (không an toàn để xoá).`);
+  } else if (orphanProfile.processId != null) {
+    console.log(`⛔ Hồ sơ "${TARGET_ORPHAN_CODE}" vẫn đang gắn processId=${orphanProfile.processId} — KHÔNG mồ côi, bỏ qua (không an toàn để xoá).`);
+  } else if (orphanProfile.username) {
+    console.log(`⛔ Hồ sơ "${TARGET_ORPHAN_CODE}" đã liên kết tài khoản VPDT (${orphanProfile.username}) — bỏ qua (không an toàn để xoá).`);
+  } else {
+    orphanEligible = true;
     console.log(`📋 Hồ sơ "${TARGET_ORPHAN_CODE}" (DRAFT, chưa gắn quy trình/tài khoản nào) — đủ điều kiện xoá.`);
-    if (!confirm) return arr;
-    console.log(`✅ Đã xoá hồ sơ Nháp mồ côi "${TARGET_ORPHAN_CODE}".`);
-    return [...arr.slice(0, idx), ...arr.slice(idx + 1)];
-  });
+  }
+  if (orphanEligible && confirm) {
+    // Đối chiếu lại NGAY TRONG khoá (phòng dữ liệu đổi giữa lúc đọc ở trên và lúc ghi ở đây) — mirror
+    // đúng thứ tự kiểm tra của route gốc delete-orphan.
+    await withLockedAppDataValue('employeeProfiles', (list) => {
+      const arr = Array.isArray(list) ? list : [];
+      const idx = arr.findIndex(p => p.employeeCode === TARGET_ORPHAN_CODE);
+      if (idx === -1) return arr;
+      const profile = arr[idx];
+      if (profile.status !== 'DRAFT' || profile.processId != null || profile.username) return arr;
+      console.log(`✅ Đã xoá hồ sơ Nháp mồ côi "${TARGET_ORPHAN_CODE}".`);
+      return [...arr.slice(0, idx), ...arr.slice(idx + 1)];
+    });
+  }
 
   if (!confirm) {
     console.log('\nℹ️  Đây là DRY-RUN — chưa ghi gì. Chạy lại với --confirm để ghi thật.');

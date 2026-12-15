@@ -304,6 +304,23 @@ async function main() {
       })(),
       APP_DATA_STORE.employeeProfiles.find(x => x.employeeCode === 'BL3900'));
 
+    // ===== (8b) DỮ LIỆU LỊCH SỬ: quy trình CANCELLED KHÔNG có cờ employeeCodeReleased (mô phỏng đúng quy
+    // trình Huỷ TỪ TRƯỚC KHI cờ này được thêm vào code — báo cáo thật production, BL3900/BL3898 bị "Mã Đã
+    // Giải Phóng" báo trống dù mã đã trống từ lâu) -> VẪN PHẢI cho phép cấp lại (bản sửa 12/2026, không
+    // còn đòi hỏi cờ — chỉ cần CANCELLED + ONBOARDING + hiện không còn employeeProfiles nào giữ mã) =====
+    resetAppData(); resetRecords();
+    RECORDS.hrProcesses.push({
+      id: 9102, processType: 'ONBOARDING', status: 'CANCELLED', employeeCode: 'BL3898',
+      fullName: 'Đoàn Ngọc Minh (dữ liệu lịch sử, không có cờ released)', employeeDept: 'Siêu thị 63 Hàng Trống', employeeJobTitle: 'Nhân viên bán hàng',
+      creator: 'hr1', createdAt: '09:00:00 31/10/2026'
+    });
+    const rLegacyReleaseReuse = await api(server, onboardingPayloadStore({
+      fullName: 'Ứng Viên Mới Khác Hẳn (sau dữ liệu lịch sử)', employeeCode: 'BL3898'
+    }), HR1);
+    check('MỚI: dữ liệu lịch sử KHÔNG có cờ employeeCodeReleased vẫn cho phép cấp lại -> tạo thành công (200)',
+      rLegacyReleaseReuse.status === 200 && rLegacyReleaseReuse.body?.item?.employeeCode === 'BL3898',
+      rLegacyReleaseReuse);
+
     // ===== (9) ĐỐI CHỨNG: gõ 1 Mã Nhân Viên CHƯA TỪNG tồn tại VÀ CHƯA TỪNG được giải phóng (gõ nhầm) ->
     // VẪN PHẢI CHẶN 400 như hành vi gốc — xác nhận (8) không nới lỏng quá tay, không phải "gõ mã nào cũng
     // được chấp nhận" =====
