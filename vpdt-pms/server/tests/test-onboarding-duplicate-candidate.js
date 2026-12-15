@@ -278,6 +278,40 @@ async function main() {
       SYSTEM_LOGS_CAPTURED.some((l) => l.actionType === 'CODE_COLLISION_BLOCKED' && l.targetObject === 'BL0001'
         && /Ứng Viên Mã Bị Trùng/.test(l.description) && /Hồ Sơ Đã Có Trước/.test(l.description) && l.status === 'FAILURE'),
       SYSTEM_LOGS_CAPTURED);
+
+    // ===== (8) CẤP LẠI Mã Nhân Viên ĐÃ GIẢI PHÓNG cho ứng viên MỚI HOÀN TOÀN KHÁC (12/2026, theo yêu cầu
+    // người dùng — "Onboarding không xác nhận làm việc mà tôi muốn lấy lại mã đó để cấp cho nhân viên
+    // khác thì xử lý ntn? trong ứng dụng đã có chức năng đó chưa?"): mô phỏng đúng tình huống — 1 quy
+    // trình Onboarding CŨ đã CANCELLED (ứng viên từ chối đi làm), employeeCodeReleased=true, KHÔNG còn
+    // hồ sơ employeeProfiles nào mang mã đó (đã bị xoá khi Huỷ, xem cleanupDraftProfileOnOnboardingClosed()).
+    // Gõ ĐÚNG mã đó cho 1 ứng viên MỚI (không phải Tái Tuyển chính người cũ, KHÔNG cần CCCD/Ngày sinh) =====
+    resetAppData(); resetRecords();
+    RECORDS.hrProcesses.push({
+      id: 9101, processType: 'ONBOARDING', status: 'CANCELLED', employeeCode: 'BL3900', employeeCodeReleased: true,
+      fullName: 'Mai Thị Trúc Quỳnh (từ chối đi làm)', employeeDept: 'Siêu thị 63 Hàng Trống', employeeJobTitle: 'Nhân viên bán hàng',
+      creator: 'hr1', createdAt: '10:03:33 08/12/2026'
+    });
+    const rReleaseReuse = await api(server, onboardingPayloadStore({
+      fullName: 'Ứng Viên Mới Khác Hẳn', employeeCode: 'BL3900'
+    }), HR1);
+    check('MỚI: gõ đúng Mã Nhân Viên ĐÃ GIẢI PHÓNG (employeeCodeReleased=true, không còn hồ sơ nào) cho ứng viên MỚI -> tạo thành công (200), KHÔNG đòi CCCD/Ngày sinh',
+      rReleaseReuse.status === 200 && rReleaseReuse.body?.item?.employeeCode === 'BL3900',
+      rReleaseReuse);
+    check('MỚI: hồ sơ Nháp MỚI được tạo đúng mã, gắn đúng processId của quy trình MỚI (không dính gì tới quy trình CŨ #9101 đã Huỷ)',
+      (() => {
+        const p = APP_DATA_STORE.employeeProfiles.find(x => x.employeeCode === 'BL3900');
+        return !!p && p.processId === rReleaseReuse.body?.item?.id && p.status === 'DRAFT';
+      })(),
+      APP_DATA_STORE.employeeProfiles.find(x => x.employeeCode === 'BL3900'));
+
+    // ===== (9) ĐỐI CHỨNG: gõ 1 Mã Nhân Viên CHƯA TỪNG tồn tại VÀ CHƯA TỪNG được giải phóng (gõ nhầm) ->
+    // VẪN PHẢI CHẶN 400 như hành vi gốc — xác nhận (8) không nới lỏng quá tay, không phải "gõ mã nào cũng
+    // được chấp nhận" =====
+    resetAppData(); resetRecords();
+    const rTypo = await api(server, onboardingPayloadStore({ fullName: 'Ứng Viên Gõ Nhầm Mã', employeeCode: 'BL_KHONG_TON_TAI' }), HR1);
+    check('ĐỐI CHỨNG: Mã Nhân Viên chưa từng tồn tại/chưa từng giải phóng -> vẫn chặn 400 như cũ (không bị nới lỏng quá tay bởi (8))',
+      rTypo.status === 400 && /không có trong Hồ Sơ Nhân Sự/.test(rTypo.body?.error || ''),
+      rTypo);
   } finally {
     server.close();
   }

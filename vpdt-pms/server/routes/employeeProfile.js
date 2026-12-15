@@ -1439,6 +1439,46 @@ router.get('/search-inactive', requireProfileCreateOrEdit, async (req, res) => {
   } catch (err) { sendCatchError(res, err, 'GET /api/hr-profile/search-inactive'); }
 });
 
+// GET /api/hr-profile/released-codes — "♻️ Mã Đã Giải Phóng (có thể dùng lại)" ở form Tạo Onboarding
+// (12/2026, theo yêu cầu người dùng — "khi nhập OB bạn cho gợi ý các mã đã không nhận việc và có thể tái
+// sử dụng nhé, như vậy sẽ tốt hơn cho người dùng"): gợi ý SẴN danh sách Mã Nhân Viên đã giải phóng hợp lệ
+// (quy trình Onboarding CŨ bị Huỷ trước khi hoàn tất, employeeCodeReleased=true — xem
+// createOnboardingProcessRecord()/lib/hrProcessOnboardingCreate.js cho điều kiện cho phép cấp lại), thay
+// vì bắt HR phải tự nhớ/gõ tay chính xác mã cũ. CHỈ liệt kê mã THẬT SỰ còn trống (chưa có hồ sơ
+// employeeProfiles nào — nếu đã có người khác dùng lại rồi thì KHÔNG còn free nữa, loại khỏi danh sách
+// để tránh gợi ý nhầm 1 mã đã bị người khác lấy mất ngay sau khi HR mở form). Cùng quyền với "🔍 Kiểm Tra
+// Nhân Sự Cũ" (requireProfileCreateOrEdit) — 2 tính năng cùng nằm trong form Tạo Onboarding.
+router.get('/released-codes', requireProfileCreateOrEdit, async (req, res) => {
+  try {
+    const [hrProcesses, employeeProfiles] = await Promise.all([
+      getAllForCollection('hrProcesses'), getAppDataValue('employeeProfiles')
+    ]);
+    const stillTaken = new Set((employeeProfiles || []).map(p => p.employeeCode));
+    const candidates = (hrProcesses || [])
+      .filter(p => p.processType === 'ONBOARDING' && p.status === 'CANCELLED' && p.employeeCodeReleased === true && !stillTaken.has(p.employeeCode));
+    // LỖI ĐÃ VÁ (phát hiện bởi agent review độc lập, 12/2026): 1 Mã Nhân Viên có thể được giải phóng NHIỀU
+    // LẦN (quy trình #1 Huỷ -> giải phóng -> cấp lại cho ứng viên khác ở quy trình #2 -> ứng viên đó CŨNG
+    // không nhận việc -> quy trình #2 lại bị Huỷ -> giải phóng LẦN NỮA) — trước đây liệt kê THẲNG mọi quy
+    // trình khớp điều kiện mà KHÔNG dedupe theo employeeCode, hiện TRÙNG mã 2 lần trong gợi ý (kèm thông
+    // tin ứng viên cũ KHÁC NHAU), gây nhiễu cho HR dù chọn mã nào cũng điền đúng employeeCode. Dedupe —
+    // mỗi mã chỉ giữ ĐÚNG 1 dòng, ưu tiên quy trình gần đây nhất (id lớn nhất — hrProcesses.id tự tăng
+    // dần theo thời gian tạo, xem createForCollection()/lib/recordStore.js).
+    const latestByCode = new Map();
+    for (const p of candidates) {
+      const prev = latestByCode.get(p.employeeCode);
+      if (!prev || p.id > prev.id) latestByCode.set(p.employeeCode, p);
+    }
+    const results = [...latestByCode.values()]
+      .map(p => ({
+        employeeCode: p.employeeCode, formerCandidateName: p.fullName || '',
+        dept: p.employeeDept || '', jobTitle: p.employeeJobTitle || '', cancelReason: p.cancelReason || '',
+        cancelledAt: (p.history || []).slice().reverse().find(h => h.action === 'CANCELLED')?.actionAt || null
+      }))
+      .sort((a, b) => a.employeeCode.localeCompare(b.employeeCode));
+    res.json({ results });
+  } catch (err) { sendCatchError(res, err, 'GET /api/hr-profile/released-codes'); }
+});
+
 // POST /api/hr-profile/by-code/:employeeCode/rehire — xác nhận Tái Tuyển: kích hoạt lại ĐÚNG hồ sơ đã
 // tìm thấy ở trên (giữ nguyên Mã NV + toàn bộ lịch sử/hợp đồng cũ, chỉ đổi status + ghi 1 dòng lịch sử
 // tái tuyển — xem lib/employeeProfile.js::reactivateForRehire()). Body: { newStartDate }.
@@ -1452,6 +1492,42 @@ router.post('/by-code/:employeeCode/rehire', requireProfileCreateOrEdit, async (
     logHrProfileAction(req, 'REHIRE', req.params.employeeCode, `Tái tuyển hồ sơ [${req.params.employeeCode}]`);
     res.json({ ok: true, profile: updated });
   } catch (err) { sendCatchError(res, err, `POST /api/hr-profile/by-code/${req.params.employeeCode}/rehire`); }
+});
+
+// POST /by-code/:employeeCode/delete-orphan — "🗑️ Xoá Hồ Sơ Nháp Mồ Côi" (12/2026, theo yêu cầu người
+// dùng, ngay sau đợt vá trùng Mã Nhân Viên Onboarding Hiếu/Phương): mỗi lần "✏️ Sửa Quy Trình" đổi Mã
+// Nhân Viên của 1 quy trình Onboarding (routes/records.js::syncDraftProfileOnOnboardingEdited(), nhánh
+// (a)), hồ sơ Nháp ở Mã CŨ cố ý KHÔNG bị xoá (chỉ gỡ processId/onboardingQueueStatus) — giữ lại để tra
+// soát nếu cần. Qua nhiều lần đổi mã thử-sai (VD xử lý sự cố trùng mã), những hồ sơ "mồ côi" này tích tụ
+// trong "Quản Lý Hồ Sơ" với tên "(chưa rõ)" + Phòng Ban trống, gây rối mắt mà không ai xoá được (trước
+// đây KHÔNG CÓ route xoá employeeProfiles nào cả). Chỉ cho phép xoá hồ sơ THẬT SỰ vô hại — CẢ 3 điều
+// kiện: còn DRAFT (chưa từng Xác Nhận/Kích Hoạt), KHÔNG còn gắn processId nào (không phải đang chờ 1 quy
+// trình Onboarding nào xử lý), và CHƯA liên kết tài khoản VPDT nào — hồ sơ thật sự "không ai cần tới"
+// nữa, xoá đi không mất dữ liệu có ý nghĩa gì. Khác Huỷ quy trình Onboarding (xoá hồ sơ TỰ ĐỘNG theo
+// đúng quy trình đang đóng) — đây là dọn tay 1 hồ sơ đã mồ côi SẴN, không gắn với quy trình nào đang xử lý.
+router.post('/by-code/:employeeCode/delete-orphan', requireProfileManage, async (req, res) => {
+  try {
+    let removed = false;
+    await withLockedAppDataValue('employeeProfiles', (list) => {
+      const arr = Array.isArray(list) ? list : [];
+      const idx = arr.findIndex(p => p.employeeCode === req.params.employeeCode);
+      if (idx === -1) throw new HttpError(404, 'Không tìm thấy hồ sơ');
+      const profile = arr[idx];
+      if (profile.status !== 'DRAFT') {
+        throw new HttpError(409, 'Chỉ xoá được hồ sơ còn ở trạng thái Nháp (chưa Xác Nhận/Kích Hoạt) — hồ sơ này đã qua giai đoạn Nháp, không thể xoá tại đây.');
+      }
+      if (profile.processId != null) {
+        throw new HttpError(409, 'Hồ sơ này đang gắn với 1 quy trình Onboarding — không thể xoá (nếu quy trình đó không còn cần nữa, vào Huỷ quy trình trước).');
+      }
+      if (profile.username) {
+        throw new HttpError(409, 'Hồ sơ này đã liên kết tài khoản VPDT — không thể xoá tại đây.');
+      }
+      removed = true;
+      return [...arr.slice(0, idx), ...arr.slice(idx + 1)];
+    });
+    logHrProfileAction(req, 'DELETE_ORPHAN_DRAFT_PROFILE', req.params.employeeCode, `Xoá hồ sơ Nháp mồ côi [${req.params.employeeCode}] (không còn gắn quy trình/tài khoản nào)`);
+    res.json({ ok: true, removed });
+  } catch (err) { sendCatchError(res, err, `POST /api/hr-profile/by-code/${req.params.employeeCode}/delete-orphan`); }
 });
 
 // GET /api/hr-profile/import-template — mẫu Excel để HR điền hàng loạt hồ sơ nhân viên cũ.

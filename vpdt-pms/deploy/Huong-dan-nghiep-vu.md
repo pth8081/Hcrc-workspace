@@ -13707,3 +13707,87 @@ Checklist liên quan — không lỗi. CSP sweep sạch.
 
 **Thao tác deploy**: chỉ cần copy code + `pm2 restart`, không đổi
 `schema.sql`/`.env`/`dependencies`.
+
+## 6b3. Onboarding: cấp lại Mã Nhân Viên đã giải phóng cho ứng viên MỚI
++ Xoá Hồ Sơ Nháp Mồ Côi (v32.32)
+
+Theo yêu cầu người dùng: "Trường hợp onboarding không xác nhận làm việc
+mà tôi muốn lấy lại mã đó để cấp cho nhân viên khác thì tôi xử lý ntn?
+trong ứng dụng đã có chức năng đó chưa?" — kèm ví dụ thật: quy trình
+Onboarding "Mai Thị Trúc Quỳnh (BL3900)" bị Huỷ (ứng viên từ chối đi
+làm), hệ thống đã có cơ chế "⚠️ Mã đã dùng lại" đánh dấu mã này ĐÃ
+GIẢI PHÓNG, nhưng **chưa có cách nào thật sự dùng lại** — gõ đúng mã đó
+cho 1 ứng viên MỚI vẫn bị chặn 400 "không có trong Hồ Sơ Nhân Sự".
+
+**Nguyên nhân**: ô "Mã Nhân Viên" ở form Tạo Onboarding vốn thiết kế
+CHỈ cho 2 việc — để trống (tự sinh mã mới) hoặc gõ đúng mã 1 hồ sơ CŨ
+để Tái Tuyển (cần đối chiếu CCCD/Ngày sinh, giữ đúng quy trình checklist
+cho CHÍNH người cũ quay lại). Trường hợp người dùng cần — cấp LẠI 1 mã
+đã giải phóng cho 1 NGƯỜI KHÁC HOÀN TOÀN (không phải Tái Tuyển) — chưa
+từng được tính tới: hồ sơ Nháp ở mã đó đã bị XOÁ hẳn khi Huỷ quy trình
+(`cleanupDraftProfileOnOnboardingClosed()`), nên không còn gì để "Tái
+Tuyển" cả.
+
+**Đã thêm**: khi gõ 1 Mã Nhân Viên KHÔNG còn tồn tại trong Hồ Sơ Nhân Sự,
+hệ thống tự kiểm tra có đúng 1 quy trình Onboarding đã CANCELLED mang mã
+đó VÀ đã đánh dấu `employeeCodeReleased=true` hay không (bằng chứng mã
+này THẬT SỰ đã được giải phóng hợp lệ, không phải gõ nhầm) — nếu có, cho
+phép tạo Onboarding MỚI với đúng mã đó cho ứng viên khác, KHÔNG cần đối
+chiếu CCCD/Ngày sinh gì (không phải Tái Tuyển chính người cũ). Gõ 1 mã
+CHƯA TỪNG tồn tại/chưa từng giải phóng (gõ nhầm) vẫn bị chặn 400 y hệt
+cũ — không nới lỏng quá tay.
+
+**Dọn kèm — "🗑️ Xoá Hồ Sơ Nháp Mồ Côi"**: phát hiện thêm khi điều tra —
+mỗi lần "✏️ Sửa Quy Trình" đổi Mã Nhân Viên (xử lý sự cố trùng mã trước
+đó), hồ sơ Nháp ở mã CŨ cố ý KHÔNG bị xoá (chỉ gỡ liên kết, giữ lại để
+tra soát) — qua nhiều lần đổi mã thử-sai, các hồ sơ "mồ côi" này tích tụ
+trong "Quản Lý Hồ Sơ" (tên "(chưa rõ)", Phòng Ban trống), và hệ thống
+TRƯỚC ĐÂY không có route xoá employeeProfiles nào cả. Thêm route
+`POST /api/hr-profile/by-code/:employeeCode/delete-orphan` (quyền
+`hrProfileManage`) + nút "🗑️ Xoá" ở "Quản Lý Hồ Sơ" — CHỈ hiện/chỉ cho
+xoá khi CẢ 3 điều kiện an toàn: còn DRAFT, KHÔNG gắn `processId` nào,
+CHƯA liên kết tài khoản VPDT nào (hồ sơ thật sự không ai cần tới nữa).
+
+**Test**: mở rộng `test-onboarding-duplicate-candidate.js` (17→19 kịch
+bản) — mô phỏng đúng ca Mai Thị Trúc Quỳnh (CANCELLED + released) rồi
+cấp lại mã cho ứng viên mới, cộng 1 kịch bản đối chứng gõ mã chưa từng
+tồn tại vẫn bị chặn. Thêm `test-employeeprofile-delete-orphan.js` (file
+mới, 7 kịch bản) — xác nhận cả 3 điều kiện chặn + xoá thành công đúng
+ca mồ côi + ghi System Log. Tự xác nhận bắt được cả 2 regression (tạm
+tắt từng điều kiện, đúng test liên quan FAIL; khôi phục lại pass đủ).
+Hồi quy đầy đủ 12 bộ test HR/Onboarding liên quan — không lỗi. CSP sweep
+sạch.
+
+**Bổ sung cùng đợt — gợi ý sẵn Mã Đã Giải Phóng ngay trong form Tạo
+Onboarding** (theo yêu cầu người dùng: "khi nhập OB bạn cho gợi ý các mã
+đã không nhận việc và có thể tái sử dụng nhé, như vậy sẽ tốt hơn cho
+người dùng" — tránh bắt HR tự nhớ/gõ tay chính xác mã cũ): thêm route
+`GET /api/hr-profile/released-codes` (quyền `hrProfileCreate`/
+`hrProfileEdit`, cùng quyền "🔍 Kiểm Tra Nhân Sự Cũ") trả danh sách Mã
+Nhân Viên đã giải phóng hợp lệ VÀ hiện còn THẬT SỰ trống (loại trừ mã
+đã có người khác dùng lại). Thêm khối "♻️ Mã Đã Giải Phóng (dùng lại
+cho ứng viên mới?)" ngay trong form "+ Tạo Onboarding" — mở là tự tải
+danh sách (không cần nhập gì), chọn 1 kết quả chỉ điền lại Mã Nhân Viên
+(KHÔNG điền Họ Tên — khác "Kiểm Tra Nhân Sự Cũ", đây là ứng viên MỚI
+HOÀN TOÀN, không phải người cũ quay lại).
+
+**Vá thêm cùng đợt (phát hiện bởi agent review độc lập)**: 1 Mã Nhân
+Viên có thể được giải phóng NHIỀU LẦN (quy trình #1 Huỷ → giải phóng →
+cấp lại cho ứng viên khác ở quy trình #2 → ứng viên đó CŨNG không nhận
+việc → quy trình #2 lại bị Huỷ → giải phóng LẦN NỮA) — trước đây route
+liệt kê THẲNG mọi quy trình khớp điều kiện mà KHÔNG dedupe theo
+`employeeCode`, khiến danh sách gợi ý hiện TRÙNG cùng 1 mã 2 lần (kèm
+thông tin ứng viên cũ khác nhau), gây nhiễu cho HR dù chọn dòng nào
+cũng điền đúng mã. Đã vá: dedupe theo `employeeCode`, mỗi mã chỉ giữ
+đúng 1 dòng, ưu tiên quy trình gần đây nhất (id lớn nhất).
+
+**Test**: `test-employeeprofile-released-codes.js` (5 kịch bản) — xác
+nhận quyền, lọc đúng chỉ mã thật sự trống (loại trừ: chưa giải phóng,
+đã có người dùng lại, đang IN_PROGRESS, OFFBOARDING), trả đủ thông tin
+tham khảo, VÀ dedupe đúng khi 1 mã được giải phóng 2 lần (giữ bản gần
+đây nhất). Tự xác nhận bắt được regression (tạm bỏ dedupe, 3/5 test
+FAIL đúng kỳ vọng; khôi phục lại 5/5 pass). Hồi quy đầy đủ (138 kịch
+bản liên quan HR/Onboarding) không lỗi. CSP sweep sạch.
+
+**Thao tác deploy**: chỉ cần copy code + `pm2 restart`, không đổi
+`schema.sql`/`.env`/`dependencies`.
