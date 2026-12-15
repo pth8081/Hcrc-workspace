@@ -73,21 +73,32 @@ async function createOnboardingProcessRecord(payload, freshUser, appData) {
         // MỚI (12/2026, theo yêu cầu người dùng — "Onboarding không xác nhận làm việc mà tôi muốn lấy lại
         // mã đó để cấp cho nhân viên KHÁC thì xử lý ntn?"): trước đây NHÁNH NÀY LUÔN chặn 400 nếu hồ sơ
         // không còn tồn tại — đúng cho ca "gõ nhầm mã" (không có gì để Tái Tuyển), nhưng CHẶN OAN đúng ca
-        // người dùng cần: quy trình CŨ bị Huỷ trước khi hoàn tất -> hồ sơ Nháp bị XOÁ hẳn (xem
-        // cleanupDraftProfileOnOnboardingClosed(), routes/records.js, đánh dấu employeeCodeReleased=true
-        // lên quy trình cũ) -> mã đã "trống" thật sự, không còn ai giữ. Khác Tái Tuyển (dùng lại hồ sơ CŨ
-        // của CHÍNH người cũ, cần đối chiếu CCCD/Ngày sinh), đây là cấp LẠI đúng mã số cho 1 ỨNG VIÊN MỚI
-        // HOÀN TOÀN KHÁC — không có hồ sơ cũ nào để đối chiếu danh tính, nên KHÔNG cần CCCD/Ngày sinh.
-        // Chỉ cho phép khi có BẰNG CHỨNG mã này ĐÃ ĐƯỢC GIẢI PHÓNG hợp lệ (employeeCodeReleased=true trên
-        // đúng 1 quy trình đã CANCELLED mang mã này) — gõ nhầm 1 mã CHƯA TỪNG tồn tại (không phải mã vừa
-        // giải phóng) vẫn bị chặn 400 như cũ, giữ nguyên lưới an toàn chống gõ sai.
+        // người dùng cần: quy trình CŨ bị Huỷ trước khi hoàn tất -> hồ sơ Nháp bị XOÁ hẳn -> mã đã "trống"
+        // thật sự, không còn ai giữ. Khác Tái Tuyển (dùng lại hồ sơ CŨ của CHÍNH người cũ, cần đối chiếu
+        // CCCD/Ngày sinh), đây là cấp LẠI đúng mã số cho 1 ỨNG VIÊN MỚI HOÀN TOÀN KHÁC — không có hồ sơ cũ
+        // nào để đối chiếu danh tính, nên KHÔNG cần CCCD/Ngày sinh.
+        //
+        // SỬA LẠI (12/2026, theo yêu cầu TRỰC TIẾP người dùng — báo cáo thật kèm ảnh chụp: "Mã Đã Giải
+        // Phóng" hiện TRỐNG dù rõ ràng có quy trình ONBOARDING đã Huỷ + mã hiện không còn ai giữ, VD
+        // BL3900/BL3898 — "đây là command đã hủy nhưng mà lại không cho phép dùng lại... phải xử lý là
+        // khi mà ấn đấy nó phải tìm lại tất cả những cái mã đã trong quy trình hủy và chưa tái sử dụng
+        // thì cho phép sử dụng... so sánh với cả cái hiện tại mà chưa sử dụng mà cho phép sử dụng lại
+        // luôn"): BẢN CŨ chỉ công nhận mã đã giải phóng nếu có cờ `employeeCodeReleased=true` — cờ này
+        // CHỈ được ghi bởi `cleanupDraftProfileOnOnboardingClosed()` (routes/records.js), tức CHỈ áp dụng
+        // cho quy trình bị Huỷ SAU KHI code đó đã deploy — mọi quy trình Huỷ TRƯỚC thời điểm đó (dữ liệu
+        // lịch sử, như BL3900 Huỷ 08/12/2026) vĩnh viễn không có cờ, dù mã THẬT SỰ đã trống từ lâu.
+        //
+        // Thay vì dựa vào cờ ghi 1 lần lúc Huỷ (side-effect, có thể "hụt" với dữ liệu lịch sử), giờ tính
+        // TRỰC TIẾP/SỐNG: 1 mã được coi là "đã giải phóng, có thể cấp lại" nếu (a) có ÍT NHẤT 1 quy trình
+        // ONBOARDING mang đúng mã này đã CANCELLED (bằng chứng mã này THẬT SỰ từng tồn tại hợp lệ, không
+        // phải gõ nhầm 1 mã chưa từng có) VÀ (b) `!existing` ở TRÊN đã xác nhận — ngay trong CHÍNH khoá
+        // withLockedAppDataValue này, trên dữ liệu MỚI NHẤT — không còn employeeProfiles nào đang giữ mã
+        // đó. (b) đã là bằng chứng "mã hiện trống" đáng tin hơn hẳn 1 cờ tĩnh ghi 1 lần trong quá khứ,
+        // không cần thêm điều kiện `employeeCodeReleased` nữa. Cùng logic được áp dụng ở GET
+        // /api/hr-profile/released-codes (routes/employeeProfile.js) để panel gợi ý khớp đúng điều kiện
+        // cho phép thật ở đây — tránh lệch pha "gợi ý được nhưng gõ tay vẫn bị chặn" (hoặc ngược lại).
         const liveHrProcessesForReleaseCheck = await getAllForCollection(config.dbKey);
-        // CHẶT HƠN (theo khuyến nghị agent review độc lập, 12/2026): thêm tường minh `status === 'CANCELLED'`
-        // thay vì chỉ dựa vào bất biến ngầm "employeeCodeReleased chỉ từng được ghi khi quy trình đã
-        // CANCELLED" (đúng ở cấu trúc code hiện tại — xem cleanupDraftProfileOnOnboardingClosed(),
-        // routes/records.js — nhưng phòng thủ-nhiều-lớp, tránh phụ thuộc ngầm nếu sau này có refactor
-        // khác vô tình phá bất biến này).
-        const releasedBy = liveHrProcessesForReleaseCheck.find(p => p.employeeCode === clientProvidedEmployeeCode && p.employeeCodeReleased === true && p.status === 'CANCELLED');
+        const releasedBy = liveHrProcessesForReleaseCheck.find(p => p.employeeCode === clientProvidedEmployeeCode && p.processType === 'ONBOARDING' && p.status === 'CANCELLED');
         if (!releasedBy) {
           throw new CreateError(400, `Mã Nhân Viên "${clientProvidedEmployeeCode}" không có trong Hồ Sơ Nhân Sự — để TRỐNG ô Mã Nhân Viên nếu đây là nhân viên mới (hệ thống tự sinh mã), hoặc chọn lại đúng hồ sơ cũ qua "Kiểm Tra Nhân Sự Cũ"`);
         }
