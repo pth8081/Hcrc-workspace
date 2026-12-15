@@ -121,6 +121,23 @@ async function main() {
       assertEqual(results[1], 80, 'currentTime cao hơn thì tăng furthestWatched');
     });
 
+    // buildTrainingVideoErrorMessage() (12/2026, theo yêu cầu người dùng — báo cáo thật kèm ảnh chụp "Lỗi
+    // 153 — Lỗi cấu hình trình phát video" không được hệ thống bắt lại để hiện fallback tiếng Việt).
+    await run('[client] buildTrainingVideoErrorMessage(): đúng 5 mã lỗi chuẩn Youtube IFrame API (2/5/100/101/150) + message mặc định cho mã lạ/null (đúng ca "Lỗi 153" thật, không nằm trong danh sách chuẩn)', async () => {
+      const results = await page.evaluate(() => [
+        buildTrainingVideoErrorMessage(2), buildTrainingVideoErrorMessage(5), buildTrainingVideoErrorMessage(100),
+        buildTrainingVideoErrorMessage(101), buildTrainingVideoErrorMessage(150),
+        buildTrainingVideoErrorMessage(153), buildTrainingVideoErrorMessage(null)
+      ]);
+      assert.match(results[0], /ID hoặc tham số/);
+      assert.match(results[1], /HTML5/);
+      assert.match(results[2], /không tồn tại/);
+      assert.match(results[3], /tắt tính năng xem trên trang khác/);
+      assert.match(results[4], /tắt tính năng xem trên trang khác/);
+      assert.match(results[5], /không khởi tạo được/, 'mã lạ (153, không nằm trong danh sách chuẩn Youtube) phải rơi về message mặc định, không bị undefined/crash');
+      assert.match(results[6], /không khởi tạo được/, 'null (watchdog hết giờ, không có mã lỗi cụ thể) cũng phải rơi về message mặc định');
+    });
+
     // ===================== Phần 3: PDF thật, LẬT TỪNG TRANG thật =====================
     const trainer = makeUser({ username: 'gv.linh', name: 'Trần Thị Linh', dept: 'Phòng Nhân Sự', perms: { trainingManage: true } });
     const nv1 = makeUser({ username: 'nv1', name: 'Học Viên Một', dept: 'Phòng CNTT', perms: {} });

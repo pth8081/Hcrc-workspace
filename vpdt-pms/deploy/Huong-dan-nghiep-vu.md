@@ -13961,3 +13961,56 @@ trường hợp về sau có 1 đường đi MỚI vô tình phá vỡ bất bi�
 
 **Thao tác deploy**: chỉ cần copy code + `pm2 restart`, không đổi
 `schema.sql`/`.env`/`dependencies`.
+
+## Đào Tạo: fallback tiếng Việt khi trình phát video Youtube không khởi tạo được (v32.37)
+
+Người dùng báo cáo thật kèm ảnh chụp: 1 số tài khoản khi xem video
+đào tạo (nhúng Youtube) gặp màn hình "Lỗi 153 — Lỗi cấu hình trình
+phát video" hiện ngay bên trong khung video, trong khi tài khoản khác
+xem bình thường. "Lỗi 153" KHÔNG nằm trong danh sách mã lỗi chuẩn của
+Youtube IFrame API (chỉ có 2/5/100/101/150) — đây là màn hình lỗi NỘI
+BỘ của chính Youtube, thường do trình duyệt/thiết bị chặn Youtube truy
+cập cookie/bộ nhớ cần thiết để khởi tạo (VD Safari "Prevent Cross-Site
+Tracking", trình duyệt nội bộ 1 số app) — phụ thuộc cài đặt riêng tư
+của TỪNG trình duyệt/thiết bị, không phải lỗi dữ liệu/cấu hình phía hệ
+thống. Trước bản vá này, hệ thống hoàn toàn không bắt được lỗi này —
+người dùng chỉ thấy đúng khung lỗi tiếng Anh của Youtube, không có lối
+thoát nào từ giao diện của hệ thống.
+
+**Đã thêm 2 cải tiến** (`public/js/module-internalcomms-daotao.js`):
+1. **`playerVars.origin`**: đặt khớp đúng `window.location.origin` khi
+   khởi tạo `YT.Player` — khuyến nghị kỹ thuật chính thức của Youtube,
+   có thể giảm bớt 1 số trường hợp lỗi do sai lệch cấu hình origin
+   (không khắc phục được mọi nguyên nhân, VD chặn cookie bên thứ 3).
+2. **Fallback tiếng Việt + nút "▶️ Mở video trên Youtube"**:
+   - Sự kiện `onError` (mã lỗi CHUẨN 2/5/100/101/150) — hiện thông
+     báo tiếng Việt tương ứng.
+   - **Watchdog 8 giây chờ `onReady`**: "Lỗi 153" thật KHÔNG đi qua
+     `onError` (script bên trong iframe không chạy được để gọi ngược
+     lại) — phát hiện bằng cách chờ sự kiện `onReady` trong 8 giây,
+     hết giờ mà chưa "sẵn sàng" thì coi như trình phát không khởi tạo
+     được, tự hiện fallback thay vì để màn hình mãi mãi là khung lỗi/
+     trống không giải thích gì.
+   - Cả 2 nhánh đều dẫn tới `showTrainingVideoEmbedFallback()`: hiện
+     thông báo tiếng Việt + link mở trực tiếp video gốc trên Youtube
+     (tab mới) — người dùng vẫn xem được video dù trình phát nhúng bị
+     chặn.
+
+**Giới hạn đã trao đổi với người dùng**: đây là cải thiện TRẢI NGHIỆM
+(luôn có lối thoát rõ ràng), KHÔNG PHẢI khắc phục triệt để nguyên nhân
+gốc (cài đặt riêng tư trình duyệt của người dùng, ngoài tầm kiểm soát
+của hệ thống).
+
+**Test**: thêm 1 kịch bản vào `test-training-video-pdf-progress.js`
+(14 kịch bản tổng, Playwright) cho hàm thuần `buildTrainingVideoErrorMessage()`
+— xác nhận đúng message cho cả 5 mã lỗi chuẩn + message mặc định cho
+mã lạ/null (đúng ca "Lỗi 153" thật, không nằm trong danh sách chuẩn).
+Tự xác nhận bắt được regression (tắt thử fallback mặc định, test FAIL
+đúng kỳ vọng; khôi phục lại pass). CSP sweep sạch. Hồi quy các bộ test
+Đào Tạo liên quan (`test-training-video-layout.js`,
+`test-collapse-internalcomms-training-forms.js`,
+`test-audit-round2-internalcomms-training-pure.js`,
+`test-internal-training.js`) không lỗi.
+
+**Thao tác deploy**: chỉ cần copy code + `pm2 restart`, không đổi
+`schema.sql`/`.env`/`dependencies`.
