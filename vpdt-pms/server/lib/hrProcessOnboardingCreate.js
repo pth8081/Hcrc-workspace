@@ -82,7 +82,12 @@ async function createOnboardingProcessRecord(payload, freshUser, appData) {
         // đúng 1 quy trình đã CANCELLED mang mã này) — gõ nhầm 1 mã CHƯA TỪNG tồn tại (không phải mã vừa
         // giải phóng) vẫn bị chặn 400 như cũ, giữ nguyên lưới an toàn chống gõ sai.
         const liveHrProcessesForReleaseCheck = await getAllForCollection(config.dbKey);
-        const releasedBy = liveHrProcessesForReleaseCheck.find(p => p.employeeCode === clientProvidedEmployeeCode && p.employeeCodeReleased === true);
+        // CHẶT HƠN (theo khuyến nghị agent review độc lập, 12/2026): thêm tường minh `status === 'CANCELLED'`
+        // thay vì chỉ dựa vào bất biến ngầm "employeeCodeReleased chỉ từng được ghi khi quy trình đã
+        // CANCELLED" (đúng ở cấu trúc code hiện tại — xem cleanupDraftProfileOnOnboardingClosed(),
+        // routes/records.js — nhưng phòng thủ-nhiều-lớp, tránh phụ thuộc ngầm nếu sau này có refactor
+        // khác vô tình phá bất biến này).
+        const releasedBy = liveHrProcessesForReleaseCheck.find(p => p.employeeCode === clientProvidedEmployeeCode && p.employeeCodeReleased === true && p.status === 'CANCELLED');
         if (!releasedBy) {
           throw new CreateError(400, `Mã Nhân Viên "${clientProvidedEmployeeCode}" không có trong Hồ Sơ Nhân Sự — để TRỐNG ô Mã Nhân Viên nếu đây là nhân viên mới (hệ thống tự sinh mã), hoặc chọn lại đúng hồ sơ cũ qua "Kiểm Tra Nhân Sự Cũ"`);
         }
