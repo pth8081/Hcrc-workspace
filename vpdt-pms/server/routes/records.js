@@ -5042,7 +5042,18 @@ async function syncDraftProfileOnOnboardingEdited(hrProcessItem, actorUser, rout
       // thì chắc chắn là dữ liệu CỦA CHÍNH quy trình này (relink bình thường, kể cả hồ sơ đang mồ côi);
       // KHÔNG khớp (hoặc hồ sơ đang SỐNG, trỏ quy trình khác) thì chắc chắn là dữ liệu của NGƯỜI KHÁC,
       // chặn lại.
-      const belongsToOther = profile && profile.processId !== hrProcessItem.id && (profile.positionKey || profile.dept)
+      //
+      // LỖI ĐÃ VÁ (12/2026, theo yêu cầu TRỰC TIẾP người dùng, báo cáo thật kèm ảnh chụp — "mã này cũng
+      // chưa thực sự có ai dùng mà": BL3900 hiện ĐANG hiện ✅ trong panel "♻️ Mã Đã Giải Phóng" (đúng,
+      // trống thật), nhưng "🔄 Đồng Bộ Hồ Sơ Nháp" vẫn báo "đang gắn Chức Vụ CHÍNH THỨC KHÔNG KHỚP"): điều
+      // kiện `belongsToOther` ở trên CHƯA biết tới khái niệm "mẩu ghi chú báo cáo" (hồ sơ Huỷ qua "✖ Hủy"
+      // ở tab Hồ Sơ Onboarding, route .../onboarding-queue/cancel CỐ Ý giữ nguyên, KHÔNG xoá — xem
+      // employeeProfile.cancelOnboardingQueueProfile()/isCancelledQueuePlaceholder(), đã áp dụng ở
+      // createOnboardingProcessRecord()/GET released-codes nhưng BỊ BỎ SÓT ở đúng hàm này) — nên vẫn coi
+      // dept/jobTitle CŨ của mẩu ghi chú đó (VD "Siêu thị C12 Thanh Xuân" của Mai Thị Trúc Quỳnh) là "dữ
+      // liệu thật của người khác", chặn nhầm quy trình HOÀN TOÀN KHÁC muốn dùng lại mã đã trống thật.
+      const isPlaceholder = employeeProfile.isCancelledQueuePlaceholder(profile);
+      const belongsToOther = profile && !isPlaceholder && profile.processId !== hrProcessItem.id && (profile.positionKey || profile.dept)
         && (profile.dept !== hrProcessItem.employeeDept || profile.jobTitle !== hrProcessItem.employeeJobTitle);
       if (belongsToOther) {
         blockedMessage = `Mã Nhân Viên "${hrProcessItem.employeeCode}" đang gắn (hoặc từng gắn) Chức Vụ/Phòng Ban CHÍNH THỨC KHÔNG KHỚP với Phòng Ban/Chức Danh "${hrProcessItem.employeeDept || ''} — ${hrProcessItem.employeeJobTitle || ''}" của quy trình này${profile.processId ? ` (hồ sơ hiện đang thuộc quy trình #${profile.processId})` : ' (hồ sơ hiện không còn thuộc quy trình nào, nhưng vẫn còn dữ liệu Chức Vụ CŨ của người khác chưa dọn)'} — KHÔNG thể đồng bộ an toàn (sẽ hiện SAI Phòng Ban/Chức Danh cho "${hrProcessItem.fullName || ''}"). Vui lòng đổi Mã Nhân Viên của quy trình này (qua "✏️ Sửa Quy Trình") sang 1 mã KHÁC, CHƯA từng được gán Chức Vụ nào, rồi thử Đồng Bộ lại — KHÔNG dùng lại đúng mã này.`;
@@ -5053,6 +5064,15 @@ async function syncDraftProfileOnOnboardingEdited(hrProcessItem, actorUser, rout
       // luôn cả hồ sơ ĐÚNG đang có (tự làm xấu tình huống thay vì giữ nguyên hiện trạng khi bị chặn).
       const stale = arr.find(p => p.processId === hrProcessItem.id && p.employeeCode !== hrProcessItem.employeeCode && p.status === 'DRAFT');
       if (stale) { stale.processId = null; stale.onboardingQueueStatus = null; }
+      if (profile && isPlaceholder && profile.processId !== hrProcessItem.id) {
+        // XOÁ HẲN (không mutate) mẩu ghi chú báo cáo cũ — mirror ĐÚNG cách createOnboardingProcessRecord()
+        // xử lý tình huống này (splice rồi push hồ sơ MỚI SẠCH), tránh thừa kế nhầm dept/jobTitle/
+        // positionKey/positionHistory CŨ của người KHÁC (đã Huỷ) sang quy trình hoàn toàn khác đang đồng
+        // bộ — đúng lỗi "thừa kế nhầm dữ liệu" mà điều kiện belongsToOther ở trên vốn được tạo ra để chặn.
+        const idx = arr.indexOf(profile);
+        if (idx !== -1) arr.splice(idx, 1);
+        profile = null;
+      }
       if (!profile) {
         profile = employeeProfile.createDraftProfileForOnboarding(hrProcessItem.employeeCode, actorUser.username, actorUser.name);
         arr.push(profile);

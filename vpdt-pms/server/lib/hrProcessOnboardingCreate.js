@@ -75,7 +75,11 @@ async function createOnboardingProcessRecord(payload, freshUser, appData) {
     // mã". Nhận diện AN TOÀN qua CẢ 3 điều kiện (DRAFT + chưa liên kết tài khoản + đã đánh dấu Huỷ ở đúng
     // hàng đợi này) — 1 hồ sơ ACTIVE/INACTIVE thật hoặc đã liên kết tài khoản KHÔNG BAO GIỜ khớp cả 3,
     // nên không có rủi ro bỏ qua nhầm 1 nhân viên thật đang hoạt động.
-    const isCancelledQueuePlaceholder = (p) => p.status === 'DRAFT' && !p.username && p.onboardingQueueStatus === 'CANCELLED';
+    //
+    // CHUYỂN SANG DÙNG CHUNG (12/2026, cùng đợt vá syncDraftProfileOnOnboardingEdited()/routes/records.js
+    // bị bỏ sót khái niệm này — xem employeeProfile.isCancelledQueuePlaceholder() cho lý do đầy đủ):
+    // dùng 1 định nghĩa DUY NHẤT thay vì khai báo trùng lặp, tránh lệch pha giữa các nơi kiểm tra.
+    const isCancelledQueuePlaceholder = employeeProfile.isCancelledQueuePlaceholder;
 
     let releasedCodeReuse = false;
     if (clientProvidedEmployeeCode) {

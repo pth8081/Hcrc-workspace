@@ -426,6 +426,34 @@ async function partB() {
     assert.strictEqual(profile.processId, 9, 'hồ sơ BL9000 vẫn phải thuộc đúng Hiếu, không bị cướp sang Phương');
   });
 
+  // ===== LỖI ĐÃ VÁ (12/2026, báo cáo thật TRỰC TIẾP người dùng kèm ảnh chụp — "mã này cũng chưa thực sự
+  // có ai dùng mà": BL3900 hiện ✅ TRỐNG trong panel "♻️ Mã Đã Giải Phóng" (xác nhận đúng), nhưng "🔄 Đồng
+  // Bộ Hồ Sơ Nháp" vẫn báo "đang gắn Chức Vụ CHÍNH THỨC KHÔNG KHỚP"): hồ sơ Nháp duy nhất của mã BL3900 là
+  // "mẩu ghi chú báo cáo" (Huỷ qua "✖ Hủy" ở tab Hồ Sơ Onboarding — Mai Thị Trúc Quỳnh, status=DRAFT,
+  // onboardingQueueStatus=CANCELLED, KHÔNG liên kết tài khoản) còn sót dept/jobTitle CŨ — belongsToOther()
+  // TRƯỚC ĐÂY chưa biết phân biệt loại hồ sơ này, chặn nhầm 1 quy trình HOÀN TOÀN KHÁC muốn dùng mã đã
+  // trống thật =====
+  STORE.hrProcesses.push({ id: 12, processType: 'ONBOARDING', status: 'IN_PROGRESS', creator: 'hr1', employeeCode: 'BL3900', fullName: 'Nguyễn Thế Duy', employeeDept: 'Siêu thị số 275 Nguyễn Trãi', employeeJobTitle: 'Nhân viên bán hàng', history: [] });
+  PROFILES.push({
+    employeeCode: 'BL3900', status: 'DRAFT', processId: 999, username: null, onboardingQueueStatus: 'CANCELLED',
+    onboardingQueueCancelReason: 'Không tuyển ứng viên (Hủy ở tab Hồ Sơ Onboarding) — Ứng viên từ chối đi làm',
+    positionKey: 'pos-thanh-xuan-nvbh', dept: 'Siêu thị C12 Thanh Xuân', jobTitle: 'Nhân viên bán hàng'
+  });
+
+  await test('POST /hrProcesses/:id/sync-draft-profile: mã còn "mẩu ghi chú báo cáo" (Huỷ qua Hồ Sơ Onboarding, KHÔNG phải nhân viên thật) -> PHẢI relink thành công (200), KHÔNG chặn oan', async () => {
+    const r = await call('hr1', 'POST', '/api/records/hrProcesses/12/sync-draft-profile', {});
+    assert.strictEqual(r.status, 200, JSON.stringify(r.json));
+    assert.strictEqual(r.json.draftProfileSynced, true, 'phải relink thành công — mẩu ghi chú báo cáo không phải dữ liệu thật của người khác');
+  });
+
+  await test('POST /hrProcesses/:id/sync-draft-profile: hồ sơ MỚI ở BL3900 phải SẠCH — KHÔNG thừa kế dept/jobTitle CŨ của Mai Thị Trúc Quỳnh, gắn đúng processId quy trình mới', async () => {
+    const profile = PROFILES.find(p => p.employeeCode === 'BL3900');
+    assert.strictEqual(profile.processId, 12, 'phải gắn đúng quy trình #12 (Nguyễn Thế Duy)');
+    assert.strictEqual(profile.dept, null, 'KHÔNG được còn dept CŨ "Siêu thị C12 Thanh Xuân" của Mai Thị Trúc Quỳnh');
+    assert.strictEqual(profile.positionKey, null, 'KHÔNG được còn positionKey CŨ');
+    assert.strictEqual(profile.onboardingQueueStatus, 'PENDING');
+  });
+
   server.close();
 }
 

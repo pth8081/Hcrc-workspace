@@ -13915,3 +13915,39 @@ Onboarding, cả đường tạo tay lẫn Nhập Excel hàng loạt) không l�
 
 **Thao tác deploy**: chỉ cần copy code + `pm2 restart`, không đổi
 `schema.sql`/`.env`/`dependencies`.
+
+**Vá tiếp — khái niệm "mẩu ghi chú báo cáo" (v32.34) bị bỏ sót ở 1 nơi
+THỨ 3 (v32.36, cùng ngày, báo cáo thật kèm ảnh chụp — "mã này cũng
+chưa thực sự có ai dùng mà", BL3900 hiện ✅ trống đúng trong panel "♻️
+Mã Đã Giải Phóng" nhưng "🔄 Đồng Bộ Hồ Sơ Nháp" vẫn báo "đang gắn Chức
+Vụ CHÍNH THỨC KHÔNG KHỚP" và chặn 409)**: bản v32.34 chỉ áp dụng khái
+niệm "mẩu ghi chú báo cáo" (hồ sơ Huỷ qua "✖ Hủy" ở tab Hồ Sơ
+Onboarding, route `.../onboarding-queue/cancel` CỐ Ý giữ nguyên hồ sơ
+Nháp, KHÔNG xoá) ở ĐÚNG 2 nơi: `GET /released-codes` và
+`createOnboardingProcessRecord()` — BỎ SÓT nơi THỨ 3 cũng cần:
+`syncDraftProfileOnOnboardingEdited()` (routes/records.js, đứng sau
+nút "🔄 Đồng Bộ Hồ Sơ Nháp" VÀ "✏️ Sửa Quy Trình" khi đổi Mã Nhân
+Viên) — hàm này vẫn coi dept/jobTitle CŨ của mẩu ghi chú (VD "Siêu thị
+C12 Thanh Xuân" của Mai Thị Trúc Quỳnh) là "dữ liệu thật của người
+khác", chặn nhầm 1 quy trình HOÀN TOÀN KHÁC muốn dùng mã đã trống
+thật.
+
+**Sửa**: tách `isCancelledQueuePlaceholder()` thành 1 hàm DÙNG CHUNG
+DUY NHẤT trong `lib/employeeProfile.js` (trước đây khai báo trùng lặp
+inline ở 2 nơi) — áp dụng THÊM ở `syncDraftProfileOnOnboardingEdited()`.
+Khi hồ sơ tại mã đang đồng bộ là "mẩu ghi chú báo cáo": KHÔNG mutate
+hồ sơ cũ tại chỗ (tránh thừa kế nhầm dept/jobTitle/positionKey CŨ của
+người khác) — XOÁ HẲN (splice) rồi tạo hồ sơ Nháp MỚI SẠCH, gắn đúng
+quy trình đang đồng bộ (mirror đúng cách `createOnboardingProcessRecord()`
+đã xử lý tình huống tương tự).
+
+**Test**: thêm 2 kịch bản vào `test-hrprocess-edit.js` (35 kịch bản)
+tái hiện CHÍNH XÁC sự cố thật (mã có mẩu ghi chú báo cáo cũ, quy trình
+khác dùng lại -> phải relink thành công 200, hồ sơ mới phải sạch
+không dính dept/positionKey cũ). Tự xác nhận bắt được regression (tắt
+thử điều kiện mới, đúng 2/35 test FAIL ở các kịch bản mới; khôi phục
+lại 35/35 pass). Hồi quy đầy đủ 229 kịch bản liên quan HR/Onboarding
+không lỗi.
+
+**Thao tác deploy**: chỉ cần copy code + `pm2 restart`, không đổi
+`schema.sql`/`.env`/`dependencies`.
