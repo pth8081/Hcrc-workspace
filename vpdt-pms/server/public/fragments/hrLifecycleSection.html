@@ -126,6 +126,23 @@
             <div id="hrpOnbRehireResultsWrap" class="hidden space-y-1.5 mt-1"></div>
           </div>
 
+          <!-- "♻️ Mã Đã Giải Phóng" (12/2026, theo yêu cầu người dùng — "khi nhập OB bạn cho gợi ý các
+               mã đã không nhận việc và có thể tái sử dụng nhé, như vậy sẽ tốt hơn cho người dùng"): KHÁC
+               "Kiểm Tra Nhân Sự Cũ" ở trên (dùng lại hồ sơ của CHÍNH người CŨ, cần CCCD/Ngày sinh) — đây
+               là cấp lại 1 Mã Nhân Viên đã giải phóng (ứng viên cũ KHÔNG nhận việc, quy trình đã Huỷ) cho
+               1 ỨNG VIÊN MỚI HOÀN TOÀN, không đối chiếu CCCD/Ngày sinh gì (xem lớp cho phép ở
+               createOnboardingProcessRecord(), lib/hrProcessOnboardingCreate.js). Chọn 1 kết quả CHỈ điền
+               lại Mã Nhân Viên — KHÔNG điền Họ Tên (khác "Tái Tuyển" — đây là người khác hẳn, Họ Tên phải
+               do HR tự gõ đúng ứng viên MỚI). -->
+          <button type="button" data-op="toggleHrpOnbReleasedCodesPanel" class="w-full bg-emerald-50 border border-emerald-300 text-emerald-800 rounded-lg py-2 text-xs font-bold hover:bg-emerald-100">
+            ♻️ Mã Đã Giải Phóng (dùng lại cho ứng viên mới?)</button>
+          <div id="hrpOnbReleasedCodesPanel" class="hidden border border-emerald-200 bg-emerald-50 rounded-lg p-3 space-y-2">
+            <p class="text-[11px] text-emerald-800">Danh sách Mã Nhân Viên của các quy trình Onboarding ĐÃ HUỶ (ứng viên không nhận việc) và hiện CÒN TRỐNG — chọn 1 mã để cấp lại cho ứng viên MỚI đang khai báo bên dưới (không cần tra cứu gì thêm).</p>
+            <div id="hrpOnbReleasedCodesWrap" class="space-y-1.5 mt-1 max-h-48 overflow-y-auto">
+              <p class="text-[11px] text-gray-400 italic">Đang tải...</p>
+            </div>
+          </div>
+
           <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div>
               <label class="block text-xs font-semibold text-gray-600 mb-1">Mã Nhân Viên</label>

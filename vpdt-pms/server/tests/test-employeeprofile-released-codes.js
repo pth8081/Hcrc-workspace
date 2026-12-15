@@ -1,0 +1,137 @@
+// server/tests/test-employeeprofile-released-codes.js
+//
+// GET /api/hr-profile/released-codes — "♻️ Mã Đã Giải Phóng (có thể dùng lại)" ở form Tạo Onboarding
+// (12/2026, theo yêu cầu người dùng — "khi nhập OB bạn cho gợi ý các mã đã không nhận việc và có thể tái
+// sử dụng nhé, như vậy sẽ tốt hơn cho người dùng"): gợi ý sẵn danh sách Mã Nhân Viên đã giải phóng hợp lệ
+// (quy trình Onboarding CŨ bị Huỷ, employeeCodeReleased=true) và HIỆN CÒN TRỐNG (chưa có hồ sơ
+// employeeProfiles nào khác đã dùng lại), thay vì bắt HR tự nhớ/gõ tay chính xác mã cũ.
+//
+// Chạy: node server/tests/test-employeeprofile-released-codes.js
+'use strict';
+const http = require('http');
+const path = require('path');
+
+function stubModule(relPath, exportsObj) {
+  const full = require.resolve(path.join(__dirname, '..', relPath));
+  require.cache[full] = {
+    id: full, filename: full, path: path.dirname(full),
+    loaded: true, exports: exportsObj, children: [], paths: []
+  };
+  return exportsObj;
+}
+
+const HR_CREATE = { username: 'hrc1', name: 'HR Tạo Hồ Sơ', dept: 'Phòng Nhân Sự', perms: { hrProfileCreate: true }, active: true };
+const EMP1 = { username: 'emp1', name: 'Nhân Viên Thường', dept: 'Phòng Kinh Doanh', perms: {}, active: true };
+let USERS = [HR_CREATE, EMP1];
+
+let HR_PROCESSES = [];
+let APP_DATA;
+function resetData() {
+  APP_DATA = { users: USERS, employeeProfiles: [] };
+  HR_PROCESSES = [
+    // (1) Đã Huỷ + released=true + KHÔNG còn hồ sơ nào -> PHẢI hiện trong gợi ý.
+    { id: 1, processType: 'ONBOARDING', status: 'CANCELLED', employeeCode: 'BL3900', employeeCodeReleased: true,
+      fullName: 'Mai Thị Trúc Quỳnh', employeeDept: 'Siêu thị C12 Thanh Xuân', employeeJobTitle: 'Nhân viên bán hàng',
+      cancelReason: 'Ứng viên từ chối đi làm', history: [{ action: 'CREATED', actionAt: '10:00:00 01/12/2026' }, { action: 'CANCELLED', actionAt: '10:03:33 08/12/2026' }] },
+    // (2) Đã Huỷ nhưng CHƯA được đánh dấu released (VD huỷ sau khi đã Xác Nhận/Kích Hoạt, không đi qua
+    // cleanupDraftProfileOnOnboardingClosed() nhánh xoá DRAFT) -> KHÔNG được gợi ý.
+    { id: 2, processType: 'ONBOARDING', status: 'CANCELLED', employeeCode: 'BL3777', employeeCodeReleased: false,
+      fullName: 'Người Không Được Giải Phóng', employeeDept: 'Siêu thị A', employeeJobTitle: 'Nhân viên bán hàng', history: [] },
+    // (3) released=true nhưng ĐÃ có người khác dùng lại mã này rồi (employeeProfiles đã tồn tại) -> KHÔNG
+    // còn trống, KHÔNG được gợi ý nữa (tránh gợi ý nhầm 1 mã đã bị lấy mất).
+    { id: 3, processType: 'ONBOARDING', status: 'CANCELLED', employeeCode: 'BL3800', employeeCodeReleased: true,
+      fullName: 'Người Cũ Đã Được Cấp Lại', employeeDept: 'Siêu thị A', employeeJobTitle: 'Nhân viên bán hàng', history: [] },
+    // (4) Quy trình ONBOARDING đang IN_PROGRESS (chưa huỷ) -> KHÔNG được gợi ý (không phải mã giải phóng).
+    { id: 4, processType: 'ONBOARDING', status: 'IN_PROGRESS', employeeCode: 'BL4000', employeeCodeReleased: false,
+      fullName: 'Đang Thực Hiện', employeeDept: 'Siêu thị A', employeeJobTitle: 'Nhân viên bán hàng', history: [] },
+    // (5) OFFBOARDING, không liên quan employeeCode reuse (dù lỡ có employeeCodeReleased=true) -> loại trừ.
+    { id: 5, processType: 'OFFBOARDING', status: 'CANCELLED', employeeCode: 'BL4100', employeeCodeReleased: true, fullName: 'Offboarding', history: [] }
+  ];
+  APP_DATA.employeeProfiles = [{ employeeCode: 'BL3800', status: 'DRAFT' }];
+}
+resetData();
+
+stubModule('lib/appData', {
+  getAppDataValue: async (key) => (key in APP_DATA ? APP_DATA[key] : null),
+  getAllAppData: async () => APP_DATA,
+  withLockedAppDataValue: async (key, fn) => { APP_DATA[key] = await fn(APP_DATA[key]); return APP_DATA[key]; }
+});
+stubModule('lib/recordStore', {
+  getAllForCollection: async (collection) => (collection === 'hrProcesses' ? HR_PROCESSES.slice() : []),
+  withLockedRecordForCollection: async () => { throw new Error('not used in this test'); }
+});
+stubModule('lib/systemLogStore', { insertSystemLog: async () => {}, querySystemLogs: async () => ({ items: [], total: 0 }) });
+stubModule('lib/auth', {
+  requireAuth: (req, res, next) => {
+    const fresh = USERS.find(u => u.username === req.headers['x-test-user']);
+    if (!fresh) return res.status(401).json({ error: 'Chưa đăng nhập' });
+    req.user = { username: fresh.username, name: fresh.name };
+    req.freshUser = fresh;
+    req.allUsers = USERS;
+    next();
+  },
+  blockIfMustChangePassword: (req, res, next) => next()
+});
+
+const express = require('express');
+const { createRunner, assertEqual, assert } = require('./testHarness');
+const employeeProfileRoutes = require('../routes/employeeProfile');
+
+function startApp() {
+  const app = express();
+  app.use(express.json());
+  app.use('/api/hr-profile', employeeProfileRoutes);
+  return new Promise((resolve, reject) => {
+    const server = http.createServer(app);
+    server.on('error', reject);
+    server.listen(0, '127.0.0.1', () => resolve(server));
+  });
+}
+
+async function api(server, urlPath, asUser) {
+  const port = server.address().port;
+  const res = await fetch(`http://127.0.0.1:${port}${urlPath}`, { headers: { 'x-test-user': asUser.username } });
+  let payload = null;
+  try { payload = await res.json(); } catch (e) { payload = null; }
+  return { status: res.status, body: payload };
+}
+
+async function main() {
+  const server = await startApp();
+  const run = createRunner();
+  try {
+    await run.run('GET /released-codes: actor KHÔNG có hrProfileCreate/hrProfileEdit -> 403', async () => {
+      const r = await api(server, '/api/hr-profile/released-codes', EMP1);
+      assertEqual(r.status, 403, JSON.stringify(r.body));
+    });
+
+    await run.run('GET /released-codes: actor có hrProfileCreate -> 200, CHỈ liệt kê đúng mã THẬT SỰ đang trống', async () => {
+      const r = await api(server, '/api/hr-profile/released-codes', HR_CREATE);
+      assertEqual(r.status, 200, JSON.stringify(r.body));
+      const codes = (r.body.results || []).map(x => x.employeeCode);
+      assertEqual(JSON.stringify(codes), JSON.stringify(['BL3900']), 'Chỉ đúng 1 mã (BL3900) đủ điều kiện — loại BL3777 (chưa released), BL3800 (đã có người dùng lại), BL4000 (IN_PROGRESS), BL4100 (OFFBOARDING)');
+    });
+
+    await run.run('GET /released-codes: kết quả trả đủ thông tin tham khảo (tên ứng viên cũ, Phòng Ban, Chức Danh, lý do huỷ, thời điểm huỷ)', async () => {
+      const r = await api(server, '/api/hr-profile/released-codes', HR_CREATE);
+      const row = (r.body.results || [])[0];
+      assertEqual(row.formerCandidateName, 'Mai Thị Trúc Quỳnh');
+      assertEqual(row.dept, 'Siêu thị C12 Thanh Xuân');
+      assertEqual(row.jobTitle, 'Nhân viên bán hàng');
+      assertEqual(row.cancelReason, 'Ứng viên từ chối đi làm');
+      assertEqual(row.cancelledAt, '10:03:33 08/12/2026');
+    });
+
+    await run.run('GET /released-codes: sau khi mã BL3900 cũng được dùng lại (có hồ sơ mới) -> KHÔNG còn hiện trong danh sách nữa', async () => {
+      APP_DATA.employeeProfiles.push({ employeeCode: 'BL3900', status: 'DRAFT' });
+      const r = await api(server, '/api/hr-profile/released-codes', HR_CREATE);
+      assertEqual(JSON.stringify(r.body.results || []), '[]', 'Không còn mã nào thật sự trống nữa');
+    });
+
+    run.summary();
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+}
+
+main().then(() => process.exit(0)).catch(err => { console.error(err); process.exit(1); });

@@ -1439,6 +1439,33 @@ router.get('/search-inactive', requireProfileCreateOrEdit, async (req, res) => {
   } catch (err) { sendCatchError(res, err, 'GET /api/hr-profile/search-inactive'); }
 });
 
+// GET /api/hr-profile/released-codes — "♻️ Mã Đã Giải Phóng (có thể dùng lại)" ở form Tạo Onboarding
+// (12/2026, theo yêu cầu người dùng — "khi nhập OB bạn cho gợi ý các mã đã không nhận việc và có thể tái
+// sử dụng nhé, như vậy sẽ tốt hơn cho người dùng"): gợi ý SẴN danh sách Mã Nhân Viên đã giải phóng hợp lệ
+// (quy trình Onboarding CŨ bị Huỷ trước khi hoàn tất, employeeCodeReleased=true — xem
+// createOnboardingProcessRecord()/lib/hrProcessOnboardingCreate.js cho điều kiện cho phép cấp lại), thay
+// vì bắt HR phải tự nhớ/gõ tay chính xác mã cũ. CHỈ liệt kê mã THẬT SỰ còn trống (chưa có hồ sơ
+// employeeProfiles nào — nếu đã có người khác dùng lại rồi thì KHÔNG còn free nữa, loại khỏi danh sách
+// để tránh gợi ý nhầm 1 mã đã bị người khác lấy mất ngay sau khi HR mở form). Cùng quyền với "🔍 Kiểm Tra
+// Nhân Sự Cũ" (requireProfileCreateOrEdit) — 2 tính năng cùng nằm trong form Tạo Onboarding.
+router.get('/released-codes', requireProfileCreateOrEdit, async (req, res) => {
+  try {
+    const [hrProcesses, employeeProfiles] = await Promise.all([
+      getAllForCollection('hrProcesses'), getAppDataValue('employeeProfiles')
+    ]);
+    const stillTaken = new Set((employeeProfiles || []).map(p => p.employeeCode));
+    const results = (hrProcesses || [])
+      .filter(p => p.processType === 'ONBOARDING' && p.status === 'CANCELLED' && p.employeeCodeReleased === true && !stillTaken.has(p.employeeCode))
+      .map(p => ({
+        employeeCode: p.employeeCode, formerCandidateName: p.fullName || '',
+        dept: p.employeeDept || '', jobTitle: p.employeeJobTitle || '', cancelReason: p.cancelReason || '',
+        cancelledAt: (p.history || []).slice().reverse().find(h => h.action === 'CANCELLED')?.actionAt || null
+      }))
+      .sort((a, b) => a.employeeCode.localeCompare(b.employeeCode));
+    res.json({ results });
+  } catch (err) { sendCatchError(res, err, 'GET /api/hr-profile/released-codes'); }
+});
+
 // POST /api/hr-profile/by-code/:employeeCode/rehire — xác nhận Tái Tuyển: kích hoạt lại ĐÚNG hồ sơ đã
 // tìm thấy ở trên (giữ nguyên Mã NV + toàn bộ lịch sử/hợp đồng cũ, chỉ đổi status + ghi 1 dòng lịch sử
 // tái tuyển — xem lib/employeeProfile.js::reactivateForRehire()). Body: { newStartDate }.

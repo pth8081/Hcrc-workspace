@@ -13758,5 +13758,25 @@ tắt từng điều kiện, đúng test liên quan FAIL; khôi phục lại pas
 Hồi quy đầy đủ 12 bộ test HR/Onboarding liên quan — không lỗi. CSP sweep
 sạch.
 
+**Bổ sung cùng đợt — gợi ý sẵn Mã Đã Giải Phóng ngay trong form Tạo
+Onboarding** (theo yêu cầu người dùng: "khi nhập OB bạn cho gợi ý các mã
+đã không nhận việc và có thể tái sử dụng nhé, như vậy sẽ tốt hơn cho
+người dùng" — tránh bắt HR tự nhớ/gõ tay chính xác mã cũ): thêm route
+`GET /api/hr-profile/released-codes` (quyền `hrProfileCreate`/
+`hrProfileEdit`, cùng quyền "🔍 Kiểm Tra Nhân Sự Cũ") trả danh sách Mã
+Nhân Viên đã giải phóng hợp lệ VÀ hiện còn THẬT SỰ trống (loại trừ mã
+đã có người khác dùng lại). Thêm khối "♻️ Mã Đã Giải Phóng (dùng lại
+cho ứng viên mới?)" ngay trong form "+ Tạo Onboarding" — mở là tự tải
+danh sách (không cần nhập gì), chọn 1 kết quả chỉ điền lại Mã Nhân Viên
+(KHÔNG điền Họ Tên — khác "Kiểm Tra Nhân Sự Cũ", đây là ứng viên MỚI
+HOÀN TOÀN, không phải người cũ quay lại).
+
+**Test**: `test-employeeprofile-released-codes.js` (file mới, 4 kịch
+bản) — xác nhận quyền, lọc đúng chỉ mã thật sự trống (loại trừ: chưa
+giải phóng, đã có người dùng lại, đang IN_PROGRESS, OFFBOARDING), trả
+đủ thông tin tham khảo. Tự xác nhận bắt được regression (tạm bỏ điều
+kiện lọc "còn trống", 3/4 test FAIL đúng kỳ vọng; khôi phục lại 4/4
+pass). Hồi quy đầy đủ không lỗi. CSP sweep sạch.
+
 **Thao tác deploy**: chỉ cần copy code + `pm2 restart`, không đổi
 `schema.sql`/`.env`/`dependencies`.

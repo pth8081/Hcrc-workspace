@@ -165,6 +165,7 @@ async function showHrCreateForm(type) {
     onHrpOnboardingPosTypeChange();
     document.getElementById('hrpOnbRehirePanel')?.classList.add('hidden');
     document.getElementById('hrpOnbRehireResultsWrap')?.classList.add('hidden');
+    document.getElementById('hrpOnbReleasedCodesPanel')?.classList.add('hidden');
     renderDynamicInputsForModule('HR_ONBOARDING', 'dynamicFieldsContainer_HR_ONBOARDING');
     renderHrpCreateTaskAssignments('ONBOARDING');
   } else if (type === 'OFFBOARDING') {
@@ -359,6 +360,47 @@ function pickHrpOnbRehireCandidate(employeeCode, fullName) {
   const fullNameInput = document.getElementById('hrpOnbFullName');
   if (fullNameInput && !fullNameInput.value.trim() && fullName) fullNameInput.value = fullName;
   document.getElementById('hrpOnbRehirePanel')?.classList.add('hidden');
+}
+
+// ===== "♻️ Mã Đã Giải Phóng" ở form Tạo Onboarding (12/2026, theo yêu cầu người dùng) — xem chú thích
+// đầy đủ ở hrLifecycleSection.html. Khác "🔍 Kiểm Tra Nhân Sự Cũ" ở trên: KHÔNG cần ô nhập gì (không tra
+// cứu theo CCCD/Ngày sinh) — mở panel là tự tải NGAY danh sách mã đang rảnh, chọn 1 kết quả CHỈ điền lại
+// Mã Nhân Viên (KHÔNG điền Họ Tên — đây là ứng viên MỚI HOÀN TOÀN, khác hẳn người cũ đã từ chối đi làm). =====
+async function toggleHrpOnbReleasedCodesPanel() {
+  const panel = document.getElementById('hrpOnbReleasedCodesPanel');
+  if (!panel) return;
+  const nowHidden = panel.classList.toggle('hidden');
+  if (!nowHidden) await loadHrpOnbReleasedCodes();
+}
+async function loadHrpOnbReleasedCodes() {
+  const wrap = document.getElementById('hrpOnbReleasedCodesWrap');
+  if (!wrap) return;
+  wrap.innerHTML = '<p class="text-[11px] text-gray-400 italic">Đang tải...</p>';
+  try {
+    const res = await fetch('/api/hr-profile/released-codes');
+    if (res.status === 401) return handleSessionExpired();
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Có lỗi xảy ra');
+    const results = data.results || [];
+    wrap.innerHTML = results.length
+      ? results.map(r => `
+          <div class="border rounded p-2 flex items-start justify-between gap-2 bg-white">
+            <div>
+              <div class="font-bold text-xs">${escapeHtml(r.employeeCode)} <span class="text-gray-400 font-normal">— ${escapeHtml(r.dept || '')}${r.jobTitle ? ' · ' + escapeHtml(r.jobTitle) : ''}</span></div>
+              <div class="text-[10px] text-gray-500">Ứng viên cũ: ${escapeHtml(r.formerCandidateName || '(chưa rõ)')}${r.cancelledAt ? ' — huỷ lúc ' + escapeHtml(r.cancelledAt) : ''}</div>
+              ${r.cancelReason ? `<div class="text-[10px] text-rose-600 mt-0.5">Lý do huỷ: ${escapeHtml(r.cancelReason)}</div>` : ''}
+            </div>
+            <button type="button" data-op="pickHrpOnbReleasedCode" data-arg0="${escapeHtml(r.employeeCode)}" class="px-2 py-1 rounded text-[10px] font-bold bg-emerald-700 text-white hover:bg-emerald-800 whitespace-nowrap">Dùng mã này</button>
+          </div>
+        `).join('')
+      : '<p class="text-[11px] text-gray-400 italic p-1">Không có Mã Nhân Viên nào đang giải phóng — để trống ô Mã Nhân Viên để tự sinh mã mới.</p>';
+  } catch (err) {
+    wrap.innerHTML = `<p class="text-[11px] text-rose-600 italic">⛔ ${escapeHtml(err.message)}</p>`;
+  }
+}
+function pickHrpOnbReleasedCode(employeeCode) {
+  document.getElementById('hrpOnbEmployeeCode').value = employeeCode;
+  document.getElementById('hrpOnbReleasedCodesPanel')?.classList.add('hidden');
 }
 
 // "📋 Thông Tin Bổ Sung" (10/2026, đối chiếu file Excel "Trường Thông Tin Tạo Mã") — cùng khuôn
