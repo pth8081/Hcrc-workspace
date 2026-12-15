@@ -1471,8 +1471,9 @@ router.get('/released-codes', requireProfileCreateOrEdit, async (req, res) => {
     const [hrProcesses, employeeProfiles] = await Promise.all([
       getAllForCollection('hrProcesses'), getAppDataValue('employeeProfiles')
     ]);
-    const isCancelledQueuePlaceholder = (p) => p.status === 'DRAFT' && !p.username && p.onboardingQueueStatus === 'CANCELLED';
-    const stillTaken = new Set((employeeProfiles || []).filter(p => !isCancelledQueuePlaceholder(p)).map(p => p.employeeCode));
+    // Dùng chung employeeProfile.isCancelledQueuePlaceholder() thay vì khai báo trùng lặp (12/2026, cùng
+    // đợt vá syncDraftProfileOnOnboardingEdited()/routes/records.js bị bỏ sót khái niệm này).
+    const stillTaken = new Set((employeeProfiles || []).filter(p => !employeeProfile.isCancelledQueuePlaceholder(p)).map(p => p.employeeCode));
     const candidates = (hrProcesses || [])
       .filter(p => p.processType === 'ONBOARDING' && p.status === 'CANCELLED' && !stillTaken.has(p.employeeCode));
     // LỖI ĐÃ VÁ (phát hiện bởi agent review độc lập, 12/2026): 1 Mã Nhân Viên có thể được giải phóng NHIỀU

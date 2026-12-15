@@ -675,6 +675,20 @@ function cancelOnboardingQueueProfile(list, employeeCode, reason, actorUsername,
   return profile;
 }
 
+// isCancelledQueuePlaceholder() (12/2026, theo yêu cầu TRỰC TIẾP người dùng — "mã này chưa thực sự có ai
+// dùng mà", báo cáo thật kèm ảnh chụp "🔄 Đồng Bộ Hồ Sơ Nháp" chặn nhầm BL3900 dù panel "♻️ Mã Đã Giải
+// Phóng" xác nhận đang trống): 1 hồ sơ Nháp bị Huỷ qua "✖ Hủy" ở tab "🕐 Hồ Sơ Onboarding" (xem
+// cancelOnboardingQueueProfile() ngay trên) KHÔNG bị xoá — chỉ còn là "mẩu ghi chú báo cáo" (DRAFT, chưa
+// liên kết tài khoản, onboardingQueueStatus=CANCELLED) — KHÔNG phải 1 nhân viên thật đang/từng giữ mã.
+// TÁCH RA hàm dùng chung (TRƯỚC ĐÂY khai báo trùng lặp ở 2 nơi — lib/hrProcessOnboardingCreate.js và
+// routes/employeeProfile.js — và BỊ BỎ SÓT hẳn ở 1 nơi THỨ 3 cũng cần: syncDraftProfileOnOnboardingEdited()/
+// routes/records.js, dẫn tới "🔄 Đồng Bộ Hồ Sơ Nháp" vẫn coi mẩu ghi chú này là "dữ liệu thật của người
+// khác" và chặn nhầm — đúng lỗi vừa phát hiện). Dùng CHUNG 1 định nghĩa DUY NHẤT từ nay để tránh lệch pha
+// giữa các nơi kiểm tra "mã này có thật sự đang được giữ hay không".
+function isCancelledQueuePlaceholder(profile) {
+  return !!profile && profile.status === 'DRAFT' && !profile.username && profile.onboardingQueueStatus === 'CANCELLED';
+}
+
 // terminateProbationProfile() — (11/2026, "✏️ Chấm Dứt Thử Việc" MỚI, theo yêu cầu TRỰC TIẾP người dùng
 // xác nhận qua AskUserQuestion) — chuyển TRỰC TIẾP hồ sơ sang INACTIVE ("Đã nghỉ"), KHÁC HẲN
 // assertValidManualStatusTransition() (cố ý khoá cứng ACTIVE/DRAFT -> INACTIVE tay — INACTIVE bình thường
@@ -2206,7 +2220,7 @@ module.exports = {
   generateEmployeeCode, generateDeptCode, searchInactiveProfilesForRehire, reactivateForRehire,
   findProfile, findProfileByUsername, findAutoLinkableAccount, autoLinkUnlinkedProfiles, defaultProfile, createDraftProfileForOnboarding, ensureDraftProfile, linkAccount, relinkAccount, renameEmployeeCode, createManualProfile, updateProfileFromImport, applyProcessCompletion,
   diffUserRenamesAndDeletions, cascadeUsernameChangesToProfiles, cascadeUsernameChangesToManagerUsername,
-  cancelOnboardingQueueProfile, terminateProbationProfile,
+  cancelOnboardingQueueProfile, terminateProbationProfile, isCancelledQueuePlaceholder,
   assertNationalIdNotDuplicated,
   canViewFullProfile, hasAdminProfileAccess, canViewLimitedProfile, canManageProfiles, getProfileForViewer, resolveWiredReadOnlyFields, filterWiredFieldsForViewer,
   canCreateProfiles, canEditProfiles, canFullViewProfiles,
