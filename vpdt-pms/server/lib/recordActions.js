@@ -10,7 +10,7 @@
 // chỉ Admin; Công việc theo NGƯỜI (assignedBy/assignee), hoàn toàn không có khái niệm phòng ban.
 const { randomUUID } = require('crypto');
 const { HttpError } = require('./httpErrors');
-const { scopeAllows, OFFICE_SUBTYPE_TO_PERM_FLAG, normalizeReportEntryPayload, buildEffectiveContractApprovalWorkflowServer, sanitizeUniformItems, sanitizeBudgetLines, getBudgetTemplateCustomFields, sanitizeBudgetCustomFields, resolveTrainingInstructorUsername, normalizeInviteList, normalizeTrainingCourseFields, normalizeTrainingTestFields, assertTrainingTestGradingStructureUnchanged, normalizeTrainingPlanFields, normalizeOnboardingPathFields, normalizeCareerPathFields, normalizeRecruitmentJobFields, isValidYoutubeUrl, extractYoutubeVideoIdForThumbnail, buildEffectiveSubmissionWorkflowServer, resolveApprovalLevelRule, normalizeSubmissionCoreFields, validateRequiredCustomData, assertUploadedFileUrl, assertUploadedFileUrlList, canManageOperationRecord, HR_ONBOARDING_STAGES, HR_OFFBOARDING_STAGES, normalizeBudgetLineCoreFields, canCreateInternalPostType, prepareExtraApprovalSelectionForCreate, normalizeInternalPostContent, normalizeInternalPostMedia, isInternalPostImageAttachmentUrl, normalizeMeetingMinutesContent, resolveOperationPersonInChargeUsername, validateItPriceCoreFields } = require('./createValidation');
+const { scopeAllows, OFFICE_SUBTYPE_TO_PERM_FLAG, normalizeReportEntryPayload, buildEffectiveContractApprovalWorkflowServer, sanitizeUniformItems, sanitizeBudgetLines, getBudgetTemplateCustomFields, sanitizeBudgetCustomFields, resolveTrainingInstructorUsername, normalizeInviteList, normalizeTrainingCourseFields, normalizeTrainingTestFields, assertTrainingTestGradingStructureUnchanged, normalizeTrainingPlanFields, normalizeOnboardingPathFields, normalizeCareerPathFields, normalizeRecruitmentJobFields, isValidYoutubeUrl, extractYoutubeVideoIdForThumbnail, buildEffectiveSubmissionWorkflowServer, resolveApprovalLevelRule, normalizeSubmissionCoreFields, validateRequiredCustomData, assertUploadedFileUrl, assertUploadedFileUrlList, canManageOperationRecord, HR_ONBOARDING_STAGES, HR_OFFBOARDING_STAGES, normalizeBudgetLineCoreFields, canCreateInternalPostType, prepareExtraApprovalSelectionForCreate, normalizeInternalPostContent, normalizeInternalPostMedia, isInternalPostImageAttachmentUrl, normalizeMeetingMinutesContent, resolveOperationPersonInChargeUsername, validateItPriceCoreFields, validateAndPrepareCreate, CREATE_MODULE_CONFIGS } = require('./createValidation');
 const { validateRegistrationItems: validateVppRegItems, calcItemsTotal: calcVppItemsTotal, resolveVppDeptBudget, computeEligibleUnregisteredUsers: computeVppEligibleUnregisteredUsers } = require('./vppCatalog');
 const { sanitizePriceFileItems, sanitizeColumnLabels } = require('./priceFileParser');
 const { resolveStepApproverUsernames } = require('./positionApprovers');
@@ -5798,6 +5798,50 @@ function bulkRegisterTrainingClass(payload, user, cls, existingRegs, users) {
   return { added, skipped };
 }
 
+// Tự động "Phân Công" Lộ Trình Tân Binh ngay khi 1 học viên được ghi danh vào 1 trainingClasses (12/2026,
+// theo yêu cầu người dùng "danh sách học viên ở Lớp Tân Binh Tổ Chức phải tự động chuyển sang Lộ Trình
+// Tân Binh để có thể đánh giá") — gọi SAU KHI 1 trainingRegistrations đã ghi THÀNH CÔNG xuống DB (CẢ 2
+// nhánh: tự đăng ký — POST /api/create/trainingRegistrations, routes/create.js — VÀ HR thêm hàng loạt —
+// POST /trainingClasses/:id/bulk-register, ngay trên). CHỈ áp dụng cho lớp ĐÃ được gán làm "Lớp Học Tham
+// Chiếu GĐ1" của 1+ onboardingPaths (path.linkedClassId === cls.id) — lớp KHÔNG được gán thì không có lộ
+// trình nào để tự chuyển vào, Nhân Sự vẫn tự "Phân Công" tay ở Khối 2 như trước (hành vi cũ giữ nguyên
+// 100% cho mọi lớp/lộ trình không tham chiếu nhau).
+//
+// TÁI SỬ DỤNG NGUYÊN VẸN validateAndPrepareCreate('onboardingProgress', ...) — ĐÚNG 1 luật nghiệp vụ
+// "Phân Công" thủ công đang dùng (dup check 1 nhân viên/1 lộ trình, bắt buộc có Ngày Vào Làm Việc,
+// snapshot startDate, khởi tạo stage1/2/3 null...) — không viết lại tay 1 bản sao luật riêng ở đây
+// (tránh lệch nhau theo thời gian nếu sau này luật thủ công đổi mà quên sửa chỗ này). Actor dùng ĐÚNG
+// người đã tạo lớp học (cls.creator — luôn có trainingManage/admin vì đó là điều kiện tạo lớp, xem
+// canManageTrainingLocal() ở client/canManageTrainingClass() ở server) thay vì bịa ra 1 "user hệ thống"
+// giả — giữ đúng vết người chịu trách nhiệm thật trong audit trail (creator/creatorName của bản ghi
+// Phân Công mới).
+//
+// BEST-EFFORT TUYỆT ĐỐI — caller LUÔN await hàm này nhưng KHÔNG BAO GIỜ được để lỗi ở đây lan ra ngoài:
+// việc CHÍNH (đăng ký/thêm học viên vào lớp) đã ghi xong DB trước khi gọi tới đây rồi, không được phép
+// để bước tự động PHỤ này làm hỏng phản hồi thành công của việc chính. Lý do bỏ qua phổ biến nhất: nhân
+// viên thiếu Ngày Vào Làm Việc, hoặc đã được phân công lộ trình này từ trước (dup — VD học lại/được thêm
+// lần 2 vào 1 lớp Tân Binh khác cũng trỏ cùng lộ trình) — cả 2 đều AN TOÀN để bỏ qua âm thầm, không cần
+// báo ai, Nhân Sự vẫn thấy đủ ở Khối 2 "Phân Công" nếu cần tra lại thủ công.
+async function autoAssignOnboardingProgressForClassRegistration(cls, employeeUsername, appData) {
+  if (!cls || !employeeUsername) return;
+  const paths = (appData?.onboardingPaths || []).filter(p => p && p.linkedClassId === cls.id);
+  if (!paths.length) return;
+  const classCreator = (appData?.users || []).find(u => u.username === cls.creator);
+  if (!classCreator) return;
+  const { createForCollectionSerialized } = require('./recordStore'); // require trễ — tránh vòng lặp (cùng khuôn các require trễ khác trong file)
+  for (const path of paths) {
+    try {
+      const payload = { employeeUsername, pathId: path.id };
+      const lockKey = CREATE_MODULE_CONFIGS.onboardingProgress.getLockKey(payload, classCreator);
+      await createForCollectionSerialized('onboardingProgress', lockKey, (existing) =>
+        validateAndPrepareCreate('onboardingProgress', payload, classCreator, existing, appData, [])
+      );
+    } catch (err) {
+      // Nuốt lỗi có chủ đích — xem chú thích đầy đủ ở trên.
+    }
+  }
+}
+
 // Sửa nội dung/lịch 1 lớp học đã tạo (Đợt 3 — trước đây trainingClasses hoàn toàn không có tính năng
 // sửa, chỉ tạo/xoá) — gác bằng canManageTrainingClass() giống roster/kết quả ở trên: trainingManage sửa
 // được MỌI lớp, trainingInstruct chỉ sửa được đúng lớp mình được gán làm giảng viên. Whitelist field
@@ -6471,11 +6515,37 @@ function editOnboardingPath(payload, user, path, appData) {
 // 1 lớp CÓ gán bài test (tham chiếu stage{1,2}RequiredCourseIds) — đã bỏ hẳn, Giai đoạn 1/2 giờ là NỘI
 // DUNG NHẬP TAY (stage1Criteria/stage2Criteria), Nhân Sự tự theo dõi thực tế rồi xác nhận, không còn
 // gắn với bất kỳ Chương Trình/Lớp Học nào nữa (cùng khuôn Giai đoạn 3 vốn đã luôn thuần nhập tay).
+// LỖI ĐÃ VÁ (12/2026, theo yêu cầu người dùng "lộ trình tân binh phải được gắn kết quả sau khi học, và
+// phải có đánh giá hoàn thành hoặc không hoàn thành"): trước đây Giai đoạn 1/2 CHỈ có đúng 1 chiều "Xác
+// Nhận" (CONFIRMED), không có khái niệm "Không hoàn thành" — Nhân Sự chỉ bấm khi chắc chắn, không có
+// cách nào ghi nhận 1 lượt Giai đoạn 1 KHÔNG đạt dù đã gán "Lớp Học Tham Chiếu" (linkedClassId) và lớp
+// đó đã có kết quả thi thật. Giờ CHỈ với path.linkedClassId CÓ gán (path KHÔNG gán giữ NGUYÊN hành vi cũ
+// 100% — Xác Nhận 1 chiều như trước, không đổi gì): Giai đoạn 1 đổi thành đánh giá Hoàn Thành/Không Hoàn
+// Thành (payload.evaluation = 'PASSED'/'FAILED') — người bấm VẪN LÀ Nhân Sự (trainingManage/admin, theo
+// đúng xác nhận của người dùng, KHÔNG đổi sang quyền onboardingEvaluate/giám đốc siêu thị như Giai đoạn
+// 3). Cho phép đánh giá LẠI khi đang 'FAILED' (không phải ngõ cụt vĩnh viễn — mirror đúng tinh thần
+// reevaluateOnboardingStage3() ở dưới: 1 lượt chấm sai/nhân viên cải thiện sau đó vẫn sửa lại được),
+// nhưng KHÔNG cho đánh giá lại khi đã 'CONFIRMED' (Hoàn Thành) — cùng nguyên tắc "không hạ kết quả đã
+// đạt" như Giai đoạn 3. 'FAILED' tiếp tục chặn Giai đoạn 2 y hệt null (điều kiện unlock Giai đoạn 2 vẫn
+// chỉ check === 'CONFIRMED', không đổi).
 function confirmOnboardingStage(payload, user, progress, path) {
   if (!canManageTraining(user)) throw new HttpError(403, 'Bạn không có quyền xác nhận giai đoạn đào tạo tân binh');
   assertNotSelfInTrainingAction(user, progress.employeeUsername, 'xác nhận giai đoạn đào tạo tân binh');
   const stage = Number(payload?.stage);
   if (stage !== 1 && stage !== 2) throw new HttpError(400, 'Giai đoạn không hợp lệ (chỉ nhận 1 hoặc 2)');
+  if (!path) throw new HttpError(404, 'Không tìm thấy lộ trình đào tạo tân binh của hồ sơ này (có thể đã bị xoá)');
+  if (stage === 1 && path.linkedClassId != null) {
+    if (progress.stage1Result === 'CONFIRMED') {
+      throw new HttpError(409, 'Giai đoạn 1 đã được đánh giá Hoàn Thành từ trước rồi');
+    }
+    const evaluation = payload?.evaluation === 'PASSED' || payload?.evaluation === 'FAILED' ? payload.evaluation : null;
+    if (!evaluation) throw new HttpError(400, 'Kết quả đánh giá không hợp lệ (chỉ nhận Hoàn Thành/Không Hoàn Thành)');
+    progress.stage1Result = evaluation === 'PASSED' ? 'CONFIRMED' : 'FAILED';
+    progress.stage1ConfirmedBy = user.username;
+    progress.stage1ConfirmedByName = user.name;
+    progress.stage1ConfirmedAt = nowVN();
+    return progress;
+  }
   const resultField = `stage${stage}Result`;
   if (progress[resultField] === 'CONFIRMED') {
     throw new HttpError(409, `Giai đoạn ${stage} đã được xác nhận hoàn thành từ trước rồi`);
@@ -6483,7 +6553,6 @@ function confirmOnboardingStage(payload, user, progress, path) {
   if (stage === 2 && progress.stage1Result !== 'CONFIRMED') {
     throw new HttpError(409, 'Cần xác nhận hoàn thành Giai đoạn 1 trước khi xác nhận Giai đoạn 2');
   }
-  if (!path) throw new HttpError(404, 'Không tìm thấy lộ trình đào tạo tân binh của hồ sơ này (có thể đã bị xoá)');
   progress[resultField] = 'CONFIRMED';
   progress[`stage${stage}ConfirmedBy`] = user.username;
   progress[`stage${stage}ConfirmedByName`] = user.name;
@@ -10010,7 +10079,7 @@ module.exports = {
   rejectCancelTrainingRegistration, markTrainingDocumentViewed, setTrainingRegistrationResult, confirmCareerPathForEmployee,
   assertCanRevokeCareerPathConfirmation, editCareerPath,
   isTrainingVideoProgressComplete, isTrainingPdfProgressComplete, computeTrainingDocumentProgressUpdate,
-  bulkRegisterTrainingClass, editTrainingClass, startOfflineTrainingClass, endOfflineTrainingClass, editTrainingPlan,
+  bulkRegisterTrainingClass, autoAssignOnboardingProgressForClassRegistration, editTrainingClass, startOfflineTrainingClass, endOfflineTrainingClass, editTrainingPlan,
   editTrainingCourse, editTrainingDocument, editTrainingTest,
   closeTrainingClassRegistration, reopenTrainingClassRegistration,
   gradeTrainingTestSubmission, applyAutoGradedTestResult, gradeTrainingTestEssayAnswers,

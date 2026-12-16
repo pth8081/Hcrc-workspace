@@ -2311,6 +2311,15 @@ router.post('/trainingClasses/:id/bulk-register', async (req, res) => {
       for (let i = 0; i < added.length; i++) {
         inserted.push(await insertRecord('trainingRegistrations', { ...added[i], id: Date.now() + i }));
       }
+      // Tự động "Phân Công" Lộ Trình Tân Binh cho từng học viên vừa thêm (12/2026) — xem chú thích đầy
+      // đủ ở autoAssignOnboardingProgressForClassRegistration() (lib/recordActions.js). Chỉ đọc
+      // onboardingPaths 1 LẦN DUY NHẤT cho cả lượt thêm hàng loạt (không đổi trong lúc vòng lặp chạy).
+      if (inserted.length) {
+        const onboardingPaths = await getAllForCollection('onboardingPaths');
+        for (const reg of inserted) {
+          await recordActions.autoAssignOnboardingProgressForClassRegistration(cls, reg.creator, { onboardingPaths, users });
+        }
+      }
       return { added: inserted, skipped };
     });
     res.json({ ok: true, ...result });
