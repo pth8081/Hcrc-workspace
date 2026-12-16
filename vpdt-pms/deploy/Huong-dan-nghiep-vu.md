@@ -14076,13 +14076,21 @@ như cũ, không đổi gì.
   Thành: badge bảng "Phân Công", thẻ "Lộ Trình Tân Binh Của Tôi" (nhân
   viên tự xem), và sheet "Báo cáo Tân Binh" trong Báo Cáo Đào Tạo Tổng
   Hợp.
+- **Hiện kèm điểm số bài thi thật** cạnh gợi ý Đạt/Không đạt (ngay
+  cạnh 2 nút Hoàn Thành/Không Hoàn Thành) — theo yêu cầu người dùng,
+  để Nhân Sự tham khảo CON SỐ CỤ THỂ, không chỉ nhãn chữ Đạt/Không đạt.
+  Điểm này LÀ điểm bài thi của Lớp Tân Binh (đã có sẵn ngay khi chấm
+  bài/tự động chấm — hoàn toàn ĐỘC LẬP với việc Nhân Sự đánh giá GĐ1 —
+  bản thân việc Nhân Sự bấm Hoàn Thành/Không Hoàn Thành không tạo ra
+  điểm số nào), KHÔNG liên quan tới Giám Đốc Siêu Thị (chỉ đánh giá
+  GĐ3, không có điểm số).
 
 **Test**: `test-onboarding-path-doc-checkbox-ui.js` (17 kịch bản,
 Playwright thao tác click thật — không giữ Ctrl), `test-onboarding-class-link-evaluation.js`
 (16 kịch bản — tự động Phân Công qua cả 2 đường tự đăng ký/HR thêm
 hàng loạt, + đánh giá Hoàn Thành/Không Hoàn Thành GĐ1 dùng hàm thật),
-`test-onboarding-stage1-failed-badge.js` (7 kịch bản — xác nhận badge/
-thẻ/báo cáo không còn hiện nhầm). Tự xác nhận bắt được regression (tắt
+`test-onboarding-stage1-failed-badge.js` (11 kịch bản — xác nhận badge/
+thẻ/báo cáo không còn hiện nhầm + hiện đúng điểm số). Tự xác nhận bắt được regression (tắt
 thử từng bản vá, test FAIL đúng kỳ vọng; khôi phục lại pass). CSP sweep
 sạch. Hồi quy toàn bộ bộ test Đào Tạo/Onboarding liên quan
 (`test-onboarding.js`, `test-onboarding-path-edit.js`,

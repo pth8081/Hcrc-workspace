@@ -87,6 +87,24 @@ async function main() {
       check('Báo cáo Tân Binh: GĐ1 FAILED -> cell phải ghi "Không hoàn thành", KHÔNG được ghi "Chưa xác nhận" (sai sự thật)', rowFailed && rowFailed.stage1.includes('Không hoàn thành'), rowFailed);
       check('Báo cáo Tân Binh: GĐ1 CONFIRMED vẫn đúng như cũ (không bị ảnh hưởng)', rowConfirmed && rowConfirmed.stage1.includes('Đã xác nhận'), rowConfirmed);
 
+      // ---- 4) onboardingLinkedClassResultHintHTML() — hiện kèm điểm số bài thi thật (12/2026) ----
+      const linkedPath = { id: 2, linkedClassId: 201 };
+      DB.trainingClasses = [{ id: 201, title: 'Lớp Tân Binh Tháng 12', mode: 'OFFLINE', sessionState: 'ENDED' }];
+      DB.trainingRegistrations = [
+        { id: 1, classId: 201, creator: 'nv.hoang', result: 'PASSED', score: 9 },
+        { id: 2, classId: 201, creator: 'nv.chu', result: 'FAILED', score: 4 },
+        { id: 3, classId: 201, creator: 'nv.khong-diem', result: 'PASSED', score: null },
+        { id: 4, classId: 201, creator: 'nv.dang-hoc', result: 'REGISTERED', score: null }
+      ];
+      const hintPassedWithScore = onboardingLinkedClassResultHintHTML({ employeeUsername: 'nv.hoang' }, linkedPath);
+      const hintFailedWithScore = onboardingLinkedClassResultHintHTML({ employeeUsername: 'nv.chu' }, linkedPath);
+      const hintNoScore = onboardingLinkedClassResultHintHTML({ employeeUsername: 'nv.khong-diem' }, linkedPath);
+      const hintStillStudying = onboardingLinkedClassResultHintHTML({ employeeUsername: 'nv.dang-hoc' }, linkedPath);
+      check('onboardingLinkedClassResultHintHTML: Đạt + có điểm -> phải hiện "— 9 điểm"', hintPassedWithScore.includes('— 9 điểm'), hintPassedWithScore);
+      check('onboardingLinkedClassResultHintHTML: Không đạt + có điểm -> phải hiện "— 4 điểm" (không chỉ Đạt/Không đạt suông)', hintFailedWithScore.includes('— 4 điểm'), hintFailedWithScore);
+      check('onboardingLinkedClassResultHintHTML: đã có kết quả nhưng KHÔNG có điểm (null) -> KHÔNG hiện "điểm" thừa', !hintNoScore.includes('điểm'), hintNoScore);
+      check('onboardingLinkedClassResultHintHTML: đang học/chưa thi xong -> KHÔNG hiện điểm (dù DB có field score null)', !hintStillStudying.includes('điểm'), hintStillStudying);
+
       return out;
     });
 

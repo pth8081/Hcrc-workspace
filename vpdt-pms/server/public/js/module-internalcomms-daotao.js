@@ -4822,7 +4822,13 @@ function onboardingLinkedClassResultHintHTML(p, path) {
   if (!reg) return `<div class="text-[10px] text-gray-400 italic mt-1">Chưa đăng ký lớp "${escapeHtml(cls.title)}"</div>`;
   const disp = getTrainingRegDisplayStatus(reg, cls);
   const cls2 = disp.key === 'DONE' ? (reg.result === 'PASSED' ? 'text-emerald-600' : 'text-red-600') : 'text-indigo-600';
-  return `<div class="text-[10px] ${cls2} font-bold mt-1">🧪 ${escapeHtml(cls.title)}: ${escapeHtml(disp.label)}${disp.sub ? ` (${escapeHtml(disp.sub)})` : ''}</div>`;
+  // Hiện kèm điểm số bài thi thật (12/2026, theo yêu cầu người dùng) — mirror ĐÚNG khuôn hiển thị điểm
+  // đã có sẵn ở renderTrainingClasses() (` — ${r.score} điểm`, xem dòng ~3190) để Nhân Sự tham khảo điểm
+  // CỤ THỂ (không chỉ Đạt/Không đạt) trước khi bấm Hoàn Thành/Không Hoàn Thành GĐ1. Điểm này đến từ CHÍNH
+  // bài thi của lớp học (đã có SẴN từ lúc chấm bài/tự động chấm — xem setTrainingRegistrationResult()/
+  // applyAutoGradedTestResult() ở lib/recordActions.js), KHÔNG do Nhân Sự tự nhập/tự tính ở đây.
+  const scoreSuffix = disp.key === 'DONE' && reg.score != null ? ` — ${reg.score} điểm` : '';
+  return `<div class="text-[10px] ${cls2} font-bold mt-1">🧪 ${escapeHtml(cls.title)}: ${escapeHtml(disp.label)}${disp.sub ? ` (${escapeHtml(disp.sub)})` : ''}${scoreSuffix}</div>`;
 }
 
 // ---- Phân Công (Khối 2) ----
