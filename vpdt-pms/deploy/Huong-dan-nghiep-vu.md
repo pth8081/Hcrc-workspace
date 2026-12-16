@@ -14014,3 +14014,91 @@ Tự xác nhận bắt được regression (tắt thử fallback mặc định, 
 
 **Thao tác deploy**: chỉ cần copy code + `pm2 restart`, không đổi
 `schema.sql`/`.env`/`dependencies`.
+
+## Đào Tạo Tân Binh: checkbox chọn Tài Liệu Đính Kèm + tự động chuyển học viên Lớp Tân Binh + đánh giá Hoàn Thành/Không Hoàn Thành GĐ1 (v32.38)
+
+Theo yêu cầu người dùng (12/2026), 2 cải tiến cho Đào Tạo Tân Binh
+("🆕 Quản Lý Lộ Trình Đào Tạo Tân Binh" > "📋 Phân Công Lộ Trình"):
+
+**1. "Tài Liệu Đào Tạo Đính Kèm" (GĐ1/GĐ2) đổi sang checkbox**
+
+Trước đây là `<select multiple>` — phải giữ phím Ctrl mới chọn được
+nhiều tài liệu, rất khó dùng. Giờ mỗi tài liệu là 1 dòng riêng kèm 1 ô
+tích chọn — click lần lượt từng dòng là chọn được, không cần giữ phím
+gì cả. Không đổi gì ở dữ liệu gửi lên server (vẫn mảng `docId`), chỉ
+đổi cách người dùng thao tác trên giao diện.
+
+**2. Tự động chuyển học viên "Lớp Tân Binh Tổ Chức" sang "Lộ Trình Tân Binh"**
+
+Trước đây: tạo 1 "Lớp Tân Binh" (trainingClasses, Loại Đào Tạo có chữ
+"tân binh") và thêm học viên vào lớp đó HOÀN TOÀN TÁCH RỜI với việc
+"Phân Công" lộ trình tân binh (onboardingProgress) — Nhân Sự phải tự
+tay làm cả 2 bước, dễ quên/sai sót bước phân công.
+
+Giờ: khi 1 Lộ Trình Tân Binh được gán **"Lớp Học Tham Chiếu Cho Giai
+Đoạn 1"** (ô chọn đã có sẵn từ 10/2026, trỏ vào 1 lớp học có thật) —
+bất kỳ học viên nào được ghi danh vào ĐÚNG lớp đó (tự đăng ký, hoặc HR
+"Thêm Học Viên" hàng loạt) sẽ **TỰ ĐỘNG** được "Phân Công" lộ trình đó
+luôn, không cần Nhân Sự vào Khối 2 làm tay nữa. Nếu nhiều Lộ Trình
+cùng trỏ 1 lớp, học viên được phân công đủ TẤT CẢ các lộ trình đó.
+
+- Chỉ áp dụng cho lớp ĐÃ được 1+ Lộ Trình gán làm Lớp Học Tham Chiếu —
+  lớp không được gán thì không có gì tự động, Nhân Sự vẫn "Phân Công"
+  tay như trước (không ảnh hưởng tới các lớp/lộ trình khác).
+- Nếu nhân viên chưa có "Ngày Vào Làm Việc" trên hồ sơ (điều kiện bắt
+  buộc để phân công lộ trình), hoặc đã được phân công lộ trình đó từ
+  trước — tự động bỏ qua ÂM THẦM, **không** làm hỏng việc ghi danh lớp
+  học (việc chính). Nhân Sự vẫn phân công tay được bình thường ở Khối 2
+  nếu cần bù lại.
+
+**3. GĐ1 của Lộ Trình có gán Lớp Học Tham Chiếu: đổi sang đánh giá "✅ Hoàn Thành / ❌ Không Hoàn Thành"**
+
+Trước đây GĐ1/GĐ2 chỉ có 1 nút "Xác Nhận" (Nhân Sự chỉ bấm khi chắc
+chắn, không có cách ghi nhận "Không đạt"). Giờ, CHỈ với Lộ Trình có gán
+Lớp Học Tham Chiếu GĐ1 — GĐ1 đổi thành 2 nút **"✅ Hoàn Thành"** / **"❌
+Không Hoàn Thành"**, vẫn do Nhân Sự (trainingManage/admin) bấm — KHÔNG
+đổi sang quyền giám đốc siêu thị (onboardingEvaluate), theo đúng xác
+nhận của người dùng. Lộ Trình KHÔNG gán lớp giữ nguyên 1 nút "Xác Nhận"
+như cũ, không đổi gì.
+
+- Bấm "❌ Không Hoàn Thành" → GĐ1 chuyển trạng thái FAILED (mới, trước
+  đây GĐ1/GĐ2 chỉ có null/CONFIRMED) — vẫn chặn GĐ2 y hệt chưa xác
+  nhận, nhưng nhân viên/Nhân Sự nhìn thấy rõ ràng kết quả thật, không
+  lẫn với "chưa đánh giá gì".
+- Có thể đánh giá LẠI khi đang FAILED (không phải ngõ cụt vĩnh viễn —
+  1 lượt chấm sai/nhân viên cải thiện sau có thể sửa lại), nhưng KHÔNG
+  cho đánh giá lại khi đã Hoàn Thành (cùng nguyên tắc "không hạ kết quả
+  đã đạt" như Giai đoạn 3).
+- **Lỗi đã tự phát hiện và vá cùng đợt**: trạng thái FAILED mới làm lộ
+  1 lỗ hổng hiển thị có sẵn (`stage1Result != null` được code cũ coi là
+  "đã xong" cho mục đích tính hạn) — đã vá ở 3 nơi để không hiện NHẦM
+  nhãn trung tính "Hoàn thành" cho 1 kết quả thực ra là Không Hoàn
+  Thành: badge bảng "Phân Công", thẻ "Lộ Trình Tân Binh Của Tôi" (nhân
+  viên tự xem), và sheet "Báo cáo Tân Binh" trong Báo Cáo Đào Tạo Tổng
+  Hợp.
+- **Hiện kèm điểm số bài thi thật** cạnh gợi ý Đạt/Không đạt (ngay
+  cạnh 2 nút Hoàn Thành/Không Hoàn Thành) — theo yêu cầu người dùng,
+  để Nhân Sự tham khảo CON SỐ CỤ THỂ, không chỉ nhãn chữ Đạt/Không đạt.
+  Điểm này LÀ điểm bài thi của Lớp Tân Binh (đã có sẵn ngay khi chấm
+  bài/tự động chấm — hoàn toàn ĐỘC LẬP với việc Nhân Sự đánh giá GĐ1 —
+  bản thân việc Nhân Sự bấm Hoàn Thành/Không Hoàn Thành không tạo ra
+  điểm số nào), KHÔNG liên quan tới Giám Đốc Siêu Thị (chỉ đánh giá
+  GĐ3, không có điểm số).
+
+**Test**: `test-onboarding-path-doc-checkbox-ui.js` (17 kịch bản,
+Playwright thao tác click thật — không giữ Ctrl), `test-onboarding-class-link-evaluation.js`
+(16 kịch bản — tự động Phân Công qua cả 2 đường tự đăng ký/HR thêm
+hàng loạt, + đánh giá Hoàn Thành/Không Hoàn Thành GĐ1 dùng hàm thật),
+`test-onboarding-stage1-failed-badge.js` (11 kịch bản — xác nhận badge/
+thẻ/báo cáo không còn hiện nhầm + hiện đúng điểm số). Tự xác nhận bắt được regression (tắt
+thử từng bản vá, test FAIL đúng kỳ vọng; khôi phục lại pass). CSP sweep
+sạch. Hồi quy toàn bộ bộ test Đào Tạo/Onboarding liên quan
+(`test-onboarding.js`, `test-onboarding-path-edit.js`,
+`test-training-bulk-register-lock-namespace.js`,
+`test-onboarding-duplicate-candidate.js`, `test-hrprocess-edit.js`,
+`test-internal-training.js`, `test-training-report-full.js`, và các
+bộ audit liên quan) không phát sinh lỗi mới.
+
+**Thao tác deploy**: chỉ cần copy code + `pm2 restart`, không đổi
+`schema.sql`/`.env`/`dependencies` (dùng lại nguyên vẹn field
+`linkedClassId` đã có sẵn từ 10/2026, không thêm field/bảng mới).

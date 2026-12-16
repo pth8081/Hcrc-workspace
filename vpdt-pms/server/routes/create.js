@@ -8,6 +8,7 @@ const { requireAuth, blockIfMustChangePassword } = require('../lib/auth');
 const { CREATE_MODULE_CONFIGS, CreateError, validateAndPrepareCreate } = require('../lib/createValidation');
 const { createForCollection, createForCollectionSerialized, getAllForCollection, withAppLock, getTrashItems } = require('../lib/recordStore');
 const employeeProfile = require('../lib/employeeProfile');
+const recordActions = require('../lib/recordActions');
 const { createOnboardingProcessRecord } = require('../lib/hrProcessOnboardingCreate');
 const { hasModuleAccessServer, MODULE_ACCESS_GATED_COLLECTIONS, canAccessItPriceApprovalModuleServer } = require('../lib/recordViewScope');
 const { MODULE_CONFIGS: WORKFLOW_MODULE_CONFIGS, findMissingApproverStep } = require('../lib/workflowEngine');
@@ -264,8 +265,14 @@ router.post('/:module', async (req, res) => {
     // ban/hạn chót) — cùng lý do vppRegistrations ở trên, reportPeriods cũng đã ở dbo.Records.
     if (moduleKey === 'reportEntries') appData.reportPeriods = await getAllForCollection('reportPeriods');
     // trainingRegistrations cần tra cứu chéo sang collection trainingClasses (lớp còn mở/còn chỗ/hạn
-    // đăng ký, snapshot tên+mã lớp) — cùng lý do vppRegistrations/reportEntries ở trên.
-    if (moduleKey === 'trainingRegistrations') appData.trainingClasses = await getAllForCollection('trainingClasses');
+    // đăng ký, snapshot tên+mã lớp) — cùng lý do vppRegistrations/reportEntries ở trên. onboardingPaths
+    // (12/2026) cần thêm để autoAssignOnboardingProgressForClassRegistration() (lib/recordActions.js,
+    // gọi SAU khi tạo xong ở dưới) biết lớp vừa đăng ký có đang được 1+ Lộ Trình Tân Binh nào gán làm
+    // "Lớp Học Tham Chiếu GĐ1" hay không.
+    if (moduleKey === 'trainingRegistrations') {
+      appData.trainingClasses = await getAllForCollection('trainingClasses');
+      appData.onboardingPaths = await getAllForCollection('onboardingPaths');
+    }
     // trainingClasses cần tra cứu chéo sang collection trainingTests (kiểm tra testId client gửi lên
     // khi gán bài test có phải bài test có thật hay không) — cùng lý do trainingRegistrations ở trên.
     // Đợt 4: cũng cần trainingCourses (kiểm tra courseId, tuỳ chọn, có phải chương trình có thật không).
@@ -436,6 +443,21 @@ router.post('/:module', async (req, res) => {
     if (moduleKey === 'licenses') await learnLicenseType(record.licenseType);
     // Tự học "Loại Dịch Vụ" mới vào danh mục gợi ý — xem learnItRenewalCategory() ở đầu file.
     if (moduleKey === 'itServiceRenewals') await learnItRenewalCategory(record.category);
+    // Tự động "Phân Công" Lộ Trình Tân Binh (12/2026) — xem chú thích đầy đủ ở
+    // autoAssignOnboardingProgressForClassRegistration() (lib/recordActions.js). BEST-EFFORT, không bao
+    // giờ ném lỗi — record (đăng ký lớp) đã ghi xong DB ở trên rồi, không để bước phụ này làm hỏng response.
+    if (moduleKey === 'trainingRegistrations') {
+      try {
+        const cls = (appData.trainingClasses || []).find(c => c.id === record.classId);
+        await recordActions.autoAssignOnboardingProgressForClassRegistration(cls, record.creator, appData);
+      } catch (err) {
+        // Phòng vệ KÉP (agent review độc lập khuyến nghị, 12/2026) — autoAssignOnboardingProgressForClassRegistration()
+        // tự nuốt lỗi của riêng nó rồi, nhưng bọc thêm 1 lớp ở ĐÚNG điểm gọi để không phụ thuộc HOÀN TOÀN
+        // vào việc callee không bao giờ throw mãi mãi — record (đăng ký lớp) đã ghi xong DB ở trên rồi,
+        // tuyệt đối không để lỗi ở bước tự động PHỤ này làm hỏng response thành công của việc chính.
+        console.error('[trainingRegistrations] autoAssignOnboardingProgressForClassRegistration lỗi (đã nuốt, không ảnh hưởng đăng ký):', err.message);
+      }
+    }
     // (hook copy field Onboarding -> employeeProfiles DRAFT đã dời sang createOnboardingProcessRecord(),
     // xem lib/hrProcessOnboardingCreate.js — nhánh ONBOARDING không còn chạy tới đây nữa, OFFBOARDING
     // chưa từng cần hook này.)

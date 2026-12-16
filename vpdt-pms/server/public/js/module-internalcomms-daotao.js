@@ -1904,7 +1904,11 @@ function computeTrainingReportFull(year) {
     .sort((a, b) => new Date(a.startDate) - new Date(b.startDate))
     .map(p => ({
       employeeName: p.employeeName, pathName: p.pathName, startDate: p.startDate,
-      stage1: p.stage1Result === 'CONFIRMED' ? `✅ Đã xác nhận (${p.stage1ConfirmedAt || ''})` : '⏳ Chưa xác nhận',
+      // 'FAILED' (12/2026, chỉ GĐ1 có gán "Lớp Học Tham Chiếu" — xem confirmOnboardingStage() ở
+      // lib/recordActions.js) phải bắt riêng, không để rơi vào nhánh "⏳ Chưa xác nhận" (sai sự thật —
+      // ĐÃ được đánh giá, chỉ là Không Hoàn Thành) — mirror đúng khuôn 3-nhánh stage3 ngay dưới.
+      stage1: p.stage1Result === 'CONFIRMED' ? `✅ Đã xác nhận (${p.stage1ConfirmedAt || ''})`
+        : p.stage1Result === 'FAILED' ? `❌ Không hoàn thành (${p.stage1ConfirmedAt || ''})` : '⏳ Chưa xác nhận',
       stage2: p.stage2Result === 'CONFIRMED' ? `✅ Đã xác nhận (${p.stage2ConfirmedAt || ''})` : '⏳ Chưa xác nhận',
       stage3: p.stage3Evaluation === 'PASSED' ? `✅ Đạt (${p.stage3EvaluatedAt || ''})`
         : p.stage3Evaluation === 'FAILED' ? `❌ Không đạt (${p.stage3EvaluatedAt || ''})` : '⏳ Chưa đánh giá',
@@ -4618,6 +4622,12 @@ function onboardingStageBadgeHTML(stageNum, progress, milestones) {
   // gắn Chương Trình/bài thi nào — xem chú thích đầu internalSection.html). Giai đoạn 3 giữ nguyên
   // Đạt/Không đạt (đánh giá tự do, không đổi).
   if (stageNum !== 3 && result === 'CONFIRMED') resultHTML = `<span class="text-emerald-700 font-bold">✅ Đã xác nhận</span>`;
+  // GĐ1 có gán "Lớp Học Tham Chiếu" (12/2026) có thêm trạng thái 'FAILED' (xem confirmOnboardingStage()
+  // ở lib/recordActions.js) — PHẢI bắt riêng TRƯỚC nhánh fallback dưới, nếu không onboardingMilestoneStatus()
+  // coi `stage1Result != null` là "đã xong" và hiện nhầm nhãn trung tính "Hoàn thành" cho 1 kết quả
+  // THỰC RA là Không Hoàn Thành — gây hiểu lầm nghiêm trọng (badge nói "Hoàn thành" trong khi đúng ra
+  // phải đỏ "Không hoàn thành").
+  else if (stageNum !== 3 && result === 'FAILED') resultHTML = `<span class="text-red-600 font-bold">❌ Không hoàn thành</span>`;
   else if (stageNum === 3 && result === 'PASSED') resultHTML = `<span class="text-emerald-700 font-bold">✅ Đạt</span>`;
   else if (stageNum === 3 && result === 'FAILED') resultHTML = `<span class="text-red-600 font-bold">❌ Không đạt</span>`;
   else {
@@ -4635,14 +4645,18 @@ function populateOnboardingPathSelects() {
   const pathOpts = DB.onboardingPaths.slice().sort((a, b) => b.id - a.id)
     .map(p => `<option value="${p.id}">${escapeHtml(p.name)}</option>`).join('');
   const oaSel = document.getElementById('oaPathId'); if (oaSel) oaSel.innerHTML = pathOpts || `<option value="" disabled>-- Chưa có lộ trình nào, tạo ở khối trên --</option>`;
-  // Tài Liệu Đào Tạo đính kèm GĐ1/GĐ2 (tuỳ chọn, 10/2026) — cùng khuôn tcDocumentIds
-  // (populateTrainingClassMultiSelects()) — trainingDocuments KHÔNG bị Nhập Kế Hoạch Đào Tạo từ Excel
-  // đẩy thêm dòng rác nào (chỉ trainingCourses mới bị, xem lịch sử ở đầu internalSection.html), nên an
-  // toàn để dùng lại làm ô chọn tuỳ chọn ở đây.
-  const docOpts = DB.trainingDocuments.slice().sort((a, b) => b.id - a.id)
-    .map(d => `<option value="${d.id}">${escapeHtml(d.category)} — ${escapeHtml(d.title)}</option>`).join('');
-  const s1Doc = document.getElementById('opStage1DocIds'); if (s1Doc) s1Doc.innerHTML = docOpts || `<option value="" disabled>-- Kho tài liệu đang trống --</option>`;
-  const s2Doc = document.getElementById('opStage2DocIds'); if (s2Doc) s2Doc.innerHTML = docOpts || `<option value="" disabled>-- Kho tài liệu đang trống --</option>`;
+  // Tài Liệu Đào Tạo đính kèm GĐ1/GĐ2 (tuỳ chọn, 10/2026) — trainingDocuments KHÔNG bị Nhập Kế Hoạch
+  // Đào Tạo từ Excel đẩy thêm dòng rác nào (chỉ trainingCourses mới bị, xem lịch sử ở đầu
+  // internalSection.html), nên an toàn để dùng lại làm ô chọn tuỳ chọn ở đây.
+  // Đổi từ <select multiple> (Ctrl+click, khó chọn nhiều) sang danh sách checkbox (12/2026, theo yêu
+  // cầu người dùng) — mỗi tài liệu 1 dòng, 1 ô tích chọn riêng, không cần giữ phím Ctrl. KHÔNG cần
+  // data-op-change gì cả — chỉ đọc input:checked lúc submit (collectOnboardingPathDocIds()), tương tự
+  // cách <select> cũ chỉ đọc .selectedOptions lúc submit, không cần onchange nào.
+  const docCheckboxesHTML = DB.trainingDocuments.slice().sort((a, b) => b.id - a.id)
+    .map(d => `<label class="flex items-start gap-1.5 py-0.5 px-1 rounded hover:bg-gray-50 cursor-pointer"><input type="checkbox" value="${d.id}" class="mt-0.5"><span>${escapeHtml(d.category)} — ${escapeHtml(d.title)}</span></label>`).join('');
+  const docCheckboxesEmptyHTML = `<p class="text-gray-400 italic px-1">-- Kho tài liệu đang trống --</p>`;
+  const s1Doc = document.getElementById('opStage1DocIds'); if (s1Doc) s1Doc.innerHTML = docCheckboxesHTML || docCheckboxesEmptyHTML;
+  const s2Doc = document.getElementById('opStage2DocIds'); if (s2Doc) s2Doc.innerHTML = docCheckboxesHTML || docCheckboxesEmptyHTML;
   // Lớp Học Tham Chiếu GĐ1 (tuỳ chọn, 10/2026) — trỏ vào 1 trainingClasses CÓ THẬT (không phải
   // trainingCourses — xem chú thích đầy đủ ở internalSection.html, tránh lặp lại lỗi "ngập lựa chọn
   // Nhập từ Excel" vừa vá).
@@ -4650,6 +4664,14 @@ function populateOnboardingPathSelects() {
     .map(c => `<option value="${c.id}">${escapeHtml(c.code || '')} - ${escapeHtml(c.title)}</option>`).join('');
   const linkedClassSel = document.getElementById('opLinkedClassId');
   if (linkedClassSel) linkedClassSel.innerHTML = `<option value="">-- Không tham chiếu lớp học nào --</option>` + classOpts;
+}
+
+// Đọc danh sách docId đã tích chọn trong 1 khối checkbox (opStage1DocIds/opStage2DocIds) — thay cho
+// .selectedOptions của <select multiple> cũ (xem populateOnboardingPathSelects() ở trên).
+function collectOnboardingPathDocIds(containerId) {
+  const container = document.getElementById(containerId);
+  if (!container) return [];
+  return [...container.querySelectorAll('input[type="checkbox"]:checked')].map(c => Number(c.value));
 }
 
 async function submitOnboardingPath(e) {
@@ -4666,8 +4688,8 @@ async function submitOnboardingPath(e) {
     stage1Criteria: document.getElementById('opStage1Criteria').value.trim(),
     stage2Criteria: document.getElementById('opStage2Criteria').value.trim(),
     stage3Criteria: document.getElementById('opStage3Criteria').value.trim(),
-    stage1DocIds: [...document.getElementById('opStage1DocIds').selectedOptions].map(o => Number(o.value)),
-    stage2DocIds: [...document.getElementById('opStage2DocIds').selectedOptions].map(o => Number(o.value)),
+    stage1DocIds: collectOnboardingPathDocIds('opStage1DocIds'),
+    stage2DocIds: collectOnboardingPathDocIds('opStage2DocIds'),
     linkedClassId: document.getElementById('opLinkedClassId').value,
     customData
   };
@@ -4701,8 +4723,8 @@ function openEditOnboardingPath(id) {
   document.getElementById('opStage3Criteria').value = path.stage3Criteria || '';
   const stage1DocIds = new Set(path.stage1DocIds || []);
   const stage2DocIds = new Set(path.stage2DocIds || []);
-  [...document.getElementById('opStage1DocIds').options].forEach(o => { o.selected = stage1DocIds.has(Number(o.value)); });
-  [...document.getElementById('opStage2DocIds').options].forEach(o => { o.selected = stage2DocIds.has(Number(o.value)); });
+  document.querySelectorAll('#opStage1DocIds input[type="checkbox"]').forEach(c => { c.checked = stage1DocIds.has(Number(c.value)); });
+  document.querySelectorAll('#opStage2DocIds input[type="checkbox"]').forEach(c => { c.checked = stage2DocIds.has(Number(c.value)); });
   document.getElementById('opLinkedClassId').value = path.linkedClassId != null ? String(path.linkedClassId) : '';
   document.getElementById('opSubmitBtn').innerText = 'Lưu Thay Đổi';
   document.getElementById('opCancelEditBtn').classList.remove('hidden');
@@ -4767,10 +4789,22 @@ function renderOnboardingPathsTable() {
 // internalSection.html), nên không còn gì để tự tính % — chỉ còn 1 nút Xác Nhận thuần tuý Nhân Sự tự
 // quyết định, rỗng nếu giai đoạn đã CONFIRMED hoặc đang bị khoá tuần tự (Giai đoạn 2 cần Giai đoạn 1
 // xong trước).
+// GĐ1 của lộ trình có gán "Lớp Học Tham Chiếu" (linkedClassId, 12/2026, theo yêu cầu người dùng "phải
+// có đánh giá hoàn thành hoặc không hoàn thành") — đổi nút "Xác Nhận" 1 chiều cũ sang 2 nút đánh giá
+// Hoàn Thành/Không Hoàn Thành (vẫn Nhân Sự bấm, KHÔNG đổi sang quyền onboardingEvaluate/giám đốc siêu
+// thị — xem confirmOnboardingStage() ở lib/recordActions.js). Lộ trình KHÔNG gán lớp (linkedClassId
+// null) giữ NGUYÊN 1 nút "Xác Nhận" như cũ, không đổi gì.
 function onboardingStageConfirmCellHTML(p, path, stageNum, canManage) {
   if (!canManage) return '';
   if (p[`stage${stageNum}Result`] === 'CONFIRMED') return '';
   if (stageNum === 2 && p.stage1Result !== 'CONFIRMED') return '';
+  if (stageNum === 1 && path?.linkedClassId != null) {
+    const failedNote = p.stage1Result === 'FAILED' ? `<div class="text-red-600 font-bold text-[10px]">❌ Không Hoàn Thành — có thể đánh giá lại</div>` : '';
+    return `<div class="mt-1 space-y-1">${failedNote}<div class="flex gap-1">
+      <button data-op="confirmOnboardingStageAction" data-arg0="${p.id}" data-arg1="${stageNum}" data-arg2="PASSED" class="bg-emerald-600 text-white px-2 py-0.5 rounded text-[10px] font-bold hover:bg-emerald-700">✅ Hoàn Thành</button>
+      <button data-op="confirmOnboardingStageAction" data-arg0="${p.id}" data-arg1="${stageNum}" data-arg2="FAILED" class="bg-red-600 text-white px-2 py-0.5 rounded text-[10px] font-bold hover:bg-red-700">❌ Không Hoàn Thành</button>
+    </div></div>`;
+  }
   return `<div class="mt-1"><button data-op="confirmOnboardingStageAction" data-arg0="${p.id}" data-arg1="${stageNum}" class="bg-emerald-600 text-white px-2 py-0.5 rounded text-[10px] font-bold hover:bg-emerald-700">Xác Nhận GĐ${stageNum}</button></div>`;
 }
 
@@ -4788,7 +4822,13 @@ function onboardingLinkedClassResultHintHTML(p, path) {
   if (!reg) return `<div class="text-[10px] text-gray-400 italic mt-1">Chưa đăng ký lớp "${escapeHtml(cls.title)}"</div>`;
   const disp = getTrainingRegDisplayStatus(reg, cls);
   const cls2 = disp.key === 'DONE' ? (reg.result === 'PASSED' ? 'text-emerald-600' : 'text-red-600') : 'text-indigo-600';
-  return `<div class="text-[10px] ${cls2} font-bold mt-1">🧪 ${escapeHtml(cls.title)}: ${escapeHtml(disp.label)}${disp.sub ? ` (${escapeHtml(disp.sub)})` : ''}</div>`;
+  // Hiện kèm điểm số bài thi thật (12/2026, theo yêu cầu người dùng) — mirror ĐÚNG khuôn hiển thị điểm
+  // đã có sẵn ở renderTrainingClasses() (` — ${r.score} điểm`, xem dòng ~3190) để Nhân Sự tham khảo điểm
+  // CỤ THỂ (không chỉ Đạt/Không đạt) trước khi bấm Hoàn Thành/Không Hoàn Thành GĐ1. Điểm này đến từ CHÍNH
+  // bài thi của lớp học (đã có SẴN từ lúc chấm bài/tự động chấm — xem setTrainingRegistrationResult()/
+  // applyAutoGradedTestResult() ở lib/recordActions.js), KHÔNG do Nhân Sự tự nhập/tự tính ở đây.
+  const scoreSuffix = disp.key === 'DONE' && reg.score != null ? ` — ${reg.score} điểm` : '';
+  return `<div class="text-[10px] ${cls2} font-bold mt-1">🧪 ${escapeHtml(cls.title)}: ${escapeHtml(disp.label)}${disp.sub ? ` (${escapeHtml(disp.sub)})` : ''}${scoreSuffix}</div>`;
 }
 
 // ---- Phân Công (Khối 2) ----
@@ -4837,17 +4877,27 @@ function deleteOnboardingProgress(id) {
 
 // Nhân Sự xác nhận hoàn thành Giai đoạn 1/2 (Đợt 8) — server chốt lại điều kiện (đủ chương trình bắt
 // buộc đã Đạt qua lớp có bài test + gác tuần tự Giai đoạn 2 cần Giai đoạn 1), client chỉ gọi action.
-async function confirmOnboardingStageAction(progressId, stage) {
-  if (!confirm(`Xác nhận nhân viên đã hoàn thành Giai đoạn ${stage}?`)) return;
+// evaluation (12/2026, tuỳ chọn — chỉ gửi kèm khi bấm 1 trong 2 nút Hoàn Thành/Không Hoàn Thành của GĐ1
+// có gán "Lớp Học Tham Chiếu", xem onboardingStageConfirmCellHTML() ở trên) — undefined cho mọi trường
+// hợp khác (giữ nguyên hành vi "Xác Nhận" 1 chiều cũ, xem confirmOnboardingStage() ở lib/recordActions.js).
+async function confirmOnboardingStageAction(progressId, stage, evaluation) {
+  const confirmMsg = evaluation === 'FAILED'
+    ? `Xác nhận nhân viên KHÔNG HOÀN THÀNH Giai đoạn ${stage}?`
+    : evaluation === 'PASSED'
+    ? `Xác nhận nhân viên ĐÃ HOÀN THÀNH Giai đoạn ${stage}?`
+    : `Xác nhận nhân viên đã hoàn thành Giai đoạn ${stage}?`;
+  if (!confirm(confirmMsg)) return;
   let updated;
   try {
-    const result = await callRecordAction('onboardingProgress', progressId, 'confirm-stage', { stage });
+    const payload = evaluation ? { stage, evaluation } : { stage };
+    const result = await callRecordAction('onboardingProgress', progressId, 'confirm-stage', payload);
     updated = result.item;
   } catch (err) { return alert(`⛔ ${err.message}`); }
   const idx = DB.onboardingProgress.findIndex(p => p.id === progressId);
   if (idx !== -1) DB.onboardingProgress[idx] = updated;
-  logSystemAction('INTERNAL', 'CONFIRM_ONBOARDING_STAGE', `Xác nhận hoàn thành Giai đoạn ${stage} đào tạo tân binh [${updated.employeeUsername}]`, 'SUCCESS');
-  alert(`✅ Đã xác nhận hoàn thành Giai đoạn ${stage}!`);
+  const logNote = evaluation === 'FAILED' ? 'KHÔNG hoàn thành' : 'hoàn thành';
+  logSystemAction('INTERNAL', 'CONFIRM_ONBOARDING_STAGE', `Đánh giá ${logNote} Giai đoạn ${stage} đào tạo tân binh [${updated.employeeUsername}]`, 'SUCCESS');
+  alert(evaluation === 'FAILED' ? `✅ Đã ghi nhận KHÔNG hoàn thành Giai đoạn ${stage}.` : `✅ Đã xác nhận hoàn thành Giai đoạn ${stage}!`);
   renderOnboardingLms();
 }
 
@@ -4910,8 +4960,13 @@ function renderMyOnboardingCardHTML(p) {
   const stage2Content = onboardingStageCriteriaHTML(path?.stage2Criteria, path?.stage2DocIds);
   const stageHint = `<div class="text-xs text-gray-500 italic">Hoàn thành nội dung trên trong thực tế — Nhân Sự sẽ xác nhận khi đã đủ.</div>`;
 
+  // 'FAILED' (12/2026, chỉ xảy ra với GĐ1 có gán "Lớp Học Tham Chiếu" — xem confirmOnboardingStage() ở
+  // lib/recordActions.js) PHẢI bắt riêng, nếu không rơi vào stageHint khiến nhân viên tưởng NHẦM là
+  // "chưa được đánh giá" trong khi thực ra ĐÃ bị đánh giá Không Hoàn Thành.
   const stage1Note = p.stage1Result === 'CONFIRMED'
     ? `<div class="text-xs text-emerald-700 font-bold">✅ Đã được Nhân Sự xác nhận hoàn thành</div>`
+    : p.stage1Result === 'FAILED'
+    ? `<div class="text-xs text-red-600 font-bold">❌ Nhân Sự đánh giá CHƯA hoàn thành — sẽ được đánh giá lại sau</div>`
     : stageHint;
   const stage2Locked = p.stage1Result !== 'CONFIRMED';
   const stage2Note = p.stage2Result === 'CONFIRMED'
