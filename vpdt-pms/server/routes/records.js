@@ -2317,7 +2317,14 @@ router.post('/trainingClasses/:id/bulk-register', async (req, res) => {
       if (inserted.length) {
         const onboardingPaths = await getAllForCollection('onboardingPaths');
         for (const reg of inserted) {
-          await recordActions.autoAssignOnboardingProgressForClassRegistration(cls, reg.creator, { onboardingPaths, users });
+          // Phòng vệ KÉP (agent review độc lập khuyến nghị, 12/2026) — xem chú thích tương ứng ở
+          // routes/create.js. inserted[] (học viên vừa thêm) đã ghi xong DB ở trên rồi, tuyệt đối không
+          // để lỗi ở bước tự động PHỤ này làm hỏng response thành công của việc thêm học viên hàng loạt.
+          try {
+            await recordActions.autoAssignOnboardingProgressForClassRegistration(cls, reg.creator, { onboardingPaths, users });
+          } catch (err) {
+            console.error(`[bulk-register] autoAssignOnboardingProgressForClassRegistration lỗi cho ${reg.creator} (đã nuốt):`, err.message);
+          }
         }
       }
       return { added: inserted, skipped };

@@ -447,8 +447,16 @@ router.post('/:module', async (req, res) => {
     // autoAssignOnboardingProgressForClassRegistration() (lib/recordActions.js). BEST-EFFORT, không bao
     // giờ ném lỗi — record (đăng ký lớp) đã ghi xong DB ở trên rồi, không để bước phụ này làm hỏng response.
     if (moduleKey === 'trainingRegistrations') {
-      const cls = (appData.trainingClasses || []).find(c => c.id === record.classId);
-      await recordActions.autoAssignOnboardingProgressForClassRegistration(cls, record.creator, appData);
+      try {
+        const cls = (appData.trainingClasses || []).find(c => c.id === record.classId);
+        await recordActions.autoAssignOnboardingProgressForClassRegistration(cls, record.creator, appData);
+      } catch (err) {
+        // Phòng vệ KÉP (agent review độc lập khuyến nghị, 12/2026) — autoAssignOnboardingProgressForClassRegistration()
+        // tự nuốt lỗi của riêng nó rồi, nhưng bọc thêm 1 lớp ở ĐÚNG điểm gọi để không phụ thuộc HOÀN TOÀN
+        // vào việc callee không bao giờ throw mãi mãi — record (đăng ký lớp) đã ghi xong DB ở trên rồi,
+        // tuyệt đối không để lỗi ở bước tự động PHỤ này làm hỏng response thành công của việc chính.
+        console.error('[trainingRegistrations] autoAssignOnboardingProgressForClassRegistration lỗi (đã nuốt, không ảnh hưởng đăng ký):', err.message);
+      }
     }
     // (hook copy field Onboarding -> employeeProfiles DRAFT đã dời sang createOnboardingProcessRecord(),
     // xem lib/hrProcessOnboardingCreate.js — nhánh ONBOARDING không còn chạy tới đây nữa, OFFBOARDING
