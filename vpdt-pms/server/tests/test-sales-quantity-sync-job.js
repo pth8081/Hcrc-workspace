@@ -127,6 +127,35 @@ async function main() {
     }
   });
 
+  await test('LỖI THẬT (12/2026, Nhật Ký Lỗi Hệ Thống sau khi BRGMART cấp quyền): `ngay` đối tác trả về DÀI HƠN 10 ký tự (kèm giờ/timezone) phải bị CHUẨN HOÁ về đúng 10 ký tự trước khi ghi, không được giữ nguyên (sẽ làm hỏng gói tin TDS do cột SQL NVARCHAR(10))', async () => {
+    const server = await startServer((req, res) => {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        rows: [
+          { maHang: 'A', maDiem: '004', ngay: '2026-12-18T00:00:00.000Z', soLuongBan: 3 }
+        ]
+      }));
+    });
+    const store = {};
+    try {
+      const port = server.address().port;
+      process.env.BRGMART_INVENTORY_API_KEY = 'test-key';
+      process.env.BRGMART_INVENTORY_API_BASE_URL = `http://127.0.0.1:${port}`;
+      const { syncTodaySalesQuantity, cleanup } = requireFreshSalesQuantitySync(store);
+      try {
+        const result = await syncTodaySalesQuantity();
+        assert.strictEqual(result.ok, true);
+        const ngay = store.salesQuantitySnapshot.byMaDiem['004'].ngay;
+        assert.ok(ngay.length <= 10, `"ngay" phải được cắt về tối đa 10 ký tự trước khi ghi SQL (NVARCHAR(10)), thực tế dài ${ngay.length}: "${ngay}"`);
+        assert.strictEqual(ngay, '2026-12-18', `"ngay" phải đúng phần ngày YYYY-MM-DD, thực tế: "${ngay}"`);
+      } finally { cleanup(); }
+    } finally {
+      server.close();
+      delete process.env.BRGMART_INVENTORY_API_KEY;
+      delete process.env.BRGMART_INVENTORY_API_BASE_URL;
+    }
+  });
+
   await test('Chu kỳ 20 phút: force=false lần 2 ngay sau lần 1 -> bỏ qua (skipped), KHÔNG gọi lại đối tác', async () => {
     let callCount = 0;
     const server = await startServer((req, res) => {

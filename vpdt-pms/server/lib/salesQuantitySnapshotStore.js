@@ -102,7 +102,12 @@ async function replaceSalesQuantitySnapshot(byMaDiem, fetchedAt) {
       await req
         .input('maDiem', sql.NVarChar(50), maDiem)
         .input('fetchedAt', sql.DateTime2(3), fetchedAt)
-        .input('ngay', sql.NVarChar(10), entry.ngay || null)
+        // Chặn kép (lớp thứ 2, lớp 1 đã chuẩn hoá ở jobs/salesQuantitySync.js::normalizeNgay() TRƯỚC
+        // khi gọi vào đây) — cột NVARCHAR(10) chỉ nhận đúng 10 ký tự, truyền chuỗi DÀI HƠN khai báo làm
+        // hỏng gói tin TDS (driver tính sẵn metadata theo ĐÚNG size khai báo) thay vì báo lỗi "truncate"
+        // thân thiện — LỖI THẬT đã xảy ra với dữ liệu BRGMART thật (12/2026). Cắt về tối đa 10 ký tự
+        // ngay tại nơi ghi SQL để an toàn với MỌI caller trong tương lai, không riêng job hiện tại.
+        .input('ngay', sql.NVarChar(10), entry.ngay ? String(entry.ngay).slice(0, 10) : null)
         .input('payload', sql.NVarChar(sql.MAX), JSON.stringify(entry.byMaHang || {}))
         .query(`
           MERGE dbo.SalesQuantityTodaySnapshots WITH (HOLDLOCK) AS target

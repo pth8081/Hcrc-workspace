@@ -30,6 +30,19 @@ let lastSyncError = null;
 function localDateStr(d) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
+// normalizeNgay(value, fallback) — LỖI THẬT phát hiện ngay sau khi BRGMART cấp quyền thật (12/2026, xem
+// Nhật Ký Lỗi Hệ Thống): cột `Ngay NVARCHAR(10)` (sql/schema.sql) chỉ chứa đúng "YYYY-MM-DD" (10 ký tự),
+// nhưng field `row.ngay` đối tác trả về THỰC TẾ dài hơn 10 ký tự (VD kèm giờ, timezone) — truyền thẳng
+// chuỗi DÀI HƠN khai báo `sql.NVarChar(10)` không bị SQL Server báo lỗi "truncate" thân thiện như bình
+// thường, mà làm HỎNG LUÔN gói tin TDS (driver `mssql` tính sẵn độ dài byte theo ĐÚNG 10 ký tự khai báo,
+// dữ liệu thật dài hơn làm lệch metadata) -> toàn bộ lượt ghi bị lỗi "Data type 0xE7 has an invalid data
+// length", KHÔNG ghi được dòng nào, UI mãi hiện "—". Luôn chuẩn hoá về ĐÚNG 10 ký tự "YYYY-MM-DD" (hoặc
+// fallback) trước khi đưa vào SQL — field này chỉ dùng để phát hiện dữ liệu "hôm qua" còn sót lại, không
+// cần giữ nguyên định dạng gốc của đối tác.
+function normalizeNgay(value, fallback) {
+  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}/.test(value)) return value.slice(0, 10);
+  return fallback;
+}
 
 async function shouldSyncNow(force) {
   if (force) return true;
@@ -76,10 +89,13 @@ async function syncTodaySalesQuantity({ force = false } = {}) {
     // cùng tinh thần aggregateSystemInventoryRowsByMaHang(), lib/shelfInventoryAggregate.js).
     const byMaDiem = {};
     for (const row of rows) {
-      const maDiem = row && row.maDiem ? String(row.maDiem) : '';
+      // .slice(0, 50) phòng thủ cùng lớp với normalizeNgay() ở trên (12/2026, khuyến nghị agent review
+      // độc lập sau hotfix cột Ngay) — cột MaDiem (PRIMARY KEY) là NVARCHAR(50), dữ liệu thô từ đối tác
+      // về lý thuyết có thể dài hơn khai báo và dính đúng lớp lỗi TDS tương tự.
+      const maDiem = row && row.maDiem ? String(row.maDiem).slice(0, 50) : '';
       const maHang = row && row.maHang ? String(row.maHang) : '';
       if (!maDiem || !maHang) continue;
-      if (!byMaDiem[maDiem]) byMaDiem[maDiem] = { byMaHang: {}, ngay: row.ngay || today };
+      if (!byMaDiem[maDiem]) byMaDiem[maDiem] = { byMaHang: {}, ngay: normalizeNgay(row.ngay, today) };
       byMaDiem[maDiem].byMaHang[maHang] = (byMaDiem[maDiem].byMaHang[maHang] || 0) + (Number(row.soLuongBan) || 0);
     }
     const fetchedAt = new Date();
