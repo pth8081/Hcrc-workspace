@@ -172,7 +172,10 @@ async function syncSystemInventory({ force = false } = {}) {
 
     const grouped = new Map();
     for (const row of rows) {
-      const maDiem = row && row.maDiem ? String(row.maDiem) : '';
+      // .slice(0, 50) phòng thủ (12/2026, khuyến nghị agent review độc lập sau hotfix cột Ngay của
+      // jobs/salesQuantitySync.js — cùng lớp lỗi: cột MaDiem (PRIMARY KEY) là NVARCHAR(50), dữ liệu thô
+      // từ đối tác về lý thuyết có thể dài hơn khai báo) — vô hại với dữ liệu thật hiện tại (luôn ngắn).
+      const maDiem = row && row.maDiem ? String(row.maDiem).slice(0, 50) : '';
       if (!maDiem) continue;
       if (!grouped.has(maDiem)) grouped.set(maDiem, []);
       grouped.get(maDiem).push(row);

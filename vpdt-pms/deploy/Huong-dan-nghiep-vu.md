@@ -14337,3 +14337,41 @@ không có regression.
 
 **Thao tác deploy**: chỉ cần copy code + `pm2 restart`. Không đổi
 schema/biến môi trường/dependencies.
+
+## HOTFIX: "Số Lượng Bán" không bao giờ ghi được dữ liệu dù API đối tác đã cấp quyền — lỗi `NVARCHAR(10)` bị tràn (12/2026, v32.42)
+
+Sự cố thật phát hiện ngay sau khi BRGMART cấp quyền gọi báo cáo
+`san-luong-ban-sku` (đã nhắc ở mục trên) — Nhật Ký Lỗi Hệ Thống cho
+thấy: hết lỗi 403 (đúng như đã cấp quyền), nhưng NGAY SAU ĐÓ luôn báo
+lỗi SQL Server lạ *"The incoming tabular data stream (TDS)... Parameter
+5 ("@ngay"): Data type 0xE7 has an invalid data length or metadata
+length"* — khiến job đồng bộ **ÂM THẦM THẤT BẠI mỗi 20 phút, không
+bao giờ ghi được 1 dòng nào**, cột "Bán Hôm Nay"/"Tổng Bán" mãi hiện
+"—" dù BRGMART đã cấp quyền đúng.
+
+**Nguyên nhân**: cột `Ngay NVARCHAR(10)` (`sql/schema.sql`) chỉ chứa
+đúng "YYYY-MM-DD" (10 ký tự), nhưng field `ngay` đối tác trả về THỰC
+TẾ dài hơn 10 ký tự (kèm giờ/timezone, VD `"2026-12-18T00:00:00.000Z"`
+— 24 ký tự). Khi `lib/salesQuantitySnapshotStore.js` truyền chuỗi DÀI
+HƠN khai báo `sql.NVarChar(10)` cho driver `mssql`, SQL Server KHÔNG
+báo lỗi "truncate" thân thiện như bình thường — driver tính sẵn độ
+dài byte theo ĐÚNG 10 ký tự khai báo, dữ liệu dài hơn làm hỏng luôn
+gói tin TDS, lỗi ở tầng giao thức thay vì tầng dữ liệu.
+
+**Đã vá 2 lớp** (chuẩn hoá `ngay` về đúng tối đa 10 ký tự trước khi
+đưa vào SQL): lớp 1 ở `jobs/salesQuantitySync.js` (hàm
+`normalizeNgay()`, áp dụng ngay khi gộp dữ liệu từ đối tác); lớp 2
+(phòng thủ) ngay tại `lib/salesQuantitySnapshotStore.js` trước khi
+gọi `.input('ngay', ...)` — an toàn với MỌI caller trong tương lai,
+không riêng job hiện tại.
+
+**Test**: thêm 1 kịch bản mới vào `test-sales-quantity-sync-job.js`
+mô phỏng ĐÚNG giá trị dài 24 ký tự đã gây lỗi thật, tự xác nhận bắt
+được lỗi (tắt bản vá thì test fail đúng kiểu lỗi quan sát được, bật
+lại thì pass) + hồi quy `test-sales-quantity-api-client.js`/`test-
+sales-quantity-routes.js`, không regression.
+
+**Thao tác deploy**: chỉ cần copy code + `pm2 restart` — KHÔNG đổi
+schema/biến môi trường/dependencies. **Sau khi deploy, job tự đồng bộ
+lại trong vòng tối đa 20 phút** (không cần thao tác gì thêm), cột "Bán
+Hôm Nay"/"Tổng Bán" sẽ tự hiện số liệu thật.
