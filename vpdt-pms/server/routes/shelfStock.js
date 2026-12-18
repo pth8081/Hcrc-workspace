@@ -32,6 +32,10 @@ const { verifyFileSignature } = require('../lib/fileSignature');
 const { fixUploadedFilename } = require('../lib/uploadFilename');
 const { getAppDataValue, withLockedAppDataValue } = require('../lib/appData');
 const { getSystemInventoryForMaDiem, isInventoryApiConfigured, syncSystemInventory, resolveInventoryApiCreds } = require('../jobs/inventorySync');
+const { syncTodaySalesQuantity } = require('../jobs/salesQuantitySync');
+const { getSalesQuantityMapForMaDiems } = require('../lib/salesQuantitySnapshotStore');
+const { fetchSalesQuantityReport, SalesQuantityApiAuthError } = require('../lib/salesQuantityApiClient');
+const { assertSafeExternalUrl } = require('../lib/ssrfGuard');
 const { syncStorePriceCatalog } = require('../jobs/priceSync');
 const { getSnapshotForMaDiemMerged } = require('../lib/priceSnapshotStore');
 const { checkPrice, PriceCheckApiAuthError, PriceCheckApiNotFoundError } = require('../lib/priceCheckApiClient');
@@ -340,6 +344,147 @@ router.get('/system-inventory/report-all', async (req, res) => {
     res.json({ byDept });
   } catch (err) {
     sendCatchError(res, err, 'GET /api/shelf-stock/system-inventory/report-all');
+  }
+});
+
+// ===================== "SỐ LƯỢNG BÁN" (API BRGMART, tài liệu 12/2026) — 3 route =====================
+// Dùng chung thứ tự ưu tiên/Base URL/API Key với Tồn Kho (resolveInventoryApiCreds()) — KHÔNG có màn
+// cấu hình riêng. 2 route /sales-quantity + /sales-quantity/report-all đọc SNAPSHOT HÔM NAY đã đồng bộ
+// sẵn (jobs/salesQuantitySync.js, mirror ĐÚNG /system-inventory + /system-inventory/report-all ở trên)
+// — phục vụ "📷 Ghi Nhận"/"📅 Hạn Sử Dụng"/"🔔 Ngưỡng Tồn". Route thứ 3 (/report-range) KHÁC HẲN: gọi
+// THẲNG (live) sang đối tác theo khoảng ngày client chọn — KHÔNG lưu CSDL, vì đối tác tự giữ lịch sử đầy
+// đủ (không cần ta tự tích luỹ bảng ngày càng lớn) — phục vụ "📑 Báo Cáo".
+router.get('/sales-quantity', async (req, res) => {
+  try {
+    if (!(await isInventoryApiConfigured())) {
+      return res.status(503).json({ error: 'Hệ thống chưa cấu hình kết nối API đối tác (liên hệ quản trị hệ thống)' });
+    }
+    const effectiveUser = await getShelfEffectiveUserFromReq(req);
+    syncTodaySalesQuantity({ force: false }).catch((err) => {
+      console.error('⛔ GET /api/shelf-stock/sales-quantity: lỗi kích hoạt đồng bộ ngầm —', err.message);
+    });
+    const storeExternalCodes = await getAppDataValue('storeExternalCodes') || {};
+    const maDiemRaw = storeExternalCodes[effectiveUser.dept];
+    if (!maDiemRaw) {
+      return res.status(404).json({ error: `Siêu thị "${effectiveUser.dept || ''}" chưa cấu hình Mã Điểm API — liên hệ quản trị hệ thống để cấu hình ở Danh Mục Siêu Thị` });
+    }
+    // NHIỀU Mã Điểm cách nhau dấu phẩy (sáp nhập 2 chi nhánh) — mirror getSystemInventoryForMaDiem().
+    const codes = [...new Set(String(maDiemRaw).split(',').map(s => s.trim()).filter(Boolean))];
+    const map = codes.length ? await getSalesQuantityMapForMaDiems(codes) : {};
+    const entries = codes.map(c => map[c]).filter(Boolean);
+    if (!entries.length) {
+      return res.status(404).json({ error: 'Chưa có dữ liệu Số Lượng Bán cho siêu thị này (có thể hệ thống vừa khởi động) — vui lòng thử lại sau vài phút' });
+    }
+    const byMaHang = {};
+    let ngay = null, fetchedAt = null;
+    for (const e of entries) {
+      for (const [maHang, qty] of Object.entries(e.byMaHang || {})) byMaHang[maHang] = (byMaHang[maHang] || 0) + qty;
+      if (e.ngay && (!ngay || e.ngay > ngay)) ngay = e.ngay;
+      if (e.fetchedAt && (!fetchedAt || e.fetchedAt > fetchedAt)) fetchedAt = e.fetchedAt;
+    }
+    res.json({ byMaHang, ngay, fetchedAt, maDiem: maDiemRaw });
+  } catch (err) {
+    sendCatchError(res, err, 'GET /api/shelf-stock/sales-quantity');
+  }
+});
+
+router.get('/sales-quantity/report-all', async (req, res) => {
+  try {
+    if (!(await isInventoryApiConfigured())) {
+      return res.status(503).json({ error: 'Hệ thống chưa cấu hình kết nối API đối tác (liên hệ quản trị hệ thống)' });
+    }
+    const user = req.freshUser;
+    const stores = (await getAppDataValue('stores')) || [];
+    const storeExternalCodes = (await getAppDataValue('storeExternalCodes')) || {};
+    const allowedDepts = resolveShelfReportableDepts(user, stores);
+    syncTodaySalesQuantity({ force: false }).catch((err) => {
+      console.error('⛔ GET /api/shelf-stock/sales-quantity/report-all: lỗi kích hoạt đồng bộ ngầm —', err.message);
+    });
+    const deptCodes = new Map();
+    const allCodes = new Set();
+    for (const dept of allowedDepts) {
+      const raw = storeExternalCodes[dept];
+      if (!raw) continue;
+      const codes = [...new Set(String(raw).split(',').map(s => s.trim()).filter(Boolean))];
+      if (!codes.length) continue;
+      deptCodes.set(dept, codes);
+      codes.forEach(c => allCodes.add(c));
+    }
+    const snapshotMap = allCodes.size ? await getSalesQuantityMapForMaDiems([...allCodes]) : {};
+    const byDept = {};
+    for (const [dept, codes] of deptCodes) {
+      const entries = codes.map(c => snapshotMap[c]).filter(Boolean);
+      if (!entries.length) continue;
+      const byMaHang = {};
+      for (const e of entries) for (const [maHang, qty] of Object.entries(e.byMaHang || {})) byMaHang[maHang] = (byMaHang[maHang] || 0) + qty;
+      byDept[dept] = byMaHang;
+    }
+    res.json({ byDept });
+  } catch (err) {
+    sendCatchError(res, err, 'GET /api/shelf-stock/sales-quantity/report-all');
+  }
+});
+
+// GET /sales-quantity/report-range?dateFrom=YYYY-MM-DD&dateTo=YYYY-MM-DD — "📑 Báo Cáo" chọn khoảng
+// ngày tuỳ ý. Gọi THẲNG (live) sang đối tác mỗi lần xem (KHÔNG cache CSDL — xem chú thích đầu khối) —
+// server tự CỘNG DỒN theo (dept, maHang) trước khi trả về client, KHÔNG trả nguyên hàng chục nghìn dòng
+// thô/ngày (tài liệu đối tác cảnh báo rõ khối lượng dữ liệu "mục 3"). Phạm vi siêu thị tự suy ra từ
+// quyền SERVER-SIDE (resolveShelfReportableDepts(), giống /system-inventory/report-all) — KHÔNG tin
+// danh sách siêu thị/Mã Điểm client gửi lên.
+const SALES_QTY_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const SALES_QTY_MAX_RANGE_DAYS = 366; // chặn dải ngày quá rộng (vừa tốn lượt gọi đối tác vừa dễ treo lâu)
+router.get('/sales-quantity/report-range', async (req, res) => {
+  try {
+    const creds = await resolveInventoryApiCreds();
+    if (!creds) {
+      return res.status(503).json({ error: 'Hệ thống chưa cấu hình kết nối API đối tác (liên hệ quản trị hệ thống)' });
+    }
+    const dateFrom = String(req.query.dateFrom || '').trim();
+    const dateTo = String(req.query.dateTo || '').trim();
+    if (!dateFrom || !SALES_QTY_DATE_RE.test(dateFrom)) return res.status(400).json({ error: 'Thiếu/sai định dạng dateFrom (YYYY-MM-DD)' });
+    if (!dateTo || !SALES_QTY_DATE_RE.test(dateTo)) return res.status(400).json({ error: 'Thiếu/sai định dạng dateTo (YYYY-MM-DD)' });
+    const fromMs = new Date(`${dateFrom}T00:00:00Z`).getTime();
+    const toMs = new Date(`${dateTo}T00:00:00Z`).getTime();
+    if (!Number.isFinite(fromMs) || !Number.isFinite(toMs)) return res.status(400).json({ error: 'Ngày không hợp lệ' });
+    if (toMs < fromMs) return res.status(400).json({ error: 'Đến Ngày phải sau hoặc bằng Từ Ngày' });
+    const dayCount = Math.round((toMs - fromMs) / 86400000) + 1;
+    if (dayCount > SALES_QTY_MAX_RANGE_DAYS) return res.status(400).json({ error: `Khoảng ngày tối đa ${SALES_QTY_MAX_RANGE_DAYS} ngày — vui lòng chọn khoảng hẹp hơn` });
+
+    const user = req.freshUser;
+    const stores = (await getAppDataValue('stores')) || [];
+    const storeExternalCodes = (await getAppDataValue('storeExternalCodes')) || {};
+    const allowedDepts = resolveShelfReportableDepts(user, stores);
+    const maDiemToDept = new Map(); // maDiem -> dept (đảo ngược để gộp kết quả trả về theo dept)
+    for (const dept of allowedDepts) {
+      const raw = storeExternalCodes[dept];
+      if (!raw) continue;
+      String(raw).split(',').map(s => s.trim()).filter(Boolean).forEach(code => maDiemToDept.set(code, dept));
+    }
+    if (!maDiemToDept.size) return res.json({ byDept: {}, dayCount });
+
+    if (creds.source === 'ui') await assertSafeExternalUrl(creds.baseUrl, { allowPrivateRanges: true });
+    let rows;
+    try {
+      ({ rows } = await fetchSalesQuantityReport({ baseUrl: creds.baseUrl, apiKey: creds.apiKey, dateFrom, dateTo, pageSize: 1000 }));
+    } catch (err) {
+      if (err instanceof SalesQuantityApiAuthError) return res.status(502).json({ error: `Không gọi được API Số Lượng Bán: ${err.message}` });
+      throw err;
+    }
+    // Chỉ GIỮ dòng thuộc Mã Điểm người gọi được phép xem (chặn lộ dữ liệu siêu thị ngoài phạm vi) rồi
+    // CỘNG DỒN theo (dept, maHang) — client chỉ nhận tổng, không nhận hàng chục nghìn dòng thô/ngày.
+    const byDept = {};
+    for (const row of rows) {
+      const maDiem = row && row.maDiem ? String(row.maDiem) : '';
+      const dept = maDiemToDept.get(maDiem);
+      if (!dept) continue;
+      const maHang = row && row.maHang ? String(row.maHang) : '';
+      if (!maHang) continue;
+      if (!byDept[dept]) byDept[dept] = {};
+      byDept[dept][maHang] = (byDept[dept][maHang] || 0) + (Number(row.soLuongBan) || 0);
+    }
+    res.json({ byDept, dayCount, dateFrom, dateTo });
+  } catch (err) {
+    sendCatchError(res, err, 'GET /api/shelf-stock/sales-quantity/report-range');
   }
 });
 

@@ -1550,6 +1550,25 @@ BEGIN
 END
 GO
 
+/* SalesQuantityTodaySnapshots (12/2026, "Số Lượng Bán" — API /api/v1/reports/san-luong-ban-sku/run,
+   CÙNG cổng BRGMART + CÙNG Base URL/API Key đã cấu hình cho Tồn Kho — xem jobs/salesQuantitySync.js) —
+   CÙNG KHUÔN SystemInventorySnapshots/StorePriceSnapshots ở trên (1 dòng/Mã Điểm, Payload giữ NGUYÊN VẸN
+   mảng {maHang, soLuongBan,...} đối tác trả về CHO ĐÚNG NGÀY HÔM NAY, ghi đè hoàn toàn mỗi lần đồng bộ —
+   KHÔNG giữ lịch sử ngày cũ nào ở bảng này). Phục vụ 3 tab cần số liệu "hôm nay" tức thời (Ghi Nhận/Hạn
+   Sử Dụng/Ngưỡng Tồn) — KHÁC với "📑 Báo Cáo" chọn khoảng ngày tuỳ ý: báo cáo đó gọi THẲNG (live, không
+   lưu CSDL) sang API đối tác mỗi lần xem, vì đối tác tự giữ lịch sử đầy đủ theo ngày (không cần ta tự
+   tích luỹ) — xem routes/shelfStock.js GET /sales-quantity/report-range. */
+IF OBJECT_ID('dbo.SalesQuantityTodaySnapshots', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.SalesQuantityTodaySnapshots (
+        MaDiem      NVARCHAR(50)   NOT NULL CONSTRAINT PK_SalesQuantityTodaySnapshots PRIMARY KEY,
+        FetchedAt   DATETIME2(3)   NOT NULL,
+        Ngay        NVARCHAR(10)   NULL,
+        Payload     NVARCHAR(MAX)  NOT NULL
+    );
+END
+GO
+
 /* ===== BƯỚC 8 (12/2026, theo yêu cầu TRỰC TIẾP người dùng: "phần kiểm soát và phần kiểm kê bạn phải
    tạo các bảng riêng rẽ... đừng cho chung vào bảng AppData. Cái bảng AppData chỉ cho phân quyền thôi")
    — tách TOÀN BỘ dữ liệu nghiệp vụ của 2 module Kiểm Kê (routes/stocktake.js) + Kiểm Soát Hàng Hóa

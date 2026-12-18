@@ -101,6 +101,7 @@ const { checkHrTaskOverdueReminders } = require('./jobs/hrTaskOverdueReminder');
 const { checkShelfStockThresholdAlerts } = require('./jobs/shelfStockThresholdAlert');
 const { checkShelfStockReconDigestAlerts } = require('./jobs/shelfStockReconDigestAlert');
 const { syncSystemInventory } = require('./jobs/inventorySync');
+const { syncTodaySalesQuantity } = require('./jobs/salesQuantitySync');
 const { runDsmartAutoDeleteExpiredPrices } = require('./jobs/dsmartAutoDeleteExpiredPrices');
 const { runDsmartAutoApplyScheduledPrices } = require('./jobs/dsmartAutoApplyScheduledPrices');
 const { runDsmartRetryStoreFanOutQueue } = require('./jobs/dsmartRetryStoreFanOutQueue');
@@ -584,6 +585,11 @@ async function start() {
       // nếu thiếu cấu hình (UI lẫn .env) — xem jobs/inventorySync.js.
       syncSystemInventory();
       setInterval(() => { syncSystemInventory(); }, 5 * 60 * 1000);
+      // "Số Lượng Bán Hôm Nay" (API BRGMART, cùng cổng/API Key với Tồn Kho ở trên, tài liệu 12/2026) —
+      // tick cố định mỗi 5 phút, syncTodaySalesQuantity() (force=false) tự quyết định có thực sự cần gọi
+      // không (chu kỳ CỐ ĐỊNH 20 phút, KHÔNG có màn cấu hình riêng — xem jobs/salesQuantitySync.js).
+      syncTodaySalesQuantity();
+      setInterval(() => { syncTodaySalesQuantity(); }, 5 * 60 * 1000);
       // "🔁 Tự động xoá khi hết hạn" (Hỗ Trợ IT > Cài Đặt Giá Bán Buôn, 12/2026) — 10 phút/lần đủ sát giờ
       // đã đặt (vd 23:00) mà không cần job theo phút; tự tắt hẳn nếu chưa bật autoDeleteEnabled (xem
       // jobs/dsmartAutoDeleteExpiredPrices.js).

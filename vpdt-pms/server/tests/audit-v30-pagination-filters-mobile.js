@@ -339,7 +339,7 @@ async function main() {
       // Cột "Người Cập Nhật Gần Nhất" — xác nhận ô chứa tên dài THẬT bị bọc đúng trong max-w-[110px], không
       // kéo dãn bảng/trang (cho phép dư chút padding/border, chặn ngưỡng 140px).
       const lastEditedWidth = await page.evaluate(() => {
-        const cell = document.querySelector('#vhShelfRecordRecentBody tr td:nth-child(9) div');
+        const cell = document.querySelector('#vhShelfRecordRecentBody tr td:nth-child(11) div');
         return cell ? cell.getBoundingClientRect().width : null;
       });
       assert.ok(lastEditedWidth !== null, 'LỖI: không tìm thấy ô "Người Cập Nhật Gần Nhất" có tên dài để kiểm tra');
