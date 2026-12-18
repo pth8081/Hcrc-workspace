@@ -9,6 +9,8 @@
 // isStepApprovalComplete PHẢI giữ giống hệt logic cùng tên trong index.html — sửa 1 bên phải sửa cả
 // 2 bên, vì đây là 2 cài đặt độc lập (không import chung được do index.html chạy trong trình duyệt).
 
+const crypto = require('crypto');
+
 // ===== Sao y nguyên từ index.html (không phụ thuộc DOM, port thẳng được) =====
 function normalizeApproversList(stepApprovers) {
   if (Array.isArray(stepApprovers)) return stepApprovers;
@@ -899,6 +901,29 @@ const { assertUploadedFileUrl, CREATE_MODULE_CONFIGS } = require('./createValida
 
 const nowVN = () => new Date().toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
 
+// "Ký điện tử cơ bản" (12/2026, yêu cầu người dùng "làm cho tất cả các module có phê duyệt... không cần
+// phải mã pin, không cần phải vân tay nếu mà người ta không chọn"): mỗi lượt APPROVE qua applyWorkflowAction()
+// (DÙNG CHUNG cho mọi module trong MODULE_CONFIGS — xem danh sách ở const đó) giờ gắn thêm 1 "mã xác
+// thực" (SHA-256) vào ĐÚNG entry lịch sử của lượt duyệt đó — chụp lại nội dung hồ sơ (TRỪ field lịch sử,
+// vì field đó tự lớn dần theo từng lượt duyệt, không phải "nội dung" bị duyệt) + bước + người duyệt +
+// thời gian NGAY TẠI THỜI ĐIỂM duyệt. Đây là bằng chứng LƯU TRỮ một lần (ghi xong không đổi), KHÔNG phải
+// cơ chế tự động so sánh/cảnh báo "đã bị sửa" — nhiều module cho phép sửa 1 số field SAU khi đã duyệt
+// theo đúng nghiệp vụ hợp lệ (VD đổi tài xế/xe ở carRegs qua reassignCarDispatch() — lib/recordActions.js),
+// nên so khớp sống dễ báo "giả cảnh báo" sai cho đúng các trường hợp hợp lệ đó. Vì vậy CỐ Ý không xây
+// route/so sánh lại — chỉ lưu bằng chứng tĩnh, tra cứu thủ công khi cần (kiểm toán/tranh chấp), đúng tinh
+// thần đã thống nhất với người dùng qua bản demo (xem demo-phieu-phe-duyet-hopdong.html).
+// KHÔNG yêu cầu xác thực lại (mã PIN/vân tay/OTP) — người duyệt chỉ cần bấm Duyệt như hiện tại, danh
+// tính lấy từ CHÍNH phiên đăng nhập đang thực hiện hành động (`user`, đã qua requireAuth ở tầng route).
+function computeApprovalContentHash(item, historyField, step, username, time) {
+  const snapshot = {};
+  Object.keys(item).sort().forEach(key => {
+    if (key === historyField) return;
+    snapshot[key] = item[key];
+  });
+  const canonical = JSON.stringify(snapshot);
+  return crypto.createHash('sha256').update(`${canonical}|${step}|${username}|${time}`).digest('hex');
+}
+
 // ===== Validate cấu trúc *DeptWorkflows/*TierWorkflows khi lưu qua POST /api/data/:key =====
 // PHÁT HIỆN mức Thấp/Trung Bình (đợt rà soát chuyên sâu lần 2 trước go-live, Agent-4): route generic
 // routes/data.js POST /:key trước đây chỉ gate QUYỀN (ADMIN_ONLY_KEYS) cho các map cấu hình quy trình
@@ -1642,9 +1667,11 @@ function applyWorkflowAction({ moduleKey, item, action, user, comment, extraFiel
   // thể là PARTIAL_APPROVE bình thường nếu còn người đồng duyệt chưa ký) — không có gì để "override"
   // nữa, nên không gắn cờ riêng cho admin (nhất quán với người dùng thường, vốn không bao giờ có cờ
   // này).
+  const approvalTime = nowVN();
+  const approvalHash = computeApprovalContentHash(item, historyField, currentStep, user.username, approvalTime);
   item[historyField].push({
     step: currentStep, stepName, approver: user.name, username: user.username,
-    action: 'APPROVED', comment, time: nowVN(), ...extraSnapshot
+    action: 'APPROVED', comment, time: approvalTime, hash: approvalHash, ...extraSnapshot
   });
 
   // steps[currentStep-1]?.anyApprover — gắn sẵn từ flatWorkflowConfigToSteps() (Phase 1: docs/carRegs/

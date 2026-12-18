@@ -13695,11 +13695,24 @@ function buildApprovalSignatureColumnHTML(step, history) {
   }
   const namesHTML = entries.map(e => {
     const jobTitle = getUserJobTitle(e.username);
+    // "Ký điện tử cơ bản" (12/2026): e.hash chỉ có ở lượt duyệt TỪ NAY trở đi (xem
+    // computeApprovalContentHash() ở lib/workflowEngine.js) — lượt duyệt CŨ không có field này, namesHTML
+    // bên dưới tự bỏ qua khối này (không hiện gì thêm), KHÔNG ảnh hưởng gì tới hiển thị cũ. Dùng
+    // <details>/<summary> (không cần JS) thay vì nút bấm — vì khối HTML này được DÙNG CHUNG cho cả màn
+    // xem trực tiếp (qua app.js, có CSP delegation) LẪN file .html tải về độc lập (không load app.js, xem
+    // downloadXxxApprovalSlip() — không có cách nào gắn sự kiện JS ở đó), nên phải chọn cơ chế ẩn/hiện
+    // KHÔNG cần JS để hoạt động đúng ở cả 2 nơi. Mặc định ẩn mã xác thực (chỉ hiện huy hiệu ngắn gọn) để
+    // người dùng thường không bị rối bởi chuỗi ký tự khó hiểu — ai cần tra cứu kỹ thuật mới bấm mở ra.
+    const hashHTML = e.hash ? `
+    <div class="as-sign-verified">🔒 Nội dung đã khoá</div>
+    <details class="as-hash-details"><summary>Xem mã xác thực</summary><div class="as-sign-hash">${escapeHtml(e.hash.slice(0, 10))}…${escapeHtml(e.hash.slice(-8))}</div></details>
+    ` : '';
     return `
     <div class="as-sign-name">${escapeHtml(e.approver)}</div>
     ${jobTitle ? `<div class="as-sign-jobtitle">${escapeHtml(jobTitle)}</div>` : ''}
     <div class="as-sign-time">Lúc: ${escapeHtml(e.time)}</div>
     ${e.comment ? `<div class="as-sign-comment">"${escapeHtml(e.comment)}"</div>` : ''}
+    ${hashHTML}
   `;
   }).join('<div data-style="height:6px;"></div>');
   return `
@@ -13745,6 +13758,10 @@ const APPROVAL_SLIP_CSS = `
         .approval-slip .as-sign-jobtitle { font-size: 11px; color: #444; font-style: italic; }
         .approval-slip .as-sign-time { font-size: 10.5px; color: #555; }
         .approval-slip .as-sign-comment { font-size: 10.5px; color: #7c2d12; background: #fffbeb; border: 1px solid #fde68a; border-radius: 4px; padding: 4px 6px; margin-top: 6px; text-align: left; font-style: italic; }
+        .approval-slip .as-sign-verified { font-size: 10px; font-weight: bold; color: #047857; background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 999px; padding: 2px 8px; display: inline-block; margin-top: 6px; }
+        .approval-slip .as-hash-details { margin-top: 3px; }
+        .approval-slip .as-hash-details summary { font-size: 9.5px; color: #64748b; cursor: pointer; }
+        .approval-slip .as-sign-hash { font-size: 9.5px; color: #047857; background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 4px; padding: 2px 5px; margin-top: 3px; font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; display: inline-block; }
         .approval-slip .as-comment-box { background: #fffbeb; border: 1px solid #fde68a; border-radius: 4px; padding: 8px 10px; margin: 6px 0; }
         .approval-slip .as-comment-box p { margin: 0; font-style: italic; }
         .approval-slip .as-comment-meta { margin-top: 4px; font-size: 11px; color: #666; text-align: right; }
