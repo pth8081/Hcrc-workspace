@@ -14165,3 +14165,76 @@ mới (`hash`) ngay trong từng bản ghi lịch sử duyệt JSON đã có s�
 không cần bảng/cột SQL mới. Hồ sơ duyệt TRƯỚC khi deploy bản này không
 có mã xác thực (hiển thị như cũ, không có gì thay đổi) — chỉ áp dụng
 cho lượt Duyệt TỪ LÚC deploy trở đi.
+
+## Kiểm Soát Hàng Hóa: thêm "Số Lượng Bán" (API BRGMART, "Ghi Nhận"/"Hạn Sử Dụng"/"Ngưỡng Tồn"/"Báo Cáo") (12/2026, v32.40)
+
+Theo yêu cầu người dùng: đối tác BRGMART đã cấp thêm API "Số lượng bán
+theo mã hàng" (`san-luong-ban-sku`, tài liệu v1.0, 18/12/2026) — CÙNG
+cổng/API Key với API "Tồn Kho Hệ Thống" đã cấu hình sẵn (🧺 Cấu Hình
+API Tồn Kho), không cần màn cấu hình riêng. Thêm cột "Số Lượng Bán"
+vào 4 nơi trong "📊 Kiểm Soát Hàng Hóa" (Vận Hành):
+
+- **"📷 Ghi Nhận"** và **"⏰ Hạn Sử Dụng"**: thêm 2 cột "Số Lượng Bán
+  (hôm nay)" + "Số Lượng Còn Lại (ước tính)" ngay cạnh cột "Số
+  Lượng". Vì đối tác chỉ trả Số Lượng Bán theo MÃ HÀNG (không theo
+  từng lô/hạn sử dụng), khi 1 mã hàng có NHIỀU lô cùng theo dõi, hệ
+  thống tự **phân bổ theo FEFO** (First-Expired-First-Out — lô hết
+  hạn SỚM NHẤT bị trừ trước, hết lô đó mới "tràn" sang lô kế tiếp).
+  **Giả định nghiệp vụ cần lưu ý**: nếu kho thực tế KHÔNG bán theo
+  FEFO (VD bán theo lô nhập trước), số "Còn Lại" sẽ không khớp thực tế
+  — cần báo lại để đổi cách phân bổ nếu vậy.
+- **"🔔 Ngưỡng Tồn"**: thêm 2 cột "Đã Bán (hôm nay)"/"Còn Lại (ước
+  tính)" — THAM KHẢO, chỉ tính được khi ngưỡng có khai báo Mã Hàng
+  (điều kiện theo Mã Vạch/Ngành Hàng không tra được, hiện "—"). **CỐ
+  Ý KHÔNG đổi** màu Trạng Thái (🔴/🟡/🟢)/email cảnh báo tự động — vẫn
+  tính như cũ theo đúng "Tồn Hôm Nay" (tổng số lượng ghi nhận trên kệ
+  hôm nay), để tránh đổi hành vi cảnh báo đang chạy ổn định mà chưa có
+  xác nhận rõ ràng từ người dùng.
+- **"📑 Báo Cáo"**: thêm cột "Số Lượng Bán" + "TB Bán/Ngày", mặc định
+  hiện số liệu HÔM NAY. Thêm panel **"🔍 Xem Số Lượng Bán Theo Khoảng
+  Ngày"** (có nút thu gọn/mở lại theo đúng quy tắc chuẩn) — chọn Từ
+  Ngày/Đến Ngày tuỳ ý (có nút nhanh 7 ngày qua/30 ngày qua/Tháng này),
+  gọi THẲNG/LIVE sang đối tác mỗi lần xem (không lưu lịch sử vào CSDL
+  — đối tác tự giữ lịch sử thật, API hỗ trợ truy vấn khoảng ngày trực
+  tiếp), server tự cộng dồn theo (Siêu Thị, Mã Hàng) trước khi trả về
+  (tránh trả hàng chục nghìn dòng thô/ngày như tài liệu đối tác cảnh
+  báo). Phạm vi siêu thị xem được vẫn tự suy ra từ quyền server-side
+  (`resolveShelfReportableDepts()`), không tin danh sách client gửi
+  lên.
+
+**Hạ tầng mới** (tái dùng tối đa, không xây lại từ đầu): `lib/
+salesQuantityApiClient.js` (client gọi API đối tác, mirror `lib/
+inventoryApiClient.js`) + `lib/salesQuantitySnapshotStore.js` (bảng
+mới `dbo.SalesQuantityTodaySnapshots`, CHỈ lưu dữ liệu HÔM NAY — không
+lưu lịch sử, vì "📑 Báo Cáo" khoảng ngày gọi live sang đối tác thay
+vì lưu riêng) + `jobs/salesQuantitySync.js` (đồng bộ nền "hôm nay" mỗi
+20 phút cố định, tái dùng `resolveInventoryApiCreds()` của job Tồn
+Kho — không có màn cấu hình riêng) + 3 route mới trong `routes/
+shelfStock.js` (`GET /sales-quantity`, `/sales-quantity/report-all`,
+`/sales-quantity/report-range`).
+
+**Lưu ý vận hành**: BRGMART phải tự bật quyền gọi báo cáo
+`san-luong-ban-sku` cho đúng API Key của HCRC Workspace (mục 9 tài
+liệu đối tác, thao tác RIÊNG phía BRGMART — không phải việc hệ thống
+này tự làm được) — nếu chưa bật, các cột mới hiện "—"/503 cho tới khi
+BRGMART xác nhận đã bật.
+
+**Test**: `test-sales-quantity-api-client.js` (12 kịch bản — phân
+trang, 429/401/403/500, tham số `eventDate[from]/[to]`, dựng server
+HTTP thật cục bộ), `test-sales-quantity-sync-job.js` (6 kịch bản —
+thiếu cấu hình, đồng bộ + cộng dồn đúng, chu kỳ 20 phút, lỗi xác
+thực giữ nguyên cache cũ), `test-sales-quantity-routes.js` (14 kịch
+bản — chạy THẬT router express, xác nhận phạm vi siêu thị không bị lộ
+chéo, gọi LIVE sang 1 server HTTP mô phỏng đối tác cho route khoảng
+ngày), `test-shelf-sales-quantity-ui.js` (6 kịch bản Playwright THẬT —
+xác nhận đúng phân bổ FEFO qua 2 lô, Ngưỡng Tồn không đổi màu Trạng
+Thái, Báo Cáo đổi đúng khoảng ngày rồi trả về đúng "hôm nay"). Hồi quy
+toàn bộ 17 file test cũ có đụng tới 4 bảng này (đã dịch lại index cột
+do chèn thêm 2 cột mới ở giữa) + rà soát riêng CSP (`data-op`, không
+inline `onclick`/`style`).
+
+**Thao tác deploy**: cần chạy lại `server/sql/schema.sql` (thêm bảng
+mới `dbo.SalesQuantityTodaySnapshots`, script tự bọc `IF OBJECT_ID(...)
+IS NULL` — an toàn) + copy code + `pm2 restart`. KHÔNG cần biến môi
+trường mới (tái dùng `BRGMART_INVENTORY_API_KEY`/`BRGMART_INVENTORY_
+API_BASE_URL` đã có), KHÔNG cần `npm install` lại.

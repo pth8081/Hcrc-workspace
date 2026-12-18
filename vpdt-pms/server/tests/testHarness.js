@@ -2006,6 +2006,32 @@ function createDispatcher(state) {
         if (!state.__mockSystemInventoryByDept) return { status: 503, body: { error: 'Hệ thống chưa cấu hình kết nối API Tồn Kho đối tác' } };
         return { status: 200, body: { byDept: state.__mockSystemInventoryByDept } };
       }
+      // GET /api/shelf-stock/sales-quantity (12/2026, "Số Lượng Bán" HÔM NAY đúng siêu thị mình — Ghi
+      // Nhận/Hạn Sử Dụng/Ngưỡng Tồn) — mirror ĐƠN GIẢN HOÁ CÙNG TINH THẦN /system-inventory ở trên: test
+      // tự seed state.__mockSalesQuantityByMaHang = {maHang: soLuongBan}.
+      if (pathName === '/api/shelf-stock/sales-quantity' && method === 'GET') {
+        if (!state.__mockSalesQuantityByMaHang) return { status: 503, body: { error: 'Hệ thống chưa cấu hình kết nối API đối tác' } };
+        return { status: 200, body: { byMaHang: state.__mockSalesQuantityByMaHang, ngay: state.__mockSalesQuantityNgay || new Date().toISOString().slice(0, 10), fetchedAt: new Date().toISOString() } };
+      }
+      // GET /api/shelf-stock/sales-quantity/report-all (12/2026, "📑 Báo Cáo" xem NHIỀU siêu thị) — test
+      // tự seed state.__mockSalesQuantityByDept = { [dept]: {maHang: soLuongBan} }.
+      if (pathName === '/api/shelf-stock/sales-quantity/report-all' && method === 'GET') {
+        if (!state.__mockSalesQuantityByDept) return { status: 503, body: { error: 'Hệ thống chưa cấu hình kết nối API đối tác' } };
+        return { status: 200, body: { byDept: state.__mockSalesQuantityByDept } };
+      }
+      // GET /api/shelf-stock/sales-quantity/report-range (12/2026, "📑 Báo Cáo" khoảng ngày tuỳ chọn) —
+      // test tự seed state.__mockSalesQuantityRangeByDept = { [dept]: {maHang: soLuongBan} } +
+      // state.__mockSalesQuantityRangeDayCount (mặc định tính từ dateFrom/dateTo gửi lên).
+      if (pathName === '/api/shelf-stock/sales-quantity/report-range' && method === 'GET') {
+        if (!state.__mockSalesQuantityRangeByDept) return { status: 503, body: { error: 'Hệ thống chưa cấu hình kết nối API đối tác' } };
+        const u = new URL(url, 'http://x');
+        const dateFrom = u.searchParams.get('dateFrom') || '';
+        const dateTo = u.searchParams.get('dateTo') || '';
+        if (!dateFrom || !dateTo) return { status: 400, body: { error: 'Thiếu dateFrom/dateTo' } };
+        const dayCount = state.__mockSalesQuantityRangeDayCount
+          || Math.round((new Date(`${dateTo}T00:00:00Z`) - new Date(`${dateFrom}T00:00:00Z`)) / 86400000) + 1;
+        return { status: 200, body: { byDept: state.__mockSalesQuantityRangeByDept, dayCount, dateFrom, dateTo } };
+      }
       // GET /api/stocktake/system-inventory (11/2026, tab "📦 Tồn Kho" bên Kiểm Kê) — test tự seed
       // state.__mockKkInventoryByDept = { [dept]: { rows: [{maHang,tenHang,soLuongTon}], fetchedAt,
       // capNhatLuc } } với dữ liệu ĐẦY ĐỦ mọi siêu thị; mock này TỰ áp dụng ĐÚNG cửa quyền

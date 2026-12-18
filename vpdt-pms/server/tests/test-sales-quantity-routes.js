@@ -1,0 +1,282 @@
+// tests/test-sales-quantity-routes.js — 3 route mới "Số Lượng Bán" (GET /api/shelf-stock/sales-quantity,
+// /sales-quantity/report-all, /sales-quantity/report-range) trong routes/shelfStock.js. CÙNG khuôn
+// tests/test-store-external-codes-admin-gate.js: chạy THẬT router express (routes/shelfStock.js) trong
+// tiến trình Node, chỉ giả lập lib/auth + lib/appData + lib/salesQuantitySnapshotStore qua require.cache
+// — KHÔNG mock lib/salesQuantityApiClient.js (để /report-range thật sự gọi sang 1 server HTTP cục bộ mô
+// phỏng đối tác, kiểm chứng đúng luồng end-to-end: xác thực -> phạm vi siêu thị -> gọi đối tác -> cộng
+// dồn theo dept -> trả về).
+'use strict';
+const http = require('http');
+const path = require('path');
+
+let PORT = 0;
+let PARTNER_PORT = 0;
+
+function stubModule(relPath, exportsObj) {
+  const full = require.resolve(path.join(__dirname, '..', relPath));
+  require.cache[full] = {
+    id: full, filename: full, path: path.dirname(full),
+    loaded: true, exports: exportsObj, children: [], paths: []
+  };
+  return exportsObj;
+}
+
+const STORE_A = { username: 'nva', name: 'NV Siêu Thị A', dept: 'Siêu Thị A', perms: { shelfRecordCreate: true }, active: true };
+const STORE_B = { username: 'nvb', name: 'NV Siêu Thị B', dept: 'Siêu Thị B', perms: { shelfRecordCreate: true }, active: true };
+const ADMIN = { username: 'admin', name: 'Quản Trị', dept: 'Ban Giám Đốc', perms: { admin: true }, active: true };
+const USERS = [STORE_A, STORE_B, ADMIN];
+
+const STORES = ['Siêu Thị A', 'Siêu Thị B'];
+const ORIGINAL_STORE_EXTERNAL_CODES = { 'Siêu Thị A': '004', 'Siêu Thị B': '001' };
+const APP_DATA = {
+  stores: STORES,
+  storeExternalCodes: { ...ORIGINAL_STORE_EXTERNAL_CODES },
+  inventoryApiConfig: null, // ép rơi về nguồn .env (giống requireFreshInventorySync trong test khác)
+  // Khoá CHU KỲ 20 phút "vừa chạy xong" NGAY TỪ ĐẦU — 2 route /sales-quantity, /sales-quantity/report-
+  // all đều tự kích hoạt đồng bộ NỀN (fire-and-forget, KHÔNG await) mỗi lần gọi; nếu để nó thật sự chạy
+  // sẽ ghi đè race SNAPSHOT đang test (replaceSalesQuantitySnapshot() luôn REPLACE TOÀN BỘ) tại 1 thời
+  // điểm không chắc chắn giữa các test case — khoá sẵn chu kỳ để fire-and-forget luôn bị `shouldSyncNow`
+  // chặn (skipped) trong suốt file test NÀY, vì hành vi ĐÚNG của bản thân job nền đã có
+  // tests/test-sales-quantity-sync-job.js kiểm riêng, file này chỉ cần kiểm ĐÚNG route dựa trên snapshot
+  // CÓ SẴN.
+  salesQuantitySyncState: { lastSyncAt: new Date().toISOString() }
+};
+
+const SNAPSHOT = { byMaDiem: {} };
+
+function resetSnapshot() {
+  SNAPSHOT.byMaDiem = {
+    '004': { byMaHang: { SKU1: 10 }, ngay: '2026-12-18', fetchedAt: '2026-12-18T08:00:00.000Z' },
+    '001': { byMaHang: { SKU2: 20 }, ngay: '2026-12-18', fetchedAt: '2026-12-18T08:00:00.000Z' }
+  };
+}
+
+let CURRENT_USERNAME = STORE_A.username;
+
+stubModule('lib/auth', {
+  requireAuth: (req, res, next) => {
+    const fresh = USERS.find(u => u.username === CURRENT_USERNAME);
+    if (!fresh) return res.status(401).json({ error: 'Chưa đăng nhập' });
+    req.user = { username: fresh.username, name: fresh.name };
+    req.freshUser = fresh;
+    req.allUsers = USERS;
+    next();
+  },
+  blockIfMustChangePassword: (req, res, next) => next()
+});
+
+stubModule('lib/appData', {
+  getAppDataValue: async (key) => (key in APP_DATA ? APP_DATA[key] : null),
+  getAppDataValueCached: async (key) => (key in APP_DATA ? APP_DATA[key] : null),
+  setAppDataValue: async (key, value) => { APP_DATA[key] = value; },
+  withLockedAppDataValue: async (key, fn) => {
+    const current = key in APP_DATA ? APP_DATA[key] : null;
+    const next = await fn(current);
+    APP_DATA[key] = next;
+    return next;
+  }
+});
+
+stubModule('lib/salesQuantitySnapshotStore', {
+  getSalesQuantityForMaDiem: async (maDiem) => SNAPSHOT.byMaDiem[maDiem] || null,
+  getSalesQuantityMapForMaDiems: async (maDiems) => {
+    const out = {};
+    for (const c of maDiems) { if (SNAPSHOT.byMaDiem[c]) out[c] = SNAPSHOT.byMaDiem[c]; }
+    return out;
+  },
+  replaceSalesQuantitySnapshot: async (byMaDiem, fetchedAt) => { SNAPSHOT.byMaDiem = byMaDiem; },
+  getSalesQuantitySnapshotStats: async () => ({ storeCount: Object.keys(SNAPSHOT.byMaDiem).length, lastFetchedAt: null })
+});
+
+const express = require('express');
+const { createRunner, assertEqual, assertIncludes } = require('./testHarness');
+const shelfStockRoutes = require('../routes/shelfStock');
+
+function startApp() {
+  const app = express();
+  app.use(express.json());
+  app.use('/api/shelf-stock', shelfStockRoutes);
+  return new Promise((resolve, reject) => {
+    const server = http.createServer(app);
+    server.on('error', reject);
+    server.listen(0, '127.0.0.1', () => { PORT = server.address().port; resolve(server); });
+  });
+}
+
+// Server mô phỏng đối tác BRGMART — handler THAY ĐỔI ĐƯỢC theo từng test qua `partnerHandler` (đồng bộ
+// nền fire-and-forget ở 2 route /sales-quantity, /sales-quantity/report-all CŨNG gọi sang server này —
+// mặc định trả rows rỗng để không làm nhiễu SNAPSHOT test đang kiểm).
+let partnerHandler = (req, res) => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ rows: [] })); };
+function startPartnerServer() {
+  return new Promise((resolve, reject) => {
+    const server = http.createServer((req, res) => partnerHandler(req, res));
+    server.on('error', reject);
+    server.listen(0, '127.0.0.1', () => { PARTNER_PORT = server.address().port; resolve(server); });
+  });
+}
+
+async function api(method, urlPath, asUser) {
+  if (asUser) CURRENT_USERNAME = asUser.username;
+  const res = await fetch(`http://127.0.0.1:${PORT}${urlPath}`, { method });
+  let payload = null;
+  try { payload = await res.json(); } catch (e) { payload = null; }
+  return { status: res.status, body: payload };
+}
+
+async function main() {
+  process.env.BRGMART_INVENTORY_API_KEY = 'test-key';
+  const partnerServer = await startPartnerServer();
+  process.env.BRGMART_INVENTORY_API_BASE_URL = `http://127.0.0.1:${PARTNER_PORT}`;
+  const server = await startApp();
+  const run = createRunner();
+
+  try {
+    await run.run('GET /sales-quantity — siêu thị A xem đúng SKU1 của Mã Điểm 004 của chính mình', async () => {
+      resetSnapshot();
+      const res = await api('GET', '/api/shelf-stock/sales-quantity', STORE_A);
+      assertEqual(res.status, 200);
+      assertEqual(res.body.byMaHang.SKU1, 10);
+      assertEqual(res.body.maDiem, '004');
+    });
+
+    await run.run('GET /sales-quantity — siêu thị B xem đúng SKU2 của Mã Điểm 001, KHÔNG thấy SKU1 của A', async () => {
+      resetSnapshot();
+      const res = await api('GET', '/api/shelf-stock/sales-quantity', STORE_B);
+      assertEqual(res.status, 200);
+      assertEqual(res.body.byMaHang.SKU2, 20);
+      assertEqual(res.body.byMaHang.SKU1, undefined, 'siêu thị B KHÔNG được thấy dữ liệu của siêu thị A');
+    });
+
+    await run.run('GET /sales-quantity — siêu thị chưa cấu hình Mã Điểm -> 404 rõ ràng', async () => {
+      resetSnapshot();
+      delete APP_DATA.storeExternalCodes['Siêu Thị B'];
+      try {
+        const res = await api('GET', '/api/shelf-stock/sales-quantity', STORE_B);
+        assertEqual(res.status, 404);
+        assertIncludes(res.body.error, 'chưa cấu hình Mã Điểm');
+      } finally { APP_DATA.storeExternalCodes = { ...ORIGINAL_STORE_EXTERNAL_CODES }; }
+    });
+
+    await run.run('GET /sales-quantity — chưa có Số Lượng Bán trong snapshot (job chưa chạy lần nào) -> 404 rõ ràng, KHÔNG 500', async () => {
+      SNAPSHOT.byMaDiem = {}; // trống hoàn toàn
+      const res = await api('GET', '/api/shelf-stock/sales-quantity', STORE_A);
+      assertEqual(res.status, 404);
+      assertIncludes(res.body.error, 'Chưa có dữ liệu');
+    });
+
+    await run.run('GET /sales-quantity — thiếu cấu hình API đối tác -> 503, KHÔNG lộ lỗi 500', async () => {
+      resetSnapshot();
+      const savedKey = process.env.BRGMART_INVENTORY_API_KEY;
+      delete process.env.BRGMART_INVENTORY_API_KEY;
+      try {
+        const res = await api('GET', '/api/shelf-stock/sales-quantity', STORE_A);
+        assertEqual(res.status, 503);
+      } finally { process.env.BRGMART_INVENTORY_API_KEY = savedKey; }
+    });
+
+    await run.run('GET /sales-quantity/report-all — admin (xem tất cả) thấy ĐỦ CẢ 2 siêu thị, đúng (dept -> {maHang: qty})', async () => {
+      resetSnapshot();
+      const res = await api('GET', '/api/shelf-stock/sales-quantity/report-all', ADMIN);
+      assertEqual(res.status, 200);
+      assertEqual(res.body.byDept['Siêu Thị A'].SKU1, 10);
+      assertEqual(res.body.byDept['Siêu Thị B'].SKU2, 20);
+    });
+
+    await run.run('GET /sales-quantity/report-all — nhân viên 1 siêu thị (không admin/shelfReportView) CHỈ thấy đúng dept của mình', async () => {
+      resetSnapshot();
+      const res = await api('GET', '/api/shelf-stock/sales-quantity/report-all', STORE_A);
+      assertEqual(res.status, 200);
+      assertEqual(Object.keys(res.body.byDept).length, 1, 'chỉ được thấy ĐÚNG 1 siêu thị của chính mình');
+      assertEqual(res.body.byDept['Siêu Thị A'].SKU1, 10);
+      assertEqual(res.body.byDept['Siêu Thị B'], undefined, 'KHÔNG được thấy siêu thị khác');
+    });
+
+    await run.run('GET /sales-quantity/report-range — thiếu dateFrom/dateTo -> 400 rõ ràng', async () => {
+      const res = await api('GET', '/api/shelf-stock/sales-quantity/report-range', ADMIN);
+      assertEqual(res.status, 400);
+      assertIncludes(res.body.error, 'dateFrom');
+    });
+
+    await run.run('GET /sales-quantity/report-range — sai định dạng ngày -> 400', async () => {
+      const res = await api('GET', '/api/shelf-stock/sales-quantity/report-range?dateFrom=18-12-2026&dateTo=2026-12-18', ADMIN);
+      assertEqual(res.status, 400);
+    });
+
+    await run.run('GET /sales-quantity/report-range — dateTo trước dateFrom -> 400', async () => {
+      const res = await api('GET', '/api/shelf-stock/sales-quantity/report-range?dateFrom=2026-12-18&dateTo=2026-12-01', ADMIN);
+      assertEqual(res.status, 400);
+      assertIncludes(res.body.error, 'sau hoặc bằng');
+    });
+
+    await run.run('GET /sales-quantity/report-range — khoảng ngày vượt quá 366 ngày -> 400', async () => {
+      const res = await api('GET', '/api/shelf-stock/sales-quantity/report-range?dateFrom=2025-01-01&dateTo=2026-12-18', ADMIN);
+      assertEqual(res.status, 400);
+      assertIncludes(res.body.error, 'tối đa');
+    });
+
+    await run.run('GET /sales-quantity/report-range — gọi THẬT sang đối tác (live), cộng dồn đúng theo dept+maHang, admin thấy đủ 2 siêu thị', async () => {
+      const prevHandler = partnerHandler;
+      partnerHandler = (req, res) => {
+        const url = new URL(req.url, 'http://localhost');
+        assertEqual(url.pathname, '/api/v1/reports/san-luong-ban-sku/run');
+        assertEqual(url.searchParams.get('eventDate[from]'), '2026-12-01');
+        assertEqual(url.searchParams.get('eventDate[to]'), '2026-12-17');
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({
+          rows: [
+            { maHang: 'SKU1', maDiem: '004', ngay: '2026-12-01', soLuongBan: 3 },
+            { maHang: 'SKU1', maDiem: '004', ngay: '2026-12-02', soLuongBan: 4 }, // cùng maHang/dept khác ngày -> phải cộng dồn thành 7
+            { maHang: 'SKU2', maDiem: '001', ngay: '2026-12-01', soLuongBan: 9 },
+            { maHang: 'SKU_NGOAI_PHAM_VI', maDiem: '999-khong-co-trong-he-thong', ngay: '2026-12-01', soLuongBan: 100 } // Mã Điểm không map được dept -> phải BỊ LOẠI, không lộ ra byDept
+          ]
+        }));
+      };
+      try {
+        const res = await api('GET', '/api/shelf-stock/sales-quantity/report-range?dateFrom=2026-12-01&dateTo=2026-12-17', ADMIN);
+        assertEqual(res.status, 200);
+        assertEqual(res.body.dayCount, 17);
+        assertEqual(res.body.byDept['Siêu Thị A'].SKU1, 7, 'phải cộng dồn 3+4=7 cho SKU1 trùng dept qua nhiều ngày');
+        assertEqual(res.body.byDept['Siêu Thị B'].SKU2, 9);
+        assertEqual(Object.values(res.body.byDept).some(d => d.SKU_NGOAI_PHAM_VI), false, 'Mã Điểm lạ (không thuộc siêu thị nào đã cấu hình) không được lọt vào kết quả');
+      } finally { partnerHandler = prevHandler; }
+    });
+
+    await run.run('GET /sales-quantity/report-range — nhân viên 1 siêu thị gọi -> KHÔNG được thấy dữ liệu dept khác (dù đối tác trả cả 2)', async () => {
+      const prevHandler = partnerHandler;
+      partnerHandler = (req, res) => {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({
+          rows: [
+            { maHang: 'SKU1', maDiem: '004', ngay: '2026-12-01', soLuongBan: 5 },
+            { maHang: 'SKU2', maDiem: '001', ngay: '2026-12-01', soLuongBan: 8 }
+          ]
+        }));
+      };
+      try {
+        const res = await api('GET', '/api/shelf-stock/sales-quantity/report-range?dateFrom=2026-12-01&dateTo=2026-12-17', STORE_A);
+        assertEqual(res.status, 200);
+        assertEqual(res.body.byDept['Siêu Thị A'].SKU1, 5);
+        assertEqual(res.body.byDept['Siêu Thị B'], undefined, 'nhân viên siêu thị A tuyệt đối KHÔNG được thấy dữ liệu siêu thị B dù đối tác trả về cả 2');
+      } finally { partnerHandler = prevHandler; }
+    });
+
+    await run.run('GET /sales-quantity/report-range — đối tác trả 403 (báo cáo chưa được bật, mục 9 tài liệu) -> 502 rõ ràng, KHÔNG 500', async () => {
+      const prevHandler = partnerHandler;
+      partnerHandler = (req, res) => { res.writeHead(403, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'not enabled' })); };
+      try {
+        const res = await api('GET', '/api/shelf-stock/sales-quantity/report-range?dateFrom=2026-12-01&dateTo=2026-12-17', ADMIN);
+        assertEqual(res.status, 502);
+        assertIncludes(res.body.error, 'Không gọi được API');
+      } finally { partnerHandler = prevHandler; }
+    });
+  } finally {
+    server.close();
+    partnerServer.close();
+    delete process.env.BRGMART_INVENTORY_API_KEY;
+    delete process.env.BRGMART_INVENTORY_API_BASE_URL;
+  }
+
+  run.summary();
+}
+
+main().catch((err) => { console.error('Lỗi không mong đợi:', err); process.exit(1); });
