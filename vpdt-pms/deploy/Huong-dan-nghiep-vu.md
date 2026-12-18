@@ -14102,3 +14102,66 @@ bộ audit liên quan) không phát sinh lỗi mới.
 **Thao tác deploy**: chỉ cần copy code + `pm2 restart`, không đổi
 `schema.sql`/`.env`/`dependencies` (dùng lại nguyên vẹn field
 `linkedClassId` đã có sẵn từ 10/2026, không thêm field/bảng mới).
+
+## Ký điện tử cơ bản cho MỌI Phiếu Phê Duyệt (12/2026, v32.39)
+
+Theo yêu cầu người dùng ("làm cho tất cả các module có phê duyệt...
+không cần phải mã pin, không cần phải vân tay nếu mà người ta không
+chọn"): mỗi lượt **Duyệt** (không áp dụng cho Từ chối) ở BẤT KỲ module
+nào đi qua cơ chế phê duyệt theo bước dùng chung của hệ thống
+(`applyWorkflowAction()`, `lib/workflowEngine.js`) giờ tự động gắn
+thêm **1 mã xác thực nội dung** (SHA-256) vào đúng lượt ký đó — tính
+trên toàn bộ nội dung hồ sơ (trừ phần lịch sử duyệt) + bước + người
+duyệt + thời gian, ngay tại thời điểm bấm Duyệt.
+
+**Áp dụng ĐỒNG LOẠT cho 11 module** (vì dùng chung 1 engine duyệt,
+không phải sửa riêng từng module): Tài Liệu, Văn Bản Trình, Đăng Ký
+Xe, Mua Sắm/Sửa Chữa Văn Phòng, VPP — Văn Phòng Phẩm, Hợp Đồng & Giấy
+Phép (cả quy trình Phê Duyệt gốc lẫn Tài liệu ký), Giá IT (Bán Lẻ/Bán
+Buôn), Ngân Sách (dữ liệu lịch sử), Vận Hành — Đơn Đặt Hàng, Đề Nghị
+Thanh Toán. Trong đó **7 module đã có sẵn màn "🖨️ Xem/Tải Phiếu Phê
+Duyệt"** sẽ thấy ngay huy hiệu mới: Hợp Đồng & Giấy Phép, Đăng Ký Xe,
+Văn Bản Trình, VPP, Mua Sắm/Sửa Chữa Văn Phòng, Vận Hành (Đơn Đặt
+Hàng), Giá IT — 4 module còn lại (Tài Liệu, Ngân Sách, Đề Nghị Thanh
+Toán, Tài liệu ký Hợp Đồng) được ghi mã xác thực đầy đủ nhưng CHƯA có
+màn in phiếu riêng để hiển thị (vẫn tra cứu được qua dữ liệu lịch sử
+nếu cần), do các module này chưa từng có tính năng in "Phiếu Phê
+Duyệt" từ trước.
+
+**Hiển thị**: mỗi chữ ký có mã xác thực hiện 1 huy hiệu ngắn gọn "🔒
+Nội dung đã khoá" — KHÔNG hiện thẳng chuỗi mã (tránh gây rối cho người
+dùng thường). Bấm "▸ Xem mã xác thực" (dùng `<details>/<summary>`
+HTML gốc, không cần JavaScript) mới mở ra xem mã rút gọn — hoạt động
+đồng nhất ở CẢ màn xem trực tiếp trong app LẪN file `.html` tải về độc
+lập (vốn không nạp `app.js`).
+
+**KHÔNG có bước xác thực lại nào mới** (không mã PIN, không vân tay,
+không OTP) — người duyệt chỉ cần bấm "Duyệt" đúng 1 cú click như trước
+giờ, danh tính lấy từ phiên đăng nhập hiện tại, đúng yêu cầu của người
+dùng. Đây là **bằng chứng lưu trữ một lần** (ghi lúc duyệt, không đổi
+sau đó) — KHÔNG phải cơ chế tự động so sánh/cảnh báo "nội dung đã bị
+sửa", vì một số module cho phép sửa hợp lệ một số trường SAU khi đã
+duyệt (VD đổi tài xế/xe ở Đăng Ký Xe) — việc tra soát khi có tranh
+chấp vẫn làm thủ công (so khớp lại nội dung đã lưu tại thời điểm đó),
+không có cảnh báo tự động để tránh báo sai cho các trường hợp sửa hợp
+lệ.
+
+**Test**: `test-approval-esignature-hash.js` (83 kịch bản — gọi thẳng
+`applyWorkflowAction()` cho CẢ 11 module trong `MODULE_CONFIGS`, xác
+nhận mỗi lượt Duyệt đều có mã xác thực đúng khuôn SHA-256, Từ chối
+KHÔNG gắn mã, nội dung/người duyệt khác nhau → mã khác nhau, và xác
+nhận KHÔNG có field nào bị bắt buộc thêm mới). Hồi quy toàn bộ 114 bộ
+test liên quan tới các module trên + `workflowEngine`/duyệt — chỉ 2
+lỗi, cả 2 đều xác nhận có từ TRƯỚC (không liên quan thay đổi này, 1
+lỗi xác nhận lại qua `git stash`, 1 lỗi do thiếu file mẫu tải lên từ
+phiên làm việc trước). Chụp ảnh thật qua Playwright (dựng từ chính
+`lib/workflowEngine.js`/`public/js/core.js` thật, không phải mock) xác
+nhận huy hiệu hiện đúng trên Phiếu Phê Duyệt Hợp Đồng và Đăng Ký Xe sau
+khi duyệt.
+
+**Thao tác deploy**: chỉ cần copy code + `pm2 restart`, không đổi
+`schema.sql`/`.env`/`dependencies` — mã xác thực lưu thêm vào field
+mới (`hash`) ngay trong từng bản ghi lịch sử duyệt JSON đã có sẵn,
+không cần bảng/cột SQL mới. Hồ sơ duyệt TRƯỚC khi deploy bản này không
+có mã xác thực (hiển thị như cũ, không có gì thay đổi) — chỉ áp dụng
+cho lượt Duyệt TỪ LÚC deploy trở đi.
