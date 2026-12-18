@@ -80,7 +80,7 @@ async function main() {
       assertEqual(updated.quantity, 15, `"✏️ Sửa" phải lưu đúng số lượng mới, thực tế: ${updated.quantity}`);
       assertEqual(updated.lastEditedByName, USER.name, `"✏️ Sửa" phải ghi đúng tên người vừa thao tác vào lastEditedByName, thực tế: ${updated.lastEditedByName}`);
       assert(!!updated.lastEditedAt, 'lastEditedAt phải được set sau khi Sửa');
-      const cellText = await page.evaluate((id) => document.querySelector(`[data-op="enterShelfRecordEditMode"][data-arg0="${id}"]`).closest('tr').children[10].textContent, record.id);
+      const cellText = await page.evaluate((id) => document.querySelector(`[data-op="enterShelfRecordEditMode"][data-arg0="${id}"]`).closest('tr').children[11].textContent, record.id);
       assert(cellText.includes(USER.name), `Cột "Người Cập Nhật Gần Nhất" trên bảng phải hiện đúng tên, thực tế: "${cellText}"`);
     });
 

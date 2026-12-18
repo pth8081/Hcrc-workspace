@@ -950,6 +950,31 @@
             <button type="button" data-op="confirmAndResetForm" data-arg0="srForm" data-arg1="resetShelfRecordForm" class="px-3 py-1.5 bg-gray-200 text-gray-700 rounded text-xs font-bold hover:bg-gray-300">↺ Làm Mới</button>
           </div>
         </form>
+        <!-- "Tổng Bán theo khoảng ngày" (12/2026, theo yêu cầu người dùng — cạnh "Số Lượng Bán (hôm
+             nay)" cần thêm "Tổng Bán" tuỳ chọn khoảng ngày, mặc định = hôm nay nếu chưa chọn) — CÙNG
+             khuôn panel ở "📑 Báo Cáo" (shelfSalesQtyRangePanel), tách riêng cho đúng phạm vi 1 siêu thị
+             của tab này (fetchShelfSalesQuantityForOwnDeptRange(), module-vanhanh.js). -->
+        <div class="flex items-center justify-between">
+          <button type="button" data-op="toggleShelfRecordTotalSalesPanel" id="btnToggleShelfRecordTotalSales" class="text-xs font-bold text-cyan-700 hover:underline">🔍 Xem Tổng Bán Theo Khoảng Ngày</button>
+        </div>
+        <div id="shelfRecordTotalSalesPanel" class="hidden bg-cyan-50 border border-cyan-200 rounded p-3 text-xs space-y-2">
+          <div class="flex flex-wrap items-end gap-2">
+            <div>
+              <label class="block text-gray-500 mb-0.5">Từ Ngày</label>
+              <input type="date" id="srRecordTotalSalesDateFrom" class="border p-1 rounded">
+            </div>
+            <div>
+              <label class="block text-gray-500 mb-0.5">Đến Ngày</label>
+              <input type="date" id="srRecordTotalSalesDateTo" class="border p-1 rounded">
+            </div>
+            <button type="button" data-op="setShelfRecordTotalSalesPreset" data-arg0="7" class="bg-white border px-2 py-1 rounded hover:bg-gray-50">7 ngày qua</button>
+            <button type="button" data-op="setShelfRecordTotalSalesPreset" data-arg0="30" class="bg-white border px-2 py-1 rounded hover:bg-gray-50">30 ngày qua</button>
+            <button type="button" data-op="setShelfRecordTotalSalesPresetThisMonth" class="bg-white border px-2 py-1 rounded hover:bg-gray-50">Tháng này</button>
+            <button type="button" data-op="loadShelfRecordTotalSalesRange" class="bg-cyan-700 text-white px-3 py-1 rounded font-bold hover:bg-cyan-800">🔍 Xem Tổng Bán</button>
+            <button type="button" data-op="clearShelfRecordTotalSalesRange" class="text-gray-500 hover:underline">✖ Về Lại Hôm Nay</button>
+          </div>
+          <p id="shelfRecordTotalSalesStatus" class="text-gray-500"></p>
+        </div>
         <!-- Bộ lọc "20 ghi nhận gần nhất" (11/2026, theo yêu cầu người dùng kèm ảnh chụp) — mặc định THU
              GỌN, bấm nút để mở ra. Có lọc đang áp dụng thì bỏ giới hạn 20 dòng gần nhất (xem
              shelfRecordRecentFilteredItems(), module-vanhanh.js). -->
@@ -1005,6 +1030,7 @@
                 <th class="border p-2">Mã Hàng</th>
                 <th class="border p-2">Số Lượng</th>
                 <th class="border p-2">Số Lượng Bán<br><span class="font-normal text-[10px] text-gray-400">(hôm nay)</span></th>
+                <th class="border p-2" id="shelfRecordTotalSalesColHeader">Tổng Bán<br><span class="font-normal text-[10px] text-gray-400">(hôm nay)</span></th>
                 <th class="border p-2">Số Lượng Còn Lại<br><span class="font-normal text-[10px] text-gray-400">(ước tính)</span></th>
                 <th class="border p-2">Hạn Sử Dụng</th>
                 <th class="border p-2">Thời Gian Ghi Nhận</th>
@@ -1135,6 +1161,28 @@
              (Thời Gian Ghi Nhận + Hạn Sử Dụng, theo yêu cầu người dùng "trước khi xuất ra Excel tôi muốn
              có bộ lọc... lọc theo ngày tháng năm") ÁP DỤNG CHO CẢ bảng hiện trên màn hình LẪN "📥 Xuất
              Excel" ngay dưới (exportShelfExpiryExcel() dùng chung shelfExpiryComputedItems()). -->
+        <!-- "Tổng Bán theo khoảng ngày" (12/2026) — cùng khuôn panel ở "📷 Ghi Nhận". -->
+        <div class="flex items-center justify-between">
+          <button type="button" data-op="toggleShelfExpiryTotalSalesPanel" id="btnToggleShelfExpiryTotalSales" class="text-xs font-bold text-cyan-700 hover:underline">🔍 Xem Tổng Bán Theo Khoảng Ngày</button>
+        </div>
+        <div id="shelfExpiryTotalSalesPanel" class="hidden bg-cyan-50 border border-cyan-200 rounded p-3 text-xs space-y-2">
+          <div class="flex flex-wrap items-end gap-2">
+            <div>
+              <label class="block text-gray-500 mb-0.5">Từ Ngày</label>
+              <input type="date" id="sefExpiryTotalSalesDateFrom" class="border p-1 rounded">
+            </div>
+            <div>
+              <label class="block text-gray-500 mb-0.5">Đến Ngày</label>
+              <input type="date" id="sefExpiryTotalSalesDateTo" class="border p-1 rounded">
+            </div>
+            <button type="button" data-op="setShelfExpiryTotalSalesPreset" data-arg0="7" class="bg-white border px-2 py-1 rounded hover:bg-gray-50">7 ngày qua</button>
+            <button type="button" data-op="setShelfExpiryTotalSalesPreset" data-arg0="30" class="bg-white border px-2 py-1 rounded hover:bg-gray-50">30 ngày qua</button>
+            <button type="button" data-op="setShelfExpiryTotalSalesPresetThisMonth" class="bg-white border px-2 py-1 rounded hover:bg-gray-50">Tháng này</button>
+            <button type="button" data-op="loadShelfExpiryTotalSalesRange" class="bg-cyan-700 text-white px-3 py-1 rounded font-bold hover:bg-cyan-800">🔍 Xem Tổng Bán</button>
+            <button type="button" data-op="clearShelfExpiryTotalSalesRange" class="text-gray-500 hover:underline">✖ Về Lại Hôm Nay</button>
+          </div>
+          <p id="shelfExpiryTotalSalesStatus" class="text-gray-500"></p>
+        </div>
         <div class="flex items-center justify-between gap-2">
           <button type="button" data-op="exportShelfExpiryExcel" class="bg-white border px-4 py-1.5 rounded text-xs font-bold hover:bg-gray-50">📥 Xuất Excel</button>
           <button type="button" data-op="toggleShelfExpiryFilterPanel" id="btnToggleShelfExpiryFilter" class="text-xs font-bold text-cyan-700 hover:underline">🔍 Hiện Bộ Lọc</button>
@@ -1212,6 +1260,7 @@
                 <th class="border p-2">Mã Hàng</th>
                 <th class="border p-2">Số Lượng</th>
                 <th class="border p-2">Số Lượng Bán<br><span class="font-normal text-[10px] text-gray-400">(hôm nay)</span></th>
+                <th class="border p-2" id="shelfExpiryTotalSalesColHeader">Tổng Bán<br><span class="font-normal text-[10px] text-gray-400">(hôm nay)</span></th>
                 <th class="border p-2">Số Lượng Còn Lại<br><span class="font-normal text-[10px] text-gray-400">(ước tính)</span></th>
                 <th class="border p-2">Hạn Sử Dụng</th>
                 <th class="border p-2">Trạng Thái Hạn</th>
@@ -1351,6 +1400,28 @@
              client) — đối chiếu lại đúng giá trị này với cột "Mã Điểm" ở Hệ Thống → Quản Trị → Quản Lý
              Danh Mục → Danh Mục Siêu Thị nếu nghi ngờ cấu hình sai. Xem setShelfReconHeader()/module-vanhanh.js. -->
         <div id="shelfReconHeader" class="bg-cyan-50 border border-cyan-200 rounded px-3 py-2 text-xs font-bold text-cyan-800"></div>
+        <!-- "Tổng Bán theo khoảng ngày" (12/2026) — cùng khuôn panel ở "📷 Ghi Nhận"/"⏰ Hạn Sử Dụng". -->
+        <div class="flex items-center justify-between">
+          <button type="button" data-op="toggleShelfReconTotalSalesPanel" id="btnToggleShelfReconTotalSales" class="text-xs font-bold text-cyan-700 hover:underline">🔍 Xem Tổng Bán Theo Khoảng Ngày</button>
+        </div>
+        <div id="shelfReconTotalSalesPanel" class="hidden bg-cyan-50 border border-cyan-200 rounded p-3 text-xs space-y-2">
+          <div class="flex flex-wrap items-end gap-2">
+            <div>
+              <label class="block text-gray-500 mb-0.5">Từ Ngày</label>
+              <input type="date" id="sconTotalSalesDateFrom" class="border p-1 rounded">
+            </div>
+            <div>
+              <label class="block text-gray-500 mb-0.5">Đến Ngày</label>
+              <input type="date" id="sconTotalSalesDateTo" class="border p-1 rounded">
+            </div>
+            <button type="button" data-op="setShelfReconTotalSalesPreset" data-arg0="7" class="bg-white border px-2 py-1 rounded hover:bg-gray-50">7 ngày qua</button>
+            <button type="button" data-op="setShelfReconTotalSalesPreset" data-arg0="30" class="bg-white border px-2 py-1 rounded hover:bg-gray-50">30 ngày qua</button>
+            <button type="button" data-op="setShelfReconTotalSalesPresetThisMonth" class="bg-white border px-2 py-1 rounded hover:bg-gray-50">Tháng này</button>
+            <button type="button" data-op="loadShelfReconTotalSalesRange" class="bg-cyan-700 text-white px-3 py-1 rounded font-bold hover:bg-cyan-800">🔍 Xem Tổng Bán</button>
+            <button type="button" data-op="clearShelfReconTotalSalesRange" class="text-gray-500 hover:underline">✖ Về Lại Hôm Nay</button>
+          </div>
+          <p id="shelfReconTotalSalesStatus" class="text-gray-500"></p>
+        </div>
         <div class="flex items-center justify-between">
           <button type="button" data-op="toggleShelfReconFilterPanel" id="btnToggleShelfReconFilter" class="text-xs font-bold text-cyan-700 hover:underline">🔍 Hiện Bộ Lọc</button>
           <button type="button" data-op="exportShelfReconciliationExcel" class="bg-white border px-4 py-1.5 rounded text-xs font-bold hover:bg-gray-50">📥 Xuất Excel</button>
@@ -1392,6 +1463,8 @@
                      CHỈ để xem/tham khảo — KHÔNG tính vào cột "Kết Quả" (vẫn giữ nguyên so Hôm Nay vs
                      Tồn Kho Hệ Thống như trước, xem renderShelfReconciliationTable()/module-vanhanh.js). -->
                 <th class="border p-2">Trên Kệ Quá Khứ</th>
+                <th class="border p-2">Bán Hôm Nay</th>
+                <th class="border p-2" id="shelfReconTotalSalesColHeader">Tổng Bán<br><span class="font-normal text-[10px] text-gray-400">(hôm nay)</span></th>
                 <th class="border p-2">Kết Quả</th>
               </tr>
             </thead>
@@ -1506,7 +1579,8 @@
                 <th class="border p-2">Tên Hàng</th>
                 <th class="border p-2">Quầy Kệ</th>
                 <th class="border p-2">Số Lượng</th>
-                <th class="border p-2" id="shelfReportSalesQtyColHeader">Số Lượng Bán<br><span class="font-normal text-[10px] text-gray-400">(hôm nay)</span></th>
+                <th class="border p-2">Bán Hôm Nay</th>
+                <th class="border p-2" id="shelfReportTotalSalesColHeader">Tổng Bán<br><span class="font-normal text-[10px] text-gray-400">(hôm nay)</span></th>
                 <th class="border p-2">TB Bán/Ngày</th>
                 <th class="border p-2">Trạng Thái</th>
                 <th class="border p-2">Hạn Sử Dụng</th>

@@ -70,7 +70,7 @@ async function shot(page, selector, file) {
         tonKhoHeThong: tr.children[2].textContent.trim(),
         trenKeHomNay: tr.children[3].textContent.trim(),
         trenKeQuaKhu: tr.children[4].textContent.trim(),
-        ketQua: tr.children[5].textContent.trim()
+        ketQua: tr.children[7].textContent.trim()
       };
     }, maHang);
 

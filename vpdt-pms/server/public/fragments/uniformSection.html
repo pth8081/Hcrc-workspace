@@ -132,10 +132,22 @@
       </div>
 
       <div class="space-y-3">
-        <h3 class="font-bold text-gray-800 text-sm">📋 Lịch Sử Cấp Phát Cho Nhân Viên</h3>
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <h3 class="font-bold text-gray-800 text-sm">📋 Lịch Sử Cấp Phát Cho Nhân Viên</h3>
+          <!-- Ô lọc siêu thị (12/2026, theo yêu cầu Hành Chính — "uniformManage" được server cho xem
+               TOÀN BỘ lịch sử mọi siêu thị, trước đây màn này lại hard-code chỉ lọc đúng dept của chính
+               tài khoản đang đăng nhập) — CÙNG khuôn ô lọc "📦 Kho" ngay trong module này
+               (uniformStockStoreFilterWrap/renderUniformStockStoreFilterOptions()), chỉ hiện cho
+               canManageUniform(). Để trống = xem TẤT CẢ siêu thị gộp chung. -->
+          <div id="uniformIssuancesStoreFilterWrap" class="hidden">
+            <input id="uniformIssuancesStoreFilter" data-sdd-list="uniformIssuancesStoresFilterDatalist" autocomplete="off" data-op-input="renderUniformIssuancesTable" placeholder="Gõ tên siêu thị để tìm (để trống = tất cả)..." class="border p-1.5 rounded text-xs bg-white">
+            <div id="uniformIssuancesStoresFilterDatalist" class="hidden sdd-dropdown" data-sdd-dropdown></div>
+          </div>
+        </div>
         <div class="overflow-x-auto">
           <table class="w-full border-collapse border text-xs bg-white">
             <thead><tr class="bg-gray-100 text-left text-gray-700">
+              <th class="border p-2">Siêu Thị</th>
               <th class="border p-2">Mã Phiếu</th>
               <th class="border p-2">Nhân Viên</th>
               <th class="border p-2">Mặt Hàng</th>

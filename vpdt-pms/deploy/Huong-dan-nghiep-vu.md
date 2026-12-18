@@ -14238,3 +14238,102 @@ mới `dbo.SalesQuantityTodaySnapshots`, script tự bọc `IF OBJECT_ID(...)
 IS NULL` — an toàn) + copy code + `pm2 restart`. KHÔNG cần biến môi
 trường mới (tái dùng `BRGMART_INVENTORY_API_KEY`/`BRGMART_INVENTORY_
 API_BASE_URL` đã có), KHÔNG cần `npm install` lại.
+
+## Kiểm Soát Hàng Hóa: thêm "Tổng Bán" (luỹ kế theo khoảng ngày) cạnh "Bán Hôm Nay" + thêm vào "📊 Đối Chiếu" (12/2026, v32.41)
+
+Mở rộng tính năng "Số Lượng Bán" ở trên — theo yêu cầu người dùng:
+*"Số lượng bán phải giữ tính lũy và lịch sử... bên cạnh cột bán hôm
+nay cho thêm cột tổng bán"*. Quyết định thiết kế quan trọng (xác nhận
+với người dùng trước khi làm): **"Tổng Bán" KHÔNG phải tổng cộng dồn
+từ TRƯỚC ĐẾN GIỜ** (sẽ cần dựng thêm bảng SQL tích luỹ + xử lý chốt sổ
+cuối ngày rất phức tạp) — mà là **số liệu theo khoảng ngày do người
+dùng TỰ CHỌN**, mặc định trùng với "Bán Hôm Nay" khi chưa chọn gì.
+Nhờ vậy tái dùng được 100% hạ tầng đã có ở Phase 1 (route `/sales-
+quantity/report-range`), không cần thêm bảng SQL/route mới nào.
+
+- **"📷 Ghi Nhận"/"⏰ Hạn Sử Dụng"**: mỗi tab có thêm panel riêng **"🔍
+  Xem Tổng Bán Theo Khoảng Ngày"** (nút thu gọn/mở lại theo đúng quy
+  tắc chuẩn, cùng khuôn panel "Báo Cáo" đã có ở Phase 1) + 1 cột
+  **"Tổng Bán"** MỚI chèn ngay cạnh "Số Lượng Bán" cũ (nay đổi nhãn
+  hiển thị thành "Bán Hôm Nay" cho rõ ràng, KHÔNG đổi ý nghĩa/cách
+  tính). Khi chưa chọn khoảng ngày, "Tổng Bán" tự TRÙNG với "Bán Hôm
+  Nay"; chọn khoảng ngày thì "Tổng Bán" đổi theo (vẫn phân bổ FEFO
+  riêng cho khoảng ngày đó), còn "Bán Hôm Nay" LUÔN GIỮ NGUYÊN không
+  đổi theo lựa chọn khoảng ngày (2 con số độc lập, không ghi đè nhau).
+- **"📊 Đối Chiếu"**: trước đây tab này CHƯA từng có số liệu bán hàng
+  — nay thêm MỚI HOÀN TOÀN 2 cột "Bán Hôm Nay"/"Tổng Bán" (đọc thẳng
+  theo Mã Hàng, không cần FEFO vì bảng này đã gộp theo mã hàng sẵn)
+  + panel "🔍 Xem Tổng Bán Theo Khoảng Ngày" riêng, cùng khuôn 2 tab
+  trên. Xuất Excel Đối Chiếu cũng đã thêm đủ 2 cột này.
+- **"📑 Báo Cáo"**: trước đây chỉ có 1 cột "Số Lượng Bán" đổi nhãn
+  theo lựa chọn (hôm nay HOẶC khoảng ngày, không hiện được cả 2 cùng
+  lúc) — nay tách thành **2 cột cố định** "Bán Hôm Nay" (luôn là hôm
+  nay) + "Tổng Bán" (mặc định trùng hôm nay, đổi theo khoảng ngày đã
+  chọn), đúng yêu cầu người dùng *"báo cáo thì cũng ghi bán hôm nay
+  và tổng bán"*. Cột "TB Bán/Ngày" nay tính theo "Tổng Bán"/số ngày
+  của khoảng đã chọn (mặc định 1 ngày = hôm nay). Xuất Excel cũng đã
+  cập nhật đủ 2 cột.
+
+**Hạ tầng**: KHÔNG thêm bảng SQL/route server mới nào — chỉ thêm hàm
+JS phía client dùng chung (`fetchShelfSalesQuantityForOwnDeptRange()`,
+`shelfTotalSalesLoadRange()`/`shelfTotalSalesClearRange()`/...) gọi
+lại ĐÚNG route `/sales-quantity/report-range` đã có từ Phase 1, chỉ
+đọc đúng dept của người dùng (khác "Báo Cáo" có thể xem nhiều siêu thị
+cùng lúc, nên "Báo Cáo" vẫn dùng hàm riêng của chính nó).
+
+**Test**: cập nhật `test-shelf-sales-quantity-ui.js` lên 9 kịch bản
+Playwright THẬT (thêm kiểm "Tổng Bán" mặc định trùng "Bán Hôm Nay" ở
+Ghi Nhận/Hạn Sử Dụng, cột mới ở Đối Chiếu, thao tác bấm nút THẬT qua
+cả 3 panel mới toggle/preset/load/clear) + hồi quy lại toàn bộ 31 file
+test liên quan 4 bảng Ghi Nhận/Hạn Sử Dụng/Đối Chiếu/Báo Cáo (dịch lại
+index cột do chèn thêm cột mới) — không phát hiện regression (1 lỗi
+test harness cũ không liên quan, đã xác nhận có từ trước qua `git log
+-S`, không phải do đợt này).
+
+**Vá thêm 1 lỗi thật do agent review độc lập phát hiện** (trước khi
+merge): "Tổng Bán" (3 biến cache `shelfRecordTotalSalesRange`/
+`shelfExpiryTotalSalesRange`/`shelfReconTotalSalesRange`) bị KẸT dữ
+liệu CŨ của siêu thị trước đó sau khi người có quyền
+`shelfAnyStoreAccess`/admin đổi "📍 Chọn Siêu Thị Để Thao Tác" sang
+siêu thị khác (đổi siêu thị không tự reset 3 biến này, khác "📑 Báo
+Cáo" đã có sẵn cơ chế reset đúng khi vào lại tab). Đã vá bằng cách gắn
+thêm field `dept` vào kết quả mỗi lần tải (`fetchShelfSalesQuantityForOwnDeptRange()`)
+và thêm hàm `shelfTotalSalesRangeForCurrentDept()` — MỌI nơi đọc lại 1
+trong 3 cache trên (kể cả 2 hàm Xuất Excel) đều phải qua hàm này, tự
+so khớp dept hiện tại, không khớp thì tự rơi về mặc định "(hôm nay)"
+(mirror đúng khuôn `_shelfReconLastArgsDept` đã có sẵn cho cache
+khác). Thêm `test-shelf-total-sales-store-switch-stale.js` (3 kịch
+bản, tự xác nhận bắt được lỗi thật qua tắt/bật lại bản vá) để canh
+gác cho tương lai.
+
+**Thao tác deploy**: chỉ cần copy code + `pm2 restart`. KHÔNG đổi
+`schema.sql`, KHÔNG thêm biến môi trường mới, KHÔNG cần `npm install`
+lại.
+
+## Đồng Phục: Hành Chính xem được "📋 Lịch Sử Cấp Phát" của TẤT CẢ siêu thị + bộ lọc chọn riêng 1 siêu thị (12/2026, v32.41)
+
+Theo yêu cầu người dùng: Hành Chính (quyền `uniformManage`) đã có 2
+quyền duyệt/quản lý cấp phát nhưng KHÔNG xem được lịch sử cấp phát của
+siêu thị khác ở tab "📦 Kho" → "📋 Lịch Sử Cấp Phát Cho Nhân Viên".
+**Nguyên nhân**: server (`canViewUniformIssuance()`,
+`lib/recordViewScope.js`) đã cho phép `uniformManage`/admin xem TOÀN
+BỘ siêu thị từ trước — lỗi hoàn toàn nằm ở PHÍA CLIENT, hàm
+`renderUniformIssuancesTable()` cứng `filter(x => x.dept ===
+currentUser.dept)`, tự loại bỏ dữ liệu siêu thị khác mà server đã gửi
+đủ.
+
+**Đã sửa**: thêm ô lọc "Siêu Thị" (ô tìm-kiếm-gõ-chọn chuẩn `sdd*`,
+đúng khuôn "📊 Kiểm Soát Hàng Hóa"/"📦 Kiểm Kê") ngay trên bảng Lịch
+Sử Cấp Phát — CHỈ hiện cho người có `uniformManage`/admin. Mặc định
+mở tab là GỘP CHUNG tất cả siêu thị (theo xác nhận của người dùng),
+gõ vào ô lọc để xem riêng 1 siêu thị. Người chỉ có
+`uniformStoreManage` (Giám Đốc Siêu Thị, không có `uniformManage`)
+giữ nguyên hành vi cũ — không thấy ô lọc, chỉ thấy đúng phiếu siêu thị
+của mình. Thêm cột "Siêu Thị" vào đầu bảng để phân biệt khi xem gộp.
+
+**Test**: `test-uniform-issuance-history-store-filter.js` (5 kịch bản
+Playwright THẬT) + hồi quy toàn bộ 11 file test Đồng Phục hiện có,
+không có regression.
+
+**Thao tác deploy**: chỉ cần copy code + `pm2 restart`. Không đổi
+schema/biến môi trường/dependencies.
