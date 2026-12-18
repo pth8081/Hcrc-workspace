@@ -49,9 +49,10 @@ async function main() {
       await page.waitForTimeout(250);
       const rows = await page.evaluate(() => Array.from(document.querySelectorAll('#vhShelfRecordRecentBody tr')).map(tr => ({
         maHang: tr.children[3]?.textContent.trim(),
-        expiryDate: tr.children[7]?.textContent.trim(),
+        expiryDate: tr.children[8]?.textContent.trim(),
         soldToday: tr.children[5]?.textContent.trim(),
-        remainingToday: tr.children[6]?.textContent.trim()
+        totalSold: tr.children[6]?.textContent.trim(),
+        remainingToday: tr.children[7]?.textContent.trim()
       })));
       const lo1 = rows.find(r => r.expiryDate === '20/12/2026');
       const lo2 = rows.find(r => r.expiryDate === '28/12/2026');
@@ -62,19 +63,25 @@ async function main() {
       assertEqual(lo2.soldToday, '5', `Lô hết hạn muộn chỉ nhận phần TRÀN SANG (15-10=5), thực tế: ${lo2.soldToday}`);
       assertEqual(lo2.remainingToday, '15', `Lô hết hạn muộn (SL gốc 20) còn lại 20-5=15, thực tế: ${lo2.remainingToday}`);
       assertEqual(lo3.soldToday, '—', `SKU002 không có trong dữ liệu đối tác phải hiện "—", thực tế: ${lo3.soldToday}`);
+      // "Tổng Bán" mặc định (chưa chọn khoảng ngày) phải TRÙNG với "Bán Hôm Nay" (đúng yêu cầu người
+      // dùng: "nếu ko chọn mặc định ngày hôm nay").
+      assertEqual(lo1.totalSold, lo1.soldToday, 'Tổng Bán mặc định phải trùng Bán Hôm Nay (lô 1)');
+      assertEqual(lo2.totalSold, lo2.soldToday, 'Tổng Bán mặc định phải trùng Bán Hôm Nay (lô 2)');
     });
 
     await run.run('"⏰ Hạn Sử Dụng": CÙNG đúng kết quả FEFO như Ghi Nhận (dùng chung 1 hàm phân bổ)', async () => {
       await page.click('#btnVhShelfSubExpiry');
       await page.waitForTimeout(250);
       const rows = await page.evaluate(() => Array.from(document.querySelectorAll('#vhShelfExpiryBody tr')).map(tr => ({
-        expiryDate: tr.children[7]?.textContent.trim(),
+        expiryDate: tr.children[8]?.textContent.trim(),
         soldToday: tr.children[5]?.textContent.trim(),
-        remainingToday: tr.children[6]?.textContent.trim()
+        totalSold: tr.children[6]?.textContent.trim(),
+        remainingToday: tr.children[7]?.textContent.trim()
       })));
       const lo1 = rows.find(r => r.expiryDate === '20/12/2026');
       const lo2 = rows.find(r => r.expiryDate === '28/12/2026');
       assertEqual(lo1.soldToday, '10');
+      assertEqual(lo1.totalSold, lo1.soldToday, 'Tổng Bán mặc định phải trùng Bán Hôm Nay (Hạn Sử Dụng, lô 1)');
       assertEqual(lo1.remainingToday, '0');
       assertEqual(lo2.soldToday, '5');
       assertEqual(lo2.remainingToday, '15');
@@ -101,22 +108,23 @@ async function main() {
       assertEqual(row.remaining, '15', `Cột "Còn Lại" ước tính = Tồn Hôm Nay(30) - Đã Bán(15) = 15, thực tế: ${row.remaining}`);
     });
 
-    await run.run('"📑 Báo Cáo": mặc định "(hôm nay)" hiện đúng Số Lượng Bán + TB Bán/Ngày = chính nó (1 ngày)', async () => {
+    await run.run('"📑 Báo Cáo": mặc định "Bán Hôm Nay" + "Tổng Bán" (trùng nhau, chưa chọn khoảng ngày) + TB Bán/Ngày = chính nó (1 ngày)', async () => {
       state.__mockSalesQuantityByDept = { 'Siêu thị Quận 1': { SKU001: 15 } };
       await page.click('#btnVhShelfSubReport');
       await page.waitForTimeout(300);
-      const headerLabel = await page.evaluate(() => document.getElementById('shelfReportSalesQtyColHeader')?.textContent.trim());
-      assert(headerLabel.includes('hôm nay'), `Header mặc định phải ghi "(hôm nay)", thực tế: "${headerLabel}"`);
+      const headerLabel = await page.evaluate(() => document.getElementById('shelfReportTotalSalesColHeader')?.textContent.trim());
+      assert(headerLabel.includes('hôm nay'), `Header "Tổng Bán" mặc định phải ghi "(hôm nay)", thực tế: "${headerLabel}"`);
       const rows = await page.evaluate(() => Array.from(document.querySelectorAll('#shelfReportBody tr')).map(tr => ({
-        maHang: tr.children[1]?.textContent.trim(), salesQty: tr.children[5]?.textContent.trim(), avgPerDay: tr.children[6]?.textContent.trim()
+        maHang: tr.children[1]?.textContent.trim(), salesQtyToday: tr.children[5]?.textContent.trim(), totalSold: tr.children[6]?.textContent.trim(), avgPerDay: tr.children[7]?.textContent.trim()
       })));
       const row = rows.find(r => r.maHang === 'SKU001');
       assert(!!row, `phải tìm thấy dòng SKU001, thực tế: ${JSON.stringify(rows)}`);
-      assertEqual(row.salesQty, '15');
+      assertEqual(row.salesQtyToday, '15', `"Bán Hôm Nay" phải hiện 15, thực tế: ${row.salesQtyToday}`);
+      assertEqual(row.totalSold, '15', `"Tổng Bán" mặc định phải TRÙNG "Bán Hôm Nay" (15), thực tế: ${row.totalSold}`);
       assertEqual(row.avgPerDay, '15', `TB Bán/Ngày = 15/1 ngày = 15, thực tế: ${row.avgPerDay}`);
     });
 
-    await run.run('"📑 Báo Cáo": chọn khoảng ngày (7 ngày qua) -> gọi report-range, đổi header + TB Bán/Ngày tính đúng theo dayCount trả về', async () => {
+    await run.run('"📑 Báo Cáo": chọn khoảng ngày (7 ngày qua) -> gọi report-range, đổi header + TB Bán/Ngày tính đúng theo dayCount trả về, "Bán Hôm Nay" GIỮ NGUYÊN không đổi', async () => {
       state.__mockSalesQuantityRangeByDept = { 'Siêu thị Quận 1': { SKU001: 70 } };
       state.__mockSalesQuantityRangeDayCount = 7;
       await page.click('[data-op="toggleShelfSalesQtyRangePanel"]');
@@ -127,23 +135,103 @@ async function main() {
       const statusText = await page.evaluate(() => document.getElementById('shelfSalesQtyRangeStatus')?.textContent.trim());
       assert(statusText.includes('✅'), `Phải báo thành công, thực tế: "${statusText}"`);
       const rows = await page.evaluate(() => Array.from(document.querySelectorAll('#shelfReportBody tr')).map(tr => ({
-        maHang: tr.children[1]?.textContent.trim(), salesQty: tr.children[5]?.textContent.trim(), avgPerDay: tr.children[6]?.textContent.trim()
+        maHang: tr.children[1]?.textContent.trim(), salesQtyToday: tr.children[5]?.textContent.trim(), totalSold: tr.children[6]?.textContent.trim(), avgPerDay: tr.children[7]?.textContent.trim()
       })));
       const row = rows.find(r => r.maHang === 'SKU001');
-      assertEqual(row.salesQty, '70', `Phải hiện đúng tổng 7 ngày (70), thực tế: ${row.salesQty}`);
+      assertEqual(row.salesQtyToday, '15', `"Bán Hôm Nay" phải GIỮ NGUYÊN 15 (không đổi theo khoảng ngày), thực tế: ${row.salesQtyToday}`);
+      assertEqual(row.totalSold, '70', `"Tổng Bán" phải hiện đúng tổng 7 ngày (70), thực tế: ${row.totalSold}`);
       assertEqual(row.avgPerDay, '10', `TB Bán/Ngày = 70/7 = 10, thực tế: ${row.avgPerDay}`);
     });
 
-    await run.run('"📑 Báo Cáo": "✖ Về Lại Hôm Nay" -> trả lại đúng dữ liệu "hôm nay", không còn kẹt ở khoảng ngày cũ', async () => {
+    await run.run('"📑 Báo Cáo": "✖ Về Lại Hôm Nay" -> "Tổng Bán" trả lại đúng dữ liệu "hôm nay", không còn kẹt ở khoảng ngày cũ', async () => {
       await page.click('[data-op="clearShelfSalesQtyRange"]');
       await page.waitForTimeout(250);
-      const headerLabel = await page.evaluate(() => document.getElementById('shelfReportSalesQtyColHeader')?.textContent.trim());
-      assert(headerLabel.includes('hôm nay'), `Header phải trở về "(hôm nay)", thực tế: "${headerLabel}"`);
+      const headerLabel = await page.evaluate(() => document.getElementById('shelfReportTotalSalesColHeader')?.textContent.trim());
+      assert(headerLabel.includes('hôm nay'), `Header "Tổng Bán" phải trở về "(hôm nay)", thực tế: "${headerLabel}"`);
       const rows = await page.evaluate(() => Array.from(document.querySelectorAll('#shelfReportBody tr')).map(tr => ({
-        maHang: tr.children[1]?.textContent.trim(), salesQty: tr.children[5]?.textContent.trim()
+        maHang: tr.children[1]?.textContent.trim(), totalSold: tr.children[6]?.textContent.trim()
       })));
       const row = rows.find(r => r.maHang === 'SKU001');
-      assertEqual(row.salesQty, '15', `Phải trở về đúng số "hôm nay" (15), không còn là 70 của khoảng ngày cũ, thực tế: ${row.salesQty}`);
+      assertEqual(row.totalSold, '15', `"Tổng Bán" phải trở về đúng số "hôm nay" (15), không còn là 70 của khoảng ngày cũ, thực tế: ${row.totalSold}`);
+    });
+
+    await run.run('"📊 Đối Chiếu": MỚI thêm cột "Bán Hôm Nay"/"Tổng Bán" (trùng nhau mặc định)', async () => {
+      state.__mockSystemInventoryRows = [
+        { maHang: 'SKU001', tenHang: 'Sữa chua Vinamilk', soLuongTon: 25 },
+        { maHang: 'SKU002', tenHang: 'Mì Hảo Hảo', soLuongTon: 5 }
+      ];
+      await page.evaluate(() => { switchTab('vanHanh'); setVanHanhShelfSubTab('RECON'); });
+      await page.waitForTimeout(300);
+      const rows = await page.evaluate(() => Array.from(document.querySelectorAll('#vhShelfReconBody tr')).map(tr => ({
+        maHang: tr.children[0]?.textContent.trim(), soldToday: tr.children[5]?.textContent.trim(), totalSold: tr.children[6]?.textContent.trim()
+      })));
+      const sku1 = rows.find(r => r.maHang === 'SKU001');
+      const sku2 = rows.find(r => r.maHang === 'SKU002');
+      assert(!!sku1 && !!sku2, `phải tìm thấy cả SKU001/SKU002, thực tế: ${JSON.stringify(rows)}`);
+      assertEqual(sku1.soldToday, '15', `"Bán Hôm Nay" (Đối Chiếu) phải hiện 15, thực tế: ${sku1.soldToday}`);
+      assertEqual(sku1.totalSold, '15', `"Tổng Bán" (Đối Chiếu) mặc định phải TRÙNG "Bán Hôm Nay", thực tế: ${sku1.totalSold}`);
+      assertEqual(sku2.soldToday, '—', `SKU002 không có trong dữ liệu đối tác phải hiện "—", thực tế: ${sku2.soldToday}`);
+    });
+
+    await run.run('"📊 Đối Chiếu": panel "🔍 Xem Tổng Bán Theo Khoảng Ngày" -> toggle/preset/load đổi đúng "Tổng Bán", "Bán Hôm Nay" GIỮ NGUYÊN', async () => {
+      state.__mockSalesQuantityRangeByDept = { 'Siêu thị Quận 1': { SKU001: 42 } };
+      state.__mockSalesQuantityRangeDayCount = 30;
+      await page.click('[data-op="toggleShelfReconTotalSalesPanel"]');
+      await page.waitForTimeout(80);
+      await page.click('[data-op="setShelfReconTotalSalesPreset"][data-arg0="30"]');
+      await page.click('[data-op="loadShelfReconTotalSalesRange"]');
+      await page.waitForTimeout(250);
+      const statusText = await page.evaluate(() => document.getElementById('shelfReconTotalSalesStatus')?.textContent.trim());
+      assert(statusText.includes('✅'), `Phải báo thành công, thực tế: "${statusText}"`);
+      const headerLabel = await page.evaluate(() => document.getElementById('shelfReconTotalSalesColHeader')?.textContent.trim());
+      assert(!headerLabel.includes('hôm nay'), `Header phải đổi khỏi "(hôm nay)" sau khi chọn khoảng ngày, thực tế: "${headerLabel}"`);
+      const rows = await page.evaluate(() => Array.from(document.querySelectorAll('#vhShelfReconBody tr')).map(tr => ({
+        maHang: tr.children[0]?.textContent.trim(), soldToday: tr.children[5]?.textContent.trim(), totalSold: tr.children[6]?.textContent.trim()
+      })));
+      const sku1 = rows.find(r => r.maHang === 'SKU001');
+      assertEqual(sku1.soldToday, '15', `"Bán Hôm Nay" phải GIỮ NGUYÊN 15 (không đổi theo khoảng ngày), thực tế: ${sku1.soldToday}`);
+      assertEqual(sku1.totalSold, '42', `"Tổng Bán" phải hiện đúng số khoảng ngày (42), thực tế: ${sku1.totalSold}`);
+      // "✖ Về Lại Hôm Nay" -> Tổng Bán trả lại trùng Bán Hôm Nay.
+      await page.click('[data-op="clearShelfReconTotalSalesRange"]');
+      await page.waitForTimeout(250);
+      const rowsAfterClear = await page.evaluate(() => Array.from(document.querySelectorAll('#vhShelfReconBody tr')).map(tr => ({
+        maHang: tr.children[0]?.textContent.trim(), totalSold: tr.children[6]?.textContent.trim()
+      })));
+      const sku1AfterClear = rowsAfterClear.find(r => r.maHang === 'SKU001');
+      assertEqual(sku1AfterClear.totalSold, '15', `"✖ Về Lại Hôm Nay" phải trả Tổng Bán về trùng Bán Hôm Nay (15), thực tế: ${sku1AfterClear.totalSold}`);
+    });
+
+    await run.run('"📷 Ghi Nhận": panel "🔍 Xem Tổng Bán Theo Khoảng Ngày" -> toggle/preset/load/clear hoạt động đúng qua thao tác bấm nút thật', async () => {
+      await page.evaluate(() => { setVanHanhShelfSubTab('RECORD'); });
+      await page.waitForTimeout(250);
+      const panelHiddenBefore = await page.evaluate(() => document.getElementById('shelfRecordTotalSalesPanel')?.classList.contains('hidden'));
+      assert(panelHiddenBefore, 'Panel "Tổng Bán" phải THU GỌN mặc định khi mới vào tab');
+      await page.click('[data-op="toggleShelfRecordTotalSalesPanel"]');
+      await page.waitForTimeout(80);
+      const panelHiddenAfterToggle = await page.evaluate(() => document.getElementById('shelfRecordTotalSalesPanel')?.classList.contains('hidden'));
+      assert(!panelHiddenAfterToggle, 'Bấm nút phải MỞ panel "Tổng Bán"');
+      await page.click('[data-op="setShelfRecordTotalSalesPreset"][data-arg0="7"]');
+      const fromVal = await page.evaluate(() => document.getElementById('srRecordTotalSalesDateFrom')?.value);
+      const toVal = await page.evaluate(() => document.getElementById('srRecordTotalSalesDateTo')?.value);
+      assert(!!fromVal && !!toVal, `Preset "7 ngày qua" phải tự điền Từ Ngày/Đến Ngày, thực tế: from="${fromVal}" to="${toVal}"`);
+      state.__mockSalesQuantityRangeByDept = { 'Siêu thị Quận 1': { SKU001: 99 } };
+      state.__mockSalesQuantityRangeDayCount = 7;
+      await page.click('[data-op="loadShelfRecordTotalSalesRange"]');
+      await page.waitForTimeout(250);
+      const rowsAfterLoad = await page.evaluate(() => Array.from(document.querySelectorAll('#vhShelfRecordRecentBody tr')).map(tr => ({
+        expiryDate: tr.children[8]?.textContent.trim(), totalSold: tr.children[6]?.textContent.trim()
+      })));
+      const lo1AfterLoad = rowsAfterLoad.find(r => r.expiryDate === '20/12/2026');
+      // FEFO giới hạn phần phân bổ cho lô 1 theo ĐÚNG số lượng gốc của lô đó (10) dù tổng bán toàn mã
+      // hàng là 99 — phần CÒN LẠI (89) tràn sang lô 2 (hết hạn muộn hơn), không phải lỗi/thiếu dữ liệu.
+      assertEqual(lo1AfterLoad.totalSold, '10', `"Tổng Bán" (Ghi Nhận) phải đổi đúng theo khoảng ngày đã chọn, FEFO giới hạn lô 1 ở đúng SL gốc (10), thực tế: ${lo1AfterLoad.totalSold}`);
+      await page.click('[data-op="clearShelfRecordTotalSalesRange"]');
+      await page.waitForTimeout(250);
+      const rowsAfterClear = await page.evaluate(() => Array.from(document.querySelectorAll('#vhShelfRecordRecentBody tr')).map(tr => ({
+        expiryDate: tr.children[8]?.textContent.trim(), totalSold: tr.children[6]?.textContent.trim(), soldToday: tr.children[5]?.textContent.trim()
+      })));
+      const lo1AfterClear = rowsAfterClear.find(r => r.expiryDate === '20/12/2026');
+      assertEqual(lo1AfterClear.totalSold, lo1AfterClear.soldToday, '"✖ Về Lại Hôm Nay" phải trả "Tổng Bán" về trùng "Bán Hôm Nay" (Ghi Nhận)');
     });
 
     assertEqual(jsErrors.length, 0, 'LỖI: có lỗi JS phát sinh: ' + jsErrors.join('\n'));

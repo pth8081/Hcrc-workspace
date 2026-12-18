@@ -86,7 +86,7 @@ function setUniformSubTab(subTab) {
     renderDynamicInputsForModule('UNIFORM_PERIOD', 'dynamicFieldsContainer_UNIFORM_PERIOD');
   }
   if (subTab === 'STORE') {
-    renderUniformPendingAllocations(); renderUniformIssueEmployeeOptions(); resetUniformIssueForm(); renderUniformIssuancesTable();
+    renderUniformPendingAllocations(); renderUniformIssueEmployeeOptions(); resetUniformIssueForm(); renderUniformIssuancesStoreFilterOptions(); renderUniformIssuancesTable();
     renderUniformHoldingsTable(); resetUniformAdjustForms(); renderUniformAdjustmentsTable();
     resetUniformTransferForm(); renderUniformTransferApprovalQueue(); renderUniformTransferCancelQueue(); renderUniformTransferReceiveQueue(); renderUniformTransfersTable();
     renderDynamicInputsForModule('UNIFORM_ISSUE', 'dynamicFieldsContainer_UNIFORM_ISSUE');
@@ -841,16 +841,41 @@ function uniformAckBadgeHTML(item) {
     : `<span class="inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-700 whitespace-nowrap">⏳ Chờ xác nhận</span>`;
 }
 
+// renderUniformIssuancesStoreFilterOptions() — CÙNG khuôn renderUniformStockStoreFilterOptions() ngay
+// trong file này (tab "📦 Kho") — ô lọc CHỈ hiện cho canManageUniform() (server đã cho uniformManage xem
+// TOÀN BỘ uniformIssuances mọi siêu thị, xem canViewUniformIssuance()/lib/recordViewScope.js — trước đây
+// renderUniformIssuancesTable() bên dưới lại tự hard-code chỉ lọc đúng dept của người đang đăng nhập,
+// bỏ phí dữ liệu server đã gửi đủ).
+function renderUniformIssuancesStoreFilterOptions() {
+  const wrap = document.getElementById('uniformIssuancesStoreFilterWrap');
+  const datalist = document.getElementById('uniformIssuancesStoresFilterDatalist');
+  if (!wrap || !datalist) return;
+  if (!canManageUniform(currentUser)) {
+    wrap.classList.add('hidden');
+    return;
+  }
+  wrap.classList.remove('hidden');
+  const depts = [...new Set((DB.uniformIssuances || []).map(x => x.dept).filter(Boolean))].sort();
+  sddSetOptions('uniformIssuancesStoresFilterDatalist', depts);
+}
 function renderUniformIssuancesTable() {
   const tbody = document.getElementById('uniformIssuancesTableBody');
   if (!tbody) return;
-  const rows = DB.uniformIssuances.filter(x => x.dept === currentUser.dept);
+  const canHc = canManageUniform(currentUser);
+  // canHc: mặc định gộp TẤT CẢ siêu thị (theo yêu cầu người dùng), gõ vào ô lọc để thu hẹp còn 1 siêu
+  // thị — khớp substring không phân biệt hoa/thường, cùng cách "📦 Kho" đang làm. KHÔNG có quyền này
+  // (chỉ uniformStoreManage/tự xem phiếu của mình) thì GIỮ NGUYÊN hành vi cũ: chỉ đúng siêu thị mình.
+  const filterVal = (document.getElementById('uniformIssuancesStoreFilter')?.value || '').trim().toLowerCase();
+  const rows = canHc
+    ? (DB.uniformIssuances || []).filter(x => !filterVal || String(x.dept || '').toLowerCase().includes(filterVal))
+    : DB.uniformIssuances.filter(x => x.dept === currentUser.dept);
   if (!rows.length) {
-    tbody.innerHTML = `<tr><td colspan="6" class="text-center p-6 text-gray-500 italic">Chưa có phiếu cấp phát nào.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="7" class="text-center p-6 text-gray-500 italic">Chưa có phiếu cấp phát nào.</td></tr>`;
     return;
   }
   tbody.innerHTML = sortByCreatedAtDesc(rows).map(r => `
     <tr class="hover:bg-gray-50 border-b">
+      <td class="border p-2 font-semibold">${escapeHtml(r.dept || '')}</td>
       <td class="border p-2">${escapeHtml(r.code || '—')}</td>
       <td class="border p-2">${escapeHtml(r.employeeName || '')}</td>
       <td class="border p-2">${uniformItemsSummary(r.items)}</td>
