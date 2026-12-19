@@ -3835,14 +3835,19 @@ async function loadShelfSalesQuantityForToday() {
   }
 }
 // computeShelfSalesAllocationByRecordId(dept) — PHÂN BỔ "Số Lượng Bán HÔM NAY" (đối tác chỉ trả theo
-// MÃ HÀNG, không theo từng lô/hạn sử dụng riêng) vào ĐÚNG từng lô (shelfRecords) theo nguyên tắc FEFO
-// (First-Expired-First-Out — lô hết hạn SỚM NHẤT bị trừ trước, bán hết lô đó mới "tràn" sang lô kế
-// tiếp). Dùng CHUNG DSU "CÙNG sản phẩm" (chia sẻ maHang HOẶC maVach, bắc cầu) y hệt
-// shelfExpiryComputedItems() — tránh lặp lại đúng lỗi thật đã xảy ra ở đó (1 lô quét camera và 1 lô gõ
-// tay của CÙNG 1 sản phẩm bị tách nhóm nếu chỉ so khớp CHÍNH XÁC 1 cặp field).
-// GIẢ ĐỊNH CẦN LƯU Ý (đã nêu rõ với người dùng lúc demo, coi là mặc định khi chưa có phản hồi khác): nếu
-// nghiệp vụ kho thực tế KHÔNG bán theo FEFO (VD bán theo lô nhập trước — FIFO ngày nhập, không theo hạn
-// sử dụng), cần đổi lại tiêu chí sắp xếp `sortedLots` bên dưới.
+// MÃ HÀNG, không theo từng lô/hạn sử dụng riêng) vào ĐÚNG từng lô (shelfRecords). Dùng CHUNG DSU "CÙNG
+// sản phẩm" (chia sẻ maHang HOẶC maVach, bắc cầu) y hệt shelfExpiryComputedItems() — tránh lặp lại đúng
+// lỗi thật đã xảy ra ở đó (1 lô quét camera và 1 lô gõ tay của CÙNG 1 sản phẩm bị tách nhóm nếu chỉ so
+// khớp CHÍNH XÁC 1 cặp field).
+// THỨ TỰ PHÂN BỔ (12/2026, theo yêu cầu người dùng): ƯU TIÊN trừ vào lô GHI NHẬN/CẬP NHẬT HÔM NAY trước
+// (lô vừa đếm lại hôm nay phản ánh đúng số thật gần nhất, đáng tin hơn lô "quá khứ" có thể đã âm thầm
+// bán hết từ nhiều ngày trước mà chưa ai cập nhật lại Số Lượng) — nếu Số Lượng của lô hôm nay nhỏ hơn
+// tổng bán, phần DƯ mới "tràn" sang lô quá khứ; nếu hôm nay KHÔNG có lô nào mới, trừ thẳng vào lô quá
+// khứ như bình thường. TRONG CÙNG 1 nhóm (hôm nay hoặc quá khứ), vẫn giữ nguyên FEFO (First-Expired-
+// First-Out — lô hết hạn SỚM NHẤT trong nhóm bị trừ trước). GIẢ ĐỊNH CẦN LƯU Ý (đã nêu rõ với người dùng
+// lúc demo FEFO ban đầu, coi là mặc định khi chưa có phản hồi khác): nếu nghiệp vụ kho thực tế trong
+// CÙNG 1 nhóm KHÔNG bán theo FEFO (VD bán theo lô nhập trước — FIFO ngày nhập, không theo hạn sử dụng),
+// cần đổi lại tiêu chí sắp xếp phụ `sortedLots` bên dưới.
 // Trả về Map(record.id -> {soldToday, remainingToday}) — record không có maHang, hoặc maHang đó chưa có
 // trong shelfSalesQuantityCache (chưa đồng bộ được), KHÔNG có entry trong Map (nơi gọi tự hiện "—").
 // salesByMaHang (12/2026, mở rộng để dùng CHUNG cho cả "Bán Hôm Nay" LẪN "Tổng Bán" — xem
@@ -3876,10 +3881,18 @@ function computeShelfSalesAllocationByRecordId(dept, salesByMaHang) {
     if (!g.maHang) continue;
     const soldQtyTotal = salesByMaHang[g.maHang];
     if (soldQtyTotal === undefined) continue;
-    // Sắp FEFO: hết hạn sớm nhất lên đầu; lô KHÔNG có hạn sử dụng xếp SAU CÙNG (chưa biết mức độ khẩn,
-    // ưu tiên trừ vào lô đã biết hạn trước) — tiebreak theo createdAt để kết quả ổn định, không phụ
-    // thuộc thứ tự ngẫu nhiên của mảng gốc.
+    // Ưu tiên trừ vào lô GHI NHẬN/CẬP NHẬT HÔM NAY trước (12/2026, theo yêu cầu người dùng: "nếu ghi
+    // nhận ngày hôm nay lại nhỏ hơn số bán thì sẽ trừ vào ngày quá khứ... chưa ghi nhận mà vẫn bán thì
+    // lại trừ quá khứ cho đến khi nào hết thì thôi") — lô vừa ghi nhận/cập nhật hôm nay phản ánh đúng số
+    // đếm THẬT gần nhất, nên tin cậy hơn lô "quá khứ" có thể đã âm thầm bán hết từ nhiều ngày trước mà
+    // chưa ai cập nhật lại Số Lượng. isShelfRecordCreatedToday(lastScannedAt||createdAt) — ĐÚNG cách xác
+    // định "hôm nay" đã dùng cho "Trên Kệ Hôm Nay"/"Trên Kệ Quá Khứ" ở Đối Chiếu, không tự nghĩ ra cách
+    // khác. Trong CÙNG 1 nhóm (hôm nay hoặc quá khứ), vẫn giữ nguyên FEFO cũ: hết hạn sớm nhất lên đầu;
+    // lô KHÔNG có hạn sử dụng xếp SAU CÙNG trong nhóm — tiebreak theo createdAt để kết quả ổn định.
     const sortedLots = [...g.records].sort((a, b) => {
+      const aToday = isShelfRecordCreatedToday(a.lastScannedAt || a.createdAt) ? 0 : 1;
+      const bToday = isShelfRecordCreatedToday(b.lastScannedAt || b.createdAt) ? 0 : 1;
+      if (aToday !== bToday) return aToday - bToday;
       if (!a.expiryDate && !b.expiryDate) return String(a.createdAt || '').localeCompare(String(b.createdAt || ''));
       if (!a.expiryDate) return 1;
       if (!b.expiryDate) return -1;
