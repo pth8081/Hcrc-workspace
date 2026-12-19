@@ -14375,3 +14375,39 @@ sales-quantity-routes.js`, không regression.
 schema/biến môi trường/dependencies. **Sau khi deploy, job tự đồng bộ
 lại trong vòng tối đa 20 phút** (không cần thao tác gì thêm), cột "Bán
 Hôm Nay"/"Tổng Bán" sẽ tự hiện số liệu thật.
+
+## "Số Lượng Còn Lại": đổi quy tắc phân bổ — ưu tiên trừ vào lô GHI NHẬN/CẬP NHẬT HÔM NAY trước, dư mới tràn sang lô quá khứ (12/2026, v32.43)
+
+Theo yêu cầu người dùng, sau khi phát hiện 1 hạn chế thật của cách
+tính cũ: nếu 1 lô đã bán hết từ NHIỀU NGÀY TRƯỚC nhưng nhân viên CHƯA
+bấm "✅ Bán Hết"/cập nhật lại Số Lượng, cách tính cũ (chỉ trừ "Bán Hôm
+Nay" vào lô hết hạn SỚM NHẤT theo FEFO thuần) có thể vô tình hiện
+"Còn Lại" SAI (cao hơn thực tế) nếu đúng lúc đó có 1 lô KHÁC mới ghi
+nhận hôm nay cùng mã hàng.
+
+**Quy tắc MỚI** (áp dụng cho CẢ "📷 Ghi Nhận", "⏰ Hạn Sử Dụng", và cả
+2 cột "Bán Hôm Nay" lẫn "Tổng Bán" — dùng chung đúng 1 hàm phân bổ
+`computeShelfSalesAllocationByRecordId()`):
+1. **Ưu tiên trừ vào lô GHI NHẬN/CẬP NHẬT HÔM NAY trước** (lô vừa
+   đếm lại hôm nay phản ánh đúng số thật gần nhất, đáng tin hơn lô
+   "quá khứ" có thể đã âm thầm bán hết từ nhiều ngày trước mà chưa ai
+   cập nhật lại Số Lượng).
+2. Nếu Số Lượng của lô hôm nay **nhỏ hơn** tổng bán, phần **DƯ** mới
+   "tràn" sang lô quá khứ.
+3. Nếu hôm nay **KHÔNG có lô nào** mới ghi nhận/cập nhật, trừ thẳng
+   vào lô quá khứ như bình thường (không đổi so với trước).
+4. **Trong CÙNG 1 nhóm** (hôm nay hoặc quá khứ), vẫn giữ nguyên FEFO
+   cũ — lô hết hạn SỚM NHẤT trong nhóm bị trừ trước.
+
+"Ghi nhận/cập nhật hôm nay" xác định qua `lastScannedAt || createdAt`
+(ĐÚNG cách đã dùng cho "Trên Kệ Hôm Nay"/"Trên Kệ Quá Khứ" ở "📊 Đối
+Chiếu" — không tự nghĩ ra cách khác).
+
+**Test**: `test-shelf-sales-fefo-today-priority.js` (5 kịch bản mới,
+cố ý dựng tình huống NGƯỢC HẲN kết quả FEFO-thuần-theo-hạn cũ để
+chứng minh thay đổi có tác dụng thật — tự xác nhận bắt được qua tắt/
+bật bản vá) + hồi quy toàn bộ test Ghi Nhận/Hạn Sử Dụng/Báo Cáo/Đối
+Chiếu liên quan, không regression.
+
+**Thao tác deploy**: chỉ cần copy code + `pm2 restart`. Không đổi
+schema/biến môi trường/dependencies.
