@@ -14411,3 +14411,63 @@ Chiếu liên quan, không regression.
 
 **Thao tác deploy**: chỉ cần copy code + `pm2 restart`. Không đổi
 schema/biến môi trường/dependencies.
+
+## HOTFIX #2: job "Số Lượng Bán" gọi đối tác mỗi 5 phút thay vì đúng 20 phút + spam log lỗi vô thời hạn (12/2026, v32.44)
+
+Phát hiện thêm qua Nhật Ký Lỗi Hệ Thống production (export lần 2, SAU
+khi hotfix NVARCHAR(10) ở trên đã deploy và xác nhận hoạt động đúng):
+lỗi KHÁC, riêng biệt, vẫn lặp lại liên tục mỗi 5 phút, vô thời hạn —
+*"jobs/salesQuantitySync: không khoá được trạng thái chu kỳ... Key
+không tồn tại trong AppData: salesQuantitySyncState"*.
+
+**Nguyên nhân**: key nội bộ `salesQuantitySyncState` (chỉ dùng để nhớ
+"lần đồng bộ gần nhất lúc nào", phục vụ chu kỳ cố định 20 phút) đã bị
+**bỏ sót** khỏi `defaults.js` lúc mới xây tính năng — khác hẳn
+`priceSyncLocks`/`stocktakeSessions` (cùng tính chất "key nội bộ cho 1
+job nền") đã được thêm đúng từ đầu. `withLockedAppDataValue()` (dùng
+để chống nhiều tiến trình PM2 cluster cùng lúc gọi đối tác) **đòi hỏi
+dòng đã có sẵn trong `dbo.AppData`**, không tự tạo mới — thiếu bước
+seed này khiến nó **thất bại vĩnh viễn mỗi lần gọi**. Hệ quả kép:
+1. Log lỗi rác lặp lại mỗi 5 phút, không bao giờ tự hết.
+2. **Chu kỳ 20 phút chưa bao giờ thực sự có hiệu lực** — job rơi vào
+   nhánh "lỗi vẫn tiếp tục đồng bộ" (thiết kế an toàn, không chặn hẳn
+   job), gọi sang BRGMART mỗi 5 phút/lần (đúng tick nền `server.js`)
+   thay vì đúng 20 phút như tài liệu mô tả — tốn tài nguyên/tần suất
+   gọi đối tác gấp 4 lần dự kiến, dù không ảnh hưởng tới TÍNH ĐÚNG của
+   dữ liệu hiển thị.
+
+**Đã vá 2 lớp** (đúng bài học `priceSyncLocks`/`stocktakeSessions` đã
+có sẵn, chỉ là bị bỏ sót ở tính năng này):
+1. Thêm `salesQuantitySyncState: {}` vào `defaults.js` — `seedDefaults()`
+   chạy MỖI LẦN khởi động server, tự INSERT key còn thiếu (không ghi
+   đè nếu đã có) — **tự backfill cho CSDL production đang chạy** ngay
+   ở lần `pm2 restart` deploy bản vá này, không cần thao tác SQL tay.
+2. Phòng thủ thêm ở `jobs/salesQuantitySync.js::shouldSyncNow()`: tự
+   kiểm tra + "mồi" key qua `setAppDataValue()` nếu vẫn thiếu (phòng
+   trường hợp hiếm chưa kịp restart sau deploy).
+
+**Test**: thêm 1 kịch bản mới vào `test-sales-quantity-sync-job.js`,
+mock "strict" đúng hành vi `withLockedAppDataValue()` THẬT (đòi dòng
+có sẵn, khác mock cũ "dễ dãi" coi key-thiếu như rỗng — đây chính là lý
+do bộ test cũ không bắt được lỗi này từ đầu) — tự xác nhận bắt được
+lỗi thật (tắt bản vá thì fail đúng kiểu lỗi quan sát được trên log,
+bật lại thì pass) + xác nhận chu kỳ 20 phút giờ THỰC SỰ chặn đúng lần
+gọi thứ 2. Hồi quy `test-sales-quantity-api-client.js`/`test-sales-
+quantity-routes.js`/`test-inventory-recon.js`, không regression.
+
+**Vá thêm 1 race condition hẹp do agent review độc lập phát hiện**:
+bước "mồi" key lúc đầu dùng `setAppDataValue()` (upsert đầy đủ) — nếu
+2 tiến trình PM2 cluster cùng thấy key chưa tồn tại gần như đồng thời
+(route fire-and-forget ở `routes/shelfStock.js` khi mở tab Ghi Nhận/
+Hạn Sử Dụng không bị giới hạn vào đúng 1 tiến trình như tick nền), tiến
+trình "mồi" chậm hơn có thể vô tình GHI ĐÈ mất `lastSyncAt` tiến trình
+kia vừa ghi xong — hậu quả chỉ 1 lượt gọi dư sang đối tác đúng 1 lần
+duy nhất (không mất dữ liệu, không lặp lại). Đã thêm hàm mới
+`setAppDataValueIfMissing()` (INSERT-ONLY, không có nhánh ghi đè) vào
+`lib/appData.js`, dùng thay cho `setAppDataValue()` ở đúng bước mồi
+này — loại bỏ hẳn rủi ro ghi đè dù có đua thật.
+
+**Thao tác deploy**: chỉ cần copy code + `pm2 restart` — bản thân việc
+restart chính là bước "sửa" dữ liệu CSDL còn thiếu (qua `seedDefaults()`
+tự backfill), không cần chạy SQL tay. Không đổi schema/biến môi
+trường/dependencies.

@@ -168,6 +168,28 @@ async function setAppDataValue(key, value) {
   cacheInvalidate(key);
 }
 
+// setAppDataValueIfMissing(key, value) — INSERT-ONLY (12/2026, agent review độc lập phát hiện race
+// condition hẹp ở jobs/salesQuantitySync.js::shouldSyncNow(): "mồi" key lần đầu bằng setAppDataValue()
+// ở trên — vốn là UPSERT đầy đủ — khiến 1 tiến trình PM2 "mồi" CHẬM HƠN có thể vô tình GHI ĐÈ lên state
+// tiến trình KIA vừa ghi xong qua withLockedAppDataValue() ngay sau đó, nếu cả 2 cùng thấy key null và
+// cùng mồi gần như đồng thời). Dùng cho ĐÚNG tình huống "mồi key lần đầu nếu chưa có, không đụng gì nếu
+// đã có" — bỏ hẳn nhánh WHEN MATCHED nên dù có đua, tiến trình đến SAU không thể ghi đè tiến trình đến
+// TRƯỚC nữa (an toàn ngay cả khi gọi song song, không cần transaction/khoá riêng).
+async function setAppDataValueIfMissing(key, value) {
+  const pool = await getPool();
+  await pool.request()
+    .input('k', sql.NVarChar(100), key)
+    .input('v', sql.NVarChar(sql.MAX), JSON.stringify(value))
+    .query(`
+      MERGE dbo.AppData WITH (HOLDLOCK) AS target
+      USING (SELECT @k AS DataKey) AS src
+      ON target.DataKey = src.DataKey
+      WHEN NOT MATCHED THEN
+        INSERT (DataKey, DataValue) VALUES (@k, @v);
+    `);
+  cacheInvalidate(key);
+}
+
 // Ghi CÓ ĐIỀU KIỆN: chỉ áp dụng nếu UpdatedAt hiện tại trong DB vẫn khớp đúng expectedVersion đã đọc
 // trước đó — UPDATE ... WHERE ... là 1 lệnh nguyên tử ở tầng SQL Server nên an toàn trước race
 // condition thật (2 request tới cùng lúc), không chỉ là kiểm tra "đọc rồi so sánh rồi ghi" ở tầng app.
@@ -244,5 +266,5 @@ async function withLockedAppDataValue(key, mutatorFn) {
 module.exports = {
   getAppDataValue, getAppDataValueCached, getAppDataValueWithVersion, getAllAppData,
   getAllAppDataWithVersionsCached,
-  setAppDataValue, setAppDataValueIfVersionMatches, withLockedAppDataValue
+  setAppDataValue, setAppDataValueIfMissing, setAppDataValueIfVersionMatches, withLockedAppDataValue
 };
