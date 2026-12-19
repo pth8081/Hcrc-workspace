@@ -979,6 +979,13 @@ const DEFAULTS = {
   // chạy vòng lặp đồng bộ giá cho ĐÚNG 1 Mã Điểm (xem jobs/priceSync.js claimPriceSyncSlot()) — CÙNG bài
   // học thêm sẵn vào DEFAULTS như stocktakeSessions ngay trên, không để dành.
   priceSyncLocks: {},
+  // salesQuantitySyncState (jobs/salesQuantitySync.js — chu kỳ đồng bộ "Số Lượng Bán" 20 phút, 12/2026)
+  // — LỖI THẬT phát hiện qua Nhật Ký Lỗi Hệ Thống production: key này KHÔNG được thêm vào DEFAULTS lúc
+  // mới xây tính năng, khiến withLockedAppDataValue('salesQuantitySyncState', ...) THẤT BẠI VĨNH VIỄN
+  // (đòi dòng đã có sẵn, không tự tạo) — lặp lại ĐÚNG bài học priceSyncLocks/stocktakeSessions ở trên,
+  // chỉ là bị bỏ sót ở tính năng này. Thêm vào đây để lần `pm2 restart` kế tiếp tự backfill (seedDefaults()
+  // chạy MỖI LẦN khởi động, chỉ INSERT nếu key CHƯA có — an toàn, không ghi đè state đang chạy thật).
+  salesQuantitySyncState: {},
   // stocktakeUserAccess (Tab 8 Cấu Hình Người Dùng) / stocktakeCounts (Tab 2/3/4 Gom Mã/Kiểm Đếm/Kiểm
   // Soát) — thêm NGAY từ đầu (bài học shelfLocations/stocktakeSessions ở trên), không để dành.
   stocktakeUserAccess: [],

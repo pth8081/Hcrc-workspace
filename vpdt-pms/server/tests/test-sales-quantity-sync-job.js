@@ -4,15 +4,27 @@
 // và lib/salesQuantitySnapshotStore.js qua require.cache, dựng server HTTP thật cục bộ cho API đối tác.
 'use strict';
 const http = require('http');
+const fs = require('fs');
+const path = require('path');
 const assert = require('assert');
 
-function makeFakeAppData(store) {
+// strict (12/2026, LỖI THẬT phát hiện qua Nhật Ký Lỗi Hệ Thống production — mock CŨ coi key chưa tồn
+// tại CŨNG NHƯ null, KHÁC HẲN lib/appData.js thật: withLockedAppDataValue() THẬT đòi hỏi dòng đã CÓ
+// SẴN trong dbo.AppData, throw "Key không tồn tại..." nếu chưa — mock cũ "dễ dãi" này là lý do bug THẬT
+// không bị bộ test cũ bắt được) — strict=true mô phỏng ĐÚNG hành vi throw đó, chỉ setAppDataValue() mới
+// tạo được dòng mới (upsert, giống MERGE thật).
+function makeFakeAppData(store, { strict = false } = {}) {
   const clone = (v) => (v === null || v === undefined ? v : JSON.parse(JSON.stringify(v)));
   return {
     async getAppDataValue(key) { return clone(store[key] !== undefined ? store[key] : null); },
     async getAppDataValueCached(key) { return clone(store[key] !== undefined ? store[key] : null); },
     async setAppDataValue(key, value) { store[key] = clone(value); },
+    // setAppDataValueIfMissing — INSERT-ONLY (vá race condition agent review phát hiện ở hotfix #2):
+    // CHỈ ghi nếu key CHƯA có, không ghi đè nếu đã tồn tại (mirror ĐÚNG MERGE ... WHEN NOT MATCHED thật,
+    // KHÔNG có nhánh WHEN MATCHED như setAppDataValue() ở trên).
+    async setAppDataValueIfMissing(key, value) { if (store[key] === undefined) store[key] = clone(value); },
     async withLockedAppDataValue(key, mutatorFn) {
+      if (strict && store[key] === undefined) throw new Error(`Key không tồn tại trong AppData: ${key}`);
       const current = store[key] !== undefined ? clone(store[key]) : null;
       const next = await mutatorFn(current);
       store[key] = clone(next);
@@ -48,12 +60,12 @@ function makeFakeSalesQuantitySnapshotStore(store) {
 // require trực tiếp resolveInventoryApiCreds() từ đó) LẪN jobs/salesQuantitySync.js "sạch", trỏ
 // lib/appData + lib/salesQuantitySnapshotStore bên trong sang fakeStore CHUNG — mô phỏng đúng 1 tiến
 // trình PM2 MỚI, cùng đọc/ghi 1 "CSDL" chung.
-function requireFreshSalesQuantitySync(store) {
+function requireFreshSalesQuantitySync(store, appDataOpts) {
   const appDataPath = require.resolve('../lib/appData');
   const snapshotStorePath = require.resolve('../lib/salesQuantitySnapshotStore');
   const inventorySyncPath = require.resolve('../jobs/inventorySync');
   const jobPath = require.resolve('../jobs/salesQuantitySync');
-  require.cache[appDataPath] = { id: appDataPath, filename: appDataPath, loaded: true, exports: makeFakeAppData(store) };
+  require.cache[appDataPath] = { id: appDataPath, filename: appDataPath, loaded: true, exports: makeFakeAppData(store, appDataOpts) };
   require.cache[snapshotStorePath] = { id: snapshotStorePath, filename: snapshotStorePath, loaded: true, exports: makeFakeSalesQuantitySnapshotStore(store) };
   delete require.cache[inventorySyncPath];
   delete require.cache[jobPath];
@@ -176,6 +188,82 @@ async function main() {
         const second = await syncTodaySalesQuantity({ force: false });
         assert.strictEqual(second.skipped, true, 'lần 2 ngay sau lần 1 (chưa tới 20 phút) phải bị bỏ qua');
         assert.strictEqual(callCount, 1, 'KHÔNG được gọi lại đối tác khi chưa tới chu kỳ');
+      } finally { cleanup(); }
+    } finally {
+      server.close();
+      delete process.env.BRGMART_INVENTORY_API_KEY;
+      delete process.env.BRGMART_INVENTORY_API_BASE_URL;
+    }
+  });
+
+  await test('LỖI THẬT (12/2026, Nhật Ký Lỗi Hệ Thống production — "Key không tồn tại trong AppData: salesQuantitySyncState" lặp lại VÔ THỜI HẠN mỗi 5 phút): key CHƯA TỪNG được seed (mock strict, mô phỏng ĐÚNG hành vi withLockedAppDataValue thật đòi dòng có sẵn) -> PHẢI tự mồi key, KHÔNG log lỗi, VÀ chu kỳ 20 phút phải THỰC SỰ có hiệu lực ngay từ lần đầu', async () => {
+    let callCount = 0;
+    const server = await startServer((req, res) => {
+      callCount++;
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ rows: [{ maHang: 'A', maDiem: '004', ngay: '2026-12-18', soLuongBan: 1 }] }));
+    });
+    const store = {}; // RỖNG HOÀN TOÀN — đúng tình huống thật: key 'salesQuantitySyncState' chưa từng seed.
+    const consoleErrors = [];
+    const originalConsoleError = console.error;
+    console.error = (...args) => { consoleErrors.push(args.join(' ')); };
+    try {
+      const port = server.address().port;
+      process.env.BRGMART_INVENTORY_API_KEY = 'test-key';
+      process.env.BRGMART_INVENTORY_API_BASE_URL = `http://127.0.0.1:${port}`;
+      const { syncTodaySalesQuantity, cleanup } = requireFreshSalesQuantitySync(store, { strict: true });
+      try {
+        const first = await syncTodaySalesQuantity({ force: false });
+        assert.strictEqual(first.ok, true, 'lần đầu (key chưa seed) vẫn phải đồng bộ thành công');
+        assert.strictEqual(callCount, 1);
+        assert.ok(store.salesQuantitySyncState !== undefined, 'phải TỰ TẠO (seed) key salesQuantitySyncState sau lần gọi đầu, không được để trống mãi');
+        const noisy = consoleErrors.find((m) => m.includes('không khoá được trạng thái chu kỳ'));
+        assert.ok(!noisy, `KHÔNG được log lỗi "không khoá được trạng thái chu kỳ" ở lần đầu (key đã được mồi trước khi khoá), thực tế: ${JSON.stringify(consoleErrors)}`);
+        // Xác nhận chu kỳ 20 phút giờ THỰC SỰ có hiệu lực (trước khi vá, key không bao giờ seed được nên
+        // throttle này KHÔNG BAO GIỜ chặn, job gọi đối tác mỗi 5 phút/lần thay vì đúng 20 phút).
+        const second = await syncTodaySalesQuantity({ force: false });
+        assert.strictEqual(second.skipped, true, 'lần 2 ngay sau lần 1 phải bị bỏ qua (chu kỳ 20 phút phải THỰC SỰ có hiệu lực)');
+        assert.strictEqual(callCount, 1, 'KHÔNG được gọi lại đối tác ở lần 2 (chứng minh throttle hoạt động thật, không chỉ "trông như hoạt động")');
+      } finally { cleanup(); }
+    } finally {
+      console.error = originalConsoleError;
+      server.close();
+      delete process.env.BRGMART_INVENTORY_API_KEY;
+      delete process.env.BRGMART_INVENTORY_API_BASE_URL;
+    }
+  });
+
+  await test('Vá race condition (agent review phát hiện): tiến trình B "mồi" CHẬM HƠN KHÔNG được ghi đè state tiến trình A vừa ghi xong qua withLockedAppDataValue', async () => {
+    const server = await startServer((req, res) => {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ rows: [{ maHang: 'A', maDiem: '004', ngay: '2026-12-18', soLuongBan: 1 }] }));
+    });
+    const store = {};
+    try {
+      const port = server.address().port;
+      process.env.BRGMART_INVENTORY_API_KEY = 'test-key';
+      process.env.BRGMART_INVENTORY_API_BASE_URL = `http://127.0.0.1:${port}`;
+      // Tiến trình A: chạy ĐẦY ĐỦ shouldSyncNow() (mồi + khoá + ghi lastSyncAt thật) trên store CHUNG.
+      const { syncTodaySalesQuantity, cleanup } = requireFreshSalesQuantitySync(store, { strict: true });
+      try {
+        await syncTodaySalesQuantity({ force: false });
+        const afterA = JSON.parse(JSON.stringify(store.salesQuantitySyncState));
+        assert.ok(afterA && afterA.lastSyncAt, 'Tiến trình A phải đã ghi lastSyncAt thật vào store chung');
+        // Tiến trình B: "mồi" CHẬM HƠN (giống kịch bản race agent review mô tả — B đọc thấy null TRƯỚC
+        // khi A commit xong, nhưng tới lúc B thực sự gọi bước mồi thì A đã ghi xong rồi) — gọi THẲNG
+        // setAppDataValueIfMissing() y hệt code thật gọi (qua ĐÚNG module fake appData đang nằm trong
+        // require.cache nhờ requireFreshSalesQuantitySync() ở trên), với key ĐÃ CÓ SẴN giá trị thật của A.
+        const { setAppDataValueIfMissing } = require('../lib/appData');
+        await setAppDataValueIfMissing('salesQuantitySyncState', {});
+        assert.deepStrictEqual(store.salesQuantitySyncState, afterA, 'LỖI RACE: bước "mồi" của tiến trình B KHÔNG được ghi đè/xoá mất lastSyncAt tiến trình A vừa ghi xong');
+        // Guard tĩnh bổ sung (mock trên chạy đồng bộ nên KHÔNG thể tự ép xảy ra race thật giữa 2 lượt
+        // gọi song song — test trên chỉ xác nhận ĐÚNG setAppDataValueIfMissing() có an toàn INSERT-ONLY,
+        // không tự xác nhận job THẬT có gọi đúng hàm này hay lỡ quay lại dùng setAppDataValue() upsert):
+        // đọc thẳng mã nguồn, xác nhận dòng mồi key gọi ĐÚNG setAppDataValueIfMissing(), không phải
+        // setAppDataValue().
+        const jobSrc = fs.readFileSync(path.join(__dirname, '..', 'jobs', 'salesQuantitySync.js'), 'utf8');
+        assert.ok(/setAppDataValueIfMissing\(\s*['"]salesQuantitySyncState['"]/.test(jobSrc),
+          'jobs/salesQuantitySync.js PHẢI mồi key salesQuantitySyncState qua setAppDataValueIfMissing() (INSERT-ONLY), KHÔNG được quay lại dùng setAppDataValue() (upsert, có thể ghi đè race)');
       } finally { cleanup(); }
     } finally {
       server.close();

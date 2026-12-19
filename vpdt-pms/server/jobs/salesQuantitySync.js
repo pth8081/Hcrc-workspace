@@ -14,7 +14,7 @@
 //      gọi, không phải dữ liệu join-critical.
 const { fetchSalesQuantityReport, SalesQuantityApiAuthError } = require('../lib/salesQuantityApiClient');
 const { replaceSalesQuantitySnapshot, getSalesQuantitySnapshotStats } = require('../lib/salesQuantitySnapshotStore');
-const { withLockedAppDataValue } = require('../lib/appData');
+const { getAppDataValue, setAppDataValueIfMissing, withLockedAppDataValue } = require('../lib/appData');
 const { assertSafeExternalUrl } = require('../lib/ssrfGuard');
 // TÁI DÙNG resolveInventoryApiCreds() — xem chú thích đầu file. Require TRỄ bên trong hàm sẽ không cần
 // thiết ở đây (không có vòng lặp require giữa 2 file jobs/*.js) nên require thẳng ở top như các import
@@ -48,6 +48,24 @@ async function shouldSyncNow(force) {
   if (force) return true;
   let should = false;
   try {
+    // "Mồi" key lần đầu nếu CHƯA TỪNG tồn tại trong dbo.AppData (12/2026, LỖI THẬT phát hiện qua Nhật
+    // Ký Lỗi Hệ Thống production — xảy ra LIÊN TỤC mỗi 5 phút, vô thời hạn): withLockedAppDataValue()
+    // ĐÒI HỎI dòng đã CÓ SẴN (throw "Key không tồn tại" nếu chưa, xem lib/appData.js), KHÔNG tự tạo mới
+    // — khác hẳn 'inventoryApiConfig' của Tồn Kho (jobs/inventorySync.js) vốn LUÔN đã được admin tạo sẵn
+    // qua form Cấu Hình API TRƯỚC KHI job chạy tới. 'salesQuantitySyncState' là key NỘI BỘ của CHÍNH job
+    // này — không có màn cấu hình nào seed nó trước, nên withLockedAppDataValue() thất bại VĨNH VIỄN
+    // mỗi lần gọi kể từ khi tính năng ra đời. Hệ quả kép: (1) log lỗi rác liên tục, (2) chu kỳ 20 phút
+    // KHÔNG BAO GIỜ có hiệu lực thật — luôn rơi vào should=true của catch bên dưới, gọi đối tác mỗi 5
+    // phút/lần (đúng tick server.js) thay vì đúng 20 phút như thiết kế.
+    // DÙNG setAppDataValueIfMissing() (INSERT-ONLY, KHÔNG phải setAppDataValue() upsert đầy đủ) — agent
+    // review độc lập phát hiện: dùng upsert ở đây có thể để 1 tiến trình PM2 "mồi" CHẬM HƠN GHI ĐÈ mất
+    // state tiến trình KIA vừa ghi xong qua withLockedAppDataValue() ngay sau, nếu 2 tiến trình cùng
+    // thấy key null gần như đồng thời (route fire-and-forget ở routes/shelfStock.js không gate theo
+    // isSchedulerInstance như tick nền server.js, nên CÓ THỂ rơi vào tiến trình PM2 khác). INSERT-ONLY
+    // loại bỏ hẳn rủi ro này — tiến trình đến sau không còn cách nào ghi đè tiến trình đến trước.
+    if ((await getAppDataValue('salesQuantitySyncState')) === null) {
+      await setAppDataValueIfMissing('salesQuantitySyncState', {});
+    }
     await withLockedAppDataValue('salesQuantitySyncState', (cur) => {
       const state = cur || {};
       const elapsedMs = state.lastSyncAt ? Date.now() - new Date(state.lastSyncAt).getTime() : Infinity;
