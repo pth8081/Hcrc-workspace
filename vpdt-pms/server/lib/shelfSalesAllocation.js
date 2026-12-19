@@ -1,0 +1,83 @@
+// lib/shelfSalesAllocation.js — Phân bổ "Số Lượng Bán" vào từng dòng Ghi Nhận Trên Kệ (shelfRecords),
+// ưu tiên trừ vào lô GHI NHẬN/CẬP NHẬT HÔM NAY trước khi tràn sang lô "quá khứ" (FEFO trong từng nhóm) —
+// BẢN SAO SERVER-SIDE, THUẦN LOGIC (không DOM/DB.*, chỉ nhận mảng record + object sold-by-maHang) của
+// computeShelfSalesAllocationByRecordId() (public/js/module-vanhanh.js) — dùng cho
+// jobs/shelfAutoSoldOut.js (tự động đánh dấu "Đã bán hết" khi ước tính Còn Lại <= 0). HAI BẢN PHẢI SỬA
+// ĐỒNG THỜI nếu đổi quy tắc phân bổ (cùng tinh thần lib/approvalOverdue.js mirror core.js, lib/payroll.js
+// mirror index.html — xem chú thích tại các file đó).
+//
+// GIẢ ĐỊNH CẦN LƯU Ý (y hệt bản client): API đối tác chỉ trả TỔNG số lượng bán/ngày theo (Mã Điểm, Mã
+// Hàng) — KHÔNG có giờ giấc/mã lô từng giao dịch — nên không có cách nào biết CHÍNH XÁC bán ra từ lô
+// nào. Quy tắc "hôm nay trước, FEFO trong nhóm" là quy tắc NGHIỆP VỤ người dùng xác nhận (12/2026), không
+// phải dữ liệu chính xác tuyệt đối — đây CHÍNH LÀ rủi ro người dùng đã được cảnh báo và chấp nhận khi
+// dùng kết quả này để TỰ ĐỘNG ghi dữ liệu thật (jobs/shelfAutoSoldOut.js).
+const { parseVNDateTime } = require('./recordActions');
+
+function isShelfRecordCreatedToday(dateStr) {
+  if (!dateStr) return false;
+  const d = parseVNDateTime(dateStr) || new Date(dateStr);
+  if (isNaN(d.getTime())) return false;
+  const now = new Date();
+  return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+}
+
+// records: mảng shelfRecords — CALLER lo lọc đúng 1 dept (hàm này KHÔNG tự lọc dept, để linh hoạt cho
+// test/caller) — chỉ tự lọc quantity > 0 bên trong (lô đã về 0 không cần phân bổ gì thêm).
+// salesByMaHang: {maHang: soLuongBan} — CHỈ truyền snapshot "Bán Hôm Nay" khi dùng cho tự động hoá
+// (jobs/shelfAutoSoldOut.js) — KHÔNG BAO GIỜ truyền "Tổng Bán" (khoảng ngày tuỳ chọn) vào mục đích ghi
+// dữ liệu tự động, đúng thiết kế đã thống nhất với người dùng.
+// Trả về Map(recordId -> {soldToday, remainingToday}).
+function computeShelfSalesAllocationByRecordId(records, salesByMaHang) {
+  const result = new Map();
+  if (!salesByMaHang) return result;
+  const items = (records || []).filter(r => r && Number(r.quantity) > 0);
+  const dsuParent = new Map();
+  const dsuFind = (x) => { while (dsuParent.get(x) !== x) { dsuParent.set(x, dsuParent.get(dsuParent.get(x))); x = dsuParent.get(x); } return x; };
+  const dsuUnion = (a, b) => { const ra = dsuFind(a), rb = dsuFind(b); if (ra !== rb) dsuParent.set(ra, rb); };
+  const dsuEnsure = (x) => { if (!dsuParent.has(x)) dsuParent.set(x, x); };
+  const recordNodeKey = (r) => `R:${r.id}`;
+  items.forEach(r => {
+    const rk = recordNodeKey(r);
+    dsuEnsure(rk);
+    if (r.maHang) { const hk = `H:${r.maHang}`; dsuEnsure(hk); dsuUnion(rk, hk); }
+    if (r.maVach) { const vk = `V:${r.maVach}`; dsuEnsure(vk); dsuUnion(rk, vk); }
+  });
+  const groups = new Map(); // root -> { records: [...], maHang: '<đại diện>' }
+  items.forEach(r => {
+    const root = dsuFind(recordNodeKey(r));
+    if (!groups.has(root)) groups.set(root, { records: [], maHang: '' });
+    const g = groups.get(root);
+    g.records.push(r);
+    if (!g.maHang && r.maHang) g.maHang = r.maHang;
+  });
+  for (const g of groups.values()) {
+    if (!g.maHang) continue;
+    const soldQtyTotal = salesByMaHang[g.maHang];
+    if (soldQtyTotal === undefined) continue;
+    // Ưu tiên lô GHI NHẬN/CẬP NHẬT HÔM NAY trước (y hệt bản client — xem chú thích đầy đủ tại
+    // computeShelfSalesAllocationByRecordId(), public/js/module-vanhanh.js). Trong CÙNG 1 nhóm (hôm nay
+    // hoặc quá khứ), vẫn giữ FEFO: hết hạn sớm nhất lên đầu; lô KHÔNG có hạn sử dụng xếp SAU CÙNG trong
+    // nhóm, tiebreak theo createdAt để kết quả ổn định.
+    const sortedLots = [...g.records].sort((a, b) => {
+      const aToday = isShelfRecordCreatedToday(a.lastScannedAt || a.createdAt) ? 0 : 1;
+      const bToday = isShelfRecordCreatedToday(b.lastScannedAt || b.createdAt) ? 0 : 1;
+      if (aToday !== bToday) return aToday - bToday;
+      if (!a.expiryDate && !b.expiryDate) return String(a.createdAt || '').localeCompare(String(b.createdAt || ''));
+      if (!a.expiryDate) return 1;
+      if (!b.expiryDate) return -1;
+      return new Date(a.expiryDate) - new Date(b.expiryDate);
+    });
+    // soLuongBan có thể ÂM (trả hàng ròng trong ngày, tài liệu đối tác xác nhận) — clamp về 0, không
+    // "cộng ngược" làm Còn Lại hiện CAO HƠN số đã ghi nhận.
+    let remainingSold = Math.max(0, Number(soldQtyTotal) || 0);
+    for (const lot of sortedLots) {
+      const qty = Number(lot.quantity) || 0;
+      const soldFromThisLot = Math.min(qty, remainingSold);
+      result.set(lot.id, { soldToday: soldFromThisLot, remainingToday: qty - soldFromThisLot });
+      remainingSold -= soldFromThisLot;
+    }
+  }
+  return result;
+}
+
+module.exports = { computeShelfSalesAllocationByRecordId, isShelfRecordCreatedToday };

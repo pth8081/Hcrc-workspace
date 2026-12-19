@@ -14471,3 +14471,80 @@ này — loại bỏ hẳn rủi ro ghi đè dù có đua thật.
 restart chính là bước "sửa" dữ liệu CSDL còn thiếu (qua `seedDefaults()`
 tự backfill), không cần chạy SQL tay. Không đổi schema/biến môi
 trường/dependencies.
+
+## Kiểm Soát Hàng Hóa: tự động đánh dấu "Đã bán hết" khi "Số Lượng Còn Lại" ước tính chạm 0 (12/2026, v32.45)
+
+Theo yêu cầu TRỰC TIẾP của người dùng (sau khi xác nhận cột "Số Lượng
+Còn Lại" trước đây CHỈ đổi màu chữ đỏ khi chạm 0, không buộc được nhân
+viên ghi nhận lại — *"nếu để cột ghi nhận mãi mãi không thay đổi... thì
+nó bị sai số"*): từ nay, mỗi khi job nền "Số Lượng Bán" (20 phút/lần,
+xem mục ở trên) đồng bộ THẬT SỰ thành công, hệ thống **TỰ ĐỘNG** chạy
+tiếp `jobs/shelfAutoSoldOut.js` — với MỌI dòng Ghi Nhận đang active
+(Số Lượng > 0) mà "Số Lượng Còn Lại" ước tính (theo đúng quy tắc phân
+bổ "ưu tiên lô hôm nay, FEFO trong nhóm" ở mục trên) **chạm 0**, hệ
+thống tự đặt "Số Lượng" về 0 — **Y HỆT** như có người bấm nút
+**"✅ Bán Hết"** thủ công.
+
+**⚠️ ĐÁNH ĐỔI ĐÃ CẢNH BÁO VÀ NGƯỜI DÙNG CHẤP NHẬN**: đây là thay đổi RỦI
+RO CAO NHẤT trong cả loạt tính năng "Số Lượng Bán" — hệ thống TỰ GHI dữ
+liệu tồn kho thật dựa trên ƯỚC TÍNH (đối tác BRGMART có thể trễ dữ
+liệu; quy tắc phân bổ "ưu tiên hôm nay/FEFO" là GIẢ ĐỊNH nghiệp vụ,
+không phải số liệu lô chính xác tuyệt đối theo từng giao dịch bán).
+Nếu ước tính sai (ví dụ dữ liệu đối tác trễ 1 nhịp), có thể dòng bị đặt
+"Đã bán hết" dù thực tế trên kệ vẫn còn hàng — nhân viên chỉ cần ghi
+nhận lại lô mới (quét lại) là tự động tạo dòng mới bình thường, không
+mất mát gì, chỉ cần thao tác lại 1 lần.
+
+**AN TOÀN DỮ LIỆU LỊCH SỬ** (yêu cầu rõ ràng của người dùng: *"tất cả
+các báo cáo đối chiếu... phải giữ lại nguyên để biết... thời hạn của
+hàng hóa"*) — tự động hoá này dùng lại **Y HỆT** cơ chế "✅ Bán Hết" đã
+có sẵn (`applyShelfRecordEdit({quantity:0})`), tuyệt đối KHÔNG xoá
+dòng:
+- Hạn Sử Dụng/Mã Hàng/Mã Vạch/Quầy Kệ/Người Tạo (creator) GIỮ NGUYÊN
+  100%.
+- Dòng vẫn hiện đầy đủ ở **"📊 Báo Cáo"** (badge "⚪ Đã bán hết")/
+  **"📊 Đối Chiếu"**/Xuất Excel — chỉ ẩn khỏi **"⏰ Hạn Sử Dụng"** MẶC
+  ĐỊNH (vẫn có ô tick "Hiện cả dòng đã bán hết" để xem lại).
+- Ghi lại rõ **"Người Cập Nhật Gần Nhất" = "Hệ thống (tự động — Số
+  Lượng Bán)"** (khác hẳn tên người thật) — để phân biệt NGAY đây là
+  tự động, không phải ai đó tự tay bấm Bán Hết.
+
+**Chỉ dùng "Bán Hôm Nay"** (snapshot cố định trong ngày) — **KHÔNG BAO
+GIỜ** dùng "Tổng Bán" (khoảng ngày người dùng tự chọn ở Báo Cáo/Đối
+Chiếu) để tự động ghi dữ liệu — "Tổng Bán" chỉ là số XEM THAM KHẢO,
+không gắn với bất kỳ hành động tự động nào.
+
+**Kiến trúc**: `lib/shelfSalesAllocation.js` (bản sao SERVER-SIDE,
+thuần logic, KHÔNG phụ thuộc DOM/`DB.*`, của
+`computeShelfSalesAllocationByRecordId()` ở `module-vanhanh.js` —
+**2 BẢN PHẢI SỬA ĐỒNG THỜI** nếu sau này đổi quy tắc phân bổ) +
+`jobs/shelfAutoSoldOut.js` (chạy CHỈ trên `isSchedulerInstance`, ngay
+sau mỗi lượt `syncTodaySalesQuantity()` THẬT SỰ thành công — không
+chạy theo route fire-and-forget khi người dùng mở tab, tránh nhiều
+tiến trình PM2 cluster cùng tự ghi). Có lớp chắn kiểm tra lại "Số
+Lượng" NGAY TRONG giao dịch khoá trước khi ghi — nếu 1 nhân viên vừa
+tự tay Bán Hết/sửa lại dòng đó đúng lúc job chạy tới, job sẽ KHÔNG ghi
+đè thao tác tay mới hơn.
+
+**Vá 1 race condition CONFIRMED do agent review độc lập phát hiện**
+(trước khi merge): lớp chắn ban đầu CHỈ kiểm tra "quantity ≤ 0" — nếu
+nhân viên bấm "💾 Cập Nhật" sang 1 SỐ DƯƠNG KHÁC (đếm lại còn, ví dụ,
+8 — KHÔNG phải Bán Hết) đúng vào khoảng giữa lúc job đọc snapshot để
+tính toán và lúc job khoá được đúng dòng đó, job vẫn ghi đè thẳng về 0
+(mất số liệu tay vừa đếm + xoá dấu vết ai cập nhật). Đã vá đúng gốc:
+so sánh quantity TƯƠI đọc ngay trong giao dịch khoá với CHÍNH quantity
+đã dùng để TÍNH allocation lúc đầu — khác nhau DÙ THEO HƯỚNG NÀO (không
+chỉ riêng "đã về 0") đều bỏ qua, để lượt job kế tiếp (5-20 phút sau) tự
+tính lại với dữ liệu mới nhất.
+
+**Test**: `test-shelf-sales-allocation-lib.js` (11 kịch bản thuần
+logic, đối chiếu CHÍNH XÁC từng con số với
+`test-shelf-sales-fefo-today-priority.js` để 2 bản không trôi dạt khác
+nhau) + `test-shelf-auto-sold-out-job.js` (9 kịch bản tích hợp đầy đủ
+qua job thật — kể cả 2 race condition riêng biệt, cách ly nhiều siêu
+thị, nhiều lô hôm nay/quá khứ) — tự xác nhận bắt được lỗi thật qua
+self-verify (tắt bản vá thì fail đúng dự đoán, bật lại thì pass). Hồi
+quy toàn bộ test "Số Lượng Bán"/Đối Chiếu liên quan, không regression.
+
+**Thao tác deploy**: chỉ cần copy code + `pm2 restart`. Không đổi
+schema/biến môi trường/dependencies.
