@@ -239,14 +239,29 @@ const REPORT_NAV_TREE = [
 
 // PHÁT HIỆN theo yêu cầu người dùng (10/2026): quyền admin-grant riêng "Xem Toàn Bộ Tab Báo Cáo"
 // (perms.reportViewAll, xem systemSection.html mục 24) bỏ qua giới hạn theo quyền module bên dưới;
-// user.reportExtraKeys mở thêm TỪNG tab cụ thể. Đây CHỈ ảnh hưởng tab nào HIỆN trên nav — dữ liệu THẬT
-// trả về vẫn luôn qua đúng filter*ForUser()/canView*() thật ở routes/reports.js (không đổi, không bypass
-// phạm vi phòng ban/quyền sở hữu bản ghi thật của từng collection) — NGOẠI LỆ DUY NHẤT là "checklist"
-// (xem REPORT_KEY_ACCESS_FN + filterChecklistSubmissionsForReportCrossView ở lib/recordViewScope.js):
-// module đó phân quyền PHẲNG dựa trên "có tham gia hay không" (tự nộp bài/được phân công kiểm soát), nên
-// "xem chéo" ĐÚNG NGHĨA phải thấy được TOÀN BỘ báo cáo dù không tham gia gì — không có khái niệm "phạm vi
-// phòng ban" nào để giữ nguyên như các module khác.
+// user.reportExtraKeys mở thêm TỪNG tab cụ thể.
 //
+// MỞ RỘNG (12/2026, theo yêu cầu TRỰC TIẾP người dùng: "người được cấp quyền xem toàn bộ module báo cáo
+// thì có thể xem được tất cả các báo cáo hiện tại ở các module mà không cần phải truy cập vào từng
+// module") — TRƯỚC ĐỢT NÀY, đoạn chú thích cũ ở đây nói "CHỈ ảnh hưởng tab nào HIỆN trên nav — dữ liệu
+// THẬT vẫn đòi đúng quyền module gốc" là ĐÚNG THỰC TẾ lúc đó (chỉ 2 ngoại lệ checklist/muaHang có dữ
+// liệu thật theo kịp) — nay đã mở rộng dữ liệu thật theo kịp cho 24 collection nữa ở routes/reports.js
+// (REPORT_CROSS_VIEW_OPEN_COLLECTIONS, xem chú thích đầy đủ tại đó) — nút nav + dữ liệu thật đã NHẤT
+// QUÁN với nhau cho toàn bộ các collection đó (không còn "nút hiện nhưng bấm không được").
+//
+// CỐ Ý LOẠI TRỪ TOÀN BỘ nhóm Nhân Sự khỏi cả 2 bước (nav lẫn dữ liệu thật) — xác nhận rõ ràng với người
+// dùng: reportViewAll/reportExtraKeys KHÔNG được bỏ qua quyền module gốc cho các báo cáo Nhân Sự (Phản
+// Hồi Nhân Sự, Hồ Sơ Onboarding/Offboarding, Nghỉ Phép, Đổi Ca, Đào Tạo, Tuyển Dụng, Thăng Tiến,
+// Onboarding Tân Binh) — REPORT_VIEWALL_EXCLUDED_KEYS dưới đây chặn ĐÚNG những key này tại nav, khớp với
+// routes/reports.js (các collection tương ứng KHÔNG có mặt trong REPORT_CROSS_VIEW_OPEN_COLLECTIONS) —
+// tránh đúng kiểu lỗi CLAUDE.md cảnh báo "nút hiện nhưng bấm không được" theo chiều ngược lại (nếu để
+// nav hiện mà dữ liệu vẫn chặn).
+const REPORT_VIEWALL_EXCLUDED_KEYS = new Set([
+  'trainingClasses', 'trainingRegistrations', 'trainingTests', 'trainingTestSubmissions',
+  'trainingCourses', 'trainingPlans', 'recruitmentJobs', 'recruitmentReferrals',
+  'careerPaths', 'careerPathConfirmations', 'onboardingPaths', 'onboardingProgress',
+  'hr', 'hrLifecycle', 'leaveRequest', 'shiftSwapRequest'
+]);
 // Một số key KHÔNG dùng hasModuleAccess() làm mặc định được — "checklist" có tab Báo Cáo RIÊNG bên trong
 // chính module đó (module-checklist tách biệt hoàn toàn khỏi Báo Cáo tổng hợp, xem mục 4.7 tài liệu),
 // quyền thật là checklistReportView (KHÔNG PHẢI quyền "vào module" phẳng như đa số module khác) — tái
@@ -254,8 +269,10 @@ const REPORT_NAV_TREE = [
 // đúng người có quyền xem báo cáo checklist thật, không mở tràn cho mọi người có quyền module 0.
 const REPORT_KEY_ACCESS_FN = { checklist: 'canViewChecklistReportsClient', muaHang: 'canViewPurchasingReportClient', shelfRecords: 'canViewShelfReportClient', stocktakeSessions: 'canViewStocktakeReportClient' };
 function isReportKeyVisible(key) {
-  if (currentUser?.perms?.reportViewAll) return true;
-  if (getEffectiveReportExtraKeys(currentUser).includes(key)) return true;
+  if (!REPORT_VIEWALL_EXCLUDED_KEYS.has(key)) {
+    if (currentUser?.perms?.reportViewAll) return true;
+    if (getEffectiveReportExtraKeys(currentUser).includes(key)) return true;
+  }
   const fnName = REPORT_KEY_ACCESS_FN[key];
   if (fnName) { const fn = window[fnName]; return typeof fn === 'function' ? !!fn(currentUser) : false; }
   return hasModuleAccess(currentUser, key);

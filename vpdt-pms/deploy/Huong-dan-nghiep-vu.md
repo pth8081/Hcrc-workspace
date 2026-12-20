@@ -14548,3 +14548,82 @@ quy toàn bộ test "Số Lượng Bán"/Đối Chiếu liên quan, không regre
 
 **Thao tác deploy**: chỉ cần copy code + `pm2 restart`. Không đổi
 schema/biến môi trường/dependencies.
+
+## "📊 Báo Cáo": mở rộng "Xem Toàn Bộ Tab Báo Cáo" (reportViewAll) ra 24 báo cáo, loại trừ TOÀN BỘ Nhân Sự (12/2026, v32.46)
+
+Theo yêu cầu TRỰC TIẾP của người dùng: *"người được cấp quyền xem toàn
+bộ module báo cáo thì có thể xem được tất cả các báo cáo hiện tại ở
+các module mà không cần phải truy cập vào từng module"*.
+
+**Hiện trạng trước đợt này** (phát hiện lúc nghiên cứu): quyền
+**"👁️ Xem Toàn Bộ Tab Báo Cáo"** (`reportViewAll`, Phân Quyền → mục
+24) đã tồn tại từ 10/2026, nhưng **CHỈ ảnh hưởng nút nào HIỆN trên
+nav** — dữ liệu thật trả về vẫn luôn đòi đúng quyền module gốc, trừ
+đúng 2 ngoại lệ đã làm trước đó: **Checklist** và **Mua Hàng (BAS/
+Chiết Khấu)**. Nghĩa là cấp `reportViewAll` cho 1 người, họ thấy nút
+"Báo Cáo Hợp Đồng" nhưng bấm vào vẫn bị chặn/rỗng nếu không có quyền
+vào module Hợp Đồng thật — đúng vấn đề người dùng mô tả.
+
+**Đã mở rộng cơ chế "xem chéo" đã chứng minh hoạt động tốt của
+Checklist/Mua Hàng ra thêm 24 báo cáo khác** (`routes/reports.js`,
+`REPORT_CROSS_VIEW_OPEN_COLLECTIONS`): docs, submissions,
+paymentRequests, operationOrders, operationStoreOpenings,
+operationRepairs, shelfRecords, contracts, carRegs, officeReqs,
+meetings, meetingMinutes, internalPosts, itSupportTickets,
+itPriceApprovals, itServiceRenewals, licenses, reportPeriods,
+budgetPeriods, budgetLines, vppRegistrations, tasks,
+uniformIssuances, **stocktakeSessions** (MỚI THÊM vào Báo Cáo lần
+đầu — trước đây collection này hoàn toàn chưa có route lọc SQL riêng,
+client tự rơi về dữ liệu đã tải sẵn qua GET /api/data, không có cách
+nào "xem chéo"). `reportViewAll` (blanket) hoặc `reportExtraKeys`
+(chọn RIÊNG từng báo cáo, chưa có màn admin chỉnh — hiện chỉ gán qua
+script/DB trực tiếp) đều bỏ qua CẢ "Khối 0" (quyền vào module) lẫn
+phạm vi phòng ban/quyền sở hữu bản ghi của 24 báo cáo này — người có
+quyền thấy **TOÀN BỘ**, mọi phòng ban, giống hệt admin xem báo cáo đó.
+Các bước lọc KHÔNG PHẢI an toàn-quyền (VD "licenses" ẩn bản gia hạn
+con, "internalPosts" ẩn bài đang chờ duyệt) vẫn áp dụng bình thường —
+chỉ bỏ qua bước thu hẹp theo QUYỀN, không bỏ qua quy tắc NGHIỆP VỤ.
+
+**LỖI CÓ SẴN TỪ TRƯỚC đã phát hiện + vá cùng đợt này**: báo cáo
+`rebateCalculations` (Mua Hàng/BAS) — filterFn phía dưới
+(`filterRebateCalculationsForReportView`) ĐÃ hỗ trợ `reportViewAll`
+từ lâu, nhưng gate "Khối 0" phía TRƯỚC lại KHÔNG có nhánh bỏ qua
+riêng cho nó (khác `checklistSubmissions` đã làm đúng từ đầu) — người
+chỉ có `reportViewAll` (không có quyền module Mua Hàng thật) vẫn bị
+chặn 403 trước khi tới được filterFn. Đã vá bằng cách thêm
+`rebateCalculations` vào đúng nhánh bỏ qua "Khối 0" cùng
+`checklistSubmissions`.
+
+**CỐ Ý LOẠI TRỪ TOÀN BỘ nhóm Nhân Sự** (xác nhận rõ ràng qua
+AskUserQuestion với người dùng — chọn "Loại trừ TOÀN BỘ nhóm Nhân Sự
+kể cả Đào Tạo/Tuyển Dụng/Thăng Tiến/Onboarding"): Phản Hồi Nhân Sự,
+Hồ Sơ Onboarding/Offboarding (quy trình), Nghỉ Phép, Đổi Ca, Đào Tạo
+(6 báo cáo), Tuyển Dụng (2), Thăng Tiến (2), Onboarding Tân Binh (2) —
+**16 báo cáo này GIỮ NGUYÊN chỉ xem theo đúng quyền module gốc**, dù
+về mặt kỹ thuật mở được y hệt 24 báo cáo kia. Áp dụng cả 2 tầng, nhất
+quán với nhau để tránh "nút hiện nhưng bấm không được" (CLAUDE.md):
+- **Dữ liệu thật** (`routes/reports.js`): 16 collection tương ứng
+  KHÔNG có mặt trong `REPORT_CROSS_VIEW_OPEN_COLLECTIONS` — vẫn đòi
+  đúng quyền module gốc như trước.
+- **Nút nav** (`module-baocaoquantri.js`, `REPORT_VIEWALL_EXCLUDED_KEYS`):
+  `isReportKeyVisible()` bỏ qua hẳn nhánh `reportViewAll`/
+  `reportExtraKeys` cho 16 key này, rơi thẳng về điều kiện module gốc
+  — nút chỉ hiện cho đúng người có quyền module Nhân Sự thật.
+
+**Test**: `test-reports-crossview-expansion.js` (10 kịch bản HTTP thật
+qua `routes/reports.js` — bao gồm xác nhận lỗi `rebateCalculations` đã
+vá, xác nhận postFilter licenses vẫn áp dụng khi cross-view, xác nhận
+nhóm Nhân Sự vẫn chặn) + `test-reports-nav-hr-exclusion.js` (27 kịch
+bản Playwright thật — toàn bộ 16 key Nhân Sự + 7 key mẫu không-Nhân-Sự).
+Tự xác nhận bắt được lỗi thật qua self-verify (tắt từng phần bản vá,
+xác nhận đúng số kịch bản dự đoán fail, bật lại thì pass hết) — tự
+phát hiện VÀ sửa ngay 1 lỗi trong chính bản vá đầu tiên của mình lúc
+tự kiểm tra (thiếu nhánh bỏ qua "Khối 0" cho `rebateCalculations`).
+Hồi quy `test-checklist-report-crossview.js`/`test-khoi0-*-gate.js`/
+`test-report-permission-rollout.js`/`test-shelf-report-*`/
+`test-stocktake-tab7-report.js`/`test-purchasing-rebate-calculate-
+period.js`/`test-perm-matrix-client.js`, không regression.
+
+**Thao tác deploy**: chỉ cần copy code + `pm2 restart`. Không đổi
+schema/biến môi trường/dependencies — `reportViewAll`/`reportExtraKeys`
+đã tồn tại sẵn, không cần thêm quyền mới nào.
