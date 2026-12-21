@@ -14890,6 +14890,33 @@ dễ. Cả 2 việc đã làm xong:
 **Thao tác deploy**: chỉ cần copy code + `pm2 restart`. Không đổi
 `schema.sql`, không có biến môi trường mới, không thêm phụ thuộc.
 
+## Đồng Phục: thêm khối "↩️ Đồng Phục Tôi Bị Thu Hồi" vào Hồ Sơ Cá Nhân (12/2026, v32.56)
+
+Theo yêu cầu người dùng ("triển khai thêm vào Hồ Sơ Cá Nhân luôn
+phần Thu Hồi") — màn **"👕 Đồng Phục Của Tôi"** sẵn có trong **Hồ Sơ
+Cá Nhân** (bấm tên/avatar góc trên bên phải → tab "👕 Đồng Phục Của
+Tôi") trước đây **chỉ có khối cấp phát**, nay có thêm khối
+**"↩️ Đồng Phục Tôi Bị Thu Hồi"** ngay bên dưới — cùng khuôn (nút
+"✅ Xác nhận đã trả" + "🖨️ Phiếu") như tab "👤 Đồng Phục Của Tôi"
+trong module Đồng Phục (v32.55). Giờ có **2 nơi tương đương** cho
+cùng 1 việc — nhân viên dùng nơi nào quen/tiện hơn cũng được, dữ
+liệu và trạng thái xác nhận luôn đồng bộ (cùng 1 nguồn
+`DB.uniformStockAdjustments`).
+
+**Lỗi thật đã vá cùng đợt** (phát hiện khi thêm khối mới, áp dụng
+luôn cho cả khối cấp phát cũ): mở Hồ Sơ Cá Nhân → tab "Đồng Phục Của
+Tôi" trước đây CHỈ nạp file mã nguồn (`module-dongphuc.js`) mà
+**thiếu** bước tải dữ liệu thật (`uniformIssuances`/
+`uniformStockAdjustments` qua `GET /api/data/lazy/uniform`) — 1 nhân
+viên mở thẳng Hồ Sơ Cá Nhân **mà chưa từng vào module Đồng Phục đầy
+đủ trong phiên đăng nhập đó** có thể thấy sai "chưa được cấp phát
+đồng phục nào" dù thực tế đã có, chỉ vì dữ liệu chưa kịp tải. Nay
+tab này tự tải đủ dữ liệu mỗi lần mở, không phụ thuộc đã từng mở
+module Đồng Phục hay chưa.
+
+**Thao tác deploy**: chỉ cần copy code + `pm2 restart`. Không đổi
+`schema.sql`, không có biến môi trường mới, không thêm phụ thuộc.
+
 ## Hợp Đồng Lao Động: chấm dứt tay (TERMINATED/EXPIRED) nay tự cascade Hồ Sơ Nhân Sự sang "Đã nghỉ" (12/2026, v32.48)
 
 LỖI THẬT đã vá (báo cáo người dùng, kèm ảnh chụp thật — hợp đồng

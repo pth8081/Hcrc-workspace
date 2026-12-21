@@ -10018,12 +10018,21 @@ function setProfileSubTab(tab) {
   });
   // Tab "Đồng Phục Của Tôi" cần module-dongphuc.js (thường chỉ nạp lười khi vào module Đồng Phục đầy
   // đủ) — nạp đúng lúc mở tab này (không chặn mở modal/các tab khác chờ tải xong).
+  // LỖI ĐÃ VÁ (12/2026, phát hiện khi thêm phần "↩️ Đồng Phục Tôi Bị Thu Hồi"): trước đây CHỈ gọi
+  // loadModuleGroup('dongphuc') (nạp FILE .js) mà THIẾU loadTabData('uniform') (nạp DỮ LIỆU
+  // DB.uniformIssuances/uniformStockAdjustments qua GET /api/data/lazy/uniform, xem TAB_DATA_GROUPS) —
+  // 1 nhân viên mở Hồ Sơ Cá Nhân → tab này MÀ CHƯA TỪNG vào module Đồng Phục đầy đủ trong phiên (đúng
+  // đối tượng chính của tính năng này, vì trước v32.55 họ không vào được module) sẽ thấy "chưa được cấp
+  // phát đồng phục nào" SAI — không phải vì họ thật sự chưa có, mà vì dữ liệu chưa bao giờ được tải.
   if (tab === 'UNIFORM') {
-    loadModuleGroup('dongphuc').then(() => {
+    Promise.all([loadModuleGroup('dongphuc'), loadTabData('uniform')]).then(() => {
       if (typeof renderMyUniformIssuancesTable === 'function') renderMyUniformIssuancesTable();
+      if (typeof renderMyUniformRecallsTable === 'function') renderMyUniformRecallsTable();
     }).catch(() => {
       const wrap = document.getElementById('pfUniformListWrap');
       if (wrap) wrap.innerHTML = '<p class="text-center text-red-600 p-4">Không tải được dữ liệu, vui lòng thử lại.</p>';
+      const recallWrap = document.getElementById('pfUniformRecallListWrap');
+      if (recallWrap) recallWrap.innerHTML = '<p class="text-center text-red-600 p-4">Không tải được dữ liệu, vui lòng thử lại.</p>';
     });
   }
 }

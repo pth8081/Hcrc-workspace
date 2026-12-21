@@ -3450,10 +3450,21 @@
          trộn nhất — xem renderMyUniformIssuancesTable() ở module-dongphuc.js (nạp lười qua
          loadModuleGroup('dongphuc') ở openProfileModal(), vì module này bình thường chỉ nạp khi vào
          module Đồng Phục đầy đủ). -->
-    <div id="pfUniformSection" class="hidden space-y-2 text-xs">
-      <p class="text-[11px] text-gray-500">Các phiếu đồng phục đã được cấp cho bạn — bấm "Xác nhận đã nhận" sau khi thực nhận đầy đủ.</p>
-      <div id="pfUniformListWrap" class="space-y-2">
-        <p class="text-center text-gray-500 italic p-4">⏳ Đang tải...</p>
+    <div id="pfUniformSection" class="hidden space-y-3 text-xs">
+      <div>
+        <p class="text-[11px] text-gray-500">Các phiếu đồng phục đã được cấp cho bạn — bấm "Xác nhận đã nhận" sau khi thực nhận đầy đủ.</p>
+        <div id="pfUniformListWrap" class="space-y-2 mt-1">
+          <p class="text-center text-gray-500 italic p-4">⏳ Đang tải...</p>
+        </div>
+      </div>
+      <!-- "↩️ Đồng Phục Tôi Bị Thu Hồi" (12/2026, theo yêu cầu người dùng — "triển khai thêm vào Hồ Sơ
+           Cá Nhân luôn phần Thu Hồi") — mirror ĐÚNG khối cấp phát ngay trên, dùng
+           renderMyUniformRecallsTable()/module-dongphuc.js. -->
+      <div class="pt-2 border-t">
+        <p class="text-[11px] text-gray-500 font-semibold">↩️ Đồng phục bị thu hồi — bấm "Xác nhận đã trả" sau khi đã giao lại đầy đủ.</p>
+        <div id="pfUniformRecallListWrap" class="space-y-2 mt-1">
+          <p class="text-center text-gray-500 italic p-4">⏳ Đang tải...</p>
+        </div>
       </div>
     </div>
 

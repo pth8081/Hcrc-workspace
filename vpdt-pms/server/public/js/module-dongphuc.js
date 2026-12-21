@@ -1008,6 +1008,38 @@ function renderMyUniformIssuancesTable() {
   `).join('');
 }
 
+// "↩️ Đồng Phục Tôi Bị Thu Hồi" (Hồ Sơ Cá Nhân, #pfUniformSection, 12/2026 theo yêu cầu người dùng
+// "triển khai thêm vào Hồ Sơ Cá Nhân luôn phần Thu Hồi") — mirror CHÍNH XÁC
+// renderMyUniformIssuancesTable() ngay trên, chỉ đổi nguồn dữ liệu sang DB.uniformStockAdjustments
+// (source='EMPLOYEE', server đã tự lọc đúng phạm vi ở canViewUniformStockAdjustment() vừa vá — xem
+// lib/recordViewScope.js) + đổi nút/nhãn cho đúng chiều "trả lại" thay vì "nhận".
+function renderMyUniformRecallsTable() {
+  const wrap = document.getElementById('pfUniformRecallListWrap');
+  if (!wrap) return;
+  const rows = (DB.uniformStockAdjustments || []).filter(r => r.source === 'EMPLOYEE' && r.employeeUsername === currentUser.username)
+    .sort((a, b) => (b.id || 0) - (a.id || 0));
+  if (!rows.length) {
+    wrap.innerHTML = '<p class="text-center text-gray-500 italic p-4">Bạn chưa từng bị thu hồi đồng phục nào.</p>';
+    return;
+  }
+  wrap.innerHTML = rows.map(r => `
+    <div class="border rounded p-2 bg-gray-50">
+      <div class="flex justify-between items-start gap-2">
+        <div>
+          <div class="font-bold text-gray-800">${escapeHtml(r.itemName)}${r.size ? ` (${escapeHtml(r.size)})` : ''} × ${r.qty}</div>
+          <div class="text-[11px] text-gray-500">${escapeHtml(r.createdAt || '')} — Thu hồi bởi ${escapeHtml(r.creatorName || '')}</div>
+        </div>
+        ${uniformAckBadgeHTML(r)}
+      </div>
+      <div class="mt-1 text-[11px] text-gray-700">${uniformAdjOutcomeLabel(r.outcome)} — ${escapeHtml(r.reason || '')}</div>
+      ${r.ackStatus === 'ACKNOWLEDGED'
+        ? `<div class="text-[10px] text-emerald-700 mt-1">Đã xác nhận lúc ${escapeHtml(r.ackAt || '')}</div>`
+        : `<button type="button" data-op="acknowledgeUniformStockAdjustmentAction" data-arg0="${r.id}" class="mt-2 bg-orange-600 text-white px-3 py-1 rounded text-[11px] font-bold hover:bg-orange-700">✅ Xác nhận đã trả</button>`}
+      <button type="button" data-op="viewUniformStockAdjustmentSlip" data-arg0="${r.id}" class="mt-2 ml-2 text-teal-700 hover:underline text-[11px] font-bold">🖨️ Phiếu</button>
+    </div>
+  `).join('');
+}
+
 async function callAcknowledgeUniformIssuance(id) {
   const res = await fetch(`/api/records/uniformIssuances/${id}/acknowledge`, { method: 'POST' });
   if (res.status === 401) {
@@ -1418,6 +1450,7 @@ async function acknowledgeUniformStockAdjustmentAction(id) {
   alert('✅ Đã xác nhận đã trả đồng phục!');
   renderUniformAdjustmentsTable();
   if (typeof renderUniformMineTab === 'function') renderUniformMineTab();
+  if (typeof renderMyUniformRecallsTable === 'function') renderMyUniformRecallsTable();
 }
 
 // ============ Kho Đồng Phục (xem — computed, không lưu bảng riêng) ============
