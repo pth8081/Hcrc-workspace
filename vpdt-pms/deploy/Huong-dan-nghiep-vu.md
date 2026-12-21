@@ -14847,3 +14847,38 @@ Checklist Kiểm Soát/VSATTP (mẫu "Trừ điểm theo hạng mục", `templat
 **Thao tác deploy**: chỉ cần copy code + `pm2 restart`. Không đổi
 `schema.sql`, không có biến môi trường mới, không cần `npm install`
 lại.
+
+## Xuất Excel VSATTP: thêm 2 sheet tổng hợp "Siêu thị"/"Cửa hàng" + Dashboard có "biểu đồ" (Thanh Dữ Liệu) (12/2026, v32.51)
+
+Phát hiện: tính năng "Xuất Excel" THẬT của Dashboard VSATTP
+(`POST /api/checklist/vsattp-dashboard/export`) trước giờ chỉ có
+sheet Dashboard dạng BẢNG SỐ (không có gì giống biểu đồ) và KHÔNG có
+2 sheet tổng hợp theo đơn vị — dù việc này từng được minh hoạ 1 lần
+bằng 1 **file mẫu dựng tay** (không phải code ứng dụng) ở đợt trước,
+nên lần bấm "Xuất Excel" thật trên app vẫn ra kết quả cũ. Đã viết vào
+đúng code (`lib/checklistReportExport.js`) để chạy thật mỗi lần xuất:
+
+1. **2 sheet mới "Siêu thị"/"Cửa hàng"**, nằm NGAY CẠNH sheet
+   Dashboard (trước các sheet chi tiết từng đơn vị) — mỗi đơn vị 1
+   dòng: Nhân Viên KSCL, Điểm Kiểm Tra Lần 1/Lần 2/Điểm TB (tô màu
+   đỏ-vàng-xanh theo Điểm TB), điểm ĐẠT ĐƯỢC của từng hạng mục lớn
+   (Lần 1/Lần 2) — lấy ĐÚNG công thức `computeDeductionScoring()`
+   (`lib/checklist.js`, giờ trả về thêm `byCategory`), không tính lại
+   riêng. Sắp xếp giảm dần theo Điểm TB; tên đơn vị bấm vào nhảy
+   thẳng sang sheet chi tiết của đúng đơn vị đó (hyperlink nội bộ).
+   Đơn vị chỉ kiểm tra 1 lần trong kỳ vẫn hiện đúng (cột Lần 2 để
+   trống). Lấy ĐÚNG 2 lần GẦN NHẤT nếu 1 đơn vị có hơn 2 bài trong kỳ
+   lọc.
+2. **Dashboard**: 6 bảng Top 5/tỷ lệ vi phạm giờ có thêm "Thanh Dữ
+   Liệu" (data bar, tính năng NGUYÊN BẢN của Excel) ở cột giá trị —
+   mô phỏng trực quan giống biểu đồ cột ngang. **Lưu ý kỹ thuật đã
+   xác nhận với người dùng**: thư viện Excel server đang dùng
+   (ExcelJS) KHÔNG hỗ trợ tạo biểu đồ Excel thật (`addChart`) như
+   công cụ dùng để dựng file mẫu minh hoạ trước đây — Thanh Dữ Liệu
+   là cách gần nhất làm được mà không cần cài thêm phụ thuộc mới
+   (không có rủi ro cài đặt trên server thật, hoạt động ổn định mọi
+   phiên bản Excel/LibreOffice/Google Sheets).
+
+**Thao tác deploy**: chỉ cần copy code + `pm2 restart`. Không đổi
+`schema.sql`, không có biến môi trường mới, không cần `npm install`
+lại (không thêm phụ thuộc mới).
