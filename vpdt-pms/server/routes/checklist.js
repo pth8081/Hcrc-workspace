@@ -678,7 +678,7 @@ router.post('/vsattp-dashboard/export', requireReportView, async (req, res) => {
     // Coverage "đã làm/chưa làm" (10/2026) — đối chiếu TOÀN BỘ AppData 'stores' với storeCode PHÂN BIỆT
     // trong `matched` (đã lọc đúng phạm vi mẫu DEDUCTION/siêu thị/khoảng ngày của lượt xuất này).
     const coverage = checklist.computeChecklistCoverage(allStores || [], matched);
-    const wb = buildVsattpDashboardWorkbook(dashboardData, submissionsByStore, templatesById, coverage);
+    const wb = await buildVsattpDashboardWorkbook(dashboardData, submissionsByStore, templatesById, coverage);
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', 'attachment; filename="bao-cao-danh-gia-vsattp.xlsx"');
     await wb.xlsx.write(res);

@@ -38,6 +38,7 @@
 const ExcelJS = require('exceljs');
 const { excelFormulaGuard } = require('./adminExport');
 const { computeQaStoreStats, computeQaTopLists, computeChecklistCoverage, computeDeductionScoring } = require('./checklist');
+const { renderHorizontalBarChartPng } = require('./excelBarChartImage');
 
 const HEADER_FILL = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1A983' } };
 const CATEGORY_FILL = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF6C6AC' } };
@@ -374,57 +375,6 @@ function buildDeductionReportWorkbook(template, submissionsByStore) {
 // ===================== Dashboard VSATTP (10/2026) — GỘP 1 FILE: sheet "Dashboard" (Top 5 + tỷ lệ vi
 // phạm, mirror sheet Dashboard/Sheet2 file Excel gốc người dùng gửi) + 1 sheet chi tiết/siêu thị (dùng
 // LẠI addDeductionStoreSheet() ở trên) — yêu cầu người dùng: "gộp chung file" thay vì 2 nút xuất riêng. =====
-// addDataBarToColumn() (12/2026, theo yêu cầu người dùng "làm dashboard giống ảnh mẫu có biểu đồ cột")
-// — ExcelJS KHÔNG hỗ trợ tạo biểu đồ Excel thật (addChart, khác openpyxl/thư viện dùng cho file mẫu demo
-// trước đây — đã xác nhận với người dùng, chọn phương án này thay vì cài thêm thư viện vẽ ảnh tĩnh).
-// Dùng tính năng NGUYÊN BẢN của Excel "Thanh Dữ Liệu" (Data Bar, conditional formatting) để mô phỏng
-// trực quan 1 biểu đồ cột ngang ngay trong cột giá trị — không cần thư viện/phụ thuộc mới, hoạt động ổn
-// định trên mọi phiên bản Excel/LibreOffice/Google Sheets mở lại file.
-function addDataBarToColumn(sheet, colLetter, startRow, endRow) {
-  if (endRow < startRow) return;
-  sheet.addConditionalFormatting({
-    ref: `${colLetter}${startRow}:${colLetter}${endRow}`,
-    rules: [{
-      type: 'dataBar', priority: 1,
-      cfvo: [{ type: 'min' }, { type: 'max' }],
-      color: { argb: 'FFF1A983' }, gradient: false, border: true, showValue: true
-    }]
-  });
-}
-function addVsattpTopTable(sheet, startRow, title, rows) {
-  const titleCell = sheet.getCell(startRow, 1);
-  titleCell.value = guard(title);
-  titleCell.font = { ...FONT, bold: true, size: 12 };
-  const headerRow = sheet.getRow(startRow + 1);
-  headerRow.getCell(1).value = 'STT'; headerRow.getCell(2).value = 'Tên Đơn Vị'; headerRow.getCell(3).value = 'Điểm TB';
-  headerRow.font = { ...FONT, bold: true };
-  headerRow.eachCell(cell => { cell.fill = HEADER_FILL; });
-  rows.forEach((r, idx) => {
-    const row = sheet.getRow(startRow + 2 + idx);
-    row.getCell(1).value = idx + 1; row.getCell(2).value = guard(r.storeCode); row.getCell(3).value = Number(r.avg.toFixed(1));
-    row.font = FONT;
-  });
-  if (rows.length) addDataBarToColumn(sheet, 'C', startRow + 2, startRow + 1 + rows.length);
-  return startRow + 2 + rows.length + 1; // dòng trống kế tiếp
-}
-// Top 5 theo SỐ LẦN VI PHẠM (10/2026) — cùng khuôn addVsattpTopTable() ở trên, chỉ đổi cột 3 từ "Điểm
-// TB" sang "Số Lần Vi Phạm" (r.count thay vì r.avg).
-function addVsattpTopCountTable(sheet, startRow, title, rows) {
-  const titleCell = sheet.getCell(startRow, 1);
-  titleCell.value = guard(title);
-  titleCell.font = { ...FONT, bold: true, size: 12 };
-  const headerRow = sheet.getRow(startRow + 1);
-  headerRow.getCell(1).value = 'STT'; headerRow.getCell(2).value = 'Tên Đơn Vị'; headerRow.getCell(3).value = 'Số Lần Vi Phạm';
-  headerRow.font = { ...FONT, bold: true };
-  headerRow.eachCell(cell => { cell.fill = HEADER_FILL; });
-  rows.forEach((r, idx) => {
-    const row = sheet.getRow(startRow + 2 + idx);
-    row.getCell(1).value = idx + 1; row.getCell(2).value = guard(r.storeCode); row.getCell(3).value = r.count;
-    row.font = FONT;
-  });
-  if (rows.length) addDataBarToColumn(sheet, 'C', startRow + 2, startRow + 1 + rows.length);
-  return startRow + 2 + rows.length + 1;
-}
 // "Đã làm/Chưa làm checklist theo ngày/tháng" (10/2026) — dùng chung cho CẢ export-report QA (thêm ở
 // buildQaReportWorkbook() nếu cần) LẪN Dashboard VSATTP, mirror computeChecklistCoverage() (lib/checklist.js).
 function addCoverageTable(sheet, startRow, coverage) {
@@ -455,24 +405,6 @@ function addCoverageTable(sheet, startRow, coverage) {
     r.font = FONT;
   }
   return row + maxRows + 1;
-}
-function addVsattpViolationTable(sheet, startRow, title, rows, denom) {
-  const titleCell = sheet.getCell(startRow, 1);
-  titleCell.value = guard(`${title} (mẫu số: ${denom} đơn vị đã kiểm tra trong kỳ)`);
-  titleCell.font = { ...FONT, bold: true, size: 12 };
-  const headerRow = sheet.getRow(startRow + 1);
-  headerRow.getCell(1).value = 'Tiêu Chí Vi Phạm'; headerRow.getCell(2).value = 'Số Đơn Vị Mắc Phải'; headerRow.getCell(3).value = 'Tỷ Lệ (%)';
-  headerRow.font = { ...FONT, bold: true };
-  headerRow.eachCell(cell => { cell.fill = HEADER_FILL; });
-  sheet.getColumn(1).width = 60;
-  rows.forEach((r, idx) => {
-    const row = sheet.getRow(startRow + 2 + idx);
-    row.getCell(1).value = guard(r.label); row.getCell(2).value = r.count; row.getCell(3).value = Number(r.pct.toFixed(1));
-    row.font = FONT;
-    row.getCell(1).alignment = { wrapText: true };
-  });
-  if (rows.length) addDataBarToColumn(sheet, 'C', startRow + 2, startRow + 1 + rows.length);
-  return startRow + 2 + rows.length + 1;
 }
 // addVsattpSummarySheet() (12/2026, theo yêu cầu người dùng — 2 sheet tổng hợp "Siêu thị"/"Cửa hàng"
 // NGAY CẠNH Dashboard, mirror đúng layout file mẫu người dùng gửi: khung tóm tắt đầu trang + bảng
@@ -587,27 +519,65 @@ function addVsattpSummarySheet(wb, sheetName, groupLabel, storeCodes, submission
   sheet.views = [{ state: 'frozen', xSplit: 3, ySplit: headRow2 }];
   return sheet;
 }
-function addVsattpDashboardSheet(wb, dashboardData, coverage) {
+// addChartImage() (12/2026, theo yêu cầu người dùng "Dashboard vẫn cần biểu đồ giống ảnh gửi cho rõ
+// ràng" — sau khi thử "Thanh Dữ Liệu"/dataBar, người dùng xác nhận vẫn muốn biểu đồ cột THẬT) — vẽ 1
+// ảnh PNG (lib/excelBarChartImage.js, SVG tự vẽ + sharp rasterize — ExcelJS không có addChart) rồi nhúng
+// vào ô Excel như ảnh TĨNH. `EXCEL_ROW_PX` chỉ là ước lượng quy đổi px->số dòng cần chừa trống bên dưới
+// ảnh (chiều cao dòng mặc định Excel ~20px ở độ phân giải chuẩn) — ảnh vẫn hiển thị ĐÚNG kích thước thật
+// dù ước lượng này lệch đôi chút, chỉ ảnh hưởng khoảng trống thừa/thiếu trước mục tiếp theo.
+const EXCEL_ROW_PX = 20;
+async function addChartImage(wb, sheet, startRow, title, items, opts) {
+  // Tiêu đề LUÔN ghi vào 1 ô thật (không chỉ vẽ trong ảnh) — để vẫn tìm-kiếm/đọc
+  // được bằng Excel (Ctrl+F, screen reader) ngay cả khi bảng có ảnh biểu đồ.
+  const titleCell = sheet.getCell(startRow, 1);
+  titleCell.value = guard(title);
+  titleCell.font = { ...FONT, bold: true, size: 12 };
+  let bodyRow = startRow + 1;
+  // axisLabel: nhãn đơn vị tính (VD "Số Lần Vi Phạm" khác "Điểm TB") — ghi vào 1 ô
+  // thật RIÊNG, không chỉ nằm trong ảnh, để phân biệt được loại bảng khi tìm-kiếm/đọc.
+  if (opts && opts.axisLabel) {
+    const axisCell = sheet.getCell(bodyRow, 1);
+    axisCell.value = guard(`Đơn vị: ${opts.axisLabel}`);
+    axisCell.font = { ...FONT, italic: true, size: 10 };
+    bodyRow += 1;
+  }
+  if (!items || !items.length) {
+    const emptyCell = sheet.getCell(bodyRow, 1);
+    emptyCell.value = guard('(không có dữ liệu trong kỳ lọc)');
+    emptyCell.font = { ...FONT, italic: true };
+    return bodyRow + 2;
+  }
+  const { buffer, width, height } = await renderHorizontalBarChartPng(title, items, opts);
+  const imageId = wb.addImage({ buffer, extension: 'png' });
+  // tl.row của ExcelJS/OOXML đếm từ 0, còn bodyRow (dùng cho getCell()/getRow() ở trên) đếm từ 1 —
+  // trừ đi 1 để ảnh neo ĐÚNG ngay dưới ô tiêu đề/đơn vị tính, không để hở 1 dòng trống thừa (phát
+  // hiện từ review độc lập — chỉ lệch khoảng trống, chưa từng gây đè ảnh lên nhau).
+  sheet.addImage(imageId, { tl: { col: 0, row: bodyRow - 1 }, ext: { width, height } });
+  return bodyRow + Math.ceil(height / EXCEL_ROW_PX) + 1;
+}
+async function addVsattpDashboardSheet(wb, dashboardData, coverage) {
   const sheet = wb.addWorksheet('Dashboard', { views: [{ state: 'frozen', ySplit: 0 }] });
-  sheet.columns = [{ width: 60 }, { width: 24 }, { width: 14 }, { width: 14 }];
   let row = 1;
   const titleCell = sheet.getCell(row, 1);
   titleCell.value = guard('TỔNG HỢP BÁO CÁO ĐÁNH GIÁ VSATTP');
   titleCell.font = { ...FONT, bold: true, size: 14 };
   row += 2;
-  row = addVsattpTopTable(sheet, row, 'Top 5 Siêu Thị điểm TB cao nhất', dashboardData.topStHigh);
-  row = addVsattpTopTable(sheet, row, 'Top 5 Siêu Thị điểm TB thấp nhất', dashboardData.topStLow);
-  row = addVsattpTopTable(sheet, row, 'Top 5 Cửa Hàng điểm TB cao nhất', dashboardData.topChHigh);
-  row = addVsattpTopTable(sheet, row, 'Top 5 Cửa Hàng điểm TB thấp nhất', dashboardData.topChLow);
+  const scoreChartOpts = { unit: '', labelWidth: 200, width: 560, axisLabel: 'Điểm TB' };
+  row = await addChartImage(wb, sheet, row, 'Top 5 Siêu Thị điểm TB cao nhất', (dashboardData.topStHigh || []).map(r => ({ label: r.storeCode, value: Number(r.avg.toFixed(1)) })), scoreChartOpts);
+  row = await addChartImage(wb, sheet, row, 'Top 5 Siêu Thị điểm TB thấp nhất', (dashboardData.topStLow || []).map(r => ({ label: r.storeCode, value: Number(r.avg.toFixed(1)) })), scoreChartOpts);
+  row = await addChartImage(wb, sheet, row, 'Top 5 Cửa Hàng điểm TB cao nhất', (dashboardData.topChHigh || []).map(r => ({ label: r.storeCode, value: Number(r.avg.toFixed(1)) })), scoreChartOpts);
+  row = await addChartImage(wb, sheet, row, 'Top 5 Cửa Hàng điểm TB thấp nhất', (dashboardData.topChLow || []).map(r => ({ label: r.storeCode, value: Number(r.avg.toFixed(1)) })), scoreChartOpts);
   // topStViolation/topChViolation (10/2026) — SONG SONG Top điểm TB ở trên, đếm theo TẦN SUẤT vi phạm.
-  row = addVsattpTopCountTable(sheet, row, 'Top 5 Siêu Thị nhiều vi phạm nhất', dashboardData.topStViolation || []);
-  row = addVsattpTopCountTable(sheet, row, 'Top 5 Cửa Hàng nhiều vi phạm nhất', dashboardData.topChViolation || []);
-  row = addVsattpViolationTable(sheet, row, 'Tỷ lệ Siêu Thị vi phạm theo từng tiêu chí', dashboardData.violSt.rows, dashboardData.violSt.denom);
-  row = addVsattpViolationTable(sheet, row, 'Tỷ lệ Cửa Hàng vi phạm theo từng tiêu chí', dashboardData.violCh.rows, dashboardData.violCh.denom);
+  const violationCountChartOpts = { unit: ' lần', labelWidth: 200, width: 560, axisLabel: 'Số Lần Vi Phạm' };
+  row = await addChartImage(wb, sheet, row, 'Top 5 Siêu Thị nhiều vi phạm nhất', (dashboardData.topStViolation || []).map(r => ({ label: r.storeCode, value: r.count })), violationCountChartOpts);
+  row = await addChartImage(wb, sheet, row, 'Top 5 Cửa Hàng nhiều vi phạm nhất', (dashboardData.topChViolation || []).map(r => ({ label: r.storeCode, value: r.count })), violationCountChartOpts);
+  const violationChartOpts = { unit: '%', labelWidth: 340, width: 680, maxLabelChars: 46, axisLabel: 'Tỷ Lệ (%)' };
+  row = await addChartImage(wb, sheet, row, `Tỷ lệ Siêu Thị vi phạm theo từng tiêu chí (mẫu số: ${dashboardData.violSt.denom} đơn vị đã kiểm tra trong kỳ)`, (dashboardData.violSt.rows || []).map(r => ({ label: r.label, value: Number(r.pct.toFixed(1)) })), violationChartOpts);
+  row = await addChartImage(wb, sheet, row, `Tỷ lệ Cửa Hàng vi phạm theo từng tiêu chí (mẫu số: ${dashboardData.violCh.denom} đơn vị đã kiểm tra trong kỳ)`, (dashboardData.violCh.rows || []).map(r => ({ label: r.label, value: Number(r.pct.toFixed(1)) })), violationChartOpts);
   if (coverage) row = addCoverageTable(sheet, row, coverage);
   return sheet;
 }
-function buildVsattpDashboardWorkbook(dashboardData, submissionsByStore, templatesById, coverage) {
+async function buildVsattpDashboardWorkbook(dashboardData, submissionsByStore, templatesById, coverage) {
   const wb = new ExcelJS.Workbook();
   // Thứ tự gọi addWorksheet() ở dưới QUYẾT ĐỊNH thứ tự tab hiện trên Excel (ExcelJS không có API đổi
   // thứ tự sau khi tạo) — Dashboard trước, rồi 2 sheet tổng hợp "Siêu thị"/"Cửa hàng" NGAY SAU (theo
@@ -620,7 +590,7 @@ function buildVsattpDashboardWorkbook(dashboardData, submissionsByStore, templat
     if (!(submissionsByStore.get(storeCode) || []).length) continue;
     storeCodeToSheetName.set(storeCode, safeSheetName(storeCode, usedNames));
   }
-  addVsattpDashboardSheet(wb, dashboardData, coverage);
+  await addVsattpDashboardSheet(wb, dashboardData, coverage);
   if ((dashboardData.stCodes || []).length) addVsattpSummarySheet(wb, 'Siêu thị', 'Siêu Thị', dashboardData.stCodes, submissionsByStore, templatesById, storeCodeToSheetName);
   if ((dashboardData.chCodes || []).length) addVsattpSummarySheet(wb, 'Cửa hàng', 'Cửa Hàng', dashboardData.chCodes, submissionsByStore, templatesById, storeCodeToSheetName);
   for (const [storeCode, submissions] of submissionsByStore.entries()) {

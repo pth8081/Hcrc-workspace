@@ -1,22 +1,21 @@
 // server/tests/test-checklist-vsattp-dashboard-summary-sheets.js
 //
 // Regression cho đợt (12/2026, phản hồi người dùng "Dashboard + Báo Cáo Chi Tiết cạnh nhau bạn chưa xử
-// lý à?"): phát hiện Xuất Excel VSATTP thật trong app (routes/checklist.js -> buildVsattpDashboardWorkbook(),
-// lib/checklistReportExport.js) vẫn CHƯA có 2 sheet tổng hợp "Siêu thị"/"Cửa hàng" (mirror layout file
-// mẫu người dùng gửi) và Dashboard vẫn chỉ là bảng số (không có gì giống biểu đồ) — dù việc này đã được
-// làm 1 lần dưới dạng FILE MẪU ĐỘC LẬP (không phải code ứng dụng) ở đợt trước. ExcelJS KHÔNG hỗ trợ tạo
-// biểu đồ Excel thật (addChart) nên dùng "Thanh Dữ Liệu" (dataBar conditional formatting, tính năng
-// NGUYÊN BẢN của Excel) để mô phỏng trực quan — người dùng đã xác nhận chọn phương án này.
+// lý à?", rồi tiếp "Dashboard vẫn cần biểu đồ giống ảnh gửi cho rõ ràng"): phát hiện Xuất Excel VSATTP
+// thật trong app (routes/checklist.js -> buildVsattpDashboardWorkbook(), lib/checklistReportExport.js)
+// vẫn CHƯA có 2 sheet tổng hợp "Siêu thị"/"Cửa hàng" (mirror layout file mẫu người dùng gửi) và Dashboard
+// vẫn chỉ là bảng số (không có gì giống biểu đồ). Thử phương án "Thanh Dữ Liệu" (dataBar) trước — người
+// dùng xác nhận vẫn muốn biểu đồ cột THẬT, rõ ràng hơn — ExcelJS KHÔNG hỗ trợ tạo biểu đồ Excel thật
+// (addChart) nên tự vẽ SVG + sharp rasterize thành ảnh PNG tĩnh nhúng vào sheet (lib/excelBarChartImage.js).
 //
 // Kiểm:
 //   1. computeDeductionScoring() (lib/checklist.js) trả về đúng byCategory (điểm ĐẠT ĐƯỢC từng hạng mục
 //      lớn, không chỉ tổng toàn mẫu) — dùng bởi addVsattpSummarySheet() để KHÔNG tính lại công thức.
-//   2. buildVsattpDashboardWorkbook() tạo ĐÚNG thứ tự sheet: Dashboard, Siêu thị, Cửa hàng, rồi mới tới
-//      từng sheet chi tiết đơn vị (đúng yêu cầu "cạnh nhau").
+//   2. buildVsattpDashboardWorkbook() (giờ ASYNC — vẽ ảnh biểu đồ cần chờ) tạo ĐÚNG thứ tự sheet:
+//      Dashboard, Siêu thị, Cửa hàng, rồi mới tới từng sheet chi tiết đơn vị (đúng yêu cầu "cạnh nhau").
 //   3. Sheet "Siêu thị"/"Cửa hàng": đúng dữ liệu Lần 1/Lần 2/Điểm TB/từng hạng mục, SẮP XẾP giảm dần
 //      theo Điểm TB, hyperlink đúng tới sheet chi tiết của đúng đơn vị đó.
-//   4. Dashboard sheet CÓ dataBar conditional formatting trên cột giá trị của cả 6 bảng (2 Top điểm TB
-//      ST/CH cao/thấp, 2 Top vi phạm, 2 tỷ lệ vi phạm).
+//   4. Dashboard sheet CÓ ảnh biểu đồ nhúng (worksheet.getImages()) cho các bảng Top/tỷ lệ vi phạm.
 //   5. Đơn vị chỉ có 1 lần kiểm tra trong kỳ vẫn hiện đúng (Lần 2 để trống, không lỗi).
 //
 // Chạy: node server/tests/test-checklist-vsattp-dashboard-summary-sheets.js
@@ -75,7 +74,7 @@ const templatesById = new Map([[1, TEMPLATE]]);
   for (const list of submissionsByStore.values()) list.sort((a, b) => new Date(a.submittedAt) - new Date(b.submittedAt));
   const coverage = checklist.computeChecklistCoverage(['ST A', 'ST B', 'CH X'], allSubmissions);
 
-  const wb = buildVsattpDashboardWorkbook(dashboardData, submissionsByStore, templatesById, coverage);
+  const wb = await buildVsattpDashboardWorkbook(dashboardData, submissionsByStore, templatesById, coverage);
 
   // ===== 2) Thứ tự sheet: Dashboard, Siêu thị, Cửa hàng, rồi chi tiết =====
   const sheetNames = wb.worksheets.map(ws => ws.name);
@@ -106,13 +105,19 @@ const templatesById = new Map([[1, TEMPLATE]]);
   const chSheet = wb.getWorksheet('Cửa hàng');
   check('Sheet "Cửa hàng": chỉ 1 dòng dữ liệu (CH X)', (chSheet.getCell(9, 1).value == null) && chSheet.getCell(8, 1).value === 1, chSheet.getCell(9, 1).value);
 
-  // ===== 5) Dashboard: có dataBar ở cả 6 bảng =====
+  // ===== 5) Dashboard: có ảnh biểu đồ nhúng (8 bảng: 4 Top điểm TB + 2 Top vi phạm + 2 tỷ lệ vi phạm) =====
   const dashSheet = wb.getWorksheet('Dashboard');
-  const dataBarRanges = (dashSheet.conditionalFormattings || []).filter(cf => cf.rules.some(r => r.type === 'dataBar')).map(cf => cf.ref);
-  check('Dashboard: có ÍT NHẤT 6 vùng dataBar (Top điểm TB ST/CH cao/thấp x4, Top vi phạm ST/CH x2, tỷ lệ vi phạm ST/CH x2 — có thể 1 số bảng rỗng nếu không đủ dữ liệu test)', dataBarRanges.length >= 4, dataBarRanges);
+  const dashboardImages = dashSheet.getImages();
+  check('Dashboard: có ĐỦ 8 ảnh biểu đồ nhúng (4 Top điểm TB ST/CH cao/thấp + 2 Top vi phạm + 2 tỷ lệ vi phạm)', dashboardImages.length === 8, dashboardImages.length);
+  check('Dashboard: mỗi ảnh biểu đồ đều có kích thước thật (width/height > 0, không phải ảnh rỗng)', dashboardImages.every(img => img.range.ext && img.range.ext.width > 0 && img.range.ext.height > 0), dashboardImages.map(img => img.range.ext));
+  // Ảnh PNG thật trong workbook.model.media — xác nhận buffer PNG hợp lệ (2 byte đầu signature PNG).
+  const media = wb.model.media || [];
+  check('Dashboard: ảnh nhúng là PNG thật (đúng signature file PNG)', media.length > 0 && media.every(m => m.buffer && m.buffer[0] === 0x89 && m.buffer[1] === 0x50), media.map(m => m.buffer ? [m.buffer[0], m.buffer[1]] : null));
 
   // ===== 6) Dashboard vẫn còn nguyên bảng "Đã làm/Chưa làm" cũ (không bị đợt này phá) =====
-  const coverageTitleCell = Array.from({ length: 60 }, (_, i) => dashSheet.getCell(i + 1, 1).value).find(v => typeof v === 'string' && v.includes('ĐÃ LÀM'));
+  // Quét HẾT số dòng thật của sheet (không hardcode 1 ngưỡng cố định) — ảnh biểu đồ chiếm
+  // nhiều dòng hơn hẳn bảng số cũ (Arc B), nên vị trí bảng "Đã làm/Chưa làm" giờ nằm xa hơn.
+  const coverageTitleCell = Array.from({ length: dashSheet.rowCount + 5 }, (_, i) => dashSheet.getCell(i + 1, 1).value).find(v => typeof v === 'string' && v.includes('ĐÃ LÀM'));
   check('Dashboard: vẫn còn khối "ĐÃ LÀM / CHƯA LÀM CHECKLIST" (không bị đợt sửa này xoá nhầm)', !!coverageTitleCell, coverageTitleCell);
 
   // ===== 7) LỖI ĐÃ VÁ (review độc lập): mã đơn vị chứa dấu nháy đơn (') -> hyperlink PHẢI escape ' ->
@@ -123,13 +128,31 @@ const templatesById = new Map([[1, TEMPLATE]]);
   const quoteSubmissionsByStore = new Map([["Siêu thị A'B", [quoteSub]]]);
   const quoteDashboardData = checklist.computeVsattpDashboardData([quoteSub], [TEMPLATE], { "Siêu thị A'B": 'ST' });
   const quoteCoverage = checklist.computeChecklistCoverage(["Siêu thị A'B"], [quoteSub]);
-  const quoteWb = buildVsattpDashboardWorkbook(quoteDashboardData, quoteSubmissionsByStore, templatesById, quoteCoverage);
+  const quoteWb = await buildVsattpDashboardWorkbook(quoteDashboardData, quoteSubmissionsByStore, templatesById, quoteCoverage);
   const quoteStSheet = quoteWb.getWorksheet('Siêu thị');
   const quoteRow = quoteStSheet.getRow(8);
   check('Mã đơn vị chứa dấu nháy đơn (\') -> hyperlink escape đúng \'\' (không để nguyên dấu nháy thô gây sai cú pháp)', quoteRow.getCell(2).value?.hyperlink === `#'Siêu thị A''B'!A1`, quoteRow.getCell(2).value);
   // Sheet chi tiết thật của đơn vị này vẫn giữ nguyên TÊN GỐC (không bị escape — escape chỉ áp dụng cho
   // chuỗi hyperlink, KHÔNG đổi tên sheet thật) — xác nhận sheet đó tồn tại đúng tên.
   check('Sheet chi tiết của đơn vị có dấu nháy vẫn giữ nguyên tên thật (không bị escape nhầm vào tên sheet)', !!quoteWb.getWorksheet("Siêu thị A'B"), quoteWb.worksheets.map(w => w.name));
+
+  // ===== 8) LỖ HỔNG COVERAGE ĐÃ VÁ (review độc lập): assertion "đúng 8 ảnh" ở mục 5 tình cờ luôn đủ
+  // dữ liệu cho cả 8 bảng (ST + CH đều có dữ liệu) nên KHÔNG test được nhánh "1 số bảng rỗng vẫn không
+  // throw, đếm đúng số ảnh ÍT HƠN 8". Dựng riêng 1 workbook CHỈ có siêu thị (không có cửa hàng nào) để
+  // 4/8 bảng (topChHigh/topChLow/topChViolation/violCh) rỗng — xác nhận KHÔNG throw, CHỈ còn 4 ảnh.
+  const onlyStSubs = [
+    sub(201, 'ST Only 1', '2026-11-05T08:00:00+07:00', [{ criteriaId: 1, deductedPoints: 10 }], 'Người E'),
+    sub(202, 'ST Only 2', '2026-11-06T08:00:00+07:00', [{ criteriaId: 2, deductedPoints: 5 }], 'Người F')
+  ];
+  const onlyStTypes = { 'ST Only 1': 'ST', 'ST Only 2': 'ST' };
+  const onlyStDashboardData = checklist.computeVsattpDashboardData(onlyStSubs, [TEMPLATE], onlyStTypes);
+  const onlyStSubmissionsByStore = new Map([['ST Only 1', [onlyStSubs[0]]], ['ST Only 2', [onlyStSubs[1]]]]);
+  const onlyStCoverage = checklist.computeChecklistCoverage(['ST Only 1', 'ST Only 2'], onlyStSubs);
+  const onlyStWb = await buildVsattpDashboardWorkbook(onlyStDashboardData, onlyStSubmissionsByStore, templatesById, onlyStCoverage);
+  const onlyStDashSheet = onlyStWb.getWorksheet('Dashboard');
+  check('Dashboard CHỈ có Siêu Thị (không Cửa Hàng): KHÔNG throw, dựng workbook thành công', !!onlyStDashSheet, !!onlyStDashSheet);
+  check('Dashboard CHỈ có Siêu Thị: CHỈ 4 ảnh (4 bảng Cửa Hàng rỗng không sinh ảnh, không phải luôn-đủ-8 do trùng hợp dữ liệu test)', onlyStDashSheet.getImages().length === 4, onlyStDashSheet.getImages().length);
+  check('Dashboard CHỈ có Siêu Thị: vẫn còn khối "ĐÃ LÀM / CHƯA LÀM" đúng vị trí (không bị lệch dòng khi ít ảnh hơn)', Array.from({ length: onlyStDashSheet.rowCount + 5 }, (_, i) => onlyStDashSheet.getCell(i + 1, 1).value).some(v => typeof v === 'string' && v.includes('ĐÃ LÀM')), null);
 
   console.log(`\n${pass} passed, ${fail} failed`);
   if (fail > 0) process.exitCode = 1;
