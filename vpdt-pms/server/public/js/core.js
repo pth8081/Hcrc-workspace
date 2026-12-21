@@ -4645,13 +4645,21 @@ function canAccessVppModule(user) {
 function canAccessUniformModule(user) {
   if (!user) return false;
   if (user.perms?.admin) return true;
-  if (!hasModuleAccess(user, 'uniform')) return false;
-  // uniformRegister (12/2026, Quy Trình "Đăng Ký & Phân Bổ" — lib/uniformCentralRegistration.js): quyền
-  // MỚI, hẹp hơn uniformStoreManage, CHỈ cho đăng ký đồng phục — LỖI ĐÃ VÁ ngay khi viết: thiếu quyền
-  // này ở đây khiến switchTab('uniform') chặn 403 giả ngay từ cổng vào module cho người CHỈ có đúng
-  // uniformRegister (không kèm uniformManage/uniformStoreManage/uniformApprove) — họ không bao giờ vào
-  // được module dù đã được cấp đúng quyền đăng ký.
-  return !!(user.perms?.uniformManage || user.perms?.uniformStoreManage || user.perms?.uniformApprove || user.perms?.uniformRegister);
+  // LỖI ĐÃ VÁ (12/2026, theo yêu cầu người dùng "cho vào cái tab xác nhận/thu hồi ở trong phần đồng
+  // phục luôn của nhân viên cho dễ"): trước đây CHỈ 4 quyền uniformManage/uniformStoreManage/
+  // uniformApprove/uniformRegister mới vào được module — 1 nhân viên THƯỜNG (không giữ quyền nào trong
+  // 4 quyền trên, chỉ ĐƯỢC CẤP đồng phục/bị thu hồi) không bao giờ thấy được menu "👕 Đồng phục" để tự
+  // xác nhận đã nhận/đã trả (subtab "👤 Đồng Phục Của Tôi" mới, setUniformSubTab()/module-dongphuc.js) —
+  // phải nhờ Giám Đốc Siêu Thị xác nhận hộ (chỉ áp dụng khi đã NGHỈ VIỆC, xem
+  // acknowledgeUniformIssuance()/acknowledgeUniformStockAdjustment() ở lib/recordActions.js), bất tiện
+  // cho người còn đang làm việc. Nay CHỈ còn gác theo đúng 1 checkbox Mục 0 "Đồng Phục"
+  // (hasModuleAccess) — khớp ĐÚNG cách 2 subtab "📊 Kho Đồng Phục"/"📈 Tổng Quan" vốn dĩ đã KHÔNG đòi hỏi
+  // bất kỳ quyền uniform* nào từ trước (canSeeStock/canSeeDashboard ở setUniformSubTab() chỉ gác theo
+  // moduleAccess, không gác theo canHc/canStore/canApprove) — tức thiết kế gốc vốn đã coi "vào được
+  // module" = "xem được Kho/Tổng Quan", chỉ riêng CỔNG VÀO module đang chặn nhầm quá chặt. 4 subtab quản
+  // trị (Kỳ Cấp Phát/Xác Nhận-Cấp Phát/Đăng Ký & Phân Bổ) VẪN gác đúng 4 quyền này như cũ, không đổi gì
+  // — chỉ cổng vào MODULE được nới, không nới quyền THAO TÁC nào cả.
+  return hasModuleAccess(user, 'uniform');
 }
 
 // Giấy Phép — cùng khuôn Đồng Phục: KHÔNG mở sẵn cho ai, chỉ người có 1 trong 3 quyền phẳng riêng của

@@ -6,6 +6,8 @@
       <button type="button" data-op="setUniformSubTab" data-arg0="REGISTRATION" id="btnUniformSubRegistration" class="hidden px-3 py-1.5 rounded text-xs font-bold bg-gray-200 text-gray-700">📝 Đăng Ký & Phân Bổ</button>
       <button type="button" data-op="setUniformSubTab" data-arg0="STOCK" id="btnUniformSubStock" class="px-3 py-1.5 rounded text-xs font-bold bg-gray-200 text-gray-700">📊 Kho Đồng Phục</button>
       <button type="button" data-op="setUniformSubTab" data-arg0="DASHBOARD" id="btnUniformSubDashboard" class="px-3 py-1.5 rounded text-xs font-bold bg-gray-200 text-gray-700">📈 Tổng Quan</button>
+      <!-- "Của Tôi" (12/2026) — LUÔN hiện, mọi người vào được module đều thấy (xem canSeeMine ở setUniformSubTab()) -->
+      <button type="button" data-op="setUniformSubTab" data-arg0="MINE" id="btnUniformSubMine" class="px-3 py-1.5 rounded text-xs font-bold bg-gray-200 text-gray-700">👤 Đồng Phục Của Tôi</button>
     </div>
 
     <!-- "Danh Mục Đồng Phục" (12/2026): DÙNG CHUNG giữa "Kỳ Cấp Phát" (cũ) VÀ "Đăng Ký & Phân Bổ" (mới)
@@ -311,6 +313,7 @@
               <th class="border p-2">Nhân Viên</th>
               <th class="border p-2">Lý Do</th>
               <th class="border p-2">Người Thực Hiện</th>
+              <th class="border p-2 text-center">Xác Nhận Đã Trả</th>
             </tr></thead>
             <tbody id="uniformAdjustmentsTableBody"></tbody>
           </table>
@@ -675,6 +678,52 @@
         <div id="uniformReceiveListWrap" class="space-y-2"></div>
       </div>
 
+    </div>
+
+    <!-- Sub-tab: "👤 Đồng Phục Của Tôi" (12/2026) — LUÔN hiện cho MỌI người vào được module, không cần
+         quyền uniform* nào (xem canAccessUniformModule()/core.js + canSeeMine/setUniformSubTab()). Nhân
+         viên thường tự xem + tự xác nhận "đã nhận"/"đã trả" đúng phiếu CỦA MÌNH, không cần nhờ Giám Đốc
+         Siêu Thị xác nhận hộ như trước. renderUniformMineTab() ở module-dongphuc.js. -->
+    <div id="uniformSubMine" class="hidden space-y-4">
+      <div class="space-y-3">
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <h3 class="font-bold text-emerald-900 text-base flex items-center gap-2">👕 Đồng Phục Tôi Đã Nhận</h3>
+          <button type="button" id="btnUniformMineIssuedCollapse" data-op="toggleCollapsibleCard" data-arg0="uniformMineIssuedCardBody" data-arg1="btnUniformMineIssuedCollapse" class="text-xs text-gray-600 font-bold hover:underline">▾ Thu Gọn</button>
+        </div>
+        <div id="uniformMineIssuedCardBody" class="overflow-x-auto">
+          <table class="w-full border-collapse border text-xs bg-white">
+            <thead><tr class="bg-gray-100 text-left text-gray-700">
+              <th class="border p-2">Siêu Thị</th>
+              <th class="border p-2">Mặt Hàng</th>
+              <th class="border p-2">Ngày Cấp</th>
+              <th class="border p-2">Người Cấp</th>
+              <th class="border p-2 text-center">Xác Nhận</th>
+            </tr></thead>
+            <tbody id="uniformMineIssuedTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="space-y-3">
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <h3 class="font-bold text-orange-900 text-base flex items-center gap-2">↩️ Đồng Phục Tôi Bị Thu Hồi</h3>
+          <button type="button" id="btnUniformMineRecalledCollapse" data-op="toggleCollapsibleCard" data-arg0="uniformMineRecalledCardBody" data-arg1="btnUniformMineRecalledCollapse" class="text-xs text-gray-600 font-bold hover:underline">▾ Thu Gọn</button>
+        </div>
+        <div id="uniformMineRecalledCardBody" class="overflow-x-auto">
+          <table class="w-full border-collapse border text-xs bg-white">
+            <thead><tr class="bg-gray-100 text-left text-gray-700">
+              <th class="border p-2">Siêu Thị</th>
+              <th class="border p-2">Mặt Hàng</th>
+              <th class="border p-2">Kết Quả</th>
+              <th class="border p-2">Lý Do</th>
+              <th class="border p-2">Ngày</th>
+              <th class="border p-2">Người Thực Hiện</th>
+              <th class="border p-2 text-center">Xác Nhận</th>
+            </tr></thead>
+            <tbody id="uniformMineRecalledTableBody"></tbody>
+          </table>
+        </div>
+      </div>
     </div>
 
   

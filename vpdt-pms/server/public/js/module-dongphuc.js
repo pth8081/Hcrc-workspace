@@ -5,7 +5,13 @@
 // (xem computeUniformStock() ở lib/recordActions.js, hàm computeUniformStockClient() dưới đây là bản
 // mirror phía client để hiển thị tức thời không cần gọi lại server).
 // ==========================================
-let activeUniformSubTab = 'STOCK';
+// null (12/2026, LỖI ĐÃ VÁ do agent review độc lập phát hiện khi thêm 'MINE'): trước đây khởi tạo cứng
+// = 'STOCK' — không phân biệt được "lần đầu mở module, chưa từng chọn tab" với "người dùng VỪA BẤM
+// THẬT vào nút Kho Đồng Phục" (cả 2 đều truyền đúng chuỗi 'STOCK' vào setUniformSubTab()), khiến nhân
+// viên thường (canSeePeriods/canSeeStore/canSeeRegistration đều false nhưng canSeeStock vẫn true) bấm
+// nút "📊 Kho Đồng Phục" ở BẤT KỲ lúc nào cũng bị tự động đẩy ngược về 'MINE' — nút chết. Đổi sang
+// sentinel `null` (= "chưa từng chọn gì") để setUniformSubTab() tự phân biệt đúng 2 trường hợp.
+let activeUniformSubTab = null;
 let uniformAllocBlocks = [];
 let uniformIssueItems = [];
 let uniformStoreEmployeesCache = [];
@@ -58,7 +64,24 @@ function setUniformSubTab(subTab) {
   // trong CÙNG 1 subtab (giống khuôn "STORE" ở trên) — vào được tab nếu còn checkbox module "Đồng Phục —
   // Đăng Ký & Phân Bổ" VÀ có ÍT NHẤT 1 trong các quyền liên quan (canHc/canStore/canRegisterUniformClient).
   const canSeeRegistration = (canHc || canStore || canRegisterUniformClient(currentUser)) && hasModuleAccess(currentUser, 'uniformRegistration');
-  const uniformTabOrder = [['PERIODS', canSeePeriods], ['STORE', canSeeStore], ['REGISTRATION', canSeeRegistration], ['STOCK', canSeeStock], ['DASHBOARD', canSeeDashboard]];
+  // MINE (12/2026) — "👤 Đồng Phục Của Tôi": LUÔN hiện cho MỌI người đã vào được module (xem chú thích
+  // canAccessUniformModule() ở core.js) — không cần quyền uniform* nào, không có moduleAccess riêng,
+  // vì đây thuần là tự xem/tự xác nhận dữ liệu CỦA CHÍNH MÌNH (renderUniformMineTab() bên dưới tự lọc
+  // employeeUsername === currentUser.username, không phụ thuộc gì vào dept/quyền).
+  const canSeeMine = true;
+  const uniformTabOrder = [['PERIODS', canSeePeriods], ['STORE', canSeeStore], ['REGISTRATION', canSeeRegistration], ['MINE', canSeeMine], ['STOCK', canSeeStock], ['DASHBOARD', canSeeDashboard]];
+  // LỖI ĐÃ VÁ (12/2026, agent review độc lập phát hiện ngay trước khi merge): bản vá trước đó dùng
+  // `if (subTab === 'STOCK' && ...) subTab = 'MINE'` để xử lý "lần đầu mở module" — NHƯNG nút bấm thật
+  // "📊 Kho Đồng Phục" (btnUniformSubStock) cũng gọi `setUniformSubTab('STOCK')` với ĐÚNG CÙNG 1 chuỗi
+  // 'STOCK', không có cách nào phân biệt "đây là giá trị mặc định chưa-từng-chọn" với "người dùng VỪA
+  // BẤM THẬT vào tab Kho" — hậu quả: nhân viên thường (canSeePeriods/canSeeStore/canSeeRegistration đều
+  // false, canSeeStock vẫn true) bấm nút "📊 Kho Đồng Phục" ở BẤT KỲ lúc nào cũng bị tự động đẩy ngược về
+  // 'MINE' — thành NÚT CHẾT, không bao giờ mở được dù nút vẫn hiện bình thường. Vá ĐÚNG gốc: tách riêng
+  // sentinel "chưa từng chọn" (`activeUniformSubTab` khởi tạo = `null`, không còn là chuỗi 'STOCK' thật)
+  // khỏi chuỗi 'STOCK' CỤ THỂ — chỉ áp dụng quy tắc ưu tiên 'MINE' khi subTab đang là `null` (lần đầu),
+  // còn hễ subTab đã là 1 chuỗi tên tab THẬT (dù 'STOCK' hay bất kỳ tab nào) thì tôn trọng nguyên văn,
+  // không tự ý đổi hướng nữa.
+  if (subTab == null) subTab = (!canSeePeriods && !canSeeStore && !canSeeRegistration) ? 'MINE' : 'STOCK';
   const curUniformTab = uniformTabOrder.find(([k]) => k === subTab);
   if (!curUniformTab || !curUniformTab[1]) {
     // LỖI ĐÃ VÁ (rà soát v24.74→v24.81, 11/2026, mức Cao — cùng lớp "stuck-fallback" đã vá ở
@@ -76,6 +99,7 @@ function setUniformSubTab(subTab) {
   document.getElementById('uniformSubRegistration').classList.toggle('hidden', subTab !== 'REGISTRATION');
   document.getElementById('uniformSubStock').classList.toggle('hidden', subTab !== 'STOCK');
   document.getElementById('uniformSubDashboard').classList.toggle('hidden', subTab !== 'DASHBOARD');
+  document.getElementById('uniformSubMine').classList.toggle('hidden', subTab !== 'MINE');
   // "Danh Mục Đồng Phục" (12/2026) — DÙNG CHUNG giữa PERIODS và REGISTRATION (xem chú thích đầy đủ ở
   // uniformCatalogSharedWrap, uniformSection.html) — cùng điều kiện hiện y hệt trước đây (mọi người vào
   // được tab PERIODS đều thấy khối này, kể cả canApprove-only xem được danh sách dù không có nút sửa).
@@ -88,6 +112,7 @@ function setUniformSubTab(subTab) {
   document.getElementById('btnUniformSubRegistration').className = (subTab === 'REGISTRATION' ? activeCls : inactiveCls) + (canSeeRegistration ? '' : ' hidden');
   document.getElementById('btnUniformSubStock').className = (subTab === 'STOCK' ? activeCls : inactiveCls) + (canSeeStock ? '' : ' hidden');
   document.getElementById('btnUniformSubDashboard').className = (subTab === 'DASHBOARD' ? activeCls : inactiveCls) + (canSeeDashboard ? '' : ' hidden');
+  document.getElementById('btnUniformSubMine').className = (subTab === 'MINE' ? activeCls : inactiveCls);
 
   if (subTab === 'PERIODS' || subTab === 'REGISTRATION') {
     // "Danh Mục Đồng Phục" (12/2026) DÙNG CHUNG — xem chú thích uniformCatalogSharedWrap ở trên.
@@ -134,6 +159,7 @@ function setUniformSubTab(subTab) {
   }
   if (subTab === 'STOCK') { renderUniformStockStoreFilterOptions(); renderUniformStock(); }
   if (subTab === 'DASHBOARD') { renderUniformDashboard(); }
+  if (subTab === 'MINE') { renderUniformMineTab(); }
 }
 
 // Mã SKU (Phase 2) — sinh 1 LẦN lúc Giám Đốc Siêu Thị xác nhận nhận LẦN ĐẦU 1 (mặt hàng,size), lưu
@@ -1009,6 +1035,10 @@ async function acknowledgeUniformIssuanceAction(id) {
   renderUniformIssuancesTable();
   renderUniformHoldingsTable();
   if (typeof renderMyUniformIssuancesTable === 'function') renderMyUniformIssuancesTable();
+  // "👤 Đồng Phục Của Tôi" (12/2026, tab MỚI trong module Đồng Phục — khác #pfUniformSection ở Hồ Sơ Cá
+  // Nhân ngay trên, 2 nơi RIÊNG hiện cùng dữ liệu) — PHẢI tự refresh ở đây, không có cách nào khác biết
+  // vừa ack xong để tự cập nhật nếu nhân viên đang mở đúng tab này lúc bấm xác nhận.
+  if (typeof renderUniformMineTab === 'function') renderUniformMineTab();
 }
 
 // ============ Đồng Phục Nhân Viên Đang Giữ (thao tác nhanh Thu Hồi/Báo Hỏng/Báo Mất theo từng dòng) ====
@@ -1109,6 +1139,7 @@ async function acknowledgeUniformHoldingRow(idx) {
   renderUniformHoldingsTable();
   renderUniformIssuancesTable();
   if (typeof renderMyUniformIssuancesTable === 'function') renderMyUniformIssuancesTable();
+  if (typeof renderUniformMineTab === 'function') renderUniformMineTab();
 }
 
 function openUniformHoldingActionModal(idx, outcome) {
@@ -1326,7 +1357,7 @@ function renderUniformAdjustmentsTable() {
   if (!tbody) return;
   const rows = DB.uniformStockAdjustments.filter(x => x.dept === currentUser.dept);
   if (!rows.length) {
-    tbody.innerHTML = `<tr><td colspan="8" class="text-center p-6 text-gray-500 italic">Chưa có thao tác nào.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="9" class="text-center p-6 text-gray-500 italic">Chưa có thao tác nào.</td></tr>`;
     return;
   }
   tbody.innerHTML = sortByCreatedAtDesc(rows).map(r => `
@@ -1339,8 +1370,54 @@ function renderUniformAdjustmentsTable() {
       <td class="border p-2">${escapeHtml(r.employeeName || '—')}</td>
       <td class="border p-2">${escapeHtml(r.reason || '')}</td>
       <td class="border p-2">${escapeHtml(r.creatorName || '')}</td>
+      <td class="border p-2 text-center">${r.source === 'EMPLOYEE' ? uniformAdjAckCellHTML(r) : '—'}</td>
     </tr>
   `).join('');
+}
+// uniformAdjAckCellHTML(adj) — ô "Xác Nhận Đã Trả" cho đúng 1 dòng Thu Hồi Từ Nhân Viên (source=EMPLOYEE)
+// trong bảng Lịch Sử Hỏng/Hủy/Thu Hồi — mirror Y HỆT cách bảng "Lịch Sử Cấp Phát Cho Nhân Viên" render
+// cột "Xác Nhận Đã Nhận" (uniformAckBadgeHTML() dùng chung, nút tự xác nhận/xác nhận hộ + link Phiếu).
+function uniformAdjAckCellHTML(r) {
+  return `
+    ${uniformAckBadgeHTML(r)}
+    ${(currentUser.username === r.employeeUsername && r.ackStatus !== 'ACKNOWLEDGED')
+      ? `<button type="button" data-op="acknowledgeUniformStockAdjustmentAction" data-arg0="${r.id}" class="block mx-auto mt-1 bg-orange-600 text-white px-2 py-0.5 rounded text-[10px] font-bold hover:bg-orange-700">✅ Xác nhận đã trả</button>`
+      : uniformAdjAckOnBehalfButtonHTML(r)}
+    <button type="button" data-op="viewUniformStockAdjustmentSlip" data-arg0="${r.id}" class="block mx-auto mt-1 text-teal-700 hover:underline text-[10px] font-bold">🖨️ Phiếu</button>
+  `;
+}
+// uniformAdjAckOnBehalfButtonHTML(r) — mirror uniformAckOnBehalfButtonHTML() (dành cho uniformIssuances)
+// nhưng áp dụng cho uniformStockAdjustments: Giám Đốc Siêu Thị xác nhận HỘ khi nhân viên bị thu hồi đã
+// nghỉ việc (active:false) — quyền xác thực lại hoàn toàn ở server (acknowledgeUniformStockAdjustment()).
+function uniformAdjAckOnBehalfButtonHTML(r) {
+  if (r.ackStatus === 'ACKNOWLEDGED' || !canManageUniformStore(currentUser)) return '';
+  const employee = (DB.users || []).find(u => u.username === r.employeeUsername);
+  if (!employee || employee.active !== false) return '';
+  return `<button type="button" data-op="acknowledgeUniformStockAdjustmentAction" data-arg0="${r.id}" class="block mx-auto mt-1 bg-gray-500 text-white px-2 py-0.5 rounded text-[10px] font-bold hover:bg-gray-600">✅ Xác nhận hộ (đã nghỉ việc)</button>`;
+}
+async function callAcknowledgeUniformStockAdjustment(id) {
+  const res = await fetch(`/api/records/uniformStockAdjustments/${id}/acknowledge`, { method: 'POST' });
+  if (res.status === 401) {
+    handleSessionExpired();
+    throw new Error('Phiên đăng nhập đã hết hạn');
+  }
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.error || `Lỗi máy chủ (HTTP ${res.status})`);
+  return body; // { ok, item }
+}
+async function acknowledgeUniformStockAdjustmentAction(id) {
+  if (!confirm('Xác nhận bạn đã trả lại đầy đủ đúng số lượng này?')) return;
+  let updated;
+  try {
+    const result = await callAcknowledgeUniformStockAdjustment(id);
+    updated = result.item;
+  } catch (err) { return alert(`⛔ ${err.message}`); }
+  const idx = DB.uniformStockAdjustments.findIndex(x => x.id === updated.id);
+  if (idx >= 0) DB.uniformStockAdjustments[idx] = updated; else DB.uniformStockAdjustments.push(updated);
+  logSystemAction('UNIFORM', 'ACK_UNIFORM_RECALL', `Xác nhận đã trả đồng phục [${updated.itemName}]`, 'SUCCESS', String(updated.id));
+  alert('✅ Đã xác nhận đã trả đồng phục!');
+  renderUniformAdjustmentsTable();
+  if (typeof renderUniformMineTab === 'function') renderUniformMineTab();
 }
 
 // ============ Kho Đồng Phục (xem — computed, không lưu bảng riêng) ============
@@ -2038,6 +2115,59 @@ async function exportUniformDashByStoreExcel() {
     ],
     rows
   );
+}
+
+// ============ "👤 Đồng Phục Của Tôi" (12/2026, theo yêu cầu người dùng) ============
+// Subtab MỚI, LUÔN hiện cho MỌI người đã vào được module (xem canAccessUniformModule()/core.js +
+// canSeeMine ở setUniformSubTab()) — trước đây nhân viên THƯỜNG (không giữ uniformManage/
+// uniformStoreManage/uniformApprove/uniformRegister) không bao giờ vào được module Đồng Phục nên không
+// tự xác nhận "đã nhận"/"đã trả" được, phải nhờ Giám Đốc Siêu Thị bấm hộ (chỉ cho phép khi đã NGHỈ VIỆC)
+// — bất tiện cho người còn đang làm việc. Gộp 2 danh sách CỦA CHÍNH người đang đăng nhập (lọc
+// employeeUsername === currentUser.username, không phụ thuộc dept/quyền gì khác):
+//   1) "👕 Đồng Phục Tôi Đã Nhận" — DB.uniformIssuances, nút "✅ Xác nhận đã nhận" (nếu đang PENDING_ACK).
+//   2) "↩️ Đồng Phục Tôi Bị Thu Hồi" — DB.uniformStockAdjustments (source='EMPLOYEE'), nút
+//      "✅ Xác nhận đã trả" (nếu đang PENDING_ACK) — mirror acknowledgeUniformStockAdjustmentAction().
+// Mỗi dòng đều có "🖨️ Phiếu" để xem/in ngay, không cần qua Giám Đốc Siêu Thị.
+function renderUniformMineTab() {
+  const issuedBody = document.getElementById('uniformMineIssuedTableBody');
+  const recalledBody = document.getElementById('uniformMineRecalledTableBody');
+  if (!issuedBody || !recalledBody) return;
+
+  const myIssuances = sortByCreatedAtDesc((DB.uniformIssuances || []).filter(x => x.employeeUsername === currentUser.username));
+  issuedBody.innerHTML = myIssuances.length
+    ? myIssuances.map(r => `
+      <tr class="hover:bg-gray-50 border-b">
+        <td class="border p-2">${escapeHtml(r.dept || '')}</td>
+        <td class="border p-2">${uniformItemsSummary(r.items)}</td>
+        <td class="border p-2">${escapeHtml(r.createdAt || '')}</td>
+        <td class="border p-2">${escapeHtml(r.creatorName || '')}</td>
+        <td class="border p-2 text-center">
+          ${uniformAckBadgeHTML(r)}
+          ${r.ackStatus !== 'ACKNOWLEDGED' ? `<button type="button" data-op="acknowledgeUniformIssuanceAction" data-arg0="${r.id}" class="block mx-auto mt-1 bg-teal-600 text-white px-2 py-0.5 rounded text-[10px] font-bold hover:bg-teal-700">✅ Xác nhận đã nhận</button>` : ''}
+          <button type="button" data-op="viewUniformIssuanceSlip" data-arg0="${r.id}" class="block mx-auto mt-1 text-teal-700 hover:underline text-[10px] font-bold">🖨️ Phiếu</button>
+        </td>
+      </tr>
+    `).join('')
+    : `<tr><td colspan="5" class="text-center p-6 text-gray-500 italic">Bạn chưa từng được cấp đồng phục nào.</td></tr>`;
+
+  const myRecalls = sortByCreatedAtDesc((DB.uniformStockAdjustments || []).filter(x => x.source === 'EMPLOYEE' && x.employeeUsername === currentUser.username));
+  recalledBody.innerHTML = myRecalls.length
+    ? myRecalls.map(r => `
+      <tr class="hover:bg-gray-50 border-b">
+        <td class="border p-2">${escapeHtml(r.dept || '')}</td>
+        <td class="border p-2">${escapeHtml(r.itemName)}${r.size ? ` (${escapeHtml(r.size)})` : ''} × ${r.qty}</td>
+        <td class="border p-2">${uniformAdjOutcomeLabel(r.outcome)}</td>
+        <td class="border p-2">${escapeHtml(r.reason || '')}</td>
+        <td class="border p-2">${escapeHtml(r.createdAt || '')}</td>
+        <td class="border p-2">${escapeHtml(r.creatorName || '')}</td>
+        <td class="border p-2 text-center">
+          ${uniformAckBadgeHTML(r)}
+          ${r.ackStatus !== 'ACKNOWLEDGED' ? `<button type="button" data-op="acknowledgeUniformStockAdjustmentAction" data-arg0="${r.id}" class="block mx-auto mt-1 bg-orange-600 text-white px-2 py-0.5 rounded text-[10px] font-bold hover:bg-orange-700">✅ Xác nhận đã trả</button>` : ''}
+          <button type="button" data-op="viewUniformStockAdjustmentSlip" data-arg0="${r.id}" class="block mx-auto mt-1 text-teal-700 hover:underline text-[10px] font-bold">🖨️ Phiếu</button>
+        </td>
+      </tr>
+    `).join('')
+    : `<tr><td colspan="7" class="text-center p-6 text-gray-500 italic">Bạn chưa từng bị thu hồi đồng phục nào.</td></tr>`;
 }
 
 
@@ -2750,5 +2880,59 @@ function viewUniformIssuanceSlip(id) {
   document.getElementById('viewModalSub').innerText = `Siêu thị: ${issuance.dept || ''}`;
   document.getElementById('viewModalFooterInfo').innerText = issuance.ackStatus === 'ACKNOWLEDGED' ? 'Đã xác nhận' : 'Chờ xác nhận';
   document.getElementById('viewModalContent').innerHTML = buildUniformIssuanceSlipHTML(issuance);
+  document.getElementById('viewDocModal').classList.remove('hidden');
+}
+
+// Phiếu Thu Hồi Đồng Phục Từ Nhân Viên (12/2026, theo yêu cầu người dùng "làm thêm Phiếu Thu Hồi Đồng
+// Phục Từ Nhân Viên") — CHỈ áp dụng bản ghi uniformStockAdjustments source='EMPLOYEE' (thu hồi từ 1
+// người cụ thể); source='STOCK' (báo Hỏng/Hủy thẳng từ kho) không liên quan nhân viên nào nên KHÔNG có
+// phiếu này — mirror ĐÚNG khuôn buildUniformIssuanceSlipHTML() ngay trên.
+function buildUniformStockAdjustmentSlipHTML(adj) {
+  const bodyHTML = `
+    <table class="as-field-table">
+      <tr><td class="as-label">Siêu thị:</td><td>${escapeHtml(adj.dept || '')}</td></tr>
+      <tr><td class="as-label">Nhân viên bị thu hồi:</td><td>${escapeHtml(adj.employeeName || '')}</td></tr>
+      <tr><td class="as-label">Kết quả:</td><td>${uniformAdjOutcomeLabel(adj.outcome)}</td></tr>
+      <tr><td class="as-label">Lý do:</td><td>${escapeHtml(adj.reason || '')}</td></tr>
+    </table>
+    <div class="as-section-title">Mặt Hàng Thu Hồi</div>
+    <table class="as-items-table">
+      <thead><tr><th>Mặt hàng</th><th>Size</th><th>Số lượng</th></tr></thead>
+      <tbody><tr><td>${escapeHtml(adj.itemName)}</td><td class="as-items-center">${escapeHtml(adj.size || '—')}</td><td class="as-items-center">${adj.qty}</td></tr></tbody>
+    </table>
+  `;
+  const signatureColumnsHTML = `
+    <div class="as-sign-col">
+      <span class="as-sign-role">Nhân Viên Trả Lại</span>
+      ${adj.ackStatus === 'ACKNOWLEDGED' ? `<span class="as-sign-stamp">ĐÃ XÁC NHẬN</span><div class="as-sign-name">${escapeHtml(adj.employeeName || '')}</div><div class="as-sign-time">${escapeHtml(adj.ackAt || '')}</div>` : `<div class="as-sign-time text-gray-400">⏳ Chưa xác nhận</div>`}
+    </div>
+  `;
+  return buildApprovalSlipShellHTML({
+    formCode: 'Đồng Phục — Thu Hồi Từ Nhân Viên',
+    title: 'Phiếu Thu Hồi Đồng Phục Từ Nhân Viên',
+    approvedNote: adj.ackStatus === 'ACKNOWLEDGED' ? '✅ Nhân viên đã xác nhận đã trả' : '⏳ Đang chờ nhân viên xác nhận',
+    bodyHTML,
+    requesterRoleLabel: 'Người Thực Hiện Thu Hồi',
+    requesterName: adj.creatorName,
+    requesterUsername: adj.creator,
+    requesterTime: `Thu hồi lúc: ${escapeHtml(adj.createdAt || '')}`,
+    signatureColumnsHTML,
+    footerNote: 'Phiếu được lập trên Hệ thống Văn phòng điện tử (VPĐT) — lưu lại khi cần đối chiếu sau này.'
+  });
+}
+function canAccessUniformStockAdjustmentSlip(user, adj) {
+  if (!adj || adj.source !== 'EMPLOYEE') return false;
+  if (user.perms?.admin || user.perms?.uniformManage) return true;
+  if (adj.employeeUsername === user.username) return true;
+  return !!(user.perms?.uniformStoreManage && adj.dept === user.dept);
+}
+function viewUniformStockAdjustmentSlip(id) {
+  const adj = (DB.uniformStockAdjustments || []).find(x => x.id === id);
+  if (!adj) return;
+  if (!canAccessUniformStockAdjustmentSlip(currentUser, adj)) return alert('⛔ Bạn không có quyền xem phiếu này.');
+  document.getElementById('viewModalTitle').innerText = `↩️ Phiếu Thu Hồi — ${adj.employeeName || ''}`;
+  document.getElementById('viewModalSub').innerText = `Siêu thị: ${adj.dept || ''}`;
+  document.getElementById('viewModalFooterInfo').innerText = adj.ackStatus === 'ACKNOWLEDGED' ? 'Đã xác nhận' : 'Chờ xác nhận';
+  document.getElementById('viewModalContent').innerHTML = buildUniformStockAdjustmentSlipHTML(adj);
   document.getElementById('viewDocModal').classList.remove('hidden');
 }
