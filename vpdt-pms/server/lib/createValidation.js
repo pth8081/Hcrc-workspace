@@ -3926,6 +3926,95 @@ const CREATE_MODULE_CONFIGS = {
       validateRequiredCustomData(payload.customData, appData?.formTemplates, 'UNIFORM_PERIOD');
     }
   },
+  // ===== ĐỒNG PHỤC — Quy Trình Đăng Ký & Phân Bổ (12/2026, lib/uniformCentralRegistration.js) =====
+  // Kho trung tâm: 1 dòng nhập kho = 1 (mặt hàng, size, số lượng) — cộng dồn, KHÔNG sửa được sau khi tạo
+  // (chỉ Admin xoá được, xem routes/records.js uniformStockIns/:id/delete). require TRỄ (không require ở
+  // đầu file) để tránh vòng lặp require: lib/uniformCentralRegistration.js cũng require ngược lại
+  // sanitizeUniformItems() ở CHÍNH file này.
+  uniformStockIns: {
+    dbKey: 'uniformStockIns',
+    forceOwnDept: true, // dept chỉ để hiển thị "phòng ban người nhập" (Hành Chính), KHÔNG dùng để lọc/
+    // scope — kho trung tâm là sổ DÙNG CHUNG toàn công ty, không thuộc riêng siêu thị/phòng ban nào
+    // (mirror ĐÚNG uniformPeriods/uniformRegPeriods ở trên, cùng lý do).
+    getScope: () => ({}),
+    creatorField: 'creator', creatorNameField: 'creatorName',
+    extraValidate: (payload, collection, user, appData) => {
+      const uniformReg = require('./uniformCentralRegistration');
+      if (!uniformReg.canManageUniform(user)) throw new CreateError(403, 'Bạn không có quyền nhập kho trung tâm đồng phục');
+      const name = String(payload.name || '').trim();
+      const size = String(payload.size || '').trim();
+      const qty = Math.floor(Number(payload.qty));
+      if (!name) throw new CreateError(400, 'Thiếu tên mặt hàng');
+      if (!Number.isFinite(qty) || qty <= 0) throw new CreateError(400, 'Số lượng phải lớn hơn 0');
+      const catEntry = (appData?.uniformCatalog || []).find(c => c.name === name);
+      if (!catEntry) throw new CreateError(400, `Mặt hàng "${name}" không có trong Danh Mục Đồng Phục`);
+      if (!size || !(catEntry.sizes || []).includes(size)) throw new CreateError(400, `Size "${size || '(trống)'}" không hợp lệ cho "${name}"`);
+      payload.name = name.slice(0, 200);
+      payload.size = size.slice(0, 30);
+      payload.qty = qty;
+      payload.note = (payload.note || '').trim().slice(0, 500);
+    }
+  },
+  // Kỳ đăng ký: Hành Chính chọn trước danh mục (mặt hàng+size, KHÔNG số lượng) từ Danh Mục Đồng Phục cho
+  // phép siêu thị tự đăng ký trong thời hạn — mirror ĐÚNG mô hình vppPeriods (kỳ + hồ sơ từng đơn vị) ở
+  // trên, khác VPP ở chỗ ràng buộc là TỒN KHO TRUNG TÂM chứ không phải ngân sách/người.
+  uniformRegPeriods: {
+    dbKey: 'uniformRegPeriods',
+    forceOwnDept: true, // dept chỉ để hiển thị "phòng ban người tạo kỳ" (Hành Chính), không phải phạm vi
+    getScope: () => ({}),
+    creatorField: 'creator', creatorNameField: 'creatorName',
+    extraValidate: (payload, collection, user, appData) => {
+      const uniformReg = require('./uniformCentralRegistration');
+      if (!uniformReg.canManageUniform(user)) throw new CreateError(403, 'Bạn không có quyền tạo kỳ đăng ký đồng phục');
+      if (!payload.name || !String(payload.name).trim()) throw new CreateError(400, 'Thiếu tên kỳ đăng ký');
+      payload.name = String(payload.name).trim().slice(0, 200);
+      payload.note = (payload.note || '').trim().slice(0, 1000);
+      const catalogItems = uniformReg.sanitizeRegPeriodCatalogItems(payload.catalogItems, appData?.uniformCatalog);
+      if (!catalogItems.length) throw new CreateError(400, 'Vui lòng chọn ít nhất 1 mặt hàng — size từ Danh Mục Đồng Phục cho kỳ này');
+      payload.catalogItems = catalogItems;
+      // regDeadline: ngày yyyy-mm-dd (so theo ngày LOCAL máy chủ, xem isUniformRegPeriodClosed()) — tuỳ
+      // chọn, để trống thì chỉ đóng được bằng tay (uniformRegPeriods/:id/close).
+      payload.regDeadline = payload.regDeadline ? String(payload.regDeadline).trim().slice(0, 10) : '';
+      payload.regStatus = 'OPEN';
+      payload.closedBy = null; payload.closedByName = null; payload.closedAt = null;
+      payload.allocatedBy = null; payload.allocatedByName = null; payload.allocatedAt = null;
+    }
+  },
+  // Đăng ký của TỪNG siêu thị cho 1 kỳ — 1 đăng ký/siêu thị/kỳ (chặn trùng ở extraValidate, khoá theo
+  // getLockKey để 2 request gần như đồng thời không cùng tạo trùng, mirror vppRegistrations). Sửa lại
+  // (re-submit) khi còn SUBMITTED đi qua route PATCH riêng (uniformRegistrations/:id/update), KHÔNG tạo
+  // bản ghi thứ 2 — xem routes/records.js.
+  uniformRegistrations: {
+    dbKey: 'uniformRegistrations',
+    forceOwnDept: true, // dept LUÔN = siêu thị thật của người đăng ký — không cho đăng ký hộ siêu thị khác
+    getScope: () => ({}),
+    creatorField: 'creator', creatorNameField: 'creatorName',
+    getLockKey: (payload, user) => `uniform_registration:${payload.periodId}:${user.dept}`,
+    extraValidate: (payload, collection, user, appData) => {
+      const uniformReg = require('./uniformCentralRegistration');
+      if (!uniformReg.canRegisterUniform(user)) {
+        throw new CreateError(403, 'Bạn không có quyền đăng ký đồng phục — liên hệ Quản Trị Viên nếu cần cấp quyền');
+      }
+      const periodId = Number(payload.periodId);
+      if (!Number.isFinite(periodId)) throw new CreateError(400, 'Thiếu kỳ đăng ký');
+      const period = (appData?.uniformRegPeriods || []).find(p => p.id === periodId);
+      if (!period) throw new CreateError(404, 'Không tìm thấy kỳ đăng ký');
+      if (uniformReg.isUniformRegPeriodClosed(period)) {
+        throw new CreateError(409, 'Kỳ đăng ký này đã đóng, không thể đăng ký thêm');
+      }
+      const duplicate = (collection || []).some(r => r.periodId === periodId && r.dept === user.dept);
+      if (duplicate) {
+        throw new CreateError(409, 'Siêu thị của bạn đã có đăng ký cho kỳ này rồi — vui lòng sửa lại đăng ký hiện có thay vì tạo mới');
+      }
+      const items = uniformReg.sanitizeRegistrationItems(payload.items, appData?.uniformCatalog, period);
+      payload.items = items;
+      payload.adjustedItems = items.map(it => ({ ...it })); // mặc định = số đăng ký gốc, Hành Chính điều chỉnh sau
+      payload.periodName = period.name;
+      payload.status = 'SUBMITTED';
+      payload.allocatedBy = null; payload.allocatedByName = null; payload.allocatedAt = null;
+      payload.receivedBy = null; payload.receivedByName = null; payload.receivedAt = null;
+    }
+  },
   // ===== NGÂN SÁCH (module con "Tổng Hợp") =====
   // Mỗi mẫu ngân sách là 1 danh sách CỘT ĐẦY ĐỦ, admin tự chọn/sắp xếp từ đầu — không phải kiểu "chỉ
   // thêm cột bổ sung vào cột cũ ẩn sẵn" như trước. Tên Hạng Mục/Số Tiền/Loại NS bắt buộc có mặt ở mọi

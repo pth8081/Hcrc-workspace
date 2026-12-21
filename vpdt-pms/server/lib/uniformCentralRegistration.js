@@ -1,0 +1,246 @@
+// lib/uniformCentralRegistration.js — Quy trình MỚI "Đăng Ký & Phân Bổ" của module Đồng Phục (12/2026,
+// theo yêu cầu người dùng): kho trung tâm (uniformStockIns) + kỳ đăng ký kiểu VPP (uniformRegPeriods,
+// siêu thị tự đăng ký số lượng theo danh mục HC chọn sẵn) + đối soát/tự động điều chỉnh khi tổng đăng ký
+// vượt tồn kho trung tâm + phân bổ & xác nhận nhận (uniformRegistrations, mô hình 2 pha ALLOCATED/RECEIVED
+// giống hệt uniformTransfers APPROVED/RECEIVED đã có).
+//
+// CHỦ Ý KHÔNG đụng tới bất kỳ hàm/collection nào đã có của Đồng Phục (uniformPeriods/uniformTransfers/
+// uniformIssuances/uniformStockAdjustments/computeUniformStock...) — theo đúng yêu cầu người dùng "quy
+// tắc quản lý đồng phục vẫn có thể nhìn thấy kho của toàn hệ thống như hiện tại là không thay đổi và các
+// luân chuyển kho có xác nhận là không thay đổi". Điểm NỐI DUY NHẤT với hệ thống cũ: khi 1 siêu thị xác
+// nhận ĐÃ NHẬN hàng từ 1 đợt phân bổ của quy trình MỚI này (receiveUniformRegistration() bên dưới), hệ
+// thống tự PUSH 1 allocation CONFIRMED vào 1 bản ghi uniformPeriods "ẩn danh" (source:'REGISTRATION') —
+// để computeUniformStock()/computeUniformStockClient() (KHÔNG sửa gì) tự động cộng đúng vào tồn kho siêu
+// thị đó, màn "📦 Tồn Kho" hiện ra ngay không cần thêm code riêng.
+//
+// Không require lib/recordActions.js (tránh vòng lặp require — recordActions.js đã require
+// lib/createValidation.js, mà createValidation.js cần require file NÀY để dùng
+// sanitizeRegPeriodCatalogItems()/sanitizeRegistrationItems() trong extraValidate) — 3 hàm quyền dưới
+// đây tự định nghĩa lại (rất ngắn), KHÔNG tham chiếu canManageUniform()/canManageUniformStore() gốc.
+const { HttpError } = require('./httpErrors');
+const { sanitizeUniformItems } = require('./createValidation');
+
+function nowVN() {
+  return new Date().toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+}
+
+function canManageUniform(user) {
+  return !!(user?.perms?.admin || user?.perms?.uniformManage);
+}
+function canManageUniformStore(user) {
+  return !!(user?.perms?.admin || user?.perms?.uniformStoreManage);
+}
+// uniformRegister (quyền MỚI, hẹp hơn uniformStoreManage) — CHỈ cho phép nộp/sửa đăng ký của siêu thị
+// mình, KHÔNG kèm năng lực xác nhận nhận/cấp phát nhân viên/báo hỏng-hủy/điều chuyển kho (vẫn cần đúng
+// uniformStoreManage cho các việc đó, không đổi gì). uniformStoreManage/admin TỰ ĐỘNG có luôn năng lực
+// đăng ký (không cần cấp thêm uniformRegister riêng nếu đã có uniformStoreManage).
+function canRegisterUniform(user) {
+  return !!(user?.perms?.admin || user?.perms?.uniformRegister || user?.perms?.uniformStoreManage);
+}
+
+// ===== Kho Trung Tâm (uniformStockIns — sổ nhập kho, cộng dồn) =====
+// Tồn trung tâm (name,size) = tổng đã nhập (uniformStockIns) - tổng đã CAM KẾT cấp cho siêu thị (tổng
+// adjustedItems của MỌI uniformRegistrations đã ở trạng thái ALLOCATED/RECEIVED, bất kỳ kỳ đăng ký nào —
+// trừ ngay lúc ALLOCATED, giống hệt mô hình "hàng đang vận chuyển" của uniformTransfers: APPROVED trừ
+// ngay kho nguồn). SUBMITTED (chưa được Hành Chính xác nhận cấp phát) KHÔNG trừ gì cả — đó chính là thứ
+// đối soát (prepareConfirmAllocation() bên dưới) phải so sánh với số còn lại.
+function computeUniformCentralStock(allStockIns, allRegistrations) {
+  const map = new Map();
+  const keyOf = (name, size) => `${name}|||${size || ''}`;
+  const getRow = (name, size) => {
+    const key = keyOf(name, size);
+    if (!map.has(key)) map.set(key, { name, size: size || '', stockedIn: 0, allocated: 0 });
+    return map.get(key);
+  };
+  for (const s of allStockIns || []) {
+    const row = getRow(s.name, s.size);
+    row.stockedIn += s.qty;
+  }
+  for (const r of allRegistrations || []) {
+    if (r.status !== 'ALLOCATED' && r.status !== 'RECEIVED') continue;
+    for (const it of r.adjustedItems || []) {
+      const row = getRow(it.name, it.size);
+      row.allocated += it.qty;
+    }
+  }
+  for (const row of map.values()) row.available = row.stockedIn - row.allocated;
+  return map;
+}
+
+// Xoá 1 dòng nhập kho — LỖI PHÒNG TRƯỚC (cùng tinh thần "xoá uniformPeriods không kiểm tham chiếu" đã
+// vá ở uniformPeriods/:id/delete, routes/records.js): chặn nếu xoá sẽ làm "available" của ĐÚNG
+// (name,size) đó ÂM so với những gì đã CAM KẾT cấp cho siêu thị (ALLOCATED/RECEIVED) — tránh để tồn kho
+// trung tâm tính ra âm vô lý sau khi xoá nhầm 1 dòng nhập kho đã dùng tới.
+function assertStockInDeletable(stockIn, allStockIns, allRegistrations) {
+  const central = computeUniformCentralStock(allStockIns, allRegistrations);
+  const key = `${stockIn.name}|||${stockIn.size || ''}`;
+  const row = central.get(key);
+  const allocated = row ? row.allocated : 0;
+  const stockedInAfterDelete = (row ? row.stockedIn : 0) - stockIn.qty;
+  if (stockedInAfterDelete < allocated) {
+    throw new HttpError(409, `Không thể xoá dòng nhập kho này — đã có ${allocated} đơn vị "${stockIn.name}"${stockIn.size ? ` (size ${stockIn.size})` : ''} được cam kết cấp cho siêu thị (xoá sẽ làm tồn kho trung tâm tính ra âm).`);
+  }
+}
+
+// ===== Kỳ Đăng Ký (uniformRegPeriods) =====
+// Danh mục mặt hàng ĐƯỢC PHÉP đăng ký của 1 kỳ — chỉ {name,size}, KHÔNG có số lượng (đúng yêu cầu
+// "lấy sản phẩm từ kho trung tâm (không có số lượng)") — Hành Chính chọn từ Danh Mục Đồng Phục
+// (uniformCatalog) đã có sẵn, không phát minh danh mục riêng.
+function sanitizeRegPeriodCatalogItems(rawItems, catalog) {
+  const catalogMap = new Map((catalog || []).map(c => [c.name, c]));
+  const seen = new Set();
+  const cleaned = [];
+  for (const it of Array.isArray(rawItems) ? rawItems : []) {
+    const name = String(it?.name || '').trim();
+    const size = String(it?.size || '').trim();
+    if (!name || !size) continue;
+    const entry = catalogMap.get(name);
+    if (!entry || !(entry.sizes || []).includes(size)) continue; // bỏ qua dòng không khớp danh mục, không chặn cứng cả form
+    const key = `${name}|||${size}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    cleaned.push({ name: name.slice(0, 200), size: size.slice(0, 30) });
+    if (cleaned.length >= 300) break;
+  }
+  return cleaned;
+}
+
+// "Đã đóng đăng ký" = Hành Chính đóng sớm tay (regStatus 'CLOSED') HOẶC đã qua hạn chót (regDeadline,
+// định dạng yyyy-mm-dd — so theo NGÀY LOCAL máy chủ, cùng cách vppRegistrations đã vá lỗi so lệch UTC).
+function isUniformRegPeriodClosed(period) {
+  if (!period) return false;
+  if (period.regStatus === 'CLOSED') return true;
+  if (!period.regDeadline) return false;
+  const todayStr = require('./attendance').localDateStr(new Date());
+  return todayStr > period.regDeadline;
+}
+
+function closeUniformRegPeriod(user, period) {
+  if (!canManageUniform(user)) throw new HttpError(403, 'Bạn không có quyền đóng kỳ đăng ký đồng phục');
+  if (period.regStatus === 'CLOSED') throw new HttpError(409, 'Kỳ đăng ký này đã đóng trước đó');
+  period.regStatus = 'CLOSED';
+  period.closedBy = user.username;
+  period.closedByName = user.name;
+  period.closedAt = nowVN();
+  return period;
+}
+
+// ===== Đăng Ký Của Siêu Thị (uniformRegistrations) =====
+// Làm sạch items siêu thị gửi lên: trước hết đối chiếu ĐÚNG Danh Mục Đồng Phục (sanitizeUniformItems(),
+// dùng lại NGUYÊN hàm đã có — không viết lại), sau đó CHỈ giữ những dòng nằm trong catalogItems của
+// CHÍNH kỳ đăng ký này (Hành Chính có thể chỉ mở 1 phần nhỏ danh mục cho 1 kỳ, không phải toàn bộ).
+function sanitizeRegistrationItems(rawItems, catalog, period) {
+  const base = sanitizeUniformItems(rawItems, catalog);
+  const allowed = new Set((period.catalogItems || []).map(it => `${it.name}|||${it.size}`));
+  const filtered = base.filter(it => allowed.has(`${it.name}|||${it.size || ''}`));
+  if (!filtered.length) {
+    throw new HttpError(400, 'Không có dòng mặt hàng hợp lệ nằm trong danh mục được phép đăng ký của kỳ này');
+  }
+  return filtered;
+}
+
+// Điều chỉnh số lượng CỦA HÀNH CHÍNH (đối soát) — CHỈ được GIẢM so với số siêu thị tự đăng ký (không
+// bao giờ cho tăng vượt, dù gõ tay hay tự động điều chỉnh — tránh Hành Chính lỡ tay cấp vượt quá nhu cầu
+// thật của siêu thị), và CHỈ áp dụng cho đúng những dòng (name,size) nằm trong items GỐC của chính đăng
+// ký đó (không thêm được dòng mới ngoài những gì siêu thị đã đăng ký).
+function sanitizeAdjustedItems(rawItems, originalItems) {
+  const origMap = new Map((originalItems || []).map(it => [`${it.name}|||${it.size || ''}`, it.qty]));
+  const cleaned = [];
+  for (const it of Array.isArray(rawItems) ? rawItems : []) {
+    const name = String(it?.name || '').trim();
+    const size = String(it?.size || '').trim();
+    const key = `${name}|||${size}`;
+    if (!origMap.has(key)) continue;
+    let qty = Math.floor(Number(it?.qty));
+    if (!Number.isFinite(qty) || qty < 0) qty = 0;
+    const maxQty = origMap.get(key);
+    if (qty > maxQty) qty = maxQty;
+    if (qty > 0) cleaned.push({ name, size, qty });
+  }
+  return cleaned;
+}
+
+// Hành Chính lưu lại số lượng đã điều chỉnh (tự động/sửa tay) cho NHIỀU siêu thị cùng lúc của 1 kỳ —
+// trả về danh sách {registration, adjustedItems} CẦN GHI, caller (routes/records.js) tự khoá+ghi từng
+// bản ghi (mirror cách routes gọi khác trong file này: hàm ở đây chỉ validate/tính, KHÔNG tự đọc/ghi DB).
+function prepareSaveAdjustments(user, period, registrationsOfPeriod, adjustmentsByDept) {
+  if (!canManageUniform(user)) throw new HttpError(403, 'Bạn không có quyền điều chỉnh số lượng đăng ký');
+  if (!isUniformRegPeriodClosed(period)) {
+    throw new HttpError(409, 'Kỳ đăng ký chưa đóng — chỉ điều chỉnh được sau khi kỳ đã đóng (hết hạn hoặc đóng sớm)');
+  }
+  const out = [];
+  for (const reg of registrationsOfPeriod) {
+    if (reg.status !== 'SUBMITTED') continue; // đã cấp phát/nhận thì không sửa lại được nữa
+    const raw = adjustmentsByDept ? adjustmentsByDept[reg.dept] : undefined;
+    if (raw === undefined) continue; // siêu thị không có trong lượt lưu này — giữ nguyên
+    out.push({ registrationId: reg.id, adjustedItems: sanitizeAdjustedItems(raw, reg.items) });
+  }
+  return out;
+}
+
+// Gộp theo (name,size) tổng số lượng ĐANG CHỜ cấp phát (status SUBMITTED) của 1 kỳ, đối chiếu với tồn
+// kho trung tâm còn lại (loại trừ chính các đăng ký SUBMITTED này — chúng chưa hề được trừ) — trả về
+// {toAllocate, shortages}. shortages rỗng = đủ điều kiện xác nhận cấp phát ngay.
+function prepareConfirmAllocation(user, period, allStockIns, allRegistrationsAllPeriods) {
+  if (!canManageUniform(user)) throw new HttpError(403, 'Bạn không có quyền xác nhận cấp phát');
+  if (!isUniformRegPeriodClosed(period)) {
+    throw new HttpError(409, 'Kỳ đăng ký chưa đóng (chưa hết hạn/chưa đóng sớm) — không thể xác nhận cấp phát');
+  }
+  const toAllocate = (allRegistrationsAllPeriods || []).filter(r => r.periodId === period.id && r.status === 'SUBMITTED');
+  if (!toAllocate.length) throw new HttpError(409, 'Không có đăng ký nào đang chờ xác nhận cấp phát cho kỳ này');
+  const central = computeUniformCentralStock(allStockIns, allRegistrationsAllPeriods);
+  const demand = new Map();
+  for (const r of toAllocate) {
+    for (const it of r.adjustedItems || []) {
+      const key = `${it.name}|||${it.size || ''}`;
+      demand.set(key, (demand.get(key) || 0) + it.qty);
+    }
+  }
+  const shortages = [];
+  for (const [key, qty] of demand) {
+    const sep = key.indexOf('|||');
+    const name = key.slice(0, sep);
+    const size = key.slice(sep + 3);
+    const available = Math.max(0, central.get(key)?.available ?? 0);
+    if (qty > available) shortages.push({ name, size, demand: qty, available });
+  }
+  return { toAllocate, shortages };
+}
+
+function formatShortageMessage(shortages) {
+  const lines = shortages.map(s => `"${s.name}"${s.size ? ` (size ${s.size})` : ''}: cần ${s.demand}, kho trung tâm còn ${s.available}`);
+  return `Chưa thể xác nhận cấp phát — ${shortages.length} dòng vượt tồn kho trung tâm: ${lines.join('; ')}. Vui lòng bấm "Tự Động Điều Chỉnh" hoặc sửa tay số lượng trước khi xác nhận lại.`;
+}
+
+// Siêu thị xác nhận ĐÃ NHẬN — chỉ gọi được khi registration đang ALLOCATED, đúng dept của chính siêu thị
+// đó. KHÔNG tự đụng gì tới kho (caller — routes/records.js — chịu trách nhiệm vật chất hoá vào
+// uniformPeriods.allocations ngay sau khi hàm này trả về thành công, xem chú thích đầu file).
+function receiveUniformRegistration(user, registration) {
+  if (!canManageUniformStore(user)) {
+    throw new HttpError(403, 'Bạn không có quyền xác nhận nhận đồng phục (chỉ Giám Đốc Siêu Thị)');
+  }
+  if (registration.dept !== user.dept) {
+    throw new HttpError(403, 'Bạn chỉ xác nhận được đăng ký của siêu thị mình');
+  }
+  if (registration.status === 'SUBMITTED') {
+    throw new HttpError(409, 'Đăng ký này chưa được Hành Chính xác nhận cấp phát, chưa thể nhận hàng');
+  }
+  if (registration.status !== 'ALLOCATED') {
+    throw new HttpError(409, 'Đăng ký này đã được xác nhận nhận hàng trước đó');
+  }
+  registration.status = 'RECEIVED';
+  registration.receivedBy = user.username;
+  registration.receivedByName = user.name;
+  registration.receivedAt = nowVN();
+  return registration;
+}
+
+module.exports = {
+  nowVN,
+  canManageUniform, canManageUniformStore, canRegisterUniform,
+  computeUniformCentralStock, assertStockInDeletable,
+  sanitizeRegPeriodCatalogItems, isUniformRegPeriodClosed, closeUniformRegPeriod,
+  sanitizeRegistrationItems, sanitizeAdjustedItems,
+  prepareSaveAdjustments, prepareConfirmAllocation, formatShortageMessage,
+  receiveUniformRegistration
+};

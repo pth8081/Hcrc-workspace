@@ -260,6 +260,7 @@ function collectPermsFromForm() {
     uniformManage: document.getElementById('pUniformManage').checked,
     uniformApprove: document.getElementById('pUniformApprove').checked,
     uniformStoreManage: document.getElementById('pUniformStoreManage').checked,
+    uniformRegister: document.getElementById('pUniformRegister').checked,
     budgetManage: document.getElementById('pBudgetManage').checked,
     budgetCreate: document.getElementById('pBudgetCreate').checked,
     budgetAggregate: document.getElementById('pBudgetAggregate').checked,
@@ -451,6 +452,7 @@ function populatePermsForm(permsInput, targetDept) {
   document.getElementById('pUniformManage').checked = !!perms.uniformManage;
   document.getElementById('pUniformApprove').checked = !!perms.uniformApprove;
   document.getElementById('pUniformStoreManage').checked = !!perms.uniformStoreManage;
+  document.getElementById('pUniformRegister').checked = !!perms.uniformRegister;
   document.getElementById('pBudgetManage').checked = !!perms.budgetManage;
   document.getElementById('pBudgetCreate').checked = !!perms.budgetCreate;
   document.getElementById('pBudgetAggregate').checked = !!perms.budgetAggregate;

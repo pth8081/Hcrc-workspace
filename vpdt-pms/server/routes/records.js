@@ -13,6 +13,7 @@ const laborContractCreateImport = require('../lib/laborContractCreateImport');
 const { createOnboardingProcessRecord } = require('../lib/hrProcessOnboardingCreate');
 const hrProcessCreateImport = require('../lib/hrProcessCreateImport');
 const { validateAndPrepareCreate } = require('../lib/createValidation');
+const uniformReg = require('../lib/uniformCentralRegistration');
 const attendance = require('../lib/attendance');
 const { findLockedPayrollPeriodForDate, findLockedPayrollPeriodInRange } = require('../lib/payroll');
 const { insertTask, withLockedTaskById, deleteTaskById, getAllTasks, migrateDirectiveTaskLinks } = require('../lib/taskStore');
@@ -5791,6 +5792,293 @@ router.post('/uniformTransfers/:id/cancel', async (req, res) => {
     res.json({ ok: true, item: result });
   } catch (err) {
     handleError(res, `uniformTransfers/${req.params.id}/cancel`, err);
+  }
+});
+
+// ===================== ĐỒNG PHỤC — Quy Trình "Đăng Ký & Phân Bổ" (12/2026) =====================
+// 3 collection MỚI (uniformStockIns/uniformRegPeriods/uniformRegistrations, lib/uniformCentralRegistration.js)
+// — HOÀN TOÀN TÁCH BIỆT với 4 collection Đồng Phục cũ ở trên (không đổi route/hành vi nào của chúng).
+// 3 middleware gác Khối 0 RIÊNG (mirror ĐÚNG khuôn 4 router.use('/uniformXxx', ...) ở đầu khối Đồng Phục).
+router.use('/uniformStockIns', (req, res, next) => {
+  if (!hasModuleAccessServer(req.freshUser, 'uniform')) {
+    return res.status(403).json({ error: 'Module Đồng Phục đã bị khoá cho tài khoản của bạn — liên hệ Quản Trị Viên nếu cần mở lại' });
+  }
+  next();
+});
+router.use('/uniformRegPeriods', (req, res, next) => {
+  if (!hasModuleAccessServer(req.freshUser, 'uniform')) {
+    return res.status(403).json({ error: 'Module Đồng Phục đã bị khoá cho tài khoản của bạn — liên hệ Quản Trị Viên nếu cần mở lại' });
+  }
+  next();
+});
+router.use('/uniformRegistrations', (req, res, next) => {
+  if (!hasModuleAccessServer(req.freshUser, 'uniform')) {
+    return res.status(403).json({ error: 'Module Đồng Phục đã bị khoá cho tài khoản của bạn — liên hệ Quản Trị Viên nếu cần mở lại' });
+  }
+  next();
+});
+
+// Xoá 1 dòng nhập kho trung tâm — chặn (409) nếu xoá sẽ làm tồn kho trung tâm của đúng (mặt hàng,size)
+// đó tính ra ÂM so với những gì đã cam kết cấp cho siêu thị (ALLOCATED/RECEIVED), mirror ĐÚNG lớp chắn
+// đã có ở uniformPeriods/:id/delete phía trên.
+router.post('/uniformStockIns/:id/delete', async (req, res) => {
+  const itemId = Number(req.params.id);
+  if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
+  try {
+    const { freshUser } = await getFreshUser(req);
+    assertAdminForDelete(freshUser);
+    // LỖI NGHIÊM TRỌNG TRUNG BÌNH đã vá (phát hiện qua review độc lập 12/2026): trước đây route này đọc-
+    // kiểm-xoá KHÔNG giữ khoá 'uniform_central_stock' — trong khi 'confirm-allocation' (dưới đây) CÓ giữ
+    // khoá đó. 2 request chạy GẦN NHƯ ĐỒNG THỜI (1 Hành Chính bấm "Xác Nhận Cấp Phát", 1 Admin xoá đúng
+    // dòng nhập kho vừa dùng để đủ hàng) có thể xen kẽ: confirm-allocation đọc snapshot thấy đủ hàng ->
+    // route này đọc snapshot CŨ (registration còn SUBMITTED, chưa tính "đã cam kết") nên cho xoá -> confirm-
+    // allocation ghi tiếp ALLOCATED -> tồn kho trung tâm tính ra ÂM. Giữ CÙNG khoá GLOBAL
+    // 'uniform_central_stock' như confirm-allocation để 2 thao tác này không bao giờ xen kẽ nhau.
+    await withAppLock('uniform_central_stock', async () => {
+      const [allStockIns, allRegs] = await Promise.all([
+        getAllForCollection('uniformStockIns'),
+        getAllForCollection('uniformRegistrations')
+      ]);
+      const stockIn = allStockIns.find(s => s.id === itemId);
+      if (!stockIn) throw new HttpError(404, 'Không tìm thấy dòng nhập kho này');
+      uniformReg.assertStockInDeletable(stockIn, allStockIns, allRegs);
+      await deleteRecordForCollection('uniformStockIns', itemId, () => assertAdminForDelete(freshUser), { username: freshUser.username, name: freshUser.name });
+    });
+    res.json({ ok: true });
+  } catch (err) {
+    handleError(res, `uniformStockIns/${req.params.id}/delete`, err);
+  }
+});
+
+// Xoá 1 kỳ đăng ký — chặn (409) nếu đã có siêu thị nào được xác nhận cấp phát/nhận hàng (ALLOCATED/
+// RECEIVED), mirror ĐÚNG lớp chắn đã có ở uniformPeriods/:id/delete phía trên (cùng lý do: xoá sẽ làm
+// mất dấu vết cấp phát đã thật sự xảy ra).
+router.post('/uniformRegPeriods/:id/delete', async (req, res) => {
+  const itemId = Number(req.params.id);
+  if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
+  try {
+    const { freshUser } = await getFreshUser(req);
+    assertAdminForDelete(freshUser);
+    const allRegs = await getAllForCollection('uniformRegistrations');
+    const committedCount = allRegs.filter(r => r.periodId === itemId && (r.status === 'ALLOCATED' || r.status === 'RECEIVED')).length;
+    if (committedCount) {
+      throw new HttpError(409, `Không thể xóa kỳ đăng ký này vì đã có ${committedCount} siêu thị được xác nhận cấp phát/nhận hàng — xoá sẽ làm mất dấu vết đã cấp. Chỉ xoá được kỳ chưa có siêu thị nào được xác nhận cấp phát.`);
+    }
+    await deleteRecordForCollection('uniformRegPeriods', itemId, () => assertAdminForDelete(freshUser), { username: freshUser.username, name: freshUser.name });
+    res.json({ ok: true });
+  } catch (err) {
+    handleError(res, `uniformRegPeriods/${req.params.id}/delete`, err);
+  }
+});
+
+// Hành Chính đóng đăng ký SỚM (trước hạn regDeadline, hoặc kỳ không đặt hạn) — khoá theo bản ghi kỳ.
+router.post('/uniformRegPeriods/:id/close', async (req, res) => {
+  const itemId = Number(req.params.id);
+  if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
+  try {
+    const { freshUser } = await getFreshUser(req);
+    const result = await withLockedRecordForCollection('uniformRegPeriods', itemId, (item) =>
+      uniformReg.closeUniformRegPeriod(freshUser, item));
+    res.json({ ok: true, item: result });
+  } catch (err) {
+    handleError(res, `uniformRegPeriods/${req.params.id}/close`, err);
+  }
+});
+
+// Hành Chính lưu lại số lượng đã điều chỉnh (tự động/sửa tay) cho NHIỀU siêu thị cùng lúc của 1 kỳ —
+// body: { adjustments: { [dept]: [{name,size,qty}] } }. Khoá riêng 1 khoá cho cả kỳ (uniform_regperiod:
+// <id>) để không ai VỪA lưu điều chỉnh VỪA xác nhận cấp phát cùng lúc trên CÙNG 1 kỳ.
+router.post('/uniformRegPeriods/:id/save-adjustments', async (req, res) => {
+  const itemId = Number(req.params.id);
+  if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
+  try {
+    const { freshUser } = await getFreshUser(req);
+    const result = await withAppLock(`uniform_regperiod:${itemId}`, async () => {
+      const periods = await getAllForCollection('uniformRegPeriods');
+      const period = periods.find(p => p.id === itemId);
+      if (!period) throw new HttpError(404, 'Không tìm thấy kỳ đăng ký');
+      const allRegs = await getAllForCollection('uniformRegistrations');
+      const regsOfPeriod = allRegs.filter(r => r.periodId === itemId);
+      const toSave = uniformReg.prepareSaveAdjustments(freshUser, period, regsOfPeriod, req.body?.adjustments);
+      const updated = [];
+      for (const { registrationId, adjustedItems } of toSave) {
+        const saved = await withLockedRecordById('uniformRegistrations', registrationId, (r) => {
+          if (r.status !== 'SUBMITTED') return r; // đã bị xử lý bởi request khác — bỏ qua, không lỗi cả lượt
+          r.adjustedItems = adjustedItems;
+          return r;
+        });
+        updated.push(saved);
+      }
+      return updated;
+    });
+    res.json({ ok: true, registrations: result });
+  } catch (err) {
+    handleError(res, `uniformRegPeriods/${req.params.id}/save-adjustments`, err);
+  }
+});
+
+// Hành Chính xác nhận cấp phát CẢ KỲ (mọi đăng ký đang SUBMITTED cùng lúc, dùng đúng adjustedItems đã
+// lưu sẵn) — khoá GLOBAL 'uniform_central_stock' (tồn kho trung tâm là tài nguyên DÙNG CHUNG cho MỌI kỳ
+// đăng ký, không chỉ riêng kỳ này) trong suốt lúc kiểm tra+ghi, mirror tinh thần khoá kép của
+// uniformTransfers/:id/approve (đụng tài nguyên dùng chung thì phải khoá đúng phạm vi tài nguyên đó, không
+// chỉ khoá 1 bản ghi). Chỉ GHI khi KHÔNG còn dòng nào thiếu hàng (409 kèm chi tiết nếu còn thiếu).
+router.post('/uniformRegPeriods/:id/confirm-allocation', async (req, res) => {
+  const itemId = Number(req.params.id);
+  if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
+  try {
+    const { freshUser } = await getFreshUser(req);
+    const result = await withAppLock('uniform_central_stock', async () => {
+      const periods = await getAllForCollection('uniformRegPeriods');
+      const period = periods.find(p => p.id === itemId);
+      if (!period) throw new HttpError(404, 'Không tìm thấy kỳ đăng ký');
+      const [allStockIns, allRegs] = await Promise.all([
+        getAllForCollection('uniformStockIns'),
+        getAllForCollection('uniformRegistrations')
+      ]);
+      const { toAllocate, shortages } = uniformReg.prepareConfirmAllocation(freshUser, period, allStockIns, allRegs);
+      if (shortages.length) throw new HttpError(409, uniformReg.formatShortageMessage(shortages));
+      const updatedRegs = [];
+      for (const reg of toAllocate) {
+        const saved = await withLockedRecordById('uniformRegistrations', reg.id, (r) => {
+          if (r.status !== 'SUBMITTED') {
+            throw new HttpError(409, `Đăng ký của siêu thị "${r.dept}" đã được xử lý trước đó (có thể do request khác) — vui lòng tải lại trước khi xác nhận tiếp.`);
+          }
+          r.status = 'ALLOCATED';
+          r.allocatedBy = freshUser.username; r.allocatedByName = freshUser.name; r.allocatedAt = uniformReg.nowVN();
+          return r;
+        });
+        updatedRegs.push(saved);
+      }
+      const updatedPeriod = await withLockedRecordById('uniformRegPeriods', period.id, (p) => {
+        p.allocatedBy = freshUser.username; p.allocatedByName = freshUser.name; p.allocatedAt = uniformReg.nowVN();
+        return p;
+      });
+      return { period: updatedPeriod, registrations: updatedRegs };
+    });
+    res.json({ ok: true, period: result.period, registrations: result.registrations });
+  } catch (err) {
+    handleError(res, `uniformRegPeriods/${req.params.id}/confirm-allocation`, err);
+  }
+});
+
+// Siêu thị SỬA LẠI đăng ký của mình (CHƯA được Hành Chính xác nhận cấp phát, kỳ còn mở) — thay toàn bộ
+// items (và đặt lại adjustedItems = items mới, vì mọi điều chỉnh đối soát trước đó — nếu có — không còn
+// ý nghĩa với số liệu mới). Khoá theo bản ghi đăng ký.
+router.post('/uniformRegistrations/:id/update', async (req, res) => {
+  const itemId = Number(req.params.id);
+  if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
+  try {
+    const { freshUser } = await getFreshUser(req);
+    const [periods, catalog] = await Promise.all([
+      getAllForCollection('uniformRegPeriods'),
+      getAppDataValue('uniformCatalog')
+    ]);
+    const result = await withLockedRecordById('uniformRegistrations', itemId, (reg) => {
+      if (!uniformReg.canRegisterUniform(freshUser) || reg.dept !== freshUser.dept) {
+        throw new HttpError(403, 'Bạn chỉ sửa được đăng ký của siêu thị mình');
+      }
+      if (reg.status !== 'SUBMITTED') {
+        throw new HttpError(409, 'Đăng ký này đã được Hành Chính xác nhận cấp phát, không thể sửa lại nữa');
+      }
+      const period = periods.find(p => p.id === reg.periodId);
+      if (!period) throw new HttpError(404, 'Không tìm thấy kỳ đăng ký của đăng ký này');
+      if (uniformReg.isUniformRegPeriodClosed(period)) {
+        throw new HttpError(409, 'Kỳ đăng ký này đã đóng, không thể sửa đăng ký nữa');
+      }
+      const items = uniformReg.sanitizeRegistrationItems(req.body?.items, catalog, period);
+      reg.items = items;
+      reg.adjustedItems = items.map(it => ({ ...it }));
+      return reg;
+    });
+    res.json({ ok: true, item: result });
+  } catch (err) {
+    handleError(res, `uniformRegistrations/${req.params.id}/update`, err);
+  }
+});
+
+// Siêu thị xác nhận ĐÃ NHẬN — chuyển ALLOCATED -> RECEIVED, rồi VẬT CHẤT HOÁ vào 1 bản ghi uniformPeriods
+// "ẩn danh" (source:'REGISTRATION', tạo mới nếu chưa có cho đúng kỳ này) để computeUniformStock() (KHÔNG
+// sửa) tự cộng đúng vào tồn kho siêu thị — xem chú thích đầu lib/uniformCentralRegistration.js. Khoá theo
+// 'uniform_regperiod_shadow:<regPeriodId>' TRƯỚC (toàn bộ việc tìm/tạo "shadow period" + push dòng của
+// đúng dept này phải nằm trong CÙNG 1 vùng khoá, tránh 2 siêu thị của CÙNG kỳ xác nhận nhận cùng lúc cùng
+// tưởng chưa có shadow period nên cùng tạo mới 2 bản ghi trùng nhau), SAU ĐÓ mới khoá bản ghi đăng ký để
+// đổi status — thứ tự này đảm bảo nếu có lỗi giữa chừng, lần gọi lại sau vẫn an toàn (push dòng vào
+// shadow period là THAO TÁC IDEMPOTENT — kiểm tra đã có dept đó chưa trước khi thêm).
+router.post('/uniformRegistrations/:id/receive', async (req, res) => {
+  const itemId = Number(req.params.id);
+  if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
+  try {
+    const { freshUser } = await getFreshUser(req);
+    // LỖI NGHIÊM TRỌNG đã vá (phát hiện qua review độc lập 12/2026, "phantom allocation"): trước đây route
+    // này ghi allocation CONFIRMED vào shadow period TRƯỚC KHI kiểm tra quyền/trạng thái của chính
+    // registration (dept đúng chưa, đã ALLOCATED chưa) — nghĩa là 1 request bị từ chối (403/409) VẪN để
+    // lại tác dụng phụ: tồn kho hiển thị của siêu thị đó đã bị cộng khống, kể cả khi registration còn
+    // SUBMITTED (Hành Chính chưa duyệt, kho trung tâm chưa trừ) hoặc người gọi thuộc dept khác hoàn toàn —
+    // và vì có chốt idempotent "đã có dept trong allocations thì bỏ qua" (chống ghi trùng khi retry hợp
+    // lệ), lượt xác nhận THẬT SỰ hợp lệ sau đó lại bị bỏ qua luôn, tồn kho kẹt vĩnh viễn ở số liệu giả.
+    // Sửa: chuyển registration sang RECEIVED (qua đủ mọi check quyền/dept/trạng thái của
+    // receiveUniformRegistration()) TRƯỚC — route KHÔNG ghi bất kỳ tác dụng phụ nào ra ngoài cho tới khi
+    // bước này THÀNH CÔNG THẬT SỰ (withLockedRecordById tự rollback nếu mutatorFn throw, xem
+    // withLockedDedicatedRecordById() — lib/recordStore.js). Chỉ sau đó mới dùng CHÍNH `result` (đã xác
+    // nhận đúng chủ/đúng trạng thái) để vật chất hoá vào shadow period, không còn dùng `peek` (chưa qua
+    // kiểm tra) như trước.
+    const result = await withLockedRecordById('uniformRegistrations', itemId, (reg) =>
+      uniformReg.receiveUniformRegistration(freshUser, reg));
+
+    const periods = await getAllForCollection('uniformRegPeriods');
+    const regPeriod = periods.find(p => p.id === result.periodId);
+    if (!regPeriod) throw new HttpError(404, 'Không tìm thấy kỳ đăng ký của đăng ký này');
+
+    const shadowPeriod = await withAppLock(`uniform_regperiod_shadow:${regPeriod.id}`, async () => {
+      const uniformPeriodsAll = await getAllForCollection('uniformPeriods');
+      let shadow = uniformPeriodsAll.find(p => p.source === 'REGISTRATION' && p.regPeriodId === regPeriod.id);
+      if (!shadow) {
+        shadow = await insertRecord('uniformPeriods', {
+          id: Date.now(),
+          name: `[Đăng Ký] ${regPeriod.name}`,
+          note: 'Tự động tạo từ Quy Trình "Đăng Ký & Phân Bổ" — không sửa/xoá thủ công, xem lib/uniformCentralRegistration.js.',
+          source: 'REGISTRATION', regPeriodId: regPeriod.id,
+          allocations: [],
+          approvalStatus: 'APPROVED', approvedBy: freshUser.username, approvedByName: freshUser.name, approvedAt: uniformReg.nowVN(),
+          creator: freshUser.username, creatorName: freshUser.name, createdAt: uniformReg.nowVN()
+        });
+      }
+      if ((shadow.allocations || []).some(a => a.dept === result.dept)) return shadow; // đã vật chất hoá từ trước — idempotent, an toàn khi retry
+      return withLockedRecordById('uniformPeriods', shadow.id, (p) => {
+        if ((p.allocations || []).some(a => a.dept === result.dept)) return p;
+        p.allocations = [...(p.allocations || []), {
+          id: Date.now(), dept: result.dept, items: result.adjustedItems,
+          status: 'CONFIRMED', confirmedBy: freshUser.username, confirmedByName: freshUser.name, confirmedAt: uniformReg.nowVN()
+        }];
+        return p;
+      });
+    });
+
+    // Trả kèm shadowPeriod (bản uniformPeriods vừa tạo/cập nhật) để client cập nhật NGAY DB.uniformPeriods
+    // — không có dòng này, "📦 Tồn Kho" (computeUniformStockClient(), KHÔNG đổi) sẽ hiện SAI cho tới khi
+    // tải lại trang, mirror ĐÚNG cách confirm-allocation (uniformPeriods cũ) trả kèm uniformCatalog mới.
+    res.json({ ok: true, item: result, shadowPeriod });
+  } catch (err) {
+    handleError(res, `uniformRegistrations/${req.params.id}/receive`, err);
+  }
+});
+
+// Xoá 1 đăng ký (chỉ Admin) — chặn nếu đã ALLOCATED/RECEIVED (đã cam kết/vật chất hoá vào tồn kho).
+router.post('/uniformRegistrations/:id/delete', async (req, res) => {
+  const itemId = Number(req.params.id);
+  if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
+  try {
+    const { freshUser } = await getFreshUser(req);
+    assertAdminForDelete(freshUser);
+    const allRegs = await getAllForCollection('uniformRegistrations');
+    const reg = allRegs.find(r => r.id === itemId);
+    if (reg && (reg.status === 'ALLOCATED' || reg.status === 'RECEIVED')) {
+      throw new HttpError(409, 'Không thể xoá đăng ký đã được xác nhận cấp phát/nhận hàng — dữ liệu đã được dùng để tính tồn kho.');
+    }
+    await deleteRecordForCollection('uniformRegistrations', itemId, () => assertAdminForDelete(freshUser), { username: freshUser.username, name: freshUser.name });
+    res.json({ ok: true });
+  } catch (err) {
+    handleError(res, `uniformRegistrations/${req.params.id}/delete`, err);
   }
 });
 

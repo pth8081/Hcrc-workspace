@@ -26,9 +26,21 @@ const path = require('path');
 
 const { HttpError } = require('../lib/httpErrors');
 const recordActions = require('../lib/recordActions');
+const uniformReg = require('../lib/uniformCentralRegistration');
 const { CREATE_MODULE_CONFIGS, validateAndPrepareCreate } = require('../lib/createValidation');
 const { MODULE_CONFIGS: WF_MODULE_CONFIGS, applyWorkflowAction } = require('../lib/workflowEngine');
-const { filterHrFeedbackForUser, sanitizeReportPeriodsForUser, filterHrProcessesForUser, filterOperationStoreOpeningsForUser, filterOperationRepairsForUser, filterUniformPeriodsForUser, filterUniformIssuancesForUser, filterUniformStockAdjustmentsForUser, filterUniformTransfersForUser, filterKiemKeShelfLocationsForUser } = require('../lib/recordViewScope');
+const { filterHrFeedbackForUser, sanitizeReportPeriodsForUser, filterHrProcessesForUser, filterOperationStoreOpeningsForUser, filterOperationRepairsForUser, filterUniformPeriodsForUser, filterUniformIssuancesForUser, filterUniformStockAdjustmentsForUser, filterUniformTransfersForUser, filterKiemKeShelfLocationsForUser, hasModuleAccessServer, MODULE_ACCESS_GATED_COLLECTIONS } = require('../lib/recordViewScope');
+// Khối 0 cho đường tạo mới CHUNG (POST /api/create/:moduleKey) — mirror ĐÚNG
+// COLLECTION_TO_MODULE_ACCESS_KEY thật (routes/create.js, đảo ngược MODULE_ACCESS_GATED_COLLECTIONS).
+// LỖI MOCK đã vá (phát hiện khi viết test-uniform-registration-flow.js, kịch bản "Khối 0: tắt
+// moduleAccess.uniform -> POST uniformStockIns/create bị chặn 403"): route generic '/api/create/:moduleKey'
+// bên dưới trước đây gọi THẲNG validateAndPrepareCreate(), KHÔNG hề áp lớp chặn Khối 0 này như route
+// thật — khiến MỌI test Khối 0 qua đường tạo mới chung (không riêng Đồng Phục) đều "giả pass"/"giả fail"
+// (không phản ánh đúng việc route thật có chặn hay không). Route thật/production KHÔNG bị ảnh hưởng, đây
+// thuần là lỗ hổng ở HARNESS TEST.
+const COLLECTION_TO_MODULE_ACCESS_KEY_MOCK = Object.entries(MODULE_ACCESS_GATED_COLLECTIONS).reduce(
+  (acc, [moduleAccessKey, collections]) => { for (const c of collections) acc[c] = moduleAccessKey; return acc; }, {}
+);
 const { aggregateSystemInventoryRowsByMaHang } = require('../lib/shelfInventoryAggregate');
 const { computeEligibleUnregisteredUsers: computeVppEligibleUnregisteredUsers } = require('../lib/vppCatalog');
 
@@ -71,6 +83,7 @@ function createMockState(seed) {
     depts: [], stores: [], cats: [], deptAbbrs: {}, jobTitles: [], permGroups: [], users: [],
     itPriceMasterLists: [], itPriceDeptWorkflows: {}, itPriceTierWorkflows: {}, itPriceWholesaleStoreMixedApprovalRules: [], nganhHangCatalog: [], workflows: [],
     uniformPeriods: [], uniformIssuances: [], uniformStockAdjustments: [], uniformTransfers: [], uniformCatalog: [],
+    uniformStockIns: [], uniformRegPeriods: [], uniformRegistrations: [],
     itPriceApprovals: [], itSupportTickets: [], reportPeriods: [], reportEntries: [],
     // itTicketCategories: "Danh Mục" của #itTicketCategory (CORE_FIELD_MANIFEST.IT_TICKET, optionsKey) —
     // TRƯỚC ĐÂY <option> gõ cứng nên mock không cần seed gì, giờ đổ động từ đây (populateDropdowns() ->
@@ -237,6 +250,9 @@ function buildAppDataForCreate(moduleKey, state) {
     orgChartVersions: state.orgChartVersions
   };
   if (moduleKey === 'reportEntries') base.reportPeriods = state.reportPeriods;
+  // uniformRegistrations cần tra cứu chéo sang uniformRegPeriods (kỳ đăng ký còn mở/danh mục mặt hàng
+  // hợp lệ của kỳ) — mirror routes/create.js nhánh moduleKey === 'uniformRegistrations'.
+  if (moduleKey === 'uniformRegistrations') base.uniformRegPeriods = state.uniformRegPeriods;
   // operationExecutionPeriods — extraValidate() cần tra cứu chéo hồ sơ nguồn (operationStoreOpenings/
   // operationRepairs) để kiểm tra estimateStatus đã APPROVED chưa, cùng lý do reportEntries ở trên —
   // mirror routes/create.js nhánh moduleKey === 'operationExecutionPeriods'.
@@ -567,6 +583,12 @@ function createDispatcher(state) {
       data.uniformIssuances = filterUniformIssuancesForUser(state.uniformIssuances, viewer);
       data.uniformStockAdjustments = filterUniformStockAdjustmentsForUser(state.uniformStockAdjustments, viewer);
       data.uniformTransfers = filterUniformTransfersForUser(state.uniformTransfers, viewer);
+      // Quy Trình "Đăng Ký & Phân Bổ" (12/2026, lib/uniformCentralRegistration.js) — cùng lý do ở trên.
+      data.uniformStockIns = uniformReg.canManageUniform(viewer) ? (state.uniformStockIns || []) : [];
+      data.uniformRegPeriods = state.uniformRegPeriods || [];
+      data.uniformRegistrations = (state.uniformRegistrations || []).filter(r =>
+        viewer?.perms?.admin || viewer?.perms?.uniformManage ||
+        (r.dept === viewer?.dept && (viewer?.perms?.uniformStoreManage || viewer?.perms?.uniformRegister)));
       // kiemKeShelfLocations (Tab 5, 12/2026) — cùng lý do các collection ở trên: mirror ĐÚNG bước lọc
       // thật routes/data.js (filterKiemKeShelfLocationsForUser()), không tự đoán lại luật — trước đây mock
       // trả nguyên state không lọc, không thể phát hiện lỗ hổng/thiếu sót ở canViewKiemKeShelfLocation()
@@ -758,6 +780,14 @@ function createDispatcher(state) {
         const moduleKey = m[1];
         const config = CREATE_MODULE_CONFIGS[moduleKey];
         if (!config) return { status: 400, body: { error: `Module không hợp lệ: ${moduleKey}` } };
+        // Khối 0 (mirror ĐÚNG routes/create.js — xem chú thích COLLECTION_TO_MODULE_ACCESS_KEY_MOCK ở
+        // đầu file): KHÔNG áp cho itPriceApprovals ở đây (route thật rẽ nhánh riêng
+        // canAccessItPriceApprovalModuleServer() theo priceType — 3 module test dùng harness này không
+        // chạm tới itPriceApprovals qua đường generic create, nên không cần mirror thêm nhánh đó).
+        const moduleAccessKeyMock = COLLECTION_TO_MODULE_ACCESS_KEY_MOCK[moduleKey];
+        if (moduleAccessKeyMock && !hasModuleAccessServer(freshUser, moduleAccessKeyMock)) {
+          return { status: 403, body: { error: 'Bạn không có quyền truy cập module này' } };
+        }
         if (!state[config.dbKey]) state[config.dbKey] = [];
         const list = state[config.dbKey];
         const appData = buildAppDataForCreate(moduleKey, state);
@@ -811,6 +841,109 @@ function createDispatcher(state) {
         const respBody = { ok: true, item: updated };
         if (updatedCatalog) respBody.uniformCatalog = updatedCatalog;
         return { status: 200, body: respBody };
+      }
+
+      // ===== Quy Trình "Đăng Ký & Phân Bổ" (12/2026, lib/uniformCentralRegistration.js) =====
+      if ((m = pathName.match(/^\/api\/records\/uniformRegPeriods\/(\d+)\/close$/)) && method === 'POST') {
+        const id = Number(m[1]);
+        const period = state.uniformRegPeriods.find(p => p.id === id);
+        if (!period) return { status: 404, body: { error: 'Không tìm thấy kỳ đăng ký' } };
+        const updated = uniformReg.closeUniformRegPeriod(freshUser, period);
+        return { status: 200, body: { ok: true, item: updated } };
+      }
+
+      if ((m = pathName.match(/^\/api\/records\/uniformRegPeriods\/(\d+)\/save-adjustments$/)) && method === 'POST') {
+        const id = Number(m[1]);
+        const period = state.uniformRegPeriods.find(p => p.id === id);
+        if (!period) return { status: 404, body: { error: 'Không tìm thấy kỳ đăng ký' } };
+        const regsOfPeriod = state.uniformRegistrations.filter(r => r.periodId === id);
+        const toSave = uniformReg.prepareSaveAdjustments(freshUser, period, regsOfPeriod, body?.adjustments);
+        const updated = [];
+        for (const { registrationId, adjustedItems } of toSave) {
+          const idx = state.uniformRegistrations.findIndex(r => r.id === registrationId);
+          if (idx === -1 || state.uniformRegistrations[idx].status !== 'SUBMITTED') continue;
+          state.uniformRegistrations[idx] = { ...state.uniformRegistrations[idx], adjustedItems };
+          updated.push(state.uniformRegistrations[idx]);
+        }
+        return { status: 200, body: { ok: true, registrations: updated } };
+      }
+
+      if ((m = pathName.match(/^\/api\/records\/uniformRegPeriods\/(\d+)\/confirm-allocation$/)) && method === 'POST') {
+        const id = Number(m[1]);
+        const period = state.uniformRegPeriods.find(p => p.id === id);
+        if (!period) return { status: 404, body: { error: 'Không tìm thấy kỳ đăng ký' } };
+        const { toAllocate, shortages } = uniformReg.prepareConfirmAllocation(freshUser, period, state.uniformStockIns, state.uniformRegistrations);
+        if (shortages.length) return { status: 409, body: { error: uniformReg.formatShortageMessage(shortages) } };
+        const updatedRegs = [];
+        for (const reg of toAllocate) {
+          const idx = state.uniformRegistrations.findIndex(r => r.id === reg.id);
+          state.uniformRegistrations[idx] = { ...reg, status: 'ALLOCATED', allocatedBy: freshUser.username, allocatedByName: freshUser.name, allocatedAt: uniformReg.nowVN() };
+          updatedRegs.push(state.uniformRegistrations[idx]);
+        }
+        const pIdx = state.uniformRegPeriods.findIndex(p => p.id === id);
+        state.uniformRegPeriods[pIdx] = { ...period, allocatedBy: freshUser.username, allocatedByName: freshUser.name, allocatedAt: uniformReg.nowVN() };
+        return { status: 200, body: { ok: true, period: state.uniformRegPeriods[pIdx], registrations: updatedRegs } };
+      }
+
+      if ((m = pathName.match(/^\/api\/records\/uniformRegistrations\/(\d+)\/update$/)) && method === 'POST') {
+        const id = Number(m[1]);
+        const idx = state.uniformRegistrations.findIndex(r => r.id === id);
+        if (idx === -1) return { status: 404, body: { error: 'Không tìm thấy đăng ký này' } };
+        const reg = state.uniformRegistrations[idx];
+        if (!uniformReg.canRegisterUniform(freshUser) || reg.dept !== freshUser.dept) {
+          return { status: 403, body: { error: 'Bạn chỉ sửa được đăng ký của siêu thị mình' } };
+        }
+        if (reg.status !== 'SUBMITTED') return { status: 409, body: { error: 'Đăng ký này đã được Hành Chính xác nhận cấp phát, không thể sửa lại nữa' } };
+        const period = state.uniformRegPeriods.find(p => p.id === reg.periodId);
+        if (!period) return { status: 404, body: { error: 'Không tìm thấy kỳ đăng ký của đăng ký này' } };
+        if (uniformReg.isUniformRegPeriodClosed(period)) return { status: 409, body: { error: 'Kỳ đăng ký này đã đóng, không thể sửa đăng ký nữa' } };
+        const items = uniformReg.sanitizeRegistrationItems(body?.items, state.uniformCatalog, period);
+        state.uniformRegistrations[idx] = { ...reg, items, adjustedItems: items.map(it => ({ ...it })) };
+        return { status: 200, body: { ok: true, item: state.uniformRegistrations[idx] } };
+      }
+
+      // Xác nhận ĐÃ NHẬN — vật chất hoá vào 1 "shadow" uniformPeriods (source:'REGISTRATION') để
+      // recordActions.computeUniformStock() (KHÔNG đổi) tự cộng đúng vào tồn kho siêu thị, mirror ĐÚNG
+      // routes/records.js POST /uniformRegistrations/:id/receive.
+      if ((m = pathName.match(/^\/api\/records\/uniformRegistrations\/(\d+)\/receive$/)) && method === 'POST') {
+        const id = Number(m[1]);
+        const idx = state.uniformRegistrations.findIndex(r => r.id === id);
+        if (idx === -1) return { status: 404, body: { error: 'Không tìm thấy đăng ký này' } };
+        const reg = state.uniformRegistrations[idx];
+        // LỖI NGHIÊM TRỌNG đã vá (phát hiện qua review độc lập 12/2026, "phantom allocation") — mirror
+        // ĐÚNG thứ tự đã sửa ở route thật (routes/records.js POST /uniformRegistrations/:id/receive):
+        // PHẢI chuyển registration sang RECEIVED (qua đủ check quyền/dept/trạng thái của
+        // receiveUniformRegistration()) TRƯỚC, mock KHÔNG được ghi bất kỳ gì vào shadow period cho tới
+        // khi bước này ném lỗi hay không — nếu throw (403/409), return luôn, KHÔNG chạm gì tới
+        // state.uniformPeriods/state.uniformRegistrations[idx] (trước đây mock ghi shadow TRƯỚC bước này,
+        // y hệt lỗi route thật).
+        let updated;
+        try {
+          updated = uniformReg.receiveUniformRegistration(freshUser, { ...reg });
+        } catch (err) {
+          return { status: err.status || 400, body: { error: err.message } };
+        }
+        const regPeriod = state.uniformRegPeriods.find(p => p.id === updated.periodId);
+        if (!regPeriod) return { status: 404, body: { error: 'Không tìm thấy kỳ đăng ký của đăng ký này' } };
+        let shadow = state.uniformPeriods.find(p => p.source === 'REGISTRATION' && p.regPeriodId === regPeriod.id);
+        if (!shadow) {
+          shadow = {
+            id: Date.now(), name: `[Đăng Ký] ${regPeriod.name}`,
+            note: 'Tự động tạo từ Quy Trình "Đăng Ký & Phân Bổ".',
+            source: 'REGISTRATION', regPeriodId: regPeriod.id, allocations: [],
+            approvalStatus: 'APPROVED', approvedBy: freshUser.username, approvedByName: freshUser.name, approvedAt: uniformReg.nowVN(),
+            creator: freshUser.username, creatorName: freshUser.name, createdAt: uniformReg.nowVN()
+          };
+          state.uniformPeriods.push(shadow);
+        }
+        if (!(shadow.allocations || []).some(a => a.dept === updated.dept)) {
+          shadow.allocations = [...(shadow.allocations || []), {
+            id: Date.now(), dept: updated.dept, items: updated.adjustedItems,
+            status: 'CONFIRMED', confirmedBy: freshUser.username, confirmedByName: freshUser.name, confirmedAt: uniformReg.nowVN()
+          }];
+        }
+        state.uniformRegistrations[idx] = updated;
+        return { status: 200, body: { ok: true, item: updated, shadowPeriod: shadow } };
       }
 
       // ===== ĐIỀU CHUYỂN KHO GIỮA CÁC SIÊU THỊ (uniformTransfers, Phase 2) =====

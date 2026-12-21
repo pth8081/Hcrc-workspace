@@ -2604,6 +2604,11 @@ const BUSINESS_MODULES = [
   { key: 'uniformStore', label: 'Đồng Phục — Xác Nhận/Cấp Phát', parent: 'uniform' },
   { key: 'uniformStock', label: 'Đồng Phục — Tồn Kho', parent: 'uniform' },
   { key: 'uniformDashboard', label: 'Đồng Phục — Dashboard', parent: 'uniform' },
+  // "Đồng Phục — Đăng Ký & Phân Bổ" (12/2026, lib/uniformCentralRegistration.js) — module con MỚI gộp cả
+  // 5 khối vai trò (Kho Trung Tâm/Tạo Kỳ/Đăng Ký/Đối Soát/Nhận hàng) trong CÙNG 1 subtab (xem
+  // module-dongphuc.js setUniformSubTab()) — khoá checkbox này tắt HẲN cả subtab cho mọi vai trò, dù vẫn
+  // giữ nguyên quyền chi tiết (uniformManage/uniformStoreManage/uniformRegister).
+  { key: 'uniformRegistration', label: 'Đồng Phục — Đăng Ký & Phân Bổ', parent: 'uniform' },
   // "Giấy Phép" — quyền thật nằm ở licenseCreate/licenseApprove/licenseView (khối phân quyền riêng),
   // đúng khuôn "Đồng Phục" ở trên: module không mở sẵn cho ai, phân quyền hoàn toàn NGAY TRONG module
   // (không đi qua quy trình phòng ban), phòng ban khác không có 3 quyền này thì không thấy gì.
@@ -4639,7 +4644,12 @@ function canAccessUniformModule(user) {
   if (!user) return false;
   if (user.perms?.admin) return true;
   if (!hasModuleAccess(user, 'uniform')) return false;
-  return !!(user.perms?.uniformManage || user.perms?.uniformStoreManage || user.perms?.uniformApprove);
+  // uniformRegister (12/2026, Quy Trình "Đăng Ký & Phân Bổ" — lib/uniformCentralRegistration.js): quyền
+  // MỚI, hẹp hơn uniformStoreManage, CHỈ cho đăng ký đồng phục — LỖI ĐÃ VÁ ngay khi viết: thiếu quyền
+  // này ở đây khiến switchTab('uniform') chặn 403 giả ngay từ cổng vào module cho người CHỈ có đúng
+  // uniformRegister (không kèm uniformManage/uniformStoreManage/uniformApprove) — họ không bao giờ vào
+  // được module dù đã được cấp đúng quyền đăng ký.
+  return !!(user.perms?.uniformManage || user.perms?.uniformStoreManage || user.perms?.uniformApprove || user.perms?.uniformRegister);
 }
 
 // Giấy Phép — cùng khuôn Đồng Phục: KHÔNG mở sẵn cho ai, chỉ người có 1 trong 3 quyền phẳng riêng của

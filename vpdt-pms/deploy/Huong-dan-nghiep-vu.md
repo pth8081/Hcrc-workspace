@@ -14627,3 +14627,122 @@ period.js`/`test-perm-matrix-client.js`, không regression.
 **Thao tác deploy**: chỉ cần copy code + `pm2 restart`. Không đổi
 schema/biến môi trường/dependencies — `reportViewAll`/`reportExtraKeys`
 đã tồn tại sẵn, không cần thêm quyền mới nào.
+
+## Đồng Phục: Quy Trình MỚI "📝 Đăng Ký & Phân Bổ" — kho trung tâm + siêu thị tự đăng ký + đối soát tự động điều chỉnh + phiếu in (12/2026, v32.47)
+
+Theo yêu cầu người dùng: thêm 1 quy trình **HOÀN TOÀN MỚI, TÁCH BIỆT**
+song song với mô hình "đẩy xuống" cũ (Hành Chính tự phân bổ xuống
+siêu thị, xem mục "Đồng Phục" phía trên) — mô hình MỚI đi theo chiều
+NGƯỢC LẠI: siêu thị tự đăng ký nhu cầu, Hành Chính đối chiếu với kho
+trung tâm thật rồi mới cấp phát. **Không đổi bất kỳ gì** ở mô hình cũ
+(✅ xác nhận người dùng: "quản lý đồng phục vẫn nhìn thấy kho của toàn
+hệ thống như hiện tại là không thay đổi và các luân chuyển kho có xác
+nhận là không thay đổi").
+
+**Tab mới "📝 Đăng Ký & Phân Bổ"** (module access riêng
+`uniformRegistration`, độc lập với 4 tab cũ) — gồm 5 khối:
+
+1. **🏬 Kho Trung Tâm** (Hành Chính — `uniformManage`): sổ nhập kho
+   RIÊNG (`uniformStockIns`, cộng dồn mỗi lần nhập, KHÔNG liên quan
+   tới tồn kho siêu thị/mô hình cũ). Tồn trung tâm = tổng đã nhập −
+   tổng đã CAM KẾT cấp phát (trừ ngay lúc Hành Chính "✅ Xác Nhận Cấp
+   Phát", trước cả khi siêu thị xác nhận nhận — giống hệt cách Điều
+   Chuyển Kho trừ kho nguồn ngay lúc duyệt).
+2. **🗓️ Kỳ Đăng Ký Đồng Phục** (Hành Chính): tạo kỳ, chọn tên/hạn
+   đăng ký (để trống hạn = chỉ đóng bằng tay), TÍCH CHỌN mặt hàng —
+   size cho phép đăng ký từ Danh Mục Đồng Phục (`uniformCatalog`, có
+   sẵn — KHÔNG số lượng ở bước này, giống hệt yêu cầu "lấy sản phẩm
+   từ kho trung tâm không có số lượng"). Đóng sớm bằng tay hoặc tự
+   đóng khi qua hạn.
+3. **📝 Đăng Ký Đồng Phục** (quyền MỚI `uniformRegister`, hoặc
+   `uniformStoreManage` đã có sẵn tự động có năng lực này): chọn 1 kỳ
+   đang mở, nhập số lượng cho từng mặt hàng — size (bảng giống hệt
+   kiểu đăng ký Văn Phòng Phẩm) → gửi. Còn trong hạn thì sửa lại được
+   bất cứ lúc nào (không tạo thêm bản ghi mới).
+4. **⚖️ Đối Soát & Điều Chỉnh** (Hành Chính, chỉ dùng được sau khi kỳ
+   đã đóng): "🔍 Kiểm Tra Kho" so tổng đăng ký với tồn kho trung tâm
+   còn lại; "⚖️ Tự Động Điều Chỉnh" tự đề xuất cách chia khi thiếu
+   hàng — **chia đều tối thiểu cho MỌI siêu thị đang đăng ký dòng đó
+   trước (đảm bảo không ai bị 0, trừ khi kho ít hơn cả số siêu thị
+   đang chờ)**, phần dư chia tiếp theo ưu tiên siêu thị đăng ký NHIỀU
+   HƠN; vẫn sửa tay lại được từng ô (chỉ được GIẢM, không cho tăng
+   vượt số đã đăng ký — cả client lẫn server đều chặn); "↺ Khôi Phục
+   Số Đăng Ký Gốc" làm lại từ đầu. Đủ hàng mới "✅ Xác Nhận Cấp Phát"
+   được (server tính lại toàn bộ, 409 kèm chi tiết nếu vẫn còn thiếu
+   — không cho ghi nửa vời).
+5. **📦 Phân Bổ — Xác Nhận Nhận** (siêu thị, `uniformStoreManage`):
+   thấy phần đã được cấp phát cho mình → "✅ Xác Nhận Đã Nhận" — **CHỈ
+   đúng lúc này** số lượng mới thật sự cộng vào "📊 Kho Đồng Phục"
+   (công thức `computeUniformStock()`/`computeUniformStockClient()`
+   **KHÔNG đổi 1 dòng nào** — hệ thống tự tạo/cập nhật 1 bản ghi "kỳ
+   cấp phát" ẩn danh, `source:'REGISTRATION'`, không hiện ở danh sách
+   "📦 Kỳ Cấp Phát" thường, chỉ để công thức cũ tự nhận ra và cộng
+   đúng, xem `lib/uniformCentralRegistration.js`).
+
+**🖨️ Phiếu in**: mỗi (kỳ, siêu thị) có 1 phiếu gộp đủ 3 mốc — Siêu Thị
+Đăng Ký → Hành Chính Xác Nhận Cấp Phát → Siêu Thị Xác Nhận Nhận — xem
+ở bảng "Đăng ký của siêu thị tôi"/"Phân Bổ — Xác Nhận Nhận". **Tiện
+thể bổ sung luôn** phiếu cho mô hình CŨ (yêu cầu nghiệp vụ #6 — cấp
+phát cho nhân viên "cũng tự động tạo ra phiếu để sau này có thể in ra
+lưu") — nút "🖨️ Phiếu" mới ở bảng "Lịch Sử Cấp Phát"/"Đồng Phục Của
+Tôi" (Hồ Sơ Cá Nhân), không đổi gì logic cấp phát/xác nhận đã có. Cả 2
+loại phiếu dùng chung khung `.approval-slip` sẵn có (Xe/Hợp Đồng/
+VPP...), không phát minh khuôn mới.
+
+**Quyền mới `uniformRegister`** ("📝 Đăng Ký Đồng Phục", Cây Phân
+Quyền khối 16): hẹp hơn `uniformStoreManage` — CHỈ cho nộp/sửa đăng
+ký của siêu thị mình, KHÔNG kèm xác nhận nhận hàng/cấp phát nhân
+viên/báo Hỏng-Hủy/điều chuyển kho (vẫn cần `uniformStoreManage` cho
+các việc đó). Người có `uniformStoreManage` tự động có luôn năng lực
+đăng ký, không cần cấp thêm.
+
+**Phạm vi đã CỐ Ý CẮT BỚT** (ghi rõ để không hiểu nhầm là thiếu sót):
+không làm "Tải File Danh Sách Sản Phẩm Để Đăng Ký" (Excel) cho kỳ —
+chỉ làm đường "chọn từ Danh Mục Đồng Phục" (đã đủ đúng yêu cầu gốc
+"...HOẶC lấy sản phẩm từ kho trung tâm"); không sinh Mã SKU cho mặt
+hàng đi qua đường đăng ký mới (mô hình cũ vẫn sinh/dùng SKU bình
+thường, không ảnh hưởng).
+
+**Dữ liệu mới**: 3 bảng SQL mới hoàn toàn tách biệt —
+`UniformStockIns`/`UniformRegPeriods`/`UniformRegistrations` (xem
+`sql/schema.sql`, tự bọc `IF OBJECT_ID(...) IS NULL`) — KHÔNG đụng 4
+bảng Đồng Phục cũ (`UniformPeriods`/`UniformTransfers`/
+`UniformIssuances`/`UniformStockAdjustments`).
+
+**Test**: `tests/test-uniform-central-registration-core.js` (31 kịch
+bản thuần, cover đủ thuật toán chia công bằng + chặn tăng vượt gốc +
+chặn vượt tồn kho trung tâm TOÀN CỤC qua nhiều kỳ + mọi ranh giới
+quyền) + `tests/test-uniform-registration-flow.js` (Playwright THẬT,
+bấm nút/gõ liệu/mở modal đúng luồng đầy đủ: nhập kho → tạo kỳ → đăng
+ký (kể cả sửa lại) → đóng kỳ → đối soát/tự động điều chỉnh/chặn sửa
+tay vượt gốc → xác nhận cấp phát → xác nhận nhận → xác nhận tồn kho
+siêu thị tự cộng đúng qua công thức cũ → ranh giới quyền
+`uniformRegister` → Khối 0 `moduleAccess.uniform`/`uniformRegistration`)
++ hồi quy toàn bộ bộ test Đồng Phục hiện có (`test-uniform.js`/
+`test-uniform-phase2.js`/`test-uniform-ack.js`/
+`test-khoi0-license-uniform-gate.js`...), không regression.
+
+**Lỗi bảo mật đã phát hiện + vá TRƯỚC khi merge** (qua agent review
+độc lập bắt buộc, xem quy tắc dự án): route `POST
+/uniformRegistrations/:id/receive` trước đây ghi allocation vào
+"shadow" `uniformPeriods` (vật chất hoá vào tồn kho siêu thị) TRƯỚC
+khi kiểm tra quyền/trạng thái của chính đăng ký — 1 request bị từ
+chối (sai dept, hoặc đăng ký còn SUBMITTED chưa được Hành Chính duyệt)
+vẫn để lại "tồn kho ảo" đã ghi, và do có chốt chống ghi trùng khi
+retry hợp lệ, tồn kho sau đó bị kẹt vĩnh viễn ở số liệu giả. Đã sửa:
+chuyển đăng ký sang `RECEIVED` (qua đủ mọi kiểm tra) TRƯỚC, chỉ ghi
+shadow period SAU KHI bước đó thành công thật sự. Đã thêm 2 kịch bản
+Playwright xác nhận lỗi này không còn tái diễn (tự verify bắt đúng lỗi
+cũ qua revert tạm thời trước khi vá, đúng quy trình dự án). Đồng thời
+vá thêm 1 race condition liên quan: `POST /uniformStockIns/:id/delete`
+giờ giữ CHUNG khoá `uniform_central_stock` với `confirm-allocation`
+(trước đây không khoá gì, 2 thao tác chạy gần như đồng thời có thể
+làm tồn kho trung tâm tính ra âm).
+
+**Thao tác deploy**: **PHẢI chạy lại `server/sql/schema.sql`** (thêm
+3 bảng mới, script tự bọc an toàn, không ảnh hưởng dữ liệu cũ) rồi
+copy code + `pm2 restart`. Không có biến môi trường mới, không cần
+`npm install` lại. Cần admin vào Cây Phân Quyền cấp quyền
+`uniformRegister` (hoặc `uniformStoreManage` đã có sẵn) + bật checkbox
+module "Đồng Phục — Đăng Ký & Phân Bổ" (Mục 0) cho đúng tài khoản cần
+dùng tab mới.
