@@ -159,6 +159,21 @@ async function run() {
       await page.evaluate((cid) => approveContractAction(cid), id);
       await confirmPending();
     }
+    // "Ký Điện Tử" (12/2026, APPROVAL_SIGN_SUFFIX/core.js) — xác nhận THẬT nút bấm #genericConfirmOkBtn
+    // (nút thật người dùng bấm, do showConfirmModal() render) có hiện rõ chữ "Ký Điện Tử", không chỉ tin
+    // vào code đọc tay — bắt được lỗi nếu hằng số load sai thứ tự/gõ nhầm tên biến (sẽ ra "undefined").
+    // CHỈ mở modal rồi ĐỌC nút, KHÔNG confirmPending() — huỷ ngay bằng cách tự dọn _pendingConfirmAction,
+    // để KHÔNG đụng gì tới currentStep thật (tránh phá đúng chuỗi kịch bản 5 bước ngay dưới).
+    await loginAs('tp_kd');
+    await page.evaluate((cid) => approveContractAction(cid), contract1.id);
+    const contractSignBtnText = await page.locator('#genericConfirmOkBtn').innerText();
+    check('Nút Duyệt hợp đồng (bước 1) hiện rõ "Ký Điện Tử"', contractSignBtnText.includes('Ký Điện Tử'), contractSignBtnText);
+    await page.evaluate(() => {
+      document.getElementById('genericConfirmModal').classList.add('hidden');
+      _pendingConfirmAction = null;
+    });
+    let afterProbeStep = await page.evaluate((id) => DB.contracts.find((c) => c.id === id).currentStep, contract1.id);
+    check('(xác nhận chỉ MỞ modal để đọc nút, KHÔNG duyệt thật) currentStep vẫn = 1 sau khi huỷ', afterProbeStep === 1, afterProbeStep);
     await approveAs('tp_kd', contract1.id);
     let afterStep1 = await page.evaluate((id) => DB.contracts.find((c) => c.id === id).currentStep, contract1.id);
     check('Trưởng phòng KD duyệt bước 1 (phòng ban) -> chuyển sang bước 2 (GD_PGD)', afterStep1 === 2, afterStep1);
@@ -337,6 +352,10 @@ async function run() {
 
     await loginAs('tp_kd');
     await page.evaluate((id) => approveContractSignedFileAction(id), contract1.id);
+    // "Ký Điện Tử" (12/2026, APPROVAL_SIGN_SUFFIX/core.js) — đọc nút THẬT trước khi confirmPending() bấm
+    // nó (không đụng gì tới luồng, chỉ đọc text đã render sẵn).
+    const signedFileSignBtnText = await page.locator('#genericConfirmOkBtn').innerText();
+    check('Nút Duyệt Tài liệu ký hiện rõ "Ký Điện Tử"', signedFileSignBtnText.includes('Ký Điện Tử'), signedFileSignBtnText);
     await confirmPending();
     let signedState4 = await page.evaluate((id) => DB.contracts.find((c) => c.id === id).signedFileStatus, contract1.id);
     check('Duyệt Tài liệu ký (đủ bước) -> signedFileStatus chuyển APPROVED', signedState4 === 'APPROVED', signedState4);

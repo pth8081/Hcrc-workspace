@@ -1624,7 +1624,9 @@ function confirmProcessCarReg(actionType) {
   const wf = { steps: wfConfig.steps || [] };
   const approveLabel = c ? resolveStepActionLabel(wf, c.currentStep) : 'Phê Duyệt';
   const titleMap = { APPROVE: `✅ Xác Nhận ${approveLabel}`, REJECT: '❌ Xác Nhận Từ Chối', REQUEST_CHANGES: '🔄 Xác Nhận Yêu Cầu Bổ Sung' };
-  const labelMap = { APPROVE: approveLabel, REJECT: 'Từ Chối', REQUEST_CHANGES: 'Yêu Cầu Bổ Sung' };
+  // APPROVAL_SIGN_SUFFIX (core.js) — CHỈ gắn vào nút bấm THẬT SỰ (confirmLabel), không gắn vào titleMap/
+  // actionTextMap để tránh lặp chữ "Ký Điện Tử" trong cùng 1 hộp thoại.
+  const labelMap = { APPROVE: approveLabel + APPROVAL_SIGN_SUFFIX, REJECT: 'Từ Chối', REQUEST_CHANGES: 'Yêu Cầu Bổ Sung' };
   // escapeHtml(approveLabel) — actionLabel admin tự gõ, bodyHTML gán qua .innerHTML (showConfirmModal()).
   const actionTextMap = { APPROVE: `${escapeHtml(approveLabel.toLowerCase())} và chuyển bước`, REJECT: 'từ chối', REQUEST_CHANGES: 'yêu cầu bổ sung (đưa phiếu về nháp để người đăng ký sửa lại)' };
   showConfirmModal({
@@ -1710,13 +1712,13 @@ async function processCarReg(actionType) {
         }));
     }
   } else if (transition.type === 'COMPLETED') {
-    msg = '✅ Phê duyệt đăng ký xe thành công!';
+    msg = '✅ Phê duyệt đăng ký xe thành công (đã ký điện tử)!';
     notifyUsersByEmail('CAR', 'NOTIFY_APPROVED', updatedCar.code, [updatedCar.creator],
       `[VPDT] Đăng ký xe ${updatedCar.code} đã được phê duyệt`,
       `Phiếu đăng ký xe "${updatedCar.destination}" (${updatedCar.code}) của bạn đã được phê duyệt hoàn tất.`,
       comment);
   } else if (transition.type === 'PARTIAL_APPROVE') {
-    msg = '✅ Đã ghi nhận phê duyệt của bạn — đang chờ các đồng phê duyệt còn lại ở bước này.';
+    msg = '✅ Đã ghi nhận phê duyệt của bạn (đã ký điện tử) — đang chờ các đồng phê duyệt còn lại ở bước này.';
   }
 
   logSystemAction('CAR', `PROCESS_${actionType}`, `Xử lý đăng ký xe [${updatedCar.code}]: ${actionType}`, 'SUCCESS', updatedCar.code);

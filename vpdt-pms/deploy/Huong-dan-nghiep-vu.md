@@ -14775,3 +14775,43 @@ trước (chỉ sửa hồ sơ KHÔNG còn hợp đồng nào khác đang hiệu
 dữ liệu cũ nêu trên (xem hướng dẫn chạy ngay trong file script). Không
 có biến môi trường mới, không đổi `schema.sql`, không cần `npm install`
 lại.
+
+## Nút "Duyệt" đổi rõ thành "Duyệt & Ký Điện Tử" ở mọi màn phê duyệt dùng chung engine (12/2026, v32.49)
+
+**Bối cảnh**: từ v32.39, MỌI lượt phê duyệt qua engine phê duyệt dùng
+chung (`lib/workflowEngine.js`) đã tự sinh 1 mã xác thực (hash SHA-256,
+"Ký Điện Tử Cơ Bản") ghi kèm lịch sử duyệt — nhưng nút bấm vẫn chỉ ghi
+"✅ Duyệt"/"✅ Phê Duyệt" như trước, không hề nói rõ cho người dùng biết
+việc ký điện tử đang diễn ra. Theo yêu cầu người dùng ("Đổi nút 'Duyệt'
+thành rõ ràng là ký điện tử"), đổi nhãn nút XÁC NHẬN CUỐI (nút thật sự
+thực hiện hành động, trong hộp thoại xác nhận) thành rõ ràng có "& Ký
+Điện Tử", và các thông báo thành công sau khi duyệt cũng ghi rõ "(đã ký
+điện tử)" — áp dụng ĐỒNG LOẠT cho **10 module** dùng chung engine này:
+
+- 🚗 Đăng Ký Xe (carRegs)
+- 📄 Tài Liệu (docs)
+- 📑 Hợp Đồng (contracts) + Tài Liệu Ký của Hợp Đồng (contractsSignedFile)
+- 🏷️ Phê Duyệt Giá IT (itPriceApprovals)
+- 🏢 Phê Duyệt Văn Phòng/Mua Bán & Sửa Chữa (officeReqs)
+- 💰 Đề Nghị Thanh Toán (paymentRequests)
+- 📝 Văn Bản Trình/Tờ Trình (submissions)
+- 📦 Đơn Đặt Hàng Vận Hành (operationOrders)
+- 🖊️ Đăng Ký Văn Phòng Phẩm (vppRegistrations)
+
+**Không đổi gì ở backend** — mã xác thực đã sinh sẵn từ v32.39, đợt này
+chỉ sửa phần hiển thị (nhãn nút + câu thông báo), tập trung ở 2 điểm
+dùng chung trong `core.js` (hằng số `APPROVAL_SIGN_SUFFIX` + hàm
+`getStepAdvanceMessage()`) để tránh lặp lại logic ở từng module. **Vẫn
+giữ đúng quyết định trước đây**: không bắt buộc nhập mã PIN/vân
+tay/OTP gì thêm (chỉ 1 cú bấm là ký xong) — admin vẫn có thể tự bật
+thêm xác thực lại (mật khẩu/OTP/PIN/vân tay-Face ID) riêng cho từng
+người qua quyền `approverAuthLevel` nếu muốn, không bị đợt này đụng
+tới. 8 module khác có nút phê duyệt riêng (Biên Bản Họp, Góc Chia Sẻ,
+Giấy Phép, Nghỉ Phép/Đổi Ca, Đồng Phục, Huỷ Đăng Ký Đào Tạo, Ngân Sách
+2.0, Từ Chối Khẩn Giá IT) dùng cơ chế duyệt RIÊNG (không qua engine
+chung này, KHÔNG tự sinh mã xác thực) nên KHÔNG đổi nhãn — tránh gợi ý
+sai rằng những nơi đó cũng có ký điện tử.
+
+**Thao tác deploy**: chỉ cần copy code + `pm2 restart`. Không đổi
+`schema.sql`, không có biến môi trường mới, không cần `npm install`
+lại.

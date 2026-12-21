@@ -1026,7 +1026,8 @@ function confirmProcessVppReg(actionType) {
   const wfForLabel = { steps: wfConfigForLabel.steps || [] };
   const approveLabel = r ? resolveStepActionLabel(wfForLabel, r.currentStep) : 'Phê Duyệt';
   const titleMap = { APPROVE: `✅ Xác Nhận ${approveLabel}`, REJECT: '❌ Xác Nhận Từ Chối', REQUEST_CHANGES: '🔄 Xác Nhận Yêu Cầu Bổ Sung' };
-  const labelMap = { APPROVE: approveLabel, REJECT: 'Từ Chối', REQUEST_CHANGES: 'Yêu Cầu Bổ Sung' };
+  // APPROVAL_SIGN_SUFFIX (core.js) — gắn vào ĐÚNG nút bấm thật sự (labelMap.APPROVE).
+  const labelMap = { APPROVE: approveLabel + APPROVAL_SIGN_SUFFIX, REJECT: 'Từ Chối', REQUEST_CHANGES: 'Yêu Cầu Bổ Sung' };
   // escapeHtml(approveLabel) — actionLabel admin tự gõ, bodyHTML gán qua .innerHTML (showConfirmModal()).
   const actionTextMap = { APPROVE: escapeHtml(approveLabel.toLowerCase()), REJECT: 'từ chối', REQUEST_CHANGES: 'yêu cầu bổ sung/chỉnh sửa (đưa hồ sơ về nháp để người đăng ký sửa lại)' };
   showConfirmModal({
@@ -1084,13 +1085,13 @@ async function processVppReg(actionType) {
         }));
     }
   } else if (transition.type === 'COMPLETED') {
-    msg = '✅ Phê duyệt đăng ký Văn phòng phẩm thành công!';
+    msg = '✅ Phê duyệt đăng ký Văn phòng phẩm thành công (đã ký điện tử)!';
     notifyUsersByEmail('VPP', 'NOTIFY_APPROVED', updatedReg.code, [updatedReg.creator],
       `[VPDT] Đăng ký Văn phòng phẩm ${updatedReg.code} đã được phê duyệt`,
       `Đăng ký Văn phòng phẩm của bạn đã được phê duyệt hoàn tất.`,
       comment);
   } else if (transition.type === 'PARTIAL_APPROVE') {
-    msg = '✅ Đã ghi nhận phê duyệt của bạn — đang chờ các đồng phê duyệt còn lại ở bước này.';
+    msg = '✅ Đã ghi nhận phê duyệt của bạn (đã ký điện tử) — đang chờ các đồng phê duyệt còn lại ở bước này.';
   }
 
   logSystemAction('VPP', `PROCESS_${actionType}`, `Xử lý đăng ký Văn phòng phẩm [${updatedReg.code}]: ${actionType}`, 'SUCCESS', updatedReg.code);

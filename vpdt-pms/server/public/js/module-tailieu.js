@@ -1782,7 +1782,8 @@ function approveDoc(docId) {
   showConfirmModal({
     title: 'Xác Nhận Phê Duyệt',
     bodyHTML: `Bạn có chắc chắn muốn <b>phê duyệt</b> tài liệu "${escapeHtml(doc.title)}" (${escapeHtml(doc.code)}) không?${buildApproveCommentFieldHTML()}`,
-    confirmLabel: 'Phê Duyệt',
+    // APPROVAL_SIGN_SUFFIX (core.js) — xem chú thích ở resolveStepActionLabel()/APPROVAL_SIGN_SUFFIX.
+    confirmLabel: 'Phê Duyệt' + APPROVAL_SIGN_SUFFIX,
     onConfirm: () => withApprovalAuth(() => approveDocConfirmed(docId, readApproveCommentInput()))
   });
 }
@@ -1804,7 +1805,7 @@ async function approveDocConfirmed(docId, comment) {
 
   let msg = '✅ Đã ghi nhận phê duyệt của bạn!';
   if (transition.type === 'COMPLETED') {
-    msg = '✅ Phê duyệt tài liệu thành công!';
+    msg = '✅ Phê duyệt tài liệu thành công (đã ký điện tử)!';
     notifyUsersByEmail('DOC', 'NOTIFY_APPROVED', updatedDoc.code, [updatedDoc.uploader],
       `[VPDT] Tài liệu ${updatedDoc.code} đã được phê duyệt`,
       `Tài liệu "${updatedDoc.title}" (${updatedDoc.code}) của bạn đã được phê duyệt hoàn tất.`);
@@ -1820,7 +1821,7 @@ async function approveDocConfirmed(docId, comment) {
         }));
     }
   } else if (transition.type === 'PARTIAL_APPROVE') {
-    msg = '✅ Đã ghi nhận phê duyệt của bạn — đang chờ các đồng phê duyệt còn lại ở bước này.';
+    msg = '✅ Đã ghi nhận phê duyệt của bạn (đã ký điện tử) — đang chờ các đồng phê duyệt còn lại ở bước này.';
   }
 
   logSystemAction('DOC', 'APPROVE_DOC', `Phê duyệt tài liệu [${updatedDoc.code}] thành công.`, 'SUCCESS', updatedDoc.code);
