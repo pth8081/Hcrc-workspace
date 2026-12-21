@@ -14184,6 +14184,22 @@ function cspDispatchOp(el, evt, attrName) {
 function standaloneHtmlRestoreStyles(html) {
   return html.replace(/\bdata-style="/g, 'style="');
 }
+// toggleCollapsibleCard(bodyId, btnId) — nút "Thu Gọn/Mở Rộng" DÙNG CHUNG cho các khối NỘI DUNG DÀI
+// (danh sách/lịch sử có thể phình to theo thời gian) — KHÁC với panel bộ lọc tìm kiếm (xem CLAUDE.md
+// mục "Bộ lọc tìm kiếm MỚI... luôn phải có nút thu gọn/mở lại", vốn đã có khuôn riêng
+// toggleXxxFilterPanel() + applyXxxFilterPanelState() tự viết riêng từng module). Hàm này chỉ ẩn/hiện
+// 1 div bọc nội dung (giữ nguyên tiêu đề/nút hành động phía trên luôn hiển thị) + đổi chữ nút — dùng
+// qua data-op="toggleCollapsibleCard" data-arg0="<idDivNộiDung>" data-arg1="<idNútBấm>" (12/2026, module
+// Đồng Phục — "Kho Trung Tâm" đã có sẵn tiền lệ dùng <details>/<summary> gốc cho "Lịch sử nhập kho",
+// nhưng cách đó không dùng được cho khối có header HTML phức tạp (icon+nút khác đi kèm) nên cần hàm
+// JS riêng này thay vì <details>).
+function toggleCollapsibleCard(bodyId, btnId) {
+  const body = document.getElementById(bodyId);
+  if (!body) return;
+  const collapsed = body.classList.toggle('hidden');
+  const btn = document.getElementById(btnId);
+  if (btn) btn.textContent = collapsed ? '▸ Mở Rộng' : '▾ Thu Gọn';
+}
 function applyDataStyles(root) {
   if (root.hasAttribute && root.hasAttribute('data-style')) {
     root.style.cssText = root.getAttribute('data-style') || '';

@@ -14798,6 +14798,37 @@ phép ghi chú như vpp":
 **Thao tác deploy**: chỉ cần copy code + `pm2 restart`. Không đổi
 `schema.sql`, không có biến môi trường mới, không thêm phụ thuộc.
 
+## Đồng Phục: thêm nút "▾ Thu Gọn" cho các khối danh sách DÀI (12/2026, v32.54)
+
+Theo yêu cầu người dùng ("các mục mà dài trong module đồng phục đề có
+nút thu gọn lại giúp tôi nhé") — các khối hiển thị danh sách/lịch sử
+có thể phình to theo thời gian giờ có nút "▾ Thu Gọn" / "▸ Mở Rộng"
+ngay cạnh tiêu đề, bấm là ẩn/hiện đúng phần nội dung đó (tiêu đề và
+nút hành động phía trên luôn hiển thị, không bị ẩn theo):
+
+- **📋 Danh Mục Đồng Phục** (dùng chung ở cả "Kỳ Cấp Phát" lẫn "Đăng
+  Ký & Phân Bổ") — 2 nơi dùng CHUNG 1 trạng thái ẩn/hiện (cùng 1 khối
+  DOM, chỉ hiện ở 1 subtab tại 1 thời điểm).
+- **🗓️ Kỳ Đăng Ký Đồng Phục** (danh sách các kỳ đã tạo).
+- **Đăng ký của siêu thị tôi (mọi kỳ)** (trong "📝 Đăng Ký Đồng Phục").
+- **📋 Lịch Sử Cấp Phát Cho Nhân Viên**, **🧍 Đồng Phục Nhân Viên Đang
+  Giữ**, **📋 Lịch Sử Hỏng / Hủy / Thu Hồi**, **📋 Lịch Sử Điều
+  Chuyển** (trong "✅ Xác Nhận / Cấp Phát").
+
+Các khối còn lại trong module (form nhập liệu, khối cần thao tác
+ngay như "⏳ Chờ Duyệt"/"🚚 Đang Vận Chuyển"/"📦 Chờ Xác Nhận Nhận
+Hàng" của Điều Chuyển Kho, "📊 Tồn Kho Đồng Phục", "🏬 Kho Trung Tâm")
+KHÔNG thêm nút này — đây là nội dung chính cần thấy ngay khi vào
+đúng tab đó hoặc cần hành động ngay, không phải danh sách/lịch sử
+phình to theo thời gian.
+
+Cơ chế dùng chung mới `toggleCollapsibleCard(bodyId, btnId)`
+(`public/js/core.js`) — bất kỳ khối DÀI mới nào sau này cũng tái
+dùng được ngay, không cần viết hàm riêng từng khối.
+
+**Thao tác deploy**: chỉ cần copy code + `pm2 restart`. Không đổi
+`schema.sql`, không có biến môi trường mới, không thêm phụ thuộc.
+
 ## Hợp Đồng Lao Động: chấm dứt tay (TERMINATED/EXPIRED) nay tự cascade Hồ Sơ Nhân Sự sang "Đã nghỉ" (12/2026, v32.48)
 
 LỖI THẬT đã vá (báo cáo người dùng, kèm ảnh chụp thật — hợp đồng
