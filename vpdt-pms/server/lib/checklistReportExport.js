@@ -37,11 +37,16 @@
 
 const ExcelJS = require('exceljs');
 const { excelFormulaGuard } = require('./adminExport');
-const { computeQaStoreStats, computeQaTopLists, computeChecklistCoverage } = require('./checklist');
+const { computeQaStoreStats, computeQaTopLists, computeChecklistCoverage, computeDeductionScoring } = require('./checklist');
 
 const HEADER_FILL = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1A983' } };
 const CATEGORY_FILL = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF6C6AC' } };
 const FONT = { name: 'Times New Roman', size: 11 };
+// SUMMARY_HEADER_FILL (12/2026, sheet tổng hợp "Siêu thị"/"Cửa hàng" — xem addVsattpSummarySheet()) —
+// xanh dương đậm, khác HEADER_FILL cam đã dùng cho các bảng Dashboard/chi tiết, để phân biệt rõ 2 loại
+// bảng khi mở cùng workbook (khớp đúng màu khung tiêu đề trong file mẫu người dùng gửi).
+const SUMMARY_HEADER_FILL = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF4472C4' } };
+const SUMMARY_HEADER_FONT = { name: 'Times New Roman', size: 11, bold: true, color: { argb: 'FFFFFFFF' } };
 
 // Tên sheet Excel: tối đa 31 ký tự, không chứa \ / ? * [ ] : — và KHÔNG được trùng nhau trong 1 workbook
 // (2 siêu thị có mã trùng 31 ký tự đầu sau khi cắt vẫn phải phân biệt được).
@@ -369,6 +374,23 @@ function buildDeductionReportWorkbook(template, submissionsByStore) {
 // ===================== Dashboard VSATTP (10/2026) — GỘP 1 FILE: sheet "Dashboard" (Top 5 + tỷ lệ vi
 // phạm, mirror sheet Dashboard/Sheet2 file Excel gốc người dùng gửi) + 1 sheet chi tiết/siêu thị (dùng
 // LẠI addDeductionStoreSheet() ở trên) — yêu cầu người dùng: "gộp chung file" thay vì 2 nút xuất riêng. =====
+// addDataBarToColumn() (12/2026, theo yêu cầu người dùng "làm dashboard giống ảnh mẫu có biểu đồ cột")
+// — ExcelJS KHÔNG hỗ trợ tạo biểu đồ Excel thật (addChart, khác openpyxl/thư viện dùng cho file mẫu demo
+// trước đây — đã xác nhận với người dùng, chọn phương án này thay vì cài thêm thư viện vẽ ảnh tĩnh).
+// Dùng tính năng NGUYÊN BẢN của Excel "Thanh Dữ Liệu" (Data Bar, conditional formatting) để mô phỏng
+// trực quan 1 biểu đồ cột ngang ngay trong cột giá trị — không cần thư viện/phụ thuộc mới, hoạt động ổn
+// định trên mọi phiên bản Excel/LibreOffice/Google Sheets mở lại file.
+function addDataBarToColumn(sheet, colLetter, startRow, endRow) {
+  if (endRow < startRow) return;
+  sheet.addConditionalFormatting({
+    ref: `${colLetter}${startRow}:${colLetter}${endRow}`,
+    rules: [{
+      type: 'dataBar', priority: 1,
+      cfvo: [{ type: 'min' }, { type: 'max' }],
+      color: { argb: 'FFF1A983' }, gradient: false, border: true, showValue: true
+    }]
+  });
+}
 function addVsattpTopTable(sheet, startRow, title, rows) {
   const titleCell = sheet.getCell(startRow, 1);
   titleCell.value = guard(title);
@@ -382,6 +404,7 @@ function addVsattpTopTable(sheet, startRow, title, rows) {
     row.getCell(1).value = idx + 1; row.getCell(2).value = guard(r.storeCode); row.getCell(3).value = Number(r.avg.toFixed(1));
     row.font = FONT;
   });
+  if (rows.length) addDataBarToColumn(sheet, 'C', startRow + 2, startRow + 1 + rows.length);
   return startRow + 2 + rows.length + 1; // dòng trống kế tiếp
 }
 // Top 5 theo SỐ LẦN VI PHẠM (10/2026) — cùng khuôn addVsattpTopTable() ở trên, chỉ đổi cột 3 từ "Điểm
@@ -399,6 +422,7 @@ function addVsattpTopCountTable(sheet, startRow, title, rows) {
     row.getCell(1).value = idx + 1; row.getCell(2).value = guard(r.storeCode); row.getCell(3).value = r.count;
     row.font = FONT;
   });
+  if (rows.length) addDataBarToColumn(sheet, 'C', startRow + 2, startRow + 1 + rows.length);
   return startRow + 2 + rows.length + 1;
 }
 // "Đã làm/Chưa làm checklist theo ngày/tháng" (10/2026) — dùng chung cho CẢ export-report QA (thêm ở
@@ -447,7 +471,121 @@ function addVsattpViolationTable(sheet, startRow, title, rows, denom) {
     row.font = FONT;
     row.getCell(1).alignment = { wrapText: true };
   });
+  if (rows.length) addDataBarToColumn(sheet, 'C', startRow + 2, startRow + 1 + rows.length);
   return startRow + 2 + rows.length + 1;
+}
+// addVsattpSummarySheet() (12/2026, theo yêu cầu người dùng — 2 sheet tổng hợp "Siêu thị"/"Cửa hàng"
+// NGAY CẠNH Dashboard, mirror đúng layout file mẫu người dùng gửi: khung tóm tắt đầu trang + bảng
+// STT/Tên/Nhân Viên KSCL/Điểm Kiểm Tra (Lần 1/Lần 2/Điểm TB)/điểm TỪNG hạng mục lớn (Lần 1/Lần 2)/Đề
+// Xuất Trừ-Thưởng KPI. Điểm từng hạng mục lấy ĐÚNG byCategory của computeDeductionScoring() (lib/
+// checklist.js) — KHÔNG tính lại công thức ở đây, tránh lệch khi sau này có ai sửa 1 bên mà quên bên
+// kia. Lấy ĐÚNG 2 LẦN GẦN NHẤT nếu 1 đơn vị có >2 bài trong kỳ lọc — submissionsByStore ĐÃ sắp XONG
+// theo thứ tự tăng dần submittedAt (xem buildVsattpDashboardWorkbook()), nên .slice(-2) lấy đúng Lần 1
+// (trước)/Lần 2 (gần nhất).
+function addVsattpSummarySheet(wb, sheetName, groupLabel, storeCodes, submissionsByStore, templatesById, storeCodeToSheetName) {
+  const sheet = wb.addWorksheet(sheetName);
+
+  const rows = [];
+  const categoryNamesSeen = [];
+  for (const storeCode of storeCodes) {
+    const subs = (submissionsByStore.get(storeCode) || []).slice(-2);
+    const scored = subs.map(sub => {
+      const template = templatesById.get(sub.templateId);
+      if (!template) return null;
+      const scoring = computeDeductionScoring(template, sub.deductions);
+      scoring.byCategory.forEach(c => { if (!categoryNamesSeen.includes(c.name)) categoryNamesSeen.push(c.name); });
+      return { sub, scoring };
+    }).filter(Boolean);
+    if (!scored.length) continue;
+    const lan1 = scored[0], lan2 = scored.length > 1 ? scored[1] : null;
+    const avgScore = scored.reduce((sum, s) => sum + s.scoring.totalScore, 0) / scored.length;
+    rows.push({ storeCode, lan1, lan2, avgScore, inspectorName: scored[scored.length - 1].sub.submittedByName });
+  }
+  rows.sort((a, b) => b.avgScore - a.avgScore);
+
+  const titleCell = sheet.getCell(1, 1);
+  titleCell.value = guard(`TỔNG HỢP CHECKLIST VSATTP TẠI ${groupLabel.toUpperCase()}`);
+  titleCell.font = { ...FONT, bold: true, size: 14 };
+
+  // Gộp ô A:B cho nhãn (không chỉ 1 ô — LỖI TỪNG VÁ ở bản mẫu demo trước đây: nhãn dài bị cắt chữ nếu
+  // chỉ nằm trong 1 ô hẹp), giá trị số đặt riêng ở cột C.
+  sheet.mergeCells(3, 1, 3, 2);
+  sheet.getCell(3, 1).value = guard(`Tổng số ${groupLabel}`);
+  sheet.getCell(3, 1).fill = SUMMARY_HEADER_FILL; sheet.getCell(3, 1).font = SUMMARY_HEADER_FONT;
+  sheet.getCell(3, 3).value = storeCodes.length; sheet.getCell(3, 3).font = FONT;
+  sheet.mergeCells(4, 1, 4, 2);
+  sheet.getCell(4, 1).value = guard(`Số ${groupLabel} chỉ KT 1 lần trong kỳ`);
+  sheet.getCell(4, 1).fill = SUMMARY_HEADER_FILL; sheet.getCell(4, 1).font = SUMMARY_HEADER_FONT;
+  sheet.getCell(4, 3).value = rows.filter(r => !r.lan2).length; sheet.getCell(4, 3).font = FONT;
+
+  const headRow1 = 6, headRow2 = 7, dataStart = 8;
+  let col = 1;
+  const simpleCol = (label) => { sheet.mergeCells(headRow1, col, headRow2, col); sheet.getCell(headRow1, col).value = guard(label); col++; };
+  simpleCol('STT'); simpleCol(`Tên ${groupLabel}`); simpleCol('Nhân Viên KSCL');
+  const addGroupHeader = (label, subLabels) => {
+    const startCol = col;
+    if (subLabels.length > 1) { sheet.mergeCells(headRow1, startCol, headRow1, startCol + subLabels.length - 1); subLabels.forEach((s, i) => { sheet.getCell(headRow2, startCol + i).value = guard(s); }); }
+    else { sheet.mergeCells(headRow1, startCol, headRow2, startCol); }
+    sheet.getCell(headRow1, startCol).value = guard(label);
+    col += subLabels.length;
+    return startCol;
+  };
+  const scoreColStart = addGroupHeader('Điểm Kiểm Tra (100 điểm)', ['Lần 1', 'Lần 2']);
+  const avgCol = col; sheet.mergeCells(headRow1, avgCol, headRow2, avgCol); sheet.getCell(headRow1, avgCol).value = guard('Điểm TB'); col++;
+  const categoryColStarts = {};
+  categoryNamesSeen.forEach(name => {
+    const sample = rows.map(r => r.lan1?.scoring.byCategory || r.lan2?.scoring.byCategory || []).flat().find(c => c.name === name);
+    categoryColStarts[name] = addGroupHeader(`${name}${sample ? ` (${sample.maxDeduction} điểm)` : ''}`, ['Lần 1', 'Lần 2']);
+  });
+  const kpiCol = col; sheet.mergeCells(headRow1, kpiCol, headRow2, kpiCol); sheet.getCell(headRow1, kpiCol).value = guard('Đề Xuất Trừ/Thưởng KPI');
+
+  for (let c = 1; c <= kpiCol; c++) {
+    [headRow1, headRow2].forEach(r => {
+      const cell = sheet.getCell(r, c);
+      cell.fill = SUMMARY_HEADER_FILL; cell.font = SUMMARY_HEADER_FONT;
+      cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+    });
+  }
+
+  const categoryScoreOf = (scored, name) => scored ? (scored.scoring.byCategory.find(c => c.name === name)?.score ?? '') : '';
+  rows.forEach((r, idx) => {
+    const rowNum = dataStart + idx;
+    const row = sheet.getRow(rowNum);
+    row.getCell(1).value = idx + 1;
+    const linkedSheetName = storeCodeToSheetName.get(r.storeCode);
+    // LỖI ĐÃ VÁ (review độc lập, 12/2026): tên sheet Excel ĐƯỢC PHÉP chứa dấu nháy đơn (') —
+    // safeSheetName() chỉ loại bỏ \ / ? * [ ] : — nhưng cú pháp tham chiếu sheet có dấu nháy
+    // (#'Tên'!A1) đòi hỏi escape ' thành '' bên trong, nếu không Excel đọc sai cú pháp/báo liên
+    // kết hỏng khi mã đơn vị thật có dấu nháy đơn (VD tên thương hiệu kiểu sở hữu cách).
+    const escapedSheetName = linkedSheetName ? linkedSheetName.replace(/'/g, "''") : '';
+    row.getCell(2).value = linkedSheetName ? { text: guard(r.storeCode), hyperlink: `#'${escapedSheetName}'!A1` } : guard(r.storeCode);
+    row.getCell(3).value = guard(r.inspectorName || '');
+    row.getCell(scoreColStart).value = r.lan1 ? r.lan1.scoring.totalScore : '';
+    row.getCell(scoreColStart + 1).value = r.lan2 ? r.lan2.scoring.totalScore : '';
+    row.getCell(avgCol).value = Number(r.avgScore.toFixed(1));
+    categoryNamesSeen.forEach(name => {
+      const start = categoryColStarts[name];
+      row.getCell(start).value = categoryScoreOf(r.lan1, name);
+      row.getCell(start + 1).value = categoryScoreOf(r.lan2, name);
+    });
+    for (let c = 1; c <= kpiCol; c++) row.getCell(c).font = FONT;
+  });
+
+  if (rows.length) {
+    sheet.addConditionalFormatting({
+      ref: `${sheet.getColumn(avgCol).letter}${dataStart}:${sheet.getColumn(avgCol).letter}${dataStart + rows.length - 1}`,
+      rules: [{
+        type: 'colorScale', priority: 1,
+        cfvo: [{ type: 'min' }, { type: 'percentile', value: 50 }, { type: 'max' }],
+        color: [{ argb: 'FFF8696B' }, { argb: 'FFFFEB84' }, { argb: 'FF63BE7B' }]
+      }]
+    });
+  }
+
+  sheet.getColumn(1).width = 6; sheet.getColumn(2).width = 24; sheet.getColumn(3).width = 20;
+  for (let c = 4; c <= kpiCol; c++) sheet.getColumn(c).width = 10;
+  sheet.views = [{ state: 'frozen', xSplit: 3, ySplit: headRow2 }];
+  return sheet;
 }
 function addVsattpDashboardSheet(wb, dashboardData, coverage) {
   const sheet = wb.addWorksheet('Dashboard', { views: [{ state: 'frozen', ySplit: 0 }] });
@@ -471,12 +609,23 @@ function addVsattpDashboardSheet(wb, dashboardData, coverage) {
 }
 function buildVsattpDashboardWorkbook(dashboardData, submissionsByStore, templatesById, coverage) {
   const wb = new ExcelJS.Workbook();
+  // Thứ tự gọi addWorksheet() ở dưới QUYẾT ĐỊNH thứ tự tab hiện trên Excel (ExcelJS không có API đổi
+  // thứ tự sau khi tạo) — Dashboard trước, rồi 2 sheet tổng hợp "Siêu thị"/"Cửa hàng" NGAY SAU (theo
+  // đúng yêu cầu "cạnh nhau"), rồi mới tới từng sheet chi tiết đơn vị. Tên sheet chi tiết phải tính
+  // TRƯỚC (safeSheetName) để 2 sheet tổng hợp có đường link hyperlink đúng, dù sheet đó CHƯA được tạo
+  // tại thời điểm này — ExcelJS cho phép hyperlink trỏ tới 1 tên sheet sẽ tồn tại sau trong cùng workbook.
+  const usedNames = new Set(['dashboard', 'siêu thị', 'cửa hàng']);
+  const storeCodeToSheetName = new Map();
+  for (const storeCode of submissionsByStore.keys()) {
+    if (!(submissionsByStore.get(storeCode) || []).length) continue;
+    storeCodeToSheetName.set(storeCode, safeSheetName(storeCode, usedNames));
+  }
   addVsattpDashboardSheet(wb, dashboardData, coverage);
-  const usedNames = new Set(['dashboard']);
+  if ((dashboardData.stCodes || []).length) addVsattpSummarySheet(wb, 'Siêu thị', 'Siêu Thị', dashboardData.stCodes, submissionsByStore, templatesById, storeCodeToSheetName);
+  if ((dashboardData.chCodes || []).length) addVsattpSummarySheet(wb, 'Cửa hàng', 'Cửa Hàng', dashboardData.chCodes, submissionsByStore, templatesById, storeCodeToSheetName);
   for (const [storeCode, submissions] of submissionsByStore.entries()) {
     if (!submissions.length) continue;
-    const sheetName = safeSheetName(storeCode, usedNames);
-    addDeductionStoreSheet(wb, sheetName, submissions, (sub) => templatesById.get(sub.templateId));
+    addDeductionStoreSheet(wb, storeCodeToSheetName.get(storeCode), submissions, (sub) => templatesById.get(sub.templateId));
   }
   return wb;
 }

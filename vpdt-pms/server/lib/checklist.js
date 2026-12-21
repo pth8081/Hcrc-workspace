@@ -722,6 +722,12 @@ function computeChecklistScoring(template, answers) {
 function computeDeductionScoring(template, deductions) {
   const deductionsByC = new Map((deductions || []).map(d => [d.criteriaId, d]));
   let totalScore = 0, maxPossibleScore = 0;
+  // byCategory (12/2026, báo cáo VSATTP "Siêu thị"/"Cửa hàng" — xem addVsattpSummarySheet() ở
+  // lib/checklistReportExport.js): điểm ĐẠT ĐƯỢC của TỪNG hạng mục lớn (không chỉ tổng toàn mẫu) —
+  // dùng ĐÚNG công thức Math.max(0, cat.maxDeduction - categoryDeductionUsed) y hệt vòng lặp tính
+  // totalScore bên dưới, KHÔNG tính lại riêng ở lib/checklistReportExport.js để tránh lệch công thức
+  // giữa 2 nơi khi sau này có ai sửa 1 bên mà quên bên kia.
+  const byCategory = [];
   for (const cat of (template.categories || [])) {
     maxPossibleScore += cat.maxDeduction;
     let categoryDeductionUsed = 0;
@@ -729,14 +735,16 @@ function computeDeductionScoring(template, deductions) {
       const subDeducted = (sub.criteria || []).reduce((sum, c) => sum + (deductionsByC.get(c.id)?.deductedPoints || 0), 0);
       categoryDeductionUsed += sub.maxDeduction != null ? Math.min(subDeducted, sub.maxDeduction) : subDeducted;
     }
-    totalScore += Math.max(0, cat.maxDeduction - categoryDeductionUsed);
+    const catScore = Math.max(0, cat.maxDeduction - categoryDeductionUsed);
+    totalScore += catScore;
+    byCategory.push({ name: cat.name, score: catScore, maxDeduction: cat.maxDeduction });
   }
   const scorePercent = maxPossibleScore > 0 ? (totalScore / maxPossibleScore) * 100 : null;
   const isPassed = template.passThreshold != null && scorePercent != null ? scorePercent >= template.passThreshold : null;
 
   return {
     totalScore, maxPossibleScore, scorePercent, hasCriticalFail: false, isPassed,
-    missingRequired: [], answersNeedingPhoto: []
+    missingRequired: [], answersNeedingPhoto: [], byCategory
   };
 }
 
