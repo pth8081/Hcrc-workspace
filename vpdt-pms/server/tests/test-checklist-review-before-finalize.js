@@ -227,7 +227,14 @@ async function main() {
   await page.waitForSelector('#checklistSubmissionFormWrap:not(.hidden)', { timeout: 5000 });
   await page.waitForTimeout(100);
   const vsattpNormalCapture = await page.evaluate(() => document.querySelector('#checklistSubmissionFormWrap input[type=file]')?.getAttribute('capture'));
-  record('VSATTP màn làm bài bình thường: ảnh vẫn capture="environment"', vsattpNormalCapture === 'environment');
+  // LỖI ĐÃ VÁ — HÀNH VI MỚI (12/2026, phản hồi bộ phận VSATTP "kiểm tra hết 1 lượt rồi cuối giờ mới làm
+  // báo cáo/gắn ảnh, không chụp tại chỗ từng mục"): VSATTP (DEDUCTION) giờ BỎ HẲN ép buộc
+  // capture="environment" NGAY CẢ lúc đang làm bài bình thường (không chỉ lúc Review như trước) — cho
+  // chọn ảnh có sẵn trong thư viện ngay từ đầu, đánh đổi đã xác nhận với người dùng (mất đảm bảo "ảnh
+  // chắc chắn chụp live", đổi lại vẫn giữ nguyên khoá cứng server không cho sửa/thêm ảnh sau khi đã Nộp
+  // Bài — xem tests/test-checklist-attachment-ownership.js). Checklist Thường (QA) KHÔNG đổi gì — vẫn
+  // đúng hành vi cũ, xem các assertion "Màn làm bài bình thường" ở mục 1 phía trên.
+  record('VSATTP màn làm bài bình thường: ảnh BỎ capture (cho chọn thư viện ngay từ đầu, không chỉ lúc Review)', vsattpNormalCapture === null);
 
   await page.click('[data-op="enterChecklistReviewMode"]');
   await page.waitForTimeout(100);

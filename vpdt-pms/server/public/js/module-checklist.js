@@ -397,8 +397,16 @@ function renderChecklistReviewBanner(requiredInfo) {
 // thẳng camera, nhanh tay khi đang đi kiểm tra thực tế, quyết định cũ không đổi); LÚC REVIEW
 // (checklistReviewMode=true) bỏ capture — trình duyệt/điện thoại tự hiện lựa chọn "Chụp ảnh"/"Thư viện
 // ảnh" để người dùng CHỤP LẠI ảnh lỗi hoặc BROWSE ảnh có sẵn trong máy, đúng yêu cầu người dùng.
-function renderChecklistPhotoInput(questionOrCriteriaId) {
-  const captureAttr = checklistReviewMode ? '' : 'capture="environment"';
+//
+// isDeductionTemplate (12/2026, phản hồi bộ phận VSATTP — "kiểm tra hết 1 lượt rồi cuối giờ mới làm báo
+// cáo/gắn ảnh, không chụp tại chỗ từng mục") — Checklist Kiểm Soát/VSATTP (templateKind==='DEDUCTION')
+// bỏ HẲN ép buộc capture="environment", kể cả lúc đang làm bài (không chỉ lúc review như trước), cho
+// chọn ảnh có sẵn trong thư viện ngay từ đầu. ĐÁNH ĐỔI đã xác nhận với người dùng: VSATTP mất đảm bảo
+// "ảnh chắc chắn chụp live tại hiện trường, không phải ảnh cũ" (lý do ban đầu thêm capture="environment",
+// 11/2026) — CHỈ áp dụng phạm vi VSATTP qua tham số này, Checklist Thường (gọi hàm KHÔNG truyền tham số
+// này) giữ nguyên hành vi cũ, không bị ảnh hưởng.
+function renderChecklistPhotoInput(questionOrCriteriaId, isDeductionTemplate) {
+  const captureAttr = (checklistReviewMode || isDeductionTemplate) ? '' : 'capture="environment"';
   return `<input type="file" accept="image/*" ${captureAttr} data-op-change="onChecklistAnswerPhotoChosen" data-arg0="${questionOrCriteriaId}" data-arg-el="1" class="text-[11px]">`;
 }
 function renderChecklistSubmissionFooterButtons() {
@@ -422,9 +430,47 @@ function renderChecklistSubmissionFooterButtons() {
 // Mỗi tiêu chí có 1 dòng nhập: điểm trừ thực tế, mô tả vi phạm, mức độ rủi ro (A/B/C, người kiểm tra tự
 // chọn — KHÔNG tự tính theo ngưỡng như file Excel gốc), thời hạn hoàn thành, ghi chú, ảnh minh chứng
 // (không bắt buộc, khác với QA yêu cầu ảnh khi trả lời bị đánh giá lỗi).
+
+// computeDeductionScoringClient() — mirror THUẦN HIỂN THỊ của computeDeductionScoring() (lib/checklist.js)
+// để hiện điểm chốt SỐNG ngay trong lúc làm bài/xem lại (12/2026, phản hồi bộ phận VSATTP "làm nổi bật
+// lỗi trừ điểm, hiện điểm checklist chốt" ở phần xem lại) — KHÔNG tính lại điểm chính thức ở đây, server
+// (POST .../finalize) luôn tự tính lại từ đầu khi Nộp Bài, giữ đúng nguyên tắc "server tự tính" cho mọi
+// con số chính thức. Sửa 1 bên PHẢI soát lại bên kia nếu đổi công thức.
+function computeDeductionScoringClient(template, deductions) {
+  const deductionsByC = new Map((deductions || []).map(d => [d.criteriaId, d]));
+  let totalScore = 0, maxPossibleScore = 0;
+  for (const cat of (template.categories || [])) {
+    maxPossibleScore += cat.maxDeduction;
+    let categoryDeductionUsed = 0;
+    for (const sub2 of (cat.subItems || [])) {
+      const subDeducted = (sub2.criteria || []).reduce((sum, c) => sum + (deductionsByC.get(c.id)?.deductedPoints || 0), 0);
+      categoryDeductionUsed += sub2.maxDeduction != null ? Math.min(subDeducted, sub2.maxDeduction) : subDeducted;
+    }
+    totalScore += Math.max(0, cat.maxDeduction - categoryDeductionUsed);
+  }
+  const scorePercent = maxPossibleScore > 0 ? (totalScore / maxPossibleScore) * 100 : null;
+  const isPassed = template.passThreshold != null && scorePercent != null ? scorePercent >= template.passThreshold : null;
+  return { totalScore, maxPossibleScore, scorePercent, isPassed };
+}
+// renderChecklistDeductionScoreBannerHTML() — khung điểm chốt SỐNG, hiện ngay trên đầu form (cả lúc làm
+// bài lẫn lúc xem lại) để người kiểm tra biết ngay điểm hiện tại đang ở đâu, không cần đợi Nộp Bài mới
+// biết. Màu theo isPassed khi template có cấu hình passThreshold, không có thì trung tính (xanh dương).
+function renderChecklistDeductionScoreBannerHTML(scoring) {
+  const toneClass = scoring.isPassed === true ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
+    : scoring.isPassed === false ? 'bg-rose-50 border-rose-300 text-rose-800'
+    : 'bg-sky-50 border-sky-300 text-sky-800';
+  const pctText = scoring.scorePercent != null ? ` (${scoring.scorePercent.toFixed(1)}%)` : '';
+  const passText = scoring.isPassed === true ? ' — ✅ Đạt' : scoring.isPassed === false ? ' — ❌ Không đạt' : '';
+  return `
+    <div class="${toneClass} border rounded p-2 text-sm font-bold flex items-center justify-between flex-wrap gap-1">
+      <span>📊 Điểm hiện tại: ${scoring.totalScore}/${scoring.maxPossibleScore}${pctText}${passText}</span>
+      <span class="text-[11px] font-normal opacity-80">Tự cập nhật khi bạn nhập điểm trừ — chỉ mang tính tham khảo, server tính lại khi Nộp Bài.</span>
+    </div>`;
+}
 function renderChecklistDeductionSubmissionForm() {
   const sub = checklistActiveSubmission, template = checklistActiveTemplateForSubmission;
   const deductionsByCriteria = new Map((sub.deductions || []).map(d => [d.criteriaId, d]));
+  const scoring = computeDeductionScoringClient(template, sub.deductions);
   const el = document.getElementById('checklistSubmissionFormWrap');
   el.innerHTML = `
     <div class="flex items-center justify-between gap-2 flex-wrap border-b pb-2">
@@ -432,6 +478,7 @@ function renderChecklistDeductionSubmissionForm() {
       <button type="button" data-op="closeChecklistSubmissionForm" class="text-gray-500 text-xs font-bold hover:underline">Đóng</button>
     </div>
     ${renderChecklistReviewBanner(null)}
+    ${renderChecklistDeductionScoreBannerHTML(scoring)}
     ${(template.categories || []).map(cat => `
       <div class="bg-rose-50 border border-rose-200 rounded p-3 space-y-2">
         <div class="font-bold text-gray-800 text-sm">${escapeHtml(cat.name)} <span class="text-rose-600 font-normal">(tối đa ${cat.maxDeduction} điểm)</span></div>
@@ -440,13 +487,21 @@ function renderChecklistDeductionSubmissionForm() {
             <div class="font-semibold text-gray-700 text-xs">${escapeHtml(sub2.name)} ${sub2.maxDeduction != null ? `<span class="text-gray-500 font-normal">(tối đa ${sub2.maxDeduction} điểm)</span>` : '<span class="text-gray-400 font-normal">(dùng chung trần hạng mục lớn)</span>'}</div>
             ${sub2.criteria.map(c => {
               const d = deductionsByCriteria.get(c.id) || { criteriaId: c.id, deductedPoints: 0, description: '', riskLevel: '', deadline: '', note: '', attachments: [] };
+              // Làm nổi bật tiêu chí ĐANG bị trừ điểm (12/2026, phản hồi bộ phận VSATTP) — viền/nền đỏ +
+              // huy hiệu "🔻 Đang trừ X điểm" ngay đầu dòng, để dò lại nhanh khi xem lại cả bài (không
+              // phải đọc lại từng ô "Điểm trừ" một).
+              const hasDeduction = (Number(d.deductedPoints) || 0) > 0;
+              const rowClass = hasDeduction ? 'bg-rose-50 border-2 border-rose-400' : 'bg-white border';
               return `
-              <div class="bg-white border rounded p-2 space-y-1.5">
-                <div class="text-xs text-gray-800">${escapeHtml(c.description)}</div>
+              <div class="${rowClass} rounded p-2 space-y-1.5">
+                <div class="flex items-start justify-between gap-2">
+                  <div class="text-xs text-gray-800">${escapeHtml(c.description)}</div>
+                  ${hasDeduction ? `<span class="shrink-0 bg-rose-600 text-white text-[10px] font-bold px-1.5 py-0.5 rounded">🔻 Đang trừ ${d.deductedPoints} điểm</span>` : ''}
+                </div>
                 ${c.ruleText ? `<div class="text-[11px] text-gray-500 italic">${escapeHtml(c.ruleText)} — quy định ${c.perInstanceValue} điểm/lần</div>` : ''}
                 <div class="flex items-center gap-2 flex-wrap">
                   <label class="text-[11px] text-gray-600">Điểm trừ:
-                    <input type="number" min="0" value="${d.deductedPoints}" data-op-input="updateChecklistDeductionField" data-arg0="${c.id}" data-arg1="deductedPoints" data-arg-value="2" class="w-20 border p-1 rounded text-[11px]">
+                    <input type="number" min="0" value="${d.deductedPoints}" data-op-change="updateChecklistDeductionField" data-arg0="${c.id}" data-arg1="deductedPoints" data-arg-value="2" class="w-20 border p-1 rounded text-[11px]">
                   </label>
                   <label class="text-[11px] text-gray-600">Thời hạn hoàn thành (không bắt buộc):
                     <input type="date" value="${escapeHtml(d.deadline || '')}" data-op-input="updateChecklistDeductionField" data-arg0="${c.id}" data-arg1="deadline" data-arg-value="2" class="border p-1 rounded text-[11px]">
@@ -460,9 +515,9 @@ function renderChecklistDeductionSubmissionForm() {
                       <a href="${attachmentDownloadUrl(a.fileUrl, null, a.fileName)}" target="_blank" class="text-[11px] text-sky-600 hover:underline">📎 ${escapeHtml(a.fileName || 'ảnh')}</a>
                       <button type="button" data-op="removeChecklistAnswerAttachment" data-arg0="${c.id}" data-arg1="${cspArgLiteral(a.fileUrl)}" title="Xoá ảnh này" class="text-red-500 hover:text-red-700 text-[11px] font-bold leading-none">✕</button>
                     </span>`).join('')}
-                  ${renderChecklistPhotoInput(c.id)}
+                  ${renderChecklistPhotoInput(c.id, true)}
                   ${(d.attachments || []).length > 1 ? `<button type="button" data-op="removeAllChecklistAnswerAttachments" data-arg0="${c.id}" class="text-[11px] text-red-600 hover:underline font-semibold">🗑️ Xoá hết ảnh</button>` : ''}
-                  <span class="text-[11px] text-gray-400">(ảnh minh chứng — không bắt buộc${checklistReviewMode ? '; chụp ảnh mới hoặc chọn ảnh có sẵn trong máy' : '; mở camera chụp trực tiếp'})</span>
+                  <span class="text-[11px] text-gray-400">(ảnh minh chứng — không bắt buộc; chụp ảnh mới hoặc chọn ảnh có sẵn trong máy)</span>
                 </div>
               </div>`;
             }).join('')}
@@ -483,6 +538,11 @@ function updateChecklistDeductionField(criteriaId, field, value) {
   if (idx < 0) { deductions.push({ criteriaId, deductedPoints: 0, description: '', riskLevel: '', deadline: '', note: '', attachments: [] }); idx = deductions.length - 1; }
   deductions[idx] = { ...deductions[idx], [field]: value };
   sub.deductions = deductions;
+  // CHỈ vẽ lại form khi đổi "Điểm trừ" (field này dùng data-op-change, bắt lúc BLUR chứ không phải mỗi
+  // phím gõ như data-op-input) — để cập nhật SỐNG khung "Điểm hiện tại" + huy hiệu "🔻 Đang trừ X điểm"
+  // (12/2026). Các field còn lại (description/note/deadline) vẫn dùng data-op-input như cũ, KHÔNG gọi
+  // vẽ lại ở đây — vẽ lại trên mỗi phím gõ sẽ làm ô textarea mất focus/con trỏ giữa chừng khi đang gõ.
+  if (field === 'deductedPoints') renderChecklistSubmissionForm();
 }
 
 function toggleChecklistAnswerOption(questionId, optionId, isMulti) {

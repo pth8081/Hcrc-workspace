@@ -179,7 +179,11 @@ async function main() {
         const firstCriteriaId = t.categories[0].subItems[0].criteria[0].id;
         const pointsInput = document.querySelector(`#checklistSubmissionFormWrap input[data-arg0="${firstCriteriaId}"][data-arg1="deductedPoints"]`);
         pointsInput.value = '15';
-        pointsInput.dispatchEvent(new Event('input', { bubbles: true }));
+        // "Điểm trừ" đổi từ data-op-input sang data-op-change (12/2026, xem updateChecklistDeductionField()
+        // ở module-checklist.js) — để SAU KHI đổi (lúc blur/commit value) mới vẽ lại cả form (cập nhật
+        // khung "Điểm hiện tại" + huy hiệu nổi bật "🔻 Đang trừ X điểm"), không vẽ lại trên MỖI phím gõ
+        // (sẽ làm mất focus/con trỏ các ô textarea khác đang gõ dở). Dispatch đúng event 'change'.
+        pointsInput.dispatchEvent(new Event('change', { bubbles: true }));
         const noteTextarea = document.querySelector(`#checklistSubmissionFormWrap textarea[data-arg0="${firstCriteriaId}"][data-arg1="note"]`);
         noteTextarea.value = 'Đề nghị khắc phục ngay';
         noteTextarea.dispatchEvent(new Event('input', { bubbles: true }));
