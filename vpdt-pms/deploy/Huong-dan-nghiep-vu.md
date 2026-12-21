@@ -14747,6 +14747,57 @@ copy code + `pm2 restart`. Không có biến môi trường mới, không cần
 module "Đồng Phục — Đăng Ký & Phân Bổ" (Mục 0) cho đúng tài khoản cần
 dùng tab mới.
 
+## Đồng Phục: "📋 Danh Mục Đồng Phục" dùng chung giữa 2 luồng + cho phép Ghi Chú + Nhập/Xuất Excel (12/2026)
+
+Người dùng dùng thử xong phản hồi 2 việc:
+
+1. **"Tạo kỳ đăng ký rồi đâu cần kỳ cấp phát nữa"** — đã tạo được
+   "🗓️ Kỳ Đăng Ký" (luồng MỚI, mục trên) nhưng màn vẫn còn "📦 Kỳ Cấp
+   Phát" (luồng CŨ, thủ công, có từ trước dự án này) khiến rối, tưởng
+   phải làm cả 2 bước. **Hướng xử lý**: 2 luồng vẫn giữ nguyên SONG
+   SONG (không xoá luồng cũ — có thể vẫn cần cho trường hợp cấp phát
+   ngoài chu kỳ đăng ký, VD đồng phục cho nhân viên mới tuyển giữa
+   kỳ), nhưng giờ **bạn có thể ẩn hẳn luồng cũ đi** nếu không còn
+   dùng: vào **Nhân Sự → Phân Quyền → Ma Trận/Mục 0**, tắt checkbox
+   **"Đồng Phục — Kỳ Cấp Phát"** (`moduleAccess.uniformPeriods`) —
+   nút subtab "📦 Kỳ Cấp Phát" sẽ biến mất khỏi mọi tài khoản, KHÔNG
+   mất dữ liệu các kỳ cũ đã tạo (chỉ ẩn lối vào tạo kỳ MỚI).
+2. Trước khi làm được bước (1) một cách an toàn, cần giải quyết 1
+   vướng mắc: **"📋 Danh Mục Đồng Phục"** (nơi thêm/sửa mặt hàng+size)
+   trước đây CHỈ nằm trong subtab "Kỳ Cấp Phát" — tắt subtab đó đi sẽ
+   kẹt luôn việc quản lý danh mục, trong khi "🗓️ Kỳ Đăng Ký" (luồng
+   mới) vẫn cần chọn mặt hàng từ ĐÚNG danh mục này. Đã sửa: khối Danh
+   Mục giờ **DÙNG CHUNG**, hiện đầy đủ chức năng (xem/thêm/sửa/xoá) ở
+   CẢ 2 subtab "Kỳ Cấp Phát" VÀ "🗓️ Kỳ Đăng Ký" — tắt
+   `moduleAccess.uniformPeriods` xong, vẫn quản lý danh mục bình
+   thường ngay trong màn "Đăng Ký & Phân Bổ", không cần bật lại gì cả.
+
+Cùng đợt, bổ sung theo yêu cầu "cho phép thêm mặt hàng mới hoặc có
+file upload, tải file mẫu và xuất file như Văn Phòng Phẩm (VPP), cho
+phép ghi chú như vpp":
+
+- **Thêm mặt hàng mới ngay trong lúc tạo Kỳ Đăng Ký** — bấm "+ Thêm
+  Mặt Hàng" ở khối Danh Mục (nay hiện sẵn ngay phía trên form "🗓️ Kỳ
+  Đăng Ký"), điền xong là khung "Chọn Mặt Hàng" bên dưới tự cập nhật
+  NGAY, chọn được luôn cho kỳ đang tạo — không cần đóng/mở lại form.
+- **Ghi Chú (tuỳ chọn)** cho mỗi mặt hàng (VD "hàng mới về, ưu tiên
+  size L trở lên") — hiện ở cả Danh Mục lẫn khung "Chọn Mặt Hàng"
+  (icon 📝, di chuột vào xem đầy đủ).
+- **"⬇️ Tải Mẫu Excel" / "⬆️ Nhập Excel" / "⬇️ Xuất Excel"** cho Danh
+  Mục Đồng Phục (3 cột: Tên Mặt Hàng, Danh Sách Size — cách nhau dấu
+  phẩy, Ghi Chú) — tái dùng NGUYÊN engine "Tải Mẫu/Nhập/Xuất Excel
+  danh mục" đã có sẵn dùng chung cho 7 danh mục khác (Khối/Ban, Chức
+  Danh, Loại Xe, Phòng Họp, Ngành Hàng, Ngày Lễ, Mẫu Ca) — chỉ thêm 1
+  cột cấu hình, không viết route/thư viện đọc file mới. Nhập Excel
+  gộp theo Tên Mặt Hàng (trùng tên thì cập nhật size/ghi chú, giữ
+  nguyên Mã SKU đã sinh; tên mới thì thêm mới) — **lưu ý**: để trống
+  ô Ghi Chú khi Nhập Excel sẽ GIỮ NGUYÊN ghi chú cũ (không tự xoá),
+  muốn xoá hẳn ghi chú của 1 mặt hàng thì sửa tay (bấm "✏️ Sửa", xoá
+  trắng ô Ghi Chú, Lưu).
+
+**Thao tác deploy**: chỉ cần copy code + `pm2 restart`. Không đổi
+`schema.sql`, không có biến môi trường mới, không thêm phụ thuộc.
+
 ## Hợp Đồng Lao Động: chấm dứt tay (TERMINATED/EXPIRED) nay tự cascade Hồ Sơ Nhân Sự sang "Đã nghỉ" (12/2026, v32.48)
 
 LỖI THẬT đã vá (báo cáo người dùng, kèm ảnh chụp thật — hợp đồng

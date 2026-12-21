@@ -6384,7 +6384,11 @@ const OBJECT_CATALOG_EXCEL_CONFIG = {
     renderFn: 'renderUniformCatalogList',
     columns: [
       { header: 'Tên Mặt Hàng', key: 'name', type: 'text', required: true },
-      { header: 'Danh Sách Size', key: 'sizes', type: 'array', sep: ',', required: true }
+      { header: 'Danh Sách Size', key: 'sizes', type: 'array', sep: ',', required: true },
+      // Ghi Chú (12/2026, theo yêu cầu người dùng "cho phép ghi chú như vpp") — TUỲ CHỌN, không ảnh
+      // hưởng gì tới sizes/codesBySize, chỉ mang thông tin tham khảo thêm (VD "hàng mới về, ưu tiên
+      // size L trở lên") — hiện ở Danh Mục lẫn khung chọn mặt hàng lúc tạo Kỳ Đăng Ký.
+      { header: 'Ghi Chú', key: 'note', type: 'text' }
     ],
     beforeMerge: (existingItem, importedItem) => {
       const e = existingItem || {};
@@ -6393,7 +6397,8 @@ const OBJECT_CATALOG_EXCEL_CONFIG = {
         ...e,
         name: i.name != null && String(i.name).trim() ? String(i.name).trim() : e.name,
         sizes: i.sizes != null ? objectCatalogToList(i.sizes) : [...(e.sizes || [])],
-        codesBySize: { ...(e.codesBySize || {}) }
+        codesBySize: { ...(e.codesBySize || {}) },
+        note: i.note != null && String(i.note).trim() ? String(i.note).trim() : (e.note || '')
       };
       if (e.id != null) merged.id = e.id;
       return merged;
