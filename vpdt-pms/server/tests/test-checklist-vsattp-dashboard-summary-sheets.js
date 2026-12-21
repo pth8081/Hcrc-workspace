@@ -115,6 +115,22 @@ const templatesById = new Map([[1, TEMPLATE]]);
   const coverageTitleCell = Array.from({ length: 60 }, (_, i) => dashSheet.getCell(i + 1, 1).value).find(v => typeof v === 'string' && v.includes('ĐÃ LÀM'));
   check('Dashboard: vẫn còn khối "ĐÃ LÀM / CHƯA LÀM CHECKLIST" (không bị đợt sửa này xoá nhầm)', !!coverageTitleCell, coverageTitleCell);
 
+  // ===== 7) LỖI ĐÃ VÁ (review độc lập): mã đơn vị chứa dấu nháy đơn (') -> hyperlink PHẢI escape ' ->
+  // '' để đúng cú pháp tham chiếu sheet Excel (#'Tên''có nháy'!A1), không phải bê nguyên dấu nháy thô
+  // vào (sẽ ra cú pháp hỏng #'Tên'có nháy'!A1). safeSheetName() KHÔNG loại bỏ dấu nháy đơn (Excel cho
+  // phép dấu này trong tên sheet) nên trách nhiệm escape nằm ở nơi build hyperlink.
+  const quoteSub = sub(99, "Siêu thị A'B", '2026-11-05T08:00:00+07:00', [{ criteriaId: 1, deductedPoints: 5 }], 'Người D');
+  const quoteSubmissionsByStore = new Map([["Siêu thị A'B", [quoteSub]]]);
+  const quoteDashboardData = checklist.computeVsattpDashboardData([quoteSub], [TEMPLATE], { "Siêu thị A'B": 'ST' });
+  const quoteCoverage = checklist.computeChecklistCoverage(["Siêu thị A'B"], [quoteSub]);
+  const quoteWb = buildVsattpDashboardWorkbook(quoteDashboardData, quoteSubmissionsByStore, templatesById, quoteCoverage);
+  const quoteStSheet = quoteWb.getWorksheet('Siêu thị');
+  const quoteRow = quoteStSheet.getRow(8);
+  check('Mã đơn vị chứa dấu nháy đơn (\') -> hyperlink escape đúng \'\' (không để nguyên dấu nháy thô gây sai cú pháp)', quoteRow.getCell(2).value?.hyperlink === `#'Siêu thị A''B'!A1`, quoteRow.getCell(2).value);
+  // Sheet chi tiết thật của đơn vị này vẫn giữ nguyên TÊN GỐC (không bị escape — escape chỉ áp dụng cho
+  // chuỗi hyperlink, KHÔNG đổi tên sheet thật) — xác nhận sheet đó tồn tại đúng tên.
+  check('Sheet chi tiết của đơn vị có dấu nháy vẫn giữ nguyên tên thật (không bị escape nhầm vào tên sheet)', !!quoteWb.getWorksheet("Siêu thị A'B"), quoteWb.worksheets.map(w => w.name));
+
   console.log(`\n${pass} passed, ${fail} failed`);
   if (fail > 0) process.exitCode = 1;
 })();

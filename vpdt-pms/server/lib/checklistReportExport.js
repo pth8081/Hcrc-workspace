@@ -553,7 +553,12 @@ function addVsattpSummarySheet(wb, sheetName, groupLabel, storeCodes, submission
     const row = sheet.getRow(rowNum);
     row.getCell(1).value = idx + 1;
     const linkedSheetName = storeCodeToSheetName.get(r.storeCode);
-    row.getCell(2).value = linkedSheetName ? { text: guard(r.storeCode), hyperlink: `#'${linkedSheetName}'!A1` } : guard(r.storeCode);
+    // LỖI ĐÃ VÁ (review độc lập, 12/2026): tên sheet Excel ĐƯỢC PHÉP chứa dấu nháy đơn (') —
+    // safeSheetName() chỉ loại bỏ \ / ? * [ ] : — nhưng cú pháp tham chiếu sheet có dấu nháy
+    // (#'Tên'!A1) đòi hỏi escape ' thành '' bên trong, nếu không Excel đọc sai cú pháp/báo liên
+    // kết hỏng khi mã đơn vị thật có dấu nháy đơn (VD tên thương hiệu kiểu sở hữu cách).
+    const escapedSheetName = linkedSheetName ? linkedSheetName.replace(/'/g, "''") : '';
+    row.getCell(2).value = linkedSheetName ? { text: guard(r.storeCode), hyperlink: `#'${escapedSheetName}'!A1` } : guard(r.storeCode);
     row.getCell(3).value = guard(r.inspectorName || '');
     row.getCell(scoreColStart).value = r.lan1 ? r.lan1.scoring.totalScore : '';
     row.getCell(scoreColStart + 1).value = r.lan2 ? r.lan2.scoring.totalScore : '';
