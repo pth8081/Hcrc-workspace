@@ -721,6 +721,31 @@ function terminateProbationProfile(list, employeeCode, reason, actorUsername, ac
   return profile;
 }
 
+// LỖI THẬT đã vá (báo cáo người dùng 12/2026, "hợp đồng Đã chấm dứt nhưng hồ sơ vẫn Đang làm việc, Tái
+// Tuyển tra theo CCCD không tìm thấy"): khi HR chuyển TAY 1 hợp đồng ACTIVE sang TERMINATED/EXPIRED (POST
+// /laborContracts/:id/status, routes/records.js — KHÁC HẲN applyProcessCompletion() ở Offboarding hoàn
+// tất VÀ terminateProbationProfile() ở "Chấm Dứt Thử Việc" ngay trên, cả 2 đều CÓ cascade sang hồ sơ),
+// route đó trước đây CHỈ đổi laborContracts.status, không hề đụng employeeProfiles — hồ sơ kẹt vĩnh viễn
+// ở "Đang làm việc" dù hợp đồng đã đóng, và searchInactiveProfilesForRehire() (chỉ lọc status==='INACTIVE')
+// không bao giờ tìm thấy để Tái Tuyển. Hàm NÀY chỉ cascade ĐÚNG hồ sơ sang "Đã nghỉ" — KHÔNG throw nếu hồ
+// sơ không tồn tại/đã INACTIVE/còn DRAFT (hiệu ứng phụ tự động của việc đổi trạng thái hợp đồng, không
+// được làm hỏng/chặn thao tác CHÍNH mà route gọi hàm này đang thực hiện).
+function terminateProfileOnContractEnd(list, employeeCode, detail, actorUsername, actorName) {
+  const arr = list || [];
+  const profile = findProfile(arr, employeeCode);
+  if (!profile || !['ACTIVE', 'ON_LEAVE'].includes(profile.status)) return null;
+  profile.status = 'INACTIVE';
+  profile.workStatusAutoSetLeave = false;
+  profile.profileEditHistory = profile.profileEditHistory || [];
+  profile.profileEditHistory.push({
+    id: randomUUID(), type: 'CONTRACT_TERMINATED', changedFields: ['status'],
+    by: actorUsername || 'system', byName: actorName || actorUsername || 'system',
+    detail, createdAt: nowVN()
+  });
+  profile.updatedAt = nowVN(); profile.updatedBy = actorUsername || 'system';
+  return profile;
+}
+
 // HR/admin tạo tay 1 hồ sơ MỚI cho nhân viên đã có sẵn (đã đang làm việc thật, chỉ chưa có hồ sơ trong hệ
 // thống vì chưa từng qua quy trình Onboarding) — KHÁC ensureDraftProfile() (chỉ tạo DRAFT rỗng lúc bắt đầu
 // Onboarding cho nhân viên MỚI). Mặc định status ACTIVE luôn (không qua DRAFT) vì đây là hồ sơ hồi tố cho
@@ -2220,7 +2245,7 @@ module.exports = {
   generateEmployeeCode, generateDeptCode, searchInactiveProfilesForRehire, reactivateForRehire,
   findProfile, findProfileByUsername, findAutoLinkableAccount, autoLinkUnlinkedProfiles, defaultProfile, createDraftProfileForOnboarding, ensureDraftProfile, linkAccount, relinkAccount, renameEmployeeCode, createManualProfile, updateProfileFromImport, applyProcessCompletion,
   diffUserRenamesAndDeletions, cascadeUsernameChangesToProfiles, cascadeUsernameChangesToManagerUsername,
-  cancelOnboardingQueueProfile, terminateProbationProfile, isCancelledQueuePlaceholder,
+  cancelOnboardingQueueProfile, terminateProbationProfile, terminateProfileOnContractEnd, isCancelledQueuePlaceholder,
   assertNationalIdNotDuplicated,
   canViewFullProfile, hasAdminProfileAccess, canViewLimitedProfile, canManageProfiles, getProfileForViewer, resolveWiredReadOnlyFields, filterWiredFieldsForViewer,
   canCreateProfiles, canEditProfiles, canFullViewProfiles,

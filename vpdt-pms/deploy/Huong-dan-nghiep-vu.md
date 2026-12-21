@@ -14746,3 +14746,32 @@ copy code + `pm2 restart`. Không có biến môi trường mới, không cần
 `uniformRegister` (hoặc `uniformStoreManage` đã có sẵn) + bật checkbox
 module "Đồng Phục — Đăng Ký & Phân Bổ" (Mục 0) cho đúng tài khoản cần
 dùng tab mới.
+
+## Hợp Đồng Lao Động: chấm dứt tay (TERMINATED/EXPIRED) nay tự cascade Hồ Sơ Nhân Sự sang "Đã nghỉ" (12/2026, v32.48)
+
+LỖI THẬT đã vá (báo cáo người dùng, kèm ảnh chụp thật — hợp đồng
+BL252 đã "⛔ Đã chấm dứt" nhưng Hồ Sơ Nhân Sự vẫn "✅ Đang làm việc",
+khiến "🔍 Kiểm Tra Nhân Sự Cũ"/Tái Tuyển tra đúng CCCD + Ngày sinh
+KHÔNG TÌM THẤY GÌ): nút "🚪 Chấm Dứt Hợp Đồng" (Hợp Đồng Lao Động,
+`POST /laborContracts/:id/status`) trước đây CHỈ đổi trạng thái hợp
+đồng, không hề cascade sang Hồ Sơ Nhân Sự — khác hẳn 2 đường đã có sẵn
+từ trước CÓ cascade đúng (Offboarding hoàn tất; "✏️ Chấm Dứt Thử
+Việc"). Giờ: chuyển tay hợp đồng sang "Đã chấm dứt"/"Hết hạn" sẽ TỰ
+chuyển luôn Hồ Sơ Nhân Sự tương ứng sang "Đã nghỉ" (ghi lại lịch sử
+sửa hồ sơ, hiện alert xác nhận cho người dùng biết), để sau đó dùng
+được ngay "🔍 Kiểm Tra Nhân Sự Cũ" tra CCCD/Ngày sinh để Tái Tuyển.
+
+Không cascade nếu hồ sơ đã "Đã nghỉ" từ trước hoặc chưa hoàn tất
+Onboarding (DRAFT) — không đụng nhầm hồ sơ không liên quan.
+
+**Dữ liệu cũ đã kẹt TRƯỚC bản vá này** (như BL252): bản vá code chỉ
+sửa các lượt chuyển trạng thái MỚI từ nay — chạy thêm 1 lần
+`scripts/fix-profile-status-on-contract-terminated.js` (dry-run mặc
+định, `--confirm` để ghi thật) để quét vá nốt các hồ sơ đã kẹt sẵn từ
+trước (chỉ sửa hồ sơ KHÔNG còn hợp đồng nào khác đang hiệu lực, không
+đụng nhầm người thật sự vẫn đang làm việc).
+
+**Thao tác deploy**: copy code + `pm2 restart`, sau đó chạy script vá
+dữ liệu cũ nêu trên (xem hướng dẫn chạy ngay trong file script). Không
+có biến môi trường mới, không đổi `schema.sql`, không cần `npm install`
+lại.

@@ -176,6 +176,13 @@ async function main() {
     const profile = APP_DATA.employeeProfiles.find(p => p.employeeCode === employeeCode);
     assert.ok(profile, 'tiền đề: phải có hồ sơ DRAFT tự đặt chỗ');
     profile.status = 'ACTIVE';
+    // nationalId/bankAccountNo (LỖI BẢO MẬT đã vá, 12/2026 — xem assertion Object.keys ở 2 test Entry 1/2
+    // dưới): cố ý thêm field NHẠY CẢM để phát hiện được nếu response route terminate-probation lỡ trả
+    // NGUYÊN object profile thay vì đúng {employeeCode, status} tối thiểu — không có field nhạy cảm nào
+    // trong fixture trước đây khiến khoảng hở này không bị test nào bắt được (phát hiện qua review độc
+    // lập: cùng lỗi ở route /laborContracts/:id/status đã có test riêng, nhưng route này thì chưa).
+    profile.nationalId = '001099009999';
+    profile.bankAccountNo = '19099999999';
     return { processId, contractId: STORE.laborContracts[0].id, employeeCode };
   }
 
@@ -191,6 +198,9 @@ async function main() {
       assert.strictEqual(r.json.profile.status, 'INACTIVE');
       assert.strictEqual(STORE.hrProcesses.find(p => p.id === processId).status, 'CANCELLED', 'STORE thật phải phản ánh đúng');
       assert.strictEqual(APP_DATA.employeeProfiles.find(p => p.employeeCode === employeeCode).status, 'INACTIVE');
+      // LỖI BẢO MẬT đã vá (12/2026): route này chỉ gác assertContractManage() (quyền Hợp Đồng), KHÔNG
+      // phải quyền xem Hồ Sơ Nhân Sự — response.profile CHỈ được trả đúng {employeeCode, status}.
+      assert.deepStrictEqual(Object.keys(r.json.profile).sort(), ['employeeCode', 'status'], 'response.profile CHỈ được trả đúng {employeeCode, status} — không được lộ CCCD/ngân hàng/field nào khác của hồ sơ');
     });
 
     await test('[Entry 2: /hrProcesses/:id/terminate-probation] Alias từ màn Onboarding — tự tra đúng hợp đồng, cùng 3 hiệu ứng', async () => {
@@ -202,6 +212,7 @@ async function main() {
       assert.strictEqual(r.json.hrProcess.status, 'CANCELLED');
       assert.strictEqual(r.json.profile.status, 'INACTIVE');
       assert.strictEqual(APP_DATA.employeeProfiles.find(p => p.employeeCode === employeeCode).status, 'INACTIVE');
+      assert.deepStrictEqual(Object.keys(r.json.profile).sort(), ['employeeCode', 'status'], 'response.profile CHỈ được trả đúng {employeeCode, status} — không được lộ CCCD/ngân hàng/field nào khác của hồ sơ');
     });
 
     await test('Onboarding ĐÃ Hoàn Tất/Đã Huỷ từ trước -> vẫn đóng hợp đồng + chuyển hồ sơ, KHÔNG đụng lại quy trình (idempotent, không hồi tố)', async () => {

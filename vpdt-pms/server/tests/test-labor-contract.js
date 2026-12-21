@@ -141,6 +141,42 @@ async function partA() {
     assert.strictEqual(laborContract.canManageContracts({ perms: { hrContractManage: true } }), true);
     assert.strictEqual(laborContract.canManageContracts({ perms: { admin: true } }), false);
   });
+
+  // terminateProfileOnContractEnd() — LỖI THẬT đã vá (báo cáo người dùng 12/2026, xem chú thích đầy đủ tại
+  // hàm này, lib/employeeProfile.js): HR chuyển tay 1 hợp đồng sang TERMINATED/EXPIRED phải cascade hồ sơ
+  // sang "Đã nghỉ" ngay, cùng tinh thần terminateProbationProfile()/applyProcessCompletion() đã có.
+  const employeeProfile = require('../lib/employeeProfile');
+  await test('terminateProfileOnContractEnd(): ACTIVE -> INACTIVE, ghi đủ lịch sử + không throw', () => {
+    const profile = { employeeCode: 'NV9001', status: 'ACTIVE', profileEditHistory: [] };
+    const updated = employeeProfile.terminateProfileOnContractEnd([profile], 'NV9001', 'Hợp đồng [HDLD-1] Đã chấm dứt', 'hr1', 'HR One');
+    assert(updated, 'Phải trả về hồ sơ vừa sửa (không null)');
+    assert.strictEqual(updated.status, 'INACTIVE');
+    assert.strictEqual(updated.workStatusAutoSetLeave, false);
+    assert.strictEqual(updated.profileEditHistory.length, 1);
+    assert.strictEqual(updated.profileEditHistory[0].type, 'CONTRACT_TERMINATED');
+    assert.strictEqual(updated.profileEditHistory[0].by, 'hr1');
+  });
+  await test('terminateProfileOnContractEnd(): ON_LEAVE -> INACTIVE (cùng ACTIVE, áp dụng cho "Nghỉ dài hạn")', () => {
+    const profile = { employeeCode: 'NV9002', status: 'ON_LEAVE' };
+    const updated = employeeProfile.terminateProfileOnContractEnd([profile], 'NV9002', 'test', 'hr1', 'HR One');
+    assert.strictEqual(updated.status, 'INACTIVE');
+  });
+  await test('terminateProfileOnContractEnd(): hồ sơ đã INACTIVE từ trước -> không đụng gì, trả về null (idempotent)', () => {
+    const profile = { employeeCode: 'NV9003', status: 'INACTIVE', updatedAt: 'GIỮ-NGUYÊN' };
+    const updated = employeeProfile.terminateProfileOnContractEnd([profile], 'NV9003', 'test', 'hr1', 'HR One');
+    assert.strictEqual(updated, null, 'Không được sửa hồ sơ đã INACTIVE từ trước');
+    assert.strictEqual(profile.updatedAt, 'GIỮ-NGUYÊN');
+  });
+  await test('terminateProfileOnContractEnd(): hồ sơ DRAFT (chưa hoàn tất Onboarding) -> KHÔNG đụng (không hợp lý khi "chấm dứt" hồ sơ chưa bắt đầu)', () => {
+    const profile = { employeeCode: 'NV9004', status: 'DRAFT' };
+    const updated = employeeProfile.terminateProfileOnContractEnd([profile], 'NV9004', 'test', 'hr1', 'HR One');
+    assert.strictEqual(updated, null);
+    assert.strictEqual(profile.status, 'DRAFT');
+  });
+  await test('terminateProfileOnContractEnd(): không tìm thấy hồ sơ theo employeeCode -> trả về null, KHÔNG throw', () => {
+    const updated = employeeProfile.terminateProfileOnContractEnd([], 'NV_KHONG_TON_TAI', 'test', 'hr1', 'HR One');
+    assert.strictEqual(updated, null);
+  });
 }
 
 // ===================== Phần B: HTTP thật qua routes/create.js + routes/records.js =====================
@@ -219,11 +255,19 @@ async function partB() {
   // NV4001 có sẵn hồ sơ (happy path chọn từ Hồ Sơ Nhân Sự đúng đường thật — xem
   // lib/createValidation.js::laborContracts.extraValidate); NV4002/NV4003 KHÔNG có hồ sơ, dùng riêng cho
   // 2 test employeeCode-phải-tồn-tại-trong-Hồ-Sơ (thêm useExternalCode: true khi bypass) ở dưới.
-  const EMPLOYEE_PROFILES = [{ employeeCode: 'NV4001', status: 'ACTIVE', username: null, processId: null }];
+  // nationalId/bankAccountNo (MỚI, LỖI BẢO MẬT đã vá, 12/2026 — xem assertion riêng ở test cascade dưới):
+  // cố ý thêm field NHẠY CẢM vào fixture để phát hiện được nếu route nào đó lỡ trả NGUYÊN object profile
+  // thay vì đúng {employeeCode, status} tối thiểu — fixture tối giản trước đây (không có field nhạy cảm
+  // nào) khiến lỗi lộ dữ liệu này không thể bị phát hiện qua test, dù response vẫn "trông đúng".
+  const EMPLOYEE_PROFILES = [{ employeeCode: 'NV4001', status: 'ACTIVE', username: null, processId: null, nationalId: '001099001234', bankAccountNo: '19012345678' }];
   stubModule('lib/appData', {
     getAppDataValue: async (key) => (key === 'users' ? USERS : (key === 'employeeProfiles' ? EMPLOYEE_PROFILES : null)),
     getAllAppData: async () => ({ users: USERS, employeeProfiles: EMPLOYEE_PROFILES, depts: ['Nhân Sự', 'Kinh Doanh'], stores: [] }),
-    withLockedAppDataValue: async (key, fn) => fn(key === 'users' ? USERS : [])
+    // LỖI STUB đã vá (12/2026, cần cho test cascade mới "chấm dứt hợp đồng tay -> hồ sơ tự Đã nghỉ"):
+    // trước đây mọi key KHÁC 'users' đều nhận mảng RỖNG [] (không phải EMPLOYEE_PROFILES thật) — route
+    // thật gọi withLockedAppDataValue('employeeProfiles', ...) sẽ luôn thao tác trên mảng rỗng, không
+    // bao giờ thấy/sửa được hồ sơ thật, khiến test không thể phát hiện cascade có hoạt động đúng không.
+    withLockedAppDataValue: async (key, fn) => fn(key === 'users' ? USERS : (key === 'employeeProfiles' ? EMPLOYEE_PROFILES : []))
   });
 
   const createRoutes = require('../routes/create');
@@ -326,10 +370,32 @@ async function partB() {
       assert.strictEqual(r.status, 403);
     });
 
-    await test('POST /api/records/laborContracts/:id/status — HR đóng hợp đồng (TERMINATED)', async () => {
+    // LỖI THẬT đã vá (báo cáo người dùng 12/2026, kèm ảnh chụp thật — hợp đồng BL252 "Đã chấm dứt" nhưng
+    // Hồ Sơ Nhân Sự vẫn "Đang làm việc", Tái Tuyển tra CCCD không tìm thấy): route này trước đây CHỈ đổi
+    // laborContracts.status, không cascade sang employeeProfiles — xác nhận ĐÚNG hành vi đã vá dưới đây.
+    await test('POST /api/records/laborContracts/:id/status — HR đóng hợp đồng (TERMINATED) -> cascade hồ sơ sang INACTIVE', async () => {
+      assert.strictEqual(EMPLOYEE_PROFILES[0].status, 'ACTIVE', 'Tiền đề: hồ sơ NV4001 phải còn ACTIVE trước khi chấm dứt hợp đồng');
       const r = await call('hr1', 'POST', `/api/records/laborContracts/${created.id}/status`, { status: 'TERMINATED', terminationReason: 'Nghỉ việc tự nguyện' });
       assert.strictEqual(r.status, 200, JSON.stringify(r.json));
       assert.strictEqual(r.json.item.status, 'TERMINATED');
+      assert(r.json.profile, 'Response phải trả kèm `profile` (hồ sơ vừa cascade) để client biết đã xảy ra');
+      assert.strictEqual(r.json.profile.employeeCode, 'NV4001');
+      assert.strictEqual(r.json.profile.status, 'INACTIVE', 'LỖI ĐÃ VÁ: hồ sơ phải tự chuyển "Đã nghỉ" ngay khi hợp đồng chuyển tay sang "Đã chấm dứt"');
+      assert.strictEqual(EMPLOYEE_PROFILES[0].status, 'INACTIVE', 'Phải ghi THẬT vào employeeProfiles, không chỉ trả về response suông');
+      assert(Array.isArray(EMPLOYEE_PROFILES[0].profileEditHistory) && EMPLOYEE_PROFILES[0].profileEditHistory.some(h => h.type === 'CONTRACT_TERMINATED'), 'Phải ghi lại lịch sử sửa hồ sơ (profileEditHistory)');
+      // LỖI BẢO MẬT đã vá (phát hiện qua review độc lập 12/2026): route này chỉ gác assertContractManage()
+      // (quyền Hợp Đồng), KHÔNG phải quyền xem Hồ Sơ Nhân Sự — trước đây trả NGUYÊN object profile (đủ
+      // CCCD/số tài khoản ngân hàng...) cho bất kỳ ai có hrContractManage. Giờ response.profile CHỈ được
+      // có đúng 2 key {employeeCode, status}, không được kèm bất kỳ field nhạy cảm nào khác.
+      assert.deepStrictEqual(Object.keys(r.json.profile).sort(), ['employeeCode', 'status'], 'response.profile CHỈ được trả đúng {employeeCode, status} — không được lộ thêm field nào khác của hồ sơ');
+      assert.strictEqual(r.json.profile.nationalId, undefined, 'LỖI BẢO MẬT: response KHÔNG được lộ CCCD (nationalId)');
+      assert.strictEqual(r.json.profile.bankAccountNo, undefined, 'LỖI BẢO MẬT: response KHÔNG được lộ số tài khoản ngân hàng');
+    });
+
+    await test('POST /api/records/laborContracts/:id/status — gọi lại lần 2 (đã TERMINATED) bị chặn 409, KHÔNG lỗi vì cascade trước đó', async () => {
+      const r = await call('hr1', 'POST', `/api/records/laborContracts/${created.id}/status`, { status: 'TERMINATED', terminationReason: 'Thử gọi lại' });
+      assert.strictEqual(r.status, 409, JSON.stringify(r.json));
+      assert.strictEqual(EMPLOYEE_PROFILES[0].status, 'INACTIVE', 'Hồ sơ vẫn giữ nguyên INACTIVE, không bị cascade/ghi đè lần 2');
     });
 
     // LỖI ĐÃ VÁ (đợt rà soát chuyên sâu 10/2026, mức Cao): trước đây route này gác bằng cờ admin chung

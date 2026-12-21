@@ -662,6 +662,14 @@ function closeHrContractManual(id) {
         const result = await callRecordAction('laborContracts', id, 'status', { status: 'TERMINATED', terminationReason: reason });
         hrcApplyUpdate(result.item);
         openHrContractDetailModal(id);
+        // LỖI THẬT đã vá (12/2026, "hợp đồng Đã chấm dứt nhưng hồ sơ vẫn Đang làm việc"): route server giờ
+        // tự cascade Hồ Sơ Nhân Sự sang "Đã nghỉ" cùng lúc (xem chú thích routes/records.js
+        // POST /laborContracts/:id/status) — báo rõ cho người dùng biết cả 2 việc đã xảy ra, cùng khuôn
+        // alert() ở terminateProbationContract() ngay dưới. result.profile vắng mặt (null) nếu hồ sơ đã
+        // "Đã nghỉ" từ trước hoặc không tìm thấy — không báo gì thêm trong trường hợp đó.
+        if (result.profile) {
+          alert(`✅ Đã chấm dứt hợp đồng. Hồ sơ Nhân Sự "${result.profile.employeeCode}" đã tự chuyển sang "Đã nghỉ" (có thể Tái Tuyển sau này qua "🔍 Kiểm Tra Nhân Sự Cũ").`);
+        }
       } catch (err) {
         alert('⛔ ' + err.message);
       }
