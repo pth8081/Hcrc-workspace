@@ -139,11 +139,15 @@ const OBJECT_CATALOG_IMPORT_CONFIG = {
     columns: [
       { header: 'Tên Mặt Hàng', key: 'name', type: 'text', required: true, maxLength: 100, width: 30 },
       { header: 'Danh Sách Size', key: 'sizes', type: 'array', sep: ',', required: true, width: 40,
-        note: 'Các size cách nhau bằng dấu phẩy ",", VD "S, M, L, XL". Mã SKU theo size KHÔNG chỉnh qua Excel.' }
+        note: 'Các size cách nhau bằng dấu phẩy ",", VD "S, M, L, XL". Mã SKU theo size KHÔNG chỉnh qua Excel.' },
+      // Ghi Chú (12/2026) — TUỲ CHỌN, mirror cột "Ghi Chú" của VPP (lib/vppCatalog.js) — xem chú thích
+      // đầy đủ ở OBJECT_CATALOG_EXCEL_CONFIG.uniformCatalog (core.js).
+      { header: 'Ghi Chú', key: 'note', type: 'text', maxLength: 200, width: 40,
+        note: 'Tuỳ chọn — để trống thì giữ nguyên ghi chú cũ (nếu có) của mặt hàng đó.' }
     ],
     sampleRows: [
-      { name: 'Áo Đồng Phục Nam', sizes: ['S', 'M', 'L', 'XL'] },
-      { name: 'Quần Đồng Phục Nữ', sizes: ['S', 'M', 'L'] }
+      { name: 'Áo Đồng Phục Nam', sizes: ['S', 'M', 'L', 'XL'], note: '' },
+      { name: 'Quần Đồng Phục Nữ', sizes: ['S', 'M', 'L'], note: '' }
     ]
   },
   // {date:'YYYY-MM-DD', name} (module-conghop.js submitHacHoliday() đã chặn trùng ngày) — matchKey 'date'.

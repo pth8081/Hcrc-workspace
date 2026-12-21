@@ -8,35 +8,47 @@
       <button type="button" data-op="setUniformSubTab" data-arg0="DASHBOARD" id="btnUniformSubDashboard" class="px-3 py-1.5 rounded text-xs font-bold bg-gray-200 text-gray-700">📈 Tổng Quan</button>
     </div>
 
+    <!-- "Danh Mục Đồng Phục" (12/2026): DÙNG CHUNG giữa "Kỳ Cấp Phát" (cũ) VÀ "Đăng Ký & Phân Bổ" (mới)
+         — trước đây nằm RIÊNG trong uniformSubPeriods, nhưng Kỳ Đăng Ký (REGISTRATION) cũng cần chọn/thêm
+         mặt hàng từ đúng danh mục này lúc tạo kỳ (theo phản hồi người dùng "tạo kỳ đăng ký rồi đâu cần
+         kỳ cấp phát nữa" — Hành Chính có thể TẮT HẲN module "Đồng Phục — Kỳ Cấp Phát" ở Phân Quyền mà
+         KHÔNG mất khả năng quản lý Danh Mục, vì khối này giờ hiện ở CẢ 2 nơi, gác theo subTab ở
+         setUniformSubTab()/module-dongphuc.js, KHÔNG gác theo canSeePeriods). ID giữ NGUYÊN (uniformCatalogListWrap/
+         objectCatalogExcelTools_uniformCatalog...) — mọi hàm JS liên quan không đổi gì. -->
+    <div id="uniformCatalogSharedWrap" class="hidden bg-slate-50 p-4 rounded border border-slate-200 space-y-3">
+      <div class="flex items-center justify-between gap-2 flex-wrap">
+        <h3 class="font-bold text-gray-800 text-base flex items-center gap-2">📋 Danh Mục Đồng Phục</h3>
+        <span class="text-xs text-gray-500">Quản Trị Viên / Hành Chính thêm/sửa/xoá được — dùng để chọn khi phân bổ/đăng ký bên dưới. Mỗi mặt hàng+size có 1 Mã SKU riêng, tự sinh lần đầu Giám Đốc Siêu Thị xác nhận nhận.</span>
+        <!-- Thu gọn form (pattern chuẩn mhVendorFormWrap) — nút này gác quyền canEdit (THAY form tự
+             ẩn/hiện theo quyền như trước), xem renderUniformCatalogList()/module-dongphuc.js. -->
+        <button type="button" data-op="openUniformCatalogForm" id="btnUniformCatalogNew" class="hidden bg-slate-600 text-white px-4 py-1.5 rounded text-xs font-bold hover:bg-slate-700">+ Thêm Mặt Hàng</button>
+      </div>
+      <div id="uniformCatalogAdminForm" class="hidden grid grid-cols-1 md:grid-cols-4 gap-2 items-end">
+        <div>
+          <label class="block font-semibold text-gray-600 mb-1 text-xs">Tên Đồng Phục</label>
+          <input id="uniformCatalogName" placeholder="VD: Áo đồng phục nam" class="w-full border p-1.5 rounded text-xs">
+        </div>
+        <div>
+          <label class="block font-semibold text-gray-600 mb-1 text-xs">Các Size (cách nhau bằng dấu phẩy)</label>
+          <input id="uniformCatalogSizes" placeholder="VD: S, M, L, XL" class="w-full border p-1.5 rounded text-xs">
+        </div>
+        <div>
+          <label class="block font-semibold text-gray-600 mb-1 text-xs">Ghi Chú (tuỳ chọn)</label>
+          <input id="uniformCatalogNote" placeholder="VD: hàng mới về, ưu tiên size L trở lên" class="w-full border p-1.5 rounded text-xs">
+        </div>
+        <div>
+          <button type="button" id="uniformCatalogSubmitBtn" data-op="saveUniformCatalogItem" class="bg-gray-600 text-white px-4 py-1.5 rounded text-xs font-bold hover:bg-gray-700">+ Thêm</button>
+          <button type="button" id="uniformCatalogCancelEditBtn" data-op="cancelEditUniformCatalogItem" class="hidden ml-2 text-gray-600 text-xs font-bold hover:underline">✕ Huỷ Sửa</button>
+          <button type="button" data-op="closeUniformCatalogForm" class="ml-2 text-gray-600 text-xs font-bold hover:underline">✕ Thu Gọn</button>
+        </div>
+      </div>
+      <div id="uniformCatalogListWrap" class="space-y-1.5"></div>
+      <div id="objectCatalogExcelTools_uniformCatalog" class="hidden"></div>
+    </div>
+
     <!-- Sub-tab: Kỳ Cấp Phát (Hành Chính - uniformManage) -->
     <div id="uniformSubPeriods" class="hidden space-y-4">
       <div id="uniformPeriodDashboardCards"></div>
-      <div class="bg-slate-50 p-4 rounded border border-slate-200 space-y-3">
-        <div class="flex items-center justify-between gap-2 flex-wrap">
-          <h3 class="font-bold text-gray-800 text-base flex items-center gap-2">📋 Danh Mục Đồng Phục</h3>
-          <span class="text-xs text-gray-500">Quản Trị Viên / Hành Chính thêm/sửa/xoá được — dùng để chọn khi phân bổ bên dưới. Mỗi mặt hàng+size có 1 Mã SKU riêng, tự sinh lần đầu Giám Đốc Siêu Thị xác nhận nhận.</span>
-          <!-- Thu gọn form (pattern chuẩn mhVendorFormWrap) — nút này gác quyền canEdit (THAY form tự
-               ẩn/hiện theo quyền như trước), xem renderUniformCatalogList()/module-dongphuc.js. -->
-          <button type="button" data-op="openUniformCatalogForm" id="btnUniformCatalogNew" class="hidden bg-slate-600 text-white px-4 py-1.5 rounded text-xs font-bold hover:bg-slate-700">+ Thêm Mặt Hàng</button>
-        </div>
-        <div id="uniformCatalogAdminForm" class="hidden grid grid-cols-1 md:grid-cols-3 gap-2 items-end">
-          <div>
-            <label class="block font-semibold text-gray-600 mb-1 text-xs">Tên Đồng Phục</label>
-            <input id="uniformCatalogName" placeholder="VD: Áo đồng phục nam" class="w-full border p-1.5 rounded text-xs">
-          </div>
-          <div>
-            <label class="block font-semibold text-gray-600 mb-1 text-xs">Các Size (cách nhau bằng dấu phẩy)</label>
-            <input id="uniformCatalogSizes" placeholder="VD: S, M, L, XL" class="w-full border p-1.5 rounded text-xs">
-          </div>
-          <div>
-            <button type="button" id="uniformCatalogSubmitBtn" data-op="saveUniformCatalogItem" class="bg-gray-600 text-white px-4 py-1.5 rounded text-xs font-bold hover:bg-gray-700">+ Thêm</button>
-            <button type="button" id="uniformCatalogCancelEditBtn" data-op="cancelEditUniformCatalogItem" class="hidden ml-2 text-gray-600 text-xs font-bold hover:underline">✕ Huỷ Sửa</button>
-            <button type="button" data-op="closeUniformCatalogForm" class="ml-2 text-gray-600 text-xs font-bold hover:underline">✕ Thu Gọn</button>
-          </div>
-        </div>
-        <div id="uniformCatalogListWrap" class="space-y-1.5"></div>
-        <div id="objectCatalogExcelTools_uniformCatalog" class="hidden"></div>
-      </div>
 
       <div class="flex items-center justify-between gap-2 flex-wrap">
         <h3 class="font-bold text-gray-800 text-sm flex items-center gap-2">📦 Kỳ Cấp Phát</h3>

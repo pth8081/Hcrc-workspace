@@ -47,7 +47,7 @@ async function headersOf(wb) {
 const EXPECTED_HEADERS = {
   carVehicleTypes: ['Tên Loại Xe', 'Là Xe Taxi', 'Biển Số Cố Định'],
   meetingRoomCatalog: ['Tên Phòng Họp Đầy Đủ', 'Tên Gọn'],
-  uniformCatalog: ['Tên Mặt Hàng', 'Danh Sách Size'],
+  uniformCatalog: ['Tên Mặt Hàng', 'Danh Sách Size', 'Ghi Chú'],
   publicHolidays: ['Ngày (dd/mm/yyyy)', 'Tên Ngày Lễ'],
   shiftTemplates: ['Mã Ca', 'Tên Ca', 'Giờ Bắt Đầu', 'Giờ Kết Thúc', 'Phút Nghỉ', 'Ca Đêm', 'Giờ Công Chuẩn', 'Đang Dùng']
 };
@@ -113,9 +113,9 @@ async function runServerTests(run) {
   });
 
   await run.run('[Server] uniformCatalog: "Danh Sách Size" tách theo dấu phẩy thành mảng (bỏ trùng/trống), thiếu size báo lỗi', async () => {
-    const buf = await buildXlsx([EXPECTED_HEADERS.uniformCatalog, ['Áo nam', 'S, M ,L,,M'], ['Quần nữ', '']]);
+    const buf = await buildXlsx([EXPECTED_HEADERS.uniformCatalog, ['Áo nam', 'S, M ,L,,M', 'Hàng mới về'], ['Quần nữ', '']]);
     const { items, errors } = await parseObjectCatalogFile('uniformCatalog', buf, '.xlsx');
-    assert.deepStrictEqual(items, [{ name: 'Áo nam', sizes: ['S', 'M', 'L'] }]);
+    assert.deepStrictEqual(items, [{ name: 'Áo nam', sizes: ['S', 'M', 'L'], note: 'Hàng mới về' }]);
     assert.strictEqual(errors.length, 1);
     assert.strictEqual(errors[0].column, 'Danh Sách Size');
     assert.ok(!('codesBySize' in items[0]), 'Server KHÔNG được sinh codesBySize (client giữ nguyên bản cũ qua beforeMerge)');

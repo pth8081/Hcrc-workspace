@@ -14747,6 +14747,57 @@ copy code + `pm2 restart`. Không có biến môi trường mới, không cần
 module "Đồng Phục — Đăng Ký & Phân Bổ" (Mục 0) cho đúng tài khoản cần
 dùng tab mới.
 
+## Đồng Phục: "📋 Danh Mục Đồng Phục" dùng chung giữa 2 luồng + cho phép Ghi Chú + Nhập/Xuất Excel (12/2026)
+
+Người dùng dùng thử xong phản hồi 2 việc:
+
+1. **"Tạo kỳ đăng ký rồi đâu cần kỳ cấp phát nữa"** — đã tạo được
+   "🗓️ Kỳ Đăng Ký" (luồng MỚI, mục trên) nhưng màn vẫn còn "📦 Kỳ Cấp
+   Phát" (luồng CŨ, thủ công, có từ trước dự án này) khiến rối, tưởng
+   phải làm cả 2 bước. **Hướng xử lý**: 2 luồng vẫn giữ nguyên SONG
+   SONG (không xoá luồng cũ — có thể vẫn cần cho trường hợp cấp phát
+   ngoài chu kỳ đăng ký, VD đồng phục cho nhân viên mới tuyển giữa
+   kỳ), nhưng giờ **bạn có thể ẩn hẳn luồng cũ đi** nếu không còn
+   dùng: vào **Nhân Sự → Phân Quyền → Ma Trận/Mục 0**, tắt checkbox
+   **"Đồng Phục — Kỳ Cấp Phát"** (`moduleAccess.uniformPeriods`) —
+   nút subtab "📦 Kỳ Cấp Phát" sẽ biến mất khỏi mọi tài khoản, KHÔNG
+   mất dữ liệu các kỳ cũ đã tạo (chỉ ẩn lối vào tạo kỳ MỚI).
+2. Trước khi làm được bước (1) một cách an toàn, cần giải quyết 1
+   vướng mắc: **"📋 Danh Mục Đồng Phục"** (nơi thêm/sửa mặt hàng+size)
+   trước đây CHỈ nằm trong subtab "Kỳ Cấp Phát" — tắt subtab đó đi sẽ
+   kẹt luôn việc quản lý danh mục, trong khi "🗓️ Kỳ Đăng Ký" (luồng
+   mới) vẫn cần chọn mặt hàng từ ĐÚNG danh mục này. Đã sửa: khối Danh
+   Mục giờ **DÙNG CHUNG**, hiện đầy đủ chức năng (xem/thêm/sửa/xoá) ở
+   CẢ 2 subtab "Kỳ Cấp Phát" VÀ "🗓️ Kỳ Đăng Ký" — tắt
+   `moduleAccess.uniformPeriods` xong, vẫn quản lý danh mục bình
+   thường ngay trong màn "Đăng Ký & Phân Bổ", không cần bật lại gì cả.
+
+Cùng đợt, bổ sung theo yêu cầu "cho phép thêm mặt hàng mới hoặc có
+file upload, tải file mẫu và xuất file như Văn Phòng Phẩm (VPP), cho
+phép ghi chú như vpp":
+
+- **Thêm mặt hàng mới ngay trong lúc tạo Kỳ Đăng Ký** — bấm "+ Thêm
+  Mặt Hàng" ở khối Danh Mục (nay hiện sẵn ngay phía trên form "🗓️ Kỳ
+  Đăng Ký"), điền xong là khung "Chọn Mặt Hàng" bên dưới tự cập nhật
+  NGAY, chọn được luôn cho kỳ đang tạo — không cần đóng/mở lại form.
+- **Ghi Chú (tuỳ chọn)** cho mỗi mặt hàng (VD "hàng mới về, ưu tiên
+  size L trở lên") — hiện ở cả Danh Mục lẫn khung "Chọn Mặt Hàng"
+  (icon 📝, di chuột vào xem đầy đủ).
+- **"⬇️ Tải Mẫu Excel" / "⬆️ Nhập Excel" / "⬇️ Xuất Excel"** cho Danh
+  Mục Đồng Phục (3 cột: Tên Mặt Hàng, Danh Sách Size — cách nhau dấu
+  phẩy, Ghi Chú) — tái dùng NGUYÊN engine "Tải Mẫu/Nhập/Xuất Excel
+  danh mục" đã có sẵn dùng chung cho 7 danh mục khác (Khối/Ban, Chức
+  Danh, Loại Xe, Phòng Họp, Ngành Hàng, Ngày Lễ, Mẫu Ca) — chỉ thêm 1
+  cột cấu hình, không viết route/thư viện đọc file mới. Nhập Excel
+  gộp theo Tên Mặt Hàng (trùng tên thì cập nhật size/ghi chú, giữ
+  nguyên Mã SKU đã sinh; tên mới thì thêm mới) — **lưu ý**: để trống
+  ô Ghi Chú khi Nhập Excel sẽ GIỮ NGUYÊN ghi chú cũ (không tự xoá),
+  muốn xoá hẳn ghi chú của 1 mặt hàng thì sửa tay (bấm "✏️ Sửa", xoá
+  trắng ô Ghi Chú, Lưu).
+
+**Thao tác deploy**: chỉ cần copy code + `pm2 restart`. Không đổi
+`schema.sql`, không có biến môi trường mới, không thêm phụ thuộc.
+
 ## Hợp Đồng Lao Động: chấm dứt tay (TERMINATED/EXPIRED) nay tự cascade Hồ Sơ Nhân Sự sang "Đã nghỉ" (12/2026, v32.48)
 
 LỖI THẬT đã vá (báo cáo người dùng, kèm ảnh chụp thật — hợp đồng
@@ -14882,3 +14933,52 @@ nên lần bấm "Xuất Excel" thật trên app vẫn ra kết quả cũ. Đã 
 **Thao tác deploy**: chỉ cần copy code + `pm2 restart`. Không đổi
 `schema.sql`, không có biến môi trường mới, không cần `npm install`
 lại (không thêm phụ thuộc mới).
+
+## Xuất Excel VSATTP: Dashboard đổi sang biểu đồ ẢNH THẬT (thay cho Thanh Dữ Liệu) (12/2026, v32.52)
+
+Người dùng xem bản Thanh Dữ Liệu (mục ngay trên, v32.51) xong phản
+hồi: **"Chắc dashboard tôi vẫn cần biểu đồ giống ảnh gửi cho rõ
+ràng"** — Thanh Dữ Liệu (ô tô màu trong Excel) không đủ rõ ràng như
+ảnh biểu đồ cột thật người dùng gửi ban đầu. Vì ExcelJS không hỗ trợ
+tạo biểu đồ Excel thật (`addChart`, đã xác nhận ở mục trên), đã đổi
+sang: tự vẽ biểu đồ cột ngang bằng SVG (`lib/excelBarChartImage.js`,
+tự ngắt dòng nhãn tiếng Việt dài), dùng thư viện **`sharp`** (phụ
+thuộc npm MỚI) để chuyển SVG thành ảnh PNG thật, rồi nhúng ảnh đó
+thẳng vào sheet Dashboard (`worksheet.addImage`) — nhìn giống hệt
+biểu đồ cột ngang trong ảnh mẫu người dùng gửi, không còn là ô tô màu
+nữa.
+
+**Vẫn giữ được khả năng tìm-kiếm/đọc bằng Excel**: dù giá trị số giờ
+nằm trong ảnh (không đọc được bằng Ctrl+F/Excel), tiêu đề mỗi bảng
+("Top 5 Siêu Thị điểm TB cao nhất"...) và đơn vị tính ("Đơn vị: Số
+Lần Vi Phạm"/"Đơn vị: Điểm TB"/"Đơn vị: Tỷ Lệ (%)") vẫn được ghi vào
+1 ô Excel THẬT ngay phía trên ảnh — không chỉ vẽ trong ảnh — để vẫn
+tìm-kiếm/đọc được, không mất khả năng tiếp cận (accessibility) so với
+bản bảng số cũ.
+
+8 bảng áp dụng: Top 5 Siêu Thị/Cửa Hàng điểm TB cao/thấp nhất (4
+bảng), Top 5 Siêu Thị/Cửa Hàng nhiều vi phạm nhất (2 bảng), Tỷ lệ
+Siêu Thị/Cửa Hàng vi phạm theo từng tiêu chí (2 bảng, không giới hạn
+5 dòng — liệt kê mọi tiêu chí có vi phạm). 2 sheet tổng hợp "Siêu
+thị"/"Cửa hàng" và bảng "Đã Làm/Chưa Làm Checklist" ở cuối Dashboard
+không đổi gì (vẫn là bảng số thật như trước).
+
+**Thao tác deploy — KHÁC với các lần merge VSATTP trước, cần làm
+THÊM 1 bước**: ngoài copy code + `pm2 restart`, lần này **bắt buộc
+chạy `npm install` lại** trong thư mục `server/` trước khi restart
+(thêm phụ thuộc mới `sharp` — thư viện xử lý ảnh, cài có sẵn bản dựng
+sẵn cho Linux, không cần công cụ build thêm). Không đổi `schema.sql`,
+không có biến môi trường mới.
+
+**⚠️ Lưu ý quan trọng (review độc lập phát hiện)**: `sharp` là phụ
+thuộc NATIVE đầu tiên của server này (các gói khác như exceljs/mssql
+đều thuần JS) — nếu binary của nó không nạp được trên đúng máy chủ
+thật (hiếm khi xảy ra với Linux x64 phổ biến, nhưng có thể xảy ra nếu
+copy `node_modules` từ máy khác thay vì tự `npm install` ngay trên
+máy đó, hoặc máy chủ dùng kiến trúc/hệ thống khác thường như Alpine
+musl), **CẢ SERVER sẽ không khởi động được** (không chỉ riêng tính
+năng Xuất Excel VSATTP bị lỗi) — vì module này được nạp ngay lúc khởi
+động, không phải lúc bấm nút. **Sau khi `npm install` xong trên máy
+chủ thật, nên chạy thử `node -e "require('sharp')"` xác nhận không
+lỗi TRƯỚC KHI `pm2 restart`**, để chắc chắn không làm sập toàn bộ hệ
+thống.

@@ -76,6 +76,10 @@ function setUniformSubTab(subTab) {
   document.getElementById('uniformSubRegistration').classList.toggle('hidden', subTab !== 'REGISTRATION');
   document.getElementById('uniformSubStock').classList.toggle('hidden', subTab !== 'STOCK');
   document.getElementById('uniformSubDashboard').classList.toggle('hidden', subTab !== 'DASHBOARD');
+  // "Danh Mục Đồng Phục" (12/2026) — DÙNG CHUNG giữa PERIODS và REGISTRATION (xem chú thích đầy đủ ở
+  // uniformCatalogSharedWrap, uniformSection.html) — cùng điều kiện hiện y hệt trước đây (mọi người vào
+  // được tab PERIODS đều thấy khối này, kể cả canApprove-only xem được danh sách dù không có nút sửa).
+  document.getElementById('uniformCatalogSharedWrap').classList.toggle('hidden', subTab !== 'PERIODS' && subTab !== 'REGISTRATION');
 
   const activeCls = 'px-3 py-1.5 rounded text-xs font-bold bg-teal-700 text-white';
   const inactiveCls = 'px-3 py-1.5 rounded text-xs font-bold bg-gray-200 text-gray-700';
@@ -85,11 +89,15 @@ function setUniformSubTab(subTab) {
   document.getElementById('btnUniformSubStock').className = (subTab === 'STOCK' ? activeCls : inactiveCls) + (canSeeStock ? '' : ' hidden');
   document.getElementById('btnUniformSubDashboard').className = (subTab === 'DASHBOARD' ? activeCls : inactiveCls) + (canSeeDashboard ? '' : ' hidden');
 
-  if (subTab === 'PERIODS') {
-    renderUniformCatalogList(); resetUniformPeriodForm(); renderUniformPeriodsList();
+  if (subTab === 'PERIODS' || subTab === 'REGISTRATION') {
+    // "Danh Mục Đồng Phục" (12/2026) DÙNG CHUNG — xem chú thích uniformCatalogSharedWrap ở trên.
+    renderUniformCatalogList();
     // Tải Mẫu/Xuất/Nhập Excel Danh Mục Đồng Phục (#objectCatalogExcelTools_uniformCatalog, xem
     // OBJECT_CATALOG_EXCEL_CONFIG.uniformCatalog ở core.js) — ẩn/hiện theo quyền trong renderUniformCatalogList().
     initObjectCatalogExcelToolsAll();
+  }
+  if (subTab === 'PERIODS') {
+    resetUniformPeriodForm(); renderUniformPeriodsList();
     // Form "Tạo Kỳ Cấp Phát" chỉ dành cho uniformManage/admin — approver-only vào tab này CHỈ để
     // duyệt/từ chối, không tạo kỳ mới được (server cũng chặn nếu cố gọi thẳng API). Thu gọn form (pattern
     // chuẩn mhVendorFormWrap, 10/2026): quyền canHc giờ gác NÚT "+ Tạo Kỳ Cấp Phát" — khối form chỉ bị
@@ -178,6 +186,7 @@ function renderUniformCatalogList() {
         <div class="text-[11px] text-gray-500 mt-0.5">
           ${(c.sizes || []).map(s => `<span class="inline-block mr-2">${escapeHtml(s)}${c.codesBySize?.[s] ? ` <span class="text-cyan-700 font-mono">(${escapeHtml(c.codesBySize[s])})</span>` : ' <span class="italic">(chưa có mã)</span>'}</span>`).join('') || 'Không có size'}
         </div>
+        ${c.note ? `<div class="text-[11px] text-amber-700 italic mt-0.5">📝 ${escapeHtml(c.note)}</div>` : ''}
       </div>
       ${canEdit ? `<div class="whitespace-nowrap">
         <button type="button" data-op="editUniformCatalogItem" data-arg0="${c.id}" class="text-indigo-600 hover:text-indigo-800 text-xs font-bold mr-2">✏️ Sửa</button>
@@ -185,6 +194,12 @@ function renderUniformCatalogList() {
       </div>` : ''}
     </div>
   `).join('');
+  // Kỳ Đăng Ký (REGISTRATION, 12/2026) — "Danh Mục Đồng Phục" giờ DÙNG CHUNG với tab này (xem
+  // uniformCatalogSharedWrap/uniformSection.html) nên mọi thay đổi catalog (thêm/sửa/xoá tay LẪN Nhập
+  // Excel qua OBJECT_CATALOG_EXCEL_CONFIG.uniformCatalog, core.js) đều gọi lại renderUniformCatalogList()
+  // này — refresh LUÔN khung chọn mặt hàng lúc tạo kỳ nếu đang mở, để mặt hàng mới hiện ra ngay, không
+  // cần đóng/mở lại form "+ Tạo Kỳ Đăng Ký".
+  if (document.getElementById('uniformRegPeriodCatalogPicker')) renderUniformRegPeriodCatalogPicker();
 }
 
 // editingUniformCatalogId — id mặt hàng đang SỬA qua form phía trên (10/2026, thêm nút "✏️ Sửa" — trước
@@ -210,6 +225,7 @@ function editUniformCatalogItem(id) {
   editingUniformCatalogId = id;
   document.getElementById('uniformCatalogName').value = item.name;
   document.getElementById('uniformCatalogSizes').value = (item.sizes || []).join(', ');
+  document.getElementById('uniformCatalogNote').value = item.note || '';
   updateUniformCatalogFormSubmitUI();
   // Nút "✏️ Sửa" mở form lên luôn (form giờ ẨN mặc định, không tự mở theo quyền như trước) — KHÔNG gọi
   // openUniformCatalogForm() ở đây vì nó sẽ reset mất editingUniformCatalogId vừa gán phía trên.
@@ -220,6 +236,7 @@ function cancelEditUniformCatalogItem() {
   editingUniformCatalogId = null;
   document.getElementById('uniformCatalogName').value = '';
   document.getElementById('uniformCatalogSizes').value = '';
+  document.getElementById('uniformCatalogNote').value = '';
   updateUniformCatalogFormSubmitUI();
 }
 
@@ -232,6 +249,7 @@ function updateUniformCatalogFormSubmitUI() {
 async function saveUniformCatalogItem() {
   const name = document.getElementById('uniformCatalogName').value.trim();
   const sizesRaw = document.getElementById('uniformCatalogSizes').value.trim();
+  const note = (document.getElementById('uniformCatalogNote')?.value || '').trim().slice(0, 200);
   if (!name) return alert('Vui lòng nhập tên đồng phục!');
   const sizes = sizesRaw.split(',').map(s => s.trim()).filter(Boolean);
   if (!sizes.length) return alert('Vui lòng nhập ít nhất 1 size (cách nhau bằng dấu phẩy)!');
@@ -249,6 +267,7 @@ async function saveUniformCatalogItem() {
       editingUniformCatalogId = null;
       document.getElementById('uniformCatalogName').value = '';
       document.getElementById('uniformCatalogSizes').value = '';
+      document.getElementById('uniformCatalogNote').value = '';
       updateUniformCatalogFormSubmitUI();
       renderUniformCatalogList();
       return;
@@ -260,6 +279,7 @@ async function saveUniformCatalogItem() {
     item.name = name;
     item.sizes = sizes;
     item.codesBySize = keptCodes;
+    item.note = note;
     DB.uniformCatalog = [...DB.uniformCatalog];
     // LỖI ĐÃ VÁ (rà soát toàn hệ thống 10/2026) — thiếu baseline gây 409 giả, prevCatalog đã chụp sẵn ở trên.
     const saved = await syncStorage('uniformCatalog', { baseline: prevCatalog });
@@ -268,13 +288,14 @@ async function saveUniformCatalogItem() {
     editingUniformCatalogId = null;
   } else {
     const nextId = (Math.max(0, ...(DB.uniformCatalog || []).map(c => c.id)) || 0) + 1;
-    DB.uniformCatalog = [...(DB.uniformCatalog || []), { id: nextId, name, sizes, codesBySize: {} }];
+    DB.uniformCatalog = [...(DB.uniformCatalog || []), { id: nextId, name, sizes, codesBySize: {}, note }];
     const saved = await syncStorage('uniformCatalog', { baseline: prevCatalog });
     if (!saved) { DB.uniformCatalog = prevCatalog; renderUniformCatalogList(); return; }
     logSystemAction('UNIFORM', 'ADD_UNIFORM_CATALOG', `Thêm mặt hàng vào Danh Mục Đồng Phục [${name}]`, 'SUCCESS', name);
   }
   document.getElementById('uniformCatalogName').value = '';
   document.getElementById('uniformCatalogSizes').value = '';
+  document.getElementById('uniformCatalogNote').value = '';
   updateUniformCatalogFormSubmitUI();
   renderUniformCatalogList();
 }
@@ -2155,14 +2176,17 @@ function renderUniformRegPeriodCatalogPicker() {
   if (!wrap) return;
   const rows = [];
   for (const c of (DB.uniformCatalog || [])) {
-    for (const s of (c.sizes || [])) rows.push({ key: `${c.name}|||${s}`, name: c.name, size: s });
+    for (const s of (c.sizes || [])) rows.push({ key: `${c.name}|||${s}`, name: c.name, size: s, note: c.note || '' });
   }
+  // "Chưa có mặt hàng..." (12/2026): KHÔNG còn trỏ về tab "Kỳ Cấp Phát" cũ nữa (đang được ẩn dần theo
+  // yêu cầu người dùng) — Danh Mục Đồng Phục giờ DÙNG CHUNG, hiện NGAY phía trên khối "Kỳ Đăng Ký" này
+  // (uniformCatalogSharedWrap), bấm "+ Thêm Mặt Hàng" hoặc "Nhập Excel" ở đó là đủ.
   wrap.innerHTML = rows.length ? rows.map(r => `
-    <label class="flex items-center gap-1.5 bg-white px-2 py-1 rounded border cursor-pointer">
+    <label class="flex items-center gap-1.5 bg-white px-2 py-1 rounded border cursor-pointer" title="${escapeHtml(r.note)}">
       <input type="checkbox" data-op-change="toggleUniformRegPeriodCatalogItem" data-arg0="${escapeHtml(r.key)}" ${uniformRegPeriodCatalogSelection.has(r.key) ? 'checked' : ''}>
-      <span>${escapeHtml(r.name)} — ${escapeHtml(r.size)}</span>
+      <span>${escapeHtml(r.name)} — ${escapeHtml(r.size)}${r.note ? ' <span class="text-amber-600">📝</span>' : ''}</span>
     </label>
-  `).join('') : `<div class="col-span-full text-gray-500 italic">Chưa có mặt hàng nào trong Danh Mục Đồng Phục — vào tab "📦 Kỳ Cấp Phát" để thêm trước.</div>`;
+  `).join('') : `<div class="col-span-full text-gray-500 italic">Chưa có mặt hàng nào trong Danh Mục Đồng Phục — bấm "+ Thêm Mặt Hàng" hoặc "Nhập Excel" ở khối "📋 Danh Mục Đồng Phục" phía trên để thêm trước.</div>`;
 }
 function toggleUniformRegPeriodCatalogItem(key) {
   if (uniformRegPeriodCatalogSelection.has(key)) uniformRegPeriodCatalogSelection.delete(key);
