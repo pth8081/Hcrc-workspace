@@ -940,7 +940,8 @@ function approvePaymentRequestAction(id) {
   showConfirmModal({
     title: `${approveLabel} đề nghị thanh toán`,
     bodyHTML: `${escapeHtml(approveLabel)} đề nghị thanh toán "<b>${escapeHtml(pr.title)}</b>"?${buildApproveCommentFieldHTML()}`,
-    confirmLabel: approveLabel,
+    // APPROVAL_SIGN_SUFFIX (core.js) — xem chú thích ở resolveStepActionLabel()/APPROVAL_SIGN_SUFFIX.
+    confirmLabel: approveLabel + APPROVAL_SIGN_SUFFIX,
     onConfirm: () => withApprovalAuth(async () => {
       const comment = readApproveCommentInput();
       let result;
@@ -954,7 +955,7 @@ function approvePaymentRequestAction(id) {
       logSystemAction('OFFICE', 'APPROVE_PAYMENT_REQUEST', `Xác nhận đề nghị thanh toán [${updated.title}]`, 'SUCCESS', String(updated.id));
       let msg = '✅ Đã ghi nhận phê duyệt của bạn!';
       if (transition.type === 'COMPLETED') {
-        msg = '✅ Xác nhận đề nghị thanh toán thành công — có thể xác nhận thanh toán từng đợt!';
+        msg = '✅ Xác nhận đề nghị thanh toán thành công (đã ký điện tử) — có thể xác nhận thanh toán từng đợt!';
         // v15.8 — duyệt xong TOÀN BỘ quy trình thì server đã ghi ngược paymentStatus = CHO_THANH_TOAN về
         // bản ghi nguồn (routes/workflow.js) — đồng bộ cục bộ để UI (badge "Chờ thanh toán" ở Hợp đồng/
         // Mua Bán/Sửa Chữa) cập nhật ngay, không cần tải lại trang. Chỉ gán khi đang CHUA_THANH_TOAN,
@@ -971,7 +972,7 @@ function approvePaymentRequestAction(id) {
         msg = getStepAdvanceMessage(transition.stepApprovers);
         notifyPaymentApprovalNeeded(updated, transition.nextApprovers, transition.nextStepName);
       }
-      else if (transition.type === 'PARTIAL_APPROVE') msg = '✅ Đã ghi nhận phê duyệt của bạn — đang chờ các đồng phê duyệt còn lại ở bước này.';
+      else if (transition.type === 'PARTIAL_APPROVE') msg = '✅ Đã ghi nhận phê duyệt của bạn (đã ký điện tử) — đang chờ các đồng phê duyệt còn lại ở bước này.';
       showApprovalToast(msg);
       renderPaymentRequests();
       renderPaymentManageTab();

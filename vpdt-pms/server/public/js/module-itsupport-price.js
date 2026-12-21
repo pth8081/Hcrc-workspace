@@ -1497,7 +1497,8 @@ function approveItPrice(id) {
   showConfirmModal({
     title: 'Xác Nhận Phê Duyệt',
     bodyHTML: `Bạn có chắc chắn muốn <b>phê duyệt</b> đề xuất duyệt giá (${escapeHtml(p.code)}) không?${buildApproveCommentFieldHTML()}`,
-    confirmLabel: 'Phê Duyệt',
+    // APPROVAL_SIGN_SUFFIX (core.js) — xem chú thích ở resolveStepActionLabel()/APPROVAL_SIGN_SUFFIX.
+    confirmLabel: 'Phê Duyệt' + APPROVAL_SIGN_SUFFIX,
     onConfirm: () => withApprovalAuth(() => approveItPriceConfirmed(id, readApproveCommentInput()))
   });
 }
@@ -1519,7 +1520,7 @@ async function approveItPriceConfirmed(id, comment) {
 
   let msg = '✅ Đã ghi nhận phê duyệt của bạn!';
   if (transition.type === 'COMPLETED') {
-    msg = '✅ Phê duyệt đề xuất giá thành công! Đội Hỗ Trợ IT sẽ áp giá vào hệ thống bán hàng rồi xác nhận hoàn thành.';
+    msg = '✅ Phê duyệt đề xuất giá thành công (đã ký điện tử)! Đội Hỗ Trợ IT sẽ áp giá vào hệ thống bán hàng rồi xác nhận hoàn thành.';
     // LỖI ĐÃ VÁ (12/2026, người dùng báo email "Đã Duyệt" thiếu "Lý do" — hạ tầng chung buildReasonRowHtml()/
     // tham số `reason` thứ 7 của notifyUsersByEmail() đã có sẵn từ đợt "thêm lý do vào MỌI email trả về"
     // (11/2026, xem chú thích tại notifyUsersByEmail()/core.js) và luồng Từ chối ngay dưới ĐÃ dùng đúng, nhưng
@@ -1552,7 +1553,7 @@ async function approveItPriceConfirmed(id, comment) {
         }));
     }
   } else if (transition.type === 'PARTIAL_APPROVE') {
-    msg = '✅ Đã ghi nhận phê duyệt của bạn — đang chờ các đồng phê duyệt còn lại ở bước này.';
+    msg = '✅ Đã ghi nhận phê duyệt của bạn (đã ký điện tử) — đang chờ các đồng phê duyệt còn lại ở bước này.';
   }
 
   logSystemAction('IT_SUPPORT', 'APPROVE_IT_PRICE', `Phê duyệt đề xuất giá [${updated.code}] thành công.`, 'SUCCESS', updated.code);

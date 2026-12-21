@@ -1063,7 +1063,8 @@ function confirmProcessSubmission(actionType) {
   const sub = DB.submissions.find(s => s.id === currentProcessingSubId);
   const approveLabel = sub ? resolveStepActionLabel(resolveSubmissionWorkflow(sub), sub.currentStep) : 'Phê Duyệt';
   const titleMap = { APPROVE: `✅ Xác Nhận ${approveLabel}`, REJECT: '❌ Xác Nhận Từ Chối / Trả Về', REQUEST_CHANGES: '🔄 Xác Nhận Yêu Cầu Bổ Sung' };
-  const labelMap = { APPROVE: approveLabel, REJECT: 'Từ Chối', REQUEST_CHANGES: 'Yêu Cầu Bổ Sung' };
+  // APPROVAL_SIGN_SUFFIX (core.js) — gắn vào ĐÚNG nút bấm thật sự (labelMap.APPROVE).
+  const labelMap = { APPROVE: approveLabel + APPROVAL_SIGN_SUFFIX, REJECT: 'Từ Chối', REQUEST_CHANGES: 'Yêu Cầu Bổ Sung' };
   // escapeHtml(approveLabel) — approveLabel đọc từ actionLabel admin tự gõ (Nhãn Phê Duyệt, có thể chứa
   // ký tự HTML) — bodyHTML bên dưới gán qua .innerHTML (showConfirmModal()), PHẢI escape trước khi chèn
   // (title/confirmLabel dùng approveLabel gốc là AN TOÀN vì đi qua .innerText, không escape ở đó).
@@ -1128,7 +1129,7 @@ async function processSubmission(actionType) {
         }));
     }
   } else if (transition.type === 'COMPLETED') {
-    msg = '✅ Phê duyệt tờ trình thành công!';
+    msg = '✅ Phê duyệt tờ trình thành công (đã ký điện tử)!';
     notifyUsersByEmail('SUBMISSION', 'NOTIFY_APPROVED', updatedSub.code, [updatedSub.creator],
       `[VPDT] Tờ trình ${updatedSub.code} đã được phê duyệt`,
       `Tờ trình "${updatedSub.title}" (${updatedSub.code}) của bạn đã được phê duyệt hoàn tất.`,
@@ -1146,7 +1147,7 @@ async function processSubmission(actionType) {
       logSystemAction('TASK', 'CREATE_TASK', `Tự động tạo công việc theo dõi chỉ đạo từ Văn bản trình [${updatedSub.code}] (chưa gán người nhận)`, 'SUCCESS', updatedSub.code);
     }
   } else if (transition.type === 'PARTIAL_APPROVE') {
-    msg = '✅ Đã ghi nhận phê duyệt của bạn — đang chờ các đồng phê duyệt còn lại ở bước này.';
+    msg = '✅ Đã ghi nhận phê duyệt của bạn (đã ký điện tử) — đang chờ các đồng phê duyệt còn lại ở bước này.';
   }
 
   logSystemAction('SUBMISSION', `PROCESS_${actionType}`, `Xử lý tờ trình [${updatedSub.code}]: ${actionType}`, 'SUCCESS', updatedSub.code);

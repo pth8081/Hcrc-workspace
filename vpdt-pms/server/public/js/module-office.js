@@ -694,7 +694,9 @@ function confirmProcessOfficeReq(actionType) {
   const wfForLabel = { steps: wfConfigForLabel.steps || [] };
   const approveLabel = o ? resolveStepActionLabel(wfForLabel, o.currentStep) : 'Phê Duyệt';
   const titleMap = { APPROVE: `✅ Xác Nhận ${approveLabel}`, REJECT: '❌ Xác Nhận Từ Chối', REQUEST_CHANGES: '🔄 Xác Nhận Yêu Cầu Bổ Sung' };
-  const labelMap = { APPROVE: approveLabel, REJECT: 'Từ Chối', REQUEST_CHANGES: 'Yêu Cầu Bổ Sung' };
+  // APPROVAL_SIGN_SUFFIX (core.js) — gắn vào ĐÚNG nút bấm thật sự (labelMap.APPROVE), không gắn title/
+  // actionTextMap (tránh lặp chữ "Ký Điện Tử" trong cùng 1 hộp thoại).
+  const labelMap = { APPROVE: approveLabel + APPROVAL_SIGN_SUFFIX, REJECT: 'Từ Chối', REQUEST_CHANGES: 'Yêu Cầu Bổ Sung' };
   // escapeHtml(approveLabel) — actionLabel admin tự gõ, bodyHTML gán qua .innerHTML (showConfirmModal()).
   const actionTextMap = { APPROVE: `${escapeHtml(approveLabel.toLowerCase())} và chuyển bước`, REJECT: 'từ chối', REQUEST_CHANGES: 'yêu cầu bổ sung (đưa đề xuất về nháp để người tạo sửa lại)' };
   showConfirmModal({
@@ -781,13 +783,13 @@ async function processOfficeReq(actionType) {
         }));
     }
   } else if (transition.type === 'COMPLETED') {
-    msg = '✅ Phê duyệt đề xuất văn phòng thành công!';
+    msg = '✅ Phê duyệt đề xuất văn phòng thành công (đã ký điện tử)!';
     notifyUsersByEmail('OFFICE', 'NOTIFY_APPROVED', updatedOffice.code, [updatedOffice.creator],
       `[VPDT] Đề xuất văn phòng ${updatedOffice.code} đã được phê duyệt`,
       `Đề xuất "${updatedOffice.title}" (${updatedOffice.code}) của bạn đã được phê duyệt hoàn tất.`,
       comment);
   } else if (transition.type === 'PARTIAL_APPROVE') {
-    msg = '✅ Đã ghi nhận phê duyệt của bạn — đang chờ các đồng phê duyệt còn lại ở bước này.';
+    msg = '✅ Đã ghi nhận phê duyệt của bạn (đã ký điện tử) — đang chờ các đồng phê duyệt còn lại ở bước này.';
   }
 
   logSystemAction('OFFICE', `PROCESS_${actionType}`, `Xử lý đề xuất văn phòng [${updatedOffice.code}]: ${actionType}`, 'SUCCESS', updatedOffice.code);
