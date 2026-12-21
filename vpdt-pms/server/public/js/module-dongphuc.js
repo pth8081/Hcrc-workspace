@@ -16,6 +16,13 @@ function canManageUniform(user) {
 function canManageUniformStore(user) {
   return !!(user?.perms?.admin || user?.perms?.uniformStoreManage);
 }
+// uniformRegister (12/2026, Quy Trình "Đăng Ký & Phân Bổ") — quyền MỚI, hẹp hơn uniformStoreManage: CHỈ
+// cho nộp/sửa đăng ký của siêu thị mình, KHÔNG kèm năng lực xác nhận nhận/cấp phát nhân viên/báo hỏng-
+// hủy/điều chuyển kho (vẫn cần đúng uniformStoreManage cho các việc đó). uniformStoreManage/admin TỰ
+// ĐỘNG có luôn năng lực đăng ký — mirror ĐÚNG canRegisterUniform() ở lib/uniformCentralRegistration.js.
+function canRegisterUniformClient(user) {
+  return !!(user?.perms?.admin || user?.perms?.uniformRegister || user?.perms?.uniformStoreManage);
+}
 // uniformApprove (Phase 2) — duyệt/từ chối kỳ cấp phát VÀ điều chuyển kho (DÙNG CHUNG 1 quyền, không
 // tách riêng — xem lib/recordActions.js canApproveUniform()/canApproveUniformTransfer()).
 // uniformManage được GỘP thêm năng lực này (khớp canApproveUniform() server) — người tạo kỳ tự duyệt
@@ -47,7 +54,11 @@ function setUniformSubTab(subTab) {
   const canSeeStore = (canStore || canApprove) && hasModuleAccess(currentUser, 'uniformStore');
   const canSeeStock = hasModuleAccess(currentUser, 'uniformStock');
   const canSeeDashboard = hasModuleAccess(currentUser, 'uniformDashboard');
-  const uniformTabOrder = [['PERIODS', canSeePeriods], ['STORE', canSeeStore], ['STOCK', canSeeStock], ['DASHBOARD', canSeeDashboard]];
+  // REGISTRATION (12/2026) — gộp CẢ 5 khối vai trò (Kho Trung Tâm/Tạo Kỳ/Đăng Ký/Đối Soát/Nhận hàng)
+  // trong CÙNG 1 subtab (giống khuôn "STORE" ở trên) — vào được tab nếu còn checkbox module "Đồng Phục —
+  // Đăng Ký & Phân Bổ" VÀ có ÍT NHẤT 1 trong các quyền liên quan (canHc/canStore/canRegisterUniformClient).
+  const canSeeRegistration = (canHc || canStore || canRegisterUniformClient(currentUser)) && hasModuleAccess(currentUser, 'uniformRegistration');
+  const uniformTabOrder = [['PERIODS', canSeePeriods], ['STORE', canSeeStore], ['REGISTRATION', canSeeRegistration], ['STOCK', canSeeStock], ['DASHBOARD', canSeeDashboard]];
   const curUniformTab = uniformTabOrder.find(([k]) => k === subTab);
   if (!curUniformTab || !curUniformTab[1]) {
     // LỖI ĐÃ VÁ (rà soát v24.74→v24.81, 11/2026, mức Cao — cùng lớp "stuck-fallback" đã vá ở
@@ -62,6 +73,7 @@ function setUniformSubTab(subTab) {
 
   document.getElementById('uniformSubPeriods').classList.toggle('hidden', subTab !== 'PERIODS');
   document.getElementById('uniformSubStore').classList.toggle('hidden', subTab !== 'STORE');
+  document.getElementById('uniformSubRegistration').classList.toggle('hidden', subTab !== 'REGISTRATION');
   document.getElementById('uniformSubStock').classList.toggle('hidden', subTab !== 'STOCK');
   document.getElementById('uniformSubDashboard').classList.toggle('hidden', subTab !== 'DASHBOARD');
 
@@ -69,6 +81,7 @@ function setUniformSubTab(subTab) {
   const inactiveCls = 'px-3 py-1.5 rounded text-xs font-bold bg-gray-200 text-gray-700';
   document.getElementById('btnUniformSubPeriods').className = (subTab === 'PERIODS' ? activeCls : inactiveCls) + (canSeePeriods ? '' : ' hidden');
   document.getElementById('btnUniformSubStore').className = (subTab === 'STORE' ? activeCls : inactiveCls) + (canSeeStore ? '' : ' hidden');
+  document.getElementById('btnUniformSubRegistration').className = (subTab === 'REGISTRATION' ? activeCls : inactiveCls) + (canSeeRegistration ? '' : ' hidden');
   document.getElementById('btnUniformSubStock').className = (subTab === 'STOCK' ? activeCls : inactiveCls) + (canSeeStock ? '' : ' hidden');
   document.getElementById('btnUniformSubDashboard').className = (subTab === 'DASHBOARD' ? activeCls : inactiveCls) + (canSeeDashboard ? '' : ' hidden');
 
@@ -96,6 +109,20 @@ function setUniformSubTab(subTab) {
     // đánh dấu bắt buộc mà nhân viên không bao giờ thấy field đó. Mirror ĐÚNG khuôn UNIFORM_ISSUE/TRANSFER.
     renderDynamicInputsForModule('UNIFORM_ADJUST_STOCK', 'dynamicFieldsContainer_UNIFORM_ADJUST_STOCK');
     renderDynamicInputsForModule('UNIFORM_ADJUST_EMPLOYEE', 'dynamicFieldsContainer_UNIFORM_ADJUST_EMPLOYEE');
+  }
+  if (subTab === 'REGISTRATION') {
+    document.getElementById('uniformStockInWrap').classList.toggle('hidden', !canHc);
+    document.getElementById('uniformRegPeriodWrap').classList.toggle('hidden', !canHc);
+    document.getElementById('uniformReconcileWrap').classList.toggle('hidden', !canHc);
+    document.getElementById('uniformRegisterWrap').classList.toggle('hidden', !canRegisterUniformClient(currentUser));
+    document.getElementById('uniformReceiveWrap').classList.toggle('hidden', !canStore);
+    if (canHc) {
+      renderUniformStockInNameOptions(); closeUniformStockInForm(); renderUniformCentralStockTable();
+      closeUniformRegPeriodForm(); renderUniformRegPeriodCatalogPicker(); renderUniformRegPeriodsList();
+      renderUniformReconcilePeriodOptions();
+    }
+    if (canRegisterUniformClient(currentUser)) { renderUniformRegisterPeriodOptions(); renderUniformMyRegistrations(); }
+    if (canStore) renderUniformReceiveQueue();
   }
   if (subTab === 'STOCK') { renderUniformStockStoreFilterOptions(); renderUniformStock(); }
   if (subTab === 'DASHBOARD') { renderUniformDashboard(); }
@@ -886,6 +913,7 @@ function renderUniformIssuancesTable() {
         ${(currentUser.username === r.employeeUsername && r.ackStatus !== 'ACKNOWLEDGED')
           ? `<button type="button" data-op="acknowledgeUniformIssuanceAction" data-arg0="${r.id}" class="block mx-auto mt-1 bg-teal-600 text-white px-2 py-0.5 rounded text-[10px] font-bold hover:bg-teal-700">✅ Xác nhận đã nhận</button>`
           : uniformAckOnBehalfButtonHTML(r)}
+        <button type="button" data-op="viewUniformIssuanceSlip" data-arg0="${r.id}" class="block mx-auto mt-1 text-teal-700 hover:underline text-[10px] font-bold">🖨️ Phiếu</button>
       </td>
     </tr>
   `).join('');
@@ -928,6 +956,7 @@ function renderMyUniformIssuancesTable() {
       ${r.ackStatus === 'ACKNOWLEDGED'
         ? `<div class="text-[10px] text-emerald-700 mt-1">Đã xác nhận lúc ${escapeHtml(r.ackAt || '')}</div>`
         : `<button type="button" data-op="acknowledgeUniformIssuanceAction" data-arg0="${r.id}" class="mt-2 bg-teal-600 text-white px-3 py-1 rounded text-[11px] font-bold hover:bg-teal-700">✅ Xác nhận đã nhận</button>`}
+      <button type="button" data-op="viewUniformIssuanceSlip" data-arg0="${r.id}" class="mt-2 ml-2 text-teal-700 hover:underline text-[11px] font-bold">🖨️ Phiếu</button>
     </div>
   `).join('');
 }
@@ -1990,3 +2019,712 @@ async function exportUniformDashByStoreExcel() {
   );
 }
 
+
+// ============================================================
+// Quy Trình "Đăng Ký & Phân Bổ" (12/2026, lib/uniformCentralRegistration.js) — kho trung tâm + kỳ đăng
+// ký kiểu VPP (siêu thị tự đăng ký) + đối soát tự động điều chỉnh khi thiếu hàng + phân bổ/xác nhận nhận
+// + phiếu in. HOÀN TOÀN TÁCH BIỆT với "📦 Kỳ Cấp Phát"/"✅ Xác Nhận / Cấp Phát" ở trên (không đổi gì các
+// màn đó) — điểm nối DUY NHẤT: xác nhận nhận hàng ở đây tự PUSH 1 allocation CONFIRMED vào 1 bản ghi
+// DB.uniformPeriods "ẩn danh" (source:'REGISTRATION') để computeUniformStockClient() (KHÔNG sửa) tự cộng
+// đúng vào "📊 Kho Đồng Phục" — xem chú thích đầu lib/uniformCentralRegistration.js.
+// ============================================================
+
+function computeUniformCentralStockClient() {
+  const map = new Map();
+  const keyOf = (name, size) => `${name}|||${size || ''}`;
+  const getRow = (name, size) => {
+    const key = keyOf(name, size);
+    if (!map.has(key)) map.set(key, { name, size: size || '', stockedIn: 0, allocated: 0 });
+    return map.get(key);
+  };
+  for (const s of (DB.uniformStockIns || [])) { const row = getRow(s.name, s.size); row.stockedIn += s.qty; }
+  for (const r of (DB.uniformRegistrations || [])) {
+    if (r.status !== 'ALLOCATED' && r.status !== 'RECEIVED') continue;
+    for (const it of (r.adjustedItems || [])) { const row = getRow(it.name, it.size); row.allocated += it.qty; }
+  }
+  for (const row of map.values()) row.available = row.stockedIn - row.allocated;
+  return map;
+}
+
+// "Đã đóng" — mirror ĐÚNG isUniformRegPeriodClosed() server (lib/uniformCentralRegistration.js), dùng
+// new Date().toISOString().slice(0,10) cùng quy ước hiển thị/so sánh phía client ở mọi kỳ khác trong hệ
+// thống (VD module-vpp.js) — CHỈ là gợi ý UI, server luôn so lại bằng ngày LOCAL máy chủ (localDateStr())
+// là nguồn sự thật cuối cùng, lệch múi giờ ở đây chỉ ảnh hưởng hiển thị, không ảnh hưởng chặn thật.
+function isUniformRegPeriodClosedClient(period) {
+  if (!period) return false;
+  if (period.regStatus === 'CLOSED') return true;
+  if (!period.regDeadline) return false;
+  const todayStr = new Date().toISOString().slice(0, 10);
+  return todayStr > period.regDeadline;
+}
+
+function uniformRegStatusBadge(status) {
+  if (status === 'RECEIVED') return `<span class="px-2 py-0.5 bg-green-100 text-green-800 rounded font-bold text-[11px]">✅ Đã nhận</span>`;
+  if (status === 'ALLOCATED') return `<span class="px-2 py-0.5 bg-orange-100 text-orange-800 rounded font-bold text-[11px]">📦 Chờ xác nhận nhận</span>`;
+  return `<span class="px-2 py-0.5 bg-indigo-100 text-indigo-800 rounded font-bold text-[11px]">⏳ Chờ cấp phát</span>`;
+}
+
+// ============ A) Kho Trung Tâm (Hành Chính — uniformManage) ============
+function renderUniformStockInNameOptions() {
+  const sel = document.getElementById('uniformStockInName');
+  if (!sel) return;
+  sel.innerHTML = '<option value="">-- Chọn mặt hàng --</option>' +
+    (DB.uniformCatalog || []).map(c => `<option value="${escapeHtml(c.name)}">${escapeHtml(c.name)}</option>`).join('');
+  renderUniformStockInSizeOptions();
+}
+function renderUniformStockInSizeOptions() {
+  const nameSel = document.getElementById('uniformStockInName');
+  const sizeSel = document.getElementById('uniformStockInSize');
+  if (!nameSel || !sizeSel) return;
+  const entry = (DB.uniformCatalog || []).find(c => c.name === nameSel.value);
+  const sizes = entry ? (entry.sizes || []) : [];
+  sizeSel.innerHTML = '<option value="">-- Size --</option>' + sizes.map(s => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join('');
+}
+function openUniformStockInForm() {
+  document.getElementById('uniformStockInQty').value = '';
+  document.getElementById('uniformStockInNote').value = '';
+  renderUniformStockInNameOptions();
+  document.getElementById('uniformStockInFormWrap').classList.remove('hidden');
+}
+function closeUniformStockInForm() {
+  document.getElementById('uniformStockInFormWrap')?.classList.add('hidden');
+}
+async function submitUniformStockIn() {
+  const name = document.getElementById('uniformStockInName').value;
+  const size = document.getElementById('uniformStockInSize').value;
+  const qty = parseFloat(document.getElementById('uniformStockInQty').value);
+  const note = document.getElementById('uniformStockInNote').value.trim();
+  if (!name) return alert('Vui lòng chọn mặt hàng!');
+  if (!size) return alert('Vui lòng chọn size!');
+  if (!qty || qty <= 0) return alert('Vui lòng nhập số lượng hợp lệ (> 0)!');
+  let newStockIn;
+  try {
+    const result = await callCreateAction('uniformStockIns', { name, size, qty, note });
+    newStockIn = result.item;
+  } catch (err) { return alert(`⛔ ${err.message}`); }
+  DB.uniformStockIns.unshift(newStockIn);
+  logSystemAction('UNIFORM', 'CREATE_UNIFORM_STOCK_IN', `Nhập kho trung tâm [${newStockIn.name} - ${newStockIn.size}]: ${newStockIn.qty}`, 'SUCCESS', newStockIn.name);
+  alert('✅ Đã ghi nhận nhập kho!');
+  closeUniformStockInForm();
+  renderUniformCentralStockTable();
+}
+function renderUniformCentralStockTable() {
+  const tbody = document.getElementById('uniformCentralStockTableBody');
+  const historyBody = document.getElementById('uniformStockInHistoryBody');
+  if (!tbody) return;
+  const stock = computeUniformCentralStockClient();
+  const rows = Array.from(stock.values()).sort((a, b) => a.name.localeCompare(b.name, 'vi') || a.size.localeCompare(b.size, 'vi'));
+  tbody.innerHTML = rows.length ? rows.map(r => `
+    <tr class="hover:bg-gray-50 border-b">
+      <td class="border p-1.5">${escapeHtml(r.name)}</td>
+      <td class="border p-1.5">${escapeHtml(r.size || '—')}</td>
+      <td class="border p-1.5 text-right">${r.stockedIn.toLocaleString('vi-VN')}</td>
+      <td class="border p-1.5 text-right">${r.allocated.toLocaleString('vi-VN')}</td>
+      <td class="border p-1.5 text-right font-bold ${r.available <= 0 ? 'text-red-600' : 'text-green-700'}">${r.available.toLocaleString('vi-VN')}</td>
+    </tr>
+  `).join('') : `<tr><td colspan="5" class="text-center p-4 text-gray-500 italic">Chưa nhập kho trung tâm mặt hàng nào.</td></tr>`;
+  if (historyBody) {
+    const histRows = sortByCreatedAtDesc(DB.uniformStockIns || []);
+    historyBody.innerHTML = histRows.length ? histRows.map(s => `
+      <tr>
+        <td class="border p-1.5">${escapeHtml(s.createdAt || '')}</td>
+        <td class="border p-1.5">${escapeHtml(s.name)}</td>
+        <td class="border p-1.5">${escapeHtml(s.size || '—')}</td>
+        <td class="border p-1.5 text-right">${s.qty.toLocaleString('vi-VN')}</td>
+        <td class="border p-1.5">${escapeHtml(s.note || '')}</td>
+        <td class="border p-1.5">${escapeHtml(s.creatorName || '')}</td>
+        <td class="border p-1.5 text-center">${currentUser.perms?.admin ? `<button type="button" data-op="deleteUniformStockInAction" data-arg0="${s.id}" class="text-red-600 hover:text-red-800 text-xs font-bold">🗑️</button>` : ''}</td>
+      </tr>
+    `).join('') : `<tr><td colspan="7" class="text-center p-3 text-gray-500 italic">Chưa có lịch sử nhập kho.</td></tr>`;
+  }
+}
+function deleteUniformStockInAction(id) {
+  const s = (DB.uniformStockIns || []).find(x => x.id === id);
+  if (!s) return;
+  deleteRecordAdminOnly('uniformStockIns', id, `dòng nhập kho ${s.name} (${s.size})`, () => {
+    DB.uniformStockIns = DB.uniformStockIns.filter(x => x.id !== id);
+    renderUniformCentralStockTable();
+  });
+}
+
+// ============ B) Tạo Kỳ Đăng Ký (Hành Chính — uniformManage) ============
+let uniformRegPeriodCatalogSelection = new Set(); // "name|||size" đã chọn trong form đang mở
+
+function renderUniformRegPeriodCatalogPicker() {
+  const wrap = document.getElementById('uniformRegPeriodCatalogPicker');
+  if (!wrap) return;
+  const rows = [];
+  for (const c of (DB.uniformCatalog || [])) {
+    for (const s of (c.sizes || [])) rows.push({ key: `${c.name}|||${s}`, name: c.name, size: s });
+  }
+  wrap.innerHTML = rows.length ? rows.map(r => `
+    <label class="flex items-center gap-1.5 bg-white px-2 py-1 rounded border cursor-pointer">
+      <input type="checkbox" data-op-change="toggleUniformRegPeriodCatalogItem" data-arg0="${escapeHtml(r.key)}" ${uniformRegPeriodCatalogSelection.has(r.key) ? 'checked' : ''}>
+      <span>${escapeHtml(r.name)} — ${escapeHtml(r.size)}</span>
+    </label>
+  `).join('') : `<div class="col-span-full text-gray-500 italic">Chưa có mặt hàng nào trong Danh Mục Đồng Phục — vào tab "📦 Kỳ Cấp Phát" để thêm trước.</div>`;
+}
+function toggleUniformRegPeriodCatalogItem(key) {
+  if (uniformRegPeriodCatalogSelection.has(key)) uniformRegPeriodCatalogSelection.delete(key);
+  else uniformRegPeriodCatalogSelection.add(key);
+}
+function openUniformRegPeriodForm() {
+  document.getElementById('uniformRegPeriodName').value = '';
+  document.getElementById('uniformRegPeriodDeadline').value = '';
+  document.getElementById('uniformRegPeriodNote').value = '';
+  uniformRegPeriodCatalogSelection = new Set();
+  renderUniformRegPeriodCatalogPicker();
+  document.getElementById('uniformRegPeriodFormWrap').classList.remove('hidden');
+}
+function closeUniformRegPeriodForm() {
+  document.getElementById('uniformRegPeriodFormWrap')?.classList.add('hidden');
+}
+async function submitUniformRegPeriod() {
+  const name = document.getElementById('uniformRegPeriodName').value.trim();
+  if (!name) return alert('Vui lòng nhập tên kỳ đăng ký!');
+  if (!uniformRegPeriodCatalogSelection.size) return alert('Vui lòng chọn ít nhất 1 mặt hàng — size cho kỳ này!');
+  const catalogItems = Array.from(uniformRegPeriodCatalogSelection).map(key => {
+    const sep = key.indexOf('|||');
+    return { name: key.slice(0, sep), size: key.slice(sep + 3) };
+  });
+  const payload = {
+    name,
+    note: document.getElementById('uniformRegPeriodNote').value.trim(),
+    regDeadline: document.getElementById('uniformRegPeriodDeadline').value || '',
+    catalogItems
+  };
+  let newPeriod;
+  try {
+    const result = await callCreateAction('uniformRegPeriods', payload);
+    newPeriod = result.item;
+  } catch (err) { return alert(`⛔ ${err.message}`); }
+  DB.uniformRegPeriods.unshift(newPeriod);
+  logSystemAction('UNIFORM', 'CREATE_UNIFORM_REG_PERIOD', `Tạo kỳ đăng ký đồng phục [${newPeriod.name}]`, 'SUCCESS', newPeriod.name);
+  alert('✅ Đã mở kỳ đăng ký đồng phục!');
+  closeUniformRegPeriodForm();
+  renderUniformRegPeriodsList();
+  renderUniformRegisterPeriodOptions();
+}
+function uniformRegPeriodStatusBadge(period) {
+  return isUniformRegPeriodClosedClient(period)
+    ? `<span class="px-2 py-0.5 bg-slate-200 text-slate-700 rounded font-bold text-[11px]">🔒 Đã đóng</span>`
+    : `<span class="px-2 py-0.5 bg-green-100 text-green-800 rounded font-bold text-[11px]">🟢 Đang mở${period.regDeadline ? ` (hạn ${escapeHtml(formatDateVN(period.regDeadline))})` : ''}</span>`;
+}
+function renderUniformRegPeriodsList() {
+  const wrap = document.getElementById('uniformRegPeriodsListWrap');
+  if (!wrap) return;
+  const periods = sortByCreatedAtDesc(DB.uniformRegPeriods || []);
+  if (!periods.length) {
+    wrap.innerHTML = `<div class="text-center p-4 text-gray-500 italic bg-white rounded border">Chưa có kỳ đăng ký nào.</div>`;
+    return;
+  }
+  wrap.innerHTML = periods.map(p => {
+    const regsOfPeriod = (DB.uniformRegistrations || []).filter(r => r.periodId === p.id);
+    const submittedCount = regsOfPeriod.filter(r => r.status === 'SUBMITTED').length;
+    const closedNow = isUniformRegPeriodClosedClient(p);
+    return `
+    <div class="bg-white p-3 rounded border">
+      <div class="flex items-center justify-between gap-2 flex-wrap">
+        <div>
+          <div class="font-bold text-teal-800 text-sm">${escapeHtml(p.name)}</div>
+          <div class="mt-0.5">${uniformRegPeriodStatusBadge(p)}</div>
+          <div class="text-[11px] text-gray-500 mt-0.5">${regsOfPeriod.length} siêu thị đã đăng ký${p.note ? ` — ${escapeHtml(p.note)}` : ''}</div>
+        </div>
+        <div class="flex items-center gap-2 flex-wrap">
+          ${!closedNow ? `<button type="button" data-op="closeUniformRegPeriodAction" data-arg0="${p.id}" class="bg-slate-600 text-white px-3 py-1 rounded text-xs font-bold hover:bg-slate-700">🔒 Đóng Sớm</button>` : ''}
+          ${closedNow && submittedCount > 0 ? `<span class="text-xs text-indigo-700 font-semibold">⚖️ Chọn kỳ này ở "Đối Soát & Điều Chỉnh" để xử lý ${submittedCount} đăng ký</span>` : ''}
+          ${currentUser.perms?.admin ? `<button type="button" data-op="deleteUniformRegPeriodAction" data-arg0="${p.id}" class="text-red-600 hover:text-red-800 text-xs font-bold">🗑️ Xóa</button>` : ''}
+        </div>
+      </div>
+    </div>
+  `; }).join('');
+}
+function closeUniformRegPeriodAction(id) {
+  showConfirmModal({
+    title: 'Đóng Kỳ Đăng Ký Sớm',
+    bodyHTML: 'Đóng kỳ đăng ký này ngay? Siêu thị sẽ không đăng ký/sửa đăng ký được nữa, và Hành Chính có thể bắt đầu đối soát.',
+    confirmLabel: 'Đóng Kỳ',
+    onConfirm: async () => {
+      let result;
+      try { result = await callRecordAction('uniformRegPeriods', id, 'close', {}); }
+      catch (err) { return alert(`⛔ ${err.message}`); }
+      const idx = DB.uniformRegPeriods.findIndex(x => x.id === id);
+      if (idx !== -1) DB.uniformRegPeriods[idx] = result.item;
+      alert('✅ Đã đóng kỳ đăng ký!');
+      renderUniformRegPeriodsList();
+      renderUniformRegisterPeriodOptions();
+      renderUniformReconcilePeriodOptions();
+    }
+  });
+}
+function deleteUniformRegPeriodAction(id) {
+  const p = (DB.uniformRegPeriods || []).find(x => x.id === id);
+  if (!p) return;
+  deleteRecordAdminOnly('uniformRegPeriods', id, `kỳ đăng ký ${p.name}`, () => {
+    DB.uniformRegPeriods = DB.uniformRegPeriods.filter(x => x.id !== id);
+    renderUniformRegPeriodsList();
+    renderUniformRegisterPeriodOptions();
+    renderUniformReconcilePeriodOptions();
+  });
+}
+
+// ============ C) Siêu Thị Đăng Ký (uniformRegister / uniformStoreManage) ============
+let uniformRegisterDraft = {}; // "name|||size" -> qty, đang soạn cho kỳ hiện chọn
+
+function renderUniformRegisterPeriodOptions() {
+  const sel = document.getElementById('uniformRegisterPeriodSelect');
+  if (!sel) return;
+  const prev = sel.value;
+  const openPeriods = (DB.uniformRegPeriods || []).filter(p => !isUniformRegPeriodClosedClient(p));
+  sel.innerHTML = '<option value="">-- Chọn kỳ --</option>' +
+    openPeriods.map(p => `<option value="${p.id}">${escapeHtml(p.name)}${p.regDeadline ? ` (hạn ${escapeHtml(formatDateVN(p.regDeadline))})` : ''}</option>`).join('');
+  if (openPeriods.some(p => String(p.id) === prev)) sel.value = prev;
+  renderUniformRegisterForm();
+}
+function renderUniformRegisterForm() {
+  const body = document.getElementById('uniformRegisterFormBody');
+  const sel = document.getElementById('uniformRegisterPeriodSelect');
+  if (!body || !sel) return;
+  const periodId = Number(sel.value);
+  if (!periodId) { body.innerHTML = ''; return; }
+  const period = (DB.uniformRegPeriods || []).find(p => p.id === periodId);
+  if (!period) { body.innerHTML = ''; return; }
+  const existing = (DB.uniformRegistrations || []).find(r => r.periodId === periodId && r.dept === currentUser.dept);
+  if (existing && existing.status !== 'SUBMITTED') {
+    body.innerHTML = `<div class="bg-amber-50 border border-amber-200 text-amber-800 text-xs p-3 rounded">Siêu thị bạn đã được xác nhận cấp phát/nhận hàng cho kỳ này — không sửa lại đăng ký được nữa. <button type="button" data-op="viewUniformRegistrationSlip" data-arg0="${existing.id}" class="underline font-bold">🖨️ Xem Phiếu</button></div>`;
+    return;
+  }
+  const isEdit = !!existing;
+  uniformRegisterDraft = {};
+  for (const it of (period.catalogItems || [])) uniformRegisterDraft[`${it.name}|||${it.size}`] = 0;
+  if (existing) for (const it of (existing.items || [])) uniformRegisterDraft[`${it.name}|||${it.size}`] = it.qty;
+  body.innerHTML = `
+    <table class="w-full border-collapse text-xs bg-white">
+      <thead><tr class="bg-gray-100 text-left"><th class="border p-1.5">Mặt Hàng</th><th class="border p-1.5">Size</th><th class="border p-1.5 w-28">Số Lượng</th></tr></thead>
+      <tbody>
+        ${(period.catalogItems || []).map(it => {
+          const key = `${it.name}|||${it.size}`;
+          return `<tr><td class="border p-1.5">${escapeHtml(it.name)}</td><td class="border p-1.5">${escapeHtml(it.size)}</td>
+            <td class="border p-1.5"><input type="number" min="0" value="${uniformRegisterDraft[key] || 0}" data-op-input="updateUniformRegisterQty" data-arg0="${escapeHtml(key)}" data-arg-value="1" class="w-full border p-1 text-xs"></td></tr>`;
+        }).join('')}
+      </tbody>
+    </table>
+    <button type="button" data-op="submitUniformRegistration" data-arg0="${periodId}" class="mt-2 bg-emerald-600 text-white px-4 py-1.5 rounded text-xs font-bold hover:bg-emerald-700">${isEdit ? '💾 Cập Nhật Đăng Ký' : '✅ Gửi Đăng Ký'}</button>
+  `;
+}
+function updateUniformRegisterQty(key, value) {
+  uniformRegisterDraft[key] = Math.max(0, Math.floor(Number(value) || 0));
+}
+async function submitUniformRegistration(periodId) {
+  const items = Object.entries(uniformRegisterDraft).filter(([, qty]) => qty > 0).map(([key, qty]) => {
+    const sep = key.indexOf('|||');
+    return { name: key.slice(0, sep), size: key.slice(sep + 3), qty };
+  });
+  if (!items.length) return alert('Vui lòng nhập số lượng ít nhất 1 mặt hàng!');
+  const existing = (DB.uniformRegistrations || []).find(r => r.periodId === periodId && r.dept === currentUser.dept);
+  let result;
+  try {
+    if (existing && existing.status === 'SUBMITTED') {
+      result = await callRecordAction('uniformRegistrations', existing.id, 'update', { items });
+    } else {
+      result = await callCreateAction('uniformRegistrations', { periodId, items });
+    }
+  } catch (err) { return alert(`⛔ ${err.message}`); }
+  const idx = DB.uniformRegistrations.findIndex(x => x.id === result.item.id);
+  if (idx >= 0) DB.uniformRegistrations[idx] = result.item; else DB.uniformRegistrations.push(result.item);
+  logSystemAction('UNIFORM', 'SUBMIT_UNIFORM_REGISTRATION', `Đăng ký đồng phục kỳ [${result.item.periodName}]`, 'SUCCESS', result.item.periodName);
+  alert('✅ Đã gửi đăng ký đồng phục!');
+  renderUniformRegisterForm();
+  renderUniformMyRegistrations();
+}
+function renderUniformMyRegistrations() {
+  const tbody = document.getElementById('uniformMyRegistrationsBody');
+  if (!tbody) return;
+  const rows = sortByCreatedAtDesc((DB.uniformRegistrations || []).filter(r => r.dept === currentUser.dept));
+  tbody.innerHTML = rows.length ? rows.map(r => `
+    <tr class="hover:bg-gray-50 border-b">
+      <td class="border p-1.5">${escapeHtml(r.periodName || '')}</td>
+      <td class="border p-1.5">${uniformItemsSummary(r.items)}</td>
+      <td class="border p-1.5">${uniformRegStatusBadge(r.status)}</td>
+      <td class="border p-1.5 text-center"><button type="button" data-op="viewUniformRegistrationSlip" data-arg0="${r.id}" class="text-teal-700 hover:underline text-xs font-bold">🖨️ Phiếu</button></td>
+    </tr>
+  `).join('') : `<tr><td colspan="4" class="text-center p-4 text-gray-500 italic">Chưa có đăng ký nào.</td></tr>`;
+}
+
+// ============ D) Đối Soát & Điều Chỉnh (Hành Chính — uniformManage) ============
+// Thuật toán chia công bằng khi tổng đăng ký (đã điều chỉnh) vượt tồn kho trung tâm còn lại cho 1 dòng
+// (mặt hàng,size): ưu tiên chia đều TỐI THIỂU cho MỌI siêu thị đang đăng ký dòng này (floor), phần dư
+// chia tiếp theo thứ tự ƯU TIÊN SIÊU THỊ ĐĂNG KÝ NHIỀU HƠN trước (giữ đúng yêu cầu "siêu thị đăng ký
+// nhiều sẽ ưu tiên" NHƯNG "đảm bảo các siêu thị đều có sản phẩm" khi kho còn đủ tối thiểu 1 đơn vị/siêu
+// thị). Nếu kho CÒN ÍT HƠN số siêu thị đang đăng ký dòng này, chỉ đủ cho ĐÚNG N siêu thị LỚN NHẤT mỗi nơi
+// 1 đơn vị, các siêu thị còn lại nhận 0 cho dòng này.
+function uniformFairAllocate(requests, available) {
+  const entries = Object.entries(requests).filter(([, q]) => q > 0);
+  const n = entries.length;
+  if (!n || available <= 0) return Object.fromEntries(entries.map(([s]) => [s, 0]));
+  if (available >= n) {
+    const floor = Math.floor(available / n);
+    const result = {};
+    let used = 0;
+    for (const [s, q] of entries) { result[s] = Math.min(floor, q); used += result[s]; }
+    let leftover = available - used;
+    const needMore = entries.filter(([s, q]) => result[s] < q).sort((a, b) => b[1] - a[1]);
+    for (const [s, q] of needMore) {
+      if (leftover <= 0) break;
+      const extra = Math.min(leftover, q - result[s]);
+      result[s] += extra; leftover -= extra;
+    }
+    return result;
+  }
+  const sorted = [...entries].sort((a, b) => b[1] - a[1]);
+  const result = {};
+  for (const [s] of entries) result[s] = 0;
+  for (let i = 0; i < available; i++) result[sorted[i][0]] = 1;
+  return result;
+}
+
+let uniformReconcileDraft = {}; // { __periodId, [dept]: [{name,size,qty}] } — bản điều chỉnh ĐANG SOẠN
+let uniformReconcileOriginal = {}; // { [dept]: { "name|||size": qtyGốc } } — chặn không cho tăng vượt gốc
+
+function renderUniformReconcilePeriodOptions() {
+  const sel = document.getElementById('uniformReconcilePeriodSelect');
+  if (!sel) return;
+  const prev = sel.value;
+  const candidates = (DB.uniformRegPeriods || []).filter(p =>
+    isUniformRegPeriodClosedClient(p) && (DB.uniformRegistrations || []).some(r => r.periodId === p.id && r.status === 'SUBMITTED'));
+  sel.innerHTML = '<option value="">-- Chọn kỳ --</option>' +
+    candidates.map(p => `<option value="${p.id}">${escapeHtml(p.name)}</option>`).join('');
+  if (candidates.some(p => String(p.id) === prev)) sel.value = prev;
+  renderUniformReconcile();
+}
+function renderUniformReconcile() {
+  const body = document.getElementById('uniformReconcileBody');
+  const sel = document.getElementById('uniformReconcilePeriodSelect');
+  if (!body || !sel) return;
+  const periodId = Number(sel.value);
+  if (!periodId) { body.innerHTML = ''; uniformReconcileDraft = {}; return; }
+  const period = (DB.uniformRegPeriods || []).find(p => p.id === periodId);
+  const regs = (DB.uniformRegistrations || []).filter(r => r.periodId === periodId && r.status === 'SUBMITTED');
+  if (!period || !regs.length) {
+    body.innerHTML = `<div class="text-gray-500 italic text-xs bg-white p-3 rounded border">Không còn đăng ký nào đang chờ xác nhận cấp phát cho kỳ này.</div>`;
+    uniformReconcileDraft = {};
+    return;
+  }
+  if (uniformReconcileDraft.__periodId !== periodId) {
+    uniformReconcileDraft = { __periodId: periodId };
+    uniformReconcileOriginal = {};
+    for (const r of regs) {
+      uniformReconcileDraft[r.dept] = (r.adjustedItems || []).map(it => ({ ...it }));
+      uniformReconcileOriginal[r.dept] = {};
+      for (const it of (r.items || [])) uniformReconcileOriginal[r.dept][`${it.name}|||${it.size}`] = it.qty;
+    }
+  }
+  const central = computeUniformCentralStockClient();
+  const lines = period.catalogItems || [];
+  const depts = regs.map(r => r.dept);
+  const rowsHtml = lines.map(line => {
+    const key = `${line.name}|||${line.size}`;
+    const available = Math.max(0, central.get(key)?.available ?? 0);
+    let total = 0;
+    const cells = depts.map(dept => {
+      const draftItems = uniformReconcileDraft[dept] || [];
+      const found = draftItems.find(it => it.name === line.name && it.size === line.size);
+      const qty = found ? found.qty : 0;
+      total += qty;
+      const orig = uniformReconcileOriginal[dept]?.[key] || 0;
+      return `<td class="border p-1">
+        <input type="number" min="0" max="${orig}" value="${qty}" data-op-input="updateUniformReconcileQty" data-arg0="${escapeHtml(dept)}" data-arg1="${escapeHtml(key)}" data-arg-value="2" class="w-16 border p-1 text-xs">
+        ${orig !== qty ? `<div class="text-[10px] text-amber-600">gốc: ${orig}</div>` : ''}
+      </td>`;
+    }).join('');
+    const short = total > available;
+    return `<tr class="${short ? 'bg-amber-50' : ''}">
+      <td class="border p-1.5">${escapeHtml(line.name)}</td>
+      <td class="border p-1.5">${escapeHtml(line.size)}</td>
+      ${cells}
+      <td class="border p-1.5 text-right font-bold">${total}</td>
+      <td class="border p-1.5 text-right">${available}</td>
+      <td class="border p-1.5 text-center">${short ? `<span class="text-amber-700 font-bold text-[11px]">⚠️ Thiếu ${total - available}</span>` : `<span class="text-green-700 text-[11px]">✓ Đủ</span>`}</td>
+    </tr>`;
+  }).join('');
+  body.innerHTML = `
+    <div class="flex items-center gap-2 flex-wrap bg-white p-3 rounded border">
+      <button type="button" data-op="checkUniformReconcileWarehouse" class="bg-amber-600 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-amber-700">🔍 Kiểm Tra Kho</button>
+      <button type="button" data-op="autoUniformReconcileAdjust" class="bg-teal-700 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-teal-800">⚖️ Tự Động Điều Chỉnh</button>
+      <button type="button" data-op="resetUniformReconcileAdjust" class="bg-gray-200 text-gray-700 px-3 py-1.5 rounded text-xs font-bold hover:bg-gray-300">↺ Khôi Phục Số Đăng Ký Gốc</button>
+    </div>
+    <div id="uniformReconcileCheckResult"></div>
+    <div class="overflow-x-auto bg-white rounded border">
+      <table class="w-full border-collapse text-xs">
+        <thead><tr class="bg-gray-100 text-left">
+          <th class="border p-1.5">Mặt Hàng</th><th class="border p-1.5">Size</th>
+          ${depts.map(d => `<th class="border p-1.5">${escapeHtml(d)}</th>`).join('')}
+          <th class="border p-1.5 text-right">Tổng</th><th class="border p-1.5 text-right">Kho Còn</th><th class="border p-1.5">Trạng Thái</th>
+        </tr></thead>
+        <tbody>${rowsHtml}</tbody>
+      </table>
+    </div>
+    <div class="bg-white p-3 rounded border">
+      <button type="button" data-op="confirmUniformReconcileAllocation" data-arg0="${periodId}" class="bg-emerald-600 text-white px-4 py-2 rounded text-sm font-bold hover:bg-emerald-700">✅ Xác Nhận Cấp Phát</button>
+    </div>
+  `;
+}
+function updateUniformReconcileQty(dept, key, value) {
+  const sep = key.indexOf('|||');
+  const name = key.slice(0, sep), size = key.slice(sep + 3);
+  const orig = uniformReconcileOriginal[dept]?.[key] || 0;
+  let qty = Math.max(0, Math.floor(Number(value) || 0));
+  if (qty > orig) qty = orig; // không cho tăng vượt số đăng ký gốc (server cũng tự chặn)
+  const items = uniformReconcileDraft[dept] || (uniformReconcileDraft[dept] = []);
+  const found = items.find(it => it.name === name && it.size === size);
+  if (found) found.qty = qty; else items.push({ name, size, qty });
+  renderUniformReconcile();
+}
+function checkUniformReconcileWarehouse() {
+  const periodId = uniformReconcileDraft.__periodId;
+  const period = (DB.uniformRegPeriods || []).find(p => p.id === periodId);
+  if (!period) return;
+  const central = computeUniformCentralStockClient();
+  const shortages = [];
+  for (const line of (period.catalogItems || [])) {
+    const key = `${line.name}|||${line.size}`;
+    const available = Math.max(0, central.get(key)?.available ?? 0);
+    let total = 0;
+    for (const dept of Object.keys(uniformReconcileDraft)) {
+      if (dept === '__periodId') continue;
+      const found = (uniformReconcileDraft[dept] || []).find(it => it.name === line.name && it.size === line.size);
+      if (found) total += found.qty;
+    }
+    if (total > available) shortages.push({ name: line.name, size: line.size, demand: total, available });
+  }
+  const box = document.getElementById('uniformReconcileCheckResult');
+  if (!box) return;
+  box.innerHTML = shortages.length
+    ? `<div class="bg-amber-50 border border-amber-300 text-amber-800 text-xs p-2 rounded mt-2">⚠️ ${shortages.length} dòng còn thiếu hàng: ${shortages.map(s => `"${escapeHtml(s.name)}" (${escapeHtml(s.size)}): cần ${s.demand}, còn ${s.available}`).join('; ')}</div>`
+    : `<div class="bg-green-50 border border-green-300 text-green-800 text-xs p-2 rounded mt-2">✅ Mọi mặt hàng đều đủ tồn kho so với tổng đăng ký — có thể Xác Nhận Cấp Phát ngay.</div>`;
+}
+function autoUniformReconcileAdjust() {
+  const periodId = uniformReconcileDraft.__periodId;
+  const period = (DB.uniformRegPeriods || []).find(p => p.id === periodId);
+  if (!period) return;
+  const central = computeUniformCentralStockClient();
+  for (const line of (period.catalogItems || [])) {
+    const key = `${line.name}|||${line.size}`;
+    const available = Math.max(0, central.get(key)?.available ?? 0);
+    const requests = {};
+    for (const dept of Object.keys(uniformReconcileDraft)) {
+      if (dept === '__periodId') continue;
+      const found = (uniformReconcileDraft[dept] || []).find(it => it.name === line.name && it.size === line.size);
+      requests[dept] = found ? found.qty : 0;
+    }
+    const total = Object.values(requests).reduce((a, b) => a + b, 0);
+    if (total <= available) continue;
+    const fair = uniformFairAllocate(requests, available);
+    for (const dept of Object.keys(fair)) {
+      const items = uniformReconcileDraft[dept] || (uniformReconcileDraft[dept] = []);
+      const found = items.find(it => it.name === line.name && it.size === line.size);
+      if (found) found.qty = fair[dept]; else items.push({ name: line.name, size: line.size, qty: fair[dept] });
+    }
+  }
+  renderUniformReconcile();
+  checkUniformReconcileWarehouse();
+}
+function resetUniformReconcileAdjust() {
+  const periodId = uniformReconcileDraft.__periodId;
+  if (!periodId) return;
+  const regs = (DB.uniformRegistrations || []).filter(r => r.periodId === periodId && r.status === 'SUBMITTED');
+  uniformReconcileDraft = { __periodId: periodId };
+  for (const r of regs) uniformReconcileDraft[r.dept] = (r.items || []).map(it => ({ ...it }));
+  renderUniformReconcile();
+  const box = document.getElementById('uniformReconcileCheckResult');
+  if (box) box.innerHTML = '';
+}
+async function confirmUniformReconcileAllocation(periodId) {
+  // Lưu điều chỉnh đang soạn (kể cả khi chỉ sửa tay, chưa bấm Tự Động Điều Chỉnh) TRƯỚC khi xác nhận, để
+  // server xác nhận ĐÚNG số đang hiện trên màn hình.
+  const adjustments = {};
+  for (const dept of Object.keys(uniformReconcileDraft)) {
+    if (dept === '__periodId') continue;
+    adjustments[dept] = uniformReconcileDraft[dept];
+  }
+  try {
+    await callRecordAction('uniformRegPeriods', periodId, 'save-adjustments', { adjustments });
+  } catch (err) { return alert(`⛔ Lỗi khi lưu điều chỉnh: ${err.message}`); }
+  showConfirmModal({
+    title: 'Xác Nhận Cấp Phát',
+    bodyHTML: 'Xác nhận cấp phát theo đúng số lượng đang hiển thị cho TẤT CẢ siêu thị của kỳ này? Tồn kho trung tâm sẽ bị trừ ngay, các siêu thị sẽ thấy phần của mình để xác nhận nhận hàng.',
+    confirmLabel: 'Xác Nhận Cấp Phát',
+    onConfirm: async () => {
+      let result;
+      try { result = await callRecordAction('uniformRegPeriods', periodId, 'confirm-allocation', {}); }
+      catch (err) { return alert(`⛔ ${err.message}`); }
+      const pIdx = DB.uniformRegPeriods.findIndex(x => x.id === periodId);
+      if (pIdx !== -1) DB.uniformRegPeriods[pIdx] = result.period;
+      for (const reg of (result.registrations || [])) {
+        const rIdx = DB.uniformRegistrations.findIndex(x => x.id === reg.id);
+        if (rIdx >= 0) DB.uniformRegistrations[rIdx] = reg;
+      }
+      logSystemAction('UNIFORM', 'CONFIRM_UNIFORM_REG_ALLOCATION', `Xác nhận cấp phát kỳ đăng ký [${result.period.name}]`, 'SUCCESS', result.period.name);
+      alert('✅ Đã xác nhận cấp phát! Các siêu thị có thể xác nhận nhận hàng.');
+      uniformReconcileDraft = {};
+      renderUniformReconcilePeriodOptions();
+    }
+  });
+}
+
+// ============ E) Phân Bổ Của Siêu Thị Tôi — Xác Nhận Nhận (uniformStoreManage) ============
+function renderUniformReceiveQueue() {
+  const wrap = document.getElementById('uniformReceiveListWrap');
+  const noNote = document.getElementById('uniformNoReceivePendingNote');
+  if (!wrap) return;
+  const rows = (DB.uniformRegistrations || []).filter(r => r.dept === currentUser.dept && (r.status === 'ALLOCATED' || r.status === 'RECEIVED'));
+  if (noNote) noNote.classList.toggle('hidden', rows.length > 0);
+  wrap.innerHTML = sortByCreatedAtDesc(rows).map(r => `
+    <div class="bg-white p-3 rounded border flex items-center justify-between gap-2 flex-wrap">
+      <div>
+        <div class="font-bold text-amber-900 text-xs">${escapeHtml(r.periodName || '')}</div>
+        <div class="text-[11px] text-gray-600">${uniformItemsSummary(r.adjustedItems)}</div>
+        <div class="mt-0.5">${uniformRegStatusBadge(r.status)}</div>
+      </div>
+      <div class="flex items-center gap-2">
+        ${r.status === 'ALLOCATED' ? `<button type="button" data-op="receiveUniformRegistrationAction" data-arg0="${r.id}" class="bg-amber-600 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-amber-700">✅ Xác Nhận Đã Nhận</button>` : ''}
+        <button type="button" data-op="viewUniformRegistrationSlip" data-arg0="${r.id}" class="text-teal-700 hover:underline text-xs font-bold">🖨️ Phiếu</button>
+      </div>
+    </div>
+  `).join('');
+}
+function receiveUniformRegistrationAction(id) {
+  showConfirmModal({
+    title: 'Xác Nhận Nhận Đồng Phục',
+    bodyHTML: 'Xác nhận siêu thị bạn đã nhận đủ số lượng đồng phục theo đợt phân bổ này? Sau khi xác nhận, số lượng sẽ được tính vào tồn kho siêu thị để cấp cho nhân viên.',
+    confirmLabel: 'Xác Nhận',
+    onConfirm: async () => {
+      let result;
+      try { result = await callRecordAction('uniformRegistrations', id, 'receive', {}); }
+      catch (err) { return alert(`⛔ ${err.message}`); }
+      const idx = DB.uniformRegistrations.findIndex(x => x.id === id);
+      if (idx !== -1) DB.uniformRegistrations[idx] = result.item;
+      if (result.shadowPeriod) {
+        const pIdx = DB.uniformPeriods.findIndex(x => x.id === result.shadowPeriod.id);
+        if (pIdx >= 0) DB.uniformPeriods[pIdx] = result.shadowPeriod; else DB.uniformPeriods.push(result.shadowPeriod);
+      }
+      logSystemAction('UNIFORM', 'RECEIVE_UNIFORM_REGISTRATION', `Xác nhận nhận đồng phục kỳ [${result.item.periodName}]`, 'SUCCESS', result.item.periodName);
+      alert('✅ Đã xác nhận nhận hàng! Tồn kho siêu thị bạn đã cập nhật.');
+      renderUniformReceiveQueue();
+      renderUniformMyRegistrations();
+      renderUniformStock();
+      renderUniformIssueItems();
+    }
+  });
+}
+
+// ============ F) Phiếu In — Đăng Ký/Cấp Phát/Nhận Hàng (dùng khung .approval-slip dùng chung) ============
+function buildUniformRegistrationSlipHTML(registration) {
+  const stageHTML = (label, done, who, when) => `
+    <div class="as-sign-col">
+      <span class="as-sign-role">${escapeHtml(label)}</span>
+      ${done ? `<span class="as-sign-stamp">ĐÃ XỬ LÝ</span><div class="as-sign-name">${escapeHtml(who || '')}</div><div class="as-sign-time">${escapeHtml(when || '')}</div>` : `<div class="as-sign-time text-gray-400">⏳ Chưa tới bước này</div>`}
+    </div>
+  `;
+  const signatureColumnsHTML = [
+    stageHTML('② Hành Chính Xác Nhận Cấp Phát', registration.status !== 'SUBMITTED', registration.allocatedByName, registration.allocatedAt),
+    stageHTML('③ Siêu Thị Xác Nhận Nhận', registration.status === 'RECEIVED', registration.receivedByName, registration.receivedAt)
+  ].join('');
+  const statusLabel = registration.status === 'RECEIVED' ? 'Đã nhận hàng' : (registration.status === 'ALLOCATED' ? 'Đã xác nhận cấp phát, chờ siêu thị nhận' : 'Chờ xác nhận cấp phát');
+  const bodyHTML = `
+    <table class="as-field-table">
+      <tr><td class="as-label">Kỳ đăng ký:</td><td>${escapeHtml(registration.periodName || '')}</td></tr>
+      <tr><td class="as-label">Siêu thị:</td><td>${escapeHtml(registration.dept)}</td></tr>
+      <tr><td class="as-label">Trạng thái:</td><td>${escapeHtml(statusLabel)}</td></tr>
+    </table>
+    <div class="as-section-title">① Số Lượng Siêu Thị Đăng Ký — Đã Cấp Phát</div>
+    <table class="as-items-table">
+      <thead><tr><th>Mặt hàng</th><th>Size</th><th>SL Đăng Ký</th><th>SL Cấp Phát</th></tr></thead>
+      <tbody>
+        ${(registration.items || []).map(it => {
+          const adj = (registration.adjustedItems || []).find(a => a.name === it.name && a.size === it.size);
+          return `<tr><td>${escapeHtml(it.name)}</td><td class="as-items-center">${escapeHtml(it.size)}</td><td class="as-items-center">${it.qty}</td><td class="as-items-center">${adj ? adj.qty : '—'}</td></tr>`;
+        }).join('')}
+      </tbody>
+    </table>
+  `;
+  return buildApprovalSlipShellHTML({
+    formCode: 'Đồng Phục — Đăng Ký & Phân Bổ',
+    title: 'Phiếu Đăng Ký — Cấp Phát — Nhận Đồng Phục',
+    approvedNote: registration.status === 'RECEIVED' ? '✅ Đã hoàn tất — siêu thị đã xác nhận nhận hàng' : (registration.status === 'ALLOCATED' ? '📦 Đã cấp phát, chờ siêu thị xác nhận nhận' : '⏳ Đang chờ Hành Chính xác nhận cấp phát'),
+    bodyHTML,
+    requesterRoleLabel: '① Siêu Thị Đăng Ký',
+    requesterName: registration.creatorName,
+    requesterUsername: registration.creator,
+    requesterTime: `Đăng ký lúc: ${escapeHtml(registration.createdAt || '')}`,
+    signatureColumnsHTML,
+    footerNote: 'Phiếu được lập trên Hệ thống Văn phòng điện tử (VPĐT), theo dõi đủ 3 mốc: Đăng ký — Xác nhận cấp phát — Xác nhận nhận hàng.'
+  });
+}
+function canAccessUniformRegistrationSlip(user, r) {
+  if (!r) return false;
+  if (user.perms?.admin || user.perms?.uniformManage) return true;
+  return r.dept === user.dept;
+}
+function viewUniformRegistrationSlip(id) {
+  const r = (DB.uniformRegistrations || []).find(x => x.id === id);
+  if (!r) return;
+  if (!canAccessUniformRegistrationSlip(currentUser, r)) return alert('⛔ Bạn không có quyền xem phiếu này.');
+  document.getElementById('viewModalTitle').innerText = `📝 Phiếu Đăng Ký — ${r.periodName || ''}`;
+  document.getElementById('viewModalSub').innerText = `Siêu thị: ${r.dept}`;
+  document.getElementById('viewModalFooterInfo').innerText = `Trạng thái: ${r.status}`;
+  document.getElementById('viewModalContent').innerHTML = buildUniformRegistrationSlipHTML(r);
+  document.getElementById('viewDocModal').classList.remove('hidden');
+}
+
+// Phiếu Cấp Phát Cho Nhân Viên (uniformIssuances — yêu cầu nghiệp vụ: "cũng tự động tạo ra phiếu để sau
+// này có thể in ra lưu") — dùng chung khung .approval-slip, KHÔNG đổi gì logic cấp phát/xác nhận đã có.
+function buildUniformIssuanceSlipHTML(issuance) {
+  const bodyHTML = `
+    <table class="as-field-table">
+      <tr><td class="as-label">Siêu thị:</td><td>${escapeHtml(issuance.dept || '')}</td></tr>
+      <tr><td class="as-label">Nhân viên nhận:</td><td>${escapeHtml(issuance.employeeName || '')}</td></tr>
+      <tr><td class="as-label">Mã phiếu:</td><td>${escapeHtml(issuance.code || `#${issuance.id}`)}</td></tr>
+      ${issuance.note ? `<tr><td class="as-label">Ghi chú:</td><td>${escapeHtml(issuance.note)}</td></tr>` : ''}
+    </table>
+    <div class="as-section-title">Mặt Hàng Cấp Phát</div>
+    <table class="as-items-table">
+      <thead><tr><th>Mặt hàng</th><th>Size</th><th>Số lượng</th></tr></thead>
+      <tbody>${(issuance.items || []).map(it => `<tr><td>${escapeHtml(it.name)}</td><td class="as-items-center">${escapeHtml(it.size || '—')}</td><td class="as-items-center">${it.qty}</td></tr>`).join('')}</tbody>
+    </table>
+  `;
+  const signatureColumnsHTML = `
+    <div class="as-sign-col">
+      <span class="as-sign-role">Nhân Viên Nhận</span>
+      ${issuance.ackStatus === 'ACKNOWLEDGED' ? `<span class="as-sign-stamp">ĐÃ XÁC NHẬN</span><div class="as-sign-name">${escapeHtml(issuance.employeeName || '')}</div><div class="as-sign-time">${escapeHtml(issuance.ackAt || '')}</div>` : `<div class="as-sign-time text-gray-400">⏳ Chưa xác nhận</div>`}
+    </div>
+  `;
+  return buildApprovalSlipShellHTML({
+    formCode: 'Đồng Phục — Cấp Phát Nhân Viên',
+    title: 'Phiếu Cấp Phát Đồng Phục Cho Nhân Viên',
+    approvedNote: issuance.ackStatus === 'ACKNOWLEDGED' ? '✅ Nhân viên đã xác nhận đã nhận' : '⏳ Đang chờ nhân viên xác nhận',
+    bodyHTML,
+    requesterRoleLabel: 'Người Cấp Phát',
+    requesterName: issuance.creatorName,
+    requesterUsername: issuance.creator,
+    requesterTime: `Cấp phát lúc: ${escapeHtml(issuance.createdAt || '')}`,
+    signatureColumnsHTML,
+    footerNote: 'Phiếu được lập trên Hệ thống Văn phòng điện tử (VPĐT) — lưu lại khi cần đối chiếu sau này.'
+  });
+}
+function canAccessUniformIssuanceSlip(user, issuance) {
+  if (!issuance) return false;
+  if (user.perms?.admin || user.perms?.uniformManage) return true;
+  if (issuance.employeeUsername === user.username) return true;
+  return !!(user.perms?.uniformStoreManage && issuance.dept === user.dept);
+}
+function viewUniformIssuanceSlip(id) {
+  const issuance = (DB.uniformIssuances || []).find(x => x.id === id);
+  if (!issuance) return;
+  if (!canAccessUniformIssuanceSlip(currentUser, issuance)) return alert('⛔ Bạn không có quyền xem phiếu này.');
+  document.getElementById('viewModalTitle').innerText = `👤 Phiếu Cấp Phát — ${issuance.employeeName || ''}`;
+  document.getElementById('viewModalSub').innerText = `Siêu thị: ${issuance.dept || ''}`;
+  document.getElementById('viewModalFooterInfo').innerText = issuance.ackStatus === 'ACKNOWLEDGED' ? 'Đã xác nhận' : 'Chờ xác nhận';
+  document.getElementById('viewModalContent').innerHTML = buildUniformIssuanceSlipHTML(issuance);
+  document.getElementById('viewDocModal').classList.remove('hidden');
+}

@@ -531,6 +531,58 @@ BEGIN
 END
 GO
 
+/* ===== Đồng Phục — Quy Trình "Đăng Ký & Phân Bổ" (12/2026, lib/uniformCentralRegistration.js) =====
+   3 bảng MỚI, HOÀN TOÀN TÁCH BIỆT với uniformPeriods/uniformTransfers/uniformIssuances/
+   uniformStockAdjustments ở trên (không đổi gì các bảng đó) — xem chú thích đầu lib/uniformCentralRegistration.js
+   cho điểm nối DUY NHẤT với hệ thống cũ (receive -> tự push 1 allocation CONFIRMED vào 1 bản ghi
+   UniformPeriods "ẩn danh", KHÔNG cần đổi schema UniformPeriods). */
+
+/* uniformStockIns — sổ nhập kho trung tâm, cộng dồn, không có field dùng lọc quyền xem (chỉ Hành Chính
+   đọc được toàn bộ, xem canViewUniformStockIn() — lib/recordViewScope.js) nên không cần cột ngoài
+   Id/CreatedAt/Payload. */
+IF OBJECT_ID('dbo.UniformStockIns', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.UniformStockIns (
+        Id          BIGINT         NOT NULL CONSTRAINT PK_UniformStockIns PRIMARY KEY,
+        CreatedAt   DATETIME2(3)   NOT NULL DEFAULT SYSUTCDATETIME(),
+        Payload     NVARCHAR(MAX)  NOT NULL
+    );
+END
+GO
+
+/* uniformRegPeriods — kỳ đăng ký (Hành Chính tạo, chọn danh mục+hạn). RegStatus dùng lọc/đếm nhanh
+   (OPEN/CLOSED) — không có field quyền xem riêng (mọi tài khoản còn quyền module đều xem được toàn bộ,
+   xem filterUniformRegPeriodsForUser()). */
+IF OBJECT_ID('dbo.UniformRegPeriods', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.UniformRegPeriods (
+        Id          BIGINT         NOT NULL CONSTRAINT PK_UniformRegPeriods PRIMARY KEY,
+        CreatedAt   DATETIME2(3)   NOT NULL DEFAULT SYSUTCDATETIME(),
+        Creator     NVARCHAR(100)  NULL,
+        RegStatus   NVARCHAR(20)   NOT NULL,
+        Payload     NVARCHAR(MAX)  NOT NULL
+    );
+END
+GO
+
+/* uniformRegistrations — đăng ký của TỪNG siêu thị cho 1 kỳ. PeriodId/Dept/Status là 3 field dùng lọc
+   quyền xem + đối soát (canViewUniformRegistration(), prepareConfirmAllocation() — lib/recordViewScope.js/
+   lib/uniformCentralRegistration.js). */
+IF OBJECT_ID('dbo.UniformRegistrations', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.UniformRegistrations (
+        Id          BIGINT         NOT NULL CONSTRAINT PK_UniformRegistrations PRIMARY KEY,
+        CreatedAt   DATETIME2(3)   NOT NULL DEFAULT SYSUTCDATETIME(),
+        PeriodId    BIGINT         NOT NULL,
+        Dept        NVARCHAR(100)  NOT NULL,
+        Status      NVARCHAR(20)   NOT NULL,
+        Payload     NVARCHAR(MAX)  NOT NULL
+    );
+    CREATE INDEX IX_UniformRegistrations_Period ON dbo.UniformRegistrations (PeriodId);
+    CREATE INDEX IX_UniformRegistrations_Dept ON dbo.UniformRegistrations (Dept, CreatedAt DESC);
+END
+GO
+
 IF OBJECT_ID('dbo.BudgetEntries', 'U') IS NULL
 BEGIN
     CREATE TABLE dbo.BudgetEntries (

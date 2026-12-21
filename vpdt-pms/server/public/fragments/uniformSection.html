@@ -3,6 +3,7 @@
     <div class="flex flex-wrap gap-2 border-b pb-2">
       <button type="button" data-op="setUniformSubTab" data-arg0="PERIODS" id="btnUniformSubPeriods" class="hidden px-3 py-1.5 rounded text-xs font-bold bg-teal-700 text-white">📦 Kỳ Cấp Phát</button>
       <button type="button" data-op="setUniformSubTab" data-arg0="STORE" id="btnUniformSubStore" class="hidden px-3 py-1.5 rounded text-xs font-bold bg-gray-200 text-gray-700">✅ Xác Nhận / Cấp Phát</button>
+      <button type="button" data-op="setUniformSubTab" data-arg0="REGISTRATION" id="btnUniformSubRegistration" class="hidden px-3 py-1.5 rounded text-xs font-bold bg-gray-200 text-gray-700">📝 Đăng Ký & Phân Bổ</button>
       <button type="button" data-op="setUniformSubTab" data-arg0="STOCK" id="btnUniformSubStock" class="px-3 py-1.5 rounded text-xs font-bold bg-gray-200 text-gray-700">📊 Kho Đồng Phục</button>
       <button type="button" data-op="setUniformSubTab" data-arg0="DASHBOARD" id="btnUniformSubDashboard" class="px-3 py-1.5 rounded text-xs font-bold bg-gray-200 text-gray-700">📈 Tổng Quan</button>
     </div>
@@ -509,6 +510,131 @@
           </table>
         </div>
       </div>
+    </div>
+
+    <!-- Sub-tab: Đăng Ký & Phân Bổ (12/2026, lib/uniformCentralRegistration.js) — kho trung tâm + kỳ
+         đăng ký kiểu VPP + đối soát tự động điều chỉnh + phân bổ/xác nhận nhận + phiếu in. 5 khối gác
+         quyền RIÊNG trong CÙNG 1 subtab (giống hệt khuôn "STORE" ở trên đã gộp nhiều khối theo vai trò) —
+         xem module-dongphuc.js setUniformSubTab(). -->
+    <div id="uniformSubRegistration" class="hidden space-y-4">
+
+      <!-- A) Kho Trung Tâm (Hành Chính — uniformManage) -->
+      <div id="uniformStockInWrap" class="hidden bg-slate-50 p-4 rounded border border-slate-200 space-y-3">
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <h3 class="font-bold text-gray-800 text-base flex items-center gap-2">🏬 Kho Trung Tâm</h3>
+          <button type="button" data-op="openUniformStockInForm" id="btnUniformStockInNew" class="bg-slate-600 text-white px-4 py-1.5 rounded text-xs font-bold hover:bg-slate-700">+ Nhập Kho</button>
+        </div>
+        <div id="uniformStockInFormWrap" class="hidden grid grid-cols-1 md:grid-cols-4 gap-2 items-end bg-white p-3 rounded border">
+          <div>
+            <label class="block font-semibold text-gray-600 mb-1 text-xs">Mặt Hàng</label>
+            <select id="uniformStockInName" data-op-change="renderUniformStockInSizeOptions" class="w-full border p-1.5 rounded text-xs bg-white">
+              <option value="">-- Chọn mặt hàng --</option>
+            </select>
+          </div>
+          <div>
+            <label class="block font-semibold text-gray-600 mb-1 text-xs">Size</label>
+            <select id="uniformStockInSize" class="w-full border p-1.5 rounded text-xs bg-white"><option value="">-- Size --</option></select>
+          </div>
+          <div>
+            <label class="block font-semibold text-gray-600 mb-1 text-xs">Số Lượng</label>
+            <input id="uniformStockInQty" type="number" min="1" class="w-full border p-1.5 rounded text-xs">
+          </div>
+          <div>
+            <label class="block font-semibold text-gray-600 mb-1 text-xs">Ghi Chú</label>
+            <input id="uniformStockInNote" class="w-full border p-1.5 rounded text-xs">
+          </div>
+          <div class="md:col-span-4">
+            <button type="button" data-op="submitUniformStockIn" class="bg-emerald-600 text-white px-4 py-1.5 rounded text-xs font-bold hover:bg-emerald-700">+ Ghi Nhận Nhập Kho</button>
+            <button type="button" data-op="closeUniformStockInForm" class="ml-2 text-gray-600 text-xs font-bold hover:underline">✕ Thu Gọn</button>
+          </div>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full border-collapse text-xs bg-white">
+            <thead><tr class="bg-gray-100 text-left">
+              <th class="border p-1.5">Mặt Hàng</th><th class="border p-1.5">Size</th>
+              <th class="border p-1.5 text-right">Đã Nhập</th><th class="border p-1.5 text-right">Đã Cam Kết Cấp</th><th class="border p-1.5 text-right">Còn Lại</th>
+            </tr></thead>
+            <tbody id="uniformCentralStockTableBody"></tbody>
+          </table>
+        </div>
+        <details class="text-xs text-gray-500">
+          <summary class="cursor-pointer font-semibold">Lịch sử nhập kho</summary>
+          <table class="w-full border-collapse text-xs bg-white mt-2">
+            <thead><tr class="bg-gray-100 text-left"><th class="border p-1.5">Lúc</th><th class="border p-1.5">Mặt Hàng</th><th class="border p-1.5">Size</th><th class="border p-1.5 text-right">SL</th><th class="border p-1.5">Ghi Chú</th><th class="border p-1.5">Người Nhập</th><th class="border p-1.5"></th></tr></thead>
+            <tbody id="uniformStockInHistoryBody"></tbody>
+          </table>
+        </details>
+      </div>
+
+      <!-- B) Tạo Kỳ Đăng Ký (Hành Chính — uniformManage) -->
+      <div id="uniformRegPeriodWrap" class="hidden bg-slate-50 p-4 rounded border border-slate-200 space-y-3">
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <h3 class="font-bold text-gray-800 text-base flex items-center gap-2">🗓️ Kỳ Đăng Ký Đồng Phục</h3>
+          <button type="button" data-op="openUniformRegPeriodForm" id="btnUniformRegPeriodNew" class="bg-teal-700 text-white px-4 py-1.5 rounded text-xs font-bold hover:bg-teal-800">+ Tạo Kỳ Đăng Ký</button>
+        </div>
+        <div id="uniformRegPeriodFormWrap" class="hidden space-y-2 bg-white p-3 rounded border">
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-2">
+            <div>
+              <label class="block font-semibold text-gray-600 mb-1 text-xs">Tên Kỳ Đăng Ký</label>
+              <input id="uniformRegPeriodName" class="w-full border p-1.5 rounded text-xs">
+            </div>
+            <div>
+              <label class="block font-semibold text-gray-600 mb-1 text-xs">Hạn Đăng Ký (để trống = chỉ đóng bằng tay)</label>
+              <input id="uniformRegPeriodDeadline" type="date" class="w-full border p-1.5 rounded text-xs">
+            </div>
+          </div>
+          <div>
+            <label class="block font-semibold text-gray-600 mb-1 text-xs">Ghi Chú</label>
+            <input id="uniformRegPeriodNote" class="w-full border p-1.5 rounded text-xs">
+          </div>
+          <div>
+            <label class="block font-semibold text-gray-600 mb-1 text-xs">Chọn Mặt Hàng — Size Cho Phép Đăng Ký (từ Danh Mục Đồng Phục)</label>
+            <div id="uniformRegPeriodCatalogPicker" class="grid grid-cols-2 md:grid-cols-4 gap-1.5 bg-gray-50 p-2 rounded border max-h-56 overflow-y-auto text-xs"></div>
+          </div>
+          <div>
+            <button type="button" data-op="submitUniformRegPeriod" class="bg-emerald-600 text-white px-4 py-1.5 rounded text-xs font-bold hover:bg-emerald-700">🚀 Mở Kỳ Đăng Ký</button>
+            <button type="button" data-op="closeUniformRegPeriodForm" class="ml-2 text-gray-600 text-xs font-bold hover:underline">✕ Thu Gọn</button>
+          </div>
+        </div>
+        <div id="uniformRegPeriodsListWrap" class="space-y-2"></div>
+      </div>
+
+      <!-- C) Siêu Thị Đăng Ký (uniformRegister / uniformStoreManage) -->
+      <div id="uniformRegisterWrap" class="hidden bg-slate-50 p-4 rounded border border-slate-200 space-y-3">
+        <h3 class="font-bold text-gray-800 text-base flex items-center gap-2">📝 Đăng Ký Đồng Phục</h3>
+        <div>
+          <label class="block font-semibold text-gray-600 mb-1 text-xs">Chọn Kỳ Đăng Ký Đang Mở</label>
+          <select id="uniformRegisterPeriodSelect" data-op-change="renderUniformRegisterForm" class="w-full md:w-96 border p-1.5 rounded text-xs bg-white"><option value="">-- Chọn kỳ --</option></select>
+        </div>
+        <div id="uniformRegisterFormBody"></div>
+        <div class="pt-2 border-t">
+          <h4 class="font-bold text-sm text-gray-700 mb-2">Đăng ký của siêu thị tôi (mọi kỳ)</h4>
+          <div class="overflow-x-auto">
+            <table class="w-full border-collapse text-xs bg-white">
+              <thead><tr class="bg-gray-100 text-left"><th class="border p-1.5">Kỳ Đăng Ký</th><th class="border p-1.5">Mặt Hàng Đã Đăng Ký</th><th class="border p-1.5">Trạng Thái</th><th class="border p-1.5"></th></tr></thead>
+              <tbody id="uniformMyRegistrationsBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- D) Đối Soát & Điều Chỉnh (Hành Chính — uniformManage) -->
+      <div id="uniformReconcileWrap" class="hidden bg-slate-50 p-4 rounded border border-slate-200 space-y-3">
+        <h3 class="font-bold text-gray-800 text-base flex items-center gap-2">⚖️ Đối Soát Kho & Điều Chỉnh</h3>
+        <div>
+          <label class="block font-semibold text-gray-600 mb-1 text-xs">Chọn Kỳ Đăng Ký Đã Đóng</label>
+          <select id="uniformReconcilePeriodSelect" data-op-change="renderUniformReconcile" class="w-full md:w-96 border p-1.5 rounded text-xs bg-white"><option value="">-- Chọn kỳ --</option></select>
+        </div>
+        <div id="uniformReconcileBody"></div>
+      </div>
+
+      <!-- E) Phân Bổ Của Siêu Thị Tôi — Xác Nhận Nhận (uniformStoreManage) -->
+      <div id="uniformReceiveWrap" class="hidden bg-slate-50 p-4 rounded border border-slate-200 space-y-3">
+        <h3 class="font-bold text-gray-800 text-base flex items-center gap-2">📦 Phân Bổ — Xác Nhận Nhận</h3>
+        <div id="uniformNoReceivePendingNote" class="hidden text-xs text-gray-500 italic bg-white p-3 rounded border">Không có đợt phân bổ nào đang chờ xác nhận nhận.</div>
+        <div id="uniformReceiveListWrap" class="space-y-2"></div>
+      </div>
+
     </div>
 
   

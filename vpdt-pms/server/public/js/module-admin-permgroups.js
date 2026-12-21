@@ -737,6 +737,7 @@ const PERM_KEY_VN_LABELS = {
   "uniformApprove": "Đồng Phục — ✔️ Duyệt Kỳ Cấp Phát / Điều Chuyển Kho",
   "uniformManage": "Đồng Phục — 📦 Hành Chính (tạo kỳ cấp phát, phân bổ xuống siêu thị)",
   "uniformStoreManage": "Đồng Phục — ✅ Giám Đốc Siêu Thị (xác nhận nhận, cấp phát, báo Hỏng/Hủy, thu hồi từ nhân viên)",
+  "uniformRegister": "Đồng Phục — 📝 Đăng Ký Đồng Phục (Đăng Ký & Phân Bổ)",
   "uploadAll": "Tài Liệu — Tải lên (tự khoá đúng phòng ban)",
   "vppAllowSelfApprove": "Văn Phòng Phẩm — ⚠️ Cho Phép Tự Duyệt/Tự Xử Lý Văn Phòng Phẩm Do Chính Mình Tạo/Trình",
   "vppManage": "Văn Phòng Phẩm — ✅ Quản lý (tạo/kết thúc kỳ, báo cáo tổng hợp)",

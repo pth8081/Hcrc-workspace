@@ -1330,6 +1330,35 @@ function filterUniformTransfersForUser(items, user) {
   return (items || []).filter(t => canViewUniformTransfer(user, t));
 }
 
+// ===== Quy Trình "Đăng Ký & Phân Bổ" (12/2026, lib/uniformCentralRegistration.js) =====
+// uniformStockIns (sổ nhập kho trung tâm): CHỈ Hành Chính (uniformManage/admin) xem được — siêu thị
+// không cần biết chi tiết từng lần nhập kho (ngày, ghi chú, ai nhập), chỉ tương tác qua kết quả đối soát
+// do Hành Chính tự xử lý (đúng thiết kế — xem lib/uniformCentralRegistration.js).
+function canViewUniformStockIn(user) {
+  return !!(user?.perms?.admin || user?.perms?.uniformManage);
+}
+function filterUniformStockInsForUser(items, user) {
+  return canViewUniformStockIn(user) ? (items || []) : [];
+}
+
+// uniformRegPeriods (kỳ đăng ký): KHÔNG có nội dung nhạy cảm (chỉ tên/ghi chú/danh mục/hạn đăng ký) —
+// bất kỳ ai còn quyền vào module "Đồng Phục" (đã gác ở MODULE_ACCESS_GATED_COLLECTIONS.uniform/
+// hasModuleAccessServer tại nơi gọi) đều cần thấy ĐẦY ĐỦ danh sách kỳ để biết mà đăng ký.
+function filterUniformRegPeriodsForUser(items, user) {
+  return user ? (items || []) : [];
+}
+
+// uniformRegistrations: Hành Chính (uniformManage/admin) xem toàn bộ (đối soát mọi siêu thị); người có
+// uniformRegister/uniformStoreManage CHỈ xem đăng ký của đúng siêu thị mình.
+function canViewUniformRegistration(user, item) {
+  if (!user || !item) return false;
+  if (user.perms?.admin || user.perms?.uniformManage) return true;
+  return !!(item.dept === user.dept && (user.perms?.uniformStoreManage || user.perms?.uniformRegister));
+}
+function filterUniformRegistrationsForUser(items, user) {
+  return (items || []).filter(r => canViewUniformRegistration(user, r));
+}
+
 // onboardingProgress (Đào Tạo Tân Binh — "Phân Công"): trước đây KHÔNG có lớp lọc nào ở đây — lộ trọn
 // vẹn qua GET /api/data cho BẤT KỲ ai đã đăng nhập, kể cả stage3Note (nhận xét đánh giá tự do của quản
 // lý về nhân viên, dữ liệu riêng tư cùng bản chất với hrFeedback). 3 nhóm được xem: (1) trainingManage/
@@ -1840,7 +1869,11 @@ const MODULE_ACCESS_GATED_COLLECTIONS = {
   // ĐỘNG (duyệt/từ chối/hủy/sửa nháp/cấp phát...) ở routes/records.js vẫn cần middleware router.use()
   // riêng (mirror khuôn router.use('/carRegs', ...)), xem chú thích tại đó.
   license: ['licenses'],
-  uniform: ['uniformPeriods', 'uniformIssuances', 'uniformStockAdjustments', 'uniformTransfers'],
+  // uniformStockIns/uniformRegPeriods/uniformRegistrations (12/2026, lib/uniformCentralRegistration.js —
+  // quy trình "Đăng Ký & Phân Bổ" mới) — thêm NGAY vào đây từ đầu (không để lặp lại đúng lỗi "LỖI ĐÃ VÁ"
+  // ở trên của chính module này) để GET /api/data(/lazy) zero-out đúng VÀ COLLECTION_TO_MODULE_ACCESS_KEY
+  // (routes/create.js) tự gác đúng route tạo mới.
+  uniform: ['uniformPeriods', 'uniformIssuances', 'uniformStockAdjustments', 'uniformTransfers', 'uniformStockIns', 'uniformRegPeriods', 'uniformRegistrations'],
   // LỖI ĐÃ VÁ (re-audit lần 4, mức Cao): "office" (Tổng Hợp — paymentRequests/officeReqs) đã có gate
   // Khối 0 đúng ở khâu TẠO MỚI (EXTRA_CREATE_MODULE_ACCESS_KEY, routes/create.js) VÀ khâu HÀNH ĐỘNG
   // (`router.use('/paymentRequests'|'/officeReqs', ...)` ở routes/records.js), nhưng canViewPaymentRequest()/
@@ -2054,6 +2087,9 @@ module.exports = {
   canViewUniformIssuance, filterUniformIssuancesForUser,
   canViewUniformStockAdjustment, filterUniformStockAdjustmentsForUser,
   canViewUniformTransfer, filterUniformTransfersForUser,
+  canViewUniformStockIn, filterUniformStockInsForUser,
+  filterUniformRegPeriodsForUser,
+  canViewUniformRegistration, filterUniformRegistrationsForUser,
   canViewBudgetEntry, filterBudgetEntriesForUser,
   canViewBudgetLine, filterBudgetLinesForUser,
   canViewBudgetPeriod, filterBudgetPeriodsForUser,

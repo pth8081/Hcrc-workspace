@@ -25,7 +25,9 @@ const {
   filterTrainingTestSubmissionsForUser, filterTrainingRegistrationsForUser, filterTrainingDocumentProgressForUser,
   sanitizeTrainingClassesForUser,
   filterRecruitmentReferralsForUser, filterItPriceApprovalsForUser, filterItSupportTicketsForUser,
-  filterUniformPeriodsForUser, filterUniformIssuancesForUser, filterUniformStockAdjustmentsForUser, filterUniformTransfersForUser, filterBudgetEntriesForUser, filterBudgetLinesForUser, filterBudgetPeriodsForUser,
+  filterUniformPeriodsForUser, filterUniformIssuancesForUser, filterUniformStockAdjustmentsForUser, filterUniformTransfersForUser,
+  filterUniformStockInsForUser, filterUniformRegPeriodsForUser, filterUniformRegistrationsForUser,
+  filterBudgetEntriesForUser, filterBudgetLinesForUser, filterBudgetPeriodsForUser,
   filterOperationOrdersForUser, filterOperationStoreOpeningsForUser, filterOperationRepairsForUser,
   filterShelfLocationsForUser, filterShelfRecordsForUser, filterShelfStockThresholdsForUser,
   filterStocktakeSessionsForUser, filterStocktakeCountsForUser, filterStocktakeUserAccessForUser,
@@ -2185,7 +2187,11 @@ const LAZY_DATA_GROUPS = {
       { key: 'uniformPeriods', filter: filterUniformPeriodsForUser },
       { key: 'uniformIssuances', filter: filterUniformIssuancesForUser },
       { key: 'uniformStockAdjustments', filter: filterUniformStockAdjustmentsForUser },
-      { key: 'uniformTransfers', filter: filterUniformTransfersForUser }
+      { key: 'uniformTransfers', filter: filterUniformTransfersForUser },
+      // Quy Trình "Đăng Ký & Phân Bổ" (12/2026, lib/uniformCentralRegistration.js).
+      { key: 'uniformStockIns', filter: filterUniformStockInsForUser },
+      { key: 'uniformRegPeriods', filter: filterUniformRegPeriodsForUser },
+      { key: 'uniformRegistrations', filter: filterUniformRegistrationsForUser }
     ]
   },
   budget: {

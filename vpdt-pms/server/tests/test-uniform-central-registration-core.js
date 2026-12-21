@@ -1,0 +1,226 @@
+// server/tests/test-uniform-central-registration-core.js
+//
+// Test THUẦN (không DB/network) cho toàn bộ logic nghiệp vụ của lib/uniformCentralRegistration.js —
+// Quy Trình "Đăng Ký & Phân Bổ" MỚI của module Đồng Phục (12/2026, theo yêu cầu người dùng): kho trung
+// tâm + kỳ đăng ký kiểu VPP + đối soát/tự động điều chỉnh khi tổng đăng ký vượt tồn kho + phân bổ/xác
+// nhận nhận. File này cover riêng các hàm TÍNH TOÁN/VALIDATE thuần (không cần HTTP/mock server) —
+// xem tests/test-uniform-registration-flow.js cho luồng HTTP đầy đủ (tạo kỳ -> đăng ký -> đối soát ->
+// xác nhận cấp phát -> xác nhận nhận -> vào tồn kho siêu thị).
+//
+// Chạy: node server/tests/test-uniform-central-registration-core.js
+'use strict';
+const assert = require('assert');
+const uniformReg = require('../lib/uniformCentralRegistration');
+
+let passed = 0, failed = 0;
+function test(name, fn) {
+  try { fn(); console.log(`PASS: ${name}`); passed++; }
+  catch (err) { console.log(`FAIL: ${name}\n  -> ${err.message}`); failed++; }
+}
+
+const HC = { username: 'hc1', name: 'Hành Chính', dept: 'Hành Chính', perms: { uniformManage: true } };
+const GD_A = { username: 'gd_a', name: 'GĐ Siêu Thị A', dept: 'Siêu Thị A', perms: { uniformStoreManage: true } };
+const REGISTER_ONLY = { username: 'reg_a', name: 'Nhân Viên Đăng Ký A', dept: 'Siêu Thị A', perms: { uniformRegister: true } };
+const NO_PERM = { username: 'nobody', name: 'Không Quyền', dept: 'Siêu Thị A', perms: {} };
+const CATALOG = [{ id: 1, name: 'Áo Polo', sizes: ['M', 'L', 'XL'] }, { id: 2, name: 'Quần Tây', sizes: ['30', '31'] }];
+
+// ===== Quyền =====
+test('canManageUniform: uniformManage/admin true, khác false', () => {
+  assert.strictEqual(uniformReg.canManageUniform(HC), true);
+  assert.strictEqual(uniformReg.canManageUniform({ perms: { admin: true } }), true);
+  assert.strictEqual(uniformReg.canManageUniform(GD_A), false);
+});
+test('canRegisterUniform: uniformRegister/uniformStoreManage/admin đều true, không quyền false', () => {
+  assert.strictEqual(uniformReg.canRegisterUniform(REGISTER_ONLY), true);
+  assert.strictEqual(uniformReg.canRegisterUniform(GD_A), true, 'uniformStoreManage tự động có năng lực đăng ký');
+  assert.strictEqual(uniformReg.canRegisterUniform(NO_PERM), false);
+});
+
+// ===== computeUniformCentralStock =====
+test('computeUniformCentralStock: cộng dồn nhiều lần nhập kho, trừ ALLOCATED+RECEIVED, bỏ qua SUBMITTED', () => {
+  const stockIns = [
+    { name: 'Áo Polo', size: 'L', qty: 50 },
+    { name: 'Áo Polo', size: 'L', qty: 30 }
+  ];
+  const regs = [
+    { status: 'SUBMITTED', adjustedItems: [{ name: 'Áo Polo', size: 'L', qty: 999 }] }, // KHÔNG được trừ
+    { status: 'ALLOCATED', adjustedItems: [{ name: 'Áo Polo', size: 'L', qty: 20 }] },
+    { status: 'RECEIVED', adjustedItems: [{ name: 'Áo Polo', size: 'L', qty: 15 }] }
+  ];
+  const central = uniformReg.computeUniformCentralStock(stockIns, regs);
+  const row = central.get('Áo Polo|||L');
+  assert.strictEqual(row.stockedIn, 80);
+  assert.strictEqual(row.allocated, 35, 'chỉ cộng ALLOCATED+RECEIVED, bỏ qua SUBMITTED');
+  assert.strictEqual(row.available, 45);
+});
+
+// ===== assertStockInDeletable =====
+test('assertStockInDeletable: chặn xoá nếu làm tồn kho trung tâm âm so với đã cam kết', () => {
+  const stockIns = [{ id: 1, name: 'Áo Polo', size: 'L', qty: 20 }];
+  const regs = [{ status: 'ALLOCATED', adjustedItems: [{ name: 'Áo Polo', size: 'L', qty: 15 }] }];
+  assert.throws(() => uniformReg.assertStockInDeletable(stockIns[0], stockIns, regs), /409|tồn kho trung tâm/i);
+});
+test('assertStockInDeletable: cho phép xoá nếu không làm âm', () => {
+  // Xoá dòng #1 (qty 20): tổng nhập kho còn lại 10 (từ dòng #2) — vẫn ĐỦ che phần đã cam kết (5), nên
+  // KHÔNG bị chặn. (10 - 5 = 5 >= 0, không âm.)
+  const stockIns = [{ id: 1, name: 'Áo Polo', size: 'L', qty: 20 }, { id: 2, name: 'Áo Polo', size: 'L', qty: 10 }];
+  const regs = [{ status: 'ALLOCATED', adjustedItems: [{ name: 'Áo Polo', size: 'L', qty: 5 }] }];
+  assert.doesNotThrow(() => uniformReg.assertStockInDeletable(stockIns[0], stockIns, regs));
+});
+
+// ===== sanitizeRegPeriodCatalogItems =====
+test('sanitizeRegPeriodCatalogItems: lọc đúng khớp Danh Mục, bỏ size sai/mặt hàng không có, dedupe', () => {
+  const result = uniformReg.sanitizeRegPeriodCatalogItems([
+    { name: 'Áo Polo', size: 'L' },
+    { name: 'Áo Polo', size: 'XXL' }, // size không có trong catalog -> bỏ
+    { name: 'Không Tồn Tại', size: 'M' }, // mặt hàng không có -> bỏ
+    { name: 'Áo Polo', size: 'L' } // trùng -> dedupe
+  ], CATALOG);
+  assert.strictEqual(result.length, 1);
+  assert.deepStrictEqual(result[0], { name: 'Áo Polo', size: 'L' });
+});
+
+// ===== isUniformRegPeriodClosed =====
+test('isUniformRegPeriodClosed: regStatus CLOSED -> true bất kể hạn', () => {
+  assert.strictEqual(uniformReg.isUniformRegPeriodClosed({ regStatus: 'CLOSED', regDeadline: '2099-01-01' }), true);
+});
+test('isUniformRegPeriodClosed: không có hạn, chưa đóng tay -> false (chỉ đóng bằng tay được)', () => {
+  assert.strictEqual(uniformReg.isUniformRegPeriodClosed({ regStatus: 'OPEN', regDeadline: '' }), false);
+});
+test('isUniformRegPeriodClosed: hạn đã qua -> true; hạn chưa tới -> false', () => {
+  assert.strictEqual(uniformReg.isUniformRegPeriodClosed({ regStatus: 'OPEN', regDeadline: '2000-01-01' }), true);
+  assert.strictEqual(uniformReg.isUniformRegPeriodClosed({ regStatus: 'OPEN', regDeadline: '2099-01-01' }), false);
+});
+
+// ===== closeUniformRegPeriod =====
+test('closeUniformRegPeriod: chặn không phải uniformManage/admin', () => {
+  assert.throws(() => uniformReg.closeUniformRegPeriod(GD_A, { regStatus: 'OPEN' }), /403|quyền/i);
+});
+test('closeUniformRegPeriod: chặn đóng lần 2', () => {
+  assert.throws(() => uniformReg.closeUniformRegPeriod(HC, { regStatus: 'CLOSED' }), /409|đã đóng/i);
+});
+test('closeUniformRegPeriod: đóng thành công, ghi đủ dấu vết', () => {
+  const p = { regStatus: 'OPEN' };
+  const updated = uniformReg.closeUniformRegPeriod(HC, p);
+  assert.strictEqual(updated.regStatus, 'CLOSED');
+  assert.strictEqual(updated.closedBy, 'hc1');
+});
+
+// ===== sanitizeRegistrationItems =====
+test('sanitizeRegistrationItems: chỉ giữ dòng nằm trong catalogItems của ĐÚNG kỳ (không phải toàn bộ Danh Mục)', () => {
+  const period = { catalogItems: [{ name: 'Áo Polo', size: 'L' }] }; // kỳ chỉ mở Áo Polo-L
+  const result = uniformReg.sanitizeRegistrationItems([
+    { name: 'Áo Polo', size: 'L', qty: 5 },
+    { name: 'Quần Tây', size: '30', qty: 3 } // hợp lệ theo Danh Mục nhưng KHÔNG nằm trong catalogItems của kỳ
+  ], CATALOG, period);
+  assert.strictEqual(result.length, 1);
+  assert.strictEqual(result[0].name, 'Áo Polo');
+});
+test('sanitizeRegistrationItems: không còn dòng nào hợp lệ -> throw 400', () => {
+  const period = { catalogItems: [{ name: 'Áo Polo', size: 'L' }] };
+  assert.throws(() => uniformReg.sanitizeRegistrationItems([{ name: 'Quần Tây', size: '30', qty: 3 }], CATALOG, period), /400|không có dòng/i);
+});
+
+// ===== sanitizeAdjustedItems (LÕI đối soát — không cho tăng vượt gốc) =====
+test('sanitizeAdjustedItems: cho phép giảm, CHẶN tăng vượt số đăng ký gốc', () => {
+  const original = [{ name: 'Áo Polo', size: 'L', qty: 10 }];
+  const result = uniformReg.sanitizeAdjustedItems([{ name: 'Áo Polo', size: 'L', qty: 999 }], original);
+  assert.strictEqual(result[0].qty, 10, 'phải bị CLAMP về đúng số gốc, không cho tăng vượt');
+});
+test('sanitizeAdjustedItems: bỏ qua dòng (name,size) không nằm trong items gốc', () => {
+  const original = [{ name: 'Áo Polo', size: 'L', qty: 10 }];
+  const result = uniformReg.sanitizeAdjustedItems([{ name: 'Quần Tây', size: '30', qty: 5 }], original);
+  assert.strictEqual(result.length, 0, 'không được THÊM dòng mới ngoài items gốc');
+});
+test('sanitizeAdjustedItems: số 0 bị loại khỏi kết quả (không giữ dòng 0)', () => {
+  const original = [{ name: 'Áo Polo', size: 'L', qty: 10 }];
+  const result = uniformReg.sanitizeAdjustedItems([{ name: 'Áo Polo', size: 'L', qty: 0 }], original);
+  assert.strictEqual(result.length, 0);
+});
+
+// ===== prepareSaveAdjustments =====
+test('prepareSaveAdjustments: chặn không phải uniformManage/admin', () => {
+  assert.throws(() => uniformReg.prepareSaveAdjustments(GD_A, { regStatus: 'CLOSED' }, [], {}), /403|quyền/i);
+});
+test('prepareSaveAdjustments: chặn khi kỳ chưa đóng', () => {
+  assert.throws(() => uniformReg.prepareSaveAdjustments(HC, { regStatus: 'OPEN' }, [], {}), /409|chưa đóng/i);
+});
+test('prepareSaveAdjustments: chỉ áp dụng cho registration SUBMITTED, bỏ qua ALLOCATED/RECEIVED', () => {
+  const period = { regStatus: 'CLOSED' };
+  const regs = [
+    { id: 1, dept: 'A', status: 'SUBMITTED', items: [{ name: 'Áo Polo', size: 'L', qty: 10 }] },
+    { id: 2, dept: 'B', status: 'ALLOCATED', items: [{ name: 'Áo Polo', size: 'L', qty: 10 }] }
+  ];
+  const result = uniformReg.prepareSaveAdjustments(HC, period, regs, { A: [{ name: 'Áo Polo', size: 'L', qty: 5 }], B: [{ name: 'Áo Polo', size: 'L', qty: 999 }] });
+  assert.strictEqual(result.length, 1, 'chỉ 1 kết quả cho registration SUBMITTED (id=1)');
+  assert.strictEqual(result[0].registrationId, 1);
+  assert.strictEqual(result[0].adjustedItems[0].qty, 5);
+});
+
+// ===== prepareConfirmAllocation — PHẦN RỦI RO NHẤT (chặn vượt tồn kho trung tâm) =====
+test('prepareConfirmAllocation: chặn nếu kỳ chưa đóng', () => {
+  assert.throws(() => uniformReg.prepareConfirmAllocation(HC, { id: 1, regStatus: 'OPEN' }, [], []), /409|chưa đóng/i);
+});
+test('prepareConfirmAllocation: chặn nếu không còn registration SUBMITTED nào', () => {
+  assert.throws(() => uniformReg.prepareConfirmAllocation(HC, { id: 1, regStatus: 'CLOSED' }, [], []), /409|Không có đăng ký/i);
+});
+test('prepareConfirmAllocation: ĐỦ tồn kho -> shortages rỗng', () => {
+  const period = { id: 1, regStatus: 'CLOSED' };
+  const stockIns = [{ name: 'Áo Polo', size: 'L', qty: 100 }];
+  const regs = [{ id: 10, periodId: 1, dept: 'A', status: 'SUBMITTED', adjustedItems: [{ name: 'Áo Polo', size: 'L', qty: 30 }] }];
+  const { toAllocate, shortages } = uniformReg.prepareConfirmAllocation(HC, period, stockIns, regs);
+  assert.strictEqual(toAllocate.length, 1);
+  assert.strictEqual(shortages.length, 0);
+});
+test('prepareConfirmAllocation: THIẾU tồn kho -> báo đúng dòng/số lượng thiếu, KHÔNG trả về cho phép ghi', () => {
+  const period = { id: 1, regStatus: 'CLOSED' };
+  const stockIns = [{ name: 'Áo Polo', size: 'L', qty: 20 }];
+  const regs = [
+    { id: 10, periodId: 1, dept: 'A', status: 'SUBMITTED', adjustedItems: [{ name: 'Áo Polo', size: 'L', qty: 15 }] },
+    { id: 11, periodId: 1, dept: 'B', status: 'SUBMITTED', adjustedItems: [{ name: 'Áo Polo', size: 'L', qty: 10 }] }
+  ];
+  const { shortages } = uniformReg.prepareConfirmAllocation(HC, period, stockIns, regs);
+  assert.strictEqual(shortages.length, 1);
+  assert.strictEqual(shortages[0].demand, 25);
+  assert.strictEqual(shortages[0].available, 20);
+});
+test('prepareConfirmAllocation: tồn kho trung tâm phải trừ đúng phần ĐÃ cam kết ở KỲ KHÁC (toàn cục, không riêng từng kỳ)', () => {
+  const period = { id: 2, regStatus: 'CLOSED' };
+  const stockIns = [{ name: 'Áo Polo', size: 'L', qty: 50 }];
+  const regs = [
+    { id: 1, periodId: 1, dept: 'Z', status: 'ALLOCATED', adjustedItems: [{ name: 'Áo Polo', size: 'L', qty: 40 }] }, // kỳ KHÁC, đã cam kết
+    { id: 20, periodId: 2, dept: 'A', status: 'SUBMITTED', adjustedItems: [{ name: 'Áo Polo', size: 'L', qty: 15 }] } // kỳ ĐANG xét
+  ];
+  const { shortages } = uniformReg.prepareConfirmAllocation(HC, period, stockIns, regs);
+  assert.strictEqual(shortages.length, 1, 'kho còn 10 (50-40) nhưng cần 15 -> phải báo thiếu, không được bỏ qua cam kết ở kỳ khác');
+  assert.strictEqual(shortages[0].available, 10);
+});
+test('formatShortageMessage: liệt kê đủ tên/size/demand/available', () => {
+  const msg = uniformReg.formatShortageMessage([{ name: 'Áo Polo', size: 'L', demand: 25, available: 20 }]);
+  assert.ok(msg.includes('Áo Polo') && msg.includes('25') && msg.includes('20'));
+});
+
+// ===== receiveUniformRegistration =====
+test('receiveUniformRegistration: chặn không phải uniformStoreManage/admin', () => {
+  assert.throws(() => uniformReg.receiveUniformRegistration(REGISTER_ONLY, { dept: 'Siêu Thị A', status: 'ALLOCATED' }), /403|quyền/i);
+});
+test('receiveUniformRegistration: chặn khác siêu thị', () => {
+  const otherStore = { username: 'gd_b', dept: 'Siêu Thị B', perms: { uniformStoreManage: true } };
+  assert.throws(() => uniformReg.receiveUniformRegistration(otherStore, { dept: 'Siêu Thị A', status: 'ALLOCATED' }), /403|siêu thị mình/i);
+});
+test('receiveUniformRegistration: chặn khi còn SUBMITTED (chưa được cấp phát)', () => {
+  assert.throws(() => uniformReg.receiveUniformRegistration(GD_A, { dept: 'Siêu Thị A', status: 'SUBMITTED' }), /409|chưa được.*xác nhận cấp phát/i);
+});
+test('receiveUniformRegistration: chặn gọi lại lần 2 (đã RECEIVED)', () => {
+  assert.throws(() => uniformReg.receiveUniformRegistration(GD_A, { dept: 'Siêu Thị A', status: 'RECEIVED' }), /409|trước đó/i);
+});
+test('receiveUniformRegistration: ALLOCATED -> RECEIVED thành công, ghi đủ dấu vết', () => {
+  const reg = { dept: 'Siêu Thị A', status: 'ALLOCATED' };
+  const updated = uniformReg.receiveUniformRegistration(GD_A, reg);
+  assert.strictEqual(updated.status, 'RECEIVED');
+  assert.strictEqual(updated.receivedBy, 'gd_a');
+  assert.ok(updated.receivedAt);
+});
+
+console.log(`\n==== ${passed}/${passed + failed} scenario(s) passed ====`);
+if (failed > 0) process.exit(1);

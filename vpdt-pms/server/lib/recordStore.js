@@ -75,7 +75,7 @@ const { insertSystemLog } = require('./systemLogStore');
 // trên (3 collection đó GIỮ NGUYÊN, không xoá, chỉ không còn ai ghi vào nữa) — 1 bảng duy nhất, phân
 // biệt PROPOSED/APPROVED/USED bằng cột Stage, không còn khái niệm "Kỳ" (BudgetYear/BudgetMonth nằm
 // ngay trên từng dòng).
-const MIGRATED_COLLECTIONS = new Set(['submissions', 'docs', 'carRegs', 'officeReqs', 'contracts', 'meetings', 'meetingMinutes', 'internalPosts', 'paymentRequests', 'vppPeriods', 'vppRegistrations', 'reportPeriods', 'reportEntries', 'trainingDocuments', 'trainingClasses', 'trainingRegistrations', 'careerPaths', 'careerPathConfirmations', 'trainingTests', 'trainingTestSubmissions', 'trainingCourses', 'trainingPlans', 'onboardingPaths', 'onboardingProgress', 'recruitmentJobs', 'recruitmentReferrals', 'itPriceApprovals', 'itSupportTickets', 'uniformPeriods', 'uniformIssuances', 'uniformStockAdjustments', 'uniformTransfers', 'budgetTemplates', 'budgetPeriods', 'budgetEntries', 'budgetLines', 'licenses', 'itServiceRenewals', 'hrFeedback', 'operationOrders', 'operationStoreOpenings', 'operationRepairs', 'operationExecutionPeriods', 'trainingDocumentProgress', 'hrProcesses', 'laborContracts',
+const MIGRATED_COLLECTIONS = new Set(['submissions', 'docs', 'carRegs', 'officeReqs', 'contracts', 'meetings', 'meetingMinutes', 'internalPosts', 'paymentRequests', 'vppPeriods', 'vppRegistrations', 'reportPeriods', 'reportEntries', 'trainingDocuments', 'trainingClasses', 'trainingRegistrations', 'careerPaths', 'careerPathConfirmations', 'trainingTests', 'trainingTestSubmissions', 'trainingCourses', 'trainingPlans', 'onboardingPaths', 'onboardingProgress', 'recruitmentJobs', 'recruitmentReferrals', 'itPriceApprovals', 'itSupportTickets', 'uniformPeriods', 'uniformIssuances', 'uniformStockAdjustments', 'uniformTransfers', 'uniformStockIns', 'uniformRegPeriods', 'uniformRegistrations', 'budgetTemplates', 'budgetPeriods', 'budgetEntries', 'budgetLines', 'licenses', 'itServiceRenewals', 'hrFeedback', 'operationOrders', 'operationStoreOpenings', 'operationRepairs', 'operationExecutionPeriods', 'trainingDocumentProgress', 'hrProcesses', 'laborContracts',
   'attendanceRecords', 'shiftRoster', 'shiftSwapRequests', 'leaveBalances', 'leaveRequests', 'payrollPeriods', 'payslips', 'notifications',
   // Checklist Đánh Giá Siêu Thị (module TOP-LEVEL mới, xem lib/checklist.js) — checklistTemplates cùng
   // khuôn trainingTests (câu hỏi+lựa chọn nhúng thẳng trong bản ghi); checklistSubmissions cùng khuôn
@@ -486,6 +486,26 @@ const DEDICATED_TABLES = {
       SourceDept:  { sqlType: () => sql.NVarChar(100), extract: r => r.sourceDept || null },
       TargetDept:  { sqlType: () => sql.NVarChar(100), extract: r => r.targetDept || null },
       Status:      { sqlType: () => sql.NVarChar(20),  extract: r => r.status || null }
+    }
+  },
+  // Đồng Phục — Quy Trình "Đăng Ký & Phân Bổ" (12/2026, lib/uniformCentralRegistration.js).
+  uniformStockIns: {
+    table: 'UniformStockIns', hasCode: false,
+    columns: {}
+  },
+  uniformRegPeriods: {
+    table: 'UniformRegPeriods', hasCode: false,
+    columns: {
+      Creator:   { sqlType: () => sql.NVarChar(100), extract: r => r.creator || null },
+      RegStatus: { sqlType: () => sql.NVarChar(20),  extract: r => r.regStatus || null }
+    }
+  },
+  uniformRegistrations: {
+    table: 'UniformRegistrations', hasCode: false,
+    columns: {
+      PeriodId: { sqlType: () => sql.BigInt,        extract: r => (r.periodId != null ? r.periodId : null) },
+      Dept:     { sqlType: () => sql.NVarChar(100), extract: r => r.dept || null },
+      Status:   { sqlType: () => sql.NVarChar(20),  extract: r => r.status || null }
     }
   },
   budgetEntries: {

@@ -261,6 +261,11 @@ router.post('/:module', async (req, res) => {
     // đây, CALLER đọc sẵn rồi truyền vào (khớp đúng nguyên tắc appData ở lib/createValidation.js — file
     // đó không tự đọc DB/collection khác).
     if (moduleKey === 'vppRegistrations') appData.vppPeriods = await getAllForCollection('vppPeriods');
+    // uniformRegistrations cần tra cứu chéo sang collection uniformRegPeriods (kỳ đăng ký còn mở/danh
+    // mục mặt hàng hợp lệ của kỳ) — cùng lý do vppRegistrations ở trên. uniformCatalog ĐÃ có sẵn trong
+    // AppData chung (không cần đọc thêm). Xem lib/uniformCentralRegistration.js + lib/createValidation.js
+    // CREATE_MODULE_CONFIGS.uniformRegistrations.
+    if (moduleKey === 'uniformRegistrations') appData.uniformRegPeriods = await getAllForCollection('uniformRegPeriods');
     // reportEntries cần tra cứu chéo sang collection reportPeriods (kỳ báo cáo còn mở/phạm vi phòng
     // ban/hạn chót) — cùng lý do vppRegistrations ở trên, reportPeriods cũng đã ở dbo.Records.
     if (moduleKey === 'reportEntries') appData.reportPeriods = await getAllForCollection('reportPeriods');
