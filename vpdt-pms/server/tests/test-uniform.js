@@ -389,29 +389,24 @@ async function main() {
       assertEqual(result.issuanceCount, 1, 'Không được tạo thêm phiếu cấp phát nào khi vượt tồn kho');
     });
 
-    // ===== 9) Kho: người không có quyền quản lý không vào được module Đồng Phục — chỉ đúng 2 vai trò
-    // (Hành Chính/Giám Đốc Siêu Thị) theo thiết kế hiện tại, KHÔNG có tầng "view-only" riêng cho nhân
-    // viên thường (xem deploy/Huong-dan-nghiep-vu.md mục Đồng Phục: "2 vai trò"). canAccessUniformModule()
-    // (public/js/core.js) đòi 1 trong 3 quyền uniformManage/uniformStoreManage/uniformApprove — nhân
-    // viên perms:{} không có quyền nào trong đó nên KHÔNG vào được module, và GET /api/data thật
-    // (filterUniformPeriodsForUser()) cũng trả về [] cho họ — 2 lớp chặn khớp nhau, không có khoảng hở.
-    // (Assertion cũ ở đây từng kỳ vọng nhân viên vẫn tính được tồn kho — đó là kỳ vọng SAI so với thiết
-    // kế thật, chỉ "pass" trước đây vì tests/testHarness.js chưa mô phỏng đúng bước lọc quyền xem thật
-    // của server cho Đồng Phục — nay đã bổ sung đúng bước lọc đó, xem buildDataPayload().)
-    await run.run('Kho: nhân viên không có quyền không vào được module Đồng Phục (không có tầng "view-only")', async () => {
+    // ===== 9) Kho: nhân viên KHÔNG có quyền quản lý VẪN vào được module Đồng Phục (12/2026, theo yêu
+    // cầu người dùng "cho vào cái tab xác nhận/thu hồi ở trong phần đồng phục luôn của nhân viên cho
+    // dễ") — canAccessUniformModule() (public/js/core.js) KHÔNG còn đòi 1 trong 4 quyền
+    // uniformManage/uniformStoreManage/uniformApprove/uniformRegister nữa, chỉ còn gác theo đúng
+    // checkbox Mục 0 "Đồng Phục" (hasModuleAccess, mặc định true) — để họ tự xem/tự xác nhận "👤 Đồng
+    // Phục Của Tôi" (xem renderUniformMineTab()/module-dongphuc.js) mà không cần nhờ Giám Đốc Siêu Thị
+    // xác nhận hộ. 4 subtab quản trị (PERIODS/STORE/REGISTRATION) VẪN gác đúng 4 quyền này như cũ —
+    // uniformPeriods vẫn lọc rỗng [] cho người không có quyền quản lý, KHÔNG có khoảng hở quyền thao tác
+    // nào mới, chỉ riêng CỔNG VÀO module được nới.
+    await run.run('Kho: nhân viên KHÔNG có quyền quản lý vẫn vào được module (để tự xem "Của Tôi"), nhưng uniformPeriods vẫn lọc rỗng', async () => {
       await loginAs(page, NV_HOIAN);
       const result = await page.evaluate(() => {
         const canAccess = canAccessUniformModule(currentUser);
-        // KHÔNG dùng computeUniformStockClient() ở đây — nhân viên vẫn hợp lệ thấy ĐÚNG phiếu cấp phát
-        // CỦA CHÍNH MÌNH qua canViewUniformIssuance() (để tự xác nhận đã nhận, thiết kế CÓ CHỦ Ý — xem
-        // "👕 Đồng Phục Của Tôi"), nên DB.uniformIssuances không rỗng cho họ và hàm tính tồn kho vẫn trả
-        // về 1 dòng (chỉ là số liệu sai lệch vì thiếu allocated) — kiểm tra thẳng nguồn phân bổ
-        // (uniformPeriods, KHÔNG có ngoại lệ "thấy phiếu của mình" nào) mới đúng, không mập mờ.
         const periodCount = DB.uniformPeriods.length;
         return { canAccess, periodCount };
       });
-      assert(!result.canAccess, 'canAccessUniformModule() phải từ chối nhân viên không có uniformManage/uniformStoreManage/uniformApprove');
-      assertEqual(result.periodCount, 0, 'GET /api/data thật cũng phải lọc sạch uniformPeriods cho người không có quyền -> không có nguồn nào để tính tồn kho thật');
+      assert(result.canAccess, 'canAccessUniformModule() phải CHO VÀO mọi nhân viên (chỉ gác theo moduleAccess, không còn đòi quyền uniformManage/uniformStoreManage/uniformApprove/uniformRegister)');
+      assertEqual(result.periodCount, 0, 'GET /api/data thật vẫn phải lọc sạch uniformPeriods cho người không có quyền quản lý -> không mở thêm quyền THAO TÁC/XEM nào ngoài phạm vi dự kiến');
     });
 
     // ===== 10) Báo Hỏng từ kho (happy path) — allocated=20, issued=5, stock=15 trước khi báo hỏng =====

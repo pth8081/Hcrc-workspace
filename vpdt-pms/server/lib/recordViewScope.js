@@ -1306,9 +1306,17 @@ function filterUniformIssuancesForUser(items, user) {
 }
 
 // uniformStockAdjustments (Hỏng/Hủy/Thu hồi): cùng phạm vi xem như uniformIssuances.
+// LỖI ĐÃ VÁ (12/2026, theo yêu cầu "Phiếu Thu Hồi Đồng Phục Từ Nhân Viên" + tab "Của Tôi" cho nhân
+// viên tự xác nhận): trước đây THIẾU hẳn nhánh tự xem bản ghi CỦA CHÍNH MÌNH (khác hẳn
+// canViewUniformIssuance() ngay trên đã có `item.employeeUsername === user.username`) — nhân viên bị
+// thu hồi đồng phục (source='EMPLOYEE') không bao giờ thấy được chính bản ghi của mình qua
+// GET /api/data/lazy/uniform nếu không có uniformManage/uniformStoreManage, nên không thể tự xác nhận
+// đã trả (acknowledgeUniformStockAdjustment() vẫn hoạt động đúng nếu gọi thẳng qua id, nhưng client
+// không bao giờ render được nút vì DB.uniformStockAdjustments rỗng với họ).
 function canViewUniformStockAdjustment(user, item) {
   if (!user) return false;
   if (user.perms?.admin || user.perms?.uniformManage) return true;
+  if (item.source === 'EMPLOYEE' && item.employeeUsername === user.username) return true;
   return !!(user.perms?.uniformStoreManage && item.dept === user.dept);
 }
 

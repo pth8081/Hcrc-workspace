@@ -8535,7 +8535,45 @@ function buildUniformStockAdjustment(user, payload, allPeriods, allIssuancesOfSt
 
   record.employeeUsername = employee.username;
   record.employeeName = employee.name;
+  // ackStatus (12/2026, theo yêu cầu "Phiếu Thu Hồi Đồng Phục Từ Nhân Viên") — mirror ĐÚNG khuôn
+  // uniformIssuances.ackStatus ở buildUniformIssuance()/acknowledgeUniformIssuance() ngay trên: thao tác
+  // thu hồi CHƯA coi là hoàn tất ngay, nhân viên bị thu hồi phải tự bấm "Xác nhận đã trả" (hoặc Giám Đốc
+  // Siêu Thị xác nhận hộ nếu nhân viên đã nghỉ việc, xem acknowledgeUniformStockAdjustment() bên dưới).
+  // CHỈ áp dụng cho source='EMPLOYEE' (thu hồi từ 1 người cụ thể) — source='STOCK' (báo Hỏng/Hủy thẳng
+  // từ kho, không liên quan nhân viên nào) KHÔNG có field này, giữ nguyên không đổi.
+  record.ackStatus = 'PENDING_ACK'; record.ackAt = null; record.ackByName = null;
   return record;
+}
+
+// Nhân viên tự xác nhận ĐÃ TRẢ đúng mặt hàng bị thu hồi của MÌNH — mirror CHÍNH XÁC
+// acknowledgeUniformIssuance() ngay trên (cùng quy tắc: tự xác nhận, hoặc Giám Đốc Siêu Thị xác nhận hộ
+// khi nhân viên đã nghỉ việc/khoá tài khoản). CHỈ áp dụng bản ghi source='EMPLOYEE' — bản ghi
+// source='STOCK' không có employeeUsername/ackStatus nên luôn bị chặn ở đây.
+function acknowledgeUniformStockAdjustment(user, item, usersList) {
+  if (!item || item.source !== 'EMPLOYEE') {
+    throw new HttpError(400, 'Chỉ áp dụng cho thao tác thu hồi từ nhân viên');
+  }
+  const isOwner = item.employeeUsername === user.username;
+  const isStoreManager = canManageUniformStore(user);
+  if (!isOwner && !isStoreManager) {
+    throw new HttpError(403, 'Bạn chỉ xác nhận được phiếu thu hồi của chính mình');
+  }
+  if (!isOwner && isStoreManager) {
+    if (!user.perms?.admin && item.dept !== user.dept) {
+      throw new HttpError(403, 'Bạn chỉ xác nhận hộ được phiếu thu hồi của siêu thị mình');
+    }
+    const employee = (usersList || []).find(u => u.username === item.employeeUsername);
+    if (employee && employee.active !== false) {
+      throw new HttpError(403, 'Nhân viên bị thu hồi vẫn đang hoạt động — chỉ chính nhân viên mới tự xác nhận được');
+    }
+  }
+  if (item.ackStatus === 'ACKNOWLEDGED') {
+    throw new HttpError(409, 'Phiếu này đã được xác nhận trước đó');
+  }
+  item.ackStatus = 'ACKNOWLEDGED';
+  item.ackAt = nowVN();
+  item.ackByName = isOwner ? user.name : `${user.name} (xác nhận hộ, nhân viên đã nghỉ việc)`;
+  return item;
 }
 
 // ===== Điều Chuyển Kho Giữa Các Siêu Thị (uniformTransfers, Phase 2 + mô hình "hàng đang vận chuyển") =====
@@ -10105,7 +10143,7 @@ module.exports = {
   canApproveUniform, approveUniformPeriod, rejectUniformPeriod, editUniformPeriod, assertNotSelfDecidingUniformPeriod,
   stripVietnameseDiacritics, abbreviateUniformItemName, computeNextUniformSkuSeq, generateUniformSkuCode, backfillUniformSkuCodes,
   requestContractPaymentTypeChange, approveContractPaymentTypeChange, rejectContractPaymentTypeChange,
-  confirmUniformAllocation, buildUniformIssuance, acknowledgeUniformIssuance, buildUniformStockAdjustment,
+  confirmUniformAllocation, buildUniformIssuance, acknowledgeUniformIssuance, buildUniformStockAdjustment, acknowledgeUniformStockAdjustment,
   canApproveUniformTransfer, buildUniformTransfer, approveUniformTransfer, rejectUniformTransfer, assertNotSelfDecidingUniformTransfer,
   canConfirmUniformTransferReceipt, receiveUniformTransfer,
   canCancelUniformTransfer, cancelUniformTransfer,

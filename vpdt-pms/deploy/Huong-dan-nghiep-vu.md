@@ -14829,6 +14829,67 @@ dùng được ngay, không cần viết hàm riêng từng khối.
 **Thao tác deploy**: chỉ cần copy code + `pm2 restart`. Không đổi
 `schema.sql`, không có biến môi trường mới, không thêm phụ thuộc.
 
+## Đồng Phục: "👤 Đồng Phục Của Tôi" (tab mới) + Phiếu Thu Hồi Đồng Phục Từ Nhân Viên (12/2026, v32.55)
+
+Người dùng phản hồi sau khi xem demo Phiếu Cấp Phát/Phiếu Đăng Ký:
+muốn thêm **Phiếu Thu Hồi Đồng Phục Từ Nhân Viên**, rồi phát hiện
+thêm 1 vấn đề lớn hơn khi thử trên tài khoản nhân viên thường: màn
+"👕 Đồng Phục Của Tôi" sẵn có (trong **Hồ Sơ Cá Nhân** — bấm vào
+tên/avatar góc trên bên phải → tab "👕 Đồng Phục Của Tôi") **khó tìm
+thấy**, nên yêu cầu đưa hẳn vào **trong module Đồng Phục luôn** cho
+dễ. Cả 2 việc đã làm xong:
+
+1. **Phiếu Thu Hồi Đồng Phục Từ Nhân Viên** (mới) — cùng khuôn Phiếu
+   Cấp Phát/Phiếu Đăng Ký đã có, bấm "🖨️ Phiếu" cạnh mỗi dòng "Thu
+   hồi từ NV" ở bảng "📋 Lịch Sử Hỏng/Hủy/Thu Hồi" (hoặc ở tab mới
+   bên dưới) để xem/in — có 2 chữ ký: "Người Thực Hiện Thu Hồi" (Giám
+   Đốc Siêu Thị) và "Nhân Viên Trả Lại" (đóng dấu "ĐÃ XÁC NHẬN" sau
+   khi nhân viên tự bấm xác nhận). **Chỉ áp dụng** cho thu hồi TỪ 1
+   nhân viên cụ thể — báo Hỏng/Hủy thẳng từ kho (không gắn nhân viên
+   nào) không có phiếu này.
+2. **Nhân viên bị thu hồi giờ phải tự bấm "✅ Xác nhận đã trả"** (mirror
+   đúng "✅ Xác nhận đã nhận" đã có cho Phiếu Cấp Phát) — Giám Đốc
+   Siêu Thị chỉ xác nhận HỘ được khi nhân viên đó đã **nghỉ việc**
+   (active=false), còn đang làm việc thì bắt buộc tự bấm.
+3. **Tab MỚI "👤 Đồng Phục Của Tôi"** ngay trong module Đồng Phục
+   (cạnh "📊 Kho Đồng Phục"/"📈 Tổng Quan") — **LUÔN hiện cho MỌI
+   tài khoản**, không cần bất kỳ quyền uniform* nào (uniformManage/
+   uniformStoreManage/uniformApprove/uniformRegister), gộp 2 danh
+   sách CỦA CHÍNH người đang đăng nhập: "👕 Đồng Phục Tôi Đã Nhận" và
+   "↩️ Đồng Phục Tôi Bị Thu Hồi" — mỗi dòng có nút tự xác nhận (nếu
+   đang chờ) + "🖨️ Phiếu" xem/in ngay. Đây là màn THỨ 2 cho cùng mục
+   đích — màn cũ trong Hồ Sơ Cá Nhân vẫn còn nguyên (chưa xoá, chỉ
+   thêm Phiếu Cấp Phát, chưa có Phiếu Thu Hồi), nhưng từ nay nên
+   hướng dẫn nhân viên dùng tab MỚI trong module Đồng Phục vì dễ tìm
+   hơn hẳn.
+   - **Thay đổi quyền truy cập quan trọng cần biết**: để nhân viên
+     thường vào được module Đồng Phục và thấy tab này, đã **nới cổng
+     vào MODULE** (`canAccessUniformModule()`) — trước đây CHỈ 4
+     quyền uniformManage/uniformStoreManage/uniformApprove/
+     uniformRegister mới vào được, nay CHỈ còn gác theo đúng checkbox
+     Mục 0 "Đồng Phục" (mặc định bật cho mọi người, admin vẫn tắt
+     được qua Phân Quyền → Ma Trận/Mục 0 nếu muốn chặn hẳn 1 người/
+     nhóm). **Tác dụng phụ cần biết**: "📊 Kho Đồng Phục" và
+     "📈 Tổng Quan" (2 tab vốn dĩ KHÔNG đòi quyền uniform* nào từ
+     trước, chỉ gác theo checkbox riêng của chính nó) giờ cũng hiện
+     được cho MỌI nhân viên (trước đây họ không vào được module nên
+     chưa bao giờ thấy 2 tab này) — không phải lỗ hổng mới (2 tab này
+     chỉ xem số liệu tồn kho/thống kê, không có thao tác ghi gì), chỉ
+     là thay đổi hiển thị cần lưu ý nếu có số liệu muốn giữ kín riêng
+     cho quản lý. 4 tab quản trị thật sự (Kỳ Cấp Phát/Xác Nhận-Cấp
+     Phát/Đăng Ký & Phân Bổ) VẪN gác đúng 4 quyền như cũ, không đổi
+     gì cả — nhân viên thường mặc định rơi thẳng vào tab "Của Tôi"
+     (không phải Kho Đồng Phục) khi lần đầu mở module.
+   - **Lỗi đã vá cùng đợt (phát hiện khi viết tính năng này)**: server
+     (`canViewUniformStockAdjustment()`, `lib/recordViewScope.js`)
+     trước đây THIẾU hẳn điều kiện cho nhân viên tự xem bản ghi thu
+     hồi CỦA CHÍNH MÌNH (khác `canViewUniformIssuance()` đã có từ
+     trước) — dù có build xong tab "Của Tôi" cũng không hiển thị được
+     gì cho phần Thu Hồi nếu không vá lỗi này trước.
+
+**Thao tác deploy**: chỉ cần copy code + `pm2 restart`. Không đổi
+`schema.sql`, không có biến môi trường mới, không thêm phụ thuộc.
+
 ## Hợp Đồng Lao Động: chấm dứt tay (TERMINATED/EXPIRED) nay tự cascade Hồ Sơ Nhân Sự sang "Đã nghỉ" (12/2026, v32.48)
 
 LỖI THẬT đã vá (báo cáo người dùng, kèm ảnh chụp thật — hợp đồng

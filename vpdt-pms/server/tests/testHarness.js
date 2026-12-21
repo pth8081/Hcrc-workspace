@@ -277,6 +277,9 @@ function buildActionHandlers(state) {
     // cho MỌI test có bước "nhân viên xác nhận nhận đồng phục" (phát hiện khi viết kịch bản đóng vai HC/
     // GD ST/NV end-to-end).
     'uniformIssuances:acknowledge': (u, item) => recordActions.acknowledgeUniformIssuance(u, item),
+    // Nhân viên tự xác nhận đã TRẢ đồng phục bị thu hồi (12/2026, "Phiếu Thu Hồi Đồng Phục Từ Nhân
+    // Viên") — mirror ĐÚNG entry uniformIssuances:acknowledge ngay trên.
+    'uniformStockAdjustments:acknowledge': (u, item) => recordActions.acknowledgeUniformStockAdjustment(u, item),
 
     // ===== HỖ TRỢ IT — Phê Duyệt Giá =====
     'itPriceApprovals:apply': (u, item) => recordActions.applyPriceApproval(u, item),

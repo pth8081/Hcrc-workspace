@@ -5626,6 +5626,22 @@ router.post('/uniformIssuances/:id/acknowledge', async (req, res) => {
 
 router.post('/uniformStockAdjustments/:id/delete', (req, res) => deleteAdminOnly(req, res, 'uniformStockAdjustments'));
 
+// Nhân viên tự xác nhận ĐÃ TRẢ đúng mặt hàng bị thu hồi CỦA MÌNH — mirror CHÍNH XÁC
+// uniformIssuances/:id/acknowledge ngay trên (cùng lý do: quyền xác thực lại hoàn toàn ở server qua
+// acknowledgeUniformStockAdjustment(), không tin cờ hiện/ẩn nút ở client).
+router.post('/uniformStockAdjustments/:id/acknowledge', async (req, res) => {
+  const itemId = Number(req.params.id);
+  if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
+  try {
+    const { freshUser, users } = await getFreshUser(req);
+    const result = await withLockedRecordForCollection('uniformStockAdjustments', itemId, (item) =>
+      recordActions.acknowledgeUniformStockAdjustment(freshUser, item, users));
+    res.json({ ok: true, item: result });
+  } catch (err) {
+    handleError(res, `uniformStockAdjustments/${req.params.id}/acknowledge`, err);
+  }
+});
+
 // Giám Đốc Siêu Thị báo Hỏng/Hủy từ tồn kho hoặc thu hồi từ nhân viên — cùng khoá 'uniform_store:<dept>'
 // với uniformIssuances/create vì cả 2 route cùng đọc-tính-ghi trên chung trạng thái tồn kho/số đang giữ
 // của TỪNG siêu thị (không được để 2 thao tác chạy song song đọc cùng 1 số liệu cũ).
