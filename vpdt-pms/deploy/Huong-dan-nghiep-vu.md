@@ -14815,3 +14815,35 @@ sai rằng những nơi đó cũng có ký điện tử.
 **Thao tác deploy**: chỉ cần copy code + `pm2 restart`. Không đổi
 `schema.sql`, không có biến môi trường mới, không cần `npm install`
 lại.
+
+## Checklist Kiểm Soát/VSATTP: hiện điểm chốt sống + làm nổi bật mục bị trừ điểm + cho chọn ảnh từ thư viện (12/2026, v32.50)
+
+Theo phản hồi trực tiếp của bộ phận VSATTP, 2 thay đổi cho riêng
+Checklist Kiểm Soát/VSATTP (mẫu "Trừ điểm theo hạng mục", `templateKind
+=== 'DEDUCTION'`) — **không đụng gì tới Checklist Thường**:
+
+1. **Khung "📊 Điểm hiện tại"** hiện ngay trên đầu form, cả lúc đang
+   làm bài lẫn lúc xem lại trước khi Nộp — tự cập nhật mỗi khi nhập
+   điểm trừ, hiện tổng điểm/điểm tối đa/% và "✅ Đạt"/"❌ Không đạt" nếu
+   mẫu có cấu hình ngưỡng đạt. Chỉ mang tính tham khảo — server vẫn tự
+   tính lại điểm chính thức khi Nộp Bài như trước, không đổi gì ở khâu
+   chấm điểm thật.
+2. **Tiêu chí đang có điểm trừ > 0** được tô viền/nền đỏ nhạt + huy
+   hiệu "🔻 Đang trừ X điểm" ngay đầu dòng, giúp dò lại nhanh các lỗi
+   khi xem lại cả bài dài, không phải đọc từng ô một.
+3. **Cho chọn ảnh có sẵn trong thư viện điện thoại** (bỏ hẳn ép buộc
+   mở thẳng camera, `capture="environment"`) — theo đúng nghiệp vụ
+   thật: kiểm tra hết 1 lượt rồi mới ngồi làm báo cáo/gắn ảnh cuối giờ,
+   không chụp ảnh tại chỗ từng mục. **Đánh đổi đã xác nhận với người
+   dùng**: VSATTP mất đảm bảo "ảnh chắc chắn chụp live tại hiện
+   trường, không phải ảnh cũ" (lý do ban đầu ép camera, 11/2026) — vẫn
+   giữ nguyên lớp khoá khác: 1 khi đã "✅ Xác Nhận Nộp Bài" (chuyển
+   trạng thái Đã Nộp), server khoá cứng không cho sửa/thêm/xoá ảnh nữa
+   (áp dụng cho CẢ 2 nguồn ảnh, chụp mới hay chọn từ thư viện).
+   **Checklist Thường** (câu trả lời bị đánh giá lỗi) giữ nguyên hành
+   vi cũ — vẫn ép mở camera lúc đang làm bài, chỉ bỏ ép khi vào "📋 Xem
+   Lại Toàn Bộ Trước Khi Nộp" như trước, không đổi gì.
+
+**Thao tác deploy**: chỉ cần copy code + `pm2 restart`. Không đổi
+`schema.sql`, không có biến môi trường mới, không cần `npm install`
+lại.
