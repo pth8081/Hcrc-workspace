@@ -6590,25 +6590,56 @@ router.post('/laborContracts/:id/status', async (req, res) => {
   try {
     const { freshUser } = await getFreshUser(req);
     assertContractManage(freshUser);
-    const result = await withLockedRecordForCollection('laborContracts', itemId, (item) => {
-      laborContract.assertNotSelfDecidingLaborContract(freshUser, item);
-      laborContract.assertValidManualStatusTransition(item.status, req.body?.status);
-      // LỖI ĐÃ VÁ (đợt rà soát chuyên sâu cụm Nhân Sự, 10/2026, mức Thấp): terminationDate trước đây
-      // nhận NGUYÊN chuỗi client gửi, không validate gì — lưu được "abc"/"9999-12-31"/ngày TRƯỚC cả
-      // ngày hiệu lực hợp đồng, làm hỏng mọi thống kê nghỉ việc/thâm niên đọc field này. Kiểm TRƯỚC KHI
-      // chạm vào bản ghi (mọi assert phải chạy xong trước bước mutate đầu tiên).
-      if (req.body?.status === 'TERMINATED') laborContract.assertValidTerminationDate(req.body?.terminationDate, item.startDate);
-      item.status = req.body.status;
-      if (req.body.status === 'TERMINATED') {
-        item.terminationDate = req.body.terminationDate || new Date().toISOString().slice(0, 10);
-        item.terminationReason = req.body.terminationReason ? String(req.body.terminationReason).trim().slice(0, 300) : null;
+    // LỖI THẬT đã vá (báo cáo người dùng 12/2026, "hợp đồng Đã chấm dứt nhưng hồ sơ vẫn Đang làm việc, Tái
+    // Tuyển tra CCCD không tìm thấy"): route này trước đây CHỈ đổi laborContracts.status khi HR chuyển tay
+    // sang TERMINATED/EXPIRED — KHÁC applyProcessCompletion() (Offboarding hoàn tất) và
+    // terminateProbationProfile() ("✏️ Chấm Dứt Thử Việc") ngay phía trên, cả 2 đều cascade sang
+    // employeeProfiles, route NÀY thì không — hồ sơ kẹt vĩnh viễn "Đang làm việc" dù hợp đồng đã đóng.
+    // Khoá theo employeeCode (phải peek contract TRƯỚC để biết, cùng khuôn handleTerminateProbation() ở
+    // trên) vì giờ route đụng tới CẢ laborContracts LẪN employeeProfiles của cùng nhân viên.
+    const peekList = await getAllForCollection('laborContracts');
+    const peekTarget = peekList.find(c => c.id === itemId);
+    if (!peekTarget) throw new HttpError(404, 'Không tìm thấy hợp đồng lao động');
+
+    const result = await withAppLock(`labor_contract_status:${peekTarget.employeeCode}`, async () => {
+      const contract = await withLockedRecordForCollection('laborContracts', itemId, (item) => {
+        laborContract.assertNotSelfDecidingLaborContract(freshUser, item);
+        laborContract.assertValidManualStatusTransition(item.status, req.body?.status);
+        // LỖI ĐÃ VÁ (đợt rà soát chuyên sâu cụm Nhân Sự, 10/2026, mức Thấp): terminationDate trước đây
+        // nhận NGUYÊN chuỗi client gửi, không validate gì — lưu được "abc"/"9999-12-31"/ngày TRƯỚC cả
+        // ngày hiệu lực hợp đồng, làm hỏng mọi thống kê nghỉ việc/thâm niên đọc field này. Kiểm TRƯỚC KHI
+        // chạm vào bản ghi (mọi assert phải chạy xong trước bước mutate đầu tiên).
+        if (req.body?.status === 'TERMINATED') laborContract.assertValidTerminationDate(req.body?.terminationDate, item.startDate);
+        item.status = req.body.status;
+        if (req.body.status === 'TERMINATED') {
+          item.terminationDate = req.body.terminationDate || new Date().toISOString().slice(0, 10);
+          item.terminationReason = req.body.terminationReason ? String(req.body.terminationReason).trim().slice(0, 300) : null;
+        }
+        item.history.push({ action: req.body.status, by: freshUser.username, byName: freshUser.name, time: new Date().toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }), detail: `Chuyển tay sang trạng thái ${req.body.status}` });
+        item.updatedAt = new Date().toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }); item.updatedBy = freshUser.username;
+        return item;
+      });
+
+      let updatedProfile = null;
+      if (contract.status === 'TERMINATED' || contract.status === 'EXPIRED') {
+        const detail = `Hợp đồng [${contract.code || itemId}] chuyển tay sang "${contract.status === 'TERMINATED' ? 'Đã chấm dứt' : 'Hết hạn'}" — tự chuyển hồ sơ sang "Đã nghỉ"`;
+        await withLockedAppDataValue('employeeProfiles', (list) => {
+          updatedProfile = employeeProfile.terminateProfileOnContractEnd(list, contract.employeeCode, detail, freshUser.username, freshUser.name);
+          return list;
+        });
       }
-      item.history.push({ action: req.body.status, by: freshUser.username, byName: freshUser.name, time: new Date().toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }), detail: `Chuyển tay sang trạng thái ${req.body.status}` });
-      item.updatedAt = new Date().toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }); item.updatedBy = freshUser.username;
-      return item;
+      return { contract, profile: updatedProfile };
     });
-    logLaborContractAction(req, freshUser, 'STATUS_CHANGE', result.code || String(itemId), `Đổi trạng thái hợp đồng [${result.code || itemId}] -> ${result.status}`);
-    res.json({ ok: true, item: result });
+
+    logLaborContractAction(req, freshUser, 'STATUS_CHANGE', result.contract.code || String(itemId), `Đổi trạng thái hợp đồng [${result.contract.code || itemId}] -> ${result.contract.status}`);
+    // LỖI BẢO MẬT đã vá (phát hiện qua review độc lập 12/2026): route này chỉ gác bằng assertContractManage()
+    // (quyền quản lý HỢP ĐỒNG) — KHÔNG phải quyền xem Hồ Sơ Nhân Sự (canManageProfiles()/canViewFullProfile(),
+    // 2 hệ quyền HOÀN TOÀN TÁCH BIỆT). Trả NGUYÊN `result.profile` (object employeeProfiles đầy đủ) sẽ lộ
+    // CCCD/số tài khoản ngân hàng/MST/kỷ luật/liên hệ khẩn cấp... cho bất kỳ ai CHỈ có hrContractManage —
+    // đúng lớp lỗi "trả nguyên profile cho bất kỳ ai" đã từng bị vá 1 lần ở routes/employeeProfile.js (xem
+    // chú thích tại đó). Client (closeHrContractManual(), module-hopdonglaodong.js) CHỈ đọc
+    // result.profile.employeeCode để hiện alert — không cần gì khác, nên chỉ trả đúng 2 field tối thiểu.
+    res.json({ ok: true, item: result.contract, profile: result.profile ? { employeeCode: result.profile.employeeCode, status: result.profile.status } : null });
   } catch (err) {
     handleError(res, `laborContracts/${req.params.id}/status`, err);
   }
@@ -6693,7 +6724,13 @@ async function handleTerminateProbation(req, res, contractId, logRouteLabel) {
     // Onboarding vừa bị huỷ (nếu có, cascade) RIÊNG, để caller tự chọn đúng collection cần cập nhật ở
     // client (hrcApplyUpdate() dùng `item`; hrpApplyProcessUpdate() ở màn Onboarding dùng `hrProcess`,
     // KHÔNG được lẫn 2 thứ vào field "item" chung — khác collection hoàn toàn).
-    res.json({ ok: true, item: result.contract, hrProcess: result.cancelledHrProcess, profile: result.profile });
+    // LỖI BẢO MẬT đã vá (phát hiện qua review độc lập 12/2026 cho route /status ở trên, CÙNG lớp lỗi tồn
+    // tại SẴN ở đây — vá chung 1 đợt): route này cũng chỉ gác assertContractManage() (quyền Hợp Đồng),
+    // KHÔNG phải quyền xem Hồ Sơ Nhân Sự — trả nguyên result.profile sẽ lộ CCCD/ngân hàng/MST/kỷ luật...
+    // Cả 2 client gọi route này (closeHrContractManual() module-hopdonglaodong.js,
+    // terminateProbationFromOnboarding() module-hrlifecycle.js) chỉ đọc profile.employeeCode để hiện
+    // alert — chỉ cần trả đúng 2 field tối thiểu.
+    res.json({ ok: true, item: result.contract, hrProcess: result.cancelledHrProcess, profile: result.profile ? { employeeCode: result.profile.employeeCode, status: result.profile.status } : null });
   } catch (err) {
     handleError(res, logRouteLabel, err);
   }
