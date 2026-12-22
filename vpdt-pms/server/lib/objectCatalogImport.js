@@ -329,6 +329,10 @@ function parseCellByType(col, rawCell, ctx) {
   const raw = cellRaw(rawCell);
   const text = cellToText(raw).trim();
   const empty = text === '';
+  // Ô công thức lỗi/chưa có kết quả đọc ra rỗng: cột khai flagUnreadable phải báo lỗi, không coi là ô trống.
+  if (empty && col.flagUnreadable && rawCell && typeof rawCell === 'object' && rawCell.result !== '') {
+    return { error: `Cột "${col.header}" là công thức lỗi hoặc chưa có kết quả, hãy gõ thẳng số vào ô` };
+  }
   if (empty && col.required) return { error: `Cột "${col.header}" bắt buộc, không được để trống` };
 
   switch (col.type) {

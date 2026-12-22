@@ -2141,6 +2141,8 @@ async function submitUniformRegPeriod() {
   renderUniformRegPeriodsList();
   renderUniformRegisterPeriodOptions();
   refreshUniformDashboardIfVisible();
+  const progressSel = document.getElementById('uniformRegProgressPeriod');
+  if (progressSel) { progressSel.value = String(newPeriod.id); renderUniformRegProgress(); }
 }
 function uniformRegPeriodStatusBadge(period) {
   return isUniformRegPeriodClosedClient(period)
@@ -2550,6 +2552,7 @@ async function confirmUniformReconcileAllocation(periodId) {
       alert(isPartial ? '✅ Đã xác nhận cấp phát cho các siêu thị đã chọn! Siêu thị chưa chọn sẽ xác nhận ở đợt sau.' : '✅ Đã xác nhận cấp phát! Các siêu thị có thể xác nhận nhận hàng.');
       uniformReconcileDraft = {};
       uniformReconcileSelectedDepts = new Set();
+      renderUniformCentralStockTable();
       renderUniformReconcilePeriodOptions();
     }
   });

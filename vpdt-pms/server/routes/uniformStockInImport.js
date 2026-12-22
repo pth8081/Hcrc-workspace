@@ -37,6 +37,8 @@ router.post('/parse', uploadRateLimiter, async (req, res) => {
   const label = 'POST /api/uniform-stock-in/parse';
   const file = await receiveUpload(req, res, label);
   if (!file) return;
+  // CSV gõ tay "1,000" bị tách thành 1 và 000 nên chỉ nhận file Excel.
+  if (file.ext !== '.xlsx') return res.status(400).json({ error: 'Chỉ nhận file Excel (.xlsx) — vui lòng dùng nút Tải Mẫu' });
   try {
     const result = await parseStockInFile(file.buffer, file.ext, await getAppDataValue('uniformCatalog'));
     res.json({ fileName: file.originalname, ...result });

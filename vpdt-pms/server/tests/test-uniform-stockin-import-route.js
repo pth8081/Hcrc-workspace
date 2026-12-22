@@ -37,6 +37,10 @@ const template = async () => {
   await wb.xlsx.load(Buffer.from(await (await fetch(`${base}/template`)).arrayBuffer()));
   return wb;
 };
+const xlsx = async (rows, header = ['Tên Mặt Hàng', 'Size', 'Số Lượng Nhập', 'Ghi Chú']) => {
+  const wb = new ExcelJS.Workbook(); const ws = wb.addWorksheet('S'); ws.addRow(header); rows.forEach(r => ws.addRow(r));
+  return wb.xlsx.writeBuffer();
+};
 async function parse(data, name = 'kho.xlsx') {
   const fd = new FormData(); fd.append('file', new Blob([data]), name);
   const r = await fetch(`${base}/parse`, { method: 'POST', body: fd });
@@ -60,14 +64,23 @@ const srv = app.listen(0, '127.0.0.1', async () => {
     assert.strictEqual(inserts, 0, 'đọc file không được ghi kho');
   });
   await test('Dòng sai bị báo đúng số dòng: 1.000, số âm, số lẻ, hàng lạ, size lạ, trùng dòng', async () => {
-    const csv = ['Tên Mặt Hàng,Size,Số Lượng Nhập,Ghi Chú', 'Áo Polo,M,1.000,', 'Áo Polo,M,-5,', 'Áo Polo,M,2.5,', 'Mũ,M,1,', 'Áo Polo,XL,1,', ' áo  polo ,l,7,', 'Áo Polo,L,3,'].join('\n');
-    const { body } = await parse(Buffer.from(csv), 'kho.csv');
+    const { body } = await parse(await xlsx([['Áo Polo', 'M', '1.000'], ['Áo Polo', 'M', -5], ['Áo Polo', 'M', 2.5], ['Mũ', 'M', 1], ['Áo Polo', 'XL', 1], [' áo  polo ', 'l', 7], ['Áo Polo', 'L', 3], ['Giày', '39', '00'], ['Giày', '39', { formula: 'A1/0', result: { error: '#DIV/0!' } }], ['Giày', '40', { formula: '1+1' }]]));
     assert.deepStrictEqual(body.items, [{ name: 'Áo Polo', size: 'L', qty: 7, note: '' }]);
-    assert.deepStrictEqual(body.errors.map(e => e.row), [2, 3, 4, 5, 6, 8]);
+    assert.deepStrictEqual(body.errors.map(e => e.row), [2, 3, 4, 5, 6, 8, 10, 11]);
+    assert.strictEqual(body.skipped, 1, 'chỉ dòng 00 là bỏ qua');
   });
   await test('Thiếu cột Số Lượng: từ chối, báo rõ tên cột', async () => {
-    const r = await parse(Buffer.from('Tên Mặt Hàng,Size\nÁo Polo,M'), 'kho.csv');
+    const r = await parse(await xlsx([['Áo Polo', 'M']], ['Tên Mặt Hàng', 'Size']));
     assert.strictEqual(r.status, 400); assert(r.body.error.includes('Số Lượng Nhập'));
+    assert.strictEqual((await parse(Buffer.from('Tên Mặt Hàng,Size,Số Lượng Nhập\nÁo Polo,M,1,000'), 'kho.csv')).status, 400, 'CSV không nhận');
+  });
+  await test('Danh mục có 2 tên chỉ khác hoa/thường: khớp đúng tên ghi trong file, không chắc thì báo lỗi', async () => {
+    catalog.push({ id: 3, name: 'áo polo', sizes: ['M'] });
+    try {
+      const { body } = await parse(await xlsx([['Áo Polo', 'M', 5], ['áo polo', 'M', 6], ['ÁO POLO', 'M', 7]]));
+      assert.deepStrictEqual(body.items.map(i => [i.name, i.qty]), [['Áo Polo', 5], ['áo polo', 6]]);
+      assert.deepStrictEqual(body.errors.map(e => e.row), [4]);
+    } finally { catalog.pop(); }
   });
   await test('Ghi kho: đủ dòng, id khác nhau, đúng người nhập', async () => {
     const r = await apply([{ name: 'Áo Polo', size: 'M', qty: 5, note: '' }, { name: 'Giày', size: '40', qty: 6, note: 'x' }]);

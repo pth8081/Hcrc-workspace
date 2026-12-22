@@ -1768,7 +1768,7 @@ async function insertRecordsBatch(collection, records) {
       await tx.rollback().catch(() => {});
       if (!isUniqueConstraintViolation(err)) throw err;
       if (attempt === INSERT_RECORD_MAX_ATTEMPTS) throw new HttpError(409, 'Hệ thống đang bận, vui lòng thử lại.');
-      const base = Date.now() + Math.floor(Math.random() * 1000);
+      const base = Date.now() + records.length * attempt * 2 + Math.floor(Math.random() * 5000);
       records.forEach((r, i) => { r.id = base + i; });
     }
   }
