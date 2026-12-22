@@ -46,8 +46,8 @@ const SNAPSHOT = { byMaDiem: {} };
 
 function resetSnapshot() {
   SNAPSHOT.byMaDiem = {
-    '004': { byMaHang: { SKU1: 10 }, ngay: '2026-12-18', fetchedAt: '2026-12-18T08:00:00.000Z' },
-    '001': { byMaHang: { SKU2: 20 }, ngay: '2026-12-18', fetchedAt: '2026-12-18T08:00:00.000Z' }
+    '004': { byMaHang: { SKU1: 10 }, ngay: '2026-12-18', fetchedAt: new Date().toISOString() },
+    '001': { byMaHang: { SKU2: 20 }, ngay: '2026-12-18', fetchedAt: new Date().toISOString() }
   };
 }
 
@@ -189,6 +189,22 @@ async function main() {
       assertEqual(Object.keys(res.body.byDept).length, 1, 'chỉ được thấy ĐÚNG 1 siêu thị của chính mình');
       assertEqual(res.body.byDept['Siêu Thị A'].SKU1, 10);
       assertEqual(res.body.byDept['Siêu Thị B'], undefined, 'KHÔNG được thấy siêu thị khác');
+    });
+
+    await run.run('Số của HÔM QUA còn sót lại không được hiện thành "hôm nay" (cả 2 route), và nói rõ vì sao', async () => {
+      resetSnapshot();
+      SNAPSHOT.byMaDiem['004'].fetchedAt = new Date(Date.now() - 26 * 3600e3).toISOString();
+      APP_DATA.salesQuantitySyncState = { ...APP_DATA.salesQuantitySyncState, lastResult: { status: 'ERROR', at: new Date().toISOString() } };
+      delete APP_DATA.storeExternalCodes['Siêu Thị B'];
+      try {
+        const one = await api('GET', '/api/shelf-stock/sales-quantity', STORE_A);
+        assertEqual(one.status, 404); assertIncludes(one.body.error, '004'); assertIncludes(one.body.error, 'bị lỗi');
+        const all = await api('GET', '/api/shelf-stock/sales-quantity/report-all', ADMIN);
+        assertEqual(JSON.stringify([all.body.byDept, all.body.noData, all.body.noCode]), JSON.stringify([{}, ['Siêu Thị A'], ['Siêu Thị B']]));
+        assertIncludes(all.body.note, 'bị lỗi');
+        const own = await api('GET', '/api/shelf-stock/sales-quantity/report-all', STORE_A);
+        assertEqual(own.body.noCode.length, 0, 'Không lộ tên siêu thị ngoài phạm vi');
+      } finally { APP_DATA.storeExternalCodes = { ...ORIGINAL_STORE_EXTERNAL_CODES }; delete APP_DATA.salesQuantitySyncState.lastResult; resetSnapshot(); }
     });
 
     await run.run('GET /sales-quantity/report-range — thiếu dateFrom/dateTo -> 400 rõ ràng', async () => {

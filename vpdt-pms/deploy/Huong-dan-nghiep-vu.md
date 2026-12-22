@@ -15238,3 +15238,23 @@ xem trước.
   Thu Hồi / Báo Hỏng gom vào một thanh ở tab Xác Nhận / Cấp Phát.
 
 **Triển khai**: chỉ copy code + `pm2 restart`.
+
+
+## Kiểm Soát Hàng Hóa: phân biệt "chưa bán" với "chưa có số bán" (12/2026, v32.62)
+
+- Cột bán hàng hiện **0** khi mặt hàng chưa bán, **"—"** khi chưa có dữ liệu bán của siêu thị đó.
+- Dòng trạng thái dưới thanh tab cho biết số bán cập nhật lúc nào, hoặc vì sao chưa có:
+
+  | Nội dung | Cách xử lý |
+  |---|---|
+  | BRGMART chưa có số bán hôm nay | Chờ lượt đồng bộ sau (20 phút/lần) |
+  | BRGMART từ chối quyền | Báo IT BRGMART bật quyền báo cáo "Số lượng bán theo mã hàng" |
+  | Lần lấy số bán bị lỗi | Xem Nhật Ký Lỗi Hệ Thống |
+  | Chưa đủ số bán hôm nay: (tên siêu thị) | Kiểm tra Mã Điểm của siêu thị đó |
+  | Chưa khai Mã Điểm: (tên siêu thị) | Khai ở Danh Mục Siêu Thị |
+
+- Số của hôm qua còn sót lại không còn hiện thành "Bán Hôm Nay". BRGMART trả về rỗng thì hệ
+  thống giữ số đã lấy trong ngày, không xoá.
+- File xuất Nhật Ký Lỗi Hệ Thống đổi tên thành `hws_error_logs_export.xlsx`.
+
+**Triển khai**: chỉ copy code + `pm2 restart`.

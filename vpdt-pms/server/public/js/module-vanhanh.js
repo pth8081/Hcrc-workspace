@@ -3707,6 +3707,8 @@ function setVanHanhShelfSubTab(tab) {
     tab = fallback ? fallback[0] : null;
   }
   activeVanHanhShelfSubTab = tab;
+  shelfSalesLoadSeq++;
+  setShelfSalesStatus(true, ''); // tab nào có số bán sẽ tự ghi lại sau khi tải xong
   tabs.forEach(([key, wrapId, btnId, allowFn]) => {
     const isActive = key === tab;
     document.getElementById(wrapId).classList.toggle('hidden', !isActive);
@@ -3822,16 +3824,48 @@ let shelfSystemInventoryCache = [];
 // file). shelfSalesQuantityCache = {byMaHang: {maHang: soLuongBan}, ngay, fetchedAt} hoặc null (chưa tải
 // được lần nào — mọi nơi đọc cache này phải tự chịu null, hiện "—" thay vì giả định luôn có dữ liệu). =====
 let shelfSalesQuantityCache = null;
+// Quy ước hiển thị: có dữ liệu bán của siêu thị mà không thấy mã hàng = chưa bán = 0; không có dữ liệu = "—".
+function shelfSoldQtyOrNull(byMaHang, maHang) {
+  if (!byMaHang || !maHang) return null;
+  return byMaHang[maHang] === undefined ? 0 : byMaHang[maHang];
+}
+// Dòng trạng thái số bán dưới thanh tab: cập nhật lúc nào, hoặc vì sao chưa có.
+function setShelfSalesStatus(ok, text) {
+  const el = document.getElementById('shelfSalesStatus');
+  if (!el) return;
+  el.textContent = text ? `${ok ? '🛒' : '⚠️'} ${text}` : '';
+  el.className = `text-xs ${ok ? 'text-gray-600' : 'text-amber-700 font-semibold'}`;
+}
+function shelfSalesTimeLabel(iso) {
+  const d = new Date(iso);
+  return isNaN(d.getTime()) ? '' : `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+function shelfSalesUpdatedText(body) {
+  return `Số bán hôm nay cập nhật lúc ${shelfSalesTimeLabel(body.fetchedAt)}, có thể chưa đủ vì BRGMART còn cập nhật trong ngày.${body.note ? ' ' + body.note : ''}`;
+}
+// Mỗi lần đổi tab/siêu thị là 1 lượt mới; phản hồi về muộn của lượt cũ bị bỏ để không đè số của siêu thị khác.
+let shelfSalesLoadSeq = 0;
 async function loadShelfSalesQuantityForToday() {
+  const seq = ++shelfSalesLoadSeq;
   try {
     const res = await shelfFetch('/api/shelf-stock/sales-quantity');
+    if (seq !== shelfSalesLoadSeq) return;
     if (res.status === 401) return handleSessionExpired();
-    if (!res.ok) { shelfSalesQuantityCache = null; return; } // 503 (chưa cấu hình)/404 (siêu thị chưa có Mã Điểm hoặc job chưa chạy lần nào) — giữ null, cột hiện "—"
-    shelfSalesQuantityCache = await res.json();
+    if (!res.ok) { // 503 (chưa cấu hình)/404 (chưa có Mã Điểm hoặc chưa có số hôm nay) — giữ null, cột hiện "—"
+      shelfSalesQuantityCache = null;
+      setShelfSalesStatus(false, (await res.json().catch(() => ({}))).error || 'Chưa lấy được số bán hôm nay.');
+      return;
+    }
+    const body = await res.json();
+    if (seq !== shelfSalesLoadSeq) return;
+    shelfSalesQuantityCache = body;
+    setShelfSalesStatus(true, shelfSalesUpdatedText(shelfSalesQuantityCache));
   } catch (err) {
     // Mất mạng thật — KHÔNG có dự phòng offline riêng cho tính năng phụ trợ này (khác hẳn
     // shelfSystemInventoryCache đã có IndexedDB) — để null, cột hiện "—" tới khi tải lại thành công.
+    if (seq !== shelfSalesLoadSeq) return;
     shelfSalesQuantityCache = null;
+    setShelfSalesStatus(false, 'Mất kết nối, chưa lấy được số bán hôm nay.');
   }
 }
 // computeShelfSalesAllocationByRecordId(dept) — PHÂN BỔ "Số Lượng Bán HÔM NAY" (đối tác chỉ trả theo
@@ -3879,8 +3913,10 @@ function computeShelfSalesAllocationByRecordId(dept, salesByMaHang) {
   });
   for (const g of groups.values()) {
     if (!g.maHang) continue;
-    const soldQtyTotal = salesByMaHang[g.maHang];
-    if (soldQtyTotal === undefined) continue;
+    // Khác bản server (bỏ qua mã không có số): ở đây coi là 0 để HIỂN THỊ, không ghi dữ liệu.
+    // Nhóm có nhiều mã hàng chung mã vạch mà số bán nằm ở mã khác: không chắc thì để "—", không hiện 0.
+    if (salesByMaHang[g.maHang] === undefined && g.records.some(r => r.maHang && salesByMaHang[r.maHang] !== undefined)) continue;
+    const soldQtyTotal = shelfSoldQtyOrNull(salesByMaHang, g.maHang);
     // Ưu tiên trừ vào lô GHI NHẬN/CẬP NHẬT HÔM NAY trước (12/2026, theo yêu cầu người dùng: "nếu ghi
     // nhận ngày hôm nay lại nhỏ hơn số bán thì sẽ trừ vào ngày quá khứ... chưa ghi nhận mà vẫn bán thì
     // lại trừ quá khứ cho đến khi nào hết thì thôi") — lô vừa ghi nhận/cập nhật hôm nay phản ánh đúng số
@@ -3930,7 +3966,7 @@ async function fetchShelfSalesQuantityForOwnDeptRange(dateFrom, dateTo) {
     // đổi) — mọi nơi ĐỌC lại 3 biến này PHẢI qua shelfTotalSalesRangeForCurrentDept() bên dưới, so khớp
     // field dept này với getEffectiveShelfDept() HIỆN TẠI, không khớp thì coi như chưa chọn khoảng ngày
     // (tự rơi về "hôm nay") — mirror ĐÚNG khuôn _shelfReconLastArgsDept đã có sẵn cho cache khác.
-    return { byMaHang: (body.byDept && body.byDept[dept]) || {}, dayCount: body.dayCount || 1, dateFrom, dateTo, dept };
+    return { byMaHang: (body.byDept && body.byDept[dept]) || null, dayCount: body.dayCount || 1, dateFrom, dateTo, dept };
   } catch (err) {
     return { error: 'Lỗi mạng khi tải Số Lượng Bán theo khoảng ngày.' };
   }
@@ -3990,9 +4026,10 @@ async function shelfTotalSalesLoadRange(cfg) {
   if (!result) return; // 401 -> đã tự chuyển hướng đăng nhập lại
   if (result.error) { if (statusEl) statusEl.textContent = `⛔ ${result.error}`; return; }
   cfg.setRange(result);
+  const noDataText = result.byMaHang ? '' : ' BRGMART không có số bán của siêu thị này trong khoảng ngày đã chọn.';
   const headerEl = document.getElementById(cfg.headerId);
   if (headerEl) headerEl.innerHTML = `Tổng Bán<br><span class="font-normal text-[10px] text-gray-400">(${formatDateVN(dateFrom)} - ${formatDateVN(dateTo)})</span>`;
-  if (statusEl) statusEl.textContent = `✅ Đang xem Tổng Bán từ ${formatDateVN(dateFrom)} đến ${formatDateVN(dateTo)} (${result.dayCount} ngày).`;
+  if (statusEl) statusEl.textContent = `✅ Đang xem Tổng Bán từ ${formatDateVN(dateFrom)} đến ${formatDateVN(dateTo)} (${result.dayCount} ngày).${noDataText}`;
   cfg.rerender();
 }
 function shelfTotalSalesClearRange(cfg) {
@@ -4413,7 +4450,7 @@ function renderShelfReconciliationTable(rows, capNhatLuc, isOffline, maDiem, tot
   // "Bán Hôm Nay"/"Tổng Bán" (12/2026, MỚI thêm vào Đối Chiếu — trước đây tab này chưa có số liệu bán
   // hàng) — khác Ghi Nhận/Hạn Sử Dụng (phân bổ FEFO theo TỪNG LÔ), ở đây bảng đã gộp theo MÃ HÀNG sẵn
   // (không theo lô) nên đọc THẲNG từ cache, không cần FEFO.
-  const reconSalesTodayByMaHang = (shelfSalesQuantityCache && shelfSalesQuantityCache.byMaHang) || {};
+  const reconSalesTodayByMaHang = (shelfSalesQuantityCache && shelfSalesQuantityCache.byMaHang) || null;
   const activeReconRange = shelfTotalSalesRangeForCurrentDept(shelfReconTotalSalesRange, 'shelfReconTotalSalesColHeader');
   const reconSalesTotalByMaHang = activeReconRange ? activeReconRange.byMaHang : reconSalesTodayByMaHang;
   tbody.innerHTML = pageRows.length ? pageRows.map(r => {
@@ -4423,8 +4460,10 @@ function renderShelfReconciliationTable(rows, capNhatLuc, isOffline, maDiem, tot
     const badge = diff === 0
       ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-green-100 text-green-700">Khớp</span>`
       : `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-red-100 text-red-700">Lệch ${diff > 0 ? '+' : ''}${diff}</span>`;
-    const soldTodayCell = reconSalesTodayByMaHang[r.maHang] === undefined ? '<span class="text-gray-400 italic">—</span>' : escapeHtml(String(reconSalesTodayByMaHang[r.maHang]));
-    const totalSoldCell = reconSalesTotalByMaHang[r.maHang] === undefined ? '<span class="text-gray-400 italic">—</span>' : escapeHtml(String(reconSalesTotalByMaHang[r.maHang]));
+    const soldToday = shelfSoldQtyOrNull(reconSalesTodayByMaHang, r.maHang);
+    const totalSold = shelfSoldQtyOrNull(reconSalesTotalByMaHang, r.maHang);
+    const soldTodayCell = soldToday === null ? '<span class="text-gray-400 italic">—</span>' : escapeHtml(String(soldToday));
+    const totalSoldCell = totalSold === null ? '<span class="text-gray-400 italic">—</span>' : escapeHtml(String(totalSold));
     return `
     <tr class="border-b">
       <td class="p-2">${escapeHtml(r.maHang || '')}</td>
@@ -4473,7 +4512,7 @@ function exportShelfReconciliationExcel() {
       pastByMaHang[r.maHang] = (pastByMaHang[r.maHang] || 0) + Number(r.quantity || 0);
     }
   });
-  const reconSalesTodayByMaHang = (shelfSalesQuantityCache && shelfSalesQuantityCache.byMaHang) || {};
+  const reconSalesTodayByMaHang = (shelfSalesQuantityCache && shelfSalesQuantityCache.byMaHang) || null;
   const activeReconRange = shelfTotalSalesRangeForCurrentDept(shelfReconTotalSalesRange);
   const reconSalesTotalByMaHang = activeReconRange ? activeReconRange.byMaHang : reconSalesTodayByMaHang;
   const columns = [
@@ -4493,8 +4532,8 @@ function exportShelfReconciliationExcel() {
     return {
       maHang: r.maHang || '', tenHang: r.tenHang || '', soLuongTon: Number(r.soLuongTon) || 0,
       shelfTotal, pastTotal,
-      soldToday: reconSalesTodayByMaHang[r.maHang] === undefined ? '' : reconSalesTodayByMaHang[r.maHang],
-      totalSold: reconSalesTotalByMaHang[r.maHang] === undefined ? '' : reconSalesTotalByMaHang[r.maHang],
+      soldToday: shelfSoldQtyOrNull(reconSalesTodayByMaHang, r.maHang) ?? '',
+      totalSold: shelfSoldQtyOrNull(reconSalesTotalByMaHang, r.maHang) ?? '',
       ketQua: diff === 0 ? 'Khớp' : `Lệch ${diff > 0 ? '+' : ''}${diff}`
     };
   });
@@ -4620,13 +4659,22 @@ let shelfReportSalesQuantityCache = null;
 // "🔍 Xem Số Lượng Bán Theo Khoảng Ngày".
 let shelfReportSalesRangeCache = null;
 async function loadShelfReportSalesQuantityToday() {
+  const seq = ++shelfSalesLoadSeq;
   const isMulti = shelfReportIsMultiStore();
   try {
     if (isMulti) {
       const res = await fetch('/api/shelf-stock/sales-quantity/report-all');
       if (res.status === 401) return handleSessionExpired();
-      if (!res.ok) { shelfReportSalesQuantityCache = null; return; }
-      const body = await res.json();
+      const body = await res.json().catch(() => ({}));
+      if (seq !== shelfSalesLoadSeq) return;
+      if (!res.ok) { shelfReportSalesQuantityCache = null; setShelfSalesStatus(false, body.error || 'Chưa lấy được số bán hôm nay.'); return; }
+      const names = (list) => list.slice(0, 5).join(', ') + (list.length > 5 ? ` và ${list.length - 5} siêu thị khác` : '');
+      const missing = [
+        (body.noData || []).length ? `Chưa đủ số bán hôm nay: ${names(body.noData)}.` : '',
+        (body.noCode || []).length ? `Chưa khai Mã Điểm: ${names(body.noCode)}.` : ''
+      ].filter(Boolean).join(' ');
+      if (Object.keys(body.byDept || {}).length) setShelfSalesStatus(true, `${shelfSalesUpdatedText(body)} ${missing}`.trim());
+      else setShelfSalesStatus(false, `Chưa có số bán hôm nay. ${body.note || ''} ${missing}`.trim());
       const byDept = new Map();
       Object.entries(body.byDept || {}).forEach(([dept, byMaHang]) => {
         const m = new Map();
@@ -4637,14 +4685,18 @@ async function loadShelfReportSalesQuantityToday() {
     } else {
       const res = await shelfFetch('/api/shelf-stock/sales-quantity');
       if (res.status === 401) return handleSessionExpired();
-      if (!res.ok) { shelfReportSalesQuantityCache = null; return; }
-      const body = await res.json();
+      const body = await res.json().catch(() => ({}));
+      if (seq !== shelfSalesLoadSeq) return;
+      if (!res.ok) { shelfReportSalesQuantityCache = null; setShelfSalesStatus(false, body.error || 'Chưa lấy được số bán hôm nay.'); return; }
+      setShelfSalesStatus(true, shelfSalesUpdatedText(body));
       const m = new Map();
       Object.entries(body.byMaHang || {}).forEach(([maHang, qty]) => m.set(maHang, qty));
       shelfReportSalesQuantityCache = { byDept: new Map([[getEffectiveShelfDept(), m]]), dayCount: 1 };
     }
   } catch (err) {
+    if (seq !== shelfSalesLoadSeq) return;
     shelfReportSalesQuantityCache = null;
+    setShelfSalesStatus(false, 'Mất kết nối, chưa lấy được số bán hôm nay.');
   }
 }
 function toShelfIsoDateOnly(d) {
@@ -4845,7 +4897,7 @@ function shelfReportSysStockFor(r) {
 function shelfReportSalesQtyFor(r) {
   if (!shelfReportSalesQuantityCache || !r.maHang) return null;
   const deptMap = shelfReportSalesQuantityCache.byDept.get(r.dept);
-  return (deptMap && deptMap.has(String(r.maHang))) ? deptMap.get(String(r.maHang)) : null;
+  return deptMap ? (deptMap.get(String(r.maHang)) ?? 0) : null;
 }
 // shelfReportSalesTotalFor(r) — "Tổng Bán" (mặc định = shelfReportSalesRangeCache null -> TRÙNG với
 // shelfReportSalesQtyFor() "Bán Hôm Nay", đúng yêu cầu "nếu ko chọn mặc định ngày hôm nay").
@@ -4853,7 +4905,7 @@ function shelfReportSalesTotalFor(r) {
   if (!r.maHang) return null;
   if (!shelfReportSalesRangeCache) return shelfReportSalesQtyFor(r);
   const deptMap = shelfReportSalesRangeCache.byDept.get(r.dept);
-  return (deptMap && deptMap.has(String(r.maHang))) ? deptMap.get(String(r.maHang)) : null;
+  return deptMap ? (deptMap.get(String(r.maHang)) ?? 0) : null;
 }
 // Bộ lọc theo từng trường (11/2026, theo yêu cầu người dùng — cùng đợt với Ghi Nhận/Hạn Sử Dụng/Ngưỡng
 // Tồn/Đối Chiếu) — ĐỘC LẬP với bộ lọc Siêu Thị đã có sẵn (shelfReportStoreFilterMultiSelect), cả 2 cùng
@@ -7339,8 +7391,9 @@ function renderShelfStockThresholdsList() {
     // vanHanhSection.html) — đối tác CHỈ trả Số Lượng Bán theo MÃ HÀNG, nên chỉ tính được khi ngưỡng có
     // khai báo Mã Hàng (điều kiện Mã Vạch/Ngành Hàng không tra được, hiện "—").
     let soldTodayCell = '<span class="text-gray-400 italic">—</span>', remainingCell = '<span class="text-gray-400 italic">—</span>';
-    if (t.maHang && shelfSalesQuantityCache && shelfSalesQuantityCache.byMaHang && shelfSalesQuantityCache.byMaHang[t.maHang] !== undefined) {
-      const soldToday = Math.max(0, Number(shelfSalesQuantityCache.byMaHang[t.maHang]) || 0);
+    const soldRaw = shelfSoldQtyOrNull(shelfSalesQuantityCache && shelfSalesQuantityCache.byMaHang, t.maHang);
+    if (soldRaw !== null) {
+      const soldToday = Math.max(0, Number(soldRaw) || 0);
       const remaining = (skuTotal !== null ? skuTotal : 0) - soldToday;
       soldTodayCell = `<span class="text-gray-700">${escapeHtml(String(soldToday))}</span>`;
       remainingCell = `<span class="font-semibold ${remaining <= 0 ? 'text-red-700' : 'text-gray-700'}">${escapeHtml(String(remaining))}</span>`;

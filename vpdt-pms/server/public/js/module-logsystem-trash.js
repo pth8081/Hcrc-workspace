@@ -352,7 +352,7 @@ function exportErrorLogsExcel() {
     timestamp: l.timestamp, level: l.level, source: l.source || '', message: l.message,
     stack: l.stack || '', username: l.username || '', ipAddress: l.ipAddress || ''
   }));
-  downloadXlsxFromServer('dms_error_logs_export.xlsx', 'Nhật Ký Lỗi Hệ Thống', columns, rows);
+  downloadXlsxFromServer('hws_error_logs_export.xlsx', 'Nhật Ký Lỗi Hệ Thống', columns, rows);
 }
 
 function resetErrorLogFilters() {

@@ -30,7 +30,7 @@ async function main() {
     shelfLocations: [SHELF_LOCATION], shelfRecords, shelfStockThresholds
   });
   // Đối tác BRGMART báo SKU001 đã bán 15 hôm nay (nhiều hơn lô 1 — SL 10 — nên phải "tràn" sang lô 2:
-  // lô 1 còn 0, lô 2 bị trừ 5 còn 15). SKU002 không có trong dữ liệu đối tác -> hiện "—".
+  // lô 1 còn 0, lô 2 bị trừ 5 còn 15). SKU002 không có trong dữ liệu đối tác = chưa bán -> hiện 0.
   state.__mockSalesQuantityByMaHang = { SKU001: 15 };
   const server = await startStaticServer(PORT);
   const { browser, page } = await launchPage(PORT, state);
@@ -62,7 +62,7 @@ async function main() {
       assertEqual(lo1.remainingToday, '0', `Lô hết hạn sớm phải còn lại 0, thực tế: ${lo1.remainingToday}`);
       assertEqual(lo2.soldToday, '5', `Lô hết hạn muộn chỉ nhận phần TRÀN SANG (15-10=5), thực tế: ${lo2.soldToday}`);
       assertEqual(lo2.remainingToday, '15', `Lô hết hạn muộn (SL gốc 20) còn lại 20-5=15, thực tế: ${lo2.remainingToday}`);
-      assertEqual(lo3.soldToday, '—', `SKU002 không có trong dữ liệu đối tác phải hiện "—", thực tế: ${lo3.soldToday}`);
+      assertEqual(lo3.soldToday, '0', `SKU002 chưa bán hôm nay phải hiện 0 (v32.62), thực tế: ${lo3.soldToday}`);
       // "Tổng Bán" mặc định (chưa chọn khoảng ngày) phải TRÙNG với "Bán Hôm Nay" (đúng yêu cầu người
       // dùng: "nếu ko chọn mặc định ngày hôm nay").
       assertEqual(lo1.totalSold, lo1.soldToday, 'Tổng Bán mặc định phải trùng Bán Hôm Nay (lô 1)');
@@ -170,7 +170,7 @@ async function main() {
       assert(!!sku1 && !!sku2, `phải tìm thấy cả SKU001/SKU002, thực tế: ${JSON.stringify(rows)}`);
       assertEqual(sku1.soldToday, '15', `"Bán Hôm Nay" (Đối Chiếu) phải hiện 15, thực tế: ${sku1.soldToday}`);
       assertEqual(sku1.totalSold, '15', `"Tổng Bán" (Đối Chiếu) mặc định phải TRÙNG "Bán Hôm Nay", thực tế: ${sku1.totalSold}`);
-      assertEqual(sku2.soldToday, '—', `SKU002 không có trong dữ liệu đối tác phải hiện "—", thực tế: ${sku2.soldToday}`);
+      assertEqual(sku2.soldToday, '0', `SKU002 chưa bán hôm nay phải hiện 0 (v32.62), thực tế: ${sku2.soldToday}`);
     });
 
     await run.run('"📊 Đối Chiếu": panel "🔍 Xem Tổng Bán Theo Khoảng Ngày" -> toggle/preset/load đổi đúng "Tổng Bán", "Bán Hôm Nay" GIỮ NGUYÊN', async () => {
@@ -199,6 +199,44 @@ async function main() {
       })));
       const sku1AfterClear = rowsAfterClear.find(r => r.maHang === 'SKU001');
       assertEqual(sku1AfterClear.totalSold, '15', `"✖ Về Lại Hôm Nay" phải trả Tổng Bán về trùng Bán Hôm Nay (15), thực tế: ${sku1AfterClear.totalSold}`);
+    });
+
+    await run.run('Chung mã vạch, số bán nằm ở mã hàng khác -> "—" chứ không phải 0; phản hồi về muộn không đè lượt mới', async () => {
+      const r = await page.evaluate(async () => {
+        const keep = DB.shelfRecords, dept = getEffectiveShelfDept(), real = window.fetch;
+        const rec = (id, maHang, maVach) => ({ id, dept, maHang, maVach, quantity: 5, createdAt: '08:00:00 01/12/2026' });
+        DB.shelfRecords = [rec(1, 'M1', 'V9'), rec(2, 'M2', 'V9'), rec(3, 'M3', 'V3')];
+        const alloc = computeShelfSalesAllocationByRecordId(dept, { M2: 5 });
+        DB.shelfRecords = keep;
+        let release; const slow = new Promise(res => { release = res; }); let n = 0;
+        window.fetch = async (u, o) => {
+          if (!/\/sales-quantity(\?|$)/.test(String(u))) return real(u, o);
+          const first = ++n === 1; if (first) await slow;
+          return new Response(JSON.stringify({ byMaHang: { X: first ? 4 : 9 }, fetchedAt: new Date().toISOString() }));
+        };
+        const a = loadShelfSalesQuantityForToday(); await loadShelfSalesQuantityForToday(); release(); await a;
+        window.fetch = real;
+        const x = shelfSalesQuantityCache.byMaHang.X; await loadShelfSalesQuantityForToday();
+        return { shared: alloc.has(1) || alloc.has(2), m3: alloc.get(3), x };
+      });
+      assertEqual(r.shared, false, 'Nhóm chung mã vạch'); assertEqual(r.m3.soldToday, 0); assertEqual(r.x, 9, 'Lượt cũ về muộn phải bị bỏ');
+    });
+
+    await run.run('Dòng trạng thái: có giờ cập nhật; khi không lấy được thì nói lý do và cột hiện "—", không hiện 0', async () => {
+      await page.click('#btnVhShelfSubReport'); await page.waitForTimeout(250);
+      assert((await page.innerText('#shelfSalesStatus')).includes('cập nhật lúc'), 'Phải có giờ cập nhật');
+      await page.evaluate(() => {
+        window.__realFetch = window.fetch;
+        window.fetch = async (u, o) => /\/sales-quantity(\?|$)/.test(String(u)) ? new Response(JSON.stringify({ error: 'Chưa có dữ liệu số bán hôm nay' }), { status: 404 }) : window.__realFetch(u, o);
+      });
+      try {
+        await page.click('#btnVhShelfSubLocations').catch(() => {});
+        await page.click('#btnVhShelfSubReport'); await page.waitForTimeout(250);
+        assert((await page.innerText('#shelfSalesStatus')).includes('Chưa có dữ liệu số bán'), 'Phải nói lý do');
+        const cells = await page.$$eval('#shelfReportBody tr', trs => trs.map(t => t.children[5]?.textContent.trim()));
+        assert(cells.length && cells.every(c => c === '—'), 'Không có dữ liệu phải hiện "—": ' + cells.join());
+      } finally { await page.evaluate(() => { window.fetch = window.__realFetch; }); }
+      await page.click('#btnVhShelfSubRecord'); await page.waitForTimeout(250);
     });
 
     await run.run('"📷 Ghi Nhận": panel "🔍 Xem Tổng Bán Theo Khoảng Ngày" -> toggle/preset/load/clear hoạt động đúng qua thao tác bấm nút thật', async () => {
