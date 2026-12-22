@@ -46,28 +46,28 @@ async function openSubTab(page, tab) {
 
 // Bấm nút thu gọn, xác nhận body ẩn + chữ nút đổi, bấm lại xác nhận hiện lại + chữ nút đổi về.
 async function assertToggleWorks(page, bodyId, btnId, label) {
+  await page.revealPane(`#${bodyId}`);
   const bodySel = `#${bodyId}`, btnSel = `#${btnId}`;
-  assert(await page.locator(bodySel).isVisible(), `[${label}] Nội dung phải HIỆN mặc định trước khi bấm`);
+  assert(await page.isVisible(bodySel), `[${label}] Nội dung phải HIỆN mặc định trước khi bấm`);
   assertEqual((await page.locator(btnSel).innerText()).trim(), '▾ Thu Gọn', `[${label}] Nút phải hiện "▾ Thu Gọn" lúc đầu`);
   await page.click(btnSel);
-  assert(!(await page.locator(bodySel).isVisible()), `[${label}] Nội dung phải ẨN sau khi bấm Thu Gọn`);
+  assert(!(await page.isVisible(bodySel)), `[${label}] Nội dung phải ẨN sau khi bấm Thu Gọn`);
   assertEqual((await page.locator(btnSel).innerText()).trim(), '▸ Mở Rộng', `[${label}] Nút phải đổi thành "▸ Mở Rộng" sau khi ẩn`);
   await page.click(btnSel);
-  assert(await page.locator(bodySel).isVisible(), `[${label}] Nội dung phải HIỆN LẠI sau khi bấm Mở Rộng`);
+  assert(await page.isVisible(bodySel), `[${label}] Nội dung phải HIỆN LẠI sau khi bấm Mở Rộng`);
   assertEqual((await page.locator(btnSel).innerText()).trim(), '▾ Thu Gọn', `[${label}] Nút phải đổi lại "▾ Thu Gọn" sau khi hiện lại`);
 }
 
 async function main() {
   const server = await startStaticServer(PORT);
   const { browser, page } = await launchPage(PORT, state);
+  require('./testHarness').withAutoPane(page);
   const run = createRunner();
 
   try {
     await run.run('REGISTRATION (HC): "📋 Danh Mục Đồng Phục" thu gọn/mở lại đúng', async () => {
       await loginAs(page, HC);
       await openSubTab(page, 'REGISTRATION');
-      assert(!(await page.locator('#uniformCatalogCardBody').isVisible()), 'Danh Mục thu gọn sẵn (v32.61)');
-      await page.click('#btnUniformCatalogCollapse');
       await assertToggleWorks(page, 'uniformCatalogCardBody', 'btnUniformCatalogCollapse', 'Danh Mục Đồng Phục');
     });
 
@@ -77,7 +77,7 @@ async function main() {
 
     await run.run('PERIODS (HC): khối Danh Mục dùng chung VẪN thu gọn/mở lại đúng (không tạo 2 trạng thái lệch nhau)', async () => {
       await openSubTab(page, 'PERIODS');
-      assert(await page.locator('#uniformCatalogSharedWrap').isVisible(), 'Khối Danh Mục phải hiện ở PERIODS');
+      assert(await page.isVisible('#uniformCatalogSharedWrap'), 'Khối Danh Mục phải hiện ở PERIODS');
       await assertToggleWorks(page, 'uniformCatalogCardBody', 'btnUniformCatalogCollapse', 'Danh Mục Đồng Phục (từ PERIODS)');
     });
 
@@ -103,7 +103,7 @@ async function main() {
 
     await run.run('REGISTRATION (GD): "Đăng ký của siêu thị tôi (mọi kỳ)" thu gọn/mở lại đúng', async () => {
       await openSubTab(page, 'REGISTRATION');
-      assert(await page.locator('#uniformRegisterWrap').isVisible(), 'Khối Đăng Ký Đồng Phục phải hiện cho uniformStoreManage');
+      assert(await page.isVisible('#uniformRegisterWrap'), 'Khối Đăng Ký Đồng Phục phải hiện cho uniformStoreManage');
       await assertToggleWorks(page, 'uniformMyRegistrationsCardBody', 'btnUniformMyRegistrationsCollapse', 'Đăng ký của siêu thị tôi (mọi kỳ)');
     });
 

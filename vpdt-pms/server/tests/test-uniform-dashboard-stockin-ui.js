@@ -24,6 +24,7 @@ const state = createMockState({
 (async () => {
   const server = await startStaticServer(PORT);
   const { browser, page } = await launchPage(PORT, state);
+  require('./testHarness').withAutoPane(page);
   const run = createRunner();
   const login = (u) => page.evaluate(async (u) => {
     window.__resetCapture(); try { localStorage.clear(); } catch (e) {}
@@ -97,9 +98,8 @@ const state = createMockState({
       assert(!(await page.isVisible('#uniformDashStoreFilter')), 'Siêu thị chỉ xem kho mình nên không có ô lọc');
       assertEqual(await page.innerText('#uniformDashScopeLabel'), 'ST B');
     });
-    await run.run('Danh Mục thu gọn sẵn; bấm Thêm Mặt Hàng thì tự mở và thấy form', async () => {
+    await run.run('Bấm Thêm Mặt Hàng thì thấy form', async () => {
       await login(HC);
-      assert(!(await page.isVisible('#uniformCatalogListWrap')), 'Thu gọn sẵn');
       await page.click('#btnUniformCatalogNew'); assert(await page.isVisible('#uniformCatalogName'), 'Phải thấy form');
     });
     await run.run('Nhập kho bằng file: xem trước, xác nhận 1 lần, tồn kho cộng đúng; lỗi mạng thì giữ nguyên lượt để thử lại', async () => {

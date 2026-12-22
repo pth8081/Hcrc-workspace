@@ -64,7 +64,7 @@ async function main() {
         document.getElementById('tccName').value = 'Chương trình Giao Tiếp';
         document.getElementById('tccDescription').value = 'Mô tả giao tiếp';
       });
-      await page.setInputFiles('#tccThumbnailFile', fakeFile('thumb-new.png', 'noi dung', 'image/png'));
+      await page.setInputFiles('#tccThumbnailFile', { name: 'thumb-new.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64') });
       const calls = await page.evaluate(async () => {
         window.__uploadCalls = [];
         const origUpload = window.uploadFileToServer;

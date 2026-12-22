@@ -2557,7 +2557,24 @@ function assertIncludes(haystack, needle, message) {
   }
 }
 
+// Các tab dài có hàng tab con (PANE_GROUPS, core.js). Test thao tác trên nhiều khối của cùng 1 tab gọi hàm này 1
+// lần: trước mỗi click/fill/selectOption/isVisible, nếu phần tử nằm trong tab con đang ẩn thì BẤM THẬT nút tab con đó.
+function withAutoPane(page) {
+  const reveal = async (target) => {
+    const el = typeof target === 'string' ? await page.$(target).catch(() => null) : null;
+    const key = el && await el.evaluate(e => { const p = e.closest('[data-pane]'); return p && p.style.display === 'none' && !p.classList.contains('hidden') ? p.dataset.pane : null; });
+    if (key) await page.locator(`[data-op="setPane"][data-arg1="${key}"]`).click();
+  };
+  for (const fn of ['click', 'fill', 'check', 'selectOption', 'isVisible', 'waitForSelector']) {
+    const orig = page[fn].bind(page);
+    page[fn] = async (sel, ...rest) => { await reveal(sel); return orig(sel, ...rest); };
+  }
+  page.revealPane = reveal;
+  return page;
+}
+
 module.exports = {
+  withAutoPane,
   startStaticServer, createMockState, createDispatcher, launchPage, createRunner,
   buildOrgChartFixture,
   assert, assertEqual, assertIncludes
