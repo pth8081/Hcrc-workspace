@@ -2572,6 +2572,11 @@ function uniformFairAllocate(requests, available) {
 
 let uniformReconcileDraft = {}; // { __periodId, [dept]: [{name,size,qty}] } — bản điều chỉnh ĐANG SOẠN
 let uniformReconcileOriginal = {}; // { [dept]: { "name|||size": qtyGốc } } — chặn không cho tăng vượt gốc
+// uniformReconcileSelectedDepts (12/2026, theo yêu cầu "phân bổ từng siêu thị hoặc toàn siêu thị, siêu
+// thị thiếu hàng để đợt sau") — Set tên siêu thị ĐANG ĐƯỢC CHỌN để xác nhận cấp phát lượt này; mặc định
+// TẤT CẢ siêu thị của kỳ đều được chọn sẵn (giữ nguyên trải nghiệm cũ "xác nhận hết 1 lượt" làm mặc
+// định) — bỏ tick siêu thị nào thì siêu thị đó giữ nguyên SUBMITTED, tự hiện lại ở đợt đối soát sau.
+let uniformReconcileSelectedDepts = new Set();
 
 function renderUniformReconcilePeriodOptions() {
   const sel = document.getElementById('uniformReconcilePeriodSelect');
@@ -2600,11 +2605,16 @@ function renderUniformReconcile() {
   if (uniformReconcileDraft.__periodId !== periodId) {
     uniformReconcileDraft = { __periodId: periodId };
     uniformReconcileOriginal = {};
+    uniformReconcileSelectedDepts = new Set(regs.map(r => r.dept)); // mặc định chọn hết (giữ UX cũ)
     for (const r of regs) {
       uniformReconcileDraft[r.dept] = (r.adjustedItems || []).map(it => ({ ...it }));
       uniformReconcileOriginal[r.dept] = {};
       for (const it of (r.items || [])) uniformReconcileOriginal[r.dept][`${it.name}|||${it.size}`] = it.qty;
     }
+  } else {
+    // Kỳ không đổi nhưng danh sách siêu thị còn SUBMITTED có thể đã thu hẹp (sau 1 đợt xác nhận trước
+    // đó) — bỏ các dept không còn trong `regs` khỏi tập đã chọn, tránh gửi tên siêu thị "ma" lên server.
+    for (const d of [...uniformReconcileSelectedDepts]) if (!regs.some(r => r.dept === d)) uniformReconcileSelectedDepts.delete(d);
   }
   const central = computeUniformCentralStockClient();
   const lines = period.catalogItems || [];
@@ -2634,6 +2644,10 @@ function renderUniformReconcile() {
       <td class="border p-1.5 text-center">${short ? `<span class="text-amber-700 font-bold text-[11px]">⚠️ Thiếu ${total - available}</span>` : `<span class="text-green-700 text-[11px]">✓ Đủ</span>`}</td>
     </tr>`;
   }).join('');
+  const selectedCount = depts.filter(d => uniformReconcileSelectedDepts.has(d)).length;
+  const confirmLabel = selectedCount === depts.length
+    ? '✅ Xác Nhận Cấp Phát (Tất Cả Siêu Thị)'
+    : `✅ Xác Nhận Cấp Phát (${selectedCount}/${depts.length} siêu thị đã chọn)`;
   body.innerHTML = `
     <div class="flex items-center gap-2 flex-wrap bg-white p-3 rounded border">
       <button type="button" data-op="checkUniformReconcileWarehouse" class="bg-amber-600 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-amber-700">🔍 Kiểm Tra Kho</button>
@@ -2641,20 +2655,43 @@ function renderUniformReconcile() {
       <button type="button" data-op="resetUniformReconcileAdjust" class="bg-gray-200 text-gray-700 px-3 py-1.5 rounded text-xs font-bold hover:bg-gray-300">↺ Khôi Phục Số Đăng Ký Gốc</button>
     </div>
     <div id="uniformReconcileCheckResult"></div>
+    <!-- Chọn siêu thị xác nhận cấp phát lượt này (12/2026, theo yêu cầu "phân bổ từng siêu thị hoặc
+         toàn siêu thị, siêu thị thiếu hàng để đợt sau") — mặc định chọn hết, bỏ tick siêu thị nào thì
+         siêu thị đó giữ nguyên SUBMITTED, không bị xác nhận cấp phát lượt này. -->
+    <div class="bg-white p-3 rounded border flex items-center gap-2 flex-wrap text-xs">
+      <span class="font-semibold text-gray-600">Siêu thị xác nhận lượt này:</span>
+      <button type="button" data-op="selectAllUniformReconcileDepts" class="text-teal-700 hover:underline font-bold">☑️ Chọn Tất Cả</button>
+      <button type="button" data-op="deselectAllUniformReconcileDepts" class="text-gray-600 hover:underline font-bold">⬜ Bỏ Chọn Tất Cả</button>
+    </div>
     <div class="overflow-x-auto bg-white rounded border">
       <table class="w-full border-collapse text-xs">
         <thead><tr class="bg-gray-100 text-left">
           <th class="border p-1.5">Mặt Hàng</th><th class="border p-1.5">Size</th>
-          ${depts.map(d => `<th class="border p-1.5">${escapeHtml(d)}</th>`).join('')}
+          ${depts.map(d => `<th class="border p-1.5"><label class="flex items-center gap-1 cursor-pointer"><input type="checkbox" ${uniformReconcileSelectedDepts.has(d) ? 'checked' : ''} data-op-change="toggleUniformReconcileDeptSelect" data-arg0="${escapeHtml(d)}"> ${escapeHtml(d)}</label></th>`).join('')}
           <th class="border p-1.5 text-right">Tổng</th><th class="border p-1.5 text-right">Kho Còn</th><th class="border p-1.5">Trạng Thái</th>
         </tr></thead>
         <tbody>${rowsHtml}</tbody>
       </table>
     </div>
     <div class="bg-white p-3 rounded border">
-      <button type="button" data-op="confirmUniformReconcileAllocation" data-arg0="${periodId}" class="bg-emerald-600 text-white px-4 py-2 rounded text-sm font-bold hover:bg-emerald-700">✅ Xác Nhận Cấp Phát</button>
+      <button type="button" data-op="confirmUniformReconcileAllocation" data-arg0="${periodId}" ${selectedCount ? '' : 'disabled'} class="bg-emerald-600 text-white px-4 py-2 rounded text-sm font-bold hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed">${confirmLabel}</button>
+      ${selectedCount ? '' : '<div class="text-[11px] text-gray-500 mt-1">Chọn ít nhất 1 siêu thị để xác nhận cấp phát.</div>'}
     </div>
   `;
+}
+function toggleUniformReconcileDeptSelect(dept) {
+  if (uniformReconcileSelectedDepts.has(dept)) uniformReconcileSelectedDepts.delete(dept);
+  else uniformReconcileSelectedDepts.add(dept);
+  renderUniformReconcile();
+}
+function selectAllUniformReconcileDepts() {
+  const regs = (DB.uniformRegistrations || []).filter(r => r.periodId === uniformReconcileDraft.__periodId && r.status === 'SUBMITTED');
+  uniformReconcileSelectedDepts = new Set(regs.map(r => r.dept));
+  renderUniformReconcile();
+}
+function deselectAllUniformReconcileDepts() {
+  uniformReconcileSelectedDepts = new Set();
+  renderUniformReconcile();
 }
 function updateUniformReconcileQty(dept, key, value) {
   const sep = key.indexOf('|||');
@@ -2737,13 +2774,19 @@ async function confirmUniformReconcileAllocation(periodId) {
   try {
     await callRecordAction('uniformRegPeriods', periodId, 'save-adjustments', { adjustments });
   } catch (err) { return alert(`⛔ Lỗi khi lưu điều chỉnh: ${err.message}`); }
+  const allDepts = Object.keys(adjustments);
+  const selectedDepts = allDepts.filter(d => uniformReconcileSelectedDepts.has(d));
+  if (!selectedDepts.length) return alert('⛔ Vui lòng chọn ít nhất 1 siêu thị để xác nhận cấp phát.');
+  const isPartial = selectedDepts.length < allDepts.length;
   showConfirmModal({
     title: 'Xác Nhận Cấp Phát',
-    bodyHTML: 'Xác nhận cấp phát theo đúng số lượng đang hiển thị cho TẤT CẢ siêu thị của kỳ này? Tồn kho trung tâm sẽ bị trừ ngay, các siêu thị sẽ thấy phần của mình để xác nhận nhận hàng.',
+    bodyHTML: isPartial
+      ? `Xác nhận cấp phát theo đúng số lượng đang hiển thị cho <b>${selectedDepts.length}/${allDepts.length} siêu thị đã chọn</b>? Tồn kho trung tâm sẽ bị trừ ngay cho các siêu thị này, siêu thị sẽ thấy phần của mình để xác nhận nhận hàng. ${allDepts.length - selectedDepts.length} siêu thị chưa chọn vẫn giữ nguyên "Chờ đối soát" để xác nhận cấp phát ở đợt sau.`
+      : 'Xác nhận cấp phát theo đúng số lượng đang hiển thị cho TẤT CẢ siêu thị của kỳ này? Tồn kho trung tâm sẽ bị trừ ngay, các siêu thị sẽ thấy phần của mình để xác nhận nhận hàng.',
     confirmLabel: 'Xác Nhận Cấp Phát',
     onConfirm: async () => {
       let result;
-      try { result = await callRecordAction('uniformRegPeriods', periodId, 'confirm-allocation', {}); }
+      try { result = await callRecordAction('uniformRegPeriods', periodId, 'confirm-allocation', { depts: selectedDepts }); }
       catch (err) { return alert(`⛔ ${err.message}`); }
       const pIdx = DB.uniformRegPeriods.findIndex(x => x.id === periodId);
       if (pIdx !== -1) DB.uniformRegPeriods[pIdx] = result.period;
@@ -2751,9 +2794,10 @@ async function confirmUniformReconcileAllocation(periodId) {
         const rIdx = DB.uniformRegistrations.findIndex(x => x.id === reg.id);
         if (rIdx >= 0) DB.uniformRegistrations[rIdx] = reg;
       }
-      logSystemAction('UNIFORM', 'CONFIRM_UNIFORM_REG_ALLOCATION', `Xác nhận cấp phát kỳ đăng ký [${result.period.name}]`, 'SUCCESS', result.period.name);
-      alert('✅ Đã xác nhận cấp phát! Các siêu thị có thể xác nhận nhận hàng.');
+      logSystemAction('UNIFORM', 'CONFIRM_UNIFORM_REG_ALLOCATION', `Xác nhận cấp phát kỳ đăng ký [${result.period.name}] (${selectedDepts.length}/${allDepts.length} siêu thị)`, 'SUCCESS', result.period.name);
+      alert(isPartial ? '✅ Đã xác nhận cấp phát cho các siêu thị đã chọn! Siêu thị chưa chọn sẽ xác nhận ở đợt sau.' : '✅ Đã xác nhận cấp phát! Các siêu thị có thể xác nhận nhận hàng.');
       uniformReconcileDraft = {};
+      uniformReconcileSelectedDepts = new Set();
       renderUniformReconcilePeriodOptions();
     }
   });

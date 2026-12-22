@@ -181,13 +181,34 @@ function prepareSaveAdjustments(user, period, registrationsOfPeriod, adjustments
 // Gộp theo (name,size) tổng số lượng ĐANG CHỜ cấp phát (status SUBMITTED) của 1 kỳ, đối chiếu với tồn
 // kho trung tâm còn lại (loại trừ chính các đăng ký SUBMITTED này — chúng chưa hề được trừ) — trả về
 // {toAllocate, shortages}. shortages rỗng = đủ điều kiện xác nhận cấp phát ngay.
-function prepareConfirmAllocation(user, period, allStockIns, allRegistrationsAllPeriods) {
+//
+// selectedDepts (12/2026, theo yêu cầu người dùng "khi phân bổ thì tôi có thể chọn phân bổ từng siêu
+// thị hoặc là chọn toàn siêu thị, vì có thể thiếu thì một số siêu thị sẽ được phân bổ đợt sau") — mảng
+// tên siêu thị TUỲ CHỌN: không truyền (undefined/null) = hành vi CŨ, xác nhận TẤT CẢ đăng ký SUBMITTED
+// của kỳ (không đổi gì cho người gọi cũ); có truyền = CHỈ xác nhận ĐÚNG các siêu thị trong danh sách,
+// các siêu thị KHÔNG được chọn giữ nguyên SUBMITTED để xác nhận ở đợt sau (sau khi nhập thêm kho) — kỳ
+// vẫn tự hiện lại trong "⚖️ Đối Soát Kho & Điều Chỉnh" (renderUniformReconcilePeriodOptions() lọc theo
+// còn registration SUBMITTED nào không, không lọc theo period đã "allocatedAt" hay chưa) nên KHÔNG cần
+// sửa gì thêm ở chỗ đó. Kiểm tra thiếu hàng (shortages) CHỈ tính trên các siêu thị ĐƯỢC CHỌN lần này —
+// đúng tinh thần "đợt này chỉ lo đủ cho nhóm đang chọn, nhóm còn lại tính sau khi có thêm hàng".
+function prepareConfirmAllocation(user, period, allStockIns, allRegistrationsAllPeriods, selectedDepts) {
   if (!canManageUniform(user)) throw new HttpError(403, 'Bạn không có quyền xác nhận cấp phát');
   if (!isUniformRegPeriodClosed(period)) {
     throw new HttpError(409, 'Kỳ đăng ký chưa đóng (chưa hết hạn/chưa đóng sớm) — không thể xác nhận cấp phát');
   }
-  const toAllocate = (allRegistrationsAllPeriods || []).filter(r => r.periodId === period.id && r.status === 'SUBMITTED');
+  let toAllocate = (allRegistrationsAllPeriods || []).filter(r => r.periodId === period.id && r.status === 'SUBMITTED');
   if (!toAllocate.length) throw new HttpError(409, 'Không có đăng ký nào đang chờ xác nhận cấp phát cho kỳ này');
+  if (Array.isArray(selectedDepts)) {
+    const wanted = new Set(selectedDepts.map(d => String(d || '').trim()).filter(Boolean));
+    if (!wanted.size) throw new HttpError(400, 'Vui lòng chọn ít nhất 1 siêu thị để xác nhận cấp phát');
+    const availableDepts = new Set(toAllocate.map(r => r.dept));
+    for (const d of wanted) {
+      if (!availableDepts.has(d)) {
+        throw new HttpError(409, `Siêu thị "${d}" không có đăng ký nào đang chờ xác nhận cấp phát cho kỳ này (có thể đã được xử lý trước đó) — vui lòng tải lại trang.`);
+      }
+    }
+    toAllocate = toAllocate.filter(r => wanted.has(r.dept));
+  }
   const central = computeUniformCentralStock(allStockIns, allRegistrationsAllPeriods);
   const demand = new Map();
   for (const r of toAllocate) {

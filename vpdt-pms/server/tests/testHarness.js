@@ -875,7 +875,8 @@ function createDispatcher(state) {
         const id = Number(m[1]);
         const period = state.uniformRegPeriods.find(p => p.id === id);
         if (!period) return { status: 404, body: { error: 'Không tìm thấy kỳ đăng ký' } };
-        const { toAllocate, shortages } = uniformReg.prepareConfirmAllocation(freshUser, period, state.uniformStockIns, state.uniformRegistrations);
+        const selectedDepts = Array.isArray(body?.depts) ? body.depts : undefined;
+        const { toAllocate, shortages } = uniformReg.prepareConfirmAllocation(freshUser, period, state.uniformStockIns, state.uniformRegistrations, selectedDepts);
         if (shortages.length) return { status: 409, body: { error: uniformReg.formatShortageMessage(shortages) } };
         const updatedRegs = [];
         for (const reg of toAllocate) {

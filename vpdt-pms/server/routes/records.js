@@ -5933,11 +5933,14 @@ router.post('/uniformRegPeriods/:id/save-adjustments', async (req, res) => {
   }
 });
 
-// Hành Chính xác nhận cấp phát CẢ KỲ (mọi đăng ký đang SUBMITTED cùng lúc, dùng đúng adjustedItems đã
-// lưu sẵn) — khoá GLOBAL 'uniform_central_stock' (tồn kho trung tâm là tài nguyên DÙNG CHUNG cho MỌI kỳ
-// đăng ký, không chỉ riêng kỳ này) trong suốt lúc kiểm tra+ghi, mirror tinh thần khoá kép của
-// uniformTransfers/:id/approve (đụng tài nguyên dùng chung thì phải khoá đúng phạm vi tài nguyên đó, không
-// chỉ khoá 1 bản ghi). Chỉ GHI khi KHÔNG còn dòng nào thiếu hàng (409 kèm chi tiết nếu còn thiếu).
+// Hành Chính xác nhận cấp phát (mọi đăng ký đang SUBMITTED cùng lúc, HOẶC chỉ ĐÚNG các siêu thị được
+// chọn qua body.depts — xem chú thích prepareConfirmAllocation()/lib/uniformCentralRegistration.js, theo
+// yêu cầu người dùng "phân bổ từng siêu thị hoặc toàn siêu thị, siêu thị thiếu hàng để đợt sau") — dùng
+// đúng adjustedItems đã lưu sẵn, khoá GLOBAL 'uniform_central_stock' (tồn kho trung tâm là tài nguyên
+// DÙNG CHUNG cho MỌI kỳ đăng ký, không chỉ riêng kỳ này) trong suốt lúc kiểm tra+ghi, mirror tinh thần
+// khoá kép của uniformTransfers/:id/approve (đụng tài nguyên dùng chung thì phải khoá đúng phạm vi tài
+// nguyên đó, không chỉ khoá 1 bản ghi). Chỉ GHI khi KHÔNG còn dòng nào thiếu hàng trong PHẠM VI ĐANG XÁC
+// NHẬN (409 kèm chi tiết nếu còn thiếu).
 router.post('/uniformRegPeriods/:id/confirm-allocation', async (req, res) => {
   const itemId = Number(req.params.id);
   if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
@@ -5951,7 +5954,8 @@ router.post('/uniformRegPeriods/:id/confirm-allocation', async (req, res) => {
         getAllForCollection('uniformStockIns'),
         getAllForCollection('uniformRegistrations')
       ]);
-      const { toAllocate, shortages } = uniformReg.prepareConfirmAllocation(freshUser, period, allStockIns, allRegs);
+      const selectedDepts = Array.isArray(req.body?.depts) ? req.body.depts : undefined;
+      const { toAllocate, shortages } = uniformReg.prepareConfirmAllocation(freshUser, period, allStockIns, allRegs, selectedDepts);
       if (shortages.length) throw new HttpError(409, uniformReg.formatShortageMessage(shortages));
       const updatedRegs = [];
       for (const reg of toAllocate) {
