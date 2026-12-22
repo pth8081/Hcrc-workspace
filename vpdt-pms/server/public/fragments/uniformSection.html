@@ -60,7 +60,7 @@
       <div id="uniformAdjEmpFormWrap" class="hidden p-4 rounded border space-y-3">
           <h3 id="uniformAdjEmpTitle" class="font-bold text-gray-900 text-sm flex items-center gap-2"></h3>
           <p id="uniformAdjEmpIntro" class="text-xs text-gray-600"></p>
-          <div class="md:w-1/2">
+          <div class="max-w-md">
             <label class="block font-semibold text-gray-600 mb-1 text-xs">Nhân Viên <span class="text-red-500">*</span></label>
             <input id="uniformAdjEmpEmployee" data-sdd-list="uniformAdjEmpEmployeesDatalist" autocomplete="off" data-op-input="onUniformAdjEmpEmployeeInput" placeholder="Gõ tên đăng nhập hoặc tên nhân viên..." class="w-full border p-1.5 rounded text-xs bg-white">
             <input type="hidden" id="uniformAdjEmpEmployeeUsername">
@@ -677,13 +677,33 @@
             <thead><tr class="bg-gray-100 text-left text-gray-700">
               <th class="border p-2">Siêu Thị</th>
               <th class="border p-2">Mặt Hàng</th>
-              <th class="border p-2">Kết Quả</th>
               <th class="border p-2">Lý Do</th>
               <th class="border p-2">Ngày</th>
               <th class="border p-2">Người Thực Hiện</th>
               <th class="border p-2 text-center">Xác Nhận</th>
             </tr></thead>
             <tbody id="uniformMineRecalledTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="space-y-3">
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <h3 class="font-bold text-rose-900 text-base flex items-center gap-2">🗑️ Đồng Phục Hỏng / Hủy / Mất</h3>
+          <button type="button" id="btnUniformMineDamagedCollapse" data-op="toggleCollapsibleCard" data-arg0="uniformMineDamagedCardBody" data-arg1="btnUniformMineDamagedCollapse" class="text-xs text-gray-600 font-bold hover:underline">▾ Thu Gọn</button>
+        </div>
+        <div id="uniformMineDamagedCardBody" class="overflow-x-auto">
+          <table class="w-full border-collapse border text-xs bg-white">
+            <thead><tr class="bg-gray-100 text-left text-gray-700">
+              <th class="border p-2">Siêu Thị</th>
+              <th class="border p-2">Mặt Hàng</th>
+              <th class="border p-2">Kết Quả</th>
+              <th class="border p-2">Lý Do</th>
+              <th class="border p-2">Ngày</th>
+              <th class="border p-2">Người Thực Hiện</th>
+              <th class="border p-2 text-center">Xác Nhận</th>
+            </tr></thead>
+            <tbody id="uniformMineDamagedTableBody"></tbody>
           </table>
         </div>
       </div>

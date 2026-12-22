@@ -141,6 +141,18 @@ async function main() {
       await page.evaluate(() => closeViewDocModal());
     });
 
+    await run.run('Hỏng / Hủy / Mất nằm ở mục riêng, không lẫn vào mục Bị Thu Hồi; xác nhận được', async () => {
+      await page.evaluate(() => {
+        DB.uniformStockAdjustments.push({ id: 77, code: 'HCRC_004_NV1_22122026_CP1_HH1', dept: 'Siêu Thị Sài Đồng', source: 'EMPLOYEE', outcome: 'MAT', employeeUsername: 'nv1', employeeName: 'Lê Thị Nhân Viên', items: [{ name: 'Mũ', size: '', qty: 1 }, { name: 'Tạp dề', size: 'L', qty: 2 }], itemName: 'x', size: '', qty: 3, reason: 'Làm rơi', createdAt: '09:00:00 22/12/2026', ackStatus: 'PENDING_ACK' });
+        renderUniformMineTab();
+      });
+      const damaged = await page.innerText('#uniformMineDamagedTableBody');
+      assert(damaged.includes('Mũ × 1') && damaged.includes('Tạp dề (L) × 2') && damaged.includes('Mất') && damaged.includes('_HH1'), damaged);
+      assert(damaged.includes('Xác nhận') && !damaged.includes('Xác nhận đã trả'), 'đồ mất thì không ghi "đã trả"');
+      assert(!(await page.innerText('#uniformMineRecalledTableBody')).includes('Mũ'), 'không lẫn vào mục thu hồi');
+      await page.evaluate(() => { DB.uniformStockAdjustments = DB.uniformStockAdjustments.filter(x => x.id !== 77); renderUniformMineTab(); });
+    });
+
     await run.run('Bảo mật: nhân viên KHÁC (nv2) không hề NHẬN được phiếu thu hồi của nv1 qua GET /api/data (lọc từ gốc server, không chỉ chặn ở client)', async () => {
       await loginAs(page, NV2);
       const recallIds = await page.evaluate(() => (DB.uniformStockAdjustments || []).map(x => x.id));

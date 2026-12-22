@@ -1,9 +1,15 @@
 // jobs/uniformSlipCodeBackfill.js — chạy 1 lần lúc khởi động: điền mã cho phiếu đồng phục cũ chưa có mã.
-const { getAllForCollection, withLockedRecordForCollection, withAppLock } = require('../lib/recordStore');
+const { getAllForCollection, getTrashItems, withLockedRecordForCollection, withAppLock } = require('../lib/recordStore');
 const { getAppDataValue } = require('../lib/appData');
 const { fillMissingSlipCodes } = require('../lib/uniformSlip');
 
 const saveCode = (collection, id, code) => withLockedRecordForCollection(collection, id, (item) => { item.code = item.code || code; return item; });
+
+// Mã của phiếu đang nằm trong Thùng Rác: không cấp lại, để phiếu giấy không trùng mã và còn khôi phục được.
+async function getTrashedSlipCodes() {
+  const items = [...await getTrashItems('uniformIssuances'), ...await getTrashItems('uniformStockAdjustments')];
+  return items.map(t => t.item?.code).filter(Boolean);
+}
 
 async function backfillUniformSlipCodes() {
   try {
@@ -13,7 +19,7 @@ async function backfillUniformSlipCodes() {
     for (const dept of depts) {
       try {
         count += await withAppLock(`uniform_store:${dept}`, async () => fillMissingSlipCodes({
-          dept, saveCode,
+          dept, saveCode, trashedCodes: await getTrashedSlipCodes(),
           issuances: await getAllForCollection('uniformIssuances'),
           adjustments: await getAllForCollection('uniformStockAdjustments'),
           storeExternalCodes: await getAppDataValue('storeExternalCodes'),
@@ -30,4 +36,4 @@ async function backfillUniformSlipCodes() {
     return 0;
   }
 }
-module.exports = { backfillUniformSlipCodes, saveUniformSlipCode: saveCode };
+module.exports = { backfillUniformSlipCodes, saveUniformSlipCode: saveCode, getTrashedSlipCodes };

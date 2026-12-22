@@ -183,7 +183,9 @@ async function cascadeDeptWorkflowMaps(oldValue, newValue) {
 // của map — danh sách người nhận email "Đối Chiếu Tồn Kho" đã cấu hình cho siêu thị đó bị "treo" dưới
 // tên CŨ, siêu thị sau khi đổi tên không còn ai nhận email nhắc đối chiếu (jobs/shelfStockReconDigestAlert.js
 // đọc map này đúng theo tên MỚI, tra không thấy -> coi như chưa cấu hình).
-const DEPT_KEYED_APPDATA_MAP_KEYS = ['contractExpiryDeptContacts', 'storeTypes', 'shelfReconExtraRecipients'];
+// storeExternalCodes (Mã Điểm, 12/2026): thiếu key này thì siêu thị vừa đổi tên mất Mã Điểm — không có tồn
+// kho/số bán BRGMART và không cấp được phiếu Đồng Phục (lib/uniformSlip.js).
+const DEPT_KEYED_APPDATA_MAP_KEYS = ['contractExpiryDeptContacts', 'storeTypes', 'shelfReconExtraRecipients', 'storeExternalCodes'];
 
 async function cascadeDeptKeyedAppDataMaps(oldValue, newValue) {
   for (const mapKey of DEPT_KEYED_APPDATA_MAP_KEYS) {

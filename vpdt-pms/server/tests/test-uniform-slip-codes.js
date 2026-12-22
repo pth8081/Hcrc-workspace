@@ -18,12 +18,13 @@ function stubModule(relPath, exportsObj) {
 
 const STORE = {};
 const APP = {};
+const TRASH = {};
 const locks = [];
 stubModule('lib/recordStore', {
   MIGRATED_COLLECTIONS: new Set(),
   getAllForCollection: async c => JSON.parse(JSON.stringify(STORE[c] || [])),
   getAllForCollectionCached: async c => JSON.parse(JSON.stringify(STORE[c] || [])),
-  getTrashItems: async () => [],
+  getTrashItems: async c => TRASH[c] || [],
   withAppLock: async (key, fn) => { locks.push(key); return fn(); },
   insertRecord: async (c, r) => { STORE[c].push(r); return r; },
   withLockedRecordForCollection: async (c, id, fn) => {
@@ -55,7 +56,7 @@ stubModule('lib/auth', {
 });
 const recordRoutes = require('../routes/records');
 const slipLib = require('../lib/uniformSlip');
-const { computeUniformStock } = require('../lib/recordActions');
+const { computeUniformStock, computeUniformStockBreakdown, computeAllEmployeeUniformHoldings } = require('../lib/recordActions');
 const { backfillUniformSlipCodes } = require('../jobs/uniformSlipCodeBackfill');
 
 const T0 = Date.UTC(2026, 11, 20, 20, 0, 0); // 03:00 ngày 21/12/2026 giờ Việt Nam
@@ -66,6 +67,7 @@ function reset() {
     uniformIssuances: [], uniformStockAdjustments: [], uniformTransfers: []
   });
   Object.assign(APP, { storeExternalCodes: { [A]: '004, 104', [B]: '010' }, employeeProfiles: [{ username: 'an.nv', employeeCode: 'BL0777' }] });
+  delete TRASH.uniformIssuances; delete TRASH.uniformStockAdjustments;
   USERS.forEach(u => { u.active = true; });
   USERS[2].dept = A; CURRENT = 'gd_a';
 }
@@ -177,6 +179,31 @@ async function main() {
       assert.strictEqual(await backfillUniformSlipCodes(), 0);
       const r = await adjust({ issuanceId: T0 + 2, items: [{ ...AO, qty: 1 }] });
       assert.strictEqual(r.item.code, 'CP-2026-001_TH1');
+    });
+    await test('Không thu hồi được quá TỔNG đang giữ, dù phiếu còn lại chưa từng bị trừ trực tiếp', async () => {
+      reset();
+      const p1 = (await issue('BL2625', [{ ...AO, qty: 5 }])).item;
+      await new Promise(r => setTimeout(r, 3));
+      const p2 = (await issue('BL2625', [{ ...AO, qty: 5 }])).item;
+      await adjust({ issuanceId: p1.id, items: [{ ...AO, qty: 5 }] });
+      assert.strictEqual((await adjust({ employeeUsername: 'BL2625', itemName: AO.name, size: AO.size, qty: 5 })).status, 200);
+      assert.strictEqual((await adjust({ issuanceId: p2.id, items: [{ ...AO, qty: 1 }] })).status, 409);
+      assert.strictEqual(stockOf(A, AO), 100);
+    });
+    await test('Phiếu nhiều món: tồn mới/cũ, bảng Đang Giữ và đường bản cũ đều tính đủ từng món', async () => {
+      reset();
+      const p = (await issue('BL2625', [{ ...AO, qty: 3 }, { ...QUAN, qty: 3 }])).item;
+      await adjust({ issuanceId: p.id, items: [{ ...AO, qty: 1 }, { ...QUAN, qty: 2 }] });
+      const pools = computeUniformStockBreakdown(STORE.uniformPeriods, A, STORE.uniformIssuances, STORE.uniformStockAdjustments, []);
+      assert.deepStrictEqual([AO, QUAN].map(it => pools.get(`${it.name}|||${it.size}`)).map(x => [x.newStock, x.usedStock]), [[97, 1], [97, 2]]);
+      assert.deepStrictEqual(computeAllEmployeeUniformHoldings(STORE.uniformIssuances, STORE.uniformStockAdjustments).map(h => [h.name, h.held]), [[AO.name, 2], [QUAN.name, 1]]);
+      assert.strictEqual((await adjust({ employeeUsername: 'BL2625', itemName: QUAN.name, size: QUAN.size, qty: 2 })).status, 409);
+    });
+    await test('Mã của phiếu trong Thùng Rác không bị cấp lại', async () => {
+      reset();
+      const p = (await issue('BL2625', [{ ...AO, qty: 1 }])).item;
+      TRASH.uniformIssuances = [{ code: p.code, item: p }]; STORE.uniformIssuances = [];
+      assert.strictEqual((await issue('BL2625', [{ ...AO, qty: 1 }])).item.code, `HCRC_004_BL2625_${today}_CP2`);
     });
     await test('Trình duyệt còn mở bản cũ (không gửi issuanceId) vẫn thu hồi được và có mã', async () => {
       reset();

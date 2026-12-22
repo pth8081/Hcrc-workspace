@@ -88,16 +88,24 @@ function computeSlipHoldings(issuancesOfStore, adjustmentsOfStore, employeeUsern
       for (const slip of slips) { if (left <= 0) break; left = take(slip, keyOf(it.name, it.size), left); }
     }
   }
-  for (const adj of linked) for (const it of adjustmentItems(adj)) take(byId.get(adj.issuanceId), keyOf(it.name, it.size), it.qty);
+  // Phiếu gốc không đủ trừ (VD phần đó đã bị một lần trả không gắn phiếu trừ mất): trừ tiếp phiếu khác, để tổng
+  // còn giữ luôn khớp computeEmployeeUniformHolding() — nếu bỏ phần dư, tồn kho sẽ cộng lại quá số đã cấp.
+  for (const adj of linked) {
+    for (const it of adjustmentItems(adj)) {
+      const key = keyOf(it.name, it.size);
+      let left = take(byId.get(adj.issuanceId), key, it.qty);
+      for (const slip of slips) { if (left <= 0) break; left = take(slip, key, left); }
+    }
+  }
   return slips.map(s => ({ issuance: s.issuance, items: [...s.items.values()] }));
 }
 
 // Điền mã cho phiếu cũ chưa có mã. Siêu thị chưa khai Mã Điểm thì bỏ qua, lần chạy sau sẽ điền. Chỉ thêm
 // field code, không đụng dữ liệu khác. Người gọi PHẢI đang giữ khoá 'uniform_store:<dept>'.
-async function fillMissingSlipCodes({ dept, issuances, adjustments, storeExternalCodes, employeeProfiles, saveCode }) {
+async function fillMissingSlipCodes({ dept, issuances, adjustments, storeExternalCodes, employeeProfiles, trashedCodes = [], saveCode }) {
   const storeCode = resolveStoreSlipCode(storeExternalCodes, dept);
   if (!storeCode) return 0;
-  const usedCodes = [...issuances, ...adjustments].map(x => x.code).filter(Boolean);
+  const usedCodes = [...issuances, ...adjustments].map(x => x.code).concat(trashedCodes).filter(Boolean);
   let count = 0;
   const fill = async (collection, record, code) => {
     await saveCode(collection, record.id, code);

@@ -15304,6 +15304,7 @@ Mã nhân viên lấy từ Hồ Sơ Nhân Sự, chưa có hồ sơ thì dùng t�
 - "+ Thu Hồi" chỉ cho đồ còn tốt, nhập lại kho. Hỏng, hủy, mất dùng "+ Báo Hỏng / Hủy".
 - Nhân viên đã nghỉ hoặc đã chuyển siêu thị: siêu thị **đã cấp** vẫn thu hồi được theo phiếu.
 - Ba khung Cấp / Thu Hồi / Báo Hỏng chỉ mở một khung một lúc.
+- Tab "Đồng Phục Của Tôi" có thêm mục **Hỏng / Hủy / Mất**, tách khỏi mục Bị Thu Hồi.
 - **Phiếu cũ**: phiếu chưa có mã được điền mã lúc khởi động lại, tính theo ngày lập; mã đã gõ tay giữ
   nguyên. Các lần thu hồi cũ không ghi thuộc phiếu nào nên trừ vào phiếu cấp sớm nhất. Tồn kho không đổi.
 

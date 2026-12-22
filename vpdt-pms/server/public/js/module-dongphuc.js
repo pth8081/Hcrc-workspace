@@ -640,7 +640,7 @@ function renderMyUniformRecallsTable() {
   const rows = (DB.uniformStockAdjustments || []).filter(r => r.source === 'EMPLOYEE' && r.employeeUsername === currentUser.username)
     .sort((a, b) => (b.id || 0) - (a.id || 0));
   if (!rows.length) {
-    wrap.innerHTML = '<p class="text-center text-gray-500 italic p-4">Bạn chưa từng bị thu hồi đồng phục nào.</p>';
+    wrap.innerHTML = '<p class="text-center text-gray-500 italic p-4">Bạn chưa có đồng phục nào bị thu hồi, hỏng, hủy hoặc mất.</p>';
     return;
   }
   wrap.innerHTML = rows.map(r => `
@@ -846,6 +846,7 @@ function resetUniformAdjustForms() {
   renderUniformAdjEmpEmployeeOptions();
   onUniformAdjEmpEmployeeInput();
   document.getElementById('uniformAdjEmpReason').value = '';
+  document.querySelector('input[name="uniformAdjEmpOutcome"][value="TON"]').checked = true;
 }
 
 // 3 form thao tác kho (Cấp / Thu Hồi / Báo Hỏng) chỉ mở 1 cái một lúc. Mỗi lần mở đều tính lại từ đầu.
@@ -926,7 +927,11 @@ function computeUniformSlipHoldingsClient(storeDept, employeeUsername) {
     let left = it.qty;
     for (const slip of slips) { if (left <= 0) break; left = take(slip, keyOf(it.name, it.size), left); }
   }));
-  mine.filter(a => byId.has(a.issuanceId)).forEach(adj => uniformAdjItems(adj).forEach(it => take(byId.get(adj.issuanceId), keyOf(it.name, it.size), it.qty)));
+  mine.filter(a => byId.has(a.issuanceId)).forEach(adj => uniformAdjItems(adj).forEach(it => {
+    const key = keyOf(it.name, it.size);
+    let left = take(byId.get(adj.issuanceId), key, it.qty);
+    for (const slip of slips) { if (left <= 0) break; left = take(slip, key, left); }
+  }));
   return slips.map(s => ({ issuance: s.issuance, items: [...s.items.values()] }));
 }
 
@@ -979,7 +984,7 @@ function renderUniformAdjEmpSlips() {
   wrap.innerHTML = `<div class="text-xs font-semibold text-gray-600">Phiếu đã cấp cho ${escapeHtml(uniformAdjEmpPeople.get(username) || username)} còn đồ chưa trả (${open.length})</div>` + open.map(({ issuance, items }) => {
     const selected = issuance.id === uniformAdjEmpIssuanceId;
     return `
-    <div class="bg-white rounded border ${selected ? 'border-teal-600' : ''} p-3 space-y-2">
+    <div class="bg-white rounded border ${selected ? 'border-teal-700' : ''} p-3 space-y-2">
       <label class="flex items-center gap-2 text-xs cursor-pointer flex-wrap">
         <input type="radio" name="uniformAdjEmpSlip" ${selected ? 'checked' : ''} data-op-change="selectUniformAdjEmpSlip" data-arg0="${issuance.id}">
         <b class="font-mono break-all">${escapeHtml(issuance.code || `#${issuance.id}`)}</b>
@@ -1953,13 +1958,12 @@ function renderUniformMineTab() {
     `).join('')
     : `<tr><td colspan="5" class="text-center p-6 text-gray-500 italic">Bạn chưa từng được cấp đồng phục nào.</td></tr>`;
 
-  const myRecalls = sortByCreatedAtDesc((DB.uniformStockAdjustments || []).filter(x => x.source === 'EMPLOYEE' && x.employeeUsername === currentUser.username));
-  recalledBody.innerHTML = myRecalls.length
-    ? myRecalls.map(r => `
+  // Thu hồi (đồ còn tốt, về kho) tách riêng khỏi hỏng/hủy/mất để nhân viên không hiểu nhầm.
+  const rowHTML = (r, withOutcome) => `
       <tr class="hover:bg-gray-50 border-b">
         <td class="border p-2">${escapeHtml(r.dept || '')}</td>
         <td class="border p-2">${uniformAdjItemsHTML(r)}${r.code ? `<div class="text-[10px] font-mono text-gray-500 break-all">${escapeHtml(r.code)}</div>` : ''}</td>
-        <td class="border p-2">${uniformAdjOutcomeLabel(r.outcome)}</td>
+        ${withOutcome ? `<td class="border p-2">${uniformAdjOutcomeLabel(r.outcome)}</td>` : ''}
         <td class="border p-2">${escapeHtml(r.reason || '')}</td>
         <td class="border p-2">${escapeHtml(r.createdAt || '')}</td>
         <td class="border p-2">${escapeHtml(r.creatorName || '')}</td>
@@ -1969,8 +1973,13 @@ function renderUniformMineTab() {
           <button type="button" data-op="viewUniformStockAdjustmentSlip" data-arg0="${r.id}" class="block mx-auto mt-1 text-teal-700 hover:underline text-[10px] font-bold">🖨️ Phiếu</button>
         </td>
       </tr>
-    `).join('')
-    : `<tr><td colspan="7" class="text-center p-6 text-gray-500 italic">Bạn chưa từng bị thu hồi đồng phục nào.</td></tr>`;
+    `;
+  const myAdjustments = sortByCreatedAtDesc((DB.uniformStockAdjustments || []).filter(x => x.source === 'EMPLOYEE' && x.employeeUsername === currentUser.username));
+  const recalled = myAdjustments.filter(x => x.outcome === 'TON'), damaged = myAdjustments.filter(x => x.outcome !== 'TON');
+  recalledBody.innerHTML = recalled.map(r => rowHTML(r, false)).join('')
+    || '<tr><td colspan="6" class="text-center p-6 text-gray-500 italic">Bạn chưa từng bị thu hồi đồng phục nào.</td></tr>';
+  document.getElementById('uniformMineDamagedTableBody').innerHTML = damaged.map(r => rowHTML(r, true)).join('')
+    || '<tr><td colspan="7" class="text-center p-6 text-gray-500 italic">Bạn không có đồng phục nào bị báo hỏng, hủy hoặc mất.</td></tr>';
 }
 
 

@@ -20,7 +20,7 @@ const { insertTask, withLockedTaskById, deleteTaskById, getAllTasks, migrateDire
 const { getAllWorkItems, getWorkItemsBySource, insertWorkItem, withLockedWorkItemById, withLockedWorkItemByIdForDelete, deleteWorkItemById, deleteWorkItemsByIds } = require('../lib/operationWorkItemStore');
 const { createForCollection, createForCollectionSerialized, insertRecord, withLockedRecordForCollection, withLockedRecordById, withLockedDedicatedRecordsByIds, deleteRecordForCollection, getAllForCollection, getTrashItems, withAppLock, isUniqueConstraintViolation } = require('../lib/recordStore');
 const uniformSlip = require('../lib/uniformSlip');
-const { saveUniformSlipCode } = require('../jobs/uniformSlipCodeBackfill');
+const { saveUniformSlipCode, getTrashedSlipCodes } = require('../jobs/uniformSlipCodeBackfill');
 const { getAllAppData, getAppDataValue, withLockedAppDataValue } = require('../lib/appData');
 const { assertPayloadFileUrlsOwnedByUser, collectFileUrlsDeep } = require('../lib/uploadedFiles');
 // PDFDocument/fs/path/parseUploadsFileUrl/UPLOAD_DIR — CHỈ dùng cho 1 việc: tính lại SỐ TRANG THẬT của
@@ -5503,10 +5503,10 @@ router.post('/uniformIssuances/:id/delete', (req, res) => deleteAdminOnly(req, r
 // Dữ liệu sinh mã phiếu (lib/uniformSlip.js) — gọi trong khoá 'uniform_store:<dept>'. Chưa khai Mã Điểm -> 400.
 // Điền luôn mã cho phiếu cũ còn thiếu, để phiếu thu hồi có mã phiếu cấp gốc.
 async function prepareUniformSlipCodes(dept, issuances, adjustments) {
-  const [storeExternalCodes, employeeProfiles] = await Promise.all([getAppDataValue('storeExternalCodes'), getAppDataValue('employeeProfiles')]);
+  const [storeExternalCodes, employeeProfiles, trashedCodes] = await Promise.all([getAppDataValue('storeExternalCodes'), getAppDataValue('employeeProfiles'), getTrashedSlipCodes()]);
   const storeCode = uniformSlip.assertStoreSlipCode(storeExternalCodes, dept);
-  await uniformSlip.fillMissingSlipCodes({ dept, issuances, adjustments, storeExternalCodes, employeeProfiles, saveCode: saveUniformSlipCode });
-  return { storeCode, employeeProfiles, usedCodes: [...issuances, ...adjustments].map(x => x.code).filter(Boolean) };
+  await uniformSlip.fillMissingSlipCodes({ dept, issuances, adjustments, storeExternalCodes, employeeProfiles, trashedCodes, saveCode: saveUniformSlipCode });
+  return { storeCode, employeeProfiles, usedCodes: [...issuances, ...adjustments].map(x => x.code).concat(trashedCodes).filter(Boolean) };
 }
 
 // Giám Đốc Siêu Thị cấp phát đồng phục cho nhân viên — tạo mới (không qua /api/create/ chung vì cần

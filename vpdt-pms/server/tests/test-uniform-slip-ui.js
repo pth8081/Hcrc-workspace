@@ -84,7 +84,12 @@ async function main() {
       await closeSlip();
       const a = await page.evaluate(() => DB.uniformStockAdjustments[0]);
       assertEqual(a.outcome, 'TON'); assertEqual(a.items.length, 2);
-      assertEqual(await page.evaluate(d => computeUniformStockClient(d).get('Quần đồng phục|||L').stock, A), 29);
+      const c = await page.evaluate(d => {
+        const key = 'Quần đồng phục|||L', pool = computeUniformStockBreakdownClient(d).get(key);
+        return { stock: computeUniformStockClient(d).get(key).stock, sum: pool.newStock + pool.usedStock, used: pool.usedStock,
+          held: computeAllEmployeeUniformHoldingsClient(d).filter(h => h.employeeUsername === 'BL2625').map(h => `${h.name}:${h.held}`).join() };
+      }, A);
+      assertEqual(JSON.stringify(c), JSON.stringify({ stock: 29, sum: 29, used: 2, held: 'Áo đồng phục nữ:3' }));
     });
 
     await run.run('Đổi phiếu thì xoá số lượng đã nhập của phiếu trước; phiếu đã trả hiện đúng còn giữ; trả quá số bị chặn', async () => {
@@ -119,6 +124,8 @@ async function main() {
       await shot('#viewModalContent', '6-phieu-bao-hong');
       await closeSlip();
       assertEqual(await page.evaluate(() => DB.uniformStockAdjustments[0].outcome), 'MAT');
+      await page.click('#btnUniformAdjStockNew');
+      assert(await page.isChecked('input[name="uniformAdjEmpOutcome"][value="HONG"]'), 'mở lại phải về Hỏng, không dính "Mất" lần trước');
     });
 
     await run.run('Báo hỏng hàng trong kho: ra phiếu KHO_..._HH1', async () => {
