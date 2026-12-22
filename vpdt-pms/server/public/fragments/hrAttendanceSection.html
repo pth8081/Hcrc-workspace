@@ -143,6 +143,8 @@
 
       <!-- ===== "Quản Lý & Cấu Hình" — hrAttendanceManage (HR/admin) ===== -->
       <div id="hacViewManage" class="hidden space-y-4">
+        <div id="hacManagePaneBar" class="hidden flex flex-wrap gap-x-4 gap-y-1 border-b"></div>
+        <div data-pane="ATTENDANCE" class="space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h3 class="font-bold text-sm text-gray-800">🕐 Chấm Công Toàn Công Ty</h3>
           <div class="flex gap-2">
@@ -161,8 +163,10 @@
           </table>
           <p id="hacMgrAttendanceEmpty" class="hidden text-center text-gray-400 text-xs py-4">Chưa có dữ liệu.</p>
         </div>
+        </div>
 
-        <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t">
+        <div data-pane="LEAVE" class="space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
           <h3 class="font-bold text-sm text-gray-800">🌴 Phép Năm Nhân Viên</h3>
           <button type="button" data-op="openHacLeaveBalanceModal" class="bg-teal-600 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-teal-700">➕ Tạo/Sửa Phép Năm</button>
         </div>
@@ -176,8 +180,9 @@
           </table>
           <p id="hacMgrLeaveBalanceEmpty" class="hidden text-center text-gray-400 text-xs py-4">Chưa có dữ liệu.</p>
         </div>
+        </div>
 
-        <div class="pt-2 border-t">
+        <div data-pane="HOURS">
           <h3 class="font-bold text-sm text-gray-800 mb-2">⚙️ Cấu Hình Giờ Hành Chính (Văn Phòng)</h3>
           <form data-op-submit="submitHacHoConfig" class="grid grid-cols-2 md:grid-cols-5 gap-2 items-end bg-gray-50 p-3 rounded">
             <div><label class="block text-[11px] font-semibold text-gray-600 mb-1">Giờ vào</label><input type="time" id="hacCfgStartTime" class="w-full border p-1.5 rounded text-xs"></div>
@@ -188,7 +193,7 @@
           </form>
         </div>
 
-        <div class="pt-2 border-t">
+        <div data-pane="HOURS">
           <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
             <h3 class="font-bold text-sm text-gray-800">📅 Ngày Lễ / Nghỉ Cố Định</h3>
             <button type="button" data-op="openHacHolidayModal" class="bg-teal-600 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-teal-700">➕ Thêm Ngày Lễ</button>
@@ -203,7 +208,7 @@
           <div id="objectCatalogExcelTools_publicHolidays"></div>
         </div>
 
-        <div class="pt-2 border-t">
+        <div data-pane="SHIFT">
           <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
             <h3 class="font-bold text-sm text-gray-800">🕒 Mẫu Ca Làm Việc (Siêu Thị)</h3>
             <button type="button" data-op="openHacShiftTemplateModal" class="bg-teal-600 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-teal-700">➕ Thêm Mẫu Ca</button>
@@ -221,7 +226,7 @@
           <div id="objectCatalogExcelTools_shiftTemplates"></div>
         </div>
 
-        <div class="pt-2 border-t">
+        <div data-pane="DEVICE">
           <h3 class="font-bold text-sm text-gray-800 mb-2">🔑 API Key Máy Chấm Công</h3>
           <p class="text-[11px] text-gray-500 mb-2">Máy chấm công vật lý/hệ thống trung gian gọi <code class="bg-white px-1 rounded border">POST /api/attendance/clock-punch</code> kèm header <code class="bg-white px-1 rounded border">Authorization: Bearer &lt;API key&gt;</code>, body <code class="bg-white px-1 rounded border">{"employeeCode","timestamp"}</code> (dùng key RIÊNG, KHÔNG dùng chung API Xác Thực Ngoài ở Hệ Thống).</p>
           <form data-op-submit="createAttendanceClockApiKeyAction" class="flex flex-wrap items-end gap-2 bg-gray-50 p-3 rounded mb-2">

@@ -15332,3 +15332,21 @@ sắp xếp lại chỗ hiển thị: không thêm quyền bật/tắt, không �
 - Sửa lỗi: rời HCRC Đồng Hành hoặc Tuyển Dụng sang Đào Tạo thì khối cũ không còn hiện sót cuối trang.
 
 **Triển khai**: chỉ copy code + `pm2 restart`.
+
+
+## Tab con ở Giá Bán Buôn, Công & Phép, Báo Cáo Xe, Báo Cáo Checklist (12/2026, v32.67)
+
+Mở rộng hàng tab con của v32.66. Chỉ sắp xếp lại chỗ hiển thị: không thêm quyền, không đổi số liệu hay quy trình.
+
+| Màn hình | Tab con |
+|---|---|
+| Hỗ Trợ IT → Cài Đặt Giá Bán Buôn | Thêm Giá Mới, Giá Đã Lên Lịch, Giá Hết Hạn, Lịch Sử, Báo Cáo |
+| Công & Phép → Quản Lý & Cấu Hình | Chấm Công, Phép Năm, Giờ Hành Chính & Ngày Lễ, Mẫu Ca, Máy Chấm Công |
+| Đăng Ký Xe → Báo Cáo | Phòng Ban & Lái Xe, Xu Hướng, Xe Ghép Chuyến, Đánh Giá & Xác Nhận |
+| Checklist → Báo Cáo → Checklist Siêu Thị/Cửa Hàng | Tổng Quan, Chưa Làm, Xếp Hạng, Bài Đã Nộp, Xuất Theo Mẫu Gốc |
+| Checklist → Báo Cáo → Đánh Giá VSATTP | Tổng Quan, Chưa Làm, Xếp Hạng, Tỷ Lệ Vi Phạm, Bài Đã Nộp |
+
+- Bộ lọc, thẻ số tổng và nút xuất Excel của báo cáo luôn nằm ngoài tab con, áp dụng cho mọi tab con.
+- Ở Giá Bán Buôn, các nút quản trị (Kết Nối Siêu Thị, Giám Sát Kết Nối, Hàng Đợi...) vẫn ở trên cùng như cũ.
+
+**Triển khai**: chỉ copy code + `pm2 restart`.
