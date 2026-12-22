@@ -7,12 +7,12 @@
 //      — KHÔNG có màn cấu hình/admin riêng cho Số Lượng Bán, cũng KHÔNG ghi trạng thái đồng bộ vào
 //      AppData riêng (đơn giản hoá — tính năng phụ trợ, không cần màn "Cấu Hình" + nút "Đồng Bộ Ngay"
 //      riêng như Tồn Kho).
-//   2. Chu kỳ đồng bộ CỐ ĐỊNH 20 phút (KHÔNG cho admin tự cấu hình qua UI như Tồn Kho) — dùng 1 khoá
+//   2. Chu kỳ đồng bộ CỐ ĐỊNH 30 phút (KHÔNG cho admin tự cấu hình qua UI như Tồn Kho) — dùng 1 khoá
 //      AppData riêng "salesQuantitySyncState" (chỉ {lastSyncAt}) qua withLockedAppDataValue() để "giành
 //      chỗ" chống nhiều tiến trình PM2 cluster/nhiều request cùng gọi đối tác 1 lúc, mirror ĐÚNG cơ chế
 //      race-safe của syncSystemInventory() — KHÔNG cần robust hơn vì đây chỉ là optimization tần suất
 //      gọi, không phải dữ liệu join-critical.
-const { fetchSalesQuantityReport, SalesQuantityApiAuthError } = require('../lib/salesQuantityApiClient');
+const { fetchSalesQuantityReport, SalesQuantityApiAuthError, SALES_QTY_FIELDS } = require('../lib/salesQuantityApiClient');
 const { replaceSalesQuantitySnapshot, getSalesQuantitySnapshotStats } = require('../lib/salesQuantitySnapshotStore');
 const { getAppDataValue, setAppDataValueIfMissing, withLockedAppDataValue } = require('../lib/appData');
 const { assertSafeExternalUrl } = require('../lib/ssrfGuard');
@@ -21,7 +21,7 @@ const { assertSafeExternalUrl } = require('../lib/ssrfGuard');
 // khác.
 const { resolveInventoryApiCreds } = require('./inventorySync');
 
-const SYNC_INTERVAL_MS = 20 * 60 * 1000; // 20 phút — cùng mặc định với Tồn Kho, không cho cấu hình riêng.
+const SYNC_INTERVAL_MS = 30 * 60 * 1000; // 30 phút: đối tác khuyến nghị không gọi dày hơn (tài liệu 1.1, mục 8).
 
 let lastSyncAttemptAt = null;
 let lastSyncSuccessAt = null;
@@ -111,7 +111,7 @@ async function getSalesQuantitySyncNote({ hasData = false } = {}) {
 }
 
 // force=true (gọi từ route khi có người mở tab) bỏ qua kiểm tra chu kỳ. force=false (tick nền server.js)
-// tự so chu kỳ 20 phút qua shouldSyncNow().
+// tự so chu kỳ 30 phút qua shouldSyncNow().
 async function syncTodaySalesQuantity({ force = false } = {}) {
   const creds = await resolveInventoryApiCreds();
   if (!creds) {
@@ -127,7 +127,7 @@ async function syncTodaySalesQuantity({ force = false } = {}) {
 
     const today = localDateStr(new Date());
     const { rows, pagesFetched } = await fetchSalesQuantityReport({
-      baseUrl: creds.baseUrl, apiKey: creds.apiKey, dateFrom: today, dateTo: today, pageSize: 1000
+      baseUrl: creds.baseUrl, apiKey: creds.apiKey, dateFrom: today, dateTo: today, pageSize: 1000, fields: SALES_QTY_FIELDS
     });
 
     // Gộp theo Mã Điểm -> {maHang: soLuongBan} — CỘNG DỒN phòng trường hợp đối tác trả nhiều dòng cho

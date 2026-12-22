@@ -14,6 +14,8 @@ const https = require('https');
 // Lỗi xác thực/quyền (401/403) — KHÔNG retry, cùng lý do InventoryApiAuthError (lib/inventoryApiClient.js).
 // Riêng biệt (không tái dùng class của file kia) để nơi gọi phân biệt rõ đúng API nào vừa lỗi.
 class SalesQuantityApiAuthError extends Error {}
+// Đối tác trả thiếu nhiều dòng so với tổng số họ báo (totalRows).
+class SalesQuantityApiIncompleteError extends Error {}
 
 function requestRaw(fullUrl, headers, timeoutMs = 20000) {
   return new Promise((resolve, reject) => {
@@ -44,7 +46,8 @@ async function requestPage({ baseUrl, apiKey, page, pageSize, fields, dateFrom, 
   const query = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
   if (fields) query.set('fields', fields);
   // Cú pháp lồng `eventDate[from]`/`eventDate[to]` — URLSearchParams tự encode đúng dấu ngoặc vuông
-  // trong TÊN tham số (%5B/%5D), đúng yêu cầu tài liệu đối tác (mục 3, lưu ý cú pháp).
+  // trong TÊN tham số (%5B/%5D). Tài liệu 1.1 thêm cách viết `from`/`to` nhưng vẫn nhận cách này; CỐ Ý
+  // giữ nguyên: máy chủ còn chạy bản 1.0 sẽ bỏ qua `from`/`to` rồi trả về toàn bộ lịch sử.
   if (dateFrom) query.set('eventDate[from]', dateFrom);
   if (dateTo) query.set('eventDate[to]', dateTo);
   const fullUrl = `${baseUrl.replace(/\/$/, '')}/api/v1/reports/san-luong-ban-sku/run?${query.toString()}`;
@@ -85,6 +88,13 @@ async function requestPage({ baseUrl, apiKey, page, pageSize, fields, dateFrom, 
 // pageSize tối đa 1000 -> cho phép nhiều trang hơn hẳn Tồn Kho (vốn chỉ snapshot 1 thời điểm).
 const MAX_PAGES = 5000;
 
+// Chỉ xin cột cần dùng cho nhẹ. PHẢI kèm maKho: bản 1.0 của đối tác trả maDiem = null nếu thiếu cột này.
+const SALES_QTY_FIELDS = 'maHang,maDiem,maKho,ngay,soLuongBan';
+// Thiếu quá 5% totalRows (và quá 50 dòng) = tải thiếu trang. Có dung sai vì totalRows chỉ là số ước lượng,
+// cập nhật chậm tới 5 phút (tài liệu mục 3, 4).
+const MISSING_ROWS_RATIO = 0.05;
+const MISSING_ROWS_MIN = 50;
+
 // Gọi lặp tăng dần `page` cho tới khi hết dữ liệu (rows.length < pageSize) hoặc chạm maxPages — ĐÚNG
 // yêu cầu "BẮT BUỘC đọc kỹ — có phân trang" ở tài liệu đối tác (mục 3).
 async function fetchSalesQuantityReport({ baseUrl, apiKey, dateFrom, dateTo, pageSize = 1000, fields, maxPages = MAX_PAGES }) {
@@ -92,6 +102,7 @@ async function fetchSalesQuantityReport({ baseUrl, apiKey, dateFrom, dateTo, pag
   let page = 1;
   let allRows = [];
   let pagesFetched = 0;
+  let totalRows = null; // chỉ có từ bản 1.1
 
   while (true) {
     if (pagesFetched >= maxPages) {
@@ -101,10 +112,14 @@ async function fetchSalesQuantityReport({ baseUrl, apiKey, dateFrom, dateTo, pag
     const rows = Array.isArray(data && data.rows) ? data.rows : [];
     allRows = allRows.concat(rows);
     pagesFetched++;
+    if (page === 1 && data && Number.isFinite(data.totalRows)) totalRows = data.totalRows;
     if (rows.length < pageSize) break;
     page++;
+  }
+  if (totalRows !== null && totalRows - allRows.length > Math.max(MISSING_ROWS_MIN, totalRows * MISSING_ROWS_RATIO)) {
+    throw new SalesQuantityApiIncompleteError(`Số Lượng Bán API trả về thiếu dữ liệu: nhận ${allRows.length}/${totalRows} dòng. Vui lòng thử lại sau.`);
   }
   return { rows: allRows, pagesFetched };
 }
 
-module.exports = { fetchSalesQuantityReport, SalesQuantityApiAuthError, MAX_PAGES };
+module.exports = { fetchSalesQuantityReport, SalesQuantityApiAuthError, SalesQuantityApiIncompleteError, MAX_PAGES, SALES_QTY_FIELDS };
