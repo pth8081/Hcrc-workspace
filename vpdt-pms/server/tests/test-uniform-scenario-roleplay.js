@@ -87,6 +87,8 @@ async function main() {
         updateUniformIssueItemNameSize(0, 'Áo đồng phục nam|||L');
         updateUniformIssueItemField(0, 'qty', '5');
         await submitUniformIssuance();
+        if (document.getElementById('viewDocModal').classList.contains('hidden')) throw new Error('Cấp xong phải mở phiếu');
+        closeViewDocModal();
         const issuance = DB.uniformIssuances.find(x => x.employeeUsername === 'nv_a_rp');
         return { id: issuance ? issuance.id : null, ackStatus: issuance ? issuance.ackStatus : null };
       });

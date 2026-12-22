@@ -64,6 +64,7 @@ const TRAINEE2 = { username: 'hocvien2', name: 'Học Viên Chưa Đăng Ký', d
 const USERS = [ADMIN, APPROVER, AUTHOR, OUTSIDER, STORE_MGR, STORE_STAFF, HR_POSTER, HR_TEAMMATE, LICENSE_APPROVER, TRAINEE, TRAINEE2];
 
 const APP_DATA = {
+  storeExternalCodes: { 'Siêu Thị A': '001', 'Siêu Thị B': '002' },
   users: USERS,
   depts: ['Kinh Doanh', 'Hành Chính', 'Nhân Sự', 'Pháp Chế', 'Siêu Thị A', 'Ban Giám Đốc'],
   sensitiveKeywords: []
@@ -204,6 +205,7 @@ stubModule('lib/recordStore', {
     list[idx] = updated;
     return updated;
   },
+  getTrashItems: async () => [],
   insertRecord: async (c, record) => {
     const saved = { ...record, id: record.id ?? ++INSERT_ID };
     if (!RECORDS[c]) RECORDS[c] = [];

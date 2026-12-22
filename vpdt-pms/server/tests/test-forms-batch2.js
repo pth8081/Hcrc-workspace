@@ -19,7 +19,7 @@
 //   3. BUDGET_LINE_PROPOSE: sửa nhãn "blProposeContent" -> hiện đúng trên form Đề Xuất Ngân Sách.
 //   4. REPORT_PERIOD: sửa nhãn "prPeriodName" -> hiện đúng trên #prSubPeriods.
 //   5. UNIFORM_ISSUE: sửa nhãn "uniformIssueEmployee" -> hiện đúng trên #uniformSubStore, không lem
-//      sang uniformIssueCode liền kề.
+//      sang uniformIssueNote liền kề.
 //   6. UNIFORM_ADJUST_EMPLOYEE: sửa nhãn "uniformAdjEmpReason" -> hiện đúng, không lem sang
 //      uniformAdjStockReason (2 field trùng gợi ý "Lý Do" ở 2 form khác nhau — kiểm tra riêng biệt).
 //   7. Không có nút/thao tác XOÁ nào cho trường mặc định (renderFormFieldsTable() chỉ có "✏️ Sửa" +
@@ -179,16 +179,16 @@ async function main() {
         labelEl ? labelEl.textContent : 'NO LABEL FOUND');
     }
 
-    // ---------- 5) UNIFORM_ISSUE: sửa nhãn uniformIssueEmployee, không lem sang uniformIssueCode ----------
+    // ---------- 5) UNIFORM_ISSUE: sửa nhãn uniformIssueEmployee, không lem sang uniformIssueNote ----------
     await editDefaultFieldLabel('UNIFORM_ISSUE', 'UNIFORM_ISSUE', 'uniformIssueEmployee', 'Nhân Viên Nhận (ĐÃ SỬA)');
     {
       const labelEl = document.getElementById('uniformIssueEmployee').closest('div')?.querySelector('label');
       check('UNIFORM_ISSUE: <label> thật trên #uniformSubStore đã đổi đúng nhãn mới',
         !!labelEl && labelEl.textContent.includes('Nhân Viên Nhận (ĐÃ SỬA)'),
         labelEl ? labelEl.textContent : 'NO LABEL FOUND');
-      const otherLabel = document.getElementById('uniformIssueCode').closest('div')?.querySelector('label');
-      check('UNIFORM_ISSUE: sửa 1 trường KHÔNG làm lem nhãn sang uniformIssueCode liền kề',
-        !!otherLabel && otherLabel.textContent.includes('Mã Phiếu') && !otherLabel.textContent.includes('ĐÃ SỬA'),
+      const otherLabel = document.getElementById('uniformIssueNote').closest('div')?.querySelector('label');
+      check('UNIFORM_ISSUE: sửa 1 trường KHÔNG làm lem nhãn sang uniformIssueNote liền kề',
+        !!otherLabel && otherLabel.textContent.includes('Ghi Chú') && !otherLabel.textContent.includes('ĐÃ SỬA'),
         otherLabel ? otherLabel.textContent : 'NO LABEL FOUND');
     }
 

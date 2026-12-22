@@ -114,6 +114,7 @@ const { checkReportPeriodDeadlineReminders } = require('./jobs/reportPeriodDeadl
 const { checkPaymentDeadlineReminders } = require('./jobs/paymentDeadlineReminder');
 const { checkItApprovalDeadlineReminders } = require('./jobs/itApprovalDeadlineReminder');
 const { migrateLegacyViewScopeViewers } = require('./jobs/legacyViewScopeMigration');
+const { backfillUniformSlipCodes } = require('./jobs/uniformSlipCodeBackfill');
 const { migrateLegacyShelfStockThresholds } = require('./jobs/legacyShelfStockThresholdMigration');
 
 const app = express();
@@ -570,6 +571,7 @@ async function start() {
       // khởi động hay tick trễ bao lâu, hàm tự "bắt kịp" đúng 1 lần/kỳ, không gửi thiếu cũng không gửi
       // trùng. Vẫn giữ tick MỖI GIỜ làm nhịp kiểm tra ổn định sau đó. Xem đầy đủ lý do thiết kế ở đầu file
       // jobs/shelfStockThresholdAlert.js.
+      backfillUniformSlipCodes(); // điền mã cho phiếu đồng phục cũ, chỉ chạy lúc khởi động
       checkShelfStockThresholdAlerts();
       setInterval(checkShelfStockThresholdAlerts, 60 * 60 * 1000);
       // "📊 Báo Cáo Đối Chiếu" (Kiểm Soát Hàng Hóa, 11/2026, theo yêu cầu người dùng "đối chiếu cũng sẽ

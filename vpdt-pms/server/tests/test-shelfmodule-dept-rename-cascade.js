@@ -43,7 +43,8 @@ function resetState() {
     workflowParticipatingDepts: [], workflowParticipatingDeptGroups: [], workflowParticipatingPositions: [],
     users: [], employeeProfiles: [], vppExcludedJobTitles: [], orgChartVersions: [], operationOrderStoreMixedApprovalRules: [],
     deptAbbrs: {}, reportPeriods: [], budgetPeriods: [], contractExpiryDeptContacts: {}, storeTypes: {},
-    shelfReconExtraRecipients: { 'Siêu Thị A': ['nv1', 'nv2'], 'Siêu Thị B': ['nv3'] }
+    shelfReconExtraRecipients: { 'Siêu Thị A': ['nv1', 'nv2'], 'Siêu Thị B': ['nv3'] },
+    storeExternalCodes: { 'Siêu Thị A': '004', 'Siêu Thị B': '010' }
   };
   SHELF_LOCATIONS = [
     { id: 1, dept: 'Siêu Thị A', code: 'K01', name: 'Kệ 01' },
@@ -135,6 +136,7 @@ async function run(name, fn) {
     assert.strictEqual(res.status, 200, JSON.stringify(res.body));
     assert.deepStrictEqual(APP_DATA.shelfReconExtraRecipients['Siêu Thị A Mới'], ['nv1', 'nv2']);
     assert.ok(!('Siêu Thị A' in APP_DATA.shelfReconExtraRecipients), 'khoá cũ không còn');
+    assert.deepStrictEqual(APP_DATA.storeExternalCodes, { 'Siêu Thị A Mới': '004', 'Siêu Thị B': '010' }, 'Mã Điểm phải đi theo tên mới');
     assert.deepStrictEqual(APP_DATA.shelfReconExtraRecipients['Siêu Thị B'], ['nv3'], 'siêu thị khác giữ nguyên');
   });
 

@@ -188,9 +188,9 @@ async function main() {
         renderUniformHoldingsTable();
         const idx = uniformHoldingsCache.findIndex(h => h.employeeUsername === 'nv_a' && h.name === 'Áo đồng phục nam' && h.size === 'L');
         openUniformHoldingActionModal(idx, 'TON');
-        document.getElementById('uniformHoldingActionQty').value = '2';
-        document.getElementById('uniformHoldingActionReason').value = 'Đổi size khác';
-        await window.__confirmPending();
+        updateUniformAdjEmpQty('Áo đồng phục nam|||L', '2');
+        document.getElementById('uniformAdjEmpReason').value = 'Đổi size khác';
+        await submitUniformStockAdjustment('EMPLOYEE');
         return { alerts: window.__alerts, adj: DB.uniformStockAdjustments[0] };
       });
       assertIncludes(result.alerts, 'Đã ghi nhận thao tác', 'Nút Thu Hồi phải thành công');
@@ -207,9 +207,9 @@ async function main() {
         renderUniformHoldingsTable();
         const idx = uniformHoldingsCache.findIndex(h => h.employeeUsername === 'nv_a' && h.name === 'Áo đồng phục nam' && h.size === 'L');
         openUniformHoldingActionModal(idx, 'HONG');
-        document.getElementById('uniformHoldingActionQty').value = '1';
-        document.getElementById('uniformHoldingActionReason').value = 'Rách khi thu hồi';
-        await window.__confirmPending();
+        updateUniformAdjEmpQty('Áo đồng phục nam|||L', '1');
+        document.getElementById('uniformAdjEmpReason').value = 'Rách khi thu hồi';
+        await submitUniformStockAdjustment('EMPLOYEE');
         return { alerts: window.__alerts, adj: DB.uniformStockAdjustments[0] };
       });
       assertIncludes(result.alerts, 'Đã ghi nhận thao tác', 'Nút Báo Hỏng phải thành công');

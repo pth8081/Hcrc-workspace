@@ -25,6 +25,12 @@ const http = require('http');
 const path = require('path');
 
 const { HttpError } = require('../lib/httpErrors');
+const uniformSlip = require('../lib/uniformSlip');
+// Mock không khai Mã Điểm thì dùng '001' (server thật trả 400 — xem test-uniform-slip-codes.js).
+const mockUniformSlipCtx = (state, dept) => ({
+  storeCode: uniformSlip.resolveStoreSlipCode(state.storeExternalCodes, dept) || '001', employeeProfiles: state.employeeProfiles || [],
+  usedCodes: [...state.uniformIssuances, ...state.uniformStockAdjustments].map(x => x.code).filter(Boolean)
+});
 const recordActions = require('../lib/recordActions');
 const uniformReg = require('../lib/uniformCentralRegistration');
 const { CREATE_MODULE_CONFIGS, validateAndPrepareCreate } = require('../lib/createValidation');
@@ -805,6 +811,7 @@ function createDispatcher(state) {
         const storeAdjustments = (state.uniformStockAdjustments || []).filter(x => x.dept === freshUser.dept);
         const approvedTransfers = state.uniformTransfers.filter(t => t.status === 'APPROVED' || t.status === 'RECEIVED');
         const record = recordActions.buildUniformIssuance(freshUser, body, state.uniformPeriods, storeIssuances, storeAdjustments, state.users, approvedTransfers);
+        record.code = uniformSlip.buildIssuanceCode({ issuance: record, ...mockUniformSlipCtx(state, freshUser.dept) });
         state.uniformIssuances.push(record);
         return { status: 200, body: { ok: true, item: record } };
       }
@@ -817,6 +824,7 @@ function createDispatcher(state) {
         const storeAdjustments = state.uniformStockAdjustments.filter(x => x.dept === freshUser.dept);
         const approvedTransfers = state.uniformTransfers.filter(t => t.status === 'APPROVED' || t.status === 'RECEIVED');
         const record = recordActions.buildUniformStockAdjustment(freshUser, body, state.uniformPeriods, storeIssuances, storeAdjustments, state.users, approvedTransfers);
+        record.code = uniformSlip.buildAdjustmentCode({ adjustment: record, issuance: storeIssuances.find(x => x.id === record.issuanceId), ...mockUniformSlipCtx(state, freshUser.dept) });
         state.uniformStockAdjustments.push(record);
         return { status: 200, body: { ok: true, item: record } };
       }
