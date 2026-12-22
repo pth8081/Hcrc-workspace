@@ -108,6 +108,7 @@ async function main() {
       assertEqual(row.remaining, '15', `Cột "Còn Lại" ước tính = Tồn Hôm Nay(30) - Đã Bán(15) = 15, thực tế: ${row.remaining}`);
     });
 
+    // v32.71: số bán chia theo dòng. Dòng đầu bảng là lô 2 (SL 20): lô 1 (SL 10, hết hạn trước) trừ hết trước.
     await run.run('"📑 Báo Cáo": mặc định "Bán Hôm Nay" + "Tổng Bán" (trùng nhau, chưa chọn khoảng ngày) + TB Bán/Ngày = chính nó (1 ngày)', async () => {
       state.__mockSalesQuantityByDept = { 'Siêu thị Quận 1': { SKU001: 15 } };
       await page.click('#btnVhShelfSubReport');
@@ -119,9 +120,9 @@ async function main() {
       })));
       const row = rows.find(r => r.maHang === 'SKU001');
       assert(!!row, `phải tìm thấy dòng SKU001, thực tế: ${JSON.stringify(rows)}`);
-      assertEqual(row.salesQtyToday, '15', `"Bán Hôm Nay" phải hiện 15, thực tế: ${row.salesQtyToday}`);
-      assertEqual(row.totalSold, '15', `"Tổng Bán" mặc định phải TRÙNG "Bán Hôm Nay" (15), thực tế: ${row.totalSold}`);
-      assertEqual(row.avgPerDay, '15', `TB Bán/Ngày = 15/1 ngày = 15, thực tế: ${row.avgPerDay}`);
+      assertEqual(row.salesQtyToday, '5', `"Bán Hôm Nay" lô 2 phải là 15-10=5, thực tế: ${row.salesQtyToday}`);
+      assertEqual(row.totalSold, '5', `"Tổng Bán" mặc định phải TRÙNG "Bán Hôm Nay" (5), thực tế: ${row.totalSold}`);
+      assertEqual(row.avgPerDay, '5', `TB Bán/Ngày = 5/1 ngày = 5, thực tế: ${row.avgPerDay}`);
     });
 
     await run.run('"📑 Báo Cáo": chọn khoảng ngày (7 ngày qua) -> gọi report-range, đổi header + TB Bán/Ngày tính đúng theo dayCount trả về, "Bán Hôm Nay" GIỮ NGUYÊN không đổi', async () => {
@@ -138,9 +139,9 @@ async function main() {
         maHang: tr.children[1]?.textContent.trim(), salesQtyToday: tr.children[5]?.textContent.trim(), totalSold: tr.children[6]?.textContent.trim(), avgPerDay: tr.children[7]?.textContent.trim()
       })));
       const row = rows.find(r => r.maHang === 'SKU001');
-      assertEqual(row.salesQtyToday, '15', `"Bán Hôm Nay" phải GIỮ NGUYÊN 15 (không đổi theo khoảng ngày), thực tế: ${row.salesQtyToday}`);
-      assertEqual(row.totalSold, '70', `"Tổng Bán" phải hiện đúng tổng 7 ngày (70), thực tế: ${row.totalSold}`);
-      assertEqual(row.avgPerDay, '10', `TB Bán/Ngày = 70/7 = 10, thực tế: ${row.avgPerDay}`);
+      assertEqual(row.salesQtyToday, '5', `"Bán Hôm Nay" phải GIỮ NGUYÊN 5 (không đổi theo khoảng ngày), thực tế: ${row.salesQtyToday}`);
+      assertEqual(row.totalSold, '60', `"Tổng Bán" lô 2 phải là 70-10=60, thực tế: ${row.totalSold}`);
+      assertEqual(row.avgPerDay, '8.6', `TB Bán/Ngày = 60/7 = 8.6, thực tế: ${row.avgPerDay}`);
     });
 
     await run.run('"📑 Báo Cáo": "✖ Về Lại Hôm Nay" -> "Tổng Bán" trả lại đúng dữ liệu "hôm nay", không còn kẹt ở khoảng ngày cũ', async () => {
@@ -152,7 +153,7 @@ async function main() {
         maHang: tr.children[1]?.textContent.trim(), totalSold: tr.children[6]?.textContent.trim()
       })));
       const row = rows.find(r => r.maHang === 'SKU001');
-      assertEqual(row.totalSold, '15', `"Tổng Bán" phải trở về đúng số "hôm nay" (15), không còn là 70 của khoảng ngày cũ, thực tế: ${row.totalSold}`);
+      assertEqual(row.totalSold, '5', `"Tổng Bán" phải trở về đúng số "hôm nay" (5), không còn là 60 của khoảng ngày cũ, thực tế: ${row.totalSold}`);
     });
 
     await run.run('"📊 Đối Chiếu": MỚI thêm cột "Bán Hôm Nay"/"Tổng Bán" (trùng nhau mặc định)', async () => {
@@ -217,9 +218,9 @@ async function main() {
         const a = loadShelfSalesQuantityForToday(); await loadShelfSalesQuantityForToday(); release(); await a;
         window.fetch = real;
         const x = shelfSalesQuantityCache.byMaHang.X; await loadShelfSalesQuantityForToday();
-        return { shared: alloc.has(1) || alloc.has(2), m3: alloc.get(3), x };
+        return { unsure: alloc.has(1), m2: alloc.get(2), m3: alloc.get(3), x };
       });
-      assertEqual(r.shared, false, 'Nhóm chung mã vạch'); assertEqual(r.m3.soldToday, 0); assertEqual(r.x, 9, 'Lượt cũ về muộn phải bị bỏ');
+      assertEqual(r.unsure, false, 'M1 chưa rõ thì "—"'); assertEqual(r.m2 && r.m2.soldToday, 5, 'M2 có số bán thì trừ đúng dòng M2'); assertEqual(r.m3.soldToday, 0); assertEqual(r.x, 9, 'Lượt cũ về muộn phải bị bỏ');
     });
 
     await run.run('Dòng trạng thái: có giờ cập nhật; khi không lấy được thì nói lý do và cột hiện "—", không hiện 0', async () => {

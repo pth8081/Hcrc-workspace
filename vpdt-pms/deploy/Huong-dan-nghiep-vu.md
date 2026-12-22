@@ -15408,3 +15408,24 @@ Số Lượng Bán 1.2, Giá Bán 1.0, Tồn Kho 1.4. Cấu hình (địa chỉ,
 - **Tồn Kho**: không phải sửa. Hệ thống vẫn lấy mọi siêu thị trong một lượt vì cần đủ số cho các báo cáo.
 
 **Triển khai**: chỉ copy code + `pm2 restart`.
+
+
+## Kiểm Soát Hàng Hóa: số bán theo từng dòng ở Báo Cáo (22/12/2026, v32.71)
+
+- **Bán Hôm Nay, Tổng Bán, TB Bán/Ngày ở "📑 Báo Cáo"** (màn hình và Excel) chia về từng dòng, không lặp tổng của mã
+  ở mọi dòng. Trừ hết dòng này mới sang dòng kế tiếp: dòng ghi nhận/cập nhật hôm nay trước, rồi dòng hết hạn sớm nhất,
+  cùng quy tắc với "Số Lượng Còn Lại" ở Ghi Nhận và Hạn Sử Dụng. Cộng các dòng ra đúng tổng BRGMART trả về:
+  - Bán nhiều hơn số đã ghi nhận: phần vượt nằm ở dòng cuối cùng còn hàng.
+  - Mã không còn dòng nào có hàng: số bán nằm ở dòng cập nhật gần nhất.
+  - Số âm (khách trả hàng): nằm ở dòng đầu tiên.
+- **"Chỉ hiện mã có bán"**: ẩn mã chưa bán hôm nay và trong khoảng ngày đang xem. Mã có bán vẫn hiện đủ các dòng.
+- **"🔄 Làm Mới"**, và số bán tự cập nhật 5 phút một lần khi đang mở Báo Cáo hoặc Đối Chiếu. Các tab có ô nhập liệu
+  chỉ cập nhật khi mở lại tab, để không mất nội dung đang gõ.
+- **Sửa lỗi trừ lặp**: khi một dòng được đánh dấu "Đã bán hết", hệ thống nhớ dòng đó đã trừ bao nhiêu. Trước đây lượt
+  chạy sau trừ lại toàn bộ số bán trong ngày vào dòng kế tiếp, làm Còn Lại thấp hơn thật và có thể tự đánh dấu bán hết
+  nhầm. Phần giảm trong ngày được nhớ ở mọi cách đổi số lượng (sửa, bán hết, ghi nhận lại). Dòng đã bị đánh dấu nhầm từ trước không tự khôi phục, cần nhập lại số lượng.
+- **Hai mã hàng dùng chung một mã vạch**: mỗi mã chỉ trừ vào các dòng ghi đúng mã đó. Trước đây lấy số bán của một mã
+  cho cả nhóm, có thể đánh dấu bán hết nhầm mã chưa bán.
+- **Giá bán buôn**: CSDL phản hồi chậm lúc ghi dấu "đã đồng bộ" thì cuối lượt chạy ghi lại, tối đa 3 lần nữa.
+
+**Triển khai**: chỉ copy code + `pm2 restart`.

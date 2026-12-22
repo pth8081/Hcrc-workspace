@@ -58,12 +58,12 @@ async function runShelfAutoSoldOut() {
         const byMaHang = {};
         for (const e of entries) for (const [maHang, qty] of Object.entries(e.byMaHang || {})) byMaHang[maHang] = (byMaHang[maHang] || 0) + qty;
 
-        const deptRecords = activeRecords.filter(r => r.dept === dept);
+        const deptRecords = allRecords.filter(r => r.dept === dept);
         // snapshotQtyById — quantity ĐÚNG lúc tính allocation (xem lớp chắn race-condition ngay dưới).
         const snapshotQtyById = new Map(deptRecords.map(r => [r.id, Number(r.quantity) || 0]));
         const allocation = computeShelfSalesAllocationByRecordId(deptRecords, byMaHang);
         for (const [recordId, { remainingToday }] of allocation) {
-          if (remainingToday > 0) continue;
+          if (remainingToday > 0 || !(snapshotQtyById.get(recordId) > 0)) continue; // còn hàng, hoặc đã bán hết từ trước
           try {
             // staleQuantity (closure) — tách biệt "giao dịch khoá chạy thành công" khỏi "THẬT SỰ có thay
             // đổi gì" — nếu không tách, markedCount/log sẽ nói sai số dòng được đánh dấu khi nhánh race-

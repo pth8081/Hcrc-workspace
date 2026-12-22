@@ -21,8 +21,27 @@ function isShelfRecordCreatedToday(dateStr) {
   return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
 }
 
+// Số lượng dòng này đang có lúc bị đánh dấu bán hết trong ngày. Phần đó của số bán đã được trừ rồi: nếu
+// không tính, lượt chạy sau của job sẽ trừ lại TOÀN BỘ số bán trong ngày vào dòng kế tiếp.
+function shelfSoldOutQtyToday(r) {
+  return Number(r.quantity) <= 0 && isShelfRecordCreatedToday(r.soldOutAt) ? Math.max(0, Number(r.soldOutQty) || 0) : 0;
+}
+
+// Nhiều mã hàng chung 1 mã vạch: mỗi mã chỉ trừ vào các dòng ghi đúng mã đó. Lấy số bán của 1 mã đại diện
+// cho cả nhóm sẽ đánh dấu bán hết nhầm mã chưa bán.
+function splitGroupsByCode(groups) {
+  return groups.flatMap(g => {
+    const codes = [...new Set(g.records.map(r => r.maHang).filter(Boolean))];
+    if (codes.length < 2) return [g];
+    // Còn dòng không ghi mã hàng thì không biết nó thuộc mã nào: bỏ qua cả nhóm, không tự đánh dấu.
+    // (Khác bản client: client vẫn chia theo mã để HIỂN THỊ.)
+    if (g.records.some(r => !r.maHang)) return [];
+    return codes.map(maHang => ({ maHang, records: g.records.filter(r => r.maHang === maHang) }));
+  });
+}
+
 // records: mảng shelfRecords — CALLER lo lọc đúng 1 dept (hàm này KHÔNG tự lọc dept, để linh hoạt cho
-// test/caller) — chỉ tự lọc quantity > 0 bên trong (lô đã về 0 không cần phân bổ gì thêm).
+// test/caller) — chỉ tự lọc dòng còn hàng + dòng vừa bán hết hôm nay (nhận trước phần đã bán).
 // salesByMaHang: {maHang: soLuongBan} — CHỈ truyền snapshot "Bán Hôm Nay" khi dùng cho tự động hoá
 // (jobs/shelfAutoSoldOut.js) — KHÔNG BAO GIỜ truyền "Tổng Bán" (khoảng ngày tuỳ chọn) vào mục đích ghi
 // dữ liệu tự động, đúng thiết kế đã thống nhất với người dùng.
@@ -30,7 +49,7 @@ function isShelfRecordCreatedToday(dateStr) {
 function computeShelfSalesAllocationByRecordId(records, salesByMaHang) {
   const result = new Map();
   if (!salesByMaHang) return result;
-  const items = (records || []).filter(r => r && Number(r.quantity) > 0);
+  const items = (records || []).filter(r => r && (Number(r.quantity) > 0 || shelfSoldOutQtyToday(r) > 0));
   const dsuParent = new Map();
   const dsuFind = (x) => { while (dsuParent.get(x) !== x) { dsuParent.set(x, dsuParent.get(dsuParent.get(x))); x = dsuParent.get(x); } return x; };
   const dsuUnion = (a, b) => { const ra = dsuFind(a), rb = dsuFind(b); if (ra !== rb) dsuParent.set(ra, rb); };
@@ -50,7 +69,7 @@ function computeShelfSalesAllocationByRecordId(records, salesByMaHang) {
     g.records.push(r);
     if (!g.maHang && r.maHang) g.maHang = r.maHang;
   });
-  for (const g of groups.values()) {
+  for (const g of splitGroupsByCode([...groups.values()])) {
     if (!g.maHang) continue;
     const soldQtyTotal = salesByMaHang[g.maHang];
     if (soldQtyTotal === undefined) continue;
@@ -59,6 +78,9 @@ function computeShelfSalesAllocationByRecordId(records, salesByMaHang) {
     // hoặc quá khứ), vẫn giữ FEFO: hết hạn sớm nhất lên đầu; lô KHÔNG có hạn sử dụng xếp SAU CÙNG trong
     // nhóm, tiebreak theo createdAt để kết quả ổn định.
     const sortedLots = [...g.records].sort((a, b) => {
+      const aDone = Number(a.quantity) > 0 ? 1 : 0;
+      const bDone = Number(b.quantity) > 0 ? 1 : 0;
+      if (aDone !== bDone) return aDone - bDone; // dòng đã bán hết hôm nay nhận số bán trước
       const aToday = isShelfRecordCreatedToday(a.lastScannedAt || a.createdAt) ? 0 : 1;
       const bToday = isShelfRecordCreatedToday(b.lastScannedAt || b.createdAt) ? 0 : 1;
       if (aToday !== bToday) return aToday - bToday;
@@ -71,9 +93,10 @@ function computeShelfSalesAllocationByRecordId(records, salesByMaHang) {
     // "cộng ngược" làm Còn Lại hiện CAO HƠN số đã ghi nhận.
     let remainingSold = Math.max(0, Number(soldQtyTotal) || 0);
     for (const lot of sortedLots) {
-      const qty = Number(lot.quantity) || 0;
+      const stillOnShelf = Number(lot.quantity) > 0;
+      const qty = stillOnShelf ? Number(lot.quantity) : shelfSoldOutQtyToday(lot);
       const soldFromThisLot = Math.min(qty, remainingSold);
-      result.set(lot.id, { soldToday: soldFromThisLot, remainingToday: qty - soldFromThisLot });
+      result.set(lot.id, { soldToday: soldFromThisLot, remainingToday: stillOnShelf ? qty - soldFromThisLot : 0 });
       remainingSold -= soldFromThisLot;
     }
   }

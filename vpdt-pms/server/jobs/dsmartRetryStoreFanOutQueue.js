@@ -44,14 +44,16 @@ const { insertSystemLog } = require('../lib/systemLogStore');
 // targetStoreIds đã cấu hình, không đọc storeResults cũ, nên không có rủi ro mất đồng bộ nếu bước này lỡ
 // thất bại). Lỗi (entry đã bị dọn/không còn history hợp lệ) KHÔNG được chặn các dòng khác trong cùng lượt
 // chạy — dữ liệu CSPRICE thật đã ghi đúng rồi, bước này CHỈ ảnh hưởng hiển thị.
-async function markEntryStoreFixedByRetry(entryId, storeId, storeCode, storeName) {
-  if (entryId == null) return;
+// historyIdx: lần thao tác đang chờ đồng bộ lúc job đọc dữ liệu. Ghi dấu có thể muộn, không được ghi nhầm vào lần
+// sửa giá mới phát sinh trong lúc chờ.
+async function markEntryStoreFixedByRetry(entryId, storeId, storeCode, storeName, historyIdx) {
+  if (entryId == null) return true;
   try {
     await withLockedRecordForCollection('dsmartWholesalePriceEntries', entryId, (entry) => {
       if (!entry || !Array.isArray(entry.history) || !entry.history.length) return entry;
-      const lastIdx = entry.history.length - 1;
+      const lastIdx = historyIdx >= 0 ? historyIdx : entry.history.length - 1;
       const last = entry.history[lastIdx];
-      if (!Array.isArray(last.storeResults)) return entry;
+      if (!last || !Array.isArray(last.storeResults)) return entry;
       let changed = false;
       const storeResults = last.storeResults.map((sr) => {
         if (sr.storeId !== storeId || sr.ok) return sr;
@@ -63,9 +65,26 @@ async function markEntryStoreFixedByRetry(entryId, storeId, storeCode, storeName
       history[lastIdx] = { ...last, storeResults };
       return { ...entry, history };
     });
+    return true;
   } catch (err) {
+    // CSDL phản hồi chậm/bận: trả false để cuối lượt chạy ghi lại, không mất dấu "đã đồng bộ".
+    if (['ETIMEOUT', 'EREQUEST'].includes(err.code) && (err.code === 'ETIMEOUT' || [1205, 1222].includes(err.number))) return false;
     console.error(`⚠️ jobs/dsmartRetryStoreFanOutQueue: không cập nhật được history của entry ${entryId} sau khi retry thành công (có thể đã bị dọn) —`, err.message);
+    return true;
   }
+}
+
+const MARK_RETRY_DELAYS_MS = [5000, 15000, 30000];
+async function retryPendingMarks(pending) {
+  for (const delay of MARK_RETRY_DELAYS_MS) {
+    if (!pending.length) return;
+    await new Promise((resolve) => setTimeout(resolve, delay));
+    const still = [];
+    // Gặp timeout thì dừng ngay vòng này, chờ lượt sau (tránh nối đuôi nhiều lần chờ 15 giây).
+    for (const args of pending) if (still.length || !(await markEntryStoreFixedByRetry(...args))) still.push(args);
+    pending = still;
+  }
+  pending.forEach(([entryId, , storeCode]) => console.error(`⚠️ jobs/dsmartRetryStoreFanOutQueue: CSDL phản hồi chậm, chưa ghi được dấu đã đồng bộ của entry ${entryId} (siêu thị ${storeCode}) sau ${MARK_RETRY_DELAYS_MS.length + 1} lần thử. Giá ở siêu thị đã đúng.`));
 }
 
 // recordDsmartPriceRetrySuccessLog(): thêm 1 dòng MỚI vào dbo.DsmartPriceApplyLogs (CÙNG collection đã
@@ -135,6 +154,7 @@ async function runDsmartRetryStoreFanOutQueue() {
 
   let succeededCount = 0, failedCount = 0, skippedCount = 0, staleCount = 0;
   const succeededItems = [];
+  const pendingMarks = [];
   for (const item of items) {
     const { proceed, payload, reason } = revalidateQueueItem(item, entries);
     if (!proceed) {
@@ -156,7 +176,8 @@ async function runDsmartRetryStoreFanOutQueue() {
       await retryQueueStore.removeById(item.id);
       succeededCount++;
       succeededItems.push({ action: item.action, storeCode: result.storeCode, storeName: result.storeName, custId: item.custId, skuId: item.skuId, storeId: item.storeId, entryId: item.entryId });
-      await markEntryStoreFixedByRetry(item.entryId, item.storeId, result.storeCode, result.storeName);
+      const markArgs = [item.entryId, item.storeId, result.storeCode, result.storeName, (entries.find(e => e.id === item.entryId)?.history || []).length - 1];
+      if (!(await markEntryStoreFixedByRetry(...markArgs))) pendingMarks.push(markArgs);
     } catch (err) {
       failedCount++;
       try { await retryQueueStore.markTried(item.id, err.message || 'Lỗi không xác định'); } catch (_) { /* phớt lờ lỗi ghi lại trạng thái, không chặn các dòng khác */ }
@@ -167,6 +188,7 @@ async function runDsmartRetryStoreFanOutQueue() {
     await notifyDsmartPriceRetryBatch({ items: succeededItems }).catch(() => {});
     await recordDsmartPriceRetrySuccessLog(succeededItems);
   }
+  await retryPendingMarks(pendingMarks);
 
   if (succeededCount || failedCount || staleCount) {
     insertSystemLog({
@@ -179,4 +201,4 @@ async function runDsmartRetryStoreFanOutQueue() {
   return { skipped: false, succeededCount, failedCount, skippedCount, staleCount, checked: items.length };
 }
 
-module.exports = { runDsmartRetryStoreFanOutQueue };
+module.exports = { runDsmartRetryStoreFanOutQueue, MARK_RETRY_DELAYS_MS };

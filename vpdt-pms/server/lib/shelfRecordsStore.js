@@ -21,7 +21,7 @@ const {
   withAppLock, withLockedRecordForCollection, insertRecord, queryDedicatedRecords,
   bindExtractedColumns, DEDICATED_TABLES, isLegacyMigrationDone, markLegacyMigrationDone
 } = require('./recordStore');
-const { findMatchingActiveShelfRecord, formatCreatedAt } = require('./shelfRecordUpsert');
+const { findMatchingActiveShelfRecord, formatCreatedAt, trackShelfQuantityDrop } = require('./shelfRecordUpsert');
 
 // normalized: kết quả normalizeShelfRecordPayload() (lib/shelfRecordUpsert.js) — đã validate đủ, CHƯA
 // có dept/id/createdAt/creator (route tự gán ở đây, sau khi biết chèn mới hay cập nhật bản ghi đã khoá —
@@ -39,7 +39,9 @@ async function upsertShelfRecordRow(normalized, dept, freshUser, clientRecordId)
     const lastScannedAt = formatCreatedAt(new Date());
     if (existing) {
       const updated = await withLockedRecordForCollection('shelfRecords', existing.id, (item) => {
+        const prevQuantity = item.quantity;
         item.quantity = normalized.quantity;
+        trackShelfQuantityDrop(item, prevQuantity);
         item.productName = normalized.productName;
         item.note = normalized.note;
         if (normalized.customData !== undefined) item.customData = normalized.customData;

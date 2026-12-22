@@ -1539,9 +1539,16 @@
           </div>
           <p id="shelfSalesQtyRangeStatus" class="text-gray-500"></p>
         </div>
-        <div class="flex items-center justify-between">
-          <button type="button" data-op="toggleShelfReportFilterPanel" id="btnToggleShelfReportFilter" class="text-xs font-bold text-cyan-700 hover:underline">🔍 Hiện Bộ Lọc</button>
-          <button type="button" data-op="exportShelfReportExcel" class="bg-white border px-4 py-1.5 rounded text-xs font-bold hover:bg-gray-50">📥 Xuất Excel</button>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-4 text-xs">
+            <button type="button" data-op="toggleShelfReportFilterPanel" id="btnToggleShelfReportFilter" class="font-bold text-cyan-700 hover:underline">🔍 Hiện Bộ Lọc</button>
+            <label class="flex items-center gap-1.5 font-semibold text-gray-700 cursor-pointer"><input type="checkbox" id="srpSoldOnly" data-op-change="onShelfReportFilterChanged"> Chỉ hiện mã có bán</label>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <span id="shelfReportLastUpdated" class="text-[11px] text-gray-500"></span>
+            <button type="button" id="shelfReportRefreshBtn" data-op="refreshShelfReportTab" class="bg-white border px-4 py-1.5 rounded text-xs font-bold hover:bg-gray-50">🔄 Làm Mới</button>
+            <button type="button" data-op="exportShelfReportExcel" class="bg-white border px-4 py-1.5 rounded text-xs font-bold hover:bg-gray-50">📥 Xuất Excel</button>
+          </div>
         </div>
         <div id="shelfReportFilterPanel" class="hidden grid grid-cols-2 md:grid-cols-5 gap-2 bg-gray-50 border rounded p-2 text-xs">
           <div>
@@ -1599,6 +1606,7 @@
           </table>
         </div>
         <div id="paginationContainer_shelfReport"></div>
+        <p class="text-gray-600 text-[11px]">🛒 Một mã có nhiều dòng thì số bán trừ hết dòng này mới sang dòng kế tiếp: dòng ghi nhận hôm nay trước, rồi dòng hết hạn sớm nhất. Cộng các dòng ra đúng tổng bán của mã đó. BRGMART chỉ trả số bán theo mã hàng nên đây là số ước tính cho từng dòng.</p>
         <p class="text-gray-400 text-[11px]">Liệt kê TỪNG mã hàng đã ghi nhận lên kệ (không gộp theo mã như "📊 Đối Chiếu"). "Đã bán hết" = đã bấm "✅ Bán Hết" ở Ghi Nhận (Số Lượng về 0), vẫn giữ trong lịch sử. Cột "Tồn Kho Hệ Thống" chỉ có dữ liệu cho ĐÚNG siêu thị của bạn (đã cấu hình Mã Điểm) — dòng của siêu thị khác hiện "—".</p>
       </div>
 
