@@ -15101,3 +15101,39 @@ năng Xuất Excel VSATTP bị lỗi) — vì module này được nạp ngay l�
 chủ thật, nên chạy thử `node -e "require('sharp')"` xác nhận không
 lỗi TRƯỚC KHI `pm2 restart`**, để chắc chắn không làm sập toàn bộ hệ
 thống.
+
+## Đồng Phục: "⚖️ Đối Soát Kho & Điều Chỉnh" — cho chọn xác nhận cấp phát TỪNG siêu thị hoặc TẤT CẢ cùng lúc (12/2026, v32.57)
+
+Theo yêu cầu người dùng: khi phân bổ đồng phục (kể cả sau khi đã bấm
+"⚖️ Tự Động Điều Chỉnh"), Hành Chính **vẫn phải tự sửa lại được số
+lượng từng siêu thị** (đã đúng từ trước — ô số lượng luôn cho sửa tay
+tự do, kể cả sau khi tự động điều chỉnh), và **được chọn xác nhận cấp
+phát riêng từng siêu thị hoặc tất cả cùng lúc**, vì có trường hợp
+thiếu hàng chỉ muốn cấp cho một số siêu thị trước, số còn lại để đợt
+sau — ý thứ 2 này trước đây **chưa làm được** (nút "✅ Xác Nhận Cấp
+Phát" luôn xác nhận TẤT CẢ siêu thị đang chờ của kỳ cùng lúc, không
+chọn được).
+
+Nay ở bảng Đối Soát, mỗi cột siêu thị có thêm 1 checkbox ngay cạnh
+tên (mặc định **tick sẵn hết**, giữ nguyên trải nghiệm cũ nếu không
+đụng gì tới) — kèm 2 nút "☑️ Chọn Tất Cả"/"⬜ Bỏ Chọn Tất Cả". Nút
+xác nhận tự đổi nhãn theo đúng số đã chọn (VD "✅ Xác Nhận Cấp Phát
+(2/3 siêu thị đã chọn)"), và bị khoá (disabled) nếu chưa chọn siêu
+thị nào. Bỏ tick 1 siêu thị thì:
+- Siêu thị đó **giữ nguyên** trạng thái "Chờ đối soát" (SUBMITTED),
+  không bị trừ tồn kho trung tâm, không chuyển sang Hành Chính/siêu
+  thị xác nhận nhận hàng ở lượt này.
+- Số thiếu hàng (nếu có) chỉ tính trên các siêu thị **đang được
+  chọn** — siêu thị bị bỏ tick không làm "vướng" lượt xác nhận của
+  các siêu thị khác dù nó đang thiếu hàng.
+- Kỳ đăng ký đó **tự động hiện lại** ở ô chọn kỳ của màn Đối Soát cho
+  đợt sau (cơ chế sẵn có từ trước không cần sửa gì — chỉ cần còn ít
+  nhất 1 siêu thị SUBMITTED), lúc đó bảng chỉ còn hiện đúng (các)
+  siêu thị chưa được xác nhận, nhập thêm hàng vào kho rồi xác nhận
+  nốt bình thường.
+
+Hoàn toàn tương thích ngược — không chọn gì khác (giữ nguyên tick sẵn
+hết) thì hành vi y hệt trước đây.
+
+**Thao tác deploy**: chỉ cần copy code + `pm2 restart`. Không đổi
+`schema.sql`, không có biến môi trường mới, không thêm phụ thuộc.

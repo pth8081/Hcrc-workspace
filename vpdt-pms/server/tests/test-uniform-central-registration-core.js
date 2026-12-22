@@ -195,6 +195,54 @@ test('prepareConfirmAllocation: tồn kho trung tâm phải trừ đúng phần 
   assert.strictEqual(shortages.length, 1, 'kho còn 10 (50-40) nhưng cần 15 -> phải báo thiếu, không được bỏ qua cam kết ở kỳ khác');
   assert.strictEqual(shortages[0].available, 10);
 });
+// ===== prepareConfirmAllocation — selectedDepts (12/2026, "phân bổ từng siêu thị hoặc toàn siêu thị,
+// siêu thị thiếu hàng để đợt sau") =====
+test('prepareConfirmAllocation: KHÔNG truyền selectedDepts -> hành vi CŨ, xác nhận TẤT CẢ siêu thị SUBMITTED', () => {
+  const period = { id: 1, regStatus: 'CLOSED' };
+  const stockIns = [{ name: 'Áo Polo', size: 'L', qty: 100 }];
+  const regs = [
+    { id: 10, periodId: 1, dept: 'A', status: 'SUBMITTED', adjustedItems: [{ name: 'Áo Polo', size: 'L', qty: 10 }] },
+    { id: 11, periodId: 1, dept: 'B', status: 'SUBMITTED', adjustedItems: [{ name: 'Áo Polo', size: 'L', qty: 10 }] }
+  ];
+  const { toAllocate } = uniformReg.prepareConfirmAllocation(HC, period, stockIns, regs);
+  assert.strictEqual(toAllocate.length, 2, 'không truyền selectedDepts phải lấy đủ cả A lẫn B như cũ');
+});
+test('prepareConfirmAllocation: truyền selectedDepts=[A] -> CHỈ xác nhận A, B vẫn giữ nguyên SUBMITTED (để đợt sau)', () => {
+  const period = { id: 1, regStatus: 'CLOSED' };
+  const stockIns = [{ name: 'Áo Polo', size: 'L', qty: 100 }];
+  const regs = [
+    { id: 10, periodId: 1, dept: 'A', status: 'SUBMITTED', adjustedItems: [{ name: 'Áo Polo', size: 'L', qty: 10 }] },
+    { id: 11, periodId: 1, dept: 'B', status: 'SUBMITTED', adjustedItems: [{ name: 'Áo Polo', size: 'L', qty: 10 }] }
+  ];
+  const { toAllocate } = uniformReg.prepareConfirmAllocation(HC, period, stockIns, regs, ['A']);
+  assert.strictEqual(toAllocate.length, 1);
+  assert.strictEqual(toAllocate[0].dept, 'A');
+});
+test('prepareConfirmAllocation: thiếu hàng chỉ tính trên các siêu thị ĐƯỢC CHỌN, không tính siêu thị bị loại ra', () => {
+  // Kho chỉ đủ cho A (10) — nếu B (20) bị tính gộp sẽ báo thiếu oan, nhưng B không được chọn lần này.
+  const period = { id: 1, regStatus: 'CLOSED' };
+  const stockIns = [{ name: 'Áo Polo', size: 'L', qty: 10 }];
+  const regs = [
+    { id: 10, periodId: 1, dept: 'A', status: 'SUBMITTED', adjustedItems: [{ name: 'Áo Polo', size: 'L', qty: 10 }] },
+    { id: 11, periodId: 1, dept: 'B', status: 'SUBMITTED', adjustedItems: [{ name: 'Áo Polo', size: 'L', qty: 20 }] }
+  ];
+  const { toAllocate, shortages } = uniformReg.prepareConfirmAllocation(HC, period, stockIns, regs, ['A']);
+  assert.strictEqual(toAllocate.length, 1);
+  assert.strictEqual(shortages.length, 0, 'chỉ xác nhận A (đủ 10/10) -> không được báo thiếu vì B (chưa chọn) cần 20');
+});
+test('prepareConfirmAllocation: selectedDepts chọn siêu thị KHÔNG có đăng ký SUBMITTED nào -> báo lỗi rõ ràng', () => {
+  const period = { id: 1, regStatus: 'CLOSED' };
+  const stockIns = [{ name: 'Áo Polo', size: 'L', qty: 100 }];
+  const regs = [{ id: 10, periodId: 1, dept: 'A', status: 'SUBMITTED', adjustedItems: [{ name: 'Áo Polo', size: 'L', qty: 10 }] }];
+  assert.throws(() => uniformReg.prepareConfirmAllocation(HC, period, stockIns, regs, ['C']), /Siêu thị "C"|không có đăng ký/i);
+});
+test('prepareConfirmAllocation: selectedDepts rỗng [] -> báo lỗi "chọn ít nhất 1 siêu thị", không ghi gì', () => {
+  const period = { id: 1, regStatus: 'CLOSED' };
+  const stockIns = [{ name: 'Áo Polo', size: 'L', qty: 100 }];
+  const regs = [{ id: 10, periodId: 1, dept: 'A', status: 'SUBMITTED', adjustedItems: [{ name: 'Áo Polo', size: 'L', qty: 10 }] }];
+  assert.throws(() => uniformReg.prepareConfirmAllocation(HC, period, stockIns, regs, []), /chọn ít nhất 1 siêu thị/i);
+});
+
 test('formatShortageMessage: liệt kê đủ tên/size/demand/available', () => {
   const msg = uniformReg.formatShortageMessage([{ name: 'Áo Polo', size: 'L', demand: 25, available: 20 }]);
   assert.ok(msg.includes('Áo Polo') && msg.includes('25') && msg.includes('20'));
