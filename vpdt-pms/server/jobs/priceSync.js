@@ -18,54 +18,67 @@
 // - Trả lời xong request NGAY bằng bản snapshot đang có trong CSDL (có thể null nếu lần đầu chưa từng
 //   đồng bộ) RỒI MỚI kích hoạt vòng lặp đồng bộ ở nền — route KHÔNG BAO GIỜ await syncStorePriceCatalog()
 //   (sẽ treo request hàng chục giây/vài phút nếu catalog lớn).
-// - "Giành chỗ" chống nhiều request/tiến trình PM2 cluster cùng lúc tự chạy vòng lặp cho CÙNG 1 Mã Điểm
-//   (nhiều nhân viên cùng mở tab gần như đồng thời) — qua AppData "priceSyncLocks" (object nhỏ, KHÔNG
-//   phải bảng SQL riêng vì chỉ là tín hiệu tạm thời, không phải dữ liệu nghiệp vụ cần bền/truy vấn).
-//   Khoá coi là "treo"/crash giữa chừng sau PRICE_SYNC_LOCK_STALE_MS, tự cho phép giành lại.
+// - Mỗi lượt có 1 mục trong AppData "priceSyncLocks": {id, at, startedAt, after, retryAt}. Mục này vừa là
+//   khoá (mỗi Mã Điểm chỉ 1 lượt chạy, "at" được làm mới trong lúc chạy), vừa là chỗ đánh dấu đã làm tới mã
+//   hàng nào ("after"). Lượt xong thì xoá mục; còn mục nghĩa là lượt dở dang -> resumePriceSyncs() chạy tiếp
+//   sau khi server khởi động lại (12/2026, v32.68: siêu thị lớn mất hơn 1 giờ/lượt, trước đây phải làm lại từ đầu).
+//   Chạy tiếp và thử lại KHÔNG cần ai mở tab.
+// - Lượt hỏng (nhiều mã lỗi liên tiếp, không lấy được giá nào...) -> giữ nguyên giá cũ, ghi Nhật Ký Lỗi, hẹn
+//   thử lại ở "retryAt".
 // - Lỗi xác thực (401/403, PriceCheckApiAuthError) ở BẤT KỲ mã nào → DỪNG HẲN vòng lặp ngay (tiếp tục chỉ
 //   tốn hàng nghìn lượt gọi chắc chắn thất bại) — khác lỗi 404 "không có giá cho mã này" (bỏ qua mã đó,
 //   đi tiếp, không phải lỗi hệ thống — có mã hiển thị trên kệ nhưng đối tác chưa/không còn bán).
 // - Pacing giữa các lượt gọi đối tác (PRICE_SYNC_PACE_MS) — tránh dồn dập hàng nghìn request liên tiếp
 //   lên đối tác trong vài giây.
+const crypto = require('crypto');
 const { resolveInventoryApiCreds, getSystemInventoryForMaDiem } = require('./inventorySync');
 const { getAppDataValue, withLockedAppDataValue } = require('../lib/appData');
 const { getSnapshotForMaDiemMerged, replaceSnapshotForMaDiem } = require('../lib/priceSnapshotStore');
-const { checkPrice, PriceCheckApiAuthError } = require('../lib/priceCheckApiClient');
+const { checkPrice, PriceCheckApiAuthError, PriceCheckApiNotFoundError } = require('../lib/priceCheckApiClient');
 const { aggregateSystemInventoryRowsByMaHang } = require('../lib/shelfInventoryAggregate');
 
 const PRICE_SYNC_INTERVAL_MS = 24 * 60 * 60 * 1000; // 1 lần/ngày — có thể làm UI cấu hình sau nếu cần, giống Tồn Kho
-const PRICE_SYNC_LOCK_STALE_MS = 15 * 60 * 1000; // coi khoá "treo" sau 15 phút (đủ dư cho vòng lặp vài nghìn mã)
+const PRICE_SYNC_LOCK_STALE_MS = 10 * 60 * 1000; // không làm mới "at" quá 10 phút = tiến trình đã chết
+const PRICE_SYNC_RETRY_MS = 60 * 60 * 1000; // lượt hỏng thì 1 giờ sau mới thử lại
+const MAX_CONSECUTIVE_ERRORS = 20;
+const timing = { checkpointMs: 2 * 60 * 1000 }; // lưu dần mỗi 2 phút (test chỉnh lại)
 const PRICE_SYNC_PACE_MS = parseInt(process.env.PRICE_SYNC_PACE_MS || '200', 10); // nghỉ giữa mỗi lượt gọi đối tác
 
 function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
 
-// "Giành chỗ" — trả true nếu GIÀNH ĐƯỢC (chưa ai đang chạy/khoá đã treo quá lâu), false nếu đã có tiến
-// trình khác đang chạy ĐÚNG Mã Điểm này. CÙNG khuôn "giành chỗ" ở syncSystemInventory() (jobs/inventorySync.js)
-// — cập nhật lock TRƯỚC khi chạy việc chậm, không giữ trong transaction.
-async function claimPriceSyncSlot(maDiem) {
-  let claimed = false;
+// Giành khoá — trả mục khoá của lượt này nếu được, null nếu lượt khác đang chạy hoặc chưa tới giờ thử lại
+// (force bỏ qua giờ thử lại, không bao giờ chen vào lượt đang chạy). Lượt dở dang chưa quá 1 ngày thì giữ
+// "after" để chạy tiếp.
+function isSlotFree(entry, force) {
+  if (!entry) return true;
+  if (entry.retryAt) return force || Date.now() >= new Date(entry.retryAt).getTime();
+  const at = typeof entry === 'string' ? entry : entry.at; // chuỗi: khoá của bản trước v32.68
+  return Date.now() - new Date(at).getTime() >= PRICE_SYNC_LOCK_STALE_MS;
+}
+async function claimPriceSyncSlot(maDiem, { force = false } = {}) {
+  let claimed = null;
   await withLockedAppDataValue('priceSyncLocks', (locks) => {
-    const current = locks || {};
-    const existing = current[maDiem];
-    if (existing && (Date.now() - new Date(existing).getTime()) < PRICE_SYNC_LOCK_STALE_MS) {
-      return current; // đã có tiến trình khác đang chạy, không đổi gì
-    }
-    claimed = true;
-    return { ...current, [maDiem]: new Date().toISOString() };
+    const existing = (locks || {})[maDiem];
+    if (!isSlotFree(existing, force)) return locks || {};
+    const now = new Date().toISOString();
+    const resumable = existing?.after && Date.now() - new Date(existing.startedAt).getTime() < PRICE_SYNC_INTERVAL_MS;
+    claimed = { id: crypto.randomUUID(), at: now, startedAt: resumable ? existing.startedAt : now, after: resumable ? existing.after : null };
+    return { ...(locks || {}), [maDiem]: claimed };
   });
   return claimed;
 }
-
-async function releasePriceSyncSlot(maDiem) {
-  try {
-    await withLockedAppDataValue('priceSyncLocks', (locks) => {
-      const current = { ...(locks || {}) };
-      delete current[maDiem];
-      return current;
-    });
-  } catch (err) {
-    console.error('⛔ jobs/priceSync: không gỡ được khoá đồng bộ giá —', err.message);
-  }
+// Đổi mục khoá, CHỈ khi vẫn là của lượt này. patch = null -> xoá. Trả false nếu khoá đã thuộc lượt khác.
+async function updatePriceSyncSlot(maDiem, id, patch) {
+  let owned = false;
+  await withLockedAppDataValue('priceSyncLocks', (locks) => {
+    const current = { ...(locks || {}) };
+    owned = !!current[maDiem] && current[maDiem].id === id;
+    if (!owned) return current;
+    if (patch) current[maDiem] = { ...current[maDiem], ...patch };
+    else delete current[maDiem];
+    return current;
+  });
+  return owned;
 }
 
 // syncStorePriceCatalog(maDiemRaw, {force}) — maDiemRaw có thể là "217" hoặc "217,305" (nhiều Mã Điểm
@@ -86,59 +99,106 @@ async function syncStorePriceCatalog(maDiemRaw, { force = false } = {}) {
 }
 
 async function syncOneMaDiem(maDiem, creds, force) {
+  const isFresh = (snap) => !!snap?.fetchedAt && Date.now() - new Date(snap.fetchedAt).getTime() < PRICE_SYNC_INTERVAL_MS;
   if (!force) {
-    const existing = await getSnapshotForMaDiemMerged(maDiem);
-    if (existing && existing.fetchedAt && (Date.now() - new Date(existing.fetchedAt).getTime()) < PRICE_SYNC_INTERVAL_MS) {
-      return { maDiem, skipped: true, reason: 'not_due' };
-    }
+    const unfinished = ((await getAppDataValue('priceSyncLocks')) || {})[maDiem];
+    if (!unfinished && isFresh(await getSnapshotForMaDiemMerged(maDiem))) return { maDiem, skipped: true, reason: 'not_due' };
   }
 
-  const claimed = await claimPriceSyncSlot(maDiem);
-  if (!claimed) return { maDiem, skipped: true, reason: 'already_in_progress' };
+  const slot = await claimPriceSyncSlot(maDiem, { force });
+  if (!slot) return { maDiem, skipped: true, reason: 'already_in_progress' };
 
   try {
+    const existing = await getSnapshotForMaDiemMerged(maDiem, { skipCache: true }); // đọc SAU khi giành khoá: lượt khác có thể vừa xong
+    if (!force && !slot.after && isFresh(existing)) {
+      await updatePriceSyncSlot(maDiem, slot.id, null);
+      return { maDiem, skipped: true, reason: 'not_due' };
+    }
     // Lấy danh sách mã hàng ĐÃ BIẾT của đúng Mã Điểm này từ snapshot Tồn Kho đã đồng bộ sẵn — KHÔNG gọi
     // thêm API tồn kho (job Tồn Kho tự lo việc đó theo chu kỳ riêng của nó). Gộp theo maHang trước (cùng
     // hàm dùng ở routes/shelfStock.js GET /system-inventory) để không tra giá trùng lặp cho các dòng thô
     // đối tác trả nhiều lần cho CÙNG 1 mã hàng.
     const inventoryEntry = await getSystemInventoryForMaDiem(maDiem);
     if (!inventoryEntry || !inventoryEntry.rows || !inventoryEntry.rows.length) {
+      await updatePriceSyncSlot(maDiem, slot.id, null);
       return { maDiem, skipped: true, reason: 'no_inventory_data' };
     }
-    const aggregated = aggregateSystemInventoryRowsByMaHang(inventoryEntry.rows);
-    const maHangList = aggregated.map((r) => r.maHang).filter(Boolean);
+    // Sắp xếp cố định để "after" (mã cuối đã lưu) còn đúng khi chạy tiếp ở lần sau.
+    const maHangList = aggregateSystemInventoryRowsByMaHang(inventoryEntry.rows).map((r) => r.maHang).filter(Boolean).map(String).sort();
+    const todo = slot.after ? maHangList.filter((c) => c > slot.after) : maHangList;
+    // Bắt đầu từ giá cũ: mã lấy lỗi giữ giá cũ, mã đối tác báo không có giá (404) thì bỏ.
+    // layLuc = lúc lấy giá của riêng từng mã, để máy nhân viên ghi đúng ngày kể cả với mã giữ giá cũ.
+    const prices = new Map((existing?.rows || []).map((r) => [String(r.maHang), r.layLuc ? r : { ...r, layLuc: existing.fetchedAt }]));
+    const save = (fetchedAt) => {
+      const rows = maHangList.filter((c) => prices.has(c)).map((c) => prices.get(c));
+      const capNhatLuc = rows.reduce((latest, r) => (r.capNhatLuc && (!latest || r.capNhatLuc > latest)) ? r.capNhatLuc : latest, null);
+      return replaceSnapshotForMaDiem(maDiem, { rows, capNhatLuc }, new Date(fetchedAt));
+    };
 
-    const priceRows = [];
-    let errorCount = 0;
-    for (const maHang of maHangList) {
+    let okCount = 0, noPriceCount = 0, errorCount = 0, streak = 0, lastError = '', lastSaved = Date.now();
+    for (const maHang of todo) {
       try {
         const price = await checkPrice({ baseUrl: creds.baseUrl, apiKey: creds.apiKey, maHang, maDiem });
-        priceRows.push(price);
+        prices.set(maHang, { ...price, maHang, layLuc: new Date().toISOString() });
+        okCount++; streak = 0;
       } catch (err) {
-        if (err instanceof PriceCheckApiAuthError) {
-          // Lỗi xác thực — tiếp tục lặp hàng nghìn mã còn lại CHẮC CHẮN cũng thất bại, dừng hẳn ngay.
-          console.error(`⛔ jobs/priceSync: lỗi xác thực API Giá Bán (Mã Điểm ${maDiem}), dừng vòng lặp —`, err.message);
-          throw err;
+        if (err instanceof PriceCheckApiAuthError) throw err; // các mã còn lại chắc chắn cũng bị từ chối
+        if (err instanceof PriceCheckApiNotFoundError) { prices.delete(maHang); noPriceCount++; streak = 0; }
+        else {
+          errorCount++; lastError = err.message;
+          if (++streak >= MAX_CONSECUTIVE_ERRORS) throw new Error(`${streak} mã liên tiếp không lấy được giá, lỗi cuối: ${lastError}`);
         }
-        // Lỗi khác (404 không có giá cho mã này, timeout tạm thời...) — bỏ qua mã đó, đi tiếp, không chặn
-        // cả lượt đồng bộ vì 1 mã lỗi (mã hiển thị trên kệ nhưng đối tác chưa/không còn bán, bình thường).
-        errorCount++;
+      }
+      // streak = 0: không đánh dấu "đã xong" giữa lúc đối tác đang lỗi, để lần chạy tiếp lấy lại các mã đó.
+      if (Date.now() - lastSaved >= timing.checkpointMs) {
+        const done = okCount > 0 && streak === 0;
+        // Mất khoá (treo quá lâu, lượt khác đã giành) thì dừng, không ghi đè bảng giá của lượt kia.
+        if (!await updatePriceSyncSlot(maDiem, slot.id, { at: new Date().toISOString() })) return { maDiem, skipped: true, reason: 'lost_slot' };
+        if (done) {
+          // Giữ ngày của bản cũ cho tới khi xong cả lượt — bảng giá không được ghi mới hơn thực tế.
+          // Chưa có bản cũ thì ghi mốc 1970 = chưa xong lượt nào, để không bị coi là bảng giá còn mới.
+          await save(existing?.fetchedAt || 0);
+          await updatePriceSyncSlot(maDiem, slot.id, { after: maHang });
+        }
+        lastSaved = Date.now();
       }
       if (PRICE_SYNC_PACE_MS > 0) await sleep(PRICE_SYNC_PACE_MS);
     }
+    if (!slot.after && !okCount) {
+      const err = new Error(errorCount ? `không lấy được giá nào, lỗi cuối: ${lastError}` : `đối tác báo không có giá cho cả ${noPriceCount} mã`);
+      if (!errorCount) err.retryMs = PRICE_SYNC_INTERVAL_MS;
+      throw err;
+    }
 
-    const fetchedAt = new Date();
-    const capNhatLuc = priceRows.reduce((latest, r) => (r.capNhatLuc && (!latest || r.capNhatLuc > latest)) ? r.capNhatLuc : latest, null);
-    await replaceSnapshotForMaDiem(maDiem, { rows: priceRows, capNhatLuc }, fetchedAt);
-    const message = `Đồng bộ bảng giá Mã Điểm ${maDiem}: ${priceRows.length}/${maHangList.length} mã có giá, ${errorCount} mã bỏ qua.`;
-    console.log(`✅ jobs/priceSync: ${message}`);
-    return { maDiem, ok: true, itemCount: priceRows.length, errorCount };
+    if (!await updatePriceSyncSlot(maDiem, slot.id, { at: new Date().toISOString() })) return { maDiem, skipped: true, reason: 'lost_slot' };
+    await save(slot.startedAt);
+    await updatePriceSyncSlot(maDiem, slot.id, null);
+    const message = `Đồng bộ bảng giá Mã Điểm ${maDiem}: ${okCount}/${todo.length} mã có giá, ${noPriceCount} mã đối tác không có giá, ${errorCount} mã lỗi.`;
+    if (errorCount) console.error(`⛔ jobs/priceSync: ${message} Các mã lỗi giữ giá cũ, lỗi cuối: ${lastError}`);
+    else console.log(`✅ jobs/priceSync: ${message}`);
+    return { maDiem, ok: true, itemCount: okCount, noPriceCount, errorCount };
   } catch (err) {
-    console.error(`⛔ jobs/priceSync: lỗi đồng bộ bảng giá Mã Điểm ${maDiem} (giữ nguyên cache cũ) —`, err.message);
+    console.error(`⛔ jobs/priceSync: lỗi đồng bộ bảng giá Mã Điểm ${maDiem} (giữ nguyên giá cũ) —`, err.message);
+    await updatePriceSyncSlot(maDiem, slot.id, { retryAt: new Date(Date.now() + (err.retryMs || PRICE_SYNC_RETRY_MS)).toISOString() })
+      .catch((e) => console.error('⛔ jobs/priceSync: không ghi được giờ thử lại —', e.message));
     return { maDiem, ok: false, error: err.message };
-  } finally {
-    await releasePriceSyncSlot(maDiem);
   }
 }
 
-module.exports = { syncStorePriceCatalog, PRICE_SYNC_INTERVAL_MS, claimPriceSyncSlot, releasePriceSyncSlot };
+// Chạy tiếp các lượt dở dang (server vừa khởi động lại, hoặc lượt hỏng đã tới giờ thử lại) — gọi định kỳ từ
+// server.js, chỉ ở 1 tiến trình. Lần lượt từng Mã Điểm.
+let resuming = false;
+async function resumePriceSyncs() {
+  if (resuming) return;
+  resuming = true;
+  try {
+    const locks = (await getAppDataValue('priceSyncLocks')) || {};
+    for (const maDiem of Object.keys(locks)) {
+      if (isSlotFree(locks[maDiem], false)) await syncStorePriceCatalog(maDiem);
+    }
+  } catch (err) {
+    console.error('⛔ jobs/priceSync: lỗi chạy tiếp bảng giá dở dang —', err.message);
+  } finally { resuming = false; }
+}
+
+module.exports = { syncStorePriceCatalog, resumePriceSyncs, PRICE_SYNC_INTERVAL_MS, claimPriceSyncSlot, updatePriceSyncSlot, timing };

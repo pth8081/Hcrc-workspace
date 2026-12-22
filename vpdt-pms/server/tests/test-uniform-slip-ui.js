@@ -156,13 +156,15 @@ async function main() {
     });
 
     await run.run('Nút nhanh ở bảng Đang Giữ điền sẵn nhân viên, phiếu, số lượng và kết quả', async () => {
+      await page.click('[data-op="setPane"][data-arg1="HOLDING"]');
       await page.locator('#uniformHoldingsTableBody tr:has-text("Liên") button:has-text("Báo Hỏng")').first().click();
       assertEqual(await page.inputValue('#uniformAdjEmpEmployeeUsername'), 'BL2625');
       assertEqual(await page.inputValue('#uniformAdjEmpSlipsWrap input[type=number]'), '1');
       assert(await page.isChecked('input[name="uniformAdjEmpOutcome"][value="HONG"]'), 'kết quả Hỏng');
       await page.click('[data-op="closeUniformAdjEmpForm"]');
       assert(!(await visible('#uniformDamageSourceWrap')), 'Thu Gọn đóng cả ô chọn nguồn');
-      if (SHOT) await shot('#uniformAdjustmentsCardBody', '7-lich-su');
+      await page.click('[data-op="setPane"][data-arg1="RETURNED"]');
+      assert(await visible('#uniformAdjustmentsCardBody'), 'lịch sử hỏng/thu hồi');
     });
     assertEqual(errs.join('\n'), '');
   } finally { await browser.close(); server.close(); }

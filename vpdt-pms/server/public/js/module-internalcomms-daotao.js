@@ -51,6 +51,21 @@ function getTrainingRegDisplayStatus(reg, cls) {
 }
 
 let activeTrainingLmsTab = 'CLASSES';
+// Tab con trong các tab LMS dài — cơ chế dùng chung, xem PANE_GROUPS ở core.js. Người chỉ xem không thấy form
+// nhập (class "hidden") nên các tab chỉ còn danh sách sẽ không hiện hàng tab con.
+PANE_GROUPS.training = {
+  barId: 'trainingPaneBar', rootId: 'internalTrainingLmsSection', tab: () => activeTrainingLmsTab,
+  panes: {
+    COURSES: [['COURSES_LIST', '🎓 Danh Sách'], ['COURSES_FORM', '➕ Tạo / Sửa Chương Trình']],
+    PLANS: [['PLANS_LIST', '📋 Danh Sách'], ['PLANS_FORM', '➕ Lập Kế Hoạch / Nhập Excel'], ['PLANS_TRACK', '🎯 Theo Dõi Thực Hiện'], ['PLANS_REPORT', '📑 Báo Cáo Năm']],
+    DOCS: [['DOCS_LIST', '📁 Danh Sách'], ['DOCS_FORM', '➕ Thêm / Sửa Tài Liệu']],
+    PATHS: [['PATHS_LIST', '🪜 Danh Sách'], ['PATHS_FORM', '➕ Tạo / Sửa Lộ Trình']],
+    ONBOARDING: [['OB_MINE', '🎒 Lộ Trình Của Tôi'], ['OB_PATHS', '🆕 Lộ Trình Mẫu'], ['OB_ASSIGN', '📋 Phân Công'], ['OB_STAGE3', '🧑‍🏫 Đánh Giá Giai Đoạn 3']],
+    TESTS: [['TESTS_LIST', '🧪 Danh Sách'], ['TESTS_FORM', '➕ Tạo / Sửa Bài Test'], ['TESTS_GRADE', '📝 Chấm Nghị Luận']]
+  },
+  noRemember: ['COURSES_FORM', 'PLANS_FORM', 'DOCS_FORM', 'PATHS_FORM', 'TESTS_FORM'],
+  pending: () => ({ TESTS_GRADE: pendingTrainingEssaySubmissions().length, OB_STAGE3: pendingOnboardingStage3().length })
+};
 function setTrainingLmsTab(tab) {
   // Mục 0 (10/2026): gác CỨNG theo checkbox "0. Quyền Truy Cập Module" riêng của từng tab LMS (xem
   // canAccessTrainingLmsTab(), core.js) — cùng khuôn resolveAccessibleInternalSubTab() ở setInternalSubTab().
@@ -354,6 +369,7 @@ function renderTrainingLms() {
   else if (activeTrainingLmsTab === 'PATHS') renderCareerPaths();
   else if (activeTrainingLmsTab === 'ONBOARDING') renderOnboardingLms();
   else if (activeTrainingLmsTab === 'TESTS') { renderTrainingTests(); renderTrainingEssayGradingQueue(); }
+  renderPaneBar('training');
 }
 
 // ---------- LỚP HỌC ----------
@@ -1101,6 +1117,7 @@ async function submitTrainingCourse(e) {
   editingTrainingCourseId = null;
   resetTrainingCourseForm();
   renderTrainingLms();
+  setPane('training', 'COURSES_LIST');
 }
 // resetTrainingCourseForm() — nút "↺ Làm Mới" + luồng tạo/sửa chương trình thành công ở trên. Cũng huỷ
 // dở dang chế độ SỬA nếu đang mở (10/2026 — bấm "Làm Mới" khi đang sửa dở coi như huỷ sửa, quay về form
@@ -1200,9 +1217,11 @@ function editTrainingCourse(id) {
   document.getElementById('tccDescription').value = c.description || '';
   clearSingleFileInput('tccThumbnailFile', 'tccThumbnailFileChip');
   updateTrainingCourseFormSubmitUI();
+  setPane('training', 'COURSES_FORM');
 }
 function cancelEditTrainingCourse() {
   resetTrainingCourseForm();
+  setPane('training', 'COURSES_LIST');
 }
 function updateTrainingCourseFormSubmitUI() {
   const isEdit = editingTrainingCourseId != null;
@@ -1335,8 +1354,10 @@ async function submitTrainingPlan(e) {
   alert(wasEditing ? '✅ Đã cập nhật kế hoạch đào tạo!' : '✅ Đã lập kế hoạch đào tạo thành công!');
   cancelEditTrainingPlan();
   renderTrainingLms();
+  setPane('training', 'PLANS_LIST');
 }
-function cancelEditTrainingPlan() {
+// Thoát Sửa (nếu có) + trắng form — cũng là nút "↺ Làm Mới".
+function resetTrainingPlanForm() {
   editingTrainingPlanId = null;
   document.getElementById('tpCancelEditBtn').classList.add('hidden');
   document.getElementById('tpSubmitBtn').innerText = 'Lập Kế Hoạch';
@@ -1346,12 +1367,9 @@ function cancelEditTrainingPlan() {
   // trạng thái "không lọc" vì tpCategory vừa reset về rỗng).
   filterTrainingPlanCourseOptions();
 }
-// resetTrainingPlanForm() — nút "↺ Làm Mới" (data-op="confirmAndResetForm" data-arg1=
-// "resetTrainingPlanForm", xem core.js). Hành vi cần có GIỐNG HỆT cancelEditTrainingPlan() ở trên (thoát
-// Sửa dở dang nếu có + trắng toàn bộ form) — gọi lại thẳng hàm đó, cùng khuôn resetMeetingMinutesForm()/
-// module-bienbanhop.js. Không có ô tải tệp nào ở form này.
-function resetTrainingPlanForm() {
-  cancelEditTrainingPlan();
+function cancelEditTrainingPlan() {
+  resetTrainingPlanForm();
+  setPane('training', 'PLANS_LIST');
 }
 function openEditTrainingPlan(id) {
   const plan = DB.trainingPlans.find(p => p.id === id);
@@ -1381,6 +1399,7 @@ function openEditTrainingPlan(id) {
   document.getElementById('tpCancelEditBtn').classList.remove('hidden');
   document.getElementById('tpSubmitBtn').innerText = 'Lưu Thay Đổi';
   document.getElementById('trainingPlanFormTitle').innerText = `✏️ Sửa Kế Hoạch — Tháng ${plan.month}`;
+  setPane('training', 'PLANS_FORM');
   document.getElementById('trainingPlanForm').scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
 function deleteTrainingPlanAction(id) {
@@ -2153,6 +2172,7 @@ async function confirmTrainingPlanImport() {
   document.getElementById('tpImportStatus').innerText = '';
   trainingPlanImportPreviewItems = [];
   renderTrainingLms();
+  setPane('training', 'PLANS_LIST');
 }
 
 function openTrainingClassQrModal(classId) {
@@ -2810,6 +2830,7 @@ async function submitTrainingTest(e) {
   alert(isEdit ? '✅ Đã cập nhật bài test thành công!' : '✅ Đã tạo bài test thành công!');
   resetTrainingTestForm();
   renderTrainingTests();
+  setPane('training', 'TESTS_LIST');
   populateTrainingClassMultiSelects();
 }
 
@@ -2833,9 +2854,11 @@ function editTrainingTest(id) {
   }));
   renderTestBuilderQuestions();
   updateTrainingTestFormSubmitUI();
+  setPane('training', 'TESTS_FORM');
 }
 function cancelEditTrainingTest() {
   resetTrainingTestForm();
+  setPane('training', 'TESTS_LIST');
 }
 function updateTrainingTestFormSubmitUI() {
   const isEdit = editingTrainingTestId != null;
@@ -3096,6 +3119,13 @@ function deleteTrainingTest(id) {
 // DB.trainingTestSubmissions đã được server lọc sẵn theo filterTrainingTestSubmissionsForUser() (chỉ
 // trả về bài của lớp mình quản lý/chính mình/trainingManage-admin) nên KHÔNG lộ bài của lớp người khác dù
 // client có lỡ tính sai canManageTrainingClassLocal() ở đây.
+function pendingTrainingEssaySubmissions() {
+  return (DB.trainingTestSubmissions || []).filter(s => {
+    if (s.gradingStatus !== 'PENDING_ESSAY_GRADING') return false;
+    const cls = DB.trainingClasses.find(c => c.id === s.classId);
+    return canManageTrainingClassLocal(currentUser, cls);
+  }).sort((a, b) => a.id - b.id);
+}
 function renderTrainingEssayGradingQueue() {
   const section = document.getElementById('trainingEssayGradingSection');
   const container = document.getElementById('trainingEssayGradingContainer');
@@ -3103,11 +3133,8 @@ function renderTrainingEssayGradingQueue() {
   const canSeeSection = canManageTrainingLocal(currentUser) || !!currentUser.perms?.trainingInstruct;
   section.classList.toggle('hidden', !canSeeSection);
   if (!canSeeSection) { moduleRefreshLastUpdatedLabel('trainingEssayLastUpdated', 'internalHub'); return; }
-  const pending = (DB.trainingTestSubmissions || []).filter(s => {
-    if (s.gradingStatus !== 'PENDING_ESSAY_GRADING') return false;
-    const cls = DB.trainingClasses.find(c => c.id === s.classId);
-    return canManageTrainingClassLocal(currentUser, cls);
-  }).sort((a, b) => a.id - b.id);
+  renderPaneBar('training');
+  const pending = pendingTrainingEssaySubmissions();
   if (!pending.length) {
     container.innerHTML = `<p class="text-gray-400 italic text-xs">Không có bài nào đang chờ chấm nghị luận.</p>`;
     moduleRefreshLastUpdatedLabel('trainingEssayLastUpdated', 'internalHub');
@@ -3881,6 +3908,7 @@ async function submitTrainingDocument(e) {
   alert(isEdit ? '✅ Đã cập nhật tài liệu thành công!' : '✅ Đã thêm tài liệu vào kho thành công!');
   resetTrainingDocForm();
   renderTrainingLms();
+  setPane('training', 'DOCS_LIST');
 }
 // resetTrainingDocForm() — nút "↺ Làm Mới" + luồng thêm/sửa tài liệu thành công ở trên. Cũng huỷ dở dang
 // chế độ SỬA nếu đang mở (10/2026) + mở khoá lại #tdDocType (bị khoá khi Sửa) + ẩn lại ghi chú "không
@@ -4317,6 +4345,7 @@ function editTrainingDocument(id) {
     document.getElementById('tdVideoDuration').value = d.durationSeconds || '';
   }
   updateTrainingDocFormSubmitUI();
+  setPane('training', 'DOCS_FORM');
 }
 // confirmReplaceTrainingDocumentFile() — nút "🔄 Thay Thế Tệp" ở #tdFileLockedNote, CHỈ hiện khi đang
 // Sửa 1 tài liệu DOCUMENT/IMAGE (VIDEO tự do sửa link ở trên, không qua đường này). Cảnh báo RÕ hậu quả
@@ -4334,6 +4363,7 @@ function confirmReplaceTrainingDocumentFile() {
 }
 function cancelEditTrainingDocument() {
   resetTrainingDocForm();
+  setPane('training', 'DOCS_LIST');
 }
 function updateTrainingDocFormSubmitUI() {
   const isEdit = editingTrainingDocumentId != null;
@@ -4400,6 +4430,7 @@ async function submitCareerPath(e) {
     }
   } catch (err) { return alert(`⛔ ${err.message}`); }
   renderCareerPaths();
+  setPane('training', 'PATHS_LIST');
 }
 
 function openEditCareerPath(id) {
@@ -4415,6 +4446,7 @@ function openEditCareerPath(id) {
   if (!container.children.length) addCpStageRow();
   document.getElementById('cpSubmitBtn').innerText = 'Lưu Thay Đổi';
   document.getElementById('cpCancelEditBtn').classList.remove('hidden');
+  setPane('training', 'PATHS_FORM');
   document.getElementById('careerPathForm').scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
 function cancelEditCareerPath() {
@@ -4422,6 +4454,7 @@ function cancelEditCareerPath() {
   resetCareerPathForm();
   document.getElementById('cpSubmitBtn').innerText = 'Tạo Lộ Trình';
   document.getElementById('cpCancelEditBtn').classList.add('hidden');
+  setPane('training', 'PATHS_LIST');
 }
 
 // Trạng thái TỪNG cấp bậc của 1 người (username) trên 1 lộ trình — tính SỐNG từ
@@ -4754,6 +4787,7 @@ function openEditOnboardingPath(id) {
   document.getElementById('opLinkedClassId').value = path.linkedClassId != null ? String(path.linkedClassId) : '';
   document.getElementById('opSubmitBtn').innerText = 'Lưu Thay Đổi';
   document.getElementById('opCancelEditBtn').classList.remove('hidden');
+  setPane('training', 'OB_PATHS');
   document.getElementById('onboardingPathForm').scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
 function cancelEditOnboardingPath() {
@@ -5057,17 +5091,21 @@ function canEvaluateOnboardingStage3Local(user, traineeUser) {
   return !!(user?.perms?.onboardingEvaluate && traineeUser && traineeUser.dept === user.dept);
 }
 
-function renderOnboardingStage3Queue() {
-  const canSeeSection = !!(currentUser.perms?.admin || currentUser.perms?.onboardingEvaluate);
-  const section = document.getElementById('onboardingStage3Section');
-  section.classList.toggle('hidden', !canSeeSection);
-  if (!canSeeSection) { moduleRefreshLastUpdatedLabel('onboardingStage3LastUpdated', 'internalHub'); return; }
-  const queue = DB.onboardingProgress.filter(p => {
+function pendingOnboardingStage3() {
+  return (DB.onboardingProgress || []).filter(p => {
     if (p.stage3Evaluation != null) return false;
     if (p.stage1Result !== 'CONFIRMED' || p.stage2Result !== 'CONFIRMED') return false;
     const traineeUser = DB.users.find(u => u.username === p.employeeUsername);
     return canEvaluateOnboardingStage3Local(currentUser, traineeUser);
   });
+}
+function renderOnboardingStage3Queue() {
+  const canSeeSection = !!(currentUser.perms?.admin || currentUser.perms?.onboardingEvaluate);
+  const section = document.getElementById('onboardingStage3Section');
+  section.classList.toggle('hidden', !canSeeSection);
+  if (!canSeeSection) { moduleRefreshLastUpdatedLabel('onboardingStage3LastUpdated', 'internalHub'); return; }
+  renderPaneBar('training');
+  const queue = pendingOnboardingStage3();
   // Danh sách "đánh giá LẠI" (9/2026) — hồ sơ đã bị chấm Không Đạt trước đây: trước khi có
   // reevaluateOnboardingStage3() (lib/recordActions.js) đây là ngõ cụt vĩnh viễn (không cấp được chứng
   // chỉ, cũng không đánh giá lại được). Chỉ hiện khi CHƯA cấp chứng chỉ, cùng phạm vi quyền với hàng chờ

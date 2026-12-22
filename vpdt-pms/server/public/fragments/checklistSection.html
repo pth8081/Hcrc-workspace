@@ -74,20 +74,21 @@
           <button type="button" data-op="exportChecklistReportExcel" class="bg-emerald-600 text-white px-4 py-1.5 rounded text-xs font-bold hover:bg-emerald-700">📥 Xuất Excel (bảng phẳng)</button>
         </div>
         <div id="checklistReportStatsWrap" class="grid grid-cols-2 md:grid-cols-4 gap-3"></div>
+        <div id="checklistReportPaneBar" class="hidden flex flex-wrap gap-x-4 gap-y-1 border-b"></div>
 
         <!-- Dashboard "Đã làm/Chưa làm" + Top xếp hạng (10/2026, yêu cầu người dùng) — đối chiếu TOÀN BỘ
              siêu thị đang hoạt động (DB.stores) với storeCode đã nộp bài trong đúng bộ lọc đang chọn ở
              trên (KHÔNG lọc theo siêu thị vì "Xuất Theo Mẫu Gốc" bên dưới mới có bộ lọc siêu thị riêng —
              coverage này luôn tính trên TOÀN BỘ để biết đúng ai đã/chưa làm). -->
-        <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <div data-pane="OVERVIEW" class="grid grid-cols-2 md:grid-cols-4 gap-3">
           <div class="bg-emerald-50 p-3 rounded text-center"><div id="checklistReportCoverageDoneCount" class="text-2xl font-bold text-emerald-700">0</div><div class="text-[11px] text-gray-500">Đã làm checklist</div></div>
           <div class="bg-amber-50 p-3 rounded text-center"><div id="checklistReportCoverageNotDoneCount" class="text-2xl font-bold text-amber-700">0</div><div class="text-[11px] text-gray-500">Chưa làm checklist</div></div>
         </div>
-        <div class="bg-white border rounded p-3">
+        <div data-pane="MISSING" class="bg-white border rounded p-3">
           <h4 class="font-bold text-amber-800 text-xs mb-1">⏳ Siêu Thị/Cửa Hàng CHƯA làm checklist (trong bộ lọc đang chọn)</h4>
           <div id="checklistReportCoverageNotDoneList" class="text-[11px] text-gray-600"></div>
         </div>
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <div data-pane="OVERVIEW" class="grid grid-cols-1 md:grid-cols-2 gap-3">
           <div class="bg-white border rounded p-3">
             <h4 class="font-bold text-gray-700 text-xs mb-2">📅 Số đơn vị đã làm — Theo Ngày</h4>
             <div id="checklistReportCoverageByDay" class="text-[11px] max-h-48 overflow-y-auto"></div>
@@ -104,11 +105,11 @@
              Chung" hiện tỉ lệ thấp bất thường so với bảng chi tiết): khi bộ lọc "Mẫu Checklist" phía trên
              đang CHỌN đúng 1 mẫu, khối này giờ CHỈ tính trên mẫu đó (khớp bảng chi tiết); để "Tất cả" mới
              gộp mọi mẫu như trước — xem getChecklistStoreSelfQaRowsForPeriod() cho chi tiết đầy đủ. -->
-        <div class="bg-white border rounded p-3">
+        <div data-pane="OVERVIEW" class="bg-white border rounded p-3">
           <h4 class="font-bold text-emerald-800 text-xs mb-2">📋 Đạt Chung Theo Siêu Thị (tính trên số mẫu đã hoàn thành trong kỳ)</h4>
           <div id="checklistReportStoreOverallWrap" class="overflow-x-auto"></div>
         </div>
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <div data-pane="TOP" class="grid grid-cols-1 md:grid-cols-2 gap-3">
           <div class="bg-white border rounded p-3">
             <h4 class="font-bold text-red-800 text-xs mb-2">⚠️ Top 5 Siêu Thị Nhiều Không Đạt Nhất</h4>
             <div id="checklistReportTopIssues" class="space-y-1.5"></div>
@@ -119,7 +120,7 @@
           </div>
         </div>
 
-        <div id="checklistReportTableWrap" class="space-y-2"></div>
+        <div data-pane="LIST" id="checklistReportTableWrap" class="space-y-2"></div>
 
         <!-- Xuất Theo Mẫu Gốc (v21.1) — sinh file .xlsx ĐÚNG layout mẫu gốc người dùng gửi (2 sheet Chi
              tiết/Thống kê cho loại Câu Hỏi & Đáp Án, cây Hạng Mục/Hạng Mục Con/Tiêu Chí cho loại Trừ Điểm
@@ -127,7 +128,7 @@
              Bắt buộc chọn ĐÚNG 1 mẫu cụ thể ở bộ lọc trên (không hỗ trợ "Tất cả" vì 2 loại mẫu trình bày
              khác hẳn nhau) — chọn 1/nhiều/để trống = TẤT CẢ siêu thị đang có bài nộp khớp bộ lọc, MỖI SIÊU
              THỊ ra 1 sheet riêng. -->
-        <div class="bg-rose-50 p-4 rounded border border-rose-200 space-y-2">
+        <div data-pane="EXPORT" class="bg-rose-50 p-4 rounded border border-rose-200 space-y-2">
           <h4 class="font-bold text-rose-900 text-sm">📥 Xuất Theo Mẫu Gốc (đúng layout mẫu Excel gốc)</h4>
           <p class="text-[11px] text-gray-600">Áp dụng cho ĐÚNG 1 mẫu đã chọn ở bộ lọc "Mẫu Checklist" phía trên (không hỗ trợ "Tất cả"). Chọn 1 hoặc nhiều siêu thị bên dưới — để trống = tất cả siêu thị đang có bài nộp khớp bộ lọc ngày. Mỗi siêu thị được xuất ra thành 1 (nhóm) sheet riêng.</p>
           <div>
@@ -160,6 +161,7 @@
         </div>
         <div id="checklistVsattpUnclassifiedWarn" class="hidden bg-amber-50 border border-amber-300 text-amber-800 text-[11px] rounded p-2"></div>
         <div id="checklistVsattpStatsWrap" class="grid grid-cols-2 md:grid-cols-4 gap-3"></div>
+        <div id="checklistVsattpPaneBar" class="hidden flex flex-wrap gap-x-4 gap-y-1 border-b"></div>
 
         <!-- Danh sách bài đã nộp (12/2026, theo yêu cầu người dùng: "người quản lý có thể xem được hết
              các checklist VSATTP của nhân viên" — quyền checklistAtvstpReportView ĐÃ CÓ SẴN, cho phép xem
@@ -167,22 +169,22 @@
              bảng phẳng bên panel "Checklist Thường" gần đó KHÔNG tới được vì nằm sau quyền
              checklistReportView riêng, người chỉ có checklistAtvstpReportView không thấy panel đó) — xem
              renderChecklistVsattpDashboard()/module-checklist.js. -->
-        <div class="bg-white border rounded p-3">
+        <div data-pane="LIST" class="bg-white border rounded p-3">
           <h4 class="font-bold text-gray-700 text-xs mb-2">📋 Danh Sách Bài Đã Nộp (theo bộ lọc đang chọn)</h4>
           <div id="checklistVsattpTableWrap" class="overflow-x-auto"></div>
         </div>
 
         <!-- Dashboard "Đã làm/Chưa làm" (10/2026, yêu cầu người dùng) — coverage tính trên TOÀN BỘ
              DB.stores, không lọc theo bộ lọc siêu thị/cửa hàng ở trên. -->
-        <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <div data-pane="OVERVIEW" class="grid grid-cols-2 md:grid-cols-4 gap-3">
           <div class="bg-emerald-50 p-3 rounded text-center"><div id="checklistVsattpCoverageDoneCount" class="text-2xl font-bold text-emerald-700">0</div><div class="text-[11px] text-gray-500">Đã làm VSATTP</div></div>
           <div class="bg-amber-50 p-3 rounded text-center"><div id="checklistVsattpCoverageNotDoneCount" class="text-2xl font-bold text-amber-700">0</div><div class="text-[11px] text-gray-500">Chưa làm VSATTP</div></div>
         </div>
-        <div class="bg-white border rounded p-3">
+        <div data-pane="MISSING" class="bg-white border rounded p-3">
           <h4 class="font-bold text-amber-800 text-xs mb-1">⏳ Siêu Thị/Cửa Hàng CHƯA làm VSATTP (trong bộ lọc đang chọn)</h4>
           <div id="checklistVsattpCoverageNotDoneList" class="text-[11px] text-gray-600"></div>
         </div>
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <div data-pane="OVERVIEW" class="grid grid-cols-1 md:grid-cols-2 gap-3">
           <div class="bg-white border rounded p-3">
             <h4 class="font-bold text-gray-700 text-xs mb-2">📅 Số đơn vị đã làm — Theo Ngày</h4>
             <div id="checklistVsattpCoverageByDay" class="text-[11px] max-h-48 overflow-y-auto"></div>
@@ -193,7 +195,7 @@
           </div>
         </div>
 
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <div data-pane="TOP" class="grid grid-cols-1 md:grid-cols-2 gap-3">
           <div class="bg-white border rounded p-3">
             <h4 class="font-bold text-emerald-800 text-xs mb-2">🏆 Top 5 Siêu Thị điểm TB cao nhất</h4>
             <div id="checklistVsattpTopStHigh" class="space-y-1.5"></div>
@@ -212,7 +214,7 @@
           </div>
         </div>
         <!-- Top theo SỐ LẦN VI PHẠM (10/2026) — SONG SONG Top điểm TB ở trên, KHÔNG thay thế. -->
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <div data-pane="TOP" class="grid grid-cols-1 md:grid-cols-2 gap-3">
           <div class="bg-white border rounded p-3">
             <h4 class="font-bold text-red-800 text-xs mb-2">🔁 Top 5 Siêu Thị Nhiều Vi Phạm Nhất (theo tần suất)</h4>
             <div id="checklistVsattpTopStViolation" class="space-y-1.5"></div>
@@ -222,12 +224,12 @@
             <div id="checklistVsattpTopChViolation" class="space-y-1.5"></div>
           </div>
         </div>
-        <div class="bg-white border rounded p-3">
+        <div data-pane="VIOLATION" class="bg-white border rounded p-3">
           <h4 class="font-bold text-red-800 text-xs mb-1">🚨 Tỷ lệ Siêu Thị vi phạm theo từng tiêu chí</h4>
           <p class="text-[11px] text-gray-400 mb-2">% số Siêu Thị (trên tổng số ST đã kiểm tra trong kỳ) có ít nhất 1 lần mắc lỗi này</p>
           <div id="checklistVsattpViolSt" class="space-y-1"></div>
         </div>
-        <div class="bg-white border rounded p-3">
+        <div data-pane="VIOLATION" class="bg-white border rounded p-3">
           <h4 class="font-bold text-red-800 text-xs mb-1">🚨 Tỷ lệ Cửa Hàng vi phạm theo từng tiêu chí</h4>
           <p class="text-[11px] text-gray-400 mb-2">% số Cửa Hàng (trên tổng số CH đã kiểm tra trong kỳ) có ít nhất 1 lần mắc lỗi này</p>
           <div id="checklistVsattpViolCh" class="space-y-1"></div>

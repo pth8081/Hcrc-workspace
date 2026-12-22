@@ -116,6 +116,11 @@ function renderHrAttendanceModule() {
   setHrAttendanceView(activeHrAttendanceView);
 }
 
+// Tab con của "Quản Lý & Cấu Hình" — cơ chế dùng chung, xem PANE_GROUPS ở core.js.
+PANE_GROUPS.hrAttendance = {
+  barId: 'hacManagePaneBar', rootId: 'hacViewManage', tab: () => activeHrAttendanceView,
+  panes: { MANAGE: [['ATTENDANCE', '🕐 Chấm Công'], ['LEAVE', '🌴 Phép Năm'], ['HOURS', '⚙️ Giờ Hành Chính & Ngày Lễ'], ['SHIFT', '🕒 Mẫu Ca'], ['DEVICE', '🔑 Máy Chấm Công']] }
+};
 const HAC_VIEW_IDS = { SELF: 'Self', APPROVE: 'Approve', ROSTER: 'Roster', MANAGE: 'Manage' };
 function setHrAttendanceView(view) {
   // LỖ HỔNG THẬT ĐÃ VÁ (10/2026, phát hiện qua rà soát phân quyền/module-visibility): hàm này TRƯỚC ĐÂY
@@ -152,6 +157,7 @@ function setHrAttendanceView(view) {
   else if (view === 'APPROVE') renderHacApproveView();
   else if (view === 'ROSTER') renderHacRosterView();
   else if (view === 'MANAGE') renderHacManageView();
+  renderPaneBar('hrAttendance');
 }
 
 // ===================== "Của Tôi" =====================

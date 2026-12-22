@@ -18,6 +18,7 @@ const PORT = 8993;
 
 async function main() {
   const { server, browser, page, pageErrors } = await setup(PORT);
+  require('./testHarness').withAutoPane(page);
   const { run, summarize } = makeRunner();
 
   try {

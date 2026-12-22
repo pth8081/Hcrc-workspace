@@ -1876,7 +1876,13 @@ function setCarReportGranularity(g) { carReportGranularity = g; renderCarReportT
 
 function onCarReportFilterChange() { renderCarReportTab(); }
 
+// Tab con của "📊 Báo Cáo" — cơ chế dùng chung, xem PANE_GROUPS ở core.js.
+PANE_GROUPS.carReport = {
+  barId: 'carReportPaneBar', rootId: 'carSubReport', tab: () => activeCarSubTab,
+  panes: { REPORT: [['USAGE', '🏢 Phòng Ban & Lái Xe'], ['TREND', '📈 Xu Hướng'], ['GROUP', '🔗 Xe Ghép Chuyến'], ['REVIEW', '⭐ Đánh Giá & Xác Nhận']] }
+};
 function renderCarReportTab() {
+  renderPaneBar('carReport');
   const summaryEl = document.getElementById('carReportSummaryCards');
   if (!summaryEl) return;
   const fromDate = document.getElementById('carReportFromDate')?.value || '';

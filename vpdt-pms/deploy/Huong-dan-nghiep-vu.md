@@ -15309,3 +15309,62 @@ Mã nhân viên lấy từ Hồ Sơ Nhân Sự, chưa có hồ sơ thì dùng t�
   nguyên. Các lần thu hồi cũ không ghi thuộc phiếu nào nên trừ vào phiếu cấp sớm nhất. Tồn kho không đổi.
 
 **Triển khai**: chỉ copy code + `pm2 restart`. Cần khai đủ Mã Điểm cho mọi siêu thị.
+
+
+## Tab con trong Đồng Phục và Đào Tạo (12/2026, v32.66)
+
+Các tab xếp nhiều khối dọc có thêm **hàng tab con** ngay dưới tab lớn, mỗi lần chỉ hiện một khối. Chỉ
+sắp xếp lại chỗ hiển thị: không thêm quyền bật/tắt, không đổi nút, số liệu hay quy trình.
+
+| Tab | Tab con |
+|---|---|
+| Đồng Phục → Đăng Ký & Phân Bổ | Tổng Quan, Kho Trung Tâm, Kỳ Đăng Ký, Đăng Ký, Đối Soát & Phân Bổ, Xác Nhận Nhận Hàng, Danh Mục |
+| Đồng Phục → Xác Nhận / Cấp Phát | Lịch Sử Cấp Phát, Đang Giữ, Hỏng / Thu Hồi, Điều Chuyển (ba nút Cấp / Thu Hồi / Báo Hỏng luôn ở trên) |
+| Đào Tạo → Kế Hoạch Đào Tạo | Danh Sách, Lập Kế Hoạch / Nhập Excel, Theo Dõi Thực Hiện, Báo Cáo Năm |
+| Đào Tạo → Ngân Hàng Câu Hỏi | Danh Sách, Tạo / Sửa Bài Test, Chấm Nghị Luận |
+| Đào Tạo → Đào Tạo Tân Binh | Lộ Trình Của Tôi, Lộ Trình Mẫu, Phân Công, Đánh Giá Giai Đoạn 3 |
+| Đào Tạo → Chương Trình, Kho Tài Liệu, Lộ Trình Thăng Tiến | Danh Sách, Tạo / Sửa |
+
+- Tab con chỉ hiện khi người dùng có quyền xem khối đó. Chỉ có một khối thì không hiện hàng tab con.
+- **Số đỏ** cạnh tên tab con là số việc đang chờ chính người đó xử lý.
+- Mở lại thì vào đúng tab con xem lần cuối trên trình duyệt đó, trừ các tab nhập liệu.
+- Ở Đào Tạo, bấm Sửa trong danh sách thì tự sang form; lưu xong tự về danh sách.
+- Sửa lỗi: rời HCRC Đồng Hành hoặc Tuyển Dụng sang Đào Tạo thì khối cũ không còn hiện sót cuối trang.
+
+**Triển khai**: chỉ copy code + `pm2 restart`.
+
+
+## Tab con ở Giá Bán Buôn, Công & Phép, Báo Cáo Xe, Báo Cáo Checklist (12/2026, v32.67)
+
+Mở rộng hàng tab con của v32.66. Chỉ sắp xếp lại chỗ hiển thị: không thêm quyền, không đổi số liệu hay quy trình.
+
+| Màn hình | Tab con |
+|---|---|
+| Hỗ Trợ IT → Cài Đặt Giá Bán Buôn | Thêm Giá Mới, Giá Đã Lên Lịch, Quản Lý Giá, Lịch Sử, Báo Cáo |
+| Công & Phép → Quản Lý & Cấu Hình | Chấm Công, Phép Năm, Giờ Hành Chính & Ngày Lễ, Mẫu Ca, Máy Chấm Công |
+| Đăng Ký Xe → Báo Cáo | Phòng Ban & Lái Xe, Xu Hướng, Xe Ghép Chuyến, Đánh Giá & Xác Nhận |
+| Checklist → Báo Cáo → Checklist Siêu Thị/Cửa Hàng | Tổng Quan, Chưa Làm, Xếp Hạng, Bài Đã Nộp, Xuất Theo Mẫu Gốc |
+| Checklist → Báo Cáo → Đánh Giá VSATTP | Tổng Quan, Chưa Làm, Xếp Hạng, Tỷ Lệ Vi Phạm, Bài Đã Nộp |
+
+- Bộ lọc, thẻ số tổng và nút xuất Excel của báo cáo luôn nằm ngoài tab con, áp dụng cho mọi tab con.
+- Ở Giá Bán Buôn, các nút quản trị (Kết Nối Siêu Thị, Giám Sát Kết Nối, Hàng Đợi...) vẫn ở trên cùng như cũ.
+
+**Triển khai**: chỉ copy code + `pm2 restart`.
+
+
+## Kiểm Tra Giá hỏi trực tiếp, đồng bộ bảng giá chạy tiếp được (12/2026, v32.68)
+
+- **Kiểm Tra Giá**: có mạng thì luôn hỏi giá trực tiếp BRGMART. Mất mạng, máy chủ lỗi hoặc quá 8 giây thì dùng
+  giá lưu trên máy, có nhãn "📦 Giá lưu trên máy, lấy ngày …". BRGMART báo không có giá thì hiện đúng như vậy.
+- Siêu thị gộp nhiều Mã Điểm (VD "217,305") được tra lần lượt từng Mã Điểm tới khi có giá.
+- **Đồng bộ bảng giá** (1 lần/ngày/siêu thị, khi có người mở Kiểm Soát Hàng Hóa):
+  - Lưu dần mỗi 2 phút. Máy chủ khởi động lại thì tự chạy tiếp từ chỗ dừng sau khoảng 10–15 phút, lần
+    lượt từng siêu thị (có người mở tab của siêu thị nào thì siêu thị đó chạy luôn).
+  - Mỗi Mã Điểm chỉ một lượt chạy, dù lượt đó kéo dài hơn 1 giờ.
+  - Mã nào lấy lỗi thì giữ giá cũ. Lỗi 20 mã liên tiếp hoặc không lấy được giá nào thì dừng, các mã chưa lấy được
+    giữ giá cũ, ghi Nhật Ký Lỗi (`jobs/priceSync`) và 1 giờ sau thử lại (24 giờ nếu BRGMART báo không có giá cho mọi mã).
+  - Giá lưu ghi riêng ngày lấy của từng mã và chỉ dùng cho đúng siêu thị đã lấy.
+- Cột `CapNhatLuc` ở `dbo.StorePriceSnapshots` là mốc cập nhật giá **do BRGMART trả về**, `FetchedAt` (giờ UTC) là
+  lúc hệ thống mình bắt đầu lấy.
+
+**Triển khai**: chỉ copy code + `pm2 restart`.

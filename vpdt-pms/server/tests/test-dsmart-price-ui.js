@@ -48,7 +48,7 @@ async function main() {
   const server = await startStaticServer(PORT);
   const { chromium } = require('/opt/node22/lib/node_modules/playwright');
   const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', headless: true });
-  const page = await browser.newPage();
+  const page = require('./testHarness').withAutoPane(await browser.newPage());
   const pageErrors = [];
   page.on('pageerror', (err) => pageErrors.push(String(err && err.message || err)));
 
@@ -585,6 +585,7 @@ async function main() {
 
   // ===== "📅 Giá Đã Lên Lịch" (12/2026) — dòng id=4 (status SCHEDULED) CHỈ hiện ở mục 2b, KHÔNG hiện ở
   // mục "2. Quản Lý Giá Đã Hết Hạn" =====
+  await page.click('[data-op="closeDsmartPriceConfigModal"] >> nth=0');
   const mgTextAfter = await page.textContent('#dsmartPriceEntriesBody');
   check('Mục "2. Quản Lý Giá Đã Hết Hạn" KHÔNG hiện dòng SCHEDULED (id=4)', !mgTextAfter.includes('240000000099'), mgTextAfter);
   const scheduledText = await page.textContent('#dsmartPriceScheduledBody');
@@ -742,7 +743,6 @@ async function main() {
   // hiện đầy đủ cùng lúc theo phản hồi người dùng — modal đóng trước khi thao tác tiếp ở các mục khác,
   // đúng hành vi thật: admin bấm "Huỷ"/"×" trước khi rời khỏi màn Cấu Hình, không để modal che khuất
   // phần còn lại của trang).
-  await page.click('[data-op="closeDsmartPriceConfigModal"] >> nth=0');
   await page.waitForTimeout(100);
 
   // ===== 🏬 Kết Nối Siêu Thị (12/2026, FAN-OUT, CHỈ admin) =====

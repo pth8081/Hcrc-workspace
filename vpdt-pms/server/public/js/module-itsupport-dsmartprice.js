@@ -27,7 +27,13 @@ let _dsmartRetryQueueLoaded = false; // cùng khuôn _dsmartConnStatusLoaded —
 // Giá Mới" (#dsmartPriceApplyStoreMultiSelect) và "↩️ Dùng Lại" (#dsmartPriceReuseStoreMultiSelect).
 let _dsmartPriceStoreOptions = [];
 
+// Tab con của màn này — cơ chế dùng chung, xem PANE_GROUPS ở core.js.
+PANE_GROUPS.dsmartPrice = {
+  barId: 'dsmartPricePaneBar', rootId: 'itSubDsmartPrice', tab: () => activeItSupportSubTab,
+  panes: { DSMARTPRICE: [['ADD', '➕ Thêm Giá Mới'], ['SCHEDULED', '📅 Giá Đã Lên Lịch'], ['MANAGED', '🏷️ Quản Lý Giá'], ['HISTORY', '🕘 Lịch Sử'], ['REPORT', '📊 Báo Cáo']] }
+};
 async function initDsmartPriceTab() {
+  renderPaneBar('dsmartPrice');
   const isAdmin = !!currentUser?.perms?.admin;
   // canViewDsmartRetryQueue (MỚI, 12/2026, theo yêu cầu người dùng: "thêm phân quyền xem hàng đợi để IT
   // có thể biết được") — TÁCH RIÊNG khỏi isAdmin, CHỈ cho nút "📡 Hàng Đợi Tự Động Thử Lại" (không kèm
@@ -1112,6 +1118,9 @@ function startDsmartPriceReuse(id) {
     emptyText: reuseItems.length ? 'Chưa chọn siêu thị nào — CHỈ ghi ở DSmart16 Trung Tâm.' : 'Chưa cấu hình/bật siêu thị nào.',
     allToggle: true
   });
+  // Nút "Dùng Lại" có cả ở tab con Lịch Sử, còn form nằm ở tab con Quản Lý Giá.
+  setPane('dsmartPrice', 'MANAGED');
+  form.scrollIntoView({ block: 'nearest' });
 }
 function cancelDsmartPriceReuse() { _dsmartPriceReusingEntry = null; document.getElementById('dsmartPriceReuseForm').classList.add('hidden'); }
 

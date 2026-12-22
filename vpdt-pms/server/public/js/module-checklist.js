@@ -817,6 +817,15 @@ function viewChecklistAttachmentPhoto(fileUrl, fileType, fileName) {
 // (Dashboard mới) — DÙNG CHUNG đúng 1 quyền checklistReportView (yêu cầu người dùng: "để 1 quyền view là
 // xem được hết không cần tách"), không có cờ quyền riêng nào khác cho 2 khối này.
 let checklistReportActiveSubTab = 'GENERAL';
+// Tab con của 2 báo cáo — cơ chế dùng chung, xem PANE_GROUPS ở core.js.
+PANE_GROUPS.checklistReport = {
+  barId: 'checklistReportPaneBar', rootId: 'checklistReportGeneralPanel', tab: () => checklistReportActiveSubTab,
+  panes: { GENERAL: [['OVERVIEW', '📈 Tổng Quan'], ['MISSING', '⏳ Chưa Làm'], ['TOP', '🏆 Xếp Hạng'], ['LIST', '📋 Bài Đã Nộp'], ['EXPORT', '📥 Xuất Theo Mẫu Gốc']] }
+};
+PANE_GROUPS.checklistVsattp = {
+  barId: 'checklistVsattpPaneBar', rootId: 'checklistReportVsattpPanel', tab: () => checklistReportActiveSubTab,
+  panes: { VSATTP: [['OVERVIEW', '📈 Tổng Quan'], ['MISSING', '⏳ Chưa Làm'], ['TOP', '🏆 Xếp Hạng'], ['VIOLATION', '🚨 Tỷ Lệ Vi Phạm'], ['LIST', '📋 Bài Đã Nộp']] }
+};
 function setChecklistReportSubTab(tab) {
   // Mục 0 (10/2026): checkbox độc lập checklistReportGeneral/checklistReportVsattp (module-access, bật/
   // tắt cả tổ chức) — AND thêm đúng quyền THẬT của người này (11/2026 LÀM GỌN: checklistReportView/
@@ -844,6 +853,8 @@ function setChecklistReportSubTab(tab) {
   document.getElementById('btnChecklistReportSubGeneral').className = (tab === 'GENERAL' ? activeCls : inactiveCls) + (canGeneral ? '' : ' hidden');
   document.getElementById('btnChecklistReportSubVsattp').className = (tab === 'VSATTP' ? activeCls : inactiveCls) + (canVsattp ? '' : ' hidden');
   if (tab === 'VSATTP') renderChecklistVsattpDashboard();
+  renderPaneBar('checklistReport');
+  renderPaneBar('checklistVsattp');
 }
 function renderChecklistReportTab() {
   const sel = document.getElementById('checklistReportTemplateFilter');

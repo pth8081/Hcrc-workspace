@@ -21,6 +21,8 @@ function requestRaw(fullUrl, headers, timeoutMs = 20000) {
     const req = client.get(fullUrl, { headers, timeout: timeoutMs }, (res) => {
       let body = '';
       res.on('data', (chunk) => (body += chunk));
+      res.on('error', reject);
+      res.on('close', () => { if (!res.complete) reject(new Error('Đối tác ngắt kết nối giữa chừng')); });
       res.on('end', () => resolve({ statusCode: res.statusCode, headers: res.headers, body }));
     });
     req.on('timeout', () => { req.destroy(); reject(new Error(`Tồn Kho API timeout sau ${timeoutMs}ms`)); });

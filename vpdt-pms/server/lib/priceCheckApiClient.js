@@ -29,6 +29,8 @@ function requestRaw(fullUrl, headers, timeoutMs = 15000) {
     const req = client.get(fullUrl, { headers, timeout: timeoutMs }, (res) => {
       let body = '';
       res.on('data', (chunk) => (body += chunk));
+      res.on('error', reject);
+      res.on('close', () => { if (!res.complete) reject(new Error('Đối tác ngắt kết nối giữa chừng')); });
       res.on('end', () => resolve({ statusCode: res.statusCode, headers: res.headers, body }));
     });
     req.on('timeout', () => { req.destroy(); reject(new Error(`Giá Bán API timeout sau ${timeoutMs}ms`)); });
@@ -66,7 +68,7 @@ async function checkPrice({ baseUrl, apiKey, maHang, maVach, maDiem }) {
 
     if (res.statusCode === 429) {
       if (attempt >= maxAttempts) throw new Error(`Giá Bán API quá tần suất gọi (429) sau ${maxAttempts} lần thử`);
-      const retryAfterSec = Number(res.headers['retry-after']) || 5;
+      const retryAfterSec = Math.min(Number(res.headers['retry-after']) || 5, 60);
       await new Promise((r) => setTimeout(r, retryAfterSec * 1000));
       continue;
     }

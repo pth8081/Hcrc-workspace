@@ -6283,8 +6283,9 @@ function getShelfSystemInventoryOfflineFallback(cacheKey) {
 // Lưu lại bản bảng giá MỚI NHẤT nhận được từ GET /api/shelf-stock/price-catalog (cả lúc server trả bản
 // CŨ đã có sẵn lẫn lúc đồng bộ ngầm xong có bản MỚI hơn — route đó luôn trả nguyên snapshot hiện có,
 // không phân biệt "mới" hay "cũ" ở tầng HTTP) — CÙNG khuôn cacheShelfSystemInventoryOffline() ngay trên.
-async function cacheShelfPriceCatalogOffline(rows, capNhatLuc, fetchedAt, maDiem) {
-  const entry = { key: 'cache', rows: rows || [], capNhatLuc, fetchedAt, maDiem, cachedAt: new Date().toISOString() };
+// dept: bảng giá là của siêu thị nào — đổi siêu thị thì không được dùng lẫn.
+async function cacheShelfPriceCatalogOffline(rows, capNhatLuc, fetchedAt, maDiem, dept) {
+  const entry = { key: 'cache', dept, rows: rows || [], capNhatLuc, fetchedAt, maDiem, cachedAt: new Date().toISOString() };
   try {
     const db = await openShelfOfflineDb();
     await shelfOfflineTx(db, 'priceCatalog', 'readwrite', s => s.put(entry));
@@ -6294,7 +6295,8 @@ async function cacheShelfPriceCatalogOffline(rows, capNhatLuc, fetchedAt, maDiem
 // Tra 1 mã hàng/mã vạch trong bảng giá offline hiện có — trả object CÙNG HÌNH DẠNG checkPrice() trả về
 // (maHang/tenHang/maVach/giaThuong/giaKhuyenMai/coKhuyenMai/capNhatLuc) hoặc null nếu chưa có/chưa khớp.
 function findShelfPriceCatalogOffline(maHang, maVach) {
-  const rows = shelfOfflinePriceCatalogCache?.rows;
+  if (shelfOfflinePriceCatalogCache?.dept !== getEffectiveShelfDept()) return null;
+  const rows = shelfOfflinePriceCatalogCache.rows;
   if (!rows || !rows.length) return null;
   if (maHang) {
     const hit = rows.find(r => r.maHang && String(r.maHang) === String(maHang));
@@ -6310,13 +6312,13 @@ function findShelfPriceCatalogOffline(maHang, maVach) {
 // vào bảng giá offline hiện có — để lần sau tra LẠI ĐÚNG mã này cũng có trong cache, dần dần "lấp đầy"
 // những mã ngoài đợt đồng bộ ngầm theo lô (SKU mới thêm giữa 2 lần đồng bộ, hoặc Mã Điểm chưa từng đồng
 // bộ xong). KHÔNG chờ đợt đồng bộ ngầm tiếp theo mới có — cập nhật NGAY sau mỗi lượt tra online thành công.
-async function mergeShelfPriceCatalogOfflineOneResult(result) {
-  if (!result || !result.maHang) return;
-  const current = shelfOfflinePriceCatalogCache;
+async function mergeShelfPriceCatalogOfflineOneResult(result, dept) {
+  if (!result || !result.maHang || dept !== getEffectiveShelfDept()) return; // đã đổi siêu thị trong lúc chờ
+  const current = shelfOfflinePriceCatalogCache?.dept === dept ? shelfOfflinePriceCatalogCache : null;
   const rows = current?.rows ? current.rows.slice() : [];
   const idx = rows.findIndex(r => r.maHang && String(r.maHang) === String(result.maHang));
   if (idx >= 0) rows[idx] = result; else rows.push(result);
-  await cacheShelfPriceCatalogOffline(rows, current?.capNhatLuc || null, current?.fetchedAt || null, current?.maDiem || null);
+  await cacheShelfPriceCatalogOffline(rows, current?.capNhatLuc || null, current?.fetchedAt || null, current?.maDiem || null, dept);
 }
 // Gọi NGAY khi vào tab "📋 Kiểm Soát Hàng Hóa"/"💲 Kiểm Tra Giá" (setVanHanhShelfSubTab(), KHÔNG chờ
 // người dùng thao tác gì) — tự kéo bản bảng giá ĐANG CÓ trên server về máy (nhanh, server trả ngay dù
@@ -6324,11 +6326,12 @@ async function mergeShelfPriceCatalogOfflineOneResult(result) {
 // jobs/priceSync.js) — HOÀN TOÀN ÂM THẦM theo đúng yêu cầu người dùng, KHÔNG hộp thoại hỏi xác nhận gì
 // cả. Lỗi mạng (offline thật/chưa đăng nhập xong) chỉ bỏ qua — vẫn dùng được bản cache cũ đã có nếu có.
 async function syncShelfPriceCatalogSilently() {
+  const dept = getEffectiveShelfDept();
   try {
     const res = await shelfFetch('/api/shelf-stock/price-catalog');
     if (!res.ok) return; // lỗi nghiệp vụ (503 chưa cấu hình/403...) — im lặng, không chặn tra giá online bình thường
     const body = await res.json();
-    await cacheShelfPriceCatalogOffline(body.rows, body.capNhatLuc, body.fetchedAt, body.maDiem);
+    if (dept === getEffectiveShelfDept()) await cacheShelfPriceCatalogOffline(body.rows, body.capNhatLuc, body.fetchedAt, body.maDiem, dept);
   } catch (err) {
     // Lỗi mạng thật (offline) — bỏ qua, màn Kiểm Tra Giá vẫn hoạt động bằng cache cũ (nếu có) + fallback
     // online khi có mạng lại, không cần báo lỗi gì cho người dùng ở bước "đồng bộ ngầm" này.
@@ -7118,39 +7121,41 @@ function renderPriceCheckSuffixCandidates(code, candidates) {
 function selectPriceCheckSuffixCandidate(maHang) {
   return submitPriceCheckForLookup({ maHang });
 }
-// Bảng giá offline (12/2026) — ƯU TIÊN tra trong IndexedDB TRƯỚC (có rồi thì dùng ngay, không gọi mạng —
-// nhanh hơn hẳn + hoạt động được cả lúc mất mạng), CHƯA có mới gọi API đối tác như cũ (fallback), rồi
-// "lấp" luôn kết quả đó vào cache offline để lần tra lại ĐÚNG mã này cũng nhanh — đúng yêu cầu người
-// dùng "offline mà chưa có thì check online, có rồi thì lấy offline".
+// Có mạng thì luôn hỏi giá trực tiếp đối tác; giá lưu trên máy chỉ dùng khi không hỏi được (mất mạng, máy
+// chủ/đối tác lỗi hoặc quá 8 giây), kèm ngày lấy giá (12/2026, v32.68 — trước đây đọc giá lưu trên máy trước
+// nên nhân viên có thể thấy giá cũ dù đang có mạng).
+const PRICE_CHECK_OFFLINE_AFTER_MS = 8000;
 async function submitPriceCheckForLookup(lookup) {
   renderPriceCheckState('LOADING');
+  const dept = getEffectiveShelfDept();
   const offlineHit = findShelfPriceCatalogOffline(lookup.maHang, lookup.maVach);
-  if (offlineHit) {
-    renderPriceCheckResult(offlineHit, true);
-    renderPriceCheckState('RESULT');
-    return;
-  }
+  const showError = (text) => {
+    if (offlineHit) { renderPriceCheckResult(offlineHit, true); return renderPriceCheckState('RESULT'); }
+    document.getElementById('priceCheckErrorText').textContent = text;
+    renderPriceCheckState('ERROR');
+  };
+  const ctrl = new AbortController();
+  const timer = offlineHit && setTimeout(() => ctrl.abort(), PRICE_CHECK_OFFLINE_AFTER_MS);
+  let res, body;
   try {
-    const res = await shelfFetch('/api/shelf-stock/price-check', {
+    res = await shelfFetch('/api/shelf-stock/price-check', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(lookup)
+      body: JSON.stringify(lookup), signal: ctrl.signal
     });
     if (res.status === 401) return handleSessionExpired();
-    const body = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      const errEl = document.getElementById('priceCheckErrorText');
-      if (errEl) errEl.textContent = body.error || 'Không tra được giá, vui lòng thử lại';
-      renderPriceCheckState('ERROR');
-      return;
-    }
-    renderPriceCheckResult(body, false);
-    renderPriceCheckState('RESULT');
-    mergeShelfPriceCatalogOfflineOneResult(body);
+    body = await res.json().catch((err) => { if (res.ok) throw err; return {}; });
+    if (res.ok && !(body && 'maHang' in body)) throw new Error('phản hồi không có giá');
   } catch (err) {
-    const errEl = document.getElementById('priceCheckErrorText');
-    if (errEl) errEl.textContent = '⛔ Không thể kết nối tới máy chủ để tra giá';
-    renderPriceCheckState('ERROR');
+    return showError('⛔ Không thể kết nối tới máy chủ để tra giá');
+  } finally { clearTimeout(timer); }
+  if (res.status >= 500) return showError(body.error || 'Không tra được giá, vui lòng thử lại');
+  if (!res.ok) {
+    document.getElementById('priceCheckErrorText').textContent = body.error || 'Không tra được giá, vui lòng thử lại';
+    return renderPriceCheckState('ERROR');
   }
+  renderPriceCheckResult(body, false);
+  renderPriceCheckState('RESULT');
+  mergeShelfPriceCatalogOfflineOneResult({ ...body, layLuc: new Date().toISOString() }, dept);
 }
 function renderPriceCheckResult(data, fromOffline) {
   document.getElementById('pcResultTenHang').textContent = data.tenHang || '(Chưa có tên hàng)';
@@ -7172,10 +7177,9 @@ function renderPriceCheckResult(data, fromOffline) {
   }
   const capNhatEl = document.getElementById('pcResultCapNhat');
   const capNhatText = data.capNhatLuc ? `Cập nhật giá lúc: ${new Date(data.capNhatLuc).toLocaleString('vi-VN')}` : '';
-  // Nguồn offline/online (12/2026) — ghi rõ để nhân viên biết giá vừa hiện là đọc từ bảng giá đã đồng bộ
-  // ngầm trên máy (có thể cũ hơn 1 ngày so với thực tế) hay vừa tra TRỰC TIẾP từ đối tác (luôn mới nhất).
+  const layLuc = data.layLuc || shelfOfflinePriceCatalogCache?.fetchedAt;
   capNhatEl.textContent = fromOffline
-    ? `📦 Ngoại tuyến (đã đồng bộ trên máy)${capNhatText ? ' — ' + capNhatText : ''}`
+    ? `📦 Giá lưu trên máy${layLuc ? `, lấy ngày ${new Date(layLuc).toLocaleDateString('vi-VN')}` : ''} — chưa hỏi được giá mới nhất${capNhatText ? '. ' + capNhatText : ''}`
     : capNhatText;
 }
 

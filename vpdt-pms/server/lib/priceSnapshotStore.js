@@ -38,8 +38,8 @@ function toEntry(row) {
   };
 }
 
-async function getSnapshotForMaDiem(maDiem) {
-  const hit = cache.get(maDiem);
+async function getSnapshotForMaDiem(maDiem, skipCache = false) {
+  const hit = !skipCache && cache.get(maDiem);
   if (hit && hit.expiresAt > Date.now()) return hit.value;
   const pool = await getPool();
   const result = await pool.request()
@@ -53,11 +53,11 @@ async function getSnapshotForMaDiem(maDiem) {
 // 1 siêu thị có thể gộp NHIỀU Mã Điểm (admin gõ "217,305" ở Danh Mục Siêu Thị khi sáp nhập 2 siêu thị cũ
 // — CÙNG cơ chế đã có ở getSystemInventoryForMaDiem(), jobs/inventorySync.js) — gộp rows của mọi Mã Điểm
 // đã có dữ liệu, không chặn hẳn nếu thiếu 1 trong các mã.
-async function getSnapshotForMaDiemMerged(maDiemRaw) {
+async function getSnapshotForMaDiemMerged(maDiemRaw, { skipCache = false } = {}) {
   if (!maDiemRaw) return null;
   const codes = [...new Set(String(maDiemRaw).split(',').map(s => s.trim()).filter(Boolean))];
   if (!codes.length) return null;
-  const entries = (await Promise.all(codes.map(getSnapshotForMaDiem))).filter(Boolean);
+  const entries = (await Promise.all(codes.map(c => getSnapshotForMaDiem(c, skipCache)))).filter(Boolean);
   if (!entries.length) return null;
   if (entries.length === 1) return entries[0];
   const rows = entries.flatMap(e => e.rows || []);

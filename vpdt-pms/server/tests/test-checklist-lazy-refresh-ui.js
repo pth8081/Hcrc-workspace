@@ -25,7 +25,7 @@ const {
 const PORT = 8988;
 
 const STORE_USER = { username: 'st1', name: 'Giám Đốc Siêu Thị A', dept: 'Siêu thị A', posType: 'STORE', perms: { checklistExecute: true }, active: true };
-const ADMIN = { username: 'admin1', name: 'Quản Trị Viên', dept: 'Ban Giám Đốc', perms: { admin: true }, active: true };
+const ADMIN = { username: 'admin1', name: 'Quản Trị Viên', dept: 'Ban Giám Đốc', perms: { admin: true }, active: true, totpEnabled: true, email: 'admin1@x.vn' };
 
 const TEMPLATE = { id: 900, templateCode: 'CL_REFRESH_TEST', templateName: 'Checklist Hàng Ngày (Test Làm Mới)', templateType: 'STORE_SELF', templateKind: 'QA', status: 'ACTIVE', version: 1 };
 const SUBMISSION_OLD = {

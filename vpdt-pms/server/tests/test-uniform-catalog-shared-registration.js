@@ -43,14 +43,15 @@ async function openRegistrationTab(page) {
 async function main() {
   const server = await startStaticServer(PORT);
   const { browser, page } = await launchPage(PORT, state);
+  require('./testHarness').withAutoPane(page);
   const run = createRunner();
 
   try {
     await run.run('REGISTRATION: khối "Danh Mục Đồng Phục" hiện đầy đủ (list + nút Thêm Mặt Hàng) dù KHÔNG mở subtab PERIODS', async () => {
       await loginAs(page, HC);
       await openRegistrationTab(page);
-      assert(await page.locator('#uniformCatalogSharedWrap').isVisible(), 'Khối Danh Mục Đồng Phục phải hiện ở REGISTRATION');
-      assert(await page.locator('#btnUniformCatalogNew').isVisible(), 'Nút "+ Thêm Mặt Hàng" phải hiện cho uniformManage');
+      assert(await page.isVisible('#uniformCatalogSharedWrap'), 'Khối Danh Mục Đồng Phục phải hiện ở REGISTRATION');
+      assert(await page.isVisible('#btnUniformCatalogNew'), 'Nút "+ Thêm Mặt Hàng" phải hiện cho uniformManage');
       const listText = await page.locator('#uniformCatalogListWrap').innerText();
       assert(listText.includes('Áo Polo'), 'Danh sách phải hiện mặt hàng có sẵn (Áo Polo)');
     });

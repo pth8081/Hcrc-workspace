@@ -65,6 +65,9 @@ stubModule('lib/priceCheckApiClient.js', {
     checkPriceCallLog.push(maHang);
     const hit = mockPriceResults[maHang];
     if (!hit) throw new PriceCheckApiNotFoundError(`Không tìm thấy giá cho mã ${maHang}`);
+    if (hit.__error) throw new Error('Giá Bán API lỗi máy chủ (HTTP 500)');
+    if (hit.__wait) await hit.__wait;
+    if (hit.__crash) await new Promise(() => {}); // giả lập tiến trình chết giữa chừng
     if (hit.__authError) throw new PriceCheckApiAuthError('Giá Bán API từ chối truy cập (401)');
     return { maHang, tenHang: hit.tenHang || '', maVach: hit.maVach || null, giaThuong: hit.giaThuong ?? null, giaKhuyenMai: hit.giaKhuyenMai ?? null, coKhuyenMai: !!hit.coKhuyenMai, capNhatLuc: hit.capNhatLuc || null };
   },
@@ -73,7 +76,8 @@ stubModule('lib/priceCheckApiClient.js', {
 });
 
 process.env.PRICE_SYNC_PACE_MS = '0'; // không cần chờ thật giữa các lượt gọi trong test
-const { syncStorePriceCatalog, claimPriceSyncSlot, releasePriceSyncSlot } = require('../jobs/priceSync');
+const { syncStorePriceCatalog, resumePriceSyncs, claimPriceSyncSlot, updatePriceSyncSlot, timing } = require('../jobs/priceSync');
+const releasePriceSyncSlot = async (maDiem) => { delete appDataStore.priceSyncLocks[maDiem]; };
 
 (async () => {
   // 1) Chưa cấu hình đối tác -> skip, không gọi gì thêm.
@@ -121,7 +125,7 @@ const { syncStorePriceCatalog, claimPriceSyncSlot, releasePriceSyncSlot } = requ
   checkPriceCallLog = [];
   r = await syncStorePriceCatalog('217', { force: true });
   check('đồng bộ đủ cả 3 mã (không dừng giữa chừng khi không có lỗi auth)', checkPriceCallLog.length === 3, checkPriceCallLog);
-  check('lưu đúng 2/3 mã có giá (1 mã 404 bị bỏ qua, không chặn cả lượt)', r.results[0].ok === true && r.results[0].itemCount === 2 && r.results[0].errorCount === 1, r.results[0]);
+  check('lưu đúng 2/3 mã có giá (1 mã 404 bị bỏ qua, không chặn cả lượt)', r.results[0].ok === true && r.results[0].itemCount === 2 && r.results[0].noPriceCount === 1 && r.results[0].errorCount === 0, r.results[0]);
   check('snapshot lưu đúng 2 dòng', priceSnapshots['217'].rows.length === 2, priceSnapshots['217']);
 
   // 6) force:false, bản vừa đồng bộ xong CÒN MỚI (chưa quá 1 ngày) -> skip (not_due), KHÔNG gọi lại đối tác.
@@ -146,11 +150,11 @@ const { syncStorePriceCatalog, claimPriceSyncSlot, releasePriceSyncSlot } = requ
   await releasePriceSyncSlot('999'); // đảm bảo sạch trước khi test
   const claimed1 = await claimPriceSyncSlot('999');
   const claimed2 = await claimPriceSyncSlot('999');
-  check('giành chỗ lần 1 thành công', claimed1 === true);
-  check('giành chỗ lần 2 (đang có người giữ) THẤT BẠI', claimed2 === false);
+  check('giành chỗ lần 1 thành công', !!claimed1);
+  check('giành chỗ lần 2 (đang có người giữ) THẤT BẠI', claimed2 === null);
   await releasePriceSyncSlot('999');
   const claimed3 = await claimPriceSyncSlot('999');
-  check('giành chỗ lại được SAU KHI đã gỡ khoá', claimed3 === true);
+  check('giành chỗ lại được SAU KHI đã gỡ khoá', !!claimed3);
   await releasePriceSyncSlot('999');
 
   // 10) syncStorePriceCatalog() tự "giành chỗ" — 2 lệnh gọi "song song" cho CÙNG Mã Điểm chỉ 1 lệnh thật
@@ -164,6 +168,101 @@ const { syncStorePriceCatalog, claimPriceSyncSlot, releasePriceSyncSlot } = requ
   r = await syncStorePriceCatalog('217', { force: false });
   check('đã có tiến trình khác giữ chỗ -> skip already_in_progress, không gọi đối tác', r.results[0].skipped === true && r.results[0].reason === 'already_in_progress' && checkPriceCallLog.length === 0, r);
   await releasePriceSyncSlot('217');
+
+  // ===== v32.68: lưu dần, chạy tiếp, giữ giá cũ =====
+  const errLog = []; const realErr = console.error; console.error = (...a) => errLog.push(a.join(' '));
+  const lock = () => appDataStore.priceSyncLocks['500'];
+  const ago = (ms) => new Date(Date.now() - ms).toISOString();
+  const H = 3600000, codes = ['A1', 'A2', 'A3', 'A4'];
+  const price = (n) => Object.fromEntries(codes.map(c => [c, { giaThuong: n }]));
+  const saved = () => priceSnapshots['500'].rows.map(x => `${x.maHang}:${x.giaThuong}`).join(' ');
+  appDataStore.priceSyncLocks = {};
+  mockInventoryByMaDiem['500'] = ['A3', 'A1', 'A4', 'A2'].map(maHang => ({ maHang, soLuongTon: 1 }));
+  const oldAt = ago(48 * H);
+  priceSnapshots['500'] = { rows: codes.map(maHang => ({ maHang, giaThuong: 1 })), fetchedAt: oldAt };
+
+  // 11) Chết giữa chừng ở mã thứ 3: 2 mã đầu đã lưu, ngày của bảng giá vẫn là ngày cũ, có đánh dấu chỗ dừng.
+  timing.checkpointMs = 0;
+  mockPriceResults = { ...price(2), A3: { __crash: true } };
+  syncStorePriceCatalog('500');
+  await new Promise(done => setTimeout(done, 50));
+  check('lưu dần: 2 mã đầu có giá mới, còn lại giữ giá cũ', saved() === 'A1:2 A2:2 A3:1 A4:1', saved());
+  check('lưu dần: bảng giá chưa xong thì giữ ngày cũ', priceSnapshots['500'].fetchedAt === oldAt);
+  check('đánh dấu đã xong tới mã A2', lock().after === 'A2', lock());
+
+  // 12) Lượt kia còn "sống" thì không ai chen vào, kể cả force; quá 10 phút không làm mới thì chạy tiếp từ A3.
+  mockPriceResults = price(3); checkPriceCallLog = [];
+  await resumePriceSyncs();
+  r = await syncStorePriceCatalog('500', { force: true });
+  check('không chạy trùng khi lượt kia còn làm mới khoá', r.results[0].reason === 'already_in_progress' && checkPriceCallLog.length === 0, r);
+  const oldId = lock().id;
+  lock().at = ago(11 * 60000);
+  await resumePriceSyncs();
+  check('khởi động lại: chỉ lấy tiếp A3, A4', checkPriceCallLog.join() === 'A3,A4', checkPriceCallLog);
+  check('xong lượt: đủ giá, ngày mới, khoá đã gỡ', saved() === 'A1:2 A2:2 A3:3 A4:3' && Date.now() - new Date(priceSnapshots['500'].fetchedAt) < H && !lock(), saved());
+  check('lượt cũ không gỡ được khoá của lượt khác', await (async () => { await claimPriceSyncSlot('500'); const ok = await updatePriceSyncSlot('500', oldId, null); return ok === false && !!lock(); })());
+
+  // 13) Khoá kiểu cũ (chuỗi ngày giờ của bản trước) vẫn hiểu được; dở dang quá 1 ngày thì làm lại từ đầu.
+  priceSnapshots['500'].fetchedAt = oldAt;
+  appDataStore.priceSyncLocks = { 500: ago(H) }; checkPriceCallLog = [];
+  await resumePriceSyncs();
+  check('khoá kiểu cũ: chạy đủ 4 mã', checkPriceCallLog.length === 4 && !lock(), checkPriceCallLog);
+  priceSnapshots['500'].fetchedAt = oldAt;
+  appDataStore.priceSyncLocks = { 500: { id: 'x', at: ago(25 * H), startedAt: ago(25 * H), after: 'A3' } }; checkPriceCallLog = [];
+  await resumePriceSyncs();
+  check('dở dang quá 1 ngày: làm lại đủ 4 mã', checkPriceCallLog.length === 4, checkPriceCallLog);
+
+  // 14) Đối tác lỗi hết: giữ nguyên giá và ngày cũ, ghi Nhật Ký Lỗi, hẹn 1 giờ sau, chưa tới giờ thì không gọi lại.
+  priceSnapshots['500'].fetchedAt = oldAt; const before = JSON.stringify(priceSnapshots['500']);
+  mockPriceResults = Object.fromEntries(codes.map(c => [c, { __error: true }])); errLog.length = 0;
+  r = await syncStorePriceCatalog('500');
+  check('lỗi hết: giữ nguyên bảng giá cũ', r.results[0].ok === false && JSON.stringify(priceSnapshots['500']) === before, r);
+  check('lỗi hết: có ghi Nhật Ký Lỗi kèm lý do', errLog.length === 1 && /HTTP 500/.test(errLog[0]), errLog);
+  checkPriceCallLog = [];
+  await syncStorePriceCatalog('500'); await resumePriceSyncs();
+  check('chưa tới giờ thử lại thì không gọi đối tác', checkPriceCallLog.length === 0 && Math.abs(new Date(lock().retryAt) - Date.now() - H) < 5000, lock());
+  lock().retryAt = ago(1000); mockPriceResults = price(5);
+  await resumePriceSyncs();
+  check('tới giờ thử lại: lấy được giá mới, gỡ khoá', saved() === 'A1:5 A2:5 A3:5 A4:5' && !lock(), saved());
+
+  // 15) Một mã lỗi giữ giá cũ, một mã 404 thì bỏ; vẫn ghi lỗi để biết.
+  priceSnapshots['500'].rows.find(x => x.maHang === 'A2').layLuc = oldAt;
+  mockPriceResults = { ...price(6), A2: { __error: true } }; delete mockPriceResults.A3; errLog.length = 0;
+  r = await syncStorePriceCatalog('500', { force: true });
+  check('mã lỗi giữ giá cũ, mã đối tác hết bán thì bỏ', saved() === 'A1:6 A2:5 A4:6', saved());
+  check('có mã lỗi thì ghi 1 dòng Nhật Ký Lỗi', errLog.length === 1 && /1 mã lỗi/.test(errLog[0]), errLog);
+
+  const day = (c) => priceSnapshots['500'].rows.find(x => x.maHang === c).layLuc;
+  check('mã giữ giá cũ giữ cả ngày lấy cũ', day('A2') === oldAt && day('A1') > oldAt, [day('A2'), day('A1')]);
+
+  // 15b) Lượt bị treo tới lúc mất khoá thì không ghi đè bảng giá của lượt mới.
+  priceSnapshots['500'].fetchedAt = oldAt;
+  let wake; mockPriceResults = { ...price(7), A2: { __wait: new Promise(done => { wake = done; }), giaThuong: 7 } };
+  const stuck = syncStorePriceCatalog('500');
+  await new Promise(done => setTimeout(done, 30));
+  lock().at = ago(11 * 60000); mockPriceResults = price(8);
+  await resumePriceSyncs();
+  const good = JSON.stringify(priceSnapshots['500']); wake(); const lost = await stuck;
+  check('lượt mất khoá dừng lại, không ghi đè', lost.results[0].reason === 'lost_slot' && JSON.stringify(priceSnapshots['500']) === good && /:8/.test(saved()), [lost, saved()]);
+  // 15c) Lượt khác vừa xong trong lúc giành khoá thì không chạy lại.
+  checkPriceCallLog = []; appDataStore.priceSyncLocks = { 500: { id: 'x', at: ago(11 * 60000), startedAt: ago(11 * 60000), after: null } };
+  r = await syncStorePriceCatalog('500');
+  check('bảng giá vừa mới xong thì không chạy lại, gỡ khoá', r.results[0].reason === 'not_due' && !checkPriceCallLog.length && !lock(), r);
+
+  // 15d) Siêu thị chưa từng có bảng giá, chết ngay sau lần lưu đầu (chưa kịp đánh dấu): lần sau vẫn phải chạy tiếp.
+  delete priceSnapshots['500']; appDataStore.priceSyncLocks = {}; mockPriceResults = { ...price(9), A2: { __crash: true } };
+  syncStorePriceCatalog('500'); await new Promise(done => setTimeout(done, 30));
+  check('lần đầu: mới lưu 1 phần thì chưa coi là xong', saved() === 'A1:9' && new Date(priceSnapshots['500'].fetchedAt).getTime() === 0, priceSnapshots['500']);
+  delete lock().after; lock().at = ago(11 * 60000); mockPriceResults = price(9);
+  await resumePriceSyncs();
+  check('lần đầu: chạy tiếp đủ 4 mã', saved() === 'A1:9 A2:9 A3:9 A4:9' && !lock(), saved());
+
+  // 16) Quá 20 mã liên tiếp lỗi thì dừng sớm.
+  mockInventoryByMaDiem['600'] = Array.from({ length: 50 }, (_, i) => ({ maHang: `B${100 + i}`, soLuongTon: 1 }));
+  mockPriceResults = Object.fromEntries(mockInventoryByMaDiem['600'].map(x => [x.maHang, { __error: true }])); checkPriceCallLog = [];
+  await syncStorePriceCatalog('600');
+  check('dừng sau 20 mã lỗi liên tiếp', checkPriceCallLog.length === 20 && !priceSnapshots['600'], checkPriceCallLog.length);
+  console.error = realErr;
 
   console.log(`\n==== ${pass} passed, ${fail} failed ====`);
   if (fail > 0) process.exit(1);

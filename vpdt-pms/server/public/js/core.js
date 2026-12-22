@@ -14239,6 +14239,58 @@ function toggleCollapsibleCard(bodyId, btnId) {
   const btn = document.getElementById(btnId);
   if (btn) btn.textContent = collapsed ? '▸ Mở Rộng' : '▾ Thu Gọn';
 }
+// ===== Tab con trong 1 tab dài (12/2026) — dùng chung mọi module =====
+// Mỗi khối trên màn hình gắn data-pane="KEY"; hàng tab con chỉ ẩn/hiện các khối đó. KHÔNG có quyền/checkbox riêng:
+// khối nào đang bị class "hidden" (không đủ quyền) thì tab con của nó tự không hiện.
+// Module tự khai 1 nhóm rồi gọi renderPaneBar(<nhóm>) mỗi khi đổi tab hoặc số việc chờ thay đổi:
+//   PANE_GROUPS.<nhóm> = {
+//     barId, rootId,                       // chỗ vẽ hàng tab con, vùng chứa các khối
+//     tab: () => 'TAB đang mở',
+//     panes: { TAB: [['KEY', 'Nhãn'], ...] },
+//     pending: () => ({ KEY: số việc đang chờ chính người dùng }),   // tuỳ chọn
+//     onShow: { KEY: () => {...} },         // tuỳ chọn, chạy khi bấm vào tab con
+//     noRemember: ['KEY']                   // tuỳ chọn: tab con nhập liệu, lần sau vào không mở lại
+//   }
+const PANE_GROUPS = {};
+const PANE_STORAGE_KEY = 'hws_panes';
+let paneRemembered = null; // { nhóm: { TAB: KEY } } — tab con mở lần cuối, chỉ nhớ trên trình duyệt này
+function getPaneRemembered() {
+  if (!paneRemembered) {
+    try { paneRemembered = JSON.parse(localStorage.getItem(PANE_STORAGE_KEY)); } catch (e) { /* trình duyệt chặn lưu trữ */ }
+    if (!paneRemembered || typeof paneRemembered !== 'object') paneRemembered = {};
+  }
+  return paneRemembered;
+}
+function renderPaneBar(group) {
+  const g = PANE_GROUPS[group];
+  const bar = g && document.getElementById(g.barId);
+  if (!bar) return;
+  const tab = g.tab();
+  if (g.current?.tab !== tab) g.current = null; // rời tab rồi quay lại: về tab con đã nhớ
+  const blocks = [...document.getElementById(g.rootId).querySelectorAll('[data-pane]')];
+  const panes = (g.panes[tab] || []).filter(([key]) => blocks.some(el => el.dataset.pane === key && !el.classList.contains('hidden')));
+  const active = [g.current?.key, getPaneRemembered()[group]?.[tab]].find(k => panes.some(([key]) => key === k)) || panes[0]?.[0];
+  // Dùng style.display, KHÔNG dùng class "hidden": class đó thuộc về phần kiểm tra quyền của từng khối.
+  const single = panes.length < 2;
+  blocks.forEach(el => { el.style.display = single || el.dataset.pane === active ? '' : 'none'; });
+  bar.classList.toggle('hidden', single);
+  const pending = g.pending ? g.pending() : {};
+  bar.innerHTML = single ? '' : panes.map(([key, label]) => `<button type="button" data-op="setPane" data-arg0="${group}" data-arg1="${key}" ${key === active ? 'aria-current="true"' : ''} class="py-2 text-xs font-bold border-b-2 whitespace-nowrap ${key === active ? 'border-teal-700 text-teal-700' : 'border-transparent text-gray-600'}">${label}${pending[key] ? ` <span class="px-2 rounded-full bg-red-600 text-white text-[10px]" title="Việc đang chờ bạn xử lý">${pending[key]}</span>` : ''}</button>`).join('');
+}
+function setPane(group, key) {
+  const g = PANE_GROUPS[group];
+  if (!g) return;
+  const tab = g.tab();
+  if (!(g.panes[tab] || []).some(([k]) => k === key)) return; // đã sang tab khác trong lúc chờ lưu
+  g.current = { tab, key };
+  if (!g.noRemember?.includes(key)) {
+    const all = getPaneRemembered();
+    all[group] = { ...all[group], [tab]: key };
+    try { localStorage.setItem(PANE_STORAGE_KEY, JSON.stringify(all)); } catch (e) { /* chỉ mất phần ghi nhớ */ }
+  }
+  renderPaneBar(group);
+  g.onShow?.[key]?.();
+}
 function applyDataStyles(root) {
   if (root.hasAttribute && root.hasAttribute('data-style')) {
     root.style.cssText = root.getAttribute('data-style') || '';

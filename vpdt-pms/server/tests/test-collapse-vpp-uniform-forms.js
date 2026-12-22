@@ -45,6 +45,7 @@ async function loginAs(page, user) {
 async function main() {
   const server = await startStaticServer(PORT);
   const { browser, page } = await launchPage(PORT, state);
+  require('./testHarness').withAutoPane(page);
   const run = createRunner();
 
   try {
