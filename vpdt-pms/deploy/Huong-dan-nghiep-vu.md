@@ -15368,3 +15368,25 @@ Mở rộng hàng tab con của v32.66. Chỉ sắp xếp lại chỗ hiển th�
   lúc hệ thống mình bắt đầu lấy.
 
 **Triển khai**: chỉ copy code + `pm2 restart`.
+
+
+## Tab con ở các màn Báo Cáo (12/2026, v32.69)
+
+Mở rộng hàng tab con của v32.66–v32.67. Chỉ sắp xếp lại chỗ hiển thị: không thêm quyền, không đổi số liệu.
+
+| Màn hình | Tab con |
+|---|---|
+| Báo Cáo → Tổng Hợp | Tổng Quan, Phê Duyệt & Hiệu Suất, Theo Phòng Ban, Tài Chính & Hành Chính |
+| Báo Cáo → từng module | Số Liệu, Phân Tích Riêng (nếu module có), Tra Cứu & Xuất |
+| Mua Hàng → Báo Cáo | Chi Tiết Điều Khoản, BAS Theo NCC, Đạt Bậc Thang, So Sánh Kỳ |
+| Vận Hành → QLDA → Báo Cáo | Quá Hạn, Theo Hồ Sơ, Toàn Bộ Công Việc |
+| Nhân Sự → Báo Cáo → Tổng Quan | Số Liệu Chung, Biến Động Nhân Sự, Hợp Đồng |
+| Cơ Cấu Tổ Chức → Cấu Hình Đánh Giá KPI | Luồng Đánh Giá, Tra Cứu Theo Nhân Viên |
+
+- Bộ lọc của báo cáo luôn nằm ngoài tab con; phạm vi lọc như trước. Không theo bộ lọc: Đạt Bậc Thang và So Sánh Kỳ
+  (Mua Hàng), các chỉ số nhanh (Nhân Sự). Hai ô lọc "(Tổng Quan)" của QLDA chỉ tác động tab Toàn Bộ Công Việc.
+- Ngày trong các màn này và trong file Excel của Mua Hàng → Báo Cáo hiện dạng dd/mm/yyyy.
+- Khối "🔍 2. Tra Cứu Chi Tiết" nay mở sẵn trong tab con Tra Cứu & Xuất.
+- Onboarding/Offboarding và Hợp Đồng Lao Động giữ nguyên vì chỉ có một danh sách.
+
+**Triển khai**: chỉ copy code + `pm2 restart`.

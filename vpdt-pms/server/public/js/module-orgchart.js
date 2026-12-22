@@ -1584,7 +1584,13 @@ function ocResolveKpiPositionInput(dropdownId, inputValue) {
   const match = (dd?._sddItems || []).find(it => it.label === inputValue);
   return match ? Number(match.value) : null;
 }
+// Tab con của "Cấu Hình Đánh Giá KPI" — cơ chế dùng chung, xem PANE_GROUPS ở core.js.
+PANE_GROUPS.orgChartKpi = {
+  barId: 'orgChartKpiPaneBar', rootId: 'orgChartKpiView', tab: () => activeOrgChartSubTab,
+  panes: { KPI: [['FLOWS', '📋 Luồng Đánh Giá'], ['LOOKUP', '🔍 Tra Cứu Theo Nhân Viên']] }
+};
 async function renderOrgChartKpiFlowTab() {
+  renderPaneBar('orgChartKpi');
   const container = document.getElementById('orgChartKpiFlowContainer');
   const evaluatorInput = document.getElementById('orgChartKpiEvaluatorSelect');
   const evaluateeInput = document.getElementById('orgChartKpiEvaluateeSelect');

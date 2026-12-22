@@ -556,17 +556,18 @@
 
       <!-- VHST-6: thống kê + cảnh báo CẤP CÔNG VIỆC (tách riêng "quá hạn chưa bắt đầu" khỏi "quá hạn chưa
            hoàn thành") — dựng bởi renderOperationStoreReportItemStats(), module-vanhanh.js. -->
-      <div>
+      <div id="opStoreReportPaneBar" class="hidden flex flex-wrap gap-x-4 gap-y-1 border-b"></div>
+      <div data-pane="OVERDUE">
         <h4 class="font-bold text-gray-700 text-sm mb-2">📊 Thống Kê Quá Hạn Theo Công Việc</h4>
         <div id="operationWorkItemDeadlineStatsBox" class="grid grid-cols-2 md:grid-cols-4 gap-3"></div>
       </div>
-      <div id="operationWorkItemDeadlineWarningBox" class="space-y-1"></div>
+      <div data-pane="OVERDUE" id="operationWorkItemDeadlineWarningBox" class="space-y-1"></div>
 
       <!-- VHST-7: "📋 Tổng Quan Toàn Bộ Công Việc" — báo cáo tổng quan CẤP CÔNG VIỆC (item-level, MỌI công
            việc gốc lẫn con của TẤT CẢ hồ sơ đang hiển thị, không chỉ rollup theo hồ sơ như bảng dưới) +
            xuất Excel — xem renderOperationStoreReportOverview()/exportOperationStoreReportOverview()
            (module-vanhanh.js). -->
-      <div>
+      <div data-pane="ITEMS">
         <div class="flex justify-between items-center mb-2 flex-wrap gap-2">
           <h4 class="font-bold text-gray-700 text-sm">📋 Tổng Quan Toàn Bộ Công Việc <span id="operationWorkItemOverviewCount" class="font-normal text-gray-400 text-xs"></span></h4>
           <div class="flex gap-2">
@@ -598,7 +599,7 @@
         </div>
       </div>
 
-      <div>
+      <div data-pane="RECORDS">
         <h4 class="font-bold text-gray-700 text-sm mb-2">📊 Tổng Hợp Theo Hồ Sơ</h4>
         <div class="overflow-x-auto">
           <table class="w-full border-collapse border text-xs bg-white">

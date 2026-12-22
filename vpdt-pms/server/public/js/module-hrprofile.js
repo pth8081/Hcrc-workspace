@@ -1286,6 +1286,11 @@ async function exportHrpfSecondaryPositionsReport() {
   } catch (err) { alert('⛔ ' + err.message); }
 }
 
+// Tab con của "📊 Tổng Quan" — cơ chế dùng chung, xem PANE_GROUPS ở core.js.
+PANE_GROUPS.hrpfReport = {
+  barId: 'hrpfReportPaneBar', rootId: 'hrpfReportSubOVERVIEW', tab: () => hrpfReportSubTab,
+  panes: { OVERVIEW: [['OVERVIEW', '📈 Số Liệu Chung'], ['STAFF', '🔀 Biến Động Nhân Sự'], ['CONTRACT', '📝 Hợp Đồng']] }
+};
 async function loadHrpfReports() {
   const body = document.getElementById('hrpfReportBody');
   body.innerHTML = '<p class="text-xs text-gray-400 italic">⏳ Đang tải...</p>';
@@ -1302,6 +1307,7 @@ async function loadHrpfReports() {
   } catch (err) {
     body.innerHTML = `<p class="text-xs text-red-600">⛔ ${escapeHtml(err.message)}</p>`;
   }
+  renderPaneBar('hrpfReport');
 }
 function renderHrpfReportBody(data) {
   const cardsHtml = HRPF_REPORT_CARDS.map(c => `
@@ -1318,17 +1324,21 @@ function renderHrpfReportBody(data) {
     </div>`;
 
   return `
-    <div class="grid grid-cols-2 md:grid-cols-4 gap-2">${cardsHtml}</div>
-    <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-      ${listSection('🆕 Nhân sự vào làm', data.joiners || [], j => `<div class="border-b py-1">${escapeHtml(j.employeeCode)} — ${escapeHtml(j.date || '')}</div>`)}
-      ${listSection('🚪 Nhân sự nghỉ việc', data.leavers || [], j => `<div class="border-b py-1">${escapeHtml(j.employeeCode)} — ${escapeHtml(j.date || '')}</div>`)}
-      ${listSection('💰 Tăng lương', data.salaryIncreases || [], a => `<div class="border-b py-1">${escapeHtml(a.employeeCode)} (${escapeHtml(a.code)}): ${escapeHtml(a.oldValue || '')} → ${escapeHtml(a.newValue || '')} — ${escapeHtml(a.date || '')}</div>`)}
-      ${listSection('🏷️ Thăng chức / đổi chức danh', data.positionChanges || [], p => `<div class="border-b py-1">${escapeHtml(p.employeeCode)}: ${p.isNewAppointment ? 'Bổ nhiệm mới' : escapeHtml(p.oldPositionLabel || '') + ' → '}${escapeHtml(p.newPositionLabel || '')} — ${escapeHtml(p.date || '')}</div>`)}
-      ${listSection('⚠️ Hợp đồng sắp hết hạn', data.expiringSoon || [], c => `<div class="border-b py-1">${escapeHtml(c.employeeCode)} (${escapeHtml(c.code)}) — hết hạn ${escapeHtml(formatDateVN(c.endDate || ''))}</div>`)}
-      ${listSection('🔄 Hợp đồng gia hạn', data.renewedContracts || [], c => `<div class="border-b py-1">${escapeHtml(c.employeeCode)} (${escapeHtml(c.code)}, lần ${c.renewalIndex}) — ${escapeHtml(c.date || '')}</div>`)}
+    <div data-pane="OVERVIEW" class="grid grid-cols-2 md:grid-cols-4 gap-2">${cardsHtml}</div>
+    <div data-pane="STAFF" class="grid grid-cols-1 md:grid-cols-2 gap-3">
+      ${listSection('🆕 Nhân sự vào làm', data.joiners || [], j => `<div class="border-b py-1">${escapeHtml(j.employeeCode)} — ${escapeHtml(formatDateVN(j.date || ''))}</div>`)}
+      ${listSection('🚪 Nhân sự nghỉ việc', data.leavers || [], j => `<div class="border-b py-1">${escapeHtml(j.employeeCode)} — ${escapeHtml(formatDateVN(j.date || ''))}</div>`)}
+      ${listSection('💰 Tăng lương', data.salaryIncreases || [], a => `<div class="border-b py-1">${escapeHtml(a.employeeCode)} (${escapeHtml(a.code)}): ${escapeHtml(a.oldValue || '')} → ${escapeHtml(a.newValue || '')} — ${escapeHtml(formatDateVN(a.date || ''))}</div>`)}
+      ${listSection('🏷️ Thăng chức / đổi chức danh', data.positionChanges || [], p => `<div class="border-b py-1">${escapeHtml(p.employeeCode)}: ${p.isNewAppointment ? 'Bổ nhiệm mới' : escapeHtml(p.oldPositionLabel || '') + ' → '}${escapeHtml(p.newPositionLabel || '')} — ${escapeHtml(formatDateVN(p.date || ''))}</div>`)}
     </div>
+    <div data-pane="CONTRACT" class="grid grid-cols-1 md:grid-cols-2 gap-3">
+      ${listSection('⚠️ Hợp đồng sắp hết hạn', data.expiringSoon || [], c => `<div class="border-b py-1">${escapeHtml(c.employeeCode)} (${escapeHtml(c.code)}) — hết hạn ${escapeHtml(formatDateVN(c.endDate || ''))}</div>`)}
+      ${listSection('🔄 Hợp đồng gia hạn', data.renewedContracts || [], c => `<div class="border-b py-1">${escapeHtml(c.employeeCode)} (${escapeHtml(c.code)}, lần ${c.renewalIndex}) — ${escapeHtml(formatDateVN(c.date || ''))}</div>`)}
+    </div>
+    <div data-pane="CONTRACT">
     ${listSection('📋 Danh sách hợp đồng theo tình trạng đã lọc', data.contractsByStatus || [],
       c => `<div class="border-b py-1">${escapeHtml(c.employeeCode)} (${escapeHtml(c.code)}) — ${escapeHtml(HRPF_REPORT_CONTRACT_STATUS_LABELS[c.status] || c.status)} — ${escapeHtml(formatDateVN(c.startDate || ''))} → ${escapeHtml(formatDateVN(c.endDate || 'Vô thời hạn'))}</div>`)}
+    </div>
   `;
 }
 async function onHrpfImportFileChange(event) {

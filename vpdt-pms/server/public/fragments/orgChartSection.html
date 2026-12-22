@@ -128,7 +128,8 @@
       <div class="bg-teal-50 p-3 rounded border border-teal-200 space-y-1">
         <p class="text-xs text-teal-800">Mặc định mỗi vị trí quản lý (Trưởng phòng/Giám đốc/TGĐ...) TỰ ĐỘNG đánh giá KPI các vị trí cấp dưới trực tiếp trong cây (nhãn "Tự động"). Có thể thêm quan hệ đánh giá THỦ CÔNG (chéo phòng ban, bỏ qua 1 cấp, hoặc đánh giá ma trận — 1 vị trí có nhiều người đánh giá), hoặc gỡ bớt quan hệ tự động không phù hợp. Chỉ áp dụng cho phiên bản cây ĐANG ÁP DỤNG.</p>
       </div>
-      <div class="bg-white p-3 rounded border space-y-2">
+      <div id="orgChartKpiPaneBar" class="hidden flex flex-wrap gap-x-4 gap-y-1 border-b"></div>
+      <div data-pane="FLOWS" class="bg-white p-3 rounded border space-y-2">
         <h4 class="font-bold text-sm text-gray-700">➕ Thêm Quan Hệ Đánh Giá Thủ Công</h4>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <div class="relative">
@@ -146,11 +147,11 @@
           <button type="button" id="btnAddOrgChartKpiFlow" data-op="addOrgChartKpiFlowClick" class="bg-emerald-600 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-emerald-700">Thêm Quan Hệ</button>
         </div>
       </div>
-      <div class="space-y-2">
+      <div data-pane="FLOWS" class="space-y-2">
         <h4 class="font-bold text-sm text-gray-700">📋 Luồng Đánh Giá Hiện Tại</h4>
         <div id="orgChartKpiFlowContainer" class="space-y-1.5"></div>
       </div>
-      <div class="bg-white p-3 rounded border space-y-2">
+      <div data-pane="LOOKUP" class="bg-white p-3 rounded border space-y-2">
         <h4 class="font-bold text-sm text-gray-700">🔍 Tra Cứu Người Đánh Giá Theo Nhân Viên</h4>
         <div class="relative">
           <input id="orgChartKpiLookupInput" data-sdd-list="systemUsersDatalist" autocomplete="off" data-op-input="onOrgChartKpiLookupInput" data-arg-value="0" placeholder="Gõ tên hoặc tài khoản để tra cứu..." class="w-full border p-1.5 rounded text-xs">

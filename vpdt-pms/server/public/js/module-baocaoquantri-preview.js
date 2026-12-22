@@ -102,7 +102,7 @@ function renderReportDetailSection(moduleKey, records, config) {
   // nhân, cùng tinh thần "không im lặng" đã áp dụng cho buildReportPreviewDocumentHTML() ở trên.
   if (!columns.length) {
     return `
-      <details class="bg-white rounded border text-xs">
+      <details open class="bg-white rounded border text-xs">
         <summary class="flex items-center justify-between gap-2 px-3 py-2 cursor-pointer hover:bg-gray-50 rounded">
           <span class="font-bold text-gray-800 text-sm">🔍 2. Tra Cứu Chi Tiết</span>
           <span class="text-[11px] text-gray-500">Lọc theo nhiều điều kiện + tự chọn cột hiển thị</span>
@@ -115,7 +115,7 @@ function renderReportDetailSection(moduleKey, records, config) {
   }
 
   return `
-    <details class="bg-white rounded border text-xs">
+    <details open class="bg-white rounded border text-xs">
       <summary class="flex items-center justify-between gap-2 px-3 py-2 cursor-pointer hover:bg-gray-50 rounded">
         <span class="font-bold text-gray-800 text-sm">🔍 2. Tra Cứu Chi Tiết</span>
         <span class="text-[11px] text-gray-500">Lọc theo nhiều điều kiện + tự chọn cột hiển thị</span>
@@ -672,7 +672,10 @@ function renderReportsSummary(container) {
     </div>
   ` : '';
 
-  container.innerHTML = overviewHTML + approvalHTML + deptHTML + financeHTML + operationsHTML + perfHTML + tasksHTML;
+  const pane = (key, html) => html ? `<div data-pane="${key}" class="space-y-6">${html}</div>` : '';
+  container.innerHTML = pane('OVERVIEW', overviewHTML + tasksHTML) + pane('APPROVAL', approvalHTML + perfHTML)
+    + pane('DEPT', deptHTML) + pane('FINANCE', financeHTML + operationsHTML);
+  renderPaneBar('reports');
 }
 
 // Nút "Xuất Báo Cáo Excel" dùng chung cho mọi tab — Tổng Hợp xuất đủ mọi chỉ số như trước

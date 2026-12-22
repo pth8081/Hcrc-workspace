@@ -427,6 +427,15 @@ function getUniformReportSelectedStores() {
 // chỉ ghi DOM nếu vẫn đang là lượt render MỚI NHẤT tại thời điểm dữ liệu tải xong.
 let reportsRenderSeq = 0;
 
+// Tab con — cơ chế dùng chung, xem PANE_GROUPS ở core.js. Khối do JS vẽ lại nên gọi renderPaneBar() sau mỗi lần vẽ.
+PANE_GROUPS.reports = {
+  barId: 'reportsPaneBar', rootId: 'reportsContent',
+  tab: () => ['SUMMARY', null].includes(getActiveReportLeafKey() || null) ? 'SUMMARY' : 'MODULE',
+  panes: {
+    SUMMARY: [['OVERVIEW', '📈 Tổng Quan'], ['APPROVAL', '⏳ Phê Duyệt & Hiệu Suất'], ['DEPT', '🏢 Theo Phòng Ban'], ['FINANCE', '💰 Tài Chính & Hành Chính']],
+    MODULE: [['STATS', '📊 Số Liệu'], ['EXTRA', '📌 Phân Tích Riêng'], ['DETAIL', '🔍 Tra Cứu & Xuất']]
+  }
+};
 async function renderReports() {
   const container = document.getElementById('reportsContent');
   if (!container) return;
@@ -883,7 +892,7 @@ const REPORT_MODULE_CONFIGS = {
 
 async function renderModuleReport(moduleKey, container, renderSeq) {
   const config = REPORT_MODULE_CONFIGS[moduleKey];
-  if (!config) { container.innerHTML = ''; return; }
+  if (!config) { container.innerHTML = ''; renderPaneBar('reports'); return; }
   const fromDate = document.getElementById('reportsFromDate')?.value || '';
   const toDate = document.getElementById('reportsToDate')?.value || '';
   const deptFilter = document.getElementById('reportsDeptFilter')?.value || '';
@@ -942,15 +951,18 @@ async function renderModuleReport(moduleKey, container, renderSeq) {
   const previewLauncherHTML = buildReportPreviewLauncherHTML(moduleKey);
 
   container.innerHTML = `
-    <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+    <div data-pane="STATS" class="grid grid-cols-1 md:grid-cols-3 gap-4">
       ${totalHTML}
       ${statusHTML}
       ${deptHTML}
     </div>
-    ${extraHTML}
-    ${previewLauncherHTML}
-    ${detailHTML}
+    ${extraHTML ? `<div data-pane="${config.renderExtra ? 'EXTRA' : 'STATS'}" class="space-y-6">${extraHTML}</div>` : ''}
+    <div data-pane="DETAIL" class="space-y-6">
+      ${previewLauncherHTML}
+      ${detailHTML}
+    </div>
   `;
+  renderPaneBar('reports');
 }
 
 // ==========================================
@@ -1169,7 +1181,7 @@ function onReportDetailColumnToggleFromCheckbox(moduleKey, colKey, checkboxEl) {
 function resetReportDetailFilters(moduleKey) {
   reportDetailFilterValues[moduleKey] = {};
   const container = document.getElementById('reportsContent');
-  if (container) renderModuleReport(moduleKey, container);
+  if (container) renderModuleReport(moduleKey, container, ++reportsRenderSeq);
 }
 
 function buildReportDetailResultsHTML(moduleKey) {

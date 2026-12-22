@@ -267,6 +267,9 @@
           </div>
         </div>
         <div id="mhReportSummaryWrap" class="grid grid-cols-1 md:grid-cols-3 gap-3"></div>
+      </div>
+      <div id="mhReportPaneBar" class="hidden flex flex-wrap gap-x-4 gap-y-1 border-b"></div>
+      <div data-pane="DETAIL" class="bg-white rounded border p-4 space-y-3">
         <div class="flex items-center justify-between">
           <h4 class="font-bold text-gray-800 text-sm">📋 Chi Tiết Điều Khoản NCC</h4>
           <button type="button" data-op="exportMhReportDetail" class="bg-emerald-600 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-emerald-700">📊 Xuất Excel</button>
@@ -277,7 +280,7 @@
       <!-- Tổng Hợp BAS theo NCC+Kỳ (10/2026) — cộng dồn Total BAS (BS+BT+BU+BV, mirror sheet "Tính BAS"
            file người dùng cung cấp) theo từng NCC + từng kỳ tính riêng biệt, tách rõ phần tính-vào-BAS
            (includedInBas=true trên RebateTerm) với phần không tính vào BAS. -->
-      <div class="bg-white rounded border p-4 space-y-3">
+      <div data-pane="BAS" class="bg-white rounded border p-4 space-y-3">
         <div class="flex items-center justify-between">
           <h4 class="font-bold text-gray-800 text-sm">🧮 Tổng Hợp BAS Theo NCC Theo Kỳ</h4>
           <button type="button" data-op="exportMhReportByVendor" class="bg-emerald-600 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-emerald-700">📊 Xuất Excel</button>
@@ -287,21 +290,23 @@
 
       <!-- Đạt Bậc Thang (10/2026) — điều khoản VOLUME_REBATE/GROWTH_REBATE đang ACTIVE: mốc đã đạt (lần
            tính gần nhất) + còn cách bao nhiêu để lên mốc kế tiếp. -->
-      <div class="bg-white rounded border p-4 space-y-3">
+      <div data-pane="TIER" class="bg-white rounded border p-4 space-y-3">
         <div class="flex items-center justify-between">
           <h4 class="font-bold text-gray-800 text-sm">🪜 Đạt Bậc Thang</h4>
           <button type="button" data-op="exportMhReportTier" class="bg-emerald-600 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-emerald-700">📊 Xuất Excel</button>
         </div>
+        <p class="text-[11px] text-gray-500">Tính trên mọi NCC, không áp dụng bộ lọc phía trên.</p>
         <div id="mhReportTierWrap" class="overflow-x-auto"></div>
       </div>
 
       <!-- So Sánh Kỳ (10/2026) — mỗi điều khoản: lần tính gần nhất so với lần tính NGAY TRƯỚC đó
            (lịch sử rebateCalculations, append-only) — mirror ý "2022 vs hiện tại" của file ĐKTM gốc. -->
-      <div class="bg-white rounded border p-4 space-y-3">
+      <div data-pane="TREND" class="bg-white rounded border p-4 space-y-3">
         <div class="flex items-center justify-between">
           <h4 class="font-bold text-gray-800 text-sm">📈 So Sánh Kỳ (Lần Tính Gần Nhất So Lần Trước)</h4>
           <button type="button" data-op="exportMhReportTrend" class="bg-emerald-600 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-emerald-700">📊 Xuất Excel</button>
         </div>
+        <p class="text-[11px] text-gray-500">Tính trên mọi NCC, không áp dụng bộ lọc phía trên.</p>
         <div id="mhReportTrendWrap" class="overflow-x-auto"></div>
       </div>
     </div>
