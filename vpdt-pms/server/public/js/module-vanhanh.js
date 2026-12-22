@@ -3954,12 +3954,12 @@ function computeShelfSalesAllocationByRecordId(dept, salesByMaHang) {
 // qua ĐÚNG route /sales-quantity/report-range đã dùng cho Báo Cáo (không có route riêng) — server tự
 // chặn phạm vi siêu thị theo quyền thật, ở đây chỉ cần đọc ĐÚNG 1 dept của mình trong byDept trả về.
 async function fetchShelfSalesQuantityForOwnDeptRange(dateFrom, dateTo) {
+  const dept = getEffectiveShelfDept(); // chụp trước khi chờ: đổi siêu thị giữa chừng không được gắn nhầm số
   try {
-    const res = await fetch(`/api/shelf-stock/sales-quantity/report-range?dateFrom=${encodeURIComponent(dateFrom)}&dateTo=${encodeURIComponent(dateTo)}`);
+    const res = await fetch(`/api/shelf-stock/sales-quantity/report-range?dateFrom=${encodeURIComponent(dateFrom)}&dateTo=${encodeURIComponent(dateTo)}&dept=${encodeURIComponent(dept)}`);
     if (res.status === 401) { handleSessionExpired(); return null; }
     const body = await res.json().catch(() => ({}));
     if (!res.ok) return { error: body.error || 'Lỗi tải Số Lượng Bán theo khoảng ngày.' };
-    const dept = getEffectiveShelfDept();
     // Gắn ĐÚNG dept vào kết quả (12/2026, vá lỗi agent review độc lập phát hiện — "Tổng Bán" bị KẸT dữ
     // liệu CŨ của siêu thị khác sau khi đổi "📍 Chọn Siêu Thị Để Thao Tác": shelfRecordTotalSalesRange/
     // shelfExpiryTotalSalesRange/shelfReconTotalSalesRange là biến module-level, không tự biết dept đã
@@ -6303,7 +6303,7 @@ function findShelfPriceCatalogOffline(maHang, maVach) {
     if (hit) return hit;
   }
   if (maVach) {
-    const hit = rows.find(r => r.maVach && String(r.maVach) === String(maVach));
+    const hit = rows.find(r => rowHasMaVach(r, String(maVach)));
     if (hit) return hit;
   }
   return null;
@@ -7176,7 +7176,7 @@ function renderPriceCheckResult(data, fromOffline) {
     badgeEl.classList.add('hidden');
   }
   const capNhatEl = document.getElementById('pcResultCapNhat');
-  const capNhatText = data.capNhatLuc ? `Cập nhật giá lúc: ${new Date(data.capNhatLuc).toLocaleString('vi-VN')}` : '';
+  const capNhatText = data.capNhatLuc ? `Giá đổi lần cuối: ${new Date(data.capNhatLuc).toLocaleString('vi-VN')}` : '';
   const layLuc = data.layLuc || shelfOfflinePriceCatalogCache?.fetchedAt;
   capNhatEl.textContent = fromOffline
     ? `📦 Giá lưu trên máy${layLuc ? `, lấy ngày ${new Date(layLuc).toLocaleDateString('vi-VN')}` : ''} — chưa hỏi được giá mới nhất${capNhatText ? '. ' + capNhatText : ''}`

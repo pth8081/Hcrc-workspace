@@ -22,7 +22,7 @@ const USER = { username: 'nv1', name: 'Nguyễn Thị Hàng', dept: 'Siêu thị
     'MD-Q1-0088': {
       rows: [
         { maHang: '1000000001', tenHang: 'Sản phẩm Offline 1', maVach: '8938800000001', giaThuong: 15000, giaKhuyenMai: null, coKhuyenMai: false, capNhatLuc: '2026-12-01T01:00:00.000Z' },
-        { maHang: '1000000003', tenHang: 'Sản phẩm Hết Bán 3', maVach: '8938800000003', giaThuong: 9000, giaKhuyenMai: null, coKhuyenMai: false, capNhatLuc: '2026-12-01T01:00:00.000Z' }
+        { maHang: '1000000003', tenHang: 'Sản phẩm Hết Bán 3', maVach: '8938800000003', dsMaVach: ['8938800000003', '8938800000099'], giaThuong: 9000, giaKhuyenMai: null, coKhuyenMai: false, capNhatLuc: '2026-12-01T01:00:00.000Z' }
       ],
       capNhatLuc: '2026-12-01T01:00:00.000Z',
       fetchedAt: '2026-12-01T01:05:00.000Z'
@@ -84,6 +84,9 @@ const USER = { username: 'nv1', name: 'Nguyễn Thị Hàng', dept: 'Siêu thị
     r = await check('1000000003');
     assert.ok(r.gia.includes('9.000') && r.capNhat.includes('lấy ngày 1/12/2026'), JSON.stringify(r));
     console.log('PASS: Mất mạng thì dùng giá lưu trên máy, ghi rõ ngày lấy giá');
+
+    r = await check('8938800000099');
+    assert.ok(r.gia.includes('9.000'), 'mã vạch phụ cũng tra được giá lưu trên máy: ' + JSON.stringify(r));
 
     // 3) Máy chủ lỗi hoặc quá 8 giây cũng dùng giá lưu trên máy; mã chưa từng lưu thì báo lỗi.
     await mode('500');

@@ -299,6 +299,32 @@ async function main() {
       } finally { partnerHandler = prevHandler; }
     });
 
+    await run.run('GET /sales-quantity/report-range — nhờ đối tác lọc đúng Mã Điểm trong phạm vi được xem, ?dept= chỉ thu hẹp', async () => {
+      const prevHandler = partnerHandler;
+      let seen = [], reject = false;
+      partnerHandler = (req, res) => {
+        const f = new URL(req.url, 'http://localhost').searchParams.get('maDiem');
+        seen.push(f);
+        if (f && reject) { res.writeHead(400); res.end('{"error":"maDiem khong hop le"}'); return; }
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ rows: [{ maHang: 'SKU1', maDiem: '004', soLuongBan: 5 }, { maHang: 'SKU2', maDiem: '001', soLuongBan: 8 }] }));
+      };
+      const get = async (user, extra = '') => { seen = []; return api('GET', `/api/shelf-stock/sales-quantity/report-range?dateFrom=2026-12-01&dateTo=2026-12-02${extra}`, user); };
+      try {
+        await get(ADMIN); assertEqual(seen.join('|'), '004,001|004,001');
+        let res = await get(ADMIN, `&dept=${encodeURIComponent('Siêu Thị B')}`);
+        assertEqual(seen.join('|'), '001|001'); assertEqual(JSON.stringify(res.body.byDept), '{"Siêu Thị B":{"SKU2":16}}');
+        res = await get(STORE_A, `&dept=${encodeURIComponent('Siêu Thị B')}`);
+        assertEqual(seen.length, 0, 'xin siêu thị ngoài phạm vi: không gọi đối tác'); assertEqual(JSON.stringify(res.body.byDept), '{}');
+        reject = true;
+        res = await get(ADMIN);
+        assertEqual(seen.join('|'), '004,001||', 'có Mã Điểm sai: lấy lại không lọc, các ngày sau không thử lại bộ lọc');
+        assertEqual(res.body.byDept['Siêu Thị A'].SKU1, 10); assertEqual(res.body.byDept['Siêu Thị B'].SKU2, 16);
+        res = await get(STORE_A);
+        assertEqual(res.status, 400); assertIncludes(res.body.error, 'Mã Điểm 004');
+      } finally { partnerHandler = prevHandler; }
+    });
+
     await run.run('GET /sales-quantity/report-range — ngày không tồn tại (30/02) -> 400', async () => {
       const res = await api('GET', '/api/shelf-stock/sales-quantity/report-range?dateFrom=2026-02-20&dateTo=2026-02-30', ADMIN);
       assertEqual(res.status, 400);
