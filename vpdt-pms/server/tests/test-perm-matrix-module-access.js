@@ -141,11 +141,14 @@ const PORT = 8979;
         let u = step(DB.users[0], { NhomPhanQuyen: '' });
         u = step(u, { [permMatrixColumnHeader('licenseApprove')]: 'Y' });
         out.matrix = step(u, { NhomPhanQuyen: 'B' }).perms;
+        u = step(u, { [permMatrixColumnHeader('uniformManage')]: 'N' }); out.off = u.perms.uniformManage;
+        out.again = step(u, { NhomPhanQuyen: 'A' }).perms.uniformManage;
         return out;
       });
       assert(r.kept, 'Gỡ hết nhóm vẫn giữ quyền đang có');
       assert(!r.bulk.uniformManage && r.bulk.carDispatch, 'Hàng loạt: ' + JSON.stringify(r.bulk));
       assert(!r.blocked.uniformManage, 'Phải còn chặn');
+      assert(!r.off && r.again, 'Tắt lúc không nhóm rồi gán lại nhóm: quyền nhóm phải bật');
       assert(!r.matrix.uniformManage && r.matrix.carDispatch && r.matrix.licenseApprove, 'Ma Trận: ' + JSON.stringify(r.matrix));
     });
     await run.run('Nhập Excel: dòng có khoá module không tự tick và có cảnh báo', async () => {

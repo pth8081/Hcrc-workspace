@@ -293,6 +293,20 @@ async function main() {
         assert(!p.carRegManage, 'Quyền nhóm cũ phải hết'); assert(p.hrAttendanceManage && p.docManage, JSON.stringify(p));
       }
     });
+    await run.run('Tắt quyền sót sau khi gỡ nhóm, sau đó gán lại nhóm: quyền nhóm phải có tác dụng; chặn riêng từ trước vẫn chặn', async () => {
+      for (const blocked of [false, true]) {
+        resetData(); APP_DATA.permGroups = [{ id: 'CU', perms: { carRegManage: true, docManage: true } }];
+        APP_DATA.users.push({ id: 2, username: 'x', name: 'X', dept: 'Phòng A', perms: { carRegManage: true, docManage: !blocked }, permOverrides: blocked ? { docManage: false } : null, groupIds: ['CU'], active: true, pass: 'hashed:x' });
+        const mine = () => APP_DATA.users.find(x => x.id === 2);
+        const put = (o) => api('POST', '/api/data/users', [{ ...ADMIN }, { ...mine(), ...o }], ADMIN);
+        await put({ groupIds: [], permOverrides: null });
+        await put({ perms: { ...mine().perms, carRegManage: false }, permOverrides: null });
+        assert(!mine().perms.carRegManage, 'Tắt phải có tác dụng');
+        await put({ groupIds: ['CU'] });
+        assert(mine().perms.carRegManage, 'Quyền nhóm phải bật lại');
+        assertEqual(!!mine().perms.docManage, !blocked, 'Chặn riêng từ trước');
+      }
+    });
     await run.run('Thôi chức danh khớp nhóm, cùng lúc admin tích quyền riêng: quyền vừa tích phải lưu, quyền nhóm phải hết', async () => {
       resetData(); APP_DATA.permGroups = [{ id: 'G', perms: { hrAttendanceManage: true }, jobTitles: ['Giám Đốc'] }];
       const u = { id: 2, username: 'x', name: 'X', dept: 'Phòng A', jobTitle: 'Giám Đốc', jobTitleGroupIds: ['G'], perms: { hrAttendanceManage: true }, groupIds: [], active: true, pass: 'hashed:x' };

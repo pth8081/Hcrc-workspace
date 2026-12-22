@@ -1012,6 +1012,7 @@ function buildPermMatrixRowChanges(kind, target, row) {
     touched.forEach(([path, val]) => {
       const top = path.split('.')[0];
       if (top === 'moduleAccess') setPermMatrixDeep(newPermOverrides, path, val);
+      else if (isEmptyPermValue(newPerms[top])) delete newPermOverrides[top]; // thu hồi, không phải chặn riêng
       else newPermOverrides[top] = newPerms[top];
     });
   }

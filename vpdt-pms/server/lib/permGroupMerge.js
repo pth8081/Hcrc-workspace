@@ -182,7 +182,9 @@ function permOverridesAfterLeavingGroups(user, before, permGroups) {
         if ((a[m] !== false) !== (b[m] !== false)) own[k] = { ...(own[k] || {}), [m]: b[m] !== false };
       }
     } else if (!(isEmptyPerm(was[k]) && isEmptyPerm(now[k])) && JSON.stringify(was[k]) !== JSON.stringify(now[k])) {
-      own[k] = now[k] === undefined ? false : now[k];
+      // Tắt quyền lúc không có nhóm chỉ là thu hồi, không phải chặn riêng: ghi false sẽ đè mất quyền nhóm cấp sau này.
+      if (isEmptyPerm(now[k])) delete own[k];
+      else own[k] = now[k];
     }
   }
   return own;
