@@ -1181,7 +1181,7 @@ function onReportDetailColumnToggleFromCheckbox(moduleKey, colKey, checkboxEl) {
 function resetReportDetailFilters(moduleKey) {
   reportDetailFilterValues[moduleKey] = {};
   const container = document.getElementById('reportsContent');
-  if (container) renderModuleReport(moduleKey, container);
+  if (container) renderModuleReport(moduleKey, container, ++reportsRenderSeq);
 }
 
 function buildReportDetailResultsHTML(moduleKey) {

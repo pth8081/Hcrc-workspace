@@ -82,6 +82,13 @@ async function main() {
       await leaf('contract');
       await walk('reports', 'reportsPaneBar', 'reportsContent', ['STATS', 'EXTRA', 'DETAIL'], '#reportsSection', '2-hop-dong');
       assert(await page.isVisible('#reportDetailResultsWrap'), 'bảng tra cứu mở sẵn');
+      const n = await page.evaluate(async () => { // đặt lại bộ lọc rồi chuyển module ngay: dữ liệu về muộn không vẽ đè
+        const c = REPORT_MODULE_CONFIGS.contract, real = c.getRecords; c.getRecords = async (...a) => { await new Promise(r => setTimeout(r, 150)); return real(...a); };
+        resetReportDetailFilters('contract'); selectReportsNavL1('SUMMARY'); await new Promise(r => setTimeout(r, 300)); c.getRecords = real;
+        return document.querySelectorAll('#reportsContent [data-pane="DETAIL"]').length;
+      });
+      assertEqual(n, 0, 'module cũ không vẽ đè lên Tổng Hợp');
+      await leaf('contract'); await go('reports', 'DETAIL');
       await leaf('car');
       assertEqual(await bar('reportsPaneBar'), 'STATS DETAIL*');
       await go('reports', 'STATS');

@@ -1115,7 +1115,7 @@ const NGHIEP_VU_DOCS = {
       { role: 'Người Phụ Trách/toàn quyền hồ sơ', text: '<b>"🔁 Giao Lại" (11/2026)</b>: ở tab "🛠️ Thực hiện", trên mỗi dòng công việc chưa nghiệm thu xong — bấm "🔁 Giao Lại" để đổi sang 1 nhân viên khác thực hiện (không cần người đó có quyền gì trong hệ thống). Chỉ đổi "Người Thực Hiện" — Người Nghiệm Thu ở tab "✅ Nghiệm thu" GIỮ NGUYÊN, không đổi theo.' },
       { role: 'Người nghiệm thu', text: 'tab "✅ Nghiệm thu" — cùng dữ liệu cây công việc với Thực hiện, chỉ nghiệm thu/bổ sung được công việc đang ở trạng thái "Đang nghiệm thu" (danh sách công việc bên Thực hiện tạo sẽ tự xuất hiện ở đây).' },
       { text: 'Xem tổng hợp tiến độ toàn bộ dự án: tab "📈 Báo cáo" — bấm vào số liệu Tổng CV/Đã Nghiệm Thu/Đang Thực Hiện/Chưa Bắt Đầu để mở nhanh đúng nhóm công việc đó.' },
-      { text: 'Tab <b>"📊 Báo Cáo"</b> của QLDA chia thành <b>hàng tab con</b>: Quá Hạn / Theo Hồ Sơ / Toàn Bộ Công Việc (có Xuất Excel). Bộ lọc phía trên áp dụng cho mọi tab con.' },
+      { text: 'Tab <b>"📈 Báo cáo"</b> của QLDA chia thành <b>hàng tab con</b>: Quá Hạn / Theo Hồ Sơ / Toàn Bộ Công Việc (có Xuất Excel). Hai ô lọc "(Tổng Quan)" chỉ tác động tab Toàn Bộ Công Việc.' },
       { role: 'Người đặt hàng', text: 'luồng riêng CÓ phê duyệt — vào tab <b>"📦 Đơn Hàng"</b> → chọn "🏬 Đặt Hàng Tại Siêu Thị" hoặc "🏢 Đặt Hàng Tại HO" → tạo đơn → mục "🧾 Duyệt Nhập/Hủy Đơn Hàng" để duyệt nhập/huỷ đơn, không đi qua QLDA.' },
     ],
     footer: { left: [
@@ -1264,7 +1264,7 @@ const NGHIEP_VU_DOCS = {
       { text: 'Trước khi áp dụng, có thể bấm "🔍 Kiểm Tra Hợp Lệ" (tuỳ chọn, chỉ cảnh báo lỗi) hoặc "🔀 So Sánh Với Bản Đang Áp Dụng" để đối chiếu.' },
       { text: 'Bấm <b>"✅ Áp Dụng Phiên Bản Này"</b> để có hiệu lực ngay — bản đang áp dụng cũ tự chuyển sang Lưu trữ, không cần ai duyệt lần 2. Sau khi Áp Dụng xong, hệ thống TỰ chuyển sang tab "🖼️ Sơ Đồ Trực Quan" để xem ngay sơ đồ khối cấp Phòng Ban vừa cập nhật — bấm <b>"🖼️ Tải Ảnh (PNG)"</b> hoặc <b>"⬇️ Tải SVG (Vector)"</b> để tải về.' },
       { text: 'Chỉ vừa đổi phòng ban/chức danh 1-2 người mà chưa muốn áp dụng cả phiên bản mới: bấm riêng "🔄 Đồng Bộ Quản Lý Trực Tiếp" để cập nhật ngay field này.' },
-      { text: 'Cấu hình luồng KPI theo cấp bậc: tab "🎯 Cấu Hình Đánh Giá KPI" → bấm "Thêm Quan Hệ".' },
+      { text: 'Cấu hình luồng KPI theo cấp bậc: tab "🎯 Cấu Hình Đánh Giá KPI" → tab con <b>"📋 Luồng Đánh Giá"</b> → bấm "Thêm Quan Hệ". Muốn biết ai đánh giá một nhân viên: tab con <b>"🔍 Tra Cứu Theo Nhân Viên"</b>.' },
       { text: 'Đặt Định Biên cho 1 vị trí (10/2026): mở bản Nháp → "✏️ Sửa" vị trí đó → điền số vào ô "Định Biên (tuỳ chọn)" → Lưu. Xem báo cáo tổng hợp: bấm <b>"📋 Báo Cáo Định Biên Nhân Sự"</b> (phía trên cây) — bảng hiện Định Biên/Thực Tế/Chênh Lệch theo ĐÚNG phiên bản đang chọn, có nút "📊 Xuất Excel".' },
       { text: '(11/2026) Đặt/sửa Định Biên cho NHIỀU vị trí 1 lúc (không cần mở từng vị trí): trong modal "📋 Báo Cáo Định Biên Nhân Sự", bấm <b>"📥 Tải Mẫu Định Biên"</b> → mở file Excel vừa tải (từ 11/2026 ĐỢT 2 có thêm 3 cột THAM KHẢO "Kiêm Nhiệm"/"Đang Bàn Giao Nghỉ Việc"/"Thai Sản-Nghỉ Ốm" giúp quyết định đặt Định Biên Mới bao nhiêu, sửa các cột này không có tác dụng gì), sửa đúng cột "Định Biên Mới (*)" cho các vị trí cần đổi (để trống = bỏ định biên) → lưu file → quay lại modal, bấm <b>"📤 Nhập Định Biên"</b> → chọn file vừa sửa → bấm "Nhập". Hệ thống báo ngay số vị trí đã cập nhật và danh sách dòng bị bỏ qua (nếu có) kèm lý do. Chỉ áp dụng được lên bản đang ở trạng thái Nháp.' },
       { text: 'Dựng/thay cả cây bằng Excel (thay vì bấm "+ Thêm" từng node): bấm <b>"📤 Nhập Excel (Bản Nháp Mới)"</b> ở thanh Phiên bản → bấm "⬇️ Tải Mẫu Excel" trong modal → điền file: mỗi dòng là 1 Phòng Ban (để trống "Chức Danh") hoặc 1 Vị Trí (điền "Chức Danh"), dùng cột "Cấp 1".."Cấp 5" ghi TÊN Phòng Ban chứa dòng đó (không cần mã gì, gõ lặp lại đúng tên Phòng Ban trên mọi dòng thuộc Phòng Ban đó) → chọn file đã điền, xem trước kết quả đọc được → đặt tên bản → "✅ Tạo Bản Nháp Mới Từ File". Luôn tạo 1 bản Nháp HOÀN TOÀN MỚI, còn dòng nào lỗi thì KHÔNG tạo bản nháp nào cả (sửa file rồi nhập lại).' },
@@ -1379,7 +1379,7 @@ const NGHIEP_VU_DOCS = {
     ] },
     steps: [
       { text: 'Vào <b>💼 Nhân Sự ▾ → 📊 Báo Cáo</b> (sidebar — nút này nằm CUỐI CÙNG trong dropdown Nhân Sự; đừng nhầm với mục "📊 Báo Cáo" cấp 1 — module Báo Cáo & Biểu Mẫu dùng chung, đứng riêng trên sidebar) → chọn 1 trong 6 sub-tab ngay đầu màn.' },
-      { text: 'Tab <b>"📊 Tổng Quan"</b>: xem ngay 8 chỉ số brief (không cần bấm gì) — tổng đang làm việc/đang nghỉ phép dài hạn, tách HO/STCH, Onboarding/Offboarding đang thực hiện, hợp đồng sắp hết hạn, lượt Bổ Nhiệm/Điều Động đang thử thách. Khối lọc + bảng chi tiết cũ (vào làm/nghỉ việc/tăng lương...) vẫn còn ngay dưới, bấm <b>"🔍 Xem Báo Cáo"</b> sau khi chọn khoảng thời gian.' },
+      { text: 'Tab <b>"📊 Tổng Quan"</b>: xem ngay 8 chỉ số brief (không cần bấm gì) — tổng đang làm việc/đang nghỉ phép dài hạn, tách HO/STCH, Onboarding/Offboarding đang thực hiện, hợp đồng sắp hết hạn, lượt Bổ Nhiệm/Điều Động đang thử thách. Bảng chi tiết (vào làm/nghỉ việc/tăng lương...) nằm ở các tab con bên cạnh, bấm <b>"🔍 Xem Báo Cáo"</b> sau khi chọn khoảng thời gian.' },
       { text: 'Tab "📊 Tổng Quan" chia thành <b>hàng tab con</b>: Số Liệu Chung / Biến Động Nhân Sự (vào làm, nghỉ việc, tăng lương, đổi chức danh) / Hợp Đồng (sắp hết hạn, gia hạn, theo tình trạng).' },
       { text: 'Tab <b>"📅 Theo Tuần"/"📆 Theo Tháng"/"💰 Điều Chỉnh Lương"/"🔀 Bổ Nhiệm/Điều Động"/"👨‍👩‍👧 Người Phụ Thuộc"</b>: chọn bộ lọc tương ứng → bấm <b>"🔍 Xem"</b> để xem bảng, hoặc <b>"📤 Xuất Excel"</b> để tải về file đầy đủ (không cần bấm Xem trước).' },
     ],
@@ -1600,7 +1600,7 @@ const NGHIEP_VU_DOCS = {
       { text: 'Chưa/không đồng bộ được DSmart: vẫn ở tab con "🔄 Đồng Bộ DSmart", kéo xuống khối <b>"📤 Nhập/Xuất Dữ Liệu Thủ Công"</b> → bấm <b>"📥 Tải File Mẫu"</b>, điền tay rồi bấm <b>"📤 Nhập File"</b> (.xlsx) để nạp lên; hoặc chọn Từ Ngày/Đến Ngày rồi bấm <b>"📊 Xuất File"</b> để lấy lại dữ liệu đang có mà chỉnh sửa/bổ sung.' },
       { text: 'Sửa điều khoản đã Kích Hoạt: không sửa trực tiếp được — bấm "Nhân Bản" thành 1 bản Nháp mới (version+1) rồi sửa/kích hoạt lại.' },
       { text: 'Xem số liệu đã tính: tab "📊 Báo Cáo" (chỉ cần quyền xem báo cáo, không cần quyền quản lý/kích hoạt).' },
-      { text: 'Tab "📊 Báo Cáo" chia thành <b>hàng tab con</b>: Chi Tiết Điều Khoản / BAS Theo NCC / Đạt Bậc Thang / So Sánh Kỳ. Bộ lọc NCC và ngày nằm phía trên; mỗi tab con có nút Xuất Excel riêng.' },
+      { text: 'Tab "📊 Báo Cáo" chia thành <b>hàng tab con</b>: Chi Tiết Điều Khoản / BAS Theo NCC / Đạt Bậc Thang / So Sánh Kỳ. Bộ lọc NCC và ngày phía trên áp dụng cho hai tab đầu; mỗi tab con có nút Xuất Excel riêng.' },
     ],
     footer: { left: [
       { label: 'Tách biệt nhiệm vụ (mục 8 tài liệu)', text: 'người TẠO/SỬA điều khoản (quyền Quản Lý) KHÔNG tự động KÍCH HOẠT được — phải người khác có quyền Kích Hoạt riêng mới bật điều khoản sang Đang Hoạt Động, vì liên quan trực tiếp số tiền chiết khấu lớn với NCC.' },

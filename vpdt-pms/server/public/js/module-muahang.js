@@ -655,7 +655,7 @@ function exportMhReportDetail() {
     const term = termById(c.termId);
     const includedInBas = term ? term.includedInBas !== false : true;
     return [vendorByIdName(c.vendorId), c.termCode || '', term?.termType || '', AMOUNT_MODE_LABEL[term?.amountMode] || AMOUNT_MODE_LABEL.PERCENT_TIERED,
-      includedInBas ? 'Có' : 'Không', c.periodStart, c.periodEnd, Number(c.basisAmount) || 0, Number(c.rebateAmount) || 0,
+      includedInBas ? 'Có' : 'Không', formatDateVN(c.periodStart), formatDateVN(c.periodEnd), Number(c.basisAmount) || 0, Number(c.rebateAmount) || 0,
       c.calculatedByName || c.calculatedBy || '', c.id ? new Date(c.id).toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }) : ''];
   });
   downloadXlsxFromServer('ChiTietDieuKhoanNCC.xlsx', 'Chi Tiết Điều Khoản', columns, data);
@@ -694,7 +694,7 @@ function renderMhReportByVendor(rows, vendorByIdName, termById) {
 }
 function exportMhReportByVendor() {
   const columns = ['NCC', 'Kỳ Từ', 'Kỳ Đến', 'Tổng Tính BAS', 'Không Tính Vào BAS'];
-  const data = mhReportByVendorRowsCache.map(g => [g.vendorCode, g.periodStart, g.periodEnd, g.basTotal, g.excludedTotal]);
+  const data = mhReportByVendorRowsCache.map(g => [g.vendorCode, formatDateVN(g.periodStart), formatDateVN(g.periodEnd), g.basTotal, g.excludedTotal]);
   downloadXlsxFromServer('TongHopBasTheoNccTheoKy.xlsx', 'Tổng Hợp BAS', columns, data);
 }
 

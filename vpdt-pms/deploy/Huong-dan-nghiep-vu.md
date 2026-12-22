@@ -15383,7 +15383,9 @@ Mở rộng hàng tab con của v32.66–v32.67. Chỉ sắp xếp lại chỗ h
 | Nhân Sự → Báo Cáo → Tổng Quan | Số Liệu Chung, Biến Động Nhân Sự, Hợp Đồng |
 | Cơ Cấu Tổ Chức → Cấu Hình Đánh Giá KPI | Luồng Đánh Giá, Tra Cứu Theo Nhân Viên |
 
-- Bộ lọc của báo cáo luôn nằm ngoài tab con, áp dụng cho mọi tab con.
+- Bộ lọc của báo cáo luôn nằm ngoài tab con; phạm vi lọc như trước. Không theo bộ lọc: Đạt Bậc Thang và So Sánh Kỳ
+  (Mua Hàng), các chỉ số nhanh (Nhân Sự). Hai ô lọc "(Tổng Quan)" của QLDA chỉ tác động tab Toàn Bộ Công Việc.
+- Ngày trong các màn này và trong file Excel của Mua Hàng → Báo Cáo hiện dạng dd/mm/yyyy.
 - Khối "🔍 2. Tra Cứu Chi Tiết" nay mở sẵn trong tab con Tra Cứu & Xuất.
 - Onboarding/Offboarding và Hợp Đồng Lao Động giữ nguyên vì chỉ có một danh sách.
 
