@@ -2386,6 +2386,13 @@ async function confirmUniformReconcileAllocation(periodId) {
 }
 
 // ============ E) Phân Bổ Của Siêu Thị Tôi — Xác Nhận Nhận (uniformStoreManage) ============
+// ALLOCATED, hoặc đã RECEIVED nhưng hàng chưa vào kho (lỗi CSDL giữa chừng) — mirror isReceivedButNotStocked
+// ở routes/records.js.
+function isUniformRegistrationAwaitingStock(r) {
+  return r.status === 'ALLOCATED' || (r.status === 'RECEIVED'
+    && !(DB.uniformPeriods || []).some(p => p.source === 'REGISTRATION' && p.regPeriodId === r.periodId
+      && (p.allocations || []).some(a => a.dept === r.dept)));
+}
 function renderUniformReceiveQueue() {
   const wrap = document.getElementById('uniformReceiveListWrap');
   const noNote = document.getElementById('uniformNoReceivePendingNote');
@@ -2400,7 +2407,7 @@ function renderUniformReceiveQueue() {
         <div class="mt-0.5">${uniformRegStatusBadge(r.status)}</div>
       </div>
       <div class="flex items-center gap-2">
-        ${r.status === 'ALLOCATED' ? `<button type="button" data-op="receiveUniformRegistrationAction" data-arg0="${r.id}" class="bg-amber-600 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-amber-700">✅ Xác Nhận Đã Nhận</button>` : ''}
+        ${isUniformRegistrationAwaitingStock(r) ? `<button type="button" data-op="receiveUniformRegistrationAction" data-arg0="${r.id}" class="bg-amber-600 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-amber-700">✅ Xác Nhận Đã Nhận</button>` : ''}
         <button type="button" data-op="viewUniformRegistrationSlip" data-arg0="${r.id}" class="text-teal-700 hover:underline text-xs font-bold">🖨️ Phiếu</button>
       </div>
     </div>

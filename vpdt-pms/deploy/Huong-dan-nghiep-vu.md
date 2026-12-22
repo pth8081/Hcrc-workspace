@@ -15179,7 +15179,7 @@ trong file này còn nhắc tới 2 màn đó không còn áp dụng.
 - **Mã SKU** nay được sinh khi siêu thị xác nhận đã nhận ở luồng mới.
 - **Sửa lỗi "✅ Xác Nhận Đã Nhận"**: trước đây nếu CSDL lỗi đúng lúc ghi kho,
   đăng ký đã chuyển "Đã nhận" nhưng hàng không vào kho và bấm lại bị từ chối.
-  Nay đăng ký tự trở về chờ nhận để siêu thị bấm lại.
+  Nay nút vẫn hiện để siêu thị bấm lại, hàng chỉ vào kho đúng 1 lần.
 - **Phân quyền**: bỏ checkbox "Đồng Phục — Kỳ Cấp Phát" ở Mục 0; quyền
   `uniformApprove` nay chỉ còn dùng để duyệt Điều Chuyển Kho.
 

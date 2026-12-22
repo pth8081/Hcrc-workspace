@@ -230,6 +230,14 @@ async function main() {
       assert(shadowExists, 'Phải tự tạo 1 bản ghi uniformPeriods "ẩn danh" (source:REGISTRATION) để vật chất hoá vào tồn kho');
     });
 
+    await run.run('Nút "Xác Nhận Đã Nhận" ẩn khi hàng đã vào kho, hiện lại nếu đã RECEIVED mà kho chưa ghi', async () => {
+      const btn = page.locator('#uniformReceiveListWrap [data-op="receiveUniformRegistrationAction"]');
+      assertEqual(await btn.count(), 0, 'Hàng đã vào kho thì không còn nút');
+      await page.evaluate(() => { window.__savedPeriods = DB.uniformPeriods; DB.uniformPeriods = []; renderUniformReceiveQueue(); });
+      assertEqual(await btn.count(), 1, 'RECEIVED nhưng chưa vào kho thì phải còn nút để ghi nốt');
+      await page.evaluate(() => { DB.uniformPeriods = window.__savedPeriods; renderUniformReceiveQueue(); });
+    });
+
     // ===== 9) Khối 0: tắt moduleAccess.uniform -> chặn hẳn API tạo mới, kể cả HC =====
     await run.run('Khối 0: tắt moduleAccess.uniform -> POST uniformStockIns/create bị chặn 403', async () => {
       await loginAs(page, HC);

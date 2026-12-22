@@ -28,7 +28,6 @@ async function withLocked(c, id, fn) {
   const i = (db[c] || []).findIndex(x => x.id === id);
   if (i < 0) throw new HttpError(404, 'Không tìm thấy hồ sơ');
   const next = await fn(clone(db[c][i]));
-  if (fail.revert && next.status === 'ALLOCATED') throw new Error('SQL timeout');
   db[c][i] = next; writes.push(c);
   return clone(next);
 }
@@ -110,21 +109,14 @@ const srv = http.createServer(server).listen(0, '127.0.0.1', async () => {
     assert.strictEqual((await receive('A', 1)).status, 200);
     assert.strictEqual(stockOf('ST A'), 3);
   });
-  await test('Lỗi CSDL khi ghi kho -> đăng ký trở về ALLOCATED, bấm lại thì hàng vào kho đủ', async () => {
+  await test('Lỗi CSDL khi ghi kho -> bấm lại thì hàng vào kho đúng 1 lần; siêu thị khác không lợi dụng được', async () => {
     fail.insert = true;
     assert.strictEqual((await receive('A', 1)).status, 500);
-    assert.strictEqual(db.uniformRegistrations[0].status, 'ALLOCATED');
-    assert.strictEqual((await receive('A', 1)).status, 200);
-    assert.strictEqual(stockOf('ST A'), 3);
-  });
-  await test('Cả bước trả trạng thái cũng lỗi -> gọi lại vẫn ghi nốt được, đúng 1 lần; siêu thị khác không lợi dụng được', async () => {
-    fail.insert = true; fail.revert = true;
-    await receive('A', 1);
-    assert.strictEqual(db.uniformRegistrations[0].status, 'RECEIVED');
-    fail = {};
+    assert.strictEqual(stockOf('ST A'), 0);
     assert.strictEqual((await receive('B', 1)).status, 403);
     assert.strictEqual((await receive('A', 1)).status, 200);
     assert.strictEqual((await receive('A', 1)).status, 409);
+    assert.strictEqual(db.uniformRegistrations[0].status, 'RECEIVED');
     assert.strictEqual(stockOf('ST A'), 3);
   });
 
