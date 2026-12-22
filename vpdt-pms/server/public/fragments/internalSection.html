@@ -26,6 +26,8 @@
         <button type="button" data-op="setTrainingLmsTab" data-arg0="ONBOARDING" id="btnTrainingLmsOnboarding" class="px-3 py-1 rounded text-xs font-bold bg-gray-200 text-gray-700">🆕 Đào Tạo Tân Binh</button>
         <button type="button" data-op="setTrainingLmsTab" data-arg0="TESTS" id="btnTrainingLmsTests" class="px-3 py-1 rounded text-xs font-bold bg-gray-200 text-gray-700">🧪 Ngân Hàng Câu Hỏi</button>
       </div>
+      <!-- Tab con của tab LMS đang mở, xem PANE_GROUPS.training (module-internalcomms-daotao.js) -->
+      <div id="trainingPaneBar" class="hidden flex flex-wrap gap-x-4 gap-y-1 border-b"></div>
 
       <!-- DASHBOARD — chia 2 phần (10/2026, theo yêu cầu BP Đào Tạo): "Theo Kế Hoạch Tháng" (tái dùng
            computeTrainingPlanDashboard() đã có, đối chiếu kế hoạch/thực tế theo 1 KHOẢNG tháng) + "Tổng
@@ -228,7 +230,7 @@
            biệt với "title" (tên hiển thị riêng của TỪNG lớp cụ thể, không đổi ý nghĩa). Quản lý (tạo/
            xoá) chỉ trainingManage — trainingInstruct chỉ ĐỌC danh sách này khi tạo/sửa lớp mình phụ trách. -->
       <div id="trainingLmsCoursesPanel" class="hidden space-y-4">
-        <form id="trainingCourseForm" data-op-submit="submitTrainingCourse" class="hidden bg-white p-3 rounded border text-xs space-y-3">
+        <form id="trainingCourseForm" data-pane="COURSES_FORM" data-op-submit="submitTrainingCourse" class="hidden bg-white p-3 rounded border text-xs space-y-3">
           <h4 id="trainingCourseFormTitle" class="font-bold text-gray-700">➕ Tạo Chương Trình Mới</h4>
           <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div>
@@ -261,7 +263,7 @@
           </div>
         </form>
         <p id="trainingCourseNoPermNote" class="hidden text-xs text-gray-500 italic bg-gray-50 border rounded p-3">⛔ Bạn không có quyền quản lý danh mục chương trình — chỉ có thể xem/chọn khi tạo lớp học hoặc tài liệu.</p>
-        <div class="space-y-3">
+        <div class="space-y-3" data-pane="COURSES_LIST">
           <h3 class="font-bold text-gray-800">🎓 Danh Sách Chương Trình</h3>
           <!-- Đổi từ bảng sang dạng thẻ (10/2026, theo yêu cầu người dùng) — cùng khuôn
                #recruitmentJobsContainer (Tuyển Dụng): renderTrainingCourses() ở
@@ -276,7 +278,7 @@
            renderTrainingPlanDashboard()). Quản lý (tạo/sửa) CHỈ trainingManage, XOÁ chỉ Admin (cùng khuôn
            "xóa = quyền tối cao" như mọi collection Đào Tạo khác). -->
       <div id="trainingLmsPlansPanel" class="hidden space-y-4">
-        <form id="trainingPlanForm" data-op-submit="submitTrainingPlan" class="hidden bg-white p-3 rounded border text-xs space-y-3">
+        <form id="trainingPlanForm" data-pane="PLANS_FORM" data-op-submit="submitTrainingPlan" class="hidden bg-white p-3 rounded border text-xs space-y-3">
           <h4 id="trainingPlanFormTitle" class="font-bold text-gray-700">➕ Lập Kế Hoạch Đào Tạo Mới</h4>
           <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div>
@@ -386,7 +388,7 @@
         <p id="trainingPlanNoPermNote" class="hidden text-xs text-gray-500 italic bg-gray-50 border rounded p-3">⛔ Bạn không có quyền lập kế hoạch đào tạo — chỉ có thể xem.</p>
 
         <!-- Nhập Kế Hoạch Từ Excel (theo tháng) -->
-        <div id="trainingPlanImportSection" class="hidden bg-white p-3 rounded border text-xs space-y-2">
+        <div id="trainingPlanImportSection" data-pane="PLANS_FORM" class="hidden bg-white p-3 rounded border text-xs space-y-2">
           <h4 class="font-bold text-gray-700">📥 Nhập Kế Hoạch Từ Excel (theo tháng)</h4>
           <div class="flex flex-wrap items-center gap-3">
             <a href="/api/training/plan-template" class="text-indigo-600 font-bold text-xs hover:underline">⬇️ Tải Mẫu Excel</a>
@@ -409,7 +411,7 @@
           <button type="button" id="tpImportConfirmBtn" data-op="confirmTrainingPlanImport" class="hidden bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded text-xs font-bold">✅ Xác Nhận Nhập Các Dòng Hợp Lệ</button>
         </div>
 
-        <div class="space-y-3">
+        <div class="space-y-3" data-pane="PLANS_LIST">
           <h3 class="font-bold text-gray-800">📋 Danh Sách Kế Hoạch Đào Tạo</h3>
           <div class="overflow-x-auto">
             <table class="w-full border-collapse border text-xs bg-white">
@@ -426,7 +428,7 @@
 
         <!-- Theo Dõi Thực Hiện + Dashboard (Đợt 5) — số thực tế tính SỐNG từ trainingClasses/
              trainingRegistrations tại thời điểm xem, KHÔNG lưu ở đâu cả (xem renderTrainingPlanDashboard()). -->
-        <div class="bg-emerald-50 border border-emerald-200 rounded p-4 space-y-3">
+        <div data-pane="PLANS_TRACK" class="bg-emerald-50 border border-emerald-200 rounded p-4 space-y-3">
           <h3 class="font-bold text-emerald-900 text-base flex items-center gap-2">🎯 Theo Dõi Thực Hiện &amp; Dashboard</h3>
           <p class="text-xs text-emerald-700">So sánh kế hoạch với số liệu THẬT đã phát sinh ở Lớp Học/Đăng Ký — để trống Tháng để xem tổng hợp toàn bộ các tháng đã lập kế hoạch.</p>
           <div class="flex flex-wrap items-end gap-3">
@@ -463,7 +465,7 @@
         <!-- Báo Cáo Đào Tạo Tổng Hợp (5 sheet, theo mẫu Excel BP Đào Tạo, 11/2026) — RIÊNG với Dashboard
              Theo Dõi Thực Hiện ở trên, nguồn chính là trainingClasses/trainingRegistrations thật (không
              phải kế hoạch nhập tay) — xem computeTrainingReportFull()/exportTrainingReportFullExcel(). -->
-        <div class="bg-indigo-50 border border-indigo-200 rounded p-4 space-y-3">
+        <div data-pane="PLANS_REPORT" class="bg-indigo-50 border border-indigo-200 rounded p-4 space-y-3">
           <h3 class="font-bold text-indigo-900 text-base flex items-center gap-2">📑 Báo Cáo Đào Tạo Tổng Hợp (Theo Năm)</h3>
           <p class="text-xs text-indigo-700">Xuất 1 file Excel 5 sheet (Data chi tiết/Báo cáo/Báo cáo Tân binh/Báo cáo tổng hợp/Báo cáo Giảng viên nội bộ) theo đúng mẫu BP Đào Tạo đang dùng — tính trực tiếp từ Lớp Học/Đăng Ký thật trong năm đã chọn.</p>
           <div class="flex flex-wrap items-end gap-3">
@@ -492,7 +494,7 @@
 
       <!-- KHO TÀI LIỆU -->
       <div id="trainingLmsDocsPanel" class="hidden space-y-4">
-        <form id="trainingDocForm" data-op-submit="submitTrainingDocument" class="hidden bg-white p-3 rounded border text-xs space-y-3">
+        <form id="trainingDocForm" data-pane="DOCS_FORM" data-op-submit="submitTrainingDocument" class="hidden bg-white p-3 rounded border text-xs space-y-3">
           <h4 id="trainingDocFormTitle" class="font-bold text-gray-700">➕ Thêm Tài Liệu Vào Kho</h4>
           <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div>
@@ -561,11 +563,11 @@
           </div>
         </form>
         <p id="trainingDocNoPermNote" class="hidden text-xs text-gray-500 italic bg-gray-50 border rounded p-3">⛔ Bạn không có quyền thêm tài liệu vào kho — chỉ có thể xem/tải.</p>
-        <div>
+        <div data-pane="DOCS_LIST">
           <label class="block text-xs font-semibold text-gray-600 mb-1">Lọc theo Loại Đào Tạo</label>
           <select id="trainingDocFilterCategory" data-op-change="onTrainingDocFilterCategoryChange" class="border p-1.5 rounded bg-white text-xs"></select>
         </div>
-        <div class="space-y-3">
+        <div class="space-y-3" data-pane="DOCS_LIST">
           <h3 class="font-bold text-gray-800">📁 Kho Tài Liệu Đào Tạo</h3>
           <div id="trainingDocumentsContainer" class="grid grid-cols-1 md:grid-cols-2 gap-2"></div>
           <div id="paginationContainer_trainingDocuments"></div>
@@ -576,7 +578,7 @@
            buộc riêng của cấp đó, và chỉ được xác nhận cấp N sau khi cấp N-1 đã được xác nhận — xem
            addCpStageRow()/computeCareerPathStageStatuses() bên dưới). -->
       <div id="trainingLmsPathsPanel" class="hidden space-y-4">
-        <form id="careerPathForm" data-op-submit="submitCareerPath" class="hidden bg-white p-3 rounded border text-xs space-y-3">
+        <form id="careerPathForm" data-pane="PATHS_FORM" data-op-submit="submitCareerPath" class="hidden bg-white p-3 rounded border text-xs space-y-3">
           <h4 class="font-bold text-gray-700">➕ Tạo Lộ Trình Thăng Tiến Mới</h4>
           <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
             <div>
@@ -608,7 +610,7 @@
           </div>
         </form>
         <p id="careerPathNoPermNote" class="hidden text-xs text-gray-500 italic bg-gray-50 border rounded p-3">⛔ Bạn không có quyền tạo lộ trình thăng tiến — chỉ có thể xem tiến độ của mình.</p>
-        <div class="space-y-3">
+        <div class="space-y-3" data-pane="PATHS_LIST">
           <div class="flex justify-between items-center flex-wrap gap-2">
             <h3 class="font-bold text-gray-800">🪜 Danh Sách Lộ Trình Thăng Tiến</h3>
             <!-- Nút "🔄 Làm Mới" TAY — mirror ĐÚNG approvalHubRefreshBtn (index.html), chỉ tải lại dữ liệu/
@@ -641,7 +643,7 @@
         <div id="onboardingEmployeesDatalist" class="hidden sdd-dropdown" data-sdd-dropdown></div>
 
         <!-- Khối 1: Quản lý danh mục Lộ Trình (trainingManage/admin) -->
-        <div class="bg-white p-3 rounded border text-xs space-y-3">
+        <div data-pane="OB_PATHS" class="bg-white p-3 rounded border text-xs space-y-3">
           <h4 class="font-bold text-gray-700">🆕 Quản Lý Lộ Trình Đào Tạo Tân Binh</h4>
           <form id="onboardingPathForm" data-op-submit="submitOnboardingPath" class="hidden space-y-3">
             <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -702,7 +704,7 @@
         </div>
 
         <!-- Khối 2: Phân Công (trainingManage/admin) -->
-        <div class="bg-emerald-50 p-3 rounded border border-emerald-200 text-xs space-y-3">
+        <div data-pane="OB_ASSIGN" class="bg-emerald-50 p-3 rounded border border-emerald-200 text-xs space-y-3">
           <h4 class="font-bold text-emerald-900">📋 Phân Công Lộ Trình Cho Nhân Viên Mới</h4>
           <div id="onboardingAssignForm" class="hidden flex flex-wrap items-end gap-2">
             <div class="flex-1 min-w-[200px]">
@@ -731,13 +733,13 @@
         </div>
 
         <!-- Khối 3: Lộ Trình Tân Binh Của Tôi (bất kỳ ai được phân công) -->
-        <div id="myOnboardingSection" class="hidden bg-indigo-50 p-3 rounded border border-indigo-200 space-y-3">
+        <div id="myOnboardingSection" data-pane="OB_MINE" class="hidden bg-indigo-50 p-3 rounded border border-indigo-200 space-y-3">
           <h4 class="font-bold text-indigo-900 text-sm">🎒 Lộ Trình Tân Binh Của Tôi</h4>
           <div id="myOnboardingContainer" class="space-y-3"></div>
         </div>
 
         <!-- Khối 4: Đánh Giá Giai Đoạn 3 (onboardingEvaluate, đúng phòng ban/siêu thị) -->
-        <div id="onboardingStage3Section" class="hidden bg-amber-50 p-3 rounded border border-amber-200 space-y-3">
+        <div id="onboardingStage3Section" data-pane="OB_STAGE3" class="hidden bg-amber-50 p-3 rounded border border-amber-200 space-y-3">
           <div class="flex justify-between items-center flex-wrap gap-2">
             <h4 class="font-bold text-amber-900 text-sm">🧑‍🏫 Đánh Giá Giai Đoạn 3 (Nhân Viên Đơn Vị Của Bạn)</h4>
             <!-- Nút "🔄 Làm Mới" TAY — mirror ĐÚNG approvalHubRefreshBtn (index.html), chỉ tải lại dữ liệu/
@@ -753,7 +755,7 @@
 
       <!-- NGÂN HÀNG CÂU HỎI — bài test tạo độc lập, gán vào lớp học khi Tạo Lớp Học Mới (xem tcTestId) -->
       <div id="trainingLmsTestsPanel" class="hidden space-y-4">
-        <form id="trainingTestForm" data-op-submit="submitTrainingTest" class="hidden bg-white p-3 rounded border text-xs space-y-3">
+        <form id="trainingTestForm" data-pane="TESTS_FORM" data-op-submit="submitTrainingTest" class="hidden bg-white p-3 rounded border text-xs space-y-3">
           <h4 id="trainingTestFormTitle" class="font-bold text-gray-700">➕ Tạo Bài Test Mới</h4>
           <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div class="md:col-span-2">
@@ -794,7 +796,7 @@
 
         <!-- Nhập Câu Hỏi Từ Excel — nạp vào danh sách câu hỏi đang soạn dở ở form trên (KHÔNG tự tạo bài
              test), người dùng vẫn bấm "Tạo Bài Test" ở form trên như bình thường sau khi nạp. -->
-        <div id="trainingTestImportSection" class="hidden bg-white p-3 rounded border text-xs space-y-2">
+        <div id="trainingTestImportSection" data-pane="TESTS_FORM" class="hidden bg-white p-3 rounded border text-xs space-y-2">
           <h4 class="font-bold text-gray-700">📥 Nhập Câu Hỏi Từ Excel</h4>
           <p class="text-gray-500">Bước 1 (tuỳ chọn): tải trước các ảnh minh hoạ câu hỏi sẽ dùng. Bước 2: tải mẫu Excel, điền câu hỏi (cột "Ảnh" gõ đúng tên tệp ảnh vừa tải ở Bước 1, hoặc để trống). Bước 3: tải file đã điền lên để xem trước, rồi bấm nạp vào danh sách câu hỏi.</p>
           <div class="space-y-1">
@@ -824,7 +826,7 @@
              gradeTrainingTestSubmission()/gradeTrainingTestEssayAnswers(), lib/recordActions.js). Chỉ
              hiện với ai có khả năng chấm ÍT NHẤT 1 lớp (trainingManage/admin hoặc trainingInstruct) — xem
              renderTrainingEssayGradingQueue(). -->
-        <div id="trainingEssayGradingSection" class="hidden space-y-2 bg-white p-3 rounded border">
+        <div id="trainingEssayGradingSection" data-pane="TESTS_GRADE" class="hidden space-y-2 bg-white p-3 rounded border">
           <div class="flex justify-between items-center flex-wrap gap-2">
             <h3 class="font-bold text-gray-800">📝 Cần Chấm Nghị Luận</h3>
             <!-- Nút "🔄 Làm Mới" TAY — mirror ĐÚNG approvalHubRefreshBtn (index.html), chỉ tải lại dữ liệu/
@@ -837,7 +839,7 @@
           <div id="trainingEssayGradingContainer" class="space-y-2"></div>
         </div>
 
-        <div class="space-y-3">
+        <div class="space-y-3" data-pane="TESTS_LIST">
           <h3 class="font-bold text-gray-800">🧪 Danh Sách Bài Test</h3>
           <div id="trainingTestsContainer" class="grid grid-cols-1 md:grid-cols-2 gap-2"></div>
           <div id="paginationContainer_trainingTests"></div>

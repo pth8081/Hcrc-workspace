@@ -42,6 +42,28 @@ function previewUniformApprovalWorkflow() {
     'Chưa có ai được cấp quyền duyệt Đồng Phục — liên hệ Quản trị viên.');
 }
 
+// Tab con của 2 tab dài — cơ chế dùng chung, xem PANE_GROUPS ở core.js.
+PANE_GROUPS.uniform = {
+  barId: 'uniformPaneBar', rootId: 'uniformSection', tab: () => activeUniformSubTab,
+  panes: {
+    REGISTRATION: [['OVERVIEW', '📈 Tổng Quan'], ['STOCKIN', '🏬 Kho Trung Tâm'], ['PERIOD', '🗓️ Kỳ Đăng Ký'], ['REGISTER', '📝 Đăng Ký'],
+      ['RECONCILE', '⚖️ Đối Soát & Phân Bổ'], ['RECEIVE', '📦 Xác Nhận Nhận Hàng'], ['CATALOG', '📋 Danh Mục']],
+    STORE: [['ISSUED', '📋 Lịch Sử Cấp Phát'], ['HOLDING', '🧍 Đang Giữ'], ['RETURNED', '↩️ Hỏng / Thu Hồi'], ['TRANSFER', '🔁 Điều Chuyển']]
+  },
+  onShow: { OVERVIEW: () => renderUniformDashboard() },
+  pending: () => {
+    const regs = DB.uniformRegistrations || [], periods = DB.uniformRegPeriods || [], transfers = DB.uniformTransfers || [];
+    const isMine = r => r.dept === currentUser.dept;
+    return {
+      REGISTER: periods.filter(p => !isUniformRegPeriodClosedClient(p) && !regs.some(r => r.periodId === p.id && isMine(r))).length,
+      RECONCILE: periods.filter(p => isUniformRegPeriodClosedClient(p) && regs.some(r => r.periodId === p.id && r.status === 'SUBMITTED')).length,
+      RECEIVE: regs.filter(r => isMine(r) && isUniformRegistrationAwaitingStock(r)).length,
+      TRANSFER: transfers.filter(t => (t.status === 'PENDING_APPROVAL' && canApproveUniformClient(currentUser))
+        || (t.status === 'APPROVED' && canManageUniformStore(currentUser) && canConfirmUniformTransferReceiptClient(currentUser, t))).length
+    };
+  }
+};
+
 function setUniformSubTab(subTab) {
   window.scrollTo({ top: 0, behavior: 'auto' }); // Tránh "bay xuống cuối" khi đổi tab con — xem setSystemSubTab().
   const canHc = canManageUniform(currentUser);
@@ -147,6 +169,7 @@ function setUniformSubTab(subTab) {
   if (subTab === 'STOCK') { renderUniformStockStoreFilterOptions(); renderUniformStock(); }
   if (showDashboard) renderUniformDashboard();
   if (subTab === 'MINE') { renderUniformMineTab(); }
+  renderPaneBar('uniform');
 }
 
 // Mã SKU (Phase 2) — sinh 1 LẦN lúc Giám Đốc Siêu Thị xác nhận nhận LẦN ĐẦU 1 (mặt hàng,size), lưu
@@ -1528,6 +1551,7 @@ function renderUniformTransferApprovalQueue() {
     </div>
   `).join('');
   moduleRefreshLastUpdatedLabel('uniTransferApprovalLastUpdated', 'uniform');
+  renderPaneBar('uniform');
 }
 
 // Nút "🔄 Làm Mới" riêng cho màn "Hàng Chờ Duyệt Điều Chuyển" (11/2026) — dùng chung
@@ -1653,6 +1677,7 @@ function renderUniformTransferReceiveQueue() {
     </div>
   `).join('');
   moduleRefreshLastUpdatedLabel('uniTransferReceiveLastUpdated', 'uniform');
+  renderPaneBar('uniform');
 }
 
 // Nút "🔄 Làm Mới" riêng cho màn "Hàng Chờ Xác Nhận Đã Nhận" (11/2026) — cùng cơ chế như trên.
@@ -1791,7 +1816,7 @@ function renderUniformRegProgress() {
   // 6 ô luôn hiện, kể cả khi chưa có kỳ nào.
   const cards = computeUniformRegProgress(periods.length ? Number(sel.value) : null);
   document.getElementById('uniformRegProgressHint').textContent = periods.length
-    ? 'Bấm vào từng ô để xem tên siêu thị' : 'Chưa có kỳ nào. Bấm "+ Tạo Kỳ Đăng Ký" ở khối Kỳ Đăng Ký Đồng Phục để bắt đầu.';
+    ? 'Bấm vào từng ô để xem tên siêu thị' : 'Chưa có kỳ nào. Bấm "+ Tạo Kỳ Đăng Ký" ở tab con Kỳ Đăng Ký để bắt đầu.';
   document.getElementById('uniformRegProgressCards').innerHTML = cards.map(c => {
     const isOpen = uniformRegDashOpenKey === c.key;
     return `<button type="button" data-op="toggleUniformRegProgressCard" data-arg0="${c.key}" aria-expanded="${isOpen}" class="text-left px-3 py-2 rounded border ${isOpen ? 'bg-teal-50 border-teal-700' : 'bg-white hover:bg-gray-50'}">
@@ -2237,7 +2262,7 @@ function renderUniformRegPeriodCatalogPicker() {
       <input type="checkbox" data-op-change="toggleUniformRegPeriodCatalogItem" data-arg0="${escapeHtml(r.key)}" ${uniformRegPeriodCatalogSelection.has(r.key) ? 'checked' : ''}>
       <span>${escapeHtml(r.name)} — ${escapeHtml(r.size)}${r.note ? ' <span class="text-amber-600">📝</span>' : ''}</span>
     </label>
-  `).join('') : `<div class="col-span-full text-gray-500 italic">Chưa có mặt hàng nào trong Danh Mục Đồng Phục — bấm "+ Thêm Mặt Hàng" hoặc "Nhập Excel" ở khối "📋 Danh Mục Đồng Phục" phía trên để thêm trước.</div>`;
+  `).join('') : `<div class="col-span-full text-gray-500 italic">Chưa có mặt hàng nào trong Danh Mục Đồng Phục — bấm "+ Thêm Mặt Hàng" hoặc "Nhập Excel" ở tab con "📋 Danh Mục" phía trên để thêm trước.</div>`;
 }
 function toggleUniformRegPeriodCatalogItem(key) {
   if (uniformRegPeriodCatalogSelection.has(key)) uniformRegPeriodCatalogSelection.delete(key);
@@ -2358,6 +2383,7 @@ function renderUniformRegisterPeriodOptions() {
     openPeriods.map(p => `<option value="${p.id}">${escapeHtml(p.name)}${p.regDeadline ? ` (hạn ${escapeHtml(formatDateVN(p.regDeadline))})` : ''}</option>`).join('');
   if (openPeriods.some(p => String(p.id) === prev)) sel.value = prev;
   renderUniformRegisterForm();
+  renderPaneBar('uniform');
 }
 function renderUniformRegisterForm() {
   const body = document.getElementById('uniformRegisterFormBody');
@@ -2428,6 +2454,7 @@ function renderUniformMyRegistrations() {
       <td class="border p-1.5 text-center"><button type="button" data-op="viewUniformRegistrationSlip" data-arg0="${r.id}" class="text-teal-700 hover:underline text-xs font-bold">🖨️ Phiếu</button></td>
     </tr>
   `).join('') : `<tr><td colspan="4" class="text-center p-4 text-gray-500 italic">Chưa có đăng ký nào.</td></tr>`;
+  renderPaneBar('uniform');
 }
 
 // ============ D) Đối Soát & Điều Chỉnh (Hành Chính — uniformManage) ============
@@ -2481,6 +2508,7 @@ function renderUniformReconcilePeriodOptions() {
   if (candidates.some(p => String(p.id) === prev)) sel.value = prev;
   renderUniformReconcile();
   refreshUniformDashboardIfVisible();
+  renderPaneBar('uniform');
 }
 function renderUniformReconcile() {
   const body = document.getElementById('uniformReconcileBody');
@@ -2724,6 +2752,7 @@ function renderUniformReceiveQueue() {
       </div>
     </div>
   `).join('');
+  renderPaneBar('uniform');
 }
 function receiveUniformRegistrationAction(id) {
   showConfirmModal({

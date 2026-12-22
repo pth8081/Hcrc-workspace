@@ -15309,3 +15309,26 @@ Mã nhân viên lấy từ Hồ Sơ Nhân Sự, chưa có hồ sơ thì dùng t�
   nguyên. Các lần thu hồi cũ không ghi thuộc phiếu nào nên trừ vào phiếu cấp sớm nhất. Tồn kho không đổi.
 
 **Triển khai**: chỉ copy code + `pm2 restart`. Cần khai đủ Mã Điểm cho mọi siêu thị.
+
+
+## Tab con trong Đồng Phục và Đào Tạo (12/2026, v32.66)
+
+Các tab xếp nhiều khối dọc có thêm **hàng tab con** ngay dưới tab lớn, mỗi lần chỉ hiện một khối. Chỉ
+sắp xếp lại chỗ hiển thị: không thêm quyền bật/tắt, không đổi nút, số liệu hay quy trình.
+
+| Tab | Tab con |
+|---|---|
+| Đồng Phục → Đăng Ký & Phân Bổ | Tổng Quan, Kho Trung Tâm, Kỳ Đăng Ký, Đăng Ký, Đối Soát & Phân Bổ, Xác Nhận Nhận Hàng, Danh Mục |
+| Đồng Phục → Xác Nhận / Cấp Phát | Lịch Sử Cấp Phát, Đang Giữ, Hỏng / Thu Hồi, Điều Chuyển (ba nút Cấp / Thu Hồi / Báo Hỏng luôn ở trên) |
+| Đào Tạo → Kế Hoạch Đào Tạo | Danh Sách, Lập Kế Hoạch / Nhập Excel, Theo Dõi Thực Hiện, Báo Cáo Năm |
+| Đào Tạo → Ngân Hàng Câu Hỏi | Danh Sách, Tạo / Sửa Bài Test, Chấm Nghị Luận |
+| Đào Tạo → Đào Tạo Tân Binh | Lộ Trình Của Tôi, Lộ Trình Mẫu, Phân Công, Đánh Giá Giai Đoạn 3 |
+| Đào Tạo → Chương Trình, Kho Tài Liệu, Lộ Trình Thăng Tiến | Danh Sách, Tạo / Sửa |
+
+- Tab con chỉ hiện khi người dùng có quyền xem khối đó. Chỉ có một khối thì không hiện hàng tab con.
+- **Số đỏ** cạnh tên tab con là số việc đang chờ chính người đó xử lý.
+- Mở lại thì vào đúng tab con xem lần cuối trên trình duyệt đó, trừ các tab nhập liệu.
+- Ở Đào Tạo, bấm Sửa trong danh sách thì tự sang form; lưu xong tự về danh sách.
+- Sửa lỗi: rời HCRC Đồng Hành hoặc Tuyển Dụng sang Đào Tạo thì khối cũ không còn hiện sót cuối trang.
+
+**Triển khai**: chỉ copy code + `pm2 restart`.

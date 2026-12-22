@@ -47,7 +47,11 @@ function setInternalSubTab(subTab) {
   // 3 tab dùng KHỐI RIÊNG (không dùng khung đăng bài/tìm kiếm/danh sách bài viết chung): Đào Tạo,
   // Tuyển Dụng và HCRC Đồng Hành (hộp thư hỏi/đáp riêng tư với Nhân Sự).
   const usesOwnSection = subTab === 'TRAINING' || subTab === 'RECRUITMENT' || subTab === 'QNA';
+  // Ẩn/hiện cả 3 khối riêng NGAY TẠI ĐÂY: các nhánh dưới return sớm, để toggle rải ở từng nhánh thì khối của
+  // tab vừa rời đi (VD HCRC Đồng Hành) còn hiện sót ở tab mới.
   document.getElementById('internalTrainingLmsSection').classList.toggle('hidden', subTab !== 'TRAINING');
+  document.getElementById('internalRecruitmentSection').classList.toggle('hidden', subTab !== 'RECRUITMENT');
+  document.getElementById('internalQnaSection').classList.toggle('hidden', subTab !== 'QNA');
   // Thu gọn form nhập (10/2026, pattern mẫu mhVendorFormWrap) — #internalPostForm giờ LUÔN bắt đầu ẨN
   // mỗi khi đổi sub-tab, bất kể usesOwnSection/canCreate (cả 3 sub-tab usesOwnSection return SỚM ngay
   // dưới đây nên không bao giờ chạm tới đoạn canCreate ở cuối hàm — form/nút "+ Đăng Bài Mới" giữ
@@ -68,7 +72,6 @@ function setInternalSubTab(subTab) {
 
   // "Tuyển dụng" (thay "Khen thưởng" cũ) — cũng là khối riêng như Đào tạo, không dùng khung đăng bài
   // chung (đăng tin/giới thiệu ứng viên đi qua form + modal riêng, xem renderRecruitment()).
-  document.getElementById('internalRecruitmentSection').classList.toggle('hidden', subTab !== 'RECRUITMENT');
   if (subTab === 'RECRUITMENT') {
     renderRecruitment();
     return;
@@ -76,7 +79,6 @@ function setInternalSubTab(subTab) {
 
   // "HCRC Đồng Hành" — cũng là khối riêng như Đào tạo/Tuyển dụng. PHẢI return sớm ở đây (trước phần
   // pin-field/chuyên đề/nhãn form bên dưới) vì toàn bộ logic còn lại giả định chỉ còn NEWS/SHARE.
-  document.getElementById('internalQnaSection').classList.toggle('hidden', subTab !== 'QNA');
   if (subTab === 'QNA') {
     renderDynamicInputsForModule('HR_FEEDBACK', 'dynamicFieldsContainer_HR_FEEDBACK');
     renderHrFeedbackInbox();
