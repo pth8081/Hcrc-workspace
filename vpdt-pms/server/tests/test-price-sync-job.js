@@ -66,6 +66,7 @@ stubModule('lib/priceCheckApiClient.js', {
     const hit = mockPriceResults[maHang];
     if (!hit) throw new PriceCheckApiNotFoundError(`Không tìm thấy giá cho mã ${maHang}`);
     if (hit.__error) throw new Error('Giá Bán API lỗi máy chủ (HTTP 500)');
+    if (hit.__wait) await hit.__wait;
     if (hit.__crash) await new Promise(() => {}); // giả lập tiến trình chết giữa chừng
     if (hit.__authError) throw new PriceCheckApiAuthError('Giá Bán API từ chối truy cập (401)');
     return { maHang, tenHang: hit.tenHang || '', maVach: hit.maVach || null, giaThuong: hit.giaThuong ?? null, giaKhuyenMai: hit.giaKhuyenMai ?? null, coKhuyenMai: !!hit.coKhuyenMai, capNhatLuc: hit.capNhatLuc || null };
@@ -202,9 +203,11 @@ const releasePriceSyncSlot = async (maDiem) => { delete appDataStore.priceSyncLo
   check('lượt cũ không gỡ được khoá của lượt khác', await (async () => { await claimPriceSyncSlot('500'); const ok = await updatePriceSyncSlot('500', oldId, null); return ok === false && !!lock(); })());
 
   // 13) Khoá kiểu cũ (chuỗi ngày giờ của bản trước) vẫn hiểu được; dở dang quá 1 ngày thì làm lại từ đầu.
+  priceSnapshots['500'].fetchedAt = oldAt;
   appDataStore.priceSyncLocks = { 500: ago(H) }; checkPriceCallLog = [];
   await resumePriceSyncs();
   check('khoá kiểu cũ: chạy đủ 4 mã', checkPriceCallLog.length === 4 && !lock(), checkPriceCallLog);
+  priceSnapshots['500'].fetchedAt = oldAt;
   appDataStore.priceSyncLocks = { 500: { id: 'x', at: ago(25 * H), startedAt: ago(25 * H), after: 'A3' } }; checkPriceCallLog = [];
   await resumePriceSyncs();
   check('dở dang quá 1 ngày: làm lại đủ 4 mã', checkPriceCallLog.length === 4, checkPriceCallLog);
@@ -223,10 +226,28 @@ const releasePriceSyncSlot = async (maDiem) => { delete appDataStore.priceSyncLo
   check('tới giờ thử lại: lấy được giá mới, gỡ khoá', saved() === 'A1:5 A2:5 A3:5 A4:5' && !lock(), saved());
 
   // 15) Một mã lỗi giữ giá cũ, một mã 404 thì bỏ; vẫn ghi lỗi để biết.
+  priceSnapshots['500'].rows.find(x => x.maHang === 'A2').layLuc = oldAt;
   mockPriceResults = { ...price(6), A2: { __error: true } }; delete mockPriceResults.A3; errLog.length = 0;
   r = await syncStorePriceCatalog('500', { force: true });
   check('mã lỗi giữ giá cũ, mã đối tác hết bán thì bỏ', saved() === 'A1:6 A2:5 A4:6', saved());
   check('có mã lỗi thì ghi 1 dòng Nhật Ký Lỗi', errLog.length === 1 && /1 mã lỗi/.test(errLog[0]), errLog);
+
+  const day = (c) => priceSnapshots['500'].rows.find(x => x.maHang === c).layLuc;
+  check('mã giữ giá cũ giữ cả ngày lấy cũ', day('A2') === oldAt && day('A1') > oldAt, [day('A2'), day('A1')]);
+
+  // 15b) Lượt bị treo tới lúc mất khoá thì không ghi đè bảng giá của lượt mới.
+  priceSnapshots['500'].fetchedAt = oldAt;
+  let wake; mockPriceResults = { ...price(7), A2: { __wait: new Promise(done => { wake = done; }), giaThuong: 7 } };
+  const stuck = syncStorePriceCatalog('500');
+  await new Promise(done => setTimeout(done, 30));
+  lock().at = ago(11 * 60000); mockPriceResults = price(8);
+  await resumePriceSyncs();
+  const good = JSON.stringify(priceSnapshots['500']); wake(); const lost = await stuck;
+  check('lượt mất khoá dừng lại, không ghi đè', lost.results[0].reason === 'lost_slot' && JSON.stringify(priceSnapshots['500']) === good && /:8/.test(saved()), [lost, saved()]);
+  // 15c) Lượt khác vừa xong trong lúc giành khoá thì không chạy lại.
+  checkPriceCallLog = []; appDataStore.priceSyncLocks = { 500: { id: 'x', at: ago(11 * 60000), startedAt: ago(11 * 60000), after: null } };
+  r = await syncStorePriceCatalog('500');
+  check('bảng giá vừa mới xong thì không chạy lại, gỡ khoá', r.results[0].reason === 'not_due' && !checkPriceCallLog.length && !lock(), r);
 
   // 16) Quá 20 mã liên tiếp lỗi thì dừng sớm.
   mockInventoryByMaDiem['600'] = Array.from({ length: 50 }, (_, i) => ({ maHang: `B${100 + i}`, soLuongTon: 1 }));

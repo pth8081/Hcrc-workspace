@@ -55,10 +55,10 @@ PANE_GROUPS.uniform = {
     const regs = DB.uniformRegistrations || [], periods = DB.uniformRegPeriods || [], transfers = DB.uniformTransfers || [];
     const isMine = r => r.dept === currentUser.dept;
     return {
-      REGISTER: periods.filter(p => !isUniformRegPeriodClosedClient(p) && !regs.some(r => r.periodId === p.id && isMine(r))).length,
+      REGISTER: !(DB.stores || []).includes(currentUser.dept) ? 0 : periods.filter(p => !isUniformRegPeriodClosedClient(p) && !regs.some(r => r.periodId === p.id && isMine(r))).length,
       RECONCILE: periods.filter(p => isUniformRegPeriodClosedClient(p) && regs.some(r => r.periodId === p.id && r.status === 'SUBMITTED')).length,
       RECEIVE: regs.filter(r => isMine(r) && isUniformRegistrationAwaitingStock(r)).length,
-      TRANSFER: transfers.filter(t => (t.status === 'PENDING_APPROVAL' && canApproveUniformClient(currentUser))
+      TRANSFER: transfers.filter(t => (t.status === 'PENDING_APPROVAL' && t.requestedBy !== currentUser.username && canApproveUniformClient(currentUser))
         || (t.status === 'APPROVED' && canManageUniformStore(currentUser) && canConfirmUniformTransferReceiptClient(currentUser, t))).length
     };
   }

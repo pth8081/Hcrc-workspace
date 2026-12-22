@@ -15358,10 +15358,12 @@ Mở rộng hàng tab con của v32.66. Chỉ sắp xếp lại chỗ hiển th�
   giá lưu trên máy, có nhãn "📦 Giá lưu trên máy, lấy ngày …". BRGMART báo không có giá thì hiện đúng như vậy.
 - Siêu thị gộp nhiều Mã Điểm (VD "217,305") được tra lần lượt từng Mã Điểm tới khi có giá.
 - **Đồng bộ bảng giá** (1 lần/ngày/siêu thị, khi có người mở Kiểm Soát Hàng Hóa):
-  - Lưu dần mỗi 2 phút. Máy chủ khởi động lại thì tự chạy tiếp từ chỗ dừng (trong vòng khoảng 15 phút).
+  - Lưu dần mỗi 2 phút. Máy chủ khởi động lại thì tự chạy tiếp từ chỗ dừng sau khoảng 10–15 phút, lần
+    lượt từng siêu thị (có người mở tab của siêu thị nào thì siêu thị đó chạy luôn).
   - Mỗi Mã Điểm chỉ một lượt chạy, dù lượt đó kéo dài hơn 1 giờ.
-  - Mã nào lấy lỗi thì giữ giá cũ. Lỗi 20 mã liên tiếp hoặc không lấy được giá nào thì dừng, giữ nguyên bảng cũ,
-    ghi Nhật Ký Lỗi (`jobs/priceSync`) và 1 giờ sau thử lại.
+  - Mã nào lấy lỗi thì giữ giá cũ. Lỗi 20 mã liên tiếp hoặc không lấy được giá nào thì dừng, các mã chưa lấy được
+    giữ giá cũ, ghi Nhật Ký Lỗi (`jobs/priceSync`) và 1 giờ sau thử lại (24 giờ nếu BRGMART báo không có giá cho mọi mã).
+  - Giá lưu ghi riêng ngày lấy của từng mã và chỉ dùng cho đúng siêu thị đã lấy.
 - Cột `CapNhatLuc` ở `dbo.StorePriceSnapshots` là mốc cập nhật giá **do BRGMART trả về**, `FetchedAt` (giờ UTC) là
   lúc hệ thống mình bắt đầu lấy.
 

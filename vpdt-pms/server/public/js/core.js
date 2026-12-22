@@ -14281,6 +14281,7 @@ function setPane(group, key) {
   const g = PANE_GROUPS[group];
   if (!g) return;
   const tab = g.tab();
+  if (!(g.panes[tab] || []).some(([k]) => k === key)) return; // đã sang tab khác trong lúc chờ lưu
   g.current = { tab, key };
   if (!g.noRemember?.includes(key)) {
     const all = getPaneRemembered();

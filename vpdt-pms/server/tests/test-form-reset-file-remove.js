@@ -117,6 +117,7 @@ function assertTrue(cond, msg) {
 async function main() {
   const h = await startHarness();
   const { page } = h;
+  require('./testHarness').withAutoPane(page);
   const results = [];
   function recordResult(name, ok, detail) {
     results.push({ name, ok, detail });

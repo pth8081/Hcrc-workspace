@@ -1356,7 +1356,8 @@ async function submitTrainingPlan(e) {
   renderTrainingLms();
   setPane('training', 'PLANS_LIST');
 }
-function cancelEditTrainingPlan() {
+// Thoát Sửa (nếu có) + trắng form — cũng là nút "↺ Làm Mới".
+function resetTrainingPlanForm() {
   editingTrainingPlanId = null;
   document.getElementById('tpCancelEditBtn').classList.add('hidden');
   document.getElementById('tpSubmitBtn').innerText = 'Lập Kế Hoạch';
@@ -1366,12 +1367,9 @@ function cancelEditTrainingPlan() {
   // trạng thái "không lọc" vì tpCategory vừa reset về rỗng).
   filterTrainingPlanCourseOptions();
 }
-// resetTrainingPlanForm() — nút "↺ Làm Mới" (data-op="confirmAndResetForm" data-arg1=
-// "resetTrainingPlanForm", xem core.js). Hành vi cần có GIỐNG HỆT cancelEditTrainingPlan() ở trên (thoát
-// Sửa dở dang nếu có + trắng toàn bộ form) — gọi lại thẳng hàm đó, cùng khuôn resetMeetingMinutesForm()/
-// module-bienbanhop.js. Không có ô tải tệp nào ở form này.
-function resetTrainingPlanForm() {
-  cancelEditTrainingPlan();
+function cancelEditTrainingPlan() {
+  resetTrainingPlanForm();
+  setPane('training', 'PLANS_LIST');
 }
 function openEditTrainingPlan(id) {
   const plan = DB.trainingPlans.find(p => p.id === id);
@@ -4456,6 +4454,7 @@ function cancelEditCareerPath() {
   resetCareerPathForm();
   document.getElementById('cpSubmitBtn').innerText = 'Tạo Lộ Trình';
   document.getElementById('cpCancelEditBtn').classList.add('hidden');
+  setPane('training', 'PATHS_LIST');
 }
 
 // Trạng thái TỪNG cấp bậc của 1 người (username) trên 1 lộ trình — tính SỐNG từ

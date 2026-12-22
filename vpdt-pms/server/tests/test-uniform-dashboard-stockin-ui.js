@@ -116,6 +116,7 @@ const state = createMockState({
           return real(u, o);
         };
       });
+      await page.evaluate(() => setPane('uniform', 'STOCKIN'));
       await page.setInputFiles('#uniformStockInImportFile', { name: 'k.csv', mimeType: 'text/csv', buffer: Buffer.from('x') });
       await page.waitForSelector('[data-op="confirmUniformStockInImport"]');
       assertEqual(await page.$$eval('#uniformStockInImportPreview img, #uniformStockInImportPreview td b', e => e.length), 0, 'Nội dung file phải được escape');

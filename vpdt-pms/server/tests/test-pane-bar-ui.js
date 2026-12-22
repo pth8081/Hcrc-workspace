@@ -138,6 +138,13 @@ async function main() {
       assert(!keys.includes('PLANS_FORM'), 'không có form'); await lms('COURSES');
       assert(!(await page.isVisible('#trainingPaneBar')), 'chỉ còn danh sách'); eq(await shown('internalTrainingLmsSection'), ['COURSES_LIST']);
     });
+    await run.run('Huỷ sửa về danh sách; lưu xong khi đã sang tab khác thì không đẩy tab đang mở', async () => {
+      await login(DT, 'internal'); await page.evaluate(() => { setInternalSubTab('TRAINING'); setTrainingLmsTab('PLANS'); openEditTrainingPlan(1); });
+      eq(await shown('internalTrainingLmsSection'), ['PLANS_FORM']);
+      await page.click('#tpCancelEditBtn'); eq(await shown('internalTrainingLmsSection'), ['PLANS_LIST']);
+      await page.evaluate(() => { setTrainingLmsTab('TESTS'); setPane('training', 'TESTS_FORM'); setPane('training', 'PLANS_LIST'); });
+      eq(await shown('internalTrainingLmsSection'), ['TESTS_FORM']);
+    });
     assertEqual(errs.join('\n'), '');
   } finally { await browser.close(); server.close(); }
   run.summary();

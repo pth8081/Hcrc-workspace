@@ -67,6 +67,7 @@ const USER = { username: 'nv1', name: 'Nguyễn Thị Hàng', dept: 'Siêu thị
         if (!String(url).includes('/price-check') || !window.__pcMode) return window.__realFetch(url, opts);
         if (window.__pcMode === 'DOWN') return Promise.reject(new TypeError('Failed to fetch'));
         if (window.__pcMode === '500') return Promise.resolve(new Response('{"error":"lỗi máy chủ"}', { status: 500 }));
+        if (window.__pcMode === 'HTML') return Promise.resolve(new Response('<html>wifi</html>', { status: 200 }));
         return new Promise((_, rej) => opts.signal.addEventListener('abort', () => rej(new DOMException('x', 'AbortError')))); // SLOW
       };
     }, m);
@@ -89,9 +90,19 @@ const USER = { username: 'nv1', name: 'Nguyễn Thị Hàng', dept: 'Siêu thị
     assert.ok((await check('1000000003')).capNhat.includes('📦'));
     r = await check('1000000009', '#priceCheckErrorText');
     assert.ok(r.err.includes('lỗi máy chủ'), JSON.stringify(r));
+    await mode('HTML');
+    r = await check('1000000003');
+    assert.ok(r.gia.includes('9.000') && r.capNhat.includes('📦'), 'phản hồi hỏng không được hiện kết quả trống: ' + JSON.stringify(r));
     await mode('SLOW');
     assert.ok((await check('1000000003')).capNhat.includes('📦'));
     console.log('PASS: Máy chủ lỗi hoặc phản hồi quá chậm thì dùng giá lưu trên máy');
+
+    // 3b) Đổi sang siêu thị khác lúc mất mạng: không được hiện giá của siêu thị trước.
+    await mode('DOWN');
+    await page.evaluate(() => { shelfStoreOverrideDept = 'Siêu thị khác'; });
+    r = await check('1000000003', '#priceCheckErrorText');
+    await page.evaluate(() => { shelfStoreOverrideDept = ''; });
+    console.log('PASS: Không dùng giá lưu của siêu thị khác');
 
     // 4) Có mạng mà đối tác báo không có giá: báo đúng như vậy, không hiện giá cũ.
     await mode(null);
@@ -101,7 +112,7 @@ const USER = { username: 'nv1', name: 'Nguyễn Thị Hàng', dept: 'Siêu thị
     assert.strictEqual(jsErrors.length, 0, 'LỖI: có lỗi JS phát sinh: ' + jsErrors.join('\n'));
     console.log('PASS: Không có lỗi JS (pageerror) nào trong suốt quá trình thao tác THẬT');
 
-    console.log('\n==== 5/5 scenario(s) passed ====');
+    console.log('\n==== 6/6 scenario(s) passed ====');
   } finally {
     await browser.close();
     server.close();

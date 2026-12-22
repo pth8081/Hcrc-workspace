@@ -22,6 +22,7 @@
 //   khoá (mỗi Mã Điểm chỉ 1 lượt chạy, "at" được làm mới trong lúc chạy), vừa là chỗ đánh dấu đã làm tới mã
 //   hàng nào ("after"). Lượt xong thì xoá mục; còn mục nghĩa là lượt dở dang -> resumePriceSyncs() chạy tiếp
 //   sau khi server khởi động lại (12/2026, v32.68: siêu thị lớn mất hơn 1 giờ/lượt, trước đây phải làm lại từ đầu).
+//   Chạy tiếp và thử lại KHÔNG cần ai mở tab.
 // - Lượt hỏng (nhiều mã lỗi liên tiếp, không lấy được giá nào...) -> giữ nguyên giá cũ, ghi Nhật Ký Lỗi, hẹn
 //   thử lại ở "retryAt".
 // - Lỗi xác thực (401/403, PriceCheckApiAuthError) ở BẤT KỲ mã nào → DỪNG HẲN vòng lặp ngay (tiếp tục chỉ
@@ -98,18 +99,21 @@ async function syncStorePriceCatalog(maDiemRaw, { force = false } = {}) {
 }
 
 async function syncOneMaDiem(maDiem, creds, force) {
-  const existing = await getSnapshotForMaDiemMerged(maDiem);
+  const isFresh = (snap) => !!snap?.fetchedAt && Date.now() - new Date(snap.fetchedAt).getTime() < PRICE_SYNC_INTERVAL_MS;
   if (!force) {
     const unfinished = ((await getAppDataValue('priceSyncLocks')) || {})[maDiem];
-    if (!unfinished && existing?.fetchedAt && (Date.now() - new Date(existing.fetchedAt).getTime()) < PRICE_SYNC_INTERVAL_MS) {
-      return { maDiem, skipped: true, reason: 'not_due' };
-    }
+    if (!unfinished && isFresh(await getSnapshotForMaDiemMerged(maDiem))) return { maDiem, skipped: true, reason: 'not_due' };
   }
 
   const slot = await claimPriceSyncSlot(maDiem, { force });
   if (!slot) return { maDiem, skipped: true, reason: 'already_in_progress' };
 
   try {
+    const existing = await getSnapshotForMaDiemMerged(maDiem); // đọc SAU khi giành khoá: lượt khác có thể vừa xong
+    if (!force && !slot.after && isFresh(existing)) {
+      await updatePriceSyncSlot(maDiem, slot.id, null);
+      return { maDiem, skipped: true, reason: 'not_due' };
+    }
     // Lấy danh sách mã hàng ĐÃ BIẾT của đúng Mã Điểm này từ snapshot Tồn Kho đã đồng bộ sẵn — KHÔNG gọi
     // thêm API tồn kho (job Tồn Kho tự lo việc đó theo chu kỳ riêng của nó). Gộp theo maHang trước (cùng
     // hàm dùng ở routes/shelfStock.js GET /system-inventory) để không tra giá trùng lặp cho các dòng thô
@@ -123,7 +127,8 @@ async function syncOneMaDiem(maDiem, creds, force) {
     const maHangList = aggregateSystemInventoryRowsByMaHang(inventoryEntry.rows).map((r) => r.maHang).filter(Boolean).map(String).sort();
     const todo = slot.after ? maHangList.filter((c) => c > slot.after) : maHangList;
     // Bắt đầu từ giá cũ: mã lấy lỗi giữ giá cũ, mã đối tác báo không có giá (404) thì bỏ.
-    const prices = new Map((existing?.rows || []).map((r) => [String(r.maHang), r]));
+    // layLuc = lúc lấy giá của riêng từng mã, để máy nhân viên ghi đúng ngày kể cả với mã giữ giá cũ.
+    const prices = new Map((existing?.rows || []).map((r) => [String(r.maHang), r.layLuc ? r : { ...r, layLuc: existing.fetchedAt }]));
     const save = (fetchedAt) => {
       const rows = maHangList.filter((c) => prices.has(c)).map((c) => prices.get(c));
       const capNhatLuc = rows.reduce((latest, r) => (r.capNhatLuc && (!latest || r.capNhatLuc > latest)) ? r.capNhatLuc : latest, null);
@@ -133,7 +138,8 @@ async function syncOneMaDiem(maDiem, creds, force) {
     let okCount = 0, noPriceCount = 0, errorCount = 0, streak = 0, lastError = '', lastSaved = Date.now();
     for (const maHang of todo) {
       try {
-        prices.set(maHang, await checkPrice({ baseUrl: creds.baseUrl, apiKey: creds.apiKey, maHang, maDiem }));
+        const price = await checkPrice({ baseUrl: creds.baseUrl, apiKey: creds.apiKey, maHang, maDiem });
+        prices.set(maHang, { ...price, maHang, layLuc: new Date().toISOString() });
         okCount++; streak = 0;
       } catch (err) {
         if (err instanceof PriceCheckApiAuthError) throw err; // các mã còn lại chắc chắn cũng bị từ chối
@@ -146,10 +152,12 @@ async function syncOneMaDiem(maDiem, creds, force) {
       // streak = 0: không đánh dấu "đã xong" giữa lúc đối tác đang lỗi, để lần chạy tiếp lấy lại các mã đó.
       if (Date.now() - lastSaved >= timing.checkpointMs) {
         const done = okCount > 0 && streak === 0;
-        // Giữ ngày của bản cũ cho tới khi xong cả lượt — bảng giá không được ghi mới hơn thực tế.
-        if (done) await save(existing?.fetchedAt || slot.startedAt);
-        if (!await updatePriceSyncSlot(maDiem, slot.id, { at: new Date().toISOString(), ...(done ? { after: maHang } : {}) })) {
-          return { maDiem, skipped: true, reason: 'lost_slot' };
+        // Mất khoá (treo quá lâu, lượt khác đã giành) thì dừng, không ghi đè bảng giá của lượt kia.
+        if (!await updatePriceSyncSlot(maDiem, slot.id, { at: new Date().toISOString() })) return { maDiem, skipped: true, reason: 'lost_slot' };
+        if (done) {
+          // Giữ ngày của bản cũ cho tới khi xong cả lượt — bảng giá không được ghi mới hơn thực tế.
+          await save(existing?.fetchedAt || slot.startedAt);
+          await updatePriceSyncSlot(maDiem, slot.id, { after: maHang });
         }
         lastSaved = Date.now();
       }
@@ -161,6 +169,7 @@ async function syncOneMaDiem(maDiem, creds, force) {
       throw err;
     }
 
+    if (!await updatePriceSyncSlot(maDiem, slot.id, { at: new Date().toISOString() })) return { maDiem, skipped: true, reason: 'lost_slot' };
     await save(slot.startedAt);
     await updatePriceSyncSlot(maDiem, slot.id, null);
     const message = `Đồng bộ bảng giá Mã Điểm ${maDiem}: ${okCount}/${todo.length} mã có giá, ${noPriceCount} mã đối tác không có giá, ${errorCount} mã lỗi.`;
