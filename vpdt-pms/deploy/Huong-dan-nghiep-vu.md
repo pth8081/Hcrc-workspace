@@ -15340,7 +15340,7 @@ Mở rộng hàng tab con của v32.66. Chỉ sắp xếp lại chỗ hiển th�
 
 | Màn hình | Tab con |
 |---|---|
-| Hỗ Trợ IT → Cài Đặt Giá Bán Buôn | Thêm Giá Mới, Giá Đã Lên Lịch, Giá Hết Hạn, Lịch Sử, Báo Cáo |
+| Hỗ Trợ IT → Cài Đặt Giá Bán Buôn | Thêm Giá Mới, Giá Đã Lên Lịch, Quản Lý Giá, Lịch Sử, Báo Cáo |
 | Công & Phép → Quản Lý & Cấu Hình | Chấm Công, Phép Năm, Giờ Hành Chính & Ngày Lễ, Mẫu Ca, Máy Chấm Công |
 | Đăng Ký Xe → Báo Cáo | Phòng Ban & Lái Xe, Xu Hướng, Xe Ghép Chuyến, Đánh Giá & Xác Nhận |
 | Checklist → Báo Cáo → Checklist Siêu Thị/Cửa Hàng | Tổng Quan, Chưa Làm, Xếp Hạng, Bài Đã Nộp, Xuất Theo Mẫu Gốc |

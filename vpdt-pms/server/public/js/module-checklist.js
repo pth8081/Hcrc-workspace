@@ -819,11 +819,12 @@ function viewChecklistAttachmentPhoto(fileUrl, fileType, fileName) {
 let checklistReportActiveSubTab = 'GENERAL';
 // Tab con của 2 báo cáo — cơ chế dùng chung, xem PANE_GROUPS ở core.js.
 PANE_GROUPS.checklistReport = {
-  barId: 'checklistReportPaneBar', rootId: 'checklistSubReport', tab: () => checklistReportActiveSubTab,
-  panes: {
-    GENERAL: [['OVERVIEW', '📈 Tổng Quan'], ['MISSING', '⏳ Chưa Làm'], ['TOP', '🏆 Xếp Hạng'], ['LIST', '📋 Bài Đã Nộp'], ['EXPORT', '📥 Xuất Theo Mẫu Gốc']],
-    VSATTP: [['OVERVIEW', '📈 Tổng Quan'], ['MISSING', '⏳ Chưa Làm'], ['TOP', '🏆 Xếp Hạng'], ['VIOLATION', '🚨 Tỷ Lệ Vi Phạm'], ['LIST', '📋 Bài Đã Nộp']]
-  }
+  barId: 'checklistReportPaneBar', rootId: 'checklistReportGeneralPanel', tab: () => checklistReportActiveSubTab,
+  panes: { GENERAL: [['OVERVIEW', '📈 Tổng Quan'], ['MISSING', '⏳ Chưa Làm'], ['TOP', '🏆 Xếp Hạng'], ['LIST', '📋 Bài Đã Nộp'], ['EXPORT', '📥 Xuất Theo Mẫu Gốc']] }
+};
+PANE_GROUPS.checklistVsattp = {
+  barId: 'checklistVsattpPaneBar', rootId: 'checklistReportVsattpPanel', tab: () => checklistReportActiveSubTab,
+  panes: { VSATTP: [['OVERVIEW', '📈 Tổng Quan'], ['MISSING', '⏳ Chưa Làm'], ['TOP', '🏆 Xếp Hạng'], ['VIOLATION', '🚨 Tỷ Lệ Vi Phạm'], ['LIST', '📋 Bài Đã Nộp']] }
 };
 function setChecklistReportSubTab(tab) {
   // Mục 0 (10/2026): checkbox độc lập checklistReportGeneral/checklistReportVsattp (module-access, bật/
@@ -853,6 +854,7 @@ function setChecklistReportSubTab(tab) {
   document.getElementById('btnChecklistReportSubVsattp').className = (tab === 'VSATTP' ? activeCls : inactiveCls) + (canVsattp ? '' : ' hidden');
   if (tab === 'VSATTP') renderChecklistVsattpDashboard();
   renderPaneBar('checklistReport');
+  renderPaneBar('checklistVsattp');
 }
 function renderChecklistReportTab() {
   const sel = document.getElementById('checklistReportTemplateFilter');

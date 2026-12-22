@@ -30,7 +30,7 @@ let _dsmartPriceStoreOptions = [];
 // Tab con của màn này — cơ chế dùng chung, xem PANE_GROUPS ở core.js.
 PANE_GROUPS.dsmartPrice = {
   barId: 'dsmartPricePaneBar', rootId: 'itSubDsmartPrice', tab: () => activeItSupportSubTab,
-  panes: { DSMARTPRICE: [['ADD', '➕ Thêm Giá Mới'], ['SCHEDULED', '📅 Giá Đã Lên Lịch'], ['MANAGED', '⏰ Giá Hết Hạn'], ['HISTORY', '🕘 Lịch Sử'], ['REPORT', '📊 Báo Cáo']] }
+  panes: { DSMARTPRICE: [['ADD', '➕ Thêm Giá Mới'], ['SCHEDULED', '📅 Giá Đã Lên Lịch'], ['MANAGED', '🏷️ Quản Lý Giá'], ['HISTORY', '🕘 Lịch Sử'], ['REPORT', '📊 Báo Cáo']] }
 };
 async function initDsmartPriceTab() {
   renderPaneBar('dsmartPrice');
@@ -1118,6 +1118,9 @@ function startDsmartPriceReuse(id) {
     emptyText: reuseItems.length ? 'Chưa chọn siêu thị nào — CHỈ ghi ở DSmart16 Trung Tâm.' : 'Chưa cấu hình/bật siêu thị nào.',
     allToggle: true
   });
+  // Nút "Dùng Lại" có cả ở tab con Lịch Sử, còn form nằm ở tab con Quản Lý Giá.
+  setPane('dsmartPrice', 'MANAGED');
+  form.scrollIntoView({ block: 'nearest' });
 }
 function cancelDsmartPriceReuse() { _dsmartPriceReusingEntry = null; document.getElementById('dsmartPriceReuseForm').classList.add('hidden'); }
 

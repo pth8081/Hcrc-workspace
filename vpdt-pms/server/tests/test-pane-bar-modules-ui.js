@@ -49,6 +49,17 @@ async function main() {
       await page.click('#btnItSubTicket');
       assert(!(await page.isVisible('#dsmartPricePaneBar')), 'tab khác không có hàng tab con này');
     });
+    await run.run('Bấm "Dùng Lại" ở Lịch Sử thì tự sang Quản Lý Giá và thấy form', async () => {
+      await login(AD, 'itSupport', 'setItSupportSubTab', 'DSMARTPRICE');
+      await page.click('[data-op="setPane"][data-arg1="HISTORY"]');
+      await page.evaluate(() => {
+        _dsmartPriceEntries = [{ id: 7, custId: '240000000001', skuId: '2900022700', price: 38200, status: 'DELETED' }];
+        document.getElementById('dsmartPriceHistoryBody').innerHTML = '<tr><td><button id="tReuse" type="button" data-op="startDsmartPriceReuse" data-arg0="7">x</button></td></tr>';
+      });
+      await page.click('#tReuse');
+      assertEqual(await shown('itSubDsmartPrice'), 'MANAGED');
+      assert(await page.evaluate(() => document.getElementById('dsmartPriceReuseForm').offsetHeight > 0), 'form hiện ra');
+    });
     await run.run('IT chỉ có quyền ghi giá: đủ tab con, không thấy nút quản trị', async () => {
       await login(IT, 'itSupport', 'setItSupportSubTab', 'DSMARTPRICE');
       assertEqual(await bar('dsmartPricePaneBar'), 'ADD* SCHEDULED MANAGED HISTORY REPORT');
@@ -73,12 +84,12 @@ async function main() {
       await page.click('[data-op="applyChecklistReportFilter"]');
       assertEqual(await shown('checklistReportGeneralPanel'), 'LIST');
       await page.click('#btnChecklistReportSubVsattp');
-      await walk('checklistReport', 'checklistReportPaneBar', 'checklistReportVsattpPanel', ['OVERVIEW', 'MISSING', 'TOP', 'VIOLATION', 'LIST'], '5-vsattp');
+      await walk('checklistVsattp', 'checklistVsattpPaneBar', 'checklistReportVsattpPanel', ['OVERVIEW', 'MISSING', 'TOP', 'VIOLATION', 'LIST'], '5-vsattp');
       await page.click('#btnChecklistReportSubGeneral');
       assertEqual(await shown('checklistReportGeneralPanel'), 'LIST', 'quay lại đúng tab con đã nhớ');
     });
     await run.run('Mọi khối data-pane đều có tab con dẫn tới, không tràn ngang, không lỗi JS', async () => {
-      const orphan = await page.evaluate(() => ['dsmartPrice', 'hrAttendance', 'carReport', 'checklistReport'].flatMap(n => {
+      const orphan = await page.evaluate(() => ['dsmartPrice', 'hrAttendance', 'carReport', 'checklistReport', 'checklistVsattp'].flatMap(n => {
         const g = PANE_GROUPS[n], keys = Object.values(g.panes).flat().map(([k]) => k);
         return [...document.getElementById(g.rootId).querySelectorAll('[data-pane]')].map(e => e.dataset.pane).filter(k => !keys.includes(k));
       }));
