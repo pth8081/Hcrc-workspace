@@ -32,7 +32,11 @@ function shelfSoldOutQtyToday(r) {
 function splitGroupsByCode(groups) {
   return groups.flatMap(g => {
     const codes = [...new Set(g.records.map(r => r.maHang).filter(Boolean))];
-    return codes.length < 2 ? [g] : codes.map(maHang => ({ maHang, records: g.records.filter(r => r.maHang === maHang) }));
+    if (codes.length < 2) return [g];
+    // Còn dòng không ghi mã hàng thì không biết nó thuộc mã nào: bỏ qua cả nhóm, không tự đánh dấu.
+    // (Khác bản client: client vẫn chia theo mã để HIỂN THỊ.)
+    if (g.records.some(r => !r.maHang)) return [];
+    return codes.map(maHang => ({ maHang, records: g.records.filter(r => r.maHang === maHang) }));
   });
 }
 

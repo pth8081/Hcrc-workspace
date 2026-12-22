@@ -96,8 +96,8 @@ async function main() {
 
   await test('v32.71: 2 mã hàng chung mã vạch — mã chưa bán không bị đánh dấu bán hết', async () => {
     const lot = (id, maHang, quantity) => ({ id, dept: 'Siêu thị A', shelfLocationId: 601, maHang, maVach: '893', quantity, expiryDate: '', createdAt: NOW, lastScannedAt: NOW });
-    const run = async (sales, rounds) => {
-      const store = { shelfRecords: [lot(1, 'X', 10), lot(2, 'Y', 5)], storeExternalCodes: { 'Siêu thị A': '004' }, salesByMaDiem: { '004': { byMaHang: {} } } };
+    const run = async (sales, rounds, extra = []) => {
+      const store = { shelfRecords: [lot(1, 'X', 10), lot(2, 'Y', 5), ...extra], storeExternalCodes: { 'Siêu thị A': '004' }, salesByMaDiem: { '004': { byMaHang: {} } } };
       const { runShelfAutoSoldOut, cleanup } = requireFreshShelfAutoSoldOut(store);
       try { for (const s of [sales, ...rounds]) { store.salesByMaDiem['004'].byMaHang = s; await runShelfAutoSoldOut(); } } finally { cleanup(); }
       return store.shelfRecords.map(r => r.quantity).join('/');
@@ -105,6 +105,7 @@ async function main() {
     assert.strictEqual(await run({ X: 10 }, [{ X: 15 }, { X: 30, Y: 0 }]), '0/5');
     assert.strictEqual(await run({ X: 10 }, [{ X: 10, Y: 6 }]), '0/0');
     assert.strictEqual(await run({ X: 100 }, []), '0/5');
+    assert.strictEqual(await run({ X: 10 }, [], [lot(3, '', 12)]), '10/5/12', 'có dòng thiếu mã hàng: không đoán, không đánh dấu');
   });
 
   await test('v32.71: đếm lại rồi mới bán hết — nhớ đủ phần giảm trong ngày', async () => {

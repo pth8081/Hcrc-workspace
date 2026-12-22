@@ -138,12 +138,14 @@ const { startStaticServer, createMockState, launchPage, createRunner, assert, as
       assertEqual(kept, true, 'giữ số cũ');
       const recon = await page.evaluate(async () => {
         setVanHanhShelfSubTab('RECON'); await new Promise(r => setTimeout(r, 300));
-        shelfSalesQuantityCache = { byMaHang: { KEM: 7 }, day: toShelfIsoDateOnly(new Date()) };
+        shelfSalesQuantityCache = { byMaHang: { KEM: 7 }, dept: getEffectiveShelfDept(), day: toShelfIsoDateOnly(new Date()) };
         const f = window.fetch; window.fetch = () => Promise.resolve(new Response('{}', { status: 500 }));
+        await shelfSalesAutoRefreshTick(); const kept = !!shelfSalesQuantityCache;
+        if (shelfSalesQuantityCache) shelfSalesQuantityCache.dept = 'Siêu thị khác';
         await shelfSalesAutoRefreshTick(); window.fetch = f;
-        return !!shelfSalesQuantityCache;
+        return kept && !shelfSalesQuantityCache;
       });
-      assertEqual(recon, true, 'Đối Chiếu giữ số cũ khi máy chủ lỗi');
+      assertEqual(recon, true, 'Đối Chiếu giữ số cũ của đúng siêu thị khi máy chủ lỗi, không giữ số siêu thị khác');
       const loads = await page.evaluate(async () => {
         setVanHanhShelfSubTab('REPORT'); await new Promise(r => setTimeout(r, 300));
         const orig = loadShelfReportTab; let n = 0; loadShelfReportTab = () => { n++; };

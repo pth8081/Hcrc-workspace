@@ -3847,8 +3847,9 @@ function shelfSalesUpdatedText(body) {
 let shelfSalesLoadSeq = 0;
 // silent (tự cập nhật ngầm): máy chủ/mạng lỗi thoáng qua thì giữ số đã lấy trong ngày, không xoá về "—".
 async function loadShelfSalesQuantityForToday(silent) {
+  const dept = getEffectiveShelfDept();
   const seq = ++shelfSalesLoadSeq;
-  const keepOld = () => silent && shelfSalesQuantityCache && shelfSalesQuantityCache.day === toShelfIsoDateOnly(new Date());
+  const keepOld = () => silent && shelfSalesQuantityCache && shelfSalesQuantityCache.dept === dept && shelfSalesQuantityCache.day === toShelfIsoDateOnly(new Date());
   try {
     const res = await shelfFetch('/api/shelf-stock/sales-quantity');
     if (seq !== shelfSalesLoadSeq) return;
@@ -3861,7 +3862,7 @@ async function loadShelfSalesQuantityForToday(silent) {
     }
     const body = await res.json();
     if (seq !== shelfSalesLoadSeq) return;
-    shelfSalesQuantityCache = { ...body, day: toShelfIsoDateOnly(new Date()) };
+    shelfSalesQuantityCache = { ...body, dept, day: toShelfIsoDateOnly(new Date()) };
     setShelfSalesStatus(true, shelfSalesUpdatedText(shelfSalesQuantityCache));
   } catch (err) {
     // Mất mạng thật — KHÔNG có dự phòng offline riêng cho tính năng phụ trợ này (khác hẳn
