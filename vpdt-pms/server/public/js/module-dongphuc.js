@@ -347,19 +347,9 @@ function resolveUniformEmployeeInput(inputId, hiddenId) {
   document.getElementById(hiddenId).value = found ? username : '';
 }
 
-// Wrapper cho ô "Nhân Viên" ở khối Thu Hồi Từ Nhân Viên — oninput gốc gọi 2 hàm liền
-// (resolveUniformEmployeeInput rồi renderUniformAdjEmpItemOptions để nạp lại dropdown mặt hàng theo
-// đúng nhân viên vừa gõ) nhưng data-op-seq chỉ được xử lý ở sự kiện click, không có ở input, nên gộp
-// thành 1 hàm để dùng với data-op-input.
-function resolveUniformAdjEmpEmployeeInputAndRefresh(inputId, hiddenId) {
-  resolveUniformEmployeeInput(inputId, hiddenId);
-  renderUniformAdjEmpItemOptions();
-}
-
 function resetUniformIssueForm() {
   document.getElementById('uniformIssueEmployee').value = '';
   document.getElementById('uniformIssueEmployeeUsername').value = '';
-  document.getElementById('uniformIssueCode').value = '';
   document.getElementById('uniformIssueNote').value = '';
   uniformIssueItems = [{ name: '', size: '', qty: 0 }];
   renderUniformIssueItems();
@@ -369,6 +359,7 @@ function resetUniformIssueForm() {
 // module-muahang.js) — wrap MỚI (form này trước đây không có id riêng). openUniformIssueForm() CHỦ Ý gọi
 // lại resetUniformIssueForm() để bảng mặt hàng động LUÔN sạch mỗi lần mở lại.
 function openUniformIssueForm() {
+  closeUniformStoreForms();
   resetUniformIssueForm();
   document.getElementById('uniformIssueFormWrap').classList.remove('hidden');
 }
@@ -466,7 +457,6 @@ async function submitUniformIssuance() {
     return alert(`⛔ ${err.message}`);
   }
   const payload = {
-    code: document.getElementById('uniformIssueCode').value.trim(),
     employeeUsername,
     items,
     note: document.getElementById('uniformIssueNote').value.trim(),
@@ -483,7 +473,7 @@ async function submitUniformIssuance() {
 
   DB.uniformIssuances.unshift(newIssuance);
   logSystemAction('UNIFORM', 'CREATE_UNIFORM_ISSUANCE', `Cấp đồng phục cho nhân viên [${newIssuance.employeeName}]`, 'SUCCESS', newIssuance.code || '');
-  alert('✅ Đã cấp đồng phục cho nhân viên!');
+  alert(`✅ Đã cấp đồng phục cho nhân viên!\nMã phiếu: ${newIssuance.code || ''}`);
   resetUniformIssueForm();
   closeUniformIssueForm();
   renderUniformIssuancesTable();
@@ -493,6 +483,7 @@ async function submitUniformIssuance() {
   renderUniformHoldingsTable();
   renderUniformAdjStockItemOptions();
   renderUniformStock();
+  viewUniformIssuanceSlip(newIssuance.id);
 }
 
 // Badge trạng thái xác nhận đã nhận (yêu cầu mới) — dùng chung cho bảng lịch sử VÀ bảng đang giữ.
@@ -656,7 +647,8 @@ function renderMyUniformRecallsTable() {
     <div class="border rounded p-2 bg-gray-50">
       <div class="flex justify-between items-start gap-2">
         <div>
-          <div class="font-bold text-gray-800">${escapeHtml(r.itemName)}${r.size ? ` (${escapeHtml(r.size)})` : ''} × ${r.qty}</div>
+          <div class="font-bold text-gray-800">${uniformAdjItemsHTML(r)}</div>
+          ${r.code ? `<div class="text-[11px] font-mono text-gray-600 break-all">${escapeHtml(r.code)}</div>` : ''}
           <div class="text-[11px] text-gray-500">${escapeHtml(r.createdAt || '')} — Thu hồi bởi ${escapeHtml(r.creatorName || '')}</div>
         </div>
         ${uniformAckBadgeHTML(r)}
@@ -664,7 +656,7 @@ function renderMyUniformRecallsTable() {
       <div class="mt-1 text-[11px] text-gray-700">${uniformAdjOutcomeLabel(r.outcome)} — ${escapeHtml(r.reason || '')}</div>
       ${r.ackStatus === 'ACKNOWLEDGED'
         ? `<div class="text-[10px] text-emerald-700 mt-1">Đã xác nhận lúc ${escapeHtml(r.ackAt || '')}</div>`
-        : `<button type="button" data-op="acknowledgeUniformStockAdjustmentAction" data-arg0="${r.id}" class="mt-2 bg-orange-600 text-white px-3 py-1 rounded text-[11px] font-bold hover:bg-orange-700">✅ Xác nhận đã trả</button>`}
+        : `<button type="button" data-op="acknowledgeUniformStockAdjustmentAction" data-arg0="${r.id}" class="mt-2 bg-orange-600 text-white px-3 py-1 rounded text-[11px] font-bold hover:bg-orange-700">✅ ${r.outcome === 'TON' ? 'Xác nhận đã trả' : 'Xác nhận'}</button>`}
       <button type="button" data-op="viewUniformStockAdjustmentSlip" data-arg0="${r.id}" class="mt-2 ml-2 text-teal-700 hover:underline text-[11px] font-bold">🖨️ Phiếu</button>
     </div>
   `).join('');
@@ -727,7 +719,7 @@ function computeAllEmployeeUniformHoldingsClient(storeDept) {
   }
   for (const adj of (DB.uniformStockAdjustments || [])) {
     if (adj.dept !== storeDept || adj.source !== 'EMPLOYEE') continue;
-    bump(adj.employeeUsername, adj.employeeName, adj.itemName, adj.size, -adj.qty);
+    for (const it of uniformAdjItems(adj)) bump(adj.employeeUsername, adj.employeeName, it.name, it.size, -it.qty);
   }
   return Array.from(held.values()).filter(r => r.held > 0).sort((a, b) => a.employeeName.localeCompare(b.employeeName, 'vi'));
 }
@@ -804,47 +796,22 @@ async function acknowledgeUniformHoldingRow(idx) {
   if (typeof renderUniformMineTab === 'function') renderUniformMineTab();
 }
 
+// 3 nút nhanh ở bảng "Đang Giữ": mở form thu hồi/báo hỏng, điền sẵn nhân viên + phiếu cấp cũ nhất còn món đó.
 function openUniformHoldingActionModal(idx, outcome) {
   const h = uniformHoldingsCache[idx];
   if (!h) return;
-  const outcomeLabel = { TON: 'Thu Hồi (Về Tồn Kho)', HONG: 'Báo Hỏng', MAT: 'Báo Mất' }[outcome];
-  showConfirmModal({
-    title: `${outcomeLabel} — ${h.employeeName}`,
-    bodyHTML: `
-      <div class="space-y-3">
-        <div class="text-xs text-gray-600">${escapeHtml(h.name)}${h.size ? ` (size ${escapeHtml(h.size)})` : ''} — đang giữ <b>${h.held}</b>.</div>
-        <div>
-          <label class="block font-semibold text-gray-600 mb-1 text-xs">Số Lượng <span class="text-red-500">*</span></label>
-          <input id="uniformHoldingActionQty" type="number" min="1" max="${h.held}" value="${h.held}" class="w-full border p-1.5 rounded text-xs">
-        </div>
-        <div>
-          <label class="block font-semibold text-gray-600 mb-1 text-xs">Lý Do <span class="text-red-500">*</span></label>
-          <textarea id="uniformHoldingActionReason" rows="2" class="w-full border p-1.5 rounded text-xs" placeholder="Bắt buộc nhập lý do..."></textarea>
-        </div>
-      </div>
-    `,
-    confirmLabel: outcomeLabel,
-    onConfirm: async () => {
-      const qty = parseFloat(document.getElementById('uniformHoldingActionQty').value);
-      const reason = document.getElementById('uniformHoldingActionReason').value.trim();
-      if (!qty || qty <= 0) return alert('Vui lòng nhập số lượng hợp lệ (> 0)!');
-      if (!reason) return alert('Vui lòng nhập lý do (bắt buộc)!');
-      let newAdj;
-      try {
-        const result = await callCreateUniformStockAdjustment({
-          source: 'EMPLOYEE', outcome, employeeUsername: h.employeeUsername, itemName: h.name, size: h.size, qty, reason
-        });
-        newAdj = result.item;
-      } catch (err) { return alert(`⛔ ${err.message}`); }
-      DB.uniformStockAdjustments.unshift(newAdj);
-      logSystemAction('UNIFORM', 'CREATE_UNIFORM_STOCK_ADJUSTMENT', `${outcomeLabel} [${newAdj.itemName}] của ${h.employeeName}`, 'SUCCESS', newAdj.itemName);
-      alert('✅ Đã ghi nhận thao tác!');
-      renderUniformHoldingsTable();
-      renderUniformAdjustmentsTable();
-      renderUniformAdjStockItemOptions();
-      renderUniformStock();
-    }
-  });
+  if (outcome === 'TON') openUniformAdjEmpForm(); else openUniformAdjStockForm();
+  if (outcome !== 'TON') document.querySelector(`input[name="uniformAdjEmpOutcome"][value="${outcome}"]`).checked = true;
+  document.getElementById('uniformAdjEmpEmployee').value = `${h.employeeName} (${h.employeeUsername})`;
+  onUniformAdjEmpEmployeeInput();
+  const slip = computeUniformSlipHoldingsClient(currentUser.dept, h.employeeUsername)
+    .find(s => s.items.some(it => it.name === h.name && it.size === h.size && it.held > 0));
+  if (slip) {
+    uniformAdjEmpIssuanceId = slip.issuance.id;
+    uniformAdjEmpQty = { [`${h.name}|||${h.size}`]: slip.items.find(it => it.name === h.name && it.size === h.size).held };
+    renderUniformAdjEmpSlips();
+  }
+  document.getElementById('uniformAdjEmpFormWrap').scrollIntoView({ block: 'center' });
 }
 
 // ============ Hỏng / Hủy / Thu Hồi (Giám Đốc Siêu Thị — uniformStoreManage) ============
@@ -876,64 +843,165 @@ function resetUniformAdjustForms() {
   if (stockOutcomeDefault) stockOutcomeDefault.checked = true;
 
   document.getElementById('uniformAdjEmpEmployee').value = '';
-  document.getElementById('uniformAdjEmpEmployeeUsername').value = '';
-  renderUniformAdjEmpItemOptions();
-  document.getElementById('uniformAdjEmpQty').value = '';
+  renderUniformAdjEmpEmployeeOptions();
+  onUniformAdjEmpEmployeeInput();
   document.getElementById('uniformAdjEmpReason').value = '';
-  const empOutcomeDefault = document.querySelector('input[name="uniformAdjEmpOutcome"][value="TON"]');
-  if (empOutcomeDefault) empOutcomeDefault.checked = true;
 }
 
-// Thu gọn 2 form "Báo Hỏng/Hủy (Từ Kho)" + "Thu Hồi Từ Nhân Viên" (pattern chuẩn mhVendorFormWrap/
-// openMhVendorForm, module-muahang.js) — 2 wrap MỚI (2 form này trước đây không có id riêng). CHỦ Ý gọi
-// lại resetUniformAdjustForms() (dùng chung cho cả 2 — vô hại khi chỉ mở 1 trong 2) để dropdown mặt hàng/
-// nhân viên LUÔN tính lại đúng tồn kho/đang giữ mới nhất mỗi lần mở lại, không giữ dở dang lần trước.
-function openUniformAdjStockForm() {
-  resetUniformAdjustForms();
-  document.getElementById('uniformAdjStockFormWrap').classList.remove('hidden');
-}
-function closeUniformAdjStockForm() {
-  document.getElementById('uniformAdjStockFormWrap').classList.add('hidden');
+// 3 form thao tác kho (Cấp / Thu Hồi / Báo Hỏng) chỉ mở 1 cái một lúc. Mỗi lần mở đều tính lại từ đầu.
+function closeUniformStoreForms() {
+  ['uniformIssueFormWrap', 'uniformDamageSourceWrap', 'uniformAdjEmpFormWrap', 'uniformAdjStockFormWrap']
+    .forEach(id => document.getElementById(id).classList.add('hidden'));
 }
 function openUniformAdjEmpForm() {
+  closeUniformStoreForms();
   resetUniformAdjustForms();
-  document.getElementById('uniformAdjEmpFormWrap').classList.remove('hidden');
+  showUniformAdjEmpForm(false);
 }
-function closeUniformAdjEmpForm() {
-  document.getElementById('uniformAdjEmpFormWrap').classList.add('hidden');
+function closeUniformAdjEmpForm() { closeUniformStoreForms(); }
+// "+ Báo Hỏng / Hủy": mặc định theo phiếu nhân viên đang giữ, đổi được sang hàng còn trong kho.
+function openUniformAdjStockForm() {
+  closeUniformStoreForms();
+  resetUniformAdjustForms();
+  setUniformDamageSource('EMPLOYEE');
+}
+function closeUniformAdjStockForm() { closeUniformStoreForms(); }
+function setUniformDamageSource(source) {
+  const fromStock = source === 'STOCK';
+  document.getElementById('uniformDamageSourceWrap').classList.remove('hidden');
+  const cls = on => `px-3 py-1.5 rounded text-xs font-bold ${on ? 'bg-rose-600 text-white' : 'bg-gray-200 text-gray-700'}`;
+  document.getElementById('btnUniformDamageEmployee').className = cls(!fromStock);
+  document.getElementById('btnUniformDamageStock').className = cls(fromStock);
+  document.getElementById('uniformAdjStockFormWrap').classList.toggle('hidden', !fromStock);
+  if (fromStock) document.getElementById('uniformAdjEmpFormWrap').classList.add('hidden');
+  else showUniformAdjEmpForm(true);
+}
+// Form theo phiếu dùng chung cho Thu Hồi (đồ còn tốt, về kho) và Báo Hỏng / Hủy / Mất.
+function showUniformAdjEmpForm(isDamage) {
+  const wrap = document.getElementById('uniformAdjEmpFormWrap');
+  wrap.className = `p-4 rounded border space-y-3 ${isDamage ? 'bg-rose-50 border-rose-200' : 'bg-orange-50 border-orange-200'}`;
+  document.getElementById('uniformAdjEmpTitle').textContent = isDamage ? '🗑️ Báo Hỏng / Hủy / Mất (Nhân Viên Đang Giữ)' : '↩️ Thu Hồi Từ Nhân Viên';
+  document.getElementById('uniformAdjEmpIntro').textContent = isDamage
+    ? 'Chọn phiếu đã cấp có món bị hỏng, hủy hoặc mất. Các món này không nhập lại kho.'
+    : 'Chọn phiếu đã cấp để thu hồi đồ còn tốt, nhập lại kho. Đồ hỏng hoặc mất thì dùng "Báo Hỏng / Hủy".';
+  document.getElementById('uniformAdjEmpOutcomeWrap').classList.toggle('hidden', !isDamage);
+  const checked = document.querySelector('input[name="uniformAdjEmpOutcome"]:checked')?.value;
+  if (isDamage !== (checked !== 'TON')) document.querySelector(`input[name="uniformAdjEmpOutcome"][value="${isDamage ? 'HONG' : 'TON'}"]`).checked = true;
+  const btn = document.getElementById('btnUniformAdjEmpSubmit');
+  btn.textContent = isDamage ? 'Báo Hỏng / Hủy' : 'Thu Hồi';
+  btn.className = `text-white px-5 py-2 rounded text-xs font-bold ${isDamage ? 'bg-rose-600 hover:bg-rose-700' : 'bg-orange-600 hover:bg-orange-700'}`;
 }
 
-// Chọn nhân viên xong mới hiện dropdown mặt hàng — giới hạn CHÍNH XÁC những gì nhân viên đó đang giữ
-// (computeAllEmployeeUniformHoldingsClient()), không còn 2 ô tên/size gõ tự do như trước.
-function renderUniformAdjEmpItemOptions() {
-  const sel = document.getElementById('uniformAdjEmpItemSize');
-  const hint = document.getElementById('uniformAdjEmpHeldHint');
-  if (!sel) return;
-  const employeeUsername = document.getElementById('uniformAdjEmpEmployeeUsername').value;
-  if (!employeeUsername) {
-    sel.innerHTML = '<option value="">-- Chọn nhân viên trước --</option>';
-    if (hint) hint.textContent = '';
-    return;
-  }
-  const holdings = computeAllEmployeeUniformHoldingsClient(currentUser.dept).filter(h => h.employeeUsername === employeeUsername);
-  if (!holdings.length) {
-    sel.innerHTML = '<option value="">-- Nhân viên này không đang giữ mặt hàng nào --</option>';
-    if (hint) hint.textContent = '';
-    return;
-  }
-  sel.innerHTML = '<option value="">-- Chọn mặt hàng --</option>' +
-    holdings.map(h => `<option value="${escapeHtml(h.name)}|||${escapeHtml(h.size)}" data-held="${h.held}">${escapeHtml(h.name)}${h.size ? ` - ${escapeHtml(h.size)}` : ''} (đang giữ ${h.held})</option>`).join('');
-  onUniformAdjEmpItemSizeChange();
+// 1 phiếu thu hồi/báo hỏng có thể gồm nhiều món (items); bản ghi cũ chỉ có 1 món ở itemName/size/qty.
+function uniformAdjItems(adj) {
+  return Array.isArray(adj.items) && adj.items.length ? adj.items : [{ name: adj.itemName, size: adj.size || '', qty: adj.qty }];
+}
+function uniformAdjItemsHTML(adj) {
+  return uniformAdjItems(adj).map(it => `${escapeHtml(it.name)}${it.size ? ` (${escapeHtml(it.size)})` : ''} × ${it.qty}`).join('<br>');
 }
 
-function onUniformAdjEmpItemSizeChange() {
-  const sel = document.getElementById('uniformAdjEmpItemSize');
-  const hint = document.getElementById('uniformAdjEmpHeldHint');
-  const opt = sel?.selectedOptions?.[0];
-  const held = opt ? Number(opt.dataset.held || 0) : 0;
-  if (hint) hint.textContent = (opt && opt.value) ? `(đang giữ ${held})` : '';
-  const qtyInput = document.getElementById('uniformAdjEmpQty');
-  if (qtyInput) qtyInput.max = held || '';
+// Mirror computeSlipHoldings() ở lib/uniformSlip.js (giải thích đầy đủ ở đó) — số còn giữ theo TỪNG phiếu cấp.
+function computeUniformSlipHoldingsClient(storeDept, employeeUsername) {
+  const keyOf = (name, size) => `${name}|||${size || ''}`;
+  const slips = (DB.uniformIssuances || []).filter(x => x.dept === storeDept && x.employeeUsername === employeeUsername)
+    .sort((a, b) => a.id - b.id)
+    .map(issuance => {
+      const items = new Map();
+      for (const it of (issuance.items || [])) {
+        const key = keyOf(it.name, it.size);
+        if (!items.has(key)) items.set(key, { name: it.name, size: it.size || '', issued: 0, returned: 0, held: 0 });
+        items.get(key).issued += it.qty; items.get(key).held += it.qty;
+      }
+      return { issuance, items };
+    });
+  const byId = new Map(slips.map(s => [s.issuance.id, s]));
+  const take = (slip, key, qty) => {
+    const row = slip.items.get(key);
+    const n = row ? Math.min(row.held, qty) : 0;
+    if (n > 0) { row.held -= n; row.returned += n; }
+    return qty - n;
+  };
+  const mine = (DB.uniformStockAdjustments || []).filter(a => a.dept === storeDept && a.source === 'EMPLOYEE' && a.employeeUsername === employeeUsername);
+  mine.filter(a => !byId.has(a.issuanceId)).sort((a, b) => a.id - b.id).forEach(adj => uniformAdjItems(adj).forEach(it => {
+    let left = it.qty;
+    for (const slip of slips) { if (left <= 0) break; left = take(slip, keyOf(it.name, it.size), left); }
+  }));
+  mine.filter(a => byId.has(a.issuanceId)).forEach(adj => uniformAdjItems(adj).forEach(it => take(byId.get(adj.issuanceId), keyOf(it.name, it.size), it.qty)));
+  return slips.map(s => ({ issuance: s.issuance, items: [...s.items.values()] }));
+}
+
+let uniformAdjEmpIssuanceId = null;
+let uniformAdjEmpQty = {}; // "tên|||size" -> số lượng, chỉ của phiếu đang chọn
+
+// Gợi ý: mọi người từng được siêu thị này cấp đồ (kể cả đã nghỉ/chuyển siêu thị) + nhân viên đang làm ở đây.
+let uniformAdjEmpPeople = new Map(); // username -> tên
+function renderUniformAdjEmpEmployeeOptions() {
+  uniformAdjEmpPeople = new Map();
+  const users = new Map((DB.users || []).map(u => [u.username, u]));
+  (DB.uniformIssuances || []).filter(x => x.dept === currentUser.dept)
+    .forEach(x => uniformAdjEmpPeople.set(x.employeeUsername, users.get(x.employeeUsername)?.name || x.employeeName || x.employeeUsername));
+  users.forEach(u => { if (u.dept === currentUser.dept && u.posType !== 'HO' && u.active !== false) uniformAdjEmpPeople.set(u.username, u.name); });
+  sddSetOptions('uniformAdjEmpEmployeesDatalist', [...uniformAdjEmpPeople].map(([username, name]) => `${name} (${username})`)
+    .sort((a, b) => a.localeCompare(b, 'vi')));
+}
+// Nhận cả dòng gợi ý "Tên (tài khoản)" lẫn gõ thẳng đúng tên đăng nhập.
+function onUniformAdjEmpEmployeeInput() {
+  const raw = document.getElementById('uniformAdjEmpEmployee').value.trim();
+  const typed = (raw.match(/\(([^()]+)\)$/)?.[1] || raw).trim().toLowerCase();
+  const username = [...uniformAdjEmpPeople.keys()].find(u => String(u).toLowerCase() === typed) || '';
+  document.getElementById('uniformAdjEmpEmployeeUsername').value = username;
+  uniformAdjEmpQty = {};
+  const open = username ? computeUniformSlipHoldingsClient(currentUser.dept, username).filter(s => s.items.some(it => it.held > 0)) : [];
+  uniformAdjEmpIssuanceId = open.length === 1 ? open[0].issuance.id : null;
+  renderUniformAdjEmpSlips();
+}
+function selectUniformAdjEmpSlip(id) {
+  if (uniformAdjEmpIssuanceId === id) return;
+  uniformAdjEmpIssuanceId = id;
+  uniformAdjEmpQty = {};
+  renderUniformAdjEmpSlips();
+}
+function updateUniformAdjEmpQty(key, value) { uniformAdjEmpQty[key] = Number(value) || 0; }
+function fillUniformAdjEmpQty() {
+  const slip = computeUniformSlipHoldingsClient(currentUser.dept, document.getElementById('uniformAdjEmpEmployeeUsername').value)
+    .find(s => s.issuance.id === uniformAdjEmpIssuanceId);
+  if (!slip) return;
+  slip.items.forEach(it => { if (it.held > 0) uniformAdjEmpQty[`${it.name}|||${it.size}`] = it.held; });
+  renderUniformAdjEmpSlips();
+}
+function renderUniformAdjEmpSlips() {
+  const wrap = document.getElementById('uniformAdjEmpSlipsWrap');
+  if (!wrap) return;
+  const username = document.getElementById('uniformAdjEmpEmployeeUsername').value;
+  if (!username) { wrap.innerHTML = '<p class="text-xs text-gray-500 italic">Chọn nhân viên để xem các phiếu đã cấp.</p>'; return; }
+  const open = computeUniformSlipHoldingsClient(currentUser.dept, username).filter(s => s.items.some(it => it.held > 0)).reverse();
+  if (!open.length) { wrap.innerHTML = '<p class="text-xs text-gray-600 bg-white border rounded p-3">Nhân viên này không còn giữ đồng phục nào do siêu thị bạn cấp.</p>'; return; }
+  wrap.innerHTML = `<div class="text-xs font-semibold text-gray-600">Phiếu đã cấp cho ${escapeHtml(uniformAdjEmpPeople.get(username) || username)} còn đồ chưa trả (${open.length})</div>` + open.map(({ issuance, items }) => {
+    const selected = issuance.id === uniformAdjEmpIssuanceId;
+    return `
+    <div class="bg-white rounded border ${selected ? 'border-teal-600' : ''} p-3 space-y-2">
+      <label class="flex items-center gap-2 text-xs cursor-pointer flex-wrap">
+        <input type="radio" name="uniformAdjEmpSlip" ${selected ? 'checked' : ''} data-op-change="selectUniformAdjEmpSlip" data-arg0="${issuance.id}">
+        <b class="font-mono break-all">${escapeHtml(issuance.code || `#${issuance.id}`)}</b>
+        <span class="text-gray-500">Cấp ngày ${escapeHtml(issuance.createdAt || '')}</span>
+      </label>
+      <div class="overflow-x-auto"><table class="w-full text-xs border-collapse">
+        <thead><tr class="bg-gray-100 text-left">
+          <th class="border p-1.5">Mặt Hàng</th><th class="border p-1.5 text-right">Đã Cấp</th><th class="border p-1.5 text-right">Đã Trả / Hỏng</th><th class="border p-1.5 text-right">Còn Giữ</th>
+          ${selected ? '<th class="border p-1.5 w-24">Số Lượng</th>' : ''}
+        </tr></thead>
+        <tbody>${items.map(it => {
+          const key = `${it.name}|||${it.size}`;
+          return `<tr>
+            <td class="border p-1.5">${formatUniformLabel(it.name, it.size, uniformSkuFor(it.name, it.size))}</td>
+            <td class="border p-1.5 text-right">${it.issued}</td><td class="border p-1.5 text-right">${it.returned}</td><td class="border p-1.5 text-right font-bold">${it.held}</td>
+            ${selected ? `<td class="border p-1">${it.held > 0 ? `<input type="number" min="0" max="${it.held}" value="${uniformAdjEmpQty[key] || ''}" placeholder="0" data-op-input="updateUniformAdjEmpQty" data-arg0="${escapeHtml(key)}" data-arg-value="1" class="w-full border p-1 rounded text-xs">` : ''}</td>` : ''}
+          </tr>`;
+        }).join('')}</tbody>
+      </table></div>
+      ${selected ? '<button type="button" data-op="fillUniformAdjEmpQty" class="text-teal-700 hover:underline text-xs font-bold">Điền hết số còn giữ</button>' : ''}
+    </div>`;
+  }).join('');
 }
 
 async function callCreateUniformStockAdjustment(payload) {
@@ -953,37 +1021,37 @@ async function callCreateUniformStockAdjustment(payload) {
 
 async function submitUniformStockAdjustment(source) {
   const prefix = source === 'EMPLOYEE' ? 'uniformAdjEmp' : 'uniformAdjStock';
-  // Cả 2 nguồn giờ ĐỀU chọn "Mặt Hàng — Size" từ dropdown (không còn gõ tự do) — cùng khuôn giá trị
-  // "tên|||size" với dropdown "Cấp Đồng Phục Cho Nhân Viên", đồng nhất tên gọi/cách chọn xuyên suốt
-  // module Đồng Phục.
-  const combo = document.getElementById(`${prefix}ItemSize`).value;
-  const sep = combo.indexOf('|||');
-  const itemName = sep === -1 ? '' : combo.slice(0, sep);
-  const size = sep === -1 ? '' : combo.slice(sep + 3);
-  const qty = parseFloat(document.getElementById(`${prefix}Qty`).value);
-  const reason = document.getElementById(`${prefix}Reason`).value.trim();
   const outcome = document.querySelector(`input[name="${prefix}Outcome"]:checked`)?.value || '';
-
-  if (!itemName) return alert('Vui lòng chọn đồng phục — size!');
-  if (!qty || qty <= 0) return alert('Vui lòng nhập số lượng hợp lệ (> 0)!');
+  const reason = document.getElementById(`${prefix}Reason`).value.trim();
+  const payload = { source, outcome, reason };
+  if (source === 'EMPLOYEE') {
+    if (!document.getElementById('uniformAdjEmpEmployeeUsername').value) return alert('Vui lòng chọn nhân viên!');
+    if (!uniformAdjEmpIssuanceId) return alert('Vui lòng chọn phiếu đã cấp!');
+    payload.issuanceId = uniformAdjEmpIssuanceId;
+    payload.items = Object.entries(uniformAdjEmpQty).filter(([, qty]) => qty !== 0).map(([key, qty]) => {
+      const sep = key.indexOf('|||');
+      return { name: key.slice(0, sep), size: key.slice(sep + 3), qty };
+    });
+    if (!payload.items.length) return alert('Vui lòng nhập số lượng cho ít nhất 1 mặt hàng!');
+  } else {
+    const combo = document.getElementById('uniformAdjStockItemSize').value;
+    const sep = combo.indexOf('|||');
+    if (sep === -1) return alert('Vui lòng chọn đồng phục — size!');
+    payload.itemName = combo.slice(0, sep);
+    payload.size = combo.slice(sep + 3);
+    payload.qty = parseFloat(document.getElementById('uniformAdjStockQty').value);
+    if (!payload.qty || payload.qty <= 0) return alert('Vui lòng nhập số lượng hợp lệ (> 0)!');
+  }
   if (!reason) return alert('Vui lòng nhập lý do (bắt buộc)!');
 
   // LỖI ĐÃ VÁ (đợt audit chuyên sâu mới, mức Trung bình): thu thập "Trường Bổ Sung" đã cấu hình cho đúng
   // modKey của nguồn (STOCK/EMPLOYEE) — trước đây không hề gọi collectDynamicFieldsData(), field admin
   // cấu hình bắt buộc không bao giờ được thu thập dù nhân viên đã nhập (vì chưa từng hiện ra để nhập).
   const modKey = source === 'EMPLOYEE' ? 'UNIFORM_ADJUST_EMPLOYEE' : 'UNIFORM_ADJUST_STOCK';
-  let customData;
   try {
-    customData = await collectDynamicFieldsData(modKey);
+    payload.customData = await collectDynamicFieldsData(modKey);
   } catch (err) {
     return alert(`⛔ ${err.message}`);
-  }
-
-  const payload = { source, outcome, itemName, size, qty, reason, customData };
-  if (source === 'EMPLOYEE') {
-    const employeeUsername = document.getElementById('uniformAdjEmpEmployeeUsername').value;
-    if (!employeeUsername) return alert('Vui lòng chọn nhân viên!');
-    payload.employeeUsername = employeeUsername;
   }
 
   let newAdj;
@@ -995,16 +1063,17 @@ async function submitUniformStockAdjustment(source) {
   }
 
   DB.uniformStockAdjustments.unshift(newAdj);
-  logSystemAction('UNIFORM', 'CREATE_UNIFORM_STOCK_ADJUSTMENT', `${source === 'EMPLOYEE' ? 'Thu hồi từ nhân viên' : 'Báo hỏng/hủy từ kho'} [${newAdj.itemName}]`, 'SUCCESS', newAdj.itemName);
-  alert('✅ Đã ghi nhận thao tác!');
+  logSystemAction('UNIFORM', 'CREATE_UNIFORM_STOCK_ADJUSTMENT', `${outcome === 'TON' ? 'Thu hồi từ nhân viên' : 'Báo hỏng/hủy/mất'} [${newAdj.itemName}]`, 'SUCCESS', newAdj.code || newAdj.itemName);
+  alert(`✅ Đã ghi nhận thao tác!\nMã phiếu: ${newAdj.code || ''}`);
   resetUniformAdjustForms();
-  if (source === 'EMPLOYEE') closeUniformAdjEmpForm(); else closeUniformAdjStockForm();
+  closeUniformStoreForms();
   renderUniformAdjustmentsTable();
   // Thao tác EMPLOYEE đổi số đang giữ của nhân viên -> phải làm mới lại bảng "Đang Giữ" ngay (trước đây
   // thiếu dòng này khiến bảng hiện "Không có nhân viên nào đang giữ đồng phục" dù dữ liệu đã đổi, phải
   // đợi chuyển tab qua lại mới thấy đúng).
   renderUniformHoldingsTable();
   renderUniformStock();
+  viewUniformStockAdjustmentSlip(newAdj.id);
 }
 
 function uniformAdjOutcomeLabel(outcome) {
@@ -1020,20 +1089,21 @@ function renderUniformAdjustmentsTable() {
   if (!tbody) return;
   const rows = DB.uniformStockAdjustments.filter(x => x.dept === currentUser.dept);
   if (!rows.length) {
-    tbody.innerHTML = `<tr><td colspan="9" class="text-center p-6 text-gray-500 italic">Chưa có thao tác nào.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="10" class="text-center p-6 text-gray-500 italic">Chưa có thao tác nào.</td></tr>`;
     return;
   }
   tbody.innerHTML = sortByCreatedAtDesc(rows).map(r => `
     <tr class="hover:bg-gray-50 border-b">
+      <td class="border p-2 font-mono text-[11px] break-all">${escapeHtml(r.code || '—')}</td>
       <td class="border p-2">${escapeHtml(r.createdAt || '')}</td>
-      <td class="border p-2">${r.source === 'EMPLOYEE' ? 'Thu hồi từ NV' : 'Từ kho'}</td>
-      <td class="border p-2">${escapeHtml(r.itemName)}${r.size ? ` (${escapeHtml(r.size)})` : ''}</td>
+      <td class="border p-2">${r.source === 'EMPLOYEE' ? 'Từ nhân viên' : 'Từ kho'}</td>
+      <td class="border p-2">${uniformAdjItemsHTML(r)}</td>
       <td class="border p-2 text-right">${r.qty.toLocaleString('vi-VN')}</td>
       <td class="border p-2">${uniformAdjOutcomeLabel(r.outcome)}</td>
       <td class="border p-2">${escapeHtml(r.employeeName || '—')}</td>
       <td class="border p-2">${escapeHtml(r.reason || '')}</td>
       <td class="border p-2">${escapeHtml(r.creatorName || '')}</td>
-      <td class="border p-2 text-center">${r.source === 'EMPLOYEE' ? uniformAdjAckCellHTML(r) : '—'}</td>
+      <td class="border p-2 text-center">${r.source === 'EMPLOYEE' ? uniformAdjAckCellHTML(r) : `<button type="button" data-op="viewUniformStockAdjustmentSlip" data-arg0="${r.id}" class="text-teal-700 hover:underline text-[10px] font-bold">🖨️ Phiếu</button>`}</td>
     </tr>
   `).join('');
 }
@@ -1044,7 +1114,7 @@ function uniformAdjAckCellHTML(r) {
   return `
     ${uniformAckBadgeHTML(r)}
     ${(currentUser.username === r.employeeUsername && r.ackStatus !== 'ACKNOWLEDGED')
-      ? `<button type="button" data-op="acknowledgeUniformStockAdjustmentAction" data-arg0="${r.id}" class="block mx-auto mt-1 bg-orange-600 text-white px-2 py-0.5 rounded text-[10px] font-bold hover:bg-orange-700">✅ Xác nhận đã trả</button>`
+      ? `<button type="button" data-op="acknowledgeUniformStockAdjustmentAction" data-arg0="${r.id}" class="block mx-auto mt-1 bg-orange-600 text-white px-2 py-0.5 rounded text-[10px] font-bold hover:bg-orange-700">✅ ${r.outcome === 'TON' ? 'Xác nhận đã trả' : 'Xác nhận'}</button>`
       : uniformAdjAckOnBehalfButtonHTML(r)}
     <button type="button" data-op="viewUniformStockAdjustmentSlip" data-arg0="${r.id}" class="block mx-auto mt-1 text-teal-700 hover:underline text-[10px] font-bold">🖨️ Phiếu</button>
   `;
@@ -1069,7 +1139,7 @@ async function callAcknowledgeUniformStockAdjustment(id) {
   return body; // { ok, item }
 }
 async function acknowledgeUniformStockAdjustmentAction(id) {
-  if (!confirm('Xác nhận bạn đã trả lại đầy đủ đúng số lượng này?')) return;
+  if (!confirm('Xác nhận đúng mặt hàng và số lượng trên phiếu này?')) return;
   let updated;
   try {
     const result = await callAcknowledgeUniformStockAdjustment(id);
@@ -1078,7 +1148,7 @@ async function acknowledgeUniformStockAdjustmentAction(id) {
   const idx = DB.uniformStockAdjustments.findIndex(x => x.id === updated.id);
   if (idx >= 0) DB.uniformStockAdjustments[idx] = updated; else DB.uniformStockAdjustments.push(updated);
   logSystemAction('UNIFORM', 'ACK_UNIFORM_RECALL', `Xác nhận đã trả đồng phục [${updated.itemName}]`, 'SUCCESS', String(updated.id));
-  alert('✅ Đã xác nhận đã trả đồng phục!');
+  alert('✅ Đã xác nhận!');
   renderUniformAdjustmentsTable();
   if (typeof renderUniformMineTab === 'function') renderUniformMineTab();
   if (typeof renderMyUniformRecallsTable === 'function') renderMyUniformRecallsTable();
@@ -1110,10 +1180,11 @@ function computeUniformStockClient(storeDept) {
   }
   for (const adj of (DB.uniformStockAdjustments || [])) {
     if (adj.dept !== storeDept) continue;
-    if (adj.source === 'EMPLOYEE') bump(adj.itemName, adj.size, 'recalled', adj.qty);
-    if (adj.outcome === 'HONG') bump(adj.itemName, adj.size, 'hong', adj.qty);
-    if (adj.outcome === 'HUY') bump(adj.itemName, adj.size, 'huy', adj.qty);
-    if (adj.outcome === 'MAT') bump(adj.itemName, adj.size, 'mat', adj.qty);
+    const lossField = { HONG: 'hong', HUY: 'huy', MAT: 'mat' }[adj.outcome];
+    for (const it of uniformAdjItems(adj)) {
+      if (adj.source === 'EMPLOYEE') bump(it.name, it.size, 'recalled', it.qty);
+      if (lossField) bump(it.name, it.size, lossField, it.qty);
+    }
   }
   for (const t of (DB.uniformTransfers || [])) {
     // Mô hình "hàng đang vận chuyển" — xem giải thích đầy đủ ở computeUniformStock() bản server.
@@ -1158,9 +1229,9 @@ function computeUniformStockBreakdownClient(storeDept) {
     if (adj.dept !== storeDept) continue;
     const t = adj.id;
     if (adj.source === 'EMPLOYEE' && adj.outcome === 'TON') {
-      events.push({ t, type: 'RETURN_GOOD', name: adj.itemName, size: adj.size, qty: adj.qty });
+      for (const it of uniformAdjItems(adj)) events.push({ t, type: 'RETURN_GOOD', name: it.name, size: it.size, qty: it.qty });
     } else if (adj.source === 'STOCK') {
-      events.push({ t, type: 'STOCK_LOSS', name: adj.itemName, size: adj.size, qty: adj.qty });
+      for (const it of uniformAdjItems(adj)) events.push({ t, type: 'STOCK_LOSS', name: it.name, size: it.size, qty: it.qty });
     }
   }
   for (const tr of (DB.uniformTransfers || [])) {
@@ -1870,7 +1941,7 @@ function renderUniformMineTab() {
     ? myIssuances.map(r => `
       <tr class="hover:bg-gray-50 border-b">
         <td class="border p-2">${escapeHtml(r.dept || '')}</td>
-        <td class="border p-2">${uniformItemsSummary(r.items)}</td>
+        <td class="border p-2">${uniformItemsSummary(r.items)}${r.code ? `<div class="text-[10px] font-mono text-gray-500 break-all">${escapeHtml(r.code)}</div>` : ''}</td>
         <td class="border p-2">${escapeHtml(r.createdAt || '')}</td>
         <td class="border p-2">${escapeHtml(r.creatorName || '')}</td>
         <td class="border p-2 text-center">
@@ -1887,14 +1958,14 @@ function renderUniformMineTab() {
     ? myRecalls.map(r => `
       <tr class="hover:bg-gray-50 border-b">
         <td class="border p-2">${escapeHtml(r.dept || '')}</td>
-        <td class="border p-2">${escapeHtml(r.itemName)}${r.size ? ` (${escapeHtml(r.size)})` : ''} × ${r.qty}</td>
+        <td class="border p-2">${uniformAdjItemsHTML(r)}${r.code ? `<div class="text-[10px] font-mono text-gray-500 break-all">${escapeHtml(r.code)}</div>` : ''}</td>
         <td class="border p-2">${uniformAdjOutcomeLabel(r.outcome)}</td>
         <td class="border p-2">${escapeHtml(r.reason || '')}</td>
         <td class="border p-2">${escapeHtml(r.createdAt || '')}</td>
         <td class="border p-2">${escapeHtml(r.creatorName || '')}</td>
         <td class="border p-2 text-center">
           ${uniformAckBadgeHTML(r)}
-          ${r.ackStatus !== 'ACKNOWLEDGED' ? `<button type="button" data-op="acknowledgeUniformStockAdjustmentAction" data-arg0="${r.id}" class="block mx-auto mt-1 bg-orange-600 text-white px-2 py-0.5 rounded text-[10px] font-bold hover:bg-orange-700">✅ Xác nhận đã trả</button>` : ''}
+          ${r.ackStatus !== 'ACKNOWLEDGED' ? `<button type="button" data-op="acknowledgeUniformStockAdjustmentAction" data-arg0="${r.id}" class="block mx-auto mt-1 bg-orange-600 text-white px-2 py-0.5 rounded text-[10px] font-bold hover:bg-orange-700">✅ ${r.outcome === 'TON' ? 'Xác nhận đã trả' : 'Xác nhận'}</button>` : ''}
           <button type="button" data-op="viewUniformStockAdjustmentSlip" data-arg0="${r.id}" class="block mx-auto mt-1 text-teal-700 hover:underline text-[10px] font-bold">🖨️ Phiếu</button>
         </td>
       </tr>
@@ -2787,54 +2858,62 @@ function viewUniformIssuanceSlip(id) {
 
 // Phiếu Thu Hồi Đồng Phục Từ Nhân Viên (12/2026, theo yêu cầu người dùng "làm thêm Phiếu Thu Hồi Đồng
 // Phục Từ Nhân Viên") — CHỈ áp dụng bản ghi uniformStockAdjustments source='EMPLOYEE' (thu hồi từ 1
-// người cụ thể); source='STOCK' (báo Hỏng/Hủy thẳng từ kho) không liên quan nhân viên nào nên KHÔNG có
-// phiếu này — mirror ĐÚNG khuôn buildUniformIssuanceSlipHTML() ngay trên.
+// người cụ thể). Từ v32.65 dùng chung cho phiếu báo hỏng/hủy/mất và cả hàng trong kho (source='STOCK',
+// không có chữ ký nhân viên) — mirror ĐÚNG khuôn buildUniformIssuanceSlipHTML() ngay trên.
+function uniformAdjSlipTitle(adj) {
+  if (adj.source !== 'EMPLOYEE') return 'Phiếu Báo Hỏng / Hủy Đồng Phục Trong Kho';
+  return adj.outcome === 'TON' ? 'Phiếu Thu Hồi Đồng Phục Từ Nhân Viên' : 'Phiếu Báo Hỏng / Hủy / Mất Đồng Phục';
+}
 function buildUniformStockAdjustmentSlipHTML(adj) {
+  const fromEmployee = adj.source === 'EMPLOYEE';
+  const isRecall = fromEmployee && adj.outcome === 'TON';
   const bodyHTML = `
     <table class="as-field-table">
       <tr><td class="as-label">Siêu thị:</td><td>${escapeHtml(adj.dept || '')}</td></tr>
-      <tr><td class="as-label">Nhân viên bị thu hồi:</td><td>${escapeHtml(adj.employeeName || '')}</td></tr>
+      <tr><td class="as-label">Mã phiếu:</td><td>${escapeHtml(adj.code || `#${adj.id}`)}</td></tr>
+      ${adj.issuanceCode ? `<tr><td class="as-label">Theo phiếu cấp phát:</td><td>${escapeHtml(adj.issuanceCode)}</td></tr>` : ''}
+      ${fromEmployee ? `<tr><td class="as-label">${isRecall ? 'Nhân viên bị thu hồi' : 'Nhân viên giữ đồ'}:</td><td>${escapeHtml(adj.employeeName || '')} (${escapeHtml(adj.employeeUsername || '')})</td></tr>` : ''}
       <tr><td class="as-label">Kết quả:</td><td>${uniformAdjOutcomeLabel(adj.outcome)}</td></tr>
       <tr><td class="as-label">Lý do:</td><td>${escapeHtml(adj.reason || '')}</td></tr>
     </table>
-    <div class="as-section-title">Mặt Hàng Thu Hồi</div>
+    <div class="as-section-title">${isRecall ? 'Mặt Hàng Thu Hồi' : 'Mặt Hàng Hỏng / Hủy / Mất'}</div>
     <table class="as-items-table">
       <thead><tr><th>Mặt hàng</th><th>Size</th><th>Số lượng</th></tr></thead>
-      <tbody><tr><td>${escapeHtml(adj.itemName)}</td><td class="as-items-center">${escapeHtml(adj.size || '—')}</td><td class="as-items-center">${adj.qty}</td></tr></tbody>
+      <tbody>${uniformAdjItems(adj).map(it => `<tr><td>${escapeHtml(it.name)}</td><td class="as-items-center">${escapeHtml(it.size || '—')}</td><td class="as-items-center">${it.qty}</td></tr>`).join('')}</tbody>
     </table>
   `;
-  const signatureColumnsHTML = `
+  const signatureColumnsHTML = !fromEmployee ? '' : `
     <div class="as-sign-col">
-      <span class="as-sign-role">Nhân Viên Trả Lại</span>
+      <span class="as-sign-role">${isRecall ? 'Nhân Viên Trả Lại' : 'Nhân Viên Giữ Đồ'}</span>
       ${adj.ackStatus === 'ACKNOWLEDGED' ? `<span class="as-sign-stamp">ĐÃ XÁC NHẬN</span><div class="as-sign-name">${escapeHtml(adj.employeeName || '')}</div><div class="as-sign-time">${escapeHtml(adj.ackAt || '')}</div>` : `<div class="as-sign-time text-gray-400">⏳ Chưa xác nhận</div>`}
     </div>
   `;
   return buildApprovalSlipShellHTML({
-    formCode: 'Đồng Phục — Thu Hồi Từ Nhân Viên',
-    title: 'Phiếu Thu Hồi Đồng Phục Từ Nhân Viên',
-    approvedNote: adj.ackStatus === 'ACKNOWLEDGED' ? '✅ Nhân viên đã xác nhận đã trả' : '⏳ Đang chờ nhân viên xác nhận',
+    formCode: isRecall ? 'Đồng Phục — Thu Hồi Từ Nhân Viên' : 'Đồng Phục — Báo Hỏng / Hủy',
+    title: uniformAdjSlipTitle(adj),
+    approvedNote: !fromEmployee ? '✅ Đã ghi nhận, đã trừ kho' : adj.ackStatus === 'ACKNOWLEDGED' ? `✅ Nhân viên đã xác nhận${isRecall ? ' đã trả' : ''}` : '⏳ Đang chờ nhân viên xác nhận',
     bodyHTML,
-    requesterRoleLabel: 'Người Thực Hiện Thu Hồi',
+    requesterRoleLabel: isRecall ? 'Người Thực Hiện Thu Hồi' : 'Người Báo Hỏng / Hủy',
     requesterName: adj.creatorName,
     requesterUsername: adj.creator,
-    requesterTime: `Thu hồi lúc: ${escapeHtml(adj.createdAt || '')}`,
+    requesterTime: `${isRecall ? 'Thu hồi' : 'Ghi nhận'} lúc: ${escapeHtml(adj.createdAt || '')}`,
     signatureColumnsHTML,
     footerNote: 'Phiếu được lập trên Hệ thống Văn phòng điện tử (VPĐT) — lưu lại khi cần đối chiếu sau này.'
   });
 }
 function canAccessUniformStockAdjustmentSlip(user, adj) {
-  if (!adj || adj.source !== 'EMPLOYEE') return false;
+  if (!adj) return false;
   if (user.perms?.admin || user.perms?.uniformManage) return true;
-  if (adj.employeeUsername === user.username) return true;
+  if (adj.source === 'EMPLOYEE' && adj.employeeUsername === user.username) return true;
   return !!(user.perms?.uniformStoreManage && adj.dept === user.dept);
 }
 function viewUniformStockAdjustmentSlip(id) {
   const adj = (DB.uniformStockAdjustments || []).find(x => x.id === id);
   if (!adj) return;
   if (!canAccessUniformStockAdjustmentSlip(currentUser, adj)) return alert('⛔ Bạn không có quyền xem phiếu này.');
-  document.getElementById('viewModalTitle').innerText = `↩️ Phiếu Thu Hồi — ${adj.employeeName || ''}`;
+  document.getElementById('viewModalTitle').innerText = `🖨️ ${uniformAdjSlipTitle(adj)}${adj.employeeName ? ` — ${adj.employeeName}` : ''}`;
   document.getElementById('viewModalSub').innerText = `Siêu thị: ${adj.dept || ''}`;
-  document.getElementById('viewModalFooterInfo').innerText = adj.ackStatus === 'ACKNOWLEDGED' ? 'Đã xác nhận' : 'Chờ xác nhận';
+  document.getElementById('viewModalFooterInfo').innerText = adj.source !== 'EMPLOYEE' ? '' : adj.ackStatus === 'ACKNOWLEDGED' ? 'Đã xác nhận' : 'Chờ xác nhận';
   document.getElementById('viewModalContent').innerHTML = buildUniformStockAdjustmentSlipHTML(adj);
   document.getElementById('viewDocModal').classList.remove('hidden');
 }

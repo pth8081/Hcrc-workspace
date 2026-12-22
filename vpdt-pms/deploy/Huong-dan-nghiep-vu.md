@@ -15284,3 +15284,27 @@ luôn tồn kho của siêu thị đó theo từng mặt hàng và size (chỉ H
   theo khoảng ngày) và giữ số cũ.
 
 **Triển khai**: chỉ copy code + `pm2 restart`.
+
+
+## Đồng Phục: mã phiếu tự động, thu hồi và báo hỏng theo phiếu đã cấp (12/2026, v32.65)
+
+**Mã phiếu** do hệ thống tự sinh, không còn ô nhập tay. Mã siêu thị là **Mã Điểm** ở Danh Mục Siêu Thị
+(khai nhiều mã thì lấy mã đầu). Siêu thị chưa khai Mã Điểm thì chưa cấp / thu hồi / báo hỏng được.
+Mã nhân viên lấy từ Hồ Sơ Nhân Sự, chưa có hồ sơ thì dùng tên đăng nhập.
+
+| Phiếu | Ví dụ |
+|---|---|
+| Cấp phát (lần thứ hai trong ngày là `_CP2`) | `HCRC_004_BL2625_22122026_CP1` |
+| Thu hồi theo phiếu đó | `HCRC_004_BL2625_22122026_CP1_TH1` |
+| Báo hỏng / hủy / mất theo phiếu đó | `HCRC_004_BL2625_22122026_CP1_HH1` |
+| Báo hỏng / hủy hàng còn trong kho | `HCRC_004_KHO_22122026_HH1` |
+
+- **Thu hồi / báo hỏng**: gõ tên đăng nhập hoặc tên nhân viên, chọn phiếu đã cấp còn đồ, nhập số lượng
+  từng món. Một phiếu gồm được nhiều món. Lưu xong phiếu mở ra ngay để xem và in.
+- "+ Thu Hồi" chỉ cho đồ còn tốt, nhập lại kho. Hỏng, hủy, mất dùng "+ Báo Hỏng / Hủy".
+- Nhân viên đã nghỉ hoặc đã chuyển siêu thị: siêu thị **đã cấp** vẫn thu hồi được theo phiếu.
+- Ba khung Cấp / Thu Hồi / Báo Hỏng chỉ mở một khung một lúc.
+- **Phiếu cũ**: phiếu chưa có mã được điền mã lúc khởi động lại, tính theo ngày lập; mã đã gõ tay giữ
+  nguyên. Các lần thu hồi cũ không ghi thuộc phiếu nào nên trừ vào phiếu cấp sớm nhất. Tồn kho không đổi.
+
+**Triển khai**: chỉ copy code + `pm2 restart`. Cần khai đủ Mã Điểm cho mọi siêu thị.

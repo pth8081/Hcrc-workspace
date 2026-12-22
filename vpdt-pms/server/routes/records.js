@@ -19,6 +19,8 @@ const { findLockedPayrollPeriodForDate, findLockedPayrollPeriodInRange } = requi
 const { insertTask, withLockedTaskById, deleteTaskById, getAllTasks, migrateDirectiveTaskLinks } = require('../lib/taskStore');
 const { getAllWorkItems, getWorkItemsBySource, insertWorkItem, withLockedWorkItemById, withLockedWorkItemByIdForDelete, deleteWorkItemById, deleteWorkItemsByIds } = require('../lib/operationWorkItemStore');
 const { createForCollection, createForCollectionSerialized, insertRecord, withLockedRecordForCollection, withLockedRecordById, withLockedDedicatedRecordsByIds, deleteRecordForCollection, getAllForCollection, getTrashItems, withAppLock, isUniqueConstraintViolation } = require('../lib/recordStore');
+const uniformSlip = require('../lib/uniformSlip');
+const { saveUniformSlipCode } = require('../jobs/uniformSlipCodeBackfill');
 const { getAllAppData, getAppDataValue, withLockedAppDataValue } = require('../lib/appData');
 const { assertPayloadFileUrlsOwnedByUser, collectFileUrlsDeep } = require('../lib/uploadedFiles');
 // PDFDocument/fs/path/parseUploadsFileUrl/UPLOAD_DIR — CHỈ dùng cho 1 việc: tính lại SỐ TRANG THẬT của
@@ -5498,6 +5500,15 @@ router.post('/uniformPeriods/:id/delete', async (req, res) => {
 
 router.post('/uniformIssuances/:id/delete', (req, res) => deleteAdminOnly(req, res, 'uniformIssuances'));
 
+// Dữ liệu sinh mã phiếu (lib/uniformSlip.js) — gọi trong khoá 'uniform_store:<dept>'. Chưa khai Mã Điểm -> 400.
+// Điền luôn mã cho phiếu cũ còn thiếu, để phiếu thu hồi có mã phiếu cấp gốc.
+async function prepareUniformSlipCodes(dept, issuances, adjustments) {
+  const [storeExternalCodes, employeeProfiles] = await Promise.all([getAppDataValue('storeExternalCodes'), getAppDataValue('employeeProfiles')]);
+  const storeCode = uniformSlip.assertStoreSlipCode(storeExternalCodes, dept);
+  await uniformSlip.fillMissingSlipCodes({ dept, issuances, adjustments, storeExternalCodes, employeeProfiles, saveCode: saveUniformSlipCode });
+  return { storeCode, employeeProfiles, usedCodes: [...issuances, ...adjustments].map(x => x.code).filter(Boolean) };
+}
+
 // Giám Đốc Siêu Thị cấp phát đồng phục cho nhân viên — tạo mới (không qua /api/create/ chung vì cần
 // đọc chéo uniformPeriods + tính lại tồn kho + khoá theo TỪNG siêu thị, xem buildUniformIssuance() ở
 // lib/recordActions.js). withAppLock('uniform_store:<dept>', ...) bọc quanh TOÀN BỘ đọc-tính-ghi để 2
@@ -5518,6 +5529,7 @@ router.post('/uniformIssuances/create', async (req, res) => {
         getAllForCollection('uniformTransfers'),
         getAppDataValue('formTemplates')
       ]);
+      const slip = await prepareUniformSlipCodes(freshUser.dept, allIssuances, allAdjustments);
       const storeIssuances = allIssuances.filter(x => x.dept === freshUser.dept);
       const storeAdjustments = allAdjustments.filter(x => x.dept === freshUser.dept);
       const approvedTransfers = allTransfers.filter(t => t.status === 'APPROVED' || t.status === 'RECEIVED');
@@ -5525,6 +5537,7 @@ router.post('/uniformIssuances/create', async (req, res) => {
       // LỖI ĐÃ VÁ (rà soát chuyên sâu mới, mức Cao — "giả mạo quyền sở hữu file qua customData"): route
       // tạo mới này KHÔNG đi qua routes/create.js (không thừa hưởng check chung ở đó).
       await assertPayloadFileUrlsOwnedByUser({ customData: record.customData }, freshUser);
+      record.code = uniformSlip.buildIssuanceCode({ issuance: record, ...slip });
       return insertRecord('uniformIssuances', record);
     });
     res.json({ ok: true, item: result });
@@ -5586,6 +5599,7 @@ router.post('/uniformStockAdjustments/create', async (req, res) => {
         getAllForCollection('uniformTransfers'),
         getAppDataValue('formTemplates')
       ]);
+      const slip = await prepareUniformSlipCodes(freshUser.dept, allIssuances, allAdjustments);
       const storeIssuances = allIssuances.filter(x => x.dept === freshUser.dept);
       const storeAdjustments = allAdjustments.filter(x => x.dept === freshUser.dept);
       const approvedTransfers = allTransfers.filter(t => t.status === 'APPROVED' || t.status === 'RECEIVED');
@@ -5593,6 +5607,7 @@ router.post('/uniformStockAdjustments/create', async (req, res) => {
       // LỖI ĐÃ VÁ (rà soát chuyên sâu mới, mức Trung bình — "Trường Bổ Sung" cấu hình được nhưng dead
       // config): route tạo mới này KHÔNG đi qua routes/create.js (không thừa hưởng check chung ở đó).
       await assertPayloadFileUrlsOwnedByUser({ customData: record.customData }, freshUser);
+      record.code = uniformSlip.buildAdjustmentCode({ adjustment: record, issuance: storeIssuances.find(x => x.id === record.issuanceId), ...slip });
       return insertRecord('uniformStockAdjustments', record);
     });
     res.json({ ok: true, item: result });

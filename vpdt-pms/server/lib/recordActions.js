@@ -19,6 +19,7 @@ const { materializeReportPeriodPdf, writeMergedPdfFile } = require('./reportPdfM
 // để SINH LẠI code/displayCode khi editDocDraft()/editContract() cho đổi cat/dept/type của hồ sơ GỐC
 // (khớp phân loại/phòng ban MỚI, không để mã cũ lạc khỏi hồ sơ) — xem chú thích ở 2 hàm đó.
 const recordCodeGen = require('./recordCodeGen');
+const { adjustmentItems, computeSlipHoldings } = require('./uniformSlip');
 
 function nowVN() {
   return new Date().toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
@@ -8103,10 +8104,11 @@ function computeUniformStock(allPeriods, storeDept, allIssuances, allAdjustments
   }
   for (const adj of allAdjustments || []) {
     if (adj.dept !== storeDept) continue;
-    if (adj.source === 'EMPLOYEE') bump(adj.itemName, adj.size, 'recalled', adj.qty);
-    if (adj.outcome === 'HONG') bump(adj.itemName, adj.size, 'hong', adj.qty);
-    if (adj.outcome === 'HUY') bump(adj.itemName, adj.size, 'huy', adj.qty);
-    if (adj.outcome === 'MAT') bump(adj.itemName, adj.size, 'mat', adj.qty);
+    const lossField = { HONG: 'hong', HUY: 'huy', MAT: 'mat' }[adj.outcome];
+    for (const it of adjustmentItems(adj)) {
+      if (adj.source === 'EMPLOYEE') bump(it.name, it.size, 'recalled', it.qty);
+      if (lossField) bump(it.name, it.size, lossField, it.qty);
+    }
   }
   for (const row of stock.values()) row.stock = row.allocated - (row.issued - row.recalled) - row.hong - row.huy - row.mat - row.transferOut + row.transferIn;
   return stock;
@@ -8166,9 +8168,9 @@ function computeUniformStockBreakdown(allPeriods, storeDept, allIssuances, allAd
     if (adj.dept !== storeDept) continue;
     const t = adj.id; // id = Date.now() (mili-giây) — xem giải thích ở nhánh ALLOC bên trên
     if (adj.source === 'EMPLOYEE' && adj.outcome === 'TON') {
-      events.push({ t, type: 'RETURN_GOOD', name: adj.itemName, size: adj.size, qty: adj.qty });
+      for (const it of adjustmentItems(adj)) events.push({ t, type: 'RETURN_GOOD', name: it.name, size: it.size, qty: it.qty });
     } else if (adj.source === 'STOCK') {
-      events.push({ t, type: 'STOCK_LOSS', name: adj.itemName, size: adj.size, qty: adj.qty });
+      for (const it of adjustmentItems(adj)) events.push({ t, type: 'STOCK_LOSS', name: it.name, size: it.size, qty: it.qty });
     }
   }
   for (const tr of allApprovedTransfers || []) {
@@ -8218,7 +8220,7 @@ function computeEmployeeUniformHolding(employeeUsername, allIssuancesOfStore, al
   }
   for (const adj of allAdjustmentsOfStore || []) {
     if (adj.source !== 'EMPLOYEE' || adj.employeeUsername !== employeeUsername) continue;
-    bump(adj.itemName, adj.size, -adj.qty);
+    for (const it of adjustmentItems(adj)) bump(it.name, it.size, -it.qty);
   }
   return held;
 }
@@ -8240,7 +8242,7 @@ function computeAllEmployeeUniformHoldings(allIssuancesOfStore, allAdjustmentsOf
   }
   for (const adj of allAdjustmentsOfStore || []) {
     if (adj.source !== 'EMPLOYEE') continue;
-    bump(adj.employeeUsername, adj.employeeName, adj.itemName, adj.size, -adj.qty);
+    for (const it of adjustmentItems(adj)) bump(adj.employeeUsername, adj.employeeName, it.name, it.size, -it.qty);
   }
   return Array.from(held.values()).filter(r => r.held > 0);
 }
@@ -8329,7 +8331,7 @@ function buildUniformIssuance(user, payload, allPeriods, allIssuancesOfStore, al
   validateRequiredCustomData(payload?.customData, formTemplates, 'UNIFORM_ISSUE');
 
   return {
-    id: Date.now(), code: String(payload?.code || '').trim(),
+    id: Date.now(), code: '', // mã do route gán (lib/uniformSlip.js), không nhận từ client
     dept: user.dept, deptName: user.dept,
     creator: user.username, creatorName: user.name,
     employeeUsername: employee.username, employeeName: employee.name,
@@ -8407,11 +8409,20 @@ function buildUniformStockAdjustment(user, payload, allPeriods, allIssuancesOfSt
   const validOutcomes = source === 'EMPLOYEE' ? ['TON', 'HONG', 'HUY', 'MAT'] : ['HONG', 'HUY'];
   if (!validOutcomes.includes(outcome)) throw new HttpError(400, 'Kết quả thao tác không hợp lệ');
 
-  const itemName = String(payload?.itemName || '').trim().slice(0, 200);
-  const size = String(payload?.size || '').trim().slice(0, 30);
-  const qty = Math.floor(Number(payload?.qty));
-  if (!itemName) throw new HttpError(400, 'Thiếu tên mặt hàng');
-  if (!Number.isFinite(qty) || qty <= 0) throw new HttpError(400, 'Số lượng phải lớn hơn 0');
+  // Thu hồi theo phiếu gửi items[] (nhiều món); hàng trong kho gửi 1 món ở itemName/size/qty.
+  const rawItems = Array.isArray(payload?.items) ? payload.items : [{ name: payload?.itemName, size: payload?.size, qty: payload?.qty }];
+  const merged = new Map();
+  for (const it of rawItems.slice(0, 200)) {
+    const name = String(it?.name || '').trim().slice(0, 200);
+    const size = String(it?.size || '').trim().slice(0, 30);
+    const qty = Math.floor(Number(it?.qty));
+    if (!name) throw new HttpError(400, 'Thiếu tên mặt hàng');
+    if (!Number.isFinite(qty) || qty <= 0) throw new HttpError(400, 'Số lượng phải lớn hơn 0');
+    const key = `${name}|||${size}`;
+    if (merged.has(key)) merged.get(key).qty += qty; else merged.set(key, { name, size, qty });
+  }
+  const items = [...merged.values()];
+  if (!items.length) throw new HttpError(400, 'Vui lòng nhập số lượng cho ít nhất 1 mặt hàng');
 
   const reason = String(payload?.reason || '').trim().slice(0, 500);
   if (!reason) throw new HttpError(400, 'Vui lòng nhập lý do');
@@ -8424,35 +8435,57 @@ function buildUniformStockAdjustment(user, payload, allPeriods, allIssuancesOfSt
     id: Date.now(),
     dept: user.dept, deptName: user.dept,
     creator: user.username, creatorName: user.name,
-    source, outcome, itemName, size, qty, reason,
+    source, outcome, items,
+    // itemName/size/qty: giữ cho nhật ký và nơi hiển thị gọn; số liệu luôn tính theo items.
+    itemName: items.length === 1 ? items[0].name : items.map(it => `${it.name}${it.size ? ` (${it.size})` : ''} x${it.qty}`).join(', ').slice(0, 500),
+    size: items.length === 1 ? items[0].size : '',
+    qty: items.reduce((sum, it) => sum + it.qty, 0),
+    reason,
     customData,
     createdAt: nowVN()
   };
 
   if (source === 'STOCK') {
     const stock = computeUniformStock(allPeriods, user.dept, allIssuancesOfStore, allAdjustmentsOfStore, allApprovedTransfers);
-    const row = stock.get(`${itemName}|||${size}`);
-    const available = row ? row.stock : 0;
-    if (qty > available) {
-      throw new HttpError(409, `Không đủ tồn kho "${itemName}"${size ? ` (size ${size})` : ''}: còn ${available}, cần báo ${qty}`);
+    for (const it of items) {
+      const available = stock.get(`${it.name}|||${it.size}`)?.stock || 0;
+      if (it.qty > available) {
+        throw new HttpError(409, `Không đủ tồn kho "${it.name}"${it.size ? ` (size ${it.size})` : ''}: còn ${available}, cần báo ${it.qty}`);
+      }
     }
     return record;
   }
 
   // source === 'EMPLOYEE'
-  const employeeUsername = String(payload?.employeeUsername || '').trim();
-  const employee = (usersList || []).find(u => u.username === employeeUsername && u.active !== false);
-  if (!employee) throw new HttpError(400, 'Không tìm thấy nhân viên này (hoặc tài khoản đã bị khoá)');
-  if (employee.dept !== user.dept) throw new HttpError(400, 'Chỉ thu hồi được của nhân viên thuộc siêu thị của bạn');
-
-  const holding = computeEmployeeUniformHolding(employeeUsername, allIssuancesOfStore, allAdjustmentsOfStore);
-  const held = holding.get(`${itemName}|||${size}`) || 0;
-  if (qty > held) {
-    throw new HttpError(409, `Nhân viên chỉ đang giữ ${held} "${itemName}"${size ? ` (size ${size})` : ''}, không thể thu hồi ${qty}`);
+  // Theo PHIẾU CẤP PHÁT (issuanceId): siêu thị đã cấp luôn thu hồi được, kể cả nhân viên đã nghỉ (tài khoản
+  // khoá) hoặc đã chuyển siêu thị khác — phiếu gốc chính là căn cứ, không cần tài khoản còn hiệu lực.
+  const holdingText = (it, held, where) => `${where} ${held} "${it.name}"${it.size ? ` (size ${it.size})` : ''}, không thể thu hồi ${it.qty}`;
+  if (payload?.issuanceId !== undefined && payload.issuanceId !== null) {
+    const issuance = (allIssuancesOfStore || []).find(x => x.id === Number(payload.issuanceId) && x.dept === user.dept);
+    if (!issuance) throw new HttpError(404, 'Không tìm thấy phiếu cấp phát này ở siêu thị của bạn');
+    const slip = computeSlipHoldings(allIssuancesOfStore, allAdjustmentsOfStore, issuance.employeeUsername).find(s => s.issuance.id === issuance.id);
+    for (const it of items) {
+      const held = slip.items.find(r => r.name === it.name && r.size === it.size)?.held || 0;
+      if (it.qty > held) throw new HttpError(409, holdingText(it, held, `Phiếu ${issuance.code || `#${issuance.id}`} chỉ còn giữ`));
+    }
+    record.issuanceId = issuance.id;
+    record.issuanceCode = issuance.code || '';
+    record.employeeUsername = issuance.employeeUsername;
+    record.employeeName = (usersList || []).find(u => u.username === issuance.employeeUsername)?.name || issuance.employeeName;
+  } else {
+    // Trình duyệt còn mở bản cũ (chưa biết chọn phiếu): giữ nguyên cách kiểm tra cũ theo tổng số đang giữ.
+    const employeeUsername = String(payload?.employeeUsername || '').trim();
+    const employee = (usersList || []).find(u => u.username === employeeUsername && u.active !== false);
+    if (!employee) throw new HttpError(400, 'Không tìm thấy nhân viên này (hoặc tài khoản đã bị khoá)');
+    if (employee.dept !== user.dept) throw new HttpError(400, 'Chỉ thu hồi được của nhân viên thuộc siêu thị của bạn');
+    const holding = computeEmployeeUniformHolding(employeeUsername, allIssuancesOfStore, allAdjustmentsOfStore);
+    for (const it of items) {
+      const held = holding.get(`${it.name}|||${it.size}`) || 0;
+      if (it.qty > held) throw new HttpError(409, holdingText(it, held, 'Nhân viên chỉ đang giữ'));
+    }
+    record.employeeUsername = employee.username;
+    record.employeeName = employee.name;
   }
-
-  record.employeeUsername = employee.username;
-  record.employeeName = employee.name;
   // ackStatus (12/2026, theo yêu cầu "Phiếu Thu Hồi Đồng Phục Từ Nhân Viên") — mirror ĐÚNG khuôn
   // uniformIssuances.ackStatus ở buildUniformIssuance()/acknowledgeUniformIssuance() ngay trên: thao tác
   // thu hồi CHƯA coi là hoàn tất ngay, nhân viên bị thu hồi phải tự bấm "Xác nhận đã trả" (hoặc Giám Đốc

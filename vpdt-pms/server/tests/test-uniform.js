@@ -96,7 +96,6 @@ async function main() {
         setUniformSubTab('STORE');
         document.getElementById('uniformIssueEmployee').value = 'Lê Văn Nhân Viên (nv_hoian)';
         resolveUniformEmployeeInput('uniformIssueEmployee', 'uniformIssueEmployeeUsername');
-        document.getElementById('uniformIssueCode').value = 'CP001';
         updateUniformIssueItemNameSize(0, 'Áo đồng phục nam|||L');
         updateUniformIssueItemField(0, 'qty', '5');
         await submitUniformIssuance();
@@ -209,11 +208,9 @@ async function main() {
         window.__resetCapture();
         resetUniformAdjustForms();
         document.getElementById('uniformAdjEmpEmployee').value = 'Lê Văn Nhân Viên (nv_hoian)';
-        resolveUniformEmployeeInput('uniformAdjEmpEmployee', 'uniformAdjEmpEmployeeUsername');
-        renderUniformAdjEmpItemOptions();
-        document.getElementById('uniformAdjEmpItemSize').value = 'Áo đồng phục nam|||L';
-        onUniformAdjEmpItemSizeChange();
-        document.getElementById('uniformAdjEmpQty').value = '2';
+        onUniformAdjEmpEmployeeInput();
+        selectUniformAdjEmpSlip(computeUniformSlipHoldingsClient(currentUser.dept, 'nv_hoian').find(s => s.items.some(it => `${it.name}|||${it.size}` === 'Áo đồng phục nam|||L' && it.held > 0)).issuance.id);
+        updateUniformAdjEmpQty('Áo đồng phục nam|||L', '2');
         document.querySelector('input[name="uniformAdjEmpOutcome"][value="TON"]').checked = true;
         document.getElementById('uniformAdjEmpReason').value = 'Nhân viên đổi size';
         await submitUniformStockAdjustment('EMPLOYEE');
@@ -232,11 +229,9 @@ async function main() {
       const result = await page.evaluate(async () => {
         window.__resetCapture();
         document.getElementById('uniformAdjEmpEmployee').value = 'Lê Văn Nhân Viên (nv_hoian)';
-        resolveUniformEmployeeInput('uniformAdjEmpEmployee', 'uniformAdjEmpEmployeeUsername');
-        renderUniformAdjEmpItemOptions();
-        document.getElementById('uniformAdjEmpItemSize').value = 'Áo đồng phục nam|||L';
-        onUniformAdjEmpItemSizeChange();
-        document.getElementById('uniformAdjEmpQty').value = '1';
+        onUniformAdjEmpEmployeeInput();
+        selectUniformAdjEmpSlip(computeUniformSlipHoldingsClient(currentUser.dept, 'nv_hoian').find(s => s.items.some(it => `${it.name}|||${it.size}` === 'Áo đồng phục nam|||L' && it.held > 0)).issuance.id);
+        updateUniformAdjEmpQty('Áo đồng phục nam|||L', '1');
         document.querySelector('input[name="uniformAdjEmpOutcome"][value="HONG"]').checked = true;
         document.getElementById('uniformAdjEmpReason').value = 'Phát hiện rách khi thu hồi';
         await submitUniformStockAdjustment('EMPLOYEE');
@@ -255,17 +250,15 @@ async function main() {
       const result = await page.evaluate(async () => {
         window.__resetCapture();
         document.getElementById('uniformAdjEmpEmployee').value = 'Lê Văn Nhân Viên (nv_hoian)';
-        resolveUniformEmployeeInput('uniformAdjEmpEmployee', 'uniformAdjEmpEmployeeUsername');
-        renderUniformAdjEmpItemOptions();
-        document.getElementById('uniformAdjEmpItemSize').value = 'Áo đồng phục nam|||L';
-        onUniformAdjEmpItemSizeChange();
-        document.getElementById('uniformAdjEmpQty').value = '999';
+        onUniformAdjEmpEmployeeInput();
+        selectUniformAdjEmpSlip(computeUniformSlipHoldingsClient(currentUser.dept, 'nv_hoian').find(s => s.items.some(it => `${it.name}|||${it.size}` === 'Áo đồng phục nam|||L' && it.held > 0)).issuance.id);
+        updateUniformAdjEmpQty('Áo đồng phục nam|||L', '999');
         document.querySelector('input[name="uniformAdjEmpOutcome"][value="TON"]').checked = true;
         document.getElementById('uniformAdjEmpReason').value = 'Test vượt số đang giữ';
         await submitUniformStockAdjustment('EMPLOYEE');
         return { alerts: window.__alerts };
       });
-      assertIncludes(result.alerts, 'chỉ đang giữ', 'Phải báo lỗi nhân viên chỉ đang giữ số lượng ít hơn yêu cầu thu hồi');
+      assertIncludes(result.alerts, 'chỉ còn giữ', 'Phải báo lỗi phiếu chỉ còn giữ số lượng ít hơn yêu cầu thu hồi');
     });
 
     // ===== 11) Cross-store: không thu hồi được của nhân viên siêu thị khác =====
@@ -333,9 +326,9 @@ async function main() {
         renderUniformHoldingsTable();
         const idx = uniformHoldingsCache.findIndex(h => h.employeeUsername === 'nv_hoian' && h.name === 'Áo đồng phục nam' && h.size === 'L');
         openUniformHoldingActionModal(idx, 'MAT');
-        document.getElementById('uniformHoldingActionQty').value = '1';
-        document.getElementById('uniformHoldingActionReason').value = 'Nhân viên báo mất áo';
-        await window.__confirmPending();
+        updateUniformAdjEmpQty('Áo đồng phục nam|||L', '1');
+        document.getElementById('uniformAdjEmpReason').value = 'Nhân viên báo mất áo';
+        await submitUniformStockAdjustment('EMPLOYEE');
         const stock = computeUniformStockClient('Siêu Thị Hội An');
         const row = stock.get('Áo đồng phục nam|||L');
         return { alerts: window.__alerts, foundIdx: idx, heldBefore: uniformHoldingsCache[idx]?.held, mat: row.mat, recalled: row.recalled, stockLeft: row.stock };
@@ -388,11 +381,9 @@ async function main() {
         window.__resetCapture();
         resetUniformAdjustForms();
         document.getElementById('uniformAdjEmpEmployee').value = 'Lê Văn Nhân Viên (nv_hoian)';
-        resolveUniformEmployeeInput('uniformAdjEmpEmployee', 'uniformAdjEmpEmployeeUsername');
-        renderUniformAdjEmpItemOptions();
-        document.getElementById('uniformAdjEmpItemSize').value = 'Áo đồng phục nam|||M';
-        onUniformAdjEmpItemSizeChange();
-        document.getElementById('uniformAdjEmpQty').value = '3';
+        onUniformAdjEmpEmployeeInput();
+        selectUniformAdjEmpSlip(computeUniformSlipHoldingsClient(currentUser.dept, 'nv_hoian').find(s => s.items.some(it => `${it.name}|||${it.size}` === 'Áo đồng phục nam|||M' && it.held > 0)).issuance.id);
+        updateUniformAdjEmpQty('Áo đồng phục nam|||M', '3');
         document.querySelector('input[name="uniformAdjEmpOutcome"][value="TON"]').checked = true;
         document.getElementById('uniformAdjEmpReason').value = 'test tách kho mới cũ';
         await submitUniformStockAdjustment('EMPLOYEE');
