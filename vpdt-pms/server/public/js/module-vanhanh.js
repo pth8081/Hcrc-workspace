@@ -6313,7 +6313,7 @@ function findShelfPriceCatalogOffline(maHang, maVach) {
 // những mã ngoài đợt đồng bộ ngầm theo lô (SKU mới thêm giữa 2 lần đồng bộ, hoặc Mã Điểm chưa từng đồng
 // bộ xong). KHÔNG chờ đợt đồng bộ ngầm tiếp theo mới có — cập nhật NGAY sau mỗi lượt tra online thành công.
 async function mergeShelfPriceCatalogOfflineOneResult(result, dept) {
-  if (!result || !result.maHang) return;
+  if (!result || !result.maHang || dept !== getEffectiveShelfDept()) return; // đã đổi siêu thị trong lúc chờ
   const current = shelfOfflinePriceCatalogCache?.dept === dept ? shelfOfflinePriceCatalogCache : null;
   const rows = current?.rows ? current.rows.slice() : [];
   const idx = rows.findIndex(r => r.maHang && String(r.maHang) === String(result.maHang));
@@ -7144,7 +7144,7 @@ async function submitPriceCheckForLookup(lookup) {
     });
     if (res.status === 401) return handleSessionExpired();
     body = await res.json().catch((err) => { if (res.ok) throw err; return {}; });
-    if (res.ok && !body?.maHang) throw new Error('phản hồi không có giá');
+    if (res.ok && !(body && 'maHang' in body)) throw new Error('phản hồi không có giá');
   } catch (err) {
     return showError('⛔ Không thể kết nối tới máy chủ để tra giá');
   } finally { clearTimeout(timer); }

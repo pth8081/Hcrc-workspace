@@ -101,6 +101,8 @@ const USER = { username: 'nv1', name: 'Nguyễn Thị Hàng', dept: 'Siêu thị
     await mode('DOWN');
     await page.evaluate(() => { shelfStoreOverrideDept = 'Siêu thị khác'; });
     r = await check('1000000003', '#priceCheckErrorText');
+    const kept = await page.evaluate(async () => { const n = shelfOfflinePriceCatalogCache; await mergeShelfPriceCatalogOfflineOneResult({ maHang: '9' }, 'Siêu thị Quận 1'); return n === shelfOfflinePriceCatalogCache; });
+    assert.ok(kept, 'kết quả về muộn của siêu thị trước không được đổi bảng giá đang lưu');
     await page.evaluate(() => { shelfStoreOverrideDept = ''; });
     console.log('PASS: Không dùng giá lưu của siêu thị khác');
 

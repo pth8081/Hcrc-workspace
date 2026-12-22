@@ -249,6 +249,14 @@ const releasePriceSyncSlot = async (maDiem) => { delete appDataStore.priceSyncLo
   r = await syncStorePriceCatalog('500');
   check('bảng giá vừa mới xong thì không chạy lại, gỡ khoá', r.results[0].reason === 'not_due' && !checkPriceCallLog.length && !lock(), r);
 
+  // 15d) Siêu thị chưa từng có bảng giá, chết ngay sau lần lưu đầu (chưa kịp đánh dấu): lần sau vẫn phải chạy tiếp.
+  delete priceSnapshots['500']; appDataStore.priceSyncLocks = {}; mockPriceResults = { ...price(9), A2: { __crash: true } };
+  syncStorePriceCatalog('500'); await new Promise(done => setTimeout(done, 30));
+  check('lần đầu: mới lưu 1 phần thì chưa coi là xong', saved() === 'A1:9' && new Date(priceSnapshots['500'].fetchedAt).getTime() === 0, priceSnapshots['500']);
+  delete lock().after; lock().at = ago(11 * 60000); mockPriceResults = price(9);
+  await resumePriceSyncs();
+  check('lần đầu: chạy tiếp đủ 4 mã', saved() === 'A1:9 A2:9 A3:9 A4:9' && !lock(), saved());
+
   // 16) Quá 20 mã liên tiếp lỗi thì dừng sớm.
   mockInventoryByMaDiem['600'] = Array.from({ length: 50 }, (_, i) => ({ maHang: `B${100 + i}`, soLuongTon: 1 }));
   mockPriceResults = Object.fromEntries(mockInventoryByMaDiem['600'].map(x => [x.maHang, { __error: true }])); checkPriceCallLog = [];

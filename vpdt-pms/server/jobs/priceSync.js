@@ -109,7 +109,7 @@ async function syncOneMaDiem(maDiem, creds, force) {
   if (!slot) return { maDiem, skipped: true, reason: 'already_in_progress' };
 
   try {
-    const existing = await getSnapshotForMaDiemMerged(maDiem); // đọc SAU khi giành khoá: lượt khác có thể vừa xong
+    const existing = await getSnapshotForMaDiemMerged(maDiem, { skipCache: true }); // đọc SAU khi giành khoá: lượt khác có thể vừa xong
     if (!force && !slot.after && isFresh(existing)) {
       await updatePriceSyncSlot(maDiem, slot.id, null);
       return { maDiem, skipped: true, reason: 'not_due' };
@@ -156,7 +156,8 @@ async function syncOneMaDiem(maDiem, creds, force) {
         if (!await updatePriceSyncSlot(maDiem, slot.id, { at: new Date().toISOString() })) return { maDiem, skipped: true, reason: 'lost_slot' };
         if (done) {
           // Giữ ngày của bản cũ cho tới khi xong cả lượt — bảng giá không được ghi mới hơn thực tế.
-          await save(existing?.fetchedAt || slot.startedAt);
+          // Chưa có bản cũ thì ghi mốc 1970 = chưa xong lượt nào, để không bị coi là bảng giá còn mới.
+          await save(existing?.fetchedAt || 0);
           await updatePriceSyncSlot(maDiem, slot.id, { after: maHang });
         }
         lastSaved = Date.now();
