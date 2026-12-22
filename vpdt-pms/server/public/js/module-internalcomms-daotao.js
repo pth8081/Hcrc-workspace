@@ -163,13 +163,33 @@ function populateTrainingPlanDeptSelects() {
   }
 }
 
+// Danh sách checkbox tài liệu dùng chung cho tcDocumentIds/teDocumentIds (12/2026, theo yêu cầu người
+// dùng — đổi <select multiple> (Ctrl/Cmd, khó chọn nhiều trên máy tính, không dùng được trên điện thoại)
+// sang checkbox từng dòng, cùng khuôn đã dùng ở opStage1DocIds/opStage2DocIds (Lộ Trình Đào Tạo Tân
+// Binh) — xem collectCheckboxListIds() bên dưới cho chiều đọc lại lúc submit.
+function buildDocCheckboxListHTML(selectedIds) {
+  const want = new Set((selectedIds || []).map(String));
+  const docs = DB.trainingDocuments.slice().sort((a, b) => b.id - a.id);
+  if (!docs.length) return `<p class="text-gray-400 italic px-1">-- Kho tài liệu đang trống --</p>`;
+  return docs.map(d => `<label class="flex items-start gap-1.5 py-0.5 px-1 rounded hover:bg-gray-50 cursor-pointer"><input type="checkbox" value="${d.id}" class="mt-0.5" ${want.has(String(d.id)) ? 'checked' : ''}><span>${escapeHtml(d.category)} — ${escapeHtml(d.title)}</span></label>`).join('');
+}
+// Đọc danh sách id đã tích chọn trong 1 khối checkbox (tcDocumentIds/teDocumentIds/opStage1DocIds/
+// opStage2DocIds...) — thay cho .selectedOptions của <select multiple> cũ.
+function collectCheckboxListIds(containerIdOrEl) {
+  const container = typeof containerIdOrEl === 'string' ? document.getElementById(containerIdOrEl) : containerIdOrEl;
+  if (!container) return [];
+  return [...container.querySelectorAll('input[type="checkbox"]:checked')].map(c => Number(c.value));
+}
+
 function populateTrainingClassMultiSelects() {
   const opts = DB.trainingClasses.slice().sort((a, b) => b.id - a.id)
     .map(c => `<option value="${c.id}">${escapeHtml(c.code || '')} - ${escapeHtml(c.title)} (${escapeHtml(c.category)})</option>`).join('');
-  const docOpts = DB.trainingDocuments.slice().sort((a, b) => b.id - a.id)
-    .map(d => `<option value="${d.id}">${escapeHtml(d.category)} — ${escapeHtml(d.title)}</option>`).join('');
+  // tcDocumentIds re-render MỖI LẦN renderTrainingLms() chạy (đổi tab/vào lại module) — giữ lại tích chọn
+  // đang có (nếu người dùng đang gõ dở form Tạo Lớp Mới) bằng cách đọc checkbox đã tích TRƯỚC khi ghi đè,
+  // mirror đúng cơ chế "prevSelected" đã có ở populateCpStageCourseSelectOptions() bên dưới — tránh mất
+  // trắng lựa chọn mỗi khi hàm này được gọi lại (VD do thêm 1 tài liệu mới ở tab khác).
   const tcDoc = document.getElementById('tcDocumentIds');
-  if (tcDoc) tcDoc.innerHTML = docOpts || `<option value="" disabled>-- Kho tài liệu đang trống --</option>`;
+  if (tcDoc) tcDoc.innerHTML = buildDocCheckboxListHTML(collectCheckboxListIds('tcDocumentIds'));
   const testOpts = DB.trainingTests.slice().sort((a, b) => b.id - a.id)
     .map(t => `<option value="${t.id}">${escapeHtml(t.title)} (${t.questions.length} câu)</option>`).join('');
   const tcTest = document.getElementById('tcTestId');
@@ -177,15 +197,19 @@ function populateTrainingClassMultiSelects() {
 }
 
 // ---------- LỘ TRÌNH THĂNG TIẾN (Đợt 7) — trình dựng "Cấp Bậc" lặp lại, mirror addStepRow()/
-// reindexStepRows() của form Quy Trình (workflow) — mỗi hàng là 1 cấp bậc (tên + multi-select
-// trainingCourses bắt buộc của ĐÚNG cấp đó), thứ tự hàng trong DOM CHÍNH LÀ thứ tự cấp bậc gửi lên. ----------
-function populateCpStageCourseSelectOptions(selectEl) {
-  if (!selectEl) return;
-  const prevSelected = [...selectEl.selectedOptions].map(o => o.value);
-  const opts = DB.trainingCourses.slice().sort((a, b) => b.id - a.id)
-    .map(c => `<option value="${c.id}">${escapeHtml(c.name)} (${escapeHtml(c.category)})</option>`).join('');
-  selectEl.innerHTML = opts || `<option value="" disabled>-- Chưa có chương trình đào tạo nào để chọn --</option>`;
-  [...selectEl.options].forEach(o => { if (prevSelected.includes(o.value)) o.selected = true; });
+// reindexStepRows() của form Quy Trình (workflow) — mỗi hàng là 1 cấp bậc (tên + danh sách checkbox
+// trainingCourses bắt buộc của ĐÚNG cấp đó, 12/2026 — đổi từ <select multiple>), thứ tự hàng trong DOM
+// CHÍNH LÀ thứ tự cấp bậc gửi lên. ----------
+function populateCpStageCourseSelectOptions(containerEl) {
+  if (!containerEl) return;
+  // Giữ lại tích chọn đang có TRƯỚC khi ghi đè — hàm này được gọi lại mỗi lần renderTrainingLms() chạy
+  // (populateCareerPathStageBuilder()), các hàng cấp bậc đã xây dở KHÔNG được xoá nên phải bảo toàn lựa
+  // chọn qua mỗi lần re-render (cùng khuôn "prevSelected" của <select multiple> cũ).
+  const prevSelected = new Set(collectCheckboxListIds(containerEl));
+  const courses = DB.trainingCourses.slice().sort((a, b) => b.id - a.id);
+  containerEl.innerHTML = courses.length
+    ? courses.map(c => `<label class="flex items-start gap-1.5 py-0.5 px-1 rounded hover:bg-gray-50 cursor-pointer"><input type="checkbox" value="${c.id}" class="mt-0.5" ${prevSelected.has(c.id) ? 'checked' : ''}><span>${escapeHtml(c.name)} (${escapeHtml(c.category)})</span></label>`).join('')
+    : `<p class="text-gray-400 italic px-1">-- Chưa có chương trình đào tạo nào để chọn --</p>`;
 }
 
 function addCpStageRow(nameVal = '', courseIds = []) {
@@ -200,12 +224,15 @@ function addCpStageRow(nameVal = '', courseIds = []) {
       <input placeholder="Tên cấp bậc (VD: Trưởng nhóm)" value="${escapeHtml(nameVal)}" class="border p-1 rounded text-xs flex-1 cp-stage-name-input" required>
       <button type="button" data-op="removeCpStageRow" data-arg-el="0" class="text-red-500 font-bold px-2 text-xs">✕ Xóa</button>
     </div>
-    <select multiple size="4" class="w-full border p-1 rounded bg-white text-xs cp-stage-course-select" required></select>
+    <div class="w-full border rounded bg-white h-28 overflow-y-auto p-1.5 space-y-0.5 text-xs cp-stage-course-select"></div>
   `;
   container.appendChild(div);
   const sel = div.querySelector('.cp-stage-course-select');
   populateCpStageCourseSelectOptions(sel);
-  if (courseIds.length) [...sel.options].forEach(o => { if (courseIds.map(String).includes(o.value)) o.selected = true; });
+  if (courseIds.length) {
+    const want = new Set(courseIds.map(Number));
+    sel.querySelectorAll('input[type="checkbox"]').forEach(cb => { if (want.has(Number(cb.value))) cb.checked = true; });
+  }
 }
 
 function removeCpStageRow(el) { el.closest('.cp-stage-row').remove(); reindexCpStageRows(); }
@@ -337,7 +364,7 @@ function onTrainingClassModeChange() {
   const mode = document.getElementById('tcMode').value;
   document.getElementById('tcDocumentIdsLabel').innerText = mode === 'OFFLINE'
     ? 'Giáo Trình Tham Khảo Cho Giảng Viên (không bắt buộc học viên đọc trước, chọn từ Kho Tài Liệu)'
-    : 'Giáo Trình Đọc Bắt Buộc (chọn từ Kho Tài Liệu, giữ Ctrl/Cmd để chọn nhiều)';
+    : 'Giáo Trình Đọc Bắt Buộc (chọn từ Kho Tài Liệu)';
   // Lớp Online không cần giảng viên đứng lớp/phòng học vật lý — ẩn 2 ô này khi chọn Online, xoá luôn
   // giá trị đang gõ dở (nếu người dùng vừa nhập rồi mới đổi qua Online) để không gửi lên nhầm dữ liệu
   // không còn ý nghĩa. Chuyển lại Offline thì hiện lại, để trống cho tự nhập lại (không cố nhớ giá trị cũ).
@@ -419,7 +446,7 @@ async function submitTrainingClass(e) {
   if (instructorText && !instructorUsername) {
     return alert('Vui lòng chọn đúng giảng viên từ danh sách gợi ý (gõ tên hoặc tài khoản để tìm), hoặc để trống nếu chưa gán!');
   }
-  const documentIds = [...document.getElementById('tcDocumentIds').selectedOptions].map(o => Number(o.value));
+  const documentIds = collectCheckboxListIds('tcDocumentIds');
   let customData;
   try {
     customData = await collectDynamicFieldsData('TRAINING_CLASS');
@@ -493,6 +520,10 @@ function closeTrainingClassForm() {
 function resetTrainingClassForm() {
   const formEl = document.getElementById('trainingClassForm');
   if (formEl) formEl.reset();
+  // tcDocumentIds (12/2026, đổi sang checkbox) — form.reset() KHÔNG đáng tin cậy cho checkbox được tạo
+  // động qua innerHTML (trạng thái "mặc định" để reset() dựa vào phụ thuộc lúc checkbox được dựng lại
+  // gần nhất, không phải lúc trang tải) — bỏ tick tường minh cho chắc chắn sạch mỗi lần Làm Mới/tạo xong.
+  document.getElementById('tcDocumentIds')?.querySelectorAll('input[type="checkbox"]').forEach(cb => { cb.checked = false; });
   document.getElementById('tcInstructorUsername').value = '';
   tcInviteListStaged = [];
   renderTrainingInviteListStagedList();
@@ -920,12 +951,7 @@ function openEditTrainingClassModal(classId) {
   document.getElementById('teCourseId').innerHTML = `<option value="">-- Không thuộc chương trình nào --</option>` + courseOpts;
   document.getElementById('teCourseId').value = c.courseId != null ? String(c.courseId) : '';
   document.getElementById('teParticipantGroup').value = c.participantGroup || '';
-  const docOpts = DB.trainingDocuments.slice().sort((a, b) => b.id - a.id)
-    .map(d => `<option value="${d.id}">${escapeHtml(d.category)} — ${escapeHtml(d.title)}</option>`).join('');
-  const teDoc = document.getElementById('teDocumentIds');
-  teDoc.innerHTML = docOpts;
-  const selectedDocIds = new Set(c.documentIds || []);
-  [...teDoc.options].forEach(o => { o.selected = selectedDocIds.has(Number(o.value)); });
+  document.getElementById('teDocumentIds').innerHTML = buildDocCheckboxListHTML(c.documentIds || []);
   document.getElementById('teDescription').value = c.description || '';
   teInviteListStaged = (Array.isArray(c.inviteList) ? c.inviteList : []).map(username => {
     const u = DB.users.find(x => x.username === username);
@@ -951,7 +977,7 @@ async function submitEditTrainingClass(e) {
   if (instructorText && !instructorUsername) {
     return alert('Vui lòng chọn đúng giảng viên từ danh sách gợi ý (gõ tên hoặc tài khoản để tìm), hoặc để trống nếu chưa gán!');
   }
-  const documentIds = [...document.getElementById('teDocumentIds').selectedOptions].map(o => Number(o.value));
+  const documentIds = collectCheckboxListIds('teDocumentIds');
   const payload = {
     category: document.getElementById('teCategory').value,
     title: document.getElementById('teTitle').value.trim(),
@@ -4338,7 +4364,7 @@ async function submitCareerPath(e) {
   const stages = [];
   for (const row of stageRows) {
     const name = row.querySelector('.cp-stage-name-input').value.trim();
-    const requiredCourseIds = [...row.querySelector('.cp-stage-course-select').selectedOptions].map(o => Number(o.value));
+    const requiredCourseIds = collectCheckboxListIds(row.querySelector('.cp-stage-course-select'));
     if (!name) return alert('Vui lòng nhập tên cho tất cả các cấp bậc!');
     if (!requiredCourseIds.length) return alert(`Cấp bậc "${name}" cần chọn ít nhất 1 chương trình bắt buộc!`);
     stages.push({ name, requiredCourseIds });

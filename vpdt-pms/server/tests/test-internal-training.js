@@ -940,7 +940,8 @@ async function main() {
         onTrainingClassModeChange();
       }, testId);
       await page.evaluate((docId) => {
-        [...document.getElementById('tcDocumentIds').options].forEach((o) => { o.selected = Number(o.value) === docId; });
+        // tcDocumentIds (12/2026, đổi <select multiple> -> checkbox-list) — tick checkbox thay vì .selected.
+        [...document.getElementById('tcDocumentIds').querySelectorAll('input[type="checkbox"]')].forEach((cb) => { cb.checked = Number(cb.value) === docId; });
       }, mandatoryDocId);
       await page.evaluate(() => submitTrainingClass({ preventDefault() {}, target: { reset() {} } }));
       const cls = await page.evaluate(() => DB.trainingClasses.find((c) => c.title === 'Lớp Có Giáo Trình Bắt Buộc'));

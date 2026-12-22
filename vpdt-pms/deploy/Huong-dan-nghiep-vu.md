@@ -15137,3 +15137,27 @@ hết) thì hành vi y hệt trước đây.
 
 **Thao tác deploy**: chỉ cần copy code + `pm2 restart`. Không đổi
 `schema.sql`, không có biến môi trường mới, không thêm phụ thuộc.
+
+## Đào Tạo: đổi 3 ô chọn nhiều (giáo trình/chương trình) từ "giữ Ctrl/Cmd" sang tick checkbox (12/2026, v32.58)
+
+Theo yêu cầu người dùng — các ô chọn NHIỀU mục cùng lúc trong module Đào Tạo
+trước đây dùng `<select multiple>` native (phải giữ phím Ctrl/Cmd rồi bấm
+từng dòng để chọn nhiều — khó dùng, đặc biệt **không dùng được trên điện
+thoại/máy tính bảng**). Nay cả 3 chỗ sau đổi sang danh sách tick checkbox
+từng dòng (đúng khuôn đã có sẵn ở "Tài Liệu Đào Tạo Đính Kèm" — Lộ Trình
+Đào Tạo Tân Binh):
+
+1. **"Giáo Trình Đọc Bắt Buộc"** — form "+ Tạo Lớp Mới" (Lớp Học).
+2. **"Giáo Trình"** — modal "✏️ Sửa Lớp Học" (cùng danh sách tài liệu, nay
+   tự tick sẵn đúng các tài liệu lớp đã chọn trước đó).
+3. **"Các Cấp Bậc" → danh sách chương trình bắt buộc của từng cấp** — "Lộ
+   Trình Thăng Tiến".
+
+Không đổi dữ liệu lưu xuống (`documentIds`/`requiredCourseIds` vẫn là mảng
+id y hệt trước), không đổi quy tắc bắt buộc chọn ít nhất 1 mục (Cấp Bậc vẫn
+báo lỗi nếu chưa tick gì). Tick/bỏ tick giữ nguyên trạng thái qua các lần
+chuyển tab trong Đào Tạo (không bị mất tích chọn đang xây dở), giống hệt
+hành vi `<select multiple>` cũ.
+
+**Thao tác deploy**: chỉ cần copy code + `pm2 restart`. Không đổi
+`schema.sql`, không có biến môi trường mới, không thêm phụ thuộc.
