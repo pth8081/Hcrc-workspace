@@ -1,7 +1,7 @@
 // tests/test-price-catalog-offline.js — test Playwright THẬT (bấm nút qua UI, không gọi hàm nội bộ) cho
 // bảng giá offline "💲 Kiểm Tra Giá" (12/2026, theo yêu cầu người dùng: "tự đồng bộ giá xuống trình
-// duyệt khi vào tab Kiểm Soát/Kiểm Tra Giá, offline mà chưa có thì check online, có rồi thì lấy offline,
-// không hỏi gì cả"). Dùng testHarness.js mock GET /api/shelf-stock/price-catalog (state.__mockPriceCatalogByMaDiem,
+// duyệt khi vào tab Kiểm Soát/Kiểm Tra Giá"; v32.68: có mạng thì luôn hỏi trực tiếp, giá lưu trên máy chỉ
+// dùng khi không hỏi được). Dùng testHarness.js mock GET /api/shelf-stock/price-catalog (state.__mockPriceCatalogByMaDiem,
 // giả lập "server đã đồng bộ ngầm xong từ trước") + POST /api/shelf-stock/price-check (state.__mockPriceCheckResults,
 // giả lập tra online). Chạy: node tests/test-price-catalog-offline.js
 'use strict';
@@ -14,17 +14,15 @@ const USER = { username: 'nv1', name: 'Nguyễn Thị Hàng', dept: 'Siêu thị
 (async () => {
   const state = createMockState({ depts: [], stores: ['Siêu thị Quận 1'], users: [USER] });
   state.storeExternalCodes = { 'Siêu thị Quận 1': 'MD-Q1-0088' };
-  // Bảng giá ĐÃ đồng bộ ngầm sẵn (giả lập jobs/priceSync.js đã chạy xong từ trước) — mã "SP-OFFLINE-01"
-  // CHỈ có trong offline cache này, CỐ Ý KHÔNG có trong __mockPriceCheckResults bên dưới — nếu client lỡ
-  // gọi online cho mã này sẽ nhận 404 (not found), chứng minh được RÕ nếu test PASS là nhờ đọc offline
-  // thật, không phải vô tình vẫn gọi online.
+  // Bảng giá đã đồng bộ ngầm sẵn. Mã ...01 có giá cũ khác giá trực tiếp; mã ...03 đối tác không còn giá.
   // maHang PHẢI đúng 10 CHỮ SỐ (đúng khuôn resolveShelfPriceCheckLookupCode()/module-vanhanh.js — gõ tay
   // không khớp maVach trong Tồn Kho Hệ Thống thì tự đoán: đúng 10 số -> gửi maHang, còn lại -> gửi maVach;
   // dùng chuỗi không phải số sẽ bị hiểu nhầm thành maVach, không khớp được maHang trong cache offline).
   state.__mockPriceCatalogByMaDiem = {
     'MD-Q1-0088': {
       rows: [
-        { maHang: '1000000001', tenHang: 'Sản phẩm Offline 1', maVach: '8938800000001', giaThuong: 15000, giaKhuyenMai: null, coKhuyenMai: false, capNhatLuc: '2026-12-01T01:00:00.000Z' }
+        { maHang: '1000000001', tenHang: 'Sản phẩm Offline 1', maVach: '8938800000001', giaThuong: 15000, giaKhuyenMai: null, coKhuyenMai: false, capNhatLuc: '2026-12-01T01:00:00.000Z' },
+        { maHang: '1000000003', tenHang: 'Sản phẩm Hết Bán 3', maVach: '8938800000003', giaThuong: 9000, giaKhuyenMai: null, coKhuyenMai: false, capNhatLuc: '2026-12-01T01:00:00.000Z' }
       ],
       capNhatLuc: '2026-12-01T01:00:00.000Z',
       fetchedAt: '2026-12-01T01:05:00.000Z'
@@ -33,6 +31,7 @@ const USER = { username: 'nv1', name: 'Nguyễn Thị Hàng', dept: 'Siêu thị
   // Mã CHỈ có online (chưa có trong bảng giá offline — SKU mới thêm giữa 2 lần đồng bộ).
   state.__mockPriceCheckConfigured = true;
   state.__mockPriceCheckResults = {
+    '1000000001': { maHang: '1000000001', tenHang: 'Sản phẩm Offline 1', maVach: '8938800000001', giaThuong: 16500, giaKhuyenMai: null, coKhuyenMai: false, capNhatLuc: '2026-12-20T00:00:00.000Z' },
     '1000000002': { maHang: '1000000002', tenHang: 'Sản phẩm Online 2', maVach: '8938800000002', giaThuong: 20000, giaKhuyenMai: null, coKhuyenMai: false, capNhatLuc: '2026-12-02T00:00:00.000Z' }
   };
 
@@ -51,54 +50,58 @@ const USER = { username: 'nv1', name: 'Nguyễn Thị Hàng', dept: 'Siêu thị
     // riêng lúc vào thẳng Kiểm Tra Giá).
     await page.waitForTimeout(300); // chờ fetch ngầm /price-catalog hoàn tất + ghi vào IndexedDB
 
-    // 1) Vào "💲 Kiểm Tra Giá" — tra mã CHỈ có trong bảng giá offline (đã đồng bộ ngầm từ bước vào tab ở
-    //    trên, TRƯỚC KHI bấm vào đây) — phải trả về ĐÚNG kết quả offline, có nhãn "📦 Ngoại tuyến", và
-    //    KHÔNG gọi online (nếu lỡ gọi online sẽ nhận 404 vì mã này không có trong __mockPriceCheckResults).
     await page.click('#btnVhShelfSubPriceCheck');
-    await page.waitForTimeout(150);
-    await page.fill('#pcMaHang', '1000000001');
-    await page.click('#priceCheckForm button[type="submit"]');
-    await page.waitForTimeout(200);
-    let tenHang = await page.textContent('#pcResultTenHang');
-    let giaApDung = await page.textContent('#pcResultGiaApDung');
-    let capNhat = await page.textContent('#pcResultCapNhat');
-    assert.strictEqual(tenHang, 'Sản phẩm Offline 1', 'LỖI: phải hiện đúng tên hàng từ bảng giá OFFLINE (đã đồng bộ ngầm khi vào tab Kiểm Soát, không phải lúc vào Kiểm Tra Giá)');
-    assert.ok(giaApDung.includes('15.000'), 'LỖI: phải hiện đúng giá 15.000 VNĐ từ offline');
-    assert.ok(capNhat.includes('📦 Ngoại tuyến'), 'LỖI: phải có nhãn "📦 Ngoại tuyến" khi lấy từ bảng giá offline, không được lẫn với tra online');
-    console.log('PASS: Vào tab Kiểm Soát Hàng Hóa (không riêng Kiểm Tra Giá) đã tự đồng bộ ngầm bảng giá — tra ĐÚNG mã offline, không gọi online, có nhãn rõ ràng, KHÔNG hỏi gì cả');
+    const check = async (code, expectState = '#pcResultTenHang') => {
+      const again = await page.$('#priceCheckResultWrap button[data-op="cancelPriceCheck"]');
+      if (again && await again.isVisible()) await again.click();
+      else await page.evaluate(() => renderPriceCheckState('FORM'));
+      await page.waitForTimeout(100);
+      await page.fill('#pcMaHang', code);
+      await page.click('#priceCheckForm button[type="submit"]');
+      await page.waitForSelector(expectState, { state: 'visible', timeout: 12000 });
+      return page.evaluate(() => ({ gia: document.getElementById('pcResultGiaApDung').textContent, capNhat: document.getElementById('pcResultCapNhat').textContent, err: document.getElementById('priceCheckErrorText').textContent }));
+    };
+    const mode = (m) => page.evaluate((x) => {
+      window.__realFetch = window.__realFetch || window.fetch; window.__pcMode = x;
+      window.fetch = (url, opts) => {
+        if (!String(url).includes('/price-check') || !window.__pcMode) return window.__realFetch(url, opts);
+        if (window.__pcMode === 'DOWN') return Promise.reject(new TypeError('Failed to fetch'));
+        if (window.__pcMode === '500') return Promise.resolve(new Response('{"error":"lỗi máy chủ"}', { status: 500 }));
+        return new Promise((_, rej) => opts.signal.addEventListener('abort', () => rej(new DOMException('x', 'AbortError')))); // SLOW
+      };
+    }, m);
 
-    // 2) Tra mã CHƯA có trong offline (SKU mới) — phải fallback ONLINE đúng như luồng cũ, KHÔNG có nhãn
-    //    "📦 Ngoại tuyến" (phải phân biệt rõ 2 nguồn).
-    await page.click('#priceCheckResultWrap button[data-op="cancelPriceCheck"]');
-    await page.waitForTimeout(150);
-    await page.fill('#pcMaHang', '1000000002');
-    await page.click('#priceCheckForm button[type="submit"]');
-    await page.waitForTimeout(200);
-    tenHang = await page.textContent('#pcResultTenHang');
-    capNhat = await page.textContent('#pcResultCapNhat');
-    assert.strictEqual(tenHang, 'Sản phẩm Online 2', 'LỖI: mã chưa có trong offline phải fallback ONLINE đúng (lấy từ __mockPriceCheckResults)');
-    assert.ok(!capNhat.includes('📦 Ngoại tuyến'), 'LỖI: kết quả tra ONLINE không được gắn nhầm nhãn "📦 Ngoại tuyến"');
-    console.log('PASS: Mã CHƯA có trong bảng giá offline tự fallback tra ONLINE đúng, không gắn nhầm nhãn offline');
+    // 1) Có mạng: hỏi trực tiếp, KHÔNG lấy giá cũ 15.000 đang lưu trên máy.
+    let r = await check('1000000001');
+    assert.ok(r.gia.includes('16.500') && !r.capNhat.includes('📦'), 'có mạng phải hiện giá trực tiếp: ' + JSON.stringify(r));
+    console.log('PASS: Có mạng thì hiện giá trực tiếp, không dùng giá cũ trên máy');
 
-    // 3) Tra LẠI ĐÚNG mã vừa tra online ở bước 2 — giờ phải đọc được từ OFFLINE (đã tự "lấp" vào cache
-    //    ngay sau lần tra online thành công, xem mergeShelfPriceCatalogOfflineOneResult()) — xoá hẳn kết
-    //    quả khỏi __mockPriceCheckResults để chứng minh CHẮC CHẮN không gọi lại online lần này.
-    delete state.__mockPriceCheckResults['1000000002'];
-    await page.click('#priceCheckResultWrap button[data-op="cancelPriceCheck"]');
-    await page.waitForTimeout(150);
-    await page.fill('#pcMaHang', '1000000002');
-    await page.click('#priceCheckForm button[type="submit"]');
-    await page.waitForTimeout(200);
-    tenHang = await page.textContent('#pcResultTenHang');
-    capNhat = await page.textContent('#pcResultCapNhat');
-    assert.strictEqual(tenHang, 'Sản phẩm Online 2', 'LỖI: lần tra THỨ 2 phải vẫn ra đúng kết quả (giờ đọc từ cache, không phải online nữa — đã xoá khỏi mock online)');
-    assert.ok(capNhat.includes('📦 Ngoại tuyến'), 'LỖI: lần tra THỨ 2 phải đọc được từ OFFLINE (đã tự lấp vào cache ngay sau lần tra online đầu tiên), không được báo lỗi "không tìm thấy"');
-    console.log('PASS: Sau 1 lần tra online thành công, mã đó tự "lấp" vào bảng giá offline — lần tra lại SAU không cần gọi online nữa');
+    // 2) Mất mạng: dùng giá lưu trên máy (đã cập nhật theo lần hỏi vừa rồi), có ghi ngày lấy.
+    await mode('DOWN');
+    r = await check('1000000001');
+    assert.ok(r.gia.includes('16.500') && /📦 Giá lưu trên máy, lấy ngày \d/.test(r.capNhat), JSON.stringify(r));
+    r = await check('1000000003');
+    assert.ok(r.gia.includes('9.000') && r.capNhat.includes('lấy ngày 1/12/2026'), JSON.stringify(r));
+    console.log('PASS: Mất mạng thì dùng giá lưu trên máy, ghi rõ ngày lấy giá');
+
+    // 3) Máy chủ lỗi hoặc quá 8 giây cũng dùng giá lưu trên máy; mã chưa từng lưu thì báo lỗi.
+    await mode('500');
+    assert.ok((await check('1000000003')).capNhat.includes('📦'));
+    r = await check('1000000009', '#priceCheckErrorText');
+    assert.ok(r.err.includes('lỗi máy chủ'), JSON.stringify(r));
+    await mode('SLOW');
+    assert.ok((await check('1000000003')).capNhat.includes('📦'));
+    console.log('PASS: Máy chủ lỗi hoặc phản hồi quá chậm thì dùng giá lưu trên máy');
+
+    // 4) Có mạng mà đối tác báo không có giá: báo đúng như vậy, không hiện giá cũ.
+    await mode(null);
+    await check('1000000003', '#priceCheckErrorText');
+    console.log('PASS: Đối tác báo không có giá thì không hiện giá cũ');
 
     assert.strictEqual(jsErrors.length, 0, 'LỖI: có lỗi JS phát sinh: ' + jsErrors.join('\n'));
     console.log('PASS: Không có lỗi JS (pageerror) nào trong suốt quá trình thao tác THẬT');
 
-    console.log('\n==== 4/4 scenario(s) passed ====');
+    console.log('\n==== 5/5 scenario(s) passed ====');
   } finally {
     await browser.close();
     server.close();

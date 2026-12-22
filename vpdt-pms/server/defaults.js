@@ -975,7 +975,7 @@ const DEFAULTS = {
   // (ensureStocktakeSessionsKey()) phòng trường hợp server chưa restart lại sau khi deploy bản này.
   stocktakeSessions: [],
   // priceSyncLocks (💲 Kiểm Tra Giá — đồng bộ ngầm bảng giá offline, 12/2026) — object nhỏ {maDiem:
-  // isoTimestampLúcGiànhChỗ}, dùng "giành chỗ" chống nhiều request/tiến trình PM2 cluster cùng lúc tự
+  // {id, at, startedAt, after, retryAt}}, dùng "giành chỗ" chống nhiều request/tiến trình PM2 cluster cùng lúc tự
   // chạy vòng lặp đồng bộ giá cho ĐÚNG 1 Mã Điểm (xem jobs/priceSync.js claimPriceSyncSlot()) — CÙNG bài
   // học thêm sẵn vào DEFAULTS như stocktakeSessions ngay trên, không để dành.
   priceSyncLocks: {},

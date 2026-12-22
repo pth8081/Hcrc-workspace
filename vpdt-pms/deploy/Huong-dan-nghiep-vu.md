@@ -15350,3 +15350,19 @@ Mở rộng hàng tab con của v32.66. Chỉ sắp xếp lại chỗ hiển th�
 - Ở Giá Bán Buôn, các nút quản trị (Kết Nối Siêu Thị, Giám Sát Kết Nối, Hàng Đợi...) vẫn ở trên cùng như cũ.
 
 **Triển khai**: chỉ copy code + `pm2 restart`.
+
+
+## Kiểm Tra Giá hỏi trực tiếp, đồng bộ bảng giá chạy tiếp được (12/2026, v32.68)
+
+- **Kiểm Tra Giá**: có mạng thì luôn hỏi giá trực tiếp BRGMART. Mất mạng, máy chủ lỗi hoặc quá 8 giây thì dùng
+  giá lưu trên máy, có nhãn "📦 Giá lưu trên máy, lấy ngày …". BRGMART báo không có giá thì hiện đúng như vậy.
+- Siêu thị gộp nhiều Mã Điểm (VD "217,305") được tra lần lượt từng Mã Điểm tới khi có giá.
+- **Đồng bộ bảng giá** (1 lần/ngày/siêu thị, khi có người mở Kiểm Soát Hàng Hóa):
+  - Lưu dần mỗi 2 phút. Máy chủ khởi động lại thì tự chạy tiếp từ chỗ dừng (trong vòng khoảng 15 phút).
+  - Mỗi Mã Điểm chỉ một lượt chạy, dù lượt đó kéo dài hơn 1 giờ.
+  - Mã nào lấy lỗi thì giữ giá cũ. Lỗi 20 mã liên tiếp hoặc không lấy được giá nào thì dừng, giữ nguyên bảng cũ,
+    ghi Nhật Ký Lỗi (`jobs/priceSync`) và 1 giờ sau thử lại.
+- Cột `CapNhatLuc` ở `dbo.StorePriceSnapshots` là mốc cập nhật giá **do BRGMART trả về**, `FetchedAt` (giờ UTC) là
+  lúc hệ thống mình bắt đầu lấy.
+
+**Triển khai**: chỉ copy code + `pm2 restart`.

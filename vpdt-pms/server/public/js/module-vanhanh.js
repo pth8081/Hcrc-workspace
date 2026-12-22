@@ -7118,39 +7118,39 @@ function renderPriceCheckSuffixCandidates(code, candidates) {
 function selectPriceCheckSuffixCandidate(maHang) {
   return submitPriceCheckForLookup({ maHang });
 }
-// Bảng giá offline (12/2026) — ƯU TIÊN tra trong IndexedDB TRƯỚC (có rồi thì dùng ngay, không gọi mạng —
-// nhanh hơn hẳn + hoạt động được cả lúc mất mạng), CHƯA có mới gọi API đối tác như cũ (fallback), rồi
-// "lấp" luôn kết quả đó vào cache offline để lần tra lại ĐÚNG mã này cũng nhanh — đúng yêu cầu người
-// dùng "offline mà chưa có thì check online, có rồi thì lấy offline".
+// Có mạng thì luôn hỏi giá trực tiếp đối tác; giá lưu trên máy chỉ dùng khi không hỏi được (mất mạng, máy
+// chủ/đối tác lỗi hoặc quá 8 giây), kèm ngày lấy giá (12/2026, v32.68 — trước đây đọc giá lưu trên máy trước
+// nên nhân viên có thể thấy giá cũ dù đang có mạng).
+const PRICE_CHECK_OFFLINE_AFTER_MS = 8000;
 async function submitPriceCheckForLookup(lookup) {
   renderPriceCheckState('LOADING');
   const offlineHit = findShelfPriceCatalogOffline(lookup.maHang, lookup.maVach);
-  if (offlineHit) {
-    renderPriceCheckResult(offlineHit, true);
-    renderPriceCheckState('RESULT');
-    return;
-  }
+  const showError = (text) => {
+    if (offlineHit) { renderPriceCheckResult(offlineHit, true); return renderPriceCheckState('RESULT'); }
+    document.getElementById('priceCheckErrorText').textContent = text;
+    renderPriceCheckState('ERROR');
+  };
+  const ctrl = new AbortController();
+  const timer = offlineHit && setTimeout(() => ctrl.abort(), PRICE_CHECK_OFFLINE_AFTER_MS);
+  let res, body;
   try {
-    const res = await shelfFetch('/api/shelf-stock/price-check', {
+    res = await shelfFetch('/api/shelf-stock/price-check', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(lookup)
+      body: JSON.stringify(lookup), signal: ctrl.signal
     });
     if (res.status === 401) return handleSessionExpired();
-    const body = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      const errEl = document.getElementById('priceCheckErrorText');
-      if (errEl) errEl.textContent = body.error || 'Không tra được giá, vui lòng thử lại';
-      renderPriceCheckState('ERROR');
-      return;
-    }
-    renderPriceCheckResult(body, false);
-    renderPriceCheckState('RESULT');
-    mergeShelfPriceCatalogOfflineOneResult(body);
+    body = await res.json().catch(() => ({}));
   } catch (err) {
-    const errEl = document.getElementById('priceCheckErrorText');
-    if (errEl) errEl.textContent = '⛔ Không thể kết nối tới máy chủ để tra giá';
-    renderPriceCheckState('ERROR');
+    return showError('⛔ Không thể kết nối tới máy chủ để tra giá');
+  } finally { clearTimeout(timer); }
+  if (res.status >= 500) return showError(body.error || 'Không tra được giá, vui lòng thử lại');
+  if (!res.ok) {
+    document.getElementById('priceCheckErrorText').textContent = body.error || 'Không tra được giá, vui lòng thử lại';
+    return renderPriceCheckState('ERROR');
   }
+  renderPriceCheckResult(body, false);
+  renderPriceCheckState('RESULT');
+  mergeShelfPriceCatalogOfflineOneResult({ ...body, layLuc: new Date().toISOString() });
 }
 function renderPriceCheckResult(data, fromOffline) {
   document.getElementById('pcResultTenHang').textContent = data.tenHang || '(Chưa có tên hàng)';
@@ -7172,10 +7172,9 @@ function renderPriceCheckResult(data, fromOffline) {
   }
   const capNhatEl = document.getElementById('pcResultCapNhat');
   const capNhatText = data.capNhatLuc ? `Cập nhật giá lúc: ${new Date(data.capNhatLuc).toLocaleString('vi-VN')}` : '';
-  // Nguồn offline/online (12/2026) — ghi rõ để nhân viên biết giá vừa hiện là đọc từ bảng giá đã đồng bộ
-  // ngầm trên máy (có thể cũ hơn 1 ngày so với thực tế) hay vừa tra TRỰC TIẾP từ đối tác (luôn mới nhất).
+  const layLuc = data.layLuc || shelfOfflinePriceCatalogCache?.fetchedAt;
   capNhatEl.textContent = fromOffline
-    ? `📦 Ngoại tuyến (đã đồng bộ trên máy)${capNhatText ? ' — ' + capNhatText : ''}`
+    ? `📦 Giá lưu trên máy${layLuc ? `, lấy ngày ${new Date(layLuc).toLocaleDateString('vi-VN')}` : ''} — chưa hỏi được giá mới nhất${capNhatText ? '. ' + capNhatText : ''}`
     : capNhatText;
 }
 
