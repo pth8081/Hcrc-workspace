@@ -28,7 +28,8 @@ async function main() {
     const groupIds = [...new Set([...(now.groupIds || []), ...(now.jobTitleGroupIds || [])])];
     const groups = groupIds.map(id => permGroups.find(g => g.id === id)).filter(Boolean);
     const hasGroups = groups.length > 0 || (u.groupIds || []).length > 0;
-    const effective = hasGroups ? now.perms : (u.perms || {});
+    const effective = u.perms || {}; // hệ thống dùng đúng bản đang lưu này, không tính lại lúc đăng nhập
+    const expected = hasGroups ? now.perms : effective;
 
     console.log(`\n=== ${u.username} — ${u.name || ''} | ${u.dept || '(chưa có phòng ban)'} | ${u.jobTitle || '(chưa có chức danh)'}`);
     console.log(`Tài khoản: ${u.active === false ? 'ĐANG KHOÁ' : 'đang hoạt động'}`);
@@ -39,10 +40,10 @@ async function main() {
     const locked = falseKeys(effective.moduleAccess);
     console.log(`Module/tab đang bị TẮT ở Mục 0: ${list(locked)}`);
     if (locked.length) {
-      const own = falseKeys(hasGroups ? u.permOverrides?.moduleAccess : u.perms?.moduleAccess);
+      const own = falseKeys(hasGroups ? u.permOverrides?.moduleAccess : effective.moduleAccess);
       console.log(`   - tắt riêng ở tài khoản này: ${list(locked.filter(k => own.includes(k)))}`);
       groups.forEach(g => console.log(`   - nhóm "${g.name}" tắt: ${list(falseKeys(g.perms?.moduleAccess))}`));
-      console.log('   => Có quyền nhưng module tương ứng nằm trong danh sách này thì người dùng KHÔNG thấy.');
+      console.log('   => Có quyền nhưng module tương ứng nằm trong danh sách này (hoặc module CHA của nó) thì người dùng KHÔNG thấy.');
       console.log('      Sửa: Phân Quyền -> sửa tài khoản -> Mục 0 -> tích lại module đó (và module cha) -> Lưu.');
     }
     if (hasGroups) {
@@ -50,7 +51,9 @@ async function main() {
       console.log(`Quyền cấp riêng ngoài nhóm: ${list(onKeys(own))}`);
       const groupPerms = recomputeEffectivePerms({ ...u, permOverrides: null }, permGroups).perms;
       console.log(`Quyền nhóm CÓ cấp nhưng bị tắt riêng ở tài khoản này: ${list(onKeys(groupPerms).filter(k => !isOn(effective[k])))}`);
-      const stale = [...new Set([...onKeys(effective), ...onKeys(u.perms)])].filter(k => isOn(effective[k]) !== isOn(u.perms?.[k]));
+      const stale = [...new Set([...onKeys(effective), ...onKeys(expected)])].filter(k => isOn(effective[k]) !== isOn(expected[k]));
+      const expectedLocked = falseKeys(expected.moduleAccess);
+      stale.push(...locked.filter(k => !expectedLocked.includes(k)), ...expectedLocked.filter(k => !locked.includes(k)));
       if (stale.length) console.log(`Quyền đang lưu LỆCH với tính lại từ nhóm: ${list(stale)} => mở tài khoản ở Phân Quyền và bấm Lưu lại.`);
     }
   }

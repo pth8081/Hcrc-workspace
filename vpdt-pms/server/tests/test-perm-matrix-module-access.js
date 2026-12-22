@@ -5,6 +5,7 @@
 //
 // Chạy: node server/tests/test-perm-matrix-module-access.js
 'use strict';
+const { recomputeEffectivePerms } = require('../lib/permGroupMerge');
 const { startStaticServer, createMockState, launchPage, createRunner, assert, assertEqual } = require('./testHarness');
 const PORT = 8979;
 
@@ -61,6 +62,56 @@ const PORT = 8979;
     await run.run('Sửa Nhanh Trên Web: ô module chưa đặt hiện đang tích', async () => {
       assert(await page.evaluate(() => pmQuickEditCellChecked({}, 'moduleAccess.uniform', {})), 'Phải tích');
       assert(!(await page.evaluate(() => pmQuickEditCellChecked({}, 'uniformManage', {}))), 'Quyền thường chưa đặt vẫn là không tích');
+    });
+
+    // Kết quả client đi qua ĐÚNG hàm server tính lại quyền khi lưu.
+    const GROUPS = [
+      { id: 1, name: 'GX', perms: { uniformManage: true } }, { id: 2, name: 'GKHAC', perms: { carDispatch: true } },
+      { id: 4, name: 'CHUCDANH', jobTitles: ['GĐ'], perms: { carDispatch: true } }
+    ];
+    const save = async (target, cells) => {
+      const d = await page.evaluate(({ target, cells, GROUPS }) => {
+        DB.permGroups = GROUPS;
+        const row = {};
+        Object.keys(cells).forEach(k => { row[k === 'NhomPhanQuyen' ? k : permMatrixColumnHeader(k)] = cells[k]; });
+        return buildPermMatrixRowChanges('users', { username: 'u', ...target }, row);
+      }, { target, cells, GROUPS });
+      return recomputeEffectivePerms({ ...target, perms: d.newPerms, permOverrides: d.newPermOverrides, groupIds: d.newGroupIds }, GROUPS).perms;
+    };
+    const byTitle = { jobTitle: 'GĐ', jobTitleGroupIds: [4], groupIds: [] };
+    await run.run('Nhóm theo chức danh: cấp quyền riêng không bị server bỏ mất, giữ cả quyền riêng cũ', async () => {
+      const a = await save({ ...byTitle, perms: { carDispatch: true } }, { uniformManage: 'Y' });
+      assert(a.uniformManage && a.carDispatch, 'Phải có quyền mới + quyền nhóm');
+      const b = await save({ ...byTitle, perms: { carDispatch: true, uniformManage: true }, permOverrides: { uniformManage: true } }, { uniformManage: 'Y', uniformApprove: 'Y' });
+      assert(b.uniformManage && b.uniformApprove, 'Phải có cả 2 quyền riêng');
+    });
+    await run.run('Gán nhóm: ô N sẵn có không đè quyền nhóm cấp; quyền riêng đang có vẫn giữ', async () => {
+      const p = { uniformManage: false, licenseApprove: true, admin: false };
+      const viaQuick = await save({ groupIds: [], perms: p }, { NhomPhanQuyen: 'GX' });
+      const viaExcel = await save({ groupIds: [], perms: p }, { NhomPhanQuyen: 'GX', uniformManage: 'N', licenseApprove: 'Y' });
+      assert(viaQuick.uniformManage && viaExcel.uniformManage, 'Quyền nhóm phải có tác dụng');
+      assert(viaQuick.licenseApprove && viaExcel.licenseApprove, 'Quyền riêng phải còn');
+    });
+    await run.run('Chuyển nhóm: quyền của nhóm cũ không bị giữ lại, quyền cấp riêng vẫn còn', async () => {
+      const r = await save({ groupIds: [1], perms: { uniformManage: true, licenseApprove: true }, permOverrides: { licenseApprove: true } }, { NhomPhanQuyen: 'GKHAC', uniformManage: 'Y', licenseApprove: 'Y' });
+      assert(!r.uniformManage, 'Không giữ quyền nhóm cũ'); assert(r.carDispatch && r.licenseApprove, 'Có quyền nhóm mới + quyền riêng');
+    });
+    await run.run('Admin chủ động tắt quyền do nhóm cấp: tắt được', async () => {
+      assert(!(await save({ groupIds: [1], perms: { uniformManage: true } }, { NhomPhanQuyen: 'GX', uniformManage: 'N' })).uniformManage, 'Phải tắt');
+    });
+    await run.run('Nhập Excel: dòng có khoá module không tự tick và có cảnh báo', async () => {
+      const r = await page.evaluate(async () => {
+        DB.users = [{ username: 'x1', groupIds: [], perms: {} }, { username: 'x2', groupIds: [], perms: {} }];
+        currentUser = { username: 'ad', perms: { admin: true } };
+        const old = window.fetch;
+        window.fetch = async () => ({ ok: true, status: 200, json: async () => ({ rows: [
+          { Username: 'x1', 'Q_moduleAccess.car': 'N' }, { Username: 'x2', Q_carDispatch: 'Y' }] }) });
+        await onPermMatrixImportFileChange({ target: { files: [new Blob(['x'])], value: '' } }, 'users');
+        window.fetch = old;
+        return { include: permMatrixImportRows.map(x => x.include), html: document.getElementById('permMatrixImportPreviewBody').innerHTML };
+      });
+      assertEqual(JSON.stringify(r.include), '[false,true]', 'Chỉ dòng không khoá module được tick sẵn');
+      assert(r.html.includes('Sẽ KHOÁ 1 module'), 'Phải cảnh báo');
     });
   } finally { await browser.close(); server.close(); }
   run.summary();

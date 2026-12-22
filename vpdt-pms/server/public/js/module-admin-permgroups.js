@@ -925,6 +925,18 @@ function downloadPermMatrixGroups() {
   downloadMultiSheetXlsxFromServer('ma_tran_phan_quyen_nhom.xlsx', sheets);
 }
 
+// Người chưa thuộc nhóm nào mà lần đầu được gán nhóm: chỉ giữ phần đang CÓ quyền (và module bị khoá tường
+// minh) làm tuỳ chỉnh riêng. Các ô "không có quyền" không được đè lên quyền nhóm cấp.
+function standalonePermsAsOverrides(perms) {
+  const own = {};
+  Object.keys(perms || {}).forEach(k => {
+    if (k === 'moduleAccess') {
+      const locked = Object.entries(perms[k] || {}).filter(([, v]) => v === false);
+      if (locked.length) own[k] = Object.fromEntries(locked);
+    } else if (!isEmptyPermValue(perms[k])) own[k] = perms[k];
+  });
+  return own;
+}
 // So sánh 1 dòng Excel đã đọc được (row, {tênCột: chuỗi}) với perms/groupIds/reportExtraKeys HIỆN TẠI
 // của 1 người/nhóm — trả về danh sách thay đổi (chỉ những gì THỰC SỰ khác) + trạng thái perms/groupIds/
 // reportExtraKeys MỚI đã tính sẵn, để confirmPermMatrixImport() áp thẳng khi admin xác nhận.
@@ -967,9 +979,7 @@ function buildPermMatrixRowChanges(kind, target, row) {
     }
   }
 
-  // formPerms: bản nháp phản ánh ĐÚNG literal từng cột Q_ trong dòng Excel (đè lên nền quyền hiện có,
-  // các trường KHÔNG có trong ma trận như approverAuthLevel/docDownload.depts giữ nguyên).
-  const formPerms = JSON.parse(JSON.stringify(target.perms || {}));
+  const touched = []; // chỉ những ô admin THẬT SỰ đổi so với quyền hiện hành
   const unrecognizedCells = [];
   Object.keys(row).forEach(header => {
     const path = resolvePermMatrixColumnKey(header);
@@ -986,21 +996,26 @@ function buildPermMatrixRowChanges(kind, target, row) {
     if (rawVal && rawVal !== 'Y' && rawVal !== 'N' && rawVal !== 'TRUE' && rawVal !== 'FALSE') {
       unrecognizedCells.push({ header, raw: row[header] });
     }
-    if (newVal !== permMatrixFlagOn(flatOld, path)) setPermMatrixDeep(formPerms, path, newVal);
+    if (newVal !== permMatrixFlagOn(flatOld, path)) touched.push([path, newVal]);
   });
 
-  // Cùng công thức mergePerms(mergeGroupsBasePerms(...), diffPerms(...)) mà saveUser()/savePermGroup()
-  // dùng: quyền nền lấy theo nhóm MỚI (sau khi đổi ở trên), phần khác biệt so với nền đó mới là
-  // "override" riêng của người này — đảm bảo quyền hiệu lực CUỐI CÙNG luôn đủ đúng phần nhóm mới cấp,
-  // dù cột Q_ tương ứng trong Excel vẫn còn giá trị cũ (chưa kịp cập nhật tay theo nhóm mới).
-  const newGroups = (kind === 'users' ? newGroupIds : []).map(gid => DB.permGroups.find(g => g.id === gid)).filter(Boolean);
+  // Quyền mới = nền của nhóm MỚI + tuỳ chỉnh riêng sẵn có + đúng các ô vừa đổi. Không lấy nguyên trạng thái
+  // hiện hành làm tuỳ chỉnh riêng: ô "N" không ai đụng tới sẽ đè mất quyền nhóm mới cấp, còn quyền của nhóm
+  // vừa rời đi lại bị giữ lại. Nhóm khớp theo chức danh phải tính cùng, khớp recomputeEffectivePerms() ở
+  // server, nếu không server tính lại sẽ bỏ mất quyền vừa cấp.
+  const autoGroupIds = kind === 'users'
+    ? DB.permGroups.filter(g => userMatchesPermGroupJobTitles(target, g.jobTitles)).map(g => g.id) : [];
+  const groupsOf = (ids) => [...new Set([...ids, ...autoGroupIds])].map(gid => DB.permGroups.find(g => g.id === gid)).filter(Boolean);
+  const newGroups = kind === 'users' ? groupsOf(newGroupIds) : [];
+  const hadGroups = kind === 'users' && groupsOf(target.groupIds || []).length > 0;
   // LỖI ĐÃ VÁ (re-audit lần 4, mức Cao) — cùng lý do readUserFormState() ở module-admin-submissiongroups.js:
-  // di trú g.perms (migrateLegacyPerms()) TRƯỚC khi gộp làm groupBase, để diffPerms() không đóng băng sai
-  // override cho các field chỉ suy diễn được từ field cũ (operationOrderReceiptManageHO/Store,
-  // checklistExecute/checklistAtvstpExecute/checklistAtvstpReportView).
+  // di trú g.perms (migrateLegacyPerms()) TRƯỚC khi gộp làm groupBase.
   const groupBase = newGroups.length ? mergeGroupsBasePerms(newGroups.map(g => migrateLegacyPerms(g.perms).perms)) : null;
-  const newPermOverrides = groupBase ? diffPerms(formPerms, groupBase) : null;
-  const newPerms = groupBase ? mergePerms(groupBase, newPermOverrides) : formPerms;
+  const ownPerms = hadGroups ? (target.permOverrides || {}) : standalonePermsAsOverrides(target.perms);
+  const draft = JSON.parse(JSON.stringify(groupBase ? mergePerms(groupBase, ownPerms) : (target.perms || {})));
+  touched.forEach(([path, val]) => setPermMatrixDeep(draft, path, val));
+  const newPermOverrides = groupBase ? diffPerms(draft, groupBase) : null;
+  const newPerms = groupBase ? mergePerms(groupBase, newPermOverrides) : draft;
 
   const flatNew = flattenPermsForMatrix(newPerms);
   Object.keys(row).forEach(header => {
@@ -1008,7 +1023,7 @@ function buildPermMatrixRowChanges(kind, target, row) {
     if (path == null) return;
     const oldVal = permMatrixFlagOn(flatOld, path);
     const finalVal = permMatrixFlagOn(flatNew, path);
-    if (finalVal !== oldVal) changes.push({ label: `Quyền: ${PERM_KEY_VN_LABELS[path] || path}`, oldValue: oldVal ? 'Y' : 'N', newValue: finalVal ? 'Y' : 'N' });
+    if (finalVal !== oldVal) changes.push({ locksModule: path.startsWith('moduleAccess.') && !finalVal, label: `Quyền: ${PERM_KEY_VN_LABELS[path] || path}`, oldValue: oldVal ? 'Y' : 'N', newValue: finalVal ? 'Y' : 'N' });
   });
 
   let newReportExtraKeys = target.reportExtraKeys || [];
@@ -1062,9 +1077,11 @@ async function onPermMatrixImportFileChange(evt, kind) {
     // rõ cảnh báo ở bảng xem trước rồi tự quyết định trước khi áp dụng, tránh vô tình tắt nhầm quyền chỉ
     // vì gõ sai chính tả trong Excel (xem chú thích ở buildPermMatrixRowChanges()).
     const hasUnrecognized = !!diff?.unrecognizedCells?.length;
+    // Khoá module cũng không tự tick: file xuất trước v32.60 ghi "N" cho mọi module chưa đặt (thật ra đang mở).
+    const locksModule = !!diff?.changes.some(c => c.locksModule);
     return {
       _idx: idx, identifier, found: !!target, duplicateInFile: !!r.duplicateInFile, diff, isProtectedAdmin,
-      include: !isProtectedAdmin && !!target && !r.duplicateInFile && !!diff?.changes.length && !hasUnrecognized,
+      include: !isProtectedAdmin && !!target && !r.duplicateInFile && !!diff?.changes.length && !hasUnrecognized && !locksModule,
     };
   });
   renderPermMatrixImportPreview();
@@ -1085,6 +1102,8 @@ function renderPermMatrixImportPreview() {
     else if (!changeCount) note = 'Không có thay đổi';
     else note = `${changeCount} thay đổi`;
     if (unrecognized.length) note += `<br><span class="text-red-600">⚠️ ${unrecognized.length} ô giá trị lạ (coi là N) — tự kiểm tra kỹ trước khi tick áp dụng</span>`;
+    const lockCount = (it.diff?.changes || []).filter(c => c.locksModule).length;
+    if (lockCount) note += `<br><span class="text-red-600">⚠️ Sẽ KHOÁ ${lockCount} module/tab — chỉ tick nếu đúng ý. File xuất từ bản cũ có thể ghi nhầm "N", nên xuất lại file mới.</span>`;
     const checkable = !it.isProtectedAdmin && it.found && !it.duplicateInFile && changeCount > 0;
     const detail = changeCount ? it.diff.changes.map(c => `${escapeHtml(c.label)}: ${escapeHtml(String(c.oldValue))} → ${escapeHtml(String(c.newValue))}`).join('<br>') : '';
     return `<tr class="border-t align-top${checkable ? '' : ' bg-gray-50 text-gray-400'}">

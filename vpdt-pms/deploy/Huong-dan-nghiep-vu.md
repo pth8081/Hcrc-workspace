@@ -15196,6 +15196,12 @@ xem trước.
 - **Tài khoản đã bị khoá nhầm trước đó không tự mở lại**: vào Phân Quyền, sửa
   tài khoản, tích lại module ở Mục 0.
 - **File Excel đã xuất trước bản này** còn chữ "N" cũ: nên xuất lại trước khi sửa.
+  Dòng nào khoá module sẽ không được tick sẵn và có cảnh báo đỏ.
+- **Sửa kèm (Excel và Sửa Nhanh)**: người thuộc nhóm theo chức danh được cấp quyền
+  riêng không còn bị mất khi lưu; gán nhóm thì quyền nhóm có tác dụng ngay; chuyển
+  sang nhóm khác không còn giữ lại quyền của nhóm cũ.
+- **Gỡ hết nhóm** của một người: hệ thống giữ nguyên quyền đang có (như trước nay),
+  muốn thu hồi phải bỏ tick từng quyền.
 - **Tra một tài khoản** (chỉ đọc): `node scripts/diagnose-user-perms.js <tên đăng nhập>`.
 
 **Triển khai**: chỉ copy code + `pm2 restart`.

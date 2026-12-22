@@ -385,7 +385,7 @@ async function scenario(name, fn) {
     record('(f) có alert báo đã gán thành công', r.alerts.some(a => a.includes('Đã gán')), JSON.stringify(r.alerts));
   });
 
-  await scenario('(g) applyUserBulkGroupAction("REMOVE"): gỡ nhiều người khỏi nhóm, reset permOverrides đúng luật savePermGroup()', async () => {
+  await scenario('(g) applyUserBulkGroupAction("REMOVE"): gỡ nhiều người khỏi nhóm, giữ nguyên permOverrides riêng', async () => {
     const r = await page.evaluate(async () => {
       window.__fetchCalls.length = 0;
       DB.permGroups = [{ id: 'grp_rm', name: 'Nhóm Remove', perms: { paymentManage: true }, reportExtraKeys: [] }];
@@ -400,7 +400,7 @@ async function scenario(name, fn) {
       return { nvG: DB.users.find(u => u.username === 'nv.g') };
     });
     record('(g) nv.g đã bị gỡ khỏi nhóm', r.nvG && !r.nvG.groupIds.includes('grp_rm'), JSON.stringify(r.nvG));
-    record('(g) permOverrides reset về null (đúng luật đổi tập nhóm của savePermGroup())', r.nvG && r.nvG.permOverrides === null, JSON.stringify(r.nvG));
+    record('(g) permOverrides riêng được giữ nguyên (12/2026: gán/gỡ nhóm không xoá quyền cấp riêng)', r.nvG && r.nvG.permOverrides?.carDispatch === true, JSON.stringify(r.nvG));
   });
 
   await scenario('(h) applyUserBulkGroupAction(): chưa chọn ai -> báo lỗi, KHÔNG gọi lưu', async () => {
