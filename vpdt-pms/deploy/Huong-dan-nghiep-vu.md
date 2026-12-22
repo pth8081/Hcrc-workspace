@@ -15250,7 +15250,7 @@ xem trước.
   | BRGMART chưa có số bán hôm nay | Chờ lượt đồng bộ sau (20 phút/lần) |
   | BRGMART từ chối quyền | Báo IT BRGMART bật quyền báo cáo "Số lượng bán theo mã hàng" |
   | Lần lấy số bán bị lỗi | Xem Nhật Ký Lỗi Hệ Thống |
-  | Chưa có số bán hôm nay: (tên siêu thị) | Kiểm tra Mã Điểm của siêu thị đó |
+  | Chưa đủ số bán hôm nay: (tên siêu thị) | Kiểm tra Mã Điểm của siêu thị đó |
   | Chưa khai Mã Điểm: (tên siêu thị) | Khai ở Danh Mục Siêu Thị |
 
 - Số của hôm qua còn sót lại không còn hiện thành "Bán Hôm Nay". BRGMART trả về rỗng thì hệ

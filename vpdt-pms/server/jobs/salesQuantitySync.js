@@ -99,9 +99,10 @@ function isFetchedToday(fetchedAt) {
 }
 
 // Câu giải thích cho người dùng khi lượt đồng bộ gần nhất không lấy được số; '' nếu lượt gần nhất ổn.
-async function getSalesQuantitySyncNote() {
+async function getSalesQuantitySyncNote({ hasData = false } = {}) {
   const last = ((await getAppDataValue('salesQuantitySyncState')) || {}).lastResult;
-  if (!last || last.status === 'OK') return '';
+  // Đang có số hôm nay thì lượt trả rỗng không có gì để báo.
+  if (!last || last.status === 'OK' || (hasData && last.status === 'EMPTY')) return '';
   const d = new Date(last.at);
   const at = isNaN(d.getTime()) ? '' : ` lúc ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')} ${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`;
   if (last.status === 'EMPTY') return `BRGMART chưa có số bán hôm nay (hỏi${at}).`;
@@ -150,6 +151,11 @@ async function syncTodaySalesQuantity({ force = false } = {}) {
       lastSyncError = null;
       console.log('ℹ️  jobs/salesQuantitySync: đối tác trả về rỗng — giữ nguyên số đã lưu.');
       return { ok: true, skipped: true, empty: true, rowCount: rows.length, storeCount: 0, pagesFetched };
+    }
+    // Tải vắt qua nửa đêm: đây là số của NGÀY HÔM QUA, bỏ đi và cho lượt kế tiếp chạy ngay.
+    if (localDateStr(new Date()) !== today) {
+      await withLockedAppDataValue('salesQuantitySyncState', (cur) => ({ ...(cur || {}), lastSyncAt: null }));
+      return { ok: true, skipped: true, message: 'Đã sang ngày mới trong lúc tải — bỏ kết quả của ngày cũ.' };
     }
     const fetchedAt = new Date();
     await replaceSalesQuantitySnapshot(byMaDiem, fetchedAt);

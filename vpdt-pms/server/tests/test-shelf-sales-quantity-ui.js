@@ -201,6 +201,27 @@ async function main() {
       assertEqual(sku1AfterClear.totalSold, '15', `"✖ Về Lại Hôm Nay" phải trả Tổng Bán về trùng Bán Hôm Nay (15), thực tế: ${sku1AfterClear.totalSold}`);
     });
 
+    await run.run('Chung mã vạch, số bán nằm ở mã hàng khác -> "—" chứ không phải 0; phản hồi về muộn không đè lượt mới', async () => {
+      const r = await page.evaluate(async () => {
+        const keep = DB.shelfRecords, dept = getEffectiveShelfDept(), real = window.fetch;
+        const rec = (id, maHang, maVach) => ({ id, dept, maHang, maVach, quantity: 5, createdAt: '08:00:00 01/12/2026' });
+        DB.shelfRecords = [rec(1, 'M1', 'V9'), rec(2, 'M2', 'V9'), rec(3, 'M3', 'V3')];
+        const alloc = computeShelfSalesAllocationByRecordId(dept, { M2: 5 });
+        DB.shelfRecords = keep;
+        let release; const slow = new Promise(res => { release = res; }); let n = 0;
+        window.fetch = async (u, o) => {
+          if (!/\/sales-quantity(\?|$)/.test(String(u))) return real(u, o);
+          const first = ++n === 1; if (first) await slow;
+          return new Response(JSON.stringify({ byMaHang: { X: first ? 4 : 9 }, fetchedAt: new Date().toISOString() }));
+        };
+        const a = loadShelfSalesQuantityForToday(); await loadShelfSalesQuantityForToday(); release(); await a;
+        window.fetch = real;
+        const x = shelfSalesQuantityCache.byMaHang.X; await loadShelfSalesQuantityForToday();
+        return { shared: alloc.has(1) || alloc.has(2), m3: alloc.get(3), x };
+      });
+      assertEqual(r.shared, false, 'Nhóm chung mã vạch'); assertEqual(r.m3.soldToday, 0); assertEqual(r.x, 9, 'Lượt cũ về muộn phải bị bỏ');
+    });
+
     await run.run('Dòng trạng thái: có giờ cập nhật; khi không lấy được thì nói lý do và cột hiện "—", không hiện 0', async () => {
       await page.click('#btnVhShelfSubReport'); await page.waitForTimeout(250);
       assert((await page.innerText('#shelfSalesStatus')).includes('cập nhật lúc'), 'Phải có giờ cập nhật');

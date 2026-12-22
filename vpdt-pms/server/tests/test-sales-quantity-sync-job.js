@@ -348,6 +348,33 @@ async function main() {
     }
   });
 
+  await test('Tải vắt qua nửa đêm: bỏ số của ngày cũ, lượt sau được chạy ngay; đang có số thì không báo EMPTY', async () => {
+    const RealDate = Date;
+    let now = new RealDate(2026, 11, 22, 23, 59, 40).getTime();
+    const server = await startServer((req, res) => {
+      now = new RealDate(2026, 11, 23, 0, 0, 15).getTime();
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ rows: [{ maHang: 'X', maDiem: '004', ngay: '2026-12-22', soLuongBan: 50 }] }));
+    });
+    const store = {};
+    process.env.BRGMART_INVENTORY_API_KEY = 'test-key';
+    process.env.BRGMART_INVENTORY_API_BASE_URL = `http://127.0.0.1:${server.address().port}`;
+    const { syncTodaySalesQuantity, getSalesQuantitySyncNote, cleanup } = requireFreshSalesQuantitySync(store);
+    global.Date = class extends RealDate { constructor(...a) { if (a.length) super(...a); else super(now); } static now() { return now; } };
+    try {
+      const r = await syncTodaySalesQuantity();
+      assert.ok(r.skipped, 'không được chạy tự động "Đã bán hết" với số hôm qua');
+      assert.strictEqual(store.salesQuantitySnapshot, undefined, 'không lưu số hôm qua');
+      assert.strictEqual(store.salesQuantitySyncState.lastSyncAt, null);
+      store.salesQuantitySyncState.lastResult = { status: 'EMPTY', at: new RealDate().toISOString() };
+      assert.strictEqual(await getSalesQuantitySyncNote({ hasData: true }), '');
+      assert.notStrictEqual(await getSalesQuantitySyncNote(), '');
+    } finally {
+      global.Date = RealDate; cleanup(); server.close();
+      delete process.env.BRGMART_INVENTORY_API_KEY; delete process.env.BRGMART_INVENTORY_API_BASE_URL;
+    }
+  });
+
   await test('getSalesQuantitySyncStatus() phản ánh đúng configured/cachedStoreCount sau khi đồng bộ', async () => {
     const server = await startServer((req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/json' });

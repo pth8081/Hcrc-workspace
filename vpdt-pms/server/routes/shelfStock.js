@@ -373,7 +373,7 @@ router.get('/sales-quantity', async (req, res) => {
     const map = codes.length ? await getSalesQuantityMapForMaDiems(codes) : {};
     // Số của hôm qua còn sót lại KHÔNG được hiện thành "Bán Hôm Nay".
     const entries = codes.map(c => map[c]).filter(e => e && isFetchedToday(e.fetchedAt));
-    const note = await getSalesQuantitySyncNote();
+    const note = await getSalesQuantitySyncNote({ hasData: entries.length > 0 });
     if (!entries.length) {
       return res.status(404).json({ error: `Chưa có dữ liệu số bán hôm nay cho siêu thị này (Mã Điểm ${maDiemRaw}). ${note}`.trim() });
     }
@@ -419,6 +419,7 @@ router.get('/sales-quantity/report-all', async (req, res) => {
     for (const [dept, codes] of deptCodes) {
       const entries = codes.map(c => snapshotMap[c]).filter(e => e && isFetchedToday(e.fetchedAt));
       if (!entries.length) { noData.push(dept); continue; }
+      if (entries.length < codes.length) noData.push(`${dept} (mới có ${entries.length}/${codes.length} Mã Điểm)`);
       const byMaHang = {};
       for (const e of entries) {
         for (const [maHang, qty] of Object.entries(e.byMaHang || {})) byMaHang[maHang] = (byMaHang[maHang] || 0) + qty;
@@ -426,7 +427,7 @@ router.get('/sales-quantity/report-all', async (req, res) => {
       }
       byDept[dept] = byMaHang;
     }
-    res.json({ byDept, fetchedAt, noData, noCode: [...allowedDepts].filter(d => !deptCodes.has(d)), note: await getSalesQuantitySyncNote() });
+    res.json({ byDept, fetchedAt, noData, noCode: [...allowedDepts].filter(d => !deptCodes.has(d)), note: await getSalesQuantitySyncNote({ hasData: Object.keys(byDept).length > 0 }) });
   } catch (err) {
     sendCatchError(res, err, 'GET /api/shelf-stock/sales-quantity/report-all');
   }

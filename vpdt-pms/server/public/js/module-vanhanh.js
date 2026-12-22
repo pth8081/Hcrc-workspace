@@ -3707,6 +3707,7 @@ function setVanHanhShelfSubTab(tab) {
     tab = fallback ? fallback[0] : null;
   }
   activeVanHanhShelfSubTab = tab;
+  shelfSalesLoadSeq++;
   setShelfSalesStatus(true, ''); // tab nào có số bán sẽ tự ghi lại sau khi tải xong
   tabs.forEach(([key, wrapId, btnId, allowFn]) => {
     const isActive = key === tab;
@@ -3842,20 +3843,27 @@ function shelfSalesTimeLabel(iso) {
 function shelfSalesUpdatedText(body) {
   return `Số bán hôm nay cập nhật lúc ${shelfSalesTimeLabel(body.fetchedAt)}, có thể chưa đủ vì BRGMART còn cập nhật trong ngày.${body.note ? ' ' + body.note : ''}`;
 }
+// Mỗi lần đổi tab/siêu thị là 1 lượt mới; phản hồi về muộn của lượt cũ bị bỏ để không đè số của siêu thị khác.
+let shelfSalesLoadSeq = 0;
 async function loadShelfSalesQuantityForToday() {
+  const seq = ++shelfSalesLoadSeq;
   try {
     const res = await shelfFetch('/api/shelf-stock/sales-quantity');
+    if (seq !== shelfSalesLoadSeq) return;
     if (res.status === 401) return handleSessionExpired();
     if (!res.ok) { // 503 (chưa cấu hình)/404 (chưa có Mã Điểm hoặc chưa có số hôm nay) — giữ null, cột hiện "—"
       shelfSalesQuantityCache = null;
       setShelfSalesStatus(false, (await res.json().catch(() => ({}))).error || 'Chưa lấy được số bán hôm nay.');
       return;
     }
-    shelfSalesQuantityCache = await res.json();
+    const body = await res.json();
+    if (seq !== shelfSalesLoadSeq) return;
+    shelfSalesQuantityCache = body;
     setShelfSalesStatus(true, shelfSalesUpdatedText(shelfSalesQuantityCache));
   } catch (err) {
     // Mất mạng thật — KHÔNG có dự phòng offline riêng cho tính năng phụ trợ này (khác hẳn
     // shelfSystemInventoryCache đã có IndexedDB) — để null, cột hiện "—" tới khi tải lại thành công.
+    if (seq !== shelfSalesLoadSeq) return;
     shelfSalesQuantityCache = null;
     setShelfSalesStatus(false, 'Mất kết nối, chưa lấy được số bán hôm nay.');
   }
@@ -3906,6 +3914,8 @@ function computeShelfSalesAllocationByRecordId(dept, salesByMaHang) {
   for (const g of groups.values()) {
     if (!g.maHang) continue;
     // Khác bản server (bỏ qua mã không có số): ở đây coi là 0 để HIỂN THỊ, không ghi dữ liệu.
+    // Nhóm có nhiều mã hàng chung mã vạch mà số bán nằm ở mã khác: không chắc thì để "—", không hiện 0.
+    if (salesByMaHang[g.maHang] === undefined && g.records.some(r => r.maHang && salesByMaHang[r.maHang] !== undefined)) continue;
     const soldQtyTotal = shelfSoldQtyOrNull(salesByMaHang, g.maHang);
     // Ưu tiên trừ vào lô GHI NHẬN/CẬP NHẬT HÔM NAY trước (12/2026, theo yêu cầu người dùng: "nếu ghi
     // nhận ngày hôm nay lại nhỏ hơn số bán thì sẽ trừ vào ngày quá khứ... chưa ghi nhận mà vẫn bán thì
@@ -4649,16 +4659,19 @@ let shelfReportSalesQuantityCache = null;
 // "🔍 Xem Số Lượng Bán Theo Khoảng Ngày".
 let shelfReportSalesRangeCache = null;
 async function loadShelfReportSalesQuantityToday() {
+  const seq = ++shelfSalesLoadSeq;
   const isMulti = shelfReportIsMultiStore();
   try {
     if (isMulti) {
       const res = await fetch('/api/shelf-stock/sales-quantity/report-all');
       if (res.status === 401) return handleSessionExpired();
       const body = await res.json().catch(() => ({}));
+      if (seq !== shelfSalesLoadSeq) return;
       if (!res.ok) { shelfReportSalesQuantityCache = null; setShelfSalesStatus(false, body.error || 'Chưa lấy được số bán hôm nay.'); return; }
+      const names = (list) => list.slice(0, 5).join(', ') + (list.length > 5 ? ` và ${list.length - 5} siêu thị khác` : '');
       const missing = [
-        (body.noData || []).length ? `Chưa có số bán hôm nay: ${body.noData.join(', ')}.` : '',
-        (body.noCode || []).length ? `Chưa khai Mã Điểm: ${body.noCode.join(', ')}.` : ''
+        (body.noData || []).length ? `Chưa đủ số bán hôm nay: ${names(body.noData)}.` : '',
+        (body.noCode || []).length ? `Chưa khai Mã Điểm: ${names(body.noCode)}.` : ''
       ].filter(Boolean).join(' ');
       if (Object.keys(body.byDept || {}).length) setShelfSalesStatus(true, `${shelfSalesUpdatedText(body)} ${missing}`.trim());
       else setShelfSalesStatus(false, `Chưa có số bán hôm nay. ${body.note || ''} ${missing}`.trim());
@@ -4673,6 +4686,7 @@ async function loadShelfReportSalesQuantityToday() {
       const res = await shelfFetch('/api/shelf-stock/sales-quantity');
       if (res.status === 401) return handleSessionExpired();
       const body = await res.json().catch(() => ({}));
+      if (seq !== shelfSalesLoadSeq) return;
       if (!res.ok) { shelfReportSalesQuantityCache = null; setShelfSalesStatus(false, body.error || 'Chưa lấy được số bán hôm nay.'); return; }
       setShelfSalesStatus(true, shelfSalesUpdatedText(body));
       const m = new Map();
@@ -4680,6 +4694,7 @@ async function loadShelfReportSalesQuantityToday() {
       shelfReportSalesQuantityCache = { byDept: new Map([[getEffectiveShelfDept(), m]]), dayCount: 1 };
     }
   } catch (err) {
+    if (seq !== shelfSalesLoadSeq) return;
     shelfReportSalesQuantityCache = null;
     setShelfSalesStatus(false, 'Mất kết nối, chưa lấy được số bán hôm nay.');
   }
