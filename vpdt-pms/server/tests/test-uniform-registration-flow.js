@@ -209,6 +209,9 @@ async function main() {
       assert(regs.every(r => r.status === 'ALLOCATED'), 'Mọi đăng ký của kỳ phải chuyển ALLOCATED');
       const a = regs.find(r => r.dept === 'Siêu Thị A');
       assertEqual(a.adjustedItems[0].qty, 8, 'Số cấp phát cuối cùng của A phải đúng 8 (đã lưu qua save-adjustments)');
+      const shown = await page.$$eval('#uniformCentralStockTableBody tr:first-child td', c => c.slice(2).map(x => x.textContent));
+      const row = await page.evaluate(() => { const r = [...computeUniformCentralStockClient().values()][0]; return [r.stockedIn, r.allocated, r.available].map(String); });
+      assertEqual(shown.join(), row.join(), 'Bảng Kho Trung Tâm phải cập nhật ngay sau khi cấp phát'); assert(row[1] !== '0', 'Đã cam kết cấp phải khác 0');
     });
 
     // ===== 8) Siêu Thị A xác nhận đã nhận — PHẢI tự cộng vào "📦 Kho Đồng Phục" (computeUniformStockClient

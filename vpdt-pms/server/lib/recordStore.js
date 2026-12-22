@@ -1743,6 +1743,36 @@ function getForCollectionByUsernameCached(collection, username) {
 // đọc danh sách hiện có TRƯỚC KHI khoá gì (không còn khái niệm khoá cả collection) — khoảng hở giữa đọc
 // và ghi được UNIQUE INDEX (Collection, Code) ở tầng CSDL đóng lại cho trường hợp trùng mã do race
 // thật (2 request tạo cùng mã cùng lúc), không chỉ dựa vào kiểm tra ở tầng ứng dụng.
+// Ghi nhiều bản ghi trong 1 giao dịch: đủ hết hoặc không dòng nào. CHỈ cho bảng không có Code/cột trích xuất.
+async function insertRecordsBatch(collection, records) {
+  const cfg = DEDICATED_TABLES[collection];
+  if (!cfg || cfg.hasCode || Object.keys(cfg.columns || {}).length) throw new Error(`insertRecordsBatch(): không hỗ trợ "${collection}"`);
+  const pool = await getPool();
+  for (let attempt = 1; ; attempt++) {
+    const tx = new sql.Transaction(pool);
+    await tx.begin();
+    try {
+      for (let i = 0; i < records.length; i += 500) {
+        const req = new sql.Request(tx);
+        const values = records.slice(i, i + 500).map((r, j) => {
+          req.input(`id${j}`, sql.BigInt, r.id);
+          req.input(`p${j}`, sql.NVarChar(sql.MAX), JSON.stringify(r));
+          return `(@id${j}, @p${j})`;
+        });
+        await req.query(`INSERT INTO ${dedicatedTableName(collection)} (Id, Payload) VALUES ${values.join(', ')};`);
+      }
+      await tx.commit();
+      invalidateCollectionCache(collection);
+      return records;
+    } catch (err) {
+      await tx.rollback().catch(() => {});
+      if (!isUniqueConstraintViolation(err)) throw err;
+      if (attempt === INSERT_RECORD_MAX_ATTEMPTS) throw new HttpError(409, 'Hệ thống đang bận, vui lòng thử lại.');
+      const base = Date.now() + records.length * attempt * 2 + Math.floor(Math.random() * 5000);
+      records.forEach((r, i) => { r.id = base + i; });
+    }
+  }
+}
 async function createForCollection(collection, builderFn) {
   if (DEDICATED_TABLES[collection]) {
     const existing = await getAllDedicatedRecords(collection);
@@ -1994,7 +2024,7 @@ async function migrateLegacyAppDataCollection(collection, labelVi) {
 module.exports = {
   MIGRATED_COLLECTIONS,
   CODE_SEQ_SUFFIX_RE, computeNextSeqForPrefix, isUniqueConstraintViolation,
-  getAllRecords, insertRecord, withLockedRecordById, deleteRecordById, replaceRecordsInCollection,
+  getAllRecords, insertRecord, insertRecordsBatch, withLockedRecordById, deleteRecordById, replaceRecordsInCollection,
   getAllForCollection, getAllForCollectionCached, getForCollectionByColumnCached, getForCollectionByDeptCached, getForCollectionByUsernameCached, invalidateCollectionCache, createForCollection, createForCollectionSerialized, withAppLock, withLockedRecordForCollection, deleteRecordForCollection,
   renameFieldValueInCollection,
   moveRecordToTrash, getTrashItems, getTrashItemCollection, getAllTrashItemsCached, restoreTrashItem, restoreTrashItemWithFamily, familyRootId, permanentlyDeleteTrashItem,

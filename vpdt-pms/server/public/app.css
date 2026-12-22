@@ -437,6 +437,10 @@ table { display: block; overflow-x: auto; max-width: 100%; }
    sao chép thông thường, không phải bảo mật tuyệt đối — xem ghi chú ở script cuối trang). */
 .word-view-content { user-select: none; line-height: 1.6; }
 .word-view-content img { max-width: 100%; height: auto; }
+/* Đồng Phục: bảng giãn hết khung trên máy tính; điện thoại vẫn cuộn ngang như chung. */
+@media (min-width: 768px) {
+  #uniformSection .overflow-x-auto > table, #uniformSection .overflow-auto > table, #uniformSection details > table { display: table; }
+}
 .word-view-content table { display: table; width: auto; max-width: 100%; overflow-x: visible; border-collapse: collapse; }
 .word-view-content table td, .word-view-content table th { border: 1px solid #d1d5db; padding: 4px 8px; }
 

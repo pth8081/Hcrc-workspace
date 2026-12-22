@@ -155,3 +155,4 @@ router.post('/position-types/parse-import', requireAuth, blockIfMustChangePasswo
 });
 
 module.exports = router;
+module.exports.receiveUpload = receiveUpload; // dùng lại ở routes/uniformStockInImport.js

@@ -149,6 +149,7 @@ async function shot(page, selector, file) {
     await page.evaluate(async () => {
       await switchTab('uniform');
       setUniformSubTab('REGISTRATION');
+      toggleCollapsibleCard('uniformCatalogCardBody', 'btnUniformCatalogCollapse'); // thu gọn sẵn từ v32.61
     });
     await page.waitForTimeout(150);
     await shot(page, '#uniformCatalogListWrap', '4-dongphuc-danh-sach.png');
