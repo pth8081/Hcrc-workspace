@@ -15184,3 +15184,30 @@ trong file này còn nhắc tới 2 màn đó không còn áp dụng.
   `uniformApprove` nay chỉ còn dùng để duyệt Điều Chuyển Kho.
 
 **Triển khai**: chỉ copy code + `pm2 restart`.
+
+## Ma Trận Phân Quyền: sửa lỗi tự khoá module khi nhập Excel / Sửa Nhanh Trên Web (12/2026, v32.60)
+
+Ô "Quyền Vào Module" (Mục 0) chưa từng đặt nghĩa là được vào, nhưng Ma Trận hiện
+thành "N"/không tích. Lưu lại, kể cả chỉ để cấp một quyền khác, sẽ khoá luôn
+module đó mà bảng xem trước không báo. Người dùng thấy "được cấp quyền nhưng
+không thấy". Nay hiện đúng "Y", và mọi thay đổi khoá/mở module đều hiện ở bảng
+xem trước.
+
+- **Tài khoản đã bị khoá nhầm trước đó không tự mở lại**: vào Phân Quyền, sửa
+  tài khoản, tích lại module ở Mục 0.
+- **File Excel đã xuất trước bản này** còn chữ "N" cũ: nên xuất lại trước khi sửa.
+  Dòng nào khoá module sẽ không được tick sẵn và có cảnh báo đỏ.
+- **Sửa kèm (Excel và Sửa Nhanh)**: người thuộc nhóm theo chức danh được cấp quyền
+  riêng không còn bị mất khi lưu; gán nhóm thì quyền nhóm có tác dụng ngay; chuyển
+  sang nhóm khác không còn giữ lại quyền của nhóm cũ.
+- **Người chưa có nhóm lần đầu vào nhóm** (gán hàng loạt, thêm ở màn Nhóm, hoặc
+  tự khớp theo chức danh): quyền riêng đang có, kể cả quyền Quản trị, được giữ
+  nguyên. Trước đây bị thay sạch bằng quyền của nhóm.
+- **Gỡ hết nhóm** của một người: hệ thống giữ nguyên quyền đang có (như trước nay),
+  muốn thu hồi phải bỏ tick từng quyền. Khi người đó vào nhóm khác, quyền của
+  nhóm cũ tự hết, chỉ còn quyền nhóm mới và quyền được cấp riêng.
+- **Đổi chức danh và tích quyền riêng trong cùng một lần lưu**: quyền vừa tích
+  không còn bị mất.
+- **Tra một tài khoản** (chỉ đọc): `node scripts/diagnose-user-perms.js <tên đăng nhập>`.
+
+**Triển khai**: chỉ copy code + `pm2 restart`.

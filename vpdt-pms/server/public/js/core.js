@@ -5171,6 +5171,37 @@ function mergeGroupsBasePerms(groupsPerms) {
 // thành viên TỰ ĐỘNG khớp chức danh ở renderPermGroupsList() (module-admin-permgroups.js); quyền hiệu
 // lực THẬT luôn do server tính lại (recomputeEffectivePerms(), routes/data.js), hàm này phía client CHỈ
 // phục vụ hiển thị ước lượng, không tự cấp quyền gì.
+// Quyền nền gộp từ các nhóm, đã di trú quyền cũ. moduleAccess phải giữ BẢN GỐC của từng nhóm: di trú tự điền
+// "mở hết" cho nhóm chưa cấu hình Mục 0, trong khi server coi nhóm đó là không có ý kiến — tính khác nhau thì
+// admin mở module trên màn hình nhưng server vẫn khoá.
+function effectiveGroupBasePerms(groups) {
+  return mergeGroupsBasePerms((groups || []).filter(Boolean).map(g => {
+    const rawModuleAccess = g.perms?.moduleAccess;
+    return { ...migrateLegacyPerms(g.perms).perms, moduleAccess: rawModuleAccess };
+  }));
+}
+// Người chưa thuộc nhóm nào mà lần đầu vào nhóm: chỉ giữ phần đang CÓ quyền (và module bị khoá tường minh) làm
+// tuỳ chỉnh riêng. Các ô "không có quyền" không được đè lên quyền nhóm cấp. Mirror lib/permGroupMerge.js.
+function standalonePermsAsOverrides(perms) {
+  const own = {};
+  Object.keys(perms || {}).forEach(k => {
+    if (k === 'moduleAccess') {
+      const locked = Object.entries(perms[k] || {}).filter(([, v]) => v === false);
+      if (locked.length) own[k] = Object.fromEntries(locked);
+    } else if (!isEmptyPermValue(perms[k])) own[k] = perms[k];
+  });
+  return own;
+}
+// Phần quyền RIÊNG của 1 người, tính TRƯỚC khi đổi nhóm. permGroups = danh sách nhóm trước khi đổi.
+function ownPermsBeyondGroups(user, permGroups) {
+  const explicit = user.groupIds || (user.groupId ? [user.groupId] : []);
+  const groups = (permGroups || []).filter(g => explicit.includes(g.id) || userMatchesPermGroupJobTitles(user, g.jobTitles));
+  if (user.permOverrides) return user.permOverrides;
+  // Không còn nhóm nào nhưng từng có: quyền đang giữ có thể là của nhóm cũ, không coi là quyền riêng.
+  if (!groups.length && (explicit.length || (user.jobTitleGroupIds || []).length)) return {};
+  if (!groups.length) return standalonePermsAsOverrides(user.perms);
+  return diffPerms(standalonePermsAsOverrides(user.perms), effectiveGroupBasePerms(groups));
+}
 function userMatchesPermGroupJobTitles(user, jobTitles) {
   if (!user || !Array.isArray(jobTitles) || !jobTitles.length) return false;
   const set = new Set(jobTitles);
