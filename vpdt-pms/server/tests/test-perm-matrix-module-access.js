@@ -128,6 +128,26 @@ const PORT = 8979;
       const p = recomputeEffectivePerms(u, [{ id: 'z', perms: { uniformManage: true } }]).perms;
       assert(p.admin && p.carDispatch && p.uniformManage, JSON.stringify(p));
     });
+    await run.run('Gỡ nhóm rồi gán nhóm khác: không giữ quyền nhóm cũ; quyền đang chặn riêng vẫn chặn (hàng loạt + Ma Trận)', async () => {
+      const r = await page.evaluate(async () => {
+        DB.permGroups = [{ id: 'a', name: 'A', perms: { uniformManage: true } }, { id: 'b', name: 'B', perms: { carDispatch: true } }];
+        const bulk = async (mode, id) => { const s = document.getElementById('userBulkGroupSelect'); s.innerHTML = `<option value="${id}">x</option>`; s.value = id; await applyUserBulkGroupAction(mode); };
+        const start = (o) => { DB.users = [{ id: 1, username: 'k', name: 'K', groupIds: ['a'], perms: { uniformManage: true }, ...o }]; };
+        const out = {};
+        start({}); await bulk('REMOVE', 'a'); out.kept = DB.users[0].perms.uniformManage; await bulk('ADD', 'b'); out.bulk = DB.users[0].perms;
+        start({ perms: { uniformManage: false }, permOverrides: { uniformManage: false } }); await bulk('REMOVE', 'a'); await bulk('ADD', 'a'); out.blocked = DB.users[0].perms;
+        const step = (u, row) => { const d = buildPermMatrixRowChanges('users', u, row); return { ...u, perms: d.newPerms, permOverrides: d.newPermOverrides, groupIds: d.newGroupIds }; };
+        start({});
+        let u = step(DB.users[0], { NhomPhanQuyen: '' });
+        u = step(u, { [permMatrixColumnHeader('licenseApprove')]: 'Y' });
+        out.matrix = step(u, { NhomPhanQuyen: 'B' }).perms;
+        return out;
+      });
+      assert(r.kept, 'Gỡ hết nhóm vẫn giữ quyền đang có');
+      assert(!r.bulk.uniformManage && r.bulk.carDispatch, 'Hàng loạt: ' + JSON.stringify(r.bulk));
+      assert(!r.blocked.uniformManage, 'Phải còn chặn');
+      assert(!r.matrix.uniformManage && r.matrix.carDispatch && r.matrix.licenseApprove, 'Ma Trận: ' + JSON.stringify(r.matrix));
+    });
     await run.run('Nhập Excel: dòng có khoá module không tự tick và có cảnh báo', async () => {
       const r = await page.evaluate(async () => {
         DB.users = [{ username: 'x1', groupIds: [], perms: {} }, { username: 'x2', groupIds: [], perms: {} }];

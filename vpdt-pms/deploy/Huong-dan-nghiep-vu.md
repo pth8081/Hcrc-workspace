@@ -15204,7 +15204,10 @@ xem trước.
   tự khớp theo chức danh): quyền riêng đang có, kể cả quyền Quản trị, được giữ
   nguyên. Trước đây bị thay sạch bằng quyền của nhóm.
 - **Gỡ hết nhóm** của một người: hệ thống giữ nguyên quyền đang có (như trước nay),
-  muốn thu hồi phải bỏ tick từng quyền.
+  muốn thu hồi phải bỏ tick từng quyền. Khi người đó vào nhóm khác, quyền của
+  nhóm cũ tự hết, chỉ còn quyền nhóm mới và quyền được cấp riêng.
+- **Đổi chức danh và tích quyền riêng trong cùng một lần lưu**: quyền vừa tích
+  không còn bị mất.
 - **Tra một tài khoản** (chỉ đọc): `node scripts/diagnose-user-perms.js <tên đăng nhập>`.
 
 **Triển khai**: chỉ copy code + `pm2 restart`.

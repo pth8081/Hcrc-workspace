@@ -5196,8 +5196,11 @@ function standalonePermsAsOverrides(perms) {
 function ownPermsBeyondGroups(user, permGroups) {
   const explicit = user.groupIds || (user.groupId ? [user.groupId] : []);
   const groups = (permGroups || []).filter(g => explicit.includes(g.id) || userMatchesPermGroupJobTitles(user, g.jobTitles));
-  if (!groups.length && !explicit.length) return standalonePermsAsOverrides(user.perms);
-  return user.permOverrides || diffPerms(standalonePermsAsOverrides(user.perms), effectiveGroupBasePerms(groups));
+  if (user.permOverrides) return user.permOverrides;
+  // Không còn nhóm nào nhưng từng có: quyền đang giữ có thể là của nhóm cũ, không coi là quyền riêng.
+  if (!groups.length && (explicit.length || (user.jobTitleGroupIds || []).length)) return {};
+  if (!groups.length) return standalonePermsAsOverrides(user.perms);
+  return diffPerms(standalonePermsAsOverrides(user.perms), effectiveGroupBasePerms(groups));
 }
 function userMatchesPermGroupJobTitles(user, jobTitles) {
   if (!user || !Array.isArray(jobTitles) || !jobTitles.length) return false;
