@@ -159,9 +159,11 @@ async function main() {
         addCpStageRow();
         const rows = [...document.querySelectorAll('#cpStageBuilderContainer .cp-stage-row')];
         rows[0].querySelector('.cp-stage-name-input').value = 'Trưởng Nhóm';
-        [...rows[0].querySelector('.cp-stage-course-select').options].forEach((o) => { o.selected = Number(o.value) === ids.courseA; });
+        // cp-stage-course-select (12/2026, đổi <select multiple> -> checkbox-list) — tick đúng checkbox
+        // thay vì set .selected trên <option>.
+        [...rows[0].querySelector('.cp-stage-course-select').querySelectorAll('input[type="checkbox"]')].forEach((cb) => { cb.checked = Number(cb.value) === ids.courseA; });
         rows[1].querySelector('.cp-stage-name-input').value = 'Trưởng Phòng';
-        [...rows[1].querySelector('.cp-stage-course-select').options].forEach((o) => { o.selected = Number(o.value) === ids.courseB; });
+        [...rows[1].querySelector('.cp-stage-course-select').querySelectorAll('input[type="checkbox"]')].forEach((cb) => { cb.checked = Number(cb.value) === ids.courseB; });
       }, { courseA: courseAId, courseB: courseBId });
       await page.evaluate(() => submitCareerPath({ preventDefault() {}, target: { reset() {} } }));
       const paths = await page.evaluate(() => DB.careerPaths);
@@ -470,7 +472,7 @@ async function main() {
         document.getElementById('cpDescription').value = '';
         const rows = [...document.querySelectorAll('#cpStageBuilderContainer .cp-stage-row')];
         rows[0].querySelector('.cp-stage-name-input').value = 'Chuyên Viên';
-        [...rows[0].querySelector('.cp-stage-course-select').options].forEach((o) => { o.selected = Number(o.value) === ids.courseA; });
+        [...rows[0].querySelector('.cp-stage-course-select').querySelectorAll('input[type="checkbox"]')].forEach((cb) => { cb.checked = Number(cb.value) === ids.courseA; });
       }, { courseA: courseAId });
       await page.evaluate(() => submitCareerPath({ preventDefault() {}, target: { reset() {} } }));
       const paths = await page.evaluate(() => DB.careerPaths);

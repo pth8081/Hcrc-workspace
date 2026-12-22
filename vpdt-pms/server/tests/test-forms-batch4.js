@@ -238,7 +238,11 @@ async function main() {
     }
     await editDefaultFieldLabel('TRAINING_CLASS_EDIT', 'TRAINING_CLASS_EDIT', 'teDocumentIds', 'Giáo Trình Lớp (ĐÃ SỬA)');
     {
-      const labelEl = document.getElementById('teDocumentIds').closest('div')?.querySelector('label');
+      // teDocumentIds (12/2026, đổi <select multiple> -> <div> checkbox-list): input.closest('div') giờ
+      // khớp CHÍNH NÓ ngay lập tức (field tự thân đã là div) rồi querySelector('label') tìm NHẦM vào
+      // trong các <label> của từng dòng checkbox bên trong — phải đi qua .parentElement trước, ĐÚNG
+      // pattern applyCoreFieldCustomizations() (core.js) đã dùng sẵn cho đúng trường hợp này.
+      const labelEl = document.getElementById('teDocumentIds').parentElement?.closest('div')?.querySelector('label');
       check('TRAINING_CLASS_EDIT: sửa nhãn teDocumentIds hoạt động bình thường (field render tĩnh, không bị ghi đè)',
         !!labelEl && labelEl.textContent.includes('Giáo Trình Lớp (ĐÃ SỬA)'),
         labelEl ? labelEl.textContent : 'NO LABEL FOUND');

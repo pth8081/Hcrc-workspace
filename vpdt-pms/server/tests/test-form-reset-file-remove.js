@@ -789,7 +789,8 @@ async function main() {
         const rowsInitial = await page.locator('#cpStageBuilderContainer .cp-stage-row').count();
         assertTrue(rowsInitial === 1, `Phải có sẵn ĐÚNG 1 hàng Cấp Bậc khi vừa mở tab, thực tế ${rowsInitial}`);
         await page.locator('.cp-stage-name-input').nth(0).fill('Cấp 1 kiểm thử');
-        await page.selectOption('.cp-stage-course-select', '501');
+        // cp-stage-course-select (12/2026, đổi <select multiple> -> checkbox-list) — tick checkbox thay vì selectOption.
+        await page.check('.cp-stage-course-select input[value="501"]');
         // Gọi thẳng addCpStageRow() qua JS thay vì click nút "+ Thêm Cấp Bậc" trên UI: #careerPathForm
         // nằm LỒNG trong CẢ #internalTrainingLmsSection LẪN #internalSection — cả 2 đều tự
         // bindCspDelegation() riêng (xem core.js) nên 1 click chuột thật ở đây bị DỊCH VỤ CẢ 2 tầng bắt

@@ -156,8 +156,8 @@
               <input id="tcTestSecondsPerQuestion" type="number" min="10" value="120" class="w-full border p-1.5 rounded">
             </div>
             <div class="md:col-span-3">
-              <label id="tcDocumentIdsLabel" class="block font-semibold text-gray-600 mb-1">Giáo Trình Đọc Bắt Buộc (chọn từ Kho Tài Liệu, giữ Ctrl/Cmd để chọn nhiều)</label>
-              <select id="tcDocumentIds" multiple size="4" class="w-full border p-1.5 rounded bg-white"></select>
+              <label id="tcDocumentIdsLabel" class="block font-semibold text-gray-600 mb-1">Giáo Trình Đọc Bắt Buộc (chọn từ Kho Tài Liệu)</label>
+              <div id="tcDocumentIds" class="w-full border rounded bg-white h-28 overflow-y-auto p-1.5 space-y-0.5"></div>
             </div>
             <div class="md:col-span-3">
               <label class="block font-semibold text-gray-600 mb-1">Mô Tả / Nội Dung</label>
@@ -594,7 +594,7 @@
           </div>
           <div>
             <div class="flex justify-between items-center mb-2">
-              <label class="font-semibold text-gray-600">Các Cấp Bậc (đúng theo thứ tự thăng tiến — mỗi cấp cần chọn ít nhất 1 chương trình bắt buộc, giữ Ctrl/Cmd để chọn nhiều; chỉ xác nhận được cấp sau khi cấp trước đã được xác nhận)</label>
+              <label class="font-semibold text-gray-600">Các Cấp Bậc (đúng theo thứ tự thăng tiến — mỗi cấp cần chọn ít nhất 1 chương trình bắt buộc; chỉ xác nhận được cấp sau khi cấp trước đã được xác nhận)</label>
               <button type="button" data-op="addCpStageRow" class="text-emerald-700 font-bold text-xs hover:underline whitespace-nowrap">+ Thêm Cấp Bậc</button>
             </div>
             <div id="cpStageBuilderContainer" class="space-y-2"></div>
@@ -1157,8 +1157,8 @@
               <input id="teTestSecondsPerQuestion" type="number" min="10" class="w-full border p-1.5 rounded">
             </div>
             <div class="md:col-span-3">
-              <label class="block font-semibold text-gray-600 mb-1">Giáo Trình (chọn từ Kho Tài Liệu, giữ Ctrl/Cmd để chọn nhiều)</label>
-              <select id="teDocumentIds" multiple size="4" class="w-full border p-1.5 rounded bg-white"></select>
+              <label class="block font-semibold text-gray-600 mb-1">Giáo Trình (chọn từ Kho Tài Liệu)</label>
+              <div id="teDocumentIds" class="w-full border rounded bg-white h-28 overflow-y-auto p-1.5 space-y-0.5"></div>
             </div>
             <div class="md:col-span-3">
               <label class="block font-semibold text-gray-600 mb-1">Mô Tả / Nội Dung</label>
