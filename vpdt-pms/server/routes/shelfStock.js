@@ -32,7 +32,7 @@ const { verifyFileSignature } = require('../lib/fileSignature');
 const { fixUploadedFilename } = require('../lib/uploadFilename');
 const { getAppDataValue, withLockedAppDataValue } = require('../lib/appData');
 const { getSystemInventoryForMaDiem, isInventoryApiConfigured, syncSystemInventory, resolveInventoryApiCreds } = require('../jobs/inventorySync');
-const { syncTodaySalesQuantity } = require('../jobs/salesQuantitySync');
+const { syncTodaySalesQuantity, getSalesQuantitySyncNote, isFetchedToday } = require('../jobs/salesQuantitySync');
 const { getSalesQuantityMapForMaDiems } = require('../lib/salesQuantitySnapshotStore');
 const { fetchSalesQuantityReport, SalesQuantityApiAuthError } = require('../lib/salesQuantityApiClient');
 const { assertSafeExternalUrl } = require('../lib/ssrfGuard');
@@ -371,9 +371,11 @@ router.get('/sales-quantity', async (req, res) => {
     // NHIỀU Mã Điểm cách nhau dấu phẩy (sáp nhập 2 chi nhánh) — mirror getSystemInventoryForMaDiem().
     const codes = [...new Set(String(maDiemRaw).split(',').map(s => s.trim()).filter(Boolean))];
     const map = codes.length ? await getSalesQuantityMapForMaDiems(codes) : {};
-    const entries = codes.map(c => map[c]).filter(Boolean);
+    // Số của hôm qua còn sót lại KHÔNG được hiện thành "Bán Hôm Nay".
+    const entries = codes.map(c => map[c]).filter(e => e && isFetchedToday(e.fetchedAt));
+    const note = await getSalesQuantitySyncNote();
     if (!entries.length) {
-      return res.status(404).json({ error: 'Chưa có dữ liệu Số Lượng Bán cho siêu thị này (có thể hệ thống vừa khởi động) — vui lòng thử lại sau vài phút' });
+      return res.status(404).json({ error: `Chưa có dữ liệu số bán hôm nay cho siêu thị này (Mã Điểm ${maDiemRaw}). ${note}`.trim() });
     }
     const byMaHang = {};
     let ngay = null, fetchedAt = null;
@@ -382,7 +384,7 @@ router.get('/sales-quantity', async (req, res) => {
       if (e.ngay && (!ngay || e.ngay > ngay)) ngay = e.ngay;
       if (e.fetchedAt && (!fetchedAt || e.fetchedAt > fetchedAt)) fetchedAt = e.fetchedAt;
     }
-    res.json({ byMaHang, ngay, fetchedAt, maDiem: maDiemRaw });
+    res.json({ byMaHang, ngay, fetchedAt, maDiem: maDiemRaw, note });
   } catch (err) {
     sendCatchError(res, err, 'GET /api/shelf-stock/sales-quantity');
   }
@@ -412,14 +414,19 @@ router.get('/sales-quantity/report-all', async (req, res) => {
     }
     const snapshotMap = allCodes.size ? await getSalesQuantityMapForMaDiems([...allCodes]) : {};
     const byDept = {};
+    const noData = [];
+    let fetchedAt = null;
     for (const [dept, codes] of deptCodes) {
-      const entries = codes.map(c => snapshotMap[c]).filter(Boolean);
-      if (!entries.length) continue;
+      const entries = codes.map(c => snapshotMap[c]).filter(e => e && isFetchedToday(e.fetchedAt));
+      if (!entries.length) { noData.push(dept); continue; }
       const byMaHang = {};
-      for (const e of entries) for (const [maHang, qty] of Object.entries(e.byMaHang || {})) byMaHang[maHang] = (byMaHang[maHang] || 0) + qty;
+      for (const e of entries) {
+        for (const [maHang, qty] of Object.entries(e.byMaHang || {})) byMaHang[maHang] = (byMaHang[maHang] || 0) + qty;
+        if (!fetchedAt || e.fetchedAt > fetchedAt) fetchedAt = e.fetchedAt;
+      }
       byDept[dept] = byMaHang;
     }
-    res.json({ byDept });
+    res.json({ byDept, fetchedAt, noData, noCode: [...allowedDepts].filter(d => !deptCodes.has(d)), note: await getSalesQuantitySyncNote() });
   } catch (err) {
     sendCatchError(res, err, 'GET /api/shelf-stock/sales-quantity/report-all');
   }

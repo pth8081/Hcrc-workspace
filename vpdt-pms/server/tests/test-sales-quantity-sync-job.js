@@ -321,6 +321,33 @@ async function main() {
     }
   });
 
+  await test('Đối tác trả RỖNG: giữ số đã lưu, báo EMPTY, không cho chạy tự động "Đã bán hết"; có số lại thì hết ghi chú; lỗi thì ghi chú không lộ chi tiết', async () => {
+    let mode = 'empty';
+    const server = await startServer((req, res) => {
+      res.writeHead(mode === 'err' ? 404 : 200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(mode === 'err' ? { error: 'bí mật nội bộ' } : { rows: mode === 'empty' ? [] : [{ maHang: 'A', maDiem: '004', ngay: '2026-12-18', soLuongBan: 1 }] }));
+    });
+    const store = { salesQuantitySnapshot: { byMaDiem: { '004': { byMaHang: { OLD: 9 } } }, fetchedAt: new Date().toISOString() } };
+    process.env.BRGMART_INVENTORY_API_KEY = 'test-key';
+    process.env.BRGMART_INVENTORY_API_BASE_URL = `http://127.0.0.1:${server.address().port}`;
+    const { syncTodaySalesQuantity, getSalesQuantitySyncNote, isFetchedToday, cleanup } = requireFreshSalesQuantitySync(store);
+    try {
+      const r = await syncTodaySalesQuantity({ force: true });
+      assert.ok(r.ok && r.skipped, 'skipped để server.js không chạy runShelfAutoSoldOut');
+      assert.strictEqual(store.salesQuantitySnapshot.byMaDiem['004'].byMaHang.OLD, 9);
+      assert.ok((await getSalesQuantitySyncNote()).includes('chưa có số bán hôm nay'));
+      mode = 'ok'; await syncTodaySalesQuantity({ force: true });
+      assert.strictEqual(await getSalesQuantitySyncNote(), '');
+      mode = 'err'; await syncTodaySalesQuantity({ force: true });
+      const note = await getSalesQuantitySyncNote();
+      assert.ok(note.includes('bị lỗi') && !note.includes('bí mật'), note);
+      assert.ok(isFetchedToday(new Date()) && !isFetchedToday(new Date(Date.now() - 86400e3)) && !isFetchedToday(null));
+    } finally {
+      cleanup(); server.close();
+      delete process.env.BRGMART_INVENTORY_API_KEY; delete process.env.BRGMART_INVENTORY_API_BASE_URL;
+    }
+  });
+
   await test('getSalesQuantitySyncStatus() phản ánh đúng configured/cachedStoreCount sau khi đồng bộ', async () => {
     const server = await startServer((req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/json' });

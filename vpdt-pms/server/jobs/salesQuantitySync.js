@@ -82,6 +82,33 @@ async function shouldSyncNow(force) {
   return should;
 }
 
+// Ghi kết quả lượt gần nhất (OK/EMPTY/AUTH/ERROR) để màn hình nói được vì sao chưa có số bán. KHÔNG lưu nội dung
+// lỗi vì trạng thái này hiện cho người dùng thường; chi tiết nằm ở Nhật Ký Lỗi Hệ Thống.
+async function saveLastResult(status) {
+  try {
+    await withLockedAppDataValue('salesQuantitySyncState', (cur) => ({ ...(cur || {}), lastResult: { status, at: new Date().toISOString() } }));
+  } catch (err) {
+    console.error('⛔ jobs/salesQuantitySync: không ghi được kết quả đồng bộ —', err.message);
+  }
+}
+
+// Số bán lưu có phải của hôm nay không: xét theo lúc LẤY về, vì field "ngay" của đối tác có thể lệch múi giờ.
+function isFetchedToday(fetchedAt) {
+  const d = fetchedAt ? new Date(fetchedAt) : null;
+  return !!d && !isNaN(d.getTime()) && localDateStr(d) === localDateStr(new Date());
+}
+
+// Câu giải thích cho người dùng khi lượt đồng bộ gần nhất không lấy được số; '' nếu lượt gần nhất ổn.
+async function getSalesQuantitySyncNote() {
+  const last = ((await getAppDataValue('salesQuantitySyncState')) || {}).lastResult;
+  if (!last || last.status === 'OK') return '';
+  const d = new Date(last.at);
+  const at = isNaN(d.getTime()) ? '' : ` lúc ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')} ${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`;
+  if (last.status === 'EMPTY') return `BRGMART chưa có số bán hôm nay (hỏi${at}).`;
+  if (last.status === 'AUTH') return `BRGMART từ chối quyền lấy số bán${at}. Báo quản trị hệ thống.`;
+  return `Lần lấy số bán gần nhất${at} bị lỗi, hệ thống sẽ tự thử lại.`;
+}
+
 // force=true (gọi từ route khi có người mở tab) bỏ qua kiểm tra chu kỳ. force=false (tick nền server.js)
 // tự so chu kỳ 20 phút qua shouldSyncNow().
 async function syncTodaySalesQuantity({ force = false } = {}) {
@@ -116,8 +143,17 @@ async function syncTodaySalesQuantity({ force = false } = {}) {
       if (!byMaDiem[maDiem]) byMaDiem[maDiem] = { byMaHang: {}, ngay: normalizeNgay(row.ngay, today) };
       byMaDiem[maDiem].byMaHang[maHang] = (byMaDiem[maDiem].byMaHang[maHang] || 0) + (Number(row.soLuongBan) || 0);
     }
+    // Đối tác trả RỖNG cả khi họ gặp sự cố nội bộ (tài liệu mục 4): giữ số đã có, không xoá trắng. skipped để
+    // server.js không chạy tự động "Đã bán hết" trên số cũ.
+    if (!Object.keys(byMaDiem).length) {
+      await saveLastResult('EMPTY');
+      lastSyncError = null;
+      console.log('ℹ️  jobs/salesQuantitySync: đối tác trả về rỗng — giữ nguyên số đã lưu.');
+      return { ok: true, skipped: true, empty: true, rowCount: rows.length, storeCount: 0, pagesFetched };
+    }
     const fetchedAt = new Date();
     await replaceSalesQuantitySnapshot(byMaDiem, fetchedAt);
+    await saveLastResult('OK');
     lastSyncSuccessAt = fetchedAt;
     lastSyncError = null;
     const storeCount = Object.keys(byMaDiem).length;
@@ -125,6 +161,7 @@ async function syncTodaySalesQuantity({ force = false } = {}) {
     return { ok: true, rowCount: rows.length, storeCount, pagesFetched };
   } catch (err) {
     lastSyncError = err.message;
+    await saveLastResult(err instanceof SalesQuantityApiAuthError ? 'AUTH' : 'ERROR');
     if (err instanceof SalesQuantityApiAuthError) {
       console.error('⛔ jobs/salesQuantitySync: lỗi xác thực API (kiểm tra lại BRGMART đã bật quyền gọi báo cáo "san-luong-ban-sku" cho API Key chưa) —', err.message);
     } else {
@@ -143,4 +180,4 @@ async function getSalesQuantitySyncStatus() {
   };
 }
 
-module.exports = { syncTodaySalesQuantity, getSalesQuantitySyncStatus };
+module.exports = { syncTodaySalesQuantity, getSalesQuantitySyncStatus, getSalesQuantitySyncNote, isFetchedToday };
