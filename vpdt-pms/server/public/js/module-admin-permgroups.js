@@ -661,6 +661,7 @@ const PERM_KEY_VN_LABELS = {
   "moduleAccess.trainingLmsTests": "Quyền Vào Module — Truyền Thông Nội Bộ > Đào Tạo > Ngân Hàng Câu Hỏi",
   "moduleAccess.uniform": "Quyền Vào Module — Hành Chính > Đồng Phục",
   "moduleAccess.uniformDashboard": "Quyền Vào Module — Hành Chính > Đồng Phục > Dashboard",
+  "moduleAccess.uniformRegistration": "Quyền Vào Module — Hành Chính > Đồng Phục > Đăng Ký & Phân Bổ",
   "moduleAccess.uniformStock": "Quyền Vào Module — Hành Chính > Đồng Phục > Tồn Kho",
   "moduleAccess.uniformStore": "Quyền Vào Module — Hành Chính > Đồng Phục > Xác Nhận/Cấp Phát",
   "moduleAccess.vanHanh": "Quyền Vào Module — Vận Hành",
@@ -751,6 +752,11 @@ const PERM_KEY_VN_LABELS = {
 // Chiều ngược lại (nhãn -> khoá) để đọc lại đúng cột khi import — cùng 1 bảng tĩnh ở trên nên LUÔN khớp
 // chính xác với bất kỳ nhãn nào ma trận từng xuất ra (không cần dò mờ/so khớp gần đúng).
 const PERM_VN_LABEL_TO_KEY = Object.fromEntries(Object.entries(PERM_KEY_VN_LABELS).map(([k, v]) => [v, k]));
+// Nhãn cũ trong file Excel xuất trước v32.59 — không có thì nhập lại sẽ bỏ qua cột mà không cảnh báo.
+Object.assign(PERM_VN_LABEL_TO_KEY, {
+  "Đồng Phục — ✔️ Duyệt Kỳ Cấp Phát / Điều Chuyển Kho": "uniformApprove",
+  "Đồng Phục — 📦 Hành Chính (tạo kỳ cấp phát, phân bổ xuống siêu thị)": "uniformManage"
+});
 // Tên cột hiện ra cho 1 khoá quyền khi xuất Excel — có nhãn tiếng Việt thì dùng nhãn đó, không có (quyền
 // hiếm/đã lỗi thời, xem chú thích PERM_KEY_VN_LABELS) thì vẫn dùng dạng "Q_<khoá>" cũ, không mất cột.
 function permMatrixColumnHeader(key) {

@@ -5969,37 +5969,56 @@ router.post('/uniformRegistrations/:id/receive', async (req, res) => {
     // withLockedDedicatedRecordById() — lib/recordStore.js). Chỉ sau đó mới dùng CHÍNH `result` (đã xác
     // nhận đúng chủ/đúng trạng thái) để vật chất hoá vào shadow period, không còn dùng `peek` (chưa qua
     // kiểm tra) như trước.
-    const result = await withLockedRecordById('uniformRegistrations', itemId, (reg) =>
-      uniformReg.receiveUniformRegistration(freshUser, reg));
+    // Lượt trước đã đổi sang RECEIVED nhưng hàng chưa vào shadow period (lỗi CSDL giữa chừng) thì cho gọi
+    // lại để ghi nốt, thay vì 409 làm mất hẳn số hàng đó khỏi tồn kho.
+    const isReceivedButNotStocked = async (reg) => reg.status === 'RECEIVED'
+      && uniformReg.canManageUniformStore(freshUser) && reg.dept === freshUser.dept
+      && !(await getAllForCollection('uniformPeriods')).some(p => p.source === 'REGISTRATION'
+        && p.regPeriodId === reg.periodId && (p.allocations || []).some(a => a.dept === reg.dept));
+    const result = await withLockedRecordById('uniformRegistrations', itemId, async (reg) =>
+      (await isReceivedButNotStocked(reg)) ? reg : uniformReg.receiveUniformRegistration(freshUser, reg));
 
-    const periods = await getAllForCollection('uniformRegPeriods');
-    const regPeriod = periods.find(p => p.id === result.periodId);
-    if (!regPeriod) throw new HttpError(404, 'Không tìm thấy kỳ đăng ký của đăng ký này');
+    let shadowPeriod;
+    try {
+      const periods = await getAllForCollection('uniformRegPeriods');
+      const regPeriod = periods.find(p => p.id === result.periodId);
+      if (!regPeriod) throw new HttpError(404, 'Không tìm thấy kỳ đăng ký của đăng ký này');
 
-    const shadowPeriod = await withAppLock(`uniform_regperiod_shadow:${regPeriod.id}`, async () => {
-      const uniformPeriodsAll = await getAllForCollection('uniformPeriods');
-      let shadow = uniformPeriodsAll.find(p => p.source === 'REGISTRATION' && p.regPeriodId === regPeriod.id);
-      if (!shadow) {
-        shadow = await insertRecord('uniformPeriods', {
-          id: Date.now(),
-          name: `[Đăng Ký] ${regPeriod.name}`,
-          note: 'Tự động tạo từ Quy Trình "Đăng Ký & Phân Bổ" — không sửa/xoá thủ công, xem lib/uniformCentralRegistration.js.',
-          source: 'REGISTRATION', regPeriodId: regPeriod.id,
-          allocations: [],
-          approvalStatus: 'APPROVED', approvedBy: freshUser.username, approvedByName: freshUser.name, approvedAt: uniformReg.nowVN(),
-          creator: freshUser.username, creatorName: freshUser.name, createdAt: uniformReg.nowVN()
+      shadowPeriod = await withAppLock(`uniform_regperiod_shadow:${regPeriod.id}`, async () => {
+        const uniformPeriodsAll = await getAllForCollection('uniformPeriods');
+        let shadow = uniformPeriodsAll.find(p => p.source === 'REGISTRATION' && p.regPeriodId === regPeriod.id);
+        if (!shadow) {
+          shadow = await insertRecord('uniformPeriods', {
+            id: Date.now(),
+            name: `[Đăng Ký] ${regPeriod.name}`,
+            note: 'Tự động tạo từ Quy Trình "Đăng Ký & Phân Bổ" — không sửa/xoá thủ công, xem lib/uniformCentralRegistration.js.',
+            source: 'REGISTRATION', regPeriodId: regPeriod.id,
+            allocations: [],
+            approvalStatus: 'APPROVED', approvedBy: freshUser.username, approvedByName: freshUser.name, approvedAt: uniformReg.nowVN(),
+            creator: freshUser.username, creatorName: freshUser.name, createdAt: uniformReg.nowVN()
+          });
+        }
+        if ((shadow.allocations || []).some(a => a.dept === result.dept)) return shadow; // đã vật chất hoá từ trước — idempotent, an toàn khi retry
+        return withLockedRecordById('uniformPeriods', shadow.id, (p) => {
+          if ((p.allocations || []).some(a => a.dept === result.dept)) return p;
+          p.allocations = [...(p.allocations || []), {
+            id: Date.now(), dept: result.dept, items: result.adjustedItems,
+            status: 'CONFIRMED', confirmedBy: freshUser.username, confirmedByName: freshUser.name, confirmedAt: uniformReg.nowVN()
+          }];
+          return p;
         });
-      }
-      if ((shadow.allocations || []).some(a => a.dept === result.dept)) return shadow; // đã vật chất hoá từ trước — idempotent, an toàn khi retry
-      return withLockedRecordById('uniformPeriods', shadow.id, (p) => {
-        if ((p.allocations || []).some(a => a.dept === result.dept)) return p;
-        p.allocations = [...(p.allocations || []), {
-          id: Date.now(), dept: result.dept, items: result.adjustedItems,
-          status: 'CONFIRMED', confirmedBy: freshUser.username, confirmedByName: freshUser.name, confirmedAt: uniformReg.nowVN()
-        }];
-        return p;
       });
-    });
+    } catch (stockErr) {
+      // Trả về ALLOCATED để nút "Xác Nhận Đã Nhận" hiện lại cho siêu thị (ghi shadow là idempotent theo dept).
+      await withLockedRecordById('uniformRegistrations', itemId, (reg) => {
+        if (reg.status === 'RECEIVED') {
+          reg.status = 'ALLOCATED';
+          reg.receivedBy = null; reg.receivedByName = null; reg.receivedAt = null;
+        }
+        return reg;
+      }).catch(e => console.error(`Không trả được đăng ký ${itemId} về ALLOCATED:`, e.message));
+      throw stockErr;
+    }
 
     // Sinh/tái sử dụng Mã SKU cho ĐÚNG phần vừa xác nhận (12/2026 — dời từ route cũ
     // uniformPeriods/:id/confirm-allocation ĐÃ XOÁ khi gỡ tab "Kỳ Cấp Phát" cũ sang đây, vì đây giờ là

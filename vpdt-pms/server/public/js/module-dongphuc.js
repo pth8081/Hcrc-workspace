@@ -1232,10 +1232,10 @@ function renderUniformStock() {
     <tr class="bg-teal-50/40">
       <td class="border p-2" colspan="11">
         <div class="text-[11px] text-gray-700">
-          <div class="font-bold text-teal-800 mb-1">📋 Chi tiết theo kỳ cấp phát (đã xác nhận):</div>
+          <div class="font-bold text-teal-800 mb-1">📋 Chi tiết theo kỳ (đã xác nhận nhận):</div>
           ${periodBreakdown.length ? `
             <table class="w-full border-collapse text-[11px]">
-              <thead><tr class="text-left text-gray-500"><th class="p-1">Kỳ Cấp Phát</th><th class="p-1 text-right">SL</th><th class="p-1">Xác Nhận Bởi</th><th class="p-1">Lúc</th></tr></thead>
+              <thead><tr class="text-left text-gray-500"><th class="p-1">Kỳ</th><th class="p-1 text-right">SL</th><th class="p-1">Xác Nhận Bởi</th><th class="p-1">Lúc</th></tr></thead>
               <tbody>
                 ${periodBreakdown.map(b => `<tr><td class="p-1">${escapeHtml(b.periodName)}</td><td class="p-1 text-right">${b.qty}</td><td class="p-1">${escapeHtml(b.confirmedByName || '')}</td><td class="p-1">${escapeHtml(b.confirmedAt || '')}</td></tr>`).join('')}
               </tbody>

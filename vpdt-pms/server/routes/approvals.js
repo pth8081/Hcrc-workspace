@@ -48,7 +48,7 @@ const RECORD_COLLECTIONS_NEEDED = [
   'docs', 'submissions', 'carRegs', 'officeReqs', 'vppRegistrations', 'itPriceApprovals',
   'contracts', 'meetings', 'internalPosts', 'licenses', 'paymentRequests',
   'operationOrders', 'operationStoreOpenings', 'operationRepairs',
-  'uniformPeriods', 'uniformTransfers', 'leaveRequests', 'shiftSwapRequests', 'shiftRoster', 'trainingRegistrations'
+  'uniformTransfers', 'leaveRequests', 'shiftSwapRequests', 'shiftRoster', 'trainingRegistrations'
 ];
 
 // budgetSignature (MỚI, 11/2026, phản hồi người dùng "Ngân Sách không tự hiện dòng mới cần duyệt"): Ngân
