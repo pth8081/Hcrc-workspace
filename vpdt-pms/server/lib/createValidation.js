@@ -3871,61 +3871,10 @@ const CREATE_MODULE_CONFIGS = {
     }
   },
   // ===== ĐỒNG PHỤC (module con của Hành Chính) =====
-  // "Kỳ Cấp Phát Đồng Phục" — mỗi lần Hành Chính (uniformManage) phân bổ 1 lô đồng phục xuống 1 hoặc
-  // nhiều siêu thị là 1 kỳ MỚI (không có khái niệm mở/đóng theo thời gian như kỳ VPP — kỳ ở đây chỉ là
-  // nhãn theo dõi 1 lô, "có thể cấp tiếp" bằng cách tạo kỳ khác, không sửa lại kỳ cũ). `allocations` lồng
-  // ngay trong kỳ (mảng nhỏ, mỗi phần tử = 1 siêu thị) — Giám Đốc Siêu Thị (uniformStoreManage) tự xác
-  // nhận ĐÚNG phần tử của phòng ban mình qua confirmUniformAllocation() ở lib/recordActions.js, khoá theo
-  // đúng bản ghi kỳ (withLockedRecordForCollection) như mọi nơi khác trong hệ thống — vài giám đốc khác
-  // siêu thị xác nhận gần như đồng thời trên CÙNG 1 kỳ chỉ đơn thuần xếp hàng chờ khoá, không mất dữ liệu.
-  uniformPeriods: {
-    dbKey: 'uniformPeriods',
-    forceOwnDept: true, // dept chỉ để hiển thị "phòng ban của người tạo kỳ" (Hành Chính), không phải phạm vi
-    getScope: () => ({}),
-    creatorField: 'creator', creatorNameField: 'creatorName',
-    extraValidate: (payload, collection, user, appData) => {
-      if (!user.perms?.admin && !user.perms?.uniformManage) {
-        throw new CreateError(403, 'Bạn không có quyền tạo kỳ cấp phát đồng phục');
-      }
-      if (!payload.name || !String(payload.name).trim()) throw new CreateError(400, 'Thiếu tên kỳ cấp phát');
-      payload.name = String(payload.name).trim().slice(0, 200);
-      payload.note = (payload.note || '').trim().slice(0, 1000);
-
-      // Đối chiếu với Danh Mục Siêu Thị (DB.stores) — TÁCH RIÊNG khỏi DB.depts (xem defaults.js), vì
-      // module này vốn chỉ dùng cho siêu thị chứ không phải phòng ban khối văn phòng.
-      const validStores = new Set(appData?.stores || []);
-      const rawAllocations = Array.isArray(payload.allocations) ? payload.allocations : [];
-      if (!rawAllocations.length) throw new CreateError(400, 'Vui lòng phân bổ cho ít nhất 1 siêu thị');
-      const allocations = [];
-      for (const raw of rawAllocations) {
-        const dept = String(raw?.dept || '').trim();
-        if (!dept) continue;
-        if (!validStores.has(dept)) throw new CreateError(400, `Siêu thị không hợp lệ: ${dept}`);
-        const items = sanitizeUniformItems(raw?.items, appData?.uniformCatalog);
-        allocations.push({
-          id: Date.now() + allocations.length,
-          dept, deptName: dept,
-          items,
-          status: 'PENDING_CONFIRM',
-          confirmedBy: null, confirmedByName: null, confirmedAt: null
-        });
-      }
-      if (!allocations.length) throw new CreateError(400, 'Vui lòng phân bổ cho ít nhất 1 siêu thị với danh mục hợp lệ');
-      if (allocations.length > 100) throw new CreateError(400, 'Quá nhiều siêu thị trong 1 kỳ (tối đa 100)');
-      payload.allocations = allocations;
-      // Cổng duyệt Ở CẤP KỲ (Phase 2, MỚI) — người có quyền uniformApprove/admin duyệt/từ chối cả kỳ
-      // 1 lần (xem approveUniformPeriod()/rejectUniformPeriod() ở lib/recordActions.js) TRƯỚC KHI Giám
-      // Đốc Siêu Thị bắt đầu tự xác nhận từng phần phân bổ của mình (confirmUniformAllocation() vẫn giữ
-      // nguyên state machine PENDING_CONFIRM/CONFIRMED cũ, chỉ bị CHẶN THÊM nếu approvalStatus chưa
-      // APPROVED).
-      payload.approvalStatus = 'PENDING_APPROVAL';
-      payload.approvedBy = null;
-      payload.approvedByName = null;
-      payload.approvedAt = null;
-      payload.rejectReason = '';
-      validateRequiredCustomData(payload.customData, appData?.formTemplates, 'UNIFORM_PERIOD');
-    }
-  },
+  // "Kỳ Cấp Phát Đồng Phục" (tab cũ, tạo kỳ thủ công + duyệt cấp kỳ + Giám Đốc Siêu Thị tự xác nhận
+  // từng phần phân bổ) đã XOÁ HẲN (12/2026, theo yêu cầu người dùng) — entry CREATE_MODULE_CONFIGS
+  // "uniformPeriods" không còn nữa, không ai tạo mới được kỳ kiểu này qua app. Dữ liệu uniformPeriods CŨ
+  // vẫn còn nguyên trong CSDL. Quy trình "📝 Đăng Ký & Phân Bổ" ngay dưới đây đã thay thế hoàn toàn.
   // ===== ĐỒNG PHỤC — Quy Trình Đăng Ký & Phân Bổ (12/2026, lib/uniformCentralRegistration.js) =====
   // Kho trung tâm: 1 dòng nhập kho = 1 (mặt hàng, size, số lượng) — cộng dồn, KHÔNG sửa được sau khi tạo
   // (chỉ Admin xoá được, xem routes/records.js uniformStockIns/:id/delete). require TRỄ (không require ở
@@ -5129,13 +5078,13 @@ const CREATE_MODULE_CONFIGS = {
   }
 };
 
-// Làm sạch danh sách mặt hàng đồng phục (loại/size/số lượng) do client gửi — dùng chung cho cả kỳ cấp
-// phát (uniformPeriods.allocations[].items) lẫn cấp phát cho nhân viên (uniformIssuances.items, xem
-// buildUniformIssuance() ở lib/recordActions.js) để luôn cùng 1 cấu trúc {name, size, qty}.
-// `catalog` (DB.uniformCatalog, dạng [{id, name, sizes:[string]}]) CHỈ truyền vào ở nơi cần chặn theo
-// đúng Danh Mục Đồng Phục (hiện chỉ uniformPeriods lúc Hành Chính tạo kỳ cấp phát) — bỏ qua (undefined)
-// thì giữ nguyên hành vi cũ, vì buildUniformIssuance() đã có lớp chặn riêng qua tồn kho thực tế của siêu
-// thị (không thể cấp món chưa từng được phân bổ/xác nhận, xem computeUniformStock()).
+// Làm sạch danh sách mặt hàng đồng phục (loại/size/số lượng) do client gửi — dùng chung cho đăng ký của
+// Quy Trình "Đăng Ký & Phân Bổ" (uniformRegistrations.items, lib/uniformCentralRegistration.js) lẫn cấp
+// phát cho nhân viên (uniformIssuances.items, xem buildUniformIssuance() ở lib/recordActions.js) để luôn
+// cùng 1 cấu trúc {name, size, qty}. `catalog` (DB.uniformCatalog, dạng [{id, name, sizes:[string]}]) CHỈ
+// truyền vào ở nơi cần chặn theo đúng Danh Mục Đồng Phục — bỏ qua (undefined) thì giữ nguyên hành vi cũ,
+// vì buildUniformIssuance() đã có lớp chặn riêng qua tồn kho thực tế của siêu thị (không thể cấp món
+// chưa từng được phân bổ/xác nhận, xem computeUniformStock()).
 function sanitizeUniformItems(rawItems, catalog) {
   const items = Array.isArray(rawItems) ? rawItems : [];
   const catalogMap = Array.isArray(catalog) ? new Map(catalog.map(c => [c.name, c])) : null;

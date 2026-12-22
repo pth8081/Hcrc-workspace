@@ -1,13 +1,19 @@
 // server/tests/test-uniform.js
 //
-// Regression test cho module Đồng Phục (key 'uniform', con của Hành Chính):
-//   - Kỳ Cấp Phát (uniformPeriods) do Hành Chính (uniformManage) tạo, phân bổ theo Danh Mục Siêu Thị
-//     (DB.stores — TÁCH RIÊNG khỏi DB.depts, xem đầu file public/index.html quanh dòng ~19452 và
-//     lib/createValidation.js CREATE_MODULE_CONFIGS.uniformPeriods).
-//   - Xác Nhận/Cấp Phát (Giám Đốc Siêu Thị — uniformStoreManage): confirm-allocation rồi cấp cho nhân
-//     viên (uniformIssuances), trừ thẳng vào "Kho" TÍNH ĐỘNG (computeUniformStock()/computeUniformStockClient()),
-//     không lưu bảng tồn kho riêng.
-//   - Kho: xem-only cho người không có uniformManage/uniformStoreManage.
+// Regression test cho module Đồng Phục (key 'uniform', con của Hành Chính) — phần "Kho" dùng chung:
+//   - Cấp phát cho nhân viên (uniformIssuances), Báo Hỏng/Hủy từ kho + Thu hồi từ nhân viên
+//     (uniformStockAdjustments), Đang Giữ (holdings) — tất cả trừ/cộng thẳng vào "Kho" TÍNH ĐỘNG
+//     (computeUniformStock()/computeUniformStockClient(), lib/recordActions.js), không lưu bảng tồn
+//     kho riêng. Công thức này đọc duy nhất `uniformPeriods[].allocations[].status === 'CONFIRMED'`
+//     (không quan tâm approvalStatus của period, không quan tâm period được tạo bằng cơ chế nào).
+//   - 2 nguồn tạo CONFIRMED allocations: (1) tab "Kỳ Cấp Phát" cũ — ĐÃ GỠ HẲN khỏi code (12/2026, theo
+//     yêu cầu người dùng), (2) quy trình "Đăng Ký & Phân Bổ" mới (lib/uniformCentralRegistration.js,
+//     xem test-uniform-registration-flow.js/test-uniform-central-registration-core.js cho đúng luồng
+//     UI thật). File này KHÔNG còn dựng allocations qua UI tạo kỳ nữa — seed THẲNG 1 period đã
+//     CONFIRMED sẵn (đúng hình dạng mà quy trình (2) tạo ra), để tập trung test đúng phần "Kho" dùng
+//     chung, không phụ thuộc/trùng lặp với luồng tạo period của test khác.
+//   - Kho: xem-only cho người không có uniformManage/uniformStoreManage (vẫn vào được module để tự
+//     xem/xác nhận "Đồng Phục Của Tôi", chỉ không thấy phần quản trị).
 //
 // Chạy: node server/tests/test-uniform.js
 const path = require('path');
@@ -22,22 +28,32 @@ const PORT = 8981;
 const STORES = ['Siêu Thị Hội An', 'Siêu Thị Đà Nẵng'];
 
 const HC = { username: 'hc1', name: 'Nguyễn Văn Hành Chính', dept: 'Hành Chính', perms: { uniformManage: true }, active: true };
-// APPROVER (Phase 2) — quyền uniformApprove TÁCH RIÊNG khỏi uniformManage (Hành Chính TẠO kỳ không có
-// nghĩa được TỰ DUYỆT kỳ của chính mình — cùng tinh thần tách vai trò như mọi luồng duyệt khác trong hệ
-// thống), xem canApproveUniform() ở lib/recordActions.js.
-const APPROVER = { username: 'approver1', name: 'Người Duyệt Đồng Phục', dept: 'Hành Chính', perms: { uniformApprove: true }, active: true };
 const GD_HOIAN = { username: 'gd_hoian', name: 'Trần Thị Hội An', dept: 'Siêu Thị Hội An', perms: { uniformStoreManage: true }, active: true };
 const NV_HOIAN = { username: 'nv_hoian', name: 'Lê Văn Nhân Viên', dept: 'Siêu Thị Hội An', perms: {}, active: true };
 const GD_DANANG = { username: 'gd_danang', name: 'Phạm Thị Đà Nẵng', dept: 'Siêu Thị Đà Nẵng', perms: { uniformStoreManage: true }, active: true };
-const EMP_NOPERM = { username: 'emp_noperm', name: 'Người Không Quyền', dept: 'Hành Chính', perms: {}, active: true };
 
 const state = createMockState({
   depts: ['Hành Chính'],
   stores: STORES,
-  users: [HC, APPROVER, GD_HOIAN, NV_HOIAN, GD_DANANG, EMP_NOPERM],
-  // Danh Mục Đồng Phục — mới thêm (xem sanitizeUniformItems() ở lib/createValidation.js): tạo kỳ cấp
-  // phát giờ bắt buộc CHỌN tên+size từ đúng danh mục này, không còn gõ tự do.
-  uniformCatalog: [{ id: 1, name: 'Áo đồng phục nam', sizes: ['S', 'M', 'L', 'XL'] }]
+  users: [HC, GD_HOIAN, NV_HOIAN, GD_DANANG],
+  // Danh Mục Đồng Phục (xem sanitizeUniformItems() ở lib/createValidation.js) — vẫn dùng chung cho cả
+  // "Đăng Ký & Phân Bổ" lẫn Kho, dù tab "Kỳ Cấp Phát" cũ đã gỡ.
+  uniformCatalog: [{ id: 1, name: 'Áo đồng phục nam', sizes: ['S', 'M', 'L', 'XL'] }],
+  // Seed THẲNG 1 "shadow period" đã CONFIRMED sẵn cho Siêu Thị Hội An — đúng hình dạng mà
+  // POST /uniformRegistrations/:id/receive tạo ra thật (source: 'REGISTRATION', approvalStatus luôn
+  // 'APPROVED'), cấp sẵn 20 áo size L (dùng cho các kịch bản cấp phát/báo hỏng/hủy/thu hồi) + 10 áo
+  // size M (dùng riêng cho kịch bản tách Kho Mới/Cũ ở cuối file) — để mọi kịch bản "Kho" bên dưới có
+  // ngay tồn kho ban đầu mà không cần dựng lại UI tạo period (đã có file test riêng cho việc đó).
+  uniformPeriods: [{
+    id: 9001, name: '[Seed test] Đợt hè 2026', source: 'REGISTRATION', approvalStatus: 'APPROVED',
+    allocations: [{
+      id: 90011, dept: 'Siêu Thị Hội An', status: 'CONFIRMED', confirmedByName: GD_HOIAN.name,
+      items: [
+        { name: 'Áo đồng phục nam', size: 'L', qty: 20 },
+        { name: 'Áo đồng phục nam', size: 'M', qty: 10 }
+      ]
+    }]
+  }]
 });
 
 async function loginAs(page, user) {
@@ -51,299 +67,28 @@ async function main() {
   const server = await startStaticServer(PORT);
   const { browser, page } = await launchPage(PORT, state);
   const run = createRunner();
-  // Chụp lại id kỳ "Đợt hè 2026" + id phân bổ Siêu Thị Hội An NGAY lúc tạo (đăng nhập HC, thấy hết) — 1
-  // số kịch bản bên dưới cần gọi confirm-allocation/reject/approve khi ĐANG đăng nhập vai trò KHÔNG đủ
-  // quyền xem kỳ này qua GET /api/data thật (GD Siêu Thị không thấy kỳ PENDING_APPROVAL, người không có
-  // quyền nào không thấy kỳ nào cả — đúng filterUniformPeriodsForUser() thật) — không thể
-  // DB.uniformPeriods.find(...) lại SAU KHI đã đổi vai trò, phải dùng id đã chụp sẵn từ trước.
-  let summerPeriodId, summerAllocHoiAnId, summerAllocDaNangId;
 
   try {
-    // ===== 1) Happy path: Hành Chính tạo kỳ cấp phát cho 2 siêu thị =====
-    await run.run('Hành Chính tạo kỳ cấp phát đồng phục cho nhiều siêu thị (happy path)', async () => {
-      await loginAs(page, HC);
-      const result = await page.evaluate(async () => {
-        switchTab('uniform');
-        setUniformSubTab('PERIODS');
-        document.getElementById('uniformPeriodName').value = 'Đợt hè 2026';
-        document.getElementById('uniformPeriodNote').value = 'Phát đồng phục hè';
-        addUniformAllocationBlock();
-        updateUniformAllocDept(0, 'Siêu Thị Hội An');
-        updateUniformAllocItemField(0, 0, 'name', 'Áo đồng phục nam');
-        updateUniformAllocItemField(0, 0, 'size', 'L');
-        updateUniformAllocItemField(0, 0, 'qty', '20');
-        addUniformAllocationBlock();
-        updateUniformAllocDept(1, 'Siêu Thị Đà Nẵng');
-        updateUniformAllocItemField(1, 0, 'name', 'Áo đồng phục nam');
-        updateUniformAllocItemField(1, 0, 'size', 'L');
-        updateUniformAllocItemField(1, 0, 'qty', '15');
-        await submitUniformPeriod();
-        const p = DB.uniformPeriods.find(x => x.name === 'Đợt hè 2026');
-        return {
-          alerts: window.__alerts,
-          found: !!p,
-          allocCount: p ? p.allocations.length : 0,
-          statuses: p ? p.allocations.map(a => a.status) : [],
-          hoiAnQty: p ? p.allocations.find(a => a.dept === 'Siêu Thị Hội An').items[0].qty : null,
-          periodId: p ? p.id : null,
-          allocHoiAnId: p ? p.allocations.find(a => a.dept === 'Siêu Thị Hội An').id : null,
-          allocDaNangId: p ? p.allocations.find(a => a.dept === 'Siêu Thị Đà Nẵng').id : null
-        };
-      });
-      summerPeriodId = result.periodId;
-      summerAllocHoiAnId = result.allocHoiAnId;
-      summerAllocDaNangId = result.allocDaNangId;
-      assert(result.found, 'Kỳ cấp phát vừa tạo phải xuất hiện trong DB.uniformPeriods');
-      assertEqual(result.allocCount, 2, 'Phải có đúng 2 dòng phân bổ (2 siêu thị)');
-      assert(result.statuses.every(s => s === 'PENDING_CONFIRM'), `Mọi phân bổ mới tạo phải ở trạng thái PENDING_CONFIRM, thực tế: ${result.statuses}`);
-      assertEqual(result.hoiAnQty, 20, 'Số lượng phân bổ cho Hội An phải đúng 20');
-      assertIncludes(result.alerts, 'Đã tạo kỳ cấp phát đồng phục', 'Phải có thông báo tạo kỳ thành công');
-    });
-
-    // ===== 2) Validation: không chọn siêu thị nào để phân bổ =====
-    await run.run('Validation: tạo kỳ cấp phát không có dòng phân bổ nào bị chặn', async () => {
-      const before = await page.evaluate(() => DB.uniformPeriods.length);
-      const result = await page.evaluate(async () => {
-        window.__resetCapture();
-        setUniformSubTab('PERIODS'); // resetUniformPeriodForm() -> uniformAllocBlocks = []
-        document.getElementById('uniformPeriodName').value = 'Kỳ thiếu phân bổ';
-        await submitUniformPeriod();
-        return { alerts: window.__alerts, count: DB.uniformPeriods.length };
-      });
-      assertIncludes(result.alerts, 'Vui lòng thêm ít nhất 1 siêu thị', 'Phải cảnh báo thiếu dòng phân bổ');
-      assertEqual(result.count, before, 'Không được tạo thêm kỳ cấp phát nào khi validation thất bại');
-    });
-
-    // ===== 3) Permission: người không có uniformManage không tạo được kỳ cấp phát (server tự chặn) =====
-    await run.run('Permission: người không có quyền uniformManage bị server chặn khi tạo kỳ cấp phát', async () => {
-      await loginAs(page, EMP_NOPERM);
-      const before = await page.evaluate(() => DB.uniformPeriods.length);
-      const result = await page.evaluate(async () => {
-        window.__resetCapture();
-        switchTab('dashboard'); // emp_noperm không có uniformManage/uniformStoreManage -> không vào được tab uniform, nhưng hàm submit vẫn gọi trực tiếp được để kiểm tra server tự xác minh lại quyền
-        document.getElementById('uniformPeriodName').value = 'Kỳ trái phép';
-        addUniformAllocationBlock();
-        updateUniformAllocDept(0, 'Siêu Thị Hội An');
-        updateUniformAllocItemField(0, 0, 'name', 'Áo test');
-        updateUniformAllocItemField(0, 0, 'qty', '1');
-        await submitUniformPeriod();
-        return { alerts: window.__alerts, count: DB.uniformPeriods.length };
-      });
-      assertIncludes(result.alerts, 'Bạn không có quyền tạo kỳ cấp phát đồng phục', 'Server phải trả lỗi 403 với thông báo đúng');
-      assertEqual(result.count, before, 'Không được tạo kỳ cấp phát khi không có quyền');
-    });
-
-    // ===== 3b) Phase 2: kỳ mới tạo mặc định PENDING_APPROVAL, chặn xác nhận cho tới khi được duyệt =====
-    await run.run('Phase 2: kỳ chưa được duyệt (PENDING_APPROVAL) thì Giám Đốc Siêu Thị chưa xác nhận được', async () => {
-      await loginAs(page, GD_HOIAN);
-      // Sau khi HC tạo kỳ (PENDING_APPROVAL), GD_HOIAN (uniformStoreManage) chưa được view-scope cho
-      // xem các kỳ PENDING_APPROVAL (đúng luật thật) nên không thể tự DB.uniformPeriods.find(...) —
-      // phải dùng ID đã capture lúc còn là HC.
-      const result = await page.evaluate(async ({ periodId, allocId }) => {
-        window.__resetCapture();
-        try {
-          await callRecordAction('uniformPeriods', periodId, 'confirm-allocation', { allocationId: allocId });
-          return { errorMsg: null };
-        } catch (err) {
-          return { errorMsg: err.message };
-        }
-      }, { periodId: summerPeriodId, allocId: summerAllocHoiAnId });
-      assert(summerPeriodId, 'Phải capture được periodId từ bước tạo kỳ trước đó');
-      assertIncludes(result.errorMsg, 'chưa được duyệt', 'Server phải chặn xác nhận khi kỳ chưa được duyệt');
-    });
-
-    // ===== 3c-0) LỖI ĐÃ VÁ (rà soát chuyên sâu 9/2026, phát hiện #1): uniformManage vẫn được GỘP năng
-    // lực uniformApprove (canApproveUniform() vẫn true), nhưng KHÔNG còn tự duyệt được ĐÚNG kỳ do chính
-    // mình tạo nữa — assertNotSelfDecidingUniformPeriod() (lib/recordActions.js) chặn tự tạo+tự duyệt
-    // không ai kiểm soát độc lập =====
-    await run.run('LỖI ĐÃ VÁ: Hành Chính (uniformManage) KHÔNG tự duyệt được kỳ do chính mình tạo', async () => {
-      await loginAs(page, HC);
-      const result = await page.evaluate(async () => {
-        window.__resetCapture();
-        const p = DB.uniformPeriods.find(x => x.name === 'Đợt hè 2026');
-        try {
-          await callRecordAction('uniformPeriods', p.id, 'approve', {});
-          return { errorMsg: null };
-        } catch (err) {
-          return { errorMsg: err.message };
-        }
-      });
-      assertIncludes(result.errorMsg, 'tự duyệt', 'Server phải chặn Hành Chính tự duyệt kỳ do chính mình tạo');
-    });
-
-    // ===== 3c) uniformManage được GỘP năng lực uniformApprove — người KHÁC giữ uniformApprove/
-    // uniformManage duyệt được kỳ do Hành Chính tạo (happy path, quyết định người dùng thực tế: quy
-    // trình tách vai trò ban đầu gây kẹt kỳ khi không ai được cấp riêng uniformApprove sau khi tính năng
-    // ra mắt — xem canApproveUniform() ở lib/recordActions.js) =====
-    await run.run('uniformManage được gộp năng lực uniformApprove — người KHÁC duyệt kỳ do Hành Chính tạo (happy path)', async () => {
-      await loginAs(page, APPROVER);
-      const result = await page.evaluate(async () => {
-        window.__resetCapture();
-        const p = DB.uniformPeriods.find(x => x.name === 'Đợt hè 2026');
-        const r = await callRecordAction('uniformPeriods', p.id, 'approve', {});
-        const idx = DB.uniformPeriods.findIndex(x => x.id === p.id);
-        DB.uniformPeriods[idx] = r.item;
-        return { approvalStatus: r.item.approvalStatus, approvedByName: r.item.approvedByName };
-      });
-      assertEqual(result.approvalStatus, 'APPROVED', 'Kỳ phải chuyển APPROVED sau khi người khác duyệt');
-      assertEqual(result.approvedByName, APPROVER.name, 'Phải ghi nhận đúng người duyệt');
-    });
-
-    // ===== 3c-2) Người hoàn toàn không có quyền (không admin/uniformManage/uniformApprove) vẫn bị chặn =====
-    await run.run('Người không có quyền nào thì không duyệt được kỳ cấp phát', async () => {
-      await loginAs(page, EMP_NOPERM);
-      // EMP_NOPERM không có bất kỳ quyền uniform nào nên view-scope thật sự trả về DB.uniformPeriods
-      // rỗng — phải dùng ID đã capture lúc còn là HC, không thể tự DB.uniformPeriods.find(...).
-      const result = await page.evaluate(async (periodId) => {
-        window.__resetCapture();
-        try {
-          await callRecordAction('uniformPeriods', periodId, 'reject', { reason: 'test' });
-          return { errorMsg: null };
-        } catch (err) {
-          return { errorMsg: err.message };
-        }
-      }, summerPeriodId);
-      assertIncludes(result.errorMsg, 'Bạn không có quyền duyệt', 'Server phải chặn người không có quyền duyệt kỳ cấp phát');
-    });
-
-    // ===== 3c-3) Sửa tên/ghi chú kỳ cấp phát (nút "✏️ Sửa" mới, 10/2026) — chỉ uniformManage/admin, CHỈ
-    // đổi name/note, allocations[] phải giữ nguyên (xem editUniformPeriod() ở lib/recordActions.js) =====
-    await run.run('Hành Chính (uniformManage) sửa được tên/ghi chú kỳ cấp phát, allocations giữ nguyên', async () => {
-      await loginAs(page, HC);
-      const result = await page.evaluate(async (periodId) => {
-        window.__resetCapture();
-        const before = DB.uniformPeriods.find(x => x.id === periodId);
-        const originalName = before.name;
-        const beforeAllocJSON = JSON.stringify(before.allocations);
-        const r = await callRecordAction('uniformPeriods', periodId, 'edit', { name: 'Đợt hè 2026 (đã đổi tên)', note: 'Ghi chú mới' });
-        const idx = DB.uniformPeriods.findIndex(x => x.id === periodId);
-        DB.uniformPeriods[idx] = r.item;
-        const editedName = r.item.name, editedNote = r.item.note;
-        const allocUnchanged = JSON.stringify(r.item.allocations) === beforeAllocJSON;
-        // Trả lại đúng tên cũ ngay sau khi kiểm chứng — các kịch bản PHÍA SAU trong cùng file test này vẫn
-        // tra cứu kỳ này qua .find(x => x.name === 'Đợt hè 2026'), đổi tên vĩnh viễn sẽ làm hỏng dây
-        // chuyền toàn bộ phần còn lại của file (confirm-allocation/cấp phát/kho...).
-        const r2 = await callRecordAction('uniformPeriods', periodId, 'edit', { name: originalName, note: '' });
-        DB.uniformPeriods[idx] = r2.item;
-        return { name: editedName, note: editedNote, allocUnchanged, restoredName: r2.item.name };
-      }, summerPeriodId);
-      assertEqual(result.name, 'Đợt hè 2026 (đã đổi tên)', 'Tên kỳ cấp phát phải được cập nhật');
-      assertEqual(result.note, 'Ghi chú mới', 'Ghi chú phải được cập nhật');
-      assert(result.allocUnchanged, 'allocations[] không được thay đổi khi sửa tên/ghi chú');
-      assertEqual(result.restoredName, 'Đợt hè 2026', 'Tên phải trả lại đúng như cũ để các bước sau vẫn tra cứu được');
-    });
-
-    await run.run('Người không có quyền quản lý đồng phục thì không sửa được kỳ cấp phát', async () => {
-      await loginAs(page, EMP_NOPERM);
-      const result = await page.evaluate(async (periodId) => {
-        window.__resetCapture();
-        try {
-          await callRecordAction('uniformPeriods', periodId, 'edit', { name: 'Tên bị đổi trái phép' });
-          return { errorMsg: null };
-        } catch (err) {
-          return { errorMsg: err.message };
-        }
-      }, summerPeriodId);
-      assertIncludes(result.errorMsg, 'Bạn không có quyền sửa', 'Server phải chặn người không có quyền sửa kỳ cấp phát');
-    });
-
-    // ===== 3d) Phase 2: người có uniformApprove RIÊNG (không kèm uniformManage) vẫn duyệt được kỳ —
-    // tạo thêm 1 kỳ mới (kỳ "Đợt hè 2026" ở trên đã bị HC duyệt hết ở bước 3c) =====
-    await run.run('Chuẩn bị: Hành Chính tạo thêm 1 kỳ cấp phát nữa cho kịch bản APPROVER riêng', async () => {
-      await loginAs(page, HC);
-      const result = await page.evaluate(async () => {
-        window.__resetCapture();
-        setUniformSubTab('PERIODS');
-        document.getElementById('uniformPeriodName').value = 'Đợt hè Đà Nẵng';
-        addUniformAllocationBlock();
-        updateUniformAllocDept(0, 'Siêu Thị Đà Nẵng');
-        updateUniformAllocItemField(0, 0, 'name', 'Áo đồng phục nam');
-        updateUniformAllocItemField(0, 0, 'size', 'L');
-        updateUniformAllocItemField(0, 0, 'qty', '10');
-        await submitUniformPeriod();
-        const p = DB.uniformPeriods.find(x => x.name === 'Đợt hè Đà Nẵng');
-        return { found: !!p };
-      });
-      assert(result.found, 'Kỳ "Đợt hè Đà Nẵng" phải được tạo thành công');
-    });
-
-    await run.run('Phase 2: uniformApprove duyệt kỳ cấp phát (happy path)', async () => {
-      await loginAs(page, APPROVER);
-      const result = await page.evaluate(async () => {
-        window.__resetCapture();
-        const p = DB.uniformPeriods.find(x => x.name === 'Đợt hè Đà Nẵng');
-        const r = await callRecordAction('uniformPeriods', p.id, 'approve', {});
-        const idx = DB.uniformPeriods.findIndex(x => x.id === p.id);
-        DB.uniformPeriods[idx] = r.item;
-        return { approvalStatus: r.item.approvalStatus, approvedByName: r.item.approvedByName };
-      });
-      assertEqual(result.approvalStatus, 'APPROVED', 'Kỳ phải chuyển APPROVED sau khi duyệt');
-      assertEqual(result.approvedByName, APPROVER.name, 'Phải ghi nhận đúng người duyệt');
-    });
-
-    // ===== 3e) Phase 2: duyệt lại 1 kỳ đã duyệt bị chặn (409, không phải luồng nhiều bước) =====
-    await run.run('Phase 2: duyệt lại kỳ đã APPROVED bị chặn', async () => {
-      const result = await page.evaluate(async () => {
-        window.__resetCapture();
-        const p = DB.uniformPeriods.find(x => x.name === 'Đợt hè 2026');
-        try {
-          await callRecordAction('uniformPeriods', p.id, 'approve', {});
-          return { errorMsg: null };
-        } catch (err) {
-          return { errorMsg: err.message };
-        }
-      });
-      assertIncludes(result.errorMsg, 'đã được xử lý duyệt', 'Không được duyệt lại 1 kỳ đã xử lý xong');
-    });
-
-    // ===== 4) Giám Đốc Siêu Thị Hội An xác nhận đã nhận phân bổ của mình =====
-    await run.run('Giám Đốc Siêu Thị xác nhận nhận đồng phục (confirm-allocation) — happy path', async () => {
-      await loginAs(page, GD_HOIAN);
-      const result = await page.evaluate(async () => {
-        switchTab('uniform');
-        setUniformSubTab('STORE');
-        const p = DB.uniformPeriods.find(x => x.name === 'Đợt hè 2026');
-        const alloc = p.allocations.find(a => a.dept === 'Siêu Thị Hội An');
-        confirmUniformAllocationAction(p.id, alloc.id);
-        await window.__confirmPending();
-        const updated = DB.uniformPeriods.find(x => x.id === p.id).allocations.find(a => a.dept === 'Siêu Thị Hội An');
-        return { status: updated.status, confirmedByName: updated.confirmedByName, alerts: window.__alerts };
-      });
-      assertEqual(result.status, 'CONFIRMED', 'Trạng thái phân bổ Hội An phải chuyển thành CONFIRMED');
-      assertEqual(result.confirmedByName, GD_HOIAN.name, 'Phải ghi nhận đúng người xác nhận');
-    });
-
-    // ===== 5) Nhân viên (không có uniformStoreManage) không xác nhận được phân bổ =====
-    await run.run('Permission: nhân viên không có uniformStoreManage bị chặn khi xác nhận phân bổ', async () => {
+    // ===== 1) Kho: nhân viên KHÔNG có quyền quản lý VẪN vào được module Đồng Phục (12/2026, theo yêu
+    // cầu người dùng "cho vào cái tab xác nhận/thu hồi ở trong phần đồng phục luôn của nhân viên cho
+    // dễ") — canAccessUniformModule() (public/js/core.js) KHÔNG còn đòi 1 trong 4 quyền
+    // uniformManage/uniformStoreManage/uniformApprove/uniformRegister nữa, chỉ còn gác theo đúng
+    // checkbox Mục 0 "Đồng Phục" (hasModuleAccess, mặc định true) — để họ tự xem/tự xác nhận "👤 Đồng
+    // Phục Của Tôi" mà không cần nhờ Giám Đốc Siêu Thị xác nhận hộ. uniformPeriods vẫn lọc rỗng [] cho
+    // người không có quyền quản lý, KHÔNG có khoảng hở quyền thao tác nào mới, chỉ riêng CỔNG VÀO
+    // module được nới.
+    await run.run('Kho: nhân viên KHÔNG có quyền quản lý vẫn vào được module (để tự xem "Của Tôi"), nhưng uniformPeriods vẫn lọc rỗng', async () => {
       await loginAs(page, NV_HOIAN);
-      // NV_HOIAN không có uniformStoreManage nên view-scope thật sự trả về DB.uniformPeriods rỗng —
-      // phải dùng id đã capture lúc còn là HC, không thể tự DB.uniformPeriods.find(...).
-      const result = await page.evaluate(async ({ periodId, allocId }) => {
-        switchTab('uniform');
-        confirmUniformAllocationAction(periodId, allocId); // vẫn đang PENDING_CONFIRM
-        await window.__confirmPending();
-        return { alerts: window.__alerts };
-      }, { periodId: summerPeriodId, allocId: summerAllocDaNangId });
-      assertIncludes(result.alerts, 'Bạn không có quyền xác nhận nhận đồng phục', 'Server phải chặn người không có quyền uniformStoreManage');
-    });
-
-    // ===== 6) Giám Đốc Siêu Thị Đà Nẵng xác nhận phần của mình (chuẩn bị tồn kho cho các bước sau) =====
-    await run.run('Giám Đốc Siêu Thị Đà Nẵng xác nhận phân bổ của siêu thị mình', async () => {
-      await loginAs(page, GD_DANANG);
-      const result = await page.evaluate(async () => {
-        switchTab('uniform');
-        setUniformSubTab('STORE');
-        const p = DB.uniformPeriods.find(x => x.name === 'Đợt hè 2026');
-        const alloc = p.allocations.find(a => a.dept === 'Siêu Thị Đà Nẵng');
-        confirmUniformAllocationAction(p.id, alloc.id);
-        await window.__confirmPending();
-        const updated = DB.uniformPeriods.find(x => x.id === p.id).allocations.find(a => a.dept === 'Siêu Thị Đà Nẵng');
-        return { status: updated.status };
+      const result = await page.evaluate(() => {
+        const canAccess = canAccessUniformModule(currentUser);
+        const periodCount = DB.uniformPeriods.length;
+        return { canAccess, periodCount };
       });
-      assertEqual(result.status, 'CONFIRMED', 'Trạng thái phân bổ Đà Nẵng phải chuyển thành CONFIRMED');
+      assert(result.canAccess, 'canAccessUniformModule() phải CHO VÀO mọi nhân viên (chỉ gác theo moduleAccess, không còn đòi quyền quản trị nào)');
+      assertEqual(result.periodCount, 0, 'GET /api/data thật vẫn phải lọc sạch uniformPeriods cho người không có quyền quản lý');
     });
 
-    // ===== 7) Giám Đốc Siêu Thị Hội An cấp đồng phục cho nhân viên (happy path, trừ tồn kho) =====
+    // ===== 2) Giám Đốc Siêu Thị cấp đồng phục cho nhân viên (happy path, trừ tồn kho) =====
     await run.run('Giám Đốc Siêu Thị cấp đồng phục cho nhân viên — trừ đúng vào Kho tính động', async () => {
       await loginAs(page, GD_HOIAN);
       const result = await page.evaluate(async () => {
@@ -370,7 +115,7 @@ async function main() {
       assertEqual(result.stockLeft, 15, 'Tồn kho còn lại phải là 20 - 5 = 15');
     });
 
-    // ===== 8) Cấp vượt quá tồn kho phải bị chặn =====
+    // ===== 3) Cấp vượt quá tồn kho phải bị chặn =====
     await run.run('Cấp đồng phục vượt quá tồn kho hiện có bị chặn (409)', async () => {
       const result = await page.evaluate(async () => {
         window.__resetCapture();
@@ -389,32 +134,10 @@ async function main() {
       assertEqual(result.issuanceCount, 1, 'Không được tạo thêm phiếu cấp phát nào khi vượt tồn kho');
     });
 
-    // ===== 9) Kho: nhân viên KHÔNG có quyền quản lý VẪN vào được module Đồng Phục (12/2026, theo yêu
-    // cầu người dùng "cho vào cái tab xác nhận/thu hồi ở trong phần đồng phục luôn của nhân viên cho
-    // dễ") — canAccessUniformModule() (public/js/core.js) KHÔNG còn đòi 1 trong 4 quyền
-    // uniformManage/uniformStoreManage/uniformApprove/uniformRegister nữa, chỉ còn gác theo đúng
-    // checkbox Mục 0 "Đồng Phục" (hasModuleAccess, mặc định true) — để họ tự xem/tự xác nhận "👤 Đồng
-    // Phục Của Tôi" (xem renderUniformMineTab()/module-dongphuc.js) mà không cần nhờ Giám Đốc Siêu Thị
-    // xác nhận hộ. 4 subtab quản trị (PERIODS/STORE/REGISTRATION) VẪN gác đúng 4 quyền này như cũ —
-    // uniformPeriods vẫn lọc rỗng [] cho người không có quyền quản lý, KHÔNG có khoảng hở quyền thao tác
-    // nào mới, chỉ riêng CỔNG VÀO module được nới.
-    await run.run('Kho: nhân viên KHÔNG có quyền quản lý vẫn vào được module (để tự xem "Của Tôi"), nhưng uniformPeriods vẫn lọc rỗng', async () => {
-      await loginAs(page, NV_HOIAN);
-      const result = await page.evaluate(() => {
-        const canAccess = canAccessUniformModule(currentUser);
-        const periodCount = DB.uniformPeriods.length;
-        return { canAccess, periodCount };
-      });
-      assert(result.canAccess, 'canAccessUniformModule() phải CHO VÀO mọi nhân viên (chỉ gác theo moduleAccess, không còn đòi quyền uniformManage/uniformStoreManage/uniformApprove/uniformRegister)');
-      assertEqual(result.periodCount, 0, 'GET /api/data thật vẫn phải lọc sạch uniformPeriods cho người không có quyền quản lý -> không mở thêm quyền THAO TÁC/XEM nào ngoài phạm vi dự kiến');
-    });
-
-    // ===== 10) Báo Hỏng từ kho (happy path) — allocated=20, issued=5, stock=15 trước khi báo hỏng =====
+    // ===== 4) Báo Hỏng từ kho (happy path) — allocated=20, issued=5, stock=15 trước khi báo hỏng =====
     await run.run('Giám Đốc Siêu Thị báo Hỏng từ kho — trừ đúng vào tồn, không đụng issued', async () => {
-      await loginAs(page, GD_HOIAN);
       const result = await page.evaluate(async () => {
-        switchTab('uniform');
-        setUniformSubTab('STORE');
+        window.__resetCapture();
         document.getElementById('uniformAdjStockItemSize').value = 'Áo đồng phục nam|||L';
         document.getElementById('uniformAdjStockQty').value = '2';
         document.querySelector('input[name="uniformAdjStockOutcome"][value="HONG"]').checked = true;
@@ -431,7 +154,7 @@ async function main() {
       assertEqual(result.stockLeft, 13, 'Tồn kho phải giảm còn 20 - 5 - 2 = 13');
     });
 
-    // ===== 11) Báo Hủy từ kho (happy path) =====
+    // ===== 5) Báo Hủy từ kho (happy path) =====
     await run.run('Giám Đốc Siêu Thị báo Hủy không sử dụng từ kho — trừ đúng vào tồn', async () => {
       const result = await page.evaluate(async () => {
         window.__resetCapture();
@@ -449,7 +172,7 @@ async function main() {
       assertEqual(result.stockLeft, 12, 'Tồn kho phải giảm còn 13 - 1 = 12');
     });
 
-    // ===== 12) Validation: thiếu lý do bị server chặn (mandatory) =====
+    // ===== 6) Validation: thiếu lý do bị server chặn (mandatory) =====
     await run.run('Validation: báo Hỏng/Hủy thiếu lý do bị server chặn', async () => {
       const before = await page.evaluate(() => DB.uniformStockAdjustments.length);
       const result = await page.evaluate(async () => {
@@ -466,7 +189,7 @@ async function main() {
       assertEqual(after, before, 'Không được tạo bản ghi nào khi thiếu lý do');
     });
 
-    // ===== 13) Validation: báo Hỏng vượt quá tồn kho hiện có bị chặn =====
+    // ===== 7) Validation: báo Hỏng vượt quá tồn kho hiện có bị chặn =====
     await run.run('Validation: báo Hỏng vượt quá tồn kho hiện có bị chặn (409)', async () => {
       const result = await page.evaluate(async () => {
         window.__resetCapture();
@@ -480,7 +203,7 @@ async function main() {
       assertIncludes(result.alerts, 'Không đủ tồn kho', 'Phải báo lỗi không đủ tồn kho khi báo hỏng vượt quá số hiện có');
     });
 
-    // ===== 14) Thu hồi từ nhân viên, outcome = Về Tồn Kho (happy path) =====
+    // ===== 8) Thu hồi từ nhân viên, outcome = Về Tồn Kho (happy path) =====
     await run.run('Thu hồi từ nhân viên — outcome Về Tồn Kho — cộng lại vào tồn, giữ nguyên issued', async () => {
       const result = await page.evaluate(async () => {
         window.__resetCapture();
@@ -504,7 +227,7 @@ async function main() {
       assertEqual(result.stockLeft, 14, 'Tồn kho phải tăng lại: 12 - (5-2) - 2(hỏng) - 1(hủy) = 14');
     });
 
-    // ===== 15) Thu hồi từ nhân viên, outcome = Hỏng — KHÔNG cộng lại vào tồn =====
+    // ===== 9) Thu hồi từ nhân viên, outcome = Hỏng — KHÔNG cộng lại vào tồn =====
     await run.run('Thu hồi từ nhân viên — outcome Hỏng — không cộng lại vào tồn, cộng vào Hỏng', async () => {
       const result = await page.evaluate(async () => {
         window.__resetCapture();
@@ -527,7 +250,7 @@ async function main() {
       assertEqual(result.stockLeft, 14, 'Tồn kho GIỮ NGUYÊN 14 vì hàng thu hồi hỏng không quay lại tồn: 20-(5-3)-3-1=14');
     });
 
-    // ===== 16) Validation: thu hồi vượt quá số nhân viên đang giữ bị chặn =====
+    // ===== 10) Validation: thu hồi vượt quá số nhân viên đang giữ bị chặn =====
     await run.run('Validation: thu hồi vượt quá số nhân viên đang giữ bị chặn (409)', async () => {
       const result = await page.evaluate(async () => {
         window.__resetCapture();
@@ -545,7 +268,7 @@ async function main() {
       assertIncludes(result.alerts, 'chỉ đang giữ', 'Phải báo lỗi nhân viên chỉ đang giữ số lượng ít hơn yêu cầu thu hồi');
     });
 
-    // ===== 17) Cross-store: không thu hồi được của nhân viên siêu thị khác =====
+    // ===== 11) Cross-store: không thu hồi được của nhân viên siêu thị khác =====
     await run.run('Permission: không thu hồi được của nhân viên thuộc siêu thị khác', async () => {
       const result = await page.evaluate(async () => {
         window.__resetCapture();
@@ -559,7 +282,7 @@ async function main() {
       assertIncludes(result.errorMsg, 'Chỉ thu hồi được của nhân viên thuộc siêu thị của bạn', 'Server phải chặn thu hồi của nhân viên khác siêu thị');
     });
 
-    // ===== 18) Permission: nhân viên thường không có uniformStoreManage bị chặn =====
+    // ===== 12) Permission: nhân viên thường không có uniformStoreManage bị chặn =====
     await run.run('Permission: nhân viên không có uniformStoreManage bị chặn khi báo Hỏng/Hủy/Thu hồi', async () => {
       await loginAs(page, NV_HOIAN);
       const result = await page.evaluate(async () => {
@@ -573,7 +296,7 @@ async function main() {
       assertIncludes(result.errorMsg, 'Bạn không có quyền thao tác này', 'Server phải chặn người không có quyền uniformStoreManage');
     });
 
-    // ===== 19) Permission: Hành Chính (chỉ uniformManage, KHÔNG uniformStoreManage) cũng bị chặn =====
+    // ===== 13) Permission: Hành Chính (chỉ uniformManage, KHÔNG uniformStoreManage) cũng bị chặn =====
     await run.run('Permission: Hành Chính (chỉ uniformManage) không tự ý báo Hỏng/Hủy/Thu hồi kho siêu thị được', async () => {
       await loginAs(page, HC);
       const result = await page.evaluate(async () => {
@@ -587,11 +310,7 @@ async function main() {
       assertIncludes(result.errorMsg, 'Bạn không có quyền thao tác này', 'Chỉ Giám Đốc Siêu Thị (uniformStoreManage) mới thao tác được, kể cả Hành Chính (uniformManage) cũng không được');
     });
 
-    // ===== 20) Kho: Giám Đốc Siêu Thị thấy đúng số Hỏng/Hủy/Tồn cuối cùng sau toàn bộ thao tác — đổi
-    // người xem từ NV_HOIAN (không quyền) sang GD_HOIAN vì module Đồng Phục KHÔNG có tầng "view-only"
-    // cho nhân viên thường (xem chú thích ở kịch bản mục 9 ngay trên) — NV_HOIAN không có cách nào tính
-    // được số này trong hệ thống thật, giữ đúng ý kiểm tra "số cộng dồn cuối cùng đúng" bằng người THẬT
-    // có quyền xem (GD_HOIAN, uniformStoreManage, đúng siêu thị) thay vì đổi hẳn ý nghĩa bài test. =====
+    // ===== 14) Kho: Giám Đốc Siêu Thị thấy đúng số Hỏng/Hủy/Tồn cuối cùng sau toàn bộ thao tác =====
     await run.run('Kho: Giám Đốc Siêu Thị thấy đúng số Hỏng/Hủy/Tồn sau toàn bộ thao tác', async () => {
       await loginAs(page, GD_HOIAN);
       const result = await page.evaluate(() => {
@@ -607,9 +326,8 @@ async function main() {
       assertEqual(result.stock, 14, 'stock cuối cùng phải đúng 14');
     });
 
-    // ===== 21) Đồng Phục Nhân Viên Đang Giữ — nút Báo Mất trên bảng thao tác nhanh =====
+    // ===== 15) Đồng Phục Nhân Viên Đang Giữ — nút Báo Mất trên bảng thao tác nhanh =====
     await run.run('Đang Giữ: nút Báo Mất trừ đúng vào Mất, không cộng lại tồn kho', async () => {
-      await loginAs(page, GD_HOIAN);
       const result = await page.evaluate(async () => {
         window.__resetCapture();
         renderUniformHoldingsTable();
@@ -627,90 +345,16 @@ async function main() {
       assertEqual(result.mat, 1, 'Mất phải đúng 1');
       assertEqual(result.recalled, 4, 'recalled phải cộng dồn thêm 1 (thao tác Mất cũng tính là thu hồi khỏi nhân viên): 3 + 1 = 4');
       // Món đã Mất KHÔNG quay lại tồn khả dụng — nhưng cũng không bị trừ THÊM lần nữa: nó đã bị loại khỏi
-      // tồn kho ngay từ lúc issued (giống hệt cách outcome Hỏng ở kịch bản #15 cũng giữ nguyên tồn kho).
+      // tồn kho ngay từ lúc issued (giống hệt cách outcome Hỏng ở kịch bản #9 cũng giữ nguyên tồn kho).
       assertEqual(result.stockLeft, 14, 'Tồn kho GIỮ NGUYÊN 14 — món đã Mất đã bị loại khỏi tồn từ lúc cấp phát, không trừ thêm lần nữa');
     });
 
-    // ===== 22) Validation: mặt hàng KHÔNG có trong Danh Mục Đồng Phục bị chặn khi tạo kỳ cấp phát =====
-    await run.run('Validation: mặt hàng ngoài Danh Mục Đồng Phục bị chặn khi tạo kỳ cấp phát', async () => {
-      await loginAs(page, HC);
-      const result = await page.evaluate(async () => {
-        window.__resetCapture();
-        try {
-          await callCreateAction('uniformPeriods', {
-            name: 'Kỳ mặt hàng lạ',
-            allocations: [{ dept: 'Siêu Thị Hội An', items: [{ name: 'Mũ bảo hiểm', size: '', qty: 5 }] }]
-          });
-          return { errorMsg: null };
-        } catch (err) {
-          return { errorMsg: err.message };
-        }
-      });
-      assertIncludes(result.errorMsg, 'không có trong Danh Mục Đồng Phục', 'Server phải chặn mặt hàng không có trong danh mục');
-    });
-
-    // ===== 23) Validation: size không thuộc mặt hàng đã chọn bị chặn khi tạo kỳ cấp phát =====
-    await run.run('Validation: size không thuộc mặt hàng đã chọn bị chặn khi tạo kỳ cấp phát', async () => {
-      const result = await page.evaluate(async () => {
-        window.__resetCapture();
-        try {
-          await callCreateAction('uniformPeriods', {
-            name: 'Kỳ size sai',
-            allocations: [{ dept: 'Siêu Thị Hội An', items: [{ name: 'Áo đồng phục nam', size: 'XXXL', qty: 5 }] }]
-          });
-          return { errorMsg: null };
-        } catch (err) {
-          return { errorMsg: err.message };
-        }
-      });
-      assertIncludes(result.errorMsg, 'không hợp lệ cho', 'Server phải chặn size không thuộc mặt hàng đã chọn');
-    });
-
-    // ===== 24) Tách Kho Mới/Cũ: HC tạo, APPROVER duyệt (uniformManage/uniformApprove gộp năng lực
-    // nhưng KHÔNG tự duyệt được kỳ do chính mình tạo — LỖI ĐÃ VÁ, xem kịch bản 3c-0 ở trên), GD Hội An
-    // xác nhận, cấp phát, thu hồi TỐT rồi cấp tiếp — kiểm tra newStock/usedStock đúng chính sách ưu
-    // tiên xài "đã sử dụng" trước (computeUniformStockBreakdownClient(), xem lib/recordActions.js
-    // computeUniformStockBreakdown()) =====
-    await run.run('Chuẩn bị: HC tạo kỳ riêng cho kịch bản tách kho Mới/Cũ', async () => {
-      await loginAs(page, HC);
-      const result = await page.evaluate(async () => {
-        window.__resetCapture();
-        setUniformSubTab('PERIODS');
-        document.getElementById('uniformPeriodName').value = 'Kỳ Test Mới Cũ';
-        addUniformAllocationBlock();
-        updateUniformAllocDept(0, 'Siêu Thị Hội An');
-        updateUniformAllocItemField(0, 0, 'name', 'Áo đồng phục nam');
-        updateUniformAllocItemField(0, 0, 'size', 'M');
-        updateUniformAllocItemField(0, 0, 'qty', '10');
-        await submitUniformPeriod();
-        const p = DB.uniformPeriods.find(x => x.name === 'Kỳ Test Mới Cũ');
-        return { found: !!p };
-      });
-      assert(result.found, 'Kỳ "Kỳ Test Mới Cũ" phải được tạo thành công');
-    });
-
-    await run.run('Chuẩn bị: APPROVER duyệt kỳ riêng cho kịch bản tách kho Mới/Cũ (khác người tạo)', async () => {
-      await loginAs(page, APPROVER);
-      const result = await page.evaluate(async () => {
-        window.__resetCapture();
-        const p = DB.uniformPeriods.find(x => x.name === 'Kỳ Test Mới Cũ');
-        const r = await callRecordAction('uniformPeriods', p.id, 'approve', {});
-        const idx = DB.uniformPeriods.findIndex(x => x.id === p.id);
-        DB.uniformPeriods[idx] = r.item;
-        return { approvalStatus: r.item.approvalStatus };
-      });
-      assertEqual(result.approvalStatus, 'APPROVED', 'APPROVER (khác người tạo) phải duyệt được kỳ mới này');
-    });
-
-    await run.run('Tách Kho Mới/Cũ: sau khi xác nhận, toàn bộ 10 áo phải là "Mới"', async () => {
-      await loginAs(page, GD_HOIAN);
-      const result = await page.evaluate(async () => {
-        switchTab('uniform');
-        setUniformSubTab('STORE');
-        const p = DB.uniformPeriods.find(x => x.name === 'Kỳ Test Mới Cũ');
-        const alloc = p.allocations.find(a => a.dept === 'Siêu Thị Hội An');
-        confirmUniformAllocationAction(p.id, alloc.id);
-        await window.__confirmPending();
+    // ===== 16) Tách Kho Mới/Cũ — kiểm tra newStock/usedStock đúng chính sách ưu tiên xài "đã sử dụng"
+    // trước (computeUniformStockBreakdownClient(), xem computeUniformStockBreakdown() ở
+    // lib/recordActions.js) — dùng riêng pool size M (10 áo, seed sẵn, chưa đụng tới ở các kịch bản
+    // trên) để không lẫn với pool size L đã qua nhiều thao tác =====
+    await run.run('Tách Kho Mới/Cũ: pool mới seed, toàn bộ 10 áo size M phải là "Mới"', async () => {
+      const result = await page.evaluate(() => {
         const breakdown = computeUniformStockBreakdownClient('Siêu Thị Hội An');
         const pool = breakdown.get('Áo đồng phục nam|||M');
         const stock = computeUniformStockClient('Siêu Thị Hội An').get('Áo đồng phục nam|||M');

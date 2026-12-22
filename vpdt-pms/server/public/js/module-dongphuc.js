@@ -1,6 +1,6 @@
 // ==========================================
-// ĐỒNG PHỤC — module con Hành Chính: Hành Chính (uniformManage) tạo "kỳ cấp phát" phân bổ đồng phục
-// xuống từng siêu thị; Giám Đốc Siêu Thị (uniformStoreManage) xác nhận đã nhận rồi cấp cho nhân viên.
+// ĐỒNG PHỤC — module con Hành Chính: siêu thị đăng ký theo kỳ, Hành Chính (uniformManage) đối soát kho
+// trung tâm và cấp phát; Giám Đốc Siêu Thị (uniformStoreManage) xác nhận đã nhận rồi cấp cho nhân viên.
 // "Kho" KHÔNG lưu thành bảng riêng — luôn tính động từ allocations đã CONFIRMED trừ đi uniformIssuances
 // (xem computeUniformStock() ở lib/recordActions.js, hàm computeUniformStockClient() dưới đây là bản
 // mirror phía client để hiển thị tức thời không cần gọi lại server).
@@ -8,11 +8,10 @@
 // null (12/2026, LỖI ĐÃ VÁ do agent review độc lập phát hiện khi thêm 'MINE'): trước đây khởi tạo cứng
 // = 'STOCK' — không phân biệt được "lần đầu mở module, chưa từng chọn tab" với "người dùng VỪA BẤM
 // THẬT vào nút Kho Đồng Phục" (cả 2 đều truyền đúng chuỗi 'STOCK' vào setUniformSubTab()), khiến nhân
-// viên thường (canSeePeriods/canSeeStore/canSeeRegistration đều false nhưng canSeeStock vẫn true) bấm
+// viên thường (canSeeStore/canSeeRegistration đều false nhưng canSeeStock vẫn true) bấm
 // nút "📊 Kho Đồng Phục" ở BẤT KỲ lúc nào cũng bị tự động đẩy ngược về 'MINE' — nút chết. Đổi sang
 // sentinel `null` (= "chưa từng chọn gì") để setUniformSubTab() tự phân biệt đúng 2 trường hợp.
 let activeUniformSubTab = null;
-let uniformAllocBlocks = [];
 let uniformIssueItems = [];
 let uniformStoreEmployeesCache = [];
 
@@ -29,19 +28,16 @@ function canManageUniformStore(user) {
 function canRegisterUniformClient(user) {
   return !!(user?.perms?.admin || user?.perms?.uniformRegister || user?.perms?.uniformStoreManage);
 }
-// uniformApprove (Phase 2) — duyệt/từ chối kỳ cấp phát VÀ điều chuyển kho (DÙNG CHUNG 1 quyền, không
-// tách riêng — xem lib/recordActions.js canApproveUniform()/canApproveUniformTransfer()).
-// uniformManage được GỘP thêm năng lực này (khớp canApproveUniform() server) — người tạo kỳ tự duyệt
-// được kỳ mình tạo, không cần cấp thêm quyền uniformApprove riêng.
+// uniformApprove — duyệt/từ chối điều chuyển kho (xem canApproveUniformTransfer() ở lib/recordActions.js).
+// uniformManage được GỘP thêm năng lực này (khớp canApproveUniform() server).
 function canApproveUniformClient(user) {
   return !!(user?.perms?.admin || user?.perms?.uniformApprove || user?.perms?.uniformManage);
 }
 
-// "Xem Quy Trình" — dùng chung cho cả "Tạo Kỳ Cấp Phát" lẫn "Gửi Yêu Cầu Điều Chuyển" (cùng 1 tập
-// người duyệt, xem canApproveUniformClient() ở trên/canApproveUniform() server) — Đồng Phục KHÔNG có
+// "Xem Quy Trình" của "Gửi Yêu Cầu Điều Chuyển" (tập người duyệt: xem canApproveUniformClient() ở trên/canApproveUniform() server) — Đồng Phục KHÔNG có
 // dept-workflow nhiều bước, chỉ 1 cờ quyền phẳng toàn công ty, dùng openSimpleApproverPreviewModal().
 function previewUniformApprovalWorkflow() {
-  openSimpleApproverPreviewModal('🔍 Người Duyệt Đồng Phục', 'Áp dụng chung toàn công ty (kỳ cấp phát lẫn điều chuyển kho)',
+  openSimpleApproverPreviewModal('🔍 Người Duyệt Đồng Phục', 'Áp dụng chung toàn công ty (điều chuyển kho)',
     getFlatApproverUsernames(['uniformApprove', 'uniformManage']),
     'Chưa có ai được cấp quyền duyệt Đồng Phục — liên hệ Quản trị viên.');
 }
@@ -51,12 +47,12 @@ function setUniformSubTab(subTab) {
   const canHc = canManageUniform(currentUser);
   const canStore = canManageUniformStore(currentUser);
   const canApprove = canApproveUniformClient(currentUser);
-  // Phase 2: uniformApprove (không kèm uniformManage/uniformStoreManage) vẫn cần vào ĐƯỢC tab "Kỳ Cấp
-  // Phát" (duyệt/từ chối kỳ) và "Xác Nhận/Cấp Phát" (duyệt/từ chối điều chuyển kho) — nếu không, người
-  // chỉ giữ quyền duyệt sẽ không bao giờ tới được màn duyệt (2 nút bấm tab này trước đây CHỈ hiện cho
-  // canHc/canStore, xem canAccessUniformModule() đã mở quyền vào MODULE nhưng chưa mở quyền vào TAB).
-  // Mục 0 (10/2026): AND thêm checkbox uniformPeriods/uniformStore/uniformStock/uniformDashboard.
-  const canSeePeriods = (canHc || canApprove) && hasModuleAccess(currentUser, 'uniformPeriods');
+  // Phase 2: uniformApprove (không kèm uniformManage/uniformStoreManage) vẫn cần vào ĐƯỢC tab "Xác
+  // Nhận/Cấp Phát" (duyệt/từ chối điều chuyển kho) — nếu không, người chỉ giữ quyền duyệt sẽ không bao
+  // giờ tới được màn duyệt (nút bấm tab này trước đây CHỈ hiện cho canHc/canStore, xem
+  // canAccessUniformModule() đã mở quyền vào MODULE nhưng chưa mở quyền vào TAB).
+  // Mục 0 (10/2026): AND thêm checkbox uniformStore/uniformStock/uniformDashboard. (Tab "Kỳ Cấp Phát" —
+  // checkbox uniformPeriods — đã GỠ HẲN, 12/2026, theo yêu cầu người dùng xoá hẳn tab đó.)
   const canSeeStore = (canStore || canApprove) && hasModuleAccess(currentUser, 'uniformStore');
   const canSeeStock = hasModuleAccess(currentUser, 'uniformStock');
   const canSeeDashboard = hasModuleAccess(currentUser, 'uniformDashboard');
@@ -69,70 +65,57 @@ function setUniformSubTab(subTab) {
   // vì đây thuần là tự xem/tự xác nhận dữ liệu CỦA CHÍNH MÌNH (renderUniformMineTab() bên dưới tự lọc
   // employeeUsername === currentUser.username, không phụ thuộc gì vào dept/quyền).
   const canSeeMine = true;
-  const uniformTabOrder = [['PERIODS', canSeePeriods], ['STORE', canSeeStore], ['REGISTRATION', canSeeRegistration], ['MINE', canSeeMine], ['STOCK', canSeeStock], ['DASHBOARD', canSeeDashboard]];
+  const uniformTabOrder = [['STORE', canSeeStore], ['REGISTRATION', canSeeRegistration], ['MINE', canSeeMine], ['STOCK', canSeeStock], ['DASHBOARD', canSeeDashboard]];
   // LỖI ĐÃ VÁ (12/2026, agent review độc lập phát hiện ngay trước khi merge): bản vá trước đó dùng
   // `if (subTab === 'STOCK' && ...) subTab = 'MINE'` để xử lý "lần đầu mở module" — NHƯNG nút bấm thật
   // "📊 Kho Đồng Phục" (btnUniformSubStock) cũng gọi `setUniformSubTab('STOCK')` với ĐÚNG CÙNG 1 chuỗi
   // 'STOCK', không có cách nào phân biệt "đây là giá trị mặc định chưa-từng-chọn" với "người dùng VỪA
-  // BẤM THẬT vào tab Kho" — hậu quả: nhân viên thường (canSeePeriods/canSeeStore/canSeeRegistration đều
-  // false, canSeeStock vẫn true) bấm nút "📊 Kho Đồng Phục" ở BẤT KỲ lúc nào cũng bị tự động đẩy ngược về
+  // BẤM THẬT vào tab Kho" — hậu quả: nhân viên thường (canSeeStore/canSeeRegistration đều false, canSeeStock
+  // vẫn true) bấm nút "📊 Kho Đồng Phục" ở BẤT KỲ lúc nào cũng bị tự động đẩy ngược về
   // 'MINE' — thành NÚT CHẾT, không bao giờ mở được dù nút vẫn hiện bình thường. Vá ĐÚNG gốc: tách riêng
   // sentinel "chưa từng chọn" (`activeUniformSubTab` khởi tạo = `null`, không còn là chuỗi 'STOCK' thật)
   // khỏi chuỗi 'STOCK' CỤ THỂ — chỉ áp dụng quy tắc ưu tiên 'MINE' khi subTab đang là `null` (lần đầu),
   // còn hễ subTab đã là 1 chuỗi tên tab THẬT (dù 'STOCK' hay bất kỳ tab nào) thì tôn trọng nguyên văn,
   // không tự ý đổi hướng nữa.
-  if (subTab == null) subTab = (!canSeePeriods && !canSeeStore && !canSeeRegistration) ? 'MINE' : 'STOCK';
+  if (subTab == null) subTab = (!canSeeStore && !canSeeRegistration) ? 'MINE' : 'STOCK';
   const curUniformTab = uniformTabOrder.find(([k]) => k === subTab);
   if (!curUniformTab || !curUniformTab[1]) {
     // LỖI ĐÃ VÁ (rà soát v24.74→v24.81, 11/2026, mức Cao — cùng lớp "stuck-fallback" đã vá ở
     // setItSupportSubTab() v24.77): trước đây `|| subTab` GIỮ NGUYÊN tab đang xin mở khi KHÔNG còn
-    // sibling nào được phép (cả 4 checkbox uniformPeriods/uniformStore/uniformStock/uniformDashboard đều
-    // bị tắt). Đổi về `null` — 4 nhánh render bên dưới đều so sánh trực tiếp với 1 giá trị cụ thể nên tự
-    // động không khớp `null`, không cần thêm guard riêng.
+    // sibling nào được phép (các checkbox uniformStore/uniformStock/uniformDashboard đều bị tắt). Đổi về
+    // `null` — các nhánh render bên dưới đều so sánh trực tiếp với 1 giá trị cụ thể nên tự động không
+    // khớp `null`, không cần thêm guard riêng.
     const fallback = uniformTabOrder.find(([, ok]) => ok);
     subTab = fallback ? fallback[0] : null;
   }
   activeUniformSubTab = subTab;
 
-  document.getElementById('uniformSubPeriods').classList.toggle('hidden', subTab !== 'PERIODS');
   document.getElementById('uniformSubStore').classList.toggle('hidden', subTab !== 'STORE');
   document.getElementById('uniformSubRegistration').classList.toggle('hidden', subTab !== 'REGISTRATION');
   document.getElementById('uniformSubStock').classList.toggle('hidden', subTab !== 'STOCK');
   document.getElementById('uniformSubDashboard').classList.toggle('hidden', subTab !== 'DASHBOARD');
   document.getElementById('uniformSubMine').classList.toggle('hidden', subTab !== 'MINE');
-  // "Danh Mục Đồng Phục" (12/2026) — DÙNG CHUNG giữa PERIODS và REGISTRATION (xem chú thích đầy đủ ở
-  // uniformCatalogSharedWrap, uniformSection.html) — cùng điều kiện hiện y hệt trước đây (mọi người vào
-  // được tab PERIODS đều thấy khối này, kể cả canApprove-only xem được danh sách dù không có nút sửa).
-  document.getElementById('uniformCatalogSharedWrap').classList.toggle('hidden', subTab !== 'PERIODS' && subTab !== 'REGISTRATION');
+  // "Danh Mục Đồng Phục" (12/2026) — chỉ còn dùng ở REGISTRATION (tab "Kỳ Cấp Phát" cũ đã GỠ, xem chú
+  // thích đầy đủ ở uniformCatalogSharedWrap, uniformSection.html).
+  document.getElementById('uniformCatalogSharedWrap').classList.toggle('hidden', subTab !== 'REGISTRATION');
 
   const activeCls = 'px-3 py-1.5 rounded text-xs font-bold bg-teal-700 text-white';
   const inactiveCls = 'px-3 py-1.5 rounded text-xs font-bold bg-gray-200 text-gray-700';
-  document.getElementById('btnUniformSubPeriods').className = (subTab === 'PERIODS' ? activeCls : inactiveCls) + (canSeePeriods ? '' : ' hidden');
   document.getElementById('btnUniformSubStore').className = (subTab === 'STORE' ? activeCls : inactiveCls) + (canSeeStore ? '' : ' hidden');
   document.getElementById('btnUniformSubRegistration').className = (subTab === 'REGISTRATION' ? activeCls : inactiveCls) + (canSeeRegistration ? '' : ' hidden');
   document.getElementById('btnUniformSubStock').className = (subTab === 'STOCK' ? activeCls : inactiveCls) + (canSeeStock ? '' : ' hidden');
   document.getElementById('btnUniformSubDashboard').className = (subTab === 'DASHBOARD' ? activeCls : inactiveCls) + (canSeeDashboard ? '' : ' hidden');
   document.getElementById('btnUniformSubMine').className = (subTab === 'MINE' ? activeCls : inactiveCls);
 
-  if (subTab === 'PERIODS' || subTab === 'REGISTRATION') {
-    // "Danh Mục Đồng Phục" (12/2026) DÙNG CHUNG — xem chú thích uniformCatalogSharedWrap ở trên.
+  if (subTab === 'REGISTRATION') {
+    // "Danh Mục Đồng Phục" (12/2026) — xem chú thích uniformCatalogSharedWrap ở trên.
     renderUniformCatalogList();
     // Tải Mẫu/Xuất/Nhập Excel Danh Mục Đồng Phục (#objectCatalogExcelTools_uniformCatalog, xem
     // OBJECT_CATALOG_EXCEL_CONFIG.uniformCatalog ở core.js) — ẩn/hiện theo quyền trong renderUniformCatalogList().
     initObjectCatalogExcelToolsAll();
   }
-  if (subTab === 'PERIODS') {
-    resetUniformPeriodForm(); renderUniformPeriodsList();
-    // Form "Tạo Kỳ Cấp Phát" chỉ dành cho uniformManage/admin — approver-only vào tab này CHỈ để
-    // duyệt/từ chối, không tạo kỳ mới được (server cũng chặn nếu cố gọi thẳng API). Thu gọn form (pattern
-    // chuẩn mhVendorFormWrap, 10/2026): quyền canHc giờ gác NÚT "+ Tạo Kỳ Cấp Phát" — khối form chỉ bị
-    // ÉP ẩn lại khi mất quyền (an toàn nếu đang mở dở), KHÔNG tự mở lại mỗi lần render như trước.
-    document.getElementById('btnUniformPeriodNew')?.classList.toggle('hidden', !canHc);
-    if (!canHc) document.getElementById('uniformCreatePeriodBlock')?.classList.add('hidden');
-    renderDynamicInputsForModule('UNIFORM_PERIOD', 'dynamicFieldsContainer_UNIFORM_PERIOD');
-  }
   if (subTab === 'STORE') {
-    renderUniformPendingAllocations(); renderUniformIssueEmployeeOptions(); resetUniformIssueForm(); renderUniformIssuancesStoreFilterOptions(); renderUniformIssuancesTable();
+    renderUniformIssueEmployeeOptions(); resetUniformIssueForm(); renderUniformIssuancesStoreFilterOptions(); renderUniformIssuancesTable();
     renderUniformHoldingsTable(); resetUniformAdjustForms(); renderUniformAdjustmentsTable();
     resetUniformTransferForm(); renderUniformTransferApprovalQueue(); renderUniformTransferCancelQueue(); renderUniformTransferReceiveQueue(); renderUniformTransfersTable();
     renderDynamicInputsForModule('UNIFORM_ISSUE', 'dynamicFieldsContainer_UNIFORM_ISSUE');
@@ -329,7 +312,7 @@ async function saveUniformCatalogItem() {
 async function deleteUniformCatalogItem(id) {
   const item = (DB.uniformCatalog || []).find(c => c.id === id);
   if (!item) return;
-  if (!confirm(`Xóa mặt hàng "${item.name}" khỏi Danh Mục Đồng Phục? Các kỳ cấp phát đã tạo trước đó vẫn giữ nguyên dữ liệu, chỉ không còn chọn được mặt hàng này cho kỳ mới.`)) return;
+  if (!confirm(`Xóa mặt hàng "${item.name}" khỏi Danh Mục Đồng Phục? Các kỳ đăng ký đã tạo trước đó vẫn giữ nguyên dữ liệu, chỉ không còn chọn được mặt hàng này cho kỳ mới.`)) return;
   const prevCatalog = (DB.uniformCatalog || []).map(c => ({ ...c, sizes: [...(c.sizes || [])], codesBySize: { ...(c.codesBySize || {}) } }));
   DB.uniformCatalog = (DB.uniformCatalog || []).filter(c => c.id !== id);
   // LỖI ĐÃ VÁ (rà soát toàn hệ thống 10/2026) — thiếu baseline gây 409 giả.
@@ -337,407 +320,6 @@ async function deleteUniformCatalogItem(id) {
   if (!saved) { DB.uniformCatalog = prevCatalog; renderUniformCatalogList(); return; }
   logSystemAction('UNIFORM', 'DELETE_UNIFORM_CATALOG', `Xóa mặt hàng khỏi Danh Mục Đồng Phục [${item.name}]`, 'SUCCESS', item.name);
   renderUniformCatalogList();
-}
-
-// ============ Kỳ Cấp Phát (Hành Chính — uniformManage) ============
-function resetUniformPeriodForm() {
-  document.getElementById('uniformPeriodName').value = '';
-  document.getElementById('uniformPeriodNote').value = '';
-  uniformAllocBlocks = [];
-  renderUniformAllocationBlocks();
-}
-
-// Thu gọn form "Tạo Kỳ Cấp Phát" (pattern chuẩn mhVendorFormWrap/openMhVendorForm, module-muahang.js).
-// openUniformCreatePeriodForm() CHỦ Ý gọi lại resetUniformPeriodForm() để khối phân bổ theo siêu thị
-// LUÔN sạch mỗi lần mở lại, không giữ dở dang của lần mở trước.
-function openUniformCreatePeriodForm() {
-  resetUniformPeriodForm();
-  document.getElementById('uniformCreatePeriodBlock').classList.remove('hidden');
-}
-function closeUniformCreatePeriodForm() {
-  document.getElementById('uniformCreatePeriodBlock').classList.add('hidden');
-}
-
-function addUniformAllocationBlock() {
-  uniformAllocBlocks.push({ dept: '', items: [{ name: '', size: '', qty: 0 }] });
-  renderUniformAllocationBlocks();
-}
-
-function removeUniformAllocationBlock(idx) {
-  uniformAllocBlocks.splice(idx, 1);
-  renderUniformAllocationBlocks();
-}
-
-function updateUniformAllocDept(idx, value) {
-  if (!uniformAllocBlocks[idx]) return;
-  uniformAllocBlocks[idx].dept = value;
-}
-
-// Ô nhập-tìm-kiếm siêu thị (thay dropdown vì DB.stores có thể rất dài) — chỉ chấp nhận đúng 1 tên siêu
-// thị có thật trong DB.stores (gõ tự do không khớp -> để trống, validation lúc Tạo Kỳ Cấp Phát sẽ bắt).
-function resolveUniformAllocDeptInput(blockIdx, rawValue) {
-  const match = (DB.stores || []).find(s => s === rawValue.trim());
-  updateUniformAllocDept(blockIdx, match || '');
-  renderUniformAllocationBlocks();
-}
-
-function addUniformAllocItemRow(blockIdx) {
-  if (!uniformAllocBlocks[blockIdx]) return;
-  uniformAllocBlocks[blockIdx].items.push({ name: '', size: '', qty: 0 });
-  renderUniformAllocationBlocks();
-}
-
-function removeUniformAllocItemRow(blockIdx, itemIdx) {
-  if (!uniformAllocBlocks[blockIdx]) return;
-  uniformAllocBlocks[blockIdx].items.splice(itemIdx, 1);
-  renderUniformAllocationBlocks();
-}
-
-function updateUniformAllocItemField(blockIdx, itemIdx, field, value) {
-  const item = uniformAllocBlocks[blockIdx]?.items?.[itemIdx];
-  if (!item) return;
-  item[field] = field === 'qty' ? (parseFloat(value) || 0) : value;
-  // Đổi mặt hàng thì size cũ (thuộc mặt hàng khác trong Danh Mục Đồng Phục) không còn hợp lệ nữa — reset
-  // rồi render lại để dropdown Size chỉ hiện đúng size của mặt hàng vừa chọn.
-  if (field === 'name') {
-    item.size = '';
-    renderUniformAllocationBlocks();
-  }
-}
-
-function renderUniformAllocationBlocks() {
-  const wrap = document.getElementById('uniformAllocBlocksWrap');
-  if (!wrap) return;
-  const chosenDepts = uniformAllocBlocks.map(b => b.dept).filter(Boolean);
-  wrap.innerHTML = uniformAllocBlocks.map((block, bIdx) => `
-    <div class="bg-white p-3 rounded border space-y-2">
-      <div class="flex items-center justify-between gap-2">
-        <input value="${escapeHtml(block.dept)}" data-sdd-list="uniformAllocStoreDatalist_${bIdx}" autocomplete="off" data-op-change="resolveUniformAllocDeptInput" data-arg0="${bIdx}" data-arg-value="1" placeholder="Gõ tên siêu thị để tìm..." class="border p-1.5 rounded text-xs bg-white flex-1">
-        <div id="uniformAllocStoreDatalist_${bIdx}" class="hidden sdd-dropdown" data-sdd-dropdown></div>
-        <button type="button" data-op="removeUniformAllocationBlock" data-arg0="${bIdx}" class="text-red-600 hover:text-red-800 text-xs font-bold whitespace-nowrap">✕ Bỏ siêu thị này</button>
-      </div>
-      <table class="w-full text-xs border-collapse">
-        <thead><tr class="bg-gray-100 text-left">
-          <th class="border p-1">Tên Đồng Phục</th>
-          <th class="border p-1 w-24">Size</th>
-          <th class="border p-1 w-24">Số Lượng</th>
-          <th class="border p-1 w-10"></th>
-        </tr></thead>
-        <tbody>
-          ${block.items.map((it, iIdx) => {
-            const catEntry = (DB.uniformCatalog || []).find(c => c.name === it.name);
-            const sizes = catEntry ? (catEntry.sizes || []) : [];
-            return `
-            <tr>
-              <td class="border p-1">
-                <select data-op-change="updateUniformAllocItemField" data-arg0="${bIdx}" data-arg1="${iIdx}" data-arg2="name" data-arg-value="3" class="w-full border-0 p-1 text-xs bg-white">
-                  <option value="">-- Chọn mặt hàng --</option>
-                  ${(DB.uniformCatalog || []).map(c => `<option value="${escapeHtml(c.name)}" ${c.name === it.name ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('')}
-                </select>
-              </td>
-              <td class="border p-1">
-                <select data-op-change="updateUniformAllocItemField" data-arg0="${bIdx}" data-arg1="${iIdx}" data-arg2="size" data-arg-value="3" class="w-full border-0 p-1 text-xs bg-white" ${sizes.length ? '' : 'disabled'}>
-                  <option value="">-- Size --</option>
-                  ${sizes.map(s => `<option value="${escapeHtml(s)}" ${s === it.size ? 'selected' : ''}>${escapeHtml(s)}</option>`).join('')}
-                </select>
-              </td>
-              <td class="border p-1"><input type="number" min="0" value="${it.qty}" data-op-input="updateUniformAllocItemField" data-arg0="${bIdx}" data-arg1="${iIdx}" data-arg2="qty" data-arg-value="3" class="w-full border-0 p-1 text-xs"></td>
-              <td class="border p-1 text-center"><button type="button" data-op="removeUniformAllocItemRow" data-arg0="${bIdx}" data-arg1="${iIdx}" class="text-red-500 hover:text-red-700">✕</button></td>
-            </tr>
-          `; }).join('')}
-        </tbody>
-      </table>
-      <button type="button" data-op="addUniformAllocItemRow" data-arg0="${bIdx}" class="text-teal-700 text-xs font-bold hover:underline">+ Thêm dòng mặt hàng</button>
-    </div>
-  `).join('');
-  uniformAllocBlocks.forEach((block, bIdx) => {
-    sddSetOptions(`uniformAllocStoreDatalist_${bIdx}`, DB.stores.filter(d => d === block.dept || !chosenDepts.includes(d)));
-  });
-}
-
-async function submitUniformPeriod() {
-  const name = document.getElementById('uniformPeriodName').value.trim();
-  if (!name) return alert('Vui lòng nhập tên kỳ cấp phát!');
-  if (!uniformAllocBlocks.length) return alert('Vui lòng thêm ít nhất 1 siêu thị để phân bổ!');
-
-  const allocations = [];
-  for (const block of uniformAllocBlocks) {
-    if (!block.dept) return alert('Vui lòng chọn siêu thị cho tất cả các dòng phân bổ đã thêm!');
-    const items = block.items.filter(it => (it.name || '').trim() && it.qty > 0);
-    if (!items.length) return alert(`Vui lòng nhập ít nhất 1 mặt hàng hợp lệ (có tên + số lượng > 0) cho siêu thị "${block.dept}"!`);
-    allocations.push({ dept: block.dept, items });
-  }
-  const depts = allocations.map(a => a.dept);
-  if (new Set(depts).size !== depts.length) return alert('Mỗi siêu thị chỉ được xuất hiện 1 lần trong 1 kỳ cấp phát!');
-
-  let customData;
-  try {
-    customData = await collectDynamicFieldsData('UNIFORM_PERIOD');
-  } catch (err) {
-    return alert(`⛔ ${err.message}`);
-  }
-  const payload = {
-    name,
-    note: document.getElementById('uniformPeriodNote').value.trim(),
-    allocations,
-    createdAt: new Date().toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }),
-    customData
-  };
-
-  let newPeriod;
-  try {
-    const result = await callCreateAction('uniformPeriods', payload);
-    newPeriod = result.item;
-  } catch (err) {
-    return alert(`⛔ ${err.message}`);
-  }
-
-  DB.uniformPeriods.unshift(newPeriod);
-  logSystemAction('UNIFORM', 'CREATE_UNIFORM_PERIOD', `Tạo kỳ cấp phát đồng phục [${newPeriod.name}]`, 'SUCCESS', newPeriod.name);
-  // Email "Cần phê duyệt" (đợt rà soát chuyên sâu lần 2 trước go-live, mức Trung Bình — trước đây CHƯA
-  // có email nào cho sự kiện này) — kỳ cấp phát LUÔN tạo ra ở approvalStatus PENDING_APPROVAL (xem
-  // extraValidate() uniformPeriods, lib/createValidation.js), gửi đúng những người có uniformApprove/
-  // uniformManage (canApproveUniformClient() — quyền phẳng toàn công ty, không theo phòng ban/siêu thị).
-  const periodApprovers = getFlatApproverUsernames(['uniformApprove', 'uniformManage']);
-  if (periodApprovers.length) {
-    notifyUsersByEmail('UNIFORM', 'NOTIFY_APPROVAL_NEEDED', newPeriod.name, periodApprovers,
-      `[VPDT] Kỳ cấp phát đồng phục "${newPeriod.name}" cần bạn phê duyệt`,
-      buildApprovalNeededEmailBody({
-        ticketType: 'Đồng Phục - Kỳ Cấp Phát', ticketNumber: newPeriod.name,
-        summary: `Phân bổ cho ${newPeriod.allocations.length} siêu thị`,
-        creatorName: currentUser.name, creatorDept: currentUser.dept, createdAt: newPeriod.createdAt,
-        stepName: 'Duyệt kỳ cấp phát'
-      }));
-  }
-  alert('✅ Đã tạo kỳ cấp phát đồng phục!');
-  resetUniformPeriodForm();
-  closeUniformCreatePeriodForm();
-  renderUniformPeriodsList();
-}
-
-function uniformAllocStatusBadge(status) {
-  if (status === 'CONFIRMED') return `<span class="px-2 py-0.5 bg-green-100 text-green-800 rounded font-bold text-[11px]">✅ Đã xác nhận</span>`;
-  return `<span class="px-2 py-0.5 bg-amber-100 text-amber-800 rounded font-bold text-[11px]">⏳ Chờ xác nhận</span>`;
-}
-
-// Cổng duyệt Ở CẤP KỲ (Phase 2) — mirror uniformAllocStatusBadge() ở trên nhưng cho field approvalStatus
-// của CẢ KỲ (không phải per-allocation). Kỳ tạo trước Phase 2 (approvalStatus rỗng) coi như đã duyệt.
-function uniformPeriodApprovalBadge(period) {
-  const status = period.approvalStatus;
-  if (!status || status === 'APPROVED') return `<span class="px-2 py-0.5 bg-green-100 text-green-800 rounded font-bold text-[11px]">✔️ Đã duyệt</span>`;
-  if (status === 'REJECTED') return `<span class="px-2 py-0.5 bg-red-100 text-red-800 rounded font-bold text-[11px]">⛔ Đã từ chối</span>`;
-  return `<span class="px-2 py-0.5 bg-indigo-100 text-indigo-800 rounded font-bold text-[11px]">⏳ Chờ duyệt</span>`;
-}
-
-function filterUniformPeriodByCard(status) {
-  applyDashboardCardFilter({ filterStatusUniformPeriod: status }, null, renderUniformPeriodsList);
-}
-
-function renderUniformPeriodsList() {
-  const wrap = document.getElementById('uniformPeriodsListWrap');
-  if (!wrap) return;
-  const statusFilter = document.getElementById('filterStatusUniformPeriod')?.value || '';
-  const uniformPeriodDashCards = [
-    { key: '', label: 'Tổng Kỳ Cấp Phát', count: DB.uniformPeriods.length, colorClass: 'border-l-blue-500' },
-    { key: 'PENDING_APPROVAL', label: 'Đang Chờ Duyệt', count: DB.uniformPeriods.filter(p => p.approvalStatus === 'PENDING_APPROVAL').length, colorClass: 'border-l-yellow-500' },
-    { key: 'APPROVED', label: 'Đã Duyệt', count: DB.uniformPeriods.filter(p => !p.approvalStatus || p.approvalStatus === 'APPROVED').length, colorClass: 'border-l-green-500' },
-    { key: 'REJECTED', label: 'Từ Chối', count: DB.uniformPeriods.filter(p => p.approvalStatus === 'REJECTED').length, colorClass: 'border-l-red-500' }
-  ];
-  const dashEl = document.getElementById('uniformPeriodDashboardCards');
-  if (dashEl) dashEl.innerHTML = buildDashboardCardsHTML(uniformPeriodDashCards, statusFilter, 'filterUniformPeriodByCard');
-
-  const filteredPeriods = DB.uniformPeriods.filter(p => !statusFilter || (statusFilter === 'APPROVED' ? (!p.approvalStatus || p.approvalStatus === 'APPROVED') : p.approvalStatus === statusFilter));
-  if (!filteredPeriods.length) {
-    wrap.innerHTML = `<div class="text-center p-6 text-gray-500 italic bg-white rounded border">Chưa có kỳ cấp phát nào.</div>`;
-    return;
-  }
-  const canApprove = canApproveUniformClient(currentUser);
-  wrap.innerHTML = sortByCreatedAtDesc(filteredPeriods).map(p => `
-    <div class="bg-white rounded border overflow-hidden">
-      <div class="flex items-center justify-between gap-2 p-3 bg-gray-50 border-b flex-wrap">
-        <div>
-          <div class="font-bold text-teal-800 text-sm">${escapeHtml(p.name)}</div>
-          <div class="mt-0.5">${uniformPeriodApprovalBadge(p)}</div>
-          <div class="text-[11px] text-gray-500 mt-0.5">Tạo bởi ${escapeHtml(p.creatorName || p.creator || '')} lúc ${escapeHtml(p.createdAt || '')}${p.note ? ` — ${escapeHtml(p.note)}` : ''}</div>
-          ${p.approvalStatus === 'REJECTED' && p.rejectReason ? `<div class="text-[11px] text-red-600 mt-0.5">Lý do từ chối: ${escapeHtml(p.rejectReason)}</div>` : ''}
-          ${p.approvalStatus === 'APPROVED' ? `<div class="text-[11px] text-green-700 mt-0.5">Duyệt bởi ${escapeHtml(p.approvedByName || '')} lúc ${escapeHtml(p.approvedAt || '')}</div>` : ''}
-        </div>
-        <div class="flex items-center gap-2 flex-wrap">
-          ${(canApprove && p.approvalStatus === 'PENDING_APPROVAL') ? `
-            <button type="button" data-op="approveUniformPeriodAction" data-arg0="${p.id}" class="bg-emerald-600 text-white px-3 py-1 rounded text-xs font-bold hover:bg-emerald-700">✔️ Duyệt</button>
-            <button type="button" data-op="rejectUniformPeriodAction" data-arg0="${p.id}" class="bg-red-600 text-white px-3 py-1 rounded text-xs font-bold hover:bg-red-700">✕ Từ Chối</button>
-          ` : ''}
-          ${canManageUniform(currentUser) ? `<button type="button" data-op="openEditUniformPeriod" data-arg0="${p.id}" class="bg-blue-100 hover:bg-blue-200 text-blue-700 px-3 py-1 rounded text-xs font-bold">✏️ Sửa</button>` : ''}
-          ${currentUser.perms?.admin ? `<button type="button" data-op="deleteUniformPeriodAction" data-arg0="${p.id}" class="text-red-600 hover:text-red-800 text-xs font-bold">🗑️ Xóa</button>` : ''}
-        </div>
-      </div>
-      <div class="overflow-x-auto">
-        <table class="w-full text-xs">
-          <thead><tr class="bg-gray-100 text-left">
-            <th class="border p-2">Siêu Thị</th>
-            <th class="border p-2">Mặt Hàng Phân Bổ</th>
-            <th class="border p-2">Trạng Thái</th>
-            <th class="border p-2">Người Xác Nhận</th>
-          </tr></thead>
-          <tbody>
-            ${(p.allocations || []).map(a => `
-              <tr>
-                <td class="border p-2 font-semibold">${escapeHtml(a.dept)}</td>
-                <td class="border p-2">${uniformItemsSummary(a.items)}</td>
-                <td class="border p-2">${uniformAllocStatusBadge(a.status)}</td>
-                <td class="border p-2 text-[11px]">${a.status === 'CONFIRMED' ? `${escapeHtml(a.confirmedByName || '')} — ${escapeHtml(a.confirmedAt || '')}` : '—'}</td>
-              </tr>
-            `).join('')}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  `).join('');
-}
-
-function approveUniformPeriodAction(periodId) {
-  showConfirmModal({
-    title: 'Duyệt Kỳ Cấp Phát',
-    bodyHTML: 'Duyệt kỳ cấp phát này? Sau khi duyệt, Giám Đốc các Siêu Thị liên quan mới bắt đầu xác nhận được phần phân bổ của mình.',
-    confirmLabel: 'Duyệt',
-    onConfirm: async () => {
-      let result;
-      try {
-        result = await callRecordAction('uniformPeriods', periodId, 'approve', {});
-      } catch (err) { return alert(`⛔ ${err.message}`); }
-      const idx = DB.uniformPeriods.findIndex(x => x.id === periodId);
-      if (idx !== -1) DB.uniformPeriods[idx] = result.item;
-      logSystemAction('UNIFORM', 'APPROVE_UNIFORM_PERIOD', `Duyệt kỳ cấp phát đồng phục [${result.item.name}]`, 'SUCCESS', result.item.name);
-      showApprovalToast('✅ Đã duyệt kỳ cấp phát!');
-      renderUniformPeriodsList();
-    }
-  });
-}
-
-function rejectUniformPeriodAction(periodId) {
-  showConfirmModal({
-    title: 'Từ Chối Kỳ Cấp Phát',
-    bodyHTML: `
-      <div class="space-y-2">
-        <div class="text-xs text-gray-600">Từ chối là QUYẾT ĐỊNH CUỐI CÙNG — kỳ này sẽ không bao giờ xác nhận được nữa sau khi từ chối.</div>
-        <div>
-          <label class="block font-semibold text-gray-600 mb-1 text-xs">Lý Do</label>
-          <textarea id="uniformPeriodRejectReason" rows="2" class="w-full border p-1.5 rounded text-xs" placeholder="Không bắt buộc..."></textarea>
-        </div>
-      </div>
-    `,
-    confirmLabel: 'Từ Chối',
-    onConfirm: async () => {
-      const reason = document.getElementById('uniformPeriodRejectReason').value.trim();
-      let result;
-      try {
-        result = await callRecordAction('uniformPeriods', periodId, 'reject', { reason });
-      } catch (err) { return alert(`⛔ ${err.message}`); }
-      const idx = DB.uniformPeriods.findIndex(x => x.id === periodId);
-      if (idx !== -1) DB.uniformPeriods[idx] = result.item;
-      logSystemAction('UNIFORM', 'REJECT_UNIFORM_PERIOD', `Từ chối kỳ cấp phát đồng phục [${result.item.name}]`, 'SUCCESS', result.item.name);
-      alert('✅ Đã từ chối kỳ cấp phát!');
-      renderUniformPeriodsList();
-    }
-  });
-}
-
-// Sửa tên/ghi chú 1 kỳ cấp phát đã tạo — CỐ Ý CHỈ cho sửa 2 field mô tả này qua modal nhỏ dùng
-// showConfirmModal() có sẵn (không dựng lại toàn bộ form phân bổ phức tạp), KHÔNG đụng allocations[]
-// (xem editUniformPeriod() ở lib/recordActions.js — lý do không cho sửa phân bổ sau khi tạo).
-function openEditUniformPeriod(id) {
-  const p = DB.uniformPeriods.find(x => x.id === id);
-  if (!p) return;
-  showConfirmModal({
-    title: 'Sửa Kỳ Cấp Phát',
-    bodyHTML: `
-      <div class="space-y-2">
-        <div>
-          <label class="block font-semibold text-gray-600 mb-1 text-xs">Tên Kỳ Cấp Phát</label>
-          <input id="uniformPeriodEditName" value="${escapeHtml(p.name)}" class="w-full border p-1.5 rounded text-xs">
-        </div>
-        <div>
-          <label class="block font-semibold text-gray-600 mb-1 text-xs">Ghi Chú</label>
-          <input id="uniformPeriodEditNote" value="${escapeHtml(p.note || '')}" class="w-full border p-1.5 rounded text-xs">
-        </div>
-      </div>
-    `,
-    confirmLabel: 'Lưu Thay Đổi',
-    onConfirm: async () => {
-      const name = document.getElementById('uniformPeriodEditName').value.trim();
-      const note = document.getElementById('uniformPeriodEditNote').value.trim();
-      if (!name) return alert('Vui lòng nhập tên kỳ cấp phát!');
-      let result;
-      try {
-        result = await callRecordAction('uniformPeriods', id, 'edit', { name, note });
-      } catch (err) { return alert(`⛔ ${err.message}`); }
-      const idx = DB.uniformPeriods.findIndex(x => x.id === id);
-      if (idx !== -1) DB.uniformPeriods[idx] = result.item;
-      logSystemAction('UNIFORM', 'EDIT_UNIFORM_PERIOD', `Sửa kỳ cấp phát đồng phục [${result.item.name}]`, 'SUCCESS', result.item.name);
-      alert('✅ Đã cập nhật kỳ cấp phát!');
-      renderUniformPeriodsList();
-    }
-  });
-}
-
-function deleteUniformPeriodAction(id) {
-  const p = DB.uniformPeriods.find(x => x.id === id);
-  if (!p) return;
-  deleteRecordAdminOnly('uniformPeriods', id, `kỳ cấp phát đồng phục ${p.name}`, () => {
-    DB.uniformPeriods = DB.uniformPeriods.filter(x => x.id !== id);
-    logSystemAction('UNIFORM', 'DELETE_UNIFORM_PERIOD', `Xóa kỳ cấp phát đồng phục [${p.name}]`, 'SUCCESS', p.name);
-    renderUniformPeriodsList();
-    renderUniformStock();
-  });
-}
-
-// ============ Xác Nhận / Cấp Phát (Giám Đốc Siêu Thị — uniformStoreManage) ============
-function renderUniformPendingAllocations() {
-  const wrap = document.getElementById('uniformPendingAllocList');
-  const noNote = document.getElementById('uniformNoPendingAllocNote');
-  if (!wrap) return;
-  const pending = [];
-  for (const p of DB.uniformPeriods) {
-    // Cổng duyệt Ở CẤP KỲ (Phase 2) — kỳ chưa/không được duyệt thì KHÔNG hiện ra để xác nhận, kể cả
-    // với admin/uniformManage (server đã lọc cho uniformStoreManage thuần, đây là phòng thủ thêm cho
-    // trường hợp 1 tài khoản vừa admin/uniformManage vừa đang đứng vai trò Giám Đốc Siêu Thị của mình).
-    if (p.approvalStatus && p.approvalStatus !== 'APPROVED') continue;
-    for (const a of (p.allocations || [])) {
-      if (a.dept === currentUser.dept && a.status === 'PENDING_CONFIRM') pending.push({ period: p, alloc: a });
-    }
-  }
-  noNote.classList.toggle('hidden', pending.length > 0);
-  wrap.innerHTML = pending.map(({ period, alloc }) => `
-    <div class="bg-white p-3 rounded border flex items-center justify-between gap-2 flex-wrap">
-      <div>
-        <div class="font-bold text-amber-900 text-xs">${escapeHtml(period.name)}</div>
-        <div class="text-[11px] text-gray-600">${uniformItemsSummary(alloc.items)}</div>
-      </div>
-      <button type="button" data-op="confirmUniformAllocationAction" data-arg0="${period.id}" data-arg1="${alloc.id}" class="bg-amber-600 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-amber-700">✅ Xác Nhận Đã Nhận</button>
-    </div>
-  `).join('');
-}
-
-function confirmUniformAllocationAction(periodId, allocationId) {
-  showConfirmModal({
-    title: 'Xác Nhận Nhận Đồng Phục',
-    bodyHTML: 'Bạn xác nhận siêu thị đã nhận đủ số lượng đồng phục này từ Hành Chính? Sau khi xác nhận, số lượng sẽ được tính vào tồn kho để cấp cho nhân viên.',
-    confirmLabel: 'Xác Nhận',
-    onConfirm: async () => {
-      let result;
-      try {
-        result = await callRecordAction('uniformPeriods', periodId, 'confirm-allocation', { allocationId });
-      } catch (err) { return alert(`⛔ ${err.message}`); }
-      const idx = DB.uniformPeriods.findIndex(x => x.id === periodId);
-      if (idx !== -1) DB.uniformPeriods[idx] = result.item;
-      // Phase 2: server có thể trả kèm uniformCatalog đã cập nhật (SKU vừa sinh/tái sử dụng cho phần
-      // vừa xác nhận) — cập nhật ngay để hiện mã mới mà không cần tải lại trang, xem routes/records.js.
-      if (result.uniformCatalog) DB.uniformCatalog = result.uniformCatalog;
-      logSystemAction('UNIFORM', 'CONFIRM_UNIFORM_ALLOC', `Xác nhận nhận đồng phục kỳ [${result.item.name}]`, 'SUCCESS', result.item.name);
-      renderUniformPendingAllocations();
-      renderUniformStock();
-    }
-  });
 }
 
 // Danh sách nhân viên siêu thị mình dùng chung cho 2 ô nhập-tìm-kiếm nhân viên (Cấp Phát + Thu Hồi) —
@@ -1650,10 +1232,10 @@ function renderUniformStock() {
     <tr class="bg-teal-50/40">
       <td class="border p-2" colspan="11">
         <div class="text-[11px] text-gray-700">
-          <div class="font-bold text-teal-800 mb-1">📋 Chi tiết theo kỳ cấp phát (đã xác nhận):</div>
+          <div class="font-bold text-teal-800 mb-1">📋 Chi tiết theo kỳ (đã xác nhận nhận):</div>
           ${periodBreakdown.length ? `
             <table class="w-full border-collapse text-[11px]">
-              <thead><tr class="text-left text-gray-500"><th class="p-1">Kỳ Cấp Phát</th><th class="p-1 text-right">SL</th><th class="p-1">Xác Nhận Bởi</th><th class="p-1">Lúc</th></tr></thead>
+              <thead><tr class="text-left text-gray-500"><th class="p-1">Kỳ</th><th class="p-1 text-right">SL</th><th class="p-1">Xác Nhận Bởi</th><th class="p-1">Lúc</th></tr></thead>
               <tbody>
                 ${periodBreakdown.map(b => `<tr><td class="p-1">${escapeHtml(b.periodName)}</td><td class="p-1 text-right">${b.qty}</td><td class="p-1">${escapeHtml(b.confirmedByName || '')}</td><td class="p-1">${escapeHtml(b.confirmedAt || '')}</td></tr>`).join('')}
               </tbody>
@@ -2804,6 +2386,13 @@ async function confirmUniformReconcileAllocation(periodId) {
 }
 
 // ============ E) Phân Bổ Của Siêu Thị Tôi — Xác Nhận Nhận (uniformStoreManage) ============
+// ALLOCATED, hoặc đã RECEIVED nhưng hàng chưa vào kho (lỗi CSDL giữa chừng) — mirror isReceivedButNotStocked
+// ở routes/records.js.
+function isUniformRegistrationAwaitingStock(r) {
+  return r.status === 'ALLOCATED' || (r.status === 'RECEIVED'
+    && !(DB.uniformPeriods || []).some(p => p.source === 'REGISTRATION' && p.regPeriodId === r.periodId
+      && (p.allocations || []).some(a => a.dept === r.dept)));
+}
 function renderUniformReceiveQueue() {
   const wrap = document.getElementById('uniformReceiveListWrap');
   const noNote = document.getElementById('uniformNoReceivePendingNote');
@@ -2818,7 +2407,7 @@ function renderUniformReceiveQueue() {
         <div class="mt-0.5">${uniformRegStatusBadge(r.status)}</div>
       </div>
       <div class="flex items-center gap-2">
-        ${r.status === 'ALLOCATED' ? `<button type="button" data-op="receiveUniformRegistrationAction" data-arg0="${r.id}" class="bg-amber-600 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-amber-700">✅ Xác Nhận Đã Nhận</button>` : ''}
+        ${isUniformRegistrationAwaitingStock(r) ? `<button type="button" data-op="receiveUniformRegistrationAction" data-arg0="${r.id}" class="bg-amber-600 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-amber-700">✅ Xác Nhận Đã Nhận</button>` : ''}
         <button type="button" data-op="viewUniformRegistrationSlip" data-arg0="${r.id}" class="text-teal-700 hover:underline text-xs font-bold">🖨️ Phiếu</button>
       </div>
     </div>
@@ -2839,6 +2428,9 @@ function receiveUniformRegistrationAction(id) {
         const pIdx = DB.uniformPeriods.findIndex(x => x.id === result.shadowPeriod.id);
         if (pIdx >= 0) DB.uniformPeriods[pIdx] = result.shadowPeriod; else DB.uniformPeriods.push(result.shadowPeriod);
       }
+      // uniformCatalog (12/2026) — server có thể trả kèm catalog đã cập nhật (SKU vừa sinh/tái sử dụng
+      // cho phần vừa xác nhận) — cập nhật ngay để hiện mã mới mà không cần tải lại trang.
+      if (result.uniformCatalog) DB.uniformCatalog = result.uniformCatalog;
       logSystemAction('UNIFORM', 'RECEIVE_UNIFORM_REGISTRATION', `Xác nhận nhận đồng phục kỳ [${result.item.periodName}]`, 'SUCCESS', result.item.periodName);
       alert('✅ Đã xác nhận nhận hàng! Tồn kho siêu thị bạn đã cập nhật.');
       renderUniformReceiveQueue();

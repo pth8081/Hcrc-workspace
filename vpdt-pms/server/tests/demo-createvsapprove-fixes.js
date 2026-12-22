@@ -32,8 +32,6 @@ const PORT = 8994;
 const OUT_DIR = process.env.CREATEVSAPPROVE_DEMO_OUT_DIR || path.join(__dirname, '..', 'demo-screenshots', 'createvsapprove-fixes');
 
 const ADMIN_USER = { id: 1, username: 'admin', name: 'Quản Trị Hệ Thống', dept: 'Ban Giám Đốc', perms: { admin: true }, totpEnabled: true, active: true };
-const HC = { id: 2, username: 'hc1', name: 'Trần Thị Hành Chính', dept: 'Hành Chính', perms: { uniformManage: true }, active: true };
-const HC2 = { id: 3, username: 'hc2', name: 'Đỗ Thị Phó Hành Chính', dept: 'Hành Chính', perms: { uniformApprove: true }, active: true };
 
 async function shot(page, selector, file) {
   await page.locator(selector).screenshot({ path: path.join(OUT_DIR, file) });
@@ -47,12 +45,11 @@ async function loginAs(page, user) {
 async function main() {
   fs.mkdirSync(OUT_DIR, { recursive: true });
 
-  console.log('\n===== 1) ĐỒNG PHỤC — chặn tự tạo + tự duyệt kỳ cấp phát =====\n');
-
+  // Phần 1 (Đồng Phục — Kỳ Cấp Phát) đã bỏ: tab này gỡ khỏi ứng dụng từ v32.59.
   const state = createMockState({
     depts: ['Hành Chính'],
     stores: ['Siêu Thị Demo'],
-    users: [ADMIN_USER, HC, HC2],
+    users: [ADMIN_USER],
     uniformCatalog: [{ id: 1, name: 'Áo đồng phục nam', sizes: ['L'] }],
     // workflows: cần ít nhất 1 mẫu quy trình để renderWorkflowTab() (module-ngansach.js) có DB.workflows[0]
     // làm fallback khi chưa có cấu hình dept nào — thiếu field này thì màn admin "🔄 Quy Trình & Phê Duyệt"
@@ -65,47 +62,6 @@ async function main() {
   await page.setViewportSize({ width: 1280, height: 900 });
 
   try {
-    await loginAs(page, HC);
-    const created = await page.evaluate(async () => {
-      switchTab('uniform');
-      setUniformSubTab('PERIODS');
-      document.getElementById('uniformPeriodName').value = 'Kỳ Demo Vá Lỗi Tự Duyệt';
-      addUniformAllocationBlock();
-      updateUniformAllocDept(0, 'Siêu Thị Demo');
-      updateUniformAllocItemField(0, 0, 'name', 'Áo đồng phục nam');
-      updateUniformAllocItemField(0, 0, 'size', 'L');
-      updateUniformAllocItemField(0, 0, 'qty', '10');
-      await submitUniformPeriod();
-      const p = DB.uniformPeriods.find((x) => x.name === 'Kỳ Demo Vá Lỗi Tự Duyệt');
-      return { id: p ? p.id : null };
-    });
-    assert(created.id, 'HC phải tạo được kỳ cấp phát demo');
-    console.log(`✅ HC (uniformManage) tạo kỳ cấp phát "Kỳ Demo Vá Lỗi Tự Duyệt" (id=${created.id})`);
-
-    // HC bấm THẬT nút "Duyệt" trên đúng kỳ do chính mình tạo — server phải chặn 403.
-    await page.evaluate(() => { renderUniformPeriodsList(); });
-    await page.click(`button[data-op="approveUniformPeriodAction"][data-arg0="${created.id}"]`);
-    await page.evaluate(() => window.__confirmPending());
-    await page.waitForTimeout(200);
-    const afterSelfApprove = await page.evaluate((id) => {
-      const p = DB.uniformPeriods.find((x) => x.id === id);
-      return { status: p.approvalStatus, alerts: window.__alerts };
-    }, created.id);
-    console.log(`🚫 HC tự bấm "Duyệt" -> trạng thái vẫn "${afterSelfApprove.status}" (KHÔNG chuyển APPROVED), thông báo lỗi: "${(afterSelfApprove.alerts || []).slice(-1)[0] || ''}"`);
-    assert.strictEqual(afterSelfApprove.status, 'PENDING_APPROVAL', 'LỖI: HC vẫn tự duyệt được kỳ do chính mình tạo!');
-    await shot(page, 'body', '01-dong-phuc-HC-tu-duyet-bi-chan.png');
-
-    // HC2 (uniformApprove riêng, KHÔNG phải người tạo) bấm Duyệt — phải thành công.
-    await loginAs(page, HC2);
-    await page.evaluate(() => { switchTab('uniform'); renderUniformPeriodsList(); });
-    await page.click(`button[data-op="approveUniformPeriodAction"][data-arg0="${created.id}"]`);
-    await page.evaluate(() => window.__confirmPending());
-    await page.waitForTimeout(200);
-    const afterOtherApprove = await page.evaluate((id) => DB.uniformPeriods.find((x) => x.id === id).approvalStatus, created.id);
-    console.log(`✅ HC2 (khác người tạo) bấm "Duyệt" -> trạng thái chuyển "${afterOtherApprove}"`);
-    assert.strictEqual(afterOtherApprove, 'APPROVED', 'HC2 phải duyệt được kỳ do người khác tạo');
-    await shot(page, 'body', '02-dong-phuc-nguoi-khac-duyet-thanh-cong.png');
-
     console.log('\n===== 2) NGÂN SÁCH — màn admin cấu hình "Đề Xuất" theo phòng ban ĐÃ ĐƯỢC KHÔI PHỤC =====\n');
     await loginAs(page, ADMIN_USER);
     await page.evaluate(() => { switchTab('system'); setSystemSubTab('WORKFLOW'); });

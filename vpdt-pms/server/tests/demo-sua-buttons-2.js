@@ -5,11 +5,10 @@
 //   1. Lộ Trình Thăng Tiến — Truyền Thông Nội Bộ > Đào Tạo (module-internalcomms-daotao.js)
 //   2. Tin Tuyển Dụng — Truyền Thông Nội Bộ > Tuyển Dụng (module-internalcomms-nhipsong.js)
 //   3. Việc Con (subtask) — Công Việc, modal "Cập Nhật Tiến Độ" (module-congviec.js)
-//   4. Kỳ Cấp Phát Đồng Phục — Đồng Phục (module-dongphuc.js)
+//   (4. Kỳ Cấp Phát Đồng Phục — đã bỏ, tab này gỡ khỏi ứng dụng từ v32.59)
 //
 // Dùng testHarness.js (đăng nhập thật qua proceedAfterAuth(), điều hướng thật qua switchTab()/setXxxSubTab())
-// cho hạ tầng chung. uniformPeriods:edit đã có sẵn trong buildActionHandlers() của testHarness.js (gọi
-// THẲNG recordActions.editUniformPeriod() thật, không cần lớp giả). careerPaths/edit, recruitmentJobs/edit,
+// cho hạ tầng chung. careerPaths/edit, recruitmentJobs/edit,
 // tasks/:id/edit-subtask CHƯA có trong testHarness.js dùng chung (chỉ có trong _mock-backend.js của
 // _harness.js, hạ tầng khác) — thêm 1 lớp window.fetch mỏng CHỈ cho demo này (không sửa testHarness.js
 // dùng chung cho mọi test khác, cùng đúng tinh thần demo-sua-buttons.js gốc), merge nông y hệt.
@@ -96,8 +95,7 @@ async function shot(page, selector, file) {
   await page.setViewportSize({ width: 1100, height: 900 });
 
   // Lớp thêm window.fetch — CHỈ cho 3 route chưa có trong testHarness.js dùng chung (xem chú thích đầu
-  // file). uniformPeriods/:id/edit KHÔNG cần ở đây — đã có sẵn trong testHarness.js, gọi thẳng
-  // recordActions.editUniformPeriod() thật.
+  // file).
   await page.evaluate(() => {
     const originalFetch = window.fetch;
     window.fetch = async (url, opts) => {
@@ -180,21 +178,6 @@ async function shot(page, selector, file) {
     await page.evaluate(async () => { await addSubtaskAction(); });
     await page.waitForTimeout(150);
     await shot(page, '#progressSubtasksWrap', '9-viecon-sau-khi-luu.png');
-
-    // ===== 4) Kỳ Cấp Phát Đồng Phục (Đồng Phục) =====
-    await page.evaluate(async () => {
-      await switchTab('uniform');
-      setUniformSubTab('PERIODS');
-    });
-    await page.waitForTimeout(150);
-    await shot(page, '#uniformPeriodsListWrap', '10-dongphuc-ky-danh-sach.png');
-    await page.evaluate(() => { document.querySelector('[data-op="openEditUniformPeriod"][data-arg0="1"]').click(); });
-    await page.waitForTimeout(150);
-    await shot(page, '#genericConfirmModal', '11-dongphuc-ky-modal-sua.png');
-    await page.evaluate(() => { document.getElementById('uniformPeriodEditName').value = 'Đợt hè 2027 (đã cập nhật)'; });
-    await page.evaluate(() => { document.getElementById('genericConfirmOkBtn').click(); });
-    await page.waitForTimeout(150);
-    await shot(page, '#uniformPeriodsListWrap', '12-dongphuc-ky-sau-khi-luu.png');
 
     console.log('\n✅ Hoàn tất, ảnh lưu tại:', OUT_DIR);
   } finally {

@@ -112,7 +112,7 @@ async function main() {
       assertEqual(res.status, 403, 'phải trả 403');
     });
     await run.run('Đồng Phục: moduleAccess.uniform=true -> KHÔNG bị 403 oan', async () => {
-      const res = await api('POST', '/api/records/uniformPeriods/999999/edit', {}, UNIFORM_ON);
+      const res = await api('POST', '/api/records/uniformTransfers/999999/cancel', {}, UNIFORM_ON);
       assertEqual(res.status === 403, false, `không được là 403 (quyền module vẫn bật) — nhận status=${res.status}`);
     });
 

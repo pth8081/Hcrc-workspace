@@ -4,7 +4,8 @@
 // ==========================================================================
 // Regression: email "Cần phê duyệt" (NOTIFY_APPROVAL_NEEDED) cho 4 luồng trước đây CHƯA TỪNG có bất kỳ
 // email nào (đợt rà soát chuyên sâu lần 2 trước go-live, mức Trung Bình — Agent 6):
-//   - Đồng Phục: kỳ cấp phát (uniformPeriods) + điều chuyển kho (uniformTransfers)
+//   - Đồng Phục: điều chuyển kho (uniformTransfers) — (Kỳ Cấp Phát/uniformPeriods đã GỠ HẲN khỏi code,
+//     12/2026, theo yêu cầu người dùng xoá hẳn tab đó, scenario email riêng cho nó cũng đã bỏ theo)
 //   - Nghỉ Phép (leaveRequests)
 //   - Đổi Ca (shiftSwapRequests)
 //   - Đào Tạo - Huỷ Đăng Ký (trainingRegistrations, nhánh KHÔNG phải admin -> tạo pendingCancellation)
@@ -137,44 +138,14 @@ async function scenario(name, fn) {
   });
 
   // ==========================================================================
-  // 1) Đồng Phục - Kỳ Cấp Phát: người tạo (um1, uniformManage) -> email đi đúng [ua1, um1] (cờ phẳng
-  // toàn công ty, KHÔNG theo phòng ban — getFlatApproverUsernames(['uniformApprove','uniformManage'])).
+  // 1) Đồng Phục - Điều Chuyển Kho: qua route riêng /api/records/uniformTransfers/create. (Kỳ Cấp Phát
+  // cũ, trước đây test ở đây, đã GỠ HẲN khỏi code — xem chú thích đầu file.)
   // ==========================================================================
-  await scenario('Đồng Phục - Kỳ Cấp Phát: tạo kỳ mới -> notifyUsersByEmail("UNIFORM", ...) đúng người nhận', async () => {
+  await scenario('Đồng Phục - Điều Chuyển Kho: gửi yêu cầu -> notifyUsersByEmail("UNIFORM", ...) đúng người nhận', async () => {
     const r = await page.evaluate(async () => {
       const um1 = { username: 'um1', name: 'Hành Chính', dept: 'Kế Toán', role: 'NHANVIEN', jobTitle: null, perms: { admin: false, moduleAccess: {}, uniformManage: true } };
       DB.users.push(um1);
       finishLogin(um1);
-
-      window.__fetchHandlers['POST /api/create/uniformPeriods'] = (body) => ({
-        status: 200, body: { ok: true, item: { id: 1001, name: body.name, allocations: body.allocations, approvalStatus: 'PENDING_APPROVAL', createdAt: body.createdAt } }
-      });
-
-      DB.uniformPeriods = [];
-      document.getElementById('uniformPeriodName').value = 'Kỳ Test Email';
-      document.getElementById('uniformPeriodNote').value = '';
-      uniformAllocBlocks = [];
-      addUniformAllocationBlock();
-      updateUniformAllocDept(0, 'Siêu Thị A');
-      updateUniformAllocItemField(0, 0, 'name', 'Áo đồng phục');
-      updateUniformAllocItemField(0, 0, 'size', 'L');
-      updateUniformAllocItemField(0, 0, 'qty', '5');
-
-      window.__emailCalls = [];
-      await submitUniformPeriod();
-      return { emailCalls: window.__emailCalls, alerts: window.__alerts.slice() };
-    });
-    record('gửi ĐÚNG 1 lần email "UNIFORM"/"NOTIFY_APPROVAL_NEEDED"',
-      r.emailCalls.length === 1 && r.emailCalls[0][0] === 'UNIFORM' && r.emailCalls[0][1] === 'NOTIFY_APPROVAL_NEEDED', JSON.stringify(r));
-    record('người nhận đúng [ua1, um1] (uniformApprove + uniformManage, cờ phẳng toàn công ty)',
-      JSON.stringify([...r.emailCalls[0][3]].sort()) === JSON.stringify(['ua1', 'um1']), JSON.stringify(r.emailCalls[0]));
-  });
-
-  // ==========================================================================
-  // 2) Đồng Phục - Điều Chuyển Kho: tương tự, qua route riêng /api/records/uniformTransfers/create.
-  // ==========================================================================
-  await scenario('Đồng Phục - Điều Chuyển Kho: gửi yêu cầu -> notifyUsersByEmail("UNIFORM", ...) đúng người nhận', async () => {
-    const r = await page.evaluate(async () => {
       DB.uniformTransfers = [];
       window.__fetchHandlers['POST /api/records/uniformTransfers/create'] = (body) => ({
         status: 200, body: { ok: true, item: { id: 1002, sourceDept: currentUser.dept, targetDept: body.targetDept, itemName: body.itemName, size: body.size, qty: body.qty, requestedAt: '2026-11-01 10:00:00' } }

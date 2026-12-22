@@ -26,8 +26,8 @@ const { MODULE_CONFIGS, canApproveStep, assertNotSelfDecidingWorkflowItem } = re
 const {
   canApproveInternalPost, canApproveLicense, canManagePaymentRequests,
   canApproveItPriceEmergencyReject, isApproverForOperationOrderReceipt,
-  canApproveUniform, canApproveUniformTransfer, canDecideMeeting,
-  assertNotSelfDecidingUniformPeriod, assertNotSelfDecidingUniformTransfer
+  canApproveUniformTransfer, canDecideMeeting,
+  assertNotSelfDecidingUniformTransfer
 } = require('./recordActions');
 const { canApproveLeaveRequest, assertShiftSwapApprover } = require('./attendance');
 
@@ -189,12 +189,6 @@ function computeMyPendingApprovalKeys(user, appData) {
   // trên) — khớp triết lý "không tự suy diễn lại logic quyền" nêu ở đầu file; với shiftSwapRequest, gọi
   // assertShiftSwapApprover() THAY HẲN cho việc tự tính lại biến `allowed` (hàm đã bao gồm đúng cả 2
   // nhánh loại trừ requester/target LẪN điều kiện quyền phẳng/dept, không cần tính riêng nữa).
-  if (canApproveUniform(user)) {
-    (appData.uniformPeriods || []).filter(p => p.approvalStatus === 'PENDING_APPROVAL').forEach(p => {
-      try { assertNotSelfDecidingUniformPeriod(user, p); } catch (err) { return; }
-      keys.push(`uniformPeriod:${p.id}`);
-    });
-  }
   if (canApproveUniformTransfer(user)) {
     (appData.uniformTransfers || []).filter(t => t.status === 'PENDING_APPROVAL').forEach(t => {
       try { assertNotSelfDecidingUniformTransfer(user, t); } catch (err) { return; }

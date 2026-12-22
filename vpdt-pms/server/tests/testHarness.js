@@ -268,9 +268,7 @@ function buildAppDataForCreate(moduleKey, state) {
 function buildActionHandlers(state) {
   return {
     // ===== ĐỒNG PHỤC =====
-    'uniformPeriods:approve': (u, item) => recordActions.approveUniformPeriod(u, item),
-    'uniformPeriods:reject': (u, item, body) => recordActions.rejectUniformPeriod(u, item, body),
-    'uniformPeriods:edit': (u, item, body) => recordActions.editUniformPeriod(u, item, body),
+    // (uniformPeriods:approve/reject/edit — tab "Kỳ Cấp Phát" cũ — đã GỠ HẲN cùng route thật, 12/2026)
     'uniformTransfers:reject': (u, item, body) => recordActions.rejectUniformTransfer(u, item, body),
     // Nhân viên tự xác nhận đã nhận đồng phục — mirror ĐÚNG routes/records.js POST
     // /uniformIssuances/:id/acknowledge, thiếu entry này khiến mock trả 400 "Mock chưa hỗ trợ hành động"
@@ -823,30 +821,9 @@ function createDispatcher(state) {
         return { status: 200, body: { ok: true, item: record } };
       }
 
-      // confirm-allocation (Phase 2) — TÁCH KHỎI actionHandlers chung ở trên vì response cần kèm thêm
-      // "uniformCatalog" đã cập nhật (mirror ĐÚNG hình dạng response của routes/records.js: sinh/tái sử
-      // dụng SKU cho phần vừa xác nhận rồi trả catalog mới để client cập nhật NGAY, không cần tải lại
-      // trang — xem confirmUniformAllocationAction() ở public/index.html).
-      if ((m = pathName.match(/^\/api\/records\/uniformPeriods\/(\d+)\/confirm-allocation$/)) && method === 'POST') {
-        const id = Number(m[1]);
-        const list = state.uniformPeriods;
-        const idx = list.findIndex(x => x.id === id);
-        if (idx === -1) return { status: 404, body: { error: 'Không tìm thấy hồ sơ' } };
-        const updated = recordActions.confirmUniformAllocation(freshUser, list[idx], body);
-        list[idx] = updated;
-        let updatedCatalog = null;
-        const allocId = Number(body?.allocationId);
-        const alloc = (updated.allocations || []).find(a => a.id === allocId);
-        if (alloc) {
-          recordActions.backfillUniformSkuCodes(alloc.items, state.uniformCatalog);
-          updatedCatalog = state.uniformCatalog;
-        }
-        const respBody = { ok: true, item: updated };
-        if (updatedCatalog) respBody.uniformCatalog = updatedCatalog;
-        return { status: 200, body: respBody };
-      }
-
       // ===== Quy Trình "Đăng Ký & Phân Bổ" (12/2026, lib/uniformCentralRegistration.js) =====
+      // (Tab "Kỳ Cấp Phát" cũ cùng route /uniformPeriods/:id/confirm-allocation + approve/reject/edit
+      // đã GỠ HẲN khỏi routes/records.js — mock tương ứng cũng đã gỡ theo, không còn dùng tới.)
       if ((m = pathName.match(/^\/api\/records\/uniformRegPeriods\/(\d+)\/close$/)) && method === 'POST') {
         const id = Number(m[1]);
         const period = state.uniformRegPeriods.find(p => p.id === id);
@@ -947,7 +924,10 @@ function createDispatcher(state) {
           }];
         }
         state.uniformRegistrations[idx] = updated;
-        return { status: 200, body: { ok: true, item: updated, shadowPeriod: shadow } };
+        // Sinh/tái sử dụng Mã SKU (12/2026, dời từ route cũ đã xoá uniformPeriods/:id/confirm-allocation)
+        // — mirror ĐÚNG routes/records.js POST /uniformRegistrations/:id/receive.
+        recordActions.backfillUniformSkuCodes(updated.adjustedItems, state.uniformCatalog);
+        return { status: 200, body: { ok: true, item: updated, shadowPeriod: shadow, uniformCatalog: state.uniformCatalog } };
       }
 
       // ===== ĐIỀU CHUYỂN KHO GIỮA CÁC SIÊU THỊ (uniformTransfers, Phase 2) =====

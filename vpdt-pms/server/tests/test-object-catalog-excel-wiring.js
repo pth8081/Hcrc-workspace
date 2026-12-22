@@ -322,9 +322,9 @@ async function runClientTests(run) {
       hAssert(r.room && r.room.trim(), 'Placeholder Phòng Họp phải có nội dung sau initObjectCatalogExcelToolsAll()');
     });
 
-    await run.run('[Client] Placeholder Excel: Đồng Phục (tab Kỳ Cấp Phát) được bơm + hiện với người có quyền sửa danh mục', async () => {
+    await run.run('[Client] Placeholder Excel: Đồng Phục (tab Đăng Ký & Phân Bổ) được bơm + hiện với người có quyền sửa danh mục', async () => {
       const r = await page.evaluate(async () => {
-        await switchTab('uniform'); setUniformSubTab('PERIODS');
+        await switchTab('uniform'); setUniformSubTab('REGISTRATION');
         await new Promise(res => setTimeout(res, 100));
         const el = document.getElementById('objectCatalogExcelTools_uniformCatalog');
         return { html: el?.innerHTML || null, hidden: el?.classList.contains('hidden') };

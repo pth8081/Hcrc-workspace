@@ -368,22 +368,11 @@ function getMyPendingApprovals(user) {
   if (typeof canApproveUniformClient === 'function') {
     if (canApproveUniformClient(user)) {
       // LỖI ĐÃ VÁ (re-audit lần 9, mức TB — "Approval Hub client thiếu loại trừ tự-liên-quan cho
-      // Uniform/Shift-Swap"): mirror đúng assertNotSelfDecidingUniformPeriod()/
-      // assertNotSelfDecidingUniformTransfer() (lib/recordActions.js, đã ÁP DỤNG THẬT ở server) —
-      // người có canApproveUniformClient() tự tạo kỳ cấp phát/điều chuyển của chính mình vẫn thấy mục
-      // "cần duyệt" ở Hub dù bấm Duyệt sẽ luôn 403, làm badge đếm sai + hiện nút chắc chắn lỗi.
-      (DB.uniformPeriods || []).filter(p => p.approvalStatus === 'PENDING_APPROVAL' && p.creator !== user.username).forEach(p => {
-        items.push({
-          type: 'uniformPeriod', typeLabel: '👔 Đồng Phục - Kỳ Cấp Phát', code: p.code || String(p.id), title: p.name, dept: p.dept,
-          submitter: resolveApprovalHubSubmitter(p, 'creator', 'creatorName'),
-          stepLabel: '', createdAt: p.createdAt,
-          statusBadge: approvalHubPendingBadge(),
-          actions: [
-            { label: '✅ Duyệt', fn: 'approveUniformPeriodAction', args: [p.id], primary: true },
-            { label: '❌ Từ chối', fn: 'rejectUniformPeriodAction', args: [p.id] }
-          ]
-        });
-      });
+      // Uniform/Shift-Swap"): mirror đúng assertNotSelfDecidingUniformTransfer() (lib/recordActions.js,
+      // đã ÁP DỤNG THẬT ở server) — người có canApproveUniformClient() tự tạo điều chuyển của chính
+      // mình vẫn thấy mục "cần duyệt" ở Hub dù bấm Duyệt sẽ luôn 403, làm badge đếm sai + hiện nút chắc
+      // chắn lỗi. (Mục "Đồng Phục - Kỳ Cấp Phát" đã GỠ, 12/2026 — tab "Kỳ Cấp Phát" cũ không còn tạo kỳ
+      // nào ở trạng thái PENDING_APPROVAL nữa.)
       (DB.uniformTransfers || []).filter(t => t.status === 'PENDING_APPROVAL' && t.requestedBy !== user.username).forEach(t => {
         items.push({
           type: 'uniformTransfer', typeLabel: '👔 Đồng Phục - Điều Chuyển Kho', code: String(t.id), title: `${t.sourceDept} → ${t.targetDept}: ${t.itemName}`, dept: t.sourceDept,

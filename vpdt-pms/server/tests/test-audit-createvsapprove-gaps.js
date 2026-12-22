@@ -19,35 +19,27 @@ function test(name, fn) {
   catch (err) { console.log(`FAIL: ${name}\n  -> ${err.message}`); failed++; }
 }
 
-// ===================== #1: Đồng Phục (uniformPeriods) — tự tạo kỳ rồi tự duyệt =====================
+// ===================== #1: Đồng Phục — tự tạo rồi tự duyệt =====================
+// Bản gốc kiểm uniformPeriods (tab "Kỳ Cấp Phát", đã gỡ 12/2026); luồng duyệt Đồng Phục còn lại là
+// điều chuyển kho nên giữ đúng 4 kịch bản đó trên uniformTransfers.
 {
   const ADMIN = { username: 'admin1', perms: { admin: true } };
   const CREATOR_APPROVER = { username: 'hc1', perms: { uniformManage: true } };
   const OTHER_APPROVER = { username: 'hc2', perms: { uniformApprove: true } };
+  const mk = (by) => ({ requestedBy: by, status: 'PENDING_APPROVAL', sourceDept: 'A', targetDept: 'B', itemName: 'Áo', size: 'L', qty: 1 });
+  const is403 = (re) => (e) => e.status === 403 && re.test(e.message);
 
-  test('#1 Đồng Phục: người tạo kỳ (uniformManage) tự duyệt kỳ do chính mình tạo -> 403', () => {
-    const period = { creator: 'hc1', approvalStatus: 'PENDING_APPROVAL' };
-    assert.throws(() => recordActions.approveUniformPeriod(CREATOR_APPROVER, period), /403|tự duyệt/);
+  test('#1 Đồng Phục: người tạo điều chuyển tự TỪ CHỐI -> 403', () => {
+    assert.throws(() => recordActions.rejectUniformTransfer(CREATOR_APPROVER, mk('hc1'), { reason: 'test' }), is403(/tự duyệt/));
   });
-
-  test('#1 Đồng Phục: người tạo kỳ tự TỪ CHỐI kỳ do chính mình tạo -> 403', () => {
-    const period = { creator: 'hc1', approvalStatus: 'PENDING_APPROVAL' };
-    assert.throws(() => recordActions.rejectUniformPeriod(CREATOR_APPROVER, period, { reason: 'test' }), /403|tự duyệt/);
+  test('#1 Đồng Phục: người tạo điều chuyển tự duyệt -> 403', () => {
+    assert.throws(() => recordActions.assertNotSelfDecidingUniformTransfer(CREATOR_APPROVER, mk('hc1')), is403(/tự duyệt/));
   });
-
-  test('#1 Đồng Phục: người KHÁC (có quyền duyệt) duyệt được kỳ do người khác tạo -> thành công', () => {
-    const period = { creator: 'hc1', approvalStatus: 'PENDING_APPROVAL' };
-    const result = recordActions.approveUniformPeriod(OTHER_APPROVER, period);
-    assert.strictEqual(result.approvalStatus, 'APPROVED');
+  test('#1 Đồng Phục: người KHÁC có quyền duyệt xử lý được -> thành công', () => {
+    assert.strictEqual(recordActions.rejectUniformTransfer(OTHER_APPROVER, mk('hc1'), { reason: 'test' }).status, 'REJECTED');
   });
-
-  // ĐỔI QUYẾT ĐỊNH (11/2026, theo yêu cầu TRỰC TIẾP của người dùng — "admin không ở đúng vị trí trong
-  // quy trình phê duyệt thì không được phê duyệt"): canApproveUniform() đã bỏ hẳn bypass admin, nên
-  // admin KHÔNG uniformManage/uniformApprove giờ bị chặn ngay ở CỔNG QUYỀN (trước cả self-check) —
-  // vẫn là 403 như trước, chỉ đổi đúng thông điệp lỗi (không còn đi tới nhánh "tự duyệt").
-  test('#1 Đồng Phục: admin KHÔNG còn tự duyệt được kỳ do chính mình tạo (chặn ngay ở cổng quyền, không có uniformManage/uniformApprove) -> 403', () => {
-    const period = { creator: 'admin1', approvalStatus: 'PENDING_APPROVAL' };
-    assert.throws(() => recordActions.approveUniformPeriod(ADMIN, period), /403|không có quyền/);
+  test('#1 Đồng Phục: admin không có uniformManage/uniformApprove -> 403 ở cổng quyền', () => {
+    assert.throws(() => recordActions.rejectUniformTransfer(ADMIN, mk('hc1'), { reason: 'test' }), is403(/không có quyền/));
   });
 }
 
