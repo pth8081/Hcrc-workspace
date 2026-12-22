@@ -27,6 +27,15 @@ function shelfSoldOutQtyToday(r) {
   return Number(r.quantity) <= 0 && isShelfRecordCreatedToday(r.soldOutAt) ? Math.max(0, Number(r.soldOutQty) || 0) : 0;
 }
 
+// Nhiều mã hàng chung 1 mã vạch: mỗi mã chỉ trừ vào các dòng ghi đúng mã đó. Lấy số bán của 1 mã đại diện
+// cho cả nhóm sẽ đánh dấu bán hết nhầm mã chưa bán.
+function splitGroupsByCode(groups) {
+  return groups.flatMap(g => {
+    const codes = [...new Set(g.records.map(r => r.maHang).filter(Boolean))];
+    return codes.length < 2 ? [g] : codes.map(maHang => ({ maHang, records: g.records.filter(r => r.maHang === maHang) }));
+  });
+}
+
 // records: mảng shelfRecords — CALLER lo lọc đúng 1 dept (hàm này KHÔNG tự lọc dept, để linh hoạt cho
 // test/caller) — chỉ tự lọc dòng còn hàng + dòng vừa bán hết hôm nay (nhận trước phần đã bán).
 // salesByMaHang: {maHang: soLuongBan} — CHỈ truyền snapshot "Bán Hôm Nay" khi dùng cho tự động hoá
@@ -56,7 +65,7 @@ function computeShelfSalesAllocationByRecordId(records, salesByMaHang) {
     g.records.push(r);
     if (!g.maHang && r.maHang) g.maHang = r.maHang;
   });
-  for (const g of groups.values()) {
+  for (const g of splitGroupsByCode([...groups.values()])) {
     if (!g.maHang) continue;
     const soldQtyTotal = salesByMaHang[g.maHang];
     if (soldQtyTotal === undefined) continue;

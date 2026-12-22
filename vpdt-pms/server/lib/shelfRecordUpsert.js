@@ -63,4 +63,21 @@ function formatCreatedAt(date) {
   return date.toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
 }
 
-module.exports = { normalizeShelfRecordPayload, findMatchingActiveShelfRecord, formatCreatedAt, MAX_CODE_LEN };
+// Ghi nhớ phần số lượng đã GIẢM trong ngày, gọi ở MỌI đường đổi quantity của dòng có sẵn (sửa, bán hết,
+// ghi nhận lại). Khi về 0, soldOutQty = tổng phần giảm trong ngày: VD 10 → 3 → bán hết thì là 10, để số
+// bán trong ngày không bị trừ lại vào dòng kế tiếp (xem lib/shelfSalesAllocation.js).
+function trackShelfQuantityDrop(next, prevQuantity) {
+  const now = formatCreatedAt(new Date());
+  const day = new Date().toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' });
+  const prev = Number(prevQuantity) || 0;
+  const quantity = Number(next.quantity) || 0;
+  if (quantity < prev) {
+    const before = next.qtyDropDay === day ? Number(next.qtyDropSum) || 0 : 0;
+    next.qtyDropDay = day;
+    next.qtyDropSum = Math.round((before + prev - quantity) * 1000) / 1000;
+  }
+  if (quantity > 0) { delete next.soldOutQty; delete next.soldOutAt; }
+  else if (prev > 0) { next.soldOutQty = next.qtyDropSum; next.soldOutAt = now; }
+}
+
+module.exports = { trackShelfQuantityDrop, normalizeShelfRecordPayload, findMatchingActiveShelfRecord, formatCreatedAt, MAX_CODE_LEN };

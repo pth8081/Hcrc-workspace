@@ -5,7 +5,7 @@
 // re-fetch từ session, KHÔNG tin quyền/dept trong JWT) — trả về bản ghi MỚI hoặc throw HttpError. KHÔNG
 // tự đọc/ghi DB — route gọi qua withLockedRecordForCollection() để khoá/ghi thật.
 const { HttpError } = require('./httpErrors');
-const { formatCreatedAt } = require('./shelfRecordUpsert');
+const { formatCreatedAt, trackShelfQuantityDrop } = require('./shelfRecordUpsert');
 
 // getShelfEffectiveUser()/getShelfEffectiveUserFromReq() (11/2026) — quyền shelfAnyStoreAccess ("🔑 Được
 // Chọn Siêu Thị Bất Kỳ"): người được cấp quyền này chọn 1 siêu thị bất kỳ ở màn Kiểm Soát Hàng Hóa, client
@@ -174,9 +174,8 @@ function applyShelfRecordEdit(item, body, user, allRecords) {
     }
     next.quantity = quantity;
     // Nhớ số lượng lúc bán hết để phân bổ số bán trừ đúng phần dòng này đã nhận, không trừ lại vào dòng
-    // kế tiếp (xem shelfSoldOutQtySince(), lib/shelfSalesAllocation.js).
-    if (quantity > 0) { delete next.soldOutQty; delete next.soldOutAt; }
-    else if (prevQuantity > 0) { next.soldOutQty = prevQuantity; next.soldOutAt = formatCreatedAt(new Date()); }
+    // kế tiếp (xem lib/shelfSalesAllocation.js).
+    trackShelfQuantityDrop(next, prevQuantity);
     // LỖI ĐÃ VÁ (11/2026, báo cáo người dùng kèm ảnh: "cập nhật còn 7 mà Trên Kệ Hôm Nay vẫn 0"): trước
     // đây "✏️ Sửa"/"💾 Cập Nhật"/"✅ Bán Hết" (mọi đường đổi quantity qua route này) KHÔNG bump
     // lastScannedAt — vi phạm đúng ý thiết kế đã ghi ở routes/shelfStock.js (POST /records/upsert): bump

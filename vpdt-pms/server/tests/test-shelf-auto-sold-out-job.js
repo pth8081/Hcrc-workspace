@@ -94,6 +94,31 @@ async function main() {
     } finally { cleanup(); }
   });
 
+  await test('v32.71: 2 mã hàng chung mã vạch — mã chưa bán không bị đánh dấu bán hết', async () => {
+    const lot = (id, maHang, quantity) => ({ id, dept: 'Siêu thị A', shelfLocationId: 601, maHang, maVach: '893', quantity, expiryDate: '', createdAt: NOW, lastScannedAt: NOW });
+    const run = async (sales, rounds) => {
+      const store = { shelfRecords: [lot(1, 'X', 10), lot(2, 'Y', 5)], storeExternalCodes: { 'Siêu thị A': '004' }, salesByMaDiem: { '004': { byMaHang: {} } } };
+      const { runShelfAutoSoldOut, cleanup } = requireFreshShelfAutoSoldOut(store);
+      try { for (const s of [sales, ...rounds]) { store.salesByMaDiem['004'].byMaHang = s; await runShelfAutoSoldOut(); } } finally { cleanup(); }
+      return store.shelfRecords.map(r => r.quantity).join('/');
+    };
+    assert.strictEqual(await run({ X: 10 }, [{ X: 15 }, { X: 30, Y: 0 }]), '0/5');
+    assert.strictEqual(await run({ X: 10 }, [{ X: 10, Y: 6 }]), '0/0');
+    assert.strictEqual(await run({ X: 100 }, []), '0/5');
+  });
+
+  await test('v32.71: đếm lại rồi mới bán hết — nhớ đủ phần giảm trong ngày', async () => {
+    const { applyShelfRecordEdit } = require('../lib/shelfStockEdit');
+    const { trackShelfQuantityDrop } = require('../lib/shelfRecordUpsert');
+    const admin = { username: 'a', name: 'A', perms: { admin: true } };
+    const a3 = applyShelfRecordEdit({ id: 1, dept: 'X', quantity: 10, expiryDate: '' }, { quantity: 3 }, admin, []);
+    assert.strictEqual(applyShelfRecordEdit(a3, { quantity: 0 }, admin, []).soldOutQty, 10);
+    const viaForm = { quantity: 0 }; trackShelfQuantityDrop(viaForm, 10); // đường Ghi Nhận lại với SL 0
+    assert.strictEqual(viaForm.soldOutQty, 10);
+    const oldDay = { quantity: 0, qtyDropDay: '01/01/2020', qtyDropSum: 99 }; trackShelfQuantityDrop(oldDay, 4);
+    assert.strictEqual(oldDay.soldOutQty, 4, 'không cộng phần giảm của ngày khác');
+  });
+
   await test('v32.71: nhập lại số lượng thì bỏ dấu bán hết', async () => {
     const { applyShelfRecordEdit } = require('../lib/shelfStockEdit');
     const admin = { username: 'a', name: 'A', perms: { admin: true } };

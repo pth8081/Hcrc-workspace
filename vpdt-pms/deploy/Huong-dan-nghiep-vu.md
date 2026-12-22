@@ -15423,7 +15423,9 @@ Số Lượng Bán 1.2, Giá Bán 1.0, Tồn Kho 1.4. Cấu hình (địa chỉ,
   chỉ cập nhật khi mở lại tab, để không mất nội dung đang gõ.
 - **Sửa lỗi trừ lặp**: khi một dòng được đánh dấu "Đã bán hết", hệ thống nhớ dòng đó đã trừ bao nhiêu. Trước đây lượt
   chạy sau trừ lại toàn bộ số bán trong ngày vào dòng kế tiếp, làm Còn Lại thấp hơn thật và có thể tự đánh dấu bán hết
-  nhầm. Dòng đã bị đánh dấu nhầm từ trước không tự khôi phục, cần nhập lại số lượng.
+  nhầm. Phần giảm trong ngày được nhớ ở mọi cách đổi số lượng (sửa, bán hết, ghi nhận lại). Dòng đã bị đánh dấu nhầm từ trước không tự khôi phục, cần nhập lại số lượng.
+- **Hai mã hàng dùng chung một mã vạch**: mỗi mã chỉ trừ vào các dòng ghi đúng mã đó. Trước đây lấy số bán của một mã
+  cho cả nhóm, có thể đánh dấu bán hết nhầm mã chưa bán.
 - **Giá bán buôn**: CSDL phản hồi chậm lúc ghi dấu "đã đồng bộ" thì cuối lượt chạy ghi lại, tối đa 3 lần nữa.
 
 **Triển khai**: chỉ copy code + `pm2 restart`.

@@ -31,11 +31,12 @@ const { startStaticServer, createMockState, launchPage, createRunner, assert, as
     rec(14, A, 'TRAHANG', 'Bột giặt', 9, '', old),
     rec(20, B, '2001005940', 'Dầu ăn 1L', 30, '2027-06-26', old),
     rec(21, B, 'CHUABAN', 'Bánh quy 200g', 8, '', old),
+    rec(40, A, '', 'Kem cây', 9, '', now, { maVach: '777' }), rec(41, A, 'KEM', 'Kem cây', 6, '', old, { maVach: '777' }),
     // Trùng mã vạch nhưng khác mã hàng: mỗi mã giữ đúng số của mình.
     rec(30, A, 'V1', 'Kẹo A', 5, '', old, { maVach: '893' }), rec(31, A, 'V2', 'Kẹo B', 5, '', old, { maVach: '893' })
   ];
   state.__mockSalesQuantityByDept = {
-    [A]: { '2001005940': 6, HOMNAY: 5, VUOT: 13, HETHANG: 2, TUDONG: 5, CAN: 0.3, TRAHANG: -1, V1: 2, V2: 3 },
+    [A]: { '2001005940': 6, HOMNAY: 5, VUOT: 13, HETHANG: 2, TUDONG: 5, CAN: 0.3, TRAHANG: -1, V1: 2, V2: 3, KEM: 7 },
     [B]: { '2001005940': 7 }
   };
   state.__mockSalesQuantityRangeByDept = { [A]: { '2001005940': 40, CHUABAN: 3 }, [B]: {} };
@@ -97,6 +98,7 @@ const { startStaticServer, createMockState, launchPage, createRunner, assert, as
       let r = await rows();
       assert(!r['A|CHUABAN|12'] && !r['B|CHUABAN|8'], 'mã chưa bán phải ẩn');
       assert(r['A|2001005940|48'], 'dòng chưa tới lượt của mã có bán vẫn hiện');
+      assertEqual(r['A||9'] && r['A||9'][0], '7', 'dòng không mã hàng đang giữ số bán phải còn');
       await shot('2-chi-hien-ma-co-ban.png');
       await page.click('#btnToggleShelfReportFilter');
       await page.click('[data-op="clearShelfReportFilters"]');
@@ -114,8 +116,10 @@ const { startStaticServer, createMockState, launchPage, createRunner, assert, as
       assertEqual([4, 26, 48].map(q => r[`A|2001005940|${q}`].join('/')).join(' '), '4/4 2/26 0/10', 'chia theo dòng');
       state.__mockSalesQuantityByDept[A]['2001005940'] = 9;
       state.__mockSalesQuantityRangeByDept[A]['2001005940'] = 43;
+      await page.fill('#srpSalesQtyDateFrom', '2026-12-01'); // đang gõ dở, chưa bấm xem
       await page.click('#shelfReportRefreshBtn');
       await page.waitForTimeout(700);
+      assertEqual(await page.inputValue('#srpSalesQtyDateFrom'), '2026-12-01', 'không ghi đè ngày đang gõ');
       r = await rows();
       assertEqual([4, 26, 48].map(q => r[`A|2001005940|${q}`].join('/')).join(' '), '4/4 5/26 0/13', 'sau Làm Mới');
       assert(/Cập nhật lúc/.test(await page.textContent('#shelfReportLastUpdated')), 'có giờ cập nhật');
@@ -132,6 +136,20 @@ const { startStaticServer, createMockState, launchPage, createRunner, assert, as
         return !!shelfReportSalesQuantityCache;
       });
       assertEqual(kept, true, 'giữ số cũ');
+      const recon = await page.evaluate(async () => {
+        setVanHanhShelfSubTab('RECON'); await new Promise(r => setTimeout(r, 300));
+        shelfSalesQuantityCache = { byMaHang: { KEM: 7 }, day: toShelfIsoDateOnly(new Date()) };
+        const f = window.fetch; window.fetch = () => Promise.resolve(new Response('{}', { status: 500 }));
+        await shelfSalesAutoRefreshTick(); window.fetch = f;
+        return !!shelfSalesQuantityCache;
+      });
+      assertEqual(recon, true, 'Đối Chiếu giữ số cũ khi máy chủ lỗi');
+      const loads = await page.evaluate(async () => {
+        setVanHanhShelfSubTab('REPORT'); await new Promise(r => setTimeout(r, 300));
+        const orig = loadShelfReportTab; let n = 0; loadShelfReportTab = () => { n++; };
+        const p = refreshShelfReportTab(); setVanHanhShelfSubTab('LOCATIONS'); await p; loadShelfReportTab = orig; return n;
+      });
+      assertEqual(loads, 0, 'Làm Mới xong khi đã sang tab khác thì không tải Báo Cáo');
       const calls = await page.evaluate(async () => {
         setVanHanhShelfSubTab('LOCATIONS'); switchTab('dashboard');
         const f = window.fetch; let n = 0; window.fetch = (...a) => { if (/sales-quantity/.test(String(a[0]))) n++; return f(...a); };

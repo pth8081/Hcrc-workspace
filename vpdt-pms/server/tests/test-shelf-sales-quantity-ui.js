@@ -218,9 +218,9 @@ async function main() {
         const a = loadShelfSalesQuantityForToday(); await loadShelfSalesQuantityForToday(); release(); await a;
         window.fetch = real;
         const x = shelfSalesQuantityCache.byMaHang.X; await loadShelfSalesQuantityForToday();
-        return { shared: alloc.has(1) || alloc.has(2), m3: alloc.get(3), x };
+        return { unsure: alloc.has(1), m2: alloc.get(2), m3: alloc.get(3), x };
       });
-      assertEqual(r.shared, false, 'Nhóm chung mã vạch'); assertEqual(r.m3.soldToday, 0); assertEqual(r.x, 9, 'Lượt cũ về muộn phải bị bỏ');
+      assertEqual(r.unsure, false, 'M1 chưa rõ thì "—"'); assertEqual(r.m2 && r.m2.soldToday, 5, 'M2 có số bán thì trừ đúng dòng M2'); assertEqual(r.m3.soldToday, 0); assertEqual(r.x, 9, 'Lượt cũ về muộn phải bị bỏ');
     });
 
     await run.run('Dòng trạng thái: có giờ cập nhật; khi không lấy được thì nói lý do và cột hiện "—", không hiện 0', async () => {
