@@ -19,9 +19,10 @@ async function backfillUniformSlipCodes() {
     for (const dept of depts) {
       try {
         count += await withAppLock(`uniform_store:${dept}`, async () => fillMissingSlipCodes({
-          dept, saveCode, trashedCodes: await getTrashedSlipCodes(),
+          dept, saveCode,
           issuances: await getAllForCollection('uniformIssuances'),
           adjustments: await getAllForCollection('uniformStockAdjustments'),
+          trashedCodes: await getTrashedSlipCodes(), // đọc SAU 2 danh sách trên để không sót phiếu vừa bị xoá
           storeExternalCodes: await getAppDataValue('storeExternalCodes'),
           employeeProfiles: await getAppDataValue('employeeProfiles')
         }));

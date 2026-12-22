@@ -199,6 +199,12 @@ async function main() {
       assert.deepStrictEqual(computeAllEmployeeUniformHoldings(STORE.uniformIssuances, STORE.uniformStockAdjustments).map(h => [h.name, h.held]), [[AO.name, 2], [QUAN.name, 1]]);
       assert.strictEqual((await adjust({ employeeUsername: 'BL2625', itemName: QUAN.name, size: QUAN.size, qty: 2 })).status, 409);
     });
+    await test('Cấp trùng món trên 2 dòng: gộp lại rồi mới so tồn kho', async () => {
+      reset();
+      assert.strictEqual((await issue('BL2625', [{ ...AO, qty: 60 }, { ...AO, qty: 60 }])).status, 409);
+      const r = await issue('BL2625', [{ ...AO, qty: 60 }, { ...AO, qty: 40 }]);
+      assert.deepStrictEqual(r.item.items, [{ ...AO, qty: 100 }]);
+    });
     await test('Mã của phiếu trong Thùng Rác không bị cấp lại', async () => {
       reset();
       const p = (await issue('BL2625', [{ ...AO, qty: 1 }])).item;

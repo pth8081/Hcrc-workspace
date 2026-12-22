@@ -8318,7 +8318,12 @@ function buildUniformIssuance(user, payload, allPeriods, allIssuancesOfStore, al
   if (!employee) throw new HttpError(400, 'Không tìm thấy nhân viên này (hoặc tài khoản đã bị khoá)');
   if (employee.dept !== user.dept) throw new HttpError(400, 'Chỉ cấp phát được cho nhân viên thuộc siêu thị của bạn');
 
-  const items = sanitizeUniformItems(payload?.items);
+  // Gộp dòng trùng món + size trước khi so tồn: so từng dòng riêng thì 4 + 2 vẫn lọt khi kho chỉ còn 5.
+  const items = [];
+  for (const it of sanitizeUniformItems(payload?.items)) {
+    const same = items.find(x => x.name === it.name && x.size === it.size);
+    if (same) same.qty += it.qty; else items.push(it);
+  }
   const stock = computeUniformStock(allPeriods, user.dept, allIssuancesOfStore, allAdjustmentsOfStore, allApprovedTransfers);
   for (const it of items) {
     const row = stock.get(`${it.name}|||${it.size || ''}`);
