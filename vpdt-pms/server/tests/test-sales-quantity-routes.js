@@ -224,10 +224,32 @@ async function main() {
       assertIncludes(res.body.error, 'sau hoặc bằng');
     });
 
-    await run.run('GET /sales-quantity/report-range — khoảng ngày vượt quá 366 ngày -> 400', async () => {
-      const res = await api('GET', '/api/shelf-stock/sales-quantity/report-range?dateFrom=2025-01-01&dateTo=2026-12-18', ADMIN);
+    await run.run('GET /sales-quantity/report-range — khoảng ngày vượt quá 31 ngày (giới hạn đối tác bản 1.1) -> 400, không gọi đối tác', async () => {
+      const res = await api('GET', '/api/shelf-stock/sales-quantity/report-range?dateFrom=2026-11-01&dateTo=2026-12-02', ADMIN);
       assertEqual(res.status, 400);
-      assertIncludes(res.body.error, 'tối đa');
+      assertIncludes(res.body.error, 'tối đa 31 ngày');
+    });
+
+    await run.run('GET /sales-quantity/report-range — đúng 31 ngày -> hợp lệ, gọi 31 lần, mỗi lần đúng 1 ngày', async () => {
+      const prevHandler = partnerHandler;
+      const days = [];
+      partnerHandler = (req, res) => {
+        const q = new URL(req.url, 'http://localhost').searchParams;
+        assertEqual(q.get('eventDate[from]'), q.get('eventDate[to]'));
+        assertIncludes(q.get('fields'), 'maKho');
+        days.push(q.get('eventDate[from]'));
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ rows: [] }));
+      };
+      try {
+        const res = await api('GET', '/api/shelf-stock/sales-quantity/report-range?dateFrom=2026-11-15&dateTo=2026-12-15', ADMIN);
+        assertEqual(res.status, 200);
+        assertEqual(days.length, 31);
+        assertEqual(days[0], '2026-11-15');
+        assertEqual(days[16], '2026-12-01');
+        assertEqual(days[30], '2026-12-15');
+        assertEqual(new Set(days).size, 31);
+      } finally { partnerHandler = prevHandler; }
     });
 
     await run.run('GET /sales-quantity/report-range — gọi THẬT sang đối tác (live), cộng dồn đúng theo dept+maHang, admin thấy đủ 2 siêu thị', async () => {
@@ -235,8 +257,8 @@ async function main() {
       partnerHandler = (req, res) => {
         const url = new URL(req.url, 'http://localhost');
         assertEqual(url.pathname, '/api/v1/reports/san-luong-ban-sku/run');
-        assertEqual(url.searchParams.get('eventDate[from]'), '2026-12-01');
-        assertEqual(url.searchParams.get('eventDate[to]'), '2026-12-17');
+        const day = url.searchParams.get('eventDate[from]');
+        assertEqual(url.searchParams.get('eventDate[to]'), day);
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({
           rows: [
@@ -244,7 +266,7 @@ async function main() {
             { maHang: 'SKU1', maDiem: '004', ngay: '2026-12-02', soLuongBan: 4 }, // cùng maHang/dept khác ngày -> phải cộng dồn thành 7
             { maHang: 'SKU2', maDiem: '001', ngay: '2026-12-01', soLuongBan: 9 },
             { maHang: 'SKU_NGOAI_PHAM_VI', maDiem: '999-khong-co-trong-he-thong', ngay: '2026-12-01', soLuongBan: 100 } // Mã Điểm không map được dept -> phải BỊ LOẠI, không lộ ra byDept
-          ]
+          ].filter(r => r.ngay === day)
         }));
       };
       try {
@@ -260,12 +282,13 @@ async function main() {
     await run.run('GET /sales-quantity/report-range — nhân viên 1 siêu thị gọi -> KHÔNG được thấy dữ liệu dept khác (dù đối tác trả cả 2)', async () => {
       const prevHandler = partnerHandler;
       partnerHandler = (req, res) => {
+        const day = new URL(req.url, 'http://localhost').searchParams.get('eventDate[from]');
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({
           rows: [
             { maHang: 'SKU1', maDiem: '004', ngay: '2026-12-01', soLuongBan: 5 },
             { maHang: 'SKU2', maDiem: '001', ngay: '2026-12-01', soLuongBan: 8 }
-          ]
+          ].filter(r => r.ngay === day)
         }));
       };
       try {

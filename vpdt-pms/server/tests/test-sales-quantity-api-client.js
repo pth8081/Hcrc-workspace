@@ -45,6 +45,22 @@ async function main() {
     } finally { server.close(); }
   });
 
+  await test('totalRows (bản 1.1): thiếu nhiều dòng -> báo lỗi; lệch ít hoặc số dòng tăng thêm -> vẫn nhận', async () => {
+    let total = 100;
+    const server = await startServer((req, res) => {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ totalRows: total, rows: Array.from({ length: 96 }, (_, i) => ({ maHang: `S${i}`, maDiem: '004', soLuongBan: 1 })) }));
+    });
+    try {
+      const args = { baseUrl: `http://127.0.0.1:${server.address().port}`, apiKey: 'test', pageSize: 1000 };
+      assert.strictEqual((await fetchSalesQuantityReport(args)).rows.length, 96);
+      total = 90;
+      assert.strictEqual((await fetchSalesQuantityReport(args)).rows.length, 96);
+      total = 2000;
+      await assert.rejects(() => fetchSalesQuantityReport(args), /thiếu dữ liệu: nhận 96\/2000/);
+    } finally { server.close(); }
+  });
+
   await test('MAX_PAGES mặc định = 5000 (cao hơn Tồn Kho 1000, theo cảnh báo "hàng chục nghìn dòng" của tài liệu đối tác)', () => {
     assert.strictEqual(MAX_PAGES, 5000);
   });

@@ -590,7 +590,7 @@ async function start() {
       setInterval(() => { syncSystemInventory(); }, 5 * 60 * 1000);
       // "Số Lượng Bán Hôm Nay" (API BRGMART, cùng cổng/API Key với Tồn Kho ở trên, tài liệu 12/2026) —
       // tick cố định mỗi 5 phút, syncTodaySalesQuantity() (force=false) tự quyết định có thực sự cần gọi
-      // không (chu kỳ CỐ ĐỊNH 20 phút, KHÔNG có màn cấu hình riêng — xem jobs/salesQuantitySync.js).
+      // không (chu kỳ CỐ ĐỊNH 30 phút, KHÔNG có màn cấu hình riêng — xem jobs/salesQuantitySync.js).
       //
       // runShelfAutoSoldOut() (12/2026, theo yêu cầu người dùng: "để đảm bảo người ta phải chọn ghi nhận
       // liên tục... Tự động coi như đã bán hết") — CHẠY NGAY SAU mỗi lượt syncTodaySalesQuantity() THẬT

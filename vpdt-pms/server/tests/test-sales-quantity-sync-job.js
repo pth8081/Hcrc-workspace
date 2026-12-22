@@ -168,7 +168,7 @@ async function main() {
     }
   });
 
-  await test('Chu kỳ 20 phút: force=false lần 2 ngay sau lần 1 -> bỏ qua (skipped), KHÔNG gọi lại đối tác', async () => {
+  await test('Chu kỳ 30 phút: force=false lần 2 ngay sau lần 1 -> bỏ qua (skipped), KHÔNG gọi lại đối tác', async () => {
     let callCount = 0;
     const server = await startServer((req, res) => {
       callCount++;
@@ -186,7 +186,7 @@ async function main() {
         assert.strictEqual(first.ok, true);
         assert.strictEqual(callCount, 1);
         const second = await syncTodaySalesQuantity({ force: false });
-        assert.strictEqual(second.skipped, true, 'lần 2 ngay sau lần 1 (chưa tới 20 phút) phải bị bỏ qua');
+        assert.strictEqual(second.skipped, true, 'lần 2 ngay sau lần 1 (chưa tới 30 phút) phải bị bỏ qua');
         assert.strictEqual(callCount, 1, 'KHÔNG được gọi lại đối tác khi chưa tới chu kỳ');
       } finally { cleanup(); }
     } finally {
@@ -196,7 +196,33 @@ async function main() {
     }
   });
 
-  await test('LỖI THẬT (12/2026, Nhật Ký Lỗi Hệ Thống production — "Key không tồn tại trong AppData: salesQuantitySyncState" lặp lại VÔ THỜI HẠN mỗi 5 phút): key CHƯA TỪNG được seed (mock strict, mô phỏng ĐÚNG hành vi withLockedAppDataValue thật đòi dòng có sẵn) -> PHẢI tự mồi key, KHÔNG log lỗi, VÀ chu kỳ 20 phút phải THỰC SỰ có hiệu lực ngay từ lần đầu', async () => {
+  await test('Đúng mốc 30 phút: lần trước cách 25 phút -> chưa gọi; cách 31 phút -> gọi lại', async () => {
+    let callCount = 0;
+    const server = await startServer((req, res) => {
+      callCount++;
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ rows: [{ maHang: 'A', maDiem: '004', ngay: '2026-12-18', soLuongBan: 1 }] }));
+    });
+    const store = { salesQuantitySyncState: { lastSyncAt: new Date(Date.now() - 25 * 60000).toISOString() } };
+    try {
+      process.env.BRGMART_INVENTORY_API_KEY = 'test-key';
+      process.env.BRGMART_INVENTORY_API_BASE_URL = `http://127.0.0.1:${server.address().port}`;
+      const { syncTodaySalesQuantity, cleanup } = requireFreshSalesQuantitySync(store);
+      try {
+        assert.strictEqual((await syncTodaySalesQuantity()).skipped, true);
+        assert.strictEqual(callCount, 0);
+        store.salesQuantitySyncState = { lastSyncAt: new Date(Date.now() - 31 * 60000).toISOString() };
+        await syncTodaySalesQuantity();
+        assert.strictEqual(callCount, 1);
+      } finally { cleanup(); }
+    } finally {
+      server.close();
+      delete process.env.BRGMART_INVENTORY_API_KEY;
+      delete process.env.BRGMART_INVENTORY_API_BASE_URL;
+    }
+  });
+
+  await test('LỖI THẬT (12/2026, Nhật Ký Lỗi Hệ Thống production — "Key không tồn tại trong AppData: salesQuantitySyncState" lặp lại VÔ THỜI HẠN mỗi 5 phút): key CHƯA TỪNG được seed (mock strict, mô phỏng ĐÚNG hành vi withLockedAppDataValue thật đòi dòng có sẵn) -> PHẢI tự mồi key, KHÔNG log lỗi, VÀ chu kỳ 30 phút phải THỰC SỰ có hiệu lực ngay từ lần đầu', async () => {
     let callCount = 0;
     const server = await startServer((req, res) => {
       callCount++;
@@ -219,10 +245,10 @@ async function main() {
         assert.ok(store.salesQuantitySyncState !== undefined, 'phải TỰ TẠO (seed) key salesQuantitySyncState sau lần gọi đầu, không được để trống mãi');
         const noisy = consoleErrors.find((m) => m.includes('không khoá được trạng thái chu kỳ'));
         assert.ok(!noisy, `KHÔNG được log lỗi "không khoá được trạng thái chu kỳ" ở lần đầu (key đã được mồi trước khi khoá), thực tế: ${JSON.stringify(consoleErrors)}`);
-        // Xác nhận chu kỳ 20 phút giờ THỰC SỰ có hiệu lực (trước khi vá, key không bao giờ seed được nên
-        // throttle này KHÔNG BAO GIỜ chặn, job gọi đối tác mỗi 5 phút/lần thay vì đúng 20 phút).
+        // Xác nhận chu kỳ 30 phút giờ THỰC SỰ có hiệu lực (trước khi vá, key không bao giờ seed được nên
+        // throttle này KHÔNG BAO GIỜ chặn, job gọi đối tác mỗi 5 phút/lần thay vì đúng 30 phút).
         const second = await syncTodaySalesQuantity({ force: false });
-        assert.strictEqual(second.skipped, true, 'lần 2 ngay sau lần 1 phải bị bỏ qua (chu kỳ 20 phút phải THỰC SỰ có hiệu lực)');
+        assert.strictEqual(second.skipped, true, 'lần 2 ngay sau lần 1 phải bị bỏ qua (chu kỳ 30 phút phải THỰC SỰ có hiệu lực)');
         assert.strictEqual(callCount, 1, 'KHÔNG được gọi lại đối tác ở lần 2 (chứng minh throttle hoạt động thật, không chỉ "trông như hoạt động")');
       } finally { cleanup(); }
     } finally {
@@ -288,7 +314,7 @@ async function main() {
       try {
         await syncTodaySalesQuantity({ force: true });
         await syncTodaySalesQuantity({ force: true });
-        assert.strictEqual(callCount, 2, 'force=true phải luôn gọi lại, không bị chặn bởi chu kỳ 20 phút');
+        assert.strictEqual(callCount, 2, 'force=true phải luôn gọi lại, không bị chặn bởi chu kỳ 30 phút');
       } finally { cleanup(); }
     } finally {
       server.close();

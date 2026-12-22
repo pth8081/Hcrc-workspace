@@ -15247,7 +15247,7 @@ xem trước.
 
   | Nội dung | Cách xử lý |
   |---|---|
-  | BRGMART chưa có số bán hôm nay | Chờ lượt đồng bộ sau (20 phút/lần) |
+  | BRGMART chưa có số bán hôm nay | Chờ lượt đồng bộ sau (30 phút/lần) |
   | BRGMART từ chối quyền | Báo IT BRGMART bật quyền báo cáo "Số lượng bán theo mã hàng" |
   | Lần lấy số bán bị lỗi | Xem Nhật Ký Lỗi Hệ Thống |
   | Chưa đủ số bán hôm nay: (tên siêu thị) | Kiểm tra Mã Điểm của siêu thị đó |
@@ -15271,5 +15271,15 @@ kho / Đã cấp / Hỏng / Mất, bảng chi tiết và Xuất Excel chỉ tín
 
 Ở tab Xác Nhận / Cấp Phát, chọn một siêu thị ở ô lọc **Lịch Sử Cấp Phát Cho Nhân Viên** thì hiện
 luôn tồn kho của siêu thị đó theo từng mặt hàng và size (chỉ Hành Chính).
+
+**Triển khai**: chỉ copy code + `pm2 restart`.
+
+
+## Kiểm Soát Hàng Hóa: theo API số lượng bán BRGMART bản 1.1 (12/2026, v32.64)
+
+- Số bán hôm nay tự cập nhật **30 phút/lần** (trước là 20 phút), đúng khuyến nghị của BRGMART.
+- Xem Tổng Bán theo khoảng ngày: tối đa **31 ngày** mỗi lần. Hệ thống lấy lần lượt từng ngày nên
+  khoảng càng dài càng phải chờ lâu.
+- BRGMART trả về thiếu dòng so với tổng số họ báo thì hệ thống báo lỗi và giữ số cũ, không hiện số thiếu.
 
 **Triển khai**: chỉ copy code + `pm2 restart`.

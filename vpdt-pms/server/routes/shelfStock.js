@@ -34,7 +34,7 @@ const { getAppDataValue, withLockedAppDataValue } = require('../lib/appData');
 const { getSystemInventoryForMaDiem, isInventoryApiConfigured, syncSystemInventory, resolveInventoryApiCreds } = require('../jobs/inventorySync');
 const { syncTodaySalesQuantity, getSalesQuantitySyncNote, isFetchedToday } = require('../jobs/salesQuantitySync');
 const { getSalesQuantityMapForMaDiems } = require('../lib/salesQuantitySnapshotStore');
-const { fetchSalesQuantityReport, SalesQuantityApiAuthError } = require('../lib/salesQuantityApiClient');
+const { fetchSalesQuantityReport, SalesQuantityApiAuthError, SALES_QTY_FIELDS } = require('../lib/salesQuantityApiClient');
 const { assertSafeExternalUrl } = require('../lib/ssrfGuard');
 const { syncStorePriceCatalog } = require('../jobs/priceSync');
 const { getSnapshotForMaDiemMerged } = require('../lib/priceSnapshotStore');
@@ -440,7 +440,7 @@ router.get('/sales-quantity/report-all', async (req, res) => {
 // quyền SERVER-SIDE (resolveShelfReportableDepts(), giống /system-inventory/report-all) — KHÔNG tin
 // danh sách siêu thị/Mã Điểm client gửi lên.
 const SALES_QTY_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const SALES_QTY_MAX_RANGE_DAYS = 366; // chặn dải ngày quá rộng (vừa tốn lượt gọi đối tác vừa dễ treo lâu)
+const SALES_QTY_MAX_RANGE_DAYS = 31; // giới hạn của đối tác từ bản 1.1 (22/12/2026)
 router.get('/sales-quantity/report-range', async (req, res) => {
   try {
     const creds = await resolveInventoryApiCreds();
@@ -471,24 +471,29 @@ router.get('/sales-quantity/report-range', async (req, res) => {
     if (!maDiemToDept.size) return res.json({ byDept: {}, dayCount });
 
     if (creds.source === 'ui') await assertSafeExternalUrl(creds.baseUrl, { allowPrivateRanges: true });
-    let rows;
-    try {
-      ({ rows } = await fetchSalesQuantityReport({ baseUrl: creds.baseUrl, apiKey: creds.apiKey, dateFrom, dateTo, pageSize: 1000 }));
-    } catch (err) {
-      if (err instanceof SalesQuantityApiAuthError) return res.status(502).json({ error: `Không gọi được API Số Lượng Bán: ${err.message}` });
-      throw err;
-    }
     // Chỉ GIỮ dòng thuộc Mã Điểm người gọi được phép xem (chặn lộ dữ liệu siêu thị ngoài phạm vi) rồi
     // CỘNG DỒN theo (dept, maHang) — client chỉ nhận tổng, không nhận hàng chục nghìn dòng thô/ngày.
+    // Lấy TỪNG NGÀY một (đối tác khuyến nghị): dữ liệu đồng bộ thêm giữa lúc đang lật trang không làm sót dòng.
     const byDept = {};
-    for (const row of rows) {
-      const maDiem = row && row.maDiem ? String(row.maDiem) : '';
-      const dept = maDiemToDept.get(maDiem);
-      if (!dept) continue;
-      const maHang = row && row.maHang ? String(row.maHang) : '';
-      if (!maHang) continue;
-      if (!byDept[dept]) byDept[dept] = {};
-      byDept[dept][maHang] = (byDept[dept][maHang] || 0) + (Number(row.soLuongBan) || 0);
+    for (let ms = fromMs; ms <= toMs; ms += 86400000) {
+      if (res.destroyed) return; // người xem đã đóng trang — thôi gọi tiếp sang đối tác
+      const day = new Date(ms).toISOString().slice(0, 10);
+      let rows;
+      try {
+        ({ rows } = await fetchSalesQuantityReport({ baseUrl: creds.baseUrl, apiKey: creds.apiKey, dateFrom: day, dateTo: day, pageSize: 1000, fields: SALES_QTY_FIELDS }));
+      } catch (err) {
+        if (err instanceof SalesQuantityApiAuthError) return res.status(502).json({ error: `Không gọi được API Số Lượng Bán: ${err.message}` });
+        throw err;
+      }
+      for (const row of rows) {
+        const maDiem = row && row.maDiem ? String(row.maDiem) : '';
+        const dept = maDiemToDept.get(maDiem);
+        if (!dept) continue;
+        const maHang = row && row.maHang ? String(row.maHang) : '';
+        if (!maHang) continue;
+        if (!byDept[dept]) byDept[dept] = {};
+        byDept[dept][maHang] = (byDept[dept][maHang] || 0) + (Number(row.soLuongBan) || 0);
+      }
     }
     res.json({ byDept, dayCount, dateFrom, dateTo });
   } catch (err) {
