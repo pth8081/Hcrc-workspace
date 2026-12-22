@@ -449,11 +449,13 @@ function mapHeaderColumns(columns, headerCells) {
 //   spec.columns   — như mô tả đầu file.
 //   spec.matchKey  — field chống trùng trong cùng 1 file (optional).
 //   spec.refValues — {<refKey>: string[]} giá trị hợp lệ cho cột arrayRef.
+//   spec.maxRows   — trần số dòng (mặc định MAX_IMPORT_ROWS). Cột có requiredHeader: phải có cột, ô được trống.
 //   spec.includeRowNumber — true: gắn thêm item._row (số dòng Excel) để caller báo lỗi hậu kiểm đúng dòng.
 // Trả {items, errors, totalRows}; errors: [{row, column?, message}] — dòng có lỗi KHÔNG có trong items.
 async function parseRowsWithSpec(spec, buffer, ext) {
   const columns = spec.columns || [];
   const refValues = spec.refValues || {};
+  const maxRows = spec.maxRows || MAX_IMPORT_ROWS;
   const refIndexCache = new Map();
   const ctx = {
     refIndex(col) {
@@ -485,7 +487,7 @@ async function parseRowsWithSpec(spec, buffer, ext) {
     }
     if (!cells.some(c => cellToText(cellRaw(c)).trim() !== '')) return true; // bỏ dòng trống hoàn toàn
     dataRows++;
-    if (dataRows > MAX_IMPORT_ROWS) { overLimit = true; return false; }
+    if (dataRows > maxRows) { overLimit = true; return false; }
 
     const item = {};
     const rowErrors = [];
@@ -512,11 +514,11 @@ async function parseRowsWithSpec(spec, buffer, ext) {
   });
 
   if (!sawAnyRow) throw new HttpError(400, 'File trống, không có dữ liệu');
-  const missing = columns.filter(c => c.required && idxByKey[c.key] === undefined);
+  const missing = columns.filter(c => (c.required || c.requiredHeader) && idxByKey[c.key] === undefined);
   if (missing.length) {
     throw new HttpError(400, `Không tìm thấy cột bắt buộc: ${missing.map(c => `"${c.header}"`).join(', ')} ở dòng tiêu đề — vui lòng dùng đúng file mẫu (Tải Mẫu).`);
   }
-  if (overLimit) throw new HttpError(400, `File quá nhiều dòng (tối đa ${MAX_IMPORT_ROWS} dòng/lần)`);
+  if (overLimit) throw new HttpError(400, `File quá nhiều dòng (tối đa ${maxRows} dòng/lần)`);
   if (!dataRows) throw new HttpError(400, 'File chỉ có dòng tiêu đề, chưa có dòng dữ liệu nào');
   return { items, errors, totalRows: dataRows };
 }

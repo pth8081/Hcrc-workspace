@@ -1,51 +1,12 @@
 
     <div id="hanhChinhTabBar_uniform" class="hidden flex gap-2 flex-wrap"></div>
     <div class="flex flex-wrap gap-2 border-b pb-2">
-      <button type="button" data-op="setUniformSubTab" data-arg0="STORE" id="btnUniformSubStore" class="hidden px-3 py-1.5 rounded text-xs font-bold bg-gray-200 text-gray-700">✅ Xác Nhận / Cấp Phát</button>
       <button type="button" data-op="setUniformSubTab" data-arg0="REGISTRATION" id="btnUniformSubRegistration" class="hidden px-3 py-1.5 rounded text-xs font-bold bg-gray-200 text-gray-700">📝 Đăng Ký & Phân Bổ</button>
+      <button type="button" data-op="setUniformSubTab" data-arg0="STORE" id="btnUniformSubStore" class="hidden px-3 py-1.5 rounded text-xs font-bold bg-gray-200 text-gray-700">✅ Xác Nhận / Cấp Phát</button>
       <button type="button" data-op="setUniformSubTab" data-arg0="STOCK" id="btnUniformSubStock" class="px-3 py-1.5 rounded text-xs font-bold bg-gray-200 text-gray-700">📊 Kho Đồng Phục</button>
       <button type="button" data-op="setUniformSubTab" data-arg0="DASHBOARD" id="btnUniformSubDashboard" class="px-3 py-1.5 rounded text-xs font-bold bg-gray-200 text-gray-700">📈 Tổng Quan</button>
       <!-- "Của Tôi" (12/2026) — LUÔN hiện, mọi người vào được module đều thấy (xem canSeeMine ở setUniformSubTab()) -->
       <button type="button" data-op="setUniformSubTab" data-arg0="MINE" id="btnUniformSubMine" class="px-3 py-1.5 rounded text-xs font-bold bg-gray-200 text-gray-700">👤 Đồng Phục Của Tôi</button>
-    </div>
-
-    <!-- "Danh Mục Đồng Phục" (12/2026): tab "Kỳ Cấp Phát" cũ đã GỠ HẲN (theo yêu cầu người dùng) — khối
-         này giờ CHỈ còn hiện ở tab "Đăng Ký & Phân Bổ" (REGISTRATION), gác theo subTab ở
-         setUniformSubTab()/module-dongphuc.js. ID giữ NGUYÊN (uniformCatalogListWrap/
-         objectCatalogExcelTools_uniformCatalog...) — mọi hàm JS liên quan không đổi gì. -->
-    <div id="uniformCatalogSharedWrap" class="hidden bg-slate-50 p-4 rounded border border-slate-200 space-y-3">
-      <div class="flex items-center justify-between gap-2 flex-wrap">
-        <h3 class="font-bold text-gray-800 text-base flex items-center gap-2">📋 Danh Mục Đồng Phục</h3>
-        <span class="text-xs text-gray-500">Quản Trị Viên / Hành Chính thêm/sửa/xoá được — dùng để chọn khi phân bổ/đăng ký bên dưới. Mỗi mặt hàng+size có 1 Mã SKU riêng, tự sinh lần đầu Giám Đốc Siêu Thị xác nhận nhận.</span>
-        <!-- Thu gọn form (pattern chuẩn mhVendorFormWrap) — nút này gác quyền canEdit (THAY form tự
-             ẩn/hiện theo quyền như trước), xem renderUniformCatalogList()/module-dongphuc.js. -->
-        <button type="button" data-op="openUniformCatalogForm" id="btnUniformCatalogNew" class="hidden bg-slate-600 text-white px-4 py-1.5 rounded text-xs font-bold hover:bg-slate-700">+ Thêm Mặt Hàng</button>
-        <!-- Nút thu gọn/mở rộng CẢ KHỐI (12/2026, khối dài theo thời gian) — xem toggleCollapsibleCard() ở core.js -->
-        <button type="button" id="btnUniformCatalogCollapse" data-op="toggleCollapsibleCard" data-arg0="uniformCatalogCardBody" data-arg1="btnUniformCatalogCollapse" class="text-xs text-gray-600 font-bold hover:underline">▾ Thu Gọn</button>
-      </div>
-      <div id="uniformCatalogCardBody" class="space-y-3">
-        <div id="uniformCatalogAdminForm" class="hidden grid grid-cols-1 md:grid-cols-4 gap-2 items-end">
-          <div>
-            <label class="block font-semibold text-gray-600 mb-1 text-xs">Tên Đồng Phục</label>
-            <input id="uniformCatalogName" placeholder="VD: Áo đồng phục nam" class="w-full border p-1.5 rounded text-xs">
-          </div>
-          <div>
-            <label class="block font-semibold text-gray-600 mb-1 text-xs">Các Size (cách nhau bằng dấu phẩy)</label>
-            <input id="uniformCatalogSizes" placeholder="VD: S, M, L, XL" class="w-full border p-1.5 rounded text-xs">
-          </div>
-          <div>
-            <label class="block font-semibold text-gray-600 mb-1 text-xs">Ghi Chú (tuỳ chọn)</label>
-            <input id="uniformCatalogNote" placeholder="VD: hàng mới về, ưu tiên size L trở lên" class="w-full border p-1.5 rounded text-xs">
-          </div>
-          <div>
-            <button type="button" id="uniformCatalogSubmitBtn" data-op="saveUniformCatalogItem" class="bg-gray-600 text-white px-4 py-1.5 rounded text-xs font-bold hover:bg-gray-700">+ Thêm</button>
-            <button type="button" id="uniformCatalogCancelEditBtn" data-op="cancelEditUniformCatalogItem" class="hidden ml-2 text-gray-600 text-xs font-bold hover:underline">✕ Huỷ Sửa</button>
-            <button type="button" data-op="closeUniformCatalogForm" class="ml-2 text-gray-600 text-xs font-bold hover:underline">✕ Thu Gọn</button>
-          </div>
-        </div>
-        <div id="uniformCatalogListWrap" class="space-y-1.5"></div>
-        <div id="objectCatalogExcelTools_uniformCatalog" class="hidden"></div>
-      </div>
     </div>
 
     <!-- Sub-tab: Xác Nhận / Cấp Phát (Giám Đốc Siêu Thị - uniformStoreManage) -->
@@ -55,14 +16,15 @@
            KHÔNG liên quan tới tab cũ, dùng thường ngày, giữ nguyên không đổi. -->
       <div id="uniformStoreEmployeesDatalist" class="hidden sdd-dropdown" data-sdd-dropdown></div>
 
-      <div class="bg-emerald-50 p-4 rounded border border-emerald-200 space-y-3">
-        <div class="flex items-center justify-between gap-2 flex-wrap">
-          <h3 class="font-bold text-emerald-900 text-base flex items-center gap-2">👕 Cấp Đồng Phục Cho Nhân Viên</h3>
-          <button type="button" data-op="openUniformIssueForm" id="btnUniformIssueNew" class="bg-emerald-600 text-white px-4 py-1.5 rounded text-xs font-bold hover:bg-emerald-700">+ Cấp Đồng Phục</button>
-        </div>
-        <!-- Thu gọn form (pattern chuẩn mhVendorFormWrap) — wrap MỚI (form này trước đây không có id
-             riêng), xem openUniformIssueForm()/module-dongphuc.js. -->
-        <div id="uniformIssueFormWrap" class="hidden space-y-3">
+      <div class="flex items-center gap-2 flex-wrap bg-white p-3 rounded border">
+        <span class="text-xs font-bold text-gray-700 mr-1">Thao tác kho siêu thị</span>
+        <button type="button" data-op="openUniformIssueForm" id="btnUniformIssueNew" class="bg-emerald-600 text-white px-4 py-1.5 rounded text-xs font-bold hover:bg-emerald-700">+ Cấp Đồng Phục</button>
+        <button type="button" data-op="openUniformAdjEmpForm" id="btnUniformAdjEmpNew" class="bg-orange-600 text-white px-4 py-1.5 rounded text-xs font-bold hover:bg-orange-700">+ Thu Hồi Đồng Phục</button>
+        <button type="button" data-op="openUniformAdjStockForm" id="btnUniformAdjStockNew" class="bg-rose-600 text-white px-4 py-1.5 rounded text-xs font-bold hover:bg-rose-700">+ Báo Hỏng / Hủy</button>
+      </div>
+
+      <div id="uniformIssueFormWrap" class="hidden bg-emerald-50 p-4 rounded border border-emerald-200 space-y-3">
+          <h3 class="font-bold text-emerald-900 text-sm flex items-center gap-2">👕 Cấp Đồng Phục Cho Nhân Viên</h3>
           <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
             <div>
               <label class="block font-semibold text-gray-600 mb-1 text-xs">Nhân Viên <span class="text-red-500">*</span></label>
@@ -86,7 +48,83 @@
             <button type="button" data-op="submitUniformIssuance" class="bg-emerald-600 text-white px-5 py-2 rounded text-xs font-bold hover:bg-emerald-700">Cấp Phát</button>
             <button type="button" data-op="closeUniformIssueForm" class="bg-gray-200 text-gray-700 px-4 py-2 rounded text-xs font-bold hover:bg-gray-300">✕ Thu Gọn</button>
           </div>
-        </div>
+      </div>
+
+      <div id="uniformAdjEmpFormWrap" class="hidden bg-orange-50 p-4 rounded border border-orange-200 space-y-3">
+          <h3 class="font-bold text-orange-900 text-sm flex items-center gap-2">↩️ Thu Hồi Từ Nhân Viên</h3>
+          <p class="text-xs text-orange-700">Dùng khi thu hồi lại đồng phục ĐÃ CẤP cho nhân viên (nghỉ việc, đổi size...). Nếu đồ vẫn còn tốt, chọn "Về Tồn Kho" để nhập lại kho; nếu đã hỏng/không dùng được, chọn Hỏng/Hủy.</p>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div>
+              <label class="block font-semibold text-gray-600 mb-1 text-xs">Nhân Viên <span class="text-red-500">*</span></label>
+              <input id="uniformAdjEmpEmployee" data-sdd-list="uniformStoreEmployeesDatalist" autocomplete="off" data-op-input="resolveUniformAdjEmpEmployeeInputAndRefresh" data-arg0="uniformAdjEmpEmployee" data-arg1="uniformAdjEmpEmployeeUsername" placeholder="Gõ tên hoặc tài khoản để tìm..." class="w-full border p-1.5 rounded text-xs bg-white">
+              <input type="hidden" id="uniformAdjEmpEmployeeUsername">
+            </div>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div>
+              <label class="block font-semibold text-gray-600 mb-1 text-xs">Mặt Hàng — Size <span class="text-red-500">*</span></label>
+              <select id="uniformAdjEmpItemSize" data-op-change="onUniformAdjEmpItemSizeChange" class="w-full border p-1.5 rounded text-xs bg-white">
+                <option value="">-- Chọn nhân viên trước --</option>
+              </select>
+            </div>
+            <div>
+              <label class="block font-semibold text-gray-600 mb-1 text-xs">Số Lượng <span class="text-red-500">*</span> <span id="uniformAdjEmpHeldHint" class="text-gray-400 font-normal"></span></label>
+              <input id="uniformAdjEmpQty" type="number" min="1" class="w-full border p-1.5 rounded text-xs">
+            </div>
+          </div>
+          <div>
+            <label class="block font-semibold text-gray-600 mb-1 text-xs">Kết Quả <span class="text-red-500">*</span></label>
+            <div class="flex gap-4 text-xs">
+              <label class="flex items-center gap-1"><input type="radio" name="uniformAdjEmpOutcome" value="TON" checked> Về Tồn Kho</label>
+              <label class="flex items-center gap-1"><input type="radio" name="uniformAdjEmpOutcome" value="HONG"> Hỏng</label>
+              <label class="flex items-center gap-1"><input type="radio" name="uniformAdjEmpOutcome" value="HUY"> Hủy không sử dụng</label>
+              <label class="flex items-center gap-1"><input type="radio" name="uniformAdjEmpOutcome" value="MAT"> Mất</label>
+            </div>
+          </div>
+          <div>
+            <label class="block font-semibold text-gray-600 mb-1 text-xs">Lý Do <span class="text-red-500">*</span></label>
+            <textarea id="uniformAdjEmpReason" rows="2" class="w-full border p-1.5 rounded text-xs" placeholder="Bắt buộc nhập lý do..."></textarea>
+          </div>
+          <!-- class "contents" — cùng khuôn dynamicFieldsContainer_SUBMISSION, xem chú thích ở đó. -->
+          <div id="dynamicFieldsContainer_UNIFORM_ADJUST_EMPLOYEE" class="contents"></div>
+          <div class="flex justify-end gap-2">
+            <button type="button" data-op="submitUniformStockAdjustment" data-arg0="EMPLOYEE" class="bg-orange-600 text-white px-5 py-2 rounded text-xs font-bold hover:bg-orange-700">Thu Hồi</button>
+            <button type="button" data-op="closeUniformAdjEmpForm" class="bg-gray-200 text-gray-700 px-5 py-2 rounded text-xs font-bold hover:bg-gray-300">✕ Thu Gọn</button>
+          </div>
+      </div>
+
+      <div id="uniformAdjStockFormWrap" class="hidden bg-rose-50 p-4 rounded border border-rose-200 space-y-3">
+          <h3 class="font-bold text-rose-900 text-sm flex items-center gap-2">🗑️ Báo Hỏng / Hủy (Từ Kho)</h3>
+          <p class="text-xs text-rose-700">Dùng khi đồng phục còn NẰM TRONG KHO (chưa cấp cho nhân viên) bị hỏng hoặc cần loại bỏ không sử dụng.</p>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div>
+              <label class="block font-semibold text-gray-600 mb-1 text-xs">Đồng Phục — Size <span class="text-red-500">*</span></label>
+              <select id="uniformAdjStockItemSize" class="w-full border p-1.5 rounded text-xs bg-white">
+                <option value="">-- Chọn mặt hàng --</option>
+              </select>
+            </div>
+            <div>
+              <label class="block font-semibold text-gray-600 mb-1 text-xs">Số Lượng <span class="text-red-500">*</span></label>
+              <input id="uniformAdjStockQty" type="number" min="1" class="w-full border p-1.5 rounded text-xs">
+            </div>
+          </div>
+          <div>
+            <label class="block font-semibold text-gray-600 mb-1 text-xs">Kết Quả <span class="text-red-500">*</span></label>
+            <div class="flex gap-4 text-xs">
+              <label class="flex items-center gap-1"><input type="radio" name="uniformAdjStockOutcome" value="HONG" checked> Hỏng</label>
+              <label class="flex items-center gap-1"><input type="radio" name="uniformAdjStockOutcome" value="HUY"> Hủy không sử dụng</label>
+            </div>
+          </div>
+          <div>
+            <label class="block font-semibold text-gray-600 mb-1 text-xs">Lý Do <span class="text-red-500">*</span></label>
+            <textarea id="uniformAdjStockReason" rows="2" class="w-full border p-1.5 rounded text-xs" placeholder="Bắt buộc nhập lý do..."></textarea>
+          </div>
+          <!-- class "contents" — cùng khuôn dynamicFieldsContainer_SUBMISSION, xem chú thích ở đó. -->
+          <div id="dynamicFieldsContainer_UNIFORM_ADJUST_STOCK" class="contents"></div>
+          <div class="flex justify-end gap-2">
+            <button type="button" data-op="submitUniformStockAdjustment" data-arg0="STOCK" class="bg-rose-600 text-white px-5 py-2 rounded text-xs font-bold hover:bg-rose-700">Báo Hỏng / Hủy</button>
+            <button type="button" data-op="closeUniformAdjStockForm" class="bg-gray-200 text-gray-700 px-5 py-2 rounded text-xs font-bold hover:bg-gray-300">✕ Thu Gọn</button>
+          </div>
       </div>
 
       <div class="space-y-3">
@@ -144,97 +182,6 @@
         </div>
       </div>
 
-      <div class="bg-rose-50 p-4 rounded border border-rose-200 space-y-3">
-        <div class="flex items-center justify-between gap-2 flex-wrap">
-          <h3 class="font-bold text-rose-900 text-base flex items-center gap-2">🗑️ Báo Hỏng / Hủy (Từ Kho)</h3>
-          <button type="button" data-op="openUniformAdjStockForm" id="btnUniformAdjStockNew" class="bg-rose-600 text-white px-4 py-1.5 rounded text-xs font-bold hover:bg-rose-700">+ Báo Hỏng / Hủy</button>
-        </div>
-        <!-- Thu gọn form (pattern chuẩn mhVendorFormWrap) — wrap MỚI (form này trước đây không có id
-             riêng), xem openUniformAdjStockForm()/module-dongphuc.js. -->
-        <div id="uniformAdjStockFormWrap" class="hidden space-y-3">
-          <p class="text-xs text-rose-700">Dùng khi đồng phục còn NẰM TRONG KHO (chưa cấp cho nhân viên) bị hỏng hoặc cần loại bỏ không sử dụng.</p>
-          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <div>
-              <label class="block font-semibold text-gray-600 mb-1 text-xs">Đồng Phục — Size <span class="text-red-500">*</span></label>
-              <select id="uniformAdjStockItemSize" class="w-full border p-1.5 rounded text-xs bg-white">
-                <option value="">-- Chọn mặt hàng --</option>
-              </select>
-            </div>
-            <div>
-              <label class="block font-semibold text-gray-600 mb-1 text-xs">Số Lượng <span class="text-red-500">*</span></label>
-              <input id="uniformAdjStockQty" type="number" min="1" class="w-full border p-1.5 rounded text-xs">
-            </div>
-          </div>
-          <div>
-            <label class="block font-semibold text-gray-600 mb-1 text-xs">Kết Quả <span class="text-red-500">*</span></label>
-            <div class="flex gap-4 text-xs">
-              <label class="flex items-center gap-1"><input type="radio" name="uniformAdjStockOutcome" value="HONG" checked> Hỏng</label>
-              <label class="flex items-center gap-1"><input type="radio" name="uniformAdjStockOutcome" value="HUY"> Hủy không sử dụng</label>
-            </div>
-          </div>
-          <div>
-            <label class="block font-semibold text-gray-600 mb-1 text-xs">Lý Do <span class="text-red-500">*</span></label>
-            <textarea id="uniformAdjStockReason" rows="2" class="w-full border p-1.5 rounded text-xs" placeholder="Bắt buộc nhập lý do..."></textarea>
-          </div>
-          <!-- class "contents" — cùng khuôn dynamicFieldsContainer_SUBMISSION, xem chú thích ở đó. -->
-          <div id="dynamicFieldsContainer_UNIFORM_ADJUST_STOCK" class="contents"></div>
-          <div class="flex justify-end gap-2">
-            <button type="button" data-op="submitUniformStockAdjustment" data-arg0="STOCK" class="bg-rose-600 text-white px-5 py-2 rounded text-xs font-bold hover:bg-rose-700">Báo Hỏng / Hủy</button>
-            <button type="button" data-op="closeUniformAdjStockForm" class="bg-gray-200 text-gray-700 px-5 py-2 rounded text-xs font-bold hover:bg-gray-300">✕ Thu Gọn</button>
-          </div>
-        </div>
-      </div>
-
-      <div class="bg-orange-50 p-4 rounded border border-orange-200 space-y-3">
-        <div class="flex items-center justify-between gap-2 flex-wrap">
-          <h3 class="font-bold text-orange-900 text-base flex items-center gap-2">↩️ Thu Hồi Từ Nhân Viên</h3>
-          <button type="button" data-op="openUniformAdjEmpForm" id="btnUniformAdjEmpNew" class="bg-orange-600 text-white px-4 py-1.5 rounded text-xs font-bold hover:bg-orange-700">+ Thu Hồi Đồng Phục</button>
-        </div>
-        <!-- Thu gọn form (pattern chuẩn mhVendorFormWrap) — wrap MỚI (form này trước đây không có id
-             riêng), xem openUniformAdjEmpForm()/module-dongphuc.js. -->
-        <div id="uniformAdjEmpFormWrap" class="hidden space-y-3">
-          <p class="text-xs text-orange-700">Dùng khi thu hồi lại đồng phục ĐÃ CẤP cho nhân viên (nghỉ việc, đổi size...). Nếu đồ vẫn còn tốt, chọn "Về Tồn Kho" để nhập lại kho; nếu đã hỏng/không dùng được, chọn Hỏng/Hủy.</p>
-          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <div>
-              <label class="block font-semibold text-gray-600 mb-1 text-xs">Nhân Viên <span class="text-red-500">*</span></label>
-              <input id="uniformAdjEmpEmployee" data-sdd-list="uniformStoreEmployeesDatalist" autocomplete="off" data-op-input="resolveUniformAdjEmpEmployeeInputAndRefresh" data-arg0="uniformAdjEmpEmployee" data-arg1="uniformAdjEmpEmployeeUsername" placeholder="Gõ tên hoặc tài khoản để tìm..." class="w-full border p-1.5 rounded text-xs bg-white">
-              <input type="hidden" id="uniformAdjEmpEmployeeUsername">
-            </div>
-          </div>
-          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <div>
-              <label class="block font-semibold text-gray-600 mb-1 text-xs">Mặt Hàng — Size <span class="text-red-500">*</span></label>
-              <select id="uniformAdjEmpItemSize" data-op-change="onUniformAdjEmpItemSizeChange" class="w-full border p-1.5 rounded text-xs bg-white">
-                <option value="">-- Chọn nhân viên trước --</option>
-              </select>
-            </div>
-            <div>
-              <label class="block font-semibold text-gray-600 mb-1 text-xs">Số Lượng <span class="text-red-500">*</span> <span id="uniformAdjEmpHeldHint" class="text-gray-400 font-normal"></span></label>
-              <input id="uniformAdjEmpQty" type="number" min="1" class="w-full border p-1.5 rounded text-xs">
-            </div>
-          </div>
-          <div>
-            <label class="block font-semibold text-gray-600 mb-1 text-xs">Kết Quả <span class="text-red-500">*</span></label>
-            <div class="flex gap-4 text-xs">
-              <label class="flex items-center gap-1"><input type="radio" name="uniformAdjEmpOutcome" value="TON" checked> Về Tồn Kho</label>
-              <label class="flex items-center gap-1"><input type="radio" name="uniformAdjEmpOutcome" value="HONG"> Hỏng</label>
-              <label class="flex items-center gap-1"><input type="radio" name="uniformAdjEmpOutcome" value="HUY"> Hủy không sử dụng</label>
-              <label class="flex items-center gap-1"><input type="radio" name="uniformAdjEmpOutcome" value="MAT"> Mất</label>
-            </div>
-          </div>
-          <div>
-            <label class="block font-semibold text-gray-600 mb-1 text-xs">Lý Do <span class="text-red-500">*</span></label>
-            <textarea id="uniformAdjEmpReason" rows="2" class="w-full border p-1.5 rounded text-xs" placeholder="Bắt buộc nhập lý do..."></textarea>
-          </div>
-          <!-- class "contents" — cùng khuôn dynamicFieldsContainer_SUBMISSION, xem chú thích ở đó. -->
-          <div id="dynamicFieldsContainer_UNIFORM_ADJUST_EMPLOYEE" class="contents"></div>
-          <div class="flex justify-end gap-2">
-            <button type="button" data-op="submitUniformStockAdjustment" data-arg0="EMPLOYEE" class="bg-orange-600 text-white px-5 py-2 rounded text-xs font-bold hover:bg-orange-700">Thu Hồi</button>
-            <button type="button" data-op="closeUniformAdjEmpForm" class="bg-gray-200 text-gray-700 px-5 py-2 rounded text-xs font-bold hover:bg-gray-300">✕ Thu Gọn</button>
-          </div>
-        </div>
-      </div>
-
       <div class="space-y-3">
         <div class="flex items-center justify-between gap-2 flex-wrap">
           <h3 class="font-bold text-gray-800 text-sm">📋 Lịch Sử Hỏng / Hủy / Thu Hồi</h3>
@@ -262,9 +209,9 @@
       <!-- Điều Chuyển Kho Giữa Các Siêu Thị (Phase 2) — yêu cầu: uniformStoreManage (nguồn = siêu thị
            mình); duyệt: uniformApprove/admin (uniformManage cũng duyệt được);
            lịch sử: hiện cho cả 2 vai trò, tự lọc theo canViewUniformTransferClient() bên dưới. -->
-      <div class="bg-cyan-50 p-4 rounded border border-cyan-200 space-y-3">
+      <div class="bg-slate-50 p-4 rounded border border-slate-200 space-y-3">
         <div class="flex items-center justify-between gap-2 flex-wrap">
-          <h3 class="font-bold text-cyan-900 text-base flex items-center gap-2">🔁 Điều Chuyển Kho Giữa Các Siêu Thị</h3>
+          <h3 class="font-bold text-gray-800 text-base flex items-center gap-2">🔁 Điều Chuyển Kho Giữa Các Siêu Thị</h3>
           <!-- Thu gọn form (pattern chuẩn mhVendorFormWrap) — nút này gác quyền canManageUniformStore
                (THAY form tự ẩn/hiện theo quyền như trước), xem resetUniformTransferForm()/module-dongphuc.js. -->
           <button type="button" data-op="openUniformTransferForm" id="btnUniformTransferNew" class="hidden bg-cyan-600 text-white px-4 py-1.5 rounded text-xs font-bold hover:bg-cyan-700">+ Gửi Yêu Cầu Điều Chuyển</button>
@@ -306,7 +253,7 @@
 
         <div id="uniformTransferApprovalWrap" class="hidden space-y-2">
           <div class="flex justify-between items-center flex-wrap gap-2">
-            <h4 class="font-bold text-sm text-cyan-900">⏳ Chờ Duyệt</h4>
+            <h4 class="font-bold text-sm text-gray-800">⏳ Chờ Duyệt</h4>
             <!-- Nút "🔄 Làm Mới" (11/2026, theo yêu cầu người dùng — mirror Hộp Thư Phê Duyệt, xem
                  refreshModuleScreen()/moduleRefreshLastUpdatedLabel() ở core.js) — CHỈ tải lại đúng dữ
                  liệu/giao diện màn này (nhóm lazy 'uniform'), không điều hướng/không ảnh hưởng màn khác. -->
@@ -340,7 +287,7 @@
              đây, KHÔNG tăng ngay lúc Hành Chính duyệt như kho nguồn. -->
         <div id="uniformTransferReceiveWrap" class="hidden space-y-2">
           <div class="flex justify-between items-center flex-wrap gap-2">
-            <h4 class="font-bold text-sm text-orange-900">📦 Chờ Xác Nhận Nhận Hàng (Siêu Thị Của Bạn)</h4>
+            <h4 class="font-bold text-sm text-gray-800">📦 Chờ Xác Nhận Nhận Hàng (Siêu Thị Của Bạn)</h4>
             <!-- Nút "🔄 Làm Mới" (11/2026) — cùng cơ chế refreshModuleScreen() như trên, riêng cho màn này. -->
             <div class="text-right">
               <button id="uniTransferReceiveRefreshBtn" type="button" data-op="refreshUniformTransferReceiveQueue" class="border rounded px-3 py-1.5 text-sm bg-white hover:bg-gray-50 font-semibold text-gray-700 whitespace-nowrap">🔄 Làm Mới</button>
@@ -422,29 +369,46 @@
       </div>
     </div>
 
-    <!-- Sub-tab: Tổng Quan (Dashboard, Phase 2) — uniformManage/admin xem TẤT CẢ siêu thị gộp lại + bảng
+    <!-- Tổng Quan: hiện ở đầu tab "Đăng Ký & Phân Bổ"; ai không vào được tab đó thì vẫn có nút tab riêng. uniformManage/admin xem TẤT CẢ siêu thị gộp lại + bảng
          theo từng siêu thị; uniformStoreManage CHỈ xem số của siêu thị mình (cùng quy ước scoping theo
          dept đã dùng ở mọi nơi khác của module, xem lib/recordViewScope.js). -->
-    <div id="uniformSubDashboard" class="hidden space-y-4">
-      <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <div class="bg-white p-4 rounded border text-center">
-          <div class="text-[11px] text-gray-500 font-semibold uppercase">Tổng Tồn Kho</div>
+    <div id="uniformSubDashboard" class="hidden bg-slate-50 p-4 rounded border border-slate-200 space-y-3">
+      <div class="flex items-center justify-between gap-2 flex-wrap">
+        <h3 class="font-bold text-gray-800 text-base">📈 Tổng Quan</h3>
+      </div>
+      <div id="uniformRegProgressWrap" class="hidden space-y-2">
+        <div class="flex items-center gap-2 flex-wrap">
+          <label for="uniformRegProgressPeriod" class="text-xs font-semibold text-gray-700">Tiến độ kỳ</label>
+          <select id="uniformRegProgressPeriod" data-op-change="renderUniformRegProgress" class="border p-1.5 rounded text-xs bg-white"></select>
+          <span class="text-xs text-gray-500">Bấm vào từng ô để xem tên siêu thị</span>
+        </div>
+        <div id="uniformRegProgressCards" class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-2"></div>
+        <div id="uniformRegProgressList" class="hidden bg-white border rounded p-2 text-xs text-gray-700" aria-live="polite"></div>
+      </div>
+      <div class="grid grid-cols-2 md:grid-cols-4 gap-2">
+        <div class="bg-white px-3 py-2 rounded border">
+          <div class="text-xs text-gray-600">Tồn kho siêu thị</div>
           <div id="uniformDashStatStock" class="text-2xl font-bold text-emerald-700">0</div>
         </div>
-        <div class="bg-white p-4 rounded border text-center">
-          <div class="text-[11px] text-gray-500 font-semibold uppercase">Đã Cấp NV</div>
+        <div class="bg-white px-3 py-2 rounded border">
+          <div class="text-xs text-gray-600">Đã cấp nhân viên</div>
           <div id="uniformDashStatIssued" class="text-2xl font-bold text-sky-700">0</div>
         </div>
-        <div class="bg-white p-4 rounded border text-center">
-          <div class="text-[11px] text-gray-500 font-semibold uppercase">Hỏng / Hủy</div>
+        <div class="bg-white px-3 py-2 rounded border">
+          <div class="text-xs text-gray-600">Hỏng / hủy</div>
           <div id="uniformDashStatDamaged" class="text-2xl font-bold text-rose-700">0</div>
         </div>
-        <div class="bg-white p-4 rounded border text-center">
-          <div class="text-[11px] text-gray-500 font-semibold uppercase">Mất</div>
+        <div class="bg-white px-3 py-2 rounded border">
+          <div class="text-xs text-gray-600">Mất</div>
           <div id="uniformDashStatLost" class="text-2xl font-bold text-orange-700">0</div>
         </div>
       </div>
 
+      <div class="flex items-center justify-between gap-2 flex-wrap">
+        <h4 class="font-bold text-sm text-gray-800">Chi tiết tồn kho theo mặt hàng, size, siêu thị</h4>
+        <button type="button" data-op="toggleCollapsibleCard" data-arg0="uniformDashboardBody" data-arg1="btnToggleUniformDashboard" id="btnToggleUniformDashboard" class="text-gray-600 text-xs font-bold hover:underline">▸ Mở Rộng</button>
+      </div>
+      <div id="uniformDashboardBody" class="hidden space-y-4">
       <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div class="bg-white p-4 rounded border space-y-2">
           <h4 class="font-bold text-sm text-gray-800">👕 Theo Mặt Hàng</h4>
@@ -486,6 +450,48 @@
           </table>
         </div>
       </div>
+      </div>
+    </div>
+
+    <!-- "Danh Mục Đồng Phục" (12/2026): tab "Kỳ Cấp Phát" cũ đã GỠ HẲN (theo yêu cầu người dùng) — khối
+         này giờ CHỈ còn hiện ở tab "Đăng Ký & Phân Bổ" (REGISTRATION), gác theo subTab ở
+         setUniformSubTab()/module-dongphuc.js. ID giữ NGUYÊN (uniformCatalogListWrap/
+         objectCatalogExcelTools_uniformCatalog...) — mọi hàm JS liên quan không đổi gì. -->
+    <div id="uniformCatalogSharedWrap" class="hidden bg-slate-50 p-4 rounded border border-slate-200 space-y-3">
+      <div class="flex items-center justify-between gap-2 flex-wrap">
+        <h3 class="font-bold text-gray-800 text-base flex items-center gap-2">📋 Danh Mục Đồng Phục <span id="uniformCatalogCount" class="text-xs font-semibold text-gray-500"></span></h3>
+        <div class="flex items-center gap-3 flex-wrap">
+        <!-- Thu gọn form (pattern chuẩn mhVendorFormWrap) — nút này gác quyền canEdit (THAY form tự
+             ẩn/hiện theo quyền như trước), xem renderUniformCatalogList()/module-dongphuc.js. -->
+        <button type="button" data-op="openUniformCatalogForm" id="btnUniformCatalogNew" class="hidden bg-slate-600 text-white px-4 py-1.5 rounded text-xs font-bold hover:bg-slate-700">+ Thêm Mặt Hàng</button>
+        <!-- Nút thu gọn/mở rộng CẢ KHỐI (12/2026, khối dài theo thời gian) — xem toggleCollapsibleCard() ở core.js -->
+        <button type="button" id="btnUniformCatalogCollapse" data-op="toggleCollapsibleCard" data-arg0="uniformCatalogCardBody" data-arg1="btnUniformCatalogCollapse" class="text-xs text-gray-600 font-bold hover:underline">▸ Mở Rộng</button>
+        </div>
+      </div>
+      <div id="uniformCatalogCardBody" class="hidden space-y-3">
+        <p class="text-xs text-gray-500">Mỗi mặt hàng và size có 1 Mã SKU riêng, tự sinh khi siêu thị xác nhận nhận lần đầu.</p>
+        <div id="uniformCatalogAdminForm" class="hidden grid grid-cols-1 md:grid-cols-4 gap-2 items-end">
+          <div>
+            <label class="block font-semibold text-gray-600 mb-1 text-xs">Tên Đồng Phục</label>
+            <input id="uniformCatalogName" placeholder="VD: Áo đồng phục nam" class="w-full border p-1.5 rounded text-xs">
+          </div>
+          <div>
+            <label class="block font-semibold text-gray-600 mb-1 text-xs">Các Size (cách nhau bằng dấu phẩy)</label>
+            <input id="uniformCatalogSizes" placeholder="VD: S, M, L, XL" class="w-full border p-1.5 rounded text-xs">
+          </div>
+          <div>
+            <label class="block font-semibold text-gray-600 mb-1 text-xs">Ghi Chú (tuỳ chọn)</label>
+            <input id="uniformCatalogNote" placeholder="VD: hàng mới về, ưu tiên size L trở lên" class="w-full border p-1.5 rounded text-xs">
+          </div>
+          <div>
+            <button type="button" id="uniformCatalogSubmitBtn" data-op="saveUniformCatalogItem" class="bg-gray-600 text-white px-4 py-1.5 rounded text-xs font-bold hover:bg-gray-700">+ Thêm</button>
+            <button type="button" id="uniformCatalogCancelEditBtn" data-op="cancelEditUniformCatalogItem" class="hidden ml-2 text-gray-600 text-xs font-bold hover:underline">✕ Huỷ Sửa</button>
+            <button type="button" data-op="closeUniformCatalogForm" class="ml-2 text-gray-600 text-xs font-bold hover:underline">✕ Thu Gọn</button>
+          </div>
+        </div>
+        <div id="uniformCatalogListWrap"></div>
+        <div id="objectCatalogExcelTools_uniformCatalog" class="hidden"></div>
+      </div>
     </div>
 
     <!-- Sub-tab: Đăng Ký & Phân Bổ (12/2026, lib/uniformCentralRegistration.js) — kho trung tâm + kỳ
@@ -498,8 +504,17 @@
       <div id="uniformStockInWrap" class="hidden bg-slate-50 p-4 rounded border border-slate-200 space-y-3">
         <div class="flex items-center justify-between gap-2 flex-wrap">
           <h3 class="font-bold text-gray-800 text-base flex items-center gap-2">🏬 Kho Trung Tâm</h3>
-          <button type="button" data-op="openUniformStockInForm" id="btnUniformStockInNew" class="bg-slate-600 text-white px-4 py-1.5 rounded text-xs font-bold hover:bg-slate-700">+ Nhập Kho</button>
+          <div class="flex items-center gap-3 flex-wrap">
+            <button type="button" data-op="downloadUniformStockInTemplate" class="text-gray-700 text-xs font-bold hover:underline">⬇️ Tải Mẫu</button>
+            <button type="button" data-op="exportUniformCentralStockExcel" class="text-gray-700 text-xs font-bold hover:underline">📤 Xuất Excel</button>
+            <button type="button" data-op="triggerUniformStockInImport" class="text-gray-700 text-xs font-bold hover:underline">📥 Nhập Kho Bằng File</button>
+            <input type="file" id="uniformStockInImportFile" accept=".xlsx,.csv" class="hidden" data-op-change="onUniformStockInImportFileChange" data-arg-event="0">
+            <button type="button" data-op="openUniformStockInForm" id="btnUniformStockInNew" class="bg-slate-600 text-white px-4 py-1.5 rounded text-xs font-bold hover:bg-slate-700">+ Nhập Kho</button>
+            <button type="button" data-op="toggleCollapsibleCard" data-arg0="uniformCentralStockBody" data-arg1="btnToggleUniformCentralStock" id="btnToggleUniformCentralStock" class="text-gray-600 text-xs font-bold hover:underline">▾ Thu Gọn</button>
+          </div>
         </div>
+        <div id="uniformStockInImportStatus" class="text-xs text-gray-600"></div>
+        <div id="uniformStockInImportPreview" class="hidden space-y-2 bg-white p-3 rounded border text-xs"></div>
         <div id="uniformStockInFormWrap" class="hidden grid grid-cols-1 md:grid-cols-4 gap-2 items-end bg-white p-3 rounded border">
           <div>
             <label class="block font-semibold text-gray-600 mb-1 text-xs">Mặt Hàng</label>
@@ -524,6 +539,7 @@
             <button type="button" data-op="closeUniformStockInForm" class="ml-2 text-gray-600 text-xs font-bold hover:underline">✕ Thu Gọn</button>
           </div>
         </div>
+        <div id="uniformCentralStockBody" class="space-y-3">
         <div class="overflow-x-auto">
           <table class="w-full border-collapse text-xs bg-white">
             <thead><tr class="bg-gray-100 text-left">
@@ -540,15 +556,18 @@
             <tbody id="uniformStockInHistoryBody"></tbody>
           </table>
         </details>
+        </div>
       </div>
 
       <!-- B) Tạo Kỳ Đăng Ký (Hành Chính — uniformManage) -->
       <div id="uniformRegPeriodWrap" class="hidden bg-slate-50 p-4 rounded border border-slate-200 space-y-3">
         <div class="flex items-center justify-between gap-2 flex-wrap">
           <h3 class="font-bold text-gray-800 text-base flex items-center gap-2">🗓️ Kỳ Đăng Ký Đồng Phục</h3>
+          <div class="flex items-center gap-3 flex-wrap">
           <button type="button" data-op="openUniformRegPeriodForm" id="btnUniformRegPeriodNew" class="bg-teal-700 text-white px-4 py-1.5 rounded text-xs font-bold hover:bg-teal-800">+ Tạo Kỳ Đăng Ký</button>
           <!-- Nút thu gọn/mở rộng danh sách kỳ (12/2026, khối dài theo thời gian) — xem toggleCollapsibleCard() ở core.js -->
           <button type="button" id="btnUniformRegPeriodsListCollapse" data-op="toggleCollapsibleCard" data-arg0="uniformRegPeriodsListWrap" data-arg1="btnUniformRegPeriodsListCollapse" class="text-xs text-gray-600 font-bold hover:underline">▾ Thu Gọn</button>
+          </div>
         </div>
         <div id="uniformRegPeriodFormWrap" class="hidden space-y-2 bg-white p-3 rounded border">
           <div class="grid grid-cols-1 md:grid-cols-2 gap-2">

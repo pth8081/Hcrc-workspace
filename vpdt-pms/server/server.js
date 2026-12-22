@@ -58,6 +58,7 @@ const employeeProfileRoutes = require('./routes/employeeProfile');
 const adminCatalogRoutes = require('./routes/adminCatalog');
 const positionTypesRoutes = require('./routes/positionTypes');
 const objectCatalogImportRoutes = require('./routes/objectCatalogImport');
+const uniformStockInImportRoutes = require('./routes/uniformStockInImport');
 const mixedApprovalExcelImportRoutes = require('./routes/mixedApprovalExcelImport');
 const workflowExcelImportRoutes = require('./routes/workflowExcelImport');
 const approvalGroupsExcelImportRoutes = require('./routes/approvalGroupsExcelImport');
@@ -235,6 +236,7 @@ app.use('/api/admin', adminCatalogRoutes);
 // objectCatalogImport: Tải Mẫu/đọc file Nhập Excel cho danh mục dạng object + Vị Trí Làm Việc (10/2026) —
 // mỗi route tự gắn requireAuth + gate quyền riêng, CHỈ parse/validate, không ghi CSDL.
 app.use('/api/admin', objectCatalogImportRoutes);
+app.use('/api/uniform-stock-in', uniformStockInImportRoutes);
 // mixedApprovalExcelImport: Tải Mẫu/đọc file Nhập Excel cho "🏬 Quy Trình Đặt Hàng Siêu Thị"/"🏪 QT Giá Bán
 // Buôn (Siêu Thị)" (10/2026, lib/mixedApprovalExcel.js) — CHỈ parse/validate, không ghi CSDL (xem chú
 // thích đầy đủ ở routes/mixedApprovalExcelImport.js).

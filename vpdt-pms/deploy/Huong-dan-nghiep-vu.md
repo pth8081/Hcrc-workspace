@@ -15211,3 +15211,30 @@ xem trước.
 - **Tra một tài khoản** (chỉ đọc): `node scripts/diagnose-user-perms.js <tên đăng nhập>`.
 
 **Triển khai**: chỉ copy code + `pm2 restart`.
+
+
+## Đồng Phục: Tổng Quan kỳ đăng ký, nhập kho bằng file, giao diện gọn hơn (12/2026, v32.61)
+
+- **Tab "📝 Đăng Ký & Phân Bổ" đứng đầu** và mở sẵn khi vào module (với người có quyền ở tab này).
+- **"📈 Tổng Quan" chuyển vào đầu tab này.** Người không vào được tab Đăng Ký & Phân Bổ vẫn
+  có nút tab Tổng Quan riêng như cũ.
+- **Tiến độ kỳ** (chỉ Hành Chính): chọn kỳ để xem số siêu thị, bấm vào ô để xem tên.
+
+  | Ô | Nghĩa |
+  |---|---|
+  | Đã đăng ký | Mọi siêu thị đã gửi đăng ký trong kỳ |
+  | Chưa đăng ký | Siêu thị trong danh mục chưa gửi |
+  | Chờ phân bổ | Đã gửi, Hành Chính chưa "Xác Nhận Cấp Phát" |
+  | Đã phân bổ | Hành Chính đã xác nhận cấp phát |
+  | Chờ siêu thị xác nhận | Đã phân bổ, siêu thị chưa "Xác Nhận Đã Nhận" |
+  | Siêu thị đã xác nhận | Siêu thị đã xác nhận nhận hàng |
+
+- **Nhập kho trung tâm bằng file**: "⬇️ Tải Mẫu" (có sẵn mọi mặt hàng và size), điền cột
+  Số Lượng Nhập, "📥 Nhập Kho Bằng File", xem trước rồi bấm Nhập. Dòng trống hoặc 0 được bỏ
+  qua; dòng lỗi hiện rõ và không được nhập. Số lượng gõ liền (1000, không gõ 1.000). Số
+  lượng **cộng thêm** vào kho, nhập lại cùng một file sẽ cộng thêm lần nữa.
+  "📤 Xuất Excel" ra tồn kho và lịch sử nhập.
+- **Gọn giao diện**: Danh Mục Đồng Phục và bảng chi tiết tồn kho thu gọn sẵn; ba thao tác Cấp /
+  Thu Hồi / Báo Hỏng gom vào một thanh ở tab Xác Nhận / Cấp Phát.
+
+**Triển khai**: chỉ copy code + `pm2 restart`.

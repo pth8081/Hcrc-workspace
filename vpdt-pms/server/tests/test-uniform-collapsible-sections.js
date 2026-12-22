@@ -66,6 +66,8 @@ async function main() {
     await run.run('REGISTRATION (HC): "📋 Danh Mục Đồng Phục" thu gọn/mở lại đúng', async () => {
       await loginAs(page, HC);
       await openSubTab(page, 'REGISTRATION');
+      assert(!(await page.locator('#uniformCatalogCardBody').isVisible()), 'Danh Mục thu gọn sẵn (v32.61)');
+      await page.click('#btnUniformCatalogCollapse');
       await assertToggleWorks(page, 'uniformCatalogCardBody', 'btnUniformCatalogCollapse', 'Danh Mục Đồng Phục');
     });
 
