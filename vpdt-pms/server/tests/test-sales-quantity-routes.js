@@ -322,6 +322,10 @@ async function main() {
         assertEqual(res.body.byDept['Siêu Thị A'].SKU1, 10); assertEqual(res.body.byDept['Siêu Thị B'].SKU2, 16);
         res = await get(STORE_A);
         assertEqual(res.status, 400); assertIncludes(res.body.error, 'Mã Điểm 004');
+        partnerHandler = (req, res) => { res.writeHead(400); res.end('{"error":"fields khong hop le"}'); };
+        res = await get(STORE_A);
+        assertEqual(/không nhận Mã Điểm/.test(res.body.error || ''), false, 'lỗi 400 khác không được đổ cho Mã Điểm');
+        assertEqual(res.status >= 400, true);
       } finally { partnerHandler = prevHandler; }
     });
 

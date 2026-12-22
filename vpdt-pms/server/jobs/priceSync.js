@@ -99,12 +99,14 @@ async function syncStorePriceCatalog(maDiemRaw, { force = false } = {}) {
 }
 
 // Tài liệu đối tác (22/12/2026): capNhatLuc là lần gần nhất giá của ĐÚNG mã đó thay đổi; mốc mới nhất trong nhiều
-// mã phải là hôm nay hoặc hôm qua, cũ hơn nghĩa là hệ thống giá phía họ đã ngừng cập nhật. Báo 1 lần/ngày.
+// mã phải là hôm nay hoặc hôm qua, cũ hơn nghĩa là hệ thống giá phía họ đã ngừng cập nhật. Báo 1 lần/ngày (mỗi tiến trình).
 const PARTNER_PRICE_STALE_MS = 48 * 60 * 60 * 1000;
 function warnIfPartnerPricesStale(maDiem, rows) {
   const newest = rows.reduce((max, r) => Math.max(max, Date.parse(r.capNhatLuc) || 0), 0);
+  // So với lúc LẤY giá, không phải bây giờ: lượt chạy tiếp có dòng đã lấy từ gần 1 ngày trước.
+  const someFresh = rows.some(r => Date.parse(r.layLuc) - (Date.parse(r.capNhatLuc) || 0) < PARTNER_PRICE_STALE_MS);
   const today = new Date().toDateString();
-  if (!newest || Date.now() - newest < PARTNER_PRICE_STALE_MS || timing.staleWarnedOn === today) return;
+  if (!newest || someFresh || timing.staleWarnedOn === today) return;
   timing.staleWarnedOn = today;
   console.error(`⛔ jobs/priceSync: giá phía BRGMART có vẻ ngừng cập nhật — mốc đổi giá mới nhất của Mã Điểm ${maDiem} là ${new Date(newest).toLocaleString('vi-VN')}. Báo IT BRGMART kiểm tra.`);
 }
@@ -186,7 +188,7 @@ async function syncOneMaDiem(maDiem, creds, force) {
     if (!await updatePriceSyncSlot(maDiem, slot.id, { at: new Date().toISOString() })) return { maDiem, skipped: true, reason: 'lost_slot' };
     await save(slot.startedAt);
     await updatePriceSyncSlot(maDiem, slot.id, null);
-    warnIfPartnerPricesStale(maDiem, [...prices.values()]);
+    warnIfPartnerPricesStale(maDiem, [...prices.values()].filter(r => r.layLuc >= slot.startedAt)); // chỉ mã lấy trong lượt này
     const message = `Đồng bộ bảng giá Mã Điểm ${maDiem}: ${okCount}/${todo.length} mã có giá, ${noPriceCount} mã đối tác không có giá, ${errorCount} mã lỗi.`;
     if (errorCount) console.error(`⛔ jobs/priceSync: ${message} Các mã lỗi giữ giá cũ, lỗi cuối: ${lastError}`);
     else console.log(`✅ jobs/priceSync: ${message}`);

@@ -271,7 +271,12 @@ const releasePriceSyncSlot = async (maDiem) => { delete appDataStore.priceSyncLo
   const row = (c) => priceSnapshots['700'].rows.find(x => x.maHang === c);
   check('lưu mã vạch phụ, mã chỉ có 1 mã vạch thì không lưu danh sách', row('C1').dsMaVach.join() === '111,222' && !('dsMaVach' in row('C2')), priceSnapshots['700'].rows);
   check('còn mã mới đổi giá thì không báo, dù mã khác đổi giá đã lâu', errLog.length === 0, errLog);
+  // Lượt dở bắt đầu 23 giờ trước: C1 lấy lúc đó, giá đổi trước đó 26 giờ -> hợp lệ, không báo.
+  priceSnapshots['700'] = { rows: [{ maHang: 'C1', layLuc: ago(22 * H), capNhatLuc: ago(48.5 * H) }], fetchedAt: oldAt };
+  appDataStore.priceSyncLocks['700'] = { id: 'x', at: ago(H), startedAt: ago(23 * H), after: 'C1' };
   mockPriceResults.C2.capNhatLuc = ago(72 * H);
+  await resumePriceSyncs();
+  check('chạy tiếp lượt dở: xét theo lúc lấy giá nên không báo sai', errLog.length === 0 && !appDataStore.priceSyncLocks['700'], errLog);
   await syncStorePriceCatalog('700', { force: true }); await syncStorePriceCatalog('700', { force: true });
   check('mọi mã đều cũ quá 2 ngày: báo đúng 1 lần', errLog.length === 1 && /ngừng cập nhật/.test(errLog[0]), errLog);
   console.error = realErr;

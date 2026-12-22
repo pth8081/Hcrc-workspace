@@ -440,6 +440,14 @@ router.get('/sales-quantity/report-all', async (req, res) => {
 // quyền SERVER-SIDE (resolveShelfReportableDepts(), giống /system-inventory/report-all) — KHÔNG tin
 // danh sách siêu thị/Mã Điểm client gửi lên.
 const SALES_QTY_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+// Mã Điểm sai thường trực thì mỗi lượt xem đều gặp — chỉ ghi Nhật Ký Lỗi 1 lần/ngày (mỗi tiến trình).
+const badStoreCodeLogged = new Map();
+function logBadStoreCodeOncePerDay(key, message) {
+  const today = new Date().toDateString();
+  if (badStoreCodeLogged.get(key) === today) return;
+  badStoreCodeLogged.set(key, today);
+  console.error('⛔ /sales-quantity/report-range: kiểm tra lại Mã Điểm ở Danh Mục Siêu Thị —', message);
+}
 const SALES_QTY_MAX_RANGE_DAYS = 31; // giới hạn của đối tác từ bản 1.1 (22/12/2026)
 router.get('/sales-quantity/report-range', async (req, res) => {
   try {
@@ -492,10 +500,11 @@ router.get('/sales-quantity/report-range', async (req, res) => {
           ({ rows } = await fetchDay());
         } catch (err) {
           if (!(err instanceof SalesQuantityApiFilterError)) throw err;
-          if (codes.length === 1) return res.status(400).json({ error: `BRGMART không nhận Mã Điểm ${codes[0]} của siêu thị này. Báo quản trị kiểm tra lại ở Danh Mục Siêu Thị.` });
-          console.error('⛔ /sales-quantity/report-range: kiểm tra lại Mã Điểm ở Danh Mục Siêu Thị —', err.message);
+          // Lấy lại không lọc: vẫn lỗi thì nguyên nhân không phải Mã Điểm, để lỗi thật đi tiếp.
           maDiem = undefined;
           ({ rows } = await fetchDay());
+          logBadStoreCodeOncePerDay(codes.join(','), err.message);
+          if (codes.length === 1) return res.status(400).json({ error: `BRGMART không nhận Mã Điểm ${codes[0]} của siêu thị này. Báo quản trị kiểm tra lại ở Danh Mục Siêu Thị.` });
         }
       } catch (err) {
         if (err instanceof SalesQuantityApiAuthError) return res.status(502).json({ error: `Không gọi được API Số Lượng Bán: ${err.message}` });

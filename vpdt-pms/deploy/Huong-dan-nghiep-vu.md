@@ -15398,11 +15398,13 @@ Số Lượng Bán 1.2, Giá Bán 1.0, Tồn Kho 1.4. Cấu hình (địa chỉ,
 
 - **Số bán theo khoảng ngày**: gửi kèm Mã Điểm để BRGMART lọc sẵn, không phải tải số bán của mọi siêu thị. Tab của
   một siêu thị chỉ lấy đúng siêu thị đó.
-  - Có Mã Điểm khai sai thì BRGMART từ chối cả lượt: hệ thống ghi Nhật Ký Lỗi rồi lấy lại không lọc như trước. Nếu chỉ
-    xem một siêu thị thì báo thẳng Mã Điểm nào sai.
+  - Có Mã Điểm khai sai thì BRGMART từ chối cả lượt: hệ thống ghi Nhật Ký Lỗi rồi lấy lại không lọc như trước. Xem một
+    siêu thị chỉ có một Mã Điểm thì báo thẳng Mã Điểm đó sai.
 - **Giá**: `capNhatLuc` là lần gần nhất giá của đúng mã đó thay đổi, màn Kiểm Tra Giá ghi "Giá đổi lần cuối".
-  Mốc mới nhất của cả siêu thị cũ hơn 2 ngày thì hệ thống ghi Nhật Ký Lỗi (1 lần/ngày) để báo IT BRGMART.
-- Bảng giá lưu trên máy có thêm mã vạch phụ, quét mã vạch phụ lúc mất mạng vẫn ra giá.
+  Mốc mới nhất của cả siêu thị cũ hơn 2 ngày thì hệ thống ghi Nhật Ký Lỗi (mỗi ngày một lần cho mỗi tiến trình máy chủ) để báo
+  IT BRGMART.
+- Bảng giá lưu trên máy có thêm mã vạch phụ, quét mã vạch phụ lúc mất mạng vẫn ra giá. Có tác dụng sau lượt
+  đồng bộ giá kế tiếp của từng siêu thị.
 - **Tồn Kho**: không phải sửa. Hệ thống vẫn lấy mọi siêu thị trong một lượt vì cần đủ số cho các báo cáo.
 
 **Triển khai**: chỉ copy code + `pm2 restart`.

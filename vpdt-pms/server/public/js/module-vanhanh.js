@@ -4025,9 +4025,11 @@ async function shelfTotalSalesLoadRange(cfg) {
   if (!dateFrom || !dateTo) { if (statusEl) statusEl.textContent = '⚠️ Vui lòng chọn đủ Từ Ngày và Đến Ngày.'; return; }
   if (statusEl) statusEl.textContent = '⏳ Đang tải, khoảng ngày dài có thể mất vài phút...';
   const seq = shelfTotalSalesSeq[cfg.statusId] = (shelfTotalSalesSeq[cfg.statusId] || 0) + 1;
+  const dept = getEffectiveShelfDept();
   const result = await fetchShelfSalesQuantityForOwnDeptRange(dateFrom, dateTo);
   if (!result) return; // 401 -> đã tự chuyển hướng đăng nhập lại
   if (seq !== shelfTotalSalesSeq[cfg.statusId]) return;
+  if (dept !== getEffectiveShelfDept()) { if (statusEl) statusEl.textContent = 'Đã đổi siêu thị — bấm "Xem Tổng Bán" để tải số của siêu thị mới.'; return; }
   if (result.error) { if (statusEl) statusEl.textContent = `⛔ ${result.error}`; return; }
   cfg.setRange(result);
   const noDataText = result.byMaHang ? '' : ' BRGMART không có số bán của siêu thị này trong khoảng ngày đã chọn.';
@@ -6303,7 +6305,8 @@ function findShelfPriceCatalogOffline(maHang, maVach) {
     if (hit) return hit;
   }
   if (maVach) {
-    const hit = rows.find(r => rowHasMaVach(r, String(maVach)));
+    // Mã vạch chính trước, mã phụ sau: phòng mã phụ của hàng này trùng mã chính của hàng khác.
+    const hit = rows.find(r => r.maVach && String(r.maVach) === String(maVach)) || rows.find(r => rowHasMaVach(r, String(maVach)));
     if (hit) return hit;
   }
   return null;
