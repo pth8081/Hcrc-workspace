@@ -15184,3 +15184,18 @@ trong file này còn nhắc tới 2 màn đó không còn áp dụng.
   `uniformApprove` nay chỉ còn dùng để duyệt Điều Chuyển Kho.
 
 **Triển khai**: chỉ copy code + `pm2 restart`.
+
+## Ma Trận Phân Quyền: sửa lỗi tự khoá module khi nhập Excel / Sửa Nhanh Trên Web (12/2026, v32.60)
+
+Ô "Quyền Vào Module" (Mục 0) chưa từng đặt nghĩa là được vào, nhưng Ma Trận hiện
+thành "N"/không tích. Lưu lại, kể cả chỉ để cấp một quyền khác, sẽ khoá luôn
+module đó mà bảng xem trước không báo. Người dùng thấy "được cấp quyền nhưng
+không thấy". Nay hiện đúng "Y", và mọi thay đổi khoá/mở module đều hiện ở bảng
+xem trước.
+
+- **Tài khoản đã bị khoá nhầm trước đó không tự mở lại**: vào Phân Quyền, sửa
+  tài khoản, tích lại module ở Mục 0.
+- **File Excel đã xuất trước bản này** còn chữ "N" cũ: nên xuất lại trước khi sửa.
+- **Tra một tài khoản** (chỉ đọc): `node scripts/diagnose-user-perms.js <tên đăng nhập>`.
+
+**Triển khai**: chỉ copy code + `pm2 restart`.

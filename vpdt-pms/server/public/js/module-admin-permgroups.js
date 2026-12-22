@@ -784,6 +784,11 @@ function flattenPermsForMatrix(perms) {
   flattenPermsForMatrixInto(perms || {}, '', out);
   return out;
 }
+// Khoá Quyền Vào Module (Mục 0) chưa đặt nghĩa là ĐƯỢC vào (hasModuleAccess() chỉ chặn khi === false), ngược
+// với quyền thường — đọc nhầm thành "N" thì lưu lại sẽ khoá module của người ta mà không hiện ở phần thay đổi.
+function permMatrixFlagOn(flat, path) {
+  return path.startsWith('moduleAccess.') ? flat[path] !== false : flat[path] === true;
+}
 // Ghi giá trị vào ĐÚNG vị trí lồng nhau theo dot-path (ngược lại flattenPermsForMatrix()) — tự tạo các
 // object cha còn thiếu dọc đường, KHÔNG đụng tới các nhánh khác của object đích.
 function setPermMatrixDeep(obj, path, value) {
@@ -854,7 +859,7 @@ function buildPermMatrixSheets(cols, identityColumns, entities, identityRowFn, e
     const columns = [...identityColumns, ...groupCols.map(c => ({ header: permMatrixColumnHeader(c), key: PERM_MATRIX_COL_PREFIX + c, width: 24 }))];
     const rows = entities.map((e, idx) => {
       const row = identityRowFn(e);
-      groupCols.forEach(c => { row[PERM_MATRIX_COL_PREFIX + c] = flatByEntity[idx][c] === true ? 'Y' : 'N'; });
+      groupCols.forEach(c => { row[PERM_MATRIX_COL_PREFIX + c] = permMatrixFlagOn(flatByEntity[idx], c) ? 'Y' : 'N'; });
       return row;
     });
     return { sheetName: groupName, columns, rows };
@@ -981,7 +986,7 @@ function buildPermMatrixRowChanges(kind, target, row) {
     if (rawVal && rawVal !== 'Y' && rawVal !== 'N' && rawVal !== 'TRUE' && rawVal !== 'FALSE') {
       unrecognizedCells.push({ header, raw: row[header] });
     }
-    setPermMatrixDeep(formPerms, path, newVal);
+    if (newVal !== permMatrixFlagOn(flatOld, path)) setPermMatrixDeep(formPerms, path, newVal);
   });
 
   // Cùng công thức mergePerms(mergeGroupsBasePerms(...), diffPerms(...)) mà saveUser()/savePermGroup()
@@ -1001,8 +1006,8 @@ function buildPermMatrixRowChanges(kind, target, row) {
   Object.keys(row).forEach(header => {
     const path = resolvePermMatrixColumnKey(header);
     if (path == null) return;
-    const oldVal = flatOld[path] === true;
-    const finalVal = flatNew[path] === true;
+    const oldVal = permMatrixFlagOn(flatOld, path);
+    const finalVal = permMatrixFlagOn(flatNew, path);
     if (finalVal !== oldVal) changes.push({ label: `Quyền: ${PERM_KEY_VN_LABELS[path] || path}`, oldValue: oldVal ? 'Y' : 'N', newValue: finalVal ? 'Y' : 'N' });
   });
 
@@ -1291,7 +1296,7 @@ function pmQuickEditGroupFromPseudoKey(key) {
 function pmQuickEditCellChecked(entity, key, flat) {
   const g = pmQuickEditGroupFromPseudoKey(key);
   if (g) return (entity.groupIds || []).some(gid => String(gid) === String(g.id));
-  return flat[key] === true;
+  return permMatrixFlagOn(flat, key);
 }
 
 // Header NGANG (10/2026, theo yêu cầu người dùng "quy ngang cho dễ nhìn" thay vì xoay dọc
