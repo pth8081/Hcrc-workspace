@@ -56,6 +56,14 @@ const state = createMockState({
       await page.selectOption('#uniformRegProgressPeriod', '9');
       assertEqual(await cards(), '1,4,0,1,0,1');
     });
+    await run.run('Chưa có kỳ nào: vẫn hiện đủ 6 ô bằng 0 kèm hướng dẫn, bấm ô không lỗi; có kỳ thì hiện số', async () => {
+      await page.evaluate(() => { window.__p = DB.uniformRegPeriods; DB.uniformRegPeriods = []; renderUniformRegProgress(); });
+      assertEqual(await cards(), '0,0,0,0,0,0');
+      assert((await page.innerText('#uniformRegProgressWrap')).includes('Tạo Kỳ Đăng Ký'), 'Phải có hướng dẫn');
+      await page.click('[data-arg0="NOT_REGISTERED"]'); await page.click('[data-arg0="NOT_REGISTERED"]');
+      await page.evaluate(() => { DB.uniformRegPeriods = window.__p; renderUniformRegProgress(); });
+      assertEqual(await cards(), '4,1,2,2,1,1');
+    });
     await run.run('Siêu thị không thấy Tiến độ kỳ của toàn hệ thống', async () => {
       await login(GD); assert(!(await page.isVisible('#uniformRegProgressWrap')), 'Phải ẩn');
     });

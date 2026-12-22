@@ -1644,13 +1644,13 @@ function renderUniformTransfersTable() {
 // Tiến độ 1 kỳ đăng ký theo siêu thị (Hành Chính). SUBMITTED = chờ phân bổ; ALLOCATED = đã phân bổ, chờ siêu
 // thị xác nhận; RECEIVED = đã phân bổ và siêu thị đã xác nhận nhận.
 let uniformRegDashOpenKey = null; // ô đang mở danh sách siêu thị
-function computeUniformRegProgress(periodId) {
+function computeUniformRegProgress(periodId) { // periodId null = chưa có kỳ nào: mọi ô bằng 0
   const regs = (DB.uniformRegistrations || []).filter(r => r.periodId === periodId);
   const depts = (...st) => regs.filter(r => !st.length || st.includes(r.status)).map(r => r.dept).sort((a, b) => a.localeCompare(b, 'vi'));
   const registered = new Set(regs.map(r => r.dept));
   return [
     { key: 'REGISTERED', label: 'Đã đăng ký', cls: 'text-indigo-700', depts: depts() },
-    { key: 'NOT_REGISTERED', label: 'Chưa đăng ký', cls: 'text-gray-600', depts: (DB.stores || []).filter(s => !registered.has(s)) },
+    { key: 'NOT_REGISTERED', label: 'Chưa đăng ký', cls: 'text-gray-600', depts: periodId == null ? [] : (DB.stores || []).filter(s => !registered.has(s)) },
     { key: 'WAIT_ALLOC', label: 'Chờ phân bổ', cls: 'text-amber-700', depts: depts('SUBMITTED') },
     { key: 'ALLOCATED', label: 'Đã phân bổ', cls: 'text-sky-700', depts: depts('ALLOCATED', 'RECEIVED') },
     { key: 'WAIT_CONFIRM', label: 'Chờ siêu thị xác nhận', cls: 'text-orange-700', depts: depts('ALLOCATED') },
@@ -1670,14 +1670,17 @@ function renderUniformRegProgress() {
     ? periods.map(p => `<option value="${p.id}">${escapeHtml(p.name)}${isUniformRegPeriodClosedClient(p) ? ' (đã đóng)' : ' (đang mở)'}</option>`).join('')
     : '<option value="">Chưa có kỳ đăng ký</option>';
   if (periods.some(p => String(p.id) === prev)) sel.value = prev;
-  const cards = periods.length ? computeUniformRegProgress(Number(sel.value)) : [];
-  document.getElementById('uniformRegProgressCards').innerHTML = cards.length ? cards.map(c => {
+  // 6 ô luôn hiện, kể cả khi chưa có kỳ nào.
+  const cards = computeUniformRegProgress(periods.length ? Number(sel.value) : null);
+  document.getElementById('uniformRegProgressHint').textContent = periods.length
+    ? 'Bấm vào từng ô để xem tên siêu thị' : 'Chưa có kỳ nào. Bấm "+ Tạo Kỳ Đăng Ký" ở khối Kỳ Đăng Ký Đồng Phục để bắt đầu.';
+  document.getElementById('uniformRegProgressCards').innerHTML = cards.map(c => {
     const isOpen = uniformRegDashOpenKey === c.key;
     return `<button type="button" data-op="toggleUniformRegProgressCard" data-arg0="${c.key}" aria-expanded="${isOpen}" class="text-left px-3 py-2 rounded border ${isOpen ? 'bg-teal-50 border-teal-700' : 'bg-white hover:bg-gray-50'}">
       <span class="block text-xs text-gray-600">${c.label}</span>
       <span class="block text-2xl font-bold ${c.cls}">${c.depts.length}</span>
     </button>`;
-  }).join('') : '<p class="col-span-full text-xs text-gray-500">Chưa có kỳ nào. Bấm "+ Tạo Kỳ Đăng Ký" ở khối Kỳ Đăng Ký Đồng Phục để bắt đầu.</p>';
+  }).join('');
   const open = cards.find(c => c.key === uniformRegDashOpenKey);
   const list = document.getElementById('uniformRegProgressList');
   list.classList.toggle('hidden', !open);

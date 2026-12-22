@@ -15258,3 +15258,11 @@ xem trước.
 - File xuất Nhật Ký Lỗi Hệ Thống đổi tên thành `hws_error_logs_export.xlsx`.
 
 **Triển khai**: chỉ copy code + `pm2 restart`.
+
+
+## Đồng Phục: 6 ô tiến độ kỳ luôn hiện (12/2026, v32.63)
+
+Tổng Quan luôn hiện đủ 6 ô tiến độ (Đã đăng ký, Chưa đăng ký, Chờ phân bổ, Đã phân bổ, Chờ siêu
+thị xác nhận, Siêu thị đã xác nhận). Chưa tạo kỳ nào thì các ô bằng 0.
+
+**Triển khai**: chỉ copy code + `pm2 restart`.
