@@ -8245,77 +8245,15 @@ function computeAllEmployeeUniformHoldings(allIssuancesOfStore, allAdjustmentsOf
   return Array.from(held.values()).filter(r => r.held > 0);
 }
 
-// ===== Duyệt kỳ cấp phát (Phase 2 — cổng duyệt Ở CẤP KỲ, TRƯỚC bước Giám Đốc Siêu Thị tự xác nhận) =====
-// uniformApprove (quyền MỚI, admin cũng qua được) — người có quyền này duyệt/từ chối CẢ KỲ 1 lần
-// (không phải luồng nhiều bước qua lib/workflowEngine.js, chỉ 1 cờ trạng thái phẳng giống hệt khuôn
-// confirmUniformAllocation() ở trên). PENDING_APPROVAL (mặc định lúc tạo, xem lib/createValidation.js)
-// -> APPROVED (Giám Đốc Siêu Thị mới bắt đầu xác nhận được, xem confirmUniformAllocation() bên dưới) |
-// REJECTED (TERMINAL — không kỳ nào quay lại xác nhận được nữa, đúng khuôn "từ chối là điểm dừng cứng"
-// đã dùng ở mọi nơi khác trong hệ thống — kiểm tra lại NGAY TRONG confirmUniformAllocation(), không chỉ
-// chặn ở đây, vì API xác nhận có thể bị gọi thẳng bỏ qua bước duyệt trên giao diện).
-// Kỳ tạo TRƯỚC Phase 2 (không có field approvalStatus) coi như đã được chấp nhận từ trước (bỏ qua cổng
-// này) — tránh chặn ngược các phân bổ PENDING_CONFIRM đã tồn tại từ trước khi tính năng này ra đời.
-// uniformManage được GỘP thêm năng lực uniformApprove (quyết định người dùng thực tế: quy trình tách
-// vai trò tạo/duyệt ban đầu gây kẹt kỳ cấp phát khi không ai được cấp riêng uniformApprove sau khi
-// tính năng ra mắt — Hành Chính có uniformManage giờ tự duyệt được kỳ mình tạo luôn, không cần cấp
-// thêm quyền uniformApprove riêng nữa, nhưng quyền uniformApprove ĐỘC LẬP vẫn còn tác dụng cho người
-// chỉ cần duyệt mà không cần tạo/quản lý kỳ).
+// canApproveUniform — quyền duyệt chung của Đồng Phục (DÙNG CHUNG cho Điều Chuyển Kho, xem
+// canApproveUniformTransfer() bên dưới). Trước đây còn gác thêm "Duyệt Kỳ Cấp Phát" (tab "Kỳ Cấp Phát"
+// cũ) — đã GỠ (12/2026, theo yêu cầu người dùng xoá hẳn tab đó) cùng với approveUniformPeriod()/
+// rejectUniformPeriod()/assertNotSelfDecidingUniformPeriod()/editUniformPeriod()/confirmUniformAllocation()
+// (OLD, khác hẳn uniformReg.prepareConfirmAllocation() — lib/uniformCentralRegistration.js, vẫn còn và
+// không liên quan). uniformManage GỘP thêm năng lực này từ trước, giữ nguyên không đổi.
 // 11/2026: đã bỏ `user?.perms?.admin ||` — admin phải có đúng uniformApprove/uniformManage mới duyệt được.
 function canApproveUniform(user) {
   return !!(user?.perms?.uniformApprove || user?.perms?.uniformManage);
-}
-
-// Chặn tự duyệt/tự từ chối kỳ do CHÍNH MÌNH tạo (rà soát chuyên sâu 9/2026, phát hiện #1 — uniformManage
-// vừa tạo vừa duyệt được cùng 1 kỳ mà không ai kiểm soát độc lập) — cùng khuôn
-// assertNotSelfDecidingLicense()/assertNotSelfDecidingInternalPost() đã dùng cho các module tương tự.
-// ĐỔI QUYẾT ĐỊNH (11/2026, theo yêu cầu TRỰC TIẾP của người dùng — "Chặn admin tự duyệt ở TẤT CẢ module",
-// không có ngoại lệ): bỏ hẳn nhánh admin-bypass đã có trước đây, khớp khuôn assertNotSelfDecidingBudgetLine().
-function assertNotSelfDecidingUniformPeriod(user, period) {
-  if (period && period.creator === user?.username) {
-    throw new HttpError(403, 'Bạn không thể tự duyệt/từ chối kỳ cấp phát đồng phục do chính mình tạo');
-  }
-}
-
-// Sửa tên/ghi chú 1 kỳ cấp phát đồng phục đã tạo (uniformPeriods, 10/2026 — trước đây chỉ Admin xoá
-// được, không sửa được tên kỳ/ghi chú sau khi tạo). CỐ Ý CHỈ cho sửa 2 field mô tả này — KHÔNG đụng
-// allocations[] (đã có confirmUniformAllocation() riêng theo từng siêu thị, sửa lại phân bổ sau khi 1
-// số siêu thị đã bắt đầu xác nhận sẽ phá vỡ state machine PENDING_CONFIRM/CONFIRMED của từng dòng).
-function editUniformPeriod(user, period, payload) {
-  if (!canManageUniform(user)) throw new HttpError(403, 'Bạn không có quyền sửa kỳ cấp phát đồng phục');
-  if (!payload || typeof payload !== 'object') throw new HttpError(400, 'Thiếu dữ liệu cập nhật');
-  if (!payload.name || !String(payload.name).trim()) throw new HttpError(400, 'Thiếu tên kỳ cấp phát');
-  period.name = String(payload.name).trim().slice(0, 200);
-  period.note = (payload.note || '').trim().slice(0, 1000);
-  return period;
-}
-
-function approveUniformPeriod(user, period) {
-  if (!canApproveUniform(user)) throw new HttpError(403, 'Bạn không có quyền duyệt kỳ cấp phát đồng phục');
-  assertNotSelfDecidingUniformPeriod(user, period);
-  if (period.approvalStatus && period.approvalStatus !== 'PENDING_APPROVAL') {
-    throw new HttpError(409, 'Kỳ cấp phát này đã được xử lý duyệt trước đó');
-  }
-  period.approvalStatus = 'APPROVED';
-  period.approvedBy = user.username;
-  period.approvedByName = user.name;
-  period.approvedAt = nowVN();
-  period.rejectReason = '';
-  return period;
-}
-
-function rejectUniformPeriod(user, period, payload) {
-  if (!canApproveUniform(user)) throw new HttpError(403, 'Bạn không có quyền duyệt kỳ cấp phát đồng phục');
-  assertNotSelfDecidingUniformPeriod(user, period);
-  if (period.approvalStatus && period.approvalStatus !== 'PENDING_APPROVAL') {
-    throw new HttpError(409, 'Kỳ cấp phát này đã được xử lý duyệt trước đó');
-  }
-  const reason = String(payload?.reason || '').trim().slice(0, 500);
-  period.approvalStatus = 'REJECTED';
-  period.approvedBy = user.username;
-  period.approvedByName = user.name;
-  period.approvedAt = nowVN();
-  period.rejectReason = reason;
-  return period;
 }
 
 // ===== SKU đồng phục (Phase 2) — sinh 1 LẦN DUY NHẤT cho mỗi (tên, size), TÁI SỬ DỤNG mãi mãi sau đó,
@@ -8360,26 +8298,6 @@ function backfillUniformSkuCodes(items, catalog) {
     changed = true;
   }
   return changed;
-}
-
-function confirmUniformAllocation(user, period, payload) {
-  if (!canManageUniformStore(user)) throw new HttpError(403, 'Bạn không có quyền xác nhận nhận đồng phục');
-  if (period.approvalStatus === 'REJECTED') {
-    throw new HttpError(409, 'Kỳ cấp phát này đã bị từ chối duyệt, không thể xác nhận nhận hàng');
-  }
-  if (period.approvalStatus && period.approvalStatus !== 'APPROVED') {
-    throw new HttpError(409, 'Kỳ cấp phát này chưa được duyệt, chưa thể xác nhận nhận hàng');
-  }
-  const allocId = Number(payload?.allocationId);
-  const alloc = (period.allocations || []).find(a => a.id === allocId);
-  if (!alloc) throw new HttpError(404, 'Không tìm thấy dòng phân bổ này trong kỳ');
-  if (alloc.dept !== user.dept) throw new HttpError(403, 'Bạn chỉ xác nhận được phần phân bổ của siêu thị mình');
-  if (alloc.status !== 'PENDING_CONFIRM') throw new HttpError(409, 'Phần phân bổ này đã được xác nhận trước đó');
-  alloc.status = 'CONFIRMED';
-  alloc.confirmedBy = user.username;
-  alloc.confirmedByName = user.name;
-  alloc.confirmedAt = nowVN();
-  return period;
 }
 
 // Xây (KHÔNG ghi) 1 bản ghi uniformIssuances mới — caller (routes/records.js) đọc trước toàn bộ
@@ -10140,10 +10058,10 @@ module.exports = {
   resyncHrProcessLinkedTicketsOnRestore,
   canManageUniform, canManageUniformStore, computeUniformStock, computeUniformStockBreakdown, computeEmployeeUniformHolding,
   computeAllEmployeeUniformHoldings,
-  canApproveUniform, approveUniformPeriod, rejectUniformPeriod, editUniformPeriod, assertNotSelfDecidingUniformPeriod,
+  canApproveUniform,
   stripVietnameseDiacritics, abbreviateUniformItemName, computeNextUniformSkuSeq, generateUniformSkuCode, backfillUniformSkuCodes,
   requestContractPaymentTypeChange, approveContractPaymentTypeChange, rejectContractPaymentTypeChange,
-  confirmUniformAllocation, buildUniformIssuance, acknowledgeUniformIssuance, buildUniformStockAdjustment, acknowledgeUniformStockAdjustment,
+  buildUniformIssuance, acknowledgeUniformIssuance, buildUniformStockAdjustment, acknowledgeUniformStockAdjustment,
   canApproveUniformTransfer, buildUniformTransfer, approveUniformTransfer, rejectUniformTransfer, assertNotSelfDecidingUniformTransfer,
   canConfirmUniformTransferReceipt, receiveUniformTransfer,
   canCancelUniformTransfer, cancelUniformTransfer,

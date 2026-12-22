@@ -1,10 +1,11 @@
 'use strict';
-// Regression test cho Đợt 2 mở rộng "Biểu Mẫu" (Thanh Toán/Ngân Sách/Báo Cáo Định Kỳ/Đồng Phục — 10
-// tab mới: PAYMENT/BUDGET_LINE_PROPOSE/BUDGET_LINE_APPROVE/REPORT_ENTRY/REPORT_PERIOD/UNIFORM_PERIOD/
+// Regression test cho Đợt 2 mở rộng "Biểu Mẫu" (Thanh Toán/Ngân Sách/Báo Cáo Định Kỳ/Đồng Phục — ban
+// đầu 10 tab mới, nay còn 9: PAYMENT/BUDGET_LINE_PROPOSE/BUDGET_LINE_APPROVE/REPORT_ENTRY/REPORT_PERIOD/
 // UNIFORM_ISSUE/UNIFORM_ADJUST_STOCK/UNIFORM_ADJUST_EMPLOYEE/UNIFORM_TRANSFER, xem
 // CORE_FIELD_MANIFEST + FORM_TABS trong core.js). Cùng khuôn tests/test-forms-batch1.js.
 // (BUDGET_PERIOD/BUDGET_TEMPLATE đã đổi thành BUDGET_LINE_PROPOSE/BUDGET_LINE_APPROVE — v23.0, module
-// Ngân Sách thiết kế lại không còn Kỳ/Mẫu, xem module-ngansach.js.)
+// Ngân Sách thiết kế lại không còn Kỳ/Mẫu, xem module-ngansach.js. UNIFORM_PERIOD đã GỠ HẲN — 12/2026,
+// tab "Kỳ Cấp Phát" Đồng Phục cũ bị xoá khỏi code theo yêu cầu người dùng.)
 //
 // Không có backend SQL Server thật trong môi trường này — serve public/index.html tĩnh, boot Chromium
 // thật (Playwright), set thẳng biến toàn cục DB/currentUser rồi gọi ĐÚNG các hàm sản xuất thật
@@ -60,7 +61,7 @@ function startServer() {
 
 const NEW_TABS = [
   'PAYMENT', 'BUDGET_LINE_PROPOSE', 'BUDGET_LINE_APPROVE', 'REPORT_ENTRY', 'REPORT_PERIOD',
-  'UNIFORM_PERIOD', 'UNIFORM_ISSUE', 'UNIFORM_ADJUST_STOCK', 'UNIFORM_ADJUST_EMPLOYEE', 'UNIFORM_TRANSFER'
+  'UNIFORM_ISSUE', 'UNIFORM_ADJUST_STOCK', 'UNIFORM_ADJUST_EMPLOYEE', 'UNIFORM_TRANSFER'
 ];
 
 async function main() {

@@ -1,15 +1,19 @@
 // server/tests/test-uniform-phase2.js
 //
-// Regression test cho PHASE 2 của module Đồng Phục (tiếp nối tests/test-uniform.js, vốn đã cover đầy đủ
-// luồng Phase 1 + cổng duyệt kỳ cấp phát mới — approve/reject/pending-block — ở các kịch bản 3b-3e).
-// File này tập trung vào các phần MỚI của Phase 2 chưa có trong test-uniform.js:
-//   - SKU tự sinh (Mã Đồng Phục): sinh 1 lần cho (mặt hàng,size), TÁI SỬ DỤNG ở siêu thị/kỳ khác.
+// Regression test cho PHASE 2 của module Đồng Phục (tiếp nối tests/test-uniform.js, vốn tập trung vào
+// "Kho" — cấp phát/báo hỏng/báo hủy/thu hồi — seed CONFIRMED allocations THẲNG, không dựng qua UI).
+// File này tập trung vào các phần MỚI của Phase 2:
+//   - SKU tự sinh (Mã Đồng Phục): sinh 1 lần cho (mặt hàng,size), TÁI SỬ DỤNG ở siêu thị/kỳ khác — dựng
+//     nền BẰNG ĐÚNG quy trình "Đăng Ký & Phân Bổ" thật (12/2026, tab "Kỳ Cấp Phát" cũ đã gỡ hẳn khỏi
+//     code) để xác nhận SKU vẫn sinh/tái dùng đúng qua route MỚI POST /uniformRegistrations/:id/receive
+//     (nơi logic sinh SKU đã được dời sang khi gỡ route cũ).
 //   - 3 nút thao tác nhanh (Thu Hồi/Báo Hỏng/Báo Mất) trên bảng "Đang Giữ" — cùng hiệu lực với form đầy
 //     đủ cũ (buildUniformStockAdjustment không đổi, chỉ khác đường gọi từ giao diện).
-//   - Chi tiết theo kỳ (drill-down) ở Kho Đồng Phục — tính client-side từ DB.uniformPeriods.
+//   - Chi tiết theo kỳ (drill-down) ở Kho Đồng Phục — tính client-side từ DB.uniformPeriods (shadow).
 //   - Điều Chuyển Kho Giữa Các Siêu Thị (uniformTransfers): yêu cầu/duyệt/từ chối, khoá kép lúc duyệt.
 //   - Tổng Quan (Dashboard): phạm vi xem theo vai trò.
-//   - Danh Mục Đồng Phục: uniformManage (không chỉ admin) giờ cũng sửa được.
+//   - Danh Mục Đồng Phục: uniformManage (không chỉ admin) giờ cũng sửa được (chỉ còn hiện ở tab
+//     "Đăng Ký & Phân Bổ", tab "Kỳ Cấp Phát" cũ vốn cũng dùng chung khối này đã gỡ).
 //
 // Chạy: node server/tests/test-uniform-phase2.js
 const {
@@ -42,8 +46,12 @@ const state = createMockState({
 async function loginAs(page, user) {
   await page.evaluate(async (u) => {
     window.__resetCapture();
+    try { localStorage.clear(); } catch (e) {} // xem chú thích cùng khuôn ở test-uniform-registration-flow.js
     await proceedAfterAuth(u);
   }, user);
+}
+async function openRegistrationTab(page) {
+  await page.evaluate(async () => { await switchTab('uniform'); setUniformSubTab('REGISTRATION'); });
 }
 
 async function main() {
@@ -52,73 +60,101 @@ async function main() {
   const run = createRunner();
 
   try {
-    let periodId, allocAId, allocBId;
+    let periodId;
 
-    // ===== 1) HC tạo kỳ cấp phát cho 2 siêu thị (nền cho mọi kịch bản Phase 2 bên dưới) =====
-    await run.run('Chuẩn bị: HC tạo kỳ cấp phát cho Siêu Thị A + B', async () => {
+    // ===== 1-4) Dựng nền cho mọi kịch bản Phase 2 bên dưới BẰNG ĐÚNG quy trình "Đăng Ký & Phân Bổ"
+    // THẬT (12/2026) — tab "Kỳ Cấp Phát" cũ (nơi các kịch bản này trước đây dùng để dựng nền) đã GỠ HẲN
+    // khỏi code, xem test-uniform-registration-flow.js cho bộ test đầy đủ của CHÍNH luồng này. Ở đây chỉ
+    // lái qua luồng thật 1 lần để vừa dựng đúng state CONFIRMED cho các kịch bản Kho/Dashboard/Transfer
+    // bên dưới, VỪA tranh thủ xác nhận luôn phần SKU tự sinh (dời từ route cũ sang
+    // POST /uniformRegistrations/:id/receive, 12/2026) vẫn hoạt động đúng qua đường THẬT — không có file
+    // test nào khác cover riêng phần SKU này.
+    await run.run('Chuẩn bị: HC nhập kho trung tâm đủ 35 Áo đồng phục nam - L (20 cho A + 15 cho B)', async () => {
       await loginAs(page, HC);
-      const result = await page.evaluate(async () => {
-        switchTab('uniform');
-        setUniformSubTab('PERIODS');
-        document.getElementById('uniformPeriodName').value = 'Kỳ Phase 2';
-        addUniformAllocationBlock();
-        updateUniformAllocDept(0, 'Siêu Thị A');
-        updateUniformAllocItemField(0, 0, 'name', 'Áo đồng phục nam');
-        updateUniformAllocItemField(0, 0, 'size', 'L');
-        updateUniformAllocItemField(0, 0, 'qty', '20');
-        addUniformAllocationBlock();
-        updateUniformAllocDept(1, 'Siêu Thị B');
-        updateUniformAllocItemField(1, 0, 'name', 'Áo đồng phục nam');
-        updateUniformAllocItemField(1, 0, 'size', 'L');
-        updateUniformAllocItemField(1, 0, 'qty', '15');
-        await submitUniformPeriod();
-        const p = DB.uniformPeriods.find(x => x.name === 'Kỳ Phase 2');
-        return { id: p.id, allocA: p.allocations.find(a => a.dept === 'Siêu Thị A').id, allocB: p.allocations.find(a => a.dept === 'Siêu Thị B').id };
-      });
-      periodId = result.id; allocAId = result.allocA; allocBId = result.allocB;
-      assert(periodId, 'Phải tạo được kỳ cấp phát');
+      await openRegistrationTab(page);
+      await page.click('[data-op="openUniformStockInForm"]');
+      await page.selectOption('#uniformStockInName', 'Áo đồng phục nam');
+      await page.selectOption('#uniformStockInSize', 'L');
+      await page.fill('#uniformStockInQty', '35');
+      await page.click('[data-op="submitUniformStockIn"]');
+      const rowText = await page.locator('#uniformCentralStockTableBody tr').first().innerText();
+      assert(rowText.includes('35'), `Tồn kho trung tâm phải đúng 35, thấy: ${rowText}`);
     });
 
-    await run.run('Chuẩn bị: APPROVER duyệt kỳ', async () => {
-      await loginAs(page, APPROVER);
-      await page.evaluate(async (id) => {
-        const r = await callRecordAction('uniformPeriods', id, 'approve', {});
-        const idx = DB.uniformPeriods.findIndex(x => x.id === id);
-        DB.uniformPeriods[idx] = r.item;
-      }, periodId);
-      const status = await page.evaluate((id) => DB.uniformPeriods.find(x => x.id === id).approvalStatus, periodId);
-      assertEqual(status, 'APPROVED', 'Kỳ phải APPROVED trước khi 2 siêu thị xác nhận');
+    await run.run('Chuẩn bị: HC tạo kỳ đăng ký "Kỳ Phase 2"', async () => {
+      await page.click('[data-op="openUniformRegPeriodForm"]');
+      await page.fill('#uniformRegPeriodName', 'Kỳ Phase 2');
+      await page.check('#uniformRegPeriodCatalogPicker input[data-arg0="Áo đồng phục nam|||L"]');
+      await page.click('[data-op="submitUniformRegPeriod"]');
+      periodId = await page.evaluate(() => DB.uniformRegPeriods.find(p => p.name === 'Kỳ Phase 2').id);
+      assert(periodId, 'Phải tạo được kỳ đăng ký');
     });
 
-    // ===== 2) SKU tự sinh — Giám Đốc A xác nhận trước, sinh SKU mới =====
-    await run.run('SKU: Giám Đốc Siêu Thị A xác nhận đầu tiên -> tự sinh SKU cho (Áo đồng phục nam, L)', async () => {
+    await run.run('Chuẩn bị: Siêu Thị A đăng ký 20, Siêu Thị B đăng ký 15', async () => {
       await loginAs(page, GD_A);
-      const result = await page.evaluate(async ({ id, allocId }) => {
-        const r = await callRecordAction('uniformPeriods', id, 'confirm-allocation', { allocationId: allocId });
-        const idx = DB.uniformPeriods.findIndex(x => x.id === id);
-        DB.uniformPeriods[idx] = r.item;
-        if (r.uniformCatalog) DB.uniformCatalog = r.uniformCatalog; // xem confirmUniformAllocationAction()
-        return DB.uniformCatalog.find(c => c.name === 'Áo đồng phục nam')?.codesBySize?.L;
-      }, { id: periodId, allocId: allocAId });
+      await openRegistrationTab(page);
+      await page.selectOption('#uniformRegisterPeriodSelect', String(periodId));
+      await page.fill('#uniformRegisterFormBody input[data-arg0="Áo đồng phục nam|||L"]', '20');
+      await page.click('[data-op="submitUniformRegistration"]');
+
+      await loginAs(page, GD_B);
+      await openRegistrationTab(page);
+      await page.selectOption('#uniformRegisterPeriodSelect', String(periodId));
+      await page.fill('#uniformRegisterFormBody input[data-arg0="Áo đồng phục nam|||L"]', '15');
+      await page.click('[data-op="submitUniformRegistration"]');
+
+      const regs = await page.evaluate((pid) => (DB.uniformRegistrations || []).filter(r => r.periodId === pid), periodId);
+      assertEqual(regs.length, 2, 'Phải có đúng 2 đăng ký (A + B)');
+    });
+
+    await run.run('Chuẩn bị: HC đóng kỳ rồi Xác Nhận Cấp Phát (tồn kho 35 đủ cho cả 2, không cần Tự Động Điều Chỉnh)', async () => {
+      await loginAs(page, HC);
+      await openRegistrationTab(page);
+      await page.click(`[data-op="closeUniformRegPeriodAction"][data-arg0="${periodId}"]`);
+      await page.click('#genericConfirmOkBtn');
+      await page.selectOption('#uniformReconcilePeriodSelect', String(periodId));
+      await page.click('[data-op="checkUniformReconcileWarehouse"]');
+      const resultText = await page.locator('#uniformReconcileCheckResult').innerText();
+      assert(resultText.includes('đủ tồn kho') || resultText.includes('✅'), `Tồn kho 35 phải đủ cho tổng đăng ký 35, thấy: ${resultText}`);
+      await page.click(`[data-op="confirmUniformReconcileAllocation"][data-arg0="${periodId}"]`);
+      await page.click('#genericConfirmOkBtn');
+      await page.waitForTimeout(80);
+      const regs = await page.evaluate((pid) => (DB.uniformRegistrations || []).filter(r => r.periodId === pid), periodId);
+      assert(regs.every(r => r.status === 'ALLOCATED'), 'Cả 2 đăng ký phải chuyển ALLOCATED');
+    });
+
+    // ===== 2) SKU tự sinh — Giám Đốc A xác nhận đã nhận trước, tự sinh SKU mới (qua route MỚI
+    // /uniformRegistrations/:id/receive, dời từ route cũ đã gỡ) =====
+    await run.run('SKU: Giám Đốc Siêu Thị A xác nhận đã nhận trước -> tự sinh SKU cho (Áo đồng phục nam, L)', async () => {
+      await loginAs(page, GD_A);
+      await openRegistrationTab(page);
+      const regAId = await page.evaluate((pid) => (DB.uniformRegistrations || []).find(r => r.periodId === pid && r.dept === 'Siêu Thị A').id, periodId);
+      // Dùng ĐÚNG nút bấm thật (receiveUniformRegistrationAction) thay vì gọi thẳng callRecordAction —
+      // chỉ nút này mới tự đồng bộ DB.uniformCatalog/uniformPeriods phía client sau khi server trả về
+      // (xem receiveUniformRegistrationAction(), module-dongphuc.js), đúng như người dùng thật sẽ thấy.
+      await page.click(`[data-op="receiveUniformRegistrationAction"][data-arg0="${regAId}"]`);
+      await page.click('#genericConfirmOkBtn');
+      await page.waitForTimeout(80);
+      const result = await page.evaluate(() => DB.uniformCatalog.find(c => c.name === 'Áo đồng phục nam')?.codesBySize?.L);
       assert(result, 'Phải sinh được mã SKU cho (Áo đồng phục nam, L)');
       assertIncludes(result, 'AODONGPHUCNAM-L-', 'Mã SKU phải đúng định dạng {viết-tắt}-{size}-{số thứ tự}');
     });
 
-    // ===== 3) SKU tự sinh — Giám Đốc B xác nhận sau, TÁI SỬ DỤNG đúng mã cũ (không sinh mã mới) =====
-    await run.run('SKU: Giám Đốc Siêu Thị B xác nhận sau -> tái sử dụng ĐÚNG mã đã sinh, không tạo mã khác', async () => {
+    // ===== 3) SKU tự sinh — Giám Đốc B xác nhận đã nhận sau, TÁI SỬ DỤNG đúng mã cũ (không sinh mã mới) =====
+    await run.run('SKU: Giám Đốc Siêu Thị B xác nhận đã nhận sau -> tái sử dụng ĐÚNG mã đã sinh, không tạo mã khác', async () => {
       const codeBefore = await page.evaluate(() => DB.uniformCatalog.find(c => c.name === 'Áo đồng phục nam').codesBySize.L);
       await loginAs(page, GD_B);
-      const result = await page.evaluate(async ({ id, allocId }) => {
-        const r = await callRecordAction('uniformPeriods', id, 'confirm-allocation', { allocationId: allocId });
-        const idx = DB.uniformPeriods.findIndex(x => x.id === id);
-        DB.uniformPeriods[idx] = r.item;
-        if (r.uniformCatalog) DB.uniformCatalog = r.uniformCatalog;
-        return DB.uniformCatalog.find(c => c.name === 'Áo đồng phục nam')?.codesBySize?.L;
-      }, { id: periodId, allocId: allocBId });
+      await openRegistrationTab(page);
+      const regBId = await page.evaluate((pid) => (DB.uniformRegistrations || []).find(r => r.periodId === pid && r.dept === 'Siêu Thị B').id, periodId);
+      await page.click(`[data-op="receiveUniformRegistrationAction"][data-arg0="${regBId}"]`);
+      await page.click('#genericConfirmOkBtn');
+      await page.waitForTimeout(80);
+      const result = await page.evaluate(() => DB.uniformCatalog.find(c => c.name === 'Áo đồng phục nam')?.codesBySize?.L);
       assertEqual(result, codeBefore, 'Siêu thị B xác nhận sau phải dùng LẠI đúng mã SKU đã sinh ở Siêu Thị A, không sinh mã mới');
     });
 
-    // ===== 4) Chi tiết theo kỳ (drill-down) — tính đúng từ DB.uniformPeriods đã tải =====
+    // ===== 4) Chi tiết theo kỳ (drill-down) — tính đúng từ DB.uniformPeriods (shadow, source:REGISTRATION)
+    // đã tải, đều gộp chung 1 shadow period cho cả 2 siêu thị =====
     await run.run('Drill-down: Chi tiết theo kỳ trả đúng SL đã CONFIRMED cho từng siêu thị', async () => {
       const result = await page.evaluate(() => ({
         a: uniformPeriodBreakdownFor('Siêu Thị A', 'Áo đồng phục nam', 'L'),
@@ -126,7 +162,6 @@ async function main() {
       }));
       assertEqual(result.a.length, 1, 'Siêu Thị A phải có đúng 1 dòng kỳ cấp phát trong breakdown');
       assertEqual(result.a[0].qty, 20, 'SL breakdown của Siêu Thị A phải đúng 20');
-      assertEqual(result.a[0].periodName, 'Kỳ Phase 2', 'Tên kỳ trong breakdown phải đúng');
       assertEqual(result.b[0].qty, 15, 'SL breakdown của Siêu Thị B phải đúng 15');
     });
 
@@ -418,7 +453,7 @@ async function main() {
       await loginAs(page, HC);
       const result = await page.evaluate(async () => {
         switchTab('uniform');
-        setUniformSubTab('PERIODS');
+        setUniformSubTab('REGISTRATION'); // "Danh Mục Đồng Phục" (khối dùng chung) chỉ còn hiện ở đây, tab "Kỳ Cấp Phát" cũ đã gỡ
         document.getElementById('uniformCatalogName').value = 'Mũ đồng phục';
         document.getElementById('uniformCatalogSizes').value = 'Freesize';
         saveUniformCatalogItem();
@@ -446,22 +481,20 @@ async function main() {
     });
 
     // ===== 17) Truy cập module — người CHỈ có uniformApprove (không uniformManage/uniformStoreManage)
-    // vẫn vào được module VÀ tới được cả 2 tab cần để duyệt (Kỳ Cấp Phát + Xác Nhận/Cấp Phát) =====
-    await run.run('Truy cập: người chỉ có uniformApprove vẫn vào được module và tới được tab Kỳ Cấp Phát + Xác Nhận/Cấp Phát', async () => {
+    // vẫn vào được module VÀ tới được tab "Xác Nhận/Cấp Phát" (để duyệt/từ chối điều chuyển kho) — tab
+    // "Kỳ Cấp Phát" cũ (nơi Approver trước đây còn cần vào để duyệt/từ chối KỲ) đã gỡ hẳn, Approver
+    // không còn lý do vào tab nào khác ngoài STORE nữa (REGISTRATION cũng không, vì canSeeRegistration
+    // không xét quyền uniformApprove — đúng thiết kế, Approver không tham gia luồng Đăng Ký & Phân Bổ) =====
+    await run.run('Truy cập: người chỉ có uniformApprove vẫn vào được module và tới được tab Xác Nhận/Cấp Phát', async () => {
       await loginAs(page, APPROVER);
       const result = await page.evaluate(() => {
         const canAccess = canAccessUniformModule(currentUser);
         switchTab('uniform');
-        setUniformSubTab('PERIODS');
-        const periodsSubTab = activeUniformSubTab;
-        const createFormHidden = document.getElementById('uniformCreatePeriodBlock').classList.contains('hidden');
         setUniformSubTab('STORE');
         const storeSubTab = activeUniformSubTab;
-        return { canAccess, periodsSubTab, storeSubTab, createFormHidden };
+        return { canAccess, storeSubTab };
       });
       assert(result.canAccess, 'canAccessUniformModule() phải cho phép người chỉ có uniformApprove vào module');
-      assertEqual(result.periodsSubTab, 'PERIODS', 'Approver phải tới được tab Kỳ Cấp Phát (để duyệt/từ chối)');
-      assert(result.createFormHidden, 'Approver KHÔNG có uniformManage thì không được thấy form "Tạo Kỳ Cấp Phát"');
       assertEqual(result.storeSubTab, 'STORE', 'Approver phải tới được tab Xác Nhận/Cấp Phát (để duyệt/từ chối điều chuyển kho)');
     });
 
@@ -471,7 +504,7 @@ async function main() {
       await loginAs(page, HC);
       const result = await page.evaluate(() => {
         switchTab('uniform');
-        setUniformSubTab('PERIODS');
+        setUniformSubTab('REGISTRATION');
         const id = DB.uniformCatalog.find(c => c.name === 'Áo đồng phục nam').id;
         editUniformCatalogItem(id);
         return {

@@ -15161,3 +15161,23 @@ hành vi `<select multiple>` cũ.
 
 **Thao tác deploy**: chỉ cần copy code + `pm2 restart`. Không đổi
 `schema.sql`, không có biến môi trường mới, không thêm phụ thuộc.
+
+## Đồng Phục: gỡ hẳn tab "📦 Kỳ Cấp Phát" cũ (12/2026, v32.59)
+
+Theo yêu cầu người dùng, tab "📦 Kỳ Cấp Phát" (Hành Chính tự nhập số lượng rồi
+phân bổ xuống siêu thị) đã được gỡ khỏi ứng dụng, cùng khối "✅ Xác Nhận Nhận
+Đồng Phục Từ Hành Chính" ở tab "✅ Xác Nhận / Cấp Phát". Các hướng dẫn cũ hơn
+trong file này còn nhắc tới 2 màn đó không còn áp dụng.
+
+- **Luồng duy nhất còn lại**: "📝 Đăng Ký & Phân Bổ" (kho trung tâm → kỳ đăng
+  ký → siêu thị đăng ký → đối soát/cấp phát → siêu thị xác nhận nhận).
+- **Giữ nguyên**: cấp phát cho nhân viên, đang giữ, hỏng/hủy, thu hồi, điều
+  chuyển kho, Kho Đồng Phục, Tổng Quan, Đồng Phục Của Tôi.
+- **Dữ liệu cũ KHÔNG bị xoá.** Phần siêu thị đã xác nhận nhận vẫn tính vào tồn
+  kho. Phần CHƯA xác nhận (hoặc kỳ chưa duyệt) không còn màn nào để xác nhận —
+  cần thì làm lại qua "Đăng Ký & Phân Bổ".
+- **Mã SKU** nay được sinh khi siêu thị xác nhận đã nhận ở luồng mới.
+- **Phân quyền**: bỏ checkbox "Đồng Phục — Kỳ Cấp Phát" ở Mục 0; quyền
+  `uniformApprove` nay chỉ còn dùng để duyệt Điều Chuyển Kho.
+
+**Triển khai**: chỉ copy code + `pm2 restart`.

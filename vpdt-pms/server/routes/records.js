@@ -5458,8 +5458,9 @@ router.use('/uniformTransfers', (req, res, next) => {
 });
 // LỖI ĐÃ VÁ (re-audit lần 5, mức Trung Bình — "Xoá uniformPeriods không kiểm tham chiếu -> tồn kho
 // âm"): trước đây dùng thẳng deleteAdminOnly() nên xoá được VÔ ĐIỀU KIỆN 1 kỳ cấp phát đồng phục dù đã
-// có allocations[] ĐÃ XÁC NHẬN (status 'CONFIRMED', xem confirmUniformAllocation() ở
-// lib/recordActions.js) — computeUniformStock() (cùng file) cộng "allocated" từ allocations CONFIRMED
+// có allocations[] ĐÃ XÁC NHẬN (status 'CONFIRMED' — kể cả "shadow period" do quy trình "Đăng Ký & Phân
+// Bổ" tự tạo, xem POST /uniformRegistrations/:id/receive bên dưới) — computeUniformStock() (lib/recordActions.js)
+// cộng "allocated" từ allocations CONFIRMED
 // của MỌI kỳ (period.allocations[].items[], lọc theo dept+status), trong khi uniformIssuances/
 // uniformStockAdjustments/uniformTransfers trừ kho khớp theo itemName/size/dept — KHÔNG hề tham chiếu
 // periodId. Xoá kỳ đã CONFIRMED làm "nguồn cung" (allocated) biến mất khỏi phép tính nhưng phần đã cấp
@@ -5486,88 +5487,14 @@ router.post('/uniformPeriods/:id/delete', async (req, res) => {
   }
 });
 
-// POST /api/records/uniformPeriods/:id/edit — sửa tên/ghi chú 1 kỳ cấp phát đã tạo. CỐ Ý CHỈ cho sửa
-// name/note, KHÔNG đụng allocations[] (xem editUniformPeriod() ở recordActions.js).
-router.post('/uniformPeriods/:id/edit', async (req, res) => {
-  const itemId = Number(req.params.id);
-  if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
-  try {
-    const { freshUser } = await getFreshUser(req);
-    const result = await withLockedRecordForCollection('uniformPeriods', itemId, (item) =>
-      recordActions.editUniformPeriod(freshUser, item, req.body));
-    res.json({ ok: true, item: result });
-  } catch (err) {
-    handleError(res, `uniformPeriods/${req.params.id}/edit`, err);
-  }
-});
-
-// Duyệt/Từ chối cả kỳ (Phase 2, uniformApprove/admin) — PHẢI chạy TRƯỚC khi Giám Đốc Siêu Thị xác nhận
-// được bất kỳ phần phân bổ nào (xem canApproveUniform()/approveUniformPeriod()/rejectUniformPeriod() ở
-// lib/recordActions.js). Khoá theo bản ghi kỳ, cùng khuôn confirm-allocation bên dưới.
-router.post('/uniformPeriods/:id/approve', async (req, res) => {
-  const itemId = Number(req.params.id);
-  if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
-  try {
-    const { freshUser } = await getFreshUser(req);
-    const result = await withLockedRecordForCollection('uniformPeriods', itemId, (item) =>
-      recordActions.approveUniformPeriod(freshUser, item));
-    res.json({ ok: true, item: result });
-  } catch (err) {
-    handleError(res, `uniformPeriods/${req.params.id}/approve`, err);
-  }
-});
-
-router.post('/uniformPeriods/:id/reject', async (req, res) => {
-  const itemId = Number(req.params.id);
-  if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
-  try {
-    const { freshUser } = await getFreshUser(req);
-    const result = await withLockedRecordForCollection('uniformPeriods', itemId, (item) =>
-      recordActions.rejectUniformPeriod(freshUser, item, req.body));
-    res.json({ ok: true, item: result });
-  } catch (err) {
-    handleError(res, `uniformPeriods/${req.params.id}/reject`, err);
-  }
-});
-
-// Giám Đốc Siêu Thị xác nhận đã nhận ĐÚNG phần phân bổ của phòng ban mình trong 1 kỳ — khoá theo bản
-// ghi kỳ (nhiều siêu thị khác nhau xác nhận gần như đồng thời trên CÙNG 1 kỳ chỉ xếp hàng chờ khoá).
-router.post('/uniformPeriods/:id/confirm-allocation', async (req, res) => {
-  const itemId = Number(req.params.id);
-  if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
-  try {
-    const { freshUser } = await getFreshUser(req);
-    const result = await withLockedRecordForCollection('uniformPeriods', itemId, (item) =>
-      recordActions.confirmUniformAllocation(freshUser, item, req.body));
-    // Sinh/tái sử dụng SKU (Phase 2) cho ĐÚNG phần vừa xác nhận — collection RIÊNG (uniformCatalog, còn
-    // ở AppData, không phải dbo.Records) nên khoá+lưu TÁCH RIÊNG khỏi bước khoá bản ghi kỳ ở trên (2
-    // khoá độc lập, gọi TUẦN TỰ chứ không lồng nhau — không có nguy cơ deadlock). Cố tình KHÔNG để lỗi ở
-    // đây chặn việc xác nhận đã ghi thành công — sinh SKU là best-effort, thất bại thì lần xác nhận sau
-    // (ở siêu thị khác/kỳ khác) sẽ tự backfill lại. Trả kèm catalog MỚI trong response (không chỉ ghi
-    // xuống DB) để client cập nhật NGAY DB.uniformCatalog phía trình duyệt — không có bước này, giao
-    // diện sẽ không hiện được mã SKU vừa sinh cho tới khi tải lại trang (client không tự động refetch
-    // GET /api/data sau mỗi hành động, xem confirmUniformAllocationAction() ở public/index.html).
-    let updatedCatalog = null;
-    try {
-      const allocId = Number(req.body?.allocationId);
-      const alloc = (result.allocations || []).find(a => a.id === allocId);
-      if (alloc) {
-        updatedCatalog = await withLockedAppDataValue('uniformCatalog', (catalog) => {
-          const list = Array.isArray(catalog) ? catalog : [];
-          recordActions.backfillUniformSkuCodes(alloc.items, list);
-          return list;
-        });
-      }
-    } catch (skuErr) {
-      console.error(`Lỗi sinh SKU đồng phục sau khi xác nhận kỳ ${itemId} (không chặn xác nhận):`, skuErr.message);
-    }
-    const responseBody = { ok: true, item: result };
-    if (updatedCatalog) responseBody.uniformCatalog = updatedCatalog;
-    res.json(responseBody);
-  } catch (err) {
-    handleError(res, `uniformPeriods/${req.params.id}/confirm-allocation`, err);
-  }
-});
+// Các route tạo/sửa/duyệt-từ chối/xác nhận nhận (edit/approve/reject/confirm-allocation) của tab "Kỳ
+// Cấp Phát" cũ đã XOÁ HẲN (12/2026, theo yêu cầu người dùng) — route "delete" ở trên vẫn giữ (dọn dẹp
+// admin, không ảnh hưởng gì tới việc không còn tạo kỳ mới được nữa). Dữ liệu uniformPeriods CŨ vẫn còn
+// nguyên trong CSDL (không xoá), chỉ không còn đường nào tạo/sửa/duyệt kỳ kiểu này qua app nữa — quy
+// trình "📝 Đăng Ký & Phân Bổ" (lib/uniformCentralRegistration.js) đã thay thế hoàn toàn, tự tạo "shadow"
+// uniformPeriods riêng (source:'REGISTRATION') khi siêu thị xác nhận nhận, xem POST
+// /uniformRegistrations/:id/receive bên dưới — route đó vẫn dùng ĐÚNG computeUniformStock()/
+// backfillUniformSkuCodes() không đổi.
 
 router.post('/uniformIssuances/:id/delete', (req, res) => deleteAdminOnly(req, res, 'uniformIssuances'));
 
@@ -6074,10 +6001,30 @@ router.post('/uniformRegistrations/:id/receive', async (req, res) => {
       });
     });
 
+    // Sinh/tái sử dụng Mã SKU cho ĐÚNG phần vừa xác nhận (12/2026 — dời từ route cũ
+    // uniformPeriods/:id/confirm-allocation ĐÃ XOÁ khi gỡ tab "Kỳ Cấp Phát" cũ sang đây, vì đây giờ là
+    // MỐC DUY NHẤT 1 siêu thị lần đầu xác nhận nhận 1 mặt hàng/size — y hệt ý nghĩa cũ "Giám Đốc Siêu Thị
+    // xác nhận nhận lần đầu"). Cùng khuôn best-effort/khoá riêng đã dùng ở route cũ: khoá+lưu
+    // uniformCatalog TÁCH RIÊNG khỏi khoá shadow period ở trên (2 khoá độc lập, gọi tuần tự, không lồng
+    // nhau — không có nguy cơ deadlock), lỗi sinh SKU KHÔNG được chặn việc xác nhận đã ghi thành công.
+    let updatedCatalog = null;
+    try {
+      updatedCatalog = await withLockedAppDataValue('uniformCatalog', (catalog) => {
+        const list = Array.isArray(catalog) ? catalog : [];
+        recordActions.backfillUniformSkuCodes(result.adjustedItems, list);
+        return list;
+      });
+    } catch (skuErr) {
+      console.error(`Lỗi sinh SKU đồng phục sau khi xác nhận đăng ký ${itemId} (không chặn xác nhận):`, skuErr.message);
+    }
     // Trả kèm shadowPeriod (bản uniformPeriods vừa tạo/cập nhật) để client cập nhật NGAY DB.uniformPeriods
     // — không có dòng này, "📦 Tồn Kho" (computeUniformStockClient(), KHÔNG đổi) sẽ hiện SAI cho tới khi
-    // tải lại trang, mirror ĐÚNG cách confirm-allocation (uniformPeriods cũ) trả kèm uniformCatalog mới.
-    res.json({ ok: true, item: result, shadowPeriod });
+    // tải lại trang. Trả kèm uniformCatalog mới (nếu sinh được) để client cập nhật NGAY DB.uniformCatalog,
+    // mirror ĐÚNG cách route cũ từng làm — không có bước này giao diện không hiện được mã SKU vừa sinh
+    // cho tới khi tải lại trang.
+    const responseBody = { ok: true, item: result, shadowPeriod };
+    if (updatedCatalog) responseBody.uniformCatalog = updatedCatalog;
+    res.json(responseBody);
   } catch (err) {
     handleError(res, `uniformRegistrations/${req.params.id}/receive`, err);
   }

@@ -334,23 +334,14 @@ async function runPartA(run) {
   // LỖI ĐÃ VÁ (re-audit lần 7, mức Thấp — "approvalAggregator 3 luồng mới (uniform/shiftSwap) thiếu
   // loại trừ tự-liên-quan"): 3 khối uniformPeriod/uniformTransfer/shiftSwapRequest trước đây CHỈ kiểm
   // quyền PHẲNG, không loại trừ chính người tạo/yêu cầu/nhận ca — cùng lớp lỗi với meeting:<id> ở trên
-  // nhưng ở 3 module khác. Nay gọi thẳng assertNotSelfDecidingUniformPeriod()/
-  // assertNotSelfDecidingUniformTransfer()/assertShiftSwapApprover() (hàm enforcement thật).
+  // nhưng ở 3 module khác. Nay gọi thẳng assertNotSelfDecidingUniformTransfer()/assertShiftSwapApprover()
+  // (hàm enforcement thật). (Khối uniformPeriod — tab "Kỳ Cấp Phát" cũ — đã GỠ HẲN khỏi
+  // computeMyPendingApprovalKeys() cùng lib/approvalAggregator.js, 12/2026, nên scenario self-exclude
+  // riêng cho uniformPeriod đã bỏ theo, chỉ còn giữ scenario uniformTransfer ngay dưới.)
   const UNIFORM_APPROVER = {
     username: 'dongphuc.duyet', name: 'Duyệt Đồng Phục', dept: 'Hành Chính',
     perms: { uniformApprove: true }
   };
-  await run.run('computeMyPendingApprovalKeys(): tự tạo kỳ cấp phát đồng phục (creator) KHÔNG được tính dù có uniformApprove — tránh thông báo giả dẫn tới bấm Duyệt bị 403', async () => {
-    const appData = buildFixtureAppData();
-    appData.uniformPeriods = [
-      { id: 201, approvalStatus: 'PENDING_APPROVAL', creator: 'dongphuc.duyet' },
-      { id: 202, approvalStatus: 'PENDING_APPROVAL', creator: 'nguoi.khac' }
-    ];
-    const keys = computeMyPendingApprovalKeys(UNIFORM_APPROVER, appData);
-    assert(!keys.includes('uniformPeriod:201'), 'PHẢI KHÔNG nhận uniformPeriod:201 — dongphuc.duyet chính là người tạo kỳ này');
-    assert(keys.includes('uniformPeriod:202'), 'đối chứng: uniformPeriod:202 (người tạo khác) vẫn phải nhận bình thường');
-  });
-
   await run.run('computeMyPendingApprovalKeys(): tự tạo yêu cầu điều chuyển kho đồng phục (requestedBy) KHÔNG được tính dù có uniformApprove — tránh thông báo giả dẫn tới bấm Duyệt bị 403', async () => {
     const appData = buildFixtureAppData();
     appData.uniformTransfers = [

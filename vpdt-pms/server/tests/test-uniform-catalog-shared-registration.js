@@ -7,9 +7,9 @@
 //   2. Thêm 1 mặt hàng MỚI (kèm Ghi Chú) ngay từ subtab REGISTRATION -> khung "Chọn Mặt Hàng" của form
 //      "Tạo Kỳ Đăng Ký" PHẢI tự cập nhật NGAY, không cần đóng/mở lại form.
 //   3. Ghi Chú hiển thị đúng ở cả danh sách Danh Mục lẫn khung "Chọn Mặt Hàng" (icon 📝 + tooltip).
-//   4. Tắt moduleAccess.uniformPeriods (mô phỏng Khối 0 "ẩn Kỳ Cấp Phát cũ") -> nút subtab PERIODS biến
-//      mất, nhưng khối "Danh Mục Đồng Phục" trong REGISTRATION vẫn đầy đủ chức năng (KHÔNG bị ăn theo) —
-//      xác nhận đúng thiết kế "gác theo subTab, không gác theo canSeePeriods/moduleAccess.uniformPeriods".
+// (Điểm 4 gốc — tắt moduleAccess.uniformPeriods -> nút PERIODS tự ẩn — đã HẾT Ý NGHĨA: tab "Kỳ Cấp
+// Phát" cũ cùng checkbox moduleAccess.uniformPeriods đã GỠ HẲN khỏi code, 12/2026, theo yêu cầu người
+// dùng xoá hẳn tab đó.)
 //
 // Chạy: node server/tests/test-uniform-catalog-shared-registration.js
 const {
@@ -20,10 +20,7 @@ const {
 const PORT = 8988;
 const STORES = ['Siêu Thị A'];
 
-// moduleAccess.uniformStore=false NGAY TỪ ĐẦU (không liên quan gì tới việc test, chỉ để kịch bản
-// "tắt uniformPeriods" ở cuối rơi ĐÚNG về subtab REGISTRATION — HC có uniformManage nên canApprove=true,
-// tự đủ điều kiện vào CẢ STORE lẫn REGISTRATION, cần loại STORE ra để không mơ hồ thứ tự fallback).
-const HC = { username: 'hc1', name: 'Hành Chính', dept: 'Hành Chính', perms: { uniformManage: true, moduleAccess: { uniform: true, uniformPeriods: true, uniformStore: false, uniformRegistration: true } }, active: true };
+const HC = { username: 'hc1', name: 'Hành Chính', dept: 'Hành Chính', perms: { uniformManage: true, moduleAccess: { uniform: true, uniformRegistration: true } }, active: true };
 
 const state = createMockState({
   depts: ['Hành Chính'],
@@ -41,9 +38,6 @@ async function loginAs(page, user) {
 }
 async function openRegistrationTab(page) {
   await page.evaluate(async () => { await switchTab('uniform'); setUniformSubTab('REGISTRATION'); });
-}
-async function openPeriodsTab(page) {
-  await page.evaluate(async () => { await switchTab('uniform'); setUniformSubTab('PERIODS'); });
 }
 
 async function main() {
@@ -99,19 +93,6 @@ async function main() {
       await page.click('[data-op="saveUniformCatalogItem"]');
       const updatedNote = await page.evaluate(() => DB.uniformCatalog.find(c => c.name === 'Áo Sơ Mi Mới').note);
       assertEqual(updatedNote, 'Đã nhập thêm hàng, đủ mọi size', 'Ghi Chú phải được cập nhật đúng sau khi Sửa');
-    });
-
-    await run.run('Tắt moduleAccess.uniformPeriods (mô phỏng "ẩn Kỳ Cấp Phát cũ") -> nút PERIODS biến mất, Danh Mục ở REGISTRATION vẫn đầy đủ chức năng', async () => {
-      await page.evaluate(() => { currentUser.perms.moduleAccess.uniformPeriods = false; });
-      await openPeriodsTab(page); // vẫn gọi được hàm — kiểm tra UI tự fallback đúng, không throw
-      const periodsBtnHidden = await page.locator('#btnUniformSubPeriods').evaluate(el => el.classList.contains('hidden'));
-      assert(periodsBtnHidden, 'Nút subtab "📦 Kỳ Cấp Phát" phải tự ẩn khi tắt moduleAccess.uniformPeriods');
-      // setUniformSubTab('PERIODS') tự fallback sang subtab khác còn quyền (REGISTRATION) — xác nhận
-      // KHÔNG rơi vào màn trắng, và Danh Mục vẫn dùng được bình thường ở đó.
-      const activeTab = await page.evaluate(() => activeUniformSubTab);
-      assertEqual(activeTab, 'REGISTRATION', 'Mất quyền PERIODS phải tự fallback sang REGISTRATION (còn quyền)');
-      assert(await page.locator('#uniformCatalogSharedWrap').isVisible(), 'Danh Mục Đồng Phục vẫn phải hiện đầy đủ dù đã tắt moduleAccess.uniformPeriods');
-      assert(await page.locator('#btnUniformCatalogNew').isVisible(), 'Nút "+ Thêm Mặt Hàng" vẫn phải dùng được — không bị ăn theo việc ẩn Kỳ Cấp Phát cũ');
     });
   } finally {
     await browser.close();

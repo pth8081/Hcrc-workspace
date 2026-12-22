@@ -148,7 +148,7 @@ async function shot(page, selector, file) {
     // ===== 2) Danh Mục Đồng Phục =====
     await page.evaluate(async () => {
       await switchTab('uniform');
-      setUniformSubTab('PERIODS');
+      setUniformSubTab('REGISTRATION');
     });
     await page.waitForTimeout(150);
     await shot(page, '#uniformCatalogListWrap', '4-dongphuc-danh-sach.png');

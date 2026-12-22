@@ -257,7 +257,7 @@ async function main() {
       const hidden = await page.evaluate(async () => {
         currentUser.perms.moduleAccess.uniformRegistration = false;
         await switchTab('uniform');
-        setUniformSubTab('PERIODS');
+        setUniformSubTab('STORE'); // chỉ cần gọi lại hàm để nó tính lại nav — tab "Kỳ Cấp Phát" cũ đã gỡ
         const result = document.getElementById('btnUniformSubRegistration').classList.contains('hidden');
         currentUser.perms.moduleAccess.uniformRegistration = true;
         return result;

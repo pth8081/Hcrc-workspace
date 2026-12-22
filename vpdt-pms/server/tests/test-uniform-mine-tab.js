@@ -70,7 +70,6 @@ async function main() {
           canAccess,
           activeTab: activeUniformSubTab,
           mineVisible: !document.getElementById('uniformSubMine').classList.contains('hidden'),
-          periodsBtnHidden: document.getElementById('btnUniformSubPeriods').classList.contains('hidden'),
           storeBtnHidden: document.getElementById('btnUniformSubStore').classList.contains('hidden'),
           registrationBtnHidden: document.getElementById('btnUniformSubRegistration').classList.contains('hidden'),
           mineBtnVisible: !document.getElementById('btnUniformSubMine').classList.contains('hidden'),
@@ -81,7 +80,6 @@ async function main() {
       assert(result.uniformTabIconVisible, 'Icon nav "👕 Đồng phục" phải hiện cho nhân viên thường');
       assertEqual(result.activeTab, 'MINE', 'Mặc định phải rơi về tab "Của Tôi" (duy nhất họ thấy được)');
       assert(result.mineVisible, 'Khối uniformSubMine phải hiện');
-      assert(result.periodsBtnHidden, 'Nút tab Kỳ Cấp Phát phải ẨN với nhân viên thường');
       assert(result.storeBtnHidden, 'Nút tab Xác Nhận/Cấp Phát phải ẨN với nhân viên thường');
       assert(result.registrationBtnHidden, 'Nút tab Đăng Ký & Phân Bổ phải ẨN với nhân viên thường');
       assert(result.mineBtnVisible, 'Nút tab "Của Tôi" phải LUÔN hiện');

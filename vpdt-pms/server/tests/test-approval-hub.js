@@ -533,20 +533,16 @@ async function scenario(name, fn) {
   // (gia hạn/huỷ). Dùng 1 user "duyet2" riêng (KHÔNG phải duyet1 ở các scenario trên) chỉ có ĐÚNG các
   // quyền cần cho 5 luồng này, để không lẫn với các mục đã test ở trên và để chứng minh aggregator lọc
   // đúng theo quyền/điều kiện riêng của từng luồng (không phải admin bypass).
+  // (Phần "kỳ cấp phát" của Đồng Phục — uniformPeriod, id 901/902/903 — đã GỠ KHỎI SCENARIO NÀY, 12/2026:
+  // tab "Kỳ Cấp Phát" cũ cùng khối tổng hợp uniformPeriod trong Approval Hub đã gỡ hẳn khỏi code theo
+  // yêu cầu người dùng. Phần điều chuyển kho (uniformTransfer) KHÔNG đổi, giữ nguyên bên dưới.)
   // ==========================================================================
   await scenario('Approval Hub tổng hợp đủ 5 luồng còn thiếu: Đồng Phục/Nghỉ Phép/Đổi Ca/Đào Tạo-huỷ/Công Việc', async () => {
     const r = await page.evaluate(() => {
-      // --- Đồng Phục: canApproveUniformClient() (uniformApprove/uniformManage/admin). 1 kỳ cấp phát
-      // PENDING_APPROVAL phải được tính, 1 kỳ đã APPROVED thì không. ---
+      // --- Đồng Phục (điều chuyển kho): canApproveUniformTransferClient() (uniformApprove/
+      // uniformManage/admin). id 912 do CHÍNH duyet2 tạo (requestedBy === 'duyet2') phải bị loại trừ —
       // LỖI ĐÃ VÁ (re-audit lần 9, mức TB — "Approval Hub client thiếu loại trừ tự-liên-quan cho
-      // Uniform/Shift-Swap"): id 903/912 do CHÍNH duyet2 tạo (creator/requestedBy === 'duyet2') —
-      // trước đây vẫn hiện ra với nút Duyệt dù bấm sẽ luôn 403 (mirror assertNotSelfDecidingUniform-
-      // Period()/assertNotSelfDecidingUniformTransfer(), lib/recordActions.js).
-      DB.uniformPeriods = [
-        { id: 901, dept: 'Kế Toán', approvalStatus: 'PENDING_APPROVAL', name: 'Kỳ cấp phát Q4', createdAt: '2026-08-26' },
-        { id: 902, dept: 'Kế Toán', approvalStatus: 'APPROVED', name: 'Kỳ đã duyệt xong (không được tính)', createdAt: '2026-08-10' },
-        { id: 903, dept: 'Kế Toán', approvalStatus: 'PENDING_APPROVAL', name: 'Kỳ do chính duyet2 tạo (loại trừ)', createdAt: '2026-08-26', creator: 'duyet2' },
-      ];
+      // Uniform/Shift-Swap"), mirror assertNotSelfDecidingUniformTransfer(), lib/recordActions.js. ---
       DB.uniformTransfers = [
         { id: 911, sourceDept: 'Kế Toán', targetDept: 'Kinh Doanh', itemName: 'Áo sơ mi size M', status: 'PENDING_APPROVAL', requestedAt: '2026-08-26' },
         { id: 912, sourceDept: 'Kế Toán', targetDept: 'Kinh Doanh', itemName: 'Yêu cầu do chính duyet2 tạo (loại trừ)', status: 'PENDING_APPROVAL', requestedAt: '2026-08-26', requestedBy: 'duyet2' },
@@ -617,7 +613,6 @@ async function scenario(name, fn) {
         // tiếp approverCodesSorted.includes('942'/'943') (luôn đúng vô nghĩa, không phản ánh đúng
         // id bản ghi nào đã bị loại).
         swapTypeCount: itemsForApprover.filter(it => it.type === 'shiftSwapRequest').length,
-        uniformPeriodItem: findByCode(901),
         uniformTransferItem: findByCode(911),
         leaveItem: findByCode('NV-KHAC-LEAVE'),
         swapItem: findByCode('NV-SWAP-REQ'),
@@ -626,21 +621,14 @@ async function scenario(name, fn) {
         outsiderCount: itemsForOutsider.length,
       };
     });
-    record('duyet2 thấy đúng 6 mục (2 Đồng Phục + 1 Nghỉ Phép + 1 Đổi Ca + 1 Đào Tạo-huỷ + 1 Công Việc), không lẫn mục khác',
-      r.approverCount === 6, JSON.stringify(r));
-    record('đủ cả 6 type: leaveRequest/shiftSwapRequest/taskPending/trainingCancel/uniformPeriod/uniformTransfer',
-      JSON.stringify(r.approverTypesSorted) === JSON.stringify(['leaveRequest', 'shiftSwapRequest', 'taskPending', 'trainingCancel', 'uniformPeriod', 'uniformTransfer']),
+    record('duyet2 thấy đúng 5 mục (1 Đồng Phục-điều chuyển + 1 Nghỉ Phép + 1 Đổi Ca + 1 Đào Tạo-huỷ + 1 Công Việc), không lẫn mục khác',
+      r.approverCount === 5, JSON.stringify(r));
+    record('đủ cả 5 type: leaveRequest/shiftSwapRequest/taskPending/trainingCancel/uniformTransfer',
+      JSON.stringify(r.approverTypesSorted) === JSON.stringify(['leaveRequest', 'shiftSwapRequest', 'taskPending', 'trainingCancel', 'uniformTransfer']),
       JSON.stringify(r));
-    record('Đồng Phục - kỳ cấp phát PENDING_APPROVAL (901) được tính, có nút Duyệt/Từ chối đúng action',
-      !!r.uniformPeriodItem && r.uniformPeriodItem.actions.some(a => a.fn === 'approveUniformPeriodAction' && a.args[0] === 901),
-      JSON.stringify(r.uniformPeriodItem));
     record('Đồng Phục - điều chuyển kho PENDING_APPROVAL (911) được tính, có nút Duyệt/Từ chối đúng action',
       !!r.uniformTransferItem && r.uniformTransferItem.actions.some(a => a.fn === 'approveUniformTransferAction' && a.args[0] === 911),
       JSON.stringify(r.uniformTransferItem));
-    record('Đồng Phục - kỳ đã APPROVED (902) KHÔNG xuất hiện trong danh sách',
-      !r.approverCodesSorted.includes('902'), JSON.stringify(r));
-    record('Đồng Phục - kỳ cấp phát do CHÍNH duyet2 tạo (903) KHÔNG xuất hiện (không tự duyệt)',
-      !r.approverCodesSorted.includes('903'), JSON.stringify(r));
     record('Đồng Phục - điều chuyển kho do CHÍNH duyet2 tạo (912) KHÔNG xuất hiện (không tự duyệt)',
       !r.approverCodesSorted.includes('912'), JSON.stringify(r));
     record('Nghỉ Phép - đơn của người KHÁC (NV-KHAC-LEAVE) được tính, có nút Duyệt/Từ chối đúng action',
