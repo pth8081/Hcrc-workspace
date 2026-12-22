@@ -1115,6 +1115,7 @@ const NGHIEP_VU_DOCS = {
       { role: 'Người Phụ Trách/toàn quyền hồ sơ', text: '<b>"🔁 Giao Lại" (11/2026)</b>: ở tab "🛠️ Thực hiện", trên mỗi dòng công việc chưa nghiệm thu xong — bấm "🔁 Giao Lại" để đổi sang 1 nhân viên khác thực hiện (không cần người đó có quyền gì trong hệ thống). Chỉ đổi "Người Thực Hiện" — Người Nghiệm Thu ở tab "✅ Nghiệm thu" GIỮ NGUYÊN, không đổi theo.' },
       { role: 'Người nghiệm thu', text: 'tab "✅ Nghiệm thu" — cùng dữ liệu cây công việc với Thực hiện, chỉ nghiệm thu/bổ sung được công việc đang ở trạng thái "Đang nghiệm thu" (danh sách công việc bên Thực hiện tạo sẽ tự xuất hiện ở đây).' },
       { text: 'Xem tổng hợp tiến độ toàn bộ dự án: tab "📈 Báo cáo" — bấm vào số liệu Tổng CV/Đã Nghiệm Thu/Đang Thực Hiện/Chưa Bắt Đầu để mở nhanh đúng nhóm công việc đó.' },
+      { text: 'Tab <b>"📊 Báo Cáo"</b> của QLDA chia thành <b>hàng tab con</b>: Quá Hạn / Theo Hồ Sơ / Toàn Bộ Công Việc (có Xuất Excel). Bộ lọc phía trên áp dụng cho mọi tab con.' },
       { role: 'Người đặt hàng', text: 'luồng riêng CÓ phê duyệt — vào tab <b>"📦 Đơn Hàng"</b> → chọn "🏬 Đặt Hàng Tại Siêu Thị" hoặc "🏢 Đặt Hàng Tại HO" → tạo đơn → mục "🧾 Duyệt Nhập/Hủy Đơn Hàng" để duyệt nhập/huỷ đơn, không đi qua QLDA.' },
     ],
     footer: { left: [
@@ -1379,6 +1380,7 @@ const NGHIEP_VU_DOCS = {
     steps: [
       { text: 'Vào <b>💼 Nhân Sự ▾ → 📊 Báo Cáo</b> (sidebar — nút này nằm CUỐI CÙNG trong dropdown Nhân Sự; đừng nhầm với mục "📊 Báo Cáo" cấp 1 — module Báo Cáo & Biểu Mẫu dùng chung, đứng riêng trên sidebar) → chọn 1 trong 6 sub-tab ngay đầu màn.' },
       { text: 'Tab <b>"📊 Tổng Quan"</b>: xem ngay 8 chỉ số brief (không cần bấm gì) — tổng đang làm việc/đang nghỉ phép dài hạn, tách HO/STCH, Onboarding/Offboarding đang thực hiện, hợp đồng sắp hết hạn, lượt Bổ Nhiệm/Điều Động đang thử thách. Khối lọc + bảng chi tiết cũ (vào làm/nghỉ việc/tăng lương...) vẫn còn ngay dưới, bấm <b>"🔍 Xem Báo Cáo"</b> sau khi chọn khoảng thời gian.' },
+      { text: 'Tab "📊 Tổng Quan" chia thành <b>hàng tab con</b>: Số Liệu Chung / Biến Động Nhân Sự (vào làm, nghỉ việc, tăng lương, đổi chức danh) / Hợp Đồng (sắp hết hạn, gia hạn, theo tình trạng).' },
       { text: 'Tab <b>"📅 Theo Tuần"/"📆 Theo Tháng"/"💰 Điều Chỉnh Lương"/"🔀 Bổ Nhiệm/Điều Động"/"👨‍👩‍👧 Người Phụ Thuộc"</b>: chọn bộ lọc tương ứng → bấm <b>"🔍 Xem"</b> để xem bảng, hoặc <b>"📤 Xuất Excel"</b> để tải về file đầy đủ (không cần bấm Xem trước).' },
     ],
     footer: { left: [
@@ -1598,6 +1600,7 @@ const NGHIEP_VU_DOCS = {
       { text: 'Chưa/không đồng bộ được DSmart: vẫn ở tab con "🔄 Đồng Bộ DSmart", kéo xuống khối <b>"📤 Nhập/Xuất Dữ Liệu Thủ Công"</b> → bấm <b>"📥 Tải File Mẫu"</b>, điền tay rồi bấm <b>"📤 Nhập File"</b> (.xlsx) để nạp lên; hoặc chọn Từ Ngày/Đến Ngày rồi bấm <b>"📊 Xuất File"</b> để lấy lại dữ liệu đang có mà chỉnh sửa/bổ sung.' },
       { text: 'Sửa điều khoản đã Kích Hoạt: không sửa trực tiếp được — bấm "Nhân Bản" thành 1 bản Nháp mới (version+1) rồi sửa/kích hoạt lại.' },
       { text: 'Xem số liệu đã tính: tab "📊 Báo Cáo" (chỉ cần quyền xem báo cáo, không cần quyền quản lý/kích hoạt).' },
+      { text: 'Tab "📊 Báo Cáo" chia thành <b>hàng tab con</b>: Chi Tiết Điều Khoản / BAS Theo NCC / Đạt Bậc Thang / So Sánh Kỳ. Bộ lọc NCC và ngày nằm phía trên; mỗi tab con có nút Xuất Excel riêng.' },
     ],
     footer: { left: [
       { label: 'Tách biệt nhiệm vụ (mục 8 tài liệu)', text: 'người TẠO/SỬA điều khoản (quyền Quản Lý) KHÔNG tự động KÍCH HOẠT được — phải người khác có quyền Kích Hoạt riêng mới bật điều khoản sang Đang Hoạt Động, vì liên quan trực tiếp số tiền chiết khấu lớn với NCC.' },
@@ -1651,6 +1654,7 @@ const NGHIEP_VU_DOCS = {
       { text: 'Chọn nhánh ở hàng nút cấp 1: <b>📊 Tổng Hợp</b> (đa chiều toàn hệ thống), 📂 Tài Liệu, 📜 Văn Bản Trình, ✅ Công Việc, 📄 Hợp Đồng, 📝 Biên Bản Họp, 🖥️ Hỗ Trợ IT, 📅 Báo Cáo Định Kỳ, 📣 Truyền Thông Nội Bộ, 🏢 Hành Chính, 🛒 Tổng Hợp, 👤 Nhân Sự, 🛠️ Vận Hành, 🛒 Mua Hàng (BAS).' },
       { text: 'Nhánh có module con (🏢 Hành Chính, 🛒 Tổng Hợp, 👤 Nhân Sự, 🛠️ Vận Hành) hiện thêm dòng <b>"Chọn màn báo cáo:"</b> — bấm đúng module con cần xem (VD Hành Chính → 📅 Phòng Họp / 🚗 Đăng Ký Xe / 🖇️ Văn Phòng Phẩm / 👕 Đồng Phục / 🪪 Giấy Phép). Nhánh không có module con thì vào thẳng màn báo cáo.' },
       { text: 'Lọc số liệu bằng khối trắng bên dưới: <b>Từ Ngày (theo ngày tạo hồ sơ)</b>, <b>Đến Ngày</b>, <b>Phòng Ban</b> → bấm <b>"Đặt Lại Bộ Lọc"</b> để xoá hết. Riêng màn Đồng Phục, ô Phòng Ban tự đổi thành khối <b>"Nhóm Siêu Thị"</b> tick chọn nhiều siêu thị (mặc định chọn hết, có "Chọn Tất Cả"/"Bỏ Chọn Hết").' },
+      { text: 'Dưới bộ lọc là <b>hàng tab con</b>. Nhánh Tổng Hợp có: Tổng Quan / Phê Duyệt & Hiệu Suất / Theo Phòng Ban / Tài Chính & Hành Chính. Báo cáo từng module có: Số Liệu / Phân Tích Riêng (nếu có) / Tra Cứu & Xuất — tra cứu chi tiết, xem trước và xuất Excel theo cột nằm ở tab con cuối.' },
       { text: 'Bấm <b>"📥 Xuất Báo Cáo Excel"</b> (góc trên bên phải) để tải số liệu đang xem ra file.' },
       { role: 'Quản trị viên', text: 'mở thêm 1 tab báo cáo cho người CHƯA có quyền module tương ứng: vào <b>Hệ Thống → ⚙️ Quản Trị → 🔐 Phân Quyền</b> → bấm "Sửa" đúng tài khoản → chọn ở ô <b>"📊 Mở Thêm Tab Báo Cáo (tuỳ chọn)"</b> (mở từng tab cụ thể), hoặc tick <b>"👁️ Xem Toàn Bộ Tab Báo Cáo"</b> trong cây quyền để mở hết mọi tab → bấm "Lưu Người Dùng &amp; Phân Quyền".' },
     ],

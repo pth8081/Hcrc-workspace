@@ -568,7 +568,13 @@ async function exportMhManualData() {
 }
 
 // ===================== Báo Cáo tab (nội bộ Mua Hàng) =====================
+// Tab con của "Báo Cáo" — cơ chế dùng chung, xem PANE_GROUPS ở core.js.
+PANE_GROUPS.mhReport = {
+  barId: 'mhReportPaneBar', rootId: 'mhSubReport', tab: () => mhSubTab,
+  panes: { REPORT: [['DETAIL', '📋 Chi Tiết Điều Khoản'], ['BAS', '🧮 BAS Theo NCC'], ['TIER', '🪜 Đạt Bậc Thang'], ['TREND', '📈 So Sánh Kỳ']] }
+};
 function renderMhReportTab() {
+  renderPaneBar('mhReport');
   const vendorSel = document.getElementById('mhReportVendorFilter');
   if (vendorSel.options.length <= 1) {
     vendorSel.innerHTML = '<option value="">-- Tất cả --</option>' + mhVendors.map(v => `<option value="${v.id}">${escapeHtml(v.vendorCode)} — ${escapeHtml(v.vendorName)}</option>`).join('');
@@ -616,7 +622,7 @@ function renderMhReportTab() {
       <td class="p-2">${escapeHtml(term?.termType || '')}</td>
       <td class="p-2">${escapeHtml(AMOUNT_MODE_LABEL[term?.amountMode] || AMOUNT_MODE_LABEL.PERCENT_TIERED)}</td>
       <td class="p-2 text-center">${includedInBas ? '✅' : '❌'}</td>
-      <td class="p-2 whitespace-nowrap">${escapeHtml(c.periodStart)} → ${escapeHtml(c.periodEnd)}</td>
+      <td class="p-2 whitespace-nowrap">${escapeHtml(formatDateVN(c.periodStart))} → ${escapeHtml(formatDateVN(c.periodEnd))}</td>
       <td class="p-2 text-right">${Number(c.basisAmount).toLocaleString('vi-VN')}đ</td>
       <td class="p-2 text-right font-bold text-fuchsia-700">${Number(c.rebateAmount).toLocaleString('vi-VN')}đ</td>
       <td class="p-2">${escapeHtml(c.calculatedByName || c.calculatedBy || '')}</td>
@@ -681,7 +687,7 @@ function renderMhReportByVendor(rows, vendorByIdName, termById) {
     </tr></thead>
     <tbody>${groupRows.map(g => `<tr class="border-b hover:bg-gray-50">
       <td class="p-2 font-mono">${escapeHtml(vendorByIdName(g.vendorId))}</td>
-      <td class="p-2 whitespace-nowrap">${escapeHtml(g.periodStart)} → ${escapeHtml(g.periodEnd)}</td>
+      <td class="p-2 whitespace-nowrap">${escapeHtml(formatDateVN(g.periodStart))} → ${escapeHtml(formatDateVN(g.periodEnd))}</td>
       <td class="p-2 text-right font-bold text-emerald-700">${g.basTotal.toLocaleString('vi-VN')}đ</td>
       <td class="p-2 text-right text-gray-500">${g.excludedTotal.toLocaleString('vi-VN')}đ</td>
     </tr>`).join('')}</tbody></table>` : '<div class="text-xs text-gray-400 italic">Chưa có số liệu khớp bộ lọc.</div>';
@@ -763,8 +769,8 @@ function renderMhReportTrend(vendorByIdName) {
     const deltaPct = Number(previous.rebateAmount) > 0 ? (delta / Number(previous.rebateAmount)) * 100 : null;
     rowsOut.push({
       vendorCode: vendorByIdName(latest.vendorId), termCode: latest.termCode,
-      previousPeriod: `${previous.periodStart} → ${previous.periodEnd}`, previousRebate: Number(previous.rebateAmount) || 0,
-      latestPeriod: `${latest.periodStart} → ${latest.periodEnd}`, latestRebate: Number(latest.rebateAmount) || 0,
+      previousPeriod: `${formatDateVN(previous.periodStart)} → ${formatDateVN(previous.periodEnd)}`, previousRebate: Number(previous.rebateAmount) || 0,
+      latestPeriod: `${formatDateVN(latest.periodStart)} → ${formatDateVN(latest.periodEnd)}`, latestRebate: Number(latest.rebateAmount) || 0,
       delta, deltaPct
     });
   });

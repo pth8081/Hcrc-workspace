@@ -11970,9 +11970,15 @@ function closeOperationWorkItemQuickViewModal() {
   document.getElementById('operationWorkItemQuickViewModal').classList.add('hidden');
 }
 
+// Tab con của QLDA → Báo Cáo — cơ chế dùng chung, xem PANE_GROUPS ở core.js.
+PANE_GROUPS.opStoreReport = {
+  barId: 'opStoreReportPaneBar', rootId: 'opStoreReportPanel', tab: () => activeOperationStoreSubTab,
+  panes: { REPORT: [['OVERDUE', '⏰ Quá Hạn'], ['RECORDS', '📊 Theo Hồ Sơ'], ['ITEMS', '📋 Toàn Bộ Công Việc']] }
+};
 function renderOperationStoreReport() {
   const tbody = document.getElementById('operationStoreReportTableBody');
   if (!tbody) return;
+  renderPaneBar('opStoreReport');
   populateOpReportFilterRecordOptions();
   const computed = buildOperationStoreReportComputed();
 
