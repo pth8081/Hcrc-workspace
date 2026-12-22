@@ -15258,3 +15258,18 @@ xem trước.
 - File xuất Nhật Ký Lỗi Hệ Thống đổi tên thành `hws_error_logs_export.xlsx`.
 
 **Triển khai**: chỉ copy code + `pm2 restart`.
+
+
+## Đồng Phục: 6 ô tiến độ kỳ luôn hiện (12/2026, v32.63)
+
+Tổng Quan luôn hiện đủ 6 ô tiến độ (Đã đăng ký, Chưa đăng ký, Chờ phân bổ, Đã phân bổ, Chờ siêu
+thị xác nhận, Siêu thị đã xác nhận). Chưa tạo kỳ nào thì các ô bằng 0.
+
+Phần tồn kho có ô **chọn siêu thị**: để trống là cộng tất cả, chọn một siêu thị thì các ô Tồn
+kho / Đã cấp / Hỏng / Mất, bảng chi tiết và Xuất Excel chỉ tính siêu thị đó. Siêu thị chỉ xem
+được kho của mình nên không có ô này.
+
+Ở tab Xác Nhận / Cấp Phát, chọn một siêu thị ở ô lọc **Lịch Sử Cấp Phát Cho Nhân Viên** thì hiện
+luôn tồn kho của siêu thị đó theo từng mặt hàng và size (chỉ Hành Chính).
+
+**Triển khai**: chỉ copy code + `pm2 restart`.

@@ -73,6 +73,24 @@ async function main() {
       assertEqual(rows.length, 2);
     });
 
+    await run.run('Chọn 1 siêu thị ở ô lọc -> hiện tồn kho đúng siêu thị đó; gõ dở nhiều siêu thị thì nhắc chọn 1; xoá thì ẩn', async () => {
+      await page.evaluate(() => {
+        window.__p = DB.uniformPeriods;
+        const a = (dept, qty) => ({ dept, status: 'CONFIRMED', items: [{ name: 'Áo Test', size: 'L', qty }] });
+        DB.uniformPeriods = [{ id: 1, allocations: [a('Siêu Thị A', 9), a('Siêu Thị B', 50)] }];
+        renderUniformIssuancesStoreFilterOptions();
+      });
+      const row = () => page.$$eval('#uniformIssuancesStoreStock tbody tr', t => t.filter(x => x.children[0].textContent === 'Áo Test').map(x => x.children[5].textContent).join());
+      await page.click('#uniformIssuancesStoreFilter');
+      await page.click('#uniformIssuancesStoresFilterDatalist >> text="Siêu Thị A"');
+      assertEqual(await row(), '9'); assert((await page.innerText('#uniformIssuancesStoreStock')).includes('Siêu Thị A'), 'Phải ghi tên siêu thị');
+      await page.fill('#uniformIssuancesStoreFilter', 'siêu thị');
+      assert((await page.innerText('#uniformIssuancesStoreStock')).includes('Chọn đúng 1 siêu thị'), 'Phải nhắc chọn 1');
+      await page.fill('#uniformIssuancesStoreFilter', '');
+      assert(!(await page.isVisible('#uniformIssuancesStoreStock')), 'Để trống thì ẩn');
+      await page.evaluate(() => { DB.uniformPeriods = window.__p; });
+    });
+
     await run.run('Giám Đốc Siêu Thị A (chỉ uniformStoreManage, KHÔNG uniformManage) — KHÔNG thấy ô lọc, CHỈ thấy đúng phiếu của Siêu Thị A mình (hành vi cũ giữ nguyên)', async () => {
       await loginAs(page, GD_A);
       await openUniformStoreTab(page);
