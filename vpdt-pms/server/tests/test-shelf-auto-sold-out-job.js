@@ -74,6 +74,36 @@ async function main() {
   console.log('== jobs/shelfAutoSoldOut.js ==');
   const NOW = new Date().toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
 
+  await test('v32.71: chạy nhiều lượt trong ngày KHÔNG trừ lặp số bán vào dòng kế tiếp', async () => {
+    const lot = (id, quantity, exp) => ({ id, dept: 'Siêu thị A', shelfLocationId: 601, maHang: 'SKU1', maVach: '', quantity, expiryDate: exp, createdAt: NOW, lastScannedAt: NOW });
+    const store = {
+      shelfRecords: [lot(1, 4, '2027-01-01T00:00:00.000Z'), lot(2, 5, '2027-02-01T00:00:00.000Z')],
+      storeExternalCodes: { 'Siêu thị A': '004' }, salesByMaDiem: { '004': { byMaHang: { SKU1: 5 } } }
+    };
+    const { runShelfAutoSoldOut, cleanup } = requireFreshShelfAutoSoldOut(store);
+    try {
+      assert.strictEqual((await runShelfAutoSoldOut()).markedCount, 1);
+      assert.strictEqual(store.shelfRecords[0].soldOutQty, 4);
+      const editedAt = store.shelfRecords[0].lastEditedAt;
+      for (let i = 0; i < 3; i++) assert.strictEqual((await runShelfAutoSoldOut()).markedCount, 0, 'bán 5 = 4 + 1, dòng 2 vẫn còn 4');
+      assert.strictEqual(store.shelfRecords[1].quantity, 5);
+      assert.strictEqual(store.shelfRecords[0].lastEditedAt, editedAt);
+      store.salesByMaDiem['004'].byMaHang.SKU1 = 9; // bán thêm 4 -> hết cả dòng 2
+      assert.strictEqual((await runShelfAutoSoldOut()).markedCount, 1);
+      assert.strictEqual(store.shelfRecords[1].quantity, 0);
+    } finally { cleanup(); }
+  });
+
+  await test('v32.71: nhập lại số lượng thì bỏ dấu bán hết', async () => {
+    const { applyShelfRecordEdit } = require('../lib/shelfStockEdit');
+    const admin = { username: 'a', name: 'A', perms: { admin: true } };
+    const done = applyShelfRecordEdit({ id: 1, dept: 'X', quantity: 7, expiryDate: '' }, { quantity: 0 }, admin, []);
+    assert.strictEqual(done.soldOutQty, 7);
+    assert.strictEqual(applyShelfRecordEdit(done, { quantity: 0 }, admin, []).soldOutQty, 7);
+    const back = applyShelfRecordEdit(done, { quantity: 3 }, admin, []);
+    assert.ok(!('soldOutQty' in back) && !('soldOutAt' in back));
+  });
+
   await test('Bán Hôm Nay KHỚP ĐÚNG quantity -> remainingToday=0 -> tự động set quantity=0 (Đã bán hết)', async () => {
     const store = {
       shelfRecords: [

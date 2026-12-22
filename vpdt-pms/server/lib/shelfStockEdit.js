@@ -173,6 +173,10 @@ function applyShelfRecordEdit(item, body, user, allRecords) {
       throw new HttpError(400, 'Số lượng không hợp lệ (phải là số không âm)');
     }
     next.quantity = quantity;
+    // Nhớ số lượng lúc bán hết để phân bổ số bán trừ đúng phần dòng này đã nhận, không trừ lại vào dòng
+    // kế tiếp (xem shelfSoldOutQtySince(), lib/shelfSalesAllocation.js).
+    if (quantity > 0) { delete next.soldOutQty; delete next.soldOutAt; }
+    else if (prevQuantity > 0) { next.soldOutQty = prevQuantity; next.soldOutAt = formatCreatedAt(new Date()); }
     // LỖI ĐÃ VÁ (11/2026, báo cáo người dùng kèm ảnh: "cập nhật còn 7 mà Trên Kệ Hôm Nay vẫn 0"): trước
     // đây "✏️ Sửa"/"💾 Cập Nhật"/"✅ Bán Hết" (mọi đường đổi quantity qua route này) KHÔNG bump
     // lastScannedAt — vi phạm đúng ý thiết kế đã ghi ở routes/shelfStock.js (POST /records/upsert): bump
