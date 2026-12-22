@@ -81,6 +81,12 @@ const state = createMockState({
       await page.fill('#uniformDashStoreFilter', 'số');
       assertEqual(await view(), '75|cộng 3 siêu thị khớp');
       await page.fill('#uniformDashStoreFilter', 'Số 2'); assertEqual(await view(), '0|Số 2');
+      await page.fill('#uniformDashStoreFilter', 'so 1'); assertEqual(await view(), '75|cộng 2 siêu thị khớp', 'Gõ không dấu');
+      await page.evaluate(() => { DB.uniformTransfers = [{ id: 1, status: 'RECEIVED', sourceDept: 'Số 10', targetDept: 'Số 2', itemName: 'Áo Polo', size: 'L', qty: 4 }]; });
+      await page.fill('#uniformDashStoreFilter', ''); assertEqual(await view(), '75|cộng tất cả siêu thị', 'Nơi chỉ nhận điều chuyển vẫn được cộng (5 + 66 + 4)');
+      await page.evaluate(() => { document.getElementById('uniformStockStoreFilter').value = 'Số 1'; renderUniformStock(); });
+      assertEqual(await page.$$eval('#uniformStockTableBody tr', t => t.map(x => x.children[0].textContent).join()), 'Số 1', 'Tab Kho cùng cách khớp');
+      await page.evaluate(() => { DB.uniformTransfers = []; document.getElementById('uniformStockStoreFilter').value = ''; });
       await page.fill('#uniformDashStoreFilter', 'zzz'); assertEqual(await view(), '0|không có siêu thị nào khớp');
       assertEqual(await cards(), progress.replace(/^/, ''), 'Lọc tồn kho không đổi tiến độ kỳ');
       await page.fill('#uniformDashStoreFilter', ''); assertEqual(await view(), '75|cộng tất cả siêu thị');

@@ -510,17 +510,23 @@ function uniformAckBadgeHTML(item) {
 // Danh sách + khớp siêu thị dùng chung cho Tổng Quan và Lịch Sử Cấp Phát. Gõ đúng tên thì chỉ lấy siêu thị đó
 // ("Số 1" không kéo theo "Số 10"); gõ dở thì lấy mọi siêu thị khớp.
 function uniformStoreOptions() {
+  return [...new Set([...(DB.stores || []), ...uniformStockDepts()])].filter(Boolean).sort((a, b) => a.localeCompare(b, 'vi'));
+}
+// Mọi siêu thị từng có đồng phục, kể cả nơi chỉ nhận qua điều chuyển — dùng khi cộng "tất cả siêu thị".
+function uniformStockDepts() {
   return [...new Set([
-    ...(DB.stores || []),
     ...(DB.uniformPeriods || []).flatMap(p => (p.allocations || []).map(a => a.dept)),
-    ...(DB.uniformIssuances || []).map(x => x.dept)
+    ...(DB.uniformIssuances || []).map(x => x.dept),
+    ...(DB.uniformTransfers || []).flatMap(t => t.status === 'RECEIVED' ? [t.sourceDept, t.targetDept] : [])
   ].filter(Boolean))].sort((a, b) => a.localeCompare(b, 'vi'));
 }
 function uniformMatchStores(query, options) {
   const q = String(query || '').trim().toLowerCase();
   if (!q) return options;
   const exact = options.filter(d => d.toLowerCase() === q);
-  return exact.length ? exact : options.filter(d => d.toLowerCase().includes(q));
+  if (exact.length) return exact;
+  const plain = (s) => stripVnDiacritics(s).toLowerCase(); // gõ không dấu cũng khớp, như danh sách gợi ý
+  return options.filter(d => plain(d).includes(plain(q)));
 }
 // Tồn kho của siêu thị đang chọn ở ô lọc Lịch Sử Cấp Phát (Hành Chính).
 function renderUniformIssuancesStoreStock() {
@@ -1221,8 +1227,7 @@ function renderUniformStockStoreFilterOptions() {
     return;
   }
   wrap.classList.remove('hidden');
-  const depts = [...new Set((DB.uniformPeriods || []).flatMap(p => (p.allocations || []).map(a => a.dept)))].sort();
-  sddSetOptions('uniformStoresFilterDatalist', depts);
+  sddSetOptions('uniformStoresFilterDatalist', uniformStoreOptions());
 }
 
 // Ô lọc siêu thị là ô nhập-tìm-kiếm (thay dropdown vì danh sách siêu thị có thể rất dài) — khớp
@@ -1231,9 +1236,7 @@ function renderUniformStock() {
   const tbody = document.getElementById('uniformStockTableBody');
   if (!tbody) return;
   const canHc = canManageUniform(currentUser);
-  const filterVal = (document.getElementById('uniformStockStoreFilter')?.value || '').trim().toLowerCase();
-  const allStoreDepts = [...new Set((DB.uniformPeriods || []).flatMap(p => (p.allocations || []).map(a => a.dept)))].sort();
-  const targetDepts = canHc ? (filterVal ? allStoreDepts.filter(d => d.toLowerCase().includes(filterVal)) : allStoreDepts) : [currentUser.dept];
+  const targetDepts = canHc ? uniformMatchStores(document.getElementById('uniformStockStoreFilter')?.value, uniformStockDepts()) : [currentUser.dept];
 
   const rows = [];
   for (const dept of targetDepts) {
@@ -1736,7 +1739,7 @@ function refreshUniformDashboardIfVisible() {
 }
 
 // Siêu thị đang xem ở phần tồn kho của Tổng Quan. Trả { depts, label }.
-function uniformDashStoreScope(allStoreDepts) {
+function uniformDashStoreScope() {
   const wrap = document.getElementById('uniformDashStoreFilterWrap');
   const canHc = canManageUniform(currentUser);
   wrap?.classList.toggle('hidden', !canHc);
@@ -1744,7 +1747,7 @@ function uniformDashStoreScope(allStoreDepts) {
   const options = uniformStoreOptions();
   sddSetOptions('uniformDashStoreFilterDatalist', options);
   const q = (document.getElementById('uniformDashStoreFilter')?.value || '').trim();
-  if (!q) return { depts: allStoreDepts, label: 'cộng tất cả siêu thị' };
+  if (!q) return { depts: uniformStockDepts(), label: 'cộng tất cả siêu thị' };
   const depts = uniformMatchStores(q, options);
   return { depts, label: depts.length === 1 ? depts[0] : (depts.length ? `cộng ${depts.length} siêu thị khớp` : 'không có siêu thị nào khớp') };
 }
@@ -1752,8 +1755,7 @@ function uniformDashStoreScope(allStoreDepts) {
 function renderUniformDashboard() {
   renderUniformRegProgress();
   const canHc = canManageUniform(currentUser);
-  const allStoreDepts = [...new Set((DB.uniformPeriods || []).flatMap(p => (p.allocations || []).map(a => a.dept)))].sort();
-  const { depts: targetDepts, label: scopeLabel } = uniformDashStoreScope(allStoreDepts);
+  const { depts: targetDepts, label: scopeLabel } = uniformDashStoreScope();
   document.getElementById('uniformDashScopeLabel').textContent = scopeLabel;
 
   let totalStock = 0, totalIssued = 0, totalDamaged = 0, totalLost = 0;
