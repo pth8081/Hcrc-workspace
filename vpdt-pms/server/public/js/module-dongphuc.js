@@ -507,6 +507,42 @@ function uniformAckBadgeHTML(item) {
 // TOÀN BỘ uniformIssuances mọi siêu thị, xem canViewUniformIssuance()/lib/recordViewScope.js — trước đây
 // renderUniformIssuancesTable() bên dưới lại tự hard-code chỉ lọc đúng dept của người đang đăng nhập,
 // bỏ phí dữ liệu server đã gửi đủ).
+// Danh sách + khớp siêu thị dùng chung cho Tổng Quan và Lịch Sử Cấp Phát. Gõ đúng tên thì chỉ lấy siêu thị đó
+// ("Số 1" không kéo theo "Số 10"); gõ dở thì lấy mọi siêu thị khớp.
+function uniformStoreOptions() {
+  return [...new Set([
+    ...(DB.stores || []),
+    ...(DB.uniformPeriods || []).flatMap(p => (p.allocations || []).map(a => a.dept)),
+    ...(DB.uniformIssuances || []).map(x => x.dept)
+  ].filter(Boolean))].sort((a, b) => a.localeCompare(b, 'vi'));
+}
+function uniformMatchStores(query, options) {
+  const q = String(query || '').trim().toLowerCase();
+  if (!q) return options;
+  const exact = options.filter(d => d.toLowerCase() === q);
+  return exact.length ? exact : options.filter(d => d.toLowerCase().includes(q));
+}
+// Tồn kho của siêu thị đang chọn ở ô lọc Lịch Sử Cấp Phát (Hành Chính).
+function renderUniformIssuancesStoreStock() {
+  const box = document.getElementById('uniformIssuancesStoreStock');
+  if (!box) return;
+  const q = (document.getElementById('uniformIssuancesStoreFilter')?.value || '').trim();
+  box.classList.toggle('hidden', !q || !canManageUniform(currentUser));
+  if (box.classList.contains('hidden')) { box.innerHTML = ''; return; }
+  const depts = uniformMatchStores(q, uniformStoreOptions());
+  if (depts.length !== 1) {
+    box.innerHTML = `<p class="text-xs text-gray-600">${depts.length ? `Có ${depts.length} siêu thị khớp. Chọn đúng 1 siêu thị để xem tồn kho.` : 'Không có siêu thị nào khớp.'}</p>`;
+    return;
+  }
+  const rows = [...computeUniformStockClient(depts[0]).values()].sort((a, b) => a.name.localeCompare(b.name, 'vi') || a.size.localeCompare(b.size, 'vi'));
+  const n = (v) => v.toLocaleString('vi-VN');
+  const sum = (f) => rows.reduce((t, r) => t + f(r), 0);
+  box.innerHTML = `<p class="text-sm font-bold text-gray-800">📊 Tồn kho ${escapeHtml(depts[0])}: <span class="text-emerald-700">${n(sum(r => r.stock))}</span></p>` + (rows.length ? `
+    <div class="overflow-x-auto"><table class="w-full border-collapse text-xs">
+      <thead><tr class="bg-gray-100 text-left"><th class="border p-1.5">Mặt Hàng</th><th class="border p-1.5">Size</th><th class="border p-1.5 text-right">Đã Nhận</th><th class="border p-1.5 text-right">Đã Cấp</th><th class="border p-1.5 text-right">Hỏng/Hủy/Mất</th><th class="border p-1.5 text-right">Tồn Kho</th></tr></thead>
+      <tbody>${rows.map(r => `<tr><td class="border p-1.5">${escapeHtml(r.name)}</td><td class="border p-1.5">${escapeHtml(r.size || '—')}</td><td class="border p-1.5 text-right">${n(r.allocated)}</td><td class="border p-1.5 text-right">${n(r.issued)}</td><td class="border p-1.5 text-right">${n(r.hong + r.huy + r.mat)}</td><td class="border p-1.5 text-right font-bold ${r.stock <= 0 ? 'text-red-600' : 'text-green-700'}">${n(r.stock)}</td></tr>`).join('')}</tbody>
+    </table></div>` : '<p class="text-xs text-gray-600">Siêu thị này chưa nhận đồng phục nào.</p>');
+}
 function renderUniformIssuancesStoreFilterOptions() {
   const wrap = document.getElementById('uniformIssuancesStoreFilterWrap');
   const datalist = document.getElementById('uniformIssuancesStoresFilterDatalist');
@@ -516,19 +552,20 @@ function renderUniformIssuancesStoreFilterOptions() {
     return;
   }
   wrap.classList.remove('hidden');
-  const depts = [...new Set((DB.uniformIssuances || []).map(x => x.dept).filter(Boolean))].sort();
-  sddSetOptions('uniformIssuancesStoresFilterDatalist', depts);
+  sddSetOptions('uniformIssuancesStoresFilterDatalist', uniformStoreOptions());
 }
 function renderUniformIssuancesTable() {
   const tbody = document.getElementById('uniformIssuancesTableBody');
   if (!tbody) return;
+  renderUniformIssuancesStoreStock();
   const canHc = canManageUniform(currentUser);
   // canHc: mặc định gộp TẤT CẢ siêu thị (theo yêu cầu người dùng), gõ vào ô lọc để thu hẹp còn 1 siêu
-  // thị — khớp substring không phân biệt hoa/thường, cùng cách "📦 Kho" đang làm. KHÔNG có quyền này
+  // thị (cách khớp: uniformMatchStores()). KHÔNG có quyền này
   // (chỉ uniformStoreManage/tự xem phiếu của mình) thì GIỮ NGUYÊN hành vi cũ: chỉ đúng siêu thị mình.
-  const filterVal = (document.getElementById('uniformIssuancesStoreFilter')?.value || '').trim().toLowerCase();
+  const filterVal = (document.getElementById('uniformIssuancesStoreFilter')?.value || '').trim();
+  const matched = new Set(uniformMatchStores(filterVal, uniformStoreOptions()));
   const rows = canHc
-    ? (DB.uniformIssuances || []).filter(x => !filterVal || String(x.dept || '').toLowerCase().includes(filterVal))
+    ? (DB.uniformIssuances || []).filter(x => !filterVal || matched.has(x.dept))
     : DB.uniformIssuances.filter(x => x.dept === currentUser.dept);
   if (!rows.length) {
     tbody.innerHTML = `<tr><td colspan="7" class="text-center p-6 text-gray-500 italic">Chưa có phiếu cấp phát nào.</td></tr>`;
@@ -972,6 +1009,7 @@ function uniformAdjOutcomeLabel(outcome) {
 }
 
 function renderUniformAdjustmentsTable() {
+  renderUniformIssuancesStoreStock();
   const tbody = document.getElementById('uniformAdjustmentsTableBody');
   if (!tbody) return;
   const rows = DB.uniformStockAdjustments.filter(x => x.dept === currentUser.dept);
@@ -1601,6 +1639,7 @@ function filterUniformTransferByCard(status) {
 }
 
 function renderUniformTransfersTable() {
+  renderUniformIssuancesStoreStock();
   const tbody = document.getElementById('uniformTransfersTableBody');
   if (!tbody) return;
   const statusFilter = document.getElementById('filterStatusUniformTransfer')?.value || '';
@@ -1696,11 +1735,26 @@ function refreshUniformDashboardIfVisible() {
   if (el && !el.classList.contains('hidden')) renderUniformDashboard();
 }
 
+// Siêu thị đang xem ở phần tồn kho của Tổng Quan. Trả { depts, label }.
+function uniformDashStoreScope(allStoreDepts) {
+  const wrap = document.getElementById('uniformDashStoreFilterWrap');
+  const canHc = canManageUniform(currentUser);
+  wrap?.classList.toggle('hidden', !canHc);
+  if (!canHc) return { depts: [currentUser.dept], label: currentUser.dept || '' };
+  const options = uniformStoreOptions();
+  sddSetOptions('uniformDashStoreFilterDatalist', options);
+  const q = (document.getElementById('uniformDashStoreFilter')?.value || '').trim();
+  if (!q) return { depts: allStoreDepts, label: 'cộng tất cả siêu thị' };
+  const depts = uniformMatchStores(q, options);
+  return { depts, label: depts.length === 1 ? depts[0] : (depts.length ? `cộng ${depts.length} siêu thị khớp` : 'không có siêu thị nào khớp') };
+}
+
 function renderUniformDashboard() {
   renderUniformRegProgress();
   const canHc = canManageUniform(currentUser);
   const allStoreDepts = [...new Set((DB.uniformPeriods || []).flatMap(p => (p.allocations || []).map(a => a.dept)))].sort();
-  const targetDepts = canHc ? allStoreDepts : [currentUser.dept];
+  const { depts: targetDepts, label: scopeLabel } = uniformDashStoreScope(allStoreDepts);
+  document.getElementById('uniformDashScopeLabel').textContent = scopeLabel;
 
   let totalStock = 0, totalIssued = 0, totalDamaged = 0, totalLost = 0;
   const byItem = new Map(); // name -> { stock, issued }

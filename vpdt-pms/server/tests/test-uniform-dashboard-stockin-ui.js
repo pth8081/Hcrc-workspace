@@ -64,8 +64,32 @@ const state = createMockState({
       await page.evaluate(() => { DB.uniformRegPeriods = window.__p; renderUniformRegProgress(); });
       assertEqual(await cards(), '4,1,2,2,1,1');
     });
+    await run.run('Lọc tồn kho theo siêu thị: chọn từ gợi ý, đúng tên không kéo theo tên gần giống, xoá thì về tất cả', async () => {
+      await page.evaluate(() => {
+        window.__keep = { s: DB.stores, p: DB.uniformPeriods };
+        DB.stores = ['Số 1', 'Số 10', 'Số 2'];
+        const a = (dept, qty) => ({ dept, status: 'CONFIRMED', items: [{ name: 'Áo Polo', size: 'L', qty }] });
+        DB.uniformPeriods = [{ id: 1, status: 'APPROVED', allocations: [a('Số 1', 5), a('Số 10', 70)] }];
+        renderUniformDashboard();
+      });
+      const view = () => page.evaluate(() => [document.getElementById('uniformDashStatStock').textContent, document.getElementById('uniformDashScopeLabel').textContent].join('|'));
+      const progress = await cards();
+      assertEqual(await view(), '75|cộng tất cả siêu thị');
+      await page.click('#uniformDashStoreFilter');
+      await page.click('#uniformDashStoreFilterDatalist >> text="Số 1"');
+      assertEqual(await view(), '5|Số 1');
+      await page.fill('#uniformDashStoreFilter', 'số');
+      assertEqual(await view(), '75|cộng 3 siêu thị khớp');
+      await page.fill('#uniformDashStoreFilter', 'Số 2'); assertEqual(await view(), '0|Số 2');
+      await page.fill('#uniformDashStoreFilter', 'zzz'); assertEqual(await view(), '0|không có siêu thị nào khớp');
+      assertEqual(await cards(), progress.replace(/^/, ''), 'Lọc tồn kho không đổi tiến độ kỳ');
+      await page.fill('#uniformDashStoreFilter', ''); assertEqual(await view(), '75|cộng tất cả siêu thị');
+      await page.evaluate(() => { DB.stores = window.__keep.s; DB.uniformPeriods = window.__keep.p; renderUniformDashboard(); });
+    });
     await run.run('Siêu thị không thấy Tiến độ kỳ của toàn hệ thống', async () => {
       await login(GD); assert(!(await page.isVisible('#uniformRegProgressWrap')), 'Phải ẩn');
+      assert(!(await page.isVisible('#uniformDashStoreFilter')), 'Siêu thị chỉ xem kho mình nên không có ô lọc');
+      assertEqual(await page.innerText('#uniformDashScopeLabel'), 'ST B');
     });
     await run.run('Danh Mục thu gọn sẵn; bấm Thêm Mặt Hàng thì tự mở và thấy form', async () => {
       await login(HC);
