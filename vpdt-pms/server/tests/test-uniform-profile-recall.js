@@ -79,7 +79,7 @@ async function main() {
       await page.evaluate(() => renderMyUniformRecallsTable());
       const html = await page.locator('#pfUniformRecallListWrap').innerText();
       assert(html.includes('Áo sơ mi nam'), 'nv2 phải thấy đúng phiếu thu hồi CỦA CHÍNH MÌNH (otherRecall, id=2)');
-      assert(!html.includes('chưa từng bị thu hồi'), 'Không được báo rỗng khi thật sự có phiếu của mình');
+      assert(!html.includes('chưa có đồng phục nào bị thu hồi'), 'Không được báo rỗng khi thật sự có phiếu của mình');
     });
 
     await run.run('Không có phiếu thu hồi nào -> hiện đúng thông báo rỗng (không lỗi, không rò dữ liệu người khác)', async () => {
@@ -89,7 +89,7 @@ async function main() {
       await openProfileUniformTab(page);
       await page.evaluate(() => renderMyUniformRecallsTable());
       const html = await page.locator('#pfUniformRecallListWrap').innerText();
-      assert(html.includes('chưa từng bị thu hồi'), 'Phải hiện đúng thông báo rỗng cho người chưa từng bị thu hồi');
+      assert(html.includes('chưa có đồng phục nào bị thu hồi'), 'Phải hiện đúng thông báo rỗng cho người chưa từng bị thu hồi');
     });
 
     await run.run('Tự xác nhận "✅ Xác nhận đã trả" ngay trong Hồ Sơ Cá Nhân -> badge đổi, biến mất nút', async () => {

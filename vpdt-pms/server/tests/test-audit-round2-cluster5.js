@@ -205,6 +205,7 @@ stubModule('lib/recordStore', {
     list[idx] = updated;
     return updated;
   },
+  getTrashItems: async () => [],
   insertRecord: async (c, record) => {
     const saved = { ...record, id: record.id ?? ++INSERT_ID };
     if (!RECORDS[c]) RECORDS[c] = [];
