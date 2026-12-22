@@ -97,6 +97,7 @@ async function checkPrice({ baseUrl, apiKey, maHang, maVach, maDiem }) {
         maHang: data.maHang != null ? String(data.maHang) : (maHang != null ? String(maHang) : ''),
         tenHang: data.tenHang != null ? String(data.tenHang) : '',
         maVach: data.maVach != null ? String(data.maVach) : null,
+        dsMaVach: Array.isArray(data.dsMaVach) ? data.dsMaVach.filter(Boolean).map(String) : [],
         giaThuong: typeof data.giaThuong === 'number' ? data.giaThuong : null,
         giaKhuyenMai: typeof data.giaKhuyenMai === 'number' ? data.giaKhuyenMai : null,
         coKhuyenMai: !!data.coKhuyenMai,

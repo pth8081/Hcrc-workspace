@@ -3954,12 +3954,12 @@ function computeShelfSalesAllocationByRecordId(dept, salesByMaHang) {
 // qua ĐÚNG route /sales-quantity/report-range đã dùng cho Báo Cáo (không có route riêng) — server tự
 // chặn phạm vi siêu thị theo quyền thật, ở đây chỉ cần đọc ĐÚNG 1 dept của mình trong byDept trả về.
 async function fetchShelfSalesQuantityForOwnDeptRange(dateFrom, dateTo) {
+  const dept = getEffectiveShelfDept(); // chụp trước khi chờ: đổi siêu thị giữa chừng không được gắn nhầm số
   try {
-    const res = await fetch(`/api/shelf-stock/sales-quantity/report-range?dateFrom=${encodeURIComponent(dateFrom)}&dateTo=${encodeURIComponent(dateTo)}`);
+    const res = await fetch(`/api/shelf-stock/sales-quantity/report-range?dateFrom=${encodeURIComponent(dateFrom)}&dateTo=${encodeURIComponent(dateTo)}&dept=${encodeURIComponent(dept)}`);
     if (res.status === 401) { handleSessionExpired(); return null; }
     const body = await res.json().catch(() => ({}));
     if (!res.ok) return { error: body.error || 'Lỗi tải Số Lượng Bán theo khoảng ngày.' };
-    const dept = getEffectiveShelfDept();
     // Gắn ĐÚNG dept vào kết quả (12/2026, vá lỗi agent review độc lập phát hiện — "Tổng Bán" bị KẸT dữ
     // liệu CŨ của siêu thị khác sau khi đổi "📍 Chọn Siêu Thị Để Thao Tác": shelfRecordTotalSalesRange/
     // shelfExpiryTotalSalesRange/shelfReconTotalSalesRange là biến module-level, không tự biết dept đã
@@ -4025,9 +4025,11 @@ async function shelfTotalSalesLoadRange(cfg) {
   if (!dateFrom || !dateTo) { if (statusEl) statusEl.textContent = '⚠️ Vui lòng chọn đủ Từ Ngày và Đến Ngày.'; return; }
   if (statusEl) statusEl.textContent = '⏳ Đang tải, khoảng ngày dài có thể mất vài phút...';
   const seq = shelfTotalSalesSeq[cfg.statusId] = (shelfTotalSalesSeq[cfg.statusId] || 0) + 1;
+  const dept = getEffectiveShelfDept();
   const result = await fetchShelfSalesQuantityForOwnDeptRange(dateFrom, dateTo);
   if (!result) return; // 401 -> đã tự chuyển hướng đăng nhập lại
   if (seq !== shelfTotalSalesSeq[cfg.statusId]) return;
+  if (dept !== getEffectiveShelfDept()) { if (statusEl) statusEl.textContent = 'Đã đổi siêu thị — bấm "Xem Tổng Bán" để tải số của siêu thị mới.'; return; }
   if (result.error) { if (statusEl) statusEl.textContent = `⛔ ${result.error}`; return; }
   cfg.setRange(result);
   const noDataText = result.byMaHang ? '' : ' BRGMART không có số bán của siêu thị này trong khoảng ngày đã chọn.';
@@ -6303,7 +6305,8 @@ function findShelfPriceCatalogOffline(maHang, maVach) {
     if (hit) return hit;
   }
   if (maVach) {
-    const hit = rows.find(r => r.maVach && String(r.maVach) === String(maVach));
+    // Mã vạch chính trước, mã phụ sau: phòng mã phụ của hàng này trùng mã chính của hàng khác.
+    const hit = rows.find(r => r.maVach && String(r.maVach) === String(maVach)) || rows.find(r => rowHasMaVach(r, String(maVach)));
     if (hit) return hit;
   }
   return null;
@@ -7176,7 +7179,7 @@ function renderPriceCheckResult(data, fromOffline) {
     badgeEl.classList.add('hidden');
   }
   const capNhatEl = document.getElementById('pcResultCapNhat');
-  const capNhatText = data.capNhatLuc ? `Cập nhật giá lúc: ${new Date(data.capNhatLuc).toLocaleString('vi-VN')}` : '';
+  const capNhatText = data.capNhatLuc ? `Giá đổi lần cuối: ${new Date(data.capNhatLuc).toLocaleString('vi-VN')}` : '';
   const layLuc = data.layLuc || shelfOfflinePriceCatalogCache?.fetchedAt;
   capNhatEl.textContent = fromOffline
     ? `📦 Giá lưu trên máy${layLuc ? `, lấy ngày ${new Date(layLuc).toLocaleDateString('vi-VN')}` : ''} — chưa hỏi được giá mới nhất${capNhatText ? '. ' + capNhatText : ''}`

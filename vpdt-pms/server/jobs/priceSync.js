@@ -41,7 +41,7 @@ const PRICE_SYNC_INTERVAL_MS = 24 * 60 * 60 * 1000; // 1 lần/ngày — có th�
 const PRICE_SYNC_LOCK_STALE_MS = 10 * 60 * 1000; // không làm mới "at" quá 10 phút = tiến trình đã chết
 const PRICE_SYNC_RETRY_MS = 60 * 60 * 1000; // lượt hỏng thì 1 giờ sau mới thử lại
 const MAX_CONSECUTIVE_ERRORS = 20;
-const timing = { checkpointMs: 2 * 60 * 1000 }; // lưu dần mỗi 2 phút (test chỉnh lại)
+const timing = { checkpointMs: 2 * 60 * 1000, staleWarnedOn: '' }; // lưu dần mỗi 2 phút (test chỉnh lại)
 const PRICE_SYNC_PACE_MS = parseInt(process.env.PRICE_SYNC_PACE_MS || '200', 10); // nghỉ giữa mỗi lượt gọi đối tác
 
 function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
@@ -98,6 +98,19 @@ async function syncStorePriceCatalog(maDiemRaw, { force = false } = {}) {
   return { results };
 }
 
+// Tài liệu đối tác (22/12/2026): capNhatLuc là lần gần nhất giá của ĐÚNG mã đó thay đổi; mốc mới nhất trong nhiều
+// mã phải là hôm nay hoặc hôm qua, cũ hơn nghĩa là hệ thống giá phía họ đã ngừng cập nhật. Báo 1 lần/ngày (mỗi tiến trình).
+const PARTNER_PRICE_STALE_MS = 48 * 60 * 60 * 1000;
+function warnIfPartnerPricesStale(maDiem, rows) {
+  const newest = rows.reduce((max, r) => Math.max(max, Date.parse(r.capNhatLuc) || 0), 0);
+  // So với lúc LẤY giá, không phải bây giờ: lượt chạy tiếp có dòng đã lấy từ gần 1 ngày trước.
+  const someFresh = rows.some(r => Date.parse(r.layLuc) - (Date.parse(r.capNhatLuc) || 0) < PARTNER_PRICE_STALE_MS);
+  const today = new Date().toDateString();
+  if (!newest || someFresh || timing.staleWarnedOn === today) return;
+  timing.staleWarnedOn = today;
+  console.error(`⛔ jobs/priceSync: giá phía BRGMART có vẻ ngừng cập nhật — mốc đổi giá mới nhất của Mã Điểm ${maDiem} là ${new Date(newest).toLocaleString('vi-VN')}. Báo IT BRGMART kiểm tra.`);
+}
+
 async function syncOneMaDiem(maDiem, creds, force) {
   const isFresh = (snap) => !!snap?.fetchedAt && Date.now() - new Date(snap.fetchedAt).getTime() < PRICE_SYNC_INTERVAL_MS;
   if (!force) {
@@ -139,7 +152,9 @@ async function syncOneMaDiem(maDiem, creds, force) {
     for (const maHang of todo) {
       try {
         const price = await checkPrice({ baseUrl: creds.baseUrl, apiKey: creds.apiKey, maHang, maDiem });
-        prices.set(maHang, { ...price, maHang, layLuc: new Date().toISOString() });
+        const { dsMaVach = [], ...rest } = price;
+        // Hầu hết mã chỉ có 1 mã vạch (đã nằm ở maVach) — chỉ lưu danh sách khi có mã phụ cho nhẹ.
+        prices.set(maHang, { ...rest, maHang, ...(dsMaVach.some(v => v !== rest.maVach) ? { dsMaVach } : {}), layLuc: new Date().toISOString() });
         okCount++; streak = 0;
       } catch (err) {
         if (err instanceof PriceCheckApiAuthError) throw err; // các mã còn lại chắc chắn cũng bị từ chối
@@ -173,6 +188,7 @@ async function syncOneMaDiem(maDiem, creds, force) {
     if (!await updatePriceSyncSlot(maDiem, slot.id, { at: new Date().toISOString() })) return { maDiem, skipped: true, reason: 'lost_slot' };
     await save(slot.startedAt);
     await updatePriceSyncSlot(maDiem, slot.id, null);
+    warnIfPartnerPricesStale(maDiem, [...prices.values()].filter(r => r.layLuc >= slot.startedAt)); // chỉ mã lấy trong lượt này
     const message = `Đồng bộ bảng giá Mã Điểm ${maDiem}: ${okCount}/${todo.length} mã có giá, ${noPriceCount} mã đối tác không có giá, ${errorCount} mã lỗi.`;
     if (errorCount) console.error(`⛔ jobs/priceSync: ${message} Các mã lỗi giữ giá cũ, lỗi cuối: ${lastError}`);
     else console.log(`✅ jobs/priceSync: ${message}`);

@@ -34,7 +34,7 @@ const { getAppDataValue, withLockedAppDataValue } = require('../lib/appData');
 const { getSystemInventoryForMaDiem, isInventoryApiConfigured, syncSystemInventory, resolveInventoryApiCreds } = require('../jobs/inventorySync');
 const { syncTodaySalesQuantity, getSalesQuantitySyncNote, isFetchedToday } = require('../jobs/salesQuantitySync');
 const { getSalesQuantityMapForMaDiems } = require('../lib/salesQuantitySnapshotStore');
-const { fetchSalesQuantityReport, SalesQuantityApiAuthError, SalesQuantityApiIncompleteError, SALES_QTY_FIELDS } = require('../lib/salesQuantityApiClient');
+const { fetchSalesQuantityReport, SalesQuantityApiAuthError, SalesQuantityApiIncompleteError, SalesQuantityApiFilterError, MAX_FILTER_CODES, SALES_QTY_FIELDS } = require('../lib/salesQuantityApiClient');
 const { assertSafeExternalUrl } = require('../lib/ssrfGuard');
 const { syncStorePriceCatalog } = require('../jobs/priceSync');
 const { getSnapshotForMaDiemMerged } = require('../lib/priceSnapshotStore');
@@ -440,6 +440,14 @@ router.get('/sales-quantity/report-all', async (req, res) => {
 // quyền SERVER-SIDE (resolveShelfReportableDepts(), giống /system-inventory/report-all) — KHÔNG tin
 // danh sách siêu thị/Mã Điểm client gửi lên.
 const SALES_QTY_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+// Mã Điểm sai thường trực thì mỗi lượt xem đều gặp — chỉ ghi Nhật Ký Lỗi 1 lần/ngày (mỗi tiến trình).
+const badStoreCodeLogged = new Map();
+function logBadStoreCodeOncePerDay(key, message) {
+  const today = new Date().toDateString();
+  if (badStoreCodeLogged.get(key) === today) return;
+  badStoreCodeLogged.set(key, today);
+  console.error('⛔ /sales-quantity/report-range: kiểm tra lại Mã Điểm ở Danh Mục Siêu Thị —', message);
+}
 const SALES_QTY_MAX_RANGE_DAYS = 31; // giới hạn của đối tác từ bản 1.1 (22/12/2026)
 router.get('/sales-quantity/report-range', async (req, res) => {
   try {
@@ -462,7 +470,9 @@ router.get('/sales-quantity/report-range', async (req, res) => {
     const user = req.freshUser;
     const stores = (await getAppDataValue('stores')) || [];
     const storeExternalCodes = (await getAppDataValue('storeExternalCodes')) || {};
-    const allowedDepts = resolveShelfReportableDepts(user, stores);
+    // dept (không bắt buộc): chỉ xem 1 siêu thị — CHỈ thu hẹp trong phạm vi được phép, không mở rộng.
+    const onlyDept = String(req.query.dept || '').trim();
+    const allowedDepts = [...resolveShelfReportableDepts(user, stores)].filter(d => !onlyDept || d === onlyDept);
     const maDiemToDept = new Map(); // maDiem -> dept (đảo ngược để gộp kết quả trả về theo dept)
     for (const dept of allowedDepts) {
       const raw = storeExternalCodes[dept];
@@ -475,13 +485,27 @@ router.get('/sales-quantity/report-range', async (req, res) => {
     // Chỉ GIỮ dòng thuộc Mã Điểm người gọi được phép xem (chặn lộ dữ liệu siêu thị ngoài phạm vi) rồi
     // CỘNG DỒN theo (dept, maHang) — client chỉ nhận tổng, không nhận hàng chục nghìn dòng thô/ngày.
     // Lấy TỪNG NGÀY một (đối tác khuyến nghị): dữ liệu đồng bộ thêm giữa lúc đang lật trang không làm sót dòng.
+    // Nhờ đối tác lọc sẵn theo Mã Điểm (API bản 1.2) để khỏi tải số bán của mọi siêu thị. Có Mã Điểm khai sai thì
+    // đối tác từ chối cả lượt -> lấy như cũ (mọi siêu thị) để các siêu thị còn lại vẫn có số.
+    const codes = [...maDiemToDept.keys()];
+    let maDiem = codes.length <= MAX_FILTER_CODES ? codes.join(',') : undefined;
     const byDept = {};
     for (let ms = fromMs; ms <= toMs; ms += 86400000) {
       if (res.destroyed) return; // người xem đã đóng trang — thôi gọi tiếp sang đối tác
       const day = new Date(ms).toISOString().slice(0, 10);
       let rows;
       try {
-        ({ rows } = await fetchSalesQuantityReport({ baseUrl: creds.baseUrl, apiKey: creds.apiKey, dateFrom: day, dateTo: day, pageSize: 1000, fields: SALES_QTY_FIELDS }));
+        const fetchDay = () => fetchSalesQuantityReport({ baseUrl: creds.baseUrl, apiKey: creds.apiKey, dateFrom: day, dateTo: day, maDiem, pageSize: 1000, fields: SALES_QTY_FIELDS });
+        try {
+          ({ rows } = await fetchDay());
+        } catch (err) {
+          if (!(err instanceof SalesQuantityApiFilterError)) throw err;
+          // Lấy lại không lọc: vẫn lỗi thì nguyên nhân không phải Mã Điểm, để lỗi thật đi tiếp.
+          maDiem = undefined;
+          ({ rows } = await fetchDay());
+          logBadStoreCodeOncePerDay(codes.join(','), err.message);
+          if (codes.length === 1) return res.status(400).json({ error: `BRGMART không nhận Mã Điểm ${codes[0]} của siêu thị này. Báo quản trị kiểm tra lại ở Danh Mục Siêu Thị.` });
+        }
       } catch (err) {
         if (err instanceof SalesQuantityApiAuthError) return res.status(502).json({ error: `Không gọi được API Số Lượng Bán: ${err.message}` });
         if (err instanceof SalesQuantityApiIncompleteError) {
@@ -491,8 +515,7 @@ router.get('/sales-quantity/report-range', async (req, res) => {
         throw err;
       }
       for (const row of rows) {
-        const maDiem = row && row.maDiem ? String(row.maDiem) : '';
-        const dept = maDiemToDept.get(maDiem);
+        const dept = maDiemToDept.get(row && row.maDiem ? String(row.maDiem) : '');
         if (!dept) continue;
         const maHang = row && row.maHang ? String(row.maHang) : '';
         if (!maHang) continue;

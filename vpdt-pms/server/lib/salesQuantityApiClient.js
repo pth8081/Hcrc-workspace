@@ -16,6 +16,8 @@ const https = require('https');
 class SalesQuantityApiAuthError extends Error {}
 // Đối tác trả thiếu nhiều dòng so với tổng số họ báo (totalRows).
 class SalesQuantityApiIncompleteError extends Error {}
+// Đối tác từ chối bộ lọc maDiem (HTTP 400: mã sai hoặc ngoài phạm vi được cấp).
+class SalesQuantityApiFilterError extends Error {}
 
 function requestRaw(fullUrl, headers, timeoutMs = 20000) {
   return new Promise((resolve, reject) => {
@@ -44,7 +46,7 @@ function extractErrorMessage(body) {
 // 1 trang, tự retry lỗi 429 (tôn trọng Retry-After) và 5xx (backoff tăng dần) — cùng khuôn
 // lib/inventoryApiClient.js::requestPage(). dateFrom/dateTo: chuỗi "YYYY-MM-DD" hoặc undefined (bỏ
 // trống theo đúng tài liệu — "Không giới hạn đầu/cuối dải").
-async function requestPage({ baseUrl, apiKey, page, pageSize, fields, dateFrom, dateTo }) {
+async function requestPage({ baseUrl, apiKey, page, pageSize, fields, dateFrom, dateTo, maDiem }) {
   const query = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
   if (fields) query.set('fields', fields);
   // Cú pháp lồng `eventDate[from]`/`eventDate[to]` — URLSearchParams tự encode đúng dấu ngoặc vuông
@@ -52,6 +54,7 @@ async function requestPage({ baseUrl, apiKey, page, pageSize, fields, dateFrom, 
   // giữ nguyên: máy chủ còn chạy bản 1.0 sẽ bỏ qua `from`/`to` rồi trả về toàn bộ lịch sử.
   if (dateFrom) query.set('eventDate[from]', dateFrom);
   if (dateTo) query.set('eventDate[to]', dateTo);
+  if (maDiem) query.set('maDiem', maDiem); // từ bản 1.2; máy chủ bản cũ hơn bỏ qua và trả mọi siêu thị
   const fullUrl = `${baseUrl.replace(/\/$/, '')}/api/v1/reports/san-luong-ban-sku/run?${query.toString()}`;
   const maxAttempts = 3;
   let lastServerErr;
@@ -68,6 +71,9 @@ async function requestPage({ baseUrl, apiKey, page, pageSize, fields, dateFrom, 
     if (res.statusCode === 401 || res.statusCode === 403) {
       const msg = extractErrorMessage(res.body) || res.body;
       throw new SalesQuantityApiAuthError(`Số Lượng Bán API từ chối truy cập (HTTP ${res.statusCode}): ${msg}`);
+    }
+    if (res.statusCode === 400 && maDiem) {
+      throw new SalesQuantityApiFilterError(`Số Lượng Bán API không nhận bộ lọc Mã Điểm ${maDiem}: ${extractErrorMessage(res.body) || res.body}`);
     }
     if (res.statusCode >= 500) {
       lastServerErr = new Error(`Số Lượng Bán API lỗi máy chủ (HTTP ${res.statusCode}): ${extractErrorMessage(res.body) || res.body}`);
@@ -97,9 +103,13 @@ const SALES_QTY_FIELDS = 'maHang,maDiem,maKho,ngay,soLuongBan';
 const MISSING_ROWS_RATIO = 0.05;
 const MISSING_ROWS_MIN = 50;
 
+// maDiem (không bắt buộc): 1 hoặc nhiều Mã Điểm cách nhau dấu phẩy, tối đa MAX_FILTER_CODES mã. Chỉ cần 1 mã sai là
+// đối tác trả 400 cho cả lượt -> SalesQuantityApiFilterError, nơi gọi tự quyết định lấy lại không lọc.
+const MAX_FILTER_CODES = 100;
+
 // Gọi lặp tăng dần `page` cho tới khi hết dữ liệu (rows.length < pageSize) hoặc chạm maxPages — ĐÚNG
 // yêu cầu "BẮT BUỘC đọc kỹ — có phân trang" ở tài liệu đối tác (mục 3).
-async function fetchSalesQuantityReport({ baseUrl, apiKey, dateFrom, dateTo, pageSize = 1000, fields, maxPages = MAX_PAGES }) {
+async function fetchSalesQuantityReport({ baseUrl, apiKey, dateFrom, dateTo, maDiem, pageSize = 1000, fields, maxPages = MAX_PAGES }) {
   if (!baseUrl || !apiKey) throw new Error('Thiếu baseUrl/apiKey khi gọi Số Lượng Bán API');
   let page = 1;
   let allRows = [];
@@ -110,7 +120,7 @@ async function fetchSalesQuantityReport({ baseUrl, apiKey, dateFrom, dateTo, pag
     if (pagesFetched >= maxPages) {
       throw new Error(`Số Lượng Bán API: đã lấy tới ${maxPages} trang (pageSize=${pageSize}) mà vẫn còn dữ liệu — dừng lại để tránh treo vô thời hạn. Thử thu hẹp khoảng ngày.`);
     }
-    const data = await requestPage({ baseUrl, apiKey, page, pageSize, fields, dateFrom, dateTo });
+    const data = await requestPage({ baseUrl, apiKey, page, pageSize, fields, dateFrom, dateTo, maDiem });
     const rows = Array.isArray(data && data.rows) ? data.rows : [];
     allRows = allRows.concat(rows);
     pagesFetched++;
@@ -124,4 +134,4 @@ async function fetchSalesQuantityReport({ baseUrl, apiKey, dateFrom, dateTo, pag
   return { rows: allRows, pagesFetched };
 }
 
-module.exports = { fetchSalesQuantityReport, SalesQuantityApiAuthError, SalesQuantityApiIncompleteError, MAX_PAGES, SALES_QTY_FIELDS };
+module.exports = { fetchSalesQuantityReport, SalesQuantityApiAuthError, SalesQuantityApiIncompleteError, SalesQuantityApiFilterError, MAX_PAGES, MAX_FILTER_CODES, SALES_QTY_FIELDS };

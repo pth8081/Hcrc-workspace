@@ -102,12 +102,19 @@ async function main() {
           setShelfSalesQtyRangePreset(7); const p3 = loadShelfSalesQtyRange(); waiting.shift()(); await p3;
           out.reportOk = document.getElementById('shelfReportTotalSalesColHeader').textContent;
           clearShelfSalesQtyRange();
+          setShelfRecordTotalSalesPreset(7); const before = shelfStoreOverrideDept; const p4 = loadShelfRecordTotalSalesRange();
+          shelfStoreOverrideDept = (DB.stores || []).find(s => s !== getEffectiveShelfDept()); waiting.shift()(); await p4;
+          out.switched = [...document.querySelectorAll('#vanHanhSection *')].filter(e => !e.children.length && e.textContent.includes('Đã đổi siêu thị')).length;
+          out.switchedHeader = document.getElementById('shelfRecordTotalSalesColHeader').textContent;
+          shelfStoreOverrideDept = before;
         } finally { window.fetch = origFetch; }
         return out;
       });
       assert(r.record.includes('hôm nay'), r.record);
       assert(r.report.includes('hôm nay'), r.report);
       assert(!r.reportOk.includes('hôm nay'), r.reportOk);
+      assertEqual(r.switched, 1, 'đổi siêu thị lúc đang tải: báo rõ, không ghi "Đang xem"');
+      assert(r.switchedHeader.includes('hôm nay'), r.switchedHeader);
     });
 
     // Lưu ý: "📊 Đối Chiếu" dùng CHUNG đúng 1 helper shelfTotalSalesRangeForCurrentDept() + CHUNG cơ chế

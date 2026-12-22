@@ -69,7 +69,7 @@ stubModule('lib/priceCheckApiClient.js', {
     if (hit.__wait) await hit.__wait;
     if (hit.__crash) await new Promise(() => {}); // giả lập tiến trình chết giữa chừng
     if (hit.__authError) throw new PriceCheckApiAuthError('Giá Bán API từ chối truy cập (401)');
-    return { maHang, tenHang: hit.tenHang || '', maVach: hit.maVach || null, giaThuong: hit.giaThuong ?? null, giaKhuyenMai: hit.giaKhuyenMai ?? null, coKhuyenMai: !!hit.coKhuyenMai, capNhatLuc: hit.capNhatLuc || null };
+    return { maHang, tenHang: hit.tenHang || '', maVach: hit.maVach || null, dsMaVach: hit.dsMaVach || [], giaThuong: hit.giaThuong ?? null, giaKhuyenMai: hit.giaKhuyenMai ?? null, coKhuyenMai: !!hit.coKhuyenMai, capNhatLuc: hit.capNhatLuc || null };
   },
   PriceCheckApiAuthError,
   PriceCheckApiNotFoundError
@@ -262,6 +262,23 @@ const releasePriceSyncSlot = async (maDiem) => { delete appDataStore.priceSyncLo
   mockPriceResults = Object.fromEntries(mockInventoryByMaDiem['600'].map(x => [x.maHang, { __error: true }])); checkPriceCallLog = [];
   await syncStorePriceCatalog('600');
   check('dừng sau 20 mã lỗi liên tiếp', checkPriceCallLog.length === 20 && !priceSnapshots['600'], checkPriceCallLog.length);
+
+  // 17) Mã vạch phụ được lưu; mốc đổi giá mới nhất quá 2 ngày thì báo Nhật Ký Lỗi, 1 lần/ngày.
+  mockInventoryByMaDiem['700'] = ['C1', 'C2'].map(maHang => ({ maHang, soLuongTon: 1 })); errLog.length = 0;
+  mockPriceResults = { C1: { giaThuong: 1, maVach: '111', dsMaVach: ['111', '222'], capNhatLuc: ago(500 * H) }, C2: { giaThuong: 1, maVach: '333', dsMaVach: ['333'], capNhatLuc: ago(3 * H) } };
+  timing.staleWarnedOn = '';
+  await syncStorePriceCatalog('700');
+  const row = (c) => priceSnapshots['700'].rows.find(x => x.maHang === c);
+  check('lưu mã vạch phụ, mã chỉ có 1 mã vạch thì không lưu danh sách', row('C1').dsMaVach.join() === '111,222' && !('dsMaVach' in row('C2')), priceSnapshots['700'].rows);
+  check('còn mã mới đổi giá thì không báo, dù mã khác đổi giá đã lâu', errLog.length === 0, errLog);
+  // Lượt dở bắt đầu 23 giờ trước: C1 lấy lúc đó, giá đổi trước đó 26 giờ -> hợp lệ, không báo.
+  priceSnapshots['700'] = { rows: [{ maHang: 'C1', layLuc: ago(22 * H), capNhatLuc: ago(48.5 * H) }], fetchedAt: oldAt };
+  appDataStore.priceSyncLocks['700'] = { id: 'x', at: ago(H), startedAt: ago(23 * H), after: 'C1' };
+  mockPriceResults.C2.capNhatLuc = ago(72 * H);
+  await resumePriceSyncs();
+  check('chạy tiếp lượt dở: xét theo lúc lấy giá nên không báo sai', errLog.length === 0 && !appDataStore.priceSyncLocks['700'], errLog);
+  await syncStorePriceCatalog('700', { force: true }); await syncStorePriceCatalog('700', { force: true });
+  check('mọi mã đều cũ quá 2 ngày: báo đúng 1 lần', errLog.length === 1 && /ngừng cập nhật/.test(errLog[0]), errLog);
   console.error = realErr;
 
   console.log(`\n==== ${pass} passed, ${fail} failed ====`);
