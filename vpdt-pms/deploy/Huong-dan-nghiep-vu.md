@@ -15200,6 +15200,9 @@ xem trước.
 - **Sửa kèm (Excel và Sửa Nhanh)**: người thuộc nhóm theo chức danh được cấp quyền
   riêng không còn bị mất khi lưu; gán nhóm thì quyền nhóm có tác dụng ngay; chuyển
   sang nhóm khác không còn giữ lại quyền của nhóm cũ.
+- **Người chưa có nhóm lần đầu vào nhóm** (gán hàng loạt, thêm ở màn Nhóm, hoặc
+  tự khớp theo chức danh): quyền riêng đang có, kể cả quyền Quản trị, được giữ
+  nguyên. Trước đây bị thay sạch bằng quyền của nhóm.
 - **Gỡ hết nhóm** của một người: hệ thống giữ nguyên quyền đang có (như trước nay),
   muốn thu hồi phải bỏ tick từng quyền.
 - **Tra một tài khoản** (chỉ đọc): `node scripts/diagnose-user-perms.js <tên đăng nhập>`.

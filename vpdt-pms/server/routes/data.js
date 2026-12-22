@@ -627,7 +627,7 @@ function sanitizeInventoryApiConfig(config, isAdmin) {
 // mergeGroupsBasePermsServer() giữ NGUYÊN VẸN, chỉ đổi chỗ ở — PHẢI vẫn giữ giống hệt mergePerms()/
 // mergeGroupsBasePerms() ở public/js/core.js nếu sửa 1 bên.
 const {
-  mergePermsServer, mergeGroupsBasePermsServer, computeAutoMatchedGroupIds, recomputeEffectivePerms,
+  mergePermsServer, mergeGroupsBasePermsServer, computeAutoMatchedGroupIds, recomputeEffectivePerms, permOverridesForFirstAutoGroup,
   sanitizePermGroupJobTitles
 } = require('../lib/permGroupMerge');
 
@@ -824,6 +824,7 @@ async function prepareUsersForSave(incomingUsers, currentUsername) {
       // field đó giữ nguyên nghĩa "gán tay tường minh") vào groupIds tường minh TRƯỚC khi tính quyền nền
       // — nên vẫn LUÔN server tự tính dù base rỗng khi không còn nhóm hợp lệ/khớp chức danh nào
       // (mergeGroupsBasePermsServer([]) = {}), permOverrides vẫn áp đúng như cũ.
+      record.permOverrides = permOverridesForFirstAutoGroup(record, prior, permGroups);
       const result = recomputeEffectivePerms(record, permGroups);
       record.groupIds = result.groupIds;
       record.jobTitleGroupIds = result.jobTitleGroupIds;
@@ -958,8 +959,9 @@ async function syncUsersWithPermGroupsChange(newGroups) {
       // recomputeEffectivePerms() (lib/permGroupMerge.js) tự HỢP thêm autoGroupIds + tự xử lý đúng
       // trường hợp "trước đây khớp chức danh nhóm nào đó (u.jobTitleGroupIds), giờ không còn khớp nhóm
       // nào nữa" (phải reset perms về {} + permOverrides, không giữ quyền "thừa kế" từ nhóm cũ).
-      const result = recomputeEffectivePerms({ ...u, groupIds: survivingGroupIds }, newGroups);
-      return { ...u, groupIds: result.groupIds, jobTitleGroupIds: result.jobTitleGroupIds, perms: result.perms };
+      const permOverrides = permOverridesForFirstAutoGroup(u, u, newGroups);
+      const result = recomputeEffectivePerms({ ...u, permOverrides, groupIds: survivingGroupIds }, newGroups);
+      return { ...u, permOverrides, groupIds: result.groupIds, jobTitleGroupIds: result.jobTitleGroupIds, perms: result.perms };
     });
     assertAtLeastOneAdmin(updated);
     return updated;

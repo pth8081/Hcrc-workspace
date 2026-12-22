@@ -299,6 +299,10 @@ async function savePermGroup(e) {
     // không qua nhóm nào) dù nhóm đang thêm/bớt hoàn toàn không liên quan. permOverrides là dữ liệu
     // TUYỆT ĐỐI (mergePerms() ngay dưới luôn cho override THẮNG bất kể nền nhóm là gì) — KHÔNG cần reset
     // khi đổi tập nhóm, chỉ cần tính lại đúng công thức mergePerms(nền mới, permOverrides) là đủ.
+    // Lần đầu liên quan tới nhóm này: giữ quyền riêng đang có, tính theo nhóm TRƯỚC khi sửa.
+    if ((shouldBeMember && !wasMember) || (matchesJobTitleNow && !matchedJobTitleBefore)) {
+      u.permOverrides = ownPermsBeyondGroups(u, permGroupsSnapshot);
+    }
     if (shouldBeMember && !wasMember) {
       u.groupIds = [...currentGroupIds, group.id];
     } else if (!shouldBeMember && wasMember) {
@@ -925,18 +929,6 @@ function downloadPermMatrixGroups() {
   downloadMultiSheetXlsxFromServer('ma_tran_phan_quyen_nhom.xlsx', sheets);
 }
 
-// Người chưa thuộc nhóm nào mà lần đầu được gán nhóm: chỉ giữ phần đang CÓ quyền (và module bị khoá tường
-// minh) làm tuỳ chỉnh riêng. Các ô "không có quyền" không được đè lên quyền nhóm cấp.
-function standalonePermsAsOverrides(perms) {
-  const own = {};
-  Object.keys(perms || {}).forEach(k => {
-    if (k === 'moduleAccess') {
-      const locked = Object.entries(perms[k] || {}).filter(([, v]) => v === false);
-      if (locked.length) own[k] = Object.fromEntries(locked);
-    } else if (!isEmptyPermValue(perms[k])) own[k] = perms[k];
-  });
-  return own;
-}
 // So sánh 1 dòng Excel đã đọc được (row, {tênCột: chuỗi}) với perms/groupIds/reportExtraKeys HIỆN TẠI
 // của 1 người/nhóm — trả về danh sách thay đổi (chỉ những gì THỰC SỰ khác) + trạng thái perms/groupIds/
 // reportExtraKeys MỚI đã tính sẵn, để confirmPermMatrixImport() áp thẳng khi admin xác nhận.
@@ -949,7 +941,7 @@ function buildPermMatrixRowChanges(kind, target, row) {
   // saveUser()), KHÔNG chỉ áp thẳng literal từng cột Q_ (nếu không, đổi Nhóm Phân Quyền qua Excel mà quên
   // tick thêm đúng mọi cột Q_ mà nhóm mới đó cấp sẽ khiến người được gán nhóm KHÔNG thực sự có đủ quyền
   // của nhóm — sai lệch nghiêm trọng vì đây là màn phân quyền).
-  let newGroupIds = target.groupIds || [];
+  let newGroupIds = target.groupIds || (target.groupId ? [target.groupId] : []);
   if (kind === 'users') {
     // 2 nguồn đọc Nhóm Phân Quyền MỚI, ưu tiên nguồn (1) nếu có mặt trong dòng:
     //   (1) Sheet "Nhóm Phân Quyền (Thành Viên)" MỚI (11/2026) — mỗi nhóm 1 cột Y/N riêng (tiền tố
@@ -1005,17 +997,18 @@ function buildPermMatrixRowChanges(kind, target, row) {
   // server, nếu không server tính lại sẽ bỏ mất quyền vừa cấp.
   const autoGroupIds = kind === 'users'
     ? DB.permGroups.filter(g => userMatchesPermGroupJobTitles(target, g.jobTitles)).map(g => g.id) : [];
-  const groupsOf = (ids) => [...new Set([...ids, ...autoGroupIds])].map(gid => DB.permGroups.find(g => g.id === gid)).filter(Boolean);
-  const newGroups = kind === 'users' ? groupsOf(newGroupIds) : [];
-  const hadGroups = kind === 'users' && groupsOf(target.groupIds || []).length > 0;
-  // LỖI ĐÃ VÁ (re-audit lần 4, mức Cao) — cùng lý do readUserFormState() ở module-admin-submissiongroups.js:
-  // di trú g.perms (migrateLegacyPerms()) TRƯỚC khi gộp làm groupBase.
-  const groupBase = newGroups.length ? mergeGroupsBasePerms(newGroups.map(g => migrateLegacyPerms(g.perms).perms)) : null;
-  const ownPerms = hadGroups ? (target.permOverrides || {}) : standalonePermsAsOverrides(target.perms);
-  const draft = JSON.parse(JSON.stringify(groupBase ? mergePerms(groupBase, ownPerms) : (target.perms || {})));
+  const newGroups = [...new Set([...newGroupIds, ...autoGroupIds])].map(gid => DB.permGroups.find(g => g.id === gid)).filter(Boolean);
+  const groupBase = kind === 'users' && (newGroups.length || newGroupIds.length) ? effectiveGroupBasePerms(newGroups) : null;
+  const draft = JSON.parse(JSON.stringify(groupBase ? mergePerms(groupBase, ownPermsBeyondGroups(target, DB.permGroups)) : (target.perms || {})));
   touched.forEach(([path, val]) => setPermMatrixDeep(draft, path, val));
-  const newPermOverrides = groupBase ? diffPerms(draft, groupBase) : null;
-  const newPerms = groupBase ? mergePerms(groupBase, newPermOverrides) : draft;
+  let newPermOverrides = groupBase ? diffPerms(draft, groupBase) : null;
+  let newPerms = groupBase ? mergePerms(groupBase, newPermOverrides) : draft;
+  const oldGroupIds = target.groupIds || (target.groupId ? [target.groupId] : []);
+  if (!touched.length && JSON.stringify([...newGroupIds].sort()) === JSON.stringify([...oldGroupIds].sort())) {
+    // Không ai sửa gì ở dòng này thì không được phát sinh thay đổi quyền nào.
+    newPerms = target.perms || {};
+    newPermOverrides = target.permOverrides ?? null;
+  }
 
   const flatNew = flattenPermsForMatrix(newPerms);
   Object.keys(row).forEach(header => {
@@ -1024,6 +1017,15 @@ function buildPermMatrixRowChanges(kind, target, row) {
     const oldVal = permMatrixFlagOn(flatOld, path);
     const finalVal = permMatrixFlagOn(flatNew, path);
     if (finalVal !== oldVal) changes.push({ locksModule: path.startsWith('moduleAccess.') && !finalVal, label: `Quyền: ${PERM_KEY_VN_LABELS[path] || path}`, oldValue: oldVal ? 'Y' : 'N', newValue: finalVal ? 'Y' : 'N' });
+  });
+
+  // Quyền mất đi do đổi nhóm mà không có cột trong dòng này (kể cả quyền theo phạm vi) — phải hiện để admin biết.
+  const rowKeys = new Set(Object.keys(row).map(resolvePermMatrixColumnKey).filter(Boolean));
+  Object.keys(target.perms || {}).forEach(k => {
+    if (k === 'moduleAccess' || rowKeys.has(k) || rowKeys.has(`${k}.all`)) return;
+    if (!isEmptyPermValue(target.perms[k]) && isEmptyPermValue(newPerms[k])) {
+      changes.push({ label: `Quyền: ${PERM_KEY_VN_LABELS[k] || PERM_KEY_VN_LABELS[`${k}.all`] || k}`, oldValue: 'Y', newValue: 'N' });
+    }
   });
 
   let newReportExtraKeys = target.reportExtraKeys || [];
@@ -1574,6 +1576,7 @@ async function applyUserBulkGroupAction(mode) { // mode: 'ADD' | 'REMOVE'
     // lưu, mergePerms() luôn cho override THẮNG bất kể nền là gì) — gán/gỡ 1 nhóm KHÁC không có lý do gì
     // làm mất hiệu lực override đó. Nay GIỮ NGUYÊN u.permOverrides, tính lại u.perms bằng ĐÚNG công thức
     // mergePerms(mergeGroupsBasePerms(...), u.permOverrides) — khớp savePermGroup() ngay trên.
+    if (mode === 'ADD') u.permOverrides = ownPermsBeyondGroups(u, DB.permGroups); // tính TRƯỚC khi đổi nhóm
     u.groupIds = mode === 'ADD' ? [...currentGroupIds, group.id] : currentGroupIds.filter(gid => gid !== group.id);
     const userGroups = (u.groupIds || []).map(gid => DB.permGroups.find(g => g.id === gid)).filter(Boolean);
     u.perms = userGroups.length ? mergePerms(mergeGroupsBasePerms(userGroups.map(g => g.perms)), u.permOverrides) : u.perms;

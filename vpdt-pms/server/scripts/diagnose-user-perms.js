@@ -27,7 +27,7 @@ async function main() {
     const now = recomputeEffectivePerms(u, permGroups);
     const groupIds = [...new Set([...(now.groupIds || []), ...(now.jobTitleGroupIds || [])])];
     const groups = groupIds.map(id => permGroups.find(g => g.id === id)).filter(Boolean);
-    const hasGroups = groups.length > 0 || (u.groupIds || []).length > 0;
+    const hasGroups = groups.length > 0 || (u.groupIds || []).length > 0 || (u.jobTitleGroupIds || []).length > 0;
     const effective = u.perms || {}; // hệ thống dùng đúng bản đang lưu này, không tính lại lúc đăng nhập
     const expected = hasGroups ? now.perms : effective;
 

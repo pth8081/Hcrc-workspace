@@ -99,6 +99,35 @@ const PORT = 8979;
     await run.run('Admin chủ động tắt quyền do nhóm cấp: tắt được', async () => {
       assert(!(await save({ groupIds: [1], perms: { uniformManage: true } }, { NhomPhanQuyen: 'GX', uniformManage: 'N' })).uniformManage, 'Phải tắt');
     });
+    await run.run('Có nhóm, quyền riêng cũ chưa ghi thành tuỳ chỉnh: sửa quyền khác không làm mất; không sửa thì không sinh thay đổi', async () => {
+      const t = { groupIds: [1], permOverrides: null, perms: { uniformManage: true, admin: true, docDownload: { all: false, depts: ['A'] } } };
+      const r = await save(t, { uniformApprove: 'Y' });
+      assert(r.admin && r.uniformApprove && r.docDownload.depts[0] === 'A', 'Mất quyền riêng');
+      const n = await page.evaluate(t => buildPermMatrixRowChanges('users', { username: 'u', ...t }, { [permMatrixColumnHeader('admin')]: 'Y' }).changes.length, t);
+      assertEqual(n, 0, 'Không sửa gì thì không có thay đổi');
+    });
+    await run.run('Một nhóm khoá module, nhóm kia chưa cấu hình Mục 0: admin mở lại thì mở thật, sửa quyền khác không làm mất phần mở', async () => {
+      const lock = { id: 9, name: 'GLOCK', perms: { moduleAccess: { uniform: false } } };
+      GROUPS.push(lock);
+      const base = { groupIds: [1, 9], perms: { uniformManage: true, moduleAccess: { uniform: false } }, permOverrides: {} };
+      assert((await save(base, { [K]: 'Y' })).moduleAccess.uniform === true, 'Phải mở');
+      const opened = { ...base, perms: { uniformManage: true, moduleAccess: { uniform: true } }, permOverrides: { moduleAccess: { uniform: true } } };
+      assert((await save(opened, { [K]: 'Y', uniformApprove: 'Y' })).moduleAccess.uniform === true, 'Phải còn mở');
+    });
+    await run.run('Gán nhóm hàng loạt cho người chưa có nhóm: giữ quyền riêng, kể cả admin', async () => {
+      const u = await page.evaluate(async () => {
+        DB.permGroups = [{ id: 'z', name: 'Z', perms: { uniformManage: true } }];
+        DB.users = [{ id: 1, username: 'k', name: 'K', perms: { admin: true, carDispatch: true, uniformManage: false }, groupIds: [] }];
+        window.syncStorage = async () => true; window.getMultiSelectValues = () => ['k'];
+        window.confirm = () => true; window.alert = () => {};
+        const s = document.getElementById('userBulkGroupSelect') || document.body.appendChild(Object.assign(document.createElement('select'), { id: 'userBulkGroupSelect' }));
+        s.innerHTML = '<option value="z">z</option>'; s.value = 'z';
+        await applyUserBulkGroupAction('ADD');
+        return DB.users[0];
+      });
+      const p = recomputeEffectivePerms(u, [{ id: 'z', perms: { uniformManage: true } }]).perms;
+      assert(p.admin && p.carDispatch && p.uniformManage, JSON.stringify(p));
+    });
     await run.run('Nhập Excel: dòng có khoá module không tự tick và có cảnh báo', async () => {
       const r = await page.evaluate(async () => {
         DB.users = [{ username: 'x1', groupIds: [], perms: {} }, { username: 'x2', groupIds: [], perms: {} }];

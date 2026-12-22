@@ -1222,7 +1222,7 @@ function readUserFormState() {
   // xem migrateLegacyPerms() ở core.js). Di trú NGAY TRƯỚC khi gộp làm basePerms để diffPerms() so sánh
   // đúng — không còn khoảng trống khiến giá trị suy diễn (hiện sẵn trên checkbox do populatePermsForm()
   // đọc) bị coi "khác" base rồi đóng băng sai vào permOverrides dù admin không đụng tới checkbox đó.
-  const basePerms = groups.length ? mergeGroupsBasePerms(groups.map(g => migrateLegacyPerms(g.perms).perms)) : null;
+  const basePerms = groups.length ? effectiveGroupBasePerms(groups) : null;
   const formPerms = collectPermsFromForm();
   const permOverrides = basePerms ? diffPerms(formPerms, basePerms) : null;
   const perms = basePerms ? mergePerms(basePerms, permOverrides) : formPerms;

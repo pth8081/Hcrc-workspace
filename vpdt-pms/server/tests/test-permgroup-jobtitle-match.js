@@ -252,6 +252,31 @@ async function main() {
       assertEqual(JSON.stringify(APP_DATA.permGroups[0].jobTitles), JSON.stringify(['Giám Đốc']), 'phải được sanitize gọn, khử trùng lặp');
     });
 
+    await run.run('Lần đầu khớp nhóm theo chức danh: giữ quyền riêng (kể cả admin), ở cả 2 đường lưu; lần lưu sau vẫn còn', async () => {
+      const groups = [{ id: 'G', perms: { hrAttendanceManage: true, carRegManage: true }, jobTitles: ['Giám Đốc'] }];
+      const person = { id: 2, username: 'gd', name: 'GD', dept: 'Phòng A', jobTitle: 'Giám Đốc', perms: { admin: true, docManage: true, carRegManage: false }, active: true, pass: 'hashed:x' };
+      const check = (when) => {
+        const p = APP_DATA.users.find(u => u.id === 2).perms;
+        assert(p.admin && p.docManage, `${when}: mất quyền riêng`);
+        assert(p.hrAttendanceManage && p.carRegManage, `${when}: thiếu quyền nhóm`);
+      };
+      resetData(); APP_DATA.users.push({ ...person });
+      assertEqual((await api('POST', '/api/data/permGroups', groups, ADMIN)).status, 200); check('lưu nhóm');
+      assertEqual((await api('POST', '/api/data/permGroups', groups, ADMIN)).status, 200); check('lưu nhóm lần 2');
+      resetData(); APP_DATA.permGroups = groups; APP_DATA.users.push({ ...person, jobTitle: 'Nhân Viên' });
+      assertEqual((await api('POST', '/api/data/users', [{ ...ADMIN }, person], ADMIN)).status, 200); check('đổi chức danh');
+    });
+    await run.run('Người đã từng thuộc nhóm: quyền của nhóm cũ KHÔNG biến thành quyền riêng', async () => {
+      const auto = { id: 'G', perms: { hrAttendanceManage: true }, jobTitles: ['Giám Đốc'] };
+      const member = { id: 2, username: 'gd', name: 'GD', dept: 'Phòng A', jobTitle: 'Giám Đốc', perms: { carRegManage: true }, permOverrides: null, groupIds: ['CU'], active: true, pass: 'hashed:x' };
+      resetData(); APP_DATA.permGroups = [{ id: 'CU', perms: { carRegManage: true } }]; APP_DATA.users.push({ ...member });
+      await api('POST', '/api/data/permGroups', [auto], ADMIN);
+      assert(!APP_DATA.users.find(u => u.id === 2).perms.carRegManage, 'xoá nhóm cũ');
+      resetData(); APP_DATA.permGroups = [auto]; APP_DATA.users.push({ ...member });
+      await api('POST', '/api/data/users', [{ ...ADMIN }, { ...member, groupIds: [] }], ADMIN);
+      assert(!APP_DATA.users.find(u => u.id === 2).perms.carRegManage, 'gỡ nhóm cũ khi lưu người dùng');
+    });
+
     // ===== 4) assignPositionToProfile() (lib/hrProfilePositionAssign.js) — LỖI ĐÃ VÁ (11/2026, báo cáo
     // người dùng trực tiếp, case "anh.dp"): hàm này TRƯỚC ĐÂY ghi TRỰC TIẾP xuống "users" + tự gọi
     // recomputeEffectivePerms() để "Phân quyền theo chức danh" tự khớp ngay khi Gán Chức Vụ — nay đã
