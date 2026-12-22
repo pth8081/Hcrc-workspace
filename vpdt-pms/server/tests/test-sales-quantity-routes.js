@@ -299,6 +299,34 @@ async function main() {
       } finally { partnerHandler = prevHandler; }
     });
 
+    await run.run('GET /sales-quantity/report-range — ngày không tồn tại (30/02) -> 400', async () => {
+      const res = await api('GET', '/api/shelf-stock/sales-quantity/report-range?dateFrom=2026-02-20&dateTo=2026-02-30', ADMIN);
+      assertEqual(res.status, 400);
+    });
+
+    await run.run('GET /sales-quantity/report-range — ngày giữa khoảng (vắt qua năm mới) bị thiếu dòng hoặc 403 -> 502, dừng ngay, không trả số dở dang', async () => {
+      const prevHandler = partnerHandler;
+      let mode = 'short'; let calls = 0;
+      partnerHandler = (req, res) => {
+        calls++;
+        const day = new URL(req.url, 'http://localhost').searchParams.get('eventDate[from]');
+        const bad = day === '2027-01-01';
+        if (bad && mode === '403') { res.writeHead(403); res.end('{"error":"x"}'); return; }
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ totalRows: bad ? 5000 : 1, rows: [{ maHang: 'SKU1', maDiem: '004', ngay: day, soLuongBan: 1 }] }));
+      };
+      try {
+        for (mode of ['short', '403']) {
+          calls = 0;
+          const res = await api('GET', '/api/shelf-stock/sales-quantity/report-range?dateFrom=2026-12-31&dateTo=2027-01-03', ADMIN);
+          assertEqual(res.status, 502);
+          assertEqual(res.body.byDept, undefined);
+          assertEqual(calls, 2);
+          if (mode === 'short') assertIncludes(res.body.error, '01-01-2027');
+        }
+      } finally { partnerHandler = prevHandler; }
+    });
+
     await run.run('GET /sales-quantity/report-range — đối tác trả 403 (báo cáo chưa được bật, mục 9 tài liệu) -> 502 rõ ràng, KHÔNG 500', async () => {
       const prevHandler = partnerHandler;
       partnerHandler = (req, res) => { res.writeHead(403, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'not enabled' })); };

@@ -78,7 +78,7 @@ async function runShelfAutoSoldOut() {
               // quantity TƯƠI đọc ngay trong giao dịch khoá với CHÍNH quantity đã dùng để TÍNH allocation
               // (snapshotQtyById, chụp NGAY lúc gọi computeShelfSalesAllocationByRecordId ở trên) — khác
               // nhau DÙ THEO HƯỚNG NÀO (không chỉ riêng "đã về 0") đều coi là dữ liệu đã đổi kể từ lúc
-              // tính, bỏ qua NGAY, để lượt job kế tiếp (5-20 phút sau) tự tính lại với dữ liệu mới nhất —
+              // tính, bỏ qua NGAY, để lượt job kế tiếp (5-30 phút sau) tự tính lại với dữ liệu mới nhất —
               // không đoán/ghi đè dựa trên số liệu đã lỗi thời.
               if (Number(item.quantity) !== snapshotQtyById.get(recordId)) { staleQuantity = true; return item; }
               return applyShelfRecordEdit(item, { quantity: 0 }, SYSTEM_USER, allRecords);

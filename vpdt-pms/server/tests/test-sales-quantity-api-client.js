@@ -45,7 +45,7 @@ async function main() {
     } finally { server.close(); }
   });
 
-  await test('totalRows (bản 1.1): thiếu nhiều dòng -> báo lỗi; lệch ít hoặc số dòng tăng thêm -> vẫn nhận', async () => {
+  await test('totalRows (bản 1.1): thiếu nhiều dòng -> báo lỗi; ít dòng mà lệch nhẹ hoặc số dòng tăng thêm -> vẫn nhận', async () => {
     let total = 100;
     const server = await startServer((req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -53,6 +53,8 @@ async function main() {
     });
     try {
       const args = { baseUrl: `http://127.0.0.1:${server.address().port}`, apiKey: 'test', pageSize: 1000 };
+      assert.strictEqual((await fetchSalesQuantityReport(args)).rows.length, 96);
+      total = 140; // thiếu 44 dòng: trong dung sai 50
       assert.strictEqual((await fetchSalesQuantityReport(args)).rows.length, 96);
       total = 90;
       assert.strictEqual((await fetchSalesQuantityReport(args)).rows.length, 96);

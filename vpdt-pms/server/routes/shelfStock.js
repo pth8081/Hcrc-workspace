@@ -34,7 +34,7 @@ const { getAppDataValue, withLockedAppDataValue } = require('../lib/appData');
 const { getSystemInventoryForMaDiem, isInventoryApiConfigured, syncSystemInventory, resolveInventoryApiCreds } = require('../jobs/inventorySync');
 const { syncTodaySalesQuantity, getSalesQuantitySyncNote, isFetchedToday } = require('../jobs/salesQuantitySync');
 const { getSalesQuantityMapForMaDiems } = require('../lib/salesQuantitySnapshotStore');
-const { fetchSalesQuantityReport, SalesQuantityApiAuthError, SALES_QTY_FIELDS } = require('../lib/salesQuantityApiClient');
+const { fetchSalesQuantityReport, SalesQuantityApiAuthError, SalesQuantityApiIncompleteError, SALES_QTY_FIELDS } = require('../lib/salesQuantityApiClient');
 const { assertSafeExternalUrl } = require('../lib/ssrfGuard');
 const { syncStorePriceCatalog } = require('../jobs/priceSync');
 const { getSnapshotForMaDiemMerged } = require('../lib/priceSnapshotStore');
@@ -453,7 +453,8 @@ router.get('/sales-quantity/report-range', async (req, res) => {
     if (!dateTo || !SALES_QTY_DATE_RE.test(dateTo)) return res.status(400).json({ error: 'Thiếu/sai định dạng dateTo (YYYY-MM-DD)' });
     const fromMs = new Date(`${dateFrom}T00:00:00Z`).getTime();
     const toMs = new Date(`${dateTo}T00:00:00Z`).getTime();
-    if (!Number.isFinite(fromMs) || !Number.isFinite(toMs)) return res.status(400).json({ error: 'Ngày không hợp lệ' });
+    const isRealDate = (ms, s) => Number.isFinite(ms) && new Date(ms).toISOString().slice(0, 10) === s; // chặn 30/02
+    if (!isRealDate(fromMs, dateFrom) || !isRealDate(toMs, dateTo)) return res.status(400).json({ error: 'Ngày không hợp lệ' });
     if (toMs < fromMs) return res.status(400).json({ error: 'Đến Ngày phải sau hoặc bằng Từ Ngày' });
     const dayCount = Math.round((toMs - fromMs) / 86400000) + 1;
     if (dayCount > SALES_QTY_MAX_RANGE_DAYS) return res.status(400).json({ error: `Khoảng ngày tối đa ${SALES_QTY_MAX_RANGE_DAYS} ngày — vui lòng chọn khoảng hẹp hơn` });
@@ -483,6 +484,10 @@ router.get('/sales-quantity/report-range', async (req, res) => {
         ({ rows } = await fetchSalesQuantityReport({ baseUrl: creds.baseUrl, apiKey: creds.apiKey, dateFrom: day, dateTo: day, pageSize: 1000, fields: SALES_QTY_FIELDS }));
       } catch (err) {
         if (err instanceof SalesQuantityApiAuthError) return res.status(502).json({ error: `Không gọi được API Số Lượng Bán: ${err.message}` });
+        if (err instanceof SalesQuantityApiIncompleteError) {
+          console.error(`⛔ /sales-quantity/report-range, ngày ${day}:`, err.message);
+          return res.status(502).json({ error: `BRGMART trả về thiếu số bán ngày ${day.split('-').reverse().join('-')}. Vui lòng thử lại sau ít phút.` });
+        }
         throw err;
       }
       for (const row of rows) {

@@ -15280,6 +15280,7 @@ luôn tồn kho của siêu thị đó theo từng mặt hàng và size (chỉ H
 - Số bán hôm nay tự cập nhật **30 phút/lần** (trước là 20 phút), đúng khuyến nghị của BRGMART.
 - Xem Tổng Bán theo khoảng ngày: tối đa **31 ngày** mỗi lần. Hệ thống lấy lần lượt từng ngày nên
   khoảng càng dài càng phải chờ lâu.
-- BRGMART trả về thiếu dòng so với tổng số họ báo thì hệ thống báo lỗi và giữ số cũ, không hiện số thiếu.
+- BRGMART trả về thiếu nhiều dòng so với tổng số họ báo thì hệ thống báo lỗi (ghi rõ ngày nào khi xem
+  theo khoảng ngày) và giữ số cũ.
 
 **Triển khai**: chỉ copy code + `pm2 restart`.

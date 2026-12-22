@@ -973,6 +973,7 @@
             <button type="button" data-op="setShelfRecordTotalSalesPresetThisMonth" class="bg-white border px-2 py-1 rounded hover:bg-gray-50">Tháng này</button>
             <button type="button" data-op="loadShelfRecordTotalSalesRange" class="bg-cyan-700 text-white px-3 py-1 rounded font-bold hover:bg-cyan-800">🔍 Xem Tổng Bán</button>
             <button type="button" data-op="clearShelfRecordTotalSalesRange" class="text-gray-500 hover:underline">✖ Về Lại Hôm Nay</button>
+            <span class="text-gray-500">Tối đa 31 ngày mỗi lần xem.</span>
           </div>
           <p id="shelfRecordTotalSalesStatus" class="text-gray-500"></p>
         </div>
@@ -1181,6 +1182,7 @@
             <button type="button" data-op="setShelfExpiryTotalSalesPresetThisMonth" class="bg-white border px-2 py-1 rounded hover:bg-gray-50">Tháng này</button>
             <button type="button" data-op="loadShelfExpiryTotalSalesRange" class="bg-cyan-700 text-white px-3 py-1 rounded font-bold hover:bg-cyan-800">🔍 Xem Tổng Bán</button>
             <button type="button" data-op="clearShelfExpiryTotalSalesRange" class="text-gray-500 hover:underline">✖ Về Lại Hôm Nay</button>
+            <span class="text-gray-500">Tối đa 31 ngày mỗi lần xem.</span>
           </div>
           <p id="shelfExpiryTotalSalesStatus" class="text-gray-500"></p>
         </div>
@@ -1420,6 +1422,7 @@
             <button type="button" data-op="setShelfReconTotalSalesPresetThisMonth" class="bg-white border px-2 py-1 rounded hover:bg-gray-50">Tháng này</button>
             <button type="button" data-op="loadShelfReconTotalSalesRange" class="bg-cyan-700 text-white px-3 py-1 rounded font-bold hover:bg-cyan-800">🔍 Xem Tổng Bán</button>
             <button type="button" data-op="clearShelfReconTotalSalesRange" class="text-gray-500 hover:underline">✖ Về Lại Hôm Nay</button>
+            <span class="text-gray-500">Tối đa 31 ngày mỗi lần xem.</span>
           </div>
           <p id="shelfReconTotalSalesStatus" class="text-gray-500"></p>
         </div>
@@ -1510,7 +1513,7 @@
           <div id="shelfReportStoreFilterMultiSelect" class="border rounded p-2 bg-gray-50 max-w-md"></div>
         </div>
         <!-- "Số Lượng Bán theo khoảng ngày" (12/2026, theo yêu cầu người dùng — thống kê 1 tuần/1 tháng/
-             1 năm tuỳ chọn) — gọi RIÊNG sang GET /sales-quantity/report-range mỗi lần bấm "Xem", KHÁC bộ
+             tuỳ chọn, tối đa 31 ngày) — gọi RIÊNG sang GET /sales-quantity/report-range mỗi lần bấm "Xem", KHÁC bộ
              lọc text/select thông thường ngay dưới (lọc client-side tức thời) nên tách panel riêng, có
              nút thu gọn/mở lại CỦA RIÊNG NÓ theo đúng quy tắc chuẩn (mọi bộ lọc mới đều phải có). -->
         <div class="flex items-center justify-between">
@@ -1531,6 +1534,7 @@
             <button type="button" data-op="setShelfSalesQtyRangePresetThisMonth" class="bg-white border px-2 py-1 rounded hover:bg-gray-50">Tháng này</button>
             <button type="button" data-op="loadShelfSalesQtyRange" class="bg-cyan-700 text-white px-3 py-1 rounded font-bold hover:bg-cyan-800">🔍 Xem Số Lượng Bán</button>
             <button type="button" data-op="clearShelfSalesQtyRange" class="text-gray-500 hover:underline">✖ Về Lại Hôm Nay</button>
+            <span class="text-gray-500">Tối đa 31 ngày mỗi lần xem.</span>
           </div>
           <p id="shelfSalesQtyRangeStatus" class="text-gray-500"></p>
         </div>

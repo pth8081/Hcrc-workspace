@@ -87,6 +87,29 @@ async function main() {
       assert.notStrictEqual(totalSoldAfter, '7', `LỖI THẬT: "Tổng Bán" (Hạn Sử Dụng) vẫn kẹt số "7" của Siêu Thị B sau khi đổi về Siêu Thị A, thực tế: ${totalSoldAfter}`);
     });
 
+    await run.run('Kết quả tải về TRỄ không đè lên lựa chọn mới hơn (Ghi Nhận và Báo Cáo)', async () => {
+      const r = await page.evaluate(async () => {
+        const origFetch = window.fetch; const waiting = [];
+        window.fetch = (url, ...a) => String(url).includes('/report-range') ? new Promise(done => waiting.push(() => done(new Response('{"byDept":{},"dayCount":7}', { status: 200 })))) : origFetch(url, ...a);
+        const out = {};
+        try {
+          setShelfRecordTotalSalesPreset(7); const p1 = loadShelfRecordTotalSalesRange();
+          clearShelfRecordTotalSalesRange(); waiting.shift()(); await p1;
+          out.record = document.getElementById('shelfRecordTotalSalesColHeader').textContent;
+          setShelfSalesQtyRangePreset(7); const p2 = loadShelfSalesQtyRange();
+          clearShelfSalesQtyRange(); waiting.shift()(); await p2;
+          out.report = document.getElementById('shelfReportTotalSalesColHeader').textContent;
+          setShelfSalesQtyRangePreset(7); const p3 = loadShelfSalesQtyRange(); waiting.shift()(); await p3;
+          out.reportOk = document.getElementById('shelfReportTotalSalesColHeader').textContent;
+          clearShelfSalesQtyRange();
+        } finally { window.fetch = origFetch; }
+        return out;
+      });
+      assert(r.record.includes('hôm nay'), r.record);
+      assert(r.report.includes('hôm nay'), r.report);
+      assert(!r.reportOk.includes('hôm nay'), r.reportOk);
+    });
+
     // Lưu ý: "📊 Đối Chiếu" dùng CHUNG đúng 1 helper shelfTotalSalesRangeForCurrentDept() + CHUNG cơ chế
     // gắn dept của fetchShelfSalesQuantityForOwnDeptRange() với 2 tab trên (không viết lại logic riêng)
     // — đã kiểm tra trực tiếp qua code (renderShelfReconciliationTable()/exportShelfReconciliationExcel()

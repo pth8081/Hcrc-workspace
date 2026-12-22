@@ -4016,14 +4016,18 @@ function shelfTotalSalesSetPresetThisMonth(fromInputId, toInputId) {
 // shelfTotalSalesLoadRange(cfg) — cfg: {fromInputId, toInputId, statusId, headerId, setRange, rerender}.
 // setRange(result|null) ghi vào ĐÚNG biến state của tab gọi (mỗi tab 1 biến module-level riêng, xem
 // shelfRecordTotalSalesRange/shelfExpiryTotalSalesRange/shelfReconTotalSalesRange bên dưới).
+// Lượt tải mới nhất của từng bảng: khoảng dài tải lâu, kết quả về trễ không được đè lên lựa chọn mới hơn.
+const shelfTotalSalesSeq = {};
 async function shelfTotalSalesLoadRange(cfg) {
   const dateFrom = document.getElementById(cfg.fromInputId)?.value || '';
   const dateTo = document.getElementById(cfg.toInputId)?.value || '';
   const statusEl = document.getElementById(cfg.statusId);
   if (!dateFrom || !dateTo) { if (statusEl) statusEl.textContent = '⚠️ Vui lòng chọn đủ Từ Ngày và Đến Ngày.'; return; }
-  if (statusEl) statusEl.textContent = '⏳ Đang tải...';
+  if (statusEl) statusEl.textContent = '⏳ Đang tải, khoảng ngày dài có thể mất vài phút...';
+  const seq = shelfTotalSalesSeq[cfg.statusId] = (shelfTotalSalesSeq[cfg.statusId] || 0) + 1;
   const result = await fetchShelfSalesQuantityForOwnDeptRange(dateFrom, dateTo);
   if (!result) return; // 401 -> đã tự chuyển hướng đăng nhập lại
+  if (seq !== shelfTotalSalesSeq[cfg.statusId]) return;
   if (result.error) { if (statusEl) statusEl.textContent = `⛔ ${result.error}`; return; }
   cfg.setRange(result);
   const noDataText = result.byMaHang ? '' : ' BRGMART không có số bán của siêu thị này trong khoảng ngày đã chọn.';
@@ -4033,6 +4037,7 @@ async function shelfTotalSalesLoadRange(cfg) {
   cfg.rerender();
 }
 function shelfTotalSalesClearRange(cfg) {
+  shelfTotalSalesSeq[cfg.statusId] = (shelfTotalSalesSeq[cfg.statusId] || 0) + 1;
   cfg.setRange(null);
   const headerEl = document.getElementById(cfg.headerId);
   if (headerEl) headerEl.innerHTML = 'Tổng Bán<br><span class="font-normal text-[10px] text-gray-400">(hôm nay)</span>';
@@ -4727,16 +4732,19 @@ function setShelfSalesQtyRangePresetThisMonth() {
   if (fromEl) fromEl.value = toShelfIsoDateOnly(from);
   if (toEl) toEl.value = toShelfIsoDateOnly(now);
 }
+let shelfSalesQtyRangeSeq = 0; // cùng mục đích với shelfTotalSalesSeq
 async function loadShelfSalesQtyRange() {
   const dateFrom = document.getElementById('srpSalesQtyDateFrom')?.value || '';
   const dateTo = document.getElementById('srpSalesQtyDateTo')?.value || '';
   const statusEl = document.getElementById('shelfSalesQtyRangeStatus');
   if (!dateFrom || !dateTo) { if (statusEl) statusEl.textContent = '⚠️ Vui lòng chọn đủ Từ Ngày và Đến Ngày.'; return; }
-  if (statusEl) statusEl.textContent = '⏳ Đang tải...';
+  if (statusEl) statusEl.textContent = '⏳ Đang tải, khoảng ngày dài có thể mất vài phút...';
+  const seq = ++shelfSalesQtyRangeSeq;
   try {
     const res = await fetch(`/api/shelf-stock/sales-quantity/report-range?dateFrom=${encodeURIComponent(dateFrom)}&dateTo=${encodeURIComponent(dateTo)}`);
     if (res.status === 401) return handleSessionExpired();
     const body = await res.json().catch(() => ({}));
+    if (seq !== shelfSalesQtyRangeSeq) return;
     if (!res.ok) { if (statusEl) statusEl.textContent = `⛔ ${body.error || 'Lỗi tải Số Lượng Bán theo khoảng ngày.'}`; return; }
     const byDept = new Map();
     Object.entries(body.byDept || {}).forEach(([dept, byMaHang]) => {
@@ -4750,10 +4758,11 @@ async function loadShelfSalesQtyRange() {
     if (statusEl) statusEl.textContent = `✅ Đang xem Tổng Bán từ ${formatDateVN(dateFrom)} đến ${formatDateVN(dateTo)} (${body.dayCount || 1} ngày).`;
     renderShelfReportTable();
   } catch (err) {
-    if (statusEl) statusEl.textContent = '⛔ Lỗi mạng khi tải Số Lượng Bán theo khoảng ngày.';
+    if (statusEl && seq === shelfSalesQtyRangeSeq) statusEl.textContent = '⛔ Lỗi mạng khi tải Số Lượng Bán theo khoảng ngày.';
   }
 }
 function clearShelfSalesQtyRange() {
+  shelfSalesQtyRangeSeq++;
   shelfReportSalesRangeCache = null;
   const headerEl = document.getElementById('shelfReportTotalSalesColHeader');
   if (headerEl) headerEl.innerHTML = 'Tổng Bán<br><span class="font-normal text-[10px] text-gray-400">(hôm nay)</span>';
@@ -4788,6 +4797,7 @@ async function loadShelfReportTab() {
   populateShelfReportStoreFilter();
   // Mỗi lần VÀO LẠI tab (không phải mỗi lần render) luôn reset về "hôm nay" — tránh hiểu lầm đang xem
   // nhầm khoảng ngày cũ từ lượt xem trước đó (12/2026).
+  shelfSalesQtyRangeSeq++;
   shelfReportSalesRangeCache = null;
   const salesQtyHeaderEl = document.getElementById('shelfReportTotalSalesColHeader');
   if (salesQtyHeaderEl) salesQtyHeaderEl.innerHTML = 'Tổng Bán<br><span class="font-normal text-[10px] text-gray-400">(hôm nay)</span>';
