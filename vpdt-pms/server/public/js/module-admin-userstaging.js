@@ -312,7 +312,7 @@ async function commitPendingNewUsers() {
   alert(`✅ Đã lưu ${pendingNewUsers.length} người dùng mới!`);
   pendingNewUsers = [];
   renderPendingNewUsersList();
-  resetUserForm();
+  cancelPermFormEdit(); // lưu xong về lại danh sách
   renderUsers();
   renderPermGroupsList();
 }
@@ -377,7 +377,7 @@ function openCreateUserForm() {
   editingGroupId = null;
   resetUserForm();
   toggleUserPermFormMode('USER');
-  document.getElementById('userPermFormWrap').classList.remove('hidden');
+  showUserPermForm();
   document.getElementById('uUsername').scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
 
@@ -387,7 +387,7 @@ function editUser(id) {
 
   editingGroupId = null;
   toggleUserPermFormMode('USER');
-  document.getElementById('userPermFormWrap').classList.remove('hidden');
+  showUserPermForm();
 
   document.getElementById('editUserId').value = user.id;
   document.getElementById('uUsername').value = user.username;

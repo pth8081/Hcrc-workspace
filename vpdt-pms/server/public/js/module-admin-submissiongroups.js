@@ -855,6 +855,7 @@ function cancelPermFormEdit() {
   toggleUserPermFormMode('USER');
   resetUserForm();
   document.getElementById('userPermFormWrap').classList.add('hidden');
+  renderPaneBar('adminPerms'); // tab con của form biến mất, về lại danh sách đang xem trước đó
 }
 
 // Đọc + xác thực phần DỮ LIỆU CHUNG của form Người dùng (dùng cho cả sửa người có sẵn, lưu ngay 1
@@ -1437,7 +1438,8 @@ async function saveUser(e) {
   if (result.usersVersion) DB._versions.users = result.usersVersion;
   logSystemAction('USER_MGM', 'SAVE_USER', `Lưu thông tin người dùng [${username}]`, 'SUCCESS', username);
   alert('✅ Đã lưu thông tin người dùng và phân quyền!');
-  resetUserForm();
+  // Còn người trong danh sách chờ thì giữ form để nhập/lưu tiếp.
+  if (pendingNewUsers.length) resetUserForm(); else cancelPermFormEdit();
   renderUsers();
   renderPermGroupsList();
 

@@ -14269,11 +14269,12 @@ function renderPaneBar(group) {
   const tab = g.tab();
   if (g.current?.tab !== tab) g.current = null; // rời tab rồi quay lại: về tab con đã nhớ
   const blocks = [...document.getElementById(g.rootId).querySelectorAll('[data-pane]')];
-  const panes = (g.panes[tab] || []).filter(([key]) => blocks.some(el => el.dataset.pane === key && !el.classList.contains('hidden')));
+  const inPane = (el, key) => el.dataset.pane.split(' ').includes(key); // 1 khối có thể dùng chung cho nhiều tab con
+  const panes = (g.panes[tab] || []).filter(([key]) => blocks.some(el => inPane(el, key) && !el.classList.contains('hidden')));
   const active = [g.current?.key, getPaneRemembered()[group]?.[tab]].find(k => panes.some(([key]) => key === k)) || panes[0]?.[0];
   // Dùng style.display, KHÔNG dùng class "hidden": class đó thuộc về phần kiểm tra quyền của từng khối.
   const single = panes.length < 2;
-  blocks.forEach(el => { el.style.display = single || el.dataset.pane === active ? '' : 'none'; });
+  blocks.forEach(el => { el.style.display = single || inPane(el, active) ? '' : 'none'; });
   bar.classList.toggle('hidden', single);
   const pending = g.pending ? g.pending() : {};
   bar.innerHTML = single ? '' : panes.map(([key, label]) => `<button type="button" data-op="setPane" data-arg0="${group}" data-arg1="${key}" ${key === active ? 'aria-current="true"' : ''} class="py-2 text-xs font-bold border-b-2 whitespace-nowrap ${key === active ? 'border-teal-700 text-teal-700' : 'border-transparent text-gray-600'}">${label}${pending[key] ? ` <span class="px-2 rounded-full bg-red-600 text-white text-[10px]" title="Việc đang chờ bạn xử lý">${pending[key]}</span>` : ''}</button>`).join('');
@@ -14292,6 +14293,14 @@ function setPane(group, key) {
   renderPaneBar(group);
   g.onShow?.[key]?.();
 }
+
+// Ô nhập sai nằm trong tab con đang ẩn thì trình duyệt chặn lưu mà không báo gì: mở đúng tab con đó trước.
+document.addEventListener('invalid', e => {
+  const block = e.target.closest('[data-pane]');
+  if (!block || block.style.display !== 'none') return;
+  const group = Object.keys(PANE_GROUPS).find(k => document.getElementById(PANE_GROUPS[k].rootId)?.contains(block));
+  if (group) setPane(group, block.dataset.pane.split(' ')[0]);
+}, true);
 
 // ===== Tab con "Danh Sách / Tạo Mới" (v32.72) cho các màn có form nhập nằm trên danh sách =====
 // Trạng thái đúng DUY NHẤT vẫn là class "hidden" của form do từng module tự quản (mở khi Tạo/Sửa, đóng khi

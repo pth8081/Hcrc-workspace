@@ -27,6 +27,7 @@ async function main() {
   });
   const server = await startStaticServer(PORT);
   const { browser, page } = await launchPage(PORT, state);
+  require('./testHarness').withAutoPane(page);
 
   try {
     await page.evaluate(async (u) => { window.__resetCapture && window.__resetCapture(); await proceedAfterAuth(u); }, ADMIN);

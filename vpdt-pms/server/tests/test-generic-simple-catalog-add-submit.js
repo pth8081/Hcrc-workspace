@@ -64,7 +64,7 @@ async function main() {
   const server = await startStaticServer(PORT);
   const { chromium } = require('/opt/node22/lib/node_modules/playwright');
   const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', headless: true });
-  const page = await browser.newPage();
+  const page = require('./testHarness').withAutoPane(await browser.newPage());
 
   const pageErrors = [];
   page.on('pageerror', (err) => pageErrors.push(String(err && err.message || err)));

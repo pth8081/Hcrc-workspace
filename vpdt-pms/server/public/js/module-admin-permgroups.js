@@ -172,6 +172,12 @@ async function renderGroupReportExtraKeysWidget(group) {
   }
 }
 
+// Mở form Thêm/Sửa (người hoặc nhóm) và chuyển sang tab con chứa form.
+function showUserPermForm() {
+  document.getElementById('userPermFormWrap').classList.remove('hidden');
+  setPane('adminPerms', 'FORM');
+}
+
 function startCreateGroup() {
   editingGroupId = null;
   resetUserForm();
@@ -181,7 +187,7 @@ function startCreateGroup() {
   renderGroupMembersPicker([]);
   renderGroupJobTitlesPicker([]);
   renderGroupReportExtraKeysWidget(null);
-  document.getElementById('userPermFormWrap').classList.remove('hidden');
+  showUserPermForm();
   document.getElementById('gGroupName').scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
 
@@ -197,7 +203,7 @@ function editPermGroup(id) {
   renderGroupMembersPicker(currentMembers);
   renderGroupJobTitlesPicker(group.jobTitles || []);
   renderGroupReportExtraKeysWidget(group);
-  document.getElementById('userPermFormWrap').classList.remove('hidden');
+  showUserPermForm();
   document.getElementById('gGroupName').scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
 

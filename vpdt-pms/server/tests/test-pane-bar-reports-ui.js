@@ -124,7 +124,7 @@ async function main() {
     await run.run('Mọi khối data-pane đều có tab con dẫn tới, không lỗi JS', async () => {
       const orphan = await page.evaluate(() => Object.entries(PANE_GROUPS).flatMap(([n, g]) => {
         const keys = Object.values(g.panes).flat().map(([k]) => k);
-        return [...(document.getElementById(g.rootId)?.querySelectorAll('[data-pane]') || [])].filter(e => !keys.includes(e.dataset.pane)).map(e => `${n}:${e.dataset.pane}`);
+        return [...(document.getElementById(g.rootId)?.querySelectorAll('[data-pane]') || [])].filter(e => !e.dataset.pane.split(' ').every(k => keys.includes(k))).map(e => `${n}:${e.dataset.pane}`);
       }));
       assertEqual(orphan.length, 0, orphan.join());
       assertEqual(errs.length, 0, errs.join(' | '));

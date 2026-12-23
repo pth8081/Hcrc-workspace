@@ -1714,7 +1714,7 @@ const SYSTEM_DOCS = {
       { label: 'Lưu lại', sub: 'Áp dụng ngay lần đăng nhập sau', kind: 'approved' },
     ] },
     steps: [
-      { role: 'Quản trị viên', text: 'vào <b>Hệ Thống → ⚙️ Quản Trị → 🔐 Phân Quyền</b> → kéo xuống bảng danh sách tài khoản, tìm đúng tài khoản → bấm <b>"Sửa"</b> (form tạo/sửa tài khoản nằm ngay đầu chính tab này — hệ thống KHÔNG có màn "Người Dùng" riêng trên sidebar).' },
+      { role: 'Quản trị viên', text: 'vào <b>Hệ Thống → ⚙️ Quản Trị → 🔐 Phân Quyền</b> → tab con <b>"👤 Người Dùng"</b> (mở sẵn), tìm đúng tài khoản → bấm <b>"Sửa"</b>. Màn tự sang tab con <b>"✏️ Đang Thêm / Sửa"</b>; lưu hoặc Hủy xong thì tự về danh sách.' },
       { role: 'Quản trị viên', text: 'kéo xuống khối <b>"Phân Quyền"</b> — cây quyền chia theo từng module (Văn Bản, Tài Chính, Nhân Sự, Vận Hành, Hệ Thống...), mỗi khối là 1 nhóm checkbox riêng, tick đúng quyền cần cấp.' },
       { role: 'Quản trị viên', text: '3 khối nhạy cảm Nhân Sự (Hồ Sơ/Hợp Đồng/Lương) hiện RIÊNG với ghi chú "không tự động mở cho admin" — phải tick tường minh dù tài khoản đã có quyền admin chung.' },
       { role: 'Quản trị viên', text: 'bấm <b>"Lưu Người Dùng &amp; Phân Quyền"</b> — quyền mới có hiệu lực ngay từ lượt tải lại trang / đăng nhập sau của tài khoản đó (không cần đăng xuất-vào lại ngay lập tức nếu đang F5 lại trang).' },
@@ -1741,7 +1741,7 @@ const SYSTEM_DOCS = {
       { label: 'Xác Nhận Áp Dụng', sub: 'Ghi trực tiếp vào hệ thống', kind: 'approved' },
     ], decision: { atIndex: 2, approveLabel: 'Bấm Xác Nhận', rejectLabel: 'Bấm Hủy', rejectBox: { label: 'Không thay đổi gì', sub: 'Huỷ bỏ toàn bộ file vừa đọc' }, loopBackToIndex: 0, loopBackLabel: 'Sửa lại file rồi nhập lại' } },
     steps: [
-      { role: 'Quản trị viên', text: 'vào <b>Hệ Thống → ⚙️ Quản Trị → 🔐 Phân Quyền</b> → kéo xuống khối <b>"🧮 Ma Trận Phân Quyền"</b> (nằm ngay dưới khối Import Excel Người Dùng).' },
+      { role: 'Quản trị viên', text: 'vào <b>Hệ Thống → ⚙️ Quản Trị → 🔐 Phân Quyền</b> → tab con <b>"🧮 Ma Trận & Gán Hàng Loạt"</b> (khối Gán/Gỡ Nhóm hàng loạt cũng ở đây).' },
       { role: 'Quản trị viên', text: 'bấm <b>"📤 Xuất Excel Người Dùng"</b> (1 dòng = 1 tài khoản) hoặc <b>"📤 Xuất Excel Nhóm Phân Quyền"</b> (1 dòng = 1 nhóm) — mỗi loại là 1 file .xlsx RIÊNG, không gộp chung.' },
       { role: 'Quản trị viên', text: 'mở file Excel vừa tải: mỗi cột quyền có TÊN TIẾNG VIỆT đúng như nhãn checkbox thật ở cây phân quyền (VD "Hành Chính &gt; Đăng Ký Xe", "Đăng Ký Xe — Người Điều Hành Xe...") — gõ <b>Y</b>/<b>N</b> để bật/tắt (file cũ còn ghi TRUE/FALSE từ trước 10/2026 vẫn nhập lại được bình thường). Quyền hiếm chưa có nhãn tiếng Việt vẫn hiện được, chỉ ở dạng kỹ thuật <b>"Q_&lt;tên quyền&gt;"</b>. Cột "NhomPhanQuyen" (sheet Người Dùng) và "BaoCao_MucBoSung" (cả 2 sheet) nhận nhiều giá trị cách nhau bằng dấu <b>;</b>. KHÔNG đổi cột đầu tiên (Username/TenNhom) — đó là khoá để hệ thống nhận diện đúng ai/nhóm nào.' },
       { role: 'Quản trị viên', text: 'sửa xong, bấm <b>"📥 Import Người Dùng"</b> hoặc <b>"📥 Import Nhóm Phân Quyền"</b> tương ứng đúng file vừa sửa → hệ thống hiện bảng xem trước, chỉ liệt kê dòng THỰC SỰ có thay đổi so với dữ liệu hiện tại, dòng nào không tìm thấy/trùng trong file sẽ báo rõ và không cho tick.' },
@@ -1792,7 +1792,7 @@ const SYSTEM_DOCS = {
       { label: 'Lưu Tất Cả Danh Sách', sub: 'Tạo cùng lúc toàn bộ', kind: 'approved' },
     ], decision: { atIndex: 2, approveLabel: 'Không trùng', rejectLabel: 'Trùng tên đăng nhập', rejectBox: { label: 'Báo lỗi trùng', sub: 'Chỉ rõ dòng nào trùng' }, loopBackToIndex: 0, loopBackLabel: 'Sửa lại tên đăng nhập' } },
     steps: [
-      { role: 'Quản trị viên', text: 'vào <b>Hệ Thống → ⚙️ Quản Trị → 🔐 Phân Quyền</b> — form tạo/sửa tài khoản LUÔN hiện sẵn ngay đầu tab (không có nút "+ Thêm" riêng, cũng không có màn "Người Dùng" tách riêng trên sidebar) → điền Vị Trí (HO/Siêu Thị), Tên đăng nhập, Mật khẩu, Họ và Tên, Email, Số điện thoại, Phòng Ban (hoặc Siêu Thị), Chức Danh.' },
+      { role: 'Quản trị viên', text: 'vào <b>Hệ Thống → ⚙️ Quản Trị → 🔐 Phân Quyền</b> → tab con <b>"👤 Người Dùng"</b> → bấm <b>"+ Thêm Người Dùng Mới"</b> → điền Vị Trí (HO/Siêu Thị), Tên đăng nhập, Mật khẩu, Họ và Tên, Email, Số điện thoại, Phòng Ban (hoặc Siêu Thị), Chức Danh.' },
       { role: 'Quản trị viên', text: 'tạo hàng loạt: điền xong 1 người → bấm <b>"➕ Thêm Vào Danh Sách"</b> (chưa gửi lên server) thay vì lưu ngay, lặp lại cho từng người tiếp theo — danh sách tạm hiện ở khối "📋 Danh Sách Người Dùng Chờ Lưu".' },
       { role: 'Quản trị viên', text: 'điền xong hết danh sách tạm → bấm <b>"💾 Lưu Tất Cả Danh Sách"</b> — hệ thống tự kiểm tra trùng tên đăng nhập (cả trong danh sách tạm lẫn với tài khoản đã có) trước khi tạo, báo rõ dòng nào trùng nếu có.' },
       { role: 'Quản trị viên', text: 'tạo 1 người lẻ thì bấm thẳng <b>"Lưu Người Dùng &amp; Phân Quyền"</b> (nút tím ngoài cùng bên phải) thay vì đưa vào danh sách chờ.' },
@@ -1968,7 +1968,7 @@ const SYSTEM_DOCS = {
       { label: 'Áp dụng ngay', sub: 'Mọi form liên quan cập nhật', kind: 'approved' },
     ], decision: { atIndex: 1, approveLabel: 'Không ai đang dùng', rejectLabel: 'Đang có dữ liệu tham chiếu', rejectBox: { label: 'Chặn xoá', sub: 'Báo rõ đang dùng ở đâu' }, loopBackToIndex: 1, loopBackLabel: 'Xử lý dữ liệu tham chiếu trước' } },
     steps: [
-      { role: 'Quản trị viên', text: 'vào <b>Hệ Thống → ⚙️ Quản Trị → 🗂️ Quản Lý Danh Mục</b> (tab con, cùng hàng với Cấu Hình Email/Phân Quyền) → tìm đúng khối danh mục cần sửa (Phòng Ban/Siêu Thị/Chức Danh/Loại Hợp Đồng...).' },
+      { role: 'Quản trị viên', text: 'vào <b>Hệ Thống → ⚙️ Quản Trị → 🗂️ Quản Lý Danh Mục</b> (tab con, cùng hàng với Cấu Hình Email/Phân Quyền) → chọn nhóm (🏢 Tổ Chức / 👤 Nhân Sự / 🚗 Xe & Phòng Họp / 🏷️ Hàng Hóa & Giá / 📄 Giấy Tờ & Khác) → tìm đúng khối danh mục cần sửa (Phòng Ban/Siêu Thị/Chức Danh/Loại Hợp Đồng...).' },
       { role: 'Quản trị viên', text: 'bấm <b>"+ Thêm"</b> để tạo mới, hoặc <b>"✏️ Sửa"</b>/<b>"🗑️ Xoá"</b> ngay tại dòng danh mục đã có.' },
       { role: 'Quản trị viên', text: 'nếu xoá 1 giá trị ĐANG được dùng ở hồ sơ/form khác, hệ thống chặn lại và báo rõ lý do — phải xử lý xong dữ liệu đang tham chiếu (đổi sang giá trị khác) trước khi xoá được.' },
       { role: 'Quản trị viên', text: '<b>"☑️ Chọn nhiều để xoá cùng lúc"</b> (10/2026, theo yêu cầu người dùng): tick checkbox từng dòng, hoặc tick <b>"Chọn tất cả"</b> ở đầu danh sách → thanh <b>"Đã chọn N mục"</b> hiện ra → bấm <b>"🗑️ Xoá N Mục Đã Chọn"</b> để xoá cả loạt trong 1 lượt lưu (thay vì bấm Xoá từng dòng). Áp dụng cho 10 danh mục dạng danh sách tên đơn giản (Phòng Ban, Siêu Thị, Giấy Phép, Hãng Taxi, Vùng Giá Áp Dụng, Loại Dịch Vụ CNTT, Phân Loại Tài Liệu, Chức Danh Khối VP/HO, Loại Đào Tạo, Lý Do Đánh Giá Chuyến Xe) — CHƯA áp dụng cho danh mục dạng nhiều-field (Khối/Ban, Loại Xe Cụ Thể, Vị Trí Làm Việc, Phòng Họp...), để đợt sau.' },
@@ -2103,7 +2103,7 @@ const SYSTEM_DOCS = {
       { label: 'Lưu', sub: 'Có hiệu lực ngay, không restart', kind: 'approved' },
     ], decision: { atIndex: 1, approveLabel: 'Gửi thử thành công', rejectLabel: 'Gửi thử lỗi', rejectBox: { label: 'Sửa lại cấu hình', sub: 'Kiểm tra Host/Port/tài khoản' }, loopBackToIndex: 0, loopBackLabel: 'Nhập lại thông số' } },
     steps: [
-      { role: 'Quản trị viên', text: 'vào <b>Hệ Thống → ⚙️ Quản Trị → 📧 Cấu Hình Email</b> (tab con) → điền Host/Port/Email người gửi/Tài khoản đăng nhập SMTP.' },
+      { role: 'Quản trị viên', text: 'vào <b>Hệ Thống → ⚙️ Quản Trị → 📧 Cấu Hình Email</b> → tab con <b>"📮 Máy Chủ Gửi"</b> → điền Host/Port/Email người gửi/Tài khoản đăng nhập SMTP.' },
       { role: 'Quản trị viên', text: 'bấm 1 trong 3 nút chọn nhanh kiểu mã hoá (<b>Không mã hoá/TLS/SSL</b>) — Port tự đổi sang giá trị chuẩn tương ứng (25/587/465).' },
       { role: 'Quản trị viên', text: 'bấm <b>"Gửi Thử"</b> để xác minh cấu hình đúng trước khi lưu chính thức.' },
       { role: 'Quản trị viên', text: 'bấm <b>"Lưu"</b> — có hiệu lực ngay, không cần khởi động lại server.' },

@@ -15467,3 +15467,19 @@ hiển thị: không thêm quyền, không đổi dữ liệu hay quy trình duy
 - **Lên bản này sau giờ bán**: dòng đã đếm lại trong ngày trên bản cũ chưa có mốc đếm.
 
 **Triển khai**: chỉ copy code + `pm2 restart`.
+
+
+## Tab con cho 6 màn quản trị (23/12/2026, v32.74)
+
+- **Phân Quyền**: 👤 Người Dùng · 🗂️ Nhóm Phân Quyền · 🧮 Ma Trận & Gán Hàng Loạt. Bấm Thêm hoặc Sửa thì có thêm tab
+  **✏️ Đang Thêm / Sửa**; lưu xong hoặc bấm Hủy thì tab này biến mất và về lại danh sách. Còn người trong danh sách chờ lưu thì giữ form.
+  Ô "Lọc bảng Phòng Ban theo Khối/Ban" chuyển vào trong form vì chỉ dùng cho form.
+- **Cấu Hình Email**: 📮 Máy Chủ Gửi · ⏰ Nhắc Hết Hạn & Quá Hạn · 👥 Người Phụ Trách. Hai tab đầu là một cấu hình, nút Lưu ở tab nào cũng
+  lưu cả hai. Thiếu ô bắt buộc ở tab đang ẩn thì hệ thống tự mở tab đó.
+- **Quản Lý Danh Mục**: 🏢 Tổ Chức · 👤 Nhân Sự · 🚗 Xe & Phòng Họp · 🏷️ Hàng Hóa & Giá · 📄 Giấy Tờ & Khác.
+- **Lịch Báo Cáo Ngưỡng Tồn**: 🔔 Ngưỡng Tồn · 📊 Đối Chiếu · 👥 Người Nhận.
+- **Nhóm Phê Duyệt Trình/HĐ**: 🖋️ Văn Bản Trình · 📄 Hợp Đồng.
+- **Thông Báo Email Phê Duyệt**: 🔔 Bật/Tắt Chung · 🧩 Sự Kiện Riêng, dùng chung nút Lưu.
+- Chỉ sắp xếp lại màn hình: không thêm quyền, không đổi dữ liệu.
+
+**Triển khai**: chỉ copy code + `pm2 restart`.

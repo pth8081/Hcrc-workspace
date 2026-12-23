@@ -87,7 +87,7 @@ async function scenario(name, fn) {
 (async () => {
   const server = await startServer();
   const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
-  const page = await browser.newPage();
+  const page = require('./testHarness').withAutoPane(await browser.newPage());
   const pageErrors = [];
   page.on('pageerror', (err) => pageErrors.push(String(err)));
   page.on('dialog', d => d.dismiss().catch(() => {}));

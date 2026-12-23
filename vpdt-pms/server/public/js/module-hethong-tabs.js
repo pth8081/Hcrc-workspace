@@ -128,6 +128,34 @@ function setLogSubTab(subTab) {
   if (subTab === 'ERROR') loadErrorLogs();
 }
 
+// Tab con của các màn quản trị dài (v32.74) — cơ chế dùng chung, xem PANE_GROUPS ở core.js.
+const ADMIN_PANE_BY_TAB = { PERMS: 'adminPerms', EMAIL: 'adminEmail', CATALOG: 'adminCatalog', SHELFDIGEST: 'adminShelfDigest', APPREMAIL: 'adminApprovalEmail' };
+PANE_GROUPS.adminPerms = {
+  barId: 'adminPermsPaneBar', rootId: 'adminSubPerms', tab: () => activeAdminSubTab, noRemember: ['FORM'],
+  // FORM chỉ có mặt khi form Thêm/Sửa đang mở (#userPermFormWrap không "hidden").
+  panes: { PERMS: [['USERS', '👤 Người Dùng'], ['GROUPS', '🗂️ Nhóm Phân Quyền'], ['MATRIX', '🧮 Ma Trận & Gán Hàng Loạt'], ['FORM', '✏️ Đang Thêm / Sửa']] }
+};
+PANE_GROUPS.adminEmail = {
+  barId: 'adminEmailPaneBar', rootId: 'adminSubEmail', tab: () => activeAdminSubTab,
+  panes: { EMAIL: [['SERVER', '📮 Máy Chủ Gửi'], ['EXPIRY', '⏰ Nhắc Hết Hạn & Quá Hạn'], ['CONTACTS', '👥 Người Phụ Trách']] }
+};
+PANE_GROUPS.adminCatalog = {
+  barId: 'adminCatalogPaneBar', rootId: 'adminSubCatalog', tab: () => activeAdminSubTab,
+  panes: { CATALOG: [['ORG', '🏢 Tổ Chức'], ['HR', '👤 Nhân Sự'], ['ROOM', '🚗 Xe & Phòng Họp'], ['GOODS', '🏷️ Hàng Hóa & Giá'], ['OTHER', '📄 Giấy Tờ & Khác']] }
+};
+PANE_GROUPS.adminShelfDigest = {
+  barId: 'adminShelfDigestPaneBar', rootId: 'adminSubShelfDigest', tab: () => activeAdminSubTab,
+  panes: { SHELFDIGEST: [['THRESHOLD', '🔔 Ngưỡng Tồn'], ['RECON', '📊 Đối Chiếu'], ['RECIPIENTS', '👥 Người Nhận']] }
+};
+PANE_GROUPS.adminApprovalEmail = {
+  barId: 'adminApprovalEmailPaneBar', rootId: 'adminSubApprovalEmail', tab: () => activeAdminSubTab,
+  panes: { APPREMAIL: [['GENERAL', '🔔 Bật/Tắt Chung'], ['EVENTS', '🧩 Sự Kiện Riêng']] }
+};
+PANE_GROUPS.advGroups = {
+  barId: 'advGroupsPaneBar', rootId: 'advWorkflowSubGroups', tab: () => activeAdvWorkflowSubTab,
+  panes: { GROUPS: [['SUBMISSION', '🖋️ Văn Bản Trình'], ['CONTRACT', '📄 Hợp Đồng']] }
+};
+
 // 4 sub-tab của "🔀 Nghiệp Vụ Nâng Cao" (mục Hệ Thống, từ v23.65) — MIXED (🏬 Quy Trình Đặt Hàng Siêu Thị,
 // đổi tên từ "Quy Trình Hỗn Hợp" ở v23.66, id/key nội bộ "mixed"/"MIXED" giữ nguyên) + QUICKAPPLY
 // (Áp Dụng Nhanh) trước đây là 2 tab CẤP CAO NHẤT riêng; GROUPS (Nhóm Phê Duyệt Trình/HĐ) + SPECIALPERM
@@ -174,6 +202,7 @@ function setAdvWorkflowSubTab(subTab) {
   // DEPTVIEWSCOPE (10/2026): renderDeptViewScopeAdminSection() (module-admin-deptviewscope.js) — bảng
   // tắt/bật "cùng phòng ban tự động xem" cho 11 module, xem DEPT_VIEW_SCOPE_MODULE_LABELS ở đó.
   if (subTab === 'DEPTVIEWSCOPE') { renderDeptViewScopeAdminSection(); }
+  renderPaneBar('advGroups');
 }
 
 // 3 module con của "⚙️ Quản Trị" (mục Hệ Thống): Cấu Hình Email / Quản Lý Danh Mục / Phân Quyền
@@ -221,6 +250,7 @@ function setAdminSubTab(subTab) {
   if (subTab === 'AUDITUSER') renderUserAuditPanel();
   if (subTab === 'AUDITSYSTEM') renderSystemAuditPanel();
   if (subTab === 'USERNAMEMAP') loadUsernameMappingReport();
+  if (ADMIN_PANE_BY_TAB[subTab]) renderPaneBar(ADMIN_PANE_BY_TAB[subTab]);
 }
 
 // "🔌 Cấu Hình API Đối Tác" (11/2026, gộp 2 panel "Đơn Hàng"/"Tồn Kho" vào 1 tab cấp 1 có tab con riêng —

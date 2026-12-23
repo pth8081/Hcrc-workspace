@@ -2565,7 +2565,7 @@ function assertIncludes(haystack, needle, message) {
 function withAutoPane(page) {
   const reveal = async (target) => {
     const el = typeof target === 'string' ? await page.$(target).catch(() => null) : null;
-    const key = el && await el.evaluate(e => { const p = e.closest('[data-pane]'); return p && p.style.display === 'none' && !p.classList.contains('hidden') ? p.dataset.pane : null; });
+    const key = el && await el.evaluate(e => { const p = e.closest('[data-pane]'); return p && p.style.display === 'none' && !p.classList.contains('hidden') ? p.dataset.pane.split(' ')[0] : null; });
     if (key) await page.locator(`[data-op="setPane"][data-arg1="${key}"]`).click();
   };
   for (const fn of ['click', 'fill', 'check', 'selectOption', 'isVisible', 'waitForSelector']) {
