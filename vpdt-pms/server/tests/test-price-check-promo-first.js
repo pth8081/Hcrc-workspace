@@ -30,6 +30,7 @@ const listen = (server) => new Promise(r => server.listen(0, '127.0.0.1', () => 
     const code = new URL(req.url, 'http://x').searchParams.get('maDiem');
     asked.push(code);
     const hit = prices[code] === undefined ? 404 : prices[code];
+    if (hit === 'HANG') return; // treo, không trả lời
     res.writeHead(typeof hit === 'number' ? hit : 200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify(typeof hit === 'number' ? { error: 'lỗi' } : { maHang: '1001333876', tenHang: 'Kiwi', ...hit }));
   });
@@ -61,27 +62,40 @@ const listen = (server) => new Promise(r => server.listen(0, '127.0.0.1', () => 
       assertEqual((await check('217', { 217: { giaThuong: 200000, giaKhuyenMai: 175900 } })).coKhuyenMai, true);
     });
     await run.run('Đối tác nói rõ không khuyến mại, hoặc giá khuyến mại rỗng/0 -> giá thường', async () => {
-      for (const m of [THUONG, { ...KM, coKhuyenMai: false }, { ...KM, coKhuyenMai: 'false' }, { ...KM, coKhuyenMai: 0 }, { ...KM, giaKhuyenMai: 0 }, { ...KM, giaKhuyenMai: '' }, { ...KM, giaKhuyenMai: null }]) {
+      for (const m of [THUONG, { ...KM, coKhuyenMai: false }, { ...KM, coKhuyenMai: 'false' }, { ...KM, coKhuyenMai: 0 }, { ...KM, coKhuyenMai: '0' }, { ...KM, giaKhuyenMai: '175.900' }, { ...KM, giaKhuyenMai: 0 }, { ...KM, giaKhuyenMai: '' }, { ...KM, giaKhuyenMai: null }]) {
         const r = await check('217', { 217: m });
         assertEqual(r.coKhuyenMai, false, JSON.stringify(m)); assertEqual(r.giaThuong, 200000);
       }
     });
     await run.run('Nhiều Mã Điểm: mã đầu giá thường, mã sau có khuyến mại -> lấy khuyến mại', async () => {
       const r = await check('217,305', { 217: THUONG, 305: KM });
-      assertEqual(r.coKhuyenMai, true); assertEqual(r.giaKhuyenMai, 175900); assertEqual(asked.join(), '217,305');
+      assertEqual(r.coKhuyenMai, true); assertEqual(r.giaKhuyenMai, 175900); assertEqual(r.chuaHoiDu, undefined);
     });
-    await run.run('Nhiều Mã Điểm: mã đầu đã có khuyến mại -> không hỏi thêm', async () => {
-      assertEqual((await check('217,305', { 217: KM, 305: THUONG })).coKhuyenMai, true); assertEqual(asked.join(), '217');
+    await run.run('Nhiều Mã Điểm: mã đầu có khuyến mại -> lấy mã đầu', async () => {
+      assertEqual((await check('217,305', { 217: KM, 305: THUONG })).coKhuyenMai, true);
     });
     await run.run('Nhiều Mã Điểm: không mã nào khuyến mại -> giá thường của mã đầu tiên có giá', async () => {
       assertEqual((await check('217,305', { 217: THUONG, 305: { ...THUONG, giaThuong: 210000 } })).giaThuong, 200000);
       assertEqual((await check('217,305', { 305: { ...THUONG, giaThuong: 210000 } })).giaThuong, 210000);
     });
+    await run.run('3 Mã Điểm: mã giữa không có giá hoặc bị lỗi, mã cuối có khuyến mại -> vẫn lấy khuyến mại', async () => {
+      for (const e of [404, 403, 500]) assertEqual((await check('217,305,400', { 217: THUONG, 305: e, 400: KM })).giaKhuyenMai, 175900, String(e));
+    });
+    await run.run('Mã đầu trả về nhưng không có giá -> lấy giá thường của mã sau', async () => {
+      assertEqual((await check('217,305', { 217: { ...THUONG, giaThuong: null }, 305: THUONG })).giaThuong, 200000);
+    });
+    await run.run('Mã sau lỗi máy chủ/quá tần suất/treo -> trả giá thường trong 6 giây, báo chưa hỏi đủ', async () => {
+      for (const e of [500, 429, 'HANG']) {
+        const t = Date.now(), r = await check('217,305', { 217: THUONG, 305: e });
+        assertEqual(r.giaThuong, 200000, String(e)); assertEqual(r.chuaHoiDu, true, String(e)); assert(Date.now() - t < 6000, `${e}: ${Date.now() - t}ms`);
+      }
+      assertEqual((await check('217,305', { 217: THUONG })).chuaHoiDu, undefined, '404 là câu trả lời rõ ràng');
+    });
     await run.run('Mã sau lỗi (404/403) thì vẫn trả giá thường của mã trước; cả hai 404 -> 404', async () => {
       for (const e of [404, 403]) { const r = await check('217,305', { 217: THUONG, 305: e }); assertEqual(r.status, 200); assertEqual(r.giaThuong, 200000); }
       const r = await check('217,305', {}); assertEqual(r.status, 404); assert(r.error);
     });
-  } finally { server.close(); partner.close(); }
+  } finally { partner.closeAllConnections(); server.close(); partner.close(); }
   run.summary();
   process.exit(process.exitCode || 0);
 })().catch(e => { console.error(e); process.exit(1); });

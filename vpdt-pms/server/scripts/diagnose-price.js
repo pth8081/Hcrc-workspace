@@ -27,20 +27,28 @@ async function main() {
   }
   if (!targets.length) { console.log(`Không có siêu thị nào tên "${store}" đã khai Mã Điểm.`); return 1; }
 
+  if (targets.length > 5) { console.log(`"${store}" khớp ${targets.length} siêu thị, gõ tên đầy đủ hơn:\n${targets.map(([n]) => '- ' + n).join('\n')}`); return 1; }
+
   // Mã hàng nội bộ có đúng 10 chữ số, còn lại là mã vạch (cùng quy tắc với màn Kiểm Tra Giá).
   const lookup = /^\d{10}$/.test(code) ? { maHang: code } : { maVach: code };
   for (const [name, maDiemRaw] of targets) {
     console.log(`\n=== ${name} — Mã Điểm đang khai: ${maDiemRaw}`);
-    for (const maDiem of new Set(String(maDiemRaw).split(',').map(s => s.trim()).filter(Boolean))) {
+    const codes = [...new Set(String(maDiemRaw || '').split(',').map(s => s.trim()).filter(Boolean))];
+    if (!codes.length) { console.log('Siêu thị này chưa khai Mã Điểm (Danh Mục Siêu Thị).'); continue; }
+    const found = [];
+    for (const maDiem of codes) {
       let raw = '';
       try {
         const p = await checkPrice({ ...creds, ...lookup, maDiem, onRaw: (body) => { raw = body; } });
         console.log(`Mã Điểm ${maDiem}: BRGMART trả về ${raw}`);
-        console.log(`  Giá thường ${money(p.giaThuong)} | Giá khuyến mại ${money(p.giaKhuyenMai)} | Màn Kiểm Tra Giá dùng: ${p.coKhuyenMai ? 'GIÁ KHUYẾN MẠI' : 'GIÁ THƯỜNG'}`);
+        console.log(`  Giá thường ${money(p.giaThuong)} | Giá khuyến mại ${money(p.giaKhuyenMai)}`);
+        found.push(p);
       } catch (err) {
         console.log(`Mã Điểm ${maDiem}: ${err.message}${raw ? ` — nguyên văn: ${raw}` : ''}`);
       }
     }
+    const best = found.find(p => p.coKhuyenMai) || found.find(p => p.giaThuong != null);
+    console.log(`=> Màn Kiểm Tra Giá hiện: ${!best ? 'không có giá' : best.coKhuyenMai ? `${money(best.giaKhuyenMai)} (KHUYẾN MẠI)` : `${money(best.giaThuong)} (giá thường)`}`);
   }
   return 0;
 }

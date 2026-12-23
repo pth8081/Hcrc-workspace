@@ -15531,8 +15531,9 @@ hiển thị: không thêm quyền, không đổi dữ liệu hay quy trình duy
 ## Kiểm Tra Giá: giá khuyến mại trước, giá thường sau (23/12/2026, v32.79)
 
 - **Quy tắc**: có giá khuyến mại thì hiện giá khuyến mại, không có mới hiện giá thường. Giá lấy từ BRGMART, hệ thống không tự nhập.
-- Siêu thị có nhiều Mã Điểm: hỏi lần lượt từng mã, mã nào có khuyến mại thì lấy mã đó. Trước đây dừng ở mã đầu tiên có giá.
-- Nhận giá khuyến mại cả khi BRGMART gửi dạng chữ ("175900") hoặc không gửi kèm cờ khuyến mại. BRGMART báo rõ là không khuyến
+- Siêu thị có nhiều Mã Điểm: hỏi mọi mã cùng lúc, mã nào có khuyến mại thì lấy mã đó. Trước đây dừng ở mã đầu tiên có giá.
+  Có mã không trả lời thì màn hình ghi "chưa hỏi được hết giá khuyến mại, vui lòng quét lại".
+- Nhận giá khuyến mại cả khi BRGMART gửi dạng chuỗi số ("175900") hoặc không gửi kèm cờ khuyến mại. BRGMART báo rõ là không khuyến
   mại (`coKhuyenMai = false`) thì vẫn lấy giá thường.
 - Không có khuyến mại thì màn hình ghi "Giá thường (BRGMART không báo khuyến mại)" để nhân viên đối chiếu bảng giá trên kệ.
 - Kiểm Kê không đổi, vẫn tính theo giá thường.

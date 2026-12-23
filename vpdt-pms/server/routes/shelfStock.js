@@ -568,19 +568,21 @@ router.post('/price-check', async (req, res) => {
       return res.status(404).json({ error: `Siêu thị "${effectiveUser.dept || ''}" chưa cấu hình Mã Điểm API — liên hệ quản trị hệ thống để cấu hình ở Danh Mục Siêu Thị` });
     }
 
-    // Siêu thị gộp có nhiều Mã Điểm ("217,305") nhưng API chỉ nhận 1 mã/lần — tra lần lượt tới khi có giá
-    // KHUYẾN MẠI; không mã nào có khuyến mại thì lấy giá thường của mã đầu tiên có giá.
+    // Siêu thị gộp có nhiều Mã Điểm ("217,305") nhưng API chỉ nhận 1 mã/lần: hỏi mọi mã cùng lúc. Lấy mã có giá
+    // KHUYẾN MẠI trước, không mã nào có thì lấy giá thường của mã đầu tiên có giá.
     const codes = [...new Set(String(maDiem).split(',').map(s => s.trim()).filter(Boolean))];
-    let result;
-    for (const [i, code] of codes.entries()) {
-      try {
-        const found = await checkPrice({ baseUrl: creds.baseUrl, apiKey: creds.apiKey, maHang: maHang || undefined, maVach: maHang ? undefined : (maVach || undefined), maDiem: code });
-        if (!result || found.coKhuyenMai) result = found;
-        if (found.coKhuyenMai) break;
-      } catch (err) {
-        if (result) break; // đã có giá thường từ mã trước
-        if (!(err instanceof PriceCheckApiNotFoundError) || i === codes.length - 1) throw err;
-      }
+    const ask = (code, opts) => checkPrice({ baseUrl: creds.baseUrl, apiKey: creds.apiKey, maHang: maHang || undefined, maVach: maHang ? undefined : (maVach || undefined), maDiem: code, ...opts });
+    if (codes.length <= 1) return res.json({ ...(await ask(codes[0])), maDiem });
+
+    // Mỗi mã chỉ thử 1 lần, tối đa 5 giây: màn hình bỏ chờ sau 8 giây.
+    const answers = await Promise.allSettled(codes.map(code => ask(code, { maxAttempts: 1, timeoutMs: 5000 })));
+    const found = answers.filter(a => a.status === 'fulfilled').map(a => a.value);
+    let result = found.find(p => p.coKhuyenMai) || found.find(p => p.giaThuong != null) || found[0];
+    const failed = answers.findIndex(a => a.status === 'rejected' && !(a.reason instanceof PriceCheckApiNotFoundError));
+    if (!result) result = await ask(codes[Math.max(failed, 0)]); // chưa có giá nào: thử lại đủ lượt, vẫn lỗi thì báo lỗi
+    else if (failed >= 0 && !result.coKhuyenMai) {
+      console.error(`⛔ POST /api/shelf-stock/price-check: Mã Điểm ${codes[failed]} chưa trả lời — ${answers[failed].reason.message}`);
+      result = { ...result, chuaHoiDu: true }; // mã lỗi có thể đang có khuyến mại
     }
     res.json({ ...result, maDiem });
   } catch (err) {

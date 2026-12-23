@@ -94,12 +94,20 @@ const USER = { username: 'nv1', name: 'Nguyễn Thị Hàng', dept: 'Siêu thị
       const code = '1009999999', base = { maHang: code, maVach: '8930000000001', giaThuong: 200000 };
       shelfOfflinePriceCatalogCache = { ...saved, rows: [{ ...base, giaKhuyenMai: null, coKhuyenMai: false }, { ...base, giaKhuyenMai: 175900, coKhuyenMai: true }] };
       const out = [findShelfPriceCatalogOffline(code).giaKhuyenMai, findShelfPriceCatalogOffline(null, base.maVach).giaKhuyenMai];
+      await mergeShelfPriceCatalogOfflineOneResult({ ...base, giaKhuyenMai: null, coKhuyenMai: false, chuaHoiDu: true }, getEffectiveShelfDept());
+      out.push(findShelfPriceCatalogOffline(code).coKhuyenMai);
       await mergeShelfPriceCatalogOfflineOneResult({ ...base, giaKhuyenMai: null, coKhuyenMai: false }, getEffectiveShelfDept());
       out.push(findShelfPriceCatalogOffline(code).coKhuyenMai);
+      // 2 mặt hàng khác nhau trùng mã vạch: không nhảy sang mặt hàng kia chỉ vì nó có khuyến mại.
+      shelfOfflinePriceCatalogCache = { ...saved, rows: [base, { ...base, maHang: '1008888888', giaKhuyenMai: 1, coKhuyenMai: true }] };
+      out.push(findShelfPriceCatalogOffline(null, base.maVach).maHang);
+      const el = document.getElementById('pcResultKhongKm');
+      const label = (d, off) => { renderPriceCheckResult(d, off); return el.classList.contains('hidden') ? '' : el.textContent; };
+      out.push(/BRGMART không báo/.test(label(base, false)), /lưu trên máy/.test(label(base, true)), /quét lại/.test(label({ ...base, chuaHoiDu: true }, false)), label({ ...base, giaThuong: null }, false));
       await cacheShelfPriceCatalogOffline(saved.rows, saved.capNhatLuc, saved.fetchedAt, saved.maDiem, saved.dept);
       return out;
     });
-    assert.deepStrictEqual(promo, [175900, 175900, false], JSON.stringify(promo));
+    assert.deepStrictEqual(promo, [175900, 175900, true, false, '1009999999', true, true, true, ''], JSON.stringify(promo));
     console.log('PASS: Giá lưu trên máy: khuyến mại trước, hết khuyến mại thì không hiện lại');
 
     // 3) Máy chủ lỗi hoặc quá 8 giây cũng dùng giá lưu trên máy; mã chưa từng lưu thì báo lỗi.

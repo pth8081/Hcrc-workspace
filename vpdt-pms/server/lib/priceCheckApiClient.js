@@ -47,18 +47,17 @@ function extractErrorMessage(body) {
   }
 }
 
-// Giá có thể tới dạng số hoặc chuỗi số ("175900", "175900.00"); không đọc được thì null.
+// Giá có thể tới dạng số hoặc chuỗi số ("175900", "175900.00"). Dạng khác thì null, kể cả "175.900": đọc là 175,9 sẽ ra giá sai.
 function toPrice(v) {
-  if (typeof v !== 'number' && !(typeof v === 'string' && v.trim())) return null;
-  const n = Number(v);
-  return Number.isFinite(n) ? n : null;
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+  return typeof v === 'string' && /^\d+(\.\d{1,2})?$/.test(v.trim()) ? Number(v) : null;
 }
 
 // Tra giá ĐÚNG 1 mã hàng tại 1 mã Điểm — nhận maHang HOẶC maVach (đúng tài liệu bản 1.1, ÍT NHẤT 1
 // trong 2 — gửi cả 2 thì ưu tiên maHang, đúng quy tắc đối tác công bố). Tự retry lỗi 429 (tôn trọng
 // Retry-After) và 5xx (backoff tăng dần), tối đa 3 lượt mỗi loại, giống hệt cơ chế của
 // lib/inventoryApiClient.js.
-async function checkPrice({ baseUrl, apiKey, maHang, maVach, maDiem, onRaw }) {
+async function checkPrice({ baseUrl, apiKey, maHang, maVach, maDiem, onRaw, maxAttempts = 3, timeoutMs }) {
   if (!baseUrl || !apiKey) throw new Error('Thiếu baseUrl/apiKey khi gọi Giá Bán API');
   if (!maDiem) throw new Error('Thiếu maDiem khi gọi Giá Bán API');
   if (!maHang && !maVach) throw new Error('Thiếu maHang/maVach khi gọi Giá Bán API');
@@ -67,11 +66,10 @@ async function checkPrice({ baseUrl, apiKey, maHang, maVach, maDiem, onRaw }) {
     ? new URLSearchParams({ maHang: String(maHang), maDiem: String(maDiem) })
     : new URLSearchParams({ maVach: String(maVach), maDiem: String(maDiem) });
   const fullUrl = `${baseUrl.replace(/\/$/, '')}/api/v1/reports/gia-ban/run?${query.toString()}`;
-  const maxAttempts = 3;
   let lastServerErr;
 
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    const res = await requestRaw(fullUrl, { 'X-API-Key': apiKey });
+    const res = await requestRaw(fullUrl, { 'X-API-Key': apiKey }, timeoutMs);
 
     if (res.statusCode === 429) {
       if (attempt >= maxAttempts) throw new Error(`Giá Bán API quá tần suất gọi (429) sau ${maxAttempts} lần thử`);
@@ -103,8 +101,7 @@ async function checkPrice({ baseUrl, apiKey, maHang, maVach, maDiem, onRaw }) {
       const data = JSON.parse(res.body);
       const giaKhuyenMai = toPrice(data.giaKhuyenMai);
       // Có giá khuyến mại thì dùng, trừ khi đối tác nói rõ là không áp dụng (coKhuyenMai = false).
-      const flag = data.coKhuyenMai;
-      const coKhuyenMai = giaKhuyenMai > 0 && !(flag === false || flag === 0 || String(flag).toLowerCase() === 'false');
+      const coKhuyenMai = giaKhuyenMai > 0 && !['false', '0'].includes(String(data.coKhuyenMai).toLowerCase());
       return {
         maHang: data.maHang != null ? String(data.maHang) : (maHang != null ? String(maHang) : ''),
         tenHang: data.tenHang != null ? String(data.tenHang) : '',
