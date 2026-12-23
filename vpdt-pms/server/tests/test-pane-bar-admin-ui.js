@@ -84,6 +84,18 @@ async function main() {
     assertEqual(await bar('adminEmailPaneBar'), 'SERVER EXPIRY* CONTACTS', 'mở đúng tab');
     assertEqual(await page.evaluate(() => document.activeElement.id === 'cfgLicenseReminderDays' || document.activeElement.id), await page.evaluate(() => [...document.querySelectorAll('#adminSubEmail form :invalid')][0].id === 'cfgLicenseReminderDays' ? true : [...document.querySelectorAll('#adminSubEmail form :invalid')][0].id), 'con trỏ ở ô còn thiếu đầu tiên');
   });
+  await run.run('Email: ô sai ở CẢ hai tab con, ô thiếu kiểm bằng JS: luôn mở đúng tab và báo được', async () => {
+    await go('adminEmail', 'SERVER'); await page.fill('#cfgSenderEmail', 'sai'); // ô nhắc giấy phép vẫn đang trống
+    await page.click('#adminSubEmail form button[type="submit"]');
+    assertEqual(await bar('adminEmailPaneBar'), 'SERVER* EXPIRY CONTACTS', 'ở lại tab có ô sai đầu tiên');
+    assertEqual(await page.evaluate(() => document.activeElement.id), 'cfgSenderEmail', 'con trỏ ở ô sai đầu tiên');
+    await page.fill('#cfgSenderEmail', 'a@x.vn'); await page.click('#adminSubEmail form button[type="submit"]');
+    assertEqual(await page.evaluate(() => document.activeElement.id), 'cfgLicenseReminderDays', 'sửa xong ô đầu thì báo ô kế tiếp');
+    await page.fill('#cfgLicenseReminderDays', '30');
+    await go('adminEmail', 'SERVER'); await page.fill('#cfgSmtpHost', ''); await go('adminEmail', 'EXPIRY');
+    await page.click('#adminSubEmail form button[type="submit"]');
+    assertEqual(await bar('adminEmailPaneBar'), 'SERVER* EXPIRY CONTACTS', 'thiếu SMTP Server: mở tab Máy Chủ Gửi');
+  });
   await run.run('Quản Lý Danh Mục: 5 nhóm, đủ mọi danh mục', async () => {
     await admin('CATALOG');
     assertEqual(await bar('adminCatalogPaneBar'), 'ORG* HR ROOM GOODS OTHER', 'tab con');

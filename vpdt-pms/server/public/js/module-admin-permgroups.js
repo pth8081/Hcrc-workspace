@@ -252,7 +252,7 @@ async function savePermGroup(e) {
   let group;
   if (editingGroupId) {
     group = DB.permGroups.find(g => g.id === editingGroupId);
-    if (!group) return;
+    if (!group) return alert('⛔ Nhóm này đã bị xóa, không lưu được. Bấm Hủy để đóng form.');
     group.name = name;
     group.description = document.getElementById('gGroupDesc').value.trim();
     group.perms = perms;

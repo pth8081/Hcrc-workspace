@@ -122,7 +122,8 @@ function setPeriodicReportSubTab(subTab) {
   document.getElementById('btnPRSubPublished').className = (subTab === 'PUBLISHED' ? activeCls : inactiveCls) + (canPublished ? '' : ' hidden');
 
   if (subTab === 'ENTRY') { renderPrEntryPeriodOptions(); renderPrEntryTable(); renderDynamicInputsForModule('REPORT_ENTRY', 'dynamicFieldsContainer_REPORT_ENTRY'); }
-  if (subTab === 'PERIODS') { renderReportDeptCheckboxes(); renderPrPeriodsTable(); renderDynamicInputsForModule('REPORT_PERIOD', 'dynamicFieldsContainer_REPORT_PERIOD'); renderPaneBar('reportPeriods'); }
+  if (subTab === 'PERIODS') { renderReportDeptCheckboxes(); renderPrPeriodsTable(); renderDynamicInputsForModule('REPORT_PERIOD', 'dynamicFieldsContainer_REPORT_PERIOD'); }
+  renderPaneBar('reportPeriods'); // gọi ở MỌI tab: rời tab rồi quay lại thì về Danh Sách Kỳ
   if (subTab === 'AGGREGATE') { renderPrAggPeriodOptions(); }
   if (subTab === 'PUBLISHED') { renderPrPublishedTable(); }
 }

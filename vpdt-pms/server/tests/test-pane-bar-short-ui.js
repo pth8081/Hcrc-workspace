@@ -54,7 +54,9 @@ async function main() {
       await shot('#hacViewRoster', '2-phan-ca-1-lich');
       await go('hrRoster', 'SWAP'); assert(await vis('#hacSwapBody') && !await vis('#hacRosterBody'), 'đổi ca');
       await shot('#hacViewRoster', '2-phan-ca-2-doi-ca');
-      await page.evaluate(() => { DB.shiftSwapRequests[0].status = 'APPROVED'; renderHacRosterView(); });
+      await page.evaluate(() => { DB.myEmployeeCode = 'BL2625'; renderHacRosterView(); });
+      assertEqual((await page.textContent('#hacRosterPaneBar [data-arg1="SWAP"]')).replace(/\D/g, ''), '', 'không đếm đơn của chính mình');
+      await page.evaluate(() => { DB.myEmployeeCode = ''; DB.shiftSwapRequests[0].status = 'APPROVED'; renderHacRosterView(); });
       assertEqual(await bar('hacRosterPaneBar'), 'ROSTER SWAP*', 'giữ tab con đang xem');
       assertEqual((await page.textContent('#hacRosterPaneBar [data-arg1="SWAP"]')).replace(/\D/g, ''), '', 'hết số chờ');
     });
@@ -82,6 +84,9 @@ async function main() {
       await page.fill('#prPeriodName', 'Báo cáo tuần 52');
       await go('reportPeriods', 'LIST'); await go('reportPeriods', 'FORM');
       assertEqual(await page.inputValue('#prPeriodName'), 'Báo cáo tuần 52', 'giữ nội dung đang gõ');
+      await page.click('#btnPRSubEntry'); await page.click('#btnPRSubPeriods');
+      assertEqual(await bar('prPeriodsPaneBar'), 'LIST* FORM', 'rời tab rồi quay lại: về danh sách');
+      await go('reportPeriods', 'FORM');
       await page.click('#prSubPeriods form button[type="submit"]');
       assertEqual(await bar('prPeriodsPaneBar'), 'LIST FORM*', 'thiếu hạn chót: vẫn ở form');
       await page.fill('#prPeriodEndTime', '2030-01-01T10:00'); await page.check('#prPeriodDeptAll');

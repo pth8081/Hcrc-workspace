@@ -124,7 +124,8 @@ PANE_GROUPS.hrAttendance = {
 PANE_GROUPS.hrRoster = {
   barId: 'hacRosterPaneBar', rootId: 'hacViewRoster', tab: () => activeHrAttendanceView,
   panes: { ROSTER: [['ROSTER', '📅 Lịch Phân Ca'], ['SWAP', '🔄 Yêu Cầu Đổi Ca']] },
-  pending: () => ({ SWAP: (DB.shiftSwapRequests || []).filter(s => s.status === 'PENDING').length })
+  // Không đếm đơn của chính mình (server không cho tự duyệt), giống Trung tâm Phê Duyệt.
+  pending: () => ({ SWAP: (DB.shiftSwapRequests || []).filter(s => s.status === 'PENDING' && (!DB.myEmployeeCode || ![s.requesterEmployeeCode, s.targetEmployeeCode].includes(DB.myEmployeeCode))).length })
 };
 const HAC_VIEW_IDS = { SELF: 'Self', APPROVE: 'Approve', ROSTER: 'Roster', MANAGE: 'Manage' };
 function setHrAttendanceView(view) {

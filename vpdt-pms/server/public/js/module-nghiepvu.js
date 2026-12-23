@@ -1796,7 +1796,7 @@ const SYSTEM_DOCS = {
       { role: 'Quản trị viên', text: 'tạo hàng loạt: điền xong 1 người → bấm <b>"➕ Thêm Vào Danh Sách"</b> (chưa gửi lên server) thay vì lưu ngay, lặp lại cho từng người tiếp theo — danh sách tạm hiện ở khối "📋 Danh Sách Người Dùng Chờ Lưu".' },
       { role: 'Quản trị viên', text: 'điền xong hết danh sách tạm → bấm <b>"💾 Lưu Tất Cả Danh Sách"</b> — hệ thống tự kiểm tra trùng tên đăng nhập (cả trong danh sách tạm lẫn với tài khoản đã có) trước khi tạo, báo rõ dòng nào trùng nếu có.' },
       { role: 'Quản trị viên', text: 'tạo 1 người lẻ thì bấm thẳng <b>"Lưu Người Dùng &amp; Phân Quyền"</b> (nút tím ngoài cùng bên phải) thay vì đưa vào danh sách chờ.' },
-      { role: 'Quản trị viên', text: 'tài khoản mới chỉ có quyền tối thiểu — bấm <b>"Sửa"</b> lại đúng tài khoản đó trong bảng danh sách bên dưới để tick quyền (xem mục 🔑 Phân Quyền).' },
+      { role: 'Quản trị viên', text: 'tài khoản mới chỉ có quyền tối thiểu — bấm <b>"Sửa"</b> lại đúng tài khoản đó ở tab con "👤 Người Dùng" để tick quyền (xem mục 🔑 Phân Quyền).' },
       { role: 'Quản trị viên', text: 'tạo hàng loạt bằng Excel (đợt HO/Siêu Thị lớn): bấm <b>"📄 Tải File Mẫu (.xlsx)"</b> — file mẫu có đủ 9 cột khớp ĐÚNG form tạo tay (username/pass/name/email/phone/dept/jobtitle/postype/startdate), điền xong bấm <b>"📥 Import Excel"</b> chọn file lên để xem trước.' },
       { role: 'Quản trị viên', text: 'ở bảng xem trước, dòng nào có Vị Trí/Phòng Ban (Siêu Thị)/Chức Danh/Ngày Vào Làm Việc KHÔNG khớp đúng danh mục hiện có sẽ bị CHẶN CỨNG (không có ô tick, cột "Ghi chú" nêu rõ lỗi) — phải sửa lại đúng trong file Excel rồi tải lên lại, không có cách nào nhập dòng lỗi qua được.' },
       { role: 'Quản trị viên', text: 'dòng hợp lệ mới có ô tick "Nhập?" (hoặc chọn Bỏ qua/Ghi đè nếu username đã có tài khoản) — bấm <b>"✅ Xác Nhận Import"</b> để tạo/ghi đè hàng loạt.' },
@@ -2108,7 +2108,7 @@ const SYSTEM_DOCS = {
       { role: 'Quản trị viên', text: 'bấm <b>"Gửi Thử"</b> để xác minh cấu hình đúng trước khi lưu chính thức.' },
       { role: 'Quản trị viên', text: 'bấm <b>"Lưu"</b> — có hiệu lực ngay, không cần khởi động lại server.' },
       { role: 'Quản trị viên', text: 'muốn giảm email trùng lặp: <b>chuyển sang tab "🔔 Thông Báo Email Phê Duyệt"</b> (tab con RIÊNG ngay cạnh "📧 Cấu Hình Email", KHÔNG phải 1 khối kéo xuống bên trong màn này) → trong bảng "Phân Hệ", tick/bỏ tick từng module ở cột <b>"Cần Phê Duyệt"</b> (email gửi người duyệt) hoặc <b>"Kết Quả Duyệt"</b> (email gửi người trình) → bấm <b>"Lưu Cấu Hình"</b>.' },
-      { role: 'Quản trị viên', text: 'các sự kiện email không thuộc 2 nhóm trên (VD Văn Bản Trình xin ý kiến, Hỗ Trợ IT huỷ khẩn cấp/ticket) nằm ở khối <b>"🧩 Sự Kiện Đặc Thù Riêng Từng Phân Hệ"</b> cuối chính tab đó — mặc định giữ nguyên hành vi cũ (BẬT).' },
+      { role: 'Quản trị viên', text: 'các sự kiện email không thuộc 2 nhóm trên (VD Văn Bản Trình xin ý kiến, Hỗ Trợ IT huỷ khẩn cấp/ticket) nằm ở khối <b>"🧩 Sự Kiện Đặc Thù Riêng Từng Phân Hệ"</b> ở tab con <b>"🧩 Sự Kiện Riêng"</b> — mặc định giữ nguyên hành vi cũ (BẬT).' },
     ],
     footer: { left: [
       { label: 'Mặc định chỉ mô phỏng', text: 'chưa nhập SMTP Server ở màn này thì hệ thống chỉ MÔ PHỎNG gửi email (ghi Nhật Ký Hệ Thống, không gửi thật).' },

@@ -9603,21 +9603,22 @@ function parseEmailListInput(str) {
 
 async function saveEmailConfig(e) {
   e.preventDefault();
+  const stop = (pane, msg) => { setPane('adminEmail', pane); alert(msg); }; // mở đúng tab con chứa ô còn thiếu
   const reminderDays = parseDaysListInput(document.getElementById('cfgContractReminderDays').value);
   if (reminderDays.length === 0) {
-    return alert('⛔ Vui lòng nhập ít nhất 1 mốc số ngày nhắc hết hạn hợp lệ (vd: 30, 15, 7)!');
+    return stop('EXPIRY', '⛔ Vui lòng nhập ít nhất 1 mốc số ngày nhắc hết hạn hợp lệ (vd: 30, 15, 7)!');
   }
   const licenseReminderDays = parseDaysListInput(document.getElementById('cfgLicenseReminderDays').value);
   if (licenseReminderDays.length === 0) {
-    return alert('⛔ Vui lòng nhập ít nhất 1 mốc số ngày nhắc hết hạn giấy phép hợp lệ (vd: 30, 15, 7)!');
+    return stop('EXPIRY', '⛔ Vui lòng nhập ít nhất 1 mốc số ngày nhắc hết hạn giấy phép hợp lệ (vd: 30, 15, 7)!');
   }
   const itRenewalReminderDays = parseDaysListInput(document.getElementById('cfgItRenewalReminderDays').value);
   if (itRenewalReminderDays.length === 0) {
-    return alert('⛔ Vui lòng nhập ít nhất 1 mốc số ngày nhắc hết hạn dịch vụ CNTT hợp lệ (vd: 30, 15, 7)!');
+    return stop('EXPIRY', '⛔ Vui lòng nhập ít nhất 1 mốc số ngày nhắc hết hạn dịch vụ CNTT hợp lệ (vd: 30, 15, 7)!');
   }
   const laborContractReminderDays = parseDaysListInput(document.getElementById('cfgLaborContractReminderDays').value);
   if (laborContractReminderDays.length === 0) {
-    return alert('⛔ Vui lòng nhập ít nhất 1 mốc số ngày nhắc hết hạn hợp đồng lao động hợp lệ (vd: 60, 45, 30)!');
+    return stop('EXPIRY', '⛔ Vui lòng nhập ít nhất 1 mốc số ngày nhắc hết hạn hợp đồng lao động hợp lệ (vd: 60, 45, 30)!');
   }
   // LỖI ĐÃ VÁ (10/2026, thêm phương thức Graph API): "required" trên SMTP Server/Email Hệ Thống bị bỏ
   // khỏi HTML — 1 input "required" nhưng bị ẩn qua class "hidden" (display:none, khi đang ở chế độ
@@ -9627,18 +9628,18 @@ async function saveEmailConfig(e) {
   const gatewayType = document.getElementById('cfgSmtpGatewayType').value;
   if (gatewayType === 'EXCHANGE_GRAPH') {
     if (!document.getElementById('cfgGraphTenantId').value.trim() || !document.getElementById('cfgGraphClientId').value.trim() || !document.getElementById('cfgGraphSenderMailbox').value.trim()) {
-      return alert('⛔ Vui lòng nhập đủ Tenant ID, Client ID và Mailbox Người Gửi (Microsoft Graph API)!');
+      return stop('SERVER', '⛔ Vui lòng nhập đủ Tenant ID, Client ID và Mailbox Người Gửi (Microsoft Graph API)!');
     }
   } else if (gatewayType === 'EXCHANGE_EWS') {
     if (!document.getElementById('cfgEwsUrl').value.trim() || !document.getElementById('cfgEwsMailboxUser').value.trim()) {
-      return alert('⛔ Vui lòng nhập đủ EWS URL và Tài khoản Mailbox (Exchange EWS)!');
+      return stop('SERVER', '⛔ Vui lòng nhập đủ EWS URL và Tài khoản Mailbox (Exchange EWS)!');
     }
   } else {
     if (!document.getElementById('cfgSmtpHost').value.trim()) {
-      return alert('⛔ Vui lòng nhập SMTP Server!');
+      return stop('SERVER', '⛔ Vui lòng nhập SMTP Server!');
     }
     if (!document.getElementById('cfgSenderEmail').value.trim()) {
-      return alert('⛔ Vui lòng nhập Email Hệ Thống (Sender)!');
+      return stop('SERVER', '⛔ Vui lòng nhập Email Hệ Thống (Sender)!');
     }
   }
   const smtpAuthEnabled = document.getElementById('cfgSmtpAuthEnabled').checked;
@@ -14296,6 +14297,8 @@ function setPane(group, key) {
 
 // Ô nhập sai nằm trong tab con đang ẩn thì trình duyệt chặn lưu mà không báo gì: mở đúng tab con đó trước.
 document.addEventListener('invalid', e => {
+  // Chỉ ô sai ĐẦU TIÊN quyết định tab con: trình duyệt cũng báo ở đúng ô đó, đổi tab theo ô sau sẽ che mất.
+  if (e.target.form && [...e.target.form.elements].find(el => el.willValidate && !el.validity.valid) !== e.target) return;
   const block = e.target.closest('[data-pane]');
   if (!block || block.style.display !== 'none') return;
   const group = Object.keys(PANE_GROUPS).find(k => document.getElementById(PANE_GROUPS[k].rootId)?.contains(block));
