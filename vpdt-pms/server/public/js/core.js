@@ -15746,7 +15746,10 @@ async function loadEmployeeCodeDirectoryCache() {
     const byCode = new Map();
     (data.directory || []).forEach(d => { if (d.employeeCode && d.username) byCode.set(String(d.employeeCode).toUpperCase(), d.username); });
     _employeeCodeDirectoryCache = byCode;
-  } catch (e) { _employeeCodeDirectoryCache = new Map(); }
+  } catch (e) {
+    if (currentUser?.username !== owner) return new Map(); // không ghi đè danh bạ của người đăng nhập sau
+    _employeeCodeDirectoryCache = new Map();
+  }
   return _employeeCodeDirectoryCache;
 }
 

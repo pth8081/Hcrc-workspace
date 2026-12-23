@@ -937,7 +937,10 @@ async function loadStartDateDirectoryCache() {
     const directory = res.ok ? ((await res.json()).directory || []) : [];
     if (currentUser?.username !== owner) return []; // đã đổi người đăng nhập trong lúc chờ
     _hrpStartDateDirectoryCache = directory;
-  } catch (e) { _hrpStartDateDirectoryCache = []; }
+  } catch (e) {
+    if (currentUser?.username !== owner) return []; // không ghi đè danh bạ của người đăng nhập sau
+    _hrpStartDateDirectoryCache = [];
+  }
   return _hrpStartDateDirectoryCache;
 }
 

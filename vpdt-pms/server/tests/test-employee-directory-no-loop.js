@@ -116,6 +116,7 @@ const PORT = 8997;
       assertEqual(await calls(), 1, 'vẽ lại danh sách không được gọi thêm');
       await setMode('OK');
       await page.evaluate(async () => { await switchTab('hrLifecycle'); });
+      await page.evaluate(() => { for (let i = 0; i < 5; i++) setHrLifecycleView('LIST'); }); // bấm liên tục lúc đang tải
       assertEqual(await calls(), 1);
       assertEqual(await page.evaluate(() => hrpDirectoryCache.length), 1);
       await page.evaluate(async () => { await switchTab('hrLifecycle'); });
@@ -152,6 +153,20 @@ const PORT = 8997;
       await page.evaluate(async () => { window.__release.forEach(r => r()); await window.__pending; });
       assertEqual(await page.evaluate(() => currentUser.username), 'nv1');
       assertEqual(await sizes(), '0,0,0,0,0,0');
+    });
+    await run.run('Lượt tải cũ bị đứt mạng không xoá danh bạ người đăng nhập sau đã tải', async () => {
+      const r = await page.evaluate(async (hr) => {
+        let fail;
+        window.fetch = (url, opts) => String(url).includes('/employee-directory') ? new Promise((_, rej) => { const f = fail; fail = () => { f && f(); rej(new TypeError('Failed to fetch')); }; }) : window.__realFetch(url, opts);
+        _employeeCodeDirectoryCache = null; _hrpStartDateDirectoryCache = null;
+        const old = [loadEmployeeCodeDirectoryCache(), loadStartDateDirectoryCache()];
+        logout();
+        await proceedAfterAuth(hr);
+        _employeeCodeDirectoryCache = new Map([['FE001', 'nv1']]); _hrpStartDateDirectoryCache = [{ employeeCode: 'FE001' }];
+        fail(); await Promise.all(old);
+        return [_employeeCodeDirectoryCache.size, _hrpStartDateDirectoryCache.length].join();
+      }, HR);
+      assertEqual(r, '1,1');
     });
   } finally { await browser.close(); server.close(); }
   run.summary();
