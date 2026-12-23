@@ -66,7 +66,7 @@ async function main() {
     });
 
     await run.run('Bấm nút thật "+ Đăng Ký Mới" (data-op="openCarForm") -> #carForm hiện ra', async () => {
-      const btn = page.locator('#btnCarFormNew');
+      const btn = page.locator('[data-form-tabs="car"] [data-arg1="FORM"]');
       assertEqual(await btn.count(), 1, 'Phải có đúng 1 nút #btnCarFormNew trong DOM');
       await btn.click();
       const hidden = await page.evaluate(() => document.getElementById('carForm').classList.contains('hidden'));
@@ -98,7 +98,7 @@ async function main() {
     });
 
     await run.run('Mở lại form (bấm "+ Đăng Ký Mới" lần 2) -> Lộ Trình phải RESET về lại ĐÚNG 2 ô trống (không giữ 3 ô đã điền ở lần trước)', async () => {
-      await page.locator('#btnCarFormNew').click();
+      await page.locator('[data-form-tabs="car"] [data-arg1="FORM"]').click();
       const hidden = await page.evaluate(() => document.getElementById('carForm').classList.contains('hidden'));
       assertEqual(hidden, false, '#carForm phải hiện lại sau khi bấm "+ Đăng Ký Mới" lần 2');
       const state3 = await page.evaluate(() => ({
@@ -137,7 +137,7 @@ async function main() {
     });
 
     await run.run('Bấm nút thật "+ Lập Biên Bản Mới" (data-op="openMinutesForm") -> #minutesForm hiện ra', async () => {
-      const btn = page.locator('#btnMinutesFormNew');
+      const btn = page.locator('[data-form-tabs="minutes"] [data-arg1="FORM"]');
       assertEqual(await btn.count(), 1, 'Phải có đúng 1 nút #btnMinutesFormNew trong DOM');
       await btn.click();
       const hidden = await page.evaluate(() => document.getElementById('minutesForm').classList.contains('hidden'));

@@ -384,6 +384,7 @@ function loadTabSectionHtml(tabName) {
       // qua bo test hoi quy: #paymentSection long trong #officeSection khien nut "+ Them Dot" chi con 1
       // listener bat click thay vi 2 nhu truoc khi tach, xem VERSION.md).
       (NESTED_CSP_ROOTS_IN_FRAGMENT[tabName] || []).forEach(bindCspDelegation);
+      initFormTabs(tabName);
       _settledSectionHtml.add(tabName);
       resolve();
     };
@@ -11917,6 +11918,7 @@ function setActiveSidebarTab(tabName) {
 
 async function switchTab(tabName) {
   if (!currentUser) return logout();
+  formPaneGroupsOf(tabName).forEach((g) => setFormTab(g, 'LIST')); // vào module là thấy Danh Sách trước; form đang nhập dở vẫn giữ ở tab của nó
   closeMobileSidebar(); // Đóng sidebar off-canvas trên điện thoại mỗi khi chuyển màn hình (không ảnh hưởng desktop).
 
   if (tabName === 'approvalHub' && !canAccessApprovalHub(currentUser)) {
@@ -14290,6 +14292,95 @@ function setPane(group, key) {
   }
   renderPaneBar(group);
   g.onShow?.[key]?.();
+}
+
+// ===== Tab con "Danh Sách / Tạo Mới" (v32.72) cho các màn có form nhập nằm trên danh sách =====
+// Trạng thái đúng DUY NHẤT vẫn là class "hidden" của form do từng module tự quản (mở khi Tạo/Sửa, đóng khi
+// lưu xong/Thu Gọn): MutationObserver theo dõi class đó rồi vẽ lại hàng tab, nên module không phải gọi gì.
+// Nút "+ Tạo Mới" cũ giữ lại trong DOM (ẩn bằng style) vì class "hidden" của nút là nơi module ghi quyền tạo.
+// Trong fragment: <div data-form-tabs="nhóm"> là hàng tab; data-form-tab="LIST"/"HUB" là khối của tab đó.
+const FORM_PANES = {
+  contract: { root: 'contractSection', cards: 'contractDashboardCards', forms: [['FORM', '➕ Tạo Mới', 'contractManageFormWrap', 'btnContractManageNew', 'openContractManageForm']], editing: () => typeof editingContractId !== 'undefined' && editingContractId !== null },
+  minutes: { root: 'minutesSection', forms: [['FORM', '➕ Tạo Mới', 'minutesForm', 'btnMinutesFormNew', 'openMinutesForm']], editing: () => typeof editingMinutesId !== 'undefined' && editingMinutesId !== null },
+  car: { root: 'carSection', cards: 'carDashboardCards', forms: [['FORM', '➕ Tạo Mới', 'carForm', 'btnCarFormNew', 'openCarForm']] },
+  office: { root: 'officeSection', cards: 'officeDashboardCards', forms: [['FORM', '➕ Tạo Mới', 'officeForm', 'btnOfficeFormNew', 'openOfficeForm']] },
+  submission: { root: 'submissionSection', cards: 'subDashboardCards', forms: [['FORM', '➕ Tạo Mới', 'submissionFormWrap', 'btnSubmissionFormNew', 'openSubmissionForm']] },
+  meeting: { root: 'meetingSection', cards: 'meetingDashboardCards', forms: [['FORM', '➕ Tạo Mới', 'meetingForm', 'btnMeetingFormNew', 'openMeetingForm']], editing: () => typeof editingMeetingId !== 'undefined' && editingMeetingId !== null },
+  doc: { root: 'docSection', cards: 'docDashboardCards', hub: ['publishedDocsHubWrap', '📣 Tài Liệu Phát Hành'], forms: [['FORM', '➕ Tạo Mới', 'uploadBox', 'btnUploadBoxNew', 'openUploadBox']] },
+  license: { root: 'licenseSection', cards: 'licenseDashboardCards', forms: [['FORM', '➕ Tạo Mới', 'licenseUploadBox', 'btnLicenseUploadBoxNew', 'openLicenseUploadBox']] },
+  hrLifecycle: { root: 'hrLifecycleSection', forms: [['ONBOARDING', '🆕 Tạo Onboarding', 'hrpCreateOnboardWrap', 'btnHrpCreateOnboarding', 'showHrCreateForm'], ['OFFBOARDING', '🚪 Tạo Offboarding', 'hrpCreateOffboardWrap', 'btnHrpCreateOffboarding', 'showHrCreateForm']] },
+  itTicket: { tab: 'itSupport', root: 'itSubTicket', forms: [['FORM', '➕ Tạo Mới', 'itTicketCreateForm', 'btnItTicketNew', 'openItTicketForm']] },
+  itRenewal: { tab: 'itSupport', root: 'itSubRenewal', cards: 'itRenewalDashboardCards', forms: [['FORM', '➕ Tạo Mới', 'itRenewalCreateForm', 'btnItRenewalNew', 'openItRenewalForm']] },
+  opOrder: { tab: 'vanHanh', root: 'opOrderListPanel', cards: 'operationOrderDashboardCards', forms: [['FORM', '➕ Tạo Mới', 'operationOrderForm', 'btnOperationOrderNew', 'openOperationOrderForm']] },
+  opStoreOpen: { tab: 'vanHanh', root: 'vanHanhStoreOpenWrap', cards: 'operationStoreOpenDashboardCards', forms: [['FORM', '➕ Tạo Mới', 'operationStoreOpenForm', 'btnOperationStoreOpenNew', 'openOperationStoreOpenForm']] },
+  opRepair: { tab: 'vanHanh', root: 'vanHanhRepairsWrap', cards: 'operationRepairDashboardCards', forms: [['FORM', '➕ Tạo Mới', 'operationRepairForm', 'btnOperationRepairNew', 'openOperationRepairForm']] },
+  itPriceWholesale: { tab: 'vanHanh', root: 'vanHanhItPriceWrap', cards: 'vanHanhItPriceDashboardCards', forms: [['FORM', '➕ Tạo Mới', 'itPriceCreateForm', 'btnItPriceCreateNew', 'openItPriceCreateForm']] },
+  itPriceRetail: { tab: 'muaHang', root: 'mhSubItprice', cards: 'mhItPriceDashboardCards', forms: [['FORM', '➕ Tạo Mới', 'mhItPriceCreateForm', 'btnMhItPriceCreateNew', 'openMhItPriceCreateForm']] }
+};
+function isFormTabShown(id) { const el = document.getElementById(id); return !!el && !el.classList.contains('hidden'); }
+// Gọi 1 lần ngay sau khi fragment của tab vừa nạp.
+function formPaneGroupsOf(tabName) {
+  return Object.keys(FORM_PANES).filter((k) => (FORM_PANES[k].tab || k) === tabName);
+}
+function initFormTabs(tabName) { formPaneGroupsOf(tabName).forEach(initFormTabGroup); }
+function initFormTabGroup(group) {
+  const g = FORM_PANES[group];
+  const bar = document.querySelector(`[data-form-tabs="${group}"]`);
+  if (!bar) return;
+  Object.assign(g, { bar, side: 'LIST', shown: null, drafts: {} });
+  const observer = new MutationObserver(() => syncFormTabs(group));
+  const watch = (id) => observer.observe(document.getElementById(id), { attributes: true, attributeFilter: ['class'] });
+  g.forms.forEach(([, , formId, btnId]) => {
+    watch(formId);
+    watch(btnId);
+    const btn = document.getElementById(btnId);
+    (btn.parentElement.children.length === 1 ? btn.parentElement : btn).style.display = 'none';
+  });
+  if (g.hub) watch(g.hub[0]);
+  bar.style.scrollMarginTop = '80px';
+  // Bấm ô thống kê (Chờ duyệt, Đã duyệt...) là lọc danh sách nên phải thấy danh sách.
+  if (g.cards) document.getElementById(g.cards).addEventListener('click', (e) => { if (e.target.closest('[data-op]')) setFormTab(group, 'LIST'); });
+  syncFormTabs(group);
+}
+function syncFormTabs(group) {
+  const g = FORM_PANES[group];
+  if (!g || !g.bar) return;
+  const open = g.forms.find(([, , formId]) => isFormTabShown(formId));
+  // Form do chính module đóng (lưu xong, Thu Gọn): bản nhập dở không còn, quay về Danh Sách.
+  if (g.shown && g.shown !== open?.[0]) { delete g.drafts[g.shown]; g.side = 'LIST'; }
+  const justOpened = open && g.shown !== open[0];
+  g.shown = open ? open[0] : null;
+  if (open) delete g.drafts[open[0]];
+  const hubOn = !!g.hub && isFormTabShown(g.hub[0]);
+  const tabs = [['LIST', '📋 Danh Sách']];
+  if (hubOn) tabs.push(['HUB', g.hub[1]]);
+  g.forms.forEach((f) => {
+    if (f === open || isFormTabShown(f[3])) tabs.push([f[0], f === open && g.editing?.() ? '✏️ Đang Sửa' : f[1]]);
+  });
+  const active = open ? open[0] : (g.side === 'HUB' && hubOn ? 'HUB' : 'LIST');
+  // Dùng style.display, KHÔNG dùng class "hidden": class đó thuộc về phần kiểm tra quyền/bộ lọc của từng khối.
+  document.getElementById(g.root).querySelectorAll('[data-form-tab]').forEach((el) => { el.style.display = tabs.length < 2 || el.dataset.formTab === active ? '' : 'none'; });
+  g.bar.classList.toggle('hidden', tabs.length < 2);
+  g.bar.innerHTML = tabs.map(([key, label]) => `<button type="button" data-op="setFormTab" data-arg0="${group}" data-arg1="${key}" ${key === active ? 'aria-current="true"' : ''} class="py-2 text-xs font-bold border-b-2 whitespace-nowrap ${key === active ? 'border-teal-700 text-teal-700' : 'border-transparent text-gray-600'}">${label}</button>`).join('');
+  if (justOpened && g.bar.offsetParent && g.bar.getBoundingClientRect().top < 0) g.bar.scrollIntoView({ block: 'start' });
+}
+// Đổi tab con chỉ ẩn form, KHÔNG xoá nội dung đang nhập; quay lại là thấy nguyên.
+function setFormTab(group, key) {
+  const g = FORM_PANES[group];
+  if (!g || !g.bar || g.shown === key) return;
+  const from = g.forms.find(([k]) => k === g.shown);
+  if (from) {
+    g.drafts[from[0]] = currentUser?.username || true;
+    g.shown = null;
+    document.getElementById(from[2]).classList.add('hidden');
+  }
+  const to = g.forms.find(([k]) => k === key);
+  let result;
+  if (!to) g.side = key;
+  else if (g.drafts[key] && g.drafts[key] === currentUser?.username) document.getElementById(to[2]).classList.remove('hidden');
+  else result = window[to[4]](key);
+  syncFormTabs(group);
+  return result;
 }
 function applyDataStyles(root) {
   if (root.hasAttribute && root.hasAttribute('data-style')) {

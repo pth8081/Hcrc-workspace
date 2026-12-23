@@ -15429,3 +15429,20 @@ Số Lượng Bán 1.2, Giá Bán 1.0, Tồn Kho 1.4. Cấu hình (địa chỉ,
 - **Giá bán buôn**: CSDL phản hồi chậm lúc ghi dấu "đã đồng bộ" thì cuối lượt chạy ghi lại, tối đa 3 lần nữa.
 
 **Triển khai**: chỉ copy code + `pm2 restart`.
+
+
+## Tab con Danh Sách / Tạo Mới (23/12/2026, v32.72)
+
+Các màn có form nhập nằm trên danh sách nay tách thành hàng tab con **📋 Danh Sách · ➕ Tạo Mới**. Chỉ sắp xếp lại chỗ
+hiển thị: không thêm quyền, không đổi dữ liệu hay quy trình duyệt.
+
+- **Áp dụng cho**: Hợp Đồng / Giấy Phép, Biên Bản Họp, Đăng Ký Xe, Văn Phòng (Mua Bán, Sửa Chữa), Văn Bản Trình, Phòng Họp,
+  Tài Liệu (thêm tab 📣 Tài Liệu Phát Hành), Giấy Phép, Onboarding / Offboarding (hai tab tạo riêng), Hỗ Trợ Yêu Cầu, Gia Hạn
+  Dịch Vụ, Đơn Hàng, QLDA Mở Mới và Sửa Chữa, Phê Duyệt Giá Bán Buôn và Bán Lẻ.
+- Tab ➕ Tạo Mới thay cho nút "+ Tạo Mới" cũ, chỉ hiện với người có quyền tạo.
+- Vào module là thấy Danh Sách. Bấm Sửa thì tự sang tab form (tab ghi "✏️ Đang Sửa" ở Hợp Đồng, Biên Bản Họp, Phòng Họp);
+  lưu xong hoặc bấm Thu Gọn thì tự về Danh Sách.
+- Đang nhập dở mà chuyển tab con hoặc sang module khác thì nội dung vẫn còn, tới khi tải lại trang.
+- Bấm ô thống kê (Chờ Duyệt, Đã Duyệt...) khi đang ở Tạo Mới thì về Danh Sách để thấy kết quả lọc.
+
+**Triển khai**: chỉ copy code + `pm2 restart`.

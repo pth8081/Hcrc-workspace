@@ -46,6 +46,7 @@ async function main() {
     });
 
     await run('Ô tìm kiếm lọc theo tên tài liệu ("An Toàn") -> chỉ còn id3', async () => {
+      await page.click('[data-form-tabs="doc"] [data-arg1="HUB"]'); // v32.72: nằm ở tab con riêng
       await page.fill('#publishedDocsHubKeyword', 'An Toàn');
       const ids = await page.evaluate(() => {
         renderPublishedDocsHub();

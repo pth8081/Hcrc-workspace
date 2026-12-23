@@ -7,7 +7,8 @@
          xem được đúng bản ghi nhận được link "🔗" chia sẻ. CHỈ hiện cho người có quyền docViewPublished
          (hoặc admin) — renderPublishedDocsHub() (module-tailieu.js) tự ẩn hẳn khối này nếu không đủ
          quyền, khớp đúng khuôn các khối điều kiện-quyền khác trong hệ thống (VD extraApprovalMount_DOC). -->
-    <details id="publishedDocsHubWrap" class="hidden bg-emerald-50 border border-emerald-200 rounded-lg p-4" open>
+    <div data-form-tabs="doc" class="hidden flex flex-wrap gap-x-4 gap-y-1 border-b bg-white px-3 rounded"></div>
+    <details id="publishedDocsHubWrap" data-form-tab="HUB" class="hidden bg-emerald-50 border border-emerald-200 rounded-lg p-4" open>
       <summary class="font-bold text-emerald-900 text-sm flex items-center gap-1.5 cursor-pointer"><span class="filter-box-chevron text-emerald-400">▸</span><span>📣 Tài Liệu Phát Hành — xem tài liệu đã phát hành của công ty/phòng ban khác</span></summary>
       <div class="mt-3 space-y-3">
         <input id="publishedDocsHubKeyword" data-op-input="renderPublishedDocsHub" placeholder="Tìm theo mã, tên tài liệu, phòng ban..." class="w-full border p-2 rounded text-sm bg-white">
@@ -119,7 +120,7 @@
       </form>
     </div>
 
-    <details class="filter-box-details bg-gray-50 p-4 rounded-lg border">
+    <details data-form-tab="LIST" class="filter-box-details bg-gray-50 p-4 rounded-lg border">
       <summary class="font-bold text-gray-700 text-sm flex items-center gap-1.5"><span class="filter-box-chevron text-gray-400">▸</span><span>🔍 Tìm Kiếm & Lọc Tài Liệu</span></summary>
       <div class="grid grid-cols-1 md:grid-cols-7 gap-3 mt-3">
         <div>
@@ -162,7 +163,7 @@
       </div>
     </details>
 
-    <div>
+    <div data-form-tab="LIST">
       <div class="flex justify-between items-center mb-3 flex-wrap gap-2">
         <h3 class="font-bold text-gray-800">Danh Sách Tài Liệu Trong Hệ Thống</h3>
         <!-- "🔄 Làm Mới" (11/2026, cùng khuôn #approvalHubRefreshBtn — xem refreshModuleScreen()/
