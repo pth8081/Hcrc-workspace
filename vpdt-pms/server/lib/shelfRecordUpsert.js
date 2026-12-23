@@ -83,7 +83,10 @@ function trackShelfRecount(next, prevQuantity, soldSoFar) {
   const known = soldSoFar !== undefined && soldSoFar !== null && Number.isFinite(Number(soldSoFar));
   const base = known ? Math.max(0, Number(soldSoFar)) : null;
   const used = next.qtyDropDay === day ? Number(next.qtyDropSum) || 0 : 0;
-  const add = quantity < prev ? prev - quantity : Math.max(0, Math.min(prev, (base || 0) - used));
+  // Đếm TĂNG: chắc chắn có bổ sung hàng, dòng này có thể đã bán nhiều hơn số cũ nên nhận trọn phần đã bán,
+  // nếu chặn ở số cũ thì phần dư bị trừ nhầm sang dòng chưa đếm.
+  const soldBefore = Math.max(0, (base || 0) - used);
+  const add = quantity < prev ? prev - quantity : quantity > prev ? soldBefore : Math.min(prev, soldBefore);
   next.qtyDropDay = day;
   next.qtyDropSum = Math.round((used + add) * 1000) / 1000;
   if (known) next.qtyCountBase = base; else delete next.qtyCountBase;

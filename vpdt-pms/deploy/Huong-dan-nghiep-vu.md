@@ -15458,6 +15458,12 @@ hiển thị: không thêm quyền, không đổi dữ liệu hay quy trình duy
 - **Giới hạn**: số bán BRGMART cập nhật khoảng 30 phút một lần. Đếm tăng hoặc giữ nguyên ngay sau khi vừa bán thì số Còn Lại
   có thể thấp hơn thật một ít. Quét lúc mất mạng thì mốc tính từ lúc đồng bộ lên máy chủ.
 - **Dòng ghi nhận MỚI trong ngày không đổi**: số bán cả ngày vẫn trừ vào dòng ghi nhận hôm nay trước, theo quy tắc đã chốt.
-- Dòng đã bị ghi "Đã bán hết" nhầm từ trước không tự khôi phục, cần nhập lại số lượng.
+- **Giảm số lượng luôn được hiểu là đã bán.** Sửa số gõ nhầm (100 → 10) hoặc chuyển hàng sang dòng khác thì hết ngày hôm đó hệ
+  thống có thể không tự ghi "Đã bán hết" cho dòng này; hôm sau tính lại bình thường.
+- **Một mã có nhiều dòng**: đếm lại nhiều dòng cùng lúc thì "Còn Lại" có thể cao hơn thật cho tới lần đếm sau hoặc hết ngày. Hệ thống
+  chọn cách chậm ghi "Đã bán hết" thay vì ghi nhầm khi còn hàng. Dòng nào hết thật thì bấm ✅ Bán Hết.
+- Dòng đã bị ghi "Đã bán hết" nhầm không tự khôi phục và không sửa được tại chỗ. Ghi Nhận lại sẽ tạo dòng MỚI, chịu số bán cả ngày,
+  nên hãy ghi nhận lại vào **đầu ngày hôm sau** để không bị ghi hết lần nữa.
+- **Lên bản này sau giờ bán**: dòng đã đếm lại trong ngày trên bản cũ chưa có mốc đếm.
 
 **Triển khai**: chỉ copy code + `pm2 restart`.

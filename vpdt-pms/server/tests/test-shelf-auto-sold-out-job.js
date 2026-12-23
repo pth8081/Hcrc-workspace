@@ -290,6 +290,21 @@ async function main() {
     } finally { cleanup(); }
   });
 
+  await test('Bấm Cập Nhật đúng số cũ (xác nhận còn đủ) xen vào trước khi job khoá được dòng -> job không ghi đè về 0', async () => {
+    const store = {
+      shelfRecords: [{ id: 1, dept: 'Siêu thị A', maHang: 'SKU1', quantity: 10, createdAt: NOW, lastScannedAt: NOW }],
+      storeExternalCodes: { 'Siêu thị A': '004' },
+      salesByMaDiem: { '004': { byMaHang: { SKU1: 10 } } },
+      raceHooks: { 1: (item) => ({ ...item, lastScannedAt: 'vừa xác nhận' }) }
+    };
+    const { runShelfAutoSoldOut, cleanup } = requireFreshShelfAutoSoldOut(store);
+    try {
+      const result = await runShelfAutoSoldOut();
+      assert.strictEqual(store.shelfRecords[0].quantity, 10);
+      assert.strictEqual(result.markedCount, 0);
+    } finally { cleanup(); }
+  });
+
   await test('Nhiều LÔ (hôm nay + quá khứ) cùng Mã Hàng, chạy qua FULL job (không chỉ lib thuần) — lô hôm nay bị trừ hết trước, lô quá khứ còn dư KHÔNG bị đánh dấu', async () => {
     const twoDaysAgo = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
     const store = {

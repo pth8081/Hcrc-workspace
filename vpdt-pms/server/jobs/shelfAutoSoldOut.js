@@ -61,6 +61,7 @@ async function runShelfAutoSoldOut() {
         const deptRecords = allRecords.filter(r => r.dept === dept);
         // snapshotQtyById — quantity ĐÚNG lúc tính allocation (xem lớp chắn race-condition ngay dưới).
         const snapshotQtyById = new Map(deptRecords.map(r => [r.id, Number(r.quantity) || 0]));
+        const snapshotScanById = new Map(deptRecords.map(r => [r.id, r.lastScannedAt]));
         const allocation = computeShelfSalesAllocationByRecordId(deptRecords, byMaHang);
         for (const [recordId, { remainingToday }] of allocation) {
           if (remainingToday > 0 || !(snapshotQtyById.get(recordId) > 0)) continue; // còn hàng, hoặc đã bán hết từ trước
@@ -80,7 +81,8 @@ async function runShelfAutoSoldOut() {
               // nhau DÙ THEO HƯỚNG NÀO (không chỉ riêng "đã về 0") đều coi là dữ liệu đã đổi kể từ lúc
               // tính, bỏ qua NGAY, để lượt job kế tiếp (5-30 phút sau) tự tính lại với dữ liệu mới nhất —
               // không đoán/ghi đè dựa trên số liệu đã lỗi thời.
-              if (Number(item.quantity) !== snapshotQtyById.get(recordId)) { staleQuantity = true; return item; }
+              // So cả lastScannedAt: bấm Cập Nhật đúng số cũ là xác nhận còn đủ, không được ghi đè về 0.
+              if (Number(item.quantity) !== snapshotQtyById.get(recordId) || item.lastScannedAt !== snapshotScanById.get(recordId)) { staleQuantity = true; return item; }
               return applyShelfRecordEdit(item, { quantity: 0 }, SYSTEM_USER, allRecords, byMaHang);
             });
             if (!staleQuantity) markedCount++;

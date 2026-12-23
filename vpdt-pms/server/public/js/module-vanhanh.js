@@ -3922,6 +3922,7 @@ function computeShelfSalesAllocationByRecordId(dept, salesByMaHang, since) {
 function allocateShelfLots(lots, sold, since) {
   const round = (n) => Math.round(n * 1000) / 1000;
   const today = toShelfIsoDateOnly(new Date());
+  if (since === today) since = undefined; // khoảng "hôm nay → hôm nay" chính là Bán Hôm Nay
   const counted = lots.map(lot => {
     const active = Number(lot.quantity) > 0;
     if (!active) return shelfSoldOutQtySince(lot, since);
@@ -7480,6 +7481,8 @@ function renderShelfStockThresholdsList() {
   sddSetOptions('stfMaVachDropdown', [...new Set(allItems.map(t => t.maVach).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'vi')));
   sddSetOptions('stfCategoryDropdown', [...new Set(allItems.map(t => t.category).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'vi')));
   const items = allItems.filter(shelfThresholdMatchesFilters).sort((a, b) => b.id - a.id);
+  const allocByDept = {};
+  const salesAllocation = (dept) => (allocByDept[dept] ||= computeShelfSalesAllocationByRecordId(dept, shelfSalesQuantityCache && shelfSalesQuantityCache.byMaHang));
   const idLabel = (t) => [t.maHang ? `Mã Hàng: ${t.maHang}` : null, t.maVach ? `Mã Vạch: ${t.maVach}` : null, t.category ? `Ngành Hàng: ${t.category}` : null].filter(Boolean).join(' / ') || '(thiếu dữ liệu)';
   tbody.innerHTML = items.length ? items.map(t => {
     if (editingShelfStockThresholdId === t.id) {
@@ -7527,8 +7530,14 @@ function renderShelfStockThresholdsList() {
       const soldToday = Math.max(0, Number(soldRaw) || 0);
       // Dòng đếm lại hôm nay chỉ trừ phần bán sau lúc đếm, giống cột Còn Lại ở Ghi Nhận.
       const counted = (DB.shelfRecords || []).filter(r => r.dept === t.dept && r.maHang === t.maHang && isShelfRecordCreatedToday(r.lastScannedAt || r.createdAt) && r.qtyDropDay === toShelfIsoDateOnly(new Date()));
-      const soldBeforeCount = counted.reduce((sum, r) => sum + Math.max(0, Number(r.qtyDropSum) || 0), 0);
-      const remaining = Math.round(((skuTotal !== null ? skuTotal : 0) - Math.max(0, soldToday - soldBeforeCount)) * 1000) / 1000;
+      let soldFromTotal = soldToday;
+      if (counted.length) {
+        const alloc = salesAllocation(t.dept);
+        const left = (DB.shelfRecords || []).filter(r => r.dept === t.dept && r.maHang === t.maHang && isShelfRecordCreatedToday(r.lastScannedAt || r.createdAt))
+          .reduce((sum, r) => sum + (alloc.get(r.id)?.remainingToday ?? 0), 0);
+        soldFromTotal = (skuTotal || 0) - left;
+      }
+      const remaining = Math.round(((skuTotal || 0) - soldFromTotal) * 1000) / 1000;
       soldTodayCell = `<span class="text-gray-700">${escapeHtml(String(soldToday))}</span>`;
       remainingCell = `<span class="font-semibold ${remaining <= 0 ? 'text-red-700' : 'text-gray-700'}">${escapeHtml(String(remaining))}</span>`;
     }

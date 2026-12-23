@@ -61,6 +61,15 @@ test('Bán hết rồi nhập lại 8, bán thêm 4: còn 4', () => {
   const a = edit(edit(lot(1, 10), { quantity: 0 }, 10), { quantity: 8 }, 10);
   assert.deepStrictEqual(alloc([a], 14), { 1: '14/4' });
 });
+test('Đếm tăng khi đã bán vượt số cũ: không trừ nhầm sang dòng chưa đếm', () => {
+  const a = edit(lot(1, 2), { quantity: 7 }, 5);
+  assert.deepStrictEqual(alloc([a, lot(2, 3)], 5), { 1: '5/7', 2: '0/3' });
+});
+test('Xem khoảng "hôm nay → hôm nay" ra đúng như Bán Hôm Nay', () => {
+  ctx.DB.shelfRecords = [edit(lot(1, 10), { quantity: 3 }, 7), lot(2, 5)];
+  const today = ctx.toShelfIsoDateOnly(new Date());
+  assert.strictEqual(JSON.stringify([...ctx.computeShelfSalesAllocationByRecordId('X', { M: 9 }, today)]), JSON.stringify([...ctx.computeShelfSalesAllocationByRecordId('X', { M: 9 })]));
+});
 test('Đếm nhiều lần trong ngày', () => {
   const a = edit(edit(lot(1, 10), { quantity: 6 }, 4), { quantity: 3 }, 7);
   assert.deepStrictEqual(alloc([a], 8), { 1: '8/2' });
