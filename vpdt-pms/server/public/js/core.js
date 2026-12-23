@@ -2484,7 +2484,7 @@ function logSystemAction(module, actionType, description, status = 'SUCCESS', ta
   if (DB.systemLogs.length > 200) DB.systemLogs.pop();
 
   fetch('/api/log', {
-    method: 'POST',
+    method: 'POST', keepalive: true, // trang có thể tải lại ngay sau đó (đăng nhập sau khi đăng xuất lúc mất mạng)
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ module, actionType, description, status, target })
   }).catch(e => console.error('Lỗi khi ghi nhật ký hệ thống lên máy chủ:', e));
@@ -10762,6 +10762,10 @@ async function submitTotpLoginStep() {
 // quyền admin nhưng CHƯA bật TOTP cùng khuôn — hiện modal bắt buộc thiết lập 2 lớp thay vì vào thẳng
 // (xem lib/totp.js/lib/auth.js blockIfMustChangePassword — bắt buộc, không có ngoại lệ).
 async function proceedAfterAuth(user) {
+  if (pageHasPreviousUserData) { // cookie phiên mới đã có: tải lại trang để vào bằng bộ nhớ sạch
+    reloadPage();
+    return new Promise(() => {}); // giữ nút "Đang đăng nhập…" tới khi trang tải lại
+  }
   currentUser = user;
   // Nhớ tài khoản này cho MÁY hiện tại (kiểu app SeABank) — áp dụng cho MỌI lượt đăng nhập thành công
   // (mật khẩu thường, mật khẩu+TOTP bước 2, vân tay/Face ID) vì đây là điểm hội tụ chung của cả 3 luồng,
@@ -11471,16 +11475,24 @@ async function runApprovalPollTick() {
 
 // Đăng xuất phía server (xoá cookie phiên) — chạy song song (fire-and-forget), không chặn việc dọn
 // UI ngay lập tức, vì nhiều nơi gọi logout() đồng bộ (vd. switchTab() khi currentUser rỗng).
+//
+// Trang phải TẢI LẠI sau đăng xuất: DB.*, các nhóm dữ liệu tải lười, cache của từng module và cửa sổ đang mở vẫn
+// giữ dữ liệu của người vừa đăng xuất, người đăng nhập sau trên cùng trang sẽ thấy dữ liệu ngoài quyền của mình.
+// Chỉ tải lại khi máy chủ đã xoá cookie (nếu không, trang tự đăng nhập lại người cũ). Mất mạng/máy chủ lỗi thì
+// để màn đăng nhập, và tải lại ngay khi có người đăng nhập (proceedAfterAuth).
+let pageHasPreviousUserData = false;
+function reloadPage() { location.reload(); }
 function logout() {
+  if (currentUser) pageHasPreviousUserData = true;
   stopSessionKeepAlive();
   stopApprovalPolling();
   stopNotifBadgePolling();
-  fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
+  fetch('/api/auth/logout', { method: 'POST' })
+    .then(res => { if (res.ok && pageHasPreviousUserData && !currentUser) reloadPage(); })
+    .catch(() => {});
   currentUser = null;
   dataReady = false;
   dataFresh = false;
-  // Module nào giữ danh bạ nhân viên thì tự xoá: người đăng nhập sau trên cùng trang có thể không có quyền xem.
-  document.dispatchEvent(new Event('app-logout'));
   document.getElementById('mustChangePasswordModal').classList.add('hidden');
   document.getElementById('loginSection').classList.remove('hidden');
   // Trả nút "Đăng Nhập"/"Đăng nhập bằng vân tay" về trạng thái dùng được bình thường — kể từ khi login()/
@@ -11493,28 +11505,10 @@ function logout() {
   // cho lượt đăng nhập KẾ TIẾP — nếu lượt vừa đăng xuất từng bấm "Đăng nhập tên khác" (hiện ô gõ tay tạm
   // thời) mà không reset lại ở đây, đăng xuất xong sẽ vẫn kẹt ở ô gõ tay dù máy vẫn còn nhớ tài khoản.
   initRememberedLoginUser();
-  document.getElementById('dashboardSection').classList.add('hidden');
-  document.getElementById('approvalHubSection').classList.add('hidden');
-  document.getElementById('docSection').classList.add('hidden');
-  document.getElementById('submissionSection').classList.add('hidden');
-  document.getElementById('taskSection').classList.add('hidden');
-  document.getElementById('contractSection').classList.add('hidden');
-  document.getElementById('meetingSection').classList.add('hidden');
-  document.getElementById('minutesSection').classList.add('hidden');
-  document.getElementById('internalSection').classList.add('hidden');
-  document.getElementById('carSection').classList.add('hidden');
-  document.getElementById('vppSection').classList.add('hidden');
-  document.getElementById('uniformSection').classList.add('hidden');
-  document.getElementById('periodicReportSection').classList.add('hidden');
-  document.getElementById('officeSection').classList.add('hidden');
-  document.getElementById('budgetSection').classList.add('hidden');
-  document.getElementById('systemSection').classList.add('hidden');
-  document.getElementById('formSection').classList.add('hidden');
-  document.getElementById('adminSection').classList.add('hidden');
-  document.getElementById('workflowSection').classList.add('hidden');
-  document.getElementById('logSection').classList.add('hidden');
-  document.getElementById('reportsSection').classList.add('hidden');
-  document.getElementById('itSupportSection').classList.add('hidden');
+  // Mọi màn chính + cửa sổ đang mở. formSection/adminSection/workflowSection/logSection nằm trong systemSection (tải
+  // lười): gọi thẳng khi chưa từng mở Hệ Thống sẽ ném lỗi và bỏ dở việc đăng xuất.
+  new Set(['dashboardSection', 'approvalHubSection', ...Object.values(TAB_SECTION_FRAGMENT)]).forEach((id) => document.getElementById(id)?.classList.add('hidden'));
+  document.querySelectorAll('.fixed[id$="Modal"]').forEach((el) => el.classList.add('hidden'));
   document.getElementById('userHeader').classList.add('hidden');
   document.getElementById('mobileTopBar').classList.add('hidden');
   closeMobileSidebar();
@@ -15733,23 +15727,16 @@ function pmsClear(containerId) {
 // employeeCode TRA RA được username vẫn phải khớp lại với candidates picker đang mở (vd sẽ bị loại nếu
 // trỏ tới tài khoản "admin"/đã khoá/không có VPDT) — không bỏ qua các luật lọc riêng của từng picker.
 let _employeeCodeDirectoryCache = null;
-document.addEventListener('app-logout', () => { _employeeCodeDirectoryCache = null; });
 async function loadEmployeeCodeDirectoryCache() {
   if (_employeeCodeDirectoryCache) return _employeeCodeDirectoryCache;
-  const owner = currentUser?.username;
   try {
     const res = await fetch('/api/hr-profile/employee-directory');
-    if (currentUser?.username !== owner) return new Map(); // đã đổi người đăng nhập trong lúc chờ
     if (!res.ok) { _employeeCodeDirectoryCache = new Map(); return _employeeCodeDirectoryCache; }
     const data = await res.json();
-    if (currentUser?.username !== owner) return new Map();
     const byCode = new Map();
     (data.directory || []).forEach(d => { if (d.employeeCode && d.username) byCode.set(String(d.employeeCode).toUpperCase(), d.username); });
     _employeeCodeDirectoryCache = byCode;
-  } catch (e) {
-    if (currentUser?.username !== owner) return new Map(); // không ghi đè danh bạ của người đăng nhập sau
-    _employeeCodeDirectoryCache = new Map();
-  }
+  } catch (e) { _employeeCodeDirectoryCache = new Map(); }
   return _employeeCodeDirectoryCache;
 }
 

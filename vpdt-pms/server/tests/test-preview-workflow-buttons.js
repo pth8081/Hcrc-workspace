@@ -73,6 +73,8 @@ async function main() {
     window.fetch = async (url, opts) => {
       if (typeof url === 'string' && !url.startsWith('/api/')) return realFetch(url, opts);
       const method = ((opts && opts.method) || 'GET').toUpperCase();
+      // /api/data báo lỗi thay vì trả rỗng: app coi rỗng là dữ liệu thật rồi xoá sạch DB.users lúc tự làm mới.
+      if (url === '/api/data') return { ok: false, status: 503, json: async () => ({ error: 'mock' }) };
       if (method === 'GET') return { ok: true, status: 200, json: async () => ([]) };
       return { ok: true, status: 200, json: async () => ({ ok: true }) };
     };

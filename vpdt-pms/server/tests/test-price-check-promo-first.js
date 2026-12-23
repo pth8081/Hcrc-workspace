@@ -67,6 +67,20 @@ const listen = (server) => new Promise(r => server.listen(0, '127.0.0.1', () => 
         assertEqual(r.coKhuyenMai, false, JSON.stringify(m)); assertEqual(r.giaThuong, 200000);
       }
     });
+    await run.run('Tài liệu 1.4: coKhuyenMai là số 1/0, có giaApDung', async () => {
+      let r = await check('217', { 217: { giaThuong: 24000, giaKhuyenMai: 21500, coKhuyenMai: 1, giaApDung: 21500 } });
+      assertEqual(r.coKhuyenMai, true); assertEqual(r.giaKhuyenMai, 21500); assertEqual(r.giaThuong, 24000);
+      r = await check('217', { 217: { giaThuong: 24000, giaKhuyenMai: null, coKhuyenMai: 0, giaApDung: 24000 } });
+      assertEqual(r.coKhuyenMai, false); assertEqual(r.giaThuong, 24000);
+    });
+    await run.run('Các trường lệch nhau -> theo giaApDung (giá tính tiền chính thức)', async () => {
+      let r = await check('217', { 217: { giaThuong: 24000, giaKhuyenMai: null, coKhuyenMai: 0, giaApDung: 21500 } });
+      assertEqual(r.coKhuyenMai, true); assertEqual(r.giaKhuyenMai, 21500);
+      r = await check('217', { 217: { giaThuong: 24000, giaKhuyenMai: 21500, coKhuyenMai: 1, giaApDung: 24000 } });
+      assertEqual(r.coKhuyenMai, false);
+      r = await check('217', { 217: { giaThuong: 24000, giaKhuyenMai: 21500, coKhuyenMai: 1, giaApDung: null } });
+      assertEqual(r.giaKhuyenMai, 21500);
+    });
     await run.run('Nhiều Mã Điểm: mã đầu giá thường, mã sau có khuyến mại -> lấy khuyến mại', async () => {
       const r = await check('217,305', { 217: THUONG, 305: KM });
       assertEqual(r.coKhuyenMai, true); assertEqual(r.giaKhuyenMai, 175900); assertEqual(r.chuaHoiDu, undefined);

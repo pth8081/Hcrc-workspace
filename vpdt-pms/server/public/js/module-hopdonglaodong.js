@@ -226,16 +226,13 @@ function hrcApplyUpdate(item) {
 // không phụ thuộc "hrprofile" — nên gọi fetch() thẳng tại đây, không dùng lại hrProfileApiCall()).
 let hrcEmployeeDirectoryCache = [];
 let hrcDirectoryTried = false;
-document.addEventListener('app-logout', () => { hrcEmployeeDirectoryCache = []; hrcDirectoryTried = false; sddSetOptions('hrcEmployeeDirectoryDatalist', []); });
 
 async function loadHrcEmployeeDirectory() {
-  const owner = currentUser?.username;
   try {
     const res = await fetch('/api/hr-profile/employee-directory');
     if (res.status === 401) { handleSessionExpired(); return; }
     const json = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(json.error || 'Không tải được danh sách Hồ Sơ Nhân Sự');
-    if (currentUser?.username !== owner) return; // đã đổi người đăng nhập trong lúc chờ
     hrcEmployeeDirectoryCache = json.directory || [];
     sddSetOptions('hrcEmployeeDirectoryDatalist', hrcEmployeeDirectoryCache.map(p => `${p.fullName || '(chưa rõ tên)'} (${p.employeeCode})`));
   } catch (err) {

@@ -2443,6 +2443,9 @@ async function launchPage(port, state) {
     window.__alerts = [];
     window.__confirms = [];
     window.__prompts = [];
+    // Trang thật tải lại sau đăng xuất (tests/test-logout-reload.js kiểm riêng); ở đây tải lại sẽ mất hết mock.
+    const __realLogout = window.logout;
+    window.logout = () => { __realLogout(); pageHasPreviousUserData = false; };
     window.__promptAnswer = 'test-supplement';
 
     window.alert = (msg) => { window.__alerts.push(String(msg)); };

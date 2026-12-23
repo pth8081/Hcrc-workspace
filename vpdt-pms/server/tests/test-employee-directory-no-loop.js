@@ -6,8 +6,7 @@ const PORT = 8997;
 
 (async () => {
   const HR = { username: 'hr1', name: 'Nhân Sự', dept: 'Nhân Sự', active: true, perms: { hrContractManage: true, hrAttendanceManage: true, hrLeaveApprove: true, hrOnboardingManage: true } };
-  const NV = { username: 'nv1', name: 'Nhân Viên', dept: 'Kinh Doanh', active: true, perms: {} };
-  const state = createMockState({ users: [HR, NV], laborContracts: [{ id: 301, employeeCode: 'FE001', code: 'HD001', contractType: 'INDEFINITE', status: 'ACTIVE', startDate: '2024-01-01', endDate: '' }] });
+  const state = createMockState({ users: [HR], laborContracts: [{ id: 301, employeeCode: 'FE001', code: 'HD001', contractType: 'INDEFINITE', status: 'ACTIVE', startDate: '2024-01-01', endDate: '' }] });
   const server = await startStaticServer(PORT);
   const { browser, page } = await launchPage(PORT, state);
   const run = createRunner();
@@ -121,52 +120,6 @@ const PORT = 8997;
       assertEqual(await page.evaluate(() => hrpDirectoryCache.length), 1);
       await page.evaluate(async () => { await switchTab('hrLifecycle'); });
       assertEqual(await calls(), 1);
-    });
-    const sizes = () => page.evaluate(() => [
-      hrcEmployeeDirectoryCache.length, hacEmployeeDirectoryCache.length, hrpDirectoryCache.length,
-      (_employeeCodeDirectoryCache || { size: 0 }).size, (_hrpStartDateDirectoryCache || []).length,
-      (document.getElementById('hrcEmployeeDirectoryDatalist')._sddItems || []).length
-    ].join());
-    const loadAll = () => { hrpDirectoryLoaded = false; return Promise.all([loadHrcEmployeeDirectory(), loadHacEmployeeDirectory(), loadHrpDirectoryIfNeeded(), loadEmployeeCodeDirectoryCache(), loadStartDateDirectoryCache()]); };
-    await run.run('Đăng xuất thì danh bạ của người trước bị xoá ở mọi module', async () => {
-      await page.evaluate(() => Promise.all(Object.keys(MODULE_LOAD_GROUPS).map(k => loadModuleGroup(k))));
-      await page.evaluate(() => { _employeeCodeDirectoryCache = null; _hrpStartDateDirectoryCache = null; });
-      await setMode('OK');
-      await page.evaluate(loadAll);
-      await page.evaluate(() => { _employeeCodeDirectoryCache = new Map([['FE001', 'nv1']]); });
-      assertEqual(await sizes(), '1,1,1,1,1,1', 'tiền đề: đã có danh bạ');
-      await page.evaluate(() => logout());
-      assertEqual(await sizes(), '0,0,0,0,0,0');
-    });
-    await run.run('Danh bạ đang tải dở mà đổi người đăng nhập thì kết quả không rơi vào phiên của người sau', async () => {
-      await page.evaluate(async (u) => { await proceedAfterAuth(u); }, HR);
-      await page.evaluate((src) => {
-        window.fetch = async (url, opts) => {
-          if (!String(url).includes('/employee-directory')) return window.__realFetch(url, opts);
-          await new Promise(r => { (window.__release = window.__release || []).push(r); });
-          return new Response(JSON.stringify({ directory: [{ employeeCode: 'FE001', fullName: 'Trần Thử Nghiệm', username: 'nv1' }] }), { status: 200 });
-        };
-        window.__pending = eval('(' + src + ')')();
-      }, loadAll.toString());
-      await page.evaluate(() => logout());
-      await page.evaluate(async (u) => { await proceedAfterAuth(u); }, NV);
-      await page.evaluate(async () => { window.__release.forEach(r => r()); await window.__pending; });
-      assertEqual(await page.evaluate(() => currentUser.username), 'nv1');
-      assertEqual(await sizes(), '0,0,0,0,0,0');
-    });
-    await run.run('Lượt tải cũ bị đứt mạng không xoá danh bạ người đăng nhập sau đã tải', async () => {
-      const r = await page.evaluate(async (hr) => {
-        let fail;
-        window.fetch = (url, opts) => String(url).includes('/employee-directory') ? new Promise((_, rej) => { const f = fail; fail = () => { f && f(); rej(new TypeError('Failed to fetch')); }; }) : window.__realFetch(url, opts);
-        _employeeCodeDirectoryCache = null; _hrpStartDateDirectoryCache = null;
-        const old = [loadEmployeeCodeDirectoryCache(), loadStartDateDirectoryCache()];
-        logout();
-        await proceedAfterAuth(hr);
-        _employeeCodeDirectoryCache = new Map([['FE001', 'nv1']]); _hrpStartDateDirectoryCache = [{ employeeCode: 'FE001' }];
-        fail(); await Promise.all(old);
-        return [_employeeCodeDirectoryCache.size, _hrpStartDateDirectoryCache.length].join();
-      }, HR);
-      assertEqual(r, '1,1');
     });
   } finally { await browser.close(); server.close(); }
   run.summary();

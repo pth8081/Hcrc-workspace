@@ -120,6 +120,13 @@ async function main() {
   const h = await startHarness();
   const { page } = h;
   require('./testHarness').withAutoPane(page);
+  // Kiểm chữ ký tệp chạy bất đồng bộ rồi mới hiện chip: chờ chip thay vì đọc ngay.
+  const rawSetInputFiles = page.setInputFiles.bind(page);
+  page.setInputFiles = async (sel, files) => {
+    await rawSetInputFiles(sel, files);
+    const names = [].concat(files).map(f => f.name);
+    await page.waitForFunction((list) => list.every(n => document.body.innerText.includes(n)), names, { timeout: 5000 }).catch(() => {});
+  };
   const results = [];
   function recordResult(name, ok, detail) {
     results.push({ name, ok, detail });

@@ -15570,9 +15570,16 @@ hiển thị: không thêm quyền, không đổi dữ liệu hay quy trình duy
 **Triển khai**: chỉ copy code + `pm2 restart`.
 
 
-## Danh bạ nhân viên khi đăng xuất, tên file xuất (24/12/2026, v32.83)
+## Đăng xuất tải lại trang, giá theo API BRGMART 1.4, tên file xuất (24/12/2026, v32.84)
 
-- **Đăng xuất**: danh bạ nhân viên đã tải bị xóa khỏi trang. Người đăng nhập sau trên cùng trang tải lại theo quyền của mình.
+- **Đăng xuất hoặc hết phiên thì trang tự tải lại.** Trước đây dữ liệu người trước đã mở (Lương, Hợp Đồng Lao Động, Chấm Công...)
+  còn nằm trong trang, người đăng nhập sau trên cùng máy có thể thấy dữ liệu ngoài quyền của mình tới khi bấm F5.
+  - Mất mạng lúc đăng xuất: hiện màn đăng nhập ngay, trang tải lại khi có người đăng nhập.
+  - Nội dung đang nhập dở mà chưa lưu sẽ mất khi hết phiên. Lượt quét chờ đồng bộ ở Kiểm Kê lưu trên máy nên không mất.
+- **Kiểm Tra Giá theo tài liệu Giá Bán 1.4 (23/12/2026)**: lấy theo `giaApDung`, là giá tính tiền chính thức của BRGMART. Không có
+  trường này thì tính như cũ. Nhiều khuyến mại cùng lúc thì BRGMART trả giá thấp nhất.
+  - Khuyến mại phải mua đủ số lượng (ví dụ từ 30 sản phẩm) không có trong API, màn Kiểm Tra Giá là giá mua lẻ.
+  - Khuyến mại bắt đầu hoặc kết thúc có thể chậm tối đa khoảng 15 phút, mã hàng mới tối đa khoảng 1 giờ.
 - **Onboarding/Offboarding**: danh bạ tải lỗi thì mở lại màn hoặc đổi tab con là tải lại, không phải F5.
 - File xuất Nhật Ký Hệ Thống đổi tên thành `hws_system_logs_export.xlsx`, Người Dùng thành `hws_users_export.xlsx`. Nội dung không đổi.
 

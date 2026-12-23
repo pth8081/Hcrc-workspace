@@ -594,19 +594,16 @@ function setHrpListFilterStatus(v) { hrpListFilterStatus = v; renderHrProcessLis
 let hrpDirectoryCache = [];
 let hrpDirectoryLoaded = false;
 let hrpDirectoryFailed = false; // tải lỗi thì mở lại màn được thử tải lại (setHrLifecycleView)
-document.addEventListener('app-logout', () => { hrpDirectoryCache = []; hrpDirectoryLoaded = false; hrpDirectoryFailed = false; });
 async function loadHrpDirectoryIfNeeded() {
   if (hrpDirectoryLoaded) return;
-  const owner = currentUser?.username;
   hrpDirectoryLoaded = true; // đặt TRƯỚC khi gọi API — tránh gọi lặp nếu nhiều chỗ cùng trigger lúc đang tải dở
   try {
     const res = await fetch('/api/hr-profile/employee-directory');
     if (res.status === 401) return handleSessionExpired();
     const data = await res.json();
-    if (currentUser?.username !== owner) return; // đã đổi người đăng nhập trong lúc chờ
     if (res.ok) hrpDirectoryCache = data.directory || []; else hrpDirectoryFailed = true;
   } catch (err) { // lỗi mạng: 2 bộ lọc Hình Thức Làm Việc/Tình Trạng HĐ coi như trống, KHÔNG chặn xem danh sách
-    if (currentUser?.username === owner) hrpDirectoryFailed = true;
+    hrpDirectoryFailed = true;
   }
 }
 function hrpDirectoryEntryFor(item) {
