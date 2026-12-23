@@ -179,8 +179,12 @@ function permOverridesAfterLeavingGroups(user, before, permGroups) {
     if (k === 'moduleAccess') {
       const a = was[k] || {}, b = now[k] || {};
       for (const m of new Set([...Object.keys(a), ...Object.keys(b)])) {
-        if ((a[m] !== false) !== (b[m] !== false)) own[k] = { ...(own[k] || {}), [m]: b[m] !== false };
+        if ((a[m] !== false) === (b[m] !== false)) continue;
+        // Mở lại lúc rời nhóm chỉ là hết bị nhóm khoá, không phải mở riêng: ghi true sẽ vô hiệu khoá của nhóm sau này.
+        const { [m]: _old, ...rest } = own[k] || {};
+        own[k] = b[m] === false ? { ...rest, [m]: false } : rest;
       }
+      if (own[k] && !Object.keys(own[k]).length) delete own[k];
     } else if (!(isEmptyPerm(was[k]) && isEmptyPerm(now[k])) && JSON.stringify(was[k]) !== JSON.stringify(now[k])) {
       // Tắt quyền lúc không có nhóm chỉ là thu hồi, không phải chặn riêng: ghi false sẽ đè mất quyền nhóm cấp sau này.
       if (isEmptyPerm(now[k])) delete own[k];

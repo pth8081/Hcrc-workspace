@@ -7,13 +7,13 @@ const PORT = 8994, HC = 'Phòng Hành Chính', IT = 'Phòng CNTT', A = 'ST Sài 
 const noScope = { all: false, depts: [] }, BASE = { docDownload: noScope, submissionDownload: noScope, contractDownload: noScope, officeDownload: noScope };
 const U = (id, username, perms, extra) => ({ id, username, name: username.toUpperCase(), dept: HC, posType: 'HO', active: true, email: `${username}@x.vn`, phone: '0900000001', perms: { ...BASE, ...perms }, groupIds: [], ...extra });
 const G1 = { ...BASE, minutesCreate: true, licenseView: true, carDownload: { all: false, depts: [HC] }, moduleAccess: { license: false } };
-const G2 = { ...BASE, taskView: true, carDownload: { all: false, depts: [IT] } };
+const G2 = { ...BASE, approverAuthLevel: 'PIN', taskView: true, carDownload: { all: false, depts: [IT] } };
 const state = createMockState({
   depts: [HC, IT], stores: [A], jobTitles: ['Kế toán'],
   users: [U(1, 'admin', { admin: true }, { totpEnabled: true }), U(2, 'rieng', { taskEdit: true, minutesCreate: true, carDownload: { all: false, depts: [IT] } }),
     U(3, 'conhom', { ...G1, taskEdit: true, licenseView: false }, { groupIds: ['g1'], permOverrides: { taskEdit: true, licenseView: false } }),
-    U(4, 'qtri', { admin: true }), U(5, 'chucdanh', { ...G2 }, { jobTitle: 'Kế toán', jobTitleGroupIds: ['g2'] })],
-  permGroups: [{ id: 'g1', name: 'Nhóm 1', description: '', perms: G1, jobTitles: [] }, { id: 'g2', name: 'Nhóm 2', description: '', perms: G2, jobTitles: ['Kế toán'] }]
+    U(4, 'qtri', { admin: true }), U(6, 'muc', { approverAuthLevel: 'PASSWORD' }), U(7, 'st', {}, { dept: A, posType: 'STORE' }), U(5, 'chucdanh', { ...G2 }, { jobTitle: 'Kế toán', jobTitleGroupIds: ['g2'] })],
+  permGroups: [{ id: 'g1', name: 'Nhóm 1', description: '', perms: G1, jobTitles: [] }, { id: 'g2', name: 'Nhóm 2', description: '', perms: G2, jobTitles: ['Kế toán'] }, { id: 'g3', name: 'Nhóm 3', description: '', perms: { ...BASE, kiemKeConfirmDo: true }, jobTitles: [] }]
 });
 
 async function main() {
@@ -26,7 +26,7 @@ async function main() {
   const edit = async (id) => { await page.click('[data-op="setPane"][data-arg1="USERS"]'); await page.click(`#userRow_${id} [data-op="editUser"]`); };
   const group = (id) => page.click(`.u-perm-group-cb[value="${id}"]`);
   // Các quyền đang bật, gộp phạm vi phòng ban; "x:" là module đang khoá.
-  const form = () => page.evaluate(() => { const p = collectPermsFromForm(); return Object.entries(p).filter(([k, v]) => k !== 'moduleAccess' && v !== 'NONE' && v && (typeof v !== 'object' || v.all || v.depts?.length)).map(([k, v]) => (v === true ? k : `${k}=${v.all ? '*' : [...(v.depts || [])].sort().join('+')}`)).concat(Object.entries(p.moduleAccess).filter(([, v]) => !v).map(([k]) => `x:${k}`)).sort().join(' '); });
+  const form = () => page.evaluate(() => { const p = collectPermsFromForm(); return Object.entries(p).filter(([k, v]) => !['moduleAccess', 'approverAuthLevel'].includes(k) && v !== 'NONE' && v && (typeof v !== 'object' || v.all || v.depts?.length)).map(([k, v]) => (v === true ? k : `${k}=${v.all ? '*' : [...(v.depts || [])].sort().join('+')}`)).concat(Object.entries(p.moduleAccess).filter(([, v]) => !v).map(([k]) => `x:${k}`)).sort().join(' '); });
   const save = async (id) => {
     await page.click('#userPermSaveBar button[type="submit"]:visible');
     await page.waitForFunction(() => document.getElementById('userPermFormWrap').classList.contains('hidden'));
@@ -50,6 +50,7 @@ async function main() {
       await page.evaluate(() => { for (const [id, v] of [['pMinutesView', true], ['pTaskEdit', false]]) { const e = document.getElementById(id); e.checked = v; e.dispatchEvent(new Event('change', { bubbles: true })); } });
       await group('g1');
       assertEqual(await form(), `carDownload=${[HC, IT].sort().join('+')} licenseView minutesCreate minutesView taskView x:license`, 'sau khi sửa');
+      await page.evaluate(() => { document.getElementById('uPin').value = '1234'; }); // nhóm 2 yêu cầu PIN
       const r = await save(2);
       assertEqual(r.groupIds.join(), 'g1,g2', 'nhóm'); assertEqual(r.own.minutesView, true, 'quyền riêng được lưu');
       assert(!r.own.taskEdit && !('taskView' in r.own) && !('licenseView' in r.own), 'không đóng băng quyền của nhóm');
@@ -69,9 +70,33 @@ async function main() {
       assertEqual(await form(), `carDownload=${[HC, IT].sort().join('+')} licenseView minutesCreate taskView x:license`, 'cả 2 nhóm');
       const r = await save(5); assertEqual(Object.keys(r.own || {}).join(), '', 'không sinh quyền riêng thừa');
     });
+    await run.run('Mức xác thực: vào nhóm lấy mức cao hơn, bỏ nhóm về mức riêng; ô PIN ẩn thì không còn giá trị', async () => {
+      const lv = () => page.evaluate(() => `${document.getElementById('pApproverAuthLevel').value}/${document.getElementById('uPin').value}`);
+      await edit(6); await group('g1'); assertEqual(await lv(), 'PASSWORD/', 'nhóm không yêu cầu');
+      await group('g2'); assertEqual(await lv(), 'PIN/', 'nhóm yêu cầu PIN');
+      await page.evaluate(() => { document.getElementById('uPin').value = '9999'; });
+      await group('g1'); assertEqual(await lv(), 'PIN/9999', 'giữ PIN đang gõ');
+      await group('g2'); assertEqual(await lv(), 'PASSWORD/', 'về mức riêng');
+    });
+    await run.run('Tắt tay 1 quyền của nhóm rồi đổi nhóm: không dính sang nhóm khác; siêu thị nhận đúng phạm vi của mình', async () => {
+      await edit(6); await group('g2');
+      await page.evaluate(() => { const e = document.getElementById('pTaskView'); e.checked = false; e.dispatchEvent(new Event('change', { bubbles: true })); });
+      await group('g2'); await group('g2'); assert((await form()).includes('taskView'), 'nhóm mới cho quyền thì có quyền');
+      await edit(7); await group('g3'); assertEqual(await form(), `kiemKeConfirmDo=${A}`, 'phạm vi siêu thị của người đó');
+    });
+    await run.run('Rời nhóm có khoá module rồi vào lại bằng cách khác: khoá của nhóm vẫn có hiệu lực', async () => {
+      const M = require('../lib/permGroupMerge'), groups = state.permGroups;
+      const before = { id: 8, groupIds: ['g1'], permOverrides: null }; Object.assign(before, M.recomputeEffectivePerms(before, groups));
+      const left = { ...before, groupIds: [], permOverrides: null, perms: { ...before.perms, minutesCreate: false, licenseView: false, moduleAccess: { license: true } } };
+      left.permOverrides = M.permOverridesAfterLeavingGroups(left, before, groups);
+      assertEqual(JSON.stringify(left.permOverrides), '{}', 'không ghi "mở riêng"');
+      assertEqual(M.recomputeEffectivePerms({ ...left, groupIds: ['g1'] }, groups).perms.moduleAccess.license, false, 'vào lại nhóm: vẫn khoá');
+      const lock = { ...left, permOverrides: null, perms: { ...left.perms, moduleAccess: { license: true, car: false } } };
+      assertEqual(JSON.stringify(M.permOverridesAfterLeavingGroups(lock, before, groups)), '{"moduleAccess":{"car":false}}', 'khoá thêm thì vẫn ghi');
+    });
     await run.run('Người mới: nhóm cho đúng quyền mặc định + nhóm; mã PIN đang gõ không mất', async () => {
-      await page.click('[data-op="openCreateUserForm"]'); const def = await form();
-      await page.evaluate(() => { document.getElementById('uPin').value = '1234'; });
+      await page.click('[data-op="setPane"][data-arg1="USERS"]'); await page.click('[data-op="openCreateUserForm"]'); const def = await form();
+      await page.evaluate(() => { document.getElementById('pApproverAuthLevel').value = 'PIN'; document.getElementById('uPin').value = '1234'; });
       await group('g1');
       assert((await form()).includes('licenseView') && !(await form()).includes('taskEdit'), 'quyền nhóm, không dính người trước');
       assertEqual(await page.evaluate(() => document.getElementById('uPin').value), '1234', 'PIN');
