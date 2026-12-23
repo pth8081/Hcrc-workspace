@@ -568,14 +568,17 @@ router.post('/price-check', async (req, res) => {
       return res.status(404).json({ error: `Siêu thị "${effectiveUser.dept || ''}" chưa cấu hình Mã Điểm API — liên hệ quản trị hệ thống để cấu hình ở Danh Mục Siêu Thị` });
     }
 
-    // Siêu thị gộp có nhiều Mã Điểm ("217,305") nhưng API chỉ nhận 1 mã/lần — tra lần lượt tới khi có giá.
+    // Siêu thị gộp có nhiều Mã Điểm ("217,305") nhưng API chỉ nhận 1 mã/lần — tra lần lượt tới khi có giá
+    // KHUYẾN MẠI; không mã nào có khuyến mại thì lấy giá thường của mã đầu tiên có giá.
     const codes = [...new Set(String(maDiem).split(',').map(s => s.trim()).filter(Boolean))];
     let result;
     for (const [i, code] of codes.entries()) {
       try {
-        result = await checkPrice({ baseUrl: creds.baseUrl, apiKey: creds.apiKey, maHang: maHang || undefined, maVach: maHang ? undefined : (maVach || undefined), maDiem: code });
-        break;
+        const found = await checkPrice({ baseUrl: creds.baseUrl, apiKey: creds.apiKey, maHang: maHang || undefined, maVach: maHang ? undefined : (maVach || undefined), maDiem: code });
+        if (!result || found.coKhuyenMai) result = found;
+        if (found.coKhuyenMai) break;
       } catch (err) {
+        if (result) break; // đã có giá thường từ mã trước
         if (!(err instanceof PriceCheckApiNotFoundError) || i === codes.length - 1) throw err;
       }
     }

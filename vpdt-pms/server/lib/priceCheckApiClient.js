@@ -47,11 +47,18 @@ function extractErrorMessage(body) {
   }
 }
 
+// Giá có thể tới dạng số hoặc chuỗi số ("175900", "175900.00"); không đọc được thì null.
+function toPrice(v) {
+  if (typeof v !== 'number' && !(typeof v === 'string' && v.trim())) return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+
 // Tra giá ĐÚNG 1 mã hàng tại 1 mã Điểm — nhận maHang HOẶC maVach (đúng tài liệu bản 1.1, ÍT NHẤT 1
 // trong 2 — gửi cả 2 thì ưu tiên maHang, đúng quy tắc đối tác công bố). Tự retry lỗi 429 (tôn trọng
 // Retry-After) và 5xx (backoff tăng dần), tối đa 3 lượt mỗi loại, giống hệt cơ chế của
 // lib/inventoryApiClient.js.
-async function checkPrice({ baseUrl, apiKey, maHang, maVach, maDiem }) {
+async function checkPrice({ baseUrl, apiKey, maHang, maVach, maDiem, onRaw }) {
   if (!baseUrl || !apiKey) throw new Error('Thiếu baseUrl/apiKey khi gọi Giá Bán API');
   if (!maDiem) throw new Error('Thiếu maDiem khi gọi Giá Bán API');
   if (!maHang && !maVach) throw new Error('Thiếu maHang/maVach khi gọi Giá Bán API');
@@ -91,16 +98,21 @@ async function checkPrice({ baseUrl, apiKey, maHang, maVach, maDiem }) {
     if (res.statusCode < 200 || res.statusCode >= 300) {
       throw new Error(`Giá Bán API trả về HTTP ${res.statusCode}: ${extractErrorMessage(res.body) || res.body}`);
     }
+    if (onRaw) onRaw(res.body);
     try {
       const data = JSON.parse(res.body);
+      const giaKhuyenMai = toPrice(data.giaKhuyenMai);
+      // Có giá khuyến mại thì dùng, trừ khi đối tác nói rõ là không áp dụng (coKhuyenMai = false).
+      const flag = data.coKhuyenMai;
+      const coKhuyenMai = giaKhuyenMai > 0 && !(flag === false || flag === 0 || String(flag).toLowerCase() === 'false');
       return {
         maHang: data.maHang != null ? String(data.maHang) : (maHang != null ? String(maHang) : ''),
         tenHang: data.tenHang != null ? String(data.tenHang) : '',
         maVach: data.maVach != null ? String(data.maVach) : null,
         dsMaVach: Array.isArray(data.dsMaVach) ? data.dsMaVach.filter(Boolean).map(String) : [],
-        giaThuong: typeof data.giaThuong === 'number' ? data.giaThuong : null,
-        giaKhuyenMai: typeof data.giaKhuyenMai === 'number' ? data.giaKhuyenMai : null,
-        coKhuyenMai: !!data.coKhuyenMai,
+        giaThuong: toPrice(data.giaThuong),
+        giaKhuyenMai,
+        coKhuyenMai,
         capNhatLuc: data.capNhatLuc || null
       };
     } catch (e) {

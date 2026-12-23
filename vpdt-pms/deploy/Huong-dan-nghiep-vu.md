@@ -15526,3 +15526,18 @@ hiển thị: không thêm quyền, không đổi dữ liệu hay quy trình duy
 - Chức Danh gõ dở, không có trong danh mục thì không lưu được; phải chọn đúng gợi ý hoặc để trống.
 
 **Triển khai**: chỉ copy code + `pm2 restart`.
+
+
+## Kiểm Tra Giá: giá khuyến mại trước, giá thường sau (23/12/2026, v32.79)
+
+- **Quy tắc**: có giá khuyến mại thì hiện giá khuyến mại, không có mới hiện giá thường. Giá lấy từ BRGMART, hệ thống không tự nhập.
+- Siêu thị có nhiều Mã Điểm: hỏi lần lượt từng mã, mã nào có khuyến mại thì lấy mã đó. Trước đây dừng ở mã đầu tiên có giá.
+- Nhận giá khuyến mại cả khi BRGMART gửi dạng chữ ("175900") hoặc không gửi kèm cờ khuyến mại. BRGMART báo rõ là không khuyến
+  mại (`coKhuyenMai = false`) thì vẫn lấy giá thường.
+- Không có khuyến mại thì màn hình ghi "Giá thường (BRGMART không báo khuyến mại)" để nhân viên đối chiếu bảng giá trên kệ.
+- Kiểm Kê không đổi, vẫn tính theo giá thường.
+- **Trên kệ có khuyến mại mà màn hình ra giá thường**: chạy trong thư mục `server` (chỉ đọc)
+  `node scripts/diagnose-price.js <mã hàng> "<tên siêu thị>"`. Lệnh in nguyên văn BRGMART trả về cho từng Mã Điểm. Nếu `giaKhuyenMai`
+  là `null` thì báo IT BRGMART; nếu Mã Điểm sai thì sửa ở Danh Mục Siêu Thị.
+
+**Triển khai**: chỉ copy code + `pm2 restart`.

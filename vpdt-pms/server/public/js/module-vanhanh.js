@@ -6415,13 +6415,15 @@ function findShelfPriceCatalogOffline(maHang, maVach) {
   if (shelfOfflinePriceCatalogCache?.dept !== getEffectiveShelfDept()) return null;
   const rows = shelfOfflinePriceCatalogCache.rows;
   if (!rows || !rows.length) return null;
+  // Siêu thị gộp nhiều Mã Điểm có thể có 2 dòng cho 1 mã: lấy dòng có khuyến mại trước, không có mới lấy giá thường.
+  const pick = (test) => { const hits = rows.filter(test); return hits.find(r => r.coKhuyenMai) || hits[0]; };
   if (maHang) {
-    const hit = rows.find(r => r.maHang && String(r.maHang) === String(maHang));
+    const hit = pick(r => r.maHang && String(r.maHang) === String(maHang));
     if (hit) return hit;
   }
   if (maVach) {
     // Mã vạch chính trước, mã phụ sau: phòng mã phụ của hàng này trùng mã chính của hàng khác.
-    const hit = rows.find(r => r.maVach && String(r.maVach) === String(maVach)) || rows.find(r => rowHasMaVach(r, String(maVach)));
+    const hit = pick(r => r.maVach && String(r.maVach) === String(maVach)) || pick(r => rowHasMaVach(r, String(maVach)));
     if (hit) return hit;
   }
   return null;
@@ -6433,9 +6435,9 @@ function findShelfPriceCatalogOffline(maHang, maVach) {
 async function mergeShelfPriceCatalogOfflineOneResult(result, dept) {
   if (!result || !result.maHang || dept !== getEffectiveShelfDept()) return; // đã đổi siêu thị trong lúc chờ
   const current = shelfOfflinePriceCatalogCache?.dept === dept ? shelfOfflinePriceCatalogCache : null;
-  const rows = current?.rows ? current.rows.slice() : [];
-  const idx = rows.findIndex(r => r.maHang && String(r.maHang) === String(result.maHang));
-  if (idx >= 0) rows[idx] = result; else rows.push(result);
+  // Bỏ mọi dòng cũ của mã này (siêu thị gộp có thể có 2 dòng) để khuyến mại đã hết không hiện lại lúc mất mạng.
+  const rows = (current?.rows || []).filter(r => !r.maHang || String(r.maHang) !== String(result.maHang));
+  rows.push(result);
   await cacheShelfPriceCatalogOffline(rows, current?.capNhatLuc || null, current?.fetchedAt || null, current?.maDiem || null, dept);
 }
 // Gọi NGAY khi vào tab "📋 Kiểm Soát Hàng Hóa"/"💲 Kiểm Tra Giá" (setVanHanhShelfSubTab(), KHÔNG chờ
@@ -7285,14 +7287,12 @@ function renderPriceCheckResult(data, fromOffline) {
   document.getElementById('pcResultGiaApDung').textContent = typeof giaApDung === 'number' ? `${giaApDung.toLocaleString('vi-VN')} VNĐ` : '—';
   const strikeEl = document.getElementById('pcResultGiaThuongStrike');
   const badgeEl = document.getElementById('pcResultKhuyenMaiBadge');
-  if (coKhuyenMai && typeof data.giaThuong === 'number') {
-    strikeEl.textContent = `${data.giaThuong.toLocaleString('vi-VN')} VNĐ`;
-    strikeEl.classList.remove('hidden');
-    badgeEl.classList.remove('hidden');
-  } else {
-    strikeEl.classList.add('hidden');
-    badgeEl.classList.add('hidden');
-  }
+  const showStrike = coKhuyenMai && typeof data.giaThuong === 'number';
+  strikeEl.textContent = showStrike ? `${data.giaThuong.toLocaleString('vi-VN')} VNĐ` : '';
+  strikeEl.classList.toggle('hidden', !showStrike);
+  badgeEl.classList.toggle('hidden', !coKhuyenMai);
+  // Nói rõ để nhân viên đối chiếu với bảng khuyến mại trên kệ.
+  document.getElementById('pcResultKhongKm').classList.toggle('hidden', coKhuyenMai);
   const capNhatEl = document.getElementById('pcResultCapNhat');
   const capNhatText = data.capNhatLuc ? `Giá đổi lần cuối: ${new Date(data.capNhatLuc).toLocaleString('vi-VN')}` : '';
   const layLuc = data.layLuc || shelfOfflinePriceCatalogCache?.fetchedAt;
