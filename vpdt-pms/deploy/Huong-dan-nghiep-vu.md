@@ -15548,7 +15548,9 @@ hiển thị: không thêm quyền, không đổi dữ liệu hay quy trình duy
 
 - **Lỗi cũ**: ở Hợp Đồng Lao Động (khi mở màn) và Công & Phép (khi tìm kiếm ở Quản Lý, Duyệt Nghỉ Phép), danh bạ nhân viên trống
   hoặc máy chủ báo lỗi thì trang gọi lại ngay và lặp mãi, làm treo trình duyệt và tăng tải máy chủ.
-- **Nay**: mỗi lần mở màn chỉ tải danh bạ một lần. Tải lỗi thì bảng vẫn hiện, thiếu Họ Tên; mở lại màn để tải lại.
+- **Nay**: mỗi lần mở màn (hoặc tab con) chỉ tải danh bạ một lần. Tải lỗi thì bảng vẫn hiện, nhưng thiếu Họ Tên (Hợp Đồng) hoặc
+  không tìm được theo tên (Công & Phép); mở lại màn để tải lại.
+- Người chỉ có quyền Quản lý Chấm Công / Duyệt Nghỉ Phép chưa được xem danh bạ nên chỉ tìm được theo Mã Nhân Viên.
 - **Báo Cáo Kỳ Kiểm Kê**: máy chủ báo cáo lỗi thì dùng dữ liệu đã tải lúc đăng nhập, giống các báo cáo khác.
 
 **Triển khai**: chỉ copy code + `pm2 restart`.

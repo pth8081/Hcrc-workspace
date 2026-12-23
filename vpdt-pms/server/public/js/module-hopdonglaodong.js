@@ -236,7 +236,7 @@ async function loadHrcEmployeeDirectory() {
     hrcEmployeeDirectoryCache = json.directory || [];
     sddSetOptions('hrcEmployeeDirectoryDatalist', hrcEmployeeDirectoryCache.map(p => `${p.fullName || '(chưa rõ tên)'} (${p.employeeCode})`));
   } catch (err) {
-    hrcEmployeeDirectoryCache = [];
+    // Giữ danh bạ đang có: 2 lượt tải chồng nhau, lượt sau lỗi không được xoá kết quả lượt trước.
     console.error('loadHrcEmployeeDirectory:', err.message);
   }
 }

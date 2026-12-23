@@ -399,6 +399,7 @@ function renderHacApproveView() {
 // refreshModuleScreen()/moduleRefreshLastUpdatedLabel() (core.js, ĐÃ TEST) với lazyGroup 'attendance' (xem
 // LAZY_DATA_GROUPS.attendance, routes/data.js — leaveRequests thuộc nhóm này). CHỈ vẽ lại đúng màn này.
 async function refreshHacApproveView() {
+  hacDirectoryTried = false; // bấm Làm Mới thì được thử tải danh bạ lại
   await refreshModuleScreen(document.getElementById('hacLeaveRefreshBtn'), renderHacApproveView, { lazyGroup: 'attendance' });
   moduleRefreshLastUpdatedLabel('hacLeaveLastUpdated', 'attendance');
 }
@@ -616,9 +617,10 @@ let hacDirectoryTried = false; // đặt lại mỗi lần mở tab con (setHrAt
 async function loadHacEmployeeDirectory() {
   try {
     const res = await fetch('/api/hr-profile/employee-directory');
+    if (!res.ok) return; // giữ danh bạ đang có
     const json = await res.json();
     hacEmployeeDirectoryCache = json.directory || [];
-  } catch (e) { hacEmployeeDirectoryCache = []; }
+  } catch (e) { /* lỗi mạng: giữ danh bạ đang có */ }
 }
 // Chỉ tự tải 1 lần mỗi lần mở tab con: danh bạ rỗng hoặc máy chủ lỗi mà cứ render lại là gọi máy chủ liên tục không nghỉ.
 function loadHacDirectoryOnce() {

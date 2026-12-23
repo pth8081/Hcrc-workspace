@@ -76,6 +76,23 @@ const PORT = 8997;
       await calls();
       assert((await page.textContent('#hacApproveLeaveBody')).includes('Việc nhà'), 'phải lọc ra đơn của Trần Thử Nghiệm');
     });
+    await run.run('Danh bạ đã tải được thì lượt tải lỗi sau đó không làm mất', async () => {
+      await setMode('ERR');
+      const r = await page.evaluate(async () => {
+        await loadHrcEmployeeDirectory(); await loadHacEmployeeDirectory();
+        return [hrcEmployeeDirectoryCache.length, hacEmployeeDirectoryCache.length];
+      });
+      assertEqual(r.join(), '1,1');
+    });
+    await run.run('Duyệt Nghỉ Phép: tải lỗi, máy chủ hồi phục, bấm Làm Mới thì tìm được theo tên', async () => {
+      await setMode('ERR');
+      await page.evaluate(() => { hacEmployeeDirectoryCache = []; setHrAttendanceView('APPROVE'); });
+      assertEqual(await calls(), 1);
+      await setMode('OK');
+      await page.evaluate(() => refreshHacApproveView());
+      assertEqual(await calls(), 1);
+      assert((await page.textContent('#hacApproveLeaveBody')).includes('Việc nhà'), 'phải lọc ra đơn của Trần Thử Nghiệm');
+    });
     await run.run('Báo Cáo Kỳ Kiểm Kê: API báo cáo lỗi thì dùng dữ liệu đã tải sẵn, không hỏng màn', async () => {
       await page.evaluate(async () => { await Promise.all(Object.keys(MODULE_LOAD_GROUPS).filter(k => MODULE_LOAD_GROUPS[k].files.includes('module-baocaoquantri.js')).map(k => loadModuleGroup(k))); });
       const r = await page.evaluate(async () => {
