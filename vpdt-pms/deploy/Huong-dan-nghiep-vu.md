@@ -15645,6 +15645,6 @@ hiển thị: không thêm quyền, không đổi dữ liệu hay quy trình duy
 - **Kiểm Kê**: máy chủ đang khởi động lại hoặc quá tải thì lượt quét và lượt xác nhận đang chờ gửi vẫn ở trạng thái chờ, máy tự gửi lại sau
   khoảng 20 giây. Chỉ báo "bị từ chối" khi máy chủ từ chối thật (ví dụ quầy kệ đã khoá) hoặc lỗi liên tục khoảng 5 phút.
 - **Văn Phòng Phẩm → Sửa Kỳ**: các trường bổ sung thêm ở Biểu Mẫu hiện đúng giá trị đã lưu và lưu được khi sửa. Trường tải tệp không chọn lại
-  thì giữ tệp cũ. Trường bắt buộc còn trống thì phải nhập mới lưu được.
+  thì giữ tệp cũ. Chỉ trường nào thật sự đổi mới được ghi; dữ liệu của trường đã đổi tên hoặc bị bỏ khỏi Biểu Mẫu vẫn giữ. Trường bắt buộc còn trống thì phải nhập mới lưu được.
 
 **Triển khai**: chỉ copy code + `pm2 restart`.

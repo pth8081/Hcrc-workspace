@@ -101,6 +101,26 @@ const A = mk('nva', ST1), B = mk('nvb', ST1), C = mk('nvc', ST2);
       });
       assertEqual(r.join(), '2,0,0,2,2,0');
     });
+    await run.run('Kiểm Kê: lượt lỗi 5xx mãi không chặn các lượt sau dù trang tải lại; đổi hành động lúc đang gửi thì giữ hành động mới (v32.88)', async () => {
+      await as(B);
+      const r = await page.evaluate(async () => {
+        const f = window.fetch; let sentB = 0;
+        window.fetch = (u, o) => { if (!/counts\/scan/.test(String(u))) return f(u, o); const bad = JSON.parse(o.body).clientScanId === 'm1'; if (!bad) sentB++; return Promise.resolve(new Response('{}', { status: bad ? 500 : 200 })); };
+        await queueKkScanOffline({ clientScanId: 'm1', mode: 'KIEM_DEM', sessionId: 1, shelfLocationId: 11, maHang: 'SP1', qty: 1 }, 'A2');
+        await queueKkScanOffline({ clientScanId: 'm2', mode: 'KIEM_DEM', sessionId: 1, shelfLocationId: 11, maHang: 'SP2', qty: 1 }, 'A2');
+        for (let i = 0; i < 16; i++) { if (i % 5 === 4) await ensureShelfOfflineReady(); await trySyncPendingKkScans(); }
+        const out = [sentB, kkOfflinePendingScans.length, !!kkOfflinePendingScans[0].lastError];
+        window.fetch = f; await removeKkPendingScan('m1');
+        let go; window.fetch = (u, o) => (/shelf-confirmations/.test(String(u)) ? new Promise(res => { go = () => res(new Response('{}', { status: 200 })); }) : f(u, o));
+        await queueKkConfirmOffline('KIEMDEM', 21, 1, 'confirm', null, 'X', false);
+        const p = trySyncPendingKkConfirms(); await new Promise(res => setTimeout(res, 20));
+        await queueKkConfirmOffline('KIEMDEM', 21, 1, 'unconfirm', 99, 'X', true); go(); await p; window.fetch = f;
+        out.push(kkOfflinePendingConfirms.map(x => x.action).join()); await ensureShelfOfflineReady(); out.push(kkOfflinePendingConfirms.map(x => x.action).join());
+        for (const x of [...kkOfflinePendingConfirms]) await removeKkPendingConfirm(x.key);
+        return out;
+      });
+      assertEqual(r.join('|'), '1|1|true|unconfirm|unconfirm');
+    });
     await run.run('Ghi Nhận bị máy chủ từ chối: hiện lý do và xoá được khỏi hàng đợi', async () => {
       await as(B);
       const r = await page.evaluate(async () => {

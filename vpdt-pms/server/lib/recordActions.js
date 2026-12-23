@@ -4679,9 +4679,16 @@ function updateVppPeriod(user, period, body, formTemplates) {
   const endDate = body?.endDate ? String(body.endDate) : '';
   if (startDate && endDate && endDate < startDate) throw new HttpError(400, 'Ngày kết thúc phải sau ngày bắt đầu');
 
-  if (body?.customData && typeof body.customData === 'object') {
-    validateRequiredCustomData(body.customData, formTemplates, 'VPP');
-    period.customData = body.customData;
+  // Chỉ thay các trường được gửi lên, giữ nguyên phần còn lại (kể cả trường đã đổi tên/bị bỏ khỏi Biểu Mẫu) để sửa ngày
+  // hay ngân sách không làm mất dữ liệu cũ.
+  if (body?.customData && typeof body.customData === 'object' && !Array.isArray(body.customData)) {
+    const fields = formTemplates?.VPP || [];
+    const changed = { ...body.customData };
+    validateRequiredCustomData(changed, { VPP: fields.filter(f => f.label in changed) }, 'VPP');
+    const merged = { ...(period.customData || {}), ...changed };
+    const missing = fields.find(f => f.required && (merged[f.label] === undefined || merged[f.label] === null || merged[f.label] === '' || merged[f.label].length === 0));
+    if (missing) throw new HttpError(400, `Vui lòng nhập đầy đủ trường bắt buộc: "${missing.label}"`);
+    period.customData = merged;
   }
   const itemsRaw = Array.isArray(body?.catalogItems) ? body.catalogItems : null;
   if (itemsRaw) {
