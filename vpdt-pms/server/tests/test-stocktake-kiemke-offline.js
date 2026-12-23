@@ -77,6 +77,25 @@ async function main() {
       assert(cached, 'Phải đã cache session info cho A1 (qua onKkScanShelfChanged() lúc còn mạng)');
     });
 
+    await run.run('Hết phiên (401) đúng lúc quét: lượt quét vào hàng đợi trên máy rồi mới báo hết phiên (v32.84)', async () => {
+      const r = await page.evaluate(async () => {
+        const real = window.fetch, realExpired = window.handleSessionExpired;
+        window.__expired = 0;
+        window.fetch = (u, o) => String(u).includes('/counts/scan') ? Promise.resolve(new Response('{}', { status: 401 })) : real(u, o);
+        window.handleSessionExpired = () => { window.__expired++; };
+        window.__restore = () => { window.fetch = real; window.handleSessionExpired = realExpired; };
+        document.getElementById('kkKiemDemBarcodeInput').value = 'SP001';
+        document.querySelector('[data-op="submitKkScan"][data-arg0="KIEMDEM"]').click();
+        await new Promise(res => setTimeout(res, 300));
+        const input = kkOfflinePendingScans.length;
+        __restore();
+        const ids = kkOfflinePendingScans.map(p => p.clientScanId);
+        for (const id of ids) await removeKkPendingScan(id);
+        return [input, window.__expired];
+      });
+      assertEqual(JSON.stringify(r), JSON.stringify([1, 1]));
+    });
+
     // ===== MẤT MẠNG =====
     await goOffline();
     await page.evaluate(() => switchTab('kiemKe'));

@@ -1054,7 +1054,11 @@ async function submitKkScan(tabKey) {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(scanPayload)
     });
-    if (res.status === 401) return handleSessionExpired();
+    if (res.status === 401) { // hết phiên: trang sẽ tải lại, giữ lượt quét này để tự gửi sau khi đăng nhập lại
+      const loc = (st.shelves || []).find(l => l.id === st.selectedShelfId);
+      await queueKkScanOffline(scanPayload, loc ? `${loc.code} — ${loc.name}` : '');
+      return handleSessionExpired();
+    }
     const body = await res.json().catch(() => ({}));
     if (!res.ok) { alert(body.error || 'Không ghi nhận được, vui lòng thử lại.'); return; }
     finishInputReset();
@@ -5285,7 +5289,10 @@ async function submitShelfRecord(e) {
       const res = await shelfFetch('/api/shelf-stock/records/upsert', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
       });
-      if (res.status === 401) return handleSessionExpired();
+      if (res.status === 401) { // hết phiên: trang sẽ tải lại, giữ ghi nhận này để tự gửi sau khi đăng nhập lại
+        await queueShelfRecordOffline(payload, matchedLocation, shelfStoreOverrideDept);
+        return handleSessionExpired();
+      }
       const result = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(result.error || 'Không thể lưu ghi nhận');
       if (result.wasUpdate) {

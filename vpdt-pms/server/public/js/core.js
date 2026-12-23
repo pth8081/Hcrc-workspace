@@ -2484,7 +2484,8 @@ function logSystemAction(module, actionType, description, status = 'SUCCESS', ta
   if (DB.systemLogs.length > 200) DB.systemLogs.pop();
 
   fetch('/api/log', {
-    method: 'POST', keepalive: true, // trang có thể tải lại ngay sau đó (đăng nhập sau khi đăng xuất lúc mất mạng)
+    // Trang có thể tải lại ngay sau LOGIN_SUCCESS (proceedAfterAuth). Không bật cho mọi log: trình duyệt giới hạn 64KB.
+    method: 'POST', keepalive: actionType === 'LOGIN_SUCCESS',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ module, actionType, description, status, target })
   }).catch(e => console.error('Lỗi khi ghi nhật ký hệ thống lên máy chủ:', e));
@@ -11189,6 +11190,10 @@ async function sessionKeepAlivePing() {
     if (res.status === 401) {
       stopSessionKeepAlive();
       handleSessionExpired();
+    } else if (res.ok) {
+      // Tab khác của trình duyệt này đã đăng nhập người khác: tab này đang hiện người cũ nhưng dùng cookie người mới.
+      const me = await res.json().catch(() => null);
+      if (me?.username && currentUser && me.username !== currentUser.username) reloadPage();
     }
   } catch (e) { /* mất mạng tạm thời — bỏ qua, thử lại ở lượt ping kế tiếp */ }
 }
@@ -11482,14 +11487,19 @@ async function runApprovalPollTick() {
 // để màn đăng nhập, và tải lại ngay khi có người đăng nhập (proceedAfterAuth).
 let pageHasPreviousUserData = false;
 function reloadPage() { location.reload(); }
+function sendLogoutRequest() {
+  fetch('/api/auth/logout', { method: 'POST' })
+    .then(res => { if (res.ok && pageHasPreviousUserData && !currentUser) reloadPage(); })
+    .catch(() => {});
+}
+// Đăng xuất lúc mất mạng: cookie của người đó còn hiệu lực, có mạng lại thì gửi lại để F5 không vào lại tài khoản cũ.
+window.addEventListener('online', () => { if (pageHasPreviousUserData && !currentUser) sendLogoutRequest(); });
 function logout() {
   if (currentUser) pageHasPreviousUserData = true;
   stopSessionKeepAlive();
   stopApprovalPolling();
   stopNotifBadgePolling();
-  fetch('/api/auth/logout', { method: 'POST' })
-    .then(res => { if (res.ok && pageHasPreviousUserData && !currentUser) reloadPage(); })
-    .catch(() => {});
+  sendLogoutRequest();
   currentUser = null;
   dataReady = false;
   dataFresh = false;
@@ -11501,13 +11511,14 @@ function logout() {
   // nhập…"/"Đang xác thực…" từ lượt đăng nhập trước, chặn luôn lượt đăng nhập kế tiếp.
   resetLoginWidgets(false);
   resetBiometricLoginWidget();
+  cancelTotpLoginStep(); // xoá mật khẩu người trước còn trong ô, trả form về bước 1
   // Vẽ lại đúng trạng thái "tài khoản đã nhớ" (ẩn ô gõ Tên đăng nhập + hiện dòng tên/nút đổi tài khoản)
   // cho lượt đăng nhập KẾ TIẾP — nếu lượt vừa đăng xuất từng bấm "Đăng nhập tên khác" (hiện ô gõ tay tạm
   // thời) mà không reset lại ở đây, đăng xuất xong sẽ vẫn kẹt ở ô gõ tay dù máy vẫn còn nhớ tài khoản.
   initRememberedLoginUser();
   // Mọi màn chính + cửa sổ đang mở. formSection/adminSection/workflowSection/logSection nằm trong systemSection (tải
   // lười): gọi thẳng khi chưa từng mở Hệ Thống sẽ ném lỗi và bỏ dở việc đăng xuất.
-  new Set(['dashboardSection', 'approvalHubSection', ...Object.values(TAB_SECTION_FRAGMENT)]).forEach((id) => document.getElementById(id)?.classList.add('hidden'));
+  new Set(['dashboardSection', 'approvalHubSection', 'hrSection', 'nghiepVuSection', ...Object.values(TAB_SECTION_FRAGMENT)]).forEach((id) => document.getElementById(id)?.classList.add('hidden'));
   document.querySelectorAll('.fixed[id$="Modal"]').forEach((el) => el.classList.add('hidden'));
   document.getElementById('userHeader').classList.add('hidden');
   document.getElementById('mobileTopBar').classList.add('hidden');

@@ -15574,8 +15574,12 @@ hiển thị: không thêm quyền, không đổi dữ liệu hay quy trình duy
 
 - **Đăng xuất hoặc hết phiên thì trang tự tải lại.** Trước đây dữ liệu người trước đã mở (Lương, Hợp Đồng Lao Động, Chấm Công...)
   còn nằm trong trang, người đăng nhập sau trên cùng máy có thể thấy dữ liệu ngoài quyền của mình tới khi bấm F5.
-  - Mất mạng lúc đăng xuất: hiện màn đăng nhập ngay, trang tải lại khi có người đăng nhập.
-  - Nội dung đang nhập dở mà chưa lưu sẽ mất khi hết phiên. Lượt quét chờ đồng bộ ở Kiểm Kê lưu trên máy nên không mất.
+  - Mất mạng lúc đăng xuất: hiện màn đăng nhập ngay, có mạng lại thì tự đăng xuất ở máy chủ rồi tải lại trang. Trước khi có mạng
+    lại đừng coi như đã đăng xuất hẳn.
+  - Mở hai tab, tab kia đăng nhập người khác: tab này tự tải lại sang người mới khi quay lại xem (hoặc trong vòng 10 phút).
+  - Nội dung đang nhập dở mà chưa lưu sẽ mất khi hết phiên. Lượt quét Kiểm Kê và ghi nhận trên kệ gửi đúng lúc hết phiên được giữ
+    trên máy, đăng nhập lại là tự gửi (trừ khi trình duyệt ẩn danh hoặc hết bộ nhớ).
+  - Bản lưu tạm giúp mở nhanh lần sau vẫn nằm trong trình duyệt tối đa 7 ngày, chỉ hiện cho đúng tài khoản đó.
 - **Kiểm Tra Giá theo tài liệu Giá Bán 1.4 (23/12/2026)**: lấy theo `giaApDung`, là giá tính tiền chính thức của BRGMART. Không có
   trường này thì tính như cũ. Nhiều khuyến mại cùng lúc thì BRGMART trả giá thấp nhất.
   - Khuyến mại phải mua đủ số lượng (ví dụ từ 30 sản phẩm) không có trong API, màn Kiểm Tra Giá là giá mua lẻ.

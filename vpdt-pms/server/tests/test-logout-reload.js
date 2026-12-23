@@ -62,11 +62,14 @@ const B = { username: 'nvb', name: 'Người B', dept: 'Kinh Doanh', active: tru
       await run.run(`Đăng xuất không tới được máy chủ (${mode}): hiện màn đăng nhập, không tải lại; người sau đăng nhập thì trang tải lại, vào sạch`, async () => {
         await openAs(A);
         logoutMode = mode;
+        await page.evaluate(() => { document.getElementById('txtPass').value = 'mat-khau-A'; document.getElementById('hrSection').classList.remove('hidden'); });
         await page.evaluate(() => logout());
         await page.waitForTimeout(500);
         let s = await state();
         assertEqual(loads, 0, 'tải lại lúc này sẽ tự đăng nhập lại người cũ hoặc ra trang lỗi');
-        assertEqual(s.user, null); assertEqual(s.login, true);
+        assertEqual(s.user, null); assertEqual(s.login, true); assertEqual(s.modal, false, 'cửa sổ đang mở phải đóng');
+        assertEqual(await page.evaluate(() => document.getElementById('txtPass').value), '', 'không để lại mật khẩu người trước');
+        assertEqual(await page.evaluate(() => [...document.querySelectorAll('[id$="Section"]')].filter(e => e.id !== 'loginSection' && e.offsetParent).map(e => e.id).join()), '', 'không màn nào còn hiện');
         session = B;
         logs.length = 0;
         await page.evaluate((u) => { logSystemAction('USER_MGM', 'LOGIN_SUCCESS', 'x', 'SUCCESS', u.username); proceedAfterAuth(u); }, B);
@@ -77,6 +80,29 @@ const B = { username: 'nvb', name: 'Người B', dept: 'Kinh Doanh', active: tru
         assert(logs.includes('LOGIN_SUCCESS'), 'nhật ký đăng nhập không được mất khi trang tải lại');
       });
     }
+    await run.run('Đăng xuất lúc mất mạng, có mạng lại thì tự đăng xuất ở máy chủ rồi tải lại', async () => {
+      await openAs(A);
+      logoutMode = 'DOWN';
+      await page.evaluate(() => logout());
+      await page.waitForTimeout(300);
+      assertEqual(session && session.username, 'nva');
+      logoutMode = 'OK';
+      await page.evaluate(() => window.dispatchEvent(new Event('online')));
+      await waitLoads(1);
+      assertEqual(session, null); assertEqual(loads, 1); assertEqual((await state()).user, null);
+    });
+    await run.run('Tab khác đã đăng nhập người khác: tab này tự tải lại vào đúng người mới', async () => {
+      await openAs(A);
+      await page.evaluate(() => sessionKeepAlivePing());
+      await page.waitForTimeout(300);
+      assertEqual(loads, 0, 'cùng người thì không tải lại');
+      session = B;
+      await page.evaluate(() => { sessionKeepAlivePing(); });
+      await waitLoads(1);
+      await page.waitForFunction(() => currentUser && dataReady);
+      const s = await state();
+      assertEqual(s.user, 'nvb'); assertEqual(s.contracts, 0);
+    });
     await run.run('Chưa đăng nhập mà gọi logout (switchTab lúc chưa có phiên) thì không tải lại, tránh lặp vô hạn', async () => {
       session = null; logoutMode = 'OK';
       await page.goto(`http://127.0.0.1:${PORT}/index.html`, { waitUntil: 'load' });
