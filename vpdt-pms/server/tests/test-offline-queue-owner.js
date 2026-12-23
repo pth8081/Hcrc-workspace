@@ -121,6 +121,21 @@ const A = mk('nva', ST1), B = mk('nvb', ST1), C = mk('nvc', ST2);
       });
       assertEqual(r.join('|'), '1|1|true|unconfirm|unconfirm');
     });
+    await run.run('Kiểm Kê: đổi tab con lúc đang gửi (hàng đợi nạp lại) thì mỗi lượt chỉ gửi một lần và gửi hết trong một lượt (v32.88)', async () => {
+      await as(B);
+      const r = await page.evaluate(async () => {
+        const f = window.fetch; const sent = [];
+        window.fetch = (u, o) => (/counts\/scan|shelf-confirmations/.test(String(u)) && o && o.method === 'POST' ? (sent.push(JSON.parse(o.body).clientScanId || 'xn'), new Promise(res => setTimeout(() => res(new Response('{}', { status: 200 })), 60))) : f(u, o));
+        for (const id of ['t1', 't2', 't3']) await queueKkScanOffline({ clientScanId: id, mode: 'KIEM_DEM', sessionId: 1, shelfLocationId: 31, maHang: 'SP1', qty: 1 }, 'A3');
+        await queueKkConfirmOffline('KIEMDEM', 31, 1, 'confirm', null, 'A3', false);
+        const p = Promise.all([trySyncPendingKkScans(), trySyncPendingKkConfirms()]);
+        await new Promise(res => setTimeout(res, 25)); await ensureShelfOfflineReady(); await p;
+        const left = [kkOfflinePendingScans.length, kkOfflinePendingConfirms.length];
+        await Promise.all([trySyncPendingKkScans(), trySyncPendingKkConfirms()]); window.fetch = f;
+        return [sent.sort().join(), ...left];
+      });
+      assertEqual(r.join('|'), 't1,t2,t3,xn|0|0');
+    });
     await run.run('Ghi Nhận bị máy chủ từ chối: hiện lý do và xoá được khỏi hàng đợi', async () => {
       await as(B);
       const r = await page.evaluate(async () => {
