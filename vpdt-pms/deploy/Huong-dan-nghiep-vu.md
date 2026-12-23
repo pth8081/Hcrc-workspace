@@ -15668,6 +15668,7 @@ hiển thị: không thêm quyền, không đổi dữ liệu hay quy trình duy
 
 - BRGMART thêm đơn vị tính vào API giá (tài liệu 1.5). Màn Kiểm Tra Giá hiện ngay cạnh giá, ví dụ **21.500 VNĐ / Hộp**. Hàng cân là giá của 1 kg.
 - Mã chưa khai đơn vị tính ở BRGMART thì chỉ hiện giá như trước. Cách tính giá không đổi.
-- Mất mạng: giá lưu trên máy có đơn vị tính sau lượt đồng bộ giá kế tiếp (khoảng một ngày) hoặc sau khi tra mã đó lúc có mạng.
+- Mất mạng: giá lưu trên máy có đơn vị tính sau khi máy chủ đồng bộ xong lượt giá mới và máy mở lại tab Kiểm Soát Hàng Hóa lúc có mạng
+  (thường 1–2 ngày). Trước đó chỉ hiện giá.
 
 **Triển khai**: chỉ copy code + `pm2 restart`.
