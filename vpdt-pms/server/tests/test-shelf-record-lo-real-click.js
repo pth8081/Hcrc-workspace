@@ -178,6 +178,22 @@ async function main() {
       assert(!redRow, 'KHÔNG được tô đỏ (lệch chỉ 10%, đúng biên YELLOW, không phải RED >10%)');
     });
 
+    await run.run('Hết phiên (401) đúng lúc lưu ghi nhận: giữ trong hàng đợi trên máy rồi mới báo hết phiên (v32.84)', async () => {
+      await page.evaluate(() => {
+        const real = window.fetch, realExpired = window.handleSessionExpired;
+        window.__expired = 0;
+        window.fetch = (u, o) => String(u).includes('/records/upsert') ? Promise.resolve(new Response('{}', { status: 401 })) : real(u, o);
+        window.handleSessionExpired = () => { window.__expired++; };
+        window.__restore = () => { window.fetch = real; window.handleSessionExpired = realExpired; };
+        shelfOfflinePendingCache.length = 0;
+        setVanHanhShelfSubTab('RECORD');
+      });
+      await fillShelfRecordForm({ maHang: 'SKU401', productName: 'Hàng 401', quantity: 3, expiryDate: '2027-01-01' });
+      await page.waitForTimeout(200);
+      const r = await page.evaluate(() => { __restore(); const q = shelfOfflinePendingCache.map(p => p.payload.maHang).join(); shelfOfflinePendingCache.length = 0; return [q, window.__expired]; });
+      assertEqual(JSON.stringify(r), JSON.stringify(['SKU401', 1]));
+    });
+
     await run.run('Không có lỗi console.error/pageerror nào trong suốt quá trình thao tác THẬT', async () => {
       assertEqual(jsErrors.length, 0, `phải 0 lỗi, thực tế: ${JSON.stringify(jsErrors)}`);
     });

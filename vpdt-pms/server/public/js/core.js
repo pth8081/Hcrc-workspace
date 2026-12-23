@@ -2484,7 +2484,8 @@ function logSystemAction(module, actionType, description, status = 'SUCCESS', ta
   if (DB.systemLogs.length > 200) DB.systemLogs.pop();
 
   fetch('/api/log', {
-    method: 'POST',
+    // Trang có thể tải lại ngay sau LOGIN_SUCCESS (proceedAfterAuth). Không bật cho mọi log: trình duyệt giới hạn 64KB.
+    method: 'POST', keepalive: actionType === 'LOGIN_SUCCESS',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ module, actionType, description, status, target })
   }).catch(e => console.error('Lỗi khi ghi nhật ký hệ thống lên máy chủ:', e));
@@ -10762,6 +10763,10 @@ async function submitTotpLoginStep() {
 // quyền admin nhưng CHƯA bật TOTP cùng khuôn — hiện modal bắt buộc thiết lập 2 lớp thay vì vào thẳng
 // (xem lib/totp.js/lib/auth.js blockIfMustChangePassword — bắt buộc, không có ngoại lệ).
 async function proceedAfterAuth(user) {
+  if (pageHasPreviousUserData) { // cookie phiên mới đã có: tải lại trang để vào bằng bộ nhớ sạch
+    reloadPage();
+    return new Promise(() => {}); // giữ nút "Đang đăng nhập…" tới khi trang tải lại
+  }
   currentUser = user;
   // Nhớ tài khoản này cho MÁY hiện tại (kiểu app SeABank) — áp dụng cho MỌI lượt đăng nhập thành công
   // (mật khẩu thường, mật khẩu+TOTP bước 2, vân tay/Face ID) vì đây là điểm hội tụ chung của cả 3 luồng,
@@ -11185,6 +11190,10 @@ async function sessionKeepAlivePing() {
     if (res.status === 401) {
       stopSessionKeepAlive();
       handleSessionExpired();
+    } else if (res.ok) {
+      // Tab khác của trình duyệt này đã đăng nhập người khác: tab này đang hiện người cũ nhưng dùng cookie người mới.
+      const me = await res.json().catch(() => null);
+      if (me?.username && currentUser && me.username !== currentUser.username) reloadPage();
     }
   } catch (e) { /* mất mạng tạm thời — bỏ qua, thử lại ở lượt ping kế tiếp */ }
 }
@@ -11471,11 +11480,26 @@ async function runApprovalPollTick() {
 
 // Đăng xuất phía server (xoá cookie phiên) — chạy song song (fire-and-forget), không chặn việc dọn
 // UI ngay lập tức, vì nhiều nơi gọi logout() đồng bộ (vd. switchTab() khi currentUser rỗng).
+//
+// Trang phải TẢI LẠI sau đăng xuất: DB.*, các nhóm dữ liệu tải lười, cache của từng module và cửa sổ đang mở vẫn
+// giữ dữ liệu của người vừa đăng xuất, người đăng nhập sau trên cùng trang sẽ thấy dữ liệu ngoài quyền của mình.
+// Chỉ tải lại khi máy chủ đã xoá cookie (nếu không, trang tự đăng nhập lại người cũ). Mất mạng/máy chủ lỗi thì
+// để màn đăng nhập, và tải lại ngay khi có người đăng nhập (proceedAfterAuth).
+let pageHasPreviousUserData = false;
+function reloadPage() { location.reload(); }
+function sendLogoutRequest() {
+  fetch('/api/auth/logout', { method: 'POST' })
+    .then(res => { if (res.ok && pageHasPreviousUserData && !currentUser) reloadPage(); })
+    .catch(() => {});
+}
+// Đăng xuất lúc mất mạng: cookie của người đó còn hiệu lực, có mạng lại thì gửi lại để F5 không vào lại tài khoản cũ.
+window.addEventListener('online', () => { if (pageHasPreviousUserData && !currentUser) sendLogoutRequest(); });
 function logout() {
+  if (currentUser) pageHasPreviousUserData = true;
   stopSessionKeepAlive();
   stopApprovalPolling();
   stopNotifBadgePolling();
-  fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
+  sendLogoutRequest();
   currentUser = null;
   dataReady = false;
   dataFresh = false;
@@ -11487,32 +11511,15 @@ function logout() {
   // nhập…"/"Đang xác thực…" từ lượt đăng nhập trước, chặn luôn lượt đăng nhập kế tiếp.
   resetLoginWidgets(false);
   resetBiometricLoginWidget();
+  cancelTotpLoginStep(); // xoá mật khẩu người trước còn trong ô, trả form về bước 1
   // Vẽ lại đúng trạng thái "tài khoản đã nhớ" (ẩn ô gõ Tên đăng nhập + hiện dòng tên/nút đổi tài khoản)
   // cho lượt đăng nhập KẾ TIẾP — nếu lượt vừa đăng xuất từng bấm "Đăng nhập tên khác" (hiện ô gõ tay tạm
   // thời) mà không reset lại ở đây, đăng xuất xong sẽ vẫn kẹt ở ô gõ tay dù máy vẫn còn nhớ tài khoản.
   initRememberedLoginUser();
-  document.getElementById('dashboardSection').classList.add('hidden');
-  document.getElementById('approvalHubSection').classList.add('hidden');
-  document.getElementById('docSection').classList.add('hidden');
-  document.getElementById('submissionSection').classList.add('hidden');
-  document.getElementById('taskSection').classList.add('hidden');
-  document.getElementById('contractSection').classList.add('hidden');
-  document.getElementById('meetingSection').classList.add('hidden');
-  document.getElementById('minutesSection').classList.add('hidden');
-  document.getElementById('internalSection').classList.add('hidden');
-  document.getElementById('carSection').classList.add('hidden');
-  document.getElementById('vppSection').classList.add('hidden');
-  document.getElementById('uniformSection').classList.add('hidden');
-  document.getElementById('periodicReportSection').classList.add('hidden');
-  document.getElementById('officeSection').classList.add('hidden');
-  document.getElementById('budgetSection').classList.add('hidden');
-  document.getElementById('systemSection').classList.add('hidden');
-  document.getElementById('formSection').classList.add('hidden');
-  document.getElementById('adminSection').classList.add('hidden');
-  document.getElementById('workflowSection').classList.add('hidden');
-  document.getElementById('logSection').classList.add('hidden');
-  document.getElementById('reportsSection').classList.add('hidden');
-  document.getElementById('itSupportSection').classList.add('hidden');
+  // Mọi màn chính + cửa sổ đang mở. formSection/adminSection/workflowSection/logSection nằm trong systemSection (tải
+  // lười): gọi thẳng khi chưa từng mở Hệ Thống sẽ ném lỗi và bỏ dở việc đăng xuất.
+  new Set(['dashboardSection', 'approvalHubSection', 'hrSection', 'nghiepVuSection', ...Object.values(TAB_SECTION_FRAGMENT)]).forEach((id) => document.getElementById(id)?.classList.add('hidden'));
+  document.querySelectorAll('.fixed[id$="Modal"]').forEach((el) => el.classList.add('hidden'));
   document.getElementById('userHeader').classList.add('hidden');
   document.getElementById('mobileTopBar').classList.add('hidden');
   closeMobileSidebar();

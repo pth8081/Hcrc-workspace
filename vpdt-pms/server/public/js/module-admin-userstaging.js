@@ -808,7 +808,7 @@ function exportUsersExcel() {
     const group = (DB.deptGroups || []).find(g => String(g.id) === String(u.khoiBan || ''));
     return { username: u.username, name: u.name, email: u.email || '', phone: u.phone || '', dept: u.dept, jobTitle: u.jobTitle || '', khoiBan: group ? group.name : '' };
   });
-  downloadXlsxFromServer('dms_users_export.xlsx', 'Người Dùng', columns, rows);
+  downloadXlsxFromServer('hws_users_export.xlsx', 'Người Dùng', columns, rows);
 }
 
 // Import Excel Người Dùng — đợt 10/2026: đổi từ "âm thầm bỏ qua username trùng" sang "cảnh báo trước,

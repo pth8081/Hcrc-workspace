@@ -5,7 +5,7 @@ const { startStaticServer, createMockState, launchPage, createRunner, assert, as
 const PORT = 8997;
 
 (async () => {
-  const HR = { username: 'hr1', name: 'Nhân Sự', dept: 'Nhân Sự', active: true, perms: { hrContractManage: true, hrAttendanceManage: true, hrLeaveApprove: true } };
+  const HR = { username: 'hr1', name: 'Nhân Sự', dept: 'Nhân Sự', active: true, perms: { hrContractManage: true, hrAttendanceManage: true, hrLeaveApprove: true, hrOnboardingManage: true } };
   const state = createMockState({ users: [HR], laborContracts: [{ id: 301, employeeCode: 'FE001', code: 'HD001', contractType: 'INDEFINITE', status: 'ACTIVE', startDate: '2024-01-01', endDate: '' }] });
   const server = await startStaticServer(PORT);
   const { browser, page } = await launchPage(PORT, state);
@@ -106,6 +106,20 @@ const PORT = 8997;
       });
       assertEqual(r.loaded, true, 'DB.stocktakeSessions phải được nạp lúc đăng nhập');
       assertEqual(r.ids.join(), '1');
+    });
+    await run.run('Onboarding/Offboarding: tải lỗi 1 lần, mở lại màn thì tải lại được, tải được rồi thì không gọi nữa', async () => {
+      await setMode('ERR');
+      await page.evaluate(async () => { await switchTab('hrLifecycle'); });
+      assertEqual(await calls(), 1);
+      await page.evaluate(() => { renderHrProcessList(); renderHrProcessList(); });
+      assertEqual(await calls(), 1, 'vẽ lại danh sách không được gọi thêm');
+      await setMode('OK');
+      await page.evaluate(async () => { await switchTab('hrLifecycle'); });
+      await page.evaluate(() => { for (let i = 0; i < 5; i++) setHrLifecycleView('LIST'); }); // bấm liên tục lúc đang tải
+      assertEqual(await calls(), 1);
+      assertEqual(await page.evaluate(() => hrpDirectoryCache.length), 1);
+      await page.evaluate(async () => { await switchTab('hrLifecycle'); });
+      assertEqual(await calls(), 1);
     });
   } finally { await browser.close(); server.close(); }
   run.summary();

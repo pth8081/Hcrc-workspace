@@ -99,15 +99,22 @@ async function checkPrice({ baseUrl, apiKey, maHang, maVach, maDiem, onRaw, maxA
     if (onRaw) onRaw(res.body);
     try {
       const data = JSON.parse(res.body);
-      const giaKhuyenMai = toPrice(data.giaKhuyenMai);
+      const giaThuong = toPrice(data.giaThuong);
+      let giaKhuyenMai = toPrice(data.giaKhuyenMai);
       // Có giá khuyến mại thì dùng, trừ khi đối tác nói rõ là không áp dụng (coKhuyenMai = false).
-      const coKhuyenMai = giaKhuyenMai > 0 && !['false', '0'].includes(String(data.coKhuyenMai).toLowerCase());
+      let coKhuyenMai = giaKhuyenMai > 0 && !['false', '0'].includes(String(data.coKhuyenMai).toLowerCase());
+      // giaApDung (tài liệu 1.4, 23/12/2026): giá tính tiền chính thức. Lệch với cách suy ra ở trên thì theo giaApDung.
+      const giaApDung = toPrice(data.giaApDung);
+      if (giaApDung > 0 && giaApDung !== (coKhuyenMai ? giaKhuyenMai : giaThuong)) {
+        giaKhuyenMai = giaApDung;
+        coKhuyenMai = giaApDung !== giaThuong;
+      }
       return {
         maHang: data.maHang != null ? String(data.maHang) : (maHang != null ? String(maHang) : ''),
         tenHang: data.tenHang != null ? String(data.tenHang) : '',
         maVach: data.maVach != null ? String(data.maVach) : null,
         dsMaVach: Array.isArray(data.dsMaVach) ? data.dsMaVach.filter(Boolean).map(String) : [],
-        giaThuong: toPrice(data.giaThuong),
+        giaThuong,
         giaKhuyenMai,
         coKhuyenMai,
         capNhatLuc: data.capNhatLuc || null

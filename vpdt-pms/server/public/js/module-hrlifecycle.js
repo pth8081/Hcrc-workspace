@@ -119,6 +119,7 @@ function canManageHrLifecycleClient(processType) {
 }
 
 function setHrLifecycleView(view) {
+  if (hrpDirectoryFailed) { hrpDirectoryFailed = false; hrpDirectoryLoaded = false; }
   // Mục 0 (10/2026): AND thêm checkbox hrLifecycleList/MyTasks/Templates.
   const canList = hasModuleAccess(currentUser, 'hrLifecycleList');
   const canMyTasks = hasModuleAccess(currentUser, 'hrLifecycleMyTasks');
@@ -592,6 +593,7 @@ function setHrpListFilterStatus(v) { hrpListFilterStatus = v; renderHrProcessLis
 // hoặc username (OFFBOARDING).
 let hrpDirectoryCache = [];
 let hrpDirectoryLoaded = false;
+let hrpDirectoryFailed = false; // tải lỗi thì mở lại màn được thử tải lại (setHrLifecycleView)
 async function loadHrpDirectoryIfNeeded() {
   if (hrpDirectoryLoaded) return;
   hrpDirectoryLoaded = true; // đặt TRƯỚC khi gọi API — tránh gọi lặp nếu nhiều chỗ cùng trigger lúc đang tải dở
@@ -599,9 +601,10 @@ async function loadHrpDirectoryIfNeeded() {
     const res = await fetch('/api/hr-profile/employee-directory');
     if (res.status === 401) return handleSessionExpired();
     const data = await res.json();
-    if (res.ok) hrpDirectoryCache = data.directory || [];
-  } catch (err) { /* lỗi mạng — bỏ qua, bộ lọc Hình Thức Làm Việc/Tình Trạng HĐ chỉ đơn giản không lọc
-    được gì thêm (coi như trống), KHÔNG chặn xem danh sách quy trình. */ }
+    if (res.ok) hrpDirectoryCache = data.directory || []; else hrpDirectoryFailed = true;
+  } catch (err) { // lỗi mạng: 2 bộ lọc Hình Thức Làm Việc/Tình Trạng HĐ coi như trống, KHÔNG chặn xem danh sách
+    hrpDirectoryFailed = true;
+  }
 }
 function hrpDirectoryEntryFor(item) {
   if (item.processType === 'ONBOARDING') {

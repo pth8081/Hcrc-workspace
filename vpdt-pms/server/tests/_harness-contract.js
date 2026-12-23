@@ -70,6 +70,8 @@ async function startHarness({ port } = {}) {
   await page.exposeFunction('__mockApi', (method, url, bodyStr, username) => mockApi.handle(method, url, bodyStr, username));
 
   await page.goto(`http://127.0.0.1:${actualPort}/`);
+  // Trang thật tải lại sau đăng xuất (tests/test-logout-reload.js kiểm riêng); ở đây tải lại sẽ mất hết mock.
+  await page.evaluate(() => { const real = window.logout; window.logout = () => { real(); pageHasPreviousUserData = false; }; });
   await page.waitForFunction(() => typeof finishLogin === 'function' && typeof DB !== 'undefined');
   // Ha tang: nap module theo cum, dot 7 (server/public/js/*.js) - test o day drive truc tiep ham
   // module-*.js qua page.evaluate() thay vi luon di qua switchTab() nhu nguoi dung that, nen chu dong nap
