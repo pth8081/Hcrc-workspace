@@ -888,6 +888,7 @@ function onUserPosTypeChange() {
     }
   }
   populateUserJobTitleOptions(posType);
+  syncUserPermGroups(); // chức danh có thể vừa bị xoá trắng
 }
 
 // populateUserJobTitleOptions() CHUYỂN sang core.js (Hạ tầng: nạp module theo cụm, đợt 7) —
@@ -1171,6 +1172,7 @@ function readUserFormState() {
     return null;
   }
   const khoiBan = posType === 'HO' ? (document.getElementById('uKhoiBan')?.value || '') : '';
+  syncUserPermGroups(); // phòng khi nhóm/chức danh đổi mà form chưa kịp vẽ lại
   const jobTitle = document.getElementById('uJobTitle').value || null;
   const secondaryPositions = getMultiSelectValues('uSecondaryPositionsMultiSelect').map(decodeWfPositionPair).filter(Boolean);
   const nghiepVuExtraKeys = getMultiSelectValues('uNghiepVuExtraKeysMultiSelect');

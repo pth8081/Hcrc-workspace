@@ -4,6 +4,7 @@
 // chuyển đổi qua lại bằng toggleUserPermFormMode() thay vì nhân đôi ~30 checkbox.
 // ==========================================
 function toggleUserPermFormMode(mode) {
+  if (mode === 'GROUP') userPermForm = null; // form đang sửa nhóm, không phải 1 người
   permFormMode = mode;
   // Luôn mở lại khối "khai báo thông tin" + reset nhãn nút mỗi lần mở form cho 1 người/nhóm MỚI (kể cả
   // đang ở trạng thái thu gọn từ lần sửa trước) — tránh mở nhầm người khác mà vẫn đang bị thu gọn dở từ
@@ -124,6 +125,24 @@ function rememberUserPermForm(isNewUser) {
   Object.keys(shown).forEach(k => { const d = permValueDelta(base[k], shown[k]); if (d) userPermForm.own[k] = d; });
   userPermForm.base = base;
   userPermForm.shown = showUserPerms(unflattenPermForm(shown));
+  rememberEffectiveGroups();
+}
+// Ghi nhớ nhóm đang áp dụng + hiện tên các nhóm tự áp dụng theo chức danh (không có trong các ô đã tick).
+function rememberEffectiveGroups() {
+  const groups = effectiveGroupsOfUserForm();
+  const ticked = currentEditingUserGroupIds();
+  const auto = groups.filter(g => !ticked.includes(g.id));
+  userPermForm.groupKey = groups.map(g => g.id).join('|');
+  updatePermGroupNote(groups.length > 0);
+  const note = document.getElementById('uAutoGroupsNote');
+  note.classList.toggle('hidden', !auto.length);
+  note.textContent = auto.length ? `🎖️ Tự áp dụng theo Chức Danh / Kiêm Nhiệm: ${auto.map(g => g.name).join(', ')}` : '';
+}
+// v32.77: đổi Chức Danh, Vị Trí Làm Việc hoặc Kiêm Nhiệm làm đổi nhóm tự áp dụng thì vẽ lại cây quyền ngay. Nếu
+// không, lúc lưu mọi quyền của nhóm mới đang để trống trên cây bị ghi thành "bớt riêng", người đó không nhận được.
+function syncUserPermGroups() {
+  if (!userPermForm || userPermForm.groupKey === undefined) return;
+  if (effectiveGroupsOfUserForm().map(g => g.id).join('|') !== userPermForm.groupKey) onUserPermGroupsChange();
 }
 function onUserPermGroupsChange() {
   if (!userPermForm) return;
@@ -147,7 +166,7 @@ function onUserPermGroupsChange() {
   userPermForm.base = nextBase;
   userPermForm.shown = showUserPerms(unflattenPermForm(next));
   if (document.getElementById('pApproverAuthLevel').value === 'PIN') document.getElementById('uPin').value = pin;
-  updatePermGroupNote(currentEditingUserGroupIds().length > 0);
+  rememberEffectiveGroups();
 }
 
 function renderUPermGroupsChecklist(selectedIds) {

@@ -249,6 +249,7 @@ function editPendingNewUser(idx) {
   pendingNewUsers.splice(idx, 1);
   renderPendingNewUsersList();
 
+  userPermForm = null; // như editUser()
   toggleUserPermFormMode('USER');
   document.getElementById('editUserId').value = '';
   document.getElementById('uUsername').value = u.username;
@@ -319,6 +320,7 @@ async function commitPendingNewUsers() {
 }
 
 function resetUserForm() {
+  userPermForm = null;
   setAdminAccountPermsLocked(false);
   document.getElementById('editUserId').value = '';
   document.getElementById('uUsername').value = '';
@@ -388,6 +390,7 @@ function editUser(id) {
   if (!user) return;
 
   editingGroupId = null;
+  userPermForm = null; // của người sửa trước đó; đặt lại ở rememberUserPermForm() bên dưới
   toggleUserPermFormMode('USER');
   showUserPermForm();
 
@@ -440,7 +443,6 @@ function editUser(id) {
   // này thực tế chỉ là lớp phòng vệ bổ sung.
   populatePermsForm(user.perms, user.dept);
   rememberUserPermForm();
-  updatePermGroupNote(userGroupIds.length > 0);
   setAdminAccountPermsLocked(user.username === 'admin');
 
   // Chỉ hiện khi SỬA user đã tồn tại (có tài khoản thật để tra thiết bị) — resetUserForm()/

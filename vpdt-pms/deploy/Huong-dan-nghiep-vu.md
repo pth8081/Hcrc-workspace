@@ -15510,3 +15510,16 @@ hiển thị: không thêm quyền, không đổi dữ liệu hay quy trình duy
   Màn hình hiện không có nút xóa phiếu cấp; chặn ở máy chủ cho mọi đường gọi.
 
 **Triển khai**: chỉ copy code + `pm2 restart`.
+
+
+## Đổi Chức Danh thì nhận đúng quyền của nhóm tự động (23/12/2026, v32.77)
+
+- **Lỗi cũ**: ở form Sửa Người Dùng, đổi sang chức danh có nhóm quyền tự áp dụng rồi Lưu mà không đụng ô nhóm nào thì người đó không
+  nhận được quyền của nhóm, không có thông báo.
+- **Nay**: chọn Chức Danh, Kiêm Nhiệm hoặc đổi Vị Trí Làm Việc thì cây quyền cập nhật ngay, có dòng "🎖️ Tự áp dụng theo Chức Danh /
+  Kiêm Nhiệm" ghi tên nhóm.
+- **Cần biết**: đổi khỏi chức danh có nhóm thì quyền của nhóm đó được gỡ, quyền riêng vẫn còn.
+- **Người đã bị lưu thiếu quyền từ trước** không tự được sửa: mở Sửa, tick lại quyền còn thiếu rồi Lưu. Xem quyền bị bớt bằng
+  `node scripts/diagnose-user-perms.js <tên đăng nhập>` (chỉ đọc).
+
+**Triển khai**: chỉ copy code + `pm2 restart`.
