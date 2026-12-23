@@ -15495,3 +15495,15 @@ hiển thị: không thêm quyền, không đổi dữ liệu hay quy trình duy
 - Chỉ sắp xếp lại màn hình: không thêm quyền, không đổi dữ liệu.
 
 **Triển khai**: chỉ copy code + `pm2 restart`.
+
+
+## Giữ quyền riêng khi đổi nhóm, chặn xóa phiếu cấp đồng phục đã có thu hồi (23/12/2026, v32.76)
+
+- **Phân Quyền, form Sửa Người Dùng**: tick nhóm thì quyền của nhóm được cộng vào quyền cấp riêng (trước đây tick nhóm đầu tiên làm mất
+  các quyền riêng, trừ Quản Trị). Quyền đã bớt riêng vẫn bị bớt. Phạm vi phòng ban được gộp cả hai.
+- **Thay đổi cần biết**: bỏ tick nhóm nào thì quyền của nhóm đó được gỡ ngay trên cây quyền. Trước đây bỏ tick nhóm cuối cùng thì quyền
+  của nhóm vẫn nằm lại và thành quyền riêng khi lưu. Muốn giữ quyền nào thì tick lại quyền đó trước khi Lưu.
+- **Đồng Phục**: phiếu cấp đã có lần thu hồi hoặc báo hỏng thì không xóa được (kể cả quản trị), vì xóa làm tồn kho cao hơn thật.
+  Màn hình hiện không có nút xóa phiếu cấp; chặn ở máy chủ cho mọi đường gọi.
+
+**Triển khai**: chỉ copy code + `pm2 restart`.
