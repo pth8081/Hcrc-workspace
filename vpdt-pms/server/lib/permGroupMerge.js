@@ -133,6 +133,20 @@ function computeAutoMatchedGroupIds(user, permGroups) {
 // (cache nhóm khớp TẠI LẦN TÍNH TRƯỚC, server tự ghi, KHÔNG BAO GIỜ tin giá trị client gửi) là tín hiệu
 // phân biệt 2 trường hợp đó — khác "treo" (xem syncUsersWithPermGroupsChange()), đây không cần user tự
 // soạn request mới xảy ra lỗi: CHỈ CẦN admin bớt 1 chức danh khỏi tiêu chí nhóm là đủ kích hoạt.
+// Không còn nhóm nào: nền là ĐỦ các quyền đang có nhưng ở trạng thái tắt, không phải {}. Bộ quyền thiếu mục thì
+// migrateLegacyPerms() (public/js/core.js) tưởng là dữ liệu đời cũ và dựng lại: xoá các phạm vi tải, bật officeCreate...
+// perms do trình duyệt gửi lên nên CHỈ lấy tên mục, không giữ lại giá trị nào.
+function emptyPermsLike(perms) {
+  const empty = {};
+  for (const [k, v] of Object.entries(perms || {})) {
+    if (typeof v === 'boolean') empty[k] = false;
+    else if (Array.isArray(v)) empty[k] = [];
+    else if (k === 'moduleAccess') empty[k] = {};
+    else if (k === 'approverAuthLevel') empty[k] = 'NONE';
+    else if (v && typeof v === 'object') empty[k] = { all: false, depts: [] };
+  }
+  return empty;
+}
 function recomputeEffectivePerms(user, permGroups) {
   const explicitGroupIds = user.groupIds || (user.groupId ? [user.groupId] : []);
   const autoGroupIds = computeAutoMatchedGroupIds(user, permGroups);
@@ -146,7 +160,7 @@ function recomputeEffectivePerms(user, permGroups) {
   return {
     groupIds: explicitGroupIds,
     jobTitleGroupIds: autoGroupIds,
-    perms: mergePermsServer(mergeGroupsBasePermsServer(groupsPerms), user.permOverrides)
+    perms: mergePermsServer(groupsPerms.length ? mergeGroupsBasePermsServer(groupsPerms) : emptyPermsLike(user.perms), user.permOverrides)
   };
 }
 

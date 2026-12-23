@@ -13221,6 +13221,7 @@ function populateUserJobTitleOptions(posType) {
   const options = getPosTypeJobTitles(posType);
   sddSetOptions('uJobTitleDatalist', options);
   uJobTitle.value = options.includes(current) ? current : '';
+  if (typeof syncUserPermGroups === 'function') syncUserPermGroups(); // chức danh có thể vừa bị xoá trắng
 }
 
 function populateInternalPostCategorySelects() {

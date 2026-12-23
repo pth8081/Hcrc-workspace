@@ -12,7 +12,7 @@ const state = createMockState({
   depts: [HC, IT], stores: [A], jobTitles: ['Kế toán'],
   users: [U(1, 'admin', { admin: true }, { totpEnabled: true }), U(2, 'rieng', { taskEdit: true, minutesCreate: true, carDownload: { all: false, depts: [IT] } }),
     U(3, 'conhom', { ...G1, taskEdit: true, licenseView: false }, { groupIds: ['g1'], permOverrides: { taskEdit: true, licenseView: false } }),
-    U(4, 'qtri', { admin: true }), U(6, 'muc', { approverAuthLevel: 'PASSWORD' }), U(7, 'st', {}, { dept: A, posType: 'STORE' }), U(5, 'chucdanh', { ...G2 }, { jobTitle: 'Kế toán', jobTitleGroupIds: ['g2'] })],
+    U(4, 'qtri', { admin: true }), U(10, 'trung', { ...G2, taskEdit: true }, { jobTitle: 'Kế toán', jobTitleGroupIds: ['g2'], permOverrides: { taskView: true, taskEdit: true, carDownload: { all: false, depts: [IT] } } }), U(8, 'doicd', { taskEdit: true }), U(9, 'kiemnhiem', { taskEdit: true }), U(6, 'muc', { approverAuthLevel: 'PASSWORD' }), U(7, 'st', {}, { dept: A, posType: 'STORE' }), U(5, 'chucdanh', { ...G2 }, { jobTitle: 'Kế toán', jobTitleGroupIds: ['g2'] })],
   permGroups: [{ id: 'g1', name: 'Nhóm 1', description: '', perms: G1, jobTitles: [] }, { id: 'g2', name: 'Nhóm 2', description: '', perms: G2, jobTitles: ['Kế toán'] }, { id: 'g3', name: 'Nhóm 3', description: '', perms: { ...BASE, kiemKeConfirmDo: true }, jobTitles: [] }]
 });
 
@@ -83,6 +83,63 @@ async function main() {
       await page.evaluate(() => { const e = document.getElementById('pTaskView'); e.checked = false; e.dispatchEvent(new Event('change', { bubbles: true })); });
       await group('g2'); await group('g2'); assert((await form()).includes('taskView'), 'nhóm mới cho quyền thì có quyền');
       await edit(7); await group('g3'); assertEqual(await form(), `kiemKeConfirmDo=${A}`, 'phạm vi siêu thị của người đó');
+    });
+    const title = async (text) => { await page.fill('#uJobTitle', text); await page.click(`#uJobTitleDatalist :text-is("${text}")`); };
+    const autoNote = () => page.$eval('#uAutoGroupsNote', e => (e.classList.contains('hidden') ? '' : e.textContent));
+    await run.run('v32.77: đổi Chức Danh sang chức danh có nhóm tự động, không đụng ô nhóm: nhận đủ quyền, không bị ghi "bớt riêng"', async () => {
+      await edit(8); assertEqual(await form(), 'taskEdit', 'lúc mở'); assertEqual(await autoNote(), '', 'chưa có nhóm tự động');
+      await title('Kế toán');
+      assertEqual(await form(), `carDownload=${IT} taskEdit taskView`, 'cây có ngay quyền của nhóm');
+      assert((await autoNote()).includes('Nhóm 2'), 'hiện tên nhóm tự áp dụng');
+      await page.evaluate(() => { document.getElementById('uPin').value = '1234'; });
+      const r = await save(8);
+      assertEqual(Object.entries(r.own).filter(([, v]) => v === false || v === 'NONE').length, 0, 'không có quyền bị bớt riêng');
+      const M = require('../lib/permGroupMerge');
+      const u = { id: 8, groupIds: [], jobTitle: 'Kế toán', permOverrides: r.own, perms: r.perms };
+      assert(M.recomputeEffectivePerms(u, state.permGroups).perms.taskView === true, 'máy chủ tính ra cũng có quyền');
+    });
+    await run.run('v32.77: xoá Chức Danh hoặc đổi Vị Trí Làm Việc: gỡ quyền của nhóm tự động, giữ quyền riêng', async () => {
+      await edit(8); await title('Kế toán'); await page.fill('#uJobTitle', ''); await page.press('#uJobTitle', 'Tab');
+      assertEqual(await form(), 'taskEdit', 'xoá chức danh'); assertEqual(await autoNote(), '', 'ẩn ghi chú');
+      await title('Kế toán'); await page.selectOption('#uPosType', 'STORE');
+      assertEqual(await form(), 'taskEdit', 'chức danh khối HO không còn hợp lệ');
+    });
+    const toggle = (id, on) => page.evaluate(([i, v]) => { const e = document.getElementById(i); e.checked = v; e.dispatchEvent(new Event('change', { bubbles: true })); }, [id, on]);
+    await run.run('Review: gõ dở chức danh rồi chọn lại: quyền vừa bớt tay không tự bật lại; gõ dở thì không lưu được', async () => {
+      await edit(5); await toggle('pTaskView', false);
+      await page.fill('#uJobTitle', 'K'); await page.press('#uJobTitle', 'Tab');
+      const alerts = page.evaluate(() => { const a = window.alert; let m; window.alert = x => { m = x; }; const r = readUserFormState(); window.alert = a; return [r, m]; });
+      const [r, msg] = await alerts; assert(r === null && /Chức Danh không hợp lệ/.test(msg), 'chặn lưu');
+      await title('Kế toán'); assert(!(await form()).includes('taskView'), 'vẫn bớt');
+    });
+    await run.run('Review: quyền riêng trùng với quyền của nhóm vẫn còn khi bỏ chức danh', async () => {
+      await edit(10); await page.fill('#uJobTitle', ''); await page.press('#uJobTitle', 'Tab');
+      assertEqual(await form(), `carDownload=${IT} taskEdit taskView`, 'còn đủ quyền riêng');
+    });
+    await run.run('Review: bỏ chức danh rồi tick lại quyền của nhóm: máy chủ lưu đúng như cây', async () => {
+      const M = require('../lib/permGroupMerge'), prior = await page.evaluate(() => { const u = DB.users.find(x => x.id === 5); return JSON.parse(JSON.stringify({ ...u, jobTitleGroupIds: ['g2'] })); });
+      await edit(5); await page.fill('#uJobTitle', ''); await page.press('#uJobTitle', 'Tab');
+      for (const id of await page.$$eval('.u-perm-group-cb:checked', e => e.map(x => x.value))) await group(id);
+      assertEqual(await form(), '', 'hết quyền'); await toggle('pTaskView', true);
+      const st = await page.evaluate(() => { const { perms, permOverrides, groupIds, jobTitle } = readUserFormState(); return { perms, permOverrides, groupIds, jobTitle }; });
+      const rec = { ...prior, ...st, secondaryPositions: [] };
+      rec.permOverrides = M.permOverridesAfterLeavingGroups(rec, prior, state.permGroups);
+      const saved = M.recomputeEffectivePerms(rec, state.permGroups).perms;
+      assertEqual(saved.taskView, true, 'máy chủ giữ taskView');
+      const shown = await form(); await page.evaluate(p => populatePermsForm(p), saved);
+      assertEqual(await form(), shown, 'mở lại đúng như lúc lưu (không bị coi là dữ liệu đời cũ)');
+      assert(saved.docDownload && saved.officeCreate === false, 'lưu đủ mục, kể cả mục đang tắt');
+    });
+    await run.run('Review: tài khoản "admin" gốc: cây vẫn khoá khi đổi chức danh', async () => {
+      await edit(1); const n = () => page.$$eval('#permFieldsContainer input', e => e.filter(x => !x.disabled).length); const before = await n();
+      await title('Kế toán'); assertEqual(await n(), before, 'không mở khoá ô nào');
+    });
+    await run.run('v32.77: thêm Kiêm Nhiệm khớp nhóm; mở người khác ngay sau đó không bị lẫn', async () => {
+      await edit(9);
+      await page.evaluate(() => renderMultiSelectDropdown('uSecondaryPositionsMultiSelect', [], [encodeWfPositionPair({ jobTitle: 'Kế toán', dept: 'Phòng Hành Chính' })], {}));
+      await page.waitForTimeout(50); assertEqual(await form(), `carDownload=${IT} taskEdit taskView`, 'nhận quyền nhóm');
+      await edit(2); const opened = await form(); await edit(9); await edit(2); assertEqual(await form(), opened, 'không lẫn');
+      assert(!(await autoNote()), 'không dính ghi chú');
     });
     await run.run('Rời nhóm có khoá module rồi vào lại bằng cách khác: khoá của nhóm vẫn có hiệu lực', async () => {
       const M = require('../lib/permGroupMerge'), groups = state.permGroups;
