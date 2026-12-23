@@ -614,11 +614,14 @@ function renderHacManageView() {
 // vì 2 module nằm ở 2 nhóm tải lười KHÁC NHAU, không đảm bảo cùng nạp — tự cache riêng ở đây).
 let hacEmployeeDirectoryCache = [];
 let hacDirectoryTried = false; // đặt lại mỗi lần mở tab con (setHrAttendanceView)
+document.addEventListener('app-logout', () => { hacEmployeeDirectoryCache = []; hacDirectoryTried = false; });
 async function loadHacEmployeeDirectory() {
+  const owner = currentUser?.username;
   try {
     const res = await fetch('/api/hr-profile/employee-directory');
     if (!res.ok) return; // giữ danh bạ đang có
     const json = await res.json();
+    if (currentUser?.username !== owner) return; // đã đổi người đăng nhập trong lúc chờ
     hacEmployeeDirectoryCache = json.directory || [];
   } catch (e) { /* lỗi mạng: giữ danh bạ đang có */ }
 }

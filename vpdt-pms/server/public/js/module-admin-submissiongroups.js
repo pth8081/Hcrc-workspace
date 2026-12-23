@@ -928,11 +928,15 @@ function findOnboardingStartDateCandidates(email, name) {
 // không có 1 trong 2 quyền đó, fetch 403 -> coi như KHÔNG tìm thấy gì (im lặng, đúng tinh thần "chỉ là
 // gợi ý" đã có, không phải lỗi).
 let _hrpStartDateDirectoryCache = null;
+document.addEventListener('app-logout', () => { _hrpStartDateDirectoryCache = null; });
 async function loadStartDateDirectoryCache() {
   if (_hrpStartDateDirectoryCache) return _hrpStartDateDirectoryCache;
+  const owner = currentUser?.username;
   try {
     const res = await fetch('/api/hr-profile/employee-directory');
-    _hrpStartDateDirectoryCache = res.ok ? ((await res.json()).directory || []) : [];
+    const directory = res.ok ? ((await res.json()).directory || []) : [];
+    if (currentUser?.username !== owner) return []; // đã đổi người đăng nhập trong lúc chờ
+    _hrpStartDateDirectoryCache = directory;
   } catch (e) { _hrpStartDateDirectoryCache = []; }
   return _hrpStartDateDirectoryCache;
 }

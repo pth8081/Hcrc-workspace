@@ -11479,6 +11479,8 @@ function logout() {
   currentUser = null;
   dataReady = false;
   dataFresh = false;
+  // Module nào giữ danh bạ nhân viên thì tự xoá: người đăng nhập sau trên cùng trang có thể không có quyền xem.
+  document.dispatchEvent(new Event('app-logout'));
   document.getElementById('mustChangePasswordModal').classList.add('hidden');
   document.getElementById('loginSection').classList.remove('hidden');
   // Trả nút "Đăng Nhập"/"Đăng nhập bằng vân tay" về trạng thái dùng được bình thường — kể từ khi login()/
@@ -15731,12 +15733,16 @@ function pmsClear(containerId) {
 // employeeCode TRA RA được username vẫn phải khớp lại với candidates picker đang mở (vd sẽ bị loại nếu
 // trỏ tới tài khoản "admin"/đã khoá/không có VPDT) — không bỏ qua các luật lọc riêng của từng picker.
 let _employeeCodeDirectoryCache = null;
+document.addEventListener('app-logout', () => { _employeeCodeDirectoryCache = null; });
 async function loadEmployeeCodeDirectoryCache() {
   if (_employeeCodeDirectoryCache) return _employeeCodeDirectoryCache;
+  const owner = currentUser?.username;
   try {
     const res = await fetch('/api/hr-profile/employee-directory');
+    if (currentUser?.username !== owner) return new Map(); // đã đổi người đăng nhập trong lúc chờ
     if (!res.ok) { _employeeCodeDirectoryCache = new Map(); return _employeeCodeDirectoryCache; }
     const data = await res.json();
+    if (currentUser?.username !== owner) return new Map();
     const byCode = new Map();
     (data.directory || []).forEach(d => { if (d.employeeCode && d.username) byCode.set(String(d.employeeCode).toUpperCase(), d.username); });
     _employeeCodeDirectoryCache = byCode;

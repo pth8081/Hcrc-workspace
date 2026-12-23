@@ -15568,3 +15568,12 @@ hiển thị: không thêm quyền, không đổi dữ liệu hay quy trình duy
 - Người đã có quyền Hồ Sơ Nhân Sự, Hợp Đồng, Onboarding/Offboarding, Đào Tạo vẫn xem danh bạ như trước.
 
 **Triển khai**: chỉ copy code + `pm2 restart`.
+
+
+## Danh bạ nhân viên khi đăng xuất, tên file xuất (24/12/2026, v32.83)
+
+- **Đăng xuất**: danh bạ nhân viên đã tải bị xóa khỏi trang. Người đăng nhập sau trên cùng trang tải lại theo quyền của mình.
+- **Onboarding/Offboarding**: danh bạ tải lỗi thì mở lại màn hoặc đổi tab con là tải lại, không phải F5.
+- File xuất Nhật Ký Hệ Thống đổi tên thành `hws_system_logs_export.xlsx`, Người Dùng thành `hws_users_export.xlsx`. Nội dung không đổi.
+
+**Triển khai**: chỉ copy code + `pm2 restart`.

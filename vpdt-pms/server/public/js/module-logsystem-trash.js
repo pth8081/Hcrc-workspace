@@ -243,7 +243,7 @@ function exportSystemLogsExcel() {
     timestamp: l.timestamp, username: l.username, fullName: l.fullName, ipAddress: l.ipAddress,
     module: l.module, actionType: l.actionType, description: l.description, status: l.status
   }));
-  downloadXlsxFromServer('dms_system_logs_export.xlsx', 'Nhật Ký Hệ Thống', columns, rows);
+  downloadXlsxFromServer('hws_system_logs_export.xlsx', 'Nhật Ký Hệ Thống', columns, rows);
 }
 
 function resetLogFilters() {
