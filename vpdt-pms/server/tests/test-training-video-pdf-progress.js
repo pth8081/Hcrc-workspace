@@ -177,7 +177,7 @@ async function main() {
         document.getElementById('tcMode').value = 'ONLINE';
         onTrainingClassModeChange();
         populateTrainingClassMultiSelects();
-        [...document.getElementById('tcDocumentIds').options].forEach((o) => { o.selected = Number(o.value) === docId; });
+        document.querySelectorAll('#tcDocumentIds input[type=\"checkbox\"]').forEach((o) => { o.checked = Number(o.value) === docId; });
       }, pdfDocId);
       await page.evaluate(() => submitTrainingClass({ preventDefault() {}, target: { reset() {} } }));
       const cls = await page.evaluate(() => DB.trainingClasses.find((c) => c.title === 'Lớp PDF Bắt Buộc'));
@@ -277,7 +277,7 @@ async function main() {
         document.getElementById('tcMode').value = 'ONLINE';
         onTrainingClassModeChange();
         populateTrainingClassMultiSelects();
-        [...document.getElementById('tcDocumentIds').options].forEach((o) => { o.selected = Number(o.value) === docId; });
+        document.querySelectorAll('#tcDocumentIds input[type=\"checkbox\"]').forEach((o) => { o.checked = Number(o.value) === docId; });
       }, videoDocId);
       await page.evaluate(() => submitTrainingClass({ preventDefault() {}, target: { reset() {} } }));
       const cls = await page.evaluate(() => DB.trainingClasses.find((c) => c.title === 'Lớp Video Bắt Buộc'));

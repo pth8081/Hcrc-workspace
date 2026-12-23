@@ -59,7 +59,7 @@ async function main() {
         populateTrainingClassMultiSelects(); // nạp lại option của tcTestId/tcDocumentIds -> PHẢI gán giá trị SAU bước này
         document.getElementById('tcTestId').value = String(tid);
         document.getElementById('tcPassScore').value = '50';
-        [...document.getElementById('tcDocumentIds').options].forEach((o) => { o.selected = ids.includes(Number(o.value)); });
+        document.querySelectorAll('#tcDocumentIds input[type=\"checkbox\"]').forEach((o) => { o.checked = ids.includes(Number(o.value)); });
       }, { tid: testId, ids: [docAId, docBId] });
       await page.evaluate(() => submitTrainingClass({ preventDefault() {}, target: { reset() {} } }));
       const cls = await page.evaluate(() => DB.trainingClasses.find((c) => c.title === 'Lớp Tự Mở Bài Test'));

@@ -31,7 +31,7 @@ async function main() {
     await page.evaluate(() => { switchTab('internal'); setInternalSubTab('TRAINING'); setTrainingLmsTab('TESTS'); });
 
     const tmpImgPath = path.join(os.tmpdir(), 'question-image-test.png');
-    fs.writeFileSync(tmpImgPath, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a]));
+    fs.writeFileSync(tmpImgPath, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
 
     let testId = null;
 
@@ -149,7 +149,7 @@ async function main() {
       // Giả lập chọn 1 file Excel bất kỳ (nội dung không quan trọng — mock /api/training/parse-test-questions
       // trả thẳng window.__testQuestionsParsePreset, xem tests/_mock-backend.js).
       const tmpXlsxPath = path.join(os.tmpdir(), 'cau-hoi-test.xlsx');
-      fs.writeFileSync(tmpXlsxPath, Buffer.from('mock'));
+      fs.writeFileSync(tmpXlsxPath, Buffer.from('PK\x03\x04 giả lập .xlsx'));
       await page.setInputFiles('#ttImportFileInput', tmpXlsxPath);
       await page.waitForFunction(() => !document.getElementById('ttImportPreviewWrap').classList.contains('hidden'), { timeout: 5000 });
 
