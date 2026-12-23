@@ -301,7 +301,7 @@ async function main() {
     {
       const allForms = [...document.querySelectorAll('form[id][data-op-submit]')];
       const coveredCoreKeys = new Set(Object.keys(CORE_FIELD_MANIFEST));
-      // Không cho đổi nhãn ở Biểu Mẫu: tra giá (không lưu hồ sơ) và thêm nhanh quầy kệ.
+      // Biểu Mẫu chưa hỗ trợ đổi nhãn: tra giá (không lưu hồ sơ) và 2 form thêm quầy kệ.
       const NO_CUSTOM_LABEL = ['priceCheckForm', 'slForm', 'kkShelfConfigAddForm'];
       const uncovered = allForms.filter(f => !NO_CUSTOM_LABEL.includes(f.id)).filter(f => {
         // 1 form được coi là "phủ" nếu ÍT NHẤT 1 field con của nó trùng id với 1 field trong 1

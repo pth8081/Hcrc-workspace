@@ -133,7 +133,7 @@ function ensureEncryptedFixture() {
   };
   const PAD = Buffer.from('28bf4e5e4e758a4164004e56fffa01082e2e00b6d0683e802f0ca9fe6453697a', 'hex');
   const pad = (pw) => Buffer.concat([Buffer.from(pw), PAD]).subarray(0, 32);
-  const P = -44; // không cho sửa/sao chép
+  const P = -44; // không cho sửa/ghi chú
   const id = md5(Buffer.from('test-encrypted'));
   const O = rc4(md5(pad('owner-secret')).subarray(0, 5), pad(''));
   const p = Buffer.alloc(4); p.writeInt32LE(P);

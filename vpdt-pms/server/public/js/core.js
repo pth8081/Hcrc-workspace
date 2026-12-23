@@ -6013,6 +6013,7 @@ async function initDatabase(loggingInUser, opts) {
     // đều dept-scoped (đã lọc đúng phạm vi ở server, xem lib/recordViewScope.js).
     DB.shelfLocations = data.shelfLocations || [];
     DB.shelfRecords = data.shelfRecords || [];
+    DB.stocktakeSessions = data.stocktakeSessions || []; // dự phòng cho Báo Cáo Kỳ Kiểm Kê khi máy chủ báo cáo lỗi
     // shelfStockThresholds (bổ sung sau Phase 1 MVP, 11/2026) — mirror 2 dòng trên.
     DB.shelfStockThresholds = data.shelfStockThresholds || [];
     // kiemKeShelfLocations (📋 Kiểm Kê > Tab 5, 12/2026) — danh mục quầy kệ RIÊNG của Kiểm Kê (tách khỏi
