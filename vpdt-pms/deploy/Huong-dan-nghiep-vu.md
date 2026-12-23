@@ -15655,8 +15655,8 @@ hiển thị: không thêm quyền, không đổi dữ liệu hay quy trình duy
   việc gửi cùng lúc, Xác Nhận tới trước thì các lượt quét còn lại bị từ chối và số kiểm đếm bị thiếu.
 - Bấm Xác Nhận lúc đang có mạng mà quầy còn lượt quét chờ gửi thì cũng vậy: dòng quầy hiện ⏳ "chờ … lượt quét của quầy này gửi xong", tự gửi sau.
 - Lượt quét vừa bấm mà mạng chậm, chưa gửi xong, cũng được tính là lượt chờ.
-- Có lượt quét bị từ chối thật (ví dụ quầy bị khoá): máy liệt kê các lượt đó và hỏi. Chọn OK thì vẫn Xác Nhận, các lượt đó **không** được tính vào số
-  kiểm. Chọn Huỷ thì Xác Nhận đứng đợi; vào tab quét xử lý hoặc xoá lượt đó, máy tự gửi Xác Nhận. Xác nhận hàng loạt thì không hỏi, quầy đó đứng đợi.
+- Có lượt quét bị từ chối thật (ví dụ quầy đã được người khác Xác Nhận): máy liệt kê các lượt đó và hỏi. Chọn OK thì vẫn Xác Nhận, các lượt đó **không** được tính vào số
+  kiểm nhưng vẫn nằm trong máy: sau này Gỡ Xác Nhận quầy thì máy sẽ gửi lại, nên không cần nữa thì xoá ở tab quét. Chọn Huỷ thì Xác Nhận đứng đợi; vào tab quét xử lý hoặc xoá lượt đó, máy tự gửi Xác Nhận. Xác nhận hàng loạt thì không hỏi, quầy đó đứng đợi.
 - **Xác Nhận Toàn Bộ Đợt** bị chặn khi máy đang dùng còn lượt quét của kỳ đó chưa gửi. Nếu chỉ còn lượt bị từ chối thì máy liệt kê và hỏi có chốt không.
 - Dòng ⏳ tự cập nhật khi gửi xong hoặc bị từ chối, và hiện lý do nếu chính lượt Xác Nhận bị từ chối.
 - Chỉ biết lượt chờ của **người đang đăng nhập trên máy này**. Lượt quét còn nằm ở máy khác, hoặc của người khác trên cùng máy, thì vẫn phải chờ

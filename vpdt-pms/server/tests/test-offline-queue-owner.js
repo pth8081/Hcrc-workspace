@@ -199,7 +199,7 @@ const A = mk('nva', ST1), B = mk('nvb', ST1), C = mk('nvc', ST2);
       });
       assertEqual(r, '1,true,0,1,true,0,1,0,1');
     });
-    await run.run('v32.89: quầy chỉ còn lượt bị từ chối thì hỏi, đồng ý là Xác Nhận được (quầy đã ngừng dùng không bị kẹt)', async () => {
+    await run.run('v32.89: quầy chỉ còn lượt bị từ chối thì hỏi, đồng ý là gửi Xác Nhận ngay', async () => {
       await kkServer({ reject: true }); await addScans(1);
       const r = await page.evaluate(async () => {
         const l = loadKkConfirmTab; loadKkConfirmTab = async () => {}; kkConfirmSessionId = 1; window.confirm = () => true;
@@ -245,6 +245,24 @@ const A = mk('nva', ST1), B = mk('nvb', ST1), C = mk('nvc', ST2);
         return [bulk, before, after, gm, esc].join('|');
       });
       assertEqual(r, '3,3,0|false|true|1|true');
+    });
+    await run.run('v32.89: danh sách Xác Nhận tự vẽ lại thì dấu tick vẫn đúng với quầy đang chọn (cả 3 loại)', async () => {
+      await kkServer({ reject: true });
+      const r = await page.evaluate(async () => {
+        const out = [], ticked = id => [...document.querySelectorAll('#' + id + ' input[data-shelf-id]')].filter(x => x.checked).map(x => x.dataset.shelfId).join('+');
+        kkConfirmConfirmations = []; kkConfirmSoatConfirmations = []; kkConfirmGomMaConfirmations = [];
+        kkConfirmCounts = [10, 11, 12].map(s => ({ shelfLocationId: s, slKiemDem: 1, slKiemSoat: 1 })); kkConfirmGomMaCounts = [10, 11, 12].map(s => ({ shelfLocationId: s, slGomMa: 1 }));
+        for (const k of ['KIEMDEM', 'KIEMSOAT', 'GOMMA']) { kkConfirmSelected[k] = new Set(); toggleKkConfirmSelect(k, '10'); toggleKkConfirmSelect(k, '11'); }
+        await queueKkScanOffline({ clientScanId: 'tick', mode: 'KIEM_DEM', sessionId: 9, shelfLocationId: 77, maHang: 'S', qty: 1 }, 'X');
+        await trySyncPendingKkScans(); await trySyncPendingKkScans();
+        out.push(ticked('kkConfirmShelfListBody'), ticked('kkConfirmSoatShelfListBody'), ticked('kkConfirmGomMaShelfListBody'));
+        document.querySelector('#kkConfirmShelfListBody input[data-shelf-id="10"]').click();
+        out.push([...kkConfirmSelected.KIEMDEM].join('+'), ticked('kkConfirmShelfListBody'));
+        await removeKkPendingScan('tick'); for (const k of Object.keys(kkConfirmSelected)) kkConfirmSelected[k] = new Set();
+        kkConfirmCounts = []; kkConfirmGomMaCounts = []; window.fetch = window.__realFetch;
+        return out.join();
+      });
+      assertEqual(r, '10+11,10+11,10+11,11,11');
     });
     await run.run('Ghi Nhận bị máy chủ từ chối: hiện lý do và xoá được khỏi hàng đợi', async () => {
       await as(B);
