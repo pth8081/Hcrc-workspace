@@ -143,7 +143,8 @@ async function main() {
       assertEqual(res.status, 200, 'phải lưu được');
       const saved = APP_DATA.users.find(u => u.id === 2);
       assert(!saved.perms.admin, 'TUYỆT ĐỐI không được tự phong admin chỉ vì groupIds trỏ tới 1 id không tồn tại kèm perms tự soạn');
-      assertEqual(JSON.stringify(saved.perms), JSON.stringify({}), 'perms phải là {} (base rỗng vì không còn nhóm hợp lệ nào, không có permOverrides) — không phải "perms" client gửi lên');
+      // v32.77: giữ tên mục nhưng mọi quyền đều TẮT, không phải "perms" client gửi lên.
+      assertEqual(JSON.stringify(saved.perms), JSON.stringify({ admin: false }), 'mọi quyền phải tắt vì không còn nhóm hợp lệ nào, không có permOverrides');
     });
 
     await run.run('groupIds TOÀN "treo" + permOverrides -> permOverrides vẫn áp đúng lên base rỗng (không bị bỏ qua)', async () => {

@@ -274,7 +274,7 @@ function editPendingNewUser(idx) {
   document.getElementById('uStartDate').value = u.startDate || '';
   renderUPermGroupsChecklist(u.groupIds || []);
   populatePermsForm(u.perms, u.dept);
-  rememberUserPermForm();
+  rememberUserPermForm(u);
   document.getElementById('uPin').value = u.pin || '';
   // Hàng chờ (chưa lưu lên server) chưa có tài khoản thật nào để tra thiết bị vân tay — ẩn khối này
   // (khớp resetUserForm(), đối lập editUser() vốn hiện lại khi sửa user ĐÃ có tài khoản thật).
@@ -354,7 +354,7 @@ function resetUserForm() {
   // vào 1 danh sách chép tay thứ 2 có thể lạc hậu.
   const defaults = defaultNewUserPerms();
   populatePermsForm(defaults);
-  rememberUserPermForm(true);
+  rememberUserPermForm();
   document.getElementById('uWebauthnWrap').classList.add('hidden');
   document.getElementById('uWebauthnListWrap').innerHTML = '';
   document.getElementById('uTotpWrap').classList.add('hidden');
@@ -442,7 +442,7 @@ function editUser(id) {
   // form luôn đọc đúng cấu trúc mới — initDatabase() đã tự động lưu lại bản di trú nên trường hợp
   // này thực tế chỉ là lớp phòng vệ bổ sung.
   populatePermsForm(user.perms, user.dept);
-  rememberUserPermForm();
+  rememberUserPermForm(user);
   setAdminAccountPermsLocked(user.username === 'admin');
 
   // Chỉ hiện khi SỬA user đã tồn tại (có tài khoản thật để tra thiết bị) — resetUserForm()/

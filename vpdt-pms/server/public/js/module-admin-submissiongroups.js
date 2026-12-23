@@ -888,7 +888,6 @@ function onUserPosTypeChange() {
     }
   }
   populateUserJobTitleOptions(posType);
-  syncUserPermGroups(); // chức danh có thể vừa bị xoá trắng
 }
 
 // populateUserJobTitleOptions() CHUYỂN sang core.js (Hạ tầng: nạp module theo cụm, đợt 7) —
@@ -1172,6 +1171,10 @@ function readUserFormState() {
     return null;
   }
   const khoiBan = posType === 'HO' ? (document.getElementById('uKhoiBan')?.value || '') : '';
+  if (!isUserFormJobTitleValid()) {
+    alert('Chức Danh không hợp lệ — vui lòng gõ và chọn đúng 1 gợi ý từ danh sách, hoặc để trống.');
+    return null;
+  }
   syncUserPermGroups(); // phòng khi nhóm/chức danh đổi mà form chưa kịp vẽ lại
   const jobTitle = document.getElementById('uJobTitle').value || null;
   const secondaryPositions = getMultiSelectValues('uSecondaryPositionsMultiSelect').map(decodeWfPositionPair).filter(Boolean);
@@ -1227,7 +1230,10 @@ function readUserFormState() {
   // đọc) bị coi "khác" base rồi đóng băng sai vào permOverrides dù admin không đụng tới checkbox đó.
   const basePerms = groups.length ? effectiveGroupBasePerms(groups) : null;
   const formPerms = collectPermsFromForm();
-  const permOverrides = basePerms ? diffPerms(formPerms, basePerms) : null;
+  // Vừa rời hết nhóm ở lượt sửa này: gửi rõ phần riêng đúng như cây đang hiện. Để null thì máy chủ tự suy từ bản ghi cũ
+  // và bỏ mất quyền của nhóm mà admin vừa tick lại để giữ.
+  const leftAllGroups = !basePerms && !!userPermForm?.openedWithGroups;
+  const permOverrides = basePerms ? diffPerms(formPerms, basePerms) : leftAllGroups ? standalonePermsAsOverrides(formPerms) : null;
   const perms = basePerms ? mergePerms(basePerms, permOverrides) : formPerms;
 
   // Mã PIN kiểm tra sơ bộ ở client (server vẫn xác minh lại) — chỉ ép buộc khi thực sự nhập giá trị

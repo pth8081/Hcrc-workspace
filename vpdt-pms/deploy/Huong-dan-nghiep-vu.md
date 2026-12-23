@@ -15520,6 +15520,9 @@ hiển thị: không thêm quyền, không đổi dữ liệu hay quy trình duy
   Kiêm Nhiệm" ghi tên nhóm.
 - **Cần biết**: đổi khỏi chức danh có nhóm thì quyền của nhóm đó được gỡ, quyền riêng vẫn còn.
 - **Người đã bị lưu thiếu quyền từ trước** không tự được sửa: mở Sửa, tick lại quyền còn thiếu rồi Lưu. Xem quyền bị bớt bằng
-  `node scripts/diagnose-user-perms.js <tên đăng nhập>` (chỉ đọc).
+  `node scripts/diagnose-user-perms.js <tên đăng nhập>` (chỉ đọc; không báo phạm vi phòng ban bị bớt một phần).
+- Người rời hết nhóm: máy chủ lưu đủ mọi mục quyền (kể cả mục tắt). Trước đây lưu thiếu mục, lần mở sau bị coi là dữ liệu đời cũ
+  nên có phạm vi tải bị mất, có quyền tự bật lại.
+- Chức Danh gõ dở, không có trong danh mục thì không lưu được; phải chọn đúng gợi ý hoặc để trống.
 
 **Triển khai**: chỉ copy code + `pm2 restart`.

@@ -118,31 +118,61 @@ function userPermBase(groups) {
   return showUserPerms(groups.length ? effectiveGroupBasePerms(groups) : userPermForm.noGroupPerms);
 }
 // Gọi ngay sau khi đổ quyền của 1 người lên form.
-function rememberUserPermForm(isNewUser) {
+// Tài khoản "admin" gốc luôn toàn quyền, cây bị khoá: không theo dõi, không vẽ lại.
+function rememberUserPermForm(user) {
+  if (user?.username === 'admin') {
+    userPermForm = null;
+    document.getElementById('uAutoGroupsNote').classList.add('hidden');
+    return;
+  }
   const shown = flattenPermForm();
-  userPermForm = { noGroupPerms: isNewUser ? defaultNewUserPerms() : {}, own: {}, wasAdmin: !!shown.admin };
+  userPermForm = { noGroupPerms: user ? {} : defaultNewUserPerms(), own: {}, wasAdmin: !!shown.admin };
   const base = userPermBase(effectiveGroupsOfUserForm());
   Object.keys(shown).forEach(k => { const d = permValueDelta(base[k], shown[k]); if (d) userPermForm.own[k] = d; });
+  // Quyền riêng TRÙNG với quyền của nhóm không hiện ra ở phần khác nhau trên: lấy từ permOverrides, để khi rời nhóm vẫn còn.
+  const { moduleAccess: savedModules, ...saved } = user?.permOverrides || {};
+  Object.entries(savedModules || {}).forEach(([k, v]) => { saved[`moduleAccess.${k}`] = v; });
+  Object.entries(saved).forEach(([k, v]) => {
+    if (userPermForm.own[k] || isEmptyPermValue(v) || !(k in shown)) return;
+    if (v in APPROVER_AUTH_LEVEL_RANK) userPermForm.own[k] = { atLeast: v };
+    else if (isPermScope(shown[k])) userPermForm.own[k] = { add: (v.depts || []).filter(x => shown[k].depts.includes(x)), del: [], ...(v.all && shown[k].all ? { all: true } : {}) };
+    else if (Array.isArray(shown[k])) userPermForm.own[k] = { add: (Array.isArray(v) ? v : []).filter(x => shown[k].includes(x)), del: [] };
+    else if (samePermValue(v, shown[k])) userPermForm.own[k] = { set: v };
+  });
   userPermForm.base = base;
   userPermForm.shown = showUserPerms(unflattenPermForm(shown));
   rememberEffectiveGroups();
+  userPermForm.openedWithGroups = effectiveGroupsOfUserForm().length > 0;
 }
 // Ghi nhớ nhóm đang áp dụng + hiện tên các nhóm tự áp dụng theo chức danh (không có trong các ô đã tick).
 function rememberEffectiveGroups() {
   const groups = effectiveGroupsOfUserForm();
   const ticked = currentEditingUserGroupIds();
   const auto = groups.filter(g => !ticked.includes(g.id));
-  userPermForm.groupKey = groups.map(g => g.id).join('|');
+  userPermForm.groupKey = userGroupKey();
   updatePermGroupNote(groups.length > 0);
   const note = document.getElementById('uAutoGroupsNote');
   note.classList.toggle('hidden', !auto.length);
   note.textContent = auto.length ? `🎖️ Tự áp dụng theo Chức Danh / Kiêm Nhiệm: ${auto.map(g => g.name).join(', ')}` : '';
 }
+// Kèm phòng ban/siêu thị: quyền kiểu cũ của nhóm (chỉ đúng siêu thị của người đó) tính theo nơi làm việc.
+function userGroupKey() {
+  const groups = effectiveGroupsOfUserForm();
+  const isStore = document.getElementById('uPosType').value === 'STORE';
+  return groups.length ? [...groups.map(g => g.id), document.getElementById(isStore ? 'uStore' : 'uDept').value].join('|') : '';
+}
 // v32.77: đổi Chức Danh, Vị Trí Làm Việc hoặc Kiêm Nhiệm làm đổi nhóm tự áp dụng thì vẽ lại cây quyền ngay. Nếu
 // không, lúc lưu mọi quyền của nhóm mới đang để trống trên cây bị ghi thành "bớt riêng", người đó không nhận được.
+function isUserFormJobTitleValid() {
+  const title = document.getElementById('uJobTitle').value;
+  const saved = DB.users.find(u => String(u.id) === document.getElementById('editUserId').value)?.jobTitle; // có thể đã bị bỏ khỏi danh mục
+  return !title || title === saved || getPosTypeJobTitles(document.getElementById('uPosType').value).includes(title);
+}
 function syncUserPermGroups() {
   if (!userPermForm || userPermForm.groupKey === undefined) return;
-  if (effectiveGroupsOfUserForm().map(g => g.id).join('|') !== userPermForm.groupKey) onUserPermGroupsChange();
+  // Mới gõ dở chức danh: chờ chọn xong, nếu không cây bị gỡ rồi thêm lại quyền của nhóm.
+  if (!isUserFormJobTitleValid()) return;
+  if (userGroupKey() !== userPermForm.groupKey) onUserPermGroupsChange();
 }
 function onUserPermGroupsChange() {
   if (!userPermForm) return;
