@@ -987,7 +987,8 @@ function resolveShelfReportableDepts(user, allStores) {
   if (user.perms?.admin || user.perms?.shelfAnyStoreAccess) return stores;
   const scope = resolveShelfReportViewScope(user);
   if (scope?.all) return stores;
-  if (Array.isArray(scope?.depts)) return stores.filter(d => scope.depts.includes(d));
+  // Siêu thị của chính mình LUÔN xem được (người dùng chốt 23/12/2026), kể cả khi danh sách được gán để trống.
+  if (Array.isArray(scope?.depts) && scope.depts.length) return stores.filter(d => d === user.dept || scope.depts.includes(d));
   return user.dept ? [user.dept] : [];
 }
 function canViewShelfScopedItem(user, item) {

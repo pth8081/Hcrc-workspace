@@ -105,6 +105,7 @@
              preview Excel của lần mở trước. -->
         <button type="button" data-op="openVppNewPeriodForm" id="btnVppPeriodNew" class="bg-orange-600 text-white px-4 py-1.5 rounded text-xs font-bold hover:bg-orange-700">+ Tạo Kỳ Đăng Ký Mới</button>
       </div>
+      <div data-form-tabs="vppPeriod" class="hidden flex flex-wrap gap-x-4 gap-y-1 border-b bg-white px-3 rounded"></div>
       <div id="vppNewPeriodFormWrap" class="hidden bg-orange-50 p-4 rounded border border-orange-200 space-y-3">
         <h3 id="vppNewPeriodFormTitle" class="font-bold text-orange-900 text-sm flex items-center gap-1">➕ Tạo Kỳ Đăng Ký Mới</h3>
         <div class="grid grid-cols-1 md:grid-cols-3 gap-3 bg-white p-3 rounded border">
@@ -190,7 +191,7 @@
         </div>
       </div>
 
-      <div class="bg-white rounded border overflow-x-auto">
+      <div data-form-tab="LIST" class="bg-white rounded border overflow-x-auto">
         <table class="w-full border-collapse text-xs">
           <thead>
             <tr class="bg-gray-100 text-left">

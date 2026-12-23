@@ -177,6 +177,7 @@ function renderMhVendorList() {
 }
 
 function openMhVendorForm(id) {
+  if (Number(id) && !confirmReplaceFormDraft('mhVendor')) return;
   mhEditingVendorId = id ? Number(id) : null;
   const v = mhEditingVendorId ? mhVendors.find(x => x.id === mhEditingVendorId) : null;
   document.getElementById('mhVendorFormTitle').textContent = v ? `Sửa NCC ${v.vendorCode}` : 'Thêm Nhà Cung Cấp';
@@ -185,6 +186,7 @@ function openMhVendorForm(id) {
   document.getElementById('mhVendorName').value = v ? v.vendorName : '';
   document.getElementById('mhVendorTaxCode').value = v ? (v.taxCode || '') : '';
   document.getElementById('mhVendorOwner').value = v ? (v.contactOwnerUsername || '') : '';
+  document.getElementById('mhVendorEditNote').classList.toggle('hidden', !v);
   document.getElementById('mhVendorFormWrap').classList.remove('hidden');
 }
 function closeMhVendorForm() {
@@ -230,9 +232,11 @@ async function toggleMhVendorStatus(id) {
 function populateMhTermVendorSelect() {
   const sel = document.getElementById('mhTermVendorId');
   if (!sel) return;
+  const current = sel.value; // form có thể đang nhập dở: giữ NCC đã chọn, không để rơi về dòng đầu
   const activeVendors = mhVendors.filter(v => v.status === 'ACTIVE');
   sel.innerHTML = activeVendors.map(v => `<option value="${v.id}">${escapeHtml(v.vendorCode)} — ${escapeHtml(v.vendorName)}</option>`).join('')
     || '<option value="">-- Chưa có NCC hoạt động --</option>';
+  sel.value = current;
 }
 
 function renderMhTermList() {
@@ -253,7 +257,7 @@ function renderMhTermList() {
         <td class="p-2">${escapeHtml(t.termName)}</td>
         <td class="p-2 font-mono">${escapeHtml(vendorByIdName(t.vendorId))}</td>
         <td class="p-2">${escapeHtml(MH_TERM_TYPE_LABELS[t.termType] || t.termType)}</td>
-        <td class="p-2 whitespace-nowrap">${escapeHtml(t.effectiveFrom || '')} → ${escapeHtml(t.effectiveTo || '∞')}</td>
+        <td class="p-2 whitespace-nowrap">${escapeHtml(formatDateVN(t.effectiveFrom))} → ${t.effectiveTo ? escapeHtml(formatDateVN(t.effectiveTo)) : '∞'}</td>
         <td class="p-2 text-center">${t.version || 1}</td>
         <td class="p-2"><span class="px-2 py-0.5 rounded text-[10px] font-bold ${MH_STATUS_CLASS[t.status] || ''}">${MH_STATUS_LABELS[t.status] || t.status}</span></td>
         <td class="p-2 text-right whitespace-nowrap space-x-2">
@@ -320,6 +324,7 @@ function openMhTermForm(id) {
   mhEditingTermId = id ? Number(id) : null;
   const t = mhEditingTermId ? mhTerms.find(x => x.id === mhEditingTermId) : null;
   if (mhEditingTermId && (!t || t.status !== 'DRAFT')) { alert('⛔ Chỉ sửa được điều khoản đang ở trạng thái Nháp.'); return; }
+  if (t && !confirmReplaceFormDraft('mhTerm')) return;
   populateMhTermVendorSelect();
   document.getElementById('mhTermFormTitle').textContent = t ? `Sửa Điều Khoản ${t.termCode}` : 'Tạo Điều Khoản Chiết Khấu';
   document.getElementById('mhTermVendorId').value = t ? t.vendorId : '';
@@ -348,6 +353,7 @@ function openMhTermForm(id) {
   mhRenderScopeRows();
   mhOnTermAmountModeChange();
   mhOnTermAllocationModeChange();
+  document.getElementById('mhTermEditNote').classList.toggle('hidden', !t);
   document.getElementById('mhTermFormWrap').classList.remove('hidden');
 }
 
@@ -420,9 +426,10 @@ async function submitMhTermForm(e) {
       : await mhApi('/api/create/rebateTerms', 'POST', payload);
     const idx = mhTerms.findIndex(t => t.id === result.item.id);
     if (idx >= 0) mhTerms[idx] = result.item; else mhTerms.unshift(result.item);
+    const wasEditing = !!mhEditingTermId; // closeMhTermForm() xoá biến này
     closeMhTermForm();
     renderMhTermList();
-    alert(mhEditingTermId ? '✅ Đã lưu thay đổi điều khoản.' : '✅ Đã tạo Điều Khoản (trạng thái Nháp) — bấm "Kích Hoạt" khi sẵn sàng áp dụng.');
+    alert(wasEditing ? '✅ Đã lưu thay đổi điều khoản.' : '✅ Đã tạo Điều Khoản (trạng thái Nháp) — bấm "Kích Hoạt" khi sẵn sàng áp dụng.');
   } catch (err) { alert('⛔ ' + err.message); }
 }
 

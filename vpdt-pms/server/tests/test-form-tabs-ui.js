@@ -1,10 +1,10 @@
-// tests/test-form-tabs-ui.js — v32.72: 16 màn "form trên danh sách" tách tab con Danh Sách / Tạo Mới (FORM_PANES, core.js).
+// tests/test-form-tabs-ui.js — v32.72: 19 màn "form trên danh sách" tách tab con Danh Sách / Tạo Mới (FORM_PANES, core.js).
 // SHOT_DIR/SHOT_WIDTH (tuỳ chọn): chụp ảnh demo.
 'use strict';
 const path = require('path');
 const { startStaticServer, createMockState, launchPage, createRunner, assert, assertEqual } = require('./testHarness');
 const D = 'Phòng Hành Chính';
-const ADMIN = { username: 'admin', name: 'Quản Trị', dept: D, perms: { admin: true, hrOnboardingManage: true, hrOffboardingManage: true }, active: true, totpEnabled: true, email: 'a@b.vn' };
+const ADMIN = { username: 'admin', name: 'Quản Trị', dept: D, perms: { admin: true, vppManage: true, vendorManage: true, rebateTermManage: true, hrOnboardingManage: true, hrOffboardingManage: true }, active: true, totpEnabled: true, email: 'a@b.vn' };
 const VIEWER = { username: 'xem', name: 'Người Xem', dept: D, perms: { docView: { all: true, depts: [] }, licenseView: { all: true, depts: [] }, hrOnboardingManage: true }, active: true, totpEnabled: true };
 const SCREENS = [
   ['contract', 'contractManageFormWrap', 'closeContractManageForm', 'paginationContainer_contract', '#contractForm textarea'],
@@ -21,6 +21,9 @@ const SCREENS = [
   ['opRepair', 'operationRepairForm', 'closeOperationRepairForm', 'paginationContainer_operationRepair', '#operationRepairForm textarea', 'vanHanh', () => { setVanHanhSubTab('STORE'); setOperationStoreSubTab('REPAIR'); }],
   ['itPriceWholesale', 'itPriceCreateForm', 'closeItPriceCreateForm', 'paginationContainer_vanHanhItPrice', '#itPriceCreateForm textarea', 'vanHanh', () => setVanHanhSubTab('ITPRICE')],
   ['itPriceRetail', 'mhItPriceCreateForm', 'closeMhItPriceCreateForm', 'paginationContainer_mhItPrice', '#mhItPriceCreateForm textarea', 'muaHang', () => setPurchasingSubTab('ITPRICE')],
+  ['mhVendor', 'mhVendorFormWrap', 'closeMhVendorForm', 'mhVendorListWrap', '#mhVendorName', 'muaHang', () => { setPurchasingSubTab('BAS'); setMhBasSubTab('VENDOR'); }],
+  ['mhTerm', 'mhTermFormWrap', 'closeMhTermForm', 'mhTermListWrap', '#mhTermName', 'muaHang', () => { setPurchasingSubTab('BAS'); setMhBasSubTab('TERM'); }],
+  ['vppPeriod', 'vppNewPeriodFormWrap', 'closeVppNewPeriodForm', 'vppPeriodsTableBody', '#vppNewPeriodName', 'vpp', () => setVppSubTab('PERIODS')],
   ['license', 'licenseUploadBox', 'closeLicenseUploadBox', 'paginationContainer_license', '#licenseForm input[placeholder="Tên Công Ty Chủ Quản"]']
 ];
 (async () => {
@@ -87,6 +90,81 @@ const SCREENS = [
       await page.evaluate(() => closeMeetingForm());
       await page.waitForTimeout(50);
       assert(!(await page.innerText('[data-form-tabs="meeting"]')).includes('Đang Sửa'), 'hết sửa');
+    });
+    await run.run('Mua Hàng: sửa NCC / điều khoản ghi "Đang Sửa", lưu xong về Danh Sách và báo đúng câu "đã lưu"', async () => {
+      const label = (t) => page.innerText(`[data-form-tabs="${t}"]`);
+      await open('mhVendor');
+      await page.evaluate(() => {
+        window.__alerts = []; window.alert = (m) => window.__alerts.push(m);
+        mhVendors = [{ id: 1, vendorCode: 'NCC1', vendorName: 'Công ty A', status: 'ACTIVE' }];
+        mhTerms = [{ id: 2, termCode: 'DK1', termName: 'Thưởng quý', vendorId: 1, status: 'DRAFT', termType: 'VOLUME_REBATE', calcBasis: 'PURCHASE_VALUE', tierMode: 'GRADUATED', periodType: 'MONTHLY', effectiveFrom: '2026-01-01', tiers: [{ fromAmount: 0, ratePct: 1 }], scopes: [] }];
+        window.__mhApi = mhApi; mhApi = async (url, m, b) => ({ item: url.includes('vendors') ? { ...mhVendors[0], ...b } : { ...mhTerms[0], ...b } });
+        renderMhVendorList(); renderMhTermList();
+      });
+      await page.click('#mhVendorListWrap [data-op="openMhVendorForm"]'); await page.waitForTimeout(50);
+      assertEqual(await active('mhVendor'), 'FORM'); assert((await label('mhVendor')).includes('Đang Sửa')); assert(await vis('mhVendorEditNote'));
+      await page.fill('#mhVendorName', 'Công ty B'); await page.click('#mhVendorFormWrap button[type="submit"]'); await page.waitForTimeout(80);
+      assertEqual(await active('mhVendor'), 'LIST'); assert((await page.innerText('#mhVendorListWrap')).includes('Công ty B'), 'danh sách có tên mới');
+      await page.evaluate(() => setMhBasSubTab('TERM')); await page.waitForTimeout(50);
+      assert((await page.innerText('#mhTermListWrap')).includes('01/01/2026'), 'ngày hiệu lực dd/mm/yyyy');
+      await page.click('#mhTermListWrap [data-op="openMhTermForm"]'); await page.waitForTimeout(50);
+      assertEqual(await active('mhTerm'), 'FORM'); assert((await label('mhTerm')).includes('Đang Sửa'));
+      await page.click('#mhTermFormWrap button[type="submit"]'); await page.waitForTimeout(80);
+      assertEqual(await active('mhTerm'), 'LIST');
+      assert((await page.evaluate(() => __alerts.at(-1))).includes('Đã lưu thay đổi điều khoản'), 'câu báo khi SỬA');
+      await tab('mhTerm', 'FORM'); await page.waitForTimeout(50);
+      assert(!(await label('mhTerm')).includes('Đang Sửa')); assertEqual(await vis('mhTermEditNote'), false);
+      await page.evaluate(() => { closeMhTermForm(); mhApi = __mhApi; window.alert = () => {}; });
+    });
+    await run.run('VPP: Sửa Kỳ ghi "Đang Sửa"; đổi tab giữ cả trường bổ sung; Tạo Kỳ Mới sau đó là form trắng', async () => {
+      const label = () => page.innerText('[data-form-tabs="vppPeriod"]');
+      await page.evaluate(() => {
+        DB.formTemplates.VPP = [{ id: 'f1', label: 'Ghi chú thêm', type: 'text' }];
+        DB.vppPeriods = [{ id: 7, name: 'Kỳ 12', status: 'OPEN', perPersonBudget: 100000, catalogItems: [{ code: 'A', name: 'Bút' }], deptBudgetRates: {} }];
+      });
+      await open('vppPeriod');
+      await page.evaluate(() => openVppEditPeriodForm(7)); await page.waitForTimeout(50);
+      assertEqual(await active('vppPeriod'), 'FORM'); assert((await label()).includes('Đang Sửa'));
+      assertEqual(await page.inputValue('#vppNewPeriodName'), 'Kỳ 12');
+      await page.evaluate(() => closeVppNewPeriodForm()); await page.waitForTimeout(50);
+      await tab('vppPeriod', 'FORM'); await page.waitForTimeout(50);
+      assert(!(await label()).includes('Đang Sửa')); assertEqual(await page.inputValue('#vppNewPeriodName'), '');
+      await page.fill('#dynamicFieldsContainer_VPP input', 'chữ bổ sung');
+      await page.evaluate(() => switchTab('dashboard')); await open('vppPeriod');
+      assertEqual(await active('vppPeriod'), 'LIST'); await tab('vppPeriod', 'FORM');
+      assertEqual(await page.inputValue('#dynamicFieldsContainer_VPP input'), 'chữ bổ sung');
+      await page.evaluate(() => { closeVppNewPeriodForm(); });
+      await tab('vppPeriod', 'FORM');
+      assertEqual(await page.inputValue('#dynamicFieldsContainer_VPP input'), '', 'trường bổ sung không dính sang kỳ sau');
+      await page.evaluate(() => { closeVppNewPeriodForm(); DB.formTemplates.VPP = []; });
+    });
+    await run.run('VPP: Sửa Kỳ nạp Số Nhân Sự ĐÃ LƯU, không lấy số tài khoản hay số của form đang nhập dở', async () => {
+      await page.evaluate((d) => { DB.vppPeriods[0].deptHeadcounts = { [d]: 15, 'Phòng Kế Toán': 8 }; }, D);
+      const nums = () => page.evaluate(() => JSON.stringify(collectVppDeptHeadcounts()));
+      const saved = JSON.stringify({ [D]: 15, 'Phòng Kế Toán': 8 });
+      await open('vppPeriod');
+      await page.evaluate(() => openVppEditPeriodForm(7)); assertEqual(await nums(), saved);
+      await page.evaluate(() => closeVppNewPeriodForm());
+      await tab('vppPeriod', 'FORM');
+      await page.locator('#vppDeptHeadcountBody input').first().fill('99');
+      await tab('vppPeriod', 'LIST');
+      await page.evaluate(() => { window.__c = 0; window.confirm = () => { window.__c++; return false; }; openVppEditPeriodForm(7); });
+      assertEqual(await active('vppPeriod'), 'LIST', 'chọn Không thì giữ bản nhập dở'); assertEqual(await page.evaluate(() => __c), 1);
+      await page.evaluate(() => { window.confirm = () => true; openVppEditPeriodForm(7); }); await page.waitForTimeout(50);
+      assertEqual(await nums(), saved);
+      await page.locator('#vppDeptHeadcountBody input').first().fill('77'); await page.evaluate(() => resetVppNewPeriodForm());
+      assertEqual(await nums(), saved, 'Làm Mới khi đang sửa trả về số đã lưu');
+      await page.evaluate(() => closeVppNewPeriodForm());
+    });
+    await run.run('Mua Hàng: lưu NCC khác không đổi NCC của điều khoản đang nhập dở; form trống thì Sửa không hỏi', async () => {
+      await open('mhTerm');
+      await page.evaluate(() => { mhVendors = [1, 2].map(i => ({ id: i, vendorCode: 'N' + i, vendorName: 'N' + i, status: 'ACTIVE' })); renderMhVendorList(); });
+      await tab('mhTerm', 'FORM'); await page.selectOption('#mhTermVendorId', '2'); await tab('mhTerm', 'LIST');
+      assertEqual(await page.evaluate(() => { mhVendors.unshift({ id: 3, vendorCode: 'N3', vendorName: 'N3', status: 'ACTIVE' }); populateMhTermVendorSelect(); return document.getElementById('mhTermVendorId').value; }), '2');
+      await page.evaluate(() => { closeMhTermForm(); setMhBasSubTab('VENDOR'); }); await tab('mhVendor', 'FORM'); await tab('mhVendor', 'LIST');
+      await page.evaluate(() => { window.__c = 0; window.confirm = () => { window.__c++; return false; }; openMhVendorForm(1); }); await page.waitForTimeout(50);
+      assertEqual(await active('mhVendor'), 'FORM'); assertEqual(await page.evaluate(() => __c), 0);
+      await page.evaluate(() => { closeMhVendorForm(); window.confirm = () => true; });
     });
     await run.run('Tải nền xong (sau F5) không đóng form đang gõ; đổi Mua Bán/Sửa Chữa thì về Danh Sách', async () => {
       await open('car'); await tab('car', 'FORM');

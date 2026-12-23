@@ -15588,3 +15588,24 @@ hiển thị: không thêm quyền, không đổi dữ liệu hay quy trình duy
 - File xuất Nhật Ký Hệ Thống đổi tên thành `hws_system_logs_export.xlsx`, Người Dùng thành `hws_users_export.xlsx`. Nội dung không đổi.
 
 **Triển khai**: chỉ copy code + `pm2 restart`.
+
+## v32.85 — Tab con "Danh Sách / Tạo Mới" cho VPP Kỳ Đăng Ký và Mua Hàng (23/12/2026)
+
+- **Văn Phòng Phẩm → Kỳ Đăng Ký**: tách tab con **📋 Danh Sách · ➕ Tạo Kỳ Mới**, thay nút "+ Tạo Kỳ Đăng Ký Mới". Bấm Sửa Kỳ thì tự sang
+  tab form và ghi "✏️ Đang Sửa", lưu xong về Danh Sách.
+- **Mua Hàng → BAS → Nhà Cung Cấp / Điều Khoản**: tách tương tự (**➕ Thêm NCC**, **➕ Tạo Điều Khoản**). Khi sửa có dòng nhắc mã không đổi được.
+- Đang nhập dở mà đổi tab thì nội dung vẫn còn, kể cả trường bổ sung của form Kỳ VPP. Quyền, dữ liệu và cách tính không đổi.
+- Sửa điều khoản xong, thông báo ghi đúng "Đã lưu thay đổi điều khoản" (trước ghi nhầm là đã tạo mới). Cột Kỳ Hiệu Lực hiện ngày kiểu dd/mm/yyyy.
+- **Sửa lỗi ngân sách VPP**: Sửa Kỳ giờ nạp đúng Số Nhân Sự đã lưu. Trước đây form hiện số tài khoản đang hoạt động, bấm Lưu là ghi đè và làm
+  sai ngân sách từng phòng. Kỳ đã từng sửa trước bản này thì mở ra kiểm tra lại cột Số Nhân Sự.
+- Bấm Sửa khi còn nội dung nhập dở chưa lưu thì hệ thống hỏi trước. Lưu NCC mới không còn làm đổi NCC của điều khoản đang nhập dở.
+- **Cơ Cấu Tổ Chức**: đã kiểm tra, không cần tách thêm.
+- **Kiểm Soát Hàng Hóa → Báo Cáo, phạm vi xem**: siêu thị nào xem siêu thị đó; quản trị xem hết; người được cấp nhiều siêu thị xem các siêu
+  thị được cấp **và siêu thị của chính mình**. Trước đây số bán và tồn kho của siêu thị mình bị trống nếu không nằm trong danh sách được cấp.
+- **Máy quét dùng chung (Kiểm Kê, Ghi Nhận trên kệ)**: lượt chưa gửi được giữ theo **tên người quét**. Người khác đăng nhập trên máy đó không
+  gửi hộ và không làm mất, chỉ thấy dòng "Trên máy này còn lượt chưa gửi của…". Người quét đăng nhập lại trên máy đó là tự gửi. Lượt của người
+  khác để quá 30 ngày thì tự dọn. Hết phiên đúng lúc quét, thông báo ghi rõ đã giữ được hay phải nhập lại.
+- **Đăng xuất**: máy chủ lỗi thì tự gửi lại; không làm văng người khác đang đăng nhập ở tab khác; không tải lại khi người sau đang gõ mật khẩu.
+- **Kiểm Tra Giá**: chỉ gắn nhãn khuyến mại khi giá áp dụng thấp hơn giá thường.
+
+**Triển khai**: chỉ copy code + `pm2 restart`.

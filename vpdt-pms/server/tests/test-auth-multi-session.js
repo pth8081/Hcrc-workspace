@@ -249,6 +249,18 @@ async function main() {
       assert.strictEqual((await probe(d3)).status, 200, 'Thiết bị 3 KHÔNG bị ảnh hưởng bởi logout của thiết bị 2');
     });
 
+    await run('Logout kèm username của người KHÁC với cookie hiện tại (tab cũ gửi muộn) -> không đụng phiên đang dùng (v32.85)', async () => {
+      reseed();
+      const d1 = newDevice();
+      await login(d1, NV_MULTI);
+      const skipped = await d1.call('POST', '/api/auth/logout', { username: 'nguoi_cu' });
+      assert.strictEqual(skipped.body.skipped, true);
+      assert.ok(d1.hasCookie(), 'cookie còn nguyên'); assert.strictEqual((await probe(d1)).status, 200);
+      const me = (await d1.call('GET', '/api/auth/me')).body.username;
+      assert.strictEqual((await d1.call('POST', '/api/auth/logout', { username: me })).body.skipped, undefined);
+      assert.strictEqual((await probe(d1)).status, 401, 'đúng người thì đăng xuất thật');
+    });
+
     await run('Đổi mật khẩu (PATCH /me) ở 1 thiết bị vẫn đá TOÀN BỘ thiết bị KHÁC (dù đang cho phép nhiều phiên đồng thời) — chính thiết bị vừa đổi vẫn dùng được', async () => {
       reseed();
       const d1 = newDevice(), d2 = newDevice(), d3 = newDevice();

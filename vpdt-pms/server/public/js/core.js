@@ -6105,10 +6105,10 @@ async function initDatabase(loggingInUser, opts) {
 
 // Phiên đăng nhập hết hạn/không hợp lệ giữa lúc đang dùng (cookie hết hạn, hoặc bị admin đổi mật
 // khẩu ở nơi khác...) — đưa về màn hình đăng nhập thay vì cứ báo lỗi HTTP 401 chung chung khó hiểu.
-function handleSessionExpired() {
-  if (!currentUser) return; // đã ở màn đăng nhập rồi, tránh hiện alert lặp lại
+function handleSessionExpired(extra) { // extra: báo số phận dữ liệu vừa gửi, luôn phải hiện
+  if (!currentUser) { if (extra) alert(extra); return; } // đã ở màn đăng nhập rồi, tránh hiện alert lặp lại
   logout();
-  alert('⛔ Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.');
+  alert('⛔ Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.' + (extra ? `\n\n${extra}` : ''));
 }
 
 // downloadXlsxFromServer() — Gọi chung cho mọi màn "Xuất Excel" ở Quản trị/Vận Hành/Đồng Phục/HCRC Đồng
@@ -11486,16 +11486,33 @@ async function runApprovalPollTick() {
 // Chỉ tải lại khi máy chủ đã xoá cookie (nếu không, trang tự đăng nhập lại người cũ). Mất mạng/máy chủ lỗi thì
 // để màn đăng nhập, và tải lại ngay khi có người đăng nhập (proceedAfterAuth).
 let pageHasPreviousUserData = false;
+let previousUsername = ''; // người vừa đăng xuất trên trang này
 function reloadPage() { location.reload(); }
-function sendLogoutRequest() {
-  fetch('/api/auth/logout', { method: 'POST' })
-    .then(res => { if (res.ok && pageHasPreviousUserData && !currentUser) reloadPage(); })
-    .catch(() => {});
+// Gửi kèm username: cookie dùng chung mọi tab, tab khác có thể đã đăng nhập người khác thì máy chủ không đăng xuất người đó.
+// Chưa tới được máy chủ thì cookie của người cũ còn hiệu lực (F5 là vào lại): gửi lại mỗi 5 giây, tối đa 12 lần, và khi
+// có mạng lại. Người sau đang gõ/đang đăng nhập thì không tải lại, proceedAfterAuth() sẽ tải lại khi họ vào.
+let logoutRetryTimer = null;
+function sendLogoutRequest(retriesLeft = 12) {
+  clearTimeout(logoutRetryTimer);
+  const retry = () => {
+    if (pageHasPreviousUserData && !currentUser && retriesLeft > 0) logoutRetryTimer = setTimeout(retryPendingLogout, 5000, retriesLeft - 1);
+  };
+  fetch('/api/auth/logout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: previousUsername }) })
+    .then(res => {
+      if (!res.ok) return retry();
+      const busy = loginInFlight || biometricLoginInFlight || !!document.getElementById('txtPass').value;
+      if (pageHasPreviousUserData && !currentUser && !busy) reloadPage();
+    })
+    .catch(retry);
 }
-// Đăng xuất lúc mất mạng: cookie của người đó còn hiệu lực, có mạng lại thì gửi lại để F5 không vào lại tài khoản cũ.
-window.addEventListener('online', () => { if (pageHasPreviousUserData && !currentUser) sendLogoutRequest(); });
+function retryPendingLogout(retriesLeft) {
+  if (!pageHasPreviousUserData || currentUser) return;
+  if (loginInFlight || biometricLoginInFlight) { logoutRetryTimer = setTimeout(retryPendingLogout, 5000, retriesLeft); return; }
+  sendLogoutRequest(retriesLeft);
+}
+window.addEventListener('online', () => retryPendingLogout(12));
 function logout() {
-  if (currentUser) pageHasPreviousUserData = true;
+  if (currentUser) { pageHasPreviousUserData = true; previousUsername = currentUser.username; }
   stopSessionKeepAlive();
   stopApprovalPolling();
   stopNotifBadgePolling();
@@ -14336,7 +14353,10 @@ const FORM_PANES = {
   opStoreOpen: { tab: 'vanHanh', root: 'vanHanhStoreOpenWrap', cards: 'operationStoreOpenDashboardCards', forms: [['FORM', '➕ Tạo Mới', 'operationStoreOpenForm', 'btnOperationStoreOpenNew', 'openOperationStoreOpenForm']] },
   opRepair: { tab: 'vanHanh', root: 'vanHanhRepairsWrap', cards: 'operationRepairDashboardCards', forms: [['FORM', '➕ Tạo Mới', 'operationRepairForm', 'btnOperationRepairNew', 'openOperationRepairForm']] },
   itPriceWholesale: { tab: 'vanHanh', root: 'vanHanhItPriceWrap', cards: 'vanHanhItPriceDashboardCards', forms: [['FORM', '➕ Tạo Mới', 'itPriceCreateForm', 'btnItPriceCreateNew', 'openItPriceCreateForm']] },
-  itPriceRetail: { tab: 'muaHang', root: 'mhSubItprice', cards: 'mhItPriceDashboardCards', forms: [['FORM', '➕ Tạo Mới', 'mhItPriceCreateForm', 'btnMhItPriceCreateNew', 'openMhItPriceCreateForm']] }
+  itPriceRetail: { tab: 'muaHang', root: 'mhSubItprice', cards: 'mhItPriceDashboardCards', forms: [['FORM', '➕ Tạo Mới', 'mhItPriceCreateForm', 'btnMhItPriceCreateNew', 'openMhItPriceCreateForm']] },
+  mhVendor: { tab: 'muaHang', root: 'mhBasSubVendor', forms: [['FORM', '➕ Thêm NCC', 'mhVendorFormWrap', 'btnMhVendorNew', 'openMhVendorForm']], editMark: 'mhVendorEditNote' },
+  mhTerm: { tab: 'muaHang', root: 'mhBasSubTerm', forms: [['FORM', '➕ Tạo Điều Khoản', 'mhTermFormWrap', 'btnMhTermNew', 'openMhTermForm']], editMark: 'mhTermEditNote' },
+  vppPeriod: { tab: 'vpp', root: 'vppSubPeriods', forms: [['FORM', '➕ Tạo Kỳ Mới', 'vppNewPeriodFormWrap', 'btnVppPeriodNew', 'openVppNewPeriodForm']], editMark: 'vppCatalogCurrentInfo' }
 };
 function isFormTabShown(id) { const el = document.getElementById(id); return !!el && !el.classList.contains('hidden'); }
 // Gọi 1 lần ngay sau khi fragment của tab vừa nạp.
@@ -14373,6 +14393,8 @@ function syncFormTabs(group) {
   const justOpened = open && g.shown !== open[0];
   g.shown = open ? open[0] : null;
   if (open) delete g.drafts[open[0]];
+  if (justOpened && !g.resuming) g.opened = formPaneValues(open[2]);
+  if (justOpened) g.resuming = false;
   const hubOn = !!g.hub && isFormTabShown(g.hub[0]);
   const tabs = [['LIST', '📋 Danh Sách']];
   if (hubOn) tabs.push(['HUB', g.hub[1]]);
@@ -14388,6 +14410,16 @@ function syncFormTabs(group) {
   g.bar.innerHTML = tabs.map(([key, label]) => `<button type="button" data-op="setFormTab" data-arg0="${group}" data-arg1="${key}" ${key === active ? 'aria-current="true"' : ''} class="py-2 text-xs font-bold border-b-2 whitespace-nowrap ${key === active ? 'border-teal-700 text-teal-700' : 'border-transparent text-gray-600'}">${label}</button>`).join('');
   if (justOpened && g.bar.offsetParent && g.bar.getBoundingClientRect().top < 0) g.bar.scrollIntoView({ block: 'start' });
 }
+function formPaneValues(formId) {
+  return JSON.stringify([...document.getElementById(formId).querySelectorAll('input, select, textarea')].map((el) => (el.type === 'checkbox' || el.type === 'radio' ? el.checked : el.value)));
+}
+// Gọi trước khi nạp hồ sơ khác vào form: bản đang cất đã gõ gì đó (khác lúc mở) thì hỏi, vì form đang ẩn nên người dùng không thấy nó sắp mất.
+function confirmReplaceFormDraft(group) {
+  const g = FORM_PANES[group];
+  const draft = g?.forms.find(([k]) => g.drafts?.[k]);
+  if (!draft || formPaneValues(draft[2]) === g.opened) return true;
+  return confirm('Còn nội dung đang nhập dở chưa lưu ở tab bên cạnh. Bỏ nội dung đó để sửa mục này?');
+}
 // Đổi tab con chỉ ẩn form, KHÔNG xoá nội dung đang nhập; quay lại là thấy nguyên.
 function setFormTab(group, key) {
   const g = FORM_PANES[group];
@@ -14401,7 +14433,7 @@ function setFormTab(group, key) {
   const to = g.forms.find(([k]) => k === key);
   let result;
   if (!to) g.side = key;
-  else if (g.drafts[key] && g.drafts[key] === currentUser?.username) document.getElementById(to[2]).classList.remove('hidden');
+  else if (g.drafts[key] && g.drafts[key] === currentUser?.username) { g.resuming = true; document.getElementById(to[2]).classList.remove('hidden'); }
   else if (typeof window[to[4]] === 'function') result = window[to[4]](key);
   else return loadTabModuleGroups(g.tab || group).then(() => setFormTab(group, key)); // module chưa nạp xong
   syncFormTabs(group);

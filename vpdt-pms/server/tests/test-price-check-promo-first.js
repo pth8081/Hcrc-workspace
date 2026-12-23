@@ -81,6 +81,12 @@ const listen = (server) => new Promise(r => server.listen(0, '127.0.0.1', () => 
       r = await check('217', { 217: { giaThuong: 24000, giaKhuyenMai: 21500, coKhuyenMai: 1, giaApDung: null } });
       assertEqual(r.giaKhuyenMai, 21500);
     });
+    await run.run('giaApDung không thấp hơn giá thường, hoặc thiếu giá thường -> là giá thường, không gắn nhãn khuyến mại (v32.85)', async () => {
+      for (const [m, gia] of [[{ giaThuong: 24000, giaApDung: 30000 }, 30000], [{ giaApDung: 24000 }, 24000], [{ giaThuong: '24000.0000', giaApDung: 24000 }, 24000]]) {
+        const r = await check('217', { 217: m });
+        assertEqual(r.coKhuyenMai, false, JSON.stringify(m)); assertEqual(r.giaThuong, gia);
+      }
+    });
     await run.run('Nhiều Mã Điểm: mã đầu giá thường, mã sau có khuyến mại -> lấy khuyến mại', async () => {
       const r = await check('217,305', { 217: THUONG, 305: KM });
       assertEqual(r.coKhuyenMai, true); assertEqual(r.giaKhuyenMai, 175900); assertEqual(r.chuaHoiDu, undefined);
