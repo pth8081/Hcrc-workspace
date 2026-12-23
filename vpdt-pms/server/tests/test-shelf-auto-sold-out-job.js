@@ -110,14 +110,27 @@ async function main() {
 
   await test('v32.71: đếm lại rồi mới bán hết — nhớ đủ phần giảm trong ngày', async () => {
     const { applyShelfRecordEdit } = require('../lib/shelfStockEdit');
-    const { trackShelfQuantityDrop } = require('../lib/shelfRecordUpsert');
+    const { trackShelfRecount } = require('../lib/shelfRecordUpsert');
     const admin = { username: 'a', name: 'A', perms: { admin: true } };
     const a3 = applyShelfRecordEdit({ id: 1, dept: 'X', quantity: 10, expiryDate: '' }, { quantity: 3 }, admin, []);
     assert.strictEqual(applyShelfRecordEdit(a3, { quantity: 0 }, admin, []).soldOutQty, 10);
-    const viaForm = { quantity: 0 }; trackShelfQuantityDrop(viaForm, 10); // đường Ghi Nhận lại với SL 0
+    const viaForm = { quantity: 0 }; trackShelfRecount(viaForm, 10); // đường Ghi Nhận lại với SL 0
     assert.strictEqual(viaForm.soldOutQty, 10);
-    const oldDay = { quantity: 0, qtyDropDay: '01/01/2020', qtyDropSum: 99 }; trackShelfQuantityDrop(oldDay, 4);
+    const oldDay = { quantity: 0, qtyDropDay: '01/01/2020', qtyDropSum: 99 }; trackShelfRecount(oldDay, 4);
     assert.strictEqual(oldDay.soldOutQty, 4, 'không cộng phần giảm của ngày khác');
+  });
+
+  await test('v32.73: đếm lại còn 3 sau khi bán 7 — job không tự đánh dấu bán hết', async () => {
+    const { applyShelfRecordEdit } = require('../lib/shelfStockEdit');
+    const admin = { username: 'a', name: 'A', perms: { admin: true } };
+    const raw = { id: 1, dept: 'Siêu thị A', shelfLocationId: 601, maHang: 'SKU1', maVach: '', quantity: 10, expiryDate: '', createdAt: NOW, lastScannedAt: NOW };
+    const store = { shelfRecords: [applyShelfRecordEdit(raw, { quantity: 3 }, admin, [], { SKU1: 7 })], storeExternalCodes: { 'Siêu thị A': '004' }, salesByMaDiem: { '004': { byMaHang: { SKU1: 7 } } } };
+    const { runShelfAutoSoldOut, cleanup } = requireFreshShelfAutoSoldOut(store);
+    try {
+      for (const sold of [7, 8, 9]) { store.salesByMaDiem['004'].byMaHang.SKU1 = sold; assert.strictEqual((await runShelfAutoSoldOut()).markedCount, 0); }
+      store.salesByMaDiem['004'].byMaHang.SKU1 = 10;
+      assert.strictEqual((await runShelfAutoSoldOut()).markedCount, 1);
+    } finally { cleanup(); }
   });
 
   await test('v32.71: nhập lại số lượng thì bỏ dấu bán hết', async () => {
@@ -274,6 +287,21 @@ async function main() {
       assert.strictEqual(item.lastEditedBy, 'nv-that', 'KHÔNG được ghi đè thành "system" — đây là thao tác tay thật, không phải tự động');
       assert.strictEqual(result.markedCount, 0, 'job không thực sự sửa gì — để lượt chạy kế tiếp tự tính lại với dữ liệu mới (8), không đoán ghi đè');
       assert.strictEqual(result.errorCount, 0, 'không phải lỗi — chỉ là bỏ qua đúng vì dữ liệu đã đổi kể từ lúc tính allocation');
+    } finally { cleanup(); }
+  });
+
+  await test('Bấm Cập Nhật đúng số cũ (xác nhận còn đủ) xen vào trước khi job khoá được dòng -> job không ghi đè về 0', async () => {
+    const store = {
+      shelfRecords: [{ id: 1, dept: 'Siêu thị A', maHang: 'SKU1', quantity: 10, createdAt: NOW, lastScannedAt: NOW }],
+      storeExternalCodes: { 'Siêu thị A': '004' },
+      salesByMaDiem: { '004': { byMaHang: { SKU1: 10 } } },
+      raceHooks: { 1: (item) => ({ ...item, lastScannedAt: 'vừa xác nhận' }) }
+    };
+    const { runShelfAutoSoldOut, cleanup } = requireFreshShelfAutoSoldOut(store);
+    try {
+      const result = await runShelfAutoSoldOut();
+      assert.strictEqual(store.shelfRecords[0].quantity, 10);
+      assert.strictEqual(result.markedCount, 0);
     } finally { cleanup(); }
   });
 

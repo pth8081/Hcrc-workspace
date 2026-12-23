@@ -2027,7 +2027,10 @@ function createDispatcher(state) {
         });
         let item, wasUpdate;
         if (existing) {
+          const prevQty = existing.quantity;
           existing.quantity = normalized.quantity; existing.productName = normalized.productName; existing.note = normalized.note;
+          const { trackShelfRecount, soldSoFarOf } = require('../lib/shelfRecordUpsert');
+          trackShelfRecount(existing, prevQty, soldSoFarOf(existing, state.__mockSalesQuantityByMaHang));
           item = existing; wasUpdate = true;
         } else {
           item = { ...normalized, dept: freshUser.dept, id: Date.now() + Math.floor(Math.random() * 1000), createdAt: formatCreatedAt(new Date()), creator: freshUser.username, creatorName: freshUser.name, clientRecordId: '' };
@@ -2041,7 +2044,7 @@ function createDispatcher(state) {
         const list = state.shelfRecords || [];
         const idx = list.findIndex(x => x.id === id);
         if (idx === -1) return { status: 404, body: { error: 'Không tìm thấy hồ sơ' } };
-        const updated = applyShelfRecordEdit(list[idx], body, freshUser, list);
+        const updated = applyShelfRecordEdit(list[idx], body, freshUser, list, state.__mockSalesQuantityByMaHang);
         list[idx] = updated;
         return { status: 200, body: { item: updated } };
       }

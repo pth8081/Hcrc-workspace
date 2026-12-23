@@ -26,6 +26,7 @@ const {
   getShelfEffectiveUserFromReq
 } = require('../lib/shelfStockEdit');
 const { normalizeShelfRecordPayload } = require('../lib/shelfRecordUpsert');
+const { getTodaySalesByMaHang } = require('../lib/salesQuantityToday');
 const { upsertShelfRecordRow } = require('../lib/shelfRecordsStore');
 const uploadRateLimiter = require('../lib/uploadRateLimiter');
 const { verifyFileSignature } = require('../lib/fileSignature');
@@ -145,7 +146,7 @@ router.post('/records/upsert', async (req, res) => {
     const shelfLocations = await getAllForCollection('shelfLocations');
     const normalized = normalizeShelfRecordPayload(req.body, effectiveUser, { shelfLocations });
     const clientRecordId = req.body?.clientRecordId ? String(req.body.clientRecordId).trim().slice(0, 100) : '';
-    const { item: resultItem, wasUpdate } = await upsertShelfRecordRow(normalized, effectiveUser.dept, req.freshUser, clientRecordId);
+    const { item: resultItem, wasUpdate } = await upsertShelfRecordRow(normalized, effectiveUser.dept, req.freshUser, clientRecordId, await getTodaySalesByMaHang(effectiveUser.dept));
     res.json({ item: resultItem, wasUpdate });
   } catch (err) {
     sendCatchError(res, err, 'POST /api/shelf-stock/records/upsert');
@@ -168,7 +169,9 @@ router.patch('/records/:id', async (req, res) => {
     // không lớn — đổi lại tránh bỏ sót dup-check ở đúng trường hợp hay gặp).
     const effectiveUser = await getShelfEffectiveUserFromReq(req);
     const allRecords = await getAllForCollection('shelfRecords');
-    const updated = await withLockedRecordForCollection('shelfRecords', id, (item) => applyShelfRecordEdit(item, req.body, effectiveUser, allRecords));
+    const target = allRecords.find(r => r.id === id);
+    const sales = target && req.body?.quantity !== undefined ? await getTodaySalesByMaHang(target.dept) : null;
+    const updated = await withLockedRecordForCollection('shelfRecords', id, (item) => applyShelfRecordEdit(item, req.body, effectiveUser, allRecords, sales));
     res.json({ item: updated });
   } catch (err) {
     sendCatchError(res, err, 'PATCH /api/shelf-stock/records/:id');

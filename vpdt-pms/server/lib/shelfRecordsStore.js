@@ -21,12 +21,13 @@ const {
   withAppLock, withLockedRecordForCollection, insertRecord, queryDedicatedRecords,
   bindExtractedColumns, DEDICATED_TABLES, isLegacyMigrationDone, markLegacyMigrationDone
 } = require('./recordStore');
-const { findMatchingActiveShelfRecord, formatCreatedAt, trackShelfQuantityDrop } = require('./shelfRecordUpsert');
+const { findMatchingActiveShelfRecord, formatCreatedAt, trackShelfRecount, soldSoFarOf } = require('./shelfRecordUpsert');
 
 // normalized: kết quả normalizeShelfRecordPayload() (lib/shelfRecordUpsert.js) — đã validate đủ, CHƯA
 // có dept/id/createdAt/creator (route tự gán ở đây, sau khi biết chèn mới hay cập nhật bản ghi đã khoá —
 // giữ ĐÚNG hành vi cũ, chỉ đổi nơi đọc/khoá/ghi).
-async function upsertShelfRecordRow(normalized, dept, freshUser, clientRecordId) {
+// salesByMaHang: số bán hôm nay của siêu thị (null nếu chưa có), làm mốc cho lần đếm này.
+async function upsertShelfRecordRow(normalized, dept, freshUser, clientRecordId, salesByMaHang) {
   const shelfLocationId = normalized.shelfLocationId;
   const lockKey = `shelf_record_upsert:${dept}:${shelfLocationId}`;
   return withAppLock(lockKey, async () => {
@@ -41,7 +42,7 @@ async function upsertShelfRecordRow(normalized, dept, freshUser, clientRecordId)
       const updated = await withLockedRecordForCollection('shelfRecords', existing.id, (item) => {
         const prevQuantity = item.quantity;
         item.quantity = normalized.quantity;
-        trackShelfQuantityDrop(item, prevQuantity);
+        trackShelfRecount(item, prevQuantity, soldSoFarOf(item, salesByMaHang));
         item.productName = normalized.productName;
         item.note = normalized.note;
         if (normalized.customData !== undefined) item.customData = normalized.customData;

@@ -12,6 +12,7 @@
 // phải dữ liệu chính xác tuyệt đối — đây CHÍNH LÀ rủi ro người dùng đã được cảnh báo và chấp nhận khi
 // dùng kết quả này để TỰ ĐỘNG ghi dữ liệu thật (jobs/shelfAutoSoldOut.js).
 const { parseVNDateTime } = require('./recordActions');
+const { localIsoDate } = require('./shelfRecordUpsert');
 
 function isShelfRecordCreatedToday(dateStr) {
   if (!dateStr) return false;
@@ -25,6 +26,31 @@ function isShelfRecordCreatedToday(dateStr) {
 // không tính, lượt chạy sau của job sẽ trừ lại TOÀN BỘ số bán trong ngày vào dòng kế tiếp.
 function shelfSoldOutQtyToday(r) {
   return Number(r.quantity) <= 0 && isShelfRecordCreatedToday(r.soldOutAt) ? Math.max(0, Number(r.soldOutQty) || 0) : 0;
+}
+
+// Chia số bán hôm nay của 1 mã vào các dòng (đã xếp đúng thứ tự trừ):
+// 1. Phần bán đã nằm trong các lần đếm hôm nay (qtyDropSum/soldOutQty) thuộc về chính dòng đó, không trừ vào số
+//    vừa đếm. 2. Phần còn lại trừ lần lượt; dòng đếm lại hôm nay chỉ chịu phần bán SAU lúc đếm.
+// HAI BẢN PHẢI GIỐNG NHAU: allocateShelfLots() ở public/js/module-vanhanh.js.
+function allocateShelfLots(lots, sold) {
+  const round = (n) => Math.round(n * 1000) / 1000;
+  const today = localIsoDate(new Date());
+  const counted = lots.map(lot => {
+    const active = Number(lot.quantity) > 0;
+    if (!active) return shelfSoldOutQtyToday(lot);
+    return lot.qtyDropDay === today ? Math.max(0, Number(lot.qtyDropSum) || 0) : 0;
+  });
+  let left = sold;
+  const before = counted.map(n => { const take = Math.min(n, left); left = round(left - take); return take; });
+  const out = new Map();
+  lots.forEach((lot, i) => {
+    const qty = Math.max(0, Number(lot.quantity) || 0);
+    const cap = lot.qtyDropDay === today && lot.qtyCountBase !== undefined ? Math.max(0, sold - lot.qtyCountBase) : Infinity;
+    const after = Math.min(qty, left, cap);
+    left = round(left - after);
+    out.set(lot.id, { soldToday: round(before[i] + after), remainingToday: round(qty - after) });
+  });
+  return out;
 }
 
 // Nhiều mã hàng chung 1 mã vạch: mỗi mã chỉ trừ vào các dòng ghi đúng mã đó. Lấy số bán của 1 mã đại diện
@@ -91,14 +117,7 @@ function computeShelfSalesAllocationByRecordId(records, salesByMaHang) {
     });
     // soLuongBan có thể ÂM (trả hàng ròng trong ngày, tài liệu đối tác xác nhận) — clamp về 0, không
     // "cộng ngược" làm Còn Lại hiện CAO HƠN số đã ghi nhận.
-    let remainingSold = Math.max(0, Number(soldQtyTotal) || 0);
-    for (const lot of sortedLots) {
-      const stillOnShelf = Number(lot.quantity) > 0;
-      const qty = stillOnShelf ? Number(lot.quantity) : shelfSoldOutQtyToday(lot);
-      const soldFromThisLot = Math.min(qty, remainingSold);
-      result.set(lot.id, { soldToday: soldFromThisLot, remainingToday: stillOnShelf ? qty - soldFromThisLot : 0 });
-      remainingSold -= soldFromThisLot;
-    }
+    allocateShelfLots(sortedLots, Math.max(0, Number(soldQtyTotal) || 0)).forEach((v, id) => result.set(id, v));
   }
   return result;
 }
