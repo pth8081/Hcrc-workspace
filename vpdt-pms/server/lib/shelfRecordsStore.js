@@ -33,11 +33,13 @@ async function upsertShelfRecordRow(normalized, dept, freshUser, clientRecordId,
   const lockKey = `shelf_record_upsert:${dept}:${shelfLocationId}`;
   return withAppLock(lockKey, async () => {
     const { items } = await queryDedicatedRecords('shelfRecords', { where: { Dept: dept, ShelfLocationId: shelfLocationId } });
+    // Gửi lại đúng lượt đã ghi thành công (mất phản hồi): không đếm thêm lần nữa. Xét cả dòng đã về 0, nếu không sẽ chèn
+    // dòng thứ hai còn hàng ảo.
+    const sent = clientRecordId && items.find(r => r.clientRecordId === clientRecordId);
+    if (sent) return { item: sent, wasUpdate: true };
     const existing = findMatchingActiveShelfRecord(items, {
       dept, shelfLocationId, maHang: normalized.maHang, maVach: normalized.maVach, expiryDate: normalized.expiryDate
     });
-    // Gửi lại đúng lượt đã ghi thành công (mất phản hồi): không tính là đếm thêm lần nữa.
-    if (existing && clientRecordId && existing.clientRecordId === clientRecordId) return { item: existing, wasUpdate: true };
     // lastScannedAt (KHÁC createdAt, xem chú thích đầy đủ ở routes/shelfStock.js bản cũ trước khi tách
     // bảng — giữ nguyên ý nghĩa) — bump MỖI LẦN quét/cập nhật tại chỗ, kể cả lô tạo từ hôm trước.
     const lastScannedAt = formatCreatedAt(new Date());

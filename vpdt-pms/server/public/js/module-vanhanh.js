@@ -6582,7 +6582,8 @@ async function trySyncPendingShelfRecords() {
         });
         if (res.status === 401) return handleSessionExpired();
         const body = await res.json().catch(() => ({}));
-        if (res.status >= 500 || res.status === 408 || res.status === 429) break; // máy chủ đang khởi động lại/bận: lần sau gửi tiếp
+        // Máy chủ đang khởi động lại/bận: lần sau gửi tiếp. Lỗi liền 15 lần (khoảng 5 phút) thì báo lỗi và đi tiếp, không chặn các lượt sau.
+        if (res.status >= 500 || res.status === 408 || res.status === 429) { rec.serverErrors = (rec.serverErrors || 0) + 1; if (rec.serverErrors < 15) break; }
         if (!res.ok) throw new Error(body.error || 'Không thể đồng bộ ghi nhận');
         if (db) await shelfOfflineTx(db, 'pendingRecords', 'readwrite', s => s.delete(rec.clientRecordId));
         shelfOfflinePendingCache = shelfOfflinePendingCache.filter(p => p.clientRecordId !== rec.clientRecordId);
