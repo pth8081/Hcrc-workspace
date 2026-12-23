@@ -111,6 +111,7 @@ async function main() {
       assert(result.giaApDung.includes('24.000'), `Giá áp dụng phải là giá thường 24.000 VNĐ (không khuyến mại), thực tế: ${result.giaApDung}`);
       assert(result.strikeHidden, 'KHÔNG có khuyến mại thì KHÔNG hiện giá gạch ngang');
       assert(result.badgeHidden, 'KHÔNG có khuyến mại thì KHÔNG hiện badge "Đang khuyến mại"');
+      assert(await page.isVisible('#pcResultKhongKm'), 'KHÔNG có khuyến mại thì phải ghi rõ đang là giá thường');
       const pcCallCount = await page.evaluate(() => window.__pcCallCount);
       assertEqual(pcCallCount, 1, `Phải gọi ĐÚNG 1 lần POST /price-check cho 1 lượt tra, thực tế: ${pcCallCount}`);
     });
@@ -150,6 +151,7 @@ async function main() {
       assert(!result.strikeHidden, 'CÓ khuyến mại thì PHẢI hiện giá thường gạch ngang');
       assert(result.strikeText.includes('10.000'), `Giá gạch ngang phải là giá thường 10.000 VNĐ, thực tế: ${result.strikeText}`);
       assert(!result.badgeHidden, 'CÓ khuyến mại thì PHẢI hiện badge "Đang khuyến mại"');
+      assert(!await page.isVisible('#pcResultKhongKm'), 'CÓ khuyến mại thì KHÔNG ghi "Giá thường"');
     });
 
     await run.run('"✖️ Hủy": CÙNG hành vi xoá sạch kết quả, quay về form trống', async () => {
