@@ -106,6 +106,15 @@ const SCREENS = [
       await tab('minutes', 'FORM');
       assert(await vis('minutesForm'), 'mở lại được'); await page.evaluate(() => { closeMinutesForm(); document.getElementById('btnMinutesFormNew').classList.remove('hidden'); });
     });
+    await run.run('Bấm Tạo Mới khi module chưa nạp xong thì chờ nạp rồi mở', async () => {
+      await open('car');
+      await page.evaluate(() => {
+        const fn = window.openCarForm, load = loadTabModuleGroups; window.openCarForm = undefined;
+        loadTabModuleGroups = async () => { window.openCarForm = fn; loadTabModuleGroups = load; };
+      });
+      await tab('car', 'FORM'); await page.waitForTimeout(80);
+      assertEqual(await active('car'), 'FORM');
+    });
     await run.run('Bấm ô thống kê khi đang ở Tạo Mới thì về Danh Sách', async () => {
       await open('car'); await tab('car', 'FORM');
       await page.locator('#carDashboardCards [data-op]').nth(1).click();

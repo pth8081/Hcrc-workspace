@@ -14382,7 +14382,7 @@ function setFormTab(group, key) {
   if (!to) g.side = key;
   else if (g.drafts[key] && g.drafts[key] === currentUser?.username) document.getElementById(to[2]).classList.remove('hidden');
   else if (typeof window[to[4]] === 'function') result = window[to[4]](key);
-  else return ensureFnReady(to[4]).then(() => window[to[4]](key)); // module chưa nạp xong
+  else return loadTabModuleGroups(g.tab || group).then(() => setFormTab(group, key)); // module chưa nạp xong
   syncFormTabs(group);
   return result;
 }
