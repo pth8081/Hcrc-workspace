@@ -15550,7 +15550,18 @@ hiển thị: không thêm quyền, không đổi dữ liệu hay quy trình duy
   hoặc máy chủ báo lỗi thì trang gọi lại ngay và lặp mãi, làm treo trình duyệt và tăng tải máy chủ.
 - **Nay**: mỗi lần mở màn (hoặc tab con) chỉ tải danh bạ một lần. Tải lỗi thì bảng vẫn hiện, nhưng thiếu Họ Tên (Hợp Đồng) hoặc
   không tìm được theo tên (Công & Phép); mở lại màn để tải lại.
-- Người chỉ có quyền Quản lý Chấm Công / Duyệt Nghỉ Phép chưa được xem danh bạ nên chỉ tìm được theo Mã Nhân Viên.
+- Người chỉ có quyền Quản lý Chấm Công / Duyệt Nghỉ Phép: xem v32.82 bên dưới.
 - **Báo Cáo Kỳ Kiểm Kê**: máy chủ báo cáo lỗi thì dùng dữ liệu đã tải lúc đăng nhập, giống các báo cáo khác.
+
+**Triển khai**: chỉ copy code + `pm2 restart`.
+
+
+## Công & Phép: tìm theo Họ Tên cho người quản lý chấm công, duyệt nghỉ phép (24/12/2026, v32.82)
+
+- **Trước đây**: người chỉ có quyền "Quản lý Chấm Công" hoặc "Duyệt Nghỉ Phép" không được xem danh bạ nhân viên nên chỉ tìm được
+  theo Mã Nhân Viên.
+- **Nay**: hai quyền này tra được **mã và họ tên** nhân viên đang làm việc. Không kèm phòng ban, email, số điện thoại hay tình trạng hợp đồng.
+- Tắt Công & Phép (hoặc tab tương ứng) ở Mục 0 thì không tra được. Danh sách chấm công, đơn nghỉ phép được thấy vẫn như cũ.
+- Người đã có quyền Hồ Sơ Nhân Sự, Hợp Đồng, Onboarding/Offboarding, Đào Tạo vẫn xem danh bạ như trước.
 
 **Triển khai**: chỉ copy code + `pm2 restart`.

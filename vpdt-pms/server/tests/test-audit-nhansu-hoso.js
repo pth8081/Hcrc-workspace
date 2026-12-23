@@ -245,6 +245,47 @@ async function main() {
       assert.strictEqual(r.status, 200, JSON.stringify(r.json));
     });
 
+    for (const [name, perms] of [['hrAttendanceManage', { hrAttendanceManage: true }], ['hrLeaveApprove', { hrLeaveApprove: true }]]) {
+      await test(`#23 chỉ có ${name} (v32.82): xem được danh bạ nhưng CHỈ gồm mã + họ tên`, async () => {
+        resetAppData();
+        seedProfile({ employeeCode: 'BL0001', username: 'nv.a', employmentType: 'Chính thức', workEmail: 'a@x.com', contactPhone: '0900' });
+        seedProfile({ employeeCode: 'BL0002', username: null, status: 'INACTIVE' });
+        const saved = HR_ONB_ONLY.perms;
+        try {
+          HR_ONB_ONLY.perms = perms;
+          const r = await call(HR_ONB_ONLY, 'GET', '/api/hr-profile/employee-directory');
+          assert.strictEqual(r.status, 200, JSON.stringify(r.json));
+          assert.deepStrictEqual(r.json.directory.map(d => d.employeeCode), ['BL0001']);
+          assert.deepStrictEqual(Object.keys(r.json.directory[0]).sort(), ['employeeCode', 'fullName']);
+          assert.ok(r.json.directory[0].fullName);
+        } finally { HR_ONB_ONLY.perms = saved; }
+      });
+    }
+    await test('#23 quản trị tắt Công & Phép (hoặc đúng tab đó) của người này -> vẫn chặn 403; admin không có quyền Nhân Sự cũng 403', async () => {
+      const saved = HR_ONB_ONLY.perms;
+      try {
+        for (const perms of [
+          { hrAttendanceManage: true, moduleAccess: { hrAttendance: false } },
+          { hrAttendanceManage: true, moduleAccess: { hr: false } },
+          { hrLeaveApprove: true, moduleAccess: { hrAttendanceApproveTab: false } },
+          { admin: true }
+        ]) {
+          HR_ONB_ONLY.perms = perms;
+          assert.strictEqual((await call(HR_ONB_ONLY, 'GET', '/api/hr-profile/employee-directory')).status, 403, JSON.stringify(perms));
+        }
+      } finally { HR_ONB_ONLY.perms = saved; }
+    });
+    await test('#23 có thêm quyền được xem đủ (hrContractManage) thì vẫn nhận đủ thông tin', async () => {
+      resetAppData();
+      seedProfile({ employeeCode: 'BL0001', username: 'nv.a', employmentType: 'Chính thức' });
+      const saved = HR_ONB_ONLY.perms;
+      try {
+        HR_ONB_ONLY.perms = { hrLeaveApprove: true, hrContractManage: true };
+        const r = await call(HR_ONB_ONLY, 'GET', '/api/hr-profile/employee-directory');
+        assert.strictEqual(r.json.directory[0].employmentType, 'Chính thức');
+      } finally { HR_ONB_ONLY.perms = saved; }
+    });
+
     await test('#22 hrOffboardingProcessManage (KHÔNG có bất kỳ quyền Hồ Sơ/HĐLĐ nào khác) gọi được /employee-directory (trước đây 403)', async () => {
       resetAppData();
       seedProfile({ employeeCode: 'BL0001', username: 'nv.a' });

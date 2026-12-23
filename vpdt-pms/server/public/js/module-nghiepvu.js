@@ -1425,6 +1425,7 @@ const NGHIEP_VU_DOCS = {
       { role: 'Nhân viên', text: 'vào <b>💼 Nhân Sự → ⏱️ Công &amp; Phép</b> (sidebar) → tab <b>"🙋 Của Tôi"</b> → bấm <b>"📝 Nộp Đơn Nghỉ Phép"</b> → chọn loại phép + số ngày/giờ → có thể bấm <b>"🔍 Xem Quy Trình"</b> để xem trước ai sẽ duyệt → gửi. Nhân viên chấm công theo ca (SHIFT_BASED) nộp đơn "Xin Đổi Ca" tương tự (cũng có nút Xem Quy Trình riêng).' },
       { role: 'Quản lý trực tiếp / Nhân Sự', text: 'tab <b>"✅ Duyệt Nghỉ Phép"</b> → tìm đơn đang chờ (của nhân viên thuộc quyền quản lý, đệ quy mọi cấp dưới) → Duyệt hoặc Từ chối — Duyệt Phép Năm mới trừ quỹ phép, các loại phép khác chỉ ghi nhận chấm công.' },
       { role: 'Quản lý siêu thị', text: 'phân ca cho nhân viên: tab <b>"📅 Phân Ca Siêu Thị"</b> → tab con <b>"📅 Lịch Phân Ca"</b> → bấm <b>"➕ Phân Ca Mới"</b>. Yêu cầu đổi ca chờ duyệt nằm ở tab con <b>"🔄 Yêu Cầu Đổi Ca"</b> (có số đang chờ).' },
+      { text: 'Ô tìm kiếm ở "✅ Duyệt Nghỉ Phép" và ở bảng Chấm Công tìm được theo <b>Mã Nhân Viên hoặc Họ Tên</b>.' },
       { text: 'Tab "🛠️ Quản Lý & Cấu Hình" chia thành <b>hàng tab con</b>: Chấm Công / Phép Năm / Giờ Hành Chính & Ngày Lễ / Mẫu Ca / Máy Chấm Công.' },
       { role: 'Nhân Sự', text: 'tab <b>"🛠️ Quản Lý & Cấu Hình"</b> để: bổ sung bản ghi công thủ công ("➕ Bổ Sung Bản Ghi Công"), tạo/sửa phép năm từng người ("➕ Tạo/Sửa Phép Năm"), cấu hình giờ hành chính, ngày lễ, mẫu ca làm việc ("➕ Thêm Mẫu Ca", sửa 1 ca đã tạo bằng nút "✏️ Sửa" ở cột Thao Tác, "Ngừng dùng"/"Bật lại"), hoặc tạo API Key cho máy chấm công.' },
     ],
