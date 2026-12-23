@@ -1053,11 +1053,13 @@ async function submitKkScan(tabKey) {
     finishInputReset();
     return;
   }
+  kkScansSendingNow.push(scanPayload);
   try {
     const res = await fetch('/api/stocktake/counts/scan', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(scanPayload)
     });
+    if (res.status !== 401) kkScanSendingDone(clientScanId);
     if (res.status === 401) { // hết phiên: trang sẽ tải lại, giữ lượt quét này để tự gửi sau khi đăng nhập lại
       const loc = (st.shelves || []).find(l => l.id === st.selectedShelfId);
       const saved = await queueKkScanOffline(scanPayload, loc ? `${loc.code} — ${loc.name}` : '');
@@ -1080,6 +1082,8 @@ async function submitKkScan(tabKey) {
     await queueKkScanOffline(scanPayload, loc ? `${loc.code} — ${loc.name}` : '');
     applyOptimisticKkScan(tabKey, resolved, qty);
     finishInputReset();
+  } finally {
+    kkScanSendingDone(clientScanId);
   }
 }
 
@@ -1947,24 +1951,42 @@ async function cancelKkPendingConfirm(kind, shelfLocationIdStr) {
 
 // Máy chủ khoá quét ngay khi quầy được Xác Nhận, nên Xác Nhận phải tới SAU mọi lượt quét của quầy đó. Lượt quét còn chờ
 // gửi (kể cả bị từ chối, người dùng chưa xử lý) thì Xác Nhận đứng đợi trong hàng đợi, nếu không số kiểm đếm sẽ thiếu.
+let kkScansSendingNow = []; // lượt quét đang gửi trực tuyến, chưa có phản hồi (sóng yếu có thể treo lâu)
+function kkScanSendingDone(clientScanId) {
+  if (!kkScansSendingNow.some(p => p.clientScanId === clientScanId)) return;
+  kkScansSendingNow = kkScansSendingNow.filter(p => p.clientScanId !== clientScanId);
+  if (currentUser) trySyncPendingKkConfirms(); // Xác Nhận có thể đang đợi đúng lượt này
+}
+function kkUnsentScans() {
+  return [...kkOfflinePendingScans, ...kkScansSendingNow.filter(s => !kkOfflinePendingScans.some(p => p.clientScanId === s.clientScanId))];
+}
 function kkUnsentScansOf(kind, shelfLocationId, sessionId) {
   const mode = KK_SCAN_TAB_CONFIG[kind].apiMode;
-  return kkOfflinePendingScans.filter(p => p.mode === mode && Number(p.shelfLocationId) === Number(shelfLocationId) && Number(p.sessionId) === Number(sessionId));
+  return kkUnsentScans().filter(p => p.mode === mode && Number(p.shelfLocationId) === Number(shelfLocationId) && Number(p.sessionId) === Number(sessionId));
 }
 // Trả về true nếu đã xếp Xác Nhận vào hàng đợi vì quầy còn lượt quét chưa gửi được; false thì gửi trực tiếp như thường.
-async function queueKkConfirmBehindScans(kind, shelfLocationId, sessionId) {
+// Mọi lượt còn lại đều bị từ chối thì hỏi người dùng, vì quầy đã ngừng dùng/bị thu quyền không còn chọn được ở tab quét để
+// xử lý. inBulk: nơi gọi đã gửi hàng đợi một lần cho cả loạt, không gửi lại và không hỏi từng quầy.
+async function queueKkConfirmBehindScans(kind, shelfLocationId, sessionId, inBulk) {
   if (!kkUnsentScansOf(kind, shelfLocationId, sessionId).length) return false;
-  await trySyncPendingKkScans();
-  if (!kkUnsentScansOf(kind, shelfLocationId, sessionId).length) return false;
+  if (!inBulk) await trySyncPendingKkScans();
+  const left = kkUnsentScansOf(kind, shelfLocationId, sessionId);
+  if (!left.length) return false;
+  if (!inBulk && left.every(p => p.lastError) && confirm(`Quầy này có ${left.length} lượt quét bị máy chủ từ chối, CHƯA được tính vào số kiểm:\n${kkRejectedScanLines(left)}\n\nBấm OK để vẫn Xác Nhận và bỏ qua các lượt này. Bấm Huỷ để giữ Xác Nhận ở trạng thái chờ và xử lý các lượt đó trước.`)) return false;
   const loc = (DB.kiemKeShelfLocations || []).find(l => l.id === shelfLocationId);
   await queueKkConfirmOffline(kind, shelfLocationId, sessionId, 'confirm', null, loc ? `${loc.code} — ${loc.name}` : '', false);
   return true;
 }
+function kkRejectedScanLines(list) {
+  const lines = list.slice(0, 8).map(p => `• ${p.shelfLocationLabel ? p.shelfLocationLabel + ': ' : ''}mã ${p.maHang}, SL ${p.qty} (${p.lastError})`);
+  return lines.concat(list.length > 8 ? [`… và ${list.length - 8} lượt khác`] : []).join('\n');
+}
 function kkPendingConfirmText(kind, pending) {
-  if (pending.action !== 'confirm') return 'đang chờ GỠ xác nhận (CHƯA đồng bộ)';
+  const why = pending.lastError ? `, máy chủ từ chối: ${escapeHtml(pending.lastError)}` : '';
+  if (pending.action !== 'confirm') return 'đang chờ GỠ xác nhận (CHƯA đồng bộ)' + why;
   const scans = kkUnsentScansOf(kind, pending.shelfLocationId, pending.sessionId);
   const rejected = scans.filter(p => p.lastError).length;
-  return 'đã xác nhận (CHƯA đồng bộ)' + (scans.length ? `, chờ ${scans.length} lượt quét của quầy này gửi xong` : '') + (rejected ? ` (${rejected} lượt bị từ chối, vào tab quét để xử lý)` : '');
+  return 'đã xác nhận (CHƯA đồng bộ)' + (scans.length ? `, chờ ${scans.length} lượt quét của quầy này gửi xong` : '') + (rejected ? ` (${rejected} lượt bị từ chối: xử lý ở tab quét, hoặc Huỷ rồi bấm Xác Nhận lại để bỏ qua)` : '') + (scans.length ? '' : why);
 }
 async function confirmKkShelf(shelfLocationId) {
   if (!kkConfirmSessionId) return;
@@ -2260,8 +2282,9 @@ async function bulkConfirmKkShelves(kind) {
   if (!todo.length) { alert('Các quầy kệ đã chọn đều đã được Xác Nhận rồi.'); return; }
   if (!confirm(`Xác Nhận ${todo.length} quầy kệ đã chọn?`)) return;
   const errors = [];
+  if (todo.some(id => kkUnsentScansOf(kind, id, sessionId).length)) await trySyncPendingKkScans();
   for (const shelfLocationId of todo) {
-    if (await queueKkConfirmBehindScans(kind, shelfLocationId, sessionId)) continue; // còn lượt quét chưa gửi: tự gửi sau, danh sách hiện ⏳
+    if (await queueKkConfirmBehindScans(kind, shelfLocationId, sessionId, true)) continue; // còn lượt quét chưa gửi: tự gửi sau, danh sách hiện ⏳
     try {
       const res = await fetch(cfg.url, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -2338,14 +2361,19 @@ function updateKkConfirmAllVisibility() {
 }
 
 async function submitKkConfirmAll() {
-  if (!kkConfirmSessionId) return;
+  const sessionId = kkConfirmSessionId; // giữ đúng kỳ lúc bấm, kể cả khi người dùng đổi kỳ trong lúc chờ gửi
+  if (!sessionId) return;
   // Chốt kỳ rồi thì lượt quét còn trên máy không gửi lên được nữa.
-  const unsent = () => kkOfflinePendingScans.filter(p => p.sessionId === kkConfirmSessionId).length;
-  if (unsent()) await trySyncPendingKkScans();
-  if (unsent()) return alert(`⛔ Máy này còn ${unsent()} lượt quét của kỳ này chưa gửi lên máy chủ. Chờ gửi xong (hoặc xử lý các lượt bị từ chối ở tab quét) rồi mới Xác Nhận Toàn Bộ Đợt.`);
+  const unsent = () => kkUnsentScans().filter(p => Number(p.sessionId) === Number(sessionId));
+  if (unsent().length) await trySyncPendingKkScans();
+  if (kkConfirmSessionId !== sessionId) return;
+  const left = unsent();
+  const waiting = left.filter(p => !p.lastError).length;
+  if (waiting) return alert(`⛔ Máy này còn ${waiting} lượt quét của kỳ này chưa gửi lên máy chủ. Chờ gửi xong rồi mới Xác Nhận Toàn Bộ Đợt.`);
+  if (left.length && !confirm(`⚠️ Máy này còn ${left.length} lượt quét bị máy chủ từ chối, CHƯA được tính vào số kiểm:\n${kkRejectedScanLines(left)}\n\nChốt kỳ rồi thì không gửi lại được nữa. Vẫn tiếp tục chốt kỳ?`)) return;
   if (!confirm('Xác Nhận TOÀN BỘ đợt kiểm kê? Kỳ sẽ chuyển sang Đã chốt — khoá tuyệt đối, không ai thao tác thêm được (trừ Admin mở lại).')) return;
   try {
-    const res = await fetch(`/api/stocktake/sessions/${kkConfirmSessionId}/confirm-all`, { method: 'POST' });
+    const res = await fetch(`/api/stocktake/sessions/${sessionId}/confirm-all`, { method: 'POST' });
     if (res.status === 401) return handleSessionExpired();
     const body = await res.json().catch(() => ({}));
     if (!res.ok) { alert(body.error || 'Không xác nhận được, vui lòng thử lại.'); return; }
@@ -6803,6 +6831,7 @@ async function trySyncPendingKkScans() {
         const st = kkScanState[tabKey];
         if (st.selectedShelfId && st.session) loadKkScanCounts(tabKey);
       });
+      renderKkConfirmShelfList(); renderKkConfirmSoatShelfList(); renderKkConfirmGomMaShelfList(); // dòng ⏳ nói đúng số lượt còn chờ/bị từ chối
     }
     if (currentUser) await trySyncPendingKkConfirms(); // Xác Nhận đang đợi các lượt quét vừa gửi xong
   }
@@ -6893,7 +6922,8 @@ async function trySyncPendingKkConfirms() {
     }
   } finally {
     kkConfirmSyncInFlight = false;
-    if (changed && typeof loadKkConfirmTab === 'function' && kkConfirmSessionId) loadKkConfirmTab();
+    if (changed && kkConfirmSessionId) loadKkConfirmTab();
+    if (changed && kkConfirmGomMaSessionId) loadKkConfirmGomMaTab();
   }
 }
 
