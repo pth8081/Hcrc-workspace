@@ -43,6 +43,7 @@ async function loginAs(page, user) {
 async function main() {
   const server = await startStaticServer(PORT);
   const { browser, page } = await launchPage(PORT, state);
+  require('./testHarness').withAutoPane(page);
   const run = createRunner();
 
   try {
@@ -88,6 +89,7 @@ async function main() {
     await run.run('(b) Bấm (click DOM thật) đúng 1 thẻ "Vùng Giá Áp Dụng" để MỞ RA -> input/nút "Thêm" bên trong hiện ra thật (visible)', async () => {
       // Bấm vào <summary> (không bấm thẳng <details>) — đúng hành vi người dùng thật: click dòng tiêu đề
       // để toggle, KHÔNG dùng page.evaluate() gán .open = true (tránh né hành vi click gốc của <details>).
+      await page.revealPane('#txtPriceZoneName');
       const summary = page.locator('#txtPriceZoneName').locator('xpath=ancestor::details[1]/summary');
       await summary.click();
       const isOpenNow = await page.evaluate(() => document.getElementById('txtPriceZoneName').closest('details').open);

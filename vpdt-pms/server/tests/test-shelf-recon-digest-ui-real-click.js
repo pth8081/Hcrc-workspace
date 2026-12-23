@@ -23,6 +23,7 @@ async function main() {
   const state = createMockState({ depts: ['Siêu thị Quận 1', 'Văn Phòng'], users: [MANAGER, STAFF, ADMIN] });
   const server = await startStaticServer(PORT);
   const { browser, page } = await launchPage(PORT, state);
+  require('./testHarness').withAutoPane(page);
 
   try {
     await run.run('Nhân viên THƯỜNG (chỉ shelfRecordCreate) KHÔNG thấy khối picker người nhận ở Đối Chiếu', async () => {

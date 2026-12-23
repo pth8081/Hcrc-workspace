@@ -244,6 +244,11 @@ function vppPeriodIsOpen(p) {
   return todayStr <= p.endDate;
 }
 
+// Tab con của "📊 Báo Cáo" — cơ chế dùng chung, xem PANE_GROUPS ở core.js.
+PANE_GROUPS.vppReport = {
+  barId: 'vppReportPaneBar', rootId: 'vppSubReports', tab: () => activeVppSubTab,
+  panes: { REPORTS: [['DEPT', '🏢 Theo Phòng Ban'], ['ITEM', '📦 Theo Mặt Hàng']] }
+};
 function setVppSubTab(subTab) {
   window.scrollTo({ top: 0, behavior: 'auto' }); // Tránh "bay xuống cuối" khi đổi tab con — xem setSystemSubTab().
   // "📊 Báo Cáo" giờ TÁCH RIÊNG khỏi "🗓️ Kỳ" (10/2026, đợt "checkbox phân quyền Báo Cáo theo module/tab/
@@ -281,7 +286,7 @@ function setVppSubTab(subTab) {
 
   if (subTab === 'REGISTER') { renderVppRegPeriodOptions(); renderVppRegistrations(); renderExtraApprovalMount('VPP', 'extraApprovalMount_VPP'); }
   if (subTab === 'PERIODS') { renderVppPeriods(); renderVppDeptHeadcountTable(); renderDynamicInputsForModule('VPP', 'dynamicFieldsContainer_VPP'); refreshVppEligibleCounts(); }
-  if (subTab === 'REPORTS') { renderVppReportPeriodOptions(); renderVppReports(); }
+  if (subTab === 'REPORTS') { renderVppReportPeriodOptions(); renderVppReports(); renderPaneBar('vppReport'); }
 }
 
 // ============ ĐĂNG KÝ (mọi nhân viên) ============

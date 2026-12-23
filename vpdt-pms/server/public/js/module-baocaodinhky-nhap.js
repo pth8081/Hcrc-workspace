@@ -81,6 +81,11 @@ function formatDateVN(value) {
   return m ? `${m[3]}/${m[2]}/${m[1]}` : str;
 }
 
+// Tab con của "Kỳ Báo Cáo" — cơ chế dùng chung, xem PANE_GROUPS ở core.js.
+PANE_GROUPS.reportPeriods = {
+  barId: 'prPeriodsPaneBar', rootId: 'prSubPeriods', tab: () => activePeriodicReportSubTab, noRemember: ['FORM'],
+  panes: { PERIODS: [['LIST', '📋 Danh Sách Kỳ'], ['FORM', '➕ Tạo Kỳ Mới']] }
+};
 function setPeriodicReportSubTab(subTab) {
   window.scrollTo({ top: 0, behavior: 'auto' }); // Tránh "bay xuống cuối" khi đổi tab con — xem setSystemSubTab().
   // Mục 0 (10/2026, đợt "không bỏ qua bất kỳ subtab nào"): AND thêm checkbox periodicReportEntry/
@@ -118,6 +123,7 @@ function setPeriodicReportSubTab(subTab) {
 
   if (subTab === 'ENTRY') { renderPrEntryPeriodOptions(); renderPrEntryTable(); renderDynamicInputsForModule('REPORT_ENTRY', 'dynamicFieldsContainer_REPORT_ENTRY'); }
   if (subTab === 'PERIODS') { renderReportDeptCheckboxes(); renderPrPeriodsTable(); renderDynamicInputsForModule('REPORT_PERIOD', 'dynamicFieldsContainer_REPORT_PERIOD'); }
+  renderPaneBar('reportPeriods'); // gọi ở MỌI tab: rời tab rồi quay lại thì về Danh Sách Kỳ
   if (subTab === 'AGGREGATE') { renderPrAggPeriodOptions(); }
   if (subTab === 'PUBLISHED') { renderPrPublishedTable(); }
 }
@@ -510,6 +516,7 @@ async function createReportPeriod(e) {
   document.getElementById('prPeriodDeptAll').checked = false;
   renderReportDeptCheckboxes();
   renderPrPeriodsTable();
+  setPane('reportPeriods', 'LIST');
 }
 
 function prPeriodStatusBadge(p) {

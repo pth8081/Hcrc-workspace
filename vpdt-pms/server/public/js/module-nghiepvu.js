@@ -904,7 +904,7 @@ const NGHIEP_VU_DOCS = {
       { label: 'Tổng hợp & trình chiếu', sub: 'Gộp toàn bộ phòng ban', kind: 'approved' },
     ] },
     steps: [
-      { role: 'Quản trị', text: 'mở <b>🗂️ Điều Hành ▾ → 📅 Báo Cáo Định Kỳ</b> (sidebar) → tab <b>"📅 Kỳ Báo Cáo"</b> → tạo kỳ mới (mẫu, tần suất, hạn chót) để mở đợt nhập cho các phòng ban.' },
+      { role: 'Quản trị', text: 'mở <b>🗂️ Điều Hành ▾ → 📅 Báo Cáo Định Kỳ</b> (sidebar) → tab <b>"📅 Kỳ Báo Cáo"</b> → tab con <b>"➕ Tạo Kỳ Mới"</b> → tạo kỳ mới (mẫu, tần suất, hạn chót) để mở đợt nhập cho các phòng ban.' },
       { role: 'Người phụ trách phòng ban', text: 'ở tab <b>"📝 Nhập Báo Cáo"</b> → chọn kỳ báo cáo đang mở cho phòng ban mình → điền Tiêu Đề báo cáo → tải lên 1 hoặc nhiều file PDF (hệ thống tự ghép thành 1 file duy nhất, giữ nguyên định dạng từng trang) → bấm <b>"💾 Lưu Nháp"</b> để lưu tạm hoặc <b>"📤 Gửi Báo Cáo"</b> để nộp chính thức đúng hạn.' },
       { role: 'Quản trị', text: 'tab <b>"🧩 Tổng Hợp"</b> → gộp báo cáo PDF của toàn bộ phòng ban đã nộp trong kỳ thành 1 bản trình chiếu chung.' },
       { text: 'Xem lại bản đã gộp: tab <b>"📣 Đã Phát Hành"</b>.' },
@@ -973,7 +973,7 @@ const NGHIEP_VU_DOCS = {
       { role: 'Người đăng ký', text: 'vào <b>🏢 Hành Chính ▾ → 🖇️ Văn phòng phẩm</b> (sidebar) → tab <b>"📝 Đăng Ký"</b> → (nếu được cấp quyền <b>"🔀 Đăng Ký Hộ Phòng Ban Khác"</b>, sẽ thấy thêm ô "Đăng ký hộ phòng ban" — chọn đúng phòng muốn đăng ký hộ, mặc định là phòng của chính mình) → chọn kỳ đăng ký đang mở → tick chọn mặt hàng và nhập Số Lượng cho từng dòng cần (chỉ dòng nhập số lượng > 0 mới tính là đã chọn, có ô tìm nhanh theo tên mặt hàng) → theo dõi tổng tiền ở khung dưới bảng.' },
       { text: 'Bấm "💾 Kết Thúc Chọn (Lưu Nháp)" để lưu tạm, sửa lại được sau; khi đã ưng thì bấm <b>"Gửi phê duyệt"</b> để gửi chính thức. Lỡ gửi nhầm mà CHƯA ai duyệt (còn ở bước 1) thì bấm <b>"🚫 Hủy Đăng Ký"</b> ngay ở danh sách để rút lại.' },
       { role: 'Người duyệt', text: 'vào mục ✅ Phê Duyệt (sidebar) → tìm đúng hồ sơ VPP đang chờ → bấm Duyệt hoặc Từ chối, hoặc "Yêu Cầu Bổ Sung" để trả về Nháp cho người đăng ký sửa lại.' },
-      { role: 'Quản trị', text: 'tab <b>"📅 Kỳ Đăng Ký"</b> để mở/kết thúc từng kỳ; tab <b>"📊 Báo Cáo Tổng Hợp"</b> để xem tổng hợp toàn công ty theo kỳ.' },
+      { role: 'Quản trị', text: 'tab <b>"📅 Kỳ Đăng Ký"</b> để mở/kết thúc từng kỳ; tab <b>"📊 Báo Cáo Tổng Hợp"</b> để xem tổng hợp toàn công ty theo kỳ, chia hai tab con 🏢 Theo Phòng Ban và 📦 Theo Mặt Hàng.' },
     ],
     footer: { left: [
       { label: 'Ngân sách theo phòng ban', text: 'quản trị có thể cấu hình mức riêng cho từng người, hoặc chặn theo tổng ngân sách cả phòng — 2 kiểu này không dùng cùng lúc cho 1 phòng ban. Cảnh báo LIVE ngay khi đang chọn mặt hàng nếu vượt phần còn lại, nhưng CHẶN THẬT chỉ xảy ra lúc bấm "Gửi phê duyệt" (tải lại số liệu mới nhất rồi mới chặn — server cũng tự kiểm tra lại lần nữa).' },
@@ -1424,7 +1424,7 @@ const NGHIEP_VU_DOCS = {
     steps: [
       { role: 'Nhân viên', text: 'vào <b>💼 Nhân Sự → ⏱️ Công &amp; Phép</b> (sidebar) → tab <b>"🙋 Của Tôi"</b> → bấm <b>"📝 Nộp Đơn Nghỉ Phép"</b> → chọn loại phép + số ngày/giờ → có thể bấm <b>"🔍 Xem Quy Trình"</b> để xem trước ai sẽ duyệt → gửi. Nhân viên chấm công theo ca (SHIFT_BASED) nộp đơn "Xin Đổi Ca" tương tự (cũng có nút Xem Quy Trình riêng).' },
       { role: 'Quản lý trực tiếp / Nhân Sự', text: 'tab <b>"✅ Duyệt Nghỉ Phép"</b> → tìm đơn đang chờ (của nhân viên thuộc quyền quản lý, đệ quy mọi cấp dưới) → Duyệt hoặc Từ chối — Duyệt Phép Năm mới trừ quỹ phép, các loại phép khác chỉ ghi nhận chấm công.' },
-      { role: 'Quản lý siêu thị', text: 'phân ca cho nhân viên: tab <b>"📅 Phân Ca Siêu Thị"</b> → bấm <b>"➕ Phân Ca Mới"</b>.' },
+      { role: 'Quản lý siêu thị', text: 'phân ca cho nhân viên: tab <b>"📅 Phân Ca Siêu Thị"</b> → tab con <b>"📅 Lịch Phân Ca"</b> → bấm <b>"➕ Phân Ca Mới"</b>. Yêu cầu đổi ca chờ duyệt nằm ở tab con <b>"🔄 Yêu Cầu Đổi Ca"</b> (có số đang chờ).' },
       { text: 'Tab "🛠️ Quản Lý & Cấu Hình" chia thành <b>hàng tab con</b>: Chấm Công / Phép Năm / Giờ Hành Chính & Ngày Lễ / Mẫu Ca / Máy Chấm Công.' },
       { role: 'Nhân Sự', text: 'tab <b>"🛠️ Quản Lý & Cấu Hình"</b> để: bổ sung bản ghi công thủ công ("➕ Bổ Sung Bản Ghi Công"), tạo/sửa phép năm từng người ("➕ Tạo/Sửa Phép Năm"), cấu hình giờ hành chính, ngày lễ, mẫu ca làm việc ("➕ Thêm Mẫu Ca", sửa 1 ca đã tạo bằng nút "✏️ Sửa" ở cột Thao Tác, "Ngừng dùng"/"Bật lại"), hoặc tạo API Key cho máy chấm công.' },
     ],
@@ -1714,7 +1714,7 @@ const SYSTEM_DOCS = {
       { label: 'Lưu lại', sub: 'Áp dụng ngay lần đăng nhập sau', kind: 'approved' },
     ] },
     steps: [
-      { role: 'Quản trị viên', text: 'vào <b>Hệ Thống → ⚙️ Quản Trị → 🔐 Phân Quyền</b> → kéo xuống bảng danh sách tài khoản, tìm đúng tài khoản → bấm <b>"Sửa"</b> (form tạo/sửa tài khoản nằm ngay đầu chính tab này — hệ thống KHÔNG có màn "Người Dùng" riêng trên sidebar).' },
+      { role: 'Quản trị viên', text: 'vào <b>Hệ Thống → ⚙️ Quản Trị → 🔐 Phân Quyền</b> → tab con <b>"👤 Người Dùng"</b> (mở sẵn), tìm đúng tài khoản → bấm <b>"Sửa"</b>. Màn tự sang tab con <b>"✏️ Đang Thêm / Sửa"</b>; lưu hoặc Hủy xong thì tự về danh sách.' },
       { role: 'Quản trị viên', text: 'kéo xuống khối <b>"Phân Quyền"</b> — cây quyền chia theo từng module (Văn Bản, Tài Chính, Nhân Sự, Vận Hành, Hệ Thống...), mỗi khối là 1 nhóm checkbox riêng, tick đúng quyền cần cấp.' },
       { role: 'Quản trị viên', text: '3 khối nhạy cảm Nhân Sự (Hồ Sơ/Hợp Đồng/Lương) hiện RIÊNG với ghi chú "không tự động mở cho admin" — phải tick tường minh dù tài khoản đã có quyền admin chung.' },
       { role: 'Quản trị viên', text: 'bấm <b>"Lưu Người Dùng &amp; Phân Quyền"</b> — quyền mới có hiệu lực ngay từ lượt tải lại trang / đăng nhập sau của tài khoản đó (không cần đăng xuất-vào lại ngay lập tức nếu đang F5 lại trang).' },
@@ -1741,7 +1741,7 @@ const SYSTEM_DOCS = {
       { label: 'Xác Nhận Áp Dụng', sub: 'Ghi trực tiếp vào hệ thống', kind: 'approved' },
     ], decision: { atIndex: 2, approveLabel: 'Bấm Xác Nhận', rejectLabel: 'Bấm Hủy', rejectBox: { label: 'Không thay đổi gì', sub: 'Huỷ bỏ toàn bộ file vừa đọc' }, loopBackToIndex: 0, loopBackLabel: 'Sửa lại file rồi nhập lại' } },
     steps: [
-      { role: 'Quản trị viên', text: 'vào <b>Hệ Thống → ⚙️ Quản Trị → 🔐 Phân Quyền</b> → kéo xuống khối <b>"🧮 Ma Trận Phân Quyền"</b> (nằm ngay dưới khối Import Excel Người Dùng).' },
+      { role: 'Quản trị viên', text: 'vào <b>Hệ Thống → ⚙️ Quản Trị → 🔐 Phân Quyền</b> → tab con <b>"🧮 Ma Trận & Gán Hàng Loạt"</b> (khối Gán/Gỡ Nhóm hàng loạt cũng ở đây).' },
       { role: 'Quản trị viên', text: 'bấm <b>"📤 Xuất Excel Người Dùng"</b> (1 dòng = 1 tài khoản) hoặc <b>"📤 Xuất Excel Nhóm Phân Quyền"</b> (1 dòng = 1 nhóm) — mỗi loại là 1 file .xlsx RIÊNG, không gộp chung.' },
       { role: 'Quản trị viên', text: 'mở file Excel vừa tải: mỗi cột quyền có TÊN TIẾNG VIỆT đúng như nhãn checkbox thật ở cây phân quyền (VD "Hành Chính &gt; Đăng Ký Xe", "Đăng Ký Xe — Người Điều Hành Xe...") — gõ <b>Y</b>/<b>N</b> để bật/tắt (file cũ còn ghi TRUE/FALSE từ trước 10/2026 vẫn nhập lại được bình thường). Quyền hiếm chưa có nhãn tiếng Việt vẫn hiện được, chỉ ở dạng kỹ thuật <b>"Q_&lt;tên quyền&gt;"</b>. Cột "NhomPhanQuyen" (sheet Người Dùng) và "BaoCao_MucBoSung" (cả 2 sheet) nhận nhiều giá trị cách nhau bằng dấu <b>;</b>. KHÔNG đổi cột đầu tiên (Username/TenNhom) — đó là khoá để hệ thống nhận diện đúng ai/nhóm nào.' },
       { role: 'Quản trị viên', text: 'sửa xong, bấm <b>"📥 Import Người Dùng"</b> hoặc <b>"📥 Import Nhóm Phân Quyền"</b> tương ứng đúng file vừa sửa → hệ thống hiện bảng xem trước, chỉ liệt kê dòng THỰC SỰ có thay đổi so với dữ liệu hiện tại, dòng nào không tìm thấy/trùng trong file sẽ báo rõ và không cho tick.' },
@@ -1792,11 +1792,11 @@ const SYSTEM_DOCS = {
       { label: 'Lưu Tất Cả Danh Sách', sub: 'Tạo cùng lúc toàn bộ', kind: 'approved' },
     ], decision: { atIndex: 2, approveLabel: 'Không trùng', rejectLabel: 'Trùng tên đăng nhập', rejectBox: { label: 'Báo lỗi trùng', sub: 'Chỉ rõ dòng nào trùng' }, loopBackToIndex: 0, loopBackLabel: 'Sửa lại tên đăng nhập' } },
     steps: [
-      { role: 'Quản trị viên', text: 'vào <b>Hệ Thống → ⚙️ Quản Trị → 🔐 Phân Quyền</b> — form tạo/sửa tài khoản LUÔN hiện sẵn ngay đầu tab (không có nút "+ Thêm" riêng, cũng không có màn "Người Dùng" tách riêng trên sidebar) → điền Vị Trí (HO/Siêu Thị), Tên đăng nhập, Mật khẩu, Họ và Tên, Email, Số điện thoại, Phòng Ban (hoặc Siêu Thị), Chức Danh.' },
+      { role: 'Quản trị viên', text: 'vào <b>Hệ Thống → ⚙️ Quản Trị → 🔐 Phân Quyền</b> → tab con <b>"👤 Người Dùng"</b> → bấm <b>"+ Thêm Người Dùng Mới"</b> → điền Vị Trí (HO/Siêu Thị), Tên đăng nhập, Mật khẩu, Họ và Tên, Email, Số điện thoại, Phòng Ban (hoặc Siêu Thị), Chức Danh.' },
       { role: 'Quản trị viên', text: 'tạo hàng loạt: điền xong 1 người → bấm <b>"➕ Thêm Vào Danh Sách"</b> (chưa gửi lên server) thay vì lưu ngay, lặp lại cho từng người tiếp theo — danh sách tạm hiện ở khối "📋 Danh Sách Người Dùng Chờ Lưu".' },
       { role: 'Quản trị viên', text: 'điền xong hết danh sách tạm → bấm <b>"💾 Lưu Tất Cả Danh Sách"</b> — hệ thống tự kiểm tra trùng tên đăng nhập (cả trong danh sách tạm lẫn với tài khoản đã có) trước khi tạo, báo rõ dòng nào trùng nếu có.' },
       { role: 'Quản trị viên', text: 'tạo 1 người lẻ thì bấm thẳng <b>"Lưu Người Dùng &amp; Phân Quyền"</b> (nút tím ngoài cùng bên phải) thay vì đưa vào danh sách chờ.' },
-      { role: 'Quản trị viên', text: 'tài khoản mới chỉ có quyền tối thiểu — bấm <b>"Sửa"</b> lại đúng tài khoản đó trong bảng danh sách bên dưới để tick quyền (xem mục 🔑 Phân Quyền).' },
+      { role: 'Quản trị viên', text: 'tài khoản mới chỉ có quyền tối thiểu — bấm <b>"Sửa"</b> lại đúng tài khoản đó ở tab con "👤 Người Dùng" để tick quyền (xem mục 🔑 Phân Quyền).' },
       { role: 'Quản trị viên', text: 'tạo hàng loạt bằng Excel (đợt HO/Siêu Thị lớn): bấm <b>"📄 Tải File Mẫu (.xlsx)"</b> — file mẫu có đủ 9 cột khớp ĐÚNG form tạo tay (username/pass/name/email/phone/dept/jobtitle/postype/startdate), điền xong bấm <b>"📥 Import Excel"</b> chọn file lên để xem trước.' },
       { role: 'Quản trị viên', text: 'ở bảng xem trước, dòng nào có Vị Trí/Phòng Ban (Siêu Thị)/Chức Danh/Ngày Vào Làm Việc KHÔNG khớp đúng danh mục hiện có sẽ bị CHẶN CỨNG (không có ô tick, cột "Ghi chú" nêu rõ lỗi) — phải sửa lại đúng trong file Excel rồi tải lên lại, không có cách nào nhập dòng lỗi qua được.' },
       { role: 'Quản trị viên', text: 'dòng hợp lệ mới có ô tick "Nhập?" (hoặc chọn Bỏ qua/Ghi đè nếu username đã có tài khoản) — bấm <b>"✅ Xác Nhận Import"</b> để tạo/ghi đè hàng loạt.' },
@@ -1968,7 +1968,7 @@ const SYSTEM_DOCS = {
       { label: 'Áp dụng ngay', sub: 'Mọi form liên quan cập nhật', kind: 'approved' },
     ], decision: { atIndex: 1, approveLabel: 'Không ai đang dùng', rejectLabel: 'Đang có dữ liệu tham chiếu', rejectBox: { label: 'Chặn xoá', sub: 'Báo rõ đang dùng ở đâu' }, loopBackToIndex: 1, loopBackLabel: 'Xử lý dữ liệu tham chiếu trước' } },
     steps: [
-      { role: 'Quản trị viên', text: 'vào <b>Hệ Thống → ⚙️ Quản Trị → 🗂️ Quản Lý Danh Mục</b> (tab con, cùng hàng với Cấu Hình Email/Phân Quyền) → tìm đúng khối danh mục cần sửa (Phòng Ban/Siêu Thị/Chức Danh/Loại Hợp Đồng...).' },
+      { role: 'Quản trị viên', text: 'vào <b>Hệ Thống → ⚙️ Quản Trị → 🗂️ Quản Lý Danh Mục</b> (tab con, cùng hàng với Cấu Hình Email/Phân Quyền) → chọn nhóm (🏢 Tổ Chức / 👤 Nhân Sự / 🚗 Xe & Phòng Họp / 🏷️ Hàng Hóa & Giá / 📄 Giấy Tờ & Khác) → tìm đúng khối danh mục cần sửa (Phòng Ban/Siêu Thị/Chức Danh/Loại Hợp Đồng...).' },
       { role: 'Quản trị viên', text: 'bấm <b>"+ Thêm"</b> để tạo mới, hoặc <b>"✏️ Sửa"</b>/<b>"🗑️ Xoá"</b> ngay tại dòng danh mục đã có.' },
       { role: 'Quản trị viên', text: 'nếu xoá 1 giá trị ĐANG được dùng ở hồ sơ/form khác, hệ thống chặn lại và báo rõ lý do — phải xử lý xong dữ liệu đang tham chiếu (đổi sang giá trị khác) trước khi xoá được.' },
       { role: 'Quản trị viên', text: '<b>"☑️ Chọn nhiều để xoá cùng lúc"</b> (10/2026, theo yêu cầu người dùng): tick checkbox từng dòng, hoặc tick <b>"Chọn tất cả"</b> ở đầu danh sách → thanh <b>"Đã chọn N mục"</b> hiện ra → bấm <b>"🗑️ Xoá N Mục Đã Chọn"</b> để xoá cả loạt trong 1 lượt lưu (thay vì bấm Xoá từng dòng). Áp dụng cho 10 danh mục dạng danh sách tên đơn giản (Phòng Ban, Siêu Thị, Giấy Phép, Hãng Taxi, Vùng Giá Áp Dụng, Loại Dịch Vụ CNTT, Phân Loại Tài Liệu, Chức Danh Khối VP/HO, Loại Đào Tạo, Lý Do Đánh Giá Chuyến Xe) — CHƯA áp dụng cho danh mục dạng nhiều-field (Khối/Ban, Loại Xe Cụ Thể, Vị Trí Làm Việc, Phòng Họp...), để đợt sau.' },
@@ -2103,12 +2103,12 @@ const SYSTEM_DOCS = {
       { label: 'Lưu', sub: 'Có hiệu lực ngay, không restart', kind: 'approved' },
     ], decision: { atIndex: 1, approveLabel: 'Gửi thử thành công', rejectLabel: 'Gửi thử lỗi', rejectBox: { label: 'Sửa lại cấu hình', sub: 'Kiểm tra Host/Port/tài khoản' }, loopBackToIndex: 0, loopBackLabel: 'Nhập lại thông số' } },
     steps: [
-      { role: 'Quản trị viên', text: 'vào <b>Hệ Thống → ⚙️ Quản Trị → 📧 Cấu Hình Email</b> (tab con) → điền Host/Port/Email người gửi/Tài khoản đăng nhập SMTP.' },
+      { role: 'Quản trị viên', text: 'vào <b>Hệ Thống → ⚙️ Quản Trị → 📧 Cấu Hình Email</b> → tab con <b>"📮 Máy Chủ Gửi"</b> → điền Host/Port/Email người gửi/Tài khoản đăng nhập SMTP.' },
       { role: 'Quản trị viên', text: 'bấm 1 trong 3 nút chọn nhanh kiểu mã hoá (<b>Không mã hoá/TLS/SSL</b>) — Port tự đổi sang giá trị chuẩn tương ứng (25/587/465).' },
       { role: 'Quản trị viên', text: 'bấm <b>"Gửi Thử"</b> để xác minh cấu hình đúng trước khi lưu chính thức.' },
       { role: 'Quản trị viên', text: 'bấm <b>"Lưu"</b> — có hiệu lực ngay, không cần khởi động lại server.' },
       { role: 'Quản trị viên', text: 'muốn giảm email trùng lặp: <b>chuyển sang tab "🔔 Thông Báo Email Phê Duyệt"</b> (tab con RIÊNG ngay cạnh "📧 Cấu Hình Email", KHÔNG phải 1 khối kéo xuống bên trong màn này) → trong bảng "Phân Hệ", tick/bỏ tick từng module ở cột <b>"Cần Phê Duyệt"</b> (email gửi người duyệt) hoặc <b>"Kết Quả Duyệt"</b> (email gửi người trình) → bấm <b>"Lưu Cấu Hình"</b>.' },
-      { role: 'Quản trị viên', text: 'các sự kiện email không thuộc 2 nhóm trên (VD Văn Bản Trình xin ý kiến, Hỗ Trợ IT huỷ khẩn cấp/ticket) nằm ở khối <b>"🧩 Sự Kiện Đặc Thù Riêng Từng Phân Hệ"</b> cuối chính tab đó — mặc định giữ nguyên hành vi cũ (BẬT).' },
+      { role: 'Quản trị viên', text: 'các sự kiện email không thuộc 2 nhóm trên (VD Văn Bản Trình xin ý kiến, Hỗ Trợ IT huỷ khẩn cấp/ticket) nằm ở khối <b>"🧩 Sự Kiện Đặc Thù Riêng Từng Phân Hệ"</b> ở tab con <b>"🧩 Sự Kiện Riêng"</b> — mặc định giữ nguyên hành vi cũ (BẬT).' },
     ],
     footer: { left: [
       { label: 'Mặc định chỉ mô phỏng', text: 'chưa nhập SMTP Server ở màn này thì hệ thống chỉ MÔ PHỎNG gửi email (ghi Nhật Ký Hệ Thống, không gửi thật).' },
@@ -2282,8 +2282,8 @@ const NGHIEP_VU_DAOTAO_CONTENT = {
     ] },
     steps: [
       { text: 'vào tab <b>📊 Dashboard</b> (tab đầu tiên trên thanh LMS Đào Tạo) — số liệu tự tính lại mỗi lần mở tab hoặc đổi Tháng/Năm, không cần bấm nút làm mới.' },
-      { text: 'khối "📅 Theo Kế Hoạch Tháng": đổi ô Tháng ở góc khối để xem đúng tháng cần — mặc định mở sẵn tháng hiện tại.' },
-      { text: 'khối "📈 Tổng Hợp Năm": đổi ô Năm để xem đúng năm cần — mặc định mở sẵn năm hiện tại, danh sách năm tự gồm mọi năm đã có Lớp Học.' },
+      { text: 'tab con "📅 Theo Kế Hoạch Tháng": đổi ô Tháng ở góc khối để xem đúng tháng cần — mặc định mở sẵn tháng hiện tại.' },
+      { text: 'tab con "📈 Tổng Hợp Năm": đổi ô Năm để xem đúng năm cần — mặc định mở sẵn năm hiện tại, danh sách năm tự gồm mọi năm đã có Lớp Học.' },
     ],
     footer: { left: [
       { label: '📅 Theo Kế Hoạch Tháng', text: 'Số Lớp/CBNV Được Đào Tạo/Tỷ Lệ Hoàn Thành (Thực Tế/Kế Hoạch) của đúng 1 tháng đang chọn — cùng cách tính với khối "🎯 Theo Dõi Thực Hiện" ở tab Kế Hoạch Đào Tạo.' },
