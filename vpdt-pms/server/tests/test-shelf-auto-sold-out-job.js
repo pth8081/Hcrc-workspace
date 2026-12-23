@@ -38,12 +38,14 @@ function makeFakeSalesSnapshotStoreForShelf(store) {
   return {
     async getSalesQuantityMapForMaDiems(maDiems) {
       const out = {};
-      for (const code of maDiems) { if (store.salesByMaDiem && store.salesByMaDiem[code]) out[code] = store.salesByMaDiem[code]; }
+      for (const code of maDiems) { if (store.salesByMaDiem && store.salesByMaDiem[code]) out[code] = { fetchedAt: store.fetchedAt || new Date().toISOString(), ...store.salesByMaDiem[code] }; }
       return out;
     }
   };
 }
 function requireFreshShelfAutoSoldOut(store) {
+  // Mặc định coi các dòng đã chốt mốc từ lúc chưa bán gì; bài kiểm tra chốt mốc đặt store.unsettled.
+  if (!store.unsettled) store.shelfRecords.forEach(r => { if (r.qtySettledFor === undefined) { r.qtySettledFor = r.lastScannedAt || r.createdAt; r.qtySettledBase = 0; } });
   const recordStorePath = require.resolve('../lib/recordStore');
   const appDataPath = require.resolve('../lib/appData');
   const snapshotStorePath = require.resolve('../lib/salesQuantitySnapshotStore');
@@ -73,6 +75,48 @@ async function test(name, fn) {
 async function main() {
   console.log('== jobs/shelfAutoSoldOut.js ==');
   const NOW = new Date().toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+
+  // ----- v32.87: số bán về trễ -----
+  const { formatCreatedAt, markShelfNewCount, trackShelfRecount } = require('../lib/shelfRecordUpsert');
+  const T0 = new Date(Date.now() - 1000); // lúc đếm
+  const at = formatCreatedAt(T0), min = (m) => new Date(T0.getTime() + m * 60000).toISOString();
+  const row = (id, quantity, sold, over) => { const r = { id, dept: 'A', shelfLocationId: 1, maHang: 'M', maVach: '', quantity, expiryDate: '', createdAt: at, lastScannedAt: at, ...over }; if (sold !== undefined) markShelfNewCount(r, sold); return r; };
+  const old = (id, quantity) => row(id, quantity, undefined, { createdAt: '08:00:00 01/01/2026', lastScannedAt: '08:00:00 01/01/2026' });
+  const sim = async (records, rounds, hook) => { // rounds: [[phút sau lúc đếm, số bán]]
+    const store = { unsettled: true, shelfRecords: records, storeExternalCodes: { A: '004' }, salesByMaDiem: { '004': { byMaHang: {} } } };
+    const { runShelfAutoSoldOut, cleanup } = requireFreshShelfAutoSoldOut(store); const out = [];
+    try { for (const [m, sold] of rounds) { store.fetchedAt = min(m); store.salesByMaDiem['004'].byMaHang = sold === null ? {} : { M: sold }; if (hook) hook(store, m); await runShelfAutoSoldOut(); out.push(store.shelfRecords.map(r => r.quantity).join('/')); } } finally { cleanup(); }
+    return out;
+  };
+  // Mốc phút lấy theo hôm nay; chạy sát nửa đêm thì bỏ qua vì fetchedAt sẽ rơi sang ngày mai.
+  if (new Date(T0.getTime() + 200 * 60000).getDate() === T0.getDate()) {
+    await test('v32.87: hàng bán trước lúc đếm về trễ KHÔNG làm dòng vừa đếm bị đánh dấu hết, kể cả ở các lượt sau', async () => {
+      assert.deepStrictEqual(await sim([row(1, 4, 5)], [[15, 9], [45, 9], [75, 12], [105, 13]]), ['4', '4', '4', '0']);
+      assert.deepStrictEqual(await sim([row(1, 4, 5)], [[180, 40], [190, 43], [195, 44]]), ['4', '4', '0'], 'BRGMART lỗi nhiều giờ rồi về dồn');
+    });
+    await test('v32.87: đếm lại dòng có sẵn và dòng chưa biết số bán lúc đếm cũng được chờ mốc', async () => {
+      const again = old(1, 10); trackShelfRecount(again, 10, 3); again.lastScannedAt = at;
+      assert.deepStrictEqual(await sim([again], [[15, 14], [45, 23], [75, 24]]), ['10', '10', '0']);
+      assert.deepStrictEqual(await sim([row(1, 4)], [[15, 9], [45, 13]]), ['4', '0']);
+    });
+    await test('v32.87: hàng bán chậm vẫn tự đánh dấu hết; lượt lấy số quá sát lúc đếm chưa được làm mốc', async () => {
+      assert.deepStrictEqual(await sim([row(1, 1, 0)], [[15, null], [45, 1]]), ['1', '0']);
+      assert.deepStrictEqual(await sim([row(1, 4, 5)], [[3, 5], [33, 9], [63, 13]]), ['4', '4', '0']);
+    });
+    await test('v32.87: phần bán trễ không làm dòng cũ hết nhầm khi chưa chắc; dòng cũ không đếm hôm nay thì như trước', async () => {
+      assert.deepStrictEqual(await sim([old(1, 6)], [[15, 6]]), ['0']);
+      assert.deepStrictEqual(await sim([old(1, 6), row(2, 4, 5)], [[15, 9]]), ['6/4']);
+      assert.deepStrictEqual(await sim([old(1, 6), row(2, 4, 5)], [[15, 9], [45, 13]]), ['6/4', '0/0']);
+    });
+    await test('v32.87: chạy lại cùng số bán không đổi gì; đếm lại thì phải chốt mốc mới', async () => {
+      assert.deepStrictEqual(await sim([old(1, 10), row(2, 4, 5), row(3, 4, 5)], [[15, 7], [45, 12], [46, 12], [47, 12]]), ['10/4/4', '10/0/4', '10/0/4', '10/0/4']);
+      const res = await sim([row(1, 4, 5)], [[15, 9], [45, 12], [75, 16]], (s, m) => { if (m === 45) { const r = s.shelfRecords[0]; r.quantity = 3; r.lastScannedAt = formatCreatedAt(new Date(T0.getTime() + 1000)); trackShelfRecount(r, 4, 12); } });
+      assert.deepStrictEqual(res, ['4', '3', '0']);
+    });
+    await test('v32.87: số bán còn sót của hôm qua không được dùng', async () => {
+      assert.deepStrictEqual(await sim([old(1, 6)], [[-1500, 50]]), ['6']);
+    });
+  }
 
   await test('v32.71: chạy nhiều lượt trong ngày KHÔNG trừ lặp số bán vào dòng kế tiếp', async () => {
     const lot = (id, quantity, exp) => ({ id, dept: 'Siêu thị A', shelfLocationId: 601, maHang: 'SKU1', maVach: '', quantity, expiryDate: exp, createdAt: NOW, lastScannedAt: NOW });

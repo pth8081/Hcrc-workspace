@@ -26,7 +26,9 @@
 // động, không phải người thao tác tay — không giả mạo thành 1 người dùng thật nào.
 const { getAllForCollection, withLockedRecordForCollection } = require('../lib/recordStore');
 const { applyShelfRecordEdit } = require('../lib/shelfStockEdit');
-const { computeShelfSalesAllocationByRecordId } = require('../lib/shelfSalesAllocation');
+const { computeShelfSalesAllocationByRecordId, isShelfRecordCreatedToday } = require('../lib/shelfSalesAllocation');
+const { localIsoDate } = require('../lib/shelfRecordUpsert');
+const { parseVNDateTime } = require('../lib/recordActions');
 const { getAppDataValue } = require('../lib/appData');
 const { getSalesQuantityMapForMaDiems } = require('../lib/salesQuantitySnapshotStore');
 
@@ -36,6 +38,24 @@ const SYSTEM_USER = Object.freeze({
   dept: null,
   perms: Object.freeze({ admin: true })
 });
+
+// Số bán BRGMART về trễ (30 phút một lượt): hàng bán TRƯỚC lúc đếm có thể nằm trong lượt về SAU lúc đếm, trông như vừa bán
+// hết số vừa đếm. Vì vậy dòng đếm hôm nay phải "chốt mốc": lượt số bán đầu tiên lấy sau lúc đếm ít nhất SETTLE_MS được ghi
+// làm mốc (qtySettledBase, đi kèm qtySettledFor = lúc đếm), chỉ phần bán THÊM sau mốc đó mới được dùng để tự đánh dấu bán
+// hết. Chỉ job này dùng mốc; cột Còn Lại trên màn hình không đổi.
+const SETTLE_MS = 10 * 60 * 1000;
+const countedKey = (r) => r.soldOutSince || r.lastScannedAt || r.createdAt;
+function needsSettle(r) {
+  return Number(r.quantity) > 0 && !!r.maHang && isShelfRecordCreatedToday(countedKey(r)) && r.qtySettledFor !== countedKey(r);
+}
+// Bản sao để chia số bán theo cách thận trọng: phần bán trước mốc không trừ vào dòng vừa đếm; chưa có mốc thì chưa trừ gì.
+function withSettledBase(r, sold) {
+  if (!isShelfRecordCreatedToday(countedKey(r)) || (Number(r.quantity) <= 0 && !r.soldOutSince)) return r;
+  const today = localIsoDate(new Date());
+  const settled = r.qtySettledFor === countedKey(r) ? Number(r.qtySettledBase) || 0 : sold;
+  const marks = r.qtyDropDay === today ? r : { ...r, qtyDropDay: today, qtyDropSum: 0, qtyCountBase: undefined, qtyNewBase: undefined };
+  return { ...marks, qtyCountBase: Math.max(Number(marks.qtyCountBase) || 0, settled) };
+}
 
 async function runShelfAutoSoldOut() {
   let markedCount = 0;
@@ -53,8 +73,10 @@ async function runShelfAutoSoldOut() {
         const codes = [...new Set(String(raw).split(',').map(s => s.trim()).filter(Boolean))];
         if (!codes.length) continue;
         const map = await getSalesQuantityMapForMaDiems(codes);
-        const entries = codes.map(c => map[c]).filter(Boolean);
+        // Chỉ số lấy trong HÔM NAY: số hôm qua còn sót (siêu thị chưa bán gì hôm nay) không được trừ vào hôm nay.
+        const entries = codes.map(c => map[c]).filter(e => e && e.fetchedAt && localIsoDate(new Date(e.fetchedAt)) === localIsoDate(new Date()));
         if (!entries.length) continue; // chưa có snapshot (vừa khởi động, hoặc chưa đồng bộ thành công lần nào)
+        const fetchedAt = Math.min(...entries.map(e => new Date(e.fetchedAt).getTime()));
         const byMaHang = {};
         for (const e of entries) for (const [maHang, qty] of Object.entries(e.byMaHang || {})) byMaHang[maHang] = (byMaHang[maHang] || 0) + qty;
 
@@ -62,9 +84,23 @@ async function runShelfAutoSoldOut() {
         // snapshotQtyById — quantity ĐÚNG lúc tính allocation (xem lớp chắn race-condition ngay dưới).
         const snapshotQtyById = new Map(deptRecords.map(r => [r.id, Number(r.quantity) || 0]));
         const snapshotScanById = new Map(deptRecords.map(r => [r.id, r.lastScannedAt]));
+        const soldOf = (r) => Math.max(0, Number(byMaHang[r.maHang]) || 0);
+        for (const r of deptRecords.filter(needsSettle)) {
+          const countedAt = parseVNDateTime(countedKey(r)) || new Date(countedKey(r));
+          if (fetchedAt - countedAt.getTime() < SETTLE_MS) continue;
+          try {
+            await withLockedRecordForCollection('shelfRecords', r.id, (item) =>
+              (needsSettle(item) && countedKey(item) === countedKey(r) ? { ...item, qtySettledFor: countedKey(r), qtySettledBase: soldOf(r) } : item));
+          } catch (err) {
+            errorCount++;
+            console.error(`⛔ jobs/shelfAutoSoldOut: không ghi được mốc số bán (recordId=${r.id}, dept=${dept}) —`, err.message);
+          }
+        }
         const allocation = computeShelfSalesAllocationByRecordId(deptRecords, byMaHang);
+        // Chỉ đánh dấu khi CẢ HAI cách chia đều ra hết hàng: phần bán trễ dồn sang dòng cũ cũng không được làm dòng cũ hết nhầm.
+        const cautious = computeShelfSalesAllocationByRecordId(deptRecords.map(r => withSettledBase(r, soldOf(r))), byMaHang);
         for (const [recordId, { remainingToday }] of allocation) {
-          if (remainingToday > 0 || !(snapshotQtyById.get(recordId) > 0)) continue; // còn hàng, hoặc đã bán hết từ trước
+          if (remainingToday > 0 || cautious.get(recordId)?.remainingToday > 0 || !(snapshotQtyById.get(recordId) > 0)) continue; // còn hàng, hoặc đã bán hết từ trước
           try {
             // staleQuantity (closure) — tách biệt "giao dịch khoá chạy thành công" khỏi "THẬT SỰ có thay
             // đổi gì" — nếu không tách, markedCount/log sẽ nói sai số dòng được đánh dấu khi nhánh race-
