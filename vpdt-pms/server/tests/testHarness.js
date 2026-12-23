@@ -553,7 +553,7 @@ function createDispatcher(state) {
   // VPP — "✏️ Sửa Kỳ" + "🔓 Mở Lại Kỳ" (12/2026) — mirror ĐÚNG 2 route thật (routes/records.js POST
   // /vppPeriods/:id/update|reopen), xem lib/recordActions.js updateVppPeriod()/reopenVppPeriod().
   actionHandlers['vppPeriods:close'] = (u, item) => recordActions.closeVppPeriod(u, item);
-  actionHandlers['vppPeriods:update'] = (u, item, body) => recordActions.updateVppPeriod(u, item, body || {});
+  actionHandlers['vppPeriods:update'] = (u, item, body) => recordActions.updateVppPeriod(u, item, body || {}, state.formTemplates);
   actionHandlers['vppPeriods:reopen'] = (u, item, body) => recordActions.reopenVppPeriod(
     u, item, body && body.newEndDate, state.users, state.vppRegistrations || [], state.vppExcludedJobTitles || []
   );

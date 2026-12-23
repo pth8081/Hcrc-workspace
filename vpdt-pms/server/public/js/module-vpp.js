@@ -1117,6 +1117,7 @@ let vppPendingCatalog = null; // { items, fileUrl, fileName } — kết quả đ
 // đúng kỳ này, tái dùng NGUYÊN form "Tạo Kỳ Đăng Ký Mới" (saveVppPeriod() tự rẽ nhánh create/update theo
 // biến này) thay vì dựng form riêng — tránh lặp lại toàn bộ UI phức tạp (2 chế độ ngân sách + upload Excel).
 let vppEditingPeriodId = null;
+let vppDynValuesAtOpen = {}; // giá trị các trường bổ sung lúc mở Sửa Kỳ { nhãn: JSON }, để biết trường nào đã đổi
 
 // Thu gọn form "Tạo Kỳ Đăng Ký Mới" (pattern chuẩn mhVendorFormWrap/openMhVendorForm, module-muahang.js).
 // openVppNewPeriodForm() CHỦ Ý gọi lại resetVppNewPeriodForm() (hàm khởi tạo ĐẦY ĐỦ, đã dùng chung cho
@@ -1171,6 +1172,12 @@ function loadVppPeriodIntoForm(p) {
     catInfo.innerText = `📋 Danh mục hiện tại: ${(p.catalogItems || []).length} mặt hàng${p.catalogFileName ? ` (file "${p.catalogFileName}")` : ''} — chỉ cần tải file MỚI ở trên nếu muốn THAY THẾ, để trống thì giữ nguyên danh mục hiện tại.`;
   }
   renderDynamicInputsForModule('VPP', 'dynamicFieldsContainer_VPP');
+  prefillDynamicFieldsData('dynamicFieldsContainer_VPP', p.customData);
+  vppDynValuesAtOpen = {};
+  document.querySelectorAll('#dynamicFieldsContainer_VPP [data-dyn-id]').forEach(el => {
+    const type = el.dataset.dynType;
+    if (type !== 'file' && type !== 'multifile') vppDynValuesAtOpen[el.dataset.dynLabel] = JSON.stringify(type === 'multiselect' ? [...el.selectedOptions].map(o => o.value) : el.value);
+  });
   // Xoá trắng bảng nhân sự, nếu không renderVppDeptHeadcountTable() giữ số của form trước thay cho số ĐÃ LƯU của kỳ này,
   // bấm Lưu là ghi đè sai ngân sách từng phòng.
   document.getElementById('vppDeptHeadcountBody').innerHTML = '';
@@ -1261,7 +1268,10 @@ function renderVppCatalogMissingPriceWarning(items) {
 // (tạo mới) hay callRecordAction(..., 'update', ...) (sửa, chỉ cho phép khi kỳ ĐANG MỞ — chặn thật ở
 // server). Đều dùng chung 1 payload nền tảng.
 async function saveVppPeriod() {
-  const isEditing = !!vppEditingPeriodId;
+  // Chụp lại ngay từ đầu: trong lúc chờ tải tệp người dùng có thể mở Sửa kỳ khác, đọc biến toàn cục sau đó sẽ ghi nhầm kỳ.
+  const editingId = vppEditingPeriodId;
+  const isEditing = !!editingId;
+  const dynBefore = vppDynValuesAtOpen;
   const name = document.getElementById('vppNewPeriodName').value.trim();
   const startDate = document.getElementById('vppNewPeriodStart').value;
   const endDate = document.getElementById('vppNewPeriodEnd').value;
@@ -1295,12 +1305,16 @@ async function saveVppPeriod() {
   if (isEditing) {
     let updated;
     try {
-      const result = await callRecordAction('vppPeriods', vppEditingPeriodId, 'update', payload);
+      // Chỉ gửi trường bổ sung người dùng thật sự đổi: giá trị cũ không hiện được trên form (lựa chọn đã bị bỏ, trường đổi
+      // kiểu, tệp đang có) phải được giữ nguyên, không gửi đè bằng ô trống.
+      const now = await collectDynamicFieldsData('VPP');
+      payload.customData = Object.fromEntries(Object.entries(now).filter(([k, v]) => !(k in dynBefore) || JSON.stringify(v) !== dynBefore[k]));
+      const result = await callRecordAction('vppPeriods', editingId, 'update', payload);
       updated = result.item;
     } catch (err) {
       return alert(`⛔ ${err.message}`);
     }
-    const idx = DB.vppPeriods.findIndex(x => x.id === vppEditingPeriodId);
+    const idx = DB.vppPeriods.findIndex(x => x.id === editingId);
     if (idx !== -1) DB.vppPeriods[idx] = updated;
     logSystemAction('VPP', 'UPDATE_VPP_PERIOD', `Sửa kỳ đăng ký Văn phòng phẩm [${updated.name}]`, 'SUCCESS', updated.code);
     alert('✅ Đã lưu thay đổi kỳ đăng ký!');
@@ -1326,9 +1340,11 @@ async function saveVppPeriod() {
     alert('✅ Đã tạo kỳ đăng ký mới!');
   }
 
-  vppEditingPeriodId = null;
-  resetVppNewPeriodForm();
-  closeVppNewPeriodForm();
+  if (vppEditingPeriodId === editingId) { // không đóng form của kỳ khác vừa được mở trong lúc chờ lưu
+    vppEditingPeriodId = null;
+    resetVppNewPeriodForm();
+    closeVppNewPeriodForm();
+  }
   renderVppPeriods();
 }
 

@@ -106,6 +106,24 @@ test('updateVppPeriod: KHÔNG đụng tới status/code/creator/customData', () 
   assert.strictEqual(result.creator, 'admin');
   assert.deepStrictEqual(result.customData, { x: 1 });
 });
+test('updateVppPeriod: có gửi customData -> lưu theo Biểu Mẫu, bỏ khoá lạ, chặn thiếu trường bắt buộc (v32.88)', () => {
+  const tpl = { VPP: [{ id: 'f1', label: 'Ghi chú', type: 'text', required: true }, { id: 'f2', label: 'Tệp', type: 'file' }] };
+  const p = makePeriod({ customData: { 'Ghi chú': 'cũ', 'Tệp': { fileUrl: '/uploads/a.pdf' } } });
+  const r = recordActions.updateVppPeriod(MANAGER, p, { name: 'K', customData: { 'Ghi chú': 'mới', 'Tệp': { fileUrl: '/uploads/a.pdf' }, la: 1 } }, tpl);
+  assert.deepStrictEqual(r.customData, { 'Ghi chú': 'mới', 'Tệp': { fileUrl: '/uploads/a.pdf' } });
+  const q = makePeriod({ customData: { 'Ghi chú': 'cũ' } });
+  assert.throws(() => recordActions.updateVppPeriod(MANAGER, q, { name: 'K2', customData: { 'Ghi chú': '' } }, tpl), /Ghi chú/);
+  assert.deepStrictEqual([q.customData['Ghi chú'], q.name === 'K2'], ['cũ', false]);
+});
+test('updateVppPeriod: chỉ thay trường được gửi; giữ trường đã đổi tên/đổi kiểu; mảng thì bỏ qua (v32.88)', () => {
+  const tpl = { VPP: [{ id: 'f1', label: 'Ghi chú', type: 'text' }, { id: 'f2', label: 'Tệp', type: 'file', required: true }] };
+  const old = { 'Ghi chú': 'cũ', 'Tệp': 'chữ của kiểu cũ', 'Tên cũ': { fileUrl: '/uploads/b.pdf' } };
+  const edit = (customData) => recordActions.updateVppPeriod(MANAGER, makePeriod({ customData: { ...old } }), { name: 'K', customData }, tpl).customData;
+  assert.deepStrictEqual(edit({}), old); assert.deepStrictEqual(edit([1, 2]), old);
+  assert.deepStrictEqual(edit({ 'Ghi chú': 'mới' }), { ...old, 'Ghi chú': 'mới' });
+  assert.throws(() => edit({ 'Tệp': 'javascript:x' }));
+  assert.throws(() => recordActions.updateVppPeriod(MANAGER, makePeriod({ customData: {} }), { name: 'K', customData: {} }, tpl), /Tệp/);
+});
 test('updateVppPeriod: deptHeadcounts "ghost" dept (không còn trong DS tham gia hiện tại) vẫn được LƯU nếu payload gửi kèm', () => {
   const p = makePeriod({ deptHeadcounts: { 'Phòng Cũ': 5 } });
   // Payload từ client (loadVppPeriodIntoForm + renderVppDeptHeadcountTable) LUÔN gửi lại ĐỦ ghost dept

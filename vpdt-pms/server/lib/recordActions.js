@@ -4664,9 +4664,9 @@ function isVppPeriodCurrentlyOpen(period) {
 // deptBudgetRates LUÔN ghi đè theo payload mới; catalogItems CHỈ thay khi payload thật sự gửi kèm (admin
 // tải file MỚI để THAY THẾ danh mục) — không gửi (payload.catalogItems rỗng/thiếu) thì GIỮ NGUYÊN danh
 // mục hiện có của kỳ, tránh bắt buộc phải tải lại đúng 1 file y hệt mỗi lần chỉ muốn sửa tên/ngày/ngân
-// sách. CỐ Ý KHÔNG đụng tới customData/code/creator/creatorName/status/closedAt/closedBy — cùng phạm vi
+// sách. customData (trường bổ sung của Biểu Mẫu) chỉ thay khi payload có gửi. CỐ Ý KHÔNG đụng tới code/creator/creatorName/status/closedAt/closedBy — cùng phạm vi
 // "chỉ sửa field nghiệp vụ, không đụng field hệ thống" như updateVppRegistrationDraft() ở trên.
-function updateVppPeriod(user, period, body) {
+function updateVppPeriod(user, period, body, formTemplates) {
   if (!user.perms?.admin && !user.perms?.vppManage) {
     throw new HttpError(403, 'Chỉ người có quyền quản lý Văn phòng phẩm mới được sửa kỳ đăng ký');
   }
@@ -4679,6 +4679,17 @@ function updateVppPeriod(user, period, body) {
   const endDate = body?.endDate ? String(body.endDate) : '';
   if (startDate && endDate && endDate < startDate) throw new HttpError(400, 'Ngày kết thúc phải sau ngày bắt đầu');
 
+  // Chỉ thay các trường được gửi lên, giữ nguyên phần còn lại (kể cả trường đã đổi tên/bị bỏ khỏi Biểu Mẫu) để sửa ngày
+  // hay ngân sách không làm mất dữ liệu cũ.
+  if (body?.customData && typeof body.customData === 'object' && !Array.isArray(body.customData)) {
+    const fields = formTemplates?.VPP || [];
+    const changed = { ...body.customData };
+    validateRequiredCustomData(changed, { VPP: fields.filter(f => f.label in changed) }, 'VPP');
+    const merged = { ...(period.customData || {}), ...changed };
+    const missing = fields.find(f => f.required && (merged[f.label] === undefined || merged[f.label] === null || merged[f.label] === '' || merged[f.label].length === 0));
+    if (missing) throw new HttpError(400, `Vui lòng nhập đầy đủ trường bắt buộc: "${missing.label}"`);
+    period.customData = merged;
+  }
   const itemsRaw = Array.isArray(body?.catalogItems) ? body.catalogItems : null;
   if (itemsRaw) {
     const cleaned = itemsRaw

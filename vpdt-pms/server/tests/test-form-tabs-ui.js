@@ -190,6 +190,34 @@ const SCREENS = [
       assertEqual(await page.evaluate(() => __c), 1);
       await tab('vppPeriod', 'FORM'); await page.evaluate(() => { closeVppNewPeriodForm(); window.confirm = () => true; DB.vppPeriods = []; });
     });
+    await run.run('VPP: Sửa Kỳ hiện giá trị trường bổ sung đã lưu và gửi đi khi Lưu, giữ tệp cũ (v32.88)', async () => {
+      await open('vppPeriod');
+      await page.evaluate(() => {
+        DB.formTemplates.VPP = [{ id: 'f1', label: 'Ghi chú', type: 'text' }, { id: 'f2', label: 'Tệp', type: 'file' }, { id: 'f3', label: 'Loại', type: 'select', options: ['A', 'B'] }];
+        DB.vppPeriods = [{ id: 7, name: 'K7', status: 'OPEN', catalogItems: [], deptBudgetRates: {}, deptHeadcounts: {}, customData: { 'Ghi chú': 'đã lưu', 'Tệp': { fileUrl: '/uploads/a.pdf' }, 'Loại': 'B' } }];
+        window.__act = callRecordAction; callRecordAction = async (c, id, a, p) => { window.__sent = [c, id, a, p.customData]; return { item: { ...DB.vppPeriods[0], customData: p.customData } }; };
+        openVppEditPeriodForm(7);
+      });
+      await page.waitForTimeout(50);
+      assertEqual(await page.inputValue('#dynamicFieldsContainer_VPP input[type="text"]'), 'đã lưu'); assertEqual(await page.inputValue('#dynamicFieldsContainer_VPP select'), 'B');
+      await page.fill('#dynamicFieldsContainer_VPP input[type="text"]', 'sửa'); await page.click('#btnVppPeriodSave'); await page.waitForTimeout(100);
+      assertEqual(JSON.stringify(await page.evaluate(() => __sent)), JSON.stringify(['vppPeriods', 7, 'update', { 'Ghi chú': 'sửa' }]), 'chỉ gửi trường đã đổi');
+      assertEqual(await active('vppPeriod'), 'LIST');
+      await tab('vppPeriod', 'FORM'); assertEqual(await page.inputValue('#dynamicFieldsContainer_VPP input[type="text"]'), '', 'Tạo Kỳ Mới thì trống');
+      await page.evaluate(() => { closeVppNewPeriodForm(); });
+      // Đang chờ tải tệp của K7 mà mở Sửa K8: phải lưu đúng K7 và không đóng form K8.
+      await page.evaluate(() => {
+        DB.vppPeriods = [7, 8].map(id => ({ id, name: 'K' + id, status: 'OPEN', catalogItems: [], deptBudgetRates: {}, deptHeadcounts: {}, customData: {} }));
+        window.__up = uploadFileToServer; uploadFileToServer = () => new Promise(r => { window.__go = () => r({ fileUrl: '/uploads/moi.pdf' }); });
+        window.confirm = () => true; openVppEditPeriodForm(7);
+      });
+      await page.setInputFiles('#dynamicFieldsContainer_VPP input[type="file"]', { name: 'a.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n%%EOF') });
+      await page.click('#btnVppPeriodSave'); await page.waitForFunction(() => !!window.__go);
+      await page.evaluate(() => { openVppEditPeriodForm(8); __go(); }); await page.waitForTimeout(150);
+      assertEqual(JSON.stringify(await page.evaluate(() => [__sent[1], __sent[3], vppEditingPeriodId, document.getElementById('vppNewPeriodName').value])), JSON.stringify([7, { 'Tệp': { fileUrl: '/uploads/moi.pdf' } }, 8, 'K8']));
+      assertEqual(await active('vppPeriod'), 'FORM');
+      await page.evaluate(() => { closeVppNewPeriodForm(); uploadFileToServer = __up; callRecordAction = __act; DB.formTemplates.VPP = []; DB.vppPeriods = []; });
+    });
     await run.run('Mua Hàng: lưu NCC khác không đổi NCC của điều khoản đang nhập dở; form trống thì Sửa không hỏi', async () => {
       await open('mhTerm');
       await page.evaluate(() => { mhVendors = [1, 2].map(i => ({ id: i, vendorCode: 'N' + i, vendorName: 'N' + i, status: 'ACTIVE' })); renderMhVendorList(); });

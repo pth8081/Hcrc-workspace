@@ -2788,8 +2788,9 @@ router.post('/vppPeriods/:id/update', async (req, res) => {
   if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
   try {
     const { freshUser } = await getFreshUser(req);
+    const formTemplates = await getAppDataValue('formTemplates');
     const result = await withLockedRecordForCollection('vppPeriods', itemId, (item) =>
-      recordActions.updateVppPeriod(freshUser, item, req.body || {})
+      recordActions.updateVppPeriod(freshUser, item, req.body || {}, formTemplates)
     );
     res.json({ ok: true, item: result });
   } catch (err) {

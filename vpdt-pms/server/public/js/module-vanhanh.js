@@ -6566,7 +6566,7 @@ async function trySyncPendingShelfRecords() {
     const db = await openShelfOfflineDb().catch(() => null); // máy không có bộ nhớ: lượt chỉ giữ trong trang vẫn phải gửi được
     const queue = shelfOfflinePendingCache.slice();
     for (const rec of queue) {
-      if (!shelfOfflinePendingCache.includes(rec)) continue; // vừa bị xoá khỏi hàng đợi
+      if (!findQueuedRec(shelfOfflinePendingCache, rec)) continue; // vừa bị xoá khỏi hàng đợi
       try {
         // CỐ Ý dùng fetch() thường ở đây (KHÔNG phải shelfFetch()) — hàng đợi offline gửi lại đúng siêu
         // thị đã CHỤP LẠI ngay lúc lưu tạm (rec.storeOverrideDept, nếu lúc đó đang chọn siêu thị khác —
@@ -6582,8 +6582,7 @@ async function trySyncPendingShelfRecords() {
         });
         if (res.status === 401) return handleSessionExpired();
         const body = await res.json().catch(() => ({}));
-        // Máy chủ đang khởi động lại/bận: lần sau gửi tiếp. Lỗi liền 15 lần (khoảng 5 phút) thì báo lỗi và đi tiếp, không chặn các lượt sau.
-        if (res.status >= 500 || res.status === 408 || res.status === 429) { rec.serverErrors = (rec.serverErrors || 0) + 1; if (rec.serverErrors < 15) break; }
+        if (await kkSyncShouldWait(rec, res, 'pendingRecords')) break;
         if (!res.ok) throw new Error(body.error || 'Không thể đồng bộ ghi nhận');
         if (db) await shelfOfflineTx(db, 'pendingRecords', 'readwrite', s => s.delete(rec.clientRecordId));
         shelfOfflinePendingCache = shelfOfflinePendingCache.filter(p => p.clientRecordId !== rec.clientRecordId);
@@ -6709,15 +6708,42 @@ async function removeKkPendingScan(clientScanId) {
 // offline, kỳ đã đổi...) thì GIỮ NGUYÊN dòng đó trong hàng đợi kèm `lastError` RÕ RÀNG để người dùng/IT tự
 // xem xét (xem renderKkScanList() hiện badge), KHÔNG âm thầm xoá hay âm thầm bỏ qua — rồi đi tiếp dòng
 // khác (khác hàng đợi Ghi Nhận: lỗi dòng A không chặn dòng B vì mỗi dòng độc lập theo quầy kệ/mã riêng).
+// Máy chủ đang khởi động lại/bận (5xx, 408, 429) không phải là từ chối: dừng, lượt sau gửi tiếp. Lỗi liền 15 lần (khoảng
+// 5 phút) thì báo lỗi ở lượt đó và đi tiếp, không chặn các lượt sau.
+// Số lần lỗi lưu cùng lượt chờ, để tải lại trang không đếm lại từ đầu.
+async function kkSyncShouldWait(rec, res, store) {
+  if (res.status < 500 && res.status !== 408 && res.status !== 429) { rec.serverErrors = 0; return false; }
+  rec.serverErrors = (rec.serverErrors || 0) + 1;
+  const wait = rec.serverErrors < 15;
+  if (wait) rec.lastError = null;
+  await saveOfflineQueueRec(store, rec);
+  return wait;
+}
+// Lượt đó còn trong hàng đợi không. So theo mã + lúc xếp hàng + hành động, KHÔNG so đối tượng: đổi tab con là hàng đợi được
+// nạp lại từ bộ nhớ máy thành đối tượng mới.
+function findQueuedRec(list, rec) {
+  const id = (p) => p.clientScanId || p.clientRecordId || p.key;
+  return list.find(p => id(p) === id(rec) && p.queuedAt === rec.queuedAt && p.action === rec.action);
+}
+// Ghi lại trạng thái của 1 lượt chờ; bỏ qua nếu lượt đó vừa bị xoá/thay khỏi hàng đợi, kẻo nó sống lại.
+async function saveOfflineQueueRec(store, rec) {
+  const live = findQueuedRec([...shelfOfflinePendingCache, ...kkOfflinePendingScans, ...kkOfflinePendingConfirms], rec);
+  if (!live) return;
+  Object.assign(live, { serverErrors: rec.serverErrors, lastError: rec.lastError });
+  try {
+    const db = await openShelfOfflineDb();
+    await shelfOfflineTx(db, store, 'readwrite', s => s.put(rec));
+  } catch (e) { /* máy không có bộ nhớ: chỉ giữ trong trang */ }
+}
 let kkScanSyncInFlight = false;
 async function trySyncPendingKkScans() {
   if (kkScanSyncInFlight || !navigator.onLine || !kkOfflinePendingScans.length) return;
   kkScanSyncInFlight = true;
   let changed = false;
   try {
-    const db = await openShelfOfflineDb();
     const queue = kkOfflinePendingScans.slice();
     for (const rec of queue) {
+      if (!findQueuedRec(kkOfflinePendingScans, rec)) continue; // vừa bị xoá khỏi hàng đợi
       try {
         const res = await fetch('/api/stocktake/counts/scan', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -6725,6 +6751,7 @@ async function trySyncPendingKkScans() {
         });
         if (res.status === 401) return handleSessionExpired();
         const body = await res.json().catch(() => ({}));
+        if (await kkSyncShouldWait(rec, res, 'kkPendingScans')) break;
         if (!res.ok) throw new Error(body.error || 'Không thể đồng bộ lượt quét');
         await removeKkPendingScan(rec.clientScanId);
         changed = true;
@@ -6732,12 +6759,7 @@ async function trySyncPendingKkScans() {
         if (err instanceof TypeError) break; // lỗi mạng thật — dừng cả lượt, thử lại lần sau.
         // Lỗi server thật — giữ trong hàng đợi kèm lý do, đi tiếp dòng khác.
         rec.lastError = err.message;
-        try {
-          const db2 = await openShelfOfflineDb();
-          await shelfOfflineTx(db2, 'kkPendingScans', 'readwrite', s => s.put(rec));
-        } catch (e2) { /* bỏ qua */ }
-        const idx = kkOfflinePendingScans.findIndex(p => p.clientScanId === rec.clientScanId);
-        if (idx !== -1) kkOfflinePendingScans[idx] = rec;
+        await saveOfflineQueueRec('kkPendingScans', rec);
         changed = true;
       }
     }
@@ -6805,6 +6827,7 @@ async function trySyncPendingKkConfirms() {
   try {
     const queue = kkOfflinePendingConfirms.slice();
     for (const rec of queue) {
+      if (!findQueuedRec(kkOfflinePendingConfirms, rec)) continue; // vừa bị huỷ hoặc đổi hành động
       const route = KK_CONFIRM_ROUTE[rec.kind];
       try {
         let res;
@@ -6824,20 +6847,16 @@ async function trySyncPendingKkConfirms() {
         // CÔNG (đạt đúng trạng thái mong muốn: không còn xác nhận), không phải lỗi, nên coi như xong, xoá
         // khỏi hàng đợi, KHÔNG hiện cảnh báo "bị từ chối" (đúng tinh thần idempotent — khác Xác Nhận POST
         // vốn đã tự idempotent sẵn phía server, không cần vá riêng).
+        if (await kkSyncShouldWait(rec, res, 'kkPendingConfirms')) break;
         if (!res.ok && !(rec.action === 'unconfirm' && res.status === 404)) {
           throw new Error(body.error || 'Không thể đồng bộ Xác Nhận');
         }
-        await removeKkPendingConfirm(rec.key);
+        if (findQueuedRec(kkOfflinePendingConfirms, rec)) await removeKkPendingConfirm(rec.key); // đổi hành động trong lúc gửi thì giữ hành động mới
         changed = true;
       } catch (err) {
         if (err instanceof TypeError) break; // lỗi mạng thật — dừng cả lượt, thử lại lần sau.
         rec.lastError = err.message;
-        try {
-          const db2 = await openShelfOfflineDb();
-          await shelfOfflineTx(db2, 'kkPendingConfirms', 'readwrite', s => s.put(rec));
-        } catch (e2) { /* bỏ qua */ }
-        const idx = kkOfflinePendingConfirms.findIndex(p => p.key === rec.key);
-        if (idx !== -1) kkOfflinePendingConfirms[idx] = rec;
+        await saveOfflineQueueRec('kkPendingConfirms', rec);
         changed = true;
       }
     }
