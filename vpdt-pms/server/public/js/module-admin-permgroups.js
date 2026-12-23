@@ -60,17 +60,94 @@ function currentEditingUserGroupIds() {
 // module-admin-submissiongroups.js — hỏi xác nhận rõ ràng nếu phát hiện quyền Admin sắp bị gỡ, phòng hờ
 // mọi đường khác cũng có thể dẫn tới tình huống này). Giữ NGUYÊN checkbox Admin đúng trạng thái TRƯỚC khi
 // vẽ lại cây — gán quyền theo Nhóm KHÔNG BAO GIỜ được phép tự ý gỡ quyền Admin đã có từ trước.
+//
+// v32.76: tick/bỏ tick nhóm KHÔNG làm mất các quyền cấp riêng. Tách quyền đang hiện trên form thành "nền của các
+// nhóm" + "phần riêng" (userPermForm.own), đổi nhóm chỉ thay phần nền. Bỏ tick nhóm nào thì quyền của nhóm đó mất
+// theo; nếu để lại, chuyển người từ nhóm A sang nhóm B sẽ âm thầm giữ quyền của nhóm A thành quyền riêng.
+// Phần riêng được NHỚ từ lúc mở form (không tính lại mỗi lần đổi nhóm) để quyền riêng trùng với quyền của nhóm
+// vừa tick nhầm vẫn còn khi bỏ tick nhóm đó.
+let userPermForm = null; // { base, shown, own, noGroupPerms, wasAdmin } — giá trị phẳng, xem flattenPermForm()
+
+function flattenPermForm() {
+  const { moduleAccess, ...perms } = collectPermsFromForm();
+  Object.entries(moduleAccess || {}).forEach(([k, v]) => { perms[`moduleAccess.${k}`] = v; });
+  return perms;
+}
+function unflattenPermForm(flat) {
+  const perms = { moduleAccess: {} };
+  Object.entries(flat).forEach(([k, v]) => { if (k.startsWith('moduleAccess.')) perms.moduleAccess[k.slice(13)] = v; else perms[k] = v; });
+  return perms;
+}
+const samePermValue = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const isPermScope = (v) => !!v && typeof v === 'object' && !Array.isArray(v) && Array.isArray(v.depts);
+// Phần khác giữa nền và form ở 1 quyền. Phạm vi phòng ban/danh sách chỉ nhớ mục THÊM và mục BỚT, để cộng được với
+// phạm vi của nhóm khác thay vì đè cả danh sách.
+function permValueDelta(base, form) {
+  if (samePermValue(base, form)) return null;
+  const list = (v) => (Array.isArray(v) ? v : v?.depts || []);
+  // Mức xác thực khi duyệt: mức riêng CAO hơn nền thì khi vào nhóm lấy mức cao nhất; mức riêng thấp hơn là cố ý hạ.
+  const rank = APPROVER_AUTH_LEVEL_RANK;
+  if (form in rank && base in rank && rank[form] > rank[base]) return { atLeast: form };
+  if (!isPermScope(form) && !Array.isArray(form)) return { set: form };
+  const from = list(base), to = list(form);
+  return { add: to.filter(x => !from.includes(x)), del: from.filter(x => !to.includes(x)), ...(isPermScope(form) && !!base?.all !== !!form.all ? { all: !!form.all } : {}) };
+}
+function applyPermValueDelta(base, d) {
+  if (!d) return base;
+  if ('set' in d) return d.set;
+  if (d.atLeast) return APPROVER_AUTH_LEVEL_RANK[base] > APPROVER_AUTH_LEVEL_RANK[d.atLeast] ? base : d.atLeast;
+  const from = Array.isArray(base) ? base : base?.depts || [];
+  const items = [...new Set([...from, ...d.add])].filter(x => !d.del.includes(x));
+  return Array.isArray(base) ? items : { ...base, all: 'all' in d ? d.all : !!base?.all, depts: items };
+}
+// Nhóm có hiệu lực = nhóm tick tay + nhóm tự khớp theo chức danh (giống readUserFormState()).
+function effectiveGroupsOfUserForm() {
+  const jobTitle = document.getElementById('uJobTitle').value;
+  const secondaryPositions = getMultiSelectValues('uSecondaryPositionsMultiSelect').map(decodeWfPositionPair).filter(Boolean);
+  const ids = currentEditingUserGroupIds();
+  return (DB.permGroups || []).filter(g => ids.includes(g.id) || userMatchesPermGroupJobTitles({ jobTitle, secondaryPositions }, g.jobTitles));
+}
+// Đổ 1 bộ quyền lên form rồi đọc lại, để so sánh 2 bên cùng 1 định dạng.
+function showUserPerms(perms) {
+  const isStore = document.getElementById('uPosType').value === 'STORE';
+  populatePermsForm(perms, document.getElementById(isStore ? 'uStore' : 'uDept').value);
+  return flattenPermForm();
+}
+function userPermBase(groups) {
+  return showUserPerms(groups.length ? effectiveGroupBasePerms(groups) : userPermForm.noGroupPerms);
+}
+// Gọi ngay sau khi đổ quyền của 1 người lên form.
+function rememberUserPermForm(isNewUser) {
+  const shown = flattenPermForm();
+  userPermForm = { noGroupPerms: isNewUser ? defaultNewUserPerms() : {}, own: {}, wasAdmin: !!shown.admin };
+  const base = userPermBase(effectiveGroupsOfUserForm());
+  Object.keys(shown).forEach(k => { const d = permValueDelta(base[k], shown[k]); if (d) userPermForm.own[k] = d; });
+  userPermForm.base = base;
+  userPermForm.shown = showUserPerms(unflattenPermForm(shown));
+}
 function onUserPermGroupsChange() {
-  const groupIds = currentEditingUserGroupIds();
-  if (groupIds.length) {
-    const groups = groupIds.map(id => DB.permGroups.find(g => g.id === id)).filter(Boolean);
-    const wasAdminChecked = document.getElementById('pAdmin').checked;
-    populatePermsForm(mergeGroupsBasePerms(groups.map(g => g.perms)));
-    if (wasAdminChecked) document.getElementById('pAdmin').checked = true;
-    updatePermGroupNote(true);
-  } else {
-    updatePermGroupNote(false);
-  }
+  if (!userPermForm) return;
+  const { own, base, shown } = userPermForm;
+  const pin = document.getElementById('uPin').value; // populatePermsForm() xoá ô này
+  const now = flattenPermForm();
+  // Ô admin vừa tự sửa trên form từ lần vẽ trước: cập nhật vào phần riêng.
+  Object.keys(now).filter(k => !samePermValue(now[k], shown[k])).forEach(k => {
+    const d = permValueDelta(base[k], now[k]);
+    if (d) own[k] = { ...d, edited: true }; else delete own[k];
+  });
+  const groups = effectiveGroupsOfUserForm();
+  const nextBase = userPermBase(groups);
+  const next = {};
+  Object.keys(nextBase).forEach(k => {
+    // Vừa tắt tay 1 quyền của nhóm rồi bỏ luôn nhóm đó: không mang dấu "tắt riêng" sang nhóm khác.
+    if (own[k]?.edited && own[k].set === false && !nextBase[k] && !k.startsWith('moduleAccess.')) delete own[k];
+    next[k] = applyPermValueDelta(nextBase[k], own[k]);
+  });
+  if (userPermForm.wasAdmin && now.admin) next.admin = true; // đổi nhóm không bao giờ tự gỡ quyền Quản Trị
+  userPermForm.base = nextBase;
+  userPermForm.shown = showUserPerms(unflattenPermForm(next));
+  if (document.getElementById('pApproverAuthLevel').value === 'PIN') document.getElementById('uPin').value = pin;
+  updatePermGroupNote(currentEditingUserGroupIds().length > 0);
 }
 
 function renderUPermGroupsChecklist(selectedIds) {

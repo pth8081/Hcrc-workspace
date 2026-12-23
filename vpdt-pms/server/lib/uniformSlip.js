@@ -100,6 +100,16 @@ function computeSlipHoldings(issuancesOfStore, adjustmentsOfStore, employeeUsern
   return slips.map(s => ({ issuance: s.issuance, items: [...s.items.values()] }));
 }
 
+// Phiếu cấp đã có lần thu hồi/báo hỏng thì không xóa được: phần đã trả vẫn cộng vào tồn kho trong khi phần đã cấp
+// biến mất, tồn kho sẽ cao hơn thật. Lần trả cũ không ghi phiếu gốc được tính theo computeSlipHoldings().
+function assertIssuanceDeletable(issuance, issuancesOfStore, adjustmentsOfStore) {
+  const linked = (adjustmentsOfStore || []).filter(a => a.issuanceId === issuance.id);
+  const slip = computeSlipHoldings(issuancesOfStore, adjustmentsOfStore, issuance.employeeUsername).find(s => s.issuance.id === issuance.id);
+  if (!linked.length && !slip?.items.some(it => it.returned > 0)) return;
+  const codes = linked.map(a => a.code).filter(Boolean).join(', ');
+  throw new HttpError(409, `Không thể xóa phiếu cấp ${issuance.code || issuance.id} vì đã có lần thu hồi hoặc báo hỏng${codes ? ` (${codes})` : ''}. Xóa sẽ làm tồn kho đồng phục bị lệch.`);
+}
+
 // Điền mã cho phiếu cũ chưa có mã. Siêu thị chưa khai Mã Điểm thì bỏ qua, lần chạy sau sẽ điền. Chỉ thêm
 // field code, không đụng dữ liệu khác. Người gọi PHẢI đang giữ khoá 'uniform_store:<dept>'.
 async function fillMissingSlipCodes({ dept, issuances, adjustments, storeExternalCodes, employeeProfiles, trashedCodes = [], saveCode }) {
@@ -120,4 +130,4 @@ async function fillMissingSlipCodes({ dept, issuances, adjustments, storeExterna
   return count;
 }
 
-module.exports = { adjustmentItems, resolveStoreSlipCode, assertStoreSlipCode, buildIssuanceCode, buildAdjustmentCode, computeSlipHoldings, fillMissingSlipCodes, slipDatePart };
+module.exports = { adjustmentItems, resolveStoreSlipCode, assertStoreSlipCode, buildIssuanceCode, buildAdjustmentCode, computeSlipHoldings, assertIssuanceDeletable, fillMissingSlipCodes, slipDatePart };

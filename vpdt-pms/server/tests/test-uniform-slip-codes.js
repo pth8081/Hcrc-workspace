@@ -26,6 +26,7 @@ stubModule('lib/recordStore', {
   getAllForCollectionCached: async c => JSON.parse(JSON.stringify(STORE[c] || [])),
   getTrashItems: async c => TRASH[c] || [],
   withAppLock: async (key, fn) => { locks.push(key); return fn(); },
+  deleteRecordForCollection: async (c, id, guard) => { guard(STORE[c].find(x => x.id === id)); STORE[c] = STORE[c].filter(x => x.id !== id); },
   insertRecord: async (c, r) => { STORE[c].push(r); return r; },
   withLockedRecordForCollection: async (c, id, fn) => {
     const i = STORE[c].findIndex(x => x.id === id);
@@ -39,6 +40,7 @@ const USERS = [
   { username: 'gd_a', name: 'GĐ A', dept: A, perms: { uniformStoreManage: true }, active: true },
   { username: 'gd_b', name: 'GĐ B', dept: B, perms: { uniformStoreManage: true }, active: true },
   { username: 'BL2625', name: 'Chị Liên', dept: A, perms: {}, active: true },
+  { username: 'qtri', name: 'Quản Trị', dept: B, perms: { admin: true }, active: true },
   { username: 'an.nv', name: 'Anh An', dept: A, perms: {}, active: true }
 ];
 stubModule('lib/appData', {
@@ -216,6 +218,30 @@ async function main() {
       await issue('BL2625', [{ ...AO, qty: 2 }]);
       const r = await adjust({ employeeUsername: 'BL2625', itemName: AO.name, size: AO.size, qty: 2 });
       assert.strictEqual(r.status, 200); assert.strictEqual(r.item.code, `HCRC_004_BL2625_${today}_TH1`);
+    });
+    await test('Xóa phiếu cấp: đã có thu hồi/báo hỏng thì chặn, chưa có thì xóa được; chỉ quản trị', async () => {
+      reset();
+      const p1 = (await issue('BL2625', [{ ...AO, qty: 3 }])).item;
+      await new Promise(r => setTimeout(r, 3));
+      const p2 = (await issue('BL2625', [{ ...AO, qty: 2 }])).item;
+      const back = (await adjust({ issuanceId: p2.id, employeeUsername: 'BL2625', items: [{ ...AO, qty: 1 }] })).item;
+      assert.strictEqual((await post(`uniformIssuances/${p1.id}/delete`, {})).status, 403, 'giám đốc siêu thị không xóa được');
+      CURRENT = 'qtri'; locks.length = 0;
+      const before = stockOf(A, AO);
+      const r = await post(`uniformIssuances/${p2.id}/delete`, {});
+      assert.strictEqual(r.status, 409); assert.ok(r.error.includes(p2.code) && r.error.includes(back.code), r.error);
+      assert.strictEqual(STORE.uniformIssuances.length, 2); assert.strictEqual(stockOf(A, AO), before);
+      assert.deepStrictEqual(locks, [`uniform_store:${A}`], 'khoá đúng siêu thị của phiếu, không phải của quản trị');
+      assert.strictEqual((await post(`uniformIssuances/${p1.id}/delete`, {})).status, 200);
+      assert.strictEqual(stockOf(A, AO), before + 3, 'phiếu chưa trả gì: tồn kho cộng lại đúng số đã cấp');
+      assert.strictEqual((await post('uniformIssuances/999/delete', {})).status, 404);
+    });
+    await test('Xóa phiếu cấp: lần thu hồi cũ không ghi phiếu gốc vẫn được tính vào phiếu sớm nhất', async () => {
+      reset();
+      const p1 = (await issue('BL2625', [{ ...AO, qty: 3 }])).item;
+      STORE.uniformStockAdjustments.push({ id: p1.id + 5, dept: A, source: 'EMPLOYEE', outcome: 'TON', employeeUsername: 'BL2625', itemName: AO.name, size: AO.size, qty: 1 });
+      CURRENT = 'qtri';
+      assert.strictEqual((await post(`uniformIssuances/${p1.id}/delete`, {})).status, 409);
     });
   } finally { server.close(); }
   console.log(`\n== Kết quả: ${passed} passed, ${failed} failed ==`);

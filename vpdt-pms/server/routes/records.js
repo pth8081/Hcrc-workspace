@@ -5498,7 +5498,26 @@ router.post('/uniformPeriods/:id/delete', async (req, res) => {
 // /uniformRegistrations/:id/receive bên dưới — route đó vẫn dùng ĐÚNG computeUniformStock()/
 // backfillUniformSkuCodes() không đổi.
 
-router.post('/uniformIssuances/:id/delete', (req, res) => deleteAdminOnly(req, res, 'uniformIssuances'));
+// Cùng khoá 'uniform_store:<dept>' với cấp phát/thu hồi, để không có lần thu hồi nào chen vào giữa lúc kiểm tra và xóa.
+router.post('/uniformIssuances/:id/delete', async (req, res) => {
+  const itemId = Number(req.params.id);
+  if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
+  try {
+    const { freshUser } = await getFreshUser(req);
+    assertAdminForDelete(freshUser);
+    const peek = (await getAllForCollection('uniformIssuances')).find(x => x.id === itemId);
+    if (!peek) throw new HttpError(404, 'Không tìm thấy hồ sơ');
+    await withAppLock(`uniform_store:${peek.dept}`, async () => {
+      const ofStore = async (collection) => (await getAllForCollection(collection)).filter(x => x.dept === peek.dept);
+      const [issuances, adjustments] = [await ofStore('uniformIssuances'), await ofStore('uniformStockAdjustments')];
+      uniformSlip.assertIssuanceDeletable(peek, issuances, adjustments);
+      await deleteRecordForCollection('uniformIssuances', itemId, () => assertAdminForDelete(freshUser), { username: freshUser.username, name: freshUser.name });
+    });
+    res.json({ ok: true });
+  } catch (err) {
+    handleError(res, `uniformIssuances/${req.params.id}/delete`, err);
+  }
+});
 
 // Dữ liệu sinh mã phiếu (lib/uniformSlip.js) — gọi trong khoá 'uniform_store:<dept>'. Chưa khai Mã Điểm -> 400.
 // Điền luôn mã cho phiếu cũ còn thiếu, để phiếu thu hồi có mã phiếu cấp gốc.
