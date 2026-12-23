@@ -3908,17 +3908,36 @@ function computeShelfSalesAllocationByRecordId(dept, salesByMaHang, since) {
       if (salesByMaHang[code] === undefined && codes.some(c => salesByMaHang[c] !== undefined)) continue;
       // soLuongBan có thể ÂM (trả hàng ròng trong ngày, tài liệu đối tác xác nhận) — clamp về 0, không
       // "cộng ngược" làm Số Lượng Còn Lại hiện CAO HƠN số đã ghi nhận (gây hiểu lầm).
-      let remainingSold = Math.max(0, Number(shelfSoldQtyOrNull(salesByMaHang, code)) || 0);
-      for (const lot of sortShelfLotsForSales(codes.length === 1 ? g.records : g.records.filter(r => r.maHang === code))) {
-        const stillOnShelf = Number(lot.quantity) > 0;
-        const qty = stillOnShelf ? Number(lot.quantity) : shelfSoldOutQtySince(lot, since);
-        const soldFromThisLot = Math.min(qty, remainingSold);
-        result.set(lot.id, { soldToday: soldFromThisLot, remainingToday: stillOnShelf ? qty - soldFromThisLot : 0 });
-        remainingSold -= soldFromThisLot;
-      }
+      const lots = sortShelfLotsForSales(codes.length === 1 ? g.records : g.records.filter(r => r.maHang === code));
+      allocateShelfLots(lots, Math.max(0, Number(shelfSoldQtyOrNull(salesByMaHang, code)) || 0), since).forEach((v, id) => result.set(id, v));
     }
   }
   return result;
+}
+// Chia số bán của 1 mã vào các dòng (đã xếp đúng thứ tự trừ):
+// 1. Phần bán đã nằm trong các lần đếm (qtyDropSum/soldOutQty) thuộc về chính dòng đó, không trừ vào số vừa đếm.
+// 2. Phần còn lại trừ lần lượt; dòng đếm lại hôm nay chỉ chịu phần bán SAU lúc đếm.
+// since: xem khoảng ngày thì không có mốc "lúc đếm" tương ứng, bỏ giới hạn ở bước 2.
+// HAI BẢN PHẢI GIỐNG NHAU: allocateShelfLots() ở lib/shelfSalesAllocation.js.
+function allocateShelfLots(lots, sold, since) {
+  const round = (n) => Math.round(n * 1000) / 1000;
+  const today = toShelfIsoDateOnly(new Date());
+  const counted = lots.map(lot => {
+    const active = Number(lot.quantity) > 0;
+    if (!active) return shelfSoldOutQtySince(lot, since);
+    return /^\d{4}-/.test(lot.qtyDropDay || '') && lot.qtyDropDay >= (since || today) ? Math.max(0, Number(lot.qtyDropSum) || 0) : 0;
+  });
+  let left = sold;
+  const before = counted.map(n => { const take = Math.min(n, left); left = round(left - take); return take; });
+  const out = new Map();
+  lots.forEach((lot, i) => {
+    const qty = Math.max(0, Number(lot.quantity) || 0);
+    const cap = !since && lot.qtyDropDay === today && lot.qtyCountBase !== undefined ? Math.max(0, sold - lot.qtyCountBase) : Infinity;
+    const after = Math.min(qty, left, cap);
+    left = round(left - after);
+    out.set(lot.id, { soldToday: round(before[i] + after), remainingToday: round(qty - after) });
+  });
+  return out;
 }
 // Số lượng dòng này đang có lúc bị đánh dấu bán hết, nếu bán hết từ ngày `since` (yyyy-mm-dd, mặc định
 // hôm nay) trở đi. Phần đó của số bán đã trừ vào dòng này rồi, không được trừ lại vào dòng kế tiếp.
@@ -3995,13 +4014,11 @@ function computeShelfReportSalesByRecordId(byDept, since) {
         if (!usable.length) usable.push(lots.reduce((best, r) => (updatedAt(r) > updatedAt(best) ? r : best)));
         const round = (n) => Math.round(n * 1000) / 1000; // hàng cân: tránh 0.30000000000000004
         if (sold < 0) { result.set(usable[0].id, sold); return; }
-        let left = sold;
-        usable.forEach((r, i) => {
-          const cap = Number(r.quantity) > 0 ? Number(r.quantity) : shelfSoldOutQtySince(r, since);
-          const take = i === usable.length - 1 ? left : Math.min(cap, left);
-          result.set(r.id, round(take));
-          left = round(left - take);
-        });
+        const parts = allocateShelfLots(usable, sold, since);
+        let given = 0;
+        parts.forEach((v, id) => { result.set(id, v.soldToday); given += v.soldToday; });
+        const last = usable[usable.length - 1].id;
+        result.set(last, round(result.get(last) + sold - given)); // phần vượt số ghi nhận
       });
     });
   });
@@ -7508,7 +7525,10 @@ function renderShelfStockThresholdsList() {
     const soldRaw = shelfSoldQtyOrNull(shelfSalesQuantityCache && shelfSalesQuantityCache.byMaHang, t.maHang);
     if (soldRaw !== null) {
       const soldToday = Math.max(0, Number(soldRaw) || 0);
-      const remaining = (skuTotal !== null ? skuTotal : 0) - soldToday;
+      // Dòng đếm lại hôm nay chỉ trừ phần bán sau lúc đếm, giống cột Còn Lại ở Ghi Nhận.
+      const counted = (DB.shelfRecords || []).filter(r => r.dept === t.dept && r.maHang === t.maHang && isShelfRecordCreatedToday(r.lastScannedAt || r.createdAt) && r.qtyDropDay === toShelfIsoDateOnly(new Date()));
+      const soldBeforeCount = counted.reduce((sum, r) => sum + Math.max(0, Number(r.qtyDropSum) || 0), 0);
+      const remaining = Math.round(((skuTotal !== null ? skuTotal : 0) - Math.max(0, soldToday - soldBeforeCount)) * 1000) / 1000;
       soldTodayCell = `<span class="text-gray-700">${escapeHtml(String(soldToday))}</span>`;
       remainingCell = `<span class="font-semibold ${remaining <= 0 ? 'text-red-700' : 'text-gray-700'}">${escapeHtml(String(remaining))}</span>`;
     }

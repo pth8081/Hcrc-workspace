@@ -110,14 +110,27 @@ async function main() {
 
   await test('v32.71: đếm lại rồi mới bán hết — nhớ đủ phần giảm trong ngày', async () => {
     const { applyShelfRecordEdit } = require('../lib/shelfStockEdit');
-    const { trackShelfQuantityDrop } = require('../lib/shelfRecordUpsert');
+    const { trackShelfRecount } = require('../lib/shelfRecordUpsert');
     const admin = { username: 'a', name: 'A', perms: { admin: true } };
     const a3 = applyShelfRecordEdit({ id: 1, dept: 'X', quantity: 10, expiryDate: '' }, { quantity: 3 }, admin, []);
     assert.strictEqual(applyShelfRecordEdit(a3, { quantity: 0 }, admin, []).soldOutQty, 10);
-    const viaForm = { quantity: 0 }; trackShelfQuantityDrop(viaForm, 10); // đường Ghi Nhận lại với SL 0
+    const viaForm = { quantity: 0 }; trackShelfRecount(viaForm, 10); // đường Ghi Nhận lại với SL 0
     assert.strictEqual(viaForm.soldOutQty, 10);
-    const oldDay = { quantity: 0, qtyDropDay: '01/01/2020', qtyDropSum: 99 }; trackShelfQuantityDrop(oldDay, 4);
+    const oldDay = { quantity: 0, qtyDropDay: '01/01/2020', qtyDropSum: 99 }; trackShelfRecount(oldDay, 4);
     assert.strictEqual(oldDay.soldOutQty, 4, 'không cộng phần giảm của ngày khác');
+  });
+
+  await test('v32.73: đếm lại còn 3 sau khi bán 7 — job không tự đánh dấu bán hết', async () => {
+    const { applyShelfRecordEdit } = require('../lib/shelfStockEdit');
+    const admin = { username: 'a', name: 'A', perms: { admin: true } };
+    const raw = { id: 1, dept: 'Siêu thị A', shelfLocationId: 601, maHang: 'SKU1', maVach: '', quantity: 10, expiryDate: '', createdAt: NOW, lastScannedAt: NOW };
+    const store = { shelfRecords: [applyShelfRecordEdit(raw, { quantity: 3 }, admin, [], { SKU1: 7 })], storeExternalCodes: { 'Siêu thị A': '004' }, salesByMaDiem: { '004': { byMaHang: { SKU1: 7 } } } };
+    const { runShelfAutoSoldOut, cleanup } = requireFreshShelfAutoSoldOut(store);
+    try {
+      for (const sold of [7, 8, 9]) { store.salesByMaDiem['004'].byMaHang.SKU1 = sold; assert.strictEqual((await runShelfAutoSoldOut()).markedCount, 0); }
+      store.salesByMaDiem['004'].byMaHang.SKU1 = 10;
+      assert.strictEqual((await runShelfAutoSoldOut()).markedCount, 1);
+    } finally { cleanup(); }
   });
 
   await test('v32.71: nhập lại số lượng thì bỏ dấu bán hết', async () => {

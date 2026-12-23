@@ -15447,3 +15447,17 @@ hiển thị: không thêm quyền, không đổi dữ liệu hay quy trình duy
 - Bấm ô thống kê (Chờ Duyệt, Đã Duyệt...) khi đang ở Tạo Mới thì về Danh Sách để thấy kết quả lọc.
 
 **Triển khai**: chỉ copy code + `pm2 restart`.
+
+
+## Kiểm Soát Hàng Hóa: đếm lại hàng giữa ngày (23/12/2026, v32.73)
+
+- **Đếm lại dòng có sẵn** (💾 Cập Nhật, ✏️ Sửa đổi số lượng, ghi nhận lại cùng lô): "Còn Lại" chỉ trừ phần bán **sau lúc đếm**.
+  Kệ có 10, bán 7, đếm lại còn 3 thì còn 3; bán thêm 2 thì còn 1. Trước đây hệ thống trừ tiếp cả 7 và tự ghi "Đã bán hết".
+- "Bán Hôm Nay" của dòng đó vẫn gồm cả phần bán trước lúc đếm, nên cộng các dòng vẫn đúng tổng bán.
+- Bấm Cập Nhật đúng số cũ là xác nhận còn đủ. Form Sửa mà chỉ đổi hạn dùng hoặc ghi chú thì không tính là đếm lại.
+- **Giới hạn**: số bán BRGMART cập nhật khoảng 30 phút một lần. Đếm tăng hoặc giữ nguyên ngay sau khi vừa bán thì số Còn Lại
+  có thể thấp hơn thật một ít. Quét lúc mất mạng thì mốc tính từ lúc đồng bộ lên máy chủ.
+- **Dòng ghi nhận MỚI trong ngày không đổi**: số bán cả ngày vẫn trừ vào dòng ghi nhận hôm nay trước, theo quy tắc đã chốt.
+- Dòng đã bị ghi "Đã bán hết" nhầm từ trước không tự khôi phục, cần nhập lại số lượng.
+
+**Triển khai**: chỉ copy code + `pm2 restart`.

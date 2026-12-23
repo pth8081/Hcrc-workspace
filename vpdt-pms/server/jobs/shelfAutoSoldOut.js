@@ -81,7 +81,7 @@ async function runShelfAutoSoldOut() {
               // tính, bỏ qua NGAY, để lượt job kế tiếp (5-30 phút sau) tự tính lại với dữ liệu mới nhất —
               // không đoán/ghi đè dựa trên số liệu đã lỗi thời.
               if (Number(item.quantity) !== snapshotQtyById.get(recordId)) { staleQuantity = true; return item; }
-              return applyShelfRecordEdit(item, { quantity: 0 }, SYSTEM_USER, allRecords);
+              return applyShelfRecordEdit(item, { quantity: 0 }, SYSTEM_USER, allRecords, byMaHang);
             });
             if (!staleQuantity) markedCount++;
           } catch (err) {

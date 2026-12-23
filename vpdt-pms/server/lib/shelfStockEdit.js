@@ -5,7 +5,7 @@
 // re-fetch từ session, KHÔNG tin quyền/dept trong JWT) — trả về bản ghi MỚI hoặc throw HttpError. KHÔNG
 // tự đọc/ghi DB — route gọi qua withLockedRecordForCollection() để khoá/ghi thật.
 const { HttpError } = require('./httpErrors');
-const { formatCreatedAt, trackShelfQuantityDrop } = require('./shelfRecordUpsert');
+const { formatCreatedAt, trackShelfRecount, soldSoFarOf } = require('./shelfRecordUpsert');
 
 // getShelfEffectiveUser()/getShelfEffectiveUserFromReq() (11/2026) — quyền shelfAnyStoreAccess ("🔑 Được
 // Chọn Siêu Thị Bất Kỳ"): người được cấp quyền này chọn 1 siêu thị bất kỳ ở màn Kiểm Soát Hàng Hóa, client
@@ -147,7 +147,7 @@ function canManageShelfRecordEdits(user) {
 // coi như ghi nhận lô khác, không phải sửa — cùng nguyên tắc code quầy kệ/ngưỡng tồn bất biến ở trên).
 // allRecords (tuỳ chọn, route truyền vào khi body có đổi expiryDate) — để chặn tạo trùng "cùng lô" với 1
 // dòng ĐANG active khác sau khi sửa (xem findMatchingActiveShelfRecord() ở lib/shelfRecordUpsert.js).
-function applyShelfRecordEdit(item, body, user, allRecords) {
+function applyShelfRecordEdit(item, body, user, allRecords, salesByMaHang) {
   if (!canManageShelfRecordEdits(user)) throw new HttpError(403, 'Bạn không có quyền sửa/xóa Ghi Nhận Trên Kệ (cần quyền quản lý Quầy Kệ)');
   if (!user.perms?.admin && item.dept !== user.dept) {
     throw new HttpError(403, 'Ghi nhận này không thuộc siêu thị của bạn');
@@ -175,7 +175,9 @@ function applyShelfRecordEdit(item, body, user, allRecords) {
     next.quantity = quantity;
     // Nhớ số lượng lúc bán hết để phân bổ số bán trừ đúng phần dòng này đã nhận, không trừ lại vào dòng
     // kế tiếp (xem lib/shelfSalesAllocation.js).
-    trackShelfQuantityDrop(next, prevQuantity);
+    // Form "✏️ Sửa" luôn gửi kèm số lượng: giữ nguyên số thì là sửa hạn/ghi chú, không phải đếm lại.
+    const recounted = quantity !== prevQuantity || (body.expiryDate === undefined && body.note === undefined);
+    if (recounted) trackShelfRecount(next, prevQuantity, soldSoFarOf(item, salesByMaHang));
     // LỖI ĐÃ VÁ (11/2026, báo cáo người dùng kèm ảnh: "cập nhật còn 7 mà Trên Kệ Hôm Nay vẫn 0"): trước
     // đây "✏️ Sửa"/"💾 Cập Nhật"/"✅ Bán Hết" (mọi đường đổi quantity qua route này) KHÔNG bump
     // lastScannedAt — vi phạm đúng ý thiết kế đã ghi ở routes/shelfStock.js (POST /records/upsert): bump
