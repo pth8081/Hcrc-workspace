@@ -56,6 +56,7 @@ let activeTrainingLmsTab = 'CLASSES';
 PANE_GROUPS.training = {
   barId: 'trainingPaneBar', rootId: 'internalTrainingLmsSection', tab: () => activeTrainingLmsTab,
   panes: {
+    DASHBOARD: [['DASH_MONTH', '📅 Theo Kế Hoạch Tháng'], ['DASH_YEAR', '📈 Tổng Hợp Năm']],
     COURSES: [['COURSES_LIST', '🎓 Danh Sách'], ['COURSES_FORM', '➕ Tạo / Sửa Chương Trình']],
     PLANS: [['PLANS_LIST', '📋 Danh Sách'], ['PLANS_FORM', '➕ Lập Kế Hoạch / Nhập Excel'], ['PLANS_TRACK', '🎯 Theo Dõi Thực Hiện'], ['PLANS_REPORT', '📑 Báo Cáo Năm']],
     DOCS: [['DOCS_LIST', '📁 Danh Sách'], ['DOCS_FORM', '➕ Thêm / Sửa Tài Liệu']],

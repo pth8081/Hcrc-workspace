@@ -121,6 +121,11 @@ PANE_GROUPS.hrAttendance = {
   barId: 'hacManagePaneBar', rootId: 'hacViewManage', tab: () => activeHrAttendanceView,
   panes: { MANAGE: [['ATTENDANCE', '🕐 Chấm Công'], ['LEAVE', '🌴 Phép Năm'], ['HOURS', '⚙️ Giờ Hành Chính & Ngày Lễ'], ['SHIFT', '🕒 Mẫu Ca'], ['DEVICE', '🔑 Máy Chấm Công']] }
 };
+PANE_GROUPS.hrRoster = {
+  barId: 'hacRosterPaneBar', rootId: 'hacViewRoster', tab: () => activeHrAttendanceView,
+  panes: { ROSTER: [['ROSTER', '📅 Lịch Phân Ca'], ['SWAP', '🔄 Yêu Cầu Đổi Ca']] },
+  pending: () => ({ SWAP: (DB.shiftSwapRequests || []).filter(s => s.status === 'PENDING').length })
+};
 const HAC_VIEW_IDS = { SELF: 'Self', APPROVE: 'Approve', ROSTER: 'Roster', MANAGE: 'Manage' };
 function setHrAttendanceView(view) {
   // LỖ HỔNG THẬT ĐÃ VÁ (10/2026, phát hiện qua rà soát phân quyền/module-visibility): hàm này TRƯỚC ĐÂY
@@ -486,6 +491,7 @@ function renderHacRosterView() {
       </tr>
     `; }).join('');
   }
+  renderPaneBar('hrRoster');
   moduleRefreshLastUpdatedLabel('hacRosterLastUpdated', 'attendance');
 }
 

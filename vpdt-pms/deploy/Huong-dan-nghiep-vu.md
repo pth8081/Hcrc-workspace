@@ -15483,3 +15483,15 @@ hiển thị: không thêm quyền, không đổi dữ liệu hay quy trình duy
 - Chỉ sắp xếp lại màn hình: không thêm quyền, không đổi dữ liệu.
 
 **Triển khai**: chỉ copy code + `pm2 restart`.
+
+
+## Tab con cho 4 màn còn lại (23/12/2026, v32.75)
+
+- **Văn Phòng Phẩm → Báo Cáo Tổng Hợp**: 🏢 Theo Phòng Ban · 📦 Theo Mặt Hàng. Ô chọn kỳ và các nút tải file dùng chung.
+- **Công & Phép → Phân Ca Siêu Thị**: 📅 Lịch Phân Ca · 🔄 Yêu Cầu Đổi Ca (hiện số đang chờ). Người chỉ có một trong hai quyền thì thấy
+  thẳng khối của mình, không có hàng tab con.
+- **Đào Tạo → Dashboard**: 📅 Theo Kế Hoạch Tháng · 📈 Tổng Hợp Năm.
+- **Báo Cáo Định Kỳ → Kỳ Báo Cáo**: 📋 Danh Sách Kỳ · ➕ Tạo Kỳ Mới. Tạo xong tự về danh sách.
+- Chỉ sắp xếp lại màn hình: không thêm quyền, không đổi dữ liệu.
+
+**Triển khai**: chỉ copy code + `pm2 restart`.

@@ -29,6 +29,7 @@ const MODULE_SRC = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'm
 function makeSandbox(DB) {
   const ctx = { console, DB: DB || {} };
   vm.createContext(ctx);
+  ctx.PANE_GROUPS = {}; // khai ở core.js, nạp trước mọi module
   vm.runInContext(MODULE_SRC, ctx, { filename: 'module-vpp.js' });
   return ctx;
 }

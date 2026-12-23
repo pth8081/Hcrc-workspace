@@ -904,7 +904,7 @@ const NGHIEP_VU_DOCS = {
       { label: 'Tổng hợp & trình chiếu', sub: 'Gộp toàn bộ phòng ban', kind: 'approved' },
     ] },
     steps: [
-      { role: 'Quản trị', text: 'mở <b>🗂️ Điều Hành ▾ → 📅 Báo Cáo Định Kỳ</b> (sidebar) → tab <b>"📅 Kỳ Báo Cáo"</b> → tạo kỳ mới (mẫu, tần suất, hạn chót) để mở đợt nhập cho các phòng ban.' },
+      { role: 'Quản trị', text: 'mở <b>🗂️ Điều Hành ▾ → 📅 Báo Cáo Định Kỳ</b> (sidebar) → tab <b>"📅 Kỳ Báo Cáo"</b> → tab con <b>"➕ Tạo Kỳ Mới"</b> → tạo kỳ mới (mẫu, tần suất, hạn chót) để mở đợt nhập cho các phòng ban.' },
       { role: 'Người phụ trách phòng ban', text: 'ở tab <b>"📝 Nhập Báo Cáo"</b> → chọn kỳ báo cáo đang mở cho phòng ban mình → điền Tiêu Đề báo cáo → tải lên 1 hoặc nhiều file PDF (hệ thống tự ghép thành 1 file duy nhất, giữ nguyên định dạng từng trang) → bấm <b>"💾 Lưu Nháp"</b> để lưu tạm hoặc <b>"📤 Gửi Báo Cáo"</b> để nộp chính thức đúng hạn.' },
       { role: 'Quản trị', text: 'tab <b>"🧩 Tổng Hợp"</b> → gộp báo cáo PDF của toàn bộ phòng ban đã nộp trong kỳ thành 1 bản trình chiếu chung.' },
       { text: 'Xem lại bản đã gộp: tab <b>"📣 Đã Phát Hành"</b>.' },
@@ -973,7 +973,7 @@ const NGHIEP_VU_DOCS = {
       { role: 'Người đăng ký', text: 'vào <b>🏢 Hành Chính ▾ → 🖇️ Văn phòng phẩm</b> (sidebar) → tab <b>"📝 Đăng Ký"</b> → (nếu được cấp quyền <b>"🔀 Đăng Ký Hộ Phòng Ban Khác"</b>, sẽ thấy thêm ô "Đăng ký hộ phòng ban" — chọn đúng phòng muốn đăng ký hộ, mặc định là phòng của chính mình) → chọn kỳ đăng ký đang mở → tick chọn mặt hàng và nhập Số Lượng cho từng dòng cần (chỉ dòng nhập số lượng > 0 mới tính là đã chọn, có ô tìm nhanh theo tên mặt hàng) → theo dõi tổng tiền ở khung dưới bảng.' },
       { text: 'Bấm "💾 Kết Thúc Chọn (Lưu Nháp)" để lưu tạm, sửa lại được sau; khi đã ưng thì bấm <b>"Gửi phê duyệt"</b> để gửi chính thức. Lỡ gửi nhầm mà CHƯA ai duyệt (còn ở bước 1) thì bấm <b>"🚫 Hủy Đăng Ký"</b> ngay ở danh sách để rút lại.' },
       { role: 'Người duyệt', text: 'vào mục ✅ Phê Duyệt (sidebar) → tìm đúng hồ sơ VPP đang chờ → bấm Duyệt hoặc Từ chối, hoặc "Yêu Cầu Bổ Sung" để trả về Nháp cho người đăng ký sửa lại.' },
-      { role: 'Quản trị', text: 'tab <b>"📅 Kỳ Đăng Ký"</b> để mở/kết thúc từng kỳ; tab <b>"📊 Báo Cáo Tổng Hợp"</b> để xem tổng hợp toàn công ty theo kỳ.' },
+      { role: 'Quản trị', text: 'tab <b>"📅 Kỳ Đăng Ký"</b> để mở/kết thúc từng kỳ; tab <b>"📊 Báo Cáo Tổng Hợp"</b> để xem tổng hợp toàn công ty theo kỳ, chia hai tab con 🏢 Theo Phòng Ban và 📦 Theo Mặt Hàng.' },
     ],
     footer: { left: [
       { label: 'Ngân sách theo phòng ban', text: 'quản trị có thể cấu hình mức riêng cho từng người, hoặc chặn theo tổng ngân sách cả phòng — 2 kiểu này không dùng cùng lúc cho 1 phòng ban. Cảnh báo LIVE ngay khi đang chọn mặt hàng nếu vượt phần còn lại, nhưng CHẶN THẬT chỉ xảy ra lúc bấm "Gửi phê duyệt" (tải lại số liệu mới nhất rồi mới chặn — server cũng tự kiểm tra lại lần nữa).' },
@@ -1424,7 +1424,7 @@ const NGHIEP_VU_DOCS = {
     steps: [
       { role: 'Nhân viên', text: 'vào <b>💼 Nhân Sự → ⏱️ Công &amp; Phép</b> (sidebar) → tab <b>"🙋 Của Tôi"</b> → bấm <b>"📝 Nộp Đơn Nghỉ Phép"</b> → chọn loại phép + số ngày/giờ → có thể bấm <b>"🔍 Xem Quy Trình"</b> để xem trước ai sẽ duyệt → gửi. Nhân viên chấm công theo ca (SHIFT_BASED) nộp đơn "Xin Đổi Ca" tương tự (cũng có nút Xem Quy Trình riêng).' },
       { role: 'Quản lý trực tiếp / Nhân Sự', text: 'tab <b>"✅ Duyệt Nghỉ Phép"</b> → tìm đơn đang chờ (của nhân viên thuộc quyền quản lý, đệ quy mọi cấp dưới) → Duyệt hoặc Từ chối — Duyệt Phép Năm mới trừ quỹ phép, các loại phép khác chỉ ghi nhận chấm công.' },
-      { role: 'Quản lý siêu thị', text: 'phân ca cho nhân viên: tab <b>"📅 Phân Ca Siêu Thị"</b> → bấm <b>"➕ Phân Ca Mới"</b>.' },
+      { role: 'Quản lý siêu thị', text: 'phân ca cho nhân viên: tab <b>"📅 Phân Ca Siêu Thị"</b> → tab con <b>"📅 Lịch Phân Ca"</b> → bấm <b>"➕ Phân Ca Mới"</b>. Yêu cầu đổi ca chờ duyệt nằm ở tab con <b>"🔄 Yêu Cầu Đổi Ca"</b> (có số đang chờ).' },
       { text: 'Tab "🛠️ Quản Lý & Cấu Hình" chia thành <b>hàng tab con</b>: Chấm Công / Phép Năm / Giờ Hành Chính & Ngày Lễ / Mẫu Ca / Máy Chấm Công.' },
       { role: 'Nhân Sự', text: 'tab <b>"🛠️ Quản Lý & Cấu Hình"</b> để: bổ sung bản ghi công thủ công ("➕ Bổ Sung Bản Ghi Công"), tạo/sửa phép năm từng người ("➕ Tạo/Sửa Phép Năm"), cấu hình giờ hành chính, ngày lễ, mẫu ca làm việc ("➕ Thêm Mẫu Ca", sửa 1 ca đã tạo bằng nút "✏️ Sửa" ở cột Thao Tác, "Ngừng dùng"/"Bật lại"), hoặc tạo API Key cho máy chấm công.' },
     ],
@@ -2282,8 +2282,8 @@ const NGHIEP_VU_DAOTAO_CONTENT = {
     ] },
     steps: [
       { text: 'vào tab <b>📊 Dashboard</b> (tab đầu tiên trên thanh LMS Đào Tạo) — số liệu tự tính lại mỗi lần mở tab hoặc đổi Tháng/Năm, không cần bấm nút làm mới.' },
-      { text: 'khối "📅 Theo Kế Hoạch Tháng": đổi ô Tháng ở góc khối để xem đúng tháng cần — mặc định mở sẵn tháng hiện tại.' },
-      { text: 'khối "📈 Tổng Hợp Năm": đổi ô Năm để xem đúng năm cần — mặc định mở sẵn năm hiện tại, danh sách năm tự gồm mọi năm đã có Lớp Học.' },
+      { text: 'tab con "📅 Theo Kế Hoạch Tháng": đổi ô Tháng ở góc khối để xem đúng tháng cần — mặc định mở sẵn tháng hiện tại.' },
+      { text: 'tab con "📈 Tổng Hợp Năm": đổi ô Năm để xem đúng năm cần — mặc định mở sẵn năm hiện tại, danh sách năm tự gồm mọi năm đã có Lớp Học.' },
     ],
     footer: { left: [
       { label: '📅 Theo Kế Hoạch Tháng', text: 'Số Lớp/CBNV Được Đào Tạo/Tỷ Lệ Hoàn Thành (Thực Tế/Kế Hoạch) của đúng 1 tháng đang chọn — cùng cách tính với khối "🎯 Theo Dõi Thực Hiện" ở tab Kế Hoạch Đào Tạo.' },

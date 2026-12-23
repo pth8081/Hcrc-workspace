@@ -218,7 +218,8 @@
         <button type="button" data-op="downloadVppExport" data-arg0="by-dept" class="bg-emerald-700 text-white px-3 py-2 rounded text-xs font-bold hover:bg-emerald-800">⬇️ Tải File Tổng Quát Theo Phòng Ban</button>
         <button type="button" data-op="downloadVppRegistrationTrackingExcel" class="bg-indigo-700 text-white px-3 py-2 rounded text-xs font-bold hover:bg-indigo-800">📤 Xuất Báo Cáo Đăng Ký – Cấp Phát</button>
       </div>
-      <div class="bg-white p-4 rounded border space-y-2">
+      <div id="vppReportPaneBar" class="hidden flex flex-wrap gap-x-4 gap-y-1 border-b"></div>
+      <div data-pane="DEPT" class="bg-white p-4 rounded border space-y-2">
         <h4 class="font-bold text-sm text-gray-800">🏢 Tổng Hợp Theo Phòng Ban</h4>
         <p class="text-[11px] text-gray-500 italic">"Ngân Sách Phòng Ban" tính theo mức/người RIÊNG của từng phòng (xem "Tạo Kỳ Đăng Ký"). "Còn Lại" đã trừ CẢ đăng ký đang Chờ Duyệt (không chỉ Đã Duyệt) — đúng số hệ thống dùng để chặn khi nhân viên bấm "Gửi phê duyệt".</p>
         <div class="overflow-x-auto">
@@ -237,7 +238,7 @@
           </table>
         </div>
       </div>
-      <div class="bg-white p-4 rounded border space-y-2">
+      <div data-pane="ITEM" class="bg-white p-4 rounded border space-y-2">
         <h4 class="font-bold text-sm text-gray-800">📦 Tổng Hợp Theo Mặt Hàng (đã đăng ký, gồm cả chờ duyệt + đã duyệt)</h4>
         <div class="overflow-x-auto">
           <table class="w-full border-collapse text-xs">
