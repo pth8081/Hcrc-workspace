@@ -5,7 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 const { applyShelfRecordEdit } = require('../lib/shelfStockEdit');
-const { formatCreatedAt, trackShelfRecount } = require('../lib/shelfRecordUpsert');
+const { formatCreatedAt, trackShelfRecount, markShelfNewCount } = require('../lib/shelfRecordUpsert');
 const { computeShelfSalesAllocationByRecordId, isShelfRecordCreatedToday } = require('../lib/shelfSalesAllocation');
 const { parseVNDateTime } = require('../lib/recordActions');
 
@@ -30,6 +30,8 @@ const alloc = (records, sold) => {
   assert.strictEqual(sum, Math.round(sold * 1000) / 1000, 'Báo Cáo: cộng các dòng phải bằng tổng bán');
   return Object.fromEntries([...server].map(([id, v]) => [id, `${v.soldToday}/${v.remainingToday}`]));
 };
+const NOW = formatCreatedAt(new Date());
+const fresh = (id, quantity, sold, exp) => { const r = lot(id, quantity, exp, { createdAt: NOW, lastScannedAt: NOW }); markShelfNewCount(r, sold === null ? undefined : sold); return r; };
 let passed = 0, failed = 0;
 const test = (name, fn) => { try { fn(); passed++; console.log(`PASS: ${name}`); } catch (e) { failed++; console.log(`FAIL: ${name}\n  -> ${e.message}`); } };
 
@@ -47,6 +49,32 @@ test('Chưa có số bán lúc đếm: vẫn không trừ lại phần đã gi�
   const a = edit(lot(1, 10), { quantity: 3 }, null);
   assert.strictEqual('qtyCountBase' in a, false);
   assert.deepStrictEqual(alloc([a], 7), { 1: '7/3' });
+});
+test('v32.86 Ghi nhận MỚI 20 lúc đã bán 8, cuối ngày bán 13: còn 15', () => {
+  const b = fresh(2, 20, 8);
+  assert.deepStrictEqual(alloc([b], 8), { 2: '0/20' });
+  assert.deepStrictEqual(alloc([b], 13), { 2: '5/15' });
+});
+test('v32.86 Có lô cũ: phần bán trước lúc ghi nhận trừ vào lô cũ', () => {
+  assert.deepStrictEqual(alloc([lot(1, 10), fresh(2, 20, 8)], 13), { 1: '8/2', 2: '5/15' });
+});
+test('v32.86 Bán sau vượt số mới: hết dòng mới rồi mới trừ tiếp lô cũ', () => {
+  assert.deepStrictEqual(alloc([lot(1, 10), fresh(2, 3, 2)], 9), { 1: '6/4', 2: '3/0' });
+});
+test('v32.86 Chưa có số bán lúc ghi nhận: tính như cũ (trừ cả ngày)', () => {
+  const b = fresh(2, 20, null); assert.strictEqual('qtyCountBase' in b, false);
+  assert.deepStrictEqual(alloc([b], 13), { 2: '13/7' });
+});
+test('v32.86 Dòng mới được đếm lại/bổ sung trong ngày: không nhận phần bán trước lúc ghi nhận', () => {
+  const up = edit(fresh(2, 20, 8), { quantity: 25 }, 12);
+  assert.deepStrictEqual(alloc([lot(1, 10), up], 13), { 1: '8/2', 2: '5/24' });
+  const same = edit(fresh(2, 20, 8), { quantity: 20 }, 12);
+  assert.deepStrictEqual(alloc([lot(1, 10), same], 12), { 1: '8/2', 2: '4/20' });
+});
+test('v32.86 Sang ngày sau: mốc hôm qua hết tác dụng', () => {
+  const b = { ...fresh(2, 20, 8), qtyDropDay: '2026-01-01', createdAt: OLD, lastScannedAt: OLD };
+  assert.deepStrictEqual(alloc([b], 5), { 2: '5/15' });
+  const again = edit(b, { quantity: 18 }, 5); assert.strictEqual('qtyNewBase' in again, false);
 });
 test('Đếm lại ít giảm hơn số bán: phần chênh trừ sang dòng khác', () => {
   const a = edit(lot(1, 10), { quantity: 5 }, 7);
@@ -91,9 +119,9 @@ test('Dấu đếm của hôm qua không ảnh hưởng hôm nay; chưa đếm l
 test('Ngẫu nhiên 3.000 ca: hai bản khớp, tổng Báo Cáo đúng, Còn Lại không âm và không vượt số ghi nhận', () => {
   let seed = 7; const rnd = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n; };
   for (let i = 0; i < 3000; i++) {
-    let recs = Array.from({ length: 1 + rnd(4) }, (_, k) => lot(k + 1, rnd(12)));
+    let recs = Array.from({ length: 1 + rnd(4) }, (_, k) => (rnd(3) ? lot(k + 1, rnd(12)) : fresh(k + 1, rnd(12), 0)));
     let sold = 0;
-    for (let s = 0; s < 4; s++) { sold += rnd(6) / (rnd(3) ? 1 : 4); const k = rnd(recs.length); if (rnd(2)) recs[k] = edit(recs[k], { quantity: rnd(12) }, rnd(5) ? sold : null); }
+    for (let s = 0; s < 4; s++) { sold += rnd(6) / (rnd(3) ? 1 : 4); const k = rnd(recs.length); if (!rnd(4)) recs.push(fresh(recs.length + 1, rnd(12), sold)); if (rnd(2)) recs[k] = edit(recs[k], { quantity: rnd(12) }, rnd(5) ? sold : null); }
     const out = alloc(recs, sold);
     recs.forEach(r => { if (out[r.id]) { const rem = Number(out[r.id].split('/')[1]); assert(rem >= 0 && rem <= r.quantity, JSON.stringify([recs, sold, out])); } });
   }

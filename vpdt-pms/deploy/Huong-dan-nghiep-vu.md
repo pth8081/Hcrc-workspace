@@ -15609,3 +15609,16 @@ hiển thị: không thêm quyền, không đổi dữ liệu hay quy trình duy
 - **Kiểm Tra Giá**: chỉ gắn nhãn khuyến mại khi giá áp dụng thấp hơn giá thường.
 
 **Triển khai**: chỉ copy code + `pm2 restart`.
+
+## v32.86 — Kiểm Soát Hàng Hóa: dòng ghi nhận mới chỉ trừ phần bán sau lúc ghi nhận (23/12/2026)
+
+- Lúc nhân viên đếm kệ, hàng bán trước đó đã không còn trên kệ. Vì vậy dòng ghi nhận **mới** chỉ trừ phần bán **sau lúc ghi nhận**, giống cách
+  đang áp dụng khi đếm lại dòng có sẵn. Ví dụ đến 11h đã bán 8, đếm được 20, cuối ngày bán 13: Còn Lại = 20 − 5 = **15** (trước đây là 7).
+- Phần bán trước lúc ghi nhận (8) trừ vào các dòng cũ của cùng mã. Không có dòng cũ thì Báo Cáo cộng phần này vào dòng cuối để tổng vẫn khớp BRGMART.
+- Hệ quả: dòng mới ít bị tự đánh dấu "Đã bán hết" nhầm; dòng cũ có thể được đánh dấu bán hết sớm hơn trước.
+- **Sai số**: số bán lấy về 30 phút một lần nên hàng bán ngay trước lúc ghi nhận có thể bị trừ thêm. Ghi nhận lúc mất mạng thì mốc tính là lúc
+  gửi được lên máy chủ, Còn Lại có thể cao hơn thật.
+- Siêu thị chưa có số bán hôm nay lúc ghi nhận (đầu ngày, chưa khai Mã Điểm, BRGMART lỗi) thì dòng đó vẫn trừ cả ngày như trước.
+- Dòng ghi nhận trước khi lên bản này vẫn tính như cũ tới hết ngày.
+
+**Triển khai**: chỉ copy code + `pm2 restart`.

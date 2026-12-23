@@ -21,7 +21,7 @@ const {
   withAppLock, withLockedRecordForCollection, insertRecord, queryDedicatedRecords,
   bindExtractedColumns, DEDICATED_TABLES, isLegacyMigrationDone, markLegacyMigrationDone
 } = require('./recordStore');
-const { findMatchingActiveShelfRecord, formatCreatedAt, trackShelfRecount, soldSoFarOf } = require('./shelfRecordUpsert');
+const { findMatchingActiveShelfRecord, formatCreatedAt, trackShelfRecount, markShelfNewCount, soldSoFarOf } = require('./shelfRecordUpsert');
 
 // normalized: kết quả normalizeShelfRecordPayload() (lib/shelfRecordUpsert.js) — đã validate đủ, CHƯA
 // có dept/id/createdAt/creator (route tự gán ở đây, sau khi biết chèn mới hay cập nhật bản ghi đã khoá —
@@ -58,6 +58,7 @@ async function upsertShelfRecordRow(normalized, dept, freshUser, clientRecordId,
       creator: freshUser.username, creatorName: freshUser.name,
       clientRecordId
     };
+    markShelfNewCount(rec, soldSoFarOf(rec, salesByMaHang));
     const inserted = await insertRecord('shelfRecords', rec);
     return { item: inserted, wasUpdate: false };
   });

@@ -85,7 +85,9 @@ function trackShelfRecount(next, prevQuantity, soldSoFar) {
   const used = next.qtyDropDay === day ? Number(next.qtyDropSum) || 0 : 0;
   // Đếm TĂNG: chắc chắn có bổ sung hàng, dòng này có thể đã bán nhiều hơn số cũ nên nhận trọn phần đã bán,
   // nếu chặn ở số cũ thì phần dư bị trừ nhầm sang dòng chưa đếm.
-  const soldBefore = Math.max(0, (base || 0) - used);
+  // Phần bán trước khi dòng này được ghi nhận (qtyNewBase) thuộc các dòng cũ, không phải của nó.
+  if (next.qtyDropDay !== day) delete next.qtyNewBase;
+  const soldBefore = Math.max(0, (base || 0) - used - (next.qtyNewBase || 0));
   const add = quantity < prev ? prev - quantity : quantity > prev ? soldBefore : Math.min(prev, soldBefore);
   next.qtyDropDay = day;
   next.qtyDropSum = Math.round((used + add) * 1000) / 1000;
@@ -94,4 +96,13 @@ function trackShelfRecount(next, prevQuantity, soldSoFar) {
   else if (prev > 0) { next.soldOutQty = next.qtyDropSum; next.soldOutAt = formatCreatedAt(now); }
 }
 
-module.exports = { trackShelfRecount, soldSoFarOf, localIsoDate, normalizeShelfRecordPayload, findMatchingActiveShelfRecord, formatCreatedAt, MAX_CODE_LEN };
+// Dòng ghi nhận MỚI trong ngày: số vừa đếm không còn gồm hàng đã bán trước đó, nên chỉ trừ phần bán SAU lúc ghi nhận
+// (người dùng chốt 23/12/2026). Chưa biết số bán lúc này thì không đánh dấu, tính như trước: trừ cả ngày.
+function markShelfNewCount(rec, soldSoFar) {
+  if (soldSoFar === undefined || soldSoFar === null || !Number.isFinite(Number(soldSoFar))) return;
+  rec.qtyDropDay = localIsoDate(new Date());
+  rec.qtyDropSum = 0;
+  rec.qtyCountBase = rec.qtyNewBase = Math.max(0, Number(soldSoFar));
+}
+
+module.exports = { trackShelfRecount, markShelfNewCount, soldSoFarOf, localIsoDate, normalizeShelfRecordPayload, findMatchingActiveShelfRecord, formatCreatedAt, MAX_CODE_LEN };
