@@ -1171,6 +1171,7 @@ function loadVppPeriodIntoForm(p) {
     catInfo.innerText = `📋 Danh mục hiện tại: ${(p.catalogItems || []).length} mặt hàng${p.catalogFileName ? ` (file "${p.catalogFileName}")` : ''} — chỉ cần tải file MỚI ở trên nếu muốn THAY THẾ, để trống thì giữ nguyên danh mục hiện tại.`;
   }
   renderDynamicInputsForModule('VPP', 'dynamicFieldsContainer_VPP');
+  prefillDynamicFieldsData('dynamicFieldsContainer_VPP', p.customData);
   // Xoá trắng bảng nhân sự, nếu không renderVppDeptHeadcountTable() giữ số của form trước thay cho số ĐÃ LƯU của kỳ này,
   // bấm Lưu là ghi đè sai ngân sách từng phòng.
   document.getElementById('vppDeptHeadcountBody').innerHTML = '';
@@ -1295,6 +1296,9 @@ async function saveVppPeriod() {
   if (isEditing) {
     let updated;
     try {
+      // Gộp với giá trị cũ: trường Tải tệp không chọn lại thì giữ tệp đang có.
+      const old = DB.vppPeriods.find(x => x.id === vppEditingPeriodId)?.customData;
+      payload.customData = { ...(old || {}), ...(await collectDynamicFieldsData('VPP')) };
       const result = await callRecordAction('vppPeriods', vppEditingPeriodId, 'update', payload);
       updated = result.item;
     } catch (err) {

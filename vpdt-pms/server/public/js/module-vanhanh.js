@@ -6582,8 +6582,7 @@ async function trySyncPendingShelfRecords() {
         });
         if (res.status === 401) return handleSessionExpired();
         const body = await res.json().catch(() => ({}));
-        // Máy chủ đang khởi động lại/bận: lần sau gửi tiếp. Lỗi liền 15 lần (khoảng 5 phút) thì báo lỗi và đi tiếp, không chặn các lượt sau.
-        if (res.status >= 500 || res.status === 408 || res.status === 429) { rec.serverErrors = (rec.serverErrors || 0) + 1; if (rec.serverErrors < 15) break; }
+        if (kkSyncShouldWait(rec, res)) break;
         if (!res.ok) throw new Error(body.error || 'Không thể đồng bộ ghi nhận');
         if (db) await shelfOfflineTx(db, 'pendingRecords', 'readwrite', s => s.delete(rec.clientRecordId));
         shelfOfflinePendingCache = shelfOfflinePendingCache.filter(p => p.clientRecordId !== rec.clientRecordId);
@@ -6709,6 +6708,13 @@ async function removeKkPendingScan(clientScanId) {
 // offline, kỳ đã đổi...) thì GIỮ NGUYÊN dòng đó trong hàng đợi kèm `lastError` RÕ RÀNG để người dùng/IT tự
 // xem xét (xem renderKkScanList() hiện badge), KHÔNG âm thầm xoá hay âm thầm bỏ qua — rồi đi tiếp dòng
 // khác (khác hàng đợi Ghi Nhận: lỗi dòng A không chặn dòng B vì mỗi dòng độc lập theo quầy kệ/mã riêng).
+// Máy chủ đang khởi động lại/bận (5xx, 408, 429) không phải là từ chối: dừng, lượt sau gửi tiếp. Lỗi liền 15 lần (khoảng
+// 5 phút) thì báo lỗi ở lượt đó và đi tiếp, không chặn các lượt sau.
+function kkSyncShouldWait(rec, res) {
+  if (res.status < 500 && res.status !== 408 && res.status !== 429) return false;
+  rec.serverErrors = (rec.serverErrors || 0) + 1;
+  return rec.serverErrors < 15;
+}
 let kkScanSyncInFlight = false;
 async function trySyncPendingKkScans() {
   if (kkScanSyncInFlight || !navigator.onLine || !kkOfflinePendingScans.length) return;
@@ -6718,6 +6724,7 @@ async function trySyncPendingKkScans() {
     const db = await openShelfOfflineDb();
     const queue = kkOfflinePendingScans.slice();
     for (const rec of queue) {
+      if (!kkOfflinePendingScans.includes(rec)) continue; // vừa bị xoá khỏi hàng đợi
       try {
         const res = await fetch('/api/stocktake/counts/scan', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -6725,6 +6732,7 @@ async function trySyncPendingKkScans() {
         });
         if (res.status === 401) return handleSessionExpired();
         const body = await res.json().catch(() => ({}));
+        if (kkSyncShouldWait(rec, res)) break;
         if (!res.ok) throw new Error(body.error || 'Không thể đồng bộ lượt quét');
         await removeKkPendingScan(rec.clientScanId);
         changed = true;
@@ -6824,6 +6832,7 @@ async function trySyncPendingKkConfirms() {
         // CÔNG (đạt đúng trạng thái mong muốn: không còn xác nhận), không phải lỗi, nên coi như xong, xoá
         // khỏi hàng đợi, KHÔNG hiện cảnh báo "bị từ chối" (đúng tinh thần idempotent — khác Xác Nhận POST
         // vốn đã tự idempotent sẵn phía server, không cần vá riêng).
+        if (kkSyncShouldWait(rec, res)) break;
         if (!res.ok && !(rec.action === 'unconfirm' && res.status === 404)) {
           throw new Error(body.error || 'Không thể đồng bộ Xác Nhận');
         }

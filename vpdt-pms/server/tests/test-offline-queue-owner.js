@@ -85,6 +85,22 @@ const A = mk('nva', ST1), B = mk('nvb', ST1), C = mk('nvc', ST2);
       });
       assertEqual(r.join(), '1,false,0');
     });
+    await run.run('Kiểm Kê: máy chủ khởi động lại (503) thì chờ, không báo bị từ chối; từ chối thật (409) thì báo và gửi tiếp lượt sau (v32.88)', async () => {
+      await as(B);
+      const r = await page.evaluate(async () => {
+        const f = window.fetch; let status = 503; const sent = [];
+        window.fetch = (u, o) => (/counts\/scan|shelf-confirmations/.test(String(u)) && o && o.method === 'POST' ? (sent.push(1), Promise.resolve(new Response(JSON.stringify({ error: 'quầy đã khoá' }), { status }))) : f(u, o));
+        for (const id of ['k1', 'k2']) await queueKkScanOffline({ clientScanId: id, mode: 'KIEM_DEM', sessionId: 1, shelfLocationId: 11, maHang: 'SP1', qty: 1 }, 'A2');
+        await queueKkConfirmOffline('KIEMDEM', 11, 1, 'confirm', null, 'A2', false);
+        await trySyncPendingKkScans(); await trySyncPendingKkConfirms();
+        const wait = [sent.length, kkOfflinePendingScans.filter(p => p.lastError).length, kkOfflinePendingConfirms.filter(p => p.lastError).length, kkOfflinePendingScans.length];
+        status = 409; await trySyncPendingKkScans();
+        const rejected = kkOfflinePendingScans.filter(p => p.lastError).length;
+        window.fetch = f; for (const id of ['k1', 'k2']) await removeKkPendingScan(id); await trySyncPendingKkConfirms();
+        return [...wait, rejected, kkOfflinePendingConfirms.length];
+      });
+      assertEqual(r.join(), '2,0,0,2,2,0');
+    });
     await run.run('Ghi Nhận bị máy chủ từ chối: hiện lý do và xoá được khỏi hàng đợi', async () => {
       await as(B);
       const r = await page.evaluate(async () => {

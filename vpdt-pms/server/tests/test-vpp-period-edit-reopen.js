@@ -106,6 +106,15 @@ test('updateVppPeriod: KHÔNG đụng tới status/code/creator/customData', () 
   assert.strictEqual(result.creator, 'admin');
   assert.deepStrictEqual(result.customData, { x: 1 });
 });
+test('updateVppPeriod: có gửi customData -> lưu theo Biểu Mẫu, bỏ khoá lạ, chặn thiếu trường bắt buộc (v32.88)', () => {
+  const tpl = { VPP: [{ id: 'f1', label: 'Ghi chú', type: 'text', required: true }, { id: 'f2', label: 'Tệp', type: 'file' }] };
+  const p = makePeriod({ customData: { 'Ghi chú': 'cũ', 'Tệp': { fileUrl: '/uploads/a.pdf' } } });
+  const r = recordActions.updateVppPeriod(MANAGER, p, { name: 'K', customData: { 'Ghi chú': 'mới', 'Tệp': { fileUrl: '/uploads/a.pdf' }, la: 1 } }, tpl);
+  assert.deepStrictEqual(r.customData, { 'Ghi chú': 'mới', 'Tệp': { fileUrl: '/uploads/a.pdf' } });
+  const q = makePeriod({ customData: { 'Ghi chú': 'cũ' } });
+  assert.throws(() => recordActions.updateVppPeriod(MANAGER, q, { name: 'K2', customData: { 'Ghi chú': '' } }, tpl), /Ghi chú/);
+  assert.deepStrictEqual([q.customData['Ghi chú'], q.name === 'K2'], ['cũ', false]);
+});
 test('updateVppPeriod: deptHeadcounts "ghost" dept (không còn trong DS tham gia hiện tại) vẫn được LƯU nếu payload gửi kèm', () => {
   const p = makePeriod({ deptHeadcounts: { 'Phòng Cũ': 5 } });
   // Payload từ client (loadVppPeriodIntoForm + renderVppDeptHeadcountTable) LUÔN gửi lại ĐỦ ghost dept

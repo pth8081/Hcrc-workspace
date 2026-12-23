@@ -190,6 +190,22 @@ const SCREENS = [
       assertEqual(await page.evaluate(() => __c), 1);
       await tab('vppPeriod', 'FORM'); await page.evaluate(() => { closeVppNewPeriodForm(); window.confirm = () => true; DB.vppPeriods = []; });
     });
+    await run.run('VPP: Sửa Kỳ hiện giá trị trường bổ sung đã lưu và gửi đi khi Lưu, giữ tệp cũ (v32.88)', async () => {
+      await open('vppPeriod');
+      await page.evaluate(() => {
+        DB.formTemplates.VPP = [{ id: 'f1', label: 'Ghi chú', type: 'text' }, { id: 'f2', label: 'Tệp', type: 'file' }, { id: 'f3', label: 'Loại', type: 'select', options: ['A', 'B'] }];
+        DB.vppPeriods = [{ id: 7, name: 'K7', status: 'OPEN', catalogItems: [], deptBudgetRates: {}, deptHeadcounts: {}, customData: { 'Ghi chú': 'đã lưu', 'Tệp': { fileUrl: '/uploads/a.pdf' }, 'Loại': 'B' } }];
+        window.__act = callRecordAction; callRecordAction = async (c, id, a, p) => { window.__sent = [c, id, a, p.customData]; return { item: { ...DB.vppPeriods[0], customData: p.customData } }; };
+        openVppEditPeriodForm(7);
+      });
+      await page.waitForTimeout(50);
+      assertEqual(await page.inputValue('#dynamicFieldsContainer_VPP input[type="text"]'), 'đã lưu'); assertEqual(await page.inputValue('#dynamicFieldsContainer_VPP select'), 'B');
+      await page.fill('#dynamicFieldsContainer_VPP input[type="text"]', 'sửa'); await page.click('#btnVppPeriodSave'); await page.waitForTimeout(100);
+      assertEqual(JSON.stringify(await page.evaluate(() => __sent)), JSON.stringify(['vppPeriods', 7, 'update', { 'Ghi chú': 'sửa', 'Tệp': { fileUrl: '/uploads/a.pdf' }, 'Loại': 'B' }]));
+      assertEqual(await active('vppPeriod'), 'LIST');
+      await tab('vppPeriod', 'FORM'); assertEqual(await page.inputValue('#dynamicFieldsContainer_VPP input[type="text"]'), '', 'Tạo Kỳ Mới thì trống');
+      await page.evaluate(() => { closeVppNewPeriodForm(); callRecordAction = __act; DB.formTemplates.VPP = []; DB.vppPeriods = []; });
+    });
     await run.run('Mua Hàng: lưu NCC khác không đổi NCC của điều khoản đang nhập dở; form trống thì Sửa không hỏi', async () => {
       await open('mhTerm');
       await page.evaluate(() => { mhVendors = [1, 2].map(i => ({ id: i, vendorCode: 'N' + i, vendorName: 'N' + i, status: 'ACTIVE' })); renderMhVendorList(); });

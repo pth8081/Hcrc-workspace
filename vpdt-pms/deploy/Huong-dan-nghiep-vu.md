@@ -15639,3 +15639,12 @@ hiển thị: không thêm quyền, không đổi dữ liệu hay quy trình duy
 - Số bán của hôm qua còn sót không bao giờ được dùng để đánh dấu hôm nay.
 
 **Triển khai**: chỉ copy code + `pm2 restart`.
+
+## v32.88 — Kiểm Kê không báo nhầm "bị từ chối", VPP Sửa Kỳ lưu được trường bổ sung (23/12/2026)
+
+- **Kiểm Kê**: máy chủ đang khởi động lại hoặc quá tải thì lượt quét và lượt xác nhận đang chờ gửi vẫn ở trạng thái chờ, máy tự gửi lại sau
+  khoảng 20 giây. Chỉ báo "bị từ chối" khi máy chủ từ chối thật (ví dụ quầy kệ đã khoá) hoặc lỗi liên tục khoảng 5 phút.
+- **Văn Phòng Phẩm → Sửa Kỳ**: các trường bổ sung thêm ở Biểu Mẫu hiện đúng giá trị đã lưu và lưu được khi sửa. Trường tải tệp không chọn lại
+  thì giữ tệp cũ. Trường bắt buộc còn trống thì phải nhập mới lưu được.
+
+**Triển khai**: chỉ copy code + `pm2 restart`.
