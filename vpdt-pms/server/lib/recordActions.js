@@ -3850,9 +3850,8 @@ function unpinInternalPost(user, post) {
 // (normalizeInternalPostContent()/normalizeInternalPostMedia(), lib/createValidation.js).
 const INTERNAL_POST_EDITABLE_FIELDS = ['title', 'content', 'contentFormat', 'attachment', 'images', 'coverImage', 'videos', 'postCategory', 'publishAt', 'training', 'customData'];
 // internalNewsManage (quyền MỚI, 11/2026, theo yêu cầu người dùng "thêm quyền sửa xóa bài đăng Nhịp Sống
-// HCRC cho người quản lý") — cho sửa bài type NEWS của NGƯỜI KHÁC, KHÔNG mở rộng gì thêm ngoài tác giả:
-// vẫn giữ nguyên trần "chỉ DRAFT/NEED_INFO sửa được" ngay dưới (admin hiện tại CŨNG không sửa được bài đã
-// APPROVED — không cấp cho internalNewsManage quyền vượt quá cả admin). CHỈ áp dụng type NEWS — SHARE/
+// HCRC cho người quản lý") — cho sửa bài type NEWS của NGƯỜI KHÁC, cùng giới hạn trạng thái với tác giả
+// (DRAFT/NEED_INFO/APPROVED, xem ngay dưới). CHỈ áp dụng type NEWS — SHARE/
 // TRAINING không đụng tới (2 loại đó có cơ chế quyền riêng, xem canCreateInternalPostType()).
 function editInternalPost(payload, user, post, appData) {
   const canManageNews = post.type === 'NEWS' && !!user.perms?.internalNewsManage;
