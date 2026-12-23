@@ -1913,7 +1913,7 @@ function renderKkConfirmShelfList() {
       // trạng thái ✅/thường — người dùng tự Huỷ nếu bấm nhầm, không cần chờ có mạng mới sửa được.
       const pending = getKkPendingConfirm('KIEMDEM', sid);
       if (pending) {
-        const msg = pending.action === 'confirm' ? 'đã xác nhận (CHƯA đồng bộ)' : 'đang chờ GỠ xác nhận (CHƯA đồng bộ)';
+        const msg = kkPendingConfirmText('KIEMDEM', pending);
         return `<div class="flex items-center justify-between border-b py-1.5 text-sm gap-2 bg-amber-50">
           <label class="flex items-center gap-2 min-w-0">${cb}<span class="truncate">⏳ ${escapeHtml(label)} <span class="text-amber-600 text-[11px]">— ${msg}</span></span></label>
           <button type="button" data-op="cancelKkPendingConfirm" data-arg0="KIEMDEM" data-arg1="${sid}" class="text-gray-600 text-xs font-bold hover:underline shrink-0">Huỷ</button>
@@ -1945,8 +1945,30 @@ async function cancelKkPendingConfirm(kind, shelfLocationIdStr) {
   else if (kind === 'GOMMA') renderKkConfirmGomMaShelfList();
 }
 
+// Máy chủ khoá quét ngay khi quầy được Xác Nhận, nên Xác Nhận phải tới SAU mọi lượt quét của quầy đó. Lượt quét còn chờ
+// gửi (kể cả bị từ chối, người dùng chưa xử lý) thì Xác Nhận đứng đợi trong hàng đợi, nếu không số kiểm đếm sẽ thiếu.
+function kkUnsentScansOf(kind, shelfLocationId, sessionId) {
+  const mode = KK_SCAN_TAB_CONFIG[kind].apiMode;
+  return kkOfflinePendingScans.filter(p => p.mode === mode && Number(p.shelfLocationId) === Number(shelfLocationId) && Number(p.sessionId) === Number(sessionId));
+}
+// Trả về true nếu đã xếp Xác Nhận vào hàng đợi vì quầy còn lượt quét chưa gửi được; false thì gửi trực tiếp như thường.
+async function queueKkConfirmBehindScans(kind, shelfLocationId, sessionId) {
+  if (!kkUnsentScansOf(kind, shelfLocationId, sessionId).length) return false;
+  await trySyncPendingKkScans();
+  if (!kkUnsentScansOf(kind, shelfLocationId, sessionId).length) return false;
+  const loc = (DB.kiemKeShelfLocations || []).find(l => l.id === shelfLocationId);
+  await queueKkConfirmOffline(kind, shelfLocationId, sessionId, 'confirm', null, loc ? `${loc.code} — ${loc.name}` : '', false);
+  return true;
+}
+function kkPendingConfirmText(kind, pending) {
+  if (pending.action !== 'confirm') return 'đang chờ GỠ xác nhận (CHƯA đồng bộ)';
+  const scans = kkUnsentScansOf(kind, pending.shelfLocationId, pending.sessionId);
+  const rejected = scans.filter(p => p.lastError).length;
+  return 'đã xác nhận (CHƯA đồng bộ)' + (scans.length ? `, chờ ${scans.length} lượt quét của quầy này gửi xong` : '') + (rejected ? ` (${rejected} lượt bị từ chối, vào tab quét để xử lý)` : '');
+}
 async function confirmKkShelf(shelfLocationId) {
   if (!kkConfirmSessionId) return;
+  if (await queueKkConfirmBehindScans('KIEMDEM', shelfLocationId, kkConfirmSessionId)) return renderKkConfirmShelfList();
   try {
     const res = await fetch('/api/stocktake/shelf-confirmations', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -2010,7 +2032,7 @@ function renderKkConfirmSoatShelfList() {
       const confirmedRow = kkConfirmSoatConfirmations.find(c => c.shelfLocationId === sid);
       const pending = getKkPendingConfirm('KIEMSOAT', sid);
       if (pending) {
-        const msg = pending.action === 'confirm' ? 'đã xác nhận (CHƯA đồng bộ)' : 'đang chờ GỠ xác nhận (CHƯA đồng bộ)';
+        const msg = kkPendingConfirmText('KIEMSOAT', pending);
         return `<div class="flex items-center justify-between border-b py-1.5 text-sm gap-2 bg-amber-50">
           <label class="flex items-center gap-2 min-w-0">${cb}<span class="truncate">⏳ ${escapeHtml(label)} <span class="text-amber-600 text-[11px]">— ${msg}</span></span></label>
           <button type="button" data-op="cancelKkPendingConfirm" data-arg0="KIEMSOAT" data-arg1="${sid}" class="text-gray-600 text-xs font-bold hover:underline shrink-0">Huỷ</button>
@@ -2034,6 +2056,7 @@ function renderKkConfirmSoatShelfList() {
 
 async function confirmKkSoatShelf(shelfLocationId) {
   if (!kkConfirmSessionId) return;
+  if (await queueKkConfirmBehindScans('KIEMSOAT', shelfLocationId, kkConfirmSessionId)) return renderKkConfirmSoatShelfList();
   try {
     const res = await fetch('/api/stocktake/shelf-kiem-soat-confirmations', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -2119,7 +2142,7 @@ function renderKkConfirmGomMaShelfList() {
       const confirmedRow = kkConfirmGomMaConfirmations.find(c => c.shelfLocationId === sid);
       const pending = getKkPendingConfirm('GOMMA', sid);
       if (pending) {
-        const msg = pending.action === 'confirm' ? 'đã xác nhận (CHƯA đồng bộ)' : 'đang chờ GỠ xác nhận (CHƯA đồng bộ)';
+        const msg = kkPendingConfirmText('GOMMA', pending);
         return `<div class="flex items-center justify-between border-b py-1.5 text-sm gap-2 bg-amber-50">
           <label class="flex items-center gap-2 min-w-0">${cb}<span class="truncate">⏳ ${escapeHtml(label)} <span class="text-amber-600 text-[11px]">— ${msg}</span></span></label>
           <button type="button" data-op="cancelKkPendingConfirm" data-arg0="GOMMA" data-arg1="${sid}" class="text-gray-600 text-xs font-bold hover:underline shrink-0">Huỷ</button>
@@ -2142,6 +2165,7 @@ function renderKkConfirmGomMaShelfList() {
 
 async function confirmKkGomMaShelf(shelfLocationId) {
   if (!kkConfirmGomMaSessionId) return;
+  if (await queueKkConfirmBehindScans('GOMMA', shelfLocationId, kkConfirmGomMaSessionId)) return renderKkConfirmGomMaShelfList();
   try {
     const res = await fetch('/api/stocktake/shelf-gom-ma-confirmations', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -2237,6 +2261,7 @@ async function bulkConfirmKkShelves(kind) {
   if (!confirm(`Xác Nhận ${todo.length} quầy kệ đã chọn?`)) return;
   const errors = [];
   for (const shelfLocationId of todo) {
+    if (await queueKkConfirmBehindScans(kind, shelfLocationId, sessionId)) continue; // còn lượt quét chưa gửi: tự gửi sau, danh sách hiện ⏳
     try {
       const res = await fetch(cfg.url, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -2314,6 +2339,10 @@ function updateKkConfirmAllVisibility() {
 
 async function submitKkConfirmAll() {
   if (!kkConfirmSessionId) return;
+  // Chốt kỳ rồi thì lượt quét còn trên máy không gửi lên được nữa.
+  const unsent = () => kkOfflinePendingScans.filter(p => p.sessionId === kkConfirmSessionId).length;
+  if (unsent()) await trySyncPendingKkScans();
+  if (unsent()) return alert(`⛔ Máy này còn ${unsent()} lượt quét của kỳ này chưa gửi lên máy chủ. Chờ gửi xong (hoặc xử lý các lượt bị từ chối ở tab quét) rồi mới Xác Nhận Toàn Bộ Đợt.`);
   if (!confirm('Xác Nhận TOÀN BỘ đợt kiểm kê? Kỳ sẽ chuyển sang Đã chốt — khoá tuyệt đối, không ai thao tác thêm được (trừ Admin mở lại).')) return;
   try {
     const res = await fetch(`/api/stocktake/sessions/${kkConfirmSessionId}/confirm-all`, { method: 'POST' });
@@ -6775,6 +6804,7 @@ async function trySyncPendingKkScans() {
         if (st.selectedShelfId && st.session) loadKkScanCounts(tabKey);
       });
     }
+    if (currentUser) await trySyncPendingKkConfirms(); // Xác Nhận đang đợi các lượt quét vừa gửi xong
   }
 }
 
@@ -6828,6 +6858,7 @@ async function trySyncPendingKkConfirms() {
     const queue = kkOfflinePendingConfirms.slice();
     for (const rec of queue) {
       if (!findQueuedRec(kkOfflinePendingConfirms, rec)) continue; // vừa bị huỷ hoặc đổi hành động
+      if (rec.action === 'confirm' && kkUnsentScansOf(rec.kind, rec.shelfLocationId, rec.sessionId).length) continue; // lượt quét phải tới trước
       const route = KK_CONFIRM_ROUTE[rec.kind];
       try {
         let res;

@@ -99,7 +99,7 @@ const A = mk('nva', ST1), B = mk('nvb', ST1), C = mk('nvc', ST2);
         window.fetch = f; for (const id of ['k1', 'k2']) await removeKkPendingScan(id); await trySyncPendingKkConfirms();
         return [...wait, rejected, kkOfflinePendingConfirms.length];
       });
-      assertEqual(r.join(), '2,0,0,2,2,0');
+      assertEqual(r.join(), '1,0,0,2,2,0', 'Xác Nhận cùng quầy đợi lượt quét nên chỉ có 1 lần gửi (v32.89)');
     });
     await run.run('Kiểm Kê: lượt lỗi 5xx mãi không chặn các lượt sau dù trang tải lại; đổi hành động lúc đang gửi thì giữ hành động mới (v32.88)', async () => {
       await as(B);
@@ -135,6 +135,64 @@ const A = mk('nva', ST1), B = mk('nvb', ST1), C = mk('nvc', ST2);
         return [sent.sort().join(), ...left];
       });
       assertEqual(r.join('|'), 't1,t2,t3,xn|0|0');
+    });
+    // Máy chủ giả theo đúng luật thật: quầy đã Xác Nhận thì quét bị 409.
+    const kkServer = (opt) => page.evaluate((o) => {
+      const f = window.__realFetch || (window.__realFetch = window.fetch);
+      window.__kk = { log: [], scans: 0, confirmed: false, fail: 0, ...o };
+      window.fetch = async (u, req) => {
+        const k = window.__kk; const url = String(u);
+        if (!/counts\/scan|\/shelf-confirmations|confirm-all/.test(url) || !req || req.method !== 'POST') return f(u, req);
+        if (k.offline) throw new TypeError('mất mạng');
+        await new Promise(r => setTimeout(r, 15));
+        const res = (status) => new Response(JSON.stringify({ error: 'e' + status }), { status });
+        if (/scan/.test(url)) { if (k.fail > 0) { k.fail--; return res(503); } if (k.confirmed || k.reject) return res(409); k.scans++; k.log.push('Q'); return res(200); }
+        k.log.push(/confirm-all/.test(url) ? 'CHOT' : 'XN'); k.confirmed = true; return res(200);
+      };
+    }, opt);
+    const addScans = (n) => page.evaluate(async (c) => { for (let i = 0; i < c; i++) await queueKkScanOffline({ clientScanId: 'xn' + i + Math.random(), mode: 'KIEM_DEM', sessionId: 1, shelfLocationId: 41, maHang: 'SP' + i, qty: 1 }, 'A4'); }, n);
+    const syncBoth = () => page.evaluate(async () => { trySyncPendingKkScans(); trySyncPendingKkConfirms(); await new Promise(r => setTimeout(r, 350)); });
+    const kkState = () => page.evaluate(() => [__kk.log.join(''), kkOfflinePendingScans.length, kkOfflinePendingConfirms.length].join('|'));
+    await run.run('v32.89: quét 4 mã rồi Xác Nhận lúc mất mạng, có mạng lại thì đủ 4 lượt quét tới trước, Xác Nhận tới sau', async () => {
+      await as(B); await kkServer({}); await addScans(4);
+      await page.evaluate(() => queueKkConfirmOffline('KIEMDEM', 41, 1, 'confirm', null, 'A4', false));
+      await syncBoth(); assertEqual(await kkState(), 'QQQQXN|0|0');
+    });
+    await run.run('v32.89: máy chủ bận (503) giữa chừng thì Xác Nhận cũng chờ, không vượt lên trước', async () => {
+      await kkServer({ fail: 1 }); await addScans(3);
+      await page.evaluate(() => queueKkConfirmOffline('KIEMDEM', 41, 1, 'confirm', null, 'A4', false));
+      await syncBoth(); assertEqual(await kkState(), '|3|1');
+      await syncBoth(); assertEqual(await kkState(), 'QQQXN|0|0');
+    });
+    await run.run('v32.89: bấm Xác Nhận lúc có mạng mà còn lượt quét chờ: gửi quét trước; không gửi được thì Xác Nhận đứng đợi và nói rõ lý do', async () => {
+      const go = () => page.evaluate(async () => { kkConfirmSessionId = 1; const l = loadKkConfirmTab; loadKkConfirmTab = async () => {}; await confirmKkShelf(41); loadKkConfirmTab = l; });
+      await kkServer({}); await addScans(2); await go(); assertEqual(await kkState(), 'QQXN|0|0');
+      await kkServer({ reject: true }); await addScans(2); await go(); await syncBoth();
+      assertEqual(await kkState(), '|2|1', 'lượt quét bị từ chối thì chưa Xác Nhận');
+      const text = await page.evaluate(() => kkPendingConfirmText('KIEMDEM', getKkPendingConfirm('KIEMDEM', 41)));
+      assert(text.includes('chờ 2 lượt quét') && text.includes('2 lượt bị từ chối'), text);
+      await page.evaluate(() => { __kk.reject = false; }); await syncBoth(); assertEqual(await kkState(), 'QQXN|0|0');
+    });
+    await run.run('v32.89: quầy khác hoặc việc khác còn lượt chờ thì không giữ Xác Nhận của quầy này; Gỡ Xác Nhận không phải đợi', async () => {
+      await kkServer({ reject: true });
+      const r = await page.evaluate(async () => {
+        await queueKkScanOffline({ clientScanId: 'k-khac', mode: 'KIEM_DEM', sessionId: 1, shelfLocationId: 42, maHang: 'S', qty: 1 }, 'A5');
+        await queueKkScanOffline({ clientScanId: 'k-soat', mode: 'KIEM_SOAT', sessionId: 1, shelfLocationId: 41, maHang: 'S', qty: 1 }, 'A4');
+        const n = [kkUnsentScansOf('KIEMDEM', 41, 1).length, kkUnsentScansOf('KIEMSOAT', 41, 1).length, kkUnsentScansOf('KIEMDEM', 41, 2).length];
+        await queueKkConfirmOffline('KIEMDEM', 41, 1, 'confirm', null, 'A4', false); await trySyncPendingKkConfirms();
+        return [...n, __kk.log.join(''), kkOfflinePendingConfirms.length].join();
+      });
+      assertEqual(r, '0,1,0,XN,0');
+    });
+    await run.run('v32.89: chốt kỳ bị chặn khi máy còn lượt quét của kỳ chưa gửi', async () => {
+      const r = await page.evaluate(async () => {
+        const al = []; const a = window.alert; window.alert = m => al.push(m); window.confirm = () => true; kkConfirmSessionId = 1;
+        await submitKkConfirmAll(); window.alert = a;
+        for (const p of [...kkOfflinePendingScans]) await removeKkPendingScan(p.clientScanId);
+        window.fetch = window.__realFetch; kkConfirmSessionId = null;
+        return [al.length, al[0].includes('2 lượt quét'), __kk.log.includes('CHOT')].join();
+      });
+      assertEqual(r, '1,true,false');
     });
     await run.run('Ghi Nhận bị máy chủ từ chối: hiện lý do và xoá được khỏi hàng đợi', async () => {
       await as(B);

@@ -15648,3 +15648,15 @@ hiển thị: không thêm quyền, không đổi dữ liệu hay quy trình duy
   thì giữ tệp cũ. Chỉ trường nào thật sự đổi mới được ghi; dữ liệu của trường đã đổi tên hoặc bị bỏ khỏi Biểu Mẫu vẫn giữ. Trường bắt buộc còn trống thì phải nhập mới lưu được.
 
 **Triển khai**: chỉ copy code + `pm2 restart`.
+
+## v32.89 — Kiểm Kê: Xác Nhận quầy luôn tới sau các lượt quét (23/12/2026)
+
+- Mất mạng, quét nhiều mã rồi Xác Nhận quầy: khi có mạng lại, máy gửi **hết lượt quét của quầy đó trước**, xong mới gửi Xác Nhận. Trước đây hai
+  việc gửi cùng lúc, Xác Nhận tới trước thì các lượt quét còn lại bị từ chối và số kiểm đếm bị thiếu.
+- Bấm Xác Nhận lúc đang có mạng mà quầy còn lượt quét chờ gửi thì cũng vậy: dòng quầy hiện ⏳ "chờ … lượt quét của quầy này gửi xong", tự gửi sau.
+- Có lượt quét bị từ chối thật (ví dụ quầy bị khoá) thì Xác Nhận đứng đợi. Vào tab quét, xử lý hoặc xoá lượt đó, máy tự gửi Xác Nhận.
+- **Xác Nhận Toàn Bộ Đợt** bị chặn khi máy đang dùng còn lượt quét của kỳ đó chưa gửi.
+- Chỉ biết lượt chờ của **người đang đăng nhập trên máy này**. Lượt quét còn nằm ở máy khác, hoặc của người khác trên cùng máy, thì vẫn phải chờ
+  họ gửi xong rồi mới Xác Nhận.
+
+**Triển khai**: chỉ copy code + `pm2 restart`.
