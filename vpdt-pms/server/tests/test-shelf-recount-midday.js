@@ -30,6 +30,9 @@ const alloc = (records, sold) => {
   assert.strictEqual(sum, Math.round(sold * 1000) / 1000, 'Báo Cáo: cộng các dòng phải bằng tổng bán');
   return Object.fromEntries([...server].map(([id, v]) => [id, `${v.soldToday}/${v.remainingToday}`]));
 };
+const SYSTEM = { username: 'system', name: 'S', perms: { admin: true } };
+// Mô phỏng jobs/shelfAutoSoldOut.js: dòng còn hàng mà Còn Lại <= 0 thì ghi về 0.
+const runJob = (recs, sold) => { const a = computeShelfSalesAllocationByRecordId(recs, { M: sold }); return recs.map(r => (r.quantity > 0 && a.get(r.id)?.remainingToday <= 0 ? applyShelfRecordEdit(r, { quantity: 0 }, SYSTEM, [], { M: sold }) : r)); };
 const NOW = formatCreatedAt(new Date());
 const fresh = (id, quantity, sold, exp) => { const r = lot(id, quantity, exp, { createdAt: NOW, lastScannedAt: NOW }); markShelfNewCount(r, sold === null ? undefined : sold); return r; };
 let passed = 0, failed = 0;
@@ -84,6 +87,16 @@ test('v32.86 Gửi lại từ hàng đợi mất mạng: dùng số bán lúc Đ
   for (const off of [{ queuedAt: now, soldAtCount: null }, { queuedAt: now, soldAtCount: '3' }, { soldAtCount: 3 }, { queuedAt: '2026-01-01T05:00:00Z', soldAtCount: 3 }]) assert.strictEqual(soldAtCountOf(r, { M: 18 }, off), undefined);
   assert.strictEqual(soldAtCountOf(r, null, { queuedAt: now, soldAtCount: 3 }), undefined);
   assert.strictEqual(soldAtCountOf(r, { M: 18 }, null), 18);
+});
+test('v32.86 Job chạy lại với cùng số bán không xoá thêm dòng nào', () => {
+  let r = [edit(lot(1, 6, '2027-01-01'), { quantity: 5 }, 4), fresh(2, 3, 6), lot(3, 10, '2027-09-01')];
+  const first = alloc(r, 11); r = runJob(r, 11);
+  assert.deepStrictEqual(alloc(r, 11), first);
+  assert.deepStrictEqual(runJob(r, 11).map(x => x.quantity), r.map(x => x.quantity));
+});
+test('v32.86 Ghi nhận lại sau khi job đánh dấu bán hết: số vừa đếm không bị trừ phần cũ', () => {
+  const [a] = runJob([lot(1, 5)], 7); assert.strictEqual(a.quantity, 0);
+  assert.deepStrictEqual(alloc([edit(a, { quantity: 6 }, 7)], 9), { 1: '9/4' });
 });
 test('v32.86 Chưa có số bán lúc ghi nhận: tính như cũ (trừ cả ngày)', () => {
   const b = fresh(2, 20, null); assert.strictEqual('qtyCountBase' in b, false);
@@ -146,6 +159,10 @@ test('Ngẫu nhiên 3.000 ca: hai bản khớp, tổng Báo Cáo đúng, Còn L�
     let recs = Array.from({ length: 1 + rnd(4) }, (_, k) => (rnd(3) ? lot(k + 1, rnd(12)) : fresh(k + 1, rnd(12), 0)));
     let sold = 0;
     for (let s = 0; s < 4; s++) { sold += rnd(6) / (rnd(3) ? 1 : 4); const k = rnd(recs.length); if (!rnd(4)) recs.push(fresh(recs.length + 1, rnd(12), sold)); if (rnd(2)) recs[k] = edit(recs[k], { quantity: rnd(12) }, rnd(5) ? sold : null); }
+    const before = alloc(recs, sold), done = runJob(recs, sold), after = alloc(done, sold);
+    assert.deepStrictEqual(after, before, 'job chạy xong mà cách chia đổi: ' + JSON.stringify([recs, sold]));
+    if (rnd(2)) recs = done;
+    sold += rnd(5);
     const out = alloc(recs, sold);
     recs.filter(r => r.qtyNewBase !== undefined).forEach(({ qtyNewBase: b }) => { // không phần bán nào bị trừ hai lần
       const taken = recs.filter(r => r.qtyNewBase >= b && out[r.id]).reduce((n, r) => n + Number(out[r.id].split('/')[0]), 0);

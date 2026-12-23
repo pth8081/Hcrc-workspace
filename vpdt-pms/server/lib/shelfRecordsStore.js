@@ -21,7 +21,7 @@ const {
   withAppLock, withLockedRecordForCollection, insertRecord, queryDedicatedRecords,
   bindExtractedColumns, DEDICATED_TABLES, isLegacyMigrationDone, markLegacyMigrationDone
 } = require('./recordStore');
-const { findMatchingActiveShelfRecord, formatCreatedAt, trackShelfRecount, markShelfNewCount, soldAtCountOf } = require('./shelfRecordUpsert');
+const { findMatchingActiveShelfRecord, formatCreatedAt, trackShelfRecount, markShelfNewCount, soldAtCountOf, soldSoFarOf } = require('./shelfRecordUpsert');
 
 // normalized: kết quả normalizeShelfRecordPayload() (lib/shelfRecordUpsert.js) — đã validate đủ, CHƯA
 // có dept/id/createdAt/creator (route tự gán ở đây, sau khi biết chèn mới hay cập nhật bản ghi đã khoá —
@@ -36,6 +36,8 @@ async function upsertShelfRecordRow(normalized, dept, freshUser, clientRecordId,
     const existing = findMatchingActiveShelfRecord(items, {
       dept, shelfLocationId, maHang: normalized.maHang, maVach: normalized.maVach, expiryDate: normalized.expiryDate
     });
+    // Gửi lại đúng lượt đã ghi thành công (mất phản hồi): không tính là đếm thêm lần nữa.
+    if (existing && clientRecordId && existing.clientRecordId === clientRecordId) return { item: existing, wasUpdate: true };
     // lastScannedAt (KHÁC createdAt, xem chú thích đầy đủ ở routes/shelfStock.js bản cũ trước khi tách
     // bảng — giữ nguyên ý nghĩa) — bump MỖI LẦN quét/cập nhật tại chỗ, kể cả lô tạo từ hôm trước.
     const lastScannedAt = formatCreatedAt(new Date());
@@ -43,7 +45,8 @@ async function upsertShelfRecordRow(normalized, dept, freshUser, clientRecordId,
       const updated = await withLockedRecordForCollection('shelfRecords', existing.id, (item) => {
         const prevQuantity = item.quantity;
         item.quantity = normalized.quantity;
-        trackShelfRecount(item, prevQuantity, soldAtCountOf(item, salesByMaHang, offline));
+        // Đếm lại mà không biết số bán lúc đếm thì dùng số bán lúc gửi: bỏ trống sẽ trừ lại phần đã bán vào số vừa đếm.
+        trackShelfRecount(item, prevQuantity, soldAtCountOf(item, salesByMaHang, offline) ?? soldSoFarOf(item, salesByMaHang));
         item.productName = normalized.productName;
         item.note = normalized.note;
         if (normalized.customData !== undefined) item.customData = normalized.customData;

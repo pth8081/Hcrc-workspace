@@ -37,9 +37,11 @@ function shelfSoldOutQtyToday(r) {
 function allocateShelfLots(lots, sold) {
   const round = (n) => Math.round(n * 1000) / 1000;
   const today = localIsoDate(new Date());
+  // Dòng bán hết hôm nay: phần số lượng vừa hết vẫn chia như hàng còn trên kệ, xem trackShelfRecount().
+  const goneStock = (lot) => (Number(lot.quantity) > 0 ? 0 : Math.min(shelfSoldOutQtyToday(lot), Number(lot.soldOutStock) || 0));
   const counted = lots.map(lot => {
     const active = Number(lot.quantity) > 0;
-    if (!active) return shelfSoldOutQtyToday(lot);
+    if (!active) return Math.max(0, shelfSoldOutQtyToday(lot) - goneStock(lot));
     return lot.qtyDropDay === today ? Math.max(0, Number(lot.qtyDropSum) || 0) : 0;
   });
   const claims = lots.map((lot, i) => {
@@ -47,7 +49,7 @@ function allocateShelfLots(lots, sold) {
     return { i, qty: counted[i], from: (tracked && lot.qtyNewBase) || 0, to: tracked && lot.qtyCountBase !== undefined ? lot.qtyCountBase : 0 };
   });
   const soldOf = lots.map(() => 0);
-  const stock = lots.map(lot => Math.max(0, Number(lot.quantity) || 0));
+  const stock = lots.map(lot => Math.max(0, Number(lot.quantity) || 0) || goneStock(lot));
   const marks = [...new Set([0, ...claims.flatMap(c => [c.from, c.to])])].filter(m => m < sold).sort((a, b) => a - b);
   marks.forEach((start, k) => {
     let left = round((marks[k + 1] ?? sold) - start);
@@ -62,7 +64,7 @@ function allocateShelfLots(lots, sold) {
       stock[c.i] = round(stock[c.i] - take); left = round(left - take); soldOf[c.i] = round(soldOf[c.i] + take);
     }
   });
-  return new Map(lots.map((lot, i) => [lot.id, { soldToday: soldOf[i], remainingToday: stock[i] }]));
+  return new Map(lots.map((lot, i) => [lot.id, { soldToday: soldOf[i], remainingToday: Number(lot.quantity) > 0 ? stock[i] : 0 }]));
 }
 
 // Nhiều mã hàng chung 1 mã vạch: mỗi mã chỉ trừ vào các dòng ghi đúng mã đó. Lấy số bán của 1 mã đại diện
@@ -116,11 +118,12 @@ function computeShelfSalesAllocationByRecordId(records, salesByMaHang) {
     // hoặc quá khứ), vẫn giữ FEFO: hết hạn sớm nhất lên đầu; lô KHÔNG có hạn sử dụng xếp SAU CÙNG trong
     // nhóm, tiebreak theo createdAt để kết quả ổn định.
     const sortedLots = [...g.records].sort((a, b) => {
-      const aDone = Number(a.quantity) > 0 ? 1 : 0;
-      const bDone = Number(b.quantity) > 0 ? 1 : 0;
+      // Dòng do job tự đánh dấu bán hết giữ nguyên thứ tự lúc còn hàng (soldOutSince).
+      const aDone = Number(a.quantity) > 0 || a.soldOutSince ? 1 : 0;
+      const bDone = Number(b.quantity) > 0 || b.soldOutSince ? 1 : 0;
       if (aDone !== bDone) return aDone - bDone; // dòng đã bán hết hôm nay nhận số bán trước
-      const aToday = isShelfRecordCreatedToday(a.lastScannedAt || a.createdAt) ? 0 : 1;
-      const bToday = isShelfRecordCreatedToday(b.lastScannedAt || b.createdAt) ? 0 : 1;
+      const aToday = isShelfRecordCreatedToday(a.soldOutSince || a.lastScannedAt || a.createdAt) ? 0 : 1;
+      const bToday = isShelfRecordCreatedToday(b.soldOutSince || b.lastScannedAt || b.createdAt) ? 0 : 1;
       if (aToday !== bToday) return aToday - bToday;
       if (!a.expiryDate && !b.expiryDate) return String(a.createdAt || '').localeCompare(String(b.createdAt || ''));
       if (!a.expiryDate) return 1;

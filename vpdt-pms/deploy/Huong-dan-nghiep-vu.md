@@ -15617,7 +15617,7 @@ hiển thị: không thêm quyền, không đổi dữ liệu hay quy trình duy
 - Phần bán trước lúc ghi nhận (8) trừ vào các dòng cũ của cùng mã. Không có dòng cũ thì Báo Cáo cộng phần này vào dòng cuối để tổng vẫn khớp BRGMART.
 - Hệ quả: dòng mới ít bị tự đánh dấu "Đã bán hết" nhầm; dòng cũ có thể được đánh dấu bán hết sớm hơn trước.
 - **Sai số**: số bán lấy về 30 phút một lần nên hàng bán ngay trước lúc ghi nhận có thể bị trừ thêm. Ghi nhận lúc mất mạng: dùng số bán máy
-  quét đang có lúc đếm; máy không có số đó, hoặc hôm sau mới gửi, thì trừ cả ngày như trước.
+  quét đang có lúc đếm. Máy không có số đó (hoặc số đã quá 45 phút): dòng mới trừ cả ngày, đếm lại dòng cũ thì tính từ lúc gửi.
 - **Nhiều dòng mới cùng mã** (nhiều quầy kệ): phần bán sau mỗi lần đếm chỉ chia một lần, hết dòng này mới sang dòng kế tiếp.
 - Áp dụng cho Bán Hôm Nay và Còn Lại. **Tổng Bán nhiều ngày** vẫn chia theo thứ tự dòng, không theo giờ ghi nhận.
 - Siêu thị chưa có số bán hôm nay lúc ghi nhận (đầu ngày, chưa khai Mã Điểm, BRGMART lỗi) thì dòng đó vẫn trừ cả ngày như trước.

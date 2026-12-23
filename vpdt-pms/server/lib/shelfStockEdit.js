@@ -177,7 +177,7 @@ function applyShelfRecordEdit(item, body, user, allRecords, salesByMaHang) {
     // kế tiếp (xem lib/shelfSalesAllocation.js).
     // Form "✏️ Sửa" luôn gửi kèm số lượng: giữ nguyên số thì là sửa hạn/ghi chú, không phải đếm lại.
     const recounted = quantity !== prevQuantity || (body.expiryDate === undefined && body.note === undefined);
-    if (recounted) trackShelfRecount(next, prevQuantity, soldSoFarOf(item, salesByMaHang));
+    if (recounted) trackShelfRecount(next, prevQuantity, soldSoFarOf(item, salesByMaHang), user.username === 'system');
     // LỖI ĐÃ VÁ (11/2026, báo cáo người dùng kèm ảnh: "cập nhật còn 7 mà Trên Kệ Hôm Nay vẫn 0"): trước
     // đây "✏️ Sửa"/"💾 Cập Nhật"/"✅ Bán Hết" (mọi đường đổi quantity qua route này) KHÔNG bump
     // lastScannedAt — vi phạm đúng ý thiết kế đã ghi ở routes/shelfStock.js (POST /records/upsert): bump

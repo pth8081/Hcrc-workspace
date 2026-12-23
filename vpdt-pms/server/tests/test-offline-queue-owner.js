@@ -42,10 +42,10 @@ const A = mk('nva', ST1), B = mk('nvb', ST1), C = mk('nvc', ST2);
           shelfSalesQuantityCache = null; await trySyncPendingShelfRecords();
           return window.__body.offline.soldAtCount;
         };
-        const day = toShelfIsoDateOnly(new Date()), dept = currentUser.dept;
-        return [await send({ day, dept, byMaHang: { M1: 3 } }), await send({ day, dept, byMaHang: {} }), await send({ day, dept, byMaHang: { M1: 3 } }, 'Siêu thị khác'), await send({ day: '2026-01-01', dept, byMaHang: { M1: 3 } }), await send(null), !!window.__body.offline.queuedAt];
+        const day = toShelfIsoDateOnly(new Date()), dept = currentUser.dept, fetchedAt = new Date().toISOString(), cu = new Date(Date.now() - 3 * 3600000).toISOString();
+        return [await send({ day, dept, fetchedAt, byMaHang: { M1: 3 } }), await send({ day, dept, fetchedAt, byMaHang: {} }), await send({ day, dept, fetchedAt: cu, byMaHang: { M1: 3 } }), await send({ day, dept, fetchedAt, byMaHang: { M1: 3 } }, 'Siêu thị khác'), await send({ day: '2026-01-01', dept, fetchedAt, byMaHang: { M1: 3 } }), await send(null), !!window.__body.offline.queuedAt];
       });
-      assertEqual(JSON.stringify(r), JSON.stringify([3, 0, null, null, null, true]));
+      assertEqual(JSON.stringify(r), JSON.stringify([3, 0, null, null, null, null, true]));
     });
     await run.run('Xếp hàng xong báo đã lưu vào máy', async () => {
       const r = await page.evaluate(async () => [
@@ -73,6 +73,17 @@ const A = mk('nva', ST1), B = mk('nvb', ST1), C = mk('nvc', ST2);
     await run.run('Nạp hàng đợi chạy chồng nhau không đếm gấp đôi', async () => {
       const note = await page.evaluate(async () => { await Promise.all([ensureShelfOfflineReady(), ensureShelfOfflineReady()]); return offlineOthersNote(); });
       assert(note.includes('nva (3)'), note);
+    });
+    await run.run('Máy chủ đang khởi động lại (503): giữ trong hàng đợi, không báo bị từ chối', async () => {
+      await as(B);
+      const r = await page.evaluate(async () => {
+        const f = window.fetch; window.fetch = (u, o) => (String(u).includes('records/upsert') ? Promise.resolve(new Response('{}', { status: 503 })) : f(u, o));
+        await queueShelfRecordOffline({ clientRecordId: 'r3', shelfLocationId: 1, productName: 'Lê', quantity: 1 }, null, null);
+        await trySyncPendingShelfRecords(); window.fetch = f;
+        const rec = shelfOfflinePendingCache[0]; const out = [shelfOfflinePendingCache.length, !!rec.lastError];
+        await trySyncPendingShelfRecords(); return [...out, shelfOfflinePendingCache.length];
+      });
+      assertEqual(r.join(), '1,false,0');
     });
     await run.run('Ghi Nhận bị máy chủ từ chối: hiện lý do và xoá được khỏi hàng đợi', async () => {
       await as(B);
