@@ -67,6 +67,8 @@ async function launchPage(port) {
     }
   });
   await page.goto(`http://127.0.0.1:${port}/index.html`, { waitUntil: 'load' });
+  // Trang thật tải lại sau đăng xuất (tests/test-logout-reload.js kiểm riêng); ở đây tải lại sẽ mất hết mock.
+  await page.evaluate(() => { const real = window.logout; window.logout = () => { real(); pageHasPreviousUserData = false; }; });
   // Ha tang: nap module theo cum, dot 7 (server/public/js/*.js) - cac test o day drive truc tiep ham
   // module-*.js qua page.evaluate()/click that thay vi luon di qua switchTab() nhu nguoi dung that, nen
   // chu dong nap TOAN BO cum module ngay tu dau (gia lap 1 phien da tung mo het moi tab) - dam bao moi
