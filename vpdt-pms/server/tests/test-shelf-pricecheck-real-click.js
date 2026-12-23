@@ -154,6 +154,14 @@ async function main() {
       assert(!await page.isVisible('#pcResultKhongKm'), 'CÓ khuyến mại thì KHÔNG ghi "Giá thường"');
     });
 
+    await run.run('v32.90: hiện đơn vị tính cạnh giá; mã sau không có đơn vị thì không giữ đơn vị cũ; chữ lạ không thành HTML', async () => {
+      const r = await page.evaluate(() => {
+        const show = (d, off) => { renderPriceCheckResult({ maHang: '1', giaThuong: 24000, giaKhuyenMai: 21500, coKhuyenMai: true, ...d }, off); return document.getElementById('pcResultGiaApDung').parentElement.textContent; };
+        const out = [show({ donViTinh: 'Hộp' }), show({}), show({ donViTinh: 'Kg' }, true), show({ donViTinh: 'Kg', giaThuong: null, giaKhuyenMai: null, coKhuyenMai: false })];
+        show({ donViTinh: '<b>x' }); return [...out, document.getElementById('pcResultDonViTinh').children.length].join('|');
+      });
+      assertEqual(r, '21.500 VNĐ / Hộp|21.500 VNĐ|21.500 VNĐ / Kg|—|0');
+    });
     await run.run('"✖️ Hủy": CÙNG hành vi xoá sạch kết quả, quay về form trống', async () => {
       await page.click('#priceCheckResultWrap button[data-op="cancelPriceCheck"]');
       await page.waitForTimeout(50);

@@ -73,6 +73,11 @@ const listen = (server) => new Promise(r => server.listen(0, '127.0.0.1', () => 
       r = await check('217', { 217: { giaThuong: 24000, giaKhuyenMai: null, coKhuyenMai: 0, giaApDung: 24000 } });
       assertEqual(r.coKhuyenMai, false); assertEqual(r.giaThuong, 24000);
     });
+    await run.run('Tài liệu 1.5: có đơn vị tính thì trả về; thiếu, null hoặc rỗng thì null, giá không đổi (v32.90)', async () => {
+      const out = [];
+      for (const d of [{ donViTinh: ' Hộp ' }, { donViTinh: null }, { donViTinh: '  ' }, { donViTinh: { ten: 'Hộp' } }, {}]) { const r = await check('217', { 217: { ...KM, coKhuyenMai: 1, giaApDung: 175900, ...d } }); out.push(r.donViTinh, r.giaKhuyenMai); }
+      assertEqual(JSON.stringify(out), JSON.stringify(['Hộp', 175900, null, 175900, null, 175900, null, 175900, null, 175900]));
+    });
     await run.run('Các trường lệch nhau -> theo giaApDung (giá tính tiền chính thức)', async () => {
       let r = await check('217', { 217: { giaThuong: 24000, giaKhuyenMai: null, coKhuyenMai: 0, giaApDung: 21500 } });
       assertEqual(r.coKhuyenMai, true); assertEqual(r.giaKhuyenMai, 21500);
