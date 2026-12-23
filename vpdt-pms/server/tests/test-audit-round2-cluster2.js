@@ -88,7 +88,7 @@ const contractPayload = (over) => ({
 });
 const carPayload = (over) => ({
   dept: DEPT, type: 'Xe 4 chỗ', startTime: '2026-09-01T08:00', endTime: '2026-09-01T11:00',
-  km: 30, routePoints: ['Trụ sở', 'Kho Bình Dương'], purpose: 'Giao hàng', ...over
+  km: 30, routePoints: ['Trụ sở', 'Kho Bình Dương'], purpose: 'Giao hàng', passengerCount: 1, ...over
 });
 const officePayload = (over) => ({
   dept: DEPT, subType: 'MUA_BAN', title: 'Mua máy in',

@@ -95,7 +95,10 @@ async function main() {
       if (u === '/api/hr-processes/onboarding-parse-create-import') {
         return { ok: true, status: 200, json: async () => ({ fileName: 'test.xlsx', items: [] }) };
       }
-      return { ok: true, status: 200, json: async () => ({}) };
+      if (u === '/api/hr-profile/employee-directory') {
+        return { ok: true, status: 200, json: async () => ({ directory: [{ employeeCode: 'BL0001', fullName: 'Nguyễn Văn A' }] }) };
+      }
+      return { ok: false, status: 503, json: async () => ({ error: 'mock' }) };
     };
     Object.assign(DB, {
       users: [{ id: 1, username: 'admin', name: 'Test Admin', dept: 'HR', jobTitle: 'Admin', email: 'a@test.local', phone: '0900000000', perms: { admin: true, hrContractManage: true, hrOnboardingCreate: true, hrOnboardingProcessManage: true }, active: true, groupIds: [], permOverrides: null }],

@@ -29,7 +29,7 @@
 //
 // Chạy: node server/tests/test-action-menu-position-fixed.js
 'use strict';
-const { startStaticServer, createMockState, launchPage, createRunner, assertEqual } = require('./testHarness');
+const { startStaticServer, createMockState, launchPage, createRunner, assertEqual, withAutoPane } = require('./testHarness');
 
 const PORT_UI = 8994;
 
@@ -40,6 +40,7 @@ async function main() {
   const server = await startStaticServer(PORT_UI);
   const state = createMockState({ users: [ADMIN, NV] });
   const { browser, page } = await launchPage(PORT_UI, state);
+  withAutoPane(page);
   const run = createRunner();
 
   try {
@@ -73,6 +74,7 @@ async function main() {
     });
 
     await run.run('(C) Mở "Sửa Nhanh Trên Web" (bảng sticky thead) + menu "⋯" Ma Trận Phân Quyền đồng thời -> menu KHÔNG bị bảng/select đè lên', async () => {
+      await page.revealPane('#permMatrixQuickEditWrap');
       await page.evaluate(() => { if (typeof togglePermMatrixQuickEdit === 'function') togglePermMatrixQuickEdit(); });
       await page.waitForTimeout(100);
       await page.evaluate(() => toggleActionMenu('permMatrixActionsMenu', null));

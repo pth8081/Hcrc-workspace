@@ -25,7 +25,8 @@ const TP_KD = { username: 'tp_kd', name: 'Trưởng Phòng KD', dept: 'Phòng Ki
 const NV_KD = { username: 'nv_kd', name: 'Nhân Viên KD', dept: 'Phòng Kinh Doanh', managerUsername: 'tp_kd', perms: {}, active: true };
 const NV_KHAC = { username: 'nv_khac', name: 'Nhân Viên Phòng Khác', dept: 'Phòng Kỹ Thuật', managerUsername: null, perms: {}, active: true };
 const USERS = [TGD, GD_KD, TP_KD, NV_KD, NV_KHAC];
-const APP_DATA = { users: USERS, workflows: [], contractApprovalDeptWorkflows: {}, contractManageDeptWorkflows: {}, paymentDeptWorkflows: {} };
+// Tài Liệu (v24.75): quản lý xem hồ sơ của cấp dưới là TUỲ CHỌN quản trị bật ở "Phạm Vi Xem Theo Phòng Ban".
+const APP_DATA = { deptViewScopeConfig: { doc: { managerCanView: true } }, users: USERS, workflows: [], contractApprovalDeptWorkflows: {}, contractManageDeptWorkflows: {}, paymentDeptWorkflows: {} };
 
 async function main() {
   const run = createRunner();
@@ -36,6 +37,10 @@ async function main() {
 
   await run.run('Tài Liệu: quản lý TRỰC TIẾP (tp_kd) của người tải lên (nv_kd) -> xem được, dù không có quyền xem-theo-phòng-ban nào', () => {
     assertEqual(canViewDoc(TP_KD, docByNvKd, APP_DATA), true);
+  });
+
+  await run.run('Tài Liệu: quản trị CHƯA bật "Người quản lý toàn quyền xem" -> quản lý KHÔNG tự xem được', () => {
+    assertEqual(canViewDoc(TP_KD, docByNvKd, { ...APP_DATA, deptViewScopeConfig: {} }) || false, false);
   });
 
   await run.run('Tài Liệu: quản lý GIÁN TIẾP (gd_kd, cách 2 cấp) của nv_kd -> vẫn xem được', () => {

@@ -51,6 +51,13 @@ stubModule('lib/taskStore', { getAllTasksCached: async () => [], cascadeUsername
 stubModule('lib/operationWorkItemStore', { getAllWorkItemsCached: async () => [], cascadeUsernameChangesToWorkItemAssignment: async () => 0 });
 stubModule('lib/recordStore', { MIGRATED_COLLECTIONS: new Set(), getAllForCollectionCached: async () => [], getForCollectionByDeptCached: async () => [], getForCollectionByUsernameCached: async () => [], getForCollectionByColumnCached: async () => [] });
 stubModule('lib/systemLogStore', { insertSystemLog: async () => {} });
+// Token tạm (hỏi "đăng xuất máy cũ?", TOTP...) nằm ở bảng SQL riêng — thay bằng Map.
+const TOKENS = new Map();
+stubModule('lib/ephemeralStore', {
+  setToken: async (k, v) => { TOKENS.set(k, v); }, peekToken: async (k) => (TOKENS.has(k) ? TOKENS.get(k) : null),
+  consumeToken: async (k) => { const v = TOKENS.has(k) ? TOKENS.get(k) : null; TOKENS.delete(k); return v; },
+  deleteToken: async (k) => { TOKENS.delete(k); }, pruneExpired: async () => {}
+});
 
 const express = require('express');
 const realAuth = require('../lib/auth');

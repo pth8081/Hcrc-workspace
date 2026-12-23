@@ -111,9 +111,15 @@ async function main() {
       assertEqual(path.stage1Criteria, 'Hội nhập công ty, nội quy, an toàn lao động.', 'unrelated field (stage1Criteria) should be preserved after a partial edit');
     });
 
-    await run('only Admin sees the "Xóa" button for onboardingPaths, not a trainingManage-only user', async () => {
+    await run('trainingManage and Admin see the "Xóa" button for onboardingPaths, a plain employee does not', async () => {
       const htmlAsTrainer = await page.evaluate(() => { renderOnboardingPathsTable(); return document.getElementById('onboardingPathsTableBody').innerHTML; });
-      assert(!htmlAsTrainer.includes('deleteOnboardingPath'), 'trainingManage (non-admin) should not see a delete button');
+      assert(htmlAsTrainer.includes('deleteOnboardingPath'), 'trainingManage should see a delete button');
+      const htmlAsPlain = await page.evaluate(() => {
+        const saved = currentUser; currentUser = { ...currentUser, perms: {} };
+        renderOnboardingPathsTable(); const html = document.getElementById('onboardingPathsTableBody').innerHTML;
+        currentUser = saved; return html;
+      });
+      assert(!htmlAsPlain.includes('deleteOnboardingPath'), 'a user without trainingManage should not see a delete button');
       await page.evaluate((u) => { currentUser = u; }, admin);
       const htmlAsAdmin = await page.evaluate(() => { renderOnboardingPathsTable(); return document.getElementById('onboardingPathsTableBody').innerHTML; });
       assert(htmlAsAdmin.includes('deleteOnboardingPath'), 'Admin should see a delete button');

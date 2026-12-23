@@ -12,7 +12,7 @@ const fs = require('fs');
 const { startStaticServer, createMockState, launchPage, createRunner, assert, assertEqual } = require('./testHarness');
 
 const PORT = 8996;
-const SAMPLE_PDF = '/root/.claude/uploads/92486df7-a010-5b7a-a5ae-6b624f39c073/5b98f22e-120HT_PO.pdf';
+const SAMPLE_PDF = path.join(__dirname, 'fixtures', 'operation-order-po-sample-2.pdf');
 
 const CREATOR = { username: 'vh_po_multi', name: 'Người Lập Đơn Hàng (Multi)', dept: 'Vận Hành', perms: { operationOrderCreate: true }, active: true };
 

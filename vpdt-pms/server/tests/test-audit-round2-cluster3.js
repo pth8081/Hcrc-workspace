@@ -73,7 +73,8 @@ const USERS = [ADMIN, BUDGET_KD_1, BUDGET_KD_2, BUDGET_IT, IT1, PROPOSER, TP_APP
 const APP_DATA = {
   users: USERS,
   depts: ['Kinh Doanh', 'IT', 'Tài Chính', 'Hành Chính', 'Ban Giám Đốc'],
-  budgetDeptWorkflows: {}
+  // Phòng phải có người duyệt mới tạo được ngân sách (xem blockCreateForMissingApprover, routes/create.js).
+  budgetDeptWorkflows: { 'Kinh Doanh': { approvers: { 1: ['tp_kd'] } }, 'IT': { approvers: { 1: ['it1'] } } }
 };
 
 // Bảng dbo.Records giả lập — chỉ các collection mà đường tạo budgetEntries đụng tới.
@@ -174,6 +175,9 @@ stubModule('lib/recordStore', {
   insertRecord: async () => { throw new Error('không dùng trong bài test này'); },
   deleteRecordForCollection: async () => { throw new Error('không dùng trong bài test này'); }
 });
+
+// Tạo hồ sơ có ghi Nhật Ký Hệ Thống (bảng SQL riêng) — không liên quan các kịch bản ở đây.
+stubModule('lib/systemLogStore', { insertSystemLog: async () => {} });
 
 stubModule('lib/auth', {
   // Bản thật re-fetch user từ DB rồi gắn req.freshUser/req.allUsers — giữ nguyên hợp đồng đó ở đây.

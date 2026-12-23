@@ -267,7 +267,7 @@ async function main() {
       const record = createRecord('carRegs', {
         code: 'XE-2026-001', dept: 'Kinh Doanh', purpose: 'Đi công tác',
         startTime: '2026-09-01T08:00', endTime: '2026-09-01T17:00',
-        routePoints: ['Trụ sở', 'Chi nhánh Bình Dương'], km: 40,
+        routePoints: ['Trụ sở', 'Chi nhánh Bình Dương'], km: 40, passengerCount: 2,
         // 3 field TẤN CÔNG — client thật cũng gửi 3 field này nhưng luôn là PENDING/1/[]
         status: 'APPROVED',
         currentStep: 99,

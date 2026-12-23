@@ -106,6 +106,7 @@ stubModule('lib/recordStore', {
   withAppLock: async (key, fn) => fn()
 });
 stubModule('lib/systemLogStore', { insertSystemLog: async () => {} });
+stubModule('lib/appData', { getAppDataValue: async () => null, getAllAppData: async () => ({}), withLockedAppDataValue: async (key, fn) => fn(null) });
 
 const HR1 = { username: 'hr1', name: 'Nhân Sự Một', dept: 'Nhân Sự', perms: { hrContractManage: true }, active: true };
 const IT1 = { username: 'it1', name: 'IT Một', dept: 'IT', perms: { itServiceRenewalManage: true }, active: true };

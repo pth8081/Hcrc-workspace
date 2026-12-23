@@ -40,7 +40,7 @@ const OPORDER_USER = { username: 'oporder1', name: 'NV Đơn Hàng', dept: 'Vậ
 // vì về null, không còn đúng kịch bản "cả 4 checkbox con đều tắt" mà test này mô tả.
 const VANHANH_USER = { username: 'vanhanh1', name: 'NV Vận Hành', dept: 'Vận Hành', perms: { operationOrderReportView: true, moduleAccess: { vanHanhOrders: false, vanHanhStoreGroup: false, vanHanhItpriceTab: false, vanHanhShelfTab: false } } };
 const PERIODIC_USER = { username: 'periodic1', name: 'NV Báo Cáo Định Kỳ', dept: 'Vận Hành', perms: { reportEntryCreate: true, moduleAccess: { periodicReportEntry: false, periodicReportPeriods: false, periodicReportAggregate: false, periodicReportPublished: false } } };
-const UNIFORM_USER = { username: 'uniform1', name: 'NV Đồng Phục', dept: 'Vận Hành', perms: { uniformManage: true, moduleAccess: { uniformPeriods: false, uniformStore: false, uniformStock: false, uniformDashboard: false } } };
+const UNIFORM_USER = { username: 'uniform1', name: 'NV Đồng Phục', dept: 'Vận Hành', perms: { uniformManage: true, moduleAccess: { uniformPeriods: false, uniformStore: false, uniformStock: false, uniformDashboard: false, uniformRegistration: false } } };
 const MUAHANG_USER = { username: 'muahang1', name: 'NV Mua Hàng', dept: 'Vận Hành', perms: { rebateTermManage: true, moduleAccess: { muaHangBas: false, muaHangReport: false, muaHangItprice: false } } };
 const MUAHANGBAS_USER = { username: 'muahangbas1', name: 'NV Mua Hàng BAS', dept: 'Vận Hành', perms: { rebateTermManage: true, moduleAccess: { muaHangBasVendor: false, muaHangBasTerm: false, muaHangBasSync: false } } };
 const ORGCHART_USER = { username: 'orgchart1', name: 'NV Cơ Cấu Tổ Chức', dept: 'Vận Hành', perms: { orgChartManage: true, moduleAccess: { orgChartTree: false, orgChartDiagram: false, orgChartKpi: false } } };
@@ -147,7 +147,7 @@ async function main() {
       assert(state2.entryHidden, 'Panel Nhập Báo Cáo phải ẩn');
     });
 
-    await run.run('setUniformSubTab(): activeUniformSubTab=null khi cả 4 checkbox con đều tắt, mọi panel ẩn', async () => {
+    await run.run('setUniformSubTab(): mọi checkbox con đều tắt -> về "Đồng Phục Của Tôi" (luôn mở cho mọi nhân viên), các panel quản trị ẩn', async () => {
       await loginAs(page, UNIFORM_USER);
       await page.evaluate(() => { switchTab('uniform'); });
       const state2 = await page.evaluate(() => {
@@ -157,7 +157,7 @@ async function main() {
           stockHidden: document.getElementById('uniformSubStock').classList.contains('hidden')
         };
       });
-      assertEqual(state2.active, null, `activeUniformSubTab phải null, thực tế: ${state2.active}`);
+      assertEqual(state2.active, 'MINE', `activeUniformSubTab phải MINE, thực tế: ${state2.active}`);
       assert(state2.stockHidden, 'Panel Kho Đồng Phục phải ẩn');
     });
 

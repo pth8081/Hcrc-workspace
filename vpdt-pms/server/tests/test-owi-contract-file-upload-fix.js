@@ -63,15 +63,17 @@ async function main() {
       await page.setInputFiles(fileInputSelector, tmpFile);
       await page.waitForTimeout(300); // chờ uploadFileToServer() (mock fetch) xử lý xong
 
-      const chipHtml = await page.evaluate(() => document.getElementById('owiContractFileChip').innerHTML);
+      const chipHtml = await page.evaluate(() => document.getElementById('owiContractorsList').innerHTML);
       assert(chipHtml.includes('owi-contract-test-file.pdf'), `Phải hiện chip tên file đã tải lên, thực tế: ${chipHtml}`);
     });
 
-    await run.run('Lưu modal THẬT -> contractAttachments lưu đúng tệp vừa tải', async () => {
-      await page.fill('#owiContractValue', '123000000');
+    await run.run('Lưu modal THẬT -> nhà thầu lưu đúng giá trị và đúng tệp vừa tải', async () => {
+      await page.fill('#owiContractorsList input[data-op-input="onOwiContractorValueInput"]', '123000000');
       await page.click('[data-op="submitOperationWorkItemContract"]');
       await page.waitForTimeout(150);
-      const saved = await page.evaluate((id) => (DB.operationWorkItems.find(w => w.id === id) || {}).contractAttachments, workItemId);
+      const contractor = await page.evaluate((id) => ((DB.operationWorkItems.find(w => w.id === id) || {}).contractors || [])[0], workItemId);
+      assertEqual(contractor && contractor.value, 123000000, 'giá trị hợp đồng của nhà thầu');
+      const saved = contractor.attachments;
       assert(Array.isArray(saved) && saved.length === 1 && saved[0].fileName === 'owi-contract-test-file.pdf',
         `Phải lưu đúng 1 tệp đính kèm, thực tế: ${JSON.stringify(saved)}`);
     });

@@ -318,7 +318,7 @@ async function main() {
     };
     const rec = validateAndPrepareCreate('carRegs',
       {
-        dept: 'Phòng CNTT', routePoints: ['Công ty', 'Sân bay'], startTime: '2026-10-01T08:00', endTime: '2026-10-01T10:00',
+        dept: 'Phòng CNTT', passengerCount: 2, routePoints: ['Công ty', 'Sân bay'], startTime: '2026-10-01T08:00', endTime: '2026-10-01T10:00',
         approvalLevel: 'L1', selectedExtraApprovalLayerKeys: ['CEO']
       },
       ADMIN_USER, [], appData);
