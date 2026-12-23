@@ -21,17 +21,22 @@ const {
   withAppLock, withLockedRecordForCollection, insertRecord, queryDedicatedRecords,
   bindExtractedColumns, DEDICATED_TABLES, isLegacyMigrationDone, markLegacyMigrationDone
 } = require('./recordStore');
-const { findMatchingActiveShelfRecord, formatCreatedAt, trackShelfRecount, soldSoFarOf } = require('./shelfRecordUpsert');
+const { findMatchingActiveShelfRecord, formatCreatedAt, trackShelfRecount, markShelfNewCount, soldAtCountOf, soldSoFarOf } = require('./shelfRecordUpsert');
 
 // normalized: kết quả normalizeShelfRecordPayload() (lib/shelfRecordUpsert.js) — đã validate đủ, CHƯA
 // có dept/id/createdAt/creator (route tự gán ở đây, sau khi biết chèn mới hay cập nhật bản ghi đã khoá —
 // giữ ĐÚNG hành vi cũ, chỉ đổi nơi đọc/khoá/ghi).
 // salesByMaHang: số bán hôm nay của siêu thị (null nếu chưa có), làm mốc cho lần đếm này.
-async function upsertShelfRecordRow(normalized, dept, freshUser, clientRecordId, salesByMaHang) {
+// offline: có khi gửi lại từ hàng đợi mất mạng, xem soldAtCountOf().
+async function upsertShelfRecordRow(normalized, dept, freshUser, clientRecordId, salesByMaHang, offline) {
   const shelfLocationId = normalized.shelfLocationId;
   const lockKey = `shelf_record_upsert:${dept}:${shelfLocationId}`;
   return withAppLock(lockKey, async () => {
     const { items } = await queryDedicatedRecords('shelfRecords', { where: { Dept: dept, ShelfLocationId: shelfLocationId } });
+    // Gửi lại đúng lượt đã ghi thành công (mất phản hồi): không đếm thêm lần nữa. Xét cả dòng đã về 0, nếu không sẽ chèn
+    // dòng thứ hai còn hàng ảo.
+    const sent = clientRecordId && items.find(r => r.clientRecordId === clientRecordId);
+    if (sent) return { item: sent, wasUpdate: true };
     const existing = findMatchingActiveShelfRecord(items, {
       dept, shelfLocationId, maHang: normalized.maHang, maVach: normalized.maVach, expiryDate: normalized.expiryDate
     });
@@ -42,7 +47,8 @@ async function upsertShelfRecordRow(normalized, dept, freshUser, clientRecordId,
       const updated = await withLockedRecordForCollection('shelfRecords', existing.id, (item) => {
         const prevQuantity = item.quantity;
         item.quantity = normalized.quantity;
-        trackShelfRecount(item, prevQuantity, soldSoFarOf(item, salesByMaHang));
+        // Đếm lại mà không biết số bán lúc đếm thì dùng số bán lúc gửi: bỏ trống sẽ trừ lại phần đã bán vào số vừa đếm.
+        trackShelfRecount(item, prevQuantity, soldAtCountOf(item, salesByMaHang, offline) ?? soldSoFarOf(item, salesByMaHang));
         item.productName = normalized.productName;
         item.note = normalized.note;
         if (normalized.customData !== undefined) item.customData = normalized.customData;
@@ -58,6 +64,7 @@ async function upsertShelfRecordRow(normalized, dept, freshUser, clientRecordId,
       creator: freshUser.username, creatorName: freshUser.name,
       clientRecordId
     };
+    markShelfNewCount(rec, soldAtCountOf(rec, salesByMaHang, offline));
     const inserted = await insertRecord('shelfRecords', rec);
     return { item: inserted, wasUpdate: false };
   });

@@ -66,6 +66,15 @@ function formatCreatedAt(date) {
 function soldSoFarOf(item, salesByMaHang) {
   return salesByMaHang && item.maHang ? (salesByMaHang[item.maHang] ?? 0) : undefined;
 }
+// Ghi nhận xếp hàng lúc mất mạng gửi lên sau: số bán lúc GỬI không phải lúc ĐẾM. offline = { queuedAt, soldAtCount } do máy
+// quét chụp lại lúc đếm; không có số đó, hoặc đếm từ hôm trước, thì coi như chưa biết (undefined) = trừ cả ngày.
+function soldAtCountOf(item, salesByMaHang, offline) {
+  const now = soldSoFarOf(item, salesByMaHang);
+  if (!offline) return now;
+  const at = new Date(offline.queuedAt), sold = offline.soldAtCount;
+  if (now === undefined || typeof sold !== 'number' || !Number.isFinite(sold) || isNaN(at.getTime()) || localIsoDate(at) !== localIsoDate(new Date())) return undefined;
+  return Math.min(Math.max(0, sold), Math.max(0, now));
+}
 function localIsoDate(d) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
@@ -75,23 +84,47 @@ function localIsoDate(d) {
 //   7). Đếm bằng hoặc tăng (vừa bổ sung hàng): coi số đã bán tới lúc này là của dòng này, tối đa bằng số lượng cũ.
 // - qtyCountBase: số bán của mã hàng lúc đếm; chỉ phần bán vượt mốc này mới trừ vào số vừa đếm. Không có nếu
 //   chưa biết số bán.
-function trackShelfRecount(next, prevQuantity, soldSoFar) {
+// Về 0 (bán hết): GIỮ NGUYÊN các mốc trên, chỉ nhớ soldOutStock = số lượng vừa hết, để phân bổ y như khi dòng còn hàng.
+// Đổi mốc ở đây thì job tự đánh dấu bán hết chạy lại với cùng số bán sẽ ra kết quả khác và xoá nhầm dòng khác.
+// auto: job tự đánh dấu, nhớ thêm soldOutSince (lần quét trước đó) để giữ đúng thứ tự trừ.
+function trackShelfRecount(next, prevQuantity, soldSoFar, auto) {
   const now = new Date();
   const day = localIsoDate(now);
   const prev = Number(prevQuantity) || 0;
   const quantity = Number(next.quantity) || 0;
   const known = soldSoFar !== undefined && soldSoFar !== null && Number.isFinite(Number(soldSoFar));
   const base = known ? Math.max(0, Number(soldSoFar)) : null;
-  const used = next.qtyDropDay === day ? Number(next.qtyDropSum) || 0 : 0;
+  const round = (n) => Math.round(n * 1000) / 1000;
+  const sameDay = next.qtyDropDay === day;
+  const used = sameDay ? round((Number(next.qtyDropSum) || 0) + (Number(next.soldOutStock) || 0)) : 0;
+  if (quantity <= 0) {
+    if (prev <= 0) return;
+    if (!sameDay) { next.qtyDropDay = day; next.qtyDropSum = 0; delete next.qtyCountBase; delete next.qtyNewBase; }
+    next.soldOutStock = prev;
+    next.soldOutQty = round(used + prev);
+    next.soldOutAt = formatCreatedAt(now);
+    if (auto) next.soldOutSince = next.lastScannedAt || next.createdAt; else delete next.soldOutSince;
+    return;
+  }
   // Đếm TĂNG: chắc chắn có bổ sung hàng, dòng này có thể đã bán nhiều hơn số cũ nên nhận trọn phần đã bán,
   // nếu chặn ở số cũ thì phần dư bị trừ nhầm sang dòng chưa đếm.
-  const soldBefore = Math.max(0, (base || 0) - used);
+  // Phần bán trước khi dòng này được ghi nhận (qtyNewBase) thuộc các dòng cũ, không phải của nó.
+  if (next.qtyDropDay !== day) delete next.qtyNewBase;
+  const soldBefore = Math.max(0, (base || 0) - used - (next.qtyNewBase || 0));
   const add = quantity < prev ? prev - quantity : quantity > prev ? soldBefore : Math.min(prev, soldBefore);
   next.qtyDropDay = day;
-  next.qtyDropSum = Math.round((used + add) * 1000) / 1000;
+  next.qtyDropSum = round(used + add);
   if (known) next.qtyCountBase = base; else delete next.qtyCountBase;
-  if (quantity > 0) { delete next.soldOutQty; delete next.soldOutAt; }
-  else if (prev > 0) { next.soldOutQty = next.qtyDropSum; next.soldOutAt = formatCreatedAt(now); }
+  ['soldOutQty', 'soldOutAt', 'soldOutStock', 'soldOutSince'].forEach(k => delete next[k]);
 }
 
-module.exports = { trackShelfRecount, soldSoFarOf, localIsoDate, normalizeShelfRecordPayload, findMatchingActiveShelfRecord, formatCreatedAt, MAX_CODE_LEN };
+// Dòng ghi nhận MỚI trong ngày: số vừa đếm không còn gồm hàng đã bán trước đó, nên chỉ trừ phần bán SAU lúc ghi nhận
+// (người dùng chốt 23/12/2026). Chưa biết số bán lúc này thì không đánh dấu, tính như trước: trừ cả ngày.
+function markShelfNewCount(rec, soldSoFar) {
+  if (soldSoFar === undefined || soldSoFar === null || !Number.isFinite(Number(soldSoFar))) return;
+  rec.qtyDropDay = localIsoDate(new Date());
+  rec.qtyDropSum = 0;
+  rec.qtyCountBase = rec.qtyNewBase = Math.max(0, Number(soldSoFar));
+}
+
+module.exports = { trackShelfRecount, markShelfNewCount, soldSoFarOf, soldAtCountOf, localIsoDate, normalizeShelfRecordPayload, findMatchingActiveShelfRecord, formatCreatedAt, MAX_CODE_LEN };
