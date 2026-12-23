@@ -53,7 +53,7 @@ async function main() {
         populateTrainingClassMultiSelects();
         document.getElementById('tcTestId').value = String(tid);
         document.getElementById('tcPassScore').value = '50';
-        [...document.getElementById('tcDocumentIds').options].forEach((o) => { o.selected = Number(o.value) === did; });
+        document.querySelectorAll('#tcDocumentIds input[type="checkbox"]').forEach((o) => { o.checked = Number(o.value) === did; });
       }, { tid: testId, did: docId });
       await page.evaluate(() => submitTrainingClass({ preventDefault() {}, target: { reset() {} } }));
       const cls = await page.evaluate(() => DB.trainingClasses.find((c) => c.title === 'Lớp ONLINE Xem Lại'));

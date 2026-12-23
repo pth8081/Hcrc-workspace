@@ -350,7 +350,7 @@ async function main() {
         ];
       }, courseId);
       const tmpPath = path.join(os.tmpdir(), 'plan-import-test.xlsx');
-      fs.writeFileSync(tmpPath, 'dummy'); // nội dung không quan trọng — /api/training/parse-plan-import đã bị mock trả preset ở trên
+      fs.writeFileSync(tmpPath, Buffer.from('PK\x03\x04 giả lập .xlsx')); // nội dung không quan trọng — /api/training/parse-plan-import đã bị mock trả preset ở trên
       await page.setInputFiles('#tpImportFileInput', tmpPath);
       await page.waitForFunction(() => document.getElementById('tpImportStatus').innerText.includes('Đọc file'));
       const statusText = await page.evaluate(() => document.getElementById('tpImportStatus').innerText);
@@ -393,7 +393,7 @@ async function main() {
         ];
       }, courseId);
       const tmpPath = path.join(os.tmpdir(), 'plan-import-test-autocreate.xlsx');
-      fs.writeFileSync(tmpPath, 'dummy');
+      fs.writeFileSync(tmpPath, Buffer.from('PK\x03\x04 giả lập .xlsx'));
       await page.setInputFiles('#tpImportFileInput', tmpPath);
       await page.waitForFunction(() => document.getElementById('tpImportStatus').innerText.includes('Đọc file'));
 

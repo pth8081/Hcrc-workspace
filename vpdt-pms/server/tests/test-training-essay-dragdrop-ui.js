@@ -39,7 +39,7 @@ async function main() {
     await page.evaluate(() => { switchTab('internal'); setInternalSubTab('TRAINING'); setTrainingLmsTab('TESTS'); });
 
     const tmpImgPath = path.join(os.tmpdir(), 'dragdrop-option-image.png');
-    fs.writeFileSync(tmpImgPath, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a]));
+    fs.writeFileSync(tmpImgPath, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
 
     await run('Test Builder <select> hiện đủ 4 loại câu hỏi (SINGLE/MULTI/ESSAY/IMAGE_DRAG_DROP)', async () => {
       await page.evaluate(() => { tbQuestions = []; tbAddQuestion(); });

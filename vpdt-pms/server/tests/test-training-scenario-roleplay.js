@@ -173,7 +173,7 @@ async function main() {
         onTrainingClassModeChange();
         document.getElementById('tcTestId').value = String(tid);
         applyTrainingClassTestDefaultPassScore('tcTestId', 'tcPassScore');
-        [...document.getElementById('tcDocumentIds').options].forEach((o) => { o.selected = Number(o.value) === did; });
+        document.querySelectorAll('#tcDocumentIds input[type="checkbox"]').forEach((o) => { o.checked = Number(o.value) === did; });
       }, { cid: courseId, tid: testId, did: docId });
       await page.evaluate(() => submitTrainingClass({ preventDefault() {}, target: { reset() {} } }));
       const cls = await page.evaluate(() => DB.trainingClasses.find((c) => c.title === 'Lớp Đào Tạo Nội Quy & An Toàn Siêu Thị A'));
