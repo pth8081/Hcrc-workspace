@@ -7,7 +7,8 @@
 
     <!-- Danh Sách Quy Trình -->
     <div id="hrpViewList" class="space-y-4">
-      <div class="flex flex-wrap items-center justify-between gap-2">
+      <div data-form-tabs="hrLifecycle" class="hidden flex flex-wrap gap-x-4 gap-y-1 border-b bg-white px-3 rounded"></div>
+      <div data-form-tab="LIST" class="flex flex-wrap items-center justify-between gap-2">
         <div class="flex flex-wrap items-center gap-2">
           <select data-op-change="setHrpListFilterType" data-arg-value="0" class="border p-1.5 rounded text-xs bg-white">
             <option value="ALL">-- Tất cả loại --</option>
@@ -45,7 +46,7 @@
           </div>
         </div>
       </div>
-      <div id="hrpListFilterPanel" class="hidden grid grid-cols-2 md:grid-cols-4 gap-2 bg-gray-50 border rounded p-2 text-xs">
+      <div id="hrpListFilterPanel" data-form-tab="LIST" class="hidden grid grid-cols-2 md:grid-cols-4 gap-2 bg-gray-50 border rounded p-2 text-xs">
         <div>
           <label class="block text-gray-500 mb-0.5">Hình Thức Làm Việc</label>
           <select id="hrpListFilterEmploymentType" data-op-change="setHrpListFilterEmploymentType" data-arg-value="0" class="w-full border p-1 rounded bg-white"></select>
@@ -422,7 +423,7 @@
         </form>
       </div>
 
-      <div id="hrpListContainer" class="space-y-2"></div>
+      <div id="hrpListContainer" data-form-tab="LIST" class="space-y-2"></div>
     </div>
 
     <!-- Việc Của Tôi -->

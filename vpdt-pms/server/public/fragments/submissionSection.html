@@ -9,6 +9,7 @@
       <button type="button" data-op="openSubmissionForm" id="btnSubmissionFormNew" class="bg-amber-600 text-white px-4 py-1.5 rounded text-xs font-bold hover:bg-amber-700">+ Trình Văn Bản Mới</button>
     </div>
 
+    <div data-form-tabs="submission" class="hidden flex flex-wrap gap-x-4 gap-y-1 border-b bg-white px-3 rounded"></div>
     <div id="submissionFormWrap" class="hidden bg-amber-50 p-4 rounded border border-amber-200 space-y-3">
       <h3 class="font-bold text-amber-900 text-base flex items-center gap-2">📜 Trình Văn Bản / Tờ Trình Đề Xuất Phê Duyệt</h3>
       <p class="text-xs text-amber-800">Soạn thảo tờ trình đề xuất chủ trương, kinh phí hoặc quy chế. Luồng chuyển duyệt tích hợp phê duyệt đồng cấp đa cấp.</p>
@@ -93,7 +94,7 @@
       </form>
     </div>
 
-    <details class="filter-box-details bg-gray-50 p-4 rounded-lg border">
+    <details data-form-tab="LIST" class="filter-box-details bg-gray-50 p-4 rounded-lg border">
       <summary class="font-bold text-gray-700 text-sm flex items-center gap-1.5"><span class="filter-box-chevron text-gray-400">▸</span><span>🔍 Tìm Kiếm & Lọc Văn Bản Trình</span></summary>
       <div class="grid grid-cols-1 md:grid-cols-6 gap-3 mt-3">
         <div>
@@ -129,7 +130,7 @@
       </div>
     </details>
 
-    <div class="space-y-3">
+    <div data-form-tab="LIST" class="space-y-3">
       <div class="flex justify-between items-center flex-wrap gap-2">
         <h3 class="font-bold text-gray-800">📋 Danh Sách Văn Bản Trình / Tờ Trình</h3>
         <!-- "🔄 Làm Mới" (11/2026, cùng khuôn #approvalHubRefreshBtn — xem refreshModuleScreen()/

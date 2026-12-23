@@ -188,6 +188,7 @@ async function submitOfficeReq(e) {
 
   alert('✅ Đã gửi đề xuất văn phòng thành công!');
   resetOfficeReqForm();
+  closeOfficeForm(); // về Danh Sách để thấy hồ sơ vừa lưu
   renderOfficeReqs();
 }
 

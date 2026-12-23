@@ -184,7 +184,7 @@ async function main() {
   await page.waitForSelector('#muaHangSection', { state: 'visible' });
   await page.waitForTimeout(80);
   await runResetSyncScenario('ITPRICE_RETAIL', {
-    openForm: () => page.click('#btnMhItPriceCreateNew'),
+    openForm: () => page.click('[data-form-tabs="itPriceRetail"] [data-arg1="FORM"]'),
     resetBtnSelector: '#mhItPriceCreateForm button[data-arg1="resetMhItPriceForm"]'
   });
 
@@ -193,7 +193,7 @@ async function main() {
   await page.waitForSelector('#carSection', { state: 'visible' });
   await page.waitForTimeout(80);
   await runResetSyncScenario('CAR', {
-    openForm: () => page.click('[data-op="openCarForm"]'),
+    openForm: () => page.click('[data-form-tabs="car"] [data-arg1="FORM"]'),
     resetBtnSelector: '#carForm button[data-arg1="resetCarRegForm"]'
   });
 

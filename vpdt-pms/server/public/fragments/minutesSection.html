@@ -10,6 +10,7 @@
       </div>
       <p class="text-xs text-rose-800">Nhập biên bản trực tiếp trong cuộc họp — ghi lại nội dung và các ý kiến chỉ đạo gán ngay cho từng người. Biên bản là kênh chung, không giới hạn theo phòng ban.</p>
 
+      <div data-form-tabs="minutes" class="hidden flex flex-wrap gap-x-4 gap-y-1 border-b bg-white px-3 rounded"></div>
       <form id="minutesForm" data-op-submit="submitMeetingMinutes" class="hidden bg-white p-3 rounded border text-xs space-y-3">
         <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
           <div>
@@ -155,7 +156,7 @@
       <p id="minutesNoPermNote" class="hidden text-xs text-gray-500 italic bg-gray-50 border rounded p-3">⛔ Bạn không có quyền lập biên bản họp — chỉ có thể xem danh sách.</p>
     </div>
 
-    <details class="filter-box-details bg-gray-50 p-4 rounded-lg border">
+    <details data-form-tab="LIST" class="filter-box-details bg-gray-50 p-4 rounded-lg border">
       <summary class="font-bold text-gray-700 text-sm flex items-center gap-1.5"><span class="filter-box-chevron text-gray-400">▸</span><span>🔍 Tìm Kiếm & Lọc Biên Bản Họp</span></summary>
       <div class="grid grid-cols-1 md:grid-cols-5 gap-3 mt-3">
         <div>
@@ -178,7 +179,7 @@
       </div>
     </details>
 
-    <div class="space-y-3">
+    <div data-form-tab="LIST" class="space-y-3">
       <h3 class="font-bold text-gray-800">📋 Danh Sách Biên Bản Họp</h3>
       <div class="overflow-x-auto">
         <table class="w-full border-collapse border text-xs bg-white">

@@ -874,7 +874,7 @@ async function submitMeetingReq(e) {
     }
 
     alert(updated.status === 'PENDING' ? '✅ Đã lưu thay đổi và gửi phê duyệt lại!' : '✅ Đã lưu thay đổi!');
-    resetMeetingReqForm();
+    closeMeetingForm(); // về Danh Sách để thấy hồ sơ vừa lưu
     renderMeetings();
     return;
   }
@@ -917,7 +917,7 @@ async function submitMeetingReq(e) {
   }
 
   alert('✅ Đã gửi đăng ký lịch phòng họp thành công!');
-  resetMeetingReqForm();
+  closeMeetingForm(); // về Danh Sách để thấy hồ sơ vừa lưu
   renderMeetings();
 }
 

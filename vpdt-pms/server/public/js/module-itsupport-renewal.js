@@ -257,6 +257,7 @@ async function submitItServiceRenewal(e) {
   logSystemAction('IT_SERVICE_RENEWAL', 'CREATE_IT_RENEWAL', `Thêm dịch vụ CNTT cần theo dõi gia hạn [${name}]`, 'SUCCESS', name);
   alert('✅ Đã thêm dịch vụ vào danh mục theo dõi gia hạn!');
   resetItRenewalForm();
+  closeItRenewalForm(); // về Danh Sách để thấy hồ sơ vừa lưu
   renderItServiceRenewals();
 }
 

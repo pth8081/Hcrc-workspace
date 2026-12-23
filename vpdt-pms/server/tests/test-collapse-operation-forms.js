@@ -43,13 +43,13 @@ async function main() {
     // ===================== #operationOrderForm (trọng tâm) =====================
     await run.run('(a) Vào tab "📦 Đơn Hàng" -> #operationOrderForm ẨN mặc định, nút "+ Tạo Đơn Hàng" HIỆN', async () => {
       await page.evaluate(() => { switchTab('vanHanh'); setVanHanhSubTab('ORDERS'); });
-      await page.waitForSelector('#btnOperationOrderNew', { state: 'visible' });
+      await page.waitForSelector('[data-form-tabs="opOrder"] [data-arg1="FORM"]', { state: 'visible' });
       const formHidden = await page.evaluate(() => document.getElementById('operationOrderForm').classList.contains('hidden'));
       assert(formHidden, 'operationOrderForm phải ẨN mặc định khi vừa vào tab Đơn Hàng');
     });
 
     await run.run('(b) Bấm "+ Tạo Đơn Hàng" (nút thật, data-op) -> form HIỆN + bảng hạng mục ĐÚNG 1 dòng trống', async () => {
-      await page.click('#btnOperationOrderNew');
+      await page.click('[data-form-tabs="opOrder"] [data-arg1="FORM"]');
       const state1 = await page.evaluate(() => ({
         formHidden: document.getElementById('operationOrderForm').classList.contains('hidden'),
         itemRows: document.querySelectorAll('#operationOrderItemsTableBody tr').length,
@@ -72,7 +72,7 @@ async function main() {
       // Mở lại, gõ dở dang + thêm 2 dòng hạng mục (thành 3 dòng), rồi thu gọn KHÔNG bấm "Làm Mới" (mô
       // phỏng đúng nghi ngại nêu trong task: thu gọn rồi mở lại có lỡ giữ nguyên dữ liệu/bảng trống
       // không khởi tạo lại được không).
-      await page.click('#btnOperationOrderNew');
+      await page.click('[data-form-tabs="opOrder"] [data-arg1="FORM"]');
       await page.fill('#voTitle', 'Đơn hàng dở dang (sẽ bị thu gọn giữa đường)');
       await page.click('button[data-op="addOperationOrderItemRow"]');
       await page.click('button[data-op="addOperationOrderItemRow"]');
@@ -84,7 +84,7 @@ async function main() {
       const hiddenAfterCollapse = await page.evaluate(() => document.getElementById('operationOrderForm').classList.contains('hidden'));
       assert(hiddenAfterCollapse, 'Tiền đề: form phải đang ẨN (vừa thu gọn) trước khi mở lại');
 
-      await page.click('#btnOperationOrderNew');
+      await page.click('[data-form-tabs="opOrder"] [data-arg1="FORM"]');
       const state2 = await page.evaluate(() => ({
         formHidden: document.getElementById('operationOrderForm').classList.contains('hidden'),
         itemRows: document.querySelectorAll('#operationOrderItemsTableBody tr').length,
@@ -104,7 +104,7 @@ async function main() {
       await page.evaluate(() => { switchTab('vanHanh'); setVanHanhSubTab('STORE'); setOperationStoreSubTab('OPEN'); });
       const hiddenDefault = await page.evaluate(() => document.getElementById('operationStoreOpenForm').classList.contains('hidden'));
       assert(hiddenDefault, 'operationStoreOpenForm phải ẩn mặc định');
-      await page.click('#btnOperationStoreOpenNew');
+      await page.click('[data-form-tabs="opStoreOpen"] [data-arg1="FORM"]');
       const hiddenAfterOpen = await page.evaluate(() => document.getElementById('operationStoreOpenForm').classList.contains('hidden'));
       assert(!hiddenAfterOpen, 'Bấm "+ Tạo Đề Xuất Mở Mới" phải mở form');
       await page.click('#operationStoreOpenForm button[data-op="closeOperationStoreOpenForm"]');
@@ -116,7 +116,7 @@ async function main() {
       await page.evaluate(() => { switchTab('vanHanh'); setVanHanhSubTab('STORE'); setOperationStoreSubTab('REPAIR'); });
       const hiddenDefault = await page.evaluate(() => document.getElementById('operationRepairForm').classList.contains('hidden'));
       assert(hiddenDefault, 'operationRepairForm phải ẩn mặc định');
-      await page.click('#btnOperationRepairNew');
+      await page.click('[data-form-tabs="opRepair"] [data-arg1="FORM"]');
       const hiddenAfterOpen = await page.evaluate(() => document.getElementById('operationRepairForm').classList.contains('hidden'));
       assert(!hiddenAfterOpen, 'Bấm "+ Tạo Đề Xuất Sửa Chữa" phải mở form');
       await page.click('#operationRepairForm button[data-op="closeOperationRepairForm"]');
@@ -130,7 +130,7 @@ async function main() {
       assert(btnVisible, 'Người có quyền itPriceProposeCreateWholesale phải thấy nút "+ Đề Xuất Mới"');
       const hiddenDefault = await page.evaluate(() => document.getElementById('itPriceCreateForm').classList.contains('hidden'));
       assert(hiddenDefault, 'itPriceCreateForm phải ẩn mặc định dù người dùng có quyền');
-      await page.click('#btnItPriceCreateNew');
+      await page.click('[data-form-tabs="itPriceWholesale"] [data-arg1="FORM"]');
       const hiddenAfterOpen = await page.evaluate(() => document.getElementById('itPriceCreateForm').classList.contains('hidden'));
       assert(!hiddenAfterOpen, 'Bấm "+ Đề Xuất Mới" phải mở form');
       await page.click('#itPriceCreateForm button[data-op="closeItPriceCreateForm"]');
@@ -144,7 +144,7 @@ async function main() {
       assert(btnVisible, 'Người có quyền itPriceProposeCreateRetail phải thấy nút "+ Đề Xuất Mới"');
       const hiddenDefault = await page.evaluate(() => document.getElementById('mhItPriceCreateForm').classList.contains('hidden'));
       assert(hiddenDefault, 'mhItPriceCreateForm phải ẩn mặc định dù người dùng có quyền');
-      await page.click('#btnMhItPriceCreateNew');
+      await page.click('[data-form-tabs="itPriceRetail"] [data-arg1="FORM"]');
       const hiddenAfterOpen = await page.evaluate(() => document.getElementById('mhItPriceCreateForm').classList.contains('hidden'));
       assert(!hiddenAfterOpen, 'Bấm "+ Đề Xuất Mới" phải mở form');
       await page.click('#mhItPriceCreateForm button[data-op="closeMhItPriceCreateForm"]');
@@ -156,7 +156,7 @@ async function main() {
       await page.evaluate(() => { switchTab('itSupport'); setItSupportSubTab('TICKET'); });
       const hiddenDefault = await page.evaluate(() => document.getElementById('itTicketCreateForm').classList.contains('hidden'));
       assert(hiddenDefault, 'itTicketCreateForm phải ẩn mặc định');
-      await page.click('#btnItTicketNew');
+      await page.click('[data-form-tabs="itTicket"] [data-arg1="FORM"]');
       const hiddenAfterOpen = await page.evaluate(() => document.getElementById('itTicketCreateForm').classList.contains('hidden'));
       assert(!hiddenAfterOpen, 'Bấm "+ Gửi Yêu Cầu" phải mở form');
       await page.click('#itTicketCreateForm button[data-op="closeItTicketForm"]');
@@ -178,7 +178,7 @@ async function main() {
       });
       const hiddenDefault = await page.evaluate(() => document.getElementById('itRenewalCreateForm').classList.contains('hidden'));
       assert(hiddenDefault, 'itRenewalCreateForm phải ẩn mặc định');
-      await page.click('#btnItRenewalNew');
+      await page.click('[data-form-tabs="itRenewal"] [data-arg1="FORM"]');
       const hiddenAfterOpen = await page.evaluate(() => document.getElementById('itRenewalCreateForm').classList.contains('hidden'));
       assert(!hiddenAfterOpen, 'Bấm "+ Thêm Dịch Vụ" phải mở form');
       await page.click('#itRenewalCreateForm button[data-op="closeItRenewalForm"]');

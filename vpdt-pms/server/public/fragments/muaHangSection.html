@@ -334,6 +334,7 @@
         </div>
         <p class="text-xs text-emerald-700">Đề xuất giá bán mới cho 1 mặt hàng tại siêu thị công ty đang vận hành. Sau khi được duyệt, đội Hỗ Trợ IT sẽ áp giá vào hệ thống bán hàng rồi xác nhận hoàn thành.</p>
         <div id="mhItPriceNoCreatePermNote" class="hidden text-xs text-gray-500 italic bg-gray-50 p-3 rounded border">⛔ Bạn không có quyền đề xuất duyệt giá bán lẻ.</div>
+        <div data-form-tabs="itPriceRetail" class="hidden flex flex-wrap gap-x-4 gap-y-1 border-b bg-white px-3 rounded"></div>
         <form id="mhItPriceCreateForm" data-op-submit="submitMhItPriceApproval" class="hidden bg-white p-3 rounded border text-xs space-y-3">
           <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
             <div>
@@ -406,7 +407,7 @@
            module khác, ấn mở ra mới tìm kiếm") — khớp khuôn contractSection.html/licenseSection.html,
            mirror ĐÚNG 4 field lọc của itSupportSection.html (statusFilter/fromDate/toDate/keyword), chỉ
            đổi id hậu tố "MhItPrice" + đổi handler sang onMhItPriceFilterChange() (module-itsupport-price.js). -->
-      <details class="filter-box-details bg-gray-50 p-3 rounded border">
+      <details data-form-tab="LIST" class="filter-box-details bg-gray-50 p-3 rounded border">
         <summary class="font-bold text-gray-700 text-sm flex items-center gap-1.5"><span class="filter-box-chevron text-gray-400">▸</span><span>🔍 Tìm Kiếm & Lọc Đề Xuất Duyệt Giá</span></summary>
         <div class="grid grid-cols-1 md:grid-cols-6 gap-3 mt-3">
           <div>
@@ -443,7 +444,7 @@
           </div>
         </div>
       </details>
-      <div class="bg-white p-3 rounded border space-y-2">
+      <div data-form-tab="LIST" class="bg-white p-3 rounded border space-y-2">
         <div class="flex justify-between items-center flex-wrap gap-2">
           <h3 class="font-bold text-gray-800 text-sm">📋 Danh Sách Đề Xuất Bán Lẻ</h3>
           <div class="text-right">

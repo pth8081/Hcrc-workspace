@@ -764,6 +764,7 @@ async function submitItPriceApproval(e) {
   alert('✅ Đã gửi đề xuất duyệt giá thành công!');
 
   resetItPriceForm();
+  closeItPriceCreateForm(); // về Danh Sách để thấy hồ sơ vừa lưu
   renderItPriceApprovals();
 }
 
@@ -2837,6 +2838,7 @@ async function submitItTicket(e) {
     `${newItem.creatorName || newItem.creator} vừa gửi yêu cầu hỗ trợ IT mới "${newItem.title}" (${newItem.code}).\nDanh mục: ${getItTicketCategoryLabel(newItem.category)}`);
   alert('✅ Đã gửi yêu cầu hỗ trợ IT thành công!');
   resetItTicketForm();
+  closeItTicketForm(); // về Danh Sách để thấy hồ sơ vừa lưu
   renderItTickets();
 }
 

@@ -7,6 +7,7 @@
       <button type="button" data-op="openLicenseUploadBox" id="btnLicenseUploadBoxNew" class="hidden bg-blue-600 text-white px-4 py-1.5 rounded text-xs font-bold hover:bg-blue-700">+ Tải Lên Giấy Phép</button>
     </div>
 
+    <div data-form-tabs="license" class="hidden flex flex-wrap gap-x-4 gap-y-1 border-b bg-white px-3 rounded"></div>
     <div id="licenseUploadBox" class="bg-blue-50 p-4 rounded border border-blue-200 hidden">
       <h3 class="font-bold mb-1 text-blue-900 flex items-center gap-2">📜 Tải Lên Giấy Phép</h3>
       <p class="text-xs text-amber-700 mb-3 font-semibold">⚠️ Chỉ những người có quyền "Tạo/Tải lên giấy phép" mới thấy khung này — phòng ban khác không truy cập được module này.</p>
@@ -73,7 +74,7 @@
       </form>
     </div>
 
-    <details class="filter-box-details bg-gray-50 p-4 rounded-lg border">
+    <details data-form-tab="LIST" class="filter-box-details bg-gray-50 p-4 rounded-lg border">
       <summary class="font-bold text-gray-700 text-sm flex items-center gap-1.5"><span class="filter-box-chevron text-gray-400">▸</span><span>🔍 Tìm Kiếm & Lọc Giấy Phép</span></summary>
       <div class="grid grid-cols-1 md:grid-cols-7 gap-3 mt-3">
         <div>
@@ -120,7 +121,7 @@
       </div>
     </details>
 
-    <div>
+    <div data-form-tab="LIST">
       <div class="flex justify-between items-center mb-3 flex-wrap gap-2">
         <h3 class="font-bold text-gray-800">Danh Sách Giấy Phép</h3>
         <!-- "🔄 Làm Mới" (11/2026, cùng khuôn #approvalHubRefreshBtn — xem refreshModuleScreen()/
