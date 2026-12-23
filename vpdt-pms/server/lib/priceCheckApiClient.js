@@ -116,6 +116,7 @@ async function checkPrice({ baseUrl, apiKey, maHang, maVach, maDiem, onRaw, maxA
         tenHang: data.tenHang != null ? String(data.tenHang) : '',
         maVach: data.maVach != null ? String(data.maVach) : null,
         dsMaVach: Array.isArray(data.dsMaVach) ? data.dsMaVach.filter(Boolean).map(String) : [],
+        donViTinh: String(data.donViTinh ?? '').trim().slice(0, 30) || null, // tài liệu 1.5: mọi giá là giá của 1 đơn vị này
         giaThuong,
         giaKhuyenMai,
         coKhuyenMai,

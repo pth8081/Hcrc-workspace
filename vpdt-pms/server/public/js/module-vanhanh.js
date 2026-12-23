@@ -7442,6 +7442,8 @@ function renderPriceCheckResult(data, fromOffline) {
   const coKhuyenMai = !!data.coKhuyenMai && typeof data.giaKhuyenMai === 'number';
   const giaApDung = coKhuyenMai ? data.giaKhuyenMai : data.giaThuong;
   document.getElementById('pcResultGiaApDung').textContent = typeof giaApDung === 'number' ? `${giaApDung.toLocaleString('vi-VN')} VNĐ` : '—';
+  const donViEl = document.getElementById('pcResultDonViTinh');
+  if (donViEl) donViEl.textContent = data.donViTinh && typeof giaApDung === 'number' ? ` / ${data.donViTinh}` : '';
   const strikeEl = document.getElementById('pcResultGiaThuongStrike');
   const badgeEl = document.getElementById('pcResultKhuyenMaiBadge');
   const showStrike = coKhuyenMai && typeof data.giaThuong === 'number';
