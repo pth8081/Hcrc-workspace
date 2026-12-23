@@ -22,6 +22,8 @@ const B = { username: 'nvb', name: 'Người B', dept: 'Kinh Doanh', active: tru
     if (url.endsWith('/api/auth/logout')) {
       if (logoutMode === 'DOWN') return route.abort();
       if (logoutMode === '500') return json(500, { error: 'lỗi' });
+      const { username } = route.request().postDataJSON() || {};
+      if (username && session && session.username !== username) return json(200, { ok: true, skipped: true });
       session = null; return json(200, { ok: true });
     }
     if (url.endsWith('/api/log')) { logs.push(route.request().postDataJSON().actionType); return json(200, { ok: true }); }
@@ -90,6 +92,36 @@ const B = { username: 'nvb', name: 'Người B', dept: 'Kinh Doanh', active: tru
       await page.evaluate(() => window.dispatchEvent(new Event('online')));
       await waitLoads(1);
       assertEqual(session, null); assertEqual(loads, 1); assertEqual((await state()).user, null);
+    });
+    await run.run('Đăng xuất lỗi máy chủ (500) thì tự gửi lại sau vài giây; tab khác đã đăng nhập người khác thì không đá người đó', async () => {
+      await openAs(A);
+      logoutMode = '500';
+      await page.evaluate(() => logout());
+      await page.waitForTimeout(300);
+      logoutMode = 'OK';
+      for (let i = 0; i < 70 && session; i++) await page.waitForTimeout(100);
+      assertEqual(session, null, 'đã tự gửi lại'); await waitLoads(1);
+      await openAs(A);
+      logoutMode = 'DOWN';
+      await page.evaluate(() => logout()); await page.waitForTimeout(300);
+      session = B; logoutMode = 'OK';
+      await page.evaluate(() => window.dispatchEvent(new Event('online')));
+      await waitLoads(1);
+      assertEqual(session && session.username, 'nvb', 'phiên của B ở tab khác còn nguyên');
+    });
+    await run.run('Người sau đang gõ mật khẩu thì không tải lại giữa chừng', async () => {
+      await openAs(A);
+      logoutMode = 'DOWN';
+      await page.evaluate(() => logout()); await page.waitForTimeout(200);
+      await page.evaluate(() => { document.getElementById('txtPass').value = 'dang-go'; });
+      logoutMode = 'OK';
+      await page.evaluate(() => window.dispatchEvent(new Event('online')));
+      await page.waitForTimeout(600);
+      assertEqual(session, null); assertEqual(loads, 0);
+      assertEqual(await page.evaluate(() => document.getElementById('txtPass').value), 'dang-go');
+      session = A; // chính A đăng nhập lại ở tab khác
+      await page.evaluate(() => window.dispatchEvent(new Event('online'))); await page.waitForTimeout(400);
+      assertEqual(session && session.username, 'nva', 'đã đăng xuất xong thì không gửi lại, không làm văng tab kia');
     });
     await run.run('Tab khác đã đăng nhập người khác: tab này tự tải lại vào đúng người mới', async () => {
       await openAs(A);

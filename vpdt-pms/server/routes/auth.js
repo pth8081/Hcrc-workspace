@@ -494,6 +494,9 @@ router.post('/logout', async (req, res) => {
     if (token) {
       let payload = null;
       try { payload = verifyToken(token); } catch (e) { /* token đã hết hạn/không hợp lệ — không có gì để vô hiệu hoá thêm */ }
+      // Tab này đăng xuất cho người cũ nhưng cookie đã là của người khác (đăng nhập ở tab khác): không đụng tới.
+      const wanted = req.body && req.body.username;
+      if (wanted && payload && payload.sub && payload.sub !== wanted) return res.json({ ok: true, skipped: true });
       if (payload && payload.sub) {
         await withLockedAppDataValue('users', (collection) => {
           const list = Array.isArray(collection) ? collection : [];

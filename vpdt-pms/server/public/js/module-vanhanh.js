@@ -1015,6 +1015,10 @@ async function loadKkCrossShelfDupMap(tabKey) {
   st.dupMap = byMaHang;
 }
 
+function offlineKeptMessage(saved, what) {
+  return saved ? `✅ Đã giữ ${what} trên máy này. Đăng nhập lại rồi mở màn này là tự gửi, KHÔNG cần nhập lại.`
+    : `⚠️ KHÔNG giữ được ${what}. Đăng nhập xong vui lòng nhập lại.`;
+}
 async function submitKkScan(tabKey) {
   const cfg = KK_SCAN_TAB_CONFIG[tabKey];
   const st = kkScanState[tabKey];
@@ -1056,8 +1060,8 @@ async function submitKkScan(tabKey) {
     });
     if (res.status === 401) { // hết phiên: trang sẽ tải lại, giữ lượt quét này để tự gửi sau khi đăng nhập lại
       const loc = (st.shelves || []).find(l => l.id === st.selectedShelfId);
-      await queueKkScanOffline(scanPayload, loc ? `${loc.code} — ${loc.name}` : '');
-      return handleSessionExpired();
+      const saved = await queueKkScanOffline(scanPayload, loc ? `${loc.code} — ${loc.name}` : '');
+      return handleSessionExpired(offlineKeptMessage(saved, `lượt quét mã ${resolved.maHang}, SL ${qty}`));
     }
     const body = await res.json().catch(() => ({}));
     if (!res.ok) { alert(body.error || 'Không ghi nhận được, vui lòng thử lại.'); return; }
@@ -4981,7 +4985,8 @@ function populateShelfReportStoreFilter() {
   // Chỉ hiện bộ lọc/cột Siêu Thị khi dữ liệu THỰC SỰ có nhiều hơn 1 siêu thị — nhân viên 1 siêu thị bình
   // thường sẽ luôn chỉ có đúng 1 dept trong DB.shelfRecords (đã lọc sẵn server-side), bộ lọc tự ẩn, KHÔNG
   // cần kiểm tra riêng quyền shelfReportView ở phía client (suy ra thẳng từ dữ liệu thật đang có).
-  const isMulti = depts.length > 1;
+  // 1 siêu thị nhưng không phải siêu thị đang đứng (được cấp xem thêm) cũng phải đi nhánh nhiều siêu thị, nếu không số bán/tồn kho lấy nhầm nơi.
+  const isMulti = depts.length > 1 || (depts.length === 1 && depts[0] !== getEffectiveShelfDept());
   wrap.classList.toggle('hidden', !isMulti);
   if (headerEl) {
     headerEl.textContent = isMulti
@@ -5290,8 +5295,8 @@ async function submitShelfRecord(e) {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
       });
       if (res.status === 401) { // hết phiên: trang sẽ tải lại, giữ ghi nhận này để tự gửi sau khi đăng nhập lại
-        await queueShelfRecordOffline(payload, matchedLocation, shelfStoreOverrideDept);
-        return handleSessionExpired();
+        const saved = await queueShelfRecordOffline(payload, matchedLocation, shelfStoreOverrideDept);
+        return handleSessionExpired(offlineKeptMessage(saved, `ghi nhận "${productName}", SL ${quantity}`));
       }
       const result = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(result.error || 'Không thể lưu ghi nhận');
@@ -5585,6 +5590,13 @@ function shelfRecordRecentFilteredItems() {
     return true;
   });
 }
+async function removeShelfPendingRecordFromUI(clientRecordId) {
+  if (!confirm('Xoá ghi nhận này khỏi hàng đợi? (Sẽ KHÔNG gửi lên máy chủ nữa)')) return;
+  const db = await openShelfOfflineDb();
+  await shelfOfflineTx(db, 'pendingRecords', 'readwrite', s => s.delete(clientRecordId));
+  shelfOfflinePendingCache = shelfOfflinePendingCache.filter(p => p.clientRecordId !== clientRecordId);
+  renderShelfRecordRecentList();
+}
 function renderShelfRecordRecentList() {
   const tbody = document.getElementById('vhShelfRecordRecentBody');
   if (!tbody) return;
@@ -5599,7 +5611,9 @@ function renderShelfRecordRecentList() {
       <td class="p-2 text-gray-400 italic">—</td>
       <td class="p-2 text-gray-400 italic">—</td>
       <td class="p-2">${escapeHtml(rec.payload.expiryDate ? new Date(rec.payload.expiryDate).toLocaleDateString('vi-VN') : '')}</td>
-      <td class="p-2"><span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-700">🔌 Chưa đồng bộ</span></td>
+      <td class="p-2">${rec.lastError
+        ? `<span class="text-[11px] font-bold text-red-600">⚠️ Bị từ chối: ${escapeHtml(rec.lastError)}</span> <button type="button" data-op="removeShelfPendingRecordFromUI" data-arg0="${escapeHtml(rec.clientRecordId)}" class="text-xs underline">Xoá khỏi hàng đợi</button>`
+        : '<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-700">🔌 Chưa đồng bộ</span>'}</td>
       <td class="p-2 text-gray-400 italic">—</td>
       <td class="p-2 text-gray-400 italic">—</td>
       <td class="p-2 text-gray-400 italic">—</td>
@@ -5646,8 +5660,8 @@ function updateShelfOfflineQueueBanner() {
   const el = document.getElementById('shelfOfflineQueueBanner');
   if (!el) return;
   const n = (shelfOfflinePendingCache || []).length;
-  el.classList.toggle('hidden', n === 0);
-  if (n > 0) el.textContent = `🔌 ${n} bản ghi đang chờ đồng bộ — sẽ tự gửi lên khi có mạng lại.`;
+  el.textContent = [n ? `🔌 ${n} bản ghi đang chờ đồng bộ — sẽ tự gửi lên khi có mạng lại.` : '', offlineOthersNote()].filter(Boolean).join(' ');
+  el.classList.toggle('hidden', !el.textContent);
 }
 
 // ===== "🗄️ Quầy Kệ" — danh mục quầy kệ CỦA ĐÚNG siêu thị mình. Bổ sung sau Phase 1 MVP (11/2026): Sửa
@@ -6300,7 +6314,9 @@ function shelfOfflineTx(db, storeName, mode, fn) {
     const tx = db.transaction(storeName, mode);
     const store = tx.objectStore(storeName);
     const req = fn(store);
-    req.onsuccess = () => resolve(req.result);
+    // Ghi thì phải chờ giao dịch xong hẳn: tải lại trang hoặc hết dung lượng trước lúc đó là chưa lưu.
+    if (mode === 'readwrite') { tx.oncomplete = () => resolve(req.result); tx.onabort = () => reject(tx.error || new Error('Không ghi được vào bộ nhớ máy')); }
+    else req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
   });
 }
@@ -6312,24 +6328,41 @@ function shelfOfflineTx(db, storeName, mode, fn) {
 // tới quyền shelfAnyStoreAccess (tiện ích kiểm tra CHÉO siêu thị khác, giả định luôn có mạng). Đổi theo
 // override sẽ khiến mỗi lần chọn siêu thị khác tự XOÁ SẠCH hàng đợi pendingRecords CHƯA đồng bộ của
 // chính siêu thị mình — rủi ro mất dữ liệu thật không đáng có.
+// Máy dùng chung: mỗi lượt chờ gửi mang tên người quét (username). Người khác đăng nhập thì KHÔNG gửi hộ (sai người
+// quét) và KHÔNG xoá, chỉ báo số lượng; chính người đó đăng nhập lại mới gửi. Lượt cũ chưa ghi tên tính cho người
+// đang đăng nhập nếu cùng siêu thị. Lượt của người khác để quá 30 ngày thì bỏ (kỳ kiểm kê đã đóng từ lâu).
+const OFFLINE_QUEUES = { pendingRecords: 'clientRecordId', kkPendingScans: 'clientScanId', kkPendingConfirms: 'key' };
+let offlineOthersPending = {}; // { username: số lượt }
+function offlineQueueOwner() { return currentUser?.username || previousUsername || null; }
+async function loadOwnOfflineQueue(db, store, deptChanged, others) {
+  const own = [];
+  for (const rec of await shelfOfflineTx(db, store, 'readonly', s => s.getAll()) || []) {
+    if (rec.username ? rec.username === currentUser.username : !deptChanged) own.push(rec);
+    else if (!rec.username || Date.now() - new Date(rec.queuedAt) > 30 * 86400000) await shelfOfflineTx(db, store, 'readwrite', s => s.delete(rec[OFFLINE_QUEUES[store]]));
+    else others[rec.username] = (others[rec.username] || 0) + 1;
+  }
+  return own;
+}
+function offlineOthersNote() {
+  const names = Object.keys(offlineOthersPending);
+  return names.length ? `📌 Trên máy này còn lượt chưa gửi của: ${names.map(u => `${u} (${offlineOthersPending[u]})`).join(', ')}. Người đó đăng nhập lại trên máy này là tự gửi.` : '';
+}
 async function ensureShelfOfflineReady() {
   try {
     const db = await openShelfOfflineDb();
     const storedDept = await shelfOfflineTx(db, 'meta', 'readonly', s => s.get('dept'));
-    if (storedDept && storedDept.value !== currentUser.dept) {
+    const deptChanged = !!storedDept && storedDept.value !== currentUser.dept;
+    if (deptChanged) {
       await shelfOfflineTx(db, 'cachedLocations', 'readwrite', s => s.clear());
-      await shelfOfflineTx(db, 'pendingRecords', 'readwrite', s => s.clear());
       await shelfOfflineTx(db, 'systemInventory', 'readwrite', s => s.clear());
       await shelfOfflineTx(db, 'priceCatalog', 'readwrite', s => s.clear());
       await shelfOfflineTx(db, 'kkShelves', 'readwrite', s => s.clear());
       await shelfOfflineTx(db, 'kkSessionInfo', 'readwrite', s => s.clear());
       await shelfOfflineTx(db, 'kkConfirmLists', 'readwrite', s => s.clear());
-      await shelfOfflineTx(db, 'kkPendingScans', 'readwrite', s => s.clear());
-      await shelfOfflineTx(db, 'kkPendingConfirms', 'readwrite', s => s.clear());
     }
-    await shelfOfflineTx(db, 'meta', 'readwrite', s => s.put({ key: 'dept', value: currentUser.dept }));
     shelfOfflineLocationsCache = await shelfOfflineTx(db, 'cachedLocations', 'readonly', s => s.getAll()) || [];
-    shelfOfflinePendingCache = await shelfOfflineTx(db, 'pendingRecords', 'readonly', s => s.getAll()) || [];
+    const others = {}; // đếm riêng từng lượt chạy: hàm này có thể chạy chồng nhau
+    shelfOfflinePendingCache = await loadOwnOfflineQueue(db, 'pendingRecords', deptChanged, others);
     shelfOfflineSystemInventoryCache = await shelfOfflineTx(db, 'systemInventory', 'readonly', s => s.get('cache')) || null;
     shelfOfflineReconCache = await shelfOfflineTx(db, 'systemInventory', 'readonly', s => s.get('recon')) || null;
     shelfOfflineReportCache = await shelfOfflineTx(db, 'systemInventory', 'readonly', s => s.get('report')) || null;
@@ -6342,8 +6375,11 @@ async function ensureShelfOfflineReady() {
     (await shelfOfflineTx(db, 'kkSessionInfo', 'readonly', s => s.getAll()) || []).forEach(r => { kkOfflineSessionInfoCache[r.key] = r; });
     kkOfflineConfirmListsCache = {};
     (await shelfOfflineTx(db, 'kkConfirmLists', 'readonly', s => s.getAll()) || []).forEach(r => { kkOfflineConfirmListsCache[r.key] = r; });
-    kkOfflinePendingScans = await shelfOfflineTx(db, 'kkPendingScans', 'readonly', s => s.getAll()) || [];
-    kkOfflinePendingConfirms = await shelfOfflineTx(db, 'kkPendingConfirms', 'readonly', s => s.getAll()) || [];
+    kkOfflinePendingScans = await loadOwnOfflineQueue(db, 'kkPendingScans', deptChanged, others);
+    kkOfflinePendingConfirms = await loadOwnOfflineQueue(db, 'kkPendingConfirms', deptChanged, others);
+    offlineOthersPending = others;
+    // Ghi siêu thị mới SAU khi dọn xong, để bị ngắt giữa chừng thì lần sau dọn lại.
+    await shelfOfflineTx(db, 'meta', 'readwrite', s => s.put({ key: 'dept', value: currentUser.dept }));
   } catch (err) {
     // IndexedDB không dùng được (trình duyệt cũ/chế độ ẩn danh chặn...) — bỏ qua, màn vẫn hoạt động
     // ONLINE bình thường, chỉ mất khả năng offline (không chặn luồng chính).
@@ -6472,9 +6508,11 @@ async function syncShelfPriceCatalogSilently() {
 // được, sau đó tự đồng bộ ngược lên") — CHỤP LẠI đúng siêu thị đang chọn tạm (shelfStoreOverrideDept)
 // NGAY LÚC LƯU, để trySyncPendingShelfRecords() gửi lại ĐÚNG siêu thị này khi đồng bộ sau, thay vì chặn
 // hẳn việc lưu tạm như trước (xem chú thích CŨ đã gỡ tại submitShelfRecord()).
+// Trả về true nếu đã nằm trong bộ nhớ máy (còn sau khi tải lại trang), false nếu chỉ giữ được trong trang.
 async function queueShelfRecordOffline(payload, matchedLocation, storeOverrideDept) {
+  let saved = false;
   const rec = {
-    clientRecordId: payload.clientRecordId, payload,
+    clientRecordId: payload.clientRecordId, payload, username: offlineQueueOwner(),
     shelfLocationLabel: matchedLocation ? `${matchedLocation.code} — ${matchedLocation.name}` : '',
     storeOverrideDept: storeOverrideDept || null,
     queuedAt: new Date().toISOString()
@@ -6482,8 +6520,10 @@ async function queueShelfRecordOffline(payload, matchedLocation, storeOverrideDe
   try {
     const db = await openShelfOfflineDb();
     await shelfOfflineTx(db, 'pendingRecords', 'readwrite', s => s.put(rec));
+    saved = true;
   } catch (err) { console.warn('queueShelfRecordOffline: không lưu được vào IndexedDB —', err.message); }
   shelfOfflinePendingCache.push(rec);
+  return saved;
 }
 // Gửi lần lượt các bản ghi đang chờ trong hàng đợi lên server khi có mạng lại — qua ĐÚNG route
 // POST /api/shelf-stock/records/upsert (KHÔNG còn callCreateAction('shelfRecords',...) nữa, vá lỗi thật:
@@ -6532,7 +6572,8 @@ async function trySyncPendingShelfRecords() {
         }
       } catch (err) {
         if (err instanceof TypeError) break; // lỗi mạng thật — dừng cả lượt, thử lại lần sau.
-        // Lỗi server thật (hiếm) — bỏ qua dòng này, giữ trong hàng đợi, thử dòng tiếp theo.
+        // Lỗi server thật (VD người ghi đã chuyển siêu thị) — giữ trong hàng đợi kèm lý do để hiện cho người dùng, thử dòng tiếp theo.
+        rec.lastError = err.message;
       }
     }
   } finally {
@@ -6615,9 +6656,10 @@ function getKkConfirmListOffline(kind, sessionId) { return kkOfflineConfirmLists
 // id này vừa là KHOÁ CỦA DÒNG trong IndexedDB (xoá đúng dòng khi đồng bộ xong) vừa là idempotency key gửi
 // lên server mỗi lần thử lại (xem trySyncPendingKkScans()/upsertScanCount()) — PHẢI là CÙNG MỘT giá trị
 // xuyên suốt mọi lần gửi của đúng lượt quét này, nếu không cơ chế chống trùng sẽ mất tác dụng.
-async function queueKkScanOffline(payload, shelfLocationLabel) {
+async function queueKkScanOffline(payload, shelfLocationLabel) { // trả về như queueShelfRecordOffline()
+  let saved = false;
   const rec = {
-    clientScanId: payload.clientScanId,
+    clientScanId: payload.clientScanId, username: offlineQueueOwner(),
     mode: payload.mode, sessionId: payload.sessionId, shelfLocationId: payload.shelfLocationId,
     maHang: payload.maHang, maVach: payload.maVach, tenHang: payload.tenHang, qty: payload.qty,
     shelfLocationLabel: shelfLocationLabel || '', queuedAt: new Date().toISOString(), lastError: null
@@ -6625,10 +6667,11 @@ async function queueKkScanOffline(payload, shelfLocationLabel) {
   try {
     const db = await openShelfOfflineDb();
     await shelfOfflineTx(db, 'kkPendingScans', 'readwrite', s => s.put(rec));
+    saved = true;
   } catch (err) { console.warn('queueKkScanOffline: không lưu được vào IndexedDB —', err.message); }
   kkOfflinePendingScans.push(rec);
   renderKkOfflineModeBar();
-  return rec;
+  return saved;
 }
 async function removeKkPendingScan(clientScanId) {
   try {
@@ -6696,7 +6739,8 @@ async function trySyncPendingKkScans() {
 const KK_CONFIRM_ROUTE = Object.freeze({
   KIEMDEM: 'shelf-confirmations', KIEMSOAT: 'shelf-kiem-soat-confirmations', GOMMA: 'shelf-gom-ma-confirmations'
 });
-function kkPendingConfirmKey(kind, shelfLocationId) { return `${kind}_${shelfLocationId}`; }
+// Khoá có tên người thao tác để người sau xác nhận cùng quầy không ghi đè lượt chờ của người trước.
+function kkPendingConfirmKey(kind, shelfLocationId) { return getKkPendingConfirm(kind, shelfLocationId)?.key || `${kind}_${shelfLocationId}_${offlineQueueOwner()}`; }
 // action: 'confirm' | 'unconfirm'. confirmationId CHỈ cần cho 'unconfirm' (id THẬT đã có từ lần đồng bộ
 // trước — KHÔNG thể Gỡ Xác Nhận offline 1 dòng CHƯA từng xác nhận thành công lúc còn mạng, xem
 // renderKkConfirm...ShelfList() chỉ hiện nút Gỡ cho dòng đã có id thật).
@@ -6711,7 +6755,7 @@ async function queueKkConfirmOffline(kind, shelfLocationId, sessionId, action, c
     await removeKkPendingConfirm(key);
     return null;
   }
-  const rec = { key, kind, action, sessionId, shelfLocationId, confirmationId: confirmationId || null, shelfLocationLabel: shelfLocationLabel || '', queuedAt: new Date().toISOString(), lastError: null };
+  const rec = { key, username: offlineQueueOwner(), kind, action, sessionId, shelfLocationId, confirmationId: confirmationId || null, shelfLocationLabel: shelfLocationLabel || '', queuedAt: new Date().toISOString(), lastError: null };
   try {
     const db = await openShelfOfflineDb();
     await shelfOfflineTx(db, 'kkPendingConfirms', 'readwrite', s => s.put(rec));
@@ -6729,7 +6773,7 @@ async function removeKkPendingConfirm(key) {
   kkOfflinePendingConfirms = kkOfflinePendingConfirms.filter(p => p.key !== key);
   renderKkOfflineModeBar();
 }
-function getKkPendingConfirm(kind, shelfLocationId) { return kkOfflinePendingConfirms.find(p => p.key === kkPendingConfirmKey(kind, shelfLocationId)) || null; }
+function getKkPendingConfirm(kind, shelfLocationId) { return kkOfflinePendingConfirms.find(p => p.kind === kind && Number(p.shelfLocationId) === Number(shelfLocationId)) || null; }
 let kkConfirmSyncInFlight = false;
 async function trySyncPendingKkConfirms() {
   if (kkConfirmSyncInFlight || !navigator.onLine || !kkOfflinePendingConfirms.length) return;
@@ -6833,8 +6877,8 @@ function renderKkOfflineModeBar() {
   }
   const pendingTotal = kkOfflinePendingScans.length + kkOfflinePendingConfirms.length;
   if (countEl) {
-    countEl.classList.toggle('hidden', pendingTotal === 0);
-    countEl.textContent = pendingTotal ? `⏳ ${pendingTotal} lượt đang chờ đồng bộ` : '';
+    countEl.textContent = [pendingTotal ? `⏳ ${pendingTotal} lượt đang chờ đồng bộ` : '', offlineOthersNote()].filter(Boolean).join(' · ');
+    countEl.classList.toggle('hidden', !countEl.textContent);
   }
 }
 // renderKkCurrentDeptBadge() (12/2026, theo yêu cầu TRỰC TIẾP người dùng: "khi vào màn hình kiểm kê ấy,

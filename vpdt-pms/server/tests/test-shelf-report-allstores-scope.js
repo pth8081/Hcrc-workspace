@@ -39,6 +39,16 @@ async function main() {
     assertEqual(JSON.stringify(resolveShelfReportableDepts(user, STORES)), JSON.stringify(['Siêu thị Quận 1']));
   });
 
+  await run.run('Được gán siêu thị khác -> thấy cả siêu thị của CHÍNH MÌNH, không thấy siêu thị ngoài danh sách (v32.85)', () => {
+    const user = { username: 'qlv2', dept: STORES[1], perms: { shelfReportView: { all: false, depts: [STORES[0]] } } };
+    assertEqual(JSON.stringify(resolveShelfReportableDepts(user, STORES)), JSON.stringify([STORES[0], STORES[1]]));
+  });
+
+  await run.run('Danh sách được gán để TRỐNG (tài khoản từng lưu ở form Phân Quyền) -> đúng siêu thị mình, không phải rỗng (v32.85)', () => {
+    const user = { username: 'nv2', dept: STORES[1], perms: { shelfReportView: { all: false, depts: [] } } };
+    assertEqual(JSON.stringify(resolveShelfReportableDepts(user, STORES)), JSON.stringify([STORES[1]]));
+  });
+
   await run.run('Tương thích ngược: shelfReportViewAll=true (field cũ) -> TẤT CẢ siêu thị', () => {
     const user = { username: 'qlv3', dept: 'Ban Điều Hành', perms: { shelfReportViewAll: true } };
     assertEqual(JSON.stringify(resolveShelfReportableDepts(user, STORES)), JSON.stringify(STORES));

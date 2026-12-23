@@ -50,7 +50,7 @@ function extractErrorMessage(body) {
 // Giá có thể tới dạng số hoặc chuỗi số ("175900", "175900.00"). Dạng khác thì null, kể cả "175.900": đọc là 175,9 sẽ ra giá sai.
 function toPrice(v) {
   if (typeof v === 'number') return Number.isFinite(v) ? v : null;
-  return typeof v === 'string' && /^\d+(\.\d{1,2})?$/.test(v.trim()) ? Number(v) : null;
+  return typeof v === 'string' && /^\d+(\.(\d{1,2}|\d{4,}))?$/.test(v.trim()) ? Number(v) : null;
 }
 
 // Tra giá ĐÚNG 1 mã hàng tại 1 mã Điểm — nhận maHang HOẶC maVach (đúng tài liệu bản 1.1, ÍT NHẤT 1
@@ -99,15 +99,17 @@ async function checkPrice({ baseUrl, apiKey, maHang, maVach, maDiem, onRaw, maxA
     if (onRaw) onRaw(res.body);
     try {
       const data = JSON.parse(res.body);
-      const giaThuong = toPrice(data.giaThuong);
+      let giaThuong = toPrice(data.giaThuong);
       let giaKhuyenMai = toPrice(data.giaKhuyenMai);
       // Có giá khuyến mại thì dùng, trừ khi đối tác nói rõ là không áp dụng (coKhuyenMai = false).
       let coKhuyenMai = giaKhuyenMai > 0 && !['false', '0'].includes(String(data.coKhuyenMai).toLowerCase());
       // giaApDung (tài liệu 1.4, 23/12/2026): giá tính tiền chính thức. Lệch với cách suy ra ở trên thì theo giaApDung.
       const giaApDung = toPrice(data.giaApDung);
       if (giaApDung > 0 && giaApDung !== (coKhuyenMai ? giaKhuyenMai : giaThuong)) {
+        // Chỉ thấp hơn giá thường mới là khuyến mại. Thiếu giá thường hoặc cao hơn thì đó là giá bán thường hiện hành.
+        coKhuyenMai = giaThuong > 0 && giaApDung < giaThuong;
         giaKhuyenMai = giaApDung;
-        coKhuyenMai = giaApDung !== giaThuong;
+        if (!coKhuyenMai) giaThuong = giaApDung;
       }
       return {
         maHang: data.maHang != null ? String(data.maHang) : (maHang != null ? String(maHang) : ''),

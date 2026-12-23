@@ -249,6 +249,10 @@ PANE_GROUPS.vppReport = {
   barId: 'vppReportPaneBar', rootId: 'vppSubReports', tab: () => activeVppSubTab,
   panes: { REPORTS: [['DEPT', '🏢 Theo Phòng Ban'], ['ITEM', '📦 Theo Mặt Hàng']] }
 };
+// Form Kỳ đang mở hoặc đang cất bản nhập dở ở tab con "Tạo Kỳ Mới": không vẽ lại các trường bổ sung, tránh mất chữ đã gõ.
+function vppPeriodFormInUse() {
+  return isFormTabShown('vppNewPeriodFormWrap') || !!FORM_PANES.vppPeriod?.drafts?.FORM;
+}
 function setVppSubTab(subTab) {
   window.scrollTo({ top: 0, behavior: 'auto' }); // Tránh "bay xuống cuối" khi đổi tab con — xem setSystemSubTab().
   // "📊 Báo Cáo" giờ TÁCH RIÊNG khỏi "🗓️ Kỳ" (10/2026, đợt "checkbox phân quyền Báo Cáo theo module/tab/
@@ -285,7 +289,7 @@ function setVppSubTab(subTab) {
   document.getElementById('btnVppSubReports').className = (subTab === 'REPORTS' ? activeCls : inactiveCls) + (canSeeReports ? '' : ' hidden');
 
   if (subTab === 'REGISTER') { renderVppRegPeriodOptions(); renderVppRegistrations(); renderExtraApprovalMount('VPP', 'extraApprovalMount_VPP'); }
-  if (subTab === 'PERIODS') { renderVppPeriods(); renderVppDeptHeadcountTable(); renderDynamicInputsForModule('VPP', 'dynamicFieldsContainer_VPP'); refreshVppEligibleCounts(); }
+  if (subTab === 'PERIODS') { renderVppPeriods(); renderVppDeptHeadcountTable(); if (!vppPeriodFormInUse()) renderDynamicInputsForModule('VPP', 'dynamicFieldsContainer_VPP'); refreshVppEligibleCounts(); }
   if (subTab === 'REPORTS') { renderVppReportPeriodOptions(); renderVppReports(); renderPaneBar('vppReport'); }
 }
 
@@ -1136,12 +1140,12 @@ function openVppEditPeriodForm(id) {
   const p = DB.vppPeriods.find(x => x.id === id);
   if (!p) return;
   if (!vppPeriodIsOpen(p)) return alert('⛔ Kỳ đăng ký này đã kết thúc — không thể sửa, chỉ có thể "Mở Lại Kỳ" ở mục "Khác ▾" (nếu còn người chưa đăng ký).');
+  if (!confirmReplaceFormDraft('vppPeriod')) return;
   vppEditingPeriodId = id;
   loadVppPeriodIntoForm(p);
   document.getElementById('vppNewPeriodFormTitle').innerText = `✏️ Sửa Kỳ Đăng Ký: ${p.name}`;
   document.getElementById('btnVppPeriodSave').innerText = '💾 Lưu Thay Đổi';
   document.getElementById('vppNewPeriodFormWrap').classList.remove('hidden');
-  document.getElementById('vppNewPeriodFormWrap').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 // loadVppPeriodIntoForm() — nạp dữ liệu 1 kỳ ĐÃ LƯU vào form dùng chung, dùng cho CẢ lúc mở "Sửa Kỳ" lẫn
@@ -1166,6 +1170,10 @@ function loadVppPeriodIntoForm(p) {
     catInfo.classList.remove('hidden');
     catInfo.innerText = `📋 Danh mục hiện tại: ${(p.catalogItems || []).length} mặt hàng${p.catalogFileName ? ` (file "${p.catalogFileName}")` : ''} — chỉ cần tải file MỚI ở trên nếu muốn THAY THẾ, để trống thì giữ nguyên danh mục hiện tại.`;
   }
+  renderDynamicInputsForModule('VPP', 'dynamicFieldsContainer_VPP');
+  // Xoá trắng bảng nhân sự, nếu không renderVppDeptHeadcountTable() giữ số của form trước thay cho số ĐÃ LƯU của kỳ này,
+  // bấm Lưu là ghi đè sai ngân sách từng phòng.
+  document.getElementById('vppDeptHeadcountBody').innerHTML = '';
   vppRateGroups = [];
   vppRateGroupNextId = 1;
   const rates = p.deptBudgetRates || {};
@@ -1182,6 +1190,7 @@ function loadVppPeriodIntoForm(p) {
   } else {
     setVppRateMode('DEFAULT');
   }
+  renderVppRateGroupsList(); // setVppRateMode() chỉ vẽ khi chưa có nhóm nào: không gọi thì khung nhóm trống hoặc còn nhóm của kỳ trước
 }
 
 async function onVppCatalogFileChange(event) {
@@ -1336,6 +1345,7 @@ function resetVppNewPeriodForm() {
     const p = DB.vppPeriods.find(x => x.id === vppEditingPeriodId);
     if (p) { loadVppPeriodIntoForm(p); return; }
   }
+  renderDynamicInputsForModule('VPP', 'dynamicFieldsContainer_VPP');
   document.getElementById('vppNewPeriodName').value = '';
   document.getElementById('vppNewPeriodStart').value = '';
   document.getElementById('vppNewPeriodEnd').value = '';

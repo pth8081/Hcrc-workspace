@@ -1,0 +1,103 @@
+// tests/test-offline-queue-owner.js — máy quét dùng chung: lượt chờ gửi chỉ gửi dưới tên người đã quét (v32.85).
+'use strict';
+const { startStaticServer, createMockState, launchPage, createRunner, assert, assertEqual } = require('./testHarness');
+const ST1 = 'Siêu thị Số 1', ST2 = 'Siêu thị Số 2';
+const mk = (username, dept) => ({ username, name: username, dept, perms: { shelfRecordCreate: true, shelfLocationManage: true, kiemKeKiemDemDo: true }, active: true, totpEnabled: true });
+const A = mk('nva', ST1), B = mk('nvb', ST1), C = mk('nvc', ST2);
+(async () => {
+  const state = createMockState({ depts: [ST1, ST2], stores: [ST1, ST2], users: [A, B, C] });
+  const PORT = 8958;
+  const server = await startStaticServer(PORT);
+  const { browser, page } = await launchPage(PORT, state);
+  page.on('dialog', d => d.accept().catch(() => {}));
+  const run = createRunner();
+  // Đổi người trên cùng trình duyệt: IndexedDB giữ nguyên, biến trong trang nạp lại từ IndexedDB.
+  const as = (u) => page.evaluate(async (x) => {
+    currentUser = x;
+    shelfOfflinePendingCache = []; kkOfflinePendingScans = []; kkOfflinePendingConfirms = [];
+    await ensureShelfOfflineReady(); renderKkOfflineModeBar();
+    window.__sent = [];
+    await Promise.all([trySyncPendingShelfRecords(), trySyncPendingKkScans(), trySyncPendingKkConfirms()]);
+    return { mine: [shelfOfflinePendingCache.length, kkOfflinePendingScans.length, kkOfflinePendingConfirms.length].join(), sent: window.__sent.length, note: offlineOthersNote() };
+  }, u);
+  try {
+    await page.evaluate(async (u) => { await proceedAfterAuth(u); }, A);
+    await page.evaluate(() => switchTab('vanHanh')); await page.waitForTimeout(600);
+    await page.evaluate(() => {
+      const real = window.fetch;
+      window.fetch = (u, o) => {
+        if (/records\/upsert|counts\/scan|shelf-confirmations/.test(String(u)) && o && o.method === 'POST') {
+          window.__sent.push(String(u));
+          return Promise.resolve(new Response(JSON.stringify({ item: { id: Date.now() + Math.random() } }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+        }
+        return real(u, o);
+      };
+    });
+    await as(A);
+    await run.run('Xếp hàng xong báo đã lưu vào máy', async () => {
+      const r = await page.evaluate(async () => [
+        await queueShelfRecordOffline({ clientRecordId: 'r1', shelfLocationId: 1, productName: 'Kiwi', quantity: 5 }, null, null),
+        await queueKkScanOffline({ clientScanId: 's1', mode: 'KIEM_DEM', sessionId: 1, shelfLocationId: 10, maHang: 'SP1', qty: 5 }, 'A1'),
+        !!(await queueKkConfirmOffline('KIEMDEM', 10, 1, 'confirm', null, 'A1', false))
+      ]);
+      assertEqual(r.join(), 'true,true,true');
+    });
+    await run.run('B cùng siêu thị đăng nhập: không gửi hộ, có báo còn lượt của A', async () => {
+      const r = await as(B);
+      assertEqual(r.mine, '0,0,0'); assertEqual(r.sent, 0);
+      assert(r.note.includes('nva (3)'), r.note);
+    });
+    await run.run('B xác nhận cùng quầy: không ghi đè lượt xác nhận chờ của A', async () => {
+      await page.evaluate(async () => { await queueKkConfirmOffline('KIEMDEM', 10, 1, 'confirm', null, 'A1', false); });
+      assertEqual((await as(C)).note.includes('nva (3)'), true);
+      const r = await as(B);
+      assertEqual(r.sent, 1, 'chỉ gửi lượt của B'); assertEqual(r.mine, '0,0,0');
+    });
+    await run.run('C ở siêu thị khác đăng nhập: không xoá lượt của A', async () => {
+      const r = await as(C);
+      assertEqual(r.mine, '0,0,0'); assertEqual(r.sent, 0); assert(r.note.includes('nva (3)'), r.note);
+    });
+    await run.run('Nạp hàng đợi chạy chồng nhau không đếm gấp đôi', async () => {
+      const note = await page.evaluate(async () => { await Promise.all([ensureShelfOfflineReady(), ensureShelfOfflineReady()]); return offlineOthersNote(); });
+      assert(note.includes('nva (3)'), note);
+    });
+    await run.run('Ghi Nhận bị máy chủ từ chối: hiện lý do và xoá được khỏi hàng đợi', async () => {
+      await as(B);
+      const r = await page.evaluate(async () => {
+        const f = window.fetch; window.fetch = (u, o) => (String(u).includes('records/upsert') ? Promise.resolve(new Response(JSON.stringify({ error: 'Quầy kệ không thuộc siêu thị' }), { status: 400 })) : f(u, o));
+        await queueShelfRecordOffline({ clientRecordId: 'r2', shelfLocationId: 1, productName: 'Táo', quantity: 1 }, null, null);
+        await trySyncPendingShelfRecords(); window.fetch = f;
+        const html = document.getElementById('vhShelfRecordRecentBody').textContent;
+        window.confirm = () => true; await removeShelfPendingRecordFromUI('r2'); await ensureShelfOfflineReady();
+        return [html.includes('Bị từ chối: Quầy kệ không thuộc siêu thị'), shelfOfflinePendingCache.length];
+      });
+      assertEqual(r.join(), 'true,0');
+    });
+    await run.run('A đăng nhập lại: tự gửi đủ 3 lượt, hàng đợi trống, hết dòng báo', async () => {
+      const r = await as(A);
+      assertEqual(r.sent, 3); assertEqual(r.mine, '0,0,0'); assertEqual(r.note, '');
+      assertEqual((await as(B)).note, '');
+    });
+    await run.run('Lượt cũ chưa ghi tên: cùng siêu thị thì vẫn gửi; lượt của người khác quá 30 ngày thì dọn', async () => {
+      await page.evaluate(async () => {
+        const db = await openShelfOfflineDb();
+        const put = (r) => shelfOfflineTx(db, 'kkPendingScans', 'readwrite', s => s.put(r));
+        await put({ clientScanId: 'cu', mode: 'KIEM_DEM', maHang: 'SP1', qty: 1, queuedAt: new Date().toISOString() });
+        await put({ clientScanId: 'qua-han', username: 'nva', mode: 'KIEM_DEM', maHang: 'SP1', qty: 1, queuedAt: new Date(Date.now() - 31 * 86400000).toISOString() });
+      });
+      const r = await as(B);
+      assertEqual(r.sent, 1); assertEqual(r.note, '');
+    });
+    await run.run('Máy không lưu được (IndexedDB lỗi): báo nhập lại, không báo nhầm là đã giữ', async () => {
+      const r = await page.evaluate(async () => {
+        const p = shelfOfflineDbPromise; shelfOfflineDbPromise = Promise.reject(new Error('đầy')); shelfOfflineDbPromise.catch(() => {});
+        const saved = await queueKkScanOffline({ clientScanId: 's9', maHang: 'SP1', qty: 1 }, '');
+        shelfOfflineDbPromise = p; kkOfflinePendingScans = [];
+        return [saved, offlineKeptMessage(saved, 'X'), offlineKeptMessage(true, 'X')];
+      });
+      assertEqual(r[0], false); assert(r[1].includes('KHÔNG giữ được')); assert(r[2].includes('KHÔNG cần nhập lại'));
+    });
+  } finally { await browser.close(); server.close(); }
+  run.summary();
+  process.exit(process.exitCode || 0);
+})().catch(e => { console.error('FAIL', e); process.exit(1); });
