@@ -377,13 +377,30 @@ function canReadEmployeeDirectory(user) {
     || user?.perms?.hrOffboardingProcessManage || user?.perms?.hrOffboardingManage
     || user?.perms?.trainingManage || user?.perms?.trainingInstruct);
 }
+// Công & Phép (12/2026, v32.82): người quản lý chấm công/duyệt nghỉ phép tìm theo Họ Tên nên cần tra tên theo mã.
+// CHỈ trả mã + họ tên, không kèm các field khác của danh bạ. Cùng điều kiện mở 2 tab đó ở lib/recordViewScope.js.
+function canReadEmployeeNames(user) {
+  const { hrAttendanceManage, hrLeaveApprove } = user?.perms || {};
+  if (!hasModuleAccessServer(user, 'hrAttendance')) return false;
+  return !!((hrAttendanceManage && hasModuleAccessServer(user, 'hrAttendanceManageTab'))
+    || ((hrAttendanceManage || hrLeaveApprove) && hasModuleAccessServer(user, 'hrAttendanceApproveTab')));
+}
 router.get('/employee-directory', async (req, res) => {
   try {
-    if (!canReadEmployeeDirectory(req.freshUser)) {
+    const fullDirectory = canReadEmployeeDirectory(req.freshUser);
+    if (!fullDirectory && !canReadEmployeeNames(req.freshUser)) {
       return res.status(403).json({ error: 'Bạn không có quyền tra cứu danh sách nhân viên từ Hồ Sơ Nhân Sự' });
     }
     const appData = await getAllAppData();
     const list = (appData.employeeProfiles || []).filter(p => p.status !== 'INACTIVE');
+    if (!fullDirectory) {
+      // Bỏ ứng viên chưa nhận việc/đã huỷ tuyển (cùng luật giấu ở GET /): chưa phải nhân viên.
+      const working = list.filter(p => !['PENDING', 'CANCELLED'].includes(p.onboardingQueueStatus));
+      return res.json({ directory: working.map(p => ({
+        employeeCode: p.employeeCode,
+        fullName: employeeProfile.resolveProfileDisplayName(p, appData.users, appData.hrProcesses)
+      })) });
+    }
     // latestContractByEmployeeCode (12/2026) — hợp đồng MỚI TẠO GẦN NHẤT (id lớn nhất, đúng khuôn
     // getHrContractList()/module-hopdonglaodong.js sắp theo id giảm dần) của TỪNG mã nhân viên, dùng để
     // trả về `latestContractStatus` — KHÔNG phải "hợp đồng đang hiệu lực" (1 nhân viên có thể có nhiều
