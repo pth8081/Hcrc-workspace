@@ -46,6 +46,7 @@ async function main() {
     });
 
     await run('lọc Trạng Thái = FILLED -> chỉ còn tin 202', async () => {
+      await page.evaluate(() => { document.querySelectorAll('details.filter-box-details').forEach(d => { d.open = true; }); }); // khung lọc mặc định thu gọn
       await page.selectOption('#rjFilterStatus', 'FILLED');
       assertEqual(JSON.stringify(await order()), JSON.stringify([202]), 'chỉ còn tin đã tuyển đủ');
       await page.selectOption('#rjFilterStatus', '');

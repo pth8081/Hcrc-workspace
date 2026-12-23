@@ -101,7 +101,8 @@ async function scenario(name, fn) {
     window.__alerts = [];
     window.alert = (m) => { window.__alerts.push(String(m)); };
     window.confirm = () => true;
-    window.fetch = async () => ({ ok: true, status: 200, json: async () => ({}) });
+    // Báo lỗi, không trả {} rỗng: app coi {} là dữ liệu thật rồi xoá sạch DB.users/DB.permGroups lúc tự làm mới.
+    window.fetch = async () => ({ ok: false, status: 503, json: async () => ({ error: 'mock' }) });
 
     DB.depts = ['Kế Toán', 'Kinh Doanh'];
     DB.stores = [];

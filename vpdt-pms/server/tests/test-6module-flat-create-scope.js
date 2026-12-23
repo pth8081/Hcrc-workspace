@@ -89,7 +89,7 @@ const MODULES = [
     moduleKey: 'carRegs', flag: 'carCreate', errMsgPart: 'không có quyền tạo đăng ký xe',
     payload: (dept) => ({
       dept, type: 'Xe 4 chỗ', startTime: '2026-09-01T08:00', endTime: '2026-09-01T11:00',
-      km: 30, routePoints: ['Trụ sở', 'Kho'], purpose: 'Giao hàng'
+      km: 30, routePoints: ['Trụ sở', 'Kho'], purpose: 'Giao hàng', passengerCount: 1
     })
   },
   {

@@ -93,11 +93,11 @@ check('approveContractPaymentTypeChange(): người KHÔNG thuộc contractManag
   assert.throws(() => recordActions.approveContractPaymentTypeChange(OTHER_USER, c, appData), (err) => err.status === 403);
 });
 
-check('approveContractPaymentTypeChange(): admin LUÔN duyệt được dù không có tên trong danh sách', () => {
+check('approveContractPaymentTypeChange(): admin KHÔNG có tên trong danh sách người duyệt -> bị chặn 403 (11/2026: admin không còn duyệt thay)', () => {
   const c = freshContract();
   recordActions.requestContractPaymentTypeChange(CREATOR, c, { newPaymentType: 'PERIODIC', newPaymentInstallments: [] }, appData, []);
-  const result = recordActions.approveContractPaymentTypeChange(ADMIN, c, appData);
-  assert.strictEqual(result.paymentType, 'PERIODIC');
+  assert.throws(() => recordActions.approveContractPaymentTypeChange(ADMIN, c, appData), (e) => e.status === 403 || e.statusCode === 403);
+  assert.ok(c.pendingPaymentTypeChange, 'yêu cầu vẫn phải còn chờ duyệt');
 });
 
 check('approveContractPaymentTypeChange(): đúng người duyệt -> áp đúng paymentType/paymentInstallments mới + ghi lịch sử + xoá pending', () => {

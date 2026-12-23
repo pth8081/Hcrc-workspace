@@ -128,10 +128,12 @@ async function main() {
       assertEqual(r.body.item.title, 'Đã sửa bởi quản lý');
     });
 
-    await run.run('internalNewsManage KHÔNG sửa được bài NEWS đã APPROVED của người khác (giữ nguyên trần cũ — admin cũng không sửa được)', async () => {
+    await run.run('internalNewsManage sửa được bài NEWS đã APPROVED của người khác, bài vẫn APPROVED (11/2026, người dùng xác nhận)', async () => {
       resetRecords();
       const r = await api('/api/records/internalPosts/2/edit', { title: 'x' }, NEWS_MANAGER);
-      assertEqual(r.status, 409, JSON.stringify(r.body));
+      assertEqual(r.status, 200, JSON.stringify(r.body));
+      assertEqual(r.body.item.status, 'APPROVED');
+      assertEqual(r.body.item.title, 'x');
     });
 
     await run.run('internalNewsManage KHÔNG sửa được bài SHARE của người khác (chỉ áp dụng NEWS)', async () => {

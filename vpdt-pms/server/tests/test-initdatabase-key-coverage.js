@@ -42,6 +42,11 @@ const INTENTIONALLY_EXEMPT = new Set([
                  // shelfReconExtraRecipients = {}") — map người nhận email Đối Chiếu của MỌI siêu thị
                  // không được lộ qua payload chung; mỗi siêu thị đọc ĐÚNG danh sách của mình qua route
                  // riêng dept-scoped GET /api/shelf-stock/recon-recipients (routes/shelfStock.js).
+  'meetingDeptWorkflows', // quy trình duyệt lịch họp theo phòng ban đã BỎ (11/2026) — giữ dữ liệu cũ, không ai đọc
+  'priceSyncLocks', 'salesQuantitySyncState', // trạng thái job đồng bộ, chỉ máy chủ dùng
+  'orgChartDiagramNodes', // route riêng routes/orgChart.js
+  'stocktakeUserAccess', 'stocktakeCounts', 'stocktakeShelfConfirmations', // Kiểm Kê: route riêng routes/stocktake.js
+  'stocktakeShelfKiemSoatConfirmations', 'stocktakeShelfGomMaConfirmations'
 ]);
 
 // LỖI ĐÃ VÁ (11/2026, người dùng báo lại đúng lớp lỗi "F5 mất dữ liệu" cho employmentTypes/workSchedules

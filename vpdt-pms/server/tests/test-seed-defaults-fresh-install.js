@@ -47,6 +47,7 @@ function makeFreshInstall() {
               appDataStore[inputs.k] = JSON.stringify(JSON.parse(inputs.v));
               return { recordset: [] };
             }
+            if (/^SELECT COUNT\(\*\) AS c FROM dbo\.(Stocktake\w+|ShelfRecords)$/.test(sqlText)) return { recordset: [{ c: 0 }] };
             throw new Error(`Unexpected query trong dbMock (fresh-install test): ${sqlText}`);
           }
         };
@@ -85,7 +86,11 @@ function makeFreshInstall() {
     getAllRecords: async (name) => collections[name] || [],
     withLockedRecordById: async () => null,
     getAllForCollection: async (name) => collections[name] || [],
-    insertRecord: async (name, rec) => { (collections[name] = collections[name] || []).push(rec); }
+    insertRecord: async (name, rec) => { (collections[name] = collections[name] || []).push(rec); },
+    DEDICATED_TABLES: new Proxy({}, { get: (_, name) => ({ table: String(name)[0].toUpperCase() + String(name).slice(1), columns: [] }) }),
+    isLegacyMigrationDone: async () => false,
+    markLegacyMigrationDone: async () => {},
+    migrateLegacyAppDataCollection: async () => {}
   };
 
   const noopMigrations = {

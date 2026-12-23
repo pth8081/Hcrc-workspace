@@ -18,7 +18,7 @@ const path = require('path');
 const os = require('os');
 const {
   startStaticServer, createMockState, launchPage, createRunner,
-  assert, assertEqual, assertIncludes
+  assert, assertEqual, assertIncludes, withAutoPane
 } = require('./testHarness');
 
 const PORT = 8995;
@@ -56,6 +56,7 @@ async function main() {
   });
   const server = await startStaticServer(PORT);
   const { browser, page } = await launchPage(PORT, state);
+  withAutoPane(page); // bảng số liệu nằm trong tab con
   const run = createRunner();
 
   try {

@@ -105,8 +105,10 @@
 // Chạy: node server/tests/test-form-reset-file-remove.js
 const { startHarness } = require('./_harness-contract');
 
+// Trang kiểm chữ ký đầu tệp (verifyFileSignatureClient) nên tệp giả phải bắt đầu đúng chữ ký theo đuôi.
+const FILE_MAGIC = { pdf: '255044462d312e34', png: '89504e470d0a1a0a', jpg: 'ffd8ffe0', xlsx: '504b0304' };
 function fakeFile(name, content, mime) {
-  return { name, mimeType: mime, buffer: Buffer.from(content) };
+  return { name, mimeType: mime, buffer: Buffer.concat([Buffer.from(FILE_MAGIC[name.split('.').pop()], 'hex'), Buffer.from(content)]) };
 }
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
@@ -214,6 +216,7 @@ async function main() {
           fakeFile('phu-luc-1.pdf', 'a', 'application/pdf'),
           fakeFile('phu-luc-2.pdf', 'b', 'application/pdf')
         ]);
+        await page.waitForFunction(() => document.querySelectorAll('#subExtraFilesChip button[data-op="removeOneFileFromMultiInput"]').length === 2, null, { timeout: 5000 }).catch(() => {}); // kiểm chữ ký tệp chạy bất đồng bộ
         const chipCountBefore = await page.locator('#subExtraFilesChip button[data-op="removeOneFileFromMultiInput"]').count();
         assertTrue(chipCountBefore === 2, `Phải có đúng 2 chip tài liệu bổ sung, thực tế ${chipCountBefore}`);
         await page.locator('#subExtraFilesChip button[data-op="removeOneFileFromMultiInput"]').first().click();
@@ -507,7 +510,8 @@ async function main() {
         // trước khi page.fill() thao tác lên các ô bên trong.
         await page.evaluate(() => { switchTab('minutes'); openMinutesForm(); });
         await page.fill('#minutesTitle', 'Họp kiểm thử reset form');
-        await page.fill('#minutesTime', '2026-09-10T09:00');
+        await page.fill('#minutesDate', '2026-09-10');
+        await page.fill('#minutesTimeOfDay', '09:00');
         await page.fill('#minutesLocation', 'Phòng họp A');
         await page.fill('#minutesChair', 'Nguyễn Văn Chủ Trì');
         await page.fill('#minutesSecretary', 'Trần Thị Thư Ký');
@@ -534,7 +538,7 @@ async function main() {
         await page.click('#minutesForm button[data-arg1="resetMeetingMinutesForm"]');
         const state = await page.evaluate(() => ({
           minutesTitle: document.getElementById('minutesTitle').value,
-          minutesContent: document.getElementById('minutesContent').value,
+          minutesContent: document.getElementById('minutesContent').textContent.trim(),
           minutesCode: document.getElementById('minutesCode').value,
           attendeeRows: document.querySelectorAll('#minutesAttendeesTableBody tr').length,
           directiveRows: document.querySelectorAll('#minutesDirectivesTableBody tr').length,
@@ -600,7 +604,7 @@ async function main() {
 
     // ================= 9) confirmAndResetForm(): KHÔNG hỏi xác nhận khi form đang trống =================
     await check('confirmAndResetForm(): KHÔNG hỏi xác nhận khi form đang trống (vừa mở tab, chưa nhập gì)', async () => {
-      await page.evaluate(() => { switchTab('license'); window.__confirmCalls = []; });
+      await page.evaluate(() => { switchTab('license'); openLicenseUploadBox(); window.__confirmCalls = []; });
       await page.click('#licenseForm button[data-arg1="resetLicenseForm"]');
       const confirmCount = await page.evaluate(() => window.__confirmCalls.length);
       assertTrue(confirmCount === 0, `KHÔNG được hỏi xác nhận khi form đang trống, thực tế đã hỏi ${confirmCount} lần`);
@@ -1090,6 +1094,7 @@ async function main() {
           fakeFile('phu-luc-1.pdf', 'a', 'application/pdf'),
           fakeFile('phu-luc-2.pdf', 'b', 'application/pdf')
         ]);
+        await page.waitForFunction(() => document.querySelectorAll('#itPriceExtraFilesChip button[data-op="removeOneFileFromMultiInput"]').length === 2, null, { timeout: 5000 }).catch(() => {});
         const chipCountBefore = await page.locator('#itPriceExtraFilesChip button[data-op="removeOneFileFromMultiInput"]').count();
         assertTrue(chipCountBefore === 2, `Phải có đúng 2 chip tài liệu bổ sung, thực tế ${chipCountBefore}`);
         await page.locator('#itPriceExtraFilesChip button[data-op="removeOneFileFromMultiInput"]').first().click();
@@ -1577,7 +1582,7 @@ async function main() {
           };
         });
         await page.evaluate(() => switchTab('hrLifecycle'));
-        await page.click('#btnHrpCreateOnboarding');
+        await page.click('[data-form-tabs="hrLifecycle"] [data-arg1="ONBOARDING"]');
 
         // hrpOnbDept/hrpOnbStore/hrpOnbJobTitle ĐỔI TIẾP (11/2026, "dropdown + searchable + single
         // choice") từ <select> sang ô "sdd*" CHẶT (data-sdd-strict="1") — đọc danh sách qua
@@ -1691,7 +1696,7 @@ async function main() {
           DB.hrProcesses = []; DB.hrTaskTemplates = [];
           switchTab('hrLifecycle');
         });
-        await page.click('#btnHrpCreateOffboarding');
+        await page.click('[data-form-tabs="hrLifecycle"] [data-arg1="OFFBOARDING"]');
 
         // Chọn nhân viên qua sdd-picker — gọi thẳng resolveHrpOffboardingEmployeeInput() với nhãn ĐÚNG
         // khuôn "Tên — Phòng ban (username)" (cùng khuôn resolveTrainingInstructorInput() ở

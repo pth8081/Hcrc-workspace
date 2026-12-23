@@ -337,12 +337,15 @@ async function main() {
       assertEqual(RECORDS.careerPaths.length, 0);
     });
 
-    await run.run('Fix 2 — 3 route xoá này VẪN chỉ dành cho Admin (không nới quyền khi thêm kiểm tham chiếu)', async () => {
+    await run.run('Fix 2 — xoá danh mục đào tạo: người quản lý đào tạo xoá được (đổi luật có chủ đích, xem assertCanDeleteTraining), người thường thì không', async () => {
       resetRecords();
       RECORDS.trainingClasses = []; RECORDS.trainingPlans = []; RECORDS.careerPaths = []; RECORDS.onboardingPaths = [];
-      const denied = await api('POST', '/api/records/trainingCourses/6/delete', {}, TRAINER);
-      assertEqual(denied.status, 403, 'trainingManage KHÔNG được xoá danh mục — giữ nguyên luật cũ');
+      const denied = await api('POST', '/api/records/trainingCourses/6/delete', {}, NV_CO_MODULE);
+      assertEqual(denied.status, 403, 'người không có trainingManage KHÔNG được xoá danh mục');
       assertEqual(RECORDS.trainingCourses.length, 1, 'Chương trình phải còn nguyên sau lượt xoá bị từ chối');
+      const allowed = await api('POST', '/api/records/trainingCourses/6/delete', {}, TRAINER);
+      assertEqual(allowed.status, 200, 'trainingManage xoá được');
+      assertEqual(RECORDS.trainingCourses.length, 0);
     });
 
     // ===================================================================================

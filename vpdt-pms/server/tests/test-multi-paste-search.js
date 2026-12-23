@@ -71,6 +71,8 @@ async function main() {
 
     await run.run('[Thao tác DOM THẬT] Vận Hành: dán 2 mã qua clipboard thật (Ctrl+V) -> tự tách, lọc đúng cả 2 dòng', async () => {
       const inputSel = '#filterKeywordOperationOrder';
+      await page.waitForSelector(inputSel, { state: 'attached' });
+      await page.evaluate(() => { document.querySelectorAll('details.filter-box-details').forEach(d => { d.open = true; }); }); // khung lọc mặc định thu gọn
       await page.waitForSelector(inputSel);
       await page.click(inputSel);
       await page.evaluate(async () => { await navigator.clipboard.writeText('OO-2026-0012\nOO-2026-0045'); });

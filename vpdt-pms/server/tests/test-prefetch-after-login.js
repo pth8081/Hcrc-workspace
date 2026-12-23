@@ -15,8 +15,8 @@
 //      2 (cache theo Promise dùng chung với loadDataGroup()/loadTabData() hiện có).
 //   3. User GIỚI HẠN (không có bất kỳ quyền riêng nào — hr/uniform/budget/hrContract/checklist/reports
 //      đều cần quyền riêng mới vào được) đăng nhập xong -> các nhóm lazy CHỈ DÀNH cho module không có
-//      quyền (uniform/budget/checklist) KHÔNG được gọi, trong khi module MỞ MẶC ĐỊNH cho mọi người
-//      (itSupport/attendance/payroll) vẫn được prefetch bình thường — xác nhận prefetch tôn trọng đúng
+//      quyền (budget/checklist) KHÔNG được gọi, trong khi module MỞ MẶC ĐỊNH cho mọi người
+//      (itSupport/attendance/payroll/uniform) vẫn được prefetch bình thường — xác nhận prefetch tôn trọng đúng
 //      quyền, không gọi thừa.
 //
 // Chạy: node server/tests/test-prefetch-after-login.js
@@ -210,13 +210,13 @@ async function main() {
     await page.waitForTimeout(1200);
     const calls = await page.evaluate(() => window.__lazyCalls.slice());
 
-    const shouldNotCall = ['uniform', 'budget', 'checklist']; // cần quyền riêng (uniformManage/budgetCreate.../checklist...) — nv1 không có
-    const shouldCall = ['itSupport', 'attendance', 'payroll']; // mở mặc định cho mọi nhân viên đã đăng nhập
+    const shouldNotCall = ['budget', 'checklist']; // cần quyền riêng (budgetCreate.../checklist...) — nv1 không có
+    const shouldCall = ['itSupport', 'attendance', 'payroll', 'uniform']; // mở mặc định cho mọi nhân viên đã đăng nhập
     const wronglyCalled = shouldNotCall.filter(g => calls.includes(g));
     const missingOpen = shouldCall.filter(g => !calls.includes(g));
-    record('User giới hạn: KHÔNG prefetch nhóm lazy của module cần quyền riêng (uniform/budget/checklist) mà nv1 không có',
+    record('User giới hạn: KHÔNG prefetch nhóm lazy của module cần quyền riêng (budget/checklist) mà nv1 không có',
       wronglyCalled.length === 0, `gọi thừa=${wronglyCalled.join(',')} đã gọi=${calls.join(',')}`);
-    record('User giới hạn: VẪN prefetch nhóm lazy của module mở mặc định (itSupport/attendance/payroll)',
+    record('User giới hạn: VẪN prefetch nhóm lazy của module mở mặc định (itSupport/attendance/payroll/uniform)',
       missingOpen.length === 0, `thiếu=${missingOpen.join(',')} đã gọi=${calls.join(',')}`);
 
     record('User giới hạn: không có lỗi JS (pageerror) nào phát sinh', pageErrors.length === 0,

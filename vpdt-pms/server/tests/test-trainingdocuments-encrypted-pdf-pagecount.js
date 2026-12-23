@@ -13,8 +13,8 @@
 // KIẾN TRÚC: chạy thẳng express router THẬT (routes/create.js) trong tiến trình Node, giống khuôn
 // tests/test-audit-round2-internalcomms-training-routes.js — chỉ giả lập tầng lưu trữ (recordStore/
 // appData) + middleware xác thực, KHÔNG mock PDFDocument/pdf-lib (đây chính là hàm cần xác nhận hành vi
-// thật). File PDF mã hoá thật được đặt vào server/uploads/ (dọn lại ở finally), tạo bằng pikepdf (Python)
-// vì pdf-lib bản cài trong dự án này không tự mã hoá được (không có PDFDocument.prototype.encrypt).
+// thật). File PDF mã hoá thật được đặt vào server/uploads/ (dọn lại ở finally), tự dựng ở
+// ensureEncryptedFixture() vì pdf-lib bản cài trong dự án này không tự mã hoá được.
 //
 // Chạy: node server/tests/test-trainingdocuments-encrypted-pdf-pagecount.js
 'use strict';
@@ -120,24 +120,35 @@ function api(method, urlPath, body) {
 }
 
 const UPLOAD_DIR = path.join(__dirname, '..', 'uploads');
-// Dựng file PDF mã hoá permission-only bằng Python/pikepdf (đúng cách đã dùng để verify fix thủ công) —
-// pdf-lib bản cài trong dự án không tự mã hoá được PDF (không có PDFDocument.prototype.encrypt).
+// PDF 3 trang mã hoá "chỉ giới hạn quyền" (RC4 40-bit, mật khẩu mở rỗng), dựng theo thuật toán 3.2-3.4 của
+// chuẩn PDF. pdf-lib không tự mã hoá được; trang trắng không có stream nên chỉ cần từ điển /Encrypt đúng.
 function ensureEncryptedFixture() {
-  const scratch = process.env.CLAUDE_SCRATCH_PDF_FIXTURE;
-  if (scratch && fs.existsSync(scratch)) return fs.readFileSync(scratch);
-  const { execFileSync } = require('child_process');
-  const tmpOut = path.join(require('os').tmpdir(), `enc-permission-only-${Date.now()}.pdf`);
-  const py = `
-import pikepdf
-pdf = pikepdf.new()
-for i in range(3):
-    pdf.add_blank_page(page_size=(200, 200))
-pdf.save(${JSON.stringify(tmpOut)}, encryption=pikepdf.Encryption(owner='owner-secret', user='', allow=pikepdf.Permissions(print_lowres=True, print_highres=False)))
-`;
-  execFileSync('python3', ['-c', py], { stdio: 'pipe' });
-  const bytes = fs.readFileSync(tmpOut);
-  fs.unlinkSync(tmpOut);
-  return bytes;
+  const crypto = require('crypto');
+  const md5 = (b) => crypto.createHash('md5').update(b).digest();
+  const rc4 = (key, data) => {
+    const s = Array.from({ length: 256 }, (_, i) => i);
+    for (let i = 0, j = 0; i < 256; i++) { j = (j + s[i] + key[i % key.length]) & 255; [s[i], s[j]] = [s[j], s[i]]; }
+    let i = 0, j = 0;
+    return Buffer.from(data.map(byte => { i = (i + 1) & 255; j = (j + s[i]) & 255; [s[i], s[j]] = [s[j], s[i]]; return byte ^ s[(s[i] + s[j]) & 255]; }));
+  };
+  const PAD = Buffer.from('28bf4e5e4e758a4164004e56fffa01082e2e00b6d0683e802f0ca9fe6453697a', 'hex');
+  const pad = (pw) => Buffer.concat([Buffer.from(pw), PAD]).subarray(0, 32);
+  const P = -44; // không cho sửa/sao chép
+  const id = md5(Buffer.from('test-encrypted'));
+  const O = rc4(md5(pad('owner-secret')).subarray(0, 5), pad(''));
+  const p = Buffer.alloc(4); p.writeInt32LE(P);
+  const U = rc4(md5(Buffer.concat([pad(''), O, p, id])).subarray(0, 5), PAD);
+  const objs = [
+    '<</Type/Catalog/Pages 2 0 R>>', '<</Type/Pages/Kids[3 0 R 4 0 R 5 0 R]/Count 3>>',
+    ...Array(3).fill('<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>'),
+    `<</Filter/Standard/V 1/R 2/O<${O.toString('hex')}>/U<${U.toString('hex')}>/P ${P}>>`
+  ];
+  let out = '%PDF-1.4\n';
+  const offsets = objs.map((o, n) => { const at = out.length; out += `${n + 1} 0 obj\n${o}\nendobj\n`; return at; });
+  const xref = out.length;
+  out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${offsets.map(o => String(o).padStart(10, '0') + ' 00000 n \n').join('')}`;
+  out += `trailer\n<</Size ${objs.length + 1}/Root 1 0 R/Encrypt 6 0 R/ID[<${id.toString('hex')}><${id.toString('hex')}>]>>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(out, 'latin1');
 }
 
 async function main() {
@@ -155,6 +166,13 @@ async function main() {
 
   try {
     const encryptedBytes = ensureEncryptedFixture();
+
+    await run('Tệp mẫu đúng là PDF bị mã hoá: pdf-lib từ chối khi không có ignoreEncryption', async () => {
+      const { PDFDocument } = require('pdf-lib');
+      let err = null;
+      try { await PDFDocument.load(encryptedBytes); } catch (e) { err = e; }
+      assertEqual(/encrypted/i.test(err && err.message), true, String(err && err.message));
+    });
 
     await run('PDF mã hoá permission-only (3 trang, không cần mật khẩu mở xem) -> pageCount=3 sau khi vá (trước đây kẹt null mãi)', async () => {
       const fileUrl = seedUploadedPdf(encryptedBytes, `test-enc-${Date.now()}.pdf`);

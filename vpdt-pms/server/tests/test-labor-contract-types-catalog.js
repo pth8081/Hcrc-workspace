@@ -182,7 +182,12 @@ async function partC() {
       return null;
     },
     getAllAppData: async () => ({ users: USERS, employeeProfiles: EMPLOYEE_PROFILES, depts: ['Nhân Sự'], stores: [], jobTitles: ['NV'], laborContractTypes: CATALOG, hrTaskTemplates: [], orgChartVersions: ORG_CHART_FIXTURE }),
-    withLockedAppDataValue: async (key, fn) => fn(key === 'users' ? USERS : [])
+    withLockedAppDataValue: async (key, fn) => {
+      if (key !== 'employeeProfiles') return fn(key === 'users' ? USERS : []);
+      const next = await fn(EMPLOYEE_PROFILES);
+      if (next !== EMPLOYEE_PROFILES) EMPLOYEE_PROFILES.splice(0, EMPLOYEE_PROFILES.length, ...next);
+      return EMPLOYEE_PROFILES;
+    }
   });
 
   const createRoutes = require('../routes/create');
@@ -246,10 +251,11 @@ async function partC() {
 
     await test('POST /api/create/hrProcesses — plannedContractType KHÔNG có trong danh mục -> chặn 400', async () => {
       const r = await call('hr1', 'POST', '/api/create/hrProcesses', {
-        processType: 'ONBOARDING', fullName: 'Nguyễn Văn Khác', dept: 'Nhân Sự', jobTitle: 'NV',
-        startDate: '2026-02-01', plannedContractType: 'KHONG_TON_TAI'
+        processType: 'ONBOARDING', employeePosType: 'HO', fullName: 'Nguyễn Văn Khác', employeeDept: 'Nhân Sự', employeeJobTitle: 'NV',
+        phone: '0909123457', startDate: '2026-02-01', plannedContractType: 'KHONG_TON_TAI'
       });
       assert.strictEqual(r.status, 400, JSON.stringify(r.json));
+      assert.ok(/hợp đồng|HĐLĐ/i.test(r.json.error), r.json.error);
     });
   } finally {
     server.close();

@@ -49,6 +49,7 @@ function buildSandbox() {
   // sandbox) — xem đoạn override SAU KHI nạp source ở dưới cho nhóm hàm LOCAL (onContractOpModeChange/
   // renderContractInstallmentsList/cancelEditContract/renderContracts).
   const sandbox = {
+    formatDateVN: (v) => String(v || ''),
     console,
     alert: (msg) => { ALERTS.push(msg); },
     document: { getElementById: () => makeElementStub(), querySelectorAll: () => [] },

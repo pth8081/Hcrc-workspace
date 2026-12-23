@@ -98,6 +98,7 @@ async function main() {
     await teardown(server, browser);
   }
   summarize();
+  process.exit(process.exitCode || 0); // server HTTP còn giữ kết nối nên không tự thoát
 }
 
 main().catch(e => { console.error('FATAL:', e && e.stack || e); process.exitCode = 1; });
