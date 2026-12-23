@@ -1190,6 +1190,7 @@ function loadVppPeriodIntoForm(p) {
   } else {
     setVppRateMode('DEFAULT');
   }
+  renderVppRateGroupsList(); // setVppRateMode() chỉ vẽ khi chưa có nhóm nào: không gọi thì khung nhóm trống hoặc còn nhóm của kỳ trước
 }
 
 async function onVppCatalogFileChange(event) {

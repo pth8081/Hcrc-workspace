@@ -156,6 +156,40 @@ const SCREENS = [
       assertEqual(await nums(), saved, 'Làm Mới khi đang sửa trả về số đã lưu');
       await page.evaluate(() => closeVppNewPeriodForm());
     });
+    await run.run('Điều Khoản: đang nhập dở, bấm Sửa cái khác rồi chọn Không -> Lưu vẫn đúng bản đang nhập, không ghi đè', async () => {
+      await open('mhTerm');
+      await page.evaluate(() => {
+        mhVendors = [{ id: 1, vendorCode: 'N1', vendorName: 'N1', status: 'ACTIVE' }];
+        const t = (id) => ({ id, termCode: 'DK' + id, termName: 'T' + id, vendorId: 1, status: 'DRAFT', termType: 'VOLUME_REBATE', calcBasis: 'PURCHASE_VALUE', tierMode: 'GRADUATED', periodType: 'MONTHLY', effectiveFrom: '2026-01-01', tiers: [{ fromAmount: 0, ratePct: 1 }], scopes: [] });
+        mhTerms = [t(10), t(20)]; renderMhTermList(); window.confirm = () => false;
+        window.__urls = []; window.__mhApi = mhApi; mhApi = async (url, m, b) => { __urls.push(url); return { item: { ...t(10), ...b } }; };
+      });
+      for (const [start, url] of [[() => openMhTermForm(10), '/api/purchasing/terms/10/edit'], [() => openMhTermForm(), '/api/create/rebateTerms']]) {
+        await page.evaluate(start); await page.waitForTimeout(50);
+        await page.fill('#mhTermCode', 'MOI').catch(() => {}); await page.fill('#mhTermName', 'đang gõ'); await page.fill('#mhTermFrom', '2026-02-01');
+        await page.evaluate(() => { document.getElementById('mhTermVendorId').value = '1'; mhTierRows = [{ fromAmount: '0', ratePct: '2' }]; });
+        await tab('mhTerm', 'LIST');
+        await page.evaluate(() => openMhTermForm(20)); await page.waitForTimeout(50);
+        assertEqual(await active('mhTerm'), 'LIST');
+        await tab('mhTerm', 'FORM'); assertEqual(await page.inputValue('#mhTermName'), 'đang gõ');
+        await page.click('#mhTermFormWrap button[type="submit"]'); await page.waitForTimeout(80);
+        assertEqual(await page.evaluate(() => __urls.pop()), url);
+      }
+      await page.evaluate(() => { mhApi = __mhApi; window.confirm = () => true; });
+    });
+    await run.run('VPP: Sửa Kỳ có nhóm mức riêng vẽ đúng nhóm của kỳ đó; đổi phòng trong nhóm cũng được hỏi trước khi bỏ', async () => {
+      await open('vppPeriod');
+      await page.evaluate((d) => { DB.vppPeriods = [[1, d, 200000], [2, 'Phòng Kế Toán', 300000]].map(([id, dept, r]) => ({ id, name: 'K' + id, status: 'OPEN', perPersonBudget: 1, catalogItems: [], deptBudgetRates: { [dept]: r }, deptHeadcounts: { [dept]: 3 } })); }, D);
+      const groups = () => page.innerText('#vppRateGroupsList');
+      await page.evaluate(() => openVppEditPeriodForm(1)); await page.waitForTimeout(50); assert((await groups()).includes(D), await groups());
+      await page.evaluate(() => closeVppNewPeriodForm()); await page.waitForTimeout(50);
+      await page.evaluate(() => openVppEditPeriodForm(2)); await page.waitForTimeout(50);
+      assert((await groups()).includes('Phòng Kế Toán') && !(await groups()).includes(D), await groups());
+      await page.evaluate(() => { vppRateGroups[0].depts = []; renderVppRateGroupsList(); }); await tab('vppPeriod', 'LIST');
+      await page.evaluate(() => { window.__c = 0; window.confirm = () => { window.__c++; return false; }; openVppEditPeriodForm(1); });
+      assertEqual(await page.evaluate(() => __c), 1);
+      await tab('vppPeriod', 'FORM'); await page.evaluate(() => { closeVppNewPeriodForm(); window.confirm = () => true; DB.vppPeriods = []; });
+    });
     await run.run('Mua Hàng: lưu NCC khác không đổi NCC của điều khoản đang nhập dở; form trống thì Sửa không hỏi', async () => {
       await open('mhTerm');
       await page.evaluate(() => { mhVendors = [1, 2].map(i => ({ id: i, vendorCode: 'N' + i, vendorName: 'N' + i, status: 'ACTIVE' })); renderMhVendorList(); });

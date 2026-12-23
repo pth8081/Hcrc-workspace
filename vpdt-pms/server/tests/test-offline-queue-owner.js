@@ -57,6 +57,22 @@ const A = mk('nva', ST1), B = mk('nvb', ST1), C = mk('nvc', ST2);
       const r = await as(C);
       assertEqual(r.mine, '0,0,0'); assertEqual(r.sent, 0); assert(r.note.includes('nva (3)'), r.note);
     });
+    await run.run('Nạp hàng đợi chạy chồng nhau không đếm gấp đôi', async () => {
+      const note = await page.evaluate(async () => { await Promise.all([ensureShelfOfflineReady(), ensureShelfOfflineReady()]); return offlineOthersNote(); });
+      assert(note.includes('nva (3)'), note);
+    });
+    await run.run('Ghi Nhận bị máy chủ từ chối: hiện lý do và xoá được khỏi hàng đợi', async () => {
+      await as(B);
+      const r = await page.evaluate(async () => {
+        const f = window.fetch; window.fetch = (u, o) => (String(u).includes('records/upsert') ? Promise.resolve(new Response(JSON.stringify({ error: 'Quầy kệ không thuộc siêu thị' }), { status: 400 })) : f(u, o));
+        await queueShelfRecordOffline({ clientRecordId: 'r2', shelfLocationId: 1, productName: 'Táo', quantity: 1 }, null, null);
+        await trySyncPendingShelfRecords(); window.fetch = f;
+        const html = document.getElementById('vhShelfRecordRecentBody').textContent;
+        window.confirm = () => true; await removeShelfPendingRecordFromUI('r2'); await ensureShelfOfflineReady();
+        return [html.includes('Bị từ chối: Quầy kệ không thuộc siêu thị'), shelfOfflinePendingCache.length];
+      });
+      assertEqual(r.join(), 'true,0');
+    });
     await run.run('A đăng nhập lại: tự gửi đủ 3 lượt, hàng đợi trống, hết dòng báo', async () => {
       const r = await as(A);
       assertEqual(r.sent, 3); assertEqual(r.mine, '0,0,0'); assertEqual(r.note, '');

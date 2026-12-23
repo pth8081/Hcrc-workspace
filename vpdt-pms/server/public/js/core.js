@@ -11492,6 +11492,7 @@ function reloadPage() { location.reload(); }
 // Chưa tới được máy chủ thì cookie của người cũ còn hiệu lực (F5 là vào lại): gửi lại mỗi 5 giây, tối đa 12 lần, và khi
 // có mạng lại. Người sau đang gõ/đang đăng nhập thì không tải lại, proceedAfterAuth() sẽ tải lại khi họ vào.
 let logoutRetryTimer = null;
+let logoutConfirmed = false; // máy chủ đã đăng xuất xong: không gửi lại nữa, kẻo văng chính người đó vừa đăng nhập ở tab khác
 function sendLogoutRequest(retriesLeft = 12) {
   clearTimeout(logoutRetryTimer);
   const retry = () => {
@@ -11500,13 +11501,14 @@ function sendLogoutRequest(retriesLeft = 12) {
   fetch('/api/auth/logout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: previousUsername }) })
     .then(res => {
       if (!res.ok) return retry();
+      logoutConfirmed = true;
       const busy = loginInFlight || biometricLoginInFlight || !!document.getElementById('txtPass').value;
       if (pageHasPreviousUserData && !currentUser && !busy) reloadPage();
     })
     .catch(retry);
 }
 function retryPendingLogout(retriesLeft) {
-  if (!pageHasPreviousUserData || currentUser) return;
+  if (!pageHasPreviousUserData || currentUser || logoutConfirmed) return;
   if (loginInFlight || biometricLoginInFlight) { logoutRetryTimer = setTimeout(retryPendingLogout, 5000, retriesLeft); return; }
   sendLogoutRequest(retriesLeft);
 }
@@ -11516,6 +11518,7 @@ function logout() {
   stopSessionKeepAlive();
   stopApprovalPolling();
   stopNotifBadgePolling();
+  logoutConfirmed = false;
   sendLogoutRequest();
   currentUser = null;
   dataReady = false;
@@ -14411,7 +14414,7 @@ function syncFormTabs(group) {
   if (justOpened && g.bar.offsetParent && g.bar.getBoundingClientRect().top < 0) g.bar.scrollIntoView({ block: 'start' });
 }
 function formPaneValues(formId) {
-  return JSON.stringify([...document.getElementById(formId).querySelectorAll('input, select, textarea')].map((el) => (el.type === 'checkbox' || el.type === 'radio' ? el.checked : el.value)));
+  return JSON.stringify([...document.getElementById(formId).querySelectorAll('input, select, textarea, [data-pms-chips]')].map((el) => (el.dataset.pmsChips !== undefined ? el.textContent : el.type === 'checkbox' || el.type === 'radio' ? el.checked : el.value)));
 }
 // Gọi trước khi nạp hồ sơ khác vào form: bản đang cất đã gõ gì đó (khác lúc mở) thì hỏi, vì form đang ẩn nên người dùng không thấy nó sắp mất.
 function confirmReplaceFormDraft(group) {

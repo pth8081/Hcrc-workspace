@@ -5590,6 +5590,13 @@ function shelfRecordRecentFilteredItems() {
     return true;
   });
 }
+async function removeShelfPendingRecordFromUI(clientRecordId) {
+  if (!confirm('Xoá ghi nhận này khỏi hàng đợi? (Sẽ KHÔNG gửi lên máy chủ nữa)')) return;
+  const db = await openShelfOfflineDb();
+  await shelfOfflineTx(db, 'pendingRecords', 'readwrite', s => s.delete(clientRecordId));
+  shelfOfflinePendingCache = shelfOfflinePendingCache.filter(p => p.clientRecordId !== clientRecordId);
+  renderShelfRecordRecentList();
+}
 function renderShelfRecordRecentList() {
   const tbody = document.getElementById('vhShelfRecordRecentBody');
   if (!tbody) return;
@@ -5604,7 +5611,9 @@ function renderShelfRecordRecentList() {
       <td class="p-2 text-gray-400 italic">—</td>
       <td class="p-2 text-gray-400 italic">—</td>
       <td class="p-2">${escapeHtml(rec.payload.expiryDate ? new Date(rec.payload.expiryDate).toLocaleDateString('vi-VN') : '')}</td>
-      <td class="p-2"><span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-700">🔌 Chưa đồng bộ</span></td>
+      <td class="p-2">${rec.lastError
+        ? `<span class="text-[11px] font-bold text-red-600">⚠️ Bị từ chối: ${escapeHtml(rec.lastError)}</span> <button type="button" data-op="removeShelfPendingRecordFromUI" data-arg0="${escapeHtml(rec.clientRecordId)}" class="text-xs underline">Xoá khỏi hàng đợi</button>`
+        : '<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-700">🔌 Chưa đồng bộ</span>'}</td>
       <td class="p-2 text-gray-400 italic">—</td>
       <td class="p-2 text-gray-400 italic">—</td>
       <td class="p-2 text-gray-400 italic">—</td>
@@ -6305,7 +6314,9 @@ function shelfOfflineTx(db, storeName, mode, fn) {
     const tx = db.transaction(storeName, mode);
     const store = tx.objectStore(storeName);
     const req = fn(store);
-    req.onsuccess = () => resolve(req.result);
+    // Ghi thì phải chờ giao dịch xong hẳn: tải lại trang hoặc hết dung lượng trước lúc đó là chưa lưu.
+    if (mode === 'readwrite') { tx.oncomplete = () => resolve(req.result); tx.onabort = () => reject(tx.error || new Error('Không ghi được vào bộ nhớ máy')); }
+    else req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
   });
 }
@@ -6323,12 +6334,12 @@ function shelfOfflineTx(db, storeName, mode, fn) {
 const OFFLINE_QUEUES = { pendingRecords: 'clientRecordId', kkPendingScans: 'clientScanId', kkPendingConfirms: 'key' };
 let offlineOthersPending = {}; // { username: số lượt }
 function offlineQueueOwner() { return currentUser?.username || previousUsername || null; }
-async function loadOwnOfflineQueue(db, store, deptChanged) {
+async function loadOwnOfflineQueue(db, store, deptChanged, others) {
   const own = [];
   for (const rec of await shelfOfflineTx(db, store, 'readonly', s => s.getAll()) || []) {
     if (rec.username ? rec.username === currentUser.username : !deptChanged) own.push(rec);
     else if (!rec.username || Date.now() - new Date(rec.queuedAt) > 30 * 86400000) await shelfOfflineTx(db, store, 'readwrite', s => s.delete(rec[OFFLINE_QUEUES[store]]));
-    else offlineOthersPending[rec.username] = (offlineOthersPending[rec.username] || 0) + 1;
+    else others[rec.username] = (others[rec.username] || 0) + 1;
   }
   return own;
 }
@@ -6349,10 +6360,9 @@ async function ensureShelfOfflineReady() {
       await shelfOfflineTx(db, 'kkSessionInfo', 'readwrite', s => s.clear());
       await shelfOfflineTx(db, 'kkConfirmLists', 'readwrite', s => s.clear());
     }
-    await shelfOfflineTx(db, 'meta', 'readwrite', s => s.put({ key: 'dept', value: currentUser.dept }));
     shelfOfflineLocationsCache = await shelfOfflineTx(db, 'cachedLocations', 'readonly', s => s.getAll()) || [];
-    offlineOthersPending = {};
-    shelfOfflinePendingCache = await loadOwnOfflineQueue(db, 'pendingRecords', deptChanged);
+    const others = {}; // đếm riêng từng lượt chạy: hàm này có thể chạy chồng nhau
+    shelfOfflinePendingCache = await loadOwnOfflineQueue(db, 'pendingRecords', deptChanged, others);
     shelfOfflineSystemInventoryCache = await shelfOfflineTx(db, 'systemInventory', 'readonly', s => s.get('cache')) || null;
     shelfOfflineReconCache = await shelfOfflineTx(db, 'systemInventory', 'readonly', s => s.get('recon')) || null;
     shelfOfflineReportCache = await shelfOfflineTx(db, 'systemInventory', 'readonly', s => s.get('report')) || null;
@@ -6365,8 +6375,11 @@ async function ensureShelfOfflineReady() {
     (await shelfOfflineTx(db, 'kkSessionInfo', 'readonly', s => s.getAll()) || []).forEach(r => { kkOfflineSessionInfoCache[r.key] = r; });
     kkOfflineConfirmListsCache = {};
     (await shelfOfflineTx(db, 'kkConfirmLists', 'readonly', s => s.getAll()) || []).forEach(r => { kkOfflineConfirmListsCache[r.key] = r; });
-    kkOfflinePendingScans = await loadOwnOfflineQueue(db, 'kkPendingScans', deptChanged);
-    kkOfflinePendingConfirms = await loadOwnOfflineQueue(db, 'kkPendingConfirms', deptChanged);
+    kkOfflinePendingScans = await loadOwnOfflineQueue(db, 'kkPendingScans', deptChanged, others);
+    kkOfflinePendingConfirms = await loadOwnOfflineQueue(db, 'kkPendingConfirms', deptChanged, others);
+    offlineOthersPending = others;
+    // Ghi siêu thị mới SAU khi dọn xong, để bị ngắt giữa chừng thì lần sau dọn lại.
+    await shelfOfflineTx(db, 'meta', 'readwrite', s => s.put({ key: 'dept', value: currentUser.dept }));
   } catch (err) {
     // IndexedDB không dùng được (trình duyệt cũ/chế độ ẩn danh chặn...) — bỏ qua, màn vẫn hoạt động
     // ONLINE bình thường, chỉ mất khả năng offline (không chặn luồng chính).
@@ -6559,7 +6572,8 @@ async function trySyncPendingShelfRecords() {
         }
       } catch (err) {
         if (err instanceof TypeError) break; // lỗi mạng thật — dừng cả lượt, thử lại lần sau.
-        // Lỗi server thật (hiếm) — bỏ qua dòng này, giữ trong hàng đợi, thử dòng tiếp theo.
+        // Lỗi server thật (VD người ghi đã chuyển siêu thị) — giữ trong hàng đợi kèm lý do để hiện cho người dùng, thử dòng tiếp theo.
+        rec.lastError = err.message;
       }
     }
   } finally {

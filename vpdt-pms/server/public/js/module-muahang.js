@@ -321,10 +321,11 @@ function mhUpdateScopeField(idx, field, value) {
 }
 
 function openMhTermForm(id) {
-  mhEditingTermId = id ? Number(id) : null;
-  const t = mhEditingTermId ? mhTerms.find(x => x.id === mhEditingTermId) : null;
-  if (mhEditingTermId && (!t || t.status !== 'DRAFT')) { alert('⛔ Chỉ sửa được điều khoản đang ở trạng thái Nháp.'); return; }
+  const editId = Number(id) || null;
+  const t = editId ? mhTerms.find(x => x.id === editId) : null;
+  if (editId && (!t || t.status !== 'DRAFT')) { alert('⛔ Chỉ sửa được điều khoản đang ở trạng thái Nháp.'); return; }
   if (t && !confirmReplaceFormDraft('mhTerm')) return;
+  mhEditingTermId = editId; // chỉ gán khi chắc chắn mở: gán sớm rồi thoát thì form đang nhập dở sẽ lưu đè vào điều khoản này
   populateMhTermVendorSelect();
   document.getElementById('mhTermFormTitle').textContent = t ? `Sửa Điều Khoản ${t.termCode}` : 'Tạo Điều Khoản Chiết Khấu';
   document.getElementById('mhTermVendorId').value = t ? t.vendorId : '';

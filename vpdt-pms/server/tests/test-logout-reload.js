@@ -119,6 +119,9 @@ const B = { username: 'nvb', name: 'Người B', dept: 'Kinh Doanh', active: tru
       await page.waitForTimeout(600);
       assertEqual(session, null); assertEqual(loads, 0);
       assertEqual(await page.evaluate(() => document.getElementById('txtPass').value), 'dang-go');
+      session = A; // chính A đăng nhập lại ở tab khác
+      await page.evaluate(() => window.dispatchEvent(new Event('online'))); await page.waitForTimeout(400);
+      assertEqual(session && session.username, 'nva', 'đã đăng xuất xong thì không gửi lại, không làm văng tab kia');
     });
     await run.run('Tab khác đã đăng nhập người khác: tab này tự tải lại vào đúng người mới', async () => {
       await openAs(A);
