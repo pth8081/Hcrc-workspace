@@ -3922,10 +3922,12 @@ function computeShelfSalesAllocationByRecordId(dept, salesByMaHang, since) {
   }
   return result;
 }
-// Chia số bán của 1 mã vào các dòng (đã xếp đúng thứ tự trừ):
-// 1. Phần bán đã nằm trong các lần đếm (qtyDropSum/soldOutQty) thuộc về chính dòng đó, không trừ vào số vừa đếm.
-// 2. Phần còn lại trừ lần lượt; dòng đếm lại hôm nay chỉ chịu phần bán SAU lúc đếm.
-// since: xem khoảng ngày thì không có mốc "lúc đếm" tương ứng, bỏ giới hạn ở bước 2.
+// Chia số bán của 1 mã vào các dòng (đã xếp đúng thứ tự trừ). Số bán cộng dồn trong ngày được cắt thành từng ĐOẠN tại các
+// mốc đếm (qtyNewBase: lúc dòng được ghi nhận, qtyCountBase: lúc đếm gần nhất), mỗi đoạn chỉ chia MỘT lần:
+// 1. Trước hết cho phần bán đã nằm trong các lần đếm (qtyDropSum/soldOutQty): dòng đó nhận, không trừ vào số vừa đếm.
+//    Nhận trong khoảng [ghi nhận, lần đếm] trước; còn thiếu thì lấy tiếp ở đoạn sau, vì số BRGMART về trễ hơn lúc đếm.
+// 2. Còn lại trừ lần lượt vào các dòng đã đếm xong trước đoạn đó. Dòng cũ chưa đếm lại thì tính từ đầu ngày.
+// since: xem khoảng ngày thì số bán không còn là của riêng hôm nay, không dùng được các mốc trên: chia như chưa có mốc.
 // HAI BẢN PHẢI GIỐNG NHAU: allocateShelfLots() ở lib/shelfSalesAllocation.js.
 function allocateShelfLots(lots, sold, since) {
   const round = (n) => Math.round(n * 1000) / 1000;
@@ -3936,17 +3938,27 @@ function allocateShelfLots(lots, sold, since) {
     if (!active) return shelfSoldOutQtySince(lot, since);
     return /^\d{4}-/.test(lot.qtyDropDay || '') && lot.qtyDropDay >= (since || today) ? Math.max(0, Number(lot.qtyDropSum) || 0) : 0;
   });
-  let left = sold;
-  const before = counted.map(n => { const take = Math.min(n, left); left = round(left - take); return take; });
-  const out = new Map();
-  lots.forEach((lot, i) => {
-    const qty = Math.max(0, Number(lot.quantity) || 0);
-    const cap = !since && lot.qtyDropDay === today && lot.qtyCountBase !== undefined ? Math.max(0, sold - lot.qtyCountBase) : Infinity;
-    const after = Math.min(qty, left, cap);
-    left = round(left - after);
-    out.set(lot.id, { soldToday: round(before[i] + after), remainingToday: round(qty - after) });
+  const claims = lots.map((lot, i) => {
+    const tracked = !since && lot.qtyDropDay === today;
+    return { i, qty: counted[i], from: (tracked && lot.qtyNewBase) || 0, to: tracked && lot.qtyCountBase !== undefined ? lot.qtyCountBase : 0 };
   });
-  return out;
+  const soldOf = lots.map(() => 0);
+  const stock = lots.map(lot => Math.max(0, Number(lot.quantity) || 0));
+  const marks = [...new Set([0, ...claims.flatMap(c => [c.from, c.to])])].filter(m => m < sold).sort((a, b) => a - b);
+  marks.forEach((start, k) => {
+    let left = round((marks[k + 1] ?? sold) - start);
+    const inWindow = claims.filter(c => c.from <= start && c.to > start).sort((a, b) => a.to - b.to);
+    const late = claims.filter(c => c.from <= start && c.to <= start);
+    for (const c of [...inWindow, ...late]) {
+      const take = Math.min(c.qty, left);
+      c.qty = round(c.qty - take); left = round(left - take); soldOf[c.i] = round(soldOf[c.i] + take);
+    }
+    for (const c of late) {
+      const take = Math.min(stock[c.i], left);
+      stock[c.i] = round(stock[c.i] - take); left = round(left - take); soldOf[c.i] = round(soldOf[c.i] + take);
+    }
+  });
+  return new Map(lots.map((lot, i) => [lot.id, { soldToday: soldOf[i], remainingToday: stock[i] }]));
 }
 // Số lượng dòng này đang có lúc bị đánh dấu bán hết, nếu bán hết từ ngày `since` (yyyy-mm-dd, mặc định
 // hôm nay) trở đi. Phần đó của số bán đã trừ vào dòng này rồi, không được trừ lại vào dòng kế tiếp.
@@ -6511,7 +6523,11 @@ async function syncShelfPriceCatalogSilently() {
 // Trả về true nếu đã nằm trong bộ nhớ máy (còn sau khi tải lại trang), false nếu chỉ giữ được trong trang.
 async function queueShelfRecordOffline(payload, matchedLocation, storeOverrideDept) {
   let saved = false;
+  // Số bán tại lúc ĐẾM, để gửi lên sau vẫn chỉ trừ phần bán sau lúc đếm. Không có số hôm nay của đúng siêu thị thì để null.
+  const cache = shelfSalesQuantityCache;
+  const soldAtCount = payload.maHang && cache && cache.day === toShelfIsoDateOnly(new Date()) && cache.dept === (storeOverrideDept || currentUser?.dept) ? Number(cache.byMaHang?.[payload.maHang] ?? 0) : null;
   const rec = {
+    soldAtCount,
     clientRecordId: payload.clientRecordId, payload, username: offlineQueueOwner(),
     shelfLocationLabel: matchedLocation ? `${matchedLocation.code} — ${matchedLocation.name}` : '',
     storeOverrideDept: storeOverrideDept || null,
@@ -6557,7 +6573,7 @@ async function trySyncPendingShelfRecords() {
         const headers = { 'Content-Type': 'application/json' };
         if (rec.storeOverrideDept) headers['X-Shelf-Store-Override'] = encodeURIComponent(rec.storeOverrideDept);
         const res = await fetch('/api/shelf-stock/records/upsert', {
-          method: 'POST', headers, body: JSON.stringify(rec.payload)
+          method: 'POST', headers, body: JSON.stringify({ ...rec.payload, offline: { queuedAt: rec.queuedAt, soldAtCount: rec.soldAtCount } })
         });
         if (res.status === 401) return handleSessionExpired();
         const body = await res.json().catch(() => ({}));
@@ -7589,8 +7605,9 @@ function renderShelfStockThresholdsList() {
       let soldFromTotal = soldToday;
       if (counted.length) {
         const alloc = salesAllocation(t.dept);
-        const left = (DB.shelfRecords || []).filter(r => r.dept === t.dept && r.maHang === t.maHang && isShelfRecordCreatedToday(r.lastScannedAt || r.createdAt))
-          .reduce((sum, r) => sum + (alloc.get(r.id)?.remainingToday ?? 0), 0);
+        // Đúng tập dòng mà skuTotal đã cộng. Dòng không chia được số bán (không có mã hàng, chung mã vạch) thì coi như chưa bán.
+        const left = (DB.shelfRecords || []).filter(r => r.dept === t.dept && ((t.maHang && r.maHang === t.maHang) || (t.maVach && r.maVach === t.maVach)) && isShelfRecordCreatedToday(r.lastScannedAt || r.createdAt))
+          .reduce((sum, r) => sum + (alloc.get(r.id)?.remainingToday ?? (Number(r.quantity) || 0)), 0);
         soldFromTotal = (skuTotal || 0) - left;
       }
       const remaining = Math.round(((skuTotal || 0) - soldFromTotal) * 1000) / 1000;

@@ -5,7 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 const { applyShelfRecordEdit } = require('../lib/shelfStockEdit');
-const { formatCreatedAt, trackShelfRecount, markShelfNewCount } = require('../lib/shelfRecordUpsert');
+const { formatCreatedAt, trackShelfRecount, markShelfNewCount, soldAtCountOf } = require('../lib/shelfRecordUpsert');
 const { computeShelfSalesAllocationByRecordId, isShelfRecordCreatedToday } = require('../lib/shelfSalesAllocation');
 const { parseVNDateTime } = require('../lib/recordActions');
 
@@ -60,6 +60,30 @@ test('v32.86 Có lô cũ: phần bán trước lúc ghi nhận trừ vào lô c�
 });
 test('v32.86 Bán sau vượt số mới: hết dòng mới rồi mới trừ tiếp lô cũ', () => {
   assert.deepStrictEqual(alloc([lot(1, 10), fresh(2, 3, 2)], 9), { 1: '6/4', 2: '3/0' });
+});
+test('v32.86 Nhiều dòng mới cùng mã: phần bán sau lúc ghi nhận chỉ trừ một lần', () => {
+  assert.deepStrictEqual(alloc([lot(1, 10, '2028-01-01'), fresh(2, 20, 8), fresh(3, 20, 8)], 13), { 1: '8/2', 2: '5/15', 3: '0/20' });
+  assert.deepStrictEqual(alloc([lot(1, 10, '2028-01-01'), fresh(2, 5, 8), fresh(3, 5, 8)], 13), { 1: '8/2', 2: '5/0', 3: '0/5' });
+  assert.deepStrictEqual(alloc([fresh(2, 5, 8), fresh(3, 5, 8)], 13), { 2: '5/0', 3: '0/5' });
+});
+test('v32.86 Hai dòng mới ghi nhận ở hai thời điểm', () => {
+  assert.deepStrictEqual(alloc([lot(1, 10, '2028-01-01'), fresh(2, 10, 2, '2027-05-01'), fresh(3, 10, 6, '2027-02-01')], 9), { 1: '2/8', 2: '4/6', 3: '3/7' });
+});
+test('v32.86 Dòng mới được đếm lại: phần đã nằm trong lần đếm không trừ sang dòng mới khác', () => {
+  const b = edit(fresh(2, 20, 8), { quantity: 15 }, 12);
+  assert.strictEqual(alloc([b, fresh(3, 20, 8)], 12)[3], '0/20');
+});
+test('v32.86 Dòng mới giảm nhiều hơn số bán, hoặc bấm Bán Hết: phần bán trước lúc ghi nhận vẫn của dòng cũ', () => {
+  assert.deepStrictEqual(alloc([lot(1, 10), edit(fresh(2, 20, 8), { quantity: 10 }, 12)], 12), { 1: '8/2', 2: '4/10' });
+  assert.deepStrictEqual(alloc([lot(1, 10), edit(fresh(2, 20, 8), { quantity: 0 }, 10)], 13), { 1: '8/2', 2: '5/0' });
+});
+test('v32.86 Gửi lại từ hàng đợi mất mạng: dùng số bán lúc ĐẾM, không dùng lúc gửi', () => {
+  const now = new Date().toISOString(), r = { maHang: 'M' };
+  assert.strictEqual(soldAtCountOf(r, { M: 18 }, { queuedAt: now, soldAtCount: 3 }), 3);
+  assert.strictEqual(soldAtCountOf(r, { M: 18 }, { queuedAt: now, soldAtCount: 99 }), 18);
+  for (const off of [{ queuedAt: now, soldAtCount: null }, { queuedAt: now, soldAtCount: '3' }, { soldAtCount: 3 }, { queuedAt: '2026-01-01T05:00:00Z', soldAtCount: 3 }]) assert.strictEqual(soldAtCountOf(r, { M: 18 }, off), undefined);
+  assert.strictEqual(soldAtCountOf(r, null, { queuedAt: now, soldAtCount: 3 }), undefined);
+  assert.strictEqual(soldAtCountOf(r, { M: 18 }, null), 18);
 });
 test('v32.86 Chưa có số bán lúc ghi nhận: tính như cũ (trừ cả ngày)', () => {
   const b = fresh(2, 20, null); assert.strictEqual('qtyCountBase' in b, false);
@@ -123,6 +147,10 @@ test('Ngẫu nhiên 3.000 ca: hai bản khớp, tổng Báo Cáo đúng, Còn L�
     let sold = 0;
     for (let s = 0; s < 4; s++) { sold += rnd(6) / (rnd(3) ? 1 : 4); const k = rnd(recs.length); if (!rnd(4)) recs.push(fresh(recs.length + 1, rnd(12), sold)); if (rnd(2)) recs[k] = edit(recs[k], { quantity: rnd(12) }, rnd(5) ? sold : null); }
     const out = alloc(recs, sold);
+    recs.filter(r => r.qtyNewBase !== undefined).forEach(({ qtyNewBase: b }) => { // không phần bán nào bị trừ hai lần
+      const taken = recs.filter(r => r.qtyNewBase >= b && out[r.id]).reduce((n, r) => n + Number(out[r.id].split('/')[0]), 0);
+      assert(taken <= sold - b + 0.002, `mốc ${b}: ` + JSON.stringify([recs, sold, out]));
+    });
     recs.forEach(r => { if (out[r.id]) { const rem = Number(out[r.id].split('/')[1]); assert(rem >= 0 && rem <= r.quantity, JSON.stringify([recs, sold, out])); } });
   }
 });

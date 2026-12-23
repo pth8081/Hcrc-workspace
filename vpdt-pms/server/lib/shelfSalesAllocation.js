@@ -28,9 +28,11 @@ function shelfSoldOutQtyToday(r) {
   return Number(r.quantity) <= 0 && isShelfRecordCreatedToday(r.soldOutAt) ? Math.max(0, Number(r.soldOutQty) || 0) : 0;
 }
 
-// Chia số bán hôm nay của 1 mã vào các dòng (đã xếp đúng thứ tự trừ):
-// 1. Phần bán đã nằm trong các lần đếm hôm nay (qtyDropSum/soldOutQty) thuộc về chính dòng đó, không trừ vào số
-//    vừa đếm. 2. Phần còn lại trừ lần lượt; dòng đếm lại hôm nay chỉ chịu phần bán SAU lúc đếm.
+// Chia số bán của 1 mã vào các dòng (đã xếp đúng thứ tự trừ). Số bán cộng dồn trong ngày được cắt thành từng ĐOẠN tại các
+// mốc đếm (qtyNewBase: lúc dòng được ghi nhận, qtyCountBase: lúc đếm gần nhất), mỗi đoạn chỉ chia MỘT lần:
+// 1. Trước hết cho phần bán đã nằm trong các lần đếm (qtyDropSum/soldOutQty): dòng đó nhận, không trừ vào số vừa đếm.
+//    Nhận trong khoảng [ghi nhận, lần đếm] trước; còn thiếu thì lấy tiếp ở đoạn sau, vì số BRGMART về trễ hơn lúc đếm.
+// 2. Còn lại trừ lần lượt vào các dòng đã đếm xong trước đoạn đó. Dòng cũ chưa đếm lại thì tính từ đầu ngày.
 // HAI BẢN PHẢI GIỐNG NHAU: allocateShelfLots() ở public/js/module-vanhanh.js.
 function allocateShelfLots(lots, sold) {
   const round = (n) => Math.round(n * 1000) / 1000;
@@ -40,17 +42,27 @@ function allocateShelfLots(lots, sold) {
     if (!active) return shelfSoldOutQtyToday(lot);
     return lot.qtyDropDay === today ? Math.max(0, Number(lot.qtyDropSum) || 0) : 0;
   });
-  let left = sold;
-  const before = counted.map(n => { const take = Math.min(n, left); left = round(left - take); return take; });
-  const out = new Map();
-  lots.forEach((lot, i) => {
-    const qty = Math.max(0, Number(lot.quantity) || 0);
-    const cap = lot.qtyDropDay === today && lot.qtyCountBase !== undefined ? Math.max(0, sold - lot.qtyCountBase) : Infinity;
-    const after = Math.min(qty, left, cap);
-    left = round(left - after);
-    out.set(lot.id, { soldToday: round(before[i] + after), remainingToday: round(qty - after) });
+  const claims = lots.map((lot, i) => {
+    const tracked = lot.qtyDropDay === today;
+    return { i, qty: counted[i], from: (tracked && lot.qtyNewBase) || 0, to: tracked && lot.qtyCountBase !== undefined ? lot.qtyCountBase : 0 };
   });
-  return out;
+  const soldOf = lots.map(() => 0);
+  const stock = lots.map(lot => Math.max(0, Number(lot.quantity) || 0));
+  const marks = [...new Set([0, ...claims.flatMap(c => [c.from, c.to])])].filter(m => m < sold).sort((a, b) => a - b);
+  marks.forEach((start, k) => {
+    let left = round((marks[k + 1] ?? sold) - start);
+    const inWindow = claims.filter(c => c.from <= start && c.to > start).sort((a, b) => a.to - b.to);
+    const late = claims.filter(c => c.from <= start && c.to <= start);
+    for (const c of [...inWindow, ...late]) {
+      const take = Math.min(c.qty, left);
+      c.qty = round(c.qty - take); left = round(left - take); soldOf[c.i] = round(soldOf[c.i] + take);
+    }
+    for (const c of late) {
+      const take = Math.min(stock[c.i], left);
+      stock[c.i] = round(stock[c.i] - take); left = round(left - take); soldOf[c.i] = round(soldOf[c.i] + take);
+    }
+  });
+  return new Map(lots.map((lot, i) => [lot.id, { soldToday: soldOf[i], remainingToday: stock[i] }]));
 }
 
 // Nhiều mã hàng chung 1 mã vạch: mỗi mã chỉ trừ vào các dòng ghi đúng mã đó. Lấy số bán của 1 mã đại diện

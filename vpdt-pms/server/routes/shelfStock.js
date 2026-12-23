@@ -146,7 +146,7 @@ router.post('/records/upsert', async (req, res) => {
     const shelfLocations = await getAllForCollection('shelfLocations');
     const normalized = normalizeShelfRecordPayload(req.body, effectiveUser, { shelfLocations });
     const clientRecordId = req.body?.clientRecordId ? String(req.body.clientRecordId).trim().slice(0, 100) : '';
-    const { item: resultItem, wasUpdate } = await upsertShelfRecordRow(normalized, effectiveUser.dept, req.freshUser, clientRecordId, await getTodaySalesByMaHang(effectiveUser.dept));
+    const { item: resultItem, wasUpdate } = await upsertShelfRecordRow(normalized, effectiveUser.dept, req.freshUser, clientRecordId, await getTodaySalesByMaHang(effectiveUser.dept), req.body?.offline || null);
     res.json({ item: resultItem, wasUpdate });
   } catch (err) {
     sendCatchError(res, err, 'POST /api/shelf-stock/records/upsert');

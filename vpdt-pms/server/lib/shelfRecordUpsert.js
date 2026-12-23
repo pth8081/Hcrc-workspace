@@ -66,6 +66,15 @@ function formatCreatedAt(date) {
 function soldSoFarOf(item, salesByMaHang) {
   return salesByMaHang && item.maHang ? (salesByMaHang[item.maHang] ?? 0) : undefined;
 }
+// Ghi nhận xếp hàng lúc mất mạng gửi lên sau: số bán lúc GỬI không phải lúc ĐẾM. offline = { queuedAt, soldAtCount } do máy
+// quét chụp lại lúc đếm; không có số đó, hoặc đếm từ hôm trước, thì coi như chưa biết (undefined) = trừ cả ngày.
+function soldAtCountOf(item, salesByMaHang, offline) {
+  const now = soldSoFarOf(item, salesByMaHang);
+  if (!offline) return now;
+  const at = new Date(offline.queuedAt), sold = offline.soldAtCount;
+  if (now === undefined || typeof sold !== 'number' || !Number.isFinite(sold) || isNaN(at.getTime()) || localIsoDate(at) !== localIsoDate(new Date())) return undefined;
+  return Math.min(Math.max(0, sold), Math.max(0, now));
+}
 function localIsoDate(d) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
@@ -105,4 +114,4 @@ function markShelfNewCount(rec, soldSoFar) {
   rec.qtyCountBase = rec.qtyNewBase = Math.max(0, Number(soldSoFar));
 }
 
-module.exports = { trackShelfRecount, markShelfNewCount, soldSoFarOf, localIsoDate, normalizeShelfRecordPayload, findMatchingActiveShelfRecord, formatCreatedAt, MAX_CODE_LEN };
+module.exports = { trackShelfRecount, markShelfNewCount, soldSoFarOf, soldAtCountOf, localIsoDate, normalizeShelfRecordPayload, findMatchingActiveShelfRecord, formatCreatedAt, MAX_CODE_LEN };

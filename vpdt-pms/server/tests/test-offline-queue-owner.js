@@ -27,13 +27,26 @@ const A = mk('nva', ST1), B = mk('nvb', ST1), C = mk('nvc', ST2);
       const real = window.fetch;
       window.fetch = (u, o) => {
         if (/records\/upsert|counts\/scan|shelf-confirmations/.test(String(u)) && o && o.method === 'POST') {
-          window.__sent.push(String(u));
+          window.__sent.push(String(u)); if (/upsert/.test(String(u))) window.__body = JSON.parse(o.body);
           return Promise.resolve(new Response(JSON.stringify({ item: { id: Date.now() + Math.random() } }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
         }
         return real(u, o);
       };
     });
     await as(A);
+    await run.run('Lượt ghi nhận xếp hàng mang theo số bán lúc đếm (đúng siêu thị, đúng ngày), không có thì để trống', async () => {
+      const r = await page.evaluate(async () => {
+        const send = async (cache, over) => {
+          shelfSalesQuantityCache = cache;
+          await queueShelfRecordOffline({ clientRecordId: 'q' + Math.random(), shelfLocationId: 1, productName: 'x', maHang: 'M1', quantity: 5 }, null, over || null);
+          shelfSalesQuantityCache = null; await trySyncPendingShelfRecords();
+          return window.__body.offline.soldAtCount;
+        };
+        const day = toShelfIsoDateOnly(new Date()), dept = currentUser.dept;
+        return [await send({ day, dept, byMaHang: { M1: 3 } }), await send({ day, dept, byMaHang: {} }), await send({ day, dept, byMaHang: { M1: 3 } }, 'Siêu thị khác'), await send({ day: '2026-01-01', dept, byMaHang: { M1: 3 } }), await send(null), !!window.__body.offline.queuedAt];
+      });
+      assertEqual(JSON.stringify(r), JSON.stringify([3, 0, null, null, null, true]));
+    });
     await run.run('Xếp hàng xong báo đã lưu vào máy', async () => {
       const r = await page.evaluate(async () => [
         await queueShelfRecordOffline({ clientRecordId: 'r1', shelfLocationId: 1, productName: 'Kiwi', quantity: 5 }, null, null),
