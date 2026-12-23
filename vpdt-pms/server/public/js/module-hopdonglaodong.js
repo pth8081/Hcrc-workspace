@@ -92,6 +92,7 @@ function renderHrContractModule() {
   // buộc chọn) — đổi lại thành "-- Tất cả --" cho ĐÚNG ngữ cảnh BỘ LỌC (rỗng = không lọc theo loại).
   const ctSel = document.getElementById('hrcFilterContractType');
   if (ctSel && ctSel.options[0] && ctSel.options[0].value === '') ctSel.options[0].textContent = '-- Tất cả loại HĐ --';
+  hrcDirectoryTried = false; // mở lại màn thì được thử tải danh bạ lại
   renderHrContractTable();
 }
 
@@ -120,7 +121,8 @@ function renderHrContractTable() {
   // hiển thị Họ Tên/Chức Danh/Phòng Ban ở bảng, không chỉ khi đang gõ tìm kiếm) — laborContracts không tự
   // lưu các field này, tra qua hrcEmployeeDirectoryCache (xem chú thích đầy đủ ở exportHrContractListToExcel()
   // cùng file).
-  if (!hrcEmployeeDirectoryCache.length) { loadHrcEmployeeDirectory().then(() => renderHrContractTable()); }
+  // Chỉ tự tải 1 lần mỗi lần mở màn: danh bạ rỗng hoặc máy chủ lỗi mà cứ render lại là gọi máy chủ liên tục không nghỉ.
+  if (!hrcEmployeeDirectoryCache.length && !hrcDirectoryTried) { hrcDirectoryTried = true; loadHrcEmployeeDirectory().then(() => renderHrContractTable()); }
   if (kw) {
     const nameByCode = {};
     hrcEmployeeDirectoryCache.forEach(p => { nameByCode[p.employeeCode] = p.fullName; });
@@ -223,6 +225,7 @@ function hrcApplyUpdate(item) {
 // đảm bảo đã nạp cùng cụm module với module này — xem MODULE_LOAD_GROUPS ở core.js, "hopdonglaodong"
 // không phụ thuộc "hrprofile" — nên gọi fetch() thẳng tại đây, không dùng lại hrProfileApiCall()).
 let hrcEmployeeDirectoryCache = [];
+let hrcDirectoryTried = false;
 
 async function loadHrcEmployeeDirectory() {
   try {

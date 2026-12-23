@@ -15542,3 +15542,13 @@ hiển thị: không thêm quyền, không đổi dữ liệu hay quy trình duy
   là `null` thì báo IT BRGMART; nếu Mã Điểm sai thì sửa ở Danh Mục Siêu Thị.
 
 **Triển khai**: chỉ copy code + `pm2 restart`.
+
+
+## Danh bạ nhân viên lỗi thì không gọi máy chủ liên tục (24/12/2026, v32.81)
+
+- **Lỗi cũ**: ở Hợp Đồng Lao Động (khi mở màn) và Công & Phép (khi tìm kiếm ở Quản Lý, Duyệt Nghỉ Phép), danh bạ nhân viên trống
+  hoặc máy chủ báo lỗi thì trang gọi lại ngay và lặp mãi, làm treo trình duyệt và tăng tải máy chủ.
+- **Nay**: mỗi lần mở màn chỉ tải danh bạ một lần. Tải lỗi thì bảng vẫn hiện, thiếu Họ Tên; mở lại màn để tải lại.
+- **Báo Cáo Kỳ Kiểm Kê**: máy chủ báo cáo lỗi thì dùng dữ liệu đã tải lúc đăng nhập, giống các báo cáo khác.
+
+**Triển khai**: chỉ copy code + `pm2 restart`.

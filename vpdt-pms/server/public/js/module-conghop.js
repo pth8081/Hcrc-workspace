@@ -150,6 +150,7 @@ function setHrAttendanceView(view) {
     view = fallback;
   }
   activeHrAttendanceView = view;
+  hacDirectoryTried = false;
   Object.entries(HAC_VIEW_IDS).forEach(([v, id]) => {
     document.getElementById(`hacView${id}`).classList.toggle('hidden', v !== view);
     const btn = document.getElementById(`btnHacView${id}`);
@@ -372,7 +373,7 @@ function renderHacApproveView() {
   const kw = (kwInputEl?.value || '').trim();
   let list = sortByCreatedAtDesc((DB.leaveRequests || []).filter(r => r.status === 'PENDING' && r.employeeCode !== myCode));
   if (kw) {
-    if (!hacEmployeeDirectoryCache.length) { loadHacEmployeeDirectory().then(() => renderHacApproveView()); }
+    loadHacDirectoryOnce();
     list = list.filter(r => matchesAnyKeyword([r.employeeCode, hacEmployeeNameByCode(r.employeeCode), r.reason, ...customDataSearchValues(r.customData)], kwInputEl?._multiKeywords, kw));
   }
   const body = document.getElementById('hacApproveLeaveBody');
@@ -611,12 +612,22 @@ function renderHacManageView() {
 // loadHrcEmployeeDirectory() ở module-hopdonglaodong.js — KHÔNG dùng trực tiếp biến/hàm của module đó
 // vì 2 module nằm ở 2 nhóm tải lười KHÁC NHAU, không đảm bảo cùng nạp — tự cache riêng ở đây).
 let hacEmployeeDirectoryCache = [];
+let hacDirectoryTried = false; // đặt lại mỗi lần mở tab con (setHrAttendanceView)
 async function loadHacEmployeeDirectory() {
   try {
     const res = await fetch('/api/hr-profile/employee-directory');
     const json = await res.json();
     hacEmployeeDirectoryCache = json.directory || [];
   } catch (e) { hacEmployeeDirectoryCache = []; }
+}
+// Chỉ tự tải 1 lần mỗi lần mở tab con: danh bạ rỗng hoặc máy chủ lỗi mà cứ render lại là gọi máy chủ liên tục không nghỉ.
+function loadHacDirectoryOnce() {
+  if (hacEmployeeDirectoryCache.length || hacDirectoryTried) return;
+  hacDirectoryTried = true;
+  loadHacEmployeeDirectory().then(() => { // vẽ lại tab con đang mở, có thể đã đổi trong lúc chờ
+    if (activeHrAttendanceView === 'MANAGE') renderHacManageAttendanceTable();
+    else if (activeHrAttendanceView === 'APPROVE') renderHacApproveView();
+  });
 }
 function hacEmployeeNameByCode(code) {
   const p = hacEmployeeDirectoryCache.find(x => x.employeeCode === code);
@@ -628,7 +639,7 @@ function renderHacManageAttendanceTable() {
   const filter = (filterInputEl?.value || '').trim();
   let list = [...(DB.attendanceRecords || [])].sort((a, b) => b.workDate.localeCompare(a.workDate));
   if (filter) {
-    if (!hacEmployeeDirectoryCache.length) { loadHacEmployeeDirectory().then(() => renderHacManageAttendanceTable()); }
+    loadHacDirectoryOnce();
     list = list.filter(r => matchesAnyKeyword([r.employeeCode, hacEmployeeNameByCode(r.employeeCode), ...customDataSearchValues(r.customData)], filterInputEl?._multiKeywords, filter));
   }
   list = list.slice(0, 300);
