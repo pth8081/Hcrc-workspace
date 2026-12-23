@@ -15624,3 +15624,18 @@ hiển thị: không thêm quyền, không đổi dữ liệu hay quy trình duy
 - Dòng ghi nhận trước khi lên bản này vẫn tính như cũ tới hết ngày.
 
 **Triển khai**: chỉ copy code + `pm2 restart`.
+
+## v32.87 — Kiểm Soát Hàng Hóa: không tự ghi "Đã bán hết" nhầm khi số bán về trễ (23/12/2026)
+
+- Số bán BRGMART về trễ khoảng 30 phút, nên hàng bán **trước** lúc đếm có thể về **sau** lúc đếm. Ví dụ hệ thống đang lưu đã bán 5, thực tế đã
+  bán 9, nhân viên đếm còn 4. Khi số mới về 9, trước đây hệ thống tưởng 4 cái đó vừa bán và tự ghi "Đã bán hết".
+- Từ bản này, dòng vừa đếm hoặc vừa ghi nhận trong ngày được chờ một lượt số bán (lấy sau lúc đếm ít nhất 10 phút) để làm mốc. Chỉ khi hàng bán
+  **thêm sau mốc đó** đủ hết số trên kệ thì mới tự đánh dấu. BRGMART lỗi nhiều giờ rồi số về dồn một lần cũng không bị đánh dấu nhầm.
+- Dòng cũ không đếm trong ngày vẫn tự đánh dấu như trước, trừ khi phần bán trễ khiến chưa chắc.
+- **Cột Còn Lại không đổi**, nên có lúc hiện 0 mà dòng chưa chuyển "Đã bán hết". Kệ còn hàng thì đếm lại rồi bấm Cập Nhật; hết thật thì bấm
+  "✅ Bán Hết". **Chỉ cần có hàng bán trong lúc chờ mốc** (kể cả 1 cái) thì dòng đó thường không tự
+  đánh dấu nữa, vì hệ thống không biết cái đó bán trước hay sau lúc đếm: hết hàng phải bấm tay. Dòng chỉ có mã vạch cũng vậy.
+- Việc đánh dấu chạy theo mọi lượt số bán mới, kể cả lượt do người dùng mở màn hình. Trước đây nhiều người mở màn hình thì ít khi chạy.
+- Số bán của hôm qua còn sót không bao giờ được dùng để đánh dấu hôm nay.
+
+**Triển khai**: chỉ copy code + `pm2 restart`.

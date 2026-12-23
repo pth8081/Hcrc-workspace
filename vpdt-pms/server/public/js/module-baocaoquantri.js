@@ -1016,7 +1016,7 @@ function humanizeReportFieldKey(key) {
 // đây sẽ ẩn mất "người tạo" ở các module KHÔNG có creatorNameField riêng (VD contracts) — ngoài phạm vi
 // yêu cầu (chỉ sửa nhãn cho shelfRecords), không tự ý mở rộng.
 const REPORT_FIELD_EXCLUDE_KEYS = new Set([
-  'qtyDropDay', 'qtyDropSum', 'qtyCountBase', 'qtyNewBase', 'soldOutQty', 'soldOutAt', 'soldOutStock', 'soldOutSince', // mốc nội bộ để chia số bán (Ghi Nhận Trên Kệ)
+  'qtyDropDay', 'qtyDropSum', 'qtyCountBase', 'qtyNewBase', 'soldOutQty', 'soldOutAt', 'soldOutStock', 'soldOutSince', 'qtySettledFor', 'qtySettledBase', // mốc nội bộ để chia số bán (Ghi Nhận Trên Kệ)
  'id', 'password', 'passwordHash', 'fileUrl', 'pdfFileUrl', 'avatarUrl', 'photoUrl', 'signatureUrl', 'shelfLocationId', 'clientRecordId']);
 
 function inferReportFieldType(key, values) {

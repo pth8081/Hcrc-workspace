@@ -104,7 +104,7 @@ const { checkShelfStockReconDigestAlerts } = require('./jobs/shelfStockReconDige
 const { syncSystemInventory } = require('./jobs/inventorySync');
 const { syncTodaySalesQuantity } = require('./jobs/salesQuantitySync');
 const { resumePriceSyncs } = require('./jobs/priceSync');
-const { runShelfAutoSoldOut } = require('./jobs/shelfAutoSoldOut');
+const { runShelfAutoSoldOutIfNewSales } = require('./jobs/shelfAutoSoldOut');
 const { runDsmartAutoDeleteExpiredPrices } = require('./jobs/dsmartAutoDeleteExpiredPrices');
 const { runDsmartAutoApplyScheduledPrices } = require('./jobs/dsmartAutoApplyScheduledPrices');
 const { runDsmartRetryStoreFanOutQueue } = require('./jobs/dsmartRetryStoreFanOutQueue');
@@ -600,20 +600,15 @@ async function start() {
       //
       // runShelfAutoSoldOut() (12/2026, theo yêu cầu người dùng: "để đảm bảo người ta phải chọn ghi nhận
       // liên tục... Tự động coi như đã bán hết") — CHẠY NGAY SAU mỗi lượt syncTodaySalesQuantity() THẬT
-      // SỰ thành công (result.ok && !result.skipped — bỏ qua các tick 5 phút chỉ "chưa tới chu kỳ", đọc
-      // lại snapshot y hệt đã có cũng không sai gì nhưng tốn CPU vô ích vì không có gì mới để tính lại),
+      // SỰ thành công, kể cả lượt do màn hình của người dùng gọi (runShelfAutoSoldOutIfNewSales() so giờ lượt mới nhất),
       // dùng ĐÚNG snapshot "Bán Hôm Nay" vừa ghi — xem chú thích đầy đủ tại jobs/shelfAutoSoldOut.js. CHỈ
       // chạy ở isSchedulerInstance (tick này đã nằm trong khối if đó) — route fire-and-forget ở
       // routes/shelfStock.js cũng gọi syncTodaySalesQuantity({force:false}) nhưng KHÔNG gọi
       // runShelfAutoSoldOut() theo sau (xem route đó) — tránh nhiều tiến trình PM2 cluster cùng tự động
       // ghi dữ liệu, giữ đúng nguyên tắc "1 writer duy nhất" đã áp dụng cho mọi job nền khác ở đây.
-      syncTodaySalesQuantity().then((result) => {
-        if (result && result.ok && !result.skipped) return runShelfAutoSoldOut();
-      }).catch(err => console.error('⛔ shelfAutoSoldOut (lượt khởi động) lỗi:', err.message));
+      syncTodaySalesQuantity().then(() => runShelfAutoSoldOutIfNewSales()).catch(err => console.error('⛔ shelfAutoSoldOut (lượt khởi động) lỗi:', err.message));
       setInterval(() => {
-        syncTodaySalesQuantity().then((result) => {
-          if (result && result.ok && !result.skipped) return runShelfAutoSoldOut();
-        }).catch(err => console.error('⛔ shelfAutoSoldOut (tick) lỗi:', err.message));
+        syncTodaySalesQuantity().then(() => runShelfAutoSoldOutIfNewSales()).catch(err => console.error('⛔ shelfAutoSoldOut (tick) lỗi:', err.message));
       }, 5 * 60 * 1000);
       // "🔁 Tự động xoá khi hết hạn" (Hỗ Trợ IT > Cài Đặt Giá Bán Buôn, 12/2026) — 10 phút/lần đủ sát giờ
       // đã đặt (vd 23:00) mà không cần job theo phút; tự tắt hẳn nếu chưa bật autoDeleteEnabled (xem
