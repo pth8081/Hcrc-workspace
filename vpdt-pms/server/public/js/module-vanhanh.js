@@ -82,6 +82,7 @@ const OPERATION_KIND_META = {
 let activeOperationOrderSubTab = 'STORE';
 const OPERATION_ORDER_SUBTAB_LABELS = { STORE: '🏬 Đặt Hàng Tại Siêu Thị', HO: '🏢 Đặt Hàng Tại HO' };
 function setOperationOrderSubTab(tab) {
+  if (tab !== activeOperationOrderSubTab) setFormTab('opOrder', 'LIST');
   // Mục 0 (10/2026): AND thêm checkbox vanHanhOrdersStore/Ho/Report/Receipt.
   const opOrderKeyMap = { STORE: 'vanHanhOrdersStore', HO: 'vanHanhOrdersHo', REPORT: 'vanHanhOrdersReport', RECEIPT: 'vanHanhOrdersReceipt' };
   // TẠM ẨN sub-tab RECEIPT (theo yêu cầu người dùng, đợt tiếp nối "Phiếu Phê Duyệt" operationOrders —
@@ -8397,6 +8398,7 @@ async function handleOperationOrderMultiFilePdfUpload(event) {
 
   if (statusEl) statusEl.classList.add('hidden');
   resetOperationOrderForm();
+  closeOperationOrderForm(); // về Danh Sách để thấy hồ sơ vừa lưu
   renderOperationOrderList();
 
   const lines2 = [`✅ Đã tạo ${created.length}/${files.length} đơn hàng.`];
@@ -8501,6 +8503,7 @@ async function submitOperationOrder(e) {
   // người tạo/admin biết mà xử lý cấu hình Người Duyệt, không để đơn "treo" âm thầm.
   alert(warning ? `⚠️ ${warning}` : '✅ Đã gửi đơn hàng thành công!');
   resetOperationOrderForm();
+  closeOperationOrderForm(); // về Danh Sách để thấy hồ sơ vừa lưu
   renderOperationOrderList();
 }
 
@@ -8596,6 +8599,7 @@ async function submitOperationStoreOpening(e) {
 
   alert('✅ Đã lưu đề xuất mở mới siêu thị thành công!');
   resetOperationStoreOpenForm();
+  closeOperationStoreOpenForm(); // về Danh Sách để thấy hồ sơ vừa lưu
   renderOperationList('operationStoreOpenings');
   // Mục G: tự động chuyển sang tab "Danh mục đầu tư" + mở modal ngay cho hồ sơ vừa tạo, để người lập
   // tiếp tục nhập chi phí luôn mà không phải tự tìm lại hồ sơ ở tab khác.
@@ -8713,6 +8717,7 @@ async function submitOperationRepair(e) {
 
   alert('✅ Đã lưu đề xuất sửa chữa siêu thị thành công!');
   resetOperationRepairForm();
+  closeOperationRepairForm(); // về Danh Sách để thấy hồ sơ vừa lưu
   renderOperationList('operationRepairs');
   // Mục G — cùng lý do đã thêm ở submitOperationStoreOpening() trên.
   setOperationStoreSubTab('ESTIMATE');

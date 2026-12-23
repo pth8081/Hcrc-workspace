@@ -10839,7 +10839,7 @@ async function loadFreshDataInBackground(user) {
   // được: nếu đang ở sâu 1 tab con/sub-tab cụ thể, màn có thể lùi về mặc định của tab cấp 1 đó (người
   // dùng bấm lại 1-2 cái là vào đúng chỗ, với dữ liệu đã đúng) — vẫn tốt hơn hẳn hiện sai dữ liệu vô thời
   // hạn tới khi tự điều hướng ra vào lại.
-  switchTab(activeTopTabName || 'dashboard');
+  switchTab(activeTopTabName || 'dashboard', true); // giữ form đang gõ
   refreshNotifBadge();
 }
 
@@ -11916,9 +11916,9 @@ function setActiveSidebarTab(tabName) {
   });
 }
 
-async function switchTab(tabName) {
+async function switchTab(tabName, keepFormTab) {
   if (!currentUser) return logout();
-  formPaneGroupsOf(tabName).forEach((g) => setFormTab(g, 'LIST')); // vào module là thấy Danh Sách trước; form đang nhập dở vẫn giữ ở tab của nó
+  if (keepFormTab !== true) formPaneGroupsOf(tabName).forEach((g) => setFormTab(g, 'LIST')); // vào module là thấy Danh Sách trước; form đang nhập dở vẫn giữ ở tab của nó
   closeMobileSidebar(); // Đóng sidebar off-canvas trên điện thoại mỗi khi chuyển màn hình (không ảnh hưởng desktop).
 
   if (tabName === 'approvalHub' && !canAccessApprovalHub(currentUser)) {
@@ -12200,7 +12200,7 @@ function _dispatchTabRender(tabName) {
     const canCreate = canCreateMeetingMinutes(currentUser);
     // "Thu gọn form nhập" (10/2026) — nút "+ Lập Biên Bản Mới" (btnMinutesFormNew) CHỈ hiện cho người có
     // quyền (canCreate), còn #minutesForm giờ ẩn mặc định mỗi lần vào tab (mở lại qua nút/openMinutesForm(),
-    // xem module-bienbanhop.js) — TRỪ khi đang dở dang Sửa 1 biên bản (editingMinutesId !== null, VD bấm
+    // xem module-bienbanhop.js) — TRỪ khi đang dở dang Sửa 1 biên bản (form giữ nguyên, bản sửa dở nằm ở tab "✏️ Đang Sửa") (editingMinutesId !== null, VD bấm
     // "Sửa" rồi lỡ chuyển qua tab khác rồi quay lại) thì vẫn giữ form đang mở để không mất dữ liệu đang sửa.
     // #minutesNoPermNote (không có quyền) giữ nguyên hành vi cũ — không đổi gì ở canCreateMeetingMinutes().
     document.getElementById('btnMinutesFormNew').classList.toggle('hidden', !canCreate);
@@ -12208,8 +12208,6 @@ function _dispatchTabRender(tabName) {
     if (editingMinutesId === null) {
       document.getElementById('minutesForm').classList.add('hidden');
       document.getElementById('minutesCode').value = generateMinutesCode();
-    } else {
-      document.getElementById('minutesForm').classList.remove('hidden');
     }
   }
   if (tabName === 'internal') { setInternalSubTab(activeInternalSubTab); }
@@ -13086,6 +13084,7 @@ function updateOperationStoreSubTabVisibility(user) {
 function setOfficeSubTab(subTab) {
   window.scrollTo({ top: 0, behavior: 'auto' }); // Tránh "bay xuống cuối" khi đổi tab con — xem setSystemSubTab().
   resetListPage('office');
+  if (subTab !== activeOfficeSubTab) setFormTab('office', 'LIST');
   if (subTab === 'PAYMENT') {
     if (!canAccessPaymentModule(currentUser)) {
       alert('⛔ Bạn không có quyền truy cập module Thanh toán!');
@@ -14298,14 +14297,15 @@ function setPane(group, key) {
 // Trạng thái đúng DUY NHẤT vẫn là class "hidden" của form do từng module tự quản (mở khi Tạo/Sửa, đóng khi
 // lưu xong/Thu Gọn): MutationObserver theo dõi class đó rồi vẽ lại hàng tab, nên module không phải gọi gì.
 // Nút "+ Tạo Mới" cũ giữ lại trong DOM (ẩn bằng style) vì class "hidden" của nút là nơi module ghi quyền tạo.
+// editMark: phần tử module chỉ hiện khi đang sửa hồ sơ có sẵn, dùng để ghi nhãn "✏️ Đang Sửa".
 // Trong fragment: <div data-form-tabs="nhóm"> là hàng tab; data-form-tab="LIST"/"HUB" là khối của tab đó.
 const FORM_PANES = {
-  contract: { root: 'contractSection', cards: 'contractDashboardCards', forms: [['FORM', '➕ Tạo Mới', 'contractManageFormWrap', 'btnContractManageNew', 'openContractManageForm']], editing: () => typeof editingContractId !== 'undefined' && editingContractId !== null },
-  minutes: { root: 'minutesSection', forms: [['FORM', '➕ Tạo Mới', 'minutesForm', 'btnMinutesFormNew', 'openMinutesForm']], editing: () => typeof editingMinutesId !== 'undefined' && editingMinutesId !== null },
+  contract: { root: 'contractSection', cards: 'contractDashboardCards', forms: [['FORM', '➕ Tạo Mới', 'contractManageFormWrap', 'btnContractManageNew', 'openContractManageForm']], editMark: 'contractCancelEditBtn' },
+  minutes: { root: 'minutesSection', forms: [['FORM', '➕ Tạo Mới', 'minutesForm', 'btnMinutesFormNew', 'openMinutesForm']], editMark: 'minutesCancelEditBtn' },
   car: { root: 'carSection', cards: 'carDashboardCards', forms: [['FORM', '➕ Tạo Mới', 'carForm', 'btnCarFormNew', 'openCarForm']] },
   office: { root: 'officeSection', cards: 'officeDashboardCards', forms: [['FORM', '➕ Tạo Mới', 'officeForm', 'btnOfficeFormNew', 'openOfficeForm']] },
   submission: { root: 'submissionSection', cards: 'subDashboardCards', forms: [['FORM', '➕ Tạo Mới', 'submissionFormWrap', 'btnSubmissionFormNew', 'openSubmissionForm']] },
-  meeting: { root: 'meetingSection', cards: 'meetingDashboardCards', forms: [['FORM', '➕ Tạo Mới', 'meetingForm', 'btnMeetingFormNew', 'openMeetingForm']], editing: () => typeof editingMeetingId !== 'undefined' && editingMeetingId !== null },
+  meeting: { root: 'meetingSection', cards: 'meetingDashboardCards', forms: [['FORM', '➕ Tạo Mới', 'meetingForm', 'btnMeetingFormNew', 'openMeetingForm']], editMark: 'meetingEditingBanner' },
   doc: { root: 'docSection', cards: 'docDashboardCards', hub: ['publishedDocsHubWrap', '📣 Tài Liệu Phát Hành'], forms: [['FORM', '➕ Tạo Mới', 'uploadBox', 'btnUploadBoxNew', 'openUploadBox']] },
   license: { root: 'licenseSection', cards: 'licenseDashboardCards', forms: [['FORM', '➕ Tạo Mới', 'licenseUploadBox', 'btnLicenseUploadBoxNew', 'openLicenseUploadBox']] },
   hrLifecycle: { root: 'hrLifecycleSection', forms: [['ONBOARDING', '🆕 Tạo Onboarding', 'hrpCreateOnboardWrap', 'btnHrpCreateOnboarding', 'showHrCreateForm'], ['OFFBOARDING', '🚪 Tạo Offboarding', 'hrpCreateOffboardWrap', 'btnHrpCreateOffboarding', 'showHrCreateForm']] },
@@ -14337,6 +14337,7 @@ function initFormTabGroup(group) {
     (btn.parentElement.children.length === 1 ? btn.parentElement : btn).style.display = 'none';
   });
   if (g.hub) watch(g.hub[0]);
+  if (g.editMark) watch(g.editMark);
   bar.style.scrollMarginTop = '80px';
   // Bấm ô thống kê (Chờ duyệt, Đã duyệt...) là lọc danh sách nên phải thấy danh sách.
   if (g.cards) document.getElementById(g.cards).addEventListener('click', (e) => { if (e.target.closest('[data-op]')) setFormTab(group, 'LIST'); });
@@ -14354,8 +14355,10 @@ function syncFormTabs(group) {
   const hubOn = !!g.hub && isFormTabShown(g.hub[0]);
   const tabs = [['LIST', '📋 Danh Sách']];
   if (hubOn) tabs.push(['HUB', g.hub[1]]);
+  const editing = !!g.editMark && isFormTabShown(g.editMark);
   g.forms.forEach((f) => {
-    if (f === open || isFormTabShown(f[3])) tabs.push([f[0], f === open && g.editing?.() ? '✏️ Đang Sửa' : f[1]]);
+    const pending = f === open || (!!currentUser && g.drafts[f[0]] === currentUser.username); // đang mở hoặc đang cất bản nhập dở
+    if (pending || isFormTabShown(f[3])) tabs.push([f[0], pending && editing ? '✏️ Đang Sửa' : f[1]]);
   });
   const active = open ? open[0] : (g.side === 'HUB' && hubOn ? 'HUB' : 'LIST');
   // Dùng style.display, KHÔNG dùng class "hidden": class đó thuộc về phần kiểm tra quyền/bộ lọc của từng khối.
@@ -14378,7 +14381,8 @@ function setFormTab(group, key) {
   let result;
   if (!to) g.side = key;
   else if (g.drafts[key] && g.drafts[key] === currentUser?.username) document.getElementById(to[2]).classList.remove('hidden');
-  else result = window[to[4]](key);
+  else if (typeof window[to[4]] === 'function') result = window[to[4]](key);
+  else return ensureFnReady(to[4]).then(() => window[to[4]](key)); // module chưa nạp xong
   syncFormTabs(group);
   return result;
 }

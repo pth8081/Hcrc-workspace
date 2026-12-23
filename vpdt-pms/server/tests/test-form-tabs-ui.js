@@ -74,13 +74,37 @@ const SCREENS = [
     }
     await run.run('Mở form bằng code (Sửa hồ sơ) tự sang tab form, ghi "Đang Sửa"', async () => {
       await open('meeting');
-      await page.evaluate(() => { editingMeetingId = 5; openMeetingForm(); });
+      await page.evaluate(() => { editingMeetingId = 5; document.getElementById('meetingEditingBanner').classList.remove('hidden'); openMeetingForm(); });
       await page.waitForTimeout(50);
       assertEqual(await active('meeting'), 'FORM');
       assert((await page.innerText('[data-form-tabs="meeting"]')).includes('Đang Sửa'), 'nhãn Đang Sửa');
-      await page.evaluate(() => { editingMeetingId = null; closeMeetingForm(); });
+      await tab('meeting', 'LIST');
+      assert((await page.innerText('[data-form-tabs="meeting"]')).includes('Đang Sửa'), 'đang cất bản sửa dở vẫn ghi Đang Sửa');
+      assertEqual(await vis('meetingEditingBanner'), false, 'dòng báo đang sửa không hiện ở Danh Sách');
+      await tab('meeting', 'FORM');
+      await page.click('[data-op="cancelEditMeeting"]'); await page.waitForTimeout(50);
+      assert(!(await page.innerText('[data-form-tabs="meeting"]')).includes('Đang Sửa'), 'Huỷ Sửa xong hết nhãn');
+      await page.evaluate(() => closeMeetingForm());
       await page.waitForTimeout(50);
       assert(!(await page.innerText('[data-form-tabs="meeting"]')).includes('Đang Sửa'), 'hết sửa');
+    });
+    await run.run('Tải nền xong (sau F5) không đóng form đang gõ; đổi Mua Bán/Sửa Chữa thì về Danh Sách', async () => {
+      await open('car'); await tab('car', 'FORM');
+      await page.evaluate(() => switchTab('car', true)); await page.waitForTimeout(150);
+      assertEqual(await active('car'), 'FORM');
+      await open('office'); await tab('office', 'FORM');
+      await page.evaluate(() => setOfficeSubTab('SUA_CHUA')); await page.waitForTimeout(80);
+      assertEqual(await active('office'), 'LIST'); await page.evaluate(() => setOfficeSubTab('MUA_BAN'));
+      await open('opOrder'); await tab('opOrder', 'FORM');
+      await page.evaluate(() => setOperationOrderSubTab('HO')); await page.waitForTimeout(80);
+      assertEqual(await active('opOrder'), 'LIST'); await page.evaluate(() => setOperationOrderSubTab('STORE'));
+    });
+    await run.run('Biên Bản: người chỉ sửa được (không có quyền tạo) vẫn quay lại được bản sửa dở', async () => {
+      await open('minutes');
+      await page.evaluate(() => { document.getElementById('btnMinutesFormNew').classList.add('hidden'); editingMinutesId = 9; document.getElementById('minutesCancelEditBtn').classList.remove('hidden'); openMinutesForm(); });
+      await page.waitForTimeout(50); await tab('minutes', 'LIST'); await page.waitForTimeout(50);
+      await tab('minutes', 'FORM');
+      assert(await vis('minutesForm'), 'mở lại được'); await page.evaluate(() => { closeMinutesForm(); document.getElementById('btnMinutesFormNew').classList.remove('hidden'); });
     });
     await run.run('Bấm ô thống kê khi đang ở Tạo Mới thì về Danh Sách', async () => {
       await open('car'); await tab('car', 'FORM');

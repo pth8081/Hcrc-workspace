@@ -21,7 +21,7 @@
       <!-- Chỉ hiện khi đang Sửa 1 lịch có sẵn (editMeeting(), module-phonghop.js) — báo rõ đang sửa +
            cho thoát ra tạo mới bình thường mà không mất trạng thái editingMeetingId dở dang. -->
       <div data-form-tabs="meeting" class="hidden flex flex-wrap gap-x-4 gap-y-1 border-b bg-white px-3 rounded"></div>
-      <div id="meetingEditingBanner" class="hidden bg-amber-50 border border-amber-300 text-amber-900 rounded p-2.5 text-xs font-semibold flex items-center justify-between gap-2 flex-wrap">
+      <div id="meetingEditingBanner" data-form-tab="FORM" class="hidden bg-amber-50 border border-amber-300 text-amber-900 rounded p-2.5 text-xs font-semibold flex items-center justify-between gap-2 flex-wrap">
         <span>✏️ Đang sửa lịch họp <span id="meetingEditingCode" class="font-mono"></span> — lưu lại sẽ gửi phê duyệt lại nếu lịch đã được duyệt trước đó.</span>
         <button type="button" data-op="cancelEditMeeting" class="bg-white border border-amber-400 text-amber-800 px-2 py-1 rounded font-bold hover:bg-amber-100">✕ Hủy Sửa</button>
       </div>

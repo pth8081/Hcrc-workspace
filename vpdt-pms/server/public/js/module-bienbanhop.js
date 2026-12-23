@@ -808,7 +808,7 @@ async function submitMeetingMinutes(e) {
   DB.meetingMinutes.unshift(newMinutes);
   logSystemAction('MINUTES', 'CREATE_MINUTES', `Lập biên bản họp [${code} - ${title}]`, 'SUCCESS', code);
   alert('✅ Đã lưu biên bản họp thành công! Vui lòng nhập nội dung email để thông báo người tham dự (hoặc bấm Hủy nếu không cần gửi).');
-  resetMeetingMinutesForm();
+  closeMinutesForm(); // về Danh Sách để thấy hồ sơ vừa lưu
   renderMeetingMinutes();
 
   const attendeeRecipients = validAttendees
@@ -958,7 +958,7 @@ async function updateMeetingMinutes(e) {
 
   logSystemAction('MINUTES', 'EDIT_MINUTES', `Cập nhật biên bản họp [${updated.code}]`, 'SUCCESS', updated.code);
   alert('✅ Đã cập nhật biên bản họp thành công! Vui lòng nhập nội dung email để thông báo người tham dự (hoặc bấm Hủy nếu không cần gửi).');
-  cancelEditMeetingMinutes();
+  closeMinutesForm(); // về Danh Sách để thấy hồ sơ vừa lưu
   renderMeetingMinutes();
 
   const attendeeRecipients = attendees

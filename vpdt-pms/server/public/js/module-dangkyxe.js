@@ -108,6 +108,7 @@ async function submitCarReq(e) {
 
   alert('✅ Đã gửi phiếu đăng ký xe thành công!');
   resetCarRegForm();
+  closeCarForm(); // về Danh Sách để thấy hồ sơ vừa lưu
   renderCarRegs();
 }
 

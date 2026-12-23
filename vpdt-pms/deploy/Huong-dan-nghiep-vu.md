@@ -15442,7 +15442,8 @@ hiển thị: không thêm quyền, không đổi dữ liệu hay quy trình duy
 - Tab ➕ Tạo Mới thay cho nút "+ Tạo Mới" cũ, chỉ hiện với người có quyền tạo.
 - Vào module là thấy Danh Sách. Bấm Sửa thì tự sang tab form (tab ghi "✏️ Đang Sửa" ở Hợp Đồng, Biên Bản Họp, Phòng Họp);
   lưu xong hoặc bấm Thu Gọn thì tự về Danh Sách.
-- Đang nhập dở mà chuyển tab con hoặc sang module khác thì nội dung vẫn còn, tới khi tải lại trang.
+- Đang nhập dở mà chuyển sang Danh Sách rồi quay lại thì nội dung vẫn còn. Hồ sơ đang sửa dở thì tab vẫn ghi "✏️ Đang Sửa".
+  Rời hẳn module thì một số màn làm trắng form như trước (Hợp Đồng, Giấy Phép), nên lưu trước khi rời đi.
 - Bấm ô thống kê (Chờ Duyệt, Đã Duyệt...) khi đang ở Tạo Mới thì về Danh Sách để thấy kết quả lọc.
 
 **Triển khai**: chỉ copy code + `pm2 restart`.
