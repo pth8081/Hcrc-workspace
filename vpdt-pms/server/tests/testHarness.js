@@ -707,6 +707,8 @@ function createDispatcher(state) {
             latestContractStatus: latestContractByEmployeeCode[p.employeeCode]?.status || null
           };
         });
+        // Người chỉ có quyền Công & Phép: route thật chỉ trả mã + họ tên.
+        if (namesOnly) return { status: 200, body: { directory: directory.map(({ employeeCode, fullName }) => ({ employeeCode, fullName })) } };
         return { status: 200, body: { directory } };
       }
       // GET /api/hr-profile — "📋 Quản Lý Hồ Sơ" (danh sách nhẹ) — mirror ĐÚNG stripForList()

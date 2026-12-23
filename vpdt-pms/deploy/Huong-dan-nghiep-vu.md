@@ -15560,7 +15560,10 @@ hiển thị: không thêm quyền, không đổi dữ liệu hay quy trình duy
 
 - **Trước đây**: người chỉ có quyền "Quản lý Chấm Công" hoặc "Duyệt Nghỉ Phép" không được xem danh bạ nhân viên nên chỉ tìm được
   theo Mã Nhân Viên.
-- **Nay**: hai quyền này tra được **mã và họ tên** nhân viên đang làm việc. Không kèm phòng ban, email, số điện thoại hay tình trạng hợp đồng.
+- **Nay**: hai quyền này tra được **mã và họ tên** nhân viên đang làm việc. Không kèm phòng ban, email, số điện thoại hay tình trạng hợp đồng,
+  không gồm người đã nghỉ, ứng viên chưa nhận việc hoặc đã hủy tuyển.
+- Hồ sơ chưa có tài khoản và không qua Onboarding thì hệ thống chưa có Họ Tên để tra, vẫn tìm theo Mã Nhân Viên.
+- Quản trị không có quyền Nhân Sự nào thì không tra được danh bạ (quy định có từ trước).
 - Tắt Công & Phép (hoặc tab tương ứng) ở Mục 0 thì không tra được. Danh sách chấm công, đơn nghỉ phép được thấy vẫn như cũ.
 - Người đã có quyền Hồ Sơ Nhân Sự, Hợp Đồng, Onboarding/Offboarding, Đào Tạo vẫn xem danh bạ như trước.
 

@@ -394,7 +394,9 @@ router.get('/employee-directory', async (req, res) => {
     const appData = await getAllAppData();
     const list = (appData.employeeProfiles || []).filter(p => p.status !== 'INACTIVE');
     if (!fullDirectory) {
-      return res.json({ directory: list.map(p => ({
+      // Bỏ ứng viên chưa nhận việc/đã huỷ tuyển (cùng luật giấu ở GET /): chưa phải nhân viên.
+      const working = list.filter(p => !['PENDING', 'CANCELLED'].includes(p.onboardingQueueStatus));
+      return res.json({ directory: working.map(p => ({
         employeeCode: p.employeeCode,
         fullName: employeeProfile.resolveProfileDisplayName(p, appData.users, appData.hrProcesses)
       })) });

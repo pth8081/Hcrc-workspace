@@ -250,6 +250,8 @@ async function main() {
         resetAppData();
         seedProfile({ employeeCode: 'BL0001', username: 'nv.a', employmentType: 'Chính thức', workEmail: 'a@x.com', contactPhone: '0900' });
         seedProfile({ employeeCode: 'BL0002', username: null, status: 'INACTIVE' });
+        seedProfile({ employeeCode: 'BL0003', username: null, status: 'DRAFT', onboardingQueueStatus: 'PENDING' });
+        seedProfile({ employeeCode: 'BL0004', username: null, status: 'DRAFT', onboardingQueueStatus: 'CANCELLED' });
         const saved = HR_ONB_ONLY.perms;
         try {
           HR_ONB_ONLY.perms = perms;
@@ -268,10 +270,15 @@ async function main() {
           { hrAttendanceManage: true, moduleAccess: { hrAttendance: false } },
           { hrAttendanceManage: true, moduleAccess: { hr: false } },
           { hrLeaveApprove: true, moduleAccess: { hrAttendanceApproveTab: false } },
+          { hrAttendanceManage: true, moduleAccess: { hrAttendanceApproveTab: false, hrAttendanceManageTab: false } },
           { admin: true }
         ]) {
           HR_ONB_ONLY.perms = perms;
           assert.strictEqual((await call(HR_ONB_ONLY, 'GET', '/api/hr-profile/employee-directory')).status, 403, JSON.stringify(perms));
+        }
+        for (const tab of ['hrAttendanceApproveTab', 'hrAttendanceManageTab']) { // còn 1 trong 2 tab thì vẫn tra được
+          HR_ONB_ONLY.perms = { hrAttendanceManage: true, moduleAccess: { [tab]: false } };
+          assert.strictEqual((await call(HR_ONB_ONLY, 'GET', '/api/hr-profile/employee-directory')).status, 200, tab);
         }
       } finally { HR_ONB_ONLY.perms = saved; }
     });
