@@ -186,6 +186,8 @@ function applyShelfRecordEdit(item, body, user, allRecords, salesByMaHang) {
     // dù số lượng vừa được xác nhận lại ngay hôm nay — nay set lại NGAY ĐÂY, đúng ngữ nghĩa "đổi quantity
     // = vừa kiểm/đếm lại lô này", cùng công thức formatCreatedAt() dùng ở route upsert.
     next.lastScannedAt = formatCreatedAt(new Date());
+    // Chỉ sửa ghi chú/hạn dùng: số đếm không đổi nên giữ mốc số bán đã chốt (jobs/shelfAutoSoldOut.js), gắn theo giờ mới.
+    if (!recounted && item.qtySettledFor && item.qtySettledFor === (item.lastScannedAt || item.createdAt)) next.qtySettledFor = next.lastScannedAt;
   }
   // "Hồi sinh" dòng đã Ngừng theo dõi (quantity 0 -> dương) PHẢI chặn trùng "cùng lô" giống hệt lúc tạo
   // mới/đổi Hạn Sử Dụng — không chỉ check khi expiryDate đổi (dup-check cũ bỏ sót đúng trường hợp này:

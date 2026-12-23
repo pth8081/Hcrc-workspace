@@ -113,6 +113,25 @@ async function main() {
       const res = await sim([row(1, 4, 5)], [[15, 9], [45, 12], [75, 16]], (s, m) => { if (m === 45) { const r = s.shelfRecords[0]; r.quantity = 3; r.lastScannedAt = formatCreatedAt(new Date(T0.getTime() + 1000)); trackShelfRecount(r, 4, 12); } });
       assert.deepStrictEqual(res, ['4', '3', '0']);
     });
+    await test('v32.87: chỉ sửa ghi chú thì giữ mốc đã chốt', async () => {
+      const { applyShelfRecordEdit } = require('../lib/shelfStockEdit');
+      const res = await sim([row(1, 4, 5)], [[15, 5], [45, 7], [75, 9]], (s, m) => { if (m === 45) s.shelfRecords[0] = applyShelfRecordEdit(s.shelfRecords[0], { quantity: 4, expiryDate: '', note: 'x' }, { username: 'a', name: 'A', perms: { admin: true } }, [], { M: 7 }); });
+      assert.deepStrictEqual(res, ['4', '4', '0']);
+    });
+    await test('v32.87: dòng chỉ có mã vạch vừa ghi nhận không bị ghi 0 theo số bán của mã chung mã vạch', async () => {
+      const m = { ...old(1, 3), maVach: '893' }, v = { ...row(2, 4), maHang: '', maVach: '893' };
+      assert.strictEqual((await sim([m, v], [[15, 5], [45, 5]])).pop().split('/')[1], '4');
+    });
+    await test('v32.87: có lượt số bán mới là chạy, dù màn hình người dùng lấy; cùng lượt thì không chạy lại', async () => {
+      const store = { unsettled: true, shelfRecords: [old(1, 6)], storeExternalCodes: { A: '004' }, salesByMaDiem: { '004': { byMaHang: { M: 6 } } }, salesQuantitySyncState: { lastResult: { status: 'ERROR', at: 'x' } } };
+      const { runShelfAutoSoldOutIfNewSales: go, cleanup } = requireFreshShelfAutoSoldOut(store);
+      try {
+        assert.strictEqual((await go()).skipped, true);
+        store.salesQuantitySyncState = { lastResult: { status: 'OK', at: 't1' } };
+        assert.strictEqual((await go()).markedCount, 1); assert.strictEqual((await go()).skipped, true);
+        store.salesQuantitySyncState = { lastResult: { status: 'OK', at: 't2' } }; assert.strictEqual((await go()).markedCount, 0);
+      } finally { cleanup(); }
+    });
     await test('v32.87: số bán còn sót của hôm qua không được dùng', async () => {
       assert.deepStrictEqual(await sim([old(1, 6)], [[-1500, 50]]), ['6']);
     });

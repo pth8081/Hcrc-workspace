@@ -52,9 +52,20 @@ function needsSettle(r) {
 function withSettledBase(r, sold) {
   if (!isShelfRecordCreatedToday(countedKey(r)) || (Number(r.quantity) <= 0 && !r.soldOutSince)) return r;
   const today = localIsoDate(new Date());
-  const settled = r.qtySettledFor === countedKey(r) ? Number(r.qtySettledBase) || 0 : sold;
+  // Dòng chỉ có mã vạch (chung mã vạch với dòng có mã hàng): không biết số bán riêng để chốt mốc nên không tự đánh dấu.
+  const settled = !r.maHang ? Infinity : r.qtySettledFor === countedKey(r) ? Number(r.qtySettledBase) || 0 : sold;
   const marks = r.qtyDropDay === today ? r : { ...r, qtyDropDay: today, qtyDropSum: 0, qtyCountBase: undefined, qtyNewBase: undefined };
   return { ...marks, qtyCountBase: Math.max(Number(marks.qtyCountBase) || 0, settled) };
+}
+
+// Chạy khi có lượt số bán MỚI, bất kể ai lấy: màn hình đang mở cũng gọi đồng bộ và thường giành mất lượt 30 phút của tick
+// nền, nên không dựa vào kết quả đồng bộ của chính tick đó. Chỉ gọi ở tiến trình lập lịch (server.js).
+let lastHandledSync = null;
+async function runShelfAutoSoldOutIfNewSales() {
+  const last = ((await getAppDataValue('salesQuantitySyncState')) || {}).lastResult;
+  if (!last || last.status !== 'OK' || last.at === lastHandledSync) return { skipped: true };
+  lastHandledSync = last.at;
+  return runShelfAutoSoldOut();
 }
 
 async function runShelfAutoSoldOut() {
@@ -73,8 +84,9 @@ async function runShelfAutoSoldOut() {
         const codes = [...new Set(String(raw).split(',').map(s => s.trim()).filter(Boolean))];
         if (!codes.length) continue;
         const map = await getSalesQuantityMapForMaDiems(codes);
+        const day = localIsoDate(new Date());
         // Chỉ số lấy trong HÔM NAY: số hôm qua còn sót (siêu thị chưa bán gì hôm nay) không được trừ vào hôm nay.
-        const entries = codes.map(c => map[c]).filter(e => e && e.fetchedAt && localIsoDate(new Date(e.fetchedAt)) === localIsoDate(new Date()));
+        const entries = codes.map(c => map[c]).filter(e => e && e.fetchedAt && localIsoDate(new Date(e.fetchedAt)) === day);
         if (!entries.length) continue; // chưa có snapshot (vừa khởi động, hoặc chưa đồng bộ thành công lần nào)
         const fetchedAt = Math.min(...entries.map(e => new Date(e.fetchedAt).getTime()));
         const byMaHang = {};
@@ -96,6 +108,7 @@ async function runShelfAutoSoldOut() {
             console.error(`⛔ jobs/shelfAutoSoldOut: không ghi được mốc số bán (recordId=${r.id}, dept=${dept}) —`, err.message);
           }
         }
+        if (localIsoDate(new Date()) !== day) continue; // sang ngày mới trong lúc ghi mốc: số bán này là của hôm qua
         const allocation = computeShelfSalesAllocationByRecordId(deptRecords, byMaHang);
         // Chỉ đánh dấu khi CẢ HAI cách chia đều ra hết hàng: phần bán trễ dồn sang dòng cũ cũng không được làm dòng cũ hết nhầm.
         const cautious = computeShelfSalesAllocationByRecordId(deptRecords.map(r => withSettledBase(r, soldOf(r))), byMaHang);
@@ -141,4 +154,4 @@ async function runShelfAutoSoldOut() {
   return { markedCount, errorCount };
 }
 
-module.exports = { runShelfAutoSoldOut, SYSTEM_USER };
+module.exports = { runShelfAutoSoldOut, runShelfAutoSoldOutIfNewSales, SYSTEM_USER };

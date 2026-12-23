@@ -15633,7 +15633,9 @@ hiển thị: không thêm quyền, không đổi dữ liệu hay quy trình duy
   **thêm sau mốc đó** đủ hết số trên kệ thì mới tự đánh dấu. BRGMART lỗi nhiều giờ rồi số về dồn một lần cũng không bị đánh dấu nhầm.
 - Dòng cũ không đếm trong ngày vẫn tự đánh dấu như trước, trừ khi phần bán trễ khiến chưa chắc.
 - **Cột Còn Lại không đổi**, nên có lúc hiện 0 mà dòng chưa chuyển "Đã bán hết". Kệ còn hàng thì đếm lại rồi bấm Cập Nhật; hết thật thì bấm
-  "✅ Bán Hết". Hàng bán hết ngay trong lúc chờ mốc sẽ không tự đánh dấu, cần bấm tay.
+  "✅ Bán Hết". **Chỉ cần có hàng bán trong lúc chờ mốc** (kể cả 1 cái) thì dòng đó thường không tự
+  đánh dấu nữa, vì hệ thống không biết cái đó bán trước hay sau lúc đếm: hết hàng phải bấm tay. Dòng chỉ có mã vạch cũng vậy.
+- Việc đánh dấu chạy theo mọi lượt số bán mới, kể cả lượt do người dùng mở màn hình. Trước đây nhiều người mở màn hình thì ít khi chạy.
 - Số bán của hôm qua còn sót không bao giờ được dùng để đánh dấu hôm nay.
 
 **Triển khai**: chỉ copy code + `pm2 restart`.
