@@ -90,6 +90,7 @@ function countDayOf(text) {
 // countDrops: số bán mà các lần đếm đã nhận — để lib/shelfPriorSales.js không trừ phần đó sang dòng khác. Mỗi phần tử:
 // - f, t: ngày đếm lần trước, ngày đếm lần này. q: số đã bán giữa 2 lần; null = đếm tăng (có bổ sung hàng), nhận trọn.
 // - b: số bán của ngày f lúc đếm lần trước. Phần bán trước mốc đó không thuộc dòng này; không có b thì không nhận gì ở ngày f.
+// - e: số bán của ngày t lúc đếm tăng: phần nhận trọn dừng ở đó, bán sau lần đếm thì trừ vào số vừa đếm.
 // - z = 1: hệ thống tự đánh dấu bán hết. Phân bổ coi như dòng còn q hàng tới hết ngày t, để dòng khác không bị trừ thêm.
 const COUNT_DROP_KEEP_DAYS = 35;
 // Mốc số bán của ngày đếm: qtySettledBase (đã tính số BRGMART về trễ, jobs/shelfAutoSoldOut.js) nếu có, không thì số lúc đếm.
@@ -107,7 +108,7 @@ function countDropsOf(r, quantity = r.quantity) {
   const f = countDayOf(r.soldOutSince) || t;
   return [{ f, t, q: Number(r.soldOutQty) }];
 }
-function pushCountDrop(next, prev, quantity, now, auto) {
+function pushCountDrop(next, prev, quantity, now, auto, soldNow) {
   const t = localIsoDate(now);
   const oldest = localIsoDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() - COUNT_DROP_KEEP_DAYS));
   const list = countDropsOf(next, prev).filter(x => x && x.t >= oldest).map(x => ({ ...x }));
@@ -116,9 +117,13 @@ function pushCountDrop(next, prev, quantity, now, auto) {
     const drop = { f: countDayOf(countedAtOf(next)) || t, t, q: quantity > prev ? null : quantity === prev ? prev : Math.round((prev - quantity) * 1000) / 1000 };
     if (base !== undefined && (settled || !auto)) drop.b = base;
     if (auto) drop.z = 1;
+    if (drop.q === null && soldNow !== null) drop.e = soldNow;
     // Đếm nhiều lần trong ngày: gộp lại, giữ mốc của lần đầu.
     const same = !auto && list.find(x => !x.z && x.f === drop.f && x.t === t);
-    if (same) same.q = same.q === null || drop.q === null ? null : Math.round((same.q + drop.q) * 1000) / 1000;
+    if (same) {
+      same.q = same.q === null || drop.q === null ? null : Math.round((same.q + drop.q) * 1000) / 1000;
+      if (same.q === null && soldNow !== null) same.e = soldNow; else delete same.e;
+    }
     else list.push(drop);
   }
   next.countDrops = list;
@@ -140,7 +145,7 @@ function trackShelfRecount(next, prevQuantity, soldSoFar, auto) {
   const known = soldSoFar !== undefined && soldSoFar !== null && Number.isFinite(Number(soldSoFar));
   const base = known ? Math.max(0, Number(soldSoFar)) : null;
   const round = (n) => Math.round(n * 1000) / 1000;
-  if (prev > 0 || quantity > 0) pushCountDrop(next, prev, Math.max(0, quantity), now, auto);
+  if (prev > 0 || quantity > 0) pushCountDrop(next, prev, Math.max(0, quantity), now, auto, base);
   if (quantity > 0) next.countedAt = formatCreatedAt(now);
   const sameDay = next.qtyDropDay === day;
   const used = sameDay ? round((Number(next.qtyDropSum) || 0) + (Number(next.soldOutStock) || 0)) : 0;

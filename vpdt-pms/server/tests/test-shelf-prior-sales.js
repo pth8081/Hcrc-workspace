@@ -70,6 +70,17 @@ const test = async (name, fn) => { try { await fn(); passed++; console.log(`PASS
     const sales = Object.fromEntries(Array.from({ length: 10 }, (_, i) => [i + 1, 6]));
     assert.strictEqual(prior([a, lot(2, 10, 11)], sales)[2], 0);
   });
+  await test('Đếm lại hôm nay rồi bán hết (tự đánh dấu hoặc bấm tay): Còn Lại của dòng khác không đổi', () => {
+    const left = (recs, sold) => computeShelfSalesAllocationByRecordId(recs, { M: sold }, computePriorSold(recs, days({ 1: 5 }))).get(2).remainingToday;
+    for (const auto of [true, false]) {
+      const a = lot(1, 5, 4); trackShelfRecount(a, 10, 0); a.lastScannedAt = formatCreatedAt(new Date());
+      const b = lot(2, 9, 4), before = left([a, b], 6);
+      const gone = { ...a, quantity: 0 }; trackShelfRecount(gone, 5, 6, auto);
+      assert.strictEqual(left([gone, b], 6), before, 'auto=' + auto);
+    }
+    const c = lot(1, 0, 4); trackShelfRecount(c, 5, 4, false); // chưa đếm lại: 5 cái đã bán hôm qua
+    assert.strictEqual(left([c, lot(2, 9, 4)], 4), 5);
+  });
   await test('Hai mã hàng chung mã vạch: mỗi mã trừ đúng dòng của mình', () => {
     const a = lot(1, 9, 5, { maHang: 'A', maVach: 'V' }), b = lot(2, 9, 5, { maHang: 'B', maVach: 'V' });
     assert.deepStrictEqual(prior([a, b], { 2: { A: 2, B: 5 } }), { 1: 2, 2: 5 });

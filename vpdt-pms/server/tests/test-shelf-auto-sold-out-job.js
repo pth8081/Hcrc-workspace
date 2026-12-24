@@ -136,6 +136,25 @@ async function main() {
   await test('v32.93: dòng A hết không kéo dòng B về 0 (ngày đếm A đã bán nhiều trước lúc đếm)', async () => {
     assert.strictEqual(await twice([cnt(1, 10, 5, 50), cnt(2, 8, 3)], { 5: 50, 2: 10 }), '0/8 0/8 0/8');
   });
+  await test('v32.93: 2 dòng cùng mã đếm khác giờ, dòng A hết trong ngày → sang hôm sau dòng B không bị kéo về 0', async () => {
+    const RealDate = Date, base = new RealDate(); let now = 0;
+    const set = (dayOff, h) => { const d = new RealDate(base); d.setDate(d.getDate() + dayOff); d.setHours(h, 0, 0, 0); now = d.getTime(); };
+    global.Date = class extends RealDate { constructor(...a) { super(...(a.length ? a : [now])); } static now() { return now; } };
+    try {
+      const mk = (id, q, exp, sold) => { const t = formatCreatedAt(new Date()); const r = { id, dept: 'A', shelfLocationId: id, maHang: 'M', maVach: '', quantity: q, expiryDate: exp, createdAt: t, lastScannedAt: t }; markShelfNewCount(r, sold); return r; };
+      const store = { unsettled: true, shelfRecords: [], storeExternalCodes: { A: '004' }, salesByMaDiem: { '004': { byMaHang: { M: 10 } } }, daily: {} };
+      const { runShelfAutoSoldOut, cleanup } = requireFreshShelfAutoSoldOut(store);
+      const go = async (sold) => { store.salesByMaDiem['004'].byMaHang = { M: sold }; store.fetchedAt = store.stockAt = new Date().toISOString(); await runShelfAutoSoldOut(); return store.shelfRecords.map(r => r.quantity).join('/'); };
+      try {
+        set(0, 14); store.shelfRecords.push(mk(1, 8, '2027-02-01', 10)); set(0, 15); await go(10);
+        set(0, 16); store.shelfRecords.push(mk(2, 5, '2027-04-01', 11)); set(0, 17); await go(11);
+        set(0, 21); assert.strictEqual(await go(18), '0/5');
+        store.daily[iso(0)] = { M: 18 };
+        set(1, 8); assert.strictEqual(await go(0), '0/5', 'hôm sau, chưa bán thêm');
+        assert.strictEqual(await go(5), '0/0', 'bán thêm 5 thì B mới hết');
+      } finally { cleanup(); }
+    } finally { global.Date = RealDate; }
+  });
   await test('v32.93: dữ liệu trước bản này (qtyDropSum) không mất phần đã trừ khi tự đánh dấu', async () => {
     assert.strictEqual(await twice([cnt(1, 3, 3, 7, { qtyDropSum: 7 }), cnt(2, 6, 10)], { 3: 7, 1: 3 }), '0/6 0/6 0/6');
   });
