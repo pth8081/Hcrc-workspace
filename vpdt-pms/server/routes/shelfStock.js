@@ -34,6 +34,9 @@ const { fixUploadedFilename } = require('../lib/uploadFilename');
 const { getAppDataValue, withLockedAppDataValue } = require('../lib/appData');
 const { getSystemInventoryForMaDiem, isInventoryApiConfigured, syncSystemInventory, resolveInventoryApiCreds } = require('../jobs/inventorySync');
 const { syncTodaySalesQuantity, getSalesQuantitySyncNote, isFetchedToday } = require('../jobs/salesQuantitySync');
+const { getCompletedDays, getDailySalesForMaDiems } = require('../lib/salesQuantityDailyStore');
+const { computePriorSold, loadDailySalesByDept, splitCodes, shiftDay, localIsoDate } = require('../lib/shelfPriorSales');
+const { countedAtOf } = require('../lib/shelfRecordUpsert');
 const { getSalesQuantityMapForMaDiems } = require('../lib/salesQuantitySnapshotStore');
 const { fetchSalesQuantityReport, SalesQuantityApiAuthError, SalesQuantityApiIncompleteError, SalesQuantityApiFilterError, MAX_FILTER_CODES, SALES_QTY_FIELDS } = require('../lib/salesQuantityApiClient');
 const { assertSafeExternalUrl } = require('../lib/ssrfGuard');
@@ -436,6 +439,52 @@ router.get('/sales-quantity/report-all', async (req, res) => {
   }
 });
 
+// GET /sales-quantity/history[?own=1] — số bán các ngày ĐÃ QUA, đọc từ CSDL. own=1: siêu thị đang thao tác; không có: mọi siêu
+// thị người gọi được xem báo cáo. Client tự cộng thêm phần hôm nay. Mỗi siêu thị:
+//   prior: { [id dòng]: { q: đã bán từ lúc đếm tới hết hôm qua, at: lúc đếm mà q được tính theo } }
+//   s6/s29: { maHang: số bán } của 6/29 ngày trước hôm nay (chỉ mã có ghi nhận trên kệ)
+// have6/have29: số ngày đã lấy được trong mỗi khoảng. Chưa chạy schema.sql/chưa lấy được ngày nào: { ready: false }.
+router.get('/sales-quantity/history', async (req, res) => {
+  try {
+    const depts = req.query.own
+      ? [(await getShelfEffectiveUserFromReq(req)).dept]
+      : [...resolveShelfReportableDepts(req.freshUser, (await getAppDataValue('stores')) || [])];
+    const storeExternalCodes = (await getAppDataValue('storeExternalCodes')) || {};
+    const deptCodes = new Map(depts.map(d => [d, splitCodes(storeExternalCodes[d])]).filter(([d, c]) => d && c.length));
+    const allRecords = deptCodes.size ? (await getAllForCollection('shelfRecords')).filter(r => deptCodes.has(r.dept)) : [];
+    const history = deptCodes.size ? await loadDailySalesByDept(deptCodes, allRecords) : null;
+    if (!history) return res.json({ ready: false, byDept: {} });
+    const today = localIsoDate(new Date());
+    const recent = (n) => [...history.doneDays].filter(d => d >= shiftDay(today, -n));
+    const days6 = recent(6), days29 = recent(29);
+    const recordsByDept = new Map();
+    for (const r of allRecords) {
+      if (!recordsByDept.has(r.dept)) recordsByDept.set(r.dept, []);
+      recordsByDept.get(r.dept).push(r);
+    }
+    const byDept = {};
+    for (const [dept, days] of history.byDept) {
+      const records = recordsByDept.get(dept) || [];
+      const codes = [...new Set(records.map(r => r.maHang).filter(Boolean).map(String))];
+      const sumOf = (list) => {
+        const out = {};
+        for (const code of codes) {
+          const sum = list.reduce((n, d) => n + (Number(days.get(d)[code]) || 0), 0);
+          if (sum) out[code] = Math.round(sum * 1000) / 1000;
+        }
+        return out;
+      };
+      const byId = new Map(records.map(r => [r.id, r]));
+      const prior = {};
+      computePriorSold(records, days).forEach((q, id) => { if (q > 0) prior[id] = { q, at: countedAtOf(byId.get(id)) }; });
+      byDept[dept] = { prior, s6: sumOf(days6), s29: sumOf(days29) };
+    }
+    res.json({ ready: true, have6: days6.length, have29: days29.length, byDept });
+  } catch (err) {
+    sendCatchError(res, err, 'GET /api/shelf-stock/sales-quantity/history');
+  }
+});
+
 // GET /sales-quantity/report-range?dateFrom=YYYY-MM-DD&dateTo=YYYY-MM-DD — "📑 Báo Cáo" chọn khoảng
 // ngày tuỳ ý. Gọi THẲNG (live) sang đối tác mỗi lần xem (KHÔNG cache CSDL — xem chú thích đầu khối) —
 // server tự CỘNG DỒN theo (dept, maHang) trước khi trả về client, KHÔNG trả nguyên hàng chục nghìn dòng
@@ -493,9 +542,24 @@ router.get('/sales-quantity/report-range', async (req, res) => {
     const codes = [...maDiemToDept.keys()];
     let maDiem = codes.length <= MAX_FILTER_CODES ? codes.join(',') : undefined;
     const byDept = {};
+    const addSold = (dept, maHang, qty) => { const m = (byDept[dept] ||= {}); m[maHang] = (m[maHang] || 0) + (Number(qty) || 0); };
+    // Ngày đã qua có sẵn trong CSDL thì lấy luôn, chỉ hỏi đối tác ngày còn thiếu và hôm nay.
+    let stored = null, storedDays = null;
+    try {
+      const today = localIsoDate(new Date());
+      storedDays = await getCompletedDays(dateFrom, dateTo);
+      if (storedDays) storedDays.delete(today);
+      if (storedDays && storedDays.size) stored = await getDailySalesForMaDiems(codes, dateFrom, dateTo);
+    } catch (err) {
+      console.error('⛔ /sales-quantity/report-range: không đọc được số bán đã lưu, lấy trực tiếp từ BRGMART —', err.message);
+    }
     for (let ms = fromMs; ms <= toMs; ms += 86400000) {
       if (res.destroyed) return; // người xem đã đóng trang — thôi gọi tiếp sang đối tác
       const day = new Date(ms).toISOString().slice(0, 10);
+      if (stored && storedDays.has(day)) {
+        for (const code of codes) for (const [maHang, qty] of Object.entries((stored[code] && stored[code].get(day)) || {})) addSold(maDiemToDept.get(code), maHang, qty);
+        continue;
+      }
       let rows;
       try {
         const fetchDay = () => fetchSalesQuantityReport({ baseUrl: creds.baseUrl, apiKey: creds.apiKey, dateFrom: day, dateTo: day, maDiem, pageSize: 1000, fields: SALES_QTY_FIELDS });
@@ -522,8 +586,7 @@ router.get('/sales-quantity/report-range', async (req, res) => {
         if (!dept) continue;
         const maHang = row && row.maHang ? String(row.maHang) : '';
         if (!maHang) continue;
-        if (!byDept[dept]) byDept[dept] = {};
-        byDept[dept][maHang] = (byDept[dept][maHang] || 0) + (Number(row.soLuongBan) || 0);
+        addSold(dept, maHang, row.soLuongBan);
       }
     }
     res.json({ byDept, dayCount, dateFrom, dateTo });

@@ -43,6 +43,20 @@ function makeFakeSalesSnapshotStoreForShelf(store) {
     }
   };
 }
+// Tồn kho hệ thống: mặc định mọi mã đều đã hết (0); bài kiểm tra tồn kho đặt store.stock = {maHang: tồn} (thiếu mã = không biết).
+function makeFakeInventoryStore(store) {
+  return { async getSnapshotMapForMaDiems(codes) {
+    const rows = Object.entries(store.stock || Object.fromEntries(store.shelfRecords.filter(r => r.maHang).map(r => [r.maHang, 0]))).map(([maHang, soLuongTon]) => ({ maHang, soLuongTon }));
+    return Object.fromEntries(codes.filter(c => !(store.noStockFor || []).includes(c)).map((c, i) => [c, { rows: i ? [] : rows, fetchedAt: store.stockAt || new Date().toISOString() }]));
+  } };
+}
+// Số bán các ngày trước: store.daily = { 'YYYY-MM-DD': {maHang: số} }, không đặt = chưa có bảng.
+function makeFakeDailyStore(store) {
+  return {
+    async getCompletedDays() { if (store.dailyError) throw new Error('CSDL lỗi'); return store.daily ? new Map(Object.keys(store.daily).map(d => [d, new Date()])) : null; },
+    async getDailySalesForMaDiems(codes) { return Object.fromEntries(codes.map((c, i) => [c, new Map(i ? [] : Object.entries(store.daily))])); }
+  };
+}
 function requireFreshShelfAutoSoldOut(store) {
   // Mặc định coi các dòng đã chốt mốc từ lúc chưa bán gì; bài kiểm tra chốt mốc đặt store.unsettled.
   if (!store.unsettled) store.shelfRecords.forEach(r => { if (r.qtySettledFor === undefined) { r.qtySettledFor = r.lastScannedAt || r.createdAt; r.qtySettledBase = 0; } });
@@ -50,6 +64,12 @@ function requireFreshShelfAutoSoldOut(store) {
   const appDataPath = require.resolve('../lib/appData');
   const snapshotStorePath = require.resolve('../lib/salesQuantitySnapshotStore');
   const jobPath = require.resolve('../jobs/shelfAutoSoldOut');
+  const inventoryPath = require.resolve('../lib/inventorySnapshotStore');
+  const dailyPath = require.resolve('../lib/salesQuantityDailyStore');
+  const priorPath = require.resolve('../lib/shelfPriorSales');
+  require.cache[inventoryPath] = { id: inventoryPath, filename: inventoryPath, loaded: true, exports: makeFakeInventoryStore(store) };
+  require.cache[dailyPath] = { id: dailyPath, filename: dailyPath, loaded: true, exports: makeFakeDailyStore(store) };
+  delete require.cache[priorPath];
   require.cache[recordStorePath] = { id: recordStorePath, filename: recordStorePath, loaded: true, exports: makeFakeRecordStore(store) };
   require.cache[appDataPath] = { id: appDataPath, filename: appDataPath, loaded: true, exports: makeFakeAppDataForShelf(store) };
   require.cache[snapshotStorePath] = { id: snapshotStorePath, filename: snapshotStorePath, loaded: true, exports: makeFakeSalesSnapshotStoreForShelf(store) };
@@ -62,6 +82,7 @@ function requireFreshShelfAutoSoldOut(store) {
       delete require.cache[appDataPath];
       delete require.cache[snapshotStorePath];
       delete require.cache[jobPath];
+      [inventoryPath, dailyPath, priorPath].forEach(p => delete require.cache[p]);
     }
   };
 }
@@ -81,6 +102,107 @@ async function main() {
   const T0 = new Date(Date.now() - 1000); // lúc đếm
   const at = formatCreatedAt(T0), min = (m) => new Date(T0.getTime() + m * 60000).toISOString();
   const row = (id, quantity, sold, over) => { const r = { id, dept: 'A', shelfLocationId: 1, maHang: 'M', maVach: '', quantity, expiryDate: '', createdAt: at, lastScannedAt: at, ...over }; if (sold !== undefined) markShelfNewCount(r, sold); return r; };
+  // ----- v32.93: trừ từ lúc đếm + điều kiện tồn kho -----
+  const iso = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  const ago = (n) => { const d = new Date(); d.setDate(d.getDate() - n); d.setHours(9, 0, 0, 0); return formatCreatedAt(d); };
+  const job93 = async (extra) => {
+    const store = { shelfRecords: [{ id: 1, dept: 'A', shelfLocationId: 1, maHang: 'M', maVach: '', quantity: 10, expiryDate: '', createdAt: ago(5), lastScannedAt: ago(5) }], storeExternalCodes: { A: '004' }, salesByMaDiem: { '004': { byMaHang: { M: 2 } } }, ...extra };
+    const { runShelfAutoSoldOut, cleanup } = requireFreshShelfAutoSoldOut(store);
+    try { await runShelfAutoSoldOut(); } finally { cleanup(); }
+    return store.shelfRecords.map(r => r.quantity).join('/');
+  };
+  const daily = { [iso(5)]: { M: 50 }, [iso(3)]: { M: 5 }, [iso(1)]: { M: 3 } };
+  await test('v32.93: 5 + 3 các ngày trước + 2 hôm nay = 10 → hết, tồn kho 0 → đánh dấu; ngày đếm (50) không tính', async () => {
+    assert.strictEqual(await job93({ daily }), '0');
+    assert.strictEqual(await job93({ daily: { [iso(5)]: { M: 50 }, [iso(1)]: { M: 3 } } }), '10', 'mới bán 5 từ lúc đếm: chưa hết');
+  });
+  await test('v32.93: ước tính hết nhưng tồn kho còn / không biết / thiếu tồn kho 1 Mã Điểm → KHÔNG ghi về 0', async () => {
+    assert.strictEqual(await job93({ daily, stock: { M: 4 } }), '10');
+    assert.strictEqual(await job93({ daily, stock: { KHAC: 0 } }), '10');
+    assert.strictEqual(await job93({ daily, storeExternalCodes: { A: '004,005' }, noStockFor: ['005'] }), '10');
+    assert.strictEqual(await job93({ daily, stock: { M: -2 } }), '0', 'tồn âm coi như hết');
+  });
+  await test('v32.93: tồn kho lấy đã quá 24 giờ → coi như không biết, KHÔNG ghi về 0', async () => {
+    assert.strictEqual(await job93({ daily, stockAt: new Date(Date.now() - 25 * 3600000).toISOString() }), '10');
+  });
+  // Các lỗi review tìm ra: đánh dấu dòng A rồi chạy lại với cùng số bán thì dòng B không được bị kéo về 0 theo.
+  const twice = async (shelfRecords, dailyN, today) => {
+    const store = { unsettled: true, shelfRecords, storeExternalCodes: { A: '004' }, salesByMaDiem: { '004': { byMaHang: { M: today || 0 } } }, daily: Object.fromEntries(Object.entries(dailyN).map(([n, q]) => [iso(Number(n)), { M: q }])) };
+    const { runShelfAutoSoldOut, cleanup } = requireFreshShelfAutoSoldOut(store); const out = [];
+    try { for (let i = 0; i < 3; i++) { await runShelfAutoSoldOut(); out.push(store.shelfRecords.map(r => r.quantity).join('/')); } } finally { cleanup(); }
+    return out.join(' ');
+  };
+  const cnt = (id, quantity, n, base, over) => ({ id, dept: 'A', shelfLocationId: id, maHang: 'M', maVach: '', quantity, expiryDate: '2027-01-0' + id, createdAt: ago(n), lastScannedAt: ago(n), ...(base === undefined ? {} : { qtyDropDay: iso(n), qtyDropSum: 0, qtyCountBase: base, qtySettledFor: ago(n), qtySettledBase: base }), ...over });
+  await test('v32.93: dòng A hết không kéo dòng B về 0 (ngày đếm A đã bán nhiều trước lúc đếm)', async () => {
+    assert.strictEqual(await twice([cnt(1, 10, 5, 50), cnt(2, 8, 3)], { 5: 50, 2: 10 }), '0/8 0/8 0/8');
+  });
+  await test('v32.93: 2 dòng cùng mã đếm khác giờ, dòng A hết trong ngày → sang hôm sau dòng B không bị kéo về 0', async () => {
+    const RealDate = Date, base = new RealDate(); let now = 0;
+    const set = (dayOff, h) => { const d = new RealDate(base); d.setDate(d.getDate() + dayOff); d.setHours(h, 0, 0, 0); now = d.getTime(); };
+    global.Date = class extends RealDate { constructor(...a) { super(...(a.length ? a : [now])); } static now() { return now; } };
+    try {
+      const mk = (id, q, exp, sold) => { const t = formatCreatedAt(new Date()); const r = { id, dept: 'A', shelfLocationId: id, maHang: 'M', maVach: '', quantity: q, expiryDate: exp, createdAt: t, lastScannedAt: t }; markShelfNewCount(r, sold); return r; };
+      const store = { unsettled: true, shelfRecords: [], storeExternalCodes: { A: '004' }, salesByMaDiem: { '004': { byMaHang: { M: 10 } } }, daily: {} };
+      const { runShelfAutoSoldOut, cleanup } = requireFreshShelfAutoSoldOut(store);
+      const go = async (sold) => { store.salesByMaDiem['004'].byMaHang = { M: sold }; store.fetchedAt = store.stockAt = new Date().toISOString(); await runShelfAutoSoldOut(); return store.shelfRecords.map(r => r.quantity).join('/'); };
+      try {
+        set(0, 14); store.shelfRecords.push(mk(1, 8, '2027-02-01', 10)); set(0, 15); await go(10);
+        set(0, 16); store.shelfRecords.push(mk(2, 5, '2027-04-01', 11)); set(0, 17); await go(11);
+        set(0, 21); assert.strictEqual(await go(18), '0/5');
+        store.daily[iso(0)] = { M: 18 };
+        set(1, 8); assert.strictEqual(await go(0), '0/5', 'hôm sau, chưa bán thêm');
+        assert.strictEqual(await go(5), '0/0', 'bán thêm 5 thì B mới hết');
+      } finally { cleanup(); }
+    } finally { global.Date = RealDate; }
+  });
+  for (const recount of [true, false]) await test(`v32.93: số bán về trễ thuộc dòng A${recount ? ', tối đếm lại A' : ''} → sáng hôm sau dòng B không bị ghi về 0`, async () => {
+    const RealDate = Date, base = new RealDate(); let now = 0;
+    const set = (dayOff, h, m = 0) => { const d = new RealDate(base); d.setDate(d.getDate() + dayOff); d.setHours(h, m, 0, 0); now = d.getTime(); };
+    global.Date = class extends RealDate { constructor(...a) { super(...(a.length ? a : [now])); } static now() { return now; } };
+    try {
+      const mk = (id, q, exp, sold) => { const t = formatCreatedAt(new Date()); const r = { id, dept: 'A', shelfLocationId: id, maHang: 'M', maVach: '', quantity: q, expiryDate: exp, createdAt: t, lastScannedAt: t }; if (sold !== undefined) markShelfNewCount(r, sold); return r; };
+      const store = { unsettled: true, shelfRecords: [], storeExternalCodes: { A: '004' }, salesByMaDiem: { '004': { byMaHang: { M: 0 } } }, daily: {} };
+      const { runShelfAutoSoldOut, cleanup } = requireFreshShelfAutoSoldOut(store);
+      const go = async (sold) => { store.salesByMaDiem['004'].byMaHang = { M: sold }; store.fetchedAt = store.stockAt = new Date().toISOString(); await runShelfAutoSoldOut(); return store.shelfRecords.map(r => r.quantity).join('/'); };
+      try {
+        set(-1, 9); store.shelfRecords.push(mk(2, 5, '2027-01-01'));
+        set(0, 8); store.shelfRecords.push(mk(1, 10, '2027-02-01', 0));
+        set(0, 8, 30); assert.strictEqual(await go(5), '5/10');
+        if (recount) { set(0, 20); const a = store.shelfRecords[1]; a.quantity = 5; trackShelfRecount(a, 10, 5); a.lastScannedAt = formatCreatedAt(new Date()); set(0, 21); await go(5); }
+        store.daily[iso(0)] = { M: 5 };
+        set(1, 8); assert.strictEqual((await go(0)).split('/')[0], '5');
+        assert.strictEqual((await go(0)).split('/')[0], '5', 'chạy lại');
+      } finally { cleanup(); }
+    } finally { global.Date = RealDate; }
+  });
+  await test('v32.93: dữ liệu trước bản này (qtyDropSum) không mất phần đã trừ khi tự đánh dấu', async () => {
+    assert.strictEqual(await twice([cnt(1, 3, 3, 7, { qtyDropSum: 7 }), cnt(2, 6, 10)], { 3: 7, 1: 3 }), '0/6 0/6 0/6');
+  });
+  await test('v32.93: số bán về trễ của ngày đếm không làm hết hàng sau nửa đêm', async () => {
+    assert.strictEqual(await twice([cnt(1, 3, 1, 5, { qtySettledBase: 8 })], { 1: 8 }), '3 3 3', 'đã chốt mốc 8');
+    assert.strictEqual(await twice([cnt(1, 3, 1, 5, { qtySettledFor: undefined })], { 1: 8 }), '3 3 3', 'chưa kịp chốt mốc');
+    assert.strictEqual(await twice([cnt(1, 3, 1, 5)], { 1: 8 }), '0 0 0', 'bán sau mốc thì vẫn trừ');
+  });
+  await test('v32.93: ngẫu nhiên 3000 ca — chạy lại với cùng số bán thì không đổi gì thêm', async () => {
+    let seed = 7; const rnd = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor(seed / 65536) % n; };
+    let marked = 0;
+    for (let k = 0; k < 3000; k++) {
+      const rows = Array.from({ length: 2 + rnd(3) }, (_, i) => { const n = rnd(8); return cnt(i + 1, 1 + rnd(12), n, rnd(3) ? rnd(12) : undefined, { expiryDate: `2027-0${1 + rnd(9)}-01`, ...(rnd(4) ? {} : { countDrops: [{ f: iso(n + rnd(4)), t: iso(n), q: rnd(5) ? 1 + rnd(9) : null, ...(rnd(2) ? { b: rnd(9) } : {}) }] }) }); });
+      const text = JSON.stringify(rows), d = Object.fromEntries(Array.from({ length: 9 }, (_, i) => [i + 1, rnd(3) ? rnd(12) : 0])), t = rnd(3) ? rnd(12) : 0;
+      const r = (await twice(rows, d, t)).split(' ');
+      if (r[0].split('/').includes('0')) marked++;
+      assert(r[0] === r[1] && r[1] === r[2], `ca ${k}: ${r.join(' ')} | ${JSON.stringify(d)} | ${t} | ${text}`);
+    }
+    assert(marked > 500, 'phải có đủ ca đánh dấu: ' + marked);
+  });
+  await test('v32.93: mã không bán hôm nay nhưng các ngày trước đã bán hết → đánh dấu', async () => {
+    assert.strictEqual(await job93({ daily: { [iso(2)]: { M: 12 } }, salesByMaDiem: { '004': { byMaHang: { KHAC: 1 } } } }), '0');
+  });
+  await test('v32.93: chưa có bảng hoặc đọc số bán ngày cũ bị lỗi → chỉ trừ hôm nay, không hỏng job', async () => {
+    assert.strictEqual(await job93({}), '10');
+    assert.strictEqual(await job93({ daily, dailyError: true }), '10');
+    assert.strictEqual(await job93({ salesByMaDiem: { '004': { byMaHang: { M: 10 } } } }), '0');
+  });
   const old = (id, quantity) => row(id, quantity, undefined, { createdAt: '08:00:00 01/01/2026', lastScannedAt: '08:00:00 01/01/2026' });
   const sim = async (records, rounds, hook) => { // rounds: [[phút sau lúc đếm, số bán]]
     const store = { unsettled: true, shelfRecords: records, storeExternalCodes: { A: '004' }, salesByMaDiem: { '004': { byMaHang: {} } } };

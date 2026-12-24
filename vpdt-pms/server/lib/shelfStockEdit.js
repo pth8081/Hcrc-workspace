@@ -5,7 +5,7 @@
 // re-fetch từ session, KHÔNG tin quyền/dept trong JWT) — trả về bản ghi MỚI hoặc throw HttpError. KHÔNG
 // tự đọc/ghi DB — route gọi qua withLockedRecordForCollection() để khoá/ghi thật.
 const { HttpError } = require('./httpErrors');
-const { formatCreatedAt, trackShelfRecount, soldSoFarOf } = require('./shelfRecordUpsert');
+const { formatCreatedAt, trackShelfRecount, soldSoFarOf, countedAtOf } = require('./shelfRecordUpsert');
 
 // getShelfEffectiveUser()/getShelfEffectiveUserFromReq() (11/2026) — quyền shelfAnyStoreAccess ("🔑 Được
 // Chọn Siêu Thị Bất Kỳ"): người được cấp quyền này chọn 1 siêu thị bất kỳ ở màn Kiểm Soát Hàng Hóa, client
@@ -185,6 +185,7 @@ function applyShelfRecordEdit(item, body, user, allRecords, salesByMaHang) {
     // đếm lại là "Quá Khứ" (isShelfRecordCreatedToday() đọc lastScannedAt||createdAt, module-vanhanh.js)
     // dù số lượng vừa được xác nhận lại ngay hôm nay — nay set lại NGAY ĐÂY, đúng ngữ nghĩa "đổi quantity
     // = vừa kiểm/đếm lại lô này", cùng công thức formatCreatedAt() dùng ở route upsert.
+    if (!recounted) next.countedAt = countedAtOf(item);
     next.lastScannedAt = formatCreatedAt(new Date());
     // Chỉ sửa ghi chú/hạn dùng: số đếm không đổi nên giữ mốc số bán đã chốt (jobs/shelfAutoSoldOut.js), gắn theo giờ mới.
     if (!recounted && item.qtySettledFor && item.qtySettledFor === (item.lastScannedAt || item.createdAt)) next.qtySettledFor = next.lastScannedAt;

@@ -34,7 +34,8 @@ function shelfSoldOutQtyToday(r) {
 //    Nhận trong khoảng [ghi nhận, lần đếm] trước; còn thiếu thì lấy tiếp ở đoạn sau, vì số BRGMART về trễ hơn lúc đếm.
 // 2. Còn lại trừ lần lượt vào các dòng đã đếm xong trước đoạn đó. Dòng cũ chưa đếm lại thì tính từ đầu ngày.
 // HAI BẢN PHẢI GIỐNG NHAU: allocateShelfLots() ở public/js/module-vanhanh.js.
-function allocateShelfLots(lots, sold) {
+// prior: phần đã bán các ngày trước, trừ khỏi số lượng trước khi chia số bán hôm nay.
+function allocateShelfLots(lots, sold, prior) {
   const round = (n) => Math.round(n * 1000) / 1000;
   const today = localIsoDate(new Date());
   // Dòng bán hết hôm nay: phần số lượng vừa hết vẫn chia như hàng còn trên kệ, xem trackShelfRecount().
@@ -49,7 +50,7 @@ function allocateShelfLots(lots, sold) {
     return { i, qty: counted[i], from: (tracked && lot.qtyNewBase) || 0, to: tracked && lot.qtyCountBase !== undefined ? lot.qtyCountBase : 0 };
   });
   const soldOf = lots.map(() => 0);
-  const stock = lots.map(lot => Math.max(0, Number(lot.quantity) || 0) || goneStock(lot));
+  const stock = lots.map(lot => Math.max(0, round((Math.max(0, Number(lot.quantity) || 0) || goneStock(lot)) - ((prior && prior.get(lot.id)) || 0))));
   const marks = [...new Set([0, ...claims.flatMap(c => [c.from, c.to])])].filter(m => m < sold).sort((a, b) => a - b);
   marks.forEach((start, k) => {
     let left = round((marks[k + 1] ?? sold) - start);
@@ -80,16 +81,8 @@ function splitGroupsByCode(groups) {
   });
 }
 
-// records: mảng shelfRecords — CALLER lo lọc đúng 1 dept (hàm này KHÔNG tự lọc dept, để linh hoạt cho
-// test/caller) — chỉ tự lọc dòng còn hàng + dòng vừa bán hết hôm nay (nhận trước phần đã bán).
-// salesByMaHang: {maHang: soLuongBan} — CHỈ truyền snapshot "Bán Hôm Nay" khi dùng cho tự động hoá
-// (jobs/shelfAutoSoldOut.js) — KHÔNG BAO GIỜ truyền "Tổng Bán" (khoảng ngày tuỳ chọn) vào mục đích ghi
-// dữ liệu tự động, đúng thiết kế đã thống nhất với người dùng.
-// Trả về Map(recordId -> {soldToday, remainingToday}).
-function computeShelfSalesAllocationByRecordId(records, salesByMaHang) {
-  const result = new Map();
-  if (!salesByMaHang) return result;
-  const items = (records || []).filter(r => r && (Number(r.quantity) > 0 || shelfSoldOutQtyToday(r) > 0));
+// Gom các dòng CÙNG sản phẩm (chung maHang HOẶC maVach, bắc cầu).
+function groupBySameProduct(items) {
   const dsuParent = new Map();
   const dsuFind = (x) => { while (dsuParent.get(x) !== x) { dsuParent.set(x, dsuParent.get(dsuParent.get(x))); x = dsuParent.get(x); } return x; };
   const dsuUnion = (a, b) => { const ra = dsuFind(a), rb = dsuFind(b); if (ra !== rb) dsuParent.set(ra, rb); };
@@ -109,7 +102,21 @@ function computeShelfSalesAllocationByRecordId(records, salesByMaHang) {
     g.records.push(r);
     if (!g.maHang && r.maHang) g.maHang = r.maHang;
   });
-  for (const g of splitGroupsByCode([...groups.values()])) {
+  return [...groups.values()];
+}
+
+// records: mảng shelfRecords — CALLER lo lọc đúng 1 dept (hàm này KHÔNG tự lọc dept, để linh hoạt cho
+// test/caller) — chỉ tự lọc dòng còn hàng + dòng vừa bán hết hôm nay (nhận trước phần đã bán).
+// salesByMaHang: {maHang: soLuongBan} — CHỈ truyền snapshot "Bán Hôm Nay" khi dùng cho tự động hoá
+// (jobs/shelfAutoSoldOut.js) — KHÔNG BAO GIỜ truyền "Tổng Bán" (khoảng ngày tuỳ chọn) vào mục đích ghi
+// dữ liệu tự động, đúng thiết kế đã thống nhất với người dùng.
+// Trả về Map(recordId -> {soldToday, remainingToday}).
+// prior (tuỳ chọn): Map(id -> số đã bán các ngày trước, từ lúc đếm), xem lib/shelfPriorSales.js.
+function computeShelfSalesAllocationByRecordId(records, salesByMaHang, prior) {
+  const result = new Map();
+  if (!salesByMaHang) return result;
+  const items = (records || []).filter(r => r && (Number(r.quantity) > 0 || shelfSoldOutQtyToday(r) > 0));
+  for (const g of splitGroupsByCode(groupBySameProduct(items))) {
     if (!g.maHang) continue;
     const soldQtyTotal = salesByMaHang[g.maHang];
     if (soldQtyTotal === undefined) continue;
@@ -132,9 +139,9 @@ function computeShelfSalesAllocationByRecordId(records, salesByMaHang) {
     });
     // soLuongBan có thể ÂM (trả hàng ròng trong ngày, tài liệu đối tác xác nhận) — clamp về 0, không
     // "cộng ngược" làm Còn Lại hiện CAO HƠN số đã ghi nhận.
-    allocateShelfLots(sortedLots, Math.max(0, Number(soldQtyTotal) || 0)).forEach((v, id) => result.set(id, v));
+    allocateShelfLots(sortedLots, Math.max(0, Number(soldQtyTotal) || 0), prior).forEach((v, id) => result.set(id, v));
   }
   return result;
 }
 
-module.exports = { computeShelfSalesAllocationByRecordId, isShelfRecordCreatedToday };
+module.exports = { groupBySameProduct, computeShelfSalesAllocationByRecordId, isShelfRecordCreatedToday };

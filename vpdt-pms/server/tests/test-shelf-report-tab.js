@@ -139,7 +139,7 @@ async function openReportTab(page) {
       // Cột "Tồn Kho Hệ Thống" là td thứ 8 (1-based) — [dept, maHang, tenHang, quầy kệ, số lượng, trạng
       // thái, hạn sử dụng, Tồn Kho Hệ Thống, ...] — xem renderShelfReportTable().
       sysStockValues: Array.from(document.querySelectorAll('#shelfReportBody tr')).map(tr => ({
-        dept: tr.children[0]?.textContent.trim(), maHang: tr.children[1]?.textContent.trim(), sysStock: tr.children[10]?.textContent.trim()
+        dept: tr.children[0]?.textContent.trim(), maHang: tr.children[1]?.textContent.trim(), sysStock: tr.children[14]?.textContent.trim()
       }))
     }));
     console.log('[Kịch bản 2 - Quản lý vùng]', info2);
@@ -228,7 +228,7 @@ async function openReportTab(page) {
     const infoImmediate = await page.evaluate(() => ({
       rowCount: document.querySelectorAll('#shelfReportBody tr').length,
       headerText: document.getElementById('shelfReportHeader').textContent,
-      sysStockValues: Array.from(document.querySelectorAll('#shelfReportBody tr')).map(tr => tr.children[10]?.textContent.trim())
+      sysStockValues: Array.from(document.querySelectorAll('#shelfReportBody tr')).map(tr => tr.children[14]?.textContent.trim())
     }));
     console.log('[Kịch bản 3 - Ngay lập tức, mạng còn đang tải]', infoImmediate);
     assert.strictEqual(infoImmediate.rowCount, 5, `LỖI (bug tái hiện): bảng phải hiện ĐỦ 5 dòng NGAY LẬP TỨC dù lượt gọi mạng tra Tồn Kho Hệ Thống còn đang chạy, thực tế: ${infoImmediate.rowCount} dòng`);
@@ -240,7 +240,7 @@ async function openReportTab(page) {
     await page.waitForTimeout(1600);
     const infoAfter = await page.evaluate(() => ({
       rowCount: document.querySelectorAll('#shelfReportBody tr').length,
-      sysStockValues: Array.from(document.querySelectorAll('#shelfReportBody tr')).map(tr => ({ maHang: tr.children[1]?.textContent.trim(), dept: tr.children[0]?.textContent.trim(), sysStock: tr.children[10]?.textContent.trim() }))
+      sysStockValues: Array.from(document.querySelectorAll('#shelfReportBody tr')).map(tr => ({ maHang: tr.children[1]?.textContent.trim(), dept: tr.children[0]?.textContent.trim(), sysStock: tr.children[14]?.textContent.trim() }))
     }));
     console.log('[Kịch bản 3 - Sau khi mạng tải xong, tự cập nhật]', infoAfter);
     assert.strictEqual(infoAfter.rowCount, 5, 'LỖI: vẫn phải giữ đủ 5 dòng sau khi mạng tải xong');

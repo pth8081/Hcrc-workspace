@@ -103,6 +103,7 @@ const { checkShelfStockThresholdAlerts } = require('./jobs/shelfStockThresholdAl
 const { checkShelfStockReconDigestAlerts } = require('./jobs/shelfStockReconDigestAlert');
 const { syncSystemInventory } = require('./jobs/inventorySync');
 const { syncTodaySalesQuantity } = require('./jobs/salesQuantitySync');
+const { syncDailySalesHistory } = require('./jobs/salesQuantityDailySync');
 const { resumePriceSyncs } = require('./jobs/priceSync');
 const { runShelfAutoSoldOutIfNewSales } = require('./jobs/shelfAutoSoldOut');
 const { runDsmartAutoDeleteExpiredPrices } = require('./jobs/dsmartAutoDeleteExpiredPrices');
@@ -610,6 +611,8 @@ async function start() {
       setInterval(() => {
         syncTodaySalesQuantity().then(() => runShelfAutoSoldOutIfNewSales()).catch(err => console.error('⛔ shelfAutoSoldOut (tick) lỗi:', err.message));
       }, 5 * 60 * 1000);
+      // Số bán từng ngày đã qua: lấy bù 30 ngày lần đầu, sau đó mỗi ngày 1 lượt — xem jobs/salesQuantityDailySync.js.
+      setInterval(() => { syncDailySalesHistory().catch(err => console.error('⛔ salesQuantityDailySync lỗi:', err.message)); }, 5 * 60 * 1000);
       // "🔁 Tự động xoá khi hết hạn" (Hỗ Trợ IT > Cài Đặt Giá Bán Buôn, 12/2026) — 10 phút/lần đủ sát giờ
       // đã đặt (vd 23:00) mà không cần job theo phút; tự tắt hẳn nếu chưa bật autoDeleteEnabled (xem
       // jobs/dsmartAutoDeleteExpiredPrices.js).

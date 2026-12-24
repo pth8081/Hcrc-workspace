@@ -58,7 +58,7 @@ async function main() {
       maHang: tr.children[3]?.textContent.trim(),
       expiryDate: tr.children[8]?.textContent.trim(),
       soldToday: tr.children[5]?.textContent.trim(),
-      remainingToday: tr.children[7]?.textContent.trim()
+      remainingToday: tr.children[7]?.querySelector('span')?.textContent.trim()
     })));
 
     await run.run('SKU999: Lô Hôm Nay (hết hạn MUỘN hơn) PHẢI bị trừ TRƯỚC Lô Quá Khứ (hết hạn SỚM hơn) — ngược hẳn FEFO-thuần-theo-hạn cũ', async () => {
@@ -98,7 +98,7 @@ async function main() {
         maHang: tr.children[3]?.textContent.trim(),
         expiryDate: tr.children[8]?.textContent.trim(),
         soldToday: tr.children[5]?.textContent.trim(),
-        remainingToday: tr.children[7]?.textContent.trim()
+        remainingToday: tr.children[7]?.querySelector('span')?.textContent.trim()
       })));
       const loHomNay = rows.find(r => r.maHang === 'SKU999' && r.expiryDate === '10/6/2027');
       assert(!!loHomNay, `phải tìm thấy lô hôm nay SKU999 (10/6/2027), thực tế: ${JSON.stringify(rows)}`);
