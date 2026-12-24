@@ -1773,9 +1773,11 @@ async function insertRecordsBatch(collection, records) {
     }
   }
 }
-async function createForCollection(collection, builderFn) {
+// skipExisting: builderFn không dùng danh sách hiện có thì không đọc cả bảng (DsmartWholesalePriceEntries thật: 34.000 dòng,
+// 147MB, đọc lại cho MỖI dòng giá làm up giá chậm và quá hạn 15 giây).
+async function createForCollection(collection, builderFn, { skipExisting = false } = {}) {
   if (DEDICATED_TABLES[collection]) {
-    const existing = await getAllDedicatedRecords(collection);
+    const existing = skipExisting ? [] : await getAllDedicatedRecords(collection);
     const record = await builderFn(existing);
     return insertDedicatedRecord(collection, record);
   }

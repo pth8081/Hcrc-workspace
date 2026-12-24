@@ -934,7 +934,7 @@ router.post('/preview', uploadRateLimiter, (req, res) => {
     if (!req.file) return res.status(400).json({ error: 'Thiếu tệp cần tải lên' });
     try {
       const { rows } = await parseWholesalePriceFile(req.file.buffer);
-      const existingActive = await getAllForCollection('dsmartWholesalePriceEntries');
+      const { items: existingActive } = await queryDedicatedRecords('dsmartWholesalePriceEntries', { where: { Status: 'ACTIVE' } });
       // Tra DEALER + SKU_DEF NGAY ở bước xem trước (12/2026, theo yêu cầu người dùng: "nên kt mã ncc và mã
       // hàng trong review thay vì khi ấn ghi") — cả 2 trước nay CHỈ được tra ở bước ghi thật
       // insertWholesalePrice() (Mã Khách B2B qua validateDealerExists(), Mã Sản Phẩm qua
@@ -1030,6 +1030,23 @@ const APPLY_ROW_CONCURRENCY = 5;
 // sự cố vừa báo) sẽ tự động chuyển sang xử lý TUẦN TỰ hoàn toàn (đúng 1 dòng/lượt) — chậm hơn chạy song
 // song nhưng KHÔNG còn tự tranh chấp khoá, loại bỏ hẳn nguồn gốc timeout này.
 const SAME_CUST_ID_CONCURRENCY_WINDOW = 8;
+// File xếp hết khách này mới đến khách kia: cả cửa sổ trên có thể chỉ gồm 1 khách và phải chạy từng dòng. Khi chưa đủ khách
+// khác nhau thì nhìn xa hơn trong hàng đợi (2000 = số dòng tối đa của 1 lượt ghi).
+const SAME_CUST_ID_WIDE_WINDOW = 2000;
+function pickDistinctCustRows(candidates) {
+  const seenCustIds = new Set();
+  const items = [];
+  for (const c of candidates) {
+    const custId = String(c.r?.custId || '').trim();
+    if (custId) {
+      if (seenCustIds.has(custId)) continue; // để dành cho lượt rút kế tiếp, tránh đồng thời với dòng cùng khách ở lượt NÀY
+      seenCustIds.add(custId);
+    }
+    items.push(c);
+    if (items.length >= APPLY_ROW_CONCURRENCY) break;
+  }
+  return items;
+}
 
 router.post('/apply', uploadRateLimiter, async (req, res) => {
   const rows = Array.isArray(req.body?.rows) ? req.body.rows : [];
@@ -1362,16 +1379,10 @@ async function runApplyQueueDrainLoop() {
       // thường, không có rủi ro tranh chấp khoá thật nào để tránh.
       const candidates = await applyQueueStore.listAnyQueueItems(APPLY_ROW_CONCURRENCY * SAME_CUST_ID_CONCURRENCY_WINDOW);
       if (!candidates.length) break;
-      const seenCustIds = new Set();
-      const items = [];
-      for (const c of candidates) {
-        const custId = String(c.r?.custId || '').trim();
-        if (custId) {
-          if (seenCustIds.has(custId)) continue; // để dành cho lượt rút kế tiếp, tránh đồng thời với dòng cùng khách ở lượt NÀY
-          seenCustIds.add(custId);
-        }
-        items.push(c);
-        if (items.length >= APPLY_ROW_CONCURRENCY) break;
+      let items = pickDistinctCustRows(candidates);
+      if (items.length < APPLY_ROW_CONCURRENCY && candidates.length >= APPLY_ROW_CONCURRENCY * SAME_CUST_ID_CONCURRENCY_WINDOW) {
+        items = pickDistinctCustRows(await applyQueueStore.listAnyQueueItems(SAME_CUST_ID_WIDE_WINDOW));
+        if (!items.length) break;
       }
 
       // Cache job + preValidatedCustIds THEO LƯỢT (không phải theo dòng) — gộp 1 lượt kiểm tra Mã Khách
