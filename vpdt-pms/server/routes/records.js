@@ -5051,7 +5051,7 @@ async function cleanupDraftProfileOnOnboardingClosed(hrProcessItem, actorUser, r
 async function syncDraftProfileOnOnboardingEdited(hrProcessItem, actorUser, routeLabel) {
   if (!hrProcessItem || hrProcessItem.processType !== 'ONBOARDING' || !hrProcessItem.employeeCode) return { linked: false, blocked: false, blockedMessage: null };
   try {
-    const orgChartVersions = await getAppDataValue('orgChartVersions');
+    const orgChartVersions = await getAppDataValue('orgChartVersions').catch(() => null); // lỗi đọc phụ: vẫn gắn hồ sơ, chỉ bỏ qua gán chức vụ
     let position = { assigned: false, warning: null };
     let linked = false;
     let blockedMessage = null;
@@ -5092,8 +5092,12 @@ async function syncDraftProfileOnOnboardingEdited(hrProcessItem, actorUser, rout
       }
       // Hồ sơ của người ĐANG LÀM VIỆC thuộc quy trình khác (trùng mã): không được chuyển sang quy trình này dù còn trống chức vụ.
       if (profile && !['DRAFT', 'INACTIVE'].includes(profile.status) && profile.processId != null && profile.processId !== hrProcessItem.id) {
-        blockedMessage = `Mã Nhân Viên "${hrProcessItem.employeeCode}" là hồ sơ của 1 nhân viên ĐANG LÀM VIỆC thuộc quy trình khác (#${profile.processId}) — hai quy trình đang trùng mã. Vui lòng đổi Mã Nhân Viên của quy trình này qua "✏️ Sửa Quy Trình" rồi đồng bộ lại.`;
-        return arr;
+        // Quy trình cũ đã huỷ và tạo lại cho đúng người đó thì vẫn cho nối.
+        const oldProc = (await getAllForCollection('hrProcesses')).find(p => p.id === profile.processId);
+        const nameKey = (n) => String(n || '').trim().toLowerCase().replace(/\s+/g, ' ');
+        const samePerson = oldProc?.status === 'CANCELLED' && !!nameKey(oldProc.fullName) && nameKey(oldProc.fullName) === nameKey(hrProcessItem.fullName);
+        if (!samePerson) blockedMessage = `Mã Nhân Viên "${hrProcessItem.employeeCode}" là hồ sơ của 1 nhân viên ĐANG LÀM VIỆC thuộc quy trình khác (#${profile.processId}) — hai quy trình đang trùng mã. Vui lòng đổi Mã Nhân Viên của quy trình này qua "✏️ Sửa Quy Trình" rồi đồng bộ lại.`;
+        if (blockedMessage) return arr;
       }
       // Chỉ gỡ hồ sơ Nháp CŨ (quy trình này vừa đổi SANG mã khác, bỏ lại mã trước) SAU KHI đã xác nhận
       // mã MỚI an toàn để relink — nếu bị chặn ở trên mà vẫn gỡ hồ sơ cũ trước thì quy trình này mất
@@ -5136,10 +5140,7 @@ async function syncDraftProfileOnOnboardingEdited(hrProcessItem, actorUser, rout
         profile.onboardingQueueCancelReason = null; profile.onboardingQueueCancelledAt = null; profile.onboardingQueueCancelledBy = null;
         linked = true;
       }
-      if (profile.dept !== hrProcessItem.employeeDept || profile.jobTitle !== hrProcessItem.employeeJobTitle) {
-        employeeProfile.clearBackfilledPosition(profile, actorUser.username, actorUser.name, 'quy trình đã đổi phòng ban/chức danh');
-      }
-      position = employeeProfile.fillMissingPositionFromOnboarding(profile, hrProcessItem, orgChartVersions, arr, actorUser.username, actorUser.name);
+      position = employeeProfile.syncPositionFromOnboarding(profile, hrProcessItem, orgChartVersions, arr, actorUser.username, actorUser.name);
       return arr;
     });
     if (blockedMessage) {

@@ -67,7 +67,7 @@ const server = http.createServer(app).listen(0, '127.0.0.1', async () => {
   await test('Đổi mã A→B→C rồi người khác dùng lại B: B về đúng người mới, không bị khoá', async () => {
     REC.hrProcesses = [proc(1, 'A', PN), proc(2, 'Z', NT)]; APP.employeeProfiles = [prof('A', { processId: 1, onboardingQueueStatus: 'PENDING' }), prof('Z', { processId: 2, onboardingQueueStatus: 'PENDING' })];
     await editP(1, { employeeCode: 'B' }); assert.strictEqual(P('B').positionKey, 'pn-bh');
-    await editP(1, { employeeCode: 'C' }); assert.deepStrictEqual([P('B').positionKey, P('B').dept, P('B').processId], [null, null, null]);
+    await editP(1, { employeeCode: 'C' }); assert.deepStrictEqual([P('B').positionKey, P('B').dept, P('B').processId, P('B').positionHistory.length], [null, null, null, 0]);
     const r = await editP(2, { employeeCode: 'B' }); assert.strictEqual(r.positionWarning, null, JSON.stringify(r)); assert.strictEqual(P('B').processId, 2); assert.strictEqual(pos('B'), `nt-bh|${NT}|${BH}`); assert.strictEqual(P('C').positionKey, 'pn-bh');
   });
   await test('Đổi mã B, đổi phòng ban, đổi mã C, đổi lại B: chức vụ luôn theo quy trình', async () => {
@@ -87,11 +87,21 @@ const server = http.createServer(app).listen(0, '127.0.0.1', async () => {
     const r = await call('POST', '/api/records/hrProcesses/2/sync-draft-profile'); assert.strictEqual(r.status, 409); assert.ok(/ĐANG LÀM VIỆC/.test(r.error));
     assert.deepStrictEqual([P('E').processId, P('E').positionKey], [1, null]);
     const s = await editP(2, { phone: '0888' }); assert.strictEqual(s.status, 200); assert.ok(/ĐANG LÀM VIỆC/.test(s.positionWarning));
+    REC.hrProcesses[0].status = 'CANCELLED'; assert.strictEqual((await call('POST', '/api/records/hrProcesses/2/sync-draft-profile')).status, 409, 'khác tên thì vẫn chặn');
+    REC.hrProcesses[1].fullName = 'nv  1'; assert.strictEqual((await call('POST', '/api/records/hrProcesses/2/sync-draft-profile')).status, 200); assert.strictEqual(P('E').processId, 2);
   });
   await test('Chức vụ Nhân Sự cố ý gỡ, hoặc hồ sơ đã nghỉ việc: không tự gán lại', async () => {
     REC.hrProcesses = [proc(1, 'F', PN), proc(2, 'G', PN)]; APP.employeeProfiles = [prof('F', { status: 'ACTIVE', processId: 1, positionHistory: [{ newPositionKey: null, note: 'Buộc gỡ' }] }), prof('G', { status: 'INACTIVE', processId: 2, updatedAt: 'cũ' })];
-    await call('POST', '/api/records/hrProcesses/1/sync-draft-profile'); await call('POST', '/api/records/hrProcesses/2/sync-draft-profile');
+    const f = await call('POST', '/api/records/hrProcesses/1/sync-draft-profile'); await call('POST', '/api/records/hrProcesses/2/sync-draft-profile'); assert.ok(/gỡ trước đó/.test(f.positionWarning));
     assert.deepStrictEqual([P('F').positionKey, P('G').positionKey, P('G').updatedAt], [null, null, 'cũ']);
+  });
+  await test('Tên trên cây khác tên danh mục, hoặc cây đổi tên/không đọc được: sửa SĐT không gỡ chức vụ, không thêm dòng lịch sử', async () => {
+    REC.hrProcesses = [proc(1, 'H', PN)]; APP.employeeProfiles = [prof('H', { status: 'ACTIVE', processId: 1 })];
+    APP.orgChartVersions[0].nodes[0].departmentRef = 'PN2 danh mục';
+    await call('POST', '/api/records/hrProcesses/1/sync-draft-profile'); assert.strictEqual(P('H').positionKey, 'pn-bh'); assert.strictEqual(P('H').dept, 'PN2 danh mục');
+    await editP(1, { phone: '0111' }); await call('POST', '/api/records/hrProcesses/1/sync-draft-profile'); assert.strictEqual(P('H').positionHistory.length, 1);
+    APP.orgChartVersions[0].nodes[0].nodeName = 'Tên mới'; await call('POST', '/api/records/hrProcesses/1/sync-draft-profile'); assert.strictEqual(P('H').positionKey, 'pn-bh');
+    APP.orgChartVersions = null; await call('POST', '/api/records/hrProcesses/1/sync-draft-profile'); assert.deepStrictEqual([P('H').positionKey, P('H').positionHistory.length], ['pn-bh', 1]);
   });
   await test('Mã NV ↔ Tài Khoản: hiện tạm theo quy trình + cờ chưa gán; tạo tài khoản lấy đúng Vị Trí siêu thị', async () => {
     const data = { users: [], hrProcesses: [proc(1, 'BL3889', PN)], employeeProfiles: [prof('BL3889', { status: 'ACTIVE', processId: 1 }), prof('X1', { status: 'ACTIVE', dept: NT, jobTitle: BH, posType: 'STORE' }), prof('X2', { status: 'ACTIVE' })] };
