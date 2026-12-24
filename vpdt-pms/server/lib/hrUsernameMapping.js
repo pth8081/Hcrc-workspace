@@ -75,6 +75,7 @@ function findWhitespaceIssues(appData) {
 // hiển thị qua processId khi hồ sơ chưa liên kết tài khoản nào, xem employeeProfile.js).
 function computeUsernameMappingReport(appData) {
   const profiles = (appData.employeeProfiles || []).filter(p => p && ELIGIBLE_STATUSES.has(p.status));
+  const deptByUsername = new Map((appData.users || []).map(u => [u.username, u.dept]));
   const processById = new Map((appData.hrProcesses || []).map(x => [x.id, x]));
   const rows = profiles.map(p => {
     const name = resolveProfileDisplayName(p, appData.users, appData.hrProcesses) || '';
@@ -87,7 +88,7 @@ function computeUsernameMappingReport(appData) {
       // NV làm nhãn thay vì để trống, đỡ nhầm "không có ai" trên danh sách.
       name: name || p.employeeCode,
       hasName: !!name,
-      dept: p.dept || proc?.employeeDept || null, jobTitle: p.jobTitle || proc?.employeeJobTitle || null,
+      dept: p.dept || deptByUsername.get(p.username) || proc?.employeeDept || null, jobTitle: p.jobTitle || proc?.employeeJobTitle || null,
       posType: p.posType || proc?.employeePosType || null, positionMissing: !p.jobTitle,
       status: mappingStatusFor(p),
       currentUsername: p.username || null,

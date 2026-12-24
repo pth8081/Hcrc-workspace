@@ -63,6 +63,36 @@ const server = http.createServer(app).listen(0, '127.0.0.1', async () => {
     const r = await call('POST', '/api/records/hrProcesses/1/sync-draft-profile'); assert.strictEqual(r.status, 200); assert.ok(/KHÔNG tìm được vị trí/.test(r.positionWarning)); assert.strictEqual(P('C1').positionKey, null);
     APP.orgChartVersions = null; const a = await call('POST', '/api/hr-profile/by-code/C1/activate-onboarding'); assert.strictEqual(a.status, 200); assert.strictEqual(P('C1').status, 'ACTIVE');
   });
+  const editP = (id, body) => call('POST', `/api/records/hrProcesses/${id}/edit`, body);
+  await test('Đổi mã A→B→C rồi người khác dùng lại B: B về đúng người mới, không bị khoá', async () => {
+    REC.hrProcesses = [proc(1, 'A', PN), proc(2, 'Z', NT)]; APP.employeeProfiles = [prof('A', { processId: 1, onboardingQueueStatus: 'PENDING' }), prof('Z', { processId: 2, onboardingQueueStatus: 'PENDING' })];
+    await editP(1, { employeeCode: 'B' }); assert.strictEqual(P('B').positionKey, 'pn-bh');
+    await editP(1, { employeeCode: 'C' }); assert.deepStrictEqual([P('B').positionKey, P('B').dept, P('B').processId], [null, null, null]);
+    const r = await editP(2, { employeeCode: 'B' }); assert.strictEqual(r.positionWarning, null, JSON.stringify(r)); assert.strictEqual(P('B').processId, 2); assert.strictEqual(pos('B'), `nt-bh|${NT}|${BH}`); assert.strictEqual(P('C').positionKey, 'pn-bh');
+  });
+  await test('Đổi mã B, đổi phòng ban, đổi mã C, đổi lại B: chức vụ luôn theo quy trình', async () => {
+    REC.hrProcesses = [proc(1, 'A', PN)]; APP.employeeProfiles = [prof('A', { processId: 1, onboardingQueueStatus: 'PENDING' })];
+    await editP(1, { employeeCode: 'B' }); await editP(1, { employeePosType: 'STORE', employeeDept: NT, employeeJobTitle: BH }); assert.strictEqual(pos('B'), `nt-bh|${NT}|${BH}`);
+    await editP(1, { employeeCode: 'C' }); await editP(1, { employeeCode: 'B' });
+    assert.strictEqual(pos('B'), `nt-bh|${NT}|${BH}`); assert.strictEqual(P('B').processId, 1); assert.strictEqual(P('C').positionKey, null);
+  });
+  await test('Nhân Sự gán tay sau khi hệ thống gán bù: đổi phòng ban ở quy trình không ghi đè', async () => {
+    REC.hrProcesses = [proc(1, 'D', PN)]; APP.employeeProfiles = [prof('D', { status: 'ACTIVE', processId: 1 })];
+    await call('POST', '/api/records/hrProcesses/1/sync-draft-profile');
+    require('../lib/employeeProfile').applyPositionAssignment(P('D'), APP.orgChartVersions[0], 'nt-bh', null, 'hr1', 'NS', 'gán tay');
+    await editP(1, { phone: '0999' }); assert.strictEqual(pos('D'), `nt-bh|${NT}|${BH}`);
+  });
+  await test('Trùng mã với người đang làm việc: Đồng Bộ bị chặn, hồ sơ người đó không đổi', async () => {
+    REC.hrProcesses = [proc(1, 'E', PN), proc(2, 'E', NT)]; APP.employeeProfiles = [prof('E', { status: 'ACTIVE', processId: 1, username: 'E' })];
+    const r = await call('POST', '/api/records/hrProcesses/2/sync-draft-profile'); assert.strictEqual(r.status, 409); assert.ok(/ĐANG LÀM VIỆC/.test(r.error));
+    assert.deepStrictEqual([P('E').processId, P('E').positionKey], [1, null]);
+    const s = await editP(2, { phone: '0888' }); assert.strictEqual(s.status, 200); assert.ok(/ĐANG LÀM VIỆC/.test(s.positionWarning));
+  });
+  await test('Chức vụ Nhân Sự cố ý gỡ, hoặc hồ sơ đã nghỉ việc: không tự gán lại', async () => {
+    REC.hrProcesses = [proc(1, 'F', PN), proc(2, 'G', PN)]; APP.employeeProfiles = [prof('F', { status: 'ACTIVE', processId: 1, positionHistory: [{ newPositionKey: null, note: 'Buộc gỡ' }] }), prof('G', { status: 'INACTIVE', processId: 2, updatedAt: 'cũ' })];
+    await call('POST', '/api/records/hrProcesses/1/sync-draft-profile'); await call('POST', '/api/records/hrProcesses/2/sync-draft-profile');
+    assert.deepStrictEqual([P('F').positionKey, P('G').positionKey, P('G').updatedAt], [null, null, 'cũ']);
+  });
   await test('Mã NV ↔ Tài Khoản: hiện tạm theo quy trình + cờ chưa gán; tạo tài khoản lấy đúng Vị Trí siêu thị', async () => {
     const data = { users: [], hrProcesses: [proc(1, 'BL3889', PN)], employeeProfiles: [prof('BL3889', { status: 'ACTIVE', processId: 1 }), prof('X1', { status: 'ACTIVE', dept: NT, jobTitle: BH, posType: 'STORE' }), prof('X2', { status: 'ACTIVE' })] };
     const rows = Object.fromEntries(computeUsernameMappingReport(data).rows.map(r => [r.employeeCode, [r.dept, r.jobTitle, r.posType, r.positionMissing]]));

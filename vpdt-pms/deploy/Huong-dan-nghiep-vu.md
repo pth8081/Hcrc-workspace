@@ -15692,8 +15692,11 @@ hiển thị: không thêm quyền, không đổi dữ liệu hay quy trình duy
 
 - **Lỗi cũ**: nhân viên đã đi làm nhưng màn Mã NV ↔ Tài Khoản không hiện phòng ban/chức danh (BL3889, BL3900). Hồ Sơ Nhân Sự vẫn hiện vì lấy tạm từ
   quy trình Onboarding, thực ra hồ sơ **chưa được gán chức vụ chính thức**. Hay gặp khi đổi mã hoặc dùng lại mã cũ.
-- Nay hệ thống **tự gán chức vụ theo Phòng Ban/Chức Danh của quy trình** khi: Sửa Quy Trình, Đồng Bộ Hồ Sơ Nháp, kích hoạt/lưu hồ sơ Onboarding, hoàn
-  tất Onboarding. Chỉ gán khi hồ sơ còn trống; đã có chức vụ thì giữ nguyên. Cơ Cấu Tổ Chức không có vị trí khớp thì báo để Nhân Sự gán tay.
+- Nay hệ thống **tự gán chức vụ theo Phòng Ban/Chức Danh của quy trình** khi: Sửa Quy Trình, Đồng Bộ Hồ Sơ Nháp, kích hoạt hồ sơ Onboarding (kể cả Lưu &
+  Kích Hoạt), hoàn tất Onboarding. Chỉ gán khi hồ sơ còn trống; đã có chức vụ thì giữ nguyên. Cơ Cấu Tổ Chức không có vị trí khớp thì báo để Nhân Sự gán tay.
+- Chức vụ do hệ thống gán bù sẽ **đổi theo khi Sửa Quy Trình đổi phòng ban/chức danh**, và được gỡ khi quy trình đổi sang mã khác để mã cũ dùng lại
+  được. Chức vụ Nhân Sự gán tay, chức vụ Nhân Sự đã cố ý gỡ và hồ sơ đã nghỉ việc thì hệ thống không đụng tới.
+- Sửa Quy Trình mà hồ sơ không đồng bộ được (trùng mã với người khác) thì nay có cảnh báo, trước đây vẫn báo đã lưu.
 - Màn **Mã NV ↔ Tài Khoản** hiện phòng ban/chức danh giống Hồ Sơ Nhân Sự, kèm dòng "⚠️ Chưa gán chức vụ chính thức" cho hồ sơ còn thiếu. Lọc "Tất cả" để
   xem đủ danh sách.
 - **Hồ sơ cũ còn thiếu**: mở quy trình Onboarding, bấm **🔄 Đồng Bộ Hồ Sơ Nháp** là được gán. Quy trình đã hoàn tất thì vào Hồ Sơ Nhân Sự → 🏷️ Gán/Đổi
