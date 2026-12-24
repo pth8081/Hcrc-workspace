@@ -36,7 +36,7 @@ const test = async (name, fn) => { try { await fn(); passed++; console.log(`PASS
     assert.deepStrictEqual(prior([lot(1, 15, 0)], { 10: 40, 1: 9 }), { 1: 0 }, 'đếm sáng nay: không trừ gì');
   });
   await test('Biết số bán lúc đếm thì ngày đếm chỉ trừ phần bán sau đó', () => {
-    assert.deepStrictEqual(prior([lot(1, 15, 2, { qtyDropDay: D(2), qtyDropSum: 0, qtyCountBase: 7 })], { 2: 9, 1: 1 }), { 1: 3 });
+    assert.deepStrictEqual(prior([lot(1, 15, 2, { qtyDropDay: D(2), qtyDropSum: 0, qtyCountBase: 7, qtySettledFor: at(2), qtySettledBase: 7 })], { 2: 9, 1: 1 }), { 1: 3 });
   });
   await test('Không trừ quá số đã đếm; trả hàng (số âm) coi như 0; hàng cân không sai số', () => {
     assert.deepStrictEqual(prior([lot(1, 5, 9)], { 3: 4, 2: -3, 1: 4 }), { 1: 5 });
@@ -48,17 +48,27 @@ const test = async (name, fn) => { try { await fn(); passed++; console.log(`PASS
   });
   await test('Đếm lại 10 → 3: phần 7 đã bán không bị trừ sang dòng khác', () => {
     const a = lot(1, 3, 5); trackShelfRecount(a, 10, 0);
-    a.countDrops[0].t = D(2); a.countedAt = a.lastScannedAt = at(2); delete a.qtyDropDay; // coi như đếm lại 2 ngày trước
+    a.countDrops[0].t = D(2); delete a.countDrops[0].b; a.countedAt = a.lastScannedAt = at(2); delete a.qtyDropDay; // coi như đếm lại 2 ngày trước
     assert.strictEqual(a.countDrops[0].f, D(5)); assert.strictEqual(a.countDrops[0].q, 7);
     assert.deepStrictEqual(prior([a, lot(2, 20, 9)], { 4: 4, 3: 3, 1: 1 }), { 1: 1, 2: 0 });
   });
   await test('Dòng đã bán hết nhận phần của nó, dòng còn lại chỉ gánh phần dư', () => {
     const a = lot(1, 0, 5); trackShelfRecount(a, 10, 0, true);
-    assert.deepStrictEqual(prior([a, lot(2, 20, 9)], { 3: 6, 2: 6 }), { 2: 2 });
+    assert.deepStrictEqual(prior([a, lot(2, 20, 9)], { 3: 6, 2: 6 }), { 1: 10, 2: 2 });
   });
   await test('Dữ liệu cũ chưa có countDrops: dựng từ soldOutQty/soldOutAt', () => {
     const a = lot(1, 0, 3, { soldOutAt: at(3), soldOutQty: 6 });
     assert.deepStrictEqual(prior([a, lot(2, 20, 9)], { 3: 8, 2: 1 }), { 2: 3 });
+  });
+  await test('Đếm nhiều lần mỗi ngày trong nhiều ngày: không mất lần đếm nào', () => {
+    const RealDate = Date, a = lot(1, 100, 10);
+    for (let n = 10; n >= 1; n--) for (let i = 0; i < 3; i++) {
+      const now = new RealDate(); now.setDate(now.getDate() - n); now.setHours(10 + i, 0, 0, 0);
+      global.Date = class extends RealDate { constructor(...x) { super(...(x.length ? x : [now.getTime()])); } };
+      try { const prev = a.quantity; a.quantity = prev - 2; trackShelfRecount(a, prev, i * 2 + 2); a.lastScannedAt = formatCreatedAt(new RealDate(now)); } finally { global.Date = RealDate; }
+    }
+    const sales = Object.fromEntries(Array.from({ length: 10 }, (_, i) => [i + 1, 6]));
+    assert.strictEqual(prior([a, lot(2, 10, 11)], sales)[2], 0);
   });
   await test('Hai mã hàng chung mã vạch: mỗi mã trừ đúng dòng của mình', () => {
     const a = lot(1, 9, 5, { maHang: 'A', maVach: 'V' }), b = lot(2, 9, 5, { maHang: 'B', maVach: 'V' });

@@ -451,14 +451,14 @@ router.get('/sales-quantity/history', async (req, res) => {
       : [...resolveShelfReportableDepts(req.freshUser, (await getAppDataValue('stores')) || [])];
     const storeExternalCodes = (await getAppDataValue('storeExternalCodes')) || {};
     const deptCodes = new Map(depts.map(d => [d, splitCodes(storeExternalCodes[d])]).filter(([d, c]) => d && c.length));
-    const history = deptCodes.size ? await loadDailySalesByDept(deptCodes) : null;
+    const allRecords = deptCodes.size ? (await getAllForCollection('shelfRecords')).filter(r => deptCodes.has(r.dept)) : [];
+    const history = deptCodes.size ? await loadDailySalesByDept(deptCodes, allRecords) : null;
     if (!history) return res.json({ ready: false, byDept: {} });
     const today = localIsoDate(new Date());
     const recent = (n) => [...history.doneDays].filter(d => d >= shiftDay(today, -n));
     const days6 = recent(6), days29 = recent(29);
     const recordsByDept = new Map();
-    for (const r of await getAllForCollection('shelfRecords')) {
-      if (!deptCodes.has(r.dept)) continue;
+    for (const r of allRecords) {
       if (!recordsByDept.has(r.dept)) recordsByDept.set(r.dept, []);
       recordsByDept.get(r.dept).push(r);
     }

@@ -8,6 +8,19 @@ const DONE_MARK = '*';
 const CACHE_TTL_MS = 10 * 60 * 1000;
 const cache = new Map(); // maDiem -> { from, to, value: Map(ngày -> {maHang: số bán}), expiresAt }
 let missingTableWarned = false;
+// Job lưu số ở tiến trình lập lịch: báo các tiến trình khác bỏ số đang nhớ, nếu không ngày vừa lưu sẽ bị hiểu là "không bán gì".
+const CACHE_INVALIDATE_CHANNEL = 'salesQuantityDailyCacheInvalidate';
+process.on('message', (packet) => {
+  if (packet && packet.type === 'process:msg' && packet.data && packet.data.channel === CACHE_INVALIDATE_CHANNEL) clearCache();
+});
+let cacheVersion = 0;
+function clearCache() { cache.clear(); cacheVersion++; }
+function invalidateCache() {
+  clearCache();
+  if (typeof process.send !== 'function') return;
+  try { process.send({ type: 'process:msg', data: { channel: CACHE_INVALIDATE_CHANNEL } }); }
+  catch (err) { console.error('⛔ Không phát được tín hiệu xoá cache số bán từng ngày:', err.message); }
+}
 
 function isMissingTable(err) {
   if (!err || err.number !== 208) return false;
@@ -42,6 +55,7 @@ async function getDailySalesForMaDiems(maDiems, fromDay, toDay) {
     else need.push(code);
   }
   if (!need.length) return out;
+  const version = cacheVersion;
   try {
     const pool = await getPool();
     const request = pool.request().input('from', sql.NVarChar(10), fromDay).input('to', sql.NVarChar(10), toDay);
@@ -51,7 +65,7 @@ async function getDailySalesForMaDiems(maDiems, fromDay, toDay) {
     );
     for (const code of need) out[code] = new Map();
     for (const row of result.recordset) out[row.MaDiem]?.set(row.Ngay, JSON.parse(row.Payload));
-    for (const code of need) cache.set(code, { from: fromDay, to: toDay, value: out[code], expiresAt: Date.now() + CACHE_TTL_MS });
+    if (version === cacheVersion) for (const code of need) cache.set(code, { from: fromDay, to: toDay, value: out[code], expiresAt: Date.now() + CACHE_TTL_MS });
     return out;
   } catch (err) {
     if (isMissingTable(err)) return null;
@@ -73,7 +87,7 @@ async function saveDailySales(day, byMaDiem, fetchedAt) {
         .query('INSERT INTO dbo.SalesQuantityDaily (Ngay, MaDiem, FetchedAt, Payload) VALUES (@ngay, @maDiem, @fetchedAt, @payload)');
     }
     await tx.commit();
-    cache.clear();
+    invalidateCache();
   } catch (err) {
     await tx.rollback().catch(() => {});
     throw err;

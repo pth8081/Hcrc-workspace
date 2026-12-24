@@ -3935,11 +3935,11 @@ async function loadShelfOwnHistory(dept) {
   if (data || !c || c.dept !== dept || c.day !== day) shelfOwnHistoryCache = data ? { dept, day, at: Date.now(), data } : null;
 }
 // Map(id → đã bán các ngày trước). Dòng vừa đếm lại sau khi tải thì bỏ số cũ của dòng đó.
-function shelfPriorSold(cache, dept) {
+function shelfPriorSold(cache, dept, records) {
   const d = cache && cache.day === toShelfIsoDateOnly(new Date()) && (!cache.dept || cache.dept === dept) && cache.data.byDept[dept];
   if (!d) return null;
   const out = new Map();
-  (DB.shelfRecords || []).forEach(r => {
+  (records || DB.shelfRecords || []).forEach(r => {
     const p = r.dept === dept && d.prior[r.id];
     if (p && p.at === shelfCountedAt(r)) out.set(r.id, p.q);
   });
@@ -4048,7 +4048,7 @@ function allocateShelfLots(lots, sold, since, prior) {
     return { i, qty: counted[i], from: (tracked && lot.qtyNewBase) || 0, to: tracked && lot.qtyCountBase !== undefined ? lot.qtyCountBase : 0 };
   });
   const soldOf = lots.map(() => 0);
-  const stock = lots.map(lot => Math.max(0, round((Number(lot.quantity) || 0) - ((prior && prior.get(lot.id)) || 0))) || goneStock(lot));
+  const stock = lots.map(lot => Math.max(0, round((Math.max(0, Number(lot.quantity) || 0) || goneStock(lot)) - ((prior && prior.get(lot.id)) || 0))));
   const marks = [...new Set([0, ...claims.flatMap(c => [c.from, c.to])])].filter(m => m < sold).sort((a, b) => a - b);
   marks.forEach((start, k) => {
     let left = round((marks[k + 1] ?? sold) - start);
@@ -4129,6 +4129,7 @@ function computeShelfReportSalesByRecordId(byDept, since, priorOf) {
   const updatedAt = (r) => { const raw = r.lastScannedAt || r.createdAt; const d = raw && (parseVNDateTime(raw) || new Date(raw)); return d && !isNaN(d.getTime()) ? d.getTime() : 0; };
   recordsByDept.forEach((records, dept) => {
     const sales = byDept.get(dept);
+    const prior = priorOf && priorOf(dept, records);
     groupShelfRecordsBySameProduct(records).forEach(g => {
       const codes = [...new Set(g.records.map(r => r.maHang).filter(Boolean))];
       codes.forEach(code => {
@@ -4141,7 +4142,7 @@ function computeShelfReportSalesByRecordId(byDept, since, priorOf) {
         if (!usable.length) usable.push(lots.reduce((best, r) => (updatedAt(r) > updatedAt(best) ? r : best)));
         const round = (n) => Math.round(n * 1000) / 1000; // hàng cân: tránh 0.30000000000000004
         if (sold < 0) { result.set(usable[0].id, sold); return; }
-        const parts = allocateShelfLots(usable, sold, since, priorOf && priorOf(dept));
+        const parts = allocateShelfLots(usable, sold, since, prior);
         let given = 0;
         parts.forEach((v, id) => { result.set(id, v.soldToday); given += v.soldToday; });
         const last = usable[usable.length - 1].id;
@@ -5172,7 +5173,7 @@ function shelfReportRemaining() {
   const byDept = new Map();
   (DB.shelfRecords || []).forEach(r => { if (!byDept.has(r.dept)) byDept.set(r.dept, []); byDept.get(r.dept).push(r); });
   byDept.forEach((records, dept) => {
-    const prior = shelfPriorSold(shelfReportHistoryCache, dept);
+    const prior = shelfPriorSold(shelfReportHistoryCache, dept, records);
     const today = shelfReportSalesQuantityCache && shelfReportSalesQuantityCache.byDept.get(dept);
     if (!prior && !today) return;
     computeShelfSalesAllocationByRecordId(dept, today ? Object.fromEntries(today) : {}, undefined, prior, records)
@@ -5182,7 +5183,7 @@ function shelfReportRemaining() {
 }
 // Số bán từng dòng cho 1 lượt vẽ bảng/xuất Excel. "Tổng Bán" chưa chọn khoảng ngày = trùng "Bán Hôm Nay".
 function buildShelfReportSalesLookup() {
-  const today = computeShelfReportSalesByRecordId(shelfReportSalesQuantityCache && shelfReportSalesQuantityCache.byDept, undefined, dept => shelfPriorSold(shelfReportHistoryCache, dept));
+  const today = computeShelfReportSalesByRecordId(shelfReportSalesQuantityCache && shelfReportSalesQuantityCache.byDept, undefined, (dept, records) => shelfPriorSold(shelfReportHistoryCache, dept, records));
   const total = shelfReportSalesRangeCache
     ? computeShelfReportSalesByRecordId(shelfReportSalesRangeCache.byDept, shelfReportSalesRangeCache.dateFrom)
     : today;
@@ -5251,12 +5252,11 @@ function shelfReportRecordMatchesFieldFilters(r, sales) {
   if (f.status === 'recount' && !sales.recount(r)) return false;
   return true;
 }
-function shelfReportFilteredItems() {
+function shelfReportFilteredItems(sales) {
   const isMulti = shelfReportIsMultiStore();
   // CHỌN NHIỀU (11/2026) — rỗng (chưa chọn gì) = xem TẤT CẢ, giữ ĐÚNG ngữ nghĩa "-- Tất cả siêu thị --"
   // của SELECT đơn cũ.
   const storeFilters = isMulti ? getMultiSelectValues('shelfReportStoreFilterMultiSelect') : [];
-  const sales = shelfReportFieldFilters.soldOnly || shelfReportFieldFilters.status === 'recount' ? buildShelfReportSalesLookup() : null;
   return [...(DB.shelfRecords || [])]
     .filter(r => !storeFilters.length || storeFilters.includes(r.dept))
     .filter(r => shelfReportRecordMatchesFieldFilters(r, sales))
@@ -5303,8 +5303,8 @@ function renderShelfReportTable() {
   sddSetOptions('srpProductNameDropdown', distinct(r => r.productName));
   sddSetOptions('srpShelfLocationDropdown', distinct(r => `${r.shelfLocationCode || ''} ${r.shelfLocationName || ''}`.trim()));
   sddSetOptions('srpCreatorDropdown', distinct(r => r.creatorName));
-  const filteredItems = shelfReportFilteredItems();
   const sales = buildShelfReportSalesLookup();
+  const filteredItems = shelfReportFilteredItems(sales);
   renderShelfReportHistoryNote();
   const colCount = 18;
   const dayCount = (shelfReportSalesRangeCache && shelfReportSalesRangeCache.dayCount) || 1;
@@ -5316,7 +5316,7 @@ function renderShelfReportTable() {
     const statusBadge = soldOut
       ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-gray-200 text-gray-600">⚪ Đã bán hết</span>`
       : sales.recount(r) ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-700 whitespace-nowrap">⚠️ Cần đếm lại</span>`
-      : `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-green-100 text-green-700">🟢 Đang theo dõi</span>`;
+      : `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-green-100 text-green-700 whitespace-nowrap">🟢 Đang theo dõi</span>`;
     const sysStock = shelfReportSysStockFor(r);
     const salesQtyToday = sales.today(r);
     const totalSold = sales.total(r);
@@ -5346,8 +5346,8 @@ function renderShelfReportTable() {
 }
 
 function exportShelfReportExcel() {
-  const items = shelfReportFilteredItems();
   const sales = buildShelfReportSalesLookup();
+  const items = shelfReportFilteredItems(sales);
   // Cột "Siêu Thị" LUÔN xuất ra Excel (khớp đúng bảng trên màn hình — xem chú thích tại
   // renderShelfReportTable()), không còn điều kiện theo shelfReportIsMultiStore() nữa.
   const columns = [

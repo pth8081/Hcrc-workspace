@@ -15711,7 +15711,7 @@ hiển thị: không thêm quyền, không đổi dữ liệu hay quy trình duy
 - Một mã nhiều dòng: mỗi ngày chia một lần, dòng hết hạn trước trừ trước. Phần chênh khi đếm lại (10 → 3) được coi là đã bán ở dòng đó, không trừ sang dòng khác.
 - **Báo Cáo** thêm cột Bán 7 Ngày, Bán 30 Ngày (gồm hôm nay, chỉ để xem), Bán Từ Lúc Đếm, Còn Lại; có trong Excel. Trạng thái mới **⚠️ Cần đếm lại**, lọc
   được: ước tính đã hết mà tồn kho hệ thống còn hoặc không biết, hoặc đếm đã quá 30 ngày.
-- **Tự đánh dấu "Đã bán hết"** nay cần đủ hai điều kiện: số bán từ lúc đếm đã hết số ghi nhận, và tồn kho hệ thống của mã đó ≤ 0.
+- **Tự đánh dấu "Đã bán hết"** nay cần đủ hai điều kiện: số bán từ lúc đếm đã hết số ghi nhận, và tồn kho hệ thống của mã đó ≤ 0 (số tồn lấy trong 24 giờ).
 - Số bán từng ngày lưu ở bảng mới `dbo.SalesQuantityDaily`: lần đầu tự lấy bù 30 ngày (2 ngày mỗi 5 phút, khoảng 75 phút), sau đó mỗi ngày lấy hôm qua; giữ 62
   ngày. "Xem Số Lượng Bán Theo Khoảng Ngày" dùng số đã lưu, chỉ hỏi BRGMART ngày còn thiếu và hôm nay.
 - Đây là số ước tính: số bán BRGMART gồm cả bán buôn, và hàng bổ sung ra kệ mà không ghi nhận thì hệ thống không biết.

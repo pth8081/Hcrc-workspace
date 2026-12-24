@@ -74,11 +74,12 @@ async function runShelfAutoSoldOutIfNewSales() {
   return runShelfAutoSoldOut();
 }
 
-// Tồn kho hệ thống theo mã hàng; thiếu số của 1 Mã Điểm thì coi như không biết (Map rỗng).
+// Tồn kho hệ thống theo mã hàng; thiếu số của 1 Mã Điểm, hoặc số đã lấy quá 24 giờ, thì coi như không biết (Map rỗng).
+const STOCK_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 async function getStockByMaHang(codes) {
   const map = await getSnapshotMapForMaDiems(codes);
   const out = new Map();
-  if (codes.some(c => !map[c])) return out;
+  if (codes.some(c => !map[c] || !(Date.now() - new Date(map[c].fetchedAt).getTime() < STOCK_MAX_AGE_MS))) return out;
   for (const c of codes) for (const row of map[c].rows || []) if (row && row.maHang) out.set(String(row.maHang), (out.get(String(row.maHang)) || 0) + (Number(row.soLuongTon) || 0));
   return out;
 }
@@ -93,7 +94,7 @@ async function runShelfAutoSoldOut() {
     const storeExternalCodes = (await getAppDataValue('storeExternalCodes')) || {};
     const depts = [...new Set(activeRecords.map(r => r.dept))];
     // Không đọc được số bán ngày cũ thì chỉ trừ hôm nay (đánh dấu ít hơn, không nhầm).
-    const history = await loadDailySalesByDept(new Map(depts.map(d => [d, splitCodes(storeExternalCodes[d])]).filter(([, c]) => c.length)))
+    const history = await loadDailySalesByDept(new Map(depts.map(d => [d, splitCodes(storeExternalCodes[d])]).filter(([, c]) => c.length)), allRecords)
       .catch(err => { console.error('⛔ jobs/shelfAutoSoldOut: không đọc được số bán các ngày trước —', err.message); return null; });
     for (const dept of depts) {
       try {

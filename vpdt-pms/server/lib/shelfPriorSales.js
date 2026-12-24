@@ -1,7 +1,7 @@
 // lib/shelfPriorSales.js — Phần số bán của các ngày ĐÃ QUA (từ sau lúc đếm tới hết hôm qua) đã trừ vào từng dòng Ghi Nhận.
 // Phần bán HÔM NAY do lib/shelfSalesAllocation.js trừ tiếp lên số còn lại. Tính ở máy chủ, client chỉ nhận kết quả
 // (GET /sales-quantity/history) nên không có bản sao phải sửa cùng lúc.
-const { localIsoDate, countedAtOf, countDayOf } = require('./shelfRecordUpsert');
+const { localIsoDate, countedAtOf, countDayOf, countDayBase, countDropsOf } = require('./shelfRecordUpsert');
 const { groupBySameProduct } = require('./shelfSalesAllocation');
 const { getCompletedDays, getDailySalesForMaDiems } = require('./salesQuantityDailyStore');
 
@@ -15,25 +15,21 @@ function splitCodes(raw) {
   return [...new Set(String(raw || '').split(',').map(s => s.trim()).filter(Boolean))];
 }
 
-// Các lần đếm đã "giải thích" số bán của những ngày trước đó (xem trackShelfRecount): phần này không trừ vào dòng khác nữa.
-// Dữ liệu trước v32.93 chưa có countDrops thì dựng lại từ dấu của lần đếm gần nhất.
-function dropsOf(r) {
-  if (Array.isArray(r.countDrops)) return r.countDrops.map(x => ({ from: x.f, to: x.t, left: x.q === null ? Infinity : Number(x.q) || 0 }));
-  if (Number(r.quantity) > 0) return Number(r.qtyDropSum) > 0 && r.qtyDropDay ? [{ from: r.qtyDropDay, to: r.qtyDropDay, left: Number(r.qtyDropSum) }] : [];
-  const to = countDayOf(r.soldOutAt);
-  return to && Number(r.soldOutQty) > 0 ? [{ from: countDayOf(r.soldOutSince) || to, to, left: Number(r.soldOutQty) }] : [];
-}
-
 // records: các dòng của 1 siêu thị. days: Map(ngày 'YYYY-MM-DD' -> {maHang: số bán}), chỉ các ngày trước hôm nay.
-// Trả về Map(id -> số đã trừ), tối đa bằng số lượng đã đếm. Mỗi ngày chia 1 lần theo thứ tự: các lần đếm đã nhận phần bán đó
-// → dòng đếm trong chính ngày ấy (chỉ phần bán SAU lúc đếm, không biết mốc thì không trừ ngày đếm) → dòng cũ, hết hạn trước
-// trừ trước.
+// Trả về Map(id -> số đã trừ), tối đa bằng số lượng đã đếm. Mỗi ngày chia 1 lần theo thứ tự:
+// 1. Các lần đếm đã nhận phần bán đó (countDrops, xem lib/shelfRecordUpsert.js).
+// 2. Dòng/lần đếm bắt đầu trong chính ngày ấy: chỉ phần bán SAU mốc lúc đếm. Mốc chưa chốt thì không trừ ngày đếm, vì số
+//    BRGMART về trễ sẽ trông như bán sau lúc đếm.
+// 3. Các dòng đếm từ trước ngày ấy, hết hạn trước trừ trước.
 function computePriorSold(records, days) {
   const result = new Map();
   const dayList = [...days.keys()].sort();
   if (!dayList.length) return result;
+  const today = localIsoDate(new Date());
   const round = (n) => Math.round(n * 1000) / 1000;
-  const byExpiry = (a, b) => {
+  // Trùng hạn thì theo id: thứ tự không được đổi khi 1 dòng chuyển sang đã bán hết.
+  const byExpiry = (a, b) => expiryOrder(a, b) || a.r.id - b.r.id;
+  const expiryOrder = (a, b) => {
     if (!a.r.expiryDate && !b.r.expiryDate) return String(a.r.createdAt || '').localeCompare(String(b.r.createdAt || ''));
     if (!a.r.expiryDate) return 1;
     if (!b.r.expiryDate) return -1;
@@ -44,40 +40,42 @@ function computePriorSold(records, days) {
     for (const code of codes) {
       // Nhiều mã hàng chung 1 mã vạch: mỗi mã chỉ trừ vào các dòng ghi đúng mã đó.
       const own = codes.length === 1 ? g.records : g.records.filter(r => r.maHang === code);
-      const drops = own.flatMap(dropsOf).sort((a, b) => a.to.localeCompare(b.to));
-      const lots = own.filter(r => Number(r.quantity) > 0).map(r => {
-        const from = countDayOf(countedAtOf(r));
-        const known = r.qtyDropDay === from && r.qtyCountBase !== undefined;
-        return { r, from, base: known ? Number(r.qtyCountBase) || 0 : null, stock: Number(r.quantity) };
-      }).filter(l => l.from).sort(byExpiry);
+      const marks = own.flatMap(r => countDropsOf(r).map(x => ({ r, from: x.f, to: x.t, base: x.b, stock: x.q === null ? Infinity : Number(x.q) || 0, size: Number(x.q) || 0, auto: !!x.z })));
+      const drops = marks.filter(m => !m.auto).sort((a, b) => a.to.localeCompare(b.to));
+      const live = own.filter(r => Number(r.quantity) > 0).map(r => {
+        const { base, settled } = countDayBase(r);
+        return { r, from: countDayOf(countedAtOf(r)), to: '9999', base: settled ? base : undefined, stock: Number(r.quantity), size: Number(r.quantity) };
+      }).filter(l => l.from);
+      const lots = [...live, ...marks.filter(m => m.auto)].sort(byExpiry);
       if (!lots.length) continue;
       for (const day of dayList) {
         const sold = Math.max(0, Number(days.get(day)[code]) || 0);
         let left = sold;
-        for (const c of drops) {
-          if (left <= 0) break;
-          if (c.from > day || c.to < day) continue;
-          const take = Math.min(c.left, left);
-          c.left -= take; left = round(left - take);
-        }
-        let afterCount = 0;
-        const eat = (lot, max) => {
-          const take = Math.max(0, Math.min(lot.stock, left, max));
-          lot.stock = round(lot.stock - take); left = round(left - take);
+        const eat = (x, max) => {
+          const take = Math.max(0, Math.min(x.stock, left, max));
+          x.stock = round(x.stock - take); left = round(left - take);
           return take;
         };
-        for (const lot of lots) if (lot.from === day && lot.base !== null) afterCount += eat(lot, sold - lot.base - afterCount);
-        for (const lot of lots) if (lot.from < day) eat(lot, Infinity);
+        const active = (x) => x.from <= day && x.to >= day;
+        // Đếm 2 lần trong cùng ngày mà không biết mốc: phần chênh chắc chắn bán trong ngày đó.
+        for (const c of drops) if (active(c) && (c.from < day || (c.from === c.to && c.base === undefined))) eat(c, Infinity);
+        // Mốc cao trước: phần bán sau mốc cao nằm trong phần bán sau mốc thấp.
+        let after = 0;
+        for (const x of [...drops, ...lots].filter(x => active(x) && x.from === day && x.base !== undefined).sort((a, b) => b.base - a.base)) after += eat(x, round(sold - x.base - after));
+        for (const lot of lots) if (active(lot) && lot.from < day) eat(lot, Infinity);
       }
-      lots.forEach(l => result.set(l.r.id, round(Number(l.r.quantity) - l.stock)));
+      live.forEach(l => result.set(l.r.id, round(l.size - l.stock)));
+      // Dòng tự đánh dấu hết HÔM NAY: phần đã nhận ở các ngày trước không được nhận lại vào số bán hôm nay.
+      lots.filter(l => l.auto && l.to === today && !(Number(l.r.quantity) > 0)).forEach(l => result.set(l.r.id, round(l.size - l.stock)));
     }
   }
   return result;
 }
 
 // Số bán từng ngày (30 ngày qua, không gồm hôm nay) đã gộp theo siêu thị. deptCodes: Map(dept -> [Mã Điểm]).
+// records: chỉ gộp các mã có ghi nhận trên kệ của siêu thị đó (số bán cả siêu thị nhiều hơn hẳn).
 // Trả về { byDept: Map(dept -> Map(ngày -> {maHang: số})), doneDays: Set } hoặc null nếu chưa có bảng/chưa có ngày nào.
-async function loadDailySalesByDept(deptCodes) {
+async function loadDailySalesByDept(deptCodes, records) {
   const today = localIsoDate(new Date());
   const from = shiftDay(today, -HISTORY_DAYS), to = shiftDay(today, -1);
   const done = await getCompletedDays(from, to);
@@ -85,13 +83,15 @@ async function loadDailySalesByDept(deptCodes) {
   const all = [...new Set([...deptCodes.values()].flat())];
   const byCode = all.length ? await getDailySalesForMaDiems(all, from, to) : {};
   if (!byCode) return null;
+  const wanted = new Map([...deptCodes.keys()].map(d => [d, new Set()]));
+  for (const r of records) if (r.maHang && wanted.has(r.dept)) wanted.get(r.dept).add(String(r.maHang));
   const byDept = new Map();
   for (const [dept, codes] of deptCodes) {
     const days = new Map([...done.keys()].map(d => [d, {}]));
     for (const code of codes) {
       (byCode[code] || new Map()).forEach((byMaHang, day) => {
         const sum = days.get(day);
-        if (sum) for (const [maHang, qty] of Object.entries(byMaHang)) sum[maHang] = (sum[maHang] || 0) + (Number(qty) || 0);
+        if (sum) for (const maHang of wanted.get(dept)) if (byMaHang[maHang]) sum[maHang] = (sum[maHang] || 0) + (Number(byMaHang[maHang]) || 0);
       });
     }
     byDept.set(dept, days);

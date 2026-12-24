@@ -87,15 +87,41 @@ function countDayOf(text) {
   const d = text ? new Date(text) : null;
   return d && !isNaN(d.getTime()) ? localIsoDate(d) : '';
 }
-// countDrops: số bán mà các lần đếm đã nhận, theo khoảng ngày [lần đếm trước, lần đếm này] — để lib/shelfPriorSales.js không
-// trừ phần đó sang dòng khác. q = null: đếm tăng (có bổ sung hàng), nhận trọn phần bán trong khoảng.
+// countDrops: số bán mà các lần đếm đã nhận — để lib/shelfPriorSales.js không trừ phần đó sang dòng khác. Mỗi phần tử:
+// - f, t: ngày đếm lần trước, ngày đếm lần này. q: số đã bán giữa 2 lần; null = đếm tăng (có bổ sung hàng), nhận trọn.
+// - b: số bán của ngày f lúc đếm lần trước. Phần bán trước mốc đó không thuộc dòng này; không có b thì không nhận gì ở ngày f.
+// - z = 1: hệ thống tự đánh dấu bán hết. Phân bổ coi như dòng còn q hàng tới hết ngày t, để dòng khác không bị trừ thêm.
 const COUNT_DROP_KEEP_DAYS = 35;
-function pushCountDrop(next, prev, quantity, now) {
+// Mốc số bán của ngày đếm: qtySettledBase (đã tính số BRGMART về trễ, jobs/shelfAutoSoldOut.js) nếu có, không thì số lúc đếm.
+function countDayBase(r) {
+  if (r.qtyDropDay !== countDayOf(countedAtOf(r)) || r.qtyCountBase === undefined) return { base: undefined, settled: false };
+  const settled = !!r.qtySettledFor && r.qtySettledFor === (r.lastScannedAt || r.createdAt) && countDayOf(r.qtySettledFor) === r.qtyDropDay;
+  return { base: Math.max(Number(r.qtyCountBase) || 0, settled ? Number(r.qtySettledBase) || 0 : 0), settled };
+}
+// Dòng có từ trước v32.93 chưa có countDrops: dựng từ dấu của lần đếm gần nhất.
+function countDropsOf(r, quantity = r.quantity) {
+  if (Array.isArray(r.countDrops)) return r.countDrops;
+  if (Number(quantity) > 0) return Number(r.qtyDropSum) > 0 && r.qtyDropDay ? [{ f: r.qtyDropDay, t: r.qtyDropDay, q: Number(r.qtyDropSum) }] : [];
+  const t = countDayOf(r.soldOutAt);
+  if (!t || !(Number(r.soldOutQty) > 0)) return [];
+  const f = countDayOf(r.soldOutSince) || t;
+  return [{ f, t, q: Number(r.soldOutQty) }];
+}
+function pushCountDrop(next, prev, quantity, now, auto) {
   const t = localIsoDate(now);
-  const f = countDayOf(countedAtOf(next)) || t;
   const oldest = localIsoDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() - COUNT_DROP_KEEP_DAYS));
-  const q = quantity > prev ? null : quantity === prev ? prev : Math.round((prev - quantity) * 1000) / 1000;
-  next.countDrops = [...(Array.isArray(next.countDrops) ? next.countDrops : []).filter(x => x && x.t >= oldest), { f, t, q }].slice(-20);
+  const list = countDropsOf(next, prev).filter(x => x && x.t >= oldest).map(x => ({ ...x }));
+  if (prev > 0) {
+    const { base, settled } = countDayBase(next);
+    const drop = { f: countDayOf(countedAtOf(next)) || t, t, q: quantity > prev ? null : quantity === prev ? prev : Math.round((prev - quantity) * 1000) / 1000 };
+    if (base !== undefined && (settled || !auto)) drop.b = base;
+    if (auto) drop.z = 1;
+    // Đếm nhiều lần trong ngày: gộp lại, giữ mốc của lần đầu.
+    const same = !auto && list.find(x => !x.z && x.f === drop.f && x.t === t);
+    if (same) same.q = same.q === null || drop.q === null ? null : Math.round((same.q + drop.q) * 1000) / 1000;
+    else list.push(drop);
+  }
+  next.countDrops = list;
 }
 // Gọi ở MỌI đường ĐẾM LẠI số lượng của dòng có sẵn (sửa, bán hết, ghi nhận lại). Số vừa đếm đã trừ sẵn phần
 // bán trước đó, nên ghi nhớ để phân bổ số bán (lib/shelfSalesAllocation.js) không trừ lần nữa:
@@ -114,7 +140,7 @@ function trackShelfRecount(next, prevQuantity, soldSoFar, auto) {
   const known = soldSoFar !== undefined && soldSoFar !== null && Number.isFinite(Number(soldSoFar));
   const base = known ? Math.max(0, Number(soldSoFar)) : null;
   const round = (n) => Math.round(n * 1000) / 1000;
-  if (prev > 0) pushCountDrop(next, prev, Math.max(0, quantity), now);
+  if (prev > 0 || quantity > 0) pushCountDrop(next, prev, Math.max(0, quantity), now, auto);
   if (quantity > 0) next.countedAt = formatCreatedAt(now);
   const sameDay = next.qtyDropDay === day;
   const used = sameDay ? round((Number(next.qtyDropSum) || 0) + (Number(next.soldOutStock) || 0)) : 0;
@@ -148,4 +174,4 @@ function markShelfNewCount(rec, soldSoFar) {
   rec.qtyCountBase = rec.qtyNewBase = Math.max(0, Number(soldSoFar));
 }
 
-module.exports = { trackShelfRecount, markShelfNewCount, countedAtOf, countDayOf, soldSoFarOf, soldAtCountOf, localIsoDate, normalizeShelfRecordPayload, findMatchingActiveShelfRecord, formatCreatedAt, MAX_CODE_LEN };
+module.exports = { trackShelfRecount, markShelfNewCount, countedAtOf, countDayOf, countDayBase, countDropsOf, soldSoFarOf, soldAtCountOf, localIsoDate, normalizeShelfRecordPayload, findMatchingActiveShelfRecord, formatCreatedAt, MAX_CODE_LEN };

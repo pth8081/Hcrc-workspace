@@ -52,7 +52,7 @@ async function main() {
         expiryDate: tr.children[8]?.textContent.trim(),
         soldToday: tr.children[5]?.textContent.trim(),
         totalSold: tr.children[6]?.textContent.trim(),
-        remainingToday: tr.children[7]?.textContent.trim()
+        remainingToday: tr.children[7]?.querySelector('span')?.textContent.trim()
       })));
       const lo1 = rows.find(r => r.expiryDate === '20/12/2026');
       const lo2 = rows.find(r => r.expiryDate === '28/12/2026');
@@ -76,7 +76,7 @@ async function main() {
         expiryDate: tr.children[8]?.textContent.trim(),
         soldToday: tr.children[5]?.textContent.trim(),
         totalSold: tr.children[6]?.textContent.trim(),
-        remainingToday: tr.children[7]?.textContent.trim()
+        remainingToday: tr.children[7]?.querySelector('span')?.textContent.trim()
       })));
       const lo1 = rows.find(r => r.expiryDate === '20/12/2026');
       const lo2 = rows.find(r => r.expiryDate === '28/12/2026');

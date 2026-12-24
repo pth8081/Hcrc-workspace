@@ -47,7 +47,7 @@ function makeFakeSalesSnapshotStoreForShelf(store) {
 function makeFakeInventoryStore(store) {
   return { async getSnapshotMapForMaDiems(codes) {
     const rows = Object.entries(store.stock || Object.fromEntries(store.shelfRecords.filter(r => r.maHang).map(r => [r.maHang, 0]))).map(([maHang, soLuongTon]) => ({ maHang, soLuongTon }));
-    return Object.fromEntries(codes.filter(c => !(store.noStockFor || []).includes(c)).map((c, i) => [c, { rows: i ? [] : rows }]));
+    return Object.fromEntries(codes.filter(c => !(store.noStockFor || []).includes(c)).map((c, i) => [c, { rows: i ? [] : rows, fetchedAt: store.stockAt || new Date().toISOString() }]));
   } };
 }
 // Số bán các ngày trước: store.daily = { 'YYYY-MM-DD': {maHang: số} }, không đặt = chưa có bảng.
@@ -121,6 +121,40 @@ async function main() {
     assert.strictEqual(await job93({ daily, stock: { KHAC: 0 } }), '10');
     assert.strictEqual(await job93({ daily, storeExternalCodes: { A: '004,005' }, noStockFor: ['005'] }), '10');
     assert.strictEqual(await job93({ daily, stock: { M: -2 } }), '0', 'tồn âm coi như hết');
+  });
+  await test('v32.93: tồn kho lấy đã quá 24 giờ → coi như không biết, KHÔNG ghi về 0', async () => {
+    assert.strictEqual(await job93({ daily, stockAt: new Date(Date.now() - 25 * 3600000).toISOString() }), '10');
+  });
+  // Các lỗi review tìm ra: đánh dấu dòng A rồi chạy lại với cùng số bán thì dòng B không được bị kéo về 0 theo.
+  const twice = async (shelfRecords, dailyN, today) => {
+    const store = { unsettled: true, shelfRecords, storeExternalCodes: { A: '004' }, salesByMaDiem: { '004': { byMaHang: { M: today || 0 } } }, daily: Object.fromEntries(Object.entries(dailyN).map(([n, q]) => [iso(Number(n)), { M: q }])) };
+    const { runShelfAutoSoldOut, cleanup } = requireFreshShelfAutoSoldOut(store); const out = [];
+    try { for (let i = 0; i < 3; i++) { await runShelfAutoSoldOut(); out.push(store.shelfRecords.map(r => r.quantity).join('/')); } } finally { cleanup(); }
+    return out.join(' ');
+  };
+  const cnt = (id, quantity, n, base, over) => ({ id, dept: 'A', shelfLocationId: id, maHang: 'M', maVach: '', quantity, expiryDate: '2027-01-0' + id, createdAt: ago(n), lastScannedAt: ago(n), ...(base === undefined ? {} : { qtyDropDay: iso(n), qtyDropSum: 0, qtyCountBase: base, qtySettledFor: ago(n), qtySettledBase: base }), ...over });
+  await test('v32.93: dòng A hết không kéo dòng B về 0 (ngày đếm A đã bán nhiều trước lúc đếm)', async () => {
+    assert.strictEqual(await twice([cnt(1, 10, 5, 50), cnt(2, 8, 3)], { 5: 50, 2: 10 }), '0/8 0/8 0/8');
+  });
+  await test('v32.93: dữ liệu trước bản này (qtyDropSum) không mất phần đã trừ khi tự đánh dấu', async () => {
+    assert.strictEqual(await twice([cnt(1, 3, 3, 7, { qtyDropSum: 7 }), cnt(2, 6, 10)], { 3: 7, 1: 3 }), '0/6 0/6 0/6');
+  });
+  await test('v32.93: số bán về trễ của ngày đếm không làm hết hàng sau nửa đêm', async () => {
+    assert.strictEqual(await twice([cnt(1, 3, 1, 5, { qtySettledBase: 8 })], { 1: 8 }), '3 3 3', 'đã chốt mốc 8');
+    assert.strictEqual(await twice([cnt(1, 3, 1, 5, { qtySettledFor: undefined })], { 1: 8 }), '3 3 3', 'chưa kịp chốt mốc');
+    assert.strictEqual(await twice([cnt(1, 3, 1, 5)], { 1: 8 }), '0 0 0', 'bán sau mốc thì vẫn trừ');
+  });
+  await test('v32.93: ngẫu nhiên 3000 ca — chạy lại với cùng số bán thì không đổi gì thêm', async () => {
+    let seed = 7; const rnd = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor(seed / 65536) % n; };
+    let marked = 0;
+    for (let k = 0; k < 3000; k++) {
+      const rows = Array.from({ length: 2 + rnd(3) }, (_, i) => { const n = rnd(8); return cnt(i + 1, 1 + rnd(12), n, rnd(3) ? rnd(12) : undefined, { expiryDate: `2027-0${1 + rnd(9)}-01`, ...(rnd(4) ? {} : { countDrops: [{ f: iso(n + rnd(4)), t: iso(n), q: rnd(5) ? 1 + rnd(9) : null, ...(rnd(2) ? { b: rnd(9) } : {}) }] }) }); });
+      const text = JSON.stringify(rows), d = Object.fromEntries(Array.from({ length: 9 }, (_, i) => [i + 1, rnd(3) ? rnd(12) : 0])), t = rnd(3) ? rnd(12) : 0;
+      const r = (await twice(rows, d, t)).split(' ');
+      if (r[0].split('/').includes('0')) marked++;
+      assert(r[0] === r[1] && r[1] === r[2], `ca ${k}: ${r.join(' ')} | ${JSON.stringify(d)} | ${t} | ${text}`);
+    }
+    assert(marked > 500, 'phải có đủ ca đánh dấu: ' + marked);
   });
   await test('v32.93: mã không bán hôm nay nhưng các ngày trước đã bán hết → đánh dấu', async () => {
     assert.strictEqual(await job93({ daily: { [iso(2)]: { M: 12 } }, salesByMaDiem: { '004': { byMaHang: { KHAC: 1 } } } }), '0');

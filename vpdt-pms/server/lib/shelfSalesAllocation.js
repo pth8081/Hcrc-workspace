@@ -50,7 +50,7 @@ function allocateShelfLots(lots, sold, prior) {
     return { i, qty: counted[i], from: (tracked && lot.qtyNewBase) || 0, to: tracked && lot.qtyCountBase !== undefined ? lot.qtyCountBase : 0 };
   });
   const soldOf = lots.map(() => 0);
-  const stock = lots.map(lot => Math.max(0, round((Number(lot.quantity) || 0) - ((prior && prior.get(lot.id)) || 0))) || goneStock(lot));
+  const stock = lots.map(lot => Math.max(0, round((Math.max(0, Number(lot.quantity) || 0) || goneStock(lot)) - ((prior && prior.get(lot.id)) || 0))));
   const marks = [...new Set([0, ...claims.flatMap(c => [c.from, c.to])])].filter(m => m < sold).sort((a, b) => a - b);
   marks.forEach((start, k) => {
     let left = round((marks[k + 1] ?? sold) - start);
