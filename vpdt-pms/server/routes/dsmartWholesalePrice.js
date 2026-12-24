@@ -1467,8 +1467,9 @@ async function runApplyQueueDrainLoop() {
         // lib/dsmartPriceApplyQueueStore.js: atomic, tránh cộng dồn tiến độ 2 lần nếu xoá hàng đợi lỗi giữa chừng.
         await applyQueueStore.advanceQueueItem(item.id, job.id, deltas);
       }));
-      const crashed = settled.find(s => s.status === 'rejected');
-      if (crashed) throw crashed.reason;
+      const crashed = settled.filter(s => s.status === 'rejected');
+      crashed.slice(1).forEach(s => console.error('⛔ dsmart apply-jobs: 1 dòng lỗi ngoài dự kiến, sẽ xử lý lại —', s.reason?.message));
+      if (crashed.length) throw crashed[0].reason;
 
       for (const jobId of distinctJobIds) {
         const remaining = await applyQueueStore.countQueueItemsForJob(jobId);

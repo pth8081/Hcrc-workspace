@@ -15679,7 +15679,8 @@ hiển thị: không thêm quyền, không đổi dữ liệu hay quy trình duy
   nên 67 dòng bị báo lỗi "Timeout…" **dù giá đã vào DSmart Trung Tâm**. Đã bỏ bước đọc này; xem trước file và việc tự xoá giá hết hạn cũng chỉ đọc
   các dòng cần dùng.
 - **Cần up lại 67 dòng đó** (file 09:14 và 09:37 ngày 24/12): ứng dụng chưa theo dõi nên không tự xoá khi hết hạn, siêu thị nào chưa nhận cũng không
-  được tự gửi lại.
+  được tự gửi lại. Lấy đúng các dòng này ở 📊 Báo Cáo Cài Đặt Giá → 📥 Xuất File Lỗi. **Bỏ ra những dòng đã up lại hoặc đã đổi giá sau đó**, vì up lại
+  sẽ ghi đè giá mới bằng giá trong file cũ.
 - **File nhiều khách hàng** xếp hết khách này mới đến khách kia: nay vẫn chạy được 5 khách cùng lúc. Vẫn tối đa 5 dòng cùng lúc và không chạy cùng lúc
   2 dòng của một khách. File chỉ có 1 khách vẫn chạy từng dòng.
 - Nếu giá đã vào DSmart Trung Tâm mà ứng dụng không lưu được để theo dõi, lỗi ghi rõ **"Giá ĐÃ ghi vào DSmart Trung Tâm…"**. Up lại dòng đó để ứng dụng theo dõi tiếp
