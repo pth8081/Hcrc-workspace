@@ -4701,7 +4701,16 @@ async function syncEmployeeProfileOnHrCompletion(hrProcessItem, routeLabel) {
   const last = (hrProcessItem.history || [])[hrProcessItem.history.length - 1];
   if (!last || last.action !== 'COMPLETED') return;
   try {
-    await withLockedAppDataValue('employeeProfiles', (list) => employeeProfile.applyProcessCompletion(list, hrProcessItem));
+    // Đọc phụ lỗi thì chỉ bỏ qua việc gán bù chức vụ, không cản việc đổi trạng thái hồ sơ.
+    const orgChartVersions = hrProcessItem.processType === 'ONBOARDING' ? await getAppDataValue('orgChartVersions').catch(() => null) : null;
+    await withLockedAppDataValue('employeeProfiles', (list) => {
+      const arr = employeeProfile.applyProcessCompletion(list, hrProcessItem);
+      if (orgChartVersions) {
+        const { warning } = employeeProfile.fillMissingPositionFromOnboarding(arr.find(p => p.employeeCode === hrProcessItem.employeeCode), hrProcessItem, orgChartVersions, arr, 'system', 'Hệ thống');
+        if (warning) console.error(`⚠️ ${routeLabel}: hồ sơ ${hrProcessItem.employeeCode} — ${warning}`);
+      }
+      return arr;
+    });
   } catch (err) {
     console.error(`${routeLabel}: lỗi cập nhật trạng thái Hồ Sơ Nhân Sự khi hoàn tất quy trình:`, err.message);
   }
@@ -5042,6 +5051,8 @@ async function cleanupDraftProfileOnOnboardingClosed(hrProcessItem, actorUser, r
 async function syncDraftProfileOnOnboardingEdited(hrProcessItem, actorUser, routeLabel) {
   if (!hrProcessItem || hrProcessItem.processType !== 'ONBOARDING' || !hrProcessItem.employeeCode) return { linked: false, blocked: false, blockedMessage: null };
   try {
+    const orgChartVersions = await getAppDataValue('orgChartVersions').catch(() => null); // lỗi đọc phụ: vẫn gắn hồ sơ, chỉ bỏ qua gán chức vụ
+    let position = { assigned: false, warning: null };
     let linked = false;
     let blockedMessage = null;
     await withLockedAppDataValue('employeeProfiles', async (list) => {
@@ -5079,11 +5090,23 @@ async function syncDraftProfileOnOnboardingEdited(hrProcessItem, actorUser, rout
         blockedMessage = `Mã Nhân Viên "${hrProcessItem.employeeCode}" đang gắn (hoặc từng gắn) Chức Vụ/Phòng Ban CHÍNH THỨC KHÔNG KHỚP với Phòng Ban/Chức Danh "${hrProcessItem.employeeDept || ''} — ${hrProcessItem.employeeJobTitle || ''}" của quy trình này${profile.processId ? ` (hồ sơ hiện đang thuộc quy trình #${profile.processId})` : ' (hồ sơ hiện không còn thuộc quy trình nào, nhưng vẫn còn dữ liệu Chức Vụ CŨ của người khác chưa dọn)'} — KHÔNG thể đồng bộ an toàn (sẽ hiện SAI Phòng Ban/Chức Danh cho "${hrProcessItem.fullName || ''}"). Vui lòng đổi Mã Nhân Viên của quy trình này (qua "✏️ Sửa Quy Trình") sang 1 mã KHÁC, CHƯA từng được gán Chức Vụ nào, rồi thử Đồng Bộ lại — KHÔNG dùng lại đúng mã này.`;
         return arr; // KHÔNG đổi gì — kể cả KHÔNG gỡ hồ sơ CŨ (xem lý do ở nhánh "stale" ngay dưới)
       }
+      // Hồ sơ của người ĐANG LÀM VIỆC thuộc quy trình khác (trùng mã): không được chuyển sang quy trình này dù còn trống chức vụ.
+      if (profile && !['DRAFT', 'INACTIVE'].includes(profile.status) && profile.processId != null && profile.processId !== hrProcessItem.id) {
+        // Quy trình cũ đã huỷ và tạo lại cho đúng người đó thì vẫn cho nối.
+        const oldProc = (await getAllForCollection('hrProcesses')).find(p => p.id === profile.processId);
+        const nameKey = (n) => String(n || '').trim().toLowerCase().replace(/\s+/g, ' ');
+        const samePerson = oldProc?.status === 'CANCELLED' && !!nameKey(oldProc.fullName) && nameKey(oldProc.fullName) === nameKey(hrProcessItem.fullName);
+        if (!samePerson) blockedMessage = `Mã Nhân Viên "${hrProcessItem.employeeCode}" là hồ sơ của 1 nhân viên ĐANG LÀM VIỆC thuộc quy trình khác (#${profile.processId}) — hai quy trình đang trùng mã. Vui lòng đổi Mã Nhân Viên của quy trình này qua "✏️ Sửa Quy Trình" rồi đồng bộ lại.`;
+        if (blockedMessage) return arr;
+      }
       // Chỉ gỡ hồ sơ Nháp CŨ (quy trình này vừa đổi SANG mã khác, bỏ lại mã trước) SAU KHI đã xác nhận
       // mã MỚI an toàn để relink — nếu bị chặn ở trên mà vẫn gỡ hồ sơ cũ trước thì quy trình này mất
       // luôn cả hồ sơ ĐÚNG đang có (tự làm xấu tình huống thay vì giữ nguyên hiện trạng khi bị chặn).
       const stale = arr.find(p => p.processId === hrProcessItem.id && p.employeeCode !== hrProcessItem.employeeCode && p.status === 'DRAFT');
-      if (stale) { stale.processId = null; stale.onboardingQueueStatus = null; }
+      if (stale) {
+        stale.processId = null; stale.onboardingQueueStatus = null;
+        employeeProfile.clearBackfilledPosition(stale, actorUser.username, actorUser.name, 'quy trình đã đổi sang mã khác');
+      }
       if (profile && isPlaceholder && profile.processId !== hrProcessItem.id) {
         // PHÒNG VỆ THÊM (theo khuyến nghị agent review độc lập, 12/2026): toàn bộ an toàn của nhánh xoá
         // này dựa vào 1 bất biến NGẦM ĐỊNH xuyên suốt codebase — "1 hồ sơ đã là mẩu ghi chú báo cáo
@@ -5117,6 +5140,7 @@ async function syncDraftProfileOnOnboardingEdited(hrProcessItem, actorUser, rout
         profile.onboardingQueueCancelReason = null; profile.onboardingQueueCancelledAt = null; profile.onboardingQueueCancelledBy = null;
         linked = true;
       }
+      position = employeeProfile.syncPositionFromOnboarding(profile, hrProcessItem, orgChartVersions, arr, actorUser.username, actorUser.name);
       return arr;
     });
     if (blockedMessage) {
@@ -5127,7 +5151,7 @@ async function syncDraftProfileOnOnboardingEdited(hrProcessItem, actorUser, rout
         status: 'FAILURE'
       }).catch((e) => console.error('Lỗi ghi System Log (DRAFT_PROFILE_SYNC_BLOCKED):', e.message));
     }
-    return { linked, blocked: !!blockedMessage, blockedMessage };
+    return { linked, blocked: !!blockedMessage, blockedMessage, positionAssigned: position.assigned, positionWarning: position.warning };
   } catch (err) {
     console.error(`${routeLabel}: lỗi đồng bộ hồ sơ nhân sự Nháp sau khi sửa Onboarding:`, err.message);
     return { linked: false, blocked: false, blockedMessage: null };
@@ -5350,7 +5374,7 @@ router.post('/hrProcesses/:id/edit', async (req, res) => {
     const result = await withLockedRecordForCollection('hrProcesses', itemId, (item) =>
       recordActions.editHrProcess(freshUser, item, req.body, appData));
     const syncResult = await syncDraftProfileOnOnboardingEdited(result, freshUser, `hrProcesses/${itemId}/edit`);
-    res.json({ ok: true, item: result, draftProfileSynced: syncResult.linked });
+    res.json({ ok: true, item: result, draftProfileSynced: syncResult.linked, positionWarning: syncResult.blockedMessage || syncResult.positionWarning || null });
   } catch (err) {
     handleError(res, `hrProcesses/${req.params.id}/edit`, err);
   }
@@ -5379,7 +5403,7 @@ router.post('/hrProcesses/:id/sync-draft-profile', async (req, res) => {
     if (item.status !== 'IN_PROGRESS') throw new HttpError(409, 'Quy trình không còn ở trạng thái đang thực hiện');
     const syncResult = await syncDraftProfileOnOnboardingEdited(item, freshUser, `hrProcesses/${itemId}/sync-draft-profile`);
     if (syncResult.blocked) throw new HttpError(409, syncResult.blockedMessage);
-    res.json({ ok: true, draftProfileSynced: syncResult.linked });
+    res.json({ ok: true, draftProfileSynced: syncResult.linked, positionAssigned: !!syncResult.positionAssigned, positionWarning: syncResult.positionWarning || null });
   } catch (err) {
     handleError(res, `hrProcesses/${req.params.id}/sync-draft-profile`, err);
   }

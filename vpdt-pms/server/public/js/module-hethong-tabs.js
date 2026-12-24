@@ -1395,7 +1395,7 @@ function renderUsernameMappingTable() {
           <td class="p-2">${r.status === 'MISSING' ? `<input type="checkbox" data-op-change="umapToggleSelect" data-arg0="${escapeHtml(r.employeeCode)}" data-arg-el="1" ${_umapSelected.has(r.employeeCode) ? 'checked' : ''}>` : ''}</td>
           <td class="p-2 font-mono">${r.employeeCodeHasWhitespace ? umapWhitespaceChip(r.employeeCode) : escapeHtml(r.employeeCode)}</td>
           <td class="p-2 font-semibold">${escapeHtml(r.name)}</td>
-          <td class="p-2 text-gray-600">${escapeHtml([r.dept, r.jobTitle].filter(Boolean).join(' — ') || '—')}</td>
+          <td class="p-2 text-gray-600">${escapeHtml([r.dept, r.jobTitle].filter(Boolean).join(' — ') || '—')}${r.positionMissing ? '<div class="text-[10px] text-amber-700">⚠️ Chưa gán chức vụ chính thức ở Hồ Sơ Nhân Sự</div>' : ''}</td>
           <td class="p-2">${UMAP_STATUS_BADGE[r.status] || ''}</td>
           <td class="p-2 font-mono">${r.currentUsernameHasWhitespace ? umapWhitespaceChip(r.currentUsername) : escapeHtml(r.currentUsername || '—')}</td>
           <td class="p-2 space-x-2 whitespace-nowrap">${r.status === 'MISMATCH' ? `<button type="button" data-op="umapGoToProfile" data-arg0="${escapeHtml(r.employeeCode)}" class="text-teal-700 font-bold hover:underline">Xem Hồ Sơ →</button><button type="button" data-op="umapOpenFixMappingModal" data-arg0="${escapeHtml(r.employeeCode)}" class="text-indigo-700 font-bold hover:underline">✏️ Sửa Mapping</button>` : ''}</td>

@@ -695,7 +695,7 @@ async function saveHrpfManageProfile() {
   }
   try {
     const data = await hrProfileApiCall('PATCH', `/api/hr-profile/by-code/${encodeURIComponent(_hrpfManageDetailCode)}`, payload);
-    alert('✅ Đã lưu Hồ Sơ Nhân Sự.');
+    alert('✅ Đã lưu Hồ Sơ Nhân Sự.' + (data?.positionWarning ? `\n⚠️ ${data.positionWarning}` : ''));
     _hrpfManageDetailProfile = data.profile;
     document.getElementById('hrpfDetailBody').innerHTML = renderHrpfProfileForm(data.profile, { scope: 'MANAGE', readOnly: _hrpfManageDetailReadOnly });
     hrpfPopulateDisciplinaryTypeDatalists();
@@ -716,8 +716,8 @@ async function activateHrpfOnboardingProfile(employeeCode) {
   employeeCode = String(employeeCode);
   if (!confirm('Kích hoạt (Active) hồ sơ nhân viên này? Sau khi Kích Hoạt, hồ sơ chuyển hẳn sang Quản Lý Hồ Sơ chính thức.')) return;
   try {
-    await hrProfileApiCall('POST', `/api/hr-profile/by-code/${encodeURIComponent(employeeCode)}/activate-onboarding`, {});
-    alert('✅ Đã kích hoạt hồ sơ!');
+    const data = await hrProfileApiCall('POST', `/api/hr-profile/by-code/${encodeURIComponent(employeeCode)}/activate-onboarding`, {});
+    alert('✅ Đã kích hoạt hồ sơ!' + (data?.positionWarning ? `\n⚠️ ${data.positionWarning}` : ''));
     loadHrProfileManageList();
     if (hrpfCanManageOnboarding()) loadHrpfOnboardingQueue();
   } catch (err) {

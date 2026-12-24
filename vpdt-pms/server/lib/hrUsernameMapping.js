@@ -75,15 +75,21 @@ function findWhitespaceIssues(appData) {
 // hiển thị qua processId khi hồ sơ chưa liên kết tài khoản nào, xem employeeProfile.js).
 function computeUsernameMappingReport(appData) {
   const profiles = (appData.employeeProfiles || []).filter(p => p && ELIGIBLE_STATUSES.has(p.status));
+  const deptByUsername = new Map((appData.users || []).map(u => [u.username, u.dept]));
+  const processById = new Map((appData.hrProcesses || []).map(x => [x.id, x]));
   const rows = profiles.map(p => {
     const name = resolveProfileDisplayName(p, appData.users, appData.hrProcesses) || '';
+    // Chưa gán Chức Vụ chính thức thì hiện tạm Phòng Ban/Chức Danh của quy trình Onboarding, giống màn Hồ Sơ Nhân Sự
+    // (hrpfIdentitySnapshot(), module-hrprofile.js), kèm cờ positionMissing để màn hình ghi chú.
+    const proc = processById.get(p.processId);
     return {
       employeeCode: p.employeeCode,
       // thiếu Họ Tên (hồ sơ tạo tay không qua Onboarding, không processId) — vẫn hiện dòng, dùng tạm Mã
       // NV làm nhãn thay vì để trống, đỡ nhầm "không có ai" trên danh sách.
       name: name || p.employeeCode,
       hasName: !!name,
-      dept: p.dept || null, jobTitle: p.jobTitle || null, posType: p.posType || null,
+      dept: p.dept || deptByUsername.get(p.username) || proc?.employeeDept || null, jobTitle: p.jobTitle || proc?.employeeJobTitle || null,
+      posType: p.posType || proc?.employeePosType || null, positionMissing: !p.jobTitle,
       status: mappingStatusFor(p),
       currentUsername: p.username || null,
       // Cờ hiển thị NGAY trên bảng chính (khác findWhitespaceIssues() bên dưới — mục đích liệt kê ĐẦY
@@ -165,7 +171,7 @@ function prepareBulkCreateAccounts(selections, appData, nextIdStart, groupIds) {
       name,
       email: email || '',
       phone: phone || '',
-      posType: profile.posType || null,
+      posType: profile.posType || (appData.hrProcesses || []).find(x => x.id === profile.processId)?.employeePosType || null,
       dept,
       jobTitle,
       perms: {},

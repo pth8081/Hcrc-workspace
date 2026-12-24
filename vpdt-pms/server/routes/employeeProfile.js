@@ -27,6 +27,19 @@ const { insertSystemLog } = require('../lib/systemLogStore');
 const { assertPayloadFileUrlsOwnedByUser } = require('../lib/uploadedFiles');
 const { fixUploadedFilename } = require('../lib/uploadFilename');
 
+// Hồ sơ chuyển sang "Đang làm việc" mà chưa có Chức Vụ chính thức thì gán bù theo quy trình Onboarding (v32.92). Trả về cảnh báo
+// (nếu có) cho màn hình; lỗi ở bước này không được cản việc kích hoạt hồ sơ.
+async function fillMissingPosition(profile, list, actor) {
+  if (profile.positionKey || profile.dept || profile.jobTitle || !profile.processId) return null;
+  try {
+    const proc = (await getAllForCollection('hrProcesses')).find(p => p.id === profile.processId);
+    return employeeProfile.fillMissingPositionFromOnboarding(profile, proc, await getAppDataValue('orgChartVersions'), list, actor.username, actor.name).warning;
+  } catch (err) {
+    console.error(`⚠️ Hồ sơ ${profile.employeeCode}: không gán bù được chức vụ —`, err.message);
+    return 'Hồ sơ CHƯA được gán Chức Vụ chính thức do lỗi hệ thống, vui lòng gán tay ở "🏷️ Gán/Đổi Chức Vụ".';
+  }
+}
+
 // PHÁT HIỆN theo yêu cầu người dùng (10/2026, "dữ liệu nhạy cảm nhân sự"): Hồ Sơ Nhân Sự trước đây không
 // ghi gì vào "Nhật ký hệ thống" — cùng với việc bỏ nhánh admin ở lib/employeeProfile.js, thêm log SERVER-
 // SIDE (không phụ thuộc client có gọi POST /api/log hay không) cho MỌI thao tác ghi (tạo/sửa/đổi trạng
@@ -1085,8 +1098,8 @@ router.patch('/by-code/:employeeCode', async (req, res) => {
     // orgChartAppliedVersion (11/2026, cho case 'secondaryPositions') — cùng cách set-position đọc bản
     // Cơ Cấu Tổ Chức đang áp dụng, đọc 1 LẦN ở đây (đỡ phải đọc lại bên trong khối khoá).
     const applied = orgChart.getAppliedVersion(catalogAppData.orgChartVersions || []);
-    let updated, syncSecondaryPositions = null, syncAccountContact = null, isOnboardingQueueOnlyActor = false, onboardingQueueBypassTier = null;
-    await withLockedAppDataValue('employeeProfiles', (list) => {
+    let updated, syncSecondaryPositions = null, syncAccountContact = null, isOnboardingQueueOnlyActor = false, onboardingQueueBypassTier = null, positionWarning = null;
+    await withLockedAppDataValue('employeeProfiles', async (list) => {
       const profile = employeeProfile.findProfile(list, req.params.employeeCode);
       if (!profile) throw new HttpError(404, 'Không tìm thấy hồ sơ');
       // Ảnh 2 (9/2026, theo yêu cầu người dùng "dùng hrOnboardingManage cho tab mới"): người CHỈ có
@@ -1193,6 +1206,7 @@ router.patch('/by-code/:employeeCode', async (req, res) => {
       if (profile.onboardingQueueStatus === 'PENDING' && req.body?.activateOnboarding !== false) {
         profile.onboardingQueueStatus = 'CONFIRMED';
         profile.status = 'ACTIVE';
+        positionWarning = await fillMissingPosition(profile, list, req.freshUser);
       }
       updated = profile;
       return list;
@@ -1221,7 +1235,7 @@ router.patch('/by-code/:employeeCode', async (req, res) => {
     const responseProfile = isOnboardingQueueOnlyActor
       ? employeeProfile.redactFieldsForOnboardingQueueActor(updated, onboardingQueueBypassTier)
       : updated;
-    res.json({ ok: true, profile: responseProfile });
+    res.json({ ok: true, profile: responseProfile, positionWarning });
   } catch (err) { sendCatchError(res, err, `PATCH /api/hr-profile/by-code/${req.params.employeeCode}`); }
 });
 
@@ -1240,8 +1254,8 @@ router.post('/by-code/:employeeCode/activate-onboarding', async (req, res) => {
     if (!employeeProfile.canEditProfiles(req.freshUser)) {
       return res.status(403).json({ error: 'Chỉ HR/Admin mới kích hoạt được hồ sơ' });
     }
-    let updated;
-    await withLockedAppDataValue('employeeProfiles', (list) => {
+    let updated, positionWarning = null;
+    await withLockedAppDataValue('employeeProfiles', async (list) => {
       const profile = employeeProfile.findProfile(list, req.params.employeeCode);
       if (!profile) throw new HttpError(404, 'Không tìm thấy hồ sơ');
       if (profile.onboardingQueueStatus !== 'PENDING') {
@@ -1249,13 +1263,14 @@ router.post('/by-code/:employeeCode/activate-onboarding', async (req, res) => {
       }
       profile.onboardingQueueStatus = 'CONFIRMED';
       profile.status = 'ACTIVE';
+      positionWarning = await fillMissingPosition(profile, list, req.freshUser);
       profile.updatedAt = new Date().toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
       profile.updatedBy = req.freshUser.username;
       updated = profile;
       return list;
     });
     logHrProfileAction(req, 'ACTIVATE_ONBOARDING', req.params.employeeCode, `Kích hoạt hồ sơ Onboarding [${req.params.employeeCode}] từ danh sách Quản Lý Hồ Sơ`);
-    res.json({ ok: true, profile: updated });
+    res.json({ ok: true, profile: updated, positionWarning });
   } catch (err) { sendCatchError(res, err, `POST /api/hr-profile/by-code/${req.params.employeeCode}/activate-onboarding`); }
 });
 

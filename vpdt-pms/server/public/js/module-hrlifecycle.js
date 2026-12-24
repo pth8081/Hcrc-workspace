@@ -1220,9 +1220,12 @@ function toggleHrpTerminateProbationReasonOther() {
 async function hrpSyncDraftProfile(processId) {
   try {
     const result = await callRecordAction('hrProcesses', processId, 'sync-draft-profile', {});
-    alert(result.draftProfileSynced
+    alert((result.draftProfileSynced
       ? '✅ Đã đồng bộ lại hồ sơ Nháp — quy trình này giờ sẽ hiện trong hàng đợi "🕐 Hồ Sơ Onboarding".'
-      : 'ℹ️ Hồ sơ Nháp của quy trình này đã đồng bộ sẵn (không cần làm gì thêm).');
+      : result.positionAssigned || result.positionWarning ? 'ℹ️ Hồ sơ của quy trình này đã đồng bộ sẵn.'
+      : 'ℹ️ Hồ sơ Nháp của quy trình này đã đồng bộ sẵn (không cần làm gì thêm).')
+      + (result.positionAssigned ? '\n✅ Đã gán Chức Vụ chính thức theo Phòng Ban/Chức Danh của quy trình.' : '')
+      + (result.positionWarning ? `\n⚠️ ${result.positionWarning}` : ''));
   } catch (err) {
     alert(`⛔ ${err.message}`);
   }
@@ -1390,7 +1393,7 @@ async function hrpSubmitEditProcess(item) {
   try {
     const result = await callRecordAction('hrProcesses', item.id, 'edit', payload);
     hrpApplyProcessUpdate(result.item);
-    alert('✅ Đã lưu thay đổi.');
+    alert('✅ Đã lưu thay đổi.' + (result.positionWarning ? `\n⚠️ ${result.positionWarning}` : ''));
   } catch (err) {
     alert(`⛔ ${err.message}`);
   }
