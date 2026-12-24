@@ -132,12 +132,13 @@ async function runShelfAutoSoldOut() {
         // Mã không bán hôm nay vẫn phải xét, vì có thể đã bán hết từ các ngày trước.
         const sales = prior ? { ...Object.fromEntries(deptRecords.filter(r => r.maHang).map(r => [r.maHang, 0])), ...byMaHang } : byMaHang;
         const allocation = computeShelfSalesAllocationByRecordId(deptRecords, sales, prior);
-        // Chỉ đánh dấu khi CẢ HAI cách chia đều ra hết hàng: phần bán trễ dồn sang dòng cũ cũng không được làm dòng cũ hết nhầm.
+        // Chỉ đánh dấu khi MỌI cách chia đều ra hết hàng: phần bán trễ dồn sang dòng cũ cũng không được làm dòng cũ hết nhầm.
         const cautious = computeShelfSalesAllocationByRecordId(deptRecords.map(r => withSettledBase(r, soldOf(r))), sales, prior);
+        const byCountBase = prior ? computeShelfSalesAllocationByRecordId(deptRecords, sales, computePriorSold(deptRecords, history.byDept.get(dept), true)) : allocation;
         const stock = await getStockByMaHang(codes);
         const codeById = new Map(deptRecords.map(r => [r.id, r.maHang]));
         for (const [recordId, { remainingToday }] of allocation) {
-          if (remainingToday > 0 || cautious.get(recordId)?.remainingToday > 0 || !(snapshotQtyById.get(recordId) > 0)) continue; // còn hàng, hoặc đã bán hết từ trước
+          if (remainingToday > 0 || cautious.get(recordId)?.remainingToday > 0 || byCountBase.get(recordId)?.remainingToday > 0 || !(snapshotQtyById.get(recordId) > 0)) continue; // còn hàng, hoặc đã bán hết từ trước
           if (!(stock.get(String(codeById.get(recordId))) <= 0)) continue; // tồn kho còn hoặc không biết: để người đếm lại
           try {
             // staleQuantity (closure) — tách biệt "giao dịch khoá chạy thành công" khỏi "THẬT SỰ có thay

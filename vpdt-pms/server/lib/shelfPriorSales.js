@@ -22,7 +22,9 @@ function splitCodes(raw) {
 // 1. Các lần đếm đã nhận phần bán đó (countDrops, xem lib/shelfRecordUpsert.js).
 // 2. Các dòng đã đếm xong trước đoạn đó. Mốc của ngày đếm chưa chốt thì không trừ ngày đếm, vì số BRGMART về trễ sẽ trông như
 //    bán sau lúc đếm.
-function computePriorSold(records, days) {
+// byCountBase: tính theo mốc LÚC ĐẾM thay vì mốc đã chốt. Số bán giữa 2 mốc không rõ là bán trước hay sau lúc đếm, nên job chỉ
+// đánh dấu bán hết khi cả hai cách đều ra hết.
+function computePriorSold(records, days, byCountBase) {
   const result = new Map();
   const dayList = [...days.keys()].sort();
   if (!dayList.length) return result;
@@ -41,11 +43,11 @@ function computePriorSold(records, days) {
     for (const code of codes) {
       // Nhiều mã hàng chung 1 mã vạch: mỗi mã chỉ trừ vào các dòng ghi đúng mã đó.
       const own = codes.length === 1 ? g.records : g.records.filter(r => r.maHang === code);
-      const marks = own.flatMap(r => countDropsOf(r).map(x => ({ r, from: x.f, to: x.t, base: x.b, end: x.e, stock: x.q === null ? Infinity : Number(x.q) || 0, size: Number(x.q) || 0, auto: !!x.z })));
+      const marks = own.flatMap(r => countDropsOf(r).map(x => ({ r, from: x.f, to: x.t, base: byCountBase && x.c !== undefined ? x.c : x.b, end: x.e, stock: x.q === null ? Infinity : Number(x.q) || 0, size: Number(x.q) || 0, auto: !!x.z })));
       const drops = marks.filter(m => !m.auto).sort((a, b) => a.to.localeCompare(b.to));
       const live = own.filter(r => Number(r.quantity) > 0).map(r => {
         const { base, settled } = countDayBase(r);
-        return { r, from: countDayOf(countedAtOf(r)), to: '9999', base: settled ? base : undefined, stock: Number(r.quantity), size: Number(r.quantity) };
+        return { r, from: countDayOf(countedAtOf(r)), to: '9999', base: byCountBase && base !== undefined ? Number(r.qtyCountBase) || 0 : settled ? base : undefined, stock: Number(r.quantity), size: Number(r.quantity) };
       }).filter(l => l.from);
       const lots = [...live, ...marks.filter(m => m.auto)].sort(byExpiry);
       if (!lots.length) continue;

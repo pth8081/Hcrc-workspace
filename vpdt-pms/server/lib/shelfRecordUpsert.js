@@ -92,6 +92,7 @@ function countDayOf(text) {
 // - b: số bán của ngày f lúc đếm lần trước. Phần bán trước mốc đó không thuộc dòng này; không có b thì không nhận gì ở ngày f.
 // - e: số bán của ngày t lúc đếm tăng: phần nhận trọn dừng ở đó, bán sau lần đếm thì trừ vào số vừa đếm.
 // - z = 1: hệ thống tự đánh dấu bán hết. Phân bổ coi như dòng còn q hàng tới hết ngày t, để dòng khác không bị trừ thêm.
+//   c: mốc lúc đếm (b là mốc đã chốt), xem byCountBase ở computePriorSold().
 const COUNT_DROP_KEEP_DAYS = 35;
 // Mốc số bán của ngày đếm: qtySettledBase (đã tính số BRGMART về trễ, jobs/shelfAutoSoldOut.js) nếu có, không thì số lúc đếm.
 function countDayBase(r) {
@@ -115,8 +116,9 @@ function pushCountDrop(next, prev, quantity, now, auto, soldNow) {
   if (prev > 0) {
     const { base, settled } = countDayBase(next);
     const drop = { f: countDayOf(countedAtOf(next)) || t, t, q: quantity > prev ? null : quantity === prev ? prev : Math.round((prev - quantity) * 1000) / 1000 };
-    if (base !== undefined && (settled || !auto)) drop.b = base;
-    if (auto) drop.z = 1;
+    // Đếm tay: dùng mốc LÚC ĐẾM. Lần đếm này đã cho biết phần chênh là của dòng này, kể cả phần BRGMART báo về trễ.
+    if (base !== undefined && (settled || !auto)) drop.b = auto ? base : Number(next.qtyCountBase) || 0;
+    if (auto) { drop.z = 1; if (next.qtyCountBase !== undefined && base !== undefined) drop.c = Number(next.qtyCountBase) || 0; }
     if (drop.q === null && soldNow !== null) drop.e = soldNow;
     // Đếm nhiều lần trong ngày: gộp lại, giữ mốc của lần đầu.
     const same = !auto && list.find(x => !x.z && x.f === drop.f && x.t === t);

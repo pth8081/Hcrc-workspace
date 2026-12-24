@@ -155,6 +155,26 @@ async function main() {
       } finally { cleanup(); }
     } finally { global.Date = RealDate; }
   });
+  for (const recount of [true, false]) await test(`v32.93: số bán về trễ thuộc dòng A${recount ? ', tối đếm lại A' : ''} → sáng hôm sau dòng B không bị ghi về 0`, async () => {
+    const RealDate = Date, base = new RealDate(); let now = 0;
+    const set = (dayOff, h, m = 0) => { const d = new RealDate(base); d.setDate(d.getDate() + dayOff); d.setHours(h, m, 0, 0); now = d.getTime(); };
+    global.Date = class extends RealDate { constructor(...a) { super(...(a.length ? a : [now])); } static now() { return now; } };
+    try {
+      const mk = (id, q, exp, sold) => { const t = formatCreatedAt(new Date()); const r = { id, dept: 'A', shelfLocationId: id, maHang: 'M', maVach: '', quantity: q, expiryDate: exp, createdAt: t, lastScannedAt: t }; if (sold !== undefined) markShelfNewCount(r, sold); return r; };
+      const store = { unsettled: true, shelfRecords: [], storeExternalCodes: { A: '004' }, salesByMaDiem: { '004': { byMaHang: { M: 0 } } }, daily: {} };
+      const { runShelfAutoSoldOut, cleanup } = requireFreshShelfAutoSoldOut(store);
+      const go = async (sold) => { store.salesByMaDiem['004'].byMaHang = { M: sold }; store.fetchedAt = store.stockAt = new Date().toISOString(); await runShelfAutoSoldOut(); return store.shelfRecords.map(r => r.quantity).join('/'); };
+      try {
+        set(-1, 9); store.shelfRecords.push(mk(2, 5, '2027-01-01'));
+        set(0, 8); store.shelfRecords.push(mk(1, 10, '2027-02-01', 0));
+        set(0, 8, 30); assert.strictEqual(await go(5), '5/10');
+        if (recount) { set(0, 20); const a = store.shelfRecords[1]; a.quantity = 5; trackShelfRecount(a, 10, 5); a.lastScannedAt = formatCreatedAt(new Date()); set(0, 21); await go(5); }
+        store.daily[iso(0)] = { M: 5 };
+        set(1, 8); assert.strictEqual((await go(0)).split('/')[0], '5');
+        assert.strictEqual((await go(0)).split('/')[0], '5', 'chạy lại');
+      } finally { cleanup(); }
+    } finally { global.Date = RealDate; }
+  });
   await test('v32.93: dữ liệu trước bản này (qtyDropSum) không mất phần đã trừ khi tự đánh dấu', async () => {
     assert.strictEqual(await twice([cnt(1, 3, 3, 7, { qtyDropSum: 7 }), cnt(2, 6, 10)], { 3: 7, 1: 3 }), '0/6 0/6 0/6');
   });
