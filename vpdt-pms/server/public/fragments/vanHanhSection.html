@@ -1580,6 +1580,7 @@
             <select id="srpStatus" data-op-change="onShelfReportFilterChanged" class="w-full border p-1 rounded">
               <option value="">-- Tất cả --</option>
               <option value="tracking">Đang theo dõi</option>
+              <option value="recount">⚠️ Cần đếm lại</option>
               <option value="soldout">Đã bán hết</option>
             </select>
           </div>
@@ -1599,6 +1600,10 @@
                 <th class="border p-2">Bán Hôm Nay</th>
                 <th class="border p-2" id="shelfReportTotalSalesColHeader">Tổng Bán<br><span class="font-normal text-[10px] text-gray-400">(hôm nay)</span></th>
                 <th class="border p-2">TB Bán/Ngày</th>
+                <th class="border p-2">Bán 7 Ngày</th>
+                <th class="border p-2">Bán 30 Ngày</th>
+                <th class="border p-2">Bán Từ Lúc Đếm</th>
+                <th class="border p-2">Còn Lại</th>
                 <th class="border p-2">Trạng Thái</th>
                 <th class="border p-2">Hạn Sử Dụng</th>
                 <th class="border p-2">Tồn Kho Hệ Thống</th>
@@ -1610,6 +1615,8 @@
           </table>
         </div>
         <div id="paginationContainer_shelfReport"></div>
+        <p id="shelfReportHistoryNote" class="text-xs font-semibold text-amber-700"></p>
+        <p class="text-gray-600 text-[11px]">📦 <b>Còn Lại (ước tính)</b> = Số Lượng đã đếm trừ số bán <b>từ lúc đếm dòng đó</b> đến nay. Bán 7 Ngày, Bán 30 Ngày chỉ để xem hàng bán nhanh hay chậm, không dùng để trừ. <b>⚠️ Cần đếm lại</b>: ước tính đã hết mà tồn kho hệ thống vẫn còn, hoặc đếm đã quá 30 ngày.</p>
         <p class="text-gray-600 text-[11px]">🛒 Một mã có nhiều dòng thì số bán trừ hết dòng này mới sang dòng kế tiếp: dòng ghi nhận hôm nay trước, rồi dòng hết hạn sớm nhất. Cộng các dòng ra đúng tổng bán của mã đó. BRGMART chỉ trả số bán theo mã hàng nên đây là số ước tính cho từng dòng.</p>
         <p class="text-gray-400 text-[11px]">Liệt kê TỪNG mã hàng đã ghi nhận lên kệ (không gộp theo mã như "📊 Đối Chiếu"). "Đã bán hết" = đã bấm "✅ Bán Hết" ở Ghi Nhận (Số Lượng về 0), vẫn giữ trong lịch sử. Cột "Tồn Kho Hệ Thống" chỉ có dữ liệu cho ĐÚNG siêu thị của bạn (đã cấu hình Mã Điểm) — dòng của siêu thị khác hiện "—".</p>
       </div>

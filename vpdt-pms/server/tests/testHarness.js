@@ -2150,6 +2150,10 @@ function createDispatcher(state) {
         if (!state.__mockSalesQuantityByDept) return { status: 503, body: { error: 'Hệ thống chưa cấu hình kết nối API đối tác' } };
         return { status: 200, body: { byDept: state.__mockSalesQuantityByDept } };
       }
+      // GET /api/shelf-stock/sales-quantity/history (v32.93) — test seed state.__mockSalesHistory = { ready, have6, have29, byDept }.
+      if (pathName === '/api/shelf-stock/sales-quantity/history' && method === 'GET') {
+        return { status: 200, body: state.__mockSalesHistory || { ready: false, byDept: {} } };
+      }
       // GET /api/shelf-stock/sales-quantity/report-range (12/2026, "📑 Báo Cáo" khoảng ngày tuỳ chọn) —
       // test tự seed state.__mockSalesQuantityRangeByDept = { [dept]: {maHang: soLuongBan} } +
       // state.__mockSalesQuantityRangeDayCount (mặc định tính từ dateFrom/dateTo gửi lên).

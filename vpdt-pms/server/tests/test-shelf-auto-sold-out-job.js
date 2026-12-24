@@ -43,6 +43,20 @@ function makeFakeSalesSnapshotStoreForShelf(store) {
     }
   };
 }
+// Tồn kho hệ thống: mặc định mọi mã đều đã hết (0); bài kiểm tra tồn kho đặt store.stock = {maHang: tồn} (thiếu mã = không biết).
+function makeFakeInventoryStore(store) {
+  return { async getSnapshotMapForMaDiems(codes) {
+    const rows = Object.entries(store.stock || Object.fromEntries(store.shelfRecords.filter(r => r.maHang).map(r => [r.maHang, 0]))).map(([maHang, soLuongTon]) => ({ maHang, soLuongTon }));
+    return Object.fromEntries(codes.filter(c => !(store.noStockFor || []).includes(c)).map((c, i) => [c, { rows: i ? [] : rows }]));
+  } };
+}
+// Số bán các ngày trước: store.daily = { 'YYYY-MM-DD': {maHang: số} }, không đặt = chưa có bảng.
+function makeFakeDailyStore(store) {
+  return {
+    async getCompletedDays() { if (store.dailyError) throw new Error('CSDL lỗi'); return store.daily ? new Map(Object.keys(store.daily).map(d => [d, new Date()])) : null; },
+    async getDailySalesForMaDiems(codes) { return Object.fromEntries(codes.map((c, i) => [c, new Map(i ? [] : Object.entries(store.daily))])); }
+  };
+}
 function requireFreshShelfAutoSoldOut(store) {
   // Mặc định coi các dòng đã chốt mốc từ lúc chưa bán gì; bài kiểm tra chốt mốc đặt store.unsettled.
   if (!store.unsettled) store.shelfRecords.forEach(r => { if (r.qtySettledFor === undefined) { r.qtySettledFor = r.lastScannedAt || r.createdAt; r.qtySettledBase = 0; } });
@@ -50,6 +64,12 @@ function requireFreshShelfAutoSoldOut(store) {
   const appDataPath = require.resolve('../lib/appData');
   const snapshotStorePath = require.resolve('../lib/salesQuantitySnapshotStore');
   const jobPath = require.resolve('../jobs/shelfAutoSoldOut');
+  const inventoryPath = require.resolve('../lib/inventorySnapshotStore');
+  const dailyPath = require.resolve('../lib/salesQuantityDailyStore');
+  const priorPath = require.resolve('../lib/shelfPriorSales');
+  require.cache[inventoryPath] = { id: inventoryPath, filename: inventoryPath, loaded: true, exports: makeFakeInventoryStore(store) };
+  require.cache[dailyPath] = { id: dailyPath, filename: dailyPath, loaded: true, exports: makeFakeDailyStore(store) };
+  delete require.cache[priorPath];
   require.cache[recordStorePath] = { id: recordStorePath, filename: recordStorePath, loaded: true, exports: makeFakeRecordStore(store) };
   require.cache[appDataPath] = { id: appDataPath, filename: appDataPath, loaded: true, exports: makeFakeAppDataForShelf(store) };
   require.cache[snapshotStorePath] = { id: snapshotStorePath, filename: snapshotStorePath, loaded: true, exports: makeFakeSalesSnapshotStoreForShelf(store) };
@@ -62,6 +82,7 @@ function requireFreshShelfAutoSoldOut(store) {
       delete require.cache[appDataPath];
       delete require.cache[snapshotStorePath];
       delete require.cache[jobPath];
+      [inventoryPath, dailyPath, priorPath].forEach(p => delete require.cache[p]);
     }
   };
 }
@@ -81,6 +102,34 @@ async function main() {
   const T0 = new Date(Date.now() - 1000); // lúc đếm
   const at = formatCreatedAt(T0), min = (m) => new Date(T0.getTime() + m * 60000).toISOString();
   const row = (id, quantity, sold, over) => { const r = { id, dept: 'A', shelfLocationId: 1, maHang: 'M', maVach: '', quantity, expiryDate: '', createdAt: at, lastScannedAt: at, ...over }; if (sold !== undefined) markShelfNewCount(r, sold); return r; };
+  // ----- v32.93: trừ từ lúc đếm + điều kiện tồn kho -----
+  const iso = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  const ago = (n) => { const d = new Date(); d.setDate(d.getDate() - n); d.setHours(9, 0, 0, 0); return formatCreatedAt(d); };
+  const job93 = async (extra) => {
+    const store = { shelfRecords: [{ id: 1, dept: 'A', shelfLocationId: 1, maHang: 'M', maVach: '', quantity: 10, expiryDate: '', createdAt: ago(5), lastScannedAt: ago(5) }], storeExternalCodes: { A: '004' }, salesByMaDiem: { '004': { byMaHang: { M: 2 } } }, ...extra };
+    const { runShelfAutoSoldOut, cleanup } = requireFreshShelfAutoSoldOut(store);
+    try { await runShelfAutoSoldOut(); } finally { cleanup(); }
+    return store.shelfRecords.map(r => r.quantity).join('/');
+  };
+  const daily = { [iso(5)]: { M: 50 }, [iso(3)]: { M: 5 }, [iso(1)]: { M: 3 } };
+  await test('v32.93: 5 + 3 các ngày trước + 2 hôm nay = 10 → hết, tồn kho 0 → đánh dấu; ngày đếm (50) không tính', async () => {
+    assert.strictEqual(await job93({ daily }), '0');
+    assert.strictEqual(await job93({ daily: { [iso(5)]: { M: 50 }, [iso(1)]: { M: 3 } } }), '10', 'mới bán 5 từ lúc đếm: chưa hết');
+  });
+  await test('v32.93: ước tính hết nhưng tồn kho còn / không biết / thiếu tồn kho 1 Mã Điểm → KHÔNG ghi về 0', async () => {
+    assert.strictEqual(await job93({ daily, stock: { M: 4 } }), '10');
+    assert.strictEqual(await job93({ daily, stock: { KHAC: 0 } }), '10');
+    assert.strictEqual(await job93({ daily, storeExternalCodes: { A: '004,005' }, noStockFor: ['005'] }), '10');
+    assert.strictEqual(await job93({ daily, stock: { M: -2 } }), '0', 'tồn âm coi như hết');
+  });
+  await test('v32.93: mã không bán hôm nay nhưng các ngày trước đã bán hết → đánh dấu', async () => {
+    assert.strictEqual(await job93({ daily: { [iso(2)]: { M: 12 } }, salesByMaDiem: { '004': { byMaHang: { KHAC: 1 } } } }), '0');
+  });
+  await test('v32.93: chưa có bảng hoặc đọc số bán ngày cũ bị lỗi → chỉ trừ hôm nay, không hỏng job', async () => {
+    assert.strictEqual(await job93({}), '10');
+    assert.strictEqual(await job93({ daily, dailyError: true }), '10');
+    assert.strictEqual(await job93({ salesByMaDiem: { '004': { byMaHang: { M: 10 } } } }), '0');
+  });
   const old = (id, quantity) => row(id, quantity, undefined, { createdAt: '08:00:00 01/01/2026', lastScannedAt: '08:00:00 01/01/2026' });
   const sim = async (records, rounds, hook) => { // rounds: [[phút sau lúc đếm, số bán]]
     const store = { unsettled: true, shelfRecords: records, storeExternalCodes: { A: '004' }, salesByMaDiem: { '004': { byMaHang: {} } } };

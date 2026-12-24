@@ -18,6 +18,9 @@
 // "📊 Báo Cáo" (badge "⚪ Đã bán hết")/"📊 Đối Chiếu"/Xuất Excel, chỉ ẩn khỏi "⏰ Hạn Sử Dụng" MẶC ĐỊNH
 // (có ô tick "Hiện cả dòng đã bán hết" để xem lại bất cứ lúc nào — không mất dữ liệu).
 //
+// v32.93 (người dùng chốt 24/12/2026): trừ cả số bán các ngày trước, từ lúc đếm; và CHỈ đánh dấu khi tồn kho hệ thống của mã
+// đó cũng đã hết. Tồn kho còn, hoặc không biết, thì không ghi gì — Báo Cáo hiện "⚠️ Cần đếm lại".
+//
 // SYSTEM_USER (perms.admin=true) — bypass kiểm tra "item.dept !== user.dept" trong applyShelfRecordEdit()
 // (job chạy NỀN, không có req.freshUser thật từ 1 phiên đăng nhập) — object GIẢ nội bộ, KHÔNG lưu/đăng
 // nhập được qua bất kỳ route nào, chỉ dùng để TÁI DÙNG đúng logic ghi đã kiểm chứng kỹ (applyShelfRecordEdit)
@@ -31,6 +34,9 @@ const { localIsoDate } = require('../lib/shelfRecordUpsert');
 const { parseVNDateTime } = require('../lib/recordActions');
 const { getAppDataValue } = require('../lib/appData');
 const { getSalesQuantityMapForMaDiems } = require('../lib/salesQuantitySnapshotStore');
+
+const { getSnapshotMapForMaDiems } = require('../lib/inventorySnapshotStore');
+const { computePriorSold, loadDailySalesByDept, splitCodes } = require('../lib/shelfPriorSales');
 
 const SYSTEM_USER = Object.freeze({
   username: 'system',
@@ -68,6 +74,15 @@ async function runShelfAutoSoldOutIfNewSales() {
   return runShelfAutoSoldOut();
 }
 
+// Tồn kho hệ thống theo mã hàng; thiếu số của 1 Mã Điểm thì coi như không biết (Map rỗng).
+async function getStockByMaHang(codes) {
+  const map = await getSnapshotMapForMaDiems(codes);
+  const out = new Map();
+  if (codes.some(c => !map[c])) return out;
+  for (const c of codes) for (const row of map[c].rows || []) if (row && row.maHang) out.set(String(row.maHang), (out.get(String(row.maHang)) || 0) + (Number(row.soLuongTon) || 0));
+  return out;
+}
+
 async function runShelfAutoSoldOut() {
   let markedCount = 0;
   let errorCount = 0;
@@ -77,6 +92,9 @@ async function runShelfAutoSoldOut() {
     if (!activeRecords.length) return { markedCount, errorCount };
     const storeExternalCodes = (await getAppDataValue('storeExternalCodes')) || {};
     const depts = [...new Set(activeRecords.map(r => r.dept))];
+    // Không đọc được số bán ngày cũ thì chỉ trừ hôm nay (đánh dấu ít hơn, không nhầm).
+    const history = await loadDailySalesByDept(new Map(depts.map(d => [d, splitCodes(storeExternalCodes[d])]).filter(([, c]) => c.length)))
+      .catch(err => { console.error('⛔ jobs/shelfAutoSoldOut: không đọc được số bán các ngày trước —', err.message); return null; });
     for (const dept of depts) {
       try {
         const raw = storeExternalCodes[dept];
@@ -109,11 +127,17 @@ async function runShelfAutoSoldOut() {
           }
         }
         if (localIsoDate(new Date()) !== day) continue; // sang ngày mới trong lúc ghi mốc: số bán này là của hôm qua
-        const allocation = computeShelfSalesAllocationByRecordId(deptRecords, byMaHang);
+        const prior = history && history.byDept.has(dept) ? computePriorSold(deptRecords, history.byDept.get(dept)) : null;
+        // Mã không bán hôm nay vẫn phải xét, vì có thể đã bán hết từ các ngày trước.
+        const sales = prior ? { ...Object.fromEntries(deptRecords.filter(r => r.maHang).map(r => [r.maHang, 0])), ...byMaHang } : byMaHang;
+        const allocation = computeShelfSalesAllocationByRecordId(deptRecords, sales, prior);
         // Chỉ đánh dấu khi CẢ HAI cách chia đều ra hết hàng: phần bán trễ dồn sang dòng cũ cũng không được làm dòng cũ hết nhầm.
-        const cautious = computeShelfSalesAllocationByRecordId(deptRecords.map(r => withSettledBase(r, soldOf(r))), byMaHang);
+        const cautious = computeShelfSalesAllocationByRecordId(deptRecords.map(r => withSettledBase(r, soldOf(r))), sales, prior);
+        const stock = await getStockByMaHang(codes);
+        const codeById = new Map(deptRecords.map(r => [r.id, r.maHang]));
         for (const [recordId, { remainingToday }] of allocation) {
           if (remainingToday > 0 || cautious.get(recordId)?.remainingToday > 0 || !(snapshotQtyById.get(recordId) > 0)) continue; // còn hàng, hoặc đã bán hết từ trước
+          if (!(stock.get(String(codeById.get(recordId))) <= 0)) continue; // tồn kho còn hoặc không biết: để người đếm lại
           try {
             // staleQuantity (closure) — tách biệt "giao dịch khoá chạy thành công" khỏi "THẬT SỰ có thay
             // đổi gì" — nếu không tách, markedCount/log sẽ nói sai số dòng được đánh dấu khi nhánh race-
@@ -149,7 +173,7 @@ async function runShelfAutoSoldOut() {
     console.error('⛔ jobs/shelfAutoSoldOut: lỗi chung —', err.message);
   }
   if (markedCount > 0) {
-    console.log(`✅ jobs/shelfAutoSoldOut: tự động đánh dấu "Đã bán hết" cho ${markedCount} dòng (ước tính Còn Lại <= 0 theo Bán Hôm Nay).`);
+    console.log(`✅ jobs/shelfAutoSoldOut: tự động đánh dấu "Đã bán hết" cho ${markedCount} dòng (số bán từ lúc đếm đã hết số ghi nhận, tồn kho hệ thống cũng hết).`);
   }
   return { markedCount, errorCount };
 }

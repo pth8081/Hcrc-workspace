@@ -15703,3 +15703,18 @@ hiển thị: không thêm quyền, không đổi dữ liệu hay quy trình duy
   Chức Vụ.
 
 **Triển khai**: chỉ copy code + `pm2 restart`.
+
+## v32.93 — Kiểm Soát Hàng Hóa: trừ số bán từ lúc đếm, cột Bán 7/30 ngày, "Cần đếm lại"
+
+- Trước đây "Còn Lại" chỉ trừ số bán **hôm nay**, dòng đếm từ nhiều ngày trước bị trừ thiếu. Nay **Còn Lại = Số Lượng đã đếm − số bán từ lúc đếm dòng đó
+  đến nay**, áp dụng ở Ghi Nhận, Hạn Sử Dụng và Báo Cáo. Bán trước lúc đếm không bị trừ. Ngày đếm mà không biết số bán lúc đếm thì không trừ ngày đó.
+- Một mã nhiều dòng: mỗi ngày chia một lần, dòng hết hạn trước trừ trước. Phần chênh khi đếm lại (10 → 3) được coi là đã bán ở dòng đó, không trừ sang dòng khác.
+- **Báo Cáo** thêm cột Bán 7 Ngày, Bán 30 Ngày (gồm hôm nay, chỉ để xem), Bán Từ Lúc Đếm, Còn Lại; có trong Excel. Trạng thái mới **⚠️ Cần đếm lại**, lọc
+  được: ước tính đã hết mà tồn kho hệ thống còn hoặc không biết, hoặc đếm đã quá 30 ngày.
+- **Tự đánh dấu "Đã bán hết"** nay cần đủ hai điều kiện: số bán từ lúc đếm đã hết số ghi nhận, và tồn kho hệ thống của mã đó ≤ 0.
+- Số bán từng ngày lưu ở bảng mới `dbo.SalesQuantityDaily`: lần đầu tự lấy bù 30 ngày (2 ngày mỗi 5 phút, khoảng 75 phút), sau đó mỗi ngày lấy hôm qua; giữ 62
+  ngày. "Xem Số Lượng Bán Theo Khoảng Ngày" dùng số đã lưu, chỉ hỏi BRGMART ngày còn thiếu và hôm nay.
+- Đây là số ước tính: số bán BRGMART gồm cả bán buôn, và hàng bổ sung ra kệ mà không ghi nhận thì hệ thống không biết.
+
+**Triển khai**: copy code, **chạy lại `server/sql/schema.sql`** (thêm bảng `SalesQuantityDaily`), rồi `pm2 restart`. Chưa chạy SQL thì ứng dụng vẫn chạy, chỉ trừ hôm nay
+như trước và cột 7/30 ngày chỉ có số hôm nay hoặc trống.

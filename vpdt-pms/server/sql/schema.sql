@@ -2085,6 +2085,20 @@ BEGIN
 END
 GO
 
+/* SalesQuantityDaily (v32.93) — số bán BRGMART của từng ngày ĐÃ QUA, 1 dòng = 1 ngày + 1 Mã Điểm, Payload = {maHang: số bán};
+   dòng MaDiem = '*' đánh dấu ngày đó đã lấy đủ. Tự lấy bù 30 ngày, tự xoá sau 62 ngày — xem jobs/salesQuantityDailySync.js. */
+IF OBJECT_ID('dbo.SalesQuantityDaily', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.SalesQuantityDaily (
+        Ngay        NVARCHAR(10)   NOT NULL,
+        MaDiem      NVARCHAR(50)   NOT NULL,
+        FetchedAt   DATETIME2(3)   NOT NULL,
+        Payload     NVARCHAR(MAX)  NOT NULL,
+        CONSTRAINT PK_SalesQuantityDaily PRIMARY KEY (Ngay, MaDiem)
+    );
+END
+GO
+
 /* AppDataMigrations — LỖI THẬT PRODUCTION đã vá (12/2026, người dùng báo "đã xoá hết Kỳ Kiểm Kê mà mỗi
    lần lên code mới lại xuất hiện lại"): migrateLegacyAppDataCollection() (lib/recordStore.js) trước đây
    coi "bảng đích hiện ĐANG RỖNG" là dấu hiệu CHƯA di trú — nhưng bảng rỗng cũng xảy ra khi người dùng đã

@@ -88,6 +88,16 @@ stubModule('lib/salesQuantitySnapshotStore', {
   getSalesQuantitySnapshotStats: async () => ({ storeCount: Object.keys(SNAPSHOT.byMaDiem).length, lastFetchedAt: null })
 });
 
+// v32.93: số bán các ngày đã qua. DAILY = null: chưa có bảng.
+let DAILY = null, SHELF = [];
+const inRange = (from, to) => Object.keys(DAILY).filter(d => d >= from && d <= to);
+stubModule('lib/salesQuantityDailyStore', {
+  getCompletedDays: async (from, to) => (DAILY ? new Map(inRange(from, to).map(d => [d, new Date()])) : null),
+  getDailySalesForMaDiems: async (codes, from, to) => (DAILY ? Object.fromEntries(codes.map(c => [c, new Map(inRange(from, to).filter(d => DAILY[d][c]).map(d => [d, DAILY[d][c]]))])) : null)
+});
+const realStore = require('../lib/recordStore');
+stubModule('lib/recordStore', { ...realStore, getAllForCollection: async (c) => (c === 'shelfRecords' ? SHELF : []) });
+
 const express = require('express');
 const { createRunner, assertEqual, assertIncludes } = require('./testHarness');
 const shelfStockRoutes = require('../routes/shelfStock');
@@ -207,6 +217,37 @@ async function main() {
       } finally { APP_DATA.storeExternalCodes = { ...ORIGINAL_STORE_EXTERNAL_CODES }; delete APP_DATA.salesQuantitySyncState.lastResult; resetSnapshot(); }
     });
 
+    const dayAgo = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+    await run.run('GET /sales-quantity/history (v32.93) — chưa có bảng → ready:false, không lỗi', async () => {
+      const res = await api('GET', '/api/shelf-stock/sales-quantity/history', ADMIN);
+      assertEqual(res.status, 200, 'status'); assertEqual(res.body.ready, false, 'ready');
+    });
+    await run.run('GET /sales-quantity/history — đúng số từ lúc đếm, 7/30 ngày; nhân viên không thấy siêu thị khác', async () => {
+      DAILY = { [dayAgo(1)]: { '004': { SKU1: 2, NGOAIKE: 9 }, '001': { SKU2: 4 } }, [dayAgo(3)]: { '004': { SKU1: 1 } }, [dayAgo(20)]: { '004': { SKU1: 30 } }, [dayAgo(30)]: { '004': { SKU1: 500 } } };
+      const at = (n) => `09:00:00 ${dayAgo(n).split('-').reverse().join('/')}`;
+      SHELF = [{ id: 1, dept: 'Siêu Thị A', maHang: 'SKU1', quantity: 10, createdAt: at(5) }, { id: 2, dept: 'Siêu Thị B', maHang: 'SKU2', quantity: 10, createdAt: at(5) }];
+      try {
+        const all = (await api('GET', '/api/shelf-stock/sales-quantity/history', ADMIN)).body;
+        assertEqual(JSON.stringify(all.byDept['Siêu Thị A']), JSON.stringify({ prior: { 1: { q: 3, at: at(5) } }, s6: { SKU1: 3 }, s29: { SKU1: 33 } }), 'siêu thị A');
+        assertEqual(`${all.have6}/${all.have29}`, '2/3', 'số ngày đã có');
+        assertEqual(all.byDept['Siêu Thị B'].prior[2].q, 4, 'siêu thị B');
+        for (const q of ['', '?own=1']) {
+          const mine = (await api('GET', `/api/shelf-stock/sales-quantity/history${q}`, STORE_A)).body;
+          assertEqual(Object.keys(mine.byDept).join(), 'Siêu Thị A', 'chỉ siêu thị mình ' + q);
+        }
+      } finally { DAILY = null; SHELF = []; }
+    });
+    await run.run('GET /sales-quantity/report-range — ngày đã lưu lấy từ CSDL, chỉ hỏi đối tác ngày thiếu và hôm nay', async () => {
+      const seen = [];
+      const prev = partnerHandler;
+      partnerHandler = (req, res) => { seen.push(new URL(req.url, 'http://x').searchParams.get('eventDate[from]')); res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ rows: [{ maDiem: '004', maHang: 'SKU1', soLuongBan: 1 }] })); };
+      DAILY = { [dayAgo(0)]: { '004': { SKU1: 999 } }, [dayAgo(1)]: { '004': { SKU1: 5 } }, [dayAgo(3)]: { '004': { SKU1: 7 }, '001': { SKU2: 3 } } };
+      try {
+        const res = await api('GET', `/api/shelf-stock/sales-quantity/report-range?dateFrom=${dayAgo(3)}&dateTo=${dayAgo(0)}`, STORE_A);
+        assertEqual(seen.join(), `${dayAgo(2)},${dayAgo(0)}`, 'ngày gọi đối tác');
+        assertEqual(JSON.stringify(res.body.byDept), JSON.stringify({ 'Siêu Thị A': { SKU1: 14 } }), 'tổng');
+      } finally { DAILY = null; partnerHandler = prev; }
+    });
     await run.run('GET /sales-quantity/report-range — thiếu dateFrom/dateTo -> 400 rõ ràng', async () => {
       const res = await api('GET', '/api/shelf-stock/sales-quantity/report-range', ADMIN);
       assertEqual(res.status, 400);
