@@ -609,6 +609,31 @@ async function main() {
     assert.deepStrictEqual([max, dup, CSPRICE.length], [5, false, 57]);
   });
 
+  await test('v32.91: đọc rộng hàng đợi lỗi thì vẫn chạy tiếp; 1 dòng lỗi lưu tiến độ thì chờ các dòng kia xong mới dừng', async () => {
+    CSPRICE = []; FANOUT_TARGET_LOG = [];
+    const mk = (custId, n) => Array.from({ length: n }, (_, i) => ({ custId, skuId: 'S' + i, price: 1, frDate: '2026-01-01', toDate: '2026-12-31' }));
+    const base = { actorUsername: 'itw1', actorName: 'IT', sourceFileName: 'a.xlsx', sourceAction: 'UPLOAD', targetStoreIds: null, schedule: false, preFailedRows: [] };
+    const list = applyQueueStoreFake.listAnyQueueItems, adv = applyQueueStoreFake.advanceQueueItem;
+    try {
+      applyQueueStoreFake.listAnyQueueItems = async (n) => { if (n > 100) throw new Error('timeout'); return list(n); };
+      const id = await applyQueueStoreFake.createJob({ ...base, rows: [...mk('WA', 42), ...mk('WB', 1)] });
+      await dsmartRouter.runApplyQueueDrainLoop();
+      const j = await applyQueueStoreFake.getJob(id); assert.deepStrictEqual([j.status, j.successCount], ['DONE', 43]);
+      applyQueueStoreFake.listAnyQueueItems = list;
+      await applyQueueStoreFake.createJob({ ...base, rows: ['XA', 'XB', 'XC'].flatMap(c => mk(c, 1)) });
+      let running = 0; concurrencyProbe = { pending: [], onStart: () => running++, onEnd: () => running-- };
+      let first = true; applyQueueStoreFake.advanceQueueItem = async (...a) => { if (first) { first = false; throw new Error('lỗi lưu tiến độ'); } return adv(...a); };
+      let runningAtStop = null;
+      const p = dsmartRouter.runApplyQueueDrainLoop().catch(() => { runningAtStop = running; });
+      while (concurrencyProbe.pending.length < 3) await new Promise(r => setTimeout(r, 5));
+      concurrencyProbe.pending.shift()(); await new Promise(r => setTimeout(r, 40));
+      assert.strictEqual(runningAtStop, null, 'chưa được dừng khi còn 2 dòng đang ghi');
+      concurrencyProbe.pending.splice(0).forEach(f => f()); await p; assert.strictEqual(runningAtStop, 0);
+    } finally { applyQueueStoreFake.listAnyQueueItems = list; applyQueueStoreFake.advanceQueueItem = adv; concurrencyProbe = null; }
+    await dsmartRouter.runApplyQueueDrainLoop();
+    assert.strictEqual((await list(10)).length, 0);
+  });
+
   await test('GET /apply-jobs/:id — trả đúng storeProgress SỐNG, phản ánh storeResults của từng dòng đã xử lý', async () => {
     CSPRICE = []; FANOUT_TARGET_LOG = []; STORE_PROGRESS = new Map();
     FORCE_STORE_RESULTS = [

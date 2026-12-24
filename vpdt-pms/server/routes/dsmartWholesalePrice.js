@@ -122,7 +122,7 @@ async function recordDsmartPriceApplyLog(req, { successCount, totalRows, overwri
       interrupted: !!interrupted,
       storeTotalCount: storeTotalCount || 0, storeDoneCount: storeDoneCount || 0,
       failedRows: Array.isArray(failedRows) ? failedRows : []
-    }));
+    }), { skipExisting: true });
   } catch (err) {
     console.error('Ghi báo cáo thống kê Cài Đặt Giá Bán Buôn lỗi:', err.message);
   }
@@ -1381,8 +1381,11 @@ async function runApplyQueueDrainLoop() {
       if (!candidates.length) break;
       let items = pickDistinctCustRows(candidates);
       if (items.length < APPLY_ROW_CONCURRENCY && candidates.length >= APPLY_ROW_CONCURRENCY * SAME_CUST_ID_CONCURRENCY_WINDOW) {
-        items = pickDistinctCustRows(await applyQueueStore.listAnyQueueItems(SAME_CUST_ID_WIDE_WINDOW));
-        if (!items.length) break;
+        // Chỉ để chạy nhanh hơn: đọc rộng lỗi thì dùng các dòng đã có, không làm dừng cả lượt.
+        try {
+          const wider = pickDistinctCustRows(await applyQueueStore.listAnyQueueItems(SAME_CUST_ID_WIDE_WINDOW));
+          if (wider.length > items.length) items = wider;
+        } catch (err) { console.error('⚠️ dsmart apply-jobs: không đọc rộng được hàng đợi —', err.message); }
       }
 
       // Cache job + preValidatedCustIds THEO LƯỢT (không phải theo dòng) — gộp 1 lượt kiểm tra Mã Khách
@@ -1399,7 +1402,8 @@ async function runApplyQueueDrainLoop() {
         jobCache.set(jobId, { job, preValidatedCustIds, today: todayDateOnlyIso() });
       }));
 
-      await Promise.all(items.map(async (item) => {
+      // allSettled: 1 dòng lỗi vẫn phải chờ các dòng kia xong rồi mới dừng, nếu không vòng sau chạy chồng lên, quá 5 dòng.
+      const settled = await Promise.allSettled(items.map(async (item) => {
         const cached = jobCache.get(item.jobId);
         if (!cached) { await applyQueueStore.removeQueueItem(item.id); return; } // job đã bị xoá thủ công — dọn hàng đợi mồ côi
         const { job, preValidatedCustIds, today } = cached;
@@ -1463,6 +1467,8 @@ async function runApplyQueueDrainLoop() {
         // lib/dsmartPriceApplyQueueStore.js: atomic, tránh cộng dồn tiến độ 2 lần nếu xoá hàng đợi lỗi giữa chừng.
         await applyQueueStore.advanceQueueItem(item.id, job.id, deltas);
       }));
+      const crashed = settled.find(s => s.status === 'rejected');
+      if (crashed) throw crashed.reason;
 
       for (const jobId of distinctJobIds) {
         const remaining = await applyQueueStore.countQueueItemsForJob(jobId);

@@ -15673,13 +15673,16 @@ hiển thị: không thêm quyền, không đổi dữ liệu hay quy trình duy
 
 **Triển khai**: chỉ copy code + `pm2 restart`.
 
-## v32.91 — Giá Bán Buôn: up giá nhanh hơn, hết báo lỗi quá 15 giây (24/12/2026)
+## v32.91 — Giá Bán Buôn: up giá nhanh hơn, hết báo lỗi sai do đọc lại cả bảng (24/12/2026)
 
 - **Nguyên nhân chậm**: ghi xong mỗi dòng giá, ứng dụng đọc lại toàn bộ bảng theo dõi giá (34.000 dòng, 147 MB). Sáng 24/12 bước đọc này quá 15 giây
-  nên 67 dòng bị báo lỗi **dù giá đã vào DSmart**. Đã bỏ bước đọc này; xem trước file cũng chỉ đọc các dòng giá đang hiệu lực.
+  nên 67 dòng bị báo lỗi "Timeout…" **dù giá đã vào DSmart Trung Tâm**. Đã bỏ bước đọc này; xem trước file và việc tự xoá giá hết hạn cũng chỉ đọc
+  các dòng cần dùng.
+- **Cần up lại 67 dòng đó** (file 09:14 và 09:37 ngày 24/12): ứng dụng chưa theo dõi nên không tự xoá khi hết hạn, siêu thị nào chưa nhận cũng không
+  được tự gửi lại.
 - **File nhiều khách hàng** xếp hết khách này mới đến khách kia: nay vẫn chạy được 5 khách cùng lúc. Vẫn tối đa 5 dòng cùng lúc và không chạy cùng lúc
   2 dòng của một khách. File chỉ có 1 khách vẫn chạy từng dòng.
-- Nếu giá đã vào DSmart mà ứng dụng không lưu được để theo dõi, lỗi ghi rõ **"Giá ĐÃ ghi vào DSmart…"**. Up lại dòng đó để ứng dụng theo dõi tiếp
+- Nếu giá đã vào DSmart Trung Tâm mà ứng dụng không lưu được để theo dõi, lỗi ghi rõ **"Giá ĐÃ ghi vào DSmart Trung Tâm…"**. Up lại dòng đó để ứng dụng theo dõi tiếp
   (tự xoá khi hết hạn, xem ở Quản Lý Giá). Up lại là ghi đè đúng cặp khách hàng và mã hàng, không tạo giá trùng.
 
 **Triển khai**: chỉ copy code + `pm2 restart`.

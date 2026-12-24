@@ -88,7 +88,7 @@ async function processDsmartPriceApplyRow({ r, schedule, targetStoreIds, today, 
     // Lỗi kết nối/cấu hình (DsmartConfigError) sẽ LẶP LẠI y hệt cho mọi dòng còn lại — caller (route /apply
     // hay runApplyQueueDrainLoop()) tự quyết định có dừng sớm hay không dựa vào `err instanceof
     // DsmartConfigError` trên exception — hàm này CHỈ trả result, không tự quyết định dừng vòng lặp.
-    return { custId, skuId, price, frDate, toDate, success: false, error: (writtenToDsmart ? 'Giá ĐÃ ghi vào DSmart nhưng ứng dụng chưa lưu được để theo dõi, vui lòng up lại dòng này. Chi tiết: ' : '') + (err.message || 'Lỗi không xác định'), isConfigError: err instanceof DsmartConfigError };
+    return { custId, skuId, price, frDate, toDate, success: false, error: (writtenToDsmart ? 'Giá ĐÃ ghi vào DSmart Trung Tâm nhưng ứng dụng chưa lưu được để theo dõi, có thể còn siêu thị chưa nhận. Vui lòng up lại dòng này. Chi tiết: ' : '') + (err.message || 'Lỗi không xác định'), isConfigError: err instanceof DsmartConfigError };
   }
 }
 
