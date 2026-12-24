@@ -1647,7 +1647,7 @@ async function main() {
     let callCount = 0;
     recordStoreStub.queryDedicatedRecords = async (c, opts) => {
       callCount++;
-      const isFirst = callCount === 1; // chốt trước khi chờ: /apply bên dưới cũng gọi lại hàm này
+      const isFirst = callCount === 1;
       const snapshot = await originalQuery(c, opts);
       if (c === 'dsmartWholesalePriceEntries' && isFirst) {
         // Lần gọi ĐẦU TIÊN = snapshot `due` ban đầu của job — NGAY SAU khi job "cầm" snapshot này (nhưng
@@ -1660,7 +1660,7 @@ async function main() {
       delete require.cache[require.resolve('../jobs/dsmartAutoDeleteExpiredPrices')];
       const { runDsmartAutoDeleteExpiredPrices } = require('../jobs/dsmartAutoDeleteExpiredPrices');
       const result = await runDsmartAutoDeleteExpiredPrices();
-      assert.ok(callCount >= 3, 'phải có đủ: đọc danh sách đến hạn, thao tác ghi đè xen giữa, đọc lại trong khoá');
+      assert.strictEqual(callCount, 2, 'job phải đọc 2 lần: danh sách đến hạn, rồi đọc lại đúng cặp TRONG khoá');
       assert.strictEqual(result.deletedCount, 0, 'job PHẢI bỏ qua (không xoá) vì entry đã đổi trạng thái trong lúc chờ khoá — đọc lại (fresh) thấy KHÔNG còn ACTIVE nữa');
       assert.strictEqual(CSPRICE.length, 1, 'CSPRICE VẪN còn đúng 1 dòng — KHÔNG bị xoá mất');
       assert.strictEqual(CSPRICE[0].WSPRICE, 999, 'dòng còn lại phải là giá MỚI (999) — xác nhận không bị job Xoá Hết Hạn xoá nhầm dòng vừa ghi đè');
