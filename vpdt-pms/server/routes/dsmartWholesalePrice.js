@@ -122,7 +122,7 @@ async function recordDsmartPriceApplyLog(req, { successCount, totalRows, overwri
       interrupted: !!interrupted,
       storeTotalCount: storeTotalCount || 0, storeDoneCount: storeDoneCount || 0,
       failedRows: Array.isArray(failedRows) ? failedRows : []
-    }));
+    }), { skipExisting: true });
   } catch (err) {
     console.error('Ghi báo cáo thống kê Cài Đặt Giá Bán Buôn lỗi:', err.message);
   }
@@ -934,7 +934,7 @@ router.post('/preview', uploadRateLimiter, (req, res) => {
     if (!req.file) return res.status(400).json({ error: 'Thiếu tệp cần tải lên' });
     try {
       const { rows } = await parseWholesalePriceFile(req.file.buffer);
-      const existingActive = await getAllForCollection('dsmartWholesalePriceEntries');
+      const { items: existingActive } = await queryDedicatedRecords('dsmartWholesalePriceEntries', { where: { Status: 'ACTIVE' } });
       // Tra DEALER + SKU_DEF NGAY ở bước xem trước (12/2026, theo yêu cầu người dùng: "nên kt mã ncc và mã
       // hàng trong review thay vì khi ấn ghi") — cả 2 trước nay CHỈ được tra ở bước ghi thật
       // insertWholesalePrice() (Mã Khách B2B qua validateDealerExists(), Mã Sản Phẩm qua
@@ -1030,6 +1030,23 @@ const APPLY_ROW_CONCURRENCY = 5;
 // sự cố vừa báo) sẽ tự động chuyển sang xử lý TUẦN TỰ hoàn toàn (đúng 1 dòng/lượt) — chậm hơn chạy song
 // song nhưng KHÔNG còn tự tranh chấp khoá, loại bỏ hẳn nguồn gốc timeout này.
 const SAME_CUST_ID_CONCURRENCY_WINDOW = 8;
+// File xếp hết khách này mới đến khách kia: cả cửa sổ trên có thể chỉ gồm 1 khách và phải chạy từng dòng. Khi chưa đủ khách
+// khác nhau thì nhìn xa hơn trong hàng đợi (2000 = số dòng tối đa của 1 lượt ghi).
+const SAME_CUST_ID_WIDE_WINDOW = 2000;
+function pickDistinctCustRows(candidates) {
+  const seenCustIds = new Set();
+  const items = [];
+  for (const c of candidates) {
+    const custId = String(c.r?.custId || '').trim();
+    if (custId) {
+      if (seenCustIds.has(custId)) continue; // để dành cho lượt rút kế tiếp, tránh đồng thời với dòng cùng khách ở lượt NÀY
+      seenCustIds.add(custId);
+    }
+    items.push(c);
+    if (items.length >= APPLY_ROW_CONCURRENCY) break;
+  }
+  return items;
+}
 
 router.post('/apply', uploadRateLimiter, async (req, res) => {
   const rows = Array.isArray(req.body?.rows) ? req.body.rows : [];
@@ -1362,16 +1379,13 @@ async function runApplyQueueDrainLoop() {
       // thường, không có rủi ro tranh chấp khoá thật nào để tránh.
       const candidates = await applyQueueStore.listAnyQueueItems(APPLY_ROW_CONCURRENCY * SAME_CUST_ID_CONCURRENCY_WINDOW);
       if (!candidates.length) break;
-      const seenCustIds = new Set();
-      const items = [];
-      for (const c of candidates) {
-        const custId = String(c.r?.custId || '').trim();
-        if (custId) {
-          if (seenCustIds.has(custId)) continue; // để dành cho lượt rút kế tiếp, tránh đồng thời với dòng cùng khách ở lượt NÀY
-          seenCustIds.add(custId);
-        }
-        items.push(c);
-        if (items.length >= APPLY_ROW_CONCURRENCY) break;
+      let items = pickDistinctCustRows(candidates);
+      if (items.length < APPLY_ROW_CONCURRENCY && candidates.length >= APPLY_ROW_CONCURRENCY * SAME_CUST_ID_CONCURRENCY_WINDOW) {
+        // Chỉ để chạy nhanh hơn: đọc rộng lỗi thì dùng các dòng đã có, không làm dừng cả lượt.
+        try {
+          const wider = pickDistinctCustRows(await applyQueueStore.listAnyQueueItems(SAME_CUST_ID_WIDE_WINDOW));
+          if (wider.length > items.length) items = wider;
+        } catch (err) { console.error('⚠️ dsmart apply-jobs: không đọc rộng được hàng đợi —', err.message); }
       }
 
       // Cache job + preValidatedCustIds THEO LƯỢT (không phải theo dòng) — gộp 1 lượt kiểm tra Mã Khách
@@ -1388,7 +1402,8 @@ async function runApplyQueueDrainLoop() {
         jobCache.set(jobId, { job, preValidatedCustIds, today: todayDateOnlyIso() });
       }));
 
-      await Promise.all(items.map(async (item) => {
+      // allSettled: 1 dòng lỗi vẫn phải chờ các dòng kia xong rồi mới dừng, nếu không vòng sau chạy chồng lên, quá 5 dòng.
+      const settled = await Promise.allSettled(items.map(async (item) => {
         const cached = jobCache.get(item.jobId);
         if (!cached) { await applyQueueStore.removeQueueItem(item.id); return; } // job đã bị xoá thủ công — dọn hàng đợi mồ côi
         const { job, preValidatedCustIds, today } = cached;
@@ -1452,6 +1467,9 @@ async function runApplyQueueDrainLoop() {
         // lib/dsmartPriceApplyQueueStore.js: atomic, tránh cộng dồn tiến độ 2 lần nếu xoá hàng đợi lỗi giữa chừng.
         await applyQueueStore.advanceQueueItem(item.id, job.id, deltas);
       }));
+      const crashed = settled.filter(s => s.status === 'rejected');
+      crashed.slice(1).forEach(s => console.error('⛔ dsmart apply-jobs: 1 dòng lỗi ngoài dự kiến, sẽ xử lý lại —', s.reason?.message));
+      if (crashed.length) throw crashed[0].reason;
 
       for (const jobId of distinctJobIds) {
         const remaining = await applyQueueStore.countQueueItemsForJob(jobId);

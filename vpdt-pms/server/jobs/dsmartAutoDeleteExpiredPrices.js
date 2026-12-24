@@ -13,7 +13,7 @@
 // nguyên ACTIVE nếu xoá thất bại, không đánh dấu DELETED sai).
 const { getRawConfig } = require('../lib/dsmartPriceConfigStore');
 const { deleteWholesalePrice } = require('../lib/dsmartSqlClient');
-const { getAllForCollection, withLockedRecordForCollection, withAppLock } = require('../lib/recordStore');
+const { queryDedicatedRecords, withLockedRecordForCollection, withAppLock } = require('../lib/recordStore');
 const { insertSystemLog } = require('../lib/systemLogStore');
 // Email thông báo Xoá thành công + hàng đợi tự động thử lại (12/2026, theo yêu cầu người dùng — xem chú
 // thích đầy đủ ở lib/dsmartPriceNotify.js/lib/dsmartStoreFanOutRetryStore.js). GỘP 1 email DUY NHẤT cho
@@ -49,7 +49,7 @@ async function runDsmartAutoDeleteExpiredPrices() {
   const now = new Date();
   let entries;
   try {
-    entries = await getAllForCollection('dsmartWholesalePriceEntries');
+    ({ items: entries } = await queryDedicatedRecords('dsmartWholesalePriceEntries', { where: { Status: 'ACTIVE' } }));
   } catch (err) {
     console.error('⛔ jobs/dsmartAutoDeleteExpiredPrices: không đọc được danh sách giá —', err.message);
     return { skipped: true, reason: 'entries-read-error' };
@@ -80,7 +80,8 @@ async function runDsmartAutoDeleteExpiredPrices() {
       // khác (VD Lên Lịch vừa ghi đè, hoặc người dùng vừa Sửa/Xoá tay) trong lúc chờ khoá, bỏ qua dòng
       // này (coi như không còn đến hạn xoá nữa), không xoá nhầm dòng CSPRICE vừa được ghi mới.
       const acted = await withAppLock(`dsmartWholesalePrice:${e.custId}:${e.skuId}`, async () => {
-        const freshList = await getAllForCollection('dsmartWholesalePriceEntries');
+        // Chỉ đọc đúng cặp này: đọc cả bảng (147MB) cho từng dòng hết hạn làm nghẽn cả việc up giá.
+        const { items: freshList } = await queryDedicatedRecords('dsmartWholesalePriceEntries', { where: { CustId: e.custId, SkuId: e.skuId } });
         const fresh = freshList.find(x => x.id === e.id);
         if (!fresh || fresh.status !== 'ACTIVE' || !dueForAutoDelete(fresh, now, cfg)) return false;
         // targetStoreIds (LỖI THẬT đã vá, 12/2026 — người dùng tự phát hiện qua câu hỏi "áp giá 1 vài siêu

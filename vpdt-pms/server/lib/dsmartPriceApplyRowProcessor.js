@@ -37,7 +37,7 @@ async function processDsmartPriceApplyRow({ r, schedule, targetStoreIds, today, 
           createdBy: actorUsername, createdAt: now, sourceFileName,
           history: [{ action: 'SCHEDULE', mode: sourceAction, actor: actorUsername, at: now, price, frDate, toDate, sourceFileName }]
         };
-        await createForCollection('dsmartWholesalePriceEntries', () => entry);
+        await createForCollection('dsmartWholesalePriceEntries', () => entry, { skipExisting: true });
         return entry.id;
       });
       return { custId, skuId, success: true, entryId, scheduled: true };
@@ -45,11 +45,13 @@ async function processDsmartPriceApplyRow({ r, schedule, targetStoreIds, today, 
       return { custId, skuId, price, frDate, toDate, success: false, error: err.message || 'Lỗi không xác định' };
     }
   }
+  let writtenToDsmart = false;
   try {
     // Khoá theo đúng cặp (CUST_ID, SKU_ID) — xem chú thích đầy đủ tại bản gốc (routes/dsmartWholesalePrice.js
     // trước khi tách) — tránh race giữa 2 lượt ghi đồng thời cùng chạm 1 cặp.
     const { entryId, overwritten, storeResults, storeFanOutError } = await withAppLock(`dsmartWholesalePrice:${custId}:${skuId}`, async () => {
       const { wasOverwrite, storeResults, storeFanOutError, ...dsmartKey } = await insertWholesalePrice({ custId, skuId, price, frDate, toDate }, targetStoreIds, preValidatedCustIds);
+      writtenToDsmart = true;
       const now = new Date().toISOString();
       // Trùng khoá chính CSPRICE (CUST_ID, SKU_ID) -> insertWholesalePrice() đã TỰ GHI ĐÈ dòng cũ trên
       // DSmart thay vì báo lỗi (xem Lần 5, lib/dsmartSqlClient.js). Đánh dấu DELETED MỌI entry mirror
@@ -78,7 +80,7 @@ async function processDsmartPriceApplyRow({ r, schedule, targetStoreIds, today, 
         createdBy: actorUsername, createdAt: now, sourceFileName,
         history: [{ action: wasOverwrite ? 'INSERT_OVERWRITE' : 'INSERT', mode: sourceAction, actor: actorUsername, at: now, price, frDate, toDate, sourceFileName, storeResults }]
       };
-      await createForCollection('dsmartWholesalePriceEntries', () => entry);
+      await createForCollection('dsmartWholesalePriceEntries', () => entry, { skipExisting: true });
       return { entryId: entry.id, overwritten: wasOverwrite, storeResults, storeFanOutError };
     });
     return { custId, skuId, success: true, entryId, overwritten, price, frDate, toDate, storeResults, storeFanOutError };
@@ -86,7 +88,7 @@ async function processDsmartPriceApplyRow({ r, schedule, targetStoreIds, today, 
     // Lỗi kết nối/cấu hình (DsmartConfigError) sẽ LẶP LẠI y hệt cho mọi dòng còn lại — caller (route /apply
     // hay runApplyQueueDrainLoop()) tự quyết định có dừng sớm hay không dựa vào `err instanceof
     // DsmartConfigError` trên exception — hàm này CHỈ trả result, không tự quyết định dừng vòng lặp.
-    return { custId, skuId, price, frDate, toDate, success: false, error: err.message || 'Lỗi không xác định', isConfigError: err instanceof DsmartConfigError };
+    return { custId, skuId, price, frDate, toDate, success: false, error: (writtenToDsmart ? 'Giá ĐÃ ghi vào DSmart Trung Tâm nhưng ứng dụng chưa lưu được để theo dõi, có thể còn siêu thị chưa nhận. Vui lòng up lại dòng này. Chi tiết: ' : '') + (err.message || 'Lỗi không xác định'), isConfigError: err instanceof DsmartConfigError };
   }
 }
 

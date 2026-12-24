@@ -595,6 +595,45 @@ async function main() {
     assert.strictEqual(CSPRICE.length, 10);
   });
 
+  await test('v32.91: file xếp hết khách này mới đến khách kia (45 dòng khách A đứng đầu) vẫn chạy 5 khách cùng lúc, không trùng khách', async () => {
+    CSPRICE = []; FANOUT_TARGET_LOG = [];
+    const mk = (custId, n) => Array.from({ length: n }, (_, i) => ({ custId, skuId: 'S' + i, price: 1, frDate: '2026-01-01', toDate: '2026-12-31' }));
+    await applyQueueStoreFake.createJob({ actorUsername: 'itw1', actorName: 'IT', sourceFileName: 'a.xlsx', sourceAction: 'UPLOAD', targetStoreIds: null, schedule: false, preFailedRows: [],
+      rows: [...mk('GA', 45), ...mk('GB', 3), ...mk('GC', 3), ...mk('GD', 3), ...mk('GE', 3)] });
+    const active = new Set(); let max = 0, dup = false, done = false;
+    concurrencyProbe = { pending: [], onStart: (c) => { if (active.has(c)) dup = true; active.add(c); max = Math.max(max, active.size); }, onEnd: (c) => active.delete(c) };
+    const drain = dsmartRouter.runApplyQueueDrainLoop().then(() => { done = true; });
+    const deadline = Date.now() + 10000;
+    while (!done && Date.now() < deadline) { await new Promise(r => setTimeout(r, 5)); concurrencyProbe.pending.splice(0).forEach(f => f()); }
+    await drain; concurrencyProbe = null;
+    assert.deepStrictEqual([max, dup, CSPRICE.length], [5, false, 57]);
+  });
+
+  await test('v32.91: đọc rộng hàng đợi lỗi thì vẫn chạy tiếp; 1 dòng lỗi lưu tiến độ thì chờ các dòng kia xong mới dừng', async () => {
+    CSPRICE = []; FANOUT_TARGET_LOG = [];
+    const mk = (custId, n) => Array.from({ length: n }, (_, i) => ({ custId, skuId: 'S' + i, price: 1, frDate: '2026-01-01', toDate: '2026-12-31' }));
+    const base = { actorUsername: 'itw1', actorName: 'IT', sourceFileName: 'a.xlsx', sourceAction: 'UPLOAD', targetStoreIds: null, schedule: false, preFailedRows: [] };
+    const list = applyQueueStoreFake.listAnyQueueItems, adv = applyQueueStoreFake.advanceQueueItem;
+    try {
+      applyQueueStoreFake.listAnyQueueItems = async (n) => { if (n > 100) throw new Error('timeout'); return list(n); };
+      const id = await applyQueueStoreFake.createJob({ ...base, rows: [...mk('WA', 42), ...mk('WB', 1)] });
+      await dsmartRouter.runApplyQueueDrainLoop();
+      const j = await applyQueueStoreFake.getJob(id); assert.deepStrictEqual([j.status, j.successCount], ['DONE', 43]);
+      applyQueueStoreFake.listAnyQueueItems = list;
+      await applyQueueStoreFake.createJob({ ...base, rows: ['XA', 'XB', 'XC'].flatMap(c => mk(c, 1)) });
+      let running = 0; concurrencyProbe = { pending: [], onStart: () => running++, onEnd: () => running-- };
+      let first = true; applyQueueStoreFake.advanceQueueItem = async (...a) => { if (first) { first = false; throw new Error('lỗi lưu tiến độ'); } return adv(...a); };
+      let runningAtStop = null;
+      const p = dsmartRouter.runApplyQueueDrainLoop().catch(() => { runningAtStop = running; });
+      while (concurrencyProbe.pending.length < 3) await new Promise(r => setTimeout(r, 5));
+      concurrencyProbe.pending.shift()(); await new Promise(r => setTimeout(r, 40));
+      assert.strictEqual(runningAtStop, null, 'chưa được dừng khi còn 2 dòng đang ghi');
+      concurrencyProbe.pending.splice(0).forEach(f => f()); await p; assert.strictEqual(runningAtStop, 0);
+    } finally { applyQueueStoreFake.listAnyQueueItems = list; applyQueueStoreFake.advanceQueueItem = adv; concurrencyProbe = null; }
+    await dsmartRouter.runApplyQueueDrainLoop();
+    assert.strictEqual((await list(10)).length, 0);
+  });
+
   await test('GET /apply-jobs/:id — trả đúng storeProgress SỐNG, phản ánh storeResults của từng dòng đã xử lý', async () => {
     CSPRICE = []; FANOUT_TARGET_LOG = []; STORE_PROGRESS = new Map();
     FORCE_STORE_RESULTS = [
