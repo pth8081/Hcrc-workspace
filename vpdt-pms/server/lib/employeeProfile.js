@@ -1177,6 +1177,24 @@ function autoAssignOnboardingPosition(profile, orgChartVersion, employeeProfiles
   return { assigned: true, warning, node: chosen };
 }
 
+// Gán bù Chức Vụ chính thức cho hồ sơ Onboarding còn TRỐNG chức vụ (v32.92): hồ sơ được tạo lại khi đổi/dùng lại Mã NV, hoặc
+// lúc tạo Onboarding chưa tìm được vị trí khớp. Gọi ở mọi mốc hồ sơ đổi trạng thái. Đã có chức vụ/phòng ban nào thì không đụng.
+// Không bao giờ ném lỗi: thiếu vị trí khớp thì trả cảnh báo, thao tác chính vẫn xong.
+function fillMissingPositionFromOnboarding(profile, proc, orgChartVersions, employeeProfiles, actorUsername, actorName) {
+  const nothing = { assigned: false, warning: null };
+  if (!profile || profile.positionKey || profile.dept || profile.jobTitle) return nothing;
+  if (!proc || proc.processType !== 'ONBOARDING' || proc.status === 'CANCELLED' || proc.id !== profile.processId) return nothing;
+  if (!proc.employeeDept || !proc.employeeJobTitle) return nothing;
+  try {
+    const applied = require('./orgChart').getAppliedVersion(orgChartVersions || []);
+    if (!applied) return { assigned: false, warning: 'Chưa có bản Cơ Cấu Tổ Chức nào được áp dụng nên hồ sơ CHƯA được gán Chức Vụ chính thức.' };
+    const { assigned, warning } = autoAssignOnboardingPosition(profile, applied, employeeProfiles, proc.employeeDept, proc.employeeJobTitle, actorUsername, actorName);
+    return { assigned, warning };
+  } catch (err) {
+    return { assigned: false, warning: `Hồ sơ CHƯA được gán Chức Vụ chính thức: ${err.message}` };
+  }
+}
+
 // clearPositionAssignmentForce() (11/2026, theo yêu cầu người dùng: "buộc gỡ & xóa" 1 Vị Trí trong Cơ Cấu
 // Tổ Chức dù còn nhân viên đang giữ theo Hồ Sơ Nhân Sự) — NGƯỢC LẠI applyPositionAssignment() ở trên:
 // gỡ hẳn chức vụ CHÍNH THỨC của 1 hồ sơ (về rỗng), ghi 1 dòng positionHistory nêu rõ lý do (xoá vị trí),
@@ -2250,7 +2268,7 @@ module.exports = {
   canViewFullProfile, hasAdminProfileAccess, canViewLimitedProfile, canManageProfiles, getProfileForViewer, resolveWiredReadOnlyFields, filterWiredFieldsForViewer,
   canCreateProfiles, canEditProfiles, canFullViewProfiles,
   applyProfileEdit, applyPositionAssignment, clearPositionAssignmentForce, assertValidManualStatusTransition, resolveProfileDisplayName,
-  countCommittedProfilesForPositionKey, autoAssignOnboardingPosition,
+  countCommittedProfilesForPositionKey, autoAssignOnboardingPosition, fillMissingPositionFromOnboarding,
   computeHrReportSummary, computeTenureYears,
   AUTO_ON_LEAVE_WORK_STATUS_DETAILS, autoRevertExpiredWorkStatusLeaves
 };

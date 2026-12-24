@@ -4701,7 +4701,12 @@ async function syncEmployeeProfileOnHrCompletion(hrProcessItem, routeLabel) {
   const last = (hrProcessItem.history || [])[hrProcessItem.history.length - 1];
   if (!last || last.action !== 'COMPLETED') return;
   try {
-    await withLockedAppDataValue('employeeProfiles', (list) => employeeProfile.applyProcessCompletion(list, hrProcessItem));
+    const orgChartVersions = hrProcessItem.processType === 'ONBOARDING' ? await getAppDataValue('orgChartVersions') : null;
+    await withLockedAppDataValue('employeeProfiles', (list) => {
+      const arr = employeeProfile.applyProcessCompletion(list, hrProcessItem);
+      if (orgChartVersions) employeeProfile.fillMissingPositionFromOnboarding(arr.find(p => p.employeeCode === hrProcessItem.employeeCode), hrProcessItem, orgChartVersions, arr, 'system', 'Hệ thống');
+      return arr;
+    });
   } catch (err) {
     console.error(`${routeLabel}: lỗi cập nhật trạng thái Hồ Sơ Nhân Sự khi hoàn tất quy trình:`, err.message);
   }
@@ -5042,6 +5047,8 @@ async function cleanupDraftProfileOnOnboardingClosed(hrProcessItem, actorUser, r
 async function syncDraftProfileOnOnboardingEdited(hrProcessItem, actorUser, routeLabel) {
   if (!hrProcessItem || hrProcessItem.processType !== 'ONBOARDING' || !hrProcessItem.employeeCode) return { linked: false, blocked: false, blockedMessage: null };
   try {
+    const orgChartVersions = await getAppDataValue('orgChartVersions');
+    let position = { assigned: false, warning: null };
     let linked = false;
     let blockedMessage = null;
     await withLockedAppDataValue('employeeProfiles', async (list) => {
@@ -5117,6 +5124,7 @@ async function syncDraftProfileOnOnboardingEdited(hrProcessItem, actorUser, rout
         profile.onboardingQueueCancelReason = null; profile.onboardingQueueCancelledAt = null; profile.onboardingQueueCancelledBy = null;
         linked = true;
       }
+      position = employeeProfile.fillMissingPositionFromOnboarding(profile, hrProcessItem, orgChartVersions, arr, actorUser.username, actorUser.name);
       return arr;
     });
     if (blockedMessage) {
@@ -5127,7 +5135,7 @@ async function syncDraftProfileOnOnboardingEdited(hrProcessItem, actorUser, rout
         status: 'FAILURE'
       }).catch((e) => console.error('Lỗi ghi System Log (DRAFT_PROFILE_SYNC_BLOCKED):', e.message));
     }
-    return { linked, blocked: !!blockedMessage, blockedMessage };
+    return { linked, blocked: !!blockedMessage, blockedMessage, positionAssigned: position.assigned, positionWarning: position.warning };
   } catch (err) {
     console.error(`${routeLabel}: lỗi đồng bộ hồ sơ nhân sự Nháp sau khi sửa Onboarding:`, err.message);
     return { linked: false, blocked: false, blockedMessage: null };
@@ -5350,7 +5358,7 @@ router.post('/hrProcesses/:id/edit', async (req, res) => {
     const result = await withLockedRecordForCollection('hrProcesses', itemId, (item) =>
       recordActions.editHrProcess(freshUser, item, req.body, appData));
     const syncResult = await syncDraftProfileOnOnboardingEdited(result, freshUser, `hrProcesses/${itemId}/edit`);
-    res.json({ ok: true, item: result, draftProfileSynced: syncResult.linked });
+    res.json({ ok: true, item: result, draftProfileSynced: syncResult.linked, positionWarning: syncResult.positionWarning || null });
   } catch (err) {
     handleError(res, `hrProcesses/${req.params.id}/edit`, err);
   }
@@ -5379,7 +5387,7 @@ router.post('/hrProcesses/:id/sync-draft-profile', async (req, res) => {
     if (item.status !== 'IN_PROGRESS') throw new HttpError(409, 'Quy trình không còn ở trạng thái đang thực hiện');
     const syncResult = await syncDraftProfileOnOnboardingEdited(item, freshUser, `hrProcesses/${itemId}/sync-draft-profile`);
     if (syncResult.blocked) throw new HttpError(409, syncResult.blockedMessage);
-    res.json({ ok: true, draftProfileSynced: syncResult.linked });
+    res.json({ ok: true, draftProfileSynced: syncResult.linked, positionAssigned: !!syncResult.positionAssigned, positionWarning: syncResult.positionWarning || null });
   } catch (err) {
     handleError(res, `hrProcesses/${req.params.id}/sync-draft-profile`, err);
   }

@@ -27,6 +27,13 @@ const { insertSystemLog } = require('../lib/systemLogStore');
 const { assertPayloadFileUrlsOwnedByUser } = require('../lib/uploadedFiles');
 const { fixUploadedFilename } = require('../lib/uploadFilename');
 
+// Hồ sơ chuyển sang "Đang làm việc" mà chưa có Chức Vụ chính thức thì gán bù theo quy trình Onboarding (v32.92).
+async function fillMissingPosition(profile, list, actor) {
+  if (profile.positionKey || profile.dept || profile.jobTitle || !profile.processId) return;
+  const proc = (await getAllForCollection('hrProcesses')).find(p => p.id === profile.processId);
+  employeeProfile.fillMissingPositionFromOnboarding(profile, proc, await getAppDataValue('orgChartVersions'), list, actor.username, actor.name);
+}
+
 // PHÁT HIỆN theo yêu cầu người dùng (10/2026, "dữ liệu nhạy cảm nhân sự"): Hồ Sơ Nhân Sự trước đây không
 // ghi gì vào "Nhật ký hệ thống" — cùng với việc bỏ nhánh admin ở lib/employeeProfile.js, thêm log SERVER-
 // SIDE (không phụ thuộc client có gọi POST /api/log hay không) cho MỌI thao tác ghi (tạo/sửa/đổi trạng
@@ -1086,7 +1093,7 @@ router.patch('/by-code/:employeeCode', async (req, res) => {
     // Cơ Cấu Tổ Chức đang áp dụng, đọc 1 LẦN ở đây (đỡ phải đọc lại bên trong khối khoá).
     const applied = orgChart.getAppliedVersion(catalogAppData.orgChartVersions || []);
     let updated, syncSecondaryPositions = null, syncAccountContact = null, isOnboardingQueueOnlyActor = false, onboardingQueueBypassTier = null;
-    await withLockedAppDataValue('employeeProfiles', (list) => {
+    await withLockedAppDataValue('employeeProfiles', async (list) => {
       const profile = employeeProfile.findProfile(list, req.params.employeeCode);
       if (!profile) throw new HttpError(404, 'Không tìm thấy hồ sơ');
       // Ảnh 2 (9/2026, theo yêu cầu người dùng "dùng hrOnboardingManage cho tab mới"): người CHỈ có
@@ -1193,6 +1200,7 @@ router.patch('/by-code/:employeeCode', async (req, res) => {
       if (profile.onboardingQueueStatus === 'PENDING' && req.body?.activateOnboarding !== false) {
         profile.onboardingQueueStatus = 'CONFIRMED';
         profile.status = 'ACTIVE';
+        await fillMissingPosition(profile, list, req.freshUser);
       }
       updated = profile;
       return list;
@@ -1241,7 +1249,7 @@ router.post('/by-code/:employeeCode/activate-onboarding', async (req, res) => {
       return res.status(403).json({ error: 'Chỉ HR/Admin mới kích hoạt được hồ sơ' });
     }
     let updated;
-    await withLockedAppDataValue('employeeProfiles', (list) => {
+    await withLockedAppDataValue('employeeProfiles', async (list) => {
       const profile = employeeProfile.findProfile(list, req.params.employeeCode);
       if (!profile) throw new HttpError(404, 'Không tìm thấy hồ sơ');
       if (profile.onboardingQueueStatus !== 'PENDING') {
@@ -1249,6 +1257,7 @@ router.post('/by-code/:employeeCode/activate-onboarding', async (req, res) => {
       }
       profile.onboardingQueueStatus = 'CONFIRMED';
       profile.status = 'ACTIVE';
+      await fillMissingPosition(profile, list, req.freshUser);
       profile.updatedAt = new Date().toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
       profile.updatedBy = req.freshUser.username;
       updated = profile;
