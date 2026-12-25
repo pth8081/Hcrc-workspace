@@ -1,0 +1,132 @@
+// tests/test-attendance-board-ui.js — v32.94: giao diện Bảng Công & Giải Trình + Kết Nối Máy Chấm Công + Địa Điểm HO, bấm THẬT trên
+// trình duyệt, gọi vào routes/attendanceBoard.js THẬT (chỉ giả lập CSDL). Đặt SHOT_DIR để lưu ảnh từng màn.
+'use strict';
+process.env.EMAIL_ENCRYPTION_KEY ||= 'a'.repeat(64);
+const { startStaticServer, createMockState, launchPage, createRunner, assert, assertEqual } = require('./testHarness');
+const RealDate = Date;
+const NOW = new RealDate(2026, 11, 25, 10, 0).getTime();
+const offset = NOW - RealDate.now();
+const PORT = 9874;
+
+const u = (username, name, dept, posType, perms, extra) => ({ username, name, dept, posType, perms, active: true, totpEnabled: true, ...extra });
+const NV = u('nva', 'Nguyễn Văn A', 'Marketing', 'HO', {}, { managerUsername: 'ql' });
+const NV2 = u('ttb', 'Trần Thị B', 'Marketing', 'HO', {}, { managerUsername: 'ql' });
+const QL = u('ql', 'Lê Quản Lý', 'Marketing', 'HO', { hrLeaveApprove: true });
+const ST = u('pts', 'Phạm Thị S', 'Siêu thị Sài Đồng', 'STORE', {});
+const HR = u('hr', 'Nhân Sự', 'Nhân Sự', 'HO', { hrAttendanceManage: true });
+const ADMIN = u('admin', 'Quản Trị', 'IT', 'HO', { admin: true });
+const users = [NV, NV2, QL, ST, HR, ADMIN];
+const employeeProfiles = [['BL0101', 'nva'], ['BL0102', 'ttb'], ['BL0103', 'ql'], ['BL0104', 'pts'], ['BL0105', 'hr']].map(([employeeCode, username], i) => ({ id: i + 1, employeeCode, username, status: 'ACTIVE' }));
+const hoConfig = { startTime: '08:00', endTime: '17:30', lateGraceMinutes: 5, explainDays: 3 };
+
+async function main() {
+  const state = createMockState({ depts: ['Marketing', 'Nhân Sự', 'IT'], stores: ['Siêu thị Sài Đồng'], users, employeeProfiles, attendanceHoConfig: hoConfig, storeExternalCodes: { 'Siêu thị Sài Đồng': '268' }, hoLocationCodes: { 'Văn phòng HO': 'HO01' } });
+  const server = await startStaticServer(PORT);
+  const { browser, page } = await launchPage(PORT, state);
+  page.setDefaultTimeout(6000);
+  const pageErrors = [];
+  page.on('pageerror', e => pageErrors.push(e.message));
+  await page.setViewportSize({ width: 1500, height: 1000 });
+  await page.clock.setFixedTime(new RealDate(NOW));
+  // Đồng hồ phía máy chủ chạy tiếp từ cùng thời điểm.
+  global.Date = class extends RealDate { constructor(...a) { super(...(a.length ? a : [RealDate.now() + offset])); } static now() { return RealDate.now() + offset; } };
+  const w = require('./_attendanceBoardWorld')({
+    appData: { users, employeeProfiles, stores: ['Siêu thị Sài Đồng'], storeExternalCodes: { 'Siêu thị Sài Đồng': '268' }, hoLocationCodes: { 'Văn phòng HO': 'HO01' }, attendanceHoConfig: hoConfig, publicHolidays: [], shiftTemplates: [{ id: 1, shiftCode: 'CA1', shiftName: 'Ca Sáng', startTime: '06:30', endTime: '14:00' }] },
+    collections: { shiftRoster: ['21', '22', '23', '24'].map((d, i) => ({ id: i + 1, employeeCode: 'BL0104', workDate: `2026-12-${d}`, shiftTemplateId: 1, status: 'SCHEDULED' })), leaveRequests: [{ id: 1, employeeCode: 'BL0101', leaveType: 'ANNUAL', status: 'APPROVED', fromDate: '2026-12-22', toDate: '2026-12-22' }], attendanceRecords: [] }
+  });
+  const p = (code, store, day, ...t) => t.forEach(x => w.punches.push({ code, store, at: `2026-12-${day} ${x}:00` }));
+  for (const c of ['BL0101', 'BL0102', 'BL0103', 'BL0105']) for (const d of ['14', '15', '16', '17', '18', '21', '22', '23', '24']) if (!(c === 'BL0101' && ['18', '21', '22', '23', '24'].includes(d))) p(c, 'HO01', d, '07:5' + (Number(d) % 9), '17:3' + (Number(d) % 9));
+  p('BL0101', 'HO01', '18', '08:02', '17:31'); p('BL0101', 'HO01', '21', '08:41', '17:35'); p('BL0101', 'HO01', '23', '07:55'); p('BL0101', 'HO01', '24', '08:17', '16:10');
+  for (const d of ['21', '22', '23']) p('BL0104', '268', d, '06:22', '14:03');
+  p('BL9999', '268', '24', '08:00'); p('BL0105', '999', '14', '12:00');
+  // Thuộc tính ẩn: GET /api/data của harness gửi nguyên state sang trình duyệt, hàm không gửi được.
+  Object.defineProperty(state, '__attendanceBoard', { value: (method, url, body, user) => w.api(user, method, url, body) });
+  await w.start();
+  const run = createRunner();
+  const shot = async (name) => { if (process.env.SHOT_DIR) { await page.evaluate(() => { window.scrollTo(0, 0); document.querySelectorAll('[id*="oast"]').forEach(e => e.replaceChildren()); }); await page.waitForTimeout(150); await page.screenshot({ path: `${process.env.SHOT_DIR}/${name}.png` }); } };
+  const login = async (user, view) => {
+    state.myEmployeeCode = employeeProfiles.find(p => p.username === user.username)?.employeeCode || null; // máy chủ thật tính theo phiên đăng nhập
+    await page.evaluate(async ([usr, v, code]) => { window.__resetCapture(); await proceedAfterAuth(usr); await switchTab('hrAttendance'); DB.myEmployeeCode = code; if (v) setHrAttendanceView(v); }, [user, view, state.myEmployeeCode]);
+    await page.waitForTimeout(300);
+  };
+  const text = (sel) => page.evaluate(s => document.querySelector(s).innerText, sel);
+  const alerts = () => page.evaluate(() => window.__alerts.splice(0));
+  const pane = async (label) => { await page.evaluate(l => [...document.querySelectorAll('#hacViewManage button, #hacViewApprove button')].find(b => b.offsetParent && b.textContent.includes(l)).click(), label); await page.waitForTimeout(250); };
+
+  await run.run('Admin khai kết nối: Kiểm Tra, Lưu, Đồng Bộ Ngay; danh sách lượt chưa khớp hiện lý do', async () => {
+    await login(ADMIN, 'MANAGE'); await pane('Máy Chấm Công');
+    assert(await page.isVisible('#hacSourceForm'), 'Admin thấy form');
+    for (const [id, v] of Object.entries({ hacSrcHost: 'may-chu-cham-cong', hacSrcPort: '1433', hacSrcDatabase: 'CHAMCONG', hacSrcUser: 'hws_doc', hacSrcPassword: 'mk', hacSrcSyncFrom: '2026-12-14' })) await page.fill('#' + id, v);
+    await page.check('#hacSrcEnabled'); await page.click('#hacSourceForm button[type=submit]'); await page.waitForTimeout(300);
+    assert(w.appData.attendanceSourceConfig?.enabled, 'đã lưu: ' + (await alerts()).join('|'));
+    assertEqual(await page.inputValue('#hacSrcPassword'), '', 'không hiện lại mật khẩu');
+    await page.click('[data-op="syncHacSourceNow"]'); await page.waitForTimeout(800);
+    const un = await text('#hacSrcUnmatchedBody'); assert(un.includes('BL9999') && un.includes('999'), un);
+    await shot('5-ket-noi');
+  });
+  await run.run('Nhân Sự: không thấy thông tin máy chủ, vẫn xem được tình trạng đồng bộ', async () => {
+    await login(HR, 'MANAGE'); await pane('Máy Chấm Công');
+    assert(!(await page.isVisible('#hacSourceForm'))); assert((await text('#hacSrcState')).length > 5);
+  });
+  await run.run('Của Tôi: đúng tình trạng, ngày nghỉ phép tự điền giải trình, nút chỉ hiện ở ngày còn hạn', async () => {
+    await login(NV, 'SELF'); await page.waitForSelector('#hacSelfAttendanceBody tr');
+    const t = await text('#hacSelfAttendanceBody');
+    for (const x of ['Đi muộn 17 phút, Về sớm 80 phút', 'Thiếu giờ về', 'Nghỉ phép năm', 'Tự động: đơn nghỉ phép năm', 'Quá hạn giải trình', 'Đủ công']) assert(t.includes(x), x + ' ← ' + t);
+    assertEqual(await page.locator('#hacSelfAttendanceBody [data-op="openHacExplainModal"]').count(), 2); await shot('1-cua-toi');
+  });
+  await run.run('Gửi giải trình: Quên chấm công phải có giờ; loại khác ẩn ô giờ; gửi xong hiện Chờ duyệt', async () => {
+    await page.click(`[data-op="openHacExplainModal"][data-arg0="'2026-12-23'"]`);
+    assertEqual(await page.inputValue('#hacExplainType'), 'FORGOT'); assert(await page.isVisible('#hacExplainTimeOut'));
+    await page.selectOption('#hacExplainType', 'BUSINESS'); assert(!(await page.isVisible('#hacExplainTimeOut'))); await page.selectOption('#hacExplainType', 'FORGOT');
+    assertEqual(await page.inputValue('#hacExplainTimeIn'), '07:55'); await page.fill('#hacExplainTimeOut', '17:40'); await page.fill('#hacExplainReason', 'Quên chấm lúc về <b>x</b>');
+    await shot('2-giai-trinh'); await page.click('#hacExplainModal button[type=submit]'); await page.waitForTimeout(400);
+    assert(!(await page.isVisible('#hacExplainModal'))); assert((await text('#hacSelfAttendanceBody')).includes('Chờ duyệt')); assertEqual(await page.locator('#hacSelfAttendanceBody td b b').count(), 0, 'lý do được thoát HTML');
+    await page.click(`[data-op="openHacExplainModal"][data-arg0="'2026-12-24'"]`); await page.selectOption('#hacExplainType', 'BUSINESS');
+    await page.fill('#hacExplainReason', 'Gặp nhà cung cấp'); await page.click('#hacExplainModal button[type=submit]'); await page.waitForTimeout(400);
+    assertEqual(w.collections.attendanceRecords.filter(r => r.explain?.status === 'PENDING').length, 2);
+  });
+  w.collections.attendanceRecords.forEach(r => { if (r.explain) r.explain.reason = r.explain.reason.replace(' <b>x</b>', ''); }); // cho ảnh demo gọn
+  await run.run('Quản lý trực tiếp có quyền duyệt nghỉ phép: thấy 2 giải trình, duyệt 1, từ chối 1 có lý do', async () => {
+    await login(QL, 'APPROVE'); await pane('Giải Trình Công');
+    assertEqual(await page.locator('#hacExplainBody tr').count(), 2); await shot('3-duyet');
+    await page.locator('#hacExplainBody tr', { hasText: '23/12/2026' }).locator('button', { hasText: 'Duyệt' }).first().click(); await page.waitForTimeout(400);
+    await page.evaluate(() => { window.__promptAnswer = 'Chưa có xác nhận'; });
+    await page.locator('#hacExplainBody tr', { hasText: '24/12/2026' }).locator('button', { hasText: 'Từ Chối' }).click(); await page.waitForTimeout(400);
+    const rec = (d) => w.collections.attendanceRecords.find(r => r.employeeCode === 'BL0101' && r.workDate === d).explain;
+    assertEqual(rec('2026-12-23').status, 'APPROVED'); assertEqual(rec('2026-12-24').rejectReason, 'Chưa có xác nhận'); assertEqual(await page.locator('#hacExplainBody tr').count(), 0);
+  });
+  await run.run('Nhân viên thấy kết quả: ngày được duyệt thành Đủ công, ngày bị từ chối gửi lại được', async () => {
+    await login(NV, 'SELF'); await page.waitForSelector('#hacSelfAttendanceBody tr');
+    const row = (d) => page.locator('#hacSelfAttendanceBody tr', { hasText: d }).innerText();
+    const a = await row('23/12/2026'); assert(a.includes('17:40') && a.includes('Đủ công') && a.includes('Đã duyệt'), a);
+    const b = await row('24/12/2026'); assert(b.includes('Chưa có xác nhận') && b.includes('Sửa'), b);
+  });
+  await run.run('Toàn công ty: tổng hợp, lọc đơn vị/tình trạng/tên, mở form Sửa đúng bản ghi', async () => {
+    await login(HR, 'MANAGE'); await pane('Bảng Công'); await page.fill('#hacMgrFrom', '2026-12-14'); await page.dispatchEvent('#hacMgrFrom', 'change'); await page.waitForTimeout(400);
+    assert(await page.locator('#hacMgrAttendanceBody tr').count() > 20); await shot('4-toan-cong-ty');
+    await page.selectOption('#hacMgrDept', 'Siêu thị Sài Đồng'); await page.waitForTimeout(300);
+    const t = await text('#hacMgrAttendanceBody'); assert(t.includes('Phạm Thị S') && !t.includes('Trần Thị B')); assert(t.includes('Vắng, chưa có đơn'));
+    await page.selectOption('#hacMgrDept', ''); await page.fill('#hacMgrFilterEmployeeCode', 'tran thi'); await page.click('#hacViewManage button:has-text("🔍 Xem")'); await page.waitForTimeout(300);
+    assertEqual(await page.locator('#hacMgrAttendanceBody tr', { hasText: 'BL0102' }).count(), await page.locator('#hacMgrAttendanceBody tr').count());
+    await page.locator('#hacMgrAttendanceBody [data-op="openHacEditAttendanceModal"]').first().click(); await page.waitForTimeout(200);
+    assert(await page.evaluate(() => [...document.querySelectorAll('[id*="EditAttendance"]')].some(e => e.offsetParent && e.innerText.length > 20)), 'form sửa công mở ra');
+  });
+  await run.run('Nhân viên siêu thị: ngày có phân ca mà không chấm thì báo vắng, không thấy các mục quản lý', async () => {
+    await login(ST, 'SELF'); await page.waitForSelector('#hacSelfAttendanceBody tr');
+    assert((await text('#hacSelfAttendanceBody')).includes('Vắng, chưa có đơn')); assert(!(await page.isVisible('#btnHacViewManage')));
+  });
+  await run.run('Địa Điểm HO: hiện mã đã khai, chặn mã trùng siêu thị', async () => {
+    await login(ADMIN);
+    const r = await page.evaluate(async () => {
+      renderHoLocationList(); const before = document.getElementById('hoLocationList').innerText;
+      document.getElementById('txtHoLocationName').value = 'Kho'; document.getElementById('txtHoLocationCode').value = '268'; await saveHoLocation({ preventDefault() {} });
+      return { before, alerts: window.__alerts.join('|'), codes: DB.hoLocationCodes };
+    });
+    assert((r.before + r.alerts).includes('268') && r.alerts.includes('Siêu thị Sài Đồng'), JSON.stringify(r)); assertEqual(r.codes?.Kho, undefined);
+  });
+  await run.run('Không có lỗi JavaScript nào trong suốt quá trình', async () => assertEqual(pageErrors.join('|'), ''));
+  w.server.close(); await browser.close(); server.close();
+  run.summary();
+  process.exit(process.exitCode || 0);
+}
+main().catch(e => { console.error('FATAL', e); process.exit(1); });

@@ -5999,6 +5999,7 @@ async function initDatabase(loggingInUser, opts) {
     // (trước khi F5), không chạy lại lúc bootstrap trang. test-initdatabase-key-coverage.js (kiểm tĩnh,
     // không cần Playwright/SQL) đã có sẵn nhưng chưa từng được chạy lại sau khi 2 tính năng này ra đời.
     DB.storeExternalCodes = data.storeExternalCodes || {};
+    DB.hoLocationCodes = data.hoLocationCodes || {};
     DB.inventoryApiConfig = data.inventoryApiConfig || {};
     DB.shelfThresholdDigestSchedule = data.shelfThresholdDigestSchedule || {};
     DB.shelfReconDigestSchedule = data.shelfReconDigestSchedule || {};
@@ -15009,6 +15010,7 @@ bindCspDelegation('hacLeaveRequestModal');
 bindCspDelegation('hacSwapRequestModal');
 bindCspDelegation('hacRosterModal');
 bindCspDelegation('hacManualAttendanceModal');
+bindCspDelegation('hacExplainModal');
 bindCspDelegation('hacEditAttendanceModal');
 bindCspDelegation('hacLeaveBalanceModal');
 bindCspDelegation('hacAdjustLeaveBalanceModal');

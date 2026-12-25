@@ -439,10 +439,11 @@ router.post('/:module', async (req, res) => {
     // return ngay sau khối kiểm tra moduleAccessOk ở trên) — nhánh này KHÔNG BAO GIỜ chạy tới đây nữa cho
     // ONBOARDING (đã return sớm). OFFBOARDING (processType khác) vẫn đi tiếp đường chung bên dưới như cũ.
     const record = config.getLockKey
-      ? await createForCollectionSerialized(config.dbKey, config.getLockKey(req.body, freshUser), builderFn)
+      ? await createForCollectionSerialized(config.dbKey, config.getLockKey(req.body, freshUser), builderFn, { where: config.getExistingWhere?.(req.body) })
       : familyLockKey
       ? await withAppLock(familyLockKey, () => createForCollection(config.dbKey, builderFn))
       : await createForCollection(config.dbKey, builderFn);
+    if (moduleKey === 'attendanceRecords') require('../lib/attendanceStore').forgetAttendanceFiles?.();
 
     // Tự học loại giấy phép mới vào danh mục gợi ý — xem learnLicenseType() ở đầu file.
     if (moduleKey === 'licenses') await learnLicenseType(record.licenseType);

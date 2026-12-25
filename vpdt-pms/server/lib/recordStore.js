@@ -1803,7 +1803,8 @@ async function createForCollection(collection, builderFn, { skipExisting = false
 // khoảng thời gian chồng lấn, không phải so bằng đúng 1 giá trị cột). Hầu hết collection khác không
 // cần hàm này — UNIQUE INDEX (Collection, Code) ở createForCollection() thường đã đủ chặn race thật.
 // @LockOwner='Transaction' -> khoá tự nhả khi commit/rollback, không cần tự gọi sp_releaseapplock.
-async function createForCollectionSerialized(collection, lockKey, builderFn) {
+// where (tuỳ chọn): { <cột trong DEDICATED_TABLES>: giá trị } — chỉ đọc các dòng cần để kiểm tra trùng, dùng cho bảng rất lớn.
+async function createForCollectionSerialized(collection, lockKey, builderFn, { where } = {}) {
   const cfg = DEDICATED_TABLES[collection];
   if (!cfg) {
     throw new Error(`createForCollectionSerialized(): collection "${collection}" chưa có DEDICATED_TABLES entry (lib/recordStore.js) — dbo.Records dùng chung đã bị gỡ bỏ từ Bước 7g.`);
@@ -1836,7 +1837,9 @@ async function createForCollectionSerialized(collection, lockKey, builderFn) {
       // nghiêm túc, chỉ khác nơi đọc/ghi (bảng riêng, không còn dbo.Records dùng chung từ Bước 7g).
       const table = dedicatedTableName(collection);
       const readReq = new sql.Request(tx);
-      const readResult = await readReq.query(`SELECT Payload FROM ${table} ORDER BY CreatedAt DESC, Id DESC`);
+      const cols = Object.keys(where || {});
+      cols.forEach(c => readReq.input(`w_${c}`, cfg.columns[c].sqlType(), where[c]));
+      const readResult = await readReq.query(`SELECT Payload FROM ${table}${cols.length ? ` WHERE ${cols.map(c => `${c} = @w_${c}`).join(' AND ')}` : ''} ORDER BY CreatedAt DESC, Id DESC`);
       const existing = readResult.recordset.map(toRecord);
 
       record = await builderFn(existing);

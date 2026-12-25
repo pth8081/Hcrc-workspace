@@ -100,6 +100,7 @@ stubModule('lib/appData', {
   getAppDataValueCached: async () => ({})
 });
 
+require('./_attendanceStoreStub')();
 const { authorizeFileAccess } = require('../lib/fileAuthz');
 const { validateAndPrepareCreate, CreateError } = require('../lib/createValidation');
 const recordActions = require('../lib/recordActions');

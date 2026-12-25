@@ -81,6 +81,7 @@ stubModule('../lib/appData', {
 // cùng khuôn đã áp dụng ở tests/test-internal-media-server.js.
 stubModule('../lib/operationWorkItemStore', { getAllWorkItems: async () => [], getAllWorkItemsCached: async () => [], getWorkItemsBySource: async () => [] });
 
+require('./_attendanceStoreStub')();
 const { authorizeFileAccess } = require('../lib/fileAuthz');
 const { resolveApprovedFileId, resolveApprovedFileUrl } = require('../lib/recordActions');
 const { resolveItPriceDeptWorkflowConfig, MODULE_CONFIGS, applyWorkflowAction } = require('../lib/workflowEngine');

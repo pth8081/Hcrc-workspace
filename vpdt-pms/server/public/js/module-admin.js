@@ -371,7 +371,51 @@ async function deleteStore(name) {
   populateDropdowns();
 }
 
+// ===== Địa Điểm HO (v32.94): { tên: mã chấm công }. Tên đã có thì lưu là đổi mã. Trùng mã siêu thị: máy chủ từ chối. =====
+function renderHoLocationList() {
+  const ul = document.getElementById('hoLocationList');
+  if (!ul) return;
+  const entries = Object.entries(DB.hoLocationCodes || {}).sort((a, b) => a[1].localeCompare(b[1]));
+  ul.innerHTML = entries.map(([name, code]) => `
+    <li class="p-2 flex items-center gap-2">
+      <span class="flex-1">${escapeHtml(name)}</span><b class="font-mono">${escapeHtml(code)}</b>
+      <button type="button" data-op="editHoLocation" data-arg0="'${escapeHtml(name)}'" class="text-blue-600 font-bold hover:underline">✏️ Sửa</button>
+      <button type="button" data-op="deleteHoLocation" data-arg0="'${escapeHtml(name)}'" class="text-red-500 font-bold hover:underline">Xóa</button>
+    </li>`).join('') || '<li class="p-2 text-gray-500">Chưa khai địa điểm HO nào.</li>';
+}
+async function storeHoLocations(next, description) {
+  const prev = { ...(DB.hoLocationCodes || {}) };
+  DB.hoLocationCodes = next;
+  const saved = await syncStorage('hoLocationCodes', { baseline: prev });
+  if (!saved) DB.hoLocationCodes = prev;
+  else logSystemAction('USER_MGM', 'SET_HO_LOCATION', description, 'SUCCESS', 'hoLocationCodes');
+  renderHoLocationList();
+  return saved;
+}
+async function saveHoLocation(e) {
+  e.preventDefault();
+  const nameEl = document.getElementById('txtHoLocationName'), codeEl = document.getElementById('txtHoLocationCode');
+  const name = nameEl.value.trim(), code = codeEl.value.trim();
+  if (!name || !code) return;
+  const owner = Object.entries(DB.storeExternalCodes || {}).find(([, raw]) => String(raw).split(',').some(c => c.trim().toUpperCase() === code.toUpperCase()))
+    || Object.entries(DB.hoLocationCodes || {}).find(([n, c]) => n !== name && c.toUpperCase() === code.toUpperCase());
+  if (owner) return alert(`⛔ Mã "${code}" đã dùng cho "${owner[0]}".`);
+  if (await storeHoLocations({ ...(DB.hoLocationCodes || {}), [name]: code }, `Địa điểm HO [${name}] → mã [${code}]`)) { nameEl.value = ''; codeEl.value = ''; }
+}
+function editHoLocation(name) {
+  document.getElementById('txtHoLocationName').value = name;
+  document.getElementById('txtHoLocationCode').value = (DB.hoLocationCodes || {})[name] || '';
+  document.getElementById('txtHoLocationCode').focus();
+}
+async function deleteHoLocation(name) {
+  if (!confirm(`Xóa địa điểm HO "${name}"? Lượt chấm công ở mã này sẽ báo "Mã Điểm chưa khai báo".`)) return;
+  const next = { ...(DB.hoLocationCodes || {}) };
+  delete next[name];
+  await storeHoLocations(next, `Xóa địa điểm HO [${name}]`);
+}
+
 function renderStoreList() {
+  renderHoLocationList();
   const ul = document.getElementById('storeList');
   if (!ul) return;
   const types = DB.storeTypes || {};

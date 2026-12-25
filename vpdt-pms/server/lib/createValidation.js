@@ -4814,6 +4814,7 @@ const CREATE_MODULE_CONFIGS = {
     // 2 request bổ sung công tay gần như đồng thời cho CÙNG nhân viên + CÙNG ngày có thể cùng pass kiểm
     // tra trùng bản ghi ở extraValidate() (đọc trên snapshot không khoá) rồi cùng tạo 2 bản ghi công cho
     // 1 ngày. Khoá theo employeeCode+workDate (đã có sẵn nguyên văn trong payload, không cần suy ra).
+    getExistingWhere: (payload) => ({ EmployeeCode: String(payload.employeeCode || '').trim() }),
     getLockKey: (payload) => `attendance_manual:${String(payload.employeeCode || '').trim()}:${String(payload.workDate || '').trim()}`,
     extraValidate: (payload, collection, user, appData) => {
       const attendance = require('./attendance');

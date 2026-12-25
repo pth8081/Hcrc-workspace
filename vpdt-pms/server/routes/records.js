@@ -15,6 +15,7 @@ const hrProcessCreateImport = require('../lib/hrProcessCreateImport');
 const { validateAndPrepareCreate } = require('../lib/createValidation');
 const uniformReg = require('../lib/uniformCentralRegistration');
 const attendance = require('../lib/attendance');
+const { queryAttendance } = require('../lib/attendanceStore');
 const { findLockedPayrollPeriodForDate, findLockedPayrollPeriodInRange } = require('../lib/payroll');
 const { insertTask, withLockedTaskById, deleteTaskById, getAllTasks, migrateDirectiveTaskLinks } = require('../lib/taskStore');
 const { getAllWorkItems, getWorkItemsBySource, insertWorkItem, withLockedWorkItemById, withLockedWorkItemByIdForDelete, deleteWorkItemById, deleteWorkItemsByIds } = require('../lib/operationWorkItemStore');
@@ -6872,7 +6873,7 @@ router.post('/leaveRequests/:id/cancel', async (req, res) => {
       }
     }
     if (wasApproved) {
-      const attendanceList = await getAllForCollection('attendanceRecords');
+      const attendanceList = await queryAttendance({ from: result.fromDate, to: result.toDate, employeeCodes: [result.employeeCode] });
       const toRevert = attendance.buildLeaveCancelAttendanceReverts(result, attendanceList);
       for (const record of toRevert) {
         await withLockedRecordForCollection('attendanceRecords', record.id, () => record);
@@ -6994,11 +6995,11 @@ router.post('/leaveRequests/:id/approve', async (req, res) => {
     // Trừ LeaveBalance (chỉ ANNUAL) giờ đã chạy TRƯỚC (xem khối deductedBalance phía trên, đợt rà soát
     // chuyên sâu 9/2026) — chỉ còn lại bước ghi AttendanceRecords LEAVE_PAID/LEAVE_UNPAID/SICK_LEAVE cho
     // từng ngày trong khoảng nghỉ (xem lib/attendance.js buildLeaveAttendanceRecords()).
-    const attendanceList = await getAllForCollection('attendanceRecords');
+    const attendanceList = await queryAttendance({ from: result.fromDate, to: result.toDate, employeeCodes: [result.employeeCode] });
     const publicHolidays = (await getAppDataValue('publicHolidays')) || [];
     const toApply = attendance.buildLeaveAttendanceRecords(result, attendanceList, publicHolidays);
     for (const { record, isNew } of toApply) {
-      if (isNew) await createForCollection('attendanceRecords', () => record);
+      if (isNew) await createForCollection('attendanceRecords', () => record, { skipExisting: true });
       else await withLockedRecordForCollection('attendanceRecords', record.id, () => record);
     }
     res.json({ ok: true, item: result });
@@ -7035,15 +7036,14 @@ router.post('/attendanceRecords/:id/edit', async (req, res) => {
     // kỳ lương đã Chốt/Công bố — HR vẫn sửa được giờ vào/ra/loại bản ghi của 1 ngày đã tính lương xong.
     // applyManualAttendanceEdit() KHÔNG cho đổi workDate (chỉ recordType/checkInTime/checkOutTime/note)
     // nên đọc workDate TRƯỚC khi vào khoá là an toàn (không có race đổi ngày công giữa lúc đọc và lúc ghi).
-    const existingRecord = (await getAllForCollection('attendanceRecords')).find(r => r.id === itemId);
-    if (existingRecord) {
-      const lockedPeriod = findLockedPayrollPeriodForDate(await getAllForCollection('payrollPeriods'), existingRecord.workDate);
+    const payrollPeriods = await getAllForCollection('payrollPeriods');
+    const result = await withLockedRecordForCollection('attendanceRecords', itemId, (item) => {
+      const lockedPeriod = findLockedPayrollPeriodForDate(payrollPeriods, item.workDate);
       if (lockedPeriod) {
-        throw new HttpError(409, `Ngày ${existingRecord.workDate} thuộc kỳ lương "${lockedPeriod.periodName}" đã ${lockedPeriod.status === 'PUBLISHED' ? 'CÔNG BỐ' : 'CHỐT'} — không thể sửa dữ liệu chấm công cho kỳ đã khoá (liên hệ Kế Toán nếu cần mở lại kỳ lương)`);
+        throw new HttpError(409, `Ngày ${item.workDate} thuộc kỳ lương "${lockedPeriod.periodName}" đã ${lockedPeriod.status === 'PUBLISHED' ? 'CÔNG BỐ' : 'CHỐT'} — không thể sửa bản ghi công này nữa`);
       }
-    }
-    const result = await withLockedRecordForCollection('attendanceRecords', itemId, (item) =>
-      attendance.applyManualAttendanceEdit(item, req.body, freshUser.username));
+      return attendance.applyManualAttendanceEdit(item, req.body, freshUser.username);
+    });
     res.json({ ok: true, item: result });
   } catch (err) {
     handleError(res, `attendanceRecords/${req.params.id}/edit`, err);

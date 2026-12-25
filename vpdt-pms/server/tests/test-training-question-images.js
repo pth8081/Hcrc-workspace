@@ -88,6 +88,7 @@ stubModule('../lib/appData', {
 // cố nối SQL Server thật, cùng khuôn đã áp dụng ở tests/test-internal-media-server.js.
 stubModule('../lib/operationWorkItemStore', { getAllWorkItems: async () => [], getAllWorkItemsCached: async () => [], getWorkItemsBySource: async () => [] });
 
+require('./_attendanceStoreStub')();
 const { authorizeFileAccess } = require('../lib/fileAuthz');
 const { validateAndPrepareCreate, CreateError } = require('../lib/createValidation');
 const { buildTestImportTemplateWorkbook, parseTestImportFile } = require('../lib/trainingTestImport');

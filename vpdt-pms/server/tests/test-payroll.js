@@ -151,6 +151,7 @@ stubModule('lib/auth', {
 
 const express = require('express');
 const { createRunner, assertEqual, assertIncludes } = require('./testHarness');
+require('./_attendanceStoreStub')();
 const payrollRoutes = require('../routes/payroll');
 const payroll = require('../lib/payroll');
 

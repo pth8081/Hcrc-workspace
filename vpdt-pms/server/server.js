@@ -78,6 +78,7 @@ const externalAuthAdminRoutes = require('./routes/externalAuthAdmin');
 const externalAuthVerifyRoutes = require('./routes/externalAuthVerify');
 const attendanceClockAdminRoutes = require('./routes/attendanceClockAdmin');
 const attendanceClockPunchRoutes = require('./routes/attendanceClockPunch');
+const attendanceBoardRoutes = require('./routes/attendanceBoard');
 const notificationsRoutes = require('./routes/notifications');
 const payrollRoutes = require('./routes/payroll');
 const checklistRoutes = require('./routes/checklist');
@@ -104,6 +105,7 @@ const { checkShelfStockReconDigestAlerts } = require('./jobs/shelfStockReconDige
 const { syncSystemInventory } = require('./jobs/inventorySync');
 const { syncTodaySalesQuantity } = require('./jobs/salesQuantitySync');
 const { syncDailySalesHistory } = require('./jobs/salesQuantityDailySync');
+const { runAttendanceSync } = require('./jobs/attendanceClockSync');
 const { resumePriceSyncs } = require('./jobs/priceSync');
 const { runShelfAutoSoldOutIfNewSales } = require('./jobs/shelfAutoSoldOut');
 const { runDsmartAutoDeleteExpiredPrices } = require('./jobs/dsmartAutoDeleteExpiredPrices');
@@ -273,6 +275,7 @@ app.use('/api/external', externalAuthVerifyRoutes);
 // máy chấm công, tự xác thực bằng API key trong header Authorization.
 app.use('/api/admin/attendance-clock-api-keys', attendanceClockAdminRoutes);
 app.use('/api/attendance', attendanceClockPunchRoutes);
+app.use('/api/attendance-board', attendanceBoardRoutes);
 // Nhân Sự > Lương (Module Lương) + Thông báo trong app dùng chung — xem lib/payroll.js/lib/notifications.js.
 app.use('/api/notifications', notificationsRoutes);
 app.use('/api/payroll', payrollRoutes);
@@ -611,6 +614,8 @@ async function start() {
       setInterval(() => {
         syncTodaySalesQuantity().then(() => runShelfAutoSoldOutIfNewSales()).catch(err => console.error('⛔ shelfAutoSoldOut (tick) lỗi:', err.message));
       }, 5 * 60 * 1000);
+      // Máy chấm công: 10 phút/lần, tự bỏ qua nếu chưa bật ở Công & Phép — xem jobs/attendanceClockSync.js.
+      setInterval(() => { runAttendanceSync().catch(err => console.error('⛔ attendanceClockSync lỗi:', err.message)); }, 10 * 60 * 1000);
       // Số bán từng ngày đã qua: lấy bù 30 ngày lần đầu, sau đó mỗi ngày 1 lượt — xem jobs/salesQuantityDailySync.js.
       setInterval(() => { syncDailySalesHistory().catch(err => console.error('⛔ salesQuantityDailySync lỗi:', err.message)); }, 5 * 60 * 1000);
       // "🔁 Tự động xoá khi hết hạn" (Hỗ Trợ IT > Cài Đặt Giá Bán Buôn, 12/2026) — 10 phút/lần đủ sát giờ

@@ -2150,6 +2150,11 @@ function createDispatcher(state) {
         if (!state.__mockSalesQuantityByDept) return { status: 503, body: { error: 'Hệ thống chưa cấu hình kết nối API đối tác' } };
         return { status: 200, body: { byDept: state.__mockSalesQuantityByDept } };
       }
+      // /api/attendance-board/* (v32.94) — test gắn state.__attendanceBoard(method, url, body, user) (thường gọi thẳng route thật).
+      if (pathName.startsWith('/api/attendance-board')) {
+        if (state.__attendanceBoard) return state.__attendanceBoard(method, url, body, freshUser);
+        return { status: 200, body: { rows: [], summary: { ok: 0, leave: 0, lateEarly: 0, absent: 0, need: 0, pending: 0 }, explainDays: 3, total: 0, page: 1, pages: 1, depts: [], config: null, state: { unmatched: [], unmatchedTotal: 0 } } };
+      }
       // GET /api/shelf-stock/sales-quantity/history (v32.93) — test seed state.__mockSalesHistory = { ready, have6, have29, byDept }.
       if (pathName === '/api/shelf-stock/sales-quantity/history' && method === 'GET') {
         return { status: 200, body: state.__mockSalesHistory || { ready: false, byDept: {} } };
