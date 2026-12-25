@@ -14,6 +14,8 @@ function explainDays(hoConfig) {
   const n = Number(hoConfig?.explainDays);
   return Number.isInteger(n) && n >= 0 && n <= 60 ? n : DEFAULT_EXPLAIN_DAYS;
 }
+// Đơn vị để xét máy chấm công có gửi dữ liệu không: từng siêu thị; khối văn phòng tính chung.
+const unitOf = (workModel, dept) => (workModel === 'OFFICE_HOURS' ? 'HO' : dept || '');
 function daysBetween(a, b) { return Math.round((new Date(`${b}T00:00:00`) - new Date(`${a}T00:00:00`)) / 86400000); }
 function vnDay(day) { return day.split('-').reverse().join('/'); }
 
@@ -43,8 +45,8 @@ function buildBoardRow({ emp, workDate, rec, shift, leaves, ctx }) {
     row.status = rec.recordType === 'BUSINESS_TRIP' || rec.recordType === 'OVERTIME' ? 'TRIP' : 'LEAVE';
     row.statusText = RECORD_LABELS[rec.recordType] || rec.recordType;
     if (approvedLeave) row.autoText = leaveText;
-  } else if (inMin === null && outMin === null) {
-    const expected = shift && emp.active && workDate < ctx.today && ctx.dataDays.has(workDate) && !(emp.startDate && workDate < emp.startDate);
+  } else if (rec?.recordType === 'ABSENT' || (inMin === null && outMin === null)) { // Nhân Sự chọn Vắng mặt thì vắng, kể cả còn giờ
+    const expected = shift && emp.active && workDate < ctx.today && ctx.dataDays.has(workDate) && !ctx.silentUnits[workDate]?.includes(unitOf(emp.workModel, emp.dept)) && !(emp.startDate && workDate < emp.startDate);
     if (approvedLeave) { row.status = 'LEAVE'; row.statusText = LEAVE_LABELS[approvedLeave.leaveType] || 'Nghỉ có đơn'; row.autoText = leaveText; }
     else if (rec?.explain || rec?.recordType === 'ABSENT' || expected) { row.status = 'BAD'; row.flags.push('ABSENT'); row.statusText = 'Vắng, chưa có đơn'; }
     else if (!rec) return null;
@@ -79,8 +81,9 @@ function buildBoardRow({ emp, workDate, rec, shift, leaves, ctx }) {
 }
 
 // employees: [{ code, name, dept, workModel, active, startDate }]. dataDays: các ngày đã lấy trọn dữ liệu máy chấm công
-// (jobs/attendanceClockSync.js); ngày khác không kết luận ai vắng.
-function buildBoard({ employees, records, leaves, shiftRoster, shiftTemplates, hoConfig, publicHolidays, from, to, today, nowMinutes, dataDays }) {
+// (jobs/attendanceClockSync.js); ngày khác không kết luận ai vắng. silentUnits: { ngày: [đơn vị không có lượt chấm nào] } — nhiều khả năng máy
+// ở đó mất mạng, cũng không kết luận.
+function buildBoard({ employees, records, leaves, shiftRoster, shiftTemplates, hoConfig, publicHolidays, from, to, today, nowMinutes, dataDays, silentUnits }) {
   const byKey = new Map(records.map(r => [`${r.employeeCode}|${r.workDate}`, r]));
   const rosterByKey = new Map((shiftRoster || []).filter(r => r.status !== 'CANCELLED').map(r => [`${r.employeeCode}|${r.workDate}`, r]));
   const leavesByCode = new Map();
@@ -90,7 +93,7 @@ function buildBoard({ employees, records, leaves, shiftRoster, shiftTemplates, h
     leavesByCode.get(l.employeeCode).push(l);
   }
   const dates = attendance.listDatesInRange(from, to);
-  const ctx = { today, nowMinutes, hoConfig, dataDays: new Set(dataDays || []) };
+  const ctx = { today, nowMinutes, hoConfig, dataDays: new Set(dataDays || []), silentUnits: silentUnits || {} };
   const rows = [];
   for (const emp of employees) {
     const own = leavesByCode.get(emp.code) || [];
@@ -115,4 +118,4 @@ function summarizeBoard(rows) {
   };
 }
 
-module.exports = { EXPLAIN_TYPES, RESULT_LABELS, DEFAULT_EXPLAIN_DAYS, explainDays, daysBetween, buildBoard, buildBoardRow, summarizeBoard };
+module.exports = { EXPLAIN_TYPES, RESULT_LABELS, DEFAULT_EXPLAIN_DAYS, explainDays, daysBetween, unitOf, buildBoard, buildBoardRow, summarizeBoard };

@@ -4815,7 +4815,7 @@ const CREATE_MODULE_CONFIGS = {
     // tra trùng bản ghi ở extraValidate() (đọc trên snapshot không khoá) rồi cùng tạo 2 bản ghi công cho
     // 1 ngày. Khoá theo employeeCode+workDate (đã có sẵn nguyên văn trong payload, không cần suy ra).
     getExistingWhere: (payload) => ({ EmployeeCode: String(payload.employeeCode || '').trim() }),
-    getLockKey: (payload) => `attendance_manual:${String(payload.employeeCode || '').trim()}:${String(payload.workDate || '').trim()}`,
+    getLockKey: (payload) => `attendanceRecords:${String(payload.employeeCode || '').trim()}:${String(payload.workDate || '').trim()}`,
     extraValidate: (payload, collection, user, appData) => {
       const attendance = require('./attendance');
       if (!user.perms?.admin && !user.perms?.hrAttendanceManage) throw new CreateError(403, 'Bạn không có quyền bổ sung bản ghi công tay');

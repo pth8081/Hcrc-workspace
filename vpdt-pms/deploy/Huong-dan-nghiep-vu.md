@@ -15730,7 +15730,8 @@ như trước và cột 7/30 ngày chỉ có số hôm nay hoặc trống.
   nhân viên bấm Giải Trình trong hạn (mặc định 3 ngày, chỉnh ở Giờ Hành Chính & Ngày Lễ).
 - **Duyệt giải trình**: cùng người duyệt đơn nghỉ phép. Duyệt Quên chấm công, Công tác ngoài thì tính đủ công; các loại khác chỉ ghi nhận lý do. Kỳ lương đã
   chốt thì không gửi, không duyệt, không đồng bộ vào ngày đó.
-- **Chỉ báo vắng** cho ngày đã lấy trọn dữ liệu. Ngày mất kết nối, cả công ty không có lượt chấm nào, hoặc thuộc kỳ lương đã chốt mà chưa lấy thì không báo.
+- **Chỉ báo vắng** cho ngày đã lấy trọn dữ liệu. Ngày mất kết nối, siêu thị (hoặc khối HO) không có lượt chấm nào vì
+  máy mất mạng, hoặc thuộc kỳ lương đã chốt mà chưa lấy thì không báo; máy gửi bù rồi mới xét.
 - Giờ Nhân Sự nhập/sửa tay (kể cả trước bản này) và loại Vắng mặt chọn tay thì đồng bộ không ghi đè. Giải trình đã duyệt mà sau đó ngày phát sinh thêm
   lỗi khác (duyệt đi muộn rồi quên chấm về) thì phải giải trình thêm.
 - Sửa lỗi cũ: duyệt đơn nghỉ **theo giờ** của nhân viên siêu thị không còn huỷ cả ca ngày đó.

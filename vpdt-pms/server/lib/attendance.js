@@ -294,9 +294,10 @@ function buildExplain(payload, flags, record, actor) {
 }
 // Giải trình đã duyệt có phủ hết tình trạng hiện tại của ngày không. Quên chấm công/Công tác ngoài: phủ cả ngày.
 function explainCovers(explain, flags) {
-  if (explain?.status !== 'APPROVED') return false;
-  if (['FORGOT', 'BUSINESS'].includes(explain.type)) return true;
-  const known = new Set([explain, ...(explain.previous || [])].flatMap(e => e.flags || []));
+  const approved = [...(explain?.previous || []), ...(explain?.status === 'APPROVED' ? [explain] : [])];
+  if (!approved.length) return false;
+  if (approved.some(e => ['FORGOT', 'BUSINESS'].includes(e.type))) return true;
+  const known = new Set(approved.flatMap(e => e.flags || []));
   return flags.every(f => known.has(f));
 }
 // Duyệt: Quên chấm công → điền giờ thực tế; Công tác ngoài ngày vắng → tính ngày công tác. Các loại khác chỉ ghi nhận lý do.

@@ -339,6 +339,7 @@ async function partB() {
     { employeeCode: 'NV1', username: 'staff1', status: 'ACTIVE' }, // OFFICE_HOURS (posType HO)
     { employeeCode: 'NV2', username: 'store1', status: 'ACTIVE' }  // SHIFT_BASED (posType STORE)
   ];
+  const LOCKS = [];
   const STORE = { attendanceRecords: [], leaveBalances: [], leaveRequests: [], shiftRoster: [], shiftSwapRequests: [], hrProcesses: [], payrollPeriods: [], employeeProfiles: EMPLOYEE_PROFILES };
   let nextId = 1;
   function stubModule(relPath, exportsObj) {
@@ -351,7 +352,7 @@ async function partB() {
     getAllForCollection: async (c) => STORE[c].slice(),
     getAllForCollectionCached: async (c) => STORE[c].slice(),
     getTrashItems: async () => [],
-    withAppLock: async (key, fn) => fn(),
+    withAppLock: async (key, fn) => { LOCKS.push(...[].concat(key)); return fn(); },
     createForCollection: async (c, builderFn) => {
       const draft = await builderFn(STORE[c].slice());
       const item = Object.assign({ id: nextId++ }, draft);
@@ -655,6 +656,7 @@ async function partB() {
       for (const [id, type, day, want] of [[9101, 'HOURLY', '2026-04-08', 'SCHEDULED'], [9102, 'UNPAID', '2026-04-09', 'CANCELLED']]) {
         make(id, type, day); const r = await call(hr, 'POST', `/api/records/leaveRequests/${id}/approve`, {});
         assert.strictEqual(r.status, 200, JSON.stringify(r.json)); assert.strictEqual(STORE.shiftRoster.find(x => x.id === id).status, want, type);
+        assert.strictEqual(LOCKS.includes(`attendanceRecords:NV2:${day}`), type !== 'HOURLY', 'cùng khoá với đồng bộ máy chấm công');
       }
     });
 

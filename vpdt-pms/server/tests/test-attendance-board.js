@@ -16,12 +16,12 @@ const ADMIN = { username: 'admin', name: 'Quản Trị', dept: 'IT', posType: 'H
 const SRC = { enabled: true, host: 'h', port: 1433, database: 'd', user: 'u', syncFrom: '2026-12-01', view: 'dbo.vw_ATTLOG_HR', colStore: 'StoreCode', colEmployee: 'EmployeeCode', colTime: 'PunchTime', colStatus: 'MappingStatus' };
 const w = require('./_attendanceBoardWorld')({
   appData: {
-    users: [NV, QL, ST, HR, ADMIN], stores: ['Siêu thị Sài Đồng'], storeExternalCodes: { 'Siêu thị Sài Đồng': '268' }, hoLocationCodes: { 'Văn phòng HO': 'HO01' },
+    users: [NV, QL, ST, HR, ADMIN, { username: 'n6', name: 'Nền HO', dept: 'IT', posType: 'HO', perms: {} }, { username: 'n8', name: 'Nền ST', dept: 'Siêu thị Sài Đồng', posType: 'STORE', perms: {} }], stores: ['Siêu thị Sài Đồng'], storeExternalCodes: { 'Siêu thị Sài Đồng': '268' }, hoLocationCodes: { 'Văn phòng HO': 'HO01' },
     attendanceHoConfig: { startTime: '08:00', endTime: '17:30', lateGraceMinutes: 5 }, publicHolidays: [{ date: '2026-12-16', name: 'Lễ' }],
     shiftTemplates: [{ id: 1, shiftCode: 'CA1', shiftName: 'Ca Sáng', startTime: '06:30', endTime: '14:00' }],
     employeeProfiles: [
       { employeeCode: 'BL1', username: 'a', status: 'ACTIVE', joinDateAtHcrc: '2026-12-10' }, { employeeCode: 'BL2', username: 'ql', status: 'ACTIVE' },
-      { employeeCode: 'BL3', username: 's', status: 'ACTIVE' }, { employeeCode: 'BL4', username: 'hr', status: 'ACTIVE' }, { employeeCode: 'BL9', username: null, status: 'INACTIVE' }
+      { employeeCode: 'BL3', username: 's', status: 'ACTIVE' }, { employeeCode: 'BL4', username: 'hr', status: 'ACTIVE' }, { employeeCode: 'BL6', username: 'n6', status: 'ACTIVE' }, { employeeCode: 'BL8', username: 'n8', status: 'ACTIVE' }, { employeeCode: 'BL9', username: null, status: 'INACTIVE' }
     ]
   },
   collections: { shiftRoster: [{ id: 5, employeeCode: 'BL3', workDate: '2026-12-24', shiftTemplateId: 1, status: 'SCHEDULED' }, { id: 6, employeeCode: 'BL3', workDate: '2026-12-22', shiftTemplateId: 1, status: 'SCHEDULED' }] }
@@ -55,7 +55,8 @@ const test = async (name, fn) => { try { await fn(); passed++; console.log(`PASS
   punch('bl3', '268', '2026-12-24 06:25:00'); punch('BL3', '010', '2026-12-24 14:05:00');
   punch('BL9', '268', '2026-12-24 08:00:00'); punch('BL777', '268', '2026-12-24 08:00:00'); w.punches.push({ code: null, store: '268', at: '2026-12-24 09:00:00', status: 'Chưa gắn nhân viên' });
   punch('BL4', '999', '2026-12-24 08:00:00', '2026-12-24 17:30:00');
-  for (let d = 1; d <= 25; d++) punch('BL777', '268', `2026-12-${String(d).padStart(2, '0')} 09:00:00`); // ngày nào công ty cũng có người chấm
+  // Ngày nào HO và siêu thị cũng có người chấm đủ.
+  for (let d = 1; d <= 25; d++) for (const [c, s] of [['BL6', 'HO01'], ['BL8', '268']]) punch(c, s, ...['07:50:00', '17:40:00'].map(t => `2026-12-${String(d).padStart(2, '0')} ${t}`));
   w.collections.leaveRequests = [{ id: 1, employeeCode: 'BL1', leaveType: 'ANNUAL', status: 'APPROVED', fromDate: '2026-12-22', toDate: '2026-12-22' }];
   w.collections.attendanceRecords = [{ id: 77, employeeCode: 'BL1', workDate: '2026-12-22', recordType: 'LEAVE_PAID', workModel: 'OFFICE_HOURS', checkInTime: null, checkOutTime: null }];
   await test('Đồng bộ: lần đầu = giờ đến, lần cuối = giờ về; gộp nhiều điểm trong ngày; mã thường/hoa; dòng chưa khớp có lý do', async () => {
@@ -230,6 +231,32 @@ const test = async (name, fn) => { try { await fn(); passed++; console.log(`PASS
     assert.strictEqual((await explain(NV, { workDate: '2026-12-24', type: 'FORGOT', timeIn: '08:40', timeOut: '17:35' })).status, 200);
     assert.strictEqual(att('BL1', '2026-12-24').explain.previous[0].type, 'LATE');
     await decide(QL, { employeeCode: 'BL1', workDate: '2026-12-24', approve: true }); assert.strictEqual((await self(NV))['24'].result, 'DONE');
+  });
+  await test('Đối tác chưa gắn Mã Nhân Viên, hoặc máy của một siêu thị mất mạng: không báo vắng nơi đó, nơi khác vẫn báo', async () => {
+    const flags = async (u, d) => (await self(u))[d]?.flags.join() || '';
+    world([]); for (const d of ['21', '22', '23']) w.punches.push({ code: null, store: '268', at: `2026-12-${d} 08:00:00`, status: 'Chưa gắn' });
+    await w.sync(); assert.strictEqual(await flags(NV, '22') + await flags(ST, '22'), '', 'chỉ có lượt không khớp');
+    world([['BL6', 'HO01', '2026-12-22 07:50:00', '2026-12-22 17:40:00']]); await w.sync();
+    assert.deepStrictEqual(w.appData.attendanceSyncState.silentUnits['2026-12-22'], ['Siêu thị Sài Đồng']);
+    assert.strictEqual(await flags(NV, '22'), 'ABSENT'); assert.strictEqual(await flags(ST, '22'), '');
+    punch('BL8', '268', '2026-12-22 06:25:00'); await w.sync({ force: true }); assert.strictEqual(await flags(ST, '22'), 'ABSENT', 'máy gửi bù rồi thì kết luận được');
+  });
+  await test('Sửa tên cột nguồn: lấy lại từ đầu, bỏ kết luận cũ', async () => {
+    world(everyDay('2026-12-10', '2026-12-25')); await w.sync(); clock += 600000;
+    w.appData.attendanceSourceConfig.colEmployee = 'PIN'; w.punches.length = 0; await w.sync(); clock -= 600000; w.appData.attendanceSourceConfig.colEmployee = 'EmployeeCode';
+    assert.strictEqual(w.calls.at(-1)[0], '2026-12-01'); assert.deepStrictEqual(w.appData.attendanceSyncState.dataDays, []);
+  });
+  await test('Nhân Sự đổi sang Vắng mặt mà còn giờ: bảng công ghi vắng, không cộng vào đủ công', async () => {
+    world([['BL1', 'HO01', '2026-12-24 07:50:00', '2026-12-24 17:40:00']]); await w.sync(); const i = w.collections.attendanceRecords.findIndex(r => r.employeeCode === 'BL1');
+    w.collections.attendanceRecords[i] = attendance.applyManualAttendanceEdit(att('BL1', '2026-12-24'), { recordType: 'ABSENT' }, 'hr');
+    const r = (await w.api(NV, 'GET', '/api/attendance-board/self?from=2026-12-24&to=2026-12-24')).body; assert.deepStrictEqual([r.rows[0].flags.join(), r.summary.ok], ['ABSENT', 0]);
+  });
+  await test('Bản giải trình sau bị từ chối không làm mất bản đã duyệt trước; lật trang chỉ dùng lại đúng bản đang xem', async () => {
+    const late = { type: 'LATE', status: 'APPROVED', flags: ['LATE'] }, again = { type: 'OTHER', status: 'REJECTED', flags: ['LATE', 'MISSING'], previous: [late] };
+    assert.strictEqual(attendance.explainCovers(again, ['LATE']), true); assert.strictEqual(attendance.explainCovers(again, ['LATE', 'MISSING']), false); assert.strictEqual(attendance.explainCovers({ ...late, status: 'PENDING' }, ['LATE']), false);
+    world(everyDay('2026-12-01', '2026-12-25')); await w.sync(); const get = (q) => w.api(HR, 'GET', `/api/attendance-board?from=2026-12-01&to=2026-12-25${q}`).then(r => r.body);
+    const a = await get(''); w.collections.attendanceRecords = []; clock += 5000;
+    assert.strictEqual((await get(`&cached=${a.boardAt}`)).total, a.total); assert((await get('&cached=1')).total !== a.total, 'mốc không khớp thì dựng lại'); clock -= 5000;
   });
   await test('Chạy chồng: 2 lượt cùng lúc thì chỉ 1 lượt lấy dữ liệu; đồng bộ giữ khoá theo nhân viên + ngày', async () => {
     world(everyDay('2026-12-20', '2026-12-25')); w.locks = [];

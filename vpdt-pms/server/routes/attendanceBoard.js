@@ -1,6 +1,7 @@
 // routes/attendanceBoard.js — "Bảng Công & Giải Trình" (Công & Phép) + màn Kết Nối Máy Chấm Công. Mount ở /api/attendance-board.
 // 3 phạm vi xem: self = của mình; approve = người mình được duyệt nghỉ phép (canApproveLeaveRequest); manage = toàn công ty.
 const express = require('express');
+const rateLimit = require('express-rate-limit');
 const router = express.Router();
 const { requireAuth, blockIfMustChangePassword } = require('../lib/auth');
 const { HttpError } = require('../lib/httpErrors');
@@ -64,7 +65,7 @@ async function buildRows(employees, from, to) {
     rows: board.buildBoard({
       employees, records, leaves: leaves.filter(l => wanted.has(l.employeeCode) && l.fromDate <= to && l.toDate >= from),
       shiftRoster: roster.filter(r => wanted.has(r.employeeCode) && r.workDate >= from && r.workDate <= to), shiftTemplates, hoConfig, publicHolidays,
-      from, to, today: attendance.localDateStr(now), nowMinutes: now.getHours() * 60 + now.getMinutes(), dataDays: state?.dataDays
+      from, to, today: attendance.localDateStr(now), nowMinutes: now.getHours() * 60 + now.getMinutes(), dataDays: state?.dataDays, silentUnits: state?.silentUnits
     })
   };
 }
@@ -118,9 +119,11 @@ const exportRow = (r) => ({
   code: r.employeeCode, name: r.name, dept: r.dept, place: r.place, day: r.workDate.split('-').reverse().join('/'), shift: r.shift, in: r.in, out: r.out, hours: r.hours ?? '', status: r.statusText,
   type: r.explain ? board.EXPLAIN_TYPES[r.explain.type] || '' : '', reason: r.explain ? r.explain.reason : r.autoText, result: board.RESULT_LABELS[r.result] || '', by: r.explain?.decidedByName || ''
 });
-// Lật trang/đổi tình trạng trên cùng khoảng ngày: dùng lại kết quả vừa dựng (1 bản gần nhất, 1 phút) thay vì dựng lại cả công ty.
+// Lật trang/đổi tình trạng trên cùng khoảng ngày: dùng lại đúng bản trang trước đang xem (cached = boardAt, 1 phút) thay vì dựng lại cả công ty.
 let lastBoard = null;
-router.get('/', async (req, res) => {
+// Dựng file Excel nặng: giới hạn số lần như /api/admin/export-xlsx.
+const exportLimiter = rateLimit({ windowMs: 5 * 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false, keyGenerator: (req) => `user:${req.freshUser.username}`, skip: (req) => req.query.format !== 'xlsx', message: { error: 'Bạn xuất Excel quá nhiều lần, vui lòng thử lại sau vài phút.' } });
+router.get('/', exportLimiter, async (req, res) => {
   try {
     if (!canManage(req.freshUser)) throw new HttpError(403, 'Bạn không có quyền xem bảng công toàn công ty');
     const { from, to } = readRange(req.query);
@@ -131,7 +134,7 @@ router.get('/', async (req, res) => {
     const depts = [...new Set(all.filter(e => e.active).map(e => e.dept).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'vi'));
     const employees = all.filter(e => (!dept || e.dept === dept) && (!words.length || words.some(w => norm(e.code).includes(w) || norm(e.name).includes(w))));
     const key = JSON.stringify([from, to, dept, words]);
-    if (req.query.cached !== '1' || lastBoard?.key !== key || Date.now() - lastBoard.at > 60000) {
+    if (!lastBoard || lastBoard.key !== key || String(lastBoard.at) !== req.query.cached || Date.now() - lastBoard.at > 60000) {
       lastBoard = { key, at: Date.now(), ...(employees.length ? await buildRows(employees, from, to) : { rows: [], state: null }) };
     }
     const { rows, state } = lastBoard;
@@ -149,7 +152,7 @@ router.get('/', async (req, res) => {
     const pageSize = 50;
     const pages = Math.max(1, Math.ceil(list.length / pageSize));
     const page = Math.min(pages, Math.max(1, parseInt(req.query.page, 10) || 1));
-    res.json({ rows: list.slice((page - 1) * pageSize, page * pageSize), total: list.length, page, pages, summary: board.summarizeBoard(rows), depts, lastOkAt: state?.lastOkAt || null });
+    res.json({ rows: list.slice((page - 1) * pageSize, page * pageSize), total: list.length, page, pages, summary: board.summarizeBoard(rows), boardAt: lastBoard.at, depts, lastOkAt: state?.lastOkAt || null });
   } catch (err) { sendCatchError(res, err, 'GET /api/attendance-board'); }
 });
 

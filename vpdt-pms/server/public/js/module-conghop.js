@@ -769,7 +769,7 @@ async function decideHacExplain(index, approve) {
 }
 
 // ----- Bảng công toàn công ty -----
-let hacBoardRows = [], hacBoardPage = 1, hacBoardSeq = 0;
+let hacBoardRows = [], hacBoardAt = 0, hacBoardPage = 1, hacBoardSeq = 0;
 function initHacBoardFilters() {
   const from = document.getElementById('hacMgrFrom'), to = document.getElementById('hacMgrTo');
   if (from.value && to.value) return;
@@ -789,12 +789,12 @@ async function loadHacBoard(cached) {
   const emptyEl = document.getElementById('hacMgrAttendanceEmpty'), body = document.getElementById('hacMgrAttendanceBody');
   emptyEl.textContent = '⏳ Đang tải...';
   let data;
-  try { data = await hacBoardApi(`${hacBoardQuery()}&page=${hacBoardPage}${cached === true ? '&cached=1' : ''}`); } catch (err) {
+  try { data = await hacBoardApi(`${hacBoardQuery()}&page=${hacBoardPage}${cached === true ? `&cached=${hacBoardAt}` : ''}`); } catch (err) {
     if (seq === hacBoardSeq) { body.innerHTML = ''; hacBoardRows = []; emptyEl.textContent = `⛔ ${err.message}`; document.getElementById('hacMgrPager').innerHTML = ''; }
     return;
   }
   if (seq !== hacBoardSeq) return;
-  hacBoardRows = data.rows;
+  hacBoardRows = data.rows; hacBoardAt = data.boardAt;
   hacBoardPage = data.page;
   const deptEl = document.getElementById('hacMgrDept'), dept = deptEl.value;
   deptEl.innerHTML = '<option value="">-- Tất cả --</option>' + data.depts.map(d => `<option value="${escapeHtml(d)}">${escapeHtml(d)}</option>`).join('');

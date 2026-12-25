@@ -6,6 +6,7 @@ const { getAllForCollection, createForCollection, withLockedRecordForCollection,
 const { queryAttendance, getAttendanceRecord } = require('../lib/attendanceStore');
 const { getSourceConfig, fetchPunchDays } = require('../lib/attendanceSource');
 const attendance = require('../lib/attendance');
+const { unitOf } = require('../lib/attendanceBoard');
 const { findLockedPayrollPeriodForDate } = require('../lib/payroll');
 
 const STATE_KEY = 'attendanceSyncState';
@@ -70,7 +71,8 @@ async function runAttendanceSync({ force = false } = {}) {
   const startedAt = new Date();
   try {
     const today = attendance.localDateStr(startedAt);
-    const sameSource = state.sourceKey === `${cfg.host}|${cfg.database}|${cfg.view}|${cfg.syncFrom}`;
+    const sourceKey = ['host', 'database', 'view', 'syncFrom', 'colStore', 'colEmployee', 'colTime'].map(k => cfg[k]).join('|');
+    const sameSource = state.sourceKey === sourceKey;
     const isFull = force || !sameSource || !state.lastFullAt || startedAt - new Date(state.lastFullAt) >= FULL_EVERY_MS;
     let from = shiftDay(today, !sameSource ? -MAX_BACKFILL_DAYS : force ? -FORCE_DAYS : isFull ? -FULL_DAYS : -1);
     // Mất kết nối nhiều ngày rồi có lại, hoặc lượt trước có ngày lỗi: lấy tiếp từ chỗ dở.
@@ -80,9 +82,9 @@ async function runAttendanceSync({ force = false } = {}) {
     const days = from <= today ? mergePunchDays(await fetchPunchDays(cfg, from, shiftDay(today, 1))) : [];
 
     let payrollPeriods;
-    const [profiles, users, hrProcesses, hoConfig, publicHolidays, shiftTemplates, storeExternalCodes, hoLocationCodes, periods, existingList] = await Promise.all([
+    const [profiles, users, hrProcesses, hoConfig, publicHolidays, shiftTemplates, storeExternalCodes, hoLocationCodes, stores, periods, existingList] = await Promise.all([
       getAppDataValue('employeeProfiles'), getAppDataValue('users'), getAllForCollection('hrProcesses'), getAppDataValue('attendanceHoConfig'),
-      getAppDataValue('publicHolidays'), getAppDataValue('shiftTemplates'), getAppDataValue('storeExternalCodes'), getAppDataValue('hoLocationCodes'),
+      getAppDataValue('publicHolidays'), getAppDataValue('shiftTemplates'), getAppDataValue('storeExternalCodes'), getAppDataValue('hoLocationCodes'), getAppDataValue('stores'),
       getAllForCollection('payrollPeriods'), queryAttendance({ from, to: today })
     ]);
     payrollPeriods = periods;
@@ -95,6 +97,7 @@ async function runAttendanceSync({ force = false } = {}) {
     const result = { days: days.length, written: 0, lockedDays: 0, errors: 0 };
     const errorDays = new Set();
     const badDays = new Set(); // ngày bỏ qua vì kỳ lương đã chốt hoặc ghi lỗi: chưa đủ dữ liệu để kết luận ai vắng
+    const unitsByDay = new Map(); // ngày → đơn vị có ít nhất 1 lượt chấm khớp nhân viên
     const unmatched = [];
     const miss = (d, reason) => unmatched.push({ storeCode: d.storeCode, employeeCode: d.employeeCode, workDate: d.workDate, first: d.first, punches: d.punches, reason });
 
@@ -106,6 +109,8 @@ async function runAttendanceSync({ force = false } = {}) {
       if (!modelByCode.has(code)) modelByCode.set(code, attendance.resolveWorkModelForEmployeeCode(code, { employeeProfiles: [profile], users, hrProcesses }));
       const model = modelByCode.get(code);
       if (!model) { miss(d, profile.status === 'INACTIVE' ? 'Nhân viên đã nghỉ việc' : 'Hồ sơ chưa liên kết tài khoản'); continue; }
+      if (!unitsByDay.has(d.workDate)) unitsByDay.set(d.workDate, new Set());
+      unitsByDay.get(d.workDate).add(unitOf(model.workModel, model.dept));
       if (!places.has(d.storeCode)) miss(d, 'Mã Điểm chưa khai báo ở Danh Mục (vẫn tính công)');
       if (findLockedPayrollPeriodForDate(payrollPeriods, d.workDate)) { result.lockedDays++; badDays.add(d.workDate); continue; }
       const build = (rec) => attendance.applyClockDay(rec, { ...d, employeeCode: code, place: places.get(d.storeCode) || '' }, model, appData);
@@ -128,15 +133,18 @@ async function runAttendanceSync({ force = false } = {}) {
       }
     }
     // Ngày đã qua, có dữ liệu và ghi trọn: đủ căn cứ kết luận ai vắng (lib/attendanceBoard.js).
-    const goodDays = [...new Set(days.map(d => d.workDate))].filter(d => d < today && !badDays.has(d));
-    const dataDays = [...new Set([...(state.dataDays || []), ...goodDays])].filter(d => !errorDays.has(d) && d >= shiftDay(today, -400)).sort();
-    // Lấy trọn tới ngày nào: dừng ở ngày đầu tiên lỗi hoặc cả công ty không có lượt chấm nào.
-    const seen = new Set(days.map(d => d.workDate));
+    const goodDays = [...unitsByDay.keys()].filter(d => d < today && !badDays.has(d));
+    const oldDays = (state.dataDays || []).filter(d => sameSource || d < from || badDays.has(d)); // đổi nguồn: tính lại khoảng vừa lấy
+    const dataDays = [...new Set([...oldDays, ...goodDays])].filter(d => !errorDays.has(d) && d >= shiftDay(today, -400)).sort();
+    // Siêu thị/khối HO không có lượt chấm nào trong ngày: nhiều khả năng máy mất mạng, chờ máy gửi bù.
+    const silentUnits = Object.fromEntries(Object.entries(state.silentUnits || {}).filter(([d]) => dataDays.includes(d) && !goodDays.includes(d)));
+    for (const d of goodDays) { const silent = ['HO', ...(stores || [])].filter(u => !unitsByDay.get(d).has(u)); if (silent.length) silentUnits[d] = silent; }
+    // Lấy trọn tới ngày nào: dừng ở ngày đầu tiên lỗi hoặc không có lượt chấm nào khớp nhân viên.
     const yesterday = shiftDay(today, -1);
     let coveredTo = state.coveredTo || null;
     if (!sameSource || !coveredTo || from <= shiftDay(coveredTo, 1)) {
       coveredTo = yesterday;
-      for (let d = from; d <= yesterday; d = shiftDay(d, 1)) if (errorDays.has(d) || !seen.has(d)) { coveredTo = shiftDay(d, -1); break; }
+      for (let d = from; d <= yesterday; d = shiftDay(d, 1)) if (errorDays.has(d) || !unitsByDay.has(d)) { coveredTo = shiftDay(d, -1); break; }
       if (coveredTo < shiftDay(today, -RETRY_DAYS)) coveredTo = shiftDay(today, -RETRY_DAYS);
     }
     unmatched.sort((a, b) => b.workDate.localeCompare(a.workDate));
@@ -144,8 +152,8 @@ async function runAttendanceSync({ force = false } = {}) {
     // Lượt này không xem những ngày trước đó: giữ các dòng chưa khớp cũ, bấm Đồng Bộ Ngay thì xét lại đủ 31 ngày.
     const kept = (state.unmatched || []).filter(u => u.workDate < from && u.workDate >= shiftDay(today, -FORCE_DAYS));
     await saveState({
-      lastRunAt: at, lastOkAt: startedAt.toISOString(), lastError: null, lastResult: result, unmatched: [...unmatched, ...kept].slice(0, MAX_UNMATCHED),
-      unmatchedTotal: unmatched.length + kept.length, sourceKey: `${cfg.host}|${cfg.database}|${cfg.view}|${cfg.syncFrom}`,
+      lastRunAt: at, lastOkAt: startedAt.toISOString(), lastError: null, silentUnits, lastResult: result, unmatched: [...unmatched, ...kept].slice(0, MAX_UNMATCHED),
+      unmatchedTotal: unmatched.length + kept.length, sourceKey,
       dataDays, coveredTo, ...(isFull ? { lastFullAt: at } : {})
     });
     if (result.written) console.log(`✅ jobs/attendanceClockSync: ghi ${result.written} ngày công (${unmatched.length} dòng chưa khớp).`);
