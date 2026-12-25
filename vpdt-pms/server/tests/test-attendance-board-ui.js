@@ -15,8 +15,9 @@ const QL = u('ql', 'Lê Quản Lý', 'Marketing', 'HO', { hrLeaveApprove: true }
 const ST = u('pts', 'Phạm Thị S', 'Siêu thị Sài Đồng', 'STORE', {});
 const HR = u('hr', 'Nhân Sự', 'Nhân Sự', 'HO', { hrAttendanceManage: true });
 const ADMIN = u('admin', 'Quản Trị', 'IT', 'HO', { admin: true });
-const users = [NV, NV2, QL, ST, HR, ADMIN];
-const employeeProfiles = [['BL0101', 'nva'], ['BL0102', 'ttb'], ['BL0103', 'ql'], ['BL0104', 'pts'], ['BL0105', 'hr']].map(([employeeCode, username], i) => ({ id: i + 1, employeeCode, username, status: 'ACTIVE' }));
+const ST2 = u('vvt', 'Vũ Văn T', 'Siêu thị Sài Đồng', 'STORE', {});
+const users = [NV, NV2, QL, ST, ST2, HR, ADMIN];
+const employeeProfiles = [['BL0101', 'nva'], ['BL0102', 'ttb'], ['BL0103', 'ql'], ['BL0104', 'pts'], ['BL0105', 'hr'], ['BL0106', 'vvt']].map(([employeeCode, username], i) => ({ id: i + 1, employeeCode, username, status: 'ACTIVE' }));
 const hoConfig = { startTime: '08:00', endTime: '17:30', lateGraceMinutes: 5, explainDays: 3 };
 
 async function main() {
@@ -27,6 +28,7 @@ async function main() {
   const pageErrors = [];
   page.on('pageerror', e => pageErrors.push(e.message));
   await page.setViewportSize({ width: 1500, height: 1000 });
+  if (process.env.SHOT_DIR) await (await page.context().newCDPSession(page)).send('Emulation.setDeviceMetricsOverride', { width: 1500, height: 1000, deviceScaleFactor: 2, mobile: false });
   await page.clock.setFixedTime(new RealDate(NOW));
   // Đồng hồ phía máy chủ chạy tiếp từ cùng thời điểm.
   global.Date = class extends RealDate { constructor(...a) { super(...(a.length ? a : [RealDate.now() + offset])); } static now() { return RealDate.now() + offset; } };
@@ -38,6 +40,7 @@ async function main() {
   for (const c of ['BL0101', 'BL0102', 'BL0103', 'BL0105']) for (const d of ['14', '15', '16', '17', '18', '21', '22', '23', '24']) if (!(c === 'BL0101' && ['18', '21', '22', '23', '24'].includes(d))) p(c, 'HO01', d, '07:5' + (Number(d) % 9), '17:3' + (Number(d) % 9));
   p('BL0101', 'HO01', '18', '08:02', '17:31'); p('BL0101', 'HO01', '21', '08:41', '17:35'); p('BL0101', 'HO01', '23', '07:55'); p('BL0101', 'HO01', '24', '08:17', '16:10');
   for (const d of ['21', '22', '23']) p('BL0104', '268', d, '06:22', '14:03');
+  p('BL0106', '268', '24', '06:25', '14:02'); // máy ở siêu thị vẫn gửi dữ liệu
   p('BL9999', '268', '24', '08:00'); p('BL0105', '999', '14', '12:00');
   // Thuộc tính ẩn: GET /api/data của harness gửi nguyên state sang trình duyệt, hàm không gửi được.
   Object.defineProperty(state, '__attendanceBoard', { value: (method, url, body, user) => w.api(user, method, url, body) });
@@ -79,7 +82,7 @@ async function main() {
     assertEqual(await page.inputValue('#hacExplainType'), 'FORGOT'); assert(await page.isVisible('#hacExplainTimeOut'));
     await page.selectOption('#hacExplainType', 'BUSINESS'); assert(!(await page.isVisible('#hacExplainTimeOut'))); await page.selectOption('#hacExplainType', 'FORGOT');
     assertEqual(await page.inputValue('#hacExplainTimeIn'), '07:55'); await page.fill('#hacExplainTimeOut', '17:40'); await page.fill('#hacExplainReason', 'Quên chấm lúc về <b>x</b>');
-    await shot('2-giai-trinh'); await page.click('#hacExplainModal button[type=submit]'); await page.waitForTimeout(400);
+    if (process.env.SHOT_DIR) await page.fill('#hacExplainReason', 'Quên chấm lúc về'); await shot('2-giai-trinh'); await page.fill('#hacExplainReason', 'Quên chấm lúc về <b>x</b>'); await page.click('#hacExplainModal button[type=submit]'); await page.waitForTimeout(400);
     assert(!(await page.isVisible('#hacExplainModal'))); assert((await text('#hacSelfAttendanceBody')).includes('Chờ duyệt')); assertEqual(await page.locator('#hacSelfAttendanceBody td b b').count(), 0, 'lý do được thoát HTML');
     await page.click(`[data-op="openHacExplainModal"][data-arg0="'2026-12-24'"]`); await page.selectOption('#hacExplainType', 'BUSINESS');
     await page.fill('#hacExplainReason', 'Gặp nhà cung cấp'); await page.click('#hacExplainModal button[type=submit]'); await page.waitForTimeout(400);
@@ -122,6 +125,12 @@ async function main() {
       document.getElementById('txtHoLocationName').value = 'Kho'; document.getElementById('txtHoLocationCode').value = '268'; await saveHoLocation({ preventDefault() {} });
       return { before, alerts: window.__alerts.join('|'), codes: DB.hoLocationCodes };
     });
+    if (process.env.SHOT_DIR) {
+      await page.evaluate(async () => { closeHacEditAttendanceModal(); ['txtHoLocationName', 'txtHoLocationCode'].forEach(id => { document.getElementById(id).value = ''; }); await switchTab('system'); setAdminSubTab('CATALOG'); setPane('adminCatalog', 'ORG'); });
+      await page.waitForTimeout(500);
+      const box = page.locator('details:has(#hoLocationList)');
+      if (await box.isVisible()) { await box.evaluate(e => { e.open = true; }); await box.scrollIntoViewIfNeeded(); await page.waitForTimeout(200); await page.screenshot({ path: `${process.env.SHOT_DIR}/6-dia-diem-ho.png` }); } else console.log('ẢNH 6: chưa mở được', await page.evaluate(() => document.querySelector('#hoLocationList').closest('[id]').id));
+    }
     assert((r.before + r.alerts).includes('268') && r.alerts.includes('Siêu thị Sài Đồng'), JSON.stringify(r)); assertEqual(r.codes?.Kho, undefined);
   });
   await run.run('Không có lỗi JavaScript nào trong suốt quá trình', async () => assertEqual(pageErrors.join('|'), ''));
