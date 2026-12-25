@@ -1483,8 +1483,11 @@ function collectRecordFileUrls(value, out = new Set(), depth = 0) {
 async function isFileUrlStillReferenced(pool, fileUrl) {
   const pattern = `%${fileUrl}%`;
   const dedicatedTableNames = [...new Set(Object.values(DEDICATED_TABLES).map(cfg => cfg.table))];
+  // Bản ghi công quá nhiều để quét nội dung: tra theo danh sách bản ghi có tệp.
+  const attendanceFiles = await require('./attendanceStore').getAttendanceWithFiles();
+  if (attendanceFiles.some(r => JSON.stringify(r).includes(fileUrl))) return true;
   const queries = [
-    ...dedicatedTableNames.map(t => `SELECT TOP 1 1 AS c FROM dbo.${t} WHERE Payload LIKE @pat`),
+    ...dedicatedTableNames.filter(t => t !== 'AttendanceRecords').map(t => `SELECT TOP 1 1 AS c FROM dbo.${t} WHERE Payload LIKE @pat`),
     'SELECT TOP 1 1 AS c FROM dbo.TrashBin WHERE Payload LIKE @pat',
     'SELECT TOP 1 1 AS c FROM dbo.AppData WHERE DataValue LIKE @pat',
     // dbo.OperationWorkItems (lib/operationWorkItemStore.js) — bảng RIÊNG, KHÔNG nằm trong
@@ -1634,7 +1637,8 @@ async function getAllForCollection(collection) {
 // CẢ collection trong suốt giao dịch (UPDLOCK/HOLDLOCK theo Collection, không theo từng Id) — chấp nhận
 // được vì đây là thao tác ADMIN, không thường xuyên, không cần tối ưu tương tranh cao như các route
 // nghiệp vụ hàng ngày khác.
-async function renameFieldValueInCollection(collection, mutateFn) {
+// opts.where { col, value }: chỉ đọc + khoá các dòng khớp cột này (bảng quá lớn để đọc hết).
+async function renameFieldValueInCollection(collection, mutateFn, opts = {}) {
   if (DEDICATED_TABLES[collection]) {
     const cfg = DEDICATED_TABLES[collection];
     const table = dedicatedTableName(collection);
@@ -1643,7 +1647,8 @@ async function renameFieldValueInCollection(collection, mutateFn) {
     await tx.begin();
     try {
       const readReq = new sql.Request(tx);
-      const readResult = await readReq.query(`SELECT Id, Payload, ${cfg.hasCode ? 'Code' : 'NULL AS Code'} FROM ${table} WITH (UPDLOCK, HOLDLOCK)`);
+      if (opts.where) readReq.input('whereValue', sql.NVarChar(100), opts.where.value);
+      const readResult = await readReq.query(`SELECT Id, Payload, ${cfg.hasCode ? 'Code' : 'NULL AS Code'} FROM ${table} WITH (UPDLOCK, HOLDLOCK)${opts.where ? ` WHERE ${opts.where.col} = @whereValue` : ''}`);
       let changedCount = 0;
       for (const row of readResult.recordset) {
         const item = toRecord(row);

@@ -6845,6 +6845,9 @@ router.use(['/leaveRequests', '/attendanceRecords', '/leaveBalances', '/shiftRos
   next();
 });
 
+// Cùng khoá với đồng bộ máy chấm công, bổ sung công tay và giải trình: không ghi đè kết quả của nhau.
+const attendanceDayLocks = (leave) => attendance.listDatesInRange(leave.fromDate, leave.toDate).map(d => `attendanceRecords:${leave.employeeCode}:${d}`);
+
 // leaveRequests: nhân viên tự huỷ đơn PENDING/APPROVED-chưa-tới-ngày của CHÍNH MÌNH.
 router.post('/leaveRequests/:id/cancel', async (req, res) => {
   const itemId = Number(req.params.id);
@@ -6873,11 +6876,13 @@ router.post('/leaveRequests/:id/cancel', async (req, res) => {
       }
     }
     if (wasApproved) {
-      const attendanceList = await queryAttendance({ from: result.fromDate, to: result.toDate, employeeCodes: [result.employeeCode] });
-      const toRevert = attendance.buildLeaveCancelAttendanceReverts(result, attendanceList);
-      for (const record of toRevert) {
-        await withLockedRecordForCollection('attendanceRecords', record.id, () => record);
-      }
+      await withAppLock(attendanceDayLocks(result), async () => {
+        const attendanceList = await queryAttendance({ from: result.fromDate, to: result.toDate, employeeCodes: [result.employeeCode] });
+        const toRevert = attendance.buildLeaveCancelAttendanceReverts(result, attendanceList);
+        for (const record of toRevert) {
+          await withLockedRecordForCollection('attendanceRecords', record.id, () => record);
+        }
+      });
       // LỖI ĐÃ VÁ (đợt rà soát chuyên sâu cụm Nhân Sự, 10/2026, mức Cao): 2 bước đối xứng ở trên (hoàn
       // quỹ phép + dọn chấm công) đã có, nhưng bước thứ 3 mà lượt DUYỆT đã làm — tự huỷ các dòng Lịch
       // Phân Ca trùng khoảng nghỉ (cancelRosterForApprovedLeave()) — chưa bao giờ được đảo ngược, nên
@@ -6972,7 +6977,8 @@ router.post('/leaveRequests/:id/approve', async (req, res) => {
       }
       throw approveErr;
     }
-    if (result.workModel === 'SHIFT_BASED') {
+    // Nghỉ theo giờ vẫn đi làm phần còn lại của ca: không huỷ ca.
+    if (result.workModel === 'SHIFT_BASED' && result.leaveType !== 'HOURLY') {
       const rosterList = await getAllForCollection('shiftRoster');
       affectedRosterIds = rosterList.filter(r => r.employeeCode === result.employeeCode && r.status !== 'CANCELLED'
         && r.workDate >= result.fromDate && r.workDate <= result.toDate).map(r => r.id);
@@ -6995,12 +7001,16 @@ router.post('/leaveRequests/:id/approve', async (req, res) => {
     // Trừ LeaveBalance (chỉ ANNUAL) giờ đã chạy TRƯỚC (xem khối deductedBalance phía trên, đợt rà soát
     // chuyên sâu 9/2026) — chỉ còn lại bước ghi AttendanceRecords LEAVE_PAID/LEAVE_UNPAID/SICK_LEAVE cho
     // từng ngày trong khoảng nghỉ (xem lib/attendance.js buildLeaveAttendanceRecords()).
-    const attendanceList = await queryAttendance({ from: result.fromDate, to: result.toDate, employeeCodes: [result.employeeCode] });
     const publicHolidays = (await getAppDataValue('publicHolidays')) || [];
-    const toApply = attendance.buildLeaveAttendanceRecords(result, attendanceList, publicHolidays);
-    for (const { record, isNew } of toApply) {
-      if (isNew) await createForCollection('attendanceRecords', () => record, { skipExisting: true });
-      else await withLockedRecordForCollection('attendanceRecords', record.id, () => record);
+    if (result.leaveType !== 'HOURLY') {
+      await withAppLock(attendanceDayLocks(result), async () => {
+        const attendanceList = await queryAttendance({ from: result.fromDate, to: result.toDate, employeeCodes: [result.employeeCode] });
+        const toApply = attendance.buildLeaveAttendanceRecords(result, attendanceList, publicHolidays);
+        for (const { record, isNew } of toApply) {
+          if (isNew) await createForCollection('attendanceRecords', () => record, { skipExisting: true });
+          else await withLockedRecordForCollection('attendanceRecords', record.id, () => record);
+        }
+      });
     }
     res.json({ ok: true, item: result });
   } catch (err) {

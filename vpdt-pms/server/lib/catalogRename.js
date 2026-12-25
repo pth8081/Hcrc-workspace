@@ -1688,7 +1688,9 @@ const EMPLOYEE_CODE_FIELD_COLLECTIONS = [
 // lib/recordStore.js — không cần tự đồng bộ cột mirror thủ công ở đây).
 async function cascadeEmployeeCodeRename(oldCode, newCode) {
   for (const { collection, fields } of EMPLOYEE_CODE_FIELD_COLLECTIONS) {
-    await renameFieldValueInCollection(collection, (item) => renameSimpleFields(item, fields, oldCode, newCode));
+    // Bản ghi công quá nhiều để đọc hết: chỉ đọc dòng của mã cũ.
+    const opts = collection === 'attendanceRecords' ? { where: { col: 'EmployeeCode', value: oldCode } } : undefined;
+    await renameFieldValueInCollection(collection, (item) => renameSimpleFields(item, fields, oldCode, newCode), opts);
   }
 }
 

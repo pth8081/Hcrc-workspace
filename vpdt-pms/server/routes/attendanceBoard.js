@@ -16,6 +16,7 @@ const { findLockedPayrollPeriodForDate } = require('../lib/payroll');
 const { insertSystemLog } = require('../lib/systemLogStore');
 const attendance = require('../lib/attendance');
 const board = require('../lib/attendanceBoard');
+const { buildMultiSheetWorkbook } = require('../lib/adminExport');
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_DAYS = 62;
@@ -53,20 +54,17 @@ function toEmployee(p, people) {
 async function buildRows(employees, from, to) {
   const codes = employees.map(e => e.code);
   const wanted = new Set(codes);
-  const [records, leaves, roster, shiftTemplates, hoConfig, publicHolidays, state, source] = await Promise.all([
+  const [records, leaves, roster, shiftTemplates, hoConfig, publicHolidays, state] = await Promise.all([
     queryAttendance({ from, to, employeeCodes: codes }), getAllForCollection('leaveRequests'), getAllForCollection('shiftRoster'), getAppDataValue('shiftTemplates'),
-    getAppDataValue('attendanceHoConfig'), getAppDataValue('publicHolidays'), getAppDataValue(STATE_KEY), getSourceConfig()
+    getAppDataValue('attendanceHoConfig'), getAppDataValue('publicHolidays'), getAppDataValue(STATE_KEY)
   ]);
   const now = new Date();
-  // Chỉ kết luận vắng cho những ngày chắc chắn đã lấy dữ liệu máy chấm công: từ ngày bắt đầu lấy tới hôm trước lượt lấy gần nhất.
-  let absentTo = null;
-  if (state?.lastOkAt) { const d = new Date(state.lastOkAt); d.setDate(d.getDate() - 1); absentTo = attendance.localDateStr(d); }
   return {
     hoConfig, state,
     rows: board.buildBoard({
       employees, records, leaves: leaves.filter(l => wanted.has(l.employeeCode) && l.fromDate <= to && l.toDate >= from),
       shiftRoster: roster.filter(r => wanted.has(r.employeeCode) && r.workDate >= from && r.workDate <= to), shiftTemplates, hoConfig, publicHolidays,
-      from, to, today: attendance.localDateStr(now), nowMinutes: now.getHours() * 60 + now.getMinutes(), absentFrom: absentTo ? source.syncFrom : null, absentTo
+      from, to, today: attendance.localDateStr(now), nowMinutes: now.getHours() * 60 + now.getMinutes(), dataDays: state?.dataDays
     })
   };
 }
@@ -103,14 +101,25 @@ router.get('/pending', async (req, res) => {
     if (!hasModuleAccessServer(req.freshUser, 'hrAttendanceApproveTab')) throw new HttpError(403, 'Bạn không có quyền xem mục này');
     const people = await loadPeople(req);
     const mine = people.profiles.filter(p => p.username && attendance.canApproveLeaveRequest(req.freshUser, people.users, p.username)).map(p => toEmployee(p, people));
-    const today = attendance.localDateStr(new Date());
     const start = new Date(); start.setDate(start.getDate() - (MAX_DAYS - 1));
-    const { rows } = mine.length ? await buildRows(mine, attendance.localDateStr(start), today) : { rows: [] };
+    // Lọc sẵn bản ghi chờ duyệt rồi mới dựng dòng: người duyệt toàn công ty không phải dựng cả nghìn nhân viên.
+    const waiting = (await queryAttendance({ from: attendance.localDateStr(start), to: attendance.localDateStr(new Date()), employeeCodes: mine.map(e => e.code), pendingOnly: true })).filter(r => r.explain?.status === 'PENDING');
+    const codes = new Set(waiting.map(r => r.employeeCode)), days = waiting.map(r => r.workDate).sort();
+    const { rows } = waiting.length ? await buildRows(mine.filter(e => codes.has(e.code)), days[0], days.at(-1)) : { rows: [] };
     res.json({ rows: rows.filter(r => r.explain?.status === 'PENDING').sort((a, b) => a.workDate.localeCompare(b.workDate)) });
   } catch (err) { sendCatchError(res, err, 'GET /api/attendance-board/pending'); }
 });
 
-// Toàn công ty: tổng hợp + 1 trang. all=1 (xuất Excel): trả hết dòng khớp bộ lọc.
+// Toàn công ty: tổng hợp + 1 trang. format=xlsx: xuất hết dòng khớp bộ lọc, dựng file ngay ở máy chủ.
+const MAX_EXPORT_ROWS = 50000;
+const EXPORT_COLUMNS = [['Mã NV', 'code', 12], ['Họ Tên', 'name', 26], ['Đơn Vị', 'dept', 26], ['Nơi Chấm Công', 'place', 24], ['Ngày', 'day', 12], ['Ca', 'shift', 14], ['Giờ Đến', 'in', 10], ['Giờ Về', 'out', 10], ['Số Giờ', 'hours', 9], ['Tình Trạng', 'status', 30], ['Loại Giải Trình', 'type', 18], ['Lý Do', 'reason', 36], ['Kết Quả', 'result', 18], ['Người Duyệt', 'by', 22]]
+  .map(([header, key, width]) => ({ header, key, width }));
+const exportRow = (r) => ({
+  code: r.employeeCode, name: r.name, dept: r.dept, place: r.place, day: r.workDate.split('-').reverse().join('/'), shift: r.shift, in: r.in, out: r.out, hours: r.hours ?? '', status: r.statusText,
+  type: r.explain ? board.EXPLAIN_TYPES[r.explain.type] || '' : '', reason: r.explain ? r.explain.reason : r.autoText, result: board.RESULT_LABELS[r.result] || '', by: r.explain?.decidedByName || ''
+});
+// Lật trang/đổi tình trạng trên cùng khoảng ngày: dùng lại kết quả vừa dựng (1 bản gần nhất, 1 phút) thay vì dựng lại cả công ty.
+let lastBoard = null;
 router.get('/', async (req, res) => {
   try {
     if (!canManage(req.freshUser)) throw new HttpError(403, 'Bạn không có quyền xem bảng công toàn công ty');
@@ -121,10 +130,23 @@ router.get('/', async (req, res) => {
     const all = people.profiles.map(p => toEmployee(p, people));
     const depts = [...new Set(all.filter(e => e.active).map(e => e.dept).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'vi'));
     const employees = all.filter(e => (!dept || e.dept === dept) && (!words.length || words.some(w => norm(e.code).includes(w) || norm(e.name).includes(w))));
-    const { rows, state } = employees.length ? await buildRows(employees, from, to) : { rows: [], state: null };
+    const key = JSON.stringify([from, to, dept, words]);
+    if (req.query.cached !== '1' || lastBoard?.key !== key || Date.now() - lastBoard.at > 60000) {
+      lastBoard = { key, at: Date.now(), ...(employees.length ? await buildRows(employees, from, to) : { rows: [], state: null }) };
+    }
+    const { rows, state } = lastBoard;
+    setTimeout(() => { if (lastBoard?.key === key && Date.now() - lastBoard.at > 60000) lastBoard = null; }, 61000).unref(); // không giữ bộ nhớ
     const filter = STATUS_FILTERS[req.query.status];
-    const list = (filter ? rows.filter(filter) : rows).sort((a, b) => b.workDate.localeCompare(a.workDate) || a.dept.localeCompare(b.dept, 'vi') || a.employeeCode.localeCompare(b.employeeCode));
-    const pageSize = req.query.all ? list.length || 1 : 50;
+    const list = rows.filter(filter || (() => true)).sort((a, b) => b.workDate.localeCompare(a.workDate) || a.dept.localeCompare(b.dept, 'vi') || a.employeeCode.localeCompare(b.employeeCode));
+    if (req.query.format === 'xlsx') {
+      if (list.length > MAX_EXPORT_ROWS) throw new HttpError(400, `Có ${list.length.toLocaleString('vi-VN')} dòng, mỗi file tối đa ${MAX_EXPORT_ROWS.toLocaleString('vi-VN')}. Vui lòng chọn khoảng ngày ngắn hơn hoặc lọc theo đơn vị.`);
+      const wb = buildMultiSheetWorkbook([{ sheetName: 'BangCong', columns: EXPORT_COLUMNS, rows: list.map(exportRow) }]);
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.setHeader('Content-Disposition', `attachment; filename="BangCong_${from}_${to}.xlsx"`);
+      await wb.xlsx.write(res);
+      return res.end();
+    }
+    const pageSize = 50;
     const pages = Math.max(1, Math.ceil(list.length / pageSize));
     const page = Math.min(pages, Math.max(1, parseInt(req.query.page, 10) || 1));
     res.json({ rows: list.slice((page - 1) * pageSize, page * pageSize), total: list.length, page, pages, summary: board.summarizeBoard(rows), depts, lastOkAt: state?.lastOkAt || null });
@@ -139,7 +161,6 @@ async function shiftData(employeeCode, workDate) {
   const [attendanceHoConfig, publicHolidays, shiftTemplates, roster] = await Promise.all([getAppDataValue('attendanceHoConfig'), getAppDataValue('publicHolidays'), getAppDataValue('shiftTemplates'), getAllForCollection('shiftRoster')]);
   return { attendanceHoConfig, publicHolidays, shiftTemplates, shiftRoster: roster.filter(r => r.employeeCode === employeeCode && r.workDate === workDate) };
 }
-const saveRecord = (rec, isNew) => (isNew ? createForCollection('attendanceRecords', () => rec, { skipExisting: true }) : withLockedRecordForCollection('attendanceRecords', rec.id, () => rec));
 
 // Nhân viên gửi (hoặc sửa lúc còn chờ duyệt) giải trình của CHÍNH MÌNH: mã nhân viên lấy từ phiên đăng nhập.
 router.post('/explain', async (req, res) => {
@@ -159,8 +180,10 @@ router.post('/explain', async (req, res) => {
       const limit = board.explainDays(hoConfig);
       if (board.daysBetween(workDate, attendance.localDateStr(new Date())) > limit) throw new HttpError(400, `Đã quá hạn giải trình (${limit} ngày). Vui lòng liên hệ Nhân Sự.`);
       const current = await getAttendanceRecord(emp.code, workDate);
-      const explain = attendance.buildExplain(req.body, row.flags, current, req.freshUser);
-      await saveRecord({ ...(current || attendance.absentRecord(emp.code, workDate, emp.workModel)), explain }, !current);
+      // Dựng lại trên bản mới nhất trong khoá dòng: Nhân Sự có thể vừa sửa tay bản ghi này.
+      const withExplain = (rec) => ({ ...rec, explain: attendance.buildExplain(req.body, row.flags, rec, req.freshUser) });
+      if (current) await withLockedRecordForCollection('attendanceRecords', current.id, withExplain);
+      else { const rec = withExplain(attendance.absentRecord(emp.code, workDate, emp.workModel)); await createForCollection('attendanceRecords', () => rec, { skipExisting: true }); }
     });
     res.json({ ok: true });
   } catch (err) { sendCatchError(res, err, 'POST /api/attendance-board/explain'); }
@@ -180,9 +203,11 @@ router.post('/decide', async (req, res) => {
     await withAppLock(`attendanceRecords:${employeeCode}:${workDate}`, async () => {
       const current = await getAttendanceRecord(employeeCode, workDate);
       if (!current) throw new HttpError(404, 'Không tìm thấy giải trình');
-      // Người duyệt đang xem bản nào thì duyệt đúng bản đó: nhân viên vừa sửa lại thì phải xem lại.
-      if (req.body?.sentAt && current.explain?.sentAt !== req.body.sentAt) throw new HttpError(409, 'Nhân viên vừa sửa giải trình này, vui lòng Làm Mới để xem lại');
-      await saveRecord(attendance.decideExplain(current, approve, req.freshUser, req.body?.reason, toEmployee(profile, people).workModel, appData), false);
+      await withLockedRecordForCollection('attendanceRecords', current.id, (rec) => {
+        // Người duyệt đang xem bản nào thì duyệt đúng bản đó: nhân viên vừa sửa lại thì phải xem lại.
+        if (req.body?.sentAt && rec.explain?.sentAt !== req.body.sentAt) throw new HttpError(409, 'Nhân viên vừa sửa giải trình này, vui lòng Làm Mới để xem lại');
+        return attendance.decideExplain(rec, approve, req.freshUser, req.body?.reason, toEmployee(profile, people).workModel, appData);
+      });
     });
     log(req, approve ? 'EXPLAIN_APPROVE' : 'EXPLAIN_REJECT', employeeCode, `${approve ? 'Duyệt' : 'Từ chối'} giải trình công ${employeeCode} ngày ${workDate}`);
     res.json({ ok: true });

@@ -4854,6 +4854,9 @@ const CREATE_MODULE_CONFIGS = {
       Object.assign(payload, base);
       const patch = attendance.assertValidManualAttendanceEdit({ recordType: payload.recordTypeInput, checkInTime: payload.checkInTimeInput, checkOutTime: payload.checkOutTimeInput, note: payload.noteInput });
       Object.assign(payload, patch);
+      // Nhập tay: lượt đồng bộ máy chấm công sau không ghi đè.
+      if (payload.checkInTime || payload.checkOutTime) payload.manualTimes = true;
+      if (payload.recordType !== 'WORK') payload.manualType = true;
       if (payload.checkInTime && payload.checkOutTime && payload.checkInTime !== payload.checkOutTime) {
         payload.hoursWorked = Math.round(((new Date(payload.checkOutTime) - new Date(payload.checkInTime)) / 3600000) * 100) / 100;
       }

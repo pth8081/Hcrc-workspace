@@ -644,6 +644,7 @@ function hacExplainText(r) {
   const e = r.explain;
   const parts = [];
   if (r.autoText) parts.push(`<span class="font-semibold text-blue-700">${escapeHtml(r.autoText)}</span>`);
+  (e?.previous || []).forEach(p => parts.push(`<span class="text-gray-500">Đã duyệt: ${escapeHtml(HAC_EXPLAIN_TYPES[p.type] || p.type)}, ${escapeHtml(p.reason)}</span>`));
   if (e) {
     parts.push(`<b>${escapeHtml(HAC_EXPLAIN_TYPES[e.type] || e.type)}</b>: ${escapeHtml(e.reason)}${e.timeIn ? ` (${escapeHtml(e.timeIn)} – ${escapeHtml(e.timeOut)})` : ''}`);
     if (e.status === 'REJECTED') parts.push(`<span class="text-red-600">${escapeHtml(e.decidedByName || '')} từ chối: ${escapeHtml(e.rejectReason || '')}</span>`);
@@ -782,13 +783,13 @@ function hacBoardQuery() {
   return `?from=${val('hacMgrFrom')}&to=${val('hacMgrTo')}&dept=${val('hacMgrDept')}&status=${val('hacMgrStatus')}&q=${val('hacMgrFilterEmployeeCode')}`;
 }
 function reloadHacBoard() { hacBoardPage = 1; return loadHacBoard(); }
-function gotoHacBoardPage(page) { hacBoardPage = Number(page); return loadHacBoard(); }
-async function loadHacBoard() {
+function gotoHacBoardPage(page) { hacBoardPage = Number(page); return loadHacBoard(true); }
+async function loadHacBoard(cached) {
   const seq = ++hacBoardSeq;
   const emptyEl = document.getElementById('hacMgrAttendanceEmpty'), body = document.getElementById('hacMgrAttendanceBody');
   emptyEl.textContent = '⏳ Đang tải...';
   let data;
-  try { data = await hacBoardApi(`${hacBoardQuery()}&page=${hacBoardPage}`); } catch (err) {
+  try { data = await hacBoardApi(`${hacBoardQuery()}&page=${hacBoardPage}${cached === true ? '&cached=1' : ''}`); } catch (err) {
     if (seq === hacBoardSeq) { body.innerHTML = ''; hacBoardRows = []; emptyEl.textContent = `⛔ ${err.message}`; document.getElementById('hacMgrPager').innerHTML = ''; }
     return;
   }
@@ -813,14 +814,7 @@ async function loadHacBoard() {
   document.getElementById('hacMgrPager').innerHTML = `<span>${data.total} dòng${data.lastOkAt ? `. Máy chấm công lấy lúc ${new Date(data.lastOkAt).toLocaleString('vi-VN')}` : ''}</span>${data.pages > 1 ? `<span class="flex items-center gap-2">${nav(data.page - 1, '‹ Trước', data.page > 1)} Trang ${data.page}/${data.pages} ${nav(data.page + 1, 'Sau ›', data.page < data.pages)}</span>` : ''}`;
 }
 async function exportHacBoardExcel() {
-  let data;
-  try { data = await hacBoardApi(`${hacBoardQuery()}&all=1`); } catch (err) { alert('⛔ ' + err.message); return; }
-  const columns = [['Mã NV', 'code', 12], ['Họ Tên', 'name', 26], ['Đơn Vị', 'dept', 26], ['Nơi Chấm Công', 'place', 24], ['Ngày', 'day', 12], ['Ca', 'shift', 14], ['Giờ Đến', 'in', 10], ['Giờ Về', 'out', 10], ['Số Giờ', 'hours', 9], ['Tình Trạng', 'status', 30], ['Loại Giải Trình', 'type', 18], ['Lý Do', 'reason', 36], ['Kết Quả', 'result', 18], ['Người Duyệt', 'by', 22]]
-    .map(([header, key, width]) => ({ header, key, width }));
-  await downloadXlsxFromServer(`BangCong_${document.getElementById('hacMgrFrom').value}_${document.getElementById('hacMgrTo').value}.xlsx`, 'BangCong', columns, data.rows.map(r => ({
-    code: r.employeeCode, name: r.name, dept: r.dept, place: r.place, day: formatDateVN(r.workDate), shift: r.shift, in: r.in, out: r.out, hours: r.hours ?? '', status: r.statusText,
-    type: r.explain ? HAC_EXPLAIN_TYPES[r.explain.type] || '' : '', reason: r.explain ? r.explain.reason : r.autoText, result: HAC_RESULT_CHIPS[r.result]?.[1].replace(/^\S*[⏳✅]\s*/, '') || '', by: r.explain?.decidedByName || ''
-  })));
+  await downloadFileFromServerGet(`/api/attendance-board${hacBoardQuery()}&format=xlsx`, `BangCong_${document.getElementById('hacMgrFrom').value}_${document.getElementById('hacMgrTo').value}.xlsx`);
 }
 
 // ----- Kết nối máy chấm công -----
@@ -830,6 +824,7 @@ function fillHacSourceForm(cfg) {
   if (!cfg) return;
   Object.entries(HAC_SRC_FIELDS).forEach(([k, id]) => { document.getElementById(id).value = cfg[k] || ''; });
   document.getElementById('hacSrcEnabled').checked = !!cfg.enabled;
+  document.getElementById('hacSrcEncrypt').checked = !!cfg.encrypt;
   const pw = document.getElementById('hacSrcPassword');
   pw.value = '';
   pw.placeholder = cfg.hasPassword ? 'Đã lưu, để trống nếu không đổi' : '';
@@ -849,7 +844,7 @@ async function loadHacSource(keepForm) {
 }
 function readHacSourceForm() {
   const out = Object.fromEntries(Object.entries(HAC_SRC_FIELDS).map(([k, id]) => [k, document.getElementById(id).value.trim()]));
-  return { ...out, password: document.getElementById('hacSrcPassword').value, enabled: document.getElementById('hacSrcEnabled').checked };
+  return { ...out, password: document.getElementById('hacSrcPassword').value, enabled: document.getElementById('hacSrcEnabled').checked, encrypt: document.getElementById('hacSrcEncrypt').checked };
 }
 function setHacSourceMessage(ok, text) {
   const el = document.getElementById('hacSrcTestResult');

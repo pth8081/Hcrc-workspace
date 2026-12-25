@@ -167,6 +167,7 @@ const recordStoreStub = {
   MIGRATED_COLLECTIONS: new Set(['paymentRequests'])
 };
 const RECORD_STORE_PATH = stubModule('../lib/recordStore', recordStoreStub);
+require('./_attendanceStoreStub')();
 
 // ../db: getPool() trả về 1 "pool" giả, mọi câu lệnh SQL đi qua DB_HANDLER (đổi được theo từng kịch bản).
 let DB_HANDLER = async () => ({ recordset: [] });

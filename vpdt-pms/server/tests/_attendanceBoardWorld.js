@@ -10,20 +10,25 @@ function stub(rel, exports) {
 module.exports = function createWorld({ appData, collections }) {
   const { HttpError } = require('../lib/httpErrors');
   const w = { appData, collections, punches: [], calls: [], sourceError: null, writes: 0, user: null, logs: [] };
+  const chains = {};
   stub('lib/appData', {
     getAppDataValue: async (k) => (k in appData ? clone(appData[k]) : null), getAppDataValueCached: async (k) => clone(appData[k] ?? null),
     setAppDataValueIfMissing: async (k, v) => { if (!(k in appData)) appData[k] = clone(v); },
-    withLockedAppDataValue: async (k, fn) => { appData[k] = clone(await fn(clone(appData[k]))); return appData[k]; }
+    withLockedAppDataValue: (k, fn) => { // tuần tự từng khoá như CSDL thật
+      const run = (chains[k] || Promise.resolve()).then(async () => { appData[k] = clone(await fn(clone(appData[k]))); return appData[k]; });
+      chains[k] = run.catch(() => {}); return run;
+    }
   });
   const list = (c) => (collections[c] ||= []);
   stub('lib/recordStore', {
-    getAllForCollection: async (c) => clone(list(c)), withAppLock: async (k, fn) => fn(),
+    getAllForCollection: async (c) => clone(list(c)), withAppLock: async (k, fn) => { (w.locks ||= []).push(...[].concat(k)); return fn(); },
     createForCollection: async (c, fn) => {
       const rec = clone(await fn([]));
+      if (w.failWrite?.(rec)) throw new Error('lỗi ghi giả lập');
       if (list(c).some(r => r.employeeCode === rec.employeeCode && r.workDate === rec.workDate)) throw new HttpError(409, 'trùng');
-      list(c).push(rec); w.writes++; return rec;
+      list(c).push(rec); w.writes++; w.afterWrite?.(w.writes); return rec;
     },
-    withLockedRecordForCollection: async (c, id, fn) => { const i = list(c).findIndex(r => r.id === id); if (i < 0) throw new HttpError(404, 'không có'); list(c)[i] = clone(await fn(clone(list(c)[i]))); w.writes++; return list(c)[i]; }
+    withLockedRecordForCollection: async (c, id, fn) => { const i = list(c).findIndex(r => r.id === id); if (i < 0) throw new HttpError(404, 'không có'); if (w.beforeWrite) list(c)[i] = clone(w.beforeWrite(clone(list(c)[i]))); list(c)[i] = clone(await fn(clone(list(c)[i]))); w.writes++; return list(c)[i]; }
   });
   require('./_attendanceStoreStub')();
   stub('lib/systemLogStore', { insertSystemLog: async (l) => { w.logs.push(l); } });

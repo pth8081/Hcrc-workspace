@@ -40,7 +40,7 @@ const PORT = 8997;
       assertEqual(await calls(), 1);
       assert((await page.textContent('#hrContractSection')).includes('Trần Thử Nghiệm'), 'phải hiện Họ Tên');
     });
-    for (const [view, input, render] of [['MANAGE', 'hacMgrFilterEmployeeCode', 'renderHacManageAttendanceTable'], ['APPROVE', 'hacApproveFilterKeyword', 'renderHacApproveView']]) {
+    for (const [view, input, render] of [['APPROVE', 'hacApproveFilterKeyword', 'renderHacApproveView']]) { // Bảng Công (v32.94) tìm tên ở máy chủ
       for (const mode of ['ERR', 'EMPTY']) {
         await run.run(`Công & Phép ${view} (${mode}): tìm kiếm chỉ gọi danh bạ 1 lần`, async () => {
           await page.evaluate(async ([v, id]) => {
@@ -60,7 +60,7 @@ const PORT = 8997;
         });
       }
     }
-    await run.run('Công & Phép: đổi tab con trong lúc danh bạ đang tải thì tab mới vẫn tìm được theo tên', async () => {
+    await run.run('Công & Phép: vào tab Duyệt khi danh bạ chưa tải thì vẫn tìm được theo tên', async () => {
       await page.evaluate(() => {
         DB.leaveRequests = [{ id: 1, status: 'PENDING', employeeCode: 'FE001', reason: 'Việc nhà', createdAt: '2026-12-20T08:00:00Z' }];
         document.getElementById('hacApproveFilterKeyword').value = ''; document.getElementById('hacMgrFilterEmployeeCode').value = '';
@@ -68,8 +68,6 @@ const PORT = 8997;
       });
       await setMode('OK');
       await page.evaluate(() => {
-        document.getElementById('hacMgrFilterEmployeeCode').value = 'Trần';
-        renderHacManageAttendanceTable();
         document.getElementById('hacApproveFilterKeyword').value = 'Trần Thử';
         setHrAttendanceView('APPROVE');
       });

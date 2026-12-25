@@ -7,7 +7,7 @@ const { HttpError } = require('./httpErrors');
 
 const CONFIG_KEY = 'attendanceSourceConfig';
 const DEFAULT_CONFIG = {
-  enabled: false, host: '', port: 1433, database: '', user: '', passwordEnc: null, syncFrom: '',
+  enabled: false, encrypt: false, host: '', port: 1433, database: '', user: '', passwordEnc: null, syncFrom: '',
   view: 'dbo.vw_ATTLOG_HR', colStore: 'StoreCode', colEmployee: 'EmployeeCode', colTime: 'PunchTime', colStatus: 'MappingStatus'
 };
 const NAME_RE = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
@@ -26,7 +26,7 @@ function buildSourceConfig(body, current, actor) {
   const text = (v, max) => String(v ?? '').trim().slice(0, max);
   const next = {
     ...current,
-    enabled: body.enabled === true, host: text(body.host, 200), port: Number(body.port) || 1433,
+    enabled: body.enabled === true, encrypt: body.encrypt === true, host: text(body.host, 200), port: Number(body.port) || 1433,
     database: text(body.database, 128), user: text(body.user, 128), syncFrom: text(body.syncFrom, 10),
     view: text(body.view, 260), colStore: text(body.colStore, 128), colEmployee: text(body.colEmployee, 128),
     colTime: text(body.colTime, 128), colStatus: text(body.colStatus, 128),
@@ -61,7 +61,7 @@ async function withSourcePool(cfg, fn) {
   try { password = decryptSecret(cfg.passwordEnc); } catch (err) { throw new HttpError(400, 'Không đọc được mật khẩu đã lưu — vui lòng nhập lại mật khẩu'); }
   const pool = new sql.ConnectionPool({
     server: cfg.host, port: cfg.port, database: cfg.database, user: cfg.user, password,
-    options: { encrypt: false, trustServerCertificate: true },
+    options: { encrypt: cfg.encrypt === true, trustServerCertificate: true },
     pool: { max: 2, min: 0 }, connectionTimeout: 15000, requestTimeout: 60000
   });
   pool.on('error', () => {});

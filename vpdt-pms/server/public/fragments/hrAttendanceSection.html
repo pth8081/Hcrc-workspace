@@ -286,8 +286,9 @@
               <div><label class="block text-[11px] font-semibold text-gray-600 mb-0.5" for="hacSrcColStatus">Cột Trạng Thái</label><input type="text" id="hacSrcColStatus" placeholder="" class="w-full border p-1.5 rounded text-xs"></div>
             </div>
             <div class="flex flex-wrap items-end gap-3">
-              <div><label class="block text-[11px] font-semibold text-gray-600 mb-0.5" for="hacSrcSyncFrom">Lấy Dữ Liệu Từ Ngày</label><input type="date" id="hacSrcSyncFrom" placeholder="" class="w-full border p-1.5 rounded text-xs"></div>
+              <div><label class="block text-[11px] font-semibold text-gray-600 mb-0.5" for="hacSrcSyncFrom">Lấy Từ Ngày (tối đa 62 ngày trước)</label><input type="date" id="hacSrcSyncFrom" placeholder="" class="w-full border p-1.5 rounded text-xs"></div>
               <label class="flex items-center gap-1.5 text-xs font-semibold text-gray-700 py-2"><input type="checkbox" id="hacSrcEnabled"> Tự động lấy 10 phút một lần</label>
+              <label class="flex items-center gap-1.5 text-xs font-semibold text-gray-700 py-2"><input type="checkbox" id="hacSrcEncrypt"> Mã hoá kết nối</label>
               <button type="button" data-op="testHacSource" class="bg-white border px-3 py-1.5 rounded text-xs font-bold hover:bg-gray-50">🔌 Kiểm Tra Kết Nối</button>
               <button type="submit" class="bg-teal-600 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-teal-700">💾 Lưu</button>
             </div>

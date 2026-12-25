@@ -7,6 +7,7 @@ const EXPLAIN_TYPES = {
 };
 const LEAVE_LABELS = { ANNUAL: 'Nghỉ phép năm', UNPAID: 'Nghỉ không lương', SICK: 'Nghỉ ốm', PERSONAL: 'Nghỉ việc riêng', HOURLY: 'Nghỉ theo giờ' };
 const RECORD_LABELS = { LEAVE_PAID: 'Nghỉ phép năm', LEAVE_UNPAID: 'Nghỉ không lương', SICK_LEAVE: 'Nghỉ ốm', LEAVE_PERSONAL: 'Nghỉ việc riêng', BUSINESS_TRIP: 'Công tác', OVERTIME: 'Tăng ca' };
+const RESULT_LABELS = { NEED: 'Cần giải trình', EXPIRED: 'Quá hạn giải trình', PENDING: 'Chờ duyệt', DONE: 'Đã duyệt' };
 const DEFAULT_EXPLAIN_DAYS = 3;
 
 function explainDays(hoConfig) {
@@ -17,7 +18,7 @@ function daysBetween(a, b) { return Math.round((new Date(`${b}T00:00:00`) - new 
 function vnDay(day) { return day.split('-').reverse().join('/'); }
 
 // 1 dòng của bảng công. rec có thể null (không có bản ghi). Trả null nếu ngày đó không có gì để hiện.
-// ctx: { today, absentFrom, absentTo, hoConfig, publicHolidays, nowMinutes }
+// ctx: { today, nowMinutes, hoConfig, dataDays (Set ngày đã lấy trọn dữ liệu máy chấm công) }
 function buildBoardRow({ emp, workDate, rec, shift, leaves, ctx }) {
   const approvedLeave = leaves.find(l => l.status === 'APPROVED' && l.leaveType !== 'HOURLY');
   const pendingLeave = leaves.find(l => l.status === 'PENDING');
@@ -35,15 +36,15 @@ function buildBoardRow({ emp, workDate, rec, shift, leaves, ctx }) {
   if (outMin !== null) row.out = hhmm(outMin);
   // Chỉ có 1 lần chấm mà gần giờ tan ca hơn: đó là lần về, thiếu lần đến.
   const single = (inMin === null) !== (outMin === null);
-  const singleIsOut = single && shift && inMin !== null && inMin > (shift.startMin + shift.endMin) / 2;
-  if (singleIsOut) { row.out = row.in; row.in = ''; }
+  const singleIsOut = single && (inMin === null || (shift && inMin > (shift.startMin + shift.endMin) / 2));
+  if (singleIsOut && inMin !== null) { row.out = row.in; row.in = ''; }
 
   if (rec && !['WORK', 'ABSENT'].includes(rec.recordType)) {
     row.status = rec.recordType === 'BUSINESS_TRIP' || rec.recordType === 'OVERTIME' ? 'TRIP' : 'LEAVE';
     row.statusText = RECORD_LABELS[rec.recordType] || rec.recordType;
     if (approvedLeave) row.autoText = leaveText;
   } else if (inMin === null && outMin === null) {
-    const expected = shift && workDate < ctx.today && workDate >= ctx.absentFrom && workDate <= ctx.absentTo;
+    const expected = shift && emp.active && workDate < ctx.today && ctx.dataDays.has(workDate) && !(emp.startDate && workDate < emp.startDate);
     if (approvedLeave) { row.status = 'LEAVE'; row.statusText = LEAVE_LABELS[approvedLeave.leaveType] || 'Nghỉ có đơn'; row.autoText = leaveText; }
     else if (rec?.explain || rec?.recordType === 'ABSENT' || expected) { row.status = 'BAD'; row.flags.push('ABSENT'); row.statusText = 'Vắng, chưa có đơn'; }
     else if (!rec) return null;
@@ -69,7 +70,7 @@ function buildBoardRow({ emp, workDate, rec, shift, leaves, ctx }) {
 
   const st = row.explain?.status;
   if (row.flags.length) {
-    if (st === 'APPROVED') row.result = 'DONE';
+    if (attendance.explainCovers(row.explain, row.flags)) row.result = 'DONE';
     else if (st === 'PENDING') row.result = 'PENDING';
     else if (pendingLeave && row.flags.includes('ABSENT')) { row.result = 'PENDING'; row.autoText = 'Đơn nghỉ phép đang chờ duyệt'; }
     else row.result = daysBetween(workDate, ctx.today) <= explainDays(ctx.hoConfig) ? 'NEED' : 'EXPIRED';
@@ -77,9 +78,9 @@ function buildBoardRow({ emp, workDate, rec, shift, leaves, ctx }) {
   return row;
 }
 
-// employees: [{ code, name, dept, workModel, active, startDate }]. absentFrom/absentTo: khoảng ngày đã chắc chắn có dữ liệu máy chấm
-// công; ngoài khoảng này không kết luận ai vắng.
-function buildBoard({ employees, records, leaves, shiftRoster, shiftTemplates, hoConfig, publicHolidays, from, to, today, nowMinutes, absentFrom, absentTo }) {
+// employees: [{ code, name, dept, workModel, active, startDate }]. dataDays: các ngày đã lấy trọn dữ liệu máy chấm công
+// (jobs/attendanceClockSync.js); ngày khác không kết luận ai vắng.
+function buildBoard({ employees, records, leaves, shiftRoster, shiftTemplates, hoConfig, publicHolidays, from, to, today, nowMinutes, dataDays }) {
   const byKey = new Map(records.map(r => [`${r.employeeCode}|${r.workDate}`, r]));
   const rosterByKey = new Map((shiftRoster || []).filter(r => r.status !== 'CANCELLED').map(r => [`${r.employeeCode}|${r.workDate}`, r]));
   const leavesByCode = new Map();
@@ -89,11 +90,10 @@ function buildBoard({ employees, records, leaves, shiftRoster, shiftTemplates, h
     leavesByCode.get(l.employeeCode).push(l);
   }
   const dates = attendance.listDatesInRange(from, to);
+  const ctx = { today, nowMinutes, hoConfig, dataDays: new Set(dataDays || []) };
   const rows = [];
   for (const emp of employees) {
     const own = leavesByCode.get(emp.code) || [];
-    const start = [absentFrom, emp.startDate].filter(Boolean).sort().at(-1) || '9999-12-31';
-    const ctx = { today, nowMinutes, hoConfig, absentFrom: emp.active && absentFrom ? start : '9999-12-31', absentTo: absentTo || '0000-00-00' };
     for (const workDate of dates) {
       const key = `${emp.code}|${workDate}`;
       const shift = attendance.resolveDayShift(emp.workModel, workDate, rosterByKey.get(key), { attendanceHoConfig: hoConfig, shiftTemplates, publicHolidays });
@@ -115,4 +115,4 @@ function summarizeBoard(rows) {
   };
 }
 
-module.exports = { EXPLAIN_TYPES, DEFAULT_EXPLAIN_DAYS, explainDays, daysBetween, buildBoard, buildBoardRow, summarizeBoard };
+module.exports = { EXPLAIN_TYPES, RESULT_LABELS, DEFAULT_EXPLAIN_DAYS, explainDays, daysBetween, buildBoard, buildBoardRow, summarizeBoard };

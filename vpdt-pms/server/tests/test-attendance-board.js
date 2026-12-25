@@ -4,7 +4,8 @@
 process.env.EMAIL_ENCRYPTION_KEY ||= 'a'.repeat(64);
 const assert = require('assert');
 const RealDate = Date;
-let clock = new RealDate(2026, 11, 25, 10, 0).getTime();
+const NOW = new RealDate(2026, 11, 25, 10, 0).getTime();
+let clock = NOW;
 global.Date = class extends RealDate { constructor(...a) { super(...(a.length ? a : [clock])); } static now() { return clock; } };
 
 const NV = { username: 'a', name: 'Nguyễn Văn A', dept: 'Marketing', posType: 'HO', managerUsername: 'ql', perms: {} };
@@ -54,6 +55,7 @@ const test = async (name, fn) => { try { await fn(); passed++; console.log(`PASS
   punch('bl3', '268', '2026-12-24 06:25:00'); punch('BL3', '010', '2026-12-24 14:05:00');
   punch('BL9', '268', '2026-12-24 08:00:00'); punch('BL777', '268', '2026-12-24 08:00:00'); w.punches.push({ code: null, store: '268', at: '2026-12-24 09:00:00', status: 'Chưa gắn nhân viên' });
   punch('BL4', '999', '2026-12-24 08:00:00', '2026-12-24 17:30:00');
+  for (let d = 1; d <= 25; d++) punch('BL777', '268', `2026-12-${String(d).padStart(2, '0')} 09:00:00`); // ngày nào công ty cũng có người chấm
   w.collections.leaveRequests = [{ id: 1, employeeCode: 'BL1', leaveType: 'ANNUAL', status: 'APPROVED', fromDate: '2026-12-22', toDate: '2026-12-22' }];
   w.collections.attendanceRecords = [{ id: 77, employeeCode: 'BL1', workDate: '2026-12-22', recordType: 'LEAVE_PAID', workModel: 'OFFICE_HOURS', checkInTime: null, checkOutTime: null }];
   await test('Đồng bộ: lần đầu = giờ đến, lần cuối = giờ về; gộp nhiều điểm trong ngày; mã thường/hoa; dòng chưa khớp có lý do', async () => {
@@ -88,9 +90,10 @@ const test = async (name, fn) => { try { await fn(); passed++; console.log(`PASS
     assert.strictEqual(s['24'].statusText, 'Đủ công'); assert.strictEqual(s['22'].statusText, 'Vắng, chưa có đơn');
   });
   await test('Mất kết nối nhiều ngày: KHÔNG kết luận vắng cho những ngày chưa lấy được dữ liệu', async () => {
-    const keep = w.appData.attendanceSyncState.lastOkAt;
-    w.appData.attendanceSyncState.lastOkAt = new RealDate(2026, 11, 22, 9, 0).toISOString();
-    assert(!(await self(NV))['23']); w.appData.attendanceSyncState.lastOkAt = keep;
+    const keep = w.appData.attendanceSyncState.lastOkAt, days = w.appData.attendanceSyncState.dataDays;
+    assert(days.includes('2026-12-23') && !days.includes('2026-12-25'), 'hôm nay chưa trọn: ' + days);
+    w.appData.attendanceSyncState.dataDays = days.filter(d => d !== '2026-12-23');
+    assert(!(await self(NV))['23']); w.appData.attendanceSyncState.dataDays = days;
     w.sourceError = 'mất mạng'; console.error = () => {}; const r = await w.sync(); console.error = quiet; w.sourceError = null;
     assert.strictEqual(r.ok, false); assert.strictEqual(w.appData.attendanceSyncState.lastOkAt, keep); assert.strictEqual(w.appData.attendanceSyncState.runningSince, null);
     assert(!JSON.stringify((await w.api(HR, 'GET', '/api/attendance-board/source')).body).includes('mất mạng'), 'chi tiết lỗi chỉ Admin thấy');
@@ -156,7 +159,10 @@ const test = async (name, fn) => { try { await fn(); passed++; console.log(`PASS
     for (const u of [NV, QL, ST]) assert.strictEqual((await get(u, '')).status, 403);
     assert.strictEqual((await get({ ...HR, perms: { hrAttendanceManage: true, moduleAccess: { hrAttendanceManageTab: false } } }, '')).status, 403);
     const all = (await get(HR, '')).body; assert.strictEqual(all.rows.length, Math.min(50, all.total)); assert(all.pages >= 2, 'nhiều trang: ' + all.total);
-    assert.strictEqual((await get(HR, '&all=1')).body.rows.length, all.total);
+    assert.strictEqual((await get(HR, '&status=absent&cached=1')).body.rows.length > 0, true);
+    w.user = HR; const x = await fetch(`http://127.0.0.1:${w.server.address().port}/api/attendance-board?from=2026-12-01&to=2026-12-25&format=xlsx`);
+    const wb = new (require('exceljs').Workbook)(); await wb.xlsx.load(Buffer.from(await x.arrayBuffer()));
+    assert.strictEqual(wb.worksheets[0].rowCount, all.total + 1, 'Excel đủ mọi dòng');
     const st = (await get(HR, '&q=tran%20thi')).body; assert(st.total > 0 && st.rows.every(r => r.employeeCode === 'BL3'));
     assert((await get(HR, '&status=absent&dept=Marketing')).body.rows.every(r => r.dept === 'Marketing' && r.flags.includes('ABSENT')));
     assert.strictEqual((await w.api(HR, 'GET', '/api/attendance-board?from=2026-10-01&to=2026-12-25')).status, 400);
@@ -174,6 +180,73 @@ const test = async (name, fn) => { try { await fn(); passed++; console.log(`PASS
     const same = attendance.applyManualAttendanceEdit(rec, { recordType: 'WORK', checkInTime: '2026-12-24T01:17:00.000Z', checkOutTime: null, note: 'x' }, 'hr');
     assert.strictEqual(same.manualTimes, undefined);
     assert.strictEqual(attendance.applyManualAttendanceEdit(rec, { checkInTime: '2026-12-24T01:00:00.000Z', checkOutTime: null }, 'hr').manualTimes, true);
+  });
+  // ===== Các lỗi review v32.94 đã bắt =====
+  const at = (d, h, m = 0) => new RealDate(2026, 11, d, h, m).toISOString();
+  const world = (punches, records = [], state = null) => {
+    w.punches.length = 0; w.calls.length = 0; w.collections.attendanceRecords = records; w.collections.leaveRequests = []; w.collections.payrollPeriods = [];
+    if (state) w.appData.attendanceSyncState = state; else delete w.appData.attendanceSyncState;
+    punches.forEach(p => punch(...p));
+  };
+  const everyDay = (from, to) => { const out = []; for (let d = new RealDate(from + 'T00:00:00'); attendance.localDateStr(d) <= to; d.setDate(d.getDate() + 1)) { const day = attendance.localDateStr(d); out.push(['BL2', 'HO01', `${day} 07:50:00`, `${day} 17:40:00`]); } return out; };
+  await test('Mất kết nối 14 ngày rồi có lại: lấy bù đủ, người chấm đủ không bị báo vắng ngày nào', async () => {
+    world(everyDay('2026-12-01', '2026-12-25')); await w.sync();
+    const before = clock; clock = new RealDate(2027, 0, 8, 10, 0).getTime(); // 14 ngày không chạy được lượt nào
+    everyDay('2026-12-26', '2027-01-08').forEach(p => punch(...p)); await w.sync();
+    const r = (await w.api(QL, 'GET', '/api/attendance-board/self?from=2026-12-14&to=2027-01-08')).body.rows;
+    assert(r.length > 15 && r.every(x => !x.flags.includes('ABSENT')), r.filter(x => x.flags.length).map(x => x.workDate).join());
+    clock = before;
+  });
+  await test('Ngày bắt đầu lấy quá 62 ngày, nguồn trả 0 dòng, kỳ lương đã chốt: không kết luận vắng cho những ngày đó', async () => {
+    w.appData.attendanceSourceConfig.syncFrom = '2026-09-01'; world(everyDay('2026-09-01', '2026-12-25')); await w.sync();
+    const get = async (from, to) => (await w.api(NV, 'GET', `/api/attendance-board/self?from=${from}&to=${to}`)).body.rows;
+    w.appData.employeeProfiles[0].joinDateAtHcrc = '2026-01-01';
+    assert.strictEqual((await get('2026-09-01', '2026-10-20')).length, 0, 'trước mốc 62 ngày'); assert((await get('2026-11-01', '2026-12-24')).length > 20);
+    w.appData.attendanceSourceConfig.syncFrom = '2026-12-01';
+    world([]); await w.sync(); assert.strictEqual((await get('2026-12-01', '2026-12-24')).length, 0, 'nguồn không có dữ liệu');
+    world(everyDay('2026-12-01', '2026-12-25')); w.collections.payrollPeriods = [{ periodYear: 2026, periodMonth: 12, status: 'FINALIZED', periodName: 'T12' }];
+    await w.sync(); assert.strictEqual((await get('2026-12-01', '2026-12-24')).length, 0, 'kỳ đã chốt');
+    w.collections.payrollPeriods = []; w.appData.employeeProfiles[0].joinDateAtHcrc = '2026-12-10';
+  });
+  await test('Ngày ghi lỗi: chưa kết luận vắng và lượt đầy đủ sau lấy lại đúng từ ngày đó', async () => {
+    world(everyDay('2026-12-01', '2026-12-25')); w.failWrite = r => r.workDate === '2026-12-14'; console.error = () => {}; await w.sync(); console.error = quiet; w.failWrite = null;
+    const st = w.appData.attendanceSyncState; assert(!st.dataDays.includes('2026-12-14') && st.dataDays.includes('2026-12-15')); assert.strictEqual(st.coveredTo, '2026-12-13');
+    clock += 3600000; await w.sync(); clock -= 3600000; assert.strictEqual(w.calls.at(-1)[0], '2026-12-14'); assert(att('BL2', '2026-12-14')); assert(w.appData.attendanceSyncState.dataDays.includes('2026-12-14'));
+  });
+  await test('Giờ Nhân Sự nhập/sửa tay (kể cả từ trước v32.94) và loại Vắng mặt chọn tay: đồng bộ không ghi đè', async () => {
+    const base = { recordType: 'WORK', workModel: 'OFFICE_HOURS', checkInTime: at(23, 8), checkOutTime: at(23, 17, 45) };
+    world([['BL1', 'HO01', '2026-12-23 12:00:00'], ['BL2', 'HO01', '2026-12-23 12:00:00'], ['BL4', 'HO01', '2026-12-23 12:00:00']], [
+      { id: 1, employeeCode: 'BL1', workDate: '2026-12-23', ...base, creator: 'hr' }, { id: 2, employeeCode: 'BL2', workDate: '2026-12-23', ...base, note: 'Đã sửa tay bởi hr' },
+      attendance.applyManualAttendanceEdit({ id: 3, employeeCode: 'BL4', workDate: '2026-12-23', recordType: 'WORK', checkInTime: null, checkOutTime: null }, { recordType: 'ABSENT', checkInTime: null, checkOutTime: null }, 'hr')]);
+    await w.sync(); await w.sync({ force: true });
+    for (const c of ['BL1', 'BL2']) assert.deepStrictEqual([att(c, '2026-12-23').checkInTime, att(c, '2026-12-23').checkOutTime, att(c, '2026-12-23').clockIn], [at(23, 8), at(23, 17, 45), at(23, 12)], c);
+    assert.strictEqual(att('BL4', '2026-12-23').recordType, 'ABSENT');
+  });
+  await test('Đã duyệt "đi muộn" rồi quên chấm về: phải giải trình thêm, gửi được, giữ bản đã duyệt', async () => {
+    world([['BL1', 'HO01', '2026-12-24 08:40:00']]); await w.sync(); clock = new RealDate(2026, 11, 24, 10, 0).getTime();
+    assert.strictEqual((await explain(NV, { workDate: '2026-12-24', type: 'LATE' })).status, 200); assert.strictEqual((await decide(QL, { employeeCode: 'BL1', workDate: '2026-12-24', approve: true })).status, 200);
+    assert.strictEqual((await self(NV))['24'].result, 'DONE'); clock = NOW;
+    assert.strictEqual((await self(NV))['24'].result, 'NEED');
+    assert.strictEqual((await explain(NV, { workDate: '2026-12-24', type: 'FORGOT', timeIn: '08:40', timeOut: '17:35' })).status, 200);
+    assert.strictEqual(att('BL1', '2026-12-24').explain.previous[0].type, 'LATE');
+    await decide(QL, { employeeCode: 'BL1', workDate: '2026-12-24', approve: true }); assert.strictEqual((await self(NV))['24'].result, 'DONE');
+  });
+  await test('Chạy chồng: 2 lượt cùng lúc thì chỉ 1 lượt lấy dữ liệu; đồng bộ giữ khoá theo nhân viên + ngày', async () => {
+    world(everyDay('2026-12-20', '2026-12-25')); w.locks = [];
+    const r = await Promise.all([w.sync(), w.sync()]); assert.strictEqual(r.filter(x => x.skipped).length, 1); assert.strictEqual(w.calls.length, 1);
+    assert(w.locks.includes('attendanceRecords:BL2:2026-12-24'));
+  });
+  await test('Nhân Sự sửa giờ đúng lúc đồng bộ đang ghi: giữ giờ Nhân Sự', async () => {
+    world([['BL1', 'HO01', '2026-12-24 08:00:00']]); await w.sync(); punch('BL1', 'HO01', '2026-12-24 12:00:00');
+    w.beforeWrite = (rec) => attendance.applyManualAttendanceEdit(rec, { recordType: 'WORK', checkInTime: at(24, 8), checkOutTime: at(24, 17, 30) }, 'hr');
+    await w.sync({ force: true }); w.beforeWrite = null;
+    assert.strictEqual(att('BL1', '2026-12-24').checkOutTime, at(24, 17, 30));
+  });
+  await test('Kế toán chốt lương giữa lượt lấy bù dài: dừng ghi vào kỳ đó', async () => {
+    world([]); for (let i = 0; i < 260; i++) { w.appData.employeeProfiles.push({ employeeCode: `Z${i}`, username: 'a', status: 'ACTIVE' }); punch(`Z${i}`, 'HO01', '2026-12-24 08:00:00'); }
+    w.afterWrite = (n) => { if (n === 100) w.collections.payrollPeriods = [{ periodYear: 2026, periodMonth: 12, status: 'FINALIZED', periodName: 'T12' }]; };
+    w.writes = 0; const r = await w.sync(); w.afterWrite = null; w.appData.employeeProfiles = w.appData.employeeProfiles.filter(p => !p.employeeCode.startsWith('Z'));
+    assert.strictEqual(r.written, 200); assert.strictEqual(r.lockedDays, 60);
   });
   w.server.close();
   console.log(`\n==== ${passed}/${passed + failed} scenario(s) passed ====`);
