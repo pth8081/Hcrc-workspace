@@ -268,10 +268,11 @@ function getMyPendingApprovals(user) {
       items.push({
         type: 'license', typeLabel: '📜 Giấy phép', code: l.displayCode || l.code, title: l.licenseType, dept: l.dept,
         submitter: resolveApprovalHubSubmitter(l, 'creator', 'creatorName'),
-        stepLabel: '', createdAt: l.createdAt,
+        stepLabel: infoHubStep('licenses', l), createdAt: l.createdAt,
         statusBadge: approvalHubPendingBadge(),
         actions: [
           { label: '✅ Duyệt', fn: 'runLicenseAction', args: [l.id, 'approve'], primary: true },
+          ...infoHubAction('licenses', l),
           { label: '❌ Từ chối', fn: 'runLicenseAction', args: [l.id, 'reject'] }
         ]
       });
@@ -377,10 +378,11 @@ function getMyPendingApprovals(user) {
         items.push({
           type: 'uniformTransfer', typeLabel: '👔 Đồng Phục - Điều Chuyển Kho', code: String(t.id), title: `${t.sourceDept} → ${t.targetDept}: ${t.itemName}`, dept: t.sourceDept,
           submitter: resolveApprovalHubSubmitter(t, 'requestedBy', 'requestedByName'),
-          stepLabel: '', createdAt: t.requestedAt,
+          stepLabel: infoHubStep('uniformTransfers', t), createdAt: t.requestedAt,
           statusBadge: approvalHubPendingBadge(),
           actions: [
             { label: '✅ Duyệt', fn: 'approveUniformTransferAction', args: [t.id], primary: true },
+            ...infoHubAction('uniformTransfers', t),
             { label: '❌ Từ chối', fn: 'rejectUniformTransferAction', args: [t.id] }
           ]
         });
@@ -456,10 +458,11 @@ function getMyPendingApprovals(user) {
         const cls = (DB.trainingClasses || []).find(c => c.id === r.classId);
         items.push({
           type: 'trainingCancel', typeLabel: '🎓 Đào Tạo - Huỷ Đăng Ký', code: String(r.id), title: `${r.creatorName}: ${cls?.title || '(lớp đã xoá)'}`, dept: r.dept,
-          stepLabel: '', createdAt: r.pendingCancellation.requestedAt,
+          stepLabel: infoHubStep('trainingRegistrations', r), createdAt: r.pendingCancellation.requestedAt,
           statusBadge: approvalHubPendingBadge(),
           actions: [
             { label: '✅ Duyệt Huỷ', fn: 'approveCancelTrainingRegAction', args: [r.id], primary: true },
+            ...infoHubAction('trainingRegistrations', r),
             { label: '❌ Từ chối', fn: 'rejectCancelTrainingRegAction', args: [r.id] }
           ]
         });
@@ -477,7 +480,7 @@ function getMyPendingApprovals(user) {
         type: 'taskPending', typeLabel: t.pendingExtension ? '✅ Công Việc - Gia Hạn' : '✅ Công Việc - Huỷ',
         code: t.sourceCode || String(t.id), title: t.title, dept: t.dept,
         submitter: (t.pendingExtension || t.pendingCancellation)?.requestedByName || '',
-        stepLabel: '', createdAt: (t.pendingExtension || t.pendingCancellation)?.requestedAt,
+        stepLabel: infoHubStep('tasks', t), createdAt: (t.pendingExtension || t.pendingCancellation)?.requestedAt,
         statusBadge: approvalHubPendingBadge(),
         actions: [{ label: '✍️ Xử lý / Duyệt', fn: t.pendingExtension ? 'openExtensionApproveModal' : 'openCancelApproveModal', args: [t.id], primary: true }]
       });
@@ -1055,3 +1058,33 @@ function updateApprovalHubLastUpdatedLabel() {
   // kèm tải mới (vẽ lại label = y nguyên giá trị cũ, không đổi).
   el.innerText = lastDbLoadAt ? `Cập nhật lúc ${lastDbLoadAt.toLocaleTimeString('vi-VN')}` : '';
 }
+
+// ===== Yêu Cầu Bổ Sung cho Giấy Phép, Ngân Sách, Điều Chuyển Đồng Phục, Công Việc, huỷ lớp Đào Tạo (v33.06) =====
+// Máy chủ: lib/infoRequestModules.js, POST /api/records/<module>/<id>/request-info | supplement. Công & Phép có bản riêng ở module-conghop.js.
+const INFO_REQUEST_UI = {
+  licenses: { holder: r => (r.status === 'PENDING' ? r : null), owner: r => r.creator, redraw: () => renderLicenses() },
+  budgetLines: { holder: r => (r.status === 'SUBMITTED' ? r : null), owner: r => r.createdBy, redraw: r => renderBudgetLineList(r.stage) },
+  uniformTransfers: { holder: r => (r.status === 'PENDING_APPROVAL' ? r : null), owner: r => r.requestedBy, redraw: () => { renderUniformTransferApprovalQueue(); renderUniformTransfersTable(); } },
+  tasks: { holder: r => r.pendingExtension || r.pendingCancellation || null, owner: r => (r.pendingExtension || r.pendingCancellation)?.requestedBy, redraw: () => renderTasks() },
+  trainingRegistrations: { holder: r => r.pendingCancellation || null, owner: r => r.creator, redraw: () => { renderTrainingResultsModalBody(); renderTrainingCancelRequestsQueue(); renderTrainingMyRegs(); } }
+};
+function infoRequestOpen(module, r) { const last = (INFO_REQUEST_UI[module].holder(r)?.infoRequests || []).at(-1); return !!last && !last.answeredAt; }
+function infoRequestHTML(module, r) {
+  const list = INFO_REQUEST_UI[module].holder(r)?.infoRequests || [];
+  return list.length ? `<div class="text-[11px] text-gray-600 mt-1 text-left whitespace-normal">${list.map(x => `📝 ${escapeHtml(x.name)} yêu cầu bổ sung: <b>${escapeHtml(x.comment)}</b><br>${x.answeredAt ? `↪️ Đã bổ sung: ${escapeHtml(x.answer)}` : '⏳ Chờ bổ sung'}`).join('<br>')}</div>` : '';
+}
+const infoRequestBtn = (op, module, id, label) => `<button type="button" data-op="${op}" data-arg0="${module}" data-arg1="${id}" class="bg-amber-500 text-white px-2 py-1 rounded text-xs font-bold hover:bg-amber-600 whitespace-nowrap">${label}</button>`;
+// Nút cho người duyệt (nơi gọi đã kiểm quyền duyệt) và nút trả lời cho người gửi yêu cầu.
+const infoAskBtn = (module, r) => (INFO_REQUEST_UI[module].holder(r) && !infoRequestOpen(module, r) ? infoRequestBtn('askInfoRequest', module, r.id, '📝 Yêu Cầu Bổ Sung') : '');
+const infoAnswerBtn = (module, r) => (infoRequestOpen(module, r) && INFO_REQUEST_UI[module].owner(r) === currentUser.username ? infoRequestBtn('answerInfoRequest', module, r.id, '📝 Bổ Sung') : '');
+async function sendInfoRequest(module, id, action, body, done) {
+  let item;
+  try { item = (await callRecordAction(module, Number(id), action, body)).item; } catch (err) { return alert(`⛔ ${err.message}`); }
+  const list = DB[module] || [], i = list.findIndex(x => x.id === Number(id)); if (i !== -1) list[i] = item;
+  showApprovalToast(done);
+  try { INFO_REQUEST_UI[module].redraw(item); } catch (err) { /* bấm từ hộp Phê Duyệt chung: màn của module chưa mở nên không có gì để vẽ lại */ }
+  refreshApprovalSurfaces();
+}
+async function askInfoRequest(module, id) { const comment = (prompt('Cần người gửi bổ sung gì?') || '').trim(); if (comment) await sendInfoRequest(module, id, 'request-info', { comment }, '📝 Đã gửi yêu cầu bổ sung.'); }
+async function answerInfoRequest(module, id) { const answer = (prompt('Nội dung bổ sung:') || '').trim(); if (answer) await sendInfoRequest(module, id, 'supplement', { answer }, '✅ Đã gửi bổ sung cho người duyệt.'); }
+const infoHubAction = (module, r) => (infoRequestOpen(module, r) ? [] : [{ label: '📝 Yêu cầu bổ sung', fn: 'askInfoRequest', args: [module, r.id] }]), infoHubStep = (module, r) => (infoRequestOpen(module, r) ? 'Chờ người gửi bổ sung' : '');

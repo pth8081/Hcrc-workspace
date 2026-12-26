@@ -631,7 +631,7 @@ async function main() {
       seedTask({ id: 5301, deadline: '2026-10-01', assignedTo: WORKER.username, assignedBy: TASKMAN.username });
 
       await api('POST', '/api/records/tasks/5301/request-extension', { newDeadline: '2026-10-15', reason: 'Lý do 1' }, WORKER);
-      const rejected = await api('POST', '/api/records/tasks/5301/reject-extension', {}, TASKMAN);
+      const rejected = await api('POST', '/api/records/tasks/5301/reject-extension', { reason: 'Không đủ lý do' }, TASKMAN);
       assertEqual(rejected.status, 200, 'Người giao việc từ chối được như cũ');
       assertEqual(rejected.body.item.pendingExtension, null, 'Từ chối phải dọn sạch yêu cầu đang chờ');
 

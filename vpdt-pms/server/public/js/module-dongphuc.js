@@ -1542,9 +1542,10 @@ function renderUniformTransferApprovalQueue() {
       <div class="text-xs">
         <div class="font-bold text-cyan-900">${escapeHtml(t.sourceDept)} → ${escapeHtml(t.targetDept)}</div>
         <div class="text-gray-600">${formatUniformLabel(t.itemName, t.size, uniformSkuFor(t.itemName, t.size))}: ${t.qty} — ${escapeHtml(t.reason)}</div>
-        <div class="text-[11px] text-gray-400">Yêu cầu bởi ${escapeHtml(t.requestedByName || '')} lúc ${escapeHtml(t.requestedAt || '')}</div>
+        <div class="text-[11px] text-gray-400">Yêu cầu bởi ${escapeHtml(t.requestedByName || '')} lúc ${escapeHtml(t.requestedAt || '')}</div>${infoRequestHTML('uniformTransfers', t)}
       </div>
       <div class="flex gap-2">
+        ${infoAskBtn('uniformTransfers', t)}
         <button type="button" data-op="approveUniformTransferAction" data-arg0="${t.id}" class="bg-emerald-600 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-emerald-700">✔️ Duyệt</button>
         <button type="button" data-op="rejectUniformTransferAction" data-arg0="${t.id}" class="bg-red-600 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-red-700">✕ Từ Chối</button>
       </div>
@@ -1717,7 +1718,7 @@ function rejectUniformTransferAction(id) {
         <div class="text-xs text-gray-600">Từ chối là QUYẾT ĐỊNH CUỐI CÙNG cho yêu cầu này.</div>
         <div>
           <label class="block font-semibold text-gray-600 mb-1 text-xs">Lý Do</label>
-          <textarea id="uniformTransferRejectReason" rows="2" class="w-full border p-1.5 rounded text-xs" placeholder="Không bắt buộc..."></textarea>
+          <textarea id="uniformTransferRejectReason" rows="2" class="w-full border p-1.5 rounded text-xs" placeholder="Bắt buộc..."></textarea>
         </div>
       </div>
     `,
@@ -1772,7 +1773,7 @@ function renderUniformTransfersTable() {
       <td class="border p-2">${escapeHtml(t.targetDept)}</td>
       <td class="border p-2">${formatUniformLabel(t.itemName, t.size, uniformSkuFor(t.itemName, t.size))}</td>
       <td class="border p-2 text-right">${t.qty.toLocaleString('vi-VN')}</td>
-      <td class="border p-2">${uniformTransferStatusBadge(t.status)}${t.status === 'REJECTED' && t.rejectReason ? `<div class="text-[10px] text-red-600">${escapeHtml(t.rejectReason)}</div>` : ''}</td>
+      <td class="border p-2">${uniformTransferStatusBadge(t.status)}${t.status === 'REJECTED' && t.rejectReason ? `<div class="text-[10px] text-red-600">${escapeHtml(t.rejectReason)}</div>` : ''}${infoRequestHTML('uniformTransfers', t)}${infoAnswerBtn('uniformTransfers', t)}</td>
       <td class="border p-2">${escapeHtml(t.requestedByName || '')}</td>
       <td class="border p-2">${t.approvedByName ? `${escapeHtml(t.approvedByName)} — ${escapeHtml(t.approvedAt || '')}` : '—'}</td>
       <td class="border p-2">${t.receivedByName ? `${escapeHtml(t.receivedByName)} — ${escapeHtml(t.receivedAt || '')}` : '—'}</td>

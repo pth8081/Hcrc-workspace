@@ -1064,7 +1064,7 @@ function buildLicenseRowHTML(item, { versionCount = 0, isExpanded = false, isChi
       <td class="border p-2 text-gray-700">${escapeHtml(item.licenseType)}</td>
       <td class="border p-2 text-gray-700">${escapeHtml(item.licenseNumber)}</td>
       <td class="border p-2 text-xs text-gray-600">${escapeHtml(formatDateVN(item.issueDate))} → ${escapeHtml(formatDateVN(item.expiryDate))}</td>
-      <td class="border p-2 text-center">${approvalBadge}</td>
+      <td class="border p-2 text-center">${approvalBadge}${item.status === 'REJECTED' && item.rejectReason ? `<div class="text-[11px] text-red-600 mt-1">${escapeHtml(item.rejectReason)}</div>` : ''}${infoRequestHTML('licenses', item)}${infoAnswerBtn('licenses', item)}</td>
       <td class="border p-2 text-center">${lifecycleBadge}</td>
       <td class="border p-2 text-center whitespace-nowrap text-gray-500">${item.createdAt ? escapeHtml(item.createdAt) : (item.id ? escapeHtml(new Date(item.id).toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })) : '')}</td>
       <td class="border p-2 text-center space-x-1">
@@ -1074,6 +1074,7 @@ function buildLicenseRowHTML(item, { versionCount = 0, isExpanded = false, isChi
           let primaryBtnHTML;
           if (canApprove && item.status === 'PENDING') {
             primaryBtnHTML = `<button data-op="runLicenseAction" data-arg0="${item.id}" data-arg1="approve" class="px-2 py-1 bg-emerald-600 text-white rounded text-xs hover:bg-emerald-700 font-semibold" title="Phê duyệt giấy phép">✅ Duyệt</button>`;
+            if (!infoRequestOpen('licenses', item)) secondaryOptions.push({ value: 'askInfo', label: '📝 Yêu cầu bổ sung' });
             secondaryOptions.push({ value: 'reject', label: '❌ Từ chối' });
             secondaryOptions.push({ value: 'view', label: '📋 Chi tiết' });
           } else {
@@ -1111,6 +1112,7 @@ function runLicenseAction(id, action) {
     case 'view': viewLicenseDetails(id); break;
     case 'approve': approveLicenseAction(id); break;
     case 'reject': rejectLicenseAction(id); break;
+    case 'askInfo': askInfoRequest('licenses', id); break;
     case 'setRenewing': setLicenseRenewingAction(id, true); break;
     case 'unsetRenewing': setLicenseRenewingAction(id, false); break;
     case 'revoke': revokeLicenseAction(id); break;

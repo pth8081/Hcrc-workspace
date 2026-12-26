@@ -77,6 +77,15 @@ async function insertEvent(ev) {
     try { await (await getPool()).request().input('id', sql.BigInt, ev.id).input('code', sql.NVarChar(50), ev.employeeCode).input('day', sql.NVarChar(10), ev.date).input('payload', sql.NVarChar(sql.MAX), JSON.stringify(ev)).query('INSERT INTO dbo.KpiEvents (Id, EmployeeCode, EventDate, Payload) VALUES (@id, @code, CONVERT(date, @day, 23), @payload)'); return ev; } catch (err) { if (isDuplicate(err) && attempt < 5) continue; throw explain(err); }
   }
 }
+async function updateEvent(id, mutate) {
+  const pool = await getPool(), tx = new sql.Transaction(pool); await tx.begin();
+  try {
+    const row = (await new sql.Request(tx).input('id', sql.BigInt, id).query('SELECT Payload FROM dbo.KpiEvents WITH (UPDLOCK, ROWLOCK) WHERE Id = @id')).recordset[0];
+    if (!row) throw new HttpError(404, 'Sự kiện này đã bị xoá');
+    const next = mutate(JSON.parse(row.Payload)); await new sql.Request(tx).input('id', sql.BigInt, id).input('payload', sql.NVarChar(sql.MAX), JSON.stringify(next)).query('UPDATE dbo.KpiEvents SET Payload = @payload WHERE Id = @id');
+    await tx.commit(); return next;
+  } catch (err) { await tx.rollback().catch(() => {}); throw explain(err); }
+}
 async function deleteEvent(id) { try { return (await (await getPool()).request().input('id', sql.BigInt, id).query('DELETE FROM dbo.KpiEvents WHERE Id = @id')).rowsAffected[0] > 0; } catch (err) { throw explain(err); } }
 
-module.exports = { queryReviews, getReview, insertReview, updateReview, renameReviewEmployee, queryEvents, getEvent, insertEvent, deleteEvent };
+module.exports = { queryReviews, getReview, insertReview, updateReview, renameReviewEmployee, queryEvents, getEvent, insertEvent, updateEvent, deleteEvent };

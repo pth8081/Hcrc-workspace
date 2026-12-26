@@ -15835,6 +15835,18 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.06 — KPI tính điểm theo nhật ký, duyệt mã khen thưởng; Yêu Cầu Bổ Sung ở các module còn lại (27/12/2026)
+
+**Đánh Giá KPI**
+- **Điểm quản lý = điểm chuẩn − trừ + cộng theo nhật ký sự kiện**, không ai sửa trực tiếp (kể cả cấp trên, Nhân Sự). Muốn thay đổi thì ghi hoặc xoá sự kiện trong nhật ký. Nhân viên vẫn tự nhập điểm tự đánh giá. Quản lý chỉ ghi chú và nhận xét.
+- **Mã khen thưởng m1 đến m5 phải được phê duyệt** mới cộng điểm. Người duyệt: các cấp đánh giá phía trên người ghi, hoặc Nhân Sự; người ghi không tự duyệt. Có đủ Duyệt, Yêu Cầu Bổ Sung, Từ Chối ở khối "Mã khen thưởng chờ phê duyệt" trong Nhật Ký Sự Kiện. Còn mã chờ duyệt thì chưa hoàn tất đánh giá được.
+- Nhập Excel chỉ lấy phần của nhân viên (công việc, tự chấm), không lấy điểm quản lý.
+
+**📝 Yêu Cầu Bổ Sung** thêm ở: Giấy Phép, Ngân Sách (Đề Xuất và Phê Duyệt), Điều Chuyển Đồng Phục, xin gia hạn và xin huỷ Công Việc, xin huỷ đăng ký lớp Đào Tạo; cả ở hộp Phê Duyệt chung. Đơn vẫn chờ duyệt như cũ, người gửi bấm **📝 Bổ Sung** để trả lời, hai bên đều nhận thông báo.
+- **Từ Chối ở các chỗ trên bắt buộc ghi lý do**; người gửi xem được lý do.
+
+**Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL nếu đã chạy cho bản 33.05. Nhắc người dùng tải lại trang.
+
 ## v33.05 — Module Đánh Giá KPI (26/12/2026)
 
 - Nhân Sự → **🎯 Đánh Giá KPI**. Ba nhóm tab: **KPI Cá Nhân**, **Quản Lý**, **Cấu Hình**.

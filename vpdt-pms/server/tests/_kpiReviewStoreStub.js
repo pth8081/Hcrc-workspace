@@ -15,6 +15,7 @@ module.exports = function stubKpiStore() {
     queryEvents: async ({ from, to, employeeCodes }) => clone(t.events.filter(e => e.date >= from && e.date <= to && has(employeeCodes, e)).sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id)),
     getEvent: async (id) => clone(t.events.find(e => e.id === id) || null),
     insertEvent: async (e) => { e.id = ++t.id; t.events.push(clone(e)); return e; },
+    updateEvent: (id, fn) => lock(async () => { const i = t.events.findIndex(e => e.id === id); if (i < 0) throw new HttpError(404, 'không có'); t.events[i] = clone(fn(clone(t.events[i]))); return clone(t.events[i]); }),
     deleteEvent: async (id) => { const n = t.events.length; t.events = t.events.filter(e => e.id !== id); return t.events.length < n; }
   };
   const full = require.resolve(path.join(__dirname, '../lib/kpiReviewStore.js')); require.cache[full] = { id: full, filename: full, path: path.dirname(full), loaded: true, exports, children: [], paths: [] };

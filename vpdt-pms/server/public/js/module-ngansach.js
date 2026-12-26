@@ -269,10 +269,10 @@ function renderBudgetLineList(stage) {
     const canEdit = (item.status === 'SUBMITTED' || item.status === 'REJECTED') && (canManage || isOwner);
     let actionsHTML = '';
     if (canDecide) {
-      actionsHTML += `<button data-op="approveBudgetLineDraft" data-arg0="${item.id}" data-arg1="${stage}" class="px-2 py-0.5 bg-emerald-600 text-white rounded text-xs font-bold">✔ Duyệt</button> ` +
+      actionsHTML += `<button data-op="approveBudgetLineDraft" data-arg0="${item.id}" data-arg1="${stage}" class="px-2 py-0.5 bg-emerald-600 text-white rounded text-xs font-bold">✔ Duyệt</button> ${infoAskBtn('budgetLines', item)} ` +
         `<button data-op="rejectBudgetLineDraft" data-arg0="${item.id}" data-arg1="${stage}" class="px-2 py-0.5 bg-red-600 text-white rounded text-xs font-bold">✖ Từ chối</button>`;
     } else if (item.status === 'SUBMITTED') {
-      actionsHTML = `<span class="text-gray-400 italic text-[11px]">${isOwner ? 'Chờ người khác duyệt' : 'Chưa xử lý'}</span>`;
+      actionsHTML = `<span class="text-gray-400 italic text-[11px]">${isOwner ? 'Chờ người khác duyệt' : 'Chưa xử lý'}</span> ${infoAnswerBtn('budgetLines', item)}`;
     } else if (item.status === 'REJECTED') {
       actionsHTML = `<span class="text-gray-400 italic text-[11px]" title="${escapeHtml(item.rejectReason || '')}">Bị từ chối bởi ${escapeHtml(item.decidedByName || '')}${item.rejectReason ? ` — ${escapeHtml(item.rejectReason)}` : ''}</span>`;
     } else {
@@ -303,7 +303,7 @@ function renderBudgetLineList(stage) {
       <td class="border p-2">${escapeHtml(item.budgetType || '')}</td>
       <td class="border p-2 text-right">${Number(item.totalAmount || 0).toLocaleString('vi-VN')} đ</td>
       <td class="border p-2">T${item.budgetMonth}/${item.budgetYear}</td>
-      <td class="border p-2">${budgetLineStatusBadge(item)}</td>
+      <td class="border p-2">${budgetLineStatusBadge(item)}${infoRequestHTML('budgetLines', item)}</td>
       <td class="border p-2 text-center space-x-1 whitespace-nowrap">${actionsHTML}</td>
     </tr>`;
   }).join('');
@@ -407,7 +407,7 @@ function rejectBudgetLineDraft(id, stage) {
   const isProposal = stage === 'PROPOSED';
   showConfirmModal({
     title: isProposal ? '✖ Từ Chối Đề Xuất' : '✖ Từ Chối Phê Duyệt',
-    bodyHTML: `<p>Lý do từ chối (tuỳ chọn):</p><textarea id="blRejectReason" class="w-full border p-2 rounded text-sm mt-1" rows="2"></textarea>`,
+    bodyHTML: `<p>Lý do từ chối (bắt buộc):</p><textarea id="blRejectReason" class="w-full border p-2 rounded text-sm mt-1" rows="2"></textarea>`,
     confirmLabel: 'Từ Chối',
     onConfirm: async () => {
       const reason = document.getElementById('blRejectReason').value.trim();

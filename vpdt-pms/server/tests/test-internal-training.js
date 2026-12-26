@@ -883,7 +883,7 @@ async function main() {
     await run('trainingManage rejects the request — registration stays REGISTERED and can be re-requested', async () => {
       await page.evaluate((u) => { currentUser = u; }, trainer);
       const reg = await page.evaluate((id) => DB.trainingRegistrations.find((r) => r.classId === id && r.creator === 'nv5'), onlineClassId);
-      const result = await page.evaluate(async (regId) => callRecordAction('trainingRegistrations', regId, 'reject-cancel', {}), reg.id);
+      const result = await page.evaluate(async (regId) => callRecordAction('trainingRegistrations', regId, 'reject-cancel', { reason: 'Lớp đã chốt sĩ số' }), reg.id);
       const updated = result.item;
       assertEqual(updated.result, 'REGISTERED', 'result should remain REGISTERED after rejection');
       assertEqual(updated.pendingCancellation, null, 'pendingCancellation should be cleared after rejection');

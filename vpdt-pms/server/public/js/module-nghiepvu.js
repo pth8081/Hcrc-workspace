@@ -1537,15 +1537,15 @@ const NGHIEP_VU_DOCS = {
     steps: [
       { role: 'Quản trị / Nhân Sự', text: 'khai người đánh giá ở <b>Cơ Cấu Tổ Chức → 🎯 Cấu Hình Đánh Giá KPI</b>, xem lại <b>⚙️ Cấu Hình</b> (mẫu tiêu chuẩn, mốc xếp loại), rồi bật <b>Mở Cho Nhân Viên</b>.' },
       { role: 'Nhân viên', text: 'vào <b>💼 Nhân Sự → 🎯 Đánh Giá KPI</b>, nhập công việc rồi bấm <b>Gửi Duyệt Kế Hoạch</b>. Có thể chép từ tháng trước hoặc nhập từ Excel.' },
-      { role: 'Quản lý', text: 'tab <b>👥 Quản Lý</b>: duyệt hoặc trả lại kế hoạch. Tab <b>Nhật Ký Sự Kiện</b>: bấm vào ô ngày của nhân viên, chọn mã trừ hoặc cộng, nhập tỷ lệ và nguyên nhân.' },
+      { role: 'Quản lý', text: 'tab <b>👥 Quản Lý</b>: duyệt hoặc trả lại kế hoạch. Tab <b>Nhật Ký Sự Kiện</b>: bấm vào ô ngày của nhân viên, chọn mã trừ hoặc cộng, nhập tỷ lệ và nguyên nhân. Mã trừ có hiệu lực ngay; mã khen thưởng m1 đến m5 phải được cấp trên hoặc Nhân Sự phê duyệt mới cộng điểm.' },
       { role: 'Nhân viên', text: 'cuối kỳ điền kết quả, tự chấm từng tiêu chuẩn, bấm <b>Gửi Quản Lý Đánh Giá</b>. Tab <b>Nhật Ký Sự Kiện</b> cho biết bị trừ gì, ai ghi.' },
-      { role: 'Quản lý', text: 'chấm điểm (nút <b>Lấy Điểm Theo Nhật Ký</b> điền sẵn), bấm <b>Hoàn Tất Đánh Giá</b>. Phiếu lần lượt sang cấp trên và Nhân Sự.' },
+      { role: 'Quản lý', text: 'xem điểm (tính theo nhật ký, không sửa trực tiếp), ghi chú và nhận xét rồi bấm <b>Hoàn Tất Đánh Giá</b>. Phiếu lần lượt sang cấp trên và Nhân Sự.' },
     ],
     footer: { left: [
       { label: 'Kế hoạch gửi muộn', text: 'vẫn được. Kế hoạch chưa duyệt mà nhân viên đã gửi đánh giá thì quản lý chấm điểm xong cũng là duyệt kế hoạch, có ghi người và giờ duyệt. Sửa kế hoạch đã duyệt thì phải gửi duyệt lại.' },
       { label: 'Mẫu phiếu', text: 'nhân viên không có tiêu chuẩn đào tạo; từ trưởng nhóm trở lên mới có. Tiêu chuẩn, điểm chuẩn, chức danh áp dụng và mốc xếp loại đều sửa được ở Cấu Hình.' },
     ], right: [
-      { label: 'Nhật ký tính vào KPI', text: 'kỳ của tháng N từ ngày 25 tháng trước đến ngày 24 tháng N. Mã nhóm A đến E tính vào tiêu chuẩn gắn nhóm đó ở Cấu Hình; phiếu không có tiêu chuẩn đào tạo thì không ghi mã nhóm E. Trừ quá điểm chuẩn của tiêu chuẩn thì phần vượt trừ thẳng vào tổng điểm. Quản lý chấm xong thì nhật ký kỳ đó khoá.' },
+      { label: 'Nhật ký tính vào KPI', text: 'kỳ của tháng N từ ngày 25 tháng trước đến ngày 24 tháng N. Mã nhóm A đến E tính vào tiêu chuẩn gắn nhóm đó ở Cấu Hình; phiếu không có tiêu chuẩn đào tạo thì không ghi mã nhóm E. Trừ quá điểm chuẩn của tiêu chuẩn thì phần vượt trừ thẳng vào tổng điểm. Quản lý chấm xong thì nhật ký kỳ đó khoá. Còn mã khen thưởng chờ duyệt thì chưa chấm được.' },
       { label: 'Yêu Cầu Bổ Sung / Từ Chối', text: 'quản lý và Nhân Sự đều có hai nút này, bắt buộc ghi nội dung. Bổ sung thì giữ điểm đã tự chấm, từ chối thì phải tự chấm lại.' },
       { label: 'KPI 6 tháng / năm', text: 'trung bình cộng các tháng đã hoàn tất, tháng chưa hoàn tất không tính. Điểm KPI chưa tự vào bảng lương.' },
     ] },
