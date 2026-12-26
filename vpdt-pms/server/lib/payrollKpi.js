@@ -69,11 +69,11 @@ const relinkDay = (r) => { const m = /(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(r.reli
 function employmentIn(year, profile, contracts, hrProcesses) {
   const first = `${year}-01-01`, last = `${year}-12-31`, uniq = (l) => [...new Set(l.filter(Boolean))].sort();
   const left = uniq(hrProcesses.filter(h => h.processType === 'OFFBOARDING' && h.status === 'COMPLETED' && h.employeeUsername && (h.employeeUsername === profile.username || (profile.accountRelinkHistory || []).some(r => r.oldUsername === h.employeeUsername && String(h.lastWorkingDate) <= relinkDay(r)))).map(h => h.lastWorkingDate)), starts = uniq([...contracts.map(c => c.startDate), ...(profile.rehireHistory || []).map(h => h.newStartDate)]);
-  const out = left.filter(d => d < last).at(-1), back = out ? starts.find(d => d > out) : null, gone = profile.status === 'INACTIVE';
+  const out = left.filter(d => d < last).at(-1), back = out ? starts.find(d => d > out) : uniq((profile.rehireHistory || []).map(h => h.newStartDate)).filter(d => d <= last).at(-1), /* có ghi vào lại mà không thấy lần nghỉ: vẫn tính từ lần vào lại */ gone = profile.status === 'INACTIVE';
   if (out && !(back && back <= last)) { // nghỉ trong năm này hoặc trước đó, chưa vào lại trong năm
     if (!gone && !back) return { why: `Đã nghỉ việc ngày ${vnDay(out)} và đang làm lại nhưng không có ngày vào lại trên hợp đồng` };
     if (out < first) return null; const before = left.filter(d => d < out).at(-1), hired = (before && starts.find(d => d > before && d <= out)) || starts[0];
-    return hired && hired <= out ? { hired, end: out } : hired ? { why: `Ngày vào làm trên hợp đồng (${vnDay(hired)}) sau ngày nghỉ việc ${vnDay(out)}` } : { why: 'Không có hợp đồng lao động nên không biết ngày vào làm' };
+    return hired && hired <= out ? { hired, end: out, again: !!before && hired > before } : hired ? { why: `Ngày vào làm trên hợp đồng (${vnDay(hired)}) sau ngày nghỉ việc ${vnDay(out)}` } : { why: 'Không có hợp đồng lao động nên không biết ngày vào làm' };
   }
   if (gone && !left.some(d => d >= last)) return { why: 'Hồ sơ đã nghỉ việc nhưng không có ngày nghỉ (chưa hoàn tất Offboarding)', old: true };
   const hired = back || starts[0]; return !hired ? { why: 'Không có hợp đồng lao động nên không biết ngày vào làm' } : hired > last ? null : { hired, end: null, again: !!back };
