@@ -13,7 +13,7 @@ const { HttpError } = require('../lib/httpErrors');
 const { isCurrentlyAdmin, isCurrentlyAdminOrUniformManage } = require('../lib/adminAuth');
 const { getAllTasksCached, cascadeUsernameChangesToTaskAssignedBy } = require('../lib/taskStore');
 const { getAllWorkItemsCached, cascadeUsernameChangesToWorkItemAssignment } = require('../lib/operationWorkItemStore');
-const { cleanSaturdayGroups, assertSplitShifts } = require('../lib/attendance');
+const { cleanSaturdayGroups, assertStandardDaysChange, assertSplitShifts } = require('../lib/attendance');
 const { assertApprovalGroupsSingleApproverCaps, assertApprovalGroupsMembersCanBeApprover, assertPositionTypesSafeToSave, assertShiftTemplatesSafeToSave, assertLaborContractTypesSafeToSave, assertSimpleArrayCatalogNotBlindlyEmptied, assertShelfThresholdDigestScheduleSafeToSave, assertShelfReconDigestScheduleSafeToSave } = require('../lib/createValidation');
 const { getAllForCollectionCached, getForCollectionByColumnCached, getForCollectionByDeptCached, getForCollectionByUsernameCached, MIGRATED_COLLECTIONS } = require('../lib/recordStore');
 const { flatWorkflowConfigToSteps, resolveItPriceDeptWorkflowConfig, assertDeptOrTierWorkflowMapShape, assertPlainObjectArrayShape, assertPlainObjectShape, assertPlainArrayShape, assertFormTemplatesShape } = require('../lib/workflowEngine');
@@ -48,6 +48,7 @@ const {
   canAccessItPriceApprovalModuleServer, moduleViewConfig, isForwardThreadParticipant
 } = require('../lib/recordViewScope');
 const { insertSystemLog } = require('../lib/systemLogStore');
+const { canManagePayroll } = require('../lib/payroll');
 const { cascadeMeetingRoomRename, diffMeetingRoomRenames, cascadeNganhHangCodeRename, diffNganhHangCatalogRenames, cascadeSubmissionTypeRename, diffSubmissionTypeCatalogRenames, cascadeUsernameChangesToApprovalGroups, cascadeUsernameChangesToWorkflowApprovers, cascadeUsernameChangesToRecordApproverSnapshots, cascadeUsernameChangesToRecordCreatorFields, cascadeUsernameChangesToDeptViewScopeExtraViewers, cascadeUsernameChangesToCarDriverAndOfficeReqTech, cascadeUsernameChangesToSubmissionOpinionRequestees, cascadeUsernameChangesToUniformTransferRequestedBy, cascadeUsernameChangesToForwardThreads, cascadeUsernameChangesToOperationEstimateAssignees, cascadeUsernameChangesToShelfReconExtraRecipients, cascadeUsernameChangesToShelfThresholdExtraRecipients } = require('../lib/catalogRename');
 
 const VALID_KEYS = new Set(Object.keys(DEFAULTS));
@@ -2477,6 +2478,7 @@ router.post('/:key', async (req, res) => {
       if (hoCodes && Object.keys(hoCodes).length) cleanHoLocationCodes(hoCodes, value);
     }
     if (key === 'attendanceHoConfig' && value && !Array.isArray(value) && typeof value === 'object' && 'saturdayGroups' in value) value = { ...value, saturdayGroups: cleanSaturdayGroups(value.saturdayGroups) };
+    if (key === 'attendanceHoConfig') assertStandardDaysChange((await getAppDataValue('attendanceHoConfig'))?.saturdayGroups, value?.saturdayGroups, canManagePayroll(req.freshUser));
     if (key === 'shiftTemplates' && Array.isArray(value)) {
       assertSplitShifts(value);
       const [oldShiftTemplates, allShiftRoster] = await Promise.all([

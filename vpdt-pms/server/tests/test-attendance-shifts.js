@@ -198,6 +198,15 @@ const test = async (n, fn) => { try { await fn(); ok++; console.log('PASS: ' + n
     const r = await board(ST), s = await board(ST2); assert.strictEqual(show(r['21']), '06:25 | 12:00 | Về sớm 120 phút'); assert.strictEqual(show(r['22']), '21:55 | 06:00 (hôm sau) | Đủ công');
     assert(!rec('B2', '21'), 'ngày nghỉ không thêm công'); assert.strictEqual(show(s['22']), '22:20 | 06:00 (hôm sau) | Đi muộn 20 phút'); w.writes = 0; await w.sync({ force: true }); assert.strictEqual(w.writes, 0);
   });
+  await test('Ranh giới lượt sáng: hôm trước chỉ chấm ban ngày thì không nhận; hôm trước có ca tan sau 18:00 thì không nhận', async () => {
+    const shifts = { 4: { startMin: 390, endMin: 840 }, 6: { startMin: 960, endMin: 1250 }, 1: { startMin: 1320, endMin: 1800 } }; const run = (prev, ...p) => Object.fromEntries(attendance.assignPunches(p.map(x => `2026-12-${x}:00`), d => (d === '2026-12-22' ? shifts[1] : d === '2026-12-21' ? shifts[prev] || null : null)));
+    assert.strictEqual(run(null, '21 08:00', '22 06:05')['2026-12-21'].length, 1); assert.strictEqual(run(6, '21 15:55', '21 20:51', '22 06:05')['2026-12-21'].length, 2); assert.strictEqual(run(null, '21 21:50', '22 06:05')['2026-12-21'].length, 2);
+  });
+  await test('Ngày sát biên ghi lỗi thì lượt sau lấy lại', async () => {
+    reset(); roster(); punch('B1', '17 21:55', '18 06:03', ...['18', '19', '20', '21', '22', '23', '24'].map(d => `${d} 17:00`)); await w.sync(); Object.assign(w.appData.attendanceSyncState, { lastFullAt: null, coveredTo: '2026-12-24' }); roster(['B1', '17', 1]);
+    w.beforeWrite = (r) => { if (r.workDate === '2026-12-17') throw new Error('lỗi ghi giả lập'); return r; }; await w.sync(); w.beforeWrite = null; assert.strictEqual(w.appData.attendanceSyncState.coveredTo, '2026-12-16');
+    w.appData.attendanceSyncState.lastFullAt = null; await w.sync(); assert.strictEqual(show((await board(ST))['17']), '21:55 | 06:03 (hôm sau) | Đủ công');
+  });
   await test('Bản ghi trống chỉ thêm ghi chú thì vẫn trống; bản ghi thuộc kỳ đã chốt không bị làm trống', async () => {
     reset(); roster(); punch('B1', '22 21:55', '23 06:03'); await w.sync(); roster(['B1', '22', 1]); await w.sync({ force: true });
     const i = w.collections.attendanceRecords.findIndex(x => x.id === rec('B1', '23').id); w.collections.attendanceRecords[i] = attendance.applyManualAttendanceEdit(rec('B1', '23'), { recordType: 'ABSENT', checkInTime: null, checkOutTime: null, note: 'x' }, 'hr');

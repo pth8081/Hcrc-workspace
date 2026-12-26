@@ -150,7 +150,7 @@ async function runAttendanceSync({ force = false } = {}) {
           unitsByDay.get(workDate).add(unitOf(model.workModel, model.dept));
         }
         if (findLockedPayrollPeriodForDate(payrollPeriods, workDate)) { result.lockedDays++; badDays.add(workDate); continue; }
-        const storeCode = storeAt.get(times[0]);
+        const storeCode = storeAt.get(times[0]); // lượt ghé buổi sáng trước ca đêm (nếu có) chỉ ảnh hưởng nơi chấm hiển thị
         await save(code, workDate, (rec) => attendance.applyClockDay(rec, { employeeCode: code, workDate, times, storeCode, place: places.get(storeCode) || '' }, model, { ...appData, shiftRoster: [rosterByKey.get(`${code}|${workDate}`)].filter(Boolean) }));
       }
       // Vừa phân ca đêm: lượt chấm sáng đã chuyển về ngày hôm trước, bản ghi cũ của ngày này phải làm trống. Chỉ làm khi lượt chấm đó

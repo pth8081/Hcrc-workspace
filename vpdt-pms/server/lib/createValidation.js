@@ -4860,7 +4860,7 @@ const CREATE_MODULE_CONFIGS = {
       if (payload.checkInTime && payload.checkOutTime && payload.checkInTime !== payload.checkOutTime) {
         payload.hoursWorked = Math.round(((new Date(payload.checkOutTime) - new Date(payload.checkInTime)) / 3600000) * 100) / 100;
       }
-      ['dayCredit', 'dayCreditDept', 'segments', 'explain', 'emptied'].forEach(k => delete payload[k]); // do máy chủ tính, không nhận từ trình duyệt
+      ['dayCredit', 'dayCreditDept', 'segments', 'explain', 'emptied', 'clockIn', 'clockOut', 'clockPunches'].forEach(k => delete payload[k]); // do máy chủ tính, không nhận từ trình duyệt
       delete payload.recordTypeInput; delete payload.checkInTimeInput; delete payload.checkOutTimeInput; delete payload.noteInput;
       validateRequiredCustomData(payload.customData, appData?.formTemplates, 'HAC_MANUAL_ATTENDANCE');
     }

@@ -260,7 +260,7 @@ function cleanSaturdayGroups(value) {
     const to = String(g.to || '');
     if (to && (!isDay(to) || to < g.from)) bad('ngày kết thúc phải sau ngày bắt đầu');
     const standardDays = g.standardDays === '' || g.standardDays == null ? null : Number(g.standardDays);
-    if (standardDays !== null && !(standardDays >= 1 && standardDays <= 31)) bad('công chuẩn tháng phải từ 1 đến 31');
+    if (standardDays !== null && !(standardDays >= 15 && standardDays <= 31)) bad('công chuẩn tháng phải từ 15 đến 31');
     return { id: Number(g.id) || Date.now() + i, name, allDepts, depts, startTime: g.startTime, endTime: g.endTime, credit, cycle: g.cycle === 'ALTERNATE' ? 'ALTERNATE' : 'WEEKLY', from: g.from, to: to || null, standardDays };
   });
   if (new Set(out.map(g => g.id)).size !== out.length) throw new HttpError(400, 'Có hai nhóm thứ 7 trùng mã, vui lòng tải lại trang rồi thử lại');
@@ -271,6 +271,14 @@ function cleanSaturdayGroups(value) {
     if (same) throw new HttpError(400, `"${same}" đang nằm ở cả hai nhóm thứ 7 "${a.name}" và "${b.name}" trong cùng khoảng ngày`);
   }));
   return out;
+}
+
+// Công chuẩn tháng là mẫu số tính lương: chỉ người có quyền quản lý Lương được khai, đổi, hoặc xoá nhóm đang có công chuẩn riêng.
+function assertStandardDaysChange(oldGroups, newGroups, canManagePayroll) {
+  if (canManagePayroll) return;
+  const byId = (list) => new Map((list || []).map(g => [Number(g.id), g.standardDays ?? null]));
+  const before = byId(oldGroups), after = byId(newGroups);
+  if ([...new Set([...before.keys(), ...after.keys()])].some(id => (before.get(id) ?? null) !== (after.get(id) ?? null))) throw new HttpError(403, 'Công chuẩn tháng của nhóm thứ 7 ảnh hưởng tiền lương: chỉ người có quyền Quản Lý Lương được khai, đổi hoặc xoá nhóm có công chuẩn riêng');
 }
 
 // ===== Ca làm việc của một ngày =====
@@ -1062,7 +1070,7 @@ function cancelPendingLeaveRequestsAfterOffboarding(leaveRequestList, employeeCo
 module.exports = {
   WORK_MODELS, ATTENDANCE_RECORD_TYPES, LEAVE_TYPES, LEAVE_STATUSES, ROSTER_STATUSES, SWAP_STATUSES,
   resolveWorkModelForEmployeeCode, findCompletedOffboardingForProfile, isHolidayDate, isWeekendDate, localDateStr, timeStrToMinutes, minutesOfDay,
-  resolveDayShift, assignPunches, dayParts, relMinutes, emptyClockDay, saturdayGroupOf, saturdayCredit, stampDayCredit, cleanSaturdayGroups, assertSplitShifts, applyClockDay, buildExplain, explainCovers, decideExplain, absentRecord,
+  resolveDayShift, assignPunches, dayParts, relMinutes, emptyClockDay, saturdayGroupOf, saturdayCredit, stampDayCredit, assertStandardDaysChange, cleanSaturdayGroups, assertSplitShifts, applyClockDay, buildExplain, explainCovers, decideExplain, absentRecord,
   defaultAttendanceRecord, applyClockPunch, assertValidManualAttendanceEdit, applyManualAttendanceEdit,
   computeAnnualLeaveDays, defaultLeaveBalance, ensureLeaveBalanceForYear, computeLeavePayoutInfo,
   assertValidLeaveRequest, countLeaveDaysExcludingRestDays, defaultLeaveRequest, canApproveLeaveRequest,

@@ -1114,6 +1114,7 @@ function openHacSaturdayModal(id) {
   const v = g || { startTime: '08:00', endTime: '12:00', credit: 0.5, cycle: 'WEEKLY', from: hacLocalDay(new Date()), depts: [] };
   const set = (field, value) => { document.getElementById(`hacSat${field}`).value = value ?? ''; };
   set('Name', v.name); set('StartTime', v.startTime); set('EndTime', v.endTime); set('Credit', v.credit); set('Cycle', v.cycle); set('From', v.from); set('To', v.to); set('StandardDays', v.standardDays);
+  document.getElementById('hacSatStandardDays').disabled = !currentUser?.perms?.hrPayrollManage; // mẫu số tính lương, máy chủ cũng chặn
   document.getElementById('hacSatAllDepts').checked = !!v.allDepts;
   // Phòng ban đã chọn mà không còn trong danh mục vẫn hiện để bỏ tick được.
   const depts = [...new Set([...(DB.depts || []), ...(v.depts || [])])];

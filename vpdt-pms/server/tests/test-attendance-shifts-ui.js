@@ -5,7 +5,7 @@ process.env.EMAIL_ENCRYPTION_KEY ||= 'a'.repeat(64);
 const { startStaticServer, createMockState, launchPage, createRunner, assert, assertEqual } = require('./testHarness');
 const RealDate = Date, NOW = new RealDate(2026, 11, 25, 10, 0).getTime(), offset = NOW - RealDate.now(), PORT = 9876;
 const u = (username, name, dept, posType, perms) => ({ username, name, dept, posType, perms, active: true, totpEnabled: true });
-const HR = u('hr', 'Nhân Sự', 'Nhân Sự', 'HO', { hrAttendanceManage: true }), ST = u('pts', 'Phạm Thị S', 'Siêu thị Sài Đồng', 'STORE', {}), KT = u('kt', 'Vũ Kế Toán', 'Kế Toán', 'HO', {});
+const HR = u('hr', 'Nhân Sự', 'Nhân Sự', 'HO', { hrAttendanceManage: true, hrPayrollManage: true }), ST = u('pts', 'Phạm Thị S', 'Siêu thị Sài Đồng', 'STORE', {}), KT = u('kt', 'Vũ Kế Toán', 'Kế Toán', 'HO', {});
 const users = [HR, ST, KT];
 const employeeProfiles = users.map((x, i) => ({ id: i + 1, employeeCode: `BL020${i + 1}`, username: x.username, status: 'ACTIVE' }));
 const attendanceHoConfig = { startTime: '08:00', endTime: '17:30', lateGraceMinutes: 5, explainDays: 3 };
