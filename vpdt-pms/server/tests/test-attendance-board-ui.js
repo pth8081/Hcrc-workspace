@@ -84,7 +84,7 @@ async function main() {
     await login(NV, 'SELF'); await page.waitForSelector('#hacSelfAttendanceBody tr');
     const t = await text('#hacSelfAttendanceBody');
     for (const x of ['Đi muộn 17 phút, Về sớm 80 phút', 'Thiếu giờ về', 'Nghỉ phép năm', 'Tự động: đơn nghỉ phép năm', 'Quá hạn giải trình', 'Đủ công']) assert(t.includes(x), x + ' ← ' + t);
-    assertEqual(await page.locator('#hacSelfAttendanceBody [data-op="openHacExplainModal"]').count(), 2); await shot('1-cua-toi');
+    assertEqual(await page.locator('#hacSelfAttendanceBody [data-op="openHacExplainModal"]').count(), 3, 'hai ngày cần giải trình, và ngày nghỉ phép tự điền vẫn sửa tay được'); assertEqual(await page.locator('#hacSelfAttendanceBody button:has-text("Sửa Giải Trình")').count(), 1); await shot('1-cua-toi');
   });
   await run.run('Gửi giải trình: Quên chấm công phải có giờ; loại khác ẩn ô giờ; gửi xong hiện Chờ duyệt', async () => {
     await page.click(`[data-op="openHacExplainModal"][data-arg0="'2026-12-23'"]`);
