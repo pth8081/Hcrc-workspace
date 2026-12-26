@@ -103,6 +103,7 @@ stubModule('lib/auth', {
   validatePin: () => true
 });
 
+require('./_rosterStoreStub')();
 const express = require('express');
 const { createRunner, assertEqual, assert } = require('./testHarness');
 const dataRoutes = require('../routes/data');

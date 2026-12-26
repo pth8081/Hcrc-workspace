@@ -59,6 +59,7 @@ const adminCatalogRoutes = require('./routes/adminCatalog');
 const positionTypesRoutes = require('./routes/positionTypes');
 const objectCatalogImportRoutes = require('./routes/objectCatalogImport');
 const uniformStockInImportRoutes = require('./routes/uniformStockInImport');
+const shiftRosterImportRoutes = require('./routes/shiftRosterImport');
 const mixedApprovalExcelImportRoutes = require('./routes/mixedApprovalExcelImport');
 const workflowExcelImportRoutes = require('./routes/workflowExcelImport');
 const approvalGroupsExcelImportRoutes = require('./routes/approvalGroupsExcelImport');
@@ -276,6 +277,7 @@ app.use('/api/external', externalAuthVerifyRoutes);
 app.use('/api/admin/attendance-clock-api-keys', attendanceClockAdminRoutes);
 app.use('/api/attendance', attendanceClockPunchRoutes);
 app.use('/api/attendance-board', attendanceBoardRoutes);
+app.use('/api/shift-roster', shiftRosterImportRoutes);
 // Nhân Sự > Lương (Module Lương) + Thông báo trong app dùng chung — xem lib/payroll.js/lib/notifications.js.
 app.use('/api/notifications', notificationsRoutes);
 app.use('/api/payroll', payrollRoutes);

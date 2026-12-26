@@ -22,6 +22,7 @@ const router = express.Router();
 const { requireAuth, blockIfMustChangePassword } = require('../lib/auth');
 const { getAllAppDataWithVersionsCached } = require('../lib/appData');
 const { getAllForCollectionCached } = require('../lib/recordStore');
+const { queryRoster } = require('../lib/rosterStore');
 const { computeMyPendingApprovalKeys } = require('../lib/approvalAggregator');
 const { canManageItSupport } = require('../lib/recordActions');
 const { sendServerError } = require('../lib/errorResponse');
@@ -48,7 +49,7 @@ const RECORD_COLLECTIONS_NEEDED = [
   'docs', 'submissions', 'carRegs', 'officeReqs', 'vppRegistrations', 'itPriceApprovals',
   'contracts', 'meetings', 'internalPosts', 'licenses', 'paymentRequests',
   'operationOrders', 'operationStoreOpenings', 'operationRepairs',
-  'uniformTransfers', 'leaveRequests', 'shiftSwapRequests', 'shiftRoster', 'trainingRegistrations'
+  'uniformTransfers', 'leaveRequests', 'shiftSwapRequests', 'trainingRegistrations'
 ];
 
 // budgetSignature (MỚI, 11/2026, phản hồi người dùng "Ngân Sách không tự hiện dòng mới cần duyệt"): Ngân
@@ -106,6 +107,9 @@ router.get('/pending-signature', async (req, res) => {
     // request đồng thời trong TTL, tuyệt đối không gán đè trực tiếp lên nó.
     const appData = { ...cachedAppData.data };
     RECORD_COLLECTIONS_NEEDED.forEach((collection, i) => { appData[collection] = collectionResults[i]; });
+
+    // Chỉ các ca đang có yêu cầu đổi chờ duyệt: bảng phân ca rất lớn, xem lib/rosterStore.js.
+    appData.shiftRoster = await queryRoster({ ids: (appData.shiftSwapRequests || []).filter(s => s.status === 'PENDING').map(s => s.requesterRosterId) });
 
     const keys = computeMyPendingApprovalKeys(req.freshUser, appData);
     const budgetSignature = computeMyPendingBudgetSignature(req.freshUser, budgetLines);

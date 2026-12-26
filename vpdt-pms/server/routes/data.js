@@ -13,7 +13,8 @@ const { HttpError } = require('../lib/httpErrors');
 const { isCurrentlyAdmin, isCurrentlyAdminOrUniformManage } = require('../lib/adminAuth');
 const { getAllTasksCached, cascadeUsernameChangesToTaskAssignedBy } = require('../lib/taskStore');
 const { getAllWorkItemsCached, cascadeUsernameChangesToWorkItemAssignment } = require('../lib/operationWorkItemStore');
-const { cleanSaturdayGroups, assertStandardDaysChange, assertSplitShifts } = require('../lib/attendance');
+const { cleanSaturdayGroups, assertStandardDaysChange, assertSplitShifts, localDateStr } = require('../lib/attendance');
+const { queryRoster, countRosterByTemplate } = require('../lib/rosterStore');
 const { assertApprovalGroupsSingleApproverCaps, assertApprovalGroupsMembersCanBeApprover, assertPositionTypesSafeToSave, assertShiftTemplatesSafeToSave, assertLaborContractTypesSafeToSave, assertSimpleArrayCatalogNotBlindlyEmptied, assertShelfThresholdDigestScheduleSafeToSave, assertShelfReconDigestScheduleSafeToSave } = require('../lib/createValidation');
 const { getAllForCollectionCached, getForCollectionByColumnCached, getForCollectionByDeptCached, getForCollectionByUsernameCached, MIGRATED_COLLECTIONS } = require('../lib/recordStore');
 const { flatWorkflowConfigToSteps, resolveItPriceDeptWorkflowConfig, assertDeptOrTierWorkflowMapShape, assertPlainObjectArrayShape, assertPlainObjectShape, assertPlainArrayShape, assertFormTemplatesShape } = require('../lib/workflowEngine');
@@ -1694,6 +1695,17 @@ async function loadAttendanceRecordsScoped(user, data) {
   return profile ? getForCollectionByColumnCached('attendanceRecords', 'EmployeeCode', profile.employeeCode) : [];
 }
 
+// Phân ca: chỉ lịch của chính mình (từ 45 ngày trước) và các ca có yêu cầu đổi. Lịch của siêu thị xem qua /api/shift-roster.
+async function loadShiftRosterScoped(user, data) {
+  const profile = user?.username && (data.employeeProfiles || []).find(p => p.username === user.username && p.employeeCode);
+  const since = new Date(); since.setDate(since.getDate() - 45);
+  const swaps = await getAllForCollectionCached('shiftSwapRequests');
+  const [own, swapped] = await Promise.all([
+    profile ? queryRoster({ from: localDateStr(since), employeeCodes: [profile.employeeCode] }) : [], queryRoster({ ids: (swaps || []).map(s => s.requesterRosterId) })
+  ]);
+  return [...new Map([...own, ...swapped].map(r => [r.id, r])).values()];
+}
+
 // Mã HO trùng mã siêu thị thì không biết nhân viên chấm công ở đâu: chặn ngay lúc lưu.
 function cleanHoLocationCodes(value, storeExternalCodes) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new HttpError(400, 'Dữ liệu Địa Điểm HO không hợp lệ');
@@ -1756,6 +1768,7 @@ router.get('/', async (req, res) => {
     delete data.attendanceSourceConfig;
     delete data.attendanceSyncState;
     delete data.attendanceFileIds;
+    delete data.rosterFileIds;
     // tasks (Bước 6b) và mọi collection trong MIGRATED_COLLECTIONS (Bước 6c trở đi — hiện tại:
     // submissions) không còn trong dbo.AppData — nguồn riêng từ bảng của chúng. Không có
     // _versions.<key> tương ứng cho các key này (không còn khái niệm "version" AppData) — an toàn vì
@@ -2227,7 +2240,7 @@ const LAZY_DATA_GROUPS = {
   attendance: {
     collections: [
       { key: 'attendanceRecords', loader: (user, appData) => loadAttendanceRecordsScoped(user, appData), filter: filterAttendanceRecordsForUser, needsAppData: true },
-      { key: 'shiftRoster', filter: filterShiftRosterForUser, needsAppData: true },
+      { key: 'shiftRoster', loader: (user, appData) => loadShiftRosterScoped(user, appData), filter: filterShiftRosterForUser, needsAppData: true },
       { key: 'shiftSwapRequests', filter: filterShiftSwapRequestsForUser, needsAppData: true },
       { key: 'leaveBalances', filter: filterLeaveBalancesForUser, needsAppData: true },
       { key: 'leaveRequests', filter: filterLeaveRequestsForUser, needsAppData: true }
@@ -2471,7 +2484,7 @@ router.post('/:key', async (req, res) => {
     // shiftTemplates: LỖI ĐÃ VÁ (re-audit lần 6, mức Thấp — "shiftTemplates không kiểm tham chiếu từ
     // shiftRoster") — xem chú thích đầy đủ tại assertShiftTemplatesSafeToSave() ở lib/createValidation.js.
     // shiftRoster là collection đã migrate (dbo.Records, KHÔNG phải AppData) nên đọc qua
-    // getAllForCollectionCached(), khác positionTypes/users ở trên.
+    // lib/rosterStore.js, khác positionTypes/users ở trên.
     if (key === 'hoLocationCodes') value = cleanHoLocationCodes(value, await getAppDataValue('storeExternalCodes'));
     if (key === 'storeExternalCodes') { // chiều ngược lại: khai Mã Điểm siêu thị trùng mã HO đã có
       const hoCodes = await getAppDataValue('hoLocationCodes');
@@ -2481,10 +2494,10 @@ router.post('/:key', async (req, res) => {
     if (key === 'attendanceHoConfig') assertStandardDaysChange((await getAppDataValue('attendanceHoConfig'))?.saturdayGroups, value?.saturdayGroups, canManagePayroll(req.freshUser));
     if (key === 'shiftTemplates' && Array.isArray(value)) {
       assertSplitShifts(value);
-      const [oldShiftTemplates, allShiftRoster] = await Promise.all([
-        getAppDataValue('shiftTemplates'), getAllForCollectionCached('shiftRoster')
-      ]);
-      assertShiftTemplatesSafeToSave(value, oldShiftTemplates, allShiftRoster);
+      const oldShiftTemplates = await getAppDataValue('shiftTemplates');
+      const keptIds = new Set(value.map(t => t?.id));
+      const removedIds = (oldShiftTemplates || []).map(t => t?.id).filter(id => id != null && !keptIds.has(id));
+      assertShiftTemplatesSafeToSave(value, oldShiftTemplates, await countRosterByTemplate(removedIds));
     }
     // laborContractTypes (11/2026, danh mục "Loại HĐLĐ" tự cấu hình — xem defaults.js): chặn xoá mã hệ
     // thống/loại đang dùng qua route generic — xem chú thích đầy đủ tại

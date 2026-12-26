@@ -152,6 +152,7 @@ async function partShiftSwap() {
     withLockedAppDataValue: async (key, fn) => fn(null)
   });
 
+  require('./_rosterStoreStub')();
   const recordRoutes = require('../routes/records');
   const app = express();
   app.use(express.json());

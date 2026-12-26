@@ -73,6 +73,7 @@ stubModule('lib/recordStore', {
   getForCollectionByUsernameCached: async () => [],
   getForCollectionByColumnCached: async () => []
 });
+require('./_rosterStoreStub')();
 
 stubModule('lib/auth', {
   requireAuth: (req, res, next) => {

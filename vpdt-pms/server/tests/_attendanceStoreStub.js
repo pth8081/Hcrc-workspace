@@ -1,8 +1,9 @@
-// Giả lập lib/attendanceStore.js trên nền recordStore đã stub sẵn của từng file test (gọi SAU khi stub lib/recordStore).
+// Giả lập lib/attendanceStore.js (kèm lib/rosterStore.js) trên nền recordStore đã stub sẵn của từng file test (gọi SAU khi stub lib/recordStore).
 'use strict';
 const path = require('path');
 const full = require.resolve(path.join(__dirname, '../lib/attendanceStore'));
 module.exports = function stubAttendanceStore() {
+  require('./_rosterStoreStub')();
   const all = async () => {
     const { getAllForCollection, getAllForCollectionCached } = require('../lib/recordStore');
     return (await (getAllForCollection || getAllForCollectionCached || (() => []))('attendanceRecords')) || [];

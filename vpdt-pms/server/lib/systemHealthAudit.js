@@ -61,8 +61,8 @@ async function auditMissingFiles(out) {
   for (const collection of Object.keys(DEDICATED_TABLES)) {
     if (out.length >= MAX_MISSING_FILE_FINDINGS) break;
     let records;
-    // Bản ghi công quá nhiều để nạp hết: chỉ xem các bản ghi có tệp.
-    try { records = collection === 'attendanceRecords' ? await require('./attendanceStore').getAttendanceWithFiles() : await getAllDedicatedRecords(collection); }
+    // Bản ghi công, phân ca quá nhiều để nạp hết: chỉ xem các bản ghi có tệp.
+    try { records = collection === 'attendanceRecords' ? await require('./attendanceStore').getAttendanceWithFiles() : collection === 'shiftRoster' ? await require('./rosterStore').getRosterWithFiles() : await getAllDedicatedRecords(collection); }
     catch (err) { console.error(`⛔ [Audit Hệ Thống] Lỗi khi đọc collection "${collection}":`, err.message); continue; }
     for (const item of records) {
       if (out.length >= MAX_MISSING_FILE_FINDINGS) break;

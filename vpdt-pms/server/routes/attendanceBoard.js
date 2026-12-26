@@ -8,6 +8,7 @@ const { HttpError } = require('../lib/httpErrors');
 const { sendCatchError } = require('../lib/errorResponse');
 const { getAppDataValue } = require('../lib/appData');
 const { getAllForCollection, createForCollection, withLockedRecordForCollection, withAppLock } = require('../lib/recordStore');
+const { queryRoster } = require('../lib/rosterStore');
 const { queryAttendance, getAttendanceRecord } = require('../lib/attendanceStore');
 const { getSourceConfig, sanitizeSourceConfig, buildSourceConfig, saveSourceConfig, fetchPunches } = require('../lib/attendanceSource');
 const { runAttendanceSync, STATE_KEY } = require('../jobs/attendanceClockSync');
@@ -56,7 +57,7 @@ async function buildRows(employees, from, to) {
   const codes = employees.map(e => e.code);
   const wanted = new Set(codes);
   const [records, leaves, roster, shiftTemplates, hoConfig, publicHolidays, state] = await Promise.all([
-    queryAttendance({ from, to, employeeCodes: codes }), getAllForCollection('leaveRequests'), getAllForCollection('shiftRoster'), getAppDataValue('shiftTemplates'),
+    queryAttendance({ from, to, employeeCodes: codes }), getAllForCollection('leaveRequests'), queryRoster({ from, to, employeeCodes: codes }), getAppDataValue('shiftTemplates'),
     getAppDataValue('attendanceHoConfig'), getAppDataValue('publicHolidays'), getAppDataValue(STATE_KEY)
   ]);
   const now = new Date();
@@ -64,7 +65,7 @@ async function buildRows(employees, from, to) {
     hoConfig, state,
     rows: board.buildBoard({
       employees, records, leaves: leaves.filter(l => wanted.has(l.employeeCode) && l.fromDate <= to && l.toDate >= from),
-      shiftRoster: roster.filter(r => wanted.has(r.employeeCode) && r.workDate >= from && r.workDate <= to), shiftTemplates, hoConfig, publicHolidays,
+      shiftRoster: roster, shiftTemplates, hoConfig, publicHolidays,
       from, to, today: attendance.localDateStr(now), nowMinutes: now.getHours() * 60 + now.getMinutes(), dataDays: state?.dataDays, silentUnits: state?.silentUnits
     })
   };
@@ -161,8 +162,8 @@ async function assertPeriodOpen(workDate) {
   if (locked) throw new HttpError(409, `Ngày này thuộc kỳ lương "${locked.periodName}" đã chốt, không giải trình được nữa`);
 }
 async function shiftData(employeeCode, workDate) {
-  const [attendanceHoConfig, publicHolidays, shiftTemplates, roster] = await Promise.all([getAppDataValue('attendanceHoConfig'), getAppDataValue('publicHolidays'), getAppDataValue('shiftTemplates'), getAllForCollection('shiftRoster')]);
-  return { attendanceHoConfig, publicHolidays, shiftTemplates, shiftRoster: roster.filter(r => r.employeeCode === employeeCode && r.workDate === workDate) };
+  const [attendanceHoConfig, publicHolidays, shiftTemplates, roster] = await Promise.all([getAppDataValue('attendanceHoConfig'), getAppDataValue('publicHolidays'), getAppDataValue('shiftTemplates'), queryRoster({ from: workDate, to: workDate, employeeCodes: [employeeCode] })]);
+  return { attendanceHoConfig, publicHolidays, shiftTemplates, shiftRoster: roster };
 }
 
 // Nhân viên gửi (hoặc sửa lúc còn chờ duyệt) giải trình của CHÍNH MÌNH: mã nhân viên lấy từ phiên đăng nhập.

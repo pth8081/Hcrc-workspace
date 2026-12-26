@@ -107,6 +107,7 @@ stubModule('lib/appData', {
   withLockedAppDataValue: async (key, fn) => { APP_DATA[key] = await fn(APP_DATA[key]); return APP_DATA[key]; }
 });
 
+require('./_rosterStoreStub')();
 const createRoutes = require('../routes/create');
 const recordRoutes = require('../routes/records');
 

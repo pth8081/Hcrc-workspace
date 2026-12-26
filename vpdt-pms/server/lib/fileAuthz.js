@@ -27,6 +27,7 @@
 // đó không có khái niệm quyền "tải riêng", ai xem được thì tải được.
 const { getAllForCollection, getAllForCollectionCached, getAllTrashItemsCached } = require('./recordStore');
 const { getAttendanceWithFiles } = require('./attendanceStore');
+const { queryRoster, getRosterWithFiles } = require('./rosterStore');
 const { getAllAppData, getAppDataValue, getAppDataValueCached } = require('./appData');
 const { canViewFullProfile } = require('./employeeProfile');
 // canManageOperationRecord() — dùng cho tệp đính kèm "danh mục lớn" của Danh Mục Đầu Tư (estimateItems),
@@ -188,7 +189,7 @@ async function findOwningRecord(fileUrl) {
     getAllForCollectionCached('uniformIssuances'),
     getAllForCollectionCached('uniformTransfers'),
     getAllForCollectionCached('leaveRequests'),
-    getAllForCollectionCached('shiftRoster'),
+    getRosterWithFiles(),
     getAllForCollectionCached('shiftSwapRequests'),
     getAttendanceWithFiles(), // chỉ các bản ghi công có tệp: bảng này rất lớn, xem lib/attendanceStore.js
     // operationWorkItems (cây công việc Thực hiện/Nghiệm thu Vận Hành) — PHÁT HIỆN THIẾU ở đợt rà soát
@@ -599,7 +600,7 @@ async function authorizeFileAccess(user, fileUrl, mode) {
   if (owning.shiftRoster) return canViewShiftRoster(user, owning.item, await getAllAppData());
   if (owning.shiftSwapRequest) {
     const appData = await getAllAppData();
-    return canViewShiftSwapRequest(user, owning.item, { ...appData, shiftRoster: await getAllForCollection('shiftRoster') });
+    return canViewShiftSwapRequest(user, owning.item, { ...appData, shiftRoster: await queryRoster({ ids: [owning.item.requesterRosterId] }) });
   }
   if (owning.attendanceRecord) return canViewEmployeeAttendanceRecord(user, owning.item, await getAllAppData());
   // operationWorkItem — cần thêm operationStoreOpenings/operationRepairs/operationWorkItems (KHÔNG có

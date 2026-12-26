@@ -16,6 +16,7 @@ const { validateAndPrepareCreate } = require('../lib/createValidation');
 const uniformReg = require('../lib/uniformCentralRegistration');
 const attendance = require('../lib/attendance');
 const { queryAttendance } = require('../lib/attendanceStore');
+const { queryRoster } = require('../lib/rosterStore');
 const { findLockedPayrollPeriodForDate, findLockedPayrollPeriodInRange } = require('../lib/payroll');
 const { insertTask, withLockedTaskById, deleteTaskById, getAllTasks, migrateDirectiveTaskLinks } = require('../lib/taskStore');
 const { getAllWorkItems, getWorkItemsBySource, insertWorkItem, withLockedWorkItemById, withLockedWorkItemByIdForDelete, deleteWorkItemById, deleteWorkItemsByIds } = require('../lib/operationWorkItemStore');
@@ -4889,7 +4890,7 @@ async function syncOffboardingToAttendanceAndLeave(hrProcessItem, routeLabel) {
         await withLockedRecordForCollection('leaveRequests', r.id, () => r);
       }
     }
-    const rosterList = await getAllForCollection('shiftRoster');
+    const rosterList = await queryRoster({ employeeCodes: [profile.employeeCode] });
     const updatedRoster = attendance.cancelFutureRosterAfterOffboarding(rosterList, profile.employeeCode, hrProcessItem.lastWorkingDate || new Date().toISOString().slice(0, 10));
     for (const r of updatedRoster) {
       const before = rosterList.find(x => x.id === r.id);
@@ -6889,7 +6890,7 @@ router.post('/leaveRequests/:id/cancel', async (req, res) => {
       // shiftRoster lệch VĨNH VIỄN so với leaveRequests: nhân viên đi làm lại đúng ca cũ nhưng lịch
       // trống, quản lý ca không biết để phân lại. Khôi phục ĐÚNG các dòng do chính đơn này huỷ — xem
       // attendance.restoreRosterForCancelledLeave().
-      const rosterList = await getAllForCollection('shiftRoster');
+      const rosterList = await queryRoster({ employeeCodes: [result.employeeCode] });
       const restoredRoster = attendance.restoreRosterForCancelledLeave(rosterList, result);
       for (const r of restoredRoster) {
         const before = rosterList.find(x => x.id === r.id);
@@ -6979,7 +6980,7 @@ router.post('/leaveRequests/:id/approve', async (req, res) => {
     }
     // Nghỉ theo giờ vẫn đi làm phần còn lại của ca: không huỷ ca.
     if (result.workModel === 'SHIFT_BASED' && result.leaveType !== 'HOURLY') {
-      const rosterList = await getAllForCollection('shiftRoster');
+      const rosterList = await queryRoster({ employeeCodes: [result.employeeCode] });
       affectedRosterIds = rosterList.filter(r => r.employeeCode === result.employeeCode && r.status !== 'CANCELLED'
         && r.workDate >= result.fromDate && r.workDate <= result.toDate).map(r => r.id);
       if (affectedRosterIds.length) {
@@ -7164,7 +7165,7 @@ router.post('/shiftSwapRequests/:id/approve', async (req, res) => {
     const peekItem = swapRequestsPeek.find(s => s.id === itemId);
     if (!peekItem) return res.status(404).json({ error: 'Không tìm thấy yêu cầu đổi ca' });
     const result = await withAppLock(`shift_target:${peekItem.targetEmployeeCode}`, async () => {
-      const rosterList = await getAllForCollection('shiftRoster');
+      const rosterList = await queryRoster({ ids: [peekItem.requesterRosterId], employeeCodes: [peekItem.targetEmployeeCode] });
       // LỖI ĐÃ VÁ (đợt rà soát chuyên sâu mới, mức Cao): duyệt đổi ca TRƯỚC ĐÂY không đối chiếu lại
       // targetEmployeeCode với employeeProfiles — nếu người nhận ca đã NGHỈ VIỆC (offboarding) SAU khi
       // đơn được tạo nhưng TRƯỚC khi được duyệt, ca vẫn bị gán cho mã đó, khiến ca "biến mất" (không ai
@@ -7196,8 +7197,9 @@ router.post('/shiftSwapRequests/:id/reject', async (req, res) => {
   if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
   try {
     const { freshUser } = await getFreshUser(req);
+    const peek = (await getAllForCollection('shiftSwapRequests')).find(s => s.id === itemId);
     const [rosterList, employeeProfiles] = await Promise.all([
-      getAllForCollection('shiftRoster'),
+      queryRoster({ ids: [peek?.requesterRosterId] }),
       getAllForCollection('employeeProfiles')
     ]);
     const result = await withLockedRecordForCollection('shiftSwapRequests', itemId, (item) => {

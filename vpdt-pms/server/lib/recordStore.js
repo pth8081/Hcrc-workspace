@@ -1483,11 +1483,12 @@ function collectRecordFileUrls(value, out = new Set(), depth = 0) {
 async function isFileUrlStillReferenced(pool, fileUrl) {
   const pattern = `%${fileUrl}%`;
   const dedicatedTableNames = [...new Set(Object.values(DEDICATED_TABLES).map(cfg => cfg.table))];
-  // Bản ghi công quá nhiều để quét nội dung: tra theo danh sách bản ghi có tệp.
+  // Bản ghi công và phân ca quá nhiều để quét nội dung: tra theo danh sách bản ghi có tệp.
   const attendanceFiles = await require('./attendanceStore').getAttendanceWithFiles();
-  if (attendanceFiles.some(r => JSON.stringify(r).includes(fileUrl))) return true;
+  const rosterFiles = await require('./rosterStore').getRosterWithFiles();
+  if ([...attendanceFiles, ...rosterFiles].some(r => JSON.stringify(r).includes(fileUrl))) return true;
   const queries = [
-    ...dedicatedTableNames.filter(t => t !== 'AttendanceRecords').map(t => `SELECT TOP 1 1 AS c FROM dbo.${t} WHERE Payload LIKE @pat`),
+    ...dedicatedTableNames.filter(t => t !== 'AttendanceRecords' && t !== 'ShiftRoster').map(t => `SELECT TOP 1 1 AS c FROM dbo.${t} WHERE Payload LIKE @pat`),
     'SELECT TOP 1 1 AS c FROM dbo.TrashBin WHERE Payload LIKE @pat',
     'SELECT TOP 1 1 AS c FROM dbo.AppData WHERE DataValue LIKE @pat',
     // dbo.OperationWorkItems (lib/operationWorkItemStore.js) — bảng RIÊNG, KHÔNG nằm trong

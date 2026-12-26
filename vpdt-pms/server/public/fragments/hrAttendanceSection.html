@@ -141,18 +141,23 @@
         <div data-pane="ROSTER" id="hacRosterManageWrap" class="hidden space-y-2">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <h3 class="font-bold text-sm text-gray-800">📅 Lịch Phân Ca Siêu Thị</h3>
-            <button type="button" data-op="openHacRosterModal" class="bg-teal-600 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-teal-700">➕ Phân Ca Mới</button>
+            <button type="button" id="btnHacRosterNew" data-op="openHacRosterModal" class="hidden bg-teal-600 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-teal-700">➕ Phân Ca Mới</button>
           </div>
-          <div class="overflow-x-auto">
-            <table class="w-full text-xs">
-              <thead><tr class="border-b bg-gray-50">
-                <th class="p-2 text-left">Mã NV</th><th class="p-2 text-left">Ngày</th><th class="p-2 text-left">Ca</th>
-                <th class="p-2 text-left">Siêu Thị</th><th class="p-2 text-left">Trạng Thái</th><th class="p-2 text-left">Thao Tác</th>
-              </tr></thead>
-              <tbody id="hacRosterBody"></tbody>
-            </table>
-            <p id="hacRosterEmpty" class="hidden text-center text-gray-400 text-xs py-4">Chưa có lịch phân ca nào.</p>
+          <div class="flex flex-wrap items-end gap-2 text-xs">
+            <div id="hacRosterStoreWrap" class="hidden"><label class="block font-semibold text-gray-600 mb-1" for="hacRosterStoreFilter">Siêu Thị</label>
+              <select id="hacRosterStoreFilter" data-op-change="loadHacRosterGrid" class="border p-1.5 rounded max-w-[16rem]"></select></div>
+            <div><label class="block font-semibold text-gray-600 mb-1" for="hacRosterFrom">Từ Ngày</label><input type="date" id="hacRosterFrom" data-op-change="loadHacRosterGrid" class="border p-1.5 rounded"></div>
+            <div><label class="block font-semibold text-gray-600 mb-1" for="hacRosterTo">Đến Ngày</label><input type="date" id="hacRosterTo" data-op-change="loadHacRosterGrid" class="border p-1.5 rounded"></div>
+            <div id="hacRosterImportBtns" class="hidden flex flex-wrap gap-2">
+              <button type="button" data-op="downloadHacRosterTemplate" class="border border-teal-600 text-teal-700 bg-white px-3 py-1.5 rounded font-bold hover:bg-teal-50">⬇️ Tải Mẫu</button>
+              <button type="button" data-op="exportHacRoster" title="Xuất lịch đang có trong khoảng ngày đã chọn, để sửa hoặc đổi ngày rồi up lại" class="border border-teal-600 text-teal-700 bg-white px-3 py-1.5 rounded font-bold hover:bg-teal-50">📥 Xuất File</button>
+              <button type="button" data-op="pickHacRosterFile" class="bg-teal-600 text-white px-3 py-1.5 rounded font-bold hover:bg-teal-700">📤 Up Lịch Từ File</button>
+              <input type="file" id="hacRosterFile" accept=".xlsx" data-op-change="onHacRosterFileChange" data-arg-event="0" class="hidden" aria-label="Chọn file lịch phân ca">
+            </div>
           </div>
+          <p id="hacRosterImportStatus" class="text-xs text-gray-700" role="status"></p>
+          <div id="hacRosterPreview" class="hidden border border-teal-300 bg-teal-50/50 rounded p-3 space-y-2 text-xs"></div>
+          <div id="hacRosterGrid" class="overflow-auto max-h-[70vh]"></div>
         </div>
 
         <div data-pane="SWAP" id="hacSwapApproveWrap" class="hidden space-y-2">

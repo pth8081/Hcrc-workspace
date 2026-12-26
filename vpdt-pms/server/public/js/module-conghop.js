@@ -4,7 +4,7 @@
 //   SELF    - "Của Tôi": mở cho MỌI người có module "hr" (canAccessHrAttendanceModule() ở core.js) — tự
 //             xem chấm công/phép năm/nộp đơn nghỉ phép/lịch phân ca của CHÍNH MÌNH.
 //   APPROVE - "Duyệt Nghỉ Phép": quản lý trực tiếp có quyền hrLeaveApprove (+ HR/admin).
-//   ROSTER  - "Phân Ca Siêu Thị": Quản Lý Siêu Thị (hrShiftRosterManage lập lịch / hrShiftSwapApprove
+//   ROSTER  - "Phân Ca Siêu Thị": Quản Lý Siêu Thị (hrShiftRosterManage lập lịch / hrShiftRosterImport up file / hrShiftSwapApprove
 //             duyệt đổi ca — 2 quyền độc lập, 1 người có thể chỉ có 1 trong 2) + HR/admin (cả 2).
 //   MANAGE  - "Quản Lý & Cấu Hình": HR (hrAttendanceManage) — chấm công toàn công ty, phép năm, cấu hình
 //             giờ hành chính/ngày lễ/mẫu ca, API key máy chấm công.
@@ -39,6 +39,8 @@ let activeHrAttendanceView = 'SELF';
 function canManageHacAttendance(user) { return !!(user?.perms?.admin || user?.perms?.hrAttendanceManage); }
 function canApproveHacLeave(user) { return !!(user?.perms?.admin || user?.perms?.hrAttendanceManage || user?.perms?.hrLeaveApprove); }
 function canManageHacRoster(user) { return !!(user?.perms?.admin || user?.perms?.hrAttendanceManage || user?.perms?.hrShiftRosterManage); }
+function canImportHacRoster(user) { return !!(user?.perms?.admin || user?.perms?.hrAttendanceManage || user?.perms?.hrShiftRosterImport); }
+function canViewHacRosterGrid(user) { return canManageHacRoster(user) || canImportHacRoster(user); }
 function canApproveHacSwap(user) { return !!(user?.perms?.admin || user?.perms?.hrAttendanceManage || user?.perms?.hrShiftSwapApprove); }
 
 // resolveHacApproverRecipientsByFlag() (đợt rà soát chuyên sâu lần 2 trước go-live, mức Trung Bình — thêm
@@ -106,7 +108,7 @@ function renderHrAttendanceModule() {
   // Mục 0 (10/2026): AND thêm checkbox hrAttendanceSelf/ApproveTab/RosterTab/ManageTab.
   const canSelf = hasModuleAccess(currentUser, 'hrAttendanceSelf');
   const canApprove = hasModuleAccess(currentUser, 'hrAttendanceApproveTab') && canApproveHacLeave(currentUser);
-  const canRoster = hasModuleAccess(currentUser, 'hrAttendanceRosterTab') && (canManageHacRoster(currentUser) || canApproveHacSwap(currentUser));
+  const canRoster = hasModuleAccess(currentUser, 'hrAttendanceRosterTab') && (canViewHacRosterGrid(currentUser) || canApproveHacSwap(currentUser));
   const canManageView = hasModuleAccess(currentUser, 'hrAttendanceManageTab') && canManageHacAttendance(currentUser);
   document.getElementById('btnHacViewSelf').classList.toggle('hidden', !canSelf);
   document.getElementById('btnHacViewApprove').classList.toggle('hidden', !canApprove);
@@ -152,7 +154,7 @@ function setHrAttendanceView(view) {
   const hacViewAllowed = {
     SELF: hasModuleAccess(currentUser, 'hrAttendanceSelf'),
     APPROVE: hasModuleAccess(currentUser, 'hrAttendanceApproveTab') && canApproveHacLeave(currentUser),
-    ROSTER: hasModuleAccess(currentUser, 'hrAttendanceRosterTab') && (canManageHacRoster(currentUser) || canApproveHacSwap(currentUser)),
+    ROSTER: hasModuleAccess(currentUser, 'hrAttendanceRosterTab') && (canViewHacRosterGrid(currentUser) || canApproveHacSwap(currentUser)),
     MANAGE: hasModuleAccess(currentUser, 'hrAttendanceManageTab') && canManageHacAttendance(currentUser)
   };
   if (!hacViewAllowed[view]) {
@@ -446,29 +448,12 @@ async function rejectHacLeaveRequest(id) {
 
 // ===================== "Phân Ca Siêu Thị" =====================
 function renderHacRosterView() {
-  const showManage = canManageHacRoster(currentUser);
+  const showManage = canViewHacRosterGrid(currentUser);
   const showSwap = canApproveHacSwap(currentUser);
   document.getElementById('hacRosterManageWrap').classList.toggle('hidden', !showManage);
   document.getElementById('hacSwapApproveWrap').classList.toggle('hidden', !showSwap);
 
-  if (showManage) {
-    const list = [...(DB.shiftRoster || [])].sort((a, b) => b.workDate.localeCompare(a.workDate));
-    const body = document.getElementById('hacRosterBody');
-    document.getElementById('hacRosterEmpty').classList.toggle('hidden', list.length > 0);
-    body.innerHTML = list.map(r => {
-      const tpl = (DB.shiftTemplates || []).find(t => t.id === r.shiftTemplateId);
-      const canCancel = r.status !== 'CANCELLED' && (currentUser.perms?.admin || currentUser.perms?.hrAttendanceManage || (currentUser.perms?.hrShiftRosterManage && r.storeCode === currentUser.dept));
-      return `
-      <tr class="border-b hover:bg-gray-50">
-        <td class="p-2 font-mono">${escapeHtml(r.employeeCode)}</td>
-        <td class="p-2">${escapeHtml(r.workDate)}</td>
-        <td class="p-2">${escapeHtml(tpl ? `${tpl.shiftCode} (${hacShiftTimes(tpl)})` : '—')}</td>
-        <td class="p-2">${escapeHtml(r.storeCode || '')}</td>
-        <td class="p-2">${HAC_ROSTER_STATUS_LABELS[r.status] || escapeHtml(r.status)}</td>
-        <td class="p-2">${canCancel ? `<button type="button" data-op="cancelHacRoster" data-arg0="${r.id}" class="bg-gray-200 text-gray-700 px-2 py-1 rounded text-[11px] font-bold hover:bg-gray-300">Huỷ</button>` : ''}</td>
-      </tr>
-    `; }).join('');
-  }
+  if (showManage) initHacRosterGrid();
 
   if (showSwap) {
     const list = (DB.shiftSwapRequests || []).filter(s => s.status === 'PENDING');
@@ -512,6 +497,175 @@ function hacApplySwapUpdate(item) {
   if (idx >= 0) DB.shiftSwapRequests[idx] = item; else DB.shiftSwapRequests.unshift(item);
 }
 
+// ---- Lịch phân ca của một siêu thị: bảng nhân viên × ngày, lấy từ /api/shift-roster ----
+let hacRosterGridSeq = 0; // chỉ vẽ kết quả của lượt tải mới nhất
+let hacRosterImport = null; // { importId, store, changes, ..., saving, done }
+const hacRosterCompanyWide = () => !!(currentUser?.perms?.admin || (currentUser?.perms?.hrAttendanceManage && hasModuleAccess(currentUser, 'hrAttendanceManageTab')));
+function initHacRosterGrid() {
+  const from = document.getElementById('hacRosterFrom'), to = document.getElementById('hacRosterTo');
+  if (!from.value || !to.value) {
+    const now = new Date();
+    from.value = hacLocalDay(new Date(now.getFullYear(), now.getMonth(), 1));
+    to.value = hacLocalDay(new Date(now.getFullYear(), now.getMonth() + 1, 0));
+  }
+  const sel = document.getElementById('hacRosterStoreFilter'), wide = hacRosterCompanyWide();
+  document.getElementById('hacRosterStoreWrap').classList.toggle('hidden', !wide);
+  if (wide) {
+    const keep = sel.value;
+    sel.innerHTML = '<option value="">-- Chọn siêu thị --</option>' + (DB.stores || []).map(s => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join('');
+    sel.value = (DB.stores || []).includes(keep) ? keep : '';
+  }
+  document.getElementById('btnHacRosterNew').classList.toggle('hidden', !canManageHacRoster(currentUser));
+  document.getElementById('hacRosterImportBtns').classList.toggle('hidden', !canImportHacRoster(currentUser));
+  loadHacRosterGrid();
+}
+function hacRosterQuery() {
+  return new URLSearchParams({ store: hacRosterCompanyWide() ? document.getElementById('hacRosterStoreFilter').value : '', from: document.getElementById('hacRosterFrom').value, to: document.getElementById('hacRosterTo').value });
+}
+// cell(mã, ngày) → { html, cls } hoặc null.
+function hacRosterTableHTML(employees, days, cell) {
+  const weekday = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
+  const dow = (d) => new Date(`${d}T00:00:00`).getDay();
+  return `<table class="text-xs border-collapse"><thead><tr class="bg-gray-100">
+      <th class="sticky left-0 top-0 z-20 bg-gray-100 border p-1.5 text-left whitespace-nowrap">Nhân Viên</th>
+      ${days.map(d => `<th class="sticky top-0 z-10 border p-1.5 text-center ${[0, 6].includes(dow(d)) ? 'bg-amber-100' : 'bg-gray-100'}">${weekday[dow(d)]}<br>${d.slice(8)}/${d.slice(5, 7)}</th>`).join('')}</tr></thead>
+    <tbody>${employees.map(e => `<tr><td class="sticky left-0 bg-white border p-1.5 whitespace-nowrap"><b>${escapeHtml(e.name || e.code)}</b> <span class="text-gray-600 font-mono">${escapeHtml(e.code)}</span>${e.other ? ' <span class="text-amber-700">(đã chuyển/nghỉ)</span>' : ''}</td>
+      ${days.map(d => { const c = cell(e.code, d); return `<td class="border p-1 text-center whitespace-nowrap ${c?.cls || ''}">${c?.html || ''}</td>`; }).join('')}</tr>`).join('')}</tbody></table>`;
+}
+const hacShiftById = (id) => (DB.shiftTemplates || []).find(t => t.id === id);
+const hacShiftCode = (id) => (id == null ? 'OFF' : hacShiftById(id)?.shiftCode || '?');
+async function loadHacRosterGrid() {
+  const box = document.getElementById('hacRosterGrid'), q = hacRosterQuery(), seq = ++hacRosterGridSeq;
+  const say = (text) => { box.innerHTML = `<p class="text-center text-gray-600 text-xs py-4">${escapeHtml(text)}</p>`; };
+  if (hacRosterCompanyWide() && !q.get('store')) return say('Chọn siêu thị để xem lịch phân ca.');
+  if (!q.get('from') || !q.get('to')) return say('Chọn Từ Ngày và Đến Ngày.');
+  if (!box.innerHTML) say('⏳ Đang tải...');
+  try {
+    const res = await fetch(`/api/shift-roster/grid?${q}`);
+    if (res.status === 401) return handleSessionExpired();
+    const data = await res.json().catch(() => ({}));
+    if (seq !== hacRosterGridSeq) return;
+    if (!res.ok) return say(`⛔ ${data.error || 'Không tải được lịch phân ca'}`);
+    if (!data.employees.length) return say('Siêu thị này chưa có nhân viên làm theo ca.');
+    const byKey = new Map(data.roster.map(r => [`${r.employeeCode}|${r.workDate}`, r])), canCancel = canManageHacRoster(currentUser);
+    box.innerHTML = hacRosterTableHTML(data.employees, data.days, (code, day) => {
+      const r = byKey.get(`${code}|${day}`);
+      if (!r) return null;
+      const t = hacShiftById(r.shiftTemplateId), title = `${t ? `${t.shiftName} (${hacShiftTimes(t)})` : 'Mẫu ca đã xoá'}${r.status === 'SWAPPED' ? ', đã đổi ca' : ''}`;
+      const text = `${escapeHtml(hacShiftCode(r.shiftTemplateId))}${r.status === 'SWAPPED' ? ' 🔁' : ''}`;
+      return { html: canCancel ? `<button type="button" data-op="cancelHacRoster" data-arg0="${r.id}" title="${escapeHtml(title)}. Bấm để huỷ ca" class="font-bold text-teal-800 hover:underline px-1">${text}</button>` : `<span class="font-bold text-teal-800" title="${escapeHtml(title)}">${text}</span>` };
+    });
+  } catch (e) { if (seq === hacRosterGridSeq) say(`⛔ Không thể kết nối tới máy chủ: ${e.message}`); }
+}
+
+// ---- Up lịch bằng Excel: tải mẫu → sửa ngoài Excel → chọn file → xem trước → xác nhận mới ghi ----
+const setHacRosterStatus = (text) => { document.getElementById('hacRosterImportStatus').textContent = text; };
+function downloadHacRosterTemplate() { return downloadHacRosterFile('template', 'MauLichPhanCa'); }
+function exportHacRoster() { return downloadHacRosterFile('export', 'LichPhanCa'); }
+function downloadHacRosterFile(route, name) {
+  const q = hacRosterQuery();
+  if (hacRosterCompanyWide() && !q.get('store')) return alert('⛔ Vui lòng chọn siêu thị trước.');
+  if (!q.get('from') || !q.get('to')) return alert('⛔ Vui lòng chọn Từ Ngày và Đến Ngày.');
+  return downloadFileFromServerGet(`/api/shift-roster/${route}?${q}`, `${name}_${q.get('from')}_${q.get('to')}.xlsx`);
+}
+function pickHacRosterFile() {
+  if (hacRosterCompanyWide() && !hacRosterQuery().get('store')) return alert('⛔ Vui lòng chọn siêu thị trước.');
+  document.getElementById('hacRosterFile').click();
+}
+async function onHacRosterFileChange(event) {
+  const file = event.target.files[0];
+  event.target.value = ''; // cho phép chọn lại đúng file đó
+  if (!file || hacRosterImport?.saving) return;
+  hacRosterImport = null;
+  renderHacRosterPreview();
+  setHacRosterStatus('⏳ Đang đọc file...');
+  const formData = new FormData();
+  formData.append('file', file);
+  try {
+    const res = await fetch(`/api/shift-roster/parse?${hacRosterQuery()}`, { method: 'POST', body: formData });
+    if (res.status === 401) return handleSessionExpired();
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) return setHacRosterStatus(`⛔ ${data.error || 'Không đọc được file'}`);
+    hacRosterImport = { ...data, importId: `${Date.now()}-${Math.random().toString(36).slice(2, 12)}`, done: 0 };
+    setHacRosterStatus('');
+    renderHacRosterPreview();
+  } catch (e) { setHacRosterStatus(`⛔ Không thể kết nối tới máy chủ: ${e.message}`); }
+}
+function renderHacRosterPreview() {
+  const box = document.getElementById('hacRosterPreview'), st = hacRosterImport;
+  box.classList.toggle('hidden', !st);
+  if (!st) { box.innerHTML = ''; return; }
+  const count = (fn) => st.changes.filter(fn).length;
+  const added = count(c => c.before === null), off = count(c => c.shiftTemplateId === null), edited = st.changes.length - added - off;
+  const list = (title, cls, rows) => (rows.length ? `<details class="border rounded p-2 ${cls}" ${rows.length <= 20 ? 'open' : ''}><summary class="font-bold cursor-pointer">${title}</summary>
+      <ul class="list-disc pl-4 max-h-40 overflow-y-auto">${rows.slice(0, 300).map(t => `<li>${escapeHtml(t)}</li>`).join('')}${rows.length > 300 ? `<li>... và ${rows.length - 300} dòng nữa</li>` : ''}</ul></details>` : '');
+  const skippedText = (st.skipped || []).map(c => `${c.employeeCode}, ${formatDateVN(c.workDate)}: ${c.reason}`);
+  const byKey = new Map(st.changes.map(c => [`${c.employeeCode}|${c.workDate}`, c]));
+  const employees = st.employees.filter(e => st.changes.some(c => c.employeeCode === e.code)), days = [...new Set(st.changes.map(c => c.workDate))].sort();
+  const grid = employees.length * days.length > 8000 ? '<p class="text-gray-700">Lịch quá dài để hiện bảng xem trước, vui lòng xem số lượng ở trên.</p>'
+    : `<div class="overflow-auto max-h-[50vh] bg-white">${hacRosterTableHTML(employees, days, (code, day) => {
+      const c = byKey.get(`${code}|${day}`);
+      if (!c) return null;
+      const to = escapeHtml(hacShiftCode(c.shiftTemplateId));
+      return c.before === null ? { html: `<b>${to}</b>`, cls: 'bg-green-100' } : { html: `<s class="text-gray-600">${escapeHtml(hacShiftCode(c.before))}</s> <b>${to}</b>`, cls: c.shiftTemplateId === null ? 'bg-red-100' : 'bg-amber-100' };
+    })}</div>`;
+  box.innerHTML = `<p class="font-bold text-sm">📄 ${escapeHtml(st.fileName)}, ${escapeHtml(st.store)}, ${formatDateVN(st.days[0])} đến ${formatDateVN(st.days.at(-1))}</p>
+    <p><span class="bg-green-100 px-1.5 py-0.5 rounded">Phân mới <b>${added}</b></span> <span class="bg-amber-100 px-1.5 py-0.5 rounded">Đổi ca <b>${edited}</b></span>
+      <span class="bg-red-100 px-1.5 py-0.5 rounded">Bỏ ca <b>${off}</b></span> <span class="bg-gray-100 px-1.5 py-0.5 rounded">Không đổi <b>${st.same}</b></span></p>
+    ${st.keptBlank ? `<p class="text-amber-800">⚠️ ${st.keptBlank} ô để trống đang có ca trên phần mềm: giữ nguyên ca cũ. Muốn bỏ ca thì ghi OFF vào ô đó.</p>` : ''}
+    ${list(`⛔ ${st.errors.length} lỗi, các ô này không được ghi`, 'border-red-300 bg-red-50 text-red-800', st.errors.map(e => `Dòng ${e.row}: ${e.message}`))}
+    ${list(`⚠️ ${skippedText.length} ô bỏ qua`, 'border-amber-300 bg-amber-50 text-amber-900', skippedText)}
+    ${st.changes.length ? grid : '<p>Không có ô nào cần thay đổi.</p>'}
+    <div class="flex gap-2">
+      ${st.changes.length ? `<button type="button" data-op="confirmHacRosterImport" ${st.saving ? 'disabled' : ''} class="bg-teal-600 text-white px-4 py-1.5 rounded font-bold hover:bg-teal-700 disabled:opacity-50">${st.saving ? `⏳ Đang ghi ${st.done}/${st.changes.length}...` : `✅ Xác Nhận Ghi ${st.changes.length} Ô`}</button>` : ''}
+      <button type="button" data-op="cancelHacRosterImport" ${st.saving ? 'disabled' : ''} class="bg-gray-200 text-gray-800 px-4 py-1.5 rounded font-bold hover:bg-gray-300 disabled:opacity-50">${st.changes.length ? 'Huỷ' : 'Đóng'}</button>
+    </div>`;
+}
+function cancelHacRosterImport() {
+  if (hacRosterImport?.saving) return;
+  hacRosterImport = null;
+  renderHacRosterPreview();
+}
+async function confirmHacRosterImport() {
+  const st = hacRosterImport;
+  if (!st || st.saving || !st.changes.length) return;
+  st.saving = true; st.done = 0;
+  let written = 0, late = [], error = '';
+  try {
+    for (let i = 0; i < st.changes.length; i += 200) {
+      setHacRosterStatus(`⏳ Đang ghi ${i}/${st.changes.length} ô, vui lòng không đóng trang...`);
+      renderHacRosterPreview();
+      const items = st.changes.slice(i, i + 200).map(({ employeeCode, workDate, shiftTemplateId }) => ({ employeeCode, workDate, shiftTemplateId }));
+      const res = await fetch('/api/shift-roster/apply', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ store: st.store, importId: st.importId, items }) });
+      if (res.status === 401) { st.saving = false; return handleSessionExpired(); }
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) { error = data.error || 'Không ghi được'; break; }
+      written += data.changed; late.push(...(data.skipped || [])); st.done = i + items.length;
+    }
+  } catch (e) { error = `Không thể kết nối tới máy chủ: ${e.message}`; }
+  st.saving = false;
+  if (error) {
+    setHacRosterStatus(`⛔ ${error}. Đã ghi ${written} ô. Bấm Xác Nhận lại để ghi tiếp, ô đã ghi không bị ghi trùng.`);
+    renderHacRosterPreview();
+  } else {
+    hacRosterImport = null;
+    renderHacRosterPreview();
+    showHacRosterDays(st.days);
+    setHacRosterStatus(`✅ Đã ghi ${written} ô lịch phân ca.${late.length ? ` Bỏ qua ${late.length} ô vì vừa có thay đổi: ${late.slice(0, 3).map(c => `${c.employeeCode} ${formatDateVN(c.workDate)} (${c.reason})`).join('; ')}` : ''}`);
+  }
+  loadHacRosterGrid();
+}
+
+// Lịch vừa ghi nằm ngoài khoảng ngày đang xem (đổi ngày trong file) thì chuyển bảng tới đó. Bảng chỉ hiện tối đa 62 ngày.
+function showHacRosterDays(days) {
+  const from = document.getElementById('hacRosterFrom'), to = document.getElementById('hacRosterTo');
+  if (!days?.length || (from.value <= days[0] && to.value >= days.at(-1))) return;
+  const limit = new Date(`${days[0]}T00:00:00`);
+  limit.setDate(limit.getDate() + 61);
+  from.value = days[0];
+  to.value = days.at(-1) < hacLocalDay(limit) ? days.at(-1) : hacLocalDay(limit);
+}
+
 function openHacRosterModal() {
   document.getElementById('hacRosterForm').reset();
   const sel = document.getElementById('hacRosterShiftTemplateId');
@@ -553,7 +707,7 @@ async function cancelHacRoster(id) {
   try {
     const result = await callRecordAction('shiftRoster', id, 'cancel', {});
     hacApplyRosterUpdate(result.item);
-    renderHacRosterView();
+    loadHacRosterGrid();
   } catch (err) {
     alert('⛔ ' + err.message);
   }

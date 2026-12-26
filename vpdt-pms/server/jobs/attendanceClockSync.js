@@ -4,6 +4,7 @@
 const { getAppDataValue, setAppDataValueIfMissing, withLockedAppDataValue } = require('../lib/appData');
 const { getAllForCollection, createForCollection, withLockedRecordForCollection, withAppLock } = require('../lib/recordStore');
 const { queryAttendance, getAttendanceRecord } = require('../lib/attendanceStore');
+const { queryRoster } = require('../lib/rosterStore');
 const { getSourceConfig, fetchPunches } = require('../lib/attendanceSource');
 const attendance = require('../lib/attendance');
 const { unitOf } = require('../lib/attendanceBoard');
@@ -57,7 +58,7 @@ async function claim(force) {
   return got;
 }
 const keepClaim = () => withLockedAppDataValue(STATE_KEY, (cur) => ({ ...(cur || {}), runningSince: new Date().toISOString() }));
-const saveState = (patch) => withLockedAppDataValue(STATE_KEY, (cur) => ({ ...(cur || {}), ...patch, runningSince: null }));
+const saveState = (patch, doneRecheck) => withLockedAppDataValue(STATE_KEY, (cur) => ({ ...(cur || {}), ...patch, runningSince: null, ...(doneRecheck && cur?.recheckFrom?.at === doneRecheck.at ? { recheckFrom: null } : {}) }));
 
 async function runAttendanceSync({ force = false } = {}) {
   const cfg = await getSourceConfig();
@@ -69,10 +70,12 @@ async function runAttendanceSync({ force = false } = {}) {
     const today = attendance.localDateStr(startedAt);
     const sourceKey = ['host', 'database', 'view', 'syncFrom', 'colStore', 'colEmployee', 'colTime'].map(k => cfg[k]).join('|');
     const sameSource = state.sourceKey === sourceKey;
-    const isFull = force || !sameSource || !state.lastFullAt || startedAt - new Date(state.lastFullAt) >= FULL_EVERY_MS;
+    const recheck = state.recheckFrom || null; // siêu thị vừa up lịch cho ngày đã qua: xét lại từ ngày đó (routes/shiftRosterImport.js)
+    const isFull = force || recheck || !sameSource || !state.lastFullAt || startedAt - new Date(state.lastFullAt) >= FULL_EVERY_MS;
     let from = shiftDay(today, !sameSource ? -MAX_BACKFILL_DAYS : force ? -FORCE_DAYS : isFull ? -FULL_DAYS : -1);
     // Mất kết nối nhiều ngày rồi có lại, hoặc lượt trước có ngày lỗi: lấy tiếp từ chỗ dở.
     if (isFull && state.coveredTo && state.coveredTo < from) from = shiftDay(state.coveredTo, 1);
+    if (recheck && recheck.from < from) from = recheck.from;
     if (from < shiftDay(today, -MAX_BACKFILL_DAYS)) from = shiftDay(today, -MAX_BACKFILL_DAYS);
     if (from < cfg.syncFrom) from = cfg.syncFrom;
     // Lấy lùi thêm 1 ngày: ca đêm hôm trước tan vào sáng ngày `from`.
@@ -85,7 +88,7 @@ async function runAttendanceSync({ force = false } = {}) {
       getAllForCollection('payrollPeriods'), queryAttendance({ from: shiftDay(from, -1), to: today })
     ]);
     payrollPeriods = periods;
-    const shiftRoster = (await getAllForCollection('shiftRoster')).filter(r => r.workDate >= shiftDay(from, -2) && r.workDate <= shiftDay(today, 1) && r.status !== 'CANCELLED');
+    const shiftRoster = (await queryRoster({ from: shiftDay(from, -2), to: shiftDay(today, 1) })).filter(r => r.status !== 'CANCELLED');
     const rosterByKey = new Map(shiftRoster.map(r => [`${r.employeeCode}|${r.workDate}`, r]));
     const appData = { attendanceHoConfig: hoConfig, publicHolidays, shiftTemplates, shiftRoster, restamp: force };
     const places = buildPlaceByCode(storeExternalCodes, hoLocationCodes);
@@ -185,7 +188,7 @@ async function runAttendanceSync({ force = false } = {}) {
       lastRunAt: at, lastOkAt: startedAt.toISOString(), lastError: null, silentUnits, lastResult: result, unmatched: [...unmatched, ...kept].slice(0, MAX_UNMATCHED),
       unmatchedTotal: unmatched.length + kept.length, sourceKey,
       dataDays, coveredTo, ...(isFull ? { lastFullAt: at } : {})
-    });
+    }, recheck);
     if (result.written) console.log(`✅ jobs/attendanceClockSync: ghi ${result.written} ngày công (${unmatched.length} dòng chưa khớp).`);
     return { ok: true, ...result, unmatched: unmatched.length };
   } catch (err) {
