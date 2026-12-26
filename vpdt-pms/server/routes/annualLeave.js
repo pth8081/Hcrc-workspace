@@ -77,7 +77,7 @@ router.get('/mine', wrap('/mine', async (req, res) => {
   const [profiles, balances, leaves, rules] = await Promise.all([getAppDataValue('employeeProfiles'), getAllForCollection('leaveBalances'), getAllForCollection('leaveRequests'), loadRules()]);
   const me = (profiles || []).find(p => p.username && p.username === req.freshUser.username), year = Number(day.slice(0, 4));
   const balance = me ? balances.find(b => b.employeeCode === me.employeeCode && b.year === year) : null;
-  res.json({ year, accrual: rules.policy.accrual, leave: balance ? leave.summarize(balance, leaves, { ...rules, day }) : null });
+  res.json({ year, accrual: rules.policy.accrual, leave: balance ? leave.summarize(balance, leaves, { ...rules, day, today: today() }) : null });
 }));
 
 // ===== Báo cáo =====
@@ -93,7 +93,7 @@ async function buildReport(req) {
   const balOf = new Map(balances.filter(b => b.year === year).map(b => [b.employeeCode, b])), leavesOf = byPerson(leaves), creditOf = byPerson(credits);
   let rows = scope.staff.map(e => {
     const b = balOf.get(e.code), own = leavesOf.get(e.code) || [], comp = overtime.compBalance(overtime.creditsOf(creditOf.get(e.code) || []), overtime.debitsOf(own), today());
-    return { code: e.code, name: e.name, dept: e.dept, balanceId: b?.id || null, leave: b ? leave.summarize(b, own, { ...rules, day }) : null, comp: { credited: comp.credited, used: comp.used, left: comp.left, expired: comp.expired } };
+    return { code: e.code, name: e.name, dept: e.dept, balanceId: b?.id || null, leave: b ? leave.summarize(b, own, { ...rules, day, today: today() }) : null, comp: { credited: comp.credited, used: comp.used, left: comp.left, expired: comp.expired } };
   });
   if (STATUS[req.query.status]) rows = rows.filter(STATUS[req.query.status]);
   rows.sort((a, b) => a.dept.localeCompare(b.dept, 'vi') || a.code.localeCompare(b.code));

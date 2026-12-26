@@ -4930,7 +4930,7 @@ const CREATE_MODULE_CONFIGS = {
         if (new Date().getFullYear() > year && (appData.leaveBalances || []).some(b => b.employeeCode === profile.employeeCode && b.year === year + 1 && b.carryDays > 0)) throw new CreateError(400, `Phép năm ${year} còn lại đã chuyển sang năm ${year + 1}, không nộp đơn phép năm cho ngày nghỉ của năm ${year} được nữa. Vui lòng liên hệ Nhân Sự`);
         // Đơn đang chờ duyệt cũng tạm trừ: nộp là giữ chỗ, bị từ chối hoặc huỷ thì tự trả lại (usedDays chỉ tăng lúc duyệt).
         const annualLeave = require('./annualLeave');
-        try { valid.availableAtSubmit = annualLeave.assertCanRequest(balance, collection, valid, { policy: annualLeave.resolvePolicy(appData.leavePolicy), publicHolidays: appData.publicHolidays }); } catch (err) { throw new CreateError(err.status || 500, `${err.message}${guidance}`); }
+        try { valid.availableAtSubmit = annualLeave.assertCanRequest(balance, collection, valid, { policy: annualLeave.resolvePolicy(appData.leavePolicy), publicHolidays: appData.publicHolidays, today: attendance.localDateStr(new Date()) }); } catch (err) { throw new CreateError(err.status || 500, `${err.message}${guidance}`); }
       }
       // LỖI ĐÃ VÁ (đợt rà soát chuyên sâu cụm Nhân Sự, 10/2026, mức Cao): trước đây CHỈ xét đơn đang
       // PENDING — nộp lại đúng khoảng ngày của 1 đơn ĐÃ DUYỆT vẫn qua được, và khi đơn thứ 2 được duyệt
