@@ -81,7 +81,9 @@ function setInternalSubTab(subTab) {
   // pin-field/chuyên đề/nhãn form bên dưới) vì toàn bộ logic còn lại giả định chỉ còn NEWS/SHARE.
   if (subTab === 'QNA') {
     renderDynamicInputsForModule('HR_FEEDBACK', 'dynamicFieldsContainer_HR_FEEDBACK');
+    PANE_GROUPS.internalQna.current = null; // mỗi lần vào lại thì bắt đầu ở form gửi
     renderHrFeedbackInbox();
+    if (PANE_GROUPS.internalQna.pending().LIST) setPane('internalQna', 'LIST');
     return;
   }
 

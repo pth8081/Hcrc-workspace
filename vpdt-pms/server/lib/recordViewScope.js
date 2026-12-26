@@ -1553,14 +1553,14 @@ function filterLaborContractsForUser(items, user) {
 // ===== Công & Phép (Nhân Sự, Đợt 3/4 — Phần E tài liệu thiết kế, xem lib/attendance.js) =====
 // attendanceRecords/leaveBalances: dữ liệu cá nhân (giờ chấm công, số ngày phép còn lại) — chính chủ
 // (qua employeeProfiles.username liên kết) + quản lý trực tiếp (isManagerOf) + hrAttendanceManage/admin.
-// Tra theo bảng mã dựng một lần cho mỗi danh sách hồ sơ: lọc hàng nghìn đơn mà mỗi đơn quét cả danh sách thì rất chậm. Bảng giữ chính hồ sơ (không chép
-// username) và dựng lại khi số hồ sơ đổi; không thấy hoặc mã đã khác thì quét lại như cũ, nên kết quả luôn giống cách quét.
+// Tra theo bảng mã dựng một lần cho mỗi danh sách hồ sơ: lọc hàng nghìn đơn mà mỗi đơn quét cả danh sách thì rất chậm. Bảng chỉ giữ vị trí, luôn đọc
+// hồ sơ đang nằm ở vị trí đó; số hồ sơ đổi thì dựng lại, không thấy hoặc mã đã khác thì quét lại như cũ.
 const profileIndexes = new WeakMap();
 function resolveEmployeeUsername(employeeCode, employeeProfiles) {
   if (!employeeProfiles?.length) return null;
   let ix = profileIndexes.get(employeeProfiles);
-  if (!ix || ix.size !== employeeProfiles.length) { ix = { size: employeeProfiles.length, byCode: new Map() }; for (const p of employeeProfiles) if (!ix.byCode.has(p.employeeCode)) ix.byCode.set(p.employeeCode, p); profileIndexes.set(employeeProfiles, ix); }
-  let profile = ix.byCode.get(employeeCode);
+  if (!ix || ix.size !== employeeProfiles.length) { ix = { size: employeeProfiles.length, byCode: new Map() }; employeeProfiles.forEach((p, i) => { if (!ix.byCode.has(p.employeeCode)) ix.byCode.set(p.employeeCode, i); }); profileIndexes.set(employeeProfiles, ix); }
+  let profile = employeeProfiles[ix.byCode.get(employeeCode)];
   if (profile?.employeeCode !== employeeCode) profile = employeeProfiles.find(p => p.employeeCode === employeeCode);
   return profile?.username || null;
 }

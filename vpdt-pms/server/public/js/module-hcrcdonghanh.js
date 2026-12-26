@@ -43,6 +43,7 @@ const HR_FEEDBACK_STATUS_BADGES = {
 PANE_GROUPS.internalQna = {
   barId: 'internalQnaPaneBar', rootId: 'internalQnaSection', tab: () => activeInternalSubTab,
   panes: { QNA: [['FORM', '🤝 Gửi Câu Hỏi'], ['LIST', '📨 Câu Hỏi Của Tôi']] },
+  noRemember: ['FORM', 'LIST'], // có câu trả lời chưa đọc thì mở thẳng danh sách (setInternalSubTab), còn lại vào form gửi
   pending: () => ({ LIST: (DB.hrFeedback || []).filter(q => q.creator === currentUser?.username && q.status === 'ANSWERED' && q.employeeUnread).length }) // đã trả lời, chưa đọc
 };
 async function submitHrFeedbackQuestion(e) {

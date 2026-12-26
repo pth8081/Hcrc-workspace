@@ -21,7 +21,7 @@ function canManageTrainingClassLocal(user, cls) {
 }
 
 // Quyền QUYẾT ĐỊNH (duyệt huỷ, ghi kết quả, chấm bài, xác nhận, đánh giá, cấp chứng chỉ): đúng như máy chủ (lib/recordActions.js) — admin cũng phải có
-// quyền Đào Tạo tương ứng, và không ai tự quyết định cho chính mình. Hai hàm ở trên rộng hơn, chỉ dùng cho việc xem và soạn nội dung.
+// quyền Đào Tạo tương ứng, và không ai tự quyết định cho chính mình. Hai hàm ở trên có thêm admin, chỉ dùng cho việc xem, tạo mới và xoá (máy chủ cho admin làm).
 const TRAINING_SELF_NOTE = '<span class="text-gray-500 italic text-xs">Cần người quản lý đào tạo khác thực hiện</span>';
 const canDecideTraining = (username) => !!currentUser.perms?.trainingManage && username !== currentUser.username;
 const canDecideTrainingClass = (cls, username) => username !== currentUser.username && !!(currentUser.perms?.trainingManage || (currentUser.perms?.trainingInstruct && cls?.instructorUsername && cls.instructorUsername === currentUser.username));
@@ -709,7 +709,7 @@ function renderTrainingClasses() {
     const isPastDeadline = !!(c.registerDeadline && todayStr > c.registerDeadline);
     // Đợt 3: canManageTrainingClassLocal() thay hẳn kiểu so "c.creator === currentUser.username" cũ —
     // trainingManage quản lý được MỌI lớp, trainingInstruct chỉ đúng lớp mình được gán làm giảng viên.
-    const canManageThis = canManageTrainingClassLocal(currentUser, c);
+    const canManageThis = canManageTrainingClassLocal(currentUser, c), canChangeThis = canDecideTrainingClass(c); // xem kết quả | thao tác trên lớp (đúng quyền máy chủ)
     const inviteList = Array.isArray(c.inviteList) ? c.inviteList : [];
     const isInvited = !inviteList.length || inviteList.includes(currentUser.username) || currentUser.perms?.admin;
     let actionHTML;
@@ -737,28 +737,28 @@ function renderTrainingClasses() {
     } else {
       actionHTML = `<button data-op="registerForTrainingClass" data-arg0="${c.id}" class="bg-emerald-600 text-white px-2 py-1 rounded text-xs font-bold hover:bg-emerald-700">Đăng Ký</button>`;
     }
-    const qrHTML = (canManageThis && c.mode === 'OFFLINE' && c.testId != null)
+    const qrHTML = (canChangeThis && c.mode === 'OFFLINE' && c.testId != null)
       ? `<button data-op="openTrainingClassQrModal" data-arg0="${c.id}" class="bg-purple-600 text-white px-2 py-1 rounded text-xs font-bold hover:bg-purple-700 ml-1">📱 Mã QR</button>` : '';
     // Bắt Đầu Lớp/Kết Thúc Lớp (Đợt 3) — chỉ lớp OFFLINE, vòng đời SCHEDULED -> ONGOING -> ENDED.
     let sessionBtnHTML = '';
-    if (canManageThis && c.mode === 'OFFLINE') {
+    if (canChangeThis && c.mode === 'OFFLINE') {
       if (c.sessionState === 'ONGOING') {
         sessionBtnHTML = `<button data-op="endOfflineTrainingClassAction" data-arg0="${c.id}" class="bg-rose-600 text-white px-2 py-1 rounded text-xs font-bold hover:bg-rose-700 ml-1">⏹️ Kết Thúc Lớp</button>`;
       } else if (!c.sessionState || c.sessionState === 'SCHEDULED') {
         sessionBtnHTML = `<button data-op="startOfflineTrainingClassAction" data-arg0="${c.id}" class="bg-amber-600 text-white px-2 py-1 rounded text-xs font-bold hover:bg-amber-700 ml-1">▶️ Bắt Đầu Lớp</button>`;
       }
     }
-    const editHTML = canManageThis
+    const editHTML = canChangeThis
       ? `<button data-op="openEditTrainingClassModal" data-arg0="${c.id}" class="bg-gray-500 text-white px-2 py-1 rounded text-xs font-bold hover:bg-gray-600 ml-1">✏️ Sửa</button>` : '';
     // Đóng/Mở lại ĐĂNG KÝ (9/2026) — đổi c.status OPEN <-> CLOSED, KHÁC hẳn 2 nút Bắt Đầu/Kết Thúc Lớp ở
     // trên (vòng đời BUỔI HỌC của lớp OFFLINE). Trước đây status không có đường đổi nào nên lớp luôn mở
     // đăng ký tới khi hết hạn/đủ sĩ số.
-    const closeRegHTML = canManageThis
+    const closeRegHTML = canChangeThis
       ? (c.status === 'CLOSED'
         ? `<button data-op="reopenTrainingClassRegistrationAction" data-arg0="${c.id}" class="bg-emerald-600 text-white px-2 py-1 rounded text-xs font-bold hover:bg-emerald-700 ml-1">🔓 Mở Lại Đăng Ký</button>`
         : `<button data-op="closeTrainingClassRegistrationAction" data-arg0="${c.id}" class="bg-slate-600 text-white px-2 py-1 rounded text-xs font-bold hover:bg-slate-700 ml-1">🔒 Đóng Đăng Ký</button>`)
       : '';
-    const manageHTML = canManageThis ? `<button data-op="openTrainingResultsModal" data-arg0="${c.id}" class="bg-indigo-600 text-white px-2 py-1 rounded text-xs font-bold hover:bg-indigo-700 ml-1">👥 Kết Quả (${regs.length})</button><button data-op="openTrainingRosterModal" data-arg0="${c.id}" class="bg-teal-600 text-white px-2 py-1 rounded text-xs font-bold hover:bg-teal-700 ml-1">➕ Thêm Học Viên</button>${qrHTML}${sessionBtnHTML}${closeRegHTML}${editHTML}` : '';
+    const manageHTML = canManageThis ? `<button data-op="openTrainingResultsModal" data-arg0="${c.id}" class="bg-indigo-600 text-white px-2 py-1 rounded text-xs font-bold hover:bg-indigo-700 ml-1">👥 Kết Quả (${regs.length})</button>${canChangeThis ? `<button data-op="openTrainingRosterModal" data-arg0="${c.id}" class="bg-teal-600 text-white px-2 py-1 rounded text-xs font-bold hover:bg-teal-700 ml-1">➕ Thêm Học Viên</button>` : ''}${qrHTML}${sessionBtnHTML}${closeRegHTML}${editHTML}` : '';
     // Xoá CHỈ trainingManage/admin (KHÔNG mở cho trainingInstruct dù họ quản lý được lớp này qua
     // canManageTrainingClassLocal() ở trên — xoá là hành động nặng hơn sửa, giữ đúng phạm vi "quyền quản
     // lý đào tạo" như yêu cầu người dùng, mirror ĐÚNG assertCanDeleteTraining() ở routes/records.js).
@@ -1443,7 +1443,7 @@ function renderTrainingPlans() {
       <td class="border p-2 text-center">${p.plannedHours || 0}</td>
       <td class="border p-2 text-center">${pct == null ? '<span class="text-gray-400 italic">—</span>' : `${pct}%`}</td>
       <td class="border p-2 text-center space-x-2">
-        ${canManage ? `<button data-op="openEditTrainingPlan" data-arg0="${p.id}" class="text-blue-600 font-bold hover:underline text-xs">Sửa</button>` : ''}
+        ${canDecideTraining() ? `<button data-op="openEditTrainingPlan" data-arg0="${p.id}" class="text-blue-600 font-bold hover:underline text-xs">Sửa</button>` : ''}
         ${currentUser.perms?.admin ? `<button data-op="deleteTrainingPlanAction" data-arg0="${p.id}" class="text-red-500 font-bold hover:underline text-xs">Xóa</button>` : ''}
       </td>
     </tr>`;
@@ -4540,7 +4540,7 @@ function renderCareerPaths() {
       <div class="mt-2 pt-2 border-t space-y-2">
         <div class="flex gap-2 items-center flex-wrap">
           <input id="cpConfirmUsername_${p.id}" placeholder="Nhập username nhân viên cần xác nhận..." class="border rounded p-1 text-xs flex-1 min-w-[160px]" data-op-input="renderCpEmployeeStageLookup" data-arg0="${p.id}">
-          <button data-op="openEditCareerPath" data-arg0="${p.id}" class="text-blue-600 font-bold hover:underline text-xs">✏️ Sửa</button>
+          ${canDecideTraining() ? `<button data-op="openEditCareerPath" data-arg0="${p.id}" class="text-blue-600 font-bold hover:underline text-xs">✏️ Sửa</button>` : ''}
           <button data-op="deleteCareerPath" data-arg0="${p.id}" class="text-red-500 font-bold hover:underline text-xs">Xóa Lộ Trình</button>
         </div>
         <div id="cpEmployeeStageBox_${p.id}"></div>
@@ -4842,7 +4842,7 @@ function renderOnboardingPathsTable() {
   };
   tbody.innerHTML = pageItems.map(p => {
     const actions = canManage ? `
-      <button data-op="openEditOnboardingPath" data-arg0="${p.id}" class="text-blue-600 font-bold hover:underline mr-2">Sửa</button>
+      ${canDecideTraining() ? `<button data-op="openEditOnboardingPath" data-arg0="${p.id}" class="text-blue-600 font-bold hover:underline mr-2">Sửa</button>` : ''}
       <button data-op="deleteOnboardingPath" data-arg0="${p.id}" class="text-red-500 font-bold hover:underline">Xóa</button>` : '';
     const linkedClass = p.linkedClassId != null ? DB.trainingClasses.find(c => c.id === p.linkedClassId) : null;
     return `<tr class="hover:bg-gray-50">
