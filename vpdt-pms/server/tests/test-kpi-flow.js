@@ -41,7 +41,7 @@ const test = async (n, fn) => { delete appData[kpi.CONFIG_KEY]; w.logs.length = 
   });
   await test('Đổi tên phòng, chức danh, tài khoản thì cấu hình KPI đổi theo', async () => {
     await save({ type: 'DEPT', depts: ['Marketing'], levels: [T('Trưởng phòng'), N('gd')] }); const keep = structuredClone(appData.attendanceFlow);
-    await rename.cascadeUsernameChangesToAttendanceFlow([{ oldValue: 'gd', newValue: 'gd9' }], []); assert.deepStrictEqual(appData[kpi.CONFIG_KEY].deptRules[0].levels[1].usernames, ['gd9']); await rename.cascadeUsernameChangesToAttendanceFlow([], ['gd9']); assert.deepStrictEqual(appData[kpi.CONFIG_KEY].deptRules[0].levels[1].usernames, ['(đã xoá)']); appData.attendanceFlow = keep;
+    await rename.cascadeUsernameChangesToAttendanceFlow([{ oldValue: 'gd', newValue: 'gd9' }], []); assert.deepStrictEqual(appData[kpi.CONFIG_KEY].deptRules[0].levels[1].usernames, ['gd9']); await rename.cascadeUsernameChangesToAttendanceFlow([], ['gd9']); assert.deepStrictEqual(appData[kpi.CONFIG_KEY].deptRules[0].levels[1].usernames, ['(đã xoá)']); appData[kpi.CONFIG_KEY].deptRules[0].levels.shift(); assert.match(require('../lib/attendanceFlow').planOf(by.nv, kpi.context(appData[kpi.CONFIG_KEY], users)).reason, /^Người đánh giá không còn/); appData.attendanceFlow = keep;
   });
   console.log(`\n==== ${ok}/${ok + bad} scenario(s) passed ====`); server.close(); process.exit(bad ? 1 : 0);
 })();

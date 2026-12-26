@@ -50,12 +50,13 @@ const hacFlowDone = '<span class="inline-block px-2 py-0.5 rounded-full text-[11
 const hacPersonPill = (username) => { const p = hacFlowPerson(username); return hacPill(`👤 ${[p.code, p.name].filter(Boolean).join(' ')}${p.jobTitle ? `, ${p.jobTitle}` : ''}`, 'b'); };
 
 async function loadHacFlow(ui = HAC_FLOW_UI.LEAVE) {
+  const ver = ui.ver = (ui.ver || 0) + 1; // vừa lưu xong hoặc có lượt tải mới hơn thì bỏ kết quả của lượt này
   withHacFlow(ui, renderHacFlowTabs);
-  try { const d = await withHacFlow(ui, () => hacFlowApi('')); withHacFlow(ui, () => { showHacFlow(d); setHacFlowMsg(true, ''); }); } catch (err) { withHacFlow(ui, () => setHacFlowMsg(false, `⛔ ${err.message}`)); }
+  try { const d = await withHacFlow(ui, () => hacFlowApi('')); if (ver !== ui.ver) return; withHacFlow(ui, () => { showHacFlow(d); setHacFlowMsg(true, ''); }); } catch (err) { withHacFlow(ui, () => setHacFlowMsg(false, `⛔ ${err.message}`)); }
 }
 const loadKpiFlow = () => loadHacFlow(HAC_FLOW_UI.KPI);
 function showHacFlow(d) {
-  hacFlowCur().data = d;
+  hacFlowCur().data = d; hacFlowCur().ver = (hacFlowCur().ver || 0) + 1;
   renderHacFlowTabs(); if (d.config && hacFlowCur() === HAC_FLOW_UI.LEAVE) renderHacFlowMain(); renderHacFlowRules();
   hacFlowEl('CheckList').innerHTML = d.people.map(p => `<option value="${escapeHtml([p.code, p.name].filter(Boolean).join(' '))}">${escapeHtml(p.dept)}</option>`).join('');
   checkHacFlow();
@@ -183,7 +184,7 @@ async function saveHacFlowRule(e) {
   e.preventDefault();
   const p = hacFlowPick, left = [...p.left], levels = p.levels.map(l => ({ id: l.id, titles: l.by === 'TITLE' ? [...l.titles] : [], usernames: l.by === 'USER' ? [...l.users] : [] }));
   const ui = p.ui;
-  try { const d = await hacFlowApi('/rules', 'POST', { type: p.type, id: p.id, ...(p.type === 'PERSON' ? { people: left } : p.type === 'DEPT' ? { depts: left } : {}), levels }); closeHacFlowRule(); withHacFlow(ui, () => { showHacFlow(d); setHacFlowMsg(true, ui.saved); }); } catch (err) { document.getElementById('hacFlowModalMsg').textContent = `⛔ ${err.message}`; }
+  try { const d = await hacFlowApi('/rules', 'POST', { type: p.type, id: p.id, ...(p.type === 'PERSON' ? { people: left } : p.type === 'DEPT' ? { depts: left } : {}), levels }); if (hacFlowPick === p) closeHacFlowRule(); withHacFlow(ui, () => { showHacFlow(d); setHacFlowMsg(true, ui.saved); }); } catch (err) { if (hacFlowPick === p) document.getElementById('hacFlowModalMsg').textContent = `⛔ ${err.message}`; else withHacFlow(ui, () => setHacFlowMsg(false, `⛔ Chưa lưu được: ${err.message}`)); } // đã đóng hoặc mở hộp thoại khác thì không đụng vào nó
 }
 async function deleteHacFlowRule(type, id) {
   const ui = hacFlowCur();

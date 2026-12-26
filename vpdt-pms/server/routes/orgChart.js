@@ -803,7 +803,7 @@ router.post('/recompute-manager-usernames', async (req, res) => {
   }
 });
 
-// Từ v33.04 màn Cấu Hình Đánh Giá KPI dùng /api/kpi-flow (lib/kpiFlow.js). Các route kpi-flow, kpi-evaluators dưới đây chỉ còn để đọc lại quan hệ theo vị trí đã lưu trong từng phiên bản cây.
+// Từ v33.04 màn Cấu Hình Đánh Giá KPI dùng /api/kpi-flow (lib/kpiFlow.js). Các route kpi-flow, kpi-evaluators dưới đây thao tác trên quan hệ theo vị trí lưu trong từng phiên bản cây; không màn nào còn gọi và không ảnh hưởng cấu hình mới.
 // GET /api/org-chart/kpi-flow — luồng đánh giá KPI của version đang APPLIED (kèm tên hiển thị + người
 // hiện đang giữ mỗi vị trí, để client vẽ ngay không cần tính lại).
 router.get('/kpi-flow', async (req, res) => {

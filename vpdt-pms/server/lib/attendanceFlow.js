@@ -47,7 +47,7 @@ function indexOf(users) {
   return ix;
 }
 // opts: nơi khác dùng chung cách khai theo người/phòng/siêu thị (lib/kpiFlow.js) thì đổi ai được tính là người duyệt, ai là Nhân Sự và cách gọi.
-const WORDS = { step: 'Bước', selfReason: 'Là người duyệt của đơn vị, chưa chọn ai duyệt cho mình', lockedReason: 'Người duyệt đã khoá tài khoản hoặc bị khoá tab Duyệt Đơn', levels: 'bước quản lý', needLevel: 'bước duyệt', who: 'người duyệt', selfError: 'không thể tự duyệt phiếu của mình' };
+const WORDS = { step: 'Bước', selfReason: 'Là người duyệt của đơn vị, chưa chọn ai duyệt cho mình', goneReason: 'Người duyệt không còn tài khoản', lockedReason: 'Người duyệt đã khoá tài khoản hoặc bị khoá tab Duyệt Đơn', levels: 'bước quản lý', needLevel: 'bước duyệt', who: 'người duyệt', selfError: 'không thể tự duyệt phiếu của mình' };
 function context(saved, users, opts = {}) { const config = resolveConfig(saved), all = users || []; return { config, users: all, ix: indexOf(all), can: opts.can || canOpenApprove, hr: opts.hr || isHr, words: opts.words || WORDS }; }
 // Người bị khoá tài khoản hoặc khoá tab Duyệt Đơn không bấm duyệt được: không tính là người duyệt, để đơn không bị treo.
 function canOpenApprove(u) {
@@ -68,7 +68,7 @@ function planOf(person, ctx) {
   let reason = '';
   if (!steps.some(x => x.users.length)) {
     const titles = [...new Set(levels.flatMap(l => l.titles))];
-    reason = !levels.length ? (source === 'STORE' ? 'Siêu thị chưa có cấu hình' : 'Phòng chưa có cấu hình') : mine >= 0 ? ctx.words.selfReason : all.some(us => us.length) ? ctx.words.lockedReason : titles.length ? `Chưa có ai giữ chức danh ${titles.join(', ')}` : 'Người duyệt không còn tài khoản';
+    reason = !levels.length ? (source === 'STORE' ? 'Siêu thị chưa có cấu hình' : 'Phòng chưa có cấu hình') : mine >= 0 ? ctx.words.selfReason : all.some(us => us.length) ? ctx.words.lockedReason : titles.length ? `Chưa có ai giữ chức danh ${titles.join(', ')}` : ctx.words.goneReason;
   }
   // Bước (sau chỗ của chính người này) không còn ai duyệt: phiếu bỏ qua bước đó, phải báo để khai lại.
   return { steps, source, reason, self: mine >= 0, gaps: steps.filter((x, i) => i > mine && !x.users.length).map(x => x.no) };
