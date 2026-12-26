@@ -217,7 +217,7 @@ router.get('/slips', manageOnly, wrap('/slips', async (req, res) => {
   const byId = new Map((await getAllForCollection('leaveRequests')).map(l => [l.id, l])), profiles = new Map(people.profiles.map(p => [p.employeeCode, p]));
   const items = ids.map(id => byId.get(id)).filter(Boolean).map(l => { const p = profiles.get(l.employeeCode), e = p && toEmployee(p, people); return { ...flow.viewLeave(l, req.freshUser, appData, ctx), employeeName: e?.name || '', employeeDept: e?.dept || '', employeeJobTitle: people.userByName.get(p?.username)?.jobTitle || '' }; });
   if (items.length < ids.length) throw new HttpError(404, 'Có đơn không còn trên hệ thống, vui lòng bấm Xem lại');
-  log(req, 'LEAVE_SLIP_PRINT', items.length === 1 ? items[0].employeeCode : `${items.length} đơn`, `In phiếu đơn nghỉ: ${items.map(l => `NP-${l.id}`).join(', ')}`.slice(0, 500));
+  for (let i = 0; i < items.length; i += 40) log(req, 'LEAVE_SLIP_PRINT', items.length === 1 ? items[0].employeeCode : `${items.length} đơn`, `In phiếu đơn nghỉ: ${items.slice(i, i + 40).map(l => `NP-${l.id}`).join(', ')}`); // mô tả nhật ký tối đa 900 ký tự
   res.json({ items });
 }));
 

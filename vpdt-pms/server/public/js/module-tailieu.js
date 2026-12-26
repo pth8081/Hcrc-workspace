@@ -2100,6 +2100,7 @@ function closeViewDocModal() {
   document.getElementById('viewDocModal').classList.add('hidden');
   document.getElementById('viewModalContent').innerHTML = '';
   document.getElementById('viewModalPrintBtn').classList.remove('hidden');
+  document.getElementById('viewModalWordPrintBtn').classList.add('hidden'); // chỉ dành cho tệp Word, không để sót sang phiếu mở sau
 }
 
 // LỖI THIẾT KẾ ĐÃ VÁ (11/2026, theo yêu cầu người dùng xem demo: "tài liệu có NHIỀU phiên bản cùng Đã

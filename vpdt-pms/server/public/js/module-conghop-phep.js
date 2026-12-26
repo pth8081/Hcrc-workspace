@@ -206,8 +206,8 @@ async function loadHacLeaveFiling() {
 }
 function exportHacLeaveFiling() { return downloadFileFromServerGet(hacLeaveUrl('/requests', { ...hacFilingQuery(), format: 'xlsx' }), `DonNghi_${hacVal('hacLfFrom')}_${hacVal('hacLfTo')}.xlsx`); }
 const hacLeavePicked = () => [...document.querySelectorAll('.hacLfPick:checked')].map(el => el.value);
-function updateHacLeaveBar() { const n = hacLeavePicked().length; document.getElementById('hacLfBar').classList.toggle('hidden', !n); document.getElementById('hacLfPicked').textContent = `Đã chọn ${n} đơn${n > HAC_SLIP_MAX ? ` (in tối đa ${HAC_SLIP_MAX} đơn mỗi lần)` : ''}:`; }
-function toggleHacLeaveAll() { const on = document.getElementById('hacLfAll').checked; document.querySelectorAll('.hacLfPick').forEach(el => { el.checked = on; }); updateHacLeaveBar(); }
+function updateHacLeaveBar() { const n = hacLeavePicked().length; document.getElementById('hacLfBar').classList.toggle('hidden', !n); document.getElementById('hacLfPicked').textContent = `Đã chọn ${n} đơn${document.querySelectorAll('.hacLfPick').length > HAC_SLIP_MAX ? ` (in tối đa ${HAC_SLIP_MAX} đơn mỗi lần, lọc theo ngày hoặc đơn vị để in phần còn lại)` : ''}:`; }
+function toggleHacLeaveAll() { const on = document.getElementById('hacLfAll').checked; document.querySelectorAll('.hacLfPick').forEach((el, i) => { el.checked = on && i < HAC_SLIP_MAX; }); updateHacLeaveBar(); }
 function printHacLeavePicked() { const ids = hacLeavePicked(); if (ids.length > HAC_SLIP_MAX) return alert(`⛔ In tối đa ${HAC_SLIP_MAX} đơn mỗi lần, vui lòng bỏ bớt.`); if (ids.length) return printHacLeaveSlips(ids.join(',')); }
 // Mở khung xem trước, mỗi đơn một trang giấy; bấm In trong khung để in hoặc lưu PDF.
 async function printHacLeaveSlips(ids) {
