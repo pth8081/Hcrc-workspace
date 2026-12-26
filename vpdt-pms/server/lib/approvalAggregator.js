@@ -144,7 +144,7 @@ function computeMyPendingApprovalKeys(user, appData) {
     });
   }
   if (canApproveLicense(user)) {
-    (appData.licenses || []).filter(l => l.status === 'PENDING').forEach(l => keys.push(`license:${l.id}`));
+    (appData.licenses || []).filter(l => l.status === 'PENDING' && l.creator !== user.username).forEach(l => keys.push(`license:${l.id}`));
   }
   // NEED_INFO (yêu cầu bổ sung, KHÔNG đi qua applyWorkflowAction()/pushDeptWorkflowKeys() — xem
   // lib/recordActions.js requestPaymentInfo()) giữ nguyên cờ phẳng canManagePaymentRequests(), khớp
@@ -220,7 +220,7 @@ function computeMyPendingApprovalKeys(user, appData) {
   // lệ admin) — người gửi yêu cầu huỷ (r.creator) không được tự duyệt/từ chối yêu cầu do chính mình
   // gửi, dù có trainingManage/admin. Trước đây chỉ gate phẳng theo quyền, khiến badge/Hub đếm dư các
   // yêu cầu chắc chắn bị 403 khi bấm Duyệt/Từ chối thật (cùng lớp lỗi đã vá cho uniform/shiftSwap).
-  if (user?.perms?.admin || user?.perms?.trainingManage) {
+  if (user?.perms?.trainingManage) {
     (appData.trainingRegistrations || []).filter(r => r.pendingCancellation && r.creator !== user.username).forEach(r => keys.push(`trainingCancel:${r.id}`));
   }
   (appData.tasks || []).filter(t => (t.pendingExtension || t.pendingCancellation) && (t.assignedBy === user.username || user?.perms?.admin)).forEach(t => keys.push(`taskPending:${t.id}`));

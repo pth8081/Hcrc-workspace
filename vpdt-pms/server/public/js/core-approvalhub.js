@@ -264,7 +264,7 @@ function getMyPendingApprovals(user) {
   // Giấy Phép — quyền phẳng licenseApprove/admin, KHÔNG đi qua quy trình phòng ban (khớp
   // canApproveLicense() ở lib/recordActions.js) — cùng khuôn Góc chia sẻ (internalPosts) ở trên.
   if (user.perms?.admin || user.perms?.licenseApprove) {
-    (DB.licenses || []).filter(l => l.status === 'PENDING').forEach(l => {
+    (DB.licenses || []).filter(l => l.status === 'PENDING' && l.creator !== user.username).forEach(l => { // không ai tự duyệt giấy phép mình tải lên, kể cả admin
       items.push({
         type: 'license', typeLabel: '📜 Giấy phép', code: l.displayCode || l.code, title: l.licenseType, dept: l.dept,
         submitter: resolveApprovalHubSubmitter(l, 'creator', 'creatorName'),
@@ -448,7 +448,7 @@ function getMyPendingApprovals(user) {
   }
 
   if (typeof approveCancelTrainingRegAction === 'function') {
-    if (user.perms?.admin || user.perms?.trainingManage) {
+    if (user.perms?.trainingManage) { // đúng quyền máy chủ đòi, admin không có quyền này thì không duyệt được
       // LỖI ĐÃ VÁ (re-audit lần 10, mức Thấp — "Approval Hub thiếu loại trừ tự-liên-quan cho Đào Tạo-
       // huỷ"): mirror đúng assertNotSelfInTrainingAction() (lib/recordActions.js, server ÁP DỤNG THẬT —
       // chặn CỨNG, không có ngoại lệ admin) — người gửi yêu cầu huỷ (r.creator) không được tự duyệt/từ

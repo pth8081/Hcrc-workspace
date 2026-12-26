@@ -83,9 +83,10 @@ async function main() {
       await page.click('[data-op="closeUniformAdjEmpForm"]');
       await shot('#uniformSection', '4-sieu-thi-dang-giu');
     });
-    await run.run('Nhân viên thường: không có hàng tab con, không lộ khối nào khác', async () => {
+    await run.run('Nhân viên thường: chỉ có ba tab con của Đồng Phục Của Tôi, không lộ khối nào khác', async () => {
       await login(NV, 'uniform');
-      assert(!(await page.isVisible('#uniformPaneBar')), 'không có tab con'); eq(await shown('uniformSection'), []);
+      const mine = ['MINE_GOT', 'MINE_BACK', 'MINE_LOST']; eq(await page.$$eval('#uniformPaneBar button', b => b.map(x => x.dataset.arg1)), mine);
+      for (const k of mine) { await go('uniform', k); eq(await shown('uniformSection'), [k]); }
     });
     const lms = tab => page.click(`[data-op="setTrainingLmsTab"][data-arg0="${tab}"]`);
     await run.run('Đào Tạo: danh sách hiện trước, form ở tab con riêng; đủ mọi tab', async () => {

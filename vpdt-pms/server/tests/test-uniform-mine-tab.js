@@ -119,6 +119,7 @@ async function main() {
     });
 
     await run.run('Tự xác nhận "✅ Xác nhận đã trả" (Phiếu Thu Hồi) ngay trong tab "Của Tôi" -> badge đổi', async () => {
+      await page.click('#uniformPaneBar >> text=Bị Thu Hồi');
       await page.click('#uniformMineRecalledTableBody button[data-op="acknowledgeUniformStockAdjustmentAction"]');
       await page.waitForTimeout(150);
       const badgeText = await page.locator('#uniformMineRecalledTableBody').innerText();
