@@ -69,7 +69,10 @@ function slackAt(p, used, month, policy, open = 12) {
 function availableIn(p, used, month, policy, open = 12) {
   const limit = policy.carryUntilMonth, spare = month <= limit ? Math.max(0, p.carry - used[limit]) : 0;
   let best = Infinity;
-  for (let k = month; k <= 12; k++) best = Math.min(best, slackAt(p, used, k, policy, open) + (k > limit ? spare : 0));
+  for (let k = month; k <= 12; k++) {
+    const left = slackAt(p, used, k, policy, open);
+    best = Math.min(best, k > limit && spare ? Math.max(0, left) + spare : left); // đơn xa đã nộp từ trước làm tháng đó âm cũng không ăn vào phép năm trước
+  }
   return round1(Math.max(0, best));
 }
 // Tổng hợp một người, tính đến ngày `day` (YYYY-MM-DD, cùng năm với quỹ). today: ngày đang đăng ký.
@@ -79,7 +82,8 @@ function summarize(balance, leaves, { policy, publicHolidays, day, today }) {
   const carryUsed = Math.min(p.carry, u.used[limit]), expired = month > limit;
   return {
     base: round1(p.base), senior: p.senior, extra: p.extra, carry: p.carry, carryLeft: expired ? 0 : round1(p.carry - carryUsed), carryExpired: expired ? round1(p.carry - carryUsed) : 0, carryUntil: monthEnd(balance.year, limit),
-    total: round1(p.base + p.senior + p.extra), used: u.taken, pending: u.pending, month, available: availableIn(p, u.used, month, policy, open), openMonth: policy.accrual === 'MONTHLY' && open < month ? open : null,
+    total: round1(p.base + p.senior + p.extra), used: u.taken, pending: u.pending, month, available: availableIn(p, u.used, month, policy, open), // Đang xem đúng tháng này: ngày nghỉ của tháng sau được đăng ký gối bao nhiêu.
+    next: policy.accrual === 'MONTHLY' && today?.slice(0, 7) === day.slice(0, 7) && month < 12 ? { month: month + 1, available: availableIn(p, u.used, month + 1, policy, open) } : null, openMonth: policy.accrual === 'MONTHLY' && open < month ? open : null,
     yearLeft: round1(p.base + p.senior + p.extra + (expired ? carryUsed : p.carry) - u.taken - u.pending)
   };
 }
@@ -88,8 +92,9 @@ function assertCanRequest(balance, leaves, request, { policy, publicHolidays, to
   const open = lastOpenMonth(balance.year, today), p = partsOf(balance, policy), before = usage(balance, leaves, publicHolidays), month = Number(request.fromDate.slice(5, 7)), available = availableIn(p, before.used, month, policy, open);
   const add = monthsOf(request, publicHolidays), after = []; add.reduce((s, n, m) => { after[m] = before.used[m] + s + n; return s + n; }, 0);
   for (let k = month; k <= 12; k++) {
-    if (slackAt(p, after, k, policy, open) >= -0.05) continue;
-    const hold = before.pending > 0 ? `. Bạn đang có đơn chờ duyệt giữ ${String(before.pending).replace('.', ',')} ngày` : '';
+    const left = slackAt(p, after, k, policy, open);
+    if (left >= -0.05 || left >= slackAt(p, before.used, k, policy, open) - 0.001) continue; // tháng này âm sẵn, đơn mới dùng phép năm trước nên không lấy thêm
+    const later = round1(before.used[12] - before.used[month]), hold = (before.pending > 0 ? `. Bạn đang có đơn chờ duyệt giữ ${String(before.pending).replace('.', ',')} ngày` : '') + (later > 0 ? `. Các đơn nghỉ của tháng sau đang giữ ${String(later).replace('.', ',')} ngày` : '');
     const late = available >= request.daysCount ? `. Phép năm trước chỉ dùng cho ngày nghỉ đến hết ${monthEnd(balance.year, policy.carryUntilMonth).split('-').reverse().join('/')}, vui lòng tách đơn` : '';
     const num = (n) => String(n).replace('.', ',');
     if (policy.accrual === 'MONTHLY' && open < month && !late) throw new HttpError(400, `Đơn này cần ${num(request.daysCount)} ngày nhưng chỉ còn ${num(available)} ngày${hold}. Đang là tháng ${Number(today.slice(5, 7))} nên ${open ? `chỉ dùng được phép đến hết tháng ${open}/${balance.year}` : `chưa dùng được phép của năm ${balance.year}`}; phép các tháng sau thì tới lúc đó mới đăng ký được`);

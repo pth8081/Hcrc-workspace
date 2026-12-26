@@ -25,7 +25,7 @@ async function loadHacMyLeave() {
   const l = hacMyLeave.leave, card = (cls, title, value, note) => `<div class="${cls} border rounded p-3"><div class="text-[11px] font-semibold text-gray-700">${title}</div><div class="text-sm font-bold mt-1">${value}</div><div class="text-[11px] text-gray-600 mt-0.5">${note}</div></div>`;
   if (!l) { box.innerHTML = card('bg-amber-50 border-amber-200', `Phép năm ${hacMyLeave.year}`, 'Chưa có quỹ phép', 'Vui lòng liên hệ Nhân Sự'); return; }
   const plus = [[l.senior, 'thâm niên'], [l.extra, 'cộng thêm']].filter(([n]) => n > 0).map(([n, t]) => `${hacNum(n)} ${t}`).join(', ');
-  box.innerHTML = card('bg-green-50 border-green-200', `Phép được đăng ký${hacMyLeave.accrual === 'MONTHLY' ? ` (đến tháng ${l.month})` : ''}`, hacDays(l.available), `Đã nghỉ ${hacNum(l.used)}, chờ duyệt ${hacNum(l.pending)}`)
+  box.innerHTML = card('bg-green-50 border-green-200', `Phép được đăng ký${hacMyLeave.accrual === 'MONTHLY' ? ` (đến tháng ${l.month})` : ''}`, hacDays(l.available), `${l.next ? `Cho ngày nghỉ tháng ${l.next.month}: ${hacDays(l.next.available)}. ` : ''}Đã nghỉ ${hacNum(l.used)}, chờ duyệt ${hacNum(l.pending)}`)
     + card('bg-amber-50 border-amber-200', 'Phép năm trước còn dùng được', hacDays(l.carryLeft), l.carryExpired > 0 ? `Đã hết hạn ${hacDays(l.carryExpired)} từ ${formatDateVN(l.carryUntil)}` : l.carry > 0 ? `Có ${hacNum(l.carry)}, hạn dùng ${formatDateVN(l.carryUntil)}` : 'Không có phép chuyển sang')
     + card('bg-blue-50 border-blue-200', 'Phép còn nếu tính cả năm', hacDays(l.yearLeft), `Cả năm ${hacDays(l.total)}${plus ? `, gồm ${plus}` : ''}`);
 }
