@@ -65,7 +65,7 @@ async function main() {
       assertEqual(await bar('dsmartPricePaneBar'), 'ADD* SCHEDULED MANAGED HISTORY REPORT');
       assert(!(await page.isVisible('#btnDsmartStoreConnToggle')) && !(await page.isVisible('#btnDsmartRetryQueueToggle')));
     });
-    await run.run('Công & Phép: Quản Lý & Cấu Hình có 5 tab con', async () => {
+    await run.run('Công & Phép: Quản Lý & Cấu Hình có 6 tab con', async () => {
       await login(AD, 'hrAttendance', 'setHrAttendanceView', 'MANAGE');
       await walk('hrAttendance', 'hacManagePaneBar', 'hacViewManage', ['ATTENDANCE', 'LEAVE', 'HOURS', 'SHIFT', 'DEVICE'], '2-cong');
     });
