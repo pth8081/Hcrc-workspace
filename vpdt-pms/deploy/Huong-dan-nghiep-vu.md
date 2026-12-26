@@ -15744,13 +15744,18 @@ như trước và cột 7/30 ngày chỉ có số hôm nay hoặc trống.
 ## v32.95 — Công & Phép: ca đêm, ca gãy, làm thứ 7 (26/12/2026)
 
 - **Ca đêm** (giờ kết thúc nhỏ hơn giờ bắt đầu, VD 22:00 – 06:00): giờ về sáng hôm sau tính cho ngày **bắt đầu ca**. Chưa tan ca thì chưa kết luận thiếu giờ về
-  hay vắng. Bảng lương chưa cộng phụ cấp làm đêm.
+  hay vắng. Bảng lương chưa cộng phụ cấp làm đêm. Ca tan từ 21:00 tới 00:00 mà chấm về sau nửa đêm (tới 03:00) vẫn tính cho ca đó.
 - **Ca gãy**: ở Mẫu Ca tick "Ca gãy", nhập giờ buổi 2 và chọn số lần chấm. **4 lần**: xét đi muộn, về sớm, thiếu giờ từng buổi, bỏ một buổi thì báo ngay; giải trình
   Quên chấm công nhập đủ 4 mốc giờ. **2 lần**: chỉ xét giờ đến đầu ngày và giờ về cuối ngày. Số giờ làm không tính khoảng nghỉ giữa hai buổi. Nhân Sự sửa tay giờ
   ca gãy thì ngày đó xét theo giờ đầu và cuối.
 - **Làm thứ 7** (khối văn phòng): Quản Lý & Cấu Hình → Giờ Hành Chính & Ngày Lễ → 📅 Làm Thứ 7. Mỗi nhóm: phòng ban hoặc toàn khối HO, giờ làm, **0,5 hoặc 1 công**, hằng tuần
   hoặc cách tuần (thứ 7 đầu tiên kể từ ngày áp dụng là tuần làm), ngày áp dụng, công chuẩn tháng riêng. Chưa khai nhóm nào thì khối văn phòng nghỉ thứ 7 như trước.
 - Số công thứ 7 dùng cho **bảng lương** (ngày công, trừ nghỉ không lương) và **đơn nghỉ** nộp từ nay (nghỉ đúng thứ 7 trừ 0,5 hoặc 1 ngày). Đơn đã nộp trước đó giữ số ngày cũ.
+- Số công thứ 7 được ghi vào bản ghi công lúc đồng bộ và lúc duyệt đơn: nhân viên chuyển phòng ban hay nhóm bị xoá về sau thì công đã ghi không đổi. Muốn đổi số công
+  từ một ngày nào đó thì nhập "Đến ngày" cho nhóm cũ rồi thêm nhóm mới.
+- Làm thêm giờ vào thứ 7 mà phòng ban phải đi làm: hệ số ngày thường. Thứ 7 không phải đi làm: hệ số cuối tuần như trước.
+- Ngày có giờ chấm được chuyển về ca đêm hôm trước hiện "Giờ chấm đã tính cho ca hôm trước", không báo vắng. Giải trình còn chờ của ngày đó tự đóng.
+- Ca đêm, ca gãy chỉ tính đúng với dữ liệu lấy từ **cơ sở dữ liệu máy chấm công**. Đường API máy chấm công cũ vẫn tính theo ngày lịch.
 - Phân ca đêm/ca gãy sau khi đã có dữ liệu chấm công: hệ thống tự tính lại trong 7 ngày gần nhất, bấm Đồng Bộ Ngay thì 31 ngày.
 - File Excel Mẫu Ca có thêm 3 cột: Giờ Bắt Đầu Buổi 2, Giờ Kết Thúc Buổi 2, Số Lần Chấm.
 

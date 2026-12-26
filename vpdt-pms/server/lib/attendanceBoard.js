@@ -22,7 +22,7 @@ function vnDay(day) { return day.split('-').reverse().join('/'); }
 // 1 dòng của bảng công. rec có thể null (không có bản ghi). Trả null nếu ngày đó không có gì để hiện.
 // ctx: { today, nowMinutes, hoConfig, dataDays (Set ngày đã lấy trọn dữ liệu máy chấm công) }
 function buildBoardRow({ emp, workDate, rec, shift, leaves, ctx }) {
-  if (rec?.emptied && rec.recordType === 'ABSENT' && !rec.explain) rec = null; // lượt chấm đã xếp sang ngày khác
+  const emptied = !!rec?.emptied && rec.recordType === 'ABSENT'; // lượt chấm đã xếp sang ca hôm trước: vẫn hiện để Nhân Sự sửa được, không tự coi là vắng
   const approvedLeave = leaves.find(l => l.status === 'APPROVED' && l.leaveType !== 'HOURLY');
   const pendingLeave = leaves.find(l => l.status === 'PENDING');
   const hourly = leaves.filter(l => l.status === 'APPROVED' && l.leaveType === 'HOURLY');
@@ -43,6 +43,7 @@ function buildBoardRow({ emp, workDate, rec, shift, leaves, ctx }) {
     // Giờ đến đầu ngày/giờ về cuối ngày cho form Nhân Sự sửa công.
     row.inAt = local(parts[0].in ?? (split ? parts[0].out ?? parts[1].in : null));
     row.outAt = local(parts.at(-1).out ?? (split ? parts[1].in ?? parts[0].out : null));
+    if (split) [row.inAt, row.outAt] = [rec.checkInTime, rec.checkOutTime].map(t => (t ? local(attendance.relMinutes(workDate, t)) : '')); // đúng giờ đang lưu, để chỉ sửa ghi chú thì không bị tính là đổi giờ
     if (row.inAt === row.outAt) row.outAt = '';
   }
   // Ô nhập của form giải trình Quên chấm công: điền sẵn giờ đã có. Ca gãy chấm 4 lần thì 2 cặp ô.
@@ -57,13 +58,14 @@ function buildBoardRow({ emp, workDate, rec, shift, leaves, ctx }) {
   } else if (rec?.recordType === 'ABSENT' || empty) { // Nhân Sự chọn Vắng mặt thì vắng, kể cả còn giờ
     const expected = shift && emp.active && workDate < ctx.today && elapsed > shift.endMin && ctx.dataDays.has(workDate) && !ctx.silentUnits[workDate]?.includes(unitOf(emp.workModel, emp.dept)) && !(emp.startDate && workDate < emp.startDate);
     if (approvedLeave) { row.status = 'LEAVE'; row.statusText = LEAVE_LABELS[approvedLeave.leaveType] || 'Nghỉ có đơn'; row.autoText = leaveText; }
+    else if (emptied && !expected) row.statusText = 'Giờ chấm đã tính cho ca hôm trước';
     else if (rec?.explain || rec?.recordType === 'ABSENT' || expected) { row.status = 'BAD'; row.flags.push('ABSENT'); row.statusText = 'Vắng, chưa có đơn'; }
     else if (!rec) return null;
     else row.statusText = 'Chưa có giờ chấm công';
   } else {
-    const night = shift && shift.endMin > 1440;
+    const night = shift && shift.endMin >= 1440;
     const leaveMin = (t) => { const m = attendance.timeStrToMinutes(t); return night && m < shift.startMin ? m + 1440 : m; };
-    const covered = (a, b) => hourly.some(l => leaveMin(l.startTime) <= a && leaveMin(l.endTime) >= b);
+    const covered = (a, b) => hourly.some(l => leaveMin(l.startTime) <= a && leaveMin(l.endTime) >= Math.min(b, b === 1440 ? 1439 : b)); // ca tan 00:00: đơn chỉ nhập được tới 23:59
     const add = (flag, text) => { if (!row.flags.includes(flag)) row.flags.push(flag); texts.push(text); };
     const texts = [];
     let open = false;
@@ -84,7 +86,7 @@ function buildBoardRow({ emp, workDate, rec, shift, leaves, ctx }) {
         if (covered(p.startMin, p.in)) row.autoText = 'Tự động: đơn nghỉ theo giờ đã duyệt';
         else add('LATE', `Đi muộn${at} ${p.in - p.startMin} phút`);
       }
-      if (p.out !== null && finished && p.out < p.endMin) {
+      if (p.in !== null && p.out !== null && finished && p.out < p.endMin) {
         if (covered(p.out, p.endMin)) row.autoText = 'Tự động: đơn nghỉ theo giờ đã duyệt';
         else add('EARLY', `Về sớm${at} ${p.endMin - p.out} phút`);
       }

@@ -186,7 +186,7 @@ router.post('/explain', async (req, res) => {
       if (board.daysBetween(workDate, attendance.localDateStr(new Date())) > limit) throw new HttpError(400, `Đã quá hạn giải trình (${limit} ngày). Vui lòng liên hệ Nhân Sự.`);
       const current = await getAttendanceRecord(emp.code, workDate);
       // Dựng lại trên bản mới nhất trong khoá dòng: Nhân Sự có thể vừa sửa tay bản ghi này.
-      const withExplain = (rec) => ({ ...rec, explain: attendance.buildExplain(req.body, row.flags, rec, req.freshUser, shift) });
+      const withExplain = (rec) => ({ ...rec, explain: attendance.buildExplain(req.body, row.flags, rec, req.freshUser, shift, row.slots.length === 2) });
       if (current) await withLockedRecordForCollection('attendanceRecords', current.id, withExplain);
       else { const rec = withExplain(attendance.absentRecord(emp.code, workDate, emp.workModel)); await createForCollection('attendanceRecords', () => rec, { skipExisting: true }); }
     });
