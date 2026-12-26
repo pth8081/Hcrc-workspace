@@ -261,6 +261,8 @@ async function touchPeriod(payMonth, periods) {
   await withLockedRecordForCollection('payrollPeriods', p.id, (cur) => { ok = cur.status === 'DRAFT'; return ok ? { ...cur, overtimeChangedAtMs: Date.now() } : cur; });
   return ok;
 }
+// Kỳ lương đã được tính lại SAU thời điểm ghi đơn thì lần tính đó đã theo đúng trạng thái đơn, dù kỳ vừa được gửi duyệt.
+const calculatedAfter = (payMonth, periods, at) => periods.some(p => `${p.periodYear}-${String(p.periodMonth).padStart(2, '0')}` === payMonth && p.calculatedAtMs > at);
 const unsettled = ({ settlement, result, payMonth, compHours, compExpiresOn, settledBy, settledByName, settledAt, settledDay, ...rest }) => ({ ...rest, status: 'APPROVED' });
 // { items: [{ id, manual? }], action: 'PAY' | 'COMP' | 'REJECT', reason }. Từng đơn độc lập: đơn lỗi được báo lại, đơn khác vẫn chốt.
 router.post('/settle', settleOnly, wrap('/settle', async (req, res) => {
@@ -271,7 +273,7 @@ router.post('/settle', settleOnly, wrap('/settle', async (req, res) => {
   const c = await loadContext(req), ids = items.map(x => parseId(x?.id));
   const found = (await Promise.all([...new Set(ids)].map(getOvertime))).filter(Boolean);
   const evidence = action === 'REJECT' ? () => null : await loadEvidence(found.filter(r => r.status === 'APPROVED'), c);
-  const done = [], failed = [];
+  const done = [], failed = [], written = new Map();
   let periods = action === 'PAY' ? await getAllForCollection('payrollPeriods') : [];
   // Bản ghi sau khi chốt. Gọi hai lần: trên bản đọc trước để biết có chốt được không, rồi trên bản mới nhất trong khoá dòng.
   const settle = (r, manual, payMonth) => {
@@ -306,7 +308,7 @@ router.post('/settle', settleOnly, wrap('/settle', async (req, res) => {
           if (!(await touchPeriod(payMonth, periods))) throw new HttpError(409, 'Kỳ lương đang được xử lý, vui lòng thử lại');
         }
       }
-      done.push(await updateOvertime(id, (r) => settle(r, manual, payMonth)));
+      done.push(await updateOvertime(id, (r) => settle(r, manual, payMonth))); written.set(id, Date.now());
     } catch (err) { if (!(err instanceof HttpError)) console.error(`⛔ Chốt làm thêm ${id}:`, err.message); failed.push({ id, error: err instanceof HttpError ? err.message : 'Lỗi máy chủ, vui lòng thử lại' }); }
   }
   // Đánh dấu kỳ lương lần nữa SAU khi ghi đơn: Tính Lương hoặc Gửi Duyệt có thể đã chen vào giữa. Kỳ không còn Nháp thì trả đơn về chờ chốt.
@@ -314,7 +316,7 @@ router.post('/settle', settleOnly, wrap('/settle', async (req, res) => {
     const fresh = await getAllForCollection('payrollPeriods');
     for (const month of new Set(done.map(r => r.payMonth))) {
       if (await touchPeriod(month, fresh)) continue;
-      for (const item of done.filter(r => r.payMonth === month)) {
+      for (const item of done.filter(r => r.payMonth === month && !calculatedAfter(month, fresh, written.get(r.id)))) {
         await updateOvertime(item.id, (r) => (r.status === 'SETTLED' && r.settledAt === item.settledAt ? unsettled(r) : r));
         done.splice(done.indexOf(item), 1); failed.push({ id: item.id, error: 'Kỳ lương vừa được gửi duyệt, vui lòng chốt lại' });
       }
@@ -346,7 +348,8 @@ router.post('/:id/reopen', settleOnly, wrap('/reopen', async (req, res) => {
       return { ...unsettled(r), reopenedBy: req.freshUser.username, reopenedAt: attendance.nowVN() };
     });
     // Như lúc chốt: kỳ lương vừa được gửi duyệt giữa chừng thì tiền đã nằm trong kỳ, trả đơn về đã chốt.
-    if (before.settlement === 'PAY' && before.payMonth && !(await touchPeriod(before.payMonth, await getAllForCollection('payrollPeriods')))) {
+    const at = Date.now(), fresh = before.settlement === 'PAY' && before.payMonth ? await getAllForCollection('payrollPeriods') : [];
+    if (fresh.length && !(await touchPeriod(before.payMonth, fresh)) && !calculatedAfter(before.payMonth, fresh, at)) {
       await updateOvertime(id, (r) => (r.status === 'APPROVED' ? before : r));
       throw new HttpError(409, 'Kỳ lương vừa được gửi duyệt, không mở lại được');
     }

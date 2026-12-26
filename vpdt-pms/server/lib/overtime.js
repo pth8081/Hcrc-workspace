@@ -120,7 +120,8 @@ function computeHours(workDate, ranges, ctx, config, breakMinutes = 0) {
 }
 const applyMinimum = (calc, config) => (calc.minutes > 0 && calc.minutes < config.minMinutes ? { ...calc, minutes: 0, hours: 0, weighted: 0, bands: [], tooShort: true } : calc);
 
-const PUNCH_AFTER = 180; // chấm về muộn hơn giờ đăng ký chừng này phút vẫn là giờ về của lần làm thêm
+const PUNCH_AFTER = 180; // không biết ca kế tiếp: chấm về muộn hơn giờ đăng ký chừng này phút vẫn là giờ về của lần làm thêm
+const SHORT = 30; // cách ghép chỉ ra vài phút thường do bấm máy lúc tan ca rồi làm tiếp, không phải thời gian làm thêm thật
 const NEAR = 90; // ca cách giờ làm thêm không quá chừng này phút coi như làm liền
 const SAME_PUNCH = 10; // các lần bấm cách nhau không quá chừng này phút là một lượt
 // Khoảng thời gian (phút của workDate) mà lượt chấm trong đó thuộc về lần làm thêm này: gồm các ca làm liền trước, liền sau và ca cùng ngày đứng trước.
@@ -130,12 +131,12 @@ function punchWindow(request, windows) {
   for (let i = list.length - 1; i >= 0; i--) if (list[i].start < start && (list[i].end >= start - NEAR || list[i].start >= 0)) start = list[i].start;
   for (const w of list) if (w.end > end && w.start <= end + NEAR) end = w.end;
   const before = Math.max(...list.filter(w => w.end <= start).map(w => w.end), -Infinity), after = Math.min(...list.filter(w => w.start >= end).map(w => w.start), Infinity);
-  return { from: before === -Infinity ? Math.min(0, start - 300) : start - Math.min(300, (start - before) / 2), to: Math.min(end + PUNCH_AFTER, after === Infinity ? Infinity : (end + after) / 2) };
+  return { from: before === -Infinity ? Math.min(0, start - 300) : start - Math.min(300, (start - before) / 2), to: after === Infinity ? end + PUNCH_AFTER : (end + after) / 2 };
 }
 const pairUp = (list) => { const out = []; for (let i = 0; i + 1 < list.length; i += 2) if (list[i + 1].last > list[i].first) out.push({ start: list[i].first, end: list[i + 1].last }); return out; };
 const minutesIn = (ranges, reg) => ranges.reduce((s, r) => s + Math.max(0, Math.min(r.end, reg.end) - Math.max(r.start, reg.start)), 0);
 // Các khoảng có mặt theo máy chấm công. records: bản ghi công của ngày trước, ngày đó, ngày sau; punches: ['YYYY-MM-DD HH:mm:ss'] lượt chấm gốc (có thể rỗng).
-// Ghép lượt vào – ra theo thứ tự. Số lượt lẻ (quên chấm hoặc chấm thừa): bỏ thử từng lượt, lấy cách ghép ít giờ nhất trong các cách còn ra giờ, và cảnh báo để Nhân Sự xem lại.
+// Ghép lượt vào – ra theo thứ tự. Số lượt lẻ (quên chấm hoặc chấm thừa): bỏ thử từng lượt, lấy cách ghép ít giờ nhất nhưng đủ dài (từ SHORT phút), và cảnh báo để Nhân Sự xem lại.
 function presenceOf(request, records, punches, windows) {
   const { workDate } = request, rel = (t) => attendance.relMinutes(workDate, t), all = (records || []).filter(r => r.recordType === 'WORK'), fixed = all.find(r => r.workDate === workDate && r.manualTimes), work = fixed ? [fixed] : all;
   const own = work.flatMap(r => [r.checkInTime, r.checkOutTime, ...(r.segments || []).flatMap(s => [s.in, s.out])]).filter(Boolean).map(rel);
@@ -151,9 +152,11 @@ function presenceOf(request, records, punches, windows) {
   let ranges = pairUp(groups); const odd = groups.length % 2 === 1;
   if (odd) {
     const reg = rangeOf(request), options = groups.map((_, i) => pairUp(groups.filter((x, n) => n !== i))).map(r => ({ r, m: minutesIn(r, reg) })).filter(x => x.m > 0).sort((a, b) => a.m - b.m);
-    ranges = options[0]?.r || [];
+    ranges = (options.find(x => x.m >= SHORT) || options[0])?.r || [];
   }
-  return { from: ranges[0]?.start ?? null, to: ranges.at(-1)?.end ?? null, ranges, odd };
+  // Vào làm thêm bằng chính lượt bấm lúc tan ca (không có lượt vào riêng): không phân biệt được với người về rồi quay lại bấm máy.
+  const atShiftEnd = !odd && ranges.some(r => minutesIn([r], rangeOf(request)) > 0 && windows.some(w => r.start >= w.end - 30 && r.start <= w.end + 60 && !groups.some(g => g.first >= w.end - 30 && g.first < r.start)));
+  return { from: ranges[0]?.start ?? null, to: ranges.at(-1)?.end ?? null, ranges, odd, atShiftEnd };
 }
 // Giờ được tính = phần đăng ký trùng với lúc có mặt, trừ giờ làm việc theo ca và giờ nghỉ giữa.
 function computeActual(request, { records, punches, ctx, config }) {
@@ -161,6 +164,7 @@ function computeActual(request, { records, punches, ctx, config }) {
   const warnings = [], both = here.map(r => ({ start: Math.max(reg.start, r.start), end: Math.min(reg.end, r.end) })).filter(r => r.end > r.start), ranges = subtract(both, windows);
   let rest = request.breakMinutes;
   if (presence.odd) warnings.push('Số lượt chấm bị lẻ, kiểm tra lại giờ');
+  if (presence.atShiftEnd) warnings.push('Giờ vào làm thêm là lượt bấm lúc tan ca, kiểm tra lại');
   if (presence.single) warnings.push('Chỉ có một lượt chấm công');
   else if (!here.length && !presence.odd) warnings.push('Không có giờ chấm');
   else if (!ranges.length) warnings.push('Không có giờ chấm trong lúc làm thêm');

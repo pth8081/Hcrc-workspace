@@ -114,8 +114,9 @@ function resolveWorkModelForEmployeeCode(employeeCode, { employeeProfiles, users
 // thích dòng 76). Trả về hrProcess (có employeePosType/employeeDept/lastWorkingDate) hoặc null.
 function findCompletedOffboardingForProfile(profile, hrProcesses) {
   if (!profile || profile.status !== 'INACTIVE') return null;
-  return (hrProcesses || []).find(p => p.processType === 'OFFBOARDING' && p.status === 'COMPLETED' &&
-    p.employeeUsername === profile.username && p.lastWorkingDate) || null;
+  // Nghỉ rồi vào lại rồi nghỉ tiếp: lấy lần nghỉ gần nhất.
+  return (hrProcesses || []).filter(p => p.processType === 'OFFBOARDING' && p.status === 'COMPLETED' &&
+    p.employeeUsername === profile.username && p.lastWorkingDate).sort((a, b) => b.lastWorkingDate.localeCompare(a.lastWorkingDate))[0] || null;
 }
 
 // Ghi ngày công loại "Tăng ca" cho ngày đã chốt đơn làm thêm sẽ trả hai lần. requests: đơn đã chốt.
