@@ -219,6 +219,7 @@ async function streamFirstSheetRows(buffer, onRow, options = {}) {
 async function streamAllSheetsRows(buffer, onRow, options = {}) {
   const includeEmpty = !!options.includeEmpty;
   const raw = !!options.raw;
+  const percentText = !!options.percentText; // ô số định dạng phần trăm (0,05 hiện là 5%) đọc ra chữ "5%", để không nhầm với số 0,05 gõ ở ô thường
   // LỖI ĐÃ VÁ (đợt audit v25.51→v25.63, DoS): trước đây TOÀN BỘ dòng của MỌI sheet (kể cả sheet
   // KHÔNG khớp tên nào caller cần, VD 1 sheet rác thêm vào file) đều bị buffer hết vào `collected`
   // TRƯỚC KHI onRow() thật của caller (nơi lọc "sheet lạ") được gọi — mâu thuẫn với chính thiết kế
@@ -262,7 +263,7 @@ async function streamAllSheetsRows(buffer, onRow, options = {}) {
           }
           const cells = [];
           row.eachCell({ includeEmpty: true }, (cell) => {
-            cells.push(cell.value == null ? '' : (raw ? cell.value : String(cell.value)));
+            cells.push(cell.value == null ? '' : percentText && typeof cellRaw(cell.value) === 'number' && /%/.test((cell.numFmt || '').replace(/"[^"]*"|\\./g, '')) ? `${Math.round(cellRaw(cell.value) * 1e6) / 1e4}%` : (raw ? cell.value : String(cell.value)));
           });
           collected.push({ sheetName, cells, rowNumber: row.number });
         }

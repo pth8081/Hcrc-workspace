@@ -21,6 +21,7 @@ module.exports = function createWorld({ appData, collections }) {
   });
   const list = (c) => (collections[c] ||= []);
   stub('lib/recordStore', {
+    deleteRecordById: async (c, id, check) => { const r = list(c).find(x => x.id === id); if (check) await check(clone(r)); collections[c] = list(c).filter(x => x !== r); },
     getAllForCollection: async (c) => clone(list(c)), withAppLock: async (k, fn) => { (w.locks ||= []).push(...[].concat(k)); return fn(); },
     createForCollection: async (c, fn) => {
       const rec = clone(await fn([]));

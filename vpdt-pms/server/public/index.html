@@ -2010,6 +2010,21 @@
     </form>
   </div>
 
+  <div id="hacPlanModal" class="hidden fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center z-[60] p-4">
+    <form data-op-submit="submitHacPlan" class="bg-white rounded-lg shadow-xl w-full max-w-md max-h-[90vh] overflow-y-auto p-4 space-y-3 text-xs">
+      <h3 id="hacPlanTitle" class="font-bold text-sm text-gray-800"></h3>
+      <div><label class="block font-semibold text-gray-600 mb-1" for="hacPlanDate">Ngày</label><input type="date" id="hacPlanDate" required class="w-full border p-1.5 rounded"></div>
+      <div class="grid grid-cols-2 gap-2">
+        <div><label class="block font-semibold text-gray-600 mb-1" for="hacPlanIn">Đi muộn: giờ sẽ đến</label><input type="time" id="hacPlanIn" class="w-full border p-1.5 rounded"></div>
+        <div><label class="block font-semibold text-gray-600 mb-1" for="hacPlanOut">Về sớm: giờ sẽ về</label><input type="time" id="hacPlanOut" class="w-full border p-1.5 rounded"></div>
+      </div>
+      <p class="text-gray-600">Chỉ đi muộn hoặc chỉ về sớm thì điền một ô.</p>
+      <div><label class="block font-semibold text-gray-600 mb-1" for="hacPlanReason">Lý Do</label><textarea id="hacPlanReason" rows="3" maxlength="500" required class="w-full border p-1.5 rounded"></textarea></div>
+      <p id="hacPlanMsg" role="alert" class="text-red-700 font-semibold empty:hidden"></p>
+      <div class="flex justify-end gap-2"><button type="button" data-op="closeHacPlan" class="bg-gray-200 text-gray-700 px-3 py-1.5 rounded font-bold hover:bg-gray-300">Đóng</button><button type="submit" id="hacPlanSubmit" class="bg-teal-600 text-white px-3 py-1.5 rounded font-bold hover:bg-teal-700">📨 Gửi Quản Lý Duyệt</button></div>
+    </form>
+  </div>
+
   <div id="hacEditAttendanceModal" class="hidden fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center z-[60] p-4">
     <div class="bg-white rounded-lg shadow-xl w-full max-w-md p-4">
       <div class="flex items-center justify-between mb-2">
