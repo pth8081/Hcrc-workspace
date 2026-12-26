@@ -82,7 +82,7 @@ async function updateEvent(id, mutate) {
   try {
     const row = (await new sql.Request(tx).input('id', sql.BigInt, id).query('SELECT Payload FROM dbo.KpiEvents WITH (UPDLOCK, ROWLOCK) WHERE Id = @id')).recordset[0];
     if (!row) throw new HttpError(404, 'Sự kiện này đã bị xoá');
-    const next = mutate(JSON.parse(row.Payload)); await new sql.Request(tx).input('id', sql.BigInt, id).input('payload', sql.NVarChar(sql.MAX), JSON.stringify(next)).query('UPDATE dbo.KpiEvents SET Payload = @payload WHERE Id = @id');
+    const next = mutate(JSON.parse(row.Payload)); await new sql.Request(tx).input('id', sql.BigInt, id).input('day', sql.NVarChar(10), next.date).input('payload', sql.NVarChar(sql.MAX), JSON.stringify(next)).query('UPDATE dbo.KpiEvents SET Payload = @payload, EventDate = CONVERT(date, @day, 23) WHERE Id = @id');
     await tx.commit(); return next;
   } catch (err) { await tx.rollback().catch(() => {}); throw explain(err); }
 }

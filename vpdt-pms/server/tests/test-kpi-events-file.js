@@ -1,0 +1,31 @@
+// tests/test-kpi-events-file.js — v33.09: Nhập File nhật ký sự kiện KPI. Hàm thật, file Excel thật, dữ liệu trong bộ nhớ.
+'use strict';
+process.env.EMAIL_ENCRYPTION_KEY ||= 'a'.repeat(64);
+const assert = require('assert'), ExcelJS = require('exceljs'), f = require('../lib/kpiEventsFile'), j = require('../lib/kpiEvents');
+let ok = 0, bad = 0; const test = async (n, fn) => { try { await fn(); ok++; console.log('PASS: ' + n); } catch (e) { bad++; console.log(`FAIL: ${n}\n  -> ${e.stack.split('\n').slice(0, 7).join('\n')}`); } };
+const people = [{ code: 'BL1', name: 'Trần Bình', dept: 'IT' }, { code: 'BL2', name: 'Lê Cường', dept: 'IT' }], ev = (id, code, date, c, percent, o) => ({ id, employeeCode: code, date, code: c, percent, note: `lý do ${id}`, by: 'tp', byName: 'Trưởng phòng', at: '', ...o });
+const events = [ev(1700000000000123, 'BL1', '2026-12-10', 'a1', 2), ev(1700000000000124, 'BL1', '2026-11-25', 'b1', 2.5), ev(1700000000000125, 'BL1', '2026-12-11', 'm2', 5, { approval: { status: 'OK' } })];
+const ctx = (o) => ({ month: '2026-12', today: '2026-12-24', events, locked: () => false, groupsOf: () => [1, 2, 3, 4], canChange: () => '', find: (r) => { const p = people.find(x => (r.code ? x.code === r.code : x.name === r.name)); if (!p) throw new (require('../lib/httpErrors').HttpError)(400, 'không có người'); return p; }, ...o });
+const book = () => f.addListSheet(j.buildWorkbook({ month: '2026-12', people, events, manager: 'TP', today: '2026-12-24' }), { month: '2026-12', people, events }), read = async (wb) => f.parseFile(Buffer.from(await wb.xlsx.writeBuffer())), acts = (items) => items.map(x => x.action + (x.error ? `(${x.error})` : ''));
+(async () => {
+  await test('Xuất rồi nhập lại y nguyên thì không đổi gì; người chưa có sự kiện có sẵn dòng chờ điền', async () => {
+    const wb = book(), ws = wb.getWorksheet(f.LIST); assert.strictEqual(ws.getCell('A7').value, 'BL2'); assert.strictEqual(ws.getCell('J4').value, '1700000000000123', 'mã dòng là chữ, Excel không làm tròn'); const d = await read(wb); assert.strictEqual(d.kind, 'LIST'); assert.strictEqual(d.rows.length, 3); assert.deepStrictEqual(acts(f.plan(d.rows, ctx())), ['SAME', 'SAME', 'SAME']);
+  });
+  await test('Thêm, sửa, xoá; bỏ hẳn dòng thì giữ nguyên; ngày kiểu Excel và 3% đều đọc được', async () => {
+    const wb = book(), ws = wb.getWorksheet(f.LIST); ws.getCell('E4').value = 3; ws.getCell('F4').value = 'nộp chậm hai ngày'; ws.getCell('G5').value = 'x'; ws.getRow(6).values = [];
+    ws.getCell('C7').value = new Date(Date.UTC(2026, 11, 12)); ws.getCell('D7').value = 'KHAC2'; ws.getCell('E7').value = '1%'; ws.getCell('F7').value = 'sai số liệu'; ws.getCell('E8').value = 0.03; ws.getCell('E8').numFmt = '0%'; ws.getCell('B8').value = 'Lê Cường'; ws.getCell('C8').value = '1/12/2026'; ws.getCell('D8').value = 'a1'; ws.getCell('F8').value = 'trễ';
+    const items = f.plan((await read(wb)).rows, ctx()); assert.deepStrictEqual(acts(items), ['EDIT', 'DELETE', 'ADD', 'ADD']); assert.deepStrictEqual(items[0].next, { date: '2026-12-10', code: 'a1', percent: 3, note: 'nộp chậm hai ngày' }); assert.deepStrictEqual([items[2].person.code, items[2].next.date, items[2].next.code, items[2].next.percent], ['BL2', '2026-12-12', 'Khac2', 1]); assert.deepStrictEqual([items[3].person.code, items[3].next.date, items[3].next.percent], ['BL2', '2026-12-01', 3]);
+  });
+  await test('Dòng sai báo đúng lý do, không chặn dòng khác; nhập lại file đã thêm thì không trùng', () => {
+    const r = (o) => ({ line: 1, code: 'BL2', name: '', date: '2026-12-10', event: 'a1', percent: 2, note: 'x', remove: false, id: '', ...o }), one = (o, c) => { const x = f.plan([r(o)], ctx(c))[0]; return x.action === 'ERROR' ? x.error : x.action; };
+    assert.match(one({ date: '' }), /Ngày không đúng/); assert.match(one({ date: '2026-12-25' }), /không thuộc kỳ/); assert.match(one({ event: 'zz' }), /chọn mã/); assert.match(one({ event: 'e1' }), /không áp dụng/); assert.match(one({ percent: null }), /tỷ lệ/); assert.match(one({ percent: 90 }), /từ 1% đến 40%/); assert.match(one({ note: '' }), /nguyên nhân/); assert.match(one({ code: 'ZZ' }), /không có người/); assert.match(one({ id: '99', code: 'BL1' }), /không còn/); assert.match(one({}, { locked: () => true }), /đã khoá/); assert.match(one({}, { today: '2026-12-01' }), /chưa tới/);
+    const id = '1700000000000123'; assert.match(one({ id, code: 'BL2' }), /sang người khác/); assert.match(one({ id, code: 'BL1' }, { canChange: () => 'chỉ người ghi' }), /chỉ người ghi/); assert.strictEqual(one({ code: 'BL1' }), 'SAME', 'đã có sẵn'); assert.deepStrictEqual(acts(f.plan([r({ code: 'BL1' }), r({ code: 'BL1' })], ctx())), ['SAME', 'ADD'], 'hai lần trong ngày thì lần thứ hai là thêm'); assert.match(acts(f.plan([r({ id, code: 'BL1' }), r({ id, code: 'BL1' })], ctx()))[1], /bị lặp/);
+    assert.strictEqual(one({ id, code: 'BL1', note: 'lý do 1700000000000123' }, { locked: () => true }), 'SAME', 'dòng không đổi của phiếu đã khoá không báo lỗi'); assert.throws(() => f.cleanRows([]), /Không có dòng/); assert.strictEqual(f.cleanRows([{ percent: '2', remove: 'x' }])[0].percent, null);
+  });
+  await test('File bảng tích mã kiểu cũ của công ty: đọc mã theo ngày, tỷ lệ ở Ghi chú; file lạ thì báo rõ', async () => {
+    const wb = j.buildWorkbook({ month: '2026-12', people, events, manager: 'TP', today: '2026-12-24' }), d = await read(wb); assert.deepStrictEqual([d.kind, d.month, d.rows.length], ['GRID', '2026-12', 3]); assert.deepStrictEqual(acts(f.plan(d.rows, ctx())), ['SAME', 'SAME', 'SAME']);
+    const ws = wb.getWorksheet('KPI'); ws.getCell(10, 32).value = 'Khac2'; ws.getCell(10, 33).value = 'Khac2-1%'; ws.getCell(10, 5).value = 'a1'; const x = f.plan((await read(wb)).rows, ctx()).slice(3); assert.deepStrictEqual(x.map(i => [i.action, i.next?.date, i.next?.code, i.next?.percent].join()), ['ERROR,,,', 'ADD,2026-12-24,Khac2,1']); assert.match(x[0].error, /tỷ lệ/); assert.match(x[1].next.note, /12\/2026/);
+    const y = new ExcelJS.Workbook(); y.addWorksheet('A').getCell('A1').value = 'gì đó'; await assert.rejects(read(y), /Không đúng file nhật ký/);
+  });
+  console.log(`\n==== ${ok}/${ok + bad} passed, ${bad} FAILED ====`); process.exit(bad ? 1 : 0);
+})();
