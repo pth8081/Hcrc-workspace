@@ -6479,7 +6479,7 @@ const OBJECT_CATALOG_EXCEL_CONFIG = {
       { header: 'Giờ Kết Thúc', key: 'endTime', type: 'time', required: true },
       { header: 'Giờ Bắt Đầu Buổi 2', key: 'startTime2', type: 'time' },
       { header: 'Giờ Kết Thúc Buổi 2', key: 'endTime2', type: 'time' },
-      { header: 'Số Lần Chấm (ca gãy)', key: 'punches', type: 'int' },
+      { header: 'Số Lần Chấm (ca gãy)', key: 'punches', type: 'enum', options: ['4', '2'] },
       { header: 'Phút Nghỉ', key: 'breakMinutes', type: 'int' },
       { header: 'Ca Đêm', key: 'isNightShift', type: 'bool' },
       { header: 'Giờ Công Chuẩn', key: 'standardHours', type: 'number', required: true },

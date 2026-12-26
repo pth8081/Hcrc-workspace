@@ -49,7 +49,7 @@ const EXPECTED_HEADERS = {
   meetingRoomCatalog: ['Tên Phòng Họp Đầy Đủ', 'Tên Gọn'],
   uniformCatalog: ['Tên Mặt Hàng', 'Danh Sách Size', 'Ghi Chú'],
   publicHolidays: ['Ngày (dd/mm/yyyy)', 'Tên Ngày Lễ'],
-  shiftTemplates: ['Mã Ca', 'Tên Ca', 'Giờ Bắt Đầu', 'Giờ Kết Thúc', 'Phút Nghỉ', 'Ca Đêm', 'Giờ Công Chuẩn', 'Đang Dùng']
+  shiftTemplates: ['Mã Ca', 'Tên Ca', 'Giờ Bắt Đầu', 'Giờ Kết Thúc', 'Giờ Bắt Đầu Buổi 2', 'Giờ Kết Thúc Buổi 2', 'Số Lần Chấm (ca gãy)', 'Phút Nghỉ', 'Ca Đêm', 'Giờ Công Chuẩn', 'Đang Dùng']
 };
 
 async function runServerTests(run) {
@@ -144,7 +144,7 @@ async function runServerTests(run) {
 
   await run.run('[Server] shiftTemplates: giữ nguyên chữ hoa/thường Mã Ca (server không tự viết hoa), giờ (chuỗi + ô giờ Excel), Giờ Công Chuẩn thập phân, "Đang Dùng"/"Phút Nghỉ" trống = mặc định (đang dùng/0); lỗi giờ/số/giờ công ngoài (0,24]; trùng Mã Ca không phân biệt hoa/thường', async () => {
     const buf = await buildXlsx([
-      EXPECTED_HEADERS.shiftTemplates,
+      EXPECTED_HEADERS.shiftTemplates.filter(h => !/Buổi 2|Số Lần Chấm/.test(h)), // file mẫu cũ, chưa có cột ca gãy
       ['ca1', 'Ca sáng', '6:00', '14:00', 30, 'Không', 7.5, ''],
       ['CA2', 'Ca đêm', new Date(Date.UTC(1899, 11, 30, 22, 0)), '06:00', '', 'Có', 8, 'Không'],
       ['CA3', 'Ca lỗi giờ', '25:00', '06:00', '', '', 8, ''],
@@ -160,6 +160,11 @@ async function runServerTests(run) {
     assert.deepStrictEqual(items[0], { shiftCode: 'ca1', shiftName: 'Ca sáng', startTime: '06:00', endTime: '14:00', breakMinutes: 30, isNightShift: false, standardHours: 7.5, isActive: true });
     assert.deepStrictEqual(items[1], { shiftCode: 'CA2', shiftName: 'Ca đêm', startTime: '22:00', endTime: '06:00', breakMinutes: 0, isNightShift: true, standardHours: 8, isActive: false });
     assert.deepStrictEqual(errors.map(e => e.row).sort(), [4, 5, 6, 7]);
+    // Ca gãy: có cột thì đọc, để trống thì là ca thường; file không có cột thì không đụng tới buổi 2 đang lưu (item không có khoá này).
+    const split = await parseObjectCatalogFile('shiftTemplates', await buildXlsx([EXPECTED_HEADERS.shiftTemplates, ['G', 'Ca gãy', '06:00', '10:00', '16:00', '20:00', 2, 0, '', 8, ''], ['T', 'Ca thường', '06:00', '14:00', '', '', '', 0, '', 8, ''], ['L', 'Sai', '06:00', '10:00', '16:00', '20:00', 3, 0, '', 8, '']]), '.xlsx');
+    assert.deepStrictEqual(split.items.map(i => [i.startTime2, i.endTime2, String(i.punches)]), [['16:00', '20:00', '2'], ['', '', '']]);
+    assert.deepStrictEqual(split.errors.map(e => e.column), ['Số Lần Chấm (ca gãy)']);
+    assert.ok(!('startTime2' in items[0]) && !('punches' in items[0]));
     assert.strictEqual(errors.find(e => e.row === 4).column, 'Giờ Bắt Đầu');
     assert.strictEqual(errors.find(e => e.row === 5).column, 'Phút Nghỉ');
     assert.ok(errors.find(e => e.row === 6).message.includes('Giờ Công Chuẩn'));

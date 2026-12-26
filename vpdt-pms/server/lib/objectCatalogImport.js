@@ -177,9 +177,9 @@ const OBJECT_CATALOG_IMPORT_CONFIG = {
       { header: 'Tên Ca', key: 'shiftName', type: 'text', required: true, maxLength: 60, width: 24 },
       { header: 'Giờ Bắt Đầu', key: 'startTime', type: 'time', required: true, width: 14 },
       { header: 'Giờ Kết Thúc', key: 'endTime', type: 'time', required: true, width: 14 },
-      { header: 'Giờ Bắt Đầu Buổi 2', key: 'startTime2', type: 'time', width: 18 },
-      { header: 'Giờ Kết Thúc Buổi 2', key: 'endTime2', type: 'time', width: 18 },
-      { header: 'Số Lần Chấm (ca gãy)', key: 'punches', type: 'int', min: 2, max: 4, width: 18 },
+      { header: 'Giờ Bắt Đầu Buổi 2', key: 'startTime2', type: 'time', keepIfNoColumn: true, width: 18 },
+      { header: 'Giờ Kết Thúc Buổi 2', key: 'endTime2', type: 'time', keepIfNoColumn: true, width: 18 },
+      { header: 'Số Lần Chấm (ca gãy)', key: 'punches', type: 'enum', options: ['4', '2'], keepIfNoColumn: true, width: 18 },
       { header: 'Phút Nghỉ', key: 'breakMinutes', type: 'int', min: 0, max: 480, default: 0, width: 14 },
       { header: 'Ca Đêm', key: 'isNightShift', type: 'bool', width: 14 },
       { header: 'Giờ Công Chuẩn', key: 'standardHours', type: 'number', required: true, min: 0, max: 24, width: 16 },
@@ -500,6 +500,8 @@ async function parseRowsWithSpec(spec, buffer, ext) {
     const rowErrors = [];
     for (const col of columns) {
       const idx = idxByKey[col.key];
+      // Cột thêm về sau, file mẫu cũ chưa có: bỏ qua để giữ giá trị đang lưu, không ghi đè thành trống.
+      if (idx === undefined && col.keepIfNoColumn) continue;
       const res = parseCellByType(col, idx === undefined ? '' : cells[idx], ctx);
       if (res.error) rowErrors.push({ row: rowNumber, column: col.header, message: res.error });
       else item[col.key] = res.value;
