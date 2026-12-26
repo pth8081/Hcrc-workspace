@@ -6926,6 +6926,11 @@ router.post('/leaveRequests/:id/approve', async (req, res) => {
         const locked = findLockedPayrollPeriodInRange(await getAllForCollection('payrollPeriods'), pendingItem.fromDate, pendingItem.toDate);
         if (locked) throw new HttpError(409, `Khoảng nghỉ (${pendingItem.fromDate} → ${pendingItem.toDate}) rơi vào kỳ lương "${locked.periodName}" đã ${locked.status === 'PUBLISHED' ? 'CÔNG BỐ' : 'CHỐT'} — không thể duyệt đơn ghi thêm dữ liệu chấm công cho kỳ đã khoá (liên hệ Kế Toán nếu cần mở lại kỳ lương)`);
       }
+      // Kỳ lương đã duyệt, chưa chốt: không có đường quay về Nháp để tính lại, nên đơn làm đổi tiền lương phải chờ.
+      if (attendance.leaveAffectsPay(pendingItem)) {
+        const approvedPeriod = findLockedPayrollPeriodInRange(await getAllForCollection('payrollPeriods'), pendingItem.fromDate, pendingItem.toDate, new Set(['APPROVED']));
+        if (approvedPeriod) throw new HttpError(409, `Kỳ lương "${approvedPeriod.periodName}" đã được duyệt nên không duyệt thêm đơn nghỉ làm thay đổi lương của tháng đó. Cần thì kế toán Chốt rồi Mở Lại kỳ lương để tính lại`);
+      }
       // Trừ phép TRƯỚC khi đổi trạng thái: vượt quỹ thì đơn vẫn chờ duyệt, không có gì phải hoàn tác.
       await leaveEffects.changeBalance(pendingItem, leaveEffects.deduct);
       let approved;

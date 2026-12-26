@@ -77,9 +77,10 @@ async function fillMissingDays(leave, { apply, publicHolidays, isLocked }) {
 }
 // Kỳ lương chưa khoá có thể đã tính trước khi đơn này đổi: đánh dấu để phải Tính Lương lại trước khi gửi duyệt, duyệt (lib/payroll.js assertLeaveCalculated).
 async function touchPeriods(leave) {
+  if (!attendance.leaveAffectsPay(leave)) return;
   const months = new Set(attendance.listDatesInRange(leave.fromDate, leave.toDate || leave.fromDate).map(d => d.slice(0, 7)));
   for (const p of await getAllForCollection('payrollPeriods')) {
-    if (LOCKED_PAYROLL_STATUSES.has(p.status) || !p.employeeCount || !months.has(`${p.periodYear}-${String(p.periodMonth).padStart(2, '0')}`)) continue;
+    if (LOCKED_PAYROLL_STATUSES.has(p.status) || !months.has(`${p.periodYear}-${String(p.periodMonth).padStart(2, '0')}`)) continue;
     await withLockedRecordForCollection('payrollPeriods', p.id, (cur) => (LOCKED_PAYROLL_STATUSES.has(cur.status) ? cur : { ...cur, leaveChangedAtMs: Date.now() }));
   }
 }

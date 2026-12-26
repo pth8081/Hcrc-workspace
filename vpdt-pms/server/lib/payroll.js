@@ -86,7 +86,7 @@ function findLockedPayrollPeriodForDate(periods, workDate) {
 }
 // Biến thể cho 1 KHOẢNG ngày (VD toàn bộ khoảng fromDate–toDate của 1 đơn nghỉ phép, có thể vắt qua nhiều
 // tháng) — trả về kỳ lương đã khoá ĐẦU TIÊN gặp phải (đủ để chặn — nơi gọi không cần biết ĐỦ danh sách).
-function findLockedPayrollPeriodInRange(periods, fromDate, toDate) {
+function findLockedPayrollPeriodInRange(periods, fromDate, toDate, statuses = LOCKED_PAYROLL_STATUSES) {
   const from = String(fromDate || '').slice(0, 10);
   const to = String(toDate || fromDate || '').slice(0, 10);
   if (!from) return null;
@@ -95,7 +95,7 @@ function findLockedPayrollPeriodInRange(periods, fromDate, toDate) {
   if (!y || !m) return null;
   // Duyệt theo THÁNG (không theo từng ngày) — đủ và rẻ hơn nhiều so với listDatesInRange() cho khoảng dài.
   for (let guard = 0; guard < 36; guard++) { // chặn vòng lặp vô hạn nếu dữ liệu lỗi — 1 đơn tối đa 90 ngày, không thể vắt quá vài tháng
-    const found = (periods || []).find(p => Number(p.periodYear) === y && Number(p.periodMonth) === m && LOCKED_PAYROLL_STATUSES.has(p.status));
+    const found = (periods || []).find(p => Number(p.periodYear) === y && Number(p.periodMonth) === m && statuses.has(p.status));
     if (found) return found;
     if (y > toY || (y === toY && m >= toM)) break;
     m += 1; if (m > 12) { m = 1; y += 1; }
