@@ -1030,9 +1030,10 @@ function toggleLicenseFamily(rootId) {
 }
 
 function buildLicenseRowHTML(item, { versionCount = 0, isExpanded = false, isChild = false, canApprove = false } = {}) {
-  // Không tự xử lý giấy phép do CHÍNH MÌNH tải lên (trừ admin) — khớp assertNotSelfDecidingLicense() ở
+  // Không tự xử lý giấy phép do CHÍNH MÌNH tải lên (kể cả admin) — khớp assertNotSelfDecidingLicense() ở
   // lib/recordActions.js (điểm gác THẬT), ẩn nút ở đây để không mời người dùng bấm rồi nhận 403.
-  canApprove = canApprove && !!(currentUser.perms?.admin || item.creator !== currentUser.username);
+  const ownPending = canApprove && item.status === 'PENDING' && item.creator === currentUser.username;
+  canApprove = canApprove && item.creator !== currentUser.username;
   const approvalBadge = item.status === 'APPROVED'
     ? `<span class="px-2 py-1 bg-green-100 text-green-800 rounded font-bold text-xs">✅ Đã duyệt</span>`
     : item.status === 'REJECTED'
@@ -1064,7 +1065,7 @@ function buildLicenseRowHTML(item, { versionCount = 0, isExpanded = false, isChi
       <td class="border p-2 text-gray-700">${escapeHtml(item.licenseType)}</td>
       <td class="border p-2 text-gray-700">${escapeHtml(item.licenseNumber)}</td>
       <td class="border p-2 text-xs text-gray-600">${escapeHtml(formatDateVN(item.issueDate))} → ${escapeHtml(formatDateVN(item.expiryDate))}</td>
-      <td class="border p-2 text-center">${approvalBadge}${item.status === 'REJECTED' && item.rejectReason ? `<div class="text-[11px] text-red-600 mt-1">${escapeHtml(item.rejectReason)}</div>` : ''}${infoRequestHTML('licenses', item)}${infoAnswerBtn('licenses', item)}</td>
+      <td class="border p-2 text-center">${approvalBadge}${ownPending ? '<div class="text-[11px] text-gray-500 mt-1">Bạn tải lên nên cần người khác duyệt</div>' : ''}${item.status === 'REJECTED' && item.rejectReason ? `<div class="text-[11px] text-red-600 mt-1">${escapeHtml(item.rejectReason)}</div>` : ''}${infoRequestHTML('licenses', item)}${infoAnswerBtn('licenses', item)}</td>
       <td class="border p-2 text-center">${lifecycleBadge}</td>
       <td class="border p-2 text-center whitespace-nowrap text-gray-500">${item.createdAt ? escapeHtml(item.createdAt) : (item.id ? escapeHtml(new Date(item.id).toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })) : '')}</td>
       <td class="border p-2 text-center space-x-1">

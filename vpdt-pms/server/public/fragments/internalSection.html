@@ -1385,7 +1385,8 @@
          mỗi người chỉ thấy đúng câu hỏi của CHÍNH MÌNH (lọc theo creator, xem renderHrFeedbackInbox()
          — server cũng đã lọc sẵn 1 lớp nữa ở filterHrFeedbackForUser(), lib/recordViewScope.js). -->
     <div id="internalQnaSection" class="hidden space-y-4">
-      <form id="hrFeedbackForm" data-op-submit="submitHrFeedbackQuestion" class="bg-white p-3 rounded border text-xs space-y-3">
+      <div id="internalQnaPaneBar" class="hidden flex flex-wrap gap-x-4 gap-y-1 border-b"></div>
+      <form data-pane="FORM" id="hrFeedbackForm" data-op-submit="submitHrFeedbackQuestion" class="bg-white p-3 rounded border text-xs space-y-3">
         <h4 class="font-bold text-gray-700">🤝 Gửi Câu Hỏi Tới Nhân Sự</h4>
         <p class="text-[11px] text-gray-500 italic">Thắc mắc về chế độ, chính sách, lương thưởng hoặc quy định công ty — chỉ bạn và bộ phận Nhân Sự đọc được nội dung này. Nhân Sự sẽ phản hồi ngay tại đây (bạn nhận thông báo trên nhãn "🤝 HCRC Đồng Hành").</p>
         <div>
@@ -1406,7 +1407,7 @@
         </div>
       </form>
 
-      <div class="space-y-3">
+      <div data-pane="LIST" class="space-y-3">
         <h3 class="font-bold text-gray-800">📨 Câu Hỏi Của Tôi</h3>
         <div id="hrFeedbackInboxContainer" class="space-y-3"></div>
       </div>

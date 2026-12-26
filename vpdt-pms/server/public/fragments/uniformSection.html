@@ -651,7 +651,7 @@
          viên thường tự xem + tự xác nhận "đã nhận"/"đã trả" đúng phiếu CỦA MÌNH, không cần nhờ Giám Đốc
          Siêu Thị xác nhận hộ như trước. renderUniformMineTab() ở module-dongphuc.js. -->
     <div id="uniformSubMine" class="hidden space-y-4">
-      <div class="space-y-3">
+      <div data-pane="MINE_GOT" class="space-y-3">
         <div class="flex items-center justify-between gap-2 flex-wrap">
           <h3 class="font-bold text-emerald-900 text-base flex items-center gap-2">👕 Đồng Phục Tôi Đã Nhận</h3>
           <button type="button" id="btnUniformMineIssuedCollapse" data-op="toggleCollapsibleCard" data-arg0="uniformMineIssuedCardBody" data-arg1="btnUniformMineIssuedCollapse" class="text-xs text-gray-600 font-bold hover:underline">▾ Thu Gọn</button>
@@ -670,7 +670,7 @@
         </div>
       </div>
 
-      <div class="space-y-3">
+      <div data-pane="MINE_BACK" class="space-y-3">
         <div class="flex items-center justify-between gap-2 flex-wrap">
           <h3 class="font-bold text-orange-900 text-base flex items-center gap-2">↩️ Đồng Phục Tôi Bị Thu Hồi</h3>
           <button type="button" id="btnUniformMineRecalledCollapse" data-op="toggleCollapsibleCard" data-arg0="uniformMineRecalledCardBody" data-arg1="btnUniformMineRecalledCollapse" class="text-xs text-gray-600 font-bold hover:underline">▾ Thu Gọn</button>
@@ -690,7 +690,7 @@
         </div>
       </div>
 
-      <div class="space-y-3">
+      <div data-pane="MINE_LOST" class="space-y-3">
         <div class="flex items-center justify-between gap-2 flex-wrap">
           <h3 class="font-bold text-rose-900 text-base flex items-center gap-2">🗑️ Đồng Phục Hỏng / Hủy / Mất</h3>
           <button type="button" id="btnUniformMineDamagedCollapse" data-op="toggleCollapsibleCard" data-arg0="uniformMineDamagedCardBody" data-arg1="btnUniformMineDamagedCollapse" class="text-xs text-gray-600 font-bold hover:underline">▾ Thu Gọn</button>

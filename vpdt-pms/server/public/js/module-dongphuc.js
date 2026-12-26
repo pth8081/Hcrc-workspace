@@ -48,13 +48,15 @@ PANE_GROUPS.uniform = {
   panes: {
     REGISTRATION: [['OVERVIEW', '📈 Tổng Quan'], ['STOCKIN', '🏬 Kho Trung Tâm'], ['PERIOD', '🗓️ Kỳ Đăng Ký'], ['REGISTER', '📝 Đăng Ký'],
       ['RECONCILE', '⚖️ Đối Soát & Phân Bổ'], ['RECEIVE', '📦 Xác Nhận Nhận Hàng'], ['CATALOG', '📋 Danh Mục']],
-    STORE: [['ISSUED', '📋 Lịch Sử Cấp Phát'], ['HOLDING', '🧍 Đang Giữ'], ['RETURNED', '↩️ Hỏng / Thu Hồi'], ['TRANSFER', '🔁 Điều Chuyển']]
+    STORE: [['ISSUED', '📋 Lịch Sử Cấp Phát'], ['HOLDING', '🧍 Đang Giữ'], ['RETURNED', '↩️ Hỏng / Thu Hồi'], ['TRANSFER', '🔁 Điều Chuyển']],
+    MINE: [['MINE_GOT', '👕 Đã Nhận'], ['MINE_BACK', '↩️ Bị Thu Hồi'], ['MINE_LOST', '🗑️ Hỏng / Hủy / Mất']]
   },
   onShow: { OVERVIEW: () => renderUniformDashboard() },
   pending: () => {
     const regs = DB.uniformRegistrations || [], periods = DB.uniformRegPeriods || [], transfers = DB.uniformTransfers || [];
-    const isMine = r => r.dept === currentUser.dept;
+    const isMine = r => r.dept === currentUser.dept, toAck = r => r.employeeUsername === currentUser.username && r.ackStatus !== 'ACKNOWLEDGED', back = (DB.uniformStockAdjustments || []).filter(x => x.source === 'EMPLOYEE' && toAck(x));
     return {
+      MINE_GOT: (DB.uniformIssuances || []).filter(toAck).length, MINE_BACK: back.filter(x => x.outcome === 'TON').length, MINE_LOST: back.filter(x => x.outcome !== 'TON').length, // phiếu chờ chính nhân viên xác nhận
       REGISTER: !(DB.stores || []).includes(currentUser.dept) ? 0 : periods.filter(p => !isUniformRegPeriodClosedClient(p) && !regs.some(r => r.periodId === p.id && isMine(r))).length,
       RECONCILE: periods.filter(p => isUniformRegPeriodClosedClient(p) && regs.some(r => r.periodId === p.id && r.status === 'SUBMITTED')).length,
       RECEIVE: regs.filter(r => isMine(r) && isUniformRegistrationAwaitingStock(r)).length,
@@ -2007,6 +2009,7 @@ function renderUniformMineTab() {
     || '<tr><td colspan="6" class="text-center p-6 text-gray-500 italic">Bạn chưa từng bị thu hồi đồng phục nào.</td></tr>';
   document.getElementById('uniformMineDamagedTableBody').innerHTML = damaged.map(r => rowHTML(r, true)).join('')
     || '<tr><td colspan="7" class="text-center p-6 text-gray-500 italic">Bạn không có đồng phục nào bị báo hỏng, hủy hoặc mất.</td></tr>';
+  if (activeUniformSubTab === 'MINE') renderPaneBar('uniform');
 }
 
 

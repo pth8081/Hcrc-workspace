@@ -15835,6 +15835,15 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.10 — Nút duyệt đúng người ở Giấy Phép, Đào Tạo; lọc đơn nghỉ nhanh hơn; chia tab con (28/12/2026)
+
+- **Giấy Phép**: không ai tự duyệt, từ chối, gia hạn hay thu hồi giấy phép mình tải lên, kể cả quản trị viên. Quy tắc này máy chủ đã chặn từ trước, nay màn hình không hiện nút nữa và ghi rõ "cần người khác duyệt". Trang Phê Duyệt và số đếm cũng bỏ các giấy phép đó.
+- **Đào Tạo**: nút duyệt huỷ lớp, ghi kết quả, chấm nghị luận, xác nhận giai đoạn và cấp bậc, đánh giá giai đoạn 3, cấp chứng chỉ chỉ hiện với đúng người máy chủ cho phép. Quản trị viên cũng phải có quyền Quản Lý Đào Tạo (hoặc Đánh Giá Tân Binh). Phiếu của chính mình thì ghi "Cần người quản lý đào tạo khác thực hiện". Quyền không đổi.
+- **Đơn nghỉ**: danh sách và báo cáo đơn nghỉ lọc nhanh hơn khi có nhiều đơn, kết quả giữ nguyên.
+- **Tab con mới**: Đồng Phục Của Tôi (Đã Nhận · Bị Thu Hồi · Hỏng / Hủy / Mất, có số phiếu chờ xác nhận), HCRC Đồng Hành (Gửi Câu Hỏi · Câu Hỏi Của Tôi), Công & Phép → Cấu Hình (Giờ Hành Chính · Làm Thứ 7 · Ngày Lễ).
+
+**Triển khai**: copy code, `pm2 restart`, không chạy SQL. Nhắc người dùng tải lại trang.
+
 ## v33.09 — Kỳ KPI theo tháng, Báo Cáo KPI, Nhân Sự điều chỉnh điểm, Nhập File nhật ký sự kiện; Đăng Ký Đi Muộn, Về Sớm (28/12/2026)
 
 **🗓️ Kỳ KPI** (Nhân Sự → Đánh Giá KPI → ⚙️ Cấu Hình)

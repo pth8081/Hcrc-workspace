@@ -20,6 +20,12 @@ function canManageTrainingClassLocal(user, cls) {
   return !!(user?.perms?.trainingInstruct && cls?.instructorUsername && cls.instructorUsername === user.username);
 }
 
+// Quyền QUYẾT ĐỊNH (duyệt huỷ, ghi kết quả, chấm bài, xác nhận, đánh giá, cấp chứng chỉ): đúng như máy chủ (lib/recordActions.js) — admin cũng phải có
+// quyền Đào Tạo tương ứng, và không ai tự quyết định cho chính mình. Hai hàm ở trên rộng hơn, chỉ dùng cho việc xem và soạn nội dung.
+const TRAINING_SELF_NOTE = '<span class="text-gray-500 italic text-xs">Cần người quản lý đào tạo khác thực hiện</span>';
+const canDecideTraining = (username) => !!currentUser.perms?.trainingManage && username !== currentUser.username;
+const canDecideTrainingClass = (cls, username) => username !== currentUser.username && !!(currentUser.perms?.trainingManage || (currentUser.perms?.trainingInstruct && cls?.instructorUsername && cls.instructorUsername === currentUser.username));
+
 // Trạng thái buổi học hiển thị (Đợt 3) — KHÁC hẳn cls.status (còn mở/đóng ĐĂNG KÝ). ONLINE tính SỐNG
 // theo giờ hệ thống ngay lúc gọi hàm (không lưu gì — cùng tinh thần pinExpiresAt/publishAt/"Sắp hết
 // hạn" tuyển dụng đã có sẵn trong app), OFFLINE đọc thẳng field cls.sessionState đã lưu (chuyển tay qua
@@ -2231,12 +2237,12 @@ function renderTrainingResultsModalBody() {
     const scoreCell = hasTest
       ? `${r.score != null ? escapeHtml(String(r.score)) + '%' : ''}`
       : `<input id="trScore_${r.id}" type="number" min="0" max="100" value="${r.score != null ? r.score : ''}" class="w-16 border rounded p-1">`;
-    const actionCell = hasTest ? '' : `<button data-op="saveTrainingResult" data-arg0="${r.id}" class="bg-emerald-600 text-white px-2 py-1 rounded font-bold hover:bg-emerald-700">Lưu</button>`;
+    const actionCell = hasTest ? '' : !canDecideTrainingClass(DB.trainingClasses.find(c => c.id === r.classId), r.creator) ? (r.creator === currentUser.username ? TRAINING_SELF_NOTE : '') : `<button data-op="saveTrainingResult" data-arg0="${r.id}" class="bg-emerald-600 text-white px-2 py-1 rounded font-bold hover:bg-emerald-700">Lưu</button>`;
     // Đợt 9 — hiện yêu cầu huỷ đang chờ NGAY trong bảng này (KHÔNG cần mở riêng đâu khác) — chỉ
     // trainingManage/admin thấy nút Duyệt/Từ chối, trainingInstruct (nếu cũng quản lý được lớp này qua
     // canManageTrainingClassLocal()) chỉ thấy dòng chữ trạng thái, đúng quyết định "chỉ trainingManage/
     // admin duyệt" (xem approveCancelTrainingRegistration()/rejectCancelTrainingRegistration()).
-    const canApproveCancel = currentUser.perms?.admin || currentUser.perms?.trainingManage;
+    const canApproveCancel = canDecideTraining(r.creator);
     const cancelReqHTML = r.pendingCancellation
       ? (canApproveCancel
           ? `<div class="mt-1 bg-amber-50 border border-amber-200 rounded p-1.5 text-left">
@@ -2329,7 +2335,7 @@ function renderTrainingCancelRequestsQueue() {
   const wrap = document.getElementById('trainingCancelRequestsWrap');
   const container = document.getElementById('trainingCancelRequestsContainer');
   if (!wrap || !container) return;
-  if (!currentUser.perms?.admin && !currentUser.perms?.trainingManage) { wrap.classList.add('hidden'); moduleRefreshLastUpdatedLabel('trainingCancelLastUpdated', 'internalHub'); return; }
+  if (!currentUser.perms?.trainingManage) { wrap.classList.add('hidden'); container.innerHTML = ''; moduleRefreshLastUpdatedLabel('trainingCancelLastUpdated', 'internalHub'); return; }
   const pending = DB.trainingRegistrations.filter(r => r.pendingCancellation);
   wrap.classList.toggle('hidden', !pending.length);
   if (!pending.length) { container.innerHTML = ''; moduleRefreshLastUpdatedLabel('trainingCancelLastUpdated', 'internalHub'); return; }
@@ -2340,9 +2346,9 @@ function renderTrainingCancelRequestsQueue() {
         <div class="text-gray-400">Gửi lúc ${escapeHtml(r.pendingCancellation.requestedAt || '')}</div>${infoRequestHTML('trainingRegistrations', r)}
       </div>
       <div class="flex gap-1 flex-shrink-0">
-        ${infoAskBtn('trainingRegistrations', r)}
+        ${!canDecideTraining(r.creator) ? TRAINING_SELF_NOTE : `${infoAskBtn('trainingRegistrations', r)}
         <button data-op="approveCancelTrainingRegAction" data-arg0="${r.id}" class="bg-emerald-600 text-white px-2 py-1 rounded text-xs font-bold hover:bg-emerald-700">✅ Duyệt Huỷ & Ký Điện Tử</button>
-        <button data-op="rejectCancelTrainingRegAction" data-arg0="${r.id}" class="bg-gray-400 text-white px-2 py-1 rounded text-xs font-bold hover:bg-gray-500">Từ Chối</button>
+        <button data-op="rejectCancelTrainingRegAction" data-arg0="${r.id}" class="bg-gray-400 text-white px-2 py-1 rounded text-xs font-bold hover:bg-gray-500">Từ Chối</button>`}
       </div>
     </div>`).join('');
   moduleRefreshLastUpdatedLabel('trainingCancelLastUpdated', 'internalHub');
@@ -3128,16 +3134,16 @@ function pendingTrainingEssaySubmissions() {
   return (DB.trainingTestSubmissions || []).filter(s => {
     if (s.gradingStatus !== 'PENDING_ESSAY_GRADING') return false;
     const cls = DB.trainingClasses.find(c => c.id === s.classId);
-    return canManageTrainingClassLocal(currentUser, cls);
+    return canDecideTrainingClass(cls, s.username);
   }).sort((a, b) => a.id - b.id);
 }
 function renderTrainingEssayGradingQueue() {
   const section = document.getElementById('trainingEssayGradingSection');
   const container = document.getElementById('trainingEssayGradingContainer');
   if (!section || !container) return;
-  const canSeeSection = canManageTrainingLocal(currentUser) || !!currentUser.perms?.trainingInstruct;
+  const canSeeSection = !!(currentUser.perms?.trainingManage || currentUser.perms?.trainingInstruct);
   section.classList.toggle('hidden', !canSeeSection);
-  if (!canSeeSection) { moduleRefreshLastUpdatedLabel('trainingEssayLastUpdated', 'internalHub'); return; }
+  if (!canSeeSection) { container.innerHTML = ''; moduleRefreshLastUpdatedLabel('trainingEssayLastUpdated', 'internalHub'); return; }
   renderPaneBar('training');
   const pending = pendingTrainingEssaySubmissions();
   if (!pending.length) {
@@ -4582,7 +4588,7 @@ function renderCpEmployeeStageLookup(pathId) {
   const lastConfirmedRecord = lastConfirmed
     ? DB.careerPathConfirmations.find(c => c.pathId === path.id && c.username === username && c.stageIndex === lastConfirmed.index)
     : null;
-  const revokeHTML = lastConfirmedRecord
+  const revokeHTML = lastConfirmedRecord && currentUser.perms?.trainingManage
     ? `<button data-op="revokeCareerPathConfirmationAction" data-arg0="${lastConfirmedRecord.id}" data-arg1="${pathId}" class="bg-amber-600 text-white px-2 py-1 rounded text-xs font-bold hover:bg-amber-700 whitespace-nowrap">↩️ Thu Hồi Xác Nhận Cấp ${lastConfirmed.index + 1}</button>`
     : '';
   if (!stage) {
@@ -4600,7 +4606,7 @@ function renderCpEmployeeStageLookup(pathId) {
     <div class="bg-emerald-50 border border-emerald-200 rounded p-2 flex items-center gap-2 flex-wrap">
       <div class="flex-1 min-w-[160px]">${escapeHtml(employee.name)} — Cấp ${stage.index + 1}: ${escapeHtml(stage.name)}${suggest}</div>
       ${revokeHTML}
-      <button data-op="confirmCareerPathAction" data-arg0="${pathId}" data-arg1="${stage.index}" class="bg-emerald-600 text-white px-2 py-1 rounded text-xs font-bold hover:bg-emerald-700 whitespace-nowrap">Xác Nhận Cấp ${stage.index + 1}</button>
+      ${!canDecideTraining(username) ? (username === currentUser.username ? TRAINING_SELF_NOTE : '') : `<button data-op="confirmCareerPathAction" data-arg0="${pathId}" data-arg1="${stage.index}" class="bg-emerald-600 text-white px-2 py-1 rounded text-xs font-bold hover:bg-emerald-700 whitespace-nowrap">Xác Nhận Cấp ${stage.index + 1}</button>`}
     </div>`;
 }
 
@@ -4863,6 +4869,7 @@ function onboardingStageConfirmCellHTML(p, path, stageNum, canManage) {
   if (!canManage) return '';
   if (p[`stage${stageNum}Result`] === 'CONFIRMED') return '';
   if (stageNum === 2 && p.stage1Result !== 'CONFIRMED') return '';
+  if (!canDecideTraining(p.employeeUsername)) return p.employeeUsername === currentUser.username ? `<div class="mt-1">${TRAINING_SELF_NOTE}</div>` : '';
   if (stageNum === 1 && path?.linkedClassId != null) {
     const failedNote = p.stage1Result === 'FAILED' ? `<div class="text-red-600 font-bold text-[10px]">❌ Không Hoàn Thành — có thể đánh giá lại</div>` : '';
     return `<div class="mt-1 space-y-1">${failedNote}<div class="flex gap-1">
@@ -4980,6 +4987,7 @@ function renderOnboardingProgressTable() {
     const canIssue = p.stage1Result === 'CONFIRMED' && p.stage2Result === 'CONFIRMED' && p.stage3Evaluation === 'PASSED';
     let certCell;
     if (p.certificateIssued) certCell = `<button data-op="downloadOnboardingCertificatePdf" data-arg0="${p.id}" class="text-indigo-600 font-bold hover:underline">⬇️ Tải Lại</button>`;
+    else if (canIssue && !canDecideTraining(p.employeeUsername)) certCell = p.employeeUsername === currentUser.username ? TRAINING_SELF_NOTE : '<span class="text-gray-500 italic">Chờ cấp chứng chỉ</span>';
     else if (canIssue) certCell = `<button data-op="issueOnboardingCertificateAction" data-arg0="${p.id}" class="bg-emerald-600 text-white px-2 py-1 rounded font-bold hover:bg-emerald-700">🎓 Cấp Chứng Chỉ</button>`;
     else certCell = `<span class="text-gray-400 italic">Chưa đủ điều kiện</span>`;
     return `<tr class="hover:bg-gray-50">
@@ -5092,8 +5100,7 @@ function renderMyOnboarding() {
 // Mirror ĐÚNG idiom uniformStoreManage/item.dept (lib/recordViewScope.js) — chỉ dùng để LỌC hiển thị ở
 // client, chốt chặn thật sự vẫn ở server (evaluateOnboardingStage3(), lib/recordActions.js).
 function canEvaluateOnboardingStage3Local(user, traineeUser) {
-  if (user?.perms?.admin) return true;
-  return !!(user?.perms?.onboardingEvaluate && traineeUser && traineeUser.dept === user.dept);
+  return !!(user?.perms?.onboardingEvaluate && traineeUser && traineeUser.dept === user.dept && traineeUser.username !== user.username);
 }
 
 function pendingOnboardingStage3() {
@@ -5105,10 +5112,10 @@ function pendingOnboardingStage3() {
   });
 }
 function renderOnboardingStage3Queue() {
-  const canSeeSection = !!(currentUser.perms?.admin || currentUser.perms?.onboardingEvaluate);
+  const canSeeSection = !!currentUser.perms?.onboardingEvaluate;
   const section = document.getElementById('onboardingStage3Section');
   section.classList.toggle('hidden', !canSeeSection);
-  if (!canSeeSection) { moduleRefreshLastUpdatedLabel('onboardingStage3LastUpdated', 'internalHub'); return; }
+  if (!canSeeSection) { document.getElementById('onboardingStage3QueueContainer').innerHTML = ''; moduleRefreshLastUpdatedLabel('onboardingStage3LastUpdated', 'internalHub'); return; }
   renderPaneBar('training');
   const queue = pendingOnboardingStage3();
   // Danh sách "đánh giá LẠI" (9/2026) — hồ sơ đã bị chấm Không Đạt trước đây: trước khi có

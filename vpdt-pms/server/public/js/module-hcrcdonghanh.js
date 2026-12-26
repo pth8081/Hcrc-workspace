@@ -40,6 +40,11 @@ const HR_FEEDBACK_STATUS_BADGES = {
 // Gửi câu hỏi mới — đi qua route tạo CHUNG /api/create/hrFeedback (mở cho mọi nhân viên, không cần
 // quyền riêng). Chỉ gửi question/category: mọi field còn lại (creator, createdAt, status, response,
 // employeeUnread...) do server tự gán, client gửi lên cũng bị bỏ qua (xem lib/createValidation.js).
+PANE_GROUPS.internalQna = {
+  barId: 'internalQnaPaneBar', rootId: 'internalQnaSection', tab: () => activeInternalSubTab,
+  panes: { QNA: [['FORM', '🤝 Gửi Câu Hỏi'], ['LIST', '📨 Câu Hỏi Của Tôi']] },
+  pending: () => ({ LIST: (DB.hrFeedback || []).filter(q => q.creator === currentUser?.username && q.status === 'ANSWERED' && q.employeeUnread).length }) // đã trả lời, chưa đọc
+};
 async function submitHrFeedbackQuestion(e) {
   e.preventDefault();
   const question = document.getElementById('hrFeedbackQuestion').value.trim();
@@ -69,6 +74,7 @@ async function submitHrFeedbackQuestion(e) {
   alert('✅ Đã gửi câu hỏi tới bộ phận Nhân Sự!');
   resetHrFeedbackForm();
   renderHrFeedbackInbox();
+  setPane('internalQna', 'LIST');
 }
 // resetHrFeedbackForm() — nút "↺ Làm Mới" (data-op="confirmAndResetForm" data-arg1=
 // "resetHrFeedbackForm", xem core.js) VÀ luồng gửi câu hỏi thành công ở trên. Form đơn giản nhất đợt
@@ -84,6 +90,7 @@ function resetHrFeedbackForm() {
 function renderHrFeedbackInbox() {
   const container = document.getElementById('hrFeedbackInboxContainer');
   if (!container) return;
+  if (activeInternalSubTab === 'QNA') renderPaneBar('internalQna');
 
   const mine = (DB.hrFeedback || [])
     .filter(q => q.creator === currentUser?.username)

@@ -50,12 +50,14 @@ const shiftTemplates = [{ id: 1, shiftCode: 'CA1', shiftName: 'Ca Sáng', startT
   });
   await run.run('Làm Thứ 7: thêm nhóm nửa công và nhóm một công cách tuần, sửa, xoá; lưu giờ hành chính không làm mất nhóm', async () => {
     await pane('Giờ Hành Chính'); assert((await text('#hacSaturdayEmpty')).includes('nghỉ thứ 7'));
+    await page.click('#hacManagePaneBar >> text=Làm Thứ 7');
     const add = async (o, depts) => { await page.click('[data-op="openHacSaturdayModal"]:not([data-arg0])'); for (const [k, v] of Object.entries(o)) ['Credit', 'Cycle'].includes(k) ? await page.selectOption('#hacSat' + k, v) : await page.fill('#hacSat' + k, v); if (depts) for (const d of depts) await page.check(`#hacSatDepts input[value="${d}"]`); else await page.check('#hacSatAllDepts'); };
     await add({ Name: 'Kế toán, mua hàng: nửa ngày', From: '2026-12-14', StandardDays: '24' }, ['Kế Toán', 'Mua Hàng']); await shot('3-them-nhom-thu-7'); await page.click('#hacSaturdayForm button[type=submit]'); await page.waitForTimeout(150);
     await add({ Name: 'Các phòng còn lại: cả ngày, cách tuần', EndTime: '17:00', Credit: '1', Cycle: 'ALTERNATE', From: '2026-12-14' }); assert(!(await page.isVisible('#hacSatDepts')), 'tick toàn khối thì ẩn danh sách'); await page.click('#hacSaturdayForm button[type=submit]'); await page.waitForTimeout(150);
     const g = (await saved()).value.saturdayGroups; assertEqual(g.length, 2); require('../lib/attendance').cleanSaturdayGroups(g); assertEqual(g[0].credit + g[0].depts.join(), '0.5Kế Toán,Mua Hàng'); w.appData.attendanceHoConfig.saturdayGroups = g;
     assert((await text('#hacSaturdayBody')).includes('Cách tuần')); await shot('4-danh-sach-thu-7');
-    await page.click('#hacViewManage form[data-op-submit="submitHacHoConfig"] button[type=submit]'); await page.waitForTimeout(150); assertEqual((await saved()).value.saturdayGroups.length, 2, 'lưu giờ hành chính');
+    await shot('cau-hinh-thu-7'); await page.click('#hacManagePaneBar >> text=Giờ Hành Chính'); await shot('cau-hinh-gio-hanh-chinh'); await page.click('#hacViewManage form[data-op-submit="submitHacHoConfig"] button[type=submit]'); await page.waitForTimeout(150); assertEqual((await saved()).value.saturdayGroups.length, 2, 'lưu giờ hành chính');
+    await page.click('#hacManagePaneBar >> text=Làm Thứ 7');
     await page.click('#hacSaturdayBody tr:has-text("Kế toán") button:has-text("Sửa")'); assertEqual(await page.inputValue('#hacSatStandardDays'), '24'); assertEqual(await page.locator('#hacSatDepts input:checked').count(), 2); await page.evaluate(() => closeHacSaturdayModal());
     await page.click('#hacSaturdayBody tr:has-text("Các phòng") button:has-text("Xoá")'); await page.waitForTimeout(150); assertEqual((await saved()).value.saturdayGroups.length, 1);
   });
