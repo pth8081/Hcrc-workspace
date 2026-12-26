@@ -84,7 +84,7 @@ async function main() {
     window.prompt = () => '';
     window.fetch = async (url, opts) => {
       const method = ((opts && opts.method) || 'GET').toUpperCase();
-      if (method === 'GET') return { ok: true, status: 200, json: async () => ([]) };
+      if (method === 'GET') return { ok: false, status: 503, json: async () => ({ error: 'test' }) }; // không trả [] : trang tự tải lại dữ liệu ở nền sẽ xoá trắng DB dựng sẵn
       return { ok: true, status: 200, json: async () => ({ ok: true }) };
     };
 
@@ -142,13 +142,13 @@ async function main() {
 
   // Điều hướng THẬT vào Hệ Thống > 🔀 Nghiệp Vụ Nâng Cao > Áp Dụng Nhanh.
   await page.evaluate(() => document.querySelector('[data-op="switchTab"][data-arg0="system"]')?.click());
-  await page.waitForTimeout(150);
+  await page.waitForTimeout(1200);
   await page.evaluate(() => document.querySelector('#btnSystemTab')?.click());
-  await page.waitForTimeout(150);
+  await page.waitForTimeout(1200);
   await page.evaluate(() => document.querySelector('button[data-op-seq*="setSystemSubTab(ADVWORKFLOW)"]')?.click());
-  await page.waitForTimeout(150);
+  await page.waitForTimeout(1200);
   await page.evaluate(() => document.querySelector('#btnAdvWorkflowSubQuickApply')?.click());
-  await page.waitForTimeout(200);
+  await page.waitForTimeout(1200);
 
   const ready = await page.evaluate(() => typeof collectQuickApplyUnconfiguredTargets === 'function' && typeof saveQuickApplyConfig === 'function' && typeof applyQuickApplyConfig === 'function' && typeof qaTypePickerItems === 'function');
   record('setup: module-workflow.js đã nạp xong qua điều hướng thật, các hàm cần test đã sẵn sàng (kể cả qaTypePickerItems() mới)', ready);
