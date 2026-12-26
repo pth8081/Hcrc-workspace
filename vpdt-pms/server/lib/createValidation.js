@@ -5280,6 +5280,8 @@ function validateAndPrepareCreate(moduleKey, payload, user, existingCollection, 
   const config = CREATE_MODULE_CONFIGS[moduleKey];
   if (!config) throw new CreateError(400, `Module không hợp lệ: ${moduleKey}`);
   if (!payload || typeof payload !== 'object') throw new CreateError(400, 'Thiếu dữ liệu hồ sơ');
+  // Chỉ người duyệt mới sinh ra các trường này; người tạo gửi kèm thì bỏ, tránh giả lời người duyệt.
+  for (const k of ['infoRequests', 'pendingExtension', 'pendingCancellation', 'cancelRejected']) delete payload[k];
 
   const dept = config.forceOwnDept ? user.dept : payload.dept;
   if (!dept) throw new CreateError(400, 'Thiếu phòng ban');

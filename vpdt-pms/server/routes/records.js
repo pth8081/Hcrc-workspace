@@ -1024,7 +1024,7 @@ router.post('/tasks/:id/request-extension', (req, res) => withTaskAction(req, re
 router.post('/tasks/:id/approve-extension', (req, res) =>
   withTaskAction(req, res, 'approve-extension', (payload, user, task) => recordActions.resolvePendingTaskAction('extension', 'approve', user, task)));
 router.post('/tasks/:id/reject-extension', (req, res) =>
-  withTaskAction(req, res, 'reject-extension', (payload, user, task) => recordActions.resolvePendingTaskAction('extension', 'reject', user, task)));
+  withTaskAction(req, res, 'reject-extension', (payload, user, task) => recordActions.resolvePendingTaskAction('extension', 'reject', user, task, payload)));
 
 // POST /api/records/tasks/:id/cancel — huỷ ngay (người giao việc/admin) hoặc gửi yêu cầu (người nhận/phối hợp)
 router.post('/tasks/:id/cancel', (req, res) => withTaskAction(req, res, 'cancel', recordActions.cancelOrRequestCancelTask));
@@ -1033,7 +1033,7 @@ router.post('/tasks/:id/cancel', (req, res) => withTaskAction(req, res, 'cancel'
 router.post('/tasks/:id/approve-cancellation', (req, res) =>
   withTaskAction(req, res, 'approve-cancellation', (payload, user, task) => recordActions.resolvePendingTaskAction('cancellation', 'approve', user, task)));
 router.post('/tasks/:id/reject-cancellation', (req, res) =>
-  withTaskAction(req, res, 'reject-cancellation', (payload, user, task) => recordActions.resolvePendingTaskAction('cancellation', 'reject', user, task)));
+  withTaskAction(req, res, 'reject-cancellation', (payload, user, task) => recordActions.resolvePendingTaskAction('cancellation', 'reject', user, task, payload)));
 
 // POST /api/records/tasks/:id/add-subtask | toggle-subtask | delete-subtask — công việc nhỏ tự chia
 // trong "Cập Nhật Tiến Độ" (chỉ chính người nhận việc/admin, xem lib/recordActions.js canManageSubtasks()).
@@ -6176,6 +6176,26 @@ router.post('/licenses/:id/delete', async (req, res) => {
     handleError(res, `licenses/${req.params.id}/delete`, err);
   }
 });
+
+// Yêu Cầu Bổ Sung và Bổ Sung cho các luồng duyệt riêng (lib/infoRequestModules.js); đơn vẫn chờ duyệt như cũ.
+const infoModules = require('../lib/infoRequestModules');
+for (const [module, m] of Object.entries(infoModules.MODULES)) {
+  const change = (id, fn) => (module === 'tasks' ? withLockedTaskById(id, fn) : withLockedRecordForCollection(module, id, fn));
+  const tell = (to, title, message) => notifyUsers([to].filter(Boolean), 'INFO_REQUEST', title.slice(0, 200), message, `/tab/${m.tab}`).catch(e => console.error('⛔ Yêu cầu bổ sung: không gửi được thông báo —', e.message));
+  for (const action of ['request-info', 'supplement']) router.post(`/${module}/:id/${action}`, async (req, res) => {
+    const itemId = Number(req.params.id);
+    if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
+    try {
+      const { freshUser } = await getFreshUser(req), appData = m.needsAppData && action === 'request-info' ? await getAllAppData() : null, at = attendance.nowVN();
+      const item = await change(itemId, (r) => (action === 'request-info' ? infoModules.ask(module, freshUser, r, req.body?.comment, appData, at) : infoModules.answer(module, freshUser, r, req.body?.answer, at)));
+      const last = m.holder(item).infoRequests.at(-1);
+      if (action === 'request-info') await tell(m.owner(item), `Cần bổ sung. ${m.title(item)}`, `${last.name}: ${last.comment}`); else await tell(last.by, `Đã bổ sung. ${m.title(item)}`, last.answer);
+      res.json({ ok: true, item });
+    } catch (err) {
+      handleError(res, `${module}/${req.params.id}/${action}`, err);
+    }
+  });
+}
 
 router.post('/licenses/:id/approve', async (req, res) => {
   const itemId = Number(req.params.id);

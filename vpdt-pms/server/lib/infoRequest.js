@@ -2,7 +2,7 @@
 // Đơn vẫn ở bước đang chờ và vẫn giữ phép, giữ ca như cũ; chỉ ghi thêm người duyệt cần gì và nhân viên trả lời gì.
 // infoRequests: [{ by, name, at, comment, answer, answeredAt }] ; dòng cuối chưa có answer là đang chờ nhân viên.
 const { HttpError } = require('./httpErrors');
-const list = (rec) => (Array.isArray(rec?.infoRequests) ? rec.infoRequests : []);
+const list = (rec) => (Array.isArray(rec?.infoRequests) ? rec.infoRequests.filter(x => x?.name && x.comment) : []);
 const openOf = (rec) => { const last = list(rec).at(-1); return last && !last.answeredAt ? last : null; };
 const clean = (v, message) => { const s = String(v ?? '').trim().slice(0, 500); if (!s) throw new HttpError(400, message); return s; };
 function ask(rec, user, comment, at) {

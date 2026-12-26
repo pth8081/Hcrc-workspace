@@ -685,6 +685,7 @@ function openExtensionApproveModal(taskId) {
     <p><b>Hạn mới đề nghị:</b> <span class="font-bold text-orange-700">${escapeHtml(formatDateVN(p.newDeadline))}</span></p>
     <p><b>Lý do:</b></p>
     <div class="bg-gray-50 p-2 rounded border italic">${escapeHtml(p.reason)}</div>
+    ${infoRequestHTML('tasks', t)}
     <p class="text-[11px] text-amber-700">⚠️ Nếu đồng ý, số lần gia hạn và số lần trễ hạn của công việc này sẽ tăng thêm 1.</p>
   `;
   document.getElementById('taskExtensionApproveModal').classList.remove('hidden');
@@ -725,6 +726,15 @@ async function approveExtension() {
   renderTasks();
 }
 
+// Nút Yêu Cầu Bổ Sung ở hai hộp duyệt gia hạn, duyệt huỷ.
+async function askTaskInfo() {
+  const id = requestingExtensionTaskId ?? cancellingTaskId, t = DB.tasks.find(x => x.id === id);
+  if (!t) return;
+  if (infoRequestOpen('tasks', t)) return alert('⛔ Đã yêu cầu bổ sung rồi, đang chờ người xin trả lời.');
+  closeExtensionApproveModal(); closeCancelApproveModal();
+  await askInfoRequest('tasks', id);
+}
+
 async function rejectExtension() {
   if (requestingExtensionTaskId === null) return;
   const taskId = requestingExtensionTaskId;
@@ -732,9 +742,11 @@ async function rejectExtension() {
   if (!t || !t.pendingExtension) return closeExtensionApproveModal();
   const oldDeadline = t.deadline;
 
+  const rejectReason = (prompt('Lý do từ chối:') || '').trim();
+  if (!rejectReason) return;
   let updated;
   try {
-    const result = await callRecordAction('tasks', taskId, 'reject-extension', {});
+    const result = await callRecordAction('tasks', taskId, 'reject-extension', { reason: rejectReason });
     updated = result.item;
   } catch (err) {
     closeExtensionApproveModal();
@@ -748,7 +760,7 @@ async function rejectExtension() {
   if (updated.assignedTo) {
     notifyUsersByEmail('TASK', 'NOTIFY_EXTENSION_REJECTED', updated.sourceCode || updated.title, [updated.assignedTo],
       `[VPDT] Yêu cầu gia hạn công việc đã bị từ chối: ${updated.title}`,
-      `${currentUser.name} đã từ chối yêu cầu gia hạn công việc "${updated.title}". Hạn hoàn thành giữ nguyên: ${oldDeadline || 'Chưa đặt'}.`);
+      `${currentUser.name} đã từ chối yêu cầu gia hạn công việc "${updated.title}". Lý do: ${rejectReason}. Hạn hoàn thành giữ nguyên: ${oldDeadline || 'Chưa đặt'}.`);
   }
 
   alert('Đã từ chối yêu cầu gia hạn.');
@@ -855,6 +867,7 @@ function openCancelApproveModal(taskId) {
     <p><b>Người xin huỷ:</b> ${escapeHtml(p.requestedByName)} (lúc ${escapeHtml(p.requestedAt)})</p>
     <p><b>Lý do:</b></p>
     <div class="bg-gray-50 p-2 rounded border italic">${escapeHtml(p.reason)}</div>
+    ${infoRequestHTML('tasks', t)}
   `;
   document.getElementById('taskCancelApproveModal').classList.remove('hidden');
 }
@@ -903,9 +916,11 @@ async function rejectCancellation() {
   if (!t || !t.pendingCancellation) return closeCancelApproveModal();
   const p = t.pendingCancellation; // đọc trước khi gọi server, vì sau khi từ chối field này sẽ bị null
 
+  const rejectReason = (prompt('Lý do từ chối:') || '').trim();
+  if (!rejectReason) return;
   let updated;
   try {
-    const result = await callRecordAction('tasks', taskId, 'reject-cancellation', {});
+    const result = await callRecordAction('tasks', taskId, 'reject-cancellation', { reason: rejectReason });
     updated = result.item;
   } catch (err) {
     closeCancelApproveModal();
@@ -919,7 +934,7 @@ async function rejectCancellation() {
   if (p.requestedBy) {
     notifyUsersByEmail('TASK', 'NOTIFY_CANCEL_REJECTED', updated.sourceCode || updated.title, [p.requestedBy],
       `[VPDT] Yêu cầu huỷ công việc đã bị từ chối: ${updated.title}`,
-      `${currentUser.name} đã từ chối yêu cầu huỷ công việc "${updated.title}". Công việc vẫn tiếp tục.`);
+      `${currentUser.name} đã từ chối yêu cầu huỷ công việc "${updated.title}". Lý do: ${rejectReason}. Công việc vẫn tiếp tục.`);
   }
 
   alert('Đã từ chối yêu cầu huỷ, công việc vẫn tiếp tục.');
@@ -969,7 +984,7 @@ function openTaskDetailModal(taskId) {
 
   const historyRows = (t.history || []).map(h => `
     <tr>
-      <td class="border p-1.5">${escapeHtml(h.action)}</td>
+      <td class="border p-1.5">${escapeHtml(h.action === 'INFO_REQUESTED' ? 'Yêu cầu bổ sung' : h.action)}</td>
       <td class="border p-1.5">${escapeHtml(h.byName)}</td>
       <td class="border p-1.5">${escapeHtml(h.time)}</td>
       <td class="border p-1.5">${escapeHtml(h.note || '')}</td>
@@ -997,13 +1012,13 @@ function openTaskDetailModal(taskId) {
       <div class="bg-orange-50 border border-orange-200 p-2 rounded">
         <b class="text-orange-800">⏳ Đang chờ duyệt gia hạn</b> tới <b>${escapeHtml(formatDateVN(t.pendingExtension.newDeadline))}</b>
         — Lý do: ${escapeHtml(t.pendingExtension.reason)}
-        (xin lúc ${escapeHtml(t.pendingExtension.requestedAt)} bởi ${escapeHtml(t.pendingExtension.requestedByName)})
+        (xin lúc ${escapeHtml(t.pendingExtension.requestedAt)} bởi ${escapeHtml(t.pendingExtension.requestedByName)})${infoRequestHTML('tasks', t)}
       </div>
     ` : ''}
     ${t.pendingCancellation ? `
       <div class="bg-red-50 border border-red-200 p-2 rounded">
         <b class="text-red-800">⏳ Đang chờ duyệt huỷ</b> — Lý do: ${escapeHtml(t.pendingCancellation.reason)}
-        (xin lúc ${escapeHtml(t.pendingCancellation.requestedAt)} bởi ${escapeHtml(t.pendingCancellation.requestedByName)})
+        (xin lúc ${escapeHtml(t.pendingCancellation.requestedAt)} bởi ${escapeHtml(t.pendingCancellation.requestedByName)})${infoRequestHTML('tasks', t)}
       </div>
     ` : ''}
     <div>
@@ -1097,6 +1112,9 @@ function renderTasks() {
     if (canUpdate && t.assignedTo && isOpenTask) {
       candidates.push({ value: 'progress', label: '🔄 Cập nhật tiến độ', cls: 'bg-blue-600 hover:bg-blue-700' });
     }
+    if (infoRequestOpen('tasks', t) && INFO_REQUEST_UI.tasks.owner(t) === currentUser.username) {
+      candidates.push({ value: 'answerInfo', label: '📝 Bổ sung', urgent: true, cls: 'bg-amber-500 hover:bg-amber-600' });
+    }
     if (t.pendingExtension && isAssigner) {
       candidates.push({ value: 'extApprove', label: '📅 Duyệt gia hạn', urgent: true, cls: 'bg-orange-600 hover:bg-orange-700' });
     } else if (isAssignee && t.assignedTo && isOpenTask) {
@@ -1135,7 +1153,7 @@ function renderTasks() {
         </td>
         <td class="border p-2 text-xs">Nhận: ${t.assignedToName ? `<b>${escapeHtml(t.assignedToName)}</b>${t.externalAssignee ? ' <span class="text-gray-400">(ngoài hệ thống)</span>' : ''}` : '<span class="text-amber-600 font-bold">Chưa gán</span>'}<br>Giao: ${escapeHtml(t.assignedByName)}${collabNames.length ? `<br>Phối hợp: ${escapeHtml(collabNames.join(', '))}` : ''}</td>
         <td class="border p-2 text-xs">${escapeHtml(sourceLabels[t.sourceType] || t.sourceType || '—')}${t.sourceCode ? `<br><span class="text-gray-400">${escapeHtml(t.sourceCode)}</span>` : ''}</td>
-        <td class="border p-2 text-xs">${escapeHtml(formatDateVN(t.deadline || 'Chưa đặt'))}${t.pendingExtension ? `<br><span class="text-orange-600 font-bold">⏳ Chờ duyệt gia hạn</span>` : ''}${t.pendingCancellation ? `<br><span class="text-red-600 font-bold">⏳ Chờ duyệt huỷ</span>` : ''}</td>
+        <td class="border p-2 text-xs">${escapeHtml(formatDateVN(t.deadline || 'Chưa đặt'))}${t.pendingExtension ? `<br><span class="text-orange-600 font-bold">⏳ Chờ duyệt gia hạn</span>` : ''}${t.pendingCancellation ? `<br><span class="text-red-600 font-bold">⏳ Chờ duyệt huỷ</span>` : ''}${infoRequestHTML('tasks', t)}</td>
         <td class="border p-2">${statusBadges[t.status] || t.status}</td>
         <td class="border p-2 text-center text-xs">
           <span class="font-bold text-orange-700">${t.extensionCount || 0}</span> gia hạn<br>
@@ -1164,6 +1182,7 @@ function runTaskAction(id, action) {
     case 'acceptOnBehalf': acceptTaskOnBehalf(id); break;
     case 'confirmCollab': confirmCollaboratorParticipation(id); break;
     case 'progress': openTaskProgressModal(id); break;
+    case 'answerInfo': answerInfoRequest('tasks', id); break;
     case 'extApprove': openExtensionApproveModal(id); break;
     case 'extRequest': openExtensionRequestModal(id); break;
     case 'cancelApprove': openCancelApproveModal(id); break;

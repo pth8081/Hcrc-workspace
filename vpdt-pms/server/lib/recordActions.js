@@ -4574,7 +4574,7 @@ const PENDING_TASK_CONFIGS = {
   }
 };
 
-function resolvePendingTaskAction(kind, verb, user, task) {
+function assertCanDecidePendingTask(kind, user, task) {
   const config = PENDING_TASK_CONFIGS[kind];
   const pending = task[config.field];
   if (!pending) throw new HttpError(404, 'Không tìm thấy yêu cầu đang chờ duyệt');
@@ -4617,13 +4617,18 @@ function resolvePendingTaskAction(kind, verb, user, task) {
     throw new HttpError(409, 'Công việc đã Hoàn thành/Đã huỷ — không còn yêu cầu nào để xử lý');
   }
 
+}
+function resolvePendingTaskAction(kind, verb, user, task, payload) {
+  assertCanDecidePendingTask(kind, user, task);
+  const config = PENDING_TASK_CONFIGS[kind], pending = task[config.field], rejectReason = verb === 'approve' ? null : requireRejectReason(payload);
   task.history = Array.isArray(task.history) ? task.history : [];
+  for (const x of pending.infoRequests || []) task.history.push({ action: 'INFO_REQUESTED', by: x.by, byName: x.name, time: x.at, note: `Yêu cầu bổ sung: ${x.comment}${x.answer ? `. Trả lời: ${x.answer}` : ''}` });
   if (verb === 'approve') {
     const note = config.applyApprove(task, pending);
     task[config.field] = null;
     task.history.push({ action: config.approvedAction, by: user.username, byName: user.name, time: nowVN(), note });
   } else {
-    const note = config.rejectedNote(pending);
+    const note = `${config.rejectedNote(pending)}. Lý do từ chối: ${rejectReason}`;
     task[config.field] = null;
     task.history.push({ action: config.rejectedAction, by: user.username, byName: user.name, time: nowVN(), note });
   }
@@ -5537,6 +5542,7 @@ function cancelTrainingRegistration(payload, user, reg) {
     reason: payload?.reason ? String(payload.reason).trim() : '',
     requestedBy: user.username, requestedByName: user.name, requestedAt: nowVN()
   };
+  delete reg.cancelRejected;
   return reg;
 }
 
@@ -5581,6 +5587,7 @@ function approveCancelTrainingRegistration(payload, user, reg) {
   return reg;
 }
 // 11/2026: đã bỏ `!user.perms?.admin &&` — admin phải có đúng trainingManage mới từ chối được.
+function assertCanDecideCancelTraining(user, reg) { if (!user.perms?.trainingManage) throw new HttpError(403, 'Bạn không có quyền xử lý yêu cầu huỷ đăng ký lớp học'); assertNotSelfInTrainingAction(user, reg.creator, 'xử lý yêu cầu huỷ đăng ký'); }
 function rejectCancelTrainingRegistration(payload, user, reg) {
   if (!user.perms?.trainingManage) {
     throw new HttpError(403, 'Bạn không có quyền từ chối yêu cầu huỷ đăng ký lớp học');
@@ -5589,6 +5596,7 @@ function rejectCancelTrainingRegistration(payload, user, reg) {
   // LỖI ĐÃ VÁ (re-audit lần 7, mức TB) — cùng lý do với approveCancelTrainingRegistration() ở trên:
   // chặn tự quyết định (duyệt HOẶC từ chối) yêu cầu huỷ do chính mình gửi, không có ngoại lệ admin.
   assertNotSelfInTrainingAction(user, reg.creator, 'từ chối yêu cầu huỷ đăng ký');
+  reg.cancelRejected = { reason: requireRejectReason(payload), by: user.username, byName: user.name, at: nowVN() };
   reg.pendingCancellation = null;
   return reg;
 }
@@ -8652,15 +8660,17 @@ function approveUniformTransfer(user, transfer, sourceStock) {
   return transfer;
 }
 
+function assertCanDecideUniformTransfer(user, transfer) { if (!canApproveUniformTransfer(user)) throw new HttpError(403, 'Bạn không có quyền duyệt điều chuyển kho'); assertNotSelfDecidingUniformTransfer(user, transfer); }
 function rejectUniformTransfer(user, transfer, payload) {
   if (!canApproveUniformTransfer(user)) throw new HttpError(403, 'Bạn không có quyền duyệt điều chuyển kho');
   assertNotSelfDecidingUniformTransfer(user, transfer);
   if (transfer.status !== 'PENDING_APPROVAL') throw new HttpError(409, 'Yêu cầu điều chuyển này đã được xử lý trước đó');
+  const rejectReason = requireRejectReason(payload);
   transfer.status = 'REJECTED';
   transfer.approvedBy = user.username;
   transfer.approvedByName = user.name;
   transfer.approvedAt = nowVN();
-  transfer.rejectReason = String(payload?.reason || '').trim().slice(0, 500);
+  transfer.rejectReason = rejectReason;
   return transfer;
 }
 
@@ -8912,6 +8922,14 @@ function canDecideBudgetLineProposal(user, item, appData) {
   return (approvers[1] || []).includes(user.username);
 }
 
+// Từ Chối phải có lý do (v33.06).
+function requireRejectReason(payload) {
+  const reason = String(payload?.reason || '').trim().slice(0, 500); if (!reason) throw new HttpError(400, 'Vui lòng nhập lý do từ chối'); return reason;
+}
+function assertCanDecideBudgetLine(user, item, appData) {
+  if (!(item.stage === 'PROPOSED' ? canDecideBudgetLineProposal : canDecideBudgetLineFinal)(user, item, appData)) throw new HttpError(403, 'Bạn không có quyền xử lý dòng ngân sách của phòng ban này');
+  assertNotSelfDecidingBudgetLine(user, item);
+}
 function approveBudgetLineProposal(user, item, appData) {
   if (!canDecideBudgetLineProposal(user, item, appData)) throw new HttpError(403, 'Bạn không có quyền xử lý đề xuất ngân sách của phòng ban này');
   if (item.stage !== 'PROPOSED') throw new HttpError(409, 'Dòng này không phải Đề Xuất');
@@ -8928,11 +8946,12 @@ function rejectBudgetLineProposal(user, item, payload, appData) {
   if (item.stage !== 'PROPOSED') throw new HttpError(409, 'Dòng này không phải Đề Xuất');
   if (item.status !== 'SUBMITTED') throw new HttpError(409, 'Đề xuất này đã được xử lý rồi');
   assertNotSelfDecidingBudgetLine(user, item);
+  const rejectReason = requireRejectReason(payload);
   item.status = 'REJECTED';
   item.decidedBy = user.username;
   item.decidedByName = user.name;
   item.decidedAt = nowVN();
-  item.rejectReason = String(payload?.reason || '').trim().slice(0, 300);
+  item.rejectReason = rejectReason.slice(0, 300);
   return item;
 }
 
@@ -8976,11 +8995,12 @@ function rejectBudgetLine(user, item, payload, appData) {
   if (item.stage !== 'APPROVED') throw new HttpError(409, 'Dòng này không phải Phê Duyệt');
   if (item.status !== 'SUBMITTED') throw new HttpError(409, 'Dòng phê duyệt này đã được xử lý rồi');
   assertNotSelfDecidingBudgetLine(user, item);
+  const rejectReason = requireRejectReason(payload);
   item.status = 'REJECTED';
   item.decidedBy = user.username;
   item.decidedByName = user.name;
   item.decidedAt = nowVN();
-  item.rejectReason = String(payload?.reason || '').trim().slice(0, 300);
+  item.rejectReason = rejectReason.slice(0, 300);
   return item;
 }
 
@@ -9030,6 +9050,7 @@ function updateBudgetLineDraft(user, item, payload, appData) {
     // không hiển thị nhầm lý do/thời điểm từ chối của VÒNG TRƯỚC lên nội dung đã sửa của vòng MỚI.
     item.status = 'SUBMITTED';
     item.decidedBy = null; item.decidedByName = null; item.decidedAt = null; item.rejectReason = '';
+    delete item.infoRequests; // câu hỏi bổ sung của vòng trước
   }
   return item;
 }
@@ -9815,6 +9836,8 @@ function approveLicense(user, item) {
   return item;
 }
 
+// Quyền quyết định, dùng chung cho Từ Chối và Yêu Cầu Bổ Sung (lib/infoRequestModules.js).
+function assertCanDecideLicense(user, item) { if (!canApproveLicense(user)) throw new HttpError(403, 'Bạn không có quyền phê duyệt giấy phép'); assertNotSelfDecidingLicense(user, item); }
 function rejectLicense(user, item, payload) {
   if (!canApproveLicense(user)) throw new HttpError(403, 'Bạn không có quyền từ chối giấy phép');
   assertNotSelfDecidingLicense(user, item);
@@ -10049,6 +10072,7 @@ function hasAnyValidLicenseApprover(appData) {
 }
 
 module.exports = {
+  assertCanDecideLicense, assertCanDecideBudgetLine, assertCanDecideUniformTransfer, assertCanDecidePendingTask, assertCanDecideCancelTraining,
   notifyAdminsNoApprover,
   hasAnyValidMeetingApprover, hasAnyValidLicenseApprover,
   canDecideMeeting,

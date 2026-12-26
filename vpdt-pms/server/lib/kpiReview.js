@@ -1,6 +1,6 @@
 // lib/kpiReview.js — Đánh Giá KPI (v33.05): phiếu "Bản kế hoạch và đánh giá thực hiện công việc" theo tháng. Hàm thuần, không đọc ghi CSDL (routes/kpiReview.js).
 // Phiếu: DRAFT (nhân viên lập kế hoạch, tự chấm) → REVIEW (các cấp trong Cấu Hình Đánh Giá KPI, lib/kpiFlow.js, rồi Nhân Sự) → DONE.
-// Cấp đầu tiên chấm từng tiêu chuẩn; cấp sau xem, có thể đổi tổng điểm. Ai đang tới lượt luôn tính theo cấu hình hiện tại, phiếu chỉ nhớ các cấp đã qua (passed).
+// Điểm quản lý tính theo nhật ký sự kiện (lib/kpiEvents.js effectOn), không ai sửa trực tiếp; cấp đầu tiên xác nhận, các cấp sau và Nhân Sự duyệt. Ai đang tới lượt luôn tính theo cấu hình hiện tại, phiếu chỉ nhớ các cấp đã qua (passed).
 const crypto = require('crypto');
 const { HttpError } = require('./httpErrors');
 const flow = require('./attendanceFlow');
@@ -139,19 +139,17 @@ function recall(review, user, at) {
 function saveManagerScores(review, person, user, ctx, list) {
   const turn = turnOf(review, person, user, ctx); if (!turn) throw new HttpError(403, 'Phiếu này không chờ bạn đánh giá');
   if (!turn.needScore) throw new HttpError(409, 'Phiếu này đã được chấm điểm từng tiêu chuẩn');
-  return applyScores(review, list, 'mgr');
+  return applyNotes(review, list);
 }
-// input: { criteria (cấp đầu), score (cấp sau, muốn đổi tổng điểm), comment } ; overflow: phần trừ của nhật ký vượt điểm chuẩn (lib/kpiEvents.js effectOn), trừ thẳng vào tổng điểm.
-function approve(review, person, user, ctx, input, config, at, overflow = 0) {
+// Quản lý chỉ ghi chú từng tiêu chuẩn.
+const applyNotes = (review, list) => { const by = new Map((Array.isArray(list) ? list : []).map(x => [String(x?.id), x])); return { ...review, criteria: review.criteria.map(c => (by.has(c.id) ? { ...c, mgrNote: text(by.get(c.id).mgrNote, 1000) } : c)) }; };
+// input: { criteria (ghi chú của cấp đầu), comment } ; effect: kết quả effectOn của nhật ký kỳ đó { rows: [{ suggest }], overflow } ; overflow là phần trừ vượt điểm chuẩn, trừ thẳng vào tổng điểm.
+function approve(review, person, user, ctx, input, config, at, effect) {
   const turn = turnOf(review, person, user, ctx); if (!turn) throw new HttpError(403, 'Phiếu này không chờ bạn đánh giá');
   let next = review; const comment = text(input?.comment, 1000);
   if (turn.needScore) {
-    next = applyScores(review, input?.criteria, 'mgr'); const miss = next.criteria.find(c => c.mgr === null); if (miss) throw new HttpError(400, `Vui lòng chấm điểm "${miss.name}"`);
+    const { overflow } = effect; next = applyNotes(review, input?.criteria); next = { ...next, criteria: next.criteria.map((c, i) => ({ ...c, mgr: effect.rows[i].suggest })) };
     next = { ...next, scoredBy: user.username, scoredByName: user.name || user.username, overflow, finalScore: round1(Math.max(0, total(next.criteria, 'mgr') - overflow)), ...(review.plan?.status === 'OK' ? {} : { plan: { status: 'OK', by: user.username, name: user.name || user.username, at, late: true } }) };
-  } else if (input?.score !== undefined && input.score !== null && input.score !== '') {
-    const n = Number(input.score); if (!Number.isFinite(n) || n < 0 || n > 100) throw new HttpError(400, 'Tổng điểm phải từ 0 đến 100');
-    if (round1(n) !== next.finalScore && !comment) throw new HttpError(400, 'Đổi tổng điểm thì phải ghi nhận xét');
-    next = { ...next, finalScore: round1(n) };
   }
   const now = nextOf(review, person, ctx); next = { ...next, passed: [...next.passed, ...(now.hr ? [] : [now.id])] };
   // Cấp liền sau cũng do chính người này đánh giá thì qua luôn, không bắt bấm lại.

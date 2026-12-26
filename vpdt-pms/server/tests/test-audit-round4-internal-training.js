@@ -163,7 +163,7 @@ run('Đăng ký còn REGISTERED -> duyệt huỷ vẫn hoạt động BÌNH THƯ
 
 run('Từ chối yêu cầu huỷ vẫn là đường gỡ yêu cầu treo cho hồ sơ đã có kết quả', () => {
   const reg = seedReg({ result: 'PASSED', score: 90 });
-  const out = recordActions.rejectCancelTrainingRegistration({}, TRAINER, reg);
+  const out = recordActions.rejectCancelTrainingRegistration({ reason: 'Lớp đã chốt sĩ số' }, TRAINER, reg);
   assert.strictEqual(out.pendingCancellation, null);
   assert.strictEqual(out.result, 'PASSED', 'Từ chối yêu cầu huỷ KHÔNG được đụng tới kết quả');
 });
@@ -204,7 +204,7 @@ run('đối chứng: TRAINER (KHÁC reg.creator) vẫn duyệt/từ chối đư�
   assert.strictEqual(outApprove.result, 'CANCELLED');
 
   const regReject = seedReg({ creator: TRAINER_SELF.username, creatorName: TRAINER_SELF.name, pendingCancellation: { reason: 'Bận việc', requestedBy: TRAINER_SELF.username, requestedByName: TRAINER_SELF.name, requestedAt: 'x' } });
-  const outReject = recordActions.rejectCancelTrainingRegistration({}, TRAINER, regReject);
+  const outReject = recordActions.rejectCancelTrainingRegistration({ reason: 'Lớp đã chốt sĩ số' }, TRAINER, regReject);
   assert.strictEqual(outReject.pendingCancellation, null);
   assert.strictEqual(outReject.result, 'REGISTERED');
 });

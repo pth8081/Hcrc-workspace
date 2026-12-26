@@ -337,9 +337,10 @@ function hacStepText(r, plain) {
 }
 // Yêu Cầu Bổ Sung (lib/infoRequest.js): người duyệt hỏi, nhân viên trả lời; dùng chung cho nghỉ, làm thêm, đổi ca, giải trình.
 const hacInfoLive = (r) => r.status === 'PENDING' || (r.status === 'APPROVED' && 'wish' in r); // đơn làm thêm đã duyệt vẫn còn chờ Nhân Sự chốt
-const hacInfoLines = (r) => (r?.infoRequests || []).flatMap(x => [`📝 ${escapeHtml(x.name)} yêu cầu bổ sung: <b>${escapeHtml(x.comment)}</b>`, x.answeredAt ? `↪️ Đã bổ sung: ${escapeHtml(x.answer)}` : hacInfoLive(r) ? '⏳ Chờ nhân viên bổ sung' : '']).filter(Boolean);
-const hacInfoOpen = (r) => { const last = (r?.infoRequests || []).at(-1); return !!last && !last.answeredAt; };
-const hacInfoBlock = (r) => (r?.infoRequests?.length ? `<div class="text-[11px] text-gray-600 mt-0.5 whitespace-normal">${hacInfoLines(r).join('<br>')}</div>` : '');
+const hacInfoList = (r) => (Array.isArray(r?.infoRequests) ? r.infoRequests.filter(x => x?.name && x.comment) : []); // bỏ qua dòng hỏng
+const hacInfoLines = (r) => hacInfoList(r).flatMap(x => [`📝 ${escapeHtml(x.name)} yêu cầu bổ sung: <b>${escapeHtml(x.comment)}</b>`, x.answeredAt ? `↪️ Đã bổ sung: ${escapeHtml(x.answer)}` : hacInfoLive(r) ? '⏳ Chờ nhân viên bổ sung' : '']).filter(Boolean);
+const hacInfoOpen = (r) => { const last = hacInfoList(r).at(-1); return !!last && !last.answeredAt; };
+const hacInfoBlock = (r) => (hacInfoList(r).length ? `<div class="text-[11px] text-gray-600 mt-0.5 whitespace-normal">${hacInfoLines(r).join('<br>')}</div>` : '');
 const hacInfoBtn = (kind, id, r) => (hacInfoOpen(r) ? '' : hacOtBtn('askHacInfo', [kind, id], 'bg-amber-500 text-white hover:bg-amber-600', '📝 Yêu Cầu Bổ Sung'));
 const hacAnswerBtn = (kind, r) => (hacInfoLive(r) && hacInfoOpen(r) ? hacOtBtn('answerHacInfo', [kind, r.id], 'bg-amber-500 text-white hover:bg-amber-600', '📝 Bổ Sung') : '');
 const HAC_INFO = {

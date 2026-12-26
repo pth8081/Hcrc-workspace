@@ -2244,7 +2244,8 @@ function renderTrainingResultsModalBody() {
                <div class="flex gap-1 mt-1">
                  <button data-op="approveCancelTrainingRegAction" data-arg0="${r.id}" class="bg-emerald-600 text-white px-2 py-0.5 rounded text-xs font-bold hover:bg-emerald-700">Duyệt Huỷ</button>
                  <button data-op="rejectCancelTrainingRegAction" data-arg0="${r.id}" class="bg-gray-400 text-white px-2 py-0.5 rounded text-xs font-bold hover:bg-gray-500">Từ Chối</button>
-               </div>
+                 ${infoAskBtn('trainingRegistrations', r)}
+               </div>${infoRequestHTML('trainingRegistrations', r)}
              </div>`
           : `<div class="mt-1 text-amber-600 text-xs italic">⏳ Đang chờ duyệt huỷ</div>`)
       : '';
@@ -2306,10 +2307,11 @@ async function approveCancelTrainingRegActionConfirmed(regId) {
   renderTrainingClasses();
 }
 async function rejectCancelTrainingRegAction(regId) {
-  if (!confirm('Từ chối yêu cầu huỷ này? Học viên vẫn giữ nguyên đăng ký trong lớp.')) return;
+  const reason = (prompt('Lý do từ chối yêu cầu huỷ (học viên vẫn giữ nguyên đăng ký):') || '').trim();
+  if (!reason) return;
   let updated;
   try {
-    const res = await callRecordAction('trainingRegistrations', regId, 'reject-cancel', {});
+    const res = await callRecordAction('trainingRegistrations', regId, 'reject-cancel', { reason });
     updated = res.item;
   } catch (err) { return alert(`⛔ ${err.message}`); }
   const idx = DB.trainingRegistrations.findIndex(x => x.id === regId);
@@ -2334,9 +2336,10 @@ function renderTrainingCancelRequestsQueue() {
     <div class="bg-amber-50 border border-amber-200 rounded p-2 flex justify-between items-center gap-2 text-xs">
       <div>
         <b>${escapeHtml(r.creatorName)}</b> (${escapeHtml(r.dept || '')}) muốn huỷ lớp <b>${escapeHtml(r.className || '')}</b>${r.pendingCancellation.reason ? ` — Lý do: ${escapeHtml(r.pendingCancellation.reason)}` : ''}
-        <div class="text-gray-400">Gửi lúc ${escapeHtml(r.pendingCancellation.requestedAt || '')}</div>
+        <div class="text-gray-400">Gửi lúc ${escapeHtml(r.pendingCancellation.requestedAt || '')}</div>${infoRequestHTML('trainingRegistrations', r)}
       </div>
       <div class="flex gap-1 flex-shrink-0">
+        ${infoAskBtn('trainingRegistrations', r)}
         <button data-op="approveCancelTrainingRegAction" data-arg0="${r.id}" class="bg-emerald-600 text-white px-2 py-1 rounded text-xs font-bold hover:bg-emerald-700">Duyệt Huỷ</button>
         <button data-op="rejectCancelTrainingRegAction" data-arg0="${r.id}" class="bg-gray-400 text-white px-2 py-1 rounded text-xs font-bold hover:bg-gray-500">Từ Chối</button>
       </div>
@@ -3249,8 +3252,8 @@ function renderTrainingMyRegs() {
     // Đợt 9 — yêu cầu huỷ giờ phải chờ trainingManage/admin duyệt (xem cancelTrainingRegistration(),
     // lib/recordActions.js) — học viên chỉ gửi được 1 yêu cầu, không huỷ lại được lần 2 khi đang chờ.
     const cancelHTML = r.pendingCancellation
-      ? `<span class="text-xs text-amber-600 font-bold">⏳ Đang chờ duyệt huỷ</span>`
-      : r.result === 'REGISTERED' ? `<button data-op="cancelTrainingRegistrationAction" data-arg0="${r.id}" class="text-red-500 font-bold hover:underline text-xs">Huỷ Đăng Ký</button>` : '';
+      ? `<span class="text-xs text-amber-600 font-bold">⏳ Đang chờ duyệt huỷ</span>${infoRequestHTML('trainingRegistrations', r)}${infoAnswerBtn('trainingRegistrations', r)}`
+      : r.result === 'REGISTERED' ? `<button data-op="cancelTrainingRegistrationAction" data-arg0="${r.id}" class="text-red-500 font-bold hover:underline text-xs">Huỷ Đăng Ký</button>${r.cancelRejected ? `<div class="text-[11px] text-red-600">Yêu cầu huỷ bị từ chối: ${escapeHtml(r.cancelRejected.reason)}</div>` : ''}` : '';
     // Đợt 9.1 — "Vào Lớp Học" giờ LUÔN hiện cho MỌI đăng ký còn REGISTERED, cả ONLINE lẫn OFFLINE (trước
     // đây chỉ hiện cho ONLINE có gán giáo trình bắt buộc — học viên lớp OFFLINE hoặc ONLINE không giáo
     // trình không có chỗ nào để bấm vào, chỉ thấy 1 dòng chữ khoá). Nội dung modal khác nhau theo

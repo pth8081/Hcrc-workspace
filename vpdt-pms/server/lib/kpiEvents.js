@@ -42,15 +42,23 @@ function cleanEvent(input, today, groups) {
   if (!note) throw new HttpError(400, 'Vui lòng ghi rõ nguyên nhân');
   return { date, code: c.code, percent: round1(percent), note };
 }
+// Mã trừ có hiệu lực ngay. Mã khen thưởng (m1..m5) phải được phê duyệt mới cộng điểm: approval { status: PENDING | OK | REJECT, by, name, at, comment }.
+const statusOf = (ev) => ((byCode.get(ev.code)?.sign ?? -1) < 0 ? 'OK' : ev.approval?.status || 'PENDING');
+const needsApproval = (code) => byCode.get(code)?.sign > 0;
 // Bản gửi về trình duyệt, kèm nội dung mã.
-const view = (ev) => { const c = byCode.get(ev.code) || { sign: -1, group: 0, name: ev.code }; return { ...ev, sign: c.sign, group: c.group, name: c.name }; };
+const view = (ev) => { const c = byCode.get(ev.code) || { sign: -1, group: 0, name: ev.code }; return { ...ev, sign: c.sign, group: c.group, name: c.name, status: statusOf(ev) }; };
+// Bản cho chính nhân viên: chỉ kết quả, không kèm trao đổi giữa người ghi và người duyệt.
+const ownView = (ev) => { const { infoRequests, approval, ...rest } = view(ev); return rest; };
+// Mã khen thưởng ghi trước khi có bước phê duyệt (v33.05), phiếu đã chấm: điểm đã chốt, coi như đã duyệt.
+const settled = (ev) => (needsApproval(ev.code) && !ev.approval ? { ...ev, approval: { status: 'OK' } } : ev);
 const label = (ev) => `${ev.code}${(byCode.get(ev.code)?.sign ?? -1) < 0 ? '-' : '+'}${String(ev.percent).replace('.', ',')}%`;
 
 // Nhật ký của một kỳ tác động lên phiếu thế nào. → { rows: theo tiêu chuẩn [{ minus, plus, suggest }], overflow }
+// Mã khen thưởng chưa duyệt hoặc bị từ chối không tính.
 // suggest: điểm quản lý theo nhật ký = điểm chuẩn - trừ + cộng, trong khoảng 0..điểm chuẩn. Phần trừ vượt điểm chuẩn (vd c3 trừ 50% ở tiêu chuẩn 10%) là overflow, trừ thẳng vào tổng điểm.
 function effectOn(criteria, events) {
   const rows = criteria.map(() => ({ minus: 0, plus: 0 })); let outside = 0;
-  for (const ev of events) { const c = byCode.get(ev.code); if (!c) continue; const r = rows[criteria.findIndex(x => x.group === c.group)]; if (r) r[c.sign < 0 ? 'minus' : 'plus'] += ev.percent; else if (c.sign < 0) outside += ev.percent; }
+  for (const ev of events) { const c = byCode.get(ev.code); if (!c || statusOf(ev) !== 'OK') continue; const r = rows[criteria.findIndex(x => x.group === c.group)]; if (r) r[c.sign < 0 ? 'minus' : 'plus'] += ev.percent; else if (c.sign < 0) outside += ev.percent; }
   let overflow = outside; const out = rows.map((r, i) => { const w = criteria[i].weight, raw = w - r.minus + r.plus; if (raw < 0) overflow -= raw; return { minus: round1(r.minus), plus: round1(r.plus), suggest: round1(Math.min(w, Math.max(0, raw))) }; });
   return { rows: out, overflow: round1(overflow) };
 }
@@ -67,11 +75,11 @@ function buildWorkbook({ month, people, events, manager, today }) {
   days.forEach((d, i) => put(8, i + 3, i + 3, String(Number(d.slice(8))), h)); let n = 8;
   people.forEach((p, k) => {
     const own = events.filter(x => x.employeeCode === p.code); n++; put(n, 1, 1, String(k + 1), { box: true, center: true }); put(n, 2, 2, p.name, { box: true });
-    days.forEach((d, i) => put(n, i + 3, i + 3, own.filter(x => x.date === d).map(x => x.code).join('\n'), { box: true, center: true })); const notes = own.map(x => `${label(x)}: ${x.note}`).join('\n'); put(n, last, last, notes, { box: true }); ws.getRow(n).height = Math.max(18, Math.min(400, own.reduce((s, x) => s + Math.ceil((label(x).length + x.note.length + 2) / 36), 0) * 14));
+    days.forEach((d, i) => put(n, i + 3, i + 3, own.filter(x => x.date === d).map(x => x.code).join('\n'), { box: true, center: true })); const notes = own.map(x => `${label(x)}${{ PENDING: ' (chờ duyệt)', REJECT: ' (không duyệt)' }[statusOf(x)] || ''}: ${x.note}`).join('\n'); put(n, last, last, notes, { box: true }); ws.getRow(n).height = Math.max(18, Math.min(400, own.reduce((s, x) => s + Math.ceil((label(x).length + x.note.length + 2) / 36), 0) * 14));
   });
   n += 2; put(n, 1, 1, 'Mã', h); put(n, 2, last - 1, 'Sự kiện', h); put(n, last, last, 'Trừ / cộng KPI', h);
   GROUPS.forEach((g, i) => { n++; put(n, 1, 1, 'ABCDE'[i], { ...h }); put(n, 2, last, g, { bold: true, box: true }); CODES.filter(c => c.group === i + 1).forEach(c => { n++; put(n, 1, 1, c.code, { box: true, center: true, size: 9 }); put(n, 2, last - 1, c.name, { box: true }); put(n, last, last, `${c.sign < 0 ? 'Trừ' : 'Cộng'} ${c.min}% - ${c.max}%`, { box: true, center: true }); ws.getRow(n).height = c.name.length > 190 ? 30 : 18; }); });
   return wb;
 }
 
-module.exports = { GROUPS, CODES, byCode, rangeOf, daysOf, monthOf, cleanEvent, view, label, effectOn, buildWorkbook };
+module.exports = { statusOf, needsApproval, GROUPS, CODES, byCode, rangeOf, daysOf, monthOf, cleanEvent, view, ownView, settled, label, effectOn, buildWorkbook };
