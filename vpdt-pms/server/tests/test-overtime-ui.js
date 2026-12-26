@@ -60,7 +60,7 @@ const users = [NV, NV2, QL, HR], employeeProfiles = users.map((x, i) => ({ id: i
     await page.click('[data-ot-rule]:last-child button'); await page.click('#hacOtcAdd'); await page.click('#hacOtcAdd'); await page.click('#hacOtcSave'); await page.waitForFunction(() => document.querySelector('#hacOtcMsg').textContent.includes('trùng'));
   });
   await run.run('Đơn nghỉ: chọn Nghỉ bù hiện số giờ còn; màn điện thoại không tràn ngang; không có lỗi JavaScript', async () => {
-    await login(NV2, 'SELF'); await page.click('[data-op="openHacLeaveRequestModal"]'); await page.selectOption('#hacLrType', 'COMP'); assert((await text('#hacLrCompHint')).includes('8 giờ (1 ngày)')); await page.selectOption('#hacLrType', 'COMP_HOURLY'); assert(await page.isVisible('#hacLrHourlyWrap')); await page.evaluate(() => closeHacLeaveRequestModal());
+    await login(NV2, 'SELF'); await page.click('[data-op="openHacLeaveRequestModal"]'); await page.click('#hacLrGroups >> text=Nghỉ bù'); { const g = await text('#hacLrGroups'); assert(g.includes('Còn 8 giờ'), g); } await page.click('#hacLrUnits >> text=Theo giờ'); assert(await page.isVisible('#hacLrHourWrap'), 'ô giờ: ' + await text('#hacLrDetail')); await page.evaluate(() => closeHacLeaveRequestModal());
     await page.setViewportSize({ width: 390, height: 844 }); await pane('hacSelfPaneBar', 'Làm Thêm'); assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'tràn ngang'); assertEqual(pageErrors.join('|'), '');
   });
   w.server?.close(); api.close(); await browser.close(); server.close(); run.summary(); process.exit(process.exitCode || 0);

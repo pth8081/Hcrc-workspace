@@ -26,7 +26,7 @@
               <div id="hacSelfCompBalance" class="text-sm font-bold text-amber-900 mt-1">—</div>
             </div>
             <div class="bg-gray-50 border rounded p-3 flex items-center justify-end">
-              <button type="button" data-op="openHacLeaveRequestModal" class="bg-teal-600 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-teal-700">📝 Nộp Đơn Nghỉ Phép</button>
+              <button type="button" data-op="openHacLeaveRequestModal" class="bg-teal-600 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-teal-700">📝 Đăng Ký Nghỉ</button><input type="file" id="hacLeaveMoreFiles" multiple accept=".pdf,.jpg,.jpeg,.png,.webp,.docx" data-op-change="onHacLeaveMoreFiles" class="hidden" aria-label="Thêm giấy tờ">
             </div>
           </div>
 
@@ -229,7 +229,7 @@
           <div class="grid grid-cols-2 md:grid-cols-6 gap-2 bg-gray-50 border rounded p-2 text-xs items-end">
             <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacRqFrom">Nghỉ Từ Ngày</label><input type="date" id="hacRqFrom"  class="w-full border p-1.5 rounded bg-white"></div>
             <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacRqTo">Đến Ngày</label><input type="date" id="hacRqTo"  class="w-full border p-1.5 rounded bg-white"></div>
-            <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacRqType">Loại Nghỉ</label><select id="hacRqType" class="w-full border p-1.5 rounded bg-white"><option value="">-- Tất cả --</option><option value="ANNUAL">Phép năm</option><option value="COMP">Nghỉ bù</option><option value="COMP_HOURLY">Nghỉ bù theo giờ</option><option value="HOURLY">Nghỉ theo giờ</option><option value="SICK">Nghỉ ốm</option><option value="UNPAID">Nghỉ không lương</option><option value="PERSONAL">Nghỉ việc riêng</option></select></div>
+            <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacRqType">Loại Nghỉ</label><select id="hacRqType" class="w-full border p-1.5 rounded bg-white"><option value="">-- Tất cả --</option></select></div>
             <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacRqStatus">Tình Trạng</label><select id="hacRqStatus" class="w-full border p-1.5 rounded bg-white"><option value="">-- Tất cả --</option><option value="PENDING">Chờ duyệt</option><option value="APPROVED">Đã duyệt</option><option value="REJECTED">Từ chối</option><option value="CANCELLED">Đã huỷ</option></select></div>
             <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacRqQ">Nhân Viên</label><input type="text" id="hacRqQ" placeholder="Mã NV, Họ Tên..." class="w-full border p-1.5 rounded bg-white"></div>
             <div class="flex gap-2"><button type="button" data-op="loadHacReportRequests" class="flex-1 bg-teal-600 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-teal-700">🔍 Xem</button><button type="button" data-op="exportHacReportRequests" class="bg-white border px-3 py-1.5 rounded text-xs font-bold hover:bg-gray-50">📥 Excel</button></div>
@@ -243,7 +243,7 @@
             <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacRwQ">Nhân Viên</label><input type="text" id="hacRwQ" placeholder="Mã NV, Họ Tên..." class="w-full border p-1.5 rounded bg-white"></div>
             <div class="flex gap-2"><button type="button" data-op="loadHacReportWork" class="flex-1 bg-teal-600 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-teal-700">🔍 Xem</button><button type="button" data-op="exportHacReportWork" class="bg-white border px-3 py-1.5 rounded text-xs font-bold hover:bg-gray-50">📥 Excel</button></div>
           </div>
-          <div class="overflow-x-auto"><table class="w-full text-xs"><thead><tr class="border-b bg-gray-50"><th class="p-2 text-left">Nhân Viên</th><th class="p-2 text-left">Đơn Vị</th><th class="p-2 text-left">Ngày Đi Làm</th><th class="p-2 text-left">Tổng Giờ</th><th class="p-2 text-left">Đi Muộn</th><th class="p-2 text-left">Về Sớm</th><th class="p-2 text-left">Thiếu Giờ Chấm</th><th class="p-2 text-left">Vắng</th><th class="p-2 text-left">Phép Năm</th><th class="p-2 text-left">Nghỉ Bù</th><th class="p-2 text-left">Nghỉ Ốm</th><th class="p-2 text-left">Không Lương, Việc Riêng</th><th class="p-2 text-left">Công Tác</th><th class="p-2 text-left">Làm Thêm Đã Chốt</th></tr></thead><tbody id="hacRwBody"></tbody></table></div>
+          <div class="overflow-x-auto"><table class="w-full text-xs"><thead><tr class="border-b bg-gray-50"><th class="p-2 text-left">Nhân Viên</th><th class="p-2 text-left">Đơn Vị</th><th class="p-2 text-left">Ngày Đi Làm</th><th class="p-2 text-left">Tổng Giờ</th><th class="p-2 text-left">Đi Muộn</th><th class="p-2 text-left">Về Sớm</th><th class="p-2 text-left">Thiếu Giờ Chấm</th><th class="p-2 text-left">Vắng</th><th class="p-2 text-left">Phép Năm</th><th class="p-2 text-left">Nghỉ Bù</th><th class="p-2 text-left">Việc Riêng Có Lương</th><th class="p-2 text-left">Ốm, Chế Độ BHXH</th><th class="p-2 text-left">Không Lương</th><th class="p-2 text-left">Công Tác</th><th class="p-2 text-left">Làm Thêm Đã Chốt</th></tr></thead><tbody id="hacRwBody"></tbody></table></div>
           <p id="hacRwNote" class="text-center text-gray-600 text-xs" role="status"></p>
         </div>
       </div>
@@ -414,6 +414,12 @@
             <p id="hacHolidayEmpty" class="hidden text-center text-gray-400 text-xs py-4">Chưa có ngày lễ nào.</p>
           </div>
           <div id="objectCatalogExcelTools_publicHolidays"></div>
+        </div>
+
+        <div data-pane="LEAVETYPE" class="space-y-3">
+          <div class="flex items-center justify-between gap-2"><h3 class="font-bold text-sm text-gray-800">🗂️ Loại Nghỉ</h3><button type="button" data-op="openHacLeaveType" data-arg0="" class="bg-teal-600 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-teal-700">➕ Thêm Loại Nghỉ</button></div>
+          <p id="hacTypeMsg" role="status" class="text-xs font-semibold empty:hidden"></p>
+          <div class="overflow-x-auto"><table class="w-full text-xs"><thead><tr class="border-b bg-gray-50"><th class="p-2 text-left">Loại Nghỉ</th><th class="p-2 text-left">Trừ Quỹ</th><th class="p-2 text-left">Tiền Lương</th><th class="p-2 text-left">Nghỉ Theo</th><th class="p-2 text-left">Tối Đa Mỗi Đơn</th><th class="p-2 text-left">Thao Tác</th></tr></thead><tbody id="hacTypeBody"></tbody></table></div>
         </div>
 
         <div data-pane="POLICY" class="space-y-3">

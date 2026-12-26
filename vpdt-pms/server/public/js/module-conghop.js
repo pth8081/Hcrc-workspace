@@ -71,7 +71,7 @@ function emailHacLeaveApprovers(item, creator, stepName) {
     `[VPDT] Đơn nghỉ phép của ${creator.name} cần bạn phê duyệt`,
     buildApprovalNeededEmailBody({
       ticketType: 'Nghỉ Phép', ticketNumber: String(item.id),
-      summary: `${HAC_LEAVE_TYPE_LABELS[item.leaveType] || item.leaveType} (${item.fromDate} → ${item.toDate})${item.reason ? ' — ' + item.reason : ''}`,
+      summary: `${hacLeaveName(item)} (${formatDateVN(item.fromDate)}${item.toDate !== item.fromDate ? ` – ${formatDateVN(item.toDate)}` : ''}${item.startTime ? `, ${item.startTime} – ${item.endTime}` : ''})${item.reason ? ' — ' + item.reason : ''}`,
       creatorName: creator.name, creatorDept: creator.dept, createdAt: item.createdAt, stepName
     }));
 }
@@ -84,7 +84,7 @@ function resolveHacSwapEmailRecipients() {
   return [...new Set([...sameStore, ...(DB.moduleApproverUsernames?.hrAttendanceManage || [])])];
 }
 
-// "Xem Quy Trình" cho 2 modal tự phục vụ (Nộp Đơn Nghỉ Phép/Xin Đổi Ca) — Công&Phép KHÔNG có dept-
+// "Xem Quy Trình" cho 2 modal tự phục vụ (Đăng Ký Nghỉ/Xin Đổi Ca) — Công&Phép KHÔNG có dept-
 // workflow nhiều bước, mỗi loại chỉ 1 cờ quyền phẳng toàn công ty (+ hrAttendanceManage luôn duyệt
 // được cả 2), dùng openSimpleApproverPreviewModal() thay vì openGenericWorkflowPreviewModal().
 async function previewHacLeaveWorkflow() {
@@ -132,9 +132,9 @@ PANE_GROUPS.hrAttendance = {
   barId: 'hacManagePaneBar', rootId: 'hacViewManage', tab: () => activeHrAttendanceView,
   panes: {
     MANAGE: [['ATTENDANCE', '🕐 Bảng Công'], ['OTSETTLE', '⏱️ Chốt Làm Thêm'], ['LEAVE', '🌴 Nghỉ Phép & Nghỉ Bù'], ['OTCOMP', '🌙 Quỹ Nghỉ Bù'], ['PUNCH', '🧾 Lượt Chấm Gốc']],
-    CONFIG: [['HOURS', '🏢 Giờ Hành Chính & Ngày Lễ'], ['SHIFT', '🕒 Mẫu Ca'], ['POLICY', '🌴 Quy Định Phép'], ['FLOW', '✅ Quy Trình Duyệt'], ['OTCONFIG', '📐 Hệ Số Làm Thêm'], ['DEVICE', '🔗 Máy Chấm Công']]
+    CONFIG: [['HOURS', '🏢 Giờ Hành Chính & Ngày Lễ'], ['SHIFT', '🕒 Mẫu Ca'], ['POLICY', '🌴 Quy Định Phép'], ['LEAVETYPE', '🗂️ Loại Nghỉ'], ['FLOW', '✅ Quy Trình Duyệt'], ['OTCONFIG', '📐 Hệ Số Làm Thêm'], ['DEVICE', '🔗 Máy Chấm Công']]
   },
-  onShow: { LEAVE: () => loadHacMgrLeave(), POLICY: () => loadHacPolicy(), FLOW: () => loadHacFlow(), OTSETTLE: () => loadHacOtSettle(), OTCOMP: () => loadHacOtComp(), OTCONFIG: () => loadHacOtConfig() }
+  onShow: { LEAVE: () => loadHacMgrLeave(), POLICY: () => loadHacPolicy(), LEAVETYPE: () => loadHacLeaveTypes(), FLOW: () => loadHacFlow(), OTSETTLE: () => loadHacOtSettle(), OTCOMP: () => loadHacOtComp(), OTCONFIG: () => loadHacOtConfig() }
 };
 let hacOtPending = null; // null = chưa tải
 PANE_GROUPS.hrSelf = {
@@ -225,12 +225,12 @@ function renderHacSelfView() {
     const canCancel = r.status === 'PENDING' || (r.status === 'APPROVED' && r.fromDate > new Date().toISOString().slice(0, 10));
     return `
     <tr class="border-b hover:bg-gray-50">
-      <td class="p-2">${escapeHtml(HAC_LEAVE_TYPE_LABELS[r.leaveType] || r.leaveType)}</td>
+      <td class="p-2">${escapeHtml(hacLeaveName(r))}${hacLeaveFiles(r, true)}</td>
       <td class="p-2">${escapeHtml(formatDateVN(r.fromDate))}</td>
       <td class="p-2">${escapeHtml(formatDateVN(r.toDate))}</td>
-      <td class="p-2">${r.daysCount}</td>
+      <td class="p-2">${hacLeaveAmount(r)}</td>
       <td class="p-2">${HAC_LEAVE_STATUS_LABELS[r.status] || escapeHtml(r.status)}${hacStepText(r)}</td>
-      <td class="p-2">${canCancel ? `<button type="button" data-op="cancelHacLeaveRequest" data-arg0="${r.id}" class="bg-gray-200 text-gray-700 px-2 py-1 rounded text-[11px] font-bold hover:bg-gray-300">Huỷ Đơn</button>` : ''}</td>
+      <td class="p-2">${['PENDING', 'APPROVED'].includes(r.status) && ['PERSONAL', 'SICK', 'MATERNITY'].includes(r.leaveType) ? `<button type="button" data-op="addHacLeaveFiles" data-arg0="${r.id}" class="bg-white border px-2 py-1 rounded text-[11px] font-bold hover:bg-gray-50 mr-1">📎 Thêm Giấy Tờ</button>` : ''}${canCancel ? `<button type="button" data-op="cancelHacLeaveRequest" data-arg0="${r.id}" class="bg-gray-200 text-gray-700 px-2 py-1 rounded text-[11px] font-bold hover:bg-gray-300">Huỷ Đơn</button>` : ''}</td>
     </tr>
   `; }).join('');
 
@@ -262,63 +262,7 @@ function renderHacSelfView() {
   renderPaneBar('hrSelf');
 }
 
-function openHacLeaveRequestModal() {
-  document.getElementById('hacLeaveRequestForm').reset();
-  onHacLrTypeChange();
-  renderDynamicInputsForModule('HAC_LEAVE_REQUEST', 'dynamicFieldsContainer_HAC_LEAVE_REQUEST');
-  document.getElementById('hacLeaveRequestModal').classList.remove('hidden');
-}
-function closeHacLeaveRequestModal() { document.getElementById('hacLeaveRequestModal').classList.add('hidden'); }
-
-// Đổi khối nhập theo loại nghỉ: HOURLY (nghỉ theo giờ) hiện 1 ngày + giờ bắt đầu/kết thúc; các loại còn
-// lại (trọn ngày) hiện Từ Ngày/Đến Ngày như cũ.
-function onHacLrTypeChange() {
-  const type = document.getElementById('hacLrType').value, isHourly = isHacHourlyLeave(type), hint = document.getElementById('hacLrCompHint');
-  hint.classList.toggle('hidden', !type.startsWith('COMP'));
-  hint.textContent = type.startsWith('COMP') ? `Quỹ nghỉ bù còn ${hacOtSelf ? hacCompText(hacOtSelf) : '...'}. Nghỉ một ngày trừ ${hacOtSelf?.hoursPerDay || 8} giờ.` : '';
-  updateHacLeaveHint();
-  document.getElementById('hacLrWholeDayWrap').classList.toggle('hidden', isHourly);
-  document.getElementById('hacLrHourlyWrap').classList.toggle('hidden', !isHourly);
-}
-
-const isHacHourlyLeave = (type) => type === 'HOURLY' || type === 'COMP_HOURLY';
-async function submitHacLeaveRequest(e) {
-  e.preventDefault();
-  const leaveType = document.getElementById('hacLrType').value;
-  const reason = document.getElementById('hacLrReason').value.trim();
-  let payload;
-  if (isHacHourlyLeave(leaveType)) {
-    const fromDate = document.getElementById('hacLrHourlyDate').value;
-    const startTime = document.getElementById('hacLrStartTime').value;
-    const endTime = document.getElementById('hacLrEndTime').value;
-    if (!fromDate || !startTime || !endTime) return alert('⛔ Vui lòng chọn đủ Ngày/Từ Giờ/Đến Giờ.');
-    payload = { leaveType, fromDate, toDate: fromDate, startTime, endTime, reason };
-  } else {
-    const fromDate = document.getElementById('hacLrFromDate').value;
-    const toDate = document.getElementById('hacLrToDate').value;
-    if (!fromDate || !toDate) return alert('⛔ Vui lòng chọn đủ Từ Ngày/Đến Ngày.');
-    payload = { leaveType, fromDate, toDate, reason };
-  }
-  let customData;
-  try {
-    customData = await collectDynamicFieldsData('HAC_LEAVE_REQUEST');
-  } catch (err) {
-    return alert(`⛔ ${err.message}`);
-  }
-  payload.customData = customData;
-  try {
-    const result = await callCreateAction('leaveRequests', payload);
-    const newLeave = result.item;
-    closeHacLeaveRequestModal();
-    alert(`✅ Đã gửi đơn nghỉ phép, chờ ${newLeave.waitingFor || 'Nhân Sự'} duyệt.`);
-    emailHacLeaveApprovers(newLeave, currentUser, newLeave.waitingHr ? 'Nhân Sự duyệt' : `Bước ${newLeave.waitingStep}`);
-    await initDatabase(currentUser);
-    renderHacSelfView();
-  } catch (err) {
-    alert('⛔ ' + err.message);
-  }
-}
-
+// Form Đăng Ký Nghỉ: module-conghop-loainghi.js.
 async function cancelHacLeaveRequest(id) {
   if (!confirm('Huỷ đơn nghỉ phép này?')) return;
   try {
@@ -404,10 +348,10 @@ function renderHacApproveView() {
   body.innerHTML = list.map(r => `
     <tr class="border-b hover:bg-gray-50">
       <td class="p-2"><b class="font-mono">${escapeHtml(r.employeeCode)}</b> ${escapeHtml(r.employeeName || '')}<br><span class="text-gray-600">${escapeHtml(r.employeeDept || '')}</span></td>
-      <td class="p-2">${escapeHtml(HAC_LEAVE_TYPE_LABELS[r.leaveType] || r.leaveType)}</td>
+      <td class="p-2">${escapeHtml(hacLeaveName(r))}${r.sameTypeDays ? `<br><span class="text-red-700 font-semibold">⚠️ Trong năm đã đăng ký ${hacNum(r.sameTypeDays)} ngày loại này</span>` : ''}${hacLeaveFiles(r)}</td>
       <td class="p-2">${escapeHtml(formatDateVN(r.fromDate))}</td>
       <td class="p-2">${escapeHtml(formatDateVN(r.toDate))}</td>
-      <td class="p-2">${r.daysCount}</td>
+      <td class="p-2">${hacLeaveAmount(r)}</td>
       <td class="p-2 text-gray-600">${escapeHtml(r.reason || '')}</td>
       <td class="p-2">${hacStepText(r, true)}</td>
       <td class="p-2 space-x-1 whitespace-nowrap">

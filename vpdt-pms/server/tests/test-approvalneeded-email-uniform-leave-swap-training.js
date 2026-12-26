@@ -184,7 +184,9 @@ async function scenario(name, fn) {
         status: 200, body: { ok: true, item: { id: 2001, employeeCode: 'NV1', leaveType: body.leaveType, fromDate: body.fromDate, toDate: body.toDate, status: 'PENDING', waitingStep: 1, waitingFor: 'Trưởng Phòng', waitingUsernames: ['tp1'], createdAt: '2026-11-01 10:00:00' } }
       });
 
-      document.getElementById('hacLrType').value = 'SICK';
+      window.__fetchHandlers['GET /api/annual-leave/form'] = () => ({ status: 200, body: { types: [{ id: 'SICK', label: 'Bản thân ốm', group: 'SICK', pay: 'BHXH', units: ['DAY'], maxDays: null }, { id: 'ANNUAL', label: 'Phép năm', group: 'ANNUAL', pay: 'COMPANY', units: ['DAY'], maxDays: null }], groups: { ANNUAL: 'Phép năm', SICK: 'Nghỉ ốm' }, units: { DAY: 'Cả ngày' }, annual: 5, compLeft: 0 } });
+      window.__fetchHandlers['POST /api/annual-leave/preview'] = () => ({ status: 200, body: { tone: 'ok', text: '' } });
+      await openHacLeaveRequestModal(); pickHacLrGroup('SICK');
       document.getElementById('hacLrFromDate').value = '2026-11-05';
       document.getElementById('hacLrToDate').value = '2026-11-05';
       document.getElementById('hacLrReason').value = 'Khám bệnh';

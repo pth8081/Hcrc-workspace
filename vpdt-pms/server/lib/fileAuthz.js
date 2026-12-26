@@ -349,7 +349,7 @@ async function findOwningRecord(fileUrl) {
     { records: uniformPeriods, fixed: () => false, build: p => ({ uniformPeriod: true, item: p }) },
     { records: uniformIssuances, fixed: () => false, build: i => ({ uniformIssuance: true, item: i }) },
     { records: uniformTransfers, fixed: () => false, build: t => ({ uniformTransfer: true, item: t }) },
-    { records: leaveRequests, fixed: () => false, build: r => ({ leaveRequest: true, item: r }) },
+    { records: leaveRequests, fixed: l => (l.files || []).some(f => f.fileUrl === fileUrl), build: r => ({ leaveRequest: true, item: r }) },
     { records: shiftRoster, fixed: () => false, build: r => ({ shiftRoster: true, item: r }) },
     { records: shiftSwapRequests, fixed: () => false, build: s => ({ shiftSwapRequest: true, item: s }) },
     { records: attendanceRecords, fixed: () => false, build: a => ({ attendanceRecord: true, item: a }) },

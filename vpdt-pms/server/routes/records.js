@@ -15,6 +15,7 @@ const hrProcessCreateImport = require('../lib/hrProcessCreateImport');
 const { validateAndPrepareCreate } = require('../lib/createValidation');
 const uniformReg = require('../lib/uniformCentralRegistration');
 const attendance = require('../lib/attendance');
+const leaveTypes = require('../lib/leaveTypes');
 const attendanceFlow = require('../lib/attendanceFlow');
 const leaveEffects = require('../lib/leaveEffects');
 const { notifyUsers } = require('../lib/notifications');
@@ -6921,9 +6922,14 @@ router.post('/leaveRequests/:id/approve', async (req, res) => {
         return { item: passed, nextStep: true };
       }
       // Kỳ lương đã khoá thì không ghi thêm ngày công được.
-      if (!attendance.isHourlyLeave(pendingItem.leaveType)) {
+      if (pendingItem.unit || !attendance.isHourlyLeave(pendingItem)) { // chỉ đơn nghỉ theo giờ cũ là không ảnh hưởng công, lương
         const locked = findLockedPayrollPeriodInRange(await getAllForCollection('payrollPeriods'), pendingItem.fromDate, pendingItem.toDate);
         if (locked) throw new HttpError(409, `Khoảng nghỉ (${pendingItem.fromDate} → ${pendingItem.toDate}) rơi vào kỳ lương "${locked.periodName}" đã ${locked.status === 'PUBLISHED' ? 'CÔNG BỐ' : 'CHỐT'} — không thể duyệt đơn ghi thêm dữ liệu chấm công cho kỳ đã khoá (liên hệ Kế Toán nếu cần mở lại kỳ lương)`);
+      }
+      // Kỳ lương đã duyệt, chưa chốt: không có đường quay về Nháp để tính lại, nên đơn làm đổi tiền lương phải chờ.
+      if (attendance.leaveAffectsPay(pendingItem)) {
+        const approvedPeriod = findLockedPayrollPeriodInRange(await getAllForCollection('payrollPeriods'), pendingItem.fromDate, pendingItem.toDate, new Set(['APPROVED']));
+        if (approvedPeriod) throw new HttpError(409, `Kỳ lương "${approvedPeriod.periodName}" đã được duyệt nên không duyệt thêm đơn nghỉ làm thay đổi lương của tháng đó. Cần thì kế toán Chốt rồi Mở Lại kỳ lương để tính lại`);
       }
       // Trừ phép TRƯỚC khi đổi trạng thái: vượt quỹ thì đơn vẫn chờ duyệt, không có gì phải hoàn tác.
       await leaveEffects.changeBalance(pendingItem, leaveEffects.deduct);
@@ -6979,6 +6985,7 @@ router.post('/attendanceRecords/:id/edit', async (req, res) => {
     // applyManualAttendanceEdit() KHÔNG cho đổi workDate (chỉ recordType/checkInTime/checkOutTime/note)
     // nên đọc workDate TRƯỚC khi vào khoá là an toàn (không có race đổi ngày công giữa lúc đọc và lúc ghi).
     const payrollPeriods = await getAllForCollection('payrollPeriods');
+    const savedTypes = await getAppDataValue(leaveTypes.CONFIG_KEY);
     const settledOvertime = req.body?.recordType === 'OVERTIME' ? await queryOvertime({ statuses: ['SETTLED'], allowMissing: true }) : [];
     const result = await withLockedRecordForCollection('attendanceRecords', itemId, (item) => {
       attendance.assertNoSettledOvertime(settledOvertime, item.employeeCode, item.workDate);
@@ -6986,7 +6993,7 @@ router.post('/attendanceRecords/:id/edit', async (req, res) => {
       if (lockedPeriod) {
         throw new HttpError(409, `Ngày ${item.workDate} thuộc kỳ lương "${lockedPeriod.periodName}" đã ${lockedPeriod.status === 'PUBLISHED' ? 'CÔNG BỐ' : 'CHỐT'} — không thể sửa bản ghi công này nữa`);
       }
-      return attendance.applyManualAttendanceEdit(item, req.body, freshUser.username);
+      return attendance.applyManualAttendanceEdit(item, req.body, freshUser.username, { [leaveTypes.CONFIG_KEY]: savedTypes });
     });
     res.json({ ok: true, item: result });
   } catch (err) {

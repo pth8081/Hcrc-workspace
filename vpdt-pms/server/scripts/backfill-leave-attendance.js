@@ -17,7 +17,7 @@ async function main() {
   const apply = process.argv.includes('--apply'), publicHolidays = (await getAppDataValue('publicHolidays')) || [], periods = await getAllForCollection('payrollPeriods'), profiles = (await getAppDataValue('employeeProfiles')) || [];
   const periodOf = (d) => periods.filter(p => Number(p.periodYear) === Number(d.slice(0, 4)) && Number(p.periodMonth) === Number(d.slice(5, 7))), isLocked = (d) => periodOf(d).some(p => p.status !== 'DRAFT'); // kỳ Nháp vẫn tính lại lương được
   const total = { added: 0, locked: 0, busy: 0, blank: 0 }, redo = new Set(), failed = [], opts = { publicHolidays, isLocked };
-  const leaves = (await getAllForCollection('leaveRequests')).filter(l => l.status === 'APPROVED' && !l.effects && !attendance.isHourlyLeave(l.leaveType));
+  const leaves = (await getAllForCollection('leaveRequests')).filter(l => l.status === 'APPROVED' && !l.effects && !attendance.isHourlyLeave(l));
   for (const leave of leaves) {
     try {
       let out = await fillMissingDays(leave, { ...opts, apply: false });

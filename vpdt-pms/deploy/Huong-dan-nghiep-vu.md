@@ -15846,6 +15846,26 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.03 — Một form Đăng Ký Nghỉ, danh mục Loại Nghỉ, nghỉ nửa ngày và theo giờ (26/12/2026)
+
+- **📝 Đăng Ký Nghỉ** thay "Nộp Đơn Nghỉ Phép": Phép năm, Nghỉ bù, Không lương, Việc riêng, Ốm/con ốm, Thai sản. Bỏ loại "Nghỉ theo giờ" và "Nghỉ bù theo giờ": giờ nghỉ chọn ngay trong từng loại (Cả ngày / Nửa ngày / Theo giờ, từ 1 giờ, nấc 30 phút).
+- Form báo trước đơn trừ bao nhiêu, còn lại bao nhiêu. Kèm giấy tờ lúc nộp hoặc bổ sung sau (tối đa 5 tệp).
+- **⚙️ Cấu Hình → 🗂️ Loại Nghỉ**: sửa tên, ai trả lương (công ty, không lương, BHXH), cách nghỉ, số ngày tối đa mỗi đơn; thêm loại mới; ngừng dùng. Áp dụng cho đơn nộp sau đó, đơn cũ giữ nguyên.
+- Nửa ngày: văn phòng chia theo buổi, siêu thị chia theo ca của ngày đó.
+
+**Bảng lương thay đổi, báo trước cho kế toán:**
+- **Nghỉ ốm, thai sản**: từ đơn nộp sau bản này, công ty không tính lương ngày đó (BHXH chi trả). Trước đây tính đủ lương. Muốn giữ như cũ thì vào Loại Nghỉ đổi "Bản thân ốm" thành Công ty trả **trước khi** nhân viên nộp đơn. Nhân Sự ghi tay "Nghỉ ốm" ở Bảng Công cũng theo cấu hình này.
+- **Không lương theo giờ** trừ lương theo giờ. Đơn "Nghỉ theo giờ" cũ vẫn không trừ gì.
+- **Việc riêng có lương** (kết hôn, tang) không trừ lương; trước đây mọi đơn việc riêng đều trừ lương.
+- Nghỉ việc riêng, ốm, thai sản chỉ tính ngày phải đi làm. Siêu thị: tuần đã xếp lịch từ 5 ngày thì tính theo ngày có ca (kể cả thứ 7, chủ nhật); tuần chưa xếp xong tính tối đa 5 ngày. Tuần có ngày lễ thì mốc 5 ngày bớt đi số ngày lễ. Ngày ghi OFF trong file lịch không tính. Ca bị huỷ tay vì nhân viên báo ốm vẫn nộp được đơn cho ngày đó.
+- Khoản trừ không vượt quá lương cơ bản. Nghỉ không lương và BHXH cộng lại **từ 14 ngày làm việc trong tháng thì không trích BHXH, BHYT, BHTN tháng đó**, phiếu lương có ghi chú để kế toán kiểm tra lại.
+- Đơn làm đổi tiền lương (không lương, BHXH trả) duyệt hoặc huỷ sau khi đã tính lương thì phải **Tính Lương lại** mới gửi duyệt, duyệt kỳ lương được. Kỳ lương đã duyệt thì không duyệt thêm các đơn này. Nhân viên huỷ đơn khi kỳ lương đã duyệt thì kế toán phải Chốt, Mở Lại rồi tính lại, nếu không lương vẫn trừ ngày đó. Kỳ đã chốt thì không duyệt thêm đơn nghỉ nào của tháng đó, kể cả đơn nửa ngày, theo giờ.
+
+**Khác**: hai đơn cùng ngày trùng giờ bị chặn, kể cả ca đêm. Đơn việc riêng thứ hai cùng loại trong năm thì người duyệt thấy cảnh báo. Người chỉ có quyền xem báo cáo không thấy giấy tờ, lý do và tên loại của đơn ốm, thai sản. Bảng công ghi chung là "Nghỉ ốm, chế độ". Gỡ được tệp đính nhầm khi đơn còn chờ duyệt.
+- Số ngày việc riêng lấy theo Điều 115 Bộ luật Lao động, Nhân Sự kiểm tra lại trước khi dùng.
+
+**Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Trang đang mở từ trước phải tải lại mới nộp đơn được.
+
 ## v33.02 — Phép năm: đăng ký gối một tháng (26/12/2026)
 
 - Tháng nào tính phép tháng đó, được **đăng ký gối một tháng**: đang tháng 3 thì dùng được phép cộng dần đến hết tháng 4, phép từ tháng 5 phải chờ. Trước đây xin nghỉ tháng 6 là dùng được phép đến tháng 6.

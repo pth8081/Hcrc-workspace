@@ -56,12 +56,12 @@ function logPayrollAction(req, actionType, targetObject, description) {
 
 async function buildComputationAppData(req, period) {
   const { start, end } = payroll.periodDateRange(period);
-  const [plainAppData, laborContracts, attendanceRecords, hrProcesses, overtimeRequests] = await Promise.all([
+  const [plainAppData, laborContracts, attendanceRecords, hrProcesses, overtimeRequests, leaveRequests] = await Promise.all([
     getAllAppData(), getAllForCollection('laborContracts'), queryAttendance({ from: start, to: end }), getAllForCollection('hrProcesses'),
-    queryOvertime({ payMonth: `${period.periodYear}-${String(period.periodMonth).padStart(2, '0')}`, statuses: ['SETTLED'], settlement: 'PAY', allowMissing: true })
+    queryOvertime({ payMonth: `${period.periodYear}-${String(period.periodMonth).padStart(2, '0')}`, statuses: ['SETTLED'], settlement: 'PAY', allowMissing: true }), getAllForCollection('leaveRequests')
   ]);
   const rateConfig = Object.assign(payroll.defaultRateConfig(), plainAppData.payrollRateConfig || {});
-  const appData = Object.assign({}, plainAppData, { laborContracts, attendanceRecords, hrProcesses, overtimeRequests, users: req.allUsers });
+  const appData = Object.assign({}, plainAppData, { laborContracts, attendanceRecords, hrProcesses, overtimeRequests, leaveRequests, users: req.allUsers });
   return { appData, rateConfig };
 }
 

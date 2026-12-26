@@ -166,7 +166,7 @@ async function partA() {
     const vUnpaid = attendance.assertValidLeaveRequest({ leaveType: 'UNPAID', fromDate: '2026-03-06', toDate: '2026-03-09' });
     assert.strictEqual(vUnpaid.daysCount, 2, 'UNPAID cùng công thức loại Thứ 7/CN như ANNUAL');
     const vSick = attendance.assertValidLeaveRequest({ leaveType: 'SICK', fromDate: '2026-03-06', toDate: '2026-03-09' });
-    assert.strictEqual(vSick.daysCount, 4, 'SICK KHÔNG nằm trong phạm vi vá #3 — vẫn đếm theo ngày lịch như trước');
+    assert.strictEqual(vSick.daysCount, 2, 'từ v33.03 nghỉ ốm cũng chỉ tính ngày làm việc: BHXH trả thay lương nên không trừ lương ngày nghỉ tuần');
   });
 
   // LỖI ĐÃ VÁ (re-audit lần 6, mức TB/Thấp — "PERSONAL leave daysCount sai lệch"): PERSONAL trước đây
@@ -177,7 +177,7 @@ async function partA() {
   // hiển thị trên đơn (vẫn đếm đủ ngày lịch) không khớp số ngày công thực sự bị trừ lương (qua attendance
   // records, không qua field này — nên KHÔNG sai tiền lương, chỉ sai hiển thị/report).
   await test('LỖI ĐÃ VÁ: PERSONAL nay CŨNG loại Thứ 7/CN giống ANNUAL/UNPAID (khớp đúng buildLeaveAttendanceRecords() đã vá từ trước)', () => {
-    const vPersonal = attendance.assertValidLeaveRequest({ leaveType: 'PERSONAL', fromDate: '2026-03-06', toDate: '2026-03-09' });
+    const vPersonal = attendance.assertValidLeaveRequest({ typeId: 'WEDDING', fromDate: '2026-03-06', toDate: '2026-03-09' });
     assert.strictEqual(vPersonal.daysCount, 2, 'Phải loại đúng Thứ 7 (07/03) + Chủ Nhật (08/03), chỉ còn 06/03 (T6) + 09/03 (T2) — khớp số ngày công thực bị trừ lương');
   });
 
@@ -514,14 +514,14 @@ async function partB() {
     // v15.9 — 2 loại nghỉ mới: HOURLY (nghỉ theo giờ, daysCount phân số) + PERSONAL (nghỉ việc riêng,
     // tách khỏi UNPAID trên báo cáo).
     await test('POST /api/create/leaveRequests — HOURLY tính đúng daysCount phân số theo giờ', async () => {
-      const r = await call('staff1', 'POST', '/api/create/leaveRequests', { leaveType: 'HOURLY', fromDate: '2026-03-10', startTime: '08:00', endTime: '10:00', reason: 'Đi khám bệnh' });
+      const r = await call('staff1', 'POST', '/api/create/leaveRequests', { leaveType: 'UNPAID', unit: 'HOUR', fromDate: '2026-03-10', startTime: '08:00', endTime: '10:00', reason: 'Đi khám bệnh' });
       assert.strictEqual(r.status, 200, JSON.stringify(r.json));
       assert.strictEqual(r.json.item.daysCount, 0.25, 'Chuẩn 8 giờ/ngày, nghỉ 2 giờ = 0.25 ngày');
       assert.strictEqual(r.json.item.fromDate, r.json.item.toDate, 'HOURLY chỉ đúng 1 ngày');
     });
 
     await test('POST /api/create/leaveRequests — HOURLY quá số giờ chuẩn/ngày bị chặn 400', async () => {
-      const r = await call('staff1', 'POST', '/api/create/leaveRequests', { leaveType: 'HOURLY', fromDate: '2026-03-11', startTime: '08:00', endTime: '18:00', reason: 'x' });
+      const r = await call('staff1', 'POST', '/api/create/leaveRequests', { leaveType: 'UNPAID', unit: 'HOUR', fromDate: '2026-03-11', startTime: '08:00', endTime: '18:00', reason: 'x' });
       assert.strictEqual(r.status, 400);
     });
 
@@ -529,20 +529,20 @@ async function partB() {
     // chỉ so fromDate/toDate — 2 đơn HOURLY CÙNG 1 NGÀY (2026-03-10, đã có đơn sáng 08:00-10:00 ở test
     // phía trên) nhưng khung giờ KHÔNG chồng lấn thật (chiều 14:00-16:00) vẫn bị chặn nhầm 409.
     await test('LỖI ĐÃ VÁ (#13): 2 đơn HOURLY CÙNG 1 ngày nhưng khung giờ KHÔNG chồng lấn (sáng/chiều) -> KHÔNG bị chặn nhầm', async () => {
-      const r = await call('staff1', 'POST', '/api/create/leaveRequests', { leaveType: 'HOURLY', fromDate: '2026-03-10', startTime: '14:00', endTime: '16:00', reason: 'Việc riêng buổi chiều' });
+      const r = await call('staff1', 'POST', '/api/create/leaveRequests', { leaveType: 'UNPAID', unit: 'HOUR', fromDate: '2026-03-10', startTime: '14:00', endTime: '16:00', reason: 'Việc riêng buổi chiều' });
       assert.strictEqual(r.status, 200, JSON.stringify(r.json));
     });
 
     await test('LỖI ĐÃ VÁ (#13): 2 đơn HOURLY CÙNG 1 ngày với khung giờ THẬT SỰ chồng lấn vẫn bị chặn 409 (không nới lỏng quá tay)', async () => {
       // Đơn sáng 08:00-10:00 đã có sẵn ở test trên (cùng ngày 2026-03-10) — nộp thêm 09:00-11:00 (chồng
       // lấn 09:00-10:00) phải vẫn bị chặn.
-      const r = await call('staff1', 'POST', '/api/create/leaveRequests', { leaveType: 'HOURLY', fromDate: '2026-03-10', startTime: '09:00', endTime: '11:00', reason: 'x' });
+      const r = await call('staff1', 'POST', '/api/create/leaveRequests', { leaveType: 'UNPAID', unit: 'HOUR', fromDate: '2026-03-10', startTime: '09:00', endTime: '11:00', reason: 'x' });
       assert.strictEqual(r.status, 409, JSON.stringify(r.json));
     });
 
     await test('POST /api/create/leaveRequests — PERSONAL (nghỉ việc riêng) tạo được, KHÔNG bị tính vào phép năm', async () => {
       const balanceBefore = STORE.leaveBalances.find(b => b.id === leaveBalanceId).usedDays;
-      const r = await call('staff1', 'POST', '/api/create/leaveRequests', { leaveType: 'PERSONAL', fromDate: '2026-03-20', toDate: '2026-03-20', reason: 'Việc gia đình' });
+      const r = await call('staff1', 'POST', '/api/create/leaveRequests', { typeId: 'FAMILY', fromDate: '2026-03-20', toDate: '2026-03-20', reason: 'Việc gia đình' });
       assert.strictEqual(r.status, 200, JSON.stringify(r.json));
       assert.strictEqual(STORE.leaveBalances.find(b => b.id === leaveBalanceId).usedDays, balanceBefore, 'PERSONAL không trừ phép năm lúc tạo (chỉ ANNUAL mới trừ)');
     });

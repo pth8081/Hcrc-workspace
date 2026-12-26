@@ -86,7 +86,7 @@ function findLockedPayrollPeriodForDate(periods, workDate) {
 }
 // Biến thể cho 1 KHOẢNG ngày (VD toàn bộ khoảng fromDate–toDate của 1 đơn nghỉ phép, có thể vắt qua nhiều
 // tháng) — trả về kỳ lương đã khoá ĐẦU TIÊN gặp phải (đủ để chặn — nơi gọi không cần biết ĐỦ danh sách).
-function findLockedPayrollPeriodInRange(periods, fromDate, toDate) {
+function findLockedPayrollPeriodInRange(periods, fromDate, toDate, statuses = LOCKED_PAYROLL_STATUSES) {
   const from = String(fromDate || '').slice(0, 10);
   const to = String(toDate || fromDate || '').slice(0, 10);
   if (!from) return null;
@@ -95,7 +95,7 @@ function findLockedPayrollPeriodInRange(periods, fromDate, toDate) {
   if (!y || !m) return null;
   // Duyệt theo THÁNG (không theo từng ngày) — đủ và rẻ hơn nhiều so với listDatesInRange() cho khoảng dài.
   for (let guard = 0; guard < 36; guard++) { // chặn vòng lặp vô hạn nếu dữ liệu lỗi — 1 đơn tối đa 90 ngày, không thể vắt quá vài tháng
-    const found = (periods || []).find(p => Number(p.periodYear) === y && Number(p.periodMonth) === m && LOCKED_PAYROLL_STATUSES.has(p.status));
+    const found = (periods || []).find(p => Number(p.periodYear) === y && Number(p.periodMonth) === m && statuses.has(p.status));
     if (found) return found;
     if (y > toY || (y === toY && m >= toM)) break;
     m += 1; if (m > 12) { m = 1; y += 1; }
@@ -310,9 +310,18 @@ function computeEmployeePayslip(employeeCode, period, appData, rateConfig) {
 
   // Thứ 7 của khối HO tính theo số công của nhóm (0,5 hoặc 1); các ngày khác 1 công.
   const creditOf = (r) => ([0.5, 1].includes(r.dayCredit) ? r.dayCredit : workModelInfo.workModel === 'OFFICE_HOURS' ? attendance.saturdayCredit(workModelInfo.dept, r.workDate, appData.attendanceHoConfig) : null) ?? 1;
-  const sumCredit = (types) => records.filter(r => types.includes(r.recordType)).reduce((sum, r) => sum + creditOf(r), 0);
-  const workDays = sumCredit(['WORK', 'LEAVE_PAID', 'SICK_LEAVE', 'BUSINESS_TRIP']);
-  const unpaidDays = sumCredit(['LEAVE_UNPAID', 'LEAVE_PERSONAL']);
+  // Nghỉ hưởng BHXH: công ty không trả lương ngày đó. Bản ghi trước v33.03 không có leavePay, giữ cách tính cũ (nghỉ ốm đủ lương).
+  const isBhxh = (r) => r.recordType === 'SICK_LEAVE' && r.leavePay === 'BHXH', isUnpaid = (r) => ['LEAVE_UNPAID', 'LEAVE_PERSONAL'].includes(r.recordType) || (r.recordType === 'SICK_LEAVE' && r.leavePay === 'NONE');
+  const sumDays = (test) => records.filter(test).reduce((sum, r) => sum + creditOf(r), 0), days2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
+  // Nghỉ nửa ngày, vài giờ: ngày công vẫn là đi làm, phần nghỉ trừ theo đơn đã duyệt.
+  const partLeaves = (appData.leaveRequests || []).filter(l => l.employeeCode === employeeCode && l.status === 'APPROVED' && ['HALF', 'HOUR'].includes(l.unit) && ['NONE', 'BHXH'].includes(l.pay) && l.fromDate >= start && l.fromDate <= end && !records.some(r => r.workDate === l.fromDate && (isBhxh(r) || isUnpaid(r))));
+  const hoursPerDay = Number(rateConfig.standardHoursPerDay) || 8, partDays = (l) => (l.unit === 'HOUR' ? (Number(l.hours) || 0) / hoursPerDay : 0.5);
+  const partOf = (pay) => partLeaves.filter(l => l.pay === pay).reduce((sum, l) => sum + partDays(l), 0);
+  const partWorked = partLeaves.filter(l => records.some(r => r.workDate === l.fromDate && ['WORK', 'BUSINESS_TRIP'].includes(r.recordType))).reduce((sum, l) => sum + partDays(l), 0);
+  const unpaidRaw = sumDays(isUnpaid) + partOf('NONE'), bhxhRaw = sumDays(isBhxh) + partOf('BHXH'), unpaidDays = days2(unpaidRaw), bhxhDays = days2(bhxhRaw);
+  // Nghỉ không hưởng lương từ 14 ngày làm việc trong tháng: người lao động không đóng bảo hiểm tháng đó.
+  const skipInsurance = unpaidRaw + bhxhRaw >= 14;
+  const workDays = days2(Math.max(0, sumDays(r => ['WORK', 'LEAVE_PAID', 'SICK_LEAVE', 'BUSINESS_TRIP'].includes(r.recordType) && !isBhxh(r) && !isUnpaid(r)) - partWorked));
 
   // LỖI ĐÃ VÁ (rà soát chuyên sâu cụm Nhân Sự vòng 2, mức Trung bình — #8): hợp đồng ACTIVE đã qua
   // endDate (hết hạn Xác định thời hạn/Thử việc) KHÔNG có cơ chế tự chuyển EXPIRED (jobs/laborContractExpiryReminder.js
@@ -362,16 +371,20 @@ function computeEmployeePayslip(employeeCode, period, appData, rateConfig) {
   addDetail(details, 'OT_200', ot200, otNotes[200].length ? `Đơn làm thêm: ${otNotes[200].join(', ')}` : `Làm thêm giờ hệ số ${rateConfig.otMultiplierWeekend}`, false);
   addDetail(details, 'OT_300', ot300, otNotes[300].length ? `Đơn làm thêm: ${otNotes[300].join(', ')}` : `Làm thêm giờ hệ số ${rateConfig.otMultiplierHoliday}`, false);
 
-  if (unpaidDays > 0) addDetail(details, 'UNPAID_LEAVE_DEDUCT', unpaidDays * dailyRate, `${unpaidDays.toLocaleString('vi-VN')} ngày nghỉ không lương × ${Math.round(dailyRate).toLocaleString('vi-VN')}đ/ngày`, false);
+  if (unpaidDays + bhxhDays > 0) {
+    const off = [[unpaidDays, 'ngày nghỉ không lương'], [bhxhDays, 'ngày nghỉ hưởng BHXH']].filter(([n]) => n > 0).map(([n, t]) => `${n.toLocaleString('vi-VN')} ${t}`).join(' + ');
+    // Nghỉ cả tháng có thể nhiều ngày hơn công chuẩn: không trừ quá lương cơ bản.
+    addDetail(details, 'UNPAID_LEAVE_DEDUCT', Math.min(baseSalary, (unpaidRaw + bhxhRaw) * dailyRate), `${off} × ${Math.round(dailyRate).toLocaleString('vi-VN')}đ/ngày${skipInsurance ? '. Từ 14 ngày làm việc trong tháng nên không trích bảo hiểm tháng này, kế toán kiểm tra lại' : ''}`, false);
+  }
 
   const grossSoFar = sumDetails(details, 'INCOME');
-  const insuranceSalary = Math.min(baseSalary, Number(rateConfig.bhxhCap) || Infinity);
+  const insuranceSalary = skipInsurance ? 0 : Math.min(baseSalary, Number(rateConfig.bhxhCap) || Infinity), insuranceNote = (percent) => `${percent}% trên ${Math.round(insuranceSalary).toLocaleString('vi-VN')}đ`;
   const bhxh = insuranceSalary * (Number(rateConfig.bhxhPercent) || 0) / 100;
   const bhyt = insuranceSalary * (Number(rateConfig.bhytPercent) || 0) / 100;
   const bhtn = insuranceSalary * (Number(rateConfig.bhtnPercent) || 0) / 100;
-  addDetail(details, 'SOCIAL_INSURANCE', bhxh, `${rateConfig.bhxhPercent}% trên ${Math.round(insuranceSalary).toLocaleString('vi-VN')}đ`, false);
-  addDetail(details, 'HEALTH_INSURANCE', bhyt, `${rateConfig.bhytPercent}% trên ${Math.round(insuranceSalary).toLocaleString('vi-VN')}đ`, false);
-  addDetail(details, 'UNEMPLOYMENT_INSURANCE', bhtn, `${rateConfig.bhtnPercent}% trên ${Math.round(insuranceSalary).toLocaleString('vi-VN')}đ`, false);
+  addDetail(details, 'SOCIAL_INSURANCE', bhxh, insuranceNote(rateConfig.bhxhPercent), false);
+  addDetail(details, 'HEALTH_INSURANCE', bhyt, insuranceNote(rateConfig.bhytPercent), false);
+  addDetail(details, 'UNEMPLOYMENT_INSURANCE', bhtn, insuranceNote(rateConfig.bhtnPercent), false);
 
   const dependentCount = (profile?.dependents || []).length;
   const unpaidLeaveAmount = sumDetails(details.filter(d => d.componentCode === 'UNPAID_LEAVE_DEDUCT'), 'DEDUCTION');
@@ -386,7 +399,7 @@ function computeEmployeePayslip(employeeCode, period, appData, rateConfig) {
     skipped: false,
     employeeCode, employeeUsername: workModelInfo.user?.username || profile?.username || null,
     contractId: contract.id, dept: contract.dept || workModelInfo.dept || null, workModel: workModelInfo.workModel,
-    workDays, standardDays, unpaidDays,
+    workDays, standardDays, unpaidDays, bhxhDays,
     details, grossIncome: Math.round(grossIncome), totalDeduction: Math.round(totalDeduction),
     netPay: Math.round(grossIncome - totalDeduction)
   };
@@ -398,7 +411,7 @@ function defaultPayslip(period, computed) {
     periodId: period.id, periodMonth: period.periodMonth, periodYear: period.periodYear,
     employeeCode: computed.employeeCode, employeeUsername: computed.employeeUsername,
     dept: computed.dept, workModel: computed.workModel,
-    workDays: computed.workDays, standardDays: computed.standardDays, unpaidDays: computed.unpaidDays,
+    workDays: computed.workDays, standardDays: computed.standardDays, unpaidDays: computed.unpaidDays, bhxhDays: computed.bhxhDays || 0,
     details: computed.details, grossIncome: computed.grossIncome, totalDeduction: computed.totalDeduction, netPay: computed.netPay,
     viewedByEmployeeAt: null,
     createdAt: nowVN(), updatedAt: nowVN()
@@ -458,10 +471,15 @@ function assertCanDeletePeriod(period) {
 // cách xử lý chưa có chính sách xác nhận" nêu ở đầu file) — chặn NGAY tại bước Gửi Duyệt (cửa duy nhất bắt
 // buộc phải qua trước khi kỳ lương rời khỏi trạng thái còn sửa được tự do) thay vì để lọt sâu hơn vào quy
 // trình rồi mới phát hiện lúc Công Bố, khi đã khó sửa hơn nhiều (phải Mở Lại).
+// Đơn nghỉ duyệt hoặc huỷ sau lần tính lương gần nhất (lib/leaveEffects.js touchPeriods).
+function assertLeaveCalculated(period, todo) {
+  if (period.leaveChangedAtMs && !(period.calculatedAtMs > period.leaveChangedAtMs)) throw new HttpError(409, `Có đơn nghỉ vừa được duyệt hoặc huỷ trong kỳ này — ${todo}`);
+}
 function applySubmitForApproval(period, actorUsername, actorName, payslips) {
   assertTransition(period, ['DRAFT'], 'Gửi duyệt');
   if (!period.employeeCount) throw new HttpError(400, 'Vui lòng tính lương trước khi gửi duyệt');
   if (period.overtimeChangedAtMs && !(period.calculatedAtMs > period.overtimeChangedAtMs)) throw new HttpError(409, 'Nhân Sự vừa chốt hoặc mở lại đơn làm thêm của kỳ này — vui lòng bấm Tính Lương lại trước khi gửi duyệt');
+  assertLeaveCalculated(period, 'vui lòng bấm Tính Lương lại trước khi gửi duyệt');
   const negativeSlips = (payslips || []).filter(s => Number(s.netPay) < 0);
   if (negativeSlips.length) {
     const codes = negativeSlips.slice(0, 5).map(s => s.employeeCode).join(', ');
@@ -486,6 +504,7 @@ function applyApprove(period, actorUsername, actorName, actorUser) {
   if (period.creator && period.creator === actorUsername) {
     throw new HttpError(403, 'Bạn không thể tự duyệt kỳ lương do chính mình tạo — cần một người khác có quyền duyệt (hrPayrollApprove) xác nhận độc lập');
   }
+  assertLeaveCalculated(period, 'vui lòng Từ Chối để kế toán bấm Tính Lương lại rồi gửi duyệt lại');
   period.status = 'APPROVED'; period.approvedBy = actorUsername; period.approvedByName = actorName; period.approvedAt = nowVN();
   pushHistory(period, 'APPROVED', actorUsername, actorName, 'Duyệt kỳ lương');
   return period;
@@ -647,7 +666,7 @@ function mergeManualAdjustmentsIntoPayslip(record, manualDetails, taxContext) {
 }
 
 module.exports = {
-  PERIOD_STATUSES, PAYROLL_COMPONENTS, MANUAL_COMPONENT_CODES, findLockedPayrollPeriodForDate, findLockedPayrollPeriodInRange,
+  PERIOD_STATUSES, LOCKED_PAYROLL_STATUSES, PAYROLL_COMPONENTS, MANUAL_COMPONENT_CODES, findLockedPayrollPeriodForDate, findLockedPayrollPeriodInRange,
   defaultRateConfig, canManagePayroll, canApprovePayroll, canViewAllPayroll,
   computeTaxFromBrackets, periodDateRange, computeEmployeePayslip, defaultPayslip,
   assertValidNewPeriod, defaultPeriod, assertCanDeletePeriod,

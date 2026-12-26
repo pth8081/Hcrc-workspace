@@ -4854,6 +4854,7 @@ const CREATE_MODULE_CONFIGS = {
         throw new CreateError(409, `Ngày ${base.workDate} thuộc kỳ lương "${lockedPeriod.periodName}" đã ${lockedPeriod.status === 'PUBLISHED' ? 'CÔNG BỐ' : 'CHỐT'} — không thể bổ sung công tay cho kỳ đã khoá (liên hệ Kế Toán nếu cần mở lại kỳ lương)`);
       }
       Object.assign(payload, base);
+      payload.leavePay = attendance.manualLeavePay(payload.recordTypeInput, appData); payload.leaveLabel = undefined;
       const patch = attendance.assertValidManualAttendanceEdit({ recordType: payload.recordTypeInput, checkInTime: payload.checkInTimeInput, checkOutTime: payload.checkOutTimeInput, note: payload.noteInput });
       Object.assign(payload, patch);
       // Nhập tay: lượt đồng bộ máy chấm công sau không ghi đè.
@@ -4932,42 +4933,21 @@ const CREATE_MODULE_CONFIGS = {
         const annualLeave = require('./annualLeave');
         try { valid.availableAtSubmit = annualLeave.assertCanRequest(balance, collection, valid, { policy: annualLeave.resolvePolicy(appData.leavePolicy), publicHolidays: appData.publicHolidays, today: attendance.localDateStr(new Date()) }); } catch (err) { throw new CreateError(err.status || 500, `${err.message}${guidance}`); }
       }
-      // LỖI ĐÃ VÁ (đợt rà soát chuyên sâu cụm Nhân Sự, 10/2026, mức Cao): trước đây CHỈ xét đơn đang
-      // PENDING — nộp lại đúng khoảng ngày của 1 đơn ĐÃ DUYỆT vẫn qua được, và khi đơn thứ 2 được duyệt
-      // thì quỹ phép năm bị trừ 2 LẦN cho cùng 1 khoảng nghỉ (deductLeaveBalance() chạy lại đầy đủ, xem
-      // POST /leaveRequests/:id/approve) + AttendanceRecords bị ghi đè lặp. Xét CẢ APPROVED (đơn đã bị
-      // huỷ/từ chối thì không tính — khoảng ngày đó thực sự trống trở lại).
-      const BLOCKING_OVERLAP_STATUSES = ['PENDING', 'APPROVED'];
-      // LỖI ĐÃ VÁ (rà soát chuyên sâu cụm Nhân Sự vòng 2, mức Thấp — #13): so trùng TRƯỚC ĐÂY chỉ so
-      // fromDate/toDate (cả 2 ngày, không có khái niệm giờ) — 2 đơn "Nghỉ theo giờ" (HOURLY) TRONG CÙNG 1
-      // NGÀY nhưng khác khung giờ thật (VD sáng 08:00-10:00 và chiều 14:00-16:00) vẫn bị chặn nhầm 409 vì
-      // cùng fromDate=toDate=ngày đó. Khi CẢ 2 bên đều là HOURLY và cùng 1 ngày, so thêm theo khung giờ cụ
-      // thể (startTime/endTime) — chỉ coi là trùng nếu 2 khung giờ THẬT SỰ chồng lấn nhau; mọi trường hợp
-      // khác (ít nhất 1 bên là đơn theo NGÀY, hoặc khác ngày) giữ nguyên hành vi so theo fromDate/toDate cũ.
-      const overlapped = (collection || []).find(r => {
-        if (r.employeeCode !== profile.employeeCode || !(BLOCKING_OVERLAP_STATUSES.includes(r.status) || (r.status === 'CANCELLED' && r.effects === true))) return false; // vừa huỷ, chưa trả xong ngày công
-        const dateOverlap = !(valid.toDate < r.fromDate || valid.fromDate > r.toDate);
-        if (!dateOverlap) return false;
-        if (attendance.isHourlyLeave(valid.leaveType) && attendance.isHourlyLeave(r.leaveType) && valid.fromDate === r.fromDate) {
-          const newStart = attendance.timeStrToMinutes(valid.startTime), newEnd = attendance.timeStrToMinutes(valid.endTime);
-          const oldStart = attendance.timeStrToMinutes(r.startTime), oldEnd = attendance.timeStrToMinutes(r.endTime);
-          if (newStart != null && newEnd != null && oldStart != null && oldEnd != null) {
-            return !(newEnd <= oldStart || newStart >= oldEnd);
-          }
-        }
-        return true;
-      });
-      if (overlapped) {
-        throw new CreateError(409, overlapped.status === 'CANCELLED' ? 'Đơn vừa huỷ của những ngày này đang được hoàn tất, vui lòng nộp lại sau khoảng 10 phút' : overlapped.status === 'APPROVED'
-          ? `Bạn đã có 1 đơn nghỉ phép ĐÃ ĐƯỢC DUYỆT (${overlapped.fromDate} → ${overlapped.toDate}) trùng khoảng ngày này — huỷ đơn cũ trước nếu muốn nộp lại`
-          : 'Bạn đã có 1 đơn nghỉ phép khác đang chờ duyệt trùng khoảng ngày này');
-      }
+      // Xét cả đơn đã duyệt: nộp lại đúng ngày đã duyệt sẽ trừ phép hai lần.
+      try { attendance.assertNoLeaveOverlap(collection, profile.employeeCode, valid); } catch (err) { throw new CreateError(err.status || 409, err.message); }
       payload.employeeCode = profile.employeeCode;
       payload.leaveType = valid.leaveType; payload.fromDate = valid.fromDate; payload.toDate = valid.toDate;
       payload.saturdayDays = valid.saturdayDays?.length ? valid.saturdayDays : null;
       // Số công thứ 7 quyết định tiền lương: luôn do máy chủ tính, bỏ giá trị trình duyệt gửi lên.
       payload.saturdayCredits = valid.saturdayDays?.length ? valid.saturdayCredits : null;
       payload.saturdayDept = valid.saturdayDays?.length ? valid.saturdayDept : null;
+      payload.typeId = valid.typeId; payload.typeLabel = valid.typeLabel; payload.pay = valid.pay; payload.unit = valid.unit; payload.half = undefined; // ai trả lương luôn theo danh mục, không nhận từ trình duyệt
+      payload.offDays = valid.offDays?.length ? valid.offDays : null; payload.startMin = valid.startMin ?? null; payload.endMin = valid.endMin ?? null;
+      if (valid.unit !== 'DAY') payload.hours = valid.hours;
+      // Loại có hạn mức (kết hôn, tang...): cho người duyệt biết trong năm đã đăng ký bao nhiêu ngày cùng loại.
+      const sameType = (collection || []).filter(l => l.employeeCode === profile.employeeCode && l.typeId === valid.typeId && ['PENDING', 'APPROVED'].includes(l.status) && l.fromDate.slice(0, 4) === valid.fromDate.slice(0, 4)).reduce((sum, l) => sum + (Number(l.daysCount) || 0), 0);
+      payload.sameTypeDays = valid.leaveType === 'PERSONAL' && sameType ? sameType : null;
+      payload.files = require('./leaveFiles').cleanFiles(payload.files);
       payload.daysCount = valid.daysCount; payload.reason = valid.reason; payload.workModel = info.workModel;
       payload.availableAtSubmit = valid.availableAtSubmit ?? null; // phép được đăng ký ngay trước khi nộp, cho báo cáo
       const flow = require('./attendanceFlow');
@@ -4975,7 +4955,7 @@ const CREATE_MODULE_CONFIGS = {
       payload.approval = flow.newApproval('LEAVE', ctx.config); // luôn do máy chủ ghi
       if (!flow.waiting(user, payload.approval, ctx).usernames.length) throw new CreateError(409, 'Chưa có ai duyệt được phiếu của bạn. Nhờ Nhân Sự hoặc Quản Trị Viên khai người duyệt ở Công & Phép → Cấu Hình → Quy Trình Duyệt');
       // Các trường máy chủ tự tính hoặc chỉ để hiển thị: không nhận từ trình duyệt.
-      for (const k of ['hours', 'note', 'cancelledAt', 'effects', 'tracked', 'employeeName', 'employeeDept', 'myAction', 'waitingFor', 'waitingStep', 'waitingHr', 'waitingUsernames']) delete payload[k];
+      for (const k of [...(valid.unit === 'DAY' ? ['hours'] : []), 'note', 'cancelledAt', 'effects', 'tracked', 'employeeName', 'employeeDept', 'myAction', 'waitingFor', 'waitingStep', 'waitingHr', 'waitingUsernames']) delete payload[k];
       delete payload.compHours;
       if (valid.compHours) { // nghỉ bù: quỹ phải còn đủ vào ngày nghỉ, tính cả các đơn đang chờ duyệt
         const ot = require('./overtime');

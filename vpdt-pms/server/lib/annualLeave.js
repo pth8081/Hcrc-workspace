@@ -8,7 +8,7 @@ const CONFIG_KEY = 'leavePolicy';
 const DEFAULT_POLICY = { baseDays: 12, accrual: 'MONTHLY', seniorityYears: 5, carryOver: true, carryUntilMonth: 3, carryMax: null, joinMonth: 'FULL' };
 // Số phép 2026 trên phần mềm chưa phải số thật (chưa ai trừ): không tự chuyển sang 2027, Nhân Sự up bằng file. Từ 2028 tự chuyển.
 const FIRST_AUTO_CARRY_YEAR = 2028;
-const round1 = (n) => Math.round((n + Number.EPSILON) * 10) / 10;
+const round1 = (n) => Math.round((n + Number.EPSILON) * 10000) / 10000;
 const pad = (n) => String(n).padStart(2, '0');
 const monthEnd = (year, month) => `${year}-${pad(month)}-${pad(new Date(year, month, 0).getDate())}`;
 
@@ -93,7 +93,7 @@ function assertCanRequest(balance, leaves, request, { policy, publicHolidays, to
   const add = monthsOf(request, publicHolidays), after = []; add.reduce((s, n, m) => { after[m] = before.used[m] + s + n; return s + n; }, 0);
   for (let k = month; k <= 12; k++) {
     const left = slackAt(p, after, k, policy, open);
-    if (left >= -0.05 || left >= slackAt(p, before.used, k, policy, open) - 0.001) continue; // tháng này âm sẵn, đơn mới dùng phép năm trước nên không lấy thêm
+    if (left >= -0.01 || left >= slackAt(p, before.used, k, policy, open) - 0.001) continue; // tháng này âm sẵn, đơn mới dùng phép năm trước nên không lấy thêm
     const later = round1(before.used[12] - before.used[month]), hold = (before.pending > 0 ? `. Bạn đang có đơn chờ duyệt giữ ${String(before.pending).replace('.', ',')} ngày` : '') + (later > 0 ? `. Các đơn nghỉ của tháng sau đang giữ ${String(later).replace('.', ',')} ngày` : '');
     const late = available >= request.daysCount ? `. Phép năm trước chỉ dùng cho ngày nghỉ đến hết ${monthEnd(balance.year, policy.carryUntilMonth).split('-').reverse().join('/')}, vui lòng tách đơn` : '';
     const num = (n) => String(n).replace('.', ',');
