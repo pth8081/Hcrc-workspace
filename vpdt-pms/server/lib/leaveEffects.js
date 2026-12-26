@@ -62,12 +62,12 @@ async function finishCancelled(leave) {
 }
 // Đơn còn chờ duyệt mà bị từ chối hoặc huỷ: bình thường chưa trừ phép, nhưng lượt duyệt trước có thể lỗi sau khi đã trừ. Có trừ thì trả lại.
 const closePending = (leave) => (leave.leaveType === 'ANNUAL' ? { ...leave, tracked: true, effects: 'BALANCE' } : leave);
-// Đơn đã duyệt mà thiếu bản ghi công (lỗi trước v33.01: bản ghi mới không có id nên không lưu được). Chỉ thêm ngày CHƯA có gì, không đụng ngày đã có chấm công. → { added, locked, busy }
+// Đơn đã duyệt mà thiếu bản ghi công (lỗi trước v33.01: bản ghi mới không có id nên không lưu được). Chỉ thêm ngày CHƯA có gì, không đụng ngày đã có chấm công. → { added, locked, busy, blank }
 async function fillMissingDays(leave, { apply, publicHolidays, isLocked }) {
   return withAppLock(dayLocks(leave), async () => {
-    const existing = await queryAttendance({ from: leave.fromDate, to: leave.toDate, employeeCodes: [leave.employeeCode] }), out = { added: [], locked: [], busy: [] };
+    const existing = await queryAttendance({ from: leave.fromDate, to: leave.toDate, employeeCodes: [leave.employeeCode] }), out = { added: [], locked: [], busy: [], blank: [] };
     for (const { record, isNew } of attendance.buildLeaveAttendanceRecords(leave, existing, publicHolidays)) {
-      const to = !isNew ? out.busy : isLocked(record.workDate) ? out.locked : out.added;
+      const old = isNew ? null : existing.find(r => r.workDate === record.workDate), to = old ? (old.checkInTime || old.checkOutTime ? out.busy : out.blank) : isLocked(record.workDate) ? out.locked : out.added;
       if (to === out.added && apply) await createForCollection('attendanceRecords', () => record, { skipExisting: true });
       to.push(record.workDate);
     }

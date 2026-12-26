@@ -82,12 +82,12 @@ function renderHacFlowRules() {
 
 // ----- Hộp thoại chọn nhiều, nhiều bước -----
 const newHacFlowLevel = (l) => ({ id: l?.id || '', by: l && !l.titles.length ? 'USER' : 'TITLE', titles: new Set(l?.titles || []), users: new Set(l?.usernames || []) });
-function openHacFlowRule(type, side, id, preset) {
+function openHacFlowRule(type, side, id, preset, presetLevels) {
   const c = hacFlow.config, r = type === 'STORE' ? { levels: c.storeLevels } : id ? (type === 'PERSON' ? c.personRules : c.deptRules).find(x => x.id === Number(id)) : null, person = type === 'PERSON', gone = [];
   // Tài khoản đã khoá/xoá, phòng và chức danh không còn: bỏ khỏi lựa chọn và báo, nếu không thì không lưu lại được.
   const names = new Set(hacFlow.people.map(p => p.username)), depts = new Set([...hacFlow.depts, ...hacFlow.stores]), titles = new Set([...hacFlow.titles, ...hacFlow.storeTitles, ...c.storeLevels.flatMap(l => l.titles)]);
   const keep = (list, ok) => (list || []).filter(x => ok.has(x) || (gone.push(ok === names ? hacFlowPerson(x).name : x), false));
-  const levels = (r?.levels || []).map(l => newHacFlowLevel({ id: l.id, titles: keep(l.titles, titles), usernames: keep(l.usernames, names) }));
+  const levels = (r?.levels || presetLevels || []).map(l => newHacFlowLevel({ id: r ? l.id : '', titles: keep(l.titles, titles), usernames: keep(l.usernames, names) }));
   hacFlowPick = { type, side, id: r?.id || null, left: new Set(r ? keep(person ? r.people : r.depts, person ? names : depts) : preset || []), levels: levels.length ? levels : [newHacFlowLevel(person ? { titles: [], usernames: [] } : null)], cur: 0 };
   const set = (k, v) => { document.getElementById(k).textContent = v; }, unit = side === 'STORE' ? 'Siêu Thị' : 'Phòng';
   set('hacFlowModalTitle', type === 'STORE' ? '✏️ Các Bước Duyệt Mặc Định Của Mọi Siêu Thị' : `${r ? '✏️ Sửa' : '➕ Thêm'} Cấu Hình Duyệt Theo ${person ? 'Người' : unit}`);
@@ -169,10 +169,13 @@ async function deleteHacFlowRule(type, id) {
 function fixHacFlowMissing(i) {
   const g = hacFlow.missing[Number(i)], side = g.store ? 'STORE' : 'HO', people = g.people.map(p => p.username);
   setHacFlowTab(side);
-  if (g.ruleId) return openHacFlowRule('PERSON', side, g.ruleId); // đang có dòng riêng nhưng người duyệt không còn: sửa đúng dòng đó
+  if (g.ruleId) { openHacFlowRule('PERSON', side, g.ruleId); if (g.gap) setHacFlowLevel(g.gap - 1); return; } // đang có dòng riêng nhưng người duyệt không còn: sửa đúng dòng đó
   if (g.reason.startsWith('Là người duyệt') || !g.dept) return openHacFlowRule('PERSON', side, null, people);
   const row = hacFlow.config.deptRules.find(r => r.depts.includes(g.dept));
-  openHacFlowRule('DEPT', side, row?.id || null, [g.dept]);
+  // Siêu thị đang theo dòng Tất Cả mà thiếu một bước: dòng riêng thay cả quy trình, nên chép sẵn các bước hiện có rồi mở đúng bước đang trống.
+  const copy = !row && g.gap ? hacFlow.config.storeLevels : null;
+  openHacFlowRule('DEPT', side, row?.id || null, [g.dept], copy);
+  if (g.gap) setHacFlowLevel(g.gap - 1);
   if (!row && g.store) setHacFlowBy('USER');
 }
 

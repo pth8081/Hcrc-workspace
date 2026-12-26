@@ -39,7 +39,7 @@ function missingOf(d, ctx) {
     if (!plan.reason && !plan.gaps.length) continue;
     const reason = plan.reason || `Bước ${plan.gaps.join(', ')} chưa có ai duyệt, phiếu đang bỏ qua bước này`;
     const ruleId = plan.source === 'PERSON' ? ctx.config.personRules.find(r => r.people.includes(u.username)).id : null, key = `${u.dept}|${reason}|${ruleId}`;
-    if (!groups.has(key)) groups.set(key, { dept: u.dept || '', store: flow.isStore(u), reason, source: plan.source, ruleId, people: [] });
+    if (!groups.has(key)) groups.set(key, { dept: u.dept || '', store: flow.isStore(u), reason, gap: plan.reason ? null : plan.gaps[0], source: plan.source, ruleId, people: [] });
     groups.get(key).people.push({ username: u.username, name: u.name || u.username, jobTitle: u.jobTitle || '' });
   }
   return [...groups.values()].sort((a, b) => Number(a.store) - Number(b.store) || a.dept.localeCompare(b.dept, 'vi'));

@@ -15865,4 +15865,4 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. **Sau khi restart, vào Quy Trình Duyệt khai các phòng HO ngay**: chưa khai thì phiếu của khối văn phòng chuyển thẳng cho Nhân Sự, kể cả đơn làm thêm đang chờ.
 Đơn nghỉ và giải trình đang chờ từ trước vẫn duyệt theo cách cũ, một người duyệt là xong.
-**Chạy bù ngày công** (một lần, trước khi chốt lương): `node scripts/backfill-leave-attendance.js` để xem đơn nào thiếu, chưa ghi gì; đúng rồi thì thêm `--apply`. Chỉ thêm ngày chưa có bản ghi công, không đụng ngày đã có chấm công và kỳ lương đã chốt.
+**Chạy bù ngày công** (một lần, trước khi chốt lương): `node scripts/backfill-leave-attendance.js` để xem đơn nào thiếu, chưa ghi gì; đúng rồi thì thêm `--apply`. Chỉ thêm ngày chưa có bản ghi công, không đụng ngày đã có bản ghi công và kỳ lương đã gửi duyệt hoặc đã chốt. Kế toán xem danh sách trước: ngày nào đã trừ tay thì bỏ khoản trừ tay. Ghi xong phải **Tính Lương lại** cho các kỳ được liệt kê.
