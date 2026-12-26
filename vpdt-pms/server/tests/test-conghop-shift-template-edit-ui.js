@@ -35,7 +35,7 @@ async function main() {
   try {
     await run.run('Chuẩn bị: HR vào Công & Phép > Quản Lý & Cấu Hình, bảng Mẫu Ca có đúng 2 dòng, mỗi dòng có nút "✏️ Sửa"', async () => {
       await page.evaluate(async (u) => { window.__resetCapture(); await proceedAfterAuth(u); }, HR);
-      await page.evaluate(async () => { await switchTab('hrAttendance'); setHrAttendanceView('MANAGE'); });
+      await page.evaluate(async () => { await switchTab('hrAttendance'); setHrAttendanceView('CONFIG'); });
       const r = await page.evaluate(() => ({
         rows: document.querySelectorAll('#hacShiftTemplateBody tr').length,
         editBtns: document.querySelectorAll('#hacShiftTemplateBody button[data-op="editHacShiftTemplate"]').length,
