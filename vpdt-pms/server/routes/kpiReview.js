@@ -211,7 +211,7 @@ router.delete('/events/:id', wrap('/events/:id', async (req, res) => {
   const ev = await getEvent(Number(req.params.id)); if (!ev) throw new HttpError(404, 'Sự kiện này đã bị xoá'); if (!isHr(req.freshUser) && ev.by !== req.freshUser.username) throw new HttpError(403, 'Chỉ người đã ghi hoặc Nhân Sự mới xoá được sự kiện này');
   const c = await loadContext(req); if (c.mine?.code === ev.employeeCode) throw new HttpError(403, 'Bạn không xoá được sự kiện của chính mình');
   if (!scopeOf(req, c, 'all').some(x => x.code === ev.employeeCode) && !isHr(req.freshUser)) throw new HttpError(403, 'Người này không còn thuộc quyền đánh giá của bạn');
-  await journalLock(ev.employeeCode, async () => { await assertUnlocked(ev.employeeCode, ev.date); await deleteEvent(ev.id); }); const p = personOf(c, ev.employeeCode); if (p.user) notify([p.user.username], `Đã xoá sự kiện ${journal.label(ev)} ngày ${excel.vn(ev.date)}`, `${req.freshUser.name || req.freshUser.username} đã xoá khỏi nhật ký`);
+  await journalLock(ev.employeeCode, async () => { await assertUnlocked(ev.employeeCode, ev.date); await deleteEvent(ev.id); }); const p = personOf(c, ev.employeeCode); if (p.user && journal.statusOf(ev) === 'OK') notify([p.user.username], `Đã xoá sự kiện ${journal.label(ev)} ngày ${excel.vn(ev.date)}`, `${req.freshUser.name || req.freshUser.username} đã xoá khỏi nhật ký`);
   log(req, 'KPI_EVENT_DELETE', ev.employeeCode, `Xoá nhật ký ${excel.vn(ev.date)}: ${journal.label(ev)}. ${ev.note} (${ev.byName} ghi)`); res.json({ ok: true });
 }));
 
