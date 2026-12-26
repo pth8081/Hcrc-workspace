@@ -691,7 +691,7 @@ function weekRange(fromDate, toDate) {
 // Up lịch bằng file ghi ngày nghỉ bằng cách huỷ ca cũ (routes/shiftRosterImport.js): khác với ca bị huỷ tay.
 const ROSTER_OFF_NOTE = 'Nghỉ theo file lịch';
 // Siêu thị nghỉ việc riêng, ốm, thai sản: ngày nào phải đi làm. → { offDays: ngày thường không tính, weekend: thứ 7, chủ nhật có tính }
-// Tuần đã xếp từ 5 ngày: theo đúng ngày có ca. Tuần xếp chưa xong: thứ 2 – thứ 6, thứ 7 và chủ nhật có ca chỉ bù cho đủ 5 ngày.
+// Tuần đã xếp từ 5 ngày: theo đúng ngày có ca. Tuần xếp chưa xong: thứ 2 – thứ 6, thứ 7 và chủ nhật có ca chỉ bù cho đủ 5 ngày. Tuần có ngày lễ thì mốc 5 ngày bớt đi số ngày lễ.
 // Ca ngày thường bị huỷ tay vẫn tính (quản lý hay huỷ để xếp người khác trước khi người ốm kịp nộp đơn); ca cuối tuần bị huỷ tay chỉ tính khi không còn ngày nào khác.
 function storeLeaveDays(fromDate, toDate, roster, publicHolidays) {
   const weekOf = (d) => weekRange(d, d).from, days = listDatesInRange(fromDate, toDate).filter(d => !isHolidayDate(d, publicHolidays)), live = new Set(), any = new Set(), off = new Set(), planned = {}, used = {};
@@ -699,12 +699,13 @@ function storeLeaveDays(fromDate, toDate, roster, publicHolidays) {
     if (r.status === 'CANCELLED' && String(r.note || '').startsWith(ROSTER_OFF_NOTE)) { off.add(r.workDate); continue; }
     any.add(r.workDate); if (r.status !== 'CANCELLED') live.add(r.workDate);
   }
-  for (const d of any) planned[weekOf(d)] = (planned[weekOf(d)] || 0) + 1;
-  const isOff = (d) => off.has(d) && !any.has(d), full = (d) => planned[weekOf(d)] >= 5, plain = days.filter(d => !isWeekendDate(d));
+  for (const d of any) if (!isHolidayDate(d, publicHolidays)) planned[weekOf(d)] = (planned[weekOf(d)] || 0) + 1;
+  const need = (d) => 5 - listDatesInRange(weekOf(d), weekRange(d, d).to).filter(x => !isWeekendDate(x) && isHolidayDate(x, publicHolidays)).length; // tuần có ngày lễ thì bớt số ngày phải xếp
+  const isOff = (d) => off.has(d) && !any.has(d), full = (d) => (planned[weekOf(d)] || 0) >= Math.max(1, need(d)), plain = days.filter(d => !isWeekendDate(d));
   let offDays = plain.filter(d => isOff(d) || (!any.has(d) && full(d)));
   for (const d of plain) if (!offDays.includes(d)) used[weekOf(d)] = (used[weekOf(d)] || 0) + 1;
   const weekend = new Set();
-  for (const d of days) if (isWeekendDate(d) && live.has(d) && (full(d) || (used[weekOf(d)] || 0) < 5)) { weekend.add(d); used[weekOf(d)] = (used[weekOf(d)] || 0) + 1; }
+  for (const d of days) if (isWeekendDate(d) && live.has(d) && (full(d) || (used[weekOf(d)] || 0) < need(d))) { weekend.add(d); used[weekOf(d)] = (used[weekOf(d)] || 0) + 1; }
   if (offDays.length === plain.length && !weekend.size) { // không còn ngày nào: lấy ca cuối tuần bị huỷ tay, rồi tới ngày thường chưa có dòng ca; ngày ghi rõ là nghỉ thì không
     for (const d of days) if (isWeekendDate(d) && any.has(d)) weekend.add(d);
     if (!weekend.size) offDays = offDays.filter(isOff);
