@@ -3,6 +3,7 @@
       <div class="flex flex-wrap gap-2 mb-4 border-b pb-2">
         <button type="button" data-op="setHrPayrollView" data-arg0="SELF" id="btnHrpViewSelf" class="px-3 py-1.5 rounded text-xs font-bold">🙋 Phiếu Lương Của Tôi</button>
         <button type="button" data-op="setHrPayrollView" data-arg0="MANAGE" id="btnHrpViewManage" class="hidden px-3 py-1.5 rounded text-xs font-bold">🛠️ Quản Lý Kỳ Lương</button>
+        <button type="button" data-op="setHrPayrollView" data-arg0="KPI" id="btnHrpViewKpi" class="hidden px-3 py-1.5 rounded text-xs font-bold">⚙️ Cấu Hình Lương KPI</button>
       </div>
 
       <!-- ===== "Phiếu Lương Của Tôi" — mọi người có module "hr" (hrPayrollView mặc định true) ===== -->
@@ -22,7 +23,9 @@
       </div>
 
       <!-- ===== "Quản Lý Kỳ Lương" — hrPayrollManage/hrPayrollApprove/admin ===== -->
-      <div id="hrpViewManage" class="hidden space-y-3">
+      <div id="hrpViewManage" class="hidden">
+       <div id="hrpKpiPanel" class="hidden"></div>
+       <div id="hrpPeriodsPanel" class="space-y-3">
         <div class="flex flex-wrap gap-2">
           <button type="button" id="btnHrpCreatePeriod" data-op="toggleHrpCreatePeriodForm" class="hidden bg-emerald-600 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-emerald-700">+ Tạo Kỳ Lương</button>
           <button type="button" id="btnHrpRateConfig" data-op="openHrpRateConfigModal" class="hidden bg-gray-600 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-gray-700">⚙️ Cấu Hình Lương</button>
@@ -35,6 +38,7 @@
               <option value="4">Tháng 4</option><option value="5">Tháng 5</option><option value="6">Tháng 6</option>
               <option value="7">Tháng 7</option><option value="8">Tháng 8</option><option value="9">Tháng 9</option>
               <option value="10">Tháng 10</option><option value="11">Tháng 11</option><option value="12">Tháng 12</option>
+              <option value="13">Thưởng Tháng 13</option>
             </select>
           </div>
           <div>
@@ -59,6 +63,10 @@
           </table>
           <p id="hrpPeriodsEmpty" class="hidden text-center text-gray-400 text-xs py-4">Chưa có kỳ lương nào.</p>
         </div>
+       </div>
       </div>
+
+      <!-- ===== "Cấu Hình Lương KPI" — cùng quyền Quản Lý Kỳ Lương, vẽ bằng module-luong-kpi.js ===== -->
+      <div id="hrpViewKpi" class="hidden space-y-3"></div>
     </div>
   

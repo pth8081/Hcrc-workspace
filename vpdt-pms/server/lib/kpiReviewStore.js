@@ -27,6 +27,14 @@ async function queryReviews({ from, to, employeeCodes, allowMissing = false } = 
 async function queryStatuses({ from, to }) {
   try { return (await (await getPool()).request().input('from', sql.NVarChar(7), from).input('to', sql.NVarChar(7), to).query('SELECT EmployeeCode, ReviewMonth, Status FROM dbo.KpiReviews WHERE ReviewMonth >= @from AND ReviewMonth <= @to')).recordset.map(r => ({ employeeCode: r.EmployeeCode, month: r.ReviewMonth, status: r.Status })); } catch (err) { throw explain(err); }
 }
+// Điểm cuối và xếp loại của mọi phiếu trong khoảng tháng, để tính lương: chỉ cắt đúng hai trường, không tải nội dung phiếu. Dấu " trong chữ người dùng gõ luôn được lưu thành \" nên không lẫn với tên trường.
+async function queryScores({ from, to }) {
+  const cut = (field, n) => `CASE WHEN CHARINDEX(N'"${field}":', Payload) > 0 THEN SUBSTRING(Payload, CHARINDEX(N'"${field}":', Payload) + ${field.length + 3}, ${n}) END`;
+  try {
+    const rows = (await (await getPool()).request().input('from', sql.NVarChar(7), from).input('to', sql.NVarChar(7), to).query(`SELECT EmployeeCode, ReviewMonth, Status, ${cut('finalScore', 20)} AS Score, ${cut('grade', 120)} AS Grade FROM dbo.KpiReviews WHERE ReviewMonth >= @from AND ReviewMonth <= @to`)).recordset;
+    return rows.map(r => { const score = /^-?\d+(\.\d+)?/.exec(r.Score || ''), grade = /^"(?:[^"\\]|\\.)*"/.exec(r.Grade || ''); return { employeeCode: r.EmployeeCode, month: r.ReviewMonth, status: r.Status, score: score ? Number(score[0]) : null, grade: grade ? JSON.parse(grade[0]) : null }; });
+  } catch (err) { throw explain(err); }
+}
 // Đơn vị lúc gửi phiếu của mọi phiếu đã gửi trong tháng → Map(mã → { dept, jobTitle, block }). Chỉ cắt đúng phần unit, không tải cả phiếu.
 async function queryUnits(month) {
   try {
@@ -107,4 +115,4 @@ async function updateEvent(id, mutate) {
 }
 async function deleteEvent(id) { try { return (await (await getPool()).request().input('id', sql.BigInt, id).query('DELETE FROM dbo.KpiEvents WHERE Id = @id')).rowsAffected[0] > 0; } catch (err) { throw explain(err); } }
 
-module.exports = { queryReviews, queryStatuses, queryUnits, renameUnits, getReview, insertReview, updateReview, renameReviewEmployee, queryEvents, getEvent, insertEvent, updateEvent, deleteEvent };
+module.exports = { queryReviews, queryStatuses, queryScores, queryUnits, renameUnits, getReview, insertReview, updateReview, renameReviewEmployee, queryEvents, getEvent, insertEvent, updateEvent, deleteEvent };

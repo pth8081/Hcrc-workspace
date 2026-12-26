@@ -1776,6 +1776,7 @@ router.get('/', async (req, res) => {
     delete data.attendancePunchArchiveState;
     delete data.attendanceFileIds;
     delete data.rosterFileIds;
+    delete data[require('../lib/payrollKpi').CONFIG_KEY]; // mức trừ lương theo KPI: chỉ đọc qua /api/payroll/kpi-config
     // tasks (Bước 6b) và mọi collection trong MIGRATED_COLLECTIONS (Bước 6c trở đi — hiện tại:
     // submissions) không còn trong dbo.AppData — nguồn riêng từ bảng của chúng. Không có
     // _versions.<key> tương ứng cho các key này (không còn khái niệm "version" AppData) — an toàn vì

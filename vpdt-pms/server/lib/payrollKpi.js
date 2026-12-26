@@ -1,0 +1,107 @@
+// lib/payrollKpi.js — Lương tháng theo KPI và thưởng tháng 13 (v33.11). Hàm thuần, cấu hình ở AppData[CONFIG_KEY], xem qua routes/payrollKpi.js.
+// Lương tháng: phần lương KPI = share% của lương sau khi trừ ngày nghỉ không lương; tiền trừ = cuts[loại]% của phần lương KPI đó. Chưa có KPI thì chưa trừ và báo Nhân Sự.
+// Tháng 13: một kỳ lương riêng (periodMonth = 13), nên duyệt, chốt, công bố và xem phiếu dùng chung với kỳ lương thường. Tiền thưởng = lương × factors[hạng KPI trung bình năm] × số tháng làm / 12, trước thuế TNCN.
+// Tắt (enabled = false) thì chỉ xem thử được, không đụng gì tới phiếu lương.
+'use strict';
+const { HttpError } = require('./httpErrors');
+const { norm } = require('./attendanceFlow');
+const { findContractsByEmployeeCode, findActiveContractByEmployeeCode } = require('./laborContract');
+const payroll = require('./payroll');
+
+const CONFIG_KEY = 'payrollKpiConfig', { MONTH_13 } = payroll, MAX_RULES = 300;
+const DEFAULT_CONFIG = {
+  rev: 0,
+  monthly: { enabled: false, from: '', share: 30, rules: [], cuts: { A: 0, B: 10, C: 20, D: 30 } },
+  month13: { enabled: false, factors: { A: 1, B: 0.8, C: 0.5, D: 0 }, prorate: true, stay: true, minMonths: 3, base: 'DEC' }
+};
+const vnd = (n) => `${Math.round(n).toLocaleString('vi-VN')}đ`, num = (n) => String(n).replace('.', ','), round = (n) => Math.round(n + 1e-6), pad = (n) => String(n).padStart(2, '0'), vnDay = (d) => String(d).split('-').reverse().join('/');
+const monthOf = (p) => `${p.periodYear}-${pad(p.periodMonth)}`, isMonth13 = (p) => Number(p?.periodMonth) === MONTH_13;
+
+function resolveConfig(saved) {
+  return { ...DEFAULT_CONFIG, ...(saved || {}), monthly: { ...DEFAULT_CONFIG.monthly, ...(saved?.monthly || {}) }, month13: { ...DEFAULT_CONFIG.month13, ...(saved?.month13 || {}) } };
+}
+// grades: xếp loại đang dùng ở Cấu Hình KPI. Loại nào cũng phải khai mức; loại cũ đã bỏ vẫn giữ mức để phiếu KPI cũ tính được.
+function cleanConfig(input, old, grades) {
+  const read = (v, label, min, max) => { const n = Number(v); if (v === '' || v === null || v === undefined || typeof v === 'boolean' || !Number.isFinite(n) || n < min || n > max) throw new HttpError(400, `${label} phải là số từ ${num(min)} đến ${num(max)}`); return Math.round(n * 100) / 100; };
+  const m = input?.monthly || {}, y = input?.month13 || {}, byGrade = (src, prev, label, max) => ({ ...prev, ...Object.fromEntries(grades.map(g => [g, read(src?.[g], `${label} loại ${g}`, 0, max)])) }), seen = new Set();
+  const rules = (Array.isArray(m.rules) ? m.rules : []).map(r => {
+    const kind = r?.kind === 'PERSON' ? 'PERSON' : 'TITLE', key = String(r?.key || '').trim().slice(0, 200), id = `${kind}:${norm(key)}`;
+    if (!key) throw new HttpError(400, 'Có dòng phần lương KPI riêng chưa chọn chức danh hoặc nhân viên'); if (seen.has(id)) throw new HttpError(400, `"${key}" đang có hai dòng phần lương KPI`); seen.add(id);
+    return { kind, key, share: read(r.share, `Phần lương KPI của "${key}"`, 0, 99) };
+  });
+  if (rules.length > MAX_RULES) throw new HttpError(400, `Tối đa ${MAX_RULES} dòng phần lương KPI riêng`);
+  const enabled = m.enabled === true, from = String(m.from || ''); if (enabled && !/^20\d\d-(0[1-9]|1[0-2])$/.test(from)) throw new HttpError(400, 'Vui lòng chọn tháng lương bắt đầu áp dụng KPI');
+  if ((enabled || y.enabled === true) && !grades.length) throw new HttpError(400, 'Chưa có mốc xếp loại ở Đánh Giá KPI → Cấu Hình, vui lòng khai trước khi bật');
+  return {
+    monthly: { enabled, from: enabled || /^20\d\d-(0[1-9]|1[0-2])$/.test(from) ? from : '', share: read(m.share, 'Phần lương KPI mặc định', 0, 99), rules, cuts: byGrade(m.cuts, old.monthly.cuts, 'Mức trừ', 100) },
+    month13: { enabled: y.enabled === true, factors: byGrade(y.factors, old.month13.factors, 'Hệ số thưởng', 12), prorate: y.prorate !== false, stay: y.stay !== false, minMonths: Math.round(read(y.minMonths, 'Số tháng KPI tối thiểu', 1, 12)), base: y.base === 'AVG' ? 'AVG' : 'DEC' }
+  };
+}
+const ownRule = (config, code) => (code ? config.monthly.rules.find(r => r.kind === 'PERSON' && norm(r.key) === norm(code))?.share ?? null : null);
+const applies = (config, period) => !isMonth13(period) && config.monthly.enabled && monthOf(period) >= config.monthly.from;
+// Dòng khai riêng cho người ưu tiên hơn dòng chức danh, rồi mới tới mức mặc định.
+function shareOf(config, code, title) {
+  const of = (kind, key) => (key ? config.monthly.rules.find(r => r.kind === kind && norm(r.key) === norm(key)) : null);
+  return (of('PERSON', code) || of('TITLE', title))?.share ?? config.monthly.share;
+}
+
+// ----- Lương tháng -----
+// score: { status, score, grade } của phiếu KPI tháng đó, không có phiếu thì undefined.
+function monthlyInfo(details, score, share, config) {
+  const of = (c) => details.filter(d => d.componentCode === c).reduce((s, d) => s + d.amount, 0), base = of('BASIC_SALARY'), pay = Math.max(0, base - of('UNPAID_LEAVE_DEDUCT')), kpiSalary = round(pay * share / 100), row = { base, pay, share, kpiSalary, score: null, grade: null, cut: 0, amount: 0 };
+  if (!score) return { ...row, missing: 'Chưa có phiếu KPI' }; if (score.status !== 'DONE') return { ...row, missing: 'Phiếu KPI chưa hoàn tất' };
+  const done = { ...row, score: score.score, grade: score.grade }, cut = config.monthly.cuts[score.grade];
+  if (!score.grade) return { ...done, missing: 'Phiếu KPI chưa có xếp loại' }; if (cut === undefined) return { ...done, missing: `Loại ${score.grade} chưa khai mức trừ` };
+  return { ...done, cut, amount: round(kpiSalary * cut / 100) };
+}
+function applyMonthly(target, info, taxContext) {
+  target.kpi = info;
+  if (info.amount > 0) target.details.push({ componentCode: 'KPI_DEDUCT', amount: info.amount, note: `KPI ${num(info.score)}%, loại ${info.grade}: ${num(info.cut)}% × ${vnd(info.kpiSalary)} (${num(info.share)}% lương)`, isManualAdjustment: false, createdAt: payroll.nowVN() });
+  if (info.amount > 0) { payroll.recomputePersonalIncomeTax(target, taxContext); payroll.recomputePayslipTotals(target); }
+  return target;
+}
+
+// ----- Thưởng tháng 13 -----
+// Ngày vào làm của lần làm việc hiện tại: nghỉ hẳn rồi vào lại thì tính từ lần vào lại.
+function hiredAt(contracts, lastLeft) {
+  const starts = contracts.map(c => c.startDate).filter(Boolean).sort(), again = lastLeft ? starts.filter(d => d > lastLeft) : [];
+  return (again.length ? again : starts)[0] || null;
+}
+// data: { employeeProfiles, laborContracts, hrProcesses, payslips (mọi kỳ), payrollPeriods } ; scores: [{ employeeCode, month, status, score, grade }] cả năm ; gradeOf(điểm) theo mốc ở Cấu Hình KPI.
+function computeMonth13(year, data, scores, config, gradeOf) {
+  const c = config.month13, first = `${year}-01-01`, last = `${year}-12-31`, by = (list) => list.reduce((m, x) => { if (!m.has(x.employeeCode)) m.set(x.employeeCode, []); m.get(x.employeeCode).push(x); return m; }, new Map());
+  const monthById = new Map(data.payrollPeriods.filter(p => p.periodYear === year && !isMonth13(p)).map(p => [p.id, p.periodMonth])), slips = by(data.payslips.filter(s => monthById.has(s.periodId))), kpi = by(scores.filter(s => s.status === 'DONE' && s.score !== null)), rows = [], skipped = [];
+  for (const p of data.employeeProfiles) {
+    const code = p.employeeCode; if (!code || !['ACTIVE', 'ON_LEAVE', 'INACTIVE'].includes(p.status)) continue;
+    const skip = (reason) => skipped.push({ employeeCode: code, reason }), left = data.hrProcesses.filter(h => h.processType === 'OFFBOARDING' && h.status === 'COMPLETED' && h.employeeUsername && h.employeeUsername === p.username && h.lastWorkingDate).map(h => h.lastWorkingDate).sort(), all = findContractsByEmployeeCode(data.laborContracts, code), working = p.status !== 'INACTIVE';
+    // Người đang làm: lần nghỉ đã qua chỉ để biết ngày vào lại. Người đã nghỉ: lần nghỉ gần nhất.
+    const end = working ? null : left.at(-1) || null, hired = hiredAt(all, working ? left.at(-1) : left.at(-2));
+    if (!working && (!end || end < first)) continue; // nghỉ từ năm trước hoặc không rõ ngày nghỉ
+    if (hired && hired > last) continue;
+    if (c.stay && end && end < last) { skip(`Nghỉ việc ngày ${vnDay(end)}, trước 31/12`); continue; }
+    if (!hired) { skip('Không có hợp đồng lao động nên không biết ngày vào làm'); continue; }
+    const contract = findActiveContractByEmployeeCode(data.laborContracts, code) || (end ? all.reduce((a, b) => (b.id > a.id ? b : a)) : null), rate = contract?.contractType === 'PROBATION' && Number(contract.probationSalaryRate) > 0 ? Number(contract.probationSalaryRate) / 100 : 1;
+    const paid = (slips.get(code) || []).map(s => ({ month: monthById.get(s.periodId), base: s.details.filter(d => d.componentCode === 'BASIC_SALARY').reduce((x, d) => x + d.amount, 0) })).filter(s => s.base > 0), dec = paid.find(s => s.month === 12);
+    const salary = round(c.base === 'AVG' && paid.length ? paid.reduce((x, s) => x + s.base, 0) / paid.length : dec ? dec.base : (Number(contract?.baseSalary) || 0) * rate);
+    if (!salary) { skip('Không có hợp đồng lao động đang hiệu lực kèm lương cơ bản'); continue; }
+    const list = kpi.get(code) || []; if (list.length < c.minMonths) { skip(`Mới có ${list.length} tháng KPI hoàn tất, cần ít nhất ${c.minMonths}`); continue; }
+    const average = Math.round((list.reduce((x, s) => x + s.score, 0) / list.length + Number.EPSILON) * 10) / 10, grade = gradeOf(average), factor = config.month13.factors[grade]; // làm tròn một số lẻ như màn KPI 6 tháng, năm
+    if (!grade) { skip(`KPI cả năm ${num(average)}% chưa có xếp loại`); continue; } if (factor === undefined) { skip(`Hạng ${grade} chưa khai hệ số thưởng`); continue; }
+    const months = (end && end < last ? Number(end.slice(5, 7)) : 12) - (hired > first ? Number(hired.slice(5, 7)) : 1) + 1;
+    rows.push({ employeeCode: code, employeeUsername: p.username || null, dept: contract?.dept || null, bonus: { salary, average, count: list.length, grade, factor, months, prorate: c.prorate, amount: round(salary * factor * (c.prorate ? months / 12 : 1)) } });
+  }
+  return { rows, skipped };
+}
+function month13Payslip(period, row) {
+  const b = row.bonus, details = [{ componentCode: 'BONUS_13', amount: b.amount, note: `KPI cả năm ${num(b.average)}% (${b.count} tháng), hạng ${b.grade}: ${vnd(b.salary)} × ${num(b.factor)}${b.prorate && b.months < 12 ? ` × ${b.months}/12 tháng` : ''}`, isManualAdjustment: false, createdAt: payroll.nowVN() }];
+  return payroll.recomputePayslipTotals({ ...payroll.defaultPayslip(period, { employeeCode: row.employeeCode, employeeUsername: row.employeeUsername, dept: row.dept, workModel: null, workDays: null, standardDays: null, unpaidDays: 0, details }), kind: 'MONTH13', bonus13: b });
+}
+
+// Đổi tên chức danh, đổi mã nhân viên (lib/catalogRename.js). Tên mới đã có dòng riêng thì giữ dòng đó.
+function renameRule(saved, kind, from, to) {
+  const rules = saved?.monthly?.rules; if (!Array.isArray(rules) || !rules.some(r => r.kind === kind && norm(r.key) === norm(from))) return saved;
+  const has = rules.some(r => r.kind === kind && norm(r.key) === norm(to) && norm(from) !== norm(to));
+  return { ...saved, monthly: { ...saved.monthly, rules: rules.filter(r => !(has && r.kind === kind && norm(r.key) === norm(from))).map(r => (r.kind === kind && norm(r.key) === norm(from) ? { ...r, key: to } : r)) } };
+}
+
+module.exports = { CONFIG_KEY, DEFAULT_CONFIG, resolveConfig, cleanConfig, ownRule, applies, shareOf, monthlyInfo, applyMonthly, computeMonth13, month13Payslip, renameRule, isMonth13, monthOf };
