@@ -292,6 +292,7 @@ function collectPermsFromForm() {
     hrLeaveApprove: document.getElementById('pHrLeaveApprove').checked,
     hrShiftRosterManage: document.getElementById('pHrShiftRosterManage').checked,
     hrShiftRosterImport: document.getElementById('pHrShiftRosterImport').checked,
+    hrAttendanceReport: document.getElementById('pHrAttendanceReport').checked,
     hrShiftSwapApprove: document.getElementById('pHrShiftSwapApprove').checked,
     hrPayrollManage: document.getElementById('pHrPayrollManage').checked,
     hrPayrollApprove: document.getElementById('pHrPayrollApprove').checked,
@@ -485,6 +486,7 @@ function populatePermsForm(permsInput, targetDept) {
   document.getElementById('pHrLeaveApprove').checked = !!perms.hrLeaveApprove;
   document.getElementById('pHrShiftRosterManage').checked = !!perms.hrShiftRosterManage;
   document.getElementById('pHrShiftRosterImport').checked = !!perms.hrShiftRosterImport;
+  document.getElementById('pHrAttendanceReport').checked = !!perms.hrAttendanceReport;
   document.getElementById('pHrShiftSwapApprove').checked = !!perms.hrShiftSwapApprove;
   document.getElementById('pHrPayrollManage').checked = !!perms.hrPayrollManage;
   document.getElementById('pHrPayrollApprove').checked = !!perms.hrPayrollApprove;

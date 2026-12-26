@@ -4879,7 +4879,7 @@ const CREATE_MODULE_CONFIGS = {
     // năm gần như đồng thời cho CÙNG nhân viên+năm có thể cùng pass kiểm tra trùng ở extraValidate() rồi
     // cùng tạo 2 bản ghi (Số dùng bị reset về 0 lần 2, mất dữ liệu đã dùng của bản ghi trước).
     getLockKey: (payload) => `leave_balance:${String(payload.employeeCode || '').trim()}:${Number(payload.year)}`,
-    extraValidate: (payload, collection, user) => {
+    extraValidate: (payload, collection, user, appData) => {
       if (!user.perms?.admin && !user.perms?.hrAttendanceManage) throw new CreateError(403, 'Bạn không có quyền tạo/sửa phép năm');
       const employeeCode = String(payload.employeeCode || '').trim();
       if (!employeeCode) throw new CreateError(400, 'Vui lòng nhập Mã Nhân Viên');
@@ -4891,6 +4891,8 @@ const CREATE_MODULE_CONFIGS = {
       const totalDays = Number(payload.totalDays);
       if (!Number.isFinite(totalDays) || totalDays < 0 || totalDays > 60) throw new CreateError(400, 'Tổng số ngày phép không hợp lệ');
       payload.employeeCode = employeeCode; payload.year = year; payload.totalDays = totalDays; payload.usedDays = 0;
+      ['extraDays', 'carryDays', 'changes'].forEach(k => delete payload[k]); // chỉ sửa qua /api/annual-leave
+      payload.baseDays = require('./annualLeave').resolvePolicy(appData?.leavePolicy).baseDays;
     }
   },
   // leaveRequests: nhân viên tự nộp đơn xin nghỉ phép cho CHÍNH MÌNH (employeeCode suy ra từ tài khoản
@@ -4920,23 +4922,15 @@ const CREATE_MODULE_CONFIGS = {
       if (valid.leaveType === 'ANNUAL') {
         const year = new Date(valid.fromDate).getFullYear();
         const balance = (appData.leaveBalances || []).find(b => b.employeeCode === profile.employeeCode && b.year === year);
+        // Đơn VẮT QUA NĂM trừ toàn bộ vào quỹ của năm Từ Ngày: bị chặn thì gợi ý tách đơn theo từng năm.
+        const endYear = new Date(valid.toDate).getFullYear();
+        const guidance = endYear !== year ? ` — đơn này VẮT QUA NĂM DƯƠNG LỊCH (${year} → ${endYear}), vui lòng tách thành 2 đơn: 1 đơn tới hết 31/12/${year}, 1 đơn từ 01/01/${endYear}, để mỗi đơn trừ đúng vào quỹ phép của năm tương ứng` : '';
+        if (!balance) throw new CreateError(400, `Bạn chưa có quỹ phép năm ${year}, vui lòng liên hệ Nhân Sự${guidance}`);
+        // Đã sang năm mới và phép năm cũ đã chuyển: đơn lùi về năm cũ sẽ dùng phần phép đó hai lần.
+        if (new Date().getFullYear() > year && (appData.leaveBalances || []).some(b => b.employeeCode === profile.employeeCode && b.year === year + 1 && b.carryDays > 0)) throw new CreateError(400, `Phép năm ${year} còn lại đã chuyển sang năm ${year + 1}, không nộp đơn phép năm cho ngày nghỉ của năm ${year} được nữa. Vui lòng liên hệ Nhân Sự`);
         // Đơn đang chờ duyệt cũng tạm trừ: nộp là giữ chỗ, bị từ chối hoặc huỷ thì tự trả lại (usedDays chỉ tăng lúc duyệt).
-        const waiting = (collection || []).filter(r => r.employeeCode === profile.employeeCode && r.leaveType === 'ANNUAL' && r.status === 'PENDING' && new Date(r.fromDate).getFullYear() === year).reduce((s, r) => s + (r.daysCount || 0), 0);
-        const remaining = balance ? Math.round((balance.totalDays - balance.usedDays - waiting) * 10) / 10 : 0;
-        if (remaining < valid.daysCount) {
-          // LỖI ĐÃ VÁ (rà soát chuyên sâu cụm Nhân Sự vòng 2, mức Thấp — #15): đơn nghỉ VẮT QUA NĂM DƯƠNG
-          // LỊCH (VD 28/12 -> 03/01 năm sau) trước đây trừ TOÀN BỘ số ngày vào quỹ phép của năm fromDate
-          // (`year` ở trên luôn lấy theo fromDate) — có thể bị chặn 409 dù quỹ phép năm SAU vẫn còn đủ cho
-          // phần ngày rơi vào năm đó. QUYẾT ĐỊNH PHẠM VI (mức Thấp, sửa tối thiểu — KHÔNG tự làm phức tạp
-          // hoá logic phân bổ trừ theo từng năm, tránh rủi ro ngoài phạm vi xác nhận): khi bị chặn ĐÚNG vì
-          // lý do này (đơn vắt qua năm), thêm hướng dẫn rõ ràng gợi ý tách đơn theo năm dương lịch thay vì
-          // chỉ báo "không đủ ngày" chung chung khiến nhân viên không hiểu vì sao dù quỹ phép có vẻ còn đủ.
-          const crossesYear = valid.toDate && new Date(valid.toDate).getFullYear() !== year;
-          const guidance = crossesYear
-            ? ` — đơn này VẮT QUA NĂM DƯƠNG LỊCH (${year} → ${new Date(valid.toDate).getFullYear()}), toàn bộ số ngày đang bị trừ vào quỹ phép năm ${year} dù 1 phần ngày rơi vào năm sau; vui lòng tách thành 2 đơn riêng theo từng năm dương lịch (VD 1 đơn tới hết 31/12/${year}, 1 đơn từ 01/01/${new Date(valid.toDate).getFullYear()}) để mỗi đơn trừ đúng vào quỹ phép của năm tương ứng`
-            : '';
-          throw new CreateError(400, `Số ngày phép năm ${year} còn lại (${remaining}) không đủ cho đơn ${valid.daysCount} ngày này${waiting > 0 ? `. Bạn đang có đơn chờ duyệt giữ ${waiting} ngày, huỷ đơn đó nếu không dùng nữa` : ''}${guidance}`);
-        }
+        const annualLeave = require('./annualLeave');
+        try { valid.availableAtSubmit = annualLeave.assertCanRequest(balance, collection, valid, { policy: annualLeave.resolvePolicy(appData.leavePolicy), publicHolidays: appData.publicHolidays }); } catch (err) { throw new CreateError(err.status || 500, `${err.message}${guidance}`); }
       }
       // LỖI ĐÃ VÁ (đợt rà soát chuyên sâu cụm Nhân Sự, 10/2026, mức Cao): trước đây CHỈ xét đơn đang
       // PENDING — nộp lại đúng khoảng ngày của 1 đơn ĐÃ DUYỆT vẫn qua được, và khi đơn thứ 2 được duyệt
@@ -4975,6 +4969,7 @@ const CREATE_MODULE_CONFIGS = {
       payload.saturdayCredits = valid.saturdayDays?.length ? valid.saturdayCredits : null;
       payload.saturdayDept = valid.saturdayDays?.length ? valid.saturdayDept : null;
       payload.daysCount = valid.daysCount; payload.reason = valid.reason; payload.workModel = info.workModel;
+      payload.availableAtSubmit = valid.availableAtSubmit ?? null; // phép được đăng ký ngay trước khi nộp, cho báo cáo
       delete payload.compHours;
       if (valid.compHours) { // nghỉ bù: quỹ phải còn đủ vào ngày nghỉ, tính cả các đơn đang chờ duyệt
         const ot = require('./overtime');

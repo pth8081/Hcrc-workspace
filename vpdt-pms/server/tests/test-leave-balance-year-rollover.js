@@ -45,6 +45,7 @@ async function main() {
       return item;
     }
   });
+  stubModule('lib/appData', { getAppDataValue: async () => null });
   const loggedCalls = [];
   stubModule('lib/systemLogStore', {
     insertSystemLog: async (entry) => { loggedCalls.push(entry); }
@@ -109,7 +110,7 @@ async function main() {
   await test('Ghi đúng 1 dòng Nhật Ký Hệ Thống cho lượt chạy có tạo mới (lượt đầu tiên)', () => {
     assert.strictEqual(loggedCalls.length, 1, 'phải ghi đúng 1 dòng log cho lượt chạy đầu (tạo được 1 bản ghi cho NV1)');
     assert.strictEqual(loggedCalls[0].module, 'HR_ATTENDANCE');
-    assert.ok(loggedCalls[0].description.includes('1 nhân viên'), 'log phải nêu đúng số lượng nhân viên vừa được tạo quỹ phép');
+    assert.ok(loggedCalls[0].description.includes(`${STORE.leaveBalances.length - 1} quỹ Phép Năm`), 'log phải nêu đúng số quỹ vừa tạo (tháng 12 tạo cả năm sau; 1 quỹ có sẵn)');
   });
 
   console.log(`\n${passed} passed, ${failed} failed`);

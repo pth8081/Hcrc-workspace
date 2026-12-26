@@ -15830,3 +15830,19 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
   Hệ Số Làm Thêm, Máy Chấm Công).
 
 **Triển khai**: chạy `sql/schema.sql` (thêm bảng `OvertimeRequests`), copy code, `pm2 restart`. Quên chạy SQL thì chỉ phần Làm Thêm báo chưa sẵn sàng.
+
+## v33.00 — Phép năm cộng dần theo tháng, up phép thâm niên, báo cáo Công & Phép (26/12/2026)
+
+- **Phép được đăng ký** = phép cộng dần đến tháng nghỉ (12 ngày/năm là mỗi tháng 1 ngày) + thâm niên + cộng thêm + phép năm trước còn hạn − đã nghỉ − đang chờ duyệt. Nộp đơn vượt số này bị chặn. Xin trước cho
+  tháng sau thì tính đến tháng nghỉ; đơn đã nộp cho tháng sau không bị đơn khác lấn mất phép. Thâm niên và phần cộng thêm dùng được ngay từ đầu năm. **Còn cả năm** tính đủ 12 tháng, chỉ để xem.
+- **Phép năm trước chuyển sang** dùng cho ngày nghỉ đến hết tháng 3, quá hạn phần chưa dùng tự hết. Phép 2026 sang 2027 **không tự chuyển**, Nhân Sự up bằng file. Từ 2028 hệ thống tự chuyển.
+- **Up phép bằng Excel**: Quản Lý → 🌴 Nghỉ Phép & Nghỉ Bù → chọn năm → Tải Mẫu → điền Phép Cả Năm, Cộng Thêm, Năm Trước Chuyển → Up Phép Từ File → xem trước → Xác Nhận. Ô trống giữ nguyên; số trong file là số mới,
+  up lại không cộng hai lần. Có nhật ký ai sửa, từ bao nhiêu thành bao nhiêu.
+- **Cấu Hình → 🌴 Quy Định Phép**: phép cơ bản, cộng dần hay dùng ngay cả năm, thâm niên mấy năm cộng 1 ngày, có chuyển phép năm trước không, dùng đến hết tháng mấy, tối đa mấy ngày.
+- **Tab 📊 Báo Cáo**: Tổng Hợp Phép & Nghỉ Bù, Theo Đơn Vị, Đơn Đã Đăng Ký (có số phép được đăng ký lúc nộp, với đơn nộp từ bản này), Công Trong Tháng. Lọc, xuất Excel.
+- **Quyền mới** "📊 Xem Báo Cáo Công & Phép" (`hrAttendanceReport`): giám đốc siêu thị, trưởng phòng xem đúng đơn vị của mình. Nhân Sự và Quản Trị xem toàn công ty, không cần cấp thêm.
+- Tháng 12 hệ thống tạo sẵn quỹ phép năm sau, để nhân viên nộp đơn nghỉ đầu năm và Nhân Sự up phép trước.
+- **Đổi so với trước**: tiền phép chưa nghỉ khi nghỉ việc (số tham khảo ở quy trình Offboarding) tính theo phép được hưởng đến tháng nghỉ việc, không tính đủ 12 tháng.
+
+**Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
+

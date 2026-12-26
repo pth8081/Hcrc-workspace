@@ -311,4 +311,4 @@ router.post('/source/sync', async (req, res) => {
   } catch (err) { sendCatchError(res, err, 'POST /api/attendance-board/source/sync'); }
 });
 
-module.exports = router;
+module.exports = Object.assign(router, { loadPeople, toEmployee, buildRows }); // dùng lại ở routes/annualLeave.js

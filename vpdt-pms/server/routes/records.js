@@ -15,6 +15,7 @@ const hrProcessCreateImport = require('../lib/hrProcessCreateImport');
 const { validateAndPrepareCreate } = require('../lib/createValidation');
 const uniformReg = require('../lib/uniformCentralRegistration');
 const attendance = require('../lib/attendance');
+const annualLeave = require('../lib/annualLeave');
 const { queryAttendance } = require('../lib/attendanceStore');
 const { queryRoster } = require('../lib/rosterStore');
 const { queryOvertime, updateOvertime } = require('../lib/overtimeStore');
@@ -4829,7 +4830,7 @@ async function syncLeaveBalanceOnOnboardingCompletion(hrProcessItem, routeLabel)
     // ensureLeaveBalanceForYear() trả created=null nếu năm đó nhân viên đã có sẵn LeaveBalance).
     const year = new Date().getFullYear();
     const balanceList = await getAllForCollection('leaveBalances');
-    const { created } = attendance.ensureLeaveBalanceForYear(balanceList, hrProcessItem.employeeCode, hrProcessItem.startDate, year);
+    const { created } = attendance.ensureLeaveBalanceForYear(balanceList, hrProcessItem.employeeCode, hrProcessItem.startDate, year, annualLeave.resolvePolicy(await getAppDataValue(annualLeave.CONFIG_KEY)));
     if (created) await createForCollection('leaveBalances', () => created);
   } catch (err) {
     console.error(`${routeLabel}: lỗi tạo Phép Năm khi Onboarding hoàn tất:`, err.message);
@@ -4856,10 +4857,11 @@ async function syncLeavePayoutInfoOnSettlementTask(hrProcessItem, taskId, routeL
     const usersList = (await getAppDataValue('users')) || [];
     const hrProcessesList = await getAllForCollection('hrProcesses');
     const info = attendance.resolveWorkModelForEmployeeCode(profile.employeeCode, { employeeProfiles: profileList, users: usersList, hrProcesses: hrProcessesList });
-    const year = new Date(hrProcessItem.lastWorkingDate || Date.now()).getFullYear();
+    const lastDay = hrProcessItem.lastWorkingDate || attendance.localDateStr(new Date()), year = Number(lastDay.slice(0, 4));
     const balanceList = await getAllForCollection('leaveBalances');
     const balance = balanceList.find(b => b.employeeCode === profile.employeeCode && b.year === year);
-    const remainingDays = balance ? Math.max(0, balance.totalDays - balance.usedDays) : 0;
+    // Phép cộng dần theo tháng: chỉ quy đổi phần đã được hưởng đến tháng nghỉ việc.
+    const remainingDays = balance ? annualLeave.leftAtLeaving(balance, await getAllForCollection('leaveRequests'), { policy: annualLeave.resolvePolicy(await getAppDataValue(annualLeave.CONFIG_KEY)), publicHolidays: await getAppDataValue('publicHolidays'), day: lastDay }) : 0;
     const payout = attendance.computeLeavePayoutInfo(activeContract?.baseSalary, remainingDays, info?.workModel);
     await withLockedRecordForCollection('hrProcesses', hrProcessItem.id, (item) => {
       const t = (item.tasks || []).find(x => x.taskId === Number(taskId));
@@ -7079,8 +7081,16 @@ router.post('/leaveBalances/:id/adjust', async (req, res) => {
     if (!freshUser.perms?.admin && !freshUser.perms?.hrAttendanceManage) throw new HttpError(403, 'Bạn không có quyền điều chỉnh phép năm');
     const totalDays = Number(req.body?.totalDays);
     if (!Number.isFinite(totalDays) || totalDays < 0 || totalDays > 60) throw new HttpError(400, 'Tổng số ngày phép không hợp lệ');
+    const policy = annualLeave.resolvePolicy(await getAppDataValue(annualLeave.CONFIG_KEY));
     const result = await withLockedRecordForCollection('leaveBalances', itemId, (item) => {
+      if (item.totalDays !== totalDays) item.baseDays = policy.baseDays; // số mới theo quy định hiện hành: phần vượt phép cơ bản là thâm niên
       item.totalDays = totalDays;
+      for (const [k, label] of [['extraDays', 'Số ngày cộng thêm'], ['carryDays', 'Phép năm trước chuyển sang']]) {
+        if (req.body?.[k] === undefined || req.body[k] === null) continue;
+        const n = Number(req.body[k]);
+        if (req.body[k] === '' || !Number.isFinite(n) || n < 0 || n > 60) throw new HttpError(400, `${label} phải từ 0 đến 60`);
+        item[k] = n;
+      }
       item.updatedAt = new Date().toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
       return item;
     });

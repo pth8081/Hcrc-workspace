@@ -116,6 +116,7 @@ const USERS = [
 let APP_DATA;
 function resetAppData() {
   APP_DATA = {
+    leavePolicy: { accrual: 'YEARLY' }, // cộng dần theo tháng: xem test-annual-leave.js
     users: USERS,
     employeeProfiles: [
       { employeeCode: 'NV1', username: 'store1', status: 'ACTIVE', dependents: [] }

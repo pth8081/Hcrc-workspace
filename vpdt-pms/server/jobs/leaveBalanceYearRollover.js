@@ -22,13 +22,28 @@
 // không phải ngày vào làm gốc). Nhân viên ACTIVE nhưng chưa có hợp đồng lao động nào (hồ sơ tạo tay,
 // chưa qua Onboarding/chưa nhập hợp đồng) bị BỎ QUA — chưa đủ dữ liệu để tính thâm niên, sẽ tự vá ở lượt
 // chạy sau khi đã có hợp đồng.
-const { getAllForCollection, createForCollection } = require('../lib/recordStore');
+const { getAllForCollection, createForCollection, withLockedRecordForCollection } = require('../lib/recordStore');
+const { getAppDataValue } = require('../lib/appData');
 const attendance = require('../lib/attendance');
+const annualLeave = require('../lib/annualLeave');
 const { insertSystemLog } = require('../lib/systemLogStore');
 
 function earliestContractStartDate(contracts) {
   const dates = (contracts || []).map(c => c.startDate).filter(Boolean).sort(); // ISO yyyy-mm-dd sort đúng bằng so sánh chuỗi
   return dates[0] || null;
+}
+
+// Phép năm trước còn lại chuyển sang quỹ năm nay, mỗi người một lần (carryDays đã có số, kể cả 0, thì thôi: Nhân Sự đã up hoặc đã chuyển).
+async function carryLastYear(balances, year, policy) {
+  if (year < annualLeave.FIRST_AUTO_CARRY_YEAR || !policy.carryOver) return;
+  const last = new Map(balances.filter(b => b.year === year - 1).map(b => [b.employeeCode, b]));
+  const todo = balances.filter(b => b.year === year && b.carryDays === undefined && last.has(b.employeeCode));
+  if (!todo.length) return;
+  const [leaves, publicHolidays] = await Promise.all([getAllForCollection('leaveRequests'), getAppDataValue('publicHolidays')]);
+  for (const b of todo) {
+    const days = annualLeave.carryFrom(last.get(b.employeeCode), leaves, { policy, publicHolidays });
+    if (days !== null) await withLockedRecordForCollection('leaveBalances', b.id, (cur) => (cur.carryDays === undefined ? { ...cur, carryDays: days, updatedAt: attendance.nowVN() } : cur));
+  }
 }
 
 async function ensureLeaveBalancesForCurrentYear() {
@@ -48,27 +63,33 @@ async function ensureLeaveBalancesForCurrentYear() {
       contractsByEmployee.get(c.employeeCode).push(c);
     }
 
-    const year = new Date().getFullYear();
+    const policy = annualLeave.resolvePolicy(await getAppDataValue(annualLeave.CONFIG_KEY));
+    const now = new Date(), year = now.getFullYear();
+    // Tháng 12 tạo sẵn quỹ năm sau, để nhân viên nộp được đơn nghỉ đầu năm và Nhân Sự up trước phép cộng thêm.
+    const years = now.getMonth() === 11 ? [year, year + 1] : [year];
     let balanceList = balances || [];
     let createdCount = 0;
     for (const profile of activeProfiles) {
       const startDate = earliestContractStartDate(contractsByEmployee.get(profile.employeeCode));
       if (!startDate) continue;
-      const { list, created } = attendance.ensureLeaveBalanceForYear(balanceList, profile.employeeCode, startDate, year);
-      balanceList = list;
-      if (created) {
-        await createForCollection('leaveBalances', () => created);
-        createdCount++;
+      for (const y of years) {
+        const { list, created } = attendance.ensureLeaveBalanceForYear(balanceList, profile.employeeCode, startDate, y, policy);
+        balanceList = list;
+        if (created) {
+          // Lỗi ở một người (VD Nhân Sự vừa tạo tay đúng lúc này) không làm dừng những người còn lại.
+          try { await createForCollection('leaveBalances', () => created); createdCount++; } catch (err) { console.error(`⛔ [Phép Năm] Không tạo được quỹ ${y} cho ${profile.employeeCode}:`, err.message); }
+        }
       }
     }
+    await carryLastYear(balanceList, year, policy);
 
     if (createdCount > 0) {
-      console.log(`✅ [Phép Năm ${year}] Đã tự động tạo quỹ phép năm cho ${createdCount} nhân viên đang hoạt động chưa có quỹ phép năm nay.`);
+      console.log(`✅ [Phép Năm ${years.join(', ')}] Đã tự động tạo ${createdCount} quỹ phép năm cho nhân viên đang hoạt động chưa có.`);
       await insertSystemLog({
         username: 'system_scheduler', fullName: 'Hệ Thống (Tự Động)', ipAddress: 'SERVER (Scheduled Job)',
         module: 'HR_ATTENDANCE', actionType: 'LEAVE_BALANCE_ROLLOVER',
-        targetObject: `Phép Năm ${year}`,
-        description: `Tự động tạo quỹ Phép Năm ${year} cho ${createdCount} nhân viên đang hoạt động chưa có quỹ phép năm nay.`,
+        targetObject: `Phép Năm ${years.join(', ')}`,
+        description: `Tự động tạo ${createdCount} quỹ Phép Năm ${years.join(', ')} cho nhân viên đang hoạt động chưa có.`,
         status: 'SUCCESS'
       }).catch(() => {});
     }

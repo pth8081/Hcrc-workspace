@@ -5,6 +5,7 @@
         <button type="button" data-op="setHrAttendanceView" data-arg0="APPROVE" id="btnHacViewApprove" class="hidden px-3 py-1.5 rounded text-xs font-bold">✅ Duyệt Phép &amp; Giải Trình</button>
         <button type="button" data-op="setHrAttendanceView" data-arg0="ROSTER" id="btnHacViewRoster" class="hidden px-3 py-1.5 rounded text-xs font-bold">📅 Phân Ca Siêu Thị</button>
         <button type="button" data-op="setHrAttendanceView" data-arg0="MANAGE" id="btnHacViewManage" class="hidden px-3 py-1.5 rounded text-xs font-bold">🛠️ Quản Lý</button>
+        <button type="button" data-op="setHrAttendanceView" data-arg0="REPORT" id="btnHacViewReport" class="hidden px-3 py-1.5 rounded text-xs font-bold">📊 Báo Cáo</button>
         <button type="button" data-op="setHrAttendanceView" data-arg0="CONFIG" id="btnHacViewConfig" class="hidden px-3 py-1.5 rounded text-xs font-bold">⚙️ Cấu Hình</button>
       </div>
 
@@ -14,15 +15,12 @@
           ℹ️ Tài khoản của bạn chưa liên kết hồ sơ nhân sự nào — vui lòng liên hệ Nhân Sự để được hỗ trợ liên kết.
         </div>
         <div id="hacSelfBody" class="hidden space-y-4">
-          <div class="grid grid-cols-1 md:grid-cols-4 gap-3">
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div class="bg-teal-50 border border-teal-200 rounded p-3">
               <div class="text-[11px] text-teal-700 font-semibold">Mô Hình Chấm Công</div>
               <div id="hacSelfWorkModel" class="text-sm font-bold text-teal-900 mt-1">—</div>
             </div>
-            <div class="bg-blue-50 border border-blue-200 rounded p-3">
-              <div class="text-[11px] text-blue-700 font-semibold">Phép Năm Còn Lại (năm nay)</div>
-              <div id="hacSelfLeaveBalance" class="text-sm font-bold text-blue-900 mt-1">—</div>
-            </div>
+            <div id="hacSelfLeaveCards" class="contents"></div>
             <div class="bg-amber-50 border border-amber-200 rounded p-3">
               <div class="text-[11px] text-amber-800 font-semibold">Quỹ Nghỉ Bù Còn Lại</div>
               <div id="hacSelfCompBalance" class="text-sm font-bold text-amber-900 mt-1">—</div>
@@ -210,6 +208,45 @@
         </div>
       </div>
 
+      <!-- ===== "Báo Cáo" — Quản Lý Công/Phép, Quản Trị: toàn công ty; hrAttendanceReport: đơn vị của mình ===== -->
+      <div id="hacViewReport" class="hidden space-y-4">
+        <div id="hacReportPaneBar" class="hidden flex flex-wrap gap-x-4 gap-y-1 border-b"></div>
+        <div data-pane="SUMMARY UNIT" class="space-y-3">
+          <div class="grid grid-cols-2 md:grid-cols-5 gap-2 bg-gray-50 border rounded p-2 text-xs items-end">
+            <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacRpDay">Tính Đến Ngày</label><input type="date" id="hacRpDay"  class="w-full border p-1.5 rounded bg-white"></div>
+            <div id="hacRpDeptWrap"><label class="block text-gray-600 font-semibold mb-0.5" for="hacRpDept">Đơn Vị</label><select id="hacRpDept" class="w-full border p-1.5 rounded bg-white"><option value="">-- Tất cả --</option></select></div>
+            <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacRpStatus">Tình Trạng Phép</label><select id="hacRpStatus" class="w-full border p-1.5 rounded bg-white"><option value="">-- Tất cả --</option><option value="HAS">Còn được đăng ký</option><option value="OUT">Hết phép được đăng ký</option><option value="PENDING">Có đơn chờ duyệt</option><option value="CARRY">Còn phép năm trước</option><option value="COMP">Còn nghỉ bù</option><option value="NONE">Chưa có quỹ phép</option></select></div>
+            <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacRpQ">Nhân Viên</label><input type="text" id="hacRpQ" placeholder="Mã NV, Họ Tên..." class="w-full border p-1.5 rounded bg-white"></div>
+            <div class="flex gap-2"><button type="button" data-op="loadHacReport" class="flex-1 bg-teal-600 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-teal-700">🔍 Xem</button><button type="button" data-op="exportHacReport" class="bg-white border px-3 py-1.5 rounded text-xs font-bold hover:bg-gray-50">📥 Excel</button></div>
+          </div>
+          <div id="hacRpStats" class="grid grid-cols-2 md:grid-cols-4 gap-2"></div>
+        </div>
+        <div data-pane="SUMMARY"><div class="overflow-x-auto"><table class="w-full text-xs"><thead><tr class="border-b bg-gray-50"><th class="p-2 text-left">Nhân Viên</th><th class="p-2 text-left">Đơn Vị</th><th class="p-2 text-left">Phép Cả Năm</th><th class="p-2 text-left">Năm Trước Chuyển</th><th class="p-2 text-left">Đã Nghỉ</th><th class="p-2 text-left">Chờ Duyệt</th><th class="p-2 text-left">Còn Được Đăng Ký</th><th class="p-2 text-left">Còn Cả Năm</th><th class="p-2 text-left">Nghỉ Bù Được Cộng</th><th class="p-2 text-left">Nghỉ Bù Đã Đăng Ký</th><th class="p-2 text-left">Nghỉ Bù Còn Lại</th></tr></thead><tbody id="hacRpBody"></tbody></table></div></div>
+        <div data-pane="UNIT"><div class="overflow-x-auto"><table class="w-full text-xs"><thead><tr class="border-b bg-gray-50"><th class="p-2 text-left">Đơn Vị</th><th class="p-2 text-left">Số Người</th><th class="p-2 text-left">Phép Cả Năm + Chuyển</th><th class="p-2 text-left">Đã Nghỉ</th><th class="p-2 text-left">Chờ Duyệt</th><th class="p-2 text-left">Còn Được Đăng Ký</th><th class="p-2 text-left">Còn Cả Năm</th><th class="p-2 text-left">Tỷ Lệ Đã Dùng</th><th class="p-2 text-left">Nghỉ Bù Còn</th></tr></thead><tbody id="hacRpUnitBody"></tbody></table></div></div>
+        <div data-pane="SUMMARY UNIT"><p id="hacRpNote" class="text-center text-gray-600 text-xs" role="status"></p></div>
+        <div data-pane="REQUESTS" class="space-y-3">
+          <div class="grid grid-cols-2 md:grid-cols-6 gap-2 bg-gray-50 border rounded p-2 text-xs items-end">
+            <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacRqFrom">Nghỉ Từ Ngày</label><input type="date" id="hacRqFrom"  class="w-full border p-1.5 rounded bg-white"></div>
+            <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacRqTo">Đến Ngày</label><input type="date" id="hacRqTo"  class="w-full border p-1.5 rounded bg-white"></div>
+            <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacRqType">Loại Nghỉ</label><select id="hacRqType" class="w-full border p-1.5 rounded bg-white"><option value="">-- Tất cả --</option><option value="ANNUAL">Phép năm</option><option value="COMP">Nghỉ bù</option><option value="COMP_HOURLY">Nghỉ bù theo giờ</option><option value="HOURLY">Nghỉ theo giờ</option><option value="SICK">Nghỉ ốm</option><option value="UNPAID">Nghỉ không lương</option><option value="PERSONAL">Nghỉ việc riêng</option></select></div>
+            <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacRqStatus">Tình Trạng</label><select id="hacRqStatus" class="w-full border p-1.5 rounded bg-white"><option value="">-- Tất cả --</option><option value="PENDING">Chờ duyệt</option><option value="APPROVED">Đã duyệt</option><option value="REJECTED">Từ chối</option><option value="CANCELLED">Đã huỷ</option></select></div>
+            <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacRqQ">Nhân Viên</label><input type="text" id="hacRqQ" placeholder="Mã NV, Họ Tên..." class="w-full border p-1.5 rounded bg-white"></div>
+            <div class="flex gap-2"><button type="button" data-op="loadHacReportRequests" class="flex-1 bg-teal-600 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-teal-700">🔍 Xem</button><button type="button" data-op="exportHacReportRequests" class="bg-white border px-3 py-1.5 rounded text-xs font-bold hover:bg-gray-50">📥 Excel</button></div>
+          </div>
+          <div class="overflow-x-auto"><table class="w-full text-xs"><thead><tr class="border-b bg-gray-50"><th class="p-2 text-left">Nhân Viên</th><th class="p-2 text-left">Đơn Vị</th><th class="p-2 text-left">Loại Nghỉ</th><th class="p-2 text-left">Từ – Đến</th><th class="p-2 text-left">Số Ngày/Giờ</th><th class="p-2 text-left">Tình Trạng</th><th class="p-2 text-left">Người Duyệt</th><th class="p-2 text-left">Được Đăng Ký Lúc Nộp</th></tr></thead><tbody id="hacRqBody"></tbody></table></div>
+          <p id="hacRqNote" class="text-center text-gray-600 text-xs" role="status"></p>
+        </div>
+        <div data-pane="WORK" class="space-y-3">
+          <div class="grid grid-cols-2 md:grid-cols-3 gap-2 bg-gray-50 border rounded p-2 text-xs items-end">
+            <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacRwMonth">Tháng</label><input type="month" id="hacRwMonth"  class="w-full border p-1.5 rounded bg-white"></div>
+            <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacRwQ">Nhân Viên</label><input type="text" id="hacRwQ" placeholder="Mã NV, Họ Tên..." class="w-full border p-1.5 rounded bg-white"></div>
+            <div class="flex gap-2"><button type="button" data-op="loadHacReportWork" class="flex-1 bg-teal-600 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-teal-700">🔍 Xem</button><button type="button" data-op="exportHacReportWork" class="bg-white border px-3 py-1.5 rounded text-xs font-bold hover:bg-gray-50">📥 Excel</button></div>
+          </div>
+          <div class="overflow-x-auto"><table class="w-full text-xs"><thead><tr class="border-b bg-gray-50"><th class="p-2 text-left">Nhân Viên</th><th class="p-2 text-left">Đơn Vị</th><th class="p-2 text-left">Ngày Đi Làm</th><th class="p-2 text-left">Tổng Giờ</th><th class="p-2 text-left">Đi Muộn</th><th class="p-2 text-left">Về Sớm</th><th class="p-2 text-left">Thiếu Giờ Chấm</th><th class="p-2 text-left">Vắng</th><th class="p-2 text-left">Phép Năm</th><th class="p-2 text-left">Nghỉ Bù</th><th class="p-2 text-left">Nghỉ Ốm</th><th class="p-2 text-left">Không Lương, Việc Riêng</th><th class="p-2 text-left">Công Tác</th><th class="p-2 text-left">Làm Thêm Đã Chốt</th></tr></thead><tbody id="hacRwBody"></tbody></table></div>
+          <p id="hacRwNote" class="text-center text-gray-600 text-xs" role="status"></p>
+        </div>
+      </div>
+
       <!-- ===== "Quản Lý" và "Cấu Hình" (chung khung, chia theo tab con) — hrAttendanceManage (HR/admin) ===== -->
       <div id="hacViewManage" class="hidden space-y-4">
         <div id="hacManagePaneBar" class="hidden flex flex-wrap gap-x-4 gap-y-1 border-b"></div>
@@ -321,19 +358,20 @@
         <div data-pane="LEAVE" class="space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h3 class="font-bold text-sm text-gray-800">🌴 Nghỉ Phép &amp; Nghỉ Bù Của Nhân Viên</h3>
-          <button type="button" data-op="openHacLeaveBalanceModal" class="bg-teal-600 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-teal-700">➕ Tạo/Sửa Phép Năm</button>
+          <div class="flex flex-wrap gap-2"><button type="button" data-op="downloadHacLeaveTemplate" class="bg-white border px-3 py-1.5 rounded text-xs font-bold hover:bg-gray-50">⬇️ Tải Mẫu</button><button type="button" data-op="pickHacLeaveFile" class="bg-teal-600 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-teal-700">📤 Up Phép Từ File</button><button type="button" data-op="exportHacMgrLeave" class="bg-white border px-3 py-1.5 rounded text-xs font-bold hover:bg-gray-50">📥 Xuất Excel</button><button type="button" data-op="openHacLeaveBalanceModal" class="bg-white border px-3 py-1.5 rounded text-xs font-bold hover:bg-gray-50">➕ Tạo Quỹ Phép</button></div>
+          <input type="file" id="hacLeaveFile" accept=".xlsx" data-op-change="onHacLeaveFileChange" data-arg-event="0" class="hidden" aria-label="Chọn file phép năm">
         </div>
-        <div class="overflow-x-auto">
-          <table class="w-full text-xs">
-            <thead><tr class="border-b bg-gray-50">
-              <th class="p-2 text-left">Nhân Viên</th><th class="p-2 text-left">Năm</th><th class="p-2 text-left">Phép Được Hưởng</th>
-              <th class="p-2 text-left">Phép Đã Nghỉ</th><th class="p-2 text-left">Phép Chờ Duyệt</th><th class="p-2 text-left">Nghỉ Phép Còn Lại</th><th class="p-2 text-left">Nghỉ Bù Còn Lại</th><th class="p-2 text-left">Thao Tác</th>
-            </tr></thead>
-            <tbody id="hacMgrLeaveBalanceBody"></tbody>
-          </table>
-          <p id="hacMgrLeaveBalanceEmpty" class="hidden text-center text-gray-400 text-xs py-4">Chưa có dữ liệu.</p>
-          <p class="text-[11px] text-gray-600 mt-2">Nhân viên nộp đơn là tự trừ ngay vào số còn lại. Đơn bị từ chối hoặc huỷ thì tự cộng lại.</p>
+        <p id="hacLeaveImportStatus" class="text-xs font-semibold" role="status"></p>
+        <div id="hacLeaveImportPreview" class="hidden border border-teal-300 bg-teal-50/50 rounded p-3 space-y-2 text-xs"></div>
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-2 bg-gray-50 border rounded p-2 text-xs items-end">
+          <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacMgrLeaveYear">Năm</label><select id="hacMgrLeaveYear" data-op-change="loadHacMgrLeave" class="w-full border p-1.5 rounded bg-white"></select></div>
+          <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacMgrLeaveDept">Phòng Ban / Siêu Thị</label><select id="hacMgrLeaveDept" class="w-full border p-1.5 rounded bg-white"><option value="">-- Tất cả --</option></select></div>
+          <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacMgrLeaveQ">Nhân Viên</label><input type="text" id="hacMgrLeaveQ" placeholder="Mã NV, Họ Tên..." class="w-full border p-1.5 rounded bg-white"></div>
+          <button type="button" data-op="loadHacMgrLeave" class="bg-teal-600 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-teal-700">🔍 Xem</button>
         </div>
+        <div class="overflow-x-auto"><table class="w-full text-xs"><thead><tr class="border-b bg-gray-50"><th class="p-2 text-left">Nhân Viên</th><th class="p-2 text-left">Đơn Vị</th><th class="p-2 text-left">Phép Năm</th><th class="p-2 text-left">Thâm Niên</th><th class="p-2 text-left">Cộng Thêm</th><th class="p-2 text-left">Năm Trước Chuyển</th><th class="p-2 text-left">Đã Nghỉ</th><th class="p-2 text-left">Chờ Duyệt</th><th class="p-2 text-left" id="hacMgrLeaveMonthHead">Được Đăng Ký</th><th class="p-2 text-left">Còn Cả Năm</th><th class="p-2 text-left">Nghỉ Bù Còn</th><th class="p-2 text-left"></th></tr></thead><tbody id="hacMgrLeaveBalanceBody"></tbody></table></div>
+        <p id="hacMgrLeaveBalanceEmpty" class="text-center text-gray-600 text-xs"></p>
+        <p class="text-[11px] text-gray-600">Được Đăng Ký = phép cộng dần đến tháng đang xét + thâm niên + cộng thêm + năm trước chuyển (còn hạn) − đã nghỉ − chờ duyệt. Đơn bị từ chối hoặc huỷ thì tự cộng lại.</p>
         </div>
 
         <div data-pane="HOURS">
@@ -377,6 +415,21 @@
           <div id="objectCatalogExcelTools_publicHolidays"></div>
         </div>
 
+        <div data-pane="POLICY" class="space-y-3">
+          <h3 class="font-bold text-sm text-gray-800">🌴 Quy Định Phép</h3>
+          <form data-op-submit="saveHacPolicy" class="space-y-3 text-xs">
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-2 bg-gray-50 border rounded p-3 items-end">
+              <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacLpBase">Phép Năm Cơ Bản (ngày/năm)</label><input type="number" id="hacLpBase" min="1" max="60" step="0.5" required class="w-full border p-1.5 rounded bg-white"></div>
+              <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacLpAccrual">Cách Tính Phép Được Đăng Ký</label><select id="hacLpAccrual" class="w-full border p-1.5 rounded bg-white"><option value="MONTHLY">Cộng dần từng tháng</option><option value="YEARLY">Dùng ngay cả năm</option></select></div>
+              <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacLpSenior">Thâm Niên: cứ mấy năm cộng 1 ngày (0 = không)</label><input type="number" id="hacLpSenior" min="0" max="50" required class="w-full border p-1.5 rounded bg-white"></div>
+              <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacLpCarry">Chuyển Phép Năm Trước Sang</label><select id="hacLpCarry" class="w-full border p-1.5 rounded bg-white"><option value="true">Có</option><option value="false">Không</option></select></div>
+              <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacLpUntil">Phép Năm Trước Dùng Đến Hết</label><select id="hacLpUntil" class="w-full border p-1.5 rounded bg-white"><option value="1">Tháng 1</option><option value="2">Tháng 2</option><option value="3">Tháng 3</option><option value="4">Tháng 4</option><option value="5">Tháng 5</option><option value="6">Tháng 6</option><option value="7">Tháng 7</option><option value="8">Tháng 8</option><option value="9">Tháng 9</option><option value="10">Tháng 10</option><option value="11">Tháng 11</option><option value="12">Tháng 12</option></select></div>
+              <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacLpMax">Số Ngày Chuyển Tối Đa (trống = không giới hạn)</label><input type="number" id="hacLpMax" min="0" max="60" step="0.5" class="w-full border p-1.5 rounded bg-white"></div>
+            </div>
+            <p class="text-gray-600">Phép cơ bản và thâm niên áp dụng cho quỹ phép tạo sau khi lưu; quỹ đã có thì sửa bằng Up Phép Từ File. Các mục còn lại áp dụng ngay. Hệ thống tự chuyển phép năm trước từ năm 2028; phép 2026 chuyển sang 2027 thì Nhân Sự up bằng file.</p>
+            <div class="flex items-center gap-3"><button type="submit" class="bg-teal-600 text-white px-4 py-1.5 rounded font-bold hover:bg-teal-700">💾 Lưu</button><span id="hacLpMsg" role="status" class="font-semibold"></span></div>
+          </form>
+        </div>
         <div data-pane="SHIFT">
           <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
             <h3 class="font-bold text-sm text-gray-800">🕒 Mẫu Ca Làm Việc (Siêu Thị)</h3>
