@@ -75,5 +75,20 @@ const eq = assert.strictEqual;
     // Chuyển nơi khác sau khi gửi phiếu: báo cáo vẫn tính cho đơn vị cũ, và phiếu vẫn theo kỳ của khối cũ.
     by.nv.dept = SD; by.nv.posType = 'STORE'; await K('hr', 'POST', P(M, 'HO', '/lock'), {}); const moved = (await R('hr')).rows.find(r => r.code === code('nv')); eq(`${moved.dept},${moved.block}`, `${IT},HO`); eq((await get('nv', of('nv').id)).closed, true); by.nv.posType = 'HO';
   });
+  await test('Chuyển đơn vị sau khi gửi phiếu: người đánh giá của đơn vị cũ chấm tiếp, đơn vị mới không thấy; trả lại phiếu thì theo đơn vị mới', async () => {
+    await make(M); await make(M, 'STORE'); await K('hr', 'POST', P(M, 'HO', '/open'), {}); await K('hr', 'POST', P(M, 'STORE', '/open'), {}); await send('nv'); const id = of('nv').id; by.nv.dept = SD; by.nv.posType = 'STORE';
+    try {
+      const staff = async (u) => (await K(u, 'GET', `/staff?month=${M}`)).rows.map(r => r.code); assert((await staff('tp')).includes(code('nv'))); assert(!(await staff('gs')).includes(code('nv'))); assert(!(await K('gs', 'GET', `/report?month=${M}`)).rows.some(r => r.code === code('nv'))); eq((await get('tp', id)).turn.needScore, true); eq((await K('gs', 'GET', `/reviews/${id}`)).status, 403); eq((await approve('tp', id)).status, 200);
+      eq((await K('gd', 'POST', `/reviews/${id}/return`, { rev: of('nv').rev, kind: 'MORE', reason: 'x' })).status, 200); eq(of('nv').unit, null); assert((await staff('gs')).includes(code('nv'))); eq((await send('nv')).status, 200); eq(of('nv').unit.dept, SD); eq((await approve('gs', id)).status, 200);
+    } finally { by.nv.dept = IT; by.nv.posType = 'HO'; }
+  });
+  await test('Nhập file nhật ký hai lượt cùng lúc không ghi trùng; khoá kỳ giữa chừng thì dừng; cùng mã khác nguyên nhân vẫn ghi', async () => {
+    await make(M); await K('hr', 'POST', P(M, 'HO', '/open'), {}); const day = `${M}-01`, row = (line, note, percent = 1) => ({ line, code: code('nv'), date: day, event: 'a1', percent, note }), imp = (rows) => K('tp', 'POST', '/events/import', { month: M, rows, kind: 'LIST' }); const [a, b] = await Promise.all([imp([row(4, 'Trễ A'), row(5, 'Trễ B')]), imp([row(4, 'Trễ A'), row(5, 'Trễ B')])]); eq(t.events.length, 2, JSON.stringify([a.items, b.items])); eq((await imp([row(4, 'Trễ A'), row(5, 'Trễ C')])).items.map(x => x.action).join(), 'SAME,ADD');
+    const store = require('../lib/kpiReviewStore'), real = store.insertEvent; void real; let n = 0; const q = store.queryReviews; void q; const before = t.events.length; w.appData.kpiPeriods = w.appData.kpiPeriods.map(p => p); const orig = t.events.push; t.events.push = function (...x) { if (++n === 2) w.appData.kpiPeriods[0].status = 'LOCKED'; return orig.apply(this, x); }; const r = await imp([6, 7, 8, 9].map(i => row(i, `Dòng ${i}`))); delete t.events.push; eq(t.events.length - before, 2, 'khoá kỳ thì các dòng sau không ghi'); eq(r.items.filter(x => x.error.includes('đã khoá')).length, 2);
+  });
+  await test('Quyền Quản Lý KPI: làm được như Nhân Sự ở KPI; quyền Cấu Hình chỉ sửa cấu hình chung', async () => {
+    by.kt.perms.kpiManage = true; try { eq((await make(M, 'HO', {}, 'kt')).status, 200); eq((await K('kt', 'POST', P(M, 'HO', '/open'), {})).status, 200); await send('nv'); await approve('tp', of('nv').id); await approve('gd', of('nv').id); eq((await approve('kt', of('nv').id, { adjust: [{ criterion: of('nv').criteria[0].id, percent: -1, note: 'x' }] })).status, 200); eq(of('nv').finalScore, 99); eq((await K('kt', 'GET', '/flow')).canEdit, true); } finally { delete by.kt.perms.kpiManage; }
+    eq((await K('cf', 'POST', '/flow/rules', { type: 'DEPT', depts: [KT], levels: [{ usernames: ['gd'] }] })).status, 200); assert(w.appData[kpiFlow.CONFIG_KEY].deptRules.some(r => r.depts.includes(KT))); assert(!w.appData.kpiPeriods[0].flow.deptRules.some(r => r.depts.includes(KT))); for (const u of ['nv', 'xem', 'tp']) eq((await K(u, 'GET', '/flow')).status, 403, u);
+  });
   console.log(`\n==== ${ok}/${ok + bad} passed, ${bad} FAILED ====`); server.close(); process.exit(bad ? 1 : 0);
 })().catch(e => { console.log('FATAL', e.stack); process.exit(1); });

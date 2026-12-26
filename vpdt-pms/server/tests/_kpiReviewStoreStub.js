@@ -9,6 +9,8 @@ module.exports = function stubKpiStore() {
   const exports = {
     queryReviews: async ({ from, to = from, employeeCodes }) => clone(t.reviews.filter(r => r.month >= from && r.month <= to && has(employeeCodes, r))),
     queryStatuses: async ({ from, to }) => t.reviews.filter(r => r.month >= from && r.month <= to).map(r => ({ employeeCode: r.employeeCode, month: r.month, status: r.status })),
+    queryUnits: async (month) => new Map(t.reviews.filter(r => r.month === month && r.status !== 'DRAFT' && r.unit).map(r => [r.employeeCode, clone(r.unit)])),
+    renameUnits: async (field, from, to) => { t.reviews.forEach(r => { if (r.unit?.[field] === from) r.unit[field] = to; }); },
     getReview: async (id) => clone(t.reviews.find(r => r.id === id) || null),
     insertReview: (r) => lock(async () => { if (t.reviews.some(x => x.employeeCode === r.employeeCode && x.month === r.month)) throw new HttpError(409, 'trùng'); r.id = ++t.id; t.reviews.push(clone(r)); return r; }),
     updateReview: (id, fn) => lock(async () => { const i = t.reviews.findIndex(r => r.id === id); if (i < 0) throw new HttpError(404, 'không có'); t.reviews[i] = clone(await fn(clone(t.reviews[i]))); return clone(t.reviews[i]); }),

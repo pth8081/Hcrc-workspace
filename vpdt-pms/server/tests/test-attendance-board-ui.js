@@ -100,7 +100,7 @@ async function main() {
   w.collections.attendanceRecords.forEach(r => { if (r.explain) r.explain.reason = r.explain.reason.replace(' <b>x</b>', ''); }); // cho ảnh demo gọn
   await run.run('Người duyệt theo Quy Trình Duyệt: thấy 2 giải trình, duyệt 1, từ chối 1 có lý do', async () => {
     w.appData.attendanceFlow = { steps: { EXPLAIN: { step1: true, step2: false } }, personRules: [{ id: 1, people: ['nva'], levels: [{ usernames: ['ql'] }] }] }; w.collections.attendanceRecords.forEach(r => { if (r.explain) r.explain.approval.step2 = false; }); // hai bước: test-attendance-flow.js
-    state.myAttendanceApprover = true; await login(QL, 'APPROVE'); await pane('Giải Trình Công');
+    state.myAttendanceApprover = true; await login(QL, 'APPROVE'); await pane('Giải Trình, Đi Muộn');
     assertEqual(await page.locator('#hacExplainBody tr').count(), 2); await shot('3-duyet');
     await page.locator('#hacExplainBody tr', { hasText: '23/12/2026' }).locator('button', { hasText: 'Duyệt' }).first().click(); await page.waitForTimeout(400);
     await page.evaluate(() => { window.__promptAnswer = 'Chưa có xác nhận'; });

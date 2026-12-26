@@ -18,7 +18,7 @@ const HAC_FLOW_UI = {
     step: 'Cấp', act: 'đánh giá', whose: 'KPI của ai', who: 'Ai đánh giá từng cấp', config: 'Cấu Hình Đánh Giá KPI', storeTitle: 'Các Cấp Đánh Giá', levels: 'cấp quản lý', target: 'người được đánh giá',
     noDept: 'Chưa có phòng nào. KPI của khối văn phòng đang chỉ có Nhân Sự đánh giá.', missing: 'Cấp chưa có ai đánh giá thì bỏ qua, không có cấp nào thì chỉ còn Nhân Sự.', complete: '✅ Ai cũng có người đánh giá.', toHr: 'Chỉ còn Nhân Sự đánh giá.', fix: 'Chọn Người Đánh Giá',
     saved: '✅ Đã lưu.', confirmDelete: 'Xoá dòng này? KPI của những người trong dòng sẽ theo cấu hình còn lại, chưa có thì chỉ còn Nhân Sự.',
-    hrNote: (hr) => (hr.length ? '' : '⛔ Chưa có ai được cấp quyền Quản lý Nhân Sự để đánh giá cấp cuối.')
+    hrNote: (hr) => (hr.length ? '' : '⛔ Chưa có ai được cấp quyền Quản Lý KPI hoặc Quản lý Nhân Sự để đánh giá cấp cuối.')
   }
 };
 HAC_FLOW_UI.PERIOD = { ...HAC_FLOW_UI.KPI, p: 'kprFlow', api: '', saved: '✅ Đã lưu. Chỉ áp dụng cho kỳ này.', confirmDelete: 'Xoá dòng này khỏi kỳ đang mở? KPI của những người trong dòng sẽ theo các dòng còn lại, chưa có thì chỉ còn Nhân Sự.' };
@@ -45,7 +45,7 @@ async function hacFlowApi(path, method = 'GET', body) {
 }
 function setHacFlowMsg(ok, text) { const el = hacFlowEl('Msg'); if (!el) return; el.textContent = text; el.className = `font-semibold empty:hidden ${ok ? 'text-green-700' : 'text-red-700'}`; }
 const hacFlowNorm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase();
-const HAC_FLOW_KINDS = [['LEAVE', '🌴 Nghỉ phép, nghỉ bù'], ['EXPLAIN', '✍️ Giải trình công'], ['OVERTIME', '⏱️ Làm thêm']];
+const HAC_FLOW_KINDS = [['LEAVE', '🌴 Nghỉ phép, nghỉ bù'], ['EXPLAIN', '✍️ Giải trình công, đi muộn về sớm'], ['OVERTIME', '⏱️ Làm thêm']];
 const hacFlowPerson = (username) => hacFlowCur().data.people.find(p => p.username === username) || { username, code: '', name: `${username} (tài khoản đã khoá)`, dept: '', jobTitle: '' };
 const hacPill = (text, color = 't') => `<span class="inline-block rounded-full border px-2 py-0.5 m-0.5 font-semibold ${color === 'b' ? 'bg-blue-50 border-blue-200 text-blue-800' : 'bg-teal-50 border-teal-200 text-teal-800'}">${escapeHtml(text)}</span>`;
 const hacFlowDone = '<span class="inline-block px-2 py-0.5 rounded-full text-[11px] font-bold bg-green-100 text-green-700">Hoàn tất</span>';

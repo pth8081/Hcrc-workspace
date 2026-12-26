@@ -5,7 +5,9 @@ const flow = require('./attendanceFlow');
 
 const CONFIG_KEY = 'kpiFlowConfig';
 const WORDS = { step: 'Cấp', selfReason: 'Là người đánh giá của đơn vị, chưa chọn ai đánh giá mình', goneReason: 'Người đánh giá không còn tài khoản', lockedReason: 'Người đánh giá đã khoá tài khoản', levels: 'cấp quản lý', needLevel: 'cấp đánh giá', who: 'người đánh giá', selfError: 'không thể tự đánh giá KPI của mình' };
-const OPTS = { can: (u) => !!u && u.active !== false, hr: (u) => !!u?.perms?.nhanSuManage, words: WORDS };
+// Người quản lý KPI (đánh giá cấp cuối, tạo và khoá kỳ, điều chỉnh điểm): quyền Quản Lý KPI, hoặc Quản lý Nhân Sự như trước.
+const isManager = (u) => !!(u?.perms?.kpiManage || u?.perms?.nhanSuManage);
+const OPTS = { can: (u) => !!u && u.active !== false, hr: isManager, words: WORDS };
 const context = (saved, users) => flow.context(saved, users, OPTS);
 // → [{ step, users }] theo thứ tự cấp, không gồm cấp cuối Nhân Sự. Cấp chưa có ai thì bỏ qua.
 const evaluatorsOf = (person, ctx) => flow.planOf(person, ctx).steps.filter(x => x.users.length).map(x => ({ step: x.no, users: x.users }));
@@ -17,4 +19,4 @@ function checkOf(person, ctx) {
   return { name: person.name || person.username, dept: person.dept || '', reason: flow.planOf(person, ctx).reason, kinds: [{ kind: 'KPI', label: 'Đánh giá KPI', chain }] };
 }
 
-module.exports = { CONFIG_KEY, WORDS, OPTS, context, evaluatorsOf, checkOf };
+module.exports = { isManager, CONFIG_KEY, WORDS, OPTS, context, evaluatorsOf, checkOf };

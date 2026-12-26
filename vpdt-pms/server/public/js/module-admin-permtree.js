@@ -271,6 +271,7 @@ function collectPermsFromForm() {
     nhanSuManage: document.getElementById('pNhanSuManage').checked,
     orgChartManage: document.getElementById('pOrgChartManage').checked,
     kpiFlowConfigManage: document.getElementById('pKpiFlowConfigManage').checked,
+    kpiManage: document.getElementById('pKpiManage').checked,
     kpiReportView: document.getElementById('pKpiReportView').checked,
     orgChartDeleteArchived: document.getElementById('pOrgChartDeleteArchived').checked,
     orgChartForceUnassignDelete: document.getElementById('pOrgChartForceUnassignDelete').checked,
@@ -466,6 +467,7 @@ function populatePermsForm(permsInput, targetDept) {
   document.getElementById('pNhanSuManage').checked = !!perms.nhanSuManage;
   document.getElementById('pOrgChartManage').checked = !!perms.orgChartManage;
   document.getElementById('pKpiFlowConfigManage').checked = !!perms.kpiFlowConfigManage;
+  document.getElementById('pKpiManage').checked = !!perms.kpiManage;
   document.getElementById('pKpiReportView').checked = !!perms.kpiReportView;
   document.getElementById('pOrgChartDeleteArchived').checked = !!perms.orgChartDeleteArchived;
   document.getElementById('pOrgChartForceUnassignDelete').checked = !!perms.orgChartForceUnassignDelete;

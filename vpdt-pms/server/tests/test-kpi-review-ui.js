@@ -29,7 +29,7 @@ const pad = (n) => String(n).padStart(2, '0'), D = new Date(), month = `${D.getF
 
   await run.run('Chưa mở cho nhân viên: chỉ Nhân Sự thấy menu và vào được; bật mở ở Cấu Hình', async () => {
     assertEqual((await call(NV, 'GET', '/api/kpi-review/mine')).status, 403); await page.evaluate(async (x) => { window.__resetCapture(); await proceedAfterAuth(x); }, NV); assert(await page.evaluate(() => document.querySelector('#btnKpiReviewNav').classList.contains('hidden')));
-    await login(HR); assert(!(await page.evaluate(() => document.querySelector('#btnKpiReviewNav').classList.contains('hidden')))); await group('⚙️ Cấu Hình'); assert((await text()).includes('Tổng 100%')); assert(!(await page.evaluate(() => [...document.querySelectorAll('#kprBody > div')][0].querySelectorAll('input')[5]?.value || '')).includes('Đào tạo'));
+    await login(HR); assert(!(await page.evaluate(() => document.querySelector('#btnKpiReviewNav').classList.contains('hidden')))); await group('⚙️ Cấu Hình'); await pane('Mẫu Tiêu Chuẩn'); assert((await text()).includes('Tổng 100%')); assert(!(await page.evaluate(() => [...document.querySelectorAll('#kprBody > div')][0].querySelectorAll('input')[5]?.value || '')).includes('Đào tạo'));
     await shot('09-cau-hinh-mau'); await pane('Mốc Xếp Loại'); await shot('10-cau-hinh-xep-loai'); await pane('Mở Cho Nhân Viên'); await page.check('#kprBody input[type=checkbox]'); await btn('Lưu Cấu Hình'); await saved('Đã lưu'); assertEqual(w.appData.kpiReviewConfig.open, true);
   });
   await run.run('Nhân viên: phiếu không có mục đào tạo; lập kế hoạch, gửi duyệt', async () => {

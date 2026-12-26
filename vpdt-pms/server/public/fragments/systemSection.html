@@ -3193,7 +3193,7 @@
             <span id="permTreeBadge_hr" class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-gray-100 text-gray-500">0/0</span>
           </summary>
           <div class="p-3 pt-0 space-y-2">
-            <p class="text-[11px] text-gray-500 italic">Còn quyền vào module "Nhân Sự" ở mục 0 mới thấy được màn dưới đây. Module có nhiều tab/module con, mỗi tab gác quyền riêng: "Quản lý Nhân Sự" cho tab Phản Hồi Ý Kiến; "Quản Lý Cơ Cấu Tổ Chức" cho tab Cơ Cấu Tổ Chức v2 (sửa cây/áp dụng phiên bản); "Cấu Hình Luồng Đánh Giá KPI" tách riêng cho việc tinh chỉnh luồng đánh giá (Tab "Cấu Hình Đánh Giá KPI") — có thể giao cho vai trò khác không cần đụng tới cây tổ chức; 6 quyền dưới đây cho module con "Onboarding / Offboarding" (checklist theo giai đoạn): "Quản Lý Onboarding"/"Quản Lý Offboarding" cho TẠO MỚI + thao tác task thuộc phòng ban Nhân Sự/Hành Chính của ĐÚNG loại quy trình đó, cộng thêm XOÁ hẳn quy trình nếu tạo nhầm (không cần thêm quyền Admin hệ thống); "Toàn Quyền Thao Tác Onboarding"/"Toàn Quyền Thao Tác Offboarding" (TÁCH RIÊNG theo đúng loại — 11/2026, theo yêu cầu người dùng) mạnh hơn hẳn 2 quyền trên: ép hoàn thành/bỏ qua được BẤT KỲ task nào của ĐÚNG loại quy trình đó dù đã giao cho người khác/thuộc phòng ban IT-Tài Chính-Quản Lý Trực Tiếp, huỷ/giao lại quy trình của người khác (kể cả task quyết định thử việc/chấm dứt hợp đồng); "Quản Lý Checklist Mẫu" để sửa danh mục việc cần làm chuẩn dùng chung cả 2 loại; "Xem Toàn Bộ" CHỈ xem tiến độ mọi quy trình để theo dõi, KHÔNG thao tác được gì — giữ quyền nào cũng vào được module, người chỉ được giao 1 việc cụ thể trong 1 quy trình cũng tự vào được dù không có quyền nào ở đây). Tab "HCRC Đồng Hành" bên Truyền Thông (nơi nhân viên GỬI câu hỏi) mở sẵn cho mọi người, không cần quyền nào.</p>
+            <p class="text-[11px] text-gray-500 italic">Còn quyền vào module "Nhân Sự" ở mục 0 mới thấy được màn dưới đây. Module có nhiều tab/module con, mỗi tab gác quyền riêng: "Quản lý Nhân Sự" cho tab Phản Hồi Ý Kiến; "Quản Lý Cơ Cấu Tổ Chức" cho tab Cơ Cấu Tổ Chức v2 (sửa cây/áp dụng phiên bản); "KPI: Cấu Hình" tách riêng cho việc tinh chỉnh luồng đánh giá (Tab "Cấu Hình Đánh Giá KPI") — có thể giao cho vai trò khác không cần đụng tới cây tổ chức; 6 quyền dưới đây cho module con "Onboarding / Offboarding" (checklist theo giai đoạn): "Quản Lý Onboarding"/"Quản Lý Offboarding" cho TẠO MỚI + thao tác task thuộc phòng ban Nhân Sự/Hành Chính của ĐÚNG loại quy trình đó, cộng thêm XOÁ hẳn quy trình nếu tạo nhầm (không cần thêm quyền Admin hệ thống); "Toàn Quyền Thao Tác Onboarding"/"Toàn Quyền Thao Tác Offboarding" (TÁCH RIÊNG theo đúng loại — 11/2026, theo yêu cầu người dùng) mạnh hơn hẳn 2 quyền trên: ép hoàn thành/bỏ qua được BẤT KỲ task nào của ĐÚNG loại quy trình đó dù đã giao cho người khác/thuộc phòng ban IT-Tài Chính-Quản Lý Trực Tiếp, huỷ/giao lại quy trình của người khác (kể cả task quyết định thử việc/chấm dứt hợp đồng); "Quản Lý Checklist Mẫu" để sửa danh mục việc cần làm chuẩn dùng chung cả 2 loại; "Xem Toàn Bộ" CHỈ xem tiến độ mọi quy trình để theo dõi, KHÔNG thao tác được gì — giữ quyền nào cũng vào được module, người chỉ được giao 1 việc cụ thể trong 1 quy trình cũng tự vào được dù không có quyền nào ở đây). Tab "HCRC Đồng Hành" bên Truyền Thông (nơi nhân viên GỬI câu hỏi) mở sẵn cho mọi người, không cần quyền nào.</p>
             <label class="flex items-center gap-2 text-teal-700 font-semibold cursor-pointer">
               <input type="checkbox" id="pNhanSuManage"> 🤝 Quản lý Nhân Sự (quản lý &amp; phản hồi ý kiến)
             </label>
@@ -3201,10 +3201,13 @@
               <input type="checkbox" id="pOrgChartManage"> 🌳 Quản Lý Cơ Cấu Tổ Chức
             </label>
             <label class="flex items-center gap-2 text-teal-700 font-semibold cursor-pointer">
-              <input type="checkbox" id="pKpiFlowConfigManage"> 🎯 Cấu Hình Luồng Đánh Giá KPI
+              <input type="checkbox" id="pKpiFlowConfigManage"> 🎯 KPI: Cấu Hình (người đánh giá, mẫu tiêu chuẩn, mốc xếp loại)
             </label>
             <label class="flex items-center gap-2 text-teal-700 font-semibold cursor-pointer">
-              <input type="checkbox" id="pKpiReportView"> 📊 Xem Báo Cáo KPI Toàn Công Ty (không có quyền này thì quản lý chỉ xem nhân viên mình đánh giá)
+              <input type="checkbox" id="pKpiManage"> 🎯 KPI: Quản Lý (tạo, mở, khoá kỳ; duyệt cấp cuối; trừ, cộng điều chỉnh điểm)
+            </label>
+            <label class="flex items-center gap-2 text-teal-700 font-semibold cursor-pointer">
+              <input type="checkbox" id="pKpiReportView"> 🎯 KPI: Xem Báo Cáo Toàn Công Ty (không có quyền này thì quản lý chỉ xem nhân viên mình đánh giá)
             </label>
             <label class="flex items-center gap-2 text-red-700 font-semibold cursor-pointer">
               <input type="checkbox" id="pOrgChartDeleteArchived"> 🗑️ Xoá Vĩnh Viễn Phiên Bản Lưu Trữ (Cơ Cấu Tổ Chức) — không hoàn tác được, mất lịch sử bản đó

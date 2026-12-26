@@ -18,7 +18,7 @@ function addListSheet(wb, { month, people, events }) {
   HEADERS.forEach(([, w], i) => { ws.getColumn(i + 1).width = w; }); ws.getColumn(10).numFmt = '@'; ws.getColumn(3).numFmt = '@';
   const put = (r, c, v, o = {}) => { const x = ws.getCell(r, c); x.value = typeof v === 'number' ? v : excelFormulaGuard(v ?? ''); x.font = { name: 'Times New Roman', size: 11, bold: !!o.bold, italic: !!o.italic, color: o.gray ? { argb: 'FF7F7F7F' } : undefined }; x.alignment = { vertical: 'middle', wrapText: !!o.wrap }; if (o.box) x.border = border; if (o.head) x.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE5F3F1' } }; };
   put(1, 1, `NHẬT KÝ SỰ KIỆN THÁNG ${month.slice(5)}/${month.slice(0, 4)}`, { bold: true });
-  put(2, 1, 'Sửa ở trang này rồi bấm Nhập File. Thêm: điền dòng mới, để trống Mã dòng. Sửa: đổi ngày, mã, tỷ lệ hoặc nguyên nhân. Xoá: ghi x ở cột Xoá; bỏ hẳn dòng thì sự kiện vẫn giữ nguyên.', { italic: true });
+  put(2, 1, 'Sửa ở trang này rồi bấm Nhập File. Thêm: điền dòng mới, để trống Mã dòng. Tỷ lệ ghi số, ví dụ 2 là 2%, 100 là 100%. Sửa: đổi ngày, mã, tỷ lệ hoặc nguyên nhân. Xoá: ghi x ở cột Xoá; bỏ hẳn dòng thì sự kiện vẫn giữ nguyên.', { italic: true });
   HEADERS.forEach(([h], i) => put(3, i + 1, h, { bold: true, box: true, head: true })); let n = 3;
   for (const p of people) {
     const own = events.filter(e => e.employeeCode === p.code);
@@ -36,7 +36,7 @@ function readDate(v) {
   const s = plain(v), m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/.exec(s), d = m ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : s; return isDay(d) ? d : '';
 }
 // "2%", 2, "2,5" hoặc 0,02 (ô định dạng phần trăm) ; không đọc được thì null.
-function readPercent(v) { const raw = cellRaw(v), isNum = typeof raw === 'number', s = isNum ? '' : plain(v).replace(/[\s−-]/g, ''), n = isNum ? raw : s ? Number(s.replace('%', '').replace(',', '.')) : NaN; return Number.isFinite(n) && n > 0 ? round1(isNum && n < 1 ? n * 100 : n) : null; }
+function readPercent(v) { const raw = cellRaw(v),  isNum = typeof raw === 'number', s = isNum ? '' : plain(v).replace(/[\s−-]/g, ''), n = isNum ? raw : s ? Number(s.replace('%', '').replace(',', '.')) : NaN; return Number.isFinite(n) && n > 0 ? round1(isNum && n < 1 ? n * 100 : n) : null; }
 
 // → { kind: 'LIST' | 'GRID', month, rows: [{ line, code, name, date, event, percent, note, remove, id }] }
 async function parseFile(buffer) {
@@ -81,7 +81,9 @@ const cleanRows = (rows) => { if (!Array.isArray(rows) || !rows.length || rows.l
 // ctx: { month, today, find(row) → người thuộc quyền, groupsOf(person), canChange(event) → lý do không cho sửa, locked(code), events }
 function plan(rows, ctx) {
   const byId = new Map(ctx.events.map(e => [String(e.id), e])), used = new Set(rows.filter(r => r.id).map(r => r.id)), seen = new Set();
-  const key = (code, e) => [code, e.date, e.code, e.percent].join('|'), spare = new Map(); for (const e of ctx.events) if (!used.has(String(e.id))) { const k = key(e.employeeCode, e); spare.set(k, (spare.get(k) || 0) + 1); }
+  const key = (code, e) => [code, e.date, e.code, e.percent].join('|'), spare = new Map(); for (const e of ctx.events) if (!used.has(String(e.id))) { const k = key(e.employeeCode, e); if (!spare.has(k)) spare.set(k, []); spare.get(k).push(e); }
+  // Dòng mới giống hẳn một sự kiện đang có thì không ghi thêm. Trang Danh sách có ghi nguyên nhân nên phải trùng cả nguyên nhân; file bảng tích mã cũ thường không ghi đủ nên chỉ so ngày, mã, tỷ lệ.
+  const takeSame = (k, note) => { const l = spare.get(k) || [], clean = (t) => t.replace(/\r/g, '').trim(), i = l.findIndex(e => ctx.loose || clean(e.note) === clean(note)); return i < 0 ? false : !!l.splice(i, 1); };
   const { from, to } = journal.rangeOf(ctx.month);
   return rows.map(r => {
     const out = { line: r.line, action: 'ERROR', person: null, old: null, next: null, error: '' };
@@ -96,7 +98,7 @@ function plan(rows, ctx) {
       if (!r.remove) {
         if (!r.date) throw new HttpError(400, 'Ngày không đúng dạng ngày/tháng/năm'); if (r.date < from || r.date > to) throw new HttpError(400, `Ngày ${vn(r.date)} không thuộc kỳ tháng ${ctx.month.slice(5)}/${ctx.month.slice(0, 4)} (${vn(from)} đến ${vn(to)})`); if (r.percent === null) throw new HttpError(400, 'Chưa ghi tỷ lệ, hoặc tỷ lệ không phải số');
         out.next = journal.cleanEvent({ date: r.date, code: r.event, percent: r.percent, note: r.note }, ctx.today, ctx.groupsOf(person));
-        if (!old) { const k = key(person.code, out.next); if (spare.get(k)) { spare.set(k, spare.get(k) - 1); return { ...out, action: 'SAME' }; } }
+        if (!old) { const k = key(person.code, out.next); if (takeSame(k, out.next.note)) return { ...out, action: 'SAME' }; }
       }
       if (ctx.locked(person.code)) throw new HttpError(409, 'Quản lý đã chấm phiếu KPI tháng này, nhật ký đã khoá');
       return { ...out, action: r.remove ? 'DELETE' : old ? 'EDIT' : 'ADD' };

@@ -4943,7 +4943,7 @@ function defaultNewUserPerms() {
     // canViewBudgetPeriod() (lib/recordViewScope.js).
     budgetReportView: false,
     licenseCreate: false, licenseApprove: false, licenseView: false,
-    nhanSuManage: false, orgChartManage: false, kpiFlowConfigManage: false, kpiReportView: false,
+    nhanSuManage: false, orgChartManage: false, kpiFlowConfigManage: false, kpiManage: false, kpiReportView: false,
     // Bổ sung đủ 11 quyền Nhân Sự (Đợt 1-4: Hồ Sơ/Hợp Đồng/Công & Phép/Onboarding-Offboarding) — trước
     // đây object này DỪNG Ở approverAuthLevel, thiếu hẳn các field bên dưới (dù
     // collectPermsFromForm()/populatePermsForm() đã đọc/ghi đủ từ lâu) — không tự gây lỗi ngay tại đây
@@ -12570,7 +12570,7 @@ function canAccessHrPayrollModule(user) {
 }
 // Đánh Giá KPI (v33.05): chưa mở cho nhân viên thì chỉ Nhân Sự và người cấu hình KPI thấy; máy chủ chặn đúng như vậy (routes/kpiReview.js).
 function canAccessKpiReviewModule(user) {
-  return !!user && hasModuleAccess(user, 'kpiReview') && !!(DB.kpiReviewOpen || user.perms?.nhanSuManage || user.perms?.orgChartManage || user.perms?.kpiFlowConfigManage || user.perms?.kpiReportView);
+  return !!user && hasModuleAccess(user, 'kpiReview') && !!(DB.kpiReviewOpen || user.perms?.nhanSuManage || user.perms?.orgChartManage || user.perms?.kpiFlowConfigManage || user.perms?.kpiManage || user.perms?.kpiReportView);
 }
 
 // ===== Chuông thông báo trong app (GENERIC — không riêng module Lương, xem lib/notifications.js) =====
@@ -15073,6 +15073,7 @@ bindCspDelegation('hacOtManualModal');
 bindCspDelegation('hacRosterModal');
 bindCspDelegation('hacManualAttendanceModal');
 bindCspDelegation('hacExplainModal');
+bindCspDelegation('hacPlanModal');
 bindCspDelegation('hacEditAttendanceModal');
 bindCspDelegation('hacLeaveBalanceModal');
 bindCspDelegation('hacAdjustLeaveBalanceModal');

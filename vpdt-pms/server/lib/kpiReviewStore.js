@@ -27,6 +27,21 @@ async function queryReviews({ from, to, employeeCodes, allowMissing = false } = 
 async function queryStatuses({ from, to }) {
   try { return (await (await getPool()).request().input('from', sql.NVarChar(7), from).input('to', sql.NVarChar(7), to).query('SELECT EmployeeCode, ReviewMonth, Status FROM dbo.KpiReviews WHERE ReviewMonth >= @from AND ReviewMonth <= @to')).recordset.map(r => ({ employeeCode: r.EmployeeCode, month: r.ReviewMonth, status: r.Status })); } catch (err) { throw explain(err); }
 }
+// Đơn vị lúc gửi phiếu của mọi phiếu đã gửi trong tháng → Map(mã → { dept, jobTitle, block }). Chỉ cắt đúng phần unit, không tải cả phiếu.
+async function queryUnits(month) {
+  try {
+    const rows = (await (await getPool()).request().input('month', sql.NVarChar(7), month).query(`SELECT EmployeeCode, SUBSTRING(Payload, CHARINDEX(N'"unit":{', Payload) + 7, 1000) AS Unit FROM dbo.KpiReviews WHERE ReviewMonth = @month AND Status <> N'DRAFT' AND CHARINDEX(N'"unit":{', Payload) > 0`)).recordset, out = new Map();
+    for (const r of rows) { const m = /^\{(?:"(?:[^"\\]|\\.)*"|[^"}])*\}/.exec(r.Unit); if (m) out.set(r.EmployeeCode, JSON.parse(m[0])); }
+    return out;
+  } catch (err) { throw explain(err); }
+}
+// Đổi tên phòng, siêu thị, chức danh: phiếu đã gửi giữ đơn vị lúc gửi nên phải đổi theo, không thì báo cáo tách thành hai đơn vị. field: dept | jobTitle.
+async function renameUnits(field, from, to) {
+  try {
+    const like = JSON.stringify(from).replace(/[\\%_[]/g, '\\$&'), ids = (await (await getPool()).request().input('like', sql.NVarChar(1000), `%"unit":{%"${field}":${like}%`).query("SELECT Id FROM dbo.KpiReviews WHERE Payload LIKE @like ESCAPE N'\\'")).recordset.map(r => Number(r.Id));
+    for (const id of ids) await updateReview(id, (cur) => (cur.unit?.[field] === from ? { ...cur, unit: { ...cur.unit, [field]: to } } : cur));
+  } catch (err) { if (!isMissingTable(err) && err.statusCode !== 503 && err.status !== 503) throw err; }
+}
 async function getReview(id) {
   if (!Number.isSafeInteger(id)) return null;
   try { const r = (await (await getPool()).request().input('id', sql.BigInt, id).query('SELECT Payload FROM dbo.KpiReviews WHERE Id = @id')).recordset[0]; return r ? JSON.parse(r.Payload) : null; } catch (err) { throw explain(err); }
@@ -92,4 +107,4 @@ async function updateEvent(id, mutate) {
 }
 async function deleteEvent(id) { try { return (await (await getPool()).request().input('id', sql.BigInt, id).query('DELETE FROM dbo.KpiEvents WHERE Id = @id')).rowsAffected[0] > 0; } catch (err) { throw explain(err); } }
 
-module.exports = { queryReviews, queryStatuses, getReview, insertReview, updateReview, renameReviewEmployee, queryEvents, getEvent, insertEvent, updateEvent, deleteEvent };
+module.exports = { queryReviews, queryStatuses, queryUnits, renameUnits, getReview, insertReview, updateReview, renameReviewEmployee, queryEvents, getEvent, insertEvent, updateEvent, deleteEvent };

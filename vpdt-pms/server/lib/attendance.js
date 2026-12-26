@@ -435,7 +435,7 @@ function applyClockDay(existing, punch, workModelInfo, appData) {
 // Lượt chấm của ngày này đã được xếp lại sang ngày khác (vừa phân ca đêm): bản ghi thành trống, bảng công coi như không có.
 // Không xoá hẳn để giữ giải trình nếu có, và không làm đầy Thùng Rác. Giải trình còn chờ thì đóng lại: duyệt nó sẽ thành một ngày công thừa.
 function emptyClockDay(record) {
-  const explain = record.explain?.status === 'PENDING'
+  const explain = record.explain?.status === 'PENDING' && !record.explain.plan // đăng ký đi muộn/về sớm thì vẫn chờ duyệt bình thường
     ? { explain: { ...record.explain, status: 'REJECTED', decidedBy: 'SYSTEM', decidedByName: 'Hệ thống', decidedAt: nowVN(), rejectReason: 'Giờ chấm công ngày này đã được tính cho ca hôm trước' } } : {};
   return { ...record, ...explain, recordType: 'ABSENT', emptied: true, manualType: false, checkInTime: null, checkOutTime: null, segments: null, clockIn: null, clockOut: null, clockPunches: 0, hoursWorked: null, isLate: false, isEarlyLeave: false, updatedAt: nowVN() };
 }
@@ -444,9 +444,11 @@ function emptyClockDay(record) {
 const EXPLAIN_TYPE_KEYS = new Set(['LATE', 'EARLY', 'FORGOT', 'BUSINESS', 'SUDDEN', 'OTHER']);
 // flags: tình trạng của ngày đó (lib/attendanceBoard.js), để loại giải trình không lạc với thực tế.
 // shift: ca của ngày đó, để biết ca đêm (giờ về sang hôm sau). split: form có 4 ô giờ (ca gãy), phải khớp số ô nhân viên đang thấy.
-function buildExplain(payload, flags, record, actor, shift, split = shift?.punches === 4) {
+// over: phần vượt quá giờ đã đăng ký trước (lib/attendanceBoard.js), vẫn phải giải trình.
+function buildExplain(payload, flags, record, actor, shift, split = shift?.punches === 4, over = []) {
   const type = String(payload.type || '');
   if (!EXPLAIN_TYPE_KEYS.has(type)) throw new HttpError(400, 'Vui lòng chọn Loại Giải Trình');
+  if (!flags.length && !['BUSINESS', 'OTHER'].includes(type)) throw new HttpError(400, 'Ngày này không đi muộn, về sớm hay vắng. Vui lòng chọn Công tác ngoài hoặc Lý do khác');
   const reason = String(payload.reason || '').trim().slice(0, 500);
   if (!reason) throw new HttpError(400, 'Vui lòng nhập Lý Do');
   const explain = { type, reason, flags: [...flags], status: 'PENDING', sentAt: nowVN(), sentBy: actor.username, sentByName: actor.name };
@@ -462,9 +464,9 @@ function buildExplain(payload, flags, record, actor, shift, split = shift?.punch
   }
   if (type === 'SUDDEN' && !flags.includes('ABSENT')) throw new HttpError(400, 'Ngày này có chấm công, không chọn Nghỉ đột xuất được');
   const prev = record?.explain;
-  if (explainCovers(prev, flags)) throw new HttpError(409, 'Giải trình ngày này đã được duyệt');
+  if (explainCovers(prev, flags, over) && !(prev.status === 'APPROVED' && prev.plan)) throw new HttpError(409, 'Giải trình ngày này đã được duyệt'); // phần tự điền từ đăng ký trước thì vẫn sửa tay được
   // Đã duyệt "đi muộn" rồi mới phát sinh "thiếu giờ về": gửi bản mới, giữ bản đã duyệt để đối chiếu.
-  const approved = [...(prev?.previous || []), ...(prev?.status === 'APPROVED' ? [{ type: prev.type, reason: prev.reason, decidedByName: prev.decidedByName, decidedAt: prev.decidedAt, flags: prev.flags }] : [])];
+  const approved = [...(prev?.previous || []), ...(prev?.status === 'APPROVED' ? [{ type: prev.type, reason: prev.reason, decidedByName: prev.decidedByName, decidedAt: prev.decidedAt, flags: prev.flags, ...(prev.plan ? { plan: prev.plan } : {}) }] : [])];
   if (approved.length) explain.previous = approved;
   return explain;
 }
@@ -474,13 +476,37 @@ function explainMinutes(time, shift) {
   return shift && m < morningLimit(shift) ? m + DAY_MIN : m;
 }
 // Giải trình đã duyệt có phủ hết tình trạng hiện tại của ngày không. Quên chấm công/Công tác ngoài: phủ cả ngày.
-function explainCovers(explain, flags) {
+function explainCovers(explain, flags, over = []) {
   const approved = [...(explain?.previous || []), ...(explain?.status === 'APPROVED' ? [explain] : [])];
   if (!approved.length) return false;
   if (approved.some(e => ['FORGOT', 'BUSINESS'].includes(e.type))) return true;
-  const known = new Set(approved.flatMap(e => e.flags || []));
+  const known = new Set(approved.flatMap(e => (e.flags || []).filter(f => !(e.plan && over.includes(f)))));
   return flags.every(f => known.has(f));
 }
+// ----- Đăng ký trước đi muộn, về sớm (v33.10) -----
+// Là một giải trình gửi trước ngày làm việc: plan { in: giờ sẽ đến, out: giờ sẽ về }. Duyệt xong, tới ngày đó bảng công tự nhận, không phải giải trình lại;
+// đến muộn hơn hoặc về sớm hơn giờ đã đăng ký thì phần vượt vẫn phải giải trình. Bản ghi công của ngày chưa tới là bản ghi trống (emptied, planned).
+const MAX_PLAN_DAYS = 31;
+const planText = (plan) => [plan?.in && `đến lúc ${plan.in}`, plan?.out && `về lúc ${plan.out}`].filter(Boolean).join(', ');
+// now: { today, minutes } theo giờ máy chủ.
+function buildPlan(payload, record, actor, shift, now) {
+  const workDate = record.workDate, reason = String(payload.reason || '').trim().slice(0, 500), inTime = String(payload.arrive || '').trim(), outTime = String(payload.leave || '').trim();
+  if (!inTime && !outTime) throw new HttpError(400, 'Vui lòng nhập giờ sẽ đến hoặc giờ sẽ về'); if (!reason) throw new HttpError(400, 'Vui lòng nhập Lý Do');
+  if (workDate < now.today) throw new HttpError(400, 'Ngày đã qua thì gửi Giải Trình ở Bảng Công, không đăng ký trước được');
+  if (Math.round((new Date(`${workDate}T00:00:00`) - new Date(`${now.today}T00:00:00`)) / 86400000) > MAX_PLAN_DAYS) throw new HttpError(400, `Chỉ đăng ký trước tối đa ${MAX_PLAN_DAYS} ngày`);
+  if (!shift) throw new HttpError(400, 'Ngày này bạn không có ca làm việc, vui lòng chọn ngày khác hoặc nhờ quản lý phân ca trước');
+  if (!['WORK', 'ABSENT'].includes(record.recordType)) throw new HttpError(409, 'Ngày này bạn đã nghỉ có đơn, không cần đăng ký');
+  const prev = record.explain; if (prev && !prev.plan && prev.status !== 'REJECTED') throw new HttpError(409, 'Ngày này đã có giải trình công, vui lòng sửa ở Bảng Công');
+  const minute = (t, label) => { const m = timeStrToMinutes(t); if (m === null || m >= DAY_MIN) throw new HttpError(400, `${label} không hợp lệ`); return explainMinutes(t, shift); }, first = shift.punches === 4 ? shift.segments[0] : shift, last = shift.punches === 4 ? shift.segments[1] : shift;
+  const a = inTime ? minute(inTime, 'Giờ sẽ đến') : null, b = outTime ? minute(outTime, 'Giờ sẽ về') : null;
+  if (a !== null && (a <= first.startMin || a >= first.endMin)) throw new HttpError(400, `Giờ sẽ đến phải sau giờ vào ca và trước giờ tan ca (${shift.label})`);
+  if (b !== null && (b <= last.startMin || b >= last.endMin)) throw new HttpError(400, `Giờ sẽ về phải sau giờ vào ca và trước giờ tan ca (${shift.label})`);
+  if (a !== null && b !== null && b <= a) throw new HttpError(400, 'Giờ sẽ về phải sau giờ sẽ đến');
+  if (workDate === now.today) { if (a !== null && record.checkInTime) throw new HttpError(400, 'Hôm nay bạn đã chấm công, đi muộn thì gửi Giải Trình ở Bảng Công'); if (now.minutes >= shift.endMin) throw new HttpError(400, 'Ca hôm nay đã kết thúc, vui lòng gửi Giải Trình ở Bảng Công'); }
+  return { type: a !== null && b !== null ? 'LATE_EARLY' : a !== null ? 'LATE' : 'EARLY', reason, flags: [...(a !== null ? ['LATE'] : []), ...(b !== null ? ['EARLY'] : [])], plan: { ...(a !== null ? { in: inTime.padStart(5, '0') } : {}), ...(b !== null ? { out: outTime.padStart(5, '0') } : {}) }, status: 'PENDING', sentAt: nowVN(), sentBy: actor.username, sentByName: actor.name };
+}
+const plannedRecord = (employeeCode, workDate, workModel) => ({ ...absentRecord(employeeCode, workDate, workModel), emptied: true, planned: true });
+
 // Duyệt: Quên chấm công → điền giờ thực tế; Công tác ngoài ngày vắng → tính ngày công tác. Các loại khác chỉ ghi nhận lý do.
 function decideExplain(record, approve, actor, rejectReason, { workModel, dept }, appData) {
   if (record.explain?.status !== 'PENDING') throw new HttpError(409, 'Giải trình này không còn chờ duyệt');
@@ -1156,7 +1182,7 @@ module.exports = {
   nowVN,
   WORK_MODELS, ATTENDANCE_RECORD_TYPES, LEAVE_TYPES, LEAVE_STATUSES, ROSTER_STATUSES, SWAP_STATUSES,
   resolveWorkModelForEmployeeCode, findCompletedOffboardingForProfile, isHolidayDate, assertNoSettledOvertime, isWeekendDate, localDateStr, timeStrToMinutes, minutesOfDay,
-  ROSTER_OFF_NOTE, resolveDayShift, workBlocks, manualLeavePay, leaveAffectsPay, leaveMinutes, assertNoLeaveOverlap, weekRange, assignPunches, dayParts, relMinutes, emptyClockDay, saturdayGroupOf, saturdayCredit, stampDayCredit, assertStandardDaysChange, cleanSaturdayGroups, assertSplitShifts, applyClockDay, buildExplain, explainCovers, decideExplain, absentRecord,
+  MAX_PLAN_DAYS, planText, buildPlan, plannedRecord, explainMinutes, ROSTER_OFF_NOTE, resolveDayShift, workBlocks, manualLeavePay, leaveAffectsPay, leaveMinutes, assertNoLeaveOverlap, weekRange, assignPunches, dayParts, relMinutes, emptyClockDay, saturdayGroupOf, saturdayCredit, stampDayCredit, assertStandardDaysChange, cleanSaturdayGroups, assertSplitShifts, applyClockDay, buildExplain, explainCovers, decideExplain, absentRecord,
   defaultAttendanceRecord, applyClockPunch, assertValidManualAttendanceEdit, applyManualAttendanceEdit,
   computeAnnualLeaveDays, defaultLeaveBalance, ensureLeaveBalanceForYear, computeLeavePayoutInfo,
   assertValidLeaveRequest, isHourlyLeave, countLeaveDaysExcludingRestDays, defaultLeaveRequest, canApproveLeaveRequest,

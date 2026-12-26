@@ -139,12 +139,12 @@ PANE_GROUPS.hrAttendance = {
 let hacOtPending = null; // null = chưa tải
 PANE_GROUPS.hrSelf = {
   barId: 'hacSelfPaneBar', rootId: 'hacViewSelf', tab: () => activeHrAttendanceView,
-  panes: { SELF: [['BOARD', '📋 Bảng Công & Giải Trình'], ['LEAVE', '🌴 Nghỉ Phép'], ['OVERTIME', '⏱️ Làm Thêm'], ['ROSTER', '📅 Lịch Phân Ca']] }
+  panes: { SELF: [['BOARD', '📋 Bảng Công & Giải Trình'], ['LEAVE', '🌴 Nghỉ Phép'], ['PLAN', '⏰ Đi Muộn, Về Sớm'], ['OVERTIME', '⏱️ Làm Thêm'], ['ROSTER', '📅 Lịch Phân Ca']] }
 };
 let hacPendingExplains = null; // null = chưa tải
 PANE_GROUPS.hrApprove = {
   barId: 'hacApprovePaneBar', rootId: 'hacViewApprove', tab: () => activeHrAttendanceView,
-  panes: { APPROVE: [['LEAVE', '🌴 Đơn Nghỉ Phép'], ['EXPLAIN', '✍️ Giải Trình Công'], ['OVERTIME', '⏱️ Đơn Làm Thêm']] },
+  panes: { APPROVE: [['LEAVE', '🌴 Đơn Nghỉ Phép'], ['EXPLAIN', '✍️ Giải Trình, Đi Muộn Về Sớm'], ['OVERTIME', '⏱️ Đơn Làm Thêm']] },
   pending: () => ({ LEAVE: (DB.leaveRequests || []).filter(r => r.status === 'PENDING' && r.myAction === 'TURN').length, EXPLAIN: (hacPendingExplains || []).filter(r => r.myAction === 'TURN').length, OVERTIME: (hacOtPending || []).filter(r => r.myAction === 'TURN').length })
 };
 PANE_GROUPS.hrRoster = {
@@ -217,6 +217,7 @@ function renderHacSelfView() {
   loadHacMyLeave();
   loadHacSelfBoard();
   loadHacOtSelf();
+  loadHacPlans();
 
   const lrList = (DB.leaveRequests || []).filter(r => r.employeeCode === myCode).sort((a, b) => b.fromDate.localeCompare(a.fromDate));
   const lrBody = document.getElementById('hacSelfLeaveRequestBody');
@@ -772,11 +773,12 @@ function renderHacConfigView() {
 
 
 // ===================== Bảng Công & Giải Trình (v32.94) — dữ liệu từ /api/attendance-board =====================
-const HAC_EXPLAIN_TYPES = { LATE: 'Xin đi muộn', EARLY: 'Xin về sớm', FORGOT: 'Quên chấm công', BUSINESS: 'Công tác ngoài', SUDDEN: 'Nghỉ đột xuất', OTHER: 'Lý do khác' };
+const HAC_EXPLAIN_TYPES = { LATE: 'Xin đi muộn', EARLY: 'Xin về sớm', LATE_EARLY: 'Xin đi muộn, về sớm', FORGOT: 'Quên chấm công', BUSINESS: 'Công tác ngoài', SUDDEN: 'Nghỉ đột xuất', OTHER: 'Lý do khác' };
 const HAC_EXPLAIN_HINTS = {
   FORGOT: 'Được duyệt thì hệ thống điền giờ này và tính đủ công.', BUSINESS: 'Được duyệt thì tính đủ công.',
   SUDDEN: 'Chỉ ghi nhận lý do, không tính công. Muốn trừ vào phép năm thì nộp Đơn Nghỉ Phép.'
 };
+const hacPlanText = (p) => [p.in && `đến lúc ${p.in}`, p.out && `về lúc ${p.out}`].filter(Boolean).join(', ');
 const hacChip = (color, text) => `<span class="inline-block px-2 py-0.5 rounded-full text-[11px] font-bold ${{ g: 'bg-green-100 text-green-700', a: 'bg-amber-100 text-amber-700', r: 'bg-red-100 text-red-700', b: 'bg-blue-100 text-blue-700', x: 'bg-gray-200 text-gray-600' }[color]}">${text}</span>`;
 function hacStatusChip(r) {
   const icon = r.flags.includes('ABSENT') ? '🚫' : r.flags.includes('MISSING') ? '❓' : r.flags.length ? '⏰' : r.status === 'LEAVE' ? '🌴' : r.status === 'TRIP' ? '💼' : '';
@@ -787,9 +789,9 @@ function hacExplainText(r) {
   const e = r.explain;
   const parts = [];
   if (r.autoText) parts.push(`<span class="font-semibold text-blue-700">${escapeHtml(r.autoText)}</span>`);
-  (e?.previous || []).forEach(p => parts.push(`<span class="text-gray-500">Đã duyệt: ${escapeHtml(HAC_EXPLAIN_TYPES[p.type] || p.type)}, ${escapeHtml(p.reason)}</span>`));
+  (e?.previous || []).forEach(p => parts.push(`<span class="text-gray-500">Đã duyệt: ${escapeHtml(HAC_EXPLAIN_TYPES[p.type] || p.type)}${p.plan ? ` (đăng ký trước ${escapeHtml(hacPlanText(p.plan))})` : ''}, ${escapeHtml(p.reason)}</span>`));
   if (e) {
-    parts.push(`<b>${escapeHtml(HAC_EXPLAIN_TYPES[e.type] || e.type)}</b>: ${escapeHtml(e.reason)}${e.timeIn ? ` (${escapeHtml(e.timeIn)} – ${escapeHtml(e.timeOut)}${e.timeIn2 ? `, ${escapeHtml(e.timeIn2)} – ${escapeHtml(e.timeOut2)}` : ''})` : ''}`);
+    parts.push(`<b>${escapeHtml(HAC_EXPLAIN_TYPES[e.type] || e.type)}</b>${e.plan ? ` (đăng ký trước ${escapeHtml(hacPlanText(e.plan))})` : ''}: ${escapeHtml(e.reason)}${e.timeIn ? ` (${escapeHtml(e.timeIn)} – ${escapeHtml(e.timeOut)}${e.timeIn2 ? `, ${escapeHtml(e.timeIn2)} – ${escapeHtml(e.timeOut2)}` : ''})` : ''}`);
     if (e.status === 'REJECTED') parts.push(`<span class="text-red-600">${escapeHtml(e.decidedByName || '')} từ chối: ${escapeHtml(e.rejectReason || '')}</span>`);
   } else if (!r.autoText && r.flags.length) parts.push('<i class="text-gray-500">Chưa giải trình</i>');
   return parts.join('<br>');
@@ -828,14 +830,14 @@ async function loadHacSelfBoard() {
   const s = data.summary;
   document.getElementById('hacSelfSummary').innerHTML = hacStat('bg-green-50', 'Ngày đủ công', s.ok) + hacStat('bg-blue-50', 'Nghỉ có đơn, công tác', s.leave) + hacStat('bg-amber-50', 'Đi muộn, về sớm', s.lateEarly) + hacStat('bg-red-50', 'Cần giải trình', s.need);
   emptyEl.textContent = data.rows.length ? '' : 'Chưa có dữ liệu chấm công trong tháng này.';
-  document.getElementById('hacSelfBoardNote').textContent = `Ngày có đơn nghỉ phép được duyệt thì cột Giải Trình tự điền. Hạn giải trình: ${data.explainDays} ngày kể từ ngày công.`;
+  document.getElementById('hacSelfBoardNote').textContent = `Ngày có đơn nghỉ phép, nghỉ bù hoặc đăng ký đi muộn, về sớm đã duyệt thì cột Giải Trình tự điền; cần sửa thì bấm Sửa Giải Trình. Hạn giải trình: ${data.explainDays} ngày kể từ ngày công.`;
   document.getElementById('hacSelfAttendanceBody').innerHTML = data.rows.map(r => {
-    const canSend = r.result === 'NEED' || (r.explain && r.explain.status === 'PENDING');
+    const planOnly = r.explain?.plan && r.explain.status === 'PENDING' && !r.flags.length, canSend = !planOnly && (r.result === 'NEED' || r.editable || (r.explain && r.explain.status === 'PENDING'));
     return `
     <tr class="border-b hover:bg-gray-50">
       <td class="p-2 whitespace-nowrap">${hacDayLabel(r.workDate)}</td><td class="p-2">${escapeHtml(r.shift)}</td>
       <td class="p-2">${r.in || '—'}</td><td class="p-2">${r.out || '—'}</td><td class="p-2">${hacStatusChip(r)}</td><td class="p-2">${hacExplainText(r)}</td>
-      <td class="p-2 space-y-1">${r.result === 'NEED' ? '' : hacResultChip(r)}${hacStepText(r)} ${canSend ? `<button type="button" data-op="openHacExplainModal" data-arg0="'${r.workDate}'" class="bg-teal-600 text-white px-2 py-1 rounded text-[11px] font-bold hover:bg-teal-700 whitespace-nowrap">✍️ ${r.explain ? 'Sửa' : 'Giải Trình'}</button>` : ''}</td>
+      <td class="p-2 space-y-1">${r.result === 'NEED' ? '' : hacResultChip(r)}${hacStepText(r)} ${canSend ? `<button type="button" data-op="openHacExplainModal" data-arg0="'${r.workDate}'" class="${r.editable ? 'bg-white border hover:bg-gray-50' : 'bg-teal-600 text-white hover:bg-teal-700'} px-2 py-1 rounded text-[11px] font-bold whitespace-nowrap">✍️ ${r.editable ? 'Sửa Giải Trình' : r.explain ? 'Sửa' : 'Giải Trình'}</button>` : ''}</td>
     </tr>`;
   }).join('');
 }
@@ -858,6 +860,7 @@ function openHacExplainModal(workDate) {
   document.getElementById('hacExplainSlot1Label').classList.toggle('hidden', !split);
   HAC_EXPLAIN_TIMES.forEach(([key, id], i) => { const slot = r.slots[i < 2 ? 0 : 1]; document.getElementById(id).value = r.explain?.[key] || slot?.[i % 2 ? 'out' : 'in'] || ''; });
   document.getElementById('hacExplainReason').value = r.explain?.reason || '';
+  if (r.autoText) document.getElementById('hacExplainInfo').innerHTML += `<div class="text-blue-700">${escapeHtml(r.autoText)}</div>`;
   onHacExplainTypeChange();
   document.getElementById('hacExplainModal').classList.remove('hidden');
 }
@@ -880,6 +883,25 @@ async function submitHacExplain(e) {
   await loadHacSelfBoard();
 }
 
+// ----- Đăng ký trước đi muộn, về sớm (v33.10) -----
+let hacPlans = null; // { rows, today, maxDay }
+async function loadHacPlans() {
+  const empty = document.getElementById('hacPlanEmpty'); try { hacPlans = await hacBoardApi('/plans'); } catch (err) { empty.textContent = `⛔ ${err.message}`; return; }
+  empty.textContent = hacPlans.rows.length ? '' : 'Chưa có đăng ký nào trong 60 ngày qua và 31 ngày tới.';
+  document.getElementById('hacPlanBody').innerHTML = hacPlans.rows.map(r => { const e = r.explain, chip = { PENDING: ['x', '⏳ Chờ duyệt'], APPROVED: ['g', '✅ Đã duyệt'], REJECTED: ['r', '⛔ Từ chối'] }[e.status]; return `<tr class="border-b hover:bg-gray-50 align-top"><td class="p-2 whitespace-nowrap">${hacDayLabel(r.workDate)}</td><td class="p-2 font-semibold">${escapeHtml(hacPlanText(e.plan))}</td><td class="p-2">${escapeHtml(e.reason)}${e.status === 'REJECTED' ? `<div class="text-red-700">${escapeHtml(e.decidedByName || '')} từ chối: ${escapeHtml(e.rejectReason || '')}</div>` : ''}</td><td class="p-2">${hacChip(...chip)}${hacStepText(r)}</td><td class="p-2 whitespace-nowrap space-x-1">${r.canChange ? `<button type="button" data-op="openHacPlan" data-arg0="'${r.workDate}'" class="bg-white border px-2 py-1 rounded text-[11px] font-bold hover:bg-gray-50">✏️ Sửa</button>${e.status === 'REJECTED' ? '' : `<button type="button" data-op="cancelHacPlan" data-arg0="'${r.workDate}'" class="bg-red-600 text-white px-2 py-1 rounded text-[11px] font-bold hover:bg-red-700">Huỷ</button>`}` : ''}</td></tr>`; }).join('');
+}
+function openHacPlan(workDate) {
+  const r = workDate ? hacPlans?.rows.find(x => x.workDate === workDate && x.canChange) : null, set = (id, v) => { document.getElementById(id).value = v; }, day = document.getElementById('hacPlanDate');
+  day.min = hacPlans?.today || ''; day.max = hacPlans?.maxDay || ''; day.disabled = !!r; set('hacPlanDate', r?.workDate || hacPlans?.today || ''); set('hacPlanIn', r?.explain.plan.in || ''); set('hacPlanOut', r?.explain.plan.out || ''); set('hacPlanReason', r?.explain.reason || '');
+  document.getElementById('hacPlanTitle').textContent = r ? '✏️ Sửa Đăng Ký Đi Muộn, Về Sớm' : '⏰ Đăng Ký Đi Muộn, Về Sớm'; document.getElementById('hacPlanMsg').textContent = r?.explain.status === 'APPROVED' ? 'Đăng ký này đã duyệt, sửa thì phải duyệt lại.' : ''; document.getElementById('hacPlanModal').classList.remove('hidden');
+}
+function closeHacPlan() { document.getElementById('hacPlanModal').classList.add('hidden'); }
+async function submitHacPlan(e) {
+  e.preventDefault(); const btn = document.getElementById('hacPlanSubmit'), msg = document.getElementById('hacPlanMsg'), val = (id) => document.getElementById(id).value; if (btn.disabled) return; if (!val('hacPlanIn') && !val('hacPlanOut')) { msg.textContent = '⛔ Vui lòng nhập giờ sẽ đến hoặc giờ sẽ về.'; return; }
+  btn.disabled = true; try { const d = await hacBoardApi('/plan', 'POST', { workDate: val('hacPlanDate'), arrive: val('hacPlanIn'), leave: val('hacPlanOut'), reason: val('hacPlanReason') }); closeHacPlan(); showApprovalToast(`✅ Đã gửi đăng ký, chờ ${d.waitingFor || 'duyệt'}.`); await Promise.all([loadHacPlans(), loadHacSelfBoard()]); } catch (err) { msg.textContent = `⛔ ${err.message}`; } finally { btn.disabled = false; }
+}
+async function cancelHacPlan(workDate) { if (!confirm(`Huỷ đăng ký ngày ${formatDateVN(workDate)}?`)) return; try { await hacBoardApi('/plan/cancel', 'POST', { workDate }); showApprovalToast('Đã huỷ đăng ký.'); } catch (err) { alert('⛔ ' + err.message); } await Promise.all([loadHacPlans(), loadHacSelfBoard()]); }
+
 // ----- Duyệt giải trình -----
 async function loadHacPendingExplains() {
   const emptyEl = document.getElementById('hacExplainEmpty');
@@ -890,7 +912,7 @@ async function loadHacPendingExplains() {
 }
 function renderHacPendingExplains() {
   const emptyEl = document.getElementById('hacExplainEmpty'), all = hacPendingExplains || [], rows = all.filter(hacIsMyTurn);
-  emptyEl.textContent = rows.length ? '' : 'Không có giải trình nào đang chờ bạn duyệt.';
+  emptyEl.textContent = rows.length ? '' : 'Không có giải trình hoặc đăng ký đi muộn, về sớm nào đang chờ bạn duyệt.';
   document.getElementById('hacExplainBody').innerHTML = rows.map(r => { const i = all.indexOf(r); return `
     <tr class="border-b hover:bg-gray-50">
       <td class="p-2"><b class="font-mono">${escapeHtml(r.employeeCode)}</b> ${escapeHtml(r.name)}<br><span class="text-gray-500">${escapeHtml(r.dept)}</span></td>
