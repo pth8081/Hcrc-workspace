@@ -34,13 +34,13 @@ function readDate(v) {
   if (typeof raw === 'number' && raw > 36526 && raw < 73051) return new Date(Math.round((Math.floor(raw) - 25569) * 86400000)).toISOString().slice(0, 10);
   const s = plain(v), m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/.exec(s), d = m ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : s; return isDay(d) ? d : '';
 }
-// "2%", 2, "2,5" hoặc 0,02 (ô định dạng phần trăm) ; không đọc được thì null.
-function readPercent(v) { const raw = cellRaw(v),  isNum = typeof raw === 'number', s = isNum ? '' : plain(v).replace(/[\s−-]/g, ''), n = isNum ? raw : s ? Number(s.replace('%', '').replace(',', '.')) : NaN; return Number.isFinite(n) && n > 0 ? round1(isNum && n < 1 ? n * 100 : n) : null; }
+// "2%", 2, "2,5"; ô định dạng phần trăm đã thành chữ "2%" từ lúc đọc file. Số 0,5 ở ô thường là 0,5%. Không đọc được thì null.
+function readPercent(v) { const raw = cellRaw(v),  isNum = typeof raw === 'number', s = isNum ? '' : plain(v).replace(/[\s−-]/g, ''), n = isNum ? raw : s ? Number(s.replace('%', '').replace(',', '.')) : NaN; return Number.isFinite(n) && n > 0 ? round1(n) : null; }
 
 // → { kind: 'LIST' | 'GRID', month, rows: [{ line, code, name, date, event, percent, note, remove, id }] }
 async function parseFile(buffer) {
   const sheets = new Map(); let count = 0;
-  await streamAllSheetsRows(buffer, (name, cells, n) => { if (++count > MAX_ROWS * 2) throw new HttpError(400, `File quá dài, tối đa ${MAX_ROWS} dòng`); if (!sheets.has(name)) sheets.set(name, []); sheets.get(name).push([n, cells]); }, { raw: true });
+  await streamAllSheetsRows(buffer, (name, cells, n) => { if (++count > MAX_ROWS * 2) throw new HttpError(400, `File quá dài, tối đa ${MAX_ROWS} dòng`); if (!sheets.has(name)) sheets.set(name, []); sheets.get(name).push([n, cells]); }, { raw: true, percentText: true });
   for (const rows of sheets.values()) { const at = rows.findIndex(([, c]) => norm(plain(c[0])) === 'mã nv' && c.some(x => norm(plain(x)) === 'mã sự kiện')); if (at >= 0) return { kind: 'LIST', rows: readList(rows, at) }; }
   for (const rows of sheets.values()) { const at = rows.findIndex(([, c]) => norm(plain(c[1])) === 'họ và tên'); if (at >= 0) return readGrid(rows, at); }
   throw new HttpError(400, 'Không đúng file nhật ký sự kiện. Hãy bấm Xuất File, sửa ở trang "Danh sách" rồi nhập lại');
@@ -63,7 +63,7 @@ function readGrid(rows, at) {
   for (const [line, r] of rows.slice(at + 2)) {
     const name = plain(r[1]); if (norm(plain(r[0])) === 'mã') break; if (!name) continue;
     const notes = new Map(); // mã → các lần ghi, theo thứ tự
-    for (const part of (noteCol < 0 ? '' : plain(r[noteCol])).split(/[\n;]+/)) { const m = /^\s*([a-z]+\d)\s*[-+−:]?\s*(\d+(?:[.,]\d+)?)\s*%?\s*(?:\([^)]*\))?\s*[:-]?\s*(.*)$/i.exec(part); if (m) { const k = m[1].toLowerCase(); if (!notes.has(k)) notes.set(k, []); notes.get(k).push({ percent: Number(m[2].replace(',', '.')), note: m[3].trim() }); } }
+    for (const part of (noteCol < 0 ? '' : plain(r[noteCol])).split(/[\n;]+/)) { const m = /^\s*([a-z]+\d{1,3})(?!\d)\s*[-+−:]?\s*(\d+(?:[.,]\d+)?)\s*%?\s*(?:\([^)]*\))?\s*[:-]?\s*(.*)$/i.exec(part); if (m) { const k = m[1].toLowerCase(); if (!notes.has(k)) notes.set(k, []); notes.get(k).push({ percent: Number(m[2].replace(',', '.')), note: m[3].trim() }); } }
     days.forEach((d, i) => {
       if (i < 2 || i === noteCol || !/^\d{1,2}$/.test(d)) return; const date = `${Number(d) >= 25 ? addMonths(month, -1) : month}-${d.padStart(2, '0')}`;
       for (const event of plain(r[i]).split(/[\s,;+]+/).filter(Boolean)) { const n = notes.get(event.toLowerCase())?.shift(); out.push({ line, code: '', name, date, event: event.slice(0, 20), percent: n?.percent ?? null, note: n?.note || `Theo file nhật ký tháng ${found[1].padStart(2, '0')}/${found[2]}`, remove: false, id: '' }); }

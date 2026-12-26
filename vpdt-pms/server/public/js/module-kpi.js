@@ -274,9 +274,9 @@ function kprMergeCodes(data, list) {
 }
 // Tiêu chuẩn trùng tên, hoặc cùng vị trí khi số tiêu chuẩn không đổi, giữ mã nội bộ và nhóm mã đang gắn.
 function kprMergeCriteria(form, list) {
-  const old = form.criteria, norm = (s) => String(s).normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim(), used = new Set(), take = (fn) => { const at = old.findIndex((c, k) => !used.has(k) && fn(c, k)); if (at >= 0) used.add(at); return old[at]; };
-  const exact = list.map(n => take(c => norm(c.name) === norm(n.name))); form.criteria = list.map((n, k) => { const o = exact[k] || (list.length === old.length ? take((c, i) => i === k) : null); return { ...(o?.id ? { id: o.id } : {}), name: n.name, weight: n.weight, group: n.group === undefined ? o?.group ?? null : n.group }; });
-  const free = form.criteria.filter(c => !c.group).map(c => c.name); return `đọc được ${list.length} tiêu chuẩn vào "${form.name}".${free.length ? ` Chưa gắn nhóm mã nhật ký: ${free.join(', ')}.` : ''}`;
+  const old = form.criteria, norm = (s) => String(s).normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim(), used = new Set(), moved = [], take = (fn) => { const at = old.findIndex((c, k) => !used.has(k) && fn(c, k)); if (at >= 0) used.add(at); return old[at]; };
+  const exact = list.map(n => take(c => norm(c.name) === norm(n.name))); form.criteria = list.map((n, k) => { const o = exact[k] || (list.length === old.length ? take((c, i) => i === k) : null); if (o && !exact[k] && n.group === undefined && o.group) moved.push(`${n.name} (nhóm ${'ABCDE'[o.group - 1]})`); return { ...(o?.id ? { id: o.id } : {}), name: n.name, weight: n.weight, group: n.group === undefined ? o?.group ?? null : n.group }; });
+  const free = form.criteria.filter(c => !c.group).map(c => c.name); return `đọc được ${list.length} tiêu chuẩn vào "${form.name}".${free.length ? ` Chưa gắn nhóm mã nhật ký: ${free.join(', ')}.` : ''}${moved.length ? ` Tên khác tiêu chuẩn cũ nên tạm giữ nhóm mã theo vị trí, vui lòng kiểm tra: ${moved.join(', ')}.` : ''}`;
 }
 const kprAt = (path) => String(path).split('.').reduce((o, k) => o[k], kpr.data.config);
 const kprTouch = () => { kpr.dirty = true; kprDraw(); };
