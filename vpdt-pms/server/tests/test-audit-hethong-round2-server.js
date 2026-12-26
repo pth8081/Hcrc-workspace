@@ -123,7 +123,7 @@ stubModule('lib/recordStore', {
   restoreTrashItemWithFamily: async () => ({ collection: 'docs', item: { id: 1 }, restoredFamilyMembers: [], familyRestoreErrors: [] }),
   permanentlyDeleteTrashItem: async (trashId) => ({ collection: 'docs', originalId: 501, code: 'TL-2026-099', title: 'Tài liệu test' })
 });
-stubModule('lib/approvalAuth', { consumeApprovalGrant: async () => true });
+stubModule('lib/approvalAuth', { consumeApprovalGrant: async () => true, requireApprovalGrant: () => (req, res, next) => next() });
 
 let CURRENT_USER = ADMIN;
 stubModule('lib/auth', {

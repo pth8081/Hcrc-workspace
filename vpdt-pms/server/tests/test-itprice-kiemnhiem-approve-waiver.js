@@ -133,7 +133,7 @@ stubModule('lib/recordStore', {
 stubModule('lib/taskStore', { insertTask: async () => {} });
 stubModule('lib/systemLogStore', { insertSystemLog: async () => {} });
 stubModule('lib/notifications', { notifyUsers: async () => {} });
-stubModule('lib/approvalAuth', { consumeApprovalGrant: async () => true });
+stubModule('lib/approvalAuth', { consumeApprovalGrant: async () => true, requireApprovalGrant: () => (req, res, next) => next() });
 
 const express = require('express');
 const workflowRoutes = require('../routes/workflow');

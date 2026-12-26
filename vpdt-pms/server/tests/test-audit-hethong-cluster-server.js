@@ -187,7 +187,7 @@ stubModule('db', {
   }),
   sql: { NVarChar: (n) => ({ nvarchar: n }), MAX: 'max', Int: 'int', VarChar: (n) => ({ varchar: n }) }
 });
-stubModule('lib/approvalAuth', { consumeApprovalGrant: async () => true });
+stubModule('lib/approvalAuth', { consumeApprovalGrant: async () => true, requireApprovalGrant: () => (req, res, next) => next() });
 
 let CURRENT_USER = ADMIN;
 stubModule('lib/auth', {

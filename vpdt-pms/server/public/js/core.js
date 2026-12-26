@@ -9279,7 +9279,10 @@ function withApprovalAuth(actionFn) {
   document.getElementById('approvalAuthPasswordInput').value = '';
   document.getElementById('approvalAuthOtpInput').value = '';
   document.getElementById('approvalAuthPinInput').value = '';
-  document.getElementById('approvalAuthModal').classList.remove('hidden');
+  // Nằm trên mọi cửa sổ đang mở (cùng cách với showConfirmModal()), nếu không thì bị cửa sổ chi tiết che mất.
+  const authModal = document.getElementById('approvalAuthModal');
+  authModal.style.zIndex = String(1 + [...document.querySelectorAll('.fixed.inset-0:not(.hidden)')].filter(el => el !== authModal).reduce((max, el) => Math.max(max, parseInt(getComputedStyle(el).zIndex, 10) || 0), 50));
+  authModal.classList.remove('hidden');
 
   if (level === 'OTP_EMAIL') sendApprovalOtp(false);
 }
@@ -9318,6 +9321,7 @@ async function sendApprovalOtp(isResend) {
 
 function closeApprovalAuthModal() {
   document.getElementById('approvalAuthModal').classList.add('hidden');
+  document.getElementById('approvalAuthModal').style.zIndex = '';
   pendingApprovalAction = null;
   const cancel = approvalAuthCancelled; if (cancel) setTimeout(cancel, 0); // xác thực đúng cũng đóng hộp qua hàm này rồi mới chạy tiếp, nên báo huỷ sau một nhịp
 }

@@ -127,7 +127,7 @@ stubModule('lib/recordStore', {
 });
 stubModule('lib/appData', { getAllAppData: async () => APP_DATA_HTTP });
 stubModule('lib/taskStore', { insertTask: async () => {} });
-stubModule('lib/approvalAuth', { consumeApprovalGrant: async () => true });
+stubModule('lib/approvalAuth', { consumeApprovalGrant: async () => true, requireApprovalGrant: () => (req, res, next) => next() });
 stubModule('lib/employeeProfile', {});
 stubModule('lib/laborContract', {});
 stubModule('lib/attendance', {});
