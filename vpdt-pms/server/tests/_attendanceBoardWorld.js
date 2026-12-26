@@ -25,7 +25,7 @@ module.exports = function createWorld({ appData, collections }) {
     createForCollection: async (c, fn) => {
       const rec = clone(await fn([]));
       if (w.failWrite?.(rec)) throw new Error('lỗi ghi giả lập');
-      if (list(c).some(r => r.employeeCode === rec.employeeCode && r.workDate === rec.workDate)) throw new HttpError(409, 'trùng');
+      if (list(c).some(r => r.employeeCode === rec.employeeCode && r.workDate === rec.workDate && r.year === rec.year)) throw new HttpError(409, 'trùng');
       while (list(c).some(r => r.id === rec.id)) rec.id++; // như recordStore thật: trùng Id thì sinh Id khác
       list(c).push(rec); w.writes++; w.afterWrite?.(w.writes); return rec;
     },

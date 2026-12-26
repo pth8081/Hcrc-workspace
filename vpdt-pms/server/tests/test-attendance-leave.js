@@ -404,7 +404,7 @@ async function partB() {
     },
     blockIfMustChangePassword: (req, res, next) => next()
   });
-  const APP_DATA = { users: USERS, employeeProfiles: EMPLOYEE_PROFILES, depts: ['Nhân Sự', 'Kinh Doanh'], stores: ['Siêu Thị A', 'Siêu Thị B'], shiftTemplates: [], publicHolidays: [], attendanceHoConfig: {} };
+  const APP_DATA = { users: USERS, employeeProfiles: EMPLOYEE_PROFILES, depts: ['Nhân Sự', 'Kinh Doanh'], stores: ['Siêu Thị A', 'Siêu Thị B'], shiftTemplates: [], publicHolidays: [], attendanceHoConfig: {}, leavePolicy: { accrual: 'YEARLY' } }; // cộng dần theo tháng: xem test-annual-leave.js
   stubModule('lib/appData', {
     getAppDataValue: async (key) => (APP_DATA[key] !== undefined ? APP_DATA[key] : null),
     getAllAppData: async () => Object.assign({}, APP_DATA),

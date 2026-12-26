@@ -1836,10 +1836,11 @@
             <option value="COMP_HOURLY">Nghỉ bù theo giờ</option>
           </select>
           <p id="hacLrCompHint" class="hidden text-amber-800 mt-1"></p>
+          <p id="hacLrAnnualHint" class="hidden text-teal-800 font-semibold mt-1" role="status"></p>
         </div>
         <!-- Nghỉ trọn ngày (ANNUAL/UNPAID/SICK/PERSONAL): Từ Ngày/Đến Ngày -->
         <div id="hacLrWholeDayWrap" class="grid grid-cols-2 gap-2">
-          <div><label class="block font-semibold text-gray-600 mb-1">Từ Ngày <span class="text-red-500">*</span></label><input type="date" id="hacLrFromDate" class="w-full border p-1.5 rounded"></div>
+          <div><label class="block font-semibold text-gray-600 mb-1">Từ Ngày <span class="text-red-500">*</span></label><input type="date" id="hacLrFromDate" data-op-change="updateHacLeaveHint" class="w-full border p-1.5 rounded"></div>
           <div><label class="block font-semibold text-gray-600 mb-1">Đến Ngày <span class="text-red-500">*</span></label><input type="date" id="hacLrToDate" class="w-full border p-1.5 rounded"></div>
         </div>
         <!-- Nghỉ theo giờ (HOURLY): đúng 1 ngày + giờ bắt đầu/kết thúc -->
@@ -2054,8 +2055,10 @@
       </div>
       <form id="hacAdjustLeaveBalanceForm" data-op-submit="submitHacAdjustLeaveBalance" class="space-y-2 text-xs">
         <input type="hidden" id="hacAdjLbId">
-        <div><label class="block font-semibold text-gray-600 mb-1">Tổng Số Ngày Phép</label><input type="number" id="hacAdjLbTotalDays" min="0" max="60" step="0.5" class="w-full border p-1.5 rounded"></div>
-        <div><label class="block font-semibold text-gray-600 mb-1">Số Ngày Đã Dùng</label><input type="number" id="hacAdjLbUsedDays" min="0" step="0.5" class="w-full border p-1.5 rounded"></div>
+        <p id="hacAdjLbWho" class="text-gray-700"></p>
+        <div><label class="block font-semibold text-gray-600 mb-1" for="hacAdjLbTotalDays">Phép Cả Năm (gồm thâm niên tự tính)</label><input type="number" id="hacAdjLbTotalDays" required min="0" max="60" step="0.1" class="w-full border p-1.5 rounded"></div>
+        <div><label class="block font-semibold text-gray-600 mb-1" for="hacAdjLbExtraDays">Cộng Thêm</label><input type="number" id="hacAdjLbExtraDays" min="0" max="60" step="0.1" class="w-full border p-1.5 rounded"></div>
+        <div><label class="block font-semibold text-gray-600 mb-1" for="hacAdjLbCarryDays">Năm Trước Chuyển</label><input type="number" id="hacAdjLbCarryDays" min="0" max="60" step="0.1" class="w-full border p-1.5 rounded"></div>
         <div class="flex gap-2">
           <button type="submit" class="flex-1 bg-teal-600 text-white py-2 rounded font-semibold hover:bg-teal-700">Lưu</button>
           <button type="button" data-op="deleteHacLeaveBalance" class="bg-gray-200 text-gray-700 px-3 py-2 rounded font-semibold hover:bg-gray-300">🗑️ Xoá</button>

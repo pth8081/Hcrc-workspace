@@ -7,6 +7,7 @@
 //   ROSTER  - "Phân Ca Siêu Thị": Quản Lý Siêu Thị (hrShiftRosterManage lập lịch / hrShiftRosterImport up file / hrShiftSwapApprove
 //             duyệt đổi ca — 2 quyền độc lập, 1 người có thể chỉ có 1 trong 2) + HR/admin (cả 2).
 //   MANAGE  - "Quản Lý": HR (hrAttendanceManage) — bảng công toàn công ty, chốt làm thêm, nghỉ phép & nghỉ bù, lượt chấm gốc.
+//   REPORT  - "Báo Cáo": xem module-conghop-phep.js.
 //   CONFIG  - "Cấu Hình": cùng quyền với MANAGE — giờ hành chính/ngày lễ/mẫu ca/hệ số làm thêm/máy chấm công.
 // Toàn bộ collection dbo.Records (attendanceRecords/leaveBalances/leaveRequests/shiftRoster/
 // shiftSwapRequests) đã được SERVER lọc quyền xem sẵn trong GET /api/data (xem routes/data.js) — client
@@ -44,6 +45,8 @@ function canApproveHacLeave(user) { return !!(user?.perms?.admin || user?.perms?
 function canManageHacRoster(user) { return !!(user?.perms?.admin || user?.perms?.hrAttendanceManage || user?.perms?.hrShiftRosterManage); }
 // Lịch và up file của mọi siêu thị cần cả tab Quản Lý (khớp routes/shiftRosterImport.js).
 function isHacRosterCompanyWide(user) { return !!(user?.perms?.admin || (user?.perms?.hrAttendanceManage && hasModuleAccess(user, 'hrAttendanceManageTab'))); }
+// Báo Cáo: Quản Lý Công/Phép và Quản Trị xem toàn công ty; quyền hrAttendanceReport xem đơn vị của mình (khớp routes/annualLeave.js).
+function canViewHacReport(user) { return (hasModuleAccess(user, 'hrAttendanceManageTab') && canManageHacAttendance(user)) || !!(user?.perms?.hrAttendanceReport && user.dept); }
 function canImportHacRoster(user) { return isHacRosterCompanyWide(user) || !!user?.perms?.hrShiftRosterImport; }
 function canViewHacRosterGrid(user) { return canImportHacRoster(user) || !!user?.perms?.hrShiftRosterManage; }
 function canApproveHacSwap(user) { return !!(user?.perms?.admin || user?.perms?.hrAttendanceManage || user?.perms?.hrShiftSwapApprove); }
@@ -114,12 +117,13 @@ function renderHrAttendanceModule() {
   const canSelf = hasModuleAccess(currentUser, 'hrAttendanceSelf');
   const canApprove = hasModuleAccess(currentUser, 'hrAttendanceApproveTab') && canOpenHacApprove(currentUser);
   const canRoster = hasModuleAccess(currentUser, 'hrAttendanceRosterTab') && (canViewHacRosterGrid(currentUser) || canApproveHacSwap(currentUser));
-  const canManageView = hasModuleAccess(currentUser, 'hrAttendanceManageTab') && canManageHacAttendance(currentUser);
+  const canManageView = hasModuleAccess(currentUser, 'hrAttendanceManageTab') && canManageHacAttendance(currentUser), canReport = canViewHacReport(currentUser);
+  document.getElementById('btnHacViewReport').classList.toggle('hidden', !canReport);
   document.getElementById('btnHacViewSelf').classList.toggle('hidden', !canSelf);
   document.getElementById('btnHacViewApprove').classList.toggle('hidden', !canApprove);
   document.getElementById('btnHacViewRoster').classList.toggle('hidden', !canRoster);
   ['btnHacViewManage', 'btnHacViewConfig'].forEach(id => document.getElementById(id).classList.toggle('hidden', !canManageView));
-  const hacViewOrder = [['SELF', canSelf], ['APPROVE', canApprove], ['ROSTER', canRoster], ['MANAGE', canManageView], ['CONFIG', canManageView]];
+  const hacViewOrder = [['SELF', canSelf], ['APPROVE', canApprove], ['ROSTER', canRoster], ['MANAGE', canManageView], ['REPORT', canReport], ['CONFIG', canManageView]];
   const curHacView = hacViewOrder.find(([v]) => v === activeHrAttendanceView);
   if (!curHacView || !curHacView[1]) {
     const fallback = hacViewOrder.find(([, ok]) => ok);
@@ -133,9 +137,9 @@ PANE_GROUPS.hrAttendance = {
   barId: 'hacManagePaneBar', rootId: 'hacViewManage', tab: () => activeHrAttendanceView,
   panes: {
     MANAGE: [['ATTENDANCE', '🕐 Bảng Công'], ['OTSETTLE', '⏱️ Chốt Làm Thêm'], ['LEAVE', '🌴 Nghỉ Phép & Nghỉ Bù'], ['OTCOMP', '🌙 Quỹ Nghỉ Bù'], ['PUNCH', '🧾 Lượt Chấm Gốc']],
-    CONFIG: [['HOURS', '🏢 Giờ Hành Chính & Ngày Lễ'], ['SHIFT', '🕒 Mẫu Ca'], ['OTCONFIG', '📐 Hệ Số Làm Thêm'], ['DEVICE', '🔗 Máy Chấm Công']]
+    CONFIG: [['HOURS', '🏢 Giờ Hành Chính & Ngày Lễ'], ['SHIFT', '🕒 Mẫu Ca'], ['POLICY', '🌴 Quy Định Phép'], ['OTCONFIG', '📐 Hệ Số Làm Thêm'], ['DEVICE', '🔗 Máy Chấm Công']]
   },
-  onShow: { OTSETTLE: () => loadHacOtSettle(), OTCOMP: () => loadHacOtComp(), OTCONFIG: () => loadHacOtConfig() }
+  onShow: { LEAVE: () => loadHacMgrLeave(), POLICY: () => loadHacPolicy(), OTSETTLE: () => loadHacOtSettle(), OTCOMP: () => loadHacOtComp(), OTCONFIG: () => loadHacOtConfig() }
 };
 let hacOtPending = null; // null = chưa tải
 PANE_GROUPS.hrSelf = {
@@ -154,7 +158,7 @@ PANE_GROUPS.hrRoster = {
   // Không đếm đơn của chính mình (server không cho tự duyệt), giống Trung tâm Phê Duyệt.
   pending: () => ({ SWAP: (DB.shiftSwapRequests || []).filter(s => s.status === 'PENDING' && (!DB.myEmployeeCode || ![s.requesterEmployeeCode, s.targetEmployeeCode].includes(DB.myEmployeeCode))).length })
 };
-const HAC_VIEW_IDS = { SELF: 'Self', APPROVE: 'Approve', ROSTER: 'Roster', MANAGE: 'Manage', CONFIG: 'Config' };
+const HAC_VIEW_IDS = { SELF: 'Self', APPROVE: 'Approve', ROSTER: 'Roster', MANAGE: 'Manage', REPORT: 'Report', CONFIG: 'Config' };
 const hacViewRootId = (v) => `hacView${v === 'CONFIG' ? 'Manage' : HAC_VIEW_IDS[v]}`;
 function setHrAttendanceView(view) {
   // LỖ HỔNG THẬT ĐÃ VÁ (10/2026, phát hiện qua rà soát phân quyền/module-visibility): hàm này TRƯỚC ĐÂY
@@ -173,8 +177,9 @@ function setHrAttendanceView(view) {
     MANAGE: hasModuleAccess(currentUser, 'hrAttendanceManageTab') && canManageHacAttendance(currentUser)
   };
   hacViewAllowed.CONFIG = hacViewAllowed.MANAGE;
+  hacViewAllowed.REPORT = canViewHacReport(currentUser);
   if (!hacViewAllowed[view]) {
-    const fallback = ['SELF', 'APPROVE', 'ROSTER', 'MANAGE', 'CONFIG'].find(v => hacViewAllowed[v]);
+    const fallback = ['SELF', 'APPROVE', 'ROSTER', 'MANAGE', 'REPORT', 'CONFIG'].find(v => hacViewAllowed[v]);
     if (!fallback) return; // Không có quyền vào BẤT KỲ view nào — không vẽ/hiện gì cả.
     view = fallback;
   }
@@ -200,6 +205,7 @@ function setHrAttendanceView(view) {
   else if (view === 'ROSTER') renderHacRosterView();
   else if (view === 'MANAGE') renderHacManageView();
   else if (view === 'CONFIG') renderHacConfigView();
+  else if (view === 'REPORT') renderHacReportView();
   renderPaneBar('hrAttendance');
   // Vào lại tab lớn thì mở đúng tab con đã nhớ: tab con đó cũng phải tự tải dữ liệu như khi bấm vào.
   if (view === 'MANAGE' || view === 'CONFIG') PANE_GROUPS.hrAttendance.onShow[document.querySelector('#hacManagePaneBar [aria-current]')?.dataset.arg1]?.();
@@ -215,12 +221,7 @@ function renderHacSelfView() {
   const workModel = hacMyWorkModel();
   document.getElementById('hacSelfWorkModel').textContent = workModel === 'SHIFT_BASED' ? '🏬 Siêu Thị (theo ca)' : '🏢 Văn Phòng (giờ hành chính)';
 
-  const year = new Date().getFullYear();
-  const balance = (DB.leaveBalances || []).find(b => b.employeeCode === myCode && b.year === year);
-  document.getElementById('hacSelfLeaveBalance').textContent = balance
-    ? `${hacNum(balance.totalDays - balance.usedDays - hacPendingAnnual(myCode, year))} / ${hacNum(balance.totalDays)} ngày${hacPendingAnnual(myCode, year) ? ` (đang chờ duyệt ${hacNum(hacPendingAnnual(myCode, year))})` : ''}`
-    : 'Chưa có dữ liệu';
-
+  loadHacMyLeave();
   loadHacSelfBoard();
   loadHacOtSelf();
 
@@ -282,6 +283,7 @@ function onHacLrTypeChange() {
   const type = document.getElementById('hacLrType').value, isHourly = isHacHourlyLeave(type), hint = document.getElementById('hacLrCompHint');
   hint.classList.toggle('hidden', !type.startsWith('COMP'));
   hint.textContent = type.startsWith('COMP') ? `Quỹ nghỉ bù còn ${hacOtSelf ? hacCompText(hacOtSelf) : '...'}. Nghỉ một ngày trừ ${hacOtSelf?.hoursPerDay || 8} giờ.` : '';
+  updateHacLeaveHint();
   document.getElementById('hacLrWholeDayWrap').classList.toggle('hidden', isHourly);
   document.getElementById('hacLrHourlyWrap').classList.toggle('hidden', !isHourly);
 }
@@ -782,9 +784,6 @@ function renderHacManageView() {
   initHacPunchFilters();
   initHacOtSettleFilters();
   reloadHacBoard();
-  renderHacManageLeaveBalanceTable();
-  loadHacMgrComp();
-  loadHacEmployeeDirectory().then(renderHacManageLeaveBalanceTable);
 }
 function renderHacConfigView() {
   loadHacSource();
@@ -1203,51 +1202,6 @@ async function deleteHacAttendanceRecord() {
   }
 }
 
-// Số ngày phép năm của các đơn đang chờ duyệt: nộp đơn là tạm trừ ngay.
-const hacPendingAnnual = (code, year) => (DB.leaveRequests || []).filter(r => r.employeeCode === code && r.leaveType === 'ANNUAL' && r.status === 'PENDING' && Number(r.fromDate.slice(0, 4)) === year).reduce((s, r) => s + (r.daysCount || 0), 0);
-let hacMgrComp = null; // { rows, hoursPerDay } từ /api/overtime/comp
-async function loadHacMgrComp() {
-  try { hacMgrComp = await hacOtApi('/comp'); } catch (err) { hacMgrComp = { error: err.message }; }
-  renderHacManageLeaveBalanceTable();
-}
-function renderHacManageLeaveBalanceTable() {
-  const thisYear = new Date().getFullYear(), comp = new Map((hacMgrComp?.rows || []).map(r => [r.employeeCode, r]));
-  const list = [...(DB.leaveBalances || [])].sort((a, b) => b.year - a.year || (a.employeeCode || '').localeCompare(b.employeeCode || ''));
-  // Có giờ nghỉ bù mà chưa có quỹ phép năm nay thì vẫn phải hiện.
-  const has = new Set(list.filter(b => b.year === thisYear).map(b => b.employeeCode));
-  list.unshift(...[...comp.values()].filter(r => !has.has(r.employeeCode)).map(r => ({ employeeCode: r.employeeCode, year: thisYear, none: true })));
-  const body = document.getElementById('hacMgrLeaveBalanceBody');
-  document.getElementById('hacMgrLeaveBalanceEmpty').classList.toggle('hidden', list.length > 0);
-  const compCell = (b) => {
-    if (b.year !== thisYear) return '';
-    if (!hacMgrComp) return '⏳';
-    if (hacMgrComp.error) return `<span class="text-red-700" title="${escapeHtml(hacMgrComp.error)}">không tải được</span>`;
-    const left = comp.get(b.employeeCode)?.left || 0;
-    return `${hacNum(left)} giờ (${hacNum(left / hacMgrComp.hoursPerDay)} ngày)`;
-  };
-  const nameOf = (code) => comp.get(code)?.name || hacEmployeeNameByCode(code);
-  body.innerHTML = list.map(b => {
-    const waiting = b.none ? 0 : hacPendingAnnual(b.employeeCode, b.year);
-    return `
-    <tr class="border-b hover:bg-gray-50${b.none ? '' : ` cursor-pointer" data-op="openHacAdjustLeaveBalanceModal" data-arg0="${b.id}`}">
-      <td class="p-2"><b class="font-mono">${escapeHtml(b.employeeCode)}</b> ${escapeHtml(nameOf(b.employeeCode) || '')}</td>
-      <td class="p-2">${b.year}</td>
-      <td class="p-2">${b.none ? '—' : hacNum(b.totalDays)}</td>
-      <td class="p-2">${b.none ? '—' : hacNum(b.usedDays)}</td>
-      <td class="p-2">${b.none ? '—' : hacNum(waiting)}</td>
-      <td class="p-2 font-bold">${b.none ? 'Chưa có quỹ phép' : `${hacNum(b.totalDays - b.usedDays - waiting)} ngày`}</td>
-      <td class="p-2 font-bold">${compCell(b)}</td>
-      <td class="p-2">${b.none ? '' : `<button type="button" data-op="openHacAdjustLeaveBalanceModal" data-arg0="${b.id}" class="bg-slate-600 text-white px-2 py-1 rounded text-[11px] font-bold hover:bg-slate-700">Sửa</button>`}</td>
-    </tr>`;
-  }).join('');
-}
-
-function hacApplyLeaveBalanceUpdate(item) {
-  DB.leaveBalances = DB.leaveBalances || [];
-  const idx = DB.leaveBalances.findIndex(b => b.id === item.id);
-  if (idx >= 0) DB.leaveBalances[idx] = item; else DB.leaveBalances.unshift(item);
-}
-
 function openHacLeaveBalanceModal() {
   document.getElementById('hacLeaveBalanceForm').reset();
   document.getElementById('hacLbYear').value = new Date().getFullYear();
@@ -1264,50 +1218,8 @@ async function submitHacLeaveBalance(e) {
   try {
     await callCreateAction('leaveBalances', { employeeCode, year, totalDays });
     closeHacLeaveBalanceModal();
-    await initDatabase(currentUser);
-    renderHacManageLeaveBalanceTable();
+    loadHacMgrLeave();
     alert('✅ Đã tạo bảng phép năm.');
-  } catch (err) {
-    alert('⛔ ' + err.message);
-  }
-}
-
-function openHacAdjustLeaveBalanceModal(id) {
-  const b = (DB.leaveBalances || []).find(x => x.id === Number(id));
-  if (!b) return;
-  document.getElementById('hacAdjLbId').value = b.id;
-  document.getElementById('hacAdjLbTotalDays').value = b.totalDays;
-  document.getElementById('hacAdjLbUsedDays').value = b.usedDays;
-  document.getElementById('hacAdjustLeaveBalanceModal').classList.remove('hidden');
-}
-function closeHacAdjustLeaveBalanceModal() { document.getElementById('hacAdjustLeaveBalanceModal').classList.add('hidden'); }
-
-async function submitHacAdjustLeaveBalance(e) {
-  e.preventDefault();
-  const id = Number(document.getElementById('hacAdjLbId').value);
-  const totalDays = document.getElementById('hacAdjLbTotalDays').value;
-  const usedDays = document.getElementById('hacAdjLbUsedDays').value;
-  try {
-    const result = await callRecordAction('leaveBalances', id, 'adjust', {
-      totalDays: totalDays === '' ? undefined : Number(totalDays),
-      usedDays: usedDays === '' ? undefined : Number(usedDays)
-    });
-    hacApplyLeaveBalanceUpdate(result.item);
-    closeHacAdjustLeaveBalanceModal();
-    renderHacManageLeaveBalanceTable();
-  } catch (err) {
-    alert('⛔ ' + err.message);
-  }
-}
-
-async function deleteHacLeaveBalance() {
-  const id = Number(document.getElementById('hacAdjLbId').value);
-  if (!confirm('Xoá vĩnh viễn bảng phép năm này?')) return;
-  try {
-    await callRecordAction('leaveBalances', id, 'delete', {});
-    DB.leaveBalances = (DB.leaveBalances || []).filter(b => b.id !== id);
-    closeHacAdjustLeaveBalanceModal();
-    renderHacManageLeaveBalanceTable();
   } catch (err) {
     alert('⛔ ' + err.message);
   }
@@ -1802,9 +1714,6 @@ function initHacOtSettleFilters() {
     to.value = hacLocalDay(now);
     from.value = hacLocalDay(new Date(now.getFullYear(), now.getMonth() - 1, 1));
   }
-  // Mở lại đúng tab con đang nhớ thì onShow không chạy: tự nạp.
-  const key = getPaneRemembered().hrAttendance?.MANAGE;
-  if (PANE_GROUPS.hrAttendance.onShow[key]) PANE_GROUPS.hrAttendance.onShow[key]();
 }
 const hacOtsQuery = () => new URLSearchParams([['from', 'hacOtsFrom'], ['to', 'hacOtsTo'], ['status', 'hacOtsStatus'], ['dept', 'hacOtsDept'], ['q', 'hacOtsQ']].map(([k, id]) => [k, document.getElementById(id).value.trim()]));
 async function loadHacOtSettle() {

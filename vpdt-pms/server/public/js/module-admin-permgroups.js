@@ -667,6 +667,7 @@ const PERM_KEY_VN_LABELS = {
   "hrReportView": "Nhân Sự — 📊 Xem Báo Cáo Nhân Sự (không kèm 2 quyền Quản Lý ở trên)",
   "hrShiftRosterManage": "Nhân Sự — 📅 Lập Lịch Phân Ca (Quản Lý Siêu Thị)",
   "hrShiftRosterImport": "Nhân Sự — 📤 Up Lịch Phân Ca Bằng File (Giám Đốc Siêu Thị)",
+  "hrAttendanceReport": "Nhân Sự — 📊 Xem Báo Cáo Công & Phép Đơn Vị Mình (Giám Đốc Siêu Thị, Trưởng Phòng)",
   "hrShiftSwapApprove": "Nhân Sự — 🔁 Duyệt Đổi Ca (Quản Lý Siêu Thị)",
   "hrTaskTemplateManage": "Nhân Sự — 📋 Quản Lý Checklist Mẫu (Onboarding/Offboarding)",
   "hrViewAll": "Nhân Sự — 👁️ Xem Toàn Bộ Quy Trình Onboarding/Offboarding (CHỈ xem tiến độ, KHÔNG thao tác được task/quy trình — cần thêm \"Toàn Quyền Thao Tác\" ở trên nếu muốn ghi)",

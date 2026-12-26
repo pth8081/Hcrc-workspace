@@ -550,13 +550,15 @@ const SENIORITY_YEARS_PER_EXTRA_DAY = 5;
 
 // startDate: ngày vào làm (ISO); year: năm cần tính. Nếu vào làm giữa năm -> pro-rate theo số tháng
 // còn lại trong năm đó; nếu đã làm đủ từ đầu năm -> đủ 12 (+ thâm niên).
-function computeAnnualLeaveDays(startDateStr, year, referenceDate) {
+// policy: quy định phép ở Cấu Hình (lib/annualLeave.js); không truyền thì 12 ngày, 5 năm cộng 1 ngày.
+function computeAnnualLeaveDays(startDateStr, year, policy = {}) {
+  const baseDays = Number(policy.baseDays) || BASE_ANNUAL_DAYS, perExtra = policy.seniorityYears ?? SENIORITY_YEARS_PER_EXTRA_DAY;
   const start = new Date(startDateStr + 'T00:00:00');
   const yearStart = new Date(`${year}-01-01T00:00:00`);
   const seniorityYears = Math.max(0, Math.floor((new Date(`${year}-12-31`) - start) / (365.25 * 86400000)));
-  const seniorityBonus = Math.floor(seniorityYears / SENIORITY_YEARS_PER_EXTRA_DAY);
+  const seniorityBonus = perExtra > 0 ? Math.floor(seniorityYears / perExtra) : 0;
   if (start <= yearStart) {
-    return Math.round((BASE_ANNUAL_DAYS + seniorityBonus) * 10) / 10;
+    return Math.round((baseDays + seniorityBonus) * 10) / 10;
   }
   // LỖI ĐÃ VÁ (đợt audit chuyên sâu mới, mức Trung bình): `start` dựng bằng giờ LOCAL (không hậu tố Z,
   // dòng trên) — so sánh đúng phải dùng getFullYear() (local) như phần còn lại của hàm, không phải
@@ -566,7 +568,7 @@ function computeAnnualLeaveDays(startDateStr, year, referenceDate) {
   // nhân viên còn chưa đi làm) — hàm rơi vào nhánh pro-rate và trả về BASE_ANNUAL_DAYS đầy đủ thay vì 0.
   if (start.getFullYear() > year) return 0;
   const monthsRemaining = 12 - start.getMonth();
-  const proRated = Math.round((BASE_ANNUAL_DAYS / 12) * monthsRemaining * 10) / 10;
+  const proRated = Math.round((baseDays / 12) * monthsRemaining * 10) / 10;
   return Math.round((proRated + seniorityBonus) * 10) / 10;
 }
 
@@ -587,12 +589,12 @@ function defaultLeaveBalance(employeeCode, year, totalDays) {
 
 // Gọi lúc HR_Process (ONBOARDING) Stage=COMPLETED — idempotent (không tạo trùng nếu đã có balance năm
 // hiện tại cho employeeCode này, VD Onboarding hoàn tất lại lần 2 do sửa quy trình trước đó).
-function ensureLeaveBalanceForYear(list, employeeCode, startDateStr, year) {
+function ensureLeaveBalanceForYear(list, employeeCode, startDateStr, year, policy = {}) {
   const arr = list || [];
   const existing = arr.find(b => b.employeeCode === employeeCode && b.year === year);
   if (existing) return { list: arr, created: null };
-  const totalDays = computeAnnualLeaveDays(startDateStr, year);
-  const created = defaultLeaveBalance(employeeCode, year, totalDays);
+  const totalDays = computeAnnualLeaveDays(startDateStr, year, policy);
+  const created = { ...defaultLeaveBalance(employeeCode, year, totalDays), baseDays: Number(policy.baseDays) || BASE_ANNUAL_DAYS };
   return { list: [...arr, created], created };
 }
 
@@ -771,8 +773,9 @@ function applyCancelLeaveRequest(request, actorUsername) {
 // ở đây là ATOMIC — điểm gác THẬT duy nhất, không chỉ dựa vào 1 lượt kiểm tra sơ bộ trước đó.
 function deductLeaveBalance(balance, daysCount) {
   const usedDays = Math.round(((balance.usedDays || 0) + daysCount) * 10) / 10;
-  if (usedDays > (balance.totalDays || 0) + 0.01) {
-    throw new HttpError(409, `Duyệt đơn này sẽ vượt quá quỹ phép năm còn lại (đã dùng ${balance.usedDays || 0}/${balance.totalDays || 0} ngày, đơn này xin thêm ${daysCount} ngày) — kiểm tra lại các đơn khác đang chờ duyệt của nhân viên này trước khi duyệt tiếp.`);
+  const limit = (balance.totalDays || 0) + (balance.extraDays || 0) + (balance.carryDays || 0); // gồm phép cộng thêm và phép năm trước chuyển sang
+  if (usedDays > limit + 0.01) {
+    throw new HttpError(409, `Duyệt đơn này sẽ vượt quá quỹ phép năm còn lại (đã dùng ${balance.usedDays || 0}/${limit} ngày, đơn này xin thêm ${daysCount} ngày) — kiểm tra lại các đơn khác đang chờ duyệt của nhân viên này trước khi duyệt tiếp.`);
   }
   return Object.assign({}, balance, { usedDays, updatedAt: nowVN() });
 }
