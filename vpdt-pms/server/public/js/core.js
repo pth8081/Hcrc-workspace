@@ -13831,7 +13831,7 @@ function eSignHashHTML(hash) {
 function eSignColumnHTML(x) {
   const title = x.at && x.username ? getUserJobTitle(x.username) : '';
   return `<div class="as-sign-col"><span class="as-sign-role">${escapeHtml(x.role)}</span>${x.at
-    ? `<div class="as-sign-stamp">${escapeHtml(x.stamp)}</div><div class="as-sign-name">${escapeHtml(x.name || '')}</div>${title ? `<div class="as-sign-jobtitle">${escapeHtml(title)}</div>` : ''}<div class="as-sign-time">Lúc: ${escapeHtml(x.at)}</div>${x.comment ? `<div class="as-sign-comment">"${escapeHtml(x.comment)}"</div>` : ''}${eSignHashHTML(x.hash)}`
+    ? `<div class="as-sign-stamp">${escapeHtml(x.stamp)}</div><div class="as-sign-name">${escapeHtml(x.name || '')}</div>${title ? `<div class="as-sign-jobtitle">${escapeHtml(title)}</div>` : ''}${x.at.trim() ? `<div class="as-sign-time">Lúc: ${escapeHtml(x.at)}</div>` : ''}${x.comment ? `<div class="as-sign-comment">"${escapeHtml(x.comment)}"</div>` : ''}${eSignHashHTML(x.hash)}`
     : `<div class="as-sign-time" data-style="margin-top:44px;">${escapeHtml(x.wait || 'Chưa ký')}</div>${x.name ? `<div class="as-sign-name">${escapeHtml(x.name)}</div>` : ''}`}</div>`;
 }
 // Dòng "ai đã ký" hiện trong bảng, danh sách.

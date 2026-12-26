@@ -45,6 +45,11 @@
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
+/* Khung xem trước: nội dung ngắn thì nằm giữa, dài hơn khung thì bắt đầu từ mép trên (justify-content:center làm phần đầu bị cắt, không cuộn tới được). */
+#viewModalContent { justify-content: flex-start; }
+#viewModalContent > :first-child { margin-top: auto; }
+#viewModalContent > :last-child { margin-bottom: auto; }
+
 /* .approval-slip — khung "Phiếu Phê Duyệt" dùng chung (Xe/Văn Bản Trình/Văn Phòng, xem
    buildApprovalSlipShellHTML() ở public/js/core.js) — TRƯỚC ĐÂY nhúng qua khối <style> ngay trong
    HTML trả về (bị CSP styleSrc chặn khi hiện ở màn xem trực tiếp trong app). Nội dung y hệt hằng số
