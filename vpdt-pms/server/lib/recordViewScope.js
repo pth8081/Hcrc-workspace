@@ -1597,16 +1597,21 @@ function filterLeaveBalancesForUser(items, user, appData) {
 // tự động thấy đơn nghỉ phép cấp dưới — Phần G tài liệu thiết kế: "hrLeaveApprove: Quản lý duyệt đơn
 // nghỉ phép cấp dưới", tức đây là 1 quyền phải cấp riêng, không suy ra tự động từ managerUsername) +
 // hrAttendanceManage/admin.
-function canViewLeaveRequest(user, item, appData) {
+function canViewLeaveRequest(user, item, appData, ctx) {
   if (!user) return false;
   if (canSeeHacManageAll(user)) return true;
   const empUsername = resolveEmployeeUsername(item.employeeCode, appData?.employeeProfiles);
   if (!empUsername) return false;
   if (empUsername === user.username) return true;
+  // Người duyệt theo Quy Trình Duyệt (lib/attendanceFlow.js), không cần quyền riêng.
+  if (item.approval) return require('./attendanceFlow').canSeeLeave(user, item, appData, ctx);
+  // Đơn nộp trước khi có Quy Trình Duyệt: quản lý có quyền Duyệt nghỉ phép.
   return !!(user.perms?.hrLeaveApprove && hasModuleAccessServer(user, 'hrAttendanceApproveTab') && isManagerOf(user.username, empUsername, appData?.users));
 }
+// Kèm tên nhân viên, đơn đang chờ ai và người xem có được duyệt không (lib/attendanceFlow.js viewLeave).
 function filterLeaveRequestsForUser(items, user, appData) {
-  return (items || []).filter(r => canViewLeaveRequest(user, r, appData));
+  const flow = require('./attendanceFlow'), ctx = flow.context(appData?.[flow.CONFIG_KEY], appData?.users);
+  return (items || []).filter(r => canViewLeaveRequest(user, r, appData, ctx)).map(r => flow.viewLeave(r, user, appData, ctx));
 }
 
 // shiftRoster (Siêu Thị — lịch phân ca): Quản Lý Siêu Thị (hrShiftRosterManage) chỉ thấy ĐÚNG siêu thị

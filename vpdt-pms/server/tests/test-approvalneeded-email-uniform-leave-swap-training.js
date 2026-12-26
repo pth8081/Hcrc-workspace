@@ -171,11 +171,9 @@ async function scenario(name, fn) {
   });
 
   // ==========================================================================
-  // 3) Nghỉ Phép: người nộp đơn (nv1) có quản lý trực tiếp "tp1" (CÓ hrLeaveApprove) -> tp1 PHẢI có mặt;
-  // "tp_other_store" có cờ hrLeaveApprove nhưng KHÔNG phải quản lý của nv1 -> PHẢI bị loại trừ (resolveHacManagerChainApprovers
-  // chỉ dò đúng CHUỖI QUẢN LÝ của người nộp, không phải MỌI người có cờ). hr1 (hrAttendanceManage, công ty) luôn có mặt.
+  // 3) Nghỉ Phép: máy chủ trả sẵn những người đang phải duyệt đơn (Quy Trình Duyệt) -> email đúng những người đó, không tự suy ra ở trình duyệt.
   // ==========================================================================
-  await scenario('Nghỉ Phép: nộp đơn -> notifyUsersByEmail("HR_LEAVE", ...) đúng quản lý trực tiếp + HR, loại trừ người có cờ nhưng không phải quản lý', async () => {
+  await scenario('Nghỉ Phép: nộp đơn -> notifyUsersByEmail("HR_LEAVE", ...) đúng người duyệt bước 1 máy chủ trả về, chưa gửi Nhân Sự', async () => {
     const r = await page.evaluate(async () => {
       const tp1 = { username: 'tp1', name: 'Trưởng Phòng', dept: 'Kế Toán', role: 'NHANVIEN', jobTitle: null, perms: { admin: false, moduleAccess: {}, hrLeaveApprove: true } };
       const nv1 = { username: 'nv1', name: 'Nhân Viên Một', dept: 'Kế Toán', role: 'NHANVIEN', jobTitle: null, managerUsername: 'tp1', perms: { admin: false, moduleAccess: {} } };
@@ -183,7 +181,7 @@ async function scenario(name, fn) {
       finishLogin(nv1);
 
       window.__fetchHandlers['POST /api/create/leaveRequests'] = (body) => ({
-        status: 200, body: { ok: true, item: { id: 2001, employeeCode: 'NV1', leaveType: body.leaveType, fromDate: body.fromDate, toDate: body.toDate, status: 'PENDING', createdAt: '2026-11-01 10:00:00' } }
+        status: 200, body: { ok: true, item: { id: 2001, employeeCode: 'NV1', leaveType: body.leaveType, fromDate: body.fromDate, toDate: body.toDate, status: 'PENDING', waitingStep: 1, waitingFor: 'Trưởng Phòng', waitingUsernames: ['tp1'], createdAt: '2026-11-01 10:00:00' } }
       });
 
       document.getElementById('hacLrType').value = 'SICK';
@@ -197,8 +195,8 @@ async function scenario(name, fn) {
     });
     record('gửi ĐÚNG 1 lần email "HR_LEAVE"/"NOTIFY_APPROVAL_NEEDED"',
       r.emailCalls.length === 1 && r.emailCalls[0][0] === 'HR_LEAVE' && r.emailCalls[0][1] === 'NOTIFY_APPROVAL_NEEDED', JSON.stringify(r));
-    record('người nhận đúng [hr1, tp1] — quản lý trực tiếp CÓ cờ + HR công ty, loại trừ "tp_other_store" (có cờ nhưng không phải quản lý của nv1)',
-      JSON.stringify([...r.emailCalls[0][3]].sort()) === JSON.stringify(['hr1', 'tp1']), JSON.stringify(r.emailCalls[0]));
+    record('người nhận đúng [tp1]',
+      JSON.stringify([...r.emailCalls[0][3]].sort()) === JSON.stringify(['tp1']), JSON.stringify(r.emailCalls[0]));
   });
 
   // ==========================================================================

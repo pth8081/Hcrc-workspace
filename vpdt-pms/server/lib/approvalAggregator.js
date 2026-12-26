@@ -29,7 +29,8 @@ const {
   canApproveUniformTransfer, canDecideMeeting,
   assertNotSelfDecidingUniformTransfer
 } = require('./recordActions');
-const { canApproveLeaveRequest, assertShiftSwapApprover } = require('./attendance');
+const { assertShiftSwapApprover } = require('./attendance');
+const leaveFlow = require('./attendanceFlow');
 
 // resolveEmployeeUsername() — bản copy nhỏ của lib/recordViewScope.js (cùng tên, không export sẵn ở đó)
 // — thuần tra cứu dữ liệu (employeeCode -> username qua employeeProfiles), KHÔNG phải quyết định quyền
@@ -195,10 +196,12 @@ function computeMyPendingApprovalKeys(user, appData) {
       keys.push(`uniformTransfer:${t.id}`);
     });
   }
+  const leaveCtx = leaveFlow.context(appData[leaveFlow.CONFIG_KEY], appData.users), { leaveAction } = leaveFlow;
   (appData.leaveRequests || []).filter(r => r.status === 'PENDING').forEach(r => {
     const empUsername = resolveEmployeeUsername(r.employeeCode, appData.employeeProfiles);
     if (empUsername === user.username) return; // tự mình xin nghỉ, không tự duyệt được (khớp điều kiện client)
-    if (canApproveLeaveRequest(user, appData.users, empUsername)) keys.push(`leaveRequest:${r.id}`);
+    const act = leaveAction(user, r, appData, leaveCtx);
+    if (act && !act.substitute) keys.push(`leaveRequest:${r.id}`); // duyệt thay thì không nhắc, chỉ hiện trong Công & Phép
   });
   // Đổi ca — mirror ĐÚNG assertShiftSwapApprover() (lib/attendance.js, routes/records.js tái dùng cho
   // chính route duyệt thật): hrShiftSwapApprove CHỈ duyệt được đúng siêu thị mình quản lý

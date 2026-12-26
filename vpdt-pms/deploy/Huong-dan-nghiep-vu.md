@@ -15846,3 +15846,19 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.01 — Quy Trình Duyệt nhiều bước cho nghỉ phép, giải trình, làm thêm (26/12/2026)
+
+- **Phần quản lý rồi Nhân Sự**: quản lý duyệt trước (một hoặc nhiều bước, tối đa 6), bước cuối là Nhân Sự (quyền Quản Lý Công/Phép). Bật/tắt từng phần theo loại phiếu ở Công & Phép → ⚙️ Cấu Hình → **✅ Quy Trình Duyệt**, mặc định bật cả hai. Làm thêm luôn có bước Nhân Sự chốt giờ.
+- **Thêm bước**: Sửa một dòng → **➕ Thêm Bước**, mỗi bước gắn chức danh hoặc chọn đích danh, chọn được nhiều. Bước không có ai thì bỏ qua. Cùng một người ở hai bước liền nhau chỉ phải bấm một lần.
+- **Ai duyệt**, xét lần lượt: **theo người** → **theo phòng/siêu thị** → siêu thị còn lại theo dòng **Tất cả (mặc định)**: Giám đốc siêu thị, Cửa hàng trưởng cùng siêu thị. Người đã tách riêng cho người khác duyệt thì trưởng phòng
+  không thấy, không duyệt được nữa. Một bước có nhiều người thì một người duyệt là được. Người duyệt nằm trong chuỗi thì phiếu của chính họ bắt đầu từ bước sau. Chưa có ai thì phiếu chuyển thẳng Nhân Sự. Không phụ thuộc Cơ Cấu Tổ Chức.
+- Người được chọn duyệt **tự thấy tab Duyệt Phép & Giải Trình**, không cần cấp quyền riêng. Quyền cũ "Duyệt Đơn Nghỉ Phép" (`hrLeaveApprove`) chỉ còn dùng cho đơn và giải trình nộp trước bản này.
+- **Nhân Sự duyệt thay** khi quản lý vắng (tắt được): chỉ duyệt thay bước đang chờ; hết bước quản lý thì Nhân Sự duyệt luôn phần mình.
+- Chưa qua bước cuối thì chưa trừ phép, chưa sửa ngày công. Nhân viên thấy phiếu đang chờ ai. Có thông báo ở chuông cho người duyệt từng bước và cho người nộp khi có kết quả.
+- Màn cấu hình có danh sách **chưa có người duyệt** và ô kiểm tra **phiếu của một người sẽ do ai duyệt**.
+- **Quy Định Phép** thêm "Người Vào Giữa Năm": tính cả tháng vào làm (mặc định, vào tháng 5 được 8 ngày), tính nếu vào từ ngày 15 trở về trước, hoặc tính từ tháng sau (7 ngày). Áp dụng cho quỹ tạo sau khi lưu.
+- **Sửa logic**: đang duyệt hoặc huỷ đơn nghỉ mà lỗi giữa chừng thì hệ thống tự làm nốt phần phép và ngày công (10 phút một lần), không trừ hay hoàn hai lần. Người bị khoá tab Duyệt Đơn không duyệt được qua đường khác.
+  Phiếu không có ai duyệt được thì báo ngay lúc nộp. Ngày nghỉ sai định dạng bị chặn. Đổi tên phòng, chức danh, tài khoản thì cấu hình đổi theo.
+
+**Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. **Sau khi restart, vào Quy Trình Duyệt khai các phòng HO ngay**: chưa khai thì phiếu của khối văn phòng chuyển thẳng cho Nhân Sự, kể cả đơn làm thêm đang chờ.
+Đơn nghỉ và giải trình đang chờ từ trước vẫn duyệt theo cách cũ, một người duyệt là xong.

@@ -115,6 +115,7 @@ const { runDsmartAutoApplyScheduledPrices } = require('./jobs/dsmartAutoApplySch
 const { runDsmartRetryStoreFanOutQueue } = require('./jobs/dsmartRetryStoreFanOutQueue');
 const { syncOperationOrdersToDsmart16 } = require('./jobs/operationOrderApiSync');
 const { ensureLeaveBalancesForCurrentYear } = require('./jobs/leaveBalanceYearRollover');
+const { retryLeaveEffects } = require('./jobs/leaveEffectsRetry');
 const { checkWorkStatusAutoRevert } = require('./jobs/workStatusAutoRevert');
 const { checkReportPeriodDeadlineReminders } = require('./jobs/reportPeriodDeadlineReminder');
 const { checkPaymentDeadlineReminders } = require('./jobs/paymentDeadlineReminder');
@@ -281,6 +282,7 @@ app.use('/api/attendance-board', attendanceBoardRoutes);
 app.use('/api/shift-roster', shiftRosterImportRoutes);
 app.use('/api/overtime', require('./routes/overtime'));
 app.use('/api/annual-leave', require('./routes/annualLeave'));
+app.use('/api/attendance-flow', require('./routes/attendanceFlow'));
 // Nhân Sự > Lương (Module Lương) + Thông báo trong app dùng chung — xem lib/payroll.js/lib/notifications.js.
 app.use('/api/notifications', notificationsRoutes);
 app.use('/api/payroll', payrollRoutes);
@@ -662,6 +664,7 @@ async function start() {
       // Onboarding hoàn tất, không có gì tự tạo lại cho năm sau) — xem jobs/leaveBalanceYearRollover.js.
       ensureLeaveBalancesForCurrentYear();
       setInterval(ensureLeaveBalancesForCurrentYear, 24 * 60 * 60 * 1000);
+      setInterval(retryLeaveEffects, 10 * 60 * 1000);
       // Trả hồ sơ về "Đang làm việc" khi hết hạn "Đến ngày" của 1 đợt Thai Sản/Nghỉ Ốm Dài Ngày/Không
       // Lương do HỆ THỐNG TỰ ĐỘNG đặt (vá lỗ hổng thật 11/2026 — Báo Cáo Định Biên không đếm được những
       // hồ sơ này vì status/currentWorkStatusDetail trước đây hoàn toàn độc lập) — xem jobs/workStatusAutoRevert.js.

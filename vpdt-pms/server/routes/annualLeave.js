@@ -18,6 +18,7 @@ const { buildMultiSheetWorkbook } = require('../lib/adminExport');
 const attendance = require('../lib/attendance');
 const overtime = require('../lib/overtime');
 const leave = require('../lib/annualLeave');
+const flow = require('../lib/attendanceFlow');
 const { FIELDS, MAX_DAYS, buildTemplate, parseFile, planItem } = require('../lib/annualLeaveImport');
 const { receiveUpload } = require('./objectCatalogImport');
 const { loadPeople, toEmployee, buildRows } = require('./attendanceBoard');
@@ -63,6 +64,12 @@ async function loadScope(req) {
 }
 const byPerson = (list) => list.reduce((m, x) => { if (!m.has(x.employeeCode)) m.set(x.employeeCode, []); m.get(x.employeeCode).push(x); return m; }, new Map());
 
+// Phiếu nghỉ của mình sẽ do ai duyệt (nút Xem Quy Trình trên đơn nghỉ).
+router.get('/approvers', wrap('/approvers', async (req, res) => {
+  const ctx = flow.context(await getAppDataValue(flow.CONFIG_KEY), req.allUsers), steps = flow.newApproval('LEAVE', ctx.config), w = flow.waiting(req.freshUser, steps, ctx);
+  const chain = (steps.step1 ? flow.planOf(req.freshUser, ctx).steps : []).filter(x => x.users.length).map(x => x.users.map(u => u.name || u.username).join(' hoặc '));
+  res.json({ chain: steps.step2 || !chain.length ? [...chain, 'Nhân Sự'] : chain, usernames: w.usernames });
+}));
 router.get('/mine', wrap('/mine', async (req, res) => {
   if (!hasModuleAccessServer(req.freshUser, 'hrAttendanceSelf')) throw new HttpError(403, 'Bạn không có quyền xem mục này');
   const day = String(req.query.day || today());

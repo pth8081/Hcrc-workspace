@@ -482,3 +482,17 @@ trường gộp thành 1 "bộ lọc/panel") thì KHÔNG bắt buộc phải có
 riêng — quy tắc này áp dụng cho PANEL lọc (từ 2 trường trở lên, hoặc 1
 trường nhưng được trình bày như 1 khối panel riêng), không áp dụng máy móc
 cho từng ô tìm kiếm rời rạc có sẵn trong 1 bảng nhỏ.
+
+## Màn nhiều mục kéo dài phải chia tab con
+
+Người dùng chốt 26/12/2026: **"Tất cả những cái trang mà có nhiều ô, nhiều cái
+mục mà kéo dài ấy, thì phải thu gọn thành subtab nhé"** (ví dụ: tách Khối Văn
+Phòng và Siêu Thị thành 2 tab con). Áp dụng cho MỌI màn mới hoặc màn đang sửa:
+
+- Màn có từ 3 khối (bảng/form/danh sách) độc lập trở lên, hoặc phải cuộn quá
+  một màn hình để thấy khối sau, thì chia tab con.
+- Tab con cấp 1 trong module: dùng `PANE_GROUPS` + `data-pane` (`core.js`), tự
+  nhớ tab đang mở. Chia tiếp bên trong một tab con: dùng dải nút riêng như
+  `renderHacFlowTabs()` (`module-conghop-quytrinh.js`), không lồng `data-pane`.
+- Tab nào có việc cần xử lý thì hiện số ngay trên nút tab.
+- Ảnh demo gửi người dùng duyệt cũng phải theo đúng cách chia này.

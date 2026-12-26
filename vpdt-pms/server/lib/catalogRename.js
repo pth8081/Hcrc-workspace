@@ -4,7 +4,7 @@
 // index.html chỉ POST /api/data/<key> ghi đè cả mảng, không cascade) — RENAME cần route riêng vì
 // stores/jobTitles là mảng CHUỖI THÔ (khác contractTypes/carTypes có {key,label} ổn định — đổi label
 // không cần cascade vì mọi nơi tra theo "key", không theo chuỗi hiển thị).
-const { withLockedAppDataValue } = require('./appData');
+const { withLockedAppDataValue, getAppDataValue, setAppDataValueIfMissing } = require('./appData');
 const { renameFieldValueInCollection } = require('./recordStore');
 const { HttpError } = require('./httpErrors');
 
@@ -656,7 +656,22 @@ async function cascadeSubmissionTypeRename(oldLabel, newLabel) {
     (item.type === oldLabel ? { ...item, type: newLabel } : item));
 }
 
+// Quy Trình Duyệt Công & Phép (lib/attendanceFlow.js) lưu phòng/siêu thị, chức danh, tài khoản theo tên.
+async function renameInAttendanceFlow(field, oldValue, newValue) {
+  if (!(await getAppDataValue('attendanceFlow'))) {
+    // Chưa ai lưu cấu hình: chỉ cần ghi lại khi đổi đúng chức danh mặc định (Giám đốc siêu thị, Cửa hàng trưởng), nếu không siêu thị mất người duyệt.
+    const { DEFAULT_CONFIG, norm } = require('./attendanceFlow');
+    if (field !== 'jobTitle' || !DEFAULT_CONFIG.storeLevels.some(l => l.titles.some(t => norm(t) === norm(oldValue)))) return;
+    await setAppDataValueIfMissing('attendanceFlow', DEFAULT_CONFIG);
+  }
+  await withLockedAppDataValue('attendanceFlow', (cfg) => require('./attendanceFlow').renameInConfig(cfg, field, oldValue, newValue));
+}
+async function cascadeUsernameChangesToAttendanceFlow(renamed, deletedUsernames) {
+  for (const { oldValue, newValue } of renamed || []) await renameInAttendanceFlow('username', oldValue, newValue);
+  for (const name of deletedUsernames || []) await renameInAttendanceFlow('username', name, null);
+}
 async function cascadeStoreRename(oldValue, newValue) {
+  await renameInAttendanceFlow('dept', oldValue, newValue);
   // user.dept dùng CHUNG 1 field cho cả tên phòng ban (HO) lẫn tên siêu thị (phân biệt bằng posType) —
   // so trực tiếp giá trị, không cần lọc posType (1 dept/store name không thể vừa là tên phòng ban vừa
   // là tên siêu thị cùng lúc trong thực tế vận hành).
@@ -715,6 +730,7 @@ async function cascadeJobTitleGradeDefaultRename(oldValue, newValue) {
 // Đổi tên mà không cascade: tiêu chí của nhóm vẫn ghi TÊN CŨ -> không còn ai khớp được chức danh đó nữa
 // (mọi người đã đổi sang tên mới "rơi" khỏi nhóm), dù màn Quản Lý Danh Mục chỉ đơn giản đổi tên hiển thị.
 async function cascadePermGroupJobTitleRename(oldValue, newValue) {
+  await renameInAttendanceFlow('jobTitle', oldValue, newValue);
   await withLockedAppDataValue('permGroups', (list) => (Array.isArray(list) ? list : []).map(g => {
     if (!g || !Array.isArray(g.jobTitles) || !g.jobTitles.includes(oldValue)) return g;
     return { ...g, jobTitles: [...new Set(g.jobTitles.map(jt => (jt === oldValue ? newValue : jt)))] };
@@ -1711,6 +1727,6 @@ module.exports = {
   cascadeUsernameChangesToCarDriverAndOfficeReqTech, cascadeUsernameChangesToSubmissionOpinionRequestees,
   cascadeUsernameChangesToUniformTransferRequestedBy, cascadeUsernameChangesToForwardThreads,
   cascadeUsernameChangesToOperationEstimateAssignees,
-  cascadeUsernameChangesToShelfReconExtraRecipients, cascadeUsernameChangesToShelfThresholdExtraRecipients,
+  cascadeUsernameChangesToShelfReconExtraRecipients, cascadeUsernameChangesToShelfThresholdExtraRecipients, cascadeUsernameChangesToAttendanceFlow,
   cascadeEmployeeCodeRename
 };

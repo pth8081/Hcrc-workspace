@@ -1,0 +1,205 @@
+// lib/attendanceFlow.js — Quy trình duyệt Công & Phép (nghỉ phép, giải trình, làm thêm): một hoặc nhiều bước quản lý theo cấu hình, bước cuối là Nhân Sự.
+// Cấu hình riêng, không phụ thuộc Cơ Cấu Tổ Chức hay KPI. Phiếu giữ phần đang bật lúc nộp và chỗ đã duyệt tới đâu:
+//   approval: { step1: có phần quản lý, step2: có bước Nhân Sự, level: số bước quản lý đã xong, log: [{ step, by, name, at }] }
+// NGƯỜI duyệt thì luôn tính theo cấu hình hiện tại, nên đổi trưởng phòng là phiếu đang chờ chuyển sang người mới.
+// Dòng cấu hình: { id, depts | people, levels: [{ titles, usernames }] } ; bước theo chức danh lấy người trong chính đơn vị của người nộp.
+const { HttpError } = require('./httpErrors');
+
+const CONFIG_KEY = 'attendanceFlow';
+const KINDS = { LEAVE: 'Nghỉ phép, nghỉ bù', EXPLAIN: 'Giải trình công', OVERTIME: 'Làm thêm' };
+const DEFAULT_CONFIG = {
+  steps: { LEAVE: { step1: true, step2: true }, EXPLAIN: { step1: true, step2: true }, OVERTIME: { step1: true, step2: true } },
+  storeLevels: [{ titles: ['Giám đốc siêu thị', 'Cửa hàng trưởng'], usernames: [] }], hrSubstitute: true, deptRules: [], personRules: []
+};
+const MAX_RULES = 500, MAX_PICK = 300, MAX_LEVELS = 6;
+const norm = (s) => String(s || '').normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase();
+const list = (v) => (Array.isArray(v) ? [...new Set(v.map(x => String(x ?? '').trim()).filter(Boolean))] : []);
+const isStore = (u) => u?.posType === 'STORE';
+
+const levelsOf = (v) => (Array.isArray(v) ? v : []).map(l => ({ titles: list(l?.titles), usernames: list(l?.usernames) })).filter(l => l.titles.length || l.usernames.length);
+function resolveConfig(saved) {
+  const steps = Object.fromEntries(Object.keys(KINDS).map(k => [k, cleanSteps(k, saved?.steps?.[k])])), rows = (v) => (Array.isArray(v) ? v : []);
+  return {
+    steps, storeLevels: Array.isArray(saved?.storeLevels) ? levelsOf(saved.storeLevels) : structuredClone(DEFAULT_CONFIG.storeLevels), hrSubstitute: saved?.hrSubstitute !== false,
+    deptRules: rows(saved?.deptRules).map(r => ({ id: r?.id, depts: list(r?.depts), levels: levelsOf(r?.levels) })), personRules: rows(saved?.personRules).map(r => ({ id: r?.id, people: list(r?.people), levels: levelsOf(r?.levels) }))
+  };
+}
+// Tắt cả hai phần thì phiếu không ai duyệt: coi như bật bước Nhân Sự. Làm thêm luôn có bước Nhân Sự chốt giờ.
+function cleanSteps(kind, s) {
+  const step1 = s?.step1 !== false;
+  return { step1, step2: kind === 'OVERTIME' || !step1 || s?.step2 !== false };
+}
+
+// ----- Ai duyệt -----
+const indexes = new WeakMap(); // danh sách users dùng chung trong một lượt lọc nhiều đơn: dựng một lần
+function indexOf(users) {
+  let ix = indexes.get(users);
+  if (!ix) {
+    ix = { byName: new Map(), byDept: new Map() };
+    const add = (dept, title, user) => { if (!dept || !title) return; if (!ix.byDept.has(dept)) ix.byDept.set(dept, []); ix.byDept.get(dept).push({ user, title: norm(title) }); };
+    for (const u of users) {
+      ix.byName.set(u.username, u); add(u.dept, u.jobTitle, u);
+      for (const p of u.secondaryPositions || []) if (p && p.source !== 'HR_PROFILE') add(p.dept, p.jobTitle, u); // kiêm nhiệm
+    }
+    indexes.set(users, ix);
+  }
+  return ix;
+}
+function context(saved, users) { const config = resolveConfig(saved), all = users || []; return { config, users: all, ix: indexOf(all) }; }
+// Người bị khoá tài khoản hoặc khoá tab Duyệt Đơn không bấm duyệt được: không tính là người duyệt, để đơn không bị treo.
+function canOpenApprove(u) {
+  const { hasModuleAccessServer } = require('./recordViewScope');
+  return !!u && u.active !== false && hasModuleAccessServer(u, 'hrAttendance') && hasModuleAccessServer(u, 'hrAttendanceApproveTab');
+}
+const isHr = (u) => !!u?.perms?.hrAttendanceManage;
+const holders = (dept, titles, ctx) => { const want = new Set(titles.map(norm)); return [...new Set((ctx.ix.byDept.get(dept) || []).filter(x => want.has(x.title)).map(x => x.user))]; };
+
+// Các bước quản lý của một người. Thứ tự tìm: theo người → theo phòng/siêu thị → mặc định của siêu thị. → { steps: [{ no, users }], source, reason }
+// Bước không có ai duyệt được thì bỏ qua. Người nằm trong một bước (trưởng phòng, giám đốc siêu thị) thì phiếu của họ bắt đầu từ bước sau đó, không để đồng cấp hay cấp dưới duyệt.
+function planOf(person, ctx) {
+  if (!person) return { steps: [], source: null, reason: 'Chưa có tài khoản' };
+  const c = ctx.config, own = c.personRules.find(r => r.people.includes(person.username)), rule = own || c.deptRules.find(r => r.depts.includes(person.dept));
+  const levels = rule ? rule.levels : isStore(person) ? c.storeLevels : [], source = own ? 'PERSON' : rule ? 'DEPT' : isStore(person) ? 'STORE' : null;
+  const all = levels.map(l => [...new Set([...l.usernames.map(n => ctx.ix.byName.get(n)).filter(Boolean), ...holders(person.dept, l.titles, ctx)])]);
+  const mine = all.map(us => us.some(u => u.username === person.username)).lastIndexOf(true), steps = all.map((us, i) => ({ no: i + 1, users: i <= mine ? [] : us.filter(canOpenApprove) }));
+  let reason = '';
+  if (!steps.some(x => x.users.length)) {
+    const titles = [...new Set(levels.flatMap(l => l.titles))];
+    reason = !levels.length ? (source === 'STORE' ? 'Siêu thị chưa có cấu hình' : 'Phòng chưa có cấu hình') : mine >= 0 ? 'Là người duyệt của đơn vị, chưa chọn ai duyệt cho mình' : all.some(us => us.length) ? 'Người duyệt đã khoá tài khoản hoặc bị khoá tab Duyệt Đơn' : titles.length ? `Chưa có ai giữ chức danh ${titles.join(', ')}` : 'Người duyệt không còn tài khoản';
+  }
+  return { steps, source, reason };
+}
+
+// ----- Phiếu đang ở bước nào, người này làm được gì -----
+const newApproval = (kind, config) => ({ ...config.steps[kind], level: 0 });
+const hrUsers = (ctx, except) => ctx.users.filter(u => isHr(u) && u.username !== except && canOpenApprove(u));
+const within = (users, user) => users.some(u => u.username === user.username);
+// → { no, users } của bước quản lý đang chờ, hoặc { hr: true } khi đã tới Nhân Sự.
+function nextStep(person, approval, ctx) { return approval?.step1 === false ? null : planOf(person, ctx).steps.find((x, i) => i >= (approval?.level || 0) && x.users.length) || null; }
+function where(person, approval, ctx) {
+  const next = nextStep(person, approval, ctx);
+  if (next) return next;
+  // Đã qua phần quản lý mà không còn Nhân Sự nào khác: người duyệt bước quản lý cuối bấm lần nữa để hoàn tất, phiếu không bị treo.
+  if (approval?.level && !hrUsers(ctx, person?.username).length) { const last = planOf(person, ctx).steps.filter(x => x.users.length).at(-1); if (last) return last; }
+  return { hr: true, users: [] };
+}
+// Ghi nhận người này duyệt xong bước đang chờ. Các bước liền sau cũng do chính người đó duyệt thì qua luôn, không bắt bấm lại.
+function passStep(approval, user, person, ctx, at) {
+  const now = where(person, approval, ctx), next = { ...approval, level: now.hr ? approval.level || 0 : now.no, log: [...(approval.log || []), { step: now.hr ? null : now.no, by: user.username, name: user.name || user.username, at }] };
+  for (let w = nextStep(person, next, ctx); w && within(w.users, user); w = nextStep(person, next, ctx)) next.level = w.no;
+  return next;
+}
+// null: không được duyệt. final: bấm duyệt là xong phiếu. managersDone: bấm xong thì hết phần quản lý. substitute: Nhân Sự duyệt thay bước đang chờ.
+function actionFor(user, person, approval, ctx) {
+  if (!user || (person && person.username === user.username)) return null;
+  const now = where(person, approval, ctx), hr = isHr(user);
+  if (now.hr) return hr ? { hr: true, final: true, managersDone: true } : null;
+  const turn = within(now.users, user);
+  if (!turn && !(hr && ctx.config.hrSubstitute)) return null;
+  const managersDone = !nextStep(person, passStep(approval, user, person, ctx, ''), ctx);
+  // Người vừa duyệt bước quản lý cuối cũng là Nhân Sự, hoặc không còn Nhân Sự nào khác để duyệt: xong luôn, phiếu không bị treo.
+  return { step: now.no, managersDone, final: managersDone && (approval?.step2 === false || hr || !hrUsers(ctx, person?.username).length), ...(turn ? {} : { substitute: true }) };
+}
+// Người đang phải duyệt, để hiện tên và gửi thông báo.
+function waiting(person, approval, ctx) {
+  const now = where(person, approval, ctx), users = now.hr ? hrUsers(ctx, person?.username) : now.users;
+  return { step: now.hr ? null : now.no, hr: !!now.hr, usernames: users.map(u => u.username), text: now.hr ? 'Nhân Sự' : now.users.map(u => u.name || u.username).join(', ') };
+}
+// Có thể là người duyệt của ai đó không (để hiện tab Duyệt Đơn).
+function isApprover(user, ctx) {
+  if (!user) return false;
+  if (isHr(user)) return true;
+  const c = ctx.config, named = (levels) => levels.some(l => l.usernames.includes(user.username)), titled = (levels, depts) => levels.some(l => l.titles.length && depts.some(d => within(holders(d, l.titles, ctx), user)));
+  const deptOf = (n) => ctx.ix.byName.get(n)?.dept;
+  if (c.personRules.some(r => named(r.levels) || titled(r.levels, r.people.map(deptOf).filter(Boolean))) || c.deptRules.some(r => named(r.levels) || titled(r.levels, r.depts))) return true;
+  const mine = [user.dept, ...(user.secondaryPositions || []).map(p => p?.dept)].filter(d => d && (ctx.ix.byDept.get(d) || []).some(x => isStore(x.user)));
+  return named(c.storeLevels) || titled(c.storeLevels, mine);
+}
+
+// ----- Đơn nghỉ phép: bản gửi về trình duyệt -----
+const codeIndexes = new WeakMap(); // hồ sơ theo mã nhân viên, dựng một lần cho mỗi danh sách
+const personByCode = (code, employeeProfiles, ctx) => {
+  if (!employeeProfiles) return null;
+  if (!codeIndexes.has(employeeProfiles)) codeIndexes.set(employeeProfiles, new Map(employeeProfiles.map(p => [p.employeeCode, p.username])));
+  return ctx.ix.byName.get(codeIndexes.get(employeeProfiles).get(code)) || null;
+};
+// Đơn nộp trước bản này (không có approval) giữ cách duyệt cũ: một người duyệt là xong.
+function leaveAction(user, item, appData, ctx = context(appData?.[CONFIG_KEY], appData?.users)) {
+  const person = personByCode(item.employeeCode, appData?.employeeProfiles, ctx);
+  if (item.approval) return actionFor(user, person, item.approval, ctx);
+  return require('./attendance').canApproveLeaveRequest(user, appData?.users, person?.username) ? { hr: true, final: true, managersDone: true } : null;
+}
+function viewLeave(item, user, appData, ctx = context(appData?.[CONFIG_KEY], appData?.users)) {
+  const person = personByCode(item.employeeCode, appData?.employeeProfiles, ctx), base = { ...item, employeeName: person?.name || '', employeeDept: person?.dept || '' };
+  if (item.status !== 'PENDING') return base;
+  const act = leaveAction(user, item, appData, ctx), w = item.approval ? waiting(person, item.approval, ctx) : null;
+  return { ...base, myAction: !act ? null : act.substitute ? 'SUBSTITUTE' : 'TURN', waitingStep: w?.step || null, waitingHr: !!w?.hr, waitingFor: w?.text || '', waitingUsernames: w?.usernames || [] };
+}
+// Được xem đơn vì đang phải duyệt hoặc đã duyệt đơn đó.
+function canSeeLeave(user, item, appData, ctx) {
+  if (!canOpenApprove(user)) return false;
+  if ((item.approval?.log || []).some(x => x.by === user.username) || item.approverUsername === user.username) return true;
+  return item.status === 'PENDING' && !!item.approval && !!leaveAction(user, item, appData, ctx);
+}
+
+// ----- Cấu hình -----
+function cleanMain(input) {
+  const steps = {};
+  for (const [k, label] of Object.entries(KINDS)) {
+    const s = input?.steps?.[k];
+    if (typeof s?.step1 !== 'boolean' || (k !== 'OVERTIME' && typeof s?.step2 !== 'boolean')) throw new HttpError(400, `${label}: thiếu thông tin bật/tắt`);
+    if (k !== 'OVERTIME' && !s.step1 && !s.step2) throw new HttpError(400, `${label}: phải bật ít nhất một bước`);
+    steps[k] = { step1: s.step1, step2: k === 'OVERTIME' ? true : s.step2 };
+  }
+  return { steps, hrSubstitute: input?.hrSubstitute !== false };
+}
+function cleanRule(type, input, known) {
+  const need = (values, label, set) => {
+    if (!values.length) throw new HttpError(400, `Vui lòng chọn ${label}`);
+    if (values.length > MAX_PICK) throw new HttpError(400, `Chọn tối đa ${MAX_PICK} mục mỗi lần`);
+    const bad = values.find(v => !set.has(v));
+    if (bad) throw new HttpError(400, `"${bad.slice(0, 60)}" không còn trong danh sách, vui lòng tải lại trang`);
+    return values;
+  };
+  const target = type === 'PERSON' ? { people: need(list(input?.people), 'người cần cấu hình', known.usernames) } : type === 'DEPT' ? { depts: need(list(input?.depts), 'phòng hoặc siêu thị', known.depts) } : type === 'STORE' ? {} : null;
+  if (!target) throw new HttpError(400, 'Loại cấu hình không hợp lệ');
+  const raw = Array.isArray(input?.levels) ? input.levels : [];
+  if (!raw.length) throw new HttpError(400, 'Phải có ít nhất một bước duyệt');
+  if (raw.length > MAX_LEVELS) throw new HttpError(400, `Tối đa ${MAX_LEVELS} bước quản lý`);
+  const levels = raw.map((l, i) => {
+    const titles = list(l?.titles), usernames = list(l?.usernames);
+    if (!titles.length && !usernames.length) throw new HttpError(400, `Bước ${i + 1}: vui lòng chọn người duyệt`);
+    if (titles.length) need(titles, 'chức danh', known.titles);
+    if (usernames.length) need(usernames, 'người duyệt', known.usernames);
+    const both = target.people?.find(p => usernames.includes(p));
+    if (both) throw new HttpError(400, `Bước ${i + 1}: ${known.nameOf(both)} không thể tự duyệt phiếu của mình`);
+    return { titles, usernames };
+  });
+  return { ...target, levels };
+}
+// Mỗi phòng/mỗi người chỉ nằm trong một dòng: lưu dòng mới thì tự rút khỏi dòng cũ, dòng cũ trống thì bỏ.
+function saveRule(config, type, rule, id) {
+  if (type === 'STORE') return { ...config, storeLevels: rule.levels };
+  const key = type === 'PERSON' ? 'personRules' : 'deptRules', field = type === 'PERSON' ? 'people' : 'depts', rows = config[key];
+  if (id && !rows.some(r => r.id === id)) throw new HttpError(409, 'Dòng này vừa bị xoá, vui lòng tải lại trang');
+  const taken = new Set(rule[field]), nextId = id || Math.max(0, ...rows.map(r => r.id)) + 1;
+  const next = rows.map(r => (r.id === id ? { id, ...rule } : { ...r, [field]: r[field].filter(x => !taken.has(x)) })).filter(r => r[field].length);
+  if (!id) next.push({ id: nextId, ...rule });
+  if (next.length > MAX_RULES) throw new HttpError(400, `Tối đa ${MAX_RULES} dòng cấu hình`);
+  return { ...config, [key]: next };
+}
+function removeRule(config, type, id) { const key = type === 'PERSON' ? 'personRules' : 'deptRules'; return { ...config, [key]: config[key].filter(r => r.id !== id) }; }
+
+// ----- Đổi tên danh mục, đổi/xoá tài khoản (lib/catalogRename.js) -----
+const DELETED = '(đã xoá)'; // giữ chỗ người duyệt đã xoá tài khoản; không trùng tên đăng nhập nào, nên cấp lại tên cũ cho người mới không thừa kế quyền duyệt
+const swap = (arr, from, to) => [...new Set((arr || []).flatMap(x => (x === from ? (to ? [to] : []) : [x])))];
+// username: to rỗng = tài khoản đã xoá. Bước mất người duyệt cuối cùng vẫn giữ lại (DELETED) để hiện ở danh sách còn thiếu, không âm thầm bỏ bước.
+function renameInConfig(saved, field, from, to) {
+  if (!saved) return saved;
+  const c = resolveConfig(saved), byTitle = (arr) => [...new Set(arr.map(t => (norm(t) === norm(from) ? to : t)))];
+  const level = (l) => (field === 'jobTitle' ? { ...l, titles: byTitle(l.titles) } : field === 'username' ? { ...l, usernames: to || l.usernames.length + l.titles.length > 1 ? swap(l.usernames, from, to) : swap(l.usernames, from, DELETED) } : l);
+  const rows = (list, f, key) => list.map(r => ({ ...r, ...(field === key ? { [f]: swap(r[f], from, to) } : {}), levels: r.levels.map(level) })).filter(r => r[f].length);
+  return { ...saved, ...c, storeLevels: c.storeLevels.map(level), deptRules: rows(c.deptRules, 'depts', 'dept'), personRules: rows(c.personRules, 'people', 'username') };
+}
+
+module.exports = { CONFIG_KEY, KINDS, DEFAULT_CONFIG, MAX_LEVELS, resolveConfig, context, planOf, holders, hrUsers, newApproval, where, actionFor, waiting, passStep, isApprover, isHr, canOpenApprove, leaveAction, viewLeave, canSeeLeave, cleanMain, cleanRule, saveRule, removeRule, renameInConfig, norm, isStore };

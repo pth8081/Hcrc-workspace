@@ -103,12 +103,13 @@
         </div>
       </div>
 
-      <!-- ===== "Duyệt Nghỉ Phép" — quản lý trực tiếp có quyền hrLeaveApprove (+ HR/admin) ===== -->
+      <!-- ===== Duyệt Đơn — người duyệt theo Cấu Hình > Quy Trình Duyệt ===== -->
       <div id="hacViewApprove" class="hidden space-y-3">
         <div id="hacApprovePaneBar" class="hidden flex flex-wrap gap-x-4 gap-y-1 border-b"></div>
+        <label id="hacSubstituteWrap" class="hidden flex items-center gap-2 text-xs font-semibold text-gray-700"><input type="checkbox" id="hacSubstitute" data-op-change="onHacSubstituteChange" class="w-4 h-4"> Hiện cả phiếu đang chờ quản lý duyệt (Nhân Sự duyệt thay)</label>
         <div data-pane="LEAVE" id="hacApproveLeaveWrap" class="space-y-3">
         <div class="flex justify-between items-center flex-wrap gap-2">
-          <h3 class="font-bold text-sm text-gray-800">✅ Đơn Nghỉ Phép Chờ Duyệt (nhân viên thuộc quyền quản lý)</h3>
+          <h3 class="font-bold text-sm text-gray-800">✅ Đơn Nghỉ Phép Chờ Bạn Duyệt</h3>
           <!-- Nút "🔄 Làm Mới" (11/2026, theo yêu cầu người dùng — mirror Hộp Thư Phê Duyệt, xem
                refreshModuleScreen()/moduleRefreshLastUpdatedLabel() ở core.js) — CHỈ tải lại đúng dữ liệu/
                giao diện màn này (nhóm lazy 'attendance'), không điều hướng/không ảnh hưởng màn khác. -->
@@ -124,8 +125,8 @@
         <div class="overflow-x-auto">
           <table class="w-full text-xs">
             <thead><tr class="border-b bg-gray-50">
-              <th class="p-2 text-left">Mã NV</th><th class="p-2 text-left">Loại</th><th class="p-2 text-left">Từ Ngày</th>
-              <th class="p-2 text-left">Đến Ngày</th><th class="p-2 text-left">Số Ngày</th><th class="p-2 text-left">Lý Do</th><th class="p-2 text-left">Thao Tác</th>
+              <th class="p-2 text-left">Nhân Viên</th><th class="p-2 text-left">Loại</th><th class="p-2 text-left">Từ Ngày</th>
+              <th class="p-2 text-left">Đến Ngày</th><th class="p-2 text-left">Số Ngày</th><th class="p-2 text-left">Lý Do</th><th class="p-2 text-left">Tiến Độ</th><th class="p-2 text-left">Thao Tác</th>
             </tr></thead>
             <tbody id="hacApproveLeaveBody"></tbody>
           </table>
@@ -137,20 +138,20 @@
             <h3 class="font-bold text-sm text-gray-800">⏱️ Đơn Làm Thêm Chờ Bạn Duyệt</h3>
             <button type="button" data-op="loadHacOtPending" class="border rounded px-3 py-1.5 text-sm bg-white hover:bg-gray-50 font-semibold text-gray-700 whitespace-nowrap">🔄 Làm Mới</button>
           </div>
-          <p class="text-[11px] text-gray-600">Chỉ hiện đơn của nhân viên mà bạn là quản lý trực tiếp theo Cơ Cấu Tổ Chức. Nhân viên chưa có quản lý trực tiếp thì Nhân Sự duyệt.</p>
+          <p class="text-[11px] text-gray-600">Người duyệt lấy theo Cấu Hình → Quy Trình Duyệt. Duyệt xong, Nhân Sự chốt giờ sau khi có chấm công.</p>
           <div class="overflow-x-auto"><table class="w-full text-xs"><thead><tr class="border-b bg-gray-50"><th class="p-2 text-left">Nhân Viên</th><th class="p-2 text-left">Ngày</th><th class="p-2 text-left">Giờ Đăng Ký</th><th class="p-2 text-left">Nội Dung</th><th class="p-2 text-left">Đã Làm Thêm Trong Tháng</th><th class="p-2 text-left">Thao Tác</th></tr></thead><tbody id="hacOtPendingBody"></tbody></table>
             <p id="hacOtPendingEmpty" class="text-center text-gray-600 text-xs py-4"></p></div>
         </div>
         <div data-pane="EXPLAIN" id="hacApproveExplainWrap" class="space-y-3">
           <div class="flex justify-between items-center flex-wrap gap-2">
-            <h3 class="font-bold text-sm text-gray-800">✍️ Giải Trình Công Chờ Duyệt (nhân viên thuộc quyền quản lý)</h3>
+            <h3 class="font-bold text-sm text-gray-800">✍️ Giải Trình Công Chờ Bạn Duyệt</h3>
             <button type="button" data-op="loadHacPendingExplains" class="border rounded px-3 py-1.5 text-sm bg-white hover:bg-gray-50 font-semibold text-gray-700 whitespace-nowrap">🔄 Làm Mới</button>
           </div>
           <div class="overflow-x-auto">
             <table class="w-full text-xs">
               <thead><tr class="border-b bg-gray-50">
                 <th class="p-2 text-left">Nhân Viên</th><th class="p-2 text-left">Ngày</th><th class="p-2 text-left">Ca</th><th class="p-2 text-left">Đến – Về</th>
-                <th class="p-2 text-left">Tình Trạng</th><th class="p-2 text-left">Lý Do Giải Trình</th><th class="p-2 text-left">Thao Tác</th>
+                <th class="p-2 text-left">Tình Trạng</th><th class="p-2 text-left">Lý Do Giải Trình</th><th class="p-2 text-left">Tiến Độ</th><th class="p-2 text-left">Thao Tác</th>
               </tr></thead>
               <tbody id="hacExplainBody"></tbody>
             </table>
@@ -425,10 +426,55 @@
               <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacLpCarry">Chuyển Phép Năm Trước Sang</label><select id="hacLpCarry" class="w-full border p-1.5 rounded bg-white"><option value="true">Có</option><option value="false">Không</option></select></div>
               <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacLpUntil">Phép Năm Trước Dùng Đến Hết</label><select id="hacLpUntil" class="w-full border p-1.5 rounded bg-white"><option value="1">Tháng 1</option><option value="2">Tháng 2</option><option value="3">Tháng 3</option><option value="4">Tháng 4</option><option value="5">Tháng 5</option><option value="6">Tháng 6</option><option value="7">Tháng 7</option><option value="8">Tháng 8</option><option value="9">Tháng 9</option><option value="10">Tháng 10</option><option value="11">Tháng 11</option><option value="12">Tháng 12</option></select></div>
               <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacLpMax">Số Ngày Chuyển Tối Đa (trống = không giới hạn)</label><input type="number" id="hacLpMax" min="0" max="60" step="0.5" class="w-full border p-1.5 rounded bg-white"></div>
+              <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacLpJoin">Người Vào Giữa Năm: Tháng Vào Làm</label><select id="hacLpJoin" class="w-full border p-1.5 rounded bg-white"><option value="FULL">Tính cả tháng đó (vào tháng 5: 8 ngày)</option><option value="HALF">Tính nếu vào từ ngày 15 trở về trước</option><option value="NONE">Tính từ tháng sau (vào tháng 5: 7 ngày)</option></select></div>
             </div>
-            <p class="text-gray-600">Phép cơ bản và thâm niên áp dụng cho quỹ phép tạo sau khi lưu; quỹ đã có thì sửa bằng Up Phép Từ File. Các mục còn lại áp dụng ngay. Hệ thống tự chuyển phép năm trước từ năm 2028; phép 2026 chuyển sang 2027 thì Nhân Sự up bằng file.</p>
+            <p class="text-gray-600">Phép cơ bản, thâm niên và tháng vào làm áp dụng cho quỹ phép tạo sau khi lưu; quỹ đã có thì sửa bằng Up Phép Từ File. Các mục còn lại áp dụng ngay. Hệ thống tự chuyển phép năm trước từ năm 2028; phép 2026 chuyển sang 2027 thì Nhân Sự up bằng file.</p>
             <div class="flex items-center gap-3"><button type="submit" class="bg-teal-600 text-white px-4 py-1.5 rounded font-bold hover:bg-teal-700">💾 Lưu</button><span id="hacLpMsg" role="status" class="font-semibold"></span></div>
           </form>
+        </div>
+        <div data-pane="FLOW" class="space-y-4 text-xs">
+          <div id="hacFlowTabs" class="flex flex-wrap gap-2"></div>
+          <p id="hacFlowMsg" role="status" class="font-semibold empty:hidden"></p>
+          <p id="hacFlowHrNote" class="font-semibold text-red-700 empty:hidden"></p>
+          <form data-flow-tab="STEPS" data-op-submit="saveHacFlowMain" class="space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-2"><h3 class="font-bold text-sm text-gray-800">✅ Các Bước Duyệt</h3><button type="submit" class="bg-teal-600 text-white px-4 py-1.5 rounded font-bold hover:bg-teal-700">💾 Lưu</button></div>
+            <div class="overflow-x-auto"><table class="w-full"><thead><tr class="border-b bg-gray-50"><th class="p-2 text-left">Loại Phiếu</th><th class="p-2 text-left">Phần Quản Lý (một hoặc nhiều bước)</th><th class="p-2 text-left">Bước Cuối: Nhân Sự</th></tr></thead><tbody id="hacFlowSteps"></tbody></table></div>
+            <label class="flex items-center gap-2 font-semibold text-gray-700"><input type="checkbox" id="hacFlowSubstitute" class="w-4 h-4"> Nhân Sự được duyệt thay khi quản lý vắng (duyệt thay từng bước đang chờ)</label>
+          </form>
+          <div data-flow-tab="HO" class="space-y-5">
+            <div class="space-y-2">
+              <div class="flex flex-wrap items-center justify-between gap-2"><h3 class="font-bold text-sm text-gray-800">🏢 Theo Phòng</h3><button type="button" data-op="openHacFlowRule" data-arg0="DEPT" data-arg1="HO" class="bg-teal-600 text-white px-3 py-1.5 rounded font-bold hover:bg-teal-700">➕ Thêm Phòng</button></div>
+              <div class="overflow-x-auto"><table class="w-full"><thead><tr class="border-b bg-gray-50"><th class="p-2 text-left">Phòng</th><th class="p-2 text-left">Các Bước Duyệt</th><th class="p-2 text-left">Thao Tác</th></tr></thead><tbody id="hacFlowDeptsHO"></tbody></table></div>
+            </div>
+            <div class="space-y-2">
+              <div class="flex flex-wrap items-center justify-between gap-2"><h3 class="font-bold text-sm text-gray-800">👤 Theo Người</h3><button type="button" data-op="openHacFlowRule" data-arg0="PERSON" data-arg1="HO" class="bg-teal-600 text-white px-3 py-1.5 rounded font-bold hover:bg-teal-700">➕ Thêm Người</button></div>
+              <p class="text-gray-600">Xét trước, ưu tiên hơn theo phòng. Dùng cho trưởng phòng, phó phòng và các trường hợp riêng.</p>
+              <div class="overflow-x-auto"><table class="w-full"><thead><tr class="border-b bg-gray-50"><th class="p-2 text-left">Phiếu Phê Duyệt Của Ai</th><th class="p-2 text-left">Các Bước Duyệt</th><th class="p-2 text-left">Thao Tác</th></tr></thead><tbody id="hacFlowPeopleHO"></tbody></table></div>
+            </div>
+          </div>
+          <div data-flow-tab="STORE" class="space-y-5">
+            <div class="space-y-2">
+              <div class="flex flex-wrap items-center justify-between gap-2"><h3 class="font-bold text-sm text-gray-800">🏬 Theo Siêu Thị</h3><button type="button" data-op="openHacFlowRule" data-arg0="DEPT" data-arg1="STORE" class="bg-teal-600 text-white px-3 py-1.5 rounded font-bold hover:bg-teal-700">➕ Thêm Siêu Thị</button></div>
+              <div class="overflow-x-auto"><table class="w-full"><thead><tr class="border-b bg-gray-50"><th class="p-2 text-left">Siêu Thị</th><th class="p-2 text-left">Các Bước Duyệt</th><th class="p-2 text-left">Thao Tác</th></tr></thead><tbody id="hacFlowDeptsSTORE"></tbody></table></div>
+            </div>
+            <div class="space-y-2">
+              <div class="flex flex-wrap items-center justify-between gap-2"><h3 class="font-bold text-sm text-gray-800">👤 Theo Người</h3><button type="button" data-op="openHacFlowRule" data-arg0="PERSON" data-arg1="STORE" class="bg-teal-600 text-white px-3 py-1.5 rounded font-bold hover:bg-teal-700">➕ Thêm Người</button></div>
+              <p class="text-gray-600">Xét trước, ưu tiên hơn giám đốc siêu thị. Dùng cho chính giám đốc, cửa hàng trưởng và các trường hợp riêng.</p>
+              <div class="overflow-x-auto"><table class="w-full"><thead><tr class="border-b bg-gray-50"><th class="p-2 text-left">Phiếu Phê Duyệt Của Ai</th><th class="p-2 text-left">Các Bước Duyệt</th><th class="p-2 text-left">Thao Tác</th></tr></thead><tbody id="hacFlowPeopleSTORE"></tbody></table></div>
+            </div>
+          </div>
+          <div data-flow-tab="CHECK" class="space-y-5">
+            <div class="space-y-2">
+              <h3 class="font-bold text-sm text-gray-800">🔎 Phiếu Của Một Người Sẽ Do Ai Duyệt</h3>
+              <input type="text" id="hacFlowCheck" list="hacFlowCheckList" data-op-change="checkHacFlow" placeholder="Gõ mã nhân viên hoặc họ tên rồi chọn" aria-label="Nhân viên cần kiểm tra" class="w-full md:w-96 border p-1.5 rounded"><datalist id="hacFlowCheckList"></datalist>
+              <div id="hacFlowCheckResult" class="space-y-2"></div>
+            </div>
+            <div class="space-y-2">
+              <h3 class="font-bold text-sm text-gray-800">⚠️ Chưa Có Quản Lý Duyệt</h3>
+              <p id="hacFlowMissingNote" class="text-gray-600"></p>
+              <div class="overflow-x-auto"><table class="w-full"><thead><tr class="border-b bg-gray-50"><th class="p-2 text-left">Đơn Vị</th><th class="p-2 text-left">Số Người</th><th class="p-2 text-left">Lý Do</th><th class="p-2 text-left">Thao Tác</th></tr></thead><tbody id="hacFlowMissing"></tbody></table></div>
+            </div>
+          </div>
         </div>
         <div data-pane="SHIFT">
           <div class="flex flex-wrap items-center justify-between gap-2 mb-2">

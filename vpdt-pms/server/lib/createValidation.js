@@ -4970,6 +4970,12 @@ const CREATE_MODULE_CONFIGS = {
       payload.saturdayDept = valid.saturdayDays?.length ? valid.saturdayDept : null;
       payload.daysCount = valid.daysCount; payload.reason = valid.reason; payload.workModel = info.workModel;
       payload.availableAtSubmit = valid.availableAtSubmit ?? null; // phép được đăng ký ngay trước khi nộp, cho báo cáo
+      const flow = require('./attendanceFlow');
+      const ctx = flow.context(appData?.[flow.CONFIG_KEY], appData?.users);
+      payload.approval = flow.newApproval('LEAVE', ctx.config); // luôn do máy chủ ghi
+      if (!flow.waiting(user, payload.approval, ctx).usernames.length) throw new CreateError(409, 'Chưa có ai duyệt được phiếu của bạn. Nhờ Nhân Sự hoặc Quản Trị Viên khai người duyệt ở Công & Phép → Cấu Hình → Quy Trình Duyệt');
+      // Các trường máy chủ tự tính hoặc chỉ để hiển thị: không nhận từ trình duyệt.
+      for (const k of ['hours', 'note', 'cancelledAt', 'effects', 'employeeName', 'employeeDept', 'myAction', 'waitingFor', 'waitingStep', 'waitingHr', 'waitingUsernames']) delete payload[k];
       delete payload.compHours;
       if (valid.compHours) { // nghỉ bù: quỹ phải còn đủ vào ngày nghỉ, tính cả các đơn đang chờ duyệt
         const ot = require('./overtime');
