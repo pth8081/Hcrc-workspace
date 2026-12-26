@@ -984,7 +984,7 @@ function openTaskDetailModal(taskId) {
 
   const historyRows = (t.history || []).map(h => `
     <tr>
-      <td class="border p-1.5">${escapeHtml(h.action)}</td>
+      <td class="border p-1.5">${escapeHtml(h.action === 'INFO_REQUESTED' ? 'Yêu cầu bổ sung' : h.action)}</td>
       <td class="border p-1.5">${escapeHtml(h.byName)}</td>
       <td class="border p-1.5">${escapeHtml(h.time)}</td>
       <td class="border p-1.5">${escapeHtml(h.note || '')}</td>

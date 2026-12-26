@@ -47,6 +47,10 @@ const statusOf = (ev) => ((byCode.get(ev.code)?.sign ?? -1) < 0 ? 'OK' : ev.appr
 const needsApproval = (code) => byCode.get(code)?.sign > 0;
 // Bản gửi về trình duyệt, kèm nội dung mã.
 const view = (ev) => { const c = byCode.get(ev.code) || { sign: -1, group: 0, name: ev.code }; return { ...ev, sign: c.sign, group: c.group, name: c.name, status: statusOf(ev) }; };
+// Bản cho chính nhân viên: chỉ kết quả, không kèm trao đổi giữa người ghi và người duyệt.
+const ownView = (ev) => { const { infoRequests, approval, ...rest } = view(ev); return rest; };
+// Mã khen thưởng ghi trước khi có bước phê duyệt (v33.05), phiếu đã chấm: điểm đã chốt, coi như đã duyệt.
+const settled = (ev) => (needsApproval(ev.code) && !ev.approval ? { ...ev, approval: { status: 'OK' } } : ev);
 const label = (ev) => `${ev.code}${(byCode.get(ev.code)?.sign ?? -1) < 0 ? '-' : '+'}${String(ev.percent).replace('.', ',')}%`;
 
 // Nhật ký của một kỳ tác động lên phiếu thế nào. → { rows: theo tiêu chuẩn [{ minus, plus, suggest }], overflow }
@@ -78,4 +82,4 @@ function buildWorkbook({ month, people, events, manager, today }) {
   return wb;
 }
 
-module.exports = { statusOf, needsApproval, GROUPS, CODES, byCode, rangeOf, daysOf, monthOf, cleanEvent, view, label, effectOn, buildWorkbook };
+module.exports = { statusOf, needsApproval, GROUPS, CODES, byCode, rangeOf, daysOf, monthOf, cleanEvent, view, ownView, settled, label, effectOn, buildWorkbook };

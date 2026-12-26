@@ -12675,7 +12675,7 @@ async function onClickNotifItem(id, linkTo) {
   document.getElementById('notifDropdownPanel')?.classList.add('hidden');
   try {
     const tabMatch = /^\/tab\/(license|budget|uniform|task|internal)$/.exec(linkTo || '');
-    if (tabMatch) { await switchTab(tabMatch[1]); return; }
+    if (tabMatch) { await switchTab(tabMatch[1]); if (tabMatch[1] === 'internal') setInternalSubTab('TRAINING'); return; }
     if (linkTo === '/kpiReview') { await switchTab('kpiReview'); return; }
     if (linkTo === '/overtime' || linkTo === '/hrAttendance') { await switchTab('hrAttendance'); return; }
     const payslipMatch = /^\/payroll\/my-payslips\/(\d+)$/.exec(linkTo || '');

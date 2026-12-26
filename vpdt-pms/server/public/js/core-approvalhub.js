@@ -1068,9 +1068,11 @@ const INFO_REQUEST_UI = {
   tasks: { holder: r => r.pendingExtension || r.pendingCancellation || null, owner: r => (r.pendingExtension || r.pendingCancellation)?.requestedBy, redraw: () => renderTasks() },
   trainingRegistrations: { holder: r => r.pendingCancellation || null, owner: r => r.creator, redraw: () => { renderTrainingResultsModalBody(); renderTrainingCancelRequestsQueue(); renderTrainingMyRegs(); } }
 };
-function infoRequestOpen(module, r) { const last = (INFO_REQUEST_UI[module].holder(r)?.infoRequests || []).at(-1); return !!last && !last.answeredAt; }
+// Bỏ qua dòng hỏng (đơn cũ có thể bị chèn sẵn khi nộp).
+const infoRequestList = (rec) => (Array.isArray(rec?.infoRequests) ? rec.infoRequests.filter(x => x?.name && x.comment) : []);
+function infoRequestOpen(module, r) { const last = infoRequestList(INFO_REQUEST_UI[module].holder(r)).at(-1); return !!last && !last.answeredAt; }
 function infoRequestHTML(module, r) {
-  const list = INFO_REQUEST_UI[module].holder(r)?.infoRequests || [];
+  const list = infoRequestList(INFO_REQUEST_UI[module].holder(r));
   return list.length ? `<div class="text-[11px] text-gray-600 mt-1 text-left whitespace-normal">${list.map(x => `📝 ${escapeHtml(x.name)} yêu cầu bổ sung: <b>${escapeHtml(x.comment)}</b><br>${x.answeredAt ? `↪️ Đã bổ sung: ${escapeHtml(x.answer)}` : '⏳ Chờ bổ sung'}`).join('<br>')}</div>` : '';
 }
 const infoRequestBtn = (op, module, id, label) => `<button type="button" data-op="${op}" data-arg0="${module}" data-arg1="${id}" class="bg-amber-500 text-white px-2 py-1 rounded text-xs font-bold hover:bg-amber-600 whitespace-nowrap">${label}</button>`;

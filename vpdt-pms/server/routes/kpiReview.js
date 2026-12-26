@@ -62,8 +62,8 @@ const journalLock = (code, fn) => withAppLock(`kpi_journal:${code}`, fn), keyOf 
 const netOf = (v) => (v.mgrTotal === null ? null : kpi.round1(Math.max(0, v.mgrTotal - (v.overflow || 0))));
 // Kèm nhật ký sự kiện của kỳ và điểm theo nhật ký của từng tiêu chuẩn.
 async function show(req, c, review) {
-  const p = personOf(c, review.employeeCode), v = kpi.view(review, p, req.freshUser, c.ctx, req.kpiConfig), events = await eventsOf(review.employeeCode, review.month);
-  return { ...v, mgrNet: netOf(v), mgrGrade: kpi.gradeOf(netOf(v), req.kpiConfig), person: card(p), steps: stepsOf(c, p, review), journal: { key: keyOf(events), events: events.map(journal.view), ...journal.effectOn(review.criteria, events) } };
+  const p = personOf(c, review.employeeCode), v = kpi.view(review, p, req.freshUser, c.ctx, req.kpiConfig), events = (await eventsOf(review.employeeCode, review.month)).map(review.scoredBy ? journal.settled : (e) => e);
+  return { ...v, mgrNet: netOf(v), mgrGrade: kpi.gradeOf(netOf(v), req.kpiConfig), person: card(p), steps: stepsOf(c, p, review), journal: { key: keyOf(events), events: events.map(p.user?.username === req.freshUser.username ? journal.ownView : journal.view), ...journal.effectOn(review.criteria, events) } };
 }
 const card = (p) => ({ code: p.code, name: p.name, dept: p.dept, jobTitle: p.jobTitle });
 // Các cấp để hiện tiến độ: đã qua, đang chờ, chưa tới.
@@ -162,12 +162,13 @@ const groupsFor = (req, p) => kpi.groupsOf(kpi.formFor(req.kpiConfig, p.jobTitle
 const isLockedReview = (r) => !!r?.scoredBy;
 async function loadJournal(req, c, month, scope) {
   const staff = scope === 'me' ? [mustMe(c)] : scopeOf(req, c, 'all'), codes = staff.map(p => p.code), [events, reviews] = await Promise.all([queryEvents({ ...journal.rangeOf(month), employeeCodes: codes }), queryReviews({ from: month, employeeCodes: codes })]);
-  return { staff, events, locked: new Set(reviews.filter(isLockedReview).map(r => r.employeeCode)) };
+  const locked = new Set(reviews.filter(isLockedReview).map(r => r.employeeCode));
+  return { staff, events: events.map(e => (locked.has(e.employeeCode) ? journal.settled(e) : e)), locked };
 }
 router.get('/events', wrap('/events', async (req, res) => {
   const month = readMonth(req.query.month || thisMonth()), c = await loadContext(req), scope = req.query.scope === 'me' ? 'me' : 'staff'; if (scope === 'me' && !c.mine) return res.json({ month, noProfile: true });
   const { staff, events, locked } = await loadJournal(req, c, month, scope);
-  res.json({ month, days: journal.daysOf(month), today: today(), codes: journal.CODES, groups: journal.GROUPS, people: staff.map(p => ({ ...card(p), groups: groupsFor(req, p), locked: locked.has(p.code) })), events: events.map(ev => (scope === 'staff' ? eventView(req, c, ev, locked.has(ev.employeeCode)) : journal.view(ev))) });
+  res.json({ month, days: journal.daysOf(month), today: today(), codes: journal.CODES, groups: journal.GROUPS, people: staff.map(p => ({ ...card(p), groups: groupsFor(req, p), locked: locked.has(p.code) })), events: events.map(ev => (scope === 'staff' ? eventView(req, c, ev, locked.has(ev.employeeCode)) : journal.ownView(ev))) });
 }));
 router.get('/events/export', wrap('/events/export', async (req, res) => {
   const month = readMonth(req.query.month || thisMonth()), c = await loadContext(req), { staff, events } = await loadJournal(req, c, month, 'staff'); if (!staff.length) throw new HttpError(400, 'Bạn chưa quản lý nhân viên nào');

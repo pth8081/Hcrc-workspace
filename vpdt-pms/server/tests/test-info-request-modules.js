@@ -26,4 +26,15 @@ test('Không tự hỏi đơn của chính mình; ngân sách bị từ chối s
   const t = CASES['Gia hạn Công Việc'][1](); m.ask('tasks', boss, t, 'Vướng gì?', appData, at); m.answer('tasks', nv, t, 'Thiếu người', at); ra.resolvePendingTaskAction('extension', 'approve', boss, t); assert(t.history.some(h => h.action === 'INFO_REQUESTED' && h.note.includes('Vướng gì?') && h.note.includes('Thiếu người'))); assert.strictEqual(t.deadline, '2027-01-05');
   const b = CASES['Đề Xuất Ngân Sách'][1](); m.ask('budgetLines', boss, b, 'x', appData, at); ra.rejectBudgetLineProposal(boss, b, { reason: 'y' }, appData); ra.updateBudgetLineDraft(nv, b, { location: 'HO', dept: 'IT', content: 'Máy in', quantity: 1, unitPrice: 1000, vatPercent: 0, budgetType: 'OPEX', itemCategory: 'HARDWARE', budgetYear: 2027, budgetMonth: 1 }, { ...appData, depts: ['IT'], stores: [] }); assert.deepStrictEqual([b.status, b.infoRequests], ['SUBMITTED', undefined]);
 });
+test('Nộp đơn kèm sẵn infoRequests/yêu cầu chờ duyệt thì bị bỏ; dòng hỏng có sẵn trong dữ liệu cũ không làm lỗi', () => {
+  const { validateAndPrepareCreate, CREATE_MODULE_CONFIGS } = require('../lib/createValidation'), info = require('../lib/infoRequest'), fake = [null, { name: 'Giám đốc', comment: 'x', answer: 'ok', answeredAt: '1' }];
+  CREATE_MODULE_CONFIGS._thu = { getScope: () => 'ALL', forceOwnDept: true, creatorField: 'creator' };
+  const rec = validateAndPrepareCreate('_thu', { title: 'a', infoRequests: fake, pendingExtension: {}, pendingCancellation: {}, cancelRejected: {} }, { username: 'nv', name: 'NV', dept: 'IT', perms: { admin: true } }, [], {}, []); delete CREATE_MODULE_CONFIGS._thu;
+  assert.strictEqual(rec.title, 'a'); for (const k of ['infoRequests', 'pendingExtension', 'pendingCancellation', 'cancelRejected']) assert(!(k in rec), k);
+  assert.strictEqual(info.openOf({ infoRequests: [null, {}] }), null); assert.strictEqual(info.ask({ infoRequests: [null] }, boss, 'hỏi', at).infoRequests.length, 1);
+});
+test('Nhật ký KPI: nhân viên không nhận trao đổi nội bộ; mã khen thưởng cũ trên phiếu đã chấm coi như đã duyệt', () => {
+  const j = require('../lib/kpiEvents'), ev = { id: 1, code: 'm1', percent: 1, date: '2026-12-01', note: 'x', by: 'b', infoRequests: [{ name: 'S', comment: 'kín' }], approval: { status: 'REJECT', comment: 'kín' } }, own = j.ownView(ev);
+  assert.strictEqual(own.status, 'REJECT'); assert(!JSON.stringify(own).includes('kín')); const old = { code: 'm1', percent: 1 }; assert.strictEqual(j.statusOf(old), 'PENDING'); assert.strictEqual(j.statusOf(j.settled(old)), 'OK'); assert.strictEqual(j.statusOf(j.settled(ev)), 'REJECT');
+});
 console.log(`\n==== ${ok}/${ok + bad} passed, ${bad} FAILED ====`); process.exit(bad ? 1 : 0);
