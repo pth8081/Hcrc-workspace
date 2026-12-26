@@ -39,7 +39,6 @@ const {
   filterHrProcessesForUser,
   filterItServiceRenewalsForUser, filterPaymentRequestsForUser, filterOnboardingProgressForUser,
   computeModuleApproverUsernames, sanitizeUsersPermsForViewer, sanitizePermGroupsForViewer, assertNoManagerCycle,
-  computeSubordinateUsernames,
   filterLaborContractsForUser, filterAttendanceRecordsForUser, filterLeaveBalancesForUser,
   filterLeaveRequestsForUser, filterShiftRosterForUser, filterShiftSwapRequestsForUser,
   filterPayrollPeriodsForUser, filterPayslipsForUser,
@@ -299,6 +298,8 @@ const ADMIN_ONLY_KEYS = new Set([
   // màn Quản Lý Danh Mục Siêu Thị, chỉ admin). routes/shelfStock.js (GET /system-inventory) đọc map này
   // qua getAppDataValue() (đọc trực tiếp, KHÔNG qua route này) để tự tra maDiem theo dept người gọi.
   'storeExternalCodes',
+  // hoLocationCodes (v32.94): { <địa điểm HO>: <mã chấm công> } — gán ở cùng màn Danh Mục Siêu Thị.
+  'hoLocationCodes',
   // nganhHangCatalog (10/2026, đợt "Ngành Hàng"): danh mục nguồn cho ô "🏷️ Ngành Hàng Áp Dụng" (form đề
   // xuất Bán Buôn) + cột "🏷️ Ngành Hàng Phụ Trách" (màn cấu hình người duyệt) — panel CRUD/Excel chỉ hiện
   // cho admin (Hệ Thống > ⚙️ Quản Trị > 🗂️ Quản Lý Danh Mục), cùng lý do khoá ghi như 'stores' ở trên.
@@ -1684,30 +1685,27 @@ async function loadSubmissionsScoped(user, data) {
   return [...byId.values()];
 }
 
-// Bước 8m — attendanceRecords: canViewEmployeeAttendanceRecord() (lib/recordViewScope.js) 3 nhánh —
-// (1) admin/hrAttendanceManage xem HẾT, (2) chính chủ (employeeCode -> username qua employeeProfiles),
-// (3) quản lý TRỰC TIẾP/GIÁN TIẾP của chủ bản ghi (isManagerOf(), đi ngược cây Cơ Cấu Tổ Chức không giới
-// hạn số cấp). Bảng AttendanceRecords chỉ có cột EmployeeCode/WorkDate/RecordType — KHÔNG có Dept/
-// Username/ManagerUsername nào để tra thẳng, phải tự tính tập "employeeCode nào user này được xem"
-// TRƯỚC (self + toàn bộ cấp dưới, qua computeSubordinateUsernames() — BFS xuôi 1 LẦN từ `users` đã tải
-// sẵn trong `data`, O(số nhân viên) — rẻ hơn hẳn gọi isManagerOf() lặp lại cho từng bản ghi chấm công vì
-// KHÔNG phụ thuộc số bản ghi, chỉ phụ thuộc số nhân viên) rồi mới tải theo EmployeeCode cho từng mã.
-function loadAttendanceRecordsScoped(user, data) {
-  if (user?.perms?.admin || user?.perms?.hrAttendanceManage) {
-    return getAllForCollectionCached('attendanceRecords');
-  }
-  const relevantUsernames = computeSubordinateUsernames(user?.username, data.users);
-  if (user?.username) relevantUsernames.add(user.username);
-  const employeeCodes = new Set();
-  (data.employeeProfiles || []).forEach(p => {
-    if (p.username && p.employeeCode && relevantUsernames.has(p.username)) employeeCodes.add(p.employeeCode);
-  });
+// Bước 8m — attendanceRecords: từ v32.94 client chỉ nhận bản ghi công của CHÍNH MÌNH. Bảng công của cấp dưới/toàn công ty xem qua
+// /api/attendance-board (lọc quyền + phân trang ở máy chủ): có dữ liệu máy chấm công thì bảng này quá lớn để tải về trình duyệt.
+async function loadAttendanceRecordsScoped(user, data) {
+  const profile = user?.username && (data.employeeProfiles || []).find(p => p.username === user.username && p.employeeCode);
+  return profile ? getForCollectionByColumnCached('attendanceRecords', 'EmployeeCode', profile.employeeCode) : [];
+}
 
-  const byId = new Map();
-  return Promise.all([...employeeCodes].map(async (code) => {
-    const items = await getForCollectionByColumnCached('attendanceRecords', 'EmployeeCode', code);
-    for (const r of items) byId.set(r.id, r);
-  })).then(() => [...byId.values()]);
+// Mã HO trùng mã siêu thị thì không biết nhân viên chấm công ở đâu: chặn ngay lúc lưu.
+function cleanHoLocationCodes(value, storeExternalCodes) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new HttpError(400, 'Dữ liệu Địa Điểm HO không hợp lệ');
+  const used = new Map();
+  Object.entries(storeExternalCodes || {}).forEach(([store, raw]) => String(raw || '').split(',').map(s => s.trim()).filter(Boolean).forEach(c => used.set(c.toUpperCase(), store)));
+  const out = {};
+  for (const [rawName, rawCode] of Object.entries(value)) {
+    const name = String(rawName).trim().slice(0, 100), code = String(rawCode ?? '').trim().slice(0, 50);
+    if (!name || !code) throw new HttpError(400, 'Mỗi địa điểm HO phải có tên và mã');
+    if (used.has(code.toUpperCase())) throw new HttpError(400, `Mã "${code}" đã dùng cho "${used.get(code.toUpperCase())}"`);
+    used.set(code.toUpperCase(), name);
+    out[name] = code;
+  }
+  return out;
 }
 
 // GET /api/data  → trả về TOÀN BỘ dữ liệu app dưới dạng { depts, cats, users, docs, ..., _versions }
@@ -1752,6 +1750,10 @@ router.get('/', async (req, res) => {
     // payload chung — mỗi siêu thị chỉ cần/được xem ĐÚNG danh sách của mình, qua
     // GET /api/shelf-stock/recon-recipients (routes/shelfStock.js, dept-scoped) thay vì ở đây.
     if (data.shelfReconExtraRecipients) data.shelfReconExtraRecipients = {};
+    // Kết nối CSDL máy chấm công: chỉ xem qua /api/attendance-board/source.
+    delete data.attendanceSourceConfig;
+    delete data.attendanceSyncState;
+    delete data.attendanceFileIds;
     // tasks (Bước 6b) và mọi collection trong MIGRATED_COLLECTIONS (Bước 6c trở đi — hiện tại:
     // submissions) không còn trong dbo.AppData — nguồn riêng từ bảng của chúng. Không có
     // _versions.<key> tương ứng cho các key này (không còn khái niệm "version" AppData) — an toàn vì
@@ -2468,6 +2470,11 @@ router.post('/:key', async (req, res) => {
     // shiftRoster") — xem chú thích đầy đủ tại assertShiftTemplatesSafeToSave() ở lib/createValidation.js.
     // shiftRoster là collection đã migrate (dbo.Records, KHÔNG phải AppData) nên đọc qua
     // getAllForCollectionCached(), khác positionTypes/users ở trên.
+    if (key === 'hoLocationCodes') value = cleanHoLocationCodes(value, await getAppDataValue('storeExternalCodes'));
+    if (key === 'storeExternalCodes') { // chiều ngược lại: khai Mã Điểm siêu thị trùng mã HO đã có
+      const hoCodes = await getAppDataValue('hoLocationCodes');
+      if (hoCodes && Object.keys(hoCodes).length) cleanHoLocationCodes(hoCodes, value);
+    }
     if (key === 'shiftTemplates' && Array.isArray(value)) {
       const [oldShiftTemplates, allShiftRoster] = await Promise.all([
         getAppDataValue('shiftTemplates'), getAllForCollectionCached('shiftRoster')

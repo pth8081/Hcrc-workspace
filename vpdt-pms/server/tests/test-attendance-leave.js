@@ -339,6 +339,7 @@ async function partB() {
     { employeeCode: 'NV1', username: 'staff1', status: 'ACTIVE' }, // OFFICE_HOURS (posType HO)
     { employeeCode: 'NV2', username: 'store1', status: 'ACTIVE' }  // SHIFT_BASED (posType STORE)
   ];
+  const LOCKS = [];
   const STORE = { attendanceRecords: [], leaveBalances: [], leaveRequests: [], shiftRoster: [], shiftSwapRequests: [], hrProcesses: [], payrollPeriods: [], employeeProfiles: EMPLOYEE_PROFILES };
   let nextId = 1;
   function stubModule(relPath, exportsObj) {
@@ -351,7 +352,7 @@ async function partB() {
     getAllForCollection: async (c) => STORE[c].slice(),
     getAllForCollectionCached: async (c) => STORE[c].slice(),
     getTrashItems: async () => [],
-    withAppLock: async (key, fn) => fn(),
+    withAppLock: async (key, fn) => { LOCKS.push(...[].concat(key)); return fn(); },
     createForCollection: async (c, builderFn) => {
       const draft = await builderFn(STORE[c].slice());
       const item = Object.assign({ id: nextId++ }, draft);
@@ -410,6 +411,7 @@ async function partB() {
     withLockedAppDataValue: async (key, fn) => { APP_DATA[key] = await fn(APP_DATA[key]); return APP_DATA[key]; }
   });
 
+  require('./_attendanceStoreStub')();
   const createRoutes = require('../routes/create');
   const recordRoutes = require('../routes/records');
   const app = express();
@@ -646,6 +648,16 @@ async function partB() {
       const r = await call('storeMgr1', 'POST', '/api/create/shiftRoster', { employeeCode: 'NV2', workDate: '2026-03-05', shiftTemplateId: 1, storeCode: 'Siêu Thị A' });
       assert.strictEqual(r.status, 200, JSON.stringify(r.json));
       rosterId = r.json.item.id;
+    });
+
+    await test('Duyệt đơn nghỉ THEO GIỜ của nhân viên siêu thị: ca ngày đó giữ nguyên; nghỉ cả ngày thì ca bị huỷ', async () => {
+      const make = (id, leaveType, day) => { STORE.shiftRoster.push({ id, employeeCode: 'NV2', workDate: day, shiftTemplateId: 1, storeCode: 'Siêu Thị A', status: 'SCHEDULED' }); STORE.leaveRequests.push({ id, employeeCode: 'NV2', leaveType, workModel: 'SHIFT_BASED', status: 'PENDING', fromDate: day, toDate: day, startTime: '08:00', endTime: '09:00', daysCount: 1 }); };
+      const hr = USERS.find(u => u.perms.hrAttendanceManage).username;
+      for (const [id, type, day, want] of [[9101, 'HOURLY', '2026-04-08', 'SCHEDULED'], [9102, 'UNPAID', '2026-04-09', 'CANCELLED']]) {
+        make(id, type, day); const r = await call(hr, 'POST', `/api/records/leaveRequests/${id}/approve`, {});
+        assert.strictEqual(r.status, 200, JSON.stringify(r.json)); assert.strictEqual(STORE.shiftRoster.find(x => x.id === id).status, want, type);
+        assert.strictEqual(LOCKS.includes(`attendanceRecords:NV2:${day}`), type !== 'HOURLY', 'cùng khoá với đồng bộ máy chấm công');
+      }
     });
 
     await test('POST /api/create/shiftRoster — trùng ngày cho cùng nhân viên bị chặn 409', async () => {

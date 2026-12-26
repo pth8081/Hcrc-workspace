@@ -4814,7 +4814,8 @@ const CREATE_MODULE_CONFIGS = {
     // 2 request bổ sung công tay gần như đồng thời cho CÙNG nhân viên + CÙNG ngày có thể cùng pass kiểm
     // tra trùng bản ghi ở extraValidate() (đọc trên snapshot không khoá) rồi cùng tạo 2 bản ghi công cho
     // 1 ngày. Khoá theo employeeCode+workDate (đã có sẵn nguyên văn trong payload, không cần suy ra).
-    getLockKey: (payload) => `attendance_manual:${String(payload.employeeCode || '').trim()}:${String(payload.workDate || '').trim()}`,
+    getExistingWhere: (payload) => ({ EmployeeCode: String(payload.employeeCode || '').trim() }),
+    getLockKey: (payload) => `attendanceRecords:${String(payload.employeeCode || '').trim()}:${String(payload.workDate || '').trim()}`,
     extraValidate: (payload, collection, user, appData) => {
       const attendance = require('./attendance');
       if (!user.perms?.admin && !user.perms?.hrAttendanceManage) throw new CreateError(403, 'Bạn không có quyền bổ sung bản ghi công tay');
@@ -4853,6 +4854,9 @@ const CREATE_MODULE_CONFIGS = {
       Object.assign(payload, base);
       const patch = attendance.assertValidManualAttendanceEdit({ recordType: payload.recordTypeInput, checkInTime: payload.checkInTimeInput, checkOutTime: payload.checkOutTimeInput, note: payload.noteInput });
       Object.assign(payload, patch);
+      // Nhập tay: lượt đồng bộ máy chấm công sau không ghi đè.
+      if (payload.checkInTime || payload.checkOutTime) payload.manualTimes = true;
+      if (payload.recordType !== 'WORK') payload.manualType = true;
       if (payload.checkInTime && payload.checkOutTime && payload.checkInTime !== payload.checkOutTime) {
         payload.hoursWorked = Math.round(((new Date(payload.checkOutTime) - new Date(payload.checkInTime)) / 3600000) * 100) / 100;
       }

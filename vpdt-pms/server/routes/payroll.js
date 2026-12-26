@@ -13,6 +13,7 @@ const { HttpError } = require('../lib/httpErrors');
 const { sendCatchError } = require('../lib/errorResponse');
 const { getAllAppData, withLockedAppDataValue } = require('../lib/appData');
 const { getAllForCollection, insertRecord, deleteRecordById, deleteRecordForCollection, replaceRecordsInCollection, withLockedRecordForCollection, withLockedRecordById, withAppLock } = require('../lib/recordStore');
+const { queryAttendance } = require('../lib/attendanceStore');
 const { findProfileByUsername } = require('../lib/employeeProfile');
 const { notifyUsers } = require('../lib/notifications');
 const payroll = require('../lib/payroll');
@@ -52,9 +53,10 @@ function logPayrollAction(req, actionType, targetObject, description) {
   }).catch(e => console.error('Lỗi ghi nhật ký hệ thống (Lương):', e.message));
 }
 
-async function buildComputationAppData(req) {
+async function buildComputationAppData(req, period) {
+  const { start, end } = payroll.periodDateRange(period);
   const [plainAppData, laborContracts, attendanceRecords, hrProcesses] = await Promise.all([
-    getAllAppData(), getAllForCollection('laborContracts'), getAllForCollection('attendanceRecords'), getAllForCollection('hrProcesses')
+    getAllAppData(), getAllForCollection('laborContracts'), queryAttendance({ from: start, to: end }), getAllForCollection('hrProcesses')
   ]);
   const rateConfig = Object.assign(payroll.defaultRateConfig(), plainAppData.payrollRateConfig || {});
   const appData = Object.assign({}, plainAppData, { laborContracts, attendanceRecords, hrProcesses, users: req.allUsers });
@@ -155,7 +157,7 @@ router.post('/periods/:id/calculate', requireManage, async (req, res) => {
       if (!period) throw new HttpError(404, 'Không tìm thấy kỳ lương');
       if (period.status !== 'DRAFT') throw new HttpError(409, 'Chỉ tính lương được khi kỳ đang ở trạng thái Nháp');
 
-      const { appData, rateConfig } = await buildComputationAppData(req);
+      const { appData, rateConfig } = await buildComputationAppData(req, period);
       // PHÁT HIỆN ở đợt audit chuyên sâu lần 2: chỉ lọc status==='ACTIVE' bỏ sót HOÀN TOÀN nhân viên vừa
       // hoàn tất Offboarding NGAY TRONG kỳ lương (nghỉ giữa tháng, status đã chuyển INACTIVE trước khi HR
       // bấm "Tính Lương") — không có payslip nào cho những ngày đã làm việc trước khi nghỉ. Bổ sung nhánh

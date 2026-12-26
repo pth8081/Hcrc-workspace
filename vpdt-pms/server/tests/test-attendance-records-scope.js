@@ -145,26 +145,26 @@ async function main() {
       assertEqual(fullLoadCallCount, 0, 'người thường KHÔNG được tải toàn bộ company-wide');
     });
 
-    await run.run('Trưởng phòng (tp, quản lý TRỰC TIẾP nv1+nv2): thấy CHÍNH MÌNH + 2 cấp dưới, KHÔNG thấy nv3 (không liên quan) hay gd (cấp trên)', async () => {
+    await run.run('Trưởng phòng (tp, quản lý TRỰC TIẾP nv1+nv2): chỉ nhận bản ghi của CHÍNH MÌNH', async () => {
       resetData(); resetRecords();
       const res = await api('GET', '/api/data/lazy/attendance', undefined, TP);
       const ids = (res.body.attendanceRecords || []).map(r => r.id).sort((a, b) => a - b);
-      assertEqual(ids.join(','), '2,3,4', 'tp phải thấy id2 (chính mình) + id3 (nv1) + id4 (nv2) — KHÔNG thấy id1 (gd, cấp trên) hay id5 (nv3, không liên quan)');
+      assertEqual(ids.join(','), '2', 'v32.94: chỉ còn bản ghi của chính mình (cấp dưới xem qua /api/attendance-board); trước đây tp phải thấy id2 (chính mình) + id3 (nv1) + id4 (nv2) — KHÔNG thấy id1 (gd, cấp trên) hay id5 (nv3, không liên quan)');
     });
 
-    await run.run('Giám đốc (gd, quản lý GIÁN TIẾP nv1+nv2 qua tp): thấy CHÍNH MÌNH + tp + nv1 + nv2 (đệ quy 2 cấp), KHÔNG thấy nv3', async () => {
+    await run.run('Giám đốc (gd, quản lý GIÁN TIẾP nv1+nv2 qua tp): chỉ nhận bản ghi của CHÍNH MÌNH', async () => {
       resetData(); resetRecords();
       const res = await api('GET', '/api/data/lazy/attendance', undefined, GD);
       const ids = (res.body.attendanceRecords || []).map(r => r.id).sort((a, b) => a - b);
-      assertEqual(ids.join(','), '1,2,3,4', 'gd phải thấy id1 (chính mình) + id2 (tp) + id3 (nv1) + id4 (nv2) qua đệ quy 2 cấp — KHÔNG thấy id5 (nv3)');
+      assertEqual(ids.join(','), '1', 'v32.94: chỉ bản ghi của chính mình; trước đây gd phải thấy id1 (chính mình) + id2 (tp) + id3 (nv1) + id4 (nv2) qua đệ quy 2 cấp — KHÔNG thấy id5 (nv3)');
     });
 
-    await run.run('hrAttendanceManage: nhận ĐỦ toàn công ty (tải company-wide)', async () => {
+    await run.run('hrAttendanceManage: không nhận công của người khác, không đọc cả bảng', async () => {
       resetData(); resetRecords(); fullLoadCallCount = 0;
       const res = await api('GET', '/api/data/lazy/attendance', undefined, HR_MANAGE);
       const ids = (res.body.attendanceRecords || []).map(r => r.id).sort((a, b) => a - b);
-      assertEqual(ids.join(','), '1,2,3,4,5', 'hrAttendanceManage phải thấy đủ cả 5 bản ghi');
-      assert(fullLoadCallCount >= 1, 'hrAttendanceManage phải tải theo nhánh company-wide');
+      assertEqual(ids.join(','), '', 'v32.94: không tải công toàn công ty về trình duyệt nữa');
+      assertEqual(fullLoadCallCount, 0, 'không được đọc cả bảng');
     });
 
     await run.run('LỖI ĐÃ VÁ (10/2026): hrAttendanceManage NHƯNG Mục 0 hrAttendanceManageTab:false -> KHÔNG còn được company-wide, chỉ thấy đúng CHÍNH MÌNH (không quản lý ai)', async () => {
@@ -178,11 +178,12 @@ async function main() {
       assertEqual(ids.join(','), '', 'Mục 0 hrAttendanceManageTab=false phải chặn hẳn nhánh company-wide dù còn flat perm hrAttendanceManage (LỖ HỔNG ĐÃ VÁ: trước đây canViewEmployeeAttendanceRecord() chỉ check flat perm, không check Mục 0)');
     });
 
-    await run.run('admin: nhận ĐỦ toàn công ty', async () => {
-      resetData(); resetRecords();
+    await run.run('admin: không nhận công của người khác, không đọc cả bảng', async () => {
+      resetData(); resetRecords(); fullLoadCallCount = 0;
       const res = await api('GET', '/api/data/lazy/attendance', undefined, ADMIN);
       const ids = (res.body.attendanceRecords || []).map(r => r.id).sort((a, b) => a - b);
-      assertEqual(ids.join(','), '1,2,3,4,5', 'admin phải thấy đủ cả 5 bản ghi');
+      assertEqual(ids.join(','), '', 'v32.94: không tải công toàn công ty về trình duyệt nữa');
+      assertEqual(fullLoadCallCount, 0, 'không được đọc cả bảng');
     });
 
     await run.run('dù nhánh tải trả THỪA (giả lập lỗi tầng dưới), filterAttendanceRecordsForUser() vẫn chốt đúng phạm vi (lớp chắn thứ 2)', async () => {

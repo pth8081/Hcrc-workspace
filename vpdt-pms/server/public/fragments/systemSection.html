@@ -1515,6 +1515,19 @@
       </details>
 
       <details data-pane="ORG" class="filter-box-details bg-orange-50 p-4 rounded border border-orange-200 space-y-3">
+        <summary class="font-bold text-orange-900 text-sm flex items-center gap-1"><span class="filter-box-chevron text-orange-400">▸</span><span>🏢 Địa Điểm HO (mã chấm công)</span></summary>
+        <div class="p-0 pt-2 space-y-3">
+          <p class="text-[11px] text-gray-600">Mã để đối tác khai trên máy chấm công đặt tại HO, ví dụ HO01. Siêu thị dùng Mã Điểm ở Danh Mục Siêu Thị. Địa điểm HO không hiện ở các màn chọn siêu thị.</p>
+          <form data-op-submit="saveHoLocation" class="flex gap-2">
+            <input id="txtHoLocationName" aria-label="Tên địa điểm HO" placeholder="Tên địa điểm..." class="border p-1.5 rounded text-xs flex-1 min-w-0" required>
+            <input id="txtHoLocationCode" aria-label="Mã chấm công" placeholder="VD HO01" class="border p-1.5 rounded text-xs w-20" required>
+            <button type="submit" class="bg-orange-600 text-white whitespace-nowrap px-3 py-1.5 rounded text-xs font-bold hover:bg-orange-700">💾 Lưu</button>
+          </form>
+          <div class="max-h-32 overflow-y-auto bg-white rounded border"><ul id="hoLocationList" class="divide-y text-xs"></ul></div>
+        </div>
+      </details>
+
+      <details data-pane="ORG" class="filter-box-details bg-orange-50 p-4 rounded border border-orange-200 space-y-3">
         <summary class="font-bold text-orange-900 text-sm flex items-center gap-1"><span class="filter-box-chevron text-orange-400">▸</span><span>🏬 Quản Lý Danh Mục Siêu Thị</span></summary>
         <div class="p-0 pt-2 space-y-3">
           <p class="text-[11px] text-gray-500 italic">Danh mục RIÊNG cho siêu thị — dùng khi tạo/sửa Người Dùng (chọn Vị Trí = "Siêu Thị") và module Đồng Phục. Nếu tên siêu thị đang nằm sẵn trong Danh Mục Phòng Ban ở trên, bấm "Chuyển" ở dòng đó thay vì gõ lại từ đầu.</p>

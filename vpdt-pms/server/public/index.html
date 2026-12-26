@@ -1925,6 +1925,8 @@
             <option value="SICK_LEAVE">Nghỉ ốm</option>
             <option value="BUSINESS_TRIP">Công tác</option>
             <option value="OVERTIME">Tăng ca</option>
+            <option value="LEAVE_PERSONAL">Nghỉ việc riêng</option>
+            <option value="ABSENT">Vắng mặt</option>
           </select>
         </div>
         <div class="grid grid-cols-2 gap-2">
@@ -1940,6 +1942,24 @@
   </div>
 
   <!-- Modal "Chi Tiết Bản Ghi Công" — HR sửa tay 1 bản ghi công đã có (khác modal tạo mới ở trên) -->
+  <div id="hacExplainModal" class="hidden fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center z-[60] p-4">
+    <form data-op-submit="submitHacExplain" class="bg-white rounded-lg shadow-xl w-full max-w-md max-h-[90vh] overflow-y-auto p-4 space-y-3 text-xs">
+      <h3 id="hacExplainTitle" class="font-bold text-sm text-gray-800"></h3>
+      <div id="hacExplainInfo" class="bg-amber-50 border border-amber-200 rounded p-3 space-y-1"></div>
+      <div><label class="block font-semibold text-gray-600 mb-1" for="hacExplainType">Loại Giải Trình</label><select id="hacExplainType" data-op-change="onHacExplainTypeChange" class="w-full border p-1.5 rounded bg-white"></select></div>
+      <div id="hacExplainTimes" class="hidden grid grid-cols-2 gap-2">
+        <div><label class="block font-semibold text-gray-600 mb-1" for="hacExplainTimeIn">Giờ Đến Thực Tế</label><input type="time" id="hacExplainTimeIn" class="w-full border p-1.5 rounded"></div>
+        <div><label class="block font-semibold text-gray-600 mb-1" for="hacExplainTimeOut">Giờ Về Thực Tế</label><input type="time" id="hacExplainTimeOut" class="w-full border p-1.5 rounded"></div>
+      </div>
+      <p id="hacExplainHint" class="text-gray-600"></p>
+      <div><label class="block font-semibold text-gray-600 mb-1" for="hacExplainReason">Lý Do</label><textarea id="hacExplainReason" rows="3" maxlength="500" required class="w-full border p-1.5 rounded"></textarea></div>
+      <div class="flex justify-end gap-2">
+        <button type="button" data-op="closeHacExplainModal" class="bg-gray-200 text-gray-700 px-3 py-1.5 rounded font-bold hover:bg-gray-300">Đóng</button>
+        <button type="submit" class="bg-teal-600 text-white px-3 py-1.5 rounded font-bold hover:bg-teal-700">📨 Gửi Quản Lý Duyệt</button>
+      </div>
+    </form>
+  </div>
+
   <div id="hacEditAttendanceModal" class="hidden fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center z-[60] p-4">
     <div class="bg-white rounded-lg shadow-xl w-full max-w-md p-4">
       <div class="flex items-center justify-between mb-2">
@@ -1957,6 +1977,8 @@
             <option value="SICK_LEAVE">Nghỉ ốm</option>
             <option value="BUSINESS_TRIP">Công tác</option>
             <option value="OVERTIME">Tăng ca</option>
+            <option value="LEAVE_PERSONAL">Nghỉ việc riêng</option>
+            <option value="ABSENT">Vắng mặt</option>
           </select>
         </div>
         <div class="grid grid-cols-2 gap-2">

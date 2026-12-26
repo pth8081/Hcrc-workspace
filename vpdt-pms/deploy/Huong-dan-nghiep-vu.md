@@ -15718,3 +15718,25 @@ hiển thị: không thêm quyền, không đổi dữ liệu hay quy trình duy
 
 **Triển khai**: copy code, **chạy lại `server/sql/schema.sql`** (thêm bảng `SalesQuantityDaily`), rồi `pm2 restart`. Chưa chạy SQL thì ứng dụng vẫn chạy, chỉ trừ hôm nay
 như trước và cột 7/30 ngày chỉ có số hôm nay hoặc trống.
+
+## v32.94 — Công & Phép: lấy dữ liệu máy chấm công, Bảng Công & Giải Trình (25/12/2026)
+
+- **Lấy dữ liệu máy chấm công** thẳng từ cơ sở dữ liệu của đối tác (view `dbo.vw_ATTLOG_HR`, chỉ đọc), 10 phút một lần cho hôm qua và hôm nay, mỗi giờ
+  lấy lại 7 ngày; mất kết nối lâu hơn thì khi có lại sẽ lấy bù từ chỗ dở. Lần đầu lấy tối đa 62 ngày trước. Bấm **Đồng Bộ Ngay** thì lấy lại 31 ngày. Mỗi dòng là một lần chấm: lần đầu trong ngày là giờ đến, lần cuối là giờ về. Khai ở Công & Phép → Quản Lý & Cấu Hình → 🔗 Máy
+  Chấm Công (chỉ Quản Trị Viên; mật khẩu lưu mã hoá). Lượt không khớp Mã Nhân Viên/Mã Điểm được liệt kê kèm lý do.
+- **Mã nơi chấm công**: đối tác khai theo **Mã Điểm** ở Danh Mục Siêu Thị (giữ số 0 đầu, VD 001). HO khai ở khối mới **🏢 Địa Điểm HO** cùng màn, không thêm HO
+  vào Danh Mục Siêu Thị. Mã HO và Mã Điểm siêu thị không được trùng nhau.
+- **Bảng Công & Giải Trình** (Của Tôi): tình trạng từng ngày. Ngày có đơn nghỉ được duyệt thì cột Giải Trình tự điền. Đi muộn, về sớm, thiếu giờ, vắng thì
+  nhân viên bấm Giải Trình trong hạn (mặc định 3 ngày, chỉnh ở Giờ Hành Chính & Ngày Lễ).
+- **Duyệt giải trình**: cùng người duyệt đơn nghỉ phép. Duyệt Quên chấm công, Công tác ngoài thì tính đủ công; các loại khác chỉ ghi nhận lý do. Kỳ lương đã
+  chốt thì không gửi, không duyệt, không đồng bộ vào ngày đó.
+- **Chỉ báo vắng** cho ngày đã lấy trọn dữ liệu. Ngày mất kết nối, siêu thị (hoặc khối HO) không có lượt chấm nào vì
+  máy mất mạng, hoặc thuộc kỳ lương đã chốt mà chưa lấy thì không báo; máy gửi bù rồi mới xét.
+- Giờ Nhân Sự nhập/sửa tay (kể cả trước bản này) và loại Vắng mặt chọn tay thì đồng bộ không ghi đè. Giải trình đã duyệt mà sau đó ngày phát sinh thêm
+  lỗi khác (duyệt đi muộn rồi quên chấm về) thì phải giải trình thêm.
+- Sửa lỗi cũ: duyệt đơn nghỉ **theo giờ** của nhân viên siêu thị không còn huỷ cả ca ngày đó.
+- **Bảng Công toàn công ty** (Nhân Sự): lọc theo ngày, đơn vị, tình trạng, nhân viên; tổng hợp; xuất Excel. Tối đa 62 ngày mỗi lần xem.
+- Trình duyệt chỉ còn tải bản ghi công của chính người đăng nhập, phần còn lại xem qua Bảng Công.
+- **Chưa có**: ca đêm, ca gãy, nhiều khung giờ HO, sáng thứ 7, số phút được phép muộn cho ca siêu thị, ảnh đính kèm giải trình, email báo giải trình.
+
+**Triển khai**: chỉ copy code + `pm2 restart`. Chưa khai kết nối máy chấm công thì không lấy gì và không báo ai vắng.

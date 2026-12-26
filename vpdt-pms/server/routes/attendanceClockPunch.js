@@ -19,6 +19,7 @@ const { getAppDataValue, withLockedAppDataValue } = require('../lib/appData');
 const { getAllForCollection, createForCollection, withLockedRecordForCollection, withAppLock } = require('../lib/recordStore');
 const { extractBearerToken, verifyApiKey, isIpAllowed } = require('../lib/externalAuth');
 const attendance = require('../lib/attendance');
+const { queryAttendance } = require('../lib/attendanceStore');
 const { insertSystemLog } = require('../lib/systemLogStore');
 const { sendServerError } = require('../lib/errorResponse');
 const { findLockedPayrollPeriodForDate } = require('../lib/payroll');
@@ -137,13 +138,13 @@ router.post('/clock-punch', async (req, res) => {
       const shiftRoster = workModelInfo.workModel === 'SHIFT_BASED' ? await getAllForCollection('shiftRoster') : [];
       const shiftTemplates = workModelInfo.workModel === 'SHIFT_BASED' ? (await getAppDataValue('shiftTemplates')) : [];
       const appDataForPunch = { attendanceHoConfig, publicHolidays, shiftRoster, shiftTemplates };
-      const existingList = await getAllForCollection('attendanceRecords');
+      const existingList = await queryAttendance({ from: workDate, to: workDate, employeeCodes: [employeeCode] });
       const existing = existingList.find(r => r.employeeCode === employeeCode && r.workDate === workDate);
       const { record } = attendance.applyClockPunch(existingList, employeeCode, timestamp, workModelInfo, appDataForPunch);
       if (existing) {
         return withLockedRecordForCollection('attendanceRecords', existing.id, () => record);
       }
-      return createForCollection('attendanceRecords', () => record);
+      return createForCollection('attendanceRecords', () => record, { skipExisting: true });
     });
 
     logClockAuth(req, { apiKeyName: req.attendanceClockApiKey.name, employeeCode, actionType: 'CLOCK_PUNCH_RECORDED', description: `Ghi nhận chấm công ${employeeCode} lúc ${timestamp} (workDate=${workDate})`, status: 'SUCCESS' });

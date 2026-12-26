@@ -41,6 +41,7 @@ stubModule('../lib/uploadedFiles', { recordUploadedFile: async () => {}, assertP
 const cv = require('../lib/createValidation');
 const ra = require('../lib/recordActions');
 const { verifyFileSignature } = require('../lib/fileSignature');
+require('./_attendanceStoreStub')();
 const { authorizeFileAccess } = require('../lib/fileAuthz');
 const uploadRouter = require('../routes/upload');
 

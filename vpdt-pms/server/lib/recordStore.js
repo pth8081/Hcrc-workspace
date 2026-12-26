@@ -1483,8 +1483,11 @@ function collectRecordFileUrls(value, out = new Set(), depth = 0) {
 async function isFileUrlStillReferenced(pool, fileUrl) {
   const pattern = `%${fileUrl}%`;
   const dedicatedTableNames = [...new Set(Object.values(DEDICATED_TABLES).map(cfg => cfg.table))];
+  // Bản ghi công quá nhiều để quét nội dung: tra theo danh sách bản ghi có tệp.
+  const attendanceFiles = await require('./attendanceStore').getAttendanceWithFiles();
+  if (attendanceFiles.some(r => JSON.stringify(r).includes(fileUrl))) return true;
   const queries = [
-    ...dedicatedTableNames.map(t => `SELECT TOP 1 1 AS c FROM dbo.${t} WHERE Payload LIKE @pat`),
+    ...dedicatedTableNames.filter(t => t !== 'AttendanceRecords').map(t => `SELECT TOP 1 1 AS c FROM dbo.${t} WHERE Payload LIKE @pat`),
     'SELECT TOP 1 1 AS c FROM dbo.TrashBin WHERE Payload LIKE @pat',
     'SELECT TOP 1 1 AS c FROM dbo.AppData WHERE DataValue LIKE @pat',
     // dbo.OperationWorkItems (lib/operationWorkItemStore.js) — bảng RIÊNG, KHÔNG nằm trong
@@ -1634,7 +1637,8 @@ async function getAllForCollection(collection) {
 // CẢ collection trong suốt giao dịch (UPDLOCK/HOLDLOCK theo Collection, không theo từng Id) — chấp nhận
 // được vì đây là thao tác ADMIN, không thường xuyên, không cần tối ưu tương tranh cao như các route
 // nghiệp vụ hàng ngày khác.
-async function renameFieldValueInCollection(collection, mutateFn) {
+// opts.where { col, value }: chỉ đọc + khoá các dòng khớp cột này (bảng quá lớn để đọc hết).
+async function renameFieldValueInCollection(collection, mutateFn, opts = {}) {
   if (DEDICATED_TABLES[collection]) {
     const cfg = DEDICATED_TABLES[collection];
     const table = dedicatedTableName(collection);
@@ -1643,7 +1647,8 @@ async function renameFieldValueInCollection(collection, mutateFn) {
     await tx.begin();
     try {
       const readReq = new sql.Request(tx);
-      const readResult = await readReq.query(`SELECT Id, Payload, ${cfg.hasCode ? 'Code' : 'NULL AS Code'} FROM ${table} WITH (UPDLOCK, HOLDLOCK)`);
+      if (opts.where) readReq.input('whereValue', sql.NVarChar(100), opts.where.value);
+      const readResult = await readReq.query(`SELECT Id, Payload, ${cfg.hasCode ? 'Code' : 'NULL AS Code'} FROM ${table} WITH (UPDLOCK, HOLDLOCK)${opts.where ? ` WHERE ${opts.where.col} = @whereValue` : ''}`);
       let changedCount = 0;
       for (const row of readResult.recordset) {
         const item = toRecord(row);
@@ -1803,7 +1808,8 @@ async function createForCollection(collection, builderFn, { skipExisting = false
 // khoảng thời gian chồng lấn, không phải so bằng đúng 1 giá trị cột). Hầu hết collection khác không
 // cần hàm này — UNIQUE INDEX (Collection, Code) ở createForCollection() thường đã đủ chặn race thật.
 // @LockOwner='Transaction' -> khoá tự nhả khi commit/rollback, không cần tự gọi sp_releaseapplock.
-async function createForCollectionSerialized(collection, lockKey, builderFn) {
+// where (tuỳ chọn): { <cột trong DEDICATED_TABLES>: giá trị } — chỉ đọc các dòng cần để kiểm tra trùng, dùng cho bảng rất lớn.
+async function createForCollectionSerialized(collection, lockKey, builderFn, { where } = {}) {
   const cfg = DEDICATED_TABLES[collection];
   if (!cfg) {
     throw new Error(`createForCollectionSerialized(): collection "${collection}" chưa có DEDICATED_TABLES entry (lib/recordStore.js) — dbo.Records dùng chung đã bị gỡ bỏ từ Bước 7g.`);
@@ -1836,7 +1842,9 @@ async function createForCollectionSerialized(collection, lockKey, builderFn) {
       // nghiêm túc, chỉ khác nơi đọc/ghi (bảng riêng, không còn dbo.Records dùng chung từ Bước 7g).
       const table = dedicatedTableName(collection);
       const readReq = new sql.Request(tx);
-      const readResult = await readReq.query(`SELECT Payload FROM ${table} ORDER BY CreatedAt DESC, Id DESC`);
+      const cols = Object.keys(where || {});
+      cols.forEach(c => readReq.input(`w_${c}`, cfg.columns[c].sqlType(), where[c]));
+      const readResult = await readReq.query(`SELECT Payload FROM ${table}${cols.length ? ` WHERE ${cols.map(c => `${c} = @w_${c}`).join(' AND ')}` : ''} ORDER BY CreatedAt DESC, Id DESC`);
       const existing = readResult.recordset.map(toRecord);
 
       record = await builderFn(existing);

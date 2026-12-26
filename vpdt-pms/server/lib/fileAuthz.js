@@ -26,6 +26,7 @@
 // Phép, Gia Hạn Dịch Vụ CNTT) dùng CHUNG một phép kiểm canView* cho cả 2 mode — vì bản thân các module
 // đó không có khái niệm quyền "tải riêng", ai xem được thì tải được.
 const { getAllForCollection, getAllForCollectionCached, getAllTrashItemsCached } = require('./recordStore');
+const { getAttendanceWithFiles } = require('./attendanceStore');
 const { getAllAppData, getAppDataValue, getAppDataValueCached } = require('./appData');
 const { canViewFullProfile } = require('./employeeProfile');
 // canManageOperationRecord() — dùng cho tệp đính kèm "danh mục lớn" của Danh Mục Đầu Tư (estimateItems),
@@ -189,7 +190,7 @@ async function findOwningRecord(fileUrl) {
     getAllForCollectionCached('leaveRequests'),
     getAllForCollectionCached('shiftRoster'),
     getAllForCollectionCached('shiftSwapRequests'),
-    getAllForCollectionCached('attendanceRecords'),
+    getAttendanceWithFiles(), // chỉ các bản ghi công có tệp: bảng này rất lớn, xem lib/attendanceStore.js
     // operationWorkItems (cây công việc Thực hiện/Nghiệm thu Vận Hành) — PHÁT HIỆN THIẾU ở đợt rà soát
     // chuyên sâu 9/2026 (mức Cao): collection này KHÔNG có customData của CHÍNH NÓ hiển nhiên (chỉ mang
     // file qua "Trường Bổ Sung" OPERATION_WORK_ITEM), nhưng trước đây HOÀN TOÀN vắng mặt ở đây nên rơi

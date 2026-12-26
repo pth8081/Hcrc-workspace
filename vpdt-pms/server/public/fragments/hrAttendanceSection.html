@@ -2,7 +2,7 @@
     <div class="bg-white rounded-lg shadow p-4">
       <div class="flex flex-wrap gap-2 mb-4 border-b pb-2">
         <button type="button" data-op="setHrAttendanceView" data-arg0="SELF" id="btnHacViewSelf" class="px-3 py-1.5 rounded text-xs font-bold">🙋 Của Tôi</button>
-        <button type="button" data-op="setHrAttendanceView" data-arg0="APPROVE" id="btnHacViewApprove" class="hidden px-3 py-1.5 rounded text-xs font-bold">✅ Duyệt Nghỉ Phép</button>
+        <button type="button" data-op="setHrAttendanceView" data-arg0="APPROVE" id="btnHacViewApprove" class="hidden px-3 py-1.5 rounded text-xs font-bold">✅ Duyệt Phép &amp; Giải Trình</button>
         <button type="button" data-op="setHrAttendanceView" data-arg0="ROSTER" id="btnHacViewRoster" class="hidden px-3 py-1.5 rounded text-xs font-bold">📅 Phân Ca Siêu Thị</button>
         <button type="button" data-op="setHrAttendanceView" data-arg0="MANAGE" id="btnHacViewManage" class="hidden px-3 py-1.5 rounded text-xs font-bold">🛠️ Quản Lý &amp; Cấu Hình</button>
       </div>
@@ -27,18 +27,26 @@
             </div>
           </div>
 
-          <div>
-            <h3 class="font-bold text-sm text-gray-800 mb-2">⏱️ Chấm Công Của Tôi (30 ngày gần nhất)</h3>
+          <div class="space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h3 class="font-bold text-sm text-gray-800">📋 Bảng Công &amp; Giải Trình</h3>
+              <div class="flex items-center gap-2">
+                <input type="month" id="hacSelfMonth" data-op-change="loadHacSelfBoard" aria-label="Tháng" class="border rounded px-2 py-1 text-xs">
+                <button type="button" data-op="loadHacSelfBoard" class="border rounded px-3 py-1.5 text-xs bg-white hover:bg-gray-50 font-semibold text-gray-700">🔄 Làm Mới</button>
+              </div>
+            </div>
+            <div id="hacSelfSummary" class="grid grid-cols-2 md:grid-cols-4 gap-2"></div>
             <div class="overflow-x-auto">
               <table class="w-full text-xs">
                 <thead><tr class="border-b bg-gray-50">
-                  <th class="p-2 text-left">Ngày</th><th class="p-2 text-left">Loại</th><th class="p-2 text-left">Giờ Vào</th>
-                  <th class="p-2 text-left">Giờ Ra</th><th class="p-2 text-left">Số Giờ</th><th class="p-2 text-left">Ghi Chú</th>
+                  <th class="p-2 text-left">Ngày</th><th class="p-2 text-left">Ca</th><th class="p-2 text-left">Giờ Đến</th><th class="p-2 text-left">Giờ Về</th>
+                  <th class="p-2 text-left">Tình Trạng</th><th class="p-2 text-left">Giải Trình</th><th class="p-2 text-left">Xử Lý</th>
                 </tr></thead>
                 <tbody id="hacSelfAttendanceBody"></tbody>
               </table>
-              <p id="hacSelfAttendanceEmpty" class="hidden text-center text-gray-400 text-xs py-4">Chưa có dữ liệu chấm công.</p>
+              <p id="hacSelfAttendanceEmpty" class="text-center text-gray-500 text-xs py-4"></p>
             </div>
+            <p id="hacSelfBoardNote" class="text-[11px] text-gray-600"></p>
           </div>
 
           <div>
@@ -73,6 +81,8 @@
 
       <!-- ===== "Duyệt Nghỉ Phép" — quản lý trực tiếp có quyền hrLeaveApprove (+ HR/admin) ===== -->
       <div id="hacViewApprove" class="hidden space-y-3">
+        <div id="hacApprovePaneBar" class="hidden flex flex-wrap gap-x-4 gap-y-1 border-b"></div>
+        <div data-pane="LEAVE" class="space-y-3">
         <div class="flex justify-between items-center flex-wrap gap-2">
           <h3 class="font-bold text-sm text-gray-800">✅ Đơn Nghỉ Phép Chờ Duyệt (nhân viên thuộc quyền quản lý)</h3>
           <!-- Nút "🔄 Làm Mới" (11/2026, theo yêu cầu người dùng — mirror Hộp Thư Phê Duyệt, xem
@@ -96,6 +106,24 @@
             <tbody id="hacApproveLeaveBody"></tbody>
           </table>
           <p id="hacApproveLeaveEmpty" class="hidden text-center text-gray-400 text-xs py-4">Không có đơn nào đang chờ bạn duyệt.</p>
+        </div>
+        </div>
+        <div data-pane="EXPLAIN" class="space-y-3">
+          <div class="flex justify-between items-center flex-wrap gap-2">
+            <h3 class="font-bold text-sm text-gray-800">✍️ Giải Trình Công Chờ Duyệt (nhân viên thuộc quyền quản lý)</h3>
+            <button type="button" data-op="loadHacPendingExplains" class="border rounded px-3 py-1.5 text-sm bg-white hover:bg-gray-50 font-semibold text-gray-700 whitespace-nowrap">🔄 Làm Mới</button>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-xs">
+              <thead><tr class="border-b bg-gray-50">
+                <th class="p-2 text-left">Nhân Viên</th><th class="p-2 text-left">Ngày</th><th class="p-2 text-left">Ca</th><th class="p-2 text-left">Đến – Về</th>
+                <th class="p-2 text-left">Tình Trạng</th><th class="p-2 text-left">Lý Do Giải Trình</th><th class="p-2 text-left">Thao Tác</th>
+              </tr></thead>
+              <tbody id="hacExplainBody"></tbody>
+            </table>
+            <p id="hacExplainEmpty" class="text-center text-gray-500 text-xs py-4"></p>
+          </div>
+          <p class="text-[11px] text-gray-600">Duyệt <b>Quên chấm công</b>, <b>Công tác ngoài</b>: tính đủ công ngày đó. Duyệt đi muộn, về sớm, nghỉ đột xuất, lý do khác: chỉ ghi nhận lý do.</p>
         </div>
       </div>
 
@@ -145,25 +173,37 @@
       <!-- ===== "Quản Lý & Cấu Hình" — hrAttendanceManage (HR/admin) ===== -->
       <div id="hacViewManage" class="hidden space-y-4">
         <div id="hacManagePaneBar" class="hidden flex flex-wrap gap-x-4 gap-y-1 border-b"></div>
-        <div data-pane="ATTENDANCE" class="space-y-4">
+        <div data-pane="ATTENDANCE" class="space-y-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <h3 class="font-bold text-sm text-gray-800">🕐 Chấm Công Toàn Công Ty</h3>
-          <div class="flex gap-2">
-            <input type="text" id="hacMgrFilterEmployeeCode" data-multi-paste-search data-op-input="renderHacManageAttendanceTable" placeholder="🔍 Mã NV hoặc Họ Tên..." class="border rounded px-2 py-1 text-xs">
+          <h3 class="font-bold text-sm text-gray-800">🕐 Bảng Công Toàn Công Ty</h3>
+          <div class="flex flex-wrap gap-2">
             <button type="button" data-op="openHacManualAttendanceModal" class="bg-teal-600 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-teal-700">➕ Bổ Sung Bản Ghi Công</button>
+            <button type="button" data-op="exportHacBoardExcel" class="bg-white border px-3 py-1.5 rounded text-xs font-bold hover:bg-gray-50">📥 Xuất Excel</button>
           </div>
         </div>
+        <div class="grid grid-cols-2 md:grid-cols-6 gap-2 bg-gray-50 border rounded p-2 text-xs items-end">
+          <div><label class="block text-gray-600 mb-0.5" for="hacMgrFrom">Từ Ngày</label><input type="date" id="hacMgrFrom" data-op-change="reloadHacBoard" class="w-full border p-1 rounded"></div>
+          <div><label class="block text-gray-600 mb-0.5" for="hacMgrTo">Đến Ngày</label><input type="date" id="hacMgrTo" data-op-change="reloadHacBoard" class="w-full border p-1 rounded"></div>
+          <div><label class="block text-gray-600 mb-0.5" for="hacMgrDept">Phòng Ban / Siêu Thị</label><select id="hacMgrDept" data-op-change="reloadHacBoard" class="w-full border p-1 rounded bg-white"><option value="">-- Tất cả --</option></select></div>
+          <div><label class="block text-gray-600 mb-0.5" for="hacMgrStatus">Tình Trạng</label><select id="hacMgrStatus" data-op-change="reloadHacBoard" class="w-full border p-1 rounded bg-white">
+            <option value="">-- Tất cả --</option><option value="need">Cần giải trình</option><option value="pending">Giải trình chờ duyệt</option><option value="late">Đi muộn / về sớm</option>
+            <option value="missing">Thiếu giờ đến / về</option><option value="absent">Vắng, chưa có đơn</option><option value="leave">Nghỉ có đơn / công tác</option><option value="ok">Đủ công</option></select></div>
+          <div><label class="block text-gray-600 mb-0.5" for="hacMgrFilterEmployeeCode">Nhân Viên</label><input type="text" id="hacMgrFilterEmployeeCode" data-op-change="reloadHacBoard" placeholder="Mã NV, Họ Tên..." class="w-full border p-1 rounded"></div>
+          <button type="button" data-op="reloadHacBoard" class="bg-teal-600 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-teal-700">🔍 Xem</button>
+        </div>
+        <div id="hacMgrSummary" class="grid grid-cols-2 md:grid-cols-5 gap-2"></div>
         <div class="overflow-x-auto">
           <table class="w-full text-xs">
             <thead><tr class="border-b bg-gray-50">
-              <th class="p-2 text-left">Mã NV</th><th class="p-2 text-left">Ngày</th><th class="p-2 text-left">Loại</th>
-              <th class="p-2 text-left">Giờ Vào</th><th class="p-2 text-left">Giờ Ra</th><th class="p-2 text-left">Số Giờ</th>
-              <th class="p-2 text-left">Cờ</th><th class="p-2 text-left">Thao Tác</th>
+              <th class="p-2 text-left">Nhân Viên</th><th class="p-2 text-left">Đơn Vị</th><th class="p-2 text-left">Ngày</th><th class="p-2 text-left">Ca</th>
+              <th class="p-2 text-left">Đến</th><th class="p-2 text-left">Về</th><th class="p-2 text-left">Tình Trạng</th><th class="p-2 text-left">Giải Trình</th>
+              <th class="p-2 text-left">Kết Quả</th><th class="p-2 text-left">Thao Tác</th>
             </tr></thead>
             <tbody id="hacMgrAttendanceBody"></tbody>
           </table>
-          <p id="hacMgrAttendanceEmpty" class="hidden text-center text-gray-400 text-xs py-4">Chưa có dữ liệu.</p>
+          <p id="hacMgrAttendanceEmpty" class="text-center text-gray-500 text-xs py-4"></p>
         </div>
+        <div id="hacMgrPager" class="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-600"></div>
         </div>
 
         <div data-pane="LEAVE" class="space-y-4">
@@ -185,11 +225,12 @@
 
         <div data-pane="HOURS">
           <h3 class="font-bold text-sm text-gray-800 mb-2">⚙️ Cấu Hình Giờ Hành Chính (Văn Phòng)</h3>
-          <form data-op-submit="submitHacHoConfig" class="grid grid-cols-2 md:grid-cols-5 gap-2 items-end bg-gray-50 p-3 rounded">
+          <form data-op-submit="submitHacHoConfig" class="grid grid-cols-2 md:grid-cols-6 gap-2 items-end bg-gray-50 p-3 rounded">
             <div><label class="block text-[11px] font-semibold text-gray-600 mb-1">Giờ vào</label><input type="time" id="hacCfgStartTime" class="w-full border p-1.5 rounded text-xs"></div>
             <div><label class="block text-[11px] font-semibold text-gray-600 mb-1">Giờ ra</label><input type="time" id="hacCfgEndTime" class="w-full border p-1.5 rounded text-xs"></div>
             <div><label class="block text-[11px] font-semibold text-gray-600 mb-1">Nghỉ trưa (phút)</label><input type="number" id="hacCfgBreakMinutes" min="0" class="w-full border p-1.5 rounded text-xs"></div>
             <div><label class="block text-[11px] font-semibold text-gray-600 mb-1">Trễ được phép (phút)</label><input type="number" id="hacCfgLateGrace" min="0" class="w-full border p-1.5 rounded text-xs"></div>
+            <div><label class="block text-[11px] font-semibold text-gray-600 mb-1" for="hacCfgExplainDays">Hạn giải trình (ngày)</label><input type="number" id="hacCfgExplainDays" min="0" max="60" class="w-full border p-1.5 rounded text-xs"></div>
             <button type="submit" class="bg-teal-600 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-teal-700 h-fit">💾 Lưu</button>
           </form>
         </div>
@@ -225,6 +266,48 @@
             <p id="hacShiftTemplateEmpty" class="hidden text-center text-gray-400 text-xs py-4">Chưa có mẫu ca nào.</p>
           </div>
           <div id="objectCatalogExcelTools_shiftTemplates"></div>
+        </div>
+
+        <div data-pane="DEVICE" class="space-y-3">
+          <form id="hacSourceForm" data-op-submit="saveHacSource" class="hidden border rounded p-3 space-y-3">
+            <h3 class="font-bold text-sm text-gray-800">🔗 Cơ Sở Dữ Liệu Máy Chấm Công (chỉ đọc)</h3>
+            <div class="grid grid-cols-2 md:grid-cols-5 gap-2">
+              <div><label class="block text-[11px] font-semibold text-gray-600 mb-0.5" for="hacSrcHost">Máy Chủ</label><input type="text" id="hacSrcHost" placeholder="VD: 10.0.0.5" class="w-full border p-1.5 rounded text-xs"></div>
+              <div><label class="block text-[11px] font-semibold text-gray-600 mb-0.5" for="hacSrcPort">Cổng</label><input type="number" id="hacSrcPort" placeholder="1433" class="w-full border p-1.5 rounded text-xs"></div>
+              <div><label class="block text-[11px] font-semibold text-gray-600 mb-0.5" for="hacSrcDatabase">Tên CSDL</label><input type="text" id="hacSrcDatabase" placeholder="" class="w-full border p-1.5 rounded text-xs"></div>
+              <div><label class="block text-[11px] font-semibold text-gray-600 mb-0.5" for="hacSrcUser">Tài Khoản (chỉ quyền SELECT)</label><input type="text" id="hacSrcUser" placeholder="" autocomplete="off" class="w-full border p-1.5 rounded text-xs"></div>
+              <div><label class="block text-[11px] font-semibold text-gray-600 mb-0.5" for="hacSrcPassword">Mật Khẩu</label><input type="password" id="hacSrcPassword" placeholder="" autocomplete="new-password" class="w-full border p-1.5 rounded text-xs"></div>
+            </div>
+            <div class="grid grid-cols-2 md:grid-cols-5 gap-2">
+              <div><label class="block text-[11px] font-semibold text-gray-600 mb-0.5" for="hacSrcView">Bảng / View</label><input type="text" id="hacSrcView" placeholder="" class="w-full border p-1.5 rounded text-xs"></div>
+              <div><label class="block text-[11px] font-semibold text-gray-600 mb-0.5" for="hacSrcColStore">Cột Mã Điểm</label><input type="text" id="hacSrcColStore" placeholder="" class="w-full border p-1.5 rounded text-xs"></div>
+              <div><label class="block text-[11px] font-semibold text-gray-600 mb-0.5" for="hacSrcColEmployee">Cột Mã Nhân Viên</label><input type="text" id="hacSrcColEmployee" placeholder="" class="w-full border p-1.5 rounded text-xs"></div>
+              <div><label class="block text-[11px] font-semibold text-gray-600 mb-0.5" for="hacSrcColTime">Cột Giờ Chấm</label><input type="text" id="hacSrcColTime" placeholder="" class="w-full border p-1.5 rounded text-xs"></div>
+              <div><label class="block text-[11px] font-semibold text-gray-600 mb-0.5" for="hacSrcColStatus">Cột Trạng Thái</label><input type="text" id="hacSrcColStatus" placeholder="" class="w-full border p-1.5 rounded text-xs"></div>
+            </div>
+            <div class="flex flex-wrap items-end gap-3">
+              <div><label class="block text-[11px] font-semibold text-gray-600 mb-0.5" for="hacSrcSyncFrom">Lấy Từ Ngày (tối đa 62 ngày trước)</label><input type="date" id="hacSrcSyncFrom" placeholder="" class="w-full border p-1.5 rounded text-xs"></div>
+              <label class="flex items-center gap-1.5 text-xs font-semibold text-gray-700 py-2"><input type="checkbox" id="hacSrcEnabled"> Tự động lấy 10 phút một lần</label>
+              <label class="flex items-center gap-1.5 text-xs font-semibold text-gray-700 py-2"><input type="checkbox" id="hacSrcEncrypt"> Mã hoá kết nối</label>
+              <button type="button" data-op="testHacSource" class="bg-white border px-3 py-1.5 rounded text-xs font-bold hover:bg-gray-50">🔌 Kiểm Tra Kết Nối</button>
+              <button type="submit" class="bg-teal-600 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-teal-700">💾 Lưu</button>
+            </div>
+            <p id="hacSrcTestResult" class="text-xs font-semibold"></p>
+            <p class="text-[11px] text-gray-600">Mỗi dòng là một lần chấm: lần đầu trong ngày là giờ đến, lần cuối là giờ về. Mã Điểm siêu thị và mã địa điểm HO khai ở Hệ Thống → Quản Lý Danh Mục.</p>
+          </form>
+          <div class="border rounded p-3 space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h3 class="font-bold text-sm text-gray-800">🔄 Tình Trạng Đồng Bộ</h3>
+              <button type="button" data-op="syncHacSourceNow" class="bg-blue-600 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-blue-700">🔄 Đồng Bộ Ngay</button>
+            </div>
+            <p id="hacSrcState" class="text-xs text-gray-700"></p>
+            <div id="hacSrcUnmatchedWrap" class="hidden space-y-1">
+              <h4 id="hacSrcUnmatchedTitle" class="font-bold text-xs text-amber-700"></h4>
+              <div class="overflow-auto max-h-72"><table class="w-full text-xs"><thead><tr class="border-b bg-gray-50">
+                <th class="p-2 text-left">Mã Điểm</th><th class="p-2 text-left">Mã NV</th><th class="p-2 text-left">Ngày</th><th class="p-2 text-left">Lần Chấm Đầu</th><th class="p-2 text-left">Lý Do</th>
+              </tr></thead><tbody id="hacSrcUnmatchedBody"></tbody></table></div>
+            </div>
+          </div>
         </div>
 
         <div data-pane="DEVICE">

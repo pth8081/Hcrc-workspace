@@ -117,6 +117,7 @@ async function test(name, fn) {
   });
   stubModule('lib/operationWorkItemStore', { getAllWorkItemsCached: async () => [] });
 
+  require('./_attendanceStoreStub')();
   const { findOwningRecord, authorizeFileAccess } = require('../lib/fileAuthz');
 
   (async () => {

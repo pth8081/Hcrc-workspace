@@ -6,6 +6,7 @@ const router = express.Router();
 const { getAllAppData, withLockedAppDataValue } = require('../lib/appData');
 const { requireAuth, blockIfMustChangePassword } = require('../lib/auth');
 const { CREATE_MODULE_CONFIGS, CreateError, validateAndPrepareCreate } = require('../lib/createValidation');
+const { rememberAttendanceFile } = require('../lib/attendanceStore');
 const { createForCollection, createForCollectionSerialized, getAllForCollection, withAppLock, getTrashItems } = require('../lib/recordStore');
 const employeeProfile = require('../lib/employeeProfile');
 const recordActions = require('../lib/recordActions');
@@ -353,6 +354,7 @@ router.post('/:module', async (req, res) => {
     const builderFn = async (list) => {
       const record = validateAndPrepareCreate(moduleKey, req.body, effectiveUser, list, appData, trashedItems);
       await assertPayloadFileUrlsOwnedByUser(record, freshUser);
+      if (moduleKey === 'attendanceRecords') await rememberAttendanceFile(record);
       // Chặn TẠO MỚI nếu BẤT KỲ bước nào (không chỉ bước 1) của quy trình duyệt áp dụng cho hồ sơ này
       // KHÔNG có ít nhất 1 người duyệt HỢP LỆ (đã loại tài khoản bị khoá/nghỉ việc) — xem
       // NO_APPROVER_BLOCK_LABELS/blockCreateForMissingApprover() ở đầu file cho lịch sử/lý do đổi từ
@@ -439,10 +441,11 @@ router.post('/:module', async (req, res) => {
     // return ngay sau khối kiểm tra moduleAccessOk ở trên) — nhánh này KHÔNG BAO GIỜ chạy tới đây nữa cho
     // ONBOARDING (đã return sớm). OFFBOARDING (processType khác) vẫn đi tiếp đường chung bên dưới như cũ.
     const record = config.getLockKey
-      ? await createForCollectionSerialized(config.dbKey, config.getLockKey(req.body, freshUser), builderFn)
+      ? await createForCollectionSerialized(config.dbKey, config.getLockKey(req.body, freshUser), builderFn, { where: config.getExistingWhere?.(req.body) })
       : familyLockKey
       ? await withAppLock(familyLockKey, () => createForCollection(config.dbKey, builderFn))
       : await createForCollection(config.dbKey, builderFn);
+    if (moduleKey === 'attendanceRecords') await rememberAttendanceFile(record); // Id có thể bị cấp lại khi trùng
 
     // Tự học loại giấy phép mới vào danh mục gợi ý — xem learnLicenseType() ở đầu file.
     if (moduleKey === 'licenses') await learnLicenseType(record.licenseType);

@@ -175,6 +175,7 @@ stubModule('../lib/appData', {
 // cùng khuôn đã áp dụng ở tests/test-internal-media-server.js.
 stubModule('../lib/operationWorkItemStore', { getAllWorkItems: async () => [], getAllWorkItemsCached: async () => [], getWorkItemsBySource: async () => [] });
 
+require('./_attendanceStoreStub')();
 const { authorizeFileAccess, parseUploadsFileUrl, uploadsAuthz } = require('../lib/fileAuthz');
 
 // ===================== Runner nhỏ =====================

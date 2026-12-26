@@ -51,6 +51,7 @@ const DEFAULTS = {
   // chung luôn từ chối key này dù hợp lệ, và seedDefaults() cũng không tạo nổi giá trị mặc định lúc
   // khởi động (chỉ seed key có mặt trong DEFAULTS).
   storeExternalCodes: {},
+  hoLocationCodes: {},
 
   // Danh mục "Các Loại Giấy Phép" (module Giấy Phép, Hành Chính) — nguồn gợi ý cho ô "Tên giấy phép /
   // Loại giấy phép" (widget sdd), tự học thêm khi ai đó gõ loại mới (xem uploadLicense() ở index.html),
@@ -1169,7 +1170,7 @@ const DEFAULTS = {
   // attendanceHoConfig: 1 object cấu hình DUY NHẤT giờ hành chính áp dụng chung cho toàn bộ nhân viên
   // mô hình HO (posType='HO') — startTime/endTime dạng "HH:mm", lateGraceMinutes = số phút trễ được
   // châm chước trước khi tính IsLate=true.
-  attendanceHoConfig: { startTime: '08:00', endTime: '17:00', breakMinutes: 60, standardHoursPerDay: 8, lateGraceMinutes: 0 },
+  attendanceHoConfig: { startTime: '08:00', endTime: '17:00', breakMinutes: 60, standardHoursPerDay: 8, lateGraceMinutes: 0, explainDays: 3 },
   // attendanceClockApiKeys: API key CẤP RIÊNG cho máy chấm công vật lý/hệ thống trung gian đẩy dữ liệu
   // qua POST /api/attendance/clock-punch (routes/attendanceClockPunch.js) — TÁCH KHỎI externalApiKeys
   // (dùng cho tích hợp xác thực tài khoản, routes/externalAuthVerify.js) dù dùng chung hạ tầng
