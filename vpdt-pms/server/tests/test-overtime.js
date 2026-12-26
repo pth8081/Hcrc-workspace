@@ -34,6 +34,13 @@ const test = async (n, fn) => { reset(); try { await fn(); ok++; console.log('PA
     const sat = ctx({ attendanceHoConfig: { ...w.appData.attendanceHoConfig, saturdayGroups: [{ id: 1, name: 'x', depts: [MK], startTime: '08:00', endTime: '12:00', credit: 0.5, every: 'WEEKLY', from: '2026-01-01' }] } });
     assert.strictEqual(ot.dayTypeOf('2026-12-26', sat), 'WORKDAY', 'phòng ban làm thứ 7');
   });
+  await test('Siêu thị: cấu hình "thứ 7, chủ nhật có ca vẫn tính ngày nghỉ"; ngày thường có ca và khối HO không đổi', async () => {
+    const week = { ...cfg, storeRest: 'WEEKEND' }, roster = ['2026-12-23', '2026-12-26', '2026-12-27'].map(workDate => ({ workDate, shiftTemplateId: 1, status: 'SCHEDULED' }));
+    const store = ctx({ workModel: 'SHIFT_BASED', dept: A, roster }), types = (c, g) => roster.map(r => ot.dayTypeOf(r.workDate, c, g));
+    assert.deepStrictEqual(types(store, cfg), ['WORKDAY', 'WORKDAY', 'WORKDAY']); assert.deepStrictEqual(types(store, week), ['WORKDAY', 'SATURDAY', 'REST']);
+    assert.deepStrictEqual(ot.computeHours('2026-12-26', [{ start: 900, end: 1080 }], store, week).bands.map(b => [b.dayType, b.rate]), [['SATURDAY', 2]]);
+    const ho = ctx({ attendanceHoConfig: { ...w.appData.attendanceHoConfig, saturdayGroups: [{ id: 1, name: 'x', depts: [MK], startTime: '08:00', endTime: '12:00', credit: 0.5, every: 'WEEKLY', from: '2026-01-01' }] } }); assert.strictEqual(ot.dayTypeOf('2026-12-26', ho, week), 'WORKDAY');
+  });
   await test('Siêu thị: ngày có ca × 1,5, ngày không có ca × 2; tuần chưa phân ca thì cảnh báo', async () => {
     const c = ctx({ workModel: 'SHIFT_BASED', dept: A, roster: [{ workDate: '2026-12-26', shiftTemplateId: 1, status: 'SCHEDULED' }] });
     assert.deepStrictEqual(bands('2026-12-26', '15:00', '18:00', c), [['WORKDAY', 1.5, 180]]); assert.deepStrictEqual(bands('2026-12-23', '15:00', '18:00', c), [['REST', 2, 180]]);
@@ -111,7 +118,7 @@ const test = async (n, fn) => { reset(); try { await fn(); ok++; console.log('PA
   });
   await test('Cấu hình: kiểm dữ liệu, chỉ Nhân Sự sửa, có nhật ký; đơn đã chốt giữ hệ số cũ', async () => {
     const c = (await api(AD, 'GET', '/config')).body; assert.strictEqual(c.canEdit, false); assert.strictEqual(c.config.rules.length, 6); const put = (o, u = HR) => api(u, 'PUT', '/config', { ...c.config, ...o }); assert.strictEqual((await put({}, AD)).status, 403); assert.strictEqual((await put({}, NV)).status, 403);
-    for (const o of [{ rules: [] }, { rules: [{ ...c.config.rules[0], rate: 0.5 }] }, { rules: [{ ...c.config.rules[0], to: '25:00' }] }, { rules: [c.config.rules[0], c.config.rules[0]] }, { compBy: 'x' }, { compMonths: -1 }, { minMinutes: '' }]) assert.strictEqual((await put(o)).status, 400, JSON.stringify(o));
+    for (const o of [{ rules: [] }, { rules: [{ ...c.config.rules[0], rate: 0.5 }] }, { rules: [{ ...c.config.rules[0], to: '25:00' }] }, { rules: [c.config.rules[0], c.config.rules[0]] }, { compBy: 'x' }, { storeRest: 'x' }, { compMonths: -1 }, { minMinutes: '' }]) assert.strictEqual((await put(o)).status, 400, JSON.stringify(o));
     w.logs.length = 0; assert.strictEqual((await put({ rules: [{ dayType: 'WORKDAY', from: '00:00', to: '24:00', rate: '1.7' }], compBy: 'ACTUAL', compMonths: 0 })).status, 200); assert(w.logs.some(l => l.actionType === 'OVERTIME_CONFIG' && l.description.includes('x1.7'))); const a = seed(NV); rec('BL1', '2026-12-22', '07:55', '21:30'); await api(HR, 'POST', '/settle', { items: [{ id: a.id }], action: 'COMP' }); assert.deepStrictEqual([table.rows[0].compHours, table.rows[0].compExpiresOn, table.rows[0].result.weighted], [3, null, 5.1]);
   });
   await test('Chưa chạy schema.sql: báo rõ, không sập', async () => { table.missing = true; const r = await api(NV, 'GET', '/mine'); assert.strictEqual(r.status, 503); assert.match(r.body.error, /schema\.sql/); table.missing = false; });

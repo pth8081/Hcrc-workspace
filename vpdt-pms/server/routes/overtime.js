@@ -355,7 +355,7 @@ router.put('/config', settleOnly, wrap('/config', async (req, res) => {
   await setAppDataValueIfMissing(CONFIG_KEY, {});
   await withLockedAppDataValue(CONFIG_KEY, () => next);
   const text = (cfg) => cfg.rules.map(r => `${r.dayType} ${r.from}-${r.to} x${r.rate}${r.effectiveFrom ? ` từ ${r.effectiveFrom}` : ''}`).join('; ');
-  log(req, 'OVERTIME_CONFIG', CONFIG_KEY, `Sửa hệ số làm thêm: [${text(before)}] thành [${text(next)}], nghỉ bù theo ${next.compBy}, hết hạn ${next.compMonths} tháng`.slice(0, 900));
+  log(req, 'OVERTIME_CONFIG', CONFIG_KEY, `Sửa hệ số làm thêm: [${text(before)}] thành [${text(next)}], nghỉ bù theo ${next.compBy}, hết hạn ${next.compMonths} tháng, siêu thị ${next.storeRest === 'WEEKEND' ? 'thứ 7, chủ nhật luôn tính ngày nghỉ' : 'ngày có ca tính ngày thường'}`.slice(0, 900));
   res.json({ ok: true, config: next });
 }));
 

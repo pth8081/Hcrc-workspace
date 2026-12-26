@@ -281,13 +281,14 @@
           <form data-op-submit="saveHacOtConfig" class="space-y-3 text-xs">
             <div class="overflow-x-auto"><table class="w-full text-xs"><thead><tr class="border-b bg-gray-50"><th class="p-2 text-left">Loại Ngày</th><th class="p-2 text-left">Từ Giờ</th><th class="p-2 text-left">Đến Giờ</th><th class="p-2 text-left">Hệ Số</th><th class="p-2 text-left">Áp Dụng Từ Ngày</th><th class="p-2 text-left"></th></tr></thead><tbody id="hacOtcBody"></tbody></table></div>
             <p class="text-gray-700">Từ 00:00 đến 00:00 là cả ngày. Một giờ khớp nhiều quy tắc thì lấy hệ số cao nhất, không nhân dồn. Muốn đổi hệ số từ một ngày nào đó: thêm dòng mới cùng loại ngày, cùng khung giờ, kèm ngày áp dụng. Đơn đã chốt giữ hệ số cũ.</p>
-            <div class="grid grid-cols-2 md:grid-cols-6 gap-2 bg-gray-50 border rounded p-3 items-end">
+            <div class="grid grid-cols-2 md:grid-cols-4 gap-2 bg-gray-50 border rounded p-3 items-end">
               <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacOtcMonth">Tối Đa Mỗi Tháng (giờ)</label><input type="number" id="hacOtcMonth" min="0" required class="w-full border p-1.5 rounded bg-white"></div>
               <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacOtcYear">Tối Đa Mỗi Năm (giờ)</label><input type="number" id="hacOtcYear" min="0" required class="w-full border p-1.5 rounded bg-white"></div>
               <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacOtcMin">Tính Tối Thiểu (phút)</label><input type="number" id="hacOtcMin" min="0" required class="w-full border p-1.5 rounded bg-white"></div>
               <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacOtcLate">Nộp Muộn Nhất Sau (ngày)</label><input type="number" id="hacOtcLate" min="0" required class="w-full border p-1.5 rounded bg-white"></div>
               <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacOtcExpire">Nghỉ Bù Hết Hạn Sau (tháng, 0 = không)</label><input type="number" id="hacOtcExpire" min="0" required class="w-full border p-1.5 rounded bg-white"></div>
               <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacOtcBy">Nghỉ Bù Cộng Theo</label><select id="hacOtcBy" class="w-full border p-1.5 rounded bg-white"><option value="WEIGHTED">Giờ đã nhân hệ số</option><option value="ACTUAL">Giờ thực tế</option></select></div>
+              <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacOtcStore">Siêu Thị: Thứ 7, Chủ Nhật Có Ca</label><select id="hacOtcStore" class="w-full border p-1.5 rounded bg-white"><option value="NO_SHIFT">Tính như ngày thường</option><option value="WEEKEND">Vẫn tính là ngày nghỉ</option></select></div>
             </div>
             <div class="flex items-center gap-3"><button type="submit" id="hacOtcSave" class="bg-teal-600 text-white px-4 py-1.5 rounded font-bold hover:bg-teal-700">💾 Lưu</button><span id="hacOtcMsg" role="status" class="font-semibold"></span></div>
           </form>

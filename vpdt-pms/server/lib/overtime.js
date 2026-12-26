@@ -10,7 +10,7 @@ const DEFAULT_CONFIG = {
     { id: 1, dayType: 'HOLIDAY', from: '00:00', to: '24:00', rate: 3 }, { id: 2, dayType: 'SATURDAY', from: '00:00', to: '24:00', rate: 2 }, { id: 3, dayType: 'REST', from: '00:00', to: '24:00', rate: 2 },
     { id: 4, dayType: 'WORKDAY', from: '06:00', to: '18:00', rate: 1.5 }, { id: 5, dayType: 'WORKDAY', from: '18:00', to: '22:00', rate: 1.5 }, { id: 6, dayType: 'WORKDAY', from: '22:00', to: '06:00', rate: 2 }
   ].map(r => ({ ...r, effectiveFrom: '' })),
-  maxHoursMonth: 40, maxHoursYear: 200, minMinutes: 30, lateDays: 1, compMonths: 3, compBy: 'WEIGHTED'
+  maxHoursMonth: 40, maxHoursYear: 200, minMinutes: 30, lateDays: 1, compMonths: 3, compBy: 'WEIGHTED', storeRest: 'NO_SHIFT'
 };
 const round2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
 const isDay = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s) && attendance.localDateStr(new Date(`${s}T00:00:00`)) === s;
@@ -39,8 +39,10 @@ function cleanConfig(body, actor) {
     return { id: i + 1, dayType: r.dayType, from, to, rate: num(r.rate, `${at}: hệ số`, 1, 10), effectiveFrom };
   });
   if (!['WEIGHTED', 'ACTUAL'].includes(body.compBy)) throw new HttpError(400, 'Chọn cách cộng giờ nghỉ bù');
+  // storeRest: nhân viên siêu thị làm thêm vào thứ 7, chủ nhật CÓ ca thì tính ngày thường (NO_SHIFT) hay vẫn tính thứ 7/ngày nghỉ (WEEKEND).
+  if (!['NO_SHIFT', 'WEEKEND'].includes(body.storeRest)) throw new HttpError(400, 'Chọn cách tính ngày nghỉ của siêu thị');
   return {
-    rules, compBy: body.compBy, maxHoursMonth: num(body.maxHoursMonth, 'Tối đa mỗi tháng', 0, 300), maxHoursYear: num(body.maxHoursYear, 'Tối đa mỗi năm', 0, 3000),
+    rules, compBy: body.compBy, storeRest: body.storeRest, maxHoursMonth: num(body.maxHoursMonth, 'Tối đa mỗi tháng', 0, 300), maxHoursYear: num(body.maxHoursYear, 'Tối đa mỗi năm', 0, 3000),
     minMinutes: num(body.minMinutes, 'Tính tối thiểu', 0, 240), lateDays: num(body.lateDays, 'Nộp đơn muộn nhất', 0, 60), compMonths: num(body.compMonths, 'Nghỉ bù hết hạn sau (0 = không hết hạn)', 0, 60),
     updatedBy: actor, updatedAt: attendance.nowVN()
   };
@@ -54,10 +56,11 @@ function rangeOf(r) {
 }
 // ctx: { workModel, dept, attendanceHoConfig, publicHolidays, shiftTemplates, roster (các dòng phân ca chưa huỷ của người này quanh ngày đó) }
 const shiftOf = (day, ctx) => attendance.resolveDayShift(ctx.workModel, day, (ctx.roster || []).find(r => r.workDate === day && r.status !== 'CANCELLED'), ctx, ctx.dept);
-function dayTypeOf(day, ctx) {
+function dayTypeOf(day, ctx, config) {
   if (attendance.isHolidayDate(day, ctx.publicHolidays)) return 'HOLIDAY';
-  if (shiftOf(day, ctx)) return 'WORKDAY';
-  return new Date(`${day}T00:00:00`).getDay() === 6 ? 'SATURDAY' : 'REST';
+  const dow = new Date(`${day}T00:00:00`).getDay(), weekendCounts = ctx.workModel === 'SHIFT_BASED' && config?.storeRest === 'WEEKEND' && (dow === 0 || dow === 6);
+  if (shiftOf(day, ctx) && !weekendCounts) return 'WORKDAY';
+  return dow === 6 ? 'SATURDAY' : 'REST';
 }
 // Nhân viên siêu thị mà cả tuần chưa có ca nào: không chắc là ngày nghỉ, Nhân Sự cần xem lại hệ số.
 function rosterMissing(day, ctx) {
@@ -92,7 +95,7 @@ function splitByRate(workDate, ranges, ctx, config) {
     for (let k = Math.floor(range.start / DAY); k * DAY < range.end; k++) {
       const a = Math.max(range.start, k * DAY) - k * DAY, b = Math.min(range.end, (k + 1) * DAY) - k * DAY;
       if (b <= a) continue;
-      const day = addDays(workDate, k), dayType = dayTypeOf(day, ctx), rules = rulesFor(day, dayType, config);
+      const day = addDays(workDate, k), dayType = dayTypeOf(day, ctx, config), rules = rulesFor(day, dayType, config);
       const cuts = [...new Set([a, b, ...rules.flatMap(r => [toMin(r.from), toMin(r.to)])])].filter(m => m >= a && m <= b).sort((x, y) => x - y);
       for (let i = 1; i < cuts.length; i++) {
         const rates = rules.filter(r => ruleCovers(r, cuts[i - 1], cuts[i])).map(r => r.rate);

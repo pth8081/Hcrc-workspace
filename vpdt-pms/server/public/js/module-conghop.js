@@ -1900,7 +1900,7 @@ async function loadHacOtComp() {
 }
 
 // ----- Cấu hình hệ số -----
-const HAC_OTC_FIELDS = { maxHoursMonth: 'hacOtcMonth', maxHoursYear: 'hacOtcYear', minMinutes: 'hacOtcMin', lateDays: 'hacOtcLate', compMonths: 'hacOtcExpire', compBy: 'hacOtcBy' };
+const HAC_OTC_FIELDS = { maxHoursMonth: 'hacOtcMonth', maxHoursYear: 'hacOtcYear', minMinutes: 'hacOtcMin', lateDays: 'hacOtcLate', compMonths: 'hacOtcExpire', compBy: 'hacOtcBy', storeRest: 'hacOtcStore' };
 async function loadHacOtConfig() {
   try { hacOtConfig = await hacOtApi('/config'); } catch (err) { hacOtConfig = null; setHacOtcMsg(false, err.message); return; }
   Object.entries(HAC_OTC_FIELDS).forEach(([k, id]) => { document.getElementById(id).value = hacOtConfig.config[k]; });
