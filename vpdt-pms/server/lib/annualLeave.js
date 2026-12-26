@@ -91,11 +91,18 @@ function assertCanRequest(balance, leaves, request, { policy, publicHolidays }) 
   }
   return available;
 }
+// Phép còn lại lúc nghỉ việc: phần được hưởng đến tháng nghỉ, chỉ trừ đơn đã duyệt bắt đầu trước hoặc đúng ngày làm cuối.
+function leftAtLeaving(balance, leaves, { policy, publicHolidays, day }) {
+  const approved = yearLeaves(leaves, balance.employeeCode, balance.year).filter(l => l.status === 'APPROVED'), later = approved.filter(l => l.fromDate > day).reduce((s, l) => s + (Number(l.daysCount) || 0), 0);
+  return summarize({ ...balance, usedDays: Math.max(0, (Number(balance.usedDays) || 0) - later) }, approved.filter(l => l.fromDate <= day), { policy, publicHolidays, day }).available;
+}
 // Phép năm cũ còn lại để tự chuyển sang năm mới. null: chưa tới năm tự chuyển, hoặc không chuyển.
 function carryFrom(previous, leaves, { policy, publicHolidays }) {
   if (!policy.carryOver || !previous || previous.year + 1 < FIRST_AUTO_CARRY_YEAR) return null;
+  // Còn đơn năm cũ chờ duyệt thì chưa biết đơn đó có trừ phép không: đợi xử lý xong, lượt chạy hằng ngày sau sẽ chuyển.
+  if (yearLeaves(leaves, previous.employeeCode, previous.year).some(l => l.status === 'PENDING')) return null;
   const left = Math.max(0, summarize(previous, leaves, { policy, publicHolidays, day: `${previous.year}-12-31` }).yearLeft);
   return policy.carryMax === null ? left : Math.min(left, policy.carryMax);
 }
 
-module.exports = { CONFIG_KEY, DEFAULT_POLICY, FIRST_AUTO_CARRY_YEAR, resolvePolicy, cleanPolicy, partsOf, accruedAt, monthsOf, usage, summarize, assertCanRequest, carryFrom, round1 };
+module.exports = { CONFIG_KEY, DEFAULT_POLICY, FIRST_AUTO_CARRY_YEAR, resolvePolicy, cleanPolicy, partsOf, accruedAt, monthsOf, usage, summarize, assertCanRequest, leftAtLeaving, carryFrom, round1 };

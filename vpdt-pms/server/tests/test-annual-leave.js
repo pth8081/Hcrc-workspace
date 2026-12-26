@@ -50,6 +50,17 @@ const avail = (b, l, day, o) => al.summarize(b, l, { ...ctx(o), day }).available
     assert.strictEqual(at.deductLeaveBalance(bal({ extraDays: 1, carryDays: 2, usedDays: 12 }), 3).usedDays, 15); assert.throws(() => at.deductLeaveBalance(bal({ usedDays: 12 }), 1), /vượt quá quỹ phép/);
     const c = require('../lib/createValidation').CREATE_MODULE_CONFIGS.leaveBalances, raw = { employeeCode: 'BL1', year: 2027, totalDays: 12, extraDays: 50, carryDays: 50 }; c.extraValidate(raw, [], HR); assert.deepStrictEqual([raw.extraDays, raw.carryDays], [undefined, undefined]);
   });
+  await test('Đổi phép cơ bản: quỹ sửa bằng file hoặc tạo tay cộng dần đúng theo quy định mới, không thành thâm niên', async () => {
+    const c = require('../lib/createValidation').CREATE_MODULE_CONFIGS.leaveBalances; for (const base of [14, 10]) {
+      w.appData.leavePolicy = { baseDays: base }; col.leaveBalances = [bal({ baseDays: 12 })]; const r = (await api(HR, 'POST', '/import', { year: 2027, items: [{ employeeCode: 'BL1', before: { totalDays: 12 }, after: { totalDays: base } }] })).body; assert.strictEqual(r.changed, 1); const hand = { employeeCode: 'BL2', year: 2027, totalDays: base }; c.extraValidate(hand, [], HR, w.appData);
+      for (const b of [col.leaveBalances[0], hand]) { assert.strictEqual(avail(b, [], '2027-06-10'), base / 2, `${base}`); assert.strictEqual(al.summarize(b, [], ctx()).senior, 0); }
+    }
+  });
+  await test('Phép năm trước đã chuyển thì không nộp lùi được; còn đơn chờ duyệt thì chưa chuyển; phép còn lại lúc nghỉ việc', () => {
+    const cfg = require('../lib/createValidation').CREATE_MODULE_CONFIGS.leaveRequests, go = (carryDays) => cfg.extraValidate({ leaveType: 'ANNUAL', fromDate: '2026-12-21', toDate: '2026-12-22', reason: 'x' }, [], NV, { ...w.appData, hrProcesses: [], leaveBalances: [bal({ year: 2026 }), bal({ id: 2, carryDays })] }); assert.throws(() => go(5), /đã chuyển sang năm 2027/); go(undefined); go(0);
+    assert.strictEqual(al.carryFrom(bal(), [lv('2027-12-01', '2027-12-03', 3, 'PENDING')], ctx()), null); assert.strictEqual(al.carryFrom(bal({ usedDays: 3 }), [lv('2027-12-01', '2027-12-03', 3)], ctx()), 9);
+    const end = { ...ctx(), day: '2027-06-30' }; assert.strictEqual(al.leftAtLeaving(bal({ usedDays: 6 }), [lv('2027-03-01', '2027-03-01', 1), lv('2027-08-02', '2027-08-06', 5), lv('2027-06-10', '2027-06-11', 2, 'PENDING')], end), 5);
+  });
   await test('Phép của tôi: chỉ thấy số của mình, xem được theo ngày nghỉ', async () => {
     col.leaveBalances = [bal({ carryDays: 1 }), bal({ id: 2, employeeCode: 'BL2', totalDays: 20 })]; assert.strictEqual((await api(NV, 'GET', '/mine')).body.leave.available, 4); assert.strictEqual((await api(NV, 'GET', '/mine?day=2027-05-02')).body.leave.available, 5); assert.strictEqual((await api(NV, 'GET', '/mine?day=2028-01-02')).body.leave, null); assert.strictEqual((await api(NV, 'GET', '/mine?day=x')).status, 400);
   });

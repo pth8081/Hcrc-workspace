@@ -63,7 +63,7 @@ async function loadHacMgrLeave() {
   body.innerHTML = hacMgrLeave.rows.map(r => {
     const l = r.leave, comp = `${hacNum(r.comp.left)} giờ`;
     return `<tr class="border-b hover:bg-gray-50">${hacTd([hacPerson(r), escapeHtml(r.dept), ...(l ? [hacNum(l.base), hacNum(l.senior), hacNum(l.extra), hacNum(l.carry), hacNum(l.used), hacNum(l.pending), hacAvail(l.available), `<b>${hacDays(l.yearLeft)}</b>`] : ['<span class="text-red-700">Chưa có quỹ</span>', '', '', '', '', '', '—', '—']), comp,
-      l ? `<button type="button" data-op="openHacAdjustLeaveBalanceModal" data-arg0="${escapeHtml(r.code)}" class="bg-slate-600 text-white px-2 py-1 rounded text-[11px] font-bold hover:bg-slate-700">Sửa</button>` : ''])}</tr>`;
+      l ? `<button type="button" data-op="openHacAdjustLeaveBalanceModal" data-arg0="${cspArgLiteral(r.code)}" class="bg-slate-600 text-white px-2 py-1 rounded text-[11px] font-bold hover:bg-slate-700">Sửa</button>` : ''])}</tr>`;
   }).join('');
 }
 function openHacAdjustLeaveBalanceModal(code) {

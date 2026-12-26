@@ -4861,7 +4861,7 @@ async function syncLeavePayoutInfoOnSettlementTask(hrProcessItem, taskId, routeL
     const balanceList = await getAllForCollection('leaveBalances');
     const balance = balanceList.find(b => b.employeeCode === profile.employeeCode && b.year === year);
     // Phép cộng dần theo tháng: chỉ quy đổi phần đã được hưởng đến tháng nghỉ việc.
-    const remainingDays = balance ? annualLeave.summarize(balance, await getAllForCollection('leaveRequests'), { policy: annualLeave.resolvePolicy(await getAppDataValue(annualLeave.CONFIG_KEY)), publicHolidays: await getAppDataValue('publicHolidays'), day: lastDay }).available : 0;
+    const remainingDays = balance ? annualLeave.leftAtLeaving(balance, await getAllForCollection('leaveRequests'), { policy: annualLeave.resolvePolicy(await getAppDataValue(annualLeave.CONFIG_KEY)), publicHolidays: await getAppDataValue('publicHolidays'), day: lastDay }) : 0;
     const payout = attendance.computeLeavePayoutInfo(activeContract?.baseSalary, remainingDays, info?.workModel);
     await withLockedRecordForCollection('hrProcesses', hrProcessItem.id, (item) => {
       const t = (item.tasks || []).find(x => x.taskId === Number(taskId));
@@ -7081,7 +7081,9 @@ router.post('/leaveBalances/:id/adjust', async (req, res) => {
     if (!freshUser.perms?.admin && !freshUser.perms?.hrAttendanceManage) throw new HttpError(403, 'Bạn không có quyền điều chỉnh phép năm');
     const totalDays = Number(req.body?.totalDays);
     if (!Number.isFinite(totalDays) || totalDays < 0 || totalDays > 60) throw new HttpError(400, 'Tổng số ngày phép không hợp lệ');
+    const policy = annualLeave.resolvePolicy(await getAppDataValue(annualLeave.CONFIG_KEY));
     const result = await withLockedRecordForCollection('leaveBalances', itemId, (item) => {
+      if (item.totalDays !== totalDays) item.baseDays = policy.baseDays; // số mới theo quy định hiện hành: phần vượt phép cơ bản là thâm niên
       item.totalDays = totalDays;
       for (const [k, label] of [['extraDays', 'Số ngày cộng thêm'], ['carryDays', 'Phép năm trước chuyển sang']]) {
         if (req.body?.[k] === undefined || req.body[k] === null) continue;

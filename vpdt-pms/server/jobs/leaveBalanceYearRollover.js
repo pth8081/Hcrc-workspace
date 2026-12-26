@@ -76,8 +76,8 @@ async function ensureLeaveBalancesForCurrentYear() {
         const { list, created } = attendance.ensureLeaveBalanceForYear(balanceList, profile.employeeCode, startDate, y, policy);
         balanceList = list;
         if (created) {
-          await createForCollection('leaveBalances', () => created);
-          createdCount++;
+          // Lỗi ở một người (VD Nhân Sự vừa tạo tay đúng lúc này) không làm dừng những người còn lại.
+          try { await createForCollection('leaveBalances', () => created); createdCount++; } catch (err) { console.error(`⛔ [Phép Năm] Không tạo được quỹ ${y} cho ${profile.employeeCode}:`, err.message); }
         }
       }
     }

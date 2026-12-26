@@ -162,7 +162,7 @@ const test = async (n, fn) => { reset(); try { await fn(); ok++; console.log('PA
   });
   await test('Phép năm: đơn chờ duyệt tạm trừ vào số còn lại ngay khi nộp; đơn bị từ chối, huỷ thì trả lại', async () => {
     const cfgLr = require('../lib/createValidation').CREATE_MODULE_CONFIGS.leaveRequests, put = (list) => cfgLr.extraValidate({ leaveType: 'ANNUAL', fromDate: '2026-12-29', toDate: '2026-12-30', reason: 'x' }, list, NV, { ...w.appData, hrProcesses: [], leaveBalances: [{ employeeCode: 'BL1', year: 2026, totalDays: 12, usedDays: 9 }] });
-    const old = (status) => [{ employeeCode: 'BL1', leaveType: 'ANNUAL', fromDate: '2026-12-21', toDate: '2026-12-22', daysCount: 2, status }]; put([]); assert.throws(() => put(old('PENDING')), /còn lại \(1\) không đủ/); put(old('REJECTED')); put(old('CANCELLED')); put(old('PENDING').map(r => ({ ...r, employeeCode: 'BL2' })));
+    const old = (status) => [{ employeeCode: 'BL1', leaveType: 'ANNUAL', fromDate: '2026-12-21', toDate: '2026-12-22', daysCount: 2, status }]; put([]); assert.throws(() => put(old('PENDING')), /chỉ còn 1 ngày\. Bạn đang có đơn chờ duyệt giữ 2 ngày/); put(old('REJECTED')); put(old('CANCELLED')); put(old('PENDING').map(r => ({ ...r, employeeCode: 'BL2' })));
   });
   await test('Cấu hình: kiểm dữ liệu, chỉ Nhân Sự sửa, có nhật ký; đơn đã chốt giữ hệ số cũ', async () => {
     const c = (await api(AD, 'GET', '/config')).body; assert.strictEqual(c.canEdit, false); assert.strictEqual(c.config.rules.length, 6); const put = (o, u = HR) => api(u, 'PUT', '/config', { ...c.config, ...o }); assert.strictEqual((await put({}, AD)).status, 403); assert.strictEqual((await put({}, NV)).status, 403);

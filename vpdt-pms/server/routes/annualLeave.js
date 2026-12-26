@@ -221,7 +221,7 @@ router.post('/import', manageOnly, wrap('/import', async (req, res) => {
       let same = true;
       await withLockedRecordForCollection('leaveBalances', found.id, (b) => {
         same = Object.keys(it.after).every(k => current(b, k) === it.before[k]);
-        return same ? { ...b, ...it.after, changes: [...(b.changes || []), entry].slice(-20), updatedAt: entry.at } : b;
+        return same ? { ...b, ...it.after, ...(it.after.totalDays !== undefined ? { baseDays: policy.baseDays } : {}), changes: [...(b.changes || []), entry].slice(-20), updatedAt: entry.at } : b;
       });
       return same ? null : moved;
     });
