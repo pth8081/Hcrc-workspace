@@ -17,6 +17,7 @@ const uniformReg = require('../lib/uniformCentralRegistration');
 const attendance = require('../lib/attendance');
 const { queryAttendance } = require('../lib/attendanceStore');
 const { queryRoster } = require('../lib/rosterStore');
+const { queryOvertime, updateOvertime } = require('../lib/overtimeStore');
 const { findLockedPayrollPeriodForDate, findLockedPayrollPeriodInRange } = require('../lib/payroll');
 const { insertTask, withLockedTaskById, deleteTaskById, getAllTasks, migrateDirectiveTaskLinks } = require('../lib/taskStore');
 const { getAllWorkItems, getWorkItemsBySource, insertWorkItem, withLockedWorkItemById, withLockedWorkItemByIdForDelete, deleteWorkItemById, deleteWorkItemsByIds } = require('../lib/operationWorkItemStore');
@@ -4890,6 +4891,11 @@ async function syncOffboardingToAttendanceAndLeave(hrProcessItem, routeLabel) {
         await withLockedRecordForCollection('leaveRequests', r.id, () => r);
       }
     }
+    // Đơn làm thêm chưa chốt của ngày sau ngày làm cuối.
+    const lastDay = hrProcessItem.lastWorkingDate || attendance.localDateStr(new Date());
+    for (const r of await queryOvertime({ employeeCodes: [profile.employeeCode], statuses: ['PENDING', 'APPROVED'], allowMissing: true })) {
+      if (r.status === 'PENDING' || r.workDate > lastDay) await updateOvertime(r.id, (cur) => (['PENDING', 'APPROVED'].includes(cur.status) ? { ...cur, status: 'CANCELLED', cancelledAt: attendance.nowVN(), cancelNote: 'Tự huỷ do nhân viên nghỉ việc' } : cur));
+    }
     const rosterList = await queryRoster({ employeeCodes: [profile.employeeCode] });
     const updatedRoster = attendance.cancelFutureRosterAfterOffboarding(rosterList, profile.employeeCode, hrProcessItem.lastWorkingDate || new Date().toISOString().slice(0, 10));
     for (const r of updatedRoster) {
@@ -6932,7 +6938,7 @@ router.post('/leaveRequests/:id/approve', async (req, res) => {
     // buildLeaveAttendanceRecords() bên dưới) — TRƯỚC ĐÂY không hề kiểm kỳ lương đã Chốt/Công bố, khác
     // hẳn API máy chấm công vật lý đã kiểm đúng việc này. Chặn SỚM (trước khi chuyển đơn sang APPROVED)
     // nếu BẤT KỲ ngày nào trong khoảng nghỉ rơi vào kỳ lương đã khoá.
-    if (pendingItem.leaveType !== 'HOURLY') {
+    if (!attendance.isHourlyLeave(pendingItem.leaveType)) {
       const lockedForLeave = findLockedPayrollPeriodInRange(await getAllForCollection('payrollPeriods'), pendingItem.fromDate, pendingItem.toDate);
       if (lockedForLeave) {
         throw new HttpError(409, `Khoảng nghỉ (${pendingItem.fromDate} → ${pendingItem.toDate}) rơi vào kỳ lương "${lockedForLeave.periodName}" đã ${lockedForLeave.status === 'PUBLISHED' ? 'CÔNG BỐ' : 'CHỐT'} — không thể duyệt đơn ghi thêm dữ liệu chấm công cho kỳ đã khoá (liên hệ Kế Toán nếu cần mở lại kỳ lương)`);
@@ -6979,7 +6985,7 @@ router.post('/leaveRequests/:id/approve', async (req, res) => {
       throw approveErr;
     }
     // Nghỉ theo giờ vẫn đi làm phần còn lại của ca: không huỷ ca.
-    if (result.workModel === 'SHIFT_BASED' && result.leaveType !== 'HOURLY') {
+    if (result.workModel === 'SHIFT_BASED' && !attendance.isHourlyLeave(result.leaveType)) {
       const rosterList = await queryRoster({ employeeCodes: [result.employeeCode] });
       affectedRosterIds = rosterList.filter(r => r.employeeCode === result.employeeCode && r.status !== 'CANCELLED'
         && r.workDate >= result.fromDate && r.workDate <= result.toDate).map(r => r.id);
@@ -7003,7 +7009,7 @@ router.post('/leaveRequests/:id/approve', async (req, res) => {
     // chuyên sâu 9/2026) — chỉ còn lại bước ghi AttendanceRecords LEAVE_PAID/LEAVE_UNPAID/SICK_LEAVE cho
     // từng ngày trong khoảng nghỉ (xem lib/attendance.js buildLeaveAttendanceRecords()).
     const publicHolidays = (await getAppDataValue('publicHolidays')) || [];
-    if (result.leaveType !== 'HOURLY') {
+    if (!attendance.isHourlyLeave(result.leaveType)) {
       await withAppLock(attendanceDayLocks(result), async () => {
         const attendanceList = await queryAttendance({ from: result.fromDate, to: result.toDate, employeeCodes: [result.employeeCode] });
         const toApply = attendance.buildLeaveAttendanceRecords(result, attendanceList, publicHolidays);

@@ -5,7 +5,7 @@ const attendance = require('./attendance');
 const EXPLAIN_TYPES = {
   LATE: 'Xin đi muộn', EARLY: 'Xin về sớm', FORGOT: 'Quên chấm công', BUSINESS: 'Công tác ngoài', SUDDEN: 'Nghỉ đột xuất', OTHER: 'Lý do khác'
 };
-const LEAVE_LABELS = { ANNUAL: 'Nghỉ phép năm', UNPAID: 'Nghỉ không lương', SICK: 'Nghỉ ốm', PERSONAL: 'Nghỉ việc riêng', HOURLY: 'Nghỉ theo giờ' };
+const LEAVE_LABELS = { ANNUAL: 'Nghỉ phép năm', UNPAID: 'Nghỉ không lương', SICK: 'Nghỉ ốm', PERSONAL: 'Nghỉ việc riêng', HOURLY: 'Nghỉ theo giờ', COMP: 'Nghỉ bù', COMP_HOURLY: 'Nghỉ bù theo giờ' };
 const RECORD_LABELS = { LEAVE_PAID: 'Nghỉ phép năm', LEAVE_UNPAID: 'Nghỉ không lương', SICK_LEAVE: 'Nghỉ ốm', LEAVE_PERSONAL: 'Nghỉ việc riêng', BUSINESS_TRIP: 'Công tác', OVERTIME: 'Tăng ca' };
 const RESULT_LABELS = { NEED: 'Cần giải trình', EXPIRED: 'Quá hạn giải trình', PENDING: 'Chờ duyệt', DONE: 'Đã duyệt' };
 const DEFAULT_EXPLAIN_DAYS = 3;
@@ -23,9 +23,9 @@ function vnDay(day) { return day.split('-').reverse().join('/'); }
 // ctx: { today, nowMinutes, hoConfig, dataDays (Set ngày đã lấy trọn dữ liệu máy chấm công) }
 function buildBoardRow({ emp, workDate, rec, shift, leaves, ctx }) {
   const emptied = !!rec?.emptied && rec.recordType === 'ABSENT'; // lượt chấm đã xếp sang ca hôm trước: vẫn hiện để Nhân Sự sửa được, không tự coi là vắng
-  const approvedLeave = leaves.find(l => l.status === 'APPROVED' && l.leaveType !== 'HOURLY');
+  const approvedLeave = leaves.find(l => l.status === 'APPROVED' && !attendance.isHourlyLeave(l.leaveType));
   const pendingLeave = leaves.find(l => l.status === 'PENDING');
-  const hourly = leaves.filter(l => l.status === 'APPROVED' && l.leaveType === 'HOURLY');
+  const hourly = leaves.filter(l => l.status === 'APPROVED' && attendance.isHourlyLeave(l.leaveType));
   const row = {
     employeeCode: emp.code, name: emp.name, dept: emp.dept, workDate, id: rec?.id || null, recordType: rec?.recordType || null,
     shift: shift ? shift.label : '', in: '', out: '', inAt: '', outAt: '', slots: [], hours: rec?.hoursWorked ?? null, place: rec?.clockPlace || rec?.clockStore || '',
@@ -53,7 +53,7 @@ function buildBoardRow({ emp, workDate, rec, shift, leaves, ctx }) {
 
   if (rec && !['WORK', 'ABSENT'].includes(rec.recordType)) {
     row.status = rec.recordType === 'BUSINESS_TRIP' || rec.recordType === 'OVERTIME' ? 'TRIP' : 'LEAVE';
-    row.statusText = RECORD_LABELS[rec.recordType] || rec.recordType;
+    row.statusText = rec.compLeave && rec.recordType === 'LEAVE_PAID' ? 'Nghỉ bù' : RECORD_LABELS[rec.recordType] || rec.recordType;
     if (approvedLeave) row.autoText = leaveText;
   } else if (rec?.recordType === 'ABSENT' || empty) { // Nhân Sự chọn Vắng mặt thì vắng, kể cả còn giờ
     const expected = shift && emp.active && workDate < ctx.today && elapsed > shift.endMin && ctx.dataDays.has(workDate) && !ctx.silentUnits[workDate]?.includes(unitOf(emp.workModel, emp.dept)) && !(emp.startDate && workDate < emp.startDate);

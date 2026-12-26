@@ -1,0 +1,362 @@
+// routes/overtime.js — Làm thêm giờ (v32.99). Mount tại /api/overtime.
+//   Nhân viên: GET /mine, POST /preview, POST / (nộp), POST /:id/cancel
+//   Quản lý trực tiếp (theo managerUsername của Cơ Cấu Tổ Chức): GET /pending, POST /:id/decide
+//   Nhân Sự (hrAttendanceManage): GET /settle, POST /settle, POST /:id/reopen, GET /comp, GET|PUT /config
+const express = require('express');
+const rateLimit = require('express-rate-limit');
+const { requireAuth, blockIfMustChangePassword } = require('../lib/auth');
+const { getAppDataValue, setAppDataValueIfMissing, withLockedAppDataValue } = require('../lib/appData');
+const { getAllForCollection, withAppLock, withLockedRecordForCollection } = require('../lib/recordStore');
+const { queryRoster } = require('../lib/rosterStore');
+const { queryAttendance } = require('../lib/attendanceStore');
+const { queryPunches } = require('../lib/attendancePunchStore');
+const { queryOvertime, getOvertime, insertOvertime, updateOvertime } = require('../lib/overtimeStore');
+const { hasModuleAccessServer } = require('../lib/recordViewScope');
+const { resolveProfileDisplayName } = require('../lib/employeeProfile');
+const { notifyUsers } = require('../lib/notifications');
+const { insertSystemLog } = require('../lib/systemLogStore');
+const { sendCatchError } = require('../lib/errorResponse');
+const { buildMultiSheetWorkbook } = require('../lib/adminExport');
+const { HttpError } = require('../lib/httpErrors');
+const attendance = require('../lib/attendance');
+const ot = require('../lib/overtime');
+
+const router = express.Router();
+const CONFIG_KEY = 'overtimeConfig';
+const MAX_SETTLE = 100;
+const today = () => attendance.localDateStr(new Date());
+const vnDay = (d) => d.split('-').reverse().join('/');
+const canSeeManage = (u) => !!(u?.perms?.admin || u?.perms?.hrAttendanceManage) && hasModuleAccessServer(u, 'hrAttendanceManageTab');
+// Chốt công/tiền: phải thật sự có quyền Quản Lý Công/Phép, không có ngoại lệ cho Quản Trị (cùng quy tắc duyệt nghỉ phép).
+const canSettle = (u) => !!u?.perms?.hrAttendanceManage && hasModuleAccessServer(u, 'hrAttendanceManageTab');
+
+router.use(requireAuth, blockIfMustChangePassword, (req, res, next) => {
+  if (!hasModuleAccessServer(req.freshUser, 'hrAttendance')) return res.status(403).json({ error: 'Module Công & Phép đã bị khoá cho tài khoản của bạn' });
+  next();
+});
+const guard = (allow, message) => (req, res, next) => (allow(req.freshUser) ? next() : res.status(403).json({ error: message }));
+const manageOnly = guard(canSeeManage, 'Bạn không có quyền xem mục này');
+const settleOnly = guard(canSettle, 'Cần quyền Quản Lý Công/Phép để chốt làm thêm');
+const wrap = (label, fn) => async (req, res) => { try { await fn(req, res); } catch (err) { sendCatchError(res, err, `${req.method} /api/overtime${label}`); } };
+function log(req, actionType, targetObject, description) {
+  insertSystemLog({ username: req.freshUser.username, fullName: req.freshUser.name || '', ipAddress: req.ip, module: 'ATTENDANCE', actionType, targetObject: String(targetObject), description, status: 'SUCCESS' })
+    .catch(e => console.error('Lỗi ghi nhật ký hệ thống (Làm Thêm):', e.message));
+}
+// Thông báo trong ứng dụng; lỗi ở đây không làm hỏng thao tác chính.
+const notify = (names, title, message) => notifyUsers(names, 'OVERTIME', title, message, '/overtime').catch(e => console.error('⛔ Làm Thêm: không gửi được thông báo —', e.message));
+
+async function loadContext(req) {
+  const [profiles, hrProcesses, attendanceHoConfig, publicHolidays, shiftTemplates, saved] = await Promise.all([
+    getAppDataValue('employeeProfiles'), getAllForCollection('hrProcesses'), getAppDataValue('attendanceHoConfig'), getAppDataValue('publicHolidays'), getAppDataValue('shiftTemplates'), getAppDataValue(CONFIG_KEY)
+  ]);
+  const users = req.allUsers || [];
+  return { profiles: profiles || [], hrProcesses, users, userByName: new Map(users.map(u => [u.username, u])), base: { attendanceHoConfig, publicHolidays, shiftTemplates }, config: ot.resolveConfig(saved) };
+}
+function personOf(code, c) {
+  const profile = c.profiles.find(p => p.employeeCode === code);
+  if (!profile) return null;
+  const user = c.userByName.get(profile.username), proc = c.hrProcesses.filter(p => p.id === profile.processId);
+  const model = attendance.resolveWorkModelForEmployeeCode(code, { employeeProfiles: [profile], users: c.users, hrProcesses: c.hrProcesses });
+  return { code, username: profile.username || null, profile, user, name: resolveProfileDisplayName(profile, user ? [user] : [], proc) || code, dept: user?.dept || model?.dept || '', workModel: model?.workModel || null, jobTitle: user?.jobTitle || '' };
+}
+const myPerson = (req, c) => { const p = c.profiles.find(x => x.username && x.username === req.freshUser.username); return p ? personOf(p.employeeCode, c) : null; };
+// Quản lý trực tiếp còn đang làm việc; không có thì null.
+function managerOf(person, c) { const m = person?.user?.managerUsername ? c.userByName.get(person.user.managerUsername) : null; return m && m.active !== false && m.username !== person.username ? m : null; }
+// Người duyệt bước 1: quản lý trực tiếp. Nhân viên chưa có quản lý trực tiếp thì Nhân Sự duyệt thay. Không ai tự duyệt đơn của mình.
+function canDecide(user, person, c) {
+  if (!person || !person.username || person.username === user.username) return false;
+  const m = managerOf(person, c);
+  return m ? m.username === user.username : canSettle(user);
+}
+const ctxOf = (person, roster, c) => ({ ...c.base, workModel: person.workModel, dept: person.dept, roster: roster.filter(r => r.employeeCode === person.code) });
+async function rosterFor(people, from, to) {
+  const codes = people.filter(p => p?.workModel === 'SHIFT_BASED').map(p => p.code);
+  return codes.length ? queryRoster({ from: ot.addDays(from, -8), to: ot.addDays(to, 8), employeeCodes: codes }) : [];
+}
+const parseId = (v) => { const id = Number(v); if (!Number.isSafeInteger(id)) throw new HttpError(400, 'id không hợp lệ'); return id; };
+// Hạn dùng tính từ ngày làm thêm; chốt quá muộn (đã qua hạn) thì tính từ ngày chốt để nhân viên không mất giờ.
+function compExpiry(day, config) {
+  if (!(config.compMonths > 0)) return null;
+  const limit = ot.addMonths(day, config.compMonths);
+  return limit > today() ? limit : ot.addMonths(today(), config.compMonths);
+}
+
+// Bản gửi về trình duyệt: kèm tên, người duyệt, hệ số dự kiến.
+function view(r, person, c, extra = {}) {
+  const m = managerOf(person, c);
+  return { ...r, name: person?.name || r.employeeCode, dept: person?.dept || r.dept || '', jobTitle: person?.jobTitle || '', managerName: r.managerName || m?.name || '', ...extra };
+}
+function planned(r, person, roster, c) {
+  const calc = ot.computeHours(r.workDate, [ot.rangeOf(r)], ctxOf(person, roster, c), c.config, r.breakMinutes);
+  return { hours: calc.hours, weighted: calc.weighted, bands: calc.bands };
+}
+function yearRange(day) { return { from: `${day.slice(0, 4)}-01-01`, to: `${day.slice(0, 4)}-12-31` }; }
+function limitInfo(rows, day, hours, c, exceptId) {
+  const month = ot.usedHours(rows, day.slice(0, 7), exceptId), year = ot.usedHours(rows, day.slice(0, 4), exceptId);
+  return { month, year, maxMonth: c.config.maxHoursMonth, maxYear: c.config.maxHoursYear, overMonth: c.config.maxHoursMonth > 0 && month + hours > c.config.maxHoursMonth, overYear: c.config.maxHoursYear > 0 && year + hours > c.config.maxHoursYear };
+}
+async function balanceOf(code, day = today()) {
+  const [requests, leaves] = await Promise.all([queryOvertime({ employeeCodes: [code], settlement: 'COMP' }), getAllForCollection('leaveRequests')]);
+  return ot.compBalance(ot.creditsOf(requests), ot.debitsOf(leaves.filter(l => l.employeeCode === code)), day);
+}
+
+// ===== Nhân viên =====
+router.get('/mine', wrap('/mine', async (req, res) => {
+  if (!hasModuleAccessServer(req.freshUser, 'hrAttendanceSelf')) throw new HttpError(403, 'Bạn không có quyền xem mục này');
+  const c = await loadContext(req), me = myPerson(req, c);
+  if (!me) return res.json({ requests: [], noProfile: true });
+  const rows = await queryOvertime({ employeeCodes: [me.code] });
+  const recent = rows.filter(r => r.workDate >= ot.addDays(today(), -400));
+  const roster = recent.length ? await rosterFor([me], recent.at(-1).workDate, recent[0].workDate) : [];
+  const manager = managerOf(me, c);
+  res.json({
+    requests: recent.map(r => view(r, me, c, r.status === 'SETTLED' ? {} : { planned: planned(r, me, roster, c) })), monthHours: ot.usedHours(rows, today().slice(0, 7)), balance: await balanceOf(me.code),
+    hoursPerDay: Number(c.base.attendanceHoConfig?.standardHoursPerDay) || 8, managerName: manager?.name || '', lateDays: c.config.lateDays
+  });
+}));
+async function readNew(req) {
+  if (!hasModuleAccessServer(req.freshUser, 'hrAttendanceSelf')) throw new HttpError(403, 'Bạn không có quyền dùng mục này');
+  const c = await loadContext(req), me = myPerson(req, c);
+  if (!me || me.profile.status === 'INACTIVE') throw new HttpError(400, 'Tài khoản của bạn chưa liên kết Hồ Sơ Nhân Sự đang hoạt động');
+  if (!me.workModel) throw new HttpError(400, 'Chưa xác định được cách chấm công của bạn, vui lòng liên hệ Nhân Sự');
+  return { c, me };
+}
+// Xem trước số giờ và hệ số trong lúc nhập, chưa lưu.
+router.post('/preview', wrap('/preview', async (req, res) => {
+  const { c, me } = await readNew(req), day = String(req.body?.workDate || '');
+  if (!ot.isDay(day)) throw new HttpError(400, 'Vui lòng chọn ngày làm thêm');
+  const [rows, roster] = await Promise.all([queryOvertime({ employeeCodes: [me.code] }), rosterFor([me], day, day)]);
+  const valid = ot.validateRequest({ ...req.body, content: req.body?.content || '-' }, { ctx: ctxOf(me, roster, c), config: c.config, today: today(), mine: rows });
+  const plan = planned(valid, me, roster, c);
+  res.json({ planned: plan, limit: limitInfo(rows, day, plan.hours, c), managerName: managerOf(me, c)?.name || '' });
+}));
+router.post('/', wrap('', async (req, res) => {
+  const { c, me } = await readNew(req), day = String(req.body?.workDate || '');
+  if (!ot.isDay(day)) throw new HttpError(400, 'Vui lòng chọn ngày làm thêm');
+  const roster = await rosterFor([me], day, day);
+  const record = await withAppLock(`overtime:${me.code}`, async () => {
+    const valid = ot.validateRequest(req.body, { ctx: ctxOf(me, roster, c), config: c.config, today: today(), mine: await queryOvertime({ employeeCodes: [me.code] }) });
+    return insertOvertime({ ...valid, employeeCode: me.code, dept: me.dept, status: 'PENDING', creator: req.freshUser.username, creatorName: me.name, createdAt: attendance.nowVN() });
+  });
+  const manager = managerOf(me, c), text = `${me.name}: ${vnDay(record.workDate)}, ${record.startTime} – ${record.endTime}. ${record.content}`;
+  if (manager) await notify([manager.username], 'Đơn làm thêm cần bạn duyệt', text);
+  res.json({ ok: true, item: view(record, me, c) });
+}));
+router.post('/:id/cancel', wrap('/cancel', async (req, res) => {
+  const c = await loadContext(req), me = myPerson(req, c);
+  const item = await updateOvertime(parseId(req.params.id), (r) => {
+    if (!me || r.employeeCode !== me.code) throw new HttpError(403, 'Bạn chỉ được huỷ đơn của chính mình');
+    if (!['PENDING', 'APPROVED'].includes(r.status)) throw new HttpError(400, 'Đơn này không huỷ được nữa');
+    return { ...r, status: 'CANCELLED', cancelledAt: attendance.nowVN() };
+  });
+  res.json({ ok: true, item });
+}));
+
+// ===== Quản lý trực tiếp =====
+router.get('/pending', wrap('/pending', async (req, res) => {
+  if (!hasModuleAccessServer(req.freshUser, 'hrAttendanceApproveTab')) throw new HttpError(403, 'Bạn không có quyền xem mục này');
+  const c = await loadContext(req);
+  const people = c.profiles.filter(p => {
+    const u = p.employeeCode && p.username && c.userByName.get(p.username);
+    return u && u.username !== req.freshUser.username && (u.managerUsername === req.freshUser.username || canSettle(req.freshUser)); // lọc nhanh, kiểm đủ ở canDecide
+  }).map(p => p.employeeCode);
+  const rows = (await queryOvertime({ employeeCodes: people, statuses: ['PENDING'] })).map(r => ({ r, person: personOf(r.employeeCode, c) })).filter(x => canDecide(req.freshUser, x.person, c));
+  if (!rows.length) return res.json({ rows: [] });
+  const days = rows.map(x => x.r.workDate).sort(), persons = rows.map(x => x.person);
+  const [roster, history] = await Promise.all([rosterFor(persons, days[0], days.at(-1)), queryOvertime({ from: yearRange(days[0]).from, to: yearRange(days.at(-1)).to, employeeCodes: persons.map(p => p.code) })]);
+  res.json({ rows: rows.map(({ r, person }) => { const plan = planned(r, person, roster, c); return view(r, person, c, { planned: plan, limit: limitInfo(history.filter(h => h.employeeCode === r.employeeCode), r.workDate, plan.hours, c, r.id) }); }).sort((a, b) => a.workDate.localeCompare(b.workDate)) });
+}));
+router.post('/:id/decide', wrap('/decide', async (req, res) => {
+  if (!hasModuleAccessServer(req.freshUser, 'hrAttendanceApproveTab')) throw new HttpError(403, 'Bạn không có quyền duyệt đơn làm thêm');
+  const approve = req.body?.approve === true, reason = String(req.body?.reason || '').trim().slice(0, 300);
+  if (!approve && !reason) throw new HttpError(400, 'Vui lòng nhập lý do từ chối');
+  const c = await loadContext(req);
+  let person;
+  const item = await updateOvertime(parseId(req.params.id), (r) => {
+    person = personOf(r.employeeCode, c);
+    if (!canDecide(req.freshUser, person, c)) throw new HttpError(403, 'Chỉ quản lý trực tiếp của nhân viên này mới duyệt được');
+    if (r.status !== 'PENDING') throw new HttpError(409, 'Đơn này không còn chờ duyệt, vui lòng Làm Mới');
+    return { ...r, status: approve ? 'APPROVED' : 'REJECTED', managerUsername: req.freshUser.username, managerName: req.freshUser.name || req.freshUser.username, managerAt: attendance.nowVN(), rejectReason: approve ? null : reason, rejectedBy: approve ? null : 'MANAGER' };
+  });
+  await notify([person.username], approve ? 'Đơn làm thêm đã được duyệt' : 'Đơn làm thêm bị từ chối', `Ngày ${vnDay(item.workDate)}, ${item.startTime} – ${item.endTime}${approve ? '. Nhân Sự sẽ chốt sau khi có giờ chấm công.' : `. Lý do: ${reason}`}`);
+  log(req, approve ? 'OVERTIME_APPROVE' : 'OVERTIME_REJECT', item.id, `${approve ? 'Duyệt' : 'Từ chối'} đơn làm thêm ${item.employeeCode} ngày ${item.workDate}`);
+  res.json({ ok: true, item: view(item, person, c) });
+}));
+
+// ===== Nhân Sự chốt =====
+function readRange(q) {
+  const from = String(q.from || ''), to = String(q.to || '');
+  if (!ot.isDay(from) || !ot.isDay(to) || to < from) throw new HttpError(400, 'Khoảng ngày không hợp lệ');
+  if ((Date.parse(to) - Date.parse(from)) / 86400000 >= 62) throw new HttpError(400, 'Chọn tối đa 62 ngày mỗi lần xem');
+  return { from, to };
+}
+// Dữ liệu để tính giờ thực tế cho nhiều đơn một lượt.
+async function loadEvidence(requests, c) {
+  if (!requests.length) return () => null;
+  const persons = new Map([...new Set(requests.map(r => r.employeeCode))].map(code => [code, personOf(code, c)]));
+  const days = requests.map(r => r.workDate).sort(), codes = [...persons.keys()], from = ot.addDays(days[0], -1), to = ot.addDays(days.at(-1), 1);
+  const [records, roster, punches] = await Promise.all([
+    queryAttendance({ from, to, employeeCodes: codes }), rosterFor([...persons.values()], days[0], days.at(-1)),
+    // Kho lượt chấm gốc chỉ bổ sung (làm qua 0 giờ); chưa có bảng hoặc lỗi thì dùng bản ghi công.
+    queryPunches({ from, toExclusive: ot.addDays(to, 1), employeeCodes: codes.map(x => x.toUpperCase()).slice(0, 1000), limit: 50000, count: false }).then(r => r.rows).catch(() => [])
+  ]);
+  const by = (list, key) => list.reduce((m, x) => m.set(key(x), [...(m.get(key(x)) || []), x]), new Map());
+  const recBy = by(records, x => x.employeeCode), punchBy = by(punches, x => x.employeeCode), rosterBy = by(roster, x => x.employeeCode);
+  return (r) => {
+    const person = persons.get(r.employeeCode);
+    if (!person?.workModel) return null;
+    const near = [ot.addDays(r.workDate, -1), r.workDate, ot.addDays(r.workDate, 1)];
+    return { person, records: (recBy.get(r.employeeCode) || []).filter(x => near.includes(x.workDate)), punches: (punchBy.get(r.employeeCode.toUpperCase()) || []).map(p => p.at).filter(t => near.slice(1).includes(t.slice(0, 10))), ctx: ctxOf(person, rosterBy.get(r.employeeCode) || [], c), config: c.config };
+  };
+}
+// Qua giờ đăng ký 30 phút (chờ chấm về và đồng bộ) thì mới chốt được.
+const isOver = (r) => new Date(`${r.workDate}T00:00:00`).getTime() + ot.rangeOf(r).end * 60000 + 30 * 60000 <= Date.now();
+const exportLimiter = rateLimit({ windowMs: 5 * 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false, keyGenerator: (req) => `user:${req.freshUser.username}`, skip: (req) => req.query.format !== 'xlsx', message: { error: 'Bạn xuất Excel quá nhiều lần, vui lòng thử lại sau ít phút.' } });
+const STATUS_TEXT = { PENDING: 'Chờ quản lý duyệt', APPROVED: 'Chờ Nhân Sự chốt', SETTLED: 'Đã chốt', REJECTED: 'Từ chối', CANCELLED: 'Đã huỷ' };
+const COLUMNS = [['Mã NV', 'code', 12], ['Họ Tên', 'name', 26], ['Đơn Vị', 'dept', 26], ['Ngày', 'day', 12], ['Từ Giờ', 'from', 9], ['Đến Giờ', 'to', 9], ['Nội Dung', 'content', 40], ['Quản Lý Duyệt', 'manager', 24], ['Giờ Thực Tế', 'hours', 12], ['Hệ Số', 'rate', 12], ['Giờ Quy Đổi', 'weighted', 12], ['Trạng Thái', 'status', 20], ['Kết Quả', 'result', 26]].map(([header, key, width]) => ({ header, key, width }));
+const settleText = (r) => (r.status !== 'SETTLED' ? r.rejectReason || '' : r.settlement === 'PAY' ? `Tính lương tháng ${r.payMonth.split('-').reverse().join('/')}` : `Cộng ${String(r.compHours).replace('.', ',')} giờ nghỉ bù`);
+router.get('/settle', manageOnly, exportLimiter, wrap('/settle', async (req, res) => {
+  const { from, to } = readRange(req.query), c = await loadContext(req), status = String(req.query.status || 'APPROVED'), dept = String(req.query.dept || '');
+  const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase(), q = norm(String(req.query.q || '').trim());
+  const all = (await queryOvertime({ from, to })).map(r => ({ r, person: personOf(r.employeeCode, c) })).filter(({ r, person }) => (!dept || (person?.dept || r.dept) === dept) && (!q || norm(r.employeeCode).includes(q) || norm(person?.name).includes(q)));
+  const picked = all.filter(({ r }) => status === 'ALL' || r.status === status);
+  const evidence = await loadEvidence(picked.filter(x => x.r.status === 'APPROVED').map(x => x.r), c);
+  const rows = picked.map(({ r, person }) => {
+    const e = r.status === 'APPROVED' ? evidence(r) : null, over = isOver(r);
+    const actual = e && over ? ot.computeActual(r, e) : null;
+    return view(r, person, c, { over, actual, own: person?.username === req.freshUser.username });
+  });
+  if (req.query.format === 'xlsx') {
+    const wb = buildMultiSheetWorkbook([{ sheetName: 'LamThem', columns: COLUMNS, rows: rows.map(r => { const x = r.result || r.actual; return { code: r.employeeCode, name: r.name, dept: r.dept, day: vnDay(r.workDate), from: r.startTime, to: r.endTime, content: r.content, manager: r.managerAt ? r.managerName : '', hours: x?.hours ?? '', rate: (x?.bands || []).map(b => `x${b.rate}`).join(', '), weighted: x?.weighted ?? '', status: STATUS_TEXT[r.status], result: settleText(r) }; }) }]);
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="LamThem_${from}_${to}.xlsx"`);
+    await wb.xlsx.write(res);
+    return res.end();
+  }
+  const settled = all.map(x => x.r).filter(r => r.status === 'SETTLED'), sum = (l, f) => ot.round2(l.reduce((s, r) => s + f(r), 0));
+  res.json({
+    rows, canSettle: canSettle(req.freshUser), depts: [...new Set(c.users.filter(u => u.active !== false).map(u => u.dept).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'vi')),
+    summary: { pending: all.filter(x => x.r.status === 'PENDING').length, waiting: all.filter(x => x.r.status === 'APPROVED').length, pay: sum(settled.filter(r => r.settlement === 'PAY'), r => r.result.weighted), comp: sum(settled.filter(r => r.settlement === 'COMP'), r => r.compHours) }
+  });
+}));
+// Kỳ lương nhận tiền làm thêm: tháng của ngày làm; tháng đó đã gửi duyệt hoặc đã chốt lương thì chuyển sang tháng kế tiếp còn mở.
+function openPayMonth(workDate, periods) {
+  let [y, m] = workDate.split('-').map(Number);
+  for (let i = 0; i < 24; i++) {
+    const p = periods.find(x => Number(x.periodYear) === y && Number(x.periodMonth) === m);
+    if (!p || p.status === 'DRAFT') return `${y}-${String(m).padStart(2, '0')}`;
+    m += 1; if (m > 12) { m = 1; y += 1; }
+  }
+  throw new HttpError(409, 'Không tìm thấy kỳ lương còn mở để tính làm thêm');
+}
+// Kỳ lương đang Nháp mà tiền làm thêm vừa đổi: đánh dấu để phải Tính Lương lại trước khi gửi duyệt (lib/payroll.js). false: kỳ không còn Nháp.
+async function touchPeriod(payMonth, periods) {
+  const [y, m] = payMonth.split('-').map(Number), p = periods.find(x => Number(x.periodYear) === y && Number(x.periodMonth) === m);
+  if (!p) return true;
+  let ok = false;
+  await withLockedRecordForCollection('payrollPeriods', p.id, (cur) => { ok = cur.status === 'DRAFT'; return ok ? { ...cur, overtimeChangedAtMs: Date.now() } : cur; });
+  return ok;
+}
+// { items: [{ id, manual? }], action: 'PAY' | 'COMP' | 'REJECT', reason }. Từng đơn độc lập: đơn lỗi được báo lại, đơn khác vẫn chốt.
+router.post('/settle', settleOnly, wrap('/settle', async (req, res) => {
+  const { items, action } = req.body || {}, reason = String(req.body?.reason || '').trim().slice(0, 300);
+  if (!['PAY', 'COMP', 'REJECT'].includes(action)) throw new HttpError(400, 'Chưa chọn cách chốt');
+  if (!Array.isArray(items) || !items.length || items.length > MAX_SETTLE) throw new HttpError(400, `Mỗi lượt chốt từ 1 đến ${MAX_SETTLE} đơn`);
+  if (action === 'REJECT' && !reason) throw new HttpError(400, 'Vui lòng nhập lý do từ chối');
+  const c = await loadContext(req), ids = items.map(x => parseId(x?.id));
+  const found = (await Promise.all([...new Set(ids)].map(getOvertime))).filter(Boolean);
+  const evidence = action === 'REJECT' ? () => null : await loadEvidence(found.filter(r => r.status === 'APPROVED'), c);
+  const done = [], failed = [];
+  let periods = action === 'PAY' ? await getAllForCollection('payrollPeriods') : [];
+  // Bản ghi sau khi chốt. Gọi hai lần: trên bản đọc trước để biết có chốt được không, rồi trên bản mới nhất trong khoá dòng.
+  const settle = (r, manual, payMonth) => {
+    const person = personOf(r.employeeCode, c);
+    if (person?.username === req.freshUser.username) throw new HttpError(403, 'Không được tự chốt đơn của chính mình');
+    if (r.status !== 'APPROVED') throw new HttpError(409, 'Đơn không còn chờ chốt');
+    const by = { settledBy: req.freshUser.username, settledByName: req.freshUser.name || req.freshUser.username, settledAt: attendance.nowVN(), settledDay: today() };
+    if (action === 'REJECT') return { ...r, ...by, status: 'REJECTED', rejectReason: reason, rejectedBy: 'HR' };
+    const e = evidence(r);
+    if (!e) throw new HttpError(400, 'Không xác định được hồ sơ hoặc cách chấm công của nhân viên');
+    if (!isOver(r)) throw new HttpError(400, 'Chưa qua giờ làm thêm');
+    if (e.records.some(x => x.workDate === r.workDate && x.recordType === 'OVERTIME')) throw new HttpError(409, 'Bảng công ngày này đã ghi loại "Tăng ca", chốt thêm sẽ tính hai lần');
+    if (payMonth && payMonth !== r.workDate.slice(0, 7) && person.profile.status === 'INACTIVE') throw new HttpError(409, 'Nhân viên đã nghỉ việc và kỳ lương của tháng đó đã đóng, vui lòng xử lý ở Điều Chỉnh lương');
+    const calc = manual ? ot.computeManual(r, manual, e) : ot.computeActual(r, e);
+    if (!(calc.hours > 0)) throw new HttpError(400, 'Không có giờ làm thêm nào được tính. Nếu máy chấm công lỗi thì bấm Nhập Giờ');
+    const next = { ...r, ...by, status: 'SETTLED', settlement: action, payMonth: null, compHours: null, compExpiresOn: null, result: { hours: calc.hours, weighted: calc.weighted, bands: calc.bands, presence: calc.presence || null, manual: calc.manual || null, warnings: calc.warnings || [] } };
+    if (action === 'PAY') return { ...next, payMonth };
+    return { ...next, compHours: c.config.compBy === 'ACTUAL' ? calc.hours : calc.weighted, compExpiresOn: compExpiry(r.workDate, c.config) };
+  };
+  for (const { id: rawId, manual } of items) {
+    const id = Number(rawId), seen = found.find(r => r.id === id);
+    try {
+      if (!seen) throw new HttpError(404, 'Không tìm thấy đơn làm thêm');
+      let payMonth = null;
+      if (action === 'PAY') {
+        payMonth = openPayMonth(seen.workDate, periods);
+        settle(seen, manual, payMonth);
+        if (!(await touchPeriod(payMonth, periods))) { // kỳ lương vừa được gửi duyệt: chọn lại kỳ còn mở
+          periods = await getAllForCollection('payrollPeriods'); payMonth = openPayMonth(seen.workDate, periods);
+          if (!(await touchPeriod(payMonth, periods))) throw new HttpError(409, 'Kỳ lương đang được xử lý, vui lòng thử lại');
+        }
+      }
+      done.push(await updateOvertime(id, (r) => settle(r, manual, payMonth)));
+    } catch (err) { if (!(err instanceof HttpError)) console.error(`⛔ Chốt làm thêm ${id}:`, err.message); failed.push({ id, error: err instanceof HttpError ? err.message : 'Lỗi máy chủ, vui lòng thử lại' }); }
+  }
+  for (const item of done) {
+    const username = personOf(item.employeeCode, c)?.username;
+    if (username) await notify([username], item.status === 'REJECTED' ? 'Đơn làm thêm không được chốt' : 'Đơn làm thêm đã chốt', `Ngày ${vnDay(item.workDate)}: ${item.status === 'REJECTED' ? item.rejectReason : settleText(item)}.`);
+  }
+  if (done.length) log(req, 'OVERTIME_SETTLE', done.map(r => r.id).join(',').slice(0, 200), `Chốt làm thêm ${{ PAY: 'tính lương', COMP: 'nghỉ bù', REJECT: 'từ chối' }[action]}: ${done.length} đơn (${done.map(r => `${r.employeeCode} ${r.workDate}`).join(', ').slice(0, 400)})`);
+  res.json({ ok: true, done: done.length, failed });
+}));
+// Mở lại đơn đã chốt nhầm: về "chờ chốt". Không được khi kỳ lương đã gửi duyệt/chốt, hoặc giờ nghỉ bù đã dùng.
+router.post('/:id/reopen', settleOnly, wrap('/reopen', async (req, res) => {
+  const id = parseId(req.params.id), c = await loadContext(req), before = await getOvertime(id);
+  if (!before) throw new HttpError(404, 'Không tìm thấy đơn làm thêm');
+  const person = personOf(before.employeeCode, c);
+  if (person?.username === req.freshUser.username) throw new HttpError(403, 'Không được tự mở lại đơn của chính mình');
+  // Cùng khoá với nộp đơn nghỉ (lib/createValidation.js leaveRequests.getLockKey): không để vừa mở lại vừa dùng số giờ đó.
+  const item = await withAppLock(`leave_request:${person?.username || before.employeeCode}`, async () => {
+    const [periods, credits, leaves] = await Promise.all([getAllForCollection('payrollPeriods'), queryOvertime({ employeeCodes: [before.employeeCode], settlement: 'COMP' }), getAllForCollection('leaveRequests')]);
+    if (before.settlement === 'PAY' && before.payMonth && !(await touchPeriod(before.payMonth, periods))) throw new HttpError(409, `Kỳ lương ${before.payMonth.split('-').reverse().join('/')} đã gửi duyệt hoặc đã chốt, không mở lại được`);
+    return updateOvertime(id, (r) => {
+      if (r.status !== 'SETTLED' || r.settledAt !== before.settledAt || r.settlement !== before.settlement) throw new HttpError(409, 'Đơn này chưa chốt hoặc vừa có người thay đổi, vui lòng Làm Mới');
+      if (r.settlement === 'COMP') {
+        const debits = ot.debitsOf(leaves.filter(l => l.employeeCode === r.employeeCode)), full = ot.creditsOf(credits);
+        if (ot.compBalance(full.filter(x => x.id !== id), debits, today()).shortfall > ot.compBalance(full, debits, today()).shortfall) throw new HttpError(409, 'Nhân viên đã dùng số giờ nghỉ bù này, không mở lại được');
+      }
+      const { settlement, result, payMonth, compHours, compExpiresOn, settledBy, settledByName, settledAt, settledDay, ...rest } = r;
+      return { ...rest, status: 'APPROVED', reopenedBy: req.freshUser.username, reopenedAt: attendance.nowVN() };
+    });
+  });
+  log(req, 'OVERTIME_REOPEN', id, `Mở lại đơn làm thêm ${item.employeeCode} ngày ${item.workDate}`);
+  res.json({ ok: true });
+}));
+
+// ===== Quỹ nghỉ bù =====
+router.get('/comp', manageOnly, wrap('/comp', async (req, res) => {
+  const c = await loadContext(req), [requests, leaves] = await Promise.all([queryOvertime({ statuses: ['SETTLED'], settlement: 'COMP' }), getAllForCollection('leaveRequests')]);
+  const comp = leaves.filter(l => ot.COMP_LEAVES.has(l.leaveType)), codes = [...new Set([...requests, ...comp].map(x => x.employeeCode))], now = today();
+  const rows = codes.map(code => {
+    const mine = requests.filter(r => r.employeeCode === code), used = comp.filter(l => l.employeeCode === code && ['PENDING', 'APPROVED'].includes(l.status)), person = personOf(code, c);
+    const lines = [
+      ...mine.map(r => ({ day: r.settledDay, text: `Chốt làm thêm ${vnDay(r.workDate)} (${String(r.result.hours).replace('.', ',')} giờ ${r.result.bands.map(b => `× ${String(b.rate).replace('.', ',')}`).join(', ')})`, hours: r.compHours, expiresOn: r.compExpiresOn })),
+      ...used.map(l => ({ day: l.fromDate, text: `Nghỉ bù ${l.fromDate === l.toDate ? vnDay(l.fromDate) : `${vnDay(l.fromDate)} – ${vnDay(l.toDate)}`}${l.startTime ? `, ${l.startTime} – ${l.endTime}` : ''}${l.status === 'PENDING' ? ' (đơn chờ duyệt)' : ''}`, hours: -(l.compHours || 0) }))
+    ].sort((a, b) => b.day.localeCompare(a.day));
+    return { employeeCode: code, name: person?.name || code, dept: person?.dept || '', ...ot.compBalance(ot.creditsOf(mine), ot.debitsOf(used), now), lines };
+  }).sort((a, b) => b.left - a.left || a.name.localeCompare(b.name, 'vi'));
+  res.json({ rows, hoursPerDay: Number(c.base.attendanceHoConfig?.standardHoursPerDay) || 8 });
+}));
+
+// ===== Cấu hình hệ số =====
+router.get('/config', manageOnly, wrap('/config', async (req, res) => { res.json({ config: ot.resolveConfig(await getAppDataValue(CONFIG_KEY)), dayTypes: ot.DAY_TYPES, canEdit: canSettle(req.freshUser) }); }));
+router.put('/config', settleOnly, wrap('/config', async (req, res) => {
+  const next = ot.cleanConfig(req.body, req.freshUser.username), before = ot.resolveConfig(await getAppDataValue(CONFIG_KEY));
+  await setAppDataValueIfMissing(CONFIG_KEY, {});
+  await withLockedAppDataValue(CONFIG_KEY, () => next);
+  const text = (cfg) => cfg.rules.map(r => `${r.dayType} ${r.from}-${r.to} x${r.rate}${r.effectiveFrom ? ` từ ${r.effectiveFrom}` : ''}`).join('; ');
+  log(req, 'OVERTIME_CONFIG', CONFIG_KEY, `Sửa hệ số làm thêm: [${text(before)}] thành [${text(next)}], nghỉ bù theo ${next.compBy}, hết hạn ${next.compMonths} tháng`.slice(0, 900));
+  res.json({ ok: true, config: next });
+}));
+
+module.exports = router;

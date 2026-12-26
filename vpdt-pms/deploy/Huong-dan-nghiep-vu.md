@@ -15808,3 +15808,21 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
   nơi chấm ghép theo mã hiện tại. Chỉ Quản Lý Công/Phép và Quản Trị Viên xem được.
 
 **Triển khai**: chạy `sql/schema.sql` (thêm bảng `AttendancePunches`), copy code, `pm2 restart`. Quên chạy SQL thì việc tính công vẫn chạy, chỉ phần lưu lượt chấm gốc báo thiếu bảng.
+
+## v32.99 — Đăng ký làm thêm giờ, nghỉ bù (26/12/2026)
+
+- **Nhân viên**: Công & Phép → Của Tôi → **⏱️ Làm Thêm**: chọn ngày, giờ, nghỉ giữa giờ, nội dung, mong muốn (tính lương / nghỉ bù). Hệ thống hiện trước giờ quy đổi và người duyệt.
+- **Quản lý trực tiếp** (Người Quản Lý trong hồ sơ nhân viên) duyệt hoặc từ chối. Chưa khai người quản lý thì người có quyền Quản Lý Công/Phép duyệt. Đơn mới báo ở chuông thông báo, chưa vào
+  màn Phê Duyệt chung.
+- **Nhân Sự** (quyền Quản Lý Công/Phép) chốt sau ngày làm thêm: **Tính Lương** hoặc **Nghỉ Bù**, chốt được nhiều đơn một lượt, tối đa 100. Quản Trị không có quyền này thì chỉ xem. Không ai tự chốt đơn của
+  mình. Mở lại được đơn đã chốt.
+- **Giờ được tính** = phần trùng giữa giờ đăng ký và giờ máy chấm công, trừ giờ làm theo ca. Thiếu giờ chấm thì Nhân Sự nhập tay.
+- **Hệ số** khai ở tab con **📐 Hệ Số Làm Thêm**. Mặc định: lễ ×3; thứ 7, chủ nhật, ngày nghỉ ×2; ngày thường ×1,5; ngày thường sau 22:00 ×2. Quá 40 giờ/tháng hoặc 200 giờ/năm chỉ cảnh báo.
+- **Quỹ nghỉ bù**: cộng số giờ đã nhân hệ số, hết hạn sau 3 tháng (đổi được). Thêm loại đơn **Nghỉ bù** theo ngày hoặc theo giờ.
+- **Đổi so với trước**: đơn phép năm **đang chờ duyệt** đã tạm trừ vào số phép còn lại, nên không nộp được nhiều đơn vượt quỹ. Bảng **🌴 Nghỉ Phép & Nghỉ Bù** có thêm cột Phép Chờ Duyệt, Nghỉ Phép Còn Lại,
+  Nghỉ Bù Còn Lại.
+- **Bảng lương**: tiền làm thêm lấy từ đơn đã chốt Tính Lương. Kỳ Nháp có đơn chốt sau lần tính gần nhất phải Tính Lương lại mới Gửi Duyệt được. Ba hệ số cũ ở Cấu Hình Lương chỉ còn dùng cho ngày công ghi tay
+  "Tăng ca".
+- **In phiếu**: nút 🖨️ In Phiếu ở mọi đơn làm thêm.
+
+**Triển khai**: chạy `sql/schema.sql` (thêm bảng `OvertimeRequests`), copy code, `pm2 restart`. Quên chạy SQL thì chỉ phần Làm Thêm báo chưa sẵn sàng.

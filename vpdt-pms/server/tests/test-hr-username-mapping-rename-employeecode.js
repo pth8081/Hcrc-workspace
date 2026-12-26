@@ -104,6 +104,7 @@ async function main() {
         return changed;
       }
     });
+    require('./_overtimeStoreStub')([]);
     const { cascadeEmployeeCodeRename } = require('../lib/catalogRename');
 
     await run.run('[Phần B] cascadeEmployeeCodeRename(): đổi ĐÚNG field employeeCode ở cả 7 collection đơn, giữ nguyên bản ghi của Mã NV khác', async () => {

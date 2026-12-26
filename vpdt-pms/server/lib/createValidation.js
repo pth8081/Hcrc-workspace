@@ -4919,7 +4919,9 @@ const CREATE_MODULE_CONFIGS = {
       if (valid.leaveType === 'ANNUAL') {
         const year = new Date(valid.fromDate).getFullYear();
         const balance = (appData.leaveBalances || []).find(b => b.employeeCode === profile.employeeCode && b.year === year);
-        const remaining = balance ? (balance.totalDays - balance.usedDays) : 0;
+        // Đơn đang chờ duyệt cũng tạm trừ: nộp là giữ chỗ, bị từ chối hoặc huỷ thì tự trả lại (usedDays chỉ tăng lúc duyệt).
+        const waiting = (collection || []).filter(r => r.employeeCode === profile.employeeCode && r.leaveType === 'ANNUAL' && r.status === 'PENDING' && new Date(r.fromDate).getFullYear() === year).reduce((s, r) => s + (r.daysCount || 0), 0);
+        const remaining = balance ? Math.round((balance.totalDays - balance.usedDays - waiting) * 10) / 10 : 0;
         if (remaining < valid.daysCount) {
           // LỖI ĐÃ VÁ (rà soát chuyên sâu cụm Nhân Sự vòng 2, mức Thấp — #15): đơn nghỉ VẮT QUA NĂM DƯƠNG
           // LỊCH (VD 28/12 -> 03/01 năm sau) trước đây trừ TOÀN BỘ số ngày vào quỹ phép của năm fromDate
@@ -4951,7 +4953,7 @@ const CREATE_MODULE_CONFIGS = {
         if (r.employeeCode !== profile.employeeCode || !BLOCKING_OVERLAP_STATUSES.includes(r.status)) return false;
         const dateOverlap = !(valid.toDate < r.fromDate || valid.fromDate > r.toDate);
         if (!dateOverlap) return false;
-        if (valid.leaveType === 'HOURLY' && r.leaveType === 'HOURLY' && valid.fromDate === r.fromDate) {
+        if (attendance.isHourlyLeave(valid.leaveType) && attendance.isHourlyLeave(r.leaveType) && valid.fromDate === r.fromDate) {
           const newStart = attendance.timeStrToMinutes(valid.startTime), newEnd = attendance.timeStrToMinutes(valid.endTime);
           const oldStart = attendance.timeStrToMinutes(r.startTime), oldEnd = attendance.timeStrToMinutes(r.endTime);
           if (newStart != null && newEnd != null && oldStart != null && oldEnd != null) {
@@ -4972,6 +4974,14 @@ const CREATE_MODULE_CONFIGS = {
       payload.saturdayCredits = valid.saturdayDays?.length ? valid.saturdayCredits : null;
       payload.saturdayDept = valid.saturdayDays?.length ? valid.saturdayDept : null;
       payload.daysCount = valid.daysCount; payload.reason = valid.reason; payload.workModel = info.workModel;
+      delete payload.compHours;
+      if (valid.compHours) { // nghỉ bù: quỹ phải còn đủ vào ngày nghỉ, tính cả các đơn đang chờ duyệt
+        const ot = require('./overtime');
+        const debits = ot.debitsOf((collection || []).filter(r => r.employeeCode === profile.employeeCode)), credits = ot.creditsOf(appData.overtimeCredits || []), day = attendance.localDateStr(new Date());
+        const now = ot.compBalance(credits, debits, day), after = ot.compBalance(credits, [...debits, { id: Infinity, day: valid.fromDate, hours: valid.compHours }], day);
+        if (after.shortfall > now.shortfall) throw new CreateError(400, `Quỹ nghỉ bù không đủ cho đơn này: cần ${valid.compHours} giờ, còn ${now.left} giờ${now.nextExpiry ? ` (hết hạn gần nhất ${now.nextExpiry.split('-').reverse().join('/')})` : ''}`);
+        payload.compHours = valid.compHours;
+      }
       payload.startTime = valid.startTime || null; payload.endTime = valid.endTime || null;
       payload.status = 'PENDING';
       payload.approverUsername = null; payload.approverName = null; payload.decidedAt = null; payload.rejectReason = null;

@@ -12659,6 +12659,7 @@ async function onClickNotifItem(id, linkTo) {
   } catch (err) { /* không chặn điều hướng nếu đánh dấu đã đọc lỗi */ }
   document.getElementById('notifDropdownPanel')?.classList.add('hidden');
   try {
+    if (linkTo === '/overtime') { await switchTab('hrAttendance'); return; }
     const payslipMatch = /^\/payroll\/my-payslips\/(\d+)$/.exec(linkTo || '');
     if (payslipMatch) {
       await switchTab('hrPayroll');
@@ -15011,6 +15012,7 @@ bindCspDelegation('muaHangSection');
 // bindOperationDelegation(), module-vanhanh.js), giữ nguyên tác dụng của dòng cũ mà không double-dispatch.
 bindCspDelegation('hacLeaveRequestModal');
 bindCspDelegation('hacSwapRequestModal');
+bindCspDelegation('hacOtManualModal');
 bindCspDelegation('hacRosterModal');
 bindCspDelegation('hacManualAttendanceModal');
 bindCspDelegation('hacExplainModal');
