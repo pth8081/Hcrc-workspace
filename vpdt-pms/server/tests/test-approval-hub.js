@@ -548,11 +548,12 @@ async function scenario(name, fn) {
         { id: 912, sourceDept: 'Kế Toán', targetDept: 'Kinh Doanh', itemName: 'Yêu cầu do chính duyet2 tạo (loại trừ)', status: 'PENDING_APPROVAL', requestedAt: '2026-08-26', requestedBy: 'duyet2' },
       ];
 
-      // --- Nghỉ Phép: canApproveHacLeave() (hrAttendanceManage/hrLeaveApprove/admin) — PHẢI loại trừ
+      // --- Nghỉ Phép: máy chủ tính sẵn myAction (lib/attendanceFlow.js); đơn chỉ duyệt thay được thì không vào đây — PHẢI loại trừ
       // đơn của CHÍNH người duyệt (so theo DB.myEmployeeCode), dù status vẫn PENDING. ---
       DB.leaveRequests = [
-        { id: 921, employeeCode: 'NV-DUYET2', status: 'PENDING', leaveType: 'ANNUAL', fromDate: '2026-09-01', toDate: '2026-09-02', dept: 'Kế Toán', createdAt: '2026-08-26' },
-        { id: 922, employeeCode: 'NV-KHAC-LEAVE', status: 'PENDING', leaveType: 'SICK', fromDate: '2026-09-03', toDate: '2026-09-03', dept: 'Kế Toán', createdAt: '2026-08-26' },
+        { id: 921, employeeCode: 'NV-DUYET2', status: 'PENDING', myAction: 'TURN', leaveType: 'ANNUAL', fromDate: '2026-09-01', toDate: '2026-09-02', dept: 'Kế Toán', createdAt: '2026-08-26' },
+        { id: 922, employeeCode: 'NV-KHAC-LEAVE', status: 'PENDING', myAction: 'TURN', leaveType: 'SICK', fromDate: '2026-09-03', toDate: '2026-09-03', dept: 'Kế Toán', createdAt: '2026-08-26' },
+        { id: 923, employeeCode: 'NV-CHO-QUAN-LY', status: 'PENDING', myAction: 'SUBSTITUTE', leaveType: 'SICK', fromDate: '2026-09-04', toDate: '2026-09-04', dept: 'Kế Toán', createdAt: '2026-08-26' },
       ];
 
       // --- Đổi Ca: canApproveHacSwap() (hrAttendanceManage/hrShiftSwapApprove/admin). ---

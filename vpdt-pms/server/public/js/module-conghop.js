@@ -3,7 +3,7 @@
 // theo quyền (renderHrAttendanceModule()):
 //   SELF    - "Của Tôi": mở cho MỌI người có module "hr" (canAccessHrAttendanceModule() ở core.js) — tự
 //             xem chấm công/phép năm/nộp đơn nghỉ phép/lịch phân ca của CHÍNH MÌNH.
-//   APPROVE - "Duyệt Nghỉ Phép": quản lý trực tiếp có quyền hrLeaveApprove (+ HR/admin).
+//   APPROVE - Duyệt nghỉ phép, giải trình, làm thêm: người duyệt theo Cấu Hình > Quy Trình Duyệt (máy chủ tính, lib/attendanceFlow.js).
 //   ROSTER  - "Phân Ca Siêu Thị": Quản Lý Siêu Thị (hrShiftRosterManage lập lịch / hrShiftRosterImport up file / hrShiftSwapApprove
 //             duyệt đổi ca — 2 quyền độc lập, 1 người có thể chỉ có 1 trong 2) + HR/admin (cả 2).
 //   MANAGE  - "Quản Lý": HR (hrAttendanceManage) — bảng công toàn công ty, chốt làm thêm, nghỉ phép & nghỉ bù, lượt chấm gốc.
@@ -38,9 +38,8 @@ const HAC_SWAP_STATUS_LABELS = {
 let activeHrAttendanceView = 'SELF';
 
 function canManageHacAttendance(user) { return !!(user?.perms?.admin || user?.perms?.hrAttendanceManage); }
-// Duyệt đơn làm thêm: ai là quản lý trực tiếp của ít nhất một người, không cần cấp quyền riêng.
-const hasHacDirectReports = (user) => !!user && (DB.users || []).some(u => u.managerUsername === user.username && u.username !== user.username && u.active !== false);
-const canOpenHacApprove = (user) => canApproveHacLeave(user) || hasHacDirectReports(user);
+// Ai được chọn duyệt trong Quy Trình Duyệt thì thấy tab này, không cần cấp quyền riêng.
+const canOpenHacApprove = (user) => canApproveHacLeave(user) || !!DB.myAttendanceApprover;
 function canApproveHacLeave(user) { return !!(user?.perms?.admin || user?.perms?.hrAttendanceManage || user?.perms?.hrLeaveApprove); }
 function canManageHacRoster(user) { return !!(user?.perms?.admin || user?.perms?.hrAttendanceManage || user?.perms?.hrShiftRosterManage); }
 // Lịch và up file của mọi siêu thị cần cả tab Quản Lý (khớp routes/shiftRosterImport.js).
@@ -63,23 +62,18 @@ function canApproveHacSwap(user) { return !!(user?.perms?.admin || user?.perms?.
 // công khai, không bị ẩn) để dò lên cây quản lý — CHƯA kiểm thêm hasModuleAccessServer('hrAttendanceApproveTab')
 // như server làm (chấp nhận có thể gửi dư 1 vài trường hợp hiếm quản lý bị khoá riêng tab đó, không phải
 // lỗ hổng bảo mật vì đây chỉ là gửi thông báo, không phải cấp quyền duyệt).
-function resolveHacManagerChainApprovers(username, approveFlag) {
-  const flagList = DB.moduleApproverUsernames?.[approveFlag] || [];
-  const result = new Set();
-  let cur = (DB.users || []).find(u => u.username === username);
-  for (let i = 0; i < 50 && cur?.managerUsername; i++) {
-    if (flagList.includes(cur.managerUsername)) result.add(cur.managerUsername);
-    cur = (DB.users || []).find(u => u.username === cur.managerUsername);
-  }
-  return [...result];
-}
-// Nghỉ Phép: hrAttendanceManage/admin luôn duyệt được MỌI đơn (company-wide) + quản lý trực tiếp/gián
-// tiếp có hrLeaveApprove.
-function resolveHacLeaveEmailRecipients() {
-  return [...new Set([
-    ...resolveHacManagerChainApprovers(currentUser.username, 'hrLeaveApprove'),
-    ...(DB.moduleApproverUsernames?.hrAttendanceManage || [])
-  ])];
+// Nghỉ Phép: máy chủ trả sẵn những người đang phải duyệt đơn này (bước quản lý hoặc Nhân Sự).
+const resolveHacLeaveEmailRecipients = (item) => item?.waitingUsernames || [];
+function emailHacLeaveApprovers(item, creator, stepName) {
+  const to = resolveHacLeaveEmailRecipients(item);
+  if (!to.length) return;
+  notifyUsersByEmail('HR_LEAVE', 'NOTIFY_APPROVAL_NEEDED', item.id, to,
+    `[VPDT] Đơn nghỉ phép của ${creator.name} cần bạn phê duyệt`,
+    buildApprovalNeededEmailBody({
+      ticketType: 'Nghỉ Phép', ticketNumber: String(item.id),
+      summary: `${HAC_LEAVE_TYPE_LABELS[item.leaveType] || item.leaveType} (${item.fromDate} → ${item.toDate})${item.reason ? ' — ' + item.reason : ''}`,
+      creatorName: creator.name, creatorDept: creator.dept, createdAt: item.createdAt, stepName
+    }));
 }
 // Đổi Ca: hrAttendanceManage/admin luôn duyệt được MỌI yêu cầu + hrShiftSwapApprove ĐÚNG siêu thị của
 // người xin đổi (roster.storeCode === requester.dept, xem assertShiftSwapApprover() — dùng currentUser.dept
@@ -93,10 +87,11 @@ function resolveHacSwapEmailRecipients() {
 // "Xem Quy Trình" cho 2 modal tự phục vụ (Nộp Đơn Nghỉ Phép/Xin Đổi Ca) — Công&Phép KHÔNG có dept-
 // workflow nhiều bước, mỗi loại chỉ 1 cờ quyền phẳng toàn công ty (+ hrAttendanceManage luôn duyệt
 // được cả 2), dùng openSimpleApproverPreviewModal() thay vì openGenericWorkflowPreviewModal().
-function previewHacLeaveWorkflow() {
-  openSimpleApproverPreviewModal('🔍 Người Duyệt Nghỉ Phép', 'Áp dụng chung toàn công ty (không theo phòng ban)',
-    getFlatApproverUsernames(['hrLeaveApprove', 'hrAttendanceManage']),
-    'Chưa có ai được cấp quyền duyệt nghỉ phép (hrLeaveApprove) — liên hệ Quản trị viên.');
+async function previewHacLeaveWorkflow() {
+  let d;
+  try { d = await hacLeaveApi('/approvers'); } catch (err) { return alert('⛔ ' + err.message); }
+  openSimpleApproverPreviewModal('🔍 Người Duyệt Nghỉ Phép', d.chain.map((x, i) => `Bước ${i + 1}: ${x}`).join(' → '),
+    d.usernames, 'Chưa có ai duyệt được phiếu của bạn, vui lòng liên hệ Nhân Sự.');
 }
 function previewHacSwapWorkflow() {
   openSimpleApproverPreviewModal('🔍 Người Duyệt Đổi Ca', 'Áp dụng chung toàn công ty (không theo phòng ban)',
@@ -137,9 +132,9 @@ PANE_GROUPS.hrAttendance = {
   barId: 'hacManagePaneBar', rootId: 'hacViewManage', tab: () => activeHrAttendanceView,
   panes: {
     MANAGE: [['ATTENDANCE', '🕐 Bảng Công'], ['OTSETTLE', '⏱️ Chốt Làm Thêm'], ['LEAVE', '🌴 Nghỉ Phép & Nghỉ Bù'], ['OTCOMP', '🌙 Quỹ Nghỉ Bù'], ['PUNCH', '🧾 Lượt Chấm Gốc']],
-    CONFIG: [['HOURS', '🏢 Giờ Hành Chính & Ngày Lễ'], ['SHIFT', '🕒 Mẫu Ca'], ['POLICY', '🌴 Quy Định Phép'], ['OTCONFIG', '📐 Hệ Số Làm Thêm'], ['DEVICE', '🔗 Máy Chấm Công']]
+    CONFIG: [['HOURS', '🏢 Giờ Hành Chính & Ngày Lễ'], ['SHIFT', '🕒 Mẫu Ca'], ['POLICY', '🌴 Quy Định Phép'], ['FLOW', '✅ Quy Trình Duyệt'], ['OTCONFIG', '📐 Hệ Số Làm Thêm'], ['DEVICE', '🔗 Máy Chấm Công']]
   },
-  onShow: { LEAVE: () => loadHacMgrLeave(), POLICY: () => loadHacPolicy(), OTSETTLE: () => loadHacOtSettle(), OTCOMP: () => loadHacOtComp(), OTCONFIG: () => loadHacOtConfig() }
+  onShow: { LEAVE: () => loadHacMgrLeave(), POLICY: () => loadHacPolicy(), FLOW: () => loadHacFlow(), OTSETTLE: () => loadHacOtSettle(), OTCOMP: () => loadHacOtComp(), OTCONFIG: () => loadHacOtConfig() }
 };
 let hacOtPending = null; // null = chưa tải
 PANE_GROUPS.hrSelf = {
@@ -150,7 +145,7 @@ let hacPendingExplains = null; // null = chưa tải
 PANE_GROUPS.hrApprove = {
   barId: 'hacApprovePaneBar', rootId: 'hacViewApprove', tab: () => activeHrAttendanceView,
   panes: { APPROVE: [['LEAVE', '🌴 Đơn Nghỉ Phép'], ['EXPLAIN', '✍️ Giải Trình Công'], ['OVERTIME', '⏱️ Đơn Làm Thêm']] },
-  pending: () => ({ LEAVE: (DB.leaveRequests || []).filter(r => r.status === 'PENDING' && r.employeeCode !== DB.myEmployeeCode).length, EXPLAIN: (hacPendingExplains || []).length, OVERTIME: (hacOtPending || []).length })
+  pending: () => ({ LEAVE: (DB.leaveRequests || []).filter(r => r.status === 'PENDING' && r.myAction === 'TURN').length, EXPLAIN: (hacPendingExplains || []).filter(r => r.myAction === 'TURN').length, OVERTIME: (hacOtPending || []).filter(r => r.myAction === 'TURN').length })
 };
 PANE_GROUPS.hrRoster = {
   barId: 'hacRosterPaneBar', rootId: 'hacViewRoster', tab: () => activeHrAttendanceView,
@@ -184,7 +179,6 @@ function setHrAttendanceView(view) {
     view = fallback;
   }
   activeHrAttendanceView = view;
-  hacDirectoryTried = false;
   Object.entries(HAC_VIEW_IDS).forEach(([v, id]) => {
     if (v !== 'CONFIG') document.getElementById(hacViewRootId(v)).classList.toggle('hidden', hacViewRootId(v) !== hacViewRootId(view));
     const btn = document.getElementById(`btnHacView${id}`);
@@ -196,10 +190,9 @@ function setHrAttendanceView(view) {
   });
   if (view === 'SELF') renderHacSelfView();
   else if (view === 'APPROVE') {
-    const leave = canApproveHacLeave(currentUser); // chỉ là quản lý trực tiếp, chưa có quyền Duyệt nghỉ phép: chỉ thấy đơn làm thêm
-    ['hacApproveLeaveWrap', 'hacApproveExplainWrap'].forEach(id => document.getElementById(id).classList.toggle('hidden', !leave));
+    document.getElementById('hacSubstituteWrap').classList.toggle('hidden', !currentUser?.perms?.hrAttendanceManage);
     renderHacApproveView();
-    if (leave) loadHacPendingExplains();
+    loadHacPendingExplains();
     loadHacOtPending();
   }
   else if (view === 'ROSTER') renderHacRosterView();
@@ -236,7 +229,7 @@ function renderHacSelfView() {
       <td class="p-2">${escapeHtml(formatDateVN(r.fromDate))}</td>
       <td class="p-2">${escapeHtml(formatDateVN(r.toDate))}</td>
       <td class="p-2">${r.daysCount}</td>
-      <td class="p-2">${HAC_LEAVE_STATUS_LABELS[r.status] || escapeHtml(r.status)}</td>
+      <td class="p-2">${HAC_LEAVE_STATUS_LABELS[r.status] || escapeHtml(r.status)}${hacStepText(r)}</td>
       <td class="p-2">${canCancel ? `<button type="button" data-op="cancelHacLeaveRequest" data-arg0="${r.id}" class="bg-gray-200 text-gray-700 px-2 py-1 rounded text-[11px] font-bold hover:bg-gray-300">Huỷ Đơn</button>` : ''}</td>
     </tr>
   `; }).join('');
@@ -317,18 +310,8 @@ async function submitHacLeaveRequest(e) {
     const result = await callCreateAction('leaveRequests', payload);
     const newLeave = result.item;
     closeHacLeaveRequestModal();
-    alert('✅ Đã gửi đơn nghỉ phép, chờ quản lý trực tiếp/HR duyệt.');
-    const leaveApprovers = resolveHacLeaveEmailRecipients();
-    if (leaveApprovers.length) {
-      notifyUsersByEmail('HR_LEAVE', 'NOTIFY_APPROVAL_NEEDED', newLeave.id, leaveApprovers,
-        `[VPDT] Đơn nghỉ phép của ${currentUser.name} cần bạn phê duyệt`,
-        buildApprovalNeededEmailBody({
-          ticketType: 'Nghỉ Phép', ticketNumber: String(newLeave.id),
-          summary: `${HAC_LEAVE_TYPE_LABELS[leaveType] || leaveType} (${newLeave.fromDate} → ${newLeave.toDate})${reason ? ' — ' + reason : ''}`,
-          creatorName: currentUser.name, creatorDept: currentUser.dept, createdAt: newLeave.createdAt,
-          stepName: 'Duyệt nghỉ phép'
-        }));
-    }
+    alert(`✅ Đã gửi đơn nghỉ phép, chờ ${newLeave.waitingFor || 'Nhân Sự'} duyệt.`);
+    emailHacLeaveApprovers(newLeave, currentUser, newLeave.waitingHr ? 'Nhân Sự duyệt' : `Bước ${newLeave.waitingStep}`);
     await initDatabase(currentUser);
     renderHacSelfView();
   } catch (err) {
@@ -396,27 +379,39 @@ async function submitHacSwapRequest(e) {
 }
 
 // ===================== "Duyệt Nghỉ Phép" =====================
+// Mặc định chỉ hiện phiếu đang tới lượt mình; Nhân Sự tick ô "phiếu đang chờ quản lý" thì hiện thêm phiếu duyệt thay được.
+const hacIsMyTurn = (r) => r.myAction === 'TURN' || (r.myAction === 'SUBSTITUTE' && document.getElementById('hacSubstitute').checked);
+const hacApproveLabel = (r) => (r.myAction === 'SUBSTITUTE' ? '✅ Duyệt Thay' : '✅ Duyệt');
+// Phiếu đang chờ ai, những bước nào đã duyệt.
+function hacStepText(r, plain) {
+  const a = r.approval || r.explain?.approval, lines = [];
+  (a?.log || []).forEach(x => lines.push(`✅ ${escapeHtml(x.name)} đã duyệt${x.step ? ` bước ${x.step}` : ''}`));
+  if (r.waitingFor && (r.explain ? r.explain.status : r.status) === 'PENDING') lines.push(`⏳ Chờ ${escapeHtml(r.waitingFor)}`);
+  if (!lines.length) return '';
+  return plain ? lines.join('<br>') : `<div class="text-[11px] text-gray-600 mt-0.5">${lines.join('<br>')}</div>`;
+}
+function onHacSubstituteChange() { renderHacApproveView(); renderHacPendingExplains(); renderHacOtPending(); }
 function renderHacApproveView() {
   const myCode = DB.myEmployeeCode;
   const kwInputEl = document.getElementById('hacApproveFilterKeyword');
   const kw = (kwInputEl?.value || '').trim();
-  let list = sortByCreatedAtDesc((DB.leaveRequests || []).filter(r => r.status === 'PENDING' && r.employeeCode !== myCode));
+  let list = sortByCreatedAtDesc((DB.leaveRequests || []).filter(r => r.status === 'PENDING' && hacIsMyTurn(r) && r.employeeCode !== myCode));
   if (kw) {
-    loadHacDirectoryOnce();
-    list = list.filter(r => matchesAnyKeyword([r.employeeCode, hacEmployeeNameByCode(r.employeeCode), r.reason, ...customDataSearchValues(r.customData)], kwInputEl?._multiKeywords, kw));
+    list = list.filter(r => matchesAnyKeyword([r.employeeCode, r.employeeName, r.employeeDept, r.reason, ...customDataSearchValues(r.customData)], kwInputEl?._multiKeywords, kw));
   }
   const body = document.getElementById('hacApproveLeaveBody');
   document.getElementById('hacApproveLeaveEmpty').classList.toggle('hidden', list.length > 0);
   body.innerHTML = list.map(r => `
     <tr class="border-b hover:bg-gray-50">
-      <td class="p-2 font-mono">${escapeHtml(r.employeeCode)}</td>
+      <td class="p-2"><b class="font-mono">${escapeHtml(r.employeeCode)}</b> ${escapeHtml(r.employeeName || '')}<br><span class="text-gray-600">${escapeHtml(r.employeeDept || '')}</span></td>
       <td class="p-2">${escapeHtml(HAC_LEAVE_TYPE_LABELS[r.leaveType] || r.leaveType)}</td>
       <td class="p-2">${escapeHtml(formatDateVN(r.fromDate))}</td>
       <td class="p-2">${escapeHtml(formatDateVN(r.toDate))}</td>
       <td class="p-2">${r.daysCount}</td>
       <td class="p-2 text-gray-600">${escapeHtml(r.reason || '')}</td>
-      <td class="p-2 space-x-1">
-        <button type="button" data-op="approveHacLeaveRequest" data-arg0="${r.id}" class="bg-teal-600 text-white px-2 py-1 rounded text-[11px] font-bold hover:bg-teal-700">Duyệt</button>
+      <td class="p-2">${hacStepText(r, true)}</td>
+      <td class="p-2 space-x-1 whitespace-nowrap">
+        <button type="button" data-op="approveHacLeaveRequest" data-arg0="${r.id}" class="bg-teal-600 text-white px-2 py-1 rounded text-[11px] font-bold hover:bg-teal-700">${hacApproveLabel(r)}</button>
         <button type="button" data-op="rejectHacLeaveRequest" data-arg0="${r.id}" class="bg-red-600 text-white px-2 py-1 rounded text-[11px] font-bold hover:bg-red-700">Từ Chối</button>
       </td>
     </tr>
@@ -429,7 +424,6 @@ function renderHacApproveView() {
 // refreshModuleScreen()/moduleRefreshLastUpdatedLabel() (core.js, ĐÃ TEST) với lazyGroup 'attendance' (xem
 // LAZY_DATA_GROUPS.attendance, routes/data.js — leaveRequests thuộc nhóm này). CHỈ vẽ lại đúng màn này.
 async function refreshHacApproveView() {
-  hacDirectoryTried = false; // bấm Làm Mới thì được thử tải danh bạ lại
   await refreshModuleScreen(document.getElementById('hacLeaveRefreshBtn'), renderHacApproveView, { lazyGroup: 'attendance' });
   moduleRefreshLastUpdatedLabel('hacLeaveLastUpdated', 'attendance');
 }
@@ -450,7 +444,7 @@ function approveHacLeaveRequest(id) {
   if (!r) return;
   showConfirmModal({
     title: 'Xác Nhận Phê Duyệt',
-    bodyHTML: `Bạn có chắc chắn muốn <b>duyệt</b> đơn nghỉ phép của <b>${escapeHtml(r.employeeCode)}</b> (${escapeHtml(formatDateVN(r.fromDate))} → ${escapeHtml(formatDateVN(r.toDate))}) không?`,
+    bodyHTML: `${r.myAction === 'SUBSTITUTE' ? `Đơn này đang chờ <b>${escapeHtml(r.waitingFor)}</b>. Bạn đang duyệt thay bước này.<br>` : ''}Bạn có chắc chắn muốn <b>duyệt</b> đơn nghỉ phép của <b>${escapeHtml(`${r.employeeCode} ${r.employeeName || ''}`.trim())}</b> (${escapeHtml(formatDateVN(r.fromDate))} → ${escapeHtml(formatDateVN(r.toDate))}) không?`,
     confirmLabel: 'Duyệt',
     onConfirm: () => approveHacLeaveRequestConfirmed(id)
   });
@@ -459,9 +453,10 @@ async function approveHacLeaveRequestConfirmed(id) {
   try {
     const result = await callRecordAction('leaveRequests', id, 'approve', {});
     hacApplyLeaveRequestUpdate(result.item);
+    if (result.nextStep) emailHacLeaveApprovers(result.item, { name: result.item.employeeName || result.item.employeeCode, dept: result.item.employeeDept }, result.item.waitingHr ? 'Nhân Sự duyệt' : `Bước ${result.item.waitingStep}`);
     await initDatabase(currentUser);
     renderHacApproveView();
-    showApprovalToast('✅ Đã duyệt đơn nghỉ phép.');
+    showApprovalToast(result.nextStep ? `✅ Đã duyệt, đơn chuyển cho ${result.item.waitingFor}.` : '✅ Đã duyệt đơn nghỉ phép.');
   } catch (err) {
     alert('⛔ ' + err.message);
   }
@@ -796,32 +791,6 @@ function renderHacConfigView() {
   initObjectCatalogExcelToolsAll();
 }
 
-// Tra tên theo Mã NV cho tìm kiếm Chấm Công/Duyệt Nghỉ Phép (10/2026) — attendanceRecords/leaveRequests
-// KHÔNG tự lưu tên, chỉ có employeeCode, nên cần nạp riêng qua route chung (cùng route HĐLĐ dùng, xem
-// loadHrcEmployeeDirectory() ở module-hopdonglaodong.js — KHÔNG dùng trực tiếp biến/hàm của module đó
-// vì 2 module nằm ở 2 nhóm tải lười KHÁC NHAU, không đảm bảo cùng nạp — tự cache riêng ở đây).
-let hacEmployeeDirectoryCache = [];
-let hacDirectoryTried = false; // đặt lại mỗi lần mở tab con (setHrAttendanceView)
-async function loadHacEmployeeDirectory() {
-  try {
-    const res = await fetch('/api/hr-profile/employee-directory');
-    if (!res.ok) return; // giữ danh bạ đang có
-    const json = await res.json();
-    hacEmployeeDirectoryCache = json.directory || [];
-  } catch (e) { /* lỗi mạng: giữ danh bạ đang có */ }
-}
-// Chỉ tự tải 1 lần mỗi lần mở tab con: danh bạ rỗng hoặc máy chủ lỗi mà cứ render lại là gọi máy chủ liên tục không nghỉ.
-function loadHacDirectoryOnce() {
-  if (hacEmployeeDirectoryCache.length || hacDirectoryTried) return;
-  hacDirectoryTried = true;
-  loadHacEmployeeDirectory().then(() => { // vẽ lại tab con đang mở, có thể đã đổi trong lúc chờ
-    if (activeHrAttendanceView === 'APPROVE') renderHacApproveView();
-  });
-}
-function hacEmployeeNameByCode(code) {
-  const p = hacEmployeeDirectoryCache.find(x => x.employeeCode === code);
-  return p ? p.fullName : '';
-}
 
 // ===================== Bảng Công & Giải Trình (v32.94) — dữ liệu từ /api/attendance-board =====================
 const HAC_EXPLAIN_TYPES = { LATE: 'Xin đi muộn', EARLY: 'Xin về sớm', FORGOT: 'Quên chấm công', BUSINESS: 'Công tác ngoài', SUDDEN: 'Nghỉ đột xuất', OTHER: 'Lý do khác' };
@@ -887,7 +856,7 @@ async function loadHacSelfBoard() {
     <tr class="border-b hover:bg-gray-50">
       <td class="p-2 whitespace-nowrap">${hacDayLabel(r.workDate)}</td><td class="p-2">${escapeHtml(r.shift)}</td>
       <td class="p-2">${r.in || '—'}</td><td class="p-2">${r.out || '—'}</td><td class="p-2">${hacStatusChip(r)}</td><td class="p-2">${hacExplainText(r)}</td>
-      <td class="p-2 space-y-1">${r.result === 'NEED' ? '' : hacResultChip(r)} ${canSend ? `<button type="button" data-op="openHacExplainModal" data-arg0="'${r.workDate}'" class="bg-teal-600 text-white px-2 py-1 rounded text-[11px] font-bold hover:bg-teal-700 whitespace-nowrap">✍️ ${r.explain ? 'Sửa' : 'Giải Trình'}</button>` : ''}</td>
+      <td class="p-2 space-y-1">${r.result === 'NEED' ? '' : hacResultChip(r)}${hacStepText(r)} ${canSend ? `<button type="button" data-op="openHacExplainModal" data-arg0="'${r.workDate}'" class="bg-teal-600 text-white px-2 py-1 rounded text-[11px] font-bold hover:bg-teal-700 whitespace-nowrap">✍️ ${r.explain ? 'Sửa' : 'Giải Trình'}</button>` : ''}</td>
     </tr>`;
   }).join('');
 }
@@ -928,7 +897,7 @@ async function submitHacExplain(e) {
     await hacBoardApi('/explain', 'POST', { workDate: hacExplainRow.workDate, type, reason: val('hacExplainReason'), ...(type === 'FORGOT' ? Object.fromEntries(HAC_EXPLAIN_TIMES.map(([key, id]) => [key, val(id)])) : {}) });
   } catch (err) { alert('⛔ ' + err.message); return; }
   closeHacExplainModal();
-  showApprovalToast('✅ Đã gửi giải trình cho quản lý.');
+  showApprovalToast('✅ Đã gửi giải trình, chờ duyệt.');
   await loadHacSelfBoard();
 }
 
@@ -938,17 +907,21 @@ async function loadHacPendingExplains() {
   let rows;
   try { rows = (await hacBoardApi('/pending')).rows; } catch (err) { emptyEl.textContent = `⛔ ${err.message}`; return; }
   hacPendingExplains = rows;
+  renderHacPendingExplains();
+}
+function renderHacPendingExplains() {
+  const emptyEl = document.getElementById('hacExplainEmpty'), all = hacPendingExplains || [], rows = all.filter(hacIsMyTurn);
   emptyEl.textContent = rows.length ? '' : 'Không có giải trình nào đang chờ bạn duyệt.';
-  document.getElementById('hacExplainBody').innerHTML = rows.map((r, i) => `
+  document.getElementById('hacExplainBody').innerHTML = rows.map(r => { const i = all.indexOf(r); return `
     <tr class="border-b hover:bg-gray-50">
       <td class="p-2"><b class="font-mono">${escapeHtml(r.employeeCode)}</b> ${escapeHtml(r.name)}<br><span class="text-gray-500">${escapeHtml(r.dept)}</span></td>
       <td class="p-2 whitespace-nowrap">${hacDayLabel(r.workDate)}</td><td class="p-2">${escapeHtml(r.shift)}</td><td class="p-2 whitespace-nowrap">${r.in || '—'} – ${r.out || '—'}</td>
-      <td class="p-2">${hacStatusChip(r)}</td><td class="p-2">${hacExplainText(r)}</td>
+      <td class="p-2">${hacStatusChip(r)}</td><td class="p-2">${hacExplainText(r)}</td><td class="p-2">${hacStepText(r, true)}</td>
       <td class="p-2 whitespace-nowrap space-x-1">
-        <button type="button" data-op="decideHacExplain" data-arg0="${i}" data-arg1="true" class="bg-teal-600 text-white px-2 py-1 rounded text-[11px] font-bold hover:bg-teal-700">✅ Duyệt</button>
+        <button type="button" data-op="decideHacExplain" data-arg0="${i}" data-arg1="true" class="bg-teal-600 text-white px-2 py-1 rounded text-[11px] font-bold hover:bg-teal-700">${hacApproveLabel(r)}</button>
         <button type="button" data-op="decideHacExplain" data-arg0="${i}" data-arg1="false" class="bg-red-600 text-white px-2 py-1 rounded text-[11px] font-bold hover:bg-red-700">⛔ Từ Chối</button>
       </td>
-    </tr>`).join('');
+    </tr>`; }).join('');
   if (activeHrAttendanceView === 'APPROVE') renderPaneBar('hrApprove');
 }
 async function decideHacExplain(index, approve) {
@@ -961,8 +934,8 @@ async function decideHacExplain(index, approve) {
     if (!reason.trim()) return alert('⛔ Vui lòng nhập lý do từ chối.');
   }
   try {
-    await hacBoardApi('/decide', 'POST', { employeeCode: r.employeeCode, workDate: r.workDate, sentAt: r.explain.sentAt, approve: ok, reason });
-    showApprovalToast(ok ? '✅ Đã duyệt giải trình.' : 'Đã từ chối giải trình.');
+    const d = await hacBoardApi('/decide', 'POST', { employeeCode: r.employeeCode, workDate: r.workDate, sentAt: r.explain.sentAt, approve: ok, reason });
+    showApprovalToast(ok ? (d.nextStep ? '✅ Đã duyệt, giải trình chuyển sang bước sau.' : '✅ Đã duyệt giải trình.') : 'Đã từ chối giải trình.');
   } catch (err) { alert('⛔ ' + err.message); }
   await loadHacPendingExplains();
 }
@@ -1624,7 +1597,7 @@ const HAC_OT_DAY_TYPES = { HOLIDAY: 'ngày lễ', SATURDAY: 'thứ 7', REST: 'ng
 const hacOtRange = (r) => `${r.startTime} – ${r.endTime}${r.endTime <= r.startTime ? ' (hôm sau)' : ''}`;
 const hacOtRates = (bands) => (bands || []).map(b => `× ${hacNum(b.rate)} <span class="text-gray-600">${HAC_OT_DAY_TYPES[b.dayType] || ''}${bands.length > 1 ? `, ${hacNum(b.minutes / 60)} giờ` : ''}</span>`).join('<br>') || '—';
 function hacOtStatusChip(r) {
-  return { PENDING: hacChip('a', '⏳ Chờ quản lý duyệt'), APPROVED: hacChip('b', '⏳ Chờ Nhân Sự chốt'), SETTLED: hacChip('g', '✅ Đã chốt'), REJECTED: hacChip('r', r.rejectedBy === 'HR' ? '⛔ Nhân Sự từ chối' : '⛔ Quản lý từ chối'), CANCELLED: hacChip('x', '🚫 Đã huỷ') }[r.status] || '';
+  return { PENDING: hacChip('a', `⏳ Chờ ${escapeHtml(r.managerName || 'quản lý duyệt')}`), APPROVED: hacChip('b', '⏳ Chờ Nhân Sự chốt'), SETTLED: hacChip('g', '✅ Đã chốt'), REJECTED: hacChip('r', r.rejectedBy === 'HR' ? '⛔ Nhân Sự từ chối' : '⛔ Quản lý từ chối'), CANCELLED: hacChip('x', '🚫 Đã huỷ') }[r.status] || '';
 }
 function hacOtResultText(r) {
   if (r.status === 'REJECTED') return r.rejectReason || '';
@@ -1658,7 +1631,7 @@ async function previewHacOvertime() {
   let html;
   try {
     const d = await hacOtApi('/preview', 'POST', f), p = d.planned, l = d.limit;
-    html = `Dự kiến <b>${hacNum(p.hours)} giờ</b> (${p.bands.map(b => `${hacNum(b.minutes / 60)} giờ × ${hacNum(b.rate)} ${HAC_OT_DAY_TYPES[b.dayType]}`).join(', ')}) = <b>${hacNum(p.weighted)} giờ quy đổi</b>. Người duyệt: <b>${escapeHtml(d.managerName || 'Nhân Sự (bạn chưa có quản lý trực tiếp)')}</b>. Mong muốn chỉ để tham khảo, Nhân Sự quyết định khi chốt.`
+    html = `Dự kiến <b>${hacNum(p.hours)} giờ</b> (${p.bands.map(b => `${hacNum(b.minutes / 60)} giờ × ${hacNum(b.rate)} ${HAC_OT_DAY_TYPES[b.dayType]}`).join(', ')}) = <b>${hacNum(p.weighted)} giờ quy đổi</b>. Người duyệt: <b>${escapeHtml(d.managerName || 'Nhân Sự')}</b>. Mong muốn chỉ để tham khảo, Nhân Sự quyết định khi chốt.`
       + (l.overMonth ? ` <span class="text-red-700 font-bold">⚠️ Sẽ vượt ${hacNum(l.maxMonth)} giờ trong tháng.</span>` : '') + (l.overYear ? ` <span class="text-red-700 font-bold">⚠️ Sẽ vượt ${hacNum(l.maxYear)} giờ trong năm.</span>` : '');
   } catch (err) { html = `<span class="text-red-700 font-bold">⛔ ${escapeHtml(err.message)}</span>`; }
   if (seq === hacOtPreviewSeq) el.innerHTML = html;
@@ -1687,18 +1660,22 @@ async function cancelHacOvertime(id) {
 async function loadHacOtPending() {
   const body = document.getElementById('hacOtPendingBody'), empty = document.getElementById('hacOtPendingEmpty');
   try { hacOtPending = (await hacOtApi('/pending')).rows; } catch (err) { hacOtPending = []; body.innerHTML = ''; empty.textContent = `⛔ ${err.message}`; return; }
-  empty.textContent = hacOtPending.length ? '' : 'Không có đơn làm thêm nào đang chờ bạn duyệt.';
-  body.innerHTML = hacOtPending.map(r => `<tr class="border-b hover:bg-gray-50"><td class="p-2"><b class="font-mono">${escapeHtml(r.employeeCode)}</b> ${escapeHtml(r.name)}<br><span class="text-gray-600">${escapeHtml(r.dept)}</span></td>
+  renderHacOtPending();
+}
+function renderHacOtPending() {
+  const body = document.getElementById('hacOtPendingBody'), empty = document.getElementById('hacOtPendingEmpty'), rows = (hacOtPending || []).filter(hacIsMyTurn);
+  empty.textContent = rows.length ? '' : 'Không có đơn làm thêm nào đang chờ bạn duyệt.';
+  body.innerHTML = rows.map(r => `<tr class="border-b hover:bg-gray-50"><td class="p-2"><b class="font-mono">${escapeHtml(r.employeeCode)}</b> ${escapeHtml(r.name)}<br><span class="text-gray-600">${escapeHtml(r.dept)}</span></td>
       <td class="p-2 whitespace-nowrap">${hacDayLabel(r.workDate)}</td><td class="p-2">${hacOtRange(r)}<br>${hacNum(r.planned.hours)} giờ, ${hacOtRates(r.planned.bands)}</td><td class="p-2">${escapeHtml(r.content)}</td>
       <td class="p-2">${hacNum(r.limit.month)} / ${hacNum(r.limit.maxMonth)} giờ ${r.limit.overMonth ? hacChip('r', `⚠️ Sẽ vượt ${hacNum(r.limit.maxMonth)} giờ`) : ''} ${r.limit.overYear ? hacChip('r', `⚠️ Sẽ vượt ${hacNum(r.limit.maxYear)} giờ/năm`) : ''}</td>
-      <td class="p-2 space-x-1">${hacOtBtn('decideHacOvertime', [r.id, 'yes'], 'bg-teal-600 text-white hover:bg-teal-700', '✅ Duyệt')} ${hacOtBtn('decideHacOvertime', [r.id, 'no'], 'bg-red-600 text-white hover:bg-red-700', '⛔ Từ Chối')} ${hacOtPrintBtn(r)}</td></tr>`).join('');
+      <td class="p-2 space-x-1">${hacOtBtn('decideHacOvertime', [r.id, 'yes'], 'bg-teal-600 text-white hover:bg-teal-700', hacApproveLabel(r))} ${hacOtBtn('decideHacOvertime', [r.id, 'no'], 'bg-red-600 text-white hover:bg-red-700', '⛔ Từ Chối')} ${hacOtPrintBtn(r)}</td></tr>`).join('');
   if (activeHrAttendanceView === 'APPROVE') renderPaneBar('hrApprove');
 }
 async function decideHacOvertime(id, yes) {
   const r = (hacOtPending || []).find(x => x.id === Number(id)), approve = yes === 'yes';
   if (!r) return;
   let reason = '';
-  if (approve) { if (!confirm(`Duyệt đơn làm thêm của ${r.name}, ngày ${formatDateVN(r.workDate)}, ${hacOtRange(r)}?`)) return; } else {
+  if (approve) { if (!confirm(`${r.myAction === 'SUBSTITUTE' ? `Đơn này đang chờ ${r.managerName}. Duyệt thay` : 'Duyệt'} đơn làm thêm của ${r.name}, ngày ${formatDateVN(r.workDate)}, ${hacOtRange(r)}?`)) return; } else {
     reason = (prompt('Lý do từ chối:') || '').trim();
     if (!reason) return;
   }
@@ -1854,7 +1831,7 @@ function buildHacOvertimeSlipHTML(r) {
   const managerNo = r.status === 'REJECTED' && r.rejectedBy !== 'HR', hrDone = r.status === 'SETTLED' || (r.status === 'REJECTED' && r.rejectedBy === 'HR');
   return buildApprovalSlipShellHTML({
     formCode: 'Nhân Sự — Công & Phép', title: 'Phiếu Đăng Ký Làm Thêm Giờ',
-    approvedNote: { PENDING: '⏳ Đang chờ quản lý trực tiếp duyệt', APPROVED: '⏳ Quản lý đã duyệt, chờ Nhân Sự chốt', SETTLED: '✅ Nhân Sự đã chốt', REJECTED: '⛔ Đã từ chối', CANCELLED: '🚫 Đơn đã huỷ' }[r.status] || '',
+    approvedNote: { PENDING: '⏳ Đang chờ quản lý duyệt', APPROVED: '⏳ Chờ Nhân Sự chốt', SETTLED: '✅ Nhân Sự đã chốt', REJECTED: '⛔ Đã từ chối', CANCELLED: '🚫 Đơn đã huỷ' }[r.status] || '',
     bodyHTML: `<table class="as-field-table">
       ${row('Mã phiếu:', `LT-${r.id}`)}${row('Nhân viên:', `${escapeHtml(r.employeeCode)} — ${escapeHtml(r.name)}`)}${row('Chức danh, đơn vị:', escapeHtml([r.jobTitle, r.dept].filter(Boolean).join(' — ')))}
       ${row('Ngày làm thêm:', hacDayLabel(r.workDate))}${row('Giờ đăng ký:', `${hacOtRange(r)}${r.breakMinutes ? `, nghỉ giữa giờ ${r.breakMinutes} phút` : ''}`)}${row('Nội dung công việc:', escapeHtml(r.content))}${row('Nhân viên mong muốn:', HAC_OT_WISH[r.wish] || '')}</table>
@@ -1863,7 +1840,7 @@ function buildHacOvertimeSlipHTML(r) {
         <tr><td><b>Tổng cộng</b></td><td class="as-items-center"><b>${hacNum(x?.hours)}</b></td><td></td><td class="as-items-center"><b>${hacNum(x?.weighted)}</b></td></tr></tbody></table>
       <table class="as-field-table">${r.result?.manual ? row('Giờ thực tế nhập tay:', `${r.result.manual.startTime} – ${r.result.manual.endTime} (${escapeHtml(r.result.manual.reason)})`) : ''}${r.status === 'SETTLED' ? row('Hình thức:', escapeHtml(hacOtResultText(r))) : ''}${r.status === 'REJECTED' ? row('Lý do từ chối:', escapeHtml(r.rejectReason || '')) : ''}</table>`,
     requesterRoleLabel: 'Người Đăng Ký', requesterName: r.name, requesterUsername: r.creator, requesterTime: `Gửi lúc: ${escapeHtml(r.createdAt || '')}`,
-    signatureColumnsHTML: sign('Quản Lý Trực Tiếp', r.managerName, r.managerUsername, r.managerAt ? (managerNo ? 'TỪ CHỐI' : 'ĐÃ DUYỆT') : '', r.managerAt, 'Chờ duyệt') + sign('Nhân Sự', r.settledByName, r.settledBy, hrDone ? (r.status === 'SETTLED' ? 'ĐÃ CHỐT' : 'TỪ CHỐI') : '', r.settledAt, 'Chờ chốt'),
+    signatureColumnsHTML: (r.approval?.log?.length ? r.approval.log.map((x, i) => sign(`Duyệt Bước ${i + 1}`, x.name, x.by, 'ĐÃ DUYỆT', x.at)).join('') + (managerNo ? sign('Người Duyệt', r.managerName, r.managerUsername, 'TỪ CHỐI', r.managerAt) : r.status === 'PENDING' ? sign('Người Duyệt', r.managerName, '', '', '', 'Chờ duyệt') : '') : sign('Người Duyệt', r.managerName, r.managerUsername, r.managerAt ? (managerNo ? 'TỪ CHỐI' : 'ĐÃ DUYỆT') : '', r.managerAt, 'Chờ duyệt')) + sign('Nhân Sự', r.settledByName, r.settledBy, hrDone ? (r.status === 'SETTLED' ? 'ĐÃ CHỐT' : 'TỪ CHỐI') : '', r.settledAt, 'Chờ chốt'),
     footerNote: 'Phiếu được lập và duyệt trên Hệ thống HCRC Workspace.'
   });
 }

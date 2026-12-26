@@ -40,56 +40,19 @@ const PORT = 8997;
       assertEqual(await calls(), 1);
       assert((await page.textContent('#hrContractSection')).includes('Trần Thử Nghiệm'), 'phải hiện Họ Tên');
     });
-    for (const [view, input, render] of [['APPROVE', 'hacApproveFilterKeyword', 'renderHacApproveView']]) { // Bảng Công (v32.94) tìm tên ở máy chủ
-      for (const mode of ['ERR', 'EMPTY']) {
-        await run.run(`Công & Phép ${view} (${mode}): tìm kiếm chỉ gọi danh bạ 1 lần`, async () => {
-          await page.evaluate(async ([v, id]) => {
-            await switchTab('hrAttendance');
-            document.getElementById(id).value = '';
-            setHrAttendanceView(v);
-            await new Promise(r => setTimeout(r, 200)); // lượt tải của tab trước xong hẳn
-          }, [view, input]);
-          await setMode(mode);
-          await page.evaluate(([v, id, fn]) => {
-            window.__viewNow = activeHrAttendanceView;
-            document.getElementById(id).value = 'abc';
-            window[fn](); window[fn]();
-          }, [view, input, render]);
-          assertEqual(await page.evaluate(() => window.__viewNow), view, 'phải mở đúng tab con');
-          assertEqual(await calls(), 1);
-        });
-      }
-    }
-    await run.run('Công & Phép: vào tab Duyệt khi danh bạ chưa tải thì vẫn tìm được theo tên', async () => {
-      await page.evaluate(() => {
-        DB.leaveRequests = [{ id: 1, status: 'PENDING', employeeCode: 'FE001', reason: 'Việc nhà', createdAt: '2026-12-20T08:00:00Z' }];
-        document.getElementById('hacApproveFilterKeyword').value = ''; document.getElementById('hacMgrFilterEmployeeCode').value = '';
-        setHrAttendanceView('MANAGE');
+    await run.run('Công & Phép: tab Duyệt tìm được theo tên mà không gọi danh bạ (máy chủ trả sẵn tên trên đơn)', async () => {
+      await setMode('ERR');
+      const body = await page.evaluate(async () => {
+        await switchTab('hrAttendance');
+        DB.leaveRequests = [{ id: 1, status: 'PENDING', myAction: 'TURN', employeeCode: 'FE001', employeeName: 'Trần Thử Nghiệm', reason: 'Việc nhà', createdAt: '2026-12-20T08:00:00Z' }, { id: 2, status: 'PENDING', myAction: 'TURN', employeeCode: 'FE002', employeeName: 'Người Khác', reason: 'Khám bệnh', createdAt: '2026-12-20T08:00:00Z' }];
+        document.getElementById('hacApproveFilterKeyword').value = 'Trần Thử'; setHrAttendanceView('APPROVE');
+        return document.getElementById('hacApproveLeaveBody').textContent;
       });
-      await setMode('OK');
-      await page.evaluate(() => {
-        document.getElementById('hacApproveFilterKeyword').value = 'Trần Thử';
-        setHrAttendanceView('APPROVE');
-      });
-      await calls();
-      assert((await page.textContent('#hacApproveLeaveBody')).includes('Việc nhà'), 'phải lọc ra đơn của Trần Thử Nghiệm');
+      assert(body.includes('Việc nhà') && !body.includes('Khám bệnh')); assertEqual(await calls(), 0);
     });
     await run.run('Danh bạ đã tải được thì lượt tải lỗi sau đó không làm mất', async () => {
       await setMode('ERR');
-      const r = await page.evaluate(async () => {
-        await loadHrcEmployeeDirectory(); await loadHacEmployeeDirectory();
-        return [hrcEmployeeDirectoryCache.length, hacEmployeeDirectoryCache.length];
-      });
-      assertEqual(r.join(), '1,1');
-    });
-    await run.run('Duyệt Nghỉ Phép: tải lỗi, máy chủ hồi phục, bấm Làm Mới thì tìm được theo tên', async () => {
-      await setMode('ERR');
-      await page.evaluate(() => { hacEmployeeDirectoryCache = []; setHrAttendanceView('APPROVE'); });
-      assertEqual(await calls(), 1);
-      await setMode('OK');
-      await page.evaluate(() => refreshHacApproveView());
-      assertEqual(await calls(), 1);
-      assert((await page.textContent('#hacApproveLeaveBody')).includes('Việc nhà'), 'phải lọc ra đơn của Trần Thử Nghiệm');
+      assertEqual(await page.evaluate(async () => { await loadHrcEmployeeDirectory(); return hrcEmployeeDirectoryCache.length; }), 1);
     });
     await run.run('Báo Cáo Kỳ Kiểm Kê: API báo cáo lỗi thì dùng dữ liệu đã tải sẵn, không hỏng màn', async () => {
       await page.evaluate(async () => { await Promise.all(Object.keys(MODULE_LOAD_GROUPS).filter(k => MODULE_LOAD_GROUPS[k].files.includes('module-baocaoquantri.js')).map(k => loadModuleGroup(k))); });

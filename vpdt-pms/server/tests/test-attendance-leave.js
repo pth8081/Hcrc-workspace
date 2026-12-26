@@ -120,6 +120,12 @@ async function partA() {
     assert(days >= 12, `Kỳ vọng >= 12, được ${days}`);
   });
 
+  await test('Vào làm giữa năm: tính cả tháng vào làm, chỉ tính khi vào trước ngày 16, hoặc tính từ tháng sau; được đăng ký vẫn cộng dần từng tháng', () => {
+    const al = require('../lib/annualLeave'), d = (day, joinMonth) => attendance.computeAnnualLeaveDays(day, 2026, { joinMonth });
+    assert.deepStrictEqual([d('2026-05-04'), d('2026-05-04', 'FULL'), d('2026-05-15', 'HALF'), d('2026-05-16', 'HALF'), d('2026-05-04', 'NONE'), d('2026-12-20', 'NONE'), d('2025-05-20', 'NONE')], [8, 8, 8, 7, 7, 0, 12]);
+    const at = (total, day) => al.summarize({ employeeCode: 'X', year: 2026, totalDays: total, usedDays: 0, baseDays: 12 }, [], { policy: al.DEFAULT_POLICY, publicHolidays: [], day });
+    assert.deepStrictEqual([at(8, '2026-05-20').available, at(8, '2026-08-01').available, at(8, '2026-12-01').available, at(8, '2026-05-20').yearLeft], [1, 4, 8, 8]); assert.deepStrictEqual([at(7, '2026-05-20').available, at(7, '2026-06-01').available, at(7, '2026-12-01').available], [0, 1, 7]);
+  });
   await test('computeAnnualLeaveDays() pro-rate theo tháng còn lại nếu vào làm giữa năm', () => {
     const days = attendance.computeAnnualLeaveDays('2026-07-01', 2026);
     assert(days < 12 && days > 0, `Kỳ vọng pro-rate 0<x<12, được ${days}`);
@@ -404,7 +410,8 @@ async function partB() {
     },
     blockIfMustChangePassword: (req, res, next) => next()
   });
-  const APP_DATA = { users: USERS, employeeProfiles: EMPLOYEE_PROFILES, depts: ['Nhân Sự', 'Kinh Doanh'], stores: ['Siêu Thị A', 'Siêu Thị B'], shiftTemplates: [], publicHolidays: [], attendanceHoConfig: {}, leavePolicy: { accrual: 'YEARLY' } }; // cộng dần theo tháng: xem test-annual-leave.js
+  // Quy Trình Duyệt một bước như trước; hai bước: xem test-attendance-flow.js.
+  const APP_DATA = { attendanceFlow: { steps: { LEAVE: { step1: true, step2: false }, EXPLAIN: { step1: true, step2: false }, OVERTIME: { step1: true } }, personRules: [{ id: 1, people: ['staff1'], levels: [{ usernames: ['mgr1'] }] }] }, users: USERS, employeeProfiles: EMPLOYEE_PROFILES, depts: ['Nhân Sự', 'Kinh Doanh'], stores: ['Siêu Thị A', 'Siêu Thị B'], shiftTemplates: [], publicHolidays: [], attendanceHoConfig: {}, leavePolicy: { accrual: 'YEARLY' } }; // cộng dần theo tháng: xem test-annual-leave.js
   stubModule('lib/appData', {
     getAppDataValue: async (key) => (APP_DATA[key] !== undefined ? APP_DATA[key] : null),
     getAllAppData: async () => Object.assign({}, APP_DATA),

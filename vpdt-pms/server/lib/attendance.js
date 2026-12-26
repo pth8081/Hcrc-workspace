@@ -146,6 +146,8 @@ function minutesOfDay(isoTimestamp) {
 
 // ===== Chấm công =====
 
+// Cột Id của dbo.AttendanceRecords bắt buộc và không tự tăng: bản ghi mới phải mang sẵn id.
+const newRecordId = () => Date.now() * 1000 + Math.floor(Math.random() * 1000);
 function defaultAttendanceRecord(employeeCode, workDate, workModel) {
   return {
     employeeCode, workDate, recordType: 'WORK', workModel,
@@ -172,7 +174,7 @@ function applyClockPunch(existingList, employeeCode, timestampISO, workModelInfo
   const { workModel, dept } = workModelInfo;
 
   const existing = (existingList || []).find(r => r.employeeCode === employeeCode && r.workDate === workDate);
-  const record = existing ? Object.assign({}, existing) : defaultAttendanceRecord(employeeCode, workDate, workModel);
+  const record = existing ? Object.assign({}, existing) : { id: newRecordId(), ...defaultAttendanceRecord(employeeCode, workDate, workModel) };
   if (record.recordType === 'ABSENT' && !record.manualType) record.recordType = 'WORK'; // đã giải trình vắng nhưng thật ra có chấm công
   if (record.recordType !== 'WORK') {
     // Ngày đã có bản ghi nghỉ phép/công tác (do đơn xin nghỉ đã duyệt) — máy chấm công vẫn có thể quẹt
@@ -567,7 +569,9 @@ function computeAnnualLeaveDays(startDateStr, year, policy = {}) {
   // kích hoạt cho đúng trường hợp cần chặn nhất (startDate = 1/1 năm sau, tính quỹ phép năm TRƯỚC khi
   // nhân viên còn chưa đi làm) — hàm rơi vào nhánh pro-rate và trả về BASE_ANNUAL_DAYS đầy đủ thay vì 0.
   if (start.getFullYear() > year) return 0;
-  const monthsRemaining = 12 - start.getMonth();
+  // Tháng vào làm (Quy Định Phép): FULL tính cả tháng đó, HALF chỉ tính khi vào từ ngày 15 trở về trước, NONE tính từ tháng sau.
+  const skipFirst = policy.joinMonth === 'NONE' || (policy.joinMonth === 'HALF' && start.getDate() > 15);
+  const monthsRemaining = 12 - start.getMonth() - (skipFirst ? 1 : 0);
   const proRated = Math.round((baseDays / 12) * monthsRemaining * 10) / 10;
   return Math.round((proRated + seniorityBonus) * 10) / 10;
 }
@@ -613,6 +617,7 @@ function computeLeavePayoutInfo(baseSalary, remainingDays, workModel) {
 // appData (tuỳ chọn) — CHỈ cần cho leaveType 'HOURLY' để đọc attendanceHoConfig.standardHoursPerDay (số
 // giờ công chuẩn/ngày, quy đổi ra daysCount phân số) — nếu thiếu, mặc định 8 giờ/ngày.
 // person ({ workModel, dept }): để biết thứ 7 có phải ngày làm của nhân viên khối HO không.
+const isRealDate = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(new Date(`${d}T00:00:00`).getTime()) && localDateStr(new Date(`${d}T00:00:00`)) === d; // ngày có thật, đúng YYYY-MM-DD
 function assertValidLeaveRequest(payload, appData, person) {
   const leaveType = String(payload.leaveType || '').trim();
   if (!LEAVE_TYPES.has(leaveType)) throw new HttpError(400, 'Loại nghỉ phép không hợp lệ');
@@ -620,7 +625,7 @@ function assertValidLeaveRequest(payload, appData, person) {
 
   if (isHourlyLeave(leaveType)) {
     const fromDate = String(payload.fromDate || '').trim();
-    if (!fromDate || Number.isNaN(new Date(fromDate).getTime())) throw new HttpError(400, 'Ngày nghỉ không hợp lệ');
+    if (!isRealDate(fromDate)) throw new HttpError(400, 'Ngày nghỉ không hợp lệ');
     const startTime = String(payload.startTime || '').trim();
     const endTime = String(payload.endTime || '').trim();
     const startMin = timeStrToMinutes(startTime);
@@ -636,8 +641,8 @@ function assertValidLeaveRequest(payload, appData, person) {
 
   const fromDate = String(payload.fromDate || '').trim();
   const toDate = String(payload.toDate || '').trim();
-  if (!fromDate || Number.isNaN(new Date(fromDate).getTime())) throw new HttpError(400, 'Ngày bắt đầu nghỉ không hợp lệ');
-  if (!toDate || Number.isNaN(new Date(toDate).getTime())) throw new HttpError(400, 'Ngày kết thúc nghỉ không hợp lệ');
+  if (!isRealDate(fromDate)) throw new HttpError(400, 'Ngày bắt đầu nghỉ không hợp lệ');
+  if (!isRealDate(toDate)) throw new HttpError(400, 'Ngày kết thúc nghỉ không hợp lệ');
   if (new Date(toDate) < new Date(fromDate)) throw new HttpError(400, 'Ngày kết thúc phải sau hoặc bằng ngày bắt đầu');
   const calendarDaysCount = Math.round((new Date(toDate) - new Date(fromDate)) / 86400000) + 1;
   if (calendarDaysCount > 90) throw new HttpError(400, 'Không thể nộp 1 đơn nghỉ quá 90 ngày liên tục');
@@ -820,7 +825,7 @@ function buildLeaveAttendanceRecords(request, existingList, publicHolidays) {
   for (const workDate of dates) {
     const existing = (existingList || []).find(r => r.employeeCode === request.employeeCode && r.workDate === workDate);
     if (existing && !['WORK', 'ABSENT'].includes(existing.recordType)) continue; // đã có bản ghi nghỉ phép khác — bỏ qua
-    const base = existing ? Object.assign({}, existing) : defaultAttendanceRecord(request.employeeCode, workDate, request.workModel);
+    const base = existing ? Object.assign({}, existing) : { id: newRecordId(), ...defaultAttendanceRecord(request.employeeCode, workDate, request.workModel) };
     base.recordType = recordType;
     if (request.leaveType === 'COMP') base.compLeave = true; else delete base.compLeave; // cùng loại công với phép năm, chỉ khác tên hiển thị
     base.checkInTime = null; base.checkOutTime = null; base.hoursWorked = null;

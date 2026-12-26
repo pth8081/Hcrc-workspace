@@ -117,6 +117,7 @@ let APP_DATA;
 function resetAppData() {
   APP_DATA = {
     leavePolicy: { accrual: 'YEARLY' }, // cộng dần theo tháng: xem test-annual-leave.js
+    attendanceFlow: { steps: { LEAVE: { step1: true, step2: false }, EXPLAIN: { step1: true, step2: false }, OVERTIME: { step1: true } }, personRules: [{ id: 1, people: ['store1'], levels: [{ usernames: ['storeMgr1'] }] }] }, // hai bước: test-attendance-flow.js
     users: USERS,
     employeeProfiles: [
       { employeeCode: 'NV1', username: 'store1', status: 'ACTIVE', dependents: [] }

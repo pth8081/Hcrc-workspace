@@ -5,7 +5,7 @@ const { HttpError } = require('./httpErrors');
 const attendance = require('./attendance');
 
 const CONFIG_KEY = 'leavePolicy';
-const DEFAULT_POLICY = { baseDays: 12, accrual: 'MONTHLY', seniorityYears: 5, carryOver: true, carryUntilMonth: 3, carryMax: null };
+const DEFAULT_POLICY = { baseDays: 12, accrual: 'MONTHLY', seniorityYears: 5, carryOver: true, carryUntilMonth: 3, carryMax: null, joinMonth: 'FULL' };
 // Số phép 2026 trên phần mềm chưa phải số thật (chưa ai trừ): không tự chuyển sang 2027, Nhân Sự up bằng file. Từ 2028 tự chuyển.
 const FIRST_AUTO_CARRY_YEAR = 2028;
 const round1 = (n) => Math.round((n + Number.EPSILON) * 10) / 10;
@@ -16,10 +16,11 @@ function resolvePolicy(saved) { return { ...DEFAULT_POLICY, ...(saved || {}) }; 
 function cleanPolicy(body, actor) {
   const num = (v, label, min, max, whole) => { const n = Number(v); if (v === '' || v === null || v === undefined || !Number.isFinite(n) || n < min || n > max || (whole && !Number.isInteger(n))) throw new HttpError(400, `${label} phải là số${whole ? ' nguyên' : ''} từ ${min} đến ${max}`); return n; };
   if (!['MONTHLY', 'YEARLY'].includes(body?.accrual)) throw new HttpError(400, 'Chọn cách tính phép được đăng ký');
+  if (body.joinMonth !== undefined && !['FULL', 'HALF', 'NONE'].includes(body.joinMonth)) throw new HttpError(400, 'Chọn cách tính tháng vào làm');
   const carryMax = body.carryMax === '' || body.carryMax === null || body.carryMax === undefined ? null : num(body.carryMax, 'Số ngày chuyển tối đa', 0, 60);
   return {
     baseDays: num(body.baseDays, 'Phép năm cơ bản', 1, 60), accrual: body.accrual, seniorityYears: num(body.seniorityYears, 'Số năm để cộng 1 ngày thâm niên (0 = không cộng)', 0, 50, true),
-    carryOver: body.carryOver === true || body.carryOver === 'true', carryUntilMonth: num(body.carryUntilMonth, 'Tháng hết hạn phép năm trước', 1, 12, true), carryMax, updatedBy: actor, updatedAt: attendance.nowVN()
+    carryOver: body.carryOver === true || body.carryOver === 'true', carryUntilMonth: num(body.carryUntilMonth, 'Tháng hết hạn phép năm trước', 1, 12, true), carryMax, joinMonth: body.joinMonth || DEFAULT_POLICY.joinMonth, updatedBy: actor, updatedAt: attendance.nowVN()
   };
 }
 

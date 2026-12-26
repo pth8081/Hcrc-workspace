@@ -16,6 +16,7 @@ const ADMIN = { username: 'admin', name: 'Quản Trị', dept: 'IT', posType: 'H
 const SRC = { enabled: true, host: 'h', port: 1433, database: 'd', user: 'u', syncFrom: '2026-12-01', view: 'dbo.vw_ATTLOG_HR', colStore: 'StoreCode', colEmployee: 'EmployeeCode', colTime: 'PunchTime', colStatus: 'MappingStatus' };
 const w = require('./_attendanceBoardWorld')({
   appData: {
+    attendanceFlow: { steps: { LEAVE: { step1: true, step2: false }, EXPLAIN: { step1: true, step2: false }, OVERTIME: { step1: true } }, personRules: [{ id: 1, people: ['a'], levels: [{ usernames: ['ql'] }] }] }, // hai bước: test-attendance-flow.js
     users: [NV, QL, ST, HR, ADMIN, { username: 'n6', name: 'Nền HO', dept: 'IT', posType: 'HO', perms: {} }, { username: 'n8', name: 'Nền ST', dept: 'Siêu thị Sài Đồng', posType: 'STORE', perms: {} }], stores: ['Siêu thị Sài Đồng'], storeExternalCodes: { 'Siêu thị Sài Đồng': '268' }, hoLocationCodes: { 'Văn phòng HO': 'HO01' },
     attendanceHoConfig: { startTime: '08:00', endTime: '17:30', lateGraceMinutes: 5 }, publicHolidays: [{ date: '2026-12-16', name: 'Lễ' }],
     shiftTemplates: [{ id: 1, shiftCode: 'CA1', shiftName: 'Ca Sáng', startTime: '06:30', endTime: '14:00' }],
@@ -133,7 +134,7 @@ const test = async (name, fn) => { try { await fn(); passed++; console.log(`PASS
   });
   await test('Từ chối → gửi lại được; Công tác ngoài ngày vắng được duyệt → tính ngày công tác; Nghỉ đột xuất chỉ ghi nhận', async () => {
     assert.strictEqual((await explain(ST, { workDate: '2026-12-22', type: 'SUDDEN' })).status, 200);
-    ST.managerUsername = 'ql';
+    w.appData.attendanceFlow.personRules.push({ id: 2, people: ['s'], levels: [{ usernames: ['ql'] }] });
     assert.strictEqual((await decide(QL, { employeeCode: 'BL3', workDate: '2026-12-22', approve: false, reason: 'chưa rõ' })).status, 200);
     let r = (await self(ST))['22']; assert.strictEqual(r.result, 'NEED'); assert.strictEqual(r.explain.rejectReason, 'chưa rõ');
     await explain(ST, { workDate: '2026-12-22', type: 'SUDDEN' }); await decide(QL, { employeeCode: 'BL3', workDate: '2026-12-22', approve: true });

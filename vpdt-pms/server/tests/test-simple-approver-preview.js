@@ -65,7 +65,7 @@ async function main() {
     });
 
     await run.run('previewHacLeaveWorkflow(): hiện đúng người duyệt nghỉ phép (hrAttendanceManage)', async () => {
-      await page.evaluate(() => previewHacLeaveWorkflow());
+      await page.evaluate((name) => { hacLeaveApi = async () => ({ chain: ['Nhân Sự'], usernames: [name] }); return previewHacLeaveWorkflow(); }, hacManager.username); // máy chủ trả người duyệt: test-attendance-flow.js
       const m = await readModal();
       assert(m.visible, 'modal phải hiện ra');
       assert(m.title.includes('Nghỉ Phép'), `title sai: ${m.title}`);

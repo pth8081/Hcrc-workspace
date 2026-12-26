@@ -144,7 +144,7 @@ async function confirmHacLeaveImport() {
 }
 
 // ----- Cấu Hình: Quy Định Phép -----
-const HAC_POLICY_IDS = { baseDays: 'hacLpBase', accrual: 'hacLpAccrual', seniorityYears: 'hacLpSenior', carryOver: 'hacLpCarry', carryUntilMonth: 'hacLpUntil', carryMax: 'hacLpMax' };
+const HAC_POLICY_IDS = { baseDays: 'hacLpBase', accrual: 'hacLpAccrual', seniorityYears: 'hacLpSenior', carryOver: 'hacLpCarry', carryUntilMonth: 'hacLpUntil', carryMax: 'hacLpMax', joinMonth: 'hacLpJoin' };
 function setHacPolicyMsg(ok, text) { const el = document.getElementById('hacLpMsg'); el.textContent = text; el.className = `font-semibold ${ok ? 'text-green-700' : 'text-red-700'}`; }
 function fillHacPolicy(p) { Object.entries(HAC_POLICY_IDS).forEach(([k, id]) => { document.getElementById(id).value = p[k] === null ? '' : String(p[k]); }); }
 async function loadHacPolicy() { try { fillHacPolicy((await hacLeaveApi('/policy')).policy); setHacPolicyMsg(true, ''); } catch (err) { setHacPolicyMsg(false, `⛔ ${err.message}`); } }

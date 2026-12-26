@@ -50,7 +50,8 @@ const {
 } = require('../lib/recordViewScope');
 const { insertSystemLog } = require('../lib/systemLogStore');
 const { canManagePayroll } = require('../lib/payroll');
-const { cascadeMeetingRoomRename, diffMeetingRoomRenames, cascadeNganhHangCodeRename, diffNganhHangCatalogRenames, cascadeSubmissionTypeRename, diffSubmissionTypeCatalogRenames, cascadeUsernameChangesToApprovalGroups, cascadeUsernameChangesToWorkflowApprovers, cascadeUsernameChangesToRecordApproverSnapshots, cascadeUsernameChangesToRecordCreatorFields, cascadeUsernameChangesToDeptViewScopeExtraViewers, cascadeUsernameChangesToCarDriverAndOfficeReqTech, cascadeUsernameChangesToSubmissionOpinionRequestees, cascadeUsernameChangesToUniformTransferRequestedBy, cascadeUsernameChangesToForwardThreads, cascadeUsernameChangesToOperationEstimateAssignees, cascadeUsernameChangesToShelfReconExtraRecipients, cascadeUsernameChangesToShelfThresholdExtraRecipients } = require('../lib/catalogRename');
+const attendanceFlow = require('../lib/attendanceFlow');
+const { cascadeMeetingRoomRename, diffMeetingRoomRenames, cascadeNganhHangCodeRename, diffNganhHangCatalogRenames, cascadeSubmissionTypeRename, diffSubmissionTypeCatalogRenames, cascadeUsernameChangesToApprovalGroups, cascadeUsernameChangesToWorkflowApprovers, cascadeUsernameChangesToRecordApproverSnapshots, cascadeUsernameChangesToRecordCreatorFields, cascadeUsernameChangesToDeptViewScopeExtraViewers, cascadeUsernameChangesToCarDriverAndOfficeReqTech, cascadeUsernameChangesToSubmissionOpinionRequestees, cascadeUsernameChangesToUniformTransferRequestedBy, cascadeUsernameChangesToForwardThreads, cascadeUsernameChangesToOperationEstimateAssignees, cascadeUsernameChangesToShelfReconExtraRecipients, cascadeUsernameChangesToAttendanceFlow, cascadeUsernameChangesToShelfThresholdExtraRecipients } = require('../lib/catalogRename');
 
 const VALID_KEYS = new Set(Object.keys(DEFAULTS));
 
@@ -1750,6 +1751,10 @@ router.get('/', async (req, res) => {
     const versions = cachedAppData.versions;
     if (data.users) {
       data.moduleApproverUsernames = computeModuleApproverUsernames(data.users);
+      // Có là người duyệt công phép của ai không (tab Duyệt Đơn). Bản thân cấu hình đọc qua /api/attendance-flow.
+      const flowUser = data.users.find(u => u.username === req.freshUser?.username);
+      data.myAttendanceApprover = !!flowUser && attendanceFlow.isApprover(flowUser, attendanceFlow.context(data[attendanceFlow.CONFIG_KEY], data.users));
+      delete data[attendanceFlow.CONFIG_KEY];
       data.users = sanitizeUsersPermsForViewer(stripPasswords(data.users), req.freshUser?.username, !!req.freshUser?.perms?.admin);
     }
     // permGroups: ma trận quyền đầy đủ của từng Nhóm Phân Quyền — chỉ admin cần (xem
@@ -2768,6 +2773,7 @@ router.post('/:key', async (req, res) => {
       // cascadeUsernameChangesToShelfReconExtraRecipients() (lib/catalogRename.js).
       await cascadeUsernameChangesToShelfReconExtraRecipients(renamed, deletedUsernames);
       await cascadeUsernameChangesToShelfThresholdExtraRecipients(renamed, deletedUsernames);
+      await cascadeUsernameChangesToAttendanceFlow(renamed, deletedUsernames);
     }
 
     // meetingRooms — cascade cho từng cặp (tên cũ -> tên mới) phát hiện được ở trên, CHỈ SAU KHI ghi

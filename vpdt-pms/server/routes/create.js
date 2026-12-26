@@ -487,6 +487,12 @@ router.post('/:module', async (req, res) => {
     // (10/2026, theo yêu cầu người dùng). record ở đây LUÔN đã qua được lớp chặn đó nếu module thuộc diện
     // kiểm tra, nên không cần làm gì thêm ở đây nữa.
 
+    if (moduleKey === 'leaveRequests') { // kèm đơn đang chờ ai; báo người duyệt (lỗi thông báo không làm hỏng việc nộp đơn)
+      const view = require('../lib/attendanceFlow').viewLeave(record, freshUser, appData), day = (d) => d.split('-').reverse().join('/');
+      await require('../lib/notifications').notifyUsers(view.waitingUsernames, 'LEAVE', `Đơn nghỉ của ${freshUser.name || freshUser.username} cần bạn duyệt`, `${day(record.fromDate)} – ${day(record.toDate)}`, '/hrAttendance')
+        .catch(e => console.error('⛔ Nghỉ Phép: không gửi được thông báo —', e.message));
+      return res.json({ ok: true, item: view });
+    }
     res.json({ ok: true, item: record });
   } catch (err) {
     if (err instanceof CreateError) return res.status(err.status).json({ error: err.message });

@@ -15,6 +15,9 @@ const hrProcessCreateImport = require('../lib/hrProcessCreateImport');
 const { validateAndPrepareCreate } = require('../lib/createValidation');
 const uniformReg = require('../lib/uniformCentralRegistration');
 const attendance = require('../lib/attendance');
+const attendanceFlow = require('../lib/attendanceFlow');
+const leaveEffects = require('../lib/leaveEffects');
+const { notifyUsers } = require('../lib/notifications');
 const annualLeave = require('../lib/annualLeave');
 const { queryAttendance } = require('../lib/attendanceStore');
 const { queryRoster } = require('../lib/rosterStore');
@@ -4890,7 +4893,8 @@ async function syncOffboardingToAttendanceAndLeave(hrProcessItem, routeLabel) {
     for (const r of updatedLeave) {
       const before = leaveList.find(x => x.id === r.id);
       if (before && before.status !== r.status) {
-        await withLockedRecordForCollection('leaveRequests', r.id, () => r);
+        // Đọc lại trong khoá: đơn có thể vừa được duyệt.
+        await leaveEffects.withLeaveLock(r.id, async () => finishLeave(await withLockedRecordForCollection('leaveRequests', r.id, (cur) => (cur.status === 'PENDING' ? leaveEffects.closePending(attendance.cancelPendingLeaveRequestsAfterOffboarding([cur], profile.employeeCode)[0]) : cur)), `leaveRequests/${r.id}/offboarding`));
       }
     }
     // Đơn làm thêm chưa chốt của ngày sau ngày làm cuối.
@@ -6854,10 +6858,12 @@ router.use(['/leaveRequests', '/attendanceRecords', '/leaveBalances', '/shiftRos
   next();
 });
 
-// Cùng khoá với đồng bộ máy chấm công, bổ sung công tay và giải trình: không ghi đè kết quả của nhau.
-const attendanceDayLocks = (leave) => attendance.listDatesInRange(leave.fromDate, leave.toDate).map(d => `attendanceRecords:${leave.employeeCode}:${d}`);
-
-// leaveRequests: nhân viên tự huỷ đơn PENDING/APPROVED-chưa-tới-ngày của CHÍNH MÌNH.
+// Duyệt/từ chối/huỷ cùng một đơn nghỉ chạy lần lượt trong leaveEffects.withLeaveLock. Phần sau khi đổi trạng thái (trừ/hoàn phép, ngày công, ca) ở lib/leaveEffects.js:
+// lỗi giữa chừng thì trạng thái đơn vẫn đúng, jobs/leaveEffectsRetry.js làm nốt.
+async function finishLeave(item, label) {
+  try { return await leaveEffects.finish(item); } catch (err) { console.error(`${label}: chưa cập nhật xong ngày công/phép, sẽ tự làm lại —`, err.message); return item; }
+}
+// leaveRequests: nhân viên tự huỷ đơn PENDING/APPROVED-chưa-tới-ngày của CHÍNH MÌNH. Đơn đã duyệt thì hoàn phép, trả lại ngày công và các ca đã huỷ vì đơn đó.
 router.post('/leaveRequests/:id/cancel', async (req, res) => {
   const itemId = Number(req.params.id);
   if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
@@ -6865,58 +6871,33 @@ router.post('/leaveRequests/:id/cancel', async (req, res) => {
     const { freshUser } = await getFreshUser(req);
     const profileList = (await getAppDataValue('employeeProfiles')) || [];
     const profile = employeeProfile.findProfileByUsername(profileList, freshUser.username);
-    let wasApproved = false;
-    const result = await withLockedRecordForCollection('leaveRequests', itemId, (item) => {
+    const result = await leaveEffects.withLeaveLock(itemId, async () => finishLeave(await withLockedRecordForCollection('leaveRequests', itemId, (item) => {
       if (!profile || item.employeeCode !== profile.employeeCode) throw new HttpError(403, 'Bạn chỉ được huỷ đơn nghỉ phép của chính mình');
-      wasApproved = item.status === 'APPROVED';
-      return attendance.applyCancelLeaveRequest(item, freshUser.username);
-    });
-    // LỖI ĐÃ VÁ (rà soát chuyên sâu đợt 3, 9/2026): huỷ 1 đơn ANNUAL ĐÃ DUYỆT (chỉ huỷ được khi ngày nghỉ
-    // chưa tới) phải hoàn lại quỹ phép + dọn AttendanceRecords LEAVE_* đã sinh lúc duyệt — đối xứng đúng
-    // deductLeaveBalance()/buildLeaveAttendanceRecords() đã chạy ở route approve phía trên, nếu không
-    // nhân viên mất vĩnh viễn số ngày phép "xin rồi huỷ" dù chưa hề nghỉ ngày nào, và chấm công những
-    // ngày đó vẫn ghi "nghỉ phép có lương" dù thực tế đi làm bình thường.
-    if (wasApproved && result.leaveType === 'ANNUAL') {
-      const year = new Date(result.fromDate).getFullYear();
-      const balanceList = await getAllForCollection('leaveBalances');
-      const balance = balanceList.find(b => b.employeeCode === result.employeeCode && b.year === year);
-      if (balance) {
-        await withLockedRecordForCollection('leaveBalances', balance.id, (item) => attendance.refundLeaveBalance(item, result.daysCount));
-      }
-    }
-    if (wasApproved) {
-      await withAppLock(attendanceDayLocks(result), async () => {
-        const attendanceList = await queryAttendance({ from: result.fromDate, to: result.toDate, employeeCodes: [result.employeeCode] });
-        const toRevert = attendance.buildLeaveCancelAttendanceReverts(result, attendanceList);
-        for (const record of toRevert) {
-          await withLockedRecordForCollection('attendanceRecords', record.id, () => record);
-        }
-      });
-      // LỖI ĐÃ VÁ (đợt rà soát chuyên sâu cụm Nhân Sự, 10/2026, mức Cao): 2 bước đối xứng ở trên (hoàn
-      // quỹ phép + dọn chấm công) đã có, nhưng bước thứ 3 mà lượt DUYỆT đã làm — tự huỷ các dòng Lịch
-      // Phân Ca trùng khoảng nghỉ (cancelRosterForApprovedLeave()) — chưa bao giờ được đảo ngược, nên
-      // shiftRoster lệch VĨNH VIỄN so với leaveRequests: nhân viên đi làm lại đúng ca cũ nhưng lịch
-      // trống, quản lý ca không biết để phân lại. Khôi phục ĐÚNG các dòng do chính đơn này huỷ — xem
-      // attendance.restoreRosterForCancelledLeave().
-      const rosterList = await queryRoster({ employeeCodes: [result.employeeCode] });
-      const restoredRoster = attendance.restoreRosterForCancelledLeave(rosterList, result);
-      for (const r of restoredRoster) {
-        const before = rosterList.find(x => x.id === r.id);
-        if (before && before.status !== r.status) {
-          await withLockedRecordForCollection('shiftRoster', r.id, () => r);
-        }
-      }
-    }
+      const next = attendance.applyCancelLeaveRequest(item, freshUser.username);
+      return item.status === 'APPROVED' ? { ...next, effects: true } : leaveEffects.closePending(next);
+    }), `leaveRequests/${itemId}/cancel`));
     res.json({ ok: true, item: result });
   } catch (err) {
     handleError(res, `leaveRequests/${req.params.id}/cancel`, err);
   }
 });
 
-function assertLeaveApprover(freshUser, employeeUsername, allUsers) {
-  if (!attendance.canApproveLeaveRequest(freshUser, allUsers, employeeUsername)) {
-    throw new HttpError(403, 'Bạn không có quyền duyệt đơn nghỉ phép này');
-  }
+// Quy Trình Duyệt (lib/attendanceFlow.js): các bước quản lý theo cấu hình, bước cuối Nhân Sự.
+async function loadLeaveFlow(users, employeeProfiles) {
+  const appData = { users, employeeProfiles, [attendanceFlow.CONFIG_KEY]: await getAppDataValue(attendanceFlow.CONFIG_KEY) };
+  return { appData, ctx: attendanceFlow.context(appData[attendanceFlow.CONFIG_KEY], users) };
+}
+function assertLeaveApprover(freshUser, item, flow) {
+  const act = attendanceFlow.canOpenApprove(freshUser) && attendanceFlow.leaveAction(freshUser, item, flow.appData, flow.ctx);
+  if (!act) throw new HttpError(403, 'Bạn không có quyền duyệt đơn nghỉ phép này');
+  return act;
+}
+const leaveView = (item, user, flow) => attendanceFlow.viewLeave(item, user, flow.appData, flow.ctx);
+// Thông báo trong ứng dụng; lỗi ở đây không làm hỏng thao tác duyệt.
+function notifyLeave(usernames, title, item) {
+  const range = [item.fromDate, item.toDate].map(d => d.split('-').reverse().join('/'));
+  return notifyUsers(usernames, 'LEAVE', title, `${range[0] === range[1] ? `Ngày ${range[0]}` : `${range[0]} – ${range[1]}`}${item.rejectReason ? `. Lý do: ${item.rejectReason}` : ''}`, '/hrAttendance')
+    .catch(e => console.error('⛔ Nghỉ Phép: không gửi được thông báo —', e.message));
 }
 
 router.post('/leaveRequests/:id/approve', async (req, res) => {
@@ -6924,104 +6905,45 @@ router.post('/leaveRequests/:id/approve', async (req, res) => {
   if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
   try {
     const { freshUser, users } = await getFreshUser(req);
-    const profileList = (await getAppDataValue('employeeProfiles')) || [];
-
-    const pendingList = await getAllForCollection('leaveRequests');
-    const pendingItem = pendingList.find(r => r.id === itemId);
-    if (!pendingItem) throw new HttpError(404, 'Không tìm thấy đơn nghỉ phép');
-
-    // Kiểm tra quyền duyệt SỚM (trước khi đụng tới leaveBalances) — tránh trừ quỹ phép rồi mới phát
-    // hiện không có quyền, phải hoàn tác vô ích.
-    const empUsernameForCheck = employeeProfile.findProfile(profileList, pendingItem.employeeCode)?.username;
-    assertLeaveApprover(freshUser, empUsernameForCheck, users);
-
-    // LỖI ĐÃ VÁ (rà soát chuyên sâu cụm Nhân Sự vòng 2, mức Trung bình): duyệt đơn nghỉ ghi LEAVE_PAID/
-    // LEAVE_UNPAID/SICK_LEAVE vào attendanceRecords cho từng ngày trong khoảng nghỉ (xem
-    // buildLeaveAttendanceRecords() bên dưới) — TRƯỚC ĐÂY không hề kiểm kỳ lương đã Chốt/Công bố, khác
-    // hẳn API máy chấm công vật lý đã kiểm đúng việc này. Chặn SỚM (trước khi chuyển đơn sang APPROVED)
-    // nếu BẤT KỲ ngày nào trong khoảng nghỉ rơi vào kỳ lương đã khoá.
-    if (!attendance.isHourlyLeave(pendingItem.leaveType)) {
-      const lockedForLeave = findLockedPayrollPeriodInRange(await getAllForCollection('payrollPeriods'), pendingItem.fromDate, pendingItem.toDate);
-      if (lockedForLeave) {
-        throw new HttpError(409, `Khoảng nghỉ (${pendingItem.fromDate} → ${pendingItem.toDate}) rơi vào kỳ lương "${lockedForLeave.periodName}" đã ${lockedForLeave.status === 'PUBLISHED' ? 'CÔNG BỐ' : 'CHỐT'} — không thể duyệt đơn ghi thêm dữ liệu chấm công cho kỳ đã khoá (liên hệ Kế Toán nếu cần mở lại kỳ lương)`);
+    const profileList = (await getAppDataValue('employeeProfiles')) || [], flow = await loadLeaveFlow(users, profileList);
+    const personOf = (item) => { const p = employeeProfile.findProfile(profileList, item.employeeCode); return p?.username ? users.find(u => u.username === p.username) || null : null; };
+    const pass = (item) => (item.approval ? attendanceFlow.passStep(item.approval, freshUser, personOf(item), flow.ctx, attendance.nowVN()) : undefined);
+    const out = await leaveEffects.withLeaveLock(itemId, async () => {
+      const pendingItem = (await getAllForCollection('leaveRequests')).find(r => r.id === itemId);
+      if (!pendingItem) throw new HttpError(404, 'Không tìm thấy đơn nghỉ phép');
+      const act = assertLeaveApprover(freshUser, pendingItem, flow);
+      if (pendingItem.status !== 'PENDING') throw new HttpError(400, 'Đơn nghỉ phép không còn ở trạng thái chờ duyệt');
+      if (!act.final) { // còn bước sau: chưa trừ phép, chưa ghi công
+        const passed = await withLockedRecordForCollection('leaveRequests', itemId, (item) => {
+          if (item.status !== 'PENDING' || assertLeaveApprover(freshUser, item, flow).final) throw new HttpError(409, 'Đơn này vừa thay đổi, vui lòng Làm Mới');
+          return { ...item, approval: pass(item), updatedAt: attendance.nowVN() };
+        });
+        return { item: passed, nextStep: true };
       }
-    }
-
-    // LỖI ĐÃ VÁ (đợt rà soát chuyên sâu 9/2026, mức Trung bình — race condition không atomic): trước đây
-    // bước trừ quỹ phép năm (ANNUAL, deductLeaveBalance()) chạy SAU KHI leaveRequests đã commit sang
-    // APPROVED + shiftRoster liên quan đã bị huỷ (xem khối bên dưới) — chỉ có 1 lượt kiểm tra SỚM không
-    // khoá (đọc snapshot, không ghi) chạy trước đó. Nếu 2 đơn ANNUAL không trùng ngày của CÙNG nhân viên
-    // được duyệt gần như đồng thời, đơn thứ 2 có thể đã commit APPROVED + huỷ roster xong xuôi, nhưng
-    // bước trừ quỹ phép CUỐI CÙNG lại throw 409 (do đơn 1 vừa trừ trước, đọc snapshot cũ) — status
-    // APPROVED "kẹt" vĩnh viễn với quỹ phép SAI (chưa từng bị trừ), và huỷ đơn sau đó sẽ hoàn NHẦM đúng
-    // số ngày chưa từng bị trừ (tự nới quỹ phép qua mỗi vòng duyệt-huỷ). Nay trừ quỹ phép TRƯỚC KHI
-    // chuyển đơn sang APPROVED — đây mới là điểm chặn ATOMIC thật sự (bên trong khoá bản ghi
-    // leaveBalances) — nếu bước này throw (vượt quỹ), leaveRequests CÒN NGUYÊN PENDING, không có gì phải
-    // hoàn tác. Nếu bước duyệt (bên dưới) thất bại SAU KHI đã trừ thành công (race khác: đơn vừa bị từ
-    // chối/huỷ bởi người khác ngay trước khi khoá được bản ghi) — hoàn lại đúng số đã trừ.
-    let deductedBalance = null;
-    if (pendingItem.leaveType === 'ANNUAL') {
-      const year = new Date(pendingItem.fromDate).getFullYear();
-      const balanceList = await getAllForCollection('leaveBalances');
-      const balance = balanceList.find(b => b.employeeCode === pendingItem.employeeCode && b.year === year);
-      if (balance) {
-        await withLockedRecordForCollection('leaveBalances', balance.id, (item) => attendance.deductLeaveBalance(item, pendingItem.daysCount));
-        deductedBalance = { id: balance.id, daysCount: pendingItem.daysCount };
+      // Kỳ lương đã khoá thì không ghi thêm ngày công được.
+      if (!attendance.isHourlyLeave(pendingItem.leaveType)) {
+        const locked = findLockedPayrollPeriodInRange(await getAllForCollection('payrollPeriods'), pendingItem.fromDate, pendingItem.toDate);
+        if (locked) throw new HttpError(409, `Khoảng nghỉ (${pendingItem.fromDate} → ${pendingItem.toDate}) rơi vào kỳ lương "${locked.periodName}" đã ${locked.status === 'PUBLISHED' ? 'CÔNG BỐ' : 'CHỐT'} — không thể duyệt đơn ghi thêm dữ liệu chấm công cho kỳ đã khoá (liên hệ Kế Toán nếu cần mở lại kỳ lương)`);
       }
-    }
-
-    let affectedRosterIds = [];
-    let result;
-    try {
-      result = await withLockedRecordForCollection('leaveRequests', itemId, (item) => {
-        const empUsername = employeeProfile.findProfile(profileList, item.employeeCode)?.username;
-        assertLeaveApprover(freshUser, empUsername, users);
-        const rosterListForCheck = []; // affectedRosterIds tính lại đầy đủ ngay dưới bằng dữ liệu thật
-        const { updated } = attendance.applyApproveLeaveRequest(item, freshUser.username, freshUser.name, rosterListForCheck);
-        return updated;
-      });
-    } catch (approveErr) {
-      if (deductedBalance) {
-        await withLockedRecordForCollection('leaveBalances', deductedBalance.id, (item) => attendance.refundLeaveBalance(item, deductedBalance.daysCount));
+      // Trừ phép TRƯỚC khi đổi trạng thái: vượt quỹ thì đơn vẫn chờ duyệt, không có gì phải hoàn tác.
+      await leaveEffects.changeBalance(pendingItem, leaveEffects.deduct);
+      let approved;
+      try {
+        approved = await withLockedRecordForCollection('leaveRequests', itemId, (item) => {
+          if (!assertLeaveApprover(freshUser, item, flow).final) throw new HttpError(409, 'Đơn này vừa thay đổi, vui lòng Làm Mới');
+          const approval = pass(item);
+          return { ...attendance.applyApproveLeaveRequest(item, freshUser.username, freshUser.name, []).updated, ...(approval ? { approval } : {}), tracked: true, effects: true };
+        });
+      } catch (err) {
+        await leaveEffects.changeBalance(pendingItem, leaveEffects.undoDeduct);
+        throw err;
       }
-      throw approveErr;
-    }
-    // Nghỉ theo giờ vẫn đi làm phần còn lại của ca: không huỷ ca.
-    if (result.workModel === 'SHIFT_BASED' && !attendance.isHourlyLeave(result.leaveType)) {
-      const rosterList = await queryRoster({ employeeCodes: [result.employeeCode] });
-      affectedRosterIds = rosterList.filter(r => r.employeeCode === result.employeeCode && r.status !== 'CANCELLED'
-        && r.workDate >= result.fromDate && r.workDate <= result.toDate).map(r => r.id);
-      if (affectedRosterIds.length) {
-        await withLockedRecordForCollection('leaveRequests', itemId, (item) => { item.affectedRosterIds = affectedRosterIds; return item; });
-        result.affectedRosterIds = affectedRosterIds;
-        // LỖI ĐÃ VÁ (rà soát chuyên sâu đợt 4, 9/2026): trước đây CHỈ lưu affectedRosterIds để tham
-        // khảo — các dòng phân ca trùng khoảng nghỉ vẫn đứng nguyên SCHEDULED, không phản ánh đơn nghỉ
-        // đã duyệt. Tự huỷ NGAY các dòng đó (cùng khuôn cancelFutureRosterAfterOffboarding() ở trên —
-        // per-item lock, chỉ ghi lại dòng THẬT SỰ đổi trạng thái).
-        const updatedRoster = attendance.cancelRosterForApprovedLeave(rosterList, result.employeeCode, result.fromDate, result.toDate, result.code);
-        for (const r of updatedRoster) {
-          const before = rosterList.find(x => x.id === r.id);
-          if (before && before.status !== r.status) {
-            await withLockedRecordForCollection('shiftRoster', r.id, () => r);
-          }
-        }
-      }
-    }
-    // Trừ LeaveBalance (chỉ ANNUAL) giờ đã chạy TRƯỚC (xem khối deductedBalance phía trên, đợt rà soát
-    // chuyên sâu 9/2026) — chỉ còn lại bước ghi AttendanceRecords LEAVE_PAID/LEAVE_UNPAID/SICK_LEAVE cho
-    // từng ngày trong khoảng nghỉ (xem lib/attendance.js buildLeaveAttendanceRecords()).
-    const publicHolidays = (await getAppDataValue('publicHolidays')) || [];
-    if (!attendance.isHourlyLeave(result.leaveType)) {
-      await withAppLock(attendanceDayLocks(result), async () => {
-        const attendanceList = await queryAttendance({ from: result.fromDate, to: result.toDate, employeeCodes: [result.employeeCode] });
-        const toApply = attendance.buildLeaveAttendanceRecords(result, attendanceList, publicHolidays);
-        for (const { record, isNew } of toApply) {
-          if (isNew) await createForCollection('attendanceRecords', () => record, { skipExisting: true });
-          else await withLockedRecordForCollection('attendanceRecords', record.id, () => record);
-        }
-      });
-    }
-    res.json({ ok: true, item: result });
+      return { item: await finishLeave(approved, `leaveRequests/${itemId}/approve`) };
+    });
+    const view = leaveView(out.item, freshUser, flow), owner = employeeProfile.findProfile(profileList, out.item.employeeCode)?.username;
+    if (out.nextStep) await notifyLeave(view.waitingUsernames, `Đơn nghỉ của ${view.employeeName || view.employeeCode} cần bạn duyệt`, out.item);
+    else if (owner) await notifyLeave([owner], 'Đơn nghỉ đã được duyệt', out.item);
+    res.json({ ok: true, item: view, ...(out.nextStep ? { nextStep: true } : {}) });
   } catch (err) {
     handleError(res, `leaveRequests/${req.params.id}/approve`, err);
   }
@@ -7032,13 +6954,14 @@ router.post('/leaveRequests/:id/reject', async (req, res) => {
   if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
   try {
     const { freshUser, users } = await getFreshUser(req);
-    const profileList = (await getAppDataValue('employeeProfiles')) || [];
-    const result = await withLockedRecordForCollection('leaveRequests', itemId, (item) => {
-      const empUsername = employeeProfile.findProfile(profileList, item.employeeCode)?.username;
-      assertLeaveApprover(freshUser, empUsername, users);
-      return attendance.applyRejectLeaveRequest(item, freshUser.username, freshUser.name, req.body?.reason);
-    });
-    res.json({ ok: true, item: result });
+    const profileList = (await getAppDataValue('employeeProfiles')) || [], flow = await loadLeaveFlow(users, profileList);
+    const result = await leaveEffects.withLeaveLock(itemId, async () => finishLeave(await withLockedRecordForCollection('leaveRequests', itemId, (item) => {
+      assertLeaveApprover(freshUser, item, flow);
+      return leaveEffects.closePending(attendance.applyRejectLeaveRequest(item, freshUser.username, freshUser.name, req.body?.reason));
+    }), `leaveRequests/${itemId}/reject`));
+    const owner = employeeProfile.findProfile(profileList, result.employeeCode)?.username;
+    if (owner) await notifyLeave([owner], 'Đơn nghỉ bị từ chối', result);
+    res.json({ ok: true, item: leaveView(result, freshUser, flow) });
   } catch (err) {
     handleError(res, `leaveRequests/${req.params.id}/reject`, err);
   }

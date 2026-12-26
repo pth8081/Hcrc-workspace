@@ -20,6 +20,7 @@ const { buildMultiSheetWorkbook } = require('../lib/adminExport');
 const { HttpError } = require('../lib/httpErrors');
 const attendance = require('../lib/attendance');
 const ot = require('../lib/overtime');
+const flow = require('../lib/attendanceFlow');
 
 const router = express.Router();
 const CONFIG_KEY = 'overtimeConfig';
@@ -46,11 +47,11 @@ function log(req, actionType, targetObject, description) {
 const notify = (names, title, message) => notifyUsers(names, 'OVERTIME', title, message, '/overtime').catch(e => console.error('⛔ Làm Thêm: không gửi được thông báo —', e.message));
 
 async function loadContext(req) {
-  const [profiles, hrProcesses, attendanceHoConfig, publicHolidays, shiftTemplates, saved] = await Promise.all([
-    getAppDataValue('employeeProfiles'), getAllForCollection('hrProcesses'), getAppDataValue('attendanceHoConfig'), getAppDataValue('publicHolidays'), getAppDataValue('shiftTemplates'), getAppDataValue(CONFIG_KEY)
+  const [profiles, hrProcesses, attendanceHoConfig, publicHolidays, shiftTemplates, saved, flowConfig] = await Promise.all([
+    getAppDataValue('employeeProfiles'), getAllForCollection('hrProcesses'), getAppDataValue('attendanceHoConfig'), getAppDataValue('publicHolidays'), getAppDataValue('shiftTemplates'), getAppDataValue(CONFIG_KEY), getAppDataValue(flow.CONFIG_KEY)
   ]);
   const users = req.allUsers || [];
-  return { profiles: profiles || [], hrProcesses, users, userByName: new Map(users.map(u => [u.username, u])), base: { attendanceHoConfig, publicHolidays, shiftTemplates }, config: ot.resolveConfig(saved) };
+  return { profiles: profiles || [], hrProcesses, users, userByName: new Map(users.map(u => [u.username, u])), base: { attendanceHoConfig, publicHolidays, shiftTemplates }, config: ot.resolveConfig(saved), flow: flow.context(flowConfig, users) };
 }
 function personOf(code, c) {
   const profile = c.profiles.find(p => p.employeeCode === code);
@@ -62,13 +63,14 @@ function personOf(code, c) {
   return { code, username: profile.username || null, profile, user, name: resolveProfileDisplayName(profile, user ? [user] : [], proc) || code, dept: user?.dept || model?.dept || '', workModel: model?.workModel || null, jobTitle: user?.jobTitle || '', lastDay: off?.lastWorkingDate || null };
 }
 const myPerson = (req, c) => { const p = c.profiles.find(x => x.username && x.username === req.freshUser.username); return p ? personOf(p.employeeCode, c) : null; };
-// Quản lý trực tiếp còn đang làm việc; không có thì null.
-function managerOf(person, c) { const m = person?.user?.managerUsername ? c.userByName.get(person.user.managerUsername) : null; return m && m.active !== false && m.username !== person.username ? m : null; }
-// Người duyệt bước 1: quản lý trực tiếp. Nhân viên chưa có quản lý trực tiếp thì Nhân Sự duyệt thay. Không ai tự duyệt đơn của mình.
-function canDecide(user, person, c) {
-  if (!person || !person.username || person.username === user.username) return false;
-  const m = managerOf(person, c);
-  return m ? m.username === user.username : canSettle(user);
+// Các bước quản lý theo Quy Trình Duyệt (lib/attendanceFlow.js), status PENDING; xong hết thì APPROVED, chờ Nhân Sự chốt ở dưới. Chưa có người duyệt nào thì Nhân Sự duyệt.
+const approvalOf = (r) => r?.approval || { step1: true, step2: true, passed: [] };
+function waitingFor(person, c, r) { const w = flow.waiting(person?.user || null, approvalOf(r), c.flow); return w.hr ? { ...w, usernames: w.usernames.filter(n => canSettle(c.userByName.get(n))) } : w; }
+// null: không được duyệt; substitute: Nhân Sự duyệt thay.
+function decideAction(user, person, c, r) {
+  if (!person || !person.username || person.username === user.username) return null;
+  const act = flow.actionFor(user, person.user || null, approvalOf(r), c.flow);
+  return act && ((act.step && !act.substitute) || canSettle(user) ? act : null);
 }
 const ctxOf = (person, roster, c) => ({ ...c.base, workModel: person.workModel, dept: person.dept, roster: roster.filter(r => r.employeeCode === person.code) });
 async function rosterFor(people, from, to) {
@@ -85,8 +87,7 @@ function compExpiry(day, config) {
 
 // Bản gửi về trình duyệt: kèm tên, người duyệt, hệ số dự kiến.
 function view(r, person, c, extra = {}) {
-  const m = managerOf(person, c);
-  return { ...r, name: person?.name || r.employeeCode, dept: person?.dept || r.dept || '', jobTitle: person?.jobTitle || '', managerName: r.managerName || m?.name || '', ...extra };
+  return { ...r, name: person?.name || r.employeeCode, dept: person?.dept || r.dept || '', jobTitle: person?.jobTitle || '', managerName: r.status === 'PENDING' ? waitingFor(person, c, r).text : r.managerName || '', ...extra };
 }
 function planned(r, person, roster, c) {
   const calc = ot.computeHours(r.workDate, [ot.rangeOf(r)], ctxOf(person, roster, c), c.config, r.breakMinutes);
@@ -110,10 +111,9 @@ router.get('/mine', wrap('/mine', async (req, res) => {
   const rows = await queryOvertime({ employeeCodes: [me.code] });
   const recent = rows.filter(r => r.workDate >= ot.addDays(today(), -400));
   const roster = recent.length ? await rosterFor([me], recent.at(-1).workDate, recent[0].workDate) : [];
-  const manager = managerOf(me, c);
   res.json({
     requests: recent.map(r => view(r, me, c, r.status === 'SETTLED' ? {} : { planned: planned(r, me, roster, c) })), monthHours: ot.usedHours(rows, today().slice(0, 7)), balance: await balanceOf(me.code),
-    hoursPerDay: Number(c.base.attendanceHoConfig?.standardHoursPerDay) || 8, managerName: manager?.name || '', lateDays: c.config.lateDays
+    hoursPerDay: Number(c.base.attendanceHoConfig?.standardHoursPerDay) || 8, managerName: waitingFor(me, c).text, lateDays: c.config.lateDays
   });
 }));
 async function readNew(req) {
@@ -130,7 +130,7 @@ router.post('/preview', wrap('/preview', async (req, res) => {
   const [rows, roster] = await Promise.all([queryOvertime({ employeeCodes: [me.code] }), rosterFor([me], day, day)]);
   const valid = ot.validateRequest({ ...req.body, content: req.body?.content || '-' }, { ctx: ctxOf(me, roster, c), config: c.config, today: today(), mine: rows });
   const plan = planned(valid, me, roster, c);
-  res.json({ planned: plan, limit: limitInfo(rows, day, plan.hours, c), managerName: managerOf(me, c)?.name || '' });
+  res.json({ planned: plan, limit: limitInfo(rows, day, plan.hours, c), managerName: c.flow.config.steps.OVERTIME.step1 ? waitingFor(me, c).text : 'Nhân Sự' });
 }));
 router.post('/', wrap('', async (req, res) => {
   const { c, me } = await readNew(req), day = String(req.body?.workDate || '');
@@ -138,11 +138,11 @@ router.post('/', wrap('', async (req, res) => {
   const roster = await rosterFor([me], day, day);
   const record = await withAppLock(`overtime:${me.code}`, async () => {
     const valid = ot.validateRequest(req.body, { ctx: ctxOf(me, roster, c), config: c.config, today: today(), mine: await queryOvertime({ employeeCodes: [me.code] }) });
-    return insertOvertime({ ...valid, employeeCode: me.code, dept: me.dept, status: 'PENDING', creator: req.freshUser.username, creatorName: me.name, createdAt: attendance.nowVN() });
+    return insertOvertime({ ...valid, employeeCode: me.code, dept: me.dept, status: c.flow.config.steps.OVERTIME.step1 ? 'PENDING' : 'APPROVED', approval: flow.newApproval('OVERTIME', c.flow.config), creator: req.freshUser.username, creatorName: me.name, createdAt: attendance.nowVN() });
   });
-  const manager = managerOf(me, c), text = `${me.name}: ${vnDay(record.workDate)}, ${record.startTime} – ${record.endTime}. ${record.content}`;
-  // Chưa có quản lý trực tiếp: báo cho Nhân Sự, nếu không sẽ không ai biết có đơn.
-  const approvers = manager ? [manager.username] : c.users.filter(u => u.active !== false && u.username !== me.username && canSettle(u)).map(u => u.username);
+  const text = `${me.name}: ${vnDay(record.workDate)}, ${record.startTime} – ${record.endTime}. ${record.content}`;
+  // Tắt bước 1: đơn vào thẳng danh sách Nhân Sự chốt, không cần ai duyệt trước.
+  const approvers = record.status === 'PENDING' ? waitingFor(me, c).usernames : [];
   if (approvers.length) await notify(approvers, 'Đơn làm thêm cần bạn duyệt', text);
   res.json({ ok: true, item: view(record, me, c) });
 }));
@@ -156,19 +156,19 @@ router.post('/:id/cancel', wrap('/cancel', async (req, res) => {
   res.json({ ok: true, item });
 }));
 
-// ===== Quản lý trực tiếp =====
+// ===== Người duyệt bước 1 =====
 router.get('/pending', wrap('/pending', async (req, res) => {
   if (!hasModuleAccessServer(req.freshUser, 'hrAttendanceApproveTab')) throw new HttpError(403, 'Bạn không có quyền xem mục này');
   const c = await loadContext(req);
   const people = c.profiles.filter(p => {
     const u = p.employeeCode && p.username && c.userByName.get(p.username);
-    return u && u.username !== req.freshUser.username && (u.managerUsername === req.freshUser.username || canSettle(req.freshUser)); // lọc nhanh, kiểm đủ ở canDecide
+    return u && u.username !== req.freshUser.username && (canSettle(req.freshUser) || flow.planOf(u, c.flow).steps.some(x => x.users.some(a => a.username === req.freshUser.username)));
   }).map(p => p.employeeCode);
-  const rows = (await queryOvertime({ employeeCodes: people, statuses: ['PENDING'] })).map(r => ({ r, person: personOf(r.employeeCode, c) })).filter(x => canDecide(req.freshUser, x.person, c));
+  const rows = (await queryOvertime({ employeeCodes: people, statuses: ['PENDING'] })).map(r => { const person = personOf(r.employeeCode, c); return { r, person, act: decideAction(req.freshUser, person, c, r) }; }).filter(x => x.act);
   if (!rows.length) return res.json({ rows: [] });
   const days = rows.map(x => x.r.workDate).sort(), persons = rows.map(x => x.person);
   const [roster, history] = await Promise.all([rosterFor(persons, days[0], days.at(-1)), queryOvertime({ from: yearRange(days[0]).from, to: yearRange(days.at(-1)).to, employeeCodes: persons.map(p => p.code) })]);
-  res.json({ rows: rows.map(({ r, person }) => { const plan = planned(r, person, roster, c); return view(r, person, c, { planned: plan, limit: limitInfo(history.filter(h => h.employeeCode === r.employeeCode), r.workDate, plan.hours, c, r.id) }); }).sort((a, b) => a.workDate.localeCompare(b.workDate)) });
+  res.json({ rows: rows.map(({ r, person, act }) => { const plan = planned(r, person, roster, c); return view(r, person, c, { myAction: act.substitute ? 'SUBSTITUTE' : 'TURN', planned: plan, limit: limitInfo(history.filter(h => h.employeeCode === r.employeeCode), r.workDate, plan.hours, c, r.id) }); }).sort((a, b) => a.workDate.localeCompare(b.workDate)) });
 }));
 router.post('/:id/decide', wrap('/decide', async (req, res) => {
   if (!hasModuleAccessServer(req.freshUser, 'hrAttendanceApproveTab')) throw new HttpError(403, 'Bạn không có quyền duyệt đơn làm thêm');
@@ -178,11 +178,15 @@ router.post('/:id/decide', wrap('/decide', async (req, res) => {
   let person;
   const item = await updateOvertime(parseId(req.params.id), (r) => {
     person = personOf(r.employeeCode, c);
-    if (!canDecide(req.freshUser, person, c)) throw new HttpError(403, 'Chỉ quản lý trực tiếp của nhân viên này mới duyệt được');
+    const act = decideAction(req.freshUser, person, c, r);
+    if (!act && r.status === 'PENDING') throw new HttpError(403, 'Bạn không phải người đang duyệt đơn này');
     if (r.status !== 'PENDING') throw new HttpError(409, 'Đơn này không còn chờ duyệt, vui lòng Làm Mới');
-    return { ...r, status: approve ? 'APPROVED' : 'REJECTED', managerUsername: req.freshUser.username, managerName: req.freshUser.name || req.freshUser.username, managerAt: attendance.nowVN(), rejectReason: approve ? null : reason, rejectedBy: approve ? null : 'MANAGER' };
+    const approval = approve ? flow.passStep(approvalOf(r), req.freshUser, person.user || null, c.flow, attendance.nowVN()) : r.approval;
+    if (approve && !act.managersDone) return { ...r, approval };
+    return { ...r, ...(approval ? { approval } : {}), status: approve ? 'APPROVED' : 'REJECTED', managerUsername: req.freshUser.username, managerName: req.freshUser.name || req.freshUser.username, managerAt: attendance.nowVN(), rejectReason: approve ? null : reason, rejectedBy: approve ? null : 'MANAGER' };
   });
-  await notify([person.username], approve ? 'Đơn làm thêm đã được duyệt' : 'Đơn làm thêm bị từ chối', `Ngày ${vnDay(item.workDate)}, ${item.startTime} – ${item.endTime}${approve ? '. Nhân Sự sẽ chốt sau khi có giờ chấm công.' : `. Lý do: ${reason}`}`);
+  if (item.status === 'PENDING') await notify(waitingFor(person, c, item).usernames, 'Đơn làm thêm cần bạn duyệt', `${person.name}: ${vnDay(item.workDate)}, ${item.startTime} – ${item.endTime}. ${item.content}`);
+  else await notify([person.username], approve ? 'Đơn làm thêm đã được duyệt' : 'Đơn làm thêm bị từ chối', `Ngày ${vnDay(item.workDate)}, ${item.startTime} – ${item.endTime}${approve ? '. Nhân Sự sẽ chốt sau khi có giờ chấm công.' : `. Lý do: ${reason}`}`);
   log(req, approve ? 'OVERTIME_APPROVE' : 'OVERTIME_REJECT', item.id, `${approve ? 'Duyệt' : 'Từ chối'} đơn làm thêm ${item.employeeCode} ngày ${item.workDate}`);
   res.json({ ok: true, item: view(item, person, c) });
 }));

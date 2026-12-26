@@ -82,6 +82,7 @@ resetState();
 
 stubModule('lib/appData', {
   getAppDataValue: async (key) => (key in APP_DATA ? APP_DATA[key] : null),
+  setAppDataValueIfMissing: async (key, value) => { if (!(key in APP_DATA)) APP_DATA[key] = structuredClone(value); },
   setAppDataValue: async (key, value) => { APP_DATA[key] = value; },
   withLockedAppDataValue: async (key, fn) => {
     const updated = await fn(APP_DATA[key]);

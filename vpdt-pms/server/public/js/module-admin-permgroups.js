@@ -650,7 +650,7 @@ const PERM_KEY_VN_LABELS = {
   "docViewPublished": "Tài Liệu — 📣 Xem tài liệu Đã Phát Hành (mọi phòng ban)",
   "hrAttendanceManage": "Nhân Sự — ⏱️ Quản Lý Chấm Công & Phép Năm (HR)",
   "hrContractManage": "Nhân Sự — 📝 Quản Lý Hợp Đồng Lao Động (HR)",
-  "hrLeaveApprove": "Nhân Sự — ✅ Duyệt Đơn Nghỉ Phép (quản lý trực tiếp)",
+  "hrLeaveApprove": "Nhân Sự — ✅ Duyệt Đơn Nghỉ Phép (chỉ đơn nộp trước v33.01)",
   "hrOffboardingManage": "Nhân Sự — 🚪 Quản Lý Offboarding (toàn quyền thao tác + xoá quy trình Offboarding)",
   "hrOffboardingProcessManage": "Nhân Sự — ✅ Toàn Quyền Thao Tác Quy Trình Offboarding (ép BẤT KỲ task Offboarding nào, kể cả giao người khác/phòng ban khác — kể cả task quyết định chấm dứt hợp đồng)",
   "hrOnboardingManage": "Nhân Sự — 🆕 Quản Lý Onboarding (toàn quyền thao tác + xoá quy trình Onboarding)",
