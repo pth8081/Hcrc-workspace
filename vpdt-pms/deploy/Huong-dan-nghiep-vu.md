@@ -5685,8 +5685,9 @@ Cấu Hình) tự ẩn/hiện theo đúng quyền.
   **Giờ Hành Chính** (nhân viên Văn Phòng — so với 1 khung giờ chuẩn công ty
   duy nhất, ví dụ 08:00-17:00) và **Theo Ca** (nhân viên Siêu Thị — so với ca
   cụ thể đã được phân trong **Lịch Phân Ca**, xem bên dưới).
-- **Chấm công CHỈ đến từ máy chấm công vật lý/hệ thống trung gian** đẩy dữ
-  liệu qua API riêng (xem "API Máy Chấm Công" bên dưới) — **không có nút
+- **Chấm công đến từ máy chấm công**: từ v32.94 lấy thẳng từ cơ sở dữ liệu của
+  đối tác (xem mục v32.94, v32.95); loại máy tự đẩy dữ liệu thì qua API riêng
+  (xem "API Máy Chấm Công" bên dưới) — **không có nút
   Check-in/Check-out thủ công trong app**, giữ đúng 1 nguồn dữ liệu chính.
   Mỗi lượt quẹt tự ghi nhận giờ vào (lượt đầu trong ngày) và giờ ra (lượt
   cuối), tự đánh dấu **đi muộn/về sớm/tăng ca ngày lễ/tăng ca cuối tuần**
@@ -5702,7 +5703,7 @@ Cấu Hình) tự ẩn/hiện theo đúng quyền.
   khoảng nghỉ (VD đơn nộp từ Thứ Sáu đến Thứ Hai tuần sau chỉ trừ 2 ngày, không
   phải 4 ngày lịch) — trước đây trừ cả 2 ngày cuối tuần dù nhân viên vốn không
   phải đi làm những ngày đó, vừa trừ sai quỹ phép năm vừa trừ sai lương (đơn
-  Nghỉ không lương). **Nghỉ ốm/Việc riêng** vẫn giữ nguyên đếm theo ngày lịch
+  Nghỉ không lương). **Nghỉ ốm** vẫn giữ nguyên đếm theo ngày lịch
   như trước (chưa đổi ở đợt này). **Nghỉ theo giờ** dùng form riêng (chọn đúng
   1 ngày + giờ bắt đầu/kết thúc thay vì khoảng Từ ngày–Đến ngày) — không trừ
   vào phép năm, không sinh bản ghi chấm công nguyên ngày (chỉ ghi nhận khoảng
@@ -6851,15 +6852,10 @@ không đổi cơ chế phân quyền, chỉ đổi CÁCH GỌI). 2 cách mở r
 quyền, khối "24. Nghiệp Vụ & Báo Cáo"): **"👁️ Xem Toàn Bộ Tab Báo Cáo"**
 (`perms.reportViewAll`, bỏ qua giới hạn trên) và **"📊 Mở Thêm Tab Báo Cáo"**
 (`user.reportExtraKeys`, ở màn Sửa Người Dùng — mở thêm TỪNG tab cụ thể).
-**Lưu ý quan trọng**: 2 quyền này CHỈ ảnh hưởng tab nào HIỆN trên nav — dữ
-liệu THẬT trả về vẫn luôn qua đúng `filter*ForUser()`/`canView*()` thật ở
-`routes/reports.js` như trước (không bypass phạm vi phòng ban/quyền sở hữu
-bản ghi thật của từng collection); người được mở thêm 1 tab qua
-`reportExtraKeys` mà chưa có quyền xem dữ liệu module đó theo đúng nghĩa sẽ
-thấy tab nhưng dữ liệu trống/thiếu, không phải lỗi. **Ngoại lệ DUY NHẤT**:
-mục "checklist" (xem mục 4.7) — do bản chất phân quyền PHẲNG (không có phạm
-vi phòng ban để giữ), `reportExtraKeys`/`reportViewAll` ở mục này thật sự
-mở ra TOÀN BỘ dữ liệu (không phải tab rỗng), CỐ Ý khác các mục còn lại.
+**Lưu ý quan trọng** (từ v32.46): 2 quyền này mở **toàn bộ số liệu của mọi
+phòng ban** ở 24 báo cáo, không cần quyền vào module. Ngoại lệ: toàn bộ nhóm
+Nhân Sự vẫn theo quyền module gốc. "Mở Thêm Tab" chọn ở từng người dùng mới mở
+số liệu; chọn cho cả nhóm quyền thì chỉ hiện tab.
 
 - **Thống kê chung theo module** — với 4 module có luồng phê duyệt nhiều bước
   (Tài Liệu/Văn Bản Trình/Xe/Văn Phòng): tổng số hồ sơ, phân theo trạng
@@ -15761,5 +15757,18 @@ như trước và cột 7/30 ngày chỉ có số hôm nay hoặc trống.
 - Ca đêm, ca gãy chỉ tính đúng với dữ liệu lấy từ **cơ sở dữ liệu máy chấm công**. Đường API máy chấm công cũ vẫn tính theo ngày lịch.
 - Phân ca đêm/ca gãy sau khi đã có dữ liệu chấm công: hệ thống tự tính lại trong 7 ngày gần nhất, bấm Đồng Bộ Ngay thì 31 ngày.
 - File Excel Mẫu Ca có thêm 3 cột: Giờ Bắt Đầu Buổi 2, Giờ Kết Thúc Buổi 2, Số Lần Chấm.
+
+**Triển khai**: chỉ copy code + `pm2 restart`.
+
+## v32.96 — Cập nhật tài liệu nghiệp vụ trong ứng dụng (26/12/2026)
+
+Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, không đổi chức năng nào.
+
+- **Công / Phép**: viết lại toàn bộ, từ khai báo máy chấm công, phân ca, bảng công, giải trình, đơn nghỉ, thứ 7, ca đêm, ca gãy đến bảng lương. Sửa chỗ sai về người
+  duyệt: quản lý phải **có thêm quyền "Duyệt nghỉ phép"** mới duyệt được.
+- **Báo Cáo**: sửa chỗ sai. Quyền "Xem Toàn Bộ Tab Báo Cáo" và "Mở Thêm Tab" mở cả số liệu của mọi phòng ban, trừ nhóm Nhân Sự.
+- **Kiểm Soát Hàng Hóa, Giá Bán Buôn, Checklist, Kiểm Kê, VPP, Đồng Phục, Lương, Phê Duyệt, Onboarding, Hợp Đồng Lao Động, Đào Tạo, Quản Lý Danh Mục, API Đối Tác**: bổ sung
+  phần đã thay đổi trong tháng 12.
+- Các màn có tab con Danh Sách / Tạo Mới: thêm ghi chú cách dùng.
 
 **Triển khai**: chỉ copy code + `pm2 restart`.
