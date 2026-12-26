@@ -52,7 +52,7 @@ const hacPersonPill = (username) => { const p = hacFlowPerson(username); return 
 async function loadHacFlow(ui = HAC_FLOW_UI.LEAVE) {
   const ver = ui.ver = (ui.ver || 0) + 1; // vừa lưu xong hoặc có lượt tải mới hơn thì bỏ kết quả của lượt này
   withHacFlow(ui, renderHacFlowTabs);
-  try { const d = await withHacFlow(ui, () => hacFlowApi('')); if (ver !== ui.ver) return; withHacFlow(ui, () => { showHacFlow(d); setHacFlowMsg(true, ''); }); } catch (err) { withHacFlow(ui, () => setHacFlowMsg(false, `⛔ ${err.message}`)); }
+  try { const d = await withHacFlow(ui, () => hacFlowApi('')); if (ver !== ui.ver) return; withHacFlow(ui, () => { showHacFlow(d); setHacFlowMsg(true, ''); }); } catch (err) { if (ver === ui.ver) withHacFlow(ui, () => setHacFlowMsg(false, `⛔ ${err.message}`)); }
 }
 const loadKpiFlow = () => loadHacFlow(HAC_FLOW_UI.KPI);
 function showHacFlow(d) {

@@ -74,6 +74,7 @@ async function renderOrgChartModule() {
     subTabsWrap.classList.add('hidden');
     document.getElementById('orgChartTreeView').classList.add('hidden');
     document.getElementById('orgChartKpiView').classList.add('hidden');
+    document.getElementById('orgChartDiagramView').classList.add('hidden');
     if (hasModuleAccess(currentUser, 'orgChartKpi')) openOrgChartWithoutTree('EMPTY');
     return;
   }
