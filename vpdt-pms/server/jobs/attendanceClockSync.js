@@ -1,10 +1,10 @@
-// jobs/attendanceClockSync.js — Lấy dữ liệu máy chấm công từ CSDL đối tác (lib/attendanceSource.js) vào bản ghi công. Lần chấm đầu
-// trong ngày = giờ đến, lần cuối = giờ về. 10 phút/lần lấy hôm qua + hôm nay; mỗi giờ lấy lại 7 ngày vì máy mất mạng gửi trễ.
+// jobs/attendanceClockSync.js — Lấy dữ liệu máy chấm công từ CSDL đối tác (lib/attendanceSource.js) vào bản ghi công. Mỗi lượt chấm
+// được xếp vào đúng ca (ca đêm tính cho ngày bắt đầu ca, xem attendance.assignPunches()), lượt đầu của ca = giờ đến, lượt cuối = giờ về. 10 phút/lần lấy hôm qua + hôm nay; mỗi giờ lấy lại 7 ngày vì máy mất mạng gửi trễ.
 // Chạy lại bao nhiêu lần cũng ra cùng kết quả (ghi theo nhân viên + ngày, không cộng dồn).
 const { getAppDataValue, setAppDataValueIfMissing, withLockedAppDataValue } = require('../lib/appData');
 const { getAllForCollection, createForCollection, withLockedRecordForCollection, withAppLock } = require('../lib/recordStore');
 const { queryAttendance, getAttendanceRecord } = require('../lib/attendanceStore');
-const { getSourceConfig, fetchPunchDays } = require('../lib/attendanceSource');
+const { getSourceConfig, fetchPunches } = require('../lib/attendanceSource');
 const attendance = require('../lib/attendance');
 const { unitOf } = require('../lib/attendanceBoard');
 const { findLockedPayrollPeriodForDate } = require('../lib/payroll');
@@ -25,20 +25,16 @@ function shiftDay(day, delta) {
 }
 const cleanCode = (v) => String(v ?? '').trim();
 
-// Gộp các dòng cùng nhân viên + ngày (chấm ở nhiều điểm trong ngày), giữ điểm của lần chấm đầu.
-function mergePunchDays(rows) {
+// Lượt chấm theo nhân viên: Map(mã → [{ at, storeCode, status }]) tăng dần theo giờ; dòng chưa gắn mã nhân viên nằm ở khoá ''.
+function groupPunches(rows) {
   const out = new Map();
-  for (const row of rows) {
-    const code = cleanCode(row.EmployeeCode).toUpperCase();
-    const key = `${code}|${row.WorkDate}|${code ? '' : cleanCode(row.StoreCode)}`;
-    const cur = out.get(key);
-    const next = { employeeCode: code, storeCode: cleanCode(row.StoreCode), workDate: row.WorkDate, first: row.FirstAt, last: row.LastAt, punches: Number(row.Punches) || 0, status: cleanCode(row.Status) };
-    if (!cur) { out.set(key, next); continue; }
-    cur.punches += next.punches;
-    if (next.first < cur.first) { cur.first = next.first; cur.storeCode = next.storeCode; }
-    if (next.last > cur.last) cur.last = next.last;
+  for (const r of rows) {
+    const code = cleanCode(r.EmployeeCode).toUpperCase();
+    if (!out.has(code)) out.set(code, []);
+    out.get(code).push({ at: r.PunchAt, storeCode: cleanCode(r.StoreCode), status: cleanCode(r.Status) });
   }
-  return [...out.values()];
+  out.forEach(list => list.sort((a, b) => a.at.localeCompare(b.at)));
+  return out;
 }
 // Mã Điểm đang khai ở HWS: siêu thị (1 siêu thị có thể nhiều mã) + địa điểm HO.
 function buildPlaceByCode(storeExternalCodes, hoLocationCodes) {
@@ -79,45 +75,43 @@ async function runAttendanceSync({ force = false } = {}) {
     if (isFull && state.coveredTo && state.coveredTo < from) from = shiftDay(state.coveredTo, 1);
     if (from < shiftDay(today, -MAX_BACKFILL_DAYS)) from = shiftDay(today, -MAX_BACKFILL_DAYS);
     if (from < cfg.syncFrom) from = cfg.syncFrom;
-    const days = from <= today ? mergePunchDays(await fetchPunchDays(cfg, from, shiftDay(today, 1))) : [];
+    // Lấy lùi thêm 1 ngày: ca đêm hôm trước tan vào sáng ngày `from`.
+    const punches = from <= today ? groupPunches(await fetchPunches(cfg, shiftDay(from, -1), shiftDay(today, 1))) : new Map();
 
     let payrollPeriods;
     const [profiles, users, hrProcesses, hoConfig, publicHolidays, shiftTemplates, storeExternalCodes, hoLocationCodes, stores, periods, existingList] = await Promise.all([
       getAppDataValue('employeeProfiles'), getAppDataValue('users'), getAllForCollection('hrProcesses'), getAppDataValue('attendanceHoConfig'),
       getAppDataValue('publicHolidays'), getAppDataValue('shiftTemplates'), getAppDataValue('storeExternalCodes'), getAppDataValue('hoLocationCodes'), getAppDataValue('stores'),
-      getAllForCollection('payrollPeriods'), queryAttendance({ from, to: today })
+      getAllForCollection('payrollPeriods'), queryAttendance({ from: shiftDay(from, -1), to: today })
     ]);
     payrollPeriods = periods;
-    const shiftRoster = (await getAllForCollection('shiftRoster')).filter(r => r.workDate >= from && r.workDate <= today);
-    const appData = { attendanceHoConfig: hoConfig, publicHolidays, shiftTemplates, shiftRoster };
+    const shiftRoster = (await getAllForCollection('shiftRoster')).filter(r => r.workDate >= shiftDay(from, -2) && r.workDate <= shiftDay(today, 1) && r.status !== 'CANCELLED');
+    const rosterByKey = new Map(shiftRoster.map(r => [`${r.employeeCode}|${r.workDate}`, r]));
+    const appData = { attendanceHoConfig: hoConfig, publicHolidays, shiftTemplates, shiftRoster, restamp: force };
     const places = buildPlaceByCode(storeExternalCodes, hoLocationCodes);
     const profileByCode = new Map((profiles || []).map(p => [String(p.employeeCode || '').toUpperCase(), p]));
     const existing = new Map(existingList.map(r => [`${r.employeeCode}|${r.workDate}`, r]));
-    const modelByCode = new Map();
-    const result = { days: days.length, written: 0, lockedDays: 0, errors: 0 };
+    const existingByCode = new Map();
+    existingList.forEach(r => { if (!existingByCode.has(r.employeeCode)) existingByCode.set(r.employeeCode, []); existingByCode.get(r.employeeCode).push(r); });
+    const result = { days: 0, written: 0, lockedDays: 0, errors: 0 };
     const errorDays = new Set();
     const badDays = new Set(); // ngày bỏ qua vì kỳ lương đã chốt hoặc ghi lỗi: chưa đủ dữ liệu để kết luận ai vắng
     const unitsByDay = new Map(); // ngày → đơn vị có ít nhất 1 lượt chấm khớp nhân viên
     const unmatched = [];
-    const miss = (d, reason) => unmatched.push({ storeCode: d.storeCode, employeeCode: d.employeeCode, workDate: d.workDate, first: d.first, punches: d.punches, reason });
-
-    for (const d of days) {
-      if (!d.employeeCode) { miss(d, d.status || 'Máy chấm công chưa gắn Mã Nhân Viên'); continue; }
-      const profile = profileByCode.get(d.employeeCode);
-      if (!profile) { miss(d, 'Mã Nhân Viên không có trong Hồ Sơ Nhân Sự'); continue; }
-      const code = profile.employeeCode;
-      if (!modelByCode.has(code)) modelByCode.set(code, attendance.resolveWorkModelForEmployeeCode(code, { employeeProfiles: [profile], users, hrProcesses }));
-      const model = modelByCode.get(code);
-      if (!model) { miss(d, profile.status === 'INACTIVE' ? 'Nhân viên đã nghỉ việc' : 'Hồ sơ chưa liên kết tài khoản'); continue; }
-      if (!unitsByDay.has(d.workDate)) unitsByDay.set(d.workDate, new Set());
-      unitsByDay.get(d.workDate).add(unitOf(model.workModel, model.dept));
-      if (!places.has(d.storeCode)) miss(d, 'Mã Điểm chưa khai báo ở Danh Mục (vẫn tính công)');
-      if (findLockedPayrollPeriodForDate(payrollPeriods, d.workDate)) { result.lockedDays++; badDays.add(d.workDate); continue; }
-      const build = (rec) => attendance.applyClockDay(rec, { ...d, employeeCode: code, place: places.get(d.storeCode) || '' }, model, appData);
-      if (!build(existing.get(`${code}|${d.workDate}`))) continue; // không có gì đổi
+    // Lượt chưa khớp: gộp theo mã + điểm + ngày.
+    const missed = new Map();
+    const miss = (code, list, reason) => list.forEach(p => {
+      const workDate = p.at.slice(0, 10), key = `${code}|${p.storeCode}|${workDate}|${reason}`;
+      if (workDate < from) return;
+      if (missed.has(key)) { missed.get(key).punches++; return; }
+      const item = { storeCode: p.storeCode, employeeCode: code, workDate, first: p.at, punches: 1, reason };
+      missed.set(key, item); unmatched.push(item);
+    });
+    const save = async (code, workDate, build) => {
+      if (!build(existing.get(`${code}|${workDate}`))) return; // không có gì đổi
       try {
-        await withAppLock(`attendanceRecords:${code}:${d.workDate}`, async () => {
-          const fresh = await getAttendanceRecord(code, d.workDate);
+        await withAppLock(`attendanceRecords:${code}:${workDate}`, async () => {
+          const fresh = await getAttendanceRecord(code, workDate);
           const next = build(fresh);
           if (!next) return;
           // Dựng lại từ bản mới nhất trong khoá dòng: Nhân Sự có thể vừa sửa tay.
@@ -128,8 +122,43 @@ async function runAttendanceSync({ force = false } = {}) {
         if (result.written && result.written % CHECK_EVERY === 0) { payrollPeriods = await getAllForCollection('payrollPeriods'); await keepClaim(); }
       } catch (err) {
         result.errors++;
-        errorDays.add(d.workDate); badDays.add(d.workDate);
-        if (result.errors <= 3) console.error(`⛔ jobs/attendanceClockSync: không ghi được công ${code} ngày ${d.workDate} —`, err.message);
+        errorDays.add(workDate); badDays.add(workDate);
+        if (result.errors <= 3) console.error(`⛔ jobs/attendanceClockSync: không ghi được công ${code} ngày ${workDate} —`, err.message);
+      }
+    };
+
+    let people = 0;
+    for (const [rawCode, list] of punches) {
+      if (++people % 50 === 0) await new Promise(r => setImmediate(r)); // nhường cho người đang dùng ứng dụng
+      if (!rawCode) { list.forEach(p => miss('', [p], p.status || 'Máy chấm công chưa gắn Mã Nhân Viên')); continue; }
+      const profile = profileByCode.get(rawCode);
+      if (!profile) { miss(rawCode, list, 'Mã Nhân Viên không có trong Hồ Sơ Nhân Sự'); continue; }
+      const code = profile.employeeCode;
+      const model = attendance.resolveWorkModelForEmployeeCode(code, { employeeProfiles: [profile], users, hrProcesses });
+      if (!model) { miss(rawCode, list, profile.status === 'INACTIVE' ? 'Nhân viên đã nghỉ việc' : 'Hồ sơ chưa liên kết tài khoản'); continue; }
+      miss(rawCode, list.filter(p => !places.has(p.storeCode)), 'Mã Điểm chưa khai báo ở Danh Mục (vẫn tính công)');
+      const byDay = attendance.assignPunches(list.map(p => p.at), (day) => attendance.resolveDayShift(model.workModel, day, rosterByKey.get(`${code}|${day}`), appData, model.dept));
+      const storeAt = new Map(list.map(p => [p.at, p.storeCode]));
+      const dayOf = new Map(); // lượt chấm → ngày công
+      for (const [workDate, times] of byDay) {
+        times.forEach(t => dayOf.set(new Date(t.replace(' ', 'T')).toISOString(), workDate));
+        // Ngày liền trước `from` chỉ ghi khi có lượt chấm sáng ngày `from` thuộc về nó, nếu không lượt đó mất ở cả hai ngày.
+        if (workDate > today || workDate < cfg.syncFrom || (workDate < from && times.at(-1).slice(0, 10) < from)) continue;
+        if (workDate >= from) {
+          result.days++;
+          if (!unitsByDay.has(workDate)) unitsByDay.set(workDate, new Set());
+          unitsByDay.get(workDate).add(unitOf(model.workModel, model.dept));
+        }
+        if (findLockedPayrollPeriodForDate(payrollPeriods, workDate)) { result.lockedDays++; badDays.add(workDate); continue; }
+        const storeCode = storeAt.get(times[0]); // lượt ghé buổi sáng trước ca đêm (nếu có) chỉ ảnh hưởng nơi chấm hiển thị
+        await save(code, workDate, (rec) => attendance.applyClockDay(rec, { employeeCode: code, workDate, times, storeCode, place: places.get(storeCode) || '' }, model, { ...appData, shiftRoster: [rosterByKey.get(`${code}|${workDate}`)].filter(Boolean) }));
+      }
+      // Vừa phân ca đêm: lượt chấm sáng đã chuyển về ngày hôm trước, bản ghi cũ của ngày này phải làm trống. Chỉ làm khi lượt chấm đó
+      // ghi được sang ngày kia (không thuộc kỳ lương đã chốt); nguồn thiếu dữ liệu thì không đụng tới.
+      const movedOk = (at) => { const d = dayOf.get(at); return !!d && d >= cfg.syncFrom && d <= today && !findLockedPayrollPeriodForDate(payrollPeriods, d); };
+      for (const rec of existingByCode.get(code) || []) {
+        if (rec.workDate < from || byDay.has(rec.workDate) || findLockedPayrollPeriodForDate(payrollPeriods, rec.workDate)) continue;
+        await save(code, rec.workDate, (cur) => (cur && cur.recordType === 'WORK' && !cur.manualTimes && cur.clockIn && movedOk(cur.clockIn) ? attendance.emptyClockDay(cur) : null));
       }
     }
     // Ngày đã qua, có dữ liệu và ghi trọn: đủ căn cứ kết luận ai vắng (lib/attendanceBoard.js).
@@ -145,6 +174,7 @@ async function runAttendanceSync({ force = false } = {}) {
     if (!sameSource || !coveredTo || from <= shiftDay(coveredTo, 1)) {
       coveredTo = yesterday;
       for (let d = from; d <= yesterday; d = shiftDay(d, 1)) if (errorDays.has(d) || !unitsByDay.has(d)) { coveredTo = shiftDay(d, -1); break; }
+      if (errorDays.has(shiftDay(from, -1))) coveredTo = shiftDay(from, -2);
       if (coveredTo < shiftDay(today, -RETRY_DAYS)) coveredTo = shiftDay(today, -RETRY_DAYS);
     }
     unmatched.sort((a, b) => b.workDate.localeCompare(a.workDate));
@@ -165,4 +195,4 @@ async function runAttendanceSync({ force = false } = {}) {
   }
 }
 
-module.exports = { runAttendanceSync, STATE_KEY, mergePunchDays, buildPlaceByCode };
+module.exports = { runAttendanceSync, STATE_KEY, groupPunches, buildPlaceByCode };

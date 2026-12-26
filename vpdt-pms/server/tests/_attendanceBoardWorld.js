@@ -26,6 +26,7 @@ module.exports = function createWorld({ appData, collections }) {
       const rec = clone(await fn([]));
       if (w.failWrite?.(rec)) throw new Error('lỗi ghi giả lập');
       if (list(c).some(r => r.employeeCode === rec.employeeCode && r.workDate === rec.workDate)) throw new HttpError(409, 'trùng');
+      while (list(c).some(r => r.id === rec.id)) rec.id++; // như recordStore thật: trùng Id thì sinh Id khác
       list(c).push(rec); w.writes++; w.afterWrite?.(w.writes); return rec;
     },
     withLockedRecordForCollection: async (c, id, fn) => { const i = list(c).findIndex(r => r.id === id); if (i < 0) throw new HttpError(404, 'không có'); if (w.beforeWrite) list(c)[i] = clone(w.beforeWrite(clone(list(c)[i]))); list(c)[i] = clone(await fn(clone(list(c)[i]))); w.writes++; return list(c)[i]; }
@@ -34,18 +35,12 @@ module.exports = function createWorld({ appData, collections }) {
   stub('lib/systemLogStore', { insertSystemLog: async (l) => { w.logs.push(l); } });
   stub('lib/auth', { requireAuth: (req, res, next) => { req.freshUser = w.user; req.user = w.user; req.allUsers = appData.users; next(); }, blockIfMustChangePassword: (q, r, n) => n() });
   const realSource = require('../lib/attendanceSource');
-  stub('lib/attendanceSource', { ...realSource, fetchPunchDays: async (cfg, from, to) => {
+  stub('lib/attendanceSource', { ...realSource, fetchPunches: async (cfg, from, to) => {
     w.calls.push([from, to]);
     if (w.sourceError) throw new Error(w.sourceError);
-    const groups = new Map();
-    for (const p of w.punches) {
-      const day = p.at.slice(0, 10);
-      if (day < from || day >= to) continue;
-      const key = `${p.code}|${p.store}|${day}`, g = groups.get(key);
-      if (!g) groups.set(key, { EmployeeCode: p.code, StoreCode: p.store, WorkDate: day, FirstAt: p.at, LastAt: p.at, Punches: 1, Status: p.status || 'Đã xác định đầy đủ' });
-      else { if (p.at < g.FirstAt) g.FirstAt = p.at; if (p.at > g.LastAt) g.LastAt = p.at; g.Punches++; }
-    }
-    return [...groups.values()];
+    const seen = new Set();
+    return w.punches.filter(p => p.at.slice(0, 10) >= from && p.at.slice(0, 10) < to && !seen.has(`${p.code}|${p.store}|${p.at}`) && seen.add(`${p.code}|${p.store}|${p.at}`))
+      .map(p => ({ EmployeeCode: p.code, StoreCode: p.store, PunchAt: p.at, Status: p.status || 'Đã xác định đầy đủ' }));
   } });
   w.sync = require('../jobs/attendanceClockSync').runAttendanceSync;
   const router = require('../routes/attendanceBoard');

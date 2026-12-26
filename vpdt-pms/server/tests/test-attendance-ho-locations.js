@@ -36,6 +36,13 @@ const ADMIN = { username: 'admin', perms: { admin: true } }, HR = { username: 'h
   await run.run('Cấu hình CSDL máy chấm công không đọc/ghi được qua /api/data', async () => {
     for (const k of ['attendanceSourceConfig', 'attendanceSyncState']) { const r = await api(ADMIN, 'GET', k); assert(r.status >= 400 && !r.text.includes('bimat'), k + r.text); assert((await api(ADMIN, 'POST', k, { a: 1 })).status >= 400); }
   });
+  await run.run('Nhóm thứ 7: Quản lý chấm công lưu được, nhưng công chuẩn tháng (mẫu số lương) chỉ người Quản Lý Lương đổi/xoá được', async () => {
+    const PAY = { username: 'kt', perms: { hrAttendanceManage: true, hrPayrollManage: true } }; const save = (u, ...saturdayGroups) => api(u, 'POST', 'attendanceHoConfig', { startTime: '08:00', endTime: '17:00', saturdayGroups }).then(r => r.status);
+    const g = (o) => ({ id: 1, name: 'KT', depts: ['Kế Toán'], startTime: '08:00', endTime: '12:00', credit: 0.5, from: '2026-12-01', ...o });
+    assertEqual(await save(HR, g()), 200); assertEqual(await save(HR, g({ standardDays: 24 })), 403); assertEqual(await save(ADMIN, g({ standardDays: 24 })), 403); assertEqual(await save(PAY, g({ standardDays: 2 })), 400);
+    assertEqual(await save(PAY, g({ standardDays: 24 })), 200); assertEqual(await save(HR, g({ standardDays: 24, endTime: '11:30' })), 200, 'sửa giờ được'); assertEqual(await save(HR), 403, 'xoá nhóm'); assertEqual(await save(HR, g()), 403);
+    assertEqual((await api(HR, 'POST', 'attendanceHoConfig', { startTime: '08:00' })).status, 403, 'bỏ hẳn khoá'); assertEqual(await save(PAY), 200);
+  });
   server.close();
   run.summary();
   process.exit(process.exitCode || 0);

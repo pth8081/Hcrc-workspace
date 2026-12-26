@@ -237,6 +237,20 @@
 
         <div data-pane="HOURS">
           <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+            <h3 class="font-bold text-sm text-gray-800">📅 Làm Thứ 7 (Văn Phòng)</h3>
+            <button type="button" data-op="openHacSaturdayModal" class="bg-teal-600 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-teal-700">➕ Thêm Nhóm</button>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-xs">
+              <thead><tr class="border-b bg-gray-50"><th class="p-2 text-left">Nhóm</th><th class="p-2 text-left">Phòng Ban</th><th class="p-2 text-left">Giờ Làm</th><th class="p-2 text-left">Công</th><th class="p-2 text-left">Lịch</th><th class="p-2 text-left">Áp Dụng</th><th class="p-2 text-left">Công Chuẩn Tháng</th><th class="p-2 text-left">Thao Tác</th></tr></thead>
+              <tbody id="hacSaturdayBody"></tbody>
+            </table>
+            <p id="hacSaturdayEmpty" class="hidden text-center text-gray-500 text-xs py-4">Chưa có nhóm nào: khối văn phòng nghỉ thứ 7.</p>
+          </div>
+        </div>
+
+        <div data-pane="HOURS">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
             <h3 class="font-bold text-sm text-gray-800">📅 Ngày Lễ / Nghỉ Cố Định</h3>
             <button type="button" data-op="openHacHolidayModal" class="bg-teal-600 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-teal-700">➕ Thêm Ngày Lễ</button>
           </div>

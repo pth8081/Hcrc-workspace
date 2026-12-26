@@ -301,8 +301,8 @@ async function main() {
     {
       const allForms = [...document.querySelectorAll('form[id][data-op-submit]')];
       const coveredCoreKeys = new Set(Object.keys(CORE_FIELD_MANIFEST));
-      // Biểu Mẫu chưa hỗ trợ đổi nhãn: tra giá (không lưu hồ sơ), 2 form thêm quầy kệ, cấu hình CSDL máy chấm công (chỉ Admin).
-      const NO_CUSTOM_LABEL = ['priceCheckForm', 'slForm', 'kkShelfConfigAddForm', 'hacSourceForm'];
+      // Biểu Mẫu chưa hỗ trợ đổi nhãn: tra giá (không lưu hồ sơ), 2 form thêm quầy kệ, cấu hình CSDL máy chấm công và nhóm làm thứ 7.
+      const NO_CUSTOM_LABEL = ['priceCheckForm', 'slForm', 'kkShelfConfigAddForm', 'hacSourceForm', 'hacSaturdayForm'];
       const uncovered = allForms.filter(f => !NO_CUSTOM_LABEL.includes(f.id)).filter(f => {
         // 1 form được coi là "phủ" nếu ÍT NHẤT 1 field con của nó trùng id với 1 field trong 1
         // coreKey nào đó của manifest (không đòi hỏi phủ 100% field, chỉ xác nhận KHÔNG có form nào

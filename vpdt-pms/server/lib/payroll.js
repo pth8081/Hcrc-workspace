@@ -44,7 +44,8 @@
 
 const { HttpError } = require('./httpErrors');
 const { findActiveContractByEmployeeCode, findContractsByEmployeeCode } = require('./laborContract');
-const { resolveWorkModelForEmployeeCode, findCompletedOffboardingForProfile } = require('./attendance');
+const attendance = require('./attendance');
+const { resolveWorkModelForEmployeeCode, findCompletedOffboardingForProfile } = attendance;
 
 function nowVN() {
   return new Date().toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
@@ -300,12 +301,17 @@ function computeEmployeePayslip(employeeCode, period, appData, rateConfig) {
     ? Number(contract.probationSalaryRate) : null;
   const probationRateApplies = probationRate != null && Number.isFinite(probationRate) && probationRate > 0 && probationRate !== 100;
   const baseSalary = probationRateApplies ? rawBaseSalary * probationRate / 100 : rawBaseSalary;
-  const standardDays = workModelInfo.workModel === 'SHIFT_BASED' ? Number(rateConfig.standardWorkDaysStore) || 26 : Number(rateConfig.standardWorkDaysHo) || 22;
+  const standardDays = workModelInfo.workModel === 'SHIFT_BASED' ? Number(rateConfig.standardWorkDaysStore) || 26
+    // Nhóm làm thứ 7 có thể có công chuẩn riêng (VD 24) thay cho mức chung của khối HO.
+    : Number(attendance.saturdayGroupOf(workModelInfo.dept, end, appData.attendanceHoConfig)?.standardDays) || Number(rateConfig.standardWorkDaysHo) || 22;
   const dailyRate = standardDays > 0 ? baseSalary / standardDays : 0;
   const hourlyRate = dailyRate / (Number(rateConfig.standardHoursPerDay) || 8);
 
-  const workDays = records.filter(r => ['WORK', 'LEAVE_PAID', 'SICK_LEAVE', 'BUSINESS_TRIP'].includes(r.recordType)).length;
-  const unpaidDays = records.filter(r => ['LEAVE_UNPAID', 'LEAVE_PERSONAL'].includes(r.recordType)).length;
+  // Thứ 7 của khối HO tính theo số công của nhóm (0,5 hoặc 1); các ngày khác 1 công.
+  const creditOf = (r) => ([0.5, 1].includes(r.dayCredit) ? r.dayCredit : workModelInfo.workModel === 'OFFICE_HOURS' ? attendance.saturdayCredit(workModelInfo.dept, r.workDate, appData.attendanceHoConfig) : null) ?? 1;
+  const sumCredit = (types) => records.filter(r => types.includes(r.recordType)).reduce((sum, r) => sum + creditOf(r), 0);
+  const workDays = sumCredit(['WORK', 'LEAVE_PAID', 'SICK_LEAVE', 'BUSINESS_TRIP']);
+  const unpaidDays = sumCredit(['LEAVE_UNPAID', 'LEAVE_PERSONAL']);
 
   // LỖI ĐÃ VÁ (rà soát chuyên sâu cụm Nhân Sự vòng 2, mức Trung bình — #8): hợp đồng ACTIVE đã qua
   // endDate (hết hạn Xác định thời hạn/Thử việc) KHÔNG có cơ chế tự chuyển EXPIRED (jobs/laborContractExpiryReminder.js
@@ -348,7 +354,7 @@ function computeEmployeePayslip(employeeCode, period, appData, rateConfig) {
   addDetail(details, 'OT_200', ot200, `Làm thêm giờ hệ số ${rateConfig.otMultiplierWeekend}`, false);
   addDetail(details, 'OT_300', ot300, `Làm thêm giờ hệ số ${rateConfig.otMultiplierHoliday}`, false);
 
-  if (unpaidDays > 0) addDetail(details, 'UNPAID_LEAVE_DEDUCT', unpaidDays * dailyRate, `${unpaidDays} ngày nghỉ không lương × ${Math.round(dailyRate).toLocaleString('vi-VN')}đ/ngày`, false);
+  if (unpaidDays > 0) addDetail(details, 'UNPAID_LEAVE_DEDUCT', unpaidDays * dailyRate, `${unpaidDays.toLocaleString('vi-VN')} ngày nghỉ không lương × ${Math.round(dailyRate).toLocaleString('vi-VN')}đ/ngày`, false);
 
   const grossSoFar = sumDetails(details, 'INCOME');
   const insuranceSalary = Math.min(baseSalary, Number(rateConfig.bhxhCap) || Infinity);

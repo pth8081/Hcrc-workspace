@@ -9,7 +9,7 @@ const { sendCatchError } = require('../lib/errorResponse');
 const { getAppDataValue } = require('../lib/appData');
 const { getAllForCollection, createForCollection, withLockedRecordForCollection, withAppLock } = require('../lib/recordStore');
 const { queryAttendance, getAttendanceRecord } = require('../lib/attendanceStore');
-const { getSourceConfig, sanitizeSourceConfig, buildSourceConfig, saveSourceConfig, fetchPunchDays } = require('../lib/attendanceSource');
+const { getSourceConfig, sanitizeSourceConfig, buildSourceConfig, saveSourceConfig, fetchPunches } = require('../lib/attendanceSource');
 const { runAttendanceSync, STATE_KEY } = require('../jobs/attendanceClockSync');
 const { hasModuleAccessServer } = require('../lib/recordViewScope');
 const { resolveProfileDisplayName } = require('../lib/employeeProfile');
@@ -178,13 +178,15 @@ router.post('/explain', async (req, res) => {
     await assertPeriodOpen(workDate);
     await withAppLock(`attendanceRecords:${emp.code}:${workDate}`, async () => {
       const { rows, hoConfig } = await buildRows([emp], workDate, workDate);
+      const dayData = await shiftData(emp.code, workDate);
+      const shift = attendance.resolveDayShift(emp.workModel, workDate, dayData.shiftRoster.find(r => r.status !== 'CANCELLED'), dayData, emp.dept);
       const row = rows[0];
       if (!row || !row.flags.length) throw new HttpError(400, 'Ngày này không có gì cần giải trình');
       const limit = board.explainDays(hoConfig);
       if (board.daysBetween(workDate, attendance.localDateStr(new Date())) > limit) throw new HttpError(400, `Đã quá hạn giải trình (${limit} ngày). Vui lòng liên hệ Nhân Sự.`);
       const current = await getAttendanceRecord(emp.code, workDate);
       // Dựng lại trên bản mới nhất trong khoá dòng: Nhân Sự có thể vừa sửa tay bản ghi này.
-      const withExplain = (rec) => ({ ...rec, explain: attendance.buildExplain(req.body, row.flags, rec, req.freshUser) });
+      const withExplain = (rec) => ({ ...rec, explain: attendance.buildExplain(req.body, row.flags, rec, req.freshUser, shift, row.slots.length === 2) });
       if (current) await withLockedRecordForCollection('attendanceRecords', current.id, withExplain);
       else { const rec = withExplain(attendance.absentRecord(emp.code, workDate, emp.workModel)); await createForCollection('attendanceRecords', () => rec, { skipExisting: true }); }
     });
@@ -209,7 +211,7 @@ router.post('/decide', async (req, res) => {
       await withLockedRecordForCollection('attendanceRecords', current.id, (rec) => {
         // Người duyệt đang xem bản nào thì duyệt đúng bản đó: nhân viên vừa sửa lại thì phải xem lại.
         if (req.body?.sentAt && rec.explain?.sentAt !== req.body.sentAt) throw new HttpError(409, 'Nhân viên vừa sửa giải trình này, vui lòng Làm Mới để xem lại');
-        return attendance.decideExplain(rec, approve, req.freshUser, req.body?.reason, toEmployee(profile, people).workModel, appData);
+        return attendance.decideExplain(rec, approve, req.freshUser, req.body?.reason, toEmployee(profile, people), appData);
       });
     });
     log(req, approve ? 'EXPLAIN_APPROVE' : 'EXPLAIN_REJECT', employeeCode, `${approve ? 'Duyệt' : 'Từ chối'} giải trình công ${employeeCode} ngày ${workDate}`);
@@ -243,11 +245,11 @@ router.post('/source/test', async (req, res) => {
     const to = new Date(); to.setDate(to.getDate() + 1);
     const from = new Date(); from.setDate(from.getDate() - 7);
     let rows;
-    try { rows = await fetchPunchDays(cfg, attendance.localDateStr(from), attendance.localDateStr(to)); } catch (err) {
+    try { rows = await fetchPunches(cfg, attendance.localDateStr(from), attendance.localDateStr(to)); } catch (err) {
       if (err instanceof HttpError) throw err;
       return res.status(400).json({ error: `Không đọc được dữ liệu: ${err.message}` });
     }
-    const last = rows.map(r => r.LastAt).sort().at(-1) || null;
+    const last = rows.at(-1)?.PunchAt || null;
     res.json({ ok: true, days: rows.length, employees: new Set(rows.map(r => r.EmployeeCode).filter(Boolean)).size, stores: [...new Set(rows.map(r => r.StoreCode).filter(Boolean))].sort(), last });
   } catch (err) { sendCatchError(res, err, 'POST /api/attendance-board/source/test'); }
 });

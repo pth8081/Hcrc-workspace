@@ -95,6 +95,11 @@ function previewHacSwapWorkflow() {
 }
 // SHIFT_BASED cho CHÍNH người xem — dùng luôn currentUser.posType (đúng ĐÚNG khuôn
 // resolveWorkModelForEmployeeCode() phía server áp dụng cho tài khoản đã liên kết, xem lib/attendance.js).
+// Giờ của mẫu ca; ca gãy có 2 buổi, ca đêm tan vào sáng hôm sau.
+function hacShiftTimes(t) {
+  const one = (a, b) => `${a}-${b}${b < a ? ' (hôm sau)' : ''}`;
+  return one(t.startTime, t.endTime) + (t.startTime2 ? `, ${one(t.startTime2, t.endTime2)}` : '');
+}
 function hacMyWorkModel() { return currentUser?.posType === 'STORE' ? 'SHIFT_BASED' : 'OFFICE_HOURS'; }
 
 function renderHrAttendanceModule() {
@@ -225,7 +230,7 @@ function renderHacSelfView() {
       <tr class="border-b hover:bg-gray-50">
         <td class="p-2">${escapeHtml(r.workDate)}</td>
         <td class="p-2">${escapeHtml(tpl ? `${tpl.shiftCode} - ${tpl.shiftName}` : '—')}</td>
-        <td class="p-2">${escapeHtml(tpl ? `${tpl.startTime}-${tpl.endTime}` : '—')}</td>
+        <td class="p-2">${escapeHtml(tpl ? `${hacShiftTimes(tpl)}` : '—')}</td>
         <td class="p-2">${escapeHtml(r.storeCode || '')}</td>
         <td class="p-2">${HAC_ROSTER_STATUS_LABELS[r.status] || escapeHtml(r.status)}</td>
         <td class="p-2">${hasPendingSwap ? '<span class="text-gray-400 text-[11px]">Đang chờ duyệt đổi ca</span>' : `<button type="button" data-op="openHacSwapRequestModal" data-arg0="${r.id}" class="bg-teal-600 text-white px-2 py-1 rounded text-[11px] font-bold hover:bg-teal-700">🔄 Xin Đổi Ca</button>`}</td>
@@ -314,7 +319,7 @@ function openHacSwapRequestModal(rosterId) {
   const tpl = (DB.shiftTemplates || []).find(t => t.id === roster.shiftTemplateId);
   document.getElementById('hacSwapRequestForm').reset();
   document.getElementById('hacSwapRosterId').value = rosterId;
-  document.getElementById('hacSwapRosterInfo').textContent = `Ca ngày ${roster.workDate} — ${tpl ? `${tpl.shiftCode} (${tpl.startTime}-${tpl.endTime})` : ''} tại ${roster.storeCode}`;
+  document.getElementById('hacSwapRosterInfo').textContent = `Ca ngày ${roster.workDate} — ${tpl ? `${tpl.shiftCode} (${hacShiftTimes(tpl)})` : ''} tại ${roster.storeCode}`;
   renderDynamicInputsForModule('HAC_SWAP_REQUEST', 'dynamicFieldsContainer_HAC_SWAP_REQUEST');
   document.getElementById('hacSwapRequestModal').classList.remove('hidden');
 }
@@ -457,7 +462,7 @@ function renderHacRosterView() {
       <tr class="border-b hover:bg-gray-50">
         <td class="p-2 font-mono">${escapeHtml(r.employeeCode)}</td>
         <td class="p-2">${escapeHtml(r.workDate)}</td>
-        <td class="p-2">${escapeHtml(tpl ? `${tpl.shiftCode} (${tpl.startTime}-${tpl.endTime})` : '—')}</td>
+        <td class="p-2">${escapeHtml(tpl ? `${tpl.shiftCode} (${hacShiftTimes(tpl)})` : '—')}</td>
         <td class="p-2">${escapeHtml(r.storeCode || '')}</td>
         <td class="p-2">${HAC_ROSTER_STATUS_LABELS[r.status] || escapeHtml(r.status)}</td>
         <td class="p-2">${canCancel ? `<button type="button" data-op="cancelHacRoster" data-arg0="${r.id}" class="bg-gray-200 text-gray-700 px-2 py-1 rounded text-[11px] font-bold hover:bg-gray-300">Huỷ</button>` : ''}</td>
@@ -511,7 +516,7 @@ function openHacRosterModal() {
   document.getElementById('hacRosterForm').reset();
   const sel = document.getElementById('hacRosterShiftTemplateId');
   sel.innerHTML = (DB.shiftTemplates || []).filter(t => t.isActive !== false)
-    .map(t => `<option value="${t.id}">${escapeHtml(t.shiftCode)} — ${escapeHtml(t.shiftName)} (${escapeHtml(t.startTime)}-${escapeHtml(t.endTime)})</option>`).join('');
+    .map(t => `<option value="${t.id}">${escapeHtml(t.shiftCode)} — ${escapeHtml(t.shiftName)} (${escapeHtml(hacShiftTimes(t))})</option>`).join('');
   sddSetOptions('hacRosterStoreDatalist', DB.stores || []);
   if (currentUser?.posType === 'STORE') document.getElementById('hacRosterStoreCode').value = currentUser.dept || '';
   renderDynamicInputsForModule('HAC_ROSTER', 'dynamicFieldsContainer_HAC_ROSTER');
@@ -646,7 +651,7 @@ function hacExplainText(r) {
   if (r.autoText) parts.push(`<span class="font-semibold text-blue-700">${escapeHtml(r.autoText)}</span>`);
   (e?.previous || []).forEach(p => parts.push(`<span class="text-gray-500">Đã duyệt: ${escapeHtml(HAC_EXPLAIN_TYPES[p.type] || p.type)}, ${escapeHtml(p.reason)}</span>`));
   if (e) {
-    parts.push(`<b>${escapeHtml(HAC_EXPLAIN_TYPES[e.type] || e.type)}</b>: ${escapeHtml(e.reason)}${e.timeIn ? ` (${escapeHtml(e.timeIn)} – ${escapeHtml(e.timeOut)})` : ''}`);
+    parts.push(`<b>${escapeHtml(HAC_EXPLAIN_TYPES[e.type] || e.type)}</b>: ${escapeHtml(e.reason)}${e.timeIn ? ` (${escapeHtml(e.timeIn)} – ${escapeHtml(e.timeOut)}${e.timeIn2 ? `, ${escapeHtml(e.timeIn2)} – ${escapeHtml(e.timeOut2)}` : ''})` : ''}`);
     if (e.status === 'REJECTED') parts.push(`<span class="text-red-600">${escapeHtml(e.decidedByName || '')} từ chối: ${escapeHtml(e.rejectReason || '')}</span>`);
   } else if (!r.autoText && r.flags.length) parts.push('<i class="text-gray-500">Chưa giải trình</i>');
   return parts.join('<br>');
@@ -697,6 +702,7 @@ async function loadHacSelfBoard() {
   }).join('');
 }
 let hacExplainRow = null;
+const HAC_EXPLAIN_TIMES = [['timeIn', 'hacExplainTimeIn'], ['timeOut', 'hacExplainTimeOut'], ['timeIn2', 'hacExplainTimeIn2'], ['timeOut2', 'hacExplainTimeOut2']];
 function openHacExplainModal(workDate) {
   const r = hacSelfRows.find(x => x.workDate === workDate);
   if (!r) return;
@@ -708,8 +714,11 @@ function openHacExplainModal(workDate) {
   if (r.explain && types.includes(r.explain.type)) typeEl.value = r.explain.type;
   document.getElementById('hacExplainTitle').textContent = `✍️ Giải Trình Công — ${hacDayLabel(workDate)}`;
   document.getElementById('hacExplainInfo').innerHTML = `<div>${escapeHtml(r.shift)}. Giờ đến <b>${r.in || 'chưa có'}</b>, giờ về <b>${r.out || 'chưa có'}</b></div><div>${hacStatusChip(r)}</div>`;
-  document.getElementById('hacExplainTimeIn').value = r.explain?.timeIn || r.in || '';
-  document.getElementById('hacExplainTimeOut').value = r.explain?.timeOut || r.out || '';
+  // Ca gãy chấm 4 lần: thêm cặp ô buổi 2.
+  const split = r.slots.length === 2;
+  document.getElementById('hacExplainSlot2').classList.toggle('hidden', !split);
+  document.getElementById('hacExplainSlot1Label').classList.toggle('hidden', !split);
+  HAC_EXPLAIN_TIMES.forEach(([key, id], i) => { const slot = r.slots[i < 2 ? 0 : 1]; document.getElementById(id).value = r.explain?.[key] || slot?.[i % 2 ? 'out' : 'in'] || ''; });
   document.getElementById('hacExplainReason').value = r.explain?.reason || '';
   onHacExplainTypeChange();
   document.getElementById('hacExplainModal').classList.remove('hidden');
@@ -717,7 +726,7 @@ function openHacExplainModal(workDate) {
 function onHacExplainTypeChange() {
   const type = document.getElementById('hacExplainType').value;
   document.getElementById('hacExplainTimes').classList.toggle('hidden', type !== 'FORGOT');
-  ['hacExplainTimeIn', 'hacExplainTimeOut'].forEach(id => { document.getElementById(id).required = type === 'FORGOT'; });
+  HAC_EXPLAIN_TIMES.forEach(([, id], i) => { document.getElementById(id).required = type === 'FORGOT' && (i < 2 || hacExplainRow.slots.length === 2); });
   document.getElementById('hacExplainHint').textContent = HAC_EXPLAIN_HINTS[type] || 'Được duyệt thì chỉ ghi nhận lý do.';
 }
 function closeHacExplainModal() { document.getElementById('hacExplainModal').classList.add('hidden'); }
@@ -726,7 +735,7 @@ async function submitHacExplain(e) {
   const type = document.getElementById('hacExplainType').value;
   const val = (id) => document.getElementById(id).value;
   try {
-    await hacBoardApi('/explain', 'POST', { workDate: hacExplainRow.workDate, type, reason: val('hacExplainReason'), ...(type === 'FORGOT' ? { timeIn: val('hacExplainTimeIn'), timeOut: val('hacExplainTimeOut') } : {}) });
+    await hacBoardApi('/explain', 'POST', { workDate: hacExplainRow.workDate, type, reason: val('hacExplainReason'), ...(type === 'FORGOT' ? Object.fromEntries(HAC_EXPLAIN_TIMES.map(([key, id]) => [key, val(id)])) : {}) });
   } catch (err) { alert('⛔ ' + err.message); return; }
   closeHacExplainModal();
   showApprovalToast('✅ Đã gửi giải trình cho quản lý.');
@@ -920,8 +929,8 @@ function openHacEditAttendanceModal(id) {
   if (!r) return;
   document.getElementById('hacEditAttId').value = r.id;
   document.getElementById('hacEditAttRecordType').value = r.recordType;
-  document.getElementById('hacEditAttCheckIn').value = r.in ? `${r.workDate}T${r.in}` : '';
-  document.getElementById('hacEditAttCheckOut').value = r.out ? `${r.workDate}T${r.out}` : '';
+  document.getElementById('hacEditAttCheckIn').value = r.inAt;
+  document.getElementById('hacEditAttCheckOut').value = r.outAt;
   document.getElementById('hacEditAttNote').value = '';
   document.getElementById('hacEditAttendanceModal').classList.remove('hidden');
 }
@@ -1054,6 +1063,7 @@ function renderHacHoConfigForm() {
   document.getElementById('hacCfgBreakMinutes').value = cfg.breakMinutes ?? 60;
   document.getElementById('hacCfgLateGrace').value = cfg.lateGraceMinutes ?? 0;
   document.getElementById('hacCfgExplainDays').value = cfg.explainDays ?? 3;
+  renderHacSaturdayGroups();
 }
 
 async function submitHacHoConfig(e) {
@@ -1062,6 +1072,7 @@ async function submitHacHoConfig(e) {
   // khi lưu thất bại (409/mất mạng) — UI vẫn hiện cấu hình MỚI dù chưa hề lưu được, F5 mới lộ ra mất.
   const prevConfig = { ...(DB.attendanceHoConfig || {}) };
   DB.attendanceHoConfig = {
+    ...prevConfig, // giữ nhóm làm thứ 7
     startTime: document.getElementById('hacCfgStartTime').value || '08:00',
     endTime: document.getElementById('hacCfgEndTime').value || '17:00',
     breakMinutes: Number(document.getElementById('hacCfgBreakMinutes').value) || 0,
@@ -1072,6 +1083,73 @@ async function submitHacHoConfig(e) {
   const ok = await syncStorage('attendanceHoConfig', { baseline: prevConfig });
   if (!ok) { DB.attendanceHoConfig = prevConfig; return; }
   alert('✅ Đã lưu cấu hình giờ hành chính.');
+}
+
+// ===== Nhóm làm thứ 7 của khối HO (v32.95) — attendanceHoConfig.saturdayGroups, máy chủ kiểm ở lib/attendance.js cleanSaturdayGroups() =====
+let editingHacSaturdayId = null;
+const hacSaturdayGroups = () => DB.attendanceHoConfig?.saturdayGroups || [];
+function renderHacSaturdayGroups() {
+  const list = [...hacSaturdayGroups()].sort((a, b) => (a.to ? 1 : 0) - (b.to ? 1 : 0) || a.name.localeCompare(b.name, 'vi'));
+  document.getElementById('hacSaturdayEmpty').classList.toggle('hidden', list.length > 0);
+  document.getElementById('hacSaturdayBody').innerHTML = list.map(g => `
+    <tr class="border-b hover:bg-gray-50">
+      <td class="p-2 font-semibold">${escapeHtml(g.name)}</td>
+      <td class="p-2">${g.allDepts ? 'Toàn khối HO <span class="text-gray-500">(trừ phòng ban có nhóm riêng)</span>' : escapeHtml(g.depts.join(', '))}</td>
+      <td class="p-2 whitespace-nowrap">${escapeHtml(g.startTime)} – ${escapeHtml(g.endTime)}</td>
+      <td class="p-2">${g.credit === 0.5 ? '0,5' : '1'}</td>
+      <td class="p-2">${g.cycle === 'ALTERNATE' ? 'Cách tuần' : 'Hằng tuần'}</td>
+      <td class="p-2">${formatDateVN(g.from)}${g.to ? ` – ${formatDateVN(g.to)}` : ''}</td>
+      <td class="p-2">${g.standardDays ? g.standardDays.toLocaleString('vi-VN') : 'Theo mức chung'}</td>
+      <td class="p-2 whitespace-nowrap">
+        <button type="button" data-op="openHacSaturdayModal" data-arg0="${g.id}" class="text-indigo-600 hover:text-indigo-800 text-[11px] font-bold mr-2">✏️ Sửa</button>
+        <button type="button" data-op="deleteHacSaturdayGroup" data-arg0="${g.id}" class="bg-gray-200 text-gray-700 px-2 py-1 rounded text-[11px] font-bold hover:bg-gray-300">Xoá</button>
+      </td>
+    </tr>`).join('');
+}
+function openHacSaturdayModal(id) {
+  const g = hacSaturdayGroups().find(x => x.id === Number(id));
+  editingHacSaturdayId = g ? g.id : null;
+  document.getElementById('hacSaturdayForm').reset();
+  document.getElementById('hacSaturdayModalTitle').textContent = g ? '✏️ Sửa Nhóm Làm Thứ 7' : '📅 Thêm Nhóm Làm Thứ 7';
+  const v = g || { startTime: '08:00', endTime: '12:00', credit: 0.5, cycle: 'WEEKLY', from: hacLocalDay(new Date()), depts: [] };
+  const set = (field, value) => { document.getElementById(`hacSat${field}`).value = value ?? ''; };
+  set('Name', v.name); set('StartTime', v.startTime); set('EndTime', v.endTime); set('Credit', v.credit); set('Cycle', v.cycle); set('From', v.from); set('To', v.to); set('StandardDays', v.standardDays);
+  document.getElementById('hacSatStandardDays').disabled = !currentUser?.perms?.hrPayrollManage; // mẫu số tính lương, máy chủ cũng chặn
+  document.getElementById('hacSatAllDepts').checked = !!v.allDepts;
+  // Phòng ban đã chọn mà không còn trong danh mục vẫn hiện để bỏ tick được.
+  const depts = [...new Set([...(DB.depts || []), ...(v.depts || [])])];
+  document.getElementById('hacSatDepts').innerHTML = depts.map(d => `<label class="flex items-center gap-2 py-0.5"><input type="checkbox" value="${escapeHtml(d)}" ${v.depts?.includes(d) ? 'checked' : ''}><span>${escapeHtml(d)}</span></label>`).join('');
+  onHacSatAllDeptsChange();
+  document.getElementById('hacSaturdayModal').classList.remove('hidden');
+}
+function closeHacSaturdayModal() { document.getElementById('hacSaturdayModal').classList.add('hidden'); }
+function onHacSatAllDeptsChange() { document.getElementById('hacSatDepts').classList.toggle('hidden', document.getElementById('hacSatAllDepts').checked); }
+async function saveHacSaturdayGroups(next) {
+  const prev = { ...(DB.attendanceHoConfig || {}) };
+  DB.attendanceHoConfig = { ...prev, saturdayGroups: next };
+  const ok = await syncStorage('attendanceHoConfig', { baseline: prev });
+  if (!ok) DB.attendanceHoConfig = prev;
+  renderHacSaturdayGroups();
+  return ok;
+}
+async function submitHacSaturdayGroup(e) {
+  e.preventDefault();
+  const val = (field) => document.getElementById(`hacSat${field}`).value.trim();
+  const allDepts = document.getElementById('hacSatAllDepts').checked;
+  const depts = allDepts ? [] : [...document.querySelectorAll('#hacSatDepts input:checked')].map(el => el.value);
+  if (!allDepts && !depts.length) return alert('⛔ Vui lòng chọn ít nhất một phòng ban, hoặc tick Toàn khối HO.');
+  if (val('EndTime') <= val('StartTime')) return alert('⛔ Giờ ra phải sau giờ vào.');
+  const group = {
+    id: editingHacSaturdayId || Math.max(Date.now(), ...hacSaturdayGroups().map(g => g.id + 1)), name: val('Name'), allDepts, depts, startTime: val('StartTime'), endTime: val('EndTime'), credit: Number(val('Credit')),
+    cycle: val('Cycle'), from: val('From'), to: val('To') || null, standardDays: val('StandardDays') ? Number(val('StandardDays')) : null
+  };
+  const list = hacSaturdayGroups();
+  if (await saveHacSaturdayGroups(editingHacSaturdayId ? list.map(g => (g.id === editingHacSaturdayId ? group : g)) : [...list, group])) closeHacSaturdayModal();
+}
+async function deleteHacSaturdayGroup(id) {
+  const g = hacSaturdayGroups().find(x => x.id === Number(id));
+  if (!g || !confirm(`Xoá nhóm "${g.name}"? Các thứ 7 trước đây của nhóm này cũng không còn được tính là ngày làm. Nếu chỉ muốn dừng từ nay, hãy bấm Sửa và nhập "Đến ngày".`)) return;
+  await saveHacSaturdayGroups(hacSaturdayGroups().filter(x => x.id !== g.id));
 }
 
 function renderHacHolidayTable() {
@@ -1175,7 +1253,7 @@ function renderHacShiftTemplateTable() {
     <tr class="border-b hover:bg-gray-50">
       <td class="p-2 font-mono">${escapeHtml(t.shiftCode)}</td>
       <td class="p-2">${escapeHtml(t.shiftName)}${t.isNightShift ? ' 🌙' : ''}</td>
-      <td class="p-2">${escapeHtml(t.startTime)} - ${escapeHtml(t.endTime)}</td>
+      <td class="p-2">${escapeHtml(hacShiftTimes(t))}${t.startTime2 ? `<br><span class="text-gray-500">Ca gãy, chấm ${Number(t.punches) === 2 ? 2 : 4} lần</span>` : ''}</td>
       <td class="p-2">${t.standardHours}</td>
       <td class="p-2">${t.isActive === false ? '<span class="text-gray-400 font-bold">Ngừng dùng</span>' : '<span class="text-green-700 font-bold">Đang dùng</span>'}</td>
       <td class="p-2 whitespace-nowrap">
@@ -1201,6 +1279,7 @@ function openHacShiftTemplateModal() {
   editingHacShiftTemplateId = null;
   document.getElementById('hacShiftTemplateForm').reset();
   setHacShiftTemplateModalTitle(false);
+  onHacStSplitChange();
   document.getElementById('hacShiftTemplateModal').classList.remove('hidden');
 }
 
@@ -1216,10 +1295,20 @@ function editHacShiftTemplate(id) {
   document.getElementById('hacStBreakMinutes').value = t.breakMinutes ?? 0;
   document.getElementById('hacStStandardHours').value = t.standardHours ?? '';
   document.getElementById('hacStIsNightShift').checked = !!t.isNightShift;
+  document.getElementById('hacStIsSplit').checked = !!t.startTime2;
+  document.getElementById('hacStStartTime2').value = t.startTime2 || '';
+  document.getElementById('hacStEndTime2').value = t.endTime2 || '';
+  document.getElementById('hacStPunches').value = Number(t.punches) === 2 ? '2' : '4';
+  onHacStSplitChange();
   setHacShiftTemplateModalTitle(true);
   document.getElementById('hacShiftTemplateModal').classList.remove('hidden');
 }
 
+function onHacStSplitChange() {
+  const on = document.getElementById('hacStIsSplit').checked;
+  document.getElementById('hacStSplitBox').classList.toggle('hidden', !on);
+  ['hacStStartTime2', 'hacStEndTime2'].forEach(id => { document.getElementById(id).required = on; });
+}
 function closeHacShiftTemplateModal() {
   editingHacShiftTemplateId = null;
   document.getElementById('hacShiftTemplateModal').classList.add('hidden');
@@ -1239,6 +1328,10 @@ async function submitHacShiftTemplate(e) {
   if ((DB.shiftTemplates || []).some(t => t.shiftCode === shiftCode && t.id !== editingHacShiftTemplateId)) return alert('⛔ Mã Ca này đã tồn tại.');
   const breakMinutes = Number(document.getElementById('hacStBreakMinutes').value) || 0;
   const isNightShift = document.getElementById('hacStIsNightShift').checked;
+  // Ca gãy: buổi 2 và số lần phải chấm trong ngày.
+  const isSplit = document.getElementById('hacStIsSplit').checked;
+  const split = { startTime2: isSplit ? document.getElementById('hacStStartTime2').value : null, endTime2: isSplit ? document.getElementById('hacStEndTime2').value : null, punches: isSplit ? Number(document.getElementById('hacStPunches').value) : null };
+  if (isSplit && (!split.startTime2 || !split.endTime2)) return alert('⛔ Ca gãy phải nhập đủ giờ của buổi 2.');
   const prevList = DB.shiftTemplates || [];
   if (isEdit) {
     const idx = prevList.findIndex(t => t.id === editingHacShiftTemplateId);
@@ -1250,11 +1343,11 @@ async function submitHacShiftTemplate(e) {
     }
     const next = [...prevList];
     // Giữ nguyên id + isActive (bật/tắt qua nút "Ngừng dùng"/"Bật lại" riêng, form không có ô này).
-    next[idx] = { ...prevList[idx], shiftCode, shiftName, startTime, endTime, breakMinutes, isNightShift, standardHours };
+    next[idx] = { ...prevList[idx], shiftCode, shiftName, startTime, endTime, ...split, breakMinutes, isNightShift, standardHours };
     DB.shiftTemplates = next;
   } else {
     const nextId = (prevList.reduce((m, t) => Math.max(m, Number(t.id) || 0), 0)) + 1;
-    DB.shiftTemplates = [...prevList, { id: nextId, shiftCode, shiftName, startTime, endTime, breakMinutes, isNightShift, standardHours, isActive: true }];
+    DB.shiftTemplates = [...prevList, { id: nextId, shiftCode, shiftName, startTime, endTime, ...split, breakMinutes, isNightShift, standardHours, isActive: true }];
   }
   // LỖI ĐÃ VÁ (rà soát toàn hệ thống 10/2026) — thiếu baseline gây 409 giả.
   const ok = await syncStorage('shiftTemplates', { baseline: prevList });
