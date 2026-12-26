@@ -6918,7 +6918,7 @@ router.post('/leaveRequests/:id/approve', async (req, res) => {
       if (!act.final) { // còn bước sau: chưa trừ phép, chưa ghi công
         const passed = await withLockedRecordForCollection('leaveRequests', itemId, (item) => {
           if (item.status !== 'PENDING' || assertLeaveApprover(freshUser, item, flow).final) throw new HttpError(409, 'Đơn này vừa thay đổi, vui lòng Làm Mới');
-          return { ...item, approval: pass(item), updatedAt: attendance.nowVN() };
+          return { ...infoRequest.settle(item, freshUser, attendance.nowVN()), approval: pass(item), updatedAt: attendance.nowVN() };
         });
         return { item: passed, nextStep: true };
       }
@@ -6939,7 +6939,7 @@ router.post('/leaveRequests/:id/approve', async (req, res) => {
         approved = await withLockedRecordForCollection('leaveRequests', itemId, (item) => {
           if (!assertLeaveApprover(freshUser, item, flow).final) throw new HttpError(409, 'Đơn này vừa thay đổi, vui lòng Làm Mới');
           const approval = pass(item);
-          return { ...attendance.applyApproveLeaveRequest(item, freshUser.username, freshUser.name, []).updated, ...(approval ? { approval } : {}), tracked: true, effects: true };
+          return { ...attendance.applyApproveLeaveRequest(infoRequest.settle(item, freshUser, attendance.nowVN()), freshUser.username, freshUser.name, []).updated, ...(approval ? { approval } : {}), tracked: true, effects: true };
         });
       } catch (err) {
         await leaveEffects.changeBalance(pendingItem, leaveEffects.undoDeduct);
@@ -7166,7 +7166,7 @@ router.post('/shiftSwapRequests/:id/approve', async (req, res) => {
         if (!targetProfile || targetProfile.status !== 'ACTIVE') {
           throw new HttpError(400, `Nhân viên nhận ca (mã "${item.targetEmployeeCode}") không còn đang hoạt động — không thể duyệt đổi ca này`);
         }
-        const { updatedSwap, updatedRoster } = attendance.applyApproveShiftSwap(item, targetRoster, rosterList, freshUser.username, freshUser.name);
+        const { updatedSwap, updatedRoster } = attendance.applyApproveShiftSwap(infoRequest.settle(item, freshUser, attendance.nowVN()), targetRoster, rosterList, freshUser.username, freshUser.name);
         updatedRosterId = updatedRoster.id; updatedRosterPatch = updatedRoster;
         return updatedSwap;
       });

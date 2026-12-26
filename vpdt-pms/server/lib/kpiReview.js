@@ -91,13 +91,14 @@ const applyDraft = (review, input) => { if (review.status !== 'DRAFT') throw new
 // Lên kế hoạch muộn vẫn được: phiếu gửi đánh giá khi kế hoạch chưa duyệt thì quản lý chấm điểm cũng là duyệt kế hoạch (late).
 const planKey = (tasks) => JSON.stringify(tasks.map(t => [t.title, t.output, t.due, t.dueNote]));
 const hashOf = (tasks) => crypto.createHash('sha1').update(planKey(tasks)).digest('hex');
+const assertRedone = (review) => { if (review.plan?.status === 'REJECT' && review.plan.key === hashOf(review.tasks)) throw new HttpError(400, 'Kế hoạch này đã bị từ chối, vui lòng lập lại trước khi gửi'); };
 function checkPlan(review) {
   if (!review.tasks.length) throw new HttpError(400, 'Vui lòng nhập ít nhất một công việc');
   const noTitle = review.tasks.findIndex(t => !t.title); if (noTitle >= 0) throw new HttpError(400, `Công việc ${noTitle + 1} chưa nhập tên`);
 }
 function sendPlan(review, person, user, ctx, at) {
   if (review.status !== 'DRAFT') throw new HttpError(409, 'Phiếu này đã gửi đánh giá rồi'); checkPlan(review);
-  if (review.plan?.status === 'OK') throw new HttpError(409, 'Kế hoạch này đã được duyệt'); if (review.plan?.status === 'REJECT' && review.plan.key === hashOf(review.tasks)) throw new HttpError(400, 'Kế hoạch này đã bị từ chối, vui lòng lập lại trước khi gửi'); if (!nextOf(review, person, ctx)) throw new HttpError(400, 'Chưa có ai đánh giá KPI cho bạn, vui lòng báo Nhân Sự khai ở Cấu Hình Đánh Giá KPI');
+  if (review.plan?.status === 'OK') throw new HttpError(409, 'Kế hoạch này đã được duyệt'); assertRedone(review); if (!nextOf(review, person, ctx)) throw new HttpError(400, 'Chưa có ai đánh giá KPI cho bạn, vui lòng báo Nhân Sự khai ở Cấu Hình Đánh Giá KPI');
   return stamp({ ...review, plan: { status: 'SENT', at } }, user, 'PLAN_SEND', at);
 }
 const canDecidePlan = (review, person, user, ctx) => review?.status === 'DRAFT' && review.plan?.status === 'SENT' && person.user?.username !== user.username && (ctx.hr(user) || levelOf(person, user, ctx) > 0);
@@ -125,7 +126,7 @@ function turnOf(review, person, user, ctx) {
 const stamp = (review, user, action, at, more = {}) => ({ ...review, log: [...(review.log || []), { action, by: user.username, name: user.name || user.username, at, ...more }].slice(-200) });
 function submit(review, person, user, ctx, at) {
   if (review.status !== 'DRAFT') throw new HttpError(409, 'Phiếu này đã gửi rồi');
-  checkPlan(review);
+  checkPlan(review); assertRedone(review);
   const miss = review.criteria.find(c => c.self === null); if (miss) throw new HttpError(400, `Vui lòng tự chấm điểm "${miss.name}"`);
   const next = { ...review, status: 'REVIEW', returned: null, passed: [], scoredBy: null, finalScore: null };
   if (!nextOf(next, person, ctx)) throw new HttpError(400, 'Chưa có ai đánh giá KPI cho bạn, vui lòng báo Nhân Sự khai ở Cấu Hình Đánh Giá KPI');
@@ -174,7 +175,7 @@ const STAGE = { NONE: 'Chưa lập kế hoạch', PLAN: 'Đang lập kế hoạc
 function stageOf(review, person, ctx) {
   if (!review) return 'NONE';
   if (review.status === 'DONE') return 'DONE';
-  if (review.status === 'DRAFT') return review.returned ? (review.returned.kind === 'REJECT' ? 'REJECTED' : 'MORE') : review.plan?.status === 'SENT' ? 'PLAN_WAIT' : review.plan?.status === 'REJECT' ? 'REJECTED' : review.plan?.status === 'RETURN' ? 'MORE' : review.criteria.some(c => c.self !== null) ? 'SELF' : review.plan?.status === 'OK' ? 'PLANNED' : 'PLAN';
+  if (review.status === 'DRAFT') return review.plan?.status === 'SENT' ? 'PLAN_WAIT' : review.returned ? (review.returned.kind === 'REJECT' ? 'REJECTED' : 'MORE') : review.plan?.status === 'REJECT' ? 'REJECTED' : review.plan?.status === 'RETURN' ? 'MORE' : review.criteria.some(c => c.self !== null) ? 'SELF' : review.plan?.status === 'OK' ? 'PLANNED' : 'PLAN';
   const next = nextOf(review, person, ctx); return !next ? 'STUCK' : next.hr ? 'HR' : review.scoredBy ? 'UPPER' : 'LEVEL1';
 }
 // Nhân viên chỉ thấy điểm quản lý khi quản lý đã chấm xong, không thấy bản chấm dở.

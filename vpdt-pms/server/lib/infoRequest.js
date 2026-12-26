@@ -15,4 +15,6 @@ function answer(rec, reply, at) {
   const text = clean(reply, 'Vui lòng nhập nội dung bổ sung');
   return { ...rec, infoRequests: list(rec).map((x, i, a) => (i === a.length - 1 ? { ...x, answer: text, answeredAt: at } : x)) };
 }
-module.exports = { ask, answer, openOf, list };
+// Duyệt qua khi nhân viên chưa trả lời: đóng câu hỏi để người ở bước sau hỏi được.
+const settle = (rec, user, at) => (openOf(rec) ? answer(rec, `${user.name || user.username} đã duyệt, không cần bổ sung nữa`, at) : rec);
+module.exports = { ask, answer, settle, openOf, list };

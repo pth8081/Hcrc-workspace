@@ -250,6 +250,7 @@ router.post('/explain', async (req, res) => {
     const emp = toEmployee(profile, people), ctx = await loadFlow(people), approval = flow.newApproval('EXPLAIN', ctx.config);
     if (!flow.waiting(req.freshUser, approval, ctx).usernames.length) throw new HttpError(409, 'Chưa có ai duyệt được giải trình của bạn. Nhờ Nhân Sự hoặc Quản Trị Viên khai người duyệt ở Cấu Hình → Quy Trình Duyệt');
     await assertPeriodOpen(workDate);
+    let resumed = null; // đang bị hỏi bổ sung: gửi lại thì tiếp tục đúng bước đang chờ, không quay về bước đầu
     await withAppLock(`attendanceRecords:${emp.code}:${workDate}`, async () => {
       const { rows, hoConfig } = await buildRows([emp], workDate, workDate);
       const dayData = await shiftData(emp.code, workDate);
@@ -260,18 +261,21 @@ router.post('/explain', async (req, res) => {
       const asked = current?.explain?.status === 'PENDING' ? current.explain : null; // người duyệt yêu cầu bổ sung thì gửi lại được cả khi đã quá hạn
       if (!infoRequest.openOf(asked) && board.daysBetween(workDate, attendance.localDateStr(new Date())) > limit) throw new HttpError(400, `Đã quá hạn giải trình (${limit} ngày). Vui lòng liên hệ Nhân Sự.`);
       // Dựng lại trên bản mới nhất trong khoá dòng: Nhân Sự có thể vừa sửa tay bản ghi này.
-      const withExplain = (rec) => ({ ...rec, explain: { ...attendance.buildExplain(req.body, row.flags, rec, req.freshUser, shift, row.slots.length === 2), approval, ...resent(rec.explain) } });
+      const withExplain = (rec) => {
+        const old = rec.explain?.status === 'PENDING' ? rec.explain : null, open = infoRequest.openOf(old); resumed = open && old.approval ? { by: open.by, approval: old.approval } : null;
+        return { ...rec, explain: { ...attendance.buildExplain(req.body, row.flags, rec, req.freshUser, shift, row.slots.length === 2), approval: resumed?.approval || approval, ...resent(old) } };
+      };
       if (current) await withLockedRecordForCollection('attendanceRecords', current.id, withExplain);
       else { const rec = withExplain(attendance.absentRecord(emp.code, workDate, emp.workModel)); await createForCollection('attendanceRecords', () => rec, { skipExisting: true }); }
     });
-    await notify(flow.waiting(req.freshUser, approval, ctx).usernames, 'Giải trình công cần bạn duyệt', `${emp.name}: ngày ${vnDate(workDate)}`);
+    await notify([...new Set([...(resumed ? [resumed.by] : []), ...flow.waiting(req.freshUser, resumed?.approval || approval, ctx).usernames])], resumed ? `${emp.name} đã bổ sung giải trình công` : 'Giải trình công cần bạn duyệt', `${emp.name}: ngày ${vnDate(workDate)}`);
     res.json({ ok: true });
   } catch (err) { sendCatchError(res, err, 'POST /api/attendance-board/explain'); }
 });
 
 // Giải trình gửi lại giữ các lần yêu cầu bổ sung trước đó.
 function resent(old) {
-  if (old?.status !== 'PENDING' || !old.infoRequests?.length) return {};
+  if (!old?.infoRequests?.length) return {};
   return { infoRequests: infoRequest.openOf(old) ? infoRequest.answer(old, 'Đã gửi lại giải trình', attendance.nowVN()).infoRequests : old.infoRequests };
 }
 router.post('/request-info', async (req, res) => {
@@ -321,8 +325,8 @@ router.post('/decide', async (req, res) => {
         // Còn bước sau: chưa đụng tới giờ công.
         const approval = approve && rec.explain?.approval ? flow.passStep(rec.explain.approval, req.freshUser, people.userByName.get(profile.username) || null, ctx, attendance.nowVN()) : rec.explain?.approval;
         const next = approve && !act.final && rec.explain?.status === 'PENDING'
-          ? { ...rec, explain: { ...rec.explain, approval } }
-          : attendance.decideExplain(approval ? { ...rec, explain: { ...rec.explain, approval } } : rec, approve, req.freshUser, req.body?.reason, toEmployee(profile, people), appData);
+          ? { ...rec, explain: { ...infoRequest.settle(rec.explain, req.freshUser, attendance.nowVN()), approval } }
+          : attendance.decideExplain(approval ? { ...rec, explain: { ...(approve ? infoRequest.settle(rec.explain, req.freshUser, attendance.nowVN()) : rec.explain), approval } } : rec, approve, req.freshUser, req.body?.reason, toEmployee(profile, people), appData);
         after = next.explain;
         return next;
       });
