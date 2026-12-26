@@ -45,6 +45,7 @@
 const { HttpError } = require('./httpErrors');
 const { findActiveContractByEmployeeCode, findContractsByEmployeeCode } = require('./laborContract');
 const attendance = require('./attendance');
+const overtime = require('./overtime');
 const { resolveWorkModelForEmployeeCode, findCompletedOffboardingForProfile } = attendance;
 
 function nowVN() {
@@ -342,6 +343,13 @@ function computeEmployeePayslip(employeeCode, period, appData, rateConfig) {
     false);
 
   let ot150 = 0, ot200 = 0, ot300 = 0;
+  // Đơn làm thêm Nhân Sự đã chốt "Tính lương" cho kỳ này (routes/overtime.js), hệ số đã ghi trên đơn lúc chốt.
+  const otRequests = (appData.overtimeRequests || []).filter(r => r.employeeCode === employeeCode);
+  const otNotes = { 150: [], 200: [], 300: [] };
+  for (const line of overtime.payLines(otRequests, hourlyRate)) {
+    if (line.rate >= 3) ot300 += line.amount; else if (line.rate >= 2) ot200 += line.amount; else ot150 += line.amount;
+    otNotes[line.rate >= 3 ? 300 : line.rate >= 2 ? 200 : 150].push(`${line.hours.toLocaleString('vi-VN')} giờ × ${line.rate.toLocaleString('vi-VN')}`);
+  }
   for (const r of records) {
     if (r.recordType !== 'OVERTIME' || !r.hoursWorked) continue;
     const multiplier = r.isHolidayWork ? Number(rateConfig.otMultiplierHoliday) || 3
@@ -350,9 +358,9 @@ function computeEmployeePayslip(employeeCode, period, appData, rateConfig) {
     const amount = Number(r.hoursWorked) * hourlyRate * multiplier;
     if (multiplier >= 3) ot300 += amount; else if (multiplier >= 2) ot200 += amount; else ot150 += amount;
   }
-  addDetail(details, 'OT_150', ot150, `Làm thêm giờ hệ số ${rateConfig.otMultiplierNormal}`, false);
-  addDetail(details, 'OT_200', ot200, `Làm thêm giờ hệ số ${rateConfig.otMultiplierWeekend}`, false);
-  addDetail(details, 'OT_300', ot300, `Làm thêm giờ hệ số ${rateConfig.otMultiplierHoliday}`, false);
+  addDetail(details, 'OT_150', ot150, otNotes[150].length ? `Đơn làm thêm: ${otNotes[150].join(', ')}` : `Làm thêm giờ hệ số ${rateConfig.otMultiplierNormal}`, false);
+  addDetail(details, 'OT_200', ot200, otNotes[200].length ? `Đơn làm thêm: ${otNotes[200].join(', ')}` : `Làm thêm giờ hệ số ${rateConfig.otMultiplierWeekend}`, false);
+  addDetail(details, 'OT_300', ot300, otNotes[300].length ? `Đơn làm thêm: ${otNotes[300].join(', ')}` : `Làm thêm giờ hệ số ${rateConfig.otMultiplierHoliday}`, false);
 
   if (unpaidDays > 0) addDetail(details, 'UNPAID_LEAVE_DEDUCT', unpaidDays * dailyRate, `${unpaidDays.toLocaleString('vi-VN')} ngày nghỉ không lương × ${Math.round(dailyRate).toLocaleString('vi-VN')}đ/ngày`, false);
 
@@ -453,6 +461,7 @@ function assertCanDeletePeriod(period) {
 function applySubmitForApproval(period, actorUsername, actorName, payslips) {
   assertTransition(period, ['DRAFT'], 'Gửi duyệt');
   if (!period.employeeCount) throw new HttpError(400, 'Vui lòng tính lương trước khi gửi duyệt');
+  if (period.overtimeChangedAtMs && !(period.calculatedAtMs > period.overtimeChangedAtMs)) throw new HttpError(409, 'Nhân Sự vừa chốt hoặc mở lại đơn làm thêm của kỳ này — vui lòng bấm Tính Lương lại trước khi gửi duyệt');
   const negativeSlips = (payslips || []).filter(s => Number(s.netPay) < 0);
   if (negativeSlips.length) {
     const codes = negativeSlips.slice(0, 5).map(s => s.employeeCode).join(', ');

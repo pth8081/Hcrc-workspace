@@ -724,7 +724,7 @@ const PERM_KEY_VN_LABELS = {
   "moduleAccess.hr": "Quyền Vào Module — Nhân Sự",
   "moduleAccess.hrAttendance": "Quyền Vào Module — Nhân Sự > Công & Phép",
   "moduleAccess.hrAttendanceApproveTab": "Quyền Vào Module — Nhân Sự > Công & Phép > Duyệt Đơn",
-  "moduleAccess.hrAttendanceManageTab": "Quyền Vào Module — Nhân Sự > Công & Phép > Quản Lý",
+  "moduleAccess.hrAttendanceManageTab": "Quyền Vào Module — Nhân Sự > Công & Phép > Quản Lý, Cấu Hình",
   "moduleAccess.hrAttendanceRosterTab": "Quyền Vào Module — Nhân Sự > Công & Phép > Lịch Trực/Ca",
   "moduleAccess.hrAttendanceSelf": "Quyền Vào Module — Nhân Sự > Công & Phép > Của Tôi",
   "moduleAccess.hrContract": "Quyền Vào Module — Nhân Sự > Hợp Đồng Lao Động",

@@ -151,6 +151,7 @@ stubModule('lib/auth', {
 
 const payroll = require('../lib/payroll');
 require('./_attendanceStoreStub')();
+require('./_overtimeStoreStub')([]);
 const createRoutes = require('../routes/create');
 const recordRoutes = require('../routes/records');
 const payrollRoutes = require('../routes/payroll');

@@ -2712,7 +2712,7 @@ const BUSINESS_MODULES = [
   { key: 'hrAttendanceSelf', label: 'Công & Phép — Của Tôi', parent: 'hrAttendance' },
   { key: 'hrAttendanceApproveTab', label: 'Công & Phép — Duyệt Đơn', parent: 'hrAttendance' },
   { key: 'hrAttendanceRosterTab', label: 'Công & Phép — Lịch Trực/Ca', parent: 'hrAttendance' },
-  { key: 'hrAttendanceManageTab', label: 'Công & Phép — Quản Lý', parent: 'hrAttendance' },
+  { key: 'hrAttendanceManageTab', label: 'Công & Phép — Quản Lý, Cấu Hình', parent: 'hrAttendance' },
   // "Lương" — module con MỚI của "Nhân Sự" (Module Lương, xem lib/payroll.js đầu file phía server).
   // MỞ CHO MỌI NGƯỜI (cùng khuôn hrProfile/hrAttendance) vì mọi nhân viên đều tự xem phiếu lương CỦA
   // CHÍNH MÌNH — khối "Quản Lý Kỳ Lương" tự ẩn/hiện theo hrPayrollManage/hrPayrollApprove, xem
@@ -12659,6 +12659,7 @@ async function onClickNotifItem(id, linkTo) {
   } catch (err) { /* không chặn điều hướng nếu đánh dấu đã đọc lỗi */ }
   document.getElementById('notifDropdownPanel')?.classList.add('hidden');
   try {
+    if (linkTo === '/overtime') { await switchTab('hrAttendance'); return; }
     const payslipMatch = /^\/payroll\/my-payslips\/(\d+)$/.exec(linkTo || '');
     if (payslipMatch) {
       await switchTab('hrPayroll');
@@ -15011,6 +15012,7 @@ bindCspDelegation('muaHangSection');
 // bindOperationDelegation(), module-vanhanh.js), giữ nguyên tác dụng của dòng cũ mà không double-dispatch.
 bindCspDelegation('hacLeaveRequestModal');
 bindCspDelegation('hacSwapRequestModal');
+bindCspDelegation('hacOtManualModal');
 bindCspDelegation('hacRosterModal');
 bindCspDelegation('hacManualAttendanceModal');
 bindCspDelegation('hacExplainModal');

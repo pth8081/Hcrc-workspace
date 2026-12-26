@@ -2115,6 +2115,26 @@ BEGIN
 END
 GO
 
+/* OvertimeRequests (v32.99) — đơn đăng ký làm thêm (routes/overtime.js). Settlement: PAY (tính lương, PayMonth = kỳ lương nhận tiền) hoặc
+   COMP (cộng quỹ nghỉ bù). Quỹ nghỉ bù không lưu số dư, luôn tính từ bảng này và đơn nghỉ loại Nghỉ bù. */
+IF OBJECT_ID('dbo.OvertimeRequests', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.OvertimeRequests (
+        Id            BIGINT         NOT NULL CONSTRAINT PK_OvertimeRequests PRIMARY KEY,
+        CreatedAt     DATETIME2(3)   NOT NULL DEFAULT SYSUTCDATETIME(),
+        EmployeeCode  NVARCHAR(50)   NOT NULL,
+        WorkDate      DATE           NOT NULL,
+        Status        NVARCHAR(20)   NOT NULL,
+        Settlement    NVARCHAR(10)   NULL,
+        PayMonth      NVARCHAR(7)    NULL,
+        Payload       NVARCHAR(MAX)  NOT NULL
+    );
+    CREATE INDEX IX_OvertimeRequests_Employee ON dbo.OvertimeRequests (EmployeeCode, WorkDate);
+    CREATE INDEX IX_OvertimeRequests_Date ON dbo.OvertimeRequests (WorkDate, Status);
+    CREATE INDEX IX_OvertimeRequests_PayMonth ON dbo.OvertimeRequests (PayMonth);
+END
+GO
+
 /* AppDataMigrations — LỖI THẬT PRODUCTION đã vá (12/2026, người dùng báo "đã xoá hết Kỳ Kiểm Kê mà mỗi
    lần lên code mới lại xuất hiện lại"): migrateLegacyAppDataCollection() (lib/recordStore.js) trước đây
    coi "bảng đích hiện ĐANG RỖNG" là dấu hiệu CHƯA di trú — nhưng bảng rỗng cũng xảy ra khi người dùng đã

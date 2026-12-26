@@ -57,7 +57,7 @@ async function main() {
   const pane = async (label) => { await page.evaluate(l => [...document.querySelectorAll('#hacViewManage button, #hacViewApprove button')].find(b => b.offsetParent && b.textContent.includes(l)).click(), label); await page.waitForTimeout(250); };
 
   await run.run('Admin khai kết nối: Kiểm Tra, Lưu, Đồng Bộ Ngay; danh sách lượt chưa khớp hiện lý do', async () => {
-    await login(ADMIN, 'MANAGE'); await pane('Máy Chấm Công');
+    await login(ADMIN, 'CONFIG'); await pane('Máy Chấm Công');
     assert(await page.isVisible('#hacSourceForm'), 'Admin thấy form');
     for (const [id, v] of Object.entries({ hacSrcHost: 'may-chu-cham-cong', hacSrcPort: '1433', hacSrcDatabase: 'CHAMCONG', hacSrcUser: 'hws_doc', hacSrcPassword: 'mk', hacSrcSyncFrom: '2026-12-14' })) await page.fill('#' + id, v);
     await page.check('#hacSrcEnabled'); await page.click('#hacSourceForm button[type=submit]'); await page.waitForTimeout(300);
@@ -69,7 +69,7 @@ async function main() {
   });
   await run.run('Lượt Chấm Gốc: hiện tên nhân viên, nơi chấm; lọc lượt chưa khớp; báo tình trạng lưu', async () => {
     assert((await page.textContent('#hacSrcArchive')).includes('Đã lưu lượt chấm gốc từ'), await page.textContent('#hacSrcArchive'));
-    await page.click('#hacManagePaneBar >> text=Lượt Chấm Gốc'); await page.fill('#hacPunchFrom', '2026-12-14'); await page.click('[data-op="reloadHacPunches"]'); await page.waitForFunction(() => document.querySelectorAll('#hacPunchBody tr').length === 50);
+    await page.click('#btnHacViewManage'); await page.click('#hacManagePaneBar >> text=Lượt Chấm Gốc'); await page.fill('#hacPunchFrom', '2026-12-14'); await page.click('[data-op="reloadHacPunches"]'); await page.waitForFunction(() => document.querySelectorAll('#hacPunchBody tr').length === 50);
     const t = await page.textContent('#hacPunchBody'); assert(t.includes('Trần Thị B') && t.includes('Văn phòng HO'), t.slice(0, 300)); await page.click('[data-op="gotoHacPunchPage"]:not([disabled])'); await page.waitForFunction(() => document.querySelector('#hacPunchPager').textContent.includes('Trang 2/'));
     if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/7-luot-cham-goc.png` });
     await page.fill('#hacPunchQ', 'pham thi s'); await page.click('[data-op="reloadHacPunches"]'); await page.waitForFunction(() => { const r = [...document.querySelectorAll('#hacPunchBody tr')]; return r.length && r.every(x => x.textContent.includes('Phạm Thị S')); });
@@ -77,7 +77,7 @@ async function main() {
     await page.click('#hacManagePaneBar >> text=Bảng Công');
   });
   await run.run('Nhân Sự: không thấy thông tin máy chủ, vẫn xem được tình trạng đồng bộ', async () => {
-    await login(HR, 'MANAGE'); await pane('Máy Chấm Công');
+    await login(HR, 'CONFIG'); await pane('Máy Chấm Công');
     assert(!(await page.isVisible('#hacSourceForm'))); assert((await text('#hacSrcState')).length > 5);
   });
   await run.run('Của Tôi: đúng tình trạng, ngày nghỉ phép tự điền giải trình, nút chỉ hiện ở ngày còn hạn', async () => {

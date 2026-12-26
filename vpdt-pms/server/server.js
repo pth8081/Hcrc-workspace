@@ -279,6 +279,7 @@ app.use('/api/admin/attendance-clock-api-keys', attendanceClockAdminRoutes);
 app.use('/api/attendance', attendanceClockPunchRoutes);
 app.use('/api/attendance-board', attendanceBoardRoutes);
 app.use('/api/shift-roster', shiftRosterImportRoutes);
+app.use('/api/overtime', require('./routes/overtime'));
 // Nhân Sự > Lương (Module Lương) + Thông báo trong app dùng chung — xem lib/payroll.js/lib/notifications.js.
 app.use('/api/notifications', notificationsRoutes);
 app.use('/api/payroll', payrollRoutes);

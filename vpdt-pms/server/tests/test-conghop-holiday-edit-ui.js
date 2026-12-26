@@ -40,7 +40,7 @@ async function loginAs(page, user) {
 async function openManageHolidayView(page) {
   await page.evaluate(async () => {
     await switchTab('hrAttendance');
-    setHrAttendanceView('MANAGE');
+    setHrAttendanceView('CONFIG');
   });
 }
 

@@ -1694,6 +1694,7 @@ async function cascadeEmployeeCodeRename(oldCode, newCode) {
     const opts = ['attendanceRecords', 'shiftRoster'].includes(collection) ? { where: { col: 'EmployeeCode', value: oldCode } } : undefined;
     await renameFieldValueInCollection(collection, (item) => renameSimpleFields(item, fields, oldCode, newCode), opts);
   }
+  await require('./overtimeStore').renameOvertimeEmployee(oldCode, newCode); // đơn làm thêm ở bảng riêng
 }
 
 // cascadeStoreRename/cascadeCustomPosTypeJobTitleRename export riêng (ngoài renameCatalogEntry()) cho

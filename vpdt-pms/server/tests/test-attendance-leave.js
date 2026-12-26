@@ -564,15 +564,17 @@ async function partB() {
     // ĐÃ ĐỔI từ 06-01→06-06/07-01→07-06 (6 ngày LỊCH, có dính Thứ 7) sang 06-01→06-08/07-01→07-08 (6 ngày
     // LÀM VIỆC thật — Mon-Fri + Mon tuần sau, tính bằng node script) để giữ nguyên đúng "6 ngày" như thiết
     // kế test gốc, không đổi ý nghĩa của kịch bản vượt quỹ phép bên dưới.
-    await test('POST /api/create/leaveRequests — 2 đơn 6 ngày làm việc không trùng ngày, đều hợp lệ RIÊNG LẺ lúc tạo (còn 10/12 ngày)', async () => {
+    await test('POST /api/create/leaveRequests — đơn 1 (6 ngày) được nộp; đơn 2 (6 ngày) bị chặn NGAY LÚC NỘP vì đơn 1 đang chờ đã tạm trừ phép (v32.99)', async () => {
       const r1 = await call('staff1', 'POST', '/api/create/leaveRequests', { leaveType: 'ANNUAL', fromDate: '2026-06-01', toDate: '2026-06-08', reason: 'Đơn 1' });
       assert.strictEqual(r1.status, 200, JSON.stringify(r1.json));
       assert.strictEqual(r1.json.item.daysCount, 6, 'Loại 2 ngày cuối tuần (06-06/06-07) khỏi 8 ngày lịch -> đúng 6 ngày làm việc');
       overQuotaLeaveId1 = r1.json.item.id;
       const r2 = await call('staff1', 'POST', '/api/create/leaveRequests', { leaveType: 'ANNUAL', fromDate: '2026-07-01', toDate: '2026-07-08', reason: 'Đơn 2' });
-      assert.strictEqual(r2.status, 200, JSON.stringify(r2.json));
-      assert.strictEqual(r2.json.item.daysCount, 6, 'Loại 2 ngày cuối tuần (07-04/07-05) khỏi 8 ngày lịch -> đúng 6 ngày làm việc');
-      overQuotaLeaveId2 = r2.json.item.id;
+      assert.strictEqual(r2.status, 400, JSON.stringify(r2.json));
+      // Đơn nộp từ bản cũ (trước khi có tạm trừ) vẫn có thể đang chờ: chèn thẳng vào kho để giữ kiểm tra chặn LÚC DUYỆT bên dưới.
+      const old = { ...JSON.parse(JSON.stringify(STORE.leaveRequests.find(x => x.id === overQuotaLeaveId1))), id: 990002, fromDate: '2026-07-01', toDate: '2026-07-08', daysCount: 6, reason: 'Đơn 2' };
+      STORE.leaveRequests.push(old);
+      overQuotaLeaveId2 = old.id;
     });
     await test('POST /api/records/leaveRequests/:id/approve — duyệt đơn 1 (6 ngày) thành công, usedDays 2 -> 8', async () => {
       const r = await call('mgr1', 'POST', `/api/records/leaveRequests/${overQuotaLeaveId1}/approve`, {});
@@ -585,6 +587,7 @@ async function partB() {
       assert.strictEqual(STORE.leaveBalances.find(b => b.id === leaveBalanceId).usedDays, 8, 'usedDays KHÔNG được đổi khi đơn 2 bị chặn');
       const req2 = STORE.leaveRequests.find(x => x.id === overQuotaLeaveId2);
       assert.strictEqual(req2.status, 'PENDING', 'Đơn 2 phải GIỮ NGUYÊN PENDING (chưa hề bị đổi sang APPROVED) vì bị chặn TRƯỚC khi cập nhật trạng thái');
+      STORE.leaveRequests = STORE.leaveRequests.filter(x => x.id !== overQuotaLeaveId2); // đơn chèn thẳng ở trên, bỏ đi để không tạm trừ phép các kịch bản sau
     });
 
     let cancelableLeaveId;

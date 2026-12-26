@@ -16,6 +16,7 @@ const { getAllForCollection, insertRecord, deleteRecordById, deleteRecordForColl
 const { queryAttendance } = require('../lib/attendanceStore');
 const { findProfileByUsername } = require('../lib/employeeProfile');
 const { notifyUsers } = require('../lib/notifications');
+const { queryOvertime } = require('../lib/overtimeStore');
 const payroll = require('../lib/payroll');
 const { hasModuleAccessServer } = require('../lib/recordViewScope');
 const { insertSystemLog } = require('../lib/systemLogStore');
@@ -55,11 +56,12 @@ function logPayrollAction(req, actionType, targetObject, description) {
 
 async function buildComputationAppData(req, period) {
   const { start, end } = payroll.periodDateRange(period);
-  const [plainAppData, laborContracts, attendanceRecords, hrProcesses] = await Promise.all([
-    getAllAppData(), getAllForCollection('laborContracts'), queryAttendance({ from: start, to: end }), getAllForCollection('hrProcesses')
+  const [plainAppData, laborContracts, attendanceRecords, hrProcesses, overtimeRequests] = await Promise.all([
+    getAllAppData(), getAllForCollection('laborContracts'), queryAttendance({ from: start, to: end }), getAllForCollection('hrProcesses'),
+    queryOvertime({ payMonth: `${period.periodYear}-${String(period.periodMonth).padStart(2, '0')}`, statuses: ['SETTLED'], settlement: 'PAY', allowMissing: true })
   ]);
   const rateConfig = Object.assign(payroll.defaultRateConfig(), plainAppData.payrollRateConfig || {});
-  const appData = Object.assign({}, plainAppData, { laborContracts, attendanceRecords, hrProcesses, users: req.allUsers });
+  const appData = Object.assign({}, plainAppData, { laborContracts, attendanceRecords, hrProcesses, overtimeRequests, users: req.allUsers });
   return { appData, rateConfig };
 }
 
@@ -157,6 +159,7 @@ router.post('/periods/:id/calculate', requireManage, async (req, res) => {
       if (!period) throw new HttpError(404, 'Không tìm thấy kỳ lương');
       if (period.status !== 'DRAFT') throw new HttpError(409, 'Chỉ tính lương được khi kỳ đang ở trạng thái Nháp');
 
+      const calculatedAtMs = Date.now(); // lấy TRƯỚC khi đọc dữ liệu: đơn làm thêm chốt trong lúc đang tính thì vẫn phải tính lại
       const { appData, rateConfig } = await buildComputationAppData(req, period);
       // PHÁT HIỆN ở đợt audit chuyên sâu lần 2: chỉ lọc status==='ACTIVE' bỏ sót HOÀN TOÀN nhân viên vừa
       // hoàn tất Offboarding NGAY TRONG kỳ lương (nghỉ giữa tháng, status đã chuyển INACTIVE trước khi HR
@@ -187,6 +190,11 @@ router.post('/periods/:id/calculate', requireManage, async (req, res) => {
         if (result.skipped) { skippedList.push({ employeeCode: profile.employeeCode, reason: result.reason }); continue; }
         computedList.push(result);
       }
+
+      // Đơn làm thêm đã chốt cho kỳ này mà người đó không có phiếu lương: phải báo, không để mất tiền trong im lặng.
+      const paidCodes = new Set(computedList.map(x => x.employeeCode)), unpaidOt = new Map();
+      for (const r of appData.overtimeRequests) if (!paidCodes.has(r.employeeCode)) unpaidOt.set(r.employeeCode, (unpaidOt.get(r.employeeCode) || 0) + (Number(r.result?.weighted) || 0));
+      for (const [employeeCode, hours] of unpaidOt) skippedList.push({ employeeCode, reason: `Còn ${String(Math.round(hours * 100) / 100).replace('.', ',')} giờ làm thêm quy đổi đã chốt cho kỳ này nhưng không có phiếu lương, vui lòng xử lý riêng` });
 
       const existingPayslips = (await getAllForCollection('payslips')).filter(p => p.periodId === periodId);
       // PHÁT HIỆN ở đợt audit chuyên sâu lần 2: tính lại CẢ KỲ (VD chỉ để sửa/thêm 1 người) trước đây xoá
@@ -219,7 +227,7 @@ router.post('/periods/:id/calculate', requireManage, async (req, res) => {
       const totalNet = computedList.reduce((s, c) => s + c.netPay, 0);
       const updatedPeriod = await withLockedRecordForCollection('payrollPeriods', periodId, (p) => {
         if (p.status !== 'DRAFT') throw new HttpError(409, 'Kỳ lương không còn ở trạng thái Nháp — có thể vừa được người khác thao tác');
-        p.employeeCount = computedList.length; p.skippedCount = skippedList.length;
+        p.calculatedAtMs = calculatedAtMs; p.employeeCount = computedList.length; p.skippedCount = skippedList.length;
         p.totalGross = Math.round(totalGross); p.totalNet = Math.round(totalNet);
         p.history = [...(p.history || []), {
           action: 'CALCULATED', by: req.freshUser.username, byName: req.freshUser.name, time: new Date().toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }),
