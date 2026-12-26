@@ -687,6 +687,7 @@ const PERM_KEY_VN_LABELS = {
   "itSupportPriceWriteDsmart": "Hỗ Trợ IT — 💰 Cài Đặt Giá Bán Buôn (ghi trực tiếp CSDL DSmart16 Trung Tâm)",
   "itSupportPriceViewRetryQueue": "Hỗ Trợ IT — 📡 Xem Hàng Đợi Tự Động Thử Lại (Cài Đặt Giá Bán Buôn)",
   "kpiFlowConfigManage": "Nhân Sự — 🎯 Cấu Hình Luồng Đánh Giá KPI",
+  "kpiReportView": "Nhân Sự — 📊 Xem Báo Cáo KPI Toàn Công Ty",
   "licenseApprove": "Giấy Phép — ✔️ Duyệt Giấy Phép (kể cả Gia Hạn/Thu Hồi)",
   "licenseCreate": "Giấy Phép — 📤 Tạo / Tải Lên Giấy Phép",
   "licenseView": "Giấy Phép — 👁️ Xem / Tải Giấy Phép",

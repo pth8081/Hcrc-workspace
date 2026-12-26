@@ -4,7 +4,6 @@ const { getAppDataValue } = require('../lib/appData');
 const { hasModuleAccessServer } = require('../lib/recordViewScope');
 const { HttpError } = require('../lib/httpErrors');
 const { buildFlowRouter } = require('../lib/flowConfigRouter');
-const flow = require('../lib/attendanceFlow');
 const kpi = require('../lib/kpiFlow');
 
 // Cùng quyền với màn cũ (routes/orgChart.js canView, canManageKpiFlow): quản trị không tự có quyền ở nhóm Nhân Sự.
@@ -20,9 +19,7 @@ const { router, wrap } = buildFlowRouter({
 router.get('/check', wrap('/check', async (req, res) => {
   const ctx = kpi.context(await getAppDataValue(kpi.CONFIG_KEY), req.allUsers), person = (req.allUsers || []).find(u => u.username === String(req.query.username || ''));
   if (!person) throw new HttpError(404, 'Không tìm thấy nhân viên');
-  const chain = kpi.evaluatorsOf(person, ctx).map(x => ({ step: x.step, names: x.users.map(u => `${u.name || u.username}${u.jobTitle ? `, ${u.jobTitle}` : ''}`) }));
-  chain.push({ hr: true, names: ['Nhân Sự'], nobody: !flow.hrUsers(ctx, person.username).length });
-  res.json({ name: person.name || person.username, dept: person.dept || '', reason: flow.planOf(person, ctx).reason, kinds: [{ kind: 'KPI', label: 'Đánh giá KPI', chain }] });
+  res.json(kpi.checkOf(person, ctx));
 }));
 
 module.exports = router;

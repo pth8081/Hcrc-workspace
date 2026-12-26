@@ -668,6 +668,7 @@ async function renameInAttendanceFlow(field, oldValue, newValue) {
     }
     await withLockedAppDataValue(key, (cfg) => renameInConfig(cfg, field, oldValue, newValue));
   }
+  const period = require('./kpiPeriod'); if ((await getAppDataValue(period.CONFIG_KEY))?.length) await withLockedAppDataValue(period.CONFIG_KEY, (list) => period.renameIn(list, field, oldValue, newValue)); // mỗi kỳ KPI giữ bản riêng
 }
 // Mẫu tiêu chuẩn KPI gắn theo chức danh (lib/kpiReview.js).
 async function renameTitleInKpiForms(oldValue, newValue) {

@@ -1,6 +1,7 @@
 // lib/flowConfigRouter.js — Route xem và sửa cấu hình "ai duyệt/đánh giá ai" theo người, phòng, siêu thị, nhiều bước. Dùng cho routes/attendanceFlow.js (công phép) và routes/kpiFlow.js (KPI).
 //   GET / ; POST /rules {type: DEPT|PERSON|STORE, id?, depts|people, levels} ; POST /rules/delete {type, id}
-// o: { path, key: khoá lưu cấu hình, name, logModule, words, context(saved, users), gapText(bước), access(user): null hoặc câu báo lỗi, canEdit(user) }
+// o: { path, key: khoá lưu cấu hình, name, logModule, words, context(saved, users), gapText(bước), access(user): null hoặc câu báo lỗi, canEdit(user, req) }
+// Cấu hình không nằm ở khoá riêng (kỳ KPI, routes/kpiReview.js) thì đưa thêm read(req) và write(req, fn) trả cấu hình đã lưu ; extra(req, config): phần gửi kèm ; block: chỉ xét còn thiếu của khối HO hoặc STORE.
 const express = require('express');
 const { requireAuth, blockIfMustChangePassword } = require('./auth');
 const { getAppDataValue, setAppDataValueIfMissing, withLockedAppDataValue } = require('./appData');
@@ -13,7 +14,7 @@ const labelOf = (x) => (typeof x === 'string' ? x : x?.label || '');
 function buildFlowRouter(o) {
   const router = express.Router();
   router.use(requireAuth, blockIfMustChangePassword, (req, res, next) => { const error = o.access(req.freshUser); if (error) return res.status(403).json({ error }); next(); });
-  const editOnly = (req, res, next) => { if (!o.canEdit(req.freshUser)) return res.status(403).json({ error: 'Bạn chỉ có quyền xem cấu hình này' }); next(); };
+  const editOnly = (req, res, next) => { if (!o.canEdit(req.freshUser, req)) return res.status(403).json({ error: 'Bạn chỉ có quyền xem cấu hình này' }); next(); };
   const wrap = (label, fn) => async (req, res) => { try { await fn(req, res); } catch (err) { sendCatchError(res, err, `${req.method} ${o.path}${label}`); } };
 
   async function load(req) {
@@ -42,21 +43,22 @@ function buildFlowRouter(o) {
     }
     return [...groups.values()].sort((a, b) => Number(a.store) - Number(b.store) || a.dept.localeCompare(b.dept, 'vi'));
   }
+  const read = o.read || (() => getAppDataValue(o.key));
   async function payload(req, saved) {
-    const d = await load(req), ctx = o.context(saved === undefined ? await getAppDataValue(o.key) : saved, req.allUsers), holders = {};
+    const d = await load(req), ctx = o.context(saved === undefined ? await read(req) : saved, req.allUsers), holders = {};
     // Bước gắn theo chức danh ở dòng theo phòng: hiện tại là những ai. { [id dòng]: [[{ dept, names }], ...theo bước] }
     for (const r of ctx.config.deptRules) holders[r.id] = r.levels.map(l => (l.titles.length ? r.depts.map(dept => ({ dept, names: flow.holders(dept, l.titles, ctx).map(u => u.name || u.username) })) : []));
     const hr = d.users.filter(u => ctx.hr(u) && ctx.can(u));
     return {
-      config: ctx.config, canEdit: o.canEdit(req.freshUser), ...d.lists, holders, maxLevels: flow.MAX_LEVELS, missing: missingOf(d, ctx), hrNames: hr.map(u => u.name || u.username),
+      config: ctx.config, canEdit: o.canEdit(req.freshUser, req), ...(o.extra ? await o.extra(req, ctx.config) : {}), ...d.lists, holders, maxLevels: flow.MAX_LEVELS, missing: missingOf(d, ctx).filter(g => !o.block || g.store === (o.block(req) === 'STORE')), hrNames: hr.map(u => u.name || u.username),
       people: d.users.map(u => ({ username: u.username, code: code(d, u), name: u.name || u.username, dept: u.dept || '', jobTitle: u.jobTitle || '', store: flow.isStore(u) })).sort((a, b) => a.name.localeCompare(b.name, 'vi'))
     };
   }
   async function change(req, fn, actionType, describe) {
-    await setAppDataValueIfMissing(o.key, flow.DEFAULT_CONFIG);
     let saved;
-    await withLockedAppDataValue(o.key, (cur) => { saved = { ...fn(flow.resolveConfig(cur)), updatedBy: req.freshUser.username, updatedAt: new Date().toISOString() }; return saved; });
-    insertSystemLog({ username: req.freshUser.username, fullName: req.freshUser.name || '', ipAddress: req.ip, module: o.logModule, actionType, targetObject: o.name, description: describe.slice(0, 900), status: 'SUCCESS' })
+    if (o.write) saved = await o.write(req, fn);
+    else { await setAppDataValueIfMissing(o.key, flow.DEFAULT_CONFIG); await withLockedAppDataValue(o.key, (cur) => { saved = { ...fn(flow.resolveConfig(cur)), updatedBy: req.freshUser.username, updatedAt: new Date().toISOString() }; return saved; }); }
+    insertSystemLog({ username: req.freshUser.username, fullName: req.freshUser.name || '', ipAddress: req.ip, module: o.logModule, actionType, targetObject: o.nameOf ? o.nameOf(req) : o.name, description: describe.slice(0, 900), status: 'SUCCESS' })
       .catch(e => console.error(`Lỗi ghi nhật ký hệ thống (${o.name}):`, e.message));
     return payload(req, saved);
   }

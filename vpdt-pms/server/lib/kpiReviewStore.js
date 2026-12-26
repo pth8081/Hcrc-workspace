@@ -23,6 +23,10 @@ async function queryReviews({ from, to, employeeCodes, allowMissing = false } = 
   if (!codes || codes.length <= MAX_CODES) return rows;
   const wanted = new Set(codes); return rows.filter(r => wanted.has(r.employeeCode));
 }
+// Chỉ tháng, mã, trạng thái: đếm tiến độ nhiều kỳ mà không tải nội dung phiếu.
+async function queryStatuses({ from, to }) {
+  try { return (await (await getPool()).request().input('from', sql.NVarChar(7), from).input('to', sql.NVarChar(7), to).query('SELECT EmployeeCode, ReviewMonth, Status FROM dbo.KpiReviews WHERE ReviewMonth >= @from AND ReviewMonth <= @to')).recordset.map(r => ({ employeeCode: r.EmployeeCode, month: r.ReviewMonth, status: r.Status })); } catch (err) { throw explain(err); }
+}
 async function getReview(id) {
   if (!Number.isSafeInteger(id)) return null;
   try { const r = (await (await getPool()).request().input('id', sql.BigInt, id).query('SELECT Payload FROM dbo.KpiReviews WHERE Id = @id')).recordset[0]; return r ? JSON.parse(r.Payload) : null; } catch (err) { throw explain(err); }
@@ -88,4 +92,4 @@ async function updateEvent(id, mutate) {
 }
 async function deleteEvent(id) { try { return (await (await getPool()).request().input('id', sql.BigInt, id).query('DELETE FROM dbo.KpiEvents WHERE Id = @id')).rowsAffected[0] > 0; } catch (err) { throw explain(err); } }
 
-module.exports = { queryReviews, getReview, insertReview, updateReview, renameReviewEmployee, queryEvents, getEvent, insertEvent, updateEvent, deleteEvent };
+module.exports = { queryReviews, queryStatuses, getReview, insertReview, updateReview, renameReviewEmployee, queryEvents, getEvent, insertEvent, updateEvent, deleteEvent };

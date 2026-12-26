@@ -15835,6 +15835,22 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.09 — Kỳ KPI theo tháng, Báo Cáo KPI, Nhân Sự điều chỉnh điểm, Nhập File nhật ký sự kiện (28/12/2026)
+
+**🗓️ Kỳ KPI** (Nhân Sự → Đánh Giá KPI)
+- Mỗi tháng Nhân Sự (quyền Quản lý Nhân Sự) tạo kỳ riêng cho **Khối HO** (tất cả phòng ban) và **Khối Siêu Thị** (tất cả siêu thị): hạn lập kế hoạch, hạn đánh giá, cấp phê duyệt chép từ cấu hình chung hoặc từ kỳ trước. Bấm **✅ Xác Nhận Mở Kỳ** thì nhân viên mới lập kế hoạch và đánh giá được; mọi người trong khối nhận thông báo. Module đang đóng với nhân viên thì mở kỳ sẽ mở luôn module.
+- **Người phê duyệt sửa trong kỳ nào chỉ có tác dụng ở kỳ đó.** Cấu Hình Đánh Giá KPI ở Cơ Cấu Tổ Chức từ nay là cấu hình chung, chỉ dùng khi tạo kỳ mới. Mẫu tiêu chuẩn và mốc xếp loại giữ cố định từ lúc mở kỳ. Đổi tên phòng, chức danh, tài khoản thì mọi kỳ theo tên mới.
+- Quá hạn chỉ nhắc trên màn hình, vẫn làm được. **🔒 Khoá Kỳ** thì phiếu và nhật ký của kỳ chỉ xem; **🔓 Mở Lại** được. Kỳ chưa mở vẫn ghi được nhật ký sự kiện, vì nhật ký tính từ ngày 25 tháng trước.
+- Phiếu đã lập trước bản này tự vào kỳ của đúng tháng, giữ nguyên điểm và chữ ký, nhưng phải tạo và mở kỳ tháng đó mới làm tiếp được.
+
+**🧾 Nhân Sự điều chỉnh**: khi hoàn tất phiếu, Nhân Sự trừ hoặc cộng vào từng tiêu chuẩn, bắt buộc ghi lý do. Quản lý và nhân viên đều nhìn thấy trên phiếu, phiếu in, Excel và nhận thông báo. Phiếu đã hoàn tất vẫn chỉnh được khi kỳ còn mở. Nhân Sự không chỉnh được phiếu của chính mình.
+
+**📊 Báo Cáo KPI**: từng nhân viên (tự đánh giá, quản lý, Nhân Sự, KPI cuối, xếp loại, tổng trừ, lý do), theo đơn vị, danh sách lý do trừ cộng. Lọc theo khối, một hoặc nhiều phòng/siêu thị, một hoặc nhiều người, xếp loại; xuất Excel ba trang. Nhân Sự và người có quyền mới **Xem Báo Cáo KPI Toàn Công Ty** (Phân Quyền → Nhân Sự) xem tất cả, quản lý chỉ xem người mình đánh giá. Người đã chuyển đơn vị vẫn tính cho đơn vị lúc gửi phiếu.
+
+**📤 Nhập File nhật ký sự kiện**: Xuất File, sửa ở trang "Danh sách" (thêm dòng, sửa ô, ghi x ở cột Xoá), rồi Nhập File. Hệ thống cho xem trước từng dòng thêm, sửa, xoá, lỗi rồi mới ghi. Đọc được cả bảng tích mã kiểu cũ của công ty.
+
+**Triển khai**: copy code, `pm2 restart`, không chạy SQL. Sau đó Nhân Sự vào **Kỳ KPI** tạo và mở kỳ tháng đang làm. Nhắc người dùng tải lại trang.
+
 ## v33.08 — Danh sách đơn nghỉ cho Nhân Sự in và lưu hồ sơ (28/12/2026)
 
 - Nhân Sự → Công & Phép → **🛠️ Quản Lý → 📄 Đơn Nghỉ**, dành cho người có quyền Quản Lý Công/Phép. Mặc định hiện đơn **Đã duyệt** từ đầu tháng trước đến hết tháng sau; lọc theo ngày nghỉ, tình trạng, loại nghỉ, đơn vị, mã hoặc tên nhân viên. Có cả đơn của người đã nghỉ việc.
