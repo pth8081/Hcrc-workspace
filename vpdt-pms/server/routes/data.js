@@ -1754,7 +1754,7 @@ router.get('/', async (req, res) => {
       // Có là người duyệt công phép của ai không (tab Duyệt Đơn). Bản thân cấu hình đọc qua /api/attendance-flow.
       const flowUser = data.users.find(u => u.username === req.freshUser?.username);
       data.myAttendanceApprover = !!flowUser && attendanceFlow.isApprover(flowUser, attendanceFlow.context(data[attendanceFlow.CONFIG_KEY], data.users));
-      delete data[attendanceFlow.CONFIG_KEY];
+      delete data[attendanceFlow.CONFIG_KEY]; delete data[require('../lib/kpiFlow').CONFIG_KEY];
       data.users = sanitizeUsersPermsForViewer(stripPasswords(data.users), req.freshUser?.username, !!req.freshUser?.perms?.admin);
     }
     // permGroups: ma trận quyền đầy đủ của từng Nhóm Phân Quyền — chỉ admin cần (xem

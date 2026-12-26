@@ -4624,21 +4624,10 @@ theo đúng vị trí trong cây**.
 - **"Kiểm tra hợp lệ"** trước khi áp dụng, phát hiện: node cha không tồn tại;
   vị trí bị xoá khỏi bản nháp nhưng bản đang áp dụng vẫn còn người giữ; nhiều
   hơn 1 node "Trưởng phòng" cùng phòng ban đều có người giữ.
-- **Cấu Hình Luồng Đánh Giá KPI** (sub-tab riêng, quyền `orgChartManage` HOẶC
-  quyền `kpiFlowConfigManage` — tách riêng để giao được cho người chỉ tinh
-  chỉnh luồng KPI mà không có quyền sửa cây tổ chức): mỗi khi Áp Dụng 1 phiên
-  bản, hệ thống **tự sinh quan hệ "vị trí cha đánh giá vị trí con"** cho mọi
-  cặp Vị Trí-Vị Trí kề nhau (chỉ điền chỗ trống). Có thể **thêm quan hệ thủ
-  công** ngoài cây báo cáo hành chính và **xoá bất kỳ quan hệ nào**. Tra cứu
-  nhanh "ai đang đánh giá KPI cho 1 nhân viên" qua ô tìm kiếm ngay trong màn
-  này.
-  **Tự dọn quan hệ tự sinh lỗi thời khi đổi cha (từ 9/2026)**: mỗi lần Áp
-  Dụng, ngoài việc thêm quan hệ còn thiếu như trên, hệ thống nay còn tự
-  **XOÁ** quan hệ tự sinh đã lỗi thời khi 1 vị trí bị chuyển sang cấp trên
-  khác giữa 2 lần Áp Dụng — trước đây quan hệ CŨ vẫn tồn tại song song với
-  quan hệ MỚI, khiến quản lý CŨ tiếp tục có quyền đánh giá KPI của nhân viên
-  đã chuyển sang quản lý khác ("2 người cùng chấm 1 người"). Quan hệ thêm
-  THỦ CÔNG (không theo cây báo cáo hành chính) không bao giờ bị đụng vào.
+- **🎯 Cấu Hình Đánh Giá KPI** (tab riêng): từ v33.04 khai theo phòng, siêu thị
+  và theo người, một hoặc nhiều cấp, xem mục v33.04. Không còn suy ra từ cây
+  hay theo từng cặp vị trí; quan hệ cũ vẫn nằm trong từng phiên bản cây nhưng
+  không còn dùng. Quyền sửa: `orgChartManage` hoặc `kpiFlowConfigManage`.
 - **📋 Báo Cáo Định Biên Nhân Sự (10/2026, theo yêu cầu người dùng "biết được
   định biên hiện tại, định biên cần tuyển")** — nút riêng ở thanh công cụ,
   hiện cho ai xem được version (cùng quyền `requireView` như xem cây):
@@ -15377,7 +15366,7 @@ Mở rộng hàng tab con của v32.66–v32.67. Chỉ sắp xếp lại chỗ h
 | Mua Hàng → Báo Cáo | Chi Tiết Điều Khoản, BAS Theo NCC, Đạt Bậc Thang, So Sánh Kỳ |
 | Vận Hành → QLDA → Báo Cáo | Quá Hạn, Theo Hồ Sơ, Toàn Bộ Công Việc |
 | Nhân Sự → Báo Cáo → Tổng Quan | Số Liệu Chung, Biến Động Nhân Sự, Hợp Đồng |
-| Cơ Cấu Tổ Chức → Cấu Hình Đánh Giá KPI | Luồng Đánh Giá, Tra Cứu Theo Nhân Viên |
+| Cơ Cấu Tổ Chức → Cấu Hình Đánh Giá KPI | Khối Văn Phòng, Siêu Thị, Tra Cứu & Còn Thiếu (từ v33.04) |
 
 - Bộ lọc của báo cáo luôn nằm ngoài tab con; phạm vi lọc như trước. Không theo bộ lọc: Đạt Bậc Thang và So Sánh Kỳ
   (Mua Hàng), các chỉ số nhanh (Nhân Sự). Hai ô lọc "(Tổng Quan)" của QLDA chỉ tác động tab Toàn Bộ Công Việc.
@@ -15845,6 +15834,18 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 - **Đổi so với trước**: tiền phép chưa nghỉ khi nghỉ việc (số tham khảo ở quy trình Offboarding) tính theo phép được hưởng đến tháng nghỉ việc, không tính đủ 12 tháng.
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
+
+## v33.04 — Cấu Hình Đánh Giá KPI theo phòng, siêu thị, người, nhiều cấp (26/12/2026)
+
+- Nhân Sự → Cơ Cấu Tổ Chức → **🎯 Cấu Hình Đánh Giá KPI** làm lại, cách khai giống Quy Trình Duyệt công phép. Ba tab con: **Khối Văn Phòng**, **Siêu Thị**, **Tra Cứu & Còn Thiếu**.
+- **Ai đánh giá**, xét lần lượt: **theo người** → **theo phòng/siêu thị** → siêu thị còn lại theo dòng **Tất cả (mặc định)**: Giám đốc siêu thị, Cửa hàng trưởng cùng siêu thị. Người đã tách riêng thì trưởng phòng không đánh giá nữa.
+- **Nhiều cấp**: mỗi dòng có một hoặc nhiều cấp quản lý (tối đa 6), bấm **➕ Thêm Cấp**; cấp cuối luôn là Nhân Sự (quyền Quản lý Nhân Sự). Mỗi cấp gắn chức danh hoặc chọn đích danh, chọn được nhiều. Người nằm trong một cấp thì KPI của chính họ bắt đầu từ cấp sau.
+- Phòng khối văn phòng chưa khai thì chỉ có Nhân Sự đánh giá; tab Tra Cứu & Còn Thiếu liệt kê những người này và có nút chọn người đánh giá.
+- Lưu riêng với Quy Trình Duyệt công phép: sửa bên này không đổi bên kia. Đổi tên phòng, chức danh, tài khoản thì cấu hình đổi theo.
+- **Quyền**: sửa cần Quản Lý Cơ Cấu Tổ Chức hoặc Cấu Hình Luồng Đánh Giá KPI; Quản lý Nhân Sự chỉ xem.
+- Thay màn cũ khai theo từng cặp vị trí trong cây; quan hệ cũ không được chuyển sang. Đây mới là phần **ai đánh giá ai**: phần mềm chưa có phiếu chấm điểm KPI, thưởng KPI vẫn nhập tay ở bảng lương.
+
+**Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL.
 
 ## v33.03 — Một form Đăng Ký Nghỉ, danh mục Loại Nghỉ, nghỉ nửa ngày và theo giờ (26/12/2026)
 
