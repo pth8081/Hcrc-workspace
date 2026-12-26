@@ -45,7 +45,9 @@ function buildRosterWorkbook({ store, days, employees, templates, roster, leaves
   const mine = (roster || []).filter(r => r.storeCode === store);
   const retired = new Set(mine.filter(r => !codeById.has(r.shiftTemplateId)).map(r => `${r.employeeCode}|${r.workDate}`));
   const scheduledWeeks = new Set(mine.map(r => `${r.employeeCode}|${mondayOf(r.workDate)}`));
-  const onLeave = (code, d) => (leaves || []).some(l => l.employeeCode === code && isFullDayLeave(l) && l.fromDate <= d && l.toDate >= d);
+  const leavesByCode = new Map(employees.map(e => [e.code, []]));
+  for (const l of leaves || []) if (isFullDayLeave(l) && l.fromDate <= days.at(-1) && l.toDate >= days[0]) leavesByCode.get(l.employeeCode)?.push(l);
+  const onLeave = (code, d) => leavesByCode.get(code).some(l => l.fromDate <= d && l.toDate >= d);
   const cellOf = (code, d) => (have.has(`${code}|${d}`) ? have.get(`${code}|${d}`) : !onLeave(code, d) && scheduledWeeks.has(`${code}|${mondayOf(d)}`) ? OFF : null);
   const asDate = (d) => new Date(`${d}T00:00:00Z`);
   sheet.addRow(['Mã NV', 'Họ Tên', ...days.map((d, i) => (i ? { formula: `$C$1+${i}`, result: asDate(d) } : asDate(d)))]);
@@ -143,7 +145,7 @@ async function parseRosterFile(buffer, { employees, templates }) {
     for (const { i, day } of days) {
       const raw = cellRaw(row[i]);
       if (raw?.error || raw?.formula || raw?.sharedFormula) { // thư viện đọc ô công thức lỗi thành công thức không có kết quả
-        fail(rowNumber, `Ngày ${vnDay(day)}: ô bị lỗi công thức, vui lòng gõ lại mã ca`); continue; }
+        fail(rowNumber, `Ngày ${vnDay(day)}: ô công thức bị lỗi hoặc không có kết quả, vui lòng gõ mã ca trực tiếp`); continue; }
       const text = norm(cellToText(cellRaw(row[i])));
       if (!text) { blanks.push(`${emp.code}|${day}`); continue; }
       if (text === OFF) { cells.push({ row: rowNumber, employeeCode: emp.code, workDate: day, shiftTemplateId: null }); continue; }

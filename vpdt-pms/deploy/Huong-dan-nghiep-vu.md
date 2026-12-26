@@ -15789,6 +15789,8 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 - **Quyền mới "📤 Up Lịch Phân Ca Bằng File"** (`hrShiftRosterImport`), cấp ở Hệ Thống → Phân Quyền cho từng giám đốc siêu thị, chỉ up được cho đúng siêu thị của mình. Quyền Lập
   Lịch Phân Ca **không** kèm quyền này. Quản Lý Công/Phép và Quản Trị Viên up được cho mọi siêu thị.
 - File chỉ để phân ca, nghỉ phép nhân viên vẫn nộp đơn trên phần mềm. Nhân Sự phải khai **Mẫu Ca** trước.
+- **Sửa lỗi cũ ở mọi chỗ nhập Excel**: file do Excel lưu có khi (vài lần trong một trăm lượt) bị đọc thiếu hoặc sai nội dung, hoặc làm một tiến trình máy chủ khởi động lại. Đã sửa ở
+  lớp đọc file dùng chung.
 - Lịch phân ca không còn tải cả bảng về máy chủ ở mỗi lần dùng, để lịch nhiều tháng không làm chậm hệ thống.
 
 **Triển khai**: chỉ copy code + `pm2 restart`.
