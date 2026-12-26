@@ -1,0 +1,82 @@
+// lib/kpiReviewStore.js — Phiếu đánh giá KPI tháng (dbo.KpiReviews), mỗi người mỗi tháng một phiếu; và nhật ký sự kiện phát sinh (dbo.KpiEvents), mỗi sự kiện một dòng. Chỉ đọc theo điều kiện, không nơi nào tải cả bảng.
+const { getPool, sql } = require('../db');
+const { HttpError } = require('./httpErrors');
+
+const MAX_CODES = 1000;
+const isMissingTable = (err) => err?.number === 208 || /Invalid object name/i.test(err?.message || '');
+const explain = (err) => (isMissingTable(err) ? new HttpError(503, 'Chức năng Đánh Giá KPI chưa sẵn sàng: Quản Trị cần chạy sql/schema.sql của bản này') : err);
+const isDuplicate = (err) => err?.number === 2627 || err?.number === 2601;
+const bind = (req, r) => req.input('id', sql.BigInt, r.id).input('code', sql.NVarChar(50), r.employeeCode).input('month', sql.NVarChar(7), r.month).input('status', sql.NVarChar(20), r.status).input('payload', sql.NVarChar(sql.MAX), JSON.stringify(r));
+
+async function queryReviews({ from, to, employeeCodes, allowMissing = false } = {}) {
+  const codes = employeeCodes ? [...new Set([...employeeCodes].filter(Boolean).map(String))] : null;
+  if (codes && !codes.length) return [];
+  if (!from && !codes) throw new Error('queryReviews(): phải có tháng hoặc mã nhân viên');
+  const req = (await getPool()).request(), where = [];
+  if (from) { req.input('from', sql.NVarChar(7), from).input('to', sql.NVarChar(7), to || from); where.push('ReviewMonth >= @from AND ReviewMonth <= @to'); }
+  if (codes && codes.length <= MAX_CODES) where.push(`EmployeeCode IN (${codes.map((c, i) => { req.input(`c${i}`, sql.NVarChar(50), c); return `@c${i}`; }).join(',')})`);
+  let rows;
+  try { rows = (await req.query(`SELECT Payload FROM dbo.KpiReviews${where.length ? ` WHERE ${where.join(' AND ')}` : ''} ORDER BY ReviewMonth DESC, EmployeeCode`)).recordset.map(r => JSON.parse(r.Payload)); } catch (err) {
+    if (allowMissing && isMissingTable(err)) return [];
+    throw explain(err);
+  }
+  if (!codes || codes.length <= MAX_CODES) return rows;
+  const wanted = new Set(codes); return rows.filter(r => wanted.has(r.employeeCode));
+}
+async function getReview(id) {
+  if (!Number.isSafeInteger(id)) return null;
+  try { const r = (await (await getPool()).request().input('id', sql.BigInt, id).query('SELECT Payload FROM dbo.KpiReviews WHERE Id = @id')).recordset[0]; return r ? JSON.parse(r.Payload) : null; } catch (err) { throw explain(err); }
+}
+async function insertReview(record) {
+  for (let attempt = 1; ; attempt++) {
+    record.id = Date.now() * 1000 + Math.floor(Math.random() * 1000);
+    try { await bind((await getPool()).request(), record).query('INSERT INTO dbo.KpiReviews (Id, EmployeeCode, ReviewMonth, Status, Payload) VALUES (@id, @code, @month, @status, @payload)'); return record; } catch (err) {
+      if (!isDuplicate(err)) throw explain(err);
+      if (/PK_KpiReviews/i.test(err.message) && attempt < 5) continue; // trùng Id thì sinh lại
+      throw new HttpError(409, 'Phiếu tháng này vừa được tạo ở nơi khác, vui lòng tải lại');
+    }
+  }
+}
+// Sửa một phiếu trong khoá dòng: mutate(bản mới nhất) trả bản mới.
+async function updateReview(id, mutate) {
+  if (!Number.isSafeInteger(id)) throw new HttpError(400, 'id không hợp lệ');
+  const tx = new sql.Transaction(await getPool()); await tx.begin();
+  try {
+    const found = (await new sql.Request(tx).input('id', sql.BigInt, id).query('SELECT Payload FROM dbo.KpiReviews WITH (UPDLOCK, HOLDLOCK) WHERE Id = @id')).recordset[0];
+    if (!found) throw new HttpError(404, 'Không tìm thấy phiếu KPI');
+    const next = await mutate(JSON.parse(found.Payload)); next.id = id;
+    await bind(new sql.Request(tx), next).query('UPDATE dbo.KpiReviews SET EmployeeCode = @code, ReviewMonth = @month, Status = @status, Payload = @payload WHERE Id = @id');
+    await tx.commit(); return next;
+  } catch (err) { await tx.rollback().catch(() => {}); throw explain(err); }
+}
+// Đổi Mã Nhân Viên: chuyển phiếu sang mã mới.
+async function renameReviewEmployee(oldCode, newCode) {
+  const rows = await queryReviews({ employeeCodes: [oldCode], allowMissing: true });
+  for (const r of rows) await updateReview(r.id, (cur) => ({ ...cur, employeeCode: newCode }));
+  for (const ev of await queryEvents({ from: '2020-01-01', to: '2100-12-31', employeeCodes: [oldCode], allowMissing: true })) await (await getPool()).request().input('id', sql.BigInt, ev.id).input('code', sql.NVarChar(50), newCode).input('payload', sql.NVarChar(sql.MAX), JSON.stringify({ ...ev, employeeCode: newCode })).query('UPDATE dbo.KpiEvents SET EmployeeCode = @code, Payload = @payload WHERE Id = @id');
+  return rows.length;
+}
+
+// ----- Nhật ký sự kiện -----
+async function queryEvents({ from, to, employeeCodes, allowMissing = false }) {
+  const codes = [...new Set([...employeeCodes].filter(Boolean).map(String))]; if (!codes.length) return [];
+  const req = (await getPool()).request().input('from', sql.NVarChar(10), from).input('to', sql.NVarChar(10), to), few = codes.length <= MAX_CODES;
+  const only = few ? ` AND EmployeeCode IN (${codes.map((c, i) => { req.input(`c${i}`, sql.NVarChar(50), c); return `@c${i}`; }).join(',')})` : '';
+  try { const rows = (await req.query(`SELECT Payload FROM dbo.KpiEvents WHERE EventDate >= CONVERT(date, @from, 23) AND EventDate <= CONVERT(date, @to, 23)${only} ORDER BY EventDate, Id`)).recordset.map(r => JSON.parse(r.Payload)), wanted = new Set(codes); return few ? rows : rows.filter(r => wanted.has(r.employeeCode)); } catch (err) {
+    if (allowMissing && isMissingTable(err)) return [];
+    throw explain(err);
+  }
+}
+async function getEvent(id) {
+  if (!Number.isSafeInteger(id)) return null;
+  try { const r = (await (await getPool()).request().input('id', sql.BigInt, id).query('SELECT Payload FROM dbo.KpiEvents WHERE Id = @id')).recordset[0]; return r ? JSON.parse(r.Payload) : null; } catch (err) { throw explain(err); }
+}
+async function insertEvent(ev) {
+  for (let attempt = 1; ; attempt++) {
+    ev.id = Date.now() * 1000 + Math.floor(Math.random() * 1000);
+    try { await (await getPool()).request().input('id', sql.BigInt, ev.id).input('code', sql.NVarChar(50), ev.employeeCode).input('day', sql.NVarChar(10), ev.date).input('payload', sql.NVarChar(sql.MAX), JSON.stringify(ev)).query('INSERT INTO dbo.KpiEvents (Id, EmployeeCode, EventDate, Payload) VALUES (@id, @code, CONVERT(date, @day, 23), @payload)'); return ev; } catch (err) { if (isDuplicate(err) && attempt < 5) continue; throw explain(err); }
+  }
+}
+async function deleteEvent(id) { try { return (await (await getPool()).request().input('id', sql.BigInt, id).query('DELETE FROM dbo.KpiEvents WHERE Id = @id')).rowsAffected[0] > 0; } catch (err) { throw explain(err); } }
+
+module.exports = { queryReviews, getReview, insertReview, updateReview, renameReviewEmployee, queryEvents, getEvent, insertEvent, deleteEvent };

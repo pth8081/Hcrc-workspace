@@ -400,10 +400,11 @@ function getMyPendingApprovals(user) {
         items.push({
           type: 'leaveRequest', typeLabel: '🏖️ Nghỉ Phép', code: r.employeeCode, title: `${r.employeeCode}${r.employeeName ? ` ${r.employeeName}` : ''}: ${hacLeaveName(r)} (${r.fromDate} → ${r.toDate})`, dept: r.dept,
           submitter: resolveApprovalHubSubmitter(r, 'creator', 'creatorName'),
-          stepLabel: '', createdAt: r.createdAt,
+          stepLabel: hacInfoOpen(r) ? 'Chờ nhân viên bổ sung' : '', createdAt: r.createdAt,
           statusBadge: approvalHubPendingBadge(),
           actions: [
             { label: '✅ Duyệt', fn: 'approveHacLeaveRequest', args: [r.id], primary: true },
+            ...(hacInfoOpen(r) ? [] : [{ label: '📝 Yêu cầu bổ sung', fn: 'askHacInfo', args: ['LEAVE', r.id] }]),
             { label: '❌ Từ chối', fn: 'rejectHacLeaveRequest', args: [r.id] }
           ]
         });
@@ -428,10 +429,11 @@ function getMyPendingApprovals(user) {
         items.push({
           type: 'shiftSwapRequest', typeLabel: '🔄 Đổi Ca', code: s.requesterEmployeeCode, title: `${s.requesterEmployeeCode} ↔ ${s.targetEmployeeCode}`, dept: s.dept,
           submitter: resolveApprovalHubSubmitter(s, 'creator', 'creatorName'),
-          stepLabel: '', createdAt: s.createdAt,
+          stepLabel: hacInfoOpen(s) ? 'Chờ nhân viên bổ sung' : '', createdAt: s.createdAt,
           statusBadge: approvalHubPendingBadge(),
           actions: [
             { label: '✅ Duyệt', fn: 'approveHacSwapRequest', args: [s.id], primary: true },
+            ...(hacInfoOpen(s) ? [] : [{ label: '📝 Yêu cầu bổ sung', fn: 'askHacInfo', args: ['SWAP', s.id] }]),
             { label: '❌ Từ chối', fn: 'rejectHacSwapRequest', args: [s.id] }
           ]
         });

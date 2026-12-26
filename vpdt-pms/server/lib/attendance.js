@@ -813,6 +813,7 @@ function applyApproveLeaveRequest(request, actorUsername, actorName, shiftRoster
 
 function applyRejectLeaveRequest(request, actorUsername, actorName, reason) {
   if (request.status !== 'PENDING') throw new HttpError(400, 'Đơn nghỉ phép không còn ở trạng thái chờ duyệt');
+  if (!String(reason || '').trim()) throw new HttpError(400, 'Vui lòng nhập lý do từ chối');
   return Object.assign({}, request, {
     status: 'REJECTED', approverUsername: actorUsername, approverName: actorName,
     decidedAt: nowVN(), rejectReason: String(reason || '').trim().slice(0, 300) || null, updatedAt: nowVN()
@@ -1107,9 +1108,9 @@ function restoreRosterForCancelledLeave(rosterList, leaveRequest) {
   });
 }
 
-function applyRejectShiftSwap(swapRequest, actorUsername, actorName) {
+function applyRejectShiftSwap(swapRequest, actorUsername, actorName, reason) {
   if (swapRequest.status !== 'PENDING') throw new HttpError(400, 'Yêu cầu đổi ca không còn ở trạng thái chờ duyệt');
-  return Object.assign({}, swapRequest, { status: 'REJECTED', approverUsername: actorUsername, approverName: actorName, decidedAt: nowVN(), updatedAt: nowVN() });
+  return Object.assign({}, swapRequest, { status: 'REJECTED', approverUsername: actorUsername, approverName: actorName, decidedAt: nowVN(), rejectReason: String(reason || '').trim().slice(0, 300) || null, updatedAt: nowVN() });
 }
 
 // PHÁT HIỆN mức Trung Bình (re-audit lần 5, #141): huỷ 1 dòng shiftRoster (POST /shiftRoster/:id/cancel)

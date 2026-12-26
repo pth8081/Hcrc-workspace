@@ -19,6 +19,7 @@ const { sendCatchError } = require('../lib/errorResponse');
 const { buildMultiSheetWorkbook } = require('../lib/adminExport');
 const { HttpError } = require('../lib/httpErrors');
 const attendance = require('../lib/attendance');
+const infoRequest = require('../lib/infoRequest');
 const ot = require('../lib/overtime');
 const flow = require('../lib/attendanceFlow');
 
@@ -182,13 +183,42 @@ router.post('/:id/decide', wrap('/decide', async (req, res) => {
     if (!act && r.status === 'PENDING') throw new HttpError(403, 'Bạn không phải người đang duyệt đơn này');
     if (r.status !== 'PENDING') throw new HttpError(409, 'Đơn này không còn chờ duyệt, vui lòng Làm Mới');
     const approval = approve ? flow.passStep(approvalOf(r), req.freshUser, person.user || null, c.flow, attendance.nowVN()) : r.approval;
-    if (approve && !act.managersDone) return { ...r, approval };
-    return { ...r, ...(approval ? { approval } : {}), status: approve ? 'APPROVED' : 'REJECTED', managerUsername: req.freshUser.username, managerName: req.freshUser.name || req.freshUser.username, managerAt: attendance.nowVN(), rejectReason: approve ? null : reason, rejectedBy: approve ? null : 'MANAGER' };
+    const base = approve ? infoRequest.settle(r, req.freshUser, attendance.nowVN()) : r;
+    if (approve && !act.managersDone) return { ...base, approval };
+    return { ...base, ...(approval ? { approval } : {}), status: approve ? 'APPROVED' : 'REJECTED', managerUsername: req.freshUser.username, managerName: req.freshUser.name || req.freshUser.username, managerAt: attendance.nowVN(), rejectReason: approve ? null : reason, rejectedBy: approve ? null : 'MANAGER' };
   });
   if (item.status === 'PENDING') await notify(waitingFor(person, c, item).usernames, 'Đơn làm thêm cần bạn duyệt', `${person.name}: ${vnDay(item.workDate)}, ${item.startTime} – ${item.endTime}. ${item.content}`);
   else await notify([person.username], approve ? 'Đơn làm thêm đã được duyệt' : 'Đơn làm thêm bị từ chối', `Ngày ${vnDay(item.workDate)}, ${item.startTime} – ${item.endTime}${approve ? '. Nhân Sự sẽ chốt sau khi có giờ chấm công.' : `. Lý do: ${reason}`}`);
   log(req, approve ? 'OVERTIME_APPROVE' : 'OVERTIME_REJECT', item.id, `${approve ? 'Duyệt' : 'Từ chối'} đơn làm thêm ${item.employeeCode} ngày ${item.workDate}`);
   res.json({ ok: true, item: view(item, person, c) });
+}));
+
+// Yêu Cầu Bổ Sung (lib/infoRequest.js): quản lý đang tới lượt, hoặc Nhân Sự lúc chờ chốt. Nhân viên trả lời ở Của Tôi, đơn vẫn ở bước đang chờ.
+router.post('/:id/request-info', wrap('/request-info', async (req, res) => {
+  const c = await loadContext(req); let person;
+  const item = await updateOvertime(parseId(req.params.id), (r) => {
+    person = personOf(r.employeeCode, c);
+    if (!person?.username) throw new HttpError(409, 'Nhân viên này không còn tài khoản nên không bổ sung được');
+    if (person.username === req.freshUser.username) throw new HttpError(403, 'Không xử lý được đơn của chính mình');
+    if (!['PENDING', 'APPROVED'].includes(r.status)) throw new HttpError(409, 'Đơn này không còn chờ duyệt, vui lòng Làm Mới');
+    const allowed = r.status === 'APPROVED' ? canSettle(req.freshUser) : hasModuleAccessServer(req.freshUser, 'hrAttendanceApproveTab') && decideAction(req.freshUser, person, c, r);
+    if (!allowed) throw new HttpError(403, 'Bạn không phải người đang duyệt đơn này');
+    return infoRequest.ask(r, req.freshUser, req.body?.comment, attendance.nowVN());
+  });
+  await notify([person.username], 'Đơn làm thêm cần bổ sung', `Ngày ${vnDay(item.workDate)}, ${item.startTime} – ${item.endTime}. ${infoRequest.openOf(item).comment}`);
+  log(req, 'OVERTIME_REQUEST_INFO', item.id, `Yêu cầu bổ sung đơn làm thêm ${item.employeeCode} ngày ${item.workDate}`);
+  res.json({ ok: true, item: view(item, person, c) });
+}));
+router.post('/:id/supplement', wrap('/supplement', async (req, res) => {
+  const c = await loadContext(req), me = myPerson(req, c);
+  const item = await updateOvertime(parseId(req.params.id), (r) => {
+    if (!me || r.employeeCode !== me.code) throw new HttpError(403, 'Bạn chỉ được bổ sung đơn của chính mình');
+    if (!['PENDING', 'APPROVED'].includes(r.status)) throw new HttpError(409, 'Đơn này không còn chờ duyệt');
+    return infoRequest.answer(r, req.body?.answer, attendance.nowVN());
+  });
+  const last = item.infoRequests.at(-1);
+  await notify([last.by], `${me.name} đã bổ sung đơn làm thêm`, `Ngày ${vnDay(item.workDate)}: ${last.answer}`);
+  res.json({ ok: true, item: view(item, me, c) });
 }));
 
 // ===== Nhân Sự chốt =====
@@ -288,6 +318,7 @@ router.post('/settle', settleOnly, wrap('/settle', async (req, res) => {
     if (action === 'REJECT') return { ...r, ...by, status: 'REJECTED', rejectReason: reason, rejectedBy: 'HR' };
     const e = evidence(r);
     if (!e) throw new HttpError(400, 'Không xác định được hồ sơ hoặc cách chấm công của nhân viên');
+    r = infoRequest.settle(r, req.freshUser, by.settledAt);
     if (!isOver(r)) throw new HttpError(400, 'Chưa qua giờ làm thêm');
     if (e.records.some(x => x.recordType === 'OVERTIME' && ot.worksOn(r, x.workDate))) throw new HttpError(409, 'Bảng công ngày này đã ghi loại "Tăng ca", chốt thêm sẽ tính hai lần');
     if (person.lastDay && r.workDate > person.lastDay) throw new HttpError(400, 'Ngày làm thêm sau ngày làm việc cuối cùng của nhân viên');

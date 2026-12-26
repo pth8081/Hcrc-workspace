@@ -229,8 +229,8 @@ function renderHacSelfView() {
       <td class="p-2">${escapeHtml(formatDateVN(r.fromDate))}</td>
       <td class="p-2">${escapeHtml(formatDateVN(r.toDate))}</td>
       <td class="p-2">${hacLeaveAmount(r)}</td>
-      <td class="p-2">${HAC_LEAVE_STATUS_LABELS[r.status] || escapeHtml(r.status)}${hacStepText(r)}</td>
-      <td class="p-2">${['PENDING', 'APPROVED'].includes(r.status) && ['PERSONAL', 'SICK', 'MATERNITY'].includes(r.leaveType) ? `<button type="button" data-op="addHacLeaveFiles" data-arg0="${r.id}" class="bg-white border px-2 py-1 rounded text-[11px] font-bold hover:bg-gray-50 mr-1">📎 Thêm Giấy Tờ</button>` : ''}${canCancel ? `<button type="button" data-op="cancelHacLeaveRequest" data-arg0="${r.id}" class="bg-gray-200 text-gray-700 px-2 py-1 rounded text-[11px] font-bold hover:bg-gray-300">Huỷ Đơn</button>` : ''}</td>
+      <td class="p-2">${HAC_LEAVE_STATUS_LABELS[r.status] || escapeHtml(r.status)}${r.status === 'REJECTED' && r.rejectReason ? `<div class="text-[11px] text-red-700">Lý do: ${escapeHtml(r.rejectReason)}</div>` : ''}${hacStepText(r)}</td>
+      <td class="p-2">${['PENDING', 'APPROVED'].includes(r.status) && ['PERSONAL', 'SICK', 'MATERNITY'].includes(r.leaveType) ? `<button type="button" data-op="addHacLeaveFiles" data-arg0="${r.id}" class="bg-white border px-2 py-1 rounded text-[11px] font-bold hover:bg-gray-50 mr-1">📎 Thêm Giấy Tờ</button>` : ''}${hacAnswerBtn('LEAVE', r)} ${canCancel ? `<button type="button" data-op="cancelHacLeaveRequest" data-arg0="${r.id}" class="bg-gray-200 text-gray-700 px-2 py-1 rounded text-[11px] font-bold hover:bg-gray-300">Huỷ Đơn</button>` : ''}</td>
     </tr>
   `; }).join('');
 
@@ -247,7 +247,7 @@ function renderHacSelfView() {
     document.getElementById('hacSelfRosterEmpty').classList.toggle('hidden', rosterList.length > 0);
     rosterBody.innerHTML = rosterList.map(r => {
       const tpl = (DB.shiftTemplates || []).find(t => t.id === r.shiftTemplateId);
-      const hasPendingSwap = (DB.shiftSwapRequests || []).some(s => s.requesterRosterId === r.id && s.status === 'PENDING');
+      const hasPendingSwap = (DB.shiftSwapRequests || []).find(s => s.requesterRosterId === r.id && s.status === 'PENDING'), refused = (DB.shiftSwapRequests || []).filter(s => s.requesterRosterId === r.id && s.status === 'REJECTED' && s.rejectReason).sort((a, b) => b.id - a.id)[0];
       return `
       <tr class="border-b hover:bg-gray-50">
         <td class="p-2">${escapeHtml(r.workDate)}</td>
@@ -255,7 +255,7 @@ function renderHacSelfView() {
         <td class="p-2">${escapeHtml(tpl ? `${hacShiftTimes(tpl)}` : '—')}</td>
         <td class="p-2">${escapeHtml(r.storeCode || '')}</td>
         <td class="p-2">${HAC_ROSTER_STATUS_LABELS[r.status] || escapeHtml(r.status)}</td>
-        <td class="p-2">${hasPendingSwap ? '<span class="text-gray-400 text-[11px]">Đang chờ duyệt đổi ca</span>' : `<button type="button" data-op="openHacSwapRequestModal" data-arg0="${r.id}" class="bg-teal-600 text-white px-2 py-1 rounded text-[11px] font-bold hover:bg-teal-700">🔄 Xin Đổi Ca</button>`}</td>
+        <td class="p-2">${hasPendingSwap ? '<span class="text-gray-400 text-[11px]">Đang chờ duyệt đổi ca</span>' + hacInfoBlock(hasPendingSwap) + hacAnswerBtn('SWAP', hasPendingSwap) : `<button type="button" data-op="openHacSwapRequestModal" data-arg0="${r.id}" class="bg-teal-600 text-white px-2 py-1 rounded text-[11px] font-bold hover:bg-teal-700">🔄 Xin Đổi Ca</button>${refused ? `<div class="text-[11px] text-red-700">Lần trước bị từ chối: ${escapeHtml(refused.rejectReason)}</div>` : ''}`}</td>
       </tr>
     `; }).join('');
   }
@@ -331,8 +331,35 @@ function hacStepText(r, plain) {
   const a = r.approval || r.explain?.approval, lines = [];
   (a?.log || []).forEach(x => lines.push(`✅ ${escapeHtml(x.name)} đã duyệt${x.step ? ` bước ${x.step}` : ''}`));
   if (r.waitingFor && (r.explain ? r.explain.status : r.status) === 'PENDING') lines.push(`⏳ Chờ ${escapeHtml(r.waitingFor)}`);
+  lines.push(...hacInfoLines(r.explain || r));
   if (!lines.length) return '';
   return plain ? lines.join('<br>') : `<div class="text-[11px] text-gray-600 mt-0.5">${lines.join('<br>')}</div>`;
+}
+// Yêu Cầu Bổ Sung (lib/infoRequest.js): người duyệt hỏi, nhân viên trả lời; dùng chung cho nghỉ, làm thêm, đổi ca, giải trình.
+const hacInfoLive = (r) => r.status === 'PENDING' || (r.status === 'APPROVED' && 'wish' in r); // đơn làm thêm đã duyệt vẫn còn chờ Nhân Sự chốt
+const hacInfoLines = (r) => (r?.infoRequests || []).flatMap(x => [`📝 ${escapeHtml(x.name)} yêu cầu bổ sung: <b>${escapeHtml(x.comment)}</b>`, x.answeredAt ? `↪️ Đã bổ sung: ${escapeHtml(x.answer)}` : hacInfoLive(r) ? '⏳ Chờ nhân viên bổ sung' : '']).filter(Boolean);
+const hacInfoOpen = (r) => { const last = (r?.infoRequests || []).at(-1); return !!last && !last.answeredAt; };
+const hacInfoBlock = (r) => (r?.infoRequests?.length ? `<div class="text-[11px] text-gray-600 mt-0.5 whitespace-normal">${hacInfoLines(r).join('<br>')}</div>` : '');
+const hacInfoBtn = (kind, id, r) => (hacInfoOpen(r) ? '' : hacOtBtn('askHacInfo', [kind, id], 'bg-amber-500 text-white hover:bg-amber-600', '📝 Yêu Cầu Bổ Sung'));
+const hacAnswerBtn = (kind, r) => (hacInfoLive(r) && hacInfoOpen(r) ? hacOtBtn('answerHacInfo', [kind, r.id], 'bg-amber-500 text-white hover:bg-amber-600', '📝 Bổ Sung') : '');
+const HAC_INFO = {
+  LEAVE: { send: (id, action, body) => callRecordAction('leaveRequests', id, action, body), done: (d) => { hacApplyLeaveRequestUpdate(d.item); }, asked: () => document.getElementById('hacApproveLeaveBody') && renderHacApproveView(), answered: () => renderHacSelfView() },
+  SWAP: { send: (id, action, body) => callRecordAction('shiftSwapRequests', id, action, body), done: (d) => { hacApplySwapUpdate(d.item); }, asked: () => document.getElementById('hacSwapBody') && renderHacRosterView(), answered: () => renderHacSelfView() },
+  OT: { send: (id, action, body) => hacOtApi(`/${id}/${action}`, 'POST', body), done: () => {}, asked: () => (activeHrAttendanceView === 'APPROVE' ? loadHacOtPending() : loadHacOtSettle()), answered: () => loadHacOtSelf() },
+  EXPLAIN: { send: (i, action, body) => { const r = hacPendingExplains[Number(i)]; return hacBoardApi('/request-info', 'POST', { employeeCode: r.employeeCode, workDate: r.workDate, sentAt: r.explain.sentAt, ...body }); }, done: () => {}, asked: () => loadHacPendingExplains() }
+};
+async function askHacInfo(kind, id) {
+  const comment = (prompt('Cần nhân viên bổ sung gì?') || '').trim(), k = HAC_INFO[kind];
+  if (!comment) return;
+  try { k.done(await k.send(id, 'request-info', { comment })); showApprovalToast('📝 Đã gửi yêu cầu bổ sung.'); } catch (err) { alert('⛔ ' + err.message); }
+  await k.asked();
+  if (typeof refreshApprovalSurfaces === 'function') refreshApprovalSurfaces(); // bấm từ hộp Phê Duyệt chung
+}
+async function answerHacInfo(kind, id) {
+  const answer = (prompt('Nội dung bổ sung:') || '').trim(), k = HAC_INFO[kind];
+  if (!answer) return;
+  try { k.done(await k.send(id, 'supplement', { answer })); showApprovalToast('✅ Đã gửi bổ sung cho người duyệt.'); } catch (err) { alert('⛔ ' + err.message); }
+  await k.answered();
 }
 function onHacSubstituteChange() { renderHacApproveView(); renderHacPendingExplains(); renderHacOtPending(); }
 function renderHacApproveView() {
@@ -356,6 +383,7 @@ function renderHacApproveView() {
       <td class="p-2">${hacStepText(r, true)}</td>
       <td class="p-2 space-x-1 whitespace-nowrap">
         <button type="button" data-op="approveHacLeaveRequest" data-arg0="${r.id}" class="bg-teal-600 text-white px-2 py-1 rounded text-[11px] font-bold hover:bg-teal-700">${hacApproveLabel(r)}</button>
+        ${hacInfoBtn('LEAVE', r.id, r)}
         <button type="button" data-op="rejectHacLeaveRequest" data-arg0="${r.id}" class="bg-red-600 text-white px-2 py-1 rounded text-[11px] font-bold hover:bg-red-700">Từ Chối</button>
       </td>
     </tr>
@@ -406,8 +434,8 @@ async function approveHacLeaveRequestConfirmed(id) {
   }
 }
 async function rejectHacLeaveRequest(id) {
-  const reason = prompt('Lý do từ chối:');
-  if (reason === null) return;
+  const reason = (prompt('Lý do từ chối:') || '').trim();
+  if (!reason) return;
   try {
     const result = await callRecordAction('leaveRequests', id, 'reject', { reason });
     hacApplyLeaveRequestUpdate(result.item);
@@ -438,9 +466,10 @@ function renderHacRosterView() {
         <td class="p-2 font-mono">${escapeHtml(s.requesterEmployeeCode)}</td>
         <td class="p-2">${roster ? escapeHtml(`${roster.workDate} — ${tpl ? tpl.shiftCode : ''} (${roster.storeCode})`) : '(đã bị xoá)'}</td>
         <td class="p-2 font-mono">${escapeHtml(s.targetEmployeeCode)}</td>
-        <td class="p-2 text-gray-600">${escapeHtml(s.reason || '')}</td>
+        <td class="p-2 text-gray-600">${escapeHtml(s.reason || '')}${hacInfoBlock(s)}</td>
         <td class="p-2 space-x-1">
           <button type="button" data-op="approveHacSwapRequest" data-arg0="${s.id}" class="bg-teal-600 text-white px-2 py-1 rounded text-[11px] font-bold hover:bg-teal-700">Duyệt</button>
+          ${hacInfoBtn('SWAP', s.id, s)}
           <button type="button" data-op="rejectHacSwapRequest" data-arg0="${s.id}" class="bg-red-600 text-white px-2 py-1 rounded text-[11px] font-bold hover:bg-red-700">Từ Chối</button>
         </td>
       </tr>
@@ -707,9 +736,10 @@ async function approveHacSwapRequestConfirmed(id) {
   }
 }
 async function rejectHacSwapRequest(id) {
-  if (!confirm('Từ chối yêu cầu đổi ca này?')) return;
+  const reason = (prompt('Lý do từ chối:') || '').trim();
+  if (!reason) return;
   try {
-    const result = await callRecordAction('shiftSwapRequests', id, 'reject', {});
+    const result = await callRecordAction('shiftSwapRequests', id, 'reject', { reason });
     hacApplySwapUpdate(result.item);
     renderHacRosterView();
   } catch (err) {
@@ -863,6 +893,7 @@ function renderHacPendingExplains() {
       <td class="p-2">${hacStatusChip(r)}</td><td class="p-2">${hacExplainText(r)}</td><td class="p-2">${hacStepText(r, true)}</td>
       <td class="p-2 whitespace-nowrap space-x-1">
         <button type="button" data-op="decideHacExplain" data-arg0="${i}" data-arg1="true" class="bg-teal-600 text-white px-2 py-1 rounded text-[11px] font-bold hover:bg-teal-700">${hacApproveLabel(r)}</button>
+        ${hacInfoBtn('EXPLAIN', i, r.explain)}
         <button type="button" data-op="decideHacExplain" data-arg0="${i}" data-arg1="false" class="bg-red-600 text-white px-2 py-1 rounded text-[11px] font-bold hover:bg-red-700">⛔ Từ Chối</button>
       </td>
     </tr>`; }).join('');
@@ -1563,8 +1594,8 @@ async function loadHacOtSelf() {
     const x = r.result || r.planned, live = ['PENDING', 'APPROVED'].includes(r.status);
     return `<tr class="border-b hover:bg-gray-50"><td class="p-2 whitespace-nowrap">${hacDayLabel(r.workDate)}</td><td class="p-2 whitespace-nowrap">${hacOtRange(r)}</td><td class="p-2">${escapeHtml(r.content)}</td>
       <td class="p-2">${x ? `${hacNum(x.hours)} giờ${r.result ? '' : ' <span class="text-gray-600">dự kiến</span>'}` : ''}</td><td class="p-2">${x ? hacOtRates(x.bands) : ''}</td><td class="p-2">${x ? `${hacNum(x.weighted)} giờ` : ''}</td>
-      <td class="p-2">${hacOtStatusChip(r)}</td><td class="p-2">${escapeHtml(hacOtResultText(r))}</td>
-      <td class="p-2 space-x-1">${hacOtPrintBtn(r)} ${live ? hacOtBtn('cancelHacOvertime', [r.id], 'bg-gray-200 text-gray-800 hover:bg-gray-300', 'Huỷ Đơn') : ''}</td></tr>`;
+      <td class="p-2">${hacOtStatusChip(r)}${hacInfoBlock(r)}</td><td class="p-2">${escapeHtml(hacOtResultText(r))}</td>
+      <td class="p-2 space-x-1">${hacAnswerBtn('OT', r)} ${hacOtPrintBtn(r)} ${live ? hacOtBtn('cancelHacOvertime', [r.id], 'bg-gray-200 text-gray-800 hover:bg-gray-300', 'Huỷ Đơn') : ''}</td></tr>`;
   }).join('');
 }
 const readHacOtForm = () => Object.fromEntries([['workDate', 'hacOtDate'], ['startTime', 'hacOtFrom'], ['endTime', 'hacOtTo'], ['breakMinutes', 'hacOtBreak'], ['wish', 'hacOtWish'], ['content', 'hacOtContent']].map(([k, id]) => [k, k === 'breakMinutes' ? Number(document.getElementById(id).value || 0) : document.getElementById(id).value.trim()]));
@@ -1610,9 +1641,9 @@ function renderHacOtPending() {
   const body = document.getElementById('hacOtPendingBody'), empty = document.getElementById('hacOtPendingEmpty'), rows = (hacOtPending || []).filter(hacIsMyTurn);
   empty.textContent = rows.length ? '' : 'Không có đơn làm thêm nào đang chờ bạn duyệt.';
   body.innerHTML = rows.map(r => `<tr class="border-b hover:bg-gray-50"><td class="p-2"><b class="font-mono">${escapeHtml(r.employeeCode)}</b> ${escapeHtml(r.name)}<br><span class="text-gray-600">${escapeHtml(r.dept)}</span></td>
-      <td class="p-2 whitespace-nowrap">${hacDayLabel(r.workDate)}</td><td class="p-2">${hacOtRange(r)}<br>${hacNum(r.planned.hours)} giờ, ${hacOtRates(r.planned.bands)}</td><td class="p-2">${escapeHtml(r.content)}</td>
+      <td class="p-2 whitespace-nowrap">${hacDayLabel(r.workDate)}</td><td class="p-2">${hacOtRange(r)}<br>${hacNum(r.planned.hours)} giờ, ${hacOtRates(r.planned.bands)}</td><td class="p-2">${escapeHtml(r.content)}${hacInfoBlock(r)}</td>
       <td class="p-2">${hacNum(r.limit.month)} / ${hacNum(r.limit.maxMonth)} giờ ${r.limit.overMonth ? hacChip('r', `⚠️ Sẽ vượt ${hacNum(r.limit.maxMonth)} giờ`) : ''} ${r.limit.overYear ? hacChip('r', `⚠️ Sẽ vượt ${hacNum(r.limit.maxYear)} giờ/năm`) : ''}</td>
-      <td class="p-2 space-x-1">${hacOtBtn('decideHacOvertime', [r.id, 'yes'], 'bg-teal-600 text-white hover:bg-teal-700', hacApproveLabel(r))} ${hacOtBtn('decideHacOvertime', [r.id, 'no'], 'bg-red-600 text-white hover:bg-red-700', '⛔ Từ Chối')} ${hacOtPrintBtn(r)}</td></tr>`).join('');
+      <td class="p-2 space-x-1">${hacOtBtn('decideHacOvertime', [r.id, 'yes'], 'bg-teal-600 text-white hover:bg-teal-700', hacApproveLabel(r))} ${hacInfoBtn('OT', r.id, r)} ${hacOtBtn('decideHacOvertime', [r.id, 'no'], 'bg-red-600 text-white hover:bg-red-700', '⛔ Từ Chối')} ${hacOtPrintBtn(r)}</td></tr>`).join('');
   if (activeHrAttendanceView === 'APPROVE') renderPaneBar('hrApprove');
 }
 async function decideHacOvertime(id, yes) {
@@ -1654,11 +1685,11 @@ async function loadHacOtSettle() {
   body.innerHTML = d.rows.map(r => {
     const x = r.result || r.actual, p = x?.presence, open = hacOtSettleCan && r.status === 'APPROVED' && r.over && !r.own, ok = open && x?.hours > 0;
     const actions = r.own && r.status === 'APPROVED' ? '<span class="text-gray-600">Đơn của bạn, người khác chốt</span>'
-      : open ? `${ok ? hacOtBtn('settleHacOt', [r.id, 'PAY'], 'bg-teal-600 text-white hover:bg-teal-700', '💰 Tính Lương') + ' ' + hacOtBtn('settleHacOt', [r.id, 'COMP'], 'bg-blue-600 text-white hover:bg-blue-700', '🌴 Nghỉ Bù') : ''} ${hacOtBtn('openHacOtManual', [r.id], 'bg-white border hover:bg-gray-50', '✍️ Nhập Giờ')} ${hacOtBtn('settleHacOt', [r.id, 'REJECT'], 'bg-red-600 text-white hover:bg-red-700', '⛔', 'Từ chối')}`
+      : open ? `${ok ? hacOtBtn('settleHacOt', [r.id, 'PAY'], 'bg-teal-600 text-white hover:bg-teal-700', '💰 Tính Lương') + ' ' + hacOtBtn('settleHacOt', [r.id, 'COMP'], 'bg-blue-600 text-white hover:bg-blue-700', '🌴 Nghỉ Bù') : ''} ${hacOtBtn('openHacOtManual', [r.id], 'bg-white border hover:bg-gray-50', '✍️ Nhập Giờ')} ${hacInfoBtn('OT', r.id, r)} ${hacOtBtn('settleHacOt', [r.id, 'REJECT'], 'bg-red-600 text-white hover:bg-red-700', '⛔', 'Từ chối')}`
         : r.status === 'APPROVED' ? '<span class="text-gray-600">Chưa qua giờ làm thêm</span>' : `${hacOtStatusChip(r)}<br>${escapeHtml(hacOtResultText(r))} ${r.status === 'SETTLED' && hacOtSettleCan && !r.own ? hacOtBtn('reopenHacOt', [r.id], 'bg-gray-200 text-gray-800 hover:bg-gray-300', '↩️ Mở Lại') : ''}`;
     return `<tr class="border-b hover:bg-gray-50 align-top"><td class="p-2">${ok && !p?.odd && !p?.atShiftEnd ? `<input type="checkbox" class="hacOtsPick" value="${r.id}" data-op-change="updateHacOtsBar" aria-label="Chọn đơn ${escapeHtml(r.employeeCode)}">` : ''}</td>
       <td class="p-2"><b class="font-mono">${escapeHtml(r.employeeCode)}</b> ${escapeHtml(r.name)}<br><span class="text-gray-600">${escapeHtml(r.dept)}</span></td><td class="p-2 whitespace-nowrap">${hacDayLabel(r.workDate)}</td>
-      <td class="p-2">${hacOtRange(r)}${r.breakMinutes ? `<br><span class="text-gray-600">nghỉ ${r.breakMinutes} phút</span>` : ''}<br><span class="text-gray-600">${escapeHtml(r.content)}</span></td>
+      <td class="p-2">${hacOtRange(r)}${r.breakMinutes ? `<br><span class="text-gray-600">nghỉ ${r.breakMinutes} phút</span>` : ''}<br><span class="text-gray-600">${escapeHtml(r.content)}</span>${hacInfoBlock(r)}</td>
       <td class="p-2 whitespace-nowrap">${r.result?.manual ? `Nhập tay ${r.result.manual.startTime} – ${r.result.manual.endTime}` : p ? `${clock(r.workDate, p.from)} – ${clock(r.workDate, p.to)}` : '—'}</td>
       <td class="p-2">${x ? `${hacNum(x.hours)} giờ` : '—'}${(x?.warnings || []).map(w => `<br>${hacChip('a', escapeHtml(w))}`).join('')}</td><td class="p-2">${x ? hacOtRates(x.bands) : '—'}</td><td class="p-2 font-bold">${x ? `${hacNum(x.weighted)} giờ` : '—'}</td>
       <td class="p-2">${HAC_OT_WISH[r.wish] || ''}</td><td class="p-2 space-y-1">${actions} ${hacOtPrintBtn(r)}</td></tr>`;

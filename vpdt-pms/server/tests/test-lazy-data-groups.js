@@ -192,6 +192,8 @@ async function main() {
     afterHrTab === 1, `calls=${afterHrTab}`);
 
   // ---- 4) Tab "dashboard" (không có TAB_DATA_GROUPS) -> không có lượt gọi lazy/* nào phát sinh thêm ----
+  // Việc tải trước ngầm sau đăng nhập (prefetchLazyTabResources) có thể còn đang chạy: đợi tab cuối trong danh sách tải xong rồi mới đếm.
+  await page.waitForFunction(() => Object.keys(TAB_PREFETCH_ACCESS).every(t => !TAB_PREFETCH_ACCESS[t](currentUser) || isTabDataGroupsSettled(t)), null, { timeout: 15000 });
   const beforeDashboard = await page.evaluate(() => window.__lazyCalls.length);
   await clickSeq(['[data-op="switchTab"][data-arg0="dashboard"]']);
   await page.waitForTimeout(120);

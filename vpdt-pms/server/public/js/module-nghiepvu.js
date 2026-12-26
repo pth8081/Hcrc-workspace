@@ -60,6 +60,7 @@ const NGHIEP_VU_NAV = [
     { key: 'hrAudit', icon: '🔍', label: 'Audit Nhân Sự' },
     { key: 'hrAttendance', icon: '⏱️', label: 'Công / Phép' },
     { key: 'hrPayroll', icon: '💰', label: 'Lương' },
+    { key: 'kpiReview', icon: '🎯', label: 'Đánh Giá KPI' },
     { key: 'hr', icon: '🤝', label: 'Phản Hồi Ý Kiến (HCRC Đồng Hành)' },
   ]},
   { group: 'Hỗ Trợ IT', items: [
@@ -1468,6 +1469,7 @@ const NGHIEP_VU_DOCS = {
       { label: 'Ca đêm và ca gãy', text: '<b>Ca đêm</b> (giờ kết thúc nhỏ hơn giờ bắt đầu): giờ về sáng hôm sau tính cho ngày bắt đầu ca. Ca tan từ 21:00 tới 00:00 mà chấm về sau nửa đêm vẫn tính cho ca đó. <b>Ca gãy</b>: tick khi tạo mẫu ca, nhập giờ buổi 2, chọn chấm <b>4 lần</b> (xét muộn, sớm, thiếu giờ từng buổi) hoặc <b>2 lần</b> (chỉ xét đầu và cuối ngày). Giờ làm không tính khoảng nghỉ giữa hai buổi. Phân ca bổ sung sau thì bấm Đồng Bộ Ngay để tính lại. Bảng lương chưa cộng phụ cấp làm đêm.' },
       { label: 'Làm thứ 7 khối văn phòng', text: 'khai ở Cấu Hình → "🏢 Giờ Hành Chính &amp; Ngày Lễ" → <b>"📅 Làm Thứ 7"</b>. Mỗi nhóm gồm các phòng ban (hoặc toàn khối HO), giờ làm, tính 0,5 hoặc 1 công, hằng tuần hoặc cách tuần, ngày áp dụng, công chuẩn tháng riêng nếu cần. Phòng ban không thuộc nhóm nào thì nghỉ thứ 7. Số công này dùng cho bảng lương và số ngày phép bị trừ khi nghỉ đúng thứ 7. Muốn đổi mức từ một ngày nào đó: nhập "Đến ngày" cho nhóm cũ rồi thêm nhóm mới, không xoá nhóm cũ. Công chuẩn tháng riêng là mẫu số tính lương nên chỉ người có quyền Quản Lý Lương khai hoặc đổi được.' },
     ], right: [
+      { label: 'Yêu Cầu Bổ Sung / Từ Chối (từ v33.05)', text: 'mọi bước duyệt đơn nghỉ, làm thêm, đổi ca, giải trình công đều có hai nút này, cả ở quản lý và Nhân Sự. Đơn được yêu cầu bổ sung vẫn chờ đúng bước đó; nhân viên bấm <b>📝 Bổ Sung</b> để trả lời (giải trình công thì sửa và gửi lại). Từ chối bắt buộc ghi lý do.' },
       { label: 'Lượt chấm gốc', text: 'mỗi lần lấy, hệ thống lưu luôn <b>từng lượt chấm</b> vào cơ sở dữ liệu của HWS, kể cả lượt chưa khớp mã. Đối tác xoá dữ liệu cũ thì ở đây vẫn còn. Xem, lọc và xuất Excel ở tab 🛠️ Quản Lý → <b>"🧾 Lượt Chấm Gốc"</b> (Quản Lý Công/Phép và Quản Trị Viên). Tên nhân viên và nơi chấm ghép theo mã đang khai ở HWS; khai mã khớp với máy chấm công là dòng cũ hiện đúng tên. Đối tác sửa một mã đã gửi sai thì cả dòng cũ và dòng mới đều còn. Muốn có dữ liệu cũ thì Quản Trị Viên điền <b>"Lưu Lượt Chấm Cũ Từ Ngày"</b> ở Máy Chấm Công, hệ thống tự lấy lùi dần. Dữ liệu cũ chỉ để tra cứu, không tính lại công và lương.' },
       { label: 'Up lịch phân ca bằng file', text: 'Khoảng ngày tuỳ chọn, 1 tuần hay nhiều tháng đều được (tối đa 366 ngày một file). Mỗi dòng một nhân viên, mỗi cột một ngày, ô ghi <b>Mã Ca</b>; ghi <b>OFF</b> là nghỉ, bỏ ca đang có; <b>để trống</b> là giữ nguyên. File xuất ra có thể dùng lại cho kỳ khác: gõ lại ngày ở ô <b>C1</b>, các ngày sau tự đổi theo, nên chọn ngày cùng thứ; ô màu cam là ngày nghỉ phép hoặc ca đã ngừng dùng, cần tự điền ca. Up xong chưa ghi ngay, phải xem trước rồi bấm Xác Nhận. Hệ thống bỏ qua và báo rõ: ngày đã có đơn nghỉ được duyệt, ca đã đổi, ca ở siêu thị khác, kỳ lương đã chốt. File chỉ để phân ca, nghỉ phép thì nhân viên vẫn nộp đơn. Nhân Sự phải khai Mẫu Ca trước.' },
       { label: 'Quyền up lịch', text: '"📤 Up Lịch Phân Ca Bằng File" (<code>hrShiftRosterImport</code>) cấp riêng cho từng giám đốc siêu thị ở Hệ Thống → Phân Quyền, chỉ up được cho <b>đúng siêu thị của mình</b>. Quyền "Lập Lịch Phân Ca" (<code>hrShiftRosterManage</code>) chỉ để phân và huỷ từng ca, không up được file. Quản Lý Công/Phép và Quản Trị Viên up được cho mọi siêu thị.' },
@@ -1521,6 +1523,31 @@ const NGHIEP_VU_DOCS = {
       { label: 'Nghỉ việc / vào làm giữa kỳ (từ 9/2026)', text: 'hệ thống KHÔNG tự trừ/cộng theo số ngày lẻ — nhân viên nghỉ việc HOẶC mới vào làm giữa kỳ vẫn được tính ĐỦ 1 tháng lương cơ bản, chỉ ghi CHÚ THÍCH ngay ở dòng "Lương cơ bản" nêu rõ ngày nghỉ/ngày vào làm để kế toán tự rà soát + bấm "Điều Chỉnh" trừ/bù đúng số ngày (đúng nguyên tắc hệ thống không tự bịa công thức khi chưa có chính sách proration chính thức).' },
       { label: 'Đổi lương cơ bản giữa kỳ (từ 9/2026)', text: 'nếu HR dùng "💰 Cập Nhật Lương Cơ Bản" sửa thẳng lương trên hợp đồng đang hiệu lực NGAY TRONG kỳ đang tính (ở module Hợp Đồng Lao Động — xem entry đó), dòng "Lương cơ bản" cũng tự ghi CHÚ THÍCH nêu rõ ngày đổi, nhắc mức đang hiển thị LÀ MỨC SAU KHI ĐỔI (chưa chia tỷ lệ theo ngày hiệu lực thật) — cùng nguyên tắc "chỉ cảnh báo, không tự chia tỷ lệ" như nhánh nghỉ việc/vào làm ở trên; kế toán tự "Điều Chỉnh" bù/trừ đúng phần chênh lệch nếu cần.' },
       { label: 'Chặn lương thực nhận ÂM (từ 9/2026)', text: 'nếu 1 phiếu lương trong kỳ có "Thực nhận" ÂM (thường do khấu trừ tạm ứng/phạt nhập tay ở "Điều Chỉnh" lớn hơn cả lương gộp), bấm "Gửi Duyệt" sẽ bị chặn (400, nêu rõ mã nhân viên bị âm) — kế toán phải vào "Điều Chỉnh" sửa lại đúng số tiền trước khi gửi duyệt được, tránh lương âm lọt qua tới tận lúc Công Bố mới phát hiện.' },
+    ] },
+  },
+  kpiReview: {
+    icon: '🎯', title: 'Đánh Giá KPI', badge: 'Nhân Sự',
+    desc: 'Phiếu kế hoạch và đánh giá thực hiện công việc hàng tháng, nhật ký sự kiện trừ/cộng điểm theo ngày, KPI 6 tháng và cả năm.',
+    flow: { ariaLabel: 'Quy trình Đánh Giá KPI', chain: [
+      { label: 'Kế hoạch', sub: 'Nhân viên lập, quản lý duyệt' },
+      { label: 'Tự đánh giá', sub: 'Nhân viên tự chấm rồi gửi' },
+      { label: 'Quản lý chấm', sub: 'Trực tiếp, rồi cấp trên', kind: 'decision' },
+      { label: 'Nhân Sự', sub: 'Hoàn tất, có xếp loại', kind: 'approved' },
+    ], decision: { atIndex: 2, rejectBox: { label: 'Bổ sung / Từ chối', sub: 'Phải ghi lý do' }, loopBackToIndex: 1 } },
+    steps: [
+      { role: 'Quản trị / Nhân Sự', text: 'khai người đánh giá ở <b>Cơ Cấu Tổ Chức → 🎯 Cấu Hình Đánh Giá KPI</b>, xem lại <b>⚙️ Cấu Hình</b> (mẫu tiêu chuẩn, mốc xếp loại), rồi bật <b>Mở Cho Nhân Viên</b>.' },
+      { role: 'Nhân viên', text: 'vào <b>💼 Nhân Sự → 🎯 Đánh Giá KPI</b>, nhập công việc rồi bấm <b>Gửi Duyệt Kế Hoạch</b>. Có thể chép từ tháng trước hoặc nhập từ Excel.' },
+      { role: 'Quản lý', text: 'tab <b>👥 Quản Lý</b>: duyệt hoặc trả lại kế hoạch. Tab <b>Nhật Ký Sự Kiện</b>: bấm vào ô ngày của nhân viên, chọn mã trừ hoặc cộng, nhập tỷ lệ và nguyên nhân.' },
+      { role: 'Nhân viên', text: 'cuối kỳ điền kết quả, tự chấm từng tiêu chuẩn, bấm <b>Gửi Quản Lý Đánh Giá</b>. Tab <b>Nhật Ký Sự Kiện</b> cho biết bị trừ gì, ai ghi.' },
+      { role: 'Quản lý', text: 'chấm điểm (nút <b>Lấy Điểm Theo Nhật Ký</b> điền sẵn), bấm <b>Hoàn Tất Đánh Giá</b>. Phiếu lần lượt sang cấp trên và Nhân Sự.' },
+    ],
+    footer: { left: [
+      { label: 'Kế hoạch gửi muộn', text: 'vẫn được. Kế hoạch chưa duyệt mà nhân viên đã gửi đánh giá thì quản lý chấm điểm xong cũng là duyệt kế hoạch, có ghi người và giờ duyệt. Sửa kế hoạch đã duyệt thì phải gửi duyệt lại.' },
+      { label: 'Mẫu phiếu', text: 'nhân viên không có tiêu chuẩn đào tạo; từ trưởng nhóm trở lên mới có. Tiêu chuẩn, điểm chuẩn, chức danh áp dụng và mốc xếp loại đều sửa được ở Cấu Hình.' },
+    ], right: [
+      { label: 'Nhật ký tính vào KPI', text: 'kỳ của tháng N từ ngày 25 tháng trước đến ngày 24 tháng N. Mã nhóm A đến E tính vào tiêu chuẩn gắn nhóm đó ở Cấu Hình; phiếu không có tiêu chuẩn đào tạo thì không ghi mã nhóm E. Trừ quá điểm chuẩn của tiêu chuẩn thì phần vượt trừ thẳng vào tổng điểm. Quản lý chấm xong thì nhật ký kỳ đó khoá.' },
+      { label: 'Yêu Cầu Bổ Sung / Từ Chối', text: 'quản lý và Nhân Sự đều có hai nút này, bắt buộc ghi nội dung. Bổ sung thì giữ điểm đã tự chấm, từ chối thì phải tự chấm lại.' },
+      { label: 'KPI 6 tháng / năm', text: 'trung bình cộng các tháng đã hoàn tất, tháng chưa hoàn tất không tính. Điểm KPI chưa tự vào bảng lương.' },
     ] },
   },
   hr: {
@@ -2563,7 +2590,7 @@ const NV_KEY_ACCESS_FN = {
   kiemKe: 'canAccessStocktakeModule',
   orgChart: 'canAccessOrgChartModule', hrLifecycle: 'canAccessHrLifecycleModule', hrProfile: 'canAccessHrProfileModule',
   hrContract: 'canAccessHrContractModule', hrReport: 'hrpfCanViewReports', hrAudit: 'canAccessHrAuditModule', hrAttendance: 'canAccessHrAttendanceModule',
-  hrPayroll: 'canAccessHrPayrollModule', hr: 'canAccessHrModule',
+  hrPayroll: 'canAccessHrPayrollModule', kpiReview: 'canAccessKpiReviewModule', hr: 'canAccessHrModule',
   // itPriceApproval: KHÔNG còn dùng thẳng canAccessItSupportModule() — form tạo đề xuất đã chuyển sang
   // Mua Hàng (Bán Lẻ)/Vận Hành (Bán Buôn) (10/2026, "Item 2" golive), xem canViewItPriceApprovalNVDoc()
   // (core.js) OR cả 3 module đích.

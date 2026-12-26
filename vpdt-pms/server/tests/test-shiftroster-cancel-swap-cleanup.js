@@ -183,7 +183,7 @@ async function main() {
       resetStore(); nextId = 1;
       const rosterId = await createRoster('NV1', '2026-05-04');
       const swapId = await createSwap('store1', rosterId, 'NV2');
-      const rr = await call('storeMgr1', 'POST', `/api/records/shiftSwapRequests/${swapId}/reject`, {});
+      const rr = await call('storeMgr1', 'POST', `/api/records/shiftSwapRequests/${swapId}/reject`, { reason: 'không đủ người' });
       assert.strictEqual(rr.status, 200, JSON.stringify(rr.json));
       const approverBefore = STORE.shiftSwapRequests.find(s => s.id === swapId).approverUsername;
 
