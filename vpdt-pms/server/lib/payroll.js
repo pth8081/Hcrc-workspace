@@ -308,7 +308,7 @@ function computeEmployeePayslip(employeeCode, period, appData, rateConfig) {
   const hourlyRate = dailyRate / (Number(rateConfig.standardHoursPerDay) || 8);
 
   // Thứ 7 của khối HO tính theo số công của nhóm (0,5 hoặc 1); các ngày khác 1 công.
-  const creditOf = (r) => r.dayCredit ?? (workModelInfo.workModel === 'OFFICE_HOURS' ? attendance.saturdayCredit(workModelInfo.dept, r.workDate, appData.attendanceHoConfig) : null) ?? 1;
+  const creditOf = (r) => ([0.5, 1].includes(r.dayCredit) ? r.dayCredit : workModelInfo.workModel === 'OFFICE_HOURS' ? attendance.saturdayCredit(workModelInfo.dept, r.workDate, appData.attendanceHoConfig) : null) ?? 1;
   const sumCredit = (types) => records.filter(r => types.includes(r.recordType)).reduce((sum, r) => sum + creditOf(r), 0);
   const workDays = sumCredit(['WORK', 'LEAVE_PAID', 'SICK_LEAVE', 'BUSINESS_TRIP']);
   const unpaidDays = sumCredit(['LEAVE_UNPAID', 'LEAVE_PERSONAL']);

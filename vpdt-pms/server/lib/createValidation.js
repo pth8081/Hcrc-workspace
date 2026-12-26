@@ -4860,6 +4860,7 @@ const CREATE_MODULE_CONFIGS = {
       if (payload.checkInTime && payload.checkOutTime && payload.checkInTime !== payload.checkOutTime) {
         payload.hoursWorked = Math.round(((new Date(payload.checkOutTime) - new Date(payload.checkInTime)) / 3600000) * 100) / 100;
       }
+      ['dayCredit', 'dayCreditDept', 'segments', 'explain', 'emptied'].forEach(k => delete payload[k]); // do máy chủ tính, không nhận từ trình duyệt
       delete payload.recordTypeInput; delete payload.checkInTimeInput; delete payload.checkOutTimeInput; delete payload.noteInput;
       validateRequiredCustomData(payload.customData, appData?.formTemplates, 'HAC_MANUAL_ATTENDANCE');
     }
@@ -4966,6 +4967,9 @@ const CREATE_MODULE_CONFIGS = {
       payload.employeeCode = profile.employeeCode;
       payload.leaveType = valid.leaveType; payload.fromDate = valid.fromDate; payload.toDate = valid.toDate;
       payload.saturdayDays = valid.saturdayDays?.length ? valid.saturdayDays : null;
+      // Số công thứ 7 quyết định tiền lương: luôn do máy chủ tính, bỏ giá trị trình duyệt gửi lên.
+      payload.saturdayCredits = valid.saturdayDays?.length ? valid.saturdayCredits : null;
+      payload.saturdayDept = valid.saturdayDays?.length ? valid.saturdayDept : null;
       payload.daysCount = valid.daysCount; payload.reason = valid.reason; payload.workModel = info.workModel;
       payload.startTime = valid.startTime || null; payload.endTime = valid.endTime || null;
       payload.status = 'PENDING';

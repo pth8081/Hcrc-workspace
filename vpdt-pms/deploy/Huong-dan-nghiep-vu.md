@@ -15752,7 +15752,9 @@ như trước và cột 7/30 ngày chỉ có số hôm nay hoặc trống.
   hoặc cách tuần (thứ 7 đầu tiên kể từ ngày áp dụng là tuần làm), ngày áp dụng, công chuẩn tháng riêng. Chưa khai nhóm nào thì khối văn phòng nghỉ thứ 7 như trước.
 - Số công thứ 7 dùng cho **bảng lương** (ngày công, trừ nghỉ không lương) và **đơn nghỉ** nộp từ nay (nghỉ đúng thứ 7 trừ 0,5 hoặc 1 ngày). Đơn đã nộp trước đó giữ số ngày cũ.
 - Số công thứ 7 được ghi vào bản ghi công lúc đồng bộ và lúc duyệt đơn: nhân viên chuyển phòng ban hay nhóm bị xoá về sau thì công đã ghi không đổi. Muốn đổi số công
-  từ một ngày nào đó thì nhập "Đến ngày" cho nhóm cũ rồi thêm nhóm mới.
+  từ một ngày nào đó thì nhập "Đến ngày" cho nhóm cũ rồi thêm nhóm mới, **không xoá nhóm cũ**. Khai nhầm nhóm rồi xoá thì bấm Đồng Bộ Ngay để các ngày trong 31 ngày
+  gần nhất, chưa chốt lương, trở lại như chưa khai.
+- Tối mới vào ca đêm mà sáng có ghé chấm công (họp, đào tạo): lượt chấm sáng đó không tính là giờ đến của ca đêm.
 - Làm thêm giờ vào thứ 7 mà phòng ban phải đi làm: hệ số ngày thường. Thứ 7 không phải đi làm: hệ số cuối tuần như trước.
 - Ngày có giờ chấm được chuyển về ca đêm hôm trước hiện "Giờ chấm đã tính cho ca hôm trước", không báo vắng. Giải trình còn chờ của ngày đó tự đóng.
 - Ca đêm, ca gãy chỉ tính đúng với dữ liệu lấy từ **cơ sở dữ liệu máy chấm công**. Đường API máy chấm công cũ vẫn tính theo ngày lịch.

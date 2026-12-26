@@ -87,7 +87,7 @@ async function runAttendanceSync({ force = false } = {}) {
     payrollPeriods = periods;
     const shiftRoster = (await getAllForCollection('shiftRoster')).filter(r => r.workDate >= shiftDay(from, -2) && r.workDate <= shiftDay(today, 1) && r.status !== 'CANCELLED');
     const rosterByKey = new Map(shiftRoster.map(r => [`${r.employeeCode}|${r.workDate}`, r]));
-    const appData = { attendanceHoConfig: hoConfig, publicHolidays, shiftTemplates, shiftRoster };
+    const appData = { attendanceHoConfig: hoConfig, publicHolidays, shiftTemplates, shiftRoster, restamp: force };
     const places = buildPlaceByCode(storeExternalCodes, hoLocationCodes);
     const profileByCode = new Map((profiles || []).map(p => [String(p.employeeCode || '').toUpperCase(), p]));
     const existing = new Map(existingList.map(r => [`${r.employeeCode}|${r.workDate}`, r]));
@@ -174,6 +174,7 @@ async function runAttendanceSync({ force = false } = {}) {
     if (!sameSource || !coveredTo || from <= shiftDay(coveredTo, 1)) {
       coveredTo = yesterday;
       for (let d = from; d <= yesterday; d = shiftDay(d, 1)) if (errorDays.has(d) || !unitsByDay.has(d)) { coveredTo = shiftDay(d, -1); break; }
+      if (errorDays.has(shiftDay(from, -1))) coveredTo = shiftDay(from, -2);
       if (coveredTo < shiftDay(today, -RETRY_DAYS)) coveredTo = shiftDay(today, -RETRY_DAYS);
     }
     unmatched.sort((a, b) => b.workDate.localeCompare(a.workDate));

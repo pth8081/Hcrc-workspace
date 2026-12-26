@@ -233,10 +233,12 @@ function workingSaturdayGroup(dept, dateStr, hoConfig) {
 }
 const saturdayCredit = (dept, dateStr, hoConfig) => { const g = workingSaturdayGroup(dept, dateStr, hoConfig); return g ? Number(g.credit) || 1 : null; };
 // Ghi số công thứ 7 lên bản ghi công, bảng lương dùng số này: chuyển phòng ban hay xoá nhóm về sau không làm đổi công đã ghi. Còn cùng phòng
-// ban mà nhóm đổi số công thì cập nhật theo.
+// ban mà nhóm đổi số công thì cập nhật theo. appData.restamp (bấm Đồng Bộ Ngay): cùng phòng ban mà không còn nhóm nào thì bỏ số công đã ghi,
+// để sửa được trường hợp khai nhầm nhóm rồi xoá.
 function stampDayCredit(record, dept, appData) {
   const credit = record.workModel === 'OFFICE_HOURS' ? saturdayCredit(dept, record.workDate, appData?.attendanceHoConfig) : null;
   if (credit !== null && (record.dayCredit == null || record.dayCreditDept === dept)) { record.dayCredit = credit; record.dayCreditDept = dept; }
+  else if (credit === null && appData?.restamp && record.dayCredit != null && record.dayCreditDept === dept) { record.dayCredit = null; record.dayCreditDept = null; }
   return record;
 }
 function cleanSaturdayGroups(value) {
@@ -315,9 +317,11 @@ function morningLimit(shift, nextStart = shift.startMin) {
   const half = (shift.endMin - DAY_MIN + nextStart) / 2;
   return shift.endMin > DAY_MIN ? half : Math.min(half, 180);
 }
+// Lượt chấm buổi sáng trong ngày mà tối mới vào ca đêm (ghé họp, đào tạo...): không phải giờ đến của ca đêm.
+const isStrayMorning = (shift, min) => shift.endMin > DAY_MIN && min < Math.min(DAY_MIN / 2, shift.startMin - 360);
 // Xếp các lượt chấm của MỘT nhân viên vào ngày công. punches: ['YYYY-MM-DD HH:mm:ss'] tăng dần; shiftOf(ngày) → ca hoặc null.
 // - Sáng hôm sau của ca đêm thuộc ca đêm hôm trước, tới giữa khoảng nghỉ trước ca kế tiếp.
-// - Tối nay mới vào ca đêm mà sáng đã có lượt chấm: là giờ về của đêm trước (chưa phân ca), không phải giờ đến của ca tối nay.
+// - Tối nay mới vào ca đêm mà sáng đã có lượt chấm: hôm trước không có ca mà tối có chấm thì là giờ về của đêm đó (quên phân ca).
 // - Ca bắt đầu lúc 00:00 – 01:59: đến sớm từ tối hôm trước vẫn thuộc ca đó.
 function assignPunches(punches, shiftOf) {
   const out = new Map();
@@ -327,7 +331,7 @@ function assignPunches(punches, shiftOf) {
     const min = Number(at.slice(11, 13)) * 60 + Number(at.slice(14, 16));
     const today = shiftOf(day), prevDay = shiftDay(day, -1), prev = shiftOf(prevDay), nextDay = shiftDay(day, 1), next = shiftOf(nextDay);
     if (prev && min < morningLimit(prev, today?.startMin)) day = prevDay;
-    else if (today && today.endMin > DAY_MIN && min < Math.min(DAY_MIN / 2, today.startMin - 360)) day = prevDay;
+    else if (!prev && today && isStrayMorning(today, min) && (out.get(prevDay) || []).some(p => p.slice(0, 10) === prevDay && p.slice(11, 13) >= '18')) day = prevDay;
     else if (next && next.startMin < 120 && min >= (today ? (today.endMin + DAY_MIN + next.startMin) / 2 : DAY_MIN + next.startMin - 240)) day = nextDay;
     if (!out.has(day)) out.set(day, []);
     out.get(day).push(at);
@@ -382,8 +386,11 @@ function recomputeWorkFields(record, dept, appData) {
 // - Loại bản ghi do Nhân Sự chọn tay (manualType): không tự đổi Vắng mặt thành đi làm.
 // - Giờ do Nhân Sự sửa tay/giải trình quên chấm công đã duyệt (manualTimes) và ngày nghỉ phép: giữ nguyên, chỉ cập nhật giờ máy.
 function applyClockDay(existing, punch, workModelInfo, appData) {
-  const dates = punch.times.map(t => new Date(t.replace(' ', 'T'))).filter(d => !isNaN(d.getTime()));
+  let dates = punch.times.map(t => new Date(t.replace(' ', 'T'))).filter(d => !isNaN(d.getTime()));
   if (!dates.length) return null;
+  const roster = (appData?.shiftRoster || []).find(r => r.employeeCode === punch.employeeCode && r.workDate === punch.workDate && r.status !== 'CANCELLED');
+  const shift = resolveDayShift(workModelInfo.workModel, punch.workDate, roster, appData, workModelInfo.dept);
+  if (shift) { const main = dates.filter(d => !isStrayMorning(shift, relMinutes(punch.workDate, d))); if (main.length) dates = main; }
   const all = punchRange(dates);
   const clock = { clockIn: all.in, clockOut: all.out, clockStore: punch.storeCode, clockPlace: punch.place, clockPunches: dates.length };
   const record = Object.assign({}, existing || { id: Date.now() * 1000 + Math.floor(Math.random() * 1000), ...defaultAttendanceRecord(punch.employeeCode, punch.workDate, workModelInfo.workModel) }, clock);
@@ -395,8 +402,6 @@ function applyClockDay(existing, punch, workModelInfo, appData) {
     if (record.emptied) record.emptied = false;
     if (!record.manualTimes) {
       record.checkInTime = clock.clockIn; record.checkOutTime = clock.clockOut;
-      const roster = (appData?.shiftRoster || []).find(r => r.employeeCode === punch.employeeCode && r.workDate === punch.workDate && r.status !== 'CANCELLED');
-      const shift = resolveDayShift(record.workModel, punch.workDate, roster, appData, workModelInfo.dept);
       const segments = shift?.punches === 4 ? splitPunches(punch.workDate, dates, shift) : null;
       if (segments || record.segments) record.segments = segments;
     }
@@ -509,13 +514,13 @@ function changedTimes(patch, record) {
 function applyManualAttendanceEdit(record, payload, actorUsername) {
   const patch = assertValidManualAttendanceEdit(payload);
   const updated = Object.assign({}, record, patch);
-  if (updated.emptied) updated.emptied = false;
   // Nhân Sự đã đổi giờ: lượt đồng bộ máy chấm công sau không được ghi đè.
   if (changedTimes(patch, record)) { updated.manualTimes = true; updated.segments = null; } // sửa tay ca gãy: xét theo giờ đến đầu ngày và giờ về cuối ngày
   if (patch.recordType && patch.recordType !== record.recordType) updated.manualType = true;
   if (updated.checkInTime && updated.checkOutTime && updated.checkInTime !== updated.checkOutTime) {
     updated.hoursWorked = Math.round(((new Date(updated.checkOutTime) - new Date(updated.checkInTime)) / 3600000) * 100) / 100;
   }
+  if (updated.emptied && (updated.recordType !== record.recordType || changedTimes(patch, record))) updated.emptied = false; // chỉ thêm ghi chú thì vẫn là bản ghi trống
   updated.updatedAt = nowVN();
   updated.note = `${updated.note ? updated.note + '; ' : ''}Đã sửa tay bởi ${actorUsername}`.trim();
   return updated;
