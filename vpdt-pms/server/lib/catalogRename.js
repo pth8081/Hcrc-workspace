@@ -813,6 +813,8 @@ async function cascadeDeptRename(oldValue, newValue) {
   await withLockedAppDataValue('deptGroups', (list) => (list || []).map(g => (
     (g.depts || []).includes(oldValue) ? { ...g, depts: g.depts.map(d => (d === oldValue ? newValue : d)) } : g
   )));
+  // Nhóm làm thứ 7 (Công & Phép) lưu phòng ban theo tên.
+  await withLockedAppDataValue('attendanceHoConfig', (cfg) => (!cfg?.saturdayGroups ? cfg : { ...cfg, saturdayGroups: cfg.saturdayGroups.map(g => ((g.depts || []).includes(oldValue) ? { ...g, depts: g.depts.map(d => (d === oldValue ? newValue : d)) } : g)) }));
 }
 
 // cats (Phân Loại Tài Liệu): PHẠM VI HẸP hơn nhiều so với depts/stores — chỉ 1 collection (docs.cat,

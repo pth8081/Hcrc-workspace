@@ -22,52 +22,75 @@ function vnDay(day) { return day.split('-').reverse().join('/'); }
 // 1 dòng của bảng công. rec có thể null (không có bản ghi). Trả null nếu ngày đó không có gì để hiện.
 // ctx: { today, nowMinutes, hoConfig, dataDays (Set ngày đã lấy trọn dữ liệu máy chấm công) }
 function buildBoardRow({ emp, workDate, rec, shift, leaves, ctx }) {
+  if (rec?.emptied && rec.recordType === 'ABSENT' && !rec.explain) rec = null; // lượt chấm đã xếp sang ngày khác
   const approvedLeave = leaves.find(l => l.status === 'APPROVED' && l.leaveType !== 'HOURLY');
   const pendingLeave = leaves.find(l => l.status === 'PENDING');
   const hourly = leaves.filter(l => l.status === 'APPROVED' && l.leaveType === 'HOURLY');
   const row = {
     employeeCode: emp.code, name: emp.name, dept: emp.dept, workDate, id: rec?.id || null, recordType: rec?.recordType || null,
-    shift: shift ? shift.label : '', in: '', out: '', hours: rec?.hoursWorked ?? null, place: rec?.clockPlace || rec?.clockStore || '',
+    shift: shift ? shift.label : '', in: '', out: '', inAt: '', outAt: '', slots: [], hours: rec?.hoursWorked ?? null, place: rec?.clockPlace || rec?.clockStore || '',
     flags: [], status: 'OK', statusText: '', explain: rec?.explain || null, autoText: '', result: '', note: rec?.note || ''
   };
   const leaveText = approvedLeave ? `Tự động: đơn ${(LEAVE_LABELS[approvedLeave.leaveType] || 'nghỉ').toLowerCase()} ${approvedLeave.fromDate === approvedLeave.toDate ? '' : `${vnDay(approvedLeave.fromDate)} – `}${vnDay(approvedLeave.toDate)}, đã duyệt` : '';
-  const inMin = rec?.checkInTime ? attendance.minutesOfDay(rec.checkInTime) : null;
-  const outMin = rec?.checkOutTime && rec.checkOutTime !== rec.checkInTime ? attendance.minutesOfDay(rec.checkOutTime) : null;
-  const hhmm = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
-  if (inMin !== null) row.in = hhmm(inMin);
-  if (outMin !== null) row.out = hhmm(outMin);
-  // Chỉ có 1 lần chấm mà gần giờ tan ca hơn: đó là lần về, thiếu lần đến.
-  const single = (inMin === null) !== (outMin === null);
-  const singleIsOut = single && (inMin === null || (shift && inMin > (shift.startMin + shift.endMin) / 2));
-  if (singleIsOut && inMin !== null) { row.out = row.in; row.in = ''; }
+  const parts = attendance.dayParts(rec || { workDate }, shift), split = parts.length === 2;
+  const empty = parts.every(p => p.in === null && p.out === null);
+  const clock = (m) => { const x = ((m % 1440) + 1440) % 1440; return `${String(Math.floor(x / 60)).padStart(2, '0')}:${String(x % 60).padStart(2, '0')}`; };
+  const show = (m) => (m === null ? '—' : clock(m) + (m >= 1440 ? ' (hôm sau)' : m < 0 ? ' (hôm trước)' : ''));
+  const local = (m) => { if (m === null) return ''; const d = new Date(new Date(`${workDate}T00:00:00`).getTime() + m * 60000); return `${attendance.localDateStr(d)}T${clock(m)}`; };
+  if (!empty) {
+    row.in = parts.some(p => p.in !== null) ? parts.map(p => show(p.in)).join(', ') : '';
+    row.out = parts.some(p => p.out !== null) ? parts.map(p => show(p.out)).join(', ') : '';
+    // Giờ đến đầu ngày/giờ về cuối ngày cho form Nhân Sự sửa công.
+    row.inAt = local(parts[0].in ?? (split ? parts[0].out ?? parts[1].in : null));
+    row.outAt = local(parts.at(-1).out ?? (split ? parts[1].in ?? parts[0].out : null));
+    if (row.inAt === row.outAt) row.outAt = '';
+  }
+  // Ô nhập của form giải trình Quên chấm công: điền sẵn giờ đã có. Ca gãy chấm 4 lần thì 2 cặp ô.
+  row.slots = (empty && shift?.punches === 4 ? shift.segments.map(() => ({ in: null, out: null })) : parts).map(p => ({ in: p.in === null ? '' : clock(p.in), out: p.out === null ? '' : clock(p.out) }));
+  // Số phút đã trôi qua tính từ 00:00 của ngày công: ca đêm chưa tan thì chưa kết luận.
+  const elapsed = daysBetween(workDate, ctx.today) * 1440 + ctx.nowMinutes;
 
   if (rec && !['WORK', 'ABSENT'].includes(rec.recordType)) {
     row.status = rec.recordType === 'BUSINESS_TRIP' || rec.recordType === 'OVERTIME' ? 'TRIP' : 'LEAVE';
     row.statusText = RECORD_LABELS[rec.recordType] || rec.recordType;
     if (approvedLeave) row.autoText = leaveText;
-  } else if (rec?.recordType === 'ABSENT' || (inMin === null && outMin === null)) { // Nhân Sự chọn Vắng mặt thì vắng, kể cả còn giờ
-    const expected = shift && emp.active && workDate < ctx.today && ctx.dataDays.has(workDate) && !ctx.silentUnits[workDate]?.includes(unitOf(emp.workModel, emp.dept)) && !(emp.startDate && workDate < emp.startDate);
+  } else if (rec?.recordType === 'ABSENT' || empty) { // Nhân Sự chọn Vắng mặt thì vắng, kể cả còn giờ
+    const expected = shift && emp.active && workDate < ctx.today && elapsed > shift.endMin && ctx.dataDays.has(workDate) && !ctx.silentUnits[workDate]?.includes(unitOf(emp.workModel, emp.dept)) && !(emp.startDate && workDate < emp.startDate);
     if (approvedLeave) { row.status = 'LEAVE'; row.statusText = LEAVE_LABELS[approvedLeave.leaveType] || 'Nghỉ có đơn'; row.autoText = leaveText; }
     else if (rec?.explain || rec?.recordType === 'ABSENT' || expected) { row.status = 'BAD'; row.flags.push('ABSENT'); row.statusText = 'Vắng, chưa có đơn'; }
     else if (!rec) return null;
     else row.statusText = 'Chưa có giờ chấm công';
   } else {
-    const endMin = shift?.endMin;
-    // Hôm nay chưa tan ca thì chưa kết luận về sớm/thiếu giờ về.
-    const finished = workDate < ctx.today || (endMin !== undefined && ctx.nowMinutes > endMin);
-    const covered = (a, b) => hourly.some(l => attendance.timeStrToMinutes(l.startTime) <= a && attendance.timeStrToMinutes(l.endTime) >= b);
+    const night = shift && shift.endMin > 1440;
+    const leaveMin = (t) => { const m = attendance.timeStrToMinutes(t); return night && m < shift.startMin ? m + 1440 : m; };
+    const covered = (a, b) => hourly.some(l => leaveMin(l.startTime) <= a && leaveMin(l.endTime) >= b);
+    const add = (flag, text) => { if (!row.flags.includes(flag)) row.flags.push(flag); texts.push(text); };
     const texts = [];
-    if (single && finished) { row.flags.push('MISSING'); texts.push(singleIsOut ? 'Thiếu giờ đến' : 'Thiếu giờ về'); }
-    if (shift && inMin !== null && !singleIsOut && inMin > shift.startMin + shift.grace) {
-      if (covered(shift.startMin, inMin)) row.autoText = 'Tự động: đơn nghỉ theo giờ đã duyệt';
-      else { row.flags.push('LATE'); texts.push(`Đi muộn ${inMin - shift.startMin} phút`); }
-    }
-    if (shift && outMin !== null && finished && outMin < shift.endMin) {
-      if (covered(outMin, shift.endMin)) row.autoText = 'Tự động: đơn nghỉ theo giờ đã duyệt';
-      else { row.flags.push('EARLY'); texts.push(`Về sớm ${shift.endMin - outMin} phút`); }
-    }
+    let open = false;
+    parts.forEach((p, i) => {
+      const at = split ? ` buổi ${i + 1}` : '';
+      // Chưa tan ca (chưa tan buổi) thì chưa kết luận về sớm/thiếu giờ về.
+      const finished = p.endMin === undefined ? workDate < ctx.today : elapsed > p.endMin;
+      if (!finished) open = true;
+      if (p.in === null && p.out === null) {
+        if (!finished) return;
+        if (covered(p.startMin, p.endMin)) row.autoText = 'Tự động: đơn nghỉ theo giờ đã duyệt';
+        else add('MISSING', `Không chấm${at}`);
+        return;
+      }
+      if ((p.in === null || p.out === null) && finished) add('MISSING', `${p.in === null ? 'Thiếu giờ đến' : 'Thiếu giờ về'}${at}`);
+      if (!shift) return;
+      if (p.in !== null && p.in > p.startMin + shift.grace) {
+        if (covered(p.startMin, p.in)) row.autoText = 'Tự động: đơn nghỉ theo giờ đã duyệt';
+        else add('LATE', `Đi muộn${at} ${p.in - p.startMin} phút`);
+      }
+      if (p.out !== null && finished && p.out < p.endMin) {
+        if (covered(p.out, p.endMin)) row.autoText = 'Tự động: đơn nghỉ theo giờ đã duyệt';
+        else add('EARLY', `Về sớm${at} ${p.endMin - p.out} phút`);
+      }
+    });
     row.status = row.flags.length ? 'BAD' : 'OK';
-    row.statusText = texts.join(', ') || (!shift ? (emp.workModel === 'OFFICE_HOURS' ? 'Đi làm ngày nghỉ' : 'Chưa phân ca') : !finished ? 'Đang trong ca' : 'Đủ công');
+    row.statusText = texts.join(', ') || (!shift ? (emp.workModel === 'OFFICE_HOURS' ? 'Đi làm ngày nghỉ' : 'Chưa phân ca') : open ? 'Đang trong ca' : 'Đủ công');
   }
 
   const st = row.explain?.status;
@@ -99,7 +122,7 @@ function buildBoard({ employees, records, leaves, shiftRoster, shiftTemplates, h
     const own = leavesByCode.get(emp.code) || [];
     for (const workDate of dates) {
       const key = `${emp.code}|${workDate}`;
-      const shift = attendance.resolveDayShift(emp.workModel, workDate, rosterByKey.get(key), { attendanceHoConfig: hoConfig, shiftTemplates, publicHolidays });
+      const shift = attendance.resolveDayShift(emp.workModel, workDate, rosterByKey.get(key), { attendanceHoConfig: hoConfig, shiftTemplates, publicHolidays }, emp.dept);
       const rec = byKey.get(key) || null;
       if (!rec && !shift) continue;
       const row = buildBoardRow({ emp, workDate, rec, shift, leaves: own.filter(l => l.fromDate <= workDate && l.toDate >= workDate), ctx });

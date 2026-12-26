@@ -13,6 +13,7 @@ const { HttpError } = require('../lib/httpErrors');
 const { isCurrentlyAdmin, isCurrentlyAdminOrUniformManage } = require('../lib/adminAuth');
 const { getAllTasksCached, cascadeUsernameChangesToTaskAssignedBy } = require('../lib/taskStore');
 const { getAllWorkItemsCached, cascadeUsernameChangesToWorkItemAssignment } = require('../lib/operationWorkItemStore');
+const { cleanSaturdayGroups, assertSplitShifts } = require('../lib/attendance');
 const { assertApprovalGroupsSingleApproverCaps, assertApprovalGroupsMembersCanBeApprover, assertPositionTypesSafeToSave, assertShiftTemplatesSafeToSave, assertLaborContractTypesSafeToSave, assertSimpleArrayCatalogNotBlindlyEmptied, assertShelfThresholdDigestScheduleSafeToSave, assertShelfReconDigestScheduleSafeToSave } = require('../lib/createValidation');
 const { getAllForCollectionCached, getForCollectionByColumnCached, getForCollectionByDeptCached, getForCollectionByUsernameCached, MIGRATED_COLLECTIONS } = require('../lib/recordStore');
 const { flatWorkflowConfigToSteps, resolveItPriceDeptWorkflowConfig, assertDeptOrTierWorkflowMapShape, assertPlainObjectArrayShape, assertPlainObjectShape, assertPlainArrayShape, assertFormTemplatesShape } = require('../lib/workflowEngine');
@@ -2475,7 +2476,9 @@ router.post('/:key', async (req, res) => {
       const hoCodes = await getAppDataValue('hoLocationCodes');
       if (hoCodes && Object.keys(hoCodes).length) cleanHoLocationCodes(hoCodes, value);
     }
+    if (key === 'attendanceHoConfig' && value && !Array.isArray(value) && typeof value === 'object' && 'saturdayGroups' in value) value = { ...value, saturdayGroups: cleanSaturdayGroups(value.saturdayGroups) };
     if (key === 'shiftTemplates' && Array.isArray(value)) {
+      assertSplitShifts(value);
       const [oldShiftTemplates, allShiftRoster] = await Promise.all([
         getAppDataValue('shiftTemplates'), getAllForCollectionCached('shiftRoster')
       ]);

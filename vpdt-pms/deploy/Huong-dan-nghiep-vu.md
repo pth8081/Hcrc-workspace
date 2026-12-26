@@ -15740,3 +15740,18 @@ như trước và cột 7/30 ngày chỉ có số hôm nay hoặc trống.
 - **Chưa có**: ca đêm, ca gãy, nhiều khung giờ HO, sáng thứ 7, số phút được phép muộn cho ca siêu thị, ảnh đính kèm giải trình, email báo giải trình.
 
 **Triển khai**: chỉ copy code + `pm2 restart`. Chưa khai kết nối máy chấm công thì không lấy gì và không báo ai vắng.
+
+## v32.95 — Công & Phép: ca đêm, ca gãy, làm thứ 7 (26/12/2026)
+
+- **Ca đêm** (giờ kết thúc nhỏ hơn giờ bắt đầu, VD 22:00 – 06:00): giờ về sáng hôm sau tính cho ngày **bắt đầu ca**. Chưa tan ca thì chưa kết luận thiếu giờ về
+  hay vắng. Bảng lương chưa cộng phụ cấp làm đêm.
+- **Ca gãy**: ở Mẫu Ca tick "Ca gãy", nhập giờ buổi 2 và chọn số lần chấm. **4 lần**: xét đi muộn, về sớm, thiếu giờ từng buổi, bỏ một buổi thì báo ngay; giải trình
+  Quên chấm công nhập đủ 4 mốc giờ. **2 lần**: chỉ xét giờ đến đầu ngày và giờ về cuối ngày. Số giờ làm không tính khoảng nghỉ giữa hai buổi. Nhân Sự sửa tay giờ
+  ca gãy thì ngày đó xét theo giờ đầu và cuối.
+- **Làm thứ 7** (khối văn phòng): Quản Lý & Cấu Hình → Giờ Hành Chính & Ngày Lễ → 📅 Làm Thứ 7. Mỗi nhóm: phòng ban hoặc toàn khối HO, giờ làm, **0,5 hoặc 1 công**, hằng tuần
+  hoặc cách tuần (thứ 7 đầu tiên kể từ ngày áp dụng là tuần làm), ngày áp dụng, công chuẩn tháng riêng. Chưa khai nhóm nào thì khối văn phòng nghỉ thứ 7 như trước.
+- Số công thứ 7 dùng cho **bảng lương** (ngày công, trừ nghỉ không lương) và **đơn nghỉ** nộp từ nay (nghỉ đúng thứ 7 trừ 0,5 hoặc 1 ngày). Đơn đã nộp trước đó giữ số ngày cũ.
+- Phân ca đêm/ca gãy sau khi đã có dữ liệu chấm công: hệ thống tự tính lại trong 7 ngày gần nhất, bấm Đồng Bộ Ngay thì 31 ngày.
+- File Excel Mẫu Ca có thêm 3 cột: Giờ Bắt Đầu Buổi 2, Giờ Kết Thúc Buổi 2, Số Lần Chấm.
+
+**Triển khai**: chỉ copy code + `pm2 restart`.

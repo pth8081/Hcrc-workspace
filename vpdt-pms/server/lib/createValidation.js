@@ -4913,7 +4913,7 @@ const CREATE_MODULE_CONFIGS = {
       if (!profile || profile.status !== 'ACTIVE') throw new CreateError(400, 'Không tìm thấy hồ sơ nhân sự đang hoạt động liên kết với tài khoản của bạn — vui lòng liên hệ HR');
       const info = attendance.resolveWorkModelForEmployeeCode(profile.employeeCode, appData);
       if (!info) throw new CreateError(400, 'Không xác định được mô hình chấm công áp dụng cho bạn — vui lòng liên hệ HR');
-      const valid = attendance.assertValidLeaveRequest(payload, appData);
+      const valid = attendance.assertValidLeaveRequest(payload, appData, info);
       if (valid.leaveType === 'ANNUAL') {
         const year = new Date(valid.fromDate).getFullYear();
         const balance = (appData.leaveBalances || []).find(b => b.employeeCode === profile.employeeCode && b.year === year);
@@ -4965,6 +4965,7 @@ const CREATE_MODULE_CONFIGS = {
       }
       payload.employeeCode = profile.employeeCode;
       payload.leaveType = valid.leaveType; payload.fromDate = valid.fromDate; payload.toDate = valid.toDate;
+      payload.saturdayDays = valid.saturdayDays?.length ? valid.saturdayDays : null;
       payload.daysCount = valid.daysCount; payload.reason = valid.reason; payload.workModel = info.workModel;
       payload.startTime = valid.startTime || null; payload.endTime = valid.endTime || null;
       payload.status = 'PENDING';

@@ -73,20 +73,21 @@ async function withSourcePool(cfg, fn) {
   }
 }
 
-// Gộp sẵn ở máy chủ đối tác: 1 dòng = 1 nhân viên + 1 điểm + 1 ngày. Giờ trả về dạng CHỮ để không bị đổi múi giờ.
-async function fetchPunchDays(cfg, fromDay, toDayExclusive) {
+// Từng lượt chấm trong [fromDay, toDayExclusive), theo thứ tự thời gian. Gộp dòng lặp ngay ở câu SQL. Giờ trả về dạng chữ (giờ máy
+// chấm công) để không bị đổi múi giờ.
+async function fetchPunches(cfg, fromDay, toDayExclusive) {
   const emp = quote(cfg.colEmployee), store = quote(cfg.colStore), at = quote(cfg.colTime);
   const status = cfg.colStatus ? `MIN(CONVERT(nvarchar(200), ${quote(cfg.colStatus)}))` : "N''";
   return withSourcePool(cfg, async (pool) => {
     const result = await pool.request().input('from', sql.NVarChar(10), fromDay).input('to', sql.NVarChar(10), toDayExclusive).query(`
       SELECT CONVERT(nvarchar(50), ${emp}) AS EmployeeCode, CONVERT(nvarchar(50), ${store}) AS StoreCode,
-             CONVERT(varchar(10), ${at}, 23) AS WorkDate, CONVERT(varchar(19), MIN(${at}), 120) AS FirstAt,
-             CONVERT(varchar(19), MAX(${at}), 120) AS LastAt, COUNT(*) AS Punches, ${status} AS Status
+             CONVERT(varchar(19), ${at}, 120) AS PunchAt, ${status} AS Status
       FROM ${quote(cfg.view)}
       WHERE ${at} >= CONVERT(datetime, @from, 120) AND ${at} < CONVERT(datetime, @to, 120)
-      GROUP BY CONVERT(nvarchar(50), ${emp}), CONVERT(nvarchar(50), ${store}), CONVERT(varchar(10), ${at}, 23)`);
+      GROUP BY CONVERT(nvarchar(50), ${emp}), CONVERT(nvarchar(50), ${store}), CONVERT(varchar(19), ${at}, 120)
+      ORDER BY PunchAt`);
     return result.recordset;
   });
 }
 
-module.exports = { CONFIG_KEY, getSourceConfig, sanitizeSourceConfig, buildSourceConfig, saveSourceConfig, fetchPunchDays };
+module.exports = { CONFIG_KEY, getSourceConfig, sanitizeSourceConfig, buildSourceConfig, saveSourceConfig, fetchPunches };

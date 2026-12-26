@@ -6477,6 +6477,9 @@ const OBJECT_CATALOG_EXCEL_CONFIG = {
       { header: 'Tên Ca', key: 'shiftName', type: 'text', required: true },
       { header: 'Giờ Bắt Đầu', key: 'startTime', type: 'time', required: true },
       { header: 'Giờ Kết Thúc', key: 'endTime', type: 'time', required: true },
+      { header: 'Giờ Bắt Đầu Buổi 2', key: 'startTime2', type: 'time' },
+      { header: 'Giờ Kết Thúc Buổi 2', key: 'endTime2', type: 'time' },
+      { header: 'Số Lần Chấm (ca gãy)', key: 'punches', type: 'int' },
       { header: 'Phút Nghỉ', key: 'breakMinutes', type: 'int' },
       { header: 'Ca Đêm', key: 'isNightShift', type: 'bool' },
       { header: 'Giờ Công Chuẩn', key: 'standardHours', type: 'number', required: true },
@@ -15015,6 +15018,7 @@ bindCspDelegation('hacEditAttendanceModal');
 bindCspDelegation('hacLeaveBalanceModal');
 bindCspDelegation('hacAdjustLeaveBalanceModal');
 bindCspDelegation('hacHolidayModal');
+bindCspDelegation('hacSaturdayModal');
 bindCspDelegation('hacShiftTemplateModal');
 
 // Báo Cáo (#reportsSection) — thanh bộ lọc tĩnh + #reportsNavL1Bar/#reportsNavL2Bar + #reportsContent

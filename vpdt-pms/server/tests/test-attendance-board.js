@@ -61,7 +61,7 @@ const test = async (name, fn) => { try { await fn(); passed++; console.log(`PASS
   w.collections.attendanceRecords = [{ id: 77, employeeCode: 'BL1', workDate: '2026-12-22', recordType: 'LEAVE_PAID', workModel: 'OFFICE_HOURS', checkInTime: null, checkOutTime: null }];
   await test('Đồng bộ: lần đầu = giờ đến, lần cuối = giờ về; gộp nhiều điểm trong ngày; mã thường/hoa; dòng chưa khớp có lý do', async () => {
     const r = await w.sync();
-    assert.strictEqual(r.ok, true, JSON.stringify(r)); assert.deepStrictEqual(w.calls[0], ['2026-12-01', '2026-12-26'], 'lần đầu lấy từ ngày cấu hình');
+    assert.strictEqual(r.ok, true, JSON.stringify(r)); assert.deepStrictEqual(w.calls[0], ['2026-11-30', '2026-12-26'], 'lần đầu lấy từ ngày cấu hình');
     const d = att('BL1', '2026-12-17');
     assert.strictEqual(new Date(d.checkInTime).getHours() * 60 + new Date(d.checkInTime).getMinutes(), 471); assert.strictEqual(d.hoursWorked, 9.73); assert.strictEqual(d.clockPlace, 'Văn phòng HO');
     const s = att('BL3', '2026-12-24');
@@ -72,8 +72,8 @@ const test = async (name, fn) => { try { await fn(); passed++; console.log(`PASS
   });
   await test('Chạy lại không ghi gì thêm; lượt ngắn chỉ lấy hôm qua + hôm nay, 1 giờ sau lấy lại 7 ngày', async () => {
     w.writes = 0; clock += 600000; await w.sync();
-    assert.strictEqual(w.writes, 0); assert.deepStrictEqual(w.calls.at(-1), ['2026-12-24', '2026-12-26']);
-    clock += 3600000; await w.sync(); assert.strictEqual(w.calls.at(-1)[0], '2026-12-18'); assert.strictEqual(w.writes, 0);
+    assert.strictEqual(w.writes, 0); assert.deepStrictEqual(w.calls.at(-1), ['2026-12-23', '2026-12-26']);
+    clock += 3600000; await w.sync(); assert.strictEqual(w.calls.at(-1)[0], '2026-12-17'); assert.strictEqual(w.writes, 0);
     clock -= 4200000;
   });
   await test('Bảng công của mình: đúng tình trạng từng ngày, không báo vắng trước ngày vào làm/lễ/cuối tuần/hôm nay', async () => {
@@ -212,7 +212,7 @@ const test = async (name, fn) => { try { await fn(); passed++; console.log(`PASS
   await test('Ngày ghi lỗi: chưa kết luận vắng và lượt đầy đủ sau lấy lại đúng từ ngày đó', async () => {
     world(everyDay('2026-12-01', '2026-12-25')); w.failWrite = r => r.workDate === '2026-12-14'; console.error = () => {}; await w.sync(); console.error = quiet; w.failWrite = null;
     const st = w.appData.attendanceSyncState; assert(!st.dataDays.includes('2026-12-14') && st.dataDays.includes('2026-12-15')); assert.strictEqual(st.coveredTo, '2026-12-13');
-    clock += 3600000; await w.sync(); clock -= 3600000; assert.strictEqual(w.calls.at(-1)[0], '2026-12-14'); assert(att('BL2', '2026-12-14')); assert(w.appData.attendanceSyncState.dataDays.includes('2026-12-14'));
+    clock += 3600000; await w.sync(); clock -= 3600000; assert.strictEqual(w.calls.at(-1)[0], '2026-12-13'); assert(att('BL2', '2026-12-14')); assert(w.appData.attendanceSyncState.dataDays.includes('2026-12-14'));
   });
   await test('Giờ Nhân Sự nhập/sửa tay (kể cả từ trước v32.94) và loại Vắng mặt chọn tay: đồng bộ không ghi đè', async () => {
     const base = { recordType: 'WORK', workModel: 'OFFICE_HOURS', checkInTime: at(23, 8), checkOutTime: at(23, 17, 45) };
@@ -244,7 +244,7 @@ const test = async (name, fn) => { try { await fn(); passed++; console.log(`PASS
   await test('Sửa tên cột nguồn: lấy lại từ đầu, bỏ kết luận cũ', async () => {
     world(everyDay('2026-12-10', '2026-12-25')); await w.sync(); clock += 600000;
     w.appData.attendanceSourceConfig.colEmployee = 'PIN'; w.punches.length = 0; await w.sync(); clock -= 600000; w.appData.attendanceSourceConfig.colEmployee = 'EmployeeCode';
-    assert.strictEqual(w.calls.at(-1)[0], '2026-12-01'); assert.deepStrictEqual(w.appData.attendanceSyncState.dataDays, []);
+    assert.strictEqual(w.calls.at(-1)[0], '2026-11-30'); assert.deepStrictEqual(w.appData.attendanceSyncState.dataDays, []);
   });
   await test('Nhân Sự đổi sang Vắng mặt mà còn giờ: bảng công ghi vắng, không cộng vào đủ công', async () => {
     world([['BL1', 'HO01', '2026-12-24 07:50:00', '2026-12-24 17:40:00']]); await w.sync(); const i = w.collections.attendanceRecords.findIndex(r => r.employeeCode === 'BL1');

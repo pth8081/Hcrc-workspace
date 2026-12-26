@@ -1947,9 +1947,19 @@
       <h3 id="hacExplainTitle" class="font-bold text-sm text-gray-800"></h3>
       <div id="hacExplainInfo" class="bg-amber-50 border border-amber-200 rounded p-3 space-y-1"></div>
       <div><label class="block font-semibold text-gray-600 mb-1" for="hacExplainType">Loại Giải Trình</label><select id="hacExplainType" data-op-change="onHacExplainTypeChange" class="w-full border p-1.5 rounded bg-white"></select></div>
-      <div id="hacExplainTimes" class="hidden grid grid-cols-2 gap-2">
+      <div id="hacExplainTimes" class="hidden space-y-2">
+        <p id="hacExplainSlot1Label" class="hidden font-semibold text-gray-600">Buổi 1</p>
+        <div class="grid grid-cols-2 gap-2">
         <div><label class="block font-semibold text-gray-600 mb-1" for="hacExplainTimeIn">Giờ Đến Thực Tế</label><input type="time" id="hacExplainTimeIn" class="w-full border p-1.5 rounded"></div>
         <div><label class="block font-semibold text-gray-600 mb-1" for="hacExplainTimeOut">Giờ Về Thực Tế</label><input type="time" id="hacExplainTimeOut" class="w-full border p-1.5 rounded"></div>
+        </div>
+        <div id="hacExplainSlot2" class="hidden space-y-2">
+          <p class="font-semibold text-gray-600">Buổi 2</p>
+          <div class="grid grid-cols-2 gap-2">
+            <div><label class="block font-semibold text-gray-600 mb-1" for="hacExplainTimeIn2">Giờ Đến Thực Tế</label><input type="time" id="hacExplainTimeIn2" class="w-full border p-1.5 rounded"></div>
+            <div><label class="block font-semibold text-gray-600 mb-1" for="hacExplainTimeOut2">Giờ Về Thực Tế</label><input type="time" id="hacExplainTimeOut2" class="w-full border p-1.5 rounded"></div>
+          </div>
+        </div>
       </div>
       <p id="hacExplainHint" class="text-gray-600"></p>
       <div><label class="block font-semibold text-gray-600 mb-1" for="hacExplainReason">Lý Do</label><textarea id="hacExplainReason" rows="3" maxlength="500" required class="w-full border p-1.5 rounded"></textarea></div>
@@ -2031,6 +2041,33 @@
   </div>
 
   <!-- Modal "Thêm Ngày Lễ" (HR — hrAttendanceManage) -->
+  <div id="hacSaturdayModal" class="hidden fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center z-[60] p-4">
+    <div class="bg-white rounded-lg shadow-xl w-full max-w-md max-h-[90vh] overflow-y-auto p-4">
+      <div class="flex items-center justify-between mb-2">
+        <h3 id="hacSaturdayModalTitle" class="font-bold text-base text-gray-800"></h3>
+        <button type="button" data-op="closeHacSaturdayModal" aria-label="Đóng" class="text-gray-400 hover:text-gray-600 text-xl leading-none">✕</button>
+      </div>
+      <form id="hacSaturdayForm" data-op-submit="submitHacSaturdayGroup" class="space-y-2 text-xs">
+        <div><label class="block font-semibold text-gray-600 mb-1" for="hacSatName">Tên Nhóm <span class="text-red-500">*</span></label><input type="text" id="hacSatName" required maxlength="100" placeholder="VD: Khối kế toán, nửa ngày" class="w-full border p-1.5 rounded"></div>
+        <div>
+          <label class="flex items-center gap-2 font-semibold text-gray-700"><input type="checkbox" id="hacSatAllDepts" data-op-change="onHacSatAllDeptsChange"><span>Toàn khối HO (phòng ban có nhóm riêng thì theo nhóm riêng)</span></label>
+          <div id="hacSatDepts" class="border rounded p-2 mt-1 max-h-40 overflow-y-auto"></div>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div><label class="block font-semibold text-gray-600 mb-1" for="hacSatStartTime">Giờ Vào <span class="text-red-500">*</span></label><input type="time" id="hacSatStartTime" required class="w-full border p-1.5 rounded"></div>
+          <div><label class="block font-semibold text-gray-600 mb-1" for="hacSatEndTime">Giờ Ra <span class="text-red-500">*</span></label><input type="time" id="hacSatEndTime" required class="w-full border p-1.5 rounded"></div>
+          <div><label class="block font-semibold text-gray-600 mb-1" for="hacSatCredit">Tính Công</label><select id="hacSatCredit" class="w-full border p-1.5 rounded bg-white"><option value="0.5">Nửa công (0,5)</option><option value="1">Một công</option></select></div>
+          <div><label class="block font-semibold text-gray-600 mb-1" for="hacSatCycle">Lịch Làm</label><select id="hacSatCycle" class="w-full border p-1.5 rounded bg-white"><option value="WEEKLY">Thứ 7 hằng tuần</option><option value="ALTERNATE">Cách tuần</option></select></div>
+          <div><label class="block font-semibold text-gray-600 mb-1" for="hacSatFrom">Áp Dụng Từ Ngày <span class="text-red-500">*</span></label><input type="date" id="hacSatFrom" required class="w-full border p-1.5 rounded"></div>
+          <div><label class="block font-semibold text-gray-600 mb-1" for="hacSatTo">Đến Ngày (để trống nếu còn dùng)</label><input type="date" id="hacSatTo" class="w-full border p-1.5 rounded"></div>
+          <div class="col-span-2"><label class="block font-semibold text-gray-600 mb-1" for="hacSatStandardDays">Công Chuẩn Tháng của nhóm (để trống thì theo Cấu Hình Lương)</label><input type="number" id="hacSatStandardDays" min="1" max="31" step="0.5" placeholder="VD: 24" class="w-full border p-1.5 rounded"></div>
+        </div>
+        <p class="text-gray-600">Cách tuần: thứ 7 đầu tiên kể từ ngày áp dụng là tuần làm, tuần sau nghỉ, cứ thế luân phiên.</p>
+        <button type="submit" class="w-full bg-teal-600 text-white py-2 rounded font-semibold hover:bg-teal-700">💾 Lưu</button>
+      </form>
+    </div>
+  </div>
+
   <div id="hacHolidayModal" class="hidden fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center z-[60] p-4">
     <div class="bg-white rounded-lg shadow-xl w-full max-w-sm p-4">
       <div class="flex items-center justify-between mb-2">
@@ -2047,7 +2084,7 @@
 
   <!-- Modal "Thêm Mẫu Ca" (HR — hrAttendanceManage) -->
   <div id="hacShiftTemplateModal" class="hidden fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center z-[60] p-4">
-    <div class="bg-white rounded-lg shadow-xl w-full max-w-sm p-4">
+    <div class="bg-white rounded-lg shadow-xl w-full max-w-sm max-h-[90vh] overflow-y-auto p-4">
       <div class="flex items-center justify-between mb-2">
         <h3 id="hacShiftTemplateModalTitle" class="font-bold text-base text-gray-800">🕒 Thêm Mẫu Ca Làm Việc</h3>
         <button type="button" data-op="closeHacShiftTemplateModal" class="text-gray-400 hover:text-gray-600 text-xl leading-none">✕</button>
@@ -2063,7 +2100,15 @@
           <div><label class="block font-semibold text-gray-600 mb-1">Nghỉ giữa ca (phút)</label><input type="number" id="hacStBreakMinutes" min="0" value="0" class="w-full border p-1.5 rounded"></div>
           <div><label class="block font-semibold text-gray-600 mb-1">Số Giờ Chuẩn <span class="text-red-500">*</span></label><input type="number" id="hacStStandardHours" required min="0" max="24" step="0.5" class="w-full border p-1.5 rounded"></div>
         </div>
-        <label class="flex items-center gap-2"><input type="checkbox" id="hacStIsNightShift"><span>Ca đêm</span></label>
+        <label class="flex items-center gap-2"><input type="checkbox" id="hacStIsNightShift"><span>Ca đêm (giờ kết thúc nhỏ hơn giờ bắt đầu thì tan vào sáng hôm sau)</span></label>
+        <label class="flex items-center gap-2"><input type="checkbox" id="hacStIsSplit" data-op-change="onHacStSplitChange"><span>Ca gãy (làm 2 buổi trong ngày)</span></label>
+        <div id="hacStSplitBox" class="hidden bg-gray-50 border rounded p-2 space-y-2">
+          <div class="grid grid-cols-2 gap-2">
+            <div><label class="block font-semibold text-gray-600 mb-1" for="hacStStartTime2">Buổi 2: giờ bắt đầu</label><input type="time" id="hacStStartTime2" class="w-full border p-1.5 rounded"></div>
+            <div><label class="block font-semibold text-gray-600 mb-1" for="hacStEndTime2">Buổi 2: giờ kết thúc</label><input type="time" id="hacStEndTime2" class="w-full border p-1.5 rounded"></div>
+          </div>
+          <div><label class="block font-semibold text-gray-600 mb-1" for="hacStPunches">Số lần chấm trong ngày</label><select id="hacStPunches" class="w-full border p-1.5 rounded bg-white"><option value="4">4 lần: đến và về ở cả hai buổi</option><option value="2">2 lần: đến đầu ngày, về cuối ngày</option></select></div>
+        </div>
         <button type="submit" class="w-full bg-teal-600 text-white py-2 rounded font-semibold hover:bg-teal-700">Lưu</button>
       </form>
     </div>

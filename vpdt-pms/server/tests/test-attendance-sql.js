@@ -47,11 +47,11 @@ const test = async (n, fn) => { log.length = 0; try { await fn(); ok++; console.
   });
   await test('CSDL đối tác: lọc ngày bằng tham số, tên bảng/cột trong ngoặc vuông, mã hoá theo cấu hình, luôn đóng kết nối', async () => {
     const cfg = source.buildSourceConfig({ enabled: true, encrypt: true, host: 'h', database: 'd', user: 'u', password: 'p', syncFrom: '2026-12-01', view: 'dbo.vw_ATTLOG_HR', colStore: 'StoreCode', colEmployee: 'EmployeeCode', colTime: 'PunchTime', colStatus: 'MappingStatus' }, {}, 'admin');
-    answer = () => []; await source.fetchPunchDays(cfg, '2026-12-24', '2026-12-26');
+    answer = () => []; await source.fetchPunches(cfg, '2026-12-24', '2026-12-26');
     const { q, p } = log[0]; assert.deepStrictEqual(p, { from: '2026-12-24', to: '2026-12-26' });
-    for (const x of ['FROM [dbo].[vw_ATTLOG_HR]', '[PunchTime] >= CONVERT(datetime, @from, 120)', '[PunchTime] < CONVERT(datetime, @to, 120)', 'MIN([PunchTime])', 'MAX([PunchTime])', '[StoreCode]', '[EmployeeCode]', '[MappingStatus]', 'GROUP BY']) assert(q.includes(x), x);
+    for (const x of ['FROM [dbo].[vw_ATTLOG_HR]', '[PunchTime] >= CONVERT(datetime, @from, 120)', '[PunchTime] < CONVERT(datetime, @to, 120)', 'CONVERT(varchar(19), [PunchTime], 120) AS PunchAt', 'ORDER BY PunchAt', '[StoreCode]', '[EmployeeCode]', '[MappingStatus]', 'GROUP BY']) assert(q.includes(x), x);
     assert(!/\b(INSERT|UPDATE|DELETE|EXEC)\b/i.test(q)); const pool = pools.at(-1); assert(pool.closed && pool.cfg.options.encrypt === true && pool.cfg.password === 'p');
-    answer = () => { throw new Error('hỏng'); }; await assert.rejects(source.fetchPunchDays(cfg, '2026-12-24', '2026-12-26')); assert(pools.at(-1).closed, 'lỗi cũng phải đóng');
+    answer = () => { throw new Error('hỏng'); }; await assert.rejects(source.fetchPunches(cfg, '2026-12-24', '2026-12-26')); assert(pools.at(-1).closed, 'lỗi cũng phải đóng');
   });
   console.log(`\n==== ${ok}/${ok + bad} scenario(s) passed ====`); process.exit(bad ? 1 : 0);
 })();
