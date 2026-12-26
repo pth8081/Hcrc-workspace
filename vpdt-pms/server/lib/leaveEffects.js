@@ -5,6 +5,7 @@ const { getAppDataValue } = require('./appData');
 const { queryAttendance } = require('./attendanceStore');
 const { queryRoster } = require('./rosterStore');
 const attendance = require('./attendance');
+const { LOCKED_PAYROLL_STATUSES } = require('./payroll');
 
 // Cùng khoá với đồng bộ máy chấm công, bổ sung công tay và giải trình: không ghi đè kết quả của nhau.
 const dayLocks = (leave) => attendance.listDatesInRange(leave.fromDate, leave.toDate).map(d => `attendanceRecords:${leave.employeeCode}:${d}`);
@@ -74,11 +75,20 @@ async function fillMissingDays(leave, { apply, publicHolidays, isLocked }) {
     return out;
   });
 }
+// Kỳ lương chưa khoá có thể đã tính trước khi đơn này đổi: đánh dấu để phải Tính Lương lại trước khi gửi duyệt, duyệt (lib/payroll.js assertLeaveCalculated).
+async function touchPeriods(leave) {
+  const months = new Set(attendance.listDatesInRange(leave.fromDate, leave.toDate || leave.fromDate).map(d => d.slice(0, 7)));
+  for (const p of await getAllForCollection('payrollPeriods')) {
+    if (LOCKED_PAYROLL_STATUSES.has(p.status) || !p.employeeCount || !months.has(`${p.periodYear}-${String(p.periodMonth).padStart(2, '0')}`)) continue;
+    await withLockedRecordForCollection('payrollPeriods', p.id, (cur) => (LOCKED_PAYROLL_STATUSES.has(cur.status) ? cur : { ...cur, leaveChangedAtMs: Date.now() }));
+  }
+}
 // Gọi trong withLeaveLock. Trả đơn sau khi làm xong.
 async function finish(leave) {
   if (!leave.effects) return leave;
   if (leave.effects === 'BALANCE') await changeBalance(leave, refund);
   else if (leave.status === 'APPROVED') await finishApproved(leave); else if (leave.status === 'CANCELLED') await finishCancelled(leave);
+  if (leave.effects !== 'BALANCE') await touchPeriods(leave);
   return withLockedRecordForCollection('leaveRequests', leave.id, (cur) => { const { effects, ...rest } = cur; return rest; });
 }
 

@@ -15857,7 +15857,11 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 - **Nghỉ ốm, thai sản**: từ đơn nộp sau bản này, công ty không tính lương ngày đó (BHXH chi trả). Trước đây tính đủ lương. Muốn giữ như cũ thì vào Loại Nghỉ đổi "Bản thân ốm" thành Công ty trả **trước khi** nhân viên nộp đơn. Nhân Sự ghi tay "Nghỉ ốm" ở Bảng Công cũng theo cấu hình này.
 - **Không lương theo giờ** trừ lương theo giờ. Đơn "Nghỉ theo giờ" cũ vẫn không trừ gì.
 - **Việc riêng có lương** (kết hôn, tang) không trừ lương; trước đây mọi đơn việc riêng đều trừ lương.
-- Nghỉ ốm chỉ tính ngày phải đi làm (siêu thị: thứ 7, chủ nhật có ca). Khoản trừ không vượt quá lương cơ bản. Nghỉ từ 14 ngày làm việc trong tháng thì phiếu lương nhắc kiểm tra phần đóng BHXH.
+- Nghỉ việc riêng, ốm, thai sản chỉ tính ngày phải đi làm. Siêu thị: tuần đã xếp lịch tính theo ngày có ca (kể cả thứ 7, chủ nhật), tuần chưa xếp tính thứ 2 – thứ 6.
+- Khoản trừ không vượt quá lương cơ bản. Nghỉ không lương và BHXH cộng lại **từ 14 ngày làm việc trong tháng thì không trích BHXH, BHYT, BHTN tháng đó**, phiếu lương có ghi chú để kế toán kiểm tra lại.
+- Đơn nghỉ duyệt hoặc huỷ sau khi đã tính lương thì phải **Tính Lương lại** mới gửi duyệt, duyệt kỳ lương được. Kỳ đã chốt thì không duyệt thêm đơn nghỉ của tháng đó, kể cả đơn nửa ngày, theo giờ.
+
+**Khác**: hai đơn cùng ngày trùng giờ bị chặn, kể cả ca đêm. Đơn việc riêng thứ hai cùng loại trong năm thì người duyệt thấy cảnh báo. Người chỉ có quyền xem báo cáo không thấy giấy tờ, lý do và tên loại của đơn ốm, thai sản. Gỡ được tệp đính nhầm khi đơn còn chờ duyệt.
 - Số ngày việc riêng lấy theo Điều 115 Bộ luật Lao động, Nhân Sự kiểm tra lại trước khi dùng.
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Trang đang mở từ trước phải tải lại mới nộp đơn được.

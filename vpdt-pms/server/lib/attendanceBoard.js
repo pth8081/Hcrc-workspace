@@ -70,7 +70,7 @@ function buildBoardRow({ emp, workDate, rec, shift, leaves, ctx }) {
   } else if (rec?.recordType === 'ABSENT' || empty) { // Nhân Sự chọn Vắng mặt thì vắng, kể cả còn giờ
     const expected = shift && emp.active && workDate < ctx.today && elapsed > shift.endMin && ctx.dataDays.has(workDate) && !ctx.silentUnits[workDate]?.includes(unitOf(emp.workModel, emp.dept)) && !(emp.startDate && workDate < emp.startDate);
     if (approvedLeave) { row.status = 'LEAVE'; row.statusText = boardLabel(approvedLeave); row.autoText = leaveText; }
-    else if (shift && off.length && !rec?.manualType && dueIn(shift.startMin) >= shift.endMin) { row.status = 'LEAVE'; row.statusText = [...new Set(hourly.map(boardLabel))].join(', '); row.autoText = hourText; } // hai đơn nửa ngày gộp thành cả ngày
+    else if (shift && off.length && !rec?.manualType && (shift.punches === 4 ? shift.segments.every(x => dueIn(x.startMin) >= x.endMin) : dueIn(shift.startMin) >= shift.endMin)) { row.status = 'LEAVE'; row.statusText = [...new Set(hourly.map(boardLabel))].join(', '); row.autoText = hourText; } // hai đơn nửa ngày gộp thành cả ngày
     else if (emptied && !expected) row.statusText = 'Giờ chấm đã tính cho ca hôm trước';
     else if (rec?.explain || rec?.recordType === 'ABSENT' || expected) { row.status = 'BAD'; row.flags.push('ABSENT'); row.statusText = 'Vắng, chưa có đơn'; }
     else if (!rec) return null;
@@ -111,7 +111,7 @@ function buildBoardRow({ emp, workDate, rec, shift, leaves, ctx }) {
   row.off = {};
   if (row.status === 'LEAVE' && !off.length) {
     const t = rec && !['WORK', 'ABSENT'].includes(rec.recordType) ? rec : null, l = approvedLeave;
-    row.off[t ? (t.recordType === 'LEAVE_PAID' ? (t.compLeave ? 'COMP' : t.leaveLabel ? 'PAID' : 'ANNUAL') : t.recordType === 'SICK_LEAVE' ? 'SICK' : 'UNPAID') : offKind(l)] = 1;
+    row.off[t ? (t.recordType === 'LEAVE_PAID' ? (t.compLeave ? 'COMP' : t.leaveLabel ? 'PAID' : 'ANNUAL') : t.recordType === 'SICK_LEAVE' ? 'SICK' : 'UNPAID') : offKind(l)] = rec?.dayCredit === 0.5 || (!rec && shift?.credit === 0.5) ? 0.5 : 1;
   } else for (const l of hourly) { const k = offKind(l); if (k) row.off[k] = Math.round(((row.off[k] || 0) + (Number(l.daysCount) || 0)) * 100) / 100; }
 
   const st = row.explain?.status;

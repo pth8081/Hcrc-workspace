@@ -12,7 +12,7 @@ const { requireAuth, blockIfMustChangePassword } = require('../lib/auth');
 const { getAppDataValue, setAppDataValueIfMissing, withLockedAppDataValue } = require('../lib/appData');
 const { getAllForCollection, createForCollection, withAppLock, withLockedRecordForCollection } = require('../lib/recordStore');
 const { queryOvertime } = require('../lib/overtimeStore');
-const { hasModuleAccessServer } = require('../lib/recordViewScope');
+const { hasModuleAccessServer, canViewLeaveRequest } = require('../lib/recordViewScope');
 const { insertSystemLog } = require('../lib/systemLogStore');
 const { sendCatchError } = require('../lib/errorResponse');
 const { HttpError } = require('../lib/httpErrors');
@@ -87,7 +87,7 @@ router.get('/mine', wrap('/mine', async (req, res) => {
 }));
 
 // ===== Form Đăng Ký Nghỉ =====
-const comma = (n) => String(leave.round1(n)).replace('.', ',');
+const comma = (n) => String(Math.round((n + Number.EPSILON) * 100) / 100).replace('.', ',');
 const selfOnly = guard((u) => hasModuleAccessServer(u, 'hrAttendanceSelf'), 'Bạn không có quyền xem mục này');
 const typeView = (x) => ({ ...x, payText: leaveTypes.PAYS[x.pay], fixed: leaveTypes.FIXED.has(x.id) });
 async function loadMine(req) {
@@ -105,17 +105,18 @@ router.get('/form', selfOnly, wrap('/form', async (req, res) => {
 router.post('/preview', selfOnly, wrap('/preview', async (req, res) => {
   const { profiles, saved, me } = await loadMine(req), isoDay = (d) => /^\d{4}-\d{2}-\d{2}$/.test(String(d || '')) && isDay(d), from = req.body?.fromDate, to = req.body?.unit && req.body.unit !== 'DAY' ? from : req.body?.toDate || from;
   if (!isoDay(from) || !isoDay(to)) throw new HttpError(400, 'Ngày nghỉ không hợp lệ');
-  const [hrProcesses, shiftRoster, rules, attendanceHoConfig, shiftTemplates] = await Promise.all([getAllForCollection('hrProcesses'), queryRoster({ employeeCodes: [me.employeeCode], from, to }), loadRules(), getAppDataValue('attendanceHoConfig'), getAppDataValue('shiftTemplates')]);
+  const [hrProcesses, shiftRoster, rules, attendanceHoConfig, shiftTemplates] = await Promise.all([getAllForCollection('hrProcesses'), queryRoster({ employeeCodes: [me.employeeCode], ...attendance.weekRange(from, to) }), loadRules(), getAppDataValue('attendanceHoConfig'), getAppDataValue('shiftTemplates')]);
   const appData = { users: req.allUsers, employeeProfiles: profiles, hrProcesses, shiftRoster, attendanceHoConfig, shiftTemplates, publicHolidays: rules.publicHolidays, [leaveTypes.CONFIG_KEY]: saved };
   const v = attendance.assertValidLeaveRequest(req.body, appData, attendance.resolveWorkModelForEmployeeCode(me.employeeCode, appData)), amount = v.unit === 'DAY' ? `${comma(v.daysCount)} ngày` : `${comma(v.hours)} giờ`;
+  const allLeaves = await getAllForCollection('leaveRequests'); attendance.assertNoLeaveOverlap(allLeaves, me.employeeCode, v);
   let tone = 'ok', text;
   if (v.leaveType === 'ANNUAL') {
     const year = Number(v.fromDate.slice(0, 4)), balance = (await getAllForCollection('leaveBalances')).find(b => b.employeeCode === me.employeeCode && b.year === year);
     if (!balance) throw new HttpError(400, `Bạn chưa có quỹ phép năm ${year}, vui lòng liên hệ Nhân Sự`);
-    const available = leave.assertCanRequest(balance, await getAllForCollection('leaveRequests'), v, { ...rules, today: today() });
+    const available = leave.assertCanRequest(balance, allLeaves, v, { ...rules, today: today() });
     text = `${v.unit === 'HOUR' ? `${amount}, trừ` : 'Trừ'} ${comma(v.daysCount)} ngày phép. Còn lại ${comma(available - v.daysCount)} ngày.`;
   } else if (v.leaveType === 'COMP') {
-    const { credits, debits } = await compOf(me, await getAllForCollection('leaveRequests')), now = overtime.compBalance(credits, debits, today()), after = overtime.compBalance(credits, [...debits, { id: Infinity, day: v.fromDate, until: v.toDate, hours: v.compHours }], today());
+    const { credits, debits } = await compOf(me, allLeaves), now = overtime.compBalance(credits, debits, today()), after = overtime.compBalance(credits, [...debits, { id: Infinity, day: v.fromDate, until: v.toDate, hours: v.compHours }], today());
     if (after.shortfall > now.shortfall) throw new HttpError(400, `Quỹ nghỉ bù không đủ: cần ${comma(v.compHours)} giờ, còn ${comma(now.left)} giờ`);
     text = `Trừ ${comma(v.compHours)} giờ nghỉ bù. Còn lại ${comma(now.left - v.compHours)} giờ.`;
   } else {
@@ -127,14 +128,16 @@ router.post('/preview', selfOnly, wrap('/preview', async (req, res) => {
 // Bổ sung giấy tờ sau khi nộp: chỉ đơn của chính mình, còn chờ hoặc đã duyệt.
 router.post('/leaves/:id/files', selfOnly, wrap('/leaves/files', async (req, res) => {
   const id = Number(req.params.id), add = cleanFiles(req.body?.files), { me } = await loadMine(req);
-  if (!Number.isFinite(id) || !add.length) throw new HttpError(400, 'Vui lòng chọn tệp');
+  if (!Number.isFinite(id) || (!add.length && !req.body?.remove)) throw new HttpError(400, 'Vui lòng chọn tệp');
   await assertPayloadFileUrlsOwnedByUser({ files: add }, req.freshUser);
   const item = await withLockedRecordForCollection('leaveRequests', id, (l) => {
     if (l.employeeCode !== me.employeeCode) throw new HttpError(403, 'Bạn chỉ được thêm giấy tờ vào đơn của mình');
     if (!['PENDING', 'APPROVED'].includes(l.status)) throw new HttpError(400, 'Đơn này đã kết thúc, không thêm giấy tờ được');
-    return { ...l, files: cleanFiles([...(l.files || []), ...add]), updatedAt: attendance.nowVN() };
+    const drop = req.body?.remove; // gỡ tệp đính nhầm khi đơn còn chờ duyệt
+    if (drop && l.status !== 'PENDING') throw new HttpError(400, 'Đơn đã duyệt, không gỡ giấy tờ được nữa');
+    return { ...l, files: cleanFiles([...(l.files || []).filter(f => f.fileUrl !== drop), ...add]), updatedAt: attendance.nowVN() };
   });
-  log(req, 'LEAVE_FILES', id, `Bổ sung ${add.length} giấy tờ cho đơn nghỉ ${vn(item.fromDate)}`);
+  log(req, 'LEAVE_FILES', id, `${add.length ? `Bổ sung ${add.length}` : 'Gỡ 1'} giấy tờ của đơn nghỉ ${vn(item.fromDate)}`);
   res.json({ ok: true, files: item.files });
 }));
 
@@ -188,12 +191,14 @@ router.get('/requests', reportOnly, exportLimiter, wrap('/requests', async (req,
   const from = String(req.query.from || ''), to = String(req.query.to || '');
   if (!isDay(from) || !isDay(to) || to < from) throw new HttpError(400, 'Khoảng ngày không hợp lệ');
   if ((Date.parse(to) - Date.parse(from)) / 86400000 > 366) throw new HttpError(400, 'Chọn tối đa một năm mỗi lần xem');
+  // Người chỉ có quyền xem báo cáo của đơn vị: không thấy giấy tờ, và đơn ốm, thai sản chỉ hiện tên nhóm, trừ khi chính họ duyệt đơn đó.
+  const view = canManage(req.freshUser) ? null : { users: req.allUsers, employeeProfiles: await getAppDataValue('employeeProfiles'), [flow.CONFIG_KEY]: await getAppDataValue(flow.CONFIG_KEY) }, sees = (l) => !view || canViewLeaveRequest(req.freshUser, l, view);
   const { staff } = await loadScope(req), people = new Map(staff.map(e => [e.code, e])), type = String(req.query.type || ''), status = String(req.query.status || '');
   const rows = (await getAllForCollection('leaveRequests')).filter(l => people.has(l.employeeCode) && l.fromDate <= to && (l.toDate || l.fromDate) >= from && (!type || (l.typeId || l.leaveType) === type || l.leaveType === type) && (!status || l.status === status))
     .sort((a, b) => b.fromDate.localeCompare(a.fromDate) || a.employeeCode.localeCompare(b.employeeCode))
     .map(l => {
       const e = people.get(l.employeeCode), hours = attendance.isHourlyLeave(l) ? l.hours ?? leave.round1((attendance.timeStrToMinutes(l.endTime) - attendance.timeStrToMinutes(l.startTime)) / 60) : null;
-      return { id: l.id, code: e.code, name: e.name, dept: e.dept, type: leaveTypes.labelOf(l), files: l.files || [], from: l.fromDate, to: l.toDate || l.fromDate, time: hours !== null ? `${l.startTime} – ${l.endTime}` : '', amount: hours !== null ? `${String(hours).replace('.', ',')} giờ` : `${String(l.daysCount).replace('.', ',')} ngày`, status: l.status, statusText: REQUEST_STATUS[l.status] || l.status, approver: l.approverName || '', reason: l.reason || '', submittedAt: l.createdAt || '', available: l.availableAtSubmit ?? null };
+      return { id: l.id, code: e.code, name: e.name, dept: e.dept, type: !sees(l) && ['SICK', 'MATERNITY'].includes(l.leaveType) ? 'Nghỉ theo chế độ' : leaveTypes.labelOf(l), files: sees(l) ? l.files || [] : [], from: l.fromDate, to: l.toDate || l.fromDate, time: hours !== null ? `${l.startTime} – ${l.endTime}` : '', amount: hours !== null ? `${String(hours).replace('.', ',')} giờ` : `${String(l.daysCount).replace('.', ',')} ngày`, status: l.status, statusText: REQUEST_STATUS[l.status] || l.status, approver: l.approverName || '', reason: !sees(l) && ['SICK', 'MATERNITY'].includes(l.leaveType) ? '' : l.reason || '', submittedAt: l.createdAt || '', available: l.availableAtSubmit ?? null };
     });
   if (req.query.format === 'xlsx') {
     if (rows.length > MAX_EXPORT) throw new HttpError(400, 'Có quá nhiều đơn, vui lòng chọn khoảng ngày ngắn hơn');

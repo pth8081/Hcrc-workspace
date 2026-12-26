@@ -8,7 +8,7 @@ const CONFIG_KEY = 'leavePolicy';
 const DEFAULT_POLICY = { baseDays: 12, accrual: 'MONTHLY', seniorityYears: 5, carryOver: true, carryUntilMonth: 3, carryMax: null, joinMonth: 'FULL' };
 // Số phép 2026 trên phần mềm chưa phải số thật (chưa ai trừ): không tự chuyển sang 2027, Nhân Sự up bằng file. Từ 2028 tự chuyển.
 const FIRST_AUTO_CARRY_YEAR = 2028;
-const round1 = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
+const round1 = (n) => Math.round((n + Number.EPSILON) * 10000) / 10000;
 const pad = (n) => String(n).padStart(2, '0');
 const monthEnd = (year, month) => `${year}-${pad(month)}-${pad(new Date(year, month, 0).getDate())}`;
 

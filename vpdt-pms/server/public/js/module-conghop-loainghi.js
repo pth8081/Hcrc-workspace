@@ -3,7 +3,7 @@ const HAC_LEAVE_ICONS = { ANNUAL: '🌴', COMP: '🔄', UNPAID: '💸', PERSONAL
 // Tên và thời gian của một đơn trên mọi bảng, kể cả đơn cũ.
 const hacLeaveName = (r) => r.typeLabel || HAC_LEAVE_TYPE_LABELS[r.leaveType] || r.leaveType;
 const hacLeaveAmount = (r) => `${hacNum(r.daysCount)}${r.startTime ? `<br><span class="text-gray-600 whitespace-nowrap">${escapeHtml(`${r.startTime} – ${r.endTime}`)}</span>` : ''}`;
-const hacLeaveFiles = (r) => (r.files || []).map(f => `<a href="${escapeHtml(attachmentDownloadUrl(f.fileUrl, null, f.fileName))}" target="_blank" rel="noopener" class="block text-teal-700 font-semibold hover:underline">📎 ${escapeHtml(f.fileName)}</a>`).join('');
+const hacLeaveFiles = (r, own) => (r.files || []).map(f => `<span class="block whitespace-nowrap"><a href="${escapeHtml(attachmentDownloadUrl(f.fileUrl, null, f.fileName))}" target="_blank" rel="noopener" class="text-teal-700 font-semibold hover:underline">📎 ${escapeHtml(f.fileName)}</a>${own && r.status === 'PENDING' ? ` <button type="button" data-op="removeHacLeaveFile" data-arg0="${r.id}" data-arg1="${escapeHtml(f.fileUrl)}" aria-label="Gỡ ${escapeHtml(f.fileName)}" class="text-red-700 font-bold px-1">✕</button>` : ''}</span>`).join('');
 
 // ----- Form Đăng Ký Nghỉ -----
 let hacLr = null, hacLrSeq = 0, hacLrTimer = null; // { form: dữ liệu /form, group, typeId, unit, half }
@@ -97,6 +97,10 @@ async function submitHacLeaveRequest(e) {
     await initDatabase(currentUser);
     renderHacSelfView();
   } catch (err) { alert('⛔ ' + err.message); } finally { hacLrSending = false; btn.disabled = false; }
+}
+async function removeHacLeaveFile(id, fileUrl) {
+  if (!confirm('Gỡ giấy tờ này khỏi đơn?')) return;
+  try { const d = await hacLeaveApi(`/leaves/${id}/files`, {}, 'POST', { remove: fileUrl }), leave = (DB.leaveRequests || []).find(r => r.id === Number(id)); if (leave) leave.files = d.files; renderHacSelfView(); } catch (err) { alert('⛔ ' + err.message); }
 }
 // Bổ sung giấy tờ cho đơn đã nộp (giấy nghỉ hưởng BHXH thường có sau).
 function addHacLeaveFiles(id) { const el = document.getElementById('hacLeaveMoreFiles'); el.value = ''; el.dataset.leave = id; el.click(); }

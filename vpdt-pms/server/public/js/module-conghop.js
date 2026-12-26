@@ -225,7 +225,7 @@ function renderHacSelfView() {
     const canCancel = r.status === 'PENDING' || (r.status === 'APPROVED' && r.fromDate > new Date().toISOString().slice(0, 10));
     return `
     <tr class="border-b hover:bg-gray-50">
-      <td class="p-2">${escapeHtml(hacLeaveName(r))}${hacLeaveFiles(r)}</td>
+      <td class="p-2">${escapeHtml(hacLeaveName(r))}${hacLeaveFiles(r, true)}</td>
       <td class="p-2">${escapeHtml(formatDateVN(r.fromDate))}</td>
       <td class="p-2">${escapeHtml(formatDateVN(r.toDate))}</td>
       <td class="p-2">${hacLeaveAmount(r)}</td>
@@ -348,7 +348,7 @@ function renderHacApproveView() {
   body.innerHTML = list.map(r => `
     <tr class="border-b hover:bg-gray-50">
       <td class="p-2"><b class="font-mono">${escapeHtml(r.employeeCode)}</b> ${escapeHtml(r.employeeName || '')}<br><span class="text-gray-600">${escapeHtml(r.employeeDept || '')}</span></td>
-      <td class="p-2">${escapeHtml(hacLeaveName(r))}${hacLeaveFiles(r)}</td>
+      <td class="p-2">${escapeHtml(hacLeaveName(r))}${r.sameTypeDays ? `<br><span class="text-red-700 font-semibold">⚠️ Trong năm đã đăng ký ${hacNum(r.sameTypeDays)} ngày loại này</span>` : ''}${hacLeaveFiles(r)}</td>
       <td class="p-2">${escapeHtml(formatDateVN(r.fromDate))}</td>
       <td class="p-2">${escapeHtml(formatDateVN(r.toDate))}</td>
       <td class="p-2">${hacLeaveAmount(r)}</td>

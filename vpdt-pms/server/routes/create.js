@@ -7,6 +7,7 @@ const { getAllAppData, withLockedAppDataValue } = require('../lib/appData');
 const { requireAuth, blockIfMustChangePassword } = require('../lib/auth');
 const { CREATE_MODULE_CONFIGS, CreateError, validateAndPrepareCreate } = require('../lib/createValidation');
 const { rememberAttendanceFile } = require('../lib/attendanceStore');
+const { weekRange } = require('../lib/attendance');
 const { queryRoster, rememberRosterFile } = require('../lib/rosterStore');
 const { queryOvertime } = require('../lib/overtimeStore');
 const { createForCollection, createForCollectionSerialized, getAllForCollection, withAppLock, getTrashItems } = require('../lib/recordStore');
@@ -338,7 +339,7 @@ router.post('/:module', async (req, res) => {
       appData.leaveBalances = await getAllForCollection('leaveBalances');
       // Ca của chính người nộp: nửa ngày là mấy giờ, thứ 7/chủ nhật có phải đi làm không.
       const own = (appData.employeeProfiles || []).find(p => p.username === req.freshUser.username), d = [req.body?.fromDate, req.body?.toDate || req.body?.fromDate].map(x => String(x || ''));
-      appData.shiftRoster = own && d.every(x => /^\d{4}-\d{2}-\d{2}$/.test(x) && !Number.isNaN(Date.parse(x))) ? await queryRoster({ employeeCodes: [own.employeeCode], from: d[0], to: d[1] }) : [];
+      appData.shiftRoster = own && d.every(x => /^\d{4}-\d{2}-\d{2}$/.test(x) && !Number.isNaN(Date.parse(x))) ? await queryRoster({ employeeCodes: [own.employeeCode], ...weekRange(d[0], d[1]) }) : [];
     }
     // Ngày công ghi tay "Tăng ca": không được trùng ngày đã chốt đơn làm thêm (trả tiền hai lần).
     if (moduleKey === 'attendanceRecords' && req.body?.recordTypeInput === 'OVERTIME') appData.settledOvertime = await queryOvertime({ employeeCodes: [String(req.body.employeeCode || '').trim()], statuses: ['SETTLED'], allowMissing: true });
@@ -362,7 +363,7 @@ router.post('/:module', async (req, res) => {
     // với builderFn async.
     const builderFn = async (list) => {
       // Quỹ nghỉ bù đọc TRONG khoá nộp đơn (cùng khoá với mở lại đơn làm thêm) để không dùng số cũ.
-      if (moduleKey === 'leaveRequests' && ['COMP', 'COMP_HOURLY'].includes(req.body?.leaveType)) {
+      if (moduleKey === 'leaveRequests' && [req.body?.typeId, req.body?.leaveType].includes('COMP')) {
         const own = (appData.employeeProfiles || []).find(p => p.username === req.freshUser.username);
         appData.overtimeCredits = own ? await queryOvertime({ employeeCodes: [own.employeeCode], settlement: 'COMP' }) : [];
       }

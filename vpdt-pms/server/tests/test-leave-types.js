@@ -59,7 +59,7 @@ const test = async (n, fn) => {
   await test('Bảng lương: không lương và BHXH trừ theo ngày lẫn giờ; phép năm, nghỉ bù, việc riêng có lương không trừ; đơn và bản ghi cũ giữ cách tính cũ', async () => {
     const base = cut(slip('BL1')); assert.strictEqual(base, undefined);
     for (const o of [{ typeId: 'UNPAID', unit: 'HOUR', startTime: '14:00', endTime: '17:00', fromDate: '2027-03-16' }, { typeId: 'SICK', unit: 'DAY', fromDate: '2027-03-17', toDate: '2027-03-18' }, { typeId: 'SICK', unit: 'HALF', half: 'AM', fromDate: '2027-03-19' }, D('WEDDING', '2027-03-22'), D('ANNUAL', '2027-03-23'), D('FAMILY', '2027-03-24')]) await approve((await send('nv', o)).id);
-    const s = slip('BL1'), c = cut(s); assert.deepStrictEqual([s.unpaidDays, s.bhxhDays], [1.38, 2.5]); assert.strictEqual(c.amount, Math.round(3.88 * 1000000)); assert.match(c.note || c.description || JSON.stringify(c), /1,38 ngày nghỉ không lương \+ 2,5 ngày nghỉ hưởng BHXH/);
+    const s = slip('BL1'), c = cut(s); assert.deepStrictEqual([s.unpaidDays, s.bhxhDays], [1.38, 2.5]); assert.strictEqual(c.amount, 3875000, 'cộng số chưa làm tròn'); assert.match(c.note || c.description || JSON.stringify(c), /1,38 ngày nghỉ không lương \+ 2,5 ngày nghỉ hưởng BHXH/);
     assert.deepStrictEqual(col.attendanceRecords.map(r => [r.workDate.slice(8), r.recordType, r.leavePay, r.leaveLabel]), [['17', 'SICK_LEAVE', 'BHXH', 'Bản thân ốm'], ['18', 'SICK_LEAVE', 'BHXH', 'Bản thân ốm'], ['22', 'LEAVE_PAID', 'COMPANY', 'Bản thân kết hôn'], ['23', 'LEAVE_PAID', undefined, undefined], ['24', 'LEAVE_PERSONAL', 'NONE', lt.DEFAULT_TYPES.find(t => t.id === 'FAMILY').label]]); assert.strictEqual(s.workDays, 2);
     const old = { leaveRequests: [{ id: 1, employeeCode: 'BL1', leaveType: 'HOURLY', status: 'APPROVED', fromDate: '2027-03-16', toDate: '2027-03-16', startTime: '08:00', endTime: '10:00', daysCount: 0.25 }], attendanceRecords: [{ employeeCode: 'BL1', workDate: '2027-03-17', recordType: 'SICK_LEAVE' }] }; assert.strictEqual(cut(slip('BL1', old)), undefined); assert.strictEqual(slip('BL1', old).workDays, 1);
     const month = Array.from({ length: 31 }, (_, i) => `2027-03-${String(i + 1).padStart(2, '0')}`).filter(d => !at.isWeekendDate(d)).map(d => ({ employeeCode: 'BL1', workDate: d, recordType: 'SICK_LEAVE', leavePay: 'BHXH' })), all = slip('BL1', { leaveRequests: [], attendanceRecords: month }); assert.strictEqual(cut(all).amount, 22000000, '23 ngày trên công chuẩn 22 không trừ quá lương'); assert(all.grossIncome >= cut(all).amount);
@@ -86,6 +86,48 @@ const test = async (n, fn) => {
     col.attendanceRecords.push(work('BL1', '2027-03-10', '12:55', '17:05')); col.leaveRequests.push({ id: 90, employeeCode: 'BL1', status: 'APPROVED', leaveType: 'ANNUAL', typeId: 'ANNUAL', typeLabel: 'Phép năm', pay: 'COMPANY', unit: 'HALF', fromDate: '2027-03-10', toDate: '2027-03-10', startTime: '08:00', endTime: '12:00', hours: 4, daysCount: 0.5 }, { id: 91, employeeCode: 'BL1', status: 'APPROVED', leaveType: 'HOURLY', fromDate: '2027-03-11', toDate: '2027-03-11', startTime: '08:00', endTime: '10:00', daysCount: 0.25 });
     const q = (t) => api('hr', 'GET', `/annual-leave/requests?from=2027-03-01&to=2027-03-31&type=${t}`); const a = (await q('')).body; assert.deepStrictEqual(a.rows.map(r => [r.type, r.amount]), [['Nghỉ theo giờ', '2 giờ'], ['Phép năm', '4 giờ']]); assert.strictEqual((await q('ANNUAL')).body.total, 1); assert(a.types.WEDDING);
     const m = (await api('hr', 'GET', '/annual-leave/attendance?month=2027-03')).body.rows.find(r => r.code === 'BL1'); assert.deepStrictEqual([m.annual, m.sick, m.late], [0.5, 0, 0]);
+  });
+  await test('Trùng giờ: ca đêm qua 0 giờ, ca tan đúng 0 giờ; xem trước cũng báo trùng; trình duyệt không tự đặt được mốc phút', async () => {
+    const R = (day, t) => ({ id: Math.random(), employeeCode: 'BL2', workDate: day, shiftTemplateId: t, storeCode: SD, status: 'SCHEDULED' }); appData.shiftTemplates.push({ id: 4, shiftCode: 'K', startTime: '16:00', endTime: '00:00' }); col.shiftRoster = [R('2027-03-16', 3), R('2027-03-17', 4)];
+    const H = (day, a, b, o = {}) => ({ typeId: 'UNPAID', unit: 'HOUR', startTime: a, endTime: b, fromDate: day, ...o });
+    const first = await send('st', H('2027-03-16', '23:00', '01:00', { startMin: 1, endMin: 2 })); assert.deepStrictEqual([first.startMin, first.endMin], [1380, 1500]);
+    assert.strictEqual((await post('st', H('2027-03-16', '00:00', '02:00'))).status, 409); assert.match((await pre('st', H('2027-03-16', '00:00', '02:00'))).body.error, /trùng/); assert.strictEqual((await post('st', H('2027-03-16', '01:00', '02:00'))).status, 200);
+    await send('st', H('2027-03-17', '22:00', '00:00')); assert.strictEqual((await post('st', H('2027-03-17', '23:00', '00:00'))).status, 409); assert.strictEqual((await post('st', H('2027-03-17', '20:00', '22:00'))).status, 200);
+    assert.deepStrictEqual(at.leaveMinutes({ startTime: '23:00', endTime: '01:00' }), [1380, 1500]); appData.shiftTemplates.pop();
+  });
+  await test('Kỳ lương: đã chốt thì không duyệt được đơn nửa ngày hay theo giờ; kỳ nháp phải Tính Lương lại; ngoài tháng thì không ảnh hưởng', async () => {
+    const h = await send('nv', { typeId: 'UNPAID', unit: 'HOUR', startTime: '08:00', endTime: '10:00', fromDate: '2027-03-16' }), P = (o) => ({ id: 1, periodMonth: 3, periodYear: 2027, employeeCount: 4, calculatedAtMs: 1, ...o });
+    col.payrollPeriods = [P({ status: 'FINALIZED' })]; assert((await api('hr', 'POST', `/records/leaveRequests/${h.id}/approve`, {})).status >= 400); assert.strictEqual(lr(h.id).status, 'PENDING');
+    col.payrollPeriods = [P({ status: 'DRAFT' }), P({ id: 2, periodMonth: 4, status: 'DRAFT' })]; await approve(h.id); const [m3, m4] = col.payrollPeriods; assert(m3.leaveChangedAtMs > 1); assert.strictEqual(m4.leaveChangedAtMs, undefined);
+    assert.throws(() => payroll.applySubmitForApproval(m3, by.hr, []), /Tính Lương lại/); try { payroll.applySubmitForApproval({ ...m3, calculatedAtMs: m3.leaveChangedAtMs + 1 }, by.hr, []); } catch (e) { assert(!/Tính Lương lại/.test(e.message), e.message); }
+    assert.throws(() => payroll.applyApprove({ ...m3, status: 'PENDING_APPROVAL', creator: 'x' }, 'hr', 'HR', by.hr), /Từ Chối/);
+    delete m3.leaveChangedAtMs; await api('nv', 'POST', `/records/leaveRequests/${h.id}/cancel`); assert(col.payrollPeriods[0].leaveChangedAtMs > 1, 'huỷ đơn cũng phải tính lại');
+  });
+  await test('Nghỉ BHXH hoặc không lương từ 14 ngày: không trích bảo hiểm, lương không âm; 13 ngày vẫn trích', async () => {
+    const days = Array.from({ length: 31 }, (_, i) => `2027-03-${String(i + 1).padStart(2, '0')}`).filter(d => !at.isWeekendDate(d)), S2 = (n) => slip('BL1', { leaveRequests: [], attendanceRecords: days.slice(0, n).map(d => ({ employeeCode: 'BL1', workDate: d, recordType: 'SICK_LEAVE', leavePay: 'BHXH' })) }), ins = (s) => s.details.filter(d => /INSURANCE/.test(d.componentCode)).reduce((x, d) => x + d.amount, 0);
+    assert(ins(S2(13)) > 0); assert.strictEqual(ins(S2(14)), 0); assert.match(JSON.stringify(S2(14).details), /14 ngày làm việc/); const all = S2(days.length); assert(all.netPay >= 0, String(all.netPay));
+  });
+  await test('Theo giờ lẻ: 8 đơn 1 giờ trừ đúng 1 ngày phép và đúng 1 ngày lương', async () => {
+    col.leaveBalances[0].usedDays = 0; for (let i = 0; i < 8; i++) { const x = await send('nv', { typeId: 'ANNUAL', unit: 'HOUR', startTime: '08:00', endTime: '09:00', fromDate: `2027-03-${16 + i + (i > 3 ? 2 : 0)}` }); assert.strictEqual(x.daysCount, 0.125); await approve(x.id); } assert.strictEqual(used('nv'), 1);
+    const leaves = Array.from({ length: 8 }, (_, i) => ({ id: i, employeeCode: 'BL1', status: 'APPROVED', leaveType: 'UNPAID', typeId: 'UNPAID', pay: 'NONE', unit: 'HOUR', hours: 1, daysCount: 0.125, startTime: '08:00', endTime: '09:00', fromDate: `2027-03-${16 + i}`, toDate: `2027-03-${16 + i}` })); assert.strictEqual(cut(slip('BL1', { leaveRequests: leaves, attendanceRecords: [] })).amount, 1000000);
+  });
+  await test('Siêu thị nghỉ theo chế độ: tuần đã xếp lịch chỉ tính ngày có ca, tuần chưa xếp tính thứ 2 – thứ 6; ngày công ghi đúng những ngày đó', async () => {
+    const R = (day) => ({ id: Math.random(), employeeCode: 'BL2', workDate: day, shiftTemplateId: 1, storeCode: SD, status: 'SCHEDULED' }); col.shiftRoster = ['2027-03-15', '2027-03-17', '2027-03-20'].map(R);
+    const s = await send('st', { typeId: 'SICK', unit: 'DAY', fromDate: '2027-03-16', toDate: '2027-03-23' }); assert.deepStrictEqual([s.daysCount, s.offDays], [4, ['2027-03-16', '2027-03-18', '2027-03-19']]); await approve(s.id); assert.deepStrictEqual(col.attendanceRecords.map(r => r.workDate.slice(8)).sort(), ['17', '20', '22', '23']);
+    assert.match((await post('st', D('CHILD_SICK', '2027-03-18'))).body.error, /trùng|không có ca/); const v = await pre('st', { typeId: 'UNPAID', unit: 'DAY', fromDate: '2027-03-29', toDate: '2027-03-30' }); assert.strictEqual(v.body.daysCount, 2);
+  });
+  await test('Bảng công ca gãy 4 lần chấm: nghỉ cả hai buổi là nghỉ, không báo vắng', async () => {
+    const day = '2027-03-10', L = (id, a, b) => ({ id, employeeCode: 'BL2', status: 'APPROVED', leaveType: 'ANNUAL', typeId: 'ANNUAL', typeLabel: 'Phép năm', pay: 'COMPANY', unit: 'HALF', fromDate: day, toDate: day, daysCount: 0.5, startTime: a, endTime: b }), ros = [{ id: 1, employeeCode: 'BL2', workDate: day, shiftTemplateId: 2, status: 'SCHEDULED' }];
+    const t2 = appData.shiftTemplates.find(t => t.id === 2); for (const punches of [2, 4]) { t2.punches = punches; const r = row(STE, day, null, [L(1, '06:00', '10:00'), L(2, '16:00', '20:00')], ros); assert.deepStrictEqual([r.status, r.flags], ['LEAVE', []], `${punches} lần chấm`); } delete t2.punches;
+  });
+  await test('Riêng tư: người chỉ xem báo cáo không thấy giấy tờ, lý do, tên loại ốm; Nhân Sự thấy đủ', async () => {
+    const viewer = U('bc', MK, 'HO', { hrAttendanceReport: true }); users.push(viewer); by.bc = viewer; appData.employeeProfiles.push({ employeeCode: 'BL5', username: 'bc', status: 'ACTIVE', fullName: 'BC' });
+    const s = await send('nv', { ...D('SICK', '2027-03-22'), reason: 'bí mật', files: [{ fileUrl: '/uploads/a.pdf', fileName: 'a.pdf' }] }); const q = async (u) => (await api(u, 'GET', '/annual-leave/requests?from=2027-03-01&to=2027-03-31&type=')); const a = (await q('hr')).body.rows[0]; assert.deepStrictEqual([a.type, a.reason, a.files.length], ['Bản thân ốm', 'bí mật', 1]);
+    const r = await q('bc'); assert.strictEqual(r.status, 200, JSON.stringify(r.body)); assert(r.body.rows.length); const b = r.body.rows[0]; assert.deepStrictEqual([b.type, b.reason, b.files], ['Nghỉ theo chế độ', '', []]); users.pop(); appData.employeeProfiles.pop(); assert(s.id);
+  });
+  await test('Kết hôn lần hai trong năm thì người duyệt thấy số ngày đã đăng ký; gỡ giấy tờ chỉ khi đơn còn chờ', async () => {
+    const a = await send('nv', D('WEDDING', '2027-03-22')); assert(!a.sameTypeDays); const b = await send('nv', D('WEDDING', '2027-03-24')); assert.strictEqual(b.sameTypeDays, 1);
+    const F = (n) => ({ fileUrl: `/uploads/${n}.pdf`, fileName: `${n}.pdf` }), s = await send('nv', { ...D('SICK', '2027-03-26'), files: [F('a'), F('b')] }), rm = () => api('nv', 'POST', `/annual-leave/leaves/${s.id}/files`, { remove: '/uploads/a.pdf' }); assert.deepStrictEqual((await rm()).body.files, [F('b')]); await approve(s.id); assert.strictEqual((await rm()).status, 400);
   });
   console.log(`\n==== ${ok}/${ok + bad} scenario(s) passed ====`); server.close(); process.exit(bad ? 1 : 0);
 })();

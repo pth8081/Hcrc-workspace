@@ -6922,7 +6922,7 @@ router.post('/leaveRequests/:id/approve', async (req, res) => {
         return { item: passed, nextStep: true };
       }
       // Kỳ lương đã khoá thì không ghi thêm ngày công được.
-      if (!attendance.isHourlyLeave(pendingItem)) {
+      if (pendingItem.unit || !attendance.isHourlyLeave(pendingItem)) { // chỉ đơn nghỉ theo giờ cũ là không ảnh hưởng công, lương
         const locked = findLockedPayrollPeriodInRange(await getAllForCollection('payrollPeriods'), pendingItem.fromDate, pendingItem.toDate);
         if (locked) throw new HttpError(409, `Khoảng nghỉ (${pendingItem.fromDate} → ${pendingItem.toDate}) rơi vào kỳ lương "${locked.periodName}" đã ${locked.status === 'PUBLISHED' ? 'CÔNG BỐ' : 'CHỐT'} — không thể duyệt đơn ghi thêm dữ liệu chấm công cho kỳ đã khoá (liên hệ Kế Toán nếu cần mở lại kỳ lương)`);
       }

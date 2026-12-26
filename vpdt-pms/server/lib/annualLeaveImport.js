@@ -52,7 +52,7 @@ async function parseFile(buffer, year, codes) {
       if (cell && typeof cell === 'object' && (cell.error || cell.formula || cell.sharedFormula)) { fail(n, `${label}: ô công thức bị lỗi, vui lòng gõ số trực tiếp`); bad = true; return; }
       if (!values[i]) return;
       const v = Number(values[i].replace(',', '.'));
-      if (!Number.isFinite(v) || v < 0 || v > MAX_DAYS || Math.abs(v * 100 - Math.round(v * 100)) > 1e-6) { fail(n, `${label} "${values[i].slice(0, 20)}" không hợp lệ, phải là số từ 0 đến ${MAX_DAYS}, tối đa hai số lẻ`); bad = true; return; }
+      if (!Number.isFinite(v) || v < 0 || v > MAX_DAYS || Math.abs(v * 10000 - Math.round(v * 10000)) > 1e-6) { fail(n, `${label} "${values[i].slice(0, 20)}" không hợp lệ, phải là số từ 0 đến ${MAX_DAYS}, tối đa bốn số lẻ`); bad = true; return; }
       item[key] = v;
     });
     if (!bad && FIELDS.some(([k]) => item[k] !== undefined)) items.push(item);
