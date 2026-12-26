@@ -15775,17 +15775,19 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 ## v32.97 — Phân ca siêu thị bằng file Excel (26/12/2026)
 
-- **Công & Phép → 📅 Phân Ca Siêu Thị → Lịch Phân Ca** đổi thành bảng nhân viên × ngày, xem theo khoảng ngày (tối đa 62 ngày mỗi lần xem). Người có quyền Quản Lý Lịch
-  Phân Ca bấm vào ca để huỷ.
+- **Công & Phép → 📅 Phân Ca Siêu Thị → Lịch Phân Ca** đổi thành bảng nhân viên × ngày, xem theo khoảng ngày (tối đa 62 ngày mỗi lần xem). Người có quyền Lập Lịch
+  Phân Ca bấm vào ca để huỷ. Ca ở siêu thị khác của nhân viên hiện kèm 📍.
 - **⬇️ Tải Mẫu**: file có sẵn nhân viên của siêu thị và các cột ngày đã chọn, ô ca để trống, có danh sách mã ca để chọn. Khoảng ngày tuỳ ý, tối đa 366 ngày.
-- **📥 Xuất File**: cùng mẫu đó, điền lịch đang có. Dùng để sửa lịch, hoặc dùng lại cho kỳ khác: gõ lại ngày ở ô **C1**, các ngày sau tự đổi theo, rồi up lại. Nhân viên
-  đã có lịch thì ngày không có ca ghi OFF, nên up sang kỳ mới ra đúng như lịch cũ. Nên đổi sang ngày cùng thứ.
+- **📥 Xuất File**: cùng mẫu đó, điền lịch đang có. Dùng để sửa lịch, hoặc dùng lại cho kỳ khác: gõ lại ngày ở ô **C1**, các ngày sau tự đổi theo, rồi up lại. Tuần nào
+  nhân viên đã có ca thì ngày không có ca ghi OFF; tuần chưa phân thì để trống. Ô **màu cam** là ngày nghỉ phép đã duyệt hoặc ca đã ngừng dùng, dùng lại cho kỳ khác thì tự điền
+  ca. Nên đổi sang ngày cùng thứ.
 - **📤 Up Lịch Từ File**: đọc file, hiện xem trước (phân mới, đổi ca, bỏ ca, lỗi, bỏ qua), bấm **Xác Nhận** mới ghi. Ô ghi mã ca là phân ca, **OFF** là bỏ ca, **để trống** là
   giữ nguyên. Mất mạng giữa chừng thì bấm Xác Nhận lại, không ghi trùng.
 - **Bỏ qua và báo rõ**: ngày có đơn nghỉ đã duyệt, ca đã đổi, ca ở siêu thị khác, kỳ lương đã chốt. Ca bị đổi hoặc bỏ thì yêu cầu đổi ca đang chờ của ca đó tự đóng.
-- Up lịch cho ngày đã qua: lượt lấy máy chấm công kế tiếp tự tính lại công từ ngày đó.
-- **Quyền mới "📤 Up Lịch Phân Ca Bằng File"** (`hrShiftRosterImport`), cấp ở Hệ Thống → Phân Quyền cho từng giám đốc siêu thị, chỉ up được cho đúng siêu thị của mình. Quyền Quản
-  Lý Lịch Phân Ca **không** kèm quyền này. Quản Lý Công/Phép và Quản Trị Viên up được cho mọi siêu thị.
+- Up lịch cho ngày đã qua: lượt lấy máy chấm công kế tiếp tự tính lại công từ ngày đó, lùi tối đa 62 ngày.
+- Phân ca tay: siêu thị phải có trong danh mục.
+- **Quyền mới "📤 Up Lịch Phân Ca Bằng File"** (`hrShiftRosterImport`), cấp ở Hệ Thống → Phân Quyền cho từng giám đốc siêu thị, chỉ up được cho đúng siêu thị của mình. Quyền Lập
+  Lịch Phân Ca **không** kèm quyền này. Quản Lý Công/Phép và Quản Trị Viên up được cho mọi siêu thị.
 - File chỉ để phân ca, nghỉ phép nhân viên vẫn nộp đơn trên phần mềm. Nhân Sự phải khai **Mẫu Ca** trước.
 - Lịch phân ca không còn tải cả bảng về máy chủ ở mỗi lần dùng, để lịch nhiều tháng không làm chậm hệ thống.
 

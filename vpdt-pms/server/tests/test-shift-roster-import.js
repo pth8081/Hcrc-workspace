@@ -64,6 +64,7 @@ const test = async (n, fn) => { try { await fn(); ok++; console.log('PASS: ' + n
     put(1, CODE.nv1, '28', 1); put(2, CODE.nv1, '30', 3); put(3, CODE.nv2, '29', 2); put(4, CODE.nv2, '31', 1, { storeCode: B }); put(5, CODE.nv1, '29', 2, { status: 'CANCELLED' });
     const x = await call(GD, q); assert.strictEqual(x.status, 200); const wb = new ExcelJS.Workbook(); await wb.xlsx.load(x.body); const s = wb.worksheets[0];
     const line = (code) => { let v; s.eachRow(r => { if (r.getCell(1).value === code) v = [3, 4, 5, 6, 7].map(i => r.getCell(i).value); }); return v; };
+    assert.strictEqual(s.getRow(1).getCell(3).value.toISOString().slice(0, 10), '2026-12-28');
     assert.deepStrictEqual(line(CODE.nv1), ['S', 'OFF', 'Đ', 'OFF', 'OFF']); assert.deepStrictEqual(line(CODE.nv2), ['OFF', 'C', 'OFF', null, 'OFF'], 'ca ở siêu thị khác để trống'); assert.deepStrictEqual(line(CODE.gda), [null, null, null, null, null], 'chưa có lịch thì để trống');
     const same = (await parse(GD, x.body)).body; assert.deepStrictEqual([same.changes.length, same.skipped.length, same.errors.length], [0, 0, 0]);
     // Như Excel: gõ lại C1, các ô công thức tính lại (kết quả lưu dạng ngày hoặc số).
@@ -76,6 +77,35 @@ const test = async (n, fn) => { try { await fn(); ok++; console.log('PASS: ' + n
     // Xoá cột C: công thức hỏng, phải báo rõ chứ không lặng lẽ bỏ cột.
     const wb3 = new ExcelJS.Workbook(); await wb3.xlsx.load(x.body); wb3.worksheets[0].getRow(1).getCell(4).value = { formula: '#REF!+1', result: { error: '#REF!' } };
     const bad3 = await parse(GD, Buffer.from(await wb3.xlsx.writeBuffer())); assert.strictEqual(bad3.status, 400); assert.match(bad3.body.error, /công thức/);
+  });
+  await test('Xuất file: ngày nghỉ phép và tuần chưa phân để trống, không thành OFF làm mất ca của kỳ khác', async () => {
+    reset(); put(1, CODE.nv1, '28', 1); put(2, CODE.nv1, '29', 1, { status: 'CANCELLED' }); put(3, CODE.nv2, '28', 4); col.leaveRequests = [{ id: 1, employeeCode: CODE.nv1, fromDate: '2026-12-29', toDate: '2026-12-29', status: 'APPROVED', leaveType: 'ANNUAL' }];
+    const x = await call(GD, '/export?from=2026-12-28&to=2027-01-10'); const wb = new ExcelJS.Workbook(); await wb.xlsx.load(x.body); const s = wb.worksheets[0];
+    const row = (code) => { let v; s.eachRow(r => { if (r.getCell(1).value === code) v = r; }); return v; };
+    assert.deepStrictEqual([3, 4, 5, 9, 10, 16].map(i => row(CODE.nv1).getCell(i).value), ['S', null, 'OFF', 'OFF', null, null]); assert.strictEqual(row(CODE.nv1).getCell(4).fill.fgColor.argb, 'FFFED7AA');
+    assert.strictEqual(row(CODE.nv2).getCell(3).value, null, 'ca đã ngừng dùng'); const p = (await parse(GD, x.body)).body; assert.deepStrictEqual([p.changes.length, p.errors.length], [0, 0]);
+  });
+  await test('Khoảng ngày rất dài bị chặn ngay; dòng ngày chưa tính lại và ô ca lỗi công thức đều báo rõ', async () => {
+    const t0 = RealDate.now(); for (const r of ['grid', 'template', 'export']) assert.strictEqual((await call(GD, `/${r}?from=2026-12-01&to=9999-12-31`)).status, 400); assert(RealDate.now() - t0 < 1000);
+    reset(); const d = (i) => new Date(RealDate.UTC(2026, 11, i));
+    const stale = await parse(GD, await file([new Date(RealDate.UTC(2027, 0, 4)), { formula: '$C$1+1', result: d(29) }], [CODE.nv1, '', 'S', 'S'])); assert.strictEqual(stale.status, 400); assert.match(stale.body.error, /F9/);
+    const p = (await parse(GD, await file(['28/12/2026', '29/12/2026'], [CODE.nv1, '', { formula: 'NA()', result: { error: '#N/A' } }, 'S']))).body; assert.strictEqual(p.errors.length, 1); assert.strictEqual(p.changes.length, 1);
+  });
+  await test('Bảng lịch: hiện cả ca của nhân viên mình ở nơi khác, kể cả tên siêu thị không có trong danh mục', async () => {
+    reset(); put(1, CODE.nv1, '28', 1, { storeCode: 'Siêu thị gõ sai' }); put(2, CODE.nvb, '28', 1, { storeCode: B });
+    const g = (await call(GD, '/grid?from=2026-12-28&to=2026-12-31')).body; assert.deepStrictEqual(g.roster.map(r => [r.employeeCode, r.otherStore]), [[CODE.nv1, 'Siêu thị gõ sai']]);
+  });
+  await test('Ghi: dòng vừa đổi ngay trước lúc ghi thì bỏ qua; lỗi giữa chừng vẫn đóng yêu cầu đổi ca và hẹn tính lại công', async () => {
+    const store = require('../lib/recordStore'), real = store.withLockedRecordForCollection; let hook = null; w.beforeLock = (c, id) => hook?.(c, id);
+    reset(); put(1, CODE.nv1, '28', 1); put(2, CODE.nv1, '29', 1); put(3, CODE.nv1, '30', 1);
+    hook = (c, id) => { const r = col.shiftRoster.find(x => x.id === id); if (c !== 'shiftRoster') return; if (id === 1) r.status = 'CANCELLED'; if (id === 2) Object.assign(r, { employeeCode: CODE.nv2, status: 'SWAPPED' }); };
+    const it = (day, t) => ({ employeeCode: CODE.nv1, workDate: `2026-12-${day}`, shiftTemplateId: t });
+    const r = (await apply(GD, [it('28', 2), it('29', null), it('30', 2)])).body; assert.deepStrictEqual([r.changed, r.skipped.length], [1, 2]);
+    assert.deepStrictEqual(col.shiftRoster.map(x => [x.status, x.shiftTemplateId]), [['CANCELLED', 1], ['SWAPPED', 1], ['SCHEDULED', 2]]);
+    reset(); put(1, CODE.nv1, '10', 1); put(2, CODE.nv1, '11', 1); col.shiftSwapRequests = [{ id: 5, requesterEmployeeCode: CODE.nv1, requesterRosterId: 1, targetEmployeeCode: CODE.nv2, status: 'PENDING' }];
+    hook = (c, id) => { if (c === 'shiftRoster' && id === 2) throw new Error('mất kết nối'); };
+    assert.strictEqual((await apply(GD, [it('10', 2), it('11', 2)])).status, 500); assert.strictEqual(col.shiftSwapRequests[0].status, 'REJECTED'); assert.strictEqual(w.appData.attendanceSyncState.recheckFrom.from, '2026-12-10');
+    hook = null; w.beforeLock = null; assert.strictEqual(store.withLockedRecordForCollection, real);
   });
   await test('Đọc file: ca mới, đổi ca, OFF, ô trống giữ nguyên; tiêu đề ngày dạng chữ; mã ca không phân biệt hoa thường', async () => {
     reset(); put(1, CODE.nv1, '28', 1); put(2, CODE.nv1, '29', 1); put(3, CODE.nv1, '30', 1);
@@ -116,6 +146,14 @@ const test = async (n, fn) => { try { await fn(); ok++; console.log('PASS: ' + n
     await apply(GD, [{ employeeCode: CODE.nv1, workDate: '2026-12-20', shiftTemplateId: 1 }]); assert.strictEqual(w.appData.attendanceSyncState.recheckFrom.from, '2026-12-10', 'giữ ngày sớm nhất');
     await w.sync(); assert.strictEqual(rec().isLate, true); assert.strictEqual(w.appData.attendanceSyncState.recheckFrom, null);
     await apply(GD, [{ employeeCode: CODE.nv1, workDate: '2027-01-05', shiftTemplateId: 1 }]); assert(!w.appData.attendanceSyncState.recheckFrom, 'ngày sắp tới không cần');
+  });
+  await test('Tính lại công theo lịch vừa up mà ghi lỗi: giữ hẹn cho lượt sau, không thử lại mãi', async () => {
+    reset(); col.attendanceRecords = []; w.punches.length = 0; w.punches.push({ code: CODE.nv1, store: '268', at: '2026-11-20 06:45:00' }, { code: CODE.nv1, store: '268', at: '2026-11-20 14:01:00' }, { code: CODE.nv1, store: '268', at: '2026-12-25 06:20:00' });
+    w.appData.attendanceSourceConfig.syncFrom = '2026-11-01'; await w.sync(); await apply(GD, [{ employeeCode: CODE.nv1, workDate: '2026-11-20', shiftTemplateId: 1 }]);
+    const rec = () => col.attendanceRecords.find(r => r.employeeCode === CODE.nv1 && r.workDate === '2026-11-20'); assert.strictEqual(rec().isLate, false);
+    w.beforeLock = (c) => { if (c === 'attendanceRecords') throw new Error('lỗi ghi'); }; await w.sync(); assert.strictEqual(w.appData.attendanceSyncState.recheckFrom.from, '2026-11-20'); assert.strictEqual(w.appData.attendanceSyncState.recheckFrom.tries, 1);
+    w.beforeLock = null; await w.sync(); assert.strictEqual(rec().isLate, true); assert.strictEqual(w.appData.attendanceSyncState.recheckFrom, null);
+    await apply(GD, [{ employeeCode: CODE.nv1, workDate: '2026-11-20', shiftTemplateId: 2 }]); w.beforeLock = (c) => { if (c === 'attendanceRecords') throw new Error('lỗi ghi'); }; let n = 0; while (w.appData.attendanceSyncState.recheckFrom && n < 30) { await w.sync(); n++; } w.beforeLock = null; assert.strictEqual(n, 11);
   });
   await test('Nhân Sự up cho siêu thị bất kỳ; có nhật ký', async () => {
     reset(); w.logs.length = 0; assert.strictEqual((await apply(HR, [{ employeeCode: CODE.nvb, workDate: '2026-12-28', shiftTemplateId: 1 }], B)).body.changed, 1); assert.strictEqual(roster(CODE.nvb, '28').storeCode, B); assert(w.logs.some(l => l.actionType === 'ROSTER_IMPORT'));

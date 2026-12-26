@@ -39,8 +39,10 @@ let activeHrAttendanceView = 'SELF';
 function canManageHacAttendance(user) { return !!(user?.perms?.admin || user?.perms?.hrAttendanceManage); }
 function canApproveHacLeave(user) { return !!(user?.perms?.admin || user?.perms?.hrAttendanceManage || user?.perms?.hrLeaveApprove); }
 function canManageHacRoster(user) { return !!(user?.perms?.admin || user?.perms?.hrAttendanceManage || user?.perms?.hrShiftRosterManage); }
-function canImportHacRoster(user) { return !!(user?.perms?.admin || user?.perms?.hrAttendanceManage || user?.perms?.hrShiftRosterImport); }
-function canViewHacRosterGrid(user) { return canManageHacRoster(user) || canImportHacRoster(user); }
+// Lịch và up file của mọi siêu thị cần cả tab Quản Lý & Cấu Hình (khớp routes/shiftRosterImport.js).
+function isHacRosterCompanyWide(user) { return !!(user?.perms?.admin || (user?.perms?.hrAttendanceManage && hasModuleAccess(user, 'hrAttendanceManageTab'))); }
+function canImportHacRoster(user) { return isHacRosterCompanyWide(user) || !!user?.perms?.hrShiftRosterImport; }
+function canViewHacRosterGrid(user) { return canImportHacRoster(user) || !!user?.perms?.hrShiftRosterManage; }
 function canApproveHacSwap(user) { return !!(user?.perms?.admin || user?.perms?.hrAttendanceManage || user?.perms?.hrShiftSwapApprove); }
 
 // resolveHacApproverRecipientsByFlag() (đợt rà soát chuyên sâu lần 2 trước go-live, mức Trung Bình — thêm
@@ -500,7 +502,7 @@ function hacApplySwapUpdate(item) {
 // ---- Lịch phân ca của một siêu thị: bảng nhân viên × ngày, lấy từ /api/shift-roster ----
 let hacRosterGridSeq = 0; // chỉ vẽ kết quả của lượt tải mới nhất
 let hacRosterImport = null; // { importId, store, changes, ..., saving, done }
-const hacRosterCompanyWide = () => !!(currentUser?.perms?.admin || (currentUser?.perms?.hrAttendanceManage && hasModuleAccess(currentUser, 'hrAttendanceManageTab')));
+const hacRosterCompanyWide = () => isHacRosterCompanyWide(currentUser);
 function initHacRosterGrid() {
   const from = document.getElementById('hacRosterFrom'), to = document.getElementById('hacRosterTo');
   if (!from.value || !to.value) {
@@ -551,9 +553,9 @@ async function loadHacRosterGrid() {
     box.innerHTML = hacRosterTableHTML(data.employees, data.days, (code, day) => {
       const r = byKey.get(`${code}|${day}`);
       if (!r) return null;
-      const t = hacShiftById(r.shiftTemplateId), title = `${t ? `${t.shiftName} (${hacShiftTimes(t)})` : 'Mẫu ca đã xoá'}${r.status === 'SWAPPED' ? ', đã đổi ca' : ''}`;
-      const text = `${escapeHtml(hacShiftCode(r.shiftTemplateId))}${r.status === 'SWAPPED' ? ' 🔁' : ''}`;
-      return { html: canCancel ? `<button type="button" data-op="cancelHacRoster" data-arg0="${r.id}" title="${escapeHtml(title)}. Bấm để huỷ ca" class="font-bold text-teal-800 hover:underline px-1">${text}</button>` : `<span class="font-bold text-teal-800" title="${escapeHtml(title)}">${text}</span>` };
+      const t = hacShiftById(r.shiftTemplateId), title = `${t ? `${t.shiftName} (${hacShiftTimes(t)})` : 'Mẫu ca đã xoá'}${r.status === 'SWAPPED' ? ', đã đổi ca' : ''}${r.otherStore ? `, ở ${r.otherStore}` : ''}`;
+      const text = `${escapeHtml(hacShiftCode(r.shiftTemplateId))}${r.status === 'SWAPPED' ? ' 🔁' : ''}${r.otherStore ? ' 📍' : ''}`;
+      return { html: canCancel && (!r.otherStore || hacRosterCompanyWide()) ? `<button type="button" data-op="cancelHacRoster" data-arg0="${r.id}" title="${escapeHtml(title)}. Bấm để huỷ ca" class="font-bold text-teal-800 hover:underline px-1">${text}</button>` : `<span class="font-bold text-teal-800" title="${escapeHtml(title)}">${text}</span>` };
     });
   } catch (e) { if (seq === hacRosterGridSeq) say(`⛔ Không thể kết nối tới máy chủ: ${e.message}`); }
 }
@@ -612,6 +614,7 @@ function renderHacRosterPreview() {
   box.innerHTML = `<p class="font-bold text-sm">📄 ${escapeHtml(st.fileName)}, ${escapeHtml(st.store)}, ${formatDateVN(st.days[0])} đến ${formatDateVN(st.days.at(-1))}</p>
     <p><span class="bg-green-100 px-1.5 py-0.5 rounded">Phân mới <b>${added}</b></span> <span class="bg-amber-100 px-1.5 py-0.5 rounded">Đổi ca <b>${edited}</b></span>
       <span class="bg-red-100 px-1.5 py-0.5 rounded">Bỏ ca <b>${off}</b></span> <span class="bg-gray-100 px-1.5 py-0.5 rounded">Không đổi <b>${st.same}</b></span></p>
+    ${off ? `<p class="text-red-700 font-bold">⚠️ ${off} ca đang có trên phần mềm sẽ bị bỏ vì file ghi OFF. Kiểm tra các ô màu đỏ trước khi xác nhận.</p>` : ''}
     ${st.keptBlank ? `<p class="text-amber-800">⚠️ ${st.keptBlank} ô để trống đang có ca trên phần mềm: giữ nguyên ca cũ. Muốn bỏ ca thì ghi OFF vào ô đó.</p>` : ''}
     ${list(`⛔ ${st.errors.length} lỗi, các ô này không được ghi`, 'border-red-300 bg-red-50 text-red-800', st.errors.map(e => `Dòng ${e.row}: ${e.message}`))}
     ${list(`⚠️ ${skippedText.length} ô bỏ qua`, 'border-amber-300 bg-amber-50 text-amber-900', skippedText)}

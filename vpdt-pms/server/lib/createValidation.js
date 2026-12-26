@@ -5014,6 +5014,8 @@ const CREATE_MODULE_CONFIGS = {
       if (!user.perms?.admin && !user.perms?.hrAttendanceManage && valid.storeCode !== user.dept) {
         throw new CreateError(403, 'Bạn chỉ được lập lịch phân ca cho đúng siêu thị của mình');
       }
+      // Ô Siêu Thị cho gõ tay: gõ sai tên thì ca nằm ở một siêu thị không tồn tại.
+      if (Array.isArray(appData?.stores) && !appData.stores.includes(valid.storeCode)) throw new CreateError(400, 'Siêu thị không có trong danh mục, vui lòng chọn trong danh sách');
       attendance.assertNoRosterConflict(collection, valid.employeeCode, valid.workDate, null);
       Object.assign(payload, valid, { status: 'SCHEDULED' });
       delete payload.creatorName;

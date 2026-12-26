@@ -80,12 +80,14 @@ router.get('/grid', async (req, res) => {
   try {
     const store = await resolveStore(req, req.query.store);
     const days = assertRange(req.query.from, req.query.to, MAX_GRID_DAYS);
-    const [{ employees, nameOf }, roster] = await Promise.all([loadStoreEmployees(req, store), queryRoster({ from: days[0], to: days.at(-1), storeCode: store })]);
-    const active = roster.filter(r => r.status !== 'CANCELLED');
+    const [{ employees, nameOf }, here] = await Promise.all([loadStoreEmployees(req, store), queryRoster({ from: days[0], to: days.at(-1), storeCode: store })]);
+    // Kèm ca ở nơi khác của nhân viên siêu thị này (hỗ trợ siêu thị khác, hoặc gõ sai tên siêu thị): nó chặn phân ca nên phải thấy được.
+    const elsewhere = (await queryRoster({ from: days[0], to: days.at(-1), employeeCodes: employees.map(e => e.code) })).filter(r => r.storeCode !== store);
+    const active = [...here, ...elsewhere].filter(r => r.status !== 'CANCELLED');
     // Người đã chuyển siêu thị hoặc nghỉ việc mà còn ca ở đây vẫn hiện.
     const known = new Set(employees.map(e => e.code));
     const others = [...new Set(active.map(r => r.employeeCode))].filter(c => !known.has(c)).map(code => ({ code, name: nameOf(code), other: true }));
-    res.json({ store, days, employees: [...employees, ...others], roster: active.map(r => ({ id: r.id, employeeCode: r.employeeCode, workDate: r.workDate, shiftTemplateId: r.shiftTemplateId, status: r.status })) });
+    res.json({ store, days, employees: [...employees, ...others], roster: active.map(r => ({ id: r.id, employeeCode: r.employeeCode, workDate: r.workDate, shiftTemplateId: r.shiftTemplateId, status: r.status, ...(r.storeCode !== store ? { otherStore: r.storeCode } : {}) })) });
   } catch (err) { sendCatchError(res, err, 'GET /api/shift-roster/grid'); }
 });
 
@@ -99,7 +101,8 @@ async function sendWorkbook(req, res, withRoster) {
     if (!employees.length) throw new HttpError(400, `Không tìm thấy nhân viên làm theo ca ở ${store}`);
     const roster = withRoster ? (await queryRoster({ from: days[0], to: days.at(-1), employeeCodes: employees.map(e => e.code) })).filter(r => r.status !== 'CANCELLED') : [];
     if (withRoster && !roster.some(r => r.storeCode === store)) throw new HttpError(400, 'Khoảng ngày này chưa có lịch phân ca để xuất. Vui lòng chọn khoảng ngày khác, hoặc dùng Tải Mẫu');
-    const wb = buildRosterWorkbook({ store, days, employees, templates, roster });
+    const leaves = withRoster ? await getAllForCollection('leaveRequests') : [];
+    const wb = buildRosterWorkbook({ store, days, employees, templates, roster: withRoster ? roster : null, leaves });
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', `attachment; filename="${withRoster ? 'LichPhanCa' : 'MauLichPhanCa'}_${days[0]}_${days.at(-1)}.xlsx"`);
     await wb.xlsx.write(res);
@@ -150,27 +153,39 @@ router.post('/apply', requireImport, async (req, res) => {
       seen.add(key);
       return cell;
     });
+    const edited = []; // ca đã đổi hoặc bỏ xong
+    let past = null; // ngày đã qua sớm nhất trong lượt này
     // Cùng khoá với phân ca tay (lib/createValidation.js shiftRoster.getLockKey).
-    const result = await withAppLock(cells.map(c => `shift_roster:${c.employeeCode}:${c.workDate}`), async () => {
+    const work = withAppLock(cells.map(c => `shift_roster:${c.employeeCode}:${c.workDate}`), async () => {
       const plan = planRoster(cells, await loadPlanContext(store, cells));
-      const now = attendance.nowVN();
+      const now = attendance.nowVN(), today = attendance.localDateStr(new Date());
+      past = plan.changes.map(c => c.workDate).filter(d => d < today).sort()[0] || null;
       const added = plan.changes.filter(c => !c.rosterId);
       await insertRosterBatch(added.map(c => ({
         employeeCode: c.employeeCode, workDate: c.workDate, shiftTemplateId: c.shiftTemplateId, storeCode: store, status: 'SCHEDULED',
         createdBy: user.username, creatorName: user.name || '', createdAt: now, updatedAt: now, importId
       })));
-      const edited = plan.changes.filter(c => c.rosterId);
-      for (const c of edited) {
-        await withLockedRecordForCollection('shiftRoster', c.rosterId, (r) => (c.shiftTemplateId === null
-          ? { ...r, status: 'CANCELLED', updatedAt: now, note: `Nghỉ theo file lịch do ${user.username} up` }
-          : { ...r, shiftTemplateId: c.shiftTemplateId, status: 'SCHEDULED', updatedAt: now, importId, note: `Đổi ca theo file lịch do ${user.username} up` }));
+      for (const c of plan.changes.filter(x => x.rosterId)) {
+        // Duyệt nghỉ, duyệt đổi ca, huỷ ca tay không dùng khoá ở trên: dòng đã khác lúc so thì bỏ qua, không ghi đè.
+        let moved = false;
+        await withLockedRecordForCollection('shiftRoster', c.rosterId, (r) => {
+          moved = r.employeeCode !== c.employeeCode || r.workDate !== c.workDate || r.storeCode !== store || r.shiftTemplateId !== c.before || r.status === 'CANCELLED' || r.status === 'SWAPPED';
+          if (moved) return r;
+          return c.shiftTemplateId === null
+            ? { ...r, status: 'CANCELLED', updatedAt: now, note: `Nghỉ theo file lịch do ${user.username} up` }
+            : { ...r, shiftTemplateId: c.shiftTemplateId, status: 'SCHEDULED', updatedAt: now, importId, note: `Đổi ca theo file lịch do ${user.username} up` };
+        });
+        if (moved) plan.skipped.push({ employeeCode: c.employeeCode, workDate: c.workDate, shiftTemplateId: c.shiftTemplateId, reason: 'ca này vừa có người thay đổi' });
+        else edited.push(c.rosterId);
       }
-      return { plan, edited };
+      return { plan, changed: added.length + edited.length };
     });
-    await rejectPendingSwaps(result.edited.map(c => c.rosterId), user);
-    const past = result.plan.changes.map(c => c.workDate).filter(d => d < attendance.localDateStr(new Date())).sort()[0];
-    if (past) await requestRecheck(past);
-    const n = result.plan.changes.length;
+    // Lỗi giữa chừng thì các ô đã ghi vẫn phải được xử lý tiếp: lượt bấm lại coi chúng là "không đổi".
+    const result = await work.finally(async () => {
+      await rejectPendingSwaps(edited, user);
+      if (past) await requestRecheck(past);
+    });
+    const n = result.changed;
     if (n) {
       insertSystemLog({ username: user.username, fullName: user.name || '', ipAddress: req.ip, module: 'ATTENDANCE', actionType: 'ROSTER_IMPORT', targetObject: importId, description: `Up lịch phân ca ${store}: ${n} ô thay đổi`, status: 'SUCCESS' })
         .catch(e => console.error('Lỗi ghi nhật ký hệ thống (up lịch phân ca):', e.message));

@@ -22,28 +22,37 @@ function listDays(from, to) {
 function assertRange(from, to, maxDays = MAX_DAYS) {
   if (!isDay(String(from || '')) || !isDay(String(to || ''))) throw new HttpError(400, 'Vui lòng chọn Từ Ngày và Đến Ngày');
   if (to < from) throw new HttpError(400, 'Đến Ngày phải sau hoặc bằng Từ Ngày');
-  const days = listDays(from, to);
-  if (days.length > maxDays) throw new HttpError(400, `Mỗi lần tối đa ${maxDays} ngày`);
-  return days;
+  // Đếm trước khi dựng danh sách: gõ nhầm năm 9999 mà dựng hết là treo cả tiến trình.
+  if ((Date.parse(to) - Date.parse(from)) / 86400000 + 1 > maxDays) throw new HttpError(400, `Mỗi lần tối đa ${maxDays} ngày`);
+  return listDays(from, to);
 }
 const vnDay = (d) => d.split('-').reverse().join('/');
+const isFullDayLeave = (l) => l.status === 'APPROVED' && l.leaveType !== 'HOURLY';
+function mondayOf(day) { const d = new Date(`${day}T00:00:00`); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return localDateStr(d); }
 const activeShifts = (templates) => (templates || []).filter(t => t && t.isActive !== false && norm(t.shiftCode));
 
 // Không có roster: mẫu trống. Có roster (mọi dòng chưa huỷ của các nhân viên này trong khoảng ngày): xuất lịch đang có, để sửa
-// hoặc đổi ngày rồi up lại. Người đã có lịch thì ngày không có ca ghi OFF, nên up sang tuần khác ra đúng y lịch cũ.
+// hoặc đổi ngày rồi up lại. Tuần (thứ 2 - chủ nhật) nào nhân viên đã có ca thì ngày không có ca ghi OFF, nên up sang kỳ khác ra đúng lịch
+// cũ; tuần chưa phân thì để trống. leaves: đơn nghỉ; ngày nghỉ đã duyệt và ca đã ngừng dùng để trống, tô cam để người dùng tự điền.
 // Dòng ngày: ô C1 là ngày thật, các ô sau là công thức =$C$1+n, nên chỉ cần gõ lại C1.
-function buildRosterWorkbook({ store, days, employees, templates, roster }) {
+function buildRosterWorkbook({ store, days, employees, templates, roster, leaves }) {
   const wb = new ExcelJS.Workbook();
   const sheet = wb.addWorksheet('Lịch Phân Ca', { views: [{ state: 'frozen', xSplit: 2, ySplit: 1 }] });
   const shifts = activeShifts(templates);
-  const codeById = new Map((templates || []).map(t => [t.id, t.shiftCode]));
+  const codeById = new Map(shifts.map(t => [t.id, t.shiftCode]));
   // Ca ở siêu thị khác để trống: file của siêu thị này không đụng tới.
   const have = new Map((roster || []).map(r => [`${r.employeeCode}|${r.workDate}`, r.storeCode === store ? codeById.get(r.shiftTemplateId) || null : null]));
-  const scheduled = new Set((roster || []).filter(r => r.storeCode === store).map(r => r.employeeCode));
-  const cellOf = (code, d) => (have.has(`${code}|${d}`) ? have.get(`${code}|${d}`) : scheduled.has(code) ? OFF : null);
+  const mine = (roster || []).filter(r => r.storeCode === store);
+  const retired = new Set(mine.filter(r => !codeById.has(r.shiftTemplateId)).map(r => `${r.employeeCode}|${r.workDate}`));
+  const scheduledWeeks = new Set(mine.map(r => `${r.employeeCode}|${mondayOf(r.workDate)}`));
+  const onLeave = (code, d) => (leaves || []).some(l => l.employeeCode === code && isFullDayLeave(l) && l.fromDate <= d && l.toDate >= d);
+  const cellOf = (code, d) => (have.has(`${code}|${d}`) ? have.get(`${code}|${d}`) : !onLeave(code, d) && scheduledWeeks.has(`${code}|${mondayOf(d)}`) ? OFF : null);
   const asDate = (d) => new Date(`${d}T00:00:00Z`);
   sheet.addRow(['Mã NV', 'Họ Tên', ...days.map((d, i) => (i ? { formula: `$C$1+${i}`, result: asDate(d) } : asDate(d)))]);
-  employees.forEach(e => sheet.addRow([e.code, e.name, ...days.map(d => cellOf(e.code, d))]));
+  employees.forEach(e => {
+    const row = sheet.addRow([e.code, e.name, ...days.map(d => cellOf(e.code, d))]);
+    if (roster) days.forEach((d, i) => { if (retired.has(`${e.code}|${d}`) || (!have.has(`${e.code}|${d}`) && onLeave(e.code, d))) row.getCell(DATE_COL_START + i).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFED7AA' } }; });
+  });
   sheet.getColumn(1).width = 12; sheet.getColumn(2).width = 26;
   const head = sheet.getRow(1);
   head.font = { bold: true }; head.alignment = { horizontal: 'center', vertical: 'middle' }; head.height = 22;
@@ -73,7 +82,8 @@ function buildRosterWorkbook({ store, days, employees, templates, roster }) {
     'Mỗi dòng là một nhân viên, mỗi cột là một ngày. Ô ghi Mã Ca (xem sheet "Mã Ca").',
     'Ô để trống: giữ nguyên lịch đang có trên phần mềm. Muốn cho nghỉ hoặc bỏ ca đã phân thì ghi OFF.',
     'Dùng lại lịch cho tuần hoặc tháng khác: gõ lại ngày đầu tiên ở ô C1, các ngày sau tự đổi theo, rồi up lại file. Nên chọn ngày cùng thứ (thứ 2 sang thứ 2).',
-    'Có thể thêm cột ngày ở cuối, xoá bớt cột ngày (giữ lại cột C) hoặc xoá dòng nhân viên không cần đổi.',
+    'File xuất ra: ô màu cam để trống là ngày nghỉ phép đã duyệt hoặc ca đã ngừng dùng. Dùng lại cho kỳ khác thì tự điền ca vào các ô này.',
+    'Muốn thêm cột ngày ở cuối thì gõ ngày vào dòng 1 (không kéo ô bên cạnh sang). Có thể xoá bớt cột ngày (giữ lại cột C) hoặc xoá dòng nhân viên không cần đổi.',
     'File này chỉ để phân ca. Nghỉ phép: nhân viên nộp đơn trên phần mềm.'].forEach(t => guide.addRow([t]));
   guide.getRow(1).font = { bold: true };
   return wb;
@@ -110,6 +120,11 @@ async function parseRosterFile(buffer, { employees, templates }) {
         if (!text) continue;
         if (!day) { fail(rowNumber, `Tiêu đề cột "${text.slice(0, 40)}" không phải ngày (dd/mm/yyyy), cột này bị bỏ qua`); continue; }
         if (used.has(day)) throw new HttpError(400, `Ngày ${vnDay(day)} có ở hai cột, vui lòng xoá bớt một cột`);
+        // Ô công thức =$C$1+n mang kết quả cũ (chương trình bảng tính chưa tính lại): ghi theo là đè nhầm lịch kỳ cũ.
+        const plus = /^=?\$?C\$?1\s*\+\s*(\d+)$/i.exec(String(row[i]?.formula || ''));
+        if (plus && days[0]?.i === DATE_COL_START - 1 && Date.parse(day) - Date.parse(days[0].day) !== Number(plus[1]) * 86400000) {
+          throw new HttpError(400, `Dòng ngày chưa đổi theo ô C1 (cột ${vnDay(day)}). Vui lòng mở file bằng Excel, bấm F9 rồi lưu lại, hoặc gõ tay từng ngày`);
+        }
         used.add(day); days.push({ i, day });
       }
       if (!days.length) throw new HttpError(400, 'Không tìm thấy cột ngày nào ở dòng 1');
@@ -126,6 +141,9 @@ async function parseRosterFile(buffer, { employees, templates }) {
     if (seen.has(emp.code)) { fail(rowNumber, `Mã NV "${emp.code}" trùng với dòng ${seen.get(emp.code)}`); return true; }
     seen.set(emp.code, rowNumber);
     for (const { i, day } of days) {
+      const raw = cellRaw(row[i]);
+      if (raw?.error || raw?.formula || raw?.sharedFormula) { // thư viện đọc ô công thức lỗi thành công thức không có kết quả
+        fail(rowNumber, `Ngày ${vnDay(day)}: ô bị lỗi công thức, vui lòng gõ lại mã ca`); continue; }
       const text = norm(cellToText(cellRaw(row[i])));
       if (!text) { blanks.push(`${emp.code}|${day}`); continue; }
       if (text === OFF) { cells.push({ row: rowNumber, employeeCode: emp.code, workDate: day, shiftTemplateId: null }); continue; }
@@ -146,7 +164,7 @@ async function parseRosterFile(buffer, { employees, templates }) {
 function planRoster(cells, { store, roster, leaves, payrollPeriods, swappedAway }) {
   const current = new Map(roster.filter(r => r.status !== 'CANCELLED').map(r => [`${r.employeeCode}|${r.workDate}`, r]));
   const leavesByCode = new Map();
-  for (const l of leaves || []) if (l.status === 'APPROVED' && l.leaveType !== 'HOURLY') leavesByCode.set(l.employeeCode, [...(leavesByCode.get(l.employeeCode) || []), l]);
+  for (const l of leaves || []) if (isFullDayLeave(l)) leavesByCode.set(l.employeeCode, [...(leavesByCode.get(l.employeeCode) || []), l]);
   const locked = new Map();
   const lockedPeriod = (day) => { const m = day.slice(0, 7); if (!locked.has(m)) locked.set(m, findLockedPayrollPeriodForDate(payrollPeriods, day)); return locked.get(m); };
   const out = { changes: [], skipped: [], same: 0 };

@@ -19,6 +19,7 @@ const MAX_BACKFILL_DAYS = 62;
 const CHECK_EVERY = 200; // cứ chừng này lượt ghi thì đọc lại kỳ lương và gia hạn lượt chạy
 const CLAIM_MS = 20 * 60 * 1000; // tiến trình khác đang chạy (bấm Đồng Bộ Ngay) thì chờ; quá hạn coi như đã chết
 const MAX_UNMATCHED = 200;
+const MAX_RECHECK_TRIES = 10; // ngày ghi lỗi khi tính lại theo lịch vừa up: thử lại chừng này lượt
 
 function shiftDay(day, delta) {
   const [y, m, d] = day.split('-').map(Number);
@@ -58,7 +59,8 @@ async function claim(force) {
   return got;
 }
 const keepClaim = () => withLockedAppDataValue(STATE_KEY, (cur) => ({ ...(cur || {}), runningSince: new Date().toISOString() }));
-const saveState = (patch, doneRecheck) => withLockedAppDataValue(STATE_KEY, (cur) => ({ ...(cur || {}), ...patch, runningSince: null, ...(doneRecheck && cur?.recheckFrom?.at === doneRecheck.at ? { recheckFrom: null } : {}) }));
+// retry: còn ngày ghi lỗi thì hẹn lại thay vì xoá hẹn.
+const saveState = (patch, doneRecheck, retry = null) => withLockedAppDataValue(STATE_KEY, (cur) => ({ ...(cur || {}), ...patch, runningSince: null, ...(doneRecheck && cur?.recheckFrom?.at === doneRecheck.at ? { recheckFrom: retry } : {}) }));
 
 async function runAttendanceSync({ force = false } = {}) {
   const cfg = await getSourceConfig();
@@ -182,13 +184,15 @@ async function runAttendanceSync({ force = false } = {}) {
     }
     unmatched.sort((a, b) => b.workDate.localeCompare(a.workDate));
     const at = new Date().toISOString();
+    const failedFrom = recheck && [...errorDays].filter(d => d >= recheck.from).sort()[0];
+    const retry = failedFrom && (recheck.tries || 0) < MAX_RECHECK_TRIES ? { ...recheck, from: failedFrom, tries: (recheck.tries || 0) + 1 } : null;
     // Lượt này không xem những ngày trước đó: giữ các dòng chưa khớp cũ, bấm Đồng Bộ Ngay thì xét lại đủ 31 ngày.
     const kept = (state.unmatched || []).filter(u => u.workDate < from && u.workDate >= shiftDay(today, -FORCE_DAYS));
     await saveState({
       lastRunAt: at, lastOkAt: startedAt.toISOString(), lastError: null, silentUnits, lastResult: result, unmatched: [...unmatched, ...kept].slice(0, MAX_UNMATCHED),
       unmatchedTotal: unmatched.length + kept.length, sourceKey,
       dataDays, coveredTo, ...(isFull ? { lastFullAt: at } : {})
-    }, recheck);
+    }, recheck, retry);
     if (result.written) console.log(`✅ jobs/attendanceClockSync: ghi ${result.written} ngày công (${unmatched.length} dòng chưa khớp).`);
     return { ok: true, ...result, unmatched: unmatched.length };
   } catch (err) {
