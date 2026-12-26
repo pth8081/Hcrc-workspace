@@ -79,7 +79,7 @@ stubModule('lib/recordStore', {
     return HRPROCESSES[idx];
   }
 });
-stubModule('lib/approvalAuth', { consumeApprovalGrant: async () => true });
+stubModule('lib/approvalAuth', { consumeApprovalGrant: async () => true, requireApprovalGrant: () => (req, res, next) => next() });
 stubModule('lib/systemLogStore', { insertSystemLog: async () => {} });
 
 const ADMIN_HR = { username: 'adminHr', perms: { admin: true, hrViewAll: true } };

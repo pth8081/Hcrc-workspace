@@ -5,6 +5,7 @@
 const express = require('express');
 const rateLimit = require('express-rate-limit');
 const { requireAuth, blockIfMustChangePassword } = require('../lib/auth');
+const { requireApprovalGrant } = require('../lib/approvalAuth');
 const { getAppDataValue, setAppDataValueIfMissing, withLockedAppDataValue } = require('../lib/appData');
 const { getAllForCollection, withAppLock, withLockedRecordForCollection } = require('../lib/recordStore');
 const { queryRoster } = require('../lib/rosterStore');
@@ -20,6 +21,7 @@ const { buildMultiSheetWorkbook } = require('../lib/adminExport');
 const { HttpError } = require('../lib/httpErrors');
 const attendance = require('../lib/attendance');
 const infoRequest = require('../lib/infoRequest');
+const esign = require('../lib/esign');
 const ot = require('../lib/overtime');
 const flow = require('../lib/attendanceFlow');
 
@@ -171,7 +173,7 @@ router.get('/pending', wrap('/pending', async (req, res) => {
   const [roster, history] = await Promise.all([rosterFor(persons, days[0], days.at(-1)), queryOvertime({ from: yearRange(days[0]).from, to: yearRange(days.at(-1)).to, employeeCodes: persons.map(p => p.code) })]);
   res.json({ rows: rows.map(({ r, person, act }) => { const plan = planned(r, person, roster, c); return view(r, person, c, { myAction: act.substitute ? 'SUBSTITUTE' : 'TURN', planned: plan, limit: limitInfo(history.filter(h => h.employeeCode === r.employeeCode), r.workDate, plan.hours, c, r.id) }); }).sort((a, b) => a.workDate.localeCompare(b.workDate)) });
 }));
-router.post('/:id/decide', wrap('/decide', async (req, res) => {
+router.post('/:id/decide', requireApprovalGrant(q => q.body?.approve === true), wrap('/decide', async (req, res) => {
   if (!hasModuleAccessServer(req.freshUser, 'hrAttendanceApproveTab')) throw new HttpError(403, 'Bạn không có quyền duyệt đơn làm thêm');
   const approve = req.body?.approve === true, reason = String(req.body?.reason || '').trim().slice(0, 300);
   if (!approve && !reason) throw new HttpError(400, 'Vui lòng nhập lý do từ chối');
@@ -182,7 +184,7 @@ router.post('/:id/decide', wrap('/decide', async (req, res) => {
     const act = decideAction(req.freshUser, person, c, r);
     if (!act && r.status === 'PENDING') throw new HttpError(403, 'Bạn không phải người đang duyệt đơn này');
     if (r.status !== 'PENDING') throw new HttpError(409, 'Đơn này không còn chờ duyệt, vui lòng Làm Mới');
-    const approval = approve ? flow.passStep(approvalOf(r), req.freshUser, person.user || null, c.flow, attendance.nowVN()) : r.approval;
+    const approval = approve ? flow.passStep(approvalOf(r), req.freshUser, person.user || null, c.flow, attendance.nowVN(), r) : r.approval;
     const base = approve ? infoRequest.settle(r, req.freshUser, attendance.nowVN()) : r;
     if (approve && !act.managersDone) return { ...base, approval };
     return { ...base, ...(approval ? { approval } : {}), status: approve ? 'APPROVED' : 'REJECTED', managerUsername: req.freshUser.username, managerName: req.freshUser.name || req.freshUser.username, managerAt: attendance.nowVN(), rejectReason: approve ? null : reason, rejectedBy: approve ? null : 'MANAGER' };
@@ -297,9 +299,9 @@ async function touchPeriod(payMonth, periods) {
 }
 // Kỳ lương đã được tính lại SAU thời điểm ghi đơn thì lần tính đó đã theo đúng trạng thái đơn, dù kỳ vừa được gửi duyệt.
 const calculatedAfter = (payMonth, periods, at) => periods.some(p => `${p.periodYear}-${String(p.periodMonth).padStart(2, '0')}` === payMonth && p.calculatedAtMs > at);
-const unsettled = ({ settlement, result, payMonth, compHours, compExpiresOn, settledBy, settledByName, settledAt, settledDay, ...rest }) => ({ ...rest, status: 'APPROVED' });
+const unsettled = ({ settlement, result, payMonth, compHours, compExpiresOn, settledBy, settledByName, settledAt, settledDay, eSigns, voidedSigns = [], ...rest }) => ({ ...rest, status: 'APPROVED', ...(eSigns?.length ? { voidedSigns: [...voidedSigns, ...eSigns].slice(-20) } : {}) }); // giữ dấu vết ai đã ký lần chốt trước
 // { items: [{ id, manual? }], action: 'PAY' | 'COMP' | 'REJECT', reason }. Từng đơn độc lập: đơn lỗi được báo lại, đơn khác vẫn chốt.
-router.post('/settle', settleOnly, wrap('/settle', async (req, res) => {
+router.post('/settle', settleOnly, requireApprovalGrant(q => q.body?.action !== 'REJECT'), wrap('/settle', async (req, res) => {
   const { items, action } = req.body || {}, reason = String(req.body?.reason || '').trim().slice(0, 300);
   if (!['PAY', 'COMP', 'REJECT'].includes(action)) throw new HttpError(400, 'Chưa chọn cách chốt');
   if (!Array.isArray(items) || !items.length || items.length > MAX_SETTLE) throw new HttpError(400, `Mỗi lượt chốt từ 1 đến ${MAX_SETTLE} đơn`);
@@ -326,7 +328,7 @@ router.post('/settle', settleOnly, wrap('/settle', async (req, res) => {
     if (payMonth && person.lastDay && payMonth > person.lastDay.slice(0, 7)) throw new HttpError(409, 'Nhân viên đã nghỉ việc và kỳ lương của tháng đó đã đóng, vui lòng xử lý ở Điều Chỉnh lương');
     const calc = manual ? ot.computeManual(r, manual, e) : ot.computeActual(r, e);
     if (!(calc.hours > 0)) throw new HttpError(400, 'Không có giờ làm thêm nào được tính. Nếu máy chấm công lỗi thì bấm Nhập Giờ');
-    const next = { ...r, ...by, status: 'SETTLED', settlement: action, payMonth: null, compHours: null, compExpiresOn: null, result: { hours: calc.hours, weighted: calc.weighted, bands: calc.bands, presence: calc.presence || null, manual: calc.manual || null, warnings: calc.warnings || [] } };
+    const next = { ...r, ...by, status: 'SETTLED', settlement: action, payMonth: null, compHours: null, compExpiresOn: null, eSigns: esign.add(r, req.freshUser, 'Chốt giờ làm thêm', by.settledAt), result: { hours: calc.hours, weighted: calc.weighted, bands: calc.bands, presence: calc.presence || null, manual: calc.manual || null, warnings: calc.warnings || [] } };
     if (action === 'PAY') return { ...next, payMonth };
     return { ...next, compHours: c.config.compBy === 'ACTUAL' ? calc.hours : calc.weighted, compExpiresOn: compExpiry(r.workDate, c.config) };
   };

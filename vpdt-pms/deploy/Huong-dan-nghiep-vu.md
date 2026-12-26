@@ -15835,6 +15835,14 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.07 — Chữ ký điện tử cho mọi luồng duyệt, phiếu in KPI và đơn nghỉ (27/12/2026)
+
+- **Chữ ký điện tử** nay có ở cả các luồng duyệt không chạy qua quy trình chung: KPI (gửi và duyệt kế hoạch, gửi phiếu, từng cấp đánh giá, mã khen thưởng), đơn nghỉ, làm thêm (duyệt và chốt), đổi ca, giải trình công, kỳ lương, Giấy Phép, Ngân Sách, Điều Chuyển Đồng Phục, gia hạn/huỷ Công Việc, huỷ lớp Đào Tạo, bài Truyền Thông, đổi hình thức thanh toán Hợp Đồng, đặt phòng họp, yêu cầu phê duyệt của Hỗ Trợ IT, từ chối khẩn cấp báo giá, gia hạn ngày duyệt.
+- Người duyệt chỉ bấm **✅ Duyệt & Ký Điện Tử**, không bắt buộc PIN hay OTP. Tài khoản nào được đặt mức xác thực trước khi Duyệt (mật khẩu, PIN, OTP, vân tay) thì nay được hỏi ở cả các luồng này, giống Hợp Đồng, Văn Bản Trình. Hệ thống lưu tên, thời gian và mã xác thực của nội dung đúng lúc ký. Hồ sơ đã duyệt trước bản này vẫn hiện người duyệt và thời gian nhưng không có mã.
+- **Phiếu in**: phiếu KPI làm lại theo mẫu giấy của công ty, có ô ký của nhân viên và từng cấp; phiếu còn ở bước kế hoạch thì ô ký là người lập và người duyệt kế hoạch. Đơn nghỉ có thêm nút **🖨️ In Phiếu**. Danh sách KPI nhân viên có nút **🖨️ In** ở từng dòng. Bản giấy in sẵn mã xác thực, bảng kín khổ A4 (áp dụng cho mọi phiếu phê duyệt).
+
+**Triển khai**: copy code, `pm2 restart`, không chạy SQL. Nhắc người dùng tải lại trang.
+
 ## v33.06 — KPI tính điểm theo nhật ký, duyệt mã khen thưởng; Yêu Cầu Bổ Sung ở các module còn lại (27/12/2026)
 
 **Đánh Giá KPI**

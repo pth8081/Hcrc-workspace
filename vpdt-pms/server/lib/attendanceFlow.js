@@ -5,6 +5,7 @@
 // Dòng cấu hình: { id, depts | people, levels: [{ id, titles, usernames }] } ; id của bước giữ nguyên khi sửa người, nên thêm/bớt bước lúc phiếu đang giữa chừng không nhảy nhầm ; bước theo chức danh lấy người trong chính đơn vị của người nộp.
 const crypto = require('crypto');
 const { HttpError } = require('./httpErrors');
+const esign = require('./esign');
 
 const CONFIG_KEY = 'attendanceFlow';
 const KINDS = { LEAVE: 'Nghỉ phép, nghỉ bù', EXPLAIN: 'Giải trình công', OVERTIME: 'Làm thêm' };
@@ -92,9 +93,10 @@ function where(person, approval, ctx) {
   if (approval?.passed?.length && !hrUsers(ctx, person?.username).length) { const last = planOf(person, ctx).steps.filter(x => x.users.length).at(-1); if (last) return last; }
   return { hr: true, users: [] };
 }
+// content: nội dung phiếu lúc duyệt, để ký điện tử (lib/esign.js).
 // Ghi nhận người này duyệt xong bước đang chờ. Các bước liền sau cũng do chính người đó duyệt thì qua luôn, không bắt bấm lại.
-function passStep(approval, user, person, ctx, at) {
-  const now = where(person, approval, ctx), next = { ...approval, passed: [...(approval.passed || []), ...(now.hr ? [] : [now.id])], log: [...(approval.log || []), { step: now.hr ? null : now.no, by: user.username, name: user.name || user.username, at }] };
+function passStep(approval, user, person, ctx, at, content) {
+  const now = where(person, approval, ctx), next = { ...approval, passed: [...(approval.passed || []), ...(now.hr ? [] : [now.id])], log: [...(approval.log || []), { step: now.hr ? null : now.no, by: user.username, name: user.name || user.username, at, ...(content ? { hash: esign.hashOf(content, now.hr ? 'HR' : `STEP${now.no}`, user.username, at) } : {}) }] };
   for (let w = nextStep(person, next, ctx); w && within(w.users, user); w = nextStep(person, next, ctx)) next.passed.push(w.id);
   return next;
 }

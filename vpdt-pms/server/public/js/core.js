@@ -9279,9 +9279,22 @@ function withApprovalAuth(actionFn) {
   document.getElementById('approvalAuthPasswordInput').value = '';
   document.getElementById('approvalAuthOtpInput').value = '';
   document.getElementById('approvalAuthPinInput').value = '';
-  document.getElementById('approvalAuthModal').classList.remove('hidden');
+  // Nằm trên mọi cửa sổ đang mở (cùng cách với showConfirmModal()), nếu không thì bị cửa sổ chi tiết che mất.
+  const authModal = document.getElementById('approvalAuthModal');
+  authModal.style.zIndex = String(1 + [...document.querySelectorAll('.fixed.inset-0:not(.hidden)')].filter(el => el !== authModal).reduce((max, el) => Math.max(max, parseInt(getComputedStyle(el).zIndex, 10) || 0), 50));
+  authModal.classList.remove('hidden');
 
   if (level === 'OTP_EMAIL') sendApprovalOtp(false);
+}
+
+// Dạng chờ được của withApprovalAuth(), đặt ngay trước lệnh gửi duyệt → true: đã xác thực (hoặc không cần) ; false: người dùng đóng hộp xác thực, không gửi gì.
+let approvalAuthCancelled = null;
+function approvalAuthReady() {
+  return new Promise(resolve => {
+    const done = () => { approvalAuthCancelled = null; resolve(true); };
+    approvalAuthCancelled?.(); approvalAuthCancelled = () => resolve(false);
+    if (currentUser.perms?.approverAuthLevel === 'WEBAUTHN') runWebauthnApprovalAuth(done).finally(() => resolve(false)); else withApprovalAuth(done);
+  });
 }
 
 // Yêu cầu SERVER sinh mã OTP mới + gửi email thật (POST /api/auth/request-approval-otp) — trước đây
@@ -9308,7 +9321,9 @@ async function sendApprovalOtp(isResend) {
 
 function closeApprovalAuthModal() {
   document.getElementById('approvalAuthModal').classList.add('hidden');
+  document.getElementById('approvalAuthModal').style.zIndex = '';
   pendingApprovalAction = null;
+  const cancel = approvalAuthCancelled; if (cancel) setTimeout(cancel, 0); // xác thực đúng cũng đóng hộp qua hàm này rồi mới chạy tiếp, nên báo huỷ sau một nhịp
 }
 
 // Nhánh WEBAUTHN của withApprovalAuth() ở trên — xác thực bằng vân tay/Face ID rồi cấp "phiếu Duyệt"
@@ -13805,6 +13820,24 @@ const APPROVAL_SIGN_SUFFIX = ' & Ký Điện Tử';
 // khiến ý kiến của các bước GIỮA (VD "Bộ Phận Chuyên Môn" cho ý kiến trước khi Trưởng Phòng phê duyệt)
 // bị RỚT MẤT, không hiện ở đâu cả trên phiếu in. Nay hiện ngay dưới từng chữ ký nên khối tách riêng kia
 // đã bỏ (xem 2 hàm trên) — không còn trùng lặp, không còn rớt ý kiến bước giữa.
+function eSignHashHTML(hash) {
+  return hash ? `
+    <div class="as-sign-verified">🔒 Nội dung đã khoá</div>
+    <details class="as-hash-details"><summary>Xem mã xác thực</summary><div class="as-sign-hash">${escapeHtml(hash.slice(0, 10))}…${escapeHtml(hash.slice(-8))}</div></details>
+    <div class="as-hash-print as-sign-time">Mã: ${escapeHtml(hash.slice(0, 10))}…${escapeHtml(hash.slice(-8))}</div>
+    ` : '';
+}
+// Ô ký trên phiếu in của các luồng duyệt dùng lib/esign.js (KPI, Công & Phép). x: { role, stamp, name, username, at, hash, comment, wait } ; không có at là chưa ký.
+function eSignColumnHTML(x) {
+  const title = x.at && x.username ? getUserJobTitle(x.username) : '';
+  return `<div class="as-sign-col"><span class="as-sign-role">${escapeHtml(x.role)}</span>${x.at
+    ? `<div class="as-sign-stamp">${escapeHtml(x.stamp)}</div><div class="as-sign-name">${escapeHtml(x.name || '')}</div>${title ? `<div class="as-sign-jobtitle">${escapeHtml(title)}</div>` : ''}<div class="as-sign-time">Lúc: ${escapeHtml(x.at)}</div>${x.comment ? `<div class="as-sign-comment">"${escapeHtml(x.comment)}"</div>` : ''}${eSignHashHTML(x.hash)}`
+    : `<div class="as-sign-time" data-style="margin-top:44px;">${escapeHtml(x.wait || 'Chưa ký')}</div>${x.name ? `<div class="as-sign-name">${escapeHtml(x.name)}</div>` : ''}`}</div>`;
+}
+// Dòng "ai đã ký" hiện trong bảng, danh sách.
+function eSignLines(rec) {
+  return (Array.isArray(rec?.eSigns) ? rec.eSigns.filter(x => x?.name && x.hash) : []).map(x => `🔏 ${escapeHtml(x.name)} ký điện tử lúc ${escapeHtml(x.at)} (${escapeHtml(x.what)})`);
+}
 function buildApprovalSignatureColumnHTML(step, history) {
   const actionLabel = (step.actionLabel && step.actionLabel.trim()) || 'Phê Duyệt';
   const entries = (history || []).filter(h => h.step === step.order && h.action === 'APPROVED');
@@ -13826,10 +13859,7 @@ function buildApprovalSignatureColumnHTML(step, history) {
     // downloadXxxApprovalSlip() — không có cách nào gắn sự kiện JS ở đó), nên phải chọn cơ chế ẩn/hiện
     // KHÔNG cần JS để hoạt động đúng ở cả 2 nơi. Mặc định ẩn mã xác thực (chỉ hiện huy hiệu ngắn gọn) để
     // người dùng thường không bị rối bởi chuỗi ký tự khó hiểu — ai cần tra cứu kỹ thuật mới bấm mở ra.
-    const hashHTML = e.hash ? `
-    <div class="as-sign-verified">🔒 Nội dung đã khoá</div>
-    <details class="as-hash-details"><summary>Xem mã xác thực</summary><div class="as-sign-hash">${escapeHtml(e.hash.slice(0, 10))}…${escapeHtml(e.hash.slice(-8))}</div></details>
-    ` : '';
+    const hashHTML = eSignHashHTML(e.hash);
     return `
     <div class="as-sign-name">${escapeHtml(e.approver)}</div>
     ${jobTitle ? `<div class="as-sign-jobtitle">${escapeHtml(jobTitle)}</div>` : ''}
@@ -13889,7 +13919,13 @@ const APPROVAL_SLIP_CSS = `
         .approval-slip .as-comment-box p { margin: 0; font-style: italic; }
         .approval-slip .as-comment-meta { margin-top: 4px; font-size: 11px; color: #666; text-align: right; }
         .approval-slip .as-footer-note { margin-top: 16px; font-size: 11px; color: #444; border-top: 1px solid #ccc; padding-top: 6px; }
-        @media print { .approval-slip { padding: 0; } }
+        .approval-slip .as-hash-print { display: none; }
+        @media print {
+          .approval-slip { padding: 0; }
+          .approval-slip .as-hash-details { display: none; }
+          .approval-slip .as-hash-print { display: block; }
+          .approval-slip .as-field-table, .approval-slip .as-items-table { display: table !important; width: 100% !important; overflow: visible !important; }
+        }
         /* "as-landscape" (11/2026, yêu cầu người dùng "phiếu phê duyệt khi in thì responsive khớp 1 trang
            chiều ngang") — BỔ SUNG THUẦN, chỉ áp dụng khi phiếu tự gắn thêm class "as-landscape" (hiện chỉ
            Phiếu Phê Duyệt Giá Bán Buôn — xem buildItPriceWholesaleApprovalSlipHTML()) để không ảnh hưởng

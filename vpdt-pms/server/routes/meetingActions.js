@@ -10,7 +10,9 @@
 const express = require('express');
 const router = express.Router();
 const { requireAuth, blockIfMustChangePassword } = require('../lib/auth');
+const { requireApprovalGrant } = require('../lib/approvalAuth');
 const { HttpError } = require('../lib/httpErrors');
+const esign = require('../lib/esign');
 const { withLockedRecordForCollection, getAllForCollection, withAppLock } = require('../lib/recordStore');
 const { findMeetingConflict, validateRequiredCustomData, scopeAllows } = require('../lib/createValidation');
 const { getAllAppData } = require('../lib/appData');
@@ -66,7 +68,7 @@ router.get('/busy-slots', async (req, res) => {
 });
 
 // POST /api/meetings/:id/approve|cancel
-router.post('/:id/:action', async (req, res) => {
+router.post('/:id/:action', requireApprovalGrant(q => q.params.action === 'approve'), async (req, res) => {
   const { id, action } = req.params;
   const config = ACTIONS[action];
   if (!config) return res.status(400).json({ error: `Hành động không hợp lệ: ${action}` });
@@ -124,6 +126,7 @@ router.post('/:id/:action', async (req, res) => {
         item.approvedBy = freshUser.username;
         item.approvedByName = freshUser.name;
         item.approvedAt = new Date().toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+        esign.put(item, freshUser, 'Duyệt đặt phòng họp', item.approvedAt);
       }
       return item;
     });

@@ -1073,7 +1073,7 @@ function buildLicenseRowHTML(item, { versionCount = 0, isExpanded = false, isChi
           const secondaryOptions = [];
           let primaryBtnHTML;
           if (canApprove && item.status === 'PENDING') {
-            primaryBtnHTML = `<button data-op="runLicenseAction" data-arg0="${item.id}" data-arg1="approve" class="px-2 py-1 bg-emerald-600 text-white rounded text-xs hover:bg-emerald-700 font-semibold" title="Phê duyệt giấy phép">✅ Duyệt</button>`;
+            primaryBtnHTML = `<button data-op="runLicenseAction" data-arg0="${item.id}" data-arg1="approve" class="px-2 py-1 bg-emerald-600 text-white rounded text-xs hover:bg-emerald-700 font-semibold" title="Phê duyệt giấy phép">✅ Duyệt & Ký Điện Tử</button>`;
             if (!infoRequestOpen('licenses', item)) secondaryOptions.push({ value: 'askInfo', label: '📝 Yêu cầu bổ sung' });
             secondaryOptions.push({ value: 'reject', label: '❌ Từ chối' });
             secondaryOptions.push({ value: 'view', label: '📋 Chi tiết' });
@@ -1154,6 +1154,7 @@ function approveLicenseAction(id) {
     bodyHTML: `Bạn có chắc chắn muốn phê duyệt giấy phép "<b>${escapeHtml(item.licenseType)}</b>" (${escapeHtml(item.displayCode || item.code)})?`,
     confirmLabel: 'Phê Duyệt',
     onConfirm: async () => {
+      if (!(await approvalAuthReady())) return;
       let updated;
       try {
         updated = (await callRecordAction('licenses', id, 'approve', {})).item;

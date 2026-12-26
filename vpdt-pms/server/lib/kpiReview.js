@@ -3,6 +3,7 @@
 // Điểm quản lý tính theo nhật ký sự kiện (lib/kpiEvents.js effectOn), không ai sửa trực tiếp; cấp đầu tiên xác nhận, các cấp sau và Nhân Sự duyệt. Ai đang tới lượt luôn tính theo cấu hình hiện tại, phiếu chỉ nhớ các cấp đã qua (passed).
 const crypto = require('crypto');
 const { HttpError } = require('./httpErrors');
+const esign = require('./esign');
 const flow = require('./attendanceFlow');
 
 const CONFIG_KEY = 'kpiReviewConfig';
@@ -123,7 +124,8 @@ function turnOf(review, person, user, ctx) {
   const next = nextOf(review, person, ctx);
   return next && isIn(next.users, user) ? { hr: !!next.hr, needScore: !review.scoredBy } : null;
 }
-const stamp = (review, user, action, at, more = {}) => ({ ...review, log: [...(review.log || []), { action, by: user.username, name: user.name || user.username, at, ...more }].slice(-200) });
+const SIGNED = new Set(['PLAN_SEND', 'PLAN_OK', 'SUBMIT', 'APPROVE']); // các lượt có chữ ký điện tử (lib/esign.js)
+const stamp = (review, user, action, at, more = {}) => ({ ...review, log: [...(review.log || []), { action, by: user.username, name: user.name || user.username, at, ...more, ...(SIGNED.has(action) ? { hash: esign.hashOf(review, action, user.username, at) } : {}) }].slice(-200) });
 function submit(review, person, user, ctx, at) {
   if (review.status !== 'DRAFT') throw new HttpError(409, 'Phiếu này đã gửi rồi');
   checkPlan(review); assertRedone(review);

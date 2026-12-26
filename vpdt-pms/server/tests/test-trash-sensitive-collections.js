@@ -75,7 +75,7 @@ stubModule('lib/recordStore', {
     return { collection: removed.collection, originalId: removed.originalId, code: removed.code || null, title: removed.item?.title || null };
   }
 });
-stubModule('lib/approvalAuth', { consumeApprovalGrant: async () => true });
+stubModule('lib/approvalAuth', { consumeApprovalGrant: async () => true, requireApprovalGrant: () => (req, res, next) => next() });
 // insertSystemLog() (Nhật Ký Hệ Thống server-side, ghi khi xoá vĩnh viễn — đợt vá audit vòng 2) — stub
 // tránh đụng DB thật, không thuộc phạm vi test này (đã có test riêng ở test-audit-hethong-round2-server.js).
 stubModule('lib/systemLogStore', { insertSystemLog: async () => {} });

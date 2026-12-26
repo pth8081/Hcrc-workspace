@@ -42,6 +42,7 @@
 //      nhập tay lúc rà soát, chờ xác nhận chính sách thật để làm tự động sau.
 'use strict';
 
+const esign = require('./esign');
 const { HttpError } = require('./httpErrors');
 const { findActiveContractByEmployeeCode, findContractsByEmployeeCode } = require('./laborContract');
 const attendance = require('./attendance');
@@ -506,6 +507,7 @@ function applyApprove(period, actorUsername, actorName, actorUser) {
   }
   assertLeaveCalculated(period, 'vui lòng Từ Chối để kế toán bấm Tính Lương lại rồi gửi duyệt lại');
   period.status = 'APPROVED'; period.approvedBy = actorUsername; period.approvedByName = actorName; period.approvedAt = nowVN();
+  esign.put(period, { username: actorUsername, name: actorName }, 'Duyệt kỳ lương', period.approvedAt);
   pushHistory(period, 'APPROVED', actorUsername, actorName, 'Duyệt kỳ lương');
   return period;
 }

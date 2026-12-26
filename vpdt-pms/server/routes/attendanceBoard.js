@@ -4,6 +4,7 @@ const express = require('express');
 const rateLimit = require('express-rate-limit');
 const router = express.Router();
 const { requireAuth, blockIfMustChangePassword } = require('../lib/auth');
+const { requireApprovalGrant } = require('../lib/approvalAuth');
 const { HttpError } = require('../lib/httpErrors');
 const { sendCatchError } = require('../lib/errorResponse');
 const { getAppDataValue } = require('../lib/appData');
@@ -300,7 +301,7 @@ router.post('/request-info', async (req, res) => {
     res.json({ ok: true });
   } catch (err) { sendCatchError(res, err, 'POST /api/attendance-board/request-info'); }
 });
-router.post('/decide', async (req, res) => {
+router.post('/decide', requireApprovalGrant(q => q.body?.approve === true), async (req, res) => {
   try {
     if (!hasModuleAccessServer(req.freshUser, 'hrAttendanceApproveTab')) throw new HttpError(403, 'Bạn không có quyền duyệt giải trình');
     const employeeCode = String(req.body?.employeeCode || ''), workDate = String(req.body?.workDate || ''), approve = req.body?.approve === true;
@@ -323,7 +324,7 @@ router.post('/decide', async (req, res) => {
         if (!act && rec.explain?.approval?.log?.some(x => x.by === req.freshUser.username)) throw new HttpError(409, 'Bạn đã xử lý giải trình này rồi');
         if (!act) throw new HttpError(403, denied);
         // Còn bước sau: chưa đụng tới giờ công.
-        const approval = approve && rec.explain?.approval ? flow.passStep(rec.explain.approval, req.freshUser, people.userByName.get(profile.username) || null, ctx, attendance.nowVN()) : rec.explain?.approval;
+        const approval = approve && rec.explain?.approval ? flow.passStep(rec.explain.approval, req.freshUser, people.userByName.get(profile.username) || null, ctx, attendance.nowVN(), { ...rec.explain, employeeCode, workDate }) : rec.explain?.approval;
         const next = approve && !act.final && rec.explain?.status === 'PENDING'
           ? { ...rec, explain: { ...infoRequest.settle(rec.explain, req.freshUser, attendance.nowVN()), approval } }
           : attendance.decideExplain(approval ? { ...rec, explain: { ...(approve ? infoRequest.settle(rec.explain, req.freshUser, attendance.nowVN()) : rec.explain), approval } } : rec, approve, req.freshUser, req.body?.reason, toEmployee(profile, people), appData);
