@@ -263,7 +263,7 @@ async function streamAllSheetsRows(buffer, onRow, options = {}) {
           }
           const cells = [];
           row.eachCell({ includeEmpty: true }, (cell) => {
-            cells.push(cell.value == null ? '' : percentText && typeof cellRaw(cell.value) === 'number' && /%/.test(cell.numFmt || '') ? `${Math.round(cellRaw(cell.value) * 1e6) / 1e4}%` : (raw ? cell.value : String(cell.value)));
+            cells.push(cell.value == null ? '' : percentText && typeof cellRaw(cell.value) === 'number' && /%/.test((cell.numFmt || '').replace(/"[^"]*"|\\./g, '')) ? `${Math.round(cellRaw(cell.value) * 1e6) / 1e4}%` : (raw ? cell.value : String(cell.value)));
           });
           collected.push({ sheetName, cells, rowNumber: row.number });
         }

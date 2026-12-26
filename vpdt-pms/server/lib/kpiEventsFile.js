@@ -60,8 +60,10 @@ function readList(rows, at) {
 function readGrid(rows, at) {
   const top = rows[at][1].map(plain), found = top.map(t => /tháng\s*(\d{1,2})\s*[/.-]\s*(\d{4})/i.exec(t)).filter(Boolean).at(-1); if (!found || !rows[at + 1]) throw new HttpError(400, 'File không ghi rõ tháng của nhật ký');
   const month = `${found[2]}-${found[1].padStart(2, '0')}`, days = rows[at + 1][1].map(plain), noteCol = top.findIndex(t => norm(t) === 'ghi chú'), out = [];
-  for (const [line, r] of rows.slice(at + 2)) {
-    const name = plain(r[1]); if (/^(mã$|người tích mã|[a-e]$|[a-z]+\d)/i.test(norm(plain(r[0])))) break; if (!name) continue; // hết danh sách người, bên dưới là bảng mã và quy định
+  const list = rows.slice(at + 2), first = (k) => norm(plain(list[k]?.[1][0]));
+  for (const [k, [line, r]] of list.entries()) {
+    const name = plain(r[1]); // Hết danh sách người, bên dưới là bảng mã (dòng A rồi tới a1) và quy định. Cột đầu có thể ghi Mã NV hoặc chữ đánh mục phòng nên không dừng ở những dòng đó.
+    if (/^(mã$|người tích mã)/.test(first(k)) || (/^[a-e]$/.test(first(k)) && new RegExp(`^${first(k)}\\d{1,3}$`).test(first(k + 1)))) break; if (!name) continue;
     const notes = new Map(); // mã → các lần ghi, theo thứ tự
     for (const part of (noteCol < 0 ? '' : plain(r[noteCol])).split(/[\n;]+/)) { const m = /^\s*([a-z]+\d{1,3})(?!\d)\s*[-+−:]?\s*(\d+(?:[.,]\d+)?)\s*%?\s*(?:\([^)]*\))?\s*[:-]?\s*(.*)$/i.exec(part); if (m) { const k = m[1].toLowerCase(); if (!notes.has(k)) notes.set(k, []); notes.get(k).push({ percent: Number(m[2].replace(',', '.')), note: m[3].trim() }); } }
     days.forEach((d, i) => {

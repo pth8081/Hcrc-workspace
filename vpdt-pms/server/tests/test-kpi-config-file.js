@@ -21,6 +21,7 @@ let ok = 0, bad = 0; const test = async (n, fn) => { try { await fn(); ok++; con
   await test('Tỷ lệ dưới 1% và 100% không bị đọc sai, dù ô thường hay ô phần trăm', async () => {
     const f1 = (min, max) => ({ code: 'f1', group: 3, sign: -1, min, max, name: 'thử' }); for (const [a, b] of [[0.5, 60], [0.5, 0.8], [0.1, 1], [1, 100]]) { const d = await up('hr', 'codes', await buf(file.codesWorkbook([f1(a, b)]))); assert.deepStrictEqual([d.codes?.[0].min, d.codes?.[0].max], [a, b], d.error); }
     for (const [a, b, x, y] of [[0.01, 1, 1, 100], [0.005, 0.07, 0.5, 7]]) { const wb = file.codesWorkbook([f1(1, 2)]), ws = wb.worksheets[0]; for (const [k, v] of [['E4', a], ['F4', b]]) { ws.getCell(k).value = v; ws.getCell(k).numFmt = '0.0%'; } const d = await up('hr', 'codes', await buf(wb)); assert.deepStrictEqual([d.codes?.[0].min, d.codes?.[0].max], [x, y], d.error); }
+    const wb = file.codesWorkbook([f1(5, 6)]), ws = wb.worksheets[0]; ws.getCell('E4').numFmt = '0"%"'; ws.getCell('F4').numFmt = '0"%"'; const d = await up('hr', 'codes', await buf(wb)); assert.deepStrictEqual([d.codes?.[0].min, d.codes?.[0].max], [5, 6], 'dấu % chỉ gắn thêm thì giữ nguyên số');
   });
   await test('Bảng mã sai thì báo đúng dòng, đúng lý do', async () => {
     const one = async (cell, v) => { const wb = file.codesWorkbook(DEFAULT_CODES); wb.worksheets[0].getCell(cell).value = v; const d = await up('hr', 'codes', await buf(wb)); eq(d.status, 400, `${cell}=${v}`); return d.error; };
