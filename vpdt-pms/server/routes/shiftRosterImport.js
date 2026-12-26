@@ -172,7 +172,7 @@ router.post('/apply', requireImport, async (req, res) => {
           moved = r.employeeCode !== c.employeeCode || r.workDate !== c.workDate || r.storeCode !== store || r.shiftTemplateId !== c.before || r.status === 'CANCELLED' || r.status === 'SWAPPED';
           if (moved) return r;
           return c.shiftTemplateId === null
-            ? { ...r, status: 'CANCELLED', updatedAt: now, note: `Nghỉ theo file lịch do ${user.username} up` }
+            ? { ...r, status: 'CANCELLED', updatedAt: now, note: `${attendance.ROSTER_OFF_NOTE} do ${user.username} up` }
             : { ...r, shiftTemplateId: c.shiftTemplateId, status: 'SCHEDULED', updatedAt: now, importId, note: `Đổi ca theo file lịch do ${user.username} up` };
         });
         if (moved) plan.skipped.push({ employeeCode: c.employeeCode, workDate: c.workDate, shiftTemplateId: c.shiftTemplateId, reason: 'ca này vừa có người thay đổi' });

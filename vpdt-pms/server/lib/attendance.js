@@ -688,6 +688,29 @@ function weekRange(fromDate, toDate) {
   const move = (day, n) => { const d = new Date(`${day}T00:00:00`); d.setDate(d.getDate() + n); return localDateStr(d); }, dow = (day) => (new Date(`${day}T00:00:00`).getDay() + 6) % 7;
   return { from: move(fromDate, -dow(fromDate)), to: move(toDate, 6 - dow(toDate)) };
 }
+// Up lịch bằng file ghi ngày nghỉ bằng cách huỷ ca cũ (routes/shiftRosterImport.js): khác với ca bị huỷ tay.
+const ROSTER_OFF_NOTE = 'Nghỉ theo file lịch';
+// Siêu thị nghỉ việc riêng, ốm, thai sản: ngày nào phải đi làm. → { offDays: ngày thường không tính, weekend: thứ 7, chủ nhật có tính }
+// Tuần đã xếp từ 5 ngày: theo đúng ngày có ca. Tuần xếp chưa xong: thứ 2 – thứ 6, thứ 7 và chủ nhật có ca chỉ bù cho đủ 5 ngày.
+// Ca ngày thường bị huỷ tay vẫn tính (quản lý hay huỷ để xếp người khác trước khi người ốm kịp nộp đơn); ca cuối tuần bị huỷ tay chỉ tính khi không còn ngày nào khác.
+function storeLeaveDays(fromDate, toDate, roster, publicHolidays) {
+  const weekOf = (d) => weekRange(d, d).from, days = listDatesInRange(fromDate, toDate).filter(d => !isHolidayDate(d, publicHolidays)), live = new Set(), any = new Set(), off = new Set(), planned = {}, used = {};
+  for (const r of roster) {
+    if (r.status === 'CANCELLED' && String(r.note || '').startsWith(ROSTER_OFF_NOTE)) { off.add(r.workDate); continue; }
+    any.add(r.workDate); if (r.status !== 'CANCELLED') live.add(r.workDate);
+  }
+  for (const d of any) planned[weekOf(d)] = (planned[weekOf(d)] || 0) + 1;
+  const isOff = (d) => off.has(d) && !any.has(d), full = (d) => planned[weekOf(d)] >= 5, plain = days.filter(d => !isWeekendDate(d));
+  let offDays = plain.filter(d => isOff(d) || (!any.has(d) && full(d)));
+  for (const d of plain) if (!offDays.includes(d)) used[weekOf(d)] = (used[weekOf(d)] || 0) + 1;
+  const weekend = new Set();
+  for (const d of days) if (isWeekendDate(d) && live.has(d) && (full(d) || (used[weekOf(d)] || 0) < 5)) { weekend.add(d); used[weekOf(d)] = (used[weekOf(d)] || 0) + 1; }
+  if (offDays.length === plain.length && !weekend.size) { // không còn ngày nào: lấy ca cuối tuần bị huỷ tay, rồi tới ngày thường chưa có dòng ca; ngày ghi rõ là nghỉ thì không
+    for (const d of days) if (isWeekendDate(d) && any.has(d)) weekend.add(d);
+    if (!weekend.size) offDays = offDays.filter(isOff);
+  }
+  return { offDays, weekend };
+}
 function assertValidLeaveRequest(payload, appData, person) {
   const leaveTypes = require('./leaveTypes'), type = leaveTypes.pickType(appData?.[leaveTypes.CONFIG_KEY], payload), leaveType = type.group, unit = String(payload.unit || 'DAY');
   if (!type.units.includes(unit)) throw new HttpError(400, `"${type.label}" chỉ nghỉ được: ${type.units.map(u => leaveTypes.UNITS[u].toLowerCase()).join(', ')}`);
@@ -701,18 +724,12 @@ function assertValidLeaveRequest(payload, appData, person) {
   if (new Date(toDate) < new Date(fromDate)) throw new HttpError(400, 'Ngày kết thúc phải sau hoặc bằng ngày bắt đầu');
   const calendarDaysCount = Math.round((new Date(toDate) - new Date(fromDate)) / 86400000) + 1, limit = leaveType === 'MATERNITY' ? leaveTypes.MATERNITY_LIMIT : leaveTypes.DAY_LIMIT;
   if (calendarDaysCount > limit) throw new HttpError(400, `Không thể nộp 1 đơn nghỉ quá ${limit} ngày liên tục`);
-  // Chỉ tính ngày phải đi làm: nhóm HO làm thứ 7; siêu thị thì tuần đã xếp lịch (từ 5 ngày) tính theo ca, kể cả thứ 7, chủ nhật; tuần chưa xếp xong tính thứ 2 – thứ 6.
-  // Ca đã huỷ của ngày thường vẫn tính: quản lý hay huỷ ca để xếp người khác trước khi người ốm kịp nộp đơn. Loại hết ngày thì tính thứ 2 – thứ 6, người duyệt xem lại.
+  // Chỉ tính ngày phải đi làm: nhóm HO làm thứ 7; siêu thị xem storeLeaveDays().
   // Phép năm, nghỉ bù, không lương giữ cách tính cũ: ngày thường luôn tính, thứ 7, chủ nhật không tính.
-  const shiftDays = person?.workModel === 'SHIFT_BASED' && !leaveTypes.FIXED.has(type.id) ? new Set((appData?.shiftRoster || []).filter(r => r.status !== 'CANCELLED').map(r => r.workDate)) : null;
-  const restCredit = (d) => (person?.workModel === 'OFFICE_HOURS' ? saturdayCredit(person.dept, d, appData?.attendanceHoConfig) : shiftDays?.has(d) && isWeekendDate(d) ? 1 : null);
-  const rosterDays = new Set(shiftDays ? appData.shiftRoster.map(r => r.workDate) : []), perWeek = {};
-  for (const d of rosterDays) { const w = weekRange(d, d).from; perWeek[w] = (perWeek[w] || 0) + 1; }
-  let offDays = shiftDays ? listDatesInRange(fromDate, toDate).filter(d => !isWeekendDate(d) && !rosterDays.has(d) && perWeek[weekRange(d, d).from] >= 5 && !isHolidayDate(d, appData?.publicHolidays)) : [];
-  const allDays = countLeaveDaysExcludingRestDays(fromDate, toDate, appData?.publicHolidays, restCredit);
-  if (offDays.length >= allDays) offDays = [];
-  const daysCount = allDays - offDays.length;
-  if (daysCount <= 0) throw new HttpError(400, 'Khoảng nghỉ này không có ngày làm việc nào (toàn bộ rơi vào Thứ 7/Chủ Nhật/ngày lễ) — vui lòng kiểm tra lại');
+  const store = person?.workModel === 'SHIFT_BASED' && !leaveTypes.FIXED.has(type.id) ? storeLeaveDays(fromDate, toDate, appData?.shiftRoster || [], appData?.publicHolidays) : null;
+  const restCredit = (d) => (person?.workModel === 'OFFICE_HOURS' ? saturdayCredit(person.dept, d, appData?.attendanceHoConfig) : store?.weekend.has(d) ? 1 : null), offDays = store ? store.offDays : [];
+  const daysCount = countLeaveDaysExcludingRestDays(fromDate, toDate, appData?.publicHolidays, restCredit) - offDays.length;
+  if (daysCount <= 0) throw new HttpError(400, 'Khoảng nghỉ này không có ngày làm việc nào (toàn bộ rơi vào Thứ 7/Chủ Nhật/ngày lễ hoặc ngày lịch ca ghi nghỉ) — vui lòng kiểm tra lại');
   if (type.maxDays !== null && daysCount > type.maxDays) throw new HttpError(400, `"${type.label}" tối đa ${String(type.maxDays).replace('.', ',')} ngày, đơn này ${String(daysCount).replace('.', ',')} ngày. Muốn nghỉ thêm thì nộp đơn khác bằng phép năm hoặc không lương`);
   const saturdayDays = listDatesInRange(fromDate, toDate).filter(d => restCredit(d) && !isHolidayDate(d, appData?.publicHolidays));
   const compHours = leaveType === 'COMP' ? { compHours: Math.round(daysCount * (Number(appData?.attendanceHoConfig?.standardHoursPerDay) || 8) * 100) / 100 } : {};
@@ -1133,7 +1150,7 @@ module.exports = {
   nowVN,
   WORK_MODELS, ATTENDANCE_RECORD_TYPES, LEAVE_TYPES, LEAVE_STATUSES, ROSTER_STATUSES, SWAP_STATUSES,
   resolveWorkModelForEmployeeCode, findCompletedOffboardingForProfile, isHolidayDate, assertNoSettledOvertime, isWeekendDate, localDateStr, timeStrToMinutes, minutesOfDay,
-  resolveDayShift, workBlocks, manualLeavePay, leaveAffectsPay, leaveMinutes, assertNoLeaveOverlap, weekRange, assignPunches, dayParts, relMinutes, emptyClockDay, saturdayGroupOf, saturdayCredit, stampDayCredit, assertStandardDaysChange, cleanSaturdayGroups, assertSplitShifts, applyClockDay, buildExplain, explainCovers, decideExplain, absentRecord,
+  ROSTER_OFF_NOTE, resolveDayShift, workBlocks, manualLeavePay, leaveAffectsPay, leaveMinutes, assertNoLeaveOverlap, weekRange, assignPunches, dayParts, relMinutes, emptyClockDay, saturdayGroupOf, saturdayCredit, stampDayCredit, assertStandardDaysChange, cleanSaturdayGroups, assertSplitShifts, applyClockDay, buildExplain, explainCovers, decideExplain, absentRecord,
   defaultAttendanceRecord, applyClockPunch, assertValidManualAttendanceEdit, applyManualAttendanceEdit,
   computeAnnualLeaveDays, defaultLeaveBalance, ensureLeaveBalanceForYear, computeLeavePayoutInfo,
   assertValidLeaveRequest, isHourlyLeave, countLeaveDaysExcludingRestDays, defaultLeaveRequest, canApproveLeaveRequest,

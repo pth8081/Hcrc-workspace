@@ -193,7 +193,7 @@ router.get('/requests', reportOnly, exportLimiter, wrap('/requests', async (req,
   if ((Date.parse(to) - Date.parse(from)) / 86400000 > 366) throw new HttpError(400, 'Chọn tối đa một năm mỗi lần xem');
   // Người chỉ có quyền xem báo cáo của đơn vị: không thấy giấy tờ, và đơn ốm, thai sản chỉ hiện tên nhóm, trừ khi chính họ duyệt đơn đó.
   const view = canManage(req.freshUser) ? null : { users: req.allUsers, employeeProfiles: await getAppDataValue('employeeProfiles'), [flow.CONFIG_KEY]: await getAppDataValue(flow.CONFIG_KEY) }, sees = (l) => !view || canViewLeaveRequest(req.freshUser, l, view);
-  const health = (l) => ['SICK', 'MATERNITY'].includes(l.leaveType) && !sees(l), typeOk = (l, t) => !t || (health(l) ? t === 'HEALTH' : (l.typeId || l.leaveType) === t || l.leaveType === t);
+  const health = (l) => ['SICK', 'MATERNITY'].includes(l.leaveType) && !sees(l), typeOk = (l, t) => !t || (t === 'HEALTH' ? ['SICK', 'MATERNITY'].includes(l.leaveType) : !health(l) && [l.typeId, l.leaveType].includes(t));
   const { staff } = await loadScope(req), people = new Map(staff.map(e => [e.code, e])), type = String(req.query.type || ''), status = String(req.query.status || '');
   const rows = (await getAllForCollection('leaveRequests')).filter(l => people.has(l.employeeCode) && l.fromDate <= to && (l.toDate || l.fromDate) >= from && typeOk(l, type) && (!status || l.status === status))
     .sort((a, b) => b.fromDate.localeCompare(a.fromDate) || a.employeeCode.localeCompare(b.employeeCode))
