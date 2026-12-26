@@ -128,7 +128,7 @@ function renderHrAttendanceModule() {
 // Tab con của "Quản Lý & Cấu Hình" — cơ chế dùng chung, xem PANE_GROUPS ở core.js.
 PANE_GROUPS.hrAttendance = {
   barId: 'hacManagePaneBar', rootId: 'hacViewManage', tab: () => activeHrAttendanceView,
-  panes: { MANAGE: [['ATTENDANCE', '🕐 Bảng Công'], ['LEAVE', '🌴 Phép Năm'], ['HOURS', '⚙️ Giờ Hành Chính & Ngày Lễ'], ['SHIFT', '🕒 Mẫu Ca'], ['DEVICE', '🔗 Máy Chấm Công']] }
+  panes: { MANAGE: [['ATTENDANCE', '🕐 Bảng Công'], ['PUNCH', '🧾 Lượt Chấm Gốc'], ['LEAVE', '🌴 Phép Năm'], ['HOURS', '⚙️ Giờ Hành Chính & Ngày Lễ'], ['SHIFT', '🕒 Mẫu Ca'], ['DEVICE', '🔗 Máy Chấm Công']] }
 };
 let hacPendingExplains = null; // null = chưa tải
 PANE_GROUPS.hrApprove = {
@@ -751,6 +751,7 @@ async function rejectHacSwapRequest(id) {
 // ===================== "Quản Lý & Cấu Hình" =====================
 function renderHacManageView() {
   initHacBoardFilters();
+  initHacPunchFilters();
   reloadHacBoard();
   loadHacSource();
   renderHacManageLeaveBalanceTable();
@@ -983,8 +984,47 @@ async function exportHacBoardExcel() {
   await downloadFileFromServerGet(`/api/attendance-board${hacBoardQuery()}&format=xlsx`, `BangCong_${document.getElementById('hacMgrFrom').value}_${document.getElementById('hacMgrTo').value}.xlsx`);
 }
 
+// ----- Lượt chấm công gốc -----
+let hacPunchPage = 1, hacPunchSeq = 0;
+function initHacPunchFilters() {
+  const from = document.getElementById('hacPunchFrom'), to = document.getElementById('hacPunchTo');
+  if (from.value && to.value) return;
+  const now = new Date();
+  to.value = hacLocalDay(now);
+  now.setDate(now.getDate() - 6);
+  from.value = hacLocalDay(now);
+}
+function hacPunchQuery() {
+  const val = (id) => document.getElementById(id).value.trim();
+  return new URLSearchParams({ from: val('hacPunchFrom'), to: val('hacPunchTo'), place: val('hacPunchPlace'), q: val('hacPunchQ'), unmatched: document.getElementById('hacPunchUnmatched').checked ? '1' : '' });
+}
+function reloadHacPunches() { hacPunchPage = 1; return loadHacPunches(); }
+function gotoHacPunchPage(page) { hacPunchPage = Number(page); return loadHacPunches(); }
+async function loadHacPunches() {
+  const seq = ++hacPunchSeq, body = document.getElementById('hacPunchBody'), emptyEl = document.getElementById('hacPunchEmpty'), pager = document.getElementById('hacPunchPager');
+  emptyEl.textContent = '⏳ Đang tải...';
+  let data;
+  try { data = await hacBoardApi(`/punches?${hacPunchQuery()}&page=${hacPunchPage}`); } catch (err) {
+    if (seq === hacPunchSeq) { body.innerHTML = ''; pager.innerHTML = ''; emptyEl.textContent = `⛔ ${err.message}`; }
+    return;
+  }
+  if (seq !== hacPunchSeq) return;
+  const placeEl = document.getElementById('hacPunchPlace'), keep = placeEl.value;
+  placeEl.innerHTML = '<option value="">-- Tất cả --</option>' + data.places.map(p => `<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`).join('');
+  placeEl.value = keep;
+  emptyEl.textContent = data.rows.length ? '' : 'Không có lượt chấm nào khớp.';
+  body.innerHTML = data.rows.map(r => `<tr class="border-b hover:bg-gray-50"><td class="p-2 whitespace-nowrap">${escapeHtml(r.day)}</td><td class="p-2 font-mono">${escapeHtml(r.time)}</td>
+      <td class="p-2"><b class="font-mono">${escapeHtml(r.employeeCode || '—')}</b> ${escapeHtml(r.name)}</td><td class="p-2">${escapeHtml(r.dept)}</td>
+      <td class="p-2"><span class="font-mono text-gray-600">${escapeHtml(r.storeCode || '—')}</span> ${escapeHtml(r.place)}</td><td class="p-2 text-amber-800">${escapeHtml(r.note)}</td></tr>`).join('');
+  const nav = (page, label, on) => `<button type="button" data-op="gotoHacPunchPage" data-arg0="${page}" ${on ? '' : 'disabled'} class="border rounded px-2 py-1 bg-white font-bold">${label}</button>`;
+  pager.innerHTML = `<span>${data.total.toLocaleString('vi-VN')} lượt chấm</span>${data.pages > 1 ? `<span class="flex items-center gap-2">${nav(data.page - 1, '‹ Trước', data.page > 1)} Trang ${data.page}/${data.pages} ${nav(data.page + 1, 'Sau ›', data.page < data.pages)}</span>` : ''}`;
+}
+async function exportHacPunches() {
+  await downloadFileFromServerGet(`/api/attendance-board/punches?${hacPunchQuery()}&format=xlsx`, `LuotChamCong_${document.getElementById('hacPunchFrom').value}_${document.getElementById('hacPunchTo').value}.xlsx`);
+}
+
 // ----- Kết nối máy chấm công -----
-const HAC_SRC_FIELDS = { host: 'hacSrcHost', port: 'hacSrcPort', database: 'hacSrcDatabase', user: 'hacSrcUser', view: 'hacSrcView', colStore: 'hacSrcColStore', colEmployee: 'hacSrcColEmployee', colTime: 'hacSrcColTime', colStatus: 'hacSrcColStatus', syncFrom: 'hacSrcSyncFrom' };
+const HAC_SRC_FIELDS = { host: 'hacSrcHost', port: 'hacSrcPort', database: 'hacSrcDatabase', user: 'hacSrcUser', view: 'hacSrcView', colStore: 'hacSrcColStore', colEmployee: 'hacSrcColEmployee', colTime: 'hacSrcColTime', colStatus: 'hacSrcColStatus', syncFrom: 'hacSrcSyncFrom', archiveFrom: 'hacSrcArchiveFrom' };
 function fillHacSourceForm(cfg) {
   document.getElementById('hacSourceForm').classList.toggle('hidden', !cfg);
   if (!cfg) return;
@@ -1004,6 +1044,10 @@ async function loadHacSource(keepForm) {
     s.lastOkAt ? `✅ Lần lấy thành công gần nhất: ${time(s.lastOkAt)}${s.lastResult ? `, ${s.lastResult.days} ngày công, ghi mới hoặc đổi ${s.lastResult.written}${s.lastResult.lockedDays ? `, bỏ qua ${s.lastResult.lockedDays} ngày thuộc kỳ lương đã chốt` : ''}${s.lastResult.errors ? `, lỗi ${s.lastResult.errors}` : ''}` : ''}.` : 'Chưa lấy dữ liệu lần nào.',
     s.lastError ? `⛔ Lượt gần nhất (${time(s.lastRunAt)}) bị lỗi: ${s.lastError}` : ''
   ].filter(Boolean).join(' ');
+  const a = data.archive, archiveEl = document.getElementById('hacSrcArchive');
+  archiveEl.textContent = !a ? '' : !a.ready ? '⛔ Chưa có bảng lưu lượt chấm gốc: Quản Trị cần chạy schema.sql.'
+    : [a.firstDay ? `🧾 Đã lưu lượt chấm gốc từ ${formatDateVN(a.firstDay)} đến ${formatDateVN(a.lastDay)}.` : '🧾 Chưa lưu lượt chấm gốc nào.',
+      a.failed ? '⛔ Lượt lưu gần nhất bị lỗi, hệ thống sẽ tự thử lại.' : !a.enabled ? 'Bật Tự động lấy thì hệ thống mới lấy thêm lượt chấm cũ.' : a.target && (!a.cursor || a.cursor > a.target) ? `⏳ Đang lấy dần lượt chấm cũ, lùi về ${formatDateVN(a.target)}.` : ''].filter(Boolean).join(' ');
   document.getElementById('hacSrcUnmatchedWrap').classList.toggle('hidden', !s.unmatched.length);
   document.getElementById('hacSrcUnmatchedTitle').textContent = `⚠️ Lượt chấm công cần kiểm tra (${s.unmatchedTotal})${s.unmatchedTotal > s.unmatched.length ? `, hiện ${s.unmatched.length} dòng mới nhất` : ''}`;
   document.getElementById('hacSrcUnmatchedBody').innerHTML = s.unmatched.map(u => `<tr class="border-b"><td class="p-2 font-mono">${escapeHtml(u.storeCode || '—')}</td><td class="p-2 font-mono">${escapeHtml(u.employeeCode || '—')}</td><td class="p-2">${formatDateVN(u.workDate)}</td><td class="p-2">${escapeHtml(String(u.first || '').slice(11, 16))}</td><td class="p-2">${escapeHtml(u.reason)}</td></tr>`).join('');

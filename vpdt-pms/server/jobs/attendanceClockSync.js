@@ -6,6 +6,7 @@ const { getAllForCollection, createForCollection, withLockedRecordForCollection,
 const { queryAttendance, getAttendanceRecord } = require('../lib/attendanceStore');
 const { queryRoster } = require('../lib/rosterStore');
 const { getSourceConfig, fetchPunches } = require('../lib/attendanceSource');
+const { savePunches } = require('../lib/attendancePunchStore');
 const attendance = require('../lib/attendance');
 const { unitOf } = require('../lib/attendanceBoard');
 const { findLockedPayrollPeriodForDate } = require('../lib/payroll');
@@ -81,7 +82,8 @@ async function runAttendanceSync({ force = false } = {}) {
     if (from < shiftDay(today, -MAX_BACKFILL_DAYS)) from = shiftDay(today, -MAX_BACKFILL_DAYS);
     if (from < cfg.syncFrom) from = cfg.syncFrom;
     // Lấy lùi thêm 1 ngày: ca đêm hôm trước tan vào sáng ngày `from`.
-    const punches = from <= today ? groupPunches(await fetchPunches(cfg, shiftDay(from, -1), shiftDay(today, 1))) : new Map();
+    const rawPunches = from <= today ? await fetchPunches(cfg, shiftDay(from, -1), shiftDay(today, 1)) : [];
+    const punches = groupPunches(rawPunches);
 
     let payrollPeriods;
     const [profiles, users, hrProcesses, hoConfig, publicHolidays, shiftTemplates, storeExternalCodes, hoLocationCodes, stores, periods, existingList] = await Promise.all([
@@ -182,6 +184,9 @@ async function runAttendanceSync({ force = false } = {}) {
       if (errorDays.has(shiftDay(from, -1))) coveredTo = shiftDay(from, -2);
       if (coveredTo < shiftDay(today, -RETRY_DAYS)) coveredTo = shiftDay(today, -RETRY_DAYS);
     }
+    // Lưu lượt chấm gốc. Lỗi ở đây (ví dụ chưa chạy schema.sql) không làm hỏng việc tính công; jobs/attendancePunchArchive.js sẽ lưu bù.
+    let archiveError = null;
+    try { await savePunches(rawPunches, shiftDay(from, -1), shiftDay(today, 1)); } catch (err) { archiveError = err.message; console.error('⛔ jobs/attendanceClockSync: không lưu được lượt chấm gốc —', err.message); }
     unmatched.sort((a, b) => b.workDate.localeCompare(a.workDate));
     const at = new Date().toISOString();
     const failedFrom = recheck && [...errorDays].filter(d => d >= recheck.from).sort()[0];
@@ -189,7 +194,7 @@ async function runAttendanceSync({ force = false } = {}) {
     // Lượt này không xem những ngày trước đó: giữ các dòng chưa khớp cũ, bấm Đồng Bộ Ngay thì xét lại đủ 31 ngày.
     const kept = (state.unmatched || []).filter(u => u.workDate < from && u.workDate >= shiftDay(today, -FORCE_DAYS));
     await saveState({
-      lastRunAt: at, lastOkAt: startedAt.toISOString(), lastError: null, silentUnits, lastResult: result, unmatched: [...unmatched, ...kept].slice(0, MAX_UNMATCHED),
+      lastRunAt: at, lastOkAt: startedAt.toISOString(), lastError: null, archiveError, silentUnits, lastResult: result, unmatched: [...unmatched, ...kept].slice(0, MAX_UNMATCHED),
       unmatchedTotal: unmatched.length + kept.length, sourceKey,
       dataDays, coveredTo, ...(isFull ? { lastFullAt: at } : {})
     }, recheck, retry);

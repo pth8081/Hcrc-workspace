@@ -44,6 +44,7 @@ module.exports = function createWorld({ appData, collections }) {
     return w.punches.filter(p => p.at.slice(0, 10) >= from && p.at.slice(0, 10) < to && !seen.has(`${p.code}|${p.store}|${p.at}`) && seen.add(`${p.code}|${p.store}|${p.at}`))
       .map(p => ({ EmployeeCode: p.code, StoreCode: p.store, PunchAt: p.at, Status: p.status || 'Đã xác định đầy đủ' }));
   } });
+  w.punchTable = require('./_attendancePunchStoreStub')();
   w.sync = require('../jobs/attendanceClockSync').runAttendanceSync;
   const router = require('../routes/attendanceBoard');
   w.start = async () => {

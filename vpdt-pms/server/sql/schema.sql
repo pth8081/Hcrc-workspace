@@ -2099,6 +2099,22 @@ BEGIN
 END
 GO
 
+/* AttendancePunches (v32.98) — từng lượt chấm công gốc lấy từ CSDL máy chấm công của đối tác, giữ lâu dài để tra cứu (lib/attendancePunchStore.js).
+   EmployeeCode = '' là lượt máy chưa gắn mã nhân viên. IGNORE_DUP_KEY: lấy lại nhiều lần không ghi trùng và không báo lỗi. */
+IF OBJECT_ID('dbo.AttendancePunches', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.AttendancePunches (
+        PunchAt       DATETIME2(0)   NOT NULL,
+        EmployeeCode  NVARCHAR(50)   NOT NULL,
+        StoreCode     NVARCHAR(50)   NOT NULL,
+        SourceStatus  NVARCHAR(200)  NULL,
+        SavedAt       DATETIME2(3)   NOT NULL DEFAULT SYSUTCDATETIME(),
+        CONSTRAINT PK_AttendancePunches PRIMARY KEY (PunchAt, EmployeeCode, StoreCode) WITH (IGNORE_DUP_KEY = ON)
+    );
+    CREATE INDEX IX_AttendancePunches_Employee ON dbo.AttendancePunches (EmployeeCode, PunchAt);
+END
+GO
+
 /* AppDataMigrations — LỖI THẬT PRODUCTION đã vá (12/2026, người dùng báo "đã xoá hết Kỳ Kiểm Kê mà mỗi
    lần lên code mới lại xuất hiện lại"): migrateLegacyAppDataCollection() (lib/recordStore.js) trước đây
    coi "bảng đích hiện ĐANG RỖNG" là dấu hiệu CHƯA di trú — nhưng bảng rỗng cũng xảy ra khi người dùng đã

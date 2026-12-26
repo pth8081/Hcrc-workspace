@@ -1767,6 +1767,7 @@ router.get('/', async (req, res) => {
     // Kết nối CSDL máy chấm công: chỉ xem qua /api/attendance-board/source.
     delete data.attendanceSourceConfig;
     delete data.attendanceSyncState;
+    delete data.attendancePunchArchiveState;
     delete data.attendanceFileIds;
     delete data.rosterFileIds;
     // tasks (Bước 6b) và mọi collection trong MIGRATED_COLLECTIONS (Bước 6c trở đi — hiện tại:

@@ -15794,3 +15794,16 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 - Lịch phân ca không còn tải cả bảng về máy chủ ở mỗi lần dùng, để lịch nhiều tháng không làm chậm hệ thống.
 
 **Triển khai**: chỉ copy code + `pm2 restart`.
+
+## v32.98 — Lưu lượt chấm công gốc vào HWS (26/12/2026)
+
+- Mỗi lần lấy từ cơ sở dữ liệu máy chấm công của đối tác, HWS lưu luôn **từng lượt chấm** (ngày giờ, Mã NV, Mã Điểm) vào bảng riêng `dbo.AttendancePunches`, kể cả lượt chưa khớp
+  mã. Lấy lại nhiều lần không ghi trùng. Đối tác xoá dữ liệu cũ thì HWS vẫn giữ.
+- Lượt lúc đầu chưa gắn Mã NV, sau đối tác gắn mã thì dòng trống mã được thay, không thành hai lượt.
+- **Lấy dữ liệu cũ**: Công & Phép → Quản Lý & Cấu Hình → 🔗 Máy Chấm Công → **Lưu Lượt Chấm Cũ Từ Ngày** (chỉ Quản Trị Viên). Hệ thống lấy lùi từng 7 ngày, mỗi lượt 10 phút chạy tối đa
+  khoảng 4 phút, tới ngày đã chọn. Phải tick **Tự động lấy**. Đang lấy tới đâu hiện ở mục Tình Trạng Đồng Bộ. Phần này chỉ để tra cứu, **không** tính lại công hay lương.
+- Mỗi ngày rà lại 31 ngày gần nhất để lưu thêm lượt máy gửi bù muộn.
+- Tab con mới **🧾 Lượt Chấm Gốc**: xem theo khoảng ngày (tối đa 62 ngày mỗi lần), lọc theo nhân viên, nơi chấm, lượt chưa khớp mã; xuất Excel tối đa 50.000 dòng. Tên nhân viên, đơn vị,
+  nơi chấm ghép theo mã hiện tại. Chỉ Quản Lý Công/Phép và Quản Trị Viên xem được.
+
+**Triển khai**: chạy `sql/schema.sql` (thêm bảng `AttendancePunches`), copy code, `pm2 restart`. Quên chạy SQL thì việc tính công vẫn chạy, chỉ phần lưu lượt chấm gốc báo thiếu bảng.

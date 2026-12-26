@@ -7,7 +7,7 @@ const { HttpError } = require('./httpErrors');
 
 const CONFIG_KEY = 'attendanceSourceConfig';
 const DEFAULT_CONFIG = {
-  enabled: false, encrypt: false, host: '', port: 1433, database: '', user: '', passwordEnc: null, syncFrom: '',
+  enabled: false, encrypt: false, host: '', port: 1433, database: '', user: '', passwordEnc: null, syncFrom: '', archiveFrom: '',
   view: 'dbo.vw_ATTLOG_HR', colStore: 'StoreCode', colEmployee: 'EmployeeCode', colTime: 'PunchTime', colStatus: 'MappingStatus'
 };
 const NAME_RE = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
@@ -27,7 +27,7 @@ function buildSourceConfig(body, current, actor) {
   const next = {
     ...current,
     enabled: body.enabled === true, encrypt: body.encrypt === true, host: text(body.host, 200), port: Number(body.port) || 1433,
-    database: text(body.database, 128), user: text(body.user, 128), syncFrom: text(body.syncFrom, 10),
+    database: text(body.database, 128), user: text(body.user, 128), syncFrom: text(body.syncFrom, 10), archiveFrom: text(body.archiveFrom, 10),
     view: text(body.view, 260), colStore: text(body.colStore, 128), colEmployee: text(body.colEmployee, 128),
     colTime: text(body.colTime, 128), colStatus: text(body.colStatus, 128),
     updatedBy: actor, updatedAt: new Date().toISOString()
@@ -41,6 +41,7 @@ function buildSourceConfig(body, current, actor) {
   }
   if (next.colStatus && !NAME_RE.test(next.colStatus)) throw new HttpError(400, 'Tên cột Trạng Thái không hợp lệ');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(next.syncFrom) || isNaN(new Date(next.syncFrom).getTime())) throw new HttpError(400, 'Vui lòng chọn Lấy Dữ Liệu Từ Ngày');
+  if (next.archiveFrom && (!/^20\d{2}-\d{2}-\d{2}$/.test(next.archiveFrom) || isNaN(new Date(next.archiveFrom).getTime()))) throw new HttpError(400, 'Ngày bắt đầu lưu lượt chấm cũ không hợp lệ');
   const password = String(body.password || '');
   if (password) next.passwordEnc = encryptSecret(password);
   // Đổi máy chủ/tài khoản mà giữ mật khẩu cũ là gửi mật khẩu đó sang nơi khác: bắt nhập lại.
