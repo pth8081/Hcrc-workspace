@@ -17,6 +17,7 @@ const uniformReg = require('../lib/uniformCentralRegistration');
 const attendance = require('../lib/attendance');
 const leaveTypes = require('../lib/leaveTypes');
 const attendanceFlow = require('../lib/attendanceFlow');
+const infoRequest = require('../lib/infoRequest');
 const leaveEffects = require('../lib/leaveEffects');
 const { notifyUsers } = require('../lib/notifications');
 const annualLeave = require('../lib/annualLeave');
@@ -6973,6 +6974,44 @@ router.post('/leaveRequests/:id/reject', async (req, res) => {
   }
 });
 
+// Yêu Cầu Bổ Sung (lib/infoRequest.js): người đang tới lượt duyệt hỏi thêm, nhân viên trả lời; đơn vẫn chờ đúng bước đó.
+router.post('/leaveRequests/:id/request-info', async (req, res) => {
+  const itemId = Number(req.params.id);
+  if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
+  try {
+    const { freshUser, users } = await getFreshUser(req);
+    const profileList = (await getAppDataValue('employeeProfiles')) || [], flow = await loadLeaveFlow(users, profileList);
+    const result = await leaveEffects.withLeaveLock(itemId, () => withLockedRecordForCollection('leaveRequests', itemId, (item) => {
+      if (item.status !== 'PENDING') throw new HttpError(409, 'Đơn nghỉ phép không còn ở trạng thái chờ duyệt');
+      assertLeaveApprover(freshUser, item, flow);
+      return { ...infoRequest.ask(item, freshUser, req.body?.comment, attendance.nowVN()), updatedAt: attendance.nowVN() };
+    }));
+    const owner = employeeProfile.findProfile(profileList, result.employeeCode)?.username;
+    if (owner) await notifyLeave([owner], `Đơn nghỉ cần bổ sung: ${infoRequest.openOf(result).comment}`.slice(0, 200), result);
+    res.json({ ok: true, item: leaveView(result, freshUser, flow) });
+  } catch (err) {
+    handleError(res, `leaveRequests/${req.params.id}/request-info`, err);
+  }
+});
+router.post('/leaveRequests/:id/supplement', async (req, res) => {
+  const itemId = Number(req.params.id);
+  if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
+  try {
+    const { freshUser, users } = await getFreshUser(req);
+    const profileList = (await getAppDataValue('employeeProfiles')) || [], flow = await loadLeaveFlow(users, profileList), profile = employeeProfile.findProfileByUsername(profileList, freshUser.username);
+    const result = await leaveEffects.withLeaveLock(itemId, () => withLockedRecordForCollection('leaveRequests', itemId, (item) => {
+      if (!profile || item.employeeCode !== profile.employeeCode) throw new HttpError(403, 'Bạn chỉ được bổ sung đơn của chính mình');
+      if (item.status !== 'PENDING') throw new HttpError(409, 'Đơn nghỉ phép không còn ở trạng thái chờ duyệt');
+      return { ...infoRequest.answer(item, req.body?.answer, attendance.nowVN()), updatedAt: attendance.nowVN() };
+    }));
+    const view = leaveView(result, freshUser, flow), asked = result.infoRequests.at(-1).by;
+    await notifyLeave([...new Set([asked, ...(view.waitingUsernames || [])])], `${freshUser.name || freshUser.username} đã bổ sung đơn nghỉ`, result);
+    res.json({ ok: true, item: view });
+  } catch (err) {
+    handleError(res, `leaveRequests/${req.params.id}/supplement`, err);
+  }
+});
+
 // attendanceRecords: HR sửa tay 1 bản ghi công (máy chấm công lỗi/thiếu quẹt thẻ).
 router.post('/attendanceRecords/:id/edit', async (req, res) => {
   const itemId = Number(req.params.id);
@@ -7140,6 +7179,42 @@ router.post('/shiftSwapRequests/:id/approve', async (req, res) => {
   }
 });
 
+const notifySwap = (usernames, title, message) => notifyUsers(usernames.filter(Boolean), 'LEAVE', title, message, '/hrAttendance').catch(e => console.error('⛔ Đổi Ca: không gửi được thông báo —', e.message));
+router.post('/shiftSwapRequests/:id/request-info', async (req, res) => {
+  const itemId = Number(req.params.id);
+  if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
+  try {
+    const { freshUser } = await getFreshUser(req);
+    const peek = (await getAllForCollection('shiftSwapRequests')).find(s => s.id === itemId);
+    const [rosterList, employeeProfiles] = await Promise.all([queryRoster({ ids: [peek?.requesterRosterId] }), getAllForCollection('employeeProfiles')]);
+    const result = await withLockedRecordForCollection('shiftSwapRequests', itemId, (item) => {
+      attendance.assertShiftSwapApprover(freshUser, rosterList.find(r => r.id === item.requesterRosterId), item.creator, resolveEmployeeUsername(item.targetEmployeeCode, employeeProfiles));
+      if (item.status !== 'PENDING') throw new HttpError(409, 'Yêu cầu đổi ca không còn ở trạng thái chờ duyệt');
+      return { ...infoRequest.ask(item, freshUser, req.body?.comment, attendance.nowVN()), updatedAt: attendance.nowVN() };
+    });
+    await notifySwap([result.creator], 'Yêu cầu đổi ca cần bổ sung', infoRequest.openOf(result).comment);
+    res.json({ ok: true, item: result });
+  } catch (err) {
+    handleError(res, `shiftSwapRequests/${req.params.id}/request-info`, err);
+  }
+});
+router.post('/shiftSwapRequests/:id/supplement', async (req, res) => {
+  const itemId = Number(req.params.id);
+  if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
+  try {
+    const { freshUser } = await getFreshUser(req);
+    const result = await withLockedRecordForCollection('shiftSwapRequests', itemId, (item) => {
+      if (item.creator !== freshUser.username) throw new HttpError(403, 'Bạn chỉ được bổ sung yêu cầu của chính mình');
+      if (item.status !== 'PENDING') throw new HttpError(409, 'Yêu cầu đổi ca không còn ở trạng thái chờ duyệt');
+      return { ...infoRequest.answer(item, req.body?.answer, attendance.nowVN()), updatedAt: attendance.nowVN() };
+    });
+    await notifySwap([result.infoRequests.at(-1).by], `${freshUser.name || freshUser.username} đã bổ sung yêu cầu đổi ca`, result.infoRequests.at(-1).answer);
+    res.json({ ok: true, item: result });
+  } catch (err) {
+    handleError(res, `shiftSwapRequests/${req.params.id}/supplement`, err);
+  }
+});
+
 router.post('/shiftSwapRequests/:id/reject', async (req, res) => {
   const itemId = Number(req.params.id);
   if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
@@ -7153,8 +7228,11 @@ router.post('/shiftSwapRequests/:id/reject', async (req, res) => {
     const result = await withLockedRecordForCollection('shiftSwapRequests', itemId, (item) => {
       const targetRoster = rosterList.find(r => r.id === item.requesterRosterId);
       attendance.assertShiftSwapApprover(freshUser, targetRoster, item.creator, resolveEmployeeUsername(item.targetEmployeeCode, employeeProfiles));
-      return attendance.applyRejectShiftSwap(item, freshUser.username, freshUser.name);
+      const reason = String(req.body?.reason || '').trim();
+      if (!reason) throw new HttpError(400, 'Vui lòng nhập lý do từ chối');
+      return attendance.applyRejectShiftSwap(item, freshUser.username, freshUser.name, reason);
     });
+    await notifySwap([result.creator], 'Yêu cầu đổi ca bị từ chối', `Lý do: ${result.rejectReason}`);
     res.json({ ok: true, item: result });
   } catch (err) {
     handleError(res, `shiftSwapRequests/${req.params.id}/reject`, err);

@@ -15840,11 +15840,16 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 - Nhân Sự → **🎯 Đánh Giá KPI**. Ba nhóm tab: **KPI Cá Nhân**, **Quản Lý**, **Cấu Hình**.
 - **Phiếu tháng**: nhân viên lập kế hoạch → quản lý duyệt → tự đánh giá → các cấp trong Cấu Hình Đánh Giá KPI chấm → Nhân Sự. Kế hoạch gửi muộn vẫn được: quản lý chấm điểm xong thì ghi nhận duyệt kế hoạch cùng lúc.
 - **Mẫu tiêu chuẩn**: Phiếu nhân viên (40/30/15/15, không có đào tạo) và Phiếu quản lý (40/30/10/10/10), chọn theo chức danh. **Mốc xếp loại** đặt sẵn A 95, B 85, C 70, D 0. Tất cả sửa được ở Cấu Hình.
-- **Nhật ký sự kiện phát sinh**: quản lý bấm ô ngày của nhân viên thuộc quyền, chọn mã a1 đến e2, Khac1 đến Khac5 (trừ) hoặc m1 đến m5 (cộng), nhập tỷ lệ và nguyên nhân. Nhân viên được báo và xem được bị trừ gì, ai ghi. Kỳ tháng N: ngày 25 tháng trước đến ngày 24 tháng N.
+- **Nhật ký sự kiện phát sinh**: quản lý bấm ô ngày của nhân viên thuộc quyền, chọn mã a1 đến e2, Khac1 đến Khac5 (trừ) hoặc m1 đến m5 (cộng), nhập tỷ lệ và nguyên nhân. Nhóm mã A đến E gắn với tiêu chuẩn nào thì chọn ở Cấu Hình; mẫu không có tiêu chuẩn đào tạo thì không ghi được mã nhóm E. Nhân viên được báo và xem được bị trừ gì, ai ghi. Kỳ tháng N: ngày 25 tháng trước đến ngày 24 tháng N.
 - Nhật ký hiện trên phiếu KPI cùng kỳ. Nút Lấy Điểm Theo Nhật Ký điền điểm = điểm chuẩn − trừ + cộng; phần trừ vượt điểm chuẩn tự trừ vào tổng điểm. Quản lý vẫn sửa được điểm từng tiêu chuẩn. Chấm xong thì nhật ký kỳ đó khoá.
 - **KPI 6 tháng / năm**: trung bình cộng các tháng đã hoàn tất.
 - **Excel**: tải mẫu, nhập, xuất phiếu theo mẫu công ty (thêm ô Mã nhân viên); xuất nhật ký theo mẫu bảng tích mã sự kiện.
 - Điểm KPI chưa tự đưa vào bảng lương.
+- **📝 Yêu Cầu Bổ Sung và ⛔ Từ Chối** ở mọi bước duyệt, cả quản lý và Nhân Sự: đơn nghỉ (phép năm, nghỉ bù, không lương, ốm...), làm thêm (lúc duyệt và lúc chốt), đổi ca, giải trình công, kế hoạch KPI, phiếu KPI. Cả hai đều bắt buộc ghi nội dung và báo cho nhân viên.
+  - Đơn nghỉ, làm thêm, đổi ca: đơn vẫn chờ đúng bước đó và vẫn giữ phép, giữ ca; nhân viên bấm **📝 Bổ Sung** để trả lời, người hỏi nhận thông báo. Người duyệt vẫn duyệt hoặc từ chối được khi chưa có trả lời.
+  - Giải trình công: nhân viên sửa và gửi lại, được gửi cả khi đã quá hạn giải trình.
+  - KPI: bổ sung thì giữ điểm đã tự chấm; từ chối thì nhân viên phải tự chấm lại. Kế hoạch bị từ chối không gửi lại nguyên bản cũ được.
+- Từ chối đơn nghỉ và đổi ca nay **bắt buộc ghi lý do** (trước đây bỏ trống được).
 
 **Triển khai**: chạy `sql/schema.sql` một lần (bảng `KpiReviews`, `KpiEvents`), copy code, `pm2 restart`. Module mặc định **chưa mở** cho nhân viên: chỉ Nhân Sự và người cấu hình thấy, bật ở Cấu Hình → Mở Cho Nhân Viên.
 

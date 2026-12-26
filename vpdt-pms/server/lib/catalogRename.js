@@ -671,8 +671,11 @@ async function renameInAttendanceFlow(field, oldValue, newValue) {
 }
 // Mẫu tiêu chuẩn KPI gắn theo chức danh (lib/kpiReview.js).
 async function renameTitleInKpiForms(oldValue, newValue) {
-  const { CONFIG_KEY } = require('./kpiReview'), { norm } = require('./attendanceFlow');
-  if (!(await getAppDataValue(CONFIG_KEY))?.forms) return;
+  const { CONFIG_KEY, DEFAULT_CONFIG } = require('./kpiReview'), { norm } = require('./attendanceFlow');
+  if (!(await getAppDataValue(CONFIG_KEY))?.forms) { // chưa lưu lần nào: chỉ ghi khi đổi đúng chức danh có trong mẫu đặt sẵn
+    if (!DEFAULT_CONFIG.forms.some(f => f.titles.some(t => norm(t) === norm(oldValue)))) return;
+    await setAppDataValueIfMissing(CONFIG_KEY, DEFAULT_CONFIG);
+  }
   await withLockedAppDataValue(CONFIG_KEY, (cfg) => ({ ...cfg, forms: cfg.forms.map(f => ({ ...f, titles: [...new Set((f.titles || []).map(t => (norm(t) === norm(oldValue) ? newValue : t)))] })) }));
 }
 async function cascadeUsernameChangesToAttendanceFlow(renamed, deletedUsernames) {

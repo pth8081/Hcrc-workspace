@@ -1,5 +1,5 @@
 // lib/kpiEvents.js — Nhật Ký Sự Kiện Phát Sinh (v33.05): mỗi dòng là một mã sự kiện trừ hoặc cộng KPI của một người trong một ngày, theo "Bảng tích mã sự kiện" công ty đang dùng. Hàm thuần.
-// Kỳ nhật ký tháng N: từ ngày 25 tháng N-1 đến ngày 24 tháng N. Mã thuộc tiêu chuẩn nào (group 1..5 = A..E) thì trừ hoặc cộng vào điểm quản lý của tiêu chuẩn thứ đó trên phiếu KPI.
+// Kỳ nhật ký tháng N: từ ngày 25 tháng N-1 đến ngày 24 tháng N. Mã thuộc nhóm nào (group 1..5 = A..E) thì trừ hoặc cộng vào tiêu chuẩn gắn nhóm đó trên phiếu KPI (criteria[].group, chọn ở Cấu Hình).
 const ExcelJS = require('exceljs');
 const { HttpError } = require('./httpErrors');
 const { excelFormulaGuard } = require('./adminExport');
@@ -33,10 +33,11 @@ const rangeOf = (month) => ({ from: `${addMonths(month, -1)}-25`, to: `${month}-
 function daysOf(month) { const { from, to } = rangeOf(month), out = []; for (let d = from; d <= to; d = nextDay(d)) out.push(d); return out; }
 const monthOf = (day) => (Number(day.slice(8)) >= 25 ? addMonths(day.slice(0, 7), 1) : day.slice(0, 7));
 
-function cleanEvent(input, today) {
+// groups: các nhóm mã mà mẫu phiếu của người đó có; nhóm khác không ghi được (vd nhân viên không có tiêu chuẩn đào tạo thì không ghi mã nhóm E).
+function cleanEvent(input, today, groups) {
   const date = String(input?.date || ''), c = byCode.get(String(input?.code || '')), percent = Number(input?.percent), note = text(input?.note, 1000);
   if (!isDay(date)) throw new HttpError(400, 'Ngày sự kiện không hợp lệ'); if (date > today) throw new HttpError(400, 'Không ghi sự kiện cho ngày chưa tới');
-  if (!c) throw new HttpError(400, 'Vui lòng chọn mã sự kiện');
+  if (!c) throw new HttpError(400, 'Vui lòng chọn mã sự kiện'); if (!groups.includes(c.group)) throw new HttpError(400, `Mã ${c.code} không áp dụng: phiếu KPI của người này không có tiêu chuẩn thuộc nhóm ${'ABCDE'[c.group - 1]}`);
   if (input?.percent === '' || !Number.isFinite(percent) || percent < c.min || percent > c.max) throw new HttpError(400, `Mã ${c.code}: tỷ lệ ${c.sign < 0 ? 'trừ' : 'cộng'} phải từ ${c.min}% đến ${c.max}%`);
   if (!note) throw new HttpError(400, 'Vui lòng ghi rõ nguyên nhân');
   return { date, code: c.code, percent: round1(percent), note };
@@ -49,7 +50,7 @@ const label = (ev) => `${ev.code}${(byCode.get(ev.code)?.sign ?? -1) < 0 ? '-' :
 // suggest: điểm quản lý theo nhật ký = điểm chuẩn - trừ + cộng, trong khoảng 0..điểm chuẩn. Phần trừ vượt điểm chuẩn (vd c3 trừ 50% ở tiêu chuẩn 10%) là overflow, trừ thẳng vào tổng điểm.
 function effectOn(criteria, events) {
   const rows = criteria.map(() => ({ minus: 0, plus: 0 })); let outside = 0;
-  for (const ev of events) { const c = byCode.get(ev.code); if (!c) continue; const r = rows[c.group - 1]; if (r) r[c.sign < 0 ? 'minus' : 'plus'] += ev.percent; else if (c.sign < 0) outside += ev.percent; }
+  for (const ev of events) { const c = byCode.get(ev.code); if (!c) continue; const r = rows[criteria.findIndex(x => x.group === c.group)]; if (r) r[c.sign < 0 ? 'minus' : 'plus'] += ev.percent; else if (c.sign < 0) outside += ev.percent; }
   let overflow = outside; const out = rows.map((r, i) => { const w = criteria[i].weight, raw = w - r.minus + r.plus; if (raw < 0) overflow -= raw; return { minus: round1(r.minus), plus: round1(r.plus), suggest: round1(Math.min(w, Math.max(0, raw))) }; });
   return { rows: out, overflow: round1(overflow) };
 }

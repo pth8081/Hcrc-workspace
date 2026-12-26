@@ -10,7 +10,7 @@ const DEFAULT_CRITERIA = [['Khối lượng, tiến độ thực hiện công vi
 // Nhân viên không có tiêu chuẩn đào tạo (c5); từ trưởng nhóm trở lên mới có. Điểm chuẩn và mốc xếp loại dưới đây là số đặt sẵn, sửa được ở tab Cấu Hình.
 const STAFF_CRITERIA = DEFAULT_CRITERIA.slice(0, 4).map(([name, w], i) => [name, i < 2 ? w : 15]);
 const MANAGER_TITLES = ['Trưởng nhóm', 'Phó phòng', 'Trưởng phòng', 'Phó giám đốc', 'Giám đốc', 'Phó Tổng Giám Đốc', 'Tổng Giám Đốc', 'Phó Giám Đốc Siêu Thị', 'Giám Đốc Siêu Thị', 'Cửa Hàng Phó', 'Cửa Hàng Trưởng'];
-const toForm = (id, name, titles, list) => ({ id, name, titles, criteria: list.map(([n, weight], i) => ({ id: `c${i + 1}`, name: n, weight })) });
+const toForm = (id, name, titles, list) => ({ id, name, titles, criteria: list.map(([n, weight], i) => ({ id: `c${i + 1}`, name: n, weight, group: i + 1 })) });
 const DEFAULT_GRADES = [['A', 95], ['B', 85], ['C', 70], ['D', 0]].map(([grade, from]) => ({ grade, from }));
 // grades: [{ grade, from }] — xoá hết thì không xếp loại. open: đã mở cho nhân viên dùng chưa.
 const DEFAULT_CONFIG = { open: false, forms: [toForm('default', 'Phiếu nhân viên', [], STAFF_CRITERIA), toForm('manager', 'Phiếu quản lý', MANAGER_TITLES, DEFAULT_CRITERIA)], grades: DEFAULT_GRADES };
@@ -29,6 +29,7 @@ function resolveConfig(saved) {
 }
 // Mẫu gắn chức danh được ưu tiên; còn lại dùng mẫu đầu tiên.
 const formFor = (config, jobTitle) => config.forms.slice(1).find(f => f.titles.some(t => flow.norm(t) === flow.norm(jobTitle))) || config.forms[0];
+const groupsOf = (criteria) => criteria.map(c => c.group).filter(Boolean);
 const gradeOf = (score, config) => (score === null || score === undefined ? null : config.grades.find(g => score >= g.from)?.grade || null);
 function cleanConfig(input) {
   const number = (v, label, max) => { const n = Number(v); if (v === '' || v === null || v === undefined || !Number.isFinite(n) || n < 0 || n > max) throw new HttpError(400, `${label} phải từ 0 đến ${max}`); return round1(n); };
@@ -40,10 +41,11 @@ function cleanConfig(input) {
     if (i && !titles.length) throw new HttpError(400, `Mẫu "${name}": vui lòng chọn chức danh áp dụng`);
     for (const t of titles) { const k = flow.norm(t); if (used.has(k)) throw new HttpError(400, `Chức danh "${t}" đang ở cả hai mẫu "${used.get(k)}" và "${name}"`); used.set(k, name); }
     const rows = Array.isArray(f.criteria) ? f.criteria : []; if (!rows.length || rows.length > MAX_CRITERIA) throw new HttpError(400, `Mẫu "${name}": phải có từ 1 đến ${MAX_CRITERIA} tiêu chuẩn`);
-    const ids = new Set(), criteria = rows.map(c => {
+    const ids = new Set(), groups = new Set(), criteria = rows.map(c => {
       const cname = text(c?.name, 300); if (!cname) throw new HttpError(400, `Mẫu "${name}": có tiêu chuẩn chưa nhập tên`);
       let id = /^[a-z0-9]{1,12}$/.test(c.id || '') && !ids.has(c.id) ? c.id : crypto.randomBytes(4).toString('hex'); ids.add(id);
-      return { id, name: cname, weight: number(c.weight, `Điểm chuẩn "${cname}"`, 100) };
+      const group = [1, 2, 3, 4, 5].includes(Number(c.group)) ? Number(c.group) : null; if (group && groups.has(group)) throw new HttpError(400, `Mẫu "${name}": nhóm mã nhật ký ${'ABCDE'[group - 1]} đang gắn cho hai tiêu chuẩn`); groups.add(group);
+      return { id, group, name: cname, weight: number(c.weight, `Điểm chuẩn "${cname}"`, 100) };
     });
     const total = round1(criteria.reduce((s, c) => s + c.weight, 0)); if (total !== 100) throw new HttpError(400, `Mẫu "${name}": tổng điểm chuẩn đang là ${total}%, phải đủ 100%`);
     return { id: /^[a-z0-9]{1,12}$/.test(f.id || '') ? f.id : crypto.randomBytes(4).toString('hex'), name, titles, criteria };
@@ -85,23 +87,26 @@ function applyScores(review, list, who) {
 }
 const applyDraft = (review, input) => { if (review.status !== 'DRAFT') throw new HttpError(409, 'Phiếu đã gửi, không sửa được. Muốn sửa thì bấm Rút Lại hoặc nhờ quản lý trả lại'); const tasks = cleanTasks(input?.tasks), changed = review.plan?.status === 'OK' && planKey(tasks) !== planKey(review.tasks); return applyScores({ ...review, tasks, ...(changed ? { plan: { status: 'CHANGED' } } : {}) }, input?.criteria, 'self'); };
 // ----- Duyệt kế hoạch đầu kỳ (không bắt buộc trước khi tự đánh giá) -----
-// plan: null | { status: SENT chờ duyệt | OK đã duyệt | RETURN trả lại | CHANGED sửa sau khi duyệt, by, name, at, comment, late }
+// plan: null | { status: SENT chờ duyệt | OK đã duyệt | RETURN cần bổ sung | REJECT bị từ chối | CHANGED sửa sau khi duyệt, by, name, at, comment, late }
 // Lên kế hoạch muộn vẫn được: phiếu gửi đánh giá khi kế hoạch chưa duyệt thì quản lý chấm điểm cũng là duyệt kế hoạch (late).
 const planKey = (tasks) => JSON.stringify(tasks.map(t => [t.title, t.output, t.due, t.dueNote]));
+const hashOf = (tasks) => crypto.createHash('sha1').update(planKey(tasks)).digest('hex');
 function checkPlan(review) {
   if (!review.tasks.length) throw new HttpError(400, 'Vui lòng nhập ít nhất một công việc');
   const noTitle = review.tasks.findIndex(t => !t.title); if (noTitle >= 0) throw new HttpError(400, `Công việc ${noTitle + 1} chưa nhập tên`);
 }
 function sendPlan(review, person, user, ctx, at) {
   if (review.status !== 'DRAFT') throw new HttpError(409, 'Phiếu này đã gửi đánh giá rồi'); checkPlan(review);
-  if (review.plan?.status === 'OK') throw new HttpError(409, 'Kế hoạch này đã được duyệt'); if (!nextOf(review, person, ctx)) throw new HttpError(400, 'Chưa có ai đánh giá KPI cho bạn, vui lòng báo Nhân Sự khai ở Cấu Hình Đánh Giá KPI');
+  if (review.plan?.status === 'OK') throw new HttpError(409, 'Kế hoạch này đã được duyệt'); if (review.plan?.status === 'REJECT' && review.plan.key === hashOf(review.tasks)) throw new HttpError(400, 'Kế hoạch này đã bị từ chối, vui lòng lập lại trước khi gửi'); if (!nextOf(review, person, ctx)) throw new HttpError(400, 'Chưa có ai đánh giá KPI cho bạn, vui lòng báo Nhân Sự khai ở Cấu Hình Đánh Giá KPI');
   return stamp({ ...review, plan: { status: 'SENT', at } }, user, 'PLAN_SEND', at);
 }
 const canDecidePlan = (review, person, user, ctx) => review?.status === 'DRAFT' && review.plan?.status === 'SENT' && person.user?.username !== user.username && (ctx.hr(user) || levelOf(person, user, ctx) > 0);
-function decidePlan(review, person, user, ctx, ok, reason, at) {
+// action: OK duyệt | RETURN yêu cầu bổ sung | REJECT từ chối (phải lập lại, không gửi lại nguyên bản cũ được)
+function decidePlan(review, person, user, ctx, action, reason, at) {
+  if (!['OK', 'RETURN', 'REJECT'].includes(action)) throw new HttpError(400, 'Chưa chọn cách xử lý'); const ok = action === 'OK';
   if (!canDecidePlan(review, person, user, ctx)) throw new HttpError(403, 'Kế hoạch này không chờ bạn duyệt');
-  const comment = text(reason, 1000); if (!ok && !comment) throw new HttpError(400, 'Vui lòng nhập lý do trả lại');
-  return stamp({ ...review, plan: { status: ok ? 'OK' : 'RETURN', by: user.username, name: user.name || user.username, at, ...(comment ? { comment } : {}) } }, user, ok ? 'PLAN_OK' : 'PLAN_RETURN', at, comment ? { comment } : {});
+  const comment = text(reason, 1000); if (!ok && !comment) throw new HttpError(400, action === 'REJECT' ? 'Vui lòng nhập lý do từ chối' : 'Vui lòng ghi rõ cần bổ sung gì');
+  return stamp({ ...review, plan: { status: action, ...(action === 'REJECT' ? { key: hashOf(review.tasks) } : {}), by: user.username, name: user.name || user.username, at, ...(comment ? { comment } : {}) } }, user, `PLAN_${action}`, at, comment ? { comment } : {});
 }
 
 // ----- Đang chờ ai -----
@@ -122,7 +127,7 @@ function submit(review, person, user, ctx, at) {
   if (review.status !== 'DRAFT') throw new HttpError(409, 'Phiếu này đã gửi rồi');
   checkPlan(review);
   const miss = review.criteria.find(c => c.self === null); if (miss) throw new HttpError(400, `Vui lòng tự chấm điểm "${miss.name}"`);
-  const next = { ...review, status: 'REVIEW', passed: [], scoredBy: null, finalScore: null };
+  const next = { ...review, status: 'REVIEW', returned: null, passed: [], scoredBy: null, finalScore: null };
   if (!nextOf(next, person, ctx)) throw new HttpError(400, 'Chưa có ai đánh giá KPI cho bạn, vui lòng báo Nhân Sự khai ở Cấu Hình Đánh Giá KPI');
   return stamp(next, user, 'SUBMIT', at);
 }
@@ -154,22 +159,22 @@ function approve(review, person, user, ctx, input, config, at, overflow = 0) {
   if (!w || (w.hr && isIn(w.users, user))) next = { ...next, status: 'DONE', grade: gradeOf(next.finalScore, config), doneAt: at };
   return stamp(next, user, 'APPROVE', at, { score: next.finalScore, level: now.hr ? null : now.no, ...(comment ? { comment } : {}) });
 }
-// Trả lại nhân viên sửa. Phiếu đã hoàn tất thì chỉ Nhân Sự mở lại được.
-function giveBack(review, person, user, ctx, reason, at) {
-  const why = text(reason, 1000); if (!why) throw new HttpError(400, 'Vui lòng nhập lý do trả lại');
-  if (!(turnOf(review, person, user, ctx) || (review.status === 'DONE' && ctx.hr(user) && person.user?.username !== user.username))) throw new HttpError(403, 'Bạn không trả lại được phiếu này');
-  return stamp({ ...review, status: 'DRAFT', passed: [], scoredBy: null, scoredByName: null, overflow: 0, finalScore: null, grade: null, doneAt: null }, user, 'RETURN', at, { comment: why });
+// Đưa phiếu về nhân viên. MORE yêu cầu bổ sung: giữ điểm đã tự chấm ; REJECT từ chối: phải tự chấm lại. Phiếu đã hoàn tất thì chỉ Nhân Sự mở lại được.
+function giveBack(review, person, user, ctx, kind, reason, at) {
+  if (!['MORE', 'REJECT'].includes(kind)) throw new HttpError(400, 'Chưa chọn cách xử lý'); const why = text(reason, 1000), reject = kind === 'REJECT'; if (!why) throw new HttpError(400, reject ? 'Vui lòng nhập lý do từ chối' : 'Vui lòng ghi rõ cần bổ sung gì');
+  if (!(turnOf(review, person, user, ctx) || (review.status === 'DONE' && ctx.hr(user) && person.user?.username !== user.username))) throw new HttpError(403, 'Bạn không xử lý được phiếu này');
+  return stamp({ ...review, ...(reject ? { criteria: review.criteria.map(c => ({ ...c, self: null })) } : {}), returned: { kind, by: user.username, name: user.name || user.username, at, comment: why }, status: 'DRAFT', passed: [], scoredBy: null, scoredByName: null, overflow: 0, finalScore: null, grade: null, doneAt: null }, user, reject ? 'REJECT' : 'RETURN', at, { comment: why });
 }
 
 // ----- Ai xem được, xem gì -----
 // Cấp mấy trong chuỗi đánh giá người này: 1 = quản lý trực tiếp, từ 2 = cấp trên, 0 = không phải.
 function levelOf(person, user, ctx) { const steps = flow.planOf(person.user, ctx).steps.filter(s => s.users.length), i = steps.findIndex(s => isIn(s.users, user)); return i + 1; }
 const canView = (review, person, user, ctx) => person.user?.username === user.username || ctx.hr(user) || levelOf(person, user, ctx) > 0 || (review?.log || []).some(l => l.by === user.username && l.action !== 'IMPORT');
-const STAGE = { NONE: 'Chưa lập kế hoạch', PLAN: 'Đang lập kế hoạch', PLAN_WAIT: 'Chờ duyệt kế hoạch', PLANNED: 'Đã duyệt kế hoạch', SELF: 'Đang tự đánh giá', LEVEL1: 'Chờ quản lý trực tiếp', UPPER: 'Chờ quản lý cấp trên', HR: 'Chờ Nhân Sự', STUCK: 'Chưa có người đánh giá', DONE: 'Hoàn tất' };
+const STAGE = { NONE: 'Chưa lập kế hoạch', PLAN: 'Đang lập kế hoạch', PLAN_WAIT: 'Chờ duyệt kế hoạch', PLANNED: 'Đã duyệt kế hoạch', MORE: 'Cần bổ sung', REJECTED: 'Bị từ chối', SELF: 'Đang tự đánh giá', LEVEL1: 'Chờ quản lý trực tiếp', UPPER: 'Chờ quản lý cấp trên', HR: 'Chờ Nhân Sự', STUCK: 'Chưa có người đánh giá', DONE: 'Hoàn tất' };
 function stageOf(review, person, ctx) {
   if (!review) return 'NONE';
   if (review.status === 'DONE') return 'DONE';
-  if (review.status === 'DRAFT') return review.plan?.status === 'SENT' ? 'PLAN_WAIT' : review.criteria.some(c => c.self !== null) ? 'SELF' : review.plan?.status === 'OK' ? 'PLANNED' : 'PLAN';
+  if (review.status === 'DRAFT') return review.returned ? (review.returned.kind === 'REJECT' ? 'REJECTED' : 'MORE') : review.plan?.status === 'SENT' ? 'PLAN_WAIT' : review.plan?.status === 'REJECT' ? 'REJECTED' : review.plan?.status === 'RETURN' ? 'MORE' : review.criteria.some(c => c.self !== null) ? 'SELF' : review.plan?.status === 'OK' ? 'PLANNED' : 'PLAN';
   const next = nextOf(review, person, ctx); return !next ? 'STUCK' : next.hr ? 'HR' : review.scoredBy ? 'UPPER' : 'LEVEL1';
 }
 // Nhân viên chỉ thấy điểm quản lý khi quản lý đã chấm xong, không thấy bản chấm dở.
@@ -187,4 +192,4 @@ function average(reviews, months) {
 }
 const periodMonths = (year, part) => Array.from({ length: part === 'YEAR' ? 12 : 6 }, (_, i) => `${year}-${String(i + 1 + (part === 'H2' ? 6 : 0)).padStart(2, '0')}`);
 
-module.exports = { CONFIG_KEY, DEFAULT_CONFIG, STAGE, MAX_TASKS, round1, isMonth, isDay, addMonths, resolveConfig, cleanConfig, formFor, gradeOf, cleanTasks, total, newReview, syncForm, applyScores, applyDraft, nextOf, turnOf, stamp, submit, sendPlan, canDecidePlan, decidePlan, recall, saveManagerScores, approve, giveBack, levelOf, canView, stageOf, view, average, periodMonths, text };
+module.exports = { groupsOf, CONFIG_KEY, DEFAULT_CONFIG, STAGE, MAX_TASKS, round1, isMonth, isDay, addMonths, resolveConfig, cleanConfig, formFor, gradeOf, cleanTasks, total, newReview, syncForm, applyScores, applyDraft, nextOf, turnOf, stamp, submit, sendPlan, canDecidePlan, decidePlan, recall, saveManagerScores, approve, giveBack, levelOf, canView, stageOf, view, average, periodMonths, text };

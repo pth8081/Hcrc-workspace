@@ -196,7 +196,7 @@ async function partShiftSwap() {
     await test('LỖI ĐÃ VÁ: admin KHÔNG tự TỪ CHỐI được yêu cầu đổi ca do chính mình tạo (cùng chặn như approve)', async () => {
       resetStore();
       STORE.shiftSwapRequests.push({ id: 4, requesterRosterId: 1, requesterEmployeeCode: 'NV1', targetEmployeeCode: 'NV2', creator: 'admin', status: 'PENDING', history: [] });
-      const r = await call('admin', 'POST', '/api/records/shiftSwapRequests/4/reject', {});
+      const r = await call('admin', 'POST', '/api/records/shiftSwapRequests/4/reject', { reason: 'không đủ người' });
       assert.strictEqual(r.status, 403, JSON.stringify(r.json));
     });
 
@@ -216,7 +216,7 @@ async function partShiftSwap() {
     await test('LỖI ĐÃ VÁ: hrShiftSwapApprove (Quản Lý Siêu Thị) KHÔNG tự TỪ CHỐI được yêu cầu đổi ca mà chính mình là người nhận ca (cùng chặn như approve)', async () => {
       resetStore();
       STORE.shiftSwapRequests.push({ id: 6, requesterRosterId: 1, requesterEmployeeCode: 'NV1', targetEmployeeCode: 'NV3', creator: 'store1', status: 'PENDING', history: [] });
-      const r = await call('storeMgr1', 'POST', '/api/records/shiftSwapRequests/6/reject', {});
+      const r = await call('storeMgr1', 'POST', '/api/records/shiftSwapRequests/6/reject', { reason: 'không đủ người' });
       assert.strictEqual(r.status, 403, JSON.stringify(r.json));
     });
 

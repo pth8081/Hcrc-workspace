@@ -11,7 +11,7 @@ module.exports = function stubKpiStore() {
     getReview: async (id) => clone(t.reviews.find(r => r.id === id) || null),
     insertReview: (r) => lock(async () => { if (t.reviews.some(x => x.employeeCode === r.employeeCode && x.month === r.month)) throw new HttpError(409, 'trùng'); r.id = ++t.id; t.reviews.push(clone(r)); return r; }),
     updateReview: (id, fn) => lock(async () => { const i = t.reviews.findIndex(r => r.id === id); if (i < 0) throw new HttpError(404, 'không có'); t.reviews[i] = clone(await fn(clone(t.reviews[i]))); return clone(t.reviews[i]); }),
-    renameReviewEmployee: async () => 0,
+    renameReviewEmployee: async (a, b) => { [...t.reviews, ...t.events].filter(r => r.employeeCode === a).forEach(r => { r.employeeCode = b; }); return 0; },
     queryEvents: async ({ from, to, employeeCodes }) => clone(t.events.filter(e => e.date >= from && e.date <= to && has(employeeCodes, e)).sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id)),
     getEvent: async (id) => clone(t.events.find(e => e.id === id) || null),
     insertEvent: async (e) => { e.id = ++t.id; t.events.push(clone(e)); return e; },

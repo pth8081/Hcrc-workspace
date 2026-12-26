@@ -21,6 +21,7 @@ const { insertSystemLog } = require('../lib/systemLogStore');
 const { notifyUsers } = require('../lib/notifications');
 const flow = require('../lib/attendanceFlow');
 const attendance = require('../lib/attendance');
+const infoRequest = require('../lib/infoRequest');
 const board = require('../lib/attendanceBoard');
 const { buildMultiSheetWorkbook } = require('../lib/adminExport');
 
@@ -255,11 +256,11 @@ router.post('/explain', async (req, res) => {
       const shift = attendance.resolveDayShift(emp.workModel, workDate, dayData.shiftRoster.find(r => r.status !== 'CANCELLED'), dayData, emp.dept);
       const row = rows[0];
       if (!row || !row.flags.length) throw new HttpError(400, 'Ngày này không có gì cần giải trình');
-      const limit = board.explainDays(hoConfig);
-      if (board.daysBetween(workDate, attendance.localDateStr(new Date())) > limit) throw new HttpError(400, `Đã quá hạn giải trình (${limit} ngày). Vui lòng liên hệ Nhân Sự.`);
-      const current = await getAttendanceRecord(emp.code, workDate);
+      const limit = board.explainDays(hoConfig), current = await getAttendanceRecord(emp.code, workDate);
+      const asked = current?.explain?.status === 'PENDING' ? current.explain : null; // người duyệt yêu cầu bổ sung thì gửi lại được cả khi đã quá hạn
+      if (!infoRequest.openOf(asked) && board.daysBetween(workDate, attendance.localDateStr(new Date())) > limit) throw new HttpError(400, `Đã quá hạn giải trình (${limit} ngày). Vui lòng liên hệ Nhân Sự.`);
       // Dựng lại trên bản mới nhất trong khoá dòng: Nhân Sự có thể vừa sửa tay bản ghi này.
-      const withExplain = (rec) => ({ ...rec, explain: { ...attendance.buildExplain(req.body, row.flags, rec, req.freshUser, shift, row.slots.length === 2), approval } });
+      const withExplain = (rec) => ({ ...rec, explain: { ...attendance.buildExplain(req.body, row.flags, rec, req.freshUser, shift, row.slots.length === 2), approval, ...resent(rec.explain) } });
       if (current) await withLockedRecordForCollection('attendanceRecords', current.id, withExplain);
       else { const rec = withExplain(attendance.absentRecord(emp.code, workDate, emp.workModel)); await createForCollection('attendanceRecords', () => rec, { skipExisting: true }); }
     });
@@ -268,6 +269,33 @@ router.post('/explain', async (req, res) => {
   } catch (err) { sendCatchError(res, err, 'POST /api/attendance-board/explain'); }
 });
 
+// Giải trình gửi lại giữ các lần yêu cầu bổ sung trước đó.
+function resent(old) {
+  if (old?.status !== 'PENDING' || !old.infoRequests?.length) return {};
+  return { infoRequests: infoRequest.openOf(old) ? infoRequest.answer(old, 'Đã gửi lại giải trình', attendance.nowVN()).infoRequests : old.infoRequests };
+}
+router.post('/request-info', async (req, res) => {
+  try {
+    if (!hasModuleAccessServer(req.freshUser, 'hrAttendanceApproveTab')) throw new HttpError(403, 'Bạn không có quyền duyệt giải trình');
+    const employeeCode = String(req.body?.employeeCode || ''), workDate = String(req.body?.workDate || '');
+    if (!isDate(workDate)) throw new HttpError(400, 'Ngày không hợp lệ');
+    const people = await loadPeople(req), profile = people.profiles.find(p => p.employeeCode === employeeCode), ctx = await loadFlow(people);
+    if (!profile?.username) throw new HttpError(403, 'Bạn không có quyền duyệt giải trình của nhân viên này');
+    await assertPeriodOpen(workDate);
+    await withAppLock(`attendanceRecords:${employeeCode}:${workDate}`, async () => {
+      const current = await getAttendanceRecord(employeeCode, workDate);
+      if (!current) throw new HttpError(404, 'Không tìm thấy giải trình');
+      await withLockedRecordForCollection('attendanceRecords', current.id, (rec) => {
+        if (rec.explain?.status !== 'PENDING' || (req.body?.sentAt && rec.explain.sentAt !== req.body.sentAt)) throw new HttpError(409, 'Giải trình này vừa thay đổi, vui lòng Làm Mới');
+        if (!explainAction(req.freshUser, profile.username, rec.explain, people, ctx)) throw new HttpError(403, 'Bạn không có quyền duyệt giải trình của nhân viên này');
+        return { ...rec, explain: infoRequest.ask(rec.explain, req.freshUser, req.body?.comment, attendance.nowVN()) };
+      });
+    });
+    await notify([profile.username], 'Giải trình công cần bổ sung', `Ngày ${vnDate(workDate)}: ${String(req.body.comment).trim().slice(0, 300)}`);
+    log(req, 'EXPLAIN_REQUEST_INFO', employeeCode, `Yêu cầu bổ sung giải trình công ${employeeCode} ngày ${workDate}`);
+    res.json({ ok: true });
+  } catch (err) { sendCatchError(res, err, 'POST /api/attendance-board/request-info'); }
+});
 router.post('/decide', async (req, res) => {
   try {
     if (!hasModuleAccessServer(req.freshUser, 'hrAttendanceApproveTab')) throw new HttpError(403, 'Bạn không có quyền duyệt giải trình');

@@ -32,7 +32,7 @@ function buildWorkbook(review, person, { blank = false } = {}) {
   n += 2; put(`A${n}:B${n + 1}`, 'Tiêu chuẩn', head); put(`C${n}:C${n + 1}`, 'Điểm chuẩn', head); put(`D${n}:F${n}`, 'Nhân viên tự đánh giá', head); put(`G${n}:I${n}`, 'Người quản lý đánh giá', head); n++; put(`D${n}`, 'Điểm đánh giá', head); put(`E${n}:F${n}`, 'Ghi chú', head); put(`G${n}`, 'Điểm đánh giá', head); put(`H${n}:I${n}`, 'Ghi chú', head); height(n, ['x\nx', 9]);
   review.criteria.forEach((c, i) => { n++; put(`A${n}:B${n}`, `${i + 1}. ${c.name}`, box); put(`C${n}`, pct(c.weight), { ...box, center: true }); put(`D${n}`, pct(c.self), { ...box, center: true }); put(`E${n}:F${n}`, c.selfNote, box); put(`G${n}`, pct(c.mgr), { ...box, center: true }); put(`H${n}:I${n}`, c.mgrNote, box); height(n, [c.name, 24], [c.selfNote, 42], [c.mgrNote, 42]); });
   const line = (label, std, a, b) => { n++; put(`A${n}:B${n}`, label, { ...box, bold: true }); put(`C${n}`, std, { ...box, bold: true, center: true }); put(`D${n}`, a, { ...box, bold: true, center: true }); put(`E${n}:F${n}`, '', box); put(`G${n}`, b, { ...box, bold: true, center: true }); put(`H${n}:I${n}`, '', box); };
-  line('Tổng điểm KPI', '100%', pct(review.selfTotal), pct(review.mgrTotal)); line('XẾP LOẠI', '', review.selfGrade || '', review.mgrGrade || '');
+  if (review.overflow) line('Trừ thêm theo nhật ký', '', '', `-${pct(review.overflow)}`); line('Tổng điểm KPI', '100%', pct(review.selfTotal), pct(review.mgrNet ?? review.mgrTotal)); line('XẾP LOẠI', '', review.selfGrade || '', review.mgrGrade || '');
   n += 2; put(`A${n}:I${n}`, 'Ý kiến của nhân viên về kết quả đánh giá', { bold: true }); n++; put(`A${n}:I${n}`, review.opinion, box); height(n, [review.opinion, 140]);
   const at = (action) => (review.log || []).filter(l => l.action === action).at(-1), sent = at('SUBMIT'), last = review.status === 'DONE' ? at('APPROVE') : null;
   n += 2; put(`A${n}:B${n}`, 'Họ và tên nhân viên', { bold: true }); put(`D${n}:E${n}`, 'Chữ ký', { bold: true }); put(`G${n}:I${n}`, 'Ngày / tháng / năm:', { bold: true }); n++; put(`A${n}:B${n}`, person?.name); put(`D${n}:E${n}`, sent ? 'Đã gửi trên HWS' : '________________'); put(`G${n}:I${n}`, sent ? sent.at : '_____/____/____20__');
@@ -51,12 +51,14 @@ function readDue(v, n) {
   return d;
 }
 // "39%", 39, hoặc 0,39 (ô định dạng phần trăm của Excel) đều là 39.
-function readScore(v, n) {
+// Ô định dạng phần trăm lưu 0,38 cho 38%. Số 1 chỉ là 100% khi cột Điểm chuẩn cùng dòng cũng lưu kiểu đó (frac).
+function readScore(v, n, frac = false) {
   const raw = cellRaw(v), s = typeof raw === 'number' ? null : plain(v).replace(/\s/g, ''); if (raw === null || raw === undefined || s === '') return null;
   const value = s === null ? raw : Number(s.replace('%', '').replace(',', '.')); if (!Number.isFinite(value) || value < 0) throw new HttpError(400, `Dòng ${n}: điểm "${plain(v).slice(0, 20)}" không phải số`);
-  return round1((s === null || !s.includes('%')) && value > 0 && value <= 1 ? value * 100 : value);
+  return round1((s === null || !s.includes('%')) && value > 0 && (value < 1 || (value === 1 && frac)) ? value * 100 : value);
 }
 // → { code, name, month, tasks, criteria: [{ name, weight, self, selfNote, mgr, mgrNote, row }] }
+const isFrac = (v) => typeof cellRaw(v) === 'number' && cellRaw(v) <= 1;
 async function parseFile(buffer) {
   const out = { code: '', name: '', month: null, tasks: [], criteria: [] }; let zone = 'TOP';
   const starts = (v, label) => norm(plain(v)).startsWith(label);
@@ -72,7 +74,7 @@ async function parseFile(buffer) {
       if (t.title || t.output || t.result) { t.due = readDue(row[6], n); out.tasks.push(t); if (out.tasks.length > MAX_TASKS) throw new HttpError(400, `Tối đa ${MAX_TASKS} công việc mỗi phiếu`); }
     } else if (zone === 'CRIT') {
       if (starts(a, 'tổng điểm')) { zone = 'END'; return true; }
-      const m = /^(\d+)\s*[.)]\s*(.+)$/s.exec(plain(a)); if (m) out.criteria.push({ no: Number(m[1]), name: m[2].trim(), weight: readScore(row[2], n), self: readScore(row[3], n), selfNote: plain(row[4]).slice(0, 1000), mgr: readScore(row[6], n), mgrNote: plain(row[7]).slice(0, 1000), row: n });
+      const m = /^(\d+)\s*[.)]\s*(.+)$/s.exec(plain(a)); if (m) out.criteria.push({ no: Number(m[1]), name: m[2].trim(), weight: readScore(row[2], n), self: readScore(row[3], n, isFrac(row[2])), selfNote: plain(row[4]).slice(0, 1000), mgr: readScore(row[6], n, isFrac(row[2])), mgrNote: plain(row[7]).slice(0, 1000), row: n });
     } else if (starts(a, 'ý kiến của nhân viên')) return false;
     return true;
   });
@@ -85,7 +87,7 @@ async function parseFile(buffer) {
 function matchCriteria(fileRows, criteria) {
   if (fileRows.length !== criteria.length) throw new HttpError(400, `File có ${fileRows.length} tiêu chuẩn, mẫu của nhân viên này có ${criteria.length}`);
   return criteria.map((c, i) => {
-    const f = fileRows[i]; if (f.weight !== null && f.weight !== c.weight) throw new HttpError(400, `Dòng ${f.row}: điểm chuẩn ${pct(f.weight)}, mẫu trên phần mềm là ${pct(c.weight)}`);
+    const f = fileRows[i]; if (norm(f.name) !== norm(c.name)) throw new HttpError(400, `Dòng ${f.row}: tiêu chuẩn "${f.name.slice(0, 80)}" không khớp mẫu trên phần mềm ("${c.name}"). Vui lòng tải file mẫu mới`); if (f.weight !== null && f.weight !== c.weight) throw new HttpError(400, `Dòng ${f.row}: điểm chuẩn ${pct(f.weight)}, mẫu trên phần mềm là ${pct(c.weight)}`);
     for (const [k, col] of [['self', 'D'], ['mgr', 'G']]) if (f[k] !== null && f[k] > c.weight) throw new HttpError(400, `Ô ${col}${f.row}: ${pct(f[k])} vượt điểm chuẩn ${pct(c.weight)}`);
     return { id: c.id, self: f.self, selfNote: f.selfNote, mgr: f.mgr, mgrNote: f.mgrNote };
   });
