@@ -658,13 +658,14 @@ async function cascadeSubmissionTypeRename(oldLabel, newLabel) {
 
 // Quy Trình Duyệt Công & Phép (lib/attendanceFlow.js) lưu phòng/siêu thị, chức danh, tài khoản theo tên.
 async function renameInAttendanceFlow(field, oldValue, newValue) {
-  if (!(await getAppDataValue('attendanceFlow'))) {
+  // Không nằm trong defaults.js (để không ghi được qua /api/data), nên có thể chưa có dòng.
+  const { CONFIG_KEY, DEFAULT_CONFIG, norm, renameInConfig } = require('./attendanceFlow');
+  if (!(await getAppDataValue(CONFIG_KEY))) {
     // Chưa ai lưu cấu hình: chỉ cần ghi lại khi đổi đúng chức danh mặc định (Giám đốc siêu thị, Cửa hàng trưởng), nếu không siêu thị mất người duyệt.
-    const { DEFAULT_CONFIG, norm } = require('./attendanceFlow');
     if (field !== 'jobTitle' || !DEFAULT_CONFIG.storeLevels.some(l => l.titles.some(t => norm(t) === norm(oldValue)))) return;
-    await setAppDataValueIfMissing('attendanceFlow', DEFAULT_CONFIG);
+    await setAppDataValueIfMissing(CONFIG_KEY, DEFAULT_CONFIG);
   }
-  await withLockedAppDataValue('attendanceFlow', (cfg) => require('./attendanceFlow').renameInConfig(cfg, field, oldValue, newValue));
+  await withLockedAppDataValue(CONFIG_KEY, (cfg) => renameInConfig(cfg, field, oldValue, newValue));
 }
 async function cascadeUsernameChangesToAttendanceFlow(renamed, deletedUsernames) {
   for (const { oldValue, newValue } of renamed || []) await renameInAttendanceFlow('username', oldValue, newValue);
