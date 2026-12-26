@@ -23,6 +23,16 @@ const test = async (n, fn) => { try { await fn(); ok++; console.log('PASS: ' + n
     for (let n = 0; n < 100; n++) { const seen = {}; await streamAllSheetsRows(excel, (s, c) => { seen[s] = (seen[s] || 0) + 1; assert(c[0].startsWith(s)); }); assert.deepStrictEqual(seen, { 'Một': 40, 'Hai': 40, 'Ba': 40 }); }
     const only = new Set(); await streamAllSheetsRows(excel, (s) => { only.add(s); }, { shouldCollectSheet: s => s === 'Ba' }); assert.deepStrictEqual([...only], ['Ba']);
   });
+  await test('Kiểu LibreOffice: sheet1 nằm cuối gói vẫn đọc đúng sheet đầu, đúng thứ tự mọi sheet', async () => {
+    const z = await JSZip.loadAsync(excel), names = Object.keys(z.files).filter(n => !z.files[n].dir), o = new JSZip(), order = ['xl/worksheets/sheet2.xml', 'xl/worksheets/sheet3.xml', ...names.filter(n => !/worksheets\/sheet/.test(n)), 'xl/worksheets/sheet1.xml'];
+    for (const n of order) o.file(n, await z.files[n].async('nodebuffer')); const lo = await o.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
+    for (let n = 0; n < 50; n++) { const rows = []; await streamFirstSheetRows(lo, (c) => { rows.push(c[0]); }); assert.strictEqual(rows[0], 'Một 1'); assert.strictEqual(rows.length, 40); }
+    const seen = new Set(); await streamAllSheetsRows(lo, (s) => { seen.add(s); }); assert.deepStrictEqual([...seen], ['Một', 'Hai', 'Ba']);
+  });
+  await test('File lớn: đọc từng phần, không làm đứng tiến trình', async () => {
+    const big = new ExcelJS.Workbook(), ws = big.addWorksheet('x'); for (let i = 0; i < 6000; i++) ws.addRow(Array.from({ length: 30 }, (_, k) => i * 1000 + k)); const buf = Buffer.from(await big.xlsx.writeBuffer());
+    let last = Date.now(), max = 0; const t = setInterval(() => { max = Math.max(max, Date.now() - last); last = Date.now(); }, 5); last = Date.now(); let n = 0; await streamFirstSheetRows(buf, () => { n++; }); clearInterval(t); assert.strictEqual(n, 6000); assert(max < 1000, `đứng ${max}ms`);
+  });
   await test('File không có bảng chuỗi (chuỗi ghi thẳng trong ô) và file chỉ có số', async () => {
     const n = new ExcelJS.Workbook(); n.addWorksheet('x').addRow([1, 2]); const out = []; await streamFirstSheetRows(await reorder(Buffer.from(await n.xlsx.writeBuffer()), ['xl/sharedStrings.xml']), (c) => { out.push(c); }, { raw: true }); assert.deepStrictEqual(out, [[1, 2]]);
   });

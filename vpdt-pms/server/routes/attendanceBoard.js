@@ -273,8 +273,9 @@ router.get('/source', async (req, res) => {
     const state = (await getAppDataValue(STATE_KEY)) || {};
     const { lastRunAt, lastOkAt, lastError, lastResult, unmatched, unmatchedTotal } = state;
     const cfg = await getSourceConfig(), saved = (await getAppDataValue(ARCHIVE_STATE_KEY)) || {};
-    const stats = await getPunchStats().catch(() => null); // chưa chạy schema.sql thì bảng chưa có
-    const archive = { ready: !!stats, ...(stats || {}), cursor: saved.cursor || null, target: cfg.archiveFrom && cfg.archiveFrom < cfg.syncFrom ? cfg.archiveFrom : cfg.syncFrom, enabled: cfg.enabled, failed: !!(state.archiveError || saved.error) };
+    let noTable = false; // chưa chạy schema.sql
+    const stats = await getPunchStats().catch((err) => { noTable = err.number === 208 || /Invalid object name/i.test(err.message); return null; });
+    const archive = { ready: !noTable, ...(stats || {}), cursor: saved.cursor || null, target: cfg.archiveFrom && cfg.archiveFrom < cfg.syncFrom ? cfg.archiveFrom : cfg.syncFrom, enabled: cfg.enabled, failed: !stats || !!(state.archiveError || saved.error) };
     // Thông tin máy chủ chỉ dành cho Quản Trị Viên.
     res.json({ config: isAdmin(req.freshUser) ? sanitizeSourceConfig(await getSourceConfig()) : null, archive, state: { lastRunAt, lastOkAt, lastError: isAdmin(req.freshUser) ? lastError : lastError ? 'Lượt lấy gần nhất bị lỗi, báo Quản Trị Viên' : null, lastResult, unmatched: unmatched || [], unmatchedTotal: unmatchedTotal || 0 } });
   } catch (err) { sendCatchError(res, err, 'GET /api/attendance-board/source'); }

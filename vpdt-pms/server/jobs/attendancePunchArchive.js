@@ -3,7 +3,7 @@
 // từ chỗ dở. Chỉ lưu để tra cứu, không tính lại công.
 const { getAppDataValue, setAppDataValueIfMissing, withLockedAppDataValue } = require('../lib/appData');
 const { getSourceConfig, fetchPunches } = require('../lib/attendanceSource');
-const { savePunches } = require('../lib/attendancePunchStore');
+const { savePunches, getPunchStats } = require('../lib/attendancePunchStore');
 const { localDateStr } = require('../lib/attendance');
 
 const ARCHIVE_STATE_KEY = 'attendancePunchArchiveState';
@@ -37,6 +37,7 @@ async function archiveOldPunches() {
   let added = 0;
   const copy = async (from, toExclusive) => { added += await savePunches(await fetchPunches(cfg, from, toExclusive), from, toExclusive); await update({ runningSince: Date.now() }); };
   try {
+    await getPunchStats(); // chưa có bảng (quên chạy schema.sql) thì dừng ở đây, khỏi hỏi đối tác vô ích
     const tomorrow = addDays(today, 1);
     if (state.recheckedDay !== today) {
       const first = [addDays(today, -RECHECK_DAYS), target].sort().at(-1);

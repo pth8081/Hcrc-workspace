@@ -28,7 +28,8 @@ const test = async (n, fn) => { try { await fn(); ok++; console.log('PASS: ' + n
   });
   await test('Chưa chạy schema.sql: việc tính công vẫn chạy, màn hình báo thiếu bảng', async () => {
     T.fail = "Invalid object name 'dbo.AttendancePunches'"; const r = await w.sync({ force: true }); assert.strictEqual(r.ok, true); assert.match(w.appData.attendanceSyncState.archiveError, /Invalid/);
-    const s = await w.api(HR, 'GET', '/api/attendance-board/source'); assert.strictEqual(s.status, 200); assert.strictEqual(s.body.archive.ready, false); assert(!JSON.stringify(s.body).includes('Invalid')); T.fail = null;
+    const s = await w.api(HR, 'GET', '/api/attendance-board/source'); assert.strictEqual(s.status, 200); assert.strictEqual(s.body.archive.ready, false); assert(!JSON.stringify(s.body).includes('Invalid')); w.calls.length = 0; assert.strictEqual((await archiveOldPunches()).ok, false); assert.strictEqual(w.calls.length, 0, 'thiếu bảng thì không hỏi đối tác');
+    T.fail = 'mất kết nối'; const s2 = (await w.api(HR, 'GET', '/api/attendance-board/source')).body.archive; assert.deepStrictEqual([s2.ready, s2.failed], [true, true]); T.fail = null;
   });
   await test('Lấy lùi dữ liệu cũ: từng đoạn 7 ngày, đúng tới ngày đã chọn, không tính lại công', async () => {
     punch('BL1', '268', '2025-01-01 06:00:00'); punch('BL1', '268', '2024-12-31 23:59:59'); punch('BL1', '268', '2026-03-10 06:00:00'); w.appData.attendanceSourceConfig.archiveFrom = '2025-01-01'; w.calls.length = 0; const records = JSON.stringify(w.collections.attendanceRecords);
