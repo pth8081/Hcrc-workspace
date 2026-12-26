@@ -1815,47 +1815,60 @@
     </div>
   </div>
 
-  <!-- Modal "Nộp Đơn Nghỉ Phép" (tự phục vụ) — sống NGOÀI #hrAttendanceSection, gốc CSP riêng (xem
+  <!-- Modal "Đăng Ký Nghỉ" (tự phục vụ) — sống NGOÀI #hrAttendanceSection, gốc CSP riêng (xem
        bindCspDelegation() ở core.js). -->
   <div id="hacLeaveRequestModal" class="hidden fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center z-[60] p-4">
-    <div class="bg-white rounded-lg shadow-xl w-full max-w-md p-4">
+    <div class="bg-white rounded-lg shadow-xl w-full max-w-lg max-h-[92vh] overflow-y-auto p-4">
       <div class="flex items-center justify-between mb-2">
-        <h3 class="font-bold text-base text-gray-800">📝 Nộp Đơn Nghỉ Phép</h3>
-        <button type="button" data-op="closeHacLeaveRequestModal" class="text-gray-400 hover:text-gray-600 text-xl leading-none">✕</button>
+        <h3 class="font-bold text-base text-gray-800">📝 Đăng Ký Nghỉ</h3>
+        <button type="button" data-op="closeHacLeaveRequestModal" aria-label="Đóng" class="text-gray-500 hover:text-gray-700 text-xl leading-none">✕</button>
       </div>
-      <form id="hacLeaveRequestForm" data-op-submit="submitHacLeaveRequest" class="space-y-2 text-xs">
-        <div>
-          <label class="block font-semibold text-gray-600 mb-1">Loại Nghỉ Phép <span class="text-red-500">*</span></label>
-          <select id="hacLrType" required data-op-change="onHacLrTypeChange" class="w-full border p-1.5 rounded bg-white">
-            <option value="ANNUAL">Phép năm</option>
-            <option value="UNPAID">Nghỉ không lương</option>
-            <option value="SICK">Nghỉ ốm</option>
-            <option value="PERSONAL">Nghỉ việc riêng</option>
-            <option value="HOURLY">Nghỉ theo giờ</option>
-            <option value="COMP">Nghỉ bù (cả ngày)</option>
-            <option value="COMP_HOURLY">Nghỉ bù theo giờ</option>
-          </select>
-          <p id="hacLrCompHint" class="hidden text-amber-800 mt-1"></p>
-          <p id="hacLrAnnualHint" class="hidden text-teal-800 font-semibold mt-1" role="status"></p>
+      <form id="hacLeaveRequestForm" novalidate data-op-submit="submitHacLeaveRequest" class="space-y-3 text-xs">
+        <div><div class="block font-semibold text-gray-700 mb-1">Loại Nghỉ</div><div id="hacLrGroups" class="grid grid-cols-2 sm:grid-cols-3 gap-2"></div></div>
+        <div id="hacLrDetail" class="hidden space-y-3">
+          <div id="hacLrTypeWrap"><label class="block font-semibold text-gray-700 mb-1" for="hacLrType">Trường Hợp <span class="text-red-500">*</span></label><select id="hacLrType" data-op-change="onHacLrTypeChange" class="w-full border p-1.5 rounded bg-white"></select></div>
+          <div><div class="block font-semibold text-gray-700 mb-1">Thời Gian</div><div id="hacLrUnits" class="inline-flex border rounded overflow-hidden divide-x"></div></div>
+          <div class="grid grid-cols-2 gap-2">
+            <div><label class="block font-semibold text-gray-700 mb-1" for="hacLrFromDate">Ngày Nghỉ <span class="text-red-500">*</span></label><input type="date" id="hacLrFromDate" data-op-change="onHacLrFrom" class="w-full border p-1.5 rounded"></div>
+            <div id="hacLrToWrap"><label class="block font-semibold text-gray-700 mb-1" for="hacLrToDate">Đến Ngày <span class="text-red-500">*</span></label><input type="date" id="hacLrToDate" data-op-change="previewHacLr" class="w-full border p-1.5 rounded"></div>
+          </div>
+          <div>
+            <div id="hacLrHalfWrap" class="hidden"><div class="block font-semibold text-gray-700 mb-1">Buổi <span class="text-red-500">*</span></div><div id="hacLrHalves" class="inline-flex border rounded overflow-hidden divide-x"></div></div>
+            <div id="hacLrHourWrap" class="hidden"><div class="grid grid-cols-2 gap-2">
+              <div><label class="block font-semibold text-gray-700 mb-1" for="hacLrStartTime">Từ Giờ <span class="text-red-500">*</span></label><input type="time" id="hacLrStartTime" step="1800" data-op-change="previewHacLr" class="w-full border p-1.5 rounded"></div>
+              <div><label class="block font-semibold text-gray-700 mb-1" for="hacLrEndTime">Đến Giờ <span class="text-red-500">*</span></label><input type="time" id="hacLrEndTime" step="1800" data-op-change="previewHacLr" class="w-full border p-1.5 rounded"></div>
+            </div></div>
+          </div>
         </div>
-        <!-- Nghỉ trọn ngày (ANNUAL/UNPAID/SICK/PERSONAL): Từ Ngày/Đến Ngày -->
-        <div id="hacLrWholeDayWrap" class="grid grid-cols-2 gap-2">
-          <div><label class="block font-semibold text-gray-600 mb-1">Từ Ngày <span class="text-red-500">*</span></label><input type="date" id="hacLrFromDate" data-op-change="updateHacLeaveHint" class="w-full border p-1.5 rounded"></div>
-          <div><label class="block font-semibold text-gray-600 mb-1">Đến Ngày <span class="text-red-500">*</span></label><input type="date" id="hacLrToDate" class="w-full border p-1.5 rounded"></div>
-        </div>
-        <!-- Nghỉ theo giờ (HOURLY): đúng 1 ngày + giờ bắt đầu/kết thúc -->
-        <div id="hacLrHourlyWrap" class="hidden grid grid-cols-3 gap-2">
-          <div><label class="block font-semibold text-gray-600 mb-1">Ngày <span class="text-red-500">*</span></label><input type="date" id="hacLrHourlyDate" class="w-full border p-1.5 rounded"></div>
-          <div><label class="block font-semibold text-gray-600 mb-1">Từ Giờ <span class="text-red-500">*</span></label><input type="time" id="hacLrStartTime" class="w-full border p-1.5 rounded"></div>
-          <div><label class="block font-semibold text-gray-600 mb-1">Đến Giờ <span class="text-red-500">*</span></label><input type="time" id="hacLrEndTime" class="w-full border p-1.5 rounded"></div>
-        </div>
-        <div><label class="block font-semibold text-gray-600 mb-1">Lý Do</label><textarea id="hacLrReason" rows="2" class="w-full border p-1.5 rounded"></textarea></div>
+        <p id="hacLrSummary" role="status"></p>
+        <div id="hacLrFilesWrap" class="hidden"><label class="block font-semibold text-gray-700 mb-1" for="hacLrFiles">Giấy Tờ (nộp sau được)</label><input type="file" id="hacLrFiles" multiple accept=".pdf,.jpg,.jpeg,.png,.webp,.docx" class="w-full border p-1.5 rounded"></div>
+        <div><label class="block font-semibold text-gray-700 mb-1" for="hacLrReason">Lý Do</label><textarea id="hacLrReason" rows="2" maxlength="500" class="w-full border p-1.5 rounded"></textarea></div>
         <!-- class "contents" — cùng khuôn dynamicFieldsContainer_SUBMISSION, xem chú thích ở đó. -->
         <div id="dynamicFieldsContainer_HAC_LEAVE_REQUEST" class="contents"></div>
         <div class="flex gap-2">
           <button type="button" data-op="previewHacLeaveWorkflow" class="bg-gray-200 text-gray-700 px-3 py-2 rounded font-semibold hover:bg-gray-300">🔍 Xem Quy Trình</button>
-          <button type="submit" class="flex-1 bg-teal-600 text-white py-2 rounded font-semibold hover:bg-teal-700">Gửi Đơn</button>
+          <button type="submit" id="hacLrSubmit" class="flex-1 bg-teal-600 text-white py-2 rounded font-semibold hover:bg-teal-700 disabled:opacity-50">Gửi Đơn</button>
         </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal thêm/sửa loại nghỉ (Cấu Hình > Loại Nghỉ) -->
+  <div id="hacLeaveTypeModal" class="hidden fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center z-[60] p-4">
+    <div class="bg-white rounded-lg shadow-xl w-full max-w-md max-h-[92vh] overflow-y-auto p-4">
+      <div class="flex items-center justify-between mb-2"><h3 id="hacLtTitle" class="font-bold text-base text-gray-800"></h3><button type="button" data-op="closeHacLeaveType" aria-label="Đóng" class="text-gray-500 hover:text-gray-700 text-xl leading-none">✕</button></div>
+      <form data-op-submit="saveHacLeaveType" class="space-y-3 text-xs">
+        <input type="hidden" id="hacLtId">
+        <div><label class="block font-semibold text-gray-700 mb-1" for="hacLtLabel">Tên Loại Nghỉ <span class="text-red-500">*</span></label><input type="text" id="hacLtLabel" required maxlength="100" class="w-full border p-1.5 rounded"></div>
+        <div class="grid grid-cols-2 gap-2">
+          <div><label class="block font-semibold text-gray-700 mb-1" for="hacLtGroup">Nhóm</label><select id="hacLtGroup" class="w-full border p-1.5 rounded bg-white"></select></div>
+          <div><label class="block font-semibold text-gray-700 mb-1" for="hacLtPay">Tiền Lương</label><select id="hacLtPay" class="w-full border p-1.5 rounded bg-white"></select></div>
+        </div>
+        <div><div class="block font-semibold text-gray-700 mb-1">Nghỉ Theo <span class="text-red-500">*</span></div><div id="hacLtUnits" class="flex flex-wrap gap-4"></div></div>
+        <div><label class="block font-semibold text-gray-700 mb-1" for="hacLtMax">Số Ngày Tối Đa Mỗi Đơn (trống = không giới hạn)</label><input type="number" id="hacLtMax" min="0.5" max="240" step="0.5" class="w-full border p-1.5 rounded"></div>
+        <label class="flex items-center gap-2 font-semibold text-gray-700"><input type="checkbox" id="hacLtActive" class="w-4 h-4"> Đang dùng (bỏ tick thì nhân viên không chọn được nữa)</label>
+        <p id="hacLtMsg" role="alert" class="text-red-700 font-semibold empty:hidden"></p>
+        <button type="submit" class="w-full bg-teal-600 text-white py-2 rounded font-semibold hover:bg-teal-700">💾 Lưu</button>
       </form>
     </div>
   </div>
@@ -2068,9 +2081,9 @@
       <form id="hacAdjustLeaveBalanceForm" data-op-submit="submitHacAdjustLeaveBalance" class="space-y-2 text-xs">
         <input type="hidden" id="hacAdjLbId">
         <p id="hacAdjLbWho" class="text-gray-700"></p>
-        <div><label class="block font-semibold text-gray-600 mb-1" for="hacAdjLbTotalDays">Phép Cả Năm (gồm thâm niên tự tính)</label><input type="number" id="hacAdjLbTotalDays" required min="0" max="60" step="0.1" class="w-full border p-1.5 rounded"></div>
-        <div><label class="block font-semibold text-gray-600 mb-1" for="hacAdjLbExtraDays">Cộng Thêm</label><input type="number" id="hacAdjLbExtraDays" min="0" max="60" step="0.1" class="w-full border p-1.5 rounded"></div>
-        <div><label class="block font-semibold text-gray-600 mb-1" for="hacAdjLbCarryDays">Năm Trước Chuyển</label><input type="number" id="hacAdjLbCarryDays" min="0" max="60" step="0.1" class="w-full border p-1.5 rounded"></div>
+        <div><label class="block font-semibold text-gray-600 mb-1" for="hacAdjLbTotalDays">Phép Cả Năm (gồm thâm niên tự tính)</label><input type="number" id="hacAdjLbTotalDays" required min="0" max="60" step="0.01" class="w-full border p-1.5 rounded"></div>
+        <div><label class="block font-semibold text-gray-600 mb-1" for="hacAdjLbExtraDays">Cộng Thêm</label><input type="number" id="hacAdjLbExtraDays" min="0" max="60" step="0.01" class="w-full border p-1.5 rounded"></div>
+        <div><label class="block font-semibold text-gray-600 mb-1" for="hacAdjLbCarryDays">Năm Trước Chuyển</label><input type="number" id="hacAdjLbCarryDays" min="0" max="60" step="0.01" class="w-full border p-1.5 rounded"></div>
         <div class="flex gap-2">
           <button type="submit" class="flex-1 bg-teal-600 text-white py-2 rounded font-semibold hover:bg-teal-700">Lưu</button>
           <button type="button" data-op="deleteHacLeaveBalance" class="bg-gray-200 text-gray-700 px-3 py-2 rounded font-semibold hover:bg-gray-300">🗑️ Xoá</button>

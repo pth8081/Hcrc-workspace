@@ -1,6 +1,8 @@
 // routes/annualLeave.js — Phép năm cộng dần theo tháng, quy định phép, up phép bằng Excel và Báo Cáo Công & Phép. Mount tại /api/annual-leave.
 //   GET  /mine?day                     -> phép của chính mình
 //   GET  /report | /requests | /attendance (format=xlsx: xuất) -> báo cáo
+//   GET  /form ; POST /preview ; POST /leaves/:id/files -> form Đăng Ký Nghỉ, bổ sung giấy tờ
+//   GET/PUT /types             -> danh mục loại nghỉ (lib/leaveTypes.js)
 //   GET/PUT /policy ; GET /template?year ; POST /parse?year ; POST /import
 // Xem báo cáo: Quản Lý Công/Phép và Quản Trị xem toàn công ty; quyền hrAttendanceReport chỉ xem đơn vị của mình (ép ở máy chủ).
 const express = require('express');
@@ -19,6 +21,10 @@ const attendance = require('../lib/attendance');
 const overtime = require('../lib/overtime');
 const leave = require('../lib/annualLeave');
 const flow = require('../lib/attendanceFlow');
+const leaveTypes = require('../lib/leaveTypes');
+const { cleanFiles, MAX_FILES } = require('../lib/leaveFiles');
+const { queryRoster } = require('../lib/rosterStore');
+const { assertPayloadFileUrlsOwnedByUser } = require('../lib/uploadedFiles');
 const { FIELDS, MAX_DAYS, buildTemplate, parseFile, planItem } = require('../lib/annualLeaveImport');
 const { receiveUpload } = require('./objectCatalogImport');
 const { loadPeople, toEmployee, buildRows } = require('./attendanceBoard');
@@ -80,6 +86,68 @@ router.get('/mine', wrap('/mine', async (req, res) => {
   res.json({ year, accrual: rules.policy.accrual, leave: balance ? leave.summarize(balance, leaves, { ...rules, day, today: today() }) : null });
 }));
 
+// ===== Form Đăng Ký Nghỉ =====
+const comma = (n) => String(leave.round1(n)).replace('.', ',');
+const selfOnly = guard((u) => hasModuleAccessServer(u, 'hrAttendanceSelf'), 'Bạn không có quyền xem mục này');
+const typeView = (x) => ({ ...x, payText: leaveTypes.PAYS[x.pay], fixed: leaveTypes.FIXED.has(x.id) });
+async function loadMine(req) {
+  const [profiles, saved] = await Promise.all([getAppDataValue('employeeProfiles'), getAppDataValue(leaveTypes.CONFIG_KEY)]), me = (profiles || []).find(p => p.username && p.username === req.freshUser.username);
+  if (!me) throw new HttpError(400, 'Không tìm thấy hồ sơ nhân sự liên kết với tài khoản của bạn, vui lòng liên hệ Nhân Sự');
+  return { profiles, saved, me };
+}
+async function compOf(me, leaves) { return { credits: overtime.creditsOf(await queryOvertime({ employeeCodes: [me.employeeCode], settlement: 'COMP', allowMissing: true })), debits: overtime.debitsOf(leaves.filter(l => l.employeeCode === me.employeeCode)) }; }
+router.get('/form', selfOnly, wrap('/form', async (req, res) => {
+  const { saved, me } = await loadMine(req), [balances, leaves, rules] = await Promise.all([getAllForCollection('leaveBalances'), getAllForCollection('leaveRequests'), loadRules()]);
+  const day = today(), balance = balances.find(b => b.employeeCode === me.employeeCode && b.year === Number(day.slice(0, 4))), comp = await compOf(me, leaves);
+  res.json({ groups: leaveTypes.GROUPS, units: leaveTypes.UNITS, maxFiles: MAX_FILES, types: leaveTypes.resolveTypes(saved).filter(x => x.active).map(typeView), annual: balance ? leave.summarize(balance, leaves, { ...rules, day, today: day }).available : null, compLeft: overtime.compBalance(comp.credits, comp.debits, day).left });
+}));
+// Cho người nộp biết trước đơn này trừ bao nhiêu; cùng cách kiểm với lúc nộp thật (lib/createValidation.js).
+router.post('/preview', selfOnly, wrap('/preview', async (req, res) => {
+  const { profiles, saved, me } = await loadMine(req), isoDay = (d) => /^\d{4}-\d{2}-\d{2}$/.test(String(d || '')) && isDay(d), from = req.body?.fromDate, to = req.body?.unit && req.body.unit !== 'DAY' ? from : req.body?.toDate || from;
+  if (!isoDay(from) || !isoDay(to)) throw new HttpError(400, 'Ngày nghỉ không hợp lệ');
+  const [hrProcesses, shiftRoster, rules, attendanceHoConfig, shiftTemplates] = await Promise.all([getAllForCollection('hrProcesses'), queryRoster({ employeeCodes: [me.employeeCode], from, to }), loadRules(), getAppDataValue('attendanceHoConfig'), getAppDataValue('shiftTemplates')]);
+  const appData = { users: req.allUsers, employeeProfiles: profiles, hrProcesses, shiftRoster, attendanceHoConfig, shiftTemplates, publicHolidays: rules.publicHolidays, [leaveTypes.CONFIG_KEY]: saved };
+  const v = attendance.assertValidLeaveRequest(req.body, appData, attendance.resolveWorkModelForEmployeeCode(me.employeeCode, appData)), amount = v.unit === 'DAY' ? `${comma(v.daysCount)} ngày` : `${comma(v.hours)} giờ`;
+  let tone = 'ok', text;
+  if (v.leaveType === 'ANNUAL') {
+    const year = Number(v.fromDate.slice(0, 4)), balance = (await getAllForCollection('leaveBalances')).find(b => b.employeeCode === me.employeeCode && b.year === year);
+    if (!balance) throw new HttpError(400, `Bạn chưa có quỹ phép năm ${year}, vui lòng liên hệ Nhân Sự`);
+    const available = leave.assertCanRequest(balance, await getAllForCollection('leaveRequests'), v, { ...rules, today: today() });
+    text = `${v.unit === 'HOUR' ? `${amount}, trừ` : 'Trừ'} ${comma(v.daysCount)} ngày phép. Còn lại ${comma(available - v.daysCount)} ngày.`;
+  } else if (v.leaveType === 'COMP') {
+    const { credits, debits } = await compOf(me, await getAllForCollection('leaveRequests')), now = overtime.compBalance(credits, debits, today()), after = overtime.compBalance(credits, [...debits, { id: Infinity, day: v.fromDate, until: v.toDate, hours: v.compHours }], today());
+    if (after.shortfall > now.shortfall) throw new HttpError(400, `Quỹ nghỉ bù không đủ: cần ${comma(v.compHours)} giờ, còn ${comma(now.left)} giờ`);
+    text = `Trừ ${comma(v.compHours)} giờ nghỉ bù. Còn lại ${comma(now.left - v.compHours)} giờ.`;
+  } else {
+    tone = { COMPANY: 'ok', NONE: 'warn', BHXH: 'info' }[v.pay];
+    text = `${amount}, ${{ COMPANY: 'hưởng nguyên lương', NONE: 'không hưởng lương', BHXH: 'BHXH chi trả' }[v.pay]}. Không trừ phép năm.`;
+  }
+  res.json({ tone, text, unit: v.unit, daysCount: v.daysCount, startTime: v.startTime || null, endTime: v.endTime || null });
+}));
+// Bổ sung giấy tờ sau khi nộp: chỉ đơn của chính mình, còn chờ hoặc đã duyệt.
+router.post('/leaves/:id/files', selfOnly, wrap('/leaves/files', async (req, res) => {
+  const id = Number(req.params.id), add = cleanFiles(req.body?.files), { me } = await loadMine(req);
+  if (!Number.isFinite(id) || !add.length) throw new HttpError(400, 'Vui lòng chọn tệp');
+  await assertPayloadFileUrlsOwnedByUser({ files: add }, req.freshUser);
+  const item = await withLockedRecordForCollection('leaveRequests', id, (l) => {
+    if (l.employeeCode !== me.employeeCode) throw new HttpError(403, 'Bạn chỉ được thêm giấy tờ vào đơn của mình');
+    if (!['PENDING', 'APPROVED'].includes(l.status)) throw new HttpError(400, 'Đơn này đã kết thúc, không thêm giấy tờ được');
+    return { ...l, files: cleanFiles([...(l.files || []), ...add]), updatedAt: attendance.nowVN() };
+  });
+  log(req, 'LEAVE_FILES', id, `Bổ sung ${add.length} giấy tờ cho đơn nghỉ ${vn(item.fromDate)}`);
+  res.json({ ok: true, files: item.files });
+}));
+
+// ===== Danh mục loại nghỉ =====
+router.get('/types', manageOnly, wrap('/types', async (req, res) => { res.json({ groups: leaveTypes.GROUPS, units: leaveTypes.UNITS, pays: leaveTypes.PAYS, types: leaveTypes.resolveTypes(await getAppDataValue(leaveTypes.CONFIG_KEY)).map(typeView) }); }));
+router.put('/types', manageOnly, wrap('/types', async (req, res) => {
+  await setAppDataValueIfMissing(leaveTypes.CONFIG_KEY, []);
+  let type, saved;
+  await withLockedAppDataValue(leaveTypes.CONFIG_KEY, (cur) => { type = leaveTypes.cleanType(req.body, cur); saved = leaveTypes.saveType(cur, type); return saved; });
+  log(req, 'LEAVE_TYPE', type.id, `${req.body?.id ? 'Sửa' : 'Thêm'} loại nghỉ "${type.label}": ${leaveTypes.PAYS[type.pay]}, ${type.units.map(u => leaveTypes.UNITS[u].toLowerCase()).join(', ')}, ${type.maxDays === null ? 'không giới hạn ngày' : `tối đa ${comma(type.maxDays)} ngày`}${type.active ? '' : ', NGỪNG DÙNG'}`);
+  res.json({ ok: true, types: leaveTypes.resolveTypes(saved).map(typeView) });
+}));
+
 // ===== Báo cáo =====
 const STATUS = {
   OUT: r => r.leave && r.leave.available <= 0, HAS: r => r.leave && r.leave.available > 0, PENDING: r => r.leave && r.leave.pending > 0,
@@ -115,27 +183,26 @@ router.get('/report', reportOnly, exportLimiter, wrap('/report', async (req, res
   ]);
 }));
 
-const TYPE_TEXT = { ANNUAL: 'Phép năm', UNPAID: 'Nghỉ không lương', SICK: 'Nghỉ ốm', PERSONAL: 'Nghỉ việc riêng', HOURLY: 'Nghỉ theo giờ', COMP: 'Nghỉ bù', COMP_HOURLY: 'Nghỉ bù theo giờ' };
 const REQUEST_STATUS = { PENDING: 'Chờ duyệt', APPROVED: 'Đã duyệt', REJECTED: 'Từ chối', CANCELLED: 'Đã huỷ' };
 router.get('/requests', reportOnly, exportLimiter, wrap('/requests', async (req, res) => {
   const from = String(req.query.from || ''), to = String(req.query.to || '');
   if (!isDay(from) || !isDay(to) || to < from) throw new HttpError(400, 'Khoảng ngày không hợp lệ');
   if ((Date.parse(to) - Date.parse(from)) / 86400000 > 366) throw new HttpError(400, 'Chọn tối đa một năm mỗi lần xem');
   const { staff } = await loadScope(req), people = new Map(staff.map(e => [e.code, e])), type = String(req.query.type || ''), status = String(req.query.status || '');
-  const rows = (await getAllForCollection('leaveRequests')).filter(l => people.has(l.employeeCode) && l.fromDate <= to && (l.toDate || l.fromDate) >= from && (!type || l.leaveType === type) && (!status || l.status === status))
+  const rows = (await getAllForCollection('leaveRequests')).filter(l => people.has(l.employeeCode) && l.fromDate <= to && (l.toDate || l.fromDate) >= from && (!type || (l.typeId || l.leaveType) === type || l.leaveType === type) && (!status || l.status === status))
     .sort((a, b) => b.fromDate.localeCompare(a.fromDate) || a.employeeCode.localeCompare(b.employeeCode))
     .map(l => {
-      const e = people.get(l.employeeCode), hours = attendance.isHourlyLeave(l.leaveType) ? leave.round1((attendance.timeStrToMinutes(l.endTime) - attendance.timeStrToMinutes(l.startTime)) / 60) : null;
-      return { id: l.id, code: e.code, name: e.name, dept: e.dept, type: TYPE_TEXT[l.leaveType] || l.leaveType, from: l.fromDate, to: l.toDate || l.fromDate, time: hours !== null ? `${l.startTime} – ${l.endTime}` : '', amount: hours !== null ? `${String(hours).replace('.', ',')} giờ` : `${String(l.daysCount).replace('.', ',')} ngày`, status: l.status, statusText: REQUEST_STATUS[l.status] || l.status, approver: l.approverName || '', reason: l.reason || '', submittedAt: l.createdAt || '', available: l.availableAtSubmit ?? null };
+      const e = people.get(l.employeeCode), hours = attendance.isHourlyLeave(l) ? l.hours ?? leave.round1((attendance.timeStrToMinutes(l.endTime) - attendance.timeStrToMinutes(l.startTime)) / 60) : null;
+      return { id: l.id, code: e.code, name: e.name, dept: e.dept, type: leaveTypes.labelOf(l), files: l.files || [], from: l.fromDate, to: l.toDate || l.fromDate, time: hours !== null ? `${l.startTime} – ${l.endTime}` : '', amount: hours !== null ? `${String(hours).replace('.', ',')} giờ` : `${String(l.daysCount).replace('.', ',')} ngày`, status: l.status, statusText: REQUEST_STATUS[l.status] || l.status, approver: l.approverName || '', reason: l.reason || '', submittedAt: l.createdAt || '', available: l.availableAtSubmit ?? null };
     });
   if (req.query.format === 'xlsx') {
     if (rows.length > MAX_EXPORT) throw new HttpError(400, 'Có quá nhiều đơn, vui lòng chọn khoảng ngày ngắn hơn');
     return sendXlsx(res, `DonNghi_${from}_${to}`, [{ sheetName: 'DonNghi', columns: [['Mã NV', 'code'], ['Họ Tên', 'name', 28], ['Đơn Vị', 'dept', 28], ['Loại Nghỉ', 'type', 20], ['Từ Ngày', 'from'], ['Đến Ngày', 'to'], ['Giờ', 'time', 16], ['Số Ngày/Giờ', 'amount'], ['Tình Trạng', 'statusText'], ['Người Duyệt', 'approver', 24], ['Lý Do', 'reason', 36], ['Nộp Lúc', 'submittedAt', 20], ['Được Đăng Ký Lúc Nộp', 'available', 22]], rows: rows.map(r => ({ ...r, from: vn(r.from), to: vn(r.to) })) }]);
   }
-  res.json({ rows: rows.slice(0, MAX_LIST), total: rows.length, types: TYPE_TEXT, statuses: REQUEST_STATUS });
+  res.json({ rows: rows.slice(0, MAX_LIST), total: rows.length, types: { ...Object.fromEntries(leaveTypes.resolveTypes(await getAppDataValue(leaveTypes.CONFIG_KEY)).map(x => [x.id, x.label])), PERSONAL: 'Việc riêng (tất cả)', HOURLY: 'Nghỉ theo giờ (đơn cũ)' }, statuses: REQUEST_STATUS });
 }));
 
-const WORK_COLUMNS = [['Mã NV', 'code'], ['Họ Tên', 'name', 28], ['Đơn Vị', 'dept', 28], ['Ngày Đi Làm', 'worked'], ['Tổng Giờ', 'hours'], ['Đi Muộn', 'late'], ['Về Sớm', 'early'], ['Thiếu Giờ Chấm', 'missing', 16], ['Vắng', 'absent'], ['Phép Năm', 'annual'], ['Nghỉ Bù', 'comp'], ['Nghỉ Ốm', 'sick'], ['Không Lương, Việc Riêng', 'unpaid', 24], ['Công Tác', 'trip'], ['Giờ Làm Thêm Đã Chốt', 'overtime', 22], ['Chờ Giải Trình', 'need', 16]];
+const WORK_COLUMNS = [['Mã NV', 'code'], ['Họ Tên', 'name', 28], ['Đơn Vị', 'dept', 28], ['Ngày Đi Làm', 'worked'], ['Tổng Giờ', 'hours'], ['Đi Muộn', 'late'], ['Về Sớm', 'early'], ['Thiếu Giờ Chấm', 'missing', 16], ['Vắng', 'absent'], ['Phép Năm', 'annual'], ['Nghỉ Bù', 'comp'], ['Việc Riêng Có Lương', 'paid', 20], ['Ốm, Chế Độ BHXH', 'sick', 18], ['Không Lương', 'unpaid'], ['Công Tác', 'trip'], ['Giờ Làm Thêm Đã Chốt', 'overtime', 22], ['Chờ Giải Trình', 'need', 16]];
 router.get('/attendance', reportOnly, exportLimiter, wrap('/attendance', async (req, res) => {
   const month = String(req.query.month || ''), from = `${month}-01`;
   if (!isDay(from)) throw new HttpError(400, 'Tháng không hợp lệ');
@@ -143,10 +210,10 @@ router.get('/attendance', reportOnly, exportLimiter, wrap('/attendance', async (
   const [board, extra] = staff.length ? await Promise.all([buildRows(staff, from, to), queryOvertime({ from, to, statuses: ['SETTLED'], allowMissing: true })]) : [{ rows: [] }, []];
   const own = byPerson(board.rows), hoursOf = extra.reduce((m, r) => m.set(r.employeeCode, (m.get(r.employeeCode) || 0) + (r.result?.hours || 0)), new Map());
   const rows = staff.map(e => {
-    const list = own.get(e.code) || [], n = (f) => list.filter(f).length, off = (...t) => n(r => (r.status === 'LEAVE' || r.status === 'TRIP') && t.includes(r.statusText)), work = list.filter(r => r.in || r.out);
+    const list = own.get(e.code) || [], n = (f) => list.filter(f).length, days = (k) => leave.round1(list.reduce((t, r) => t + (r.off?.[k] || 0), 0)), work = list.filter(r => r.in || r.out);
     return {
       code: e.code, name: e.name, dept: e.dept, worked: work.length, hours: overtime.round2(work.reduce((s, r) => s + (Number(r.hours) || 0), 0)), late: n(r => r.flags.includes('LATE')), early: n(r => r.flags.includes('EARLY')), missing: n(r => r.flags.includes('MISSING')), absent: n(r => r.flags.includes('ABSENT')),
-      annual: off('Nghỉ phép năm'), comp: off('Nghỉ bù'), sick: off('Nghỉ ốm'), unpaid: off('Nghỉ không lương', 'Nghỉ việc riêng'), trip: off('Công tác'), overtime: overtime.round2(hoursOf.get(e.code) || 0), need: n(r => r.result === 'NEED')
+      annual: days('ANNUAL'), comp: days('COMP'), paid: days('PAID'), sick: days('SICK'), unpaid: days('UNPAID'), trip: n(r => r.status === 'TRIP' && r.statusText === 'Công tác'), overtime: overtime.round2(hoursOf.get(e.code) || 0), need: n(r => r.result === 'NEED')
     };
   }).sort((a, b) => a.dept.localeCompare(b.dept, 'vi') || a.code.localeCompare(b.code));
   if (req.query.format === 'xlsx') return sendXlsx(res, `CongThang_${month}`, [{ sheetName: 'CongThang', columns: WORK_COLUMNS, rows }]);

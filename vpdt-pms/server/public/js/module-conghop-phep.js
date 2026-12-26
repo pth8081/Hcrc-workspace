@@ -29,18 +29,6 @@ async function loadHacMyLeave() {
     + card('bg-amber-50 border-amber-200', 'Phép năm trước còn dùng được', hacDays(l.carryLeft), l.carryExpired > 0 ? `Đã hết hạn ${hacDays(l.carryExpired)} từ ${formatDateVN(l.carryUntil)}` : l.carry > 0 ? `Có ${hacNum(l.carry)}, hạn dùng ${formatDateVN(l.carryUntil)}` : 'Không có phép chuyển sang')
     + card('bg-blue-50 border-blue-200', 'Phép còn nếu tính cả năm', hacDays(l.yearLeft), `Cả năm ${hacDays(l.total)}${plus ? `, gồm ${plus}` : ''}`);
 }
-// Form nộp đơn: phép năm được đăng ký tính theo tháng nghỉ, gối nhiều nhất một tháng so với hôm nay.
-async function updateHacLeaveHint() {
-  const type = hacVal('hacLrType'), hint = document.getElementById('hacLrAnnualHint'), day = hacVal('hacLrFromDate') || hacLocalDay(new Date()), last = hacLatest('hint');
-  hint.classList.toggle('hidden', type !== 'ANNUAL');
-  if (type !== 'ANNUAL') return;
-  hint.textContent = '⏳ Đang xem số phép...';
-  try {
-    const d = await hacLeaveApi('/mine', { day });
-    if (last()) hint.textContent = d.leave ? `Phép được đăng ký${d.accrual === 'MONTHLY' ? ` cho ngày nghỉ trong tháng ${d.leave.month}/${d.year}` : ` năm ${d.year}`}: ${hacDays(d.leave.available)}.${d.leave.openMonth !== null ? ` Bây giờ ${d.leave.openMonth ? `chỉ dùng được phép đến hết tháng ${d.leave.openMonth}/${d.year}` : `chưa dùng được phép của năm ${d.year}`}.` : ''}` : `Bạn chưa có quỹ phép năm ${d.year}, vui lòng liên hệ Nhân Sự.`;
-  } catch (err) { if (last()) hint.textContent = `⛔ ${err.message}`; }
-}
-
 // ----- Quản Lý: bảng phép và nghỉ bù -----
 let hacMgrLeave = null;
 const hacMgrLeaveYear = () => Number(hacVal('hacMgrLeaveYear')) || new Date().getFullYear();
@@ -74,7 +62,7 @@ function openHacAdjustLeaveBalanceModal(code) {
   for (const [id, v] of [['hacAdjLbTotalDays', hacRound(r.leave.base + r.leave.senior)], ['hacAdjLbExtraDays', r.leave.extra], ['hacAdjLbCarryDays', r.leave.carry]]) { const el = document.getElementById(id); el.value = v; el.dataset.old = v; }
   document.getElementById('hacAdjustLeaveBalanceModal').classList.remove('hidden');
 }
-const hacRound = (n) => Math.round(n * 10) / 10;
+const hacRound = (n) => Math.round(n * 100) / 100;
 function closeHacAdjustLeaveBalanceModal() { document.getElementById('hacAdjustLeaveBalanceModal').classList.add('hidden'); }
 async function submitHacAdjustLeaveBalance(e) {
   e.preventDefault();
@@ -186,7 +174,8 @@ async function loadHacReportRequests() {
   const note = document.getElementById('hacRqNote'), body = document.getElementById('hacRqBody'), last = hacLatest('requests');
   note.textContent = '⏳ Đang tải...'; let d;
   try { d = await hacLeaveApi('/requests', hacRequestQuery()); if (!last()) return; } catch (err) { if (last()) { body.innerHTML = ''; note.textContent = `⛔ ${err.message}`; } return; }
-  body.innerHTML = d.rows.slice(0, HAC_REPORT_PAGE).map(r => `<tr class="border-b hover:bg-gray-50">${hacTd([hacPerson(r), escapeHtml(r.dept), escapeHtml(r.type), `${formatDateVN(r.from)}${r.to !== r.from ? ` – ${formatDateVN(r.to)}` : ''}${r.time ? `<br>${escapeHtml(r.time)}` : ''}`, escapeHtml(r.amount), hacChip({ PENDING: 'a', APPROVED: 'g', REJECTED: 'r' }[r.status] || 'x', escapeHtml(r.statusText)), escapeHtml(r.approver), r.available === null ? '—' : hacDays(r.available)])}</tr>`).join('');
+  const sel = document.getElementById('hacRqType'), cur = sel.value; sel.innerHTML = `<option value="">-- Tất cả --</option>${Object.entries(d.types).map(([k, t]) => `<option value="${escapeHtml(k)}">${escapeHtml(t)}</option>`).join('')}`; sel.value = cur;
+  body.innerHTML = d.rows.slice(0, HAC_REPORT_PAGE).map(r => `<tr class="border-b hover:bg-gray-50">${hacTd([hacPerson(r), escapeHtml(r.dept), escapeHtml(r.type) + hacLeaveFiles(r), `${formatDateVN(r.from)}${r.to !== r.from ? ` – ${formatDateVN(r.to)}` : ''}${r.time ? `<br>${escapeHtml(r.time)}` : ''}`, escapeHtml(r.amount), hacChip({ PENDING: 'a', APPROVED: 'g', REJECTED: 'r' }[r.status] || 'x', escapeHtml(r.statusText)), escapeHtml(r.approver), r.available === null ? '—' : hacDays(r.available)])}</tr>`).join('');
   note.textContent = d.total ? hacMore(d.total, Math.min(d.total, HAC_REPORT_PAGE)) : 'Không có đơn nào trong khoảng ngày này.';
 }
 function exportHacReportRequests() { return downloadFileFromServerGet(hacLeaveUrl('/requests', { ...hacRequestQuery(), format: 'xlsx' }), `DonNghi_${hacVal('hacRqFrom')}_${hacVal('hacRqTo')}.xlsx`); }
@@ -196,7 +185,7 @@ async function loadHacReportWork() {
   note.textContent = '⏳ Đang tải...'; let d;
   try { d = await hacLeaveApi('/attendance', hacWorkQuery()); if (!last()) return; } catch (err) { if (last()) { body.innerHTML = ''; note.textContent = `⛔ ${err.message}`; } return; }
   const bad = (n) => (n ? `<b class="text-red-700">${n}</b>` : '0');
-  body.innerHTML = d.rows.slice(0, HAC_REPORT_PAGE).map(r => `<tr class="border-b hover:bg-gray-50">${hacTd([hacPerson(r), escapeHtml(r.dept), r.worked, hacNum(r.hours), bad(r.late), bad(r.early), bad(r.missing), bad(r.absent), r.annual, r.comp, r.sick, r.unpaid, r.trip, `${hacNum(r.overtime)} giờ`])}</tr>`).join('');
+  body.innerHTML = d.rows.slice(0, HAC_REPORT_PAGE).map(r => `<tr class="border-b hover:bg-gray-50">${hacTd([hacPerson(r), escapeHtml(r.dept), r.worked, hacNum(r.hours), bad(r.late), bad(r.early), bad(r.missing), bad(r.absent), hacNum(r.annual), hacNum(r.comp), hacNum(r.paid), hacNum(r.sick), hacNum(r.unpaid), r.trip, `${hacNum(r.overtime)} giờ`])}</tr>`).join('');
   note.textContent = d.rows.length ? hacMore(d.rows.length, Math.min(d.rows.length, HAC_REPORT_PAGE)) : 'Không có nhân viên nào khớp.';
 }
 function exportHacReportWork() { return downloadFileFromServerGet(hacLeaveUrl('/attendance', { ...hacWorkQuery(), format: 'xlsx' }), `CongThang_${hacVal('hacRwMonth')}.xlsx`); }

@@ -334,7 +334,12 @@ router.post('/:module', async (req, res) => {
     // (tạo công tay) cần payrollPeriods để chặn tạo công cho ngày rơi vào kỳ lương đã Chốt/Công bố (cùng
     // kiểm tra đã có ở API máy chấm công vật lý — xem findLockedPayrollPeriodForDate() ở lib/payroll.js).
     if (moduleKey === 'attendanceRecords') appData.payrollPeriods = await getAllForCollection('payrollPeriods');
-    if (moduleKey === 'leaveRequests') appData.leaveBalances = await getAllForCollection('leaveBalances');
+    if (moduleKey === 'leaveRequests') {
+      appData.leaveBalances = await getAllForCollection('leaveBalances');
+      // Ca của chính người nộp: nửa ngày là mấy giờ, thứ 7/chủ nhật có phải đi làm không.
+      const own = (appData.employeeProfiles || []).find(p => p.username === req.freshUser.username), d = [req.body?.fromDate, req.body?.toDate || req.body?.fromDate].map(x => String(x || ''));
+      appData.shiftRoster = own && d.every(x => /^\d{4}-\d{2}-\d{2}$/.test(x) && !Number.isNaN(Date.parse(x))) ? await queryRoster({ employeeCodes: [own.employeeCode], from: d[0], to: d[1] }) : [];
+    }
     // Ngày công ghi tay "Tăng ca": không được trùng ngày đã chốt đơn làm thêm (trả tiền hai lần).
     if (moduleKey === 'attendanceRecords' && req.body?.recordTypeInput === 'OVERTIME') appData.settledOvertime = await queryOvertime({ employeeCodes: [String(req.body.employeeCode || '').trim()], statuses: ['SETTLED'], allowMissing: true });
     if (moduleKey === 'shiftSwapRequests') appData.shiftRoster = await queryRoster({ ids: [req.body?.requesterRosterId] });

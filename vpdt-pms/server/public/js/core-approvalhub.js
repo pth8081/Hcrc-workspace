@@ -398,7 +398,7 @@ function getMyPendingApprovals(user) {
       // myAction do máy chủ tính theo Quy Trình Duyệt. Đơn chỉ duyệt thay được (đang chờ quản lý) không đưa vào đây.
       (DB.leaveRequests || []).filter(r => r.status === 'PENDING' && r.myAction === 'TURN' && r.employeeCode !== myCode).forEach(r => {
         items.push({
-          type: 'leaveRequest', typeLabel: '🏖️ Nghỉ Phép', code: r.employeeCode, title: `${r.employeeCode}${r.employeeName ? ` ${r.employeeName}` : ''}: ${HAC_LEAVE_TYPE_LABELS[r.leaveType] || r.leaveType} (${r.fromDate} → ${r.toDate})`, dept: r.dept,
+          type: 'leaveRequest', typeLabel: '🏖️ Nghỉ Phép', code: r.employeeCode, title: `${r.employeeCode}${r.employeeName ? ` ${r.employeeName}` : ''}: ${hacLeaveName(r)} (${r.fromDate} → ${r.toDate})`, dept: r.dept,
           submitter: resolveApprovalHubSubmitter(r, 'creator', 'creatorName'),
           stepLabel: '', createdAt: r.createdAt,
           statusBadge: approvalHubPendingBadge(),

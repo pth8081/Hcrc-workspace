@@ -27,7 +27,7 @@ function assertRange(from, to, maxDays = MAX_DAYS) {
   return listDays(from, to);
 }
 const vnDay = (d) => d.split('-').reverse().join('/');
-const isFullDayLeave = (l) => l.status === 'APPROVED' && !isHourlyLeave(l.leaveType);
+const isFullDayLeave = (l) => l.status === 'APPROVED' && !isHourlyLeave(l);
 function mondayOf(day) { const d = new Date(`${day}T00:00:00`); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return localDateStr(d); }
 const activeShifts = (templates) => (templates || []).filter(t => t && t.isActive !== false && norm(t.shiftCode));
 
