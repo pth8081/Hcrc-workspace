@@ -37,7 +37,7 @@ const shiftTemplates = [{ id: 1, shiftCode: 'CA1', shiftName: 'Ca Sáng', startT
   const text = (s) => page.evaluate(q => document.querySelector(q).innerText, s);
 
   await run.run('Mẫu Ca: thêm ca gãy chấm 4 lần; ô buổi 2 chỉ hiện khi tick; mở lại đúng dữ liệu; đổi về ca thường thì bỏ buổi 2', async () => {
-    await login(HR, 'MANAGE'); await pane('Mẫu Ca'); await page.click('[data-op="openHacShiftTemplateModal"]');
+    await login(HR, 'CONFIG'); await pane('Mẫu Ca'); await page.click('[data-op="openHacShiftTemplateModal"]');
     assert(!(await page.isVisible('#hacStStartTime2')));
     for (const [id, v] of Object.entries({ ShiftCode: 'GAY', ShiftName: 'Ca Gãy', StartTime: '06:00', EndTime: '10:00', StandardHours: '8' })) await page.fill('#hacSt' + id, v);
     await page.check('#hacStIsSplit'); await page.fill('#hacStStartTime2', '16:00'); await page.fill('#hacStEndTime2', '20:00'); await shot('1-mau-ca-gay');

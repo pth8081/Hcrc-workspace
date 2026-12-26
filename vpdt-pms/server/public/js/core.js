@@ -2712,7 +2712,7 @@ const BUSINESS_MODULES = [
   { key: 'hrAttendanceSelf', label: 'Công & Phép — Của Tôi', parent: 'hrAttendance' },
   { key: 'hrAttendanceApproveTab', label: 'Công & Phép — Duyệt Đơn', parent: 'hrAttendance' },
   { key: 'hrAttendanceRosterTab', label: 'Công & Phép — Lịch Trực/Ca', parent: 'hrAttendance' },
-  { key: 'hrAttendanceManageTab', label: 'Công & Phép — Quản Lý', parent: 'hrAttendance' },
+  { key: 'hrAttendanceManageTab', label: 'Công & Phép — Quản Lý, Cấu Hình', parent: 'hrAttendance' },
   // "Lương" — module con MỚI của "Nhân Sự" (Module Lương, xem lib/payroll.js đầu file phía server).
   // MỞ CHO MỌI NGƯỜI (cùng khuôn hrProfile/hrAttendance) vì mọi nhân viên đều tự xem phiếu lương CỦA
   // CHÍNH MÌNH — khối "Quản Lý Kỳ Lương" tự ẩn/hiện theo hrPayrollManage/hrPayrollApprove, xem

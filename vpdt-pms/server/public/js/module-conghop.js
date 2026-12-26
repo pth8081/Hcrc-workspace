@@ -6,8 +6,8 @@
 //   APPROVE - "Duyệt Nghỉ Phép": quản lý trực tiếp có quyền hrLeaveApprove (+ HR/admin).
 //   ROSTER  - "Phân Ca Siêu Thị": Quản Lý Siêu Thị (hrShiftRosterManage lập lịch / hrShiftRosterImport up file / hrShiftSwapApprove
 //             duyệt đổi ca — 2 quyền độc lập, 1 người có thể chỉ có 1 trong 2) + HR/admin (cả 2).
-//   MANAGE  - "Quản Lý & Cấu Hình": HR (hrAttendanceManage) — chấm công toàn công ty, phép năm, cấu hình
-//             giờ hành chính/ngày lễ/mẫu ca, API key máy chấm công.
+//   MANAGE  - "Quản Lý": HR (hrAttendanceManage) — bảng công toàn công ty, chốt làm thêm, nghỉ phép & nghỉ bù, lượt chấm gốc.
+//   CONFIG  - "Cấu Hình": cùng quyền với MANAGE — giờ hành chính/ngày lễ/mẫu ca/hệ số làm thêm/máy chấm công.
 // Toàn bộ collection dbo.Records (attendanceRecords/leaveBalances/leaveRequests/shiftRoster/
 // shiftSwapRequests) đã được SERVER lọc quyền xem sẵn trong GET /api/data (xem routes/data.js) — client
 // chỉ cần lọc thêm theo "của tôi" (so DB.myEmployeeCode) hoặc hiển thị nguyên những gì server đã trả về,
@@ -42,7 +42,7 @@ const hasHacDirectReports = (user) => !!user && (DB.users || []).some(u => u.man
 const canOpenHacApprove = (user) => canApproveHacLeave(user) || hasHacDirectReports(user);
 function canApproveHacLeave(user) { return !!(user?.perms?.admin || user?.perms?.hrAttendanceManage || user?.perms?.hrLeaveApprove); }
 function canManageHacRoster(user) { return !!(user?.perms?.admin || user?.perms?.hrAttendanceManage || user?.perms?.hrShiftRosterManage); }
-// Lịch và up file của mọi siêu thị cần cả tab Quản Lý & Cấu Hình (khớp routes/shiftRosterImport.js).
+// Lịch và up file của mọi siêu thị cần cả tab Quản Lý (khớp routes/shiftRosterImport.js).
 function isHacRosterCompanyWide(user) { return !!(user?.perms?.admin || (user?.perms?.hrAttendanceManage && hasModuleAccess(user, 'hrAttendanceManageTab'))); }
 function canImportHacRoster(user) { return isHacRosterCompanyWide(user) || !!user?.perms?.hrShiftRosterImport; }
 function canViewHacRosterGrid(user) { return canImportHacRoster(user) || !!user?.perms?.hrShiftRosterManage; }
@@ -118,8 +118,8 @@ function renderHrAttendanceModule() {
   document.getElementById('btnHacViewSelf').classList.toggle('hidden', !canSelf);
   document.getElementById('btnHacViewApprove').classList.toggle('hidden', !canApprove);
   document.getElementById('btnHacViewRoster').classList.toggle('hidden', !canRoster);
-  document.getElementById('btnHacViewManage').classList.toggle('hidden', !canManageView);
-  const hacViewOrder = [['SELF', canSelf], ['APPROVE', canApprove], ['ROSTER', canRoster], ['MANAGE', canManageView]];
+  ['btnHacViewManage', 'btnHacViewConfig'].forEach(id => document.getElementById(id).classList.toggle('hidden', !canManageView));
+  const hacViewOrder = [['SELF', canSelf], ['APPROVE', canApprove], ['ROSTER', canRoster], ['MANAGE', canManageView], ['CONFIG', canManageView]];
   const curHacView = hacViewOrder.find(([v]) => v === activeHrAttendanceView);
   if (!curHacView || !curHacView[1]) {
     const fallback = hacViewOrder.find(([, ok]) => ok);
@@ -128,10 +128,13 @@ function renderHrAttendanceModule() {
   setHrAttendanceView(activeHrAttendanceView);
 }
 
-// Tab con của "Quản Lý & Cấu Hình" — cơ chế dùng chung, xem PANE_GROUPS ở core.js.
+// Tab con của "Quản Lý" và "Cấu Hình": hai tab lớn dùng chung khung #hacViewManage, khác nhau danh sách tab con. Xem PANE_GROUPS ở core.js.
 PANE_GROUPS.hrAttendance = {
   barId: 'hacManagePaneBar', rootId: 'hacViewManage', tab: () => activeHrAttendanceView,
-  panes: { MANAGE: [['ATTENDANCE', '🕐 Bảng Công'], ['OTSETTLE', '⏱️ Chốt Làm Thêm'], ['PUNCH', '🧾 Lượt Chấm Gốc'], ['LEAVE', '🌴 Nghỉ Phép & Nghỉ Bù'], ['OTCOMP', '🌙 Quỹ Nghỉ Bù'], ['HOURS', '⚙️ Giờ Hành Chính & Ngày Lễ'], ['SHIFT', '🕒 Mẫu Ca'], ['OTCONFIG', '📐 Hệ Số Làm Thêm'], ['DEVICE', '🔗 Máy Chấm Công']] },
+  panes: {
+    MANAGE: [['ATTENDANCE', '🕐 Bảng Công'], ['OTSETTLE', '⏱️ Chốt Làm Thêm'], ['LEAVE', '🌴 Nghỉ Phép & Nghỉ Bù'], ['OTCOMP', '🌙 Quỹ Nghỉ Bù'], ['PUNCH', '🧾 Lượt Chấm Gốc']],
+    CONFIG: [['HOURS', '🏢 Giờ Hành Chính & Ngày Lễ'], ['SHIFT', '🕒 Mẫu Ca'], ['OTCONFIG', '📐 Hệ Số Làm Thêm'], ['DEVICE', '🔗 Máy Chấm Công']]
+  },
   onShow: { OTSETTLE: () => loadHacOtSettle(), OTCOMP: () => loadHacOtComp(), OTCONFIG: () => loadHacOtConfig() }
 };
 let hacOtPending = null; // null = chưa tải
@@ -151,7 +154,8 @@ PANE_GROUPS.hrRoster = {
   // Không đếm đơn của chính mình (server không cho tự duyệt), giống Trung tâm Phê Duyệt.
   pending: () => ({ SWAP: (DB.shiftSwapRequests || []).filter(s => s.status === 'PENDING' && (!DB.myEmployeeCode || ![s.requesterEmployeeCode, s.targetEmployeeCode].includes(DB.myEmployeeCode))).length })
 };
-const HAC_VIEW_IDS = { SELF: 'Self', APPROVE: 'Approve', ROSTER: 'Roster', MANAGE: 'Manage' };
+const HAC_VIEW_IDS = { SELF: 'Self', APPROVE: 'Approve', ROSTER: 'Roster', MANAGE: 'Manage', CONFIG: 'Config' };
+const hacViewRootId = (v) => `hacView${v === 'CONFIG' ? 'Manage' : HAC_VIEW_IDS[v]}`;
 function setHrAttendanceView(view) {
   // LỖ HỔNG THẬT ĐÃ VÁ (10/2026, phát hiện qua rà soát phân quyền/module-visibility): hàm này TRƯỚC ĐÂY
   // tin tưởng mù quáng tham số `view`, chỉ renderHrAttendanceModule() (gọi trước đó) mới lọc theo quyền
@@ -168,15 +172,16 @@ function setHrAttendanceView(view) {
     ROSTER: hasModuleAccess(currentUser, 'hrAttendanceRosterTab') && (canViewHacRosterGrid(currentUser) || canApproveHacSwap(currentUser)),
     MANAGE: hasModuleAccess(currentUser, 'hrAttendanceManageTab') && canManageHacAttendance(currentUser)
   };
+  hacViewAllowed.CONFIG = hacViewAllowed.MANAGE;
   if (!hacViewAllowed[view]) {
-    const fallback = ['SELF', 'APPROVE', 'ROSTER', 'MANAGE'].find(v => hacViewAllowed[v]);
-    if (!fallback) return; // Không có quyền vào BẤT KỲ view nào trong 4 view — không vẽ/hiện gì cả.
+    const fallback = ['SELF', 'APPROVE', 'ROSTER', 'MANAGE', 'CONFIG'].find(v => hacViewAllowed[v]);
+    if (!fallback) return; // Không có quyền vào BẤT KỲ view nào — không vẽ/hiện gì cả.
     view = fallback;
   }
   activeHrAttendanceView = view;
   hacDirectoryTried = false;
   Object.entries(HAC_VIEW_IDS).forEach(([v, id]) => {
-    document.getElementById(`hacView${id}`).classList.toggle('hidden', v !== view);
+    if (v !== 'CONFIG') document.getElementById(hacViewRootId(v)).classList.toggle('hidden', hacViewRootId(v) !== hacViewRootId(view));
     const btn = document.getElementById(`btnHacView${id}`);
     if (!btn) return;
     btn.classList.toggle('bg-teal-600', v === view);
@@ -194,7 +199,10 @@ function setHrAttendanceView(view) {
   }
   else if (view === 'ROSTER') renderHacRosterView();
   else if (view === 'MANAGE') renderHacManageView();
+  else if (view === 'CONFIG') renderHacConfigView();
   renderPaneBar('hrAttendance');
+  // Vào lại tab lớn thì mở đúng tab con đã nhớ: tab con đó cũng phải tự tải dữ liệu như khi bấm vào.
+  if (view === 'MANAGE' || view === 'CONFIG') PANE_GROUPS.hrAttendance.onShow[document.querySelector('#hacManagePaneBar [aria-current]')?.dataset.arg1]?.();
 }
 
 // ===================== "Của Tôi" =====================
@@ -768,16 +776,18 @@ async function rejectHacSwapRequest(id) {
   }
 }
 
-// ===================== "Quản Lý & Cấu Hình" =====================
+// ===================== "Quản Lý" và "Cấu Hình" =====================
 function renderHacManageView() {
   initHacBoardFilters();
   initHacPunchFilters();
   initHacOtSettleFilters();
   reloadHacBoard();
-  loadHacSource();
   renderHacManageLeaveBalanceTable();
   loadHacMgrComp();
   loadHacEmployeeDirectory().then(renderHacManageLeaveBalanceTable);
+}
+function renderHacConfigView() {
+  loadHacSource();
   renderHacHoConfigForm();
   renderHacHolidayTable();
   renderHacShiftTemplateTable();

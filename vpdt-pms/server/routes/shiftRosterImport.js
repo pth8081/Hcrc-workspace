@@ -96,7 +96,7 @@ async function sendWorkbook(req, res, withRoster) {
     const store = await resolveStore(req, req.query.store);
     const days = assertRange(req.query.from, req.query.to);
     const templates = (await getAppDataValue('shiftTemplates')) || [];
-    if (!templates.some(t => t.isActive !== false)) throw new HttpError(400, 'Chưa có Mẫu Ca nào. Nhân Sự khai ở Quản Lý & Cấu Hình → Mẫu Ca trước');
+    if (!templates.some(t => t.isActive !== false)) throw new HttpError(400, 'Chưa có Mẫu Ca nào. Nhân Sự khai ở Công & Phép → Cấu Hình → Mẫu Ca trước');
     const { employees } = await loadStoreEmployees(req, store);
     if (!employees.length) throw new HttpError(400, `Không tìm thấy nhân viên làm theo ca ở ${store}`);
     const roster = withRoster ? (await queryRoster({ from: days[0], to: days.at(-1), employeeCodes: employees.map(e => e.code) })).filter(r => r.status !== 'CANCELLED') : [];

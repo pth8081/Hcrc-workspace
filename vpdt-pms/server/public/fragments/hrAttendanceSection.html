@@ -4,7 +4,8 @@
         <button type="button" data-op="setHrAttendanceView" data-arg0="SELF" id="btnHacViewSelf" class="px-3 py-1.5 rounded text-xs font-bold">🙋 Của Tôi</button>
         <button type="button" data-op="setHrAttendanceView" data-arg0="APPROVE" id="btnHacViewApprove" class="hidden px-3 py-1.5 rounded text-xs font-bold">✅ Duyệt Phép &amp; Giải Trình</button>
         <button type="button" data-op="setHrAttendanceView" data-arg0="ROSTER" id="btnHacViewRoster" class="hidden px-3 py-1.5 rounded text-xs font-bold">📅 Phân Ca Siêu Thị</button>
-        <button type="button" data-op="setHrAttendanceView" data-arg0="MANAGE" id="btnHacViewManage" class="hidden px-3 py-1.5 rounded text-xs font-bold">🛠️ Quản Lý &amp; Cấu Hình</button>
+        <button type="button" data-op="setHrAttendanceView" data-arg0="MANAGE" id="btnHacViewManage" class="hidden px-3 py-1.5 rounded text-xs font-bold">🛠️ Quản Lý</button>
+        <button type="button" data-op="setHrAttendanceView" data-arg0="CONFIG" id="btnHacViewConfig" class="hidden px-3 py-1.5 rounded text-xs font-bold">⚙️ Cấu Hình</button>
       </div>
 
       <!-- ===== "Của Tôi" — mở cho MỌI người có module "hr" ===== -->
@@ -209,7 +210,7 @@
         </div>
       </div>
 
-      <!-- ===== "Quản Lý & Cấu Hình" — hrAttendanceManage (HR/admin) ===== -->
+      <!-- ===== "Quản Lý" và "Cấu Hình" (chung khung, chia theo tab con) — hrAttendanceManage (HR/admin) ===== -->
       <div id="hacViewManage" class="hidden space-y-4">
         <div id="hacManagePaneBar" class="hidden flex flex-wrap gap-x-4 gap-y-1 border-b"></div>
         <div data-pane="ATTENDANCE" class="space-y-3">
@@ -282,8 +283,8 @@
             <div class="overflow-x-auto"><table class="w-full text-xs"><thead><tr class="border-b bg-gray-50"><th class="p-2 text-left">Loại Ngày</th><th class="p-2 text-left">Từ Giờ</th><th class="p-2 text-left">Đến Giờ</th><th class="p-2 text-left">Hệ Số</th><th class="p-2 text-left">Áp Dụng Từ Ngày</th><th class="p-2 text-left"></th></tr></thead><tbody id="hacOtcBody"></tbody></table></div>
             <p class="text-gray-700">Từ 00:00 đến 00:00 là cả ngày. Một giờ khớp nhiều quy tắc thì lấy hệ số cao nhất, không nhân dồn. Muốn đổi hệ số từ một ngày nào đó: thêm dòng mới cùng loại ngày, cùng khung giờ, kèm ngày áp dụng. Đơn đã chốt giữ hệ số cũ.</p>
             <div class="grid grid-cols-2 md:grid-cols-4 gap-2 bg-gray-50 border rounded p-3 items-end">
-              <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacOtcMonth">Tối Đa Mỗi Tháng (giờ)</label><input type="number" id="hacOtcMonth" min="0" required class="w-full border p-1.5 rounded bg-white"></div>
-              <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacOtcYear">Tối Đa Mỗi Năm (giờ)</label><input type="number" id="hacOtcYear" min="0" required class="w-full border p-1.5 rounded bg-white"></div>
+              <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacOtcMonth">Tối Đa Mỗi Tháng (giờ, chỉ cảnh báo)</label><input type="number" id="hacOtcMonth" min="0" required class="w-full border p-1.5 rounded bg-white"></div>
+              <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacOtcYear">Tối Đa Mỗi Năm (giờ, chỉ cảnh báo)</label><input type="number" id="hacOtcYear" min="0" required class="w-full border p-1.5 rounded bg-white"></div>
               <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacOtcMin">Tính Tối Thiểu (phút)</label><input type="number" id="hacOtcMin" min="0" required class="w-full border p-1.5 rounded bg-white"></div>
               <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacOtcLate">Nộp Muộn Nhất Sau (ngày)</label><input type="number" id="hacOtcLate" min="0" required class="w-full border p-1.5 rounded bg-white"></div>
               <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacOtcExpire">Nghỉ Bù Hết Hạn Sau (tháng, 0 = không)</label><input type="number" id="hacOtcExpire" min="0" required class="w-full border p-1.5 rounded bg-white"></div>

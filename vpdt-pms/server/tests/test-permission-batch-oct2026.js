@@ -193,6 +193,13 @@ async function main() {
       assert(!result.manageHidden, 'Khối "Quản Lý & Cấu Hình" phải hiện cho người đủ quyền');
     });
 
+    await run.run('E2b) tab "Cấu Hình" (CONFIG) dùng đúng quyền của Quản Lý: đủ quyền thì vào, tắt Mục 0 hoặc không quyền thì về SELF', async () => {
+      const go = (perms) => page.evaluate(async (p) => { await proceedAfterAuth({ username: 'hac_cfg', name: 'x', dept: 'Nhân Sự', perms: p, active: true }); renderHrAttendanceModule(); setHrAttendanceView('CONFIG'); return `${activeHrAttendanceView}|${document.getElementById('hacViewManage').classList.contains('hidden')}|${document.getElementById('btnHacViewConfig').classList.contains('hidden')}`; }, perms);
+      assertEqual(await go({ hrAttendanceManage: true }), 'CONFIG|false|false', 'đủ quyền');
+      assertEqual(await go({ hrAttendanceManage: true, moduleAccess: { hrAttendanceManageTab: false } }), 'SELF|true|true', 'tắt Mục 0');
+      assertEqual(await go({}), 'SELF|true|true', 'không quyền');
+    });
+
     await run.run('E3) setHrAttendanceView("MANAGE") cho user có flat perm NHƯNG Mục 0 hrAttendanceManageTab:false -> vẫn bị chặn (lỗ hổng đã vá)', async () => {
       const result = await page.evaluate(async (u) => {
         await proceedAfterAuth(u);
