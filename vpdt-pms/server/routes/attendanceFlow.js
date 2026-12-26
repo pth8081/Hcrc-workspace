@@ -30,15 +30,16 @@ async function load(req) {
   return { users, codeOf, lists, known };
 }
 const code = (d, u) => d.codeOf.get(u.username)?.employeeCode || '';
-// Người đang làm việc mà chưa có ai duyệt bước quản lý nào, gom theo đơn vị và lý do.
+// Người đang làm việc mà chưa có ai duyệt, hoặc có bước đang trống, gom theo đơn vị và lý do.
 function missingOf(d, ctx) {
   const groups = new Map();
   for (const u of d.users) {
     if (d.codeOf.get(u.username)?.status !== 'ACTIVE') continue;
     const plan = flow.planOf(u, ctx);
-    if (plan.steps.some(x => x.users.length)) continue;
-    const ruleId = plan.source === 'PERSON' ? ctx.config.personRules.find(r => r.people.includes(u.username)).id : null, key = `${u.dept}|${plan.reason}|${ruleId}`;
-    if (!groups.has(key)) groups.set(key, { dept: u.dept || '', store: flow.isStore(u), reason: plan.reason, source: plan.source, ruleId, people: [] });
+    if (!plan.reason && !plan.gaps.length) continue;
+    const reason = plan.reason || `Bước ${plan.gaps.join(', ')} chưa có ai duyệt, phiếu đang bỏ qua bước này`;
+    const ruleId = plan.source === 'PERSON' ? ctx.config.personRules.find(r => r.people.includes(u.username)).id : null, key = `${u.dept}|${reason}|${ruleId}`;
+    if (!groups.has(key)) groups.set(key, { dept: u.dept || '', store: flow.isStore(u), reason, source: plan.source, ruleId, people: [] });
     groups.get(key).people.push({ username: u.username, name: u.name || u.username, jobTitle: u.jobTitle || '' });
   }
   return [...groups.values()].sort((a, b) => Number(a.store) - Number(b.store) || a.dept.localeCompare(b.dept, 'vi'));

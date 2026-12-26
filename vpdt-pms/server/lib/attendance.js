@@ -146,6 +146,8 @@ function minutesOfDay(isoTimestamp) {
 
 // ===== Chấm công =====
 
+// Cột Id của dbo.AttendanceRecords bắt buộc và không tự tăng: bản ghi mới phải mang sẵn id.
+const newRecordId = () => Date.now() * 1000 + Math.floor(Math.random() * 1000);
 function defaultAttendanceRecord(employeeCode, workDate, workModel) {
   return {
     employeeCode, workDate, recordType: 'WORK', workModel,
@@ -172,7 +174,7 @@ function applyClockPunch(existingList, employeeCode, timestampISO, workModelInfo
   const { workModel, dept } = workModelInfo;
 
   const existing = (existingList || []).find(r => r.employeeCode === employeeCode && r.workDate === workDate);
-  const record = existing ? Object.assign({}, existing) : defaultAttendanceRecord(employeeCode, workDate, workModel);
+  const record = existing ? Object.assign({}, existing) : { id: newRecordId(), ...defaultAttendanceRecord(employeeCode, workDate, workModel) };
   if (record.recordType === 'ABSENT' && !record.manualType) record.recordType = 'WORK'; // đã giải trình vắng nhưng thật ra có chấm công
   if (record.recordType !== 'WORK') {
     // Ngày đã có bản ghi nghỉ phép/công tác (do đơn xin nghỉ đã duyệt) — máy chấm công vẫn có thể quẹt
@@ -823,7 +825,7 @@ function buildLeaveAttendanceRecords(request, existingList, publicHolidays) {
   for (const workDate of dates) {
     const existing = (existingList || []).find(r => r.employeeCode === request.employeeCode && r.workDate === workDate);
     if (existing && !['WORK', 'ABSENT'].includes(existing.recordType)) continue; // đã có bản ghi nghỉ phép khác — bỏ qua
-    const base = existing ? Object.assign({}, existing) : defaultAttendanceRecord(request.employeeCode, workDate, request.workModel);
+    const base = existing ? Object.assign({}, existing) : { id: newRecordId(), ...defaultAttendanceRecord(request.employeeCode, workDate, request.workModel) };
     base.recordType = recordType;
     if (request.leaveType === 'COMP') base.compLeave = true; else delete base.compLeave; // cùng loại công với phép năm, chỉ khác tên hiển thị
     base.checkInTime = null; base.checkOutTime = null; base.hoursWorked = null;

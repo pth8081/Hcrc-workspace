@@ -74,20 +74,20 @@ function renderHacFlowRules() {
     document.getElementById(`hacFlowPeople${side}`).innerHTML = sideRows(c.personRules, side).map(r => `<tr class="border-b"><td class="p-2">${r.people.map(hacPersonPill).join('')}</td><td class="p-2">${hacFlowChain(r.levels)}</td>${act('PERSON', side, r.id)}</tr>`).join('') || none('Chưa có dòng nào.');
   }
   const m = hacFlow.missing, total = m.reduce((s, g) => s + g.people.length, 0);
-  document.getElementById('hacFlowMissingNote').textContent = total ? `${total} người. Phiếu của những người này chuyển thẳng cho Nhân Sự.` : '✅ Ai cũng có người duyệt.';
+  document.getElementById('hacFlowMissingNote').textContent = total ? `${total} người. Bước chưa có ai duyệt thì phiếu bỏ qua, không có bước nào thì chuyển thẳng Nhân Sự.` : '✅ Ai cũng có người duyệt.';
   const hr = hacFlow.hrNames;
   document.getElementById('hacFlowHrNote').textContent = hr.length > 1 ? '' : hr.length ? `⚠️ Chỉ có ${hr[0]} duyệt được bước Nhân Sự. Phiếu của chính người này không có Nhân Sự nào duyệt, và không ai chốt được đơn làm thêm của họ. Nên cấp quyền Quản Lý Công/Phép cho ít nhất 2 người.` : '⛔ Chưa có ai được cấp quyền Quản Lý Công/Phép để duyệt bước Nhân Sự.';
   document.getElementById('hacFlowMissing').innerHTML = m.map((g, i) => `<tr class="border-b"><td class="p-2 font-semibold">${escapeHtml(g.dept || '(chưa có đơn vị)')}</td><td class="p-2">${g.people.length}</td><td class="p-2">${escapeHtml(g.reason)}<br><span class="text-gray-600">${escapeHtml(g.people.slice(0, 4).map(p => `${p.name}${p.jobTitle ? ` (${p.jobTitle})` : ''}`).join(', '))}${g.people.length > 4 ? ` và ${g.people.length - 4} người khác` : ''}</span></td><td class="p-2"><button type="button" data-op="fixHacFlowMissing" data-arg0="${i}" class="bg-teal-600 text-white px-2 py-1 rounded font-bold hover:bg-teal-700 whitespace-nowrap">➕ Chọn Người Duyệt</button></td></tr>`).join('');
 }
 
 // ----- Hộp thoại chọn nhiều, nhiều bước -----
-const newHacFlowLevel = (l) => ({ by: l && !l.titles.length ? 'USER' : 'TITLE', titles: new Set(l?.titles || []), users: new Set(l?.usernames || []) });
+const newHacFlowLevel = (l) => ({ id: l?.id || '', by: l && !l.titles.length ? 'USER' : 'TITLE', titles: new Set(l?.titles || []), users: new Set(l?.usernames || []) });
 function openHacFlowRule(type, side, id, preset) {
   const c = hacFlow.config, r = type === 'STORE' ? { levels: c.storeLevels } : id ? (type === 'PERSON' ? c.personRules : c.deptRules).find(x => x.id === Number(id)) : null, person = type === 'PERSON', gone = [];
   // Tài khoản đã khoá/xoá, phòng và chức danh không còn: bỏ khỏi lựa chọn và báo, nếu không thì không lưu lại được.
   const names = new Set(hacFlow.people.map(p => p.username)), depts = new Set([...hacFlow.depts, ...hacFlow.stores]), titles = new Set([...hacFlow.titles, ...hacFlow.storeTitles, ...c.storeLevels.flatMap(l => l.titles)]);
   const keep = (list, ok) => (list || []).filter(x => ok.has(x) || (gone.push(ok === names ? hacFlowPerson(x).name : x), false));
-  const levels = (r?.levels || []).map(l => newHacFlowLevel({ titles: keep(l.titles, titles), usernames: keep(l.usernames, names) }));
+  const levels = (r?.levels || []).map(l => newHacFlowLevel({ id: l.id, titles: keep(l.titles, titles), usernames: keep(l.usernames, names) }));
   hacFlowPick = { type, side, id: r?.id || null, left: new Set(r ? keep(person ? r.people : r.depts, person ? names : depts) : preset || []), levels: levels.length ? levels : [newHacFlowLevel(person ? { titles: [], usernames: [] } : null)], cur: 0 };
   const set = (k, v) => { document.getElementById(k).textContent = v; }, unit = side === 'STORE' ? 'Siêu Thị' : 'Phòng';
   set('hacFlowModalTitle', type === 'STORE' ? '✏️ Các Bước Duyệt Mặc Định Của Mọi Siêu Thị' : `${r ? '✏️ Sửa' : '➕ Thêm'} Cấu Hình Duyệt Theo ${person ? 'Người' : unit}`);
@@ -158,7 +158,7 @@ function toggleHacFlowPick(side, value) {
 }
 async function saveHacFlowRule(e) {
   e.preventDefault();
-  const p = hacFlowPick, left = [...p.left], levels = p.levels.map(l => ({ titles: l.by === 'TITLE' ? [...l.titles] : [], usernames: l.by === 'USER' ? [...l.users] : [] }));
+  const p = hacFlowPick, left = [...p.left], levels = p.levels.map(l => ({ id: l.id, titles: l.by === 'TITLE' ? [...l.titles] : [], usernames: l.by === 'USER' ? [...l.users] : [] }));
   try { const d = await hacFlowApi('/rules', 'POST', { type: p.type, id: p.id, ...(p.type === 'PERSON' ? { people: left } : p.type === 'DEPT' ? { depts: left } : {}), levels }); closeHacFlowRule(); showHacFlow(d); setHacFlowMsg(true, '✅ Đã lưu. Áp dụng ngay, kể cả phiếu đang chờ.'); } catch (err) { document.getElementById('hacFlowModalMsg').textContent = `⛔ ${err.message}`; }
 }
 async function deleteHacFlowRule(type, id) {

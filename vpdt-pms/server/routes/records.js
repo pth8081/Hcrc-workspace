@@ -4893,7 +4893,8 @@ async function syncOffboardingToAttendanceAndLeave(hrProcessItem, routeLabel) {
     for (const r of updatedLeave) {
       const before = leaveList.find(x => x.id === r.id);
       if (before && before.status !== r.status) {
-        await withLockedRecordForCollection('leaveRequests', r.id, () => r);
+        // Đọc lại trong khoá: đơn có thể vừa được duyệt.
+        await leaveEffects.withLeaveLock(r.id, async () => finishLeave(await withLockedRecordForCollection('leaveRequests', r.id, (cur) => (cur.status === 'PENDING' ? leaveEffects.closePending(attendance.cancelPendingLeaveRequestsAfterOffboarding([cur], profile.employeeCode)[0]) : cur)), `leaveRequests/${r.id}/offboarding`));
       }
     }
     // Đơn làm thêm chưa chốt của ngày sau ngày làm cuối.
@@ -6873,7 +6874,7 @@ router.post('/leaveRequests/:id/cancel', async (req, res) => {
     const result = await leaveEffects.withLeaveLock(itemId, async () => finishLeave(await withLockedRecordForCollection('leaveRequests', itemId, (item) => {
       if (!profile || item.employeeCode !== profile.employeeCode) throw new HttpError(403, 'Bạn chỉ được huỷ đơn nghỉ phép của chính mình');
       const next = attendance.applyCancelLeaveRequest(item, freshUser.username);
-      return item.status === 'APPROVED' ? { ...next, effects: true } : next;
+      return item.status === 'APPROVED' ? { ...next, effects: true } : leaveEffects.closePending(next);
     }), `leaveRequests/${itemId}/cancel`));
     res.json({ ok: true, item: result });
   } catch (err) {
@@ -6931,7 +6932,7 @@ router.post('/leaveRequests/:id/approve', async (req, res) => {
         approved = await withLockedRecordForCollection('leaveRequests', itemId, (item) => {
           if (!assertLeaveApprover(freshUser, item, flow).final) throw new HttpError(409, 'Đơn này vừa thay đổi, vui lòng Làm Mới');
           const approval = pass(item);
-          return { ...attendance.applyApproveLeaveRequest(item, freshUser.username, freshUser.name, []).updated, ...(approval ? { approval } : {}), effects: true };
+          return { ...attendance.applyApproveLeaveRequest(item, freshUser.username, freshUser.name, []).updated, ...(approval ? { approval } : {}), tracked: true, effects: true };
         });
       } catch (err) {
         await leaveEffects.changeBalance(pendingItem, leaveEffects.undoDeduct);
@@ -6954,10 +6955,10 @@ router.post('/leaveRequests/:id/reject', async (req, res) => {
   try {
     const { freshUser, users } = await getFreshUser(req);
     const profileList = (await getAppDataValue('employeeProfiles')) || [], flow = await loadLeaveFlow(users, profileList);
-    const result = await leaveEffects.withLeaveLock(itemId, () => withLockedRecordForCollection('leaveRequests', itemId, (item) => {
+    const result = await leaveEffects.withLeaveLock(itemId, async () => finishLeave(await withLockedRecordForCollection('leaveRequests', itemId, (item) => {
       assertLeaveApprover(freshUser, item, flow);
-      return attendance.applyRejectLeaveRequest(item, freshUser.username, freshUser.name, req.body?.reason);
-    }));
+      return leaveEffects.closePending(attendance.applyRejectLeaveRequest(item, freshUser.username, freshUser.name, req.body?.reason));
+    }), `leaveRequests/${itemId}/reject`));
     const owner = employeeProfile.findProfile(profileList, result.employeeCode)?.username;
     if (owner) await notifyLeave([owner], 'Đơn nghỉ bị từ chối', result);
     res.json({ ok: true, item: leaveView(result, freshUser, flow) });

@@ -24,6 +24,7 @@ module.exports = function createWorld({ appData, collections }) {
     getAllForCollection: async (c) => clone(list(c)), withAppLock: async (k, fn) => { (w.locks ||= []).push(...[].concat(k)); return fn(); },
     createForCollection: async (c, fn) => {
       const rec = clone(await fn([]));
+      if (!Number.isFinite(rec.id)) throw new Error(`Cannot insert the value NULL into column 'Id', table '${c}'`); // như bảng thật
       if (w.failWrite?.(rec)) throw new Error('lỗi ghi giả lập');
       if (list(c).some(r => r.employeeCode === rec.employeeCode && r.workDate === rec.workDate && r.year === rec.year)) throw new HttpError(409, 'trùng');
       while (list(c).some(r => r.id === rec.id)) rec.id++; // như recordStore thật: trùng Id thì sinh Id khác

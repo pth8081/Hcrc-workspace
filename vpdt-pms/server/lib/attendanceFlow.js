@@ -1,8 +1,9 @@
 // lib/attendanceFlow.js — Quy trình duyệt Công & Phép (nghỉ phép, giải trình, làm thêm): một hoặc nhiều bước quản lý theo cấu hình, bước cuối là Nhân Sự.
 // Cấu hình riêng, không phụ thuộc Cơ Cấu Tổ Chức hay KPI. Phiếu giữ phần đang bật lúc nộp và chỗ đã duyệt tới đâu:
-//   approval: { step1: có phần quản lý, step2: có bước Nhân Sự, level: số bước quản lý đã xong, log: [{ step, by, name, at }] }
+//   approval: { step1: có phần quản lý, step2: có bước Nhân Sự, passed: [id các bước quản lý đã xong], log: [{ step, by, name, at }] }
 // NGƯỜI duyệt thì luôn tính theo cấu hình hiện tại, nên đổi trưởng phòng là phiếu đang chờ chuyển sang người mới.
-// Dòng cấu hình: { id, depts | people, levels: [{ titles, usernames }] } ; bước theo chức danh lấy người trong chính đơn vị của người nộp.
+// Dòng cấu hình: { id, depts | people, levels: [{ id, titles, usernames }] } ; id của bước giữ nguyên khi sửa người, nên thêm/bớt bước lúc phiếu đang giữa chừng không nhảy nhầm ; bước theo chức danh lấy người trong chính đơn vị của người nộp.
+const crypto = require('crypto');
 const { HttpError } = require('./httpErrors');
 
 const CONFIG_KEY = 'attendanceFlow';
@@ -16,12 +17,12 @@ const norm = (s) => String(s || '').normalize('NFC').replace(/\s+/g, ' ').trim()
 const list = (v) => (Array.isArray(v) ? [...new Set(v.map(x => String(x ?? '').trim()).filter(Boolean))] : []);
 const isStore = (u) => u?.posType === 'STORE';
 
-const levelsOf = (v) => (Array.isArray(v) ? v : []).map(l => ({ titles: list(l?.titles), usernames: list(l?.usernames) })).filter(l => l.titles.length || l.usernames.length);
+const levelsOf = (v, key) => (Array.isArray(v) ? v : []).map((l, i) => ({ id: String(l?.id || `${key}.${i}`), titles: list(l?.titles), usernames: list(l?.usernames) })).filter(l => l.titles.length || l.usernames.length);
 function resolveConfig(saved) {
   const steps = Object.fromEntries(Object.keys(KINDS).map(k => [k, cleanSteps(k, saved?.steps?.[k])])), rows = (v) => (Array.isArray(v) ? v : []);
   return {
-    steps, storeLevels: Array.isArray(saved?.storeLevels) ? levelsOf(saved.storeLevels) : structuredClone(DEFAULT_CONFIG.storeLevels), hrSubstitute: saved?.hrSubstitute !== false,
-    deptRules: rows(saved?.deptRules).map(r => ({ id: r?.id, depts: list(r?.depts), levels: levelsOf(r?.levels) })), personRules: rows(saved?.personRules).map(r => ({ id: r?.id, people: list(r?.people), levels: levelsOf(r?.levels) }))
+    steps, storeLevels: Array.isArray(saved?.storeLevels) ? levelsOf(saved.storeLevels, 'S') : levelsOf(DEFAULT_CONFIG.storeLevels, 'S'), hrSubstitute: saved?.hrSubstitute !== false,
+    deptRules: rows(saved?.deptRules).map(r => ({ id: r?.id, depts: list(r?.depts), levels: levelsOf(r?.levels, `D${r?.id}`) })), personRules: rows(saved?.personRules).map(r => ({ id: r?.id, people: list(r?.people), levels: levelsOf(r?.levels, `P${r?.id}`) }))
   };
 }
 // Tắt cả hai phần thì phiếu không ai duyệt: coi như bật bước Nhân Sự. Làm thêm luôn có bước Nhân Sự chốt giờ.
@@ -61,32 +62,38 @@ function planOf(person, ctx) {
   const c = ctx.config, own = c.personRules.find(r => r.people.includes(person.username)), rule = own || c.deptRules.find(r => r.depts.includes(person.dept));
   const levels = rule ? rule.levels : isStore(person) ? c.storeLevels : [], source = own ? 'PERSON' : rule ? 'DEPT' : isStore(person) ? 'STORE' : null;
   const all = levels.map(l => [...new Set([...l.usernames.map(n => ctx.ix.byName.get(n)).filter(Boolean), ...holders(person.dept, l.titles, ctx)])]);
-  const mine = all.map(us => us.some(u => u.username === person.username)).lastIndexOf(true), steps = all.map((us, i) => ({ no: i + 1, users: i <= mine ? [] : us.filter(canOpenApprove) }));
+  const mine = all.map(us => us.some(u => u.username === person.username)).lastIndexOf(true), steps = all.map((us, i) => ({ id: levels[i].id, no: i + 1, users: i <= mine ? [] : us.filter(canOpenApprove) }));
   let reason = '';
   if (!steps.some(x => x.users.length)) {
     const titles = [...new Set(levels.flatMap(l => l.titles))];
     reason = !levels.length ? (source === 'STORE' ? 'Siêu thị chưa có cấu hình' : 'Phòng chưa có cấu hình') : mine >= 0 ? 'Là người duyệt của đơn vị, chưa chọn ai duyệt cho mình' : all.some(us => us.length) ? 'Người duyệt đã khoá tài khoản hoặc bị khoá tab Duyệt Đơn' : titles.length ? `Chưa có ai giữ chức danh ${titles.join(', ')}` : 'Người duyệt không còn tài khoản';
   }
-  return { steps, source, reason };
+  // Bước (sau chỗ của chính người này) không còn ai duyệt: phiếu bỏ qua bước đó, phải báo để khai lại.
+  return { steps, source, reason, gaps: steps.filter((x, i) => i > mine && !x.users.length).map(x => x.no) };
 }
 
 // ----- Phiếu đang ở bước nào, người này làm được gì -----
-const newApproval = (kind, config) => ({ ...config.steps[kind], level: 0 });
+const newApproval = (kind, config) => ({ ...config.steps[kind], passed: [] });
 const hrUsers = (ctx, except) => ctx.users.filter(u => isHr(u) && u.username !== except && canOpenApprove(u));
 const within = (users, user) => users.some(u => u.username === user.username);
 // → { no, users } của bước quản lý đang chờ, hoặc { hr: true } khi đã tới Nhân Sự.
-function nextStep(person, approval, ctx) { return approval?.step1 === false ? null : planOf(person, ctx).steps.find((x, i) => i >= (approval?.level || 0) && x.users.length) || null; }
+// Tính từ sau bước cuối cùng đã duyệt mà còn trong cấu hình; các bước đã duyệt đều bị xoá hoặc người này đã chuyển sang dòng khác thì duyệt từ đầu dòng đó.
+function nextStep(person, approval, ctx) {
+  if (approval?.step1 === false) return null;
+  const { steps } = planOf(person, ctx), done = steps.map(x => (approval?.passed || []).includes(x.id)).lastIndexOf(true);
+  return steps.find((x, i) => i > done && x.users.length) || null;
+}
 function where(person, approval, ctx) {
   const next = nextStep(person, approval, ctx);
   if (next) return next;
   // Đã qua phần quản lý mà không còn Nhân Sự nào khác: người duyệt bước quản lý cuối bấm lần nữa để hoàn tất, phiếu không bị treo.
-  if (approval?.level && !hrUsers(ctx, person?.username).length) { const last = planOf(person, ctx).steps.filter(x => x.users.length).at(-1); if (last) return last; }
+  if (approval?.passed?.length && !hrUsers(ctx, person?.username).length) { const last = planOf(person, ctx).steps.filter(x => x.users.length).at(-1); if (last) return last; }
   return { hr: true, users: [] };
 }
 // Ghi nhận người này duyệt xong bước đang chờ. Các bước liền sau cũng do chính người đó duyệt thì qua luôn, không bắt bấm lại.
 function passStep(approval, user, person, ctx, at) {
-  const now = where(person, approval, ctx), next = { ...approval, level: now.hr ? approval.level || 0 : now.no, log: [...(approval.log || []), { step: now.hr ? null : now.no, by: user.username, name: user.name || user.username, at }] };
-  for (let w = nextStep(person, next, ctx); w && within(w.users, user); w = nextStep(person, next, ctx)) next.level = w.no;
+  const now = where(person, approval, ctx), next = { ...approval, passed: [...(approval.passed || []), ...(now.hr ? [] : [now.id])], log: [...(approval.log || []), { step: now.hr ? null : now.no, by: user.username, name: user.name || user.username, at }] };
+  for (let w = nextStep(person, next, ctx); w && within(w.users, user); w = nextStep(person, next, ctx)) next.passed.push(w.id);
   return next;
 }
 // null: không được duyệt. final: bấm duyệt là xong phiếu. managersDone: bấm xong thì hết phần quản lý. substitute: Nhân Sự duyệt thay bước đang chờ.
@@ -169,16 +176,20 @@ function cleanRule(type, input, known) {
   const levels = raw.map((l, i) => {
     const titles = list(l?.titles), usernames = list(l?.usernames);
     if (!titles.length && !usernames.length) throw new HttpError(400, `Bước ${i + 1}: vui lòng chọn người duyệt`);
+    if (titles.length && usernames.length) throw new HttpError(400, `Bước ${i + 1}: chọn theo chức danh hoặc chọn người, không chọn cả hai`);
     if (titles.length) need(titles, 'chức danh', known.titles);
     if (usernames.length) need(usernames, 'người duyệt', known.usernames);
     const both = target.people?.find(p => usernames.includes(p));
     if (both) throw new HttpError(400, `Bước ${i + 1}: ${known.nameOf(both)} không thể tự duyệt phiếu của mình`);
-    return { titles, usernames };
+    return { id: String(l?.id || ''), titles, usernames };
   });
   return { ...target, levels };
 }
 // Mỗi phòng/mỗi người chỉ nằm trong một dòng: lưu dòng mới thì tự rút khỏi dòng cũ, dòng cũ trống thì bỏ.
-function saveRule(config, type, rule, id) {
+function saveRule(config, type, input, id) {
+  // Bước cũ của đúng dòng này giữ id, bước mới được cấp id mới.
+  const before = type === 'STORE' ? config.storeLevels : (type === 'PERSON' ? config.personRules : config.deptRules).find(r => r.id === id)?.levels || [], free = new Set(before.map(l => l.id));
+  const rule = { ...input, levels: input.levels.map(l => ({ ...l, id: free.delete(l.id) ? l.id : crypto.randomBytes(5).toString('hex') })) };
   if (type === 'STORE') return { ...config, storeLevels: rule.levels };
   const key = type === 'PERSON' ? 'personRules' : 'deptRules', field = type === 'PERSON' ? 'people' : 'depts', rows = config[key];
   if (id && !rows.some(r => r.id === id)) throw new HttpError(409, 'Dòng này vừa bị xoá, vui lòng tải lại trang');

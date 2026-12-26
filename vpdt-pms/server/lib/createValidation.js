@@ -4945,7 +4945,7 @@ const CREATE_MODULE_CONFIGS = {
       // thể (startTime/endTime) — chỉ coi là trùng nếu 2 khung giờ THẬT SỰ chồng lấn nhau; mọi trường hợp
       // khác (ít nhất 1 bên là đơn theo NGÀY, hoặc khác ngày) giữ nguyên hành vi so theo fromDate/toDate cũ.
       const overlapped = (collection || []).find(r => {
-        if (r.employeeCode !== profile.employeeCode || !BLOCKING_OVERLAP_STATUSES.includes(r.status)) return false;
+        if (r.employeeCode !== profile.employeeCode || !(BLOCKING_OVERLAP_STATUSES.includes(r.status) || (r.status === 'CANCELLED' && r.effects === true))) return false; // vừa huỷ, chưa trả xong ngày công
         const dateOverlap = !(valid.toDate < r.fromDate || valid.fromDate > r.toDate);
         if (!dateOverlap) return false;
         if (attendance.isHourlyLeave(valid.leaveType) && attendance.isHourlyLeave(r.leaveType) && valid.fromDate === r.fromDate) {
@@ -4958,7 +4958,7 @@ const CREATE_MODULE_CONFIGS = {
         return true;
       });
       if (overlapped) {
-        throw new CreateError(409, overlapped.status === 'APPROVED'
+        throw new CreateError(409, overlapped.status === 'CANCELLED' ? 'Đơn vừa huỷ của những ngày này đang được hoàn tất, vui lòng nộp lại sau khoảng 10 phút' : overlapped.status === 'APPROVED'
           ? `Bạn đã có 1 đơn nghỉ phép ĐÃ ĐƯỢC DUYỆT (${overlapped.fromDate} → ${overlapped.toDate}) trùng khoảng ngày này — huỷ đơn cũ trước nếu muốn nộp lại`
           : 'Bạn đã có 1 đơn nghỉ phép khác đang chờ duyệt trùng khoảng ngày này');
       }
@@ -4975,7 +4975,7 @@ const CREATE_MODULE_CONFIGS = {
       payload.approval = flow.newApproval('LEAVE', ctx.config); // luôn do máy chủ ghi
       if (!flow.waiting(user, payload.approval, ctx).usernames.length) throw new CreateError(409, 'Chưa có ai duyệt được phiếu của bạn. Nhờ Nhân Sự hoặc Quản Trị Viên khai người duyệt ở Công & Phép → Cấu Hình → Quy Trình Duyệt');
       // Các trường máy chủ tự tính hoặc chỉ để hiển thị: không nhận từ trình duyệt.
-      for (const k of ['hours', 'note', 'cancelledAt', 'effects', 'employeeName', 'employeeDept', 'myAction', 'waitingFor', 'waitingStep', 'waitingHr', 'waitingUsernames']) delete payload[k];
+      for (const k of ['hours', 'note', 'cancelledAt', 'effects', 'tracked', 'employeeName', 'employeeDept', 'myAction', 'waitingFor', 'waitingStep', 'waitingHr', 'waitingUsernames']) delete payload[k];
       delete payload.compHours;
       if (valid.compHours) { // nghỉ bù: quỹ phải còn đủ vào ngày nghỉ, tính cả các đơn đang chờ duyệt
         const ot = require('./overtime');

@@ -10,7 +10,7 @@ const users = [HR, TP, NV, u('kt', 'Đỗ Minh Quân', 'Kế Toán', 'Trưởng 
 const employeeProfiles = users.map((x, i) => ({ id: i + 1, employeeCode: `BL010${i + 1}`, username: x.username, status: 'ACTIVE', fullName: x.name })), code = (n) => employeeProfiles.find(p => p.username === n).employeeCode;
 (async () => {
   const lr = (id, who, from, days, o) => ({ id, employeeCode: code(who), leaveType: 'ANNUAL', fromDate: from, toDate: from, daysCount: days, reason: 'Việc gia đình', status: 'PENDING', createdAt: '09:00:00 10/03/2027', approval: { step1: true, step2: true }, ...o });
-  const raw = [lr(1, 'nv', '2027-03-22', 1), lr(2, 'st', '2027-03-23', 1, { approval: { step1: true, step2: true, level: 1, log: [{ step: 1, by: 'gs', name: 'Trần Văn Giang', at: '10:00:00 10/03/2027' }] } }), lr(3, 'kt2', '2027-03-24', 1)];
+  const raw = [lr(1, 'nv', '2027-03-22', 1), lr(2, 'st', '2027-03-23', 1, { approval: { step1: true, step2: true, passed: ['S.0'], log: [{ step: 1, by: 'gs', name: 'Trần Văn Giang', at: '10:00:00 10/03/2027' }] } }), lr(3, 'kt2', '2027-03-24', 1)];
   const state = createMockState({ depts: ['Marketing', 'Kế Toán', 'Nhân Sự', 'Ban Giám Đốc'], stores: [SD, CB], users, employeeProfiles, leaveRequests: raw });
   const server = await startStaticServer(PORT), { browser, page } = await launchPage(PORT, state);
   page.setDefaultTimeout(5000); const pageErrors = []; page.on('pageerror', e => pageErrors.push(e.message)); await page.setViewportSize({ width: 1500, height: 900 });

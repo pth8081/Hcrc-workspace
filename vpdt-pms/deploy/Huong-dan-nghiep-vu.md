@@ -15859,6 +15859,10 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 - **Quy Định Phép** thêm "Người Vào Giữa Năm": tính cả tháng vào làm (mặc định, vào tháng 5 được 8 ngày), tính nếu vào từ ngày 15 trở về trước, hoặc tính từ tháng sau (7 ngày). Áp dụng cho quỹ tạo sau khi lưu.
 - **Sửa logic**: đang duyệt hoặc huỷ đơn nghỉ mà lỗi giữa chừng thì hệ thống tự làm nốt phần phép và ngày công (10 phút một lần), không trừ hay hoàn hai lần. Người bị khoá tab Duyệt Đơn không duyệt được qua đường khác.
   Phiếu không có ai duyệt được thì báo ngay lúc nộp. Ngày nghỉ sai định dạng bị chặn. Đổi tên phòng, chức danh, tài khoản thì cấu hình đổi theo.
+- **Sửa lỗi ngày công của đơn nghỉ**: trước đây duyệt đơn nghỉ cho ngày chưa có bản ghi công thì không lưu được bản ghi công (thiếu mã bản ghi). Bảng Công vẫn hiện "Nghỉ", nhưng **bảng lương không trừ nghỉ không lương và nghỉ việc riêng**. Từ bản này ghi đúng.
+  Đơn đã duyệt trước đó cần chạy bù một lần, xem Triển khai.
+- Thêm, bớt bước hoặc đổi người lúc phiếu đang giữa chừng: phiếu đi tiếp từ sau bước cuối cùng đã duyệt mà còn trong cấu hình, không bỏ sót người. Bước không còn ai duyệt được liệt kê ở tab Kiểm Tra.
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. **Sau khi restart, vào Quy Trình Duyệt khai các phòng HO ngay**: chưa khai thì phiếu của khối văn phòng chuyển thẳng cho Nhân Sự, kể cả đơn làm thêm đang chờ.
 Đơn nghỉ và giải trình đang chờ từ trước vẫn duyệt theo cách cũ, một người duyệt là xong.
+**Chạy bù ngày công** (một lần, trước khi chốt lương): `node scripts/backfill-leave-attendance.js` để xem đơn nào thiếu, chưa ghi gì; đúng rồi thì thêm `--apply`. Chỉ thêm ngày chưa có bản ghi công, không đụng ngày đã có chấm công và kỳ lương đã chốt.

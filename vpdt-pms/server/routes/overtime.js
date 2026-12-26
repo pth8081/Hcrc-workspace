@@ -64,7 +64,7 @@ function personOf(code, c) {
 }
 const myPerson = (req, c) => { const p = c.profiles.find(x => x.username && x.username === req.freshUser.username); return p ? personOf(p.employeeCode, c) : null; };
 // Các bước quản lý theo Quy Trình Duyệt (lib/attendanceFlow.js), status PENDING; xong hết thì APPROVED, chờ Nhân Sự chốt ở dưới. Chưa có người duyệt nào thì Nhân Sự duyệt.
-const approvalOf = (r) => r?.approval || { step1: true, step2: true, level: 0 };
+const approvalOf = (r) => r?.approval || { step1: true, step2: true, passed: [] };
 function waitingFor(person, c, r) { const w = flow.waiting(person?.user || null, approvalOf(r), c.flow); return w.hr ? { ...w, usernames: w.usernames.filter(n => canSettle(c.userByName.get(n))) } : w; }
 // null: không được duyệt; substitute: Nhân Sự duyệt thay.
 function decideAction(user, person, c, r) {

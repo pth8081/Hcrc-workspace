@@ -14,7 +14,8 @@ const withLeaveLock = (id, fn) => withAppLock(`leave_decide:${id}`, fn);
 // Quỹ phép nhớ đơn nào đã trừ (+id) hoặc đã hoàn (-id).
 const seen = (balance, key) => (balance.ledger || []).includes(key), note = (balance, key) => ({ ...balance, ledger: [...(balance.ledger || []), key].slice(-400) });
 const deduct = (balance, leave) => (seen(balance, `+${leave.id}`) ? balance : note(attendance.deductLeaveBalance(balance, leave.daysCount), `+${leave.id}`));
-const refund = (balance, leave) => (seen(balance, `-${leave.id}`) ? balance : note(attendance.refundLeaveBalance(balance, leave.daysCount), `-${leave.id}`));
+// tracked: lúc duyệt/huỷ đơn đã có sổ này, không thấy +id nghĩa là chưa từng trừ. Đơn duyệt trước đó không có dấu, hoàn theo trạng thái như cũ.
+const refund = (balance, leave) => (seen(balance, `-${leave.id}`) || (leave.tracked && !seen(balance, `+${leave.id}`)) ? balance : note(attendance.refundLeaveBalance(balance, leave.daysCount), `-${leave.id}`));
 // Trừ rồi mà không duyệt được: trả lại như chưa trừ, để lần duyệt sau trừ bình thường.
 const undoDeduct = (balance, leave) => (seen(balance, `+${leave.id}`) ? { ...attendance.refundLeaveBalance(balance, leave.daysCount), ledger: balance.ledger.filter(k => k !== `+${leave.id}`) } : balance);
 async function changeBalance(leave, fn) {
@@ -59,11 +60,26 @@ async function finishCancelled(leave) {
   await writeRoster(roster, attendance.restoreRosterForCancelledLeave(roster, leave));
   return leave;
 }
+// Đơn còn chờ duyệt mà bị từ chối hoặc huỷ: bình thường chưa trừ phép, nhưng lượt duyệt trước có thể lỗi sau khi đã trừ. Có trừ thì trả lại.
+const closePending = (leave) => (leave.leaveType === 'ANNUAL' ? { ...leave, tracked: true, effects: 'BALANCE' } : leave);
+// Đơn đã duyệt mà thiếu bản ghi công (lỗi trước v33.01: bản ghi mới không có id nên không lưu được). Chỉ thêm ngày CHƯA có gì, không đụng ngày đã có chấm công. → { added, locked, busy }
+async function fillMissingDays(leave, { apply, publicHolidays, isLocked }) {
+  return withAppLock(dayLocks(leave), async () => {
+    const existing = await queryAttendance({ from: leave.fromDate, to: leave.toDate, employeeCodes: [leave.employeeCode] }), out = { added: [], locked: [], busy: [] };
+    for (const { record, isNew } of attendance.buildLeaveAttendanceRecords(leave, existing, publicHolidays)) {
+      const to = !isNew ? out.busy : isLocked(record.workDate) ? out.locked : out.added;
+      if (to === out.added && apply) await createForCollection('attendanceRecords', () => record, { skipExisting: true });
+      to.push(record.workDate);
+    }
+    return out;
+  });
+}
 // Gọi trong withLeaveLock. Trả đơn sau khi làm xong.
 async function finish(leave) {
   if (!leave.effects) return leave;
-  if (leave.status === 'APPROVED') await finishApproved(leave); else if (leave.status === 'CANCELLED') await finishCancelled(leave);
+  if (leave.effects === 'BALANCE') await changeBalance(leave, refund);
+  else if (leave.status === 'APPROVED') await finishApproved(leave); else if (leave.status === 'CANCELLED') await finishCancelled(leave);
   return withLockedRecordForCollection('leaveRequests', leave.id, (cur) => { const { effects, ...rest } = cur; return rest; });
 }
 
-module.exports = { withLeaveLock, changeBalance, deduct, refund, undoDeduct, finish };
+module.exports = { withLeaveLock, changeBalance, deduct, refund, undoDeduct, closePending, fillMissingDays, finish };
