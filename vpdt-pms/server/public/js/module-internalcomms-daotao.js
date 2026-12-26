@@ -2242,7 +2242,7 @@ function renderTrainingResultsModalBody() {
           ? `<div class="mt-1 bg-amber-50 border border-amber-200 rounded p-1.5 text-left">
                <div class="text-amber-700 font-bold text-xs">⏳ Yêu cầu huỷ${r.pendingCancellation.reason ? `: ${escapeHtml(r.pendingCancellation.reason)}` : ''}</div>
                <div class="flex gap-1 mt-1">
-                 <button data-op="approveCancelTrainingRegAction" data-arg0="${r.id}" class="bg-emerald-600 text-white px-2 py-0.5 rounded text-xs font-bold hover:bg-emerald-700">Duyệt Huỷ</button>
+                 <button data-op="approveCancelTrainingRegAction" data-arg0="${r.id}" class="bg-emerald-600 text-white px-2 py-0.5 rounded text-xs font-bold hover:bg-emerald-700">✅ Duyệt Huỷ & Ký Điện Tử</button>
                  <button data-op="rejectCancelTrainingRegAction" data-arg0="${r.id}" class="bg-gray-400 text-white px-2 py-0.5 rounded text-xs font-bold hover:bg-gray-500">Từ Chối</button>
                  ${infoAskBtn('trainingRegistrations', r)}
                </div>${infoRequestHTML('trainingRegistrations', r)}
@@ -2340,7 +2340,7 @@ function renderTrainingCancelRequestsQueue() {
       </div>
       <div class="flex gap-1 flex-shrink-0">
         ${infoAskBtn('trainingRegistrations', r)}
-        <button data-op="approveCancelTrainingRegAction" data-arg0="${r.id}" class="bg-emerald-600 text-white px-2 py-1 rounded text-xs font-bold hover:bg-emerald-700">Duyệt Huỷ</button>
+        <button data-op="approveCancelTrainingRegAction" data-arg0="${r.id}" class="bg-emerald-600 text-white px-2 py-1 rounded text-xs font-bold hover:bg-emerald-700">✅ Duyệt Huỷ & Ký Điện Tử</button>
         <button data-op="rejectCancelTrainingRegAction" data-arg0="${r.id}" class="bg-gray-400 text-white px-2 py-1 rounded text-xs font-bold hover:bg-gray-500">Từ Chối</button>
       </div>
     </div>`).join('');

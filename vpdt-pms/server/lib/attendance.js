@@ -40,6 +40,7 @@
 'use strict';
 
 const { HttpError } = require('./httpErrors');
+const esign = require('./esign');
 const { isManagerOf } = require('./recordViewScope');
 
 function nowVN() {
@@ -487,6 +488,7 @@ function decideExplain(record, approve, actor, rejectReason, { workModel, dept }
     explain: { ...record.explain, status: approve ? 'APPROVED' : 'REJECTED', decidedBy: actor.username, decidedByName: actor.name, decidedAt: nowVN(), rejectReason: approve ? null : String(rejectReason || '').trim().slice(0, 300) || null },
     updatedAt: nowVN()
   });
+  if (approve) next.explain.eSigns = esign.add(record.explain, actor, 'Duyệt giải trình công', next.explain.decidedAt);
   if (!approve || !['WORK', 'ABSENT'].includes(record.recordType)) return next;
   const e = record.explain, type = e.type;
   if (type === 'FORGOT') {
@@ -800,6 +802,7 @@ function applyApproveLeaveRequest(request, actorUsername, actorName, shiftRoster
     status: 'APPROVED', approverUsername: actorUsername, approverName: actorName,
     decidedAt: nowVN(), updatedAt: nowVN()
   });
+  updated.eSigns = esign.add(request, { username: actorUsername, name: actorName }, 'Duyệt đơn nghỉ', updated.decidedAt);
   let affectedRosterIds = [];
   if (request.workModel === 'SHIFT_BASED') {
     affectedRosterIds = (shiftRosterList || [])
@@ -1047,6 +1050,7 @@ function applyApproveShiftSwap(swapRequest, targetRoster, rosterList, actorUsern
   const updatedSwap = Object.assign({}, swapRequest, {
     status: 'APPROVED', approverUsername: actorUsername, approverName: actorName, decidedAt: nowVN(), updatedAt: nowVN()
   });
+  updatedSwap.eSigns = esign.add(swapRequest, { username: actorUsername, name: actorName }, 'Duyệt đổi ca', updatedSwap.decidedAt);
   const updatedRoster = Object.assign({}, targetRoster, {
     employeeCode: swapRequest.targetEmployeeCode, status: 'SWAPPED', updatedAt: nowVN(),
     note: `Đổi ca: ${swapRequest.requesterEmployeeCode} → ${swapRequest.targetEmployeeCode} (duyệt bởi ${actorUsername})`

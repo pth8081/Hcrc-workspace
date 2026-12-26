@@ -10,6 +10,7 @@
 // chỉ Admin; Công việc theo NGƯỜI (assignedBy/assignee), hoàn toàn không có khái niệm phòng ban.
 const { randomUUID } = require('crypto');
 const { HttpError } = require('./httpErrors');
+const esign = require('./esign');
 const { scopeAllows, OFFICE_SUBTYPE_TO_PERM_FLAG, normalizeReportEntryPayload, buildEffectiveContractApprovalWorkflowServer, sanitizeUniformItems, sanitizeBudgetLines, getBudgetTemplateCustomFields, sanitizeBudgetCustomFields, resolveTrainingInstructorUsername, normalizeInviteList, normalizeTrainingCourseFields, normalizeTrainingTestFields, assertTrainingTestGradingStructureUnchanged, normalizeTrainingPlanFields, normalizeOnboardingPathFields, normalizeCareerPathFields, normalizeRecruitmentJobFields, isValidYoutubeUrl, extractYoutubeVideoIdForThumbnail, buildEffectiveSubmissionWorkflowServer, resolveApprovalLevelRule, normalizeSubmissionCoreFields, validateRequiredCustomData, assertUploadedFileUrl, assertUploadedFileUrlList, canManageOperationRecord, HR_ONBOARDING_STAGES, HR_OFFBOARDING_STAGES, normalizeBudgetLineCoreFields, canCreateInternalPostType, prepareExtraApprovalSelectionForCreate, normalizeInternalPostContent, normalizeInternalPostMedia, isInternalPostImageAttachmentUrl, normalizeMeetingMinutesContent, resolveOperationPersonInChargeUsername, validateItPriceCoreFields, validateAndPrepareCreate, CREATE_MODULE_CONFIGS } = require('./createValidation');
 const { validateRegistrationItems: validateVppRegItems, calcItemsTotal: calcVppItemsTotal, resolveVppDeptBudget, computeEligibleUnregisteredUsers: computeVppEligibleUnregisteredUsers } = require('./vppCatalog');
 const { sanitizePriceFileItems, sanitizeColumnLabels } = require('./priceFileParser');
@@ -384,6 +385,7 @@ function approveContractPaymentTypeChange(user, contract, appData) {
     toPaymentType: req.newPaymentType, toPaymentInstallments: req.newPaymentInstallments,
     approvedBy: user.username, approvedByName: user.name, approvedAt: nowVN()
   });
+  esign.put(contract, user, 'Duyệt đổi hình thức thanh toán', contract.paymentTypeChangeHistory.at(-1).approvedAt);
   contract.paymentType = req.newPaymentType;
   contract.paymentInstallments = req.newPaymentInstallments;
   contract.pendingPaymentTypeChange = null;
@@ -3771,7 +3773,7 @@ function approveInternalPost(user, post) {
   post.approvedBy = user.username;
   post.approvedByName = user.name;
   post.approvedAt = nowVN();
-  return post;
+  return esign.put(post, user, 'Duyệt bài đăng', post.approvedAt);
 }
 
 function rejectInternalPost(payload, user, post) {
@@ -4627,6 +4629,7 @@ function resolvePendingTaskAction(kind, verb, user, task, payload) {
     const note = config.applyApprove(task, pending);
     task[config.field] = null;
     task.history.push({ action: config.approvedAction, by: user.username, byName: user.name, time: nowVN(), note });
+    esign.put(task, user, kind === 'extension' ? 'Duyệt gia hạn công việc' : 'Duyệt huỷ công việc', task.history.at(-1).time);
   } else {
     const note = `${config.rejectedNote(pending)}. Lý do từ chối: ${rejectReason}`;
     task[config.field] = null;
@@ -5584,7 +5587,7 @@ function approveCancelTrainingRegistration(payload, user, reg) {
   reg.resultByName = user.name;
   reg.resultAt = nowVN();
   reg.pendingCancellation = null;
-  return reg;
+  return esign.put(reg, user, 'Duyệt huỷ đăng ký lớp', reg.resultAt);
 }
 // 11/2026: đã bỏ `!user.perms?.admin &&` — admin phải có đúng trainingManage mới từ chối được.
 function assertCanDecideCancelTraining(user, reg) { if (!user.perms?.trainingManage) throw new HttpError(403, 'Bạn không có quyền xử lý yêu cầu huỷ đăng ký lớp học'); assertNotSelfInTrainingAction(user, reg.creator, 'xử lý yêu cầu huỷ đăng ký'); }
@@ -8657,7 +8660,7 @@ function approveUniformTransfer(user, transfer, sourceStock) {
   transfer.approvedBy = user.username;
   transfer.approvedByName = user.name;
   transfer.approvedAt = nowVN();
-  return transfer;
+  return esign.put(transfer, user, 'Duyệt điều chuyển', transfer.approvedAt);
 }
 
 function assertCanDecideUniformTransfer(user, transfer) { if (!canApproveUniformTransfer(user)) throw new HttpError(403, 'Bạn không có quyền duyệt điều chuyển kho'); assertNotSelfDecidingUniformTransfer(user, transfer); }
@@ -8939,7 +8942,7 @@ function approveBudgetLineProposal(user, item, appData) {
   item.decidedBy = user.username;
   item.decidedByName = user.name;
   item.decidedAt = nowVN();
-  return item;
+  return esign.put(item, user, 'Duyệt đề xuất ngân sách', item.decidedAt);
 }
 function rejectBudgetLineProposal(user, item, payload, appData) {
   if (!canDecideBudgetLineProposal(user, item, appData)) throw new HttpError(403, 'Bạn không có quyền xử lý đề xuất ngân sách của phòng ban này');
@@ -8988,7 +8991,7 @@ function approveBudgetLine(user, item, appData) {
   item.decidedBy = user.username;
   item.decidedByName = user.name;
   item.decidedAt = nowVN();
-  return item;
+  return esign.put(item, user, 'Phê duyệt ngân sách', item.decidedAt);
 }
 function rejectBudgetLine(user, item, payload, appData) {
   if (!canDecideBudgetLineFinal(user, item, appData)) throw new HttpError(403, 'Bạn không có quyền từ chối dòng phê duyệt ngân sách của phòng ban này');
@@ -9833,7 +9836,7 @@ function approveLicense(user, item) {
   item.status = 'APPROVED';
   item.history = item.history || [];
   item.history.push({ action: 'APPROVED', by: user.username, byName: user.name, time: nowVN() });
-  return item;
+  return esign.put(item, user, 'Phê duyệt giấy phép', item.history.at(-1).time);
 }
 
 // Quyền quyết định, dùng chung cho Từ Chối và Yêu Cầu Bổ Sung (lib/infoRequestModules.js).

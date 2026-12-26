@@ -1883,7 +1883,7 @@ function renderInternalPosts() {
       : '';
     const approveActionsHTML = (p.status === 'PENDING' && canApprove)
       ? `<div class="flex gap-2 flex-wrap">
-           <button data-op="approveInternalPostAction" data-arg0="${p.id}" class="bg-emerald-600 text-white px-3 py-1 rounded text-xs font-bold hover:bg-emerald-700">✅ Duyệt</button>
+           <button data-op="approveInternalPostAction" data-arg0="${p.id}" class="bg-emerald-600 text-white px-3 py-1 rounded text-xs font-bold hover:bg-emerald-700">✅ Duyệt & Ký Điện Tử</button>
            <button data-op="rejectInternalPostAction" data-arg0="${p.id}" class="bg-red-600 text-white px-3 py-1 rounded text-xs font-bold hover:bg-red-700">❌ Từ chối</button>
            ${internalPostRequestInfoActionHTML(p)}
          </div>`
@@ -2115,7 +2115,7 @@ function renderInternalNewsCard(p) {
     ? `<div class="bg-amber-50 border border-amber-200 rounded p-3 mb-2 flex flex-wrap items-center justify-between gap-2">
         <span class="text-xs text-amber-800">⏳ Bài đăng đang chờ phê duyệt để công khai.</span>
         <div class="flex gap-2 flex-wrap flex-shrink-0">
-          <button data-op="approveInternalPostAction" data-arg0="${p.id}" class="bg-emerald-600 text-white px-3 py-1 rounded text-xs font-bold hover:bg-emerald-700">✅ Duyệt</button>
+          <button data-op="approveInternalPostAction" data-arg0="${p.id}" class="bg-emerald-600 text-white px-3 py-1 rounded text-xs font-bold hover:bg-emerald-700">✅ Duyệt & Ký Điện Tử</button>
           <button data-op="rejectInternalPostAction" data-arg0="${p.id}" class="bg-red-600 text-white px-3 py-1 rounded text-xs font-bold hover:bg-red-700">❌ Từ chối</button>
           ${internalPostRequestInfoActionHTML(p)}
         </div>
@@ -2294,7 +2294,7 @@ function viewInternalPostDetail(id) {
     ? `<div class="bg-amber-50 border border-amber-200 rounded p-3 mb-3 flex flex-wrap items-center justify-between gap-2">
         <span class="text-xs text-amber-800">⏳ Bài đăng đang chờ phê duyệt để công khai trong Góc chia sẻ.</span>
         <div class="flex gap-2 flex-wrap flex-shrink-0">
-          <button data-op="approveInternalPostAction" data-arg0="${p.id}" class="bg-emerald-600 text-white px-3 py-1 rounded text-xs font-bold hover:bg-emerald-700">✅ Duyệt</button>
+          <button data-op="approveInternalPostAction" data-arg0="${p.id}" class="bg-emerald-600 text-white px-3 py-1 rounded text-xs font-bold hover:bg-emerald-700">✅ Duyệt & Ký Điện Tử</button>
           <button data-op="rejectInternalPostAction" data-arg0="${p.id}" class="bg-red-600 text-white px-3 py-1 rounded text-xs font-bold hover:bg-red-700">❌ Từ chối</button>
           ${internalPostRequestInfoActionHTML(p)}
         </div>

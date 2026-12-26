@@ -20,6 +20,7 @@ const { buildMultiSheetWorkbook } = require('../lib/adminExport');
 const { queryReviews, getReview, insertReview, updateReview, queryEvents, getEvent, insertEvent, updateEvent, deleteEvent } = require('../lib/kpiReviewStore');
 const { receiveUpload } = require('./objectCatalogImport');
 const infoRequest = require('../lib/infoRequest');
+const esign = require('../lib/esign');
 const flow = require('../lib/attendanceFlow');
 const kpiFlow = require('../lib/kpiFlow');
 const kpi = require('../lib/kpiReview');
@@ -195,7 +196,7 @@ async function changeEvent(req, fn) {
 const assertReward = (req, c, ev) => { if (journal.statusOf(ev) !== 'PENDING') throw new HttpError(409, 'Mã này không còn chờ phê duyệt'); if (!canApproveReward(req, c, ev)) throw new HttpError(403, 'Bạn không phải người phê duyệt mã khen thưởng này'); };
 router.post('/events/:id/decide', wrap('/events/:id/decide', async (req, res) => {
   const ok = req.body?.ok === true, reason = kpi.text(req.body?.reason, 500); if (!ok && !reason) throw new HttpError(400, 'Vui lòng nhập lý do từ chối');
-  const { c, ev, p } = await changeEvent(req, (cur, x) => { assertReward(req, x, cur); return { ...infoRequest.settle(cur, req.freshUser, now()), approval: { status: ok ? 'OK' : 'REJECT', by: req.freshUser.username, name: req.freshUser.name || req.freshUser.username, at: now(), ...(reason ? { comment: reason } : {}) } }; });
+  const { c, ev, p } = await changeEvent(req, (cur, x) => { assertReward(req, x, cur); const at = now(); return { ...infoRequest.settle(cur, req.freshUser, at), approval: { status: ok ? 'OK' : 'REJECT', by: req.freshUser.username, name: req.freshUser.name || req.freshUser.username, at, ...(ok ? { hash: esign.hashOf(cur, 'REWARD', req.freshUser.username, at) } : {}), ...(reason ? { comment: reason } : {}) } }; });
   notify([...new Set([ev.by, ...(ok && p.user ? [p.user.username] : [])])], `Mã khen thưởng ${journal.label(ev)} của ${p.name} ${ok ? 'đã được duyệt' : 'bị từ chối'}`, ok ? `${excel.vn(ev.date)}: ${ev.note}` : `Lý do: ${reason}`);
   log(req, ok ? 'KPI_REWARD_APPROVE' : 'KPI_REWARD_REJECT', ev.employeeCode, `${ok ? 'Duyệt' : 'Từ chối'} mã khen thưởng ${journal.label(ev)} ngày ${excel.vn(ev.date)}${reason ? `: ${reason}` : ''}`); res.json({ event: eventView(req, c, ev, false) });
 }));

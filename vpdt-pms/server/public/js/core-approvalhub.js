@@ -1073,7 +1073,8 @@ const infoRequestList = (rec) => (Array.isArray(rec?.infoRequests) ? rec.infoReq
 function infoRequestOpen(module, r) { const last = infoRequestList(INFO_REQUEST_UI[module].holder(r)).at(-1); return !!last && !last.answeredAt; }
 function infoRequestHTML(module, r) {
   const list = infoRequestList(INFO_REQUEST_UI[module].holder(r));
-  return list.length ? `<div class="text-[11px] text-gray-600 mt-1 text-left whitespace-normal">${list.map(x => `📝 ${escapeHtml(x.name)} yêu cầu bổ sung: <b>${escapeHtml(x.comment)}</b><br>${x.answeredAt ? `↪️ Đã bổ sung: ${escapeHtml(x.answer)}` : '⏳ Chờ bổ sung'}`).join('<br>')}</div>` : '';
+  const signs = eSignLines(r).map(t => `<div class="text-[11px] text-emerald-700 mt-1 text-left whitespace-normal">${t}</div>`).join('');
+  return signs + (list.length ? `<div class="text-[11px] text-gray-600 mt-1 text-left whitespace-normal">${list.map(x => `📝 ${escapeHtml(x.name)} yêu cầu bổ sung: <b>${escapeHtml(x.comment)}</b><br>${x.answeredAt ? `↪️ Đã bổ sung: ${escapeHtml(x.answer)}` : '⏳ Chờ bổ sung'}`).join('<br>')}</div>` : '');
 }
 const infoRequestBtn = (op, module, id, label) => `<button type="button" data-op="${op}" data-arg0="${module}" data-arg1="${id}" class="bg-amber-500 text-white px-2 py-1 rounded text-xs font-bold hover:bg-amber-600 whitespace-nowrap">${label}</button>`;
 // Nút cho người duyệt (nơi gọi đã kiểm quyền duyệt) và nút trả lời cho người gửi yêu cầu.

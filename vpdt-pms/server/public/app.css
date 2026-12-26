@@ -83,7 +83,14 @@
 .approval-slip .as-comment-box p { margin: 0; font-style: italic; }
 .approval-slip .as-comment-meta { margin-top: 4px; font-size: 11px; color: #666; text-align: right; }
 .approval-slip .as-footer-note { margin-top: 16px; font-size: 11px; color: #444; border-top: 1px solid #ccc; padding-top: 6px; }
-@media print { .approval-slip { padding: 0; } }
+/* Mã xác thực: trên màn hình bấm mới mở, trên giấy thì in sẵn. Bảng trên giấy luôn kín khổ (quy tắc bảng cuộn ngang của điện thoại không áp cho bản in). */
+.approval-slip .as-hash-print { display: none; }
+@media print {
+  .approval-slip { padding: 0; }
+  .approval-slip .as-hash-details { display: none; }
+  .approval-slip .as-hash-print { display: block; }
+  .approval-slip table { display: table !important; width: 100% !important; overflow: visible !important; }
+}
 /* "as-landscape" (11/2026) — PHẢI giữ y hệt khối tương ứng ở APPROVAL_SLIP_CSS (core.js), xem chú thích
    2-bản-CSS ở đầu file này. Thiếu đồng bộ bản này thì nút "🖨️ In" bấm trực tiếp trong modal app (dùng
    app.css đã load sẵn) sẽ KHÔNG áp dụng khổ ngang, chỉ "⬇️ Tải Phiếu" (tự nhúng bản core.js) mới có. */

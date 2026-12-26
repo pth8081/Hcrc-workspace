@@ -323,7 +323,7 @@ router.post('/decide', async (req, res) => {
         if (!act && rec.explain?.approval?.log?.some(x => x.by === req.freshUser.username)) throw new HttpError(409, 'Bạn đã xử lý giải trình này rồi');
         if (!act) throw new HttpError(403, denied);
         // Còn bước sau: chưa đụng tới giờ công.
-        const approval = approve && rec.explain?.approval ? flow.passStep(rec.explain.approval, req.freshUser, people.userByName.get(profile.username) || null, ctx, attendance.nowVN()) : rec.explain?.approval;
+        const approval = approve && rec.explain?.approval ? flow.passStep(rec.explain.approval, req.freshUser, people.userByName.get(profile.username) || null, ctx, attendance.nowVN(), { ...rec.explain, employeeCode, workDate }) : rec.explain?.approval;
         const next = approve && !act.final && rec.explain?.status === 'PENDING'
           ? { ...rec, explain: { ...infoRequest.settle(rec.explain, req.freshUser, attendance.nowVN()), approval } }
           : attendance.decideExplain(approval ? { ...rec, explain: { ...(approve ? infoRequest.settle(rec.explain, req.freshUser, attendance.nowVN()) : rec.explain), approval } } : rec, approve, req.freshUser, req.body?.reason, toEmployee(profile, people), appData);

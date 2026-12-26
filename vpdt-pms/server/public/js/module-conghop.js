@@ -230,7 +230,7 @@ function renderHacSelfView() {
       <td class="p-2">${escapeHtml(formatDateVN(r.toDate))}</td>
       <td class="p-2">${hacLeaveAmount(r)}</td>
       <td class="p-2">${HAC_LEAVE_STATUS_LABELS[r.status] || escapeHtml(r.status)}${r.status === 'REJECTED' && r.rejectReason ? `<div class="text-[11px] text-red-700">Lý do: ${escapeHtml(r.rejectReason)}</div>` : ''}${hacStepText(r)}</td>
-      <td class="p-2">${['PENDING', 'APPROVED'].includes(r.status) && ['PERSONAL', 'SICK', 'MATERNITY'].includes(r.leaveType) ? `<button type="button" data-op="addHacLeaveFiles" data-arg0="${r.id}" class="bg-white border px-2 py-1 rounded text-[11px] font-bold hover:bg-gray-50 mr-1">📎 Thêm Giấy Tờ</button>` : ''}${hacAnswerBtn('LEAVE', r)} ${canCancel ? `<button type="button" data-op="cancelHacLeaveRequest" data-arg0="${r.id}" class="bg-gray-200 text-gray-700 px-2 py-1 rounded text-[11px] font-bold hover:bg-gray-300">Huỷ Đơn</button>` : ''}</td>
+      <td class="p-2">${['PENDING', 'APPROVED'].includes(r.status) && ['PERSONAL', 'SICK', 'MATERNITY'].includes(r.leaveType) ? `<button type="button" data-op="addHacLeaveFiles" data-arg0="${r.id}" class="bg-white border px-2 py-1 rounded text-[11px] font-bold hover:bg-gray-50 mr-1">📎 Thêm Giấy Tờ</button>` : ''}${hacAnswerBtn('LEAVE', r)} ${hacLeavePrintBtn(r)} ${canCancel ? `<button type="button" data-op="cancelHacLeaveRequest" data-arg0="${r.id}" class="bg-gray-200 text-gray-700 px-2 py-1 rounded text-[11px] font-bold hover:bg-gray-300">Huỷ Đơn</button>` : ''}</td>
     </tr>
   `; }).join('');
 
@@ -325,11 +325,12 @@ async function submitHacSwapRequest(e) {
 // ===================== "Duyệt Nghỉ Phép" =====================
 // Mặc định chỉ hiện phiếu đang tới lượt mình; Nhân Sự tick ô "phiếu đang chờ quản lý" thì hiện thêm phiếu duyệt thay được.
 const hacIsMyTurn = (r) => r.myAction === 'TURN' || (r.myAction === 'SUBSTITUTE' && document.getElementById('hacSubstitute').checked);
-const hacApproveLabel = (r) => (r.myAction === 'SUBSTITUTE' ? '✅ Duyệt Thay' : '✅ Duyệt');
+const hacApproveLabel = (r) => (r.myAction === 'SUBSTITUTE' ? '✅ Duyệt Thay & Ký Điện Tử' : '✅ Duyệt & Ký Điện Tử');
 // Phiếu đang chờ ai, những bước nào đã duyệt.
 function hacStepText(r, plain) {
   const a = r.approval || r.explain?.approval, lines = [];
-  (a?.log || []).forEach(x => lines.push(`✅ ${escapeHtml(x.name)} đã duyệt${x.step ? ` bước ${x.step}` : ''}`));
+  (a?.log || []).forEach(x => lines.push(`✅ ${escapeHtml(x.name)} đã duyệt${x.step ? ` bước ${x.step}` : ''}${x.hash ? `, 🔏 ký điện tử lúc ${escapeHtml(x.at)}` : ''}`));
+  if (!a?.log?.length) lines.push(...eSignLines(r.explain || r));
   if (r.waitingFor && (r.explain ? r.explain.status : r.status) === 'PENDING') lines.push(`⏳ Chờ ${escapeHtml(r.waitingFor)}`);
   lines.push(...hacInfoLines(r.explain || r));
   if (!lines.length) return '';
@@ -340,7 +341,7 @@ const hacInfoLive = (r) => r.status === 'PENDING' || (r.status === 'APPROVED' &&
 const hacInfoList = (r) => (Array.isArray(r?.infoRequests) ? r.infoRequests.filter(x => x?.name && x.comment) : []); // bỏ qua dòng hỏng
 const hacInfoLines = (r) => hacInfoList(r).flatMap(x => [`📝 ${escapeHtml(x.name)} yêu cầu bổ sung: <b>${escapeHtml(x.comment)}</b>`, x.answeredAt ? `↪️ Đã bổ sung: ${escapeHtml(x.answer)}` : hacInfoLive(r) ? '⏳ Chờ nhân viên bổ sung' : '']).filter(Boolean);
 const hacInfoOpen = (r) => { const last = hacInfoList(r).at(-1); return !!last && !last.answeredAt; };
-const hacInfoBlock = (r) => (hacInfoList(r).length ? `<div class="text-[11px] text-gray-600 mt-0.5 whitespace-normal">${hacInfoLines(r).join('<br>')}</div>` : '');
+const hacInfoBlock = (r) => { const lines = [...hacInfoLines(r), ...eSignLines(r)]; return lines.length ? `<div class="text-[11px] text-gray-600 mt-0.5 whitespace-normal">${lines.join('<br>')}</div>` : ''; };
 const hacInfoBtn = (kind, id, r) => (hacInfoOpen(r) ? '' : hacOtBtn('askHacInfo', [kind, id], 'bg-amber-500 text-white hover:bg-amber-600', '📝 Yêu Cầu Bổ Sung'));
 const hacAnswerBtn = (kind, r) => (hacInfoLive(r) && hacInfoOpen(r) ? hacOtBtn('answerHacInfo', [kind, r.id], 'bg-amber-500 text-white hover:bg-amber-600', '📝 Bổ Sung') : '');
 const HAC_INFO = {
@@ -385,6 +386,7 @@ function renderHacApproveView() {
       <td class="p-2 space-x-1 whitespace-nowrap">
         <button type="button" data-op="approveHacLeaveRequest" data-arg0="${r.id}" class="bg-teal-600 text-white px-2 py-1 rounded text-[11px] font-bold hover:bg-teal-700">${hacApproveLabel(r)}</button>
         ${hacInfoBtn('LEAVE', r.id, r)}
+        ${hacLeavePrintBtn(r)}
         <button type="button" data-op="rejectHacLeaveRequest" data-arg0="${r.id}" class="bg-red-600 text-white px-2 py-1 rounded text-[11px] font-bold hover:bg-red-700">Từ Chối</button>
       </td>
     </tr>
@@ -469,7 +471,7 @@ function renderHacRosterView() {
         <td class="p-2 font-mono">${escapeHtml(s.targetEmployeeCode)}</td>
         <td class="p-2 text-gray-600">${escapeHtml(s.reason || '')}${hacInfoBlock(s)}</td>
         <td class="p-2 space-x-1">
-          <button type="button" data-op="approveHacSwapRequest" data-arg0="${s.id}" class="bg-teal-600 text-white px-2 py-1 rounded text-[11px] font-bold hover:bg-teal-700">Duyệt</button>
+          <button type="button" data-op="approveHacSwapRequest" data-arg0="${s.id}" class="bg-teal-600 text-white px-2 py-1 rounded text-[11px] font-bold hover:bg-teal-700">✅ Duyệt & Ký Điện Tử</button>
           ${hacInfoBtn('SWAP', s.id, s)}
           <button type="button" data-op="rejectHacSwapRequest" data-arg0="${s.id}" class="bg-red-600 text-white px-2 py-1 rounded text-[11px] font-bold hover:bg-red-700">Từ Chối</button>
         </td>
@@ -1801,9 +1803,32 @@ async function saveHacOtConfig(e) {
 }
 
 // ----- Phiếu in -----
+const hacLeavePrintBtn = (r) => hacOtBtn('viewHacLeaveSlip', [r.id], 'bg-white border hover:bg-gray-50', '🖨️ In Phiếu');
+function buildHacLeaveSlipHTML(r) {
+  const row = (l, v) => (v ? `<tr><td class="as-label">${l}</td><td>${v}</td></tr>` : ''), log = r.approval?.log || [], waiting = r.status === 'PENDING', no = r.status === 'REJECTED';
+  const who = (DB.users || []).find(u => u.username === r.creator), name = r.employeeName || who?.name || r.creatorName || '';
+  const passed = log.length ? log.map((x, i) => ({ role: x.step ? `Duyệt Bước ${i + 1}` : 'Nhân Sự', name: x.name, username: x.by, stamp: '✅ ĐÃ DUYỆT', at: x.at, hash: x.hash })) : r.status === 'APPROVED' ? [{ role: 'Người Duyệt', name: r.approverName, username: r.approverUsername, stamp: '✅ ĐÃ DUYỆT', at: r.decidedAt, hash: r.eSigns?.at(-1)?.hash }] : [];
+  return buildApprovalSlipShellHTML({
+    formCode: 'Nhân Sự — Công & Phép', title: 'Đơn Xin Nghỉ',
+    approvedNote: { PENDING: '⏳ Đang chờ duyệt', APPROVED: '✅ Đã duyệt', REJECTED: '⛔ Đã từ chối', CANCELLED: '🚫 Đơn đã huỷ' }[r.status] || '',
+    bodyHTML: `<table class="as-field-table">
+      ${row('Mã phiếu:', `NP-${r.id}`)}${row('Nhân viên:', `${escapeHtml(r.employeeCode)} — ${escapeHtml(name)}`)}${row('Chức danh, đơn vị:', escapeHtml([getUserJobTitle(r.creator), r.employeeDept || who?.dept].filter(Boolean).join(' — ')))}
+      ${row('Loại nghỉ:', escapeHtml(hacLeaveName(r)))}${row('Thời gian nghỉ:', r.fromDate === r.toDate ? `Ngày ${formatDateVN(r.fromDate)}` : `Từ ngày ${formatDateVN(r.fromDate)} đến ngày ${formatDateVN(r.toDate)}`)}${row('Khung giờ:', r.startTime ? escapeHtml(`${r.startTime} – ${r.endTime}`) : '')}${row('Số ngày:', hacNum(r.daysCount))}
+      ${row('Lý do:', escapeHtml(r.reason || ''))}${row('Giấy tờ kèm theo:', (r.files || []).map(f => escapeHtml(f.fileName)).join('<br>'))}${row('Yêu cầu bổ sung:', hacInfoLines(r).join('<br>'))}${no ? row('Lý do từ chối:', escapeHtml(r.rejectReason || '')) : ''}</table>`,
+    requesterRoleLabel: 'Người Xin Nghỉ', requesterName: name, requesterUsername: r.creator, requesterTime: `Gửi lúc: ${escapeHtml(r.createdAt || '')}`,
+    signatureColumnsHTML: [...passed, ...(no ? [{ role: 'Người Duyệt', name: r.approverName, username: r.approverUsername, stamp: 'TỪ CHỐI', at: r.decidedAt || ' ' }] : waiting ? [{ role: r.waitingHr ? 'Nhân Sự' : 'Người Duyệt', name: r.waitingFor && !r.waitingFor.includes(',') && !r.waitingHr ? r.waitingFor : '', wait: 'Chờ duyệt' }] : [])].map(eSignColumnHTML).join(''),
+    footerNote: 'Phiếu được lập và ký điện tử trên Hệ thống HCRC Workspace.'
+  });
+}
+function viewHacLeaveSlip(id) {
+  const r = (DB.leaveRequests || []).find(x => x.id === Number(id)); if (!r) return;
+  document.getElementById('viewModalTitle').innerText = `🌴 Đơn Xin Nghỉ — ${r.employeeName || r.employeeCode}`;
+  document.getElementById('viewModalSub').innerText = hacLeaveName(r); document.getElementById('viewModalFooterInfo').innerText = '';
+  document.getElementById('viewModalContent').innerHTML = buildHacLeaveSlipHTML(r); document.getElementById('viewDocModal').classList.remove('hidden');
+}
 function buildHacOvertimeSlipHTML(r) {
   const x = r.result || r.actual || r.planned, row = (l, v) => `<tr><td class="as-label">${l}</td><td>${v}</td></tr>`;
-  const sign = (role, name, username, stamp, time, wait) => `<div class="as-sign-col"><span class="as-sign-role">${role}</span>${stamp ? `<span class="as-sign-stamp">${stamp}</span><div class="as-sign-name">${escapeHtml(name || '')}</div>${getUserJobTitle(username) ? `<div class="as-sign-jobtitle">${escapeHtml(getUserJobTitle(username))}</div>` : ''}<div class="as-sign-time">${escapeHtml(time || '')}</div>` : `<div class="as-sign-time">${wait}</div>`}</div>`;
+  const sign = (role, name, username, stamp, at, wait, hash) => eSignColumnHTML({ role, name: stamp ? name : '', username, stamp, at: stamp ? at || ' ' : '', wait, hash }), settled = r.eSigns?.at(-1);
   const managerNo = r.status === 'REJECTED' && r.rejectedBy !== 'HR', hrDone = r.status === 'SETTLED' || (r.status === 'REJECTED' && r.rejectedBy === 'HR');
   return buildApprovalSlipShellHTML({
     formCode: 'Nhân Sự — Công & Phép', title: 'Phiếu Đăng Ký Làm Thêm Giờ',
@@ -1816,8 +1841,8 @@ function buildHacOvertimeSlipHTML(r) {
         <tr><td><b>Tổng cộng</b></td><td class="as-items-center"><b>${hacNum(x?.hours)}</b></td><td></td><td class="as-items-center"><b>${hacNum(x?.weighted)}</b></td></tr></tbody></table>
       <table class="as-field-table">${r.result?.manual ? row('Giờ thực tế nhập tay:', `${r.result.manual.startTime} – ${r.result.manual.endTime} (${escapeHtml(r.result.manual.reason)})`) : ''}${r.status === 'SETTLED' ? row('Hình thức:', escapeHtml(hacOtResultText(r))) : ''}${r.status === 'REJECTED' ? row('Lý do từ chối:', escapeHtml(r.rejectReason || '')) : ''}</table>`,
     requesterRoleLabel: 'Người Đăng Ký', requesterName: r.name, requesterUsername: r.creator, requesterTime: `Gửi lúc: ${escapeHtml(r.createdAt || '')}`,
-    signatureColumnsHTML: (r.approval?.log?.length ? r.approval.log.map((x, i) => sign(`Duyệt Bước ${i + 1}`, x.name, x.by, 'ĐÃ DUYỆT', x.at)).join('') + (managerNo ? sign('Người Duyệt', r.managerName, r.managerUsername, 'TỪ CHỐI', r.managerAt) : r.status === 'PENDING' ? sign('Người Duyệt', r.managerName, '', '', '', 'Chờ duyệt') : '') : sign('Người Duyệt', r.managerName, r.managerUsername, r.managerAt ? (managerNo ? 'TỪ CHỐI' : 'ĐÃ DUYỆT') : '', r.managerAt, 'Chờ duyệt')) + sign('Nhân Sự', r.settledByName, r.settledBy, hrDone ? (r.status === 'SETTLED' ? 'ĐÃ CHỐT' : 'TỪ CHỐI') : '', r.settledAt, 'Chờ chốt'),
-    footerNote: 'Phiếu được lập và duyệt trên Hệ thống HCRC Workspace.'
+    signatureColumnsHTML: (r.approval?.log?.length ? r.approval.log.map((x, i) => sign(`Duyệt Bước ${i + 1}`, x.name, x.by, '✅ ĐÃ DUYỆT', x.at, '', x.hash)).join('') + (managerNo ? sign('Người Duyệt', r.managerName, r.managerUsername, 'TỪ CHỐI', r.managerAt) : r.status === 'PENDING' ? sign('Người Duyệt', r.managerName, '', '', '', 'Chờ duyệt') : '') : sign('Người Duyệt', r.managerName, r.managerUsername, r.managerAt ? (managerNo ? 'TỪ CHỐI' : '✅ ĐÃ DUYỆT') : '', r.managerAt, 'Chờ duyệt')) + sign('Nhân Sự', r.settledByName, r.settledBy, hrDone ? (r.status === 'SETTLED' ? '✅ ĐÃ CHỐT' : 'TỪ CHỐI') : '', r.settledAt, 'Chờ chốt', r.status === 'SETTLED' ? settled?.hash : ''),
+    footerNote: 'Phiếu được lập và ký điện tử trên Hệ thống HCRC Workspace.'
   });
 }
 function viewHacOvertimeSlip(id) {

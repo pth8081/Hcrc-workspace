@@ -269,7 +269,7 @@ function renderBudgetLineList(stage) {
     const canEdit = (item.status === 'SUBMITTED' || item.status === 'REJECTED') && (canManage || isOwner);
     let actionsHTML = '';
     if (canDecide) {
-      actionsHTML += `<button data-op="approveBudgetLineDraft" data-arg0="${item.id}" data-arg1="${stage}" class="px-2 py-0.5 bg-emerald-600 text-white rounded text-xs font-bold">✔ Duyệt</button> ${infoAskBtn('budgetLines', item)} ` +
+      actionsHTML += `<button data-op="approveBudgetLineDraft" data-arg0="${item.id}" data-arg1="${stage}" class="px-2 py-0.5 bg-emerald-600 text-white rounded text-xs font-bold">✅ Duyệt & Ký Điện Tử</button> ${infoAskBtn('budgetLines', item)} ` +
         `<button data-op="rejectBudgetLineDraft" data-arg0="${item.id}" data-arg1="${stage}" class="px-2 py-0.5 bg-red-600 text-white rounded text-xs font-bold">✖ Từ chối</button>`;
     } else if (item.status === 'SUBMITTED') {
       actionsHTML = `<span class="text-gray-400 italic text-[11px]">${isOwner ? 'Chờ người khác duyệt' : 'Chưa xử lý'}</span> ${infoAnswerBtn('budgetLines', item)}`;

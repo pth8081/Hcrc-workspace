@@ -1,6 +1,6 @@
 {
   "name": "vpdt-server",
-  "version": "33.06",
+  "version": "33.07",
   "description": "Backend Node.js + MSSQL cho ứng dụng HCRC Workspace, thay thế localStorage",
   "main": "server.js",
   "scripts": {

@@ -6929,7 +6929,7 @@ router.post('/leaveRequests/:id/approve', async (req, res) => {
     const { freshUser, users } = await getFreshUser(req);
     const profileList = (await getAppDataValue('employeeProfiles')) || [], flow = await loadLeaveFlow(users, profileList);
     const personOf = (item) => { const p = employeeProfile.findProfile(profileList, item.employeeCode); return p?.username ? users.find(u => u.username === p.username) || null : null; };
-    const pass = (item) => (item.approval ? attendanceFlow.passStep(item.approval, freshUser, personOf(item), flow.ctx, attendance.nowVN()) : undefined);
+    const pass = (item) => (item.approval ? attendanceFlow.passStep(item.approval, freshUser, personOf(item), flow.ctx, attendance.nowVN(), item) : undefined);
     const out = await leaveEffects.withLeaveLock(itemId, async () => {
       const pendingItem = (await getAllForCollection('leaveRequests')).find(r => r.id === itemId);
       if (!pendingItem) throw new HttpError(404, 'Không tìm thấy đơn nghỉ phép');
