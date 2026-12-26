@@ -29,7 +29,7 @@ async function loadHacMyLeave() {
     + card('bg-amber-50 border-amber-200', 'Phép năm trước còn dùng được', hacDays(l.carryLeft), l.carryExpired > 0 ? `Đã hết hạn ${hacDays(l.carryExpired)} từ ${formatDateVN(l.carryUntil)}` : l.carry > 0 ? `Có ${hacNum(l.carry)}, hạn dùng ${formatDateVN(l.carryUntil)}` : 'Không có phép chuyển sang')
     + card('bg-blue-50 border-blue-200', 'Phép còn nếu tính cả năm', hacDays(l.yearLeft), `Cả năm ${hacDays(l.total)}${plus ? `, gồm ${plus}` : ''}`);
 }
-// Form nộp đơn: phép năm được đăng ký tính theo tháng nghỉ.
+// Form nộp đơn: phép năm được đăng ký tính theo tháng nghỉ, gối nhiều nhất một tháng so với hôm nay.
 async function updateHacLeaveHint() {
   const type = hacVal('hacLrType'), hint = document.getElementById('hacLrAnnualHint'), day = hacVal('hacLrFromDate') || hacLocalDay(new Date()), last = hacLatest('hint');
   hint.classList.toggle('hidden', type !== 'ANNUAL');
@@ -37,7 +37,7 @@ async function updateHacLeaveHint() {
   hint.textContent = '⏳ Đang xem số phép...';
   try {
     const d = await hacLeaveApi('/mine', { day });
-    if (last()) hint.textContent = d.leave ? `Phép được đăng ký${d.accrual === 'MONTHLY' ? ` cho ngày nghỉ trong tháng ${d.leave.month}/${d.year}` : ` năm ${d.year}`}: ${hacDays(d.leave.available)}.` : `Bạn chưa có quỹ phép năm ${d.year}, vui lòng liên hệ Nhân Sự.`;
+    if (last()) hint.textContent = d.leave ? `Phép được đăng ký${d.accrual === 'MONTHLY' ? ` cho ngày nghỉ trong tháng ${d.leave.month}/${d.year}` : ` năm ${d.year}`}: ${hacDays(d.leave.available)}.${d.leave.openMonth !== null ? ` Bây giờ ${d.leave.openMonth ? `chỉ dùng được phép đến hết tháng ${d.leave.openMonth}/${d.year}` : `chưa dùng được phép của năm ${d.year}`}.` : ''}` : `Bạn chưa có quỹ phép năm ${d.year}, vui lòng liên hệ Nhân Sự.`;
   } catch (err) { if (last()) hint.textContent = `⛔ ${err.message}`; }
 }
 

@@ -15846,6 +15846,15 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.02 — Phép năm: đăng ký gối một tháng (26/12/2026)
+
+- Tháng nào tính phép tháng đó, được **đăng ký gối một tháng**: đang tháng 3 thì dùng được phép cộng dần đến hết tháng 4, phép từ tháng 5 phải chờ. Trước đây xin nghỉ tháng 6 là dùng được phép đến tháng 6.
+- Cuối năm cũng vậy: tháng 12 dùng trước được phép của tháng 1 năm sau. Thâm niên, cộng thêm và phép năm trước còn hạn vẫn dùng được như cũ.
+- Phép các tháng trước chưa dùng vẫn xin được cho ngày nghỉ xa hơn, miễn đủ số. Đơn đã nộp trước bản này giữ nguyên.
+- Không áp dụng khi Quy Định Phép chọn cho dùng cả năm ngay từ đầu.
+
+**Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL.
+
 ## v33.01 — Quy Trình Duyệt nhiều bước cho nghỉ phép, giải trình, làm thêm (26/12/2026)
 
 - **Phần quản lý rồi Nhân Sự**: quản lý duyệt trước (một hoặc nhiều bước, tối đa 6), bước cuối là Nhân Sự (quyền Quản Lý Công/Phép). Bật/tắt từng phần theo loại phiếu ở Công & Phép → ⚙️ Cấu Hình → **✅ Quy Trình Duyệt**, mặc định bật cả hai. Làm thêm luôn có bước Nhân Sự chốt giờ.
