@@ -29,9 +29,11 @@ module.exports = function createWorld({ appData, collections }) {
       while (list(c).some(r => r.id === rec.id)) rec.id++; // như recordStore thật: trùng Id thì sinh Id khác
       list(c).push(rec); w.writes++; w.afterWrite?.(w.writes); return rec;
     },
-    withLockedRecordForCollection: async (c, id, fn) => { const i = list(c).findIndex(r => r.id === id); if (i < 0) throw new HttpError(404, 'không có'); if (w.beforeWrite) list(c)[i] = clone(w.beforeWrite(clone(list(c)[i]))); list(c)[i] = clone(await fn(clone(list(c)[i]))); w.writes++; return list(c)[i]; }
+    withLockedRecordForCollection: async (c, id, fn) => { w.beforeLock?.(c, id); const i = list(c).findIndex(r => r.id === id); if (i < 0) throw new HttpError(404, 'không có'); if (w.beforeWrite) list(c)[i] = clone(w.beforeWrite(clone(list(c)[i]))); list(c)[i] = clone(await fn(clone(list(c)[i]))); w.writes++; return list(c)[i]; }
   });
   require('./_attendanceStoreStub')();
+  let rosterId = 9000;
+  require('./_rosterStoreStub')({ insert: (records) => { records.forEach(r => { r.id = ++rosterId; list('shiftRoster').push(clone(r)); w.rosterWrites = (w.rosterWrites || 0) + 1; }); return records; } });
   stub('lib/systemLogStore', { insertSystemLog: async (l) => { w.logs.push(l); } });
   stub('lib/auth', { requireAuth: (req, res, next) => { req.freshUser = w.user; req.user = w.user; req.allUsers = appData.users; next(); }, blockIfMustChangePassword: (q, r, n) => n() });
   const realSource = require('../lib/attendanceSource');
@@ -42,6 +44,7 @@ module.exports = function createWorld({ appData, collections }) {
     return w.punches.filter(p => p.at.slice(0, 10) >= from && p.at.slice(0, 10) < to && !seen.has(`${p.code}|${p.store}|${p.at}`) && seen.add(`${p.code}|${p.store}|${p.at}`))
       .map(p => ({ EmployeeCode: p.code, StoreCode: p.store, PunchAt: p.at, Status: p.status || 'Đã xác định đầy đủ' }));
   } });
+  w.punchTable = require('./_attendancePunchStoreStub')();
   w.sync = require('../jobs/attendanceClockSync').runAttendanceSync;
   const router = require('../routes/attendanceBoard');
   w.start = async () => {

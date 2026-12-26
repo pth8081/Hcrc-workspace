@@ -17,6 +17,7 @@ const rateLimit = require('express-rate-limit');
 const router = express.Router();
 const { getAppDataValue, withLockedAppDataValue } = require('../lib/appData');
 const { getAllForCollection, createForCollection, withLockedRecordForCollection, withAppLock } = require('../lib/recordStore');
+const { queryRoster } = require('../lib/rosterStore');
 const { extractBearerToken, verifyApiKey, isIpAllowed } = require('../lib/externalAuth');
 const attendance = require('../lib/attendance');
 const { queryAttendance } = require('../lib/attendanceStore');
@@ -135,7 +136,7 @@ router.post('/clock-punch', async (req, res) => {
     }
     const lockKey = `attendanceRecords:${employeeCode}:${workDate}`;
     const savedRecord = await withAppLock(lockKey, async () => {
-      const shiftRoster = workModelInfo.workModel === 'SHIFT_BASED' ? await getAllForCollection('shiftRoster') : [];
+      const shiftRoster = workModelInfo.workModel === 'SHIFT_BASED' ? await queryRoster({ from: workDate, to: workDate, employeeCodes: [employeeCode] }) : [];
       const shiftTemplates = workModelInfo.workModel === 'SHIFT_BASED' ? (await getAppDataValue('shiftTemplates')) : [];
       const appDataForPunch = { attendanceHoConfig, publicHolidays, shiftRoster, shiftTemplates };
       const existingList = await queryAttendance({ from: workDate, to: workDate, employeeCodes: [employeeCode] });

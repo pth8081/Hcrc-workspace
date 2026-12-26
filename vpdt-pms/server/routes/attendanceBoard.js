@@ -8,9 +8,12 @@ const { HttpError } = require('../lib/httpErrors');
 const { sendCatchError } = require('../lib/errorResponse');
 const { getAppDataValue } = require('../lib/appData');
 const { getAllForCollection, createForCollection, withLockedRecordForCollection, withAppLock } = require('../lib/recordStore');
+const { queryRoster } = require('../lib/rosterStore');
 const { queryAttendance, getAttendanceRecord } = require('../lib/attendanceStore');
 const { getSourceConfig, sanitizeSourceConfig, buildSourceConfig, saveSourceConfig, fetchPunches } = require('../lib/attendanceSource');
-const { runAttendanceSync, STATE_KEY } = require('../jobs/attendanceClockSync');
+const { runAttendanceSync, STATE_KEY, buildPlaceByCode } = require('../jobs/attendanceClockSync');
+const { queryPunches, listPunchCodes, getPunchStats, MAX_CODES } = require('../lib/attendancePunchStore');
+const { ARCHIVE_STATE_KEY } = require('../jobs/attendancePunchArchive');
 const { hasModuleAccessServer } = require('../lib/recordViewScope');
 const { resolveProfileDisplayName } = require('../lib/employeeProfile');
 const { findLockedPayrollPeriodForDate } = require('../lib/payroll');
@@ -56,7 +59,7 @@ async function buildRows(employees, from, to) {
   const codes = employees.map(e => e.code);
   const wanted = new Set(codes);
   const [records, leaves, roster, shiftTemplates, hoConfig, publicHolidays, state] = await Promise.all([
-    queryAttendance({ from, to, employeeCodes: codes }), getAllForCollection('leaveRequests'), getAllForCollection('shiftRoster'), getAppDataValue('shiftTemplates'),
+    queryAttendance({ from, to, employeeCodes: codes }), getAllForCollection('leaveRequests'), queryRoster({ from, to, employeeCodes: codes }), getAppDataValue('shiftTemplates'),
     getAppDataValue('attendanceHoConfig'), getAppDataValue('publicHolidays'), getAppDataValue(STATE_KEY)
   ]);
   const now = new Date();
@@ -64,7 +67,7 @@ async function buildRows(employees, from, to) {
     hoConfig, state,
     rows: board.buildBoard({
       employees, records, leaves: leaves.filter(l => wanted.has(l.employeeCode) && l.fromDate <= to && l.toDate >= from),
-      shiftRoster: roster.filter(r => wanted.has(r.employeeCode) && r.workDate >= from && r.workDate <= to), shiftTemplates, hoConfig, publicHolidays,
+      shiftRoster: roster, shiftTemplates, hoConfig, publicHolidays,
       from, to, today: attendance.localDateStr(now), nowMinutes: now.getHours() * 60 + now.getMinutes(), dataDays: state?.dataDays, silentUnits: state?.silentUnits
     })
   };
@@ -156,13 +159,57 @@ router.get('/', exportLimiter, async (req, res) => {
   } catch (err) { sendCatchError(res, err, 'GET /api/attendance-board'); }
 });
 
+// Lượt chấm gốc đã lưu ở HWS. Tên người, đơn vị, nơi chấm ghép theo danh mục HIỆN TẠI: sửa mã xong là dòng cũ cũng hiện đúng tên.
+const PUNCH_COLUMNS = [['Ngày', 'day', 12], ['Giờ', 'time', 10], ['Mã NV', 'employeeCode', 12], ['Họ Tên', 'name', 26], ['Đơn Vị', 'dept', 26], ['Mã Điểm', 'storeCode', 10], ['Nơi Chấm', 'place', 26], ['Ghi Chú', 'note', 34]].map(([header, key, width]) => ({ header, key, width }));
+router.get('/punches', exportLimiter, async (req, res) => {
+  try {
+    if (!canManage(req.freshUser)) throw new HttpError(403, 'Bạn không có quyền xem lượt chấm công gốc');
+    const { from, to } = readRange(req.query);
+    const end = new Date(`${to}T00:00:00`); end.setDate(end.getDate() + 1);
+    const toExclusive = attendance.localDateStr(end);
+    const [people, storeExternalCodes, hoLocationCodes] = await Promise.all([loadPeople(req), getAppDataValue('storeExternalCodes'), getAppDataValue('hoLocationCodes')]);
+    const places = buildPlaceByCode(storeExternalCodes, hoLocationCodes);
+    const byCode = new Map(people.profiles.filter(p => p.employeeCode).map(p => [String(p.employeeCode).toUpperCase(), toEmployee(p, people)]));
+    const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase();
+    const q = norm(String(req.query.q || '').trim()), place = String(req.query.place || ''), unmatched = req.query.unmatched === '1';
+    const filter = { from, toExclusive };
+    if (q || place || unmatched) {
+      const pairs = await listPunchCodes(from, toExclusive);
+      const codes = [...new Set(pairs.map(p => p.employeeCode))], stores = [...new Set(pairs.map(p => p.storeCode))];
+      if (q) filter.employeeCodes = codes.filter(c => norm(c).includes(q) || norm(byCode.get(c.toUpperCase())?.name).includes(q));
+      if (place) filter.storeCodes = stores.filter(c => places.get(c) === place);
+      if (unmatched) filter.anyOf = { employeeCodes: codes.filter(c => !byCode.has(c.toUpperCase())), storeCodes: stores.filter(c => !places.has(c)) };
+      if ([filter.employeeCodes, filter.anyOf?.employeeCodes].some(l => l?.length > MAX_CODES) || (filter.employeeCodes?.length || 0) + (filter.anyOf?.employeeCodes.length || 0) > MAX_CODES) {
+        throw new HttpError(400, 'Có quá nhiều nhân viên khớp, vui lòng chọn khoảng ngày ngắn hơn hoặc gõ rõ hơn');
+      }
+    }
+    const view = (r) => {
+      const emp = byCode.get(r.employeeCode), spot = places.get(r.storeCode);
+      const note = [!r.employeeCode ? r.status || 'Máy chưa gắn Mã NV' : !emp ? 'Mã NV không có trong Hồ Sơ Nhân Sự' : '', !spot ? 'Mã Điểm chưa khai báo' : ''].filter(Boolean).join('; ');
+      return { day: r.at.slice(0, 10).split('-').reverse().join('/'), time: r.at.slice(11), employeeCode: r.employeeCode, name: emp?.name || '', dept: emp?.dept || '', storeCode: r.storeCode, place: spot || '', note };
+    };
+    if (req.query.format === 'xlsx') {
+      const { rows } = await queryPunches({ ...filter, limit: MAX_EXPORT_ROWS + 1, count: false });
+      if (rows.length > MAX_EXPORT_ROWS) throw new HttpError(400, `Có hơn ${MAX_EXPORT_ROWS.toLocaleString('vi-VN')} lượt chấm. Vui lòng chọn khoảng ngày ngắn hơn hoặc lọc theo nơi chấm.`);
+      const wb = buildMultiSheetWorkbook([{ sheetName: 'LuotCham', columns: PUNCH_COLUMNS, rows: rows.map(view) }]);
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.setHeader('Content-Disposition', `attachment; filename="LuotChamCong_${from}_${to}.xlsx"`);
+      await wb.xlsx.write(res);
+      return res.end();
+    }
+    const pageSize = 50, page = Math.max(1, parseInt(req.query.page, 10) || 1);
+    const { rows, total } = await queryPunches({ ...filter, offset: (Math.min(page, 100000) - 1) * pageSize, limit: pageSize });
+    res.json({ rows: rows.map(view), total, page, pages: Math.max(1, Math.ceil(total / pageSize)), places: [...new Set(places.values())].sort((a, b) => a.localeCompare(b, 'vi')) });
+  } catch (err) { sendCatchError(res, err, 'GET /api/attendance-board/punches'); }
+});
+
 async function assertPeriodOpen(workDate) {
   const locked = findLockedPayrollPeriodForDate(await getAllForCollection('payrollPeriods'), workDate);
   if (locked) throw new HttpError(409, `Ngày này thuộc kỳ lương "${locked.periodName}" đã chốt, không giải trình được nữa`);
 }
 async function shiftData(employeeCode, workDate) {
-  const [attendanceHoConfig, publicHolidays, shiftTemplates, roster] = await Promise.all([getAppDataValue('attendanceHoConfig'), getAppDataValue('publicHolidays'), getAppDataValue('shiftTemplates'), getAllForCollection('shiftRoster')]);
-  return { attendanceHoConfig, publicHolidays, shiftTemplates, shiftRoster: roster.filter(r => r.employeeCode === employeeCode && r.workDate === workDate) };
+  const [attendanceHoConfig, publicHolidays, shiftTemplates, roster] = await Promise.all([getAppDataValue('attendanceHoConfig'), getAppDataValue('publicHolidays'), getAppDataValue('shiftTemplates'), queryRoster({ from: workDate, to: workDate, employeeCodes: [employeeCode] })]);
+  return { attendanceHoConfig, publicHolidays, shiftTemplates, shiftRoster: roster };
 }
 
 // Nhân viên gửi (hoặc sửa lúc còn chờ duyệt) giải trình của CHÍNH MÌNH: mã nhân viên lấy từ phiên đăng nhập.
@@ -225,8 +272,12 @@ router.get('/source', async (req, res) => {
     if (!canManage(req.freshUser)) throw new HttpError(403, 'Bạn không có quyền xem mục này');
     const state = (await getAppDataValue(STATE_KEY)) || {};
     const { lastRunAt, lastOkAt, lastError, lastResult, unmatched, unmatchedTotal } = state;
+    const cfg = await getSourceConfig(), saved = (await getAppDataValue(ARCHIVE_STATE_KEY)) || {};
+    let noTable = false; // chưa chạy schema.sql
+    const stats = await getPunchStats().catch((err) => { noTable = err.number === 208 || /Invalid object name/i.test(err.message); return null; });
+    const archive = { ready: !noTable, ...(stats || {}), cursor: saved.cursor || null, target: cfg.archiveFrom && cfg.archiveFrom < cfg.syncFrom ? cfg.archiveFrom : cfg.syncFrom, enabled: cfg.enabled, failed: !stats || !!(state.archiveError || saved.error) };
     // Thông tin máy chủ chỉ dành cho Quản Trị Viên.
-    res.json({ config: isAdmin(req.freshUser) ? sanitizeSourceConfig(await getSourceConfig()) : null, state: { lastRunAt, lastOkAt, lastError: isAdmin(req.freshUser) ? lastError : lastError ? 'Lượt lấy gần nhất bị lỗi, báo Quản Trị Viên' : null, lastResult, unmatched: unmatched || [], unmatchedTotal: unmatchedTotal || 0 } });
+    res.json({ config: isAdmin(req.freshUser) ? sanitizeSourceConfig(await getSourceConfig()) : null, archive, state: { lastRunAt, lastOkAt, lastError: isAdmin(req.freshUser) ? lastError : lastError ? 'Lượt lấy gần nhất bị lỗi, báo Quản Trị Viên' : null, lastResult, unmatched: unmatched || [], unmatchedTotal: unmatchedTotal || 0 } });
   } catch (err) { sendCatchError(res, err, 'GET /api/attendance-board/source'); }
 });
 router.put('/source', async (req, res) => {

@@ -4959,7 +4959,7 @@ function defaultNewUserPerms() {
     // (dữ liệu Nhân Sự vốn nhạy cảm hơn các module khác — xem nguyên tắc "phải được cấp riêng qua tick
     // tường minh" đã áp dụng cho toàn bộ module Nhân Sự).
     hrReportView: false,
-    hrAttendanceManage: false, hrLeaveApprove: false, hrShiftRosterManage: false, hrShiftSwapApprove: false,
+    hrAttendanceManage: false, hrLeaveApprove: false, hrShiftRosterManage: false, hrShiftRosterImport: false, hrShiftSwapApprove: false,
     operationOrderCreate: false, operationStoreOpenCreate: false, operationRepairCreate: false,
     operationRecordManageAll: false,
     // operationRecordViewAll — quyền CHỈ XEM/TẢI (không sửa) MỌI hồ sơ Mở Mới/Sửa Chữa + Danh Mục Đầu Tư,

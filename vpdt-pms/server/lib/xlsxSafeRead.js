@@ -107,6 +107,27 @@ async function assertDecompressedSizeWithinBudget(buffer) {
     });
     if (overBudget) throw new HttpError(400, TOO_BIG_MESSAGE);
   }
+  return zip;
+}
+
+const SHEET_RE = /^\/?xl\/worksheets\/sheet\d+[.]xml$/;
+// Kiểm dung lượng rồi đóng gói lại: chỉ giữ phần cần đọc, bảng chuỗi và định dạng đứng TRƯỚC các sheet.
+// File do Excel lưu để sheet trước bảng chuỗi. Khi đó exceljs phải ghi từng sheet ra file tạm rồi đọc lại, và thỉnh thoảng (đo được vài %
+// số lần): (1) xoá file tạm trước khi mở xong, lỗi ENOENT không ai bắt làm thoát cả tiến trình; (2) đọc sai hoặc thiếu ô mà không báo lỗi.
+// Đúng thứ tự thì exceljs đọc thẳng, không dùng file tạm. Sheet xếp theo số trong tên file (sheet1 là đầu tiên): LibreOffice nén song song nên sheet1 có khi nằm cuối gói.
+// firstSheetOnly: bỏ các sheet sau. Phải nén (mức 1): để nguyên khối thì bộ đọc phân tích một mạch, file sát trần làm đứng tiến trình vài giây.
+async function prepareForStream(buffer, { firstSheetOnly = false } = {}) {
+  const zip = await assertDecompressedSizeWithinBudget(buffer);
+  const names = Object.keys(zip.files).filter(n => !zip.files[n].dir), out = new JSZip();
+  const sheetNo = (n) => Number(/(\d+)[.]xml$/.exec(n)[1]);
+  const sheets = names.filter(n => SHEET_RE.test(n)).sort((a, b) => sheetNo(a) - sheetNo(b));
+  for (const name of ['xl/_rels/workbook.xml.rels', 'xl/workbook.xml', 'xl/sharedStrings.xml', 'xl/styles.xml', ...(firstSheetOnly ? sheets.slice(0, 1) : sheets)]) {
+    const file = zip.files[name] || zip.files[`/${name}`];
+    if (file) out.file(name.replace(/^\//, ''), await file.async('nodebuffer'));
+    // File chỉ có chuỗi ghi thẳng trong ô không có bảng chuỗi: thêm bảng rỗng để exceljs khỏi chờ nó.
+    else if (name === 'xl/sharedStrings.xml') out.file(name, '<?xml version="1.0" encoding="UTF-8"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="0" uniqueCount="0"></sst>');
+  }
+  return out.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE', compressionOptions: { level: 1 } });
 }
 
 // streamFirstSheetRows(buffer, onRow, options)
@@ -128,14 +149,14 @@ async function streamFirstSheetRows(buffer, onRow, options = {}) {
   const raw = !!options.raw;
   const withNumFmt = !!options.withNumFmt;
 
-  await assertDecompressedSizeWithinBudget(buffer);
+  const ordered = await prepareForStream(buffer, { firstSheetOnly: true });
 
   // Đọc dồn vào mảng nội bộ `rows` bên trong 1 lượt thử (attemptFn) thay vì gọi thẳng onRow() của caller
   // ngay trong lúc đọc — xem chú thích đầy đủ ở runExceljsStreamWithRetry() (đầu file): retry an toàn,
   // không phát trùng dòng cho caller nếu phải thử lại.
   const rows = await runExceljsStreamWithRetry(async () => {
     const collected = [];
-    const input = Readable.from([buffer]);
+    const input = Readable.from([ordered]);
     const reader = new ExcelJS.stream.xlsx.WorkbookReader(input, {
       worksheets: 'emit',
       sharedStrings: 'cache', // cần để ô kiểu chuỗi dùng bảng sharedStrings đọc ra đúng nội dung
@@ -207,14 +228,14 @@ async function streamAllSheetsRows(buffer, onRow, options = {}) {
   // MỌI tên sheet theo đúng thiết kế của nó).
   const shouldCollectSheet = typeof options.shouldCollectSheet === 'function' ? options.shouldCollectSheet : null;
 
-  await assertDecompressedSizeWithinBudget(buffer);
+  const ordered = await prepareForStream(buffer);
 
   // Đọc dồn vào mảng nội bộ trước khi phát cho onRow() thật của caller — cùng lý do/cơ chế retry an toàn
   // đã áp dụng ở streamFirstSheetRows() (xem chú thích runExceljsStreamWithRetry() đầu file); module này
   // (Ma Trận Phân Quyền, nhiều sheet) là nơi đo được tỷ lệ lỗi cao nhất (~40-68%).
   const rows = await runExceljsStreamWithRetry(async () => {
     const collected = [];
-    const input = Readable.from([buffer]);
+    const input = Readable.from([ordered]);
     const reader = new ExcelJS.stream.xlsx.WorkbookReader(input, {
       worksheets: 'emit',
       sharedStrings: 'cache',

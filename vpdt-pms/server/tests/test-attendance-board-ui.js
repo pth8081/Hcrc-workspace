@@ -67,6 +67,15 @@ async function main() {
     const un = await text('#hacSrcUnmatchedBody'); assert(un.includes('BL9999') && un.includes('999'), un);
     await shot('5-ket-noi');
   });
+  await run.run('Lượt Chấm Gốc: hiện tên nhân viên, nơi chấm; lọc lượt chưa khớp; báo tình trạng lưu', async () => {
+    assert((await page.textContent('#hacSrcArchive')).includes('Đã lưu lượt chấm gốc từ'), await page.textContent('#hacSrcArchive'));
+    await page.click('#hacManagePaneBar >> text=Lượt Chấm Gốc'); await page.fill('#hacPunchFrom', '2026-12-14'); await page.click('[data-op="reloadHacPunches"]'); await page.waitForFunction(() => document.querySelectorAll('#hacPunchBody tr').length === 50);
+    const t = await page.textContent('#hacPunchBody'); assert(t.includes('Trần Thị B') && t.includes('Văn phòng HO'), t.slice(0, 300)); await page.click('[data-op="gotoHacPunchPage"]:not([disabled])'); await page.waitForFunction(() => document.querySelector('#hacPunchPager').textContent.includes('Trang 2/'));
+    if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/7-luot-cham-goc.png` });
+    await page.fill('#hacPunchQ', 'pham thi s'); await page.click('[data-op="reloadHacPunches"]'); await page.waitForFunction(() => { const r = [...document.querySelectorAll('#hacPunchBody tr')]; return r.length && r.every(x => x.textContent.includes('Phạm Thị S')); });
+    await page.fill('#hacPunchQ', ''); await page.check('#hacPunchUnmatched'); await page.click('[data-op="reloadHacPunches"]'); await page.waitForFunction(() => { const r = [...document.querySelectorAll('#hacPunchBody tr')]; return r.length && r.every(x => x.lastElementChild.textContent.trim()); });
+    await page.click('#hacManagePaneBar >> text=Bảng Công');
+  });
   await run.run('Nhân Sự: không thấy thông tin máy chủ, vẫn xem được tình trạng đồng bộ', async () => {
     await login(HR, 'MANAGE'); await pane('Máy Chấm Công');
     assert(!(await page.isVisible('#hacSourceForm'))); assert((await text('#hacSrcState')).length > 5);

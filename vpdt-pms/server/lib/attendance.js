@@ -1068,6 +1068,7 @@ function cancelPendingLeaveRequestsAfterOffboarding(leaveRequestList, employeeCo
 }
 
 module.exports = {
+  nowVN,
   WORK_MODELS, ATTENDANCE_RECORD_TYPES, LEAVE_TYPES, LEAVE_STATUSES, ROSTER_STATUSES, SWAP_STATUSES,
   resolveWorkModelForEmployeeCode, findCompletedOffboardingForProfile, isHolidayDate, isWeekendDate, localDateStr, timeStrToMinutes, minutesOfDay,
   resolveDayShift, assignPunches, dayParts, relMinutes, emptyClockDay, saturdayGroupOf, saturdayCredit, stampDayCredit, assertStandardDaysChange, cleanSaturdayGroups, assertSplitShifts, applyClockDay, buildExplain, explainCovers, decideExplain, absentRecord,

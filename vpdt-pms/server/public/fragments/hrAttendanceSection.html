@@ -141,18 +141,23 @@
         <div data-pane="ROSTER" id="hacRosterManageWrap" class="hidden space-y-2">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <h3 class="font-bold text-sm text-gray-800">📅 Lịch Phân Ca Siêu Thị</h3>
-            <button type="button" data-op="openHacRosterModal" class="bg-teal-600 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-teal-700">➕ Phân Ca Mới</button>
+            <button type="button" id="btnHacRosterNew" data-op="openHacRosterModal" class="hidden bg-teal-600 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-teal-700">➕ Phân Ca Mới</button>
           </div>
-          <div class="overflow-x-auto">
-            <table class="w-full text-xs">
-              <thead><tr class="border-b bg-gray-50">
-                <th class="p-2 text-left">Mã NV</th><th class="p-2 text-left">Ngày</th><th class="p-2 text-left">Ca</th>
-                <th class="p-2 text-left">Siêu Thị</th><th class="p-2 text-left">Trạng Thái</th><th class="p-2 text-left">Thao Tác</th>
-              </tr></thead>
-              <tbody id="hacRosterBody"></tbody>
-            </table>
-            <p id="hacRosterEmpty" class="hidden text-center text-gray-400 text-xs py-4">Chưa có lịch phân ca nào.</p>
+          <div class="flex flex-wrap items-end gap-2 text-xs">
+            <div id="hacRosterStoreWrap" class="hidden"><label class="block font-semibold text-gray-600 mb-1" for="hacRosterStoreFilter">Siêu Thị</label>
+              <select id="hacRosterStoreFilter" data-op-change="loadHacRosterGrid" class="border p-1.5 rounded max-w-[16rem]"></select></div>
+            <div><label class="block font-semibold text-gray-600 mb-1" for="hacRosterFrom">Từ Ngày</label><input type="date" id="hacRosterFrom" data-op-change="loadHacRosterGrid" class="border p-1.5 rounded"></div>
+            <div><label class="block font-semibold text-gray-600 mb-1" for="hacRosterTo">Đến Ngày</label><input type="date" id="hacRosterTo" data-op-change="loadHacRosterGrid" class="border p-1.5 rounded"></div>
+            <div id="hacRosterImportBtns" class="hidden flex flex-wrap gap-2">
+              <button type="button" data-op="downloadHacRosterTemplate" class="border border-teal-600 text-teal-700 bg-white px-3 py-1.5 rounded font-bold hover:bg-teal-50">⬇️ Tải Mẫu</button>
+              <button type="button" data-op="exportHacRoster" title="Xuất lịch đang có trong khoảng ngày đã chọn, để sửa hoặc đổi ngày rồi up lại" class="border border-teal-600 text-teal-700 bg-white px-3 py-1.5 rounded font-bold hover:bg-teal-50">📥 Xuất File</button>
+              <button type="button" data-op="pickHacRosterFile" class="bg-teal-600 text-white px-3 py-1.5 rounded font-bold hover:bg-teal-700">📤 Up Lịch Từ File</button>
+              <input type="file" id="hacRosterFile" accept=".xlsx" data-op-change="onHacRosterFileChange" data-arg-event="0" class="hidden" aria-label="Chọn file lịch phân ca">
+            </div>
           </div>
+          <p id="hacRosterImportStatus" class="text-xs text-gray-700" role="status"></p>
+          <div id="hacRosterPreview" class="hidden border border-teal-300 bg-teal-50/50 rounded p-3 space-y-2 text-xs"></div>
+          <div id="hacRosterGrid" class="overflow-auto max-h-[70vh]"></div>
         </div>
 
         <div data-pane="SWAP" id="hacSwapApproveWrap" class="hidden space-y-2">
@@ -204,6 +209,29 @@
           <p id="hacMgrAttendanceEmpty" class="text-center text-gray-500 text-xs py-4"></p>
         </div>
         <div id="hacMgrPager" class="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-600"></div>
+        </div>
+
+        <div data-pane="PUNCH" class="space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h3 class="font-bold text-sm text-gray-800">🧾 Lượt Chấm Công Gốc</h3>
+          <button type="button" data-op="exportHacPunches" class="bg-white border px-3 py-1.5 rounded text-xs font-bold hover:bg-gray-50">📥 Xuất Excel</button>
+        </div>
+        <div class="grid grid-cols-2 md:grid-cols-6 gap-2 bg-gray-50 border rounded p-2 text-xs items-end">
+          <div><label class="block text-gray-600 mb-0.5" for="hacPunchFrom">Từ Ngày</label><input type="date" id="hacPunchFrom" class="w-full border p-1 rounded"></div>
+          <div><label class="block text-gray-600 mb-0.5" for="hacPunchTo">Đến Ngày</label><input type="date" id="hacPunchTo" class="w-full border p-1 rounded"></div>
+          <div><label class="block text-gray-600 mb-0.5" for="hacPunchPlace">Nơi Chấm</label><select id="hacPunchPlace" class="w-full border p-1 rounded bg-white"><option value="">-- Tất cả --</option></select></div>
+          <div><label class="block text-gray-600 mb-0.5" for="hacPunchQ">Nhân Viên</label><input type="text" id="hacPunchQ" data-op-change="reloadHacPunches" placeholder="Mã NV, Họ Tên..." class="w-full border p-1 rounded"></div>
+          <label class="flex items-center gap-1.5 font-semibold text-gray-700 py-1"><input type="checkbox" id="hacPunchUnmatched" data-op-change="reloadHacPunches"> Chỉ lượt chưa khớp mã</label>
+          <button type="button" data-op="reloadHacPunches" class="bg-teal-600 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-teal-700">🔍 Xem</button>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-xs">
+            <thead><tr class="border-b bg-gray-50"><th class="p-2 text-left">Ngày</th><th class="p-2 text-left">Giờ</th><th class="p-2 text-left">Nhân Viên</th><th class="p-2 text-left">Đơn Vị</th><th class="p-2 text-left">Nơi Chấm</th><th class="p-2 text-left">Ghi Chú</th></tr></thead>
+            <tbody id="hacPunchBody"></tbody>
+          </table>
+          <p id="hacPunchEmpty" class="text-center text-gray-600 text-xs py-4">Chọn khoảng ngày (tối đa 62 ngày) rồi bấm Xem.</p>
+        </div>
+        <div id="hacPunchPager" class="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-600"></div>
         </div>
 
         <div data-pane="LEAVE" class="space-y-4">
@@ -301,6 +329,7 @@
             </div>
             <div class="flex flex-wrap items-end gap-3">
               <div><label class="block text-[11px] font-semibold text-gray-600 mb-0.5" for="hacSrcSyncFrom">Lấy Từ Ngày (tối đa 62 ngày trước)</label><input type="date" id="hacSrcSyncFrom" placeholder="" class="w-full border p-1.5 rounded text-xs"></div>
+              <div><label class="block text-[11px] font-semibold text-gray-600 mb-0.5" for="hacSrcArchiveFrom">Lưu Lượt Chấm Cũ Từ Ngày</label><input type="date" id="hacSrcArchiveFrom" title="Lấy thêm lượt chấm cũ về HWS để tra cứu, không tính lại công" class="w-full border p-1.5 rounded text-xs"></div>
               <label class="flex items-center gap-1.5 text-xs font-semibold text-gray-700 py-2"><input type="checkbox" id="hacSrcEnabled"> Tự động lấy 10 phút một lần</label>
               <label class="flex items-center gap-1.5 text-xs font-semibold text-gray-700 py-2"><input type="checkbox" id="hacSrcEncrypt"> Mã hoá kết nối</label>
               <button type="button" data-op="testHacSource" class="bg-white border px-3 py-1.5 rounded text-xs font-bold hover:bg-gray-50">🔌 Kiểm Tra Kết Nối</button>
@@ -315,6 +344,7 @@
               <button type="button" data-op="syncHacSourceNow" class="bg-blue-600 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-blue-700">🔄 Đồng Bộ Ngay</button>
             </div>
             <p id="hacSrcState" class="text-xs text-gray-700"></p>
+            <p id="hacSrcArchive" class="text-xs text-gray-700"></p>
             <div id="hacSrcUnmatchedWrap" class="hidden space-y-1">
               <h4 id="hacSrcUnmatchedTitle" class="font-bold text-xs text-amber-700"></h4>
               <div class="overflow-auto max-h-72"><table class="w-full text-xs"><thead><tr class="border-b bg-gray-50">

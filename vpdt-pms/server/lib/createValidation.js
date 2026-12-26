@@ -789,7 +789,8 @@ function assertShiftTemplatesSafeToSave(value, oldValue, shiftRoster) {
   const removed = (Array.isArray(oldValue) ? oldValue : []).filter(t => t && t.id != null && !newIds.has(t.id));
   if (!removed.length) return;
   for (const t of removed) {
-    const inUseCount = (shiftRoster || []).filter(r => r.shiftTemplateId === t.id && r.status !== 'CANCELLED').length;
+    // shiftRoster: số dòng đang dùng theo mẫu ca (lib/rosterStore.js countRosterByTemplate()).
+    const inUseCount = (shiftRoster || []).find(r => r.shiftTemplateId === Number(t.id))?.count || 0;
     if (inUseCount > 0) {
       throw new CreateError(400, `Không thể xoá: đang có ${inUseCount} lịch phân ca tham chiếu Ca Làm Việc "${t.shiftName || t.shiftCode || t.id}" — đổi ca cho các dòng đó trước khi xoá.`);
     }
@@ -4991,6 +4992,7 @@ const CREATE_MODULE_CONFIGS = {
     // quản lý cùng thao tác) đều đọc "chưa trùng lịch" trước khi cái nào kịp ghi -> cả 2 cùng tạo thành
     // công -> double-booking thật (1 nhân viên bị gán 2 ca cùng ngày). Cùng khuôn meetings/vppRegistrations
     // đã có ở trên.
+    getExistingWhere: (payload) => ({ EmployeeCode: String(payload?.employeeCode || '').trim() }),
     getLockKey: (payload) => `shift_roster:${String(payload?.employeeCode || '').trim()}:${String(payload?.workDate || '').trim()}`,
     extraValidate: (payload, collection, user, appData) => {
       const attendance = require('./attendance');
@@ -5012,6 +5014,8 @@ const CREATE_MODULE_CONFIGS = {
       if (!user.perms?.admin && !user.perms?.hrAttendanceManage && valid.storeCode !== user.dept) {
         throw new CreateError(403, 'Bạn chỉ được lập lịch phân ca cho đúng siêu thị của mình');
       }
+      // Ô Siêu Thị cho gõ tay: gõ sai tên thì ca nằm ở một siêu thị không tồn tại.
+      if (Array.isArray(appData?.stores) && !appData.stores.includes(valid.storeCode)) throw new CreateError(400, 'Siêu thị không có trong danh mục, vui lòng chọn trong danh sách');
       attendance.assertNoRosterConflict(collection, valid.employeeCode, valid.workDate, null);
       Object.assign(payload, valid, { status: 'SCHEDULED' });
       delete payload.creatorName;

@@ -52,7 +52,7 @@ async function main() {
       assertEqual(await bar('hacRosterPaneBar'), 'ROSTER* SWAP', 'tab con');
       assertEqual((await page.textContent('#hacRosterPaneBar [data-arg1="SWAP"]')).replace(/\D/g, ''), '1', 'số chờ');
       await shot('#hacViewRoster', '2-phan-ca-1-lich');
-      await go('hrRoster', 'SWAP'); assert(await vis('#hacSwapBody') && !await vis('#hacRosterBody'), 'đổi ca');
+      await go('hrRoster', 'SWAP'); assert(await vis('#hacSwapBody') && !await vis('#hacRosterGrid'), 'đổi ca');
       await shot('#hacViewRoster', '2-phan-ca-2-doi-ca');
       await page.evaluate(() => { DB.myEmployeeCode = 'BL2625'; renderHacRosterView(); });
       assertEqual((await page.textContent('#hacRosterPaneBar [data-arg1="SWAP"]')).replace(/\D/g, ''), '', 'không đếm đơn của chính mình');
