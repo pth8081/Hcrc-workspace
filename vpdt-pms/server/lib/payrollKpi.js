@@ -47,8 +47,9 @@ function shareOf(config, code, title) {
 
 // ----- Lương tháng -----
 // score: { status, score, grade } của phiếu KPI tháng đó, không có phiếu thì undefined.
+// partial: vào làm, nghỉ việc hoặc đổi lương giữa tháng. Lương cơ bản chưa chia theo ngày (kế toán Điều Chỉnh tay), nên phần KPI cũng phải bù tay.
 function monthlyInfo(details, score, share, config) {
-  const of = (c) => details.filter(d => d.componentCode === c).reduce((s, d) => s + d.amount, 0), base = of('BASIC_SALARY'), pay = Math.max(0, base - of('UNPAID_LEAVE_DEDUCT')), kpiSalary = round(pay * share / 100), row = { base, pay, share, kpiSalary, score: null, grade: null, cut: 0, amount: 0 };
+  const of = (c) => details.filter(d => d.componentCode === c).reduce((s, d) => s + d.amount, 0), base = of('BASIC_SALARY'), pay = Math.max(0, base - of('UNPAID_LEAVE_DEDUCT')), kpiSalary = round(pay * share / 100), partial = details.some(d => d.componentCode === 'BASIC_SALARY' && /giữa kỳ/.test(d.note || '')), row = { base, pay, share, kpiSalary, ...(partial ? { partial } : {}), score: null, grade: null, cut: 0, amount: 0 };
   if (!score) return { ...row, missing: 'Chưa có phiếu KPI' }; if (score.status !== 'DONE') return { ...row, missing: 'Phiếu KPI chưa hoàn tất' };
   const done = { ...row, score: score.score, grade: score.grade }, cut = config.monthly.cuts[score.grade];
   if (!score.grade) return { ...done, missing: 'Phiếu KPI chưa có xếp loại' }; if (cut === undefined) return { ...done, missing: `Loại ${score.grade} chưa khai mức trừ` };
@@ -56,16 +57,25 @@ function monthlyInfo(details, score, share, config) {
 }
 function applyMonthly(target, info, taxContext) {
   target.kpi = info;
-  if (info.amount > 0) target.details.push({ componentCode: 'KPI_DEDUCT', amount: info.amount, note: `KPI ${num(info.score)}%, loại ${info.grade}: ${num(info.cut)}% × ${vnd(info.kpiSalary)} (${num(info.share)}% lương)`, isManualAdjustment: false, createdAt: payroll.nowVN() });
+  if (info.amount > 0) target.details.push({ componentCode: 'KPI_DEDUCT', amount: info.amount, note: `KPI ${num(info.score)}%, loại ${info.grade}: ${num(info.cut)}% × ${vnd(info.kpiSalary)} (${num(info.share)}% lương)${info.partial ? '. Tính trên đủ lương tháng, chưa chia theo ngày làm, kế toán kiểm tra lại' : ''}`, isManualAdjustment: false, createdAt: payroll.nowVN() });
   if (info.amount > 0) { payroll.recomputePersonalIncomeTax(target, taxContext); payroll.recomputePayslipTotals(target); }
   return target;
 }
 
 // ----- Thưởng tháng 13 -----
-// Ngày vào làm của lần làm việc hiện tại: nghỉ hẳn rồi vào lại thì tính từ lần vào lại.
-function hiredAt(contracts, lastLeft) {
-  const starts = contracts.map(c => c.startDate).filter(Boolean).sort(), again = lastLeft ? starts.filter(d => d > lastLeft) : [];
-  return (again.length ? again : starts)[0] || null;
+// Lần làm việc tính thưởng của năm: nghỉ hẳn rồi vào lại thì chỉ tính từ lần vào lại. → { hired, end } ; end = null là làm đến hết năm ; null là không làm ngày nào trong năm ; { why } là thiếu dữ liệu.
+// Lần nghỉ sau 31/12 không ảnh hưởng. Đổi tài khoản liên kết thì vẫn nhận ra Offboarding theo tài khoản cũ.
+function employmentIn(year, profile, contracts, hrProcesses) {
+  const first = `${year}-01-01`, last = `${year}-12-31`, names = new Set([profile.username, ...(profile.accountRelinkHistory || []).map(h => h.oldUsername)].filter(Boolean)), uniq = (l) => [...new Set(l.filter(Boolean))].sort();
+  const left = uniq(hrProcesses.filter(h => h.processType === 'OFFBOARDING' && h.status === 'COMPLETED' && names.has(h.employeeUsername)).map(h => h.lastWorkingDate)), starts = uniq([...contracts.map(c => c.startDate), ...(profile.rehireHistory || []).map(h => h.newStartDate)]);
+  const out = left.filter(d => d <= last).at(-1), back = out ? starts.find(d => d > out) : null, gone = profile.status === 'INACTIVE';
+  if (out && !(back && back <= last)) { // nghỉ trong năm này hoặc trước đó, chưa vào lại trong năm
+    if (!gone && !back) return { why: `Đã nghỉ việc ngày ${vnDay(out)} và đang làm lại nhưng không có ngày vào lại trên hợp đồng` };
+    if (out < first) return null; const before = left.filter(d => d < out).at(-1), hired = (before && starts.find(d => d > before)) || starts[0];
+    return hired ? { hired, end: out === last ? null : out } : { why: 'Không có hợp đồng lao động nên không biết ngày vào làm' };
+  }
+  if (gone && !left.some(d => d > last)) return { why: 'Hồ sơ đã nghỉ việc nhưng không có ngày nghỉ (chưa hoàn tất Offboarding)', old: true };
+  const hired = back || starts[0]; return !hired ? { why: 'Không có hợp đồng lao động nên không biết ngày vào làm' } : hired > last ? null : { hired, end: null };
 }
 // data: { employeeProfiles, laborContracts, hrProcesses, payslips (mọi kỳ), payrollPeriods } ; scores: [{ employeeCode, month, status, score, grade }] cả năm ; gradeOf(điểm) theo mốc ở Cấu Hình KPI.
 function computeMonth13(year, data, scores, config, gradeOf) {
@@ -73,22 +83,20 @@ function computeMonth13(year, data, scores, config, gradeOf) {
   const monthById = new Map(data.payrollPeriods.filter(p => p.periodYear === year && !isMonth13(p)).map(p => [p.id, p.periodMonth])), slips = by(data.payslips.filter(s => monthById.has(s.periodId))), kpi = by(scores.filter(s => s.status === 'DONE' && s.score !== null)), rows = [], skipped = [];
   for (const p of data.employeeProfiles) {
     const code = p.employeeCode; if (!code || !['ACTIVE', 'ON_LEAVE', 'INACTIVE'].includes(p.status)) continue;
-    const skip = (reason) => skipped.push({ employeeCode: code, reason }), left = data.hrProcesses.filter(h => h.processType === 'OFFBOARDING' && h.status === 'COMPLETED' && h.employeeUsername && h.employeeUsername === p.username && h.lastWorkingDate).map(h => h.lastWorkingDate).sort(), all = findContractsByEmployeeCode(data.laborContracts, code), working = p.status !== 'INACTIVE';
-    // Người đang làm: lần nghỉ đã qua chỉ để biết ngày vào lại. Người đã nghỉ: lần nghỉ gần nhất.
-    const end = working ? null : left.at(-1) || null, hired = hiredAt(all, working ? left.at(-1) : left.at(-2));
-    if (!working && (!end || end < first)) continue; // nghỉ từ năm trước hoặc không rõ ngày nghỉ
-    if (hired && hired > last) continue;
-    if (c.stay && end && end < last) { skip(`Nghỉ việc ngày ${vnDay(end)}, trước 31/12`); continue; }
-    if (!hired) { skip('Không có hợp đồng lao động nên không biết ngày vào làm'); continue; }
-    const contract = findActiveContractByEmployeeCode(data.laborContracts, code) || (end ? all.reduce((a, b) => (b.id > a.id ? b : a)) : null), rate = contract?.contractType === 'PROBATION' && Number(contract.probationSalaryRate) > 0 ? Number(contract.probationSalaryRate) / 100 : 1;
+    const skip = (reason) => skipped.push({ employeeCode: code, reason }), all = findContractsByEmployeeCode(data.laborContracts, code).filter(x => x.status !== 'DRAFT'), job = employmentIn(year, p, all, data.hrProcesses);
+    if (!job || (job.old && !kpi.has(code) && !slips.has(code))) continue; // năm đó không làm; hồ sơ nghỉ đã lâu không rõ ngày thì chỉ báo khi năm đó có KPI hoặc phiếu lương
+    if (job.why) { skip(job.why); continue; }
+    const { hired, end } = job; if (c.stay && end) { skip(`Nghỉ việc ngày ${vnDay(end)}, trước 31/12`); continue; }
+    // Hợp đồng của cuối năm đó, không lấy hợp đồng ký cho năm sau.
+    const active = findActiveContractByEmployeeCode(data.laborContracts, code), past = all.filter(x => !x.startDate || x.startDate <= last), contract = active && (!active.startDate || active.startDate <= last) ? active : active || p.status === 'INACTIVE' ? past.sort((a, b) => String(a.startDate || '').localeCompare(String(b.startDate || '')) || a.id - b.id).at(-1) : null, rate = contract?.contractType === 'PROBATION' && Number(contract.probationSalaryRate) > 0 ? Number(contract.probationSalaryRate) / 100 : 1;
     const paid = (slips.get(code) || []).map(s => ({ month: monthById.get(s.periodId), base: s.details.filter(d => d.componentCode === 'BASIC_SALARY').reduce((x, d) => x + d.amount, 0) })).filter(s => s.base > 0), dec = paid.find(s => s.month === 12);
     const salary = round(c.base === 'AVG' && paid.length ? paid.reduce((x, s) => x + s.base, 0) / paid.length : dec ? dec.base : (Number(contract?.baseSalary) || 0) * rate);
     if (!salary) { skip('Không có hợp đồng lao động đang hiệu lực kèm lương cơ bản'); continue; }
     const list = kpi.get(code) || []; if (list.length < c.minMonths) { skip(`Mới có ${list.length} tháng KPI hoàn tất, cần ít nhất ${c.minMonths}`); continue; }
     const average = Math.round((list.reduce((x, s) => x + s.score, 0) / list.length + Number.EPSILON) * 10) / 10, grade = gradeOf(average), factor = config.month13.factors[grade]; // làm tròn một số lẻ như màn KPI 6 tháng, năm
     if (!grade) { skip(`KPI cả năm ${num(average)}% chưa có xếp loại`); continue; } if (factor === undefined) { skip(`Hạng ${grade} chưa khai hệ số thưởng`); continue; }
-    const months = (end && end < last ? Number(end.slice(5, 7)) : 12) - (hired > first ? Number(hired.slice(5, 7)) : 1) + 1;
-    rows.push({ employeeCode: code, employeeUsername: p.username || null, dept: contract?.dept || null, bonus: { salary, average, count: list.length, grade, factor, months, prorate: c.prorate, amount: round(salary * factor * (c.prorate ? months / 12 : 1)) } });
+    const months = (end ? Number(end.slice(5, 7)) : 12) - (hired > first ? Number(hired.slice(5, 7)) : 1) + 1;
+    rows.push({ employeeCode: code, employeeUsername: p.username || null, dept: contract?.dept || null, bonus: { salary, average, count: list.length, grade, factor, months, prorate: c.prorate, fromContract: !(c.base === 'AVG' ? paid.length : dec), amount: round(salary * factor * (c.prorate ? months / 12 : 1)) } });
   }
   return { rows, skipped };
 }

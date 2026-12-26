@@ -101,7 +101,7 @@ async function loadHrpMyPayslips() {
     tbody.innerHTML = hrpMyPayslipsCache.map(p => `
       <tr class="border-b hover:bg-gray-50">
         <td class="p-2">${hrpMonthLabel(p)}</td>
-        <td class="p-2 text-right font-bold">${fmtMoney(p.netPay)}</td>
+        <td class="p-2 text-right font-bold">${fmtMoney(p.netPay)}${hrpIsMonth13(p) ? '<span class="block font-normal text-gray-600">trước thuế TNCN</span>' : ''}</td>
         <td class="p-2 text-center">${p.viewedByEmployeeAt ? '✅' : '🆕'}</td>
         <td class="p-2 text-right"><button type="button" data-op="openHrpPayslipViewModal" data-arg0="${p.periodId}" class="bg-blue-600 text-white px-2 py-1 rounded text-[11px] hover:bg-blue-700">Xem</button></td>
       </tr>
@@ -281,7 +281,7 @@ function hrpApprove(id) {
   if (!p) return;
   showConfirmModal({
     title: 'Xác Nhận Phê Duyệt',
-    bodyHTML: `Bạn có chắc chắn muốn <b>duyệt</b> kỳ lương ${p ? `Tháng ${escapeHtml(String(p.periodMonth))}/${escapeHtml(String(p.periodYear))}` : 'này'} không?`,
+    bodyHTML: `Bạn có chắc chắn muốn <b>duyệt</b> ${hrpIsMonth13(p) ? '' : 'kỳ lương '}${escapeHtml(hrpMonthLabel(p))} không?`,
     confirmLabel: 'Duyệt',
     onConfirm: () => hrpApproveConfirmed(id)
   });

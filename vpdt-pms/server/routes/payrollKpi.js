@@ -36,6 +36,7 @@ const kpiKey = (k) => (k ? JSON.stringify([k.score, k.grade, k.share, k.cut, k.k
 async function assertFresh(req, period, todo) {
   const appData = await getAllAppData(), config = pk.resolveConfig(appData[pk.CONFIG_KEY]), slips = (await getAllForCollection('payslips')).filter(s => s.periodId === period.id), stale = (list) => { if (list.length) throw new HttpError(409, `Số liệu KPI hoặc cấu hình lương KPI của ${list.length} người đã đổi sau lần tính cuối (${list.slice(0, 5).join(', ')}${list.length > 5 ? '...' : ''}), ${todo}`); };
   if (pk.isMonth13(period)) {
+    if (!config.month13.enabled) throw new HttpError(409, 'Thưởng tháng 13 đang tắt ở Cấu Hình Lương KPI, vui lòng bật lại trước');
     const want = new Map((await month13Data(appData, period)).rows.map(r => [r.employeeCode, bonusKey(r.bonus)])), have = new Map(slips.map(s => [s.employeeCode, bonusKey(s.bonus13 || {})]));
     return stale([...new Set([...want.keys(), ...have.keys()])].filter(c => want.get(c) !== have.get(c)));
   }
@@ -61,15 +62,16 @@ function mount(router, { requireManage, requireViewAll, buildComputationAppData,
     res.json({ config: pk.resolveConfig(appData[pk.CONFIG_KEY]), grades: kpiGrades(appData).list, people, titles, canEdit });
   }));
   router.put('/kpi-config', requireManage, wrap('/kpi-config', async (req, res) => {
-    const appData = await getAllAppData(), grades = kpiGrades(appData).list.map(g => g.grade), own = findProfileByUsername(appData.employeeProfiles, req.freshUser.username)?.employeeCode; let saved;
+    const appData = await getAllAppData(), grades = kpiGrades(appData).list.map(g => g.grade), own = findProfileByUsername(appData.employeeProfiles, req.freshUser.username)?.employeeCode, myTitle = (req.allUsers || []).find(u => u.username === req.freshUser.username)?.jobTitle; let saved, mine = '';
     await setAppDataValueIfMissing(pk.CONFIG_KEY, pk.DEFAULT_CONFIG);
     await withLockedAppDataValue(pk.CONFIG_KEY, (cur) => {
       const old = pk.resolveConfig(cur); if (Number(req.body?.rev) !== old.rev) throw new HttpError(409, 'Cấu hình vừa được người khác lưu, vui lòng tải lại trang rồi sửa');
       const next = pk.cleanConfig(req.body, old, grades); if (pk.ownRule(next, own) !== pk.ownRule(old, own)) throw new HttpError(403, 'Bạn không thể tự khai phần lương KPI riêng cho chính mình, cần một người quản lý lương khác');
+      const was = pk.shareOf(old, own, myTitle), is = pk.shareOf(next, own, myTitle); if (own && was !== is) mine = ` Thay đổi này áp dụng cho cả người lưu: phần lương KPI từ ${was}% thành ${is}%.`;
       return (saved = { ...next, rev: old.rev + 1, updatedAt: payroll.nowVN(), updatedBy: req.freshUser.username });
     });
     const m = saved.monthly, y = saved.month13, list = (o, unit) => grades.map(g => `${g} ${o[g]}${unit}`).join(', ');
-    log(req, 'KPI_PAY_CONFIG', 'payrollKpiConfig', `Lương KPI ${m.enabled ? `bật từ tháng ${m.from}` : 'tắt'}: phần lương KPI ${m.share}%, ${m.rules.length} dòng riêng, mức trừ ${list(m.cuts, '%')}. Tháng 13 ${y.enabled ? 'bật' : 'tắt'}: hệ số ${list(y.factors, '')}`);
+    log(req, 'KPI_PAY_CONFIG', 'payrollKpiConfig', `Lương KPI ${m.enabled ? `bật từ tháng ${m.from}` : 'tắt'}: phần lương KPI ${m.share}%, ${m.rules.length} dòng riêng, mức trừ ${list(m.cuts, '%')}. Tháng 13 ${y.enabled ? 'bật' : 'tắt'}: hệ số ${list(y.factors, '')}.${mine}`);
     res.json({ ok: true, config: saved });
   }));
 
