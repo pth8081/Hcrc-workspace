@@ -189,3 +189,32 @@ async function loadHacReportWork() {
   note.textContent = d.rows.length ? hacMore(d.rows.length, Math.min(d.rows.length, HAC_REPORT_PAGE)) : 'Không có nhân viên nào khớp.';
 }
 function exportHacReportWork() { return downloadFileFromServerGet(hacLeaveUrl('/attendance', { ...hacWorkQuery(), format: 'xlsx' }), `CongThang_${hacVal('hacRwMonth')}.xlsx`); }
+
+// ----- Quản Lý > Đơn Nghỉ: Nhân Sự tìm đơn đã duyệt, in phiếu có chữ ký để lưu hồ sơ -----
+const HAC_SLIP_MAX = 100; // mỗi lần in, khớp MAX_SLIPS ở routes/annualLeave.js
+const hacFilingQuery = () => ({ from: hacVal('hacLfFrom'), to: hacVal('hacLfTo'), status: hacVal('hacLfStatus'), type: hacVal('hacLfType'), dept: hacVal('hacLfDept'), q: hacVal('hacLfQ'), left: '1' });
+async function loadHacLeaveFiling() {
+  const now = new Date(), set = (id, d) => { const el = document.getElementById(id); if (!el.value) el.value = hacLocalDay(d); };
+  set('hacLfFrom', new Date(now.getFullYear(), now.getMonth() - 1, 1)); set('hacLfTo', new Date(now.getFullYear(), now.getMonth() + 2, 0));
+  const note = document.getElementById('hacLfNote'), body = document.getElementById('hacLfBody'), last = hacLatest('filing'); let d;
+  note.textContent = '⏳ Đang tải...'; document.getElementById('hacLfAll').checked = false;
+  try { d = await hacLeaveApi('/requests', hacFilingQuery()); if (!last()) return; } catch (err) { if (last()) { body.innerHTML = ''; note.textContent = `⛔ ${err.message}`; updateHacLeaveBar(); } return; }
+  const sel = document.getElementById('hacLfType'), cur = sel.value; sel.innerHTML = `<option value="">-- Tất cả --</option>${Object.entries(d.types).map(([k, t]) => `<option value="${escapeHtml(k)}">${escapeHtml(t)}</option>`).join('')}`; sel.value = cur;
+  hacFillDepts('hacLfDept', d.depts);
+  body.innerHTML = d.rows.slice(0, HAC_REPORT_PAGE).map(r => `<tr class="border-b hover:bg-gray-50 align-top">${hacTd([`<input type="checkbox" class="hacLfPick" value="${r.id}" data-op-change="updateHacLeaveBar" aria-label="Chọn đơn ${escapeHtml(r.code)} ngày ${formatDateVN(r.from)}">`, hacPerson(r), escapeHtml(r.dept), escapeHtml(r.type) + hacLeaveFiles(r), `${formatDateVN(r.from)}${r.to !== r.from ? ` – ${formatDateVN(r.to)}` : ''}${r.time ? `<br>${escapeHtml(r.time)}` : ''}`, escapeHtml(r.amount), hacChip({ PENDING: 'a', APPROVED: 'g', REJECTED: 'r' }[r.status] || 'x', escapeHtml(r.statusText)), `${escapeHtml(r.approver)}${r.decidedAt ? `<br><span class="text-gray-600">${escapeHtml(r.decidedAt)}</span>` : ''}`, hacOtBtn('printHacLeaveSlips', [r.id], 'bg-white border hover:bg-gray-50', '🖨️ In Phiếu')])}</tr>`).join('');
+  note.textContent = d.total ? hacMore(d.total, Math.min(d.total, HAC_REPORT_PAGE)) || `${d.total} đơn` : 'Không có đơn nào khớp trong khoảng ngày này.'; updateHacLeaveBar();
+}
+function exportHacLeaveFiling() { return downloadFileFromServerGet(hacLeaveUrl('/requests', { ...hacFilingQuery(), format: 'xlsx' }), `DonNghi_${hacVal('hacLfFrom')}_${hacVal('hacLfTo')}.xlsx`); }
+const hacLeavePicked = () => [...document.querySelectorAll('.hacLfPick:checked')].map(el => el.value);
+function updateHacLeaveBar() { const n = hacLeavePicked().length; document.getElementById('hacLfBar').classList.toggle('hidden', !n); document.getElementById('hacLfPicked').textContent = `Đã chọn ${n} đơn${n > HAC_SLIP_MAX ? ` (in tối đa ${HAC_SLIP_MAX} đơn mỗi lần)` : ''}:`; }
+function toggleHacLeaveAll() { const on = document.getElementById('hacLfAll').checked; document.querySelectorAll('.hacLfPick').forEach(el => { el.checked = on; }); updateHacLeaveBar(); }
+function printHacLeavePicked() { const ids = hacLeavePicked(); if (ids.length > HAC_SLIP_MAX) return alert(`⛔ In tối đa ${HAC_SLIP_MAX} đơn mỗi lần, vui lòng bỏ bớt.`); if (ids.length) return printHacLeaveSlips(ids.join(',')); }
+// Mở khung xem trước, mỗi đơn một trang giấy; bấm In trong khung để in hoặc lưu PDF.
+async function printHacLeaveSlips(ids) {
+  let d; try { d = await hacLeaveApi('/slips', { ids: String(ids) }); } catch (err) { return alert(`⛔ ${err.message}`); }
+  const one = d.items.length === 1 ? d.items[0] : null;
+  document.getElementById('viewModalTitle').innerText = one ? `🌴 Đơn Xin Nghỉ — ${one.employeeName || one.employeeCode}` : `🌴 ${d.items.length} đơn xin nghỉ`;
+  document.getElementById('viewModalSub').innerText = one ? hacLeaveName(one) : 'Mỗi đơn một trang'; document.getElementById('viewModalFooterInfo').innerText = '';
+  document.getElementById('viewModalContent').innerHTML = `<div data-style="width:100%;">${d.items.map((r, i) => `<div data-style="${i ? 'break-before:page;margin-top:16px;' : ''}">${buildHacLeaveSlipHTML(r)}</div>`).join('')}</div>`;
+  document.getElementById('viewDocModal').classList.remove('hidden');
+}

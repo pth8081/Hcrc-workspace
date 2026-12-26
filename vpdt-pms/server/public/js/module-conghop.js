@@ -131,10 +131,10 @@ function renderHrAttendanceModule() {
 PANE_GROUPS.hrAttendance = {
   barId: 'hacManagePaneBar', rootId: 'hacViewManage', tab: () => activeHrAttendanceView,
   panes: {
-    MANAGE: [['ATTENDANCE', '🕐 Bảng Công'], ['OTSETTLE', '⏱️ Chốt Làm Thêm'], ['LEAVE', '🌴 Nghỉ Phép & Nghỉ Bù'], ['OTCOMP', '🌙 Quỹ Nghỉ Bù'], ['PUNCH', '🧾 Lượt Chấm Gốc']],
+    MANAGE: [['ATTENDANCE', '🕐 Bảng Công'], ['OTSETTLE', '⏱️ Chốt Làm Thêm'], ['LEAVEREQ', '📄 Đơn Nghỉ'], ['LEAVE', '🌴 Nghỉ Phép & Nghỉ Bù'], ['OTCOMP', '🌙 Quỹ Nghỉ Bù'], ['PUNCH', '🧾 Lượt Chấm Gốc']],
     CONFIG: [['HOURS', '🏢 Giờ Hành Chính & Ngày Lễ'], ['SHIFT', '🕒 Mẫu Ca'], ['POLICY', '🌴 Quy Định Phép'], ['LEAVETYPE', '🗂️ Loại Nghỉ'], ['FLOW', '✅ Quy Trình Duyệt'], ['OTCONFIG', '📐 Hệ Số Làm Thêm'], ['DEVICE', '🔗 Máy Chấm Công']]
   },
-  onShow: { LEAVE: () => loadHacMgrLeave(), POLICY: () => loadHacPolicy(), LEAVETYPE: () => loadHacLeaveTypes(), FLOW: () => loadHacFlow(), OTSETTLE: () => loadHacOtSettle(), OTCOMP: () => loadHacOtComp(), OTCONFIG: () => loadHacOtConfig() }
+  onShow: { LEAVEREQ: () => loadHacLeaveFiling(), LEAVE: () => loadHacMgrLeave(), POLICY: () => loadHacPolicy(), LEAVETYPE: () => loadHacLeaveTypes(), FLOW: () => loadHacFlow(), OTSETTLE: () => loadHacOtSettle(), OTCOMP: () => loadHacOtComp(), OTCONFIG: () => loadHacOtConfig() }
 };
 let hacOtPending = null; // null = chưa tải
 PANE_GROUPS.hrSelf = {
@@ -1812,12 +1812,12 @@ const hacLeavePrintBtn = (r) => hacOtBtn('viewHacLeaveSlip', [r.id], 'bg-white b
 function buildHacLeaveSlipHTML(r) {
   const row = (l, v) => (v ? `<tr><td class="as-label">${l}</td><td>${v}</td></tr>` : ''), log = r.approval?.log || [], waiting = r.status === 'PENDING', no = r.status === 'REJECTED';
   const who = (DB.users || []).find(u => u.username === r.creator), name = r.employeeName || who?.name || r.creatorName || '';
-  const passed = log.length ? log.map((x, i) => ({ role: x.step ? `Duyệt Bước ${i + 1}` : 'Nhân Sự', name: x.name, username: x.by, stamp: '✅ ĐÃ DUYỆT', at: x.at, hash: x.hash })) : r.status === 'APPROVED' ? [{ role: 'Người Duyệt', name: r.approverName, username: r.approverUsername, stamp: '✅ ĐÃ DUYỆT', at: r.decidedAt, hash: r.eSigns?.at(-1)?.hash }] : [];
+  const passed = log.length ? log.map((x, i) => ({ role: x.step ? `Duyệt Bước ${i + 1}` : 'Nhân Sự', name: x.name, username: x.by, stamp: '✅ ĐÃ DUYỆT', at: x.at, hash: x.hash })) : r.status === 'APPROVED' ? [{ role: 'Người Duyệt', name: r.approverName, username: r.approverUsername, stamp: '✅ ĐÃ DUYỆT', at: r.decidedAt || ' ', hash: r.eSigns?.at(-1)?.hash }] : [];
   return buildApprovalSlipShellHTML({
     formCode: 'Nhân Sự — Công & Phép', title: 'Đơn Xin Nghỉ',
     approvedNote: { PENDING: '⏳ Đang chờ duyệt', APPROVED: '✅ Đã duyệt', REJECTED: '⛔ Đã từ chối', CANCELLED: '🚫 Đơn đã huỷ' }[r.status] || '',
     bodyHTML: `<table class="as-field-table">
-      ${row('Mã phiếu:', `NP-${r.id}`)}${row('Nhân viên:', `${escapeHtml(r.employeeCode)} — ${escapeHtml(name)}`)}${row('Chức danh, đơn vị:', escapeHtml([getUserJobTitle(r.creator), r.employeeDept || who?.dept].filter(Boolean).join(' — ')))}
+      ${row('Mã phiếu:', `NP-${r.id}`)}${row('Nhân viên:', `${escapeHtml(r.employeeCode)} — ${escapeHtml(name)}`)}${row('Chức danh, đơn vị:', escapeHtml([r.employeeJobTitle || getUserJobTitle(r.creator), r.employeeDept || who?.dept].filter(Boolean).join(' — ')))}
       ${row('Loại nghỉ:', escapeHtml(hacLeaveName(r)))}${row('Thời gian nghỉ:', r.fromDate === r.toDate ? `Ngày ${formatDateVN(r.fromDate)}` : `Từ ngày ${formatDateVN(r.fromDate)} đến ngày ${formatDateVN(r.toDate)}`)}${row('Khung giờ:', r.startTime ? escapeHtml(`${r.startTime} – ${r.endTime}`) : '')}${row('Số ngày:', hacNum(r.daysCount))}
       ${row('Lý do:', escapeHtml(r.reason || ''))}${row('Giấy tờ kèm theo:', (r.files || []).map(f => escapeHtml(f.fileName)).join('<br>'))}${row('Yêu cầu bổ sung:', hacInfoLines(r).join('<br>'))}${no ? row('Lý do từ chối:', escapeHtml(r.rejectReason || '')) : ''}</table>`,
     requesterRoleLabel: 'Người Xin Nghỉ', requesterName: name, requesterUsername: r.creator, requesterTime: `Gửi lúc: ${escapeHtml(r.createdAt || '')}`,

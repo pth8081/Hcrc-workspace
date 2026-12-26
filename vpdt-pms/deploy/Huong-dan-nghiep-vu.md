@@ -15835,6 +15835,15 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.08 — Danh sách đơn nghỉ cho Nhân Sự in và lưu hồ sơ (28/12/2026)
+
+- Nhân Sự → Công & Phép → **🛠️ Quản Lý → 📄 Đơn Nghỉ**, dành cho người có quyền Quản Lý Công/Phép. Mặc định hiện đơn **Đã duyệt** từ đầu tháng trước đến hết tháng sau; lọc theo ngày nghỉ, tình trạng, loại nghỉ, đơn vị, mã hoặc tên nhân viên. Có cả đơn của người đã nghỉ việc.
+- **🖨️ In Phiếu** từng đơn, hoặc tick nhiều đơn rồi **In Các Đơn Đã Chọn** (tối đa 100 đơn mỗi lần, mỗi đơn một trang A4 có chữ ký điện tử). Muốn lưu tệp thì chọn "Lưu thành PDF" trong hộp in của trình duyệt. Mỗi lần mở phiếu được ghi vào nhật ký hệ thống.
+- **📥 Xuất Excel** theo đúng bộ lọc, thêm cột Duyệt Lúc.
+- Khung xem trước của mọi phiếu: phiếu dài không còn bị che mất phần đầu.
+
+**Triển khai**: copy code, `pm2 restart`, không chạy SQL. Nhắc người dùng tải lại trang.
+
 ## v33.07 — Chữ ký điện tử cho mọi luồng duyệt, phiếu in KPI và đơn nghỉ (27/12/2026)
 
 - **Chữ ký điện tử** nay có ở cả các luồng duyệt không chạy qua quy trình chung: KPI (gửi và duyệt kế hoạch, gửi phiếu, từng cấp đánh giá, mã khen thưởng), đơn nghỉ, làm thêm (duyệt và chốt), đổi ca, giải trình công, kỳ lương, Giấy Phép, Ngân Sách, Điều Chuyển Đồng Phục, gia hạn/huỷ Công Việc, huỷ lớp Đào Tạo, bài Truyền Thông, đổi hình thức thanh toán Hợp Đồng, đặt phòng họp, yêu cầu phê duyệt của Hỗ Trợ IT, từ chối khẩn cấp báo giá, gia hạn ngày duyệt.

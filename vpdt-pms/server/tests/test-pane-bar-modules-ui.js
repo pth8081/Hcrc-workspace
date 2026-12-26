@@ -67,7 +67,7 @@ async function main() {
     });
     await run.run('Công & Phép: Quản Lý có 5 tab con, Cấu Hình có 7 tab con, Báo Cáo có 4 tab con, nút tab lớn sáng đúng', async () => {
       await login(AD, 'hrAttendance', 'setHrAttendanceView', 'MANAGE');
-      await walk('hrAttendance', 'hacManagePaneBar', 'hacViewManage', ['ATTENDANCE', 'OTSETTLE', 'LEAVE', 'OTCOMP', 'PUNCH'], '2-cong');
+      await walk('hrAttendance', 'hacManagePaneBar', 'hacViewManage', ['ATTENDANCE', 'OTSETTLE', 'LEAVEREQ', 'LEAVE', 'OTCOMP', 'PUNCH'], '2-cong');
       await page.click('#btnHacViewConfig');
       await walk('hrAttendance', 'hacManagePaneBar', 'hacViewManage', ['HOURS', 'SHIFT', 'POLICY', 'LEAVETYPE', 'FLOW', 'OTCONFIG', 'DEVICE'], '2-cauhinh');
       assertEqual(await page.$$eval('[data-op="setHrAttendanceView"].bg-teal-600', l => l.map(b => b.id).join()), 'btnHacViewConfig');

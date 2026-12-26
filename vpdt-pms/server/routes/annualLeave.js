@@ -61,10 +61,10 @@ async function sendXlsx(res, name, sheets) {
   res.setHeader('Content-Disposition', `attachment; filename="${name}.xlsx"`);
   await wb.xlsx.write(res); res.end();
 }
-// Nhân viên trong phạm vi được xem, đã lọc theo đơn vị và ô tìm kiếm. Hồ sơ đã nghỉ việc không hiện.
-async function loadScope(req) {
+// Nhân viên trong phạm vi được xem, đã lọc theo đơn vị và ô tìm kiếm. Hồ sơ đã nghỉ việc chỉ hiện với Nhân Sự khi withLeft (tra đơn cũ để lưu hồ sơ).
+async function loadScope(req, withLeft = false) {
   const people = await loadPeople(req), all = canManage(req.freshUser), own = req.freshUser.dept;
-  const staff = people.profiles.filter(p => p.employeeCode && ['ACTIVE', 'ON_LEAVE'].includes(p.status)).map(p => toEmployee(p, people)).filter(e => all || e.dept === own);
+  const staff = people.profiles.filter(p => p.employeeCode && ((withLeft && all) || ['ACTIVE', 'ON_LEAVE'].includes(p.status))).map(p => toEmployee(p, people)).filter(e => all || e.dept === own);
   const depts = [...new Set(staff.map(e => e.dept).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'vi')), dept = String(req.query.dept || ''), q = norm(String(req.query.q || '').trim());
   return { all, depts, staff: staff.filter(e => (!dept || e.dept === dept) && (!q || norm(e.code).includes(q) || norm(e.name).includes(q))) };
 }
@@ -194,18 +194,31 @@ router.get('/requests', reportOnly, exportLimiter, wrap('/requests', async (req,
   // Người chỉ có quyền xem báo cáo của đơn vị: không thấy giấy tờ, và đơn ốm, thai sản chỉ hiện tên nhóm, trừ khi chính họ duyệt đơn đó.
   const view = canManage(req.freshUser) ? null : { users: req.allUsers, employeeProfiles: await getAppDataValue('employeeProfiles'), [flow.CONFIG_KEY]: await getAppDataValue(flow.CONFIG_KEY) }, sees = (l) => !view || canViewLeaveRequest(req.freshUser, l, view);
   const health = (l) => ['SICK', 'MATERNITY'].includes(l.leaveType) && !sees(l), typeOk = (l, t) => !t || (t === 'HEALTH' ? ['SICK', 'MATERNITY'].includes(l.leaveType) : !health(l) && [l.typeId, l.leaveType].includes(t));
-  const { staff } = await loadScope(req), people = new Map(staff.map(e => [e.code, e])), type = String(req.query.type || ''), status = String(req.query.status || '');
+  const { staff, depts } = await loadScope(req, req.query.left === '1'), people = new Map(staff.map(e => [e.code, e])), type = String(req.query.type || ''), status = String(req.query.status || '');
   const rows = (await getAllForCollection('leaveRequests')).filter(l => people.has(l.employeeCode) && l.fromDate <= to && (l.toDate || l.fromDate) >= from && typeOk(l, type) && (!status || l.status === status))
     .sort((a, b) => b.fromDate.localeCompare(a.fromDate) || a.employeeCode.localeCompare(b.employeeCode))
     .map(l => {
       const e = people.get(l.employeeCode), hours = attendance.isHourlyLeave(l) ? l.hours ?? leave.round1((attendance.timeStrToMinutes(l.endTime) - attendance.timeStrToMinutes(l.startTime)) / 60) : null;
-      return { id: l.id, code: e.code, name: e.name, dept: e.dept, type: health(l) ? 'Nghỉ theo chế độ' : leaveTypes.labelOf(l), files: sees(l) ? l.files || [] : [], from: l.fromDate, to: l.toDate || l.fromDate, time: hours !== null ? `${l.startTime} – ${l.endTime}` : '', amount: hours !== null ? `${String(hours).replace('.', ',')} giờ` : `${String(l.daysCount).replace('.', ',')} ngày`, status: l.status, statusText: REQUEST_STATUS[l.status] || l.status, approver: l.approverName || '', reason: health(l) ? '' : l.reason || '', submittedAt: l.createdAt || '', available: l.availableAtSubmit ?? null };
+      return { id: l.id, code: e.code, name: e.name, dept: e.dept, type: health(l) ? 'Nghỉ theo chế độ' : leaveTypes.labelOf(l), files: sees(l) ? l.files || [] : [], from: l.fromDate, to: l.toDate || l.fromDate, time: hours !== null ? `${l.startTime} – ${l.endTime}` : '', amount: hours !== null ? `${String(hours).replace('.', ',')} giờ` : `${String(l.daysCount).replace('.', ',')} ngày`, status: l.status, statusText: REQUEST_STATUS[l.status] || l.status, approver: l.approverName || '', decidedAt: l.decidedAt || '', reason: health(l) ? '' : l.reason || '', submittedAt: l.createdAt || '', available: l.availableAtSubmit ?? null };
     });
   if (req.query.format === 'xlsx') {
     if (rows.length > MAX_EXPORT) throw new HttpError(400, 'Có quá nhiều đơn, vui lòng chọn khoảng ngày ngắn hơn');
-    return sendXlsx(res, `DonNghi_${from}_${to}`, [{ sheetName: 'DonNghi', columns: [['Mã NV', 'code'], ['Họ Tên', 'name', 28], ['Đơn Vị', 'dept', 28], ['Loại Nghỉ', 'type', 20], ['Từ Ngày', 'from'], ['Đến Ngày', 'to'], ['Giờ', 'time', 16], ['Số Ngày/Giờ', 'amount'], ['Tình Trạng', 'statusText'], ['Người Duyệt', 'approver', 24], ['Lý Do', 'reason', 36], ['Nộp Lúc', 'submittedAt', 20], ['Được Đăng Ký Lúc Nộp', 'available', 22]], rows: rows.map(r => ({ ...r, from: vn(r.from), to: vn(r.to) })) }]);
+    return sendXlsx(res, `DonNghi_${from}_${to}`, [{ sheetName: 'DonNghi', columns: [['Mã NV', 'code'], ['Họ Tên', 'name', 28], ['Đơn Vị', 'dept', 28], ['Loại Nghỉ', 'type', 20], ['Từ Ngày', 'from'], ['Đến Ngày', 'to'], ['Giờ', 'time', 16], ['Số Ngày/Giờ', 'amount'], ['Tình Trạng', 'statusText'], ['Người Duyệt', 'approver', 24], ['Duyệt Lúc', 'decidedAt', 20], ['Lý Do', 'reason', 36], ['Nộp Lúc', 'submittedAt', 20], ['Được Đăng Ký Lúc Nộp', 'available', 22]], rows: rows.map(r => ({ ...r, from: vn(r.from), to: vn(r.to) })) }]);
   }
-  res.json({ rows: rows.slice(0, MAX_LIST), total: rows.length, types: { ...Object.fromEntries(leaveTypes.resolveTypes(await getAppDataValue(leaveTypes.CONFIG_KEY)).filter(x => !view || !['SICK', 'MATERNITY'].includes(x.group)).map(x => [x.id, x.label])), ...(view ? { HEALTH: 'Nghỉ theo chế độ' } : {}), PERSONAL: 'Việc riêng (tất cả)', HOURLY: 'Nghỉ theo giờ (đơn cũ)' }, statuses: REQUEST_STATUS });
+  res.json({ rows: rows.slice(0, MAX_LIST), total: rows.length, depts, types: { ...Object.fromEntries(leaveTypes.resolveTypes(await getAppDataValue(leaveTypes.CONFIG_KEY)).filter(x => !view || !['SICK', 'MATERNITY'].includes(x.group)).map(x => [x.id, x.label])), ...(view ? { HEALTH: 'Nghỉ theo chế độ' } : {}), PERSONAL: 'Việc riêng (tất cả)', HOURLY: 'Nghỉ theo giờ (đơn cũ)' }, statuses: REQUEST_STATUS });
+}));
+
+// Nội dung đầy đủ để in phiếu lưu hồ sơ (Quản Lý > Đơn Nghỉ), giữ đúng thứ tự đã chọn. Lấy từ máy chủ nên in được cả đơn cũ và đơn của người đã nghỉ việc.
+const MAX_SLIPS = 100;
+router.get('/slips', manageOnly, wrap('/slips', async (req, res) => {
+  const ids = [...new Set(String(req.query.ids || '').split(',').map(Number))];
+  if (!ids.length || ids.length > MAX_SLIPS || ids.some(n => !Number.isSafeInteger(n) || n <= 0)) throw new HttpError(400, `Chọn từ 1 đến ${MAX_SLIPS} đơn mỗi lần in`);
+  const people = await loadPeople(req), appData = { users: req.allUsers, employeeProfiles: people.profiles, [flow.CONFIG_KEY]: await getAppDataValue(flow.CONFIG_KEY) }, ctx = flow.context(appData[flow.CONFIG_KEY], req.allUsers);
+  const byId = new Map((await getAllForCollection('leaveRequests')).map(l => [l.id, l])), profiles = new Map(people.profiles.map(p => [p.employeeCode, p]));
+  const items = ids.map(id => byId.get(id)).filter(Boolean).map(l => { const p = profiles.get(l.employeeCode), e = p && toEmployee(p, people); return { ...flow.viewLeave(l, req.freshUser, appData, ctx), employeeName: e?.name || '', employeeDept: e?.dept || '', employeeJobTitle: people.userByName.get(p?.username)?.jobTitle || '' }; });
+  if (items.length < ids.length) throw new HttpError(404, 'Có đơn không còn trên hệ thống, vui lòng bấm Xem lại');
+  log(req, 'LEAVE_SLIP_PRINT', items.length === 1 ? items[0].employeeCode : `${items.length} đơn`, `In phiếu đơn nghỉ: ${items.map(l => `NP-${l.id}`).join(', ')}`.slice(0, 500));
+  res.json({ items });
 }));
 
 const WORK_COLUMNS = [['Mã NV', 'code'], ['Họ Tên', 'name', 28], ['Đơn Vị', 'dept', 28], ['Ngày Đi Làm', 'worked'], ['Tổng Giờ', 'hours'], ['Đi Muộn', 'late'], ['Về Sớm', 'early'], ['Thiếu Giờ Chấm', 'missing', 16], ['Vắng', 'absent'], ['Phép Năm', 'annual'], ['Nghỉ Bù', 'comp'], ['Việc Riêng Có Lương', 'paid', 20], ['Ốm, Chế Độ BHXH', 'sick', 18], ['Không Lương', 'unpaid'], ['Công Tác', 'trip'], ['Giờ Làm Thêm Đã Chốt', 'overtime', 22], ['Chờ Giải Trình', 'need', 16]];
