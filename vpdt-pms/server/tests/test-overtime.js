@@ -59,6 +59,44 @@ const test = async (n, fn) => { reset(); try { await fn(); ok++; console.log('PA
     assert.strictEqual(calc(late, [one('07:55', '17:40')], ['2026-12-22 07:55:00', '2026-12-23 01:05:00']).hours, 5, 'lấy từ lượt chấm gốc'); assert.strictEqual(calc(late, [one('07:55', '17:40', { manualTimes: true })], ['2026-12-23 01:05:00']).hours, 0, 'Nhân Sự đã sửa tay');
     const holiday = calc({ ...r, workDate: '2026-12-24', startTime: '08:00', endTime: '12:00' }, [{ workDate: '2026-12-24', recordType: 'WORK', checkInTime: iso('2026-12-24T08:30'), checkOutTime: iso('2026-12-24T12:10') }]); assert.deepStrictEqual([holiday.hours, holiday.weighted], [3.5, 10.5]);
   });
+  await test('Giờ thực tế: lượt chấm của ca khác không bị coi là giờ về; ghép vào – ra; số lượt lẻ thì tính ít và cảnh báo', async () => {
+    const D = 1440, at = (day, t) => new RealDate(`2026-12-${day}T${t}`).toISOString(), work = (day, a, b, o) => ({ workDate: `2026-12-${day}`, recordType: 'WORK', checkInTime: a, checkOutTime: b, ...o });
+    const night = ctx({ workModel: 'SHIFT_BASED', dept: A, roster: ['2026-12-21', '2026-12-22'].map(workDate => ({ workDate, shiftTemplateId: 2, status: 'SCHEDULED' })) }), office = ctx(), run = (c, a, b, records, punches) => ot.computeActual(reg({ workDate: '2026-12-22', startTime: a, endTime: b, breakMinutes: 0 }), { records, punches, ctx: c, config: { ...cfg, minMinutes: 0 } }), p = (...l) => l.map(x => `2026-12-${x}:00`);
+    const n21 = work('21', at('21', '21:50'), at('22', '06:05')), n22 = work('22', at('22', '21:50'), at('23', '06:05'));
+    for (const raw of [[], p('21 21:50', '22 06:05', '22 21:50', '23 06:05')]) assert.strictEqual(run(night, '18:00', '22:00', [n21, n22], raw).minutes, 10, 'hai ca đêm liền: chỉ có mặt từ 21:50');
+    assert.strictEqual(run(night, '18:00', '22:00', [n21, work('22', at('22', '17:55'), at('23', '06:05'))], p('21 21:50', '22 06:05', '22 17:55', '23 06:05')).hours, 4, 'đến sớm làm thêm rồi vào ca đêm luôn');
+    let x = run(night, '15:00', '19:00', [n21, work('22', at('22', '14:55'), at('23', '06:05'))], p('21 21:50', '22 06:05', '22 14:55', '22 16:00', '22 21:50', '23 06:05')); assert.strictEqual(x.minutes, 60, 'về lúc 16:00'); assert(x.warnings.includes('Về sớm hơn đăng ký'));
+    const o22 = work('22', at('22', '07:55'), at('22', '23:00')), o23 = work('23', at('23', '07:50'), at('23', '17:35'));
+    for (const raw of [[], p('22 07:55', '22 23:00', '23 07:50', '23 17:35')]) assert.strictEqual(run(office, '20:00', '05:00', [o22, o23], raw).hours, 3, 'giờ vào sáng hôm sau không phải giờ về');
+    x = run(office, '18:00', '21:00', [work('22', at('22', '07:55'), at('22', '21:05'))], p('22 07:55', '22 12:03', '22 21:05')); assert.strictEqual(x.hours, 3); assert(x.warnings.some(t => t.includes('bị lẻ')));
+    assert.strictEqual(run(office, '18:00', '21:00', [work('22', at('22', '07:55'), at('22', '18:05'))], p('22 07:55', '22 17:35', '22 18:05')).minutes, 5, 'quên chấm về: chỉ tính phần chắc chắn');
+    assert.strictEqual(run(office, '18:00', '21:00', [work('22', at('22', '07:55'), at('22', '21:05'))], p('22 07:55', '22 07:57', '22 17:35', '22 17:50', '22 21:01', '22 21:05')).hours, 3, 'bấm hai lần liền nhau là một lượt');
+    x = ot.computeActual(reg({ workDate: '2026-12-22', startTime: '18:00', endTime: '22:00', breakMinutes: 30 }), { records: [work('22', at('22', '07:55'), at('22', '22:05'))], punches: p('22 07:55', '22 19:30', '22 20:00', '22 22:05'), ctx: office, config: cfg }); assert.strictEqual(x.hours, 3.5, 'đã chấm ra lúc nghỉ thì không trừ giờ nghỉ lần nữa');
+    assert.strictEqual(run(office, '05:30', '08:00', [work('22', at('22', '05:25'), at('22', '17:35'))], []).hours, 2.5, 'làm thêm trước giờ hành chính');
+    assert.strictEqual(run(ctx(), '20:00', '22:00', [work('22', at('22', '07:55'), at('22', '22:05'))], []).hours, 2, 'ở lại từ giờ hành chính, không chấm giữa chừng');
+  });
+  await test('Nhân viên đã nghỉ việc: vẫn chốt được tiền các ngày trước khi nghỉ, không chốt nghỉ bù, không chốt ngày sau khi nghỉ', async () => {
+    const prof = w.appData.employeeProfiles.find(p => p.employeeCode === 'BL1'); prof.status = 'INACTIVE'; col.hrProcesses = [{ id: 9, processType: 'OFFBOARDING', status: 'COMPLETED', employeeUsername: 'nv', lastWorkingDate: '2026-12-23', employeePosType: 'HO', employeeDept: MK }];
+    try {
+      const a = seed(NV), late = seed(NV, { workDate: '2026-12-25' }); rec('BL1', '2026-12-22', '07:55', '21:30'); rec('BL1', '2026-12-25', '07:55', '21:30'); const go = async (id, action) => (await api(HR, 'POST', '/settle', { items: [{ id }], action })).body;
+      assert.match((await go(a.id, 'COMP')).failed[0].error, /nghỉ việc/); assert.strictEqual((await go(a.id, 'PAY')).done, 1); assert.match((await go(late.id, 'PAY')).failed[0].error, /sau ngày làm việc cuối/);
+    } finally { prof.status = 'ACTIVE'; col.hrProcesses = []; }
+  });
+  await test('Không trả hai lần: đã chốt đơn thì không ghi "Tăng ca" cho ngày đó (cả ngày hôm sau của đơn qua đêm) và ngược lại', async () => {
+    const day = seed(NV, { status: 'SETTLED', settlement: 'PAY' }), night = seed(NV, { workDate: '2026-12-25', startTime: '22:00', endTime: '02:00', status: 'SETTLED', settlement: 'COMP' }), rows = [day, night], check = (code, d) => attendance.assertNoSettledOvertime(rows, code, d);
+    for (const d of ['2026-12-22', '2026-12-25', '2026-12-26']) assert.throws(() => check('BL1', d), /tính hai lần/); check('BL1', '2026-12-23'); check('BL2', '2026-12-22');
+    const n = seed(NV, { workDate: '2026-12-23', startTime: '22:00', endTime: '02:00' }); rec('BL1', '2026-12-23', '07:55', '2026-12-24T02:05'); rec('BL1', '2026-12-24', null, null, { recordType: 'OVERTIME', hoursWorked: 2 }); assert.match((await api(HR, 'POST', '/settle', { items: [{ id: n.id }], action: 'PAY' })).body.failed[0].error, /Tăng ca/);
+  });
+  await test('Tính Lương hoặc Gửi Duyệt chen giữa lúc chốt: phải tính lại, hoặc đơn trở về chờ chốt', async () => {
+    col.payrollPeriods = [{ id: 1, periodMonth: 12, periodYear: 2026, status: 'DRAFT', calculatedAtMs: 1 }]; const a = seed(NV); rec('BL1', '2026-12-22', '07:55', '21:30');
+    let n = 0; table.beforeUpdate = () => { if (++n === 1) col.payrollPeriods[0].calculatedAtMs = ++NOW; }; await api(HR, 'POST', '/settle', { items: [{ id: a.id }], action: 'PAY' }); assert(!(col.payrollPeriods[0].calculatedAtMs > col.payrollPeriods[0].overtimeChangedAtMs), 'phải tính lương lại');
+    const b = seed(NV2); rec('BL2', '2026-12-22', '07:55', '21:30'); n = 0; table.beforeUpdate = () => { if (++n === 1) col.payrollPeriods[0].status = 'PENDING_APPROVAL'; }; const r = (await api(HR, 'POST', '/settle', { items: [{ id: b.id }], action: 'PAY' })).body; assert.strictEqual(r.done, 0); assert.match(r.failed[0].error, /chốt lại/); const back = table.rows.find(x => x.id === b.id); assert.deepStrictEqual([back.status, back.payMonth, back.result], ['APPROVED', undefined, undefined]);
+    col.payrollPeriods[0].status = 'DRAFT'; n = 0; table.beforeUpdate = () => { if (++n === 1) col.payrollPeriods[0].status = 'PENDING_APPROVAL'; }; assert.strictEqual((await api(HR, 'POST', `/${a.id}/reopen`)).status, 409); assert.deepStrictEqual([table.rows.find(x => x.id === a.id).status, table.rows.find(x => x.id === a.id).payMonth], ['SETTLED', '2026-12']); table.beforeUpdate = null;
+  });
+  await test('Nghỉ bù nhiều ngày phải còn hạn tới ngày cuối; nhân viên chưa có quản lý nộp đơn thì báo Nhân Sự', async () => {
+    const credit = [{ id: 1, day: '2026-12-26', hours: 16, expiresOn: '2027-03-31' }], use = (until) => ot.compBalance(credit, [{ id: 1, day: '2027-03-31', until, hours: 16 }], '2026-12-28').shortfall; assert.strictEqual(use('2027-04-01'), 16); assert.strictEqual(use('2027-03-31'), 0);
+    assert.strictEqual((await api(GD, 'POST', '', reg())).status, 200); assert.deepStrictEqual(notes[0][0].split(',').sort(), ['hr', 'hr2']);
+  });
   await test('Nộp đơn: xem trước, kiểm dữ liệu, chặn trùng giờ làm và trùng đơn, hạn nộp; báo quản lý trực tiếp', async () => {
     const p = (await api(NV, 'POST', '/preview', reg())).body; assert.deepStrictEqual([p.planned.hours, p.planned.weighted, p.managerName], [3, 4.5, 'Lê Quản Lý']);
     for (const b of [reg({ startTime: '16:00' }), reg({ content: ' ' }), reg({ wish: 'X' }), reg({ workDate: '2026-12-26' }), reg({ workDate: '2026-02-31' }), reg({ endTime: '18:00' }), reg({ breakMinutes: 180 }), reg({ workDate: '2027-06-01' })]) assert.strictEqual((await api(NV, 'POST', '', b)).status, 400, JSON.stringify(b));

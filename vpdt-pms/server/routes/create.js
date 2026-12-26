@@ -335,10 +335,8 @@ router.post('/:module', async (req, res) => {
     // kiểm tra đã có ở API máy chấm công vật lý — xem findLockedPayrollPeriodForDate() ở lib/payroll.js).
     if (moduleKey === 'attendanceRecords') appData.payrollPeriods = await getAllForCollection('payrollPeriods');
     if (moduleKey === 'leaveRequests') appData.leaveBalances = await getAllForCollection('leaveBalances');
-    if (moduleKey === 'leaveRequests' && ['COMP', 'COMP_HOURLY'].includes(req.body?.leaveType)) {
-      const own = (appData.employeeProfiles || []).find(p => p.username === req.freshUser.username);
-      appData.overtimeCredits = own ? await queryOvertime({ employeeCodes: [own.employeeCode], settlement: 'COMP' }) : [];
-    }
+    // Ngày công ghi tay "Tăng ca": không được trùng ngày đã chốt đơn làm thêm (trả tiền hai lần).
+    if (moduleKey === 'attendanceRecords' && req.body?.recordTypeInput === 'OVERTIME') appData.settledOvertime = await queryOvertime({ employeeCodes: [String(req.body.employeeCode || '').trim()], statuses: ['SETTLED'], allowMissing: true });
     if (moduleKey === 'shiftSwapRequests') appData.shiftRoster = await queryRoster({ ids: [req.body?.requesterRosterId] });
     // rebateTerms (Mua Hàng > BAS): cần danh sách NCC để kiểm vendorId có thật + còn ACTIVE không (xem
     // rebateTerms.extraValidate ở lib/createValidation.js) — vendors là dbo.Records, cùng lý do các
@@ -358,6 +356,11 @@ router.post('/:module', async (req, res) => {
     // createForCollectionSerialized() (lib/recordStore.js) đều đã `await builderFn(...)` sẵn, an toàn
     // với builderFn async.
     const builderFn = async (list) => {
+      // Quỹ nghỉ bù đọc TRONG khoá nộp đơn (cùng khoá với mở lại đơn làm thêm) để không dùng số cũ.
+      if (moduleKey === 'leaveRequests' && ['COMP', 'COMP_HOURLY'].includes(req.body?.leaveType)) {
+        const own = (appData.employeeProfiles || []).find(p => p.username === req.freshUser.username);
+        appData.overtimeCredits = own ? await queryOvertime({ employeeCodes: [own.employeeCode], settlement: 'COMP' }) : [];
+      }
       const record = validateAndPrepareCreate(moduleKey, req.body, effectiveUser, list, appData, trashedItems);
       await assertPayloadFileUrlsOwnedByUser(record, freshUser);
       if (moduleKey === 'attendanceRecords') await rememberAttendanceFile(record);

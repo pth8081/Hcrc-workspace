@@ -15816,7 +15816,9 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
   màn Phê Duyệt chung.
 - **Nhân Sự** (quyền Quản Lý Công/Phép) chốt sau ngày làm thêm: **Tính Lương** hoặc **Nghỉ Bù**, chốt được nhiều đơn một lượt, tối đa 100. Quản Trị không có quyền này thì chỉ xem. Không ai tự chốt đơn của
   mình. Mở lại được đơn đã chốt.
-- **Giờ được tính** = phần trùng giữa giờ đăng ký và giờ máy chấm công, trừ giờ làm theo ca. Thiếu giờ chấm thì Nhân Sự nhập tay.
+- **Giờ được tính** = phần trùng giữa giờ đăng ký và giờ máy chấm công, trừ giờ làm theo ca. Lượt chấm được ghép vào – ra theo thứ tự; lượt của ca khác không tính. Số lượt bị lẻ
+  thì tính theo cách ít giờ nhất và cảnh báo để Nhân Sự xem lại hoặc nhập tay.
+- Nhân viên đã nghỉ việc vẫn chốt được tiền làm thêm của các ngày trước ngày làm cuối, không chốt nghỉ bù. Ngày đã chốt đơn thì không ghi tay "Tăng ca" được nữa.
 - **Hệ số** khai ở ⚙️ Cấu Hình → **📐 Hệ Số Làm Thêm**. Mặc định: lễ ×3; thứ 7, chủ nhật, ngày nghỉ ×2; ngày thường ×1,5; ngày thường sau 22:00 ×2. Siêu thị: thứ 7, chủ nhật có ca thì mặc định tính như ngày thường, đổi được. Quá 40 giờ/tháng hoặc 200 giờ/năm chỉ cảnh báo.
 - **Quỹ nghỉ bù**: cộng số giờ đã nhân hệ số, hết hạn sau 3 tháng (đổi được). Thêm loại đơn **Nghỉ bù** theo ngày hoặc theo giờ.
 - **Đổi so với trước**: đơn phép năm **đang chờ duyệt** đã tạm trừ vào số phép còn lại, nên không nộp được nhiều đơn vượt quỹ. Bảng **🌴 Nghỉ Phép & Nghỉ Bù** có thêm cột Phép Chờ Duyệt, Nghỉ Phép Còn Lại,

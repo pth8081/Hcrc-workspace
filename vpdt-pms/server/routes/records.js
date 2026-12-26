@@ -4894,7 +4894,7 @@ async function syncOffboardingToAttendanceAndLeave(hrProcessItem, routeLabel) {
     // Đơn làm thêm chưa chốt của ngày sau ngày làm cuối.
     const lastDay = hrProcessItem.lastWorkingDate || attendance.localDateStr(new Date());
     for (const r of await queryOvertime({ employeeCodes: [profile.employeeCode], statuses: ['PENDING', 'APPROVED'], allowMissing: true })) {
-      if (r.status === 'PENDING' || r.workDate > lastDay) await updateOvertime(r.id, (cur) => (['PENDING', 'APPROVED'].includes(cur.status) ? { ...cur, status: 'CANCELLED', cancelledAt: attendance.nowVN(), cancelNote: 'Tự huỷ do nhân viên nghỉ việc' } : cur));
+      if (r.workDate > lastDay) await updateOvertime(r.id, (cur) => (['PENDING', 'APPROVED'].includes(cur.status) ? { ...cur, status: 'CANCELLED', cancelledAt: attendance.nowVN(), cancelNote: 'Tự huỷ do nhân viên nghỉ việc' } : cur));
     }
     const rosterList = await queryRoster({ employeeCodes: [profile.employeeCode] });
     const updatedRoster = attendance.cancelFutureRosterAfterOffboarding(rosterList, profile.employeeCode, hrProcessItem.lastWorkingDate || new Date().toISOString().slice(0, 10));
@@ -7054,7 +7054,9 @@ router.post('/attendanceRecords/:id/edit', async (req, res) => {
     // applyManualAttendanceEdit() KHÔNG cho đổi workDate (chỉ recordType/checkInTime/checkOutTime/note)
     // nên đọc workDate TRƯỚC khi vào khoá là an toàn (không có race đổi ngày công giữa lúc đọc và lúc ghi).
     const payrollPeriods = await getAllForCollection('payrollPeriods');
+    const settledOvertime = req.body?.recordType === 'OVERTIME' ? await queryOvertime({ statuses: ['SETTLED'], allowMissing: true }) : [];
     const result = await withLockedRecordForCollection('attendanceRecords', itemId, (item) => {
+      attendance.assertNoSettledOvertime(settledOvertime, item.employeeCode, item.workDate);
       const lockedPeriod = findLockedPayrollPeriodForDate(payrollPeriods, item.workDate);
       if (lockedPeriod) {
         throw new HttpError(409, `Ngày ${item.workDate} thuộc kỳ lương "${lockedPeriod.periodName}" đã ${lockedPeriod.status === 'PUBLISHED' ? 'CÔNG BỐ' : 'CHỐT'} — không thể sửa bản ghi công này nữa`);

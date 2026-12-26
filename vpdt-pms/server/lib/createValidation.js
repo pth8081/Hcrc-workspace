@@ -4841,6 +4841,7 @@ const CREATE_MODULE_CONFIGS = {
       if ((collection || []).some(r => r.employeeCode === employeeCode && r.workDate === payload.workDate)) {
         throw new CreateError(409, 'Ngày này đã có bản ghi công cho nhân viên — vui lòng sửa bản ghi hiện có thay vì tạo mới');
       }
+      if (payload.recordTypeInput === 'OVERTIME') attendance.assertNoSettledOvertime(appData?.settledOvertime, employeeCode, workDate);
       const base = attendance.defaultAttendanceRecord(employeeCode, String(payload.workDate || '').trim(), info.workModel);
       if (Number.isNaN(new Date(base.workDate).getTime())) throw new CreateError(400, 'Ngày làm việc không hợp lệ');
       // LỖI ĐÃ VÁ (rà soát chuyên sâu cụm Nhân Sự vòng 2, mức Trung bình): tạo công tay TRƯỚC ĐÂY không
@@ -4934,7 +4935,7 @@ const CREATE_MODULE_CONFIGS = {
           const guidance = crossesYear
             ? ` — đơn này VẮT QUA NĂM DƯƠNG LỊCH (${year} → ${new Date(valid.toDate).getFullYear()}), toàn bộ số ngày đang bị trừ vào quỹ phép năm ${year} dù 1 phần ngày rơi vào năm sau; vui lòng tách thành 2 đơn riêng theo từng năm dương lịch (VD 1 đơn tới hết 31/12/${year}, 1 đơn từ 01/01/${new Date(valid.toDate).getFullYear()}) để mỗi đơn trừ đúng vào quỹ phép của năm tương ứng`
             : '';
-          throw new CreateError(400, `Số ngày phép năm ${year} còn lại (${remaining}) không đủ cho đơn ${valid.daysCount} ngày này${guidance}`);
+          throw new CreateError(400, `Số ngày phép năm ${year} còn lại (${remaining}) không đủ cho đơn ${valid.daysCount} ngày này${waiting > 0 ? `. Bạn đang có đơn chờ duyệt giữ ${waiting} ngày, huỷ đơn đó nếu không dùng nữa` : ''}${guidance}`);
         }
       }
       // LỖI ĐÃ VÁ (đợt rà soát chuyên sâu cụm Nhân Sự, 10/2026, mức Cao): trước đây CHỈ xét đơn đang
@@ -4978,7 +4979,7 @@ const CREATE_MODULE_CONFIGS = {
       if (valid.compHours) { // nghỉ bù: quỹ phải còn đủ vào ngày nghỉ, tính cả các đơn đang chờ duyệt
         const ot = require('./overtime');
         const debits = ot.debitsOf((collection || []).filter(r => r.employeeCode === profile.employeeCode)), credits = ot.creditsOf(appData.overtimeCredits || []), day = attendance.localDateStr(new Date());
-        const now = ot.compBalance(credits, debits, day), after = ot.compBalance(credits, [...debits, { id: Infinity, day: valid.fromDate, hours: valid.compHours }], day);
+        const now = ot.compBalance(credits, debits, day), after = ot.compBalance(credits, [...debits, { id: Infinity, day: valid.fromDate, until: valid.toDate, hours: valid.compHours }], day);
         if (after.shortfall > now.shortfall) throw new CreateError(400, `Quỹ nghỉ bù không đủ cho đơn này: cần ${valid.compHours} giờ, còn ${now.left} giờ${now.nextExpiry ? ` (hết hạn gần nhất ${now.nextExpiry.split('-').reverse().join('/')})` : ''}`);
         payload.compHours = valid.compHours;
       }

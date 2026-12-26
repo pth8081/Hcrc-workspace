@@ -118,6 +118,12 @@ function findCompletedOffboardingForProfile(profile, hrProcesses) {
     p.employeeUsername === profile.username && p.lastWorkingDate) || null;
 }
 
+// Ghi ngày công loại "Tăng ca" cho ngày đã chốt đơn làm thêm sẽ trả hai lần. requests: đơn đã chốt.
+function assertNoSettledOvertime(requests, employeeCode, workDate) {
+  const { worksOn } = require('./overtime');
+  const hit = (requests || []).find(r => r.employeeCode === employeeCode && r.status === 'SETTLED' && worksOn(r, workDate));
+  if (hit) throw new HttpError(409, `Ngày này đã chốt đơn làm thêm ${hit.startTime} – ${hit.endTime} (${hit.settlement === 'PAY' ? 'tính lương' : 'nghỉ bù'}). Ghi thêm "Tăng ca" sẽ tính hai lần, hãy mở lại đơn đó trước`);
+}
 function isHolidayDate(dateStr, publicHolidays) {
   return (publicHolidays || []).some(h => h.date === dateStr);
 }
@@ -1074,7 +1080,7 @@ function cancelPendingLeaveRequestsAfterOffboarding(leaveRequestList, employeeCo
 module.exports = {
   nowVN,
   WORK_MODELS, ATTENDANCE_RECORD_TYPES, LEAVE_TYPES, LEAVE_STATUSES, ROSTER_STATUSES, SWAP_STATUSES,
-  resolveWorkModelForEmployeeCode, findCompletedOffboardingForProfile, isHolidayDate, isWeekendDate, localDateStr, timeStrToMinutes, minutesOfDay,
+  resolveWorkModelForEmployeeCode, findCompletedOffboardingForProfile, isHolidayDate, assertNoSettledOvertime, isWeekendDate, localDateStr, timeStrToMinutes, minutesOfDay,
   resolveDayShift, assignPunches, dayParts, relMinutes, emptyClockDay, saturdayGroupOf, saturdayCredit, stampDayCredit, assertStandardDaysChange, cleanSaturdayGroups, assertSplitShifts, applyClockDay, buildExplain, explainCovers, decideExplain, absentRecord,
   defaultAttendanceRecord, applyClockPunch, assertValidManualAttendanceEdit, applyManualAttendanceEdit,
   computeAnnualLeaveDays, defaultLeaveBalance, ensureLeaveBalanceForYear, computeLeavePayoutInfo,

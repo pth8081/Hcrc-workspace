@@ -191,6 +191,11 @@ router.post('/periods/:id/calculate', requireManage, async (req, res) => {
         computedList.push(result);
       }
 
+      // Đơn làm thêm đã chốt cho kỳ này mà người đó không có phiếu lương: phải báo, không để mất tiền trong im lặng.
+      const paidCodes = new Set(computedList.map(x => x.employeeCode)), unpaidOt = new Map();
+      for (const r of appData.overtimeRequests) if (!paidCodes.has(r.employeeCode)) unpaidOt.set(r.employeeCode, (unpaidOt.get(r.employeeCode) || 0) + (Number(r.result?.weighted) || 0));
+      for (const [employeeCode, hours] of unpaidOt) skippedList.push({ employeeCode, reason: `Còn ${String(Math.round(hours * 100) / 100).replace('.', ',')} giờ làm thêm quy đổi đã chốt cho kỳ này nhưng không có phiếu lương, vui lòng xử lý riêng` });
+
       const existingPayslips = (await getAllForCollection('payslips')).filter(p => p.periodId === periodId);
       // PHÁT HIỆN ở đợt audit chuyên sâu lần 2: tính lại CẢ KỲ (VD chỉ để sửa/thêm 1 người) trước đây xoá
       // trắng LUÔN mọi dòng "Điều chỉnh dòng lương" (phụ cấp/thưởng/tạm ứng/phạt nhập tay, isManualAdjustment)
