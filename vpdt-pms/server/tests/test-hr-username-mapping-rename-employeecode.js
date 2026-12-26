@@ -106,6 +106,9 @@ async function main() {
     });
     require('./_overtimeStoreStub')([]);
     require('./_kpiReviewStoreStub')();
+    // Phần lương KPI khai riêng theo mã nhân viên nằm ở AppData (lib/payrollKpi.js).
+    const APP_B = { payrollKpiConfig: { monthly: { rules: [{ kind: 'PERSON', key: 'BL 3900', share: 40 }, { kind: 'PERSON', key: 'BL3901', share: 10 }] } } };
+    stubModule('lib/appData', { getAppDataValue: async (k) => APP_B[k] ?? null, setAppDataValueIfMissing: async () => {}, withLockedAppDataValue: async (k, fn) => { APP_B[k] = await fn(APP_B[k]); return APP_B[k]; } });
     const { cascadeEmployeeCodeRename } = require('../lib/catalogRename');
 
     await run.run('[Phần B] cascadeEmployeeCodeRename(): đổi ĐÚNG field employeeCode ở cả 7 collection đơn, giữ nguyên bản ghi của Mã NV khác', async () => {
@@ -121,6 +124,7 @@ async function main() {
       assertEqual(MOCK_COLLECTIONS.payslips[0].employeeCode, 'BL3900');
       assertEqual(MOCK_COLLECTIONS.hrProcesses.find(p => p.id === 1).employeeCode, 'BL3900');
       assertEqual(MOCK_COLLECTIONS.hrProcesses.find(p => p.id === 2).employeeCode, 'BL3901');
+      assertEqual(APP_B.payrollKpiConfig.monthly.rules.map(r => r.key).join(), 'BL3900,BL3901', 'dòng phần lương KPI khai riêng đi theo mã mới');
     });
 
     await run.run('[Phần B] cascadeEmployeeCodeRename(): KHÔNG đụng vào chuỗi mã đã sinh sẵn (laborContracts.code/payslips.code) — chỉ đổi field employeeCode', async () => {
