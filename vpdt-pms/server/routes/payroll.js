@@ -156,15 +156,15 @@ function profilesOf(appData, period) {
 async function saveMonth13(req, period) {
   const { payslips, skipped } = await kpiRoutes.calculateMonth13(period), old = (await getAllForCollection('payslips')).filter(p => p.periodId === period.id), base = Date.now();
   const manual = new Map(old.map(p => [p.employeeCode, (p.details || []).filter(d => d.isManualAdjustment)]));
-  const kept = new Set(payslips.map(x => x.employeeCode)), money = (n) => `${Math.round(n).toLocaleString('vi-VN')}đ`;
-  for (const [code, lines] of manual) if (lines.length && !kept.has(code)) { const note = `Đã bỏ dòng Điều Chỉnh nhập tay: ${lines.map(d => `${payroll.PAYROLL_COMPONENTS[d.componentCode]?.label || d.componentCode} ${money(d.amount)}`).join(', ')}`, s = skipped.find(x => x.employeeCode === code); if (s) s.reason += `. ${note}`; else skipped.push({ employeeCode: code, reason: note }); }
+  const kept = new Set(payslips.map(x => x.employeeCode)), money = (n) => `${Math.round(n).toLocaleString('vi-VN')}đ`, lost = [];
+  for (const [code, lines] of manual) if (lines.length && !kept.has(code)) { const note = `Đã bỏ dòng Điều Chỉnh nhập tay: ${lines.map(d => `${payroll.PAYROLL_COMPONENTS[d.componentCode]?.label || d.componentCode} ${money(d.amount)}`).join(', ')}`, at = skipped.findIndex(x => x.employeeCode === code), s = at < 0 ? { employeeCode: code, reason: note } : skipped.splice(at, 1)[0]; if (at >= 0) s.reason = `${note}. ${s.reason}`; skipped.unshift(s); lost.push(`${code}: ${note}`); } // đưa lên đầu để không bị khuất
   payslips.forEach((record, i) => { record.id = base + i; payroll.mergeManualAdjustmentsIntoPayslip(record, manual.get(record.employeeCode)); });
   await replaceRecordsInCollection('payslips', old.map(p => p.id), payslips);
   const updated = await withLockedRecordForCollection('payrollPeriods', period.id, (p) => {
     if (p.status !== 'DRAFT') throw new HttpError(409, 'Kỳ lương không còn ở trạng thái Nháp — có thể vừa được người khác thao tác');
     const at = payroll.nowVN(), sum = (f) => payslips.reduce((t, x) => t + x[f], 0);
     return { ...p, calculatedAtMs: base, employeeCount: payslips.length, skippedCount: skipped.length, totalGross: sum('grossIncome'), totalNet: sum('netPay'), updatedAt: at, updatedBy: req.freshUser.username,
-      history: [...(p.history || []), { action: 'CALCULATED', by: req.freshUser.username, byName: req.freshUser.name, time: at, detail: `Tính thưởng tháng 13: ${payslips.length} nhân viên${skipped.length ? `, ${skipped.length} người không có thưởng` : ''}` }] };
+      history: [...(p.history || []), { action: 'CALCULATED', by: req.freshUser.username, byName: req.freshUser.name, time: at, detail: `Tính thưởng tháng 13: ${payslips.length} nhân viên${skipped.length ? `, ${skipped.length} người không có thưởng` : ''}${lost.length ? `. ${lost.join('; ')}` : ''}` }] };
   });
   return { updated, skipped, computedCount: payslips.length };
 }

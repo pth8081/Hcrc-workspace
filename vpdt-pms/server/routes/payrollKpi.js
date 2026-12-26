@@ -93,7 +93,7 @@ function mount(router, { requireManage, requireViewAll, buildComputationAppData,
 async function sendFile(res, period, is13, rows, skipped) {
   const cols = (l) => l.map(([header, key, width = 14]) => ({ header, key, width })), person = [['Mã NV', 'code'], ['Họ Tên', 'name', 26], ['Chức Danh', 'jobTitle', 22], ['Phòng / Siêu Thị', 'dept', 30]];
   const wb = buildMultiSheetWorkbook([
-    is13 ? { sheetName: 'Thưởng Tháng 13', columns: cols([...person, ['Lương Tính Thưởng', 'salary', 18], ['KPI Cả Năm (%)', 'average'], ['Số Tháng KPI', 'count'], ['Hạng', 'grade', 8], ['Hệ Số', 'factor', 8], ['Số Tháng Làm', 'months'], ['Thưởng (trước thuế)', 'amount', 20]]), rows }
+    is13 ? { sheetName: 'Thưởng Tháng 13', columns: cols([...person, ['Lương Tính Thưởng', 'salary', 18], ['KPI Cả Năm (%)', 'average'], ['Số Tháng KPI', 'count'], ['Hạng', 'grade', 8], ['Hệ Số', 'factor', 8], ['Số Tháng Làm', 'months'], ['Thưởng (trước thuế)', 'amount', 20], ['Cần Kiểm Tra', 'check', 50]]), rows: rows.map(r => ({ ...r, check: (r.check || []).join('; ') })) }
       : { sheetName: 'Lương Theo KPI', columns: cols([...person, ['Lương Tháng', 'pay', 16], ['Phần Lương KPI (%)', 'share', 18], ['Lương KPI', 'kpiSalary', 16], ['KPI (%)', 'score', 10], ['Loại', 'grade', 8], ['Trừ (%)', 'cut', 10], ['Tiền Trừ', 'amount', 16], ['Lương Sau KPI', 'after', 16], ['Ghi Chú', 'missing', 30]]), rows: rows.map(r => ({ ...r, after: r.pay - r.amount })) },
     { sheetName: 'Không Tính', columns: cols([...person, ['Lý Do', 'reason', 60]]), rows: skipped }
   ]);
