@@ -29,6 +29,7 @@ const kpiFlow = require('../lib/kpiFlow');
 const kpi = require('../lib/kpiReview');
 const journal = require('../lib/kpiEvents');
 const eventsFile = require('../lib/kpiEventsFile');
+const configFile = require('../lib/kpiConfigFile');
 const excel = require('../lib/kpiReviewExcel');
 const period = require('../lib/kpiPeriod');
 const report = require('../lib/kpiReport');
@@ -68,7 +69,7 @@ function envs(req, periods, live) {
   const memo = new Map();
   return (month, p, review) => {
     const block = review?.unit?.block || p?.block || 'HO', key = `${month}:${block}`; if (memo.has(key)) return memo.get(key);
-    const own = period.find(periods, month, block), e = { month, block, period: own, ctx: own ? kpiFlow.context(own.flow, req.allUsers) : live, config: own?.forms ? kpi.resolveConfig({ ...req.kpiConfig, forms: own.forms, grades: own.grades }) : req.kpiConfig, closed: own?.status !== 'OPEN' }; memo.set(key, e); return e;
+    const own = period.find(periods, month, block), e = { month, block, period: own, ctx: own ? kpiFlow.context(own.flow, req.allUsers) : live, config: own?.forms ? kpi.resolveConfig({ ...req.kpiConfig, forms: own.forms, grades: own.grades, codes: own.codes || req.kpiConfig.codes }) : req.kpiConfig, closed: own?.status !== 'OPEN' }; memo.set(key, e); return e;
   };
 }
 // Phiếu đã gửi vẫn do người đánh giá của đơn vị lúc gửi xử lý tiếp, dù nhân viên đã chuyển phòng, siêu thị hay chức danh. Trả lại phiếu thì theo đơn vị mới.
@@ -77,9 +78,9 @@ function asUnit(p, unit) {
   return { ...p, dept: unit.dept || '', jobTitle: unit.jobTitle || '', block: unit.block, user: { ...p.user, dept: unit.dept, jobTitle: unit.jobTitle, posType: unit.block === 'STORE' ? 'STORE' : 'HO', secondaryPositions: [] } };
 }
 const whoOf = (c, r) => asUnit(personOf(c, r.employeeCode), r.unit);
-function unitsOnce() { const memo = new Map(); return (month) => { if (!memo.has(month)) memo.set(month, queryUnits(month)); return memo.get(month); }; }
+function unitsOnce() { const memo = new Map(), known = new Map(), read = (month) => { if (!memo.has(month)) memo.set(month, queryUnits(month).then(x => { known.set(month, x); return x; })); return memo.get(month); }; read.known = (month) => known.get(month); return read; }
 // Đọc lại trạng thái kỳ ngay trước khi ghi: Nhân Sự có thể vừa khoá kỳ trong lúc thao tác này đang chạy.
-async function assertStillOpen(e, onlyLocked) { const now = period.find(await getAppDataValue(period.CONFIG_KEY), e.month, e.block); if (!onlyLocked || now?.status === 'LOCKED') period.assertOpen(e.month, e.block, now); }
+async function assertStillOpen(e, onlyLocked, tx) { const now = period.find(await getAppDataValue(period.CONFIG_KEY, tx), e.month, e.block); if (!onlyLocked || now?.status === 'LOCKED') period.assertOpen(e.month, e.block, now); }
 const assertOpen = (e) => period.assertOpen(e.month, e.block, e.period);
 const periodInfo = (e) => ({ month: e.month, block: e.block, blockName: period.BLOCKS[e.block], state: e.period?.status || 'NONE', planDue: e.period?.planDue || '', reviewDue: e.period?.reviewDue || '' });
 const mustMe = (c) => { if (!c.mine) throw new HttpError(400, 'Tài khoản của bạn chưa gắn hồ sơ nhân viên, vui lòng báo Nhân Sự'); return c.mine; };
@@ -117,7 +118,7 @@ router.get('/mine/previous', wrap('/mine/previous', async (req, res) => {
 // Sửa phiếu của chính mình; chưa có thì tạo.
 async function changeMine(req, c, month, fn) {
   const me = mustMe(c), saved = (await queryReviews({ from: month, employeeCodes: [me.code] }))[0], e = c.env(month, me, saved), run = (cur) => bump(fn(kpi.syncForm(cur, me, e.config), me, e)); assertOpen(e);
-  if (saved) return updateReview(saved.id, async (cur) => { await assertStillOpen(e); checkRev(cur, req.body?.rev); return run(cur); });
+  if (saved) return updateReview(saved.id, async (cur, tx) => { await assertStillOpen(e, false, tx); checkRev(cur, req.body?.rev); return run(cur); });
   const fresh = kpi.newReview(me, month, e.config); checkRev(fresh, req.body?.rev ?? 0); await assertStillOpen(e); return insertReview({ ...run(fresh), createdAt: now() });
 }
 router.put('/mine', wrap('/mine', async (req, res) => { const month = readMonth(req.body?.month), c = await loadContext(req), r = await changeMine(req, c, month, (cur) => kpi.applyDraft(cur, req.body)); res.json({ review: await show(req, c, r) }); }));
@@ -157,7 +158,7 @@ async function loadReview(req, c) {
 router.get('/reviews/:id', wrap('/reviews/:id', async (req, res) => { const c = await loadContext(req); res.json({ review: await show(req, c, await loadReview(req, c)) }); }));
 router.get('/reviews/:id/export', wrap('/reviews/:id/export', async (req, res) => { const c = await loadContext(req), r = await loadReview(req, c), p = whoOf(c, r); await sendXlsx(res, `KPI_${r.employeeCode.replace(/[^\w-]/g, '')}_${r.month}`, excel.buildWorkbook(await show(req, c, r), p)); }));
 async function changeReview(req, fn) {
-  const c = await loadContext(req); await loadReview(req, c); const r = await updateReview(Number(req.params.id), async (cur) => { const p = whoOf(c, cur), e = c.env(cur.month, p, cur); await assertStillOpen(e); checkRev(cur, req.body?.rev); return bump(fn(cur, p, e)); }); return { c, r, p: whoOf(c, r) };
+  const c = await loadContext(req); await loadReview(req, c); const r = await updateReview(Number(req.params.id), async (cur, tx) => { const p = whoOf(c, cur), e = c.env(cur.month, p, cur); await assertStillOpen(e, false, tx); checkRev(cur, req.body?.rev); return bump(fn(cur, p, e)); }); return { c, r, p: whoOf(c, r) };
 }
 router.put('/reviews/:id/score', wrap('/reviews/:id/score', async (req, res) => { const { c, r } = await changeReview(req, (cur, p, x) => kpi.saveManagerScores(cur, p, req.freshUser, x.ctx, req.body?.criteria)); res.json({ review: await show(req, c, r) }); }));
 router.post('/reviews/:id/plan', requireApprovalGrant(q => q.body?.action === 'OK'), wrap('/reviews/:id/plan', async (req, res) => {
@@ -194,6 +195,7 @@ router.post('/reviews/:id/return', wrap('/reviews/:id/return', async (req, res) 
 // ===== Nhật ký sự kiện phát sinh =====
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 // Ghi được cho người mình đánh giá (mọi cấp) và Nhân Sự; quản lý đã chấm phiếu kỳ đó thì khoá, muốn sửa phải trả lại phiếu.
+const codesFor = (c, month, p) => c.env(month, p).config.codes;
 const groupsFor = (c, month, p) => kpi.groupsOf(kpi.formFor(c.env(month, p).config, p.jobTitle).criteria);
 const isLockedReview = (r) => !!r?.scoredBy;
 async function loadJournal(req, c, month, scope) {
@@ -204,19 +206,19 @@ async function loadJournal(req, c, month, scope) {
 router.get('/events', wrap('/events', async (req, res) => {
   const month = readMonth(req.query.month || thisMonth()), c = await loadContext(req), scope = req.query.scope === 'me' ? 'me' : 'staff'; if (scope === 'me' && !c.mine) return res.json({ month, noProfile: true });
   const { staff, events, locked } = await loadJournal(req, c, month, scope);
-  res.json({ month, days: journal.daysOf(month), today: today(), codes: journal.CODES, groups: journal.GROUPS, people: staff.map(p => ({ ...card(p), groups: groupsFor(c, month, p), locked: locked.has(p.code) })), events: events.map(ev => (scope === 'staff' ? eventView(req, c, ev, locked.has(ev.employeeCode)) : journal.ownView(ev))) });
+  res.json({ month, days: journal.daysOf(month), today: today(), codes: Object.fromEntries(['HO', 'STORE'].map(b => [b, codesFor(c, month, { block: b })])), groups: journal.GROUPS, people: staff.map(p => ({ ...card(p), block: p.block, groups: groupsFor(c, month, p), locked: locked.has(p.code) })), events: events.map(ev => (scope === 'staff' ? eventView(req, c, ev, locked.has(ev.employeeCode)) : journal.ownView(ev))) });
 }));
 router.get('/events/export', wrap('/events/export', async (req, res) => {
   const month = readMonth(req.query.month || thisMonth()), c = await loadContext(req), { staff, events } = await loadJournal(req, c, month, 'staff'); if (!staff.length) throw new HttpError(400, 'Bạn chưa quản lý nhân viên nào');
-  await sendXlsx(res, `NKSK_${month}`, eventsFile.addListSheet(journal.buildWorkbook({ month, people: staff, events, manager: req.freshUser.name || req.freshUser.username, today: today() }), { month, people: staff, events }));
+  await sendXlsx(res, `NKSK_${month}`, eventsFile.addListSheet(journal.buildWorkbook({ month, people: staff, events, manager: req.freshUser.name || req.freshUser.username, today: today(), codes: [...new Map(staff.flatMap(p => codesFor(c, month, p)).map(x => [x.code, x])).values()] }), { month, people: staff, events }));
 }));
 // Nhập File nhật ký: /events/parse đọc file và cho xem trước, /events/import kiểm lại từ đầu rồi mới ghi. Từng dòng độc lập, dòng lỗi được báo lại.
 async function planEvents(req, c, month, rows, loose, data) {
   const { staff, events, locked } = data || await loadJournal(req, c, month, 'staff'), people = new Map(staff.map(p => [p.code, p]));
-  const items = eventsFile.plan(rows, { loose, month, today: today(), events, locked: (code) => locked.has(code), groupsOf: (p) => groupsFor(c, month, p), find: (r) => { const p = r.code ? people.get(r.code) || staff.find(x => flow.norm(x.code) === flow.norm(r.code)) : null; if (p) return p; if (r.code) throw new HttpError(403, `Mã ${r.code.slice(0, 20)}: không có nhân viên này hoặc không thuộc quyền của bạn`); const same = staff.filter(x => flow.norm(x.name) === flow.norm(r.name)); if (same.length === 1) return same[0]; throw new HttpError(400, same.length ? `Có ${same.length} người tên ${r.name.slice(0, 60)}, vui lòng ghi Mã NV` : `Không tìm thấy nhân viên "${r.name.slice(0, 60)}" trong quyền của bạn`); },
+  const items = eventsFile.plan(rows, { loose, month, today: today(), events, locked: (code) => locked.has(code), groupsOf: (p) => groupsFor(c, month, p), codesOf: (p) => codesFor(c, month, p), find: (r) => { const p = r.code ? people.get(r.code) || staff.find(x => flow.norm(x.code) === flow.norm(r.code)) : null; if (p) return p; if (r.code) throw new HttpError(403, `Mã ${r.code.slice(0, 20)}: không có nhân viên này hoặc không thuộc quyền của bạn`); const same = staff.filter(x => flow.norm(x.name) === flow.norm(r.name)); if (same.length === 1) return same[0]; throw new HttpError(400, same.length ? `Có ${same.length} người tên ${r.name.slice(0, 60)}, vui lòng ghi Mã NV` : `Không tìm thấy nhân viên "${r.name.slice(0, 60)}" trong quyền của bạn`); },
     canChange: (ev) => (isHr(req.freshUser) || ev.by === req.freshUser.username ? '' : `Sự kiện do ${ev.byName || ev.by} ghi, chỉ người đó hoặc Nhân Sự mới sửa, xoá được`) });
   // Mã khen thưởng phải có người phê duyệt được, không thì nằm chờ mãi.
-  for (const x of items) if (x.next && x.action !== 'SAME' && x.action !== 'ERROR' && journal.needsApproval(x.next.code)) { try { rewardApprovers(c, x.person, x.old?.by || req.freshUser.username, month); } catch (err) { x.action = 'ERROR'; x.error = err.message; } }
+  for (const x of items) if (x.next && x.action !== 'SAME' && x.action !== 'ERROR' && journal.needsApproval(x.next)) { try { rewardApprovers(c, x.person, x.old?.by || req.freshUser.username, month); } catch (err) { x.action = 'ERROR'; x.error = err.message; } }
   return items;
 }
 const brief = (e) => (e ? { date: e.date, text: journal.label(e), note: e.note } : null), itemView = (x) => ({ line: x.line, action: x.action, error: x.error, person: x.person && card(x.person), old: brief(x.old), next: brief(x.next) });
@@ -240,11 +242,11 @@ router.post('/events/import', wrap('/events/import', async (req, res) => {
       for (const x of own) {
         if (!['ADD', 'EDIT', 'DELETE'].includes(x.action)) continue;
         try {
-          await assertUnlocked(c, code, (x.next || x.old).date); const reward = x.next && journal.needsApproval(x.next.code), fresh = reward ? { approval: { status: 'PENDING' } } : {}; let ev = x.old;
+          await assertUnlocked(c, code, (x.next || x.old).date); const reward = x.next && journal.needsApproval(x.next), fresh = reward ? { approval: { status: 'PENDING' } } : {}; let ev = x.old;
           if (x.action === 'DELETE') await deleteEvent(x.old.id);
           else if (x.action === 'ADD') ev = await insertEvent({ employeeCode: code, ...x.next, ...fresh, by: me.username, byName: name, at: now() });
           // Sửa thì mã khen thưởng phải duyệt lại, trao đổi cũ không còn đúng nội dung.
-          else ev = await updateEvent(x.old.id, (cur) => { if (JSON.stringify(cur) !== JSON.stringify(x.old)) throw new HttpError(409, 'Sự kiện này vừa được sửa ở nơi khác, vui lòng nhập lại file'); const { approval, infoRequests, ...rest } = cur; return { ...rest, ...x.next, ...fresh, editedBy: me.username, editedByName: name, editedAt: now() }; });
+          else ev = await updateEvent(x.old.id, (cur) => { if (JSON.stringify(cur) !== JSON.stringify(x.old)) throw new HttpError(409, 'Sự kiện này vừa được sửa ở nơi khác, vui lòng nhập lại file'); const { approval, infoRequests, meta, ...rest } = cur; return { ...rest, ...x.next, ...fresh, editedBy: me.username, editedByName: name, editedAt: now() }; });
           if (reward) rewardApprovers(c, p, ev.by, month).first.forEach(u => asks.add(u)); if ((x.old && journal.statusOf(x.old) === 'OK') || (x.next && !reward)) seen.push(x);
           log(req, `KPI_EVENT_${x.action}`, code, `Nhập file, kỳ ${vnMonth(month)}: ${x.old ? `${excel.vn(x.old.date)} ${journal.label(x.old)}. ${x.old.note}` : ''}${x.old && x.next ? ' → ' : ''}${x.next ? `${excel.vn(x.next.date)} ${journal.label(x.next)}. ${x.next.note}` : ''}`); x.done = true;
         } catch (err) { if (!(err instanceof HttpError)) throw err; x.action = 'ERROR'; x.error = err.message; }
@@ -260,7 +262,7 @@ async function assertUnlocked(c, code, date) { const month = journal.monthOf(dat
   if (isLockedReview(r)) throw new HttpError(409, `Quản lý đã chấm phiếu KPI tháng ${vnMonth(month)} của người này. Muốn sửa nhật ký thì trả lại phiếu trước`); return month; }
 router.post('/events', wrap('/events', async (req, res) => {
   const c = await loadContext(req), month = kpi.isDay(String(req.body?.date || '')) ? journal.monthOf(req.body.date) : thisMonth(), person = (await scopeOf(req, c, 'all', month)).find(p => p.code === String(req.body?.employeeCode || '')); if (!person) throw new HttpError(403, 'Người này không thuộc quyền đánh giá của bạn');
-  const ev = journal.cleanEvent(req.body, today(), groupsFor(c, month, person)), reward = journal.needsApproval(ev.code), approvers = reward ? rewardApprovers(c, person, req.freshUser.username, month) : null, saved = await journalLock(person.code, async () => { await assertUnlocked(c, person.code, ev.date); return insertEvent({ employeeCode: person.code, ...ev, ...(reward ? { approval: { status: 'PENDING' } } : {}), by: req.freshUser.username, byName: req.freshUser.name || req.freshUser.username, at: now() }); });
+  const ev = journal.cleanEvent(req.body, today(), groupsFor(c, month, person), codesFor(c, month, person)), reward = journal.needsApproval(ev), approvers = reward ? rewardApprovers(c, person, req.freshUser.username, month) : null, saved = await journalLock(person.code, async () => { await assertUnlocked(c, person.code, ev.date); return insertEvent({ employeeCode: person.code, ...ev, ...(reward ? { approval: { status: 'PENDING' } } : {}), by: req.freshUser.username, byName: req.freshUser.name || req.freshUser.username, at: now() }); });
   if (reward) notify(approvers.first, `Mã khen thưởng của ${person.name} chờ bạn phê duyệt`, `${excel.vn(ev.date)}, ${journal.label(ev)}: ${ev.note}`); else notify([person.user.username], `Nhật ký sự kiện ngày ${excel.vn(ev.date)}: ${journal.label(ev)}`, `${saved.byName} ghi: ${ev.note}`); log(req, 'KPI_EVENT_ADD', person.code, `Nhật ký ${excel.vn(ev.date)}, kỳ ${vnMonth(month)}: ${journal.label(ev)}. ${ev.note}`); res.json({ event: eventView(req, c, saved, false) });
 }));
 // Ai phê duyệt mã khen thưởng: các cấp đánh giá phía trên người ghi, và Nhân Sự; không phải người ghi hay chính nhân viên đó. first: người nhận thông báo.
@@ -269,10 +271,11 @@ function rewardApprovers(c, person, writer, month) {
   const upper = names(steps.slice(at + 1).flatMap(s => s.users)), hr = names(flow.hrUsers(ctx, person.user?.username)); if (!upper.length && !hr.length) throw new HttpError(409, 'Chưa có ai phê duyệt được mã khen thưởng này, vui lòng khai thêm cấp trên hoặc Nhân Sự');
   return { first: upper.length ? upper : hr, all: new Set([...upper, ...hr]) };
 }
-const canApproveReward = (req, c, ev) => { const p = personOf(c, ev.employeeCode); if (journal.statusOf(ev) !== 'PENDING' || !p.user) return false; try { return rewardApprovers(c, p, ev.by, journal.monthOf(ev.date)).all.has(req.freshUser.username); } catch { return false; } };
+// Nhân viên đã chuyển đơn vị sau khi gửi phiếu thì vẫn theo đơn vị lúc gửi, giống người chấm phiếu.
+const canApproveReward = (req, c, ev) => { const p = asUnit(personOf(c, ev.employeeCode), c.units.known(journal.monthOf(ev.date))?.get(ev.employeeCode)); if (journal.statusOf(ev) !== 'PENDING' || !p.user) return false; try { return rewardApprovers(c, p, ev.by, journal.monthOf(ev.date)).all.has(req.freshUser.username); } catch { return false; } };
 const eventView = (req, c, ev, locked) => { const mine = ev.by === req.freshUser.username, pending = journal.statusOf(ev) === 'PENDING'; return { ...journal.view(ev), canDelete: !locked && (isHr(req.freshUser) || mine), canApprove: !locked && canApproveReward(req, c, ev), canAsk: !infoRequest.openOf(ev), canAnswer: !locked && mine && pending && !!infoRequest.openOf(ev) }; };
 async function changeEvent(req, fn) {
-  const id = Number(req.params.id), ev = await getEvent(id), c = await loadContext(req); if (!ev) throw new HttpError(404, 'Sự kiện này đã bị xoá');
+  const id = Number(req.params.id), ev = await getEvent(id), c = await loadContext(req); if (!ev) throw new HttpError(404, 'Sự kiện này đã bị xoá'); await c.units(journal.monthOf(ev.date));
   const next = await journalLock(ev.employeeCode, async () => { await assertUnlocked(c, ev.employeeCode, ev.date); return updateEvent(id, (cur) => fn(cur, c)); }); return { c, ev: next, p: personOf(c, next.employeeCode) };
 }
 const assertReward = (req, c, ev) => { if (journal.statusOf(ev) !== 'PENDING') throw new HttpError(409, 'Mã này không còn chờ phê duyệt'); if (!canApproveReward(req, c, ev)) throw new HttpError(403, 'Bạn không phải người phê duyệt mã khen thưởng này'); };
@@ -325,8 +328,8 @@ router.post('/parse', uploadRateLimiter, async (req, res) => {
 });
 router.post('/import', wrap('/import', async (req, res) => {
   const b = req.body || {}, month = readMonth(b.month), c = await loadContext(req), person = await findPerson(req, c, { code: String(b.employeeCode || '-') }, month), saved = (await queryReviews({ from: month, employeeCodes: [person.code] }))[0], e = c.env(month, person, saved); assertOpen(e);
-  const run = async (cur) => {
-    await assertStillOpen(e); checkRev(cur, b.rev); assertImport(req, person, cur); const next = kpi.applyDraft(kpi.syncForm(cur, person, e.config), b); return bump(kpi.stamp(next, req.freshUser, 'IMPORT', now()));
+  const run = async (cur, tx) => {
+    await assertStillOpen(e, false, tx); checkRev(cur, b.rev); assertImport(req, person, cur); const next = kpi.applyDraft(kpi.syncForm(cur, person, e.config), b); return bump(kpi.stamp(next, req.freshUser, 'IMPORT', now()));
   };
   const r = saved ? await updateReview(saved.id, run) : await insertReview({ ...await run(kpi.newReview(person, month, e.config)), createdAt: now() });
   log(req, 'KPI_IMPORT', person.code, `Nhập phiếu KPI tháng ${vnMonth(month)} từ Excel`); res.json({ ok: true, id: r.id });
@@ -409,15 +412,23 @@ router.get('/report', wrap('/report', async (req, res) => {
 }));
 
 // ===== Cấu hình =====
+// Xuất file để sửa, nhập file rồi xem lại trên màn hình; bấm Lưu Cấu Hình mới ghi. Quy tắc đọc file: lib/kpiConfigFile.js
+const editConfig = (req, res, next) => (canConfig(req.freshUser) ? next() : res.status(403).json({ error: 'Bạn chỉ có quyền xem cấu hình này' }));
+router.get('/config/codes/export', editConfig, wrap('/config/codes/export', async (req, res) => { await sendXlsx(res, 'KPI_BangMaNhatKy', configFile.codesWorkbook(req.kpiConfig.codes)); }));
+router.get('/config/forms/:id/export', editConfig, wrap('/config/forms/:id/export', async (req, res) => { const f = req.kpiConfig.forms.find(x => x.id === req.params.id); if (!f) throw new HttpError(404, 'Mẫu này chưa lưu, vui lòng bấm Lưu Cấu Hình trước khi xuất file'); await sendXlsx(res, `KPI_TieuChuan_${f.id.replace(/\W/g, '')}`, configFile.criteriaWorkbook(f)); }));
+router.post('/config/parse', editConfig, uploadRateLimiter, async (req, res) => {
+  const label = 'POST /api/kpi-review/config/parse', file = await receiveUpload(req, res, label); if (!file) return; if (file.ext !== '.xlsx') return res.status(400).json({ error: 'Chỉ nhận file Excel (.xlsx)' });
+  try { res.json(req.query.kind === 'codes' ? { codes: await configFile.parseCodes(file.buffer) } : { criteria: await configFile.parseCriteria(file.buffer) }); } catch (err) { sendCatchError(res, err, label); }
+});
 router.get('/config', wrap('/config', async (req, res) => {
   if (!isStaff(req.freshUser)) throw new HttpError(403, 'Bạn không có quyền xem cấu hình KPI');
   const [a, b] = await Promise.all(['jobTitles', 'storeJobTitles'].map(k => getAppDataValue(k))), seen = new Map(); for (const t of [...(a || []), ...(b || []), ...(req.allUsers || []).map(u => u.jobTitle)]) { const s = String(typeof t === 'string' ? t : t?.label || '').trim(); if (s && !seen.has(flow.norm(s))) seen.set(flow.norm(s), s); }
-  res.json({ config: req.kpiConfig, canEdit: canConfig(req.freshUser), titles: [...seen.values()].sort((x, y) => x.localeCompare(y, 'vi')) });
+  res.json({ config: req.kpiConfig, groups: journal.GROUPS, canEdit: canConfig(req.freshUser), titles: [...seen.values()].sort((x, y) => x.localeCompare(y, 'vi')) });
 }));
 router.put('/config', wrap('/config', async (req, res) => {
   if (!canConfig(req.freshUser)) throw new HttpError(403, 'Bạn chỉ có quyền xem cấu hình này');
-  const next = kpi.cleanConfig(req.body); await setAppDataValueIfMissing(kpi.CONFIG_KEY, kpi.DEFAULT_CONFIG); await withLockedAppDataValue(kpi.CONFIG_KEY, () => ({ ...next, updatedBy: req.freshUser.username, updatedAt: new Date().toISOString() }));
-  log(req, 'KPI_CONFIG', 'Đánh Giá KPI', `${next.open ? 'Đang mở' : 'Chưa mở'} cho nhân viên; ${next.forms.length} mẫu tiêu chuẩn; xếp loại: ${next.grades.map(g => `${g.grade} từ ${g.from}%`).join(', ') || 'chưa khai'}`); res.json({ config: next, canEdit: true });
+  const next = kpi.cleanConfig({ ...req.body, codes: req.body?.codes ?? req.kpiConfig.codes }); await setAppDataValueIfMissing(kpi.CONFIG_KEY, kpi.DEFAULT_CONFIG); await withLockedAppDataValue(kpi.CONFIG_KEY, () => ({ ...next, updatedBy: req.freshUser.username, updatedAt: new Date().toISOString() }));
+  log(req, 'KPI_CONFIG', 'Đánh Giá KPI', `${next.open ? 'Đang mở' : 'Chưa mở'} cho nhân viên; ${next.forms.length} mẫu tiêu chuẩn; ${next.codes.length} mã nhật ký; xếp loại: ${next.grades.map(g => `${g.grade} từ ${g.from}%`).join(', ') || 'chưa khai'}`); res.json({ config: next, canEdit: true });
 }));
 
 module.exports = router;

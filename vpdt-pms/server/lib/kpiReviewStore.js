@@ -56,14 +56,14 @@ async function insertReview(record) {
     }
   }
 }
-// Sửa một phiếu trong khoá dòng: mutate(bản mới nhất) trả bản mới.
+// Sửa một phiếu trong khoá dòng: mutate(bản mới nhất, tx) trả bản mới; đọc thêm gì bên trong thì dùng chính tx này, không xin thêm kết nối.
 async function updateReview(id, mutate) {
   if (!Number.isSafeInteger(id)) throw new HttpError(400, 'id không hợp lệ');
   const tx = new sql.Transaction(await getPool()); await tx.begin();
   try {
     const found = (await new sql.Request(tx).input('id', sql.BigInt, id).query('SELECT Payload FROM dbo.KpiReviews WITH (UPDLOCK, HOLDLOCK) WHERE Id = @id')).recordset[0];
     if (!found) throw new HttpError(404, 'Không tìm thấy phiếu KPI');
-    const next = await mutate(JSON.parse(found.Payload)); next.id = id;
+    const next = await mutate(JSON.parse(found.Payload), tx); next.id = id;
     await bind(new sql.Request(tx), next).query('UPDATE dbo.KpiReviews SET EmployeeCode = @code, ReviewMonth = @month, Status = @status, Payload = @payload WHERE Id = @id');
     await tx.commit(); return next;
   } catch (err) { await tx.rollback().catch(() => {}); throw explain(err); }

@@ -15849,13 +15849,18 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **📤 Nhập File nhật ký sự kiện**: Xuất File, sửa ở trang "Danh sách" (thêm dòng, sửa ô, ghi x ở cột Xoá), rồi Nhập File. Hệ thống cho xem trước từng dòng thêm, sửa, xoá, lỗi rồi mới ghi. Đọc được cả bảng tích mã kiểu cũ của công ty.
 
+**📤 Nhập File cấu hình** (⚙️ Cấu Hình, người có quyền KPI: Cấu Hình hoặc KPI: Quản Lý)
+- **Mã Nhật Ký** (tab mới): bảng mã trừ, cộng trước đây cố định trong phần mềm, nay sửa trên màn hình hoặc Xuất File, sửa rồi Nhập File. Đọc được cả file "Nhật ký sự kiện phát sinh" của công ty. Mã không có trong file thì giữ nguyên; muốn bỏ thì xoá trên màn hình. Mã cộng nào cũng phải được phê duyệt.
+- **Mẫu Tiêu Chuẩn**: mỗi mẫu (phiếu nhân viên, phiếu quản lý, mẫu thêm) có nút Xuất File, Nhập File riêng. Đọc được cả phiếu KPI của công ty. Tổng điểm chuẩn phải đủ 100%.
+- Nhập File chỉ điền lên màn hình để xem lại, bấm **💾 Lưu Cấu Hình** mới áp dụng. Thay đổi dùng cho kỳ KPI mở sau đó; kỳ đang mở, kỳ đã khoá và sự kiện đã ghi giữ nguyên.
+
 **Quyền KPI** (Phân Quyền → Nhân Sự): **KPI: Quản Lý** (mới: tạo, mở, khoá kỳ, duyệt cấp cuối, điều chỉnh điểm; người có quyền Quản lý Nhân Sự làm được như trước), **KPI: Cấu Hình** (người đánh giá chung, mẫu tiêu chuẩn, mốc xếp loại), **KPI: Xem Báo Cáo Toàn Công Ty** (mới). Người đánh giá chung sửa được ngay ở ⚙️ Cấu Hình của Đánh Giá KPI, cùng dữ liệu với Cơ Cấu Tổ Chức → Cấu Hình Đánh Giá KPI.
 
 **⏰ Đăng Ký Đi Muộn, Về Sớm** (Công & Phép → Của Tôi)
 - Nhân viên đăng ký trước tối đa 31 ngày: ngày, giờ sẽ đến và/hoặc giờ sẽ về, lý do. Duyệt theo Quy Trình Duyệt của Giải trình công, ở tab Duyệt Đơn → **✍️ Giải Trình, Đi Muộn Về Sớm**; có Yêu Cầu Bổ Sung, Từ Chối, chữ ký điện tử.
 - Được duyệt thì tới ngày đó **Bảng Công tự điền giải trình**, không phải giải trình lại. Đến muộn hơn hoặc về sớm hơn giờ đã đăng ký thì vẫn phải giải trình. Siêu thị phải được phân ca trước mới đăng ký được.
 - Đơn nghỉ phép, nghỉ bù đã duyệt vẫn tự điền như trước. **Phần tự điền sửa tay được**: bấm Sửa Giải Trình trong hạn giải trình, gửi duyệt như giải trình thường. Ngày không khai báo gì thì phải giải trình bằng tay.
-- Chưa tới ngày thì sửa hoặc huỷ được; sửa đăng ký đã duyệt thì phải duyệt lại.
+- Chưa tới ngày thì sửa hoặc huỷ được; sửa đăng ký đã duyệt thì phải duyệt lại, trong lúc chờ hoặc bị từ chối thì giờ đã duyệt trước đó vẫn có hiệu lực. Ca đổi sau khi duyệt thì đăng ký theo ca cũ không tính nữa.
 
 **Triển khai**: copy code, `pm2 restart`, không chạy SQL. Sau đó Nhân Sự vào **⚙️ Cấu Hình → Kỳ KPI** tạo và mở kỳ tháng đang làm. Nhắc người dùng tải lại trang.
 

@@ -123,9 +123,9 @@ async function getAllAppDataWithVersionsCached() {
   return allDataCache;
 }
 
-async function getAppDataValue(key) {
-  const pool = await getPool();
-  const result = await pool.request()
+// tx: đọc bằng chính giao dịch đang mở, để không giữ một kết nối rồi chờ thêm kết nối khác.
+async function getAppDataValue(key, tx) {
+  const result = await (tx ? new sql.Request(tx) : (await getPool()).request())
     .input('k', sql.NVarChar(100), key)
     .query('SELECT DataValue FROM dbo.AppData WHERE DataKey = @k');
   if (result.recordset.length === 0) return null;

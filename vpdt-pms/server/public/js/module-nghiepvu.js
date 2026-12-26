@@ -1548,6 +1548,7 @@ const NGHIEP_VU_DOCS = {
     ],
     footer: { left: [
       { label: 'Kế hoạch gửi muộn', text: 'vẫn được. Kế hoạch chưa duyệt mà nhân viên đã gửi đánh giá thì quản lý chấm điểm xong cũng là duyệt kế hoạch, có ghi người và giờ duyệt. Sửa kế hoạch đã duyệt thì phải gửi duyệt lại.' },
+      { label: 'Nhập file cấu hình', text: 'ở <b>⚙️ Cấu Hình</b>, tab <b>Mã Nhật Ký</b> (bảng mã trừ, cộng) và <b>Mẫu Tiêu Chuẩn</b> (tiêu chuẩn của phiếu nhân viên, phiếu quản lý) đều có <b>📥 Xuất File</b> và <b>📤 Nhập File</b>. Nhập xong xem lại trên màn hình rồi bấm <b>💾 Lưu Cấu Hình</b> mới áp dụng, cho kỳ KPI mở sau đó. Mã không có trong file thì được giữ nguyên. Tổng điểm chuẩn mỗi mẫu phải đủ 100%.' },
       { label: 'Kỳ KPI', text: 'mỗi tháng một kỳ cho Khối HO, một kỳ cho Khối Siêu Thị. Người phê duyệt sửa trong kỳ nào chỉ có tác dụng ở kỳ đó; mẫu tiêu chuẩn và mốc xếp loại giữ cố định từ lúc mở kỳ. Quá hạn chỉ nhắc, vẫn làm được tới khi khoá kỳ. Kỳ đã khoá thì phiếu và nhật ký chỉ xem; Nhân Sự mở lại được. Kỳ chưa mở vẫn ghi được nhật ký sự kiện.' },
       { label: 'Nhân Sự điều chỉnh', text: 'điểm cuối = điểm quản lý + điều chỉnh của Nhân Sự. Mỗi tiêu chuẩn sau điều chỉnh không dưới 0 và không quá điểm chuẩn. Phiếu đã hoàn tất vẫn chỉnh được khi kỳ còn mở. Trả lại phiếu thì bỏ hết điều chỉnh.' },
       { label: 'Mẫu phiếu', text: 'nhân viên không có tiêu chuẩn đào tạo; từ trưởng nhóm trở lên mới có. Tiêu chuẩn, điểm chuẩn, chức danh áp dụng và mốc xếp loại đều sửa được ở Cấu Hình.' },

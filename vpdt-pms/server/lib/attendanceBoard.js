@@ -38,7 +38,7 @@ function buildBoardRow({ emp, workDate, rec, shift, leaves, ctx }) {
     flags: [], status: 'OK', statusText: '', explain: rec?.explain || null, autoText: '', over: [], result: '', note: rec?.note || ''
   };
   // Đăng ký trước đi muộn, về sớm đã duyệt (lib/attendance.js buildPlan).
-  const planned = [...(row.explain?.previous || []), ...(row.explain?.status === 'APPROVED' ? [row.explain] : [])].filter(e => e.plan).at(-1), planMin = (t) => (t ? attendance.explainMinutes(t, shift) : null), planIn = planMin(planned?.plan.in), planOut = planMin(planned?.plan.out);
+  const planned = attendance.approvedPlans(row.explain, shift), planMin = (t) => (t ? attendance.explainMinutes(t, shift) : null), planIn = planMin(planned.in), planOut = planMin(planned.out);
   const leaveText = approvedLeave ? `Tự động: đơn ${boardLabel(approvedLeave).toLowerCase()} ${approvedLeave.fromDate === approvedLeave.toDate ? '' : `${vnDay(approvedLeave.fromDate)} – `}${vnDay(approvedLeave.toDate)}, đã duyệt` : '';
   // Các khoảng nghỉ theo giờ nối nhau: từ mấy giờ thật sự phải có mặt, tới mấy giờ được về. Nghỉ hết buổi sáng thì tính sang đầu giờ chiều.
   const night = shift && shift.endMin >= 1440, leaveMin = (t) => { const m = attendance.timeStrToMinutes(t); return night && m < shift.startMin ? m + 1440 : m === 1439 ? 1440 : m; }; // ca tan 00:00: đơn chỉ nhập được tới 23:59
@@ -74,7 +74,8 @@ function buildBoardRow({ emp, workDate, rec, shift, leaves, ctx }) {
     const expected = shift && emp.active && workDate < ctx.today && elapsed > shift.endMin && ctx.dataDays.has(workDate) && !ctx.silentUnits[workDate]?.includes(unitOf(emp.workModel, emp.dept)) && !(emp.startDate && workDate < emp.startDate);
     if (approvedLeave) { row.status = 'LEAVE'; row.statusText = boardLabel(approvedLeave); row.autoText = leaveText; }
     else if (shift && off.length && !rec?.manualType && (shift.punches === 4 ? shift.segments.every(x => dueIn(x.startMin) >= x.endMin) : dueIn(shift.startMin) >= shift.endMin)) { row.status = 'LEAVE'; row.statusText = [...new Set(hourly.map(boardLabel))].join(', '); row.autoText = hourText; } // hai đơn nửa ngày gộp thành cả ngày
-    else if (emptied && !expected && row.explain?.plan) row.statusText = `Đăng ký ${attendance.planText(row.explain.plan)}`;
+    else if ((emptied || (rec?.planned && !rec.manualType)) && !expected && row.explain?.plan) row.statusText = `Đăng ký ${attendance.planText(row.explain.plan)}`;
+    else if (rec?.planned && !rec.manualType && !expected) row.statusText = 'Chưa có giờ chấm công';
     else if (emptied && !expected) row.statusText = 'Giờ chấm đã tính cho ca hôm trước';
     else if (rec?.explain || rec?.recordType === 'ABSENT' || expected) { row.status = 'BAD'; row.flags.push('ABSENT'); row.statusText = 'Vắng, chưa có đơn'; }
     else if (!rec) return null;
@@ -119,7 +120,7 @@ function buildBoardRow({ emp, workDate, rec, shift, leaves, ctx }) {
   } else for (const l of hourly) { const k = offKind(l); if (k) row.off[k] = Math.round(((row.off[k] || 0) + (Number(l.daysCount) || 0)) * 100) / 100; }
 
   const st = row.explain?.status;
-  if (planned) { const extra = row.over.filter(f => (planned.flags || []).includes(f)).map(f => (f === 'LATE' ? 'đến muộn hơn' : 'về sớm hơn')); row.autoText = [row.autoText, `Tự động: đã duyệt đăng ký ${attendance.planText(planned.plan)}${extra.length ? `. Thực tế ${extra.join(', ')} giờ đã đăng ký` : ''}`].filter(Boolean).join('. '); }
+  if (planned.used.length) { const extra = row.over.filter(f => (f === 'LATE' ? planned.in : planned.out)).map(f => (f === 'LATE' ? 'đến muộn hơn' : 'về sớm hơn')); row.autoText = [row.autoText, `Tự động: đã duyệt đăng ký ${attendance.planText(planned)}${extra.length ? `. Thực tế ${extra.join(', ')} giờ đã đăng ký` : ''}`].filter(Boolean).join('. '); }
   if (row.flags.length) {
     if (attendance.explainCovers(row.explain, row.flags, row.over)) row.result = 'DONE';
     else if (st === 'PENDING') row.result = 'PENDING';

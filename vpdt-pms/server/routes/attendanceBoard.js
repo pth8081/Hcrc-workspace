@@ -8,7 +8,7 @@ const { requireApprovalGrant } = require('../lib/approvalAuth');
 const { HttpError } = require('../lib/httpErrors');
 const { sendCatchError } = require('../lib/errorResponse');
 const { getAppDataValue } = require('../lib/appData');
-const { getAllForCollection, createForCollection, withLockedRecordForCollection, withAppLock } = require('../lib/recordStore');
+const { deleteRecordById, getAllForCollection, createForCollection, withLockedRecordForCollection, withAppLock } = require('../lib/recordStore');
 const { queryRoster } = require('../lib/rosterStore');
 const { queryAttendance, getAttendanceRecord } = require('../lib/attendanceStore');
 const { getSourceConfig, sanitizeSourceConfig, buildSourceConfig, saveSourceConfig, fetchPunches } = require('../lib/attendanceSource');
@@ -285,7 +285,7 @@ const addDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); retur
 router.get('/plans', async (req, res) => {
   try {
     const { people, emp } = await myEmployee(req), today = attendance.localDateStr(new Date()), ctx = await loadFlow(people);
-    const rows = (await queryAttendance({ from: addDays(-60), to: addDays(attendance.MAX_PLAN_DAYS), employeeCodes: [emp.code] })).flatMap(r => [...(r.explain?.previous || []).map(e => ({ ...e, status: 'APPROVED' })), r.explain].filter(e => e?.plan).map(e => ({ workDate: r.workDate, explain: e, canChange: e === r.explain && r.workDate >= today && !r.checkInTime, waitingFor: e.status === 'PENDING' && e.approval ? flow.waiting(req.freshUser, e.approval, ctx).text : '' })));
+    const rows = (await queryAttendance({ from: addDays(-60), to: addDays(attendance.MAX_PLAN_DAYS), employeeCodes: [emp.code] })).flatMap(r => [...attendance.approvedPlans({ previous: r.explain?.previous }).used.filter(e => r.explain.status !== 'APPROVED' || !Object.keys(e.plan).every(k => k === 'shift' || r.explain.plan?.[k])).map(e => ({ ...e, status: 'APPROVED' })), r.explain].filter(e => e?.plan).map(e => ({ workDate: r.workDate, explain: e, canChange: e === r.explain && r.workDate >= today && !r.checkInTime, waitingFor: e.status === 'PENDING' && e.approval ? flow.waiting(req.freshUser, e.approval, ctx).text : '' })));
     res.json({ rows: rows.sort((a, b) => b.workDate.localeCompare(a.workDate)), today, maxDay: addDays(attendance.MAX_PLAN_DAYS) });
   } catch (err) { sendCatchError(res, err, 'GET /api/attendance-board/plans'); }
 });
@@ -311,7 +311,10 @@ router.post('/plan/cancel', async (req, res) => {
     const workDate = String(req.body?.workDate || ''); if (!isDate(workDate)) throw new HttpError(400, 'Ngày không hợp lệ'); const { emp } = await myEmployee(req); if (workDate < attendance.localDateStr(new Date())) throw new HttpError(400, 'Ngày đã qua, không huỷ được'); await assertPeriodOpen(workDate);
     await withAppLock(`attendanceRecords:${emp.code}:${workDate}`, async () => {
       const current = await getAttendanceRecord(emp.code, workDate); if (!current?.explain?.plan) throw new HttpError(404, 'Không tìm thấy đăng ký này');
-      await withLockedRecordForCollection('attendanceRecords', current.id, (rec) => { if (!rec.explain?.plan) throw new HttpError(404, 'Không tìm thấy đăng ký này'); if (rec.checkInTime) throw new HttpError(409, 'Hôm nay bạn đã chấm công, không huỷ được'); return { ...rec, explain: null }; });
+      const check = (rec) => { if (!rec.explain?.plan) throw new HttpError(404, 'Không tìm thấy đăng ký này'); if (rec.checkInTime) throw new HttpError(409, 'Hôm nay bạn đã chấm công, không huỷ được'); }; check(current);
+      // Bản ghi chỉ có mỗi đăng ký thì xoá hẳn, để Nhân Sự còn bổ sung công tay cho ngày đó được.
+      if (current.planned && current.emptied && current.recordType === 'ABSENT' && !attendance.cancelPlan(current.explain)) await deleteRecordById('attendanceRecords', current.id, check);
+      else await withLockedRecordForCollection('attendanceRecords', current.id, (rec) => { check(rec); return { ...rec, explain: attendance.cancelPlan(rec.explain) }; });
     });
     log(req, 'PLAN_CANCEL', emp.code, `Huỷ đăng ký đi muộn, về sớm ngày ${workDate}`); res.json({ ok: true });
   } catch (err) { sendCatchError(res, err, 'POST /api/attendance-board/plan/cancel'); }

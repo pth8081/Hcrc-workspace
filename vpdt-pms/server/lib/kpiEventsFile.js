@@ -27,7 +27,6 @@ function addListSheet(wb, { month, people, events }) {
   return wb;
 }
 
-const codeOf = new Map(journal.CODES.map(c => [c.code.toLowerCase(), c.code]));
 const plain = (v) => cellToText(cellRaw(v)).replace(/^'(?=[=+\-@])/, '').trim();
 function readDate(v) {
   const raw = cellRaw(v);
@@ -53,7 +52,7 @@ function readList(rows, at) {
   for (const [line, r] of rows.slice(at + 1)) {
     const get = (k) => (c[k] < 0 ? '' : plain(r[c[k]])), id = get('id'), date = readDate(r[c.date]), event = get('event'), note = get('note'), remove = get('remove');
     if (!id && !plain(r[c.date]) && !event && !get('percent') && !note) continue; // dòng chờ điền
-    out.push({ line, code: get('code'), name: get('name'), date, event: codeOf.get(event.toLowerCase()) || event.slice(0, 20), percent: readPercent(r[c.percent]), note: note.slice(0, 1000), remove: /^(x|v|có|xoá|xóa|1)$/i.test(remove), id });
+    out.push({ line, code: get('code'), name: get('name'), date, event: event.slice(0, 20), percent: readPercent(r[c.percent]), note: note.slice(0, 1000), remove: /^(x|v|có|xoá|xóa|1)$/i.test(remove), id });
     if (out.length > MAX_ROWS) throw new HttpError(400, `File quá dài, tối đa ${MAX_ROWS} dòng`);
   }
   return out;
@@ -67,7 +66,7 @@ function readGrid(rows, at) {
     for (const part of (noteCol < 0 ? '' : plain(r[noteCol])).split(/[\n;]+/)) { const m = /^\s*([a-z]+\d)\s*[-+−:]?\s*(\d+(?:[.,]\d+)?)\s*%?\s*(?:\([^)]*\))?\s*[:-]?\s*(.*)$/i.exec(part); if (m) { const k = m[1].toLowerCase(); if (!notes.has(k)) notes.set(k, []); notes.get(k).push({ percent: Number(m[2].replace(',', '.')), note: m[3].trim() }); } }
     days.forEach((d, i) => {
       if (i < 2 || i === noteCol || !/^\d{1,2}$/.test(d)) return; const date = `${Number(d) >= 25 ? addMonths(month, -1) : month}-${d.padStart(2, '0')}`;
-      for (const event of plain(r[i]).split(/[\s,;+]+/).filter(Boolean)) { const n = notes.get(event.toLowerCase())?.shift(); out.push({ line, code: '', name, date, event: codeOf.get(event.toLowerCase()) || event.slice(0, 20), percent: n?.percent ?? null, note: n?.note || `Theo file nhật ký tháng ${found[1].padStart(2, '0')}/${found[2]}`, remove: false, id: '' }); }
+      for (const event of plain(r[i]).split(/[\s,;+]+/).filter(Boolean)) { const n = notes.get(event.toLowerCase())?.shift(); out.push({ line, code: '', name, date, event: event.slice(0, 20), percent: n?.percent ?? null, note: n?.note || `Theo file nhật ký tháng ${found[1].padStart(2, '0')}/${found[2]}`, remove: false, id: '' }); }
     });
     if (out.length > MAX_ROWS) throw new HttpError(400, `File quá dài, tối đa ${MAX_ROWS} sự kiện`);
   }
@@ -78,7 +77,7 @@ function readGrid(rows, at) {
 const cleanRows = (rows) => { if (!Array.isArray(rows) || !rows.length || rows.length > MAX_ROWS) throw new HttpError(400, 'Không có dòng nào để nhập'); const s = (v, n) => String(v ?? '').slice(0, n); return rows.map(r => ({ line: Number(r?.line) || 0, code: s(r?.code, 50), name: s(r?.name, 200), date: s(r?.date, 10), event: s(r?.event, 20), percent: typeof r?.percent === 'number' ? r.percent : null, note: s(r?.note, 1000), remove: r?.remove === true, id: s(r?.id, 20) })); };
 
 // So file với nhật ký đang có. → [{ line, action: ADD | EDIT | DELETE | SAME | ERROR, person, next, old, error }]
-// ctx: { month, today, find(row) → người thuộc quyền, groupsOf(person), canChange(event) → lý do không cho sửa, locked(code), events }
+// ctx: { month, today, find(row) → người thuộc quyền, groupsOf(person), codesOf(person) → bảng mã của kỳ, canChange(event) → lý do không cho sửa, locked(code), events }
 function plan(rows, ctx) {
   const byId = new Map(ctx.events.map(e => [String(e.id), e])), used = new Set(rows.filter(r => r.id).map(r => r.id)), seen = new Set();
   const key = (code, e) => [code, e.date, e.code, e.percent].join('|'), spare = new Map(); for (const e of ctx.events) if (!used.has(String(e.id))) { const k = key(e.employeeCode, e); if (!spare.has(k)) spare.set(k, []); spare.get(k).push(e); }
@@ -92,12 +91,12 @@ function plan(rows, ctx) {
       if (r.id) { if (seen.has(r.id)) throw new HttpError(400, 'Mã dòng bị lặp trong file. Dòng chép thêm thì xoá trống ô Mã dòng'); seen.add(r.id); old = out.old = byId.get(r.id); if (!old) throw new HttpError(409, 'Sự kiện này không còn trong nhật ký tháng này, hoặc không thuộc quyền của bạn'); }
       const person = out.person = ctx.find(old ? { code: old.employeeCode } : r); if (old && r.code && norm(r.code) !== norm(person.code)) throw new HttpError(400, 'Không đổi được sự kiện sang người khác. Hãy xoá dòng này và thêm dòng mới cho người đó');
       const sameNote = (e) => e.note.replace(/\r/g, '') === r.note.replace(/\r/g, '').trim();
-      if (old && !r.remove && old.date === r.date && old.code === r.event && old.percent === r.percent && sameNote(old)) return { ...out, action: 'SAME' };
+      if (old && !r.remove && old.date === r.date && old.code.toLowerCase() === r.event.toLowerCase() && old.percent === r.percent && sameNote(old)) return { ...out, action: 'SAME' };
       if (r.remove && !old) return { ...out, action: 'SAME' };
       if (old) { const why = ctx.canChange(old); if (why) throw new HttpError(403, why); }
       if (!r.remove) {
         if (!r.date) throw new HttpError(400, 'Ngày không đúng dạng ngày/tháng/năm'); if (r.date < from || r.date > to) throw new HttpError(400, `Ngày ${vn(r.date)} không thuộc kỳ tháng ${ctx.month.slice(5)}/${ctx.month.slice(0, 4)} (${vn(from)} đến ${vn(to)})`); if (r.percent === null) throw new HttpError(400, 'Chưa ghi tỷ lệ, hoặc tỷ lệ không phải số');
-        out.next = journal.cleanEvent({ date: r.date, code: r.event, percent: r.percent, note: r.note }, ctx.today, ctx.groupsOf(person));
+        out.next = journal.cleanEvent({ date: r.date, code: r.event, percent: r.percent, note: r.note }, ctx.today, ctx.groupsOf(person), ctx.codesOf?.(person));
         if (!old) { const k = key(person.code, out.next); if (takeSame(k, out.next.note)) return { ...out, action: 'SAME' }; }
       }
       if (ctx.locked(person.code)) throw new HttpError(409, 'Quản lý đã chấm phiếu KPI tháng này, nhật ký đã khoá');
