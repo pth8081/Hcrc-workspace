@@ -60,6 +60,7 @@ const NGHIEP_VU_NAV = [
     { key: 'hrAudit', icon: '🔍', label: 'Audit Nhân Sự' },
     { key: 'hrAttendance', icon: '⏱️', label: 'Công / Phép' },
     { key: 'hrPayroll', icon: '💰', label: 'Lương' },
+    { key: 'kpiReview', icon: '🎯', label: 'Đánh Giá KPI' },
     { key: 'hr', icon: '🤝', label: 'Phản Hồi Ý Kiến (HCRC Đồng Hành)' },
   ]},
   { group: 'Hỗ Trợ IT', items: [
@@ -1523,6 +1524,30 @@ const NGHIEP_VU_DOCS = {
       { label: 'Chặn lương thực nhận ÂM (từ 9/2026)', text: 'nếu 1 phiếu lương trong kỳ có "Thực nhận" ÂM (thường do khấu trừ tạm ứng/phạt nhập tay ở "Điều Chỉnh" lớn hơn cả lương gộp), bấm "Gửi Duyệt" sẽ bị chặn (400, nêu rõ mã nhân viên bị âm) — kế toán phải vào "Điều Chỉnh" sửa lại đúng số tiền trước khi gửi duyệt được, tránh lương âm lọt qua tới tận lúc Công Bố mới phát hiện.' },
     ] },
   },
+  kpiReview: {
+    icon: '🎯', title: 'Đánh Giá KPI', badge: 'Nhân Sự',
+    desc: 'Phiếu kế hoạch và đánh giá thực hiện công việc hàng tháng, nhật ký sự kiện trừ/cộng điểm theo ngày, KPI 6 tháng và cả năm.',
+    flow: { ariaLabel: 'Quy trình Đánh Giá KPI', chain: [
+      { label: 'Kế hoạch', sub: 'Nhân viên lập, quản lý duyệt' },
+      { label: 'Tự đánh giá', sub: 'Nhân viên tự chấm rồi gửi' },
+      { label: 'Quản lý chấm', sub: 'Trực tiếp, rồi cấp trên', kind: 'decision' },
+      { label: 'Nhân Sự', sub: 'Hoàn tất, có xếp loại', kind: 'approved' },
+    ], decision: { atIndex: 2, rejectBox: { label: 'Trả lại', sub: 'Phải ghi lý do' }, loopBackToIndex: 1 } },
+    steps: [
+      { role: 'Quản trị / Nhân Sự', text: 'khai người đánh giá ở <b>Cơ Cấu Tổ Chức → 🎯 Cấu Hình Đánh Giá KPI</b>, xem lại <b>⚙️ Cấu Hình</b> (mẫu tiêu chuẩn, mốc xếp loại), rồi bật <b>Mở Cho Nhân Viên</b>.' },
+      { role: 'Nhân viên', text: 'vào <b>💼 Nhân Sự → 🎯 Đánh Giá KPI</b>, nhập công việc rồi bấm <b>Gửi Duyệt Kế Hoạch</b>. Có thể chép từ tháng trước hoặc nhập từ Excel.' },
+      { role: 'Quản lý', text: 'tab <b>👥 Quản Lý</b>: duyệt hoặc trả lại kế hoạch. Tab <b>Nhật Ký Sự Kiện</b>: bấm vào ô ngày của nhân viên, chọn mã trừ hoặc cộng, nhập tỷ lệ và nguyên nhân.' },
+      { role: 'Nhân viên', text: 'cuối kỳ điền kết quả, tự chấm từng tiêu chuẩn, bấm <b>Gửi Quản Lý Đánh Giá</b>. Tab <b>Nhật Ký Sự Kiện</b> cho biết bị trừ gì, ai ghi.' },
+      { role: 'Quản lý', text: 'chấm điểm (nút <b>Lấy Điểm Theo Nhật Ký</b> điền sẵn), bấm <b>Hoàn Tất Đánh Giá</b>. Phiếu lần lượt sang cấp trên và Nhân Sự.' },
+    ],
+    footer: { left: [
+      { label: 'Kế hoạch gửi muộn', text: 'vẫn được. Kế hoạch chưa duyệt mà nhân viên đã gửi đánh giá thì quản lý chấm điểm xong cũng là duyệt kế hoạch, có ghi người và giờ duyệt. Sửa kế hoạch đã duyệt thì phải gửi duyệt lại.' },
+      { label: 'Mẫu phiếu', text: 'nhân viên không có tiêu chuẩn đào tạo; từ trưởng nhóm trở lên mới có. Tiêu chuẩn, điểm chuẩn, chức danh áp dụng và mốc xếp loại đều sửa được ở Cấu Hình.' },
+    ], right: [
+      { label: 'Nhật ký tính vào KPI', text: 'kỳ của tháng N từ ngày 25 tháng trước đến ngày 24 tháng N. Mã nhóm A đến E tính vào tiêu chuẩn 1 đến 5. Trừ quá điểm chuẩn của tiêu chuẩn thì phần vượt trừ thẳng vào tổng điểm. Quản lý chấm xong thì nhật ký kỳ đó khoá.' },
+      { label: 'KPI 6 tháng / năm', text: 'trung bình cộng các tháng đã hoàn tất, tháng chưa hoàn tất không tính. Điểm KPI chưa tự vào bảng lương.' },
+    ] },
+  },
   hr: {
     icon: '🤝', title: 'Phản Hồi Ý Kiến (HCRC Đồng Hành)', badge: 'Nhân Sự',
     desc: 'Hộp thư riêng tư 1-1 giữa từng nhân viên và Nhân Sự (không phải bảng tin công khai) — 1 hỏi, 1 đáp rồi kết thúc, không ẩn danh.',
@@ -2563,7 +2588,7 @@ const NV_KEY_ACCESS_FN = {
   kiemKe: 'canAccessStocktakeModule',
   orgChart: 'canAccessOrgChartModule', hrLifecycle: 'canAccessHrLifecycleModule', hrProfile: 'canAccessHrProfileModule',
   hrContract: 'canAccessHrContractModule', hrReport: 'hrpfCanViewReports', hrAudit: 'canAccessHrAuditModule', hrAttendance: 'canAccessHrAttendanceModule',
-  hrPayroll: 'canAccessHrPayrollModule', hr: 'canAccessHrModule',
+  hrPayroll: 'canAccessHrPayrollModule', kpiReview: 'canAccessKpiReviewModule', hr: 'canAccessHrModule',
   // itPriceApproval: KHÔNG còn dùng thẳng canAccessItSupportModule() — form tạo đề xuất đã chuyển sang
   // Mua Hàng (Bán Lẻ)/Vận Hành (Bán Buôn) (10/2026, "Item 2" golive), xem canViewItPriceApprovalNVDoc()
   // (core.js) OR cả 3 module đích.

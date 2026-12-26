@@ -41,7 +41,7 @@
 // (dữ liệu HTML thuần, không phải script bị THỰC THI) để không bị scriptSrc chi phối gì cả.
 window.__ASSET_VERSION__ = document.querySelector('meta[name="app-version"]')?.content || null;
 
-const MODULE_LOAD_GROUPS = {"formbuilder-nav":{"files":["module-tailieu.js","module-formbuilder-nav.js"],"deps":[]},"admin-core":{"files":["module-admin.js"],"deps":["formbuilder-nav"]},"admin-permtree":{"files":["module-admin-permtree.js"],"deps":["admin-core"]},"admin-permgroups":{"files":["module-admin-permgroups.js","module-admin-submissiongroups.js","module-admin-userstaging.js"],"deps":["admin-core","admin-permtree"]},"admin-specialperm":{"files":["module-admin-specialperm.js"],"deps":[]},"admin-deptviewscope":{"files":["module-admin-deptviewscope.js"],"deps":[]},"baocaodinhky-nhap":{"files":["module-baocaodinhky-nhap.js","module-baocaodinhky-trinhchieu.js"],"deps":["formbuilder-nav","internalcomms-daotao-viewer"]},"dongphuc":{"files":["module-dongphuc.js"],"deps":[]},"baocaoquantri-preview":{"files":["module-baocaoquantri-preview.js","module-baocaoquantri.js"],"deps":["baocaodinhky-nhap","dongphuc","formbuilder-nav"]},"congviec":{"files":["module-congviec.js"],"deps":[]},"bienbanhop":{"files":["module-bienbanhop.js"],"deps":["congviec","formbuilder-nav"]},"dangkyxe":{"files":["module-dangkyxe.js"],"deps":["bienbanhop","formbuilder-nav"]},"hcrcdonghanh":{"files":["module-hcrcdonghanh.js"],"deps":["bienbanhop"]},"orgchart-v2":{"files":["module-orgchart.js"],"deps":["bienbanhop","flow-config"]},"itsupport-renewal":{"files":["module-itsupport-renewal.js"],"deps":["formbuilder-nav"]},"itsupport-price":{"files":["module-itsupport-price.js","module-itsupport-dsmartprice.js","module-itsupport-dsmartprice-report.js"],"deps":["formbuilder-nav","itsupport-renewal"]},"internalcomms-daotao-viewer":{"files":["module-internalcomms-daotao-viewer.js"],"deps":["formbuilder-nav"]},"workflow":{"files":["module-workflow.js"],"deps":[]},"itsupport-tier":{"files":["module-ngansach.js","module-itsupport-tier.js"],"deps":["admin-specialperm","baocaodinhky-nhap","formbuilder-nav","internalcomms-daotao-viewer","itsupport-price","workflow"]},"logsystem-trash":{"files":["module-logsystem-trash.js"],"deps":[]},"hethong-tabs":{"files":["module-hethong-tabs.js"],"deps":["admin-core","admin-permgroups","admin-specialperm","admin-deptviewscope","formbuilder-nav","itsupport-tier","logsystem-trash","dangkyxe","phonghop","admin-checklistconfig"]},"vanbantrinh":{"files":["module-vanbantrinh.js"],"deps":["congviec","formbuilder-nav"]},"vpp":{"files":["module-vpp.js"],"deps":["admin-specialperm","formbuilder-nav"]},"hopdong":{"files":["module-hopdong.js","module-thanhtoan.js","module-office.js"],"deps":["formbuilder-nav","vanbantrinh","vpp"]},"internalcomms-daotao":{"files":["module-internalcomms-daotao.js"],"deps":["bienbanhop","formbuilder-nav"]},"phonghop":{"files":["module-phonghop.js"],"deps":["formbuilder-nav"]},"internalcomms-nhipsong":{"files":["module-internalcomms-nhipsong.js"],"deps":["formbuilder-nav","hcrcdonghanh","internalcomms-daotao","phonghop"]},"vanhanh":{"files":["module-vanhanh.js"],"deps":["bienbanhop","formbuilder-nav","itsupport-price"]},"hrlifecycle":{"files":["module-hrlifecycle.js"],"deps":["bienbanhop","formbuilder-nav"]},"hrprofile":{"files":["module-hrprofile.js"],"deps":["bienbanhop","formbuilder-nav"]},"hopdonglaodong":{"files":["module-hopdonglaodong.js"],"deps":["bienbanhop","formbuilder-nav"]},"hraudit":{"files":["module-hraudit.js"],"deps":["bienbanhop","formbuilder-nav"]},"conghop":{"files":["module-conghop.js","module-conghop-phep.js","module-conghop-loainghi.js"],"deps":["bienbanhop","formbuilder-nav","flow-config"]},"flow-config":{"files":["module-conghop-quytrinh.js"],"deps":[]},"luong":{"files":["module-luong.js"],"deps":["bienbanhop","formbuilder-nav"]},"checklist":{"files":["module-checklist.js"],"deps":["formbuilder-nav"]},"muahang":{"files":["module-muahang.js"],"deps":["formbuilder-nav","itsupport-price"]},"nghiepvu":{"files":["module-nghiepvu.js"],"deps":[]},"admin-checklistconfig":{"files":["module-admin-checklistconfig.js"],"deps":[]}};
+const MODULE_LOAD_GROUPS = {"kpi":{"files":["module-kpi.js"],"deps":[]},"formbuilder-nav":{"files":["module-tailieu.js","module-formbuilder-nav.js"],"deps":[]},"admin-core":{"files":["module-admin.js"],"deps":["formbuilder-nav"]},"admin-permtree":{"files":["module-admin-permtree.js"],"deps":["admin-core"]},"admin-permgroups":{"files":["module-admin-permgroups.js","module-admin-submissiongroups.js","module-admin-userstaging.js"],"deps":["admin-core","admin-permtree"]},"admin-specialperm":{"files":["module-admin-specialperm.js"],"deps":[]},"admin-deptviewscope":{"files":["module-admin-deptviewscope.js"],"deps":[]},"baocaodinhky-nhap":{"files":["module-baocaodinhky-nhap.js","module-baocaodinhky-trinhchieu.js"],"deps":["formbuilder-nav","internalcomms-daotao-viewer"]},"dongphuc":{"files":["module-dongphuc.js"],"deps":[]},"baocaoquantri-preview":{"files":["module-baocaoquantri-preview.js","module-baocaoquantri.js"],"deps":["baocaodinhky-nhap","dongphuc","formbuilder-nav"]},"congviec":{"files":["module-congviec.js"],"deps":[]},"bienbanhop":{"files":["module-bienbanhop.js"],"deps":["congviec","formbuilder-nav"]},"dangkyxe":{"files":["module-dangkyxe.js"],"deps":["bienbanhop","formbuilder-nav"]},"hcrcdonghanh":{"files":["module-hcrcdonghanh.js"],"deps":["bienbanhop"]},"orgchart-v2":{"files":["module-orgchart.js"],"deps":["bienbanhop","flow-config"]},"itsupport-renewal":{"files":["module-itsupport-renewal.js"],"deps":["formbuilder-nav"]},"itsupport-price":{"files":["module-itsupport-price.js","module-itsupport-dsmartprice.js","module-itsupport-dsmartprice-report.js"],"deps":["formbuilder-nav","itsupport-renewal"]},"internalcomms-daotao-viewer":{"files":["module-internalcomms-daotao-viewer.js"],"deps":["formbuilder-nav"]},"workflow":{"files":["module-workflow.js"],"deps":[]},"itsupport-tier":{"files":["module-ngansach.js","module-itsupport-tier.js"],"deps":["admin-specialperm","baocaodinhky-nhap","formbuilder-nav","internalcomms-daotao-viewer","itsupport-price","workflow"]},"logsystem-trash":{"files":["module-logsystem-trash.js"],"deps":[]},"hethong-tabs":{"files":["module-hethong-tabs.js"],"deps":["admin-core","admin-permgroups","admin-specialperm","admin-deptviewscope","formbuilder-nav","itsupport-tier","logsystem-trash","dangkyxe","phonghop","admin-checklistconfig"]},"vanbantrinh":{"files":["module-vanbantrinh.js"],"deps":["congviec","formbuilder-nav"]},"vpp":{"files":["module-vpp.js"],"deps":["admin-specialperm","formbuilder-nav"]},"hopdong":{"files":["module-hopdong.js","module-thanhtoan.js","module-office.js"],"deps":["formbuilder-nav","vanbantrinh","vpp"]},"internalcomms-daotao":{"files":["module-internalcomms-daotao.js"],"deps":["bienbanhop","formbuilder-nav"]},"phonghop":{"files":["module-phonghop.js"],"deps":["formbuilder-nav"]},"internalcomms-nhipsong":{"files":["module-internalcomms-nhipsong.js"],"deps":["formbuilder-nav","hcrcdonghanh","internalcomms-daotao","phonghop"]},"vanhanh":{"files":["module-vanhanh.js"],"deps":["bienbanhop","formbuilder-nav","itsupport-price"]},"hrlifecycle":{"files":["module-hrlifecycle.js"],"deps":["bienbanhop","formbuilder-nav"]},"hrprofile":{"files":["module-hrprofile.js"],"deps":["bienbanhop","formbuilder-nav"]},"hopdonglaodong":{"files":["module-hopdonglaodong.js"],"deps":["bienbanhop","formbuilder-nav"]},"hraudit":{"files":["module-hraudit.js"],"deps":["bienbanhop","formbuilder-nav"]},"conghop":{"files":["module-conghop.js","module-conghop-phep.js","module-conghop-loainghi.js"],"deps":["bienbanhop","formbuilder-nav","flow-config"]},"flow-config":{"files":["module-conghop-quytrinh.js"],"deps":[]},"luong":{"files":["module-luong.js"],"deps":["bienbanhop","formbuilder-nav"]},"checklist":{"files":["module-checklist.js"],"deps":["formbuilder-nav"]},"muahang":{"files":["module-muahang.js"],"deps":["formbuilder-nav","itsupport-price"]},"nghiepvu":{"files":["module-nghiepvu.js"],"deps":[]},"admin-checklistconfig":{"files":["module-admin-checklistconfig.js"],"deps":[]}};
 
 // MODULE_FN_GROUP: tra CHINH XAC 1 identifier top-level (function/const/let/class hoac window.X=)
 // duoc dinh nghia o file module-*.js NAO thuoc cum nao - dung cho ensureFnReady() (goi qua ten
@@ -63,7 +63,7 @@ const MODULE_FN_GROUP = {"toggleUserPermFormMode":"admin-permgroups","updatePerm
 // Bật" vẫn hiện (section đã unhide TRƯỚC khi lỗi xảy ra) nhưng bên dưới trống trơn, không cả dòng "Chưa
 // có tin tức nào." Khai báo cụm phụ thuộc ở đây để switchTab() tự đợi nạp xong TRƯỚC khi gọi
 // renderDashboard() (đúng cơ chế chọke-point loadTabModuleGroups() đã có sẵn, không cần sửa gì khác).
-const TAB_MODULE_GROUPS = {"approvalHub":[],"doc":["formbuilder-nav"],"task":["congviec"],"internal":["internalcomms-nhipsong"],"submission":["formbuilder-nav","vanbantrinh"],"contract":["hopdong"],"meeting":["formbuilder-nav","phonghop"],"minutes":["bienbanhop","formbuilder-nav"],"car":["dangkyxe"],"vpp":["vpp"],"uniform":["dongphuc"],"license":["formbuilder-nav"],"periodicReport":["baocaodinhky-nhap"],"office":["hopdong"],"reports":["baocaoquantri-preview"],"hr":["hcrcdonghanh"],"orgChart":["orgchart-v2"],"hrLifecycle":["hrlifecycle"],"hrProfile":["hrprofile"],"hrReport":["hrprofile"],"hrAudit":["hraudit"],"hrContract":["hopdonglaodong"],"hrAttendance":["conghop"],"hrPayroll":["luong"],"budget":["itsupport-tier"],"vanHanh":["vanhanh","itsupport-price"],"dashboard":["internalcomms-nhipsong"],"system":["hethong-tabs"],"itSupport":["itsupport-price"],"checklist":["checklist"],"muaHang":["muahang","itsupport-price"],"nghiepVu":["nghiepvu"]};
+const TAB_MODULE_GROUPS = {"approvalHub":[],"doc":["formbuilder-nav"],"task":["congviec"],"internal":["internalcomms-nhipsong"],"submission":["formbuilder-nav","vanbantrinh"],"contract":["hopdong"],"meeting":["formbuilder-nav","phonghop"],"minutes":["bienbanhop","formbuilder-nav"],"car":["dangkyxe"],"vpp":["vpp"],"uniform":["dongphuc"],"license":["formbuilder-nav"],"periodicReport":["baocaodinhky-nhap"],"office":["hopdong"],"reports":["baocaoquantri-preview"],"hr":["hcrcdonghanh"],"orgChart":["orgchart-v2"],"hrLifecycle":["hrlifecycle"],"hrProfile":["hrprofile"],"hrReport":["hrprofile"],"hrAudit":["hraudit"],"hrContract":["hopdonglaodong"],"hrAttendance":["conghop"],"hrPayroll":["luong"],"kpiReview":["kpi"],"budget":["itsupport-tier"],"vanHanh":["vanhanh","itsupport-price"],"dashboard":["internalcomms-nhipsong"],"system":["hethong-tabs"],"itSupport":["itsupport-price"],"checklist":["checklist"],"muaHang":["muahang","itsupport-price"],"nghiepVu":["nghiepvu"]};
 
 const _loadedModuleGroups = {}; // groupKey -> Promise (cache, dam bao idempotent - goi lai khong nap lai)
 // _settledModuleGroups: groupKey da THUC SU nap xong (Promise cua no đa resolve), khong chi "da bat dau
@@ -300,7 +300,7 @@ const TAB_SECTION_FRAGMENT = {
   // bindCspDelegation()/finishLogin() truoc khi tach (xem VERSION.md v23.12) - khong can NESTED_CSP_ROOTS_IN_FRAGMENT.
   contract: 'contractSection', checklist: 'checklistSection', meeting: 'meetingSection', minutes: 'minutesSection',
   hrLifecycle: 'hrLifecycleSection', budget: 'budgetSection', doc: 'docSection', submission: 'submissionSection',
-  license: 'licenseSection', orgChart: 'orgChartSection', hrPayroll: 'hrPayrollSection', task: 'taskSection',
+  license: 'licenseSection', orgChart: 'orgChartSection', hrPayroll: 'hrPayrollSection', kpiReview: 'kpiReviewSection', task: 'taskSection',
   hrProfile: 'hrProfileSection', reports: 'reportsSection', hrContract: 'hrContractSection',
   // hrReport (9/2026): dời từ 1 view lồng bên trong hrProfile ra module con riêng cấp Nhân Sự — xem
   // chú thích entry 'hrReport' ở BUSINESS_MODULES.
@@ -2720,6 +2720,7 @@ const BUSINESS_MODULES = [
   { key: 'hrPayroll', label: 'Lương', parent: 'hr' },
   { key: 'hrPayrollSelf', label: 'Lương — Phiếu Lương Của Tôi', parent: 'hrPayroll' },
   { key: 'hrPayrollManageTab', label: 'Lương — Quản Lý Kỳ Lương', parent: 'hrPayroll' },
+  { key: 'kpiReview', label: 'Đánh Giá KPI', parent: 'hr' },
   // "Vận Hành" — module TOP-LEVEL mới, 3 luồng ĐỘC LẬP (không chung dữ liệu với officeReqs của "Tổng
   // Hợp"): quyền thật nằm ở operationOrderCreate/operationStoreOpenCreate/operationRepairCreate (khối
   // phân quyền riêng), đúng khuôn "Đồng Phục"/"Giấy Phép" — module không mở sẵn cho ai.
@@ -6064,6 +6065,7 @@ async function initDatabase(loggingInUser, opts) {
     DB.shiftTemplates = data.shiftTemplates || [];
     DB.publicHolidays = data.publicHolidays || [];
     DB.attendanceHoConfig = data.attendanceHoConfig || {};
+    DB.kpiReviewOpen = data.kpiReviewOpen === true;
     // attendanceClockApiKeys: server tự trả mảng RỖNG cho non-admin (sanitizeAttendanceClockApiKeys() ở
     // routes/data.js, cùng khuôn externalApiKeys) — không cần lọc gì thêm ở client.
     DB.attendanceClockApiKeys = data.attendanceClockApiKeys || [];
@@ -11039,6 +11041,7 @@ function applyNavVisibility(user) {
   document.getElementById('btnHrAuditNav').classList.toggle('hidden', !canAccessHrAuditModule(user));
   document.getElementById('btnHrAttendanceNav').classList.toggle('hidden', !canAccessHrAttendanceModule(user));
   document.getElementById('btnHrPayrollNav').classList.toggle('hidden', !canAccessHrPayrollModule(user));
+  document.getElementById('btnKpiReviewNav').classList.toggle('hidden', !canAccessKpiReviewModule(user));
   updateHrNavVisibility();
   document.getElementById('btnNghiepVuTab').classList.toggle('hidden', !canAccessNghiepVuModule(user));
 }
@@ -11059,7 +11062,7 @@ const TAB_PREFETCH_ACCESS = {
   reports: canAccessReportsModule, hr: canAccessHrModule, orgChart: canAccessOrgChartModule,
   hrLifecycle: canAccessHrLifecycleModule, hrProfile: canAccessHrProfileModule,
   hrReport: () => hrpfCanViewReports(), hrAudit: canAccessHrAuditModule, hrContract: canAccessHrContractModule,
-  hrAttendance: canAccessHrAttendanceModule, hrPayroll: canAccessHrPayrollModule,
+  hrAttendance: canAccessHrAttendanceModule, hrPayroll: canAccessHrPayrollModule, kpiReview: canAccessKpiReviewModule,
   budget: canAccessBudgetModule, vanHanh: canAccessOperationModule,
   system: (user) => !!user.perms?.admin, itSupport: canAccessItSupportModule,
   checklist: canAccessChecklistModule, muaHang: canAccessPurchasingModule, nghiepVu: canAccessNghiepVuModule
@@ -11753,7 +11756,8 @@ function updateHrNavVisibility() {
   const reportVisible = !document.getElementById('btnHrReportNav').classList.contains('hidden');
   const auditVisible = !document.getElementById('btnHrAuditNav').classList.contains('hidden');
   const attendanceVisible = !document.getElementById('btnHrAttendanceNav').classList.contains('hidden');
-  document.getElementById('hrNavWrap').classList.toggle('hidden', !feedbackVisible && !orgChartVisible && !lifecycleVisible && !profileVisible && !contractVisible && !reportVisible && !auditVisible && !attendanceVisible);
+  const kpiVisible = !document.getElementById('btnKpiReviewNav').classList.contains('hidden');
+  document.getElementById('hrNavWrap').classList.toggle('hidden', !kpiVisible && !feedbackVisible && !orgChartVisible && !lifecycleVisible && !profileVisible && !contractVisible && !reportVisible && !auditVisible && !attendanceVisible);
 }
 function toggleHrDropdown(e) {
   e.stopPropagation();
@@ -12059,6 +12063,10 @@ async function switchTab(tabName, keepFormTab) {
     alert('⛔ Bạn không có quyền truy cập Module Lương!');
     return;
   }
+  if (tabName === 'kpiReview' && !canAccessKpiReviewModule(currentUser)) {
+    alert('⛔ Bạn chưa vào được Đánh Giá KPI. Module này chưa mở hoặc đã khoá với tài khoản của bạn.');
+    return;
+  }
   if (tabName === 'budget' && !canAccessBudgetModule(currentUser)) {
     alert('⛔ Bạn không có quyền truy cập Module Ngân Sách!');
     return;
@@ -12151,6 +12159,7 @@ async function switchTab(tabName, keepFormTab) {
   document.getElementById('hrAuditSection').classList.toggle('hidden', tabName !== 'hrAudit');
   document.getElementById('hrAttendanceSection').classList.toggle('hidden', tabName !== 'hrAttendance');
   document.getElementById('hrPayrollSection').classList.toggle('hidden', tabName !== 'hrPayroll');
+  document.getElementById('kpiReviewSection').classList.toggle('hidden', tabName !== 'kpiReview');
   document.getElementById('nghiepVuSection').classList.toggle('hidden', tabName !== 'nghiepVu');
 
   populateDropdowns();
@@ -12284,6 +12293,7 @@ function _dispatchTabRender(tabName) {
   }
   if (tabName === 'hrProfile') { renderHrProfileModule(); }
   if (tabName === 'hrPayroll') { renderHrPayrollModule(); }
+  if (tabName === 'kpiReview') { renderKpiReviewModule(); }
   if (tabName === 'hrContract') { renderHrContractModule(); }
   if (tabName === 'hrReport') { renderHrReportModule(); }
   if (tabName === 'hrAudit') { renderHrProfileAuditPanel(); }
@@ -12543,6 +12553,10 @@ function canAccessHrPayrollModule(user) {
   if (!user) return false;
   return hasModuleAccess(user, 'hrPayroll');
 }
+// Đánh Giá KPI (v33.05): chưa mở cho nhân viên thì chỉ Nhân Sự và người cấu hình KPI thấy; máy chủ chặn đúng như vậy (routes/kpiReview.js).
+function canAccessKpiReviewModule(user) {
+  return !!user && hasModuleAccess(user, 'kpiReview') && !!(DB.kpiReviewOpen || user.perms?.nhanSuManage || user.perms?.orgChartManage || user.perms?.kpiFlowConfigManage);
+}
 
 // ===== Chuông thông báo trong app (GENERIC — không riêng module Lương, xem lib/notifications.js) =====
 // Đặt ở core.js (KHÔNG phải module-luong.js, dù động lực xây ra đời từ Mục 8 tài liệu Payroll) vì
@@ -12660,6 +12674,7 @@ async function onClickNotifItem(id, linkTo) {
   } catch (err) { /* không chặn điều hướng nếu đánh dấu đã đọc lỗi */ }
   document.getElementById('notifDropdownPanel')?.classList.add('hidden');
   try {
+    if (linkTo === '/kpiReview') { await switchTab('kpiReview'); return; }
     if (linkTo === '/overtime' || linkTo === '/hrAttendance') { await switchTab('hrAttendance'); return; }
     const payslipMatch = /^\/payroll\/my-payslips\/(\d+)$/.exec(linkTo || '');
     if (payslipMatch) {
@@ -14983,6 +14998,7 @@ bindCspDelegation('hrContractDetailModal');
 bindCspDelegation('hrAttendanceSection');
 bindCspDelegation('notifDropdownPanel');
 bindCspDelegation('hrPayrollSection');
+bindCspDelegation('kpiReviewSection');
 bindCspDelegation('hrpPeriodDetailModal');
 bindCspDelegation('hrpAdjustDetailModal');
 bindCspDelegation('hrpRateConfigModal');

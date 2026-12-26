@@ -1,0 +1,22 @@
+// Giả lập dbo.KpiReviews và dbo.KpiEvents cho lib/kpiReviewStore.js: dữ liệu trong bộ nhớ, ghi tuần tự theo phiếu, trùng người + tháng thì báo 409.
+'use strict';
+const path = require('path');
+const clone = (x) => JSON.parse(JSON.stringify(x));
+module.exports = function stubKpiStore() {
+  const { HttpError } = require('../lib/httpErrors'), t = { reviews: [], events: [], id: 100 }; let chain = Promise.resolve();
+  const lock = (fn) => { const run = chain.then(fn); chain = run.catch(() => {}); return run; };
+  const has = (codes, r) => [...codes].map(String).includes(r.employeeCode);
+  const exports = {
+    queryReviews: async ({ from, to = from, employeeCodes }) => clone(t.reviews.filter(r => r.month >= from && r.month <= to && has(employeeCodes, r))),
+    getReview: async (id) => clone(t.reviews.find(r => r.id === id) || null),
+    insertReview: (r) => lock(async () => { if (t.reviews.some(x => x.employeeCode === r.employeeCode && x.month === r.month)) throw new HttpError(409, 'trùng'); r.id = ++t.id; t.reviews.push(clone(r)); return r; }),
+    updateReview: (id, fn) => lock(async () => { const i = t.reviews.findIndex(r => r.id === id); if (i < 0) throw new HttpError(404, 'không có'); t.reviews[i] = clone(await fn(clone(t.reviews[i]))); return clone(t.reviews[i]); }),
+    renameReviewEmployee: async () => 0,
+    queryEvents: async ({ from, to, employeeCodes }) => clone(t.events.filter(e => e.date >= from && e.date <= to && has(employeeCodes, e)).sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id)),
+    getEvent: async (id) => clone(t.events.find(e => e.id === id) || null),
+    insertEvent: async (e) => { e.id = ++t.id; t.events.push(clone(e)); return e; },
+    deleteEvent: async (id) => { const n = t.events.length; t.events = t.events.filter(e => e.id !== id); return t.events.length < n; }
+  };
+  const full = require.resolve(path.join(__dirname, '../lib/kpiReviewStore.js')); require.cache[full] = { id: full, filename: full, path: path.dirname(full), loaded: true, exports, children: [], paths: [] };
+  return t;
+};

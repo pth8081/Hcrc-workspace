@@ -284,6 +284,7 @@ app.use('/api/overtime', require('./routes/overtime'));
 app.use('/api/annual-leave', require('./routes/annualLeave'));
 app.use('/api/attendance-flow', require('./routes/attendanceFlow'));
 app.use('/api/kpi-flow', require('./routes/kpiFlow'));
+app.use('/api/kpi-review', require('./routes/kpiReview'));
 // Nhân Sự > Lương (Module Lương) + Thông báo trong app dùng chung — xem lib/payroll.js/lib/notifications.js.
 app.use('/api/notifications', notificationsRoutes);
 app.use('/api/payroll', payrollRoutes);

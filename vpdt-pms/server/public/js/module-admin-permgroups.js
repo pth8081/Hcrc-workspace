@@ -733,6 +733,7 @@ const PERM_KEY_VN_LABELS = {
   "moduleAccess.hrLifecycleList": "Quyền Vào Module — Nhân Sự > Onboarding / Offboarding > Danh Sách Quy Trình",
   "moduleAccess.hrLifecycleMyTasks": "Quyền Vào Module — Nhân Sự > Onboarding / Offboarding > Việc Của Tôi",
   "moduleAccess.hrLifecycleTemplates": "Quyền Vào Module — Nhân Sự > Onboarding / Offboarding > Checklist Mẫu",
+  "moduleAccess.kpiReview": "Quyền Vào Module — Nhân Sự > Đánh Giá KPI",
   "moduleAccess.hrPayroll": "Quyền Vào Module — Nhân Sự > Lương",
   "moduleAccess.hrPayrollManageTab": "Quyền Vào Module — Nhân Sự > Lương > Quản Lý Kỳ Lương",
   "moduleAccess.hrPayrollSelf": "Quyền Vào Module — Nhân Sự > Lương > Phiếu Lương Của Tôi",

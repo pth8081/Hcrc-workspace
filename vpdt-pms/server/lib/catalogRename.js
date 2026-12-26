@@ -669,6 +669,12 @@ async function renameInAttendanceFlow(field, oldValue, newValue) {
     await withLockedAppDataValue(key, (cfg) => renameInConfig(cfg, field, oldValue, newValue));
   }
 }
+// Mẫu tiêu chuẩn KPI gắn theo chức danh (lib/kpiReview.js).
+async function renameTitleInKpiForms(oldValue, newValue) {
+  const { CONFIG_KEY } = require('./kpiReview'), { norm } = require('./attendanceFlow');
+  if (!(await getAppDataValue(CONFIG_KEY))?.forms) return;
+  await withLockedAppDataValue(CONFIG_KEY, (cfg) => ({ ...cfg, forms: cfg.forms.map(f => ({ ...f, titles: [...new Set((f.titles || []).map(t => (norm(t) === norm(oldValue) ? newValue : t)))] })) }));
+}
 async function cascadeUsernameChangesToAttendanceFlow(renamed, deletedUsernames) {
   for (const { oldValue, newValue } of renamed || []) await renameInAttendanceFlow('username', oldValue, newValue);
   for (const name of deletedUsernames || []) await renameInAttendanceFlow('username', name, null);
@@ -734,6 +740,7 @@ async function cascadeJobTitleGradeDefaultRename(oldValue, newValue) {
 // (mọi người đã đổi sang tên mới "rơi" khỏi nhóm), dù màn Quản Lý Danh Mục chỉ đơn giản đổi tên hiển thị.
 async function cascadePermGroupJobTitleRename(oldValue, newValue) {
   await renameInAttendanceFlow('jobTitle', oldValue, newValue);
+  await renameTitleInKpiForms(oldValue, newValue);
   await withLockedAppDataValue('permGroups', (list) => (Array.isArray(list) ? list : []).map(g => {
     if (!g || !Array.isArray(g.jobTitles) || !g.jobTitles.includes(oldValue)) return g;
     return { ...g, jobTitles: [...new Set(g.jobTitles.map(jt => (jt === oldValue ? newValue : jt)))] };
@@ -1714,6 +1721,7 @@ async function cascadeEmployeeCodeRename(oldCode, newCode) {
     await renameFieldValueInCollection(collection, (item) => renameSimpleFields(item, fields, oldCode, newCode), opts);
   }
   await require('./overtimeStore').renameOvertimeEmployee(oldCode, newCode); // đơn làm thêm ở bảng riêng
+  await require('./kpiReviewStore').renameReviewEmployee(oldCode, newCode); // phiếu KPI ở bảng riêng
 }
 
 // cascadeStoreRename/cascadeCustomPosTypeJobTitleRename export riêng (ngoài renameCatalogEntry()) cho

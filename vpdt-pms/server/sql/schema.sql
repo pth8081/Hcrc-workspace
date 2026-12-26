@@ -2135,6 +2135,37 @@ BEGIN
 END
 GO
 
+/* KpiReviews (v33.05) — phiếu đánh giá KPI tháng (routes/kpiReview.js), mỗi người mỗi tháng một phiếu. */
+IF OBJECT_ID('dbo.KpiReviews', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.KpiReviews (
+        Id            BIGINT         NOT NULL CONSTRAINT PK_KpiReviews PRIMARY KEY,
+        CreatedAt     DATETIME2(3)   NOT NULL DEFAULT SYSUTCDATETIME(),
+        EmployeeCode  NVARCHAR(50)   NOT NULL,
+        ReviewMonth   NVARCHAR(7)    NOT NULL,
+        Status        NVARCHAR(20)   NOT NULL,
+        Payload       NVARCHAR(MAX)  NOT NULL,
+        CONSTRAINT UQ_KpiReviews_EmployeeMonth UNIQUE (EmployeeCode, ReviewMonth)
+    );
+    CREATE INDEX IX_KpiReviews_Month ON dbo.KpiReviews (ReviewMonth, Status);
+END
+GO
+
+/* KpiEvents (v33.05) — nhật ký sự kiện phát sinh: mã trừ/cộng KPI của một người trong một ngày (lib/kpiEvents.js). */
+IF OBJECT_ID('dbo.KpiEvents', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.KpiEvents (
+        Id            BIGINT         NOT NULL CONSTRAINT PK_KpiEvents PRIMARY KEY,
+        CreatedAt     DATETIME2(3)   NOT NULL DEFAULT SYSUTCDATETIME(),
+        EmployeeCode  NVARCHAR(50)   NOT NULL,
+        EventDate     DATE           NOT NULL,
+        Payload       NVARCHAR(MAX)  NOT NULL
+    );
+    CREATE INDEX IX_KpiEvents_Employee ON dbo.KpiEvents (EmployeeCode, EventDate);
+    CREATE INDEX IX_KpiEvents_Date ON dbo.KpiEvents (EventDate);
+END
+GO
+
 /* AppDataMigrations — LỖI THẬT PRODUCTION đã vá (12/2026, người dùng báo "đã xoá hết Kỳ Kiểm Kê mà mỗi
    lần lên code mới lại xuất hiện lại"): migrateLegacyAppDataCollection() (lib/recordStore.js) trước đây
    coi "bảng đích hiện ĐANG RỖNG" là dấu hiệu CHƯA di trú — nhưng bảng rỗng cũng xảy ra khi người dùng đã
