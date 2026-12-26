@@ -900,7 +900,7 @@ async function submitHacPlan(e) {
   e.preventDefault(); const btn = document.getElementById('hacPlanSubmit'), msg = document.getElementById('hacPlanMsg'), val = (id) => document.getElementById(id).value; if (btn.disabled) return; if (!val('hacPlanIn') && !val('hacPlanOut')) { msg.textContent = '⛔ Vui lòng nhập giờ sẽ đến hoặc giờ sẽ về.'; return; }
   btn.disabled = true; try { const d = await hacBoardApi('/plan', 'POST', { workDate: val('hacPlanDate'), arrive: val('hacPlanIn'), leave: val('hacPlanOut'), reason: val('hacPlanReason') }); closeHacPlan(); showApprovalToast(`✅ Đã gửi đăng ký, chờ ${d.waitingFor || 'duyệt'}.`); await Promise.all([loadHacPlans(), loadHacSelfBoard()]); } catch (err) { msg.textContent = `⛔ ${err.message}`; } finally { btn.disabled = false; }
 }
-async function cancelHacPlan(workDate) { if (!confirm(`Huỷ đăng ký ngày ${formatDateVN(workDate)}?`)) return; try { await hacBoardApi('/plan/cancel', 'POST', { workDate }); showApprovalToast('Đã huỷ đăng ký.'); } catch (err) { alert('⛔ ' + err.message); } await Promise.all([loadHacPlans(), loadHacSelfBoard()]); }
+async function cancelHacPlan(workDate) { if (!confirm(`Huỷ đăng ký ngày ${formatDateVN(workDate)}?`)) return; try { const d = await hacBoardApi('/plan/cancel', 'POST', { workDate }); showApprovalToast(d.kept ? `Đã huỷ thay đổi. Đăng ký đã duyệt trước đó vẫn còn: ${d.kept}.` : 'Đã huỷ đăng ký.'); } catch (err) { alert('⛔ ' + err.message); } await Promise.all([loadHacPlans(), loadHacSelfBoard()]); }
 
 // ----- Duyệt giải trình -----
 async function loadHacPendingExplains() {

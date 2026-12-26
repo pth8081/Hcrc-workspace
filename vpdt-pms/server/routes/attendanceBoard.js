@@ -308,15 +308,15 @@ router.post('/plan', async (req, res) => {
 });
 router.post('/plan/cancel', async (req, res) => {
   try {
-    const workDate = String(req.body?.workDate || ''); if (!isDate(workDate)) throw new HttpError(400, 'Ngày không hợp lệ'); const { emp } = await myEmployee(req); if (workDate < attendance.localDateStr(new Date())) throw new HttpError(400, 'Ngày đã qua, không huỷ được'); await assertPeriodOpen(workDate);
+    const workDate = String(req.body?.workDate || ''); if (!isDate(workDate)) throw new HttpError(400, 'Ngày không hợp lệ'); const { emp } = await myEmployee(req); if (workDate < attendance.localDateStr(new Date())) throw new HttpError(400, 'Ngày đã qua, không huỷ được'); await assertPeriodOpen(workDate); let kept = null;
     await withAppLock(`attendanceRecords:${emp.code}:${workDate}`, async () => {
       const current = await getAttendanceRecord(emp.code, workDate); if (!current?.explain?.plan) throw new HttpError(404, 'Không tìm thấy đăng ký này');
       const check = (rec) => { if (!rec.explain?.plan) throw new HttpError(404, 'Không tìm thấy đăng ký này'); if (rec.checkInTime) throw new HttpError(409, 'Hôm nay bạn đã chấm công, không huỷ được'); }; check(current);
       // Bản ghi chỉ có mỗi đăng ký thì xoá hẳn, để Nhân Sự còn bổ sung công tay cho ngày đó được.
       if (current.planned && current.emptied && current.recordType === 'ABSENT' && !attendance.cancelPlan(current.explain)) await deleteRecordById('attendanceRecords', current.id, check);
-      else await withLockedRecordForCollection('attendanceRecords', current.id, (rec) => { check(rec); return { ...rec, explain: attendance.cancelPlan(rec.explain) }; });
+      else await withLockedRecordForCollection('attendanceRecords', current.id, (rec) => { check(rec); const explain = attendance.cancelPlan(rec.explain); kept = explain?.plan ? attendance.planText(explain.plan) : null; return { ...rec, explain }; });
     });
-    log(req, 'PLAN_CANCEL', emp.code, `Huỷ đăng ký đi muộn, về sớm ngày ${workDate}`); res.json({ ok: true });
+    log(req, 'PLAN_CANCEL', emp.code, `Huỷ đăng ký đi muộn, về sớm ngày ${workDate}${kept ? `, còn đăng ký đã duyệt: ${kept}` : ''}`); res.json({ ok: true, kept });
   } catch (err) { sendCatchError(res, err, 'POST /api/attendance-board/plan/cancel'); }
 });
 
