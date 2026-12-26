@@ -67,7 +67,7 @@ async function main() {
     });
     await run.run('Công & Phép: Quản Lý & Cấu Hình có 6 tab con', async () => {
       await login(AD, 'hrAttendance', 'setHrAttendanceView', 'MANAGE');
-      await walk('hrAttendance', 'hacManagePaneBar', 'hacViewManage', ['ATTENDANCE', 'LEAVE', 'HOURS', 'SHIFT', 'DEVICE'], '2-cong');
+      await walk('hrAttendance', 'hacManagePaneBar', 'hacViewManage', ['ATTENDANCE', 'PUNCH', 'LEAVE', 'HOURS', 'SHIFT', 'DEVICE'], '2-cong');
     });
     await run.run('Đăng Ký Xe: Báo Cáo có 4 tab con, bộ lọc và thẻ tổng luôn hiện', async () => {
       await login(AD, 'car', 'setCarSubTab', 'REPORT');
