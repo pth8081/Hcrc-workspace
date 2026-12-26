@@ -1569,6 +1569,7 @@ function approveUniformTransferAction(id) {
     bodyHTML: 'Duyệt yêu cầu điều chuyển này? Tồn kho siêu thị NGUỒN sẽ giảm ngay lập tức (hàng coi như đã xuất kho, đang vận chuyển). Tồn kho siêu thị ĐÍCH chỉ tăng SAU KHI Giám Đốc Siêu Thị đích tự xác nhận đã nhận hàng.',
     confirmLabel: 'Duyệt',
     onConfirm: async () => {
+      if (!(await approvalAuthReady())) return;
       let result;
       try {
         result = await callRecordAction('uniformTransfers', id, 'approve', {});

@@ -1154,6 +1154,7 @@ function approveLicenseAction(id) {
     bodyHTML: `Bạn có chắc chắn muốn phê duyệt giấy phép "<b>${escapeHtml(item.licenseType)}</b>" (${escapeHtml(item.displayCode || item.code)})?`,
     confirmLabel: 'Phê Duyệt',
     onConfirm: async () => {
+      if (!(await approvalAuthReady())) return;
       let updated;
       try {
         updated = (await callRecordAction('licenses', id, 'approve', {})).item;

@@ -4,6 +4,7 @@
 const express = require('express');
 const router = express.Router();
 const { requireAuth, blockIfMustChangePassword } = require('../lib/auth');
+const { requireApprovalGrant } = require('../lib/approvalAuth');
 const { HttpError } = require('../lib/httpErrors');
 const recordActions = require('../lib/recordActions');
 const employeeProfile = require('../lib/employeeProfile');
@@ -50,6 +51,10 @@ const { insertSystemLog } = require('../lib/systemLogStore');
 // /operationOrders/:id/submit bên dưới (PHÁT HIỆN #9, đợt audit chuyên sâu 12 cụm).
 const { MODULE_CONFIGS: WORKFLOW_MODULE_CONFIGS } = require('../lib/workflowEngine');
 router.use(requireAuth, blockIfMustChangePassword);
+// Bấm Duyệt là ký điện tử: các luồng duyệt không qua routes/workflow.js cũng theo mức xác thực mà người duyệt đã chọn.
+router.post(['/licenses/:id/approve', '/budgetLines/:id/approve-proposal', '/budgetLines/:id/approve', '/uniformTransfers/:id/approve', '/tasks/:id/approve-extension', '/tasks/:id/approve-cancellation',
+  '/trainingRegistrations/:id/approve-cancel', '/internalPosts/:id/approve', '/contracts/:id/approve-payment-type-change', '/leaveRequests/:id/approve', '/shiftSwapRequests/:id/approve',
+  '/itSupportTickets/:id/approve-escalation', '/itPriceApprovals/:id/approve-emergency-reject'], requireApprovalGrant());
 
 // PHÁT HIỆN theo yêu cầu người dùng (10/2026, "dữ liệu nhạy cảm nhân sự"): Hợp Đồng Lao Động trước đây
 // không ghi gì vào "Nhật ký hệ thống" — cùng với việc bỏ nhánh admin ở lib/laborContract.js, thêm log

@@ -9284,6 +9284,16 @@ function withApprovalAuth(actionFn) {
   if (level === 'OTP_EMAIL') sendApprovalOtp(false);
 }
 
+// Dạng chờ được của withApprovalAuth(), đặt ngay trước lệnh gửi duyệt → true: đã xác thực (hoặc không cần) ; false: người dùng đóng hộp xác thực, không gửi gì.
+let approvalAuthCancelled = null;
+function approvalAuthReady() {
+  return new Promise(resolve => {
+    const done = () => { approvalAuthCancelled = null; resolve(true); };
+    approvalAuthCancelled?.(); approvalAuthCancelled = () => resolve(false);
+    if (currentUser.perms?.approverAuthLevel === 'WEBAUTHN') runWebauthnApprovalAuth(done).finally(() => resolve(false)); else withApprovalAuth(done);
+  });
+}
+
 // Yêu cầu SERVER sinh mã OTP mới + gửi email thật (POST /api/auth/request-approval-otp) — trước đây
 // mã OTP được sinh/so sánh hoàn toàn ở JS trình duyệt (không có giá trị bảo mật thật), giờ server tự
 // giữ mã + cấp "phiếu Duyệt" khi xác thực đúng (xem lib/approvalAuth.js).
@@ -9309,6 +9319,7 @@ async function sendApprovalOtp(isResend) {
 function closeApprovalAuthModal() {
   document.getElementById('approvalAuthModal').classList.add('hidden');
   pendingApprovalAction = null;
+  const cancel = approvalAuthCancelled; if (cancel) setTimeout(cancel, 0); // xác thực đúng cũng đóng hộp qua hàm này rồi mới chạy tiếp, nên báo huỷ sau một nhịp
 }
 
 // Nhánh WEBAUTHN của withApprovalAuth() ở trên — xác thực bằng vân tay/Face ID rồi cấp "phiếu Duyệt"
@@ -13821,7 +13832,7 @@ function eSignColumnHTML(x) {
 }
 // Dòng "ai đã ký" hiện trong bảng, danh sách.
 function eSignLines(rec) {
-  return (Array.isArray(rec?.eSigns) ? rec.eSigns : []).map(x => `🔏 ${escapeHtml(x.name)} ký điện tử lúc ${escapeHtml(x.at)} (${escapeHtml(x.what)})`);
+  return (Array.isArray(rec?.eSigns) ? rec.eSigns.filter(x => x?.name && x.hash) : []).map(x => `🔏 ${escapeHtml(x.name)} ký điện tử lúc ${escapeHtml(x.at)} (${escapeHtml(x.what)})`);
 }
 function buildApprovalSignatureColumnHTML(step, history) {
   const actionLabel = (step.actionLabel && step.actionLabel.trim()) || 'Phê Duyệt';
@@ -13909,7 +13920,7 @@ const APPROVAL_SLIP_CSS = `
           .approval-slip { padding: 0; }
           .approval-slip .as-hash-details { display: none; }
           .approval-slip .as-hash-print { display: block; }
-          .approval-slip table { display: table !important; width: 100% !important; overflow: visible !important; }
+          .approval-slip .as-field-table, .approval-slip .as-items-table { display: table !important; width: 100% !important; overflow: visible !important; }
         }
         /* "as-landscape" (11/2026, yêu cầu người dùng "phiếu phê duyệt khi in thì responsive khớp 1 trang
            chiều ngang") — BỔ SUNG THUẦN, chỉ áp dụng khi phiếu tự gắn thêm class "as-landscape" (hiện chỉ

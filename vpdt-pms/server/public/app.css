@@ -89,7 +89,7 @@
   .approval-slip { padding: 0; }
   .approval-slip .as-hash-details { display: none; }
   .approval-slip .as-hash-print { display: block; }
-  .approval-slip table { display: table !important; width: 100% !important; overflow: visible !important; }
+  .approval-slip .as-field-table, .approval-slip .as-items-table { display: table !important; width: 100% !important; overflow: visible !important; }
 }
 /* "as-landscape" (11/2026) — PHẢI giữ y hệt khối tương ứng ở APPROVAL_SLIP_CSS (core.js), xem chú thích
    2-bản-CSS ở đầu file này. Thiếu đồng bộ bản này thì nút "🖨️ In" bấm trực tiếp trong modal app (dùng

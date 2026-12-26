@@ -9,6 +9,7 @@
 const express = require('express');
 const router = express.Router();
 const { requireAuth, blockIfMustChangePassword } = require('../lib/auth');
+const { requireApprovalGrant } = require('../lib/approvalAuth');
 const { HttpError } = require('../lib/httpErrors');
 const { sendCatchError } = require('../lib/errorResponse');
 const { getAllAppData, withLockedAppDataValue } = require('../lib/appData');
@@ -34,6 +35,7 @@ function requireHrPayrollModuleAccess(req, res, next) {
   next();
 }
 router.use(requireAuth, blockIfMustChangePassword, requireHrPayrollModuleAccess);
+router.post('/periods/:id/approve', requireApprovalGrant());
 
 function requireManage(req, res, next) {
   if (!payroll.canManagePayroll(req.freshUser)) return res.status(403).json({ error: 'Bạn không có quyền quản lý Lương' });

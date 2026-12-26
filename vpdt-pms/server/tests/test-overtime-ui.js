@@ -36,6 +36,11 @@ const users = [NV, NV2, QL, HR], employeeProfiles = users.map((x, i) => ({ id: i
   });
   await run.run('Người duyệt theo Quy Trình Duyệt không cần quyền riêng: thấy tab và duyệt được đơn làm thêm', async () => {
     await login(QL, 'APPROVE'); await pane('hacApprovePaneBar', 'Đơn Làm Thêm'); assert(await page.isVisible('#btnHacViewApprove') && await page.isVisible('#hacOtPendingBody') && !(await page.isVisible('#hacApproveLeaveWrap'))); assert((await text('#hacOtPendingBody')).includes('Nguyễn Văn An')); await shot('2-quan-ly');
+    { // người duyệt đặt mức PIN: bấm Duyệt thì hỏi PIN trước, đóng hộp thì không gửi
+      await page.evaluate(() => { currentUser.perms = { ...currentUser.perms, approverAuthLevel: 'PIN' }; }); await page.click('#hacOtPendingBody >> text=✅ Duyệt'); assert(await page.isVisible('#approvalAuthPinGroup')); await page.evaluate(() => closeApprovalAuthModal()); await page.waitForSelector('#hacOtPendingBody >> text=✅ Duyệt >> visible=true'); await page.waitForFunction(() => !document.querySelector('#hacOtPendingBody [data-op-in-flight]')); assertEqual(table.rows[3].status, 'PENDING');
+      // xác thực đúng thì đi tiếp, đóng hộp không bị hiểu là huỷ
+      assertEqual(await page.evaluate(() => { const p = approvalAuthReady(), run = pendingApprovalAction; closeApprovalAuthModal(); run(); return p; }), true); assertEqual(await page.evaluate(() => { const p = approvalAuthReady(); closeApprovalAuthModal(); return p; }), false); await page.evaluate(() => { delete currentUser.perms.approverAuthLevel; });
+    }
     await page.click('#hacOtPendingBody >> text=✅ Duyệt'); await page.waitForFunction(() => document.querySelector('#hacOtPendingEmpty').textContent.includes('Không có')); assertEqual(table.rows[3].status, 'APPROVED'); assertEqual(table.rows[3].approval.log[0].hash.length, 64, 'duyệt là ký điện tử');
     await login(NV, 'APPROVE'); assert(!(await page.isVisible('#btnHacViewApprove')), 'nhân viên thường không có tab duyệt');
   });

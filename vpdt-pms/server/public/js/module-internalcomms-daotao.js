@@ -2294,6 +2294,7 @@ function approveCancelTrainingRegAction(regId) {
   });
 }
 async function approveCancelTrainingRegActionConfirmed(regId) {
+  if (!(await approvalAuthReady())) return;
   let updated;
   try {
     const res = await callRecordAction('trainingRegistrations', regId, 'approve-cancel', {});

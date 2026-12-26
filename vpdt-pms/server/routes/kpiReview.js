@@ -9,6 +9,7 @@ const express = require('express');
 const rateLimit = require('express-rate-limit');
 const uploadRateLimiter = require('../lib/uploadRateLimiter');
 const { requireAuth, blockIfMustChangePassword } = require('../lib/auth');
+const { requireApprovalGrant } = require('../lib/approvalAuth');
 const { getAppDataValue, setAppDataValueIfMissing, withLockedAppDataValue } = require('../lib/appData');
 const { hasModuleAccessServer } = require('../lib/recordViewScope');
 const { withAppLock } = require('../lib/recordStore');
@@ -133,12 +134,12 @@ async function changeReview(req, fn) {
   const c = await loadContext(req); await loadReview(req, c); const r = await updateReview(Number(req.params.id), (cur) => { checkRev(cur, req.body?.rev); return bump(fn(cur, personOf(c, cur.employeeCode), c)); }); return { c, r, p: personOf(c, r.employeeCode) };
 }
 router.put('/reviews/:id/score', wrap('/reviews/:id/score', async (req, res) => { const { c, r } = await changeReview(req, (cur, p, x) => kpi.saveManagerScores(cur, p, req.freshUser, x.ctx, req.body?.criteria)); res.json({ review: await show(req, c, r) }); }));
-router.post('/reviews/:id/plan', wrap('/reviews/:id/plan', async (req, res) => {
+router.post('/reviews/:id/plan', requireApprovalGrant(q => q.body?.action === 'OK'), wrap('/reviews/:id/plan', async (req, res) => {
   const action = String(req.body?.action || ''), ok = action === 'OK', { c, r, p } = await changeReview(req, (cur, who, x) => kpi.decidePlan(cur, who, req.freshUser, x.ctx, action, req.body?.reason, now())), did = { OK: 'đã được duyệt', RETURN: 'cần bổ sung', REJECT: 'bị từ chối' }[action];
   if (p.user) notify([p.user.username], `Kế hoạch KPI tháng ${vnMonth(r.month)} ${did}`, ok ? `${r.plan.name} đã duyệt` : `Lý do: ${r.plan.comment}`);
   log(req, `KPI_PLAN_${action}`, r.employeeCode, `Kế hoạch KPI tháng ${vnMonth(r.month)} ${did}${ok ? '' : `: ${r.plan.comment}`}`); res.json({ review: await show(req, c, r) });
 }));
-router.post('/reviews/:id/approve', wrap('/reviews/:id/approve', async (req, res) => {
+router.post('/reviews/:id/approve', requireApprovalGrant(), wrap('/reviews/:id/approve', async (req, res) => {
   const seen = await getReview(Number(req.params.id)); if (!seen) throw new HttpError(404, 'Không tìm thấy phiếu KPI');
   const { c, r, p } = await journalLock(seen.employeeCode, async () => {
     const events = await eventsOf(seen.employeeCode, seen.month);
@@ -194,7 +195,7 @@ async function changeEvent(req, fn) {
   const next = await journalLock(ev.employeeCode, async () => { await assertUnlocked(ev.employeeCode, ev.date); return updateEvent(id, (cur) => fn(cur, c)); }); return { c, ev: next, p: personOf(c, next.employeeCode) };
 }
 const assertReward = (req, c, ev) => { if (journal.statusOf(ev) !== 'PENDING') throw new HttpError(409, 'Mã này không còn chờ phê duyệt'); if (!canApproveReward(req, c, ev)) throw new HttpError(403, 'Bạn không phải người phê duyệt mã khen thưởng này'); };
-router.post('/events/:id/decide', wrap('/events/:id/decide', async (req, res) => {
+router.post('/events/:id/decide', requireApprovalGrant(q => q.body?.ok === true), wrap('/events/:id/decide', async (req, res) => {
   const ok = req.body?.ok === true, reason = kpi.text(req.body?.reason, 500); if (!ok && !reason) throw new HttpError(400, 'Vui lòng nhập lý do từ chối');
   const { c, ev, p } = await changeEvent(req, (cur, x) => { assertReward(req, x, cur); const at = now(); return { ...infoRequest.settle(cur, req.freshUser, at), approval: { status: ok ? 'OK' : 'REJECT', by: req.freshUser.username, name: req.freshUser.name || req.freshUser.username, at, ...(ok ? { hash: esign.hashOf(cur, 'REWARD', req.freshUser.username, at) } : {}), ...(reason ? { comment: reason } : {}) } }; });
   notify([...new Set([ev.by, ...(ok && p.user ? [p.user.username] : [])])], `Mã khen thưởng ${journal.label(ev)} của ${p.name} ${ok ? 'đã được duyệt' : 'bị từ chối'}`, ok ? `${excel.vn(ev.date)}: ${ev.note}` : `Lý do: ${reason}`);

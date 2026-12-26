@@ -390,6 +390,7 @@ function approveBudgetLineDraft(id, stage) {
       : `<p>Duyệt dòng phê duyệt này? Hệ thống sẽ <b>tự sinh 1 dòng Sử Dụng</b> tương ứng ngay sau khi duyệt.</p>`,
     confirmLabel: 'Duyệt',
     onConfirm: async () => {
+      if (!(await approvalAuthReady())) return;
       const action = isProposal ? 'approve-proposal' : 'approve';
       let result;
       try { result = await callRecordAction('budgetLines', id, action, {}); }

@@ -51,4 +51,14 @@ async function verifyApprovalOtp(username, code) {
   return ok;
 }
 
-module.exports = { issueApprovalGrant, consumeApprovalGrant, issueApprovalOtp, verifyApprovalOtp };
+// Người đặt mức "xác thực trước khi Duyệt" (mật khẩu/PIN/OTP/vân tay) thì mỗi lượt duyệt phải có phiếu vừa cấp; người không đặt thì bấm Duyệt là ký luôn.
+// Dùng cho các luồng duyệt ngoài routes/workflow.js (v33.07), đặt sau requireAuth. isApprove(req): lượt này có phải là duyệt không (Từ Chối, Yêu Cầu Bổ Sung thì không cần).
+const requireApprovalGrant = (isApprove = () => true) => async (req, res, next) => {
+  try {
+    const level = req.freshUser?.perms?.approverAuthLevel || 'NONE';
+    if (level === 'NONE' || !isApprove(req) || await consumeApprovalGrant(req.freshUser.username)) return next();
+    res.status(403).json({ error: 'Cần xác thực lại (mật khẩu/OTP/PIN/vân tay) trước khi duyệt. Nếu không thấy hộp xác thực, vui lòng tải lại trang' });
+  } catch (err) { next(err); }
+};
+
+module.exports = { requireApprovalGrant, issueApprovalGrant, consumeApprovalGrant, issueApprovalOtp, verifyApprovalOtp };

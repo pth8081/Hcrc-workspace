@@ -2576,6 +2576,7 @@ async function requestItPriceEmergencyRejectAction(id) {
 }
 
 async function approveItPriceEmergencyRejectAction(id) {
+  if (!(await approvalAuthReady())) return;
   let result;
   try {
     result = await callRecordAction('itPriceApprovals', id, 'approve-emergency-reject', {});
@@ -3188,6 +3189,7 @@ async function escalateItTicketAction() {
 
 async function approveItTicketEscalationAction() {
   if (!currentItTicketModalId) return;
+  if (!(await approvalAuthReady())) return;
   let result;
   try {
     result = await callRecordAction('itSupportTickets', currentItTicketModalId, 'approve-escalation', {});

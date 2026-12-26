@@ -515,6 +515,7 @@ function approveContractPaymentTypeChangeAction(id) {
     bodyHTML: `Duyệt yêu cầu đổi hình thức thanh toán của hợp đồng "<b>${escapeHtml(c.title)}</b>" (${escapeHtml(c.code)}) sang "<b>${newLabel}</b>"?`,
     confirmLabel: 'Duyệt',
     onConfirm: async () => {
+      if (!(await approvalAuthReady())) return;
       let result;
       try { result = await callContractPaymentTypeChangeAction(id, 'approve', {}); }
       catch (err) { return alert(`⛔ ${err.message}`); }

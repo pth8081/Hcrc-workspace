@@ -425,6 +425,7 @@ function approveHacLeaveRequest(id) {
   });
 }
 async function approveHacLeaveRequestConfirmed(id) {
+  if (!(await approvalAuthReady())) return;
   try {
     const result = await callRecordAction('leaveRequests', id, 'approve', {});
     hacApplyLeaveRequestUpdate(result.item);
@@ -728,6 +729,7 @@ function approveHacSwapRequest(id) {
   });
 }
 async function approveHacSwapRequestConfirmed(id) {
+  if (!(await approvalAuthReady())) return;
   try {
     const result = await callRecordAction('shiftSwapRequests', id, 'approve', {});
     hacApplySwapUpdate(result.item);
@@ -911,6 +913,7 @@ async function decideHacExplain(index, approve) {
     if (reason === null) return;
     if (!reason.trim()) return alert('⛔ Vui lòng nhập lý do từ chối.');
   }
+  if (ok && !(await approvalAuthReady())) return;
   try {
     const d = await hacBoardApi('/decide', 'POST', { employeeCode: r.employeeCode, workDate: r.workDate, sentAt: r.explain.sentAt, approve: ok, reason });
     showApprovalToast(ok ? (d.nextStep ? '✅ Đã duyệt, giải trình chuyển sang bước sau.' : '✅ Đã duyệt giải trình.') : 'Đã từ chối giải trình.');
@@ -1657,6 +1660,7 @@ async function decideHacOvertime(id, yes) {
     reason = (prompt('Lý do từ chối:') || '').trim();
     if (!reason) return;
   }
+  if (approve && !(await approvalAuthReady())) return;
   try { await hacOtApi(`/${r.id}/decide`, 'POST', { approve, reason }); showApprovalToast(approve ? '✅ Đã duyệt đơn làm thêm.' : '⛔ Đã từ chối đơn làm thêm.'); } catch (err) { alert('⛔ ' + err.message); }
   loadHacOtPending();
 }
@@ -1714,6 +1718,7 @@ async function runHacOtSettle(items, action, reason) {
   const errors = []; let done = 0;
   try {
     for (let i = 0; i < items.length; i += 100) {
+      if (action !== 'REJECT' && !(await approvalAuthReady())) { if (!done) return false; break; } // mỗi lần xác thực dùng cho một lượt gửi
       const r = await hacOtApi('/settle', 'POST', { items: items.slice(i, i + 100), action, reason });
       done += r.done; errors.push(...r.failed);
     }

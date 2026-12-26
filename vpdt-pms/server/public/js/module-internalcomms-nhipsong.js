@@ -2594,6 +2594,7 @@ function approveInternalPostAction(id) {
     bodyHTML: `Bạn có chắc chắn muốn phê duyệt bài "<b>${escapeHtml(p.title)}</b>" để công khai trong Góc chia sẻ?`,
     confirmLabel: 'Phê Duyệt',
     onConfirm: async () => {
+      if (!(await approvalAuthReady())) return;
       let updated;
       try {
         const result = await callRecordAction('internalPosts', id, 'approve', {});

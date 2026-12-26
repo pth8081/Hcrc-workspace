@@ -5,6 +5,7 @@
 const express = require('express');
 const rateLimit = require('express-rate-limit');
 const { requireAuth, blockIfMustChangePassword } = require('../lib/auth');
+const { requireApprovalGrant } = require('../lib/approvalAuth');
 const { getAppDataValue, setAppDataValueIfMissing, withLockedAppDataValue } = require('../lib/appData');
 const { getAllForCollection, withAppLock, withLockedRecordForCollection } = require('../lib/recordStore');
 const { queryRoster } = require('../lib/rosterStore');
@@ -172,7 +173,7 @@ router.get('/pending', wrap('/pending', async (req, res) => {
   const [roster, history] = await Promise.all([rosterFor(persons, days[0], days.at(-1)), queryOvertime({ from: yearRange(days[0]).from, to: yearRange(days.at(-1)).to, employeeCodes: persons.map(p => p.code) })]);
   res.json({ rows: rows.map(({ r, person, act }) => { const plan = planned(r, person, roster, c); return view(r, person, c, { myAction: act.substitute ? 'SUBSTITUTE' : 'TURN', planned: plan, limit: limitInfo(history.filter(h => h.employeeCode === r.employeeCode), r.workDate, plan.hours, c, r.id) }); }).sort((a, b) => a.workDate.localeCompare(b.workDate)) });
 }));
-router.post('/:id/decide', wrap('/decide', async (req, res) => {
+router.post('/:id/decide', requireApprovalGrant(q => q.body?.approve === true), wrap('/decide', async (req, res) => {
   if (!hasModuleAccessServer(req.freshUser, 'hrAttendanceApproveTab')) throw new HttpError(403, 'Bạn không có quyền duyệt đơn làm thêm');
   const approve = req.body?.approve === true, reason = String(req.body?.reason || '').trim().slice(0, 300);
   if (!approve && !reason) throw new HttpError(400, 'Vui lòng nhập lý do từ chối');
@@ -298,9 +299,9 @@ async function touchPeriod(payMonth, periods) {
 }
 // Kỳ lương đã được tính lại SAU thời điểm ghi đơn thì lần tính đó đã theo đúng trạng thái đơn, dù kỳ vừa được gửi duyệt.
 const calculatedAfter = (payMonth, periods, at) => periods.some(p => `${p.periodYear}-${String(p.periodMonth).padStart(2, '0')}` === payMonth && p.calculatedAtMs > at);
-const unsettled = ({ settlement, result, payMonth, compHours, compExpiresOn, settledBy, settledByName, settledAt, settledDay, eSigns, ...rest }) => ({ ...rest, status: 'APPROVED' });
+const unsettled = ({ settlement, result, payMonth, compHours, compExpiresOn, settledBy, settledByName, settledAt, settledDay, eSigns, voidedSigns = [], ...rest }) => ({ ...rest, status: 'APPROVED', ...(eSigns?.length ? { voidedSigns: [...voidedSigns, ...eSigns].slice(-20) } : {}) }); // giữ dấu vết ai đã ký lần chốt trước
 // { items: [{ id, manual? }], action: 'PAY' | 'COMP' | 'REJECT', reason }. Từng đơn độc lập: đơn lỗi được báo lại, đơn khác vẫn chốt.
-router.post('/settle', settleOnly, wrap('/settle', async (req, res) => {
+router.post('/settle', settleOnly, requireApprovalGrant(q => q.body?.action !== 'REJECT'), wrap('/settle', async (req, res) => {
   const { items, action } = req.body || {}, reason = String(req.body?.reason || '').trim().slice(0, 300);
   if (!['PAY', 'COMP', 'REJECT'].includes(action)) throw new HttpError(400, 'Chưa chọn cách chốt');
   if (!Array.isArray(items) || !items.length || items.length > MAX_SETTLE) throw new HttpError(400, `Mỗi lượt chốt từ 1 đến ${MAX_SETTLE} đơn`);

@@ -4232,6 +4232,7 @@ function createTask(payload, user, usersList, formTemplates) {
   collaboratorList.forEach((u) => assertActiveAssignee(usersList, u));
 
   const record = { ...payload, id: Date.now() };
+  delete record.eSigns; // chữ ký chỉ sinh ra khi có người duyệt
   record.assignedToName = resolveAssigneeName(usersList, payload.assignedTo);
   record.assignedBy = user.username;
   record.assignedByName = user.name;
@@ -7068,7 +7069,7 @@ function approveItPriceEmergencyReject(user, item) {
     comment: `Từ chối khẩn cấp (theo yêu cầu của ${item.emergencyRejectRequestedByName}): ${item.emergencyRejectReason}`,
     time: item.emergencyRejectDecidedAt
   });
-  return item;
+  return esign.put(item, user, 'Duyệt từ chối khẩn cấp', item.emergencyRejectDecidedAt);
 }
 
 function denyItPriceEmergencyReject(user, item, payload) {
@@ -7373,7 +7374,7 @@ function approveItTicketEscalation(user, ticket) {
   ticket.approvalComment = '';
   ticket.comments = ticket.comments || [];
   ticket.comments.push({ id: Date.now(), username: user.username, name: user.name, content: '✅ Đã duyệt yêu cầu phê duyệt', time: nowVN() });
-  return ticket;
+  return esign.put(ticket, user, 'Duyệt yêu cầu hỗ trợ IT', ticket.comments.at(-1).time);
 }
 
 function denyItTicketEscalation(user, ticket, payload) {

@@ -1152,6 +1152,7 @@ async function approveMeetingConfirmed(id) {
   const m = DB.meetings.find(item => item.id === id);
   if (!m) return;
 
+  if (!(await approvalAuthReady())) return;
   let updated;
   try {
     const result = await callMeetingAction(id, 'approve');

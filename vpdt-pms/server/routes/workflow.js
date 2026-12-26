@@ -561,6 +561,7 @@ router.post('/:module/:id/confirm-approval-extension', async (req, res) => {
         appliedBy: freshUser.username, appliedByName: freshUser.name, appliedAt: nowVN(),
         viaRequestFrom: pending.requestedBy
       });
+      require('../lib/esign').put(item, freshUser, 'Chấp nhận gia hạn ngày duyệt', item.approvalDeadlineExtensions.at(-1).appliedAt);
       item.overdueNotified = null;
       item.pendingApprovalExtension = null;
       item._justConfirmedExtensionRequester = pending.requestedBy; // đọc lại ngay dưới, không lưu vào DB

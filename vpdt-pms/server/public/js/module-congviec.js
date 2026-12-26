@@ -702,6 +702,7 @@ async function approveExtension() {
   const t = DB.tasks.find(x => x.id === taskId);
   if (!t || !t.pendingExtension) return closeExtensionApproveModal();
 
+  if (!(await approvalAuthReady())) return;
   let updated;
   try {
     const result = await callRecordAction('tasks', taskId, 'approve-extension', {});
@@ -884,6 +885,7 @@ async function approveCancellation() {
   if (!t || !t.pendingCancellation) return closeCancelApproveModal();
   const p = t.pendingCancellation; // đọc trước khi gọi server, vì sau khi duyệt field này sẽ bị null
 
+  if (!(await approvalAuthReady())) return;
   let updated;
   try {
     const result = await callRecordAction('tasks', taskId, 'approve-cancellation', {});

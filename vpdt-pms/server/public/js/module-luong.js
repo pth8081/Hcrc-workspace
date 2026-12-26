@@ -275,6 +275,7 @@ function hrpApprove(id) {
   });
 }
 async function hrpApproveConfirmed(id) {
+  if (!(await approvalAuthReady())) return;
   try { hrpApplyPeriodUpdate((await hrpApiCall('POST', `/api/payroll/periods/${id}/approve`)).item); renderHrpPeriodsTable(); }
   catch (err) { alert('⛔ ' + err.message); }
 }

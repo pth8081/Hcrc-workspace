@@ -4,6 +4,7 @@ const express = require('express');
 const rateLimit = require('express-rate-limit');
 const router = express.Router();
 const { requireAuth, blockIfMustChangePassword } = require('../lib/auth');
+const { requireApprovalGrant } = require('../lib/approvalAuth');
 const { HttpError } = require('../lib/httpErrors');
 const { sendCatchError } = require('../lib/errorResponse');
 const { getAppDataValue } = require('../lib/appData');
@@ -300,7 +301,7 @@ router.post('/request-info', async (req, res) => {
     res.json({ ok: true });
   } catch (err) { sendCatchError(res, err, 'POST /api/attendance-board/request-info'); }
 });
-router.post('/decide', async (req, res) => {
+router.post('/decide', requireApprovalGrant(q => q.body?.approve === true), async (req, res) => {
   try {
     if (!hasModuleAccessServer(req.freshUser, 'hrAttendanceApproveTab')) throw new HttpError(403, 'Bạn không có quyền duyệt giải trình');
     const employeeCode = String(req.body?.employeeCode || ''), workDate = String(req.body?.workDate || ''), approve = req.body?.approve === true;
