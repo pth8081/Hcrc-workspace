@@ -46,7 +46,9 @@ function indexOf(users) {
   }
   return ix;
 }
-function context(saved, users) { const config = resolveConfig(saved), all = users || []; return { config, users: all, ix: indexOf(all) }; }
+// opts: nơi khác dùng chung cách khai theo người/phòng/siêu thị (lib/kpiFlow.js) thì đổi ai được tính là người duyệt, ai là Nhân Sự và cách gọi.
+const WORDS = { step: 'Bước', selfReason: 'Là người duyệt của đơn vị, chưa chọn ai duyệt cho mình', lockedReason: 'Người duyệt đã khoá tài khoản hoặc bị khoá tab Duyệt Đơn', levels: 'bước quản lý', needLevel: 'bước duyệt', who: 'người duyệt', selfError: 'không thể tự duyệt phiếu của mình' };
+function context(saved, users, opts = {}) { const config = resolveConfig(saved), all = users || []; return { config, users: all, ix: indexOf(all), can: opts.can || canOpenApprove, hr: opts.hr || isHr, words: opts.words || WORDS }; }
 // Người bị khoá tài khoản hoặc khoá tab Duyệt Đơn không bấm duyệt được: không tính là người duyệt, để đơn không bị treo.
 function canOpenApprove(u) {
   const { hasModuleAccessServer } = require('./recordViewScope');
@@ -62,19 +64,19 @@ function planOf(person, ctx) {
   const c = ctx.config, own = c.personRules.find(r => r.people.includes(person.username)), rule = own || c.deptRules.find(r => r.depts.includes(person.dept));
   const levels = rule ? rule.levels : isStore(person) ? c.storeLevels : [], source = own ? 'PERSON' : rule ? 'DEPT' : isStore(person) ? 'STORE' : null;
   const all = levels.map(l => [...new Set([...l.usernames.map(n => ctx.ix.byName.get(n)).filter(Boolean), ...holders(person.dept, l.titles, ctx)])]);
-  const mine = all.map(us => us.some(u => u.username === person.username)).lastIndexOf(true), steps = all.map((us, i) => ({ id: levels[i].id, no: i + 1, users: i <= mine ? [] : us.filter(canOpenApprove) }));
+  const mine = all.map(us => us.some(u => u.username === person.username)).lastIndexOf(true), steps = all.map((us, i) => ({ id: levels[i].id, no: i + 1, users: i <= mine ? [] : us.filter(ctx.can) }));
   let reason = '';
   if (!steps.some(x => x.users.length)) {
     const titles = [...new Set(levels.flatMap(l => l.titles))];
-    reason = !levels.length ? (source === 'STORE' ? 'Siêu thị chưa có cấu hình' : 'Phòng chưa có cấu hình') : mine >= 0 ? 'Là người duyệt của đơn vị, chưa chọn ai duyệt cho mình' : all.some(us => us.length) ? 'Người duyệt đã khoá tài khoản hoặc bị khoá tab Duyệt Đơn' : titles.length ? `Chưa có ai giữ chức danh ${titles.join(', ')}` : 'Người duyệt không còn tài khoản';
+    reason = !levels.length ? (source === 'STORE' ? 'Siêu thị chưa có cấu hình' : 'Phòng chưa có cấu hình') : mine >= 0 ? ctx.words.selfReason : all.some(us => us.length) ? ctx.words.lockedReason : titles.length ? `Chưa có ai giữ chức danh ${titles.join(', ')}` : 'Người duyệt không còn tài khoản';
   }
   // Bước (sau chỗ của chính người này) không còn ai duyệt: phiếu bỏ qua bước đó, phải báo để khai lại.
-  return { steps, source, reason, gaps: steps.filter((x, i) => i > mine && !x.users.length).map(x => x.no) };
+  return { steps, source, reason, self: mine >= 0, gaps: steps.filter((x, i) => i > mine && !x.users.length).map(x => x.no) };
 }
 
 // ----- Phiếu đang ở bước nào, người này làm được gì -----
 const newApproval = (kind, config) => ({ ...config.steps[kind], passed: [] });
-const hrUsers = (ctx, except) => ctx.users.filter(u => isHr(u) && u.username !== except && canOpenApprove(u));
+const hrUsers = (ctx, except) => ctx.users.filter(u => ctx.hr(u) && u.username !== except && ctx.can(u));
 const within = (users, user) => users.some(u => u.username === user.username);
 // → { no, users } của bước quản lý đang chờ, hoặc { hr: true } khi đã tới Nhân Sự.
 // Tính từ sau bước cuối cùng đã duyệt mà còn trong cấu hình; các bước đã duyệt đều bị xoá hoặc người này đã chuyển sang dòng khác thì duyệt từ đầu dòng đó.
@@ -160,7 +162,7 @@ function cleanMain(input) {
   }
   return { steps, hrSubstitute: input?.hrSubstitute !== false };
 }
-function cleanRule(type, input, known) {
+function cleanRule(type, input, known, words = WORDS) {
   const need = (values, label, set) => {
     if (!values.length) throw new HttpError(400, `Vui lòng chọn ${label}`);
     if (values.length > MAX_PICK) throw new HttpError(400, `Chọn tối đa ${MAX_PICK} mục mỗi lần`);
@@ -171,16 +173,16 @@ function cleanRule(type, input, known) {
   const target = type === 'PERSON' ? { people: need(list(input?.people), 'người cần cấu hình', known.usernames) } : type === 'DEPT' ? { depts: need(list(input?.depts), 'phòng hoặc siêu thị', known.depts) } : type === 'STORE' ? {} : null;
   if (!target) throw new HttpError(400, 'Loại cấu hình không hợp lệ');
   const raw = Array.isArray(input?.levels) ? input.levels : [];
-  if (!raw.length) throw new HttpError(400, 'Phải có ít nhất một bước duyệt');
-  if (raw.length > MAX_LEVELS) throw new HttpError(400, `Tối đa ${MAX_LEVELS} bước quản lý`);
+  if (!raw.length) throw new HttpError(400, `Phải có ít nhất một ${words.needLevel}`);
+  if (raw.length > MAX_LEVELS) throw new HttpError(400, `Tối đa ${MAX_LEVELS} ${words.levels}`);
   const levels = raw.map((l, i) => {
     const titles = list(l?.titles), usernames = list(l?.usernames);
-    if (!titles.length && !usernames.length) throw new HttpError(400, `Bước ${i + 1}: vui lòng chọn người duyệt`);
-    if (titles.length && usernames.length) throw new HttpError(400, `Bước ${i + 1}: chọn theo chức danh hoặc chọn người, không chọn cả hai`);
+    if (!titles.length && !usernames.length) throw new HttpError(400, `${words.step} ${i + 1}: vui lòng chọn ${words.who}`);
+    if (titles.length && usernames.length) throw new HttpError(400, `${words.step} ${i + 1}: chọn theo chức danh hoặc chọn người, không chọn cả hai`);
     if (titles.length) need(titles, 'chức danh', known.titles);
-    if (usernames.length) need(usernames, 'người duyệt', known.usernames);
+    if (usernames.length) need(usernames, words.who, known.usernames);
     const both = target.people?.find(p => usernames.includes(p));
-    if (both) throw new HttpError(400, `Bước ${i + 1}: ${known.nameOf(both)} không thể tự duyệt phiếu của mình`);
+    if (both) throw new HttpError(400, `${words.step} ${i + 1}: ${known.nameOf(both)} ${words.selfError}`);
     return { id: String(l?.id || ''), titles, usernames };
   });
   return { ...target, levels };
@@ -213,4 +215,4 @@ function renameInConfig(saved, field, from, to) {
   return { ...saved, ...c, storeLevels: c.storeLevels.map(level), deptRules: rows(c.deptRules, 'depts', 'dept'), personRules: rows(c.personRules, 'people', 'username') };
 }
 
-module.exports = { CONFIG_KEY, KINDS, DEFAULT_CONFIG, MAX_LEVELS, resolveConfig, context, planOf, holders, hrUsers, newApproval, where, actionFor, waiting, passStep, isApprover, isHr, canOpenApprove, leaveAction, viewLeave, canSeeLeave, cleanMain, cleanRule, saveRule, removeRule, renameInConfig, norm, isStore };
+module.exports = { CONFIG_KEY, KINDS, WORDS, DEFAULT_CONFIG, MAX_LEVELS, resolveConfig, context, planOf, holders, hrUsers, newApproval, where, actionFor, waiting, passStep, isApprover, isHr, canOpenApprove, leaveAction, viewLeave, canSeeLeave, cleanMain, cleanRule, saveRule, removeRule, renameInConfig, norm, isStore };

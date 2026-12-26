@@ -46,10 +46,7 @@ async function orgChartApiCall(method, path, body) {
 // _dispatchTabRender()) — luôn tải LẠI danh sách version mới nhất từ server (không cache lâu dài, dữ
 // liệu do nhiều admin cùng sửa). =====
 async function renderOrgChartModule() {
-  // LỖI ĐÃ VÁ (rà soát chuyên sâu 10/2026, cùng lỗi vừa phát hiện ở Onboarding — module-hrlifecycle.js):
-  // ô "🔍 Tra Cứu Người Đánh Giá Theo Nhân Viên" (orgChartKpiLookupInput) dùng chung #systemUsersDatalist
-  // nhưng module này CHƯA TỪNG gọi populateSystemUsersDatalist() ở đâu cả — nếu Cơ Cấu Tổ Chức là module
-  // ĐẦU TIÊN trong phiên chạm tới datalist dùng chung này, ô tìm kiếm trống ngay lần bấm đầu.
+  // Danh sách gợi ý tài khoản dùng chung: Cơ Cấu Tổ Chức có thể là module đầu tiên mở trong phiên.
   populateSystemUsersDatalist();
   let data;
   try {
@@ -187,6 +184,7 @@ function setOrgChartSubTab(subTab) {
   document.getElementById('orgChartTreeView').classList.toggle('hidden', subTab !== 'TREE');
   document.getElementById('orgChartDiagramView').classList.toggle('hidden', subTab !== 'DIAGRAM');
   document.getElementById('orgChartKpiView').classList.toggle('hidden', subTab !== 'KPI');
+  document.getElementById('orgChartVersionBarWrap').classList.toggle('hidden', subTab === 'KPI'); // cấu hình KPI không theo phiên bản cây
   const activeCls = 'px-2.5 py-1.5 rounded text-xs font-bold bg-teal-700 text-white';
   const inactiveCls = 'px-2.5 py-1.5 rounded text-xs font-bold bg-gray-200 text-gray-700 hover:bg-gray-300';
   document.getElementById('btnOrgChartSubTree').className = (subTab === 'TREE' ? activeCls : inactiveCls) + (canTree ? '' : ' hidden');
@@ -194,7 +192,7 @@ function setOrgChartSubTab(subTab) {
   document.getElementById('btnOrgChartSubKpi').className = (subTab === 'KPI' ? activeCls : inactiveCls) + (canKpi ? '' : ' hidden');
   if (subTab === 'TREE') renderOrgChartTree();
   else if (subTab === 'DIAGRAM') renderOrgChartDiagramTab();
-  else if (subTab === 'KPI') renderOrgChartKpiFlowTab();
+  else if (subTab === 'KPI') loadKpiFlow(); // module-conghop-quytrinh.js, không phụ thuộc phiên bản cây
 }
 
 // ===== Suy diễn hiển thị/occupant — mirror ĐÚNG lib/orgChart.js (buildNodeDisplayName()/
@@ -1553,122 +1551,4 @@ async function submitOrgChartHeadcountImport() {
   fileInput.value = '';
   await loadOrgChartCurrentVersion(_ocCurrentVersion.id);
   await openOrgChartHeadcountModal();
-}
-
-// ===== Tab "Cấu Hình Đánh Giá KPI" — chỉ thao tác trên version đang APPLIED =====
-// Ô "Vị Trí Đánh Giá (cấp trên)"/"Vị Trí Được Đánh Giá" (11/2026, theo yêu cầu người dùng — "tôi muốn
-// theo kiểu dropdown + searchable + single choice để tôi dễ dàng tìm kiếm"): đổi từ <select> liệt kê
-// toàn bộ Vị Trí (dễ dài, khó tìm khi cây lớn) sang ô tìm-kiếm-gõ-chọn chuẩn "sdd*" (xem CLAUDE.md — toàn
-// hệ thống KHÔNG dùng <datalist> native). KHÁC các ô "sdd*" khác trong hệ thống ở 1 điểm: giá trị thật
-// cần gửi lên server là nodeId (số), KHÔNG PHẢI chuỗi hiển thị — widget sdd* chỉ lưu CHUỖI nhãn vào ô
-// input (xem core.js). Giải: mỗi lựa chọn vẫn hiển thị ĐÚNG tên vị trí (ocBuildNodeDisplayName) làm nhãn,
-// chỉ phụ thêm " (#id)" cho những nhãn BỊ TRÙNG (2 Vị Trí khác nhau nhưng cùng 1 tên hiển thị, vẫn có thể
-// xảy ra — VD 2 "Nhân viên" cùng 1 Phòng Ban) để LUÔN phân biệt được, còn trường hợp phổ biến (nhãn không
-// trùng ai) giữ nguyên sạch sẽ không có số. Submit tra ngược nodeId từ ĐÚNG nhãn đã chọn qua
-// ocResolveKpiPositionInput() — không khớp được (gõ tự do, không bấm chọn từ gợi ý) thì chặn rõ ràng,
-// không gửi NaN lên server.
-function ocBuildKpiPositionOptions() {
-  const positionNodes = (_ocAppliedVersion?.nodes || []).filter(n => n.nodeType === 'POSITION');
-  const items = positionNodes.map(n => ({ id: n.nodeId, label: ocBuildNodeDisplayName(_ocAppliedVersion.nodes, n) }));
-  const labelCounts = new Map();
-  items.forEach(it => labelCounts.set(it.label, (labelCounts.get(it.label) || 0) + 1));
-  return items
-    .map(it => ({ value: String(it.id), label: labelCounts.get(it.label) > 1 ? `${it.label} (#${it.id})` : it.label }))
-    .sort((a, b) => a.label.localeCompare(b.label, 'vi'));
-}
-// Tra ngược nodeId (số) từ ĐÚNG nhãn đang hiện trong ô input — chỉ khớp khi người dùng THẬT SỰ bấm chọn 1
-// gợi ý (nhãn trùng khớp tuyệt đối với 1 lựa chọn đã nạp qua sddSetOptions()), gõ tự do không khớp trả về
-// null để nơi gọi tự chặn rõ ràng.
-function ocResolveKpiPositionInput(dropdownId, inputValue) {
-  const dd = document.getElementById(dropdownId);
-  const match = (dd?._sddItems || []).find(it => it.label === inputValue);
-  return match ? Number(match.value) : null;
-}
-// Tab con của "Cấu Hình Đánh Giá KPI" — cơ chế dùng chung, xem PANE_GROUPS ở core.js.
-PANE_GROUPS.orgChartKpi = {
-  barId: 'orgChartKpiPaneBar', rootId: 'orgChartKpiView', tab: () => activeOrgChartSubTab,
-  panes: { KPI: [['FLOWS', '📋 Luồng Đánh Giá'], ['LOOKUP', '🔍 Tra Cứu Theo Nhân Viên']] }
-};
-async function renderOrgChartKpiFlowTab() {
-  renderPaneBar('orgChartKpi');
-  const container = document.getElementById('orgChartKpiFlowContainer');
-  const evaluatorInput = document.getElementById('orgChartKpiEvaluatorSelect');
-  const evaluateeInput = document.getElementById('orgChartKpiEvaluateeSelect');
-  if (!_ocAppliedVersion) {
-    container.innerHTML = '<p class="text-xs text-gray-400 italic">Chưa có phiên bản nào đang áp dụng.</p>';
-    sddSetOptions('orgChartKpiEvaluatorDatalist', []);
-    sddSetOptions('orgChartKpiEvaluateeDatalist', []);
-    evaluatorInput.value = ''; evaluateeInput.value = '';
-    return;
-  }
-  // KHÔNG còn admin bypass (11/2026, mở rộng "Nhân Sự" — xem canManageHrFeedback() ở lib/recordActions.js).
-  const canManageKpiFlow = !!(currentUser.perms?.orgChartManage || currentUser.perms?.kpiFlowConfigManage);
-  const kpiPositionOptions = ocBuildKpiPositionOptions();
-  sddSetOptions('orgChartKpiEvaluatorDatalist', kpiPositionOptions);
-  sddSetOptions('orgChartKpiEvaluateeDatalist', kpiPositionOptions);
-  document.getElementById('btnAddOrgChartKpiFlow').classList.toggle('hidden', !canManageKpiFlow);
-
-  let result;
-  try {
-    result = await orgChartApiCall('GET', '/api/org-chart/kpi-flow');
-  } catch (err) {
-    container.innerHTML = `<p class="text-xs text-red-600">⛔ ${escapeHtml(err.message)}</p>`;
-    return;
-  }
-  const rows = result.rows || [];
-  if (!rows.length) {
-    container.innerHTML = '<p class="text-xs text-gray-400 italic">Chưa có quan hệ đánh giá nào.</p>';
-    return;
-  }
-  container.innerHTML = rows.map(r => {
-    const tag = r.isAutoFromHierarchy
-      ? '<span class="text-[10px] font-bold px-1.5 py-0.5 bg-gray-200 text-gray-600 rounded">Tự động</span>'
-      : '<span class="text-[10px] font-bold px-1.5 py-0.5 bg-teal-100 text-teal-800 rounded">Tuỳ chỉnh</span>';
-    const removeBtn = canManageKpiFlow
-      ? `<button type="button" data-op="removeOrgChartKpiFlowClick" data-arg0="${r.id}" class="text-[11px] px-1.5 py-0.5 bg-red-100 text-red-700 rounded font-bold hover:bg-red-200 ml-2">Gỡ</button>` : '';
-    return `<div class="bg-white border rounded p-2 flex flex-wrap items-center justify-between gap-1 text-xs">
-      <span>${tag} <strong>${escapeHtml(r.evaluatorName)}</strong> đánh giá <strong>${escapeHtml(r.evaluateeName)}</strong></span>
-      ${removeBtn}
-    </div>`;
-  }).join('');
-}
-async function addOrgChartKpiFlowClick() {
-  const evaluatorInput = document.getElementById('orgChartKpiEvaluatorSelect');
-  const evaluateeInput = document.getElementById('orgChartKpiEvaluateeSelect');
-  const evaluatorNodeId = ocResolveKpiPositionInput('orgChartKpiEvaluatorDatalist', evaluatorInput.value);
-  const evaluateeNodeId = ocResolveKpiPositionInput('orgChartKpiEvaluateeDatalist', evaluateeInput.value);
-  if (!evaluatorNodeId) return alert('⛔ Vui lòng gõ tìm và BẤM CHỌN đúng 1 "Vị Trí Đánh Giá (cấp trên)" từ danh sách gợi ý.');
-  if (!evaluateeNodeId) return alert('⛔ Vui lòng gõ tìm và BẤM CHỌN đúng 1 "Vị Trí Được Đánh Giá" từ danh sách gợi ý.');
-  try {
-    await orgChartApiCall('POST', '/api/org-chart/kpi-flow', { evaluatorNodeId, evaluateeNodeId });
-  } catch (err) { return alert(`⛔ ${err.message}`); }
-  evaluatorInput.value = ''; evaluateeInput.value = '';
-  renderOrgChartKpiFlowTab();
-}
-async function removeOrgChartKpiFlowClick(rowId) {
-  if (!confirm('Gỡ quan hệ đánh giá này?')) return;
-  try {
-    await orgChartApiCall('DELETE', `/api/org-chart/kpi-flow/${rowId}`);
-  } catch (err) { return alert(`⛔ ${err.message}`); }
-  renderOrgChartKpiFlowTab();
-}
-
-// Tra cứu người đánh giá KPI theo nhân viên — nhận value dạng sdd "Tên — Phòng (username)".
-async function onOrgChartKpiLookupInput(rawValue) {
-  const resultEl = document.getElementById('orgChartKpiLookupResult');
-  const m = String(rawValue || '').match(/\(([^()]+)\)\s*$/);
-  if (!m) { resultEl.innerHTML = ''; return; }
-  const username = m[1].trim();
-  let data;
-  try {
-    data = await orgChartApiCall('GET', `/api/org-chart/kpi-evaluators/${encodeURIComponent(username)}`);
-  } catch (err) { resultEl.innerHTML = `<p class="text-red-600">⛔ ${escapeHtml(err.message)}</p>`; return; }
-  const result = data.result;
-  if (!result) { resultEl.innerHTML = '<p class="text-amber-700">⚠️ Nhân viên này không khớp vị trí nào trong cây đang áp dụng.</p>'; return; }
-  if (!result.evaluatorGroups.length) { resultEl.innerHTML = `<p class="text-gray-600">Vị trí: <strong>${escapeHtml(result.positionName)}</strong> — chưa cấu hình người đánh giá.</p>`; return; }
-  resultEl.innerHTML = `<p class="text-gray-600 mb-1">Vị trí: <strong>${escapeHtml(result.positionName)}</strong></p>` +
-    result.evaluatorGroups.map(g => {
-      const names = g.evaluators.length ? g.evaluators.map(e => escapeHtml(e.name)).join(', ') : '<span class="text-amber-600">chưa có ai giữ vị trí này</span>';
-      return `<div>— ${escapeHtml(g.positionName)}: ${names}</div>`;
-    }).join('');
 }

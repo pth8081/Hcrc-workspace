@@ -58,7 +58,7 @@
          Chức" — chức năng giữ NGUYÊN, chỉ đổi tên theo yêu cầu người dùng "tách cơ cấu tổ chức ra khỏi
          định biên") / "Cây Sơ Đồ Tổ Chức" (MỚI 11/2026, cây Phòng Ban/Siêu Thị RIÊNG — xem
          lib/orgChartDiagramTree.js, HOÀN TOÀN TÁCH BIỆT khỏi cây Định Biên bên cạnh) / "Cấu Hình Đánh
-         Giá KPI" (luồng theo cặp vị trí, chỉ thao tác trên version đang APPLIED). -->
+         Giá KPI" (theo người, phòng, siêu thị, nhiều cấp; không theo version — lib/kpiFlow.js). -->
     <div id="orgChartSubTabsWrap" class="hidden flex flex-wrap items-center gap-2">
       <button type="button" id="btnOrgChartSubTree" data-op="setOrgChartSubTab" data-arg0="TREE" class="px-2.5 py-1.5 rounded text-xs font-bold bg-teal-700 text-white">🧩 Định Biên Nhân Sự</button>
       <button type="button" id="btnOrgChartSubDiagram" data-op="setOrgChartSubTab" data-arg0="DIAGRAM" class="px-2.5 py-1.5 rounded text-xs font-bold bg-gray-200 text-gray-700 hover:bg-gray-300">🖼️ Cây Sơ Đồ Tổ Chức</button>
@@ -124,39 +124,46 @@
       </div>
     </div>
 
-    <div id="orgChartKpiView" class="hidden space-y-4">
-      <div class="bg-teal-50 p-3 rounded border border-teal-200 space-y-1">
-        <p class="text-xs text-teal-800">Mặc định mỗi vị trí quản lý (Trưởng phòng/Giám đốc/TGĐ...) TỰ ĐỘNG đánh giá KPI các vị trí cấp dưới trực tiếp trong cây (nhãn "Tự động"). Có thể thêm quan hệ đánh giá THỦ CÔNG (chéo phòng ban, bỏ qua 1 cấp, hoặc đánh giá ma trận — 1 vị trí có nhiều người đánh giá), hoặc gỡ bớt quan hệ tự động không phù hợp. Chỉ áp dụng cho phiên bản cây ĐANG ÁP DỤNG.</p>
-      </div>
-      <div id="orgChartKpiPaneBar" class="hidden flex flex-wrap gap-x-4 gap-y-1 border-b"></div>
-      <div data-pane="FLOWS" class="bg-white p-3 rounded border space-y-2">
-        <h4 class="font-bold text-sm text-gray-700">➕ Thêm Quan Hệ Đánh Giá Thủ Công</h4>
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-          <div class="relative">
-            <label class="block text-xs font-semibold text-gray-600 mb-1">Vị Trí Đánh Giá (cấp trên)</label>
-            <input id="orgChartKpiEvaluatorSelect" data-sdd-list="orgChartKpiEvaluatorDatalist" autocomplete="off" placeholder="Gõ để tìm vị trí..." class="w-full border p-1.5 rounded text-xs bg-white">
-            <div id="orgChartKpiEvaluatorDatalist" class="hidden sdd-dropdown" data-sdd-dropdown></div>
+    <div id="orgChartKpiView" class="hidden">
+      <div class="space-y-4 text-xs">
+        <div id="kpiFlowTabs" class="flex flex-wrap gap-2"></div>
+        <p class="text-gray-600">Xét theo người trước, rồi mới theo phòng hoặc siêu thị. Người đã tách riêng thì quản lý phòng không đánh giá nữa.</p>
+        <p id="kpiFlowMsg" role="status" class="font-semibold empty:hidden"></p>
+        <p id="kpiFlowHrNote" class="font-semibold text-red-700 empty:hidden"></p>
+        <div data-flow-tab="HO" class="space-y-5">
+          <div class="space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2"><h3 class="font-bold text-sm text-gray-800">🏢 Theo Phòng</h3><button type="button" data-op="openHacFlowRule" data-arg0="DEPT" data-arg1="HO" class="hidden bg-teal-600 text-white px-3 py-1.5 rounded font-bold hover:bg-teal-700">➕ Thêm Phòng</button></div>
+            <div class="overflow-x-auto"><table class="w-full"><thead><tr class="border-b bg-gray-50"><th class="p-2 text-left">Phòng</th><th class="p-2 text-left">Các Cấp Đánh Giá</th><th class="p-2 text-left"></th></tr></thead><tbody id="kpiFlowDeptsHO"></tbody></table></div>
           </div>
-          <div class="relative">
-            <label class="block text-xs font-semibold text-gray-600 mb-1">Vị Trí Được Đánh Giá</label>
-            <input id="orgChartKpiEvaluateeSelect" data-sdd-list="orgChartKpiEvaluateeDatalist" autocomplete="off" placeholder="Gõ để tìm vị trí..." class="w-full border p-1.5 rounded text-xs bg-white">
-            <div id="orgChartKpiEvaluateeDatalist" class="hidden sdd-dropdown" data-sdd-dropdown></div>
+          <div class="space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2"><h3 class="font-bold text-sm text-gray-800">👤 Theo Người</h3><button type="button" data-op="openHacFlowRule" data-arg0="PERSON" data-arg1="HO" class="hidden bg-teal-600 text-white px-3 py-1.5 rounded font-bold hover:bg-teal-700">➕ Thêm Người</button></div>
+            <p class="text-gray-600">Dùng cho trưởng phòng, phó phòng và các trường hợp riêng.</p>
+            <div class="overflow-x-auto"><table class="w-full"><thead><tr class="border-b bg-gray-50"><th class="p-2 text-left">KPI Của Ai</th><th class="p-2 text-left">Các Cấp Đánh Giá</th><th class="p-2 text-left"></th></tr></thead><tbody id="kpiFlowPeopleHO"></tbody></table></div>
           </div>
         </div>
-        <div class="flex justify-end">
-          <button type="button" id="btnAddOrgChartKpiFlow" data-op="addOrgChartKpiFlowClick" class="bg-emerald-600 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-emerald-700">Thêm Quan Hệ</button>
+        <div data-flow-tab="STORE" class="hidden space-y-5">
+          <div class="space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2"><h3 class="font-bold text-sm text-gray-800">🏬 Theo Siêu Thị</h3><button type="button" data-op="openHacFlowRule" data-arg0="DEPT" data-arg1="STORE" class="hidden bg-teal-600 text-white px-3 py-1.5 rounded font-bold hover:bg-teal-700">➕ Thêm Siêu Thị</button></div>
+            <div class="overflow-x-auto"><table class="w-full"><thead><tr class="border-b bg-gray-50"><th class="p-2 text-left">Siêu Thị</th><th class="p-2 text-left">Các Cấp Đánh Giá</th><th class="p-2 text-left"></th></tr></thead><tbody id="kpiFlowDeptsSTORE"></tbody></table></div>
+          </div>
+          <div class="space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2"><h3 class="font-bold text-sm text-gray-800">👤 Theo Người</h3><button type="button" data-op="openHacFlowRule" data-arg0="PERSON" data-arg1="STORE" class="hidden bg-teal-600 text-white px-3 py-1.5 rounded font-bold hover:bg-teal-700">➕ Thêm Người</button></div>
+            <p class="text-gray-600">Dùng cho chính giám đốc siêu thị, cửa hàng trưởng và các trường hợp riêng.</p>
+            <div class="overflow-x-auto"><table class="w-full"><thead><tr class="border-b bg-gray-50"><th class="p-2 text-left">KPI Của Ai</th><th class="p-2 text-left">Các Cấp Đánh Giá</th><th class="p-2 text-left"></th></tr></thead><tbody id="kpiFlowPeopleSTORE"></tbody></table></div>
+          </div>
         </div>
-      </div>
-      <div data-pane="FLOWS" class="space-y-2">
-        <h4 class="font-bold text-sm text-gray-700">📋 Luồng Đánh Giá Hiện Tại</h4>
-        <div id="orgChartKpiFlowContainer" class="space-y-1.5"></div>
-      </div>
-      <div data-pane="LOOKUP" class="bg-white p-3 rounded border space-y-2">
-        <h4 class="font-bold text-sm text-gray-700">🔍 Tra Cứu Người Đánh Giá Theo Nhân Viên</h4>
-        <div class="relative">
-          <input id="orgChartKpiLookupInput" data-sdd-list="systemUsersDatalist" autocomplete="off" data-op-input="onOrgChartKpiLookupInput" data-arg-value="0" placeholder="Gõ tên hoặc tài khoản để tra cứu..." class="w-full border p-1.5 rounded text-xs">
+        <div data-flow-tab="CHECK" class="hidden space-y-5">
+          <div class="space-y-2">
+            <h3 class="font-bold text-sm text-gray-800">🔎 KPI Của Một Người Do Ai Đánh Giá</h3>
+            <input type="text" id="kpiFlowCheck" list="kpiFlowCheckList" data-op-change="checkHacFlow" placeholder="Gõ mã nhân viên hoặc họ tên rồi chọn" aria-label="Nhân viên cần tra cứu" class="w-full md:w-96 border p-1.5 rounded"><datalist id="kpiFlowCheckList"></datalist>
+            <div id="kpiFlowCheckResult" class="space-y-2"></div>
+          </div>
+          <div class="space-y-2">
+            <h3 class="font-bold text-sm text-gray-800">⚠️ Chưa Có Quản Lý Đánh Giá</h3>
+            <p id="kpiFlowMissingNote" class="text-gray-600"></p>
+            <div class="overflow-x-auto"><table class="w-full"><thead><tr class="border-b bg-gray-50"><th class="p-2 text-left">Đơn Vị</th><th class="p-2 text-left">Số Người</th><th class="p-2 text-left">Lý Do</th><th class="p-2 text-left"></th></tr></thead><tbody id="kpiFlowMissing"></tbody></table></div>
+          </div>
         </div>
-        <div id="orgChartKpiLookupResult" class="text-xs"></div>
       </div>
     </div>
   

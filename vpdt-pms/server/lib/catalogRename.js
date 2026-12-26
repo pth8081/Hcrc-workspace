@@ -656,16 +656,18 @@ async function cascadeSubmissionTypeRename(oldLabel, newLabel) {
     (item.type === oldLabel ? { ...item, type: newLabel } : item));
 }
 
-// Quy Trình Duyệt Công & Phép (lib/attendanceFlow.js) lưu phòng/siêu thị, chức danh, tài khoản theo tên.
+// Quy Trình Duyệt Công & Phép (lib/attendanceFlow.js) và Cấu Hình Đánh Giá KPI (lib/kpiFlow.js) lưu phòng/siêu thị, chức danh, tài khoản theo tên, cùng một dạng cấu hình.
 async function renameInAttendanceFlow(field, oldValue, newValue) {
   // Không nằm trong defaults.js (để không ghi được qua /api/data), nên có thể chưa có dòng.
   const { CONFIG_KEY, DEFAULT_CONFIG, norm, renameInConfig } = require('./attendanceFlow');
-  if (!(await getAppDataValue(CONFIG_KEY))) {
-    // Chưa ai lưu cấu hình: chỉ cần ghi lại khi đổi đúng chức danh mặc định (Giám đốc siêu thị, Cửa hàng trưởng), nếu không siêu thị mất người duyệt.
-    if (field !== 'jobTitle' || !DEFAULT_CONFIG.storeLevels.some(l => l.titles.some(t => norm(t) === norm(oldValue)))) return;
-    await setAppDataValueIfMissing(CONFIG_KEY, DEFAULT_CONFIG);
+  for (const key of [CONFIG_KEY, require('./kpiFlow').CONFIG_KEY]) {
+    if (!(await getAppDataValue(key))) {
+      // Chưa ai lưu cấu hình: chỉ cần ghi lại khi đổi đúng chức danh mặc định (Giám đốc siêu thị, Cửa hàng trưởng), nếu không siêu thị mất người duyệt.
+      if (field !== 'jobTitle' || !DEFAULT_CONFIG.storeLevels.some(l => l.titles.some(t => norm(t) === norm(oldValue)))) continue;
+      await setAppDataValueIfMissing(key, DEFAULT_CONFIG);
+    }
+    await withLockedAppDataValue(key, (cfg) => renameInConfig(cfg, field, oldValue, newValue));
   }
-  await withLockedAppDataValue(CONFIG_KEY, (cfg) => renameInConfig(cfg, field, oldValue, newValue));
 }
 async function cascadeUsernameChangesToAttendanceFlow(renamed, deletedUsernames) {
   for (const { oldValue, newValue } of renamed || []) await renameInAttendanceFlow('username', oldValue, newValue);

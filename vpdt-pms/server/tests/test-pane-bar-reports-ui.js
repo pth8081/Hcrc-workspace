@@ -116,11 +116,6 @@ async function main() {
       await page.evaluate(async () => { const f = window.fetch; window.fetch = () => Promise.reject(new Error('mất mạng')); await loadHrpfReports(); window.fetch = f; });
       assert((await page.innerText('#hrpfReportSubOVERVIEW')).includes('⛔'), 'thấy lỗi');
     });
-    await run.run('Cơ Cấu Tổ Chức → KPI: 2 tab con', async () => {
-      await open('orgChart');
-      await page.evaluate(() => { document.getElementById('orgChartSubTabsWrap').classList.remove('hidden'); setOrgChartSubTab('KPI'); });
-      await walk('orgChartKpi', 'orgChartKpiPaneBar', 'orgChartKpiView', ['FLOWS', 'LOOKUP'], '#orgChartKpiView', '6-kpi');
-    });
     await run.run('Mọi khối data-pane đều có tab con dẫn tới, không lỗi JS', async () => {
       const orphan = await page.evaluate(() => Object.entries(PANE_GROUPS).flatMap(([n, g]) => {
         const keys = Object.values(g.panes).flat().map(([k]) => k);
