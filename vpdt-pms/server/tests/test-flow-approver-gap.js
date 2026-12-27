@@ -71,7 +71,9 @@ const eq = assert.strictEqual;
   await test('Hồ sơ đã nghỉ việc mà tài khoản chưa khoá: phiếu vẫn chờ người đó như cũ nhưng có báo; vào làm lại thì không', async () => {
     const profiles = w.appData.employeeProfiles; try {
       w.appData.employeeProfiles = profiles.map(p => (p.username === 'tp' ? { ...p, status: 'INACTIVE' } : p)); const r = await leave('nv', '22'); eq(r.item.waitingFor, 'Lê Thu Hà', 'cách chọn người duyệt không đổi'); assert.match(r.notice, /Bước 1: Lê Thu Hà đã nghỉ việc nhưng chưa khoá tài khoản/); eq(admin().length, 1);
-      const f = gap.scan(w.appData); eq(f.length, 1); eq(f[0].severity, 'CRITICAL'); w.appData.employeeProfiles.push({ employeeCode: 'BL99', username: 'tp', status: 'ACTIVE' }); eq(gap.scan(w.appData).length, 0); assert(!(await leave('nv2', '22')).notice);
+      const f = gap.scan(w.appData); eq(f.length, 1); eq(f[0].severity, 'CRITICAL'); w.appData.employeeProfiles.push({ employeeCode: 'BL99', username: 'tp', status: 'ACTIVE' }); eq(gap.scan(w.appData).length, 0); assert(!(await leave('nv2', '22')).notice); w.appData.employeeProfiles.at(-1).status = 'DRAFT'; eq(gap.scan(w.appData).length, 1, 'hồ sơ Nháp là chưa đi làm');
+      w.appData.employeeProfiles = profiles.map(p => (['hr', 'ns'].includes(p.username) ? { ...p, status: 'INACTIVE' } : p)); assert(gap.scan(w.appData).some(f => f.stepName === 'Nhân Sự' && /Nhân Sự A đã nghỉ việc/.test(f.reason))); assert.match((await leave('st', '23')).notice, /Nhân Sự: Nhân Sự A đã nghỉ việc/);
+      openKpi(rules([lv('A', [], ['tp'])], { dept: '', titles: [], usernames: ['ns'] })); assert.match((await submitKpi('nv')).notice, /Nhân Sự: Nhân Sự B đã nghỉ việc/);
     } finally { w.appData.employeeProfiles = profiles; }
   });
   await test('Quét: đổi danh sách người trong dòng, tạo kỳ KPI mới không báo lại chỗ cũ; phòng mà ai cũng có dòng riêng thì không báo', async () => {

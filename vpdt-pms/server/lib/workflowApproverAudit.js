@@ -317,7 +317,7 @@ function auditWorkflowApproverGaps(appData) {
 // bản chất lỗ hổng) — chỉ gồm phần ĐỊNH DANH lỗ hổng.
 function computeFindingsSignature(findings) {
   const parts = (findings || [])
-    .map(f => `${f.module}::${f.scopeLabel}::${f.stepOrder ?? ''}::${f.severity}`)
+    .map(f => `${f.module}::${f.id || f.scopeLabel}::${f.stepOrder ?? ''}::${f.severity}`)
     .sort();
   return parts.join('|');
 }

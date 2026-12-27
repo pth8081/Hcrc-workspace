@@ -22,10 +22,10 @@ function whyGone(username, ctx, can = ctx.can) {
 const goneText = (username, ctx, can) => `${ctx.ix.byName.has(username) ? nameOf(ctx.ix.byName.get(username)) : username === '(đã xoá)' ? 'Một người' : username} ${whyGone(username, ctx, can)}`;
 const canHr = (ctx) => (u) => kpiFlow.namedHr({ usernames: [u.username], titles: [], dept: '' }, ctx).length > 0;
 
-// Hồ sơ nhân viên đã nghỉ việc mà tài khoản chưa khoá: phiếu vẫn chờ người này nên cũng phải báo. Có hồ sơ nào còn làm (vào làm lại) thì không tính.
+// Hồ sơ nhân viên đã nghỉ việc mà tài khoản chưa khoá: phiếu vẫn chờ người này nên cũng phải báo. Có hồ sơ nào còn làm (vào làm lại) thì không tính; hồ sơ Nháp là chưa đi làm.
 const LEFT_JOB = 'đã nghỉ việc nhưng chưa khoá tài khoản, phiếu vẫn chờ người này';
 function resignedOf(profiles) {
-  const on = new Set(), off = new Set(); for (const p of profiles || []) if (p?.username) (p.status === 'INACTIVE' ? off : on).add(p.username);
+  const on = new Set(), off = new Set(); for (const p of profiles || []) if (p?.username && p.status !== 'DRAFT') (p.status === 'INACTIVE' ? off : on).add(p.username);
   return new Set([...off].filter(n => !on.has(n)));
 }
 // Một bước khai trong cấu hình, xét ở một phòng/siêu thị. → { gone: [câu], left: số người còn duyệt được, locked: [câu] người giữ chức danh nhưng không duyệt được, stuck: [câu] người đã nghỉ việc mà phiếu vẫn chờ, waiting: cả bước chỉ còn những người đó }
@@ -56,7 +56,7 @@ function scanConfig(out, base, ctx, resigned, block) {
   }
   const own = new Set(c.deptRules.flatMap(r => r.depts)), stores = inBlock(true) ? [...storeDepts].filter(d => !own.has(d)) : [];
   if (stores.length) { c.storeLevels.forEach((l, i) => (l.titles.length ? stores.forEach(d => add(`S:${d}`, d, i + 1, checkLevel(l, [d], ctx, ctx.can, resigned), l.titles)) : add('S', 'Mọi siêu thị', i + 1, checkLevel(l, [], ctx, ctx.can, resigned), l.titles))); if (c.storeHr) add('S', 'Mọi siêu thị', 'HR', checkLevel(c.storeHr, c.storeHr.dept ? [c.storeHr.dept] : [], ctx, canHr(ctx), resigned), c.storeHr.titles); }
-  if (!block && !flow.hrUsers(ctx).length) out.push({ id: `${base.key}|HR`, scope: 'Nhân Sự', module: base.module, moduleLabel: base.label, scopeLabel: `${base.label} — Nhân Sự`, stepOrder: 99, stepName: 'Nhân Sự', severity: 'CRITICAL', reason: `Chưa có ai có quyền ${base.kpi ? 'KPI: Quản Lý hoặc Quản lý Nhân Sự' : 'Quản Lý Công/Phép'} đang dùng được, phiếu tới bước này không ai xử lý.` });
+  const hr = flow.hrUsers(ctx); if (!block && hr.every(u => resigned.has(u.username))) out.push({ id: `${base.key}|HR`, scope: 'Nhân Sự', module: base.module, moduleLabel: base.label, scopeLabel: `${base.label} — Nhân Sự`, stepOrder: 99, stepName: 'Nhân Sự', severity: 'CRITICAL', reason: hr.length ? `${hr.map(u => `${nameOf(u)} ${LEFT_JOB}`).join('; ')}.` : base.kpi ? 'Chưa có ai có quyền KPI: Quản Lý hoặc Quản lý Nhân Sự. Phòng nào chưa chọn người Nhân Sự thì phiếu tới bước này không ai xác nhận.' : 'Chưa có ai có quyền Quản Lý Công/Phép đang dùng được, phiếu tới bước này không ai xử lý.' });
 }
 // Chưa từng lưu cấu hình thì chưa dùng, không báo. Kỳ KPI giữ bản riêng: xét cả kỳ đang chuẩn bị và đang mở.
 function scan(appData) {
@@ -92,9 +92,10 @@ async function firstToday(key) {
 async function announce(req, { person, ctx, label, kpi = false, managers = true, next = '' }) {
   try {
     if (!person) return '';
-    const gaps = managers ? skippedOf(person, ctx, resignedOf(await getAppDataValue('employeeProfiles'))) : [];
+    const resigned = resignedOf(await getAppDataValue('employeeProfiles')), gaps = managers ? skippedOf(person, ctx, resigned) : [];
     // Người Nhân Sự duy nhất được chọn lại chính là người gửi thì không phải họ đã nghỉ: không báo.
     if (kpi && kpiFlow.hrOf(person, ctx).lost) { const { rule } = flow.ruleOf(person, ctx.config), hr = rule ? rule.hr : ctx.config.storeHr, r = checkLevel(hr, hr.dept ? [hr.dept] : [], ctx, canHr(ctx)), who = [...r.gone, ...r.locked]; gaps.push(`Nhân Sự: ${who.length ? who.join('; ') : `chưa có ai giữ chức danh ${hr.titles.join(', ')}`}`); }
+    else { const hr = kpi ? kpiFlow.hrOf(person, ctx).users : flow.hrUsers(ctx, person.username); if (hr.length && hr.every(u => resigned.has(u.username))) gaps.push(`Nhân Sự: ${hr.map(u => `${nameOf(u)} ${LEFT_JOB}`).join('; ')}`); }
     if (!gaps.length) return '';
     if (await firstToday(`${kpi ? 'KPI' : 'ATT'}|${person.dept || ''}|${gaps.join('|')}`)) { await tellAdmins(req.allUsers, `⚠️ Thiếu người duyệt: ${label}`, `${nameOf(req.freshUser)} (${person.dept || 'chưa có đơn vị'}) vừa gửi ${label}. ${gaps.join('. ')}. Vui lòng khai lại người duyệt.`); log(req, label, `${person.dept || ''}: ${gaps.join('. ')}`); }
     return `Người duyệt không còn trong quy trình. ${gaps.join('. ')}. ${next ? `Phiếu đang chờ ${next}. ` : ''}${adminsOf(req.allUsers).length ? 'Quản trị viên đã được báo để khai lại.' : 'Vui lòng báo Nhân Sự khai lại.'}`;
