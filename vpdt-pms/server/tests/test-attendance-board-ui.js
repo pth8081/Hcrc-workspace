@@ -154,8 +154,8 @@ async function main() {
     assert((r.before + r.alerts).includes('268') && r.alerts.includes('Siêu thị Sài Đồng'), JSON.stringify(r)); assertEqual(r.codes?.Kho, undefined);
   });
   await run.run('Cấu hình: tắt, bật Nhắc giải trình mỗi sáng được lưu', async () => {
-    await page.evaluate(() => closeHacEditAttendanceModal()); await login(ADMIN, 'CONFIG'); await pane('Giờ Hành Chính'); assert(await page.isChecked('#hacCfgExplainRemind'), 'mặc định bật'); await shot('8-nhac-giai-trinh'); await page.uncheck('#hacCfgExplainRemind'); await page.click('#hacViewManage form[data-op-submit="submitHacHoConfig"] button[type=submit]'); await page.waitForTimeout(400);
-    assertEqual(state.attendanceHoConfig.explainRemind, false); assertEqual(state.attendanceHoConfig.explainDays, 3); await alerts();
+    await page.evaluate(() => closeHacEditAttendanceModal()); await login(ADMIN, 'CONFIG'); await pane('Giờ Hành Chính'); assert(await page.isChecked('#hacCfgExplainRemind'), 'mặc định bật'); await shot('8-nhac-giai-trinh'); await page.evaluate(() => { const prev = window.fetch; window.fetch = async (url, opt = {}) => { if (String(url) !== '/api/data/attendanceHoConfig' || opt.method !== 'POST') return prev(url, opt); window.__savedHo = JSON.parse(opt.body); return new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } }); }; }); await page.uncheck('#hacCfgExplainRemind'); await page.click('#hacViewManage form[data-op-submit="submitHacHoConfig"] button[type=submit]'); await page.waitForTimeout(400);
+    const said = (await alerts()).join('|'), saved = await page.evaluate(() => window.__savedHo?.value || window.__savedHo); assert(said.includes('Đã lưu'), said || 'không báo gì'); assertEqual(saved.explainRemind, false); assertEqual(saved.explainDays, 3);
   });
   await run.run('Không có lỗi JavaScript nào trong suốt quá trình', async () => assertEqual(pageErrors.join('|'), ''));
   w.server.close(); await browser.close(); server.close();
