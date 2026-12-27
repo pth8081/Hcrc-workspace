@@ -285,7 +285,7 @@ async function resumeChecklistSubmission(submissionId) {
   openChecklistSubmissionForm(id); return true;
 }
 async function fetchMyChecklist(id) {
-  const res = await fetch(`/api/checklist/submissions/${id}/mine`); if (res.status === 401) handleSessionExpired();
+  const res = await checklistInTime(fetch(`/api/checklist/submissions/${id}/mine`)); if (res.status === 401) handleSessionExpired();
   const d = await res.json().catch(() => ({})); if (!res.ok) throw Object.assign(new Error(d.error || 'Không tải được bài, vui lòng kiểm tra mạng rồi thử lại'), { status: res.status }); return d.item;
 }
 async function reviewChecklistSubmission(submissionId) { if (await resumeChecklistSubmission(submissionId) && checklistActiveSubmission?.id === Number(submissionId)) enterChecklistReviewMode(); }
@@ -323,11 +323,13 @@ const checklistIsAudit = () => checklistActiveTemplateForSubmission?.templateKin
 let checklistPhotoBusy = 0; // số lượt ảnh đang tải lên
 function checklistPhotosPending() { if (checklistPhotoBusy) alert('⏳ Ảnh đang tải lên, vui lòng chờ xong rồi bấm lại.'); return checklistPhotoBusy > 0; }
 let checklistEdits = 0; // số lần sửa điểm, chữ chưa lưu
+let CHECKLIST_NET_MS = 25000; // mạng treo quá lâu thì coi là lỗi, mở lại màn hình cho người dùng bấm lại
+const checklistInTime = (job) => { let t; return Promise.race([job, new Promise((_, no) => { t = setTimeout(() => no(new Error('Mạng quá chậm, chưa nhận được trả lời. Vui lòng thử lại')), CHECKLIST_NET_MS); })]).finally(() => clearTimeout(t)); };
 const checklistSaveIds = new Set(); // các lượt lưu từ chính cửa sổ này
 let checklistSaving = Promise.resolve(); // các lượt lưu xếp hàng, lượt sau dùng rev của lượt trước
 // Gửi nội dung bài VSATTP (answers hoặc finalize). Bị báo bản cũ mà lượt lưu cuối trên máy chủ là của chính cửa sổ này (mạng yếu, mất phản hồi) thì lấy rev mới và gửi lại.
 async function checklistSend(sub, path, extra) {
-  const go = () => { const saveId = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`; checklistSaveIds.add(saveId); return callWorkflowStyleAction(`/api/checklist/submissions/${sub.id}/${path}`, { deductions: sub.deductions || [], rev: sub.rev || 0, saveId, ...extra }); };
+  const go = () => { const saveId = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`; checklistSaveIds.add(saveId); return checklistInTime(callWorkflowStyleAction(`/api/checklist/submissions/${sub.id}/${path}`, { deductions: sub.deductions || [], rev: sub.rev || 0, saveId, ...extra })); };
   try { return (await go()).item; } catch (err) {
     const now = await fetchMyChecklist(sub.id).catch(() => null);
     if (!now || !checklistSaveIds.has(now.saveId)) throw err;
@@ -345,7 +347,9 @@ function checklistStoreDraft(extra) {
   }, job = checklistSaving.then(run); checklistSaving = job.catch(() => {}); return job;
 }
 // Khoá ô nhập trong lúc lưu rồi đóng, để không gõ thêm phần sẽ bị mất.
-async function checklistFrozen(fn) { const el = document.getElementById('checklistSubmissionFormWrap'); el.inert = true; try { return await fn(); } finally { el.inert = false; } }
+async function checklistFrozen(fn) { const el = document.getElementById('checklistSubmissionFormWrap'); el.inert = true;
+  const note = document.createElement('div'); note.id = 'checklistSavingNote'; note.setAttribute('role', 'status'); note.className = 'fixed bottom-4 right-4 z-50 bg-amber-500 text-white text-sm font-bold rounded shadow-lg px-4 py-2'; note.textContent = '⏳ Đang lưu…'; document.body.appendChild(note);
+  try { return await fn(); } finally { el.inert = false; note.remove(); } }
 // Rời bài VSATTP đang mở (đóng, mở bài khác): lưu phần chưa lưu. → false: ở lại bài.
 async function checklistLeaveActive() {
   if (!checklistActiveSubmission || !checklistIsAudit()) return true;
