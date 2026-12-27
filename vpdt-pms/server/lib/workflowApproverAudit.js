@@ -15,8 +15,8 @@
 // lib/workflowEngine.js::MODULE_CONFIGS (Tài Liệu/Văn Bản Trình/Xe/VP Mua+Sửa/VPP/Hợp Đồng(Phê Duyệt+
 // Quản Lý)/Phê Duyệt Giá(Bán Lẻ+Bán Buôn)/Ngân Sách/Đặt Hàng(Siêu Thị+HO)/Thanh Toán) + "Nhóm Phê Duyệt"
 // (submissionApprovalGroups/contractApprovalGroups) + "Nhóm Phê Duyệt Cuối" (10 cặp
-// extraApprovalGroups_*/extraApprovalLevels_*). CHƯA quét: Nhân Sự (Onboarding/Offboarding), Nghỉ Phép/
-// Đổi Ca, Đồng Phục, Đào Tạo, Giấy Phép, Phòng Họp (dùng cơ chế duyệt RIÊNG, không đi qua MODULE_CONFIGS)
+// extraApprovalGroups_*/extraApprovalLevels_*). Từ v33.19 quét thêm Nghỉ Phép/Đổi Ca/Làm Thêm
+// và Đánh Giá KPI. CHƯA quét: Nhân Sự (Onboarding/Offboarding), Đồng Phục, Đào Tạo, Giấy Phép, Phòng Họp (dùng cơ chế duyệt RIÊNG, không đi qua MODULE_CONFIGS)
 // — cũng KHÔNG quét budgetApprovedDeptWorkflows (bước Phê Duyệt Ngân Sách CUỐI, canDecideBudgetLineFinal()
 // ở lib/recordActions.js): phòng ban CHƯA cấu hình ở đây là TRẠNG THÁI HỢP LỆ CÓ CHỦ Ý (fallback về
 // budgetManage xử lý được, xem chú thích ngay tại hàm đó), không phải lỗ hổng — quét sẽ chỉ tạo báo động
@@ -306,6 +306,8 @@ function auditWorkflowApproverGaps(appData) {
   try { auditItPrice(out, appData); } catch (err) { console.error('⛔ [Audit Quy Trình] auditItPrice lỗi:', err.message); }
   try { auditOperationOrders(out, appData); } catch (err) { console.error('⛔ [Audit Quy Trình] auditOperationOrders lỗi:', err.message); }
   try { auditApprovalGroups(out, appData); } catch (err) { console.error('⛔ [Audit Quy Trình] auditApprovalGroups lỗi:', err.message); }
+  // Công & Phép, Làm Thêm, Đánh Giá KPI (v33.19): cấu hình riêng, xem lib/flowApproverGap.js.
+  try { out.push(...require('./flowApproverGap').scan(appData)); } catch (err) { console.error('⛔ [Audit Quy Trình] công phép, KPI lỗi:', err.message); }
   return out;
 }
 
@@ -315,7 +317,7 @@ function auditWorkflowApproverGaps(appData) {
 // bản chất lỗ hổng) — chỉ gồm phần ĐỊNH DANH lỗ hổng.
 function computeFindingsSignature(findings) {
   const parts = (findings || [])
-    .map(f => `${f.module}::${f.scopeLabel}::${f.stepOrder ?? ''}::${f.severity}`)
+    .map(f => `${f.module}::${f.id || f.scopeLabel}::${f.stepOrder ?? ''}::${f.severity}`)
     .sort();
   return parts.join('|');
 }

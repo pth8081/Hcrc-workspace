@@ -12,11 +12,22 @@ const context = (saved, users) => flow.context(saved, users, OPTS);
 // → [{ step, users }] theo thứ tự cấp, không gồm cấp cuối Nhân Sự. Cấp chưa có ai thì bỏ qua.
 const evaluatorsOf = (person, ctx) => flow.planOf(person, ctx).steps.filter(x => x.users.length).map(x => ({ step: x.no, users: x.users }));
 
+// Ai xác nhận bước Nhân Sự của một người (v33.18). Dòng cấu hình áp cho người đó (theo người → phòng, siêu thị → mặc định siêu thị) có chọn Nhân Sự thì CHỈ những người được chọn,
+// không cần quyền gì thêm. Không chọn, hoặc người được chọn không còn ai làm được (nghỉ, khoá tài khoản, là chính người được đánh giá) thì dùng mọi người có quyền quản lý KPI, để phiếu không bị treo.
+// → { users, picked: đang theo người được chọn, lost: có chọn nhưng không còn ai làm được (người duy nhất được chọn là chính người này thì không tính) }
+const namedHr = (hr, ctx) => [...new Set([...hr.usernames.map(n => ctx.ix.byName.get(n)).filter(Boolean), ...(hr.dept ? flow.holders(hr.dept, hr.titles, ctx) : [])])].filter(u => ctx.can(u) && require('./recordViewScope').hasModuleAccessServer(u, 'kpiReview')); // bị khoá module Đánh Giá KPI thì không bấm xác nhận được
+function hrOf(person, ctx) {
+  const c = ctx.config, { rule } = person ? flow.ruleOf(person, c) : {}, hr = !person ? null : rule ? rule.hr : flow.isStore(person) ? c.storeHr : null;
+  const named = hr ? namedHr(hr, ctx) : [], users = named.filter(u => u.username !== person.username);
+  return users.length ? { users, picked: true, lost: false } : { users: flow.hrUsers(ctx, person?.username), picked: false, lost: !!hr && !named.length };
+}
+const isHrOf = (person, user, ctx) => hrOf(person, ctx).users.some(u => u.username === user.username);
+
 // KPI của một người do ai đánh giá, để hiện ở ô tra cứu.
 function checkOf(person, ctx) {
   const chain = evaluatorsOf(person, ctx).map(x => ({ step: x.step, names: x.users.map(u => `${u.name || u.username}${u.jobTitle ? `, ${u.jobTitle}` : ''}`) }));
-  chain.push({ hr: true, names: ['Nhân Sự'], nobody: !flow.hrUsers(ctx, person.username).length });
+  const hr = hrOf(person, ctx); chain.push({ hr: true, names: hr.picked ? hr.users.map(u => `${u.name || u.username}${u.jobTitle ? `, ${u.jobTitle}` : ''}`) : ['Nhân Sự'], nobody: !hr.users.length });
   return { name: person.name || person.username, dept: person.dept || '', reason: flow.planOf(person, ctx).reason, kinds: [{ kind: 'KPI', label: 'Đánh giá KPI', chain }] };
 }
 
-module.exports = { isManager, CONFIG_KEY, WORDS, OPTS, context, evaluatorsOf, checkOf };
+module.exports = { hrOf, isHrOf, namedHr, isManager, CONFIG_KEY, WORDS, OPTS, context, evaluatorsOf, checkOf };

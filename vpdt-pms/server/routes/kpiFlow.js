@@ -9,7 +9,7 @@ const kpi = require('../lib/kpiFlow');
 // Cùng quyền với màn cũ (routes/orgChart.js canView, canManageKpiFlow): quản trị không tự có quyền ở nhóm Nhân Sự.
 const canView = (u) => !!(u?.perms?.orgChartManage || kpi.isManager(u) || u?.perms?.kpiFlowConfigManage);
 const { router, wrap } = buildFlowRouter({
-  path: '/api/kpi-flow', key: kpi.CONFIG_KEY, name: 'Cấu Hình Đánh Giá KPI', logModule: 'SYSTEM', words: kpi.WORDS, context: kpi.context,
+  path: '/api/kpi-flow', key: kpi.CONFIG_KEY, name: 'Cấu Hình Đánh Giá KPI', logModule: 'SYSTEM', words: kpi.WORDS, context: kpi.context, hrPick: kpi,
   gapText: (steps) => `Cấp ${steps} chưa có ai đánh giá, đang bỏ qua cấp này`,
   access: (u) => (hasModuleAccessServer(u, 'orgChart') && hasModuleAccessServer(u, 'orgChartKpi') && canView(u) ? null : 'Bạn không có quyền xem Cấu Hình Đánh Giá KPI'),
   canEdit: (u) => !!(u?.perms?.orgChartManage || u?.perms?.kpiFlowConfigManage || u?.perms?.kpiManage)

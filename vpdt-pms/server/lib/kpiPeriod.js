@@ -54,8 +54,8 @@ const setFlow = (saved, month, block, fn, user, at) => change(saved, month, bloc
 
 // Dòng nào khác với cấu hình gốc (base). → { deptRules: [id], personRules: [id] }
 function changedRules(config, base) {
-  const chain = (levels) => JSON.stringify(levels.map(l => [[...l.titles].sort(), [...l.usernames].sort()])), out = {};
-  for (const [key, field] of [['deptRules', 'depts'], ['personRules', 'people']]) { const old = new Map(base[key].flatMap(r => r[field].map(x => [x, chain(r.levels)]))); out[key] = config[key].filter(r => r[field].some(x => old.get(x) !== chain(r.levels))).map(r => r.id); }
+  const pick = (l) => [[...l.titles].sort(), [...l.usernames].sort()], chain = (r) => JSON.stringify([r.levels.map(pick), r.hr ? [r.hr.dept, ...pick(r.hr)] : null]), out = {};
+  for (const [key, field] of [['deptRules', 'depts'], ['personRules', 'people']]) { const old = new Map(base[key].flatMap(r => r[field].map(x => [x, chain(r)]))); out[key] = config[key].filter(r => r[field].some(x => old.get(x) !== chain(r))).map(r => r.id); }
   return out;
 }
 // Đổi tên phòng, chức danh, tài khoản (lib/catalogRename.js) áp dụng cho mọi kỳ.

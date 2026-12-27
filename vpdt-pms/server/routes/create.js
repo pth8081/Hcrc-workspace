@@ -499,17 +499,21 @@ router.post('/:module', async (req, res) => {
       const view = require('../lib/attendanceFlow').viewLeave(record, freshUser, appData), day = (d) => d.split('-').reverse().join('/');
       await require('../lib/notifications').notifyUsers(view.waitingUsernames, 'LEAVE', `Đơn nghỉ của ${freshUser.name || freshUser.username} cần bạn duyệt`, `${day(record.fromDate)} – ${day(record.toDate)}`, '/hrAttendance')
         .catch(e => console.error('⛔ Nghỉ Phép: không gửi được thông báo —', e.message));
-      return res.json({ ok: true, item: view });
+      const flow = require('../lib/attendanceFlow'), ctx = flow.context(appData[flow.CONFIG_KEY], appData.users);
+      const notice = await require('../lib/flowApproverGap').announce(req, { person: ctx.ix.byName.get(freshUser.username), ctx, label: 'đơn nghỉ', managers: record.approval?.step1 !== false, next: view.waitingFor });
+      return res.json({ ok: true, item: view, notice });
     }
     if (moduleKey === 'leaveBalances' && (appData.employeeProfiles || []).some(p => p.employeeCode === record.employeeCode && p.username === freshUser.username)) await require('../lib/attendanceSelfEdit').warnSelfEdit(req, req.allUsers, String(record.year), 'tạo quỹ phép của mình');
     if (moduleKey === 'shiftSwapRequests') {
       const flow = require('../lib/attendanceFlow'), ctx = flow.context(appData[flow.CONFIG_KEY], appData.users), roster = (appData.shiftRoster || []).find(r => r.id === record.requesterRosterId);
       const to = flow.swapApprovers(ctx.users.find(u => u.username === freshUser.username) || freshUser, roster?.storeCode, (appData.employeeProfiles || []).find(p => p.employeeCode === record.targetEmployeeCode)?.username, ctx);
       await require('../lib/notifications').notifyUsers(to, 'LEAVE', `Yêu cầu đổi ca của ${freshUser.name || freshUser.username} cần bạn duyệt`, roster ? `Ca ngày ${roster.workDate.split('-').reverse().join('/')}` : '', '/hrAttendance').catch(e => console.error('⛔ Đổi Ca: không gửi được thông báo —', e.message));
-      return res.json({ ok: true, item: { ...record, waitingUsernames: to } });
+      const notice = await require('../lib/flowApproverGap').announce(req, { person: ctx.ix.byName.get(freshUser.username), ctx, label: 'yêu cầu đổi ca' });
+      return res.json({ ok: true, item: { ...record, waitingUsernames: to }, notice });
     }
     res.json({ ok: true, item: record });
   } catch (err) {
+    await require('../lib/flowApproverGap').onError(req, err);
     if (err instanceof CreateError) return res.status(err.status).json({ error: err.message });
     // In đủ err.stack (trước đây chỉ err.message) — lỗi không mong đợi (không phải CreateError/HttpError)
     // rơi vào đây nghĩa là 1 exception THẬT (TypeError/lỗi SQL...), chỉ có .message thường không đủ để

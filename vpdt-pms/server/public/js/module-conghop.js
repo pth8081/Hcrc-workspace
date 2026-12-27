@@ -316,7 +316,7 @@ async function submitHacSwapRequest(e) {
     const result = await callCreateAction('shiftSwapRequests', { requesterRosterId, targetEmployeeCode, reason, customData });
     const newSwap = result.item;
     closeHacSwapRequestModal();
-    alert('✅ Đã gửi yêu cầu đổi ca, chờ Quản Lý Siêu Thị/HR duyệt.');
+    alert(`✅ Đã gửi yêu cầu đổi ca, chờ Quản Lý Siêu Thị/HR duyệt.${result.notice ? `\n\n⚠️ ${result.notice}` : ''}`);
     const swapApprovers = resolveHacSwapEmailRecipients(newSwap);
     if (swapApprovers.length) {
       notifyUsersByEmail('HR_SWAP', 'NOTIFY_APPROVAL_NEEDED', newSwap.id, swapApprovers,
@@ -914,11 +914,13 @@ async function submitHacExplain(e) {
   e.preventDefault();
   const type = document.getElementById('hacExplainType').value;
   const val = (id) => document.getElementById(id).value;
+  let sent;
   try {
-    await hacBoardApi('/explain', 'POST', { workDate: hacExplainRow.workDate, type, reason: val('hacExplainReason'), ...(type === 'FORGOT' ? Object.fromEntries(HAC_EXPLAIN_TIMES.map(([key, id]) => [key, val(id)])) : {}) });
+    sent = await hacBoardApi('/explain', 'POST', { workDate: hacExplainRow.workDate, type, reason: val('hacExplainReason'), ...(type === 'FORGOT' ? Object.fromEntries(HAC_EXPLAIN_TIMES.map(([key, id]) => [key, val(id)])) : {}) });
   } catch (err) { alert('⛔ ' + err.message); return; }
   closeHacExplainModal();
   showApprovalToast('✅ Đã gửi giải trình, chờ duyệt.');
+  if (sent?.notice) alert(`⚠️ ${sent.notice}`);
   await loadHacSelfBoard();
 }
 
@@ -937,7 +939,7 @@ function openHacPlan(workDate) {
 function closeHacPlan() { document.getElementById('hacPlanModal').classList.add('hidden'); }
 async function submitHacPlan(e) {
   e.preventDefault(); const btn = document.getElementById('hacPlanSubmit'), msg = document.getElementById('hacPlanMsg'), val = (id) => document.getElementById(id).value; if (btn.disabled) return; if (!val('hacPlanIn') && !val('hacPlanOut')) { msg.textContent = '⛔ Vui lòng nhập giờ sẽ đến hoặc giờ sẽ về.'; return; }
-  btn.disabled = true; try { const d = await hacBoardApi('/plan', 'POST', { workDate: val('hacPlanDate'), arrive: val('hacPlanIn'), leave: val('hacPlanOut'), reason: val('hacPlanReason') }); closeHacPlan(); showApprovalToast(`✅ Đã gửi đăng ký, chờ ${d.waitingFor || 'duyệt'}.`); await Promise.all([loadHacPlans(), loadHacSelfBoard()]); } catch (err) { msg.textContent = `⛔ ${err.message}`; } finally { btn.disabled = false; }
+  btn.disabled = true; try { const d = await hacBoardApi('/plan', 'POST', { workDate: val('hacPlanDate'), arrive: val('hacPlanIn'), leave: val('hacPlanOut'), reason: val('hacPlanReason') }); closeHacPlan(); showApprovalToast(`✅ Đã gửi đăng ký, chờ ${d.waitingFor || 'duyệt'}.`); if (d.notice) alert(`⚠️ ${d.notice}`); await Promise.all([loadHacPlans(), loadHacSelfBoard()]); } catch (err) { msg.textContent = `⛔ ${err.message}`; } finally { btn.disabled = false; }
 }
 async function cancelHacPlan(workDate) { if (!confirm(`Huỷ đăng ký ngày ${formatDateVN(workDate)}?`)) return; try { const d = await hacBoardApi('/plan/cancel', 'POST', { workDate }); showApprovalToast(d.kept ? `Đã huỷ thay đổi. Đăng ký đã duyệt trước đó vẫn còn: ${d.kept}.` : 'Đã huỷ đăng ký.'); } catch (err) { alert('⛔ ' + err.message); } await Promise.all([loadHacPlans(), loadHacSelfBoard()]); }
 
@@ -1688,10 +1690,10 @@ async function submitHacOvertime(e) {
   if (btn.disabled) return;
   btn.disabled = true;
   try {
-    const { item } = await hacOtApi('', 'POST', readHacOtForm());
+    const { item, notice } = await hacOtApi('', 'POST', readHacOtForm());
     hacOtPreviewSeq++;
     document.getElementById('hacOtForm').reset();
-    document.getElementById('hacOtPreview').textContent = `✅ Đã gửi đơn. Người duyệt: ${item.managerName || 'Nhân Sự'}.`;
+    document.getElementById('hacOtPreview').textContent = `✅ Đã gửi đơn. Người duyệt: ${item.managerName || 'Nhân Sự'}.${notice ? ` ⚠️ ${notice}` : ''}`;
     await loadHacOtSelf();
   } catch (err) { alert('⛔ ' + err.message); }
   btn.disabled = false;

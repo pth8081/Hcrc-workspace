@@ -24,6 +24,7 @@ const infoRequest = require('../lib/infoRequest');
 const esign = require('../lib/esign');
 const ot = require('../lib/overtime');
 const flow = require('../lib/attendanceFlow');
+const gap = require('../lib/flowApproverGap');
 const { setCredit } = require('../lib/leaveCredit');
 
 const router = express.Router();
@@ -148,7 +149,8 @@ router.post('/', wrap('', async (req, res) => {
   // Tắt bước 1: đơn vào thẳng danh sách Nhân Sự chốt, không cần ai duyệt trước.
   const approvers = record.status === 'PENDING' ? waitingFor(me, c).usernames : [];
   if (approvers.length) await notify(approvers, 'Đơn làm thêm cần bạn duyệt', text);
-  res.json({ ok: true, item: view(record, me, c) });
+  const item = view(record, me, c), notice = await gap.announce(req, { person: me.user, ctx: c.flow, label: 'đơn làm thêm', managers: record.approval?.step1 !== false, next: item.managerName || 'Nhân Sự' });
+  res.json({ ok: true, item, notice });
 }));
 router.post('/:id/cancel', wrap('/cancel', async (req, res) => {
   const c = await loadContext(req), me = myPerson(req, c);

@@ -15835,6 +15835,36 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.19 — Báo ngay khi người duyệt công phép, làm thêm, KPI đã nghỉ (01/01/2027)
+
+- **Khi người duyệt nghỉ**: tài khoản bị khoá hoặc xoá thì trong 10 phút mọi quản trị viên nhận thông báo ở chuông, ghi rõ người đó đang duyệt ở phòng nào, bước nào. Mỗi chỗ thiếu báo một lần; khai lại xong mà sau này thiếu tiếp thì báo lại. Áp dụng cho Quy Trình Duyệt của Công & Phép (nghỉ phép, nghỉ bù, giải trình, đi muộn về sớm, đổi ca, làm thêm), Cấu Hình Đánh Giá KPI, và các kỳ KPI đang chuẩn bị hoặc đang mở, gồm cả người Nhân Sự được chọn.
+- **Hồ sơ đã nghỉ việc mà tài khoản chưa khoá** cũng được báo. Lúc này phiếu vẫn chờ người đó, cần khoá tài khoản hoặc khai người khác. Offboarding hoàn tất thì tự khoá tài khoản; chấm dứt hợp đồng bằng tay thì phải tự khoá.
+- **Khi nhân viên gửi phiếu** mà có bước không còn ai duyệt: người gửi thấy ngay ai đã nghỉ và phiếu đang chờ ai; quản trị viên nhận thông báo "⚠️ Thiếu người duyệt". Cùng một chỗ thiếu thì quản trị viên nhận một lần mỗi ngày, để cả phòng cùng gửi phiếu không thành hàng trăm thông báo.
+- **Phiếu vẫn đi tiếp** sang bước sau, không bị chặn. Chỉ khi không còn ai duyệt được, kể cả Nhân Sự, thì mới chặn gửi, và quản trị viên cũng được báo. Các quy trình khác (tài liệu, hợp đồng, đặt hàng...) giữ như cũ: thiếu người ở bất kỳ bước nào cũng chặn gửi.
+- **Audit Quy Trình** (Hệ Thống → Quản Trị) và email cảnh báo hằng ngày có thêm công phép, làm thêm, KPI. **Nghiêm trọng**: bước không còn ai. **Cảnh báo**: có người đã nghỉ nhưng bước vẫn còn người khác duyệt.
+- Phòng chưa khai người duyệt thì đơn vẫn do Nhân Sự duyệt như trước, không tính là thiếu; xem ở tab Tra Cứu & Còn Thiếu.
+- **Sửa lỗi của 33.18**: quản lý cấp cuối cũng là người Nhân Sự duy nhất được chọn thì ghi được mã khen thưởng (người có quyền KPI: Quản Lý phê duyệt); màn Còn Thiếu không báo nhầm chính người được chọn; chuyển màn trong lúc đang tra cứu không còn lỗi.
+
+**Triển khai**: copy code, `pm2 restart`, không chạy SQL, không đổi `.env`. Nhắc người dùng tải lại trang. Lần chạy đầu quản trị viên nhận một thông báo và một email gộp mọi chỗ đang thiếu, gồm cả siêu thị chưa có ai giữ chức danh Giám đốc siêu thị hoặc Cửa hàng trưởng, nên danh sách có thể dài.
+
+## v33.18 — Cấu Hình KPI: chọn đích danh người Nhân Sự xác nhận cho từng phòng (01/01/2027)
+
+- **Bước Nhân Sự chọn được người**: ở hộp Sửa Cấu Hình Đánh Giá KPI, mục 2, bấm **Nhân Sự** rồi chọn **Theo chức danh** hoặc **Chọn người**, tick được nhiều. Làm được cho từng phòng, từng siêu thị, dòng mặc định của mọi siêu thị và từng nhóm người (Theo Người). Ví dụ: KPI của nhân viên do chuyên viên nhân sự xác nhận; KPI của các trưởng phòng thêm một dòng Theo Người, chọn trưởng phòng nhân sự.
+- **Theo chức danh** lấy người giữ chức danh đó trong phòng chọn ở ô "Chức danh thuộc phòng" (tự chọn sẵn phòng Nhân Sự), tên người đang giữ hiện ngay bên cạnh.
+- **Theo người được chọn, không theo quyền**: chỉ những người được chọn nhận phiếu, xác nhận, điều chỉnh, trả lại phiếu của phòng đó; không cần cấp thêm quyền KPI, nhưng tài khoản phải vào được module Đánh Giá KPI. Người có quyền KPI: Quản Lý mà không được chọn thì vẫn xem phiếu, vẫn tạo và khoá kỳ, không xác nhận thay được. Chọn nhiều người thì một người xác nhận là xong.
+- **Không chọn ai** thì như trước: mọi người có quyền KPI: Quản Lý hoặc Quản lý Nhân Sự đều xác nhận được. Người được chọn đã nghỉ, bị khoá tài khoản, hoặc là chính người được đánh giá thì hệ thống tạm dùng người có quyền để phiếu không bị treo, và báo ở tab Tra Cứu & Còn Thiếu.
+- **Kỳ KPI đã tạo giữ cấu hình riêng**: sửa cấu hình chung không đổi kỳ đang chạy. Muốn áp dụng cho kỳ này thì vào Đánh Giá KPI → Cấu Hình → 🗓️ Kỳ KPI, mở kỳ và sửa ở đó.
+
+**Triển khai**: copy code, `pm2 restart`, không chạy SQL, không đổi `.env`. Nhắc người dùng tải lại trang.
+
+## v33.17 — Đánh Giá KPI: chỉ cấp quản lý cuối gửi Nhân Sự (01/01/2027)
+
+- **Nút theo đúng từng bước**: nhân viên và quản lý đều tự đánh giá phiếu của mình rồi bấm **✅ Hoàn Thành Tự Đánh Giá & Gửi Quản Lý**. Các cấp quản lý trước thấy **✅ Xác Nhận Đánh Giá**, phiếu chuyển cho cấp tiếp theo. Chỉ cấp quản lý cuối cùng thấy **📨 Xác Nhận Hoàn Thành & Gửi Nhân Sự**. Nhân Sự thấy **✅ Nhân Sự Xác Nhận Hoàn Tất**, và chỉ bấm được khi các cấp quản lý đã xong. Phòng chỉ có một cấp quản lý thì cấp đó gửi thẳng Nhân Sự.
+- Trên nút có dòng cho biết bấm xong phiếu sang ai. Lịch sử phiếu và thông báo ghi rõ từng bước.
+- Thứ tự duyệt, cách tính điểm, chữ ký điện tử và quyền không đổi. Phiếu đang chờ đi tiếp bình thường.
+
+**Triển khai**: copy code, `pm2 restart`, không chạy SQL, không đổi `.env`. Nhắc người dùng tải lại trang.
+
 ## v33.16 — Nhân Sự chốt ca ngày lễ, cộng phép, xác nhận ngày nghỉ; phụ lục đổi lương (31/12/2026)
 
 - **Ca ngày lễ ở siêu thị** (Công & Phép → Quản Lý → ⏱️ Chốt Làm Thêm, lọc Loại "Ca ngày lễ"): nhân viên có ca và có chấm công vào ngày lễ thì tự có một dòng chờ chốt, không phải nộp đơn. Nhân Sự chọn **💰 Tính Lương**, **🌴 Nghỉ Bù** hoặc **🏖️ Cộng Phép** cho từng người hoặc nhiều người một lượt. Hệ thống không tự trả gì khi chưa chốt. Giờ máy tính chưa đúng (máy lỗi, quên chấm) thì bấm **✍️ Sửa Giờ** (trước đây tên là Nhập Giờ), ghi lý do rồi chốt. Ca đêm chỉ tính phần giờ nằm trong ngày lễ. Giờ đã tính ở một đơn làm thêm thì không chốt lần hai được, kể cả khi phân ca bổ sung sau. Ca dài có nghỉ giữa giờ thì khai mẫu ca gãy để không tính giờ nghỉ.
