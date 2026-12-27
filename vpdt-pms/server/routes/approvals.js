@@ -17,6 +17,7 @@
 // — xem cross-reference bắt buộc ở đầu 2 file đó), để client so sánh khoá cũ/mới và chỉ khi THẬT SỰ đổi
 // (không phải chỉ đổi ĐẾM — 1 hồ sơ xử lý xong + 1 hồ sơ mới phát sinh cùng nhịp poll có thể giữ nguyên
 // đếm nhưng đổi hẳn nội dung) mới trả giá tải lại GET /api/data đầy đủ.
+const crypto = require('crypto');
 const express = require('express');
 const router = express.Router();
 const { requireAuth, blockIfMustChangePassword } = require('../lib/auth');
@@ -114,7 +115,9 @@ router.get('/pending-signature', async (req, res) => {
     const keys = computeMyPendingApprovalKeys(req.freshUser, appData);
     const budgetSignature = computeMyPendingBudgetSignature(req.freshUser, budgetLines);
     const itSupportSignature = computeMyPendingItTicketSignature(req.freshUser, itSupportTickets);
-    res.json({ count: keys.length, keys, budgetSignature, itSupportSignature });
+    const { perms, dept, groupIds, permOverrides } = req.freshUser;
+    const permSignature = crypto.createHash('sha256').update(JSON.stringify([perms, dept, groupIds, permOverrides])).digest('hex').slice(0, 16);
+    res.json({ count: keys.length, keys, budgetSignature, itSupportSignature, permSignature });
   } catch (err) {
     sendServerError(res, 500, err, 'GET /api/approvals/pending-signature', 'Không thể tải danh sách hồ sơ chờ bạn duyệt');
   }

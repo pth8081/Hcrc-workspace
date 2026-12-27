@@ -38,7 +38,7 @@ if (startIdx === -1 || endIdx === -1) {
   console.error('FAIL: không tìm thấy isEmptyPermValue()/diffPerms()/mergePerms() trong public/js/core.js (marker đã đổi?)');
   process.exit(1);
 }
-const sandbox = {};
+const sandbox = { SELF_TAB_OF_MODULE: { hrAttendanceSelf: 'hrAttendance', hrPayrollSelf: 'hrPayroll' } }; // hằng ở đầu core.js, ngoài đoạn trích
 vm.createContext(sandbox);
 vm.runInContext(CORE_SRC.slice(startIdx, endIdx), sandbox, { filename: 'core.js (extracted perm merge helpers)' });
 const { diffPerms, mergePerms } = sandbox;

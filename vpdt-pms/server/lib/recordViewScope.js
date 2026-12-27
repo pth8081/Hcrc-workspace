@@ -2002,11 +2002,14 @@ const MODULE_ACCESS_PARENTS = {
   budget: 'office', payment: 'office',
   orgChart: 'hr', hrAudit: 'hr', kpiReview: 'hr'
 };
+// Phần "Của Tôi" của nhân viên: được vào module là có, không khoá riêng (v33.13). Khớp SELF_TAB_OF_MODULE ở public/js/core.js.
+const SELF_TAB_OF_MODULE = { hrAttendanceSelf: 'hrAttendance', hrPayrollSelf: 'hrPayroll' };
 function hasModuleAccessServer(user, moduleKey) {
   if (!user) return false;
   if (user.perms?.admin) return true;
   const ma = user.perms?.moduleAccess;
   if (!ma) return true;
+  moduleKey = SELF_TAB_OF_MODULE[moduleKey] || moduleKey;
   const parent = MODULE_ACCESS_PARENTS[moduleKey];
   if (parent && ma[parent] === false) return false;
   return ma[moduleKey] !== false;

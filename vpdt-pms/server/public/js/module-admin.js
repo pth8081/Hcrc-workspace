@@ -1754,8 +1754,8 @@ function renderModuleAccessNode(m, prefix, depth, wrapId) {
   return `
     <div class="flex items-center gap-1.5">
       <label class="flex items-center gap-1.5 ${labelCls} cursor-pointer">
-        <input type="checkbox" id="${prefix}_${m.key}" checked>
-        <span>${depth >= 2 ? '↳ ' : ''}${escapeHtml(m.label)}</span>
+        <input type="checkbox" id="${prefix}_${m.key}" checked ${SELF_TAB_OF_MODULE[m.key] ? 'disabled' : `data-op-change="onModuleAccessTick" data-arg0="${prefix}" data-arg1="${m.key}"`}>
+        <span>${depth >= 2 ? '↳ ' : ''}${escapeHtml(m.label)}${SELF_TAB_OF_MODULE[m.key] ? ' (luôn có khi được vào module)' : ''}</span>
       </label>
       ${subtreeTogglesHTML}
     </div>
@@ -1827,11 +1827,21 @@ function renderModuleAccessCheckboxes(containerId = 'moduleAccessCheckboxes', pr
 // cho cả nút toàn cục (wrapId = containerId, toàn bộ cây) lẫn nút riêng từng module gốc (wrapId = khối
 // module đó, xem renderModuleAccessCheckboxes()/renderModuleAccessNode() ở trên). checked truyền vào dạng
 // chuỗi "true"/"false" (data-arg* luôn là chuỗi) — ép lại thành boolean thật trước khi gán.
+// Module cha đang tắt thì module con có tick cũng không vào được: tick con là tick luôn các cấp cha.
+function onModuleAccessTick(prefix, key) {
+  const own = document.getElementById(`${prefix}_${key}`); if (!own) return;
+  if (!own.checked) return own.closest('label').querySelector('.ma-auto-on')?.remove();
+  for (let m = BUSINESS_MODULES.find(x => x.key === key); m?.parent; m = BUSINESS_MODULES.find(x => x.key === m.parent)) {
+    const cb = document.getElementById(`${prefix}_${m.parent}`); if (!cb || cb.checked) continue;
+    cb.checked = true; cb.closest('label').insertAdjacentHTML('beforeend', '<span class="ma-auto-on text-amber-700 font-bold">(vừa tự bật, xem lại các mục con khác)</span>');
+  }
+}
 function toggleModuleAccessSubtree(wrapId, checked) {
   const wrap = document.getElementById(wrapId);
   if (!wrap) return;
   const isChecked = checked === true || checked === 'true';
-  wrap.querySelectorAll('input[type="checkbox"]').forEach(cb => { cb.checked = isChecked; });
+  wrap.querySelectorAll('input[type="checkbox"]:not(:disabled)').forEach(cb => { cb.checked = isChecked; });
+  wrap.querySelectorAll('.ma-auto-on').forEach(el => el.remove());
 }
 
 function readModuleAccessFromForm(prefix = 'pModuleAccess') {
@@ -1847,7 +1857,8 @@ function populateModuleAccessForm(moduleAccess, prefix = 'pModuleAccess') {
   const ma = moduleAccess || defaultModuleAccess();
   BUSINESS_MODULES.forEach(m => {
     const cb = document.getElementById(`${prefix}_${m.key}`);
-    if (cb) cb.checked = ma[m.key] !== false;
+    if (!cb) return;
+    cb.checked = !!SELF_TAB_OF_MODULE[m.key] || ma[m.key] !== false; cb.closest('label')?.querySelector('.ma-auto-on')?.remove();
   });
 }
 

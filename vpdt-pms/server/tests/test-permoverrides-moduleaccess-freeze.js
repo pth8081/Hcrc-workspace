@@ -35,7 +35,7 @@ if (startIdx === -1 || endIdx === -1) {
 }
 const EXTRACTED_SRC = CORE_SRC.slice(startIdx, endIdx);
 
-const sandbox = {};
+const sandbox = { SELF_TAB_OF_MODULE: { hrAttendanceSelf: 'hrAttendance', hrPayrollSelf: 'hrPayroll' } }; // hằng ở đầu core.js, ngoài đoạn trích
 vm.createContext(sandbox);
 vm.runInContext(EXTRACTED_SRC, sandbox, { filename: 'core.js (extracted isEmptyPermValue/diffPerms)' });
 const { isEmptyPermValue, diffPerms } = sandbox;

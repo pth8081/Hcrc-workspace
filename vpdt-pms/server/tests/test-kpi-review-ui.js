@@ -27,8 +27,9 @@ const pad = (n) => String(n).padStart(2, '0'), D = new Date(), month = `${D.getF
   w.appData[kpiFlow.CONFIG_KEY] = { deptRules: [{ id: 'r1', depts: [IT], levels: [lv('L1', ['Trưởng phòng']), lv('L2', [], ['gd'])] }], personRules: [] };
   w.appData.kpiPeriods = [{ month, block: 'HO', status: 'OPEN', planDue: `${month}-28`, reviewDue: `${month}-28`, from: 'LIVE', flow: w.appData[kpiFlow.CONFIG_KEY] }]; // kỳ KPI đã mở; tạo và mở kỳ: tests/test-kpi-period*.js
 
-  await run.run('Chưa mở cho nhân viên: chỉ Nhân Sự thấy menu và vào được; bật mở ở Cấu Hình', async () => {
-    assertEqual((await call(NV, 'GET', '/api/kpi-review/mine')).status, 403); await page.evaluate(async (x) => { window.__resetCapture(); await proceedAfterAuth(x); }, NV); assert(await page.evaluate(() => document.querySelector('#btnKpiReviewNav').classList.contains('hidden')));
+  await run.run('Chưa mở cho nhân viên: được cấp quyền module thì vẫn vào được, màn hình báo chưa mở kỳ, máy chủ chưa trả dữ liệu; bật mở ở Cấu Hình', async () => {
+    assertEqual((await call(NV, 'GET', '/api/kpi-review/mine')).status, 403); await page.evaluate(async (x) => { window.__resetCapture(); await proceedAfterAuth(x); }, NV); assert(!(await page.evaluate(() => document.querySelector('#btnKpiReviewNav').classList.contains('hidden'))));
+    w.user = NV; await page.evaluate(() => switchTab('kpiReview')); await page.waitForFunction(() => document.getElementById('kpiReviewSection').innerText.includes('Nhân Sự chưa mở kỳ đánh giá KPI'), null, { timeout: 6000 });
     await login(HR); assert(!(await page.evaluate(() => document.querySelector('#btnKpiReviewNav').classList.contains('hidden')))); await group('⚙️ Cấu Hình'); await pane('Mẫu Tiêu Chuẩn'); assert((await text()).includes('Tổng 100%')); assert(!(await page.evaluate(() => [...document.querySelectorAll('#kprBody > div')][0].querySelectorAll('input')[5]?.value || '')).includes('Đào tạo'));
     await shot('09-cau-hinh-mau'); await pane('Mốc Xếp Loại'); await shot('10-cau-hinh-xep-loai'); await pane('Mở Cho Nhân Viên'); await page.check('#kprBody input[type=checkbox]'); await btn('Lưu Cấu Hình'); await saved('Đã lưu'); assertEqual(w.appData.kpiReviewConfig.open, true);
   });

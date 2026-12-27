@@ -15835,6 +15835,19 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.13 — Quyền vào module: cấp là vào được, menu hiện đúng quyền (29/12/2026)
+
+- **Menu bên trái chỉ hiện mục được vào.** Trước đây mục không có quyền vẫn hiện, bấm vào mới báo không được truy cập. Vì vậy sau bản này menu của nhiều người sẽ ngắn lại; ai thiếu mục cần dùng thì Quản Trị cấp quyền vào module đó.
+- **Được cấp quyền vào Công & Phép, Lương hoặc Đánh Giá KPI là nhân viên dùng được ngay phần của mình** (bảng công, đơn nghỉ, phiếu lương, phiếu KPI), không cần quyền nào khác. Phần quản lý, duyệt vẫn cần quyền riêng. Hai ô "Công & Phép — Của Tôi" và "Lương — Phiếu Lương Của Tôi" ở màn Phân Quyền nay luôn bật.
+- **Đánh Giá KPI**: Nhân Sự chưa mở kỳ thì người được cấp quyền vẫn thấy mục trên menu, vào thì màn hình báo chưa mở kỳ. Chưa muốn nhân viên thấy thì tắt quyền vào module.
+- **Đổi quyền có hiệu lực trong khoảng 20 giây** với người đang mở ứng dụng, không phải đăng nhập lại. Người đó đang mở một cửa sổ nhập liệu thì chờ đóng cửa sổ mới cập nhật. Vừa được đặt làm người duyệt thì mục Phê Duyệt cũng tự hiện khi có hồ sơ tới lượt.
+- Màn Phân Quyền: tick module con thì tự tick luôn module cha (cha đang tắt thì con có tick cũng không vào được) và ghi chú ở module cha; các mục con khác đang tick của module cha đó cũng mở theo, xem lại trước khi Lưu.
+- **Kiểm Kê**: chỉ có quyền Xem Tồn Kho cũng vào được module (trước đây phải kèm một quyền Kiểm Kê khác).
+- Mục **Phê Duyệt Đơn Hàng** hiện cho cả người nhập hàng, người xem báo cáo đơn hàng và người duyệt theo Quy Trình Hỗn Hợp; vào là thấy danh sách đơn hàng (tab Nhập Hàng vẫn đang ẩn với mọi người như trước).
+- Cấp rồi mà vẫn không vào được: chạy `node scripts/diagnose-user-perms.js <tên đăng nhập>` trong thư mục `server` (chỉ đọc) để biết module bị tắt ở nhóm nào hay tắt riêng ở tài khoản.
+
+**Triển khai**: copy code, `pm2 restart`, không chạy SQL, không đổi `.env`. Nhắc người dùng tải lại trang.
+
 ## v33.12 — Nhắc giải trình công mỗi sáng; Công & Phép dễ bấm trên điện thoại (29/12/2026)
 
 - **Nhắc giải trình**: từ 08:00, nhân viên có ngày đi muộn, về sớm, thiếu giờ chấm hoặc vắng chưa có đơn nhận thông báo ở chuông, ghi rõ từng ngày, số phút và hạn. Ví dụ: "23/12: Đi muộn 17 phút, Về sớm 80 phút (hạn 26/12)". Nhiều ngày gộp vào một thông báo. Mỗi ngày công nhắc tối đa hai lần: sáng đầu tiên và ngày cuối của hạn. Bấm thông báo mở thẳng Bảng Công & Giải Trình.

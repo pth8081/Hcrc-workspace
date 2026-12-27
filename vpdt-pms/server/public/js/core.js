@@ -3435,11 +3435,14 @@ function isSubmissionLayerAfterOpinion(layerKey) {
 
 // Cổng truy cập module độc lập với các quyền hành động chi tiết (Xem/Tạo/Tải...) — admin luôn qua
 // được; user thường mặc định được BẬT ở mọi module (giữ nguyên hành vi cũ) trừ khi admin tắt riêng.
+// Phần "Của Tôi" của nhân viên: được vào module là có, không khoá riêng (v33.13). Khớp SELF_TAB_OF_MODULE ở lib/recordViewScope.js.
+const SELF_TAB_OF_MODULE = { hrAttendanceSelf: 'hrAttendance', hrPayrollSelf: 'hrPayroll' };
 function hasModuleAccess(user, moduleKey) {
   if (!user) return false;
   if (user.perms?.admin) return true;
   const ma = user.perms?.moduleAccess;
   if (!ma) return true;
+  moduleKey = SELF_TAB_OF_MODULE[moduleKey] || moduleKey;
   // Module/tab con (vd "car"/"meeting"/"vpp" thuộc cha "hanhchinh", hoặc sâu hơn — "trainingLmsDashboard"
   // thuộc cha "internalTraining" thuộc cha "internal", xem BUSINESS_MODULES) bị khoá NGAY nếu BẤT KỲ tổ
   // tiên nào (cha, ông, ...) đang tắt, bất kể checkbox riêng của chính nó đang bật hay tắt — tổ tiên khoá
@@ -5070,6 +5073,7 @@ function diffPerms(formPerms, basePerms) {
       const baseModuleAccess = (baseVal && typeof baseVal === 'object') ? baseVal : {};
       const subOverrides = {};
       Object.keys(formPerms[key]).forEach(subKey => {
+        if (SELF_TAB_OF_MODULE[subKey]) return; // luôn đi theo module, không phải tuỳ chỉnh riêng
         const baseSub = baseModuleAccess[subKey];
         const formSub = formPerms[key][subKey];
         if (baseSub === undefined && formSub !== false) return;
@@ -6089,6 +6093,10 @@ async function initDatabase(loggingInUser, opts) {
     // LỚP 1: lưu lại snapshot DB.* vừa tải xong (đã "gán/di trú" đầy đủ) để lượt đăng nhập KẾ TIẾP của
     // đúng tài khoản này có thể hiện giao diện ngay từ cache trong lúc chờ tải bản mới nhất ở nền.
     if (loggingInUser?.username) saveDbSnapshotToCache(loggingInUser);
+    // Nhiều mục menu phụ thuộc DỮ LIỆU (vừa được đặt làm người duyệt, vừa được giao việc...): dữ liệu mới về thì vẽ lại menu.
+    if (currentUser && !document.getElementById('userHeader').classList.contains('hidden')) {
+      try { applyNavVisibility(currentUser); } catch (err) { console.error('initDatabase: không vẽ lại được menu', err); }
+    }
     lastDbLoadAt = new Date(); // "Việc D" — CHỈ set ở đúng điểm DB.* vừa tải lại từ server thành công.
   } catch (e) {
     console.error('Lỗi khi tải dữ liệu từ máy chủ (API /api/data):', e);
@@ -11016,17 +11024,19 @@ function applyNavVisibility(user) {
   document.getElementById('btnOfficeSubPaymentNav').classList.toggle('hidden', !canAccessPaymentModule(user));
   document.getElementById('btnBudgetNav').classList.toggle('hidden', !canAccessBudgetModule(user));
   updateTongHopNavVisibility();
-  document.getElementById('btnOperationOrderNav').classList.toggle('hidden', !canAccessOperationSubTab(user, 'ORDER'));
-  document.getElementById('btnOperationStoreNav').classList.toggle('hidden', !canAccessOperationSubTab(user, 'STORE'));
+  // Module hoặc tab bên trong bị tắt thì vào không được dù còn quyền chi tiết: không hiện trên menu.
+  const inKiemKe = canAccessStocktakeModule(user), inVanHanh = (tab) => canAccessOperationModule(user) && hasModuleAccess(user, tab);
+  document.getElementById('btnOperationOrderNav').classList.toggle('hidden', !(inVanHanh('vanHanhOrders') && canAccessOperationSubTab(user, 'ORDER')));
+  document.getElementById('btnOperationStoreNav').classList.toggle('hidden', !(inVanHanh('vanHanhStoreGroup') && canAccessOperationSubTab(user, 'STORE')));
   document.getElementById('btnChecklistNav').classList.toggle('hidden', !canAccessChecklistModule(user));
-  document.getElementById('btnVanHanhItPriceNav').classList.toggle('hidden', !canAccessVanHanhItPriceNav(user));
+  document.getElementById('btnVanHanhItPriceNav').classList.toggle('hidden', !(inVanHanh('vanHanhItpriceTab') && canAccessVanHanhItPriceNav(user)));
   // Kiểm Soát Hàng Hóa (Phase 1 MVP, 11/2026) — cùng khuôn 3 nút Vận Hành ngay trên: hiện nút shortcut
   // nếu có ÍT NHẤT 1 trong 3 quyền chi tiết của tính năng này (không cần hasModuleAccess('vanHanhShelfTab')
   // riêng — setVanHanhSubTab() đã tự gác lại đúng Khối 0 khi bấm vào).
   document.getElementById('btnVanHanhShelfNav').classList.toggle('hidden',
-    !(user.perms?.admin || user.perms?.shelfRecordCreate || user.perms?.shelfLocationManage
+    !(inVanHanh('vanHanhShelfTab') && (user.perms?.admin || user.perms?.shelfRecordCreate || user.perms?.shelfLocationManage
       || user.perms?.shelfReportView?.all || (user.perms?.shelfReportView?.depts || []).length || user.perms?.shelfReportViewAll
-      || user.perms?.shelfAnyStoreAccess));
+      || user.perms?.shelfAnyStoreAccess)));
   updateVanHanhNavVisibility();
   // Kiểm Kê (📋) — module TOP-LEVEL riêng (PROMOTE khỏi sub-tab Vận Hành), ĐỔI sang dropdown 8 tab con
   // (12/2026, theo yêu cầu người dùng "muốn module kiểm kê trong slide bar hiện ra các tab bên trong
@@ -11035,14 +11045,14 @@ function applyNavVisibility(user) {
   // chú thích renderKkPeriodList()/loadKkPeriodSessions() — mọi vai trò đều cần biết kỳ nào đang hoạt
   // động), không có quyền riêng của chính nó.
   document.getElementById('btnKkNavPeriod').classList.toggle('hidden', !canAccessStocktakeModule(user));
-  document.getElementById('btnKkNavInventory').classList.toggle('hidden', !canViewKkInventoryClient(user));
-  document.getElementById('btnKkNavGomMa').classList.toggle('hidden', !canDoStocktakeGomMaClient(user));
-  document.getElementById('btnKkNavKiemDem').classList.toggle('hidden', !canDoStocktakeKiemDemClient(user));
-  document.getElementById('btnKkNavKiemSoat').classList.toggle('hidden', !canDoStocktakeKiemSoatClient(user));
-  document.getElementById('btnKkNavShelfConfig').classList.toggle('hidden', !canSeeStocktakeShelfConfigTabClient(user));
-  document.getElementById('btnKkNavConfirm').classList.toggle('hidden', !canSeeStocktakeConfirmTabClient(user));
-  document.getElementById('btnKkNavReport').classList.toggle('hidden', !canViewStocktakeReportClient(user));
-  document.getElementById('btnKkNavUserAccess').classList.toggle('hidden', !canManageStocktakeUserAccessClient(user));
+  document.getElementById('btnKkNavInventory').classList.toggle('hidden', !(inKiemKe && canViewKkInventoryClient(user)));
+  document.getElementById('btnKkNavGomMa').classList.toggle('hidden', !(inKiemKe && canDoStocktakeGomMaClient(user)));
+  document.getElementById('btnKkNavKiemDem').classList.toggle('hidden', !(inKiemKe && canDoStocktakeKiemDemClient(user)));
+  document.getElementById('btnKkNavKiemSoat').classList.toggle('hidden', !(inKiemKe && canDoStocktakeKiemSoatClient(user)));
+  document.getElementById('btnKkNavShelfConfig').classList.toggle('hidden', !(inKiemKe && canSeeStocktakeShelfConfigTabClient(user)));
+  document.getElementById('btnKkNavConfirm').classList.toggle('hidden', !(inKiemKe && canSeeStocktakeConfirmTabClient(user)));
+  document.getElementById('btnKkNavReport').classList.toggle('hidden', !(inKiemKe && canViewStocktakeReportClient(user)));
+  document.getElementById('btnKkNavUserAccess').classList.toggle('hidden', !(inKiemKe && canManageStocktakeUserAccessClient(user)));
   updateKiemKeNavVisibility();
   document.getElementById('muaHangNavWrap').classList.toggle('hidden', !canAccessPurchasingModule(user));
   document.getElementById('btnMuaHangItPriceNav').classList.toggle('hidden', !canAccessMuaHangItPriceNav(user));
@@ -11335,6 +11345,7 @@ async function runApprovalPollTick() {
   let keys;
   let budgetSignature = '';
   let itSupportSignature = '';
+  let permSignature = ''; // quyền của chính mình vừa được Quản Trị đổi thì cũng tải lại, không chờ tới lúc có hồ sơ duyệt mới (v33.13)
   try {
     const res = await fetch('/api/approvals/pending-signature');
     // 401 (hết phiên) — startSessionKeepAlive() đã lo việc PHÁT HIỆN hết phiên + đăng xuất (ping riêng,
@@ -11344,6 +11355,7 @@ async function runApprovalPollTick() {
     keys = Array.isArray(data.keys) ? data.keys : [];
     budgetSignature = typeof data.budgetSignature === 'string' ? data.budgetSignature : '';
     itSupportSignature = typeof data.itSupportSignature === 'string' ? data.itSupportSignature : '';
+    permSignature = typeof data.permSignature === 'string' ? data.permSignature : '';
   } catch (e) {
     return; // mất mạng tạm thời — bỏ qua, thử lại ở lượt poll kế tiếp (cùng cách startSessionKeepAlive() xử lý)
   }
@@ -11356,7 +11368,7 @@ async function runApprovalPollTick() {
   // itSupportSignature (MỚI, 11/2026, phản hồi người dùng — "đội Hỗ Trợ IT phải nhìn vào màn Yêu Cầu Hỗ
   // Trợ IT để hỗ trợ, cứ phải tự ấn refresh mới thấy ticket mới") — cùng khuôn budgetSignature, xem
   // computeMyPendingItTicketSignature() (routes/approvals.js) + nhánh itSupportSection cuối hàm này.
-  const signature = keys.join('|') + '§' + budgetSignature + '§' + itSupportSignature;
+  const signature = keys.join('|') + '§' + budgetSignature + '§' + itSupportSignature + '§' + permSignature;
 
   // (a) Cập nhật NGAY nhãn số đếm trên nav — CỐ TÌNH lấy số từ CHÍNH kết quả poll (keys.length, server đã
   // tính đúng bằng computeMyPendingApprovalKeys()) thay vì gọi lại updateApprovalHubBadge() (hàm đó tự
@@ -11420,7 +11432,11 @@ async function runApprovalPollTick() {
   // DB.users, nên menu vẫn hiện theo quyền CŨ cho tới khi F5/đăng nhập lại dù admin vừa cấp/thu hồi
   // quyền xong. Tìm lại đúng bản ghi của mình trong DB.users vừa tải, nếu phạm vi quyền đã đổi thì gán
   // lại currentUser + vẽ lại nav NGAY — không cần F5.
-  const freshSelf = (DB.users || []).find(u => u.username === currentUser.username);
+  // DB.users là bản lưu thô: thiếu các quyền suy ra lúc đăng nhập (hrProfileContractFullEdit, xem expandHrFullEditPerms() ở
+  // lib/auth.js) và các trường riêng của phiên (hasPin...), nên chỉ lấy phần quyền, giữ phần còn lại.
+  const savedSelf = (DB.users || []).find(u => u.username === currentUser.username);
+  const freshSelf = savedSelf && { ...currentUser, ...savedSelf, groupIds: savedSelf.groupIds, permOverrides: savedSelf.permOverrides,
+    perms: savedSelf.perms?.hrProfileContractFullEdit ? { ...savedSelf.perms, hrProfileEdit: true, hrContractManage: true } : savedSelf.perms };
   if (freshSelf && permsFingerprintFor(freshSelf) !== oldPermsFingerprint) {
     currentUser = freshSelf;
     applyNavVisibility(currentUser);
@@ -11772,7 +11788,8 @@ function updateHrNavVisibility() {
   const auditVisible = !document.getElementById('btnHrAuditNav').classList.contains('hidden');
   const attendanceVisible = !document.getElementById('btnHrAttendanceNav').classList.contains('hidden');
   const kpiVisible = !document.getElementById('btnKpiReviewNav').classList.contains('hidden');
-  document.getElementById('hrNavWrap').classList.toggle('hidden', !kpiVisible && !feedbackVisible && !orgChartVisible && !lifecycleVisible && !profileVisible && !contractVisible && !reportVisible && !auditVisible && !attendanceVisible);
+  const payrollVisible = !document.getElementById('btnHrPayrollNav').classList.contains('hidden');
+  document.getElementById('hrNavWrap').classList.toggle('hidden', !kpiVisible && !payrollVisible && !feedbackVisible && !orgChartVisible && !lifecycleVisible && !profileVisible && !contractVisible && !reportVisible && !auditVisible && !attendanceVisible);
 }
 function toggleHrDropdown(e) {
   e.stopPropagation();
@@ -12079,7 +12096,7 @@ async function switchTab(tabName, keepFormTab) {
     return;
   }
   if (tabName === 'kpiReview' && !canAccessKpiReviewModule(currentUser)) {
-    alert('⛔ Bạn chưa vào được Đánh Giá KPI. Module này chưa mở hoặc đã khoá với tài khoản của bạn.');
+    alert('⛔ Bạn không có quyền truy cập Module Đánh Giá KPI!');
     return;
   }
   if (tabName === 'budget' && !canAccessBudgetModule(currentUser)) {
@@ -12568,9 +12585,9 @@ function canAccessHrPayrollModule(user) {
   if (!user) return false;
   return hasModuleAccess(user, 'hrPayroll');
 }
-// Đánh Giá KPI (v33.05): chưa mở cho nhân viên thì chỉ Nhân Sự và người cấu hình KPI thấy; máy chủ chặn đúng như vậy (routes/kpiReview.js).
+// Đánh Giá KPI: được cấp quyền vào module là vào được (v33.13). Nhân Sự chưa mở kỳ nào thì màn hình báo chưa mở, máy chủ chưa trả dữ liệu (routes/kpiReview.js).
 function canAccessKpiReviewModule(user) {
-  return !!user && hasModuleAccess(user, 'kpiReview') && !!(DB.kpiReviewOpen || user.perms?.nhanSuManage || user.perms?.orgChartManage || user.perms?.kpiFlowConfigManage || user.perms?.kpiManage || user.perms?.kpiReportView);
+  return hasModuleAccess(user, 'kpiReview');
 }
 
 // ===== Chuông thông báo trong app (GENERIC — không riêng module Lương, xem lib/notifications.js) =====
@@ -12965,7 +12982,7 @@ function canAccessStocktakeModule(user) {
     && (lockScope.all || (Array.isArray(lockScope.depts) && lockScope.depts.length > 0)));
   return !!(user.perms?.kiemKePeriodManage || user.perms?.kiemKeGomMaDo || user.perms?.kiemKeKiemDemDo
     || user.perms?.kiemKeKiemSoatDo || user.perms?.kiemKeShelfConfigManage || user.perms?.kiemKeConfirmDo
-    || user.perms?.kiemKeReportView || user.perms?.kiemKeUserAccessManage || hasCloseScope || hasReopen || hasLockScope);
+    || user.perms?.kiemKeReportView || user.perms?.kiemKeUserAccessManage || user.perms?.kiemKeInventoryView || hasCloseScope || hasReopen || hasLockScope);
 }
 // canViewShelfReportClient() (12/2026) — gác mục "📋 Kiểm Soát Hàng Hóa" trong REPORT_NAV_TREE
 // (module-baocaoquantri.js, REPORT_KEY_ACCESS_FN), cùng khuôn canViewChecklistReportsClient(): quyền
@@ -13073,7 +13090,10 @@ function canAccessOperationSubTab(user, kind) {
   // "🧾 Đơn Hàng" (btnOperationOrderNav) trước đây ẨN với người CHỈ thuộc Nhóm Phê Duyệt Cuối
   // OPERATION_ORDER_STORE/HO dù canAccessOperationModule() đã cho vào module — họ không tự bấm vào lại
   // sub-tab được (chỉ vào được gián tiếp qua nút "🔍 Xem" ở Approval Hub).
-  if (kind === 'ORDER') return !!user.perms?.operationOrderCreate
+  // Người nhập hàng, xem báo cáo đơn hàng, duyệt đơn theo Quy Trình Hỗn Hợp cũng dùng màn Đơn Hàng, khớp canAccessOperationModule().
+  if (kind === 'ORDER') return !!(user.perms?.operationOrderCreate || user.perms?.operationOrderReportView || user.perms?.operationOrderReceiptManageHO
+    || user.perms?.operationOrderReceiptManageStore?.all || (user.perms?.operationOrderReceiptManageStore?.depts || []).length)
+    || isApproverInOperationOrderStoreMixedRules(user.username)
     || isMemberOfAnyExtraApprovalGroup(user, ['OPERATION_ORDER_STORE', 'OPERATION_ORDER_HO']);
   // Mục 0 (10/2026, đợt "không bỏ qua bất kỳ subtab nào"): AND thêm checkbox vanHanhStoreOpen/vanHanhRepair.
   if (kind === 'STORE_OPEN') return hasModuleAccess(user, 'vanHanhStoreOpen') && !!user.perms?.operationStoreOpenCreate;

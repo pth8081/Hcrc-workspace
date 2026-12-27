@@ -608,6 +608,13 @@ async function runPartB(run) {
       assertEqual(res.body.itSupportSignature, '', 'outsider không có quyền itManage/admin -> itSupportSignature phải rỗng');
     });
 
+    await run.run('permSignature (v33.13): Quản Trị đổi quyền của mình thì chữ ký đổi, không đổi thì giữ nguyên', async () => {
+      const get = async () => (await api('GET', '/api/approvals/pending-signature', OUTSIDER.username)).body.permSignature, saved = OUTSIDER.perms;
+      const a = await get(); assert(/^[0-9a-f]{16}$/.test(a), a); assertEqual(await get(), a);
+      try { OUTSIDER.perms = { ...saved, moduleAccess: { hrPayroll: false } }; assert((await get()) !== a, 'đổi quyền phải đổi chữ ký'); } finally { OUTSIDER.perms = saved; }
+      assertEqual(await get(), a);
+    });
+
     await run.run('itSupportSignature: thêm 1 ticket TODO mới -> chữ ký đổi (nhân viên khác vừa gửi yêu cầu)', async () => {
       resetAppDataState();
       const r0 = await api('GET', '/api/approvals/pending-signature', 'duyet1');
