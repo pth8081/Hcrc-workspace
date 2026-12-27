@@ -12982,7 +12982,7 @@ function canAccessStocktakeModule(user) {
     && (lockScope.all || (Array.isArray(lockScope.depts) && lockScope.depts.length > 0)));
   return !!(user.perms?.kiemKePeriodManage || user.perms?.kiemKeGomMaDo || user.perms?.kiemKeKiemDemDo
     || user.perms?.kiemKeKiemSoatDo || user.perms?.kiemKeShelfConfigManage || user.perms?.kiemKeConfirmDo
-    || user.perms?.kiemKeReportView || user.perms?.kiemKeUserAccessManage || hasCloseScope || hasReopen || hasLockScope);
+    || user.perms?.kiemKeReportView || user.perms?.kiemKeUserAccessManage || user.perms?.kiemKeInventoryView || hasCloseScope || hasReopen || hasLockScope);
 }
 // canViewShelfReportClient() (12/2026) — gác mục "📋 Kiểm Soát Hàng Hóa" trong REPORT_NAV_TREE
 // (module-baocaoquantri.js, REPORT_KEY_ACCESS_FN), cùng khuôn canViewChecklistReportsClient(): quyền

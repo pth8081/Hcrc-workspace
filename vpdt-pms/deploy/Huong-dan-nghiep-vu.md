@@ -15842,6 +15842,7 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 - **Đánh Giá KPI**: Nhân Sự chưa mở kỳ thì người được cấp quyền vẫn thấy mục trên menu, vào thì màn hình báo chưa mở kỳ. Chưa muốn nhân viên thấy thì tắt quyền vào module.
 - **Đổi quyền có hiệu lực trong khoảng 20 giây** với người đang mở ứng dụng, không phải đăng nhập lại. Người đó đang mở một cửa sổ nhập liệu thì chờ đóng cửa sổ mới cập nhật. Vừa được đặt làm người duyệt thì mục Phê Duyệt cũng tự hiện khi có hồ sơ tới lượt.
 - Màn Phân Quyền: tick module con thì tự tick luôn module cha (cha đang tắt thì con có tick cũng không vào được) và ghi chú ở module cha; các mục con khác đang tick của module cha đó cũng mở theo, xem lại trước khi Lưu.
+- **Kiểm Kê**: chỉ có quyền Xem Tồn Kho cũng vào được module (trước đây phải kèm một quyền Kiểm Kê khác).
 - Mục **Phê Duyệt Đơn Hàng** hiện cho cả người nhập hàng, người xem báo cáo đơn hàng và người duyệt theo Quy Trình Hỗn Hợp; vào là thấy danh sách đơn hàng (tab Nhập Hàng vẫn đang ẩn với mọi người như trước).
 - Cấp rồi mà vẫn không vào được: chạy `node scripts/diagnose-user-perms.js <tên đăng nhập>` trong thư mục `server` (chỉ đọc) để biết module bị tắt ở nhóm nào hay tắt riêng ở tài khoản.
 
