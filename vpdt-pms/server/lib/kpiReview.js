@@ -155,13 +155,15 @@ const isIn = (users, user) => users.some(u => u.username === user.username);
 function turnOf(review, person, user, ctx) {
   if (review?.status !== 'REVIEW' || person.user?.username === user.username) return null;
   const next = nextOf(review, person, ctx);
-  return next && isIn(next.users, user) ? { hr: !!next.hr, needScore: !review.scoredBy, adjust: ctx.hr(user) && passed(review, person, user, ctx).done } : null; // adjust: bấm xong là hoàn tất phiếu và là Nhân Sự
+  if (!next || !isIn(next.users, user)) return null;
+  const p = passed(review, person, user, ctx); return { hr: !!next.hr, needScore: !review.scoredBy, adjust: ctx.hr(user) && p.done, sendTo: p.sendTo, nextNames: p.after && !p.after.hr ? p.after.users.map(u => u.name || u.username).join(', ') : '' }; // adjust: bấm xong là hoàn tất phiếu và là Nhân Sự
 }
+// sendTo: LEVEL còn cấp quản lý sau, chỉ xác nhận đánh giá xong ; HR là cấp quản lý cuối, xác nhận và gửi Nhân Sự ; DONE Nhân Sự xác nhận, hoàn tất phiếu.
 // Người này duyệt cấp đang chờ thì phiếu tới đâu. Cấp liền sau cũng do chính người này đánh giá thì qua luôn, không bắt bấm lại.
 function passed(review, person, user, ctx) {
   const now = nextOf(review, person, ctx), ids = [...(review.passed || []), ...(now.hr ? [] : [now.id])], at = () => nextOf({ ...review, passed: ids }, person, ctx);
   let w = now.hr ? null : at(); while (w && !w.hr && isIn(w.users, user)) { ids.push(w.id); w = at(); }
-  return { now, ids, done: !w || (w.hr && isIn(w.users, user)) };
+  const done = !w || (w.hr && isIn(w.users, user)); return { now, ids, done, after: done ? null : w, sendTo: done ? 'DONE' : w.hr ? 'HR' : 'LEVEL' };
 }
 const SIGNED = new Set(['PLAN_SEND', 'PLAN_OK', 'SUBMIT', 'APPROVE', 'ADJUST']); // các lượt có chữ ký điện tử (lib/esign.js)
 const stamp = (review, user, action, at, more = {}) => ({ ...review, log: [...(review.log || []), { action, by: user.username, name: user.name || user.username, at, ...more, ...(SIGNED.has(action) ? { hash: esign.hashOf(review, action, user.username, at) } : {}) }].slice(-200) });
@@ -192,10 +194,10 @@ function approve(review, person, user, ctx, input, config, at, effect) {
     const { overflow } = effect; next = applyNotes(review, input?.criteria); next = { ...next, criteria: next.criteria.map((c, i) => ({ ...c, mgr: effect.rows[i].suggest })) };
     next = { ...next, scoredBy: user.username, scoredByName: user.name || user.username, overflow, finalScore: round1(Math.max(0, total(next.criteria, 'mgr') - overflow)), ...(review.plan?.status === 'OK' ? {} : { plan: { status: 'OK', by: user.username, name: user.name || user.username, at, late: true } }) };
   }
-  const { now, ids, done } = passed(review, person, user, ctx); next = { ...next, passed: ids };
+  const { now, ids, done, sendTo } = passed(review, person, user, ctx); next = { ...next, passed: ids };
   if (input?.adjust?.length) { if (!turn.adjust) throw new HttpError(403, 'Chỉ Nhân Sự mới được trừ, cộng điều chỉnh khi hoàn tất phiếu'); next.adjust = cleanAdjust(next, input.adjust, user, at); next.finalScore = finalOf(next); next = stamp(next, user, 'ADJUST', at, { score: next.finalScore, comment: adjustText(next) }); }
   if (done) next = { ...next, status: 'DONE', grade: gradeOf(next.finalScore, config), doneAt: at };
-  return stamp(next, user, 'APPROVE', at, { score: next.finalScore, level: now.hr ? null : now.no, ...(comment ? { comment } : {}) });
+  return stamp(next, user, 'APPROVE', at, { score: next.finalScore, level: now.hr ? null : now.no, sendTo, ...(comment ? { comment } : {}) });
 }
 // Đưa phiếu về nhân viên. MORE yêu cầu bổ sung: giữ điểm đã tự chấm ; REJECT từ chối: phải tự chấm lại. Phiếu đã hoàn tất thì chỉ Nhân Sự mở lại được.
 function giveBack(review, person, user, ctx, kind, reason, at) {

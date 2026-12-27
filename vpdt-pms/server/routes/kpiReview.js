@@ -176,7 +176,7 @@ router.post('/reviews/:id/approve', requireApprovalGrant(), wrap('/reviews/:id/a
       return kpi.approve(cur, who, req.freshUser, x.ctx, req.body, x.config, now(), journal.effectOn(cur.criteria, events));
     });
   }), next = r.status === 'REVIEW' ? kpi.nextOf(r, p, c.env(r.month, p, r).ctx) : null;
-  if (next) notify(next.users.map(u => u.username), `Phiếu KPI tháng ${vnMonth(r.month)} của ${p.name} chờ bạn đánh giá`, 'Cấp trước đã đánh giá xong'); else if (p.user) notify([p.user.username], `Phiếu KPI tháng ${vnMonth(r.month)} đã hoàn tất`, `Tổng điểm ${excel.pct(r.finalScore)}${r.grade ? `, xếp loại ${r.grade}` : ''}${r.adjust?.length ? `. Nhân Sự điều chỉnh: ${kpi.adjustText(r)}` : ''}`);
+  if (next) notify(next.users.map(u => u.username), next.hr ? `Phiếu KPI tháng ${vnMonth(r.month)} của ${p.name} chờ Nhân Sự xác nhận` : `Phiếu KPI tháng ${vnMonth(r.month)} của ${p.name} chờ bạn đánh giá`, next.hr ? 'Các cấp quản lý đã đánh giá xong' : 'Cấp trước đã đánh giá xong'); else if (p.user) notify([p.user.username], `Phiếu KPI tháng ${vnMonth(r.month)} đã hoàn tất`, `Tổng điểm ${excel.pct(r.finalScore)}${r.grade ? `, xếp loại ${r.grade}` : ''}${r.adjust?.length ? `. Nhân Sự điều chỉnh: ${kpi.adjustText(r)}` : ''}`);
   if (!next && r.adjust?.length) tellManagers(req, r, p);
   log(req, 'KPI_APPROVE', r.employeeCode, `Đánh giá phiếu KPI tháng ${vnMonth(r.month)}: ${excel.pct(r.finalScore)}${r.adjust?.length ? `. Nhân Sự điều chỉnh: ${kpi.adjustText(r)}` : ''}`); res.json({ review: await show(req, c, r) });
 }));

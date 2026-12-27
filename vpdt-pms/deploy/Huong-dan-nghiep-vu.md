@@ -15835,6 +15835,14 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.17 — Đánh Giá KPI: chỉ cấp quản lý cuối gửi Nhân Sự (01/01/2027)
+
+- **Nút theo đúng từng bước**: các cấp quản lý trước thấy **✅ Xác Nhận Hoàn Thành Đánh Giá**, phiếu chuyển cho cấp tiếp theo. Chỉ cấp quản lý cuối cùng thấy **📨 Xác Nhận & Gửi Nhân Sự**. Nhân Sự thấy **✅ Nhân Sự Xác Nhận Hoàn Tất**, và chỉ bấm được khi các cấp quản lý đã xong. Phòng chỉ có một cấp quản lý thì cấp đó gửi thẳng Nhân Sự.
+- Trên nút có dòng cho biết bấm xong phiếu sang ai. Lịch sử phiếu và thông báo ghi rõ từng bước.
+- Thứ tự duyệt, cách tính điểm, chữ ký điện tử và quyền không đổi. Phiếu đang chờ đi tiếp bình thường.
+
+**Triển khai**: copy code, `pm2 restart`, không chạy SQL, không đổi `.env`. Nhắc người dùng tải lại trang.
+
 ## v33.16 — Nhân Sự chốt ca ngày lễ, cộng phép, xác nhận ngày nghỉ; phụ lục đổi lương (31/12/2026)
 
 - **Ca ngày lễ ở siêu thị** (Công & Phép → Quản Lý → ⏱️ Chốt Làm Thêm, lọc Loại "Ca ngày lễ"): nhân viên có ca và có chấm công vào ngày lễ thì tự có một dòng chờ chốt, không phải nộp đơn. Nhân Sự chọn **💰 Tính Lương**, **🌴 Nghỉ Bù** hoặc **🏖️ Cộng Phép** cho từng người hoặc nhiều người một lượt. Hệ thống không tự trả gì khi chưa chốt. Giờ máy tính chưa đúng (máy lỗi, quên chấm) thì bấm **✍️ Sửa Giờ** (trước đây tên là Nhập Giờ), ghi lý do rồi chốt. Ca đêm chỉ tính phần giờ nằm trong ngày lễ. Giờ đã tính ở một đơn làm thêm thì không chốt lần hai được, kể cả khi phân ca bổ sung sau. Ca dài có nghỉ giữa giờ thì khai mẫu ca gãy để không tính giờ nghỉ.

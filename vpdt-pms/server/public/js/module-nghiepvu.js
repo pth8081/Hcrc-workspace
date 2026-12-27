@@ -1556,8 +1556,8 @@ const NGHIEP_VU_DOCS = {
       { role: 'Nhân viên', text: 'vào <b>💼 Nhân Sự → 🎯 Đánh Giá KPI</b>, nhập công việc rồi bấm <b>Gửi Duyệt Kế Hoạch</b>. Có thể chép từ tháng trước hoặc nhập từ Excel.' },
       { role: 'Quản lý', text: 'tab <b>👥 Quản Lý</b>: duyệt hoặc trả lại kế hoạch. Tab <b>Nhật Ký Sự Kiện</b>: bấm vào ô ngày của nhân viên, chọn mã trừ hoặc cộng, nhập tỷ lệ và nguyên nhân. Mã trừ có hiệu lực ngay; mã khen thưởng m1 đến m5 phải được cấp trên hoặc Nhân Sự phê duyệt mới cộng điểm.' },
       { role: 'Nhân viên', text: 'cuối kỳ điền kết quả, tự chấm từng tiêu chuẩn, bấm <b>Gửi Quản Lý Đánh Giá</b>. Tab <b>Nhật Ký Sự Kiện</b> cho biết bị trừ gì, ai ghi.' },
-      { role: 'Quản lý', text: 'xem điểm (tính theo nhật ký, không sửa trực tiếp), ghi chú và nhận xét rồi bấm <b>Hoàn Tất Đánh Giá</b>. Phiếu lần lượt sang cấp trên và Nhân Sự.' },
-      { role: 'Nhân Sự', text: 'xem phiếu, nếu cần thì bấm <b>➕ Thêm Điều Chỉnh</b> để trừ hoặc cộng vào từng tiêu chuẩn kèm lý do, rồi hoàn tất. Quản lý và nhân viên đều thấy và nhận thông báo.' },
+      { role: 'Quản lý', text: 'xem điểm (tính theo nhật ký, không sửa trực tiếp), ghi chú và nhận xét rồi bấm <b>Xác Nhận Hoàn Thành Đánh Giá</b>, phiếu chuyển cho cấp tiếp theo. Chỉ cấp quản lý cuối cùng thấy nút <b>Xác Nhận &amp; Gửi Nhân Sự</b>. Nhân Sự không xác nhận được khi các cấp quản lý chưa xong.' },
+      { role: 'Nhân Sự', text: 'xem phiếu, nếu cần thì bấm <b>➕ Thêm Điều Chỉnh</b> để trừ hoặc cộng vào từng tiêu chuẩn kèm lý do, rồi bấm <b>Nhân Sự Xác Nhận Hoàn Tất</b>. Quản lý và nhân viên đều thấy và nhận thông báo.' },
     ],
     footer: { left: [
       { label: 'Kế hoạch gửi muộn', text: 'vẫn được. Kế hoạch chưa duyệt mà nhân viên đã gửi đánh giá thì quản lý chấm điểm xong cũng là duyệt kế hoạch, có ghi người và giờ duyệt. Sửa kế hoạch đã duyệt thì phải gửi duyệt lại.' },
