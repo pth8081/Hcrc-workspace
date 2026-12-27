@@ -1723,6 +1723,9 @@
         <div><label class="block font-semibold text-gray-600 mb-1">Hệ số OT thường</label><input id="hrpRcOtMultiplierNormal" type="number" step="0.1" class="w-full border rounded p-1.5"></div>
         <div><label class="block font-semibold text-gray-600 mb-1">Hệ số OT cuối tuần</label><input id="hrpRcOtMultiplierWeekend" type="number" step="0.1" class="w-full border rounded p-1.5"></div>
         <div><label class="block font-semibold text-gray-600 mb-1">Hệ số OT lễ/tết</label><input id="hrpRcOtMultiplierHoliday" type="number" step="0.1" class="w-full border rounded p-1.5"></div>
+        <div><label class="block font-semibold text-gray-600 mb-1" for="hrpRcHolidayShiftOn">Tiền làm ca ngày lễ (siêu thị)</label><select id="hrpRcHolidayShiftOn" class="w-full border rounded p-1.5"><option value="0">Tắt</option><option value="1">Bật</option></select></div>
+        <div><label class="block font-semibold text-gray-600 mb-1" for="hrpRcHolidayShiftRate">Mỗi ca lễ trả thêm (ngày lương)</label><input id="hrpRcHolidayShiftRate" type="number" step="0.1" min="0" max="10" class="w-full border rounded p-1.5"></div>
+        <div><label class="block font-semibold text-gray-600 mb-1" for="hrpRcInsuranceOffDays">Không trích bảo hiểm khi nghỉ từ (ngày, 0 = luôn trích)</label><input id="hrpRcInsuranceOffDays" type="number" step="0.5" min="0" max="31" class="w-full border rounded p-1.5"></div>
       </div>
       <p class="text-[11px] text-gray-600 mt-3">Đơn làm thêm dùng bảng hệ số ở Công &amp; Phép → ⚙️ Cấu Hình → 📐 Hệ Số Làm Thêm. Ba hệ số OT ở trên chỉ còn dùng cho ngày công mà Nhân Sự ghi tay là "Tăng ca".</p>
       <p class="text-[11px] text-gray-500 mt-3">Biểu thuế TNCN 7 bậc dùng số liệu chuẩn theo Luật Thuế TNCN hiện hành — chưa hỗ trợ sửa qua giao diện ở bản này, cần đổi liên hệ đội kỹ thuật nếu biểu thuế thay đổi.</p>

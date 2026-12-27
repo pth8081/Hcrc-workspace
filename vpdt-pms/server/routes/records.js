@@ -18,6 +18,7 @@ const uniformReg = require('../lib/uniformCentralRegistration');
 const attendance = require('../lib/attendance');
 const leaveTypes = require('../lib/leaveTypes');
 const attendanceFlow = require('../lib/attendanceFlow');
+const { warnSelfEdit } = require('../lib/attendanceSelfEdit');
 const infoRequest = require('../lib/infoRequest');
 const leaveEffects = require('../lib/leaveEffects');
 const { notifyUsers } = require('../lib/notifications');
@@ -44,7 +45,7 @@ const UPLOAD_DIR = path.join(__dirname, '..', 'uploads');
 // sanitizeInternalPostCommentsForUser: cùng hàm mà routes/data.js dùng để lọc GET /api/data (qua
 // filterInternalPostsForUser) — MỌI response trả về bản ghi internalPosts đã mutate ở file này cũng
 // PHẢI đi qua nó, xem chú thích ở withInternalPostAction() bên dưới.
-const { sanitizeInternalPostCommentsForUser, canViewInternalPost, assertNoManagerCycle, hasModuleAccessServer, canAccessItPriceApprovalModuleServer, canAccessHrFeedbackModuleServer, resolveEmployeeUsername } = require('../lib/recordViewScope');
+const { sanitizeInternalPostCommentsForUser, canViewInternalPost, assertNoManagerCycle, hasModuleAccessServer, canAccessItPriceApprovalModuleServer, canAccessHrFeedbackModuleServer, resolveEmployeeUsername, redactHrProcess } = require('../lib/recordViewScope');
 const { insertSystemLog } = require('../lib/systemLogStore');
 // MODULE_CONFIGS.operationOrders.resolveWfConfig: dùng LẠI đúng hàm resolveOperationOrderWorkflow() mà
 // routes/create.js đã dùng để cảnh báo "chưa có người duyệt" lúc TẠO — xem chú thích đầy đủ ở route
@@ -4910,7 +4911,7 @@ async function syncOffboardingToAttendanceAndLeave(hrProcessItem, routeLabel) {
       if (r.workDate > lastDay) await updateOvertime(r.id, (cur) => (['PENDING', 'APPROVED'].includes(cur.status) ? { ...cur, status: 'CANCELLED', cancelledAt: attendance.nowVN(), cancelNote: 'Tự huỷ do nhân viên nghỉ việc' } : cur));
     }
     const rosterList = await queryRoster({ employeeCodes: [profile.employeeCode] });
-    const updatedRoster = attendance.cancelFutureRosterAfterOffboarding(rosterList, profile.employeeCode, hrProcessItem.lastWorkingDate || new Date().toISOString().slice(0, 10));
+    const updatedRoster = attendance.cancelFutureRosterAfterOffboarding(rosterList, profile.employeeCode, hrProcessItem.lastWorkingDate || attendance.localDateStr(new Date()));
     for (const r of updatedRoster) {
       const before = rosterList.find(x => x.id === r.id);
       if (before && before.status !== r.status) {
@@ -4982,7 +4983,7 @@ router.post('/hrProcesses/:id/assign-successor', async (req, res) => {
     const result = await withLockedRecordForCollection('hrProcesses', itemId, (item) =>
       recordActions.assignHrSuccessor(freshUser, item, req.body, users));
     await syncManagerUsernameOnSuccessorAssigned(result, `hrProcesses/${itemId}/assign-successor`);
-    res.json({ ok: true, item: result });
+    res.json({ ok: true, item: redactHrProcess(req.freshUser, result) });
   } catch (err) {
     handleError(res, `hrProcesses/${req.params.id}/assign-successor`, err);
   }
@@ -5311,7 +5312,7 @@ router.post('/hrProcesses/:id/complete-task', async (req, res) => {
     // Huỷ ticket Hỗ Trợ IT tự sinh còn mở của chính task vừa hoàn thành trực tiếp — xem
     // cleanupSettledTaskItTickets() ở trên.
     await cleanupSettledTaskItTickets(result, freshUser, req, `hrProcesses/${itemId}/complete-task`);
-    res.json({ ok: true, item: result });
+    res.json({ ok: true, item: redactHrProcess(req.freshUser, result) });
   } catch (err) {
     handleError(res, `hrProcesses/${req.params.id}/complete-task`, err);
   }
@@ -5331,7 +5332,7 @@ router.post('/hrProcesses/:id/skip-task', async (req, res) => {
     // Huỷ ticket Hỗ Trợ IT tự sinh còn mở của chính task vừa bị bỏ qua trực tiếp — xem
     // cleanupSettledTaskItTickets() ở trên.
     await cleanupSettledTaskItTickets(result, freshUser, req, `hrProcesses/${itemId}/skip-task`);
-    res.json({ ok: true, item: result });
+    res.json({ ok: true, item: redactHrProcess(req.freshUser, result) });
   } catch (err) {
     handleError(res, `hrProcesses/${req.params.id}/skip-task`, err);
   }
@@ -5346,7 +5347,7 @@ router.post('/hrProcesses/:id/reassign-task', async (req, res) => {
     const { freshUser, users } = await getFreshUser(req);
     const result = await withLockedRecordForCollection('hrProcesses', itemId, (item) =>
       recordActions.reassignHrTask(freshUser, item, req.body, users));
-    res.json({ ok: true, item: result });
+    res.json({ ok: true, item: redactHrProcess(req.freshUser, result) });
   } catch (err) {
     handleError(res, `hrProcesses/${req.params.id}/reassign-task`, err);
   }
@@ -5374,7 +5375,7 @@ router.post('/hrProcesses/:id/cancel', async (req, res) => {
     // Huỷ ticket Hỗ Trợ IT tự sinh còn mở (TODO/DOING) khi huỷ quy trình — xem
     // cleanupItTicketsOnHrProcessClosed() ở trên (áp dụng cho cả Onboarding/Offboarding).
     const itTicketsClosed = await cleanupItTicketsOnHrProcessClosed(result, freshUser, req, `hrProcesses/${itemId}/cancel`);
-    res.json({ ok: true, item: result, draftProfileRemoved, laborContractClosed, itTicketsClosed });
+    res.json({ ok: true, item: redactHrProcess(req.freshUser, result), draftProfileRemoved, laborContractClosed, itTicketsClosed });
   } catch (err) {
     handleError(res, `hrProcesses/${req.params.id}/cancel`, err);
   }
@@ -5395,7 +5396,7 @@ router.post('/hrProcesses/:id/edit', async (req, res) => {
     const result = await withLockedRecordForCollection('hrProcesses', itemId, (item) =>
       recordActions.editHrProcess(freshUser, item, req.body, appData));
     const syncResult = await syncDraftProfileOnOnboardingEdited(result, freshUser, `hrProcesses/${itemId}/edit`);
-    res.json({ ok: true, item: result, draftProfileSynced: syncResult.linked, positionWarning: syncResult.blockedMessage || syncResult.positionWarning || null });
+    res.json({ ok: true, item: redactHrProcess(req.freshUser, result), draftProfileSynced: syncResult.linked, positionWarning: syncResult.blockedMessage || syncResult.positionWarning || null });
   } catch (err) {
     handleError(res, `hrProcesses/${req.params.id}/edit`, err);
   }
@@ -5441,7 +5442,7 @@ router.post('/hrProcesses/:id/attachments', async (req, res) => {
       await assertPayloadFileUrlsOwnedByUser({ attachments: updated.attachments }, freshUser, { exemptFileUrls });
       return updated;
     });
-    res.json({ ok: true, item: result });
+    res.json({ ok: true, item: redactHrProcess(req.freshUser, result) });
   } catch (err) {
     handleError(res, `hrProcesses/${req.params.id}/attachments`, err);
   }
@@ -5467,7 +5468,7 @@ router.post('/hrProcesses/:id/create-it-ticket', async (req, res) => {
       return item;
     });
     const ticket = await createForCollection('itSupportTickets', () => ({ ...draft, id: ticketId }));
-    res.json({ ok: true, item: result, ticket });
+    res.json({ ok: true, item: redactHrProcess(req.freshUser, result), ticket });
   } catch (err) {
     handleError(res, `hrProcesses/${req.params.id}/create-it-ticket`, err);
   }
@@ -6686,7 +6687,7 @@ router.post('/laborContracts/:id/status', async (req, res) => {
         if (req.body?.status === 'TERMINATED') laborContract.assertValidTerminationDate(req.body?.terminationDate, item.startDate);
         item.status = req.body.status;
         if (req.body.status === 'TERMINATED') {
-          item.terminationDate = req.body.terminationDate || new Date().toISOString().slice(0, 10);
+          item.terminationDate = req.body.terminationDate || attendance.localDateStr(new Date());
           item.terminationReason = req.body.terminationReason ? String(req.body.terminationReason).trim().slice(0, 300) : null;
         }
         item.history.push({ action: req.body.status, by: freshUser.username, byName: freshUser.name, time: new Date().toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }), detail: `Chuyển tay sang trạng thái ${req.body.status}` });
@@ -7051,7 +7052,9 @@ router.post('/attendanceRecords/:id/edit', async (req, res) => {
     const payrollPeriods = await getAllForCollection('payrollPeriods');
     const savedTypes = await getAppDataValue(leaveTypes.CONFIG_KEY);
     const settledOvertime = req.body?.recordType === 'OVERTIME' ? await queryOvertime({ statuses: ['SETTLED'], allowMissing: true }) : [];
+    const profiles = await getAppDataValue('employeeProfiles'); let own = false;
     const result = await withLockedRecordForCollection('attendanceRecords', itemId, (item) => {
+      own = attendance.assertMayEditOwn(freshUser, item.employeeCode, profiles);
       attendance.assertNoSettledOvertime(settledOvertime, item.employeeCode, item.workDate);
       const lockedPeriod = findLockedPayrollPeriodForDate(payrollPeriods, item.workDate);
       if (lockedPeriod) {
@@ -7059,6 +7062,7 @@ router.post('/attendanceRecords/:id/edit', async (req, res) => {
       }
       return attendance.applyManualAttendanceEdit(item, req.body, freshUser.username, { [leaveTypes.CONFIG_KEY]: savedTypes });
     });
+    if (own) await warnSelfEdit(req, req.allUsers, result.workDate, 'sửa bản ghi công');
     res.json({ ok: true, item: result });
   } catch (err) {
     handleError(res, `attendanceRecords/${req.params.id}/edit`, err);
@@ -7075,8 +7079,9 @@ router.post('/leaveBalances/:id/adjust', async (req, res) => {
     if (!freshUser.perms?.admin && !freshUser.perms?.hrAttendanceManage) throw new HttpError(403, 'Bạn không có quyền điều chỉnh phép năm');
     const totalDays = Number(req.body?.totalDays);
     if (!Number.isFinite(totalDays) || totalDays < 0 || totalDays > 60) throw new HttpError(400, 'Tổng số ngày phép không hợp lệ');
-    const policy = annualLeave.resolvePolicy(await getAppDataValue(annualLeave.CONFIG_KEY));
+    const policy = annualLeave.resolvePolicy(await getAppDataValue(annualLeave.CONFIG_KEY)), profiles = await getAppDataValue('employeeProfiles'); let own = false;
     const result = await withLockedRecordForCollection('leaveBalances', itemId, (item) => {
+      own = attendance.assertMayEditOwn(freshUser, item.employeeCode, profiles, 'phép');
       if (item.totalDays !== totalDays) item.baseDays = policy.baseDays; // số mới theo quy định hiện hành: phần vượt phép cơ bản là thâm niên
       item.totalDays = totalDays;
       for (const [k, label] of [['extraDays', 'Số ngày cộng thêm'], ['carryDays', 'Phép năm trước chuyển sang']]) {
@@ -7088,6 +7093,7 @@ router.post('/leaveBalances/:id/adjust', async (req, res) => {
       item.updatedAt = new Date().toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
       return item;
     });
+    if (own) await warnSelfEdit(req, req.allUsers, String(result.year), `sửa phép năm thành ${result.totalDays} ngày`);
     res.json({ ok: true, item: result });
   } catch (err) {
     handleError(res, `leaveBalances/${req.params.id}/adjust`, err);
@@ -7135,6 +7141,8 @@ router.post('/shiftRoster/:id/cancel', async (req, res) => {
       return attendance.applyCancelRoster(item, freshUser.username);
     });
     await cleanupShiftSwapRequestsOnRosterRemoved(itemId, freshUser, req, `shiftRoster/${itemId}/cancel`);
+    // Bỏ ca đã qua của chính mình là làm mất ngày đi muộn, vắng: vẫn cho, nhưng báo.
+    if (result.workDate <= attendance.localDateStr(new Date()) && resolveEmployeeUsername(result.employeeCode, await getAppDataValue('employeeProfiles')) === freshUser.username) await warnSelfEdit(req, req.allUsers, result.workDate, 'huỷ ca của mình');
     res.json({ ok: true, item: result });
   } catch (err) {
     handleError(res, `shiftRoster/${req.params.id}/cancel`, err);
@@ -7159,11 +7167,13 @@ router.post('/shiftRoster/:id/delete', async (req, res) => {
 // lib/approvalAggregator.js tái dùng được — gọi qua attendance.assertShiftSwapApprover() ở 2 route
 // bên dưới, hành vi giữ nguyên 100% (xem lịch sử vá đầy đủ tại định nghĩa hàm ở lib/attendance.js).
 
+const loadSwapCtx = async (users) => attendanceFlow.context(await getAppDataValue(attendanceFlow.CONFIG_KEY), users);
+const swapManagersOf = (item, profiles, ctx) => attendanceFlow.swapManagers(ctx.users.find(u => u.username === item.creator), ctx, resolveEmployeeUsername(item.targetEmployeeCode, profiles));
 router.post('/shiftSwapRequests/:id/approve', async (req, res) => {
   const itemId = Number(req.params.id);
   if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
   try {
-    const { freshUser } = await getFreshUser(req);
+    const { freshUser, users } = await getFreshUser(req), swapCtx = await loadSwapCtx(users);
     // LỖI ĐÃ VÁ (đợt rà soát chuyên sâu mới, mức Trung bình — race TOCTOU): rosterList TRƯỚC ĐÂY được
     // đọc 1 LẦN duy nhất trước khi vào withLockedRecordForCollection('shiftSwapRequests', ...) — khoá đó
     // chỉ khoá ĐÚNG 1 dòng shiftSwapRequests theo id, không khoá gì theo targetEmployeeCode. 2 đơn đổi ca
@@ -7176,6 +7186,7 @@ router.post('/shiftSwapRequests/:id/approve', async (req, res) => {
     const swapRequestsPeek = await getAllForCollection('shiftSwapRequests');
     const peekItem = swapRequestsPeek.find(s => s.id === itemId);
     if (!peekItem) return res.status(404).json({ error: 'Không tìm thấy yêu cầu đổi ca' });
+    let swapTargetUsername = null;
     const result = await withAppLock(`shift_target:${peekItem.targetEmployeeCode}`, async () => {
       const rosterList = await queryRoster({ ids: [peekItem.requesterRosterId], employeeCodes: [peekItem.targetEmployeeCode] });
       // LỖI ĐÃ VÁ (đợt rà soát chuyên sâu mới, mức Cao): duyệt đổi ca TRƯỚC ĐÂY không đối chiếu lại
@@ -7186,7 +7197,7 @@ router.post('/shiftSwapRequests/:id/approve', async (req, res) => {
       let updatedRosterId = null, updatedRosterPatch = null;
       const swapResult = await withLockedRecordForCollection('shiftSwapRequests', itemId, (item) => {
         const targetRoster = rosterList.find(r => r.id === item.requesterRosterId);
-        attendance.assertShiftSwapApprover(freshUser, targetRoster, item.creator, resolveEmployeeUsername(item.targetEmployeeCode, employeeProfiles));
+        attendance.assertShiftSwapApprover(freshUser, targetRoster, item.creator, resolveEmployeeUsername(item.targetEmployeeCode, employeeProfiles), swapManagersOf(item, employeeProfiles, swapCtx));
         const targetProfile = employeeProfiles.find(p => p.employeeCode === item.targetEmployeeCode);
         if (!targetProfile || targetProfile.status !== 'ACTIVE') {
           throw new HttpError(400, `Nhân viên nhận ca (mã "${item.targetEmployeeCode}") không còn đang hoạt động — không thể duyệt đổi ca này`);
@@ -7196,8 +7207,11 @@ router.post('/shiftSwapRequests/:id/approve', async (req, res) => {
         return updatedSwap;
       });
       if (updatedRosterId) await withLockedRecordForCollection('shiftRoster', updatedRosterId, () => updatedRosterPatch);
+      swapTargetUsername = resolveEmployeeUsername(swapResult.targetEmployeeCode, employeeProfiles);
       return swapResult;
     });
+    await notifySwap([result.creator], 'Yêu cầu đổi ca đã được duyệt', `${freshUser.name || freshUser.username} đã duyệt`);
+    await notifySwap([swapTargetUsername], 'Bạn vừa nhận một ca đổi', 'Xem ở Công & Phép → Của Tôi → Lịch Làm Việc');
     res.json({ ok: true, item: result });
   } catch (err) {
     handleError(res, `shiftSwapRequests/${req.params.id}/approve`, err);
@@ -7209,11 +7223,11 @@ router.post('/shiftSwapRequests/:id/request-info', async (req, res) => {
   const itemId = Number(req.params.id);
   if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
   try {
-    const { freshUser } = await getFreshUser(req);
+    const { freshUser, users } = await getFreshUser(req), swapCtx = await loadSwapCtx(users);
     const peek = (await getAllForCollection('shiftSwapRequests')).find(s => s.id === itemId);
     const [rosterList, employeeProfiles] = await Promise.all([queryRoster({ ids: [peek?.requesterRosterId] }), getAllForCollection('employeeProfiles')]);
     const result = await withLockedRecordForCollection('shiftSwapRequests', itemId, (item) => {
-      attendance.assertShiftSwapApprover(freshUser, rosterList.find(r => r.id === item.requesterRosterId), item.creator, resolveEmployeeUsername(item.targetEmployeeCode, employeeProfiles));
+      attendance.assertShiftSwapApprover(freshUser, rosterList.find(r => r.id === item.requesterRosterId), item.creator, resolveEmployeeUsername(item.targetEmployeeCode, employeeProfiles), swapManagersOf(item, employeeProfiles, swapCtx));
       if (item.status !== 'PENDING') throw new HttpError(409, 'Yêu cầu đổi ca không còn ở trạng thái chờ duyệt');
       return { ...infoRequest.ask(item, freshUser, req.body?.comment, attendance.nowVN()), updatedAt: attendance.nowVN() };
     });
@@ -7244,7 +7258,7 @@ router.post('/shiftSwapRequests/:id/reject', async (req, res) => {
   const itemId = Number(req.params.id);
   if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
   try {
-    const { freshUser } = await getFreshUser(req);
+    const { freshUser, users } = await getFreshUser(req), swapCtx = await loadSwapCtx(users);
     const peek = (await getAllForCollection('shiftSwapRequests')).find(s => s.id === itemId);
     const [rosterList, employeeProfiles] = await Promise.all([
       queryRoster({ ids: [peek?.requesterRosterId] }),
@@ -7252,7 +7266,7 @@ router.post('/shiftSwapRequests/:id/reject', async (req, res) => {
     ]);
     const result = await withLockedRecordForCollection('shiftSwapRequests', itemId, (item) => {
       const targetRoster = rosterList.find(r => r.id === item.requesterRosterId);
-      attendance.assertShiftSwapApprover(freshUser, targetRoster, item.creator, resolveEmployeeUsername(item.targetEmployeeCode, employeeProfiles));
+      attendance.assertShiftSwapApprover(freshUser, targetRoster, item.creator, resolveEmployeeUsername(item.targetEmployeeCode, employeeProfiles), swapManagersOf(item, employeeProfiles, swapCtx));
       const reason = String(req.body?.reason || '').trim();
       if (!reason) throw new HttpError(400, 'Vui lòng nhập lý do từ chối');
       return attendance.applyRejectShiftSwap(item, freshUser.username, freshUser.name, reason);

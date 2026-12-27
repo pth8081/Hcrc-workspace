@@ -5,7 +5,9 @@ const { HttpError } = require('./httpErrors');
 const attendance = require('./attendance');
 
 const CONFIG_KEY = 'leavePolicy';
-const DEFAULT_POLICY = { baseDays: 12, accrual: 'MONTHLY', seniorityYears: 5, carryOver: true, carryUntilMonth: 3, carryMax: null, joinMonth: 'FULL' };
+const DEFAULT_POLICY = { baseDays: 12, accrual: 'MONTHLY', seniorityYears: 5, carryOver: true, carryUntilMonth: 3, carryMax: null, joinMonth: 'FULL', storeDays: 'ROSTER', storeWeekend: 'ALLOW', storeWeekendOther: [] };
+// Siêu thị (v33.15), áp dụng cho phép năm, nghỉ bù, không lương. storeDays: ROSTER = tính theo ngày có ca (kể cả thứ 7, chủ nhật), WEEKDAY = thứ 2 – thứ 6 như trước.
+// storeWeekend: cho phép hay chặn nghỉ vào thứ 7, chủ nhật có ca; storeWeekendOther: các siêu thị áp dụng ngược lại.
 // Số phép 2026 trên phần mềm chưa phải số thật (chưa ai trừ): không tự chuyển sang 2027, Nhân Sự up bằng file. Từ 2028 tự chuyển.
 const FIRST_AUTO_CARRY_YEAR = 2028;
 const round1 = (n) => Math.round((n + Number.EPSILON) * 10000) / 10000;
@@ -17,12 +19,18 @@ function cleanPolicy(body, actor) {
   const num = (v, label, min, max, whole) => { const n = Number(v); if (v === '' || v === null || v === undefined || !Number.isFinite(n) || n < min || n > max || (whole && !Number.isInteger(n))) throw new HttpError(400, `${label} phải là số${whole ? ' nguyên' : ''} từ ${min} đến ${max}`); return n; };
   if (!['MONTHLY', 'YEARLY'].includes(body?.accrual)) throw new HttpError(400, 'Chọn cách tính phép được đăng ký');
   if (body.joinMonth !== undefined && !['FULL', 'HALF', 'NONE'].includes(body.joinMonth)) throw new HttpError(400, 'Chọn cách tính tháng vào làm');
+  if (body.storeDays !== undefined && !['ROSTER', 'WEEKDAY'].includes(body.storeDays)) throw new HttpError(400, 'Chọn cách tính ngày nghỉ của siêu thị');
+  if (body.storeWeekend !== undefined && !['ALLOW', 'BLOCK'].includes(body.storeWeekend)) throw new HttpError(400, 'Chọn cho phép hoặc chặn nghỉ thứ 7, chủ nhật');
+  const other = body.storeWeekendOther ?? []; if (!Array.isArray(other) || other.length > 300 || other.some(x => typeof x !== 'string')) throw new HttpError(400, 'Danh sách siêu thị không hợp lệ');
   const carryMax = body.carryMax === '' || body.carryMax === null || body.carryMax === undefined ? null : num(body.carryMax, 'Số ngày chuyển tối đa', 0, 60);
   return {
     baseDays: num(body.baseDays, 'Phép năm cơ bản', 1, 60), accrual: body.accrual, seniorityYears: num(body.seniorityYears, 'Số năm để cộng 1 ngày thâm niên (0 = không cộng)', 0, 50, true),
-    carryOver: body.carryOver === true || body.carryOver === 'true', carryUntilMonth: num(body.carryUntilMonth, 'Tháng hết hạn phép năm trước', 1, 12, true), carryMax, joinMonth: body.joinMonth || DEFAULT_POLICY.joinMonth, updatedBy: actor, updatedAt: attendance.nowVN()
+    carryOver: body.carryOver === true || body.carryOver === 'true', carryUntilMonth: num(body.carryUntilMonth, 'Tháng hết hạn phép năm trước', 1, 12, true), carryMax, joinMonth: body.joinMonth || DEFAULT_POLICY.joinMonth, storeDays: body.storeDays || DEFAULT_POLICY.storeDays, storeWeekend: body.storeWeekend || DEFAULT_POLICY.storeWeekend, storeWeekendOther: [...new Set(other.map(x => x.trim()).filter(Boolean))], updatedBy: actor, updatedAt: attendance.nowVN()
   };
 }
+
+// Siêu thị này có chặn nghỉ thứ 7, chủ nhật không.
+const blocksWeekend = (policy, store) => (policy.storeWeekend === 'BLOCK') !== (policy.storeWeekendOther || []).includes(store);
 
 // Các phần của một quỹ phép. Thâm niên = phần vượt phép cơ bản.
 function partsOf(balance, policy) {
@@ -38,7 +46,7 @@ function monthsOf(leave, publicHolidays) {
   const sat = new Map((leave.saturdayDays || []).map((d, i) => [d, Number(leave.saturdayCredits?.[i]) || 1]));
   let sum = 0;
   for (const d of attendance.listDatesInRange(leave.fromDate, leave.toDate || leave.fromDate)) {
-    const n = attendance.isHolidayDate(d, publicHolidays) ? 0 : attendance.isWeekendDate(d) ? sat.get(d) || 0 : 1;
+    const n = attendance.isHolidayDate(d, publicHolidays) || leave.offDays?.includes(d) ? 0 : attendance.isWeekendDate(d) ? sat.get(d) || 0 : 1;
     days[Number(d.slice(0, 4)) === year ? Number(d.slice(5, 7)) : 12] += n; sum += n;
   }
   days[first] += (Number(leave.daysCount) || 0) - sum; // ngày lễ khai sau khi nộp đơn: vẫn theo số ngày đã chốt trên đơn
@@ -116,4 +124,4 @@ function carryFrom(previous, leaves, { policy, publicHolidays }) {
   return policy.carryMax === null ? left : Math.min(left, policy.carryMax);
 }
 
-module.exports = { CONFIG_KEY, DEFAULT_POLICY, FIRST_AUTO_CARRY_YEAR, resolvePolicy, cleanPolicy, partsOf, accruedAt, monthsOf, usage, summarize, assertCanRequest, leftAtLeaving, carryFrom, round1 };
+module.exports = { blocksWeekend, CONFIG_KEY, DEFAULT_POLICY, FIRST_AUTO_CARRY_YEAR, resolvePolicy, cleanPolicy, partsOf, accruedAt, monthsOf, usage, summarize, assertCanRequest, leftAtLeaving, carryFrom, round1 };

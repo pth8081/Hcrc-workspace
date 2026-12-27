@@ -1446,7 +1446,17 @@ function canViewHrProcess(user, item) {
   });
 }
 function filterHrProcessesForUser(items, user) {
-  return (items || []).filter(q => canViewHrProcess(user, q));
+  return (items || []).filter(q => canViewHrProcess(user, q)).map(q => redactHrProcess(user, q));
+}
+// Người chỉ được giao việc trong quy trình (IT, kế toán, quản lý trực tiếp...) không cần biết lương, giấy tờ tuỳ thân, địa chỉ (v33.15).
+// Quy đổi phép năm chưa nghỉ (tính ra được lương) chỉ gửi cho người làm lương, thanh toán.
+const HR_PROCESS_PRIVATE = ['plannedBaseSalary', 'nationalId', 'nationalIdIssueDate', 'nationalIdIssuePlace', 'dateOfBirth', 'currentAddress', 'permanentAddress'];
+function redactHrProcess(user, item) {
+  const p = user?.perms || {};
+  if (!item || p.hrViewAll || item.creator === user?.username || p[item.processType === 'OFFBOARDING' ? 'hrOffboardingManage' : 'hrOnboardingManage']) return item;
+  const out = { ...item }; HR_PROCESS_PRIVATE.forEach(k => delete out[k]);
+  if (!p.paymentManage && !p.hrPayrollManage && (item.tasks || []).some(t => t.leavePayoutInfo)) out.tasks = item.tasks.map(({ leavePayoutInfo, ...t }) => t);
+  return out;
 }
 
 // careerPathConfirmations (Đào Tạo — mốc "Xác nhận hoàn thành cấp bậc" của Lộ Trình Thăng Tiến): trước
@@ -1638,7 +1648,7 @@ function filterShiftRosterForUser(items, user, appData) {
 // shiftSwapRequests: 2 bên liên quan (người xin đổi/người nhận ca) + Quản Lý Siêu Thị ĐÚNG siêu thị của
 // dòng roster liên quan (tra qua appData.shiftRoster, vì bản thân yêu cầu đổi ca không lưu storeCode
 // trực tiếp) + hrShiftSwapApprove nói chung + hrAttendanceManage/admin.
-function canViewShiftSwapRequest(user, item, appData) {
+function canViewShiftSwapRequest(user, item, appData, ctx) {
   if (!user) return false;
   if (canSeeHacManageAll(user)) return true;
   const requesterUsername = resolveEmployeeUsername(item.requesterEmployeeCode, appData?.employeeProfiles);
@@ -1648,10 +1658,23 @@ function canViewShiftSwapRequest(user, item, appData) {
     const roster = (appData?.shiftRoster || []).find(r => r.id === item.requesterRosterId);
     if (roster && roster.storeCode === user.dept) return true;
   }
-  return false;
+  return isSwapManager(user, item, targetUsername, appData, ctx);
 }
+// Quản lý của người xin đổi theo Quy Trình Duyệt công phép, không cần quyền riêng (v33.15).
+function isSwapManager(user, item, targetUsername, appData, ctx) {
+  const flow = require('./attendanceFlow'), c = ctx || flow.context(appData?.[flow.CONFIG_KEY], appData?.users);
+  return flow.canOpenApprove(user) && flow.swapManagers(c.users.find(u => u.username === item.creator), c, targetUsername).includes(user.username);
+}
+// Kèm người xem có duyệt được không, để màn hình chỉ hiện yêu cầu duyệt được.
 function filterShiftSwapRequestsForUser(items, user, appData) {
-  return (items || []).filter(s => canViewShiftSwapRequest(user, s, appData));
+  const flow = require('./attendanceFlow'), { assertShiftSwapApprover } = require('./attendance'), ctx = flow.context(appData?.[flow.CONFIG_KEY], appData?.users);
+  return (items || []).filter(s => canViewShiftSwapRequest(user, s, appData, ctx)).map(s => {
+    if (s.status !== 'PENDING') return s;
+    const target = resolveEmployeeUsername(s.targetEmployeeCode, appData?.employeeProfiles), roster = (appData?.shiftRoster || []).find(r => r.id === s.requesterRosterId);
+    let canDecide = true; try { assertShiftSwapApprover(user, roster || { storeCode: s.dept }, s.creator, target, isSwapManager(user, s, target, appData, ctx) ? [user.username] : []); } catch { canDecide = false; }
+    const nameOf = (code) => { const n = resolveEmployeeUsername(code, appData?.employeeProfiles); return ctx.users.find(u => u.username === n)?.name || ''; };
+    return { ...s, canDecide, requesterName: nameOf(s.requesterEmployeeCode), targetName: nameOf(s.targetEmployeeCode) };
+  });
 }
 
 // ===== Lương (Nhân Sự > Lương, xem lib/payroll.js) — quyền PHẲNG canViewAllPayroll (hrPayrollManage/
@@ -2003,7 +2026,7 @@ const MODULE_ACCESS_PARENTS = {
   orgChart: 'hr', hrAudit: 'hr', kpiReview: 'hr'
 };
 // Phần "Của Tôi" của nhân viên: được vào module là có, không khoá riêng (v33.13). Khớp SELF_TAB_OF_MODULE ở public/js/core.js.
-const SELF_TAB_OF_MODULE = { hrAttendanceSelf: 'hrAttendance', hrPayrollSelf: 'hrPayroll' };
+const SELF_TAB_OF_MODULE = { hrAttendanceSelf: 'hrAttendance', hrPayrollSelf: 'hrPayroll', hrProfileMe: 'hrProfile', hrLifecycleMyTasks: 'hrLifecycle' };
 function hasModuleAccessServer(user, moduleKey) {
   if (!user) return false;
   if (user.perms?.admin) return true;
@@ -2134,7 +2157,7 @@ module.exports = {
   canViewOnboardingProgress, filterOnboardingProgressForUser,
   canViewLicense, filterLicensesForUser,
   canViewHrFeedback, filterHrFeedbackForUser,
-  canViewHrProcess, filterHrProcessesForUser,
+  canViewHrProcess, redactHrProcess, filterHrProcessesForUser,
   canViewCareerPathConfirmation, filterCareerPathConfirmationsForUser,
   // itServiceRenewals: 2 hàm này ĐÃ được định nghĩa ở trên nhưng trước đây BỊ BỎ SÓT khỏi khối export
   // này — hậu quả kép: (1) routes/data.js không lọc được collection này ở GET /api/data (lộ toàn bộ

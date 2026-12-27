@@ -418,6 +418,7 @@ function applyClockDay(existing, punch, workModelInfo, appData) {
   // Bản ghi Nhân Sự nhập/sửa tay từ trước v32.94 chưa có cờ: lần đầu gặp giờ máy thì gắn cờ, giữ giờ đã nhập.
   if (existing && !existing.clockIn && (existing.checkInTime || existing.checkOutTime) && (existing.creator || /Đã sửa tay bởi/.test(existing.note || ''))) record.manualTimes = true;
   if (record.recordType === 'ABSENT' && !record.manualType) record.recordType = 'WORK';
+  if (record.recordType === 'WORK') delete record.absence; // có giờ chấm: không còn là ngày vắng
   if (record.recordType === 'WORK') {
     record.workModel = workModelInfo.workModel;
     if (record.emptied) record.emptied = false;
@@ -546,7 +547,36 @@ function decideExplain(record, approve, actor, rejectReason, { workModel, dept }
     Object.assign(next, { recordType: 'WORK', workModel, checkInTime: at[0], checkOutTime: at.at(-1), segments: at.length === 4 ? [{ in: at[0], out: at[1] }, { in: at[2], out: at[3] }] : null, manualTimes: true, emptied: false });
     recomputeWorkFields(next, dept, appData);
   } else if (type === 'BUSINESS' && record.recordType === 'ABSENT') { next.recordType = 'BUSINESS_TRIP'; stampDayCredit(next, dept, appData); }
+  if (next.recordType !== 'ABSENT') delete next.absence; // giải trình được duyệt: không còn là ngày vắng
   return next;
+}
+// Nhân Sự không tự sửa công của chính mình, trừ khi có quyền riêng. → true nếu đang sửa công của mình (nơi gọi phải báo, xem lib/attendanceSelfEdit.js).
+function assertMayEditOwn(user, employeeCode, profiles, what = 'công') {
+  const own = (profiles || []).some(p => p.employeeCode === employeeCode && p.username && p.username === user.username);
+  if (own && !user.perms?.hrAttendanceSelfEdit) throw new HttpError(403, `Bạn không được tự sửa ${what} của mình. Nhờ người khác trong Nhân Sự, hoặc cần quyền "Tự Sửa Công Của Mình"`);
+  return own;
+}
+// Ngày vắng không có đơn: Nhân Sự quyết định trừ lương hay không. Trừ = nghỉ không lương một ngày công, bảng lương tính như mọi ngày không lương.
+const ABSENCE_LABEL = 'Vắng không có đơn, trừ lương';
+// Máy chấm công gửi bù giờ sau khi đã trừ lương: hệ thống không tự đổi quyết định của Nhân Sự, chỉ báo để xem lại.
+const absenceHasClock = (record) => record?.absence?.action === 'DEDUCT' && !!record.clockIn;
+// place: { dept, appData } để tính lại ngày công khi bỏ quyết định của ngày có giờ chấm.
+function decideAbsence(record, action, reason, actor, place = {}) {
+  const { absence, ...rec } = record, held = absence?.action === 'DEDUCT' && rec.recordType === 'LEAVE_UNPAID';
+  const base = held && absence.before ? { ...rec, ...absence.before, leavePay: undefined, leaveLabel: undefined } : { ...rec };
+  if (base.recordType === 'WORK' && !base.checkInTime && !base.checkOutTime && !base.clockIn) base.recordType = 'ABSENT'; // đơn nghỉ bị huỷ để lại ngày công trống: thực ra là vắng
+  if (action === 'UNDO') {
+    const out = { ...base, updatedAt: nowVN() };
+    if (held && out.recordType === 'ABSENT' && !out.manualType && out.clockIn) { // có đi làm: về ngày công theo giờ máy
+      Object.assign(out, { recordType: 'WORK', emptied: false, ...(out.manualTimes ? {} : { checkInTime: out.clockIn, checkOutTime: out.clockOut }) });
+      recomputeWorkFields(out, place.dept, place.appData);
+    }
+    return out;
+  }
+  if (base.recordType !== 'ABSENT') throw new HttpError(409, 'Ngày này không còn là ngày vắng, vui lòng Tải Lại');
+  const next = { action, reason, by: actor.username, byName: actor.name || actor.username, at: nowVN(), before: { recordType: base.recordType, manualType: base.manualType ?? false, emptied: base.emptied ?? false } };
+  if (action === 'KEEP') return { ...base, absence: next, updatedAt: nowVN() };
+  return { ...base, recordType: 'LEAVE_UNPAID', manualType: true, emptied: false, leavePay: undefined, leaveLabel: ABSENCE_LABEL, absence: next, updatedAt: nowVN() };
 }
 function absentRecord(employeeCode, workDate, workModel) {
   return { id: Date.now() * 1000 + Math.floor(Math.random() * 1000), ...defaultAttendanceRecord(employeeCode, workDate, workModel), recordType: 'ABSENT' };
@@ -590,7 +620,7 @@ function applyManualAttendanceEdit(record, payload, actorUsername, appData) {
   const updated = Object.assign({}, record, patch);
   // Nhân Sự đã đổi giờ: lượt đồng bộ máy chấm công sau không được ghi đè.
   if (changedTimes(patch, record)) { updated.manualTimes = true; updated.segments = null; } // sửa tay ca gãy: xét theo giờ đến đầu ngày và giờ về cuối ngày
-  if (patch.recordType && patch.recordType !== record.recordType) { updated.manualType = true; updated.leavePay = manualLeavePay(patch.recordType, appData); updated.leaveLabel = undefined; }
+  if (patch.recordType && patch.recordType !== record.recordType) { updated.manualType = true; updated.leavePay = manualLeavePay(patch.recordType, appData); updated.leaveLabel = undefined; updated.absence = undefined; }
   if (updated.checkInTime && updated.checkOutTime && updated.checkInTime !== updated.checkOutTime) {
     updated.hoursWorked = Math.round(((new Date(updated.checkOutTime) - new Date(updated.checkInTime)) / 3600000) * 100) / 100;
   }
@@ -742,7 +772,8 @@ const ROSTER_OFF_NOTE = 'Nghỉ theo file lịch';
 // Siêu thị nghỉ việc riêng, ốm, thai sản: ngày nào phải đi làm. → { offDays: ngày thường không tính, weekend: thứ 7, chủ nhật có tính }
 // Tuần đã xếp từ 5 ngày: theo đúng ngày có ca. Tuần xếp chưa xong: thứ 2 – thứ 6, thứ 7 và chủ nhật có ca chỉ bù cho đủ 5 ngày. Tuần có ngày lễ thì mốc 5 ngày bớt đi số ngày lễ.
 // Ca ngày thường bị huỷ tay vẫn tính (quản lý hay huỷ để xếp người khác trước khi người ốm kịp nộp đơn); ca cuối tuần bị huỷ tay chỉ tính khi không còn ngày nào khác.
-function storeLeaveDays(fromDate, toDate, roster, publicHolidays) {
+// strict (phép năm, nghỉ bù, không lương): tuần đã xếp đủ lịch mà cả khoảng nghỉ không có ca nào thì không có gì để nghỉ, không lấy tạm ngày trống.
+function storeLeaveDays(fromDate, toDate, roster, publicHolidays, strict = false) {
   const weekOf = (d) => weekRange(d, d).from, days = listDatesInRange(fromDate, toDate).filter(d => !isHolidayDate(d, publicHolidays)), live = new Set(), any = new Set(), off = new Set(), planned = {}, used = {};
   for (const r of roster) {
     if (r.status === 'CANCELLED' && String(r.note || '').startsWith(ROSTER_OFF_NOTE)) { off.add(r.workDate); continue; }
@@ -755,17 +786,24 @@ function storeLeaveDays(fromDate, toDate, roster, publicHolidays) {
   for (const d of plain) if (!offDays.includes(d)) used[weekOf(d)] = (used[weekOf(d)] || 0) + 1;
   const weekend = new Set();
   for (const d of days) if (isWeekendDate(d) && live.has(d) && (full(d) || (used[weekOf(d)] || 0) < need(d))) { weekend.add(d); used[weekOf(d)] = (used[weekOf(d)] || 0) + 1; }
-  if (offDays.length === plain.length && !weekend.size) { // không còn ngày nào: lấy ca cuối tuần bị huỷ tay, rồi tới ngày thường chưa có dòng ca; ngày ghi rõ là nghỉ thì không
+  if (!strict && offDays.length === plain.length && !weekend.size) { // không còn ngày nào: lấy ca cuối tuần bị huỷ tay, rồi tới ngày thường chưa có dòng ca; ngày ghi rõ là nghỉ thì không
     for (const d of days) if (isWeekendDate(d) && any.has(d)) weekend.add(d);
     if (!weekend.size) offDays = offDays.filter(isOff);
   }
   return { offDays, weekend };
 }
+// Quy Định Phép chặn nghỉ thứ 7, chủ nhật ở siêu thị này: báo rõ ngày có ca đang vướng.
+function assertStoreWeekendAllowed(fromDate, toDate, appData, person, policy) {
+  if (!require('./annualLeave').blocksWeekend(policy, person.dept)) return;
+  const days = (appData?.shiftRoster || []).filter(r => r.status !== 'CANCELLED' && r.workDate >= fromDate && r.workDate <= toDate && isWeekendDate(r.workDate) && !isHolidayDate(r.workDate, appData?.publicHolidays)).map(r => r.workDate).sort();
+  if (days.length) throw new HttpError(400, `Siêu thị của bạn không cho nghỉ thứ 7, chủ nhật có ca (${[...new Set(days)].map(d => d.split('-').reverse().slice(0, 2).join('/')).join(', ')}). Vui lòng chọn ngày khác hoặc liên hệ quản lý`);
+}
 function assertValidLeaveRequest(payload, appData, person) {
   const leaveTypes = require('./leaveTypes'), type = leaveTypes.pickType(appData?.[leaveTypes.CONFIG_KEY], payload), leaveType = type.group, unit = String(payload.unit || 'DAY');
   if (!type.units.includes(unit)) throw new HttpError(400, `"${type.label}" chỉ nghỉ được: ${type.units.map(u => leaveTypes.UNITS[u].toLowerCase()).join(', ')}`);
   const reason = String(payload.reason || '').trim().slice(0, 500), common = { leaveType, typeId: type.id, typeLabel: type.label, pay: type.pay, unit, reason };
-  if (unit !== 'DAY') return partDayLeave(payload, type, unit, appData, person, common);
+  const policy = require('./annualLeave').resolvePolicy(appData?.leavePolicy), isStorePerson = person?.workModel === 'SHIFT_BASED', byPolicy = leaveTypes.FIXED.has(type.id);
+  if (unit !== 'DAY') { const v = partDayLeave(payload, type, unit, appData, person, common); if (isStorePerson && byPolicy) assertStoreWeekendAllowed(v.fromDate, v.toDate, appData, person, policy); return v; }
 
   const fromDate = String(payload.fromDate || '').trim();
   const toDate = String(payload.toDate || '').trim();
@@ -775,8 +813,9 @@ function assertValidLeaveRequest(payload, appData, person) {
   const calendarDaysCount = Math.round((new Date(toDate) - new Date(fromDate)) / 86400000) + 1, limit = leaveType === 'MATERNITY' ? leaveTypes.MATERNITY_LIMIT : leaveTypes.DAY_LIMIT;
   if (calendarDaysCount > limit) throw new HttpError(400, `Không thể nộp 1 đơn nghỉ quá ${limit} ngày liên tục`);
   // Chỉ tính ngày phải đi làm: nhóm HO làm thứ 7; siêu thị xem storeLeaveDays().
-  // Phép năm, nghỉ bù, không lương giữ cách tính cũ: ngày thường luôn tính, thứ 7, chủ nhật không tính.
-  const store = person?.workModel === 'SHIFT_BASED' && !leaveTypes.FIXED.has(type.id) ? storeLeaveDays(fromDate, toDate, appData?.shiftRoster || [], appData?.publicHolidays) : null;
+  // Phép năm, nghỉ bù, không lương ở siêu thị theo Quy Định Phép: tính theo lịch ca, hoặc cách cũ (ngày thường luôn tính, thứ 7, chủ nhật không tính).
+  if (isStorePerson && byPolicy) assertStoreWeekendAllowed(fromDate, toDate, appData, person, policy);
+  const store = isStorePerson && (!byPolicy || policy.storeDays === 'ROSTER') ? storeLeaveDays(fromDate, toDate, appData?.shiftRoster || [], appData?.publicHolidays, byPolicy) : null;
   const restCredit = (d) => (person?.workModel === 'OFFICE_HOURS' ? saturdayCredit(person.dept, d, appData?.attendanceHoConfig) : store?.weekend.has(d) ? 1 : null), offDays = store ? store.offDays : [];
   const daysCount = countLeaveDaysExcludingRestDays(fromDate, toDate, appData?.publicHolidays, restCredit) - offDays.length;
   if (daysCount <= 0) throw new HttpError(400, 'Khoảng nghỉ này không có ngày làm việc nào (toàn bộ rơi vào Thứ 7/Chủ Nhật/ngày lễ hoặc ngày lịch ca ghi nghỉ) — vui lòng kiểm tra lại');
@@ -934,11 +973,11 @@ function buildLeaveAttendanceRecords(request, existingList, publicHolidays) {
   const results = [];
   for (const workDate of dates) {
     const existing = (existingList || []).find(r => r.employeeCode === request.employeeCode && r.workDate === workDate);
-    if (existing && !['WORK', 'ABSENT'].includes(existing.recordType)) continue; // đã có bản ghi nghỉ phép khác — bỏ qua
+    if (existing && !['WORK', 'ABSENT'].includes(existing.recordType) && !existing.absence) continue; // đã có bản ghi nghỉ phép khác — bỏ qua
     const base = existing ? Object.assign({}, existing) : { id: newRecordId(), ...defaultAttendanceRecord(request.employeeCode, workDate, request.workModel) };
     base.recordType = recordType;
     if (request.leaveType === 'COMP') base.compLeave = true; else delete base.compLeave; // cùng loại công với phép năm, chỉ khác tên hiển thị
-    delete base.leavePay; delete base.leaveLabel;
+    delete base.leavePay; delete base.leaveLabel; delete base.absence; // có đơn được duyệt thì bỏ quyết định trừ ngày vắng
     if (request.pay && !['ANNUAL', 'COMP', 'UNPAID'].includes(request.leaveType)) { base.leavePay = request.pay; base.leaveLabel = request.typeLabel; }
     base.checkInTime = null; base.checkOutTime = null; base.hoursWorked = null;
     base.isLate = false; base.isEarlyLeave = false;
@@ -1056,7 +1095,8 @@ function defaultShiftSwapRequest(payload, requesterEmployeeCode) {
 // từ item.targetEmployeeCode qua resolveEmployeeUsername(), lib/recordViewScope.js — ĐÚNG hàm
 // canViewShiftSwapRequest() đã dùng để xác định "2 bên liên quan" lúc XEM, nay tái dùng để chặn lúc
 // QUYẾT ĐỊNH) — chặn luôn cả phía này.
-function assertShiftSwapApprover(freshUser, roster, requesterUsername, targetUsername) {
+// managers: quản lý của người xin đổi theo Quy Trình Duyệt (lib/attendanceFlow.js swapManagers), không cần quyền riêng (v33.15).
+function assertShiftSwapApprover(freshUser, roster, requesterUsername, targetUsername, managers = []) {
   if (requesterUsername && freshUser.username === requesterUsername) {
     throw new HttpError(403, 'Bạn không thể tự duyệt yêu cầu đổi ca do chính mình tạo');
   }
@@ -1066,7 +1106,7 @@ function assertShiftSwapApprover(freshUser, roster, requesterUsername, targetUse
   // 11/2026: đã bỏ `freshUser.perms?.admin ||` — quyết định của người dùng, admin không còn bypass
   // riêng, phải THẬT SỰ có hrAttendanceManage hoặc hrShiftSwapApprove đúng siêu thị.
   const allowed = freshUser.perms?.hrAttendanceManage
-    || (freshUser.perms?.hrShiftSwapApprove && roster && roster.storeCode === freshUser.dept);
+    || (freshUser.perms?.hrShiftSwapApprove && roster && roster.storeCode === freshUser.dept) || managers.includes(freshUser.username);
   if (!allowed) throw new HttpError(403, 'Bạn không có quyền duyệt yêu cầu đổi ca này');
 }
 
@@ -1203,7 +1243,7 @@ module.exports = {
   nowVN,
   WORK_MODELS, ATTENDANCE_RECORD_TYPES, LEAVE_TYPES, LEAVE_STATUSES, ROSTER_STATUSES, SWAP_STATUSES,
   resolveWorkModelForEmployeeCode, findCompletedOffboardingForProfile, isHolidayDate, assertNoSettledOvertime, isWeekendDate, localDateStr, timeStrToMinutes, minutesOfDay,
-  MAX_PLAN_DAYS, planText, buildPlan, plannedRecord, approvedPlans, cancelPlan, explainMinutes, ROSTER_OFF_NOTE, resolveDayShift, workBlocks, manualLeavePay, leaveAffectsPay, leaveMinutes, assertNoLeaveOverlap, weekRange, assignPunches, dayParts, relMinutes, emptyClockDay, saturdayGroupOf, saturdayCredit, stampDayCredit, assertStandardDaysChange, cleanSaturdayGroups, assertSplitShifts, applyClockDay, buildExplain, explainCovers, decideExplain, absentRecord,
+  assertMayEditOwn, decideAbsence, absenceHasClock, MAX_PLAN_DAYS, planText, buildPlan, plannedRecord, approvedPlans, cancelPlan, explainMinutes, ROSTER_OFF_NOTE, resolveDayShift, workBlocks, manualLeavePay, leaveAffectsPay, leaveMinutes, assertNoLeaveOverlap, weekRange, assignPunches, dayParts, relMinutes, emptyClockDay, saturdayGroupOf, saturdayCredit, stampDayCredit, assertStandardDaysChange, cleanSaturdayGroups, assertSplitShifts, applyClockDay, buildExplain, explainCovers, decideExplain, absentRecord,
   defaultAttendanceRecord, applyClockPunch, assertValidManualAttendanceEdit, applyManualAttendanceEdit,
   computeAnnualLeaveDays, defaultLeaveBalance, ensureLeaveBalanceForYear, computeLeavePayoutInfo,
   assertValidLeaveRequest, isHourlyLeave, countLeaveDaysExcludingRestDays, defaultLeaveRequest, canApproveLeaveRequest,

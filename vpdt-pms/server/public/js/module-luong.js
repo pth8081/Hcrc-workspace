@@ -166,7 +166,7 @@ async function exportHrpPayslipPdf() {
 const HRP_COMPONENT_LABELS = {
   BASIC_SALARY: 'Lương cơ bản', ALLOWANCE_LUNCH: 'Phụ cấp ăn trưa', ALLOWANCE_PHONE: 'Phụ cấp điện thoại',
   ALLOWANCE_POSITION: 'Phụ cấp chức vụ', ALLOWANCE_NIGHT_SHIFT: 'Phụ cấp ca đêm', ALLOWANCE_HOLIDAY: 'Phụ cấp ngày lễ',
-  OT_150: 'Làm thêm giờ 150%', OT_200: 'Làm thêm giờ 200%', OT_300: 'Làm thêm giờ 300%',
+  OT_150: 'Làm thêm giờ 150%', OT_200: 'Làm thêm giờ 200%', OT_300: 'Làm thêm giờ 300%', HOLIDAY_SHIFT: 'Làm ca ngày lễ',
   KPI_BONUS: 'Thưởng KPI', BONUS_OTHER: 'Thưởng khác', SOCIAL_INSURANCE: 'BHXH', HEALTH_INSURANCE: 'BHYT',
   UNEMPLOYMENT_INSURANCE: 'BHTN', PERSONAL_INCOME_TAX: 'Thuế TNCN', ADVANCE_DEDUCT: 'Khấu trừ tạm ứng',
   PENALTY_DEDUCT: 'Khấu trừ phạt', UNPAID_LEAVE_DEDUCT: 'Trừ nghỉ không lương',
@@ -417,6 +417,7 @@ async function openHrpRateConfigModal() {
     document.getElementById('hrpRcOtMultiplierNormal').value = c.otMultiplierNormal;
     document.getElementById('hrpRcOtMultiplierWeekend').value = c.otMultiplierWeekend;
     document.getElementById('hrpRcOtMultiplierHoliday').value = c.otMultiplierHoliday;
+    document.getElementById('hrpRcHolidayShiftOn').value = String(c.holidayShiftOn); document.getElementById('hrpRcHolidayShiftRate').value = c.holidayShiftRate; document.getElementById('hrpRcInsuranceOffDays').value = c.insuranceOffDays;
     document.getElementById('hrpRateConfigModal').classList.remove('hidden');
   } catch (err) { alert('⛔ ' + err.message); }
 }
@@ -436,7 +437,8 @@ async function submitHrpRateConfig() {
       standardHoursPerDay: Number(document.getElementById('hrpRcStandardHoursPerDay').value),
       otMultiplierNormal: Number(document.getElementById('hrpRcOtMultiplierNormal').value),
       otMultiplierWeekend: Number(document.getElementById('hrpRcOtMultiplierWeekend').value),
-      otMultiplierHoliday: Number(document.getElementById('hrpRcOtMultiplierHoliday').value)
+      otMultiplierHoliday: Number(document.getElementById('hrpRcOtMultiplierHoliday').value),
+      holidayShiftOn: Number(document.getElementById('hrpRcHolidayShiftOn').value), holidayShiftRate: document.getElementById('hrpRcHolidayShiftRate').value, insuranceOffDays: document.getElementById('hrpRcInsuranceOffDays').value // để trống thì máy chủ báo lỗi
     });
     const result = await hrpApiCall('PUT', '/api/payroll/rate-config', payload);
     hrpRateConfigCache = result.config;

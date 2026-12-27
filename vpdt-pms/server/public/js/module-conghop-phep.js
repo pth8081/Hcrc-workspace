@@ -132,13 +132,58 @@ async function confirmHacLeaveImport() {
 }
 
 // ----- Cấu Hình: Quy Định Phép -----
-const HAC_POLICY_IDS = { baseDays: 'hacLpBase', accrual: 'hacLpAccrual', seniorityYears: 'hacLpSenior', carryOver: 'hacLpCarry', carryUntilMonth: 'hacLpUntil', carryMax: 'hacLpMax', joinMonth: 'hacLpJoin' };
+const HAC_POLICY_IDS = { baseDays: 'hacLpBase', accrual: 'hacLpAccrual', seniorityYears: 'hacLpSenior', carryOver: 'hacLpCarry', carryUntilMonth: 'hacLpUntil', carryMax: 'hacLpMax', joinMonth: 'hacLpJoin', storeDays: 'hacLpStoreDays', storeWeekend: 'hacLpStoreWeekend' };
+let hacPolicyOther = []; // siêu thị áp dụng ngược với lựa chọn chung về thứ 7, chủ nhật
+function drawHacPolicyStores() {
+  const block = hacVal('hacLpStoreWeekend') === 'BLOCK', names = [...new Set([...(DB.stores || []), ...hacPolicyOther])];
+  document.getElementById('hacLpStoreOtherTitle').textContent = `Siêu thị áp dụng khác: ${block ? 'vẫn CHO PHÉP' : 'CHẶN'} nghỉ thứ 7, chủ nhật (đang chọn ${hacPolicyOther.length})`;
+  document.getElementById('hacLpStoreOther').innerHTML = names.map((s, i) => `<label class="flex items-center gap-1.5"><input type="checkbox" data-op-change="toggleHacPolicyStore" data-arg0="${i}" ${hacPolicyOther.includes(s) ? 'checked' : ''}> ${escapeHtml(s)}</label>`).join('');
+  drawHacPolicyStores.names = names;
+}
+function toggleHacPolicyStore(i) { const s = drawHacPolicyStores.names[Number(i)]; hacPolicyOther = hacPolicyOther.includes(s) ? hacPolicyOther.filter(x => x !== s) : [...hacPolicyOther, s]; const open = document.getElementById('hacLpStoreOther').scrollTop; drawHacPolicyStores(); document.getElementById('hacLpStoreOther').scrollTop = open; }
 function setHacPolicyMsg(ok, text) { const el = document.getElementById('hacLpMsg'); el.textContent = text; el.className = `font-semibold ${ok ? 'text-green-700' : 'text-red-700'}`; }
-function fillHacPolicy(p) { Object.entries(HAC_POLICY_IDS).forEach(([k, id]) => { document.getElementById(id).value = p[k] === null ? '' : String(p[k]); }); }
+function fillHacPolicy(p) { Object.entries(HAC_POLICY_IDS).forEach(([k, id]) => { document.getElementById(id).value = p[k] === null ? '' : String(p[k]); }); hacPolicyOther = p.storeWeekendOther || []; drawHacPolicyStores(); }
 async function loadHacPolicy() { try { fillHacPolicy((await hacLeaveApi('/policy')).policy); setHacPolicyMsg(true, ''); } catch (err) { setHacPolicyMsg(false, `⛔ ${err.message}`); } }
 async function saveHacPolicy(e) {
   e.preventDefault();
-  try { fillHacPolicy((await hacLeaveApi('/policy', null, 'PUT', Object.fromEntries(Object.entries(HAC_POLICY_IDS).map(([k, id]) => [k, hacVal(id)])))).policy); setHacPolicyMsg(true, '✅ Đã lưu.'); } catch (err) { setHacPolicyMsg(false, `⛔ ${err.message}`); }
+  try { fillHacPolicy((await hacLeaveApi('/policy', null, 'PUT', { ...Object.fromEntries(Object.entries(HAC_POLICY_IDS).map(([k, id]) => [k, hacVal(id)])), storeWeekendOther: hacPolicyOther })).policy); setHacPolicyMsg(true, '✅ Đã lưu.'); } catch (err) { setHacPolicyMsg(false, `⛔ ${err.message}`); }
+}
+
+// ----- Quản Lý: Vắng Không Đơn -----
+const HAC_ABSENCE = { DEDUCT: ['Trừ lương', 'bg-red-100 text-red-800'], KEEP: ['Không trừ', 'bg-green-100 text-green-800'] };
+let hacAbRows = [], hacAbPicked = new Set();
+const hacAbKey = (r) => `${r.employeeCode}|${r.workDate}`, hacAbShown = () => { const st = hacVal('hacAbStatus'), q = stripVnDiacritics(hacVal('hacAbQ')).toLowerCase(); return hacAbRows.filter(r => (st === '' || (st === 'OPEN' ? !r.absence || r.absence.clock : r.absence?.action === st)) && (!q || stripVnDiacritics(`${r.employeeCode} ${r.name}`).toLowerCase().includes(q))); };
+const hacAbCanPick = (r) => !r.wait;
+function setHacAbMsg(ok, text) { const el = document.getElementById('hacAbMsg'); el.textContent = text; el.className = `text-xs font-semibold empty:hidden ${ok ? 'text-green-700' : 'text-red-700'}`; }
+async function loadHacAbsences() {
+  const month = document.getElementById('hacAbMonth'), last = hacLatest('absences'); if (!month.value) month.value = hacLocalDay(new Date()).slice(0, 7);
+  document.getElementById('hacAbNote').textContent = '⏳ Đang tải...'; hacAbPicked = new Set();
+  try {
+    const res = await fetch(`/api/attendance-board/absences?month=${month.value}&dept=${encodeURIComponent(hacVal('hacAbDept'))}`); if (res.status === 401) return handleSessionExpired();
+    const d = await res.json().catch(() => ({})); if (!last()) return; if (!res.ok) throw new Error(d.error || 'Không tải được danh sách');
+    hacAbRows = d.rows; hacFillDepts('hacAbDept', d.depts); drawHacAbsences();
+  } catch (err) { if (last()) { hacAbRows = []; drawHacAbsences(); document.getElementById('hacAbNote').textContent = `⛔ ${err.message}`; } }
+}
+function drawHacAbsences() {
+  const rows = hacAbShown(), list = rows.slice(0, HAC_REPORT_PAGE), keys = new Set(list.map(hacAbKey)); hacAbPicked = new Set([...hacAbPicked].filter(k => keys.has(k)));
+  document.getElementById('hacAbBody').innerHTML = list.map(r => { const a = r.absence, k = hacAbKey(r); return `<tr class="border-b hover:bg-gray-50"><td class="p-2"><input type="checkbox" data-op-change="toggleHacAbsence" data-arg0="${escapeHtml(k)}" aria-label="Chọn ${escapeHtml(r.name)} ngày ${formatDateVN(r.workDate)}" ${hacAbPicked.has(k) ? 'checked' : ''} ${hacAbCanPick(r) ? '' : 'disabled'}></td>${hacTd([`<b>${escapeHtml(r.name)}</b><br><span class="text-gray-600">${escapeHtml(r.employeeCode)}</span>`, escapeHtml(r.dept), formatDateVN(r.workDate), escapeHtml(r.shift), r.explain ? `${escapeHtml(r.explain.type)}: ${escapeHtml(r.explain.reason)}` : '<span class="text-gray-600">Không có</span>', a ? `<span class="px-2 py-0.5 rounded font-bold ${HAC_ABSENCE[a.action][1]}">${HAC_ABSENCE[a.action][0]}</span> ${escapeHtml(a.reason)}<br><span class="text-gray-600">${escapeHtml(a.byName)}, ${escapeHtml(a.at)}${r.wait ? `. ${escapeHtml(r.wait)}` : ''}</span>${a.clock ? '<br><b class="text-amber-700">⚠️ Máy chấm công đã gửi giờ cho ngày này, xem lại</b>' : ''}` : r.wait ? `<span class="text-amber-700">${escapeHtml(r.wait)}</span>` : '<b class="text-red-700">Chưa quyết định</b>'])}</tr>`; }).join('');
+  const all = document.getElementById('hacAbAll'), can = list.filter(hacAbCanPick); all.checked = can.length > 0 && can.every(r => hacAbPicked.has(hacAbKey(r)));
+  document.getElementById('hacAbNote').textContent = rows.length ? `${rows.length} ngày${hacAbPicked.size ? `, đang chọn ${hacAbPicked.size}` : ''}. ${hacMore(rows.length, list.length)}` : 'Không có ngày vắng nào khớp.';
+}
+function toggleHacAbsence(k) { if (hacAbPicked.has(k)) hacAbPicked.delete(k); else hacAbPicked.add(k); drawHacAbsences(); }
+function toggleHacAbsenceAll() { const on = document.getElementById('hacAbAll').checked; hacAbPicked = new Set(on ? hacAbShown().slice(0, HAC_REPORT_PAGE).filter(hacAbCanPick).map(hacAbKey) : []); drawHacAbsences(); }
+let hacAbSaving = false;
+async function decideHacAbsences(action) {
+  if (hacAbSaving) return; const reason = hacVal('hacAbReason'), rows = hacAbRows.filter(r => hacAbPicked.has(hacAbKey(r)));
+  if (!rows.length) return setHacAbMsg(false, '⛔ Vui lòng chọn ngày vắng'); if (action !== 'UNDO' && !reason) return setHacAbMsg(false, '⛔ Vui lòng nhập lý do');
+  if (!confirm(`${action === 'DEDUCT' ? 'Trừ lương' : action === 'KEEP' ? 'Không trừ' : 'Bỏ quyết định'} ${rows.length} ngày vắng?`)) return;
+  hacAbSaving = true; setHacAbMsg(true, '⏳ Đang lưu...');
+  try {
+    const res = await fetch('/api/attendance-board/absences/decide', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, reason, items: rows.map(({ employeeCode, workDate }) => ({ employeeCode, workDate })) }) }); if (res.status === 401) return handleSessionExpired();
+    const d = await res.json().catch(() => ({})); if (!res.ok) throw new Error(d.error || 'Không lưu được');
+    setHacAbMsg(!d.failed.length, `${d.done.length ? `✅ Đã lưu ${d.done.length} ngày.` : ''}${d.failed.length ? ` ⛔ ${d.failed.length} ngày không lưu được: ${d.failed.slice(0, 5).map(x => `${x.employeeCode} ${formatDateVN(x.workDate)} (${x.error})`).join('; ')}` : ''}`);
+    if (d.done.length) document.getElementById('hacAbReason').value = ''; await loadHacAbsences();
+  } catch (err) { setHacAbMsg(false, `⛔ ${err.message}`); } finally { hacAbSaving = false; }
 }
 
 // ----- Báo Cáo -----

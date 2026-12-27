@@ -12,12 +12,14 @@ const { requireAuth, blockIfMustChangePassword } = require('../lib/auth');
 const { requireApprovalGrant } = require('../lib/approvalAuth');
 const { HttpError } = require('../lib/httpErrors');
 const { sendCatchError } = require('../lib/errorResponse');
-const { getAllAppData, withLockedAppDataValue } = require('../lib/appData');
+const { getAllAppData, getAppDataValue, withLockedAppDataValue } = require('../lib/appData');
 const { getAllForCollection, insertRecord, deleteRecordById, deleteRecordForCollection, replaceRecordsInCollection, withLockedRecordForCollection, withLockedRecordById, withAppLock } = require('../lib/recordStore');
 const { queryAttendance } = require('../lib/attendanceStore');
 const { findProfileByUsername } = require('../lib/employeeProfile');
 const { notifyUsers } = require('../lib/notifications');
 const { queryOvertime } = require('../lib/overtimeStore');
+const { queryRoster } = require('../lib/rosterStore');
+const attendance = require('../lib/attendance');
 const payroll = require('../lib/payroll');
 const payrollKpi = require('../lib/payrollKpi');
 const kpiRoutes = require('./payrollKpi');
@@ -65,7 +67,10 @@ async function buildComputationAppData(req, period) {
     queryOvertime({ payMonth: `${period.periodYear}-${String(period.periodMonth).padStart(2, '0')}`, statuses: ['SETTLED'], settlement: 'PAY', allowMissing: true }), getAllForCollection('leaveRequests')
   ]);
   const rateConfig = Object.assign(payroll.defaultRateConfig(), plainAppData.payrollRateConfig || {});
-  const appData = Object.assign({}, plainAppData, { laborContracts, attendanceRecords, hrProcesses, overtimeRequests, leaveRequests, users: req.allUsers });
+  // Ca được phân vào ngày lễ của kỳ, để tính tiền ca lễ ở siêu thị (chỉ đọc khi đang bật).
+  const holidays = Number(rateConfig.holidayShiftOn) === 1 ? attendance.listDatesInRange(start, end).filter(d => attendance.isHolidayDate(d, plainAppData.publicHolidays)) : [];
+  const holidayRoster = (await Promise.all(holidays.map(d => queryRoster({ from: d, to: d })))).flat();
+  const appData = Object.assign({}, plainAppData, { holidayRoster, laborContracts, attendanceRecords, hrProcesses, overtimeRequests, leaveRequests, users: req.allUsers });
   return { appData, rateConfig };
 }
 
@@ -81,8 +86,9 @@ router.get('/rate-config', requireViewAll, async (req, res) => {
 });
 router.put('/rate-config', requireManage, async (req, res) => {
   try {
-    const body = req.body || {};
+    const body = req.body || {}, saved = Object.assign(payroll.defaultRateConfig(), (await getAppDataValue('payrollRateConfig')) || {}), keep = (k) => (body[k] === undefined ? Number(saved[k]) : body[k] === '' || body[k] === null ? NaN : Number(body[k])); // màn cũ chưa có ô thì giữ số đang lưu
     const next = Object.assign(payroll.defaultRateConfig(), {
+      holidayShiftOn: keep('holidayShiftOn'), holidayShiftRate: keep('holidayShiftRate'), insuranceOffDays: keep('insuranceOffDays'),
       bhxhPercent: Number(body.bhxhPercent), bhytPercent: Number(body.bhytPercent), bhtnPercent: Number(body.bhtnPercent),
       bhxhCap: Number(body.bhxhCap), personalDeduction: Number(body.personalDeduction), dependentDeduction: Number(body.dependentDeduction),
       standardWorkDaysHo: Number(body.standardWorkDaysHo), standardWorkDaysStore: Number(body.standardWorkDaysStore),
@@ -111,6 +117,9 @@ router.put('/rate-config', requireManage, async (req, res) => {
     for (const [k, label] of Object.entries(POSITIVE_ONLY_KEYS)) {
       if (!(next[k] > 0)) return res.status(400).json({ error: `"${label}" phải lớn hơn 0 (giá trị này được dùng làm mẫu số khi tính lương ngày/giờ)` });
     }
+    if (![0, 1].includes(next.holidayShiftOn)) return res.status(400).json({ error: 'Chọn bật hoặc tắt tính tiền ca ngày lễ' });
+    if (next.holidayShiftRate > 10 || (next.holidayShiftOn === 1 && !next.holidayShiftRate)) return res.status(400).json({ error: 'Số ngày lương trả thêm cho một ca lễ phải lớn hơn 0 và không quá 10' });
+    if (next.insuranceOffDays > 31) return res.status(400).json({ error: 'Số ngày nghỉ để không trích bảo hiểm phải từ 0 đến 31 (0 = luôn trích)' });
     const PERCENT_KEYS = { bhxhPercent: 'BHXH', bhytPercent: 'BHYT', bhtnPercent: 'BHTN' };
     for (const [k, label] of Object.entries(PERCENT_KEYS)) {
       if (next[k] > 100) return res.status(400).json({ error: `Tỷ lệ ${label} phải nằm trong khoảng 0-100%` });
@@ -120,7 +129,7 @@ router.put('/rate-config', requireManage, async (req, res) => {
       if (b.upTo !== null && (!Number.isFinite(b.upTo) || b.upTo <= 0)) return res.status(400).json({ error: 'Ngưỡng bậc thuế TNCN không hợp lệ' });
     }
     await withLockedAppDataValue('payrollRateConfig', () => next);
-    logPayrollAction(req, 'RATE_CONFIG_UPDATE', 'payrollRateConfig', 'Cập nhật cấu hình tính lương (BHXH/BHYT/BHTN/thuế TNCN)');
+    logPayrollAction(req, 'RATE_CONFIG_UPDATE', 'payrollRateConfig', `Cập nhật cấu hình tính lương. Ca ngày lễ: ${next.holidayShiftOn ? `trả thêm ${next.holidayShiftRate} ngày lương` : 'tắt'}; không trích bảo hiểm: ${next.insuranceOffDays ? `nghỉ từ ${next.insuranceOffDays} ngày` : 'không áp dụng'}`);
     res.json({ ok: true, config: next });
   } catch (err) { sendCatchError(res, err, 'PUT /api/payroll/rate-config'); }
 });
@@ -148,8 +157,9 @@ function profilesOf(appData, period) {
   const { start: periodStart, end: periodEnd } = payroll.periodDateRange(period);
   const activeProfiles = (appData.employeeProfiles || []).filter(p => p.status === 'ACTIVE' || p.status === 'ON_LEAVE');
   const offboardedMidPeriodProfiles = (appData.employeeProfiles || []).filter(p => p.status === 'INACTIVE' &&
-    (appData.hrProcesses || []).some(h => h.processType === 'OFFBOARDING' && h.status === 'COMPLETED' &&
-      h.employeeUsername === p.username && h.lastWorkingDate >= periodStart && h.lastWorkingDate <= periodEnd));
+    ((appData.hrProcesses || []).some(h => h.processType === 'OFFBOARDING' && h.status === 'COMPLETED' &&
+      h.employeeUsername === p.username && h.lastWorkingDate >= periodStart && h.lastWorkingDate <= periodEnd)
+      || !!payroll.lastContractOf(p, appData, period)));
   return [...activeProfiles, ...offboardedMidPeriodProfiles];
 }
 // Kỳ thưởng tháng 13 (lib/payrollKpi.js): cũng giữ dòng Điều Chỉnh nhập tay và chạy trong cùng khoá như Tính Lương.

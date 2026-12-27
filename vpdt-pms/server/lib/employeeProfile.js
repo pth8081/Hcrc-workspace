@@ -1958,7 +1958,7 @@ function parseVNDateTimeLocal(str) {
 }
 function vnDateOnlyLocal(str) {
   const d = parseVNDateTimeLocal(str);
-  return d ? d.toISOString().slice(0, 10) : '';
+  return d ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` : ''; // ngày theo giờ máy: đổi sang UTC sẽ lùi 1 ngày với việc làm trước 7 giờ sáng
 }
 function isInDateRange(dateStr, from, to) {
   if (!dateStr) return false;
@@ -2020,7 +2020,7 @@ function computeHrReportSummary(profiles, contracts, filters) {
 
   const today = todayISO();
   const expiringSoon = contractList
-    .filter(c => c.status === 'ACTIVE' && c.endDate && c.endDate >= today && c.endDate <= new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10))
+    .filter(c => c.status === 'ACTIVE' && c.endDate && c.endDate >= today && c.endDate <= localDateStr(new Date(Date.now() + 30 * 86400000)))
     .map(c => ({ employeeCode: c.employeeCode, code: c.code, endDate: c.endDate }));
 
   const salaryIncreases = [];
@@ -2268,7 +2268,7 @@ function computeHrDashboardSummary(profiles, contracts, hrProcesses, storeTypes)
   const offboardingInProgress = (hrProcesses || []).filter(h => h.processType === 'OFFBOARDING' && h.status === 'IN_PROGRESS').length;
 
   const today = todayISO();
-  const expiringSoonCount = (contracts || []).filter(c => c.status === 'ACTIVE' && c.endDate && c.endDate >= today && c.endDate <= new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10)).length;
+  const expiringSoonCount = (contracts || []).filter(c => c.status === 'ACTIVE' && c.endDate && c.endDate >= today && c.endDate <= localDateStr(new Date(Date.now() + 30 * 86400000))).length;
 
   let transfersInProbation = 0;
   for (const p of profileList) {

@@ -291,6 +291,27 @@
         <div id="hacMgrPager" class="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-600"></div>
         </div>
 
+        <div data-pane="ABSENCE" class="space-y-3">
+          <h3 class="font-bold text-sm text-gray-800">🚫 Vắng Không Đơn</h3>
+          <p class="text-xs text-gray-600">Hệ thống không tự trừ lương ngày vắng. Nhân Sự chọn từng ngày: <b>Trừ lương</b> (tính như một ngày nghỉ không lương) hoặc <b>Không trừ</b>. Kỳ lương đang tính thì bấm Tính Lương lại để cập nhật.</p>
+          <div class="grid grid-cols-2 md:grid-cols-5 gap-2 bg-gray-50 border rounded p-2 text-xs items-end">
+            <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacAbMonth">Tháng</label><input type="month" id="hacAbMonth" data-op-change="loadHacAbsences" class="w-full border p-1.5 rounded bg-white"></div>
+            <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacAbDept">Đơn Vị</label><select id="hacAbDept" data-op-change="loadHacAbsences" class="w-full border p-1.5 rounded bg-white"><option value="">-- Tất cả --</option></select></div>
+            <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacAbStatus">Tình Trạng</label><select id="hacAbStatus" data-op-change="drawHacAbsences" class="w-full border p-1.5 rounded bg-white"><option value="OPEN">Chưa quyết định</option><option value="DEDUCT">Đã trừ lương</option><option value="KEEP">Không trừ</option><option value="">Tất cả</option></select></div>
+            <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacAbQ">Tìm Mã, Tên</label><input type="search" id="hacAbQ" data-op-input="drawHacAbsences" class="w-full border p-1.5 rounded bg-white"></div>
+            <button type="button" data-op="loadHacAbsences" class="bg-white border px-3 py-1.5 rounded font-bold hover:bg-gray-100">🔄 Tải Lại</button>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 text-xs">
+            <input type="text" id="hacAbReason" maxlength="300" placeholder="Lý do (bắt buộc)" aria-label="Lý do" class="border p-1.5 rounded flex-1 min-w-[12rem]">
+            <button type="button" data-op="decideHacAbsences" data-arg0="DEDUCT" class="bg-red-600 text-white px-3 py-1.5 rounded font-bold hover:bg-red-700">➖ Trừ Lương</button>
+            <button type="button" data-op="decideHacAbsences" data-arg0="KEEP" class="bg-teal-600 text-white px-3 py-1.5 rounded font-bold hover:bg-teal-700">✅ Không Trừ</button>
+            <button type="button" data-op="decideHacAbsences" data-arg0="UNDO" class="bg-white border px-3 py-1.5 rounded font-bold hover:bg-gray-100">↩️ Bỏ Quyết Định</button>
+          </div>
+          <p id="hacAbMsg" role="status" class="text-xs font-semibold empty:hidden"></p>
+          <div class="overflow-x-auto"><table class="w-full text-xs"><thead><tr class="border-b bg-gray-50"><th class="p-2 text-left"><input type="checkbox" id="hacAbAll" data-op-change="toggleHacAbsenceAll" aria-label="Chọn tất cả"></th><th class="p-2 text-left">Nhân Viên</th><th class="p-2 text-left">Đơn Vị</th><th class="p-2 text-left">Ngày</th><th class="p-2 text-left">Ca</th><th class="p-2 text-left">Giải Trình</th><th class="p-2 text-left">Quyết Định</th></tr></thead><tbody id="hacAbBody"></tbody></table></div>
+          <p id="hacAbNote" class="text-xs text-gray-600"></p>
+        </div>
+
         <div data-pane="LEAVEREQ" class="space-y-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h3 class="font-bold text-sm text-gray-800">📄 Đơn Nghỉ</h3>
@@ -461,6 +482,15 @@
               <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacLpUntil">Phép Năm Trước Dùng Đến Hết</label><select id="hacLpUntil" class="w-full border p-1.5 rounded bg-white"><option value="1">Tháng 1</option><option value="2">Tháng 2</option><option value="3">Tháng 3</option><option value="4">Tháng 4</option><option value="5">Tháng 5</option><option value="6">Tháng 6</option><option value="7">Tháng 7</option><option value="8">Tháng 8</option><option value="9">Tháng 9</option><option value="10">Tháng 10</option><option value="11">Tháng 11</option><option value="12">Tháng 12</option></select></div>
               <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacLpMax">Số Ngày Chuyển Tối Đa (trống = không giới hạn)</label><input type="number" id="hacLpMax" min="0" max="60" step="0.5" class="w-full border p-1.5 rounded bg-white"></div>
               <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacLpJoin">Người Vào Giữa Năm: Tháng Vào Làm</label><select id="hacLpJoin" class="w-full border p-1.5 rounded bg-white"><option value="FULL">Tính cả tháng đó (vào tháng 5: 8 ngày)</option><option value="HALF">Tính nếu vào từ ngày 15 trở về trước</option><option value="NONE">Tính từ tháng sau (vào tháng 5: 7 ngày)</option></select></div>
+            </div>
+            <div class="bg-gray-50 border rounded p-3 space-y-2">
+              <h4 class="font-bold text-gray-800">🏬 Siêu Thị: phép năm, nghỉ bù, nghỉ không lương</h4>
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-2">
+                <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacLpStoreDays">Tính Ngày Nghỉ</label><select id="hacLpStoreDays" class="w-full border p-1.5 rounded bg-white"><option value="ROSTER">Theo lịch ca: chỉ trừ ngày có ca, kể cả thứ 7, chủ nhật</option><option value="WEEKDAY">Thứ 2 – thứ 6 luôn trừ, thứ 7 và chủ nhật không trừ</option></select></div>
+                <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacLpStoreWeekend">Nghỉ Thứ 7, Chủ Nhật Có Ca</label><select id="hacLpStoreWeekend" data-op-change="drawHacPolicyStores" class="w-full border p-1.5 rounded bg-white"><option value="ALLOW">Cho phép</option><option value="BLOCK">Chặn</option></select></div>
+              </div>
+              <details><summary class="cursor-pointer font-semibold text-gray-700" id="hacLpStoreOtherTitle"></summary><div id="hacLpStoreOther" class="grid grid-cols-1 md:grid-cols-3 gap-1 mt-2 max-h-52 overflow-y-auto bg-white border rounded p-2"></div></details>
+              <p class="text-gray-600">Tuần chưa xếp lịch ca thì tính thứ 2 – thứ 6. Nghỉ ốm, thai sản, cưới, tang luôn theo lịch ca và không bị chặn. Đơn đã nộp giữ nguyên số ngày.</p>
             </div>
             <p class="text-gray-600">Phép cơ bản, thâm niên và tháng vào làm áp dụng cho quỹ phép tạo sau khi lưu; quỹ đã có thì sửa bằng Up Phép Từ File. Các mục còn lại áp dụng ngay. Hệ thống tự chuyển phép năm trước từ năm 2028; phép 2026 chuyển sang 2027 thì Nhân Sự up bằng file.</p>
             <div class="flex items-center gap-3"><button type="submit" class="bg-teal-600 text-white px-4 py-1.5 rounded font-bold hover:bg-teal-700">💾 Lưu</button><span id="hacLpMsg" role="status" class="font-semibold"></span></div>

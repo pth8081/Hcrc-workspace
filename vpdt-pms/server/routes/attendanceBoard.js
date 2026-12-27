@@ -17,13 +17,15 @@ const { queryPunches, listPunchCodes, getPunchStats, MAX_CODES } = require('../l
 const { ARCHIVE_STATE_KEY } = require('../jobs/attendancePunchArchive');
 const { hasModuleAccessServer } = require('../lib/recordViewScope');
 const { resolveProfileDisplayName } = require('../lib/employeeProfile');
-const { findLockedPayrollPeriodForDate } = require('../lib/payroll');
+const { findLockedPayrollPeriodForDate, findLockedPayrollPeriodInRange } = require('../lib/payroll');
+const { touchDays } = require('../lib/leaveEffects');
 const { insertSystemLog } = require('../lib/systemLogStore');
 const { notifyUsers } = require('../lib/notifications');
 const flow = require('../lib/attendanceFlow');
 const attendance = require('../lib/attendance');
 const infoRequest = require('../lib/infoRequest');
 const board = require('../lib/attendanceBoard');
+const { warnSelfEdit } = require('../lib/attendanceSelfEdit');
 const { buildMultiSheetWorkbook } = require('../lib/adminExport');
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -428,6 +430,64 @@ router.post('/source/sync', async (req, res) => {
     if (!canManage(req.freshUser)) throw new HttpError(403, 'Bạn không có quyền đồng bộ');
     res.json(await runAttendanceSync({ force: true }));
   } catch (err) { sendCatchError(res, err, 'POST /api/attendance-board/source/sync'); }
+});
+
+// ----- Ngày vắng không có đơn (v33.15): hệ thống không tự trừ lương, Nhân Sự quyết định từng ngày -----
+const APPROVED_ONLY = new Set(['APPROVED']);
+const ABSENCE_ACTIONS = { DEDUCT: 'Trừ lương', KEEP: 'Không trừ', UNDO: 'Bỏ quyết định' };
+// Còn hạn giải trình hoặc đang chờ duyệt thì chưa quyết định. → '' nếu quyết định được.
+const absenceBlocked = (r) => (r.explain?.status === 'PENDING' && !r.explain.plan ? 'Đang chờ duyệt giải trình' : r.absence ? '' : r.result === 'PENDING' ? 'Đang chờ duyệt đơn hoặc giải trình' : r.result === 'NEED' ? 'Còn hạn giải trình' : '');
+router.get('/absences', async (req, res) => {
+  try {
+    if (!canManage(req.freshUser)) throw new HttpError(403, 'Bạn không có quyền xem mục này');
+    const month = String(req.query.month || ''); if (!/^20\d{2}-(0[1-9]|1[0-2])$/.test(month)) throw new HttpError(400, 'Vui lòng chọn tháng');
+    const [y, m] = month.split('-').map(Number), last = attendance.localDateStr(new Date(y, m, 0)), yesterday = addDays(-1), to = last < yesterday ? last : yesterday, from = `${month}-01`;
+    const people = await loadPeople(req), all = people.profiles.map(p => toEmployee(p, people)), nameOfDept = [...new Set(all.map(e => e.dept).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'vi'));
+    if (to < from) return res.json({ rows: [], depts: nameOfDept, open: 0 });
+    const dept = String(req.query.dept || ''), periods = await getAllForCollection('payrollPeriods');
+    const { rows } = await buildRows(all.filter(e => !dept || e.dept === dept), from, to), myCode = people.profiles.find(p => p.username && p.username === req.freshUser.username)?.employeeCode;
+    const list = rows.filter(r => r.absence || r.flags.includes('ABSENT')).map(r => {
+      const own = r.employeeCode === myCode, wait = findLockedPayrollPeriodForDate(periods, r.workDate) ? 'Kỳ lương đã chốt' : findLockedPayrollPeriodInRange(periods, r.workDate, r.workDate, APPROVED_ONLY) ? 'Kỳ lương đã duyệt' : absenceBlocked(r) || (own && !req.freshUser.perms?.hrAttendanceSelfEdit ? 'Công của bạn, nhờ người khác trong Nhân Sự' : '');
+      return { employeeCode: r.employeeCode, name: r.name, dept: r.dept, workDate: r.workDate, shift: r.shift, explain: r.explain ? { type: board.EXPLAIN_TYPES[r.explain.type] || '', reason: r.explain.reason, status: r.explain.status } : null, absence: r.absence && { action: r.absence.action, reason: r.absence.reason, byName: r.absence.byName, at: r.absence.at, clock: r.absence.clock }, wait };
+    }).sort((a, b) => a.dept.localeCompare(b.dept, 'vi') || a.employeeCode.localeCompare(b.employeeCode) || a.workDate.localeCompare(b.workDate));
+    res.json({ rows: list, depts: nameOfDept, open: list.filter(r => (!r.absence || r.absence.clock) && !r.wait).length });
+  } catch (err) { sendCatchError(res, err, 'GET /api/attendance-board/absences'); }
+});
+router.post('/absences/decide', async (req, res) => {
+  try {
+    if (!canManage(req.freshUser)) throw new HttpError(403, 'Bạn không có quyền quyết định ngày vắng');
+    const action = String(req.body?.action || ''), reason = String(req.body?.reason || '').trim().slice(0, 300), items = Array.isArray(req.body?.items) ? req.body.items : [];
+    if (!ABSENCE_ACTIONS[action]) throw new HttpError(400, 'Chọn Trừ lương hoặc Không trừ'); if (!reason && action !== 'UNDO') throw new HttpError(400, 'Vui lòng nhập lý do');
+    if (!items.length || items.length > 200) throw new HttpError(400, 'Chọn từ 1 đến 200 ngày mỗi lần');
+    const people = await loadPeople(req), periods = await getAllForCollection('payrollPeriods'), done = [], failed = [], touched = new Set();
+    const place = { attendanceHoConfig: await getAppDataValue('attendanceHoConfig'), publicHolidays: await getAppDataValue('publicHolidays'), shiftTemplates: await getAppDataValue('shiftTemplates'), shiftRoster: action === 'UNDO' ? await queryRoster({ employeeCodes: [...new Set(items.map(it => String(it?.employeeCode || '')))] }) : [] };
+    try {
+    for (const it of items) {
+      const code = String(it?.employeeCode || ''), day = String(it?.workDate || '');
+      try {
+        const profile = people.profiles.find(p => p.employeeCode === code); if (!profile || !isDate(day)) throw new HttpError(400, 'Dòng không hợp lệ');
+        const own = attendance.assertMayEditOwn(req.freshUser, code, people.profiles), locked = findLockedPayrollPeriodForDate(periods, day), approved = findLockedPayrollPeriodInRange(periods, day, day, APPROVED_ONLY); if (locked) throw new HttpError(409, `Kỳ lương "${locked.periodName}" đã chốt`);
+        if (approved) throw new HttpError(409, `Kỳ lương "${approved.periodName}" đã duyệt. Cần thì kế toán Chốt rồi Mở Lại kỳ lương để tính lại`);
+        const emp = toEmployee(profile, people); let money = action === 'DEDUCT';
+        await withAppLock(`attendanceRecords:${code}:${day}`, async () => {
+          const [row] = (await buildRows([emp], day, day)).rows;
+          if (!row || (action === 'UNDO' ? !row.absence : !row.absence && !row.flags.includes('ABSENT'))) throw new HttpError(409, 'Ngày này vừa thay đổi, vui lòng Tải Lại');
+          if (action !== 'UNDO' && absenceBlocked(row)) throw new HttpError(409, absenceBlocked(row));
+          const change = (rec) => { if (rec.absence?.action === 'DEDUCT') money = true; return attendance.decideAbsence(rec, action, reason, req.freshUser, { dept: emp.dept, appData: place }); };
+          const current = await getAttendanceRecord(code, day);
+          if (current) await withLockedRecordForCollection('attendanceRecords', current.id, change);
+          else { const rec = change(attendance.absentRecord(code, day, emp.workModel)); await createForCollection('attendanceRecords', () => rec, { skipExisting: true }); }
+        });
+        if (money) touched.add(day); // kỳ lương đã tính thì phải Tính Lương lại
+        done.push({ employeeCode: code, workDate: day });
+        log(req, 'ABSENCE_DECIDE', code, `${ABSENCE_ACTIONS[action]} ngày vắng ${day}${reason ? `. Lý do: ${reason}` : ''}`);
+        if (profile.username) await notify([profile.username], action === 'DEDUCT' ? 'Ngày vắng không có đơn bị trừ lương' : action === 'KEEP' ? 'Ngày vắng không bị trừ lương' : 'Nhân Sự đã bỏ quyết định về ngày vắng', `Ngày ${vnDate(day)}${reason ? `. Lý do: ${reason}` : ''}`);
+        if (own) await warnSelfEdit(req, people.users, day, `quyết định ngày vắng: ${ABSENCE_ACTIONS[action]}`);
+      } catch (err) { if (!(err instanceof HttpError)) throw err; failed.push({ employeeCode: code, workDate: day, error: err.message }); }
+    }
+    } finally { if (touched.size) await touchDays([...touched]); }
+    res.json({ ok: true, done, failed });
+  } catch (err) { sendCatchError(res, err, 'POST /api/attendance-board/absences/decide'); }
 });
 
 module.exports = Object.assign(router, { loadPeople, toEmployee, buildRows }); // dùng lại ở routes/annualLeave.js

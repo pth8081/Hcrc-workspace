@@ -9,6 +9,7 @@ const { CREATE_MODULE_CONFIGS, CreateError, validateAndPrepareCreate } = require
 const { rememberAttendanceFile } = require('../lib/attendanceStore');
 const { weekRange } = require('../lib/attendance');
 const { queryRoster, rememberRosterFile } = require('../lib/rosterStore');
+const { warnSelfEdit } = require('../lib/attendanceSelfEdit');
 const { queryOvertime } = require('../lib/overtimeStore');
 const { createForCollection, createForCollectionSerialized, getAllForCollection, withAppLock, getTrashItems } = require('../lib/recordStore');
 const employeeProfile = require('../lib/employeeProfile');
@@ -462,6 +463,7 @@ router.post('/:module', async (req, res) => {
       ? await withAppLock(familyLockKey, () => createForCollection(config.dbKey, builderFn))
       : await createForCollection(config.dbKey, builderFn);
     if (moduleKey === 'attendanceRecords') await rememberAttendanceFile(record); // Id có thể bị cấp lại khi trùng
+    if (moduleKey === 'attendanceRecords' && (appData.employeeProfiles || []).some(p => p.employeeCode === record.employeeCode && p.username === freshUser.username)) await warnSelfEdit(req, req.allUsers, record.workDate, 'bổ sung công tay');
     if (moduleKey === 'shiftRoster') await rememberRosterFile(record);
 
     // Tự học loại giấy phép mới vào danh mục gợi ý — xem learnLicenseType() ở đầu file.
@@ -498,6 +500,13 @@ router.post('/:module', async (req, res) => {
       await require('../lib/notifications').notifyUsers(view.waitingUsernames, 'LEAVE', `Đơn nghỉ của ${freshUser.name || freshUser.username} cần bạn duyệt`, `${day(record.fromDate)} – ${day(record.toDate)}`, '/hrAttendance')
         .catch(e => console.error('⛔ Nghỉ Phép: không gửi được thông báo —', e.message));
       return res.json({ ok: true, item: view });
+    }
+    if (moduleKey === 'leaveBalances' && (appData.employeeProfiles || []).some(p => p.employeeCode === record.employeeCode && p.username === freshUser.username)) await require('../lib/attendanceSelfEdit').warnSelfEdit(req, req.allUsers, String(record.year), 'tạo quỹ phép của mình');
+    if (moduleKey === 'shiftSwapRequests') {
+      const flow = require('../lib/attendanceFlow'), ctx = flow.context(appData[flow.CONFIG_KEY], appData.users), roster = (appData.shiftRoster || []).find(r => r.id === record.requesterRosterId);
+      const to = flow.swapApprovers(ctx.users.find(u => u.username === freshUser.username) || freshUser, roster?.storeCode, (appData.employeeProfiles || []).find(p => p.employeeCode === record.targetEmployeeCode)?.username, ctx);
+      await require('../lib/notifications').notifyUsers(to, 'LEAVE', `Yêu cầu đổi ca của ${freshUser.name || freshUser.username} cần bạn duyệt`, roster ? `Ca ngày ${roster.workDate.split('-').reverse().join('/')}` : '', '/hrAttendance').catch(e => console.error('⛔ Đổi Ca: không gửi được thông báo —', e.message));
+      return res.json({ ok: true, item: { ...record, waitingUsernames: to } });
     }
     res.json({ ok: true, item: record });
   } catch (err) {

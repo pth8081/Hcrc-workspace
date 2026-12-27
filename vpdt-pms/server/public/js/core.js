@@ -3436,7 +3436,7 @@ function isSubmissionLayerAfterOpinion(layerKey) {
 // Cổng truy cập module độc lập với các quyền hành động chi tiết (Xem/Tạo/Tải...) — admin luôn qua
 // được; user thường mặc định được BẬT ở mọi module (giữ nguyên hành vi cũ) trừ khi admin tắt riêng.
 // Phần "Của Tôi" của nhân viên: được vào module là có, không khoá riêng (v33.13). Khớp SELF_TAB_OF_MODULE ở lib/recordViewScope.js.
-const SELF_TAB_OF_MODULE = { hrAttendanceSelf: 'hrAttendance', hrPayrollSelf: 'hrPayroll' };
+const SELF_TAB_OF_MODULE = { hrAttendanceSelf: 'hrAttendance', hrPayrollSelf: 'hrPayroll', hrProfileMe: 'hrProfile', hrLifecycleMyTasks: 'hrLifecycle' };
 function hasModuleAccess(user, moduleKey) {
   if (!user) return false;
   if (user.perms?.admin) return true;
@@ -4963,7 +4963,7 @@ function defaultNewUserPerms() {
     // (dữ liệu Nhân Sự vốn nhạy cảm hơn các module khác — xem nguyên tắc "phải được cấp riêng qua tick
     // tường minh" đã áp dụng cho toàn bộ module Nhân Sự).
     hrReportView: false,
-    hrAttendanceManage: false, hrLeaveApprove: false, hrShiftRosterManage: false, hrShiftRosterImport: false, hrAttendanceReport: false, hrShiftSwapApprove: false,
+    hrAttendanceManage: false, hrLeaveApprove: false, hrShiftRosterManage: false, hrShiftRosterImport: false, hrAttendanceReport: false, hrAttendanceSelfEdit: false, hrShiftSwapApprove: false,
     operationOrderCreate: false, operationStoreOpenCreate: false, operationRepairCreate: false,
     operationRecordManageAll: false,
     // operationRecordViewAll — quyền CHỈ XEM/TẢI (không sửa) MỌI hồ sơ Mở Mới/Sửa Chữa + Danh Mục Đầu Tư,

@@ -48,7 +48,8 @@ function isHacRosterCompanyWide(user) { return !!(user?.perms?.admin || (user?.p
 function canViewHacReport(user) { return (hasModuleAccess(user, 'hrAttendanceManageTab') && canManageHacAttendance(user)) || !!(user?.perms?.hrAttendanceReport && user.dept); }
 function canImportHacRoster(user) { return isHacRosterCompanyWide(user) || !!user?.perms?.hrShiftRosterImport; }
 function canViewHacRosterGrid(user) { return canImportHacRoster(user) || !!user?.perms?.hrShiftRosterManage; }
-function canApproveHacSwap(user) { return !!(user?.perms?.admin || user?.perms?.hrAttendanceManage || user?.perms?.hrShiftSwapApprove); }
+// Quản lý theo Quy Trình Duyệt cũng duyệt đổi ca, không cần quyền riêng: máy chủ đánh dấu canDecide trên từng yêu cầu (lib/recordViewScope.js).
+function canApproveHacSwap(user) { return !!(user?.perms?.hrAttendanceManage || user?.perms?.hrShiftSwapApprove || (DB.myAttendanceApprover && (user?.posType === 'STORE' || (DB.shiftSwapRequests || []).some(s => s.canDecide)))); }
 
 // resolveHacApproverRecipientsByFlag() (đợt rà soát chuyên sâu lần 2 trước go-live, mức Trung Bình — thêm
 // email "Cần phê duyệt" cho Nghỉ Phép/Đổi Ca, trước đây CHƯA có email nào): Nghỉ Phép/Đổi Ca KHÔNG có
@@ -78,7 +79,8 @@ function emailHacLeaveApprovers(item, creator, stepName) {
 // Đổi Ca: hrAttendanceManage/admin luôn duyệt được MỌI yêu cầu + hrShiftSwapApprove ĐÚNG siêu thị của
 // người xin đổi (roster.storeCode === requester.dept, xem assertShiftSwapApprover() — dùng currentUser.dept
 // làm đại diện vì roster luôn thuộc đúng siêu thị của chính người tạo yêu cầu).
-function resolveHacSwapEmailRecipients() {
+function resolveHacSwapEmailRecipients(item) {
+  if (Array.isArray(item?.waitingUsernames)) return item.waitingUsernames;
   const flagList = DB.moduleApproverUsernames?.hrShiftSwapApprove || [];
   const sameStore = (DB.users || []).filter(u => flagList.includes(u.username) && u.dept === currentUser.dept).map(u => u.username);
   return [...new Set([...sameStore, ...(DB.moduleApproverUsernames?.hrAttendanceManage || [])])];
@@ -93,10 +95,10 @@ async function previewHacLeaveWorkflow() {
   openSimpleApproverPreviewModal('🔍 Người Duyệt Nghỉ Phép', d.chain.map((x, i) => `Bước ${i + 1}: ${x}`).join(' → '),
     d.usernames, 'Chưa có ai duyệt được phiếu của bạn, vui lòng liên hệ Nhân Sự.');
 }
-function previewHacSwapWorkflow() {
-  openSimpleApproverPreviewModal('🔍 Người Duyệt Đổi Ca', 'Áp dụng chung toàn công ty (không theo phòng ban)',
-    getFlatApproverUsernames(['hrShiftSwapApprove', 'hrAttendanceManage']),
-    'Chưa có ai được cấp quyền duyệt đổi ca (hrShiftSwapApprove) — liên hệ Quản trị viên.');
+async function previewHacSwapWorkflow() {
+  let d;
+  try { d = await hacLeaveApi('/approvers?kind=SWAP'); } catch (err) { return alert('⛔ ' + err.message); }
+  openSimpleApproverPreviewModal('🔍 Người Duyệt Đổi Ca', 'Một người trong danh sách duyệt là xong', d.usernames, 'Chưa có ai duyệt được yêu cầu đổi ca của bạn, vui lòng liên hệ Nhân Sự.');
 }
 // SHIFT_BASED cho CHÍNH người xem — dùng luôn currentUser.posType (đúng ĐÚNG khuôn
 // resolveWorkModelForEmployeeCode() phía server áp dụng cho tài khoản đã liên kết, xem lib/attendance.js).
@@ -132,10 +134,10 @@ function renderHrAttendanceModule() {
 PANE_GROUPS.hrAttendance = {
   barId: 'hacManagePaneBar', rootId: 'hacViewManage', tab: () => activeHrAttendanceView,
   panes: {
-    MANAGE: [['ATTENDANCE', '🕐 Bảng Công'], ['OTSETTLE', '⏱️ Chốt Làm Thêm'], ['LEAVEREQ', '📄 Đơn Nghỉ'], ['LEAVE', '🌴 Nghỉ Phép & Nghỉ Bù'], ['OTCOMP', '🌙 Quỹ Nghỉ Bù'], ['PUNCH', '🧾 Lượt Chấm Gốc']],
+    MANAGE: [['ATTENDANCE', '🕐 Bảng Công'], ['OTSETTLE', '⏱️ Chốt Làm Thêm'], ['ABSENCE', '🚫 Vắng Không Đơn'], ['LEAVEREQ', '📄 Đơn Nghỉ'], ['LEAVE', '🌴 Nghỉ Phép & Nghỉ Bù'], ['OTCOMP', '🌙 Quỹ Nghỉ Bù'], ['PUNCH', '🧾 Lượt Chấm Gốc']],
     CONFIG: [['HOURS', '🏢 Giờ Hành Chính'], ['SATURDAY', '📅 Làm Thứ 7'], ['HOLIDAYS', '🎉 Ngày Lễ'], ['SHIFT', '🕒 Mẫu Ca'], ['POLICY', '🌴 Quy Định Phép'], ['LEAVETYPE', '🗂️ Loại Nghỉ'], ['FLOW', '✅ Quy Trình Duyệt'], ['OTCONFIG', '📐 Hệ Số Làm Thêm'], ['DEVICE', '🔗 Máy Chấm Công']]
   },
-  onShow: { LEAVEREQ: () => loadHacLeaveFiling(), LEAVE: () => loadHacMgrLeave(), POLICY: () => loadHacPolicy(), LEAVETYPE: () => loadHacLeaveTypes(), FLOW: () => loadHacFlow(), OTSETTLE: () => loadHacOtSettle(), OTCOMP: () => loadHacOtComp(), OTCONFIG: () => loadHacOtConfig() }
+  onShow: { ABSENCE: () => loadHacAbsences(), LEAVEREQ: () => loadHacLeaveFiling(), LEAVE: () => loadHacMgrLeave(), POLICY: () => loadHacPolicy(), LEAVETYPE: () => loadHacLeaveTypes(), FLOW: () => loadHacFlow(), OTSETTLE: () => loadHacOtSettle(), OTCOMP: () => loadHacOtComp(), OTCONFIG: () => loadHacOtConfig() }
 };
 // Điện thoại: mỗi dòng của các bảng này hiện thành một thẻ, nút bấm nằm ngay trong thẻ (kiểu .hws-cards ở app.css). Nhãn từng dòng lấy từ tiêu đề cột.
 const HAC_CARD_TABLES = ['hacSelfAttendanceBody', 'hacSelfLeaveRequestBody', 'hacPlanBody', 'hacOtSelfBody', 'hacSelfRosterBody', 'hacApproveLeaveBody', 'hacExplainBody', 'hacOtPendingBody', 'hacSwapBody'];
@@ -161,7 +163,7 @@ PANE_GROUPS.hrRoster = {
   barId: 'hacRosterPaneBar', rootId: 'hacViewRoster', tab: () => activeHrAttendanceView,
   panes: { ROSTER: [['ROSTER', '📅 Lịch Phân Ca'], ['SWAP', '🔄 Yêu Cầu Đổi Ca']] },
   // Không đếm đơn của chính mình (server không cho tự duyệt), giống Trung tâm Phê Duyệt.
-  pending: () => ({ SWAP: (DB.shiftSwapRequests || []).filter(s => s.status === 'PENDING' && (!DB.myEmployeeCode || ![s.requesterEmployeeCode, s.targetEmployeeCode].includes(DB.myEmployeeCode))).length })
+  pending: () => ({ SWAP: (DB.shiftSwapRequests || []).filter(s => s.status === 'PENDING' && s.canDecide !== false && (!DB.myEmployeeCode || ![s.requesterEmployeeCode, s.targetEmployeeCode].includes(DB.myEmployeeCode))).length })
 };
 const HAC_VIEW_IDS = { SELF: 'Self', APPROVE: 'Approve', ROSTER: 'Roster', MANAGE: 'Manage', REPORT: 'Report', CONFIG: 'Config' };
 const hacViewRootId = (v) => `hacView${v === 'CONFIG' ? 'Manage' : HAC_VIEW_IDS[v]}`;
@@ -233,7 +235,7 @@ function renderHacSelfView() {
   const lrBody = document.getElementById('hacSelfLeaveRequestBody');
   document.getElementById('hacSelfLeaveRequestEmpty').classList.toggle('hidden', lrList.length > 0);
   lrBody.innerHTML = lrList.map(r => {
-    const canCancel = r.status === 'PENDING' || (r.status === 'APPROVED' && r.fromDate > new Date().toISOString().slice(0, 10));
+    const canCancel = r.status === 'PENDING' || (r.status === 'APPROVED' && r.fromDate > hacLocalDay(new Date()));
     return `
     <tr class="border-b hover:bg-gray-50">
       <td class="p-2">${escapeHtml(hacLeaveName(r))}${hacLeaveFiles(r, true)}</td>
@@ -248,9 +250,9 @@ function renderHacSelfView() {
   const rosterWrap = document.getElementById('hacSelfRosterWrap');
   rosterWrap.classList.toggle('hidden', workModel !== 'SHIFT_BASED');
   if (workModel === 'SHIFT_BASED') {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = hacLocalDay(new Date()); // theo giờ máy, không theo UTC: trước 7 giờ sáng sẽ lùi về hôm qua
     const until = new Date(); until.setDate(until.getDate() + 14);
-    const untilStr = until.toISOString().slice(0, 10);
+    const untilStr = hacLocalDay(until);
     const rosterList = (DB.shiftRoster || [])
       .filter(r => r.employeeCode === myCode && r.workDate >= today && r.workDate <= untilStr && r.status !== 'CANCELLED')
       .sort((a, b) => a.workDate.localeCompare(b.workDate));
@@ -315,7 +317,7 @@ async function submitHacSwapRequest(e) {
     const newSwap = result.item;
     closeHacSwapRequestModal();
     alert('✅ Đã gửi yêu cầu đổi ca, chờ Quản Lý Siêu Thị/HR duyệt.');
-    const swapApprovers = resolveHacSwapEmailRecipients();
+    const swapApprovers = resolveHacSwapEmailRecipients(newSwap);
     if (swapApprovers.length) {
       notifyUsersByEmail('HR_SWAP', 'NOTIFY_APPROVAL_NEEDED', newSwap.id, swapApprovers,
         `[VPDT] Yêu cầu đổi ca của ${currentUser.name} cần bạn phê duyệt`,
@@ -461,16 +463,17 @@ async function rejectHacLeaveRequest(id) {
 }
 
 // ===================== "Phân Ca Siêu Thị" =====================
+const hacSwapWho = (code, name) => `${name ? `<b>${escapeHtml(name)}</b><br>` : ''}<span class="text-gray-600">${escapeHtml(code)}</span>`;
 function renderHacRosterView() {
   const showManage = canViewHacRosterGrid(currentUser);
-  const showSwap = canApproveHacSwap(currentUser);
+  const showSwap = canApproveHacSwap(currentUser) || !!currentUser?.perms?.admin; // Quản Trị xem được, không có nút duyệt nếu không phải người duyệt
   document.getElementById('hacRosterManageWrap').classList.toggle('hidden', !showManage);
   document.getElementById('hacSwapApproveWrap').classList.toggle('hidden', !showSwap);
 
   if (showManage) initHacRosterGrid();
 
   if (showSwap) {
-    const list = (DB.shiftSwapRequests || []).filter(s => s.status === 'PENDING');
+    const list = (DB.shiftSwapRequests || []).filter(s => s.status === 'PENDING' && (s.canDecide !== false || currentUser?.perms?.admin));
     const body = document.getElementById('hacSwapBody');
     document.getElementById('hacSwapEmpty').classList.toggle('hidden', list.length > 0);
     body.innerHTML = list.map(s => {
@@ -478,14 +481,14 @@ function renderHacRosterView() {
       const tpl = roster ? (DB.shiftTemplates || []).find(t => t.id === roster.shiftTemplateId) : null;
       return `
       <tr class="border-b hover:bg-gray-50">
-        <td class="p-2 font-mono">${escapeHtml(s.requesterEmployeeCode)}</td>
-        <td class="p-2">${roster ? escapeHtml(`${roster.workDate} — ${tpl ? tpl.shiftCode : ''} (${roster.storeCode})`) : '(đã bị xoá)'}</td>
-        <td class="p-2 font-mono">${escapeHtml(s.targetEmployeeCode)}</td>
+        <td class="p-2">${hacSwapWho(s.requesterEmployeeCode, s.requesterName || s.creatorName)}</td>
+        <td class="p-2">${roster ? escapeHtml(`${formatDateVN(roster.workDate)} — ${tpl ? tpl.shiftCode : ''} (${roster.storeCode})`) : '(đã bị xoá)'}</td>
+        <td class="p-2">${hacSwapWho(s.targetEmployeeCode, s.targetName)}</td>
         <td class="p-2 text-gray-600">${escapeHtml(s.reason || '')}${hacInfoBlock(s)}</td>
         <td class="p-2 space-x-1">
-          <button type="button" data-op="approveHacSwapRequest" data-arg0="${s.id}" class="bg-teal-600 text-white px-2 py-1 rounded text-[11px] font-bold hover:bg-teal-700">✅ Duyệt & Ký Điện Tử</button>
+          ${s.canDecide === false ? '<span class="text-gray-600">Chờ quản lý hoặc Nhân Sự duyệt</span>' : `<button type="button" data-op="approveHacSwapRequest" data-arg0="${s.id}" class="bg-teal-600 text-white px-2 py-1 rounded text-[11px] font-bold hover:bg-teal-700">✅ Duyệt & Ký Điện Tử</button>
           ${hacInfoBtn('SWAP', s.id, s)}
-          <button type="button" data-op="rejectHacSwapRequest" data-arg0="${s.id}" class="bg-red-600 text-white px-2 py-1 rounded text-[11px] font-bold hover:bg-red-700">Từ Chối</button>
+          <button type="button" data-op="rejectHacSwapRequest" data-arg0="${s.id}" class="bg-red-600 text-white px-2 py-1 rounded text-[11px] font-bold hover:bg-red-700">Từ Chối</button>`}
         </td>
       </tr>
     `; }).join('');

@@ -4820,6 +4820,7 @@ const CREATE_MODULE_CONFIGS = {
     extraValidate: (payload, collection, user, appData) => {
       const attendance = require('./attendance');
       if (!user.perms?.admin && !user.perms?.hrAttendanceManage) throw new CreateError(403, 'Bạn không có quyền bổ sung bản ghi công tay');
+      try { attendance.assertMayEditOwn(user, String(payload.employeeCode || '').trim(), appData?.employeeProfiles); } catch (err) { throw new CreateError(err.status || 403, err.message); }
       const employeeCode = String(payload.employeeCode || '').trim();
       if (!employeeCode) throw new CreateError(400, 'Vui lòng nhập Mã Nhân Viên');
       const workDate = String(payload.workDate || '').trim();
@@ -4863,7 +4864,7 @@ const CREATE_MODULE_CONFIGS = {
       if (payload.checkInTime && payload.checkOutTime && payload.checkInTime !== payload.checkOutTime) {
         payload.hoursWorked = Math.round(((new Date(payload.checkOutTime) - new Date(payload.checkInTime)) / 3600000) * 100) / 100;
       }
-      ['dayCredit', 'dayCreditDept', 'segments', 'explain', 'emptied', 'clockIn', 'clockOut', 'clockPunches'].forEach(k => delete payload[k]); // do máy chủ tính, không nhận từ trình duyệt
+      ['dayCredit', 'dayCreditDept', 'segments', 'explain', 'absence', 'emptied', 'clockIn', 'clockOut', 'clockPunches'].forEach(k => delete payload[k]); // do máy chủ tính, không nhận từ trình duyệt
       delete payload.recordTypeInput; delete payload.checkInTimeInput; delete payload.checkOutTimeInput; delete payload.noteInput;
       validateRequiredCustomData(payload.customData, appData?.formTemplates, 'HAC_MANUAL_ATTENDANCE');
     }
@@ -4883,6 +4884,7 @@ const CREATE_MODULE_CONFIGS = {
     extraValidate: (payload, collection, user, appData) => {
       if (!user.perms?.admin && !user.perms?.hrAttendanceManage) throw new CreateError(403, 'Bạn không có quyền tạo/sửa phép năm');
       const employeeCode = String(payload.employeeCode || '').trim();
+      try { require('./attendance').assertMayEditOwn(user, employeeCode, appData?.employeeProfiles, 'phép'); } catch (e) { throw new CreateError(403, e.message); }
       if (!employeeCode) throw new CreateError(400, 'Vui lòng nhập Mã Nhân Viên');
       const year = Number(payload.year);
       if (!Number.isInteger(year) || year < 2020 || year > 2100) throw new CreateError(400, 'Năm không hợp lệ');
@@ -5050,7 +5052,10 @@ const CREATE_MODULE_CONFIGS = {
       if (!targetProfile || targetProfile.status !== 'ACTIVE') {
         throw new CreateError(400, `Không tìm thấy nhân viên đang hoạt động với mã "${built.targetEmployeeCode}" — vui lòng chọn lại người nhận ca`);
       }
+      const flow = require('./attendanceFlow'), ctx = flow.context(appData?.[flow.CONFIG_KEY], appData?.users);
+      if (!flow.swapApprovers(ctx.users.find(u => u.username === user.username) || user, roster.storeCode, targetProfile.username, ctx).length) throw new CreateError(409, 'Chưa có ai duyệt được yêu cầu đổi ca của bạn. Nhờ Nhân Sự hoặc Quản Trị Viên khai người duyệt ở Công & Phép → Cấu Hình → Quy Trình Duyệt');
       Object.assign(payload, built);
+      for (const k of ['canDecide', 'requesterName', 'targetName', 'waitingUsernames', 'infoRequests', 'eSigns']) delete payload[k];
       validateRequiredCustomData(payload.customData, appData?.formTemplates, 'HAC_SWAP_REQUEST');
     }
   },
