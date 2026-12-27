@@ -473,6 +473,7 @@ function sanitizeChecklistDeductions(rawDeductions, template, existingDeductions
   const sent = new Set(rows.map(r => r.criteriaId));
   return [...rows, ...(existingDeductions || []).filter(d => (d.attachments || []).length && validCriteria.has(d.criteriaId) && !sent.has(d.criteriaId))];
 }
+const hasCriteria = (template, id) => (template.categories || []).some(cat => (cat.subItems || []).some(s => (s.criteria || []).some(c => c.id === id)));
 // Thêm ảnh, hoặc thay đúng ảnh replaceUrl (giữ vị trí). v33.20.
 const MAX_PHOTOS = 10;
 function putChecklistPhoto(list, photo, replaceUrl) {
@@ -896,7 +897,7 @@ module.exports = {
   canViewChecklistReportForTemplate,
   hasHomeStore, canExecuteChecklistGeneral, getChecklistExecuteScope, canExecuteChecklistAtvstp,
   validateChecklistQuestions, validateChecklistCategories, assertTemplateCoreFields,
-  resolveStoreCodeForSubmission, sanitizeChecklistAnswers, sanitizeChecklistDeductions, putChecklistPhoto, computeVisibleQuestions,
+  resolveStoreCodeForSubmission, sanitizeChecklistAnswers, sanitizeChecklistDeductions, putChecklistPhoto, hasCriteria, computeVisibleQuestions,
   computeChecklistScoring, computeDeductionScoring, assertReadyToFinalize,
   isDeductionTemplate, computeVsattpDashboardData,
   // 10/2026 (đợt "xuất Excel Checklist ST/CH giống báo cáo qua web cũ" + Dashboard đã làm/chưa làm):

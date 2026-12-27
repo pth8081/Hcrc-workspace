@@ -161,7 +161,7 @@ function renderChecklistExecuteTab() {
         // Bài VSATTP (v33.20): đánh giá xong vẫn là nháp, bổ sung hoặc thay ảnh rồi mới nộp.
         const audit = (DB.checklistTemplates || []).find(t => t.id === s.templateId)?.templateKind === 'DEDUCTION', photos = (s.deductions || []).reduce((n, d) => n + (d.attachments || []).length, 0);
         if (audit) return `<div class="flex flex-wrap items-center justify-between text-xs gap-2 bg-white border border-amber-200 rounded p-2">
-        <span><b>${escapeHtml(s.templateName)} — ${escapeHtml(s.storeCode)}</b>${canContinue ? '' : ' <span class="text-rose-500 italic">(đã mất quyền thực hiện)</span>'}<br><span class="text-[11px] text-gray-600">${s.evaluatedAt ? `✅ Đã đánh giá xong lúc ${escapeHtml(s.evaluatedAt)}, đang để nháp` : '✏️ Đang đánh giá'} · ${photos} ảnh</span></span>
+        <span><b>${escapeHtml(s.templateName)} — ${escapeHtml(s.storeCode)}</b>${canContinue ? '' : ' <span class="text-rose-500 italic">(đã mất quyền thực hiện)</span>'}<br><span class="text-[11px] text-gray-600">${s.evaluatedAt ? `✅ Đã đánh giá xong lúc ${escapeHtml(s.evaluatedAt)}, đang để nháp, chưa tính vào báo cáo` : '✏️ Đang đánh giá'} · ${photos} ảnh</span></span>
         <span class="flex flex-wrap items-center gap-1">
           ${canContinue ? `<button type="button" data-op="resumeChecklistSubmission" data-arg0="${s.id}" class="px-2 py-1 bg-amber-600 text-white rounded text-[11px] font-bold hover:bg-amber-700">${s.evaluatedAt ? '🖼️ Bổ Sung Ảnh, Sửa' : 'Tiếp Tục'}</button>` : ''}
           ${canContinue && s.evaluatedAt ? `<button type="button" data-op="reviewChecklistSubmission" data-arg0="${s.id}" class="px-2 py-1 bg-indigo-600 text-white rounded text-[11px] font-bold hover:bg-indigo-700">📋 Xem Lại & Nộp</button>` : ''}
@@ -268,10 +268,21 @@ async function startChecklistSubmission(templateId, storeCode) {
     openChecklistSubmissionForm(result.item.id);
   } catch (err) { alert('⛔ ' + err.message); }
 }
-function resumeChecklistSubmission(submissionId) {
-  openChecklistSubmissionForm(Number(submissionId));
+// Bài VSATTP: lấy bản mới nhất trước khi mở, vì có thể đã chấm tiếp ở máy khác. → true nếu mở được
+async function resumeChecklistSubmission(submissionId) {
+  const id = Number(submissionId), sub = (DB.checklistSubmissions || []).find(s => s.id === id);
+  if ((DB.checklistTemplates || []).find(t => t.id === sub?.templateId)?.templateKind !== 'DEDUCTION') { openChecklistSubmissionForm(id); return true; }
+  try {
+    const item = await fetchMyChecklist(id); checklistApplySubmissionUpdate(item);
+    if (item.status !== 'DRAFT') { renderChecklistExecuteTab(); alert('Bài này đã được nộp ở máy khác, chỉ xem được ở tab Kết Quả & Phản Hồi.'); return false; }
+  } catch (err) { alert('⛔ ' + err.message); return false; }
+  openChecklistSubmissionForm(id); return true;
 }
-function reviewChecklistSubmission(submissionId) { openChecklistSubmissionForm(Number(submissionId)); if (checklistActiveSubmission?.id === Number(submissionId)) enterChecklistReviewMode(); }
+async function fetchMyChecklist(id) {
+  const res = await fetch(`/api/checklist/submissions/${id}/mine`); if (res.status === 401) handleSessionExpired();
+  const d = await res.json().catch(() => ({})); if (!res.ok) throw new Error(d.error || 'Không tải được bài, vui lòng kiểm tra mạng rồi thử lại'); return d.item;
+}
+async function reviewChecklistSubmission(submissionId) { if (await resumeChecklistSubmission(submissionId) && checklistActiveSubmission?.id === Number(submissionId)) enterChecklistReviewMode(); }
 // Huỷ bài Nháp của CHÍNH MÌNH — mới 11/2026 (xem chú thích ở myDrafts/renderChecklistExecuteTab()).
 async function cancelChecklistSubmission(submissionId) {
   if (!confirm('Huỷ bài đang làm dở này? Không thể khôi phục lại.')) return;
@@ -288,7 +299,7 @@ function openChecklistSubmissionForm(submissionId) {
   if (!template) return alert('⛔ Không tìm thấy checklist gốc của bài làm này');
   checklistActiveSubmission = sub;
   checklistActiveTemplateForSubmission = template;
-  checklistReviewMode = false;
+  checklistReviewMode = false; checklistEdits = 0;
   renderChecklistSubmissionForm();
   document.getElementById('checklistSubmissionFormWrap').classList.remove('hidden');
   document.getElementById('checklistSubmissionFormWrap').scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -304,15 +315,18 @@ function closeChecklistSubmissionForm() {
 const checklistIsAudit = () => checklistActiveTemplateForSubmission?.templateKind === 'DEDUCTION';
 let checklistPhotoBusy = 0; // số lượt ảnh đang tải lên
 function checklistPhotosPending() { if (checklistPhotoBusy) alert('⏳ Ảnh đang tải lên, vui lòng chờ xong rồi bấm lại.'); return checklistPhotoBusy > 0; }
+let checklistEdits = 0; // số lần sửa điểm, chữ chưa lưu
+// Lưu nội dung bài VSATTP. Chữ gõ thêm trong lúc chờ vẫn giữ trên màn hình và còn tính là chưa lưu.
 async function checklistStoreDraft(extra) {
-  const result = await callWorkflowStyleAction(`/api/checklist/submissions/${checklistActiveSubmission.id}/answers`, { ...checklistAnswersOrDeductionsPayload(), ...extra });
-  checklistApplySubmissionUpdate(result.item); return result.item;
+  const sub = checklistActiveSubmission, at = checklistEdits, { item } = await callWorkflowStyleAction(`/api/checklist/submissions/${sub.id}/answers`, { ...checklistAnswersOrDeductionsPayload(), ...extra });
+  sub.rev = item.rev; if (item.evaluatedAt) sub.evaluatedAt = item.evaluatedAt; if (checklistActiveSubmission === sub) checklistEdits = Math.max(0, checklistEdits - at);
+  return item;
 }
 // Nút Đóng: bài VSATTP tự lưu nháp trước khi đóng.
 async function leaveChecklistSubmissionForm() {
   if (checklistIsAudit()) {
     if (checklistPhotosPending()) return;
-    try { await checklistStoreDraft(); } catch (err) { if (!confirm(`Chưa lưu được nháp: ${err.message}\nVẫn đóng bài? Phần vừa nhập có thể bị mất.`)) return; }
+    if (checklistEdits) try { await checklistStoreDraft(); } catch (err) { if (!confirm(`Chưa lưu được nháp: ${err.message}\nVẫn đóng bài? Phần vừa nhập có thể bị mất.`)) return; }
   }
   closeChecklistSubmissionForm(); renderChecklistExecuteTab();
 }
@@ -496,10 +510,16 @@ function renderChecklistDeductionScoreBannerHTML(scoring) {
   const pctText = scoring.scorePercent != null ? ` (${scoring.scorePercent.toFixed(1)}%)` : '';
   const passText = scoring.isPassed === true ? ' — ✅ Đạt' : scoring.isPassed === false ? ' — ❌ Không đạt' : '';
   return `
-    <div class="${toneClass} border rounded p-2 text-sm font-bold flex items-center justify-between flex-wrap gap-1">
+    <div id="checklistScoreBanner" class="${toneClass} border rounded p-2 text-sm font-bold flex items-center justify-between flex-wrap gap-1">
       <span>📊 Điểm hiện tại: ${scoring.totalScore}/${scoring.maxPossibleScore}${pctText}${passText}</span>
       <span class="text-[11px] font-normal opacity-80">Tự cập nhật khi bạn nhập điểm trừ — chỉ mang tính tham khảo, server tính lại khi Nộp Bài.</span>
     </div>`;
+}
+const checklistAuditRowClass = (on) => `${on ? 'bg-rose-50 border-rose-400' : 'bg-white border-gray-200'} border-2 rounded p-2 space-y-1.5`;
+// Đổi điểm trừ: chỉ cập nhật khung điểm và huy hiệu. Vẽ lại cả bài thì nút vừa bấm ngay sau khi gõ điểm bị thay mất, bấm không ăn.
+function drawChecklistDeduction(criteriaId, points) {
+  document.getElementById('checklistScoreBanner').outerHTML = renderChecklistDeductionScoreBannerHTML(computeDeductionScoringClient(checklistActiveTemplateForSubmission, checklistActiveSubmission.deductions));
+  const badge = document.getElementById(`checklistBadge_${criteriaId}`); document.getElementById(`checklistRow_${criteriaId}`).className = checklistAuditRowClass(points > 0); badge.textContent = `🔻 Đang trừ ${points} điểm`; badge.classList.toggle('hidden', !(points > 0));
 }
 function renderChecklistDeductionSubmissionForm() {
   const sub = checklistActiveSubmission, template = checklistActiveTemplateForSubmission;
@@ -525,12 +545,12 @@ function renderChecklistDeductionSubmissionForm() {
               // huy hiệu "🔻 Đang trừ X điểm" ngay đầu dòng, để dò lại nhanh khi xem lại cả bài (không
               // phải đọc lại từng ô "Điểm trừ" một).
               const hasDeduction = (Number(d.deductedPoints) || 0) > 0;
-              const rowClass = hasDeduction ? 'bg-rose-50 border-2 border-rose-400' : 'bg-white border';
+              const rowClass = checklistAuditRowClass(hasDeduction);
               return `
-              <div class="${rowClass} rounded p-2 space-y-1.5">
+              <div id="checklistRow_${c.id}" class="${rowClass}">
                 <div class="flex items-start justify-between gap-2">
                   <div class="text-xs text-gray-800">${escapeHtml(c.description)}</div>
-                  ${hasDeduction ? `<span class="shrink-0 bg-rose-600 text-white text-[10px] font-bold px-1.5 py-0.5 rounded">🔻 Đang trừ ${d.deductedPoints} điểm</span>` : ''}
+                  <span id="checklistBadge_${c.id}" class="shrink-0 bg-rose-600 text-white text-[10px] font-bold px-1.5 py-0.5 rounded${hasDeduction ? '' : ' hidden'}">🔻 Đang trừ ${d.deductedPoints} điểm</span>
                 </div>
                 ${c.ruleText ? `<div class="text-[11px] text-gray-500 italic">${escapeHtml(c.ruleText)} — quy định ${c.perInstanceValue} điểm/lần</div>` : ''}
                 <div class="flex items-center gap-2 flex-wrap">
@@ -587,7 +607,7 @@ async function sendChecklistPhotos(criteriaId, files, replaceUrl) {
   criteriaId = Number(criteriaId); const submissionId = checklistActiveSubmission.id, failed = []; checklistPhotoBusy++;
   try {
     drawChecklistPhotos(submissionId, criteriaId, 'Đang tải ảnh lên…');
-    await checklistStoreDraftOf(submissionId); // giữ luôn điểm và chữ đã nhập, phòng khi rớt mạng
+    if (checklistEdits) await checklistStoreDraft(); // giữ luôn điểm và chữ đã nhập, phòng khi rớt mạng
     for (const [i, file] of files.entries()) {
       if (files.length > 1) drawChecklistPhotos(submissionId, criteriaId, `Đang tải ảnh ${i + 1}/${files.length}…`);
       try {
@@ -595,11 +615,11 @@ async function sendChecklistPhotos(criteriaId, files, replaceUrl) {
         mergeChecklistPhotos((await callWorkflowStyleAction(`/api/checklist/submissions/${submissionId}/attachments`, { questionId: criteriaId, fileUrl: up.fileUrl, fileName: up.fileName || file.name, fileType: file.type, ...(replaceUrl ? { replaceUrl } : {}) })).item, criteriaId);
       } catch (err) { failed.push(`${file.name}: ${err.message}`); }
     }
+    // Mất phản hồi giữa chừng thì ảnh có thể đã vào: đọc lại để màn hình đúng với máy chủ, không bấm thêm thành ảnh trùng.
+    if (failed.length) await fetchMyChecklist(submissionId).then(item => mergeChecklistPhotos(item, criteriaId)).catch(() => {});
   } catch (err) { failed.push(err.message); } finally { checklistPhotoBusy--; drawChecklistPhotos(submissionId, criteriaId); }
   if (failed.length) alert(`⛔ ${files.length > 1 ? `Có ${failed.length} ảnh chưa tải được:\n` : ''}${failed.join('\n')}`);
 }
-// Lưu phần đang nhập mà không thay bản trên màn hình.
-async function checklistStoreDraftOf(submissionId) { if (checklistActiveSubmission?.id === submissionId) await callWorkflowStyleAction(`/api/checklist/submissions/${submissionId}/answers`, checklistAnswersOrDeductionsPayload()); }
 function addChecklistPhotos(criteriaId, inputEl) {
   const have = (checklistActiveSubmission.deductions || []).find(d => d.criteriaId === Number(criteriaId))?.attachments?.length || 0, files = [...(inputEl.files || [])], room = CHECKLIST_MAX_PHOTOS - have;
   if (!files.length) return;
@@ -617,11 +637,8 @@ function updateChecklistDeductionField(criteriaId, field, value) {
   if (idx < 0) { deductions.push({ criteriaId, deductedPoints: 0, description: '', riskLevel: '', deadline: '', note: '', attachments: [] }); idx = deductions.length - 1; }
   deductions[idx] = { ...deductions[idx], [field]: value };
   sub.deductions = deductions;
-  // CHỈ vẽ lại form khi đổi "Điểm trừ" (field này dùng data-op-change, bắt lúc BLUR chứ không phải mỗi
-  // phím gõ như data-op-input) — để cập nhật SỐNG khung "Điểm hiện tại" + huy hiệu "🔻 Đang trừ X điểm"
-  // (12/2026). Các field còn lại (description/note/deadline) vẫn dùng data-op-input như cũ, KHÔNG gọi
-  // vẽ lại ở đây — vẽ lại trên mỗi phím gõ sẽ làm ô textarea mất focus/con trỏ giữa chừng khi đang gõ.
-  if (field === 'deductedPoints') renderChecklistSubmissionForm();
+  checklistEdits++;
+  if (field === 'deductedPoints') drawChecklistDeduction(criteriaId, value);
 }
 
 function toggleChecklistAnswerOption(questionId, optionId, isMulti) {
@@ -663,10 +680,11 @@ function updateChecklistAnswerDeadline(questionId, value) {
 }
 function checklistAnswersOrDeductionsPayload() {
   const sub = checklistActiveSubmission, template = checklistActiveTemplateForSubmission;
-  return template.templateKind === 'DEDUCTION' ? { deductions: sub.deductions } : { answers: sub.answers };
+  return template.templateKind === 'DEDUCTION' ? { deductions: sub.deductions || [], rev: sub.rev || 0 } : { answers: sub.answers };
 }
 async function saveChecklistAnswersDraft() {
   try {
+    if (checklistIsAudit()) { await checklistStoreDraft(); return alert('✅ Đã lưu nháp.'); }
     const result = await callWorkflowStyleAction(`/api/checklist/submissions/${checklistActiveSubmission.id}/answers`, checklistAnswersOrDeductionsPayload());
     checklistApplySubmissionUpdate(result.item);
     checklistActiveSubmission = result.item;
@@ -711,7 +729,7 @@ async function removeAllChecklistAnswerAttachments(questionOrCriteriaId) {
 async function finalizeChecklistSubmission() {
   if (checklistPhotosPending()) return;
   if (!confirm('Bạn có đồng ý kết thúc đánh giá và nộp bài không?\nNộp rồi thì không sửa được nữa, kể cả ảnh. Chưa chắc chắn thì bấm Huỷ, bài vẫn ở chế độ nháp.')) {
-    if (checklistIsAudit()) await checklistStoreDraftOf(checklistActiveSubmission.id).catch(err => alert(`⛔ Chưa lưu được nháp: ${err.message}`));
+    if (checklistIsAudit() && checklistEdits) await checklistStoreDraft().catch(err => alert(`⛔ Chưa lưu được nháp: ${err.message}`));
     return;
   }
   try {

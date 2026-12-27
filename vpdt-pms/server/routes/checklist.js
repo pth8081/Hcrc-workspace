@@ -295,6 +295,21 @@ router.post('/submissions/start', async (req, res) => {
   } catch (err) { sendCatchError(res, err, 'checklistSubmissions/start'); }
 });
 
+// Hai máy cùng mở một bài nháp (chấm bằng điện thoại, chèn ảnh trên máy tính): rev tăng mỗi lần lưu nội dung,
+// máy đang giữ bản cũ thì bị từ chối thay vì ghi đè điểm và mô tả đã chấm ở máy kia (v33.20). Trang cũ chưa tải lại không gửi rev thì bỏ qua kiểm tra.
+function assertChecklistRev(sub, rev) {
+  if (rev !== undefined && Number(rev) !== (sub.rev || 0)) throw new HttpError(409, 'Bài này vừa được sửa ở máy khác hoặc cửa sổ khác. Vui lòng đóng bài rồi mở lại để lấy bản mới nhất');
+}
+// Bản mới nhất của một bài của chính mình, dùng khi mở lại bài nháp.
+router.get('/submissions/:id/mine', async (req, res) => {
+  try {
+    const sub = (await getAllForCollection('checklistSubmissions')).find(x => x.id === Number(req.params.id));
+    if (!sub) throw new HttpError(404, 'Bài này không còn, có thể đã bị huỷ ở máy khác');
+    if (sub.submittedByUsername !== req.freshUser.username) throw new HttpError(403, 'Bạn chỉ mở được bài làm của chính mình');
+    res.json({ ok: true, item: sub });
+  } catch (err) { sendCatchError(res, err, `checklistSubmissions/${req.params.id}/mine`); }
+});
+
 // ===================== SUBMISSION: lưu câu trả lời (nháp, nhiều lần) =====================
 router.post('/submissions/:id/answers', async (req, res) => {
   const submissionId = Number(req.params.id);
@@ -309,14 +324,15 @@ router.post('/submissions/:id/answers', async (req, res) => {
       const template = templates.find(t => t.id === sub.templateId);
       if (!template) throw new HttpError(404, 'Không tìm thấy checklist gốc của bài làm này');
       assertCanContinueChecklistSubmission(req.freshUser, template);
+      assertChecklistRev(sub, req.body?.rev);
       if (template.templateKind === 'DEDUCTION') {
         return {
-          ...sub, deductions: checklist.sanitizeChecklistDeductions(req.body?.deductions, template, sub.deductions),
+          ...sub, rev: (sub.rev || 0) + 1, deductions: checklist.sanitizeChecklistDeductions(req.body?.deductions, template, sub.deductions),
           // Đánh giá xong nhưng vẫn để nháp, bổ sung và thay ảnh được cho tới khi nộp (v33.20).
           ...(req.body?.done === true ? { evaluatedAt: checklist.nowVN() } : {})
         };
       }
-      return { ...sub, answers: checklist.sanitizeChecklistAnswers(req.body?.answers, template, sub.answers) };
+      return { ...sub, rev: (sub.rev || 0) + 1, answers: checklist.sanitizeChecklistAnswers(req.body?.answers, template, sub.answers) };
     });
     res.json({ ok: true, item: updated });
   } catch (err) { sendCatchError(res, err, `checklistSubmissions/${req.params.id}/answers`); }
@@ -363,6 +379,7 @@ router.post('/submissions/:id/attachments', async (req, res) => {
       if (!template) throw new HttpError(404, 'Không tìm thấy checklist gốc của bài làm này');
       assertCanContinueChecklistSubmission(req.freshUser, template);
       if (template?.templateKind === 'DEDUCTION') {
+        if (!checklist.hasCriteria(template, questionId)) throw new HttpError(400, 'Tiêu chí này không có trong checklist');
         const deductions = [...(sub.deductions || [])];
         let idx = deductions.findIndex(d => d.criteriaId === questionId);
         // Ảnh TUỲ CHỌN ở loại DEDUCTION — cho phép đính kèm dù chưa nhập điểm trừ nào cho tiêu chí này.
@@ -439,6 +456,8 @@ router.post('/submissions/:id/finalize', async (req, res) => {
       const template = templates.find(t => t.id === sub.templateId);
       if (!template) throw new HttpError(404, 'Không tìm thấy checklist gốc của bài làm này');
       assertCanContinueChecklistSubmission(req.freshUser, template);
+
+      assertChecklistRev(sub, req.body?.rev);
 
       // LỖI THẬT vừa phát hiện: trước đây route này CHỈ chấm điểm trên sub.answers/sub.deductions đã lưu
       // NHÁP SẴN trong DB — nếu người dùng điền form rồi bấm thẳng "✅ Nộp Bài" mà CHƯA từng bấm "💾 Lưu
