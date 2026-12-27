@@ -25,5 +25,7 @@ run('KHÔNG GỬI ĐƯỢC: xét riêng từng loại phiếu theo bước đang
   const r = check({ users: us, profiles: ps, balances, leaveFlow: { steps: { LEAVE: off, EXPLAIN: off, OVERTIME: on } } }, now), row = r.people.get([...r.people.keys()].find(k => /KHÔNG GỬI ĐƯỢC phiếu Công/.test(k)));
   assert.strictEqual(row.map(x => x.split(' ')[0]).join(), 'ok,nophep,ad'); assert(row.every(x => /\| đơn làm thêm \| Bước 1: GD đã khoá tài khoản/.test(x)), row[0]);
   assert.strictEqual(names(kpiOf(store('hr'), store('gd')), K), 'ok,nophep,ad', 'kỳ đang mở thiếu người'); assert.strictEqual(names(kpiOf(store('gd'), store('hr')), K), '', 'kỳ đủ người'); assert.strictEqual(names(kpiOf(store('gd')), K), 'ok,nophep,ad', 'chưa có kỳ thì theo cấu hình chung');
+  const prev = (status) => check({ users: us, profiles: ps, balances, kpiFlowConfig: store('hr'), periods: [{ month: '2026-11', block: 'STORE', status, flow: store('gd') }] }, now), p = prev('OPEN'); assert.strictEqual(names(p, K), 'ok,nophep,ad', 'kỳ tháng trước còn mở'); assert(p.people.get([...p.people.keys()].find(k => K.test(k)))[0].includes('| kỳ 11/2026 |')); assert.strictEqual(names(prev('LOCKED'), K), '');
+  assert.strictEqual(names(check({ users: us, profiles: ps.map(x => (x.username === 'ok' ? { ...x, status: 'INACTIVE' } : x)), balances }, now), /KHÔNG GỬI ĐƯỢC phiếu Công/), 'nophep,ad', 'hồ sơ đã nghỉ việc không lẫn vào đây');
 });
 console.log(`\n==== ${ok}/${ok + bad} scenario(s) passed ====`); process.exit(bad ? 1 : 0);

@@ -18,6 +18,11 @@ router.put('/main', wrap('/main', async (req, res) => {
   const next = flow.cleanMain(req.body), onOff = (b) => (b ? 'bật' : 'tắt');
   res.json(await change(req, (c) => ({ ...c, ...next }), 'FLOW_UPDATE', `${Object.entries(flow.KINDS).map(([k, l]) => `${l}: quản lý ${onOff(next.steps[k].step1)}, Nhân Sự ${onOff(next.steps[k].step2)}`).join('; ')}. Nhân Sự duyệt thay: ${onOff(next.hrSubstitute)}`));
 }));
+// Loại phiếu nào đang bị chặn gửi vì thiếu người duyệt, thiếu ở đâu.
+function blockedOf(person, ctx, resigned) {
+  const by = new Map(); for (const [k, label] of Object.entries(flow.KINDS)) { const s = ctx.config.steps[k], t = gap.gapsOf(person, ctx, { managers: s.step1, hr: s.step2, resigned }).join('. '); if (t) by.set(t, [...(by.get(t) || []), label]); }
+  return [...by].map(([t, labels]) => `${labels.join(', ')}. ${t}`).join('. ');
+}
 // Phiếu của một người sẽ do ai duyệt.
 router.get('/check', wrap('/check', async (req, res) => {
   const ctx = flow.context(await getAppDataValue(flow.CONFIG_KEY), req.allUsers), person = (req.allUsers || []).find(u => u.username === String(req.query.username || ''));
@@ -29,7 +34,7 @@ router.get('/check', wrap('/check', async (req, res) => {
     if (k === 'OVERTIME' || !chain.length || (s.step2 && hr.length && !last.users.every(flow.isHr))) chain.push({ hr: true, names: ['Nhân Sự'], nobody: !hr.length });
     return { kind: k, label, chain };
   });
-  res.json({ name: person.name || person.username, dept: person.dept || '', reason: plan.reason, blocked: gap.gapsOf(person, ctx, { managers: Object.values(ctx.config.steps).some(s => s.step1), resigned: gap.resignedOf(await getAppDataValue('employeeProfiles')) }).join('. '), kinds });
+  res.json({ name: person.name || person.username, dept: person.dept || '', reason: plan.reason, blocked: blockedOf(person, ctx, gap.resignedOf(await getAppDataValue('employeeProfiles'))), kinds });
 }));
 
 module.exports = router;
