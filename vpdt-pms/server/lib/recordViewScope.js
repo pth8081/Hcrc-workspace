@@ -1662,7 +1662,8 @@ function filterShiftSwapRequestsForUser(items, user, appData) {
     if (s.status !== 'PENDING') return s;
     const target = resolveEmployeeUsername(s.targetEmployeeCode, appData?.employeeProfiles), roster = (appData?.shiftRoster || []).find(r => r.id === s.requesterRosterId);
     let canDecide = true; try { assertShiftSwapApprover(user, roster || { storeCode: s.dept }, s.creator, target, isSwapManager(user, s, target, appData, ctx) ? [user.username] : []); } catch { canDecide = false; }
-    return { ...s, canDecide };
+    const nameOf = (code) => { const n = resolveEmployeeUsername(code, appData?.employeeProfiles); return ctx.users.find(u => u.username === n)?.name || ''; };
+    return { ...s, canDecide, requesterName: nameOf(s.requesterEmployeeCode), targetName: nameOf(s.targetEmployeeCode) };
   });
 }
 

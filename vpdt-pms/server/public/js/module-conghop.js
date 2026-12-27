@@ -463,6 +463,7 @@ async function rejectHacLeaveRequest(id) {
 }
 
 // ===================== "Phân Ca Siêu Thị" =====================
+const hacSwapWho = (code, name) => `${name ? `<b>${escapeHtml(name)}</b><br>` : ''}<span class="text-gray-600">${escapeHtml(code)}</span>`;
 function renderHacRosterView() {
   const showManage = canViewHacRosterGrid(currentUser);
   const showSwap = canApproveHacSwap(currentUser);
@@ -480,9 +481,9 @@ function renderHacRosterView() {
       const tpl = roster ? (DB.shiftTemplates || []).find(t => t.id === roster.shiftTemplateId) : null;
       return `
       <tr class="border-b hover:bg-gray-50">
-        <td class="p-2 font-mono">${escapeHtml(s.requesterEmployeeCode)}</td>
-        <td class="p-2">${roster ? escapeHtml(`${roster.workDate} — ${tpl ? tpl.shiftCode : ''} (${roster.storeCode})`) : '(đã bị xoá)'}</td>
-        <td class="p-2 font-mono">${escapeHtml(s.targetEmployeeCode)}</td>
+        <td class="p-2">${hacSwapWho(s.requesterEmployeeCode, s.requesterName || s.creatorName)}</td>
+        <td class="p-2">${roster ? escapeHtml(`${formatDateVN(roster.workDate)} — ${tpl ? tpl.shiftCode : ''} (${roster.storeCode})`) : '(đã bị xoá)'}</td>
+        <td class="p-2">${hacSwapWho(s.targetEmployeeCode, s.targetName)}</td>
         <td class="p-2 text-gray-600">${escapeHtml(s.reason || '')}${hacInfoBlock(s)}</td>
         <td class="p-2 space-x-1">
           <button type="button" data-op="approveHacSwapRequest" data-arg0="${s.id}" class="bg-teal-600 text-white px-2 py-1 rounded text-[11px] font-bold hover:bg-teal-700">✅ Duyệt & Ký Điện Tử</button>
