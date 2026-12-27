@@ -158,12 +158,12 @@ function turnOf(review, person, user, ctx) {
   if (!next || !isIn(next.users, user)) return null;
   const p = passed(review, person, user, ctx); return { hr: !!next.hr, needScore: !review.scoredBy, adjust: ctx.hr(user) && p.done, sendTo: p.sendTo, nextNames: p.after && !p.after.hr ? p.after.users.map(u => u.name || u.username).join(', ') : '' }; // adjust: bấm xong là hoàn tất phiếu và là Nhân Sự
 }
-// sendTo: LEVEL còn cấp quản lý sau, chỉ xác nhận đánh giá xong ; HR là cấp quản lý cuối, xác nhận và gửi Nhân Sự ; DONE Nhân Sự xác nhận, hoàn tất phiếu.
+// sendTo: LEVEL còn cấp quản lý sau, chỉ xác nhận đánh giá xong ; HR là cấp quản lý cuối, xác nhận và gửi Nhân Sự ; DONE Nhân Sự xác nhận, hoàn tất phiếu ; BOTH quản lý cấp cuối cũng là Nhân Sự, một lần bấm là hoàn tất ; END không còn Nhân Sự nào khác để xác nhận.
 // Người này duyệt cấp đang chờ thì phiếu tới đâu. Cấp liền sau cũng do chính người này đánh giá thì qua luôn, không bắt bấm lại.
 function passed(review, person, user, ctx) {
   const now = nextOf(review, person, ctx), ids = [...(review.passed || []), ...(now.hr ? [] : [now.id])], at = () => nextOf({ ...review, passed: ids }, person, ctx);
   let w = now.hr ? null : at(); while (w && !w.hr && isIn(w.users, user)) { ids.push(w.id); w = at(); }
-  const done = !w || (w.hr && isIn(w.users, user)); return { now, ids, done, after: done ? null : w, sendTo: done ? 'DONE' : w.hr ? 'HR' : 'LEVEL' };
+  const done = !w || (w.hr && isIn(w.users, user)); return { now, ids, done, after: done ? null : w, sendTo: !done ? (w.hr ? 'HR' : 'LEVEL') : now.hr ? 'DONE' : w ? 'BOTH' : 'END' };
 }
 const SIGNED = new Set(['PLAN_SEND', 'PLAN_OK', 'SUBMIT', 'APPROVE', 'ADJUST']); // các lượt có chữ ký điện tử (lib/esign.js)
 const stamp = (review, user, action, at, more = {}) => ({ ...review, log: [...(review.log || []), { action, by: user.username, name: user.name || user.username, at, ...more, ...(SIGNED.has(action) ? { hash: esign.hashOf(review, action, user.username, at) } : {}) }].slice(-200) });
