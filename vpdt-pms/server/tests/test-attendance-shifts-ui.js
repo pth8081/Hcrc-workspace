@@ -20,7 +20,7 @@ const shiftTemplates = [{ id: 1, shiftCode: 'CA1', shiftName: 'Ca Sáng', startT
   if (process.env.SHOT_DIR) await (await page.context().newCDPSession(page)).send('Emulation.setDeviceMetricsOverride', { width: 1500, height: 1000, deviceScaleFactor: 2, mobile: false });
   await page.clock.setFixedTime(new RealDate(NOW));
   global.Date = class extends RealDate { constructor(...a) { super(...(a.length ? a : [RealDate.now() + offset])); } static now() { return RealDate.now() + offset; } };
-  const w = require('./_attendanceBoardWorld')({ appData: { users, employeeProfiles, stores: ['Siêu thị Sài Đồng'], storeExternalCodes: { 'Siêu thị Sài Đồng': '268' }, hoLocationCodes: { HO: 'HO01' }, attendanceHoConfig, publicHolidays: [], shiftTemplates, attendanceSourceConfig: { enabled: true, passwordEnc: 'x', syncFrom: '2026-12-14' } }, collections: { attendanceRecords: [], leaveRequests: [] } });
+  const w = require('./_attendanceBoardWorld')({ appData: { attendanceFlow: { storeLevels: [] }, users, employeeProfiles, stores: ['Siêu thị Sài Đồng'], storeExternalCodes: { 'Siêu thị Sài Đồng': '268' }, hoLocationCodes: { HO: 'HO01' }, attendanceHoConfig, publicHolidays: [], shiftTemplates, attendanceSourceConfig: { enabled: true, passwordEnc: 'x', syncFrom: '2026-12-14' } }, collections: { attendanceRecords: [], leaveRequests: [] } });
   Object.defineProperty(state, '__attendanceBoard', { value: (method, url, body, user) => w.api(user, method, url, body) });
   await w.start();
   const run = createRunner();

@@ -12,6 +12,7 @@ const [ST, ST2, KT, MK, IT, QL] = [U('st', 'Sài Đồng', 'STORE'), U('st2', 'S
 const users = [ST, ST2, KT, MK, IT, QL];
 const G = (over) => ({ id: 1, name: 'Nhóm', allDepts: false, depts: [], startTime: '08:00', endTime: '12:00', credit: 0.5, cycle: 'WEEKLY', from: '2026-12-01', to: null, standardDays: null, ...over });
 const w = require('./_attendanceBoardWorld')({ appData: {
+  attendanceFlow: { storeLevels: [] }, // siêu thị để Nhân Sự duyệt thẳng; người duyệt: test-attendance-flow.js
   users, stores: ['Sài Đồng'], storeExternalCodes: { 'Sài Đồng': '268' }, hoLocationCodes: { HO: 'HO01' }, publicHolidays: [],
   attendanceHoConfig: { startTime: '08:00', endTime: '17:30', lateGraceMinutes: 5 },
   attendanceSourceConfig: { enabled: true, passwordEnc: 'x', syncFrom: '2026-12-01', view: 'v' },
