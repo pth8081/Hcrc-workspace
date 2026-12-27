@@ -15835,6 +15835,17 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.20 — Checklist VSATTP: đánh giá xong vẫn để nháp, thêm và thay ảnh thoải mái trước khi nộp (28/12/2026)
+
+- **✅ Đánh Giá Xong, Để Nháp**: lưu toàn bộ bài, chưa nộp. Bài nằm ở "Bài Đang Làm Dở", ghi giờ đánh giá xong và số ảnh, có nút **🖼️ Bổ Sung Ảnh, Sửa** và **📋 Xem Lại & Nộp**.
+- **Ảnh khi còn nháp**: hiện ảnh nhỏ ngay dưới từng tiêu chí. **➕ Thêm Ảnh** chọn được nhiều ảnh một lần, chụp mới hoặc lấy ảnh có sẵn. **🔄 Thay** đổi đúng ảnh đó, giữ nguyên vị trí. **✕ Xoá** bỏ từng ảnh. Mỗi tiêu chí tối đa 10 ảnh, quá thì báo rõ (trước đây ảnh thứ 11 bị bỏ mà không báo).
+- **Nộp rồi là khoá**: không thêm, thay, xoá ảnh, không sửa điểm; chỉ xem. Máy chủ cũng chặn.
+- **Tránh nộp nhầm**: bài VSATTP không còn nút Nộp Bài cạnh nút Lưu Nháp, muốn nộp phải qua màn Xem Lại và đồng ý ở câu hỏi xác nhận. Bấm Huỷ ở câu hỏi thì bài vẫn là nháp và được lưu.
+- **Không mất chữ đang nhập**: thêm, thay hoặc xoá ảnh không làm mất phần vừa gõ; đóng bài thì tự lưu nháp.
+- Checklist Thường của siêu thị giữ cách làm như cũ, vẫn mở thẳng camera.
+
+**Triển khai**: copy code, `pm2 restart`, không chạy SQL, không đổi `.env`. Nhắc người dùng tải lại trang. Bài nháp đang làm dở mở tiếp được bình thường.
+
 ## v33.19 — Báo ngay khi người duyệt công phép, làm thêm, KPI đã nghỉ (01/01/2027)
 
 - **Khi người duyệt nghỉ**: tài khoản bị khoá hoặc xoá thì trong 10 phút mọi quản trị viên nhận thông báo ở chuông, ghi rõ người đó đang duyệt ở phòng nào, bước nào. Mỗi chỗ thiếu báo một lần; khai lại xong mà sau này thiếu tiếp thì báo lại. Áp dụng cho Quy Trình Duyệt của Công & Phép (nghỉ phép, nghỉ bù, giải trình, đi muộn về sớm, đổi ca, làm thêm), Cấu Hình Đánh Giá KPI, và các kỳ KPI đang chuẩn bị hoặc đang mở, gồm cả người Nhân Sự được chọn.

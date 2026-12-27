@@ -443,7 +443,7 @@ function sanitizeChecklistDeductions(rawDeductions, template, existingDeductions
   const list = Array.isArray(rawDeductions) ? rawDeductions : [];
   const validCriteria = new Map();
   (template.categories || []).forEach(cat => (cat.subItems || []).forEach(sub => (sub.criteria || []).forEach(c => validCriteria.set(c.id, cat))));
-  return list
+  const rows = list
     .filter(d => d && validCriteria.has(Number(d.criteriaId)))
     .map(d => {
       const criteriaId = Number(d.criteriaId);
@@ -469,6 +469,21 @@ function sanitizeChecklistDeductions(rawDeductions, template, existingDeductions
         attachments: existingByC.get(criteriaId)?.attachments || []
       };
     });
+  // v33.20: dòng đã có ảnh mà bản gửi lên không có (ảnh vừa thêm từ máy khác) thì giữ lại, không làm mất ảnh.
+  const sent = new Set(rows.map(r => r.criteriaId));
+  return [...rows, ...(existingDeductions || []).filter(d => (d.attachments || []).length && validCriteria.has(d.criteriaId) && !sent.has(d.criteriaId))];
+}
+// Thêm ảnh, hoặc thay đúng ảnh replaceUrl (giữ vị trí). v33.20.
+const MAX_PHOTOS = 10;
+function putChecklistPhoto(list, photo, replaceUrl) {
+  const photos = [...(list || [])];
+  if (replaceUrl) {
+    const at = photos.findIndex(a => a.fileUrl === replaceUrl);
+    if (at < 0) throw new HttpError(409, 'Ảnh cần thay không còn, vui lòng mở lại bài rồi thử lại');
+    photos[at] = photo; return photos;
+  }
+  if (photos.length >= MAX_PHOTOS) throw new HttpError(400, `Mỗi mục tối đa ${MAX_PHOTOS} ảnh. Hãy thay hoặc xoá bớt ảnh cũ`);
+  return [...photos, photo];
 }
 
 // ===================== Mục 5.2/6 tài liệu gốc — câu hỏi đang HIỂN THỊ (điều kiện phân nhánh) =====================
@@ -881,7 +896,7 @@ module.exports = {
   canViewChecklistReportForTemplate,
   hasHomeStore, canExecuteChecklistGeneral, getChecklistExecuteScope, canExecuteChecklistAtvstp,
   validateChecklistQuestions, validateChecklistCategories, assertTemplateCoreFields,
-  resolveStoreCodeForSubmission, sanitizeChecklistAnswers, sanitizeChecklistDeductions, computeVisibleQuestions,
+  resolveStoreCodeForSubmission, sanitizeChecklistAnswers, sanitizeChecklistDeductions, putChecklistPhoto, computeVisibleQuestions,
   computeChecklistScoring, computeDeductionScoring, assertReadyToFinalize,
   isDeductionTemplate, computeVsattpDashboardData,
   // 10/2026 (đợt "xuất Excel Checklist ST/CH giống báo cáo qua web cũ" + Dashboard đã làm/chưa làm):

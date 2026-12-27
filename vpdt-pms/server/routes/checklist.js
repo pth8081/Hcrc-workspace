@@ -310,7 +310,11 @@ router.post('/submissions/:id/answers', async (req, res) => {
       if (!template) throw new HttpError(404, 'Không tìm thấy checklist gốc của bài làm này');
       assertCanContinueChecklistSubmission(req.freshUser, template);
       if (template.templateKind === 'DEDUCTION') {
-        return { ...sub, deductions: checklist.sanitizeChecklistDeductions(req.body?.deductions, template, sub.deductions) };
+        return {
+          ...sub, deductions: checklist.sanitizeChecklistDeductions(req.body?.deductions, template, sub.deductions),
+          // Đánh giá xong nhưng vẫn để nháp, bổ sung và thay ảnh được cho tới khi nộp (v33.20).
+          ...(req.body?.done === true ? { evaluatedAt: checklist.nowVN() } : {})
+        };
       }
       return { ...sub, answers: checklist.sanitizeChecklistAnswers(req.body?.answers, template, sub.answers) };
     });
@@ -319,7 +323,7 @@ router.post('/submissions/:id/answers', async (req, res) => {
 });
 
 // ===================== SUBMISSION: đính kèm ảnh minh chứng cho 1 câu trả lời/tiêu chí =====================
-// Body: { questionId, fileUrl, fileName, fileType } — fileUrl do CHÍNH SERVER sinh ra ở bước upload
+// Body: { questionId, fileUrl, fileName, fileType, replaceUrl? } — fileUrl do CHÍNH SERVER sinh ra ở bước upload
 // (POST /api/upload, moduleKey='checklistAnswerPhoto') NGAY TRƯỚC lượt gọi này (client 2 bước: upload
 // xong mới gọi route này để gắn kết quả vào đúng câu trả lời) — vẫn xác minh lại hình dạng URL cho
 // chắc (assertUploadedFileUrl, cùng luật mọi field file khác trong hệ thống). "questionId" TÁI DÙNG
@@ -347,6 +351,7 @@ router.post('/submissions/:id/attachments', async (req, res) => {
     await assertPayloadFileUrlsOwnedByUser({ fileUrl }, req.freshUser);
     const fileName = req.body?.fileName ? String(req.body.fileName).trim().slice(0, 255) : '';
     const fileType = req.body?.fileType ? String(req.body.fileType).trim().slice(0, 100) : '';
+    const replaceUrl = req.body?.replaceUrl ? String(req.body.replaceUrl).trim() : ''; // thay đúng ảnh này
 
     const templates = await getAllForCollection('checklistTemplates');
     const updated = await withLockedRecordForCollection('checklistSubmissions', submissionId, (sub) => {
@@ -362,14 +367,14 @@ router.post('/submissions/:id/attachments', async (req, res) => {
         let idx = deductions.findIndex(d => d.criteriaId === questionId);
         // Ảnh TUỲ CHỌN ở loại DEDUCTION — cho phép đính kèm dù chưa nhập điểm trừ nào cho tiêu chí này.
         if (idx < 0) { deductions.push({ criteriaId: questionId, deductedPoints: 0, description: '', riskLevel: null, deadline: '', note: '', attachments: [] }); idx = deductions.length - 1; }
-        const attachments = [...(deductions[idx].attachments || []), { fileUrl, fileName, fileType }].slice(0, 10);
+        const attachments = checklist.putChecklistPhoto(deductions[idx].attachments, { fileUrl, fileName, fileType }, replaceUrl);
         deductions[idx] = { ...deductions[idx], attachments };
         return { ...sub, deductions };
       }
       const answers = [...(sub.answers || [])];
       const idx = answers.findIndex(a => a.questionId === questionId);
       if (idx < 0) throw new HttpError(400, 'Vui lòng trả lời câu hỏi này trước khi đính kèm ảnh');
-      const attachments = [...(answers[idx].attachments || []), { fileUrl, fileName, fileType }].slice(0, 10);
+      const attachments = checklist.putChecklistPhoto(answers[idx].attachments, { fileUrl, fileName, fileType }, replaceUrl);
       answers[idx] = { ...answers[idx], attachments };
       return { ...sub, answers };
     });
