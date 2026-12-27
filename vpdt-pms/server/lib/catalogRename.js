@@ -680,6 +680,10 @@ async function renameTitleInKpiForms(oldValue, newValue) {
   }
   await withLockedAppDataValue(CONFIG_KEY, (cfg) => ({ ...cfg, forms: cfg.forms.map(f => ({ ...f, titles: [...new Set((f.titles || []).map(t => (norm(t) === norm(oldValue) ? newValue : t)))] })) }));
 }
+// Phần lương KPI khai riêng theo chức danh hoặc mã nhân viên (lib/payrollKpi.js).
+async function renameInPayrollKpi(kind, oldValue, newValue) {
+  const { CONFIG_KEY, renameRule } = require('./payrollKpi'); if (await getAppDataValue(CONFIG_KEY)) await withLockedAppDataValue(CONFIG_KEY, (cfg) => renameRule(cfg, kind, oldValue, newValue));
+}
 async function cascadeUsernameChangesToAttendanceFlow(renamed, deletedUsernames) {
   for (const { oldValue, newValue } of renamed || []) await renameInAttendanceFlow('username', oldValue, newValue);
   for (const name of deletedUsernames || []) await renameInAttendanceFlow('username', name, null);
@@ -746,6 +750,7 @@ async function cascadeJobTitleGradeDefaultRename(oldValue, newValue) {
 async function cascadePermGroupJobTitleRename(oldValue, newValue) {
   await renameInAttendanceFlow('jobTitle', oldValue, newValue);
   await renameTitleInKpiForms(oldValue, newValue);
+  await renameInPayrollKpi('TITLE', oldValue, newValue);
   await withLockedAppDataValue('permGroups', (list) => (Array.isArray(list) ? list : []).map(g => {
     if (!g || !Array.isArray(g.jobTitles) || !g.jobTitles.includes(oldValue)) return g;
     return { ...g, jobTitles: [...new Set(g.jobTitles.map(jt => (jt === oldValue ? newValue : jt)))] };
@@ -1727,6 +1732,7 @@ async function cascadeEmployeeCodeRename(oldCode, newCode) {
   }
   await require('./overtimeStore').renameOvertimeEmployee(oldCode, newCode); // đơn làm thêm ở bảng riêng
   await require('./kpiReviewStore').renameReviewEmployee(oldCode, newCode); // phiếu KPI ở bảng riêng
+  await renameInPayrollKpi('PERSON', oldCode, newCode);
 }
 
 // cascadeStoreRename/cascadeCustomPosTypeJobTitleRename export riêng (ngoài renameCatalogEntry()) cho

@@ -126,8 +126,11 @@ const PAYROLL_COMPONENTS = {
   PERSONAL_INCOME_TAX: { label: 'Thuế TNCN', type: 'DEDUCTION', autoCalculated: true },
   ADVANCE_DEDUCT: { label: 'Khấu trừ tạm ứng', type: 'DEDUCTION', autoCalculated: false },
   PENALTY_DEDUCT: { label: 'Khấu trừ vi phạm/phạt', type: 'DEDUCTION', autoCalculated: false },
-  UNPAID_LEAVE_DEDUCT: { label: 'Trừ ngày nghỉ không lương', type: 'DEDUCTION', autoCalculated: true }
+  UNPAID_LEAVE_DEDUCT: { label: 'Trừ ngày nghỉ không lương', type: 'DEDUCTION', autoCalculated: true },
+  KPI_DEDUCT: { label: 'Trừ theo KPI', type: 'DEDUCTION', autoCalculated: true }, // lib/payrollKpi.js
+  BONUS_13: { label: 'Thưởng tháng 13', type: 'INCOME', autoCalculated: true }
 };
+const MONTH_13 = 13; // kỳ thưởng tháng 13 là một kỳ lương có periodMonth = 13
 const MANUAL_COMPONENT_CODES = new Set(Object.keys(PAYROLL_COMPONENTS).filter(c => !PAYROLL_COMPONENTS[c].autoCalculated));
 
 // payrollRateConfig — collection admin-config PHẲNG (1 object duy nhất, cùng khuôn attendanceHoConfig),
@@ -422,12 +425,12 @@ function defaultPayslip(period, computed) {
 function assertValidNewPeriod(payload, existingPeriods) {
   const periodMonth = Number(payload.periodMonth);
   const periodYear = Number(payload.periodYear);
-  if (!Number.isInteger(periodMonth) || periodMonth < 1 || periodMonth > 12) throw new HttpError(400, 'Tháng không hợp lệ');
+  if (!Number.isInteger(periodMonth) || periodMonth < 1 || periodMonth > MONTH_13) throw new HttpError(400, 'Tháng không hợp lệ');
   if (!Number.isInteger(periodYear) || periodYear < 2020 || periodYear > 2100) throw new HttpError(400, 'Năm không hợp lệ');
   if ((existingPeriods || []).some(p => p.periodMonth === periodMonth && p.periodYear === periodYear)) {
-    throw new HttpError(409, `Đã tồn tại kỳ lương Tháng ${periodMonth}/${periodYear}`);
+    throw new HttpError(409, periodMonth === MONTH_13 ? `Đã có kỳ thưởng tháng 13 năm ${periodYear}` : `Đã tồn tại kỳ lương Tháng ${periodMonth}/${periodYear}`);
   }
-  const periodName = String(payload.periodName || `Lương Tháng ${String(periodMonth).padStart(2, '0')}/${periodYear}`).trim().slice(0, 100);
+  const periodName = String(payload.periodName || (periodMonth === MONTH_13 ? `Thưởng Tháng 13 Năm ${periodYear}` : `Lương Tháng ${String(periodMonth).padStart(2, '0')}/${periodYear}`)).trim().slice(0, 100);
   return { periodMonth, periodYear, periodName };
 }
 
@@ -612,6 +615,7 @@ function applyAdjustPayslipDetail(payslip, payload, actorUsername, taxContext, a
 // này không tự đọc DB. THIẾU taxContext (lượt gọi cũ/không có cấu hình) -> KHÔNG tự bịa số, chỉ gắn cờ
 // cảnh báo taxRecalcPending=true lên phiếu để kế toán biết thuế chưa phản ánh phần nhập tay.
 function recomputePersonalIncomeTax(payslip, taxContext) {
+  if (payslip.kind === 'MONTH13') return payslip; // thưởng tháng 13 ghi trước thuế, kế toán gộp thuế vào tháng trả thưởng
   const details = payslip.details || [];
   const hasManualIncome = details.some(d => d.isManualAdjustment && PAYROLL_COMPONENTS[d.componentCode]?.type === 'INCOME');
   const rateConfig = taxContext?.rateConfig;
@@ -623,7 +627,7 @@ function recomputePersonalIncomeTax(payslip, taxContext) {
     .filter(d => ['SOCIAL_INSURANCE', 'HEALTH_INSURANCE', 'UNEMPLOYMENT_INSURANCE'].includes(d.componentCode))
     .reduce((s, d) => s + (Number(d.amount) || 0), 0);
   const unpaidLeaveAmount = details
-    .filter(d => d.componentCode === 'UNPAID_LEAVE_DEDUCT')
+    .filter(d => ['UNPAID_LEAVE_DEDUCT', 'KPI_DEDUCT'].includes(d.componentCode))
     .reduce((s, d) => s + (Number(d.amount) || 0), 0);
   const dependentCount = Number(taxContext?.dependentCount) || 0;
   const grossIncome = sumDetails(details, 'INCOME');
@@ -668,7 +672,7 @@ function mergeManualAdjustmentsIntoPayslip(record, manualDetails, taxContext) {
 }
 
 module.exports = {
-  PERIOD_STATUSES, LOCKED_PAYROLL_STATUSES, PAYROLL_COMPONENTS, MANUAL_COMPONENT_CODES, findLockedPayrollPeriodForDate, findLockedPayrollPeriodInRange,
+  MONTH_13, nowVN, PERIOD_STATUSES, LOCKED_PAYROLL_STATUSES, PAYROLL_COMPONENTS, MANUAL_COMPONENT_CODES, findLockedPayrollPeriodForDate, findLockedPayrollPeriodInRange,
   defaultRateConfig, canManagePayroll, canApprovePayroll, canViewAllPayroll,
   computeTaxFromBrackets, periodDateRange, computeEmployeePayslip, defaultPayslip,
   assertValidNewPeriod, defaultPeriod, assertCanDeletePeriod,

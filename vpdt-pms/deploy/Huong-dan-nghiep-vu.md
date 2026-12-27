@@ -15835,6 +15835,25 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.11 — Lương tháng theo KPI, thưởng tháng 13 theo KPI (28/12/2026)
+
+**Mặc định TẮT cả hai**, bảng lương đang chạy không đổi cho tới khi người quản lý lương bật.
+
+**⚙️ Cấu Hình Lương KPI** (Nhân Sự → Lương, tab mới, cùng quyền với Quản Lý Kỳ Lương; người chỉ có quyền duyệt thì xem, không sửa). Mốc điểm A, B, C, D vẫn khai ở Đánh Giá KPI → Cấu Hình.
+- **Lương tháng**: phần lương KPI mặc định 30% lương, khai riêng được theo chức danh hoặc từng người (dòng của người ưu tiên hơn). Mức trừ mặc định A 0%, B 10%, C 20%, D 30%, chỉ trừ trên phần lương KPI. Chọn tháng bắt đầu áp dụng; kỳ trước tháng đó không bị trừ.
+- **Tháng 13**: hệ số mặc định A 1, B 0,8, C 0,5, D 0 tháng lương. Tuỳ chọn: tính theo số tháng làm việc (tính cả tháng vào làm), chỉ trả người còn làm đến 31/12, có KPI ít nhất 3 tháng, lương cơ bản tháng 12 hoặc trung bình lương cơ bản các kỳ lương trong năm.
+- Không ai tự khai phần lương KPI riêng cho chính mình. Đổi mức chung hoặc mức theo chức danh mà trúng cả người lưu thì nhật ký ghi rõ. Mỗi lần lưu có ghi nhật ký hệ thống.
+
+**Cách tính lương tháng**: lương KPI = lương cơ bản trừ ngày nghỉ không lương × phần lương KPI. Tiền trừ = lương KPI × mức trừ của loại. Ví dụ lương 10 triệu, phần KPI 3 triệu, loại B trừ 300.000đ. Lương tháng nào lấy phiếu KPI đã hoàn tất của tháng đó. Chưa có KPI thì trả đủ và báo số người. Bảo hiểm vẫn tính trên lương cơ bản; thu nhập chịu thuế giảm theo tiền trừ KPI. Vào làm, nghỉ việc hoặc đổi lương giữa tháng: tiền trừ tính trên đủ lương tháng, màn Xem KPI báo ⚠️ để kế toán bù tay.
+
+**🏆 Xem KPI** ở từng kỳ lương: bảng từng người, lọc, xuất Excel. Kỳ Nháp là bảng xem trước, kể cả khi đang tắt; bấm **✅ Ghi Vào Kỳ Lương** (hoặc Tính Lương) mới ghi vào phiếu. Điểm KPI hoặc cấu hình đổi sau lần tính cuối thì phải tính lại mới gửi duyệt, duyệt được. Kỳ đã duyệt giữ nguyên số đã ghi, KPI sửa sau đó không tự đổi lương.
+
+**🎁 Thưởng tháng 13** là một kỳ riêng: Tạo Kỳ Lương → chọn "Thưởng Tháng 13" → Tính Thưởng → Gửi Duyệt → Duyệt → Chốt → Công Bố như kỳ lương. Thưởng = lương × hệ số theo hạng KPI trung bình năm × số tháng làm / 12. Người nghỉ rồi vào lại chỉ tính từ lần vào lại. Người không được tính có ghi lý do, kể cả khi dòng Điều Chỉnh nhập tay của họ bị bỏ. Nên tính kỳ lương tháng 12 trước: chưa có phiếu lương tháng 12 thì lấy lương trên hợp đồng. Màn Xem KPI ghi ⚠️ từng người cần kiểm tra: thiếu phiếu lương, hoặc ngày vào làm trong năm chỉ dựa trên hợp đồng sớm nhất đang có. Tắt tháng 13 thì không gửi duyệt, duyệt được; kỳ đã duyệt rồi thì vẫn chốt, công bố được. Số tiền là **trước thuế TNCN**, kế toán gộp thuế vào tháng trả thưởng.
+
+**Nhân viên** xem ở Phiếu Lương Của Tôi: KPI, loại, tiền trừ, và phiếu thưởng tháng 13 của mình.
+
+**Triển khai**: copy code, `pm2 restart`, không chạy SQL, không đổi `.env`. Nhắc người dùng tải lại trang. Trước khi bật: chốt mức trừ và hệ số, nhờ kế toán, pháp chế xem phần lương KPI trong hợp đồng hoặc quy chế lương.
+
 ## v33.10 — Nút duyệt đúng người ở Giấy Phép, Đào Tạo; lọc đơn nghỉ nhanh hơn; chia tab con (28/12/2026)
 
 - **Giấy Phép**: không ai tự duyệt, từ chối, gia hạn hay thu hồi giấy phép mình tải lên, kể cả quản trị viên. Quy tắc này máy chủ đã chặn từ trước, nay màn hình không hiện nút nữa và ghi rõ "cần người khác duyệt". Trang Phê Duyệt và số đếm cũng bỏ các giấy phép đó.

@@ -19,6 +19,8 @@ const { findProfileByUsername } = require('../lib/employeeProfile');
 const { notifyUsers } = require('../lib/notifications');
 const { queryOvertime } = require('../lib/overtimeStore');
 const payroll = require('../lib/payroll');
+const payrollKpi = require('../lib/payrollKpi');
+const kpiRoutes = require('./payrollKpi');
 const { hasModuleAccessServer } = require('../lib/recordViewScope');
 const { insertSystemLog } = require('../lib/systemLogStore');
 
@@ -141,6 +143,33 @@ router.post('/periods/:id/delete', requireManage, async (req, res) => {
   } catch (err) { sendCatchError(res, err, `POST /api/payroll/periods/${req.params.id}/delete`); }
 });
 
+// Hồ sơ được tính trong kỳ lương tháng: đang làm, đang nghỉ dài ngày, và người nghỉ việc ngay trong kỳ.
+function profilesOf(appData, period) {
+  const { start: periodStart, end: periodEnd } = payroll.periodDateRange(period);
+  const activeProfiles = (appData.employeeProfiles || []).filter(p => p.status === 'ACTIVE' || p.status === 'ON_LEAVE');
+  const offboardedMidPeriodProfiles = (appData.employeeProfiles || []).filter(p => p.status === 'INACTIVE' &&
+    (appData.hrProcesses || []).some(h => h.processType === 'OFFBOARDING' && h.status === 'COMPLETED' &&
+      h.employeeUsername === p.username && h.lastWorkingDate >= periodStart && h.lastWorkingDate <= periodEnd));
+  return [...activeProfiles, ...offboardedMidPeriodProfiles];
+}
+// Kỳ thưởng tháng 13 (lib/payrollKpi.js): cũng giữ dòng Điều Chỉnh nhập tay và chạy trong cùng khoá như Tính Lương.
+async function saveMonth13(req, period) {
+  const { payslips, skipped } = await kpiRoutes.calculateMonth13(period), old = (await getAllForCollection('payslips')).filter(p => p.periodId === period.id), base = Date.now();
+  const manual = new Map(old.map(p => [p.employeeCode, (p.details || []).filter(d => d.isManualAdjustment)]));
+  const kept = new Set(payslips.map(x => x.employeeCode)), money = (n) => `${Math.round(n).toLocaleString('vi-VN')}đ`, lost = [];
+  for (const [code, lines] of manual) if (lines.length && !kept.has(code)) { const note = `Đã bỏ dòng Điều Chỉnh nhập tay: ${lines.map(d => `${payroll.PAYROLL_COMPONENTS[d.componentCode]?.label || d.componentCode} ${money(d.amount)}`).join(', ')}`, at = skipped.findIndex(x => x.employeeCode === code), s = at < 0 ? { employeeCode: code, reason: note } : skipped.splice(at, 1)[0]; if (at >= 0) s.reason = `${note}. ${s.reason}`; skipped.unshift(s); lost.push(`${code}: ${note}`); } // đưa lên đầu để không bị khuất
+  payslips.forEach((record, i) => { record.id = base + i; payroll.mergeManualAdjustmentsIntoPayslip(record, manual.get(record.employeeCode)); });
+  await replaceRecordsInCollection('payslips', old.map(p => p.id), payslips);
+  const updated = await withLockedRecordForCollection('payrollPeriods', period.id, (p) => {
+    if (p.status !== 'DRAFT') throw new HttpError(409, 'Kỳ lương không còn ở trạng thái Nháp — có thể vừa được người khác thao tác');
+    const at = payroll.nowVN(), sum = (f) => payslips.reduce((t, x) => t + x[f], 0);
+    return { ...p, calculatedAtMs: base, employeeCount: payslips.length, skippedCount: skipped.length, totalGross: sum('grossIncome'), totalNet: sum('netPay'), updatedAt: at, updatedBy: req.freshUser.username,
+      history: [...(p.history || []), { action: 'CALCULATED', by: req.freshUser.username, byName: req.freshUser.name, time: at, detail: `Tính thưởng tháng 13: ${payslips.length} nhân viên${skipped.length ? `, ${skipped.length} người không có thưởng` : ''}${lost.length ? `. ${lost.join('; ')}` : ''}` }] };
+  });
+  return { updated, skipped, computedCount: payslips.length };
+}
+kpiRoutes.mount(router, { requireManage, requireViewAll, buildComputationAppData, profilesOf, log: logPayrollAction });
+
 // LỖI ĐÃ VÁ (rà soát chuyên sâu cụm Nhân Sự vòng 2, mức Trung bình): route này TRƯỚC ĐÂY đọc
 // period.status/existingPayslips NGOÀI mọi khoá — 2 lượt bấm "Tính Lương Tự Động" gần như đồng thời
 // (double-click, hoặc 2 kế toán cùng bấm) đều đọc existingPayslips=[cũ] TRƯỚC KHI lượt kia kịp ghi xong,
@@ -155,11 +184,13 @@ router.post('/periods/:id/calculate', requireManage, async (req, res) => {
   const periodId = Number(req.params.id);
   if (!Number.isFinite(periodId)) return res.status(400).json({ error: 'id không hợp lệ' });
   try {
-    const { updated, skipped, computedCount } = await withAppLock(`payroll_calculate:${periodId}`, async () => {
+    const { updated, skipped, computedCount, kpiOn, kpiMissing } = await withAppLock(`payroll_calculate:${periodId}`, async () => {
       const periods = await getAllForCollection('payrollPeriods');
       const period = periods.find(p => p.id === periodId);
       if (!period) throw new HttpError(404, 'Không tìm thấy kỳ lương');
       if (period.status !== 'DRAFT') throw new HttpError(409, 'Chỉ tính lương được khi kỳ đang ở trạng thái Nháp');
+
+      if (payrollKpi.isMonth13(period)) return saveMonth13(req, period);
 
       const calculatedAtMs = Date.now(); // lấy TRƯỚC khi đọc dữ liệu: đơn làm thêm chốt trong lúc đang tính thì vẫn phải tính lại
       const { appData, rateConfig } = await buildComputationAppData(req, period);
@@ -169,7 +200,7 @@ router.post('/periods/:id/calculate', requireManage, async (req, res) => {
       // INACTIVE có Offboarding COMPLETED với lastWorkingDate rơi trong kỳ (computeEmployeePayslip() tự xử
       // lý nhánh này, xem lib/payroll.js) — LƯU Ý: hệ thống KHÔNG tự bịa công thức trừ lương tương ứng
       // những ngày sau lastWorkingDate, payslip sinh ra sẽ có ghi chú để kế toán tự rà soát/điều chỉnh.
-      const { start: periodStart, end: periodEnd } = payroll.periodDateRange(period);
+      const kpiOn = payrollKpi.applies(payrollKpi.resolveConfig(appData[payrollKpi.CONFIG_KEY]), period), kpiCtx = kpiOn ? await kpiRoutes.monthlyContext(appData, period, req.allUsers) : null; let kpiMissing = 0;
       // LỖI ĐÃ VÁ (re-audit lần 6, mức Trung Bình — "Tính Lương Tự Động bỏ sót nhân viên ON_LEAVE"):
       // trước đây chỉ lọc status==='ACTIVE' — nhân viên ON_LEAVE ("Nghỉ dài hạn", xem
       // assertValidManualStatusTransition()/lib/employeeProfile.js — vẫn LÀ nhân sự công ty THẬT, chỉ
@@ -181,15 +212,12 @@ router.post('/periods/:id/calculate', requireManage, async (req, res) => {
       // (LEAVE_UNPAID/LEAVE_PAID... nếu có) đúng như mọi nhân viên ACTIVE khác; nếu hồ sơ chưa liên kết
       // tài khoản (hiếm, vì ON_LEAVE luôn từng là ACTIVE có tài khoản trước đó) sẽ tự rơi vào skippedList
       // với lý do rõ ràng ("Không xác định được mô hình chấm công") — không còn im lặng biến mất.
-      const activeProfiles = (appData.employeeProfiles || []).filter(p => p.status === 'ACTIVE' || p.status === 'ON_LEAVE');
-      const offboardedMidPeriodProfiles = (appData.employeeProfiles || []).filter(p => p.status === 'INACTIVE' &&
-        (appData.hrProcesses || []).some(h => h.processType === 'OFFBOARDING' && h.status === 'COMPLETED' &&
-          h.employeeUsername === p.username && h.lastWorkingDate >= periodStart && h.lastWorkingDate <= periodEnd));
       const skippedList = [];
       const computedList = [];
-      for (const profile of [...activeProfiles, ...offboardedMidPeriodProfiles]) {
+      for (const profile of profilesOf(appData, period)) {
         const result = payroll.computeEmployeePayslip(profile.employeeCode, period, appData, rateConfig);
         if (result.skipped) { skippedList.push({ employeeCode: profile.employeeCode, reason: result.reason }); continue; }
+        if (kpiCtx) { payrollKpi.applyMonthly(result, kpiCtx.infoOf(result.employeeCode, result.employeeUsername, result.details), { rateConfig, dependentCount: (profile.dependents || []).length }); if (result.kpi.missing) kpiMissing++; }
         computedList.push(result);
       }
 
@@ -216,6 +244,7 @@ router.post('/periods/:id/calculate', requireManage, async (req, res) => {
       let idSeq = 0;
       const newPayslips = computedList.map((computed) => {
         const record = payroll.defaultPayslip(period, computed);
+        if (computed.kpi) record.kpi = computed.kpi;
         payroll.mergeManualAdjustmentsIntoPayslip(record, manualAdjustmentsByEmployee.get(computed.employeeCode), {
           rateConfig,
           dependentCount: ((appData.employeeProfiles || []).find(p => p.employeeCode === computed.employeeCode)?.dependents || []).length
@@ -233,15 +262,15 @@ router.post('/periods/:id/calculate', requireManage, async (req, res) => {
         p.totalGross = Math.round(totalGross); p.totalNet = Math.round(totalNet);
         p.history = [...(p.history || []), {
           action: 'CALCULATED', by: req.freshUser.username, byName: req.freshUser.name, time: new Date().toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }),
-          detail: `Tính lương tự động: ${computedList.length} nhân viên${skippedList.length ? `, bỏ qua ${skippedList.length} người (xem chi tiết)` : ''}`
+          detail: `Tính lương tự động: ${computedList.length} nhân viên${skippedList.length ? `, bỏ qua ${skippedList.length} người (xem chi tiết)` : ''}${kpiOn ? `. Đã trừ theo KPI${kpiMissing ? `, ${kpiMissing} người chưa có KPI nên chưa trừ` : ''}` : ''}`
         }];
         p.updatedAt = new Date().toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }); p.updatedBy = req.freshUser.username;
         return p;
       });
-      return { updated: updatedPeriod, skipped: skippedList, computedCount: computedList.length };
+      return { updated: updatedPeriod, skipped: skippedList, computedCount: computedList.length, kpiOn, kpiMissing };
     });
     logPayrollAction(req, 'CALCULATE', String(periodId), `Tính lương tự động kỳ #${periodId}: ${computedCount} nhân viên${skipped.length ? `, bỏ qua ${skipped.length} người` : ''}`);
-    res.json({ ok: true, item: updated, skipped });
+    res.json({ ok: true, item: updated, skipped, kpiOn: !!kpiOn, kpiMissing: kpiMissing || 0 });
   } catch (err) { sendCatchError(res, err, `payroll/periods/${req.params.id}/calculate`); }
 });
 
@@ -299,14 +328,14 @@ function periodTransitionRoute(path, guard, applyFn, historyNoteRequired, action
     } catch (err) { sendCatchError(res, err, `payroll${path.replace(':id', req.params.id)}`); }
   });
 }
-periodTransitionRoute('/periods/:id/submit', requireManage, async (p, u, n) => {
+periodTransitionRoute('/periods/:id/submit', [requireManage, kpiRoutes.freshGate('DRAFT', 'vui lòng bấm Tính Lương lại trước khi gửi duyệt')], async (p, u, n) => {
   const payslips = (await getAllForCollection('payslips')).filter(s => s.periodId === p.id);
   return payroll.applySubmitForApproval(p, u, n, payslips);
 }, false, 'SUBMIT');
-periodTransitionRoute('/periods/:id/approve', (req, res, next) => {
+periodTransitionRoute('/periods/:id/approve', [(req, res, next) => {
   if (!payroll.canApprovePayroll(req.freshUser)) return res.status(403).json({ error: 'Bạn không có quyền duyệt kỳ lương' });
   next();
-}, (p, u, n, reason, actorUser) => payroll.applyApprove(p, u, n, actorUser), false, 'APPROVE');
+}, kpiRoutes.freshGate('PENDING_APPROVAL', 'vui lòng Từ Chối để kế toán bấm Tính Lương lại rồi gửi duyệt lại')], (p, u, n, reason, actorUser) => payroll.applyApprove(p, u, n, actorUser), false, 'APPROVE');
 // PHÁT HIỆN (đợt rà soát theo kịch bản test chuyên sâu, LUONG-04): route này TRƯỚC ĐÂY thiếu tham số
 // `historyNoteRequired=true` (khác /reopen ngay dưới) — periodTransitionRoute() chỉ bắt buộc `reason`
 // khi cờ này bật, nên Từ Chối một kỳ lương KHÔNG cần nhập lý do gì cả, dù applyReject() (lib/payroll.js)
@@ -344,7 +373,7 @@ router.post('/periods/:id/publish', requireViewAll, async (req, res) => {
     const payslips = (await getAllForCollection('payslips')).filter(p => p.periodId === periodId);
     const usernames = payslips.map(p => p.employeeUsername).filter(Boolean);
     await notifyUsers(usernames, 'PAYSLIP_PUBLISHED', 'Có phiếu lương mới',
-      `Phiếu lương ${updated.periodName} đã được công bố — bấm để xem chi tiết.`, `/payroll/my-payslips/${periodId}`);
+      `${payrollKpi.isMonth13(updated) ? '' : 'Phiếu lương '}${updated.periodName} đã được công bố — bấm để xem chi tiết.`, `/payroll/my-payslips/${periodId}`);
     logPayrollAction(req, 'PUBLISH', String(periodId), `Công bố kỳ lương #${periodId} — thông báo ${usernames.length} nhân viên`);
     res.json({ ok: true, item: updated, notified: usernames.length });
   } catch (err) { sendCatchError(res, err, `payroll/periods/${req.params.id}/publish`); }

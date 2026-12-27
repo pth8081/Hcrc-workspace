@@ -41,9 +41,10 @@ function renderHrPayrollModule() {
   const canManageView = hasModuleAccess(currentUser, 'hrPayrollManageTab') && (canManage || canApprove);
   document.getElementById('btnHrpViewSelf').classList.toggle('hidden', !canSelfView);
   document.getElementById('btnHrpViewManage').classList.toggle('hidden', !canManageView);
+  document.getElementById('btnHrpViewKpi').classList.toggle('hidden', !canManageView);
   document.getElementById('btnHrpCreatePeriod').classList.toggle('hidden', !canManage);
   document.getElementById('btnHrpRateConfig').classList.toggle('hidden', !(canManage || canApprove));
-  const hrpViewOrder = [['SELF', canSelfView], ['MANAGE', canManageView]];
+  const hrpViewOrder = [['SELF', canSelfView], ['MANAGE', canManageView], ['KPI', canManageView]];
   const curHrpView = hrpViewOrder.find(([v]) => v === hrpActiveView);
   if (!curHrpView || !curHrpView[1]) {
     const fallback = hrpViewOrder.find(([, ok]) => ok);
@@ -62,7 +63,7 @@ function setHrPayrollView(view) {
   const canApprove = !!currentUser?.perms?.hrPayrollApprove;
   const canSelfView = hasModuleAccess(currentUser, 'hrPayrollSelf');
   const canManageView = hasModuleAccess(currentUser, 'hrPayrollManageTab') && (canManage || canApprove);
-  if (view === 'MANAGE' && !canManageView) view = canSelfView ? 'SELF' : null;
+  if (['MANAGE', 'KPI'].includes(view) && !canManageView) view = canSelfView ? 'SELF' : null;
   if (view === 'SELF' && !canSelfView) view = canManageView ? 'MANAGE' : null;
   if (!view) {
     hrpActiveView = view;
@@ -70,6 +71,8 @@ function setHrPayrollView(view) {
     document.getElementById('btnHrpViewManage').classList.add('hidden');
     document.getElementById('hrpViewSelf').classList.add('hidden');
     document.getElementById('hrpViewManage').classList.add('hidden');
+    document.getElementById('btnHrpViewKpi').classList.add('hidden');
+    document.getElementById('hrpViewKpi').classList.add('hidden');
     return;
   }
   hrpActiveView = view;
@@ -79,8 +82,12 @@ function setHrPayrollView(view) {
   document.getElementById('btnHrpViewManage').classList.toggle('text-white', view === 'MANAGE');
   document.getElementById('hrpViewSelf').classList.toggle('hidden', view !== 'SELF');
   document.getElementById('hrpViewManage').classList.toggle('hidden', view !== 'MANAGE');
+  document.getElementById('btnHrpViewKpi').classList.toggle('bg-emerald-600', view === 'KPI');
+  document.getElementById('btnHrpViewKpi').classList.toggle('text-white', view === 'KPI');
+  document.getElementById('hrpViewKpi').classList.toggle('hidden', view !== 'KPI');
   if (view === 'SELF') loadHrpMyPayslips();
-  else renderHrpPeriodsTable();
+  else if (view === 'KPI') return loadHrpKpiConfig();
+  else { if (hrpKpiView?.user !== currentUser.username) hrpKpiView = null; showHrpKpiPanel(!!hrpKpiView); renderHrpPeriodsTable(); }
 }
 
 // ===== "Phiếu Lương Của Tôi" =====
@@ -93,8 +100,8 @@ async function loadHrpMyPayslips() {
     document.getElementById('hrpSelfEmpty').classList.toggle('hidden', hrpMyPayslipsCache.length > 0);
     tbody.innerHTML = hrpMyPayslipsCache.map(p => `
       <tr class="border-b hover:bg-gray-50">
-        <td class="p-2">Tháng ${p.periodMonth}/${p.periodYear}</td>
-        <td class="p-2 text-right font-bold">${fmtMoney(p.netPay)}</td>
+        <td class="p-2">${hrpMonthLabel(p)}</td>
+        <td class="p-2 text-right font-bold">${fmtMoney(p.netPay)}${hrpIsMonth13(p) ? '<span class="block font-normal text-gray-600">trước thuế TNCN</span>' : ''}</td>
         <td class="p-2 text-center">${p.viewedByEmployeeAt ? '✅' : '🆕'}</td>
         <td class="p-2 text-right"><button type="button" data-op="openHrpPayslipViewModal" data-arg0="${p.periodId}" class="bg-blue-600 text-white px-2 py-1 rounded text-[11px] hover:bg-blue-700">Xem</button></td>
       </tr>
@@ -115,9 +122,9 @@ async function openHrpPayslipViewModal(periodId) {
     const data = await hrpApiCall('GET', `/api/payroll/my-payslips/${periodId}`);
     hrpCurrentPayslipView = data;
     const { payslip, period } = data;
-    document.getElementById('hrpPvTitle').textContent = `Phiếu Lương — ${period.periodName}`;
-    const incomeRows = (payslip.details || []).filter(d => d.componentCode && !['SOCIAL_INSURANCE', 'HEALTH_INSURANCE', 'UNEMPLOYMENT_INSURANCE', 'PERSONAL_INCOME_TAX', 'ADVANCE_DEDUCT', 'PENALTY_DEDUCT', 'UNPAID_LEAVE_DEDUCT'].includes(d.componentCode));
-    const deductionRows = (payslip.details || []).filter(d => ['SOCIAL_INSURANCE', 'HEALTH_INSURANCE', 'UNEMPLOYMENT_INSURANCE', 'PERSONAL_INCOME_TAX', 'ADVANCE_DEDUCT', 'PENALTY_DEDUCT', 'UNPAID_LEAVE_DEDUCT'].includes(d.componentCode));
+    document.getElementById('hrpPvTitle').textContent = `${payslip.bonus13 ? '🎁' : 'Phiếu Lương —'} ${period.periodName}`;
+    const incomeRows = (payslip.details || []).filter(d => d.componentCode && !['SOCIAL_INSURANCE', 'HEALTH_INSURANCE', 'UNEMPLOYMENT_INSURANCE', 'PERSONAL_INCOME_TAX', 'ADVANCE_DEDUCT', 'PENALTY_DEDUCT', 'UNPAID_LEAVE_DEDUCT', 'KPI_DEDUCT'].includes(d.componentCode));
+    const deductionRows = (payslip.details || []).filter(d => ['SOCIAL_INSURANCE', 'HEALTH_INSURANCE', 'UNEMPLOYMENT_INSURANCE', 'PERSONAL_INCOME_TAX', 'ADVANCE_DEDUCT', 'PENALTY_DEDUCT', 'UNPAID_LEAVE_DEDUCT', 'KPI_DEDUCT'].includes(d.componentCode));
     // LỖI ĐÃ VÁ (đợt rà soát chuyên sâu cụm Nhân Sự, 10/2026, mức Trung bình): màn nhân viên TỰ XEM
     // trước đây chỉ hiện Nhãn + Số tiền, BỎ HẲN `note` của dòng điều chỉnh tay — trong khi màn kế toán
     // (openHrpAdjustDetailModal() bên dưới) vẫn hiện đủ "Nhãn — ghi chú". Nhân viên bị trừ tiền (khấu
@@ -125,12 +132,13 @@ async function openHrpPayslipViewModal(periodId) {
     // đó. Hiển thị đúng khuôn màn kế toán (escapeHtml() cho cả 2 phần).
     const rowHtml = (label, amount, note) => `<div class="flex justify-between py-1 border-b text-xs"><span>${escapeHtml(label)}${note ? ' — ' + escapeHtml(note) : ''}</span><span>${fmtMoney(amount)}</span></div>`;
     document.getElementById('hrpPvContent').innerHTML = `
-      <div class="text-xs text-gray-500 mb-2">Ngày công thực tế: ${payslip.workDays}/${payslip.standardDays}</div>
+      ${payslip.bonus13 ? '' : `<div class="text-xs text-gray-500 mb-2">Ngày công thực tế: ${payslip.workDays}/${payslip.standardDays}</div>`}
+      ${hrpPayslipKpiBox(payslip)}
       <div class="font-bold text-xs text-gray-700 mt-2 mb-1">Thu Nhập</div>
       ${incomeRows.map(d => rowHtml(HRP_COMPONENT_LABELS[d.componentCode] || d.componentCode, d.amount, d.note)).join('') || '<p class="text-[11px] text-gray-400">Không có dòng thu nhập.</p>'}
       <div class="font-bold text-xs text-gray-700 mt-3 mb-1">Khấu Trừ</div>
       ${deductionRows.map(d => rowHtml(HRP_COMPONENT_LABELS[d.componentCode] || d.componentCode, d.amount, d.note)).join('') || '<p class="text-[11px] text-gray-400">Không có dòng khấu trừ.</p>'}
-      <div class="flex justify-between py-2 mt-2 border-t-2 border-gray-800 font-bold text-sm"><span>Thực Lĩnh</span><span>${fmtMoney(payslip.netPay)}</span></div>
+      <div class="flex justify-between py-2 mt-2 border-t-2 border-gray-800 font-bold text-sm"><span>${payslip.bonus13 ? 'Tổng cộng (trước thuế TNCN)' : 'Thực Lĩnh'}</span><span>${fmtMoney(payslip.netPay)}</span></div>
     `;
     document.getElementById('hrpPayslipViewModal').classList.remove('hidden');
   } catch (err) { alert('⛔ ' + err.message); }
@@ -161,7 +169,8 @@ const HRP_COMPONENT_LABELS = {
   OT_150: 'Làm thêm giờ 150%', OT_200: 'Làm thêm giờ 200%', OT_300: 'Làm thêm giờ 300%',
   KPI_BONUS: 'Thưởng KPI', BONUS_OTHER: 'Thưởng khác', SOCIAL_INSURANCE: 'BHXH', HEALTH_INSURANCE: 'BHYT',
   UNEMPLOYMENT_INSURANCE: 'BHTN', PERSONAL_INCOME_TAX: 'Thuế TNCN', ADVANCE_DEDUCT: 'Khấu trừ tạm ứng',
-  PENALTY_DEDUCT: 'Khấu trừ phạt', UNPAID_LEAVE_DEDUCT: 'Trừ nghỉ không lương'
+  PENALTY_DEDUCT: 'Khấu trừ phạt', UNPAID_LEAVE_DEDUCT: 'Trừ nghỉ không lương',
+  KPI_DEDUCT: 'Trừ theo KPI', BONUS_13: 'Thưởng tháng 13'
 };
 const HRP_MANUAL_COMPONENTS = ['ALLOWANCE_LUNCH', 'ALLOWANCE_PHONE', 'ALLOWANCE_POSITION', 'ALLOWANCE_NIGHT_SHIFT', 'ALLOWANCE_HOLIDAY', 'KPI_BONUS', 'BONUS_OTHER', 'ADVANCE_DEDUCT', 'PENALTY_DEDUCT'];
 
@@ -178,7 +187,8 @@ function hrpPeriodActionButtons(p) {
   const canManage = !!currentUser?.perms?.hrPayrollManage;
   const canApprove = !!currentUser?.perms?.hrPayrollApprove;
   const btns = [`<button type="button" data-op="openHrpPeriodDetailModal" data-arg0="${p.id}" class="bg-blue-600 text-white px-2 py-1 rounded text-[11px] hover:bg-blue-700">Chi Tiết</button>`];
-  if (canManage && p.status === 'DRAFT') btns.push(`<button type="button" data-op="hrpCalculate" data-arg0="${p.id}" class="bg-emerald-600 text-white px-2 py-1 rounded text-[11px] hover:bg-emerald-700">Tính Lương</button>`);
+  btns.push(`<button type="button" data-op="openHrpKpiPanel" data-arg0="${p.id}" class="bg-teal-600 text-white px-2 py-1 rounded text-[11px] hover:bg-teal-700">🏆 Xem KPI</button>`);
+  if (canManage && p.status === 'DRAFT') btns.push(`<button type="button" data-op="hrpCalculate" data-arg0="${p.id}" class="bg-emerald-600 text-white px-2 py-1 rounded text-[11px] hover:bg-emerald-700">${hrpIsMonth13(p) ? 'Tính Thưởng' : 'Tính Lương'}</button>`);
   // LỖI ĐÃ VÁ (rà soát chuyên sâu đợt 4, 9/2026): kỳ tạo nhầm (sai tháng/năm/tên) trước đây không có
   // cách nào xoá — CHỈ hiện khi còn Nháp và CHƯA từng tính lương (khớp assertCanDeletePeriod() server).
   if (canManage && p.status === 'DRAFT' && !p.employeeCount) btns.push(`<button type="button" data-op="hrpDeletePeriod" data-arg0="${p.id}" class="bg-red-100 text-red-700 px-2 py-1 rounded text-[11px] font-bold hover:bg-red-200">🗑️ Xoá</button>`);
@@ -243,9 +253,11 @@ async function hrpCalculate(id) {
     const result = await hrpApiCall('POST', `/api/payroll/periods/${id}/calculate`);
     hrpApplyPeriodUpdate(result.item);
     renderHrpPeriodsTable();
-    let msg = `✅ Đã tính lương cho ${result.item.employeeCount} nhân viên.`;
-    if (result.skipped?.length) msg += `\n⚠️ Bỏ qua ${result.skipped.length} người:\n` + result.skipped.map(s => `- ${s.employeeCode}: ${s.reason}`).join('\n');
+    let msg = `✅ Đã tính ${hrpIsMonth13(result.item) ? 'thưởng' : 'lương'} cho ${result.item.employeeCount} nhân viên.`;
+    if (result.kpiOn) msg += result.kpiMissing ? `\n⚠️ Đã trừ theo KPI, riêng ${result.kpiMissing} người chưa có KPI nên chưa trừ.` : '\nĐã trừ theo KPI.';
+    if (result.skipped?.length) msg += `\n⚠️ Bỏ qua ${result.skipped.length} người:\n` + result.skipped.slice(0, 30).map(s => `- ${s.employeeCode}: ${s.reason}`).join('\n') + (result.skipped.length > 30 ? `\n... và ${result.skipped.length - 30} người khác` : '');
     alert(msg);
+    return true;
   } catch (err) { alert('⛔ ' + err.message); }
 }
 
@@ -269,7 +281,7 @@ function hrpApprove(id) {
   if (!p) return;
   showConfirmModal({
     title: 'Xác Nhận Phê Duyệt',
-    bodyHTML: `Bạn có chắc chắn muốn <b>duyệt</b> kỳ lương ${p ? `Tháng ${escapeHtml(String(p.periodMonth))}/${escapeHtml(String(p.periodYear))}` : 'này'} không?`,
+    bodyHTML: `Bạn có chắc chắn muốn <b>duyệt</b> ${hrpIsMonth13(p) ? '' : 'kỳ lương '}${escapeHtml(hrpMonthLabel(p))} không?`,
     confirmLabel: 'Duyệt',
     onConfirm: () => hrpApproveConfirmed(id)
   });
@@ -339,7 +351,7 @@ async function hrpRenderPeriodDetailTable() {
     document.getElementById('hrpPdTableBody').innerHTML = (data.payslips || []).map(ps => `
       <tr class="border-b hover:bg-gray-50">
         <td class="p-2 font-mono">${escapeHtml(ps.employeeCode)}</td>
-        <td class="p-2 text-right">${ps.workDays}/${ps.standardDays}</td>
+        <td class="p-2 text-right">${ps.bonus13 ? '–' : `${ps.workDays}/${ps.standardDays}`}</td>
         <td class="p-2 text-right">${fmtMoney(ps.grossIncome)}</td>
         <td class="p-2 text-right">${fmtMoney(ps.totalDeduction)}</td>
         <td class="p-2 text-right font-bold">${fmtMoney(ps.netPay)}</td>
