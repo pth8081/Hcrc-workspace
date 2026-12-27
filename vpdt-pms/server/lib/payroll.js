@@ -207,13 +207,25 @@ function sumDetails(details, type) {
   }, 0);
 }
 
-// Hồ sơ đã nghỉ việc, không còn hợp đồng hiệu lực: hợp đồng cuối cùng nếu còn kéo tới kỳ này (kể cả kết thúc sau kỳ). → { contract, day } hoặc null.
-function lastContractOf(profile, contracts, period) {
-  if (!profile || profile.status !== 'INACTIVE' || findActiveContractByEmployeeCode(contracts, profile.employeeCode)) return null;
+// Ngày hợp đồng thật sự kết thúc. "Hết hạn" có thể bấm tay trước hạn: lấy ngày sớm hơn giữa hạn hợp đồng và ngày bấm. Không rõ ngày thì null, không đoán.
+function contractEndDay(c) {
+  if (c.contractType === 'PROBATION' && c.hrProcessId && !(c.history || []).some(h => h.action === 'ACTIVATED')) return null; // thử việc còn Nháp, chưa từng hiệu lực
+  if (c.status === 'TERMINATED') return c.terminationDate || null;
+  if (c.status !== 'EXPIRED') return null;
+  const at = parseVNDateTime([...(c.history || [])].reverse().find(h => h.action === 'EXPIRED')?.time), day = at ? attendance.localDateStr(at) : null, today = attendance.localDateStr(new Date());
+  if (c.endDate && day) return c.endDate < day ? c.endDate : day;
+  return day || (c.endDate && c.endDate < today ? c.endDate : null);
+}
+// Người đã nghỉ việc KHÔNG qua Offboarding, không còn hợp đồng hiệu lực: hợp đồng cuối cùng nếu còn kéo tới kỳ này. → { contract, day } hoặc null.
+// Đã có Offboarding cho lần làm việc đó thì chỉ theo ngày nghỉ của Offboarding.
+function lastContractOf(profile, { laborContracts, hrProcesses }, period) {
+  if (!profile || profile.status !== 'INACTIVE' || findActiveContractByEmployeeCode(laborContracts, profile.employeeCode)) return null;
   const { start, end } = periodDateRange(period);
-  const list = findContractsByEmployeeCode(contracts, profile.employeeCode).filter(c => ['TERMINATED', 'EXPIRED'].includes(c.status)).map(contract => ({ contract, day: contract.terminationDate || contract.endDate })).filter(x => x.day);
+  const list = findContractsByEmployeeCode(laborContracts, profile.employeeCode).map(contract => ({ contract, day: contractEndDay(contract) })).filter(x => x.day);
   const last = list.sort((a, b) => a.day.localeCompare(b.day) || a.contract.id - b.contract.id).at(-1);
-  return last && last.day >= start && last.contract.startDate && last.contract.startDate <= end ? last : null;
+  if (!last || last.day < start || !last.contract.startDate || last.contract.startDate > end) return null;
+  const left = findCompletedOffboardingForProfile(profile, hrProcesses);
+  return left && left.lastWorkingDate >= last.contract.startDate ? null : last;
 }
 // Tính 1 payslip cho 1 nhân viên — TRẢ VỀ null nếu bỏ qua (không có hợp đồng ACTIVE/không xác định được
 // mô hình chấm công), caller (calculatePayrollPeriod) tự quyết định có báo cho HR biết ai bị bỏ qua.
@@ -225,7 +237,7 @@ function computeEmployeePayslip(employeeCode, period, appData, rateConfig) {
   const offboarding = findCompletedOffboardingForProfile(profile, appData.hrProcesses);
   const { start: pStart, end: pEnd } = periodDateRange(period);
   // Nghỉ việc không qua Offboarding (chấm dứt hoặc hết hạn hợp đồng): lấy ngày kết thúc hợp đồng trong kỳ (v33.15).
-  const ended = lastContractOf(profile, appData.laborContracts, period), contractExit = ended && ended.day <= pEnd ? ended.day : null;
+  const ended = lastContractOf(profile, appData, period), contractExit = ended && ended.day <= pEnd ? ended.day : null;
   const offboardingLastWorkingDate = (offboarding && offboarding.lastWorkingDate >= pStart && offboarding.lastWorkingDate <= pEnd)
     ? offboarding.lastWorkingDate : contractExit;
 

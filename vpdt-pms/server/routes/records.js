@@ -5375,7 +5375,7 @@ router.post('/hrProcesses/:id/cancel', async (req, res) => {
     // Huỷ ticket Hỗ Trợ IT tự sinh còn mở (TODO/DOING) khi huỷ quy trình — xem
     // cleanupItTicketsOnHrProcessClosed() ở trên (áp dụng cho cả Onboarding/Offboarding).
     const itTicketsClosed = await cleanupItTicketsOnHrProcessClosed(result, freshUser, req, `hrProcesses/${itemId}/cancel`);
-    res.json({ ok: true, item: result, draftProfileRemoved, laborContractClosed, itTicketsClosed });
+    res.json({ ok: true, item: redactHrProcess(req.freshUser, result), draftProfileRemoved, laborContractClosed, itTicketsClosed });
   } catch (err) {
     handleError(res, `hrProcesses/${req.params.id}/cancel`, err);
   }
@@ -5396,7 +5396,7 @@ router.post('/hrProcesses/:id/edit', async (req, res) => {
     const result = await withLockedRecordForCollection('hrProcesses', itemId, (item) =>
       recordActions.editHrProcess(freshUser, item, req.body, appData));
     const syncResult = await syncDraftProfileOnOnboardingEdited(result, freshUser, `hrProcesses/${itemId}/edit`);
-    res.json({ ok: true, item: result, draftProfileSynced: syncResult.linked, positionWarning: syncResult.blockedMessage || syncResult.positionWarning || null });
+    res.json({ ok: true, item: redactHrProcess(req.freshUser, result), draftProfileSynced: syncResult.linked, positionWarning: syncResult.blockedMessage || syncResult.positionWarning || null });
   } catch (err) {
     handleError(res, `hrProcesses/${req.params.id}/edit`, err);
   }

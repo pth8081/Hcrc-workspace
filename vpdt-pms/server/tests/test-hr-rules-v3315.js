@@ -95,8 +95,11 @@ let ok = 0, bad = 0; const run = async (name, fn) => { try { await fn(); ok++; c
   });
   await run('Chấm dứt hợp đồng không qua Offboarding: tháng cuối vẫn có phiếu lương kèm nhắc rà soát; các tháng sau thì không', () => {
     const gone = employeeProfiles.map(p => (p.employeeCode === 'BL1' ? { ...p, status: 'INACTIVE' } : p)), k = (terminationDate, status = 'TERMINATED') => [{ id: 1, employeeCode: 'BL1', status, contractType: 'FIXED_TERM', startDate: '2024-01-01', endDate: '2026-12-20', terminationDate, baseSalary: 10e6, history: [] }], get = (list) => pay({}, [W('10')], { employeeProfiles: gone, laborContracts: list });
-    for (const list of [k('2026-12-20'), k(null, 'EXPIRED')]) { const r = get(list); eq(r.skipped, false, r.reason); assert(/nghỉ việc ngày 2026-12-20/.test(r.details[0].note), r.details[0].note); }
+    const hist = (time) => ({ history: [{ action: 'EXPIRED', time }] }), exp = (endDate, time) => [{ ...k(null, 'EXPIRED')[0], endDate, ...hist(time) }];
+    for (const list of [k('2026-12-20'), exp('2026-12-20', '09:00:00 22/12/2026'), exp('2027-06-30', '09:00:00 20/12/2026')]) { const r = get(list); eq(r.skipped, false, r.reason); assert(/nghỉ việc ngày 2026-12-20/.test(r.details[0].note), r.details[0].note); }
     const later = get(k('2027-01-05')); eq(later.details[0].amount, 10e6); assert(!/nghỉ việc/.test(later.details[0].note)); eq(get(k('2026-11-20')).skipped, true);
+    eq(get(exp('2027-06-30', '09:00:00 20/11/2026')).skipped, true, 'bấm Hết hạn trước hạn: các tháng sau không còn lương'); eq(get(k(null)).skipped, true, 'không rõ ngày thì không đoán'); eq(get([{ ...k('2026-12-20')[0], contractType: 'PROBATION', hrProcessId: 5 }]).skipped, true, 'thử việc chưa kích hoạt');
+    const off = [{ id: 1, processType: 'OFFBOARDING', status: 'COMPLETED', employeeUsername: 'nv', lastWorkingDate: '2026-11-28' }]; eq(pay({}, [], { employeeProfiles: gone, hrProcesses: off, laborContracts: k('2026-12-05') }).skipped, true, 'theo ngày nghỉ của Offboarding');
   });
   await run('Người chỉ được giao việc On/Offboarding không nhận lương, CCCD, địa chỉ; người quản lý quy trình thì đủ', () => {
     const { filterHrProcessesForUser: f } = require('../lib/recordViewScope'), item = { id: 1, processType: 'ONBOARDING', creator: 'z', fullName: 'A', plannedBaseSalary: 9e6, nationalId: '012345678901', currentAddress: 'HN', tasks: [{ templateId: 1, assignedToUsername: 'nv', leavePayoutInfo: { dailyRate: 5e5 } }] };

@@ -159,7 +159,7 @@ function profilesOf(appData, period) {
   const offboardedMidPeriodProfiles = (appData.employeeProfiles || []).filter(p => p.status === 'INACTIVE' &&
     ((appData.hrProcesses || []).some(h => h.processType === 'OFFBOARDING' && h.status === 'COMPLETED' &&
       h.employeeUsername === p.username && h.lastWorkingDate >= periodStart && h.lastWorkingDate <= periodEnd)
-      || !!payroll.lastContractOf(p, appData.laborContracts, period)));
+      || !!payroll.lastContractOf(p, appData, period)));
   return [...activeProfiles, ...offboardedMidPeriodProfiles];
 }
 // Kỳ thưởng tháng 13 (lib/payrollKpi.js): cũng giữ dòng Điều Chỉnh nhập tay và chạy trong cùng khoá như Tính Lương.

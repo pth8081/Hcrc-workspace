@@ -390,7 +390,7 @@ async function main() {
       const payslips = await api('GET', `/api/payroll/periods/${period.id}/payslips`, undefined, HR_MGR);
       const slip = payslips.body.payslips.find(p => p.employeeCode === 'NV006');
       const basic = slip.details.find(d => d.componentCode === 'BASIC_SALARY');
-      assertEqual(basic.note, 'Theo hợp đồng lao động đang hiệu lực', 'Đã vào làm thật từ trước kỳ (hợp đồng thử việc cũ) -> chuyển loại hợp đồng giữa kỳ KHÔNG phải cảnh báo vào làm giữa kỳ');
+      assertEqual(basic.note.includes('hiệu lực từ 10/01/2025 giữa kỳ') && !basic.note.includes('vào làm ngày'), true, 'Đã vào làm thật từ trước kỳ (hợp đồng thử việc cũ) -> chuyển loại hợp đồng giữa kỳ KHÔNG phải cảnh báo vào làm giữa kỳ');
       assertEqual(basic.amount, 9500000, 'Vẫn phải lấy đúng baseSalary của hợp đồng ACTIVE hiện tại');
     });
 
