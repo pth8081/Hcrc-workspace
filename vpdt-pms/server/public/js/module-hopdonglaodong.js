@@ -611,7 +611,7 @@ async function saveHrContractEdit(id) {
   const endDateEl = document.getElementById('hrcEditEndDate');
   if (endDateEl) payload.endDate = endDateEl.value || null;
   const baseSalaryEl = document.getElementById('hrcEditBaseSalary');
-  if (baseSalaryEl) { payload.baseSalary = getMoneyValue(baseSalaryEl); payload.baseSalaryWas = baseSalaryEl.dataset.was === '' ? null : Number(baseSalaryEl.dataset.was); } // mức lúc mở: lương vừa tự đổi theo phụ lục thì không ghi đè mức cũ
+  if (baseSalaryEl) { payload.baseSalary = getMoneyValue(baseSalaryEl); const was = baseSalaryEl.dataset?.was; if (was !== undefined) payload.baseSalaryWas = was === '' ? null : Number(was); } // mức lúc mở: lương vừa tự đổi theo phụ lục thì không ghi đè mức cũ
   for (const [f] of HRC_ALLOWANCE_FIELDS) {
     const el = document.getElementById(HRC_ALLOWANCE_EDIT_ID_PREFIX + f);
     if (el) payload[f] = getMoneyValue(el);
