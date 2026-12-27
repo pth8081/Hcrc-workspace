@@ -1841,6 +1841,7 @@ function toggleModuleAccessSubtree(wrapId, checked) {
   if (!wrap) return;
   const isChecked = checked === true || checked === 'true';
   wrap.querySelectorAll('input[type="checkbox"]:not(:disabled)').forEach(cb => { cb.checked = isChecked; });
+  wrap.querySelectorAll('.ma-auto-on').forEach(el => el.remove());
 }
 
 function readModuleAccessFromForm(prefix = 'pModuleAccess') {
@@ -1854,10 +1855,10 @@ function readModuleAccessFromForm(prefix = 'pModuleAccess') {
 
 function populateModuleAccessForm(moduleAccess, prefix = 'pModuleAccess') {
   const ma = moduleAccess || defaultModuleAccess();
-  document.querySelectorAll(`label:has([id^="${prefix}_"]) .ma-auto-on`).forEach(el => el.remove());
   BUSINESS_MODULES.forEach(m => {
     const cb = document.getElementById(`${prefix}_${m.key}`);
-    if (cb) cb.checked = !!SELF_TAB_OF_MODULE[m.key] || ma[m.key] !== false;
+    if (!cb) return;
+    cb.checked = !!SELF_TAB_OF_MODULE[m.key] || ma[m.key] !== false; cb.closest('label')?.querySelector('.ma-auto-on')?.remove();
   });
 }
 
