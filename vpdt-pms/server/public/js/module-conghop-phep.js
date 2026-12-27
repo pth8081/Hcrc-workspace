@@ -58,8 +58,8 @@ function openHacAdjustLeaveBalanceModal(code) {
   const r = (hacMgrLeave?.rows || []).find(x => x.code === String(code));
   if (!r?.leave) return;
   document.getElementById('hacAdjLbId').value = r.balanceId;
-  document.getElementById('hacAdjLbWho').textContent = `${r.code} ${r.name}, năm ${hacMgrLeave.year}. Đã nghỉ ${hacNum(r.leave.used)} ngày, chờ duyệt ${hacNum(r.leave.pending)} ngày.`;
-  for (const [id, v] of [['hacAdjLbTotalDays', hacRound(r.leave.base + r.leave.senior)], ['hacAdjLbExtraDays', r.leave.extra], ['hacAdjLbCarryDays', r.leave.carry]]) { const el = document.getElementById(id); el.value = v; el.dataset.old = v; }
+  document.getElementById('hacAdjLbWho').textContent = `${r.code} ${r.name}, năm ${hacMgrLeave.year}. Đã nghỉ ${hacNum(r.leave.used)} ngày, chờ duyệt ${hacNum(r.leave.pending)} ngày.${r.leave.otDays ? ` Đã cộng ${hacNum(r.leave.otDays)} ngày từ làm thêm, ca ngày lễ (ngoài ô Cộng Thêm).` : ''}`;
+  for (const [id, v] of [['hacAdjLbTotalDays', hacRound(r.leave.base + r.leave.senior)], ['hacAdjLbExtraDays', hacRound(r.leave.extra - (r.leave.otDays || 0))], ['hacAdjLbCarryDays', r.leave.carry]]) { const el = document.getElementById(id); el.value = v; el.dataset.old = v; }
   document.getElementById('hacAdjustLeaveBalanceModal').classList.remove('hidden');
 }
 const hacRound = (n) => Math.round(n * 100) / 100;
@@ -185,6 +185,30 @@ async function decideHacAbsences(action) {
     if (d.done.length) document.getElementById('hacAbReason').value = ''; await loadHacAbsences();
   } catch (err) { setHacAbMsg(false, `⛔ ${err.message}`); } finally { hacAbSaving = false; }
 }
+
+// ----- Quản Lý: Cảnh Báo Sửa Công (người tự sửa công, phép của mình) -----
+let hacSeRows = [];
+const hacSeQuery = () => new URLSearchParams({ from: hacVal('hacSeFrom'), to: hacVal('hacSeTo'), who: hacVal('hacSeWho'), status: hacVal('hacSeStatus') });
+async function loadHacSelfEdits() {
+  const now = new Date(), from = document.getElementById('hacSeFrom'), to = document.getElementById('hacSeTo'), empty = document.getElementById('hacSeEmpty'), last = hacLatest('selfEdits');
+  if (!to.value) to.value = hacLocalDay(now); if (!from.value) from.value = hacLocalDay(new Date(now.getFullYear(), now.getMonth() - 1, 1)); empty.textContent = '⏳ Đang tải...';
+  try {
+    const res = await fetch(`/api/attendance-board/self-edits?${hacSeQuery()}`); if (res.status === 401) return handleSessionExpired();
+    const d = await res.json().catch(() => ({})); if (!last()) return; if (!res.ok) throw new Error(d.error || 'Không tải được danh sách');
+    hacSeRows = d.rows; const who = document.getElementById('hacSeWho'), keep = who.value; who.innerHTML = '<option value="">-- Tất cả --</option>' + d.people.map(p => `<option value="${escapeHtml(p.username)}">${escapeHtml(p.name)}</option>`).join(''); who.value = keep;
+    document.getElementById('hacSeBody').innerHTML = d.rows.map(a => `<tr class="border-b hover:bg-gray-50 align-top">${hacTd([`${formatDateVN(a.day)} ${escapeHtml(a.time)}`, `<b>${escapeHtml(a.name)}</b><br><span class="text-gray-600">${escapeHtml(a.dept)}</span>`, /^\d{4}$/.test(a.target) ? `Phép năm ${a.target}` : formatDateVN(a.target), escapeHtml(a.what), a.seen ? `${hacChip('g', '✅ Đã xem')}<br>${escapeHtml(a.seen.name)}, ${escapeHtml(a.seen.at)}${a.seen.note ? `<br>${escapeHtml(a.seen.note)}` : ''}` : hacChip('a', 'Chưa xem'), a.seen ? '' : a.own ? '<span class="text-gray-600">Của bạn, người khác xem</span>' : hacOtBtn('markHacSelfEdit', [a.id], 'bg-teal-600 text-white hover:bg-teal-700', '✅ Đã Xem')])}</tr>`).join('');
+    empty.textContent = d.rows.length ? '' : 'Không có cảnh báo nào.'; document.getElementById('hacSeOpen').textContent = d.open ? `${d.open} cảnh báo chưa xem` : '';
+  } catch (err) { if (last()) { hacSeRows = []; document.getElementById('hacSeBody').innerHTML = ''; empty.textContent = `⛔ ${err.message}`; } }
+}
+async function markHacSelfEdit(id) {
+  const note = prompt('Ghi chú (có thể để trống):'); if (note === null) return;
+  try {
+    const res = await fetch(`/api/attendance-board/self-edits/${encodeURIComponent(id)}/seen`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ note }) }); if (res.status === 401) return handleSessionExpired();
+    const d = await res.json().catch(() => ({})); if (!res.ok) throw new Error(d.error || 'Không lưu được');
+  } catch (err) { alert('⛔ ' + err.message); }
+  loadHacSelfEdits();
+}
+function exportHacSelfEdits() { return downloadFileFromServerGet(`/api/attendance-board/self-edits?${hacSeQuery()}&format=xlsx`, `TuSuaCong_${hacVal('hacSeFrom')}_${hacVal('hacSeTo')}.xlsx`); }
 
 // ----- Báo Cáo -----
 PANE_GROUPS.hrReport = {

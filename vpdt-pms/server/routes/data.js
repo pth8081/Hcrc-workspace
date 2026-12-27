@@ -1773,6 +1773,8 @@ router.get('/', async (req, res) => {
     // Kết nối CSDL máy chấm công: chỉ xem qua /api/attendance-board/source.
     delete data.attendanceSourceConfig;
     delete data.attendanceSyncState;
+    delete data.holidayShiftState;
+    delete data.attendanceSelfEditAlerts; // chỉ Nhân Sự xem qua /api/attendance-board/self-edits
     delete data.attendanceExplainReminder;
     delete data.attendancePunchArchiveState;
     delete data.attendanceFileIds;

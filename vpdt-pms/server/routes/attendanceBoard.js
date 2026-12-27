@@ -7,7 +7,7 @@ const { requireAuth, blockIfMustChangePassword } = require('../lib/auth');
 const { requireApprovalGrant } = require('../lib/approvalAuth');
 const { HttpError } = require('../lib/httpErrors');
 const { sendCatchError } = require('../lib/errorResponse');
-const { getAppDataValue } = require('../lib/appData');
+const { getAppDataValue, withLockedAppDataValue } = require('../lib/appData');
 const { deleteRecordById, getAllForCollection, createForCollection, withLockedRecordForCollection, withAppLock } = require('../lib/recordStore');
 const { queryRoster } = require('../lib/rosterStore');
 const { queryAttendance, getAttendanceRecord } = require('../lib/attendanceStore');
@@ -25,7 +25,7 @@ const flow = require('../lib/attendanceFlow');
 const attendance = require('../lib/attendance');
 const infoRequest = require('../lib/infoRequest');
 const board = require('../lib/attendanceBoard');
-const { warnSelfEdit } = require('../lib/attendanceSelfEdit');
+const { warnSelfEdit, ALERTS_KEY } = require('../lib/attendanceSelfEdit');
 const { buildMultiSheetWorkbook } = require('../lib/adminExport');
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -299,7 +299,7 @@ router.post('/plan', async (req, res) => {
     await assertPeriodOpen(workDate); let saved, asker = null;
     await withAppLock(`attendanceRecords:${emp.code}:${workDate}`, async () => {
       const day = await shiftData(emp.code, workDate), shift = attendance.resolveDayShift(emp.workModel, workDate, day.shiftRoster.find(r => r.status !== 'CANCELLED'), day, emp.dept), d = new Date(), now = { today: attendance.localDateStr(d), minutes: d.getHours() * 60 + d.getMinutes() };
-      const off = (await getAllForCollection('leaveRequests')).find(l => l.employeeCode === emp.code && ['APPROVED', 'PENDING'].includes(l.status) && l.fromDate <= workDate && l.toDate >= workDate && !attendance.isHourlyLeave(l)); if (off) throw new HttpError(409, `Ngày này bạn đã có đơn nghỉ ${off.status === 'APPROVED' ? 'được duyệt' : 'đang chờ duyệt'}`);
+      const off = (await getAllForCollection('leaveRequests')).find(l => l.employeeCode === emp.code && ['APPROVED', 'PENDING'].includes(l.status) && attendance.leaveCovers(l, workDate) && !attendance.isHourlyLeave(l)); if (off) throw new HttpError(409, `Ngày này bạn đã có đơn nghỉ ${off.status === 'APPROVED' ? 'được duyệt' : 'đang chờ duyệt'}`);
       const withPlan = (rec) => { const old = rec.explain?.plan && rec.explain.status === 'PENDING' ? rec.explain : null, open = infoRequest.openOf(old); asker = open && old.approval ? open.by : null; saved = { ...attendance.buildPlan(req.body, rec, req.freshUser, shift, now), approval: asker ? old.approval : fresh, ...resent(old, 'Đã gửi lại đăng ký') }; return { ...rec, explain: saved }; };
       const current = await getAttendanceRecord(emp.code, workDate);
       if (current) await withLockedRecordForCollection('attendanceRecords', current.id, withPlan); else { const rec = withPlan(attendance.plannedRecord(emp.code, workDate, emp.workModel)); await createForCollection('attendanceRecords', () => rec, { skipExisting: true }); }
@@ -488,6 +488,36 @@ router.post('/absences/decide', async (req, res) => {
     } finally { if (touched.size) await touchDays([...touched]); }
     res.json({ ok: true, done, failed });
   } catch (err) { sendCatchError(res, err, 'POST /api/attendance-board/absences/decide'); }
+});
+
+// ----- Cảnh báo tự sửa công, phép (v33.16) -----
+router.get('/self-edits', exportLimiter, async (req, res) => {
+  try {
+    if (!canManage(req.freshUser)) throw new HttpError(403, 'Bạn không có quyền xem mục này');
+    const from = String(req.query.from || ''), to = String(req.query.to || ''), status = String(req.query.status || ''), who = String(req.query.who || ''); if (!isDate(from) || !isDate(to) || to < from) throw new HttpError(400, 'Khoảng ngày không hợp lệ');
+    const all = (await getAppDataValue(ALERTS_KEY)) || [], inRange = all.filter(a => a.day >= from && a.day <= to);
+    const rows = inRange.filter(a => (!who || a.username === who) && (!status || (status === 'NEW' ? !a.seen : !!a.seen))).reverse().map(a => ({ ...a, own: a.username === req.freshUser.username }));
+    if (req.query.format === 'xlsx') {
+      const wb = buildMultiSheetWorkbook([{ sheetName: 'TuSuaCong', columns: [['Ngày', 'day', 12], ['Giờ', 'time', 8], ['Người Tự Sửa', 'name', 26], ['Đơn Vị', 'dept', 26], ['Ngày Công / Năm Phép', 'target', 20], ['Đã Sửa Gì', 'what', 50], ['Trạng Thái', 'status', 12], ['Người Xem', 'seenBy', 24], ['Lúc Xem', 'seenAt', 20], ['Ghi Chú', 'note', 40]].map(([header, key, width]) => ({ header, key, width })), rows: rows.map(a => ({ ...a, day: vnDate(a.day), target: vnDate(a.target), status: a.seen ? 'Đã xem' : 'Chưa xem', seenBy: a.seen?.name || '', seenAt: a.seen?.at || '', note: a.seen?.note || '' })) }]);
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'); res.setHeader('Content-Disposition', `attachment; filename="TuSuaCong_${from}_${to}.xlsx"`); await wb.xlsx.write(res); return res.end();
+    }
+    res.json({ rows, open: all.filter(a => !a.seen).length, people: [...new Map(all.map(a => [a.username, a.name])).entries()].map(([username, name]) => ({ username, name })).sort((a, b) => a.name.localeCompare(b.name, 'vi')) });
+  } catch (err) { sendCatchError(res, err, 'GET /api/attendance-board/self-edits'); }
+});
+router.post('/self-edits/:id/seen', async (req, res) => {
+  try {
+    if (!canManage(req.freshUser)) throw new HttpError(403, 'Bạn không có quyền xác nhận cảnh báo');
+    const me = req.freshUser, note = String(req.body?.note || '').trim().slice(0, 300); let hit = null;
+    await withLockedAppDataValue(ALERTS_KEY, (cur) => (cur || []).map(a => {
+      if (a.id !== req.params.id) return a;
+      if (a.username === me.username) throw new HttpError(403, 'Không tự xác nhận cảnh báo của chính mình được');
+      if (a.seen) throw new HttpError(409, `${a.seen.name} đã xem cảnh báo này rồi`);
+      hit = { ...a, seen: { by: me.username, name: me.name || me.username, at: attendance.nowVN(), note } }; return hit;
+    }));
+    if (!hit) throw new HttpError(404, 'Không tìm thấy cảnh báo');
+    log(req, 'SELF_EDIT_SEEN', hit.username, `Đã xem cảnh báo tự sửa công ${hit.day} ${hit.time}: ${hit.what}${note ? `. Ghi chú: ${note}` : ''}`);
+    res.json({ ok: true, item: hit });
+  } catch (err) { sendCatchError(res, err, 'POST /api/attendance-board/self-edits/seen'); }
 });
 
 module.exports = Object.assign(router, { loadPeople, toEmployee, buildRows }); // dùng lại ở routes/annualLeave.js

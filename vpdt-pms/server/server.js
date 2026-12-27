@@ -117,6 +117,8 @@ const { runDsmartRetryStoreFanOutQueue } = require('./jobs/dsmartRetryStoreFanOu
 const { syncOperationOrdersToDsmart16 } = require('./jobs/operationOrderApiSync');
 const { ensureLeaveBalancesForCurrentYear } = require('./jobs/leaveBalanceYearRollover');
 const { retryLeaveEffects } = require('./jobs/leaveEffectsRetry');
+const { addHolidayShifts } = require('./jobs/holidayShiftOvertime');
+const { runSalaryChanges } = require('./jobs/laborContractSalaryChange');
 const { checkWorkStatusAutoRevert } = require('./jobs/workStatusAutoRevert');
 const { checkReportPeriodDeadlineReminders } = require('./jobs/reportPeriodDeadlineReminder');
 const { checkPaymentDeadlineReminders } = require('./jobs/paymentDeadlineReminder');
@@ -669,6 +671,9 @@ async function start() {
       ensureLeaveBalancesForCurrentYear();
       setInterval(ensureLeaveBalancesForCurrentYear, 24 * 60 * 60 * 1000);
       setInterval(retryLeaveEffects, 10 * 60 * 1000);
+      // Ca ngày lễ ở siêu thị vào danh sách Chốt Làm Thêm; phụ lục đổi lương tới tháng hiệu lực (v33.16).
+      addHolidayShifts(); setInterval(addHolidayShifts, 30 * 60 * 1000);
+      runSalaryChanges(); setInterval(runSalaryChanges, 60 * 60 * 1000);
       // Trả hồ sơ về "Đang làm việc" khi hết hạn "Đến ngày" của 1 đợt Thai Sản/Nghỉ Ốm Dài Ngày/Không
       // Lương do HỆ THỐNG TỰ ĐỘNG đặt (vá lỗ hổng thật 11/2026 — Báo Cáo Định Biên không đếm được những
       // hồ sơ này vì status/currentWorkStatusDetail trước đây hoàn toàn độc lập) — xem jobs/workStatusAutoRevert.js.

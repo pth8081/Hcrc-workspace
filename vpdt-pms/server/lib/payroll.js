@@ -44,7 +44,7 @@
 
 const esign = require('./esign');
 const { HttpError } = require('./httpErrors');
-const { findActiveContractByEmployeeCode, findContractsByEmployeeCode } = require('./laborContract');
+const { findActiveContractByEmployeeCode, findContractsByEmployeeCode, salaryForPeriod } = require('./laborContract');
 const attendance = require('./attendance');
 const overtime = require('./overtime');
 const { resolveWorkModelForEmployeeCode, findCompletedOffboardingForProfile } = attendance;
@@ -144,8 +144,6 @@ function defaultRateConfig() {
     personalDeduction: 11000000, dependentDeduction: 4400000,
     standardWorkDaysHo: 22, standardWorkDaysStore: 26, standardHoursPerDay: 8,
     otMultiplierNormal: 1.5, otMultiplierWeekend: 2.0, otMultiplierHoliday: 3.0,
-    // v33.15. holidayShiftOn: 1 = nhân viên siêu thị làm đúng ca được phân vào ngày lễ được trả THÊM holidayShiftRate ngày lương (lương tháng đã có sẵn 1 ngày). Mặc định tắt.
-    holidayShiftOn: 0, holidayShiftRate: 3,
     insuranceOffDays: 14, // nghỉ không lương và hưởng BHXH từ số ngày này trong tháng thì không trích bảo hiểm; 0 = luôn trích
     taxBrackets: [
       { upTo: 5000000, rate: 5 }, { upTo: 10000000, rate: 10 }, { upTo: 18000000, rate: 15 },
@@ -262,8 +260,9 @@ function computeEmployeePayslip(employeeCode, period, appData, rateConfig) {
   // skip như cũ, đúng nguyên tắc "không tự suy diễn khi thiếu xác nhận" nêu ở đầu file.
   if (!contract && ended) contract = ended.contract;
   if (!contract && offboardingLastWorkingDate) {
-    const candidates = findContractsByEmployeeCode(appData.laborContracts, employeeCode);
-    if (candidates.length) contract = candidates.reduce((a, b) => (b.id > a.id ? b : a));
+    // Hợp đồng của lần làm việc vừa kết thúc: bắt đầu gần nhất trước ngày nghỉ. Hợp đồng Nháp hoặc hiệu lực sau ngày nghỉ thì không tính.
+    const candidates = findContractsByEmployeeCode(appData.laborContracts, employeeCode).filter(c => c.status !== 'DRAFT' && !(c.startDate > offboardingLastWorkingDate));
+    if (candidates.length) contract = candidates.reduce((a, b) => ((b.startDate || '') > (a.startDate || '') || ((b.startDate || '') === (a.startDate || '') && b.id > a.id) ? b : a));
   }
   if (!contract || !contract.baseSalary) return { skipped: true, reason: 'Không có hợp đồng lao động đang hiệu lực kèm lương cơ bản' };
 
@@ -328,7 +327,7 @@ function computeEmployeePayslip(employeeCode, period, appData, rateConfig) {
   const { start, end: periodEnd } = periodDateRange(period);
   const end = offboardingLastWorkingDate && offboardingLastWorkingDate < periodEnd ? offboardingLastWorkingDate : periodEnd;
   const records = (appData.attendanceRecords || []).filter(r => r.employeeCode === employeeCode && r.workDate >= start && r.workDate <= end);
-  const rawBaseSalary = Number(contract.baseSalary);
+  const rawBaseSalary = salaryForPeriod(contract, periodEnd), salaryChange = (contract.salaryChanges || []).filter(c => c.effectiveDate >= start && c.effectiveDate <= periodEnd).at(-1);
   // LỖI ĐÃ VÁ (re-audit lần 9, mức Cao — "computeEmployeePayslip() bỏ qua probationSalaryRate"):
   // contract.probationSalaryRate ("Tỷ lệ hưởng lương trong thời gian thử việc", 85 hoặc 100 — xem
   // lib/laborContract.js) chỉ có ý nghĩa khi contractType='PROBATION', do HR tự cấu hình RÕ RÀNG (không
@@ -392,12 +391,14 @@ function computeEmployeePayslip(employeeCode, period, appData, rateConfig) {
               ? `Theo hợp đồng lao động cũ — hợp đồng mới hiệu lực từ ${nextContract.startDate.split('-').reverse().join('/')}, sau kỳ lương này`
               : contractChangedInPeriod
                 ? `Theo hợp đồng lao động hiệu lực từ ${contract.startDate.split('-').reverse().join('/')} giữa kỳ (trước đó là hợp đồng khác), CHƯA chia theo ngày, kế toán cần rà soát + Điều chỉnh dòng lương`
-                : 'Theo hợp đồng lao động đang hiệu lực') + probationNote,
+                : salaryChange && rawBaseSalary === Number(salaryChange.to)
+                  ? `Theo phụ lục đổi lương hiệu lực ${salaryChange.effectiveDate.split('-').reverse().join('/')}, áp cho cả tháng (mức cũ ${Number(salaryChange.from).toLocaleString('vi-VN')}đ)`
+                  : 'Theo hợp đồng lao động đang hiệu lực') + probationNote,
     false);
 
   let ot150 = 0, ot200 = 0, ot300 = 0;
   // Đơn làm thêm Nhân Sự đã chốt "Tính lương" cho kỳ này (routes/overtime.js), hệ số đã ghi trên đơn lúc chốt.
-  const otRequests = (appData.overtimeRequests || []).filter(r => r.employeeCode === employeeCode);
+  const allOt = (appData.overtimeRequests || []).filter(r => r.employeeCode === employeeCode), otRequests = allOt.filter(r => !overtime.isHolidayShift(r));
   const otNotes = { 150: [], 200: [], 300: [] };
   for (const line of overtime.payLines(otRequests, hourlyRate)) {
     if (line.rate >= 3) ot300 += line.amount; else if (line.rate >= 2) ot200 += line.amount; else ot150 += line.amount;
@@ -415,19 +416,9 @@ function computeEmployeePayslip(employeeCode, period, appData, rateConfig) {
   addDetail(details, 'OT_200', ot200, otNotes[200].length ? `Đơn làm thêm: ${otNotes[200].join(', ')}` : `Làm thêm giờ hệ số ${rateConfig.otMultiplierWeekend}`, false);
   addDetail(details, 'OT_300', ot300, otNotes[300].length ? `Đơn làm thêm: ${otNotes[300].join(', ')}` : `Làm thêm giờ hệ số ${rateConfig.otMultiplierHoliday}`, false);
 
-  // Ca ngày lễ ở siêu thị: chỉ ngày có ca được phân và có chấm công. Vào làm ngày lễ mà không có ca thì phải có đơn làm thêm (OT_300), không trả hai lần.
-  if (Number(rateConfig.holidayShiftOn) === 1 && workModelInfo.workModel === 'SHIFT_BASED' && Number(rateConfig.holidayShiftRate) > 0) {
-    const rostered = new Set((appData.holidayRoster || []).filter(r => r.employeeCode === employeeCode && r.status !== 'CANCELLED').map(r => r.workDate));
-    // Đơn làm thêm đã trả cả giờ trong ca (ca được phân bổ sung sau khi chốt đơn) thì không trả tiền ca lễ lần nữa. Làm thêm ngoài giờ ca thì vẫn được cả hai.
-    const paidOt = new Set(otRequests.filter(r => {
-      const roster = (appData.holidayRoster || []).find(x => x.employeeCode === employeeCode && x.workDate === r.workDate && x.status !== 'CANCELLED'), shift = roster && r.startTime && r.endTime && attendance.resolveDayShift('SHIFT_BASED', r.workDate, roster, { shiftTemplates: appData.shiftTemplates });
-      if (!shift) return false;
-      const { start: a, end: b } = overtime.rangeOf(r), inShift = shift.segments.reduce((sum, s) => sum + Math.max(0, Math.min(b, s.endMin) - Math.max(a, s.startMin)), 0), paid = (r.result?.bands || []).reduce((sum, x) => sum + (Number(x.minutes) || 0), 0);
-      return inShift > 0 && paid > b - a - inShift + 1;
-    }).map(r => r.workDate));
-    const days = records.filter(r => r.recordType === 'WORK' && !r.emptied && (r.checkInTime || r.checkOutTime) && rostered.has(r.workDate) && !paidOt.has(r.workDate) && attendance.isHolidayDate(r.workDate, appData.publicHolidays)).map(r => r.workDate).sort();
-    if (days.length) addDetail(details, 'HOLIDAY_SHIFT', days.length * dailyRate * Number(rateConfig.holidayShiftRate), `${days.length} ca lễ (${days.map(d => d.split('-').reverse().slice(0, 2).join('/')).join(', ')}) × ${Math.round(dailyRate).toLocaleString('vi-VN')}đ/ngày × ${Number(rateConfig.holidayShiftRate).toLocaleString('vi-VN')}, ngoài lương tháng`, false);
-  }
+  // Ca ngày lễ ở siêu thị (v33.16): theo đơn Nhân Sự đã chốt Tính Lương, hệ số khai ở Hệ Số Làm Thêm, trả thêm ngoài lương tháng.
+  const shiftLines = overtime.payLines(allOt.filter(overtime.isHolidayShift), hourlyRate);
+  addDetail(details, 'HOLIDAY_SHIFT', shiftLines.reduce((sum, x) => sum + x.amount, 0), `Ca ngày lễ: ${shiftLines.map(x => `${x.hours.toLocaleString('vi-VN')} giờ × ${x.rate.toLocaleString('vi-VN')}`).join(', ')}, ngoài lương tháng`, false);
 
   if (unpaidDays + bhxhDays > 0) {
     const off = [[unpaidDays, 'ngày nghỉ không lương'], [bhxhDays, 'ngày nghỉ hưởng BHXH']].filter(([n]) => n > 0).map(([n, t]) => `${n.toLocaleString('vi-VN')} ${t}`).join(' + ');

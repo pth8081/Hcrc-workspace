@@ -341,16 +341,19 @@
           <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacOtsFrom">Từ Ngày</label><input type="date" id="hacOtsFrom" data-op-change="loadHacOtSettle" class="w-full border p-1.5 rounded bg-white"></div>
           <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacOtsTo">Đến Ngày</label><input type="date" id="hacOtsTo" data-op-change="loadHacOtSettle" class="w-full border p-1.5 rounded bg-white"></div>
           <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacOtsStatus">Tình Trạng</label><select id="hacOtsStatus" data-op-change="loadHacOtSettle" class="w-full border p-1.5 rounded bg-white"><option value="APPROVED">Chờ chốt</option><option value="PENDING">Chờ quản lý duyệt</option><option value="SETTLED">Đã chốt</option><option value="REJECTED">Từ chối</option><option value="ALL">Tất cả</option></select></div>
+          <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacOtsKind">Loại</label><select id="hacOtsKind" data-op-change="loadHacOtSettle" class="w-full border p-1.5 rounded bg-white"><option value="">Tất cả</option><option value="OT">Làm thêm</option><option value="HOLIDAY_SHIFT">Ca ngày lễ</option></select></div>
           <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacOtsDept">Phòng Ban / Siêu Thị</label><select id="hacOtsDept" data-op-change="loadHacOtSettle" class="w-full border p-1.5 rounded bg-white"><option value="">-- Tất cả --</option></select></div>
           <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacOtsQ">Nhân Viên</label><input type="text" id="hacOtsQ" placeholder="Mã NV, Họ Tên..." data-op-change="loadHacOtSettle" class="w-full border p-1.5 rounded bg-white"></div>
           <button type="button" data-op="loadHacOtSettle" class="bg-teal-600 text-white px-3 py-1.5 rounded font-bold hover:bg-teal-700">🔍 Xem</button>
         </div>
-        <div id="hacOtsStats" class="grid grid-cols-2 md:grid-cols-4 gap-2"></div>
+        <div id="hacOtsStats" class="grid grid-cols-2 md:grid-cols-5 gap-2"></div>
         <div class="overflow-x-auto"><table class="w-full text-xs"><thead><tr class="border-b bg-gray-50"><th class="p-2"><input type="checkbox" id="hacOtsAll" data-op-change="toggleHacOtsAll" aria-label="Chọn tất cả"></th><th class="p-2 text-left">Nhân Viên</th><th class="p-2 text-left">Ngày</th><th class="p-2 text-left">Đăng Ký</th><th class="p-2 text-left">Máy Chấm Công</th><th class="p-2 text-left">Giờ Được Tính</th><th class="p-2 text-left">Hệ Số</th><th class="p-2 text-left">Quy Đổi</th><th class="p-2 text-left">NV Mong Muốn</th><th class="p-2 text-left">Chốt</th></tr></thead><tbody id="hacOtsBody"></tbody></table>
           <p id="hacOtsEmpty" class="text-center text-gray-600 text-xs py-4"></p></div>
         <div id="hacOtsBar" class="hidden flex flex-wrap items-center gap-2 bg-gray-50 border rounded p-2 text-xs"><span id="hacOtsPicked"></span>
           <button type="button" data-op="settleHacOtPicked" data-arg0="PAY" class="bg-teal-600 text-white px-3 py-1.5 rounded font-bold hover:bg-teal-700">💰 Chốt Tính Lương</button>
-          <button type="button" data-op="settleHacOtPicked" data-arg0="COMP" class="bg-blue-600 text-white px-3 py-1.5 rounded font-bold hover:bg-blue-700">🌴 Chốt Nghỉ Bù</button></div>
+          <button type="button" data-op="settleHacOtPicked" data-arg0="COMP" class="bg-blue-600 text-white px-3 py-1.5 rounded font-bold hover:bg-blue-700">🌴 Chốt Nghỉ Bù</button>
+          <button type="button" data-op="settleHacOtPicked" data-arg0="LEAVE" class="bg-amber-600 text-white px-3 py-1.5 rounded font-bold hover:bg-amber-700">🏖️ Chốt Cộng Phép</button></div>
+        <p class="text-[11px] text-gray-600"><b>Ca ngày lễ</b>: nhân viên siêu thị đi làm đúng ca vào ngày lễ thì tự vào danh sách này. Hệ số khai ở Cấu Hình → 📐 Hệ Số Làm Thêm, là phần trả thêm ngoài lương tháng.</p>
         <p class="text-[11px] text-gray-600">Giờ được tính là phần trùng nhau giữa giờ đăng ký và giờ máy chấm công, trừ giờ làm việc theo ca. Làm quá giờ đăng ký không tự tính thêm. Đơn có số lượt chấm bị lẻ hoặc vào làm thêm bằng lượt bấm lúc tan ca phải xem và chốt riêng, không chọn hàng loạt được.</p>
         </div>
 
@@ -374,11 +377,28 @@
               <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacOtcMin">Tính Tối Thiểu (phút)</label><input type="number" id="hacOtcMin" min="0" required class="w-full border p-1.5 rounded bg-white"></div>
               <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacOtcLate">Nộp Muộn Nhất Sau (ngày)</label><input type="number" id="hacOtcLate" min="0" required class="w-full border p-1.5 rounded bg-white"></div>
               <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacOtcExpire">Nghỉ Bù Hết Hạn Sau (tháng, 0 = không)</label><input type="number" id="hacOtcExpire" min="0" required class="w-full border p-1.5 rounded bg-white"></div>
-              <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacOtcBy">Nghỉ Bù Cộng Theo</label><select id="hacOtcBy" class="w-full border p-1.5 rounded bg-white"><option value="WEIGHTED">Giờ đã nhân hệ số</option><option value="ACTUAL">Giờ thực tế</option></select></div>
+              <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacOtcBy">Nghỉ Bù, Cộng Phép Tính Theo</label><select id="hacOtcBy" class="w-full border p-1.5 rounded bg-white"><option value="WEIGHTED">Giờ đã nhân hệ số</option><option value="ACTUAL">Giờ thực tế</option></select></div>
               <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacOtcStore">Siêu Thị: Thứ 7, Chủ Nhật Có Ca</label><select id="hacOtcStore" class="w-full border p-1.5 rounded bg-white"><option value="NO_SHIFT">Tính như ngày thường</option><option value="WEEKEND">Vẫn tính là ngày nghỉ</option></select></div>
             </div>
             <div class="flex items-center gap-3"><button type="submit" id="hacOtcSave" class="bg-teal-600 text-white px-4 py-1.5 rounded font-bold hover:bg-teal-700">💾 Lưu</button><span id="hacOtcMsg" role="status" class="font-semibold"></span></div>
           </form>
+        </div>
+
+        <div data-pane="SELFEDIT" class="space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h3 class="font-bold text-sm text-gray-800">⚠️ Cảnh Báo Sửa Công <span id="hacSeOpen" class="text-xs text-amber-700"></span></h3>
+          <button type="button" data-op="exportHacSelfEdits" class="bg-white border px-3 py-1.5 rounded text-xs font-bold hover:bg-gray-50">📥 Xuất Excel</button>
+        </div>
+        <div class="grid grid-cols-2 md:grid-cols-5 gap-2 bg-gray-50 border rounded p-2 text-xs items-end">
+          <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacSeFrom">Từ Ngày</label><input type="date" id="hacSeFrom" data-op-change="loadHacSelfEdits" class="w-full border p-1.5 rounded bg-white"></div>
+          <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacSeTo">Đến Ngày</label><input type="date" id="hacSeTo" data-op-change="loadHacSelfEdits" class="w-full border p-1.5 rounded bg-white"></div>
+          <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacSeWho">Người Tự Sửa</label><select id="hacSeWho" data-op-change="loadHacSelfEdits" class="w-full border p-1.5 rounded bg-white"><option value="">-- Tất cả --</option></select></div>
+          <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacSeStatus">Trạng Thái</label><select id="hacSeStatus" data-op-change="loadHacSelfEdits" class="w-full border p-1.5 rounded bg-white"><option value="">Tất cả</option><option value="NEW">Chưa xem</option><option value="SEEN">Đã xem</option></select></div>
+          <button type="button" data-op="loadHacSelfEdits" class="bg-teal-600 text-white px-3 py-1.5 rounded font-bold hover:bg-teal-700">🔍 Xem</button>
+        </div>
+        <div class="overflow-x-auto"><table class="w-full text-xs"><thead><tr class="border-b bg-gray-50"><th class="p-2 text-left">Lúc</th><th class="p-2 text-left">Người Tự Sửa</th><th class="p-2 text-left">Ngày Công / Phép</th><th class="p-2 text-left">Đã Sửa Gì</th><th class="p-2 text-left">Trạng Thái</th><th class="p-2 text-left">Thao Tác</th></tr></thead><tbody id="hacSeBody"></tbody></table>
+          <p id="hacSeEmpty" class="text-center text-gray-600 text-xs py-4"></p></div>
+        <p class="text-[11px] text-gray-600">Ghi lại mỗi lần có người sửa công, phép, ca đã qua của chính mình. Không xoá được; không ai tự xác nhận cảnh báo của mình.</p>
         </div>
 
         <div data-pane="PUNCH" class="space-y-3">

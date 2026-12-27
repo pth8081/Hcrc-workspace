@@ -786,7 +786,7 @@ router.get('/by-code/:employeeCode/history', async (req, res) => {
       for (const a of (c.amendments || [])) {
         events.push({
           type: 'CONTRACT_AMENDMENT', time: a.createdAt, date: a.effectiveDate,
-          title: `Hợp đồng ${c.code} — Phụ lục: ${a.amendmentType}`,
+          title: `Hợp đồng ${c.code} — Phụ lục: ${a.amendmentType}${a.cancelled ? ` (đã huỷ: ${a.cancelled.reason})` : ''}`,
           detail: [a.oldValue ? `Cũ: ${a.oldValue}` : null, a.newValue ? `Mới: ${a.newValue}` : null, a.note].filter(Boolean).join(' — ') || null,
           by: a.createdByName || a.createdBy,
           fileUrl: a.fileUrl || null, fileName: a.fileName || null

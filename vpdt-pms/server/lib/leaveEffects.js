@@ -34,7 +34,7 @@ async function writeRoster(before, after) {
 async function finishApproved(leave) {
   if (attendance.isHourlyLeave(leave)) return leave; // nghỉ theo giờ vẫn đi làm phần còn lại của ca
   if (leave.workModel === 'SHIFT_BASED') {
-    const roster = await queryRoster({ employeeCodes: [leave.employeeCode] });
+    const kept = new Set(leave.keptDays || []), roster = (await queryRoster({ employeeCodes: [leave.employeeCode] })).filter(r => !kept.has(r.workDate));
     const hit = roster.filter(r => r.employeeCode === leave.employeeCode && r.status !== 'CANCELLED' && r.workDate >= leave.fromDate && r.workDate <= leave.toDate).map(r => r.id);
     if (hit.length) {
       leave = await withLockedRecordForCollection('leaveRequests', leave.id, (cur) => ({ ...cur, affectedRosterIds: [...new Set([...(cur.affectedRosterIds || []), ...hit])] }));
