@@ -1,6 +1,7 @@
 // lib/flowConfigRouter.js — Route xem và sửa cấu hình "ai duyệt/đánh giá ai" theo người, phòng, siêu thị, nhiều bước. Dùng cho routes/attendanceFlow.js (công phép) và routes/kpiFlow.js (KPI).
 //   GET / ; POST /rules {type: DEPT|PERSON|STORE, id?, depts|people, levels} ; POST /rules/delete {type, id}
 // o: { path, key: khoá lưu cấu hình, name, logModule, words, context(saved, users), gapText(bước), access(user): null hoặc câu báo lỗi, canEdit(user, req) }
+// hrPick (lib/kpiFlow.js): chọn được người xác nhận bước Nhân Sự cho từng dòng.
 // Cấu hình không nằm ở khoá riêng (kỳ KPI, routes/kpiReview.js) thì đưa thêm read(req) và write(req, fn) trả cấu hình đã lưu ; extra(req, config): phần gửi kèm ; block: chỉ xét còn thiếu của khối HO hoặc STORE.
 const express = require('express');
 const { requireAuth, blockIfMustChangePassword } = require('./auth');
@@ -25,7 +26,7 @@ function buildFlowRouter(o) {
     const lists = { depts: uniq([...(depts || []).map(labelOf), ...users.filter(u => !flow.isStore(u)).map(u => u.dept)]), stores: uniq([...(stores || []).map(labelOf), ...users.filter(flow.isStore).map(u => u.dept)]), titles: uniq([...(jobTitles || []).map(labelOf), ...used(false)]), storeTitles: uniq([...(storeJobTitles || []).map(labelOf), ...used(true)]) };
     lists.depts = lists.depts.filter(d => !lists.stores.includes(d));
     const byName = new Map(users.map(u => [u.username, u]));
-    const known = { usernames: new Set(byName.keys()), depts: new Set([...lists.depts, ...lists.stores]), titles: new Set([...lists.titles, ...lists.storeTitles, ...flow.DEFAULT_CONFIG.storeLevels[0].titles]), nameOf: (n) => byName.get(n)?.name || n };
+    const known = { usernames: new Set(byName.keys()), depts: new Set([...lists.depts, ...lists.stores]), titles: new Set([...lists.titles, ...lists.storeTitles, ...flow.DEFAULT_CONFIG.storeLevels[0].titles]), nameOf: (n) => byName.get(n)?.name || n, hrPick: !!o.hrPick };
     return { users, codeOf, lists, known };
   }
   const code = (d, u) => d.codeOf.get(u.username)?.employeeCode || '';
@@ -34,11 +35,11 @@ function buildFlowRouter(o) {
     const groups = new Map();
     for (const u of d.users) {
       if (d.codeOf.get(u.username)?.status !== 'ACTIVE') continue;
-      const plan = flow.planOf(u, ctx);
-      if (!plan.reason && !plan.gaps.length) continue;
-      const reason = plan.reason || o.gapText(plan.gaps.join(', '));
+      const plan = flow.planOf(u, ctx), hrLost = !!o.hrPick && o.hrPick.hrOf(u, ctx).lost;
+      if (!plan.reason && !plan.gaps.length && !hrLost) continue;
+      const reason = plan.reason || (plan.gaps.length ? o.gapText(plan.gaps.join(', ')) : 'Người Nhân Sự đã chọn không xác nhận được, đang tạm dùng người có quyền KPI: Quản Lý');
       const ruleId = plan.source === 'PERSON' ? ctx.config.personRules.find(r => r.people.includes(u.username)).id : null, key = `${u.dept}|${reason}|${ruleId}`;
-      if (!groups.has(key)) groups.set(key, { dept: u.dept || '', store: flow.isStore(u), reason, self: !!plan.reason && plan.self, gap: plan.reason ? null : plan.gaps[0], source: plan.source, ruleId, people: [] });
+      if (!groups.has(key)) groups.set(key, { dept: u.dept || '', store: flow.isStore(u), reason, self: !!plan.reason && plan.self, gap: plan.reason ? null : plan.gaps[0] || 'HR', source: plan.source, ruleId, people: [] });
       groups.get(key).people.push({ username: u.username, name: u.name || u.username, jobTitle: u.jobTitle || '' });
     }
     return [...groups.values()].sort((a, b) => Number(a.store) - Number(b.store) || a.dept.localeCompare(b.dept, 'vi'));
@@ -48,9 +49,9 @@ function buildFlowRouter(o) {
     const d = await load(req), ctx = o.context(saved === undefined ? await read(req) : saved, req.allUsers), holders = {};
     // Bước gắn theo chức danh ở dòng theo phòng: hiện tại là những ai. { [id dòng]: [[{ dept, names }], ...theo bước] }
     for (const r of ctx.config.deptRules) holders[r.id] = r.levels.map(l => (l.titles.length ? r.depts.map(dept => ({ dept, names: flow.holders(dept, l.titles, ctx).map(u => u.name || u.username) })) : []));
-    const hr = d.users.filter(u => ctx.hr(u) && ctx.can(u));
+    const hr = d.users.filter(u => ctx.hr(u) && ctx.can(u)), hrNow = o.hrPick ? { hrPick: true, hrHolders: Object.fromEntries([...ctx.config.deptRules.map(r => [`D${r.id}`, r.hr]), ...ctx.config.personRules.map(r => [`P${r.id}`, r.hr]), ['STORE', ctx.config.storeHr]].filter(([, x]) => x).map(([k, x]) => [k, o.hrPick.namedHr(x, ctx).map(u => u.name || u.username)])) } : {};
     return {
-      config: ctx.config, canEdit: o.canEdit(req.freshUser, req), ...(o.extra ? await o.extra(req, ctx.config) : {}), ...d.lists, holders, maxLevels: flow.MAX_LEVELS, missing: missingOf(d, ctx).filter(g => !o.block || g.store === (o.block(req) === 'STORE')), hrNames: hr.map(u => u.name || u.username),
+      config: ctx.config, ...hrNow, canEdit: o.canEdit(req.freshUser, req), ...(o.extra ? await o.extra(req, ctx.config) : {}), ...d.lists, holders, maxLevels: flow.MAX_LEVELS, missing: missingOf(d, ctx).filter(g => !o.block || g.store === (o.block(req) === 'STORE')), hrNames: hr.map(u => u.name || u.username),
       people: d.users.map(u => ({ username: u.username, code: code(d, u), name: u.name || u.username, dept: u.dept || '', jobTitle: u.jobTitle || '', store: flow.isStore(u) })).sort((a, b) => a.name.localeCompare(b.name, 'vi'))
     };
   }
@@ -66,7 +67,7 @@ function buildFlowRouter(o) {
   router.get('/', wrap('', async (req, res) => { res.json(await payload(req)); }));
   router.post('/rules', editOnly, wrap('/rules', async (req, res) => {
     const { known } = await load(req), type = String(req.body?.type || ''), id = req.body?.id ? Number(req.body.id) : null, rule = flow.cleanRule(type, req.body, known, o.words), names = (l) => l.map(known.nameOf).join(', ');
-    const target = type === 'PERSON' ? names(rule.people) : type === 'DEPT' ? rule.depts.join(', ') : 'Mọi siêu thị', chain = rule.levels.map((l, i) => `${o.words.step.toLowerCase()} ${i + 1}: ${[l.titles.join(', '), names(l.usernames)].filter(Boolean).join(', ')}`).join('; ');
+    const target = type === 'PERSON' ? names(rule.people) : type === 'DEPT' ? rule.depts.join(', ') : 'Mọi siêu thị', chain = rule.levels.map((l, i) => `${o.words.step.toLowerCase()} ${i + 1}: ${[l.titles.join(', '), names(l.usernames)].filter(Boolean).join(', ')}`).join('; ') + (rule.hr ? `; Nhân Sự: ${rule.hr.titles.length ? `${rule.hr.titles.join(', ')} của ${rule.hr.dept}` : names(rule.hr.usernames)}` : '');
     res.json(await change(req, (c) => flow.saveRule(c, type, rule, id), 'FLOW_RULE_SAVE', `${target}: ${chain}`));
   }));
   router.post('/rules/delete', editOnly, wrap('/rules/delete', async (req, res) => {

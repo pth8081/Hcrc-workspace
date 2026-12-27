@@ -3,8 +3,8 @@
 const assert = require('assert'), kpi = require('../lib/kpiReview'), flow = require('../lib/kpiFlow');
 const U = (username, o = {}) => ({ username, name: `Tên ${username}`, dept: 'IT', posType: 'HO', jobTitle: 'x', active: true, perms: {}, ...o }), HR = { dept: 'NS', perms: { kpiManage: true } }, base = [U('nv'), U('a'), U('b'), U('c'), U('hr', HR), U('hr2', HR)];
 // Bấm lần lượt theo order; ai chưa tới lượt thì máy chủ phải từ chối. → ['người:sendTo', ...]
-function play(levels, order, { users = base, who = 'nv', passed = [] } = {}) {
-  const ctx = flow.context({ deptRules: [{ id: 1, depts: ['IT'], levels: levels.map((l, i) => ({ id: `L${i}`, titles: [], usernames: l })) }], personRules: [], storeLevels: [] }, users), me = users.find(u => u.username === who), person = { user: me, dept: me.dept, jobTitle: 'x', block: 'HO' }, out = [];
+function play(levels, order, { users = base, who = 'nv', passed = [], hr } = {}) {
+  const ctx = flow.context({ deptRules: [{ id: 1, depts: ['IT'], levels: levels.map((l, i) => ({ id: `L${i}`, titles: [], usernames: l })), hr }], personRules: [], storeLevels: [] }, users), me = users.find(u => u.username === who), person = { user: me, dept: me.dept, jobTitle: 'x', block: 'HO' }, out = [];
   let r = { status: 'REVIEW', criteria: [{ id: 'k', name: 'k', weight: 100, self: 100 }], tasks: [], passed, log: [], scoredBy: passed.length ? 'a' : null, finalScore: passed.length ? 100 : null, plan: { status: 'OK' } };
   for (const n of order) {
     const u = users.find(x => x.username === n), t = kpi.turnOf(r, person, u, ctx), go = () => kpi.approve(r, person, u, ctx, {}, { grades: [] }, 't', { rows: [{ suggest: 100 }], overflow: 0 });
@@ -23,6 +23,14 @@ eq('Phiếu đang chờ từ bản cũ đi tiếp đúng', play([['a'], ['b']], 
 eq('Quản lý cấp 1 được đánh giá: cấp 2 xác nhận, cấp 3 gửi Nhân Sự', play([['a'], ['b'], ['c']], ['a', 'hr', 'b', 'hr', 'c', 'hr'], { who: 'a' }), 'a:- hr:- b:LEVEL>c hr:- c:HR hr:DONE');
 eq('Quản lý chỉ có một cấp trên: cấp đó gửi thẳng Nhân Sự', play([['a'], ['b']], ['a', 'hr', 'b', 'hr'], { who: 'a' }), 'a:- hr:- b:HR hr:DONE');
 eq('Quản lý cấp cuối cũng là Nhân Sự: một lần bấm, ghi rõ là kiêm nhiệm', play([['a'], ['hr']], ['a', 'hr']), 'a:LEVEL>hr hr:BOTH');
+// Chọn đích danh người xác nhận bước Nhân Sự (v33.18): theo người được chọn, không theo quyền.
+const pick = (...usernames) => ({ usernames });
+eq('Chọn người không có quyền KPI: người đó xác nhận, người có quyền mà không được chọn thì không', play([['a']], ['a', 'hr', 'c'], { hr: pick('c') }), 'a:HR hr:- c:DONE');
+eq('Chọn nhiều người: ai trong số đó xác nhận cũng được', play([['a']], ['a', 'hr', 'b'], { hr: pick('c', 'b') }), 'a:HR hr:- b:DONE');
+eq('Chọn theo chức danh của phòng Nhân Sự: trưởng phòng phòng khác cùng chức danh không tính', play([['a']], ['a', 'x', 'tn'], { hr: { dept: 'NS', titles: ['Trưởng phòng'] }, users: [...base, U('tn', { dept: 'NS', jobTitle: 'Trưởng phòng' }), U('x', { dept: 'KT', jobTitle: 'Trưởng phòng' })] }), 'a:HR x:- tn:DONE');
+eq('Người được chọn đã khoá tài khoản: người có quyền làm thay, phiếu không treo', play([['a']], ['a', 'hr'], { hr: pick('c'), users: base.map(u => (u.username === 'c' ? { ...u, active: false } : u)) }), 'a:HR hr:DONE');
+eq('Người được chọn bị khoá module Đánh Giá KPI: cũng như vậy', play([['a']], ['a', 'hr'], { hr: pick('c'), users: base.map(u => (u.username === 'c' ? { ...u, perms: { moduleAccess: { kpiReview: false } } } : u)) }), 'a:HR hr:DONE');
+eq('Phiếu của chính người được chọn: người khác xác nhận', play([['a']], ['a', 'nv', 'hr'], { hr: pick('nv') }), 'a:HR nv:- hr:DONE');
 eq('Không còn Nhân Sự nào khác: không ghi nhầm là Nhân Sự xác nhận', play([['a']], ['hr', 'a'], { who: 'hr', users: [U('a'), U('hr', { perms: { kpiManage: true } })] }), 'hr:- a:END');
 const src = require('fs').readFileSync(require('path').join(__dirname, '../public/js/module-kpi.js'), 'utf8'); eq('Màn hình có đủ nút, dòng nhắc và chữ lịch sử cho mọi trường hợp', ['LEVEL', 'HR', 'DONE', 'BOTH', 'END'].filter(k => !(new RegExp(`(KPR_SEND\\.${k}\\b|\\n  ${k}: \\{ btn)`).test(src) && (src.match(new RegExp(`\\b${k}: ['\`]`, 'g')) || []).length >= 2)).join(), '');
 console.log(`\n==== ${ok}/${ok + bad} scenario(s) passed ====`); process.exit(bad ? 1 : 0);

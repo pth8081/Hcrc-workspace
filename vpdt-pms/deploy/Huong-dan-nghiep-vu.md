@@ -15835,6 +15835,16 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.18 — Cấu Hình KPI: chọn đích danh người Nhân Sự xác nhận cho từng phòng (01/01/2027)
+
+- **Bước Nhân Sự chọn được người**: ở hộp Sửa Cấu Hình Đánh Giá KPI, mục 2, bấm **Nhân Sự** rồi chọn **Theo chức danh** hoặc **Chọn người**, tick được nhiều. Làm được cho từng phòng, từng siêu thị, dòng mặc định của mọi siêu thị và từng nhóm người (Theo Người). Ví dụ: KPI của nhân viên do chuyên viên nhân sự xác nhận; KPI của các trưởng phòng thêm một dòng Theo Người, chọn trưởng phòng nhân sự.
+- **Theo chức danh** lấy người giữ chức danh đó trong phòng chọn ở ô "Chức danh thuộc phòng" (tự chọn sẵn phòng Nhân Sự), tên người đang giữ hiện ngay bên cạnh.
+- **Theo người được chọn, không theo quyền**: chỉ những người được chọn nhận phiếu, xác nhận, điều chỉnh, trả lại phiếu của phòng đó; không cần cấp thêm quyền KPI, nhưng tài khoản phải vào được module Đánh Giá KPI. Người có quyền KPI: Quản Lý mà không được chọn thì vẫn xem phiếu, vẫn tạo và khoá kỳ, không xác nhận thay được. Chọn nhiều người thì một người xác nhận là xong.
+- **Không chọn ai** thì như trước: mọi người có quyền KPI: Quản Lý hoặc Quản lý Nhân Sự đều xác nhận được. Người được chọn đã nghỉ, bị khoá tài khoản, hoặc là chính người được đánh giá thì hệ thống tạm dùng người có quyền để phiếu không bị treo, và báo ở tab Tra Cứu & Còn Thiếu.
+- **Kỳ KPI đã tạo giữ cấu hình riêng**: sửa cấu hình chung không đổi kỳ đang chạy. Muốn áp dụng cho kỳ này thì vào Đánh Giá KPI → Cấu Hình → 🗓️ Kỳ KPI, mở kỳ và sửa ở đó.
+
+**Triển khai**: copy code, `pm2 restart`, không chạy SQL, không đổi `.env`. Nhắc người dùng tải lại trang.
+
 ## v33.17 — Đánh Giá KPI: chỉ cấp quản lý cuối gửi Nhân Sự (01/01/2027)
 
 - **Nút theo đúng từng bước**: nhân viên và quản lý đều tự đánh giá phiếu của mình rồi bấm **✅ Hoàn Thành Tự Đánh Giá & Gửi Quản Lý**. Các cấp quản lý trước thấy **✅ Xác Nhận Đánh Giá**, phiếu chuyển cho cấp tiếp theo. Chỉ cấp quản lý cuối cùng thấy **📨 Xác Nhận Hoàn Thành & Gửi Nhân Sự**. Nhân Sự thấy **✅ Nhân Sự Xác Nhận Hoàn Tất**, và chỉ bấm được khi các cấp quản lý đã xong. Phòng chỉ có một cấp quản lý thì cấp đó gửi thẳng Nhân Sự.
