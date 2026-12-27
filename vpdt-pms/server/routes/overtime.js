@@ -43,7 +43,7 @@ router.use(requireAuth, blockIfMustChangePassword, (req, res, next) => {
 const guard = (allow, message) => (req, res, next) => (allow(req.freshUser) ? next() : res.status(403).json({ error: message }));
 const manageOnly = guard(canSeeManage, 'Bạn không có quyền xem mục này');
 const settleOnly = guard(canSettle, 'Cần quyền Quản Lý Công/Phép để chốt làm thêm');
-const wrap = (label, fn) => async (req, res) => { try { await fn(req, res); } catch (err) { sendCatchError(res, err, `${req.method} /api/overtime${label}`); } };
+const wrap = (label, fn) => async (req, res) => { try { await fn(req, res); } catch (err) { await gap.onError(req, err); sendCatchError(res, err, `${req.method} /api/overtime${label}`); } };
 function log(req, actionType, targetObject, description) {
   insertSystemLog({ username: req.freshUser.username, fullName: req.freshUser.name || '', ipAddress: req.ip, module: 'ATTENDANCE', actionType, targetObject: String(targetObject), description, status: 'SUCCESS' })
     .catch(e => console.error('Lỗi ghi nhật ký hệ thống (Làm Thêm):', e.message));
@@ -140,6 +140,7 @@ router.post('/preview', wrap('/preview', async (req, res) => {
 router.post('/', wrap('', async (req, res) => {
   const { c, me } = await readNew(req), day = String(req.body?.workDate || '');
   if (!ot.isDay(day)) throw new HttpError(400, 'Vui lòng chọn ngày làm thêm');
+  gap.assertReady(me.user, c.flow, 'đơn làm thêm', (m) => new HttpError(409, m), { managers: c.flow.config.steps.OVERTIME.step1, resigned: gap.resignedOf(c.profiles) }); // có bước không còn ai duyệt thì chặn gửi
   const roster = await rosterFor([me], day, day);
   const record = await withAppLock(`overtime:${me.code}`, async () => {
     const valid = ot.validateRequest(req.body, { ctx: ctxOf(me, roster, c), config: c.config, today: today(), mine: await queryOvertime({ employeeCodes: [me.code] }) });
@@ -149,8 +150,7 @@ router.post('/', wrap('', async (req, res) => {
   // Tắt bước 1: đơn vào thẳng danh sách Nhân Sự chốt, không cần ai duyệt trước.
   const approvers = record.status === 'PENDING' ? waitingFor(me, c).usernames : [];
   if (approvers.length) await notify(approvers, 'Đơn làm thêm cần bạn duyệt', text);
-  const item = view(record, me, c), notice = await gap.announce(req, { person: me.user, ctx: c.flow, label: 'đơn làm thêm', managers: record.approval?.step1 !== false, next: item.managerName || 'Nhân Sự' });
-  res.json({ ok: true, item, notice });
+  res.json({ ok: true, item: view(record, me, c) });
 }));
 router.post('/:id/cancel', wrap('/cancel', async (req, res) => {
   const c = await loadContext(req), me = myPerson(req, c);

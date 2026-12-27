@@ -133,8 +133,8 @@ const test = async (name, fn) => { try { await fn(); passed++; console.log(`PASS
     assert.strictEqual(new Date(att('BL1', '2026-12-23').clockIn).getHours(), 12, 'vẫn lưu giờ máy');
   });
   await test('Từ chối → gửi lại được; Công tác ngoài ngày vắng được duyệt → tính ngày công tác; Nghỉ đột xuất chỉ ghi nhận', async () => {
-    assert.strictEqual((await explain(ST, { workDate: '2026-12-22', type: 'SUDDEN' })).status, 200);
-    w.appData.attendanceFlow.personRules.push({ id: 2, people: ['s'], levels: [{ usernames: ['ql'] }] });
+    const lack = await explain(ST, { workDate: '2026-12-22', type: 'SUDDEN' }); assert.strictEqual(lack.status, 409); assert(lack.body.error.includes('Giám đốc siêu thị'), 'siêu thị chưa có người duyệt: chặn gửi');
+    w.appData.attendanceFlow.personRules.push({ id: 2, people: ['s'], levels: [{ usernames: ['ql'] }] }); assert.strictEqual((await explain(ST, { workDate: '2026-12-22', type: 'SUDDEN' })).status, 200);
     assert.strictEqual((await decide(QL, { employeeCode: 'BL3', workDate: '2026-12-22', approve: false, reason: 'chưa rõ' })).status, 200);
     let r = (await self(ST))['22']; assert.strictEqual(r.result, 'NEED'); assert.strictEqual(r.explain.rejectReason, 'chưa rõ');
     await explain(ST, { workDate: '2026-12-22', type: 'SUDDEN' }); await decide(QL, { employeeCode: 'BL3', workDate: '2026-12-22', approve: true });

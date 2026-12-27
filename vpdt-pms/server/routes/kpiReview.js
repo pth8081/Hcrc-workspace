@@ -123,15 +123,15 @@ async function changeMine(req, c, month, fn) {
   const fresh = kpi.newReview(me, month, e.config); checkRev(fresh, req.body?.rev ?? 0); await assertStillOpen(e); return insertReview({ ...run(fresh), createdAt: now() });
 }
 router.put('/mine', wrap('/mine', async (req, res) => { const month = readMonth(req.body?.month), c = await loadContext(req), r = await changeMine(req, c, month, (cur) => kpi.applyDraft(cur, req.body)); res.json({ review: await show(req, c, r) }); }));
-// Có cấp đánh giá đã nghỉ, khoá tài khoản: báo người gửi và quản trị viên.
-const kpiNotice = (req, c, r, label) => { const { ctx } = c.env(r.month, c.mine, r); return gap.announce(req, { person: c.mine.user, ctx, label, kpi: true, next: (kpi.nextOf(r, c.mine, ctx)?.users || []).map(u => u.name || u.username).join(', ') }); };
+// Có cấp không còn ai đánh giá, hoặc Nhân Sự được chọn không còn ai: chặn gửi.
+async function kpiReady(label) { const resigned = gap.resignedOf(await getAppDataValue('employeeProfiles')); return (next, me, e) => { gap.assertReady(me.user, e.ctx, label, (m) => new HttpError(409, `${m} Bấm Lưu Nháp để giữ phần đã nhập.`), { kpi: true, resigned }); return next; }; }
 router.post('/mine/submit', wrap('/mine/submit', async (req, res) => {
-  const month = readMonth(req.body?.month), c = await loadContext(req), r = await changeMine(req, c, month, (cur, me, e) => kpi.submit(kpi.applyDraft(cur, req.body), me, req.freshUser, e.ctx, now())), next = kpi.nextOf(r, c.mine, c.env(month, c.mine, r).ctx);
-  notify(next.users.map(u => u.username), `${c.mine.name} đã gửi phiếu KPI tháng ${vnMonth(month)}`, 'Phiếu đang chờ bạn đánh giá'); log(req, 'KPI_SUBMIT', c.mine.code, `Gửi phiếu KPI tháng ${vnMonth(month)}`); res.json({ review: await show(req, c, r), notice: await kpiNotice(req, c, r, 'phiếu KPI') });
+  const month = readMonth(req.body?.month), c = await loadContext(req), ready = await kpiReady('phiếu KPI'), r = await changeMine(req, c, month, (cur, me, e) => ready(kpi.submit(kpi.applyDraft(cur, req.body), me, req.freshUser, e.ctx, now()), me, e)), next = kpi.nextOf(r, c.mine, c.env(month, c.mine, r).ctx);
+  notify(next.users.map(u => u.username), `${c.mine.name} đã gửi phiếu KPI tháng ${vnMonth(month)}`, 'Phiếu đang chờ bạn đánh giá'); log(req, 'KPI_SUBMIT', c.mine.code, `Gửi phiếu KPI tháng ${vnMonth(month)}`); res.json({ review: await show(req, c, r) });
 }));
 router.post('/mine/plan', wrap('/mine/plan', async (req, res) => {
-  const month = readMonth(req.body?.month), c = await loadContext(req), r = await changeMine(req, c, month, (cur, me, e) => kpi.sendPlan(kpi.applyDraft(cur, req.body), me, req.freshUser, e.ctx, now()));
-  notify(kpi.nextOf(r, c.mine, c.env(month, c.mine, r).ctx).users.map(u => u.username), `${c.mine.name} đã gửi kế hoạch KPI tháng ${vnMonth(month)}`, 'Kế hoạch đang chờ bạn duyệt'); res.json({ review: await show(req, c, r), notice: await kpiNotice(req, c, r, 'kế hoạch KPI') });
+  const month = readMonth(req.body?.month), c = await loadContext(req), ready = await kpiReady('kế hoạch KPI'), r = await changeMine(req, c, month, (cur, me, e) => ready(kpi.sendPlan(kpi.applyDraft(cur, req.body), me, req.freshUser, e.ctx, now()), me, e));
+  notify(kpi.nextOf(r, c.mine, c.env(month, c.mine, r).ctx).users.map(u => u.username), `${c.mine.name} đã gửi kế hoạch KPI tháng ${vnMonth(month)}`, 'Kế hoạch đang chờ bạn duyệt'); res.json({ review: await show(req, c, r) });
 }));
 router.post('/mine/recall', wrap('/mine/recall', async (req, res) => { const month = readMonth(req.body?.month), c = await loadContext(req), r = await changeMine(req, c, month, (cur) => kpi.recall(cur, req.freshUser, now())); res.json({ review: await show(req, c, r) }); }));
 router.post('/mine/opinion', wrap('/mine/opinion', async (req, res) => {
@@ -383,7 +383,7 @@ router.post('/periods/:month/:block/:action(open|lock|reopen)', wrap('/periods/:
 }));
 // Người phê duyệt của riêng kỳ này: cùng màn hình, cùng quy tắc với Cấu Hình Đánh Giá KPI.
 const periodFlow = buildFlowRouter({
-  path: '/api/kpi-review/periods/flow', name: 'Kỳ KPI', nameOf: (req) => `${req.kpiPeriod.month} ${req.kpiPeriod.block}`, logModule: 'SYSTEM', words: kpiFlow.WORDS, context: kpiFlow.context, hrPick: kpiFlow, gapText: (steps) => `Cấp ${steps} chưa có ai đánh giá, đang bỏ qua cấp này`,
+  path: '/api/kpi-review/periods/flow', name: 'Kỳ KPI', nameOf: (req) => `${req.kpiPeriod.month} ${req.kpiPeriod.block}`, logModule: 'SYSTEM', words: kpiFlow.WORDS, context: kpiFlow.context, hrPick: kpiFlow, gapText: (steps) => `Cấp ${steps} chưa có ai đánh giá, nhân viên chưa gửi được phiếu`,
   access: (u) => (isStaff(u) ? null : 'Bạn không có quyền xem kỳ KPI'), canEdit: (u, req) => isHr(u) && req.kpiPeriod.row.status !== 'LOCKED', block: (req) => req.kpiPeriod.block, read: async (req) => req.kpiPeriod.row.flow,
   write: async (req, fn) => { const { month, block } = req.kpiPeriod; let saved; await changePeriods((list) => { const next = period.setFlow(list, month, block, fn, req.freshUser, now()); saved = period.find(next, month, block).flow; return next; }); return saved; },
   // Đánh dấu dòng khác với kỳ liền trước cùng khối, chưa có kỳ trước thì so với cấu hình chung.
@@ -393,7 +393,7 @@ periodFlow.router.get('/check', periodFlow.wrap('/check', async (req, res) => { 
 router.use('/periods/:month/:block/flow', async (req, res, next) => { try { const { month, block } = keyFrom(req), list = period.listOf(await getAppDataValue(period.CONFIG_KEY)); req.kpiPeriod = { month, block, list, row: period.must(list, month, block) }; next(); } catch (err) { sendCatchError(res, err, 'KPI flow'); } }, periodFlow.router);
 
 // Người đánh giá chung, dùng khi tạo kỳ mới: cùng dữ liệu với Cơ Cấu Tổ Chức > Cấu Hình Đánh Giá KPI (routes/kpiFlow.js).
-const commonFlow = buildFlowRouter({ path: '/api/kpi-review/flow', key: kpiFlow.CONFIG_KEY, name: 'Cấu Hình Đánh Giá KPI', logModule: 'SYSTEM', words: kpiFlow.WORDS, context: kpiFlow.context, hrPick: kpiFlow, gapText: (steps) => `Cấp ${steps} chưa có ai đánh giá, đang bỏ qua cấp này`, access: (u) => (isStaff(u) ? null : 'Bạn không có quyền xem cấu hình KPI'), canEdit: canConfig });
+const commonFlow = buildFlowRouter({ path: '/api/kpi-review/flow', key: kpiFlow.CONFIG_KEY, name: 'Cấu Hình Đánh Giá KPI', logModule: 'SYSTEM', words: kpiFlow.WORDS, context: kpiFlow.context, hrPick: kpiFlow, gapText: (steps) => `Cấp ${steps} chưa có ai đánh giá, nhân viên chưa gửi được phiếu`, access: (u) => (isStaff(u) ? null : 'Bạn không có quyền xem cấu hình KPI'), canEdit: canConfig });
 commonFlow.router.get('/check', commonFlow.wrap('/check', async (req, res) => { const person = (req.allUsers || []).find(u => u.username === String(req.query.username || '')); if (!person) throw new HttpError(404, 'Không tìm thấy nhân viên'); res.json(kpiFlow.checkOf(person, kpiFlow.context(await getAppDataValue(kpiFlow.CONFIG_KEY), req.allUsers))); }));
 router.use('/flow', commonFlow.router);
 

@@ -11,6 +11,7 @@ const flow = require('../lib/attendanceFlow');
 const kpiFlow = require('../lib/kpiFlow');
 const kpi = require('../lib/kpiReview');
 const period = require('../lib/kpiPeriod');
+const gap = require('../lib/flowApproverGap');
 
 function check({ users, profiles, balances, leaveFlow, kpiFlowConfig, kpiConfig, periods }, now = new Date()) {
   const out = new Map(), add = (reason, u, extra) => { if (!out.has(reason)) out.set(reason, []); out.get(reason).push(`${u.username} — ${u.name || ''} | ${u.dept || '(chưa có đơn vị)'}${extra ? ` | ${extra}` : ''}`); };
@@ -18,6 +19,7 @@ function check({ users, profiles, balances, leaveFlow, kpiFlowConfig, kpiConfig,
   for (const p of profiles || []) if (p.username && (!byUser.has(p.username) || p.status === 'ACTIVE')) byUser.set(p.username, p);
   const year = now.getFullYear(), hasBalance = new Set((balances || []).filter(b => Number(b.year) === year).map(b => b.employeeCode));
   const ctx = flow.context(leaveFlow, users || []), steps = flow.newApproval('LEAVE', ctx.config), kctx = kpiFlow.context(kpiFlowConfig, users || []);
+  const resigned = gap.resignedOf(profiles), gapsText = (l) => l.join('. ');
   for (const u of active) {
     const att = hasModuleAccessServer(u, 'hrAttendance'), rev = hasModuleAccessServer(u, 'kpiReview'), p = byUser.get(u.username);
     if (!att) add('Module Công & Phép đang tắt ở Phân Quyền', u);
@@ -27,6 +29,10 @@ function check({ users, profiles, balances, leaveFlow, kpiFlowConfig, kpiConfig,
     if (!['ACTIVE', 'ON_LEAVE'].includes(p.status)) add('Hồ sơ nhân viên chưa ở trạng thái đang làm việc', u, `${p.employeeCode} ${p.status || ''}`);
     if (att && !hasBalance.has(p.employeeCode)) add(`Chưa có quỹ phép năm ${year}: không đăng ký phép năm được`, u, p.employeeCode);
     if (att && !flow.waiting(u, steps, ctx).usernames.length) add('Đơn Công & Phép chưa có ai duyệt', u, p.employeeCode);
+    // Từ v33.21: bước đã khai mà không còn ai thì nhân viên bị chặn gửi.
+    const lack = att ? gap.gapsOf(u, ctx, { managers: steps.step1 !== false, hr: steps.step2 !== false, resigned }) : [], klack = rev ? gap.gapsOf(u, kctx, { kpi: true, resigned }) : [];
+    if (lack.length) add('KHÔNG GỬI ĐƯỢC đơn Công & Phép: có bước không còn người duyệt', u, gapsText(lack));
+    if (klack.length) add('KHÔNG GỬI ĐƯỢC phiếu KPI: có cấp không còn người đánh giá', u, gapsText(klack));
     if (rev && !kpiFlow.evaluatorsOf(u, kctx).length) add('KPI chưa có quản lý đánh giá', u, p.employeeCode);
   }
   const month = `${year}-${String(now.getMonth() + 1).padStart(2, '0')}`, general = [];

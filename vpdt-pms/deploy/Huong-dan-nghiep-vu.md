@@ -15835,6 +15835,17 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.21 — Công phép, làm thêm, KPI: bước không còn người duyệt thì chặn gửi; quản lý kiêm Nhân Sự có hỏi lại (28/12/2026)
+
+- **Chặn gửi khi thiếu người duyệt**: đơn nghỉ, giải trình, đi muộn về sớm, làm thêm, kế hoạch và phiếu KPI chỉ gửi được khi **mọi bước đã khai đều còn người duyệt**. Thiếu thì nhân viên thấy rõ bước nào, thiếu ai; quản trị viên nhận thông báo (mỗi chỗ một lần trong ngày). Khai thêm người vào bước đó là gửi được ngay. Trước đây (33.19) phiếu bỏ qua bước trống.
+- **Tính là không còn người**: tài khoản bị khoá, bị xoá, bị khoá màn hình duyệt, hồ sơ đã nghỉ việc, hoặc không có ai giữ chức danh đã khai. Bước Nhân Sự cũng xét: người Nhân Sự được chọn ở KPI không còn ai, hoặc không có ai có quyền.
+- **Siêu thị chưa có Giám đốc siêu thị hoặc Cửa hàng trưởng** thì nhân viên siêu thị đó chưa gửi được đơn, vì đây là bước mặc định. Cần gắn chức danh cho tài khoản hoặc thêm dòng riêng cho siêu thị đó.
+- **Không bị chặn**: phòng chưa khai người duyệt (đơn chuyển Nhân Sự như trước); bước có nhiều người mà còn ít nhất một người; phiếu của người đứng đầu; trả lời yêu cầu bổ sung của phiếu đang duyệt dở; phiếu đã gửi từ trước (vẫn đi tiếp bước sau); đổi ca (một người duyệt là xong).
+- **KPI**: quản lý cấp cuối cũng là người Nhân Sự xác nhận thì vẫn bấm một lần là xong cả hai bước, nay **có hỏi lại** nói rõ điều này trước khi hoàn tất.
+- **Ca ngày lễ**: giữ như cũ, ca có nghỉ giữa giờ thì khai là **ca gãy** để không tính giờ nghỉ.
+
+**Triển khai**: chạy `node scripts/check-hr-readiness.js` trước hoặc ngay sau khi cập nhật, xem mục **KHÔNG GỬI ĐƯỢC** và khai đủ người, rồi mới báo nhân viên dùng. Copy code, `pm2 restart`, không chạy SQL, không đổi `.env`. Nhắc người dùng tải lại trang.
+
 ## v33.20 — Checklist VSATTP: đánh giá xong vẫn để nháp, thêm và thay ảnh thoải mái trước khi nộp (28/12/2026)
 
 - **✅ Đánh Giá Xong, Để Nháp**: lưu toàn bộ bài, chưa nộp. Bài nằm ở "Bài Đang Làm Dở", ghi giờ đánh giá xong và số ảnh, có nút **🖼️ Bổ Sung Ảnh, Sửa** và **📋 Xem Lại & Nộp**.

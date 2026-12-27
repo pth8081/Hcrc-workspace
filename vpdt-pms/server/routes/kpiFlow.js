@@ -10,7 +10,7 @@ const kpi = require('../lib/kpiFlow');
 const canView = (u) => !!(u?.perms?.orgChartManage || kpi.isManager(u) || u?.perms?.kpiFlowConfigManage);
 const { router, wrap } = buildFlowRouter({
   path: '/api/kpi-flow', key: kpi.CONFIG_KEY, name: 'Cấu Hình Đánh Giá KPI', logModule: 'SYSTEM', words: kpi.WORDS, context: kpi.context, hrPick: kpi,
-  gapText: (steps) => `Cấp ${steps} chưa có ai đánh giá, đang bỏ qua cấp này`,
+  gapText: (steps) => `Cấp ${steps} chưa có ai đánh giá, nhân viên chưa gửi được phiếu`,
   access: (u) => (hasModuleAccessServer(u, 'orgChart') && hasModuleAccessServer(u, 'orgChartKpi') && canView(u) ? null : 'Bạn không có quyền xem Cấu Hình Đánh Giá KPI'),
   canEdit: (u) => !!(u?.perms?.orgChartManage || u?.perms?.kpiFlowConfigManage || u?.perms?.kpiManage)
 });
