@@ -24,10 +24,11 @@ function hrOf(person, ctx) {
 const isHrOf = (person, user, ctx) => hrOf(person, ctx).users.some(u => u.username === user.username);
 
 // KPI của một người do ai đánh giá, để hiện ở ô tra cứu.
-function checkOf(person, ctx) {
+function checkOf(person, ctx, profiles) {
+  const gap = require('./flowApproverGap');
   const chain = evaluatorsOf(person, ctx).map(x => ({ step: x.step, names: x.users.map(u => `${u.name || u.username}${u.jobTitle ? `, ${u.jobTitle}` : ''}`) }));
   const hr = hrOf(person, ctx); chain.push({ hr: true, names: hr.picked ? hr.users.map(u => `${u.name || u.username}${u.jobTitle ? `, ${u.jobTitle}` : ''}`) : ['Nhân Sự'], nobody: !hr.users.length });
-  return { name: person.name || person.username, dept: person.dept || '', reason: flow.planOf(person, ctx).reason, kinds: [{ kind: 'KPI', label: 'Đánh giá KPI', chain }] };
+  return { name: person.name || person.username, dept: person.dept || '', reason: flow.planOf(person, ctx).reason, blocked: gap.gapsOf(person, ctx, { kpi: true, resigned: gap.resignedOf(profiles) }).join('. '), kinds: [{ kind: 'KPI', label: 'Đánh giá KPI', chain }] };
 }
 
 module.exports = { hrOf, isHrOf, namedHr, isManager, CONFIG_KEY, WORDS, OPTS, context, evaluatorsOf, checkOf };

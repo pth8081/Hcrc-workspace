@@ -389,12 +389,12 @@ const periodFlow = buildFlowRouter({
   // Đánh dấu dòng khác với kỳ liền trước cùng khối, chưa có kỳ trước thì so với cấu hình chung.
   extra: async (req, config) => { const { month, block, list } = req.kpiPeriod, prev = list.filter(p => p.block === block && p.month < month).sort((a, b) => b.month.localeCompare(a.month))[0]; return { changed: period.changedRules(config, flow.resolveConfig(prev ? prev.flow : await getAppDataValue(kpiFlow.CONFIG_KEY))), changedText: prev ? `Khác kỳ tháng ${vnMonth(prev.month)}` : 'Khác cấu hình chung' }; }
 });
-periodFlow.router.get('/check', periodFlow.wrap('/check', async (req, res) => { const person = (req.allUsers || []).find(u => u.username === String(req.query.username || '')); if (!person) throw new HttpError(404, 'Không tìm thấy nhân viên'); res.json(kpiFlow.checkOf(person, kpiFlow.context(req.kpiPeriod.row.flow, req.allUsers))); }));
+periodFlow.router.get('/check', periodFlow.wrap('/check', async (req, res) => { const person = (req.allUsers || []).find(u => u.username === String(req.query.username || '')); if (!person) throw new HttpError(404, 'Không tìm thấy nhân viên'); res.json(kpiFlow.checkOf(person, kpiFlow.context(req.kpiPeriod.row.flow, req.allUsers), await getAppDataValue('employeeProfiles'))); }));
 router.use('/periods/:month/:block/flow', async (req, res, next) => { try { const { month, block } = keyFrom(req), list = period.listOf(await getAppDataValue(period.CONFIG_KEY)); req.kpiPeriod = { month, block, list, row: period.must(list, month, block) }; next(); } catch (err) { sendCatchError(res, err, 'KPI flow'); } }, periodFlow.router);
 
 // Người đánh giá chung, dùng khi tạo kỳ mới: cùng dữ liệu với Cơ Cấu Tổ Chức > Cấu Hình Đánh Giá KPI (routes/kpiFlow.js).
 const commonFlow = buildFlowRouter({ path: '/api/kpi-review/flow', key: kpiFlow.CONFIG_KEY, name: 'Cấu Hình Đánh Giá KPI', logModule: 'SYSTEM', words: kpiFlow.WORDS, context: kpiFlow.context, hrPick: kpiFlow, gapText: (steps) => `Cấp ${steps} chưa có ai đánh giá, nhân viên chưa gửi được phiếu`, access: (u) => (isStaff(u) ? null : 'Bạn không có quyền xem cấu hình KPI'), canEdit: canConfig });
-commonFlow.router.get('/check', commonFlow.wrap('/check', async (req, res) => { const person = (req.allUsers || []).find(u => u.username === String(req.query.username || '')); if (!person) throw new HttpError(404, 'Không tìm thấy nhân viên'); res.json(kpiFlow.checkOf(person, kpiFlow.context(await getAppDataValue(kpiFlow.CONFIG_KEY), req.allUsers))); }));
+commonFlow.router.get('/check', commonFlow.wrap('/check', async (req, res) => { const person = (req.allUsers || []).find(u => u.username === String(req.query.username || '')); if (!person) throw new HttpError(404, 'Không tìm thấy nhân viên'); res.json(kpiFlow.checkOf(person, kpiFlow.context(await getAppDataValue(kpiFlow.CONFIG_KEY), req.allUsers), await getAppDataValue('employeeProfiles'))); }));
 router.use('/flow', commonFlow.router);
 
 // ===== Báo cáo KPI =====

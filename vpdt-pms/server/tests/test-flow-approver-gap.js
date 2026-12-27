@@ -60,6 +60,16 @@ const eq = assert.strictEqual;
   await test('KPI: người Nhân Sự được chọn gửi phiếu của chính mình thì không báo là đã nghỉ', async () => {
     openKpi({ deptRules: [{ id: 1, depts: ['Nhân Sự'], levels: [lv('A', [], ['gd'])], hr: { dept: '', titles: [], usernames: ['ns'] } }], personRules: [], storeLevels: [] }); const r = await submitKpi('ns'); eq(r.status, 200, r.error); assert(!r.notice, r.notice); eq(admin().length, 0);
   });
+  await test('KPI: người Nhân Sự duy nhất được chọn gửi phiếu của mình khi không ai có quyền KPI thì vẫn gửi được', async () => {
+    openKpi({ deptRules: [{ id: 1, depts: ['Nhân Sự'], levels: [lv('A', [], ['gd'])], hr: { dept: '', titles: [], usernames: ['ns'] } }], personRules: [], storeLevels: [] }); set('hr', false); const r = await submitKpi('ns'); eq(r.status, 200, r.error);
+  });
+  await test('Lệnh kiểm tra trước khi lên bản (check-hr-readiness) nêu đúng những người máy chủ chặn', async () => {
+    const { check } = require('../scripts/check-hr-readiness'), who = ['nv', 'tp', 'gd', 'st', 'gs', 'ns'];
+    for (const gone of [[], ['tp'], ['gs'], ['gd'], ['tp', 'gd', 'gs'], ['hr']]) {
+      for (const n of ['tp', 'gd', 'gs', 'hr']) set(n, !gone.includes(n)); const live = who.filter(n => get(n).active), listed = [...check({ users: w.appData.users, profiles: w.appData.employeeProfiles, balances: [], leaveFlow: w.appData.attendanceFlow }).people].filter(([k]) => /KHÔNG GỬI ĐƯỢC phiếu Công/.test(k)).flatMap(([, v]) => v.map(x => x.split(' ')[0])).filter(n => live.includes(n)).sort().join(); col.leaveRequests = [];
+      const blocked = []; for (const n of live) { const r = await leave(n, '22'); if (r.status === 409) blocked.push(n); else eq(r.status, 200, `${n}: ${r.error}`); } eq(listed, blocked.sort().join(), `nghỉ: ${gone}`);
+    }
+  });
   await test('KPI: quản lý cấp cuối cũng là người Nhân Sự duy nhất được chọn vẫn ghi được mã khen thưởng, người có quyền KPI phê duyệt', async () => {
     openKpi(rules([lv('A', [], ['tp'])], { dept: '', titles: [], usernames: ['tp'] })); const r = await api('tp', 'POST', '/kpi-review/events', { employeeCode: CODE.nv, date: day('10'), code: 'm1', percent: 5, note: 'tốt' }); eq(r.status, 200, r.error); assert(notes.some(n => n.to === 'hr' && /khen thưởng/.test(n.title)));
   });

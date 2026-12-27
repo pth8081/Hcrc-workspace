@@ -74,7 +74,7 @@ function planOf(person, ctx) {
     const titles = [...new Set(levels.flatMap(l => l.titles))];
     reason = !levels.length ? (source === 'STORE' ? 'Siêu thị chưa có cấu hình' : 'Phòng chưa có cấu hình') : mine >= 0 ? ctx.words.selfReason : all.some(us => us.length) ? ctx.words.lockedReason : titles.length ? `Chưa có ai giữ chức danh ${titles.join(', ')}` : ctx.words.goneReason;
   }
-  // Bước (sau chỗ của chính người này) không còn ai duyệt: phiếu bỏ qua bước đó, phải báo để khai lại.
+  // Bước (sau chỗ của chính người này) không còn ai duyệt: chặn gửi phiếu mới (lib/flowApproverGap.js); phiếu đã gửi thì bỏ qua bước đó.
   return { steps, source, reason, self: mine >= 0, gaps: steps.filter((x, i) => i > mine && !x.users.length).map(x => x.no) };
 }
 

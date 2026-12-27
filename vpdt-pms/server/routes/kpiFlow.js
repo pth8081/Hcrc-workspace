@@ -19,7 +19,7 @@ const { router, wrap } = buildFlowRouter({
 router.get('/check', wrap('/check', async (req, res) => {
   const ctx = kpi.context(await getAppDataValue(kpi.CONFIG_KEY), req.allUsers), person = (req.allUsers || []).find(u => u.username === String(req.query.username || ''));
   if (!person) throw new HttpError(404, 'Không tìm thấy nhân viên');
-  res.json(kpi.checkOf(person, ctx));
+  res.json(kpi.checkOf(person, ctx, await getAppDataValue('employeeProfiles')));
 }));
 
 module.exports = router;

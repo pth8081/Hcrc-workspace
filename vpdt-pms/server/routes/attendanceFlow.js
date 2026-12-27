@@ -5,6 +5,7 @@ const { hasModuleAccessServer } = require('../lib/recordViewScope');
 const { HttpError } = require('../lib/httpErrors');
 const { buildFlowRouter } = require('../lib/flowConfigRouter');
 const flow = require('../lib/attendanceFlow');
+const gap = require('../lib/flowApproverGap');
 
 const canManage = (u) => !!(u?.perms?.admin || u?.perms?.hrAttendanceManage) && hasModuleAccessServer(u, 'hrAttendanceManageTab');
 const { router, wrap, change } = buildFlowRouter({
@@ -28,7 +29,7 @@ router.get('/check', wrap('/check', async (req, res) => {
     if (k === 'OVERTIME' || !chain.length || (s.step2 && hr.length && !last.users.every(flow.isHr))) chain.push({ hr: true, names: ['Nhân Sự'], nobody: !hr.length });
     return { kind: k, label, chain };
   });
-  res.json({ name: person.name || person.username, dept: person.dept || '', reason: plan.reason, kinds });
+  res.json({ name: person.name || person.username, dept: person.dept || '', reason: plan.reason, blocked: gap.gapsOf(person, ctx, { managers: Object.values(ctx.config.steps).some(s => s.step1), resigned: gap.resignedOf(await getAppDataValue('employeeProfiles')) }).join('. '), kinds });
 }));
 
 module.exports = router;

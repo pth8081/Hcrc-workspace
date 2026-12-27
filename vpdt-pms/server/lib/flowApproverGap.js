@@ -93,8 +93,9 @@ function gapsOf(person, ctx, { kpi = false, managers = true, hr = true, resigned
   if (!person) return [];
   const gaps = managers ? skippedOf(person, ctx, resigned) : []; if (!hr) return gaps;
   // Người Nhân Sự duy nhất lại chính là người gửi thì không phải bước đó hết người: không tính.
-  if (kpi && kpiFlow.hrOf(person, ctx).lost) { const { rule } = flow.ruleOf(person, ctx.config), x = rule ? rule.hr : ctx.config.storeHr, r = checkLevel(x, x.dept ? [x.dept] : [], ctx, canHr(ctx)), who = [...r.gone, ...r.locked]; gaps.push(`Nhân Sự: ${who.length ? who.join('; ') : `chưa có ai giữ chức danh ${x.titles.join(', ')}`}`); }
-  else { const x = kpi && kpiFlow.hrOf(person, ctx).picked ? kpiFlow.hrOf(person, ctx).users : flow.hrUsers(ctx); if (x.every(u => resigned.has(u.username))) gaps.push(`Nhân Sự: ${x.length ? x.map(u => `${nameOf(u)} ${LEFT_JOB}`).join('; ') : `chưa có ai có quyền ${kpi ? 'KPI: Quản Lý' : 'Quản Lý Công/Phép'}`}`); }
+  const { rule } = flow.ruleOf(person, ctx.config), chosen = !kpi ? null : rule ? rule.hr : flow.isStore(person) ? ctx.config.storeHr : null;
+  if (kpi && kpiFlow.hrOf(person, ctx).lost) { const x = chosen, r = checkLevel(x, x.dept ? [x.dept] : [], ctx, canHr(ctx)), who = [...r.gone, ...r.locked]; gaps.push(`Nhân Sự: ${who.length ? who.join('; ') : `chưa có ai giữ chức danh ${x.titles.join(', ')}`}`); }
+  else { const x = chosen ? kpiFlow.namedHr(chosen, ctx) : flow.hrUsers(ctx); if (x.every(u => resigned.has(u.username))) gaps.push(`Nhân Sự: ${x.length ? x.map(u => `${nameOf(u)} ${LEFT_JOB}`).join('; ') : `chưa có ai có quyền ${kpi ? 'KPI: Quản Lý' : 'Quản Lý Công/Phép'}`}`); }
   return gaps;
 }
 // Chặn gửi cho tới khi mọi bước đã khai đều có người duyệt (v33.21). makeError(câu): lỗi của nơi gọi. Thiếu thì ném lỗi, onError báo quản trị viên.
