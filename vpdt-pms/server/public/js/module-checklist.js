@@ -262,6 +262,7 @@ function startChecklistExecuteScopeSubmission() {
   startChecklistSubmission(templateId, storeCode);
 }
 async function startChecklistSubmission(templateId, storeCode) {
+  if (!await checklistLeaveActive()) return;
   try {
     const result = await callWorkflowStyleAction('/api/checklist/submissions/start', { templateId: Number(templateId), storeCode });
     checklistApplySubmissionUpdate(result.item);
@@ -271,16 +272,21 @@ async function startChecklistSubmission(templateId, storeCode) {
 // Bài VSATTP: lấy bản mới nhất trước khi mở, vì có thể đã chấm tiếp ở máy khác. → true nếu mở được
 async function resumeChecklistSubmission(submissionId) {
   const id = Number(submissionId), sub = (DB.checklistSubmissions || []).find(s => s.id === id);
+  if (checklistActiveSubmission?.id === id && checklistIsAudit()) { document.getElementById('checklistSubmissionFormWrap').scrollIntoView({ behavior: 'smooth', block: 'start' }); return true; } // đang mở sẵn: giữ nguyên phần đang gõ
+  if (!await checklistLeaveActive()) return false;
   if ((DB.checklistTemplates || []).find(t => t.id === sub?.templateId)?.templateKind !== 'DEDUCTION') { openChecklistSubmissionForm(id); return true; }
   try {
     const item = await fetchMyChecklist(id); checklistApplySubmissionUpdate(item);
     if (item.status !== 'DRAFT') { renderChecklistExecuteTab(); alert('Bài này đã được nộp ở máy khác, chỉ xem được ở tab Kết Quả & Phản Hồi.'); return false; }
-  } catch (err) { alert('⛔ ' + err.message); return false; }
+  } catch (err) {
+    if (err.status === 404) { DB.checklistSubmissions = DB.checklistSubmissions.filter(s => s.id !== id); renderChecklistExecuteTab(); }
+    alert('⛔ ' + err.message); return false;
+  }
   openChecklistSubmissionForm(id); return true;
 }
 async function fetchMyChecklist(id) {
   const res = await fetch(`/api/checklist/submissions/${id}/mine`); if (res.status === 401) handleSessionExpired();
-  const d = await res.json().catch(() => ({})); if (!res.ok) throw new Error(d.error || 'Không tải được bài, vui lòng kiểm tra mạng rồi thử lại'); return d.item;
+  const d = await res.json().catch(() => ({})); if (!res.ok) throw Object.assign(new Error(d.error || 'Không tải được bài, vui lòng kiểm tra mạng rồi thử lại'), { status: res.status }); return d.item;
 }
 async function reviewChecklistSubmission(submissionId) { if (await resumeChecklistSubmission(submissionId) && checklistActiveSubmission?.id === Number(submissionId)) enterChecklistReviewMode(); }
 // Huỷ bài Nháp của CHÍNH MÌNH — mới 11/2026 (xem chú thích ở myDrafts/renderChecklistExecuteTab()).
@@ -289,6 +295,7 @@ async function cancelChecklistSubmission(submissionId) {
   try {
     await callWorkflowStyleAction(`/api/checklist/submissions/${Number(submissionId)}/delete`, {});
     DB.checklistSubmissions = (DB.checklistSubmissions || []).filter(s => s.id !== Number(submissionId));
+    if (checklistActiveSubmission?.id === Number(submissionId)) closeChecklistSubmissionForm();
     renderChecklistExecuteTab();
   } catch (err) { alert('⛔ ' + err.message); }
 }
@@ -316,23 +323,44 @@ const checklistIsAudit = () => checklistActiveTemplateForSubmission?.templateKin
 let checklistPhotoBusy = 0; // số lượt ảnh đang tải lên
 function checklistPhotosPending() { if (checklistPhotoBusy) alert('⏳ Ảnh đang tải lên, vui lòng chờ xong rồi bấm lại.'); return checklistPhotoBusy > 0; }
 let checklistEdits = 0; // số lần sửa điểm, chữ chưa lưu
-// Lưu nội dung bài VSATTP. Chữ gõ thêm trong lúc chờ vẫn giữ trên màn hình và còn tính là chưa lưu.
-async function checklistStoreDraft(extra) {
-  const sub = checklistActiveSubmission, at = checklistEdits, { item } = await callWorkflowStyleAction(`/api/checklist/submissions/${sub.id}/answers`, { ...checklistAnswersOrDeductionsPayload(), ...extra });
-  sub.rev = item.rev; if (item.evaluatedAt) sub.evaluatedAt = item.evaluatedAt; if (checklistActiveSubmission === sub) checklistEdits = Math.max(0, checklistEdits - at);
-  return item;
+const checklistSaveIds = new Set(); // các lượt lưu từ chính cửa sổ này
+let checklistSaving = Promise.resolve(); // các lượt lưu xếp hàng, lượt sau dùng rev của lượt trước
+// Gửi nội dung bài VSATTP (answers hoặc finalize). Bị báo bản cũ mà lượt lưu cuối trên máy chủ là của chính cửa sổ này (mạng yếu, mất phản hồi) thì lấy rev mới và gửi lại.
+async function checklistSend(sub, path, extra) {
+  const go = () => { const saveId = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`; checklistSaveIds.add(saveId); return callWorkflowStyleAction(`/api/checklist/submissions/${sub.id}/${path}`, { deductions: sub.deductions || [], rev: sub.rev || 0, saveId, ...extra }); };
+  try { return (await go()).item; } catch (err) {
+    const now = await fetchMyChecklist(sub.id).catch(() => null);
+    if (!now || !checklistSaveIds.has(now.saveId)) throw err;
+    if (now.status !== 'DRAFT') { if (path === 'finalize') return now; throw err; } // đã nộp xong, chỉ mất phản hồi
+    if ((now.rev || 0) === (sub.rev || 0)) throw err;
+    sub.rev = now.rev; return (await go()).item;
+  }
+}
+// Lưu nháp. Chữ gõ thêm trong lúc chờ vẫn giữ trên màn hình và còn tính là chưa lưu.
+function checklistStoreDraft(extra) {
+  const sub = checklistActiveSubmission, run = async () => {
+    const at = checklistEdits, item = await checklistSend(sub, 'answers', extra);
+    sub.rev = item.rev; if (item.evaluatedAt) sub.evaluatedAt = item.evaluatedAt; if (checklistActiveSubmission === sub) checklistEdits = Math.max(0, checklistEdits - at);
+    return item;
+  }, job = checklistSaving.then(run); checklistSaving = job.catch(() => {}); return job;
+}
+// Khoá ô nhập trong lúc lưu rồi đóng, để không gõ thêm phần sẽ bị mất.
+async function checklistFrozen(fn) { const el = document.getElementById('checklistSubmissionFormWrap'); el.inert = true; try { return await fn(); } finally { el.inert = false; } }
+// Rời bài VSATTP đang mở (đóng, mở bài khác): lưu phần chưa lưu. → false: ở lại bài.
+async function checklistLeaveActive() {
+  if (!checklistActiveSubmission || !checklistIsAudit()) return true;
+  if (checklistPhotosPending()) return false;
+  if (checklistEdits) try { await checklistFrozen(() => checklistStoreDraft()); } catch (err) { return confirm(`Chưa lưu được nháp: ${err.message}\nVẫn đóng bài? Phần vừa nhập có thể bị mất.`); }
+  return true;
 }
 // Nút Đóng: bài VSATTP tự lưu nháp trước khi đóng.
 async function leaveChecklistSubmissionForm() {
-  if (checklistIsAudit()) {
-    if (checklistPhotosPending()) return;
-    if (checklistEdits) try { await checklistStoreDraft(); } catch (err) { if (!confirm(`Chưa lưu được nháp: ${err.message}\nVẫn đóng bài? Phần vừa nhập có thể bị mất.`)) return; }
-  }
+  if (!await checklistLeaveActive()) return;
   closeChecklistSubmissionForm(); renderChecklistExecuteTab();
 }
 async function completeChecklistEvaluation() {
   if (checklistPhotosPending()) return;
-  try { await checklistStoreDraft({ done: true }); } catch (err) { return alert('⛔ ' + err.message); }
+  try { await checklistFrozen(() => checklistStoreDraft({ done: true })); } catch (err) { return alert('⛔ ' + err.message); }
   closeChecklistSubmissionForm(); renderChecklistExecuteTab();
   document.getElementById('checklistExecuteListWrap')?.scrollIntoView({ block: 'start' });
   alert('✅ Đã lưu nháp, chưa nộp. Bạn mở lại ở "Bài Đang Làm Dở" để thêm hoặc thay ảnh, sửa điểm, rồi bấm Xem Lại & Nộp khi đã chắc chắn.');
@@ -680,7 +708,7 @@ function updateChecklistAnswerDeadline(questionId, value) {
 }
 function checklistAnswersOrDeductionsPayload() {
   const sub = checklistActiveSubmission, template = checklistActiveTemplateForSubmission;
-  return template.templateKind === 'DEDUCTION' ? { deductions: sub.deductions || [], rev: sub.rev || 0 } : { answers: sub.answers };
+  return template.templateKind === 'DEDUCTION' ? { deductions: sub.deductions || [] } : { answers: sub.answers };
 }
 async function saveChecklistAnswersDraft() {
   try {
@@ -739,8 +767,9 @@ async function finalizeChecklistSubmission() {
     // màn hình. Gửi kèm answers/deductions hiện tại (cùng payload dùng cho saveChecklistAnswersDraft())
     // để server luôn chấm đúng trên dữ liệu MỚI NHẤT, không phụ thuộc người dùng có nhớ bấm Lưu Nháp
     // trước đó hay không.
-    const result = await callWorkflowStyleAction(`/api/checklist/submissions/${checklistActiveSubmission.id}/finalize`, checklistAnswersOrDeductionsPayload());
-    checklistApplySubmissionUpdate(result.item);
+    if (checklistIsAudit()) await checklistSaving;
+    const item = checklistIsAudit() ? await checklistFrozen(() => checklistSend(checklistActiveSubmission, 'finalize')) : (await callWorkflowStyleAction(`/api/checklist/submissions/${checklistActiveSubmission.id}/finalize`, checklistAnswersOrDeductionsPayload())).item;
+    checklistApplySubmissionUpdate(item);
     closeChecklistSubmissionForm();
     renderChecklistExecuteTab();
     alert('✅ Đã nộp bài.');

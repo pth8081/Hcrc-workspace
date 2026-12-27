@@ -326,8 +326,9 @@ router.post('/submissions/:id/answers', async (req, res) => {
       assertCanContinueChecklistSubmission(req.freshUser, template);
       assertChecklistRev(sub, req.body?.rev);
       if (template.templateKind === 'DEDUCTION') {
+        // saveId: lượt lưu cuối là của cửa sổ nào; mất phản hồi mạng thì trình duyệt nhận ra lượt của chính mình.
         return {
-          ...sub, rev: (sub.rev || 0) + 1, deductions: checklist.sanitizeChecklistDeductions(req.body?.deductions, template, sub.deductions),
+          ...sub, rev: (sub.rev || 0) + 1, saveId: String(req.body?.saveId || '').slice(0, 40), deductions: checklist.sanitizeChecklistDeductions(req.body?.deductions, template, sub.deductions),
           // Đánh giá xong nhưng vẫn để nháp, bổ sung và thay ảnh được cho tới khi nộp (v33.20).
           ...(req.body?.done === true ? { evaluatedAt: checklist.nowVN() } : {})
         };
@@ -477,7 +478,7 @@ router.post('/submissions/:id/finalize', async (req, res) => {
         : checklist.computeChecklistScoring(template, sanitized.answers);
       checklist.assertReadyToFinalize(scoring);
       return {
-        ...sub, ...sanitized, status: 'SUBMITTED', submittedAt: checklist.nowVN(),
+        ...sub, ...sanitized, ...(req.body?.saveId ? { saveId: String(req.body.saveId).slice(0, 40) } : {}), status: 'SUBMITTED', submittedAt: checklist.nowVN(),
         totalScore: scoring.totalScore, maxPossibleScore: scoring.maxPossibleScore,
         scorePercent: scoring.scorePercent, hasCriticalFail: scoring.hasCriticalFail, isPassed: scoring.isPassed,
         // answeredCount/passedCount/totalVisibleCount (11/2026 ĐỢT 2) — null cho DEDUCTION (không có khái

@@ -15843,6 +15843,7 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 - **Tránh nộp nhầm**: bài VSATTP không còn nút Nộp Bài cạnh nút Lưu Nháp, muốn nộp phải qua màn Xem Lại và đồng ý ở câu hỏi xác nhận. Bấm Huỷ ở câu hỏi thì bài vẫn là nháp và được lưu.
 - **Không mất chữ đang nhập**: thêm, thay hoặc xoá ảnh không làm mất phần vừa gõ; đóng bài thì tự lưu nháp.
 - **Chấm trên điện thoại, chèn ảnh trên máy tính**: mở lại bài nháp luôn lấy bản mới nhất. Nếu hai máy cùng mở một bài và cùng sửa, máy giữ bản cũ được báo "vừa được sửa ở máy khác" và phải mở lại bài, không ghi đè phần đã chấm.
+- **Mạng yếu**: lưu hoặc nộp mà mất phản hồi thì trình duyệt tự kiểm tra và gửi tiếp, không báo nhầm là sửa ở máy khác. Đang mở một bài mà mở bài khác thì bài đang mở được lưu trước.
 - **Bài để nháp chưa tính vào báo cáo**. Báo cáo tính theo ngày nộp, nên bài của tháng nào cần nộp trong tháng đó.
 - Checklist Thường của siêu thị giữ cách làm như cũ, vẫn mở thẳng camera.
 
