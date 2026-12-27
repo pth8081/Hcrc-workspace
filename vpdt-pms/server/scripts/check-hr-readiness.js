@@ -1,0 +1,55 @@
+// Script CHỈ ĐỌC: liệt kê nhân viên chưa dùng được Công & Phép hoặc Đánh Giá KPI dù đã có quyền truy cập module, và lý do.
+//
+// Chạy (từ thư mục server/):
+//   node scripts/check-hr-readiness.js            -> đếm theo từng lý do, kèm tối đa 20 người mỗi mục
+//   node scripts/check-hr-readiness.js --all      -> liệt kê đủ
+'use strict';
+const { getAppDataValue } = require('../lib/appData');
+const { getAllForCollection } = require('../lib/recordStore');
+const { hasModuleAccessServer } = require('../lib/recordViewScope');
+const flow = require('../lib/attendanceFlow');
+const kpiFlow = require('../lib/kpiFlow');
+const kpi = require('../lib/kpiReview');
+const period = require('../lib/kpiPeriod');
+
+function check({ users, profiles, balances, leaveFlow, kpiFlowConfig, kpiConfig, periods }, now = new Date()) {
+  const out = new Map(), add = (reason, u, extra) => { if (!out.has(reason)) out.set(reason, []); out.get(reason).push(`${u.username} — ${u.name || ''} | ${u.dept || '(chưa có đơn vị)'}${extra ? ` | ${extra}` : ''}`); };
+  const active = (users || []).filter(u => u.active !== false && !u.perms?.admin), byUser = new Map();
+  for (const p of profiles || []) if (p.username && (!byUser.has(p.username) || p.status === 'ACTIVE')) byUser.set(p.username, p);
+  const year = now.getFullYear(), hasBalance = new Set((balances || []).filter(b => Number(b.year) === year).map(b => b.employeeCode));
+  const ctx = flow.context(leaveFlow, users || []), steps = flow.newApproval('LEAVE', ctx.config), kctx = kpiFlow.context(kpiFlowConfig, users || []);
+  for (const u of active) {
+    const att = hasModuleAccessServer(u, 'hrAttendance'), rev = hasModuleAccessServer(u, 'kpiReview'), p = byUser.get(u.username);
+    if (!att) add('Module Công & Phép đang tắt ở Phân Quyền', u);
+    if (!rev) add('Module Đánh Giá KPI đang tắt ở Phân Quyền', u);
+    if (!att && !rev) continue;
+    if (!p) { add('Tài khoản chưa gắn hồ sơ nhân viên: không nộp đơn, không làm phiếu KPI được', u); continue; }
+    if (!['ACTIVE', 'ON_LEAVE'].includes(p.status)) add('Hồ sơ nhân viên chưa ở trạng thái đang làm việc', u, `${p.employeeCode} ${p.status || ''}`);
+    if (att && !hasBalance.has(p.employeeCode)) add(`Chưa có quỹ phép năm ${year}: không đăng ký phép năm được`, u, p.employeeCode);
+    if (att && !flow.waiting(u, steps, ctx).usernames.length) add('Đơn Công & Phép chưa có ai duyệt', u, p.employeeCode);
+    if (rev && !kpiFlow.evaluatorsOf(u, kctx).length) add('KPI chưa có quản lý đánh giá', u, p.employeeCode);
+  }
+  const month = `${year}-${String(now.getMonth() + 1).padStart(2, '0')}`, general = [];
+  if (!active.some(u => flow.isHr(u) && flow.canOpenApprove(u))) general.push('Chưa có ai giữ quyền Quản Lý Chấm Công & Phép Năm: đơn không qua được bước Nhân Sự.');
+  if (!active.some(u => kpiFlow.isManager(u))) general.push('Chưa có ai giữ quyền KPI: Quản Lý: phiếu KPI không chốt được.');
+  if (!kpi.resolveConfig(kpiConfig).open) general.push('KPI chưa mở cho nhân viên ở Cấu Hình KPI.');
+  for (const b of ['HO', 'STORE']) if (period.find(periods, month, b)?.status !== 'OPEN') general.push(`Chưa mở kỳ KPI tháng ${period.vnMonth(month)} của ${period.BLOCKS[b]}.`);
+  return { total: active.length, people: out, general };
+}
+
+async function main() {
+  const all = process.argv.includes('--all');
+  const [users, profiles, balances, leaveFlow, kpiFlowConfig, kpiConfig, periods] = await Promise.all([getAppDataValue('users'), getAppDataValue('employeeProfiles'), getAllForCollection('leaveBalances'), getAppDataValue(flow.CONFIG_KEY), getAppDataValue(kpiFlow.CONFIG_KEY), getAppDataValue(kpi.CONFIG_KEY), getAppDataValue(period.CONFIG_KEY)]);
+  const r = check({ users, profiles, balances, leaveFlow, kpiFlowConfig, kpiConfig, periods });
+  console.log(`Đã xét ${r.total} tài khoản đang hoạt động (không tính Quản Trị).`);
+  if (r.general.length) console.log(`\n=== Việc chung cần làm\n${r.general.map(x => `- ${x}`).join('\n')}`);
+  for (const [reason, list] of r.people) {
+    console.log(`\n=== ${reason}: ${list.length} người`);
+    console.log((all ? list : list.slice(0, 20)).map(x => `  ${x}`).join('\n'));
+    if (!all && list.length > 20) console.log(`  ... còn ${list.length - 20} người, thêm --all để xem đủ`);
+  }
+  if (!r.people.size && !r.general.length) console.log('Mọi tài khoản đều dùng được.');
+  return 0;
+}
+if (require.main === module) main().then(c => process.exit(c)).catch(err => { console.error('⛔', err.message); process.exit(1); });
+module.exports = { check };

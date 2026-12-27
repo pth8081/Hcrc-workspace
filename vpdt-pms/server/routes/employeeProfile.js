@@ -95,7 +95,7 @@ function vnTime(str) {
 }
 function vnDateOnly(str) {
   const d = parseVNDateTime(str);
-  return d ? d.toISOString().slice(0, 10) : (str || '').slice(0, 10);
+  return d ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` : (str || '').slice(0, 10); // ngày theo giờ máy: đổi sang UTC sẽ lùi 1 ngày với việc làm trước 7 giờ sáng
 }
 
 function requireProfileManage(req, res, next) {

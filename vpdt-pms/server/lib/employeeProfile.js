@@ -1958,7 +1958,7 @@ function parseVNDateTimeLocal(str) {
 }
 function vnDateOnlyLocal(str) {
   const d = parseVNDateTimeLocal(str);
-  return d ? d.toISOString().slice(0, 10) : '';
+  return d ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` : ''; // ngày theo giờ máy: đổi sang UTC sẽ lùi 1 ngày với việc làm trước 7 giờ sáng
 }
 function isInDateRange(dateStr, from, to) {
   if (!dateStr) return false;

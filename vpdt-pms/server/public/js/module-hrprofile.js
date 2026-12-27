@@ -1101,7 +1101,7 @@ function hrpfMondayOfWeek(d) {
   const day = date.getDay();
   const diff = day === 0 ? -6 : 1 - day;
   date.setDate(date.getDate() + diff);
-  return date.toISOString().slice(0, 10);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
 function hrpfSundayOfWeek(mondayStr) {
   const date = new Date(mondayStr);

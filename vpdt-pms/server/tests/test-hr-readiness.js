@@ -1,0 +1,23 @@
+// scripts/check-hr-readiness.js: mỗi lý do khiến nhân viên có quyền module mà vẫn chưa dùng được phải được nêu đúng người.
+const assert = require('assert');
+const { check } = require('../scripts/check-hr-readiness');
+const now = new Date(2026, 11, 27);
+const U = (username, o = {}) => ({ username, name: username.toUpperCase(), dept: 'ST A', posType: 'STORE', jobTitle: 'Nhân viên', active: true, perms: {}, ...o });
+const users = [U('gd', { jobTitle: 'Giám đốc siêu thị' }), U('hr', { dept: 'Nhân Sự', posType: 'HO', perms: { hrAttendanceManage: true, kpiManage: true } }), U('ok'), U('nophep'), U('nohoso'), U('tat', { perms: { moduleAccess: { hrAttendance: false, kpiReview: false } } }), U('khoa', { active: false }), U('ad', { perms: { admin: true } })];
+const profiles = ['gd', 'hr', 'ok', 'nophep', 'tat'].map(u => ({ username: u, employeeCode: `M_${u}`, status: 'ACTIVE' }));
+const balances = ['gd', 'hr', 'ok'].map(u => ({ employeeCode: `M_${u}`, year: 2026 }));
+const names = (r, re) => [...r.people].filter(([k]) => re.test(k)).flatMap(([, v]) => v.map(x => x.split(' ')[0])).join();
+let bad = 0, ok = 0;
+const run = (n, f) => { try { f(); ok++; console.log('OK  ', n); } catch (e) { bad++; console.log('FAIL', n, e.message); } };
+run('Nêu đúng người thiếu hồ sơ, thiếu quỹ phép, tắt module; bỏ qua tài khoản khoá và Quản Trị', () => {
+  const r = check({ users, profiles, balances }, now);
+  assert.strictEqual(r.total, 6); assert.strictEqual(names(r, /chưa gắn hồ sơ/), 'nohoso'); assert.strictEqual(names(r, /quỹ phép năm 2026/), 'nophep'); assert.strictEqual(names(r, /Công & Phép đang tắt/), 'tat'); assert.strictEqual(names(r, /KPI đang tắt/), 'tat');
+  assert(!/(^|,)(ok|nophep)(,|$)/.test(names(r, /KPI chưa có quản lý/)), 'nhân viên siêu thị có giám đốc siêu thị thì có người đánh giá');
+  assert.strictEqual(names(r, /chưa có ai duyệt/), 'hr', 'Nhân Sự duy nhất không tự duyệt cho mình được');
+});
+run('Không ai giữ quyền Nhân Sự, chưa mở kỳ KPI thì báo ở việc chung', () => {
+  const r = check({ users: users.filter(u => u.username !== 'hr' && u.username !== 'gd'), profiles, balances }, now);
+  assert(r.general.some(x => /Quản Lý Chấm Công/.test(x))); assert(r.general.some(x => /KPI: Quản Lý/.test(x))); assert.strictEqual(r.general.filter(x => /Chưa mở kỳ KPI tháng 12\/2026/.test(x)).length, 2);
+  assert(/ok/.test(names(r, /chưa có ai duyệt/)));
+});
+console.log(`\n==== ${ok}/${ok + bad} scenario(s) passed ====`); process.exit(bad ? 1 : 0);

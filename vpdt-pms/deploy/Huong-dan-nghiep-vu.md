@@ -15844,6 +15844,9 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 - **Không trích bảo hiểm khi nghỉ từ mấy ngày**: cấu hình ở cùng màn, mặc định 14; đặt 0 là luôn trích.
 - **Nhân Sự không tự sửa công của mình**. Quyền mới **⚠️ Tự Sửa Công Của Mình** cho phép sửa; mỗi lần sửa báo cho người duyệt công của họ, những người Quản Lý Chấm Công khác và ghi nhật ký.
 
+- **Sửa ngày bị lùi một hôm** trong Hồ Sơ Nhân Sự (lịch sử nhân sự, báo cáo vào làm, nghỉ việc, hợp đồng theo khoảng ngày) với việc làm trước 7 giờ sáng; việc quá hạn ở On/Offboarding và nút huỷ đơn nghỉ cũng tính theo ngày trên máy.
+- **Lệnh kiểm tra trước khi mở cho nhân viên**: `node scripts/check-hr-readiness.js` (chỉ đọc, thêm `--all` để xem đủ) liệt kê ai có quyền vào module mà vẫn chưa dùng được, và vì sao: chưa gắn hồ sơ, chưa có quỹ phép, chưa có người duyệt, chưa có người đánh giá KPI, chưa mở kỳ KPI.
+
 **Triển khai**: copy code, `pm2 restart`, không chạy SQL, không đổi `.env`. Người Nhân Sự đang tự sửa công của mình sẽ bị chặn cho tới khi được cấp quyền mới.
 
 ## v33.14 — Sửa lỗi nhỏ ở trang Hệ Thống (30/12/2026)

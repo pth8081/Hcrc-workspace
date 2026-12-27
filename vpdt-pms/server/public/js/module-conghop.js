@@ -233,7 +233,7 @@ function renderHacSelfView() {
   const lrBody = document.getElementById('hacSelfLeaveRequestBody');
   document.getElementById('hacSelfLeaveRequestEmpty').classList.toggle('hidden', lrList.length > 0);
   lrBody.innerHTML = lrList.map(r => {
-    const canCancel = r.status === 'PENDING' || (r.status === 'APPROVED' && r.fromDate > new Date().toISOString().slice(0, 10));
+    const canCancel = r.status === 'PENDING' || (r.status === 'APPROVED' && r.fromDate > hacLocalDay(new Date()));
     return `
     <tr class="border-b hover:bg-gray-50">
       <td class="p-2">${escapeHtml(hacLeaveName(r))}${hacLeaveFiles(r, true)}</td>

@@ -911,7 +911,7 @@ function renderHrProcessDetailBody(item) {
   const stages = item.processType === 'ONBOARDING'
     ? ['PRE_BOARDING', 'FIRST_DAY', 'TRAINING', 'PROBATION_REVIEW']
     : ['NOTICE', 'HANDOVER', 'ASSET_REVOKE', 'SETTLEMENT', 'EXIT_INTERVIEW'];
-  const today = new Date().toISOString().slice(0, 10);
+  const now = new Date(), today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   const canManage = canManageHrLifecycleClient(item.processType) || item.creator === currentUser?.username;
 
   const stepper = stages.map(s => `
@@ -1433,7 +1433,7 @@ function hrpApplyProcessUpdate(updatedItem) {
 function renderHrMyTasksList() {
   const container = document.getElementById('hrpMyTasksContainer');
   if (!container || !currentUser) return;
-  const today = new Date().toISOString().slice(0, 10);
+  const now = new Date(), today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   const rows = [];
   for (const p of (DB.hrProcesses || [])) {
     if (p.status !== 'IN_PROGRESS') continue;
