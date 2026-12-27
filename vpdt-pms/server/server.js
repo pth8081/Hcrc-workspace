@@ -107,6 +107,7 @@ const { syncSystemInventory } = require('./jobs/inventorySync');
 const { syncTodaySalesQuantity } = require('./jobs/salesQuantitySync');
 const { syncDailySalesHistory } = require('./jobs/salesQuantityDailySync');
 const { runAttendanceSync } = require('./jobs/attendanceClockSync');
+const { runExplainReminder } = require('./jobs/attendanceExplainReminder');
 const { archiveOldPunches } = require('./jobs/attendancePunchArchive');
 const { resumePriceSyncs } = require('./jobs/priceSync');
 const { runShelfAutoSoldOutIfNewSales } = require('./jobs/shelfAutoSoldOut');
@@ -624,7 +625,8 @@ async function start() {
         syncTodaySalesQuantity().then(() => runShelfAutoSoldOutIfNewSales()).catch(err => console.error('⛔ shelfAutoSoldOut (tick) lỗi:', err.message));
       }, 5 * 60 * 1000);
       // Máy chấm công: 10 phút/lần, tự bỏ qua nếu chưa bật ở Công & Phép — xem jobs/attendanceClockSync.js.
-      setInterval(() => { runAttendanceSync().then(() => archiveOldPunches()).catch(err => console.error('⛔ attendanceClockSync lỗi:', err.message)); }, 10 * 60 * 1000);
+      // Lấy xong thì nhắc giải trình (mỗi ngày một lần từ 08:00) — xem jobs/attendanceExplainReminder.js.
+      setInterval(() => { runAttendanceSync().then(() => runExplainReminder().catch(err => console.error('⛔ attendanceExplainReminder lỗi:', err.message))).then(() => archiveOldPunches()).catch(err => console.error('⛔ attendanceClockSync lỗi:', err.message)); }, 10 * 60 * 1000);
       // Số bán từng ngày đã qua: lấy bù 30 ngày lần đầu, sau đó mỗi ngày 1 lượt — xem jobs/salesQuantityDailySync.js.
       setInterval(() => { syncDailySalesHistory().catch(err => console.error('⛔ salesQuantityDailySync lỗi:', err.message)); }, 5 * 60 * 1000);
       // "🔁 Tự động xoá khi hết hạn" (Hỗ Trợ IT > Cài Đặt Giá Bán Buôn, 12/2026) — 10 phút/lần đủ sát giờ

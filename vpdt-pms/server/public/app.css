@@ -912,3 +912,23 @@ button:disabled { opacity: .55; filter: grayscale(.25); cursor: not-allowed; }
 }
 .action-menu-item:hover { background: #f1f5f9; }
 
+
+/* Bảng hiện thành thẻ trên điện thoại (v33.12), dùng cho bảng có nút xử lý ở cột cuối. Nhãn: data-label của từng ô. */
+@media (max-width: 767px) {
+  .hws-cards, .hws-cards tbody { display: block; }
+  .hws-cards thead { display: none; }
+  .hws-cards tbody tr { display: block; border: 1px solid #e2e8f0; border-radius: 12px; padding: 10px 12px; margin-bottom: 10px; background: #fff; }
+  .hws-cards tbody td { display: block; position: relative; padding: 4px 0 4px 104px; min-height: 28px; font-size: 13px; line-height: 20px; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+  .hws-cards tbody td::before { content: attr(data-label); position: absolute; left: 0; top: 4px; width: 96px; color: #4b5563; font-size: 12px; font-weight: 400; }
+  .hws-cards tbody td:first-child, .hws-cards tbody td:last-child { padding-left: 0; }
+  .hws-cards tbody td:first-child::before, .hws-cards tbody td:last-child::before { content: none; }
+  .hws-cards tbody td:first-child { font-size: 14px; font-weight: 700; }
+  .hws-cards tbody td:last-child button { font-size: 13px; padding: 9px 12px; margin: 4px 6px 2px 0 !important; }
+  /* Ngày đủ công: thẻ ngắn, giờ đến và giờ về trên một dòng. */
+  .hws-cards tbody tr.hws-mini td:nth-child(2) { display: none; }
+  .hws-cards tbody tr.hws-mini td:nth-child(3), .hws-cards tbody tr.hws-mini td:nth-child(4) { display: inline-block; width: 50%; padding-left: 60px; vertical-align: top; }
+  .hws-cards tbody tr.hws-mini td:nth-child(3)::before, .hws-cards tbody tr.hws-mini td:nth-child(4)::before { width: 56px; }
+  .hws-cards tbody td.hws-none { display: none; }
+  .hws-cards tbody td[colspan] { padding-left: 0; }
+  .hws-cards tbody td[colspan]::before { content: none; }
+}

@@ -108,6 +108,7 @@ function hacShiftTimes(t) {
 function hacMyWorkModel() { return currentUser?.posType === 'STORE' ? 'SHIFT_BASED' : 'OFFICE_HOURS'; }
 
 function renderHrAttendanceModule() {
+  initHacCards();
   // Mục 0 (10/2026): AND thêm checkbox hrAttendanceSelf/ApproveTab/RosterTab/ManageTab.
   const canSelf = hasModuleAccess(currentUser, 'hrAttendanceSelf');
   const canApprove = hasModuleAccess(currentUser, 'hrAttendanceApproveTab') && canOpenHacApprove(currentUser);
@@ -136,6 +137,15 @@ PANE_GROUPS.hrAttendance = {
   },
   onShow: { LEAVEREQ: () => loadHacLeaveFiling(), LEAVE: () => loadHacMgrLeave(), POLICY: () => loadHacPolicy(), LEAVETYPE: () => loadHacLeaveTypes(), FLOW: () => loadHacFlow(), OTSETTLE: () => loadHacOtSettle(), OTCOMP: () => loadHacOtComp(), OTCONFIG: () => loadHacOtConfig() }
 };
+// Điện thoại: mỗi dòng của các bảng này hiện thành một thẻ, nút bấm nằm ngay trong thẻ (kiểu .hws-cards ở app.css). Nhãn từng dòng lấy từ tiêu đề cột.
+const HAC_CARD_TABLES = ['hacSelfAttendanceBody', 'hacSelfLeaveRequestBody', 'hacPlanBody', 'hacOtSelfBody', 'hacSelfRosterBody', 'hacApproveLeaveBody', 'hacExplainBody', 'hacOtPendingBody', 'hacSwapBody'];
+function initHacCards() {
+  HAC_CARD_TABLES.forEach(id => {
+    const body = document.getElementById(id), table = body?.closest('table'); if (!table || table.classList.contains('hws-cards')) return;
+    const label = () => { const heads = [...table.tHead.rows[0].cells].map(c => c.textContent.trim()); [...body.rows].forEach(tr => [...tr.cells].forEach((td, i) => { if (td.colSpan === 1) td.dataset.label = heads[i] || ''; td.classList.toggle('hws-none', !td.textContent.trim() && !td.children.length); })); };
+    table.classList.add('hws-cards'); label(); new MutationObserver(label).observe(body, { childList: true });
+  });
+}
 let hacOtPending = null; // null = chưa tải
 PANE_GROUPS.hrSelf = {
   barId: 'hacSelfPaneBar', rootId: 'hacViewSelf', tab: () => activeHrAttendanceView,
@@ -834,7 +844,7 @@ async function loadHacSelfBoard() {
   document.getElementById('hacSelfAttendanceBody').innerHTML = data.rows.map(r => {
     const planOnly = r.explain?.plan && r.explain.status === 'PENDING' && !r.flags.length, canSend = !planOnly && (r.result === 'NEED' || r.editable || (r.explain && r.explain.status === 'PENDING'));
     return `
-    <tr class="border-b hover:bg-gray-50">
+    <tr class="border-b hover:bg-gray-50 ${r.status === 'OK' && !r.explain && !r.autoText ? 'hws-mini' : ''}">
       <td class="p-2 whitespace-nowrap">${hacDayLabel(r.workDate)}</td><td class="p-2">${escapeHtml(r.shift)}</td>
       <td class="p-2">${r.in || '—'}</td><td class="p-2">${r.out || '—'}</td><td class="p-2">${hacStatusChip(r)}</td><td class="p-2">${hacExplainText(r)}</td>
       <td class="p-2 space-y-1">${r.result === 'NEED' ? '' : hacResultChip(r)}${hacStepText(r)} ${canSend ? `<button type="button" data-op="openHacExplainModal" data-arg0="'${r.workDate}'" class="${r.editable ? 'bg-white border hover:bg-gray-50' : 'bg-teal-600 text-white hover:bg-teal-700'} px-2 py-1 rounded text-[11px] font-bold whitespace-nowrap">✍️ ${r.editable ? 'Sửa Giải Trình' : r.explain ? 'Sửa' : 'Giải Trình'}</button>` : ''}</td>
@@ -1208,6 +1218,7 @@ function renderHacHoConfigForm() {
   document.getElementById('hacCfgBreakMinutes').value = cfg.breakMinutes ?? 60;
   document.getElementById('hacCfgLateGrace').value = cfg.lateGraceMinutes ?? 0;
   document.getElementById('hacCfgExplainDays').value = cfg.explainDays ?? 3;
+  document.getElementById('hacCfgExplainRemind').checked = cfg.explainRemind !== false;
   renderHacSaturdayGroups();
 }
 
@@ -1223,7 +1234,8 @@ async function submitHacHoConfig(e) {
     breakMinutes: Number(document.getElementById('hacCfgBreakMinutes').value) || 0,
     standardHoursPerDay: DB.attendanceHoConfig?.standardHoursPerDay || 8,
     lateGraceMinutes: Number(document.getElementById('hacCfgLateGrace').value) || 0,
-    explainDays: document.getElementById('hacCfgExplainDays').value === '' ? 3 : Number(document.getElementById('hacCfgExplainDays').value)
+    explainDays: document.getElementById('hacCfgExplainDays').value === '' ? 3 : Number(document.getElementById('hacCfgExplainDays').value),
+    explainRemind: document.getElementById('hacCfgExplainRemind').checked
   };
   const ok = await syncStorage('attendanceHoConfig', { baseline: prevConfig });
   if (!ok) { DB.attendanceHoConfig = prevConfig; return; }

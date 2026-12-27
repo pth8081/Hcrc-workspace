@@ -15835,6 +15835,15 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.12 — Nhắc giải trình công mỗi sáng; Công & Phép dễ bấm trên điện thoại (29/12/2026)
+
+- **Nhắc giải trình**: từ 08:00, nhân viên có ngày đi muộn, về sớm, thiếu giờ chấm hoặc vắng chưa có đơn nhận thông báo ở chuông, ghi rõ từng ngày, số phút và hạn. Ví dụ: "23/12: Đi muộn 17 phút, Về sớm 80 phút (hạn 26/12)". Nhiều ngày gộp vào một thông báo. Mỗi ngày công nhắc tối đa hai lần: sáng đầu tiên và ngày cuối của hạn. Bấm thông báo mở thẳng Bảng Công & Giải Trình.
+- Đã gửi giải trình, có đơn nghỉ hoặc quá hạn thì không nhắc. Chưa bật máy chấm công, hoặc hôm đó chưa lấy được dữ liệu, thì không nhắc.
+- **Mặc định bật.** Tắt ở Công & Phép → Cấu Hình → Giờ Hành Chính → "Nhắc giải trình mỗi sáng". Hạn giải trình đặt 0 ngày thì không nhắc.
+- **Điện thoại**: các bảng ở Của Tôi, Duyệt Phép & Giải Trình và Yêu Cầu Đổi Ca hiện mỗi dòng thành một thẻ, nút Giải Trình, Duyệt, Yêu Cầu Bổ Sung, Từ Chối nằm ngay trong thẻ, không phải vuốt ngang. Trên máy tính vẫn là bảng như cũ.
+
+**Triển khai**: copy code, `pm2 restart`, không chạy SQL, không đổi `.env`. Nhắc người dùng tải lại trang.
+
 ## v33.11 — Lương tháng theo KPI, thưởng tháng 13 theo KPI (28/12/2026)
 
 **Mặc định TẮT cả hai**, bảng lương đang chạy không đổi cho tới khi người quản lý lương bật.
