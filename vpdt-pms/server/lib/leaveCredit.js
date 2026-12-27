@@ -9,11 +9,12 @@ const annual = require('./annualLeave');
 // days = 0: bỏ phần cộng của đơn này. year: năm của quỹ nhận phép.
 async function setCredit(employeeCode, year, id, days, { mustExist = days > 0, checkUsed = false } = {}) {
   return withAppLock(`leave_balance:${employeeCode}:${year}`, async () => {
-    const balance = (await getAllForCollection('leaveBalances')).find(b => b.employeeCode === employeeCode && b.year === year);
+    const own = (await getAllForCollection('leaveBalances')).filter(b => b.employeeCode === employeeCode), balance = own.find(b => b.year === year);
     if (!balance) { if (mustExist) throw new HttpError(409, `Nhân viên chưa có quỹ phép năm ${year}, vui lòng tạo quỹ ở Nghỉ Phép & Nghỉ Bù trước`); return null; }
     const cur = Number(balance.otCredits?.[id]) || 0;
     if (cur === days) return balance;
     if (checkUsed && days < cur) {
+      if (Number(own.find(b => b.year === year + 1)?.carryDays) > 0) throw new HttpError(409, `Phép năm ${year} đã chuyển sang quỹ ${year + 1}, không mở lại được. Sửa ở quỹ phép ${year + 1} nếu cần`);
       const policy = annual.resolvePolicy(await getAppDataValue(annual.CONFIG_KEY)), publicHolidays = (await getAppDataValue('publicHolidays')) || [], leaves = await getAllForCollection('leaveRequests');
       const left = annual.summarize(balance, leaves, { policy, publicHolidays, day: `${year}-12-31` }).yearLeft;
       if (left - (cur - days) < -0.01) throw new HttpError(409, 'Nhân viên đã dùng số ngày phép này, không mở lại được');

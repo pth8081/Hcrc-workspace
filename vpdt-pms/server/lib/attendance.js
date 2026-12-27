@@ -750,10 +750,13 @@ function leaveMinutes(leave) {
   return a === null || b === null || a === undefined || b === undefined ? null : [a, b <= a ? b + 1440 : b];
 }
 // Đơn khác của cùng người trùng ngày (cùng ngày mà cả hai đều nghỉ một phần thì xét trùng giờ). Dùng cho cả lúc nộp lẫn lúc xem trước.
+// Đơn có tính nghỉ ngày này không: ngày Nhân Sự đã bỏ khi duyệt (keptDays) là ngày đi làm bình thường.
+const leaveCovers = (leave, day) => leave.fromDate <= day && (leave.toDate || leave.fromDate) >= day && !leave.keptDays?.includes(day);
 function assertNoLeaveOverlap(leaves, employeeCode, valid) {
   const hit = (leaves || []).find(r => {
     if (r.employeeCode !== employeeCode || !(['PENDING', 'APPROVED'].includes(r.status) || (r.status === 'CANCELLED' && r.effects === true))) return false; // vừa huỷ, chưa trả xong ngày công
     if (valid.toDate < r.fromDate || valid.fromDate > (r.toDate || r.fromDate)) return false;
+    if (r.keptDays?.length && r.status === 'APPROVED' && !listDatesInRange(valid.fromDate, valid.toDate).some(d => leaveCovers(r, d))) return false;
     const a = isHourlyLeave(valid) && isHourlyLeave(r) ? leaveMinutes(valid) : null, b = a && leaveMinutes(r);
     return a && b ? a[0] < b[1] && b[0] < a[1] : true;
   });
@@ -905,7 +908,7 @@ function reviewLeaveDays(leave, picked, reason, actor, data) {
   return {
     daysCount, offDays: plan.filter(d => !d.holiday && !isWeekendDate(d.day) && !want.has(d.day)).map(d => d.day), saturdayDays: weekend.map(d => d.day), saturdayCredits: weekend.map(d => d.credit),
     ...(leave.leaveType === 'COMP' ? { compHours: Math.round(daysCount * (Number(data?.attendanceHoConfig?.standardHoursPerDay) || 8) * 100) / 100 } : {}),
-    keptDays: plan.filter(d => d.rostered && !want.has(d.day)).map(d => d.day), // ngày không tính nghỉ mà có ca: vẫn đi làm, không huỷ ca
+    keptDays: plan.filter(d => (d.rostered || d.on) && !want.has(d.day)).map(d => d.day), // ngày bị bỏ khỏi đơn, hoặc không tính nghỉ mà có ca: vẫn đi làm, không huỷ ca
     dayReview: { by: actor.username, name: actor.name || actor.username, at: nowVN(), reason: why, before: leave.daysCount, after: daysCount }
   };
 }
@@ -1271,7 +1274,7 @@ module.exports = {
   nowVN,
   WORK_MODELS, ATTENDANCE_RECORD_TYPES, LEAVE_TYPES, LEAVE_STATUSES, ROSTER_STATUSES, SWAP_STATUSES,
   resolveWorkModelForEmployeeCode, findCompletedOffboardingForProfile, isHolidayDate, assertNoSettledOvertime, isWeekendDate, localDateStr, timeStrToMinutes, minutesOfDay,
-  assertMayEditOwn, decideAbsence, absenceHasClock, canReviewLeaveDays, leaveDayPlan, reviewLeaveDays, MAX_PLAN_DAYS, planText, buildPlan, plannedRecord, approvedPlans, cancelPlan, explainMinutes, ROSTER_OFF_NOTE, resolveDayShift, workBlocks, manualLeavePay, leaveAffectsPay, leaveMinutes, assertNoLeaveOverlap, weekRange, assignPunches, dayParts, relMinutes, emptyClockDay, saturdayGroupOf, saturdayCredit, stampDayCredit, assertStandardDaysChange, cleanSaturdayGroups, assertSplitShifts, applyClockDay, buildExplain, explainCovers, decideExplain, absentRecord,
+  assertMayEditOwn, decideAbsence, absenceHasClock, leaveCovers, canReviewLeaveDays, leaveDayPlan, reviewLeaveDays, MAX_PLAN_DAYS, planText, buildPlan, plannedRecord, approvedPlans, cancelPlan, explainMinutes, ROSTER_OFF_NOTE, resolveDayShift, workBlocks, manualLeavePay, leaveAffectsPay, leaveMinutes, assertNoLeaveOverlap, weekRange, assignPunches, dayParts, relMinutes, emptyClockDay, saturdayGroupOf, saturdayCredit, stampDayCredit, assertStandardDaysChange, cleanSaturdayGroups, assertSplitShifts, applyClockDay, buildExplain, explainCovers, decideExplain, absentRecord,
   defaultAttendanceRecord, applyClockPunch, assertValidManualAttendanceEdit, applyManualAttendanceEdit,
   computeAnnualLeaveDays, defaultLeaveBalance, ensureLeaveBalanceForYear, computeLeavePayoutInfo,
   assertValidLeaveRequest, isHourlyLeave, countLeaveDaysExcludingRestDays, defaultLeaveRequest, canApproveLeaveRequest,

@@ -130,6 +130,19 @@ function holidayShiftWindows(workDate, ctx) {
 }
 const intersect = (ranges, windows) => ranges.flatMap(r => windows.map(w => ({ start: Math.max(r.start, w.start), end: Math.min(r.end, w.end) }))).filter(x => x.end > x.start);
 const isHolidayShift = (r) => r.kind === 'HOLIDAY_SHIFT';
+// Giờ của đơn đang chốt đã được tính ở một đơn khác chưa (đơn làm thêm và ca ngày lễ cùng ngày, khi lịch ca đổi giữa hai lần chốt). → đơn đã tính, hoặc null.
+// slots: [[từ, đến]] phút của workDate đã tính tiền, ghi lúc chốt. Đơn chốt trước v33.16 không có slots: coi là trùng khi số phút đã tính nhiều hơn phần đăng ký nằm ngoài ca.
+function doubleCounted(request, slots, settled, ctx) {
+  const mine = (slots || []).map(([start, end]) => ({ start, end }));
+  return (settled || []).find(o => {
+    if (o.id === request.id || o.status !== 'SETTLED') return false;
+    const move = Math.round((Date.parse(o.workDate) - Date.parse(request.workDate)) / 60000), at = (list) => list.map(x => ({ start: x.start + move, end: x.end + move }));
+    if (o.result?.slots) return intersect(mine, at(o.result.slots.map(([start, end]) => ({ start, end })))).length > 0;
+    const reg = rangeOf(o), outside = subtract([reg], shiftWindows(o.workDate, ctx)).reduce((s, x) => s + x.end - x.start, 0), counted = (o.result?.bands || []).reduce((s, b) => s + b.minutes, 0);
+    return counted > outside && intersect(mine, at([reg])).length > 0;
+  }) || null;
+}
+const slotsOf = (ranges) => ranges.map(x => [Math.round(x.start), Math.round(x.end)]);
 const applyMinimum = (calc, config) => (calc.minutes > 0 && calc.minutes < config.minMinutes ? { ...calc, minutes: 0, hours: 0, weighted: 0, bands: [], tooShort: true } : calc);
 
 const PUNCH_AFTER = 180; // không biết ca kế tiếp: chấm về muộn hơn giờ đăng ký chừng này phút vẫn là giờ về của lần làm thêm
@@ -143,7 +156,7 @@ function punchWindow(request, windows) {
   for (let i = list.length - 1; i >= 0; i--) if (list[i].start < start && (list[i].end >= start - NEAR || list[i].start >= 0)) start = list[i].start;
   for (const w of list) if (w.end > end && w.start <= end + NEAR) end = w.end;
   const before = Math.max(...list.filter(w => w.end <= start).map(w => w.end), -Infinity), after = Math.min(...list.filter(w => w.start >= end).map(w => w.start), Infinity);
-  return { from: before === -Infinity ? Math.min(0, start - 300) : start - Math.min(300, (start - before) / 2), to: after === Infinity ? end + PUNCH_AFTER : (end + after) / 2 };
+  return { from: before === -Infinity ? Math.min(0, start - 300) : start - Math.min(300, (start - before) / 2), to: after === Infinity ? end + (isHolidayShift(request) ? 480 : PUNCH_AFTER) : (end + after) / 2 }; // ca lễ: ở lại làm thêm rồi mới chấm về
 }
 const pairUp = (list) => { const out = []; for (let i = 0; i + 1 < list.length; i += 2) if (list[i + 1].last > list[i].first) out.push({ start: list[i].first, end: list[i + 1].last }); return out; };
 const minutesIn = (ranges, reg) => ranges.reduce((s, r) => s + Math.max(0, Math.min(r.end, reg.end) - Math.max(r.start, reg.start)), 0);
@@ -174,11 +187,11 @@ function presenceOf(request, records, punches, windows) {
 function computeActual(request, { records, punches, ctx, config }) {
   const reg = rangeOf(request), windows = shiftWindows(request.workDate, ctx), { ranges: here, ...presence } = presenceOf(request, records, punches, windows);
   if (isHolidayShift(request)) {
-    const shift = holidayShiftWindows(request.workDate, ctx), hours = computeHours(request.workDate, intersect(here, shift), ctx, config, 0, 'HOLIDAY_SHIFT'), full = shift.reduce((s, x) => s + x.end - x.start, 0), warnings = [];
+    const shift = holidayShiftWindows(request.workDate, ctx), counted = intersect(here, shift), hours = computeHours(request.workDate, counted, ctx, config, 0, 'HOLIDAY_SHIFT'), full = shift.reduce((s, x) => s + x.end - x.start, 0), warnings = [];
     if (!shift.length) warnings.push('Không còn ca ngày lễ này trong lịch'); else if (presence.single) warnings.push('Chỉ có một lượt chấm công'); else if (!here.length) warnings.push('Không có giờ chấm'); else if (hours.minutes < full) warnings.push(`Làm thiếu ${full - hours.minutes} phút so với ca`);
     if (presence.odd) warnings.push('Số lượt chấm bị lẻ, kiểm tra lại giờ');
     if (hours.noRate) warnings.push('Có khung giờ chưa khai hệ số, đang tính × 1');
-    return { ...hours, presence: { ...presence, atShiftEnd: false }, warnings };
+    return { ...hours, slots: slotsOf(counted), presence: { ...presence, atShiftEnd: false }, warnings };
   }
   const warnings = [], both = here.map(r => ({ start: Math.max(reg.start, r.start), end: Math.min(reg.end, r.end) })).filter(r => r.end > r.start), ranges = subtract(both, windows);
   let rest = request.breakMinutes;
@@ -197,7 +210,7 @@ function computeActual(request, { records, punches, ctx, config }) {
   const calc = applyMinimum(computeHours(request.workDate, ranges, ctx, config, ranges.length ? rest : 0), config);
   if (calc.tooShort) warnings.push(`Dưới mức tối thiểu ${config.minMinutes} phút`);
   if (calc.noRate) warnings.push('Có khung giờ chưa khai hệ số, đang tính × 1');
-  return { ...calc, presence, warnings };
+  return { ...calc, slots: slotsOf(ranges), presence, warnings };
 }
 // Nhân Sự nhập tay giờ thực tế (máy chấm công lỗi): vẫn trong khoảng đăng ký.
 function computeManual(request, manual, { ctx, config }) {
@@ -208,9 +221,9 @@ function computeManual(request, manual, { ctx, config }) {
   if (start < reg.start && start + DAY < reg.end) start += DAY;
   while (end <= start) end += DAY;
   if (start < reg.start || end > reg.end) throw new HttpError(400, `Giờ thực tế phải nằm trong giờ đăng ký (${request.startTime} – ${request.endTime})`);
-  if (isHolidayShift(request)) return { ...computeHours(request.workDate, intersect([{ start, end }], holidayShiftWindows(request.workDate, ctx)), ctx, config, 0, 'HOLIDAY_SHIFT'), manual: { startTime, endTime, reason } };
-  const calc = applyMinimum(computeHours(request.workDate, subtract([{ start, end }], shiftWindows(request.workDate, ctx)), ctx, config, request.breakMinutes), config);
-  return { ...calc, manual: { startTime, endTime, reason } };
+  const shift = isHolidayShift(request), ranges = shift ? intersect([{ start, end }], holidayShiftWindows(request.workDate, ctx)) : subtract([{ start, end }], shiftWindows(request.workDate, ctx));
+  const calc = shift ? computeHours(request.workDate, ranges, ctx, config, 0, 'HOLIDAY_SHIFT') : applyMinimum(computeHours(request.workDate, ranges, ctx, config, request.breakMinutes), config);
+  return { ...calc, slots: slotsOf(ranges), manual: { startTime, endTime, reason } };
 }
 
 // Đơn mới: { workDate, startTime, endTime, breakMinutes, wish, content }.
@@ -272,5 +285,5 @@ function payLines(requests, hourlyRate) {
 }
 
 module.exports = {
-  holidayShiftWindows, isHolidayShift, DAY_TYPES, DEFAULT_CONFIG, COMP_LEAVES, resolveConfig, cleanConfig, rangeOf, dayTypeOf, computeHours, computeActual, computeManual, validateRequest, usedHours, creditsOf, debitsOf, compBalance, payLines, worksOn, addDays, addMonths, round2, isDay
+  holidayShiftWindows, isHolidayShift, doubleCounted, DAY_TYPES, DEFAULT_CONFIG, COMP_LEAVES, resolveConfig, cleanConfig, rangeOf, dayTypeOf, computeHours, computeActual, computeManual, validateRequest, usedHours, creditsOf, debitsOf, compBalance, payLines, worksOn, addDays, addMonths, round2, isDay
 };

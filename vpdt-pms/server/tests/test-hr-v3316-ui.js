@@ -27,6 +27,8 @@ const employeeProfiles = users.map((x, i) => ({ id: i + 1, employeeCode: `BL010$
       if (url.includes('/leaveRequests/7/days')) return json(200, { canReview: true, days: attendance.leaveDayPlan(leave, data) });
       if (url.includes('/leaveRequests/7/approve')) { const b = JSON.parse(body); sent.push(b); return json(200, { ok: true, item: { ...leave, ...attendance.reviewLeaveDays(leave, b.days, b.dayReason, HR, data), status: 'APPROVED' } }); }
       if (url.includes('/laborContracts/1/add-amendment')) { const b = JSON.parse(body); sent.push(b); lc.addAmendment(contract, b, 'hr', HR.name); return json(200, { ok: true, item: contract }); }
+      if (url.includes('/laborContracts/1/cancel-salary-change')) { const b = JSON.parse(body); lc.cancelSalaryChange(contract, b.changeId, b.reason, 'hr', HR.name); return json(200, { ok: true, item: contract }); }
+      if (url.includes('/laborContracts/1/edit')) { const b = JSON.parse(body); sent.push(b); lc.applyManualEdit(contract, lc.guardStaleSalary(contract, b), 'hr', HR.name); return json(200, { ok: true, item: contract }); }
     } catch (e) { return json(e.status || e.statusCode || 400, { error: e.message }); }
     const r = await fetch(`http://127.0.0.1:${api.address().port}${url}`, { method, headers: { 'Content-Type': 'application/json' }, body: body || undefined }); return { status: r.status, text: await r.text() };
   });
@@ -58,6 +60,10 @@ const employeeProfiles = users.map((x, i) => ({ id: i + 1, employeeCode: `BL010$
     await page.evaluate(async () => { window.__lastAlert = ''; DB.contractAmendmentTypes = ['Tăng lương', 'Khác']; await switchTab('hrContract'); await openHrContractDetailModal(1); }); assert(!(await page.isVisible('#hrcNewAmendmentSalaryBox'))); await page.check('#hrcNewAmendmentSalary'); assert(await page.isVisible('#hrcNewAmendmentSalaryBox') && !(await page.isVisible('#hrcNewAmendmentValues')));
     await page.selectOption('#hrcNewAmendmentType', 'Tăng lương'); await page.fill('#hrcNewAmendmentDate', '2026-12-15'); await page.click('#hrcNewAmendmentBaseSalary'); await page.keyboard.type('12000000'); await page.locator('#hrcNewAmendmentBaseSalary').scrollIntoViewIfNeeded(); await shot('6-phu-luc-doi-luong'); await page.evaluate(() => submitHrContractAmendment(1)); await page.waitForTimeout(300); assertEqual(await page.evaluate(() => window.__lastAlert || ''), '', 'có cảnh báo lạ'); await page.waitForFunction(() => document.querySelector('#hrcDetailBody').innerText.includes('Lịch Sử Lương Cơ Bản')); assertEqual(contract.baseSalary, 12000000);
     await page.getByText('💰 Lịch Sử Lương Cơ Bản').scrollIntoViewIfNeeded(); assert((await text('#hrcDetailBody')).includes('Đang áp dụng')); await shot('7-lich-su-luong'); assertEqual(pageErrors.join('|'), '');
+  });
+  await run.run('Huỷ phụ lục chưa tới tháng; sửa hợp đồng khi lương vừa tự đổi thì giữ mức mới', async () => {
+    lc.addAmendment(contract, { amendmentType: 'Tăng lương', effectiveDate: '2027-02-01', newBaseSalary: 150000000 }, 'hr', HR.name); await page.evaluate((c) => { hrcApplyUpdate(c); return openHrContractDetailModal(1); }, contract); await page.click('#hrcDetailBody >> text=Huỷ >> nth=0'); await page.waitForFunction(() => document.querySelector('#hrcDetailBody').innerText.includes('Đã huỷ')); assertEqual(contract.salaryChanges.length, 1); await page.getByText('⛔ Đã huỷ').scrollIntoViewIfNeeded(); await shot('8-huy-phu-luc');
+    contract.baseSalary = 13000000; await page.evaluate(() => saveHrContractEdit(1)); await page.waitForTimeout(400); assertEqual(contract.baseSalary, 13000000); assertEqual(sent.at(-1).baseSalaryWas, 12000000); assertEqual(pageErrors.join('|'), '');
   });
   run.summary(); await browser.close(); server.close(); api.close(); process.exit();
 })().catch(e => { console.log('FATAL', e.stack); process.exit(1); });

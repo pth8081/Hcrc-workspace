@@ -5,7 +5,7 @@
 'use strict';
 const { HttpError } = require('./httpErrors');
 const { norm } = require('./attendanceFlow');
-const { findContractsByEmployeeCode, findActiveContractByEmployeeCode } = require('./laborContract');
+const { findContractsByEmployeeCode, findActiveContractByEmployeeCode, salaryForPeriod } = require('./laborContract');
 const payroll = require('./payroll');
 
 const CONFIG_KEY = 'payrollKpiConfig', { MONTH_13 } = payroll, MAX_RULES = 300;
@@ -91,7 +91,7 @@ function computeMonth13(year, data, scores, config, gradeOf) {
     // Hợp đồng của cuối năm đó, không lấy hợp đồng ký cho năm sau.
     const active = findActiveContractByEmployeeCode(data.laborContracts, code), past = all.filter(x => !x.startDate || x.startDate <= last), contract = active && (!active.startDate || active.startDate <= last) ? active : active || p.status === 'INACTIVE' ? past.sort((a, b) => String(a.startDate || '').localeCompare(String(b.startDate || '')) || a.id - b.id).at(-1) : null, rate = contract?.contractType === 'PROBATION' && Number(contract.probationSalaryRate) > 0 ? Number(contract.probationSalaryRate) / 100 : 1;
     const paid = (slips.get(code) || []).map(s => ({ month: monthById.get(s.periodId), base: s.details.filter(d => d.componentCode === 'BASIC_SALARY').reduce((x, d) => x + d.amount, 0) })).filter(s => s.base > 0), dec = paid.find(s => s.month === 12);
-    const salary = round(c.base === 'AVG' && paid.length ? paid.reduce((x, s) => x + s.base, 0) / paid.length : dec ? dec.base : (Number(contract?.baseSalary) || 0) * rate);
+    const salary = round(c.base === 'AVG' && paid.length ? paid.reduce((x, s) => x + s.base, 0) / paid.length : dec ? dec.base : (salaryForPeriod(contract, last) || 0) * rate);
     if (!salary) { skip('Không có hợp đồng lao động đang hiệu lực kèm lương cơ bản'); continue; }
     const list = kpi.get(code) || []; if (list.length < c.minMonths) { skip(`Mới có ${list.length} tháng KPI hoàn tất, cần ít nhất ${c.minMonths}`); continue; }
     const average = Math.round((list.reduce((x, s) => x + s.score, 0) / list.length + Number.EPSILON) * 10) / 10, grade = gradeOf(average), factor = config.month13.factors[grade]; // làm tròn một số lẻ như màn KPI 6 tháng, năm

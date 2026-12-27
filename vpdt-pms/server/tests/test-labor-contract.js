@@ -364,6 +364,16 @@ async function partB() {
       assert.strictEqual(r.json.item.amendments.length, 1);
       assert.strictEqual(r.json.item.amendments[0].applyDate, '2026-02-20', 'Ngày áp dụng phải được lưu qua đúng route HTTP');
     });
+    await test('Phụ lục đổi lương qua HTTP (v33.16): đổi lương, chờ tháng sau, huỷ, quyền, chặn màn hình mở từ trước ghi đè', async () => {
+      const url = (a) => `/api/records/laborContracts/${created.id}/${a}`, now = new Date(), day = (m) => { const d = new Date(now.getFullYear(), now.getMonth() + m, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`; };
+      let r = await call('hr1', 'POST', url('edit'), { startDate: '2025-01-01', baseSalary: 10000000 }); assert.strictEqual(r.status, 200, JSON.stringify(r.json));
+      r = await call('hr1', 'POST', url('add-amendment'), { amendmentType: 'Tăng lương', effectiveDate: day(0), newBaseSalary: 12000000 }); assert.strictEqual(r.status, 200, JSON.stringify(r.json)); assert.strictEqual(r.json.item.baseSalary, 12000000);
+      r = await call('hr1', 'POST', url('edit'), { baseSalary: 10000000, baseSalaryWas: 10000000, lunchAllowance: 730000 }); assert.deepStrictEqual([r.status, r.json.item.baseSalary, r.json.item.lunchAllowance, r.json.item.baseSalaryWas], [200, 12000000, 730000, undefined]);
+      assert.strictEqual((await call('hr1', 'POST', url('edit'), { baseSalary: 11000000, baseSalaryWas: 10000000 })).status, 409);
+      r = await call('hr1', 'POST', url('add-amendment'), { amendmentType: 'Tăng lương', effectiveDate: day(2), newBaseSalary: 150000000 }); assert.strictEqual(r.json.item.baseSalary, 12000000); const changeId = r.json.item.salaryChanges.at(-1).id;
+      assert.strictEqual((await call('emp1', 'POST', url('cancel-salary-change'), { changeId, reason: 'x' })).status, 403); assert.strictEqual((await call('hr1', 'POST', url('cancel-salary-change'), { changeId })).status, 400); assert.strictEqual((await call('hr1', 'POST', url('cancel-salary-change'), { changeId: 'x', reason: 'x' })).status, 404);
+      r = await call('hr1', 'POST', url('cancel-salary-change'), { changeId, reason: 'Gõ nhầm' }); assert.strictEqual(r.status, 200, JSON.stringify(r.json)); assert.strictEqual(r.json.item.salaryChanges.length, 1);
+    });
 
     await test('POST /api/records/laborContracts/:id/status — người không có quyền bị chặn 403', async () => {
       const r = await call('emp1', 'POST', `/api/records/laborContracts/${created.id}/status`, { status: 'TERMINATED' });

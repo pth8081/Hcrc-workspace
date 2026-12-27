@@ -417,6 +417,7 @@ function buildHrContractDetailHTML(c) {
           ${a.note ? `<div class="text-gray-500 italic">${escapeHtml(a.note)}</div>` : ''}
           ${a.fileUrl ? `<div><a href="${attachmentDownloadUrl(a.fileUrl, null, a.fileName, c.code)}" target="_blank" class="text-teal-600 underline">📎 ${escapeHtml(a.fileName || 'Quyết định')}</a></div>` : ''}
           <div class="text-gray-400 text-[10px]">${escapeHtml(a.createdByName || a.createdBy)} — ${escapeHtml(a.createdAt)}</div>
+          ${a.cancelled ? `<div class="text-red-600 font-semibold">⛔ Đã huỷ: ${escapeHtml(a.cancelled.reason)} (${escapeHtml(a.cancelled.byName)}, ${escapeHtml(a.cancelled.at)})</div>` : ''}
         </div>
       `).join('')
     : '<p class="text-gray-400">Chưa có thay đổi nào.</p>';
@@ -513,7 +514,7 @@ function buildHrContractDetailHTML(c) {
         <div><label class="block text-gray-600 mb-1">Loại HĐ</label><select id="hrcEditContractType" class="w-full border p-1.5 rounded bg-white"></select></div>
         <div><label class="block text-gray-600 mb-1">Ngày hiệu lực</label><input type="date" id="hrcEditStartDate" value="${escapeHtml(c.startDate || '')}" class="w-full border p-1.5 rounded"></div>
         <div><label class="block text-gray-600 mb-1">Ngày hết hạn</label><input type="date" id="hrcEditEndDate" value="${escapeHtml(c.endDate || '')}" class="w-full border p-1.5 rounded"></div>
-        <div><label class="block text-gray-600 mb-1">Lương cơ bản (đ)</label><input type="text" inputmode="numeric" id="hrcEditBaseSalary" value="${c.baseSalary != null ? formatMoneyDisplay(c.baseSalary) : ''}" class="w-full border p-1.5 rounded money-input"></div>
+        <div><label class="block text-gray-600 mb-1">Lương cơ bản (đ)</label><input type="text" inputmode="numeric" id="hrcEditBaseSalary" data-was="${c.baseSalary ?? ''}" value="${c.baseSalary != null ? formatMoneyDisplay(c.baseSalary) : ''}" class="w-full border p-1.5 rounded money-input"></div>
       </div>
       ${allowancesEditHTML}
       <button type="button" data-op="saveHrContractEdit" data-arg0="${c.id}" class="mt-2 bg-blue-600 text-white px-3 py-1.5 rounded text-[11px] font-semibold hover:bg-blue-700">💾 Lưu Thay Đổi</button>
@@ -540,7 +541,7 @@ function buildHrContractDetailHTML(c) {
         <div><label class="block text-gray-600 mb-1">Loại HĐ</label><select id="hrcEditContractType" class="w-full border p-1.5 rounded bg-white"></select></div>
         <div><label class="block text-gray-600 mb-1">Ngày hiệu lực</label><input type="date" id="hrcEditStartDate" value="${escapeHtml(c.startDate || '')}" class="w-full border p-1.5 rounded"></div>
         <div><label class="block text-gray-600 mb-1">Ngày hết hạn</label><input type="date" id="hrcEditEndDate" value="${escapeHtml(c.endDate || '')}" class="w-full border p-1.5 rounded"></div>
-        <div><label class="block text-gray-600 mb-1">Lương cơ bản mới (đ)</label><input type="text" inputmode="numeric" id="hrcEditBaseSalary" value="${c.baseSalary != null ? formatMoneyDisplay(c.baseSalary) : ''}" class="w-full border p-1.5 rounded money-input"></div>
+        <div><label class="block text-gray-600 mb-1">Lương cơ bản mới (đ)</label><input type="text" inputmode="numeric" id="hrcEditBaseSalary" data-was="${c.baseSalary ?? ''}" value="${c.baseSalary != null ? formatMoneyDisplay(c.baseSalary) : ''}" class="w-full border p-1.5 rounded money-input"></div>
       </div>
       ${allowancesEditHTML}
       <button type="button" data-op="saveHrContractEdit" data-arg0="${c.id}" class="mt-2 bg-blue-600 text-white px-3 py-1.5 rounded text-[11px] font-semibold hover:bg-blue-700">💾 Lưu Thay Đổi</button>
@@ -610,7 +611,7 @@ async function saveHrContractEdit(id) {
   const endDateEl = document.getElementById('hrcEditEndDate');
   if (endDateEl) payload.endDate = endDateEl.value || null;
   const baseSalaryEl = document.getElementById('hrcEditBaseSalary');
-  if (baseSalaryEl) payload.baseSalary = getMoneyValue(baseSalaryEl);
+  if (baseSalaryEl) { payload.baseSalary = getMoneyValue(baseSalaryEl); payload.baseSalaryWas = baseSalaryEl.dataset.was === '' ? null : Number(baseSalaryEl.dataset.was); } // mức lúc mở: lương vừa tự đổi theo phụ lục thì không ghi đè mức cũ
   for (const [f] of HRC_ALLOWANCE_FIELDS) {
     const el = document.getElementById(HRC_ALLOWANCE_EDIT_ID_PREFIX + f);
     if (el) payload[f] = getMoneyValue(el);
@@ -747,8 +748,12 @@ function toggleHrcAmendmentSalary() {
 // Các lần đổi lương cơ bản theo phụ lục (contract.salaryChanges), mới nhất trên cùng.
 function hrcSalaryHistoryHTML(c) {
   const list = [...(c.salaryChanges || [])].sort((a, b) => b.effectiveDate.localeCompare(a.effectiveDate)); if (!list.length) return '';
-  const now = list.find(x => x.appliedAt), chip = (x) => (!x.appliedAt ? '<span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-bold">Chờ tới tháng</span>' : x === now ? '<span class="px-2 py-0.5 rounded bg-green-100 text-green-800 font-bold">Đang áp dụng</span>' : '<span class="px-2 py-0.5 rounded bg-gray-200 text-gray-700 font-bold">Đã qua</span>');
+  const now = list.find(x => x.appliedAt), chip = (x) => (!x.appliedAt ? `<span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-bold">Chờ tới tháng</span> <button type="button" data-op="cancelHrcSalaryChange" data-arg0="${c.id}" data-arg1="${escapeHtml(x.id)}" class="text-red-600 font-bold underline">Huỷ</button>` : x === now ? '<span class="px-2 py-0.5 rounded bg-green-100 text-green-800 font-bold">Đang áp dụng</span>' : '<span class="px-2 py-0.5 rounded bg-gray-200 text-gray-700 font-bold">Đã qua</span>');
   return `<div class="border rounded p-2 mb-2"><div class="font-semibold mb-1">💰 Lịch Sử Lương Cơ Bản</div><div class="overflow-x-auto"><table class="w-full text-[11px]"><thead><tr class="border-b bg-gray-50"><th class="p-1 text-left">Hiệu Lực</th><th class="p-1 text-left">Mức Cũ</th><th class="p-1 text-left">Mức Mới</th><th class="p-1 text-left">Người Làm</th><th class="p-1 text-left">Trạng Thái</th></tr></thead><tbody>${list.map(x => `<tr class="border-b"><td class="p-1">${formatDateVN(x.effectiveDate)}</td><td class="p-1">${formatMoneyDisplay(x.from || 0)} đ</td><td class="p-1 font-bold">${formatMoneyDisplay(x.to)} đ</td><td class="p-1">${escapeHtml(x.byName || x.by)}, ${escapeHtml(x.at)}</td><td class="p-1">${chip(x)}</td></tr>`).join('')}</tbody></table></div></div>`;
+}
+async function cancelHrcSalaryChange(id, changeId) {
+  const reason = (prompt('Lý do huỷ phụ lục đổi lương này:') || '').trim(); if (!reason) return;
+  try { const result = await callRecordAction('laborContracts', id, 'cancel-salary-change', { changeId, reason }); hrcApplyUpdate(result.item); openHrContractDetailModal(id); } catch (err) { alert('⛔ ' + err.message); }
 }
 async function submitHrContractAmendment(id) {
   const typeSel = document.getElementById('hrcNewAmendmentType').value;

@@ -155,7 +155,7 @@ function buildBoard({ employees, records, leaves, shiftRoster, shiftTemplates, h
       const shift = attendance.resolveDayShift(emp.workModel, workDate, rosterByKey.get(key), { attendanceHoConfig: hoConfig, shiftTemplates, publicHolidays }, emp.dept);
       const saved = byKey.get(key) || null, rec = saved?.planned && saved.emptied && saved.recordType === 'ABSENT' && !saved.explain ? null : saved; // đăng ký đi muộn đã huỷ: coi như chưa có gì
       if (!rec && !shift) continue;
-      const row = buildBoardRow({ emp, workDate, rec, shift, leaves: own.filter(l => l.fromDate <= workDate && l.toDate >= workDate && !l.keptDays?.includes(workDate)), ctx });
+      const row = buildBoardRow({ emp, workDate, rec, shift, leaves: own.filter(l => attendance.leaveCovers(l, workDate)), ctx });
       if (row) rows.push(row);
     }
   }

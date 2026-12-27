@@ -3,7 +3,7 @@
 const ExcelJS = require('exceljs');
 const { HttpError } = require('./httpErrors');
 const { streamFirstSheetRows, cellToText, cellRaw } = require('./xlsxSafeRead');
-const { localDateStr, isHourlyLeave } = require('./attendance');
+const { localDateStr, isHourlyLeave, leaveCovers } = require('./attendance');
 const { findLockedPayrollPeriodForDate } = require('./payroll');
 
 const OFF = 'OFF';
@@ -47,7 +47,7 @@ function buildRosterWorkbook({ store, days, employees, templates, roster, leaves
   const scheduledWeeks = new Set(mine.map(r => `${r.employeeCode}|${mondayOf(r.workDate)}`));
   const leavesByCode = new Map(employees.map(e => [e.code, []]));
   for (const l of leaves || []) if (isFullDayLeave(l) && l.fromDate <= days.at(-1) && l.toDate >= days[0]) leavesByCode.get(l.employeeCode)?.push(l);
-  const onLeave = (code, d) => leavesByCode.get(code).some(l => l.fromDate <= d && l.toDate >= d);
+  const onLeave = (code, d) => leavesByCode.get(code).some(l => leaveCovers(l, d));
   const cellOf = (code, d) => (have.has(`${code}|${d}`) ? have.get(`${code}|${d}`) : !onLeave(code, d) && scheduledWeeks.has(`${code}|${mondayOf(d)}`) ? OFF : null);
   const asDate = (d) => new Date(`${d}T00:00:00Z`);
   sheet.addRow(['Mã NV', 'Họ Tên', ...days.map((d, i) => (i ? { formula: `$C$1+${i}`, result: asDate(d) } : asDate(d)))]);
@@ -177,7 +177,7 @@ function planRoster(cells, { store, roster, leaves, payrollPeriods, swappedAway 
     if (lockedPeriod(c.workDate)) { skip('kỳ lương tháng này đã chốt'); continue; }
     if (cur && cur.storeCode !== store) { skip(`đang có ca ở ${cur.storeCode}`); continue; }
     if (cur?.status === 'SWAPPED' || swappedAway?.has(key)) { skip('ngày này đã duyệt đổi ca, muốn sửa thì huỷ ca và phân tay'); continue; }
-    if (c.shiftTemplateId && (leavesByCode.get(c.employeeCode) || []).some(l => l.fromDate <= c.workDate && l.toDate >= c.workDate)) { skip('đã có đơn nghỉ được duyệt'); continue; }
+    if (c.shiftTemplateId && (leavesByCode.get(c.employeeCode) || []).some(l => leaveCovers(l, c.workDate))) { skip('đã có đơn nghỉ được duyệt'); continue; }
     out.changes.push({ employeeCode: c.employeeCode, workDate: c.workDate, shiftTemplateId: c.shiftTemplateId, before: cur?.shiftTemplateId ?? null, rosterId: cur?.id ?? null });
   }
   return out;

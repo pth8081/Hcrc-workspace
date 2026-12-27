@@ -6363,7 +6363,7 @@ router.post('/laborContracts/:id/edit', async (req, res) => {
       // khác.
       laborContract.assertNotSelfDecidingLaborContract(freshUser, item);
       const exemptFileUrls = item.fileUrl ? [item.fileUrl] : [];
-      laborContract.applyManualEdit(item, req.body, freshUser.username, freshUser.name, (laborContractTypesForEdit || []).map(t => t.id));
+      laborContract.applyManualEdit(item, laborContract.guardStaleSalary(item, req.body), freshUser.username, freshUser.name, (laborContractTypesForEdit || []).map(t => t.id));
       await assertPayloadFileUrlsOwnedByUser({ fileUrl: item.fileUrl }, freshUser, { exemptFileUrls });
       return item;
     });
@@ -6414,7 +6414,7 @@ router.post('/laborContracts/apply-import', async (req, res) => {
             throw new HttpError(409, 'Hợp đồng không còn ở trạng thái ĐANG HIỆU LỰC (ACTIVE) — có thể đã bị đóng giữa lúc xem trước và lúc xác nhận, vui lòng tải lại và thử lại');
           }
           laborContract.assertNotSelfDecidingLaborContract(freshUser, item);
-          laborContract.applyManualEdit(item, row?.fields || {}, freshUser.username, freshUser.name, laborContractTypesForImport);
+          laborContract.applyManualEdit(item, laborContract.guardStaleSalary(item, row?.fields || {}, { fromFile: true }), freshUser.username, freshUser.name, laborContractTypesForImport);
           return item;
         });
         logLaborContractAction(req, freshUser, 'EDIT', result.code || String(target.id), `Sửa hợp đồng lao động [${result.code || target.id}] qua Nhập Excel hàng loạt`);
@@ -6486,7 +6486,7 @@ router.post('/laborContracts/apply-create-import', async (req, res) => {
               throw new HttpError(409, 'Hợp đồng không còn ở trạng thái ĐANG HIỆU LỰC (ACTIVE) — có thể đã bị đóng giữa lúc xem trước và lúc xác nhận, vui lòng tải lại và thử lại');
             }
             laborContract.assertNotSelfDecidingLaborContract(freshUser, item);
-            laborContract.applyManualEdit(item, row?.fields || {}, freshUser.username, freshUser.name, laborContractTypesForCreateImport);
+            laborContract.applyManualEdit(item, laborContract.guardStaleSalary(item, row?.fields || {}, { fromFile: true }), freshUser.username, freshUser.name, laborContractTypesForCreateImport);
             return item;
           });
           logLaborContractAction(req, freshUser, 'EDIT', result.code || String(target.id), `Ghi đè hợp đồng lao động [${result.code || target.id}] qua Nhập Excel TẠO MỚI hàng loạt`);
@@ -6610,6 +6610,7 @@ router.post('/laborContracts/:id/activate', async (req, res) => {
     const peekList = await getAllForCollection('laborContracts');
     const peekTarget = peekList.find(c => c.id === itemId);
     if (!peekTarget) throw new HttpError(404, 'Không tìm thấy hợp đồng lao động');
+    let lost = []; // phụ lục đổi lương chưa tới tháng ở hợp đồng cũ: không chuyển sang hợp đồng mới, phải nhắc Nhân Sự
     const result = await withAppLock(`labor_contract_activate:${peekTarget.employeeCode}`, async () => {
       const activated = await withLockedRecordForCollection('laborContracts', itemId, (item) => {
         laborContract.assertNotSelfDecidingLaborContract(freshUser, item);
@@ -6628,8 +6629,10 @@ router.post('/laborContracts/:id/activate', async (req, res) => {
           return item;
         });
       }
+      lost = allContracts.filter(c => c.id !== itemId && c.employeeCode === activated.employeeCode && ['ACTIVE', 'SUPERSEDED'].includes(c.status)).flatMap(c => (c.salaryChanges || []).filter(x => !x.appliedAt));
       return activated;
     });
+    if (lost.length) await require('../lib/salaryChangeNotice').onLost(result, lost, req.allUsers);
     logLaborContractAction(req, freshUser, 'ACTIVATE', result.code || String(itemId), `Kích hoạt hợp đồng lao động [${result.code || itemId}]`);
     res.json({ ok: true, item: result });
   } catch (err) {
@@ -6652,11 +6655,31 @@ router.post('/laborContracts/:id/add-amendment', async (req, res) => {
       await assertPayloadFileUrlsOwnedByUser({ fileUrl: amendment.fileUrl }, freshUser);
       return item;
     });
-    logLaborContractAction(req, freshUser, 'ADD_AMENDMENT', result.code || String(itemId), `Bổ sung phụ lục hợp đồng [${result.code || itemId}]: ${amendment?.amendmentType || ''}${amendment?.salaryChange ? `, lương cơ bản ${amendment.oldValue} thành ${amendment.newValue}` : ''}`);
+    logLaborContractAction(req, freshUser, 'ADD_AMENDMENT', result.code || String(itemId), `Bổ sung phụ lục hợp đồng [${result.code || itemId}]: ${amendment?.amendmentType || ''}${amendment?.salaryChange ? ', có đổi lương cơ bản' : ''}`);
     if (amendment?.salaryChange) await require('../lib/salaryChangeNotice').onAdded(result, result.salaryChanges.at(-1), req.allUsers);
     res.json({ ok: true, item: result, amendment });
   } catch (err) {
     handleError(res, `laborContracts/${req.params.id}/add-amendment`, err);
+  }
+});
+
+router.post('/laborContracts/:id/cancel-salary-change', async (req, res) => {
+  const itemId = Number(req.params.id);
+  if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
+  try {
+    const { freshUser } = await getFreshUser(req);
+    assertContractManage(freshUser);
+    let change = null;
+    const result = await withLockedRecordForCollection('laborContracts', itemId, (item) => {
+      laborContract.assertNotSelfDecidingLaborContract(freshUser, item);
+      change = laborContract.cancelSalaryChange(item, String(req.body?.changeId || ''), req.body?.reason, freshUser.username, freshUser.name);
+      return item;
+    });
+    logLaborContractAction(req, freshUser, 'CANCEL_SALARY_CHANGE', result.code || String(itemId), `Huỷ phụ lục đổi lương chưa áp dụng [${result.code || itemId}]`);
+    await require('../lib/salaryChangeNotice').onCancelled(result, change, req.allUsers);
+    res.json({ ok: true, item: result });
+  } catch (err) {
+    handleError(res, `laborContracts/${req.params.id}/cancel-salary-change`, err);
   }
 });
 

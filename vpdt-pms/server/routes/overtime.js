@@ -315,7 +315,7 @@ router.post('/settle', settleOnly, requireApprovalGrant(q => q.body?.action !== 
   const done = [], failed = [], written = new Map();
   let periods = action === 'PAY' ? await getAllForCollection('payrollPeriods') : [];
   // Bản ghi sau khi chốt. Gọi hai lần: trên bản đọc trước để biết có chốt được không, rồi trên bản mới nhất trong khoá dòng.
-  const settle = (r, manual, payMonth) => {
+  const settle = (r, manual, payMonth, settled) => {
     const person = personOf(r.employeeCode, c);
     if (person?.username === req.freshUser.username) throw new HttpError(403, 'Không được tự chốt đơn của chính mình');
     if (r.status !== 'APPROVED') throw new HttpError(409, 'Đơn không còn chờ chốt');
@@ -331,33 +331,41 @@ router.post('/settle', settleOnly, requireApprovalGrant(q => q.body?.action !== 
     if (payMonth && person.lastDay && payMonth > person.lastDay.slice(0, 7)) throw new HttpError(409, 'Nhân viên đã nghỉ việc và kỳ lương của tháng đó đã đóng, vui lòng xử lý ở Điều Chỉnh lương');
     const calc = manual ? ot.computeManual(r, manual, e) : ot.computeActual(r, e);
     if (!(calc.hours > 0)) throw new HttpError(400, 'Không có giờ làm thêm nào được tính. Nếu máy chấm công lỗi thì bấm Nhập Giờ');
-    const next = { ...r, ...by, status: 'SETTLED', settlement: action, payMonth: null, compHours: null, compExpiresOn: null, eSigns: esign.add(r, req.freshUser, 'Chốt giờ làm thêm', by.settledAt), result: { hours: calc.hours, weighted: calc.weighted, bands: calc.bands, presence: calc.presence || null, manual: calc.manual || null, warnings: calc.warnings || [] } };
+    const twice = ot.doubleCounted(r, calc.slots, settled, e.ctx);
+    if (twice) throw new HttpError(409, `Giờ này đã tính ở đơn ${KIND_TEXT(twice).toLowerCase()} ngày ${vnDay(twice.workDate)}. Mở lại đơn đó trước, hoặc từ chối đơn này`);
+    const next = { ...r, ...by, status: 'SETTLED', settlement: action, payMonth: null, compHours: null, compExpiresOn: null, eSigns: esign.add(r, req.freshUser, 'Chốt giờ làm thêm', by.settledAt), result: { hours: calc.hours, weighted: calc.weighted, bands: calc.bands, slots: calc.slots, presence: calc.presence || null, manual: calc.manual || null, warnings: calc.warnings || [] } };
     const earned = c.config.compBy === 'ACTUAL' ? calc.hours : calc.weighted;
     if (action === 'PAY') return { ...next, payMonth };
     if (action === 'LEAVE') return { ...next, leaveDays: ot.round2(earned / (Number(c.base.attendanceHoConfig?.standardHoursPerDay) || 8)), leaveYear: Number(today().slice(0, 4)) };
     return { ...next, compHours: earned, compExpiresOn: compExpiry(r.workDate, c.config) };
   };
+  const balances = found.length ? await getAllForCollection('leaveBalances') : []; // để gỡ phép cộng dở của đơn (máy chủ tắt giữa chừng ở lần chốt trước)
+  const clearCredits = async (r, keepYear) => { for (const b of balances) if (b.employeeCode === r.employeeCode && b.otCredits?.[r.id] && b.year !== keepYear) await setCredit(r.employeeCode, b.year, r.id, 0); };
   for (const { id: rawId, manual } of items) {
     const id = Number(rawId), seen = found.find(r => r.id === id);
     try {
       if (!seen) throw new HttpError(404, 'Không tìm thấy đơn làm thêm');
-      let payMonth = null;
-      if (action === 'PAY') {
-        payMonth = openPayMonth(seen.workDate, periods);
-        settle(seen, manual, payMonth);
-        if (!(await touchPeriod(payMonth, periods))) { // kỳ lương vừa được gửi duyệt: chọn lại kỳ còn mở
-          periods = await getAllForCollection('payrollPeriods'); payMonth = openPayMonth(seen.workDate, periods);
-          if (!(await touchPeriod(payMonth, periods))) throw new HttpError(409, 'Kỳ lương đang được xử lý, vui lòng thử lại');
+      await withAppLock(`overtime:${seen.employeeCode}`, async () => { // mỗi nhân viên một lượt: hai người cùng chốt, mở lại, hoặc chốt hai đơn trùng giờ
+        const settled = action === 'REJECT' ? [] : await queryOvertime({ employeeCodes: [seen.employeeCode], from: ot.addDays(seen.workDate, -1), to: ot.addDays(seen.workDate, 1), statuses: ['SETTLED'] });
+        let payMonth = null;
+        if (action === 'PAY') {
+          payMonth = openPayMonth(seen.workDate, periods);
+          settle(seen, manual, payMonth, settled);
+          if (!(await touchPeriod(payMonth, periods))) { // kỳ lương vừa được gửi duyệt: chọn lại kỳ còn mở
+            periods = await getAllForCollection('payrollPeriods'); payMonth = openPayMonth(seen.workDate, periods);
+            if (!(await touchPeriod(payMonth, periods))) throw new HttpError(409, 'Kỳ lương đang được xử lý, vui lòng thử lại');
+          }
         }
-      }
-      // Cộng phép trước khi ghi đơn: ghi đơn lỗi thì bỏ phần vừa cộng. Chốt lại cùng đơn thì thay số cũ, không cộng hai lần.
-      const credit = action === 'LEAVE' ? settle(seen, manual, null) : null;
-      if (credit) await setCredit(seen.employeeCode, credit.leaveYear, id, credit.leaveDays);
-      try { done.push(await updateOvertime(id, (r) => { const next = settle(r, manual, payMonth); if (credit && next.leaveDays !== credit.leaveDays) throw new HttpError(409, 'Đơn vừa thay đổi, vui lòng Làm Mới'); return next; })); } catch (err) {
-        if (credit && (await getOvertime(id))?.status !== 'SETTLED') await setCredit(seen.employeeCode, credit.leaveYear, id, 0); // người khác vừa chốt đơn này thì để nguyên
-        throw err;
-      }
-      written.set(id, Date.now());
+        // Cộng phép trước khi ghi đơn: ghi đơn lỗi thì bỏ phần vừa cộng. Chốt lại cùng đơn thì thay số cũ, không cộng hai lần.
+        const credit = action === 'LEAVE' ? settle(seen, manual, null, settled) : null;
+        if (credit) await setCredit(seen.employeeCode, credit.leaveYear, id, credit.leaveDays);
+        try { done.push(await updateOvertime(id, (r) => { const next = settle(r, manual, payMonth, settled); if (credit && next.leaveDays !== credit.leaveDays) throw new HttpError(409, 'Đơn vừa thay đổi, vui lòng Làm Mới'); return next; })); } catch (err) {
+          if (credit) { const now = await getOvertime(id), kept = now?.settlement === 'LEAVE' && now.leaveYear === credit.leaveYear ? now.leaveDays : 0; await setCredit(seen.employeeCode, credit.leaveYear, id, kept, { mustExist: false }); } // phép theo đúng trạng thái đơn đang lưu
+          throw err;
+        }
+        await clearCredits(seen, credit?.leaveYear);
+        written.set(id, Date.now());
+      });
     } catch (err) { if (!(err instanceof HttpError)) console.error(`⛔ Chốt làm thêm ${id}:`, err.message); failed.push({ id, error: err instanceof HttpError ? err.message : 'Lỗi máy chủ, vui lòng thử lại' }); }
   }
   // Đánh dấu kỳ lương lần nữa SAU khi ghi đơn: Tính Lương hoặc Gửi Duyệt có thể đã chen vào giữa. Kỳ không còn Nháp thì trả đơn về chờ chốt.
@@ -385,7 +393,7 @@ router.post('/:id/reopen', settleOnly, wrap('/reopen', async (req, res) => {
   const person = personOf(before.employeeCode, c);
   if (person?.username === req.freshUser.username) throw new HttpError(403, 'Không được tự mở lại đơn của chính mình');
   // Cùng khoá với nộp đơn nghỉ (lib/createValidation.js leaveRequests.getLockKey): không để vừa mở lại vừa dùng số giờ đó.
-  const item = await withAppLock(`leave_request:${person?.username || before.employeeCode}`, async () => {
+  const item = await withAppLock(`leave_request:${person?.username || before.employeeCode}`, () => withAppLock(`overtime:${before.employeeCode}`, async () => {
     const [periods, credits, leaves] = await Promise.all([getAllForCollection('payrollPeriods'), queryOvertime({ employeeCodes: [before.employeeCode], settlement: 'COMP' }), getAllForCollection('leaveRequests')]);
     if (before.settlement === 'PAY' && before.payMonth && !(await touchPeriod(before.payMonth, periods))) throw new HttpError(409, `Kỳ lương ${before.payMonth.split('-').reverse().join('/')} đã gửi duyệt hoặc đã chốt, không mở lại được`);
     if (before.settlement === 'LEAVE') await setCredit(before.employeeCode, before.leaveYear, id, 0, { checkUsed: true });
@@ -405,7 +413,7 @@ router.post('/:id/reopen', settleOnly, wrap('/reopen', async (req, res) => {
       throw new HttpError(409, 'Kỳ lương vừa được gửi duyệt, không mở lại được');
     }
     return reopened;
-  });
+  }));
   log(req, 'OVERTIME_REOPEN', id, `Mở lại đơn làm thêm ${item.employeeCode} ngày ${item.workDate}`);
   res.json({ ok: true });
 }));

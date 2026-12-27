@@ -500,6 +500,32 @@ function applyDueSalaryChanges(contract, today = todayISO()) {
   }
   return due;
 }
+// Huỷ phụ lục đổi lương chưa tới tháng áp dụng (nhập nhầm). Phụ lục vẫn còn trong danh sách, ghi rõ đã huỷ.
+function cancelSalaryChange(contract, changeId, rawReason, actorUsername, actorName) {
+  const reason = String(rawReason || '').trim().slice(0, 300), change = (contract.salaryChanges || []).find(c => c.id === changeId);
+  if (!change) throw new HttpError(404, 'Không tìm thấy lần đổi lương này, vui lòng Làm Mới');
+  if (change.appliedAt) throw new HttpError(409, 'Mức lương này đã áp dụng, không huỷ được. Nhập sai thì sửa ở Sửa Thông Tin Hợp Đồng');
+  if (!reason) throw new HttpError(400, 'Vui lòng nhập lý do huỷ');
+  const by = actorName || actorUsername, day = change.effectiveDate.split('-').reverse().join('/');
+  contract.salaryChanges = contract.salaryChanges.filter(c => c !== change);
+  contract.amendments = (contract.amendments || []).map(a => (a.id === changeId ? { ...a, cancelled: { by: actorUsername, byName: by, at: nowVN(), reason } } : a));
+  contract.history.push({ action: 'SALARY_CHANGE_CANCELLED', by: actorUsername, byName: by, time: nowVN(), detail: `Huỷ phụ lục đổi lương hiệu lực ${day}: ${reason}` });
+  contract.updatedAt = nowVN(); contract.updatedBy = actorUsername;
+  return change;
+}
+// Màn hình hoặc file Excel mở từ trước khi lương đổi theo phụ lục: không để mức cũ ghi đè. baseSalaryWas: mức lúc mở màn hình.
+function guardStaleSalary(contract, body, { fromFile = false } = {}) {
+  if (!body || !('baseSalary' in body)) return body;
+  const { baseSalaryWas, ...rest } = body, num = (v) => (v === '' || v === null || v === undefined ? null : Number(v)), now = num(contract.baseSalary), sent = num(rest.baseSalary), vn = (n) => (n === null ? 'trống' : `${n.toLocaleString('vi-VN')}đ`);
+  if (fromFile) {
+    const last = [...(contract.salaryChanges || [])].filter(c => c.appliedAt).sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate)).at(-1);
+    if (last && sent !== now && sent === num(last.from)) throw new HttpError(409, `Lương cơ bản trong file (${vn(sent)}) là mức trước phụ lục hiệu lực ${last.effectiveDate.split('-').reverse().join('/')}, đang áp dụng ${vn(now)}. Sửa lại số trong file hoặc để trống ô này`);
+    return rest;
+  }
+  if (!('baseSalaryWas' in body) || num(baseSalaryWas) === now) return rest;
+  if (sent !== num(baseSalaryWas)) throw new HttpError(409, `Lương cơ bản vừa đổi thành ${vn(now)} từ lúc bạn mở hợp đồng này. Vui lòng mở lại rồi sửa`);
+  const { baseSalary, ...others } = rest; return others; // không đụng ô lương: giữ mức mới
+}
 function readNewSalary(contract, payload) {
   if (payload.newBaseSalary === undefined || payload.newBaseSalary === null || payload.newBaseSalary === '') return null;
   const to = Number(payload.newBaseSalary), day = String(payload.effectiveDate).slice(0, 10);
@@ -507,7 +533,7 @@ function readNewSalary(contract, payload) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new HttpError(400, 'Ngày hiệu lực không hợp lệ');
   if (contract.startDate && day < contract.startDate) throw new HttpError(400, 'Ngày hiệu lực của mức lương mới không được trước ngày hiệu lực hợp đồng');
   const list = contract.salaryChanges || [], newest = list.map(c => c.effectiveDate).sort().at(-1);
-  if (newest && day <= newest) throw new HttpError(409, `Đã có phụ lục đổi lương hiệu lực ${newest.split('-').reverse().join('/')}. Phụ lục mới phải có ngày hiệu lực sau ngày đó; muốn sửa mức hiện tại thì dùng Sửa Thông Tin Hợp Đồng`);
+  if (newest && day <= newest) throw new HttpError(409, `Đã có phụ lục đổi lương hiệu lực ${newest.split('-').reverse().join('/')}. Phụ lục mới phải có ngày hiệu lực sau ngày đó. ${list.some(c => !c.appliedAt && c.effectiveDate === newest) ? 'Phụ lục đó chưa áp dụng: nhập sai thì bấm Huỷ ở Lịch Sử Lương Cơ Bản rồi thêm lại' : 'Nhập sai mức đang áp dụng thì sửa ở Sửa Thông Tin Hợp Đồng'}`);
   const from = salaryForPeriod(contract, monthEndOf(day)) || 0;
   if (from === to) throw new HttpError(400, 'Lương cơ bản mới bằng mức đang áp dụng');
   return { from, to, day };
@@ -581,5 +607,5 @@ module.exports = {
   generateContractCode, defaultContract,
   buildProbationDraftPayload, applyActivateProbation, applyPostProbationDecision, applyOffboardingTermination,
   applyOnboardingCancelTermination, terminateProbationContract,
-  applyManualEdit, applyActivateManual, addAmendment, salaryForPeriod, applyDueSalaryChanges, monthEndOf, assertValidManualStatusTransition, assertValidTerminationDate
+  applyManualEdit, applyActivateManual, addAmendment, cancelSalaryChange, guardStaleSalary, salaryForPeriod, applyDueSalaryChanges, monthEndOf, assertValidManualStatusTransition, assertValidTerminationDate
 };

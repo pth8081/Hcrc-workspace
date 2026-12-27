@@ -30,4 +30,11 @@ async function onApplied(contract, change, users) {
   const who = await whoOf(contract, users); await touchDays([change.effectiveDate]);
   await send(users, `Lương cơ bản đã đổi: ${who}`, `${money(change.from)} thành ${money(change.to)}, hiệu lực ${vn(change.effectiveDate)}. Kiểm tra lại lương đóng BHXH và phụ cấp.`);
 }
-module.exports = { onAdded, onApplied };
+async function onCancelled(contract, change, users) {
+  try { await touchDays([change.effectiveDate]); await send(users, `Huỷ phụ lục đổi lương: ${await whoOf(contract, users)}`, `Không đổi thành ${money(change.to)} từ ${vn(change.effectiveDate)} nữa.`); } catch (e) { console.error('⛔ Huỷ phụ lục đổi lương:', e.message); }
+}
+// Kích hoạt hợp đồng mới khi hợp đồng cũ còn phụ lục đổi lương chưa tới tháng.
+async function onLost(contract, changes, users) {
+  try { await send(users, `Kiểm tra lương hợp đồng mới: ${await whoOf(contract, users)}`, `Hợp đồng cũ còn phụ lục ${changes.map(c => `${money(c.to)} từ ${vn(c.effectiveDate)}`).join(', ')} chưa áp dụng và không tự chuyển sang hợp đồng mới (${money(contract.baseSalary)}). Thêm lại phụ lục nếu cần.`); } catch (e) { console.error('⛔ Phụ lục đổi lương:', e.message); }
+}
+module.exports = { onAdded, onApplied, onCancelled, onLost };
