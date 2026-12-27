@@ -28,7 +28,7 @@ async function main() {
   const pageErrors = [];
   page.on('pageerror', e => pageErrors.push(e.message));
   await page.setViewportSize({ width: 1500, height: 1000 });
-  if (process.env.SHOT_DIR) await (await page.context().newCDPSession(page)).send('Emulation.setDeviceMetricsOverride', { width: 1500, height: 1000, deviceScaleFactor: 2, mobile: false });
+  if (process.env.SHOT_DIR && !process.env.PHONE) await (await page.context().newCDPSession(page)).send('Emulation.setDeviceMetricsOverride', { width: 1500, height: 1000, deviceScaleFactor: 2, mobile: false });
   await page.clock.setFixedTime(new RealDate(NOW));
   // Đồng hồ phía máy chủ chạy tiếp từ cùng thời điểm.
   global.Date = class extends RealDate { constructor(...a) { super(...(a.length ? a : [RealDate.now() + offset])); } static now() { return RealDate.now() + offset; } };
@@ -47,6 +47,14 @@ async function main() {
   await w.start();
   const run = createRunner();
   const shot = async (name) => { if (process.env.SHOT_DIR) { await page.evaluate(() => { window.scrollTo(0, 0); document.querySelectorAll('[id*="oast"]').forEach(e => e.replaceChildren()); }); await page.waitForTimeout(150); await page.screenshot({ path: `${process.env.SHOT_DIR}/${name}.png` }); } };
+  // Điện thoại (v33.12): bảng thành thẻ, nút bấm nằm trong màn hình và đủ to. Đặt PHONE=1 cùng SHOT_DIR để lưu ảnh điện thoại.
+  const phone = async (name, body, btn) => {
+    if (process.env.SHOT_DIR && !process.env.PHONE) return;
+    await page.setViewportSize({ width: 390, height: 844 }); await page.waitForTimeout(350);
+    const bad = await page.evaluate(([b, q]) => { const out = [], over = document.documentElement.scrollWidth - innerWidth; if (over > 0) out.push(`tràn ngang ${over}`); const list = [...document.querySelectorAll(`#${b} ${q}`)]; if (!list.length) out.push('không có nút'); list.forEach(x => { const c = x.getBoundingClientRect(); if (c.left < 0 || c.right > innerWidth || c.height < 34) out.push(`nút "${x.innerText}" ${Math.round(c.left)}-${Math.round(c.right)} cao ${Math.round(c.height)}`); }); const wrap = document.getElementById(b).closest('table').parentElement; if (wrap.scrollWidth > wrap.clientWidth) out.push('bảng phải vuốt ngang'); return out; }, [body, btn]);
+    if (process.env.SHOT_DIR) { await page.evaluate(() => { scrollTo(0, 0); document.querySelectorAll('[id*="oast"]').forEach(e => e.replaceChildren()); [...document.querySelectorAll('p,div')].filter(e => !e.children.length && /Mock chưa hỗ trợ/.test(e.textContent)).forEach(e => { e.style.display = 'none'; }); }); await page.screenshot({ path: `${process.env.SHOT_DIR}/${name}.png`, fullPage: true }); }
+    await page.setViewportSize({ width: 1500, height: 1000 }); await page.waitForTimeout(200); assertEqual(bad.join('; '), '', name);
+  };
   const login = async (user, view) => {
     state.myEmployeeCode = employeeProfiles.find(p => p.username === user.username)?.employeeCode || null; // máy chủ thật tính theo phiên đăng nhập
     await page.evaluate(async ([usr, v, code]) => { window.__resetCapture(); await proceedAfterAuth(usr); await switchTab('hrAttendance'); DB.myEmployeeCode = code; if (v) setHrAttendanceView(v); }, [user, view, state.myEmployeeCode]);
@@ -84,7 +92,9 @@ async function main() {
     await login(NV, 'SELF'); await page.waitForSelector('#hacSelfAttendanceBody tr');
     const t = await text('#hacSelfAttendanceBody');
     for (const x of ['Đi muộn 17 phút, Về sớm 80 phút', 'Thiếu giờ về', 'Nghỉ phép năm', 'Tự động: đơn nghỉ phép năm', 'Quá hạn giải trình', 'Đủ công']) assert(t.includes(x), x + ' ← ' + t);
-    assertEqual(await page.locator('#hacSelfAttendanceBody [data-op="openHacExplainModal"]').count(), 3, 'hai ngày cần giải trình, và ngày nghỉ phép tự điền vẫn sửa tay được'); assertEqual(await page.locator('#hacSelfAttendanceBody button:has-text("Sửa Giải Trình")').count(), 1); await shot('1-cua-toi');
+    assertEqual(await page.locator('#hacSelfAttendanceBody [data-op="openHacExplainModal"]').count(), 3, 'hai ngày cần giải trình, và ngày nghỉ phép tự điền vẫn sửa tay được'); assertEqual(await page.locator('#hacSelfAttendanceBody button:has-text("Sửa Giải Trình")').count(), 1); await shot('1-cua-toi'); await phone('dt-1-cua-toi', 'hacSelfAttendanceBody', 'button');
+    assertEqual(await page.evaluate(() => getComputedStyle(document.querySelector('#hacSelfAttendanceBody tr')).display), 'table-row', 'máy tính vẫn là bảng');
+    await page.evaluate(async () => { setHrAttendanceView('SELF'); setPane('hrSelf', 'LEAVE'); await switchTab('dashboard'); document.getElementById('hacSelfMonth').value = '2026-11'; await onClickNotifItem(0, '/hrAttendance/self?m=2026-12'); }); assertEqual(await page.inputValue('#hacSelfMonth'), '2026-12'); assert((await text('#hacSelfAttendanceBody')).includes('24/12/2026')); assert(await page.isVisible('#hacSelfAttendanceBody'), 'bấm thông báo mở đúng Bảng Công');
   });
   await run.run('Gửi giải trình: Quên chấm công phải có giờ; loại khác ẩn ô giờ; gửi xong hiện Chờ duyệt', async () => {
     await page.click(`[data-op="openHacExplainModal"][data-arg0="'2026-12-23'"]`);
@@ -101,7 +111,7 @@ async function main() {
   await run.run('Người duyệt theo Quy Trình Duyệt: thấy 2 giải trình, duyệt 1, từ chối 1 có lý do', async () => {
     w.appData.attendanceFlow = { steps: { EXPLAIN: { step1: true, step2: false } }, personRules: [{ id: 1, people: ['nva'], levels: [{ usernames: ['ql'] }] }] }; w.collections.attendanceRecords.forEach(r => { if (r.explain) r.explain.approval.step2 = false; }); // hai bước: test-attendance-flow.js
     state.myAttendanceApprover = true; await login(QL, 'APPROVE'); await pane('Giải Trình, Đi Muộn');
-    assertEqual(await page.locator('#hacExplainBody tr').count(), 2); await shot('3-duyet');
+    assertEqual(await page.locator('#hacExplainBody tr').count(), 2); await shot('3-duyet'); await phone('dt-2-duyet', 'hacExplainBody', 'button');
     await page.locator('#hacExplainBody tr', { hasText: '23/12/2026' }).locator('button', { hasText: 'Duyệt' }).first().click(); await page.waitForTimeout(400);
     await page.evaluate(() => { window.__promptAnswer = 'Chưa có xác nhận'; });
     await page.locator('#hacExplainBody tr', { hasText: '24/12/2026' }).locator('button', { hasText: 'Từ Chối' }).click(); await page.waitForTimeout(400);
@@ -142,6 +152,10 @@ async function main() {
       if (await box.isVisible()) { await box.evaluate(e => { e.open = true; }); await box.scrollIntoViewIfNeeded(); await page.waitForTimeout(200); await page.screenshot({ path: `${process.env.SHOT_DIR}/6-dia-diem-ho.png` }); } else console.log('ẢNH 6: chưa mở được', await page.evaluate(() => document.querySelector('#hoLocationList').closest('[id]').id));
     }
     assert((r.before + r.alerts).includes('268') && r.alerts.includes('Siêu thị Sài Đồng'), JSON.stringify(r)); assertEqual(r.codes?.Kho, undefined);
+  });
+  await run.run('Cấu hình: tắt, bật Nhắc giải trình mỗi sáng được lưu', async () => {
+    await page.evaluate(() => closeHacEditAttendanceModal()); await login(ADMIN, 'CONFIG'); await pane('Giờ Hành Chính'); assert(await page.isChecked('#hacCfgExplainRemind'), 'mặc định bật'); await shot('8-nhac-giai-trinh'); await page.evaluate(() => { const prev = window.fetch; window.fetch = async (url, opt = {}) => { if (String(url) !== '/api/data/attendanceHoConfig' || opt.method !== 'POST') return prev(url, opt); window.__savedHo = JSON.parse(opt.body); return new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } }); }; }); await page.uncheck('#hacCfgExplainRemind'); await page.click('#hacViewManage form[data-op-submit="submitHacHoConfig"] button[type=submit]'); await page.waitForTimeout(400);
+    const said = (await alerts()).join('|'), saved = await page.evaluate(() => window.__savedHo?.value || window.__savedHo); assert(said.includes('Đã lưu'), said || 'không báo gì'); assertEqual(saved.explainRemind, false); assertEqual(saved.explainDays, 3);
   });
   await run.run('Không có lỗi JavaScript nào trong suốt quá trình', async () => assertEqual(pageErrors.join('|'), ''));
   w.server.close(); await browser.close(); server.close();
