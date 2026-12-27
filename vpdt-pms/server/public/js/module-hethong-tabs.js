@@ -16,9 +16,8 @@ function positionAdminSubTabBar() {
   inner.style.top = outer.getBoundingClientRect().bottom + 'px';
 }
 window.addEventListener('resize', () => {
-  if (activeSystemSubTab === 'ADMIN' && !document.getElementById('systemSection').classList.contains('hidden')) {
-    positionAdminSubTabBar();
-  }
+  const section = document.getElementById('systemSection'); // module này được tải nền: trang có thể chưa có khung Hệ Thống
+  if (activeSystemSubTab === 'ADMIN' && section && !section.classList.contains('hidden')) positionAdminSubTabBar();
 });
 
 function setSystemSubTab(subTab) {
