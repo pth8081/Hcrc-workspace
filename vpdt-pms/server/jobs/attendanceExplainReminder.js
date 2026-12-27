@@ -1,6 +1,6 @@
 // jobs/attendanceExplainReminder.js — nhắc nhân viên giải trình ngày công bất thường (v33.12). Chạy sau mỗi lượt lấy máy chấm công, mỗi ngày gửi một lần từ 08:00.
 // Mỗi ngày công được nhắc tối đa 2 lần: buổi sáng đầu tiên thấy ngày đó cần giải trình, và ngày cuối của hạn giải trình. Nhiều ngày thì gộp vào một thông báo.
-// Hơn nửa đơn vị cùng thiếu giờ chấm trong một ngày thì nhiều khả năng máy mất mạng: chờ máy gửi bù, tới ngày cuối của hạn mới nhắc.
+// Nghi máy chấm công mất mạng (outageOf) thì chờ máy gửi bù, tới ngày cuối của hạn mới nhắc.
 // Tắt ở Công & Phép → Cấu Hình → Giờ Hành Chính. Chưa bật máy chấm công, hoặc 30 phút gần đây chưa lấy được dữ liệu, thì chờ lượt sau.
 const { getAppDataValue, setAppDataValueIfMissing, withLockedAppDataValue } = require('../lib/appData');
 const { hasModuleAccessServer } = require('../lib/recordViewScope');
@@ -11,7 +11,7 @@ const attendance = require('../lib/attendance');
 const board = require('../lib/attendanceBoard');
 const { STATE_KEY: SYNC_KEY } = require('./attendanceClockSync');
 
-const STATE_KEY = 'attendanceExplainReminder', FROM_HOUR = 8, MAX_LINES = 5, FRESH_MS = 30 * 60 * 1000, OUTAGE_MIN = 3;
+const STATE_KEY = 'attendanceExplainReminder', FROM_HOUR = 8, MAX_LINES = 5, FRESH_MS = 30 * 60 * 1000;
 const shiftDay = (day, delta) => { const [y, m, d] = day.split('-').map(Number); return attendance.localDateStr(new Date(y, m - 1, d + delta)); };
 const vn = (day) => day.split('-').reverse().slice(0, 2).join('/');
 
@@ -22,10 +22,13 @@ function messageFor(rows, sent, today, limit) {
   const lines = show.slice(0, MAX_LINES).map(r => `${vn(r.workDate)}: ${r.statusText} (hạn ${last(r) ? 'hôm nay' : vn(shiftDay(r.workDate, limit))})`), more = rows.length - lines.length;
   return { title: show.some(last) ? 'Hôm nay là hạn cuối giải trình công' : 'Bạn có ngày công cần giải trình', message: `${lines.join('; ')}.${more ? ` Còn ${more} ngày khác đang chờ giải trình.` : ''} Bấm để giải trình.`, link: `/hrAttendance/self?m=${show[0].workDate.slice(0, 7)}` };
 }
-// Đơn vị và ngày nghi máy chấm công mất mạng: quá nửa số người đi làm (từ 3 người) cùng thiếu giờ chấm.
-function outages(rows) {
-  const by = new Map(); for (const r of rows) { if (!['OK', 'BAD'].includes(r.status) || r.flags.includes('ABSENT')) continue; const k = `${r.dept}|${r.workDate}`, x = by.get(k) || { all: 0, miss: 0 }; x.all++; if (r.flags.includes('MISSING')) x.miss++; by.set(k, x); }
-  return new Set([...by].filter(([, x]) => x.miss >= OUTAGE_MIN && x.miss * 2 > x.all).map(([k]) => k));
+// Nghi máy chấm công mất mạng: trong cùng một ngày, một ca, một phòng, một nơi chấm hoặc cả đơn vị có quá nửa số người (từ 3 người), hoặc tất cả (từ 2 người), cùng thiếu giờ chấm hay không chấm gì.
+// Xét theo ca vì ca sáng đủ giờ không nói gì về ca chiều. Khối HO là một đơn vị (lib/attendanceBoard.js unitOf). → hàm cho biết dòng này có nên chờ không.
+const noPunch = (r) => r.flags.includes('MISSING') || r.flags.includes('ABSENT');
+function outageOf(rows, modelByCode) {
+  const by = new Map(), keysOf = (r) => { const k = `${board.unitOf(modelByCode.get(r.employeeCode), r.dept)}|${r.workDate}`; return [k, `${k}|phòng|${r.dept}`, `${k}|ca|${r.shift}`, ...(r.place ? [`${k}|nơi|${r.place}`] : [])]; };
+  for (const r of rows) if (['OK', 'BAD'].includes(r.status)) for (const k of keysOf(r)) { const x = by.get(k) || { all: 0, miss: 0 }; x.all++; if (noPunch(r)) x.miss++; by.set(k, x); }
+  return (r) => noPunch(r) && keysOf(r).some(k => { const x = by.get(k); return x && ((x.miss >= 3 && x.miss * 2 > x.all) || (x.miss >= 2 && x.miss === x.all)); });
 }
 
 async function runExplainReminder(now = new Date()) {
@@ -38,8 +41,8 @@ async function runExplainReminder(now = new Date()) {
   const { loadPeople, toEmployee, buildRows } = require('../routes/attendanceBoard'), users = (await getAppDataValue('users')) || [], people = await loadPeople({ allUsers: users });
   const staff = people.profiles.filter(p => { const u = people.userByName.get(p.username); return p.status === 'ACTIVE' && u && u.active !== false && hasModuleAccessServer(u, 'hrAttendance') && hasModuleAccessServer(u, 'hrAttendanceSelf'); }).map(p => toEmployee(p, people));
   const { rows } = staff.length ? await buildRows(staff, shiftDay(today, -limit), shiftDay(today, -1)) : { rows: [] }, need = new Map();
-  const down = outages(rows), periods = await getAllForCollection('payrollPeriods'); // kỳ lương đã chốt thì không gửi giải trình được nữa
-  for (const r of rows) if (r.result === 'NEED' && !findLockedPayrollPeriodForDate(periods, r.workDate) && !(r.flags.includes('MISSING') && down.has(`${r.dept}|${r.workDate}`) && !isLast(r, today, limit))) { if (!need.has(r.employeeCode)) need.set(r.employeeCode, []); need.get(r.employeeCode).push(r); }
+  const down = outageOf(rows, new Map(staff.map(e => [e.code, e.workModel]))), periods = await getAllForCollection('payrollPeriods'); // kỳ lương đã chốt thì không gửi giải trình được nữa
+  for (const r of rows) if (r.result === 'NEED' && !findLockedPayrollPeriodForDate(periods, r.workDate) && (isLast(r, today, limit) || !down(r))) { if (!need.has(r.employeeCode)) need.set(r.employeeCode, []); need.get(r.employeeCode).push(r); }
 
   // Ghi nhận đã nhắc TRƯỚC khi gửi: máy chủ khởi động lại giữa chừng thì thiếu vài người, không gửi trùng cả công ty.
   await setAppDataValueIfMissing(STATE_KEY, {}); let sent = null;
