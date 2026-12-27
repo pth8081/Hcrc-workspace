@@ -187,11 +187,12 @@ function presenceOf(request, records, punches, windows) {
 function computeActual(request, { records, punches, ctx, config }) {
   const reg = rangeOf(request), windows = shiftWindows(request.workDate, ctx), { ranges: here, ...presence } = presenceOf(request, records, punches, windows);
   if (isHolidayShift(request)) {
-    const shift = holidayShiftWindows(request.workDate, ctx), counted = intersect(here, shift), hours = computeHours(request.workDate, counted, ctx, config, 0, 'HOLIDAY_SHIFT'), full = shift.reduce((s, x) => s + x.end - x.start, 0), warnings = [];
+    const shift = holidayShiftWindows(request.workDate, ctx), counted = intersect(here, shift), hours = computeHours(request.workDate, counted, ctx, config, 0, 'HOLIDAY_SHIFT'), full = shift.reduce((s, x) => s + x.end - x.start, 0), late = shift.length && presence.to !== null ? presence.to - shift.at(-1).end : 0, warnings = [];
     if (!shift.length) warnings.push('Không còn ca ngày lễ này trong lịch'); else if (presence.single) warnings.push('Chỉ có một lượt chấm công'); else if (!here.length) warnings.push('Không có giờ chấm'); else if (hours.minutes < full) warnings.push(`Làm thiếu ${full - hours.minutes} phút so với ca`);
     if (presence.odd) warnings.push('Số lượt chấm bị lẻ, kiểm tra lại giờ');
+    if (late > PUNCH_AFTER) warnings.push(`Chấm về muộn hơn ca ${late} phút, có thể là lượt của lần vào làm sau, kiểm tra lại`);
     if (hours.noRate) warnings.push('Có khung giờ chưa khai hệ số, đang tính × 1');
-    return { ...hours, slots: slotsOf(counted), presence: { ...presence, atShiftEnd: false }, warnings };
+    return { ...hours, slots: slotsOf(counted), presence: { ...presence, atShiftEnd: late > PUNCH_AFTER }, warnings }; // atShiftEnd: phải xem và chốt riêng, không tick hàng loạt
   }
   const warnings = [], both = here.map(r => ({ start: Math.max(reg.start, r.start), end: Math.min(reg.end, r.end) })).filter(r => r.end > r.start), ranges = subtract(both, windows);
   let rest = request.breakMinutes;

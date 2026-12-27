@@ -6414,7 +6414,7 @@ router.post('/laborContracts/apply-import', async (req, res) => {
             throw new HttpError(409, 'Hợp đồng không còn ở trạng thái ĐANG HIỆU LỰC (ACTIVE) — có thể đã bị đóng giữa lúc xem trước và lúc xác nhận, vui lòng tải lại và thử lại');
           }
           laborContract.assertNotSelfDecidingLaborContract(freshUser, item);
-          laborContract.applyManualEdit(item, laborContract.guardStaleSalary(item, row?.fields || {}, { fromFile: true }), freshUser.username, freshUser.name, laborContractTypesForImport);
+          laborContract.applyManualEdit(item, laborContract.guardStaleSalary(item, row?.fields || {}), freshUser.username, freshUser.name, laborContractTypesForImport);
           return item;
         });
         logLaborContractAction(req, freshUser, 'EDIT', result.code || String(target.id), `Sửa hợp đồng lao động [${result.code || target.id}] qua Nhập Excel hàng loạt`);
@@ -6486,7 +6486,7 @@ router.post('/laborContracts/apply-create-import', async (req, res) => {
               throw new HttpError(409, 'Hợp đồng không còn ở trạng thái ĐANG HIỆU LỰC (ACTIVE) — có thể đã bị đóng giữa lúc xem trước và lúc xác nhận, vui lòng tải lại và thử lại');
             }
             laborContract.assertNotSelfDecidingLaborContract(freshUser, item);
-            laborContract.applyManualEdit(item, laborContract.guardStaleSalary(item, row?.fields || {}, { fromFile: true }), freshUser.username, freshUser.name, laborContractTypesForCreateImport);
+            laborContract.applyManualEdit(item, laborContract.guardStaleSalary(item, row?.fields || {}), freshUser.username, freshUser.name, laborContractTypesForCreateImport);
             return item;
           });
           logLaborContractAction(req, freshUser, 'EDIT', result.code || String(target.id), `Ghi đè hợp đồng lao động [${result.code || target.id}] qua Nhập Excel TẠO MỚI hàng loạt`);
@@ -6629,7 +6629,8 @@ router.post('/laborContracts/:id/activate', async (req, res) => {
           return item;
         });
       }
-      lost = allContracts.filter(c => c.id !== itemId && c.employeeCode === activated.employeeCode && ['ACTIVE', 'SUPERSEDED'].includes(c.status)).flatMap(c => (c.salaryChanges || []).filter(x => !x.appliedAt));
+      const before = allContracts.filter(c => c.id !== itemId && c.employeeCode === activated.employeeCode && ['ACTIVE', 'SUPERSEDED'].includes(c.status)).sort((a, b) => String(a.startDate || '').localeCompare(String(b.startDate || ''))).at(-1); // chỉ hợp đồng ngay trước
+      lost = (before?.salaryChanges || []).filter(x => !x.appliedAt);
       return activated;
     });
     if (lost.length) await require('../lib/salaryChangeNotice').onLost(result, lost, req.allUsers);

@@ -2027,6 +2027,7 @@ function computeHrReportSummary(profiles, contracts, filters) {
   const otherAmendments = [];
   for (const c of contractList) {
     for (const a of (c.amendments || [])) {
+      if (a.cancelled) continue; // phụ lục đổi lương đã huỷ trước khi áp dụng
       if (!isInDateRange(a.effectiveDate, from, to)) continue;
       const entry = { employeeCode: c.employeeCode, code: c.code, amendmentType: a.amendmentType, oldValue: a.oldValue, newValue: a.newValue, date: a.effectiveDate };
       if (isSalaryAmendmentType(a.amendmentType)) salaryIncreases.push(entry); else otherAmendments.push(entry);
@@ -2174,6 +2175,7 @@ function computeSalaryAdjustmentHistory(profiles, contracts, filters) {
   const rows = [];
   for (const c of (contracts || [])) {
     for (const a of (c.amendments || [])) {
+      if (a.cancelled) continue; // phụ lục đổi lương đã huỷ trước khi áp dụng
       if (!isSalaryAmendmentType(a.amendmentType)) continue;
       if (!isInDateRange(a.effectiveDate, from, to)) continue;
       rows.push({

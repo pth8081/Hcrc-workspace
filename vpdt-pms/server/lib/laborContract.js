@@ -514,15 +514,16 @@ function cancelSalaryChange(contract, changeId, rawReason, actorUsername, actorN
   return change;
 }
 // Màn hình hoặc file Excel mở từ trước khi lương đổi theo phụ lục: không để mức cũ ghi đè. baseSalaryWas: mức lúc mở màn hình.
-function guardStaleSalary(contract, body, { fromFile = false } = {}) {
+// Không có baseSalaryWas (file Excel, hoặc trang chưa tải lại từ bản cũ): chặn khi số gửi lên đúng bằng mức trước phụ lục gần nhất.
+function guardStaleSalary(contract, body) {
   if (!body || !('baseSalary' in body)) return body;
   const { baseSalaryWas, ...rest } = body, num = (v) => (v === '' || v === null || v === undefined ? null : Number(v)), now = num(contract.baseSalary), sent = num(rest.baseSalary), vn = (n) => (n === null ? 'trống' : `${n.toLocaleString('vi-VN')}đ`);
-  if (fromFile) {
+  if (!('baseSalaryWas' in body)) {
     const last = [...(contract.salaryChanges || [])].filter(c => c.appliedAt).sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate)).at(-1);
-    if (last && sent !== now && sent === num(last.from)) throw new HttpError(409, `Lương cơ bản trong file (${vn(sent)}) là mức trước phụ lục hiệu lực ${last.effectiveDate.split('-').reverse().join('/')}, đang áp dụng ${vn(now)}. Sửa lại số trong file hoặc để trống ô này`);
+    if (last && sent !== now && sent === num(last.from)) throw new HttpError(409, `Lương cơ bản gửi lên (${vn(sent)}) là mức trước phụ lục hiệu lực ${last.effectiveDate.split('-').reverse().join('/')}, đang áp dụng ${vn(now)}. Tải lại trang, hoặc tải lại file rồi nhập`);
     return rest;
   }
-  if (!('baseSalaryWas' in body) || num(baseSalaryWas) === now) return rest;
+  if (num(baseSalaryWas) === now) return rest;
   if (sent !== num(baseSalaryWas)) throw new HttpError(409, `Lương cơ bản vừa đổi thành ${vn(now)} từ lúc bạn mở hợp đồng này. Vui lòng mở lại rồi sửa`);
   const { baseSalary, ...others } = rest; return others; // không đụng ô lương: giữ mức mới
 }

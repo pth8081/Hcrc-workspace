@@ -508,7 +508,7 @@ function oldestContractsForEmployee(contracts, employeeCode, limit) {
 }
 function oldestAmendmentsOfContract(contract, limit) {
   return ((contract && contract.amendments) || [])
-    .slice()
+    .filter(a => !a.cancelled)
     .sort((a, b) => String(a.applyDate || '').localeCompare(String(b.applyDate || '')))
     .slice(0, limit);
 }

@@ -332,7 +332,7 @@ router.post('/settle', settleOnly, requireApprovalGrant(q => q.body?.action !== 
     const calc = manual ? ot.computeManual(r, manual, e) : ot.computeActual(r, e);
     if (!(calc.hours > 0)) throw new HttpError(400, 'Không có giờ làm thêm nào được tính. Nếu máy chấm công lỗi thì bấm Nhập Giờ');
     const twice = ot.doubleCounted(r, calc.slots, settled, e.ctx);
-    if (twice) throw new HttpError(409, `Giờ này đã tính ở đơn ${KIND_TEXT(twice).toLowerCase()} ngày ${vnDay(twice.workDate)}. Mở lại đơn đó trước, hoặc từ chối đơn này`);
+    if (twice) throw new HttpError(409, `Giờ này đã tính ở đơn ${KIND_TEXT(twice).toLowerCase()} ngày ${vnDay(twice.workDate)}. Mở lại đơn đó trước, hoặc từ chối đơn này; chỉ trùng một phần thì bấm Nhập Giờ phần còn lại`);
     const next = { ...r, ...by, status: 'SETTLED', settlement: action, payMonth: null, compHours: null, compExpiresOn: null, eSigns: esign.add(r, req.freshUser, 'Chốt giờ làm thêm', by.settledAt), result: { hours: calc.hours, weighted: calc.weighted, bands: calc.bands, slots: calc.slots, presence: calc.presence || null, manual: calc.manual || null, warnings: calc.warnings || [] } };
     const earned = c.config.compBy === 'ACTUAL' ? calc.hours : calc.weighted;
     if (action === 'PAY') return { ...next, payMonth };
