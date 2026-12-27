@@ -466,14 +466,14 @@ async function rejectHacLeaveRequest(id) {
 const hacSwapWho = (code, name) => `${name ? `<b>${escapeHtml(name)}</b><br>` : ''}<span class="text-gray-600">${escapeHtml(code)}</span>`;
 function renderHacRosterView() {
   const showManage = canViewHacRosterGrid(currentUser);
-  const showSwap = canApproveHacSwap(currentUser);
+  const showSwap = canApproveHacSwap(currentUser) || !!currentUser?.perms?.admin; // Quản Trị xem được, không có nút duyệt nếu không phải người duyệt
   document.getElementById('hacRosterManageWrap').classList.toggle('hidden', !showManage);
   document.getElementById('hacSwapApproveWrap').classList.toggle('hidden', !showSwap);
 
   if (showManage) initHacRosterGrid();
 
   if (showSwap) {
-    const list = (DB.shiftSwapRequests || []).filter(s => s.status === 'PENDING' && s.canDecide !== false);
+    const list = (DB.shiftSwapRequests || []).filter(s => s.status === 'PENDING' && (s.canDecide !== false || currentUser?.perms?.admin));
     const body = document.getElementById('hacSwapBody');
     document.getElementById('hacSwapEmpty').classList.toggle('hidden', list.length > 0);
     body.innerHTML = list.map(s => {
@@ -486,9 +486,9 @@ function renderHacRosterView() {
         <td class="p-2">${hacSwapWho(s.targetEmployeeCode, s.targetName)}</td>
         <td class="p-2 text-gray-600">${escapeHtml(s.reason || '')}${hacInfoBlock(s)}</td>
         <td class="p-2 space-x-1">
-          <button type="button" data-op="approveHacSwapRequest" data-arg0="${s.id}" class="bg-teal-600 text-white px-2 py-1 rounded text-[11px] font-bold hover:bg-teal-700">✅ Duyệt & Ký Điện Tử</button>
+          ${s.canDecide === false ? '<span class="text-gray-600">Chờ quản lý hoặc Nhân Sự duyệt</span>' : `<button type="button" data-op="approveHacSwapRequest" data-arg0="${s.id}" class="bg-teal-600 text-white px-2 py-1 rounded text-[11px] font-bold hover:bg-teal-700">✅ Duyệt & Ký Điện Tử</button>
           ${hacInfoBtn('SWAP', s.id, s)}
-          <button type="button" data-op="rejectHacSwapRequest" data-arg0="${s.id}" class="bg-red-600 text-white px-2 py-1 rounded text-[11px] font-bold hover:bg-red-700">Từ Chối</button>
+          <button type="button" data-op="rejectHacSwapRequest" data-arg0="${s.id}" class="bg-red-600 text-white px-2 py-1 rounded text-[11px] font-bold hover:bg-red-700">Từ Chối</button>`}
         </td>
       </tr>
     `; }).join('');
