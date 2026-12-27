@@ -94,7 +94,7 @@ async function main() {
     for (const x of ['Đi muộn 17 phút, Về sớm 80 phút', 'Thiếu giờ về', 'Nghỉ phép năm', 'Tự động: đơn nghỉ phép năm', 'Quá hạn giải trình', 'Đủ công']) assert(t.includes(x), x + ' ← ' + t);
     assertEqual(await page.locator('#hacSelfAttendanceBody [data-op="openHacExplainModal"]').count(), 3, 'hai ngày cần giải trình, và ngày nghỉ phép tự điền vẫn sửa tay được'); assertEqual(await page.locator('#hacSelfAttendanceBody button:has-text("Sửa Giải Trình")').count(), 1); await shot('1-cua-toi'); await phone('dt-1-cua-toi', 'hacSelfAttendanceBody', 'button');
     assertEqual(await page.evaluate(() => getComputedStyle(document.querySelector('#hacSelfAttendanceBody tr')).display), 'table-row', 'máy tính vẫn là bảng');
-    await page.evaluate(async () => { setHrAttendanceView('SELF'); setPane('hrSelf', 'LEAVE'); await switchTab('dashboard'); await onClickNotifItem(0, '/hrAttendance/self'); }); assert(await page.isVisible('#hacSelfAttendanceBody'), 'bấm thông báo mở đúng Bảng Công');
+    await page.evaluate(async () => { setHrAttendanceView('SELF'); setPane('hrSelf', 'LEAVE'); await switchTab('dashboard'); document.getElementById('hacSelfMonth').value = '2026-11'; await onClickNotifItem(0, '/hrAttendance/self?m=2026-12'); }); assertEqual(await page.inputValue('#hacSelfMonth'), '2026-12'); assert((await text('#hacSelfAttendanceBody')).includes('24/12/2026')); assert(await page.isVisible('#hacSelfAttendanceBody'), 'bấm thông báo mở đúng Bảng Công');
   });
   await run.run('Gửi giải trình: Quên chấm công phải có giờ; loại khác ẩn ô giờ; gửi xong hiện Chờ duyệt', async () => {
     await page.click(`[data-op="openHacExplainModal"][data-arg0="'2026-12-23'"]`);

@@ -15838,7 +15838,8 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 ## v33.12 — Nhắc giải trình công mỗi sáng; Công & Phép dễ bấm trên điện thoại (29/12/2026)
 
 - **Nhắc giải trình**: từ 08:00, nhân viên có ngày đi muộn, về sớm, thiếu giờ chấm hoặc vắng chưa có đơn nhận thông báo ở chuông, ghi rõ từng ngày, số phút và hạn. Ví dụ: "23/12: Đi muộn 17 phút, Về sớm 80 phút (hạn 26/12)". Nhiều ngày gộp vào một thông báo. Mỗi ngày công nhắc tối đa hai lần: sáng đầu tiên và ngày cuối của hạn. Bấm thông báo mở thẳng Bảng Công & Giải Trình.
-- Đã gửi giải trình, có đơn nghỉ hoặc quá hạn thì không nhắc. Chưa bật máy chấm công, hoặc hôm đó chưa lấy được dữ liệu, thì không nhắc.
+- Đã gửi giải trình, có đơn nghỉ hoặc quá hạn thì không nhắc. Chưa bật máy chấm công, hoặc 30 phút gần nhất chưa lấy được dữ liệu, thì chờ. Hơn nửa phòng hoặc siêu thị cùng thiếu giờ chấm trong một ngày (nhiều khả năng máy mất mạng) thì chờ máy gửi bù, tới ngày cuối của hạn mới nhắc. Kỳ lương đã chốt thì không nhắc.
+- Sáng đầu tiên sau khi lên bản này, mọi người đang có ngày cần giải trình sẽ cùng nhận thông báo; nên báo trước cho nhân viên.
 - **Mặc định bật.** Tắt ở Công & Phép → Cấu Hình → Giờ Hành Chính → "Nhắc giải trình mỗi sáng". Hạn giải trình đặt 0 ngày thì không nhắc.
 - **Điện thoại**: các bảng ở Của Tôi, Duyệt Phép & Giải Trình và Yêu Cầu Đổi Ca hiện mỗi dòng thành một thẻ, nút Giải Trình, Duyệt, Yêu Cầu Bổ Sung, Từ Chối nằm ngay trong thẻ, không phải vuốt ngang. Trên máy tính vẫn là bảng như cũ.
 

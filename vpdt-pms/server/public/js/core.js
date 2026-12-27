@@ -12692,7 +12692,8 @@ async function onClickNotifItem(id, linkTo) {
     const tabMatch = /^\/tab\/(license|budget|uniform|task|internal)$/.exec(linkTo || '');
     if (tabMatch) { await switchTab(tabMatch[1]); if (tabMatch[1] === 'internal') setInternalSubTab('TRAINING'); return; }
     if (linkTo === '/kpiReview') { await switchTab('kpiReview'); return; }
-    if (linkTo === '/hrAttendance/self') { await switchTab('hrAttendance'); setHrAttendanceView('SELF'); setPane('hrSelf', 'BOARD'); return; }
+    const selfBoard = /^\/hrAttendance\/self(?:\?m=(\d{4}-\d{2}))?$/.exec(linkTo || ''); // nhắc giải trình: mở Bảng Công đúng tháng của ngày cần giải trình
+    if (selfBoard) { await switchTab('hrAttendance'); if (selfBoard[1]) document.getElementById('hacSelfMonth').value = selfBoard[1]; setHrAttendanceView('SELF'); setPane('hrSelf', 'BOARD'); await loadHacSelfBoard(); return; }
     if (linkTo === '/overtime' || linkTo === '/hrAttendance') { await switchTab('hrAttendance'); return; }
     const payslipMatch = /^\/payroll\/my-payslips\/(\d+)$/.exec(linkTo || '');
     if (payslipMatch) {
