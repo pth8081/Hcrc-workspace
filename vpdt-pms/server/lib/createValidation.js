@@ -4884,6 +4884,7 @@ const CREATE_MODULE_CONFIGS = {
     extraValidate: (payload, collection, user, appData) => {
       if (!user.perms?.admin && !user.perms?.hrAttendanceManage) throw new CreateError(403, 'Bạn không có quyền tạo/sửa phép năm');
       const employeeCode = String(payload.employeeCode || '').trim();
+      try { require('./attendance').assertMayEditOwn(user, employeeCode, appData?.employeeProfiles, 'phép'); } catch (e) { throw new CreateError(403, e.message); }
       if (!employeeCode) throw new CreateError(400, 'Vui lòng nhập Mã Nhân Viên');
       const year = Number(payload.year);
       if (!Number.isInteger(year) || year < 2020 || year > 2100) throw new CreateError(400, 'Năm không hợp lệ');

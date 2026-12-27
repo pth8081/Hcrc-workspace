@@ -30,8 +30,9 @@ function check({ users, profiles, balances, leaveFlow, kpiFlowConfig, kpiConfig,
     if (rev && !kpiFlow.evaluatorsOf(u, kctx).length) add('KPI chưa có quản lý đánh giá', u, p.employeeCode);
   }
   const month = `${year}-${String(now.getMonth() + 1).padStart(2, '0')}`, general = [];
-  if (!active.some(u => flow.isHr(u) && flow.canOpenApprove(u))) general.push('Chưa có ai giữ quyền Quản Lý Chấm Công & Phép Năm: đơn không qua được bước Nhân Sự.');
-  if (!active.some(u => kpiFlow.isManager(u))) general.push('Chưa có ai giữ quyền KPI: Quản Lý: phiếu KPI không chốt được.');
+  const everyone = (users || []).filter(u => u.active !== false); // Quản Trị cũng có thể giữ quyền Nhân Sự
+  if (!everyone.some(u => flow.isHr(u) && flow.canOpenApprove(u))) general.push('Chưa có ai giữ quyền Quản Lý Chấm Công & Phép Năm: đơn không qua được bước Nhân Sự.');
+  if (!everyone.some(u => kpiFlow.isManager(u))) general.push('Chưa có ai giữ quyền KPI: Quản Lý: phiếu KPI không chốt được.');
   if (!kpi.resolveConfig(kpiConfig).open) general.push('KPI chưa mở cho nhân viên ở Cấu Hình KPI.');
   for (const b of ['HO', 'STORE']) if (period.find(periods, month, b)?.status !== 'OPEN') general.push(`Chưa mở kỳ KPI tháng ${period.vnMonth(month)} của ${period.BLOCKS[b]}.`);
   return { total: active.length, people: out, general };

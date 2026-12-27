@@ -117,7 +117,7 @@ function waiting(person, approval, ctx) {
   return { step: now.hr ? null : now.no, hr: !!now.hr, usernames: users.map(u => u.username), text: now.hr ? 'Nhân Sự' : now.users.map(u => u.name || u.username).join(', ') };
 }
 // Đổi ca (v33.15): quản lý ở bất kỳ bước nào của người xin đổi đều duyệt được, một người duyệt là xong; không gồm hai bên đổi ca.
-const swapManagers = (person, ctx, targetUsername) => [...new Set(planOf(person, ctx).steps.flatMap(s => s.users.map(u => u.username)))].filter(n => n !== person?.username && n !== targetUsername);
+const swapManagers = (person, ctx, targetUsername) => { const { hasModuleAccessServer } = require('./recordViewScope'); return [...new Set(planOf(person, ctx).steps.flatMap(s => s.users.filter(u => hasModuleAccessServer(u, 'hrAttendanceRosterTab')).map(u => u.username)))].filter(n => n !== person?.username && n !== targetUsername); };
 // Mọi người duyệt được một yêu cầu đổi ca: quản lý, người có quyền Duyệt Đổi Ca đúng siêu thị, Nhân Sự.
 function swapApprovers(person, storeCode, targetUsername, ctx) {
   const { hasModuleAccessServer } = require('./recordViewScope');

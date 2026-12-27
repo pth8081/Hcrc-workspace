@@ -207,6 +207,14 @@ function sumDetails(details, type) {
   }, 0);
 }
 
+// Hồ sơ đã nghỉ việc, không còn hợp đồng hiệu lực: hợp đồng cuối cùng nếu còn kéo tới kỳ này (kể cả kết thúc sau kỳ). → { contract, day } hoặc null.
+function lastContractOf(profile, contracts, period) {
+  if (!profile || profile.status !== 'INACTIVE' || findActiveContractByEmployeeCode(contracts, profile.employeeCode)) return null;
+  const { start, end } = periodDateRange(period);
+  const list = findContractsByEmployeeCode(contracts, profile.employeeCode).filter(c => ['TERMINATED', 'EXPIRED'].includes(c.status)).map(contract => ({ contract, day: contract.terminationDate || contract.endDate })).filter(x => x.day);
+  const last = list.sort((a, b) => a.day.localeCompare(b.day) || a.contract.id - b.contract.id).at(-1);
+  return last && last.day >= start && last.contract.startDate && last.contract.startDate <= end ? last : null;
+}
 // Tính 1 payslip cho 1 nhân viên — TRẢ VỀ null nếu bỏ qua (không có hợp đồng ACTIVE/không xác định được
 // mô hình chấm công), caller (calculatePayrollPeriod) tự quyết định có báo cho HR biết ai bị bỏ qua.
 function computeEmployeePayslip(employeeCode, period, appData, rateConfig) {
@@ -216,10 +224,18 @@ function computeEmployeePayslip(employeeCode, period, appData, rateConfig) {
   const profile = (appData.employeeProfiles || []).find(p => p.employeeCode === employeeCode);
   const offboarding = findCompletedOffboardingForProfile(profile, appData.hrProcesses);
   const { start: pStart, end: pEnd } = periodDateRange(period);
+  // Nghỉ việc không qua Offboarding (chấm dứt hoặc hết hạn hợp đồng): lấy ngày kết thúc hợp đồng trong kỳ (v33.15).
+  const ended = lastContractOf(profile, appData.laborContracts, period), contractExit = ended && ended.day <= pEnd ? ended.day : null;
   const offboardingLastWorkingDate = (offboarding && offboarding.lastWorkingDate >= pStart && offboarding.lastWorkingDate <= pEnd)
-    ? offboarding.lastWorkingDate : null;
+    ? offboarding.lastWorkingDate : contractExit;
 
-  let contract = findActiveContractByEmployeeCode(appData.laborContracts, employeeCode);
+  let contract = findActiveContractByEmployeeCode(appData.laborContracts, employeeCode), nextContract = null;
+  // Hợp đồng kích hoạt sớm, hiệu lực sau kỳ này: kỳ này vẫn trả theo hợp đồng cũ vừa bị thay thế (v33.15).
+  if (contract?.startDate && contract.startDate > pEnd) {
+    nextContract = contract;
+    contract = findContractsByEmployeeCode(appData.laborContracts, employeeCode).filter(c => c.id !== nextContract.id && c.startDate && c.startDate <= pEnd && (c.status === 'SUPERSEDED' || (c.status === 'TERMINATED' && c.terminationDate >= pStart))).sort((a, b) => b.startDate.localeCompare(a.startDate) || b.id - a.id)[0] || null;
+    if (!contract) return { skipped: true, reason: `Hợp đồng lao động có hiệu lực từ ${nextContract.startDate.split('-').reverse().join('/')}, sau kỳ lương này` };
+  }
   // PHÁT HIỆN (đợt rà soát theo kịch bản test chuyên sâu, sau đợt audit lần 2 ở dưới): applyOffboardingTermination()
   // (lib/laborContract.js) tự đóng hợp đồng ACTIVE thành TERMINATED NGAY lúc Offboarding hoàn tất — đúng
   // trình tự thực tế "Offboarding hoàn tất ngày 15 -> kế toán bấm Tính Lương ngày 28 CÙNG THÁNG" (kịch
@@ -231,6 +247,7 @@ function computeEmployeePayslip(employeeCode, period, appData, rateConfig) {
   // TOÀN BỘ lịch sử bất kể trạng thái) CHỈ khi có Offboarding hoàn tất đúng người này rơi trong kỳ — hợp
   // đồng hết hiệu lực vì lý do KHÁC (hết hạn tự nhiên, chấm dứt thủ công không qua Offboarding...) vẫn bị
   // skip như cũ, đúng nguyên tắc "không tự suy diễn khi thiếu xác nhận" nêu ở đầu file.
+  if (!contract && ended) contract = ended.contract;
   if (!contract && offboardingLastWorkingDate) {
     const candidates = findContractsByEmployeeCode(appData.laborContracts, employeeCode);
     if (candidates.length) contract = candidates.reduce((a, b) => (b.id > a.id ? b : a));
@@ -286,7 +303,8 @@ function computeEmployeePayslip(employeeCode, period, appData, rateConfig) {
   // ứng những ngày sau lastWorkingDate (đúng nguyên tắc "không tự tính công thức chưa có nguồn dữ liệu
   // xác nhận" nêu ở đầu file) — kế toán rà soát payslip này và dùng "Điều chỉnh dòng lương"
   // (applyAdjustPayslipDetail) để trừ đúng phần ngày không làm việc.
-  if (!workModelInfo && offboardingLastWorkingDate) {
+  if (!workModelInfo && ended) workModelInfo = resolveWorkModelForEmployeeCode(employeeCode, { ...appData, employeeProfiles: [{ ...profile, status: 'ACTIVE' }] });
+  if (!workModelInfo && offboarding && offboardingLastWorkingDate) {
     workModelInfo = {
       workModel: offboarding.employeePosType === 'STORE' ? 'SHIFT_BASED' : 'OFFICE_HOURS',
       dept: offboarding.employeeDept || null, profile, user: null
@@ -346,6 +364,7 @@ function computeEmployeePayslip(employeeCode, period, appData, rateConfig) {
   const probationNote = probationRateApplies
     ? ` (đã áp dụng ${probationRate}% lương thử việc theo hợp đồng — mức lương cơ bản gốc ${rawBaseSalary.toLocaleString('vi-VN')}đ)`
     : '';
+  const contractChangedInPeriod = !!contract.startDate && contract.startDate > start && contract.startDate <= periodEnd && findContractsByEmployeeCode(appData.laborContracts, employeeCode).some(c => c.id !== contract.id && c.status === 'SUPERSEDED' && c.startDate && c.startDate < contract.startDate && Number(c.baseSalary) !== rawBaseSalary);
   const details = [];
   addDetail(details, 'BASIC_SALARY', baseSalary,
     (offboardingLastWorkingDate
@@ -356,7 +375,11 @@ function computeEmployeePayslip(employeeCode, period, appData, rateConfig) {
           ? `Theo hợp đồng lao động — lương cơ bản được cập nhật ngày ${baseSalaryChangedDateInPeriod} giữa kỳ (mức ${baseSalary.toLocaleString('vi-VN')}đ hiện tại là mức SAU khi đổi), CHƯA chia tỷ lệ theo ngày hiệu lực thật, kế toán cần rà soát + Điều chỉnh dòng lương`
           : contractExpiredInPeriod
             ? `Theo hợp đồng lao động — CẢNH BÁO: hợp đồng đã hết hạn ngày ${contract.endDate} nhưng vẫn đang ở trạng thái "Đang hiệu lực" (hệ thống KHÔNG tự chuyển "Hết hạn"), vẫn tính đủ lương theo hợp đồng này — HR/kế toán cần rà soát: gia hạn hợp đồng, ký hợp đồng mới, hoặc khởi tạo Offboarding nếu nhân viên đã thực sự nghỉ việc`
-            : 'Theo hợp đồng lao động đang hiệu lực') + probationNote,
+            : nextContract
+              ? `Theo hợp đồng lao động cũ — hợp đồng mới hiệu lực từ ${nextContract.startDate.split('-').reverse().join('/')}, sau kỳ lương này`
+              : contractChangedInPeriod
+                ? `Theo hợp đồng lao động hiệu lực từ ${contract.startDate.split('-').reverse().join('/')} giữa kỳ (trước đó là hợp đồng khác), CHƯA chia theo ngày, kế toán cần rà soát + Điều chỉnh dòng lương`
+                : 'Theo hợp đồng lao động đang hiệu lực') + probationNote,
     false);
 
   let ot150 = 0, ot200 = 0, ot300 = 0;
@@ -382,8 +405,13 @@ function computeEmployeePayslip(employeeCode, period, appData, rateConfig) {
   // Ca ngày lễ ở siêu thị: chỉ ngày có ca được phân và có chấm công. Vào làm ngày lễ mà không có ca thì phải có đơn làm thêm (OT_300), không trả hai lần.
   if (Number(rateConfig.holidayShiftOn) === 1 && workModelInfo.workModel === 'SHIFT_BASED' && Number(rateConfig.holidayShiftRate) > 0) {
     const rostered = new Set((appData.holidayRoster || []).filter(r => r.employeeCode === employeeCode && r.status !== 'CANCELLED').map(r => r.workDate));
-    // Ngày lễ đã trả tiền theo đơn làm thêm (ca được phân bổ sung về sau) thì không trả thêm lần nữa.
-    const paidOt = new Set(otRequests.map(r => r.workDate));
+    // Đơn làm thêm đã trả cả giờ trong ca (ca được phân bổ sung sau khi chốt đơn) thì không trả tiền ca lễ lần nữa. Làm thêm ngoài giờ ca thì vẫn được cả hai.
+    const paidOt = new Set(otRequests.filter(r => {
+      const roster = (appData.holidayRoster || []).find(x => x.employeeCode === employeeCode && x.workDate === r.workDate && x.status !== 'CANCELLED'), shift = roster && r.startTime && r.endTime && attendance.resolveDayShift('SHIFT_BASED', r.workDate, roster, { shiftTemplates: appData.shiftTemplates });
+      if (!shift) return false;
+      const { start: a, end: b } = overtime.rangeOf(r), inShift = shift.segments.reduce((sum, s) => sum + Math.max(0, Math.min(b, s.endMin) - Math.max(a, s.startMin)), 0), paid = (r.result?.bands || []).reduce((sum, x) => sum + (Number(x.minutes) || 0), 0);
+      return inShift > 0 && paid > b - a - inShift + 1;
+    }).map(r => r.workDate));
     const days = records.filter(r => r.recordType === 'WORK' && !r.emptied && (r.checkInTime || r.checkOutTime) && rostered.has(r.workDate) && !paidOt.has(r.workDate) && attendance.isHolidayDate(r.workDate, appData.publicHolidays)).map(r => r.workDate).sort();
     if (days.length) addDetail(details, 'HOLIDAY_SHIFT', days.length * dailyRate * Number(rateConfig.holidayShiftRate), `${days.length} ca lễ (${days.map(d => d.split('-').reverse().slice(0, 2).join('/')).join(', ')}) × ${Math.round(dailyRate).toLocaleString('vi-VN')}đ/ngày × ${Number(rateConfig.holidayShiftRate).toLocaleString('vi-VN')}, ngoài lương tháng`, false);
   }
@@ -685,7 +713,7 @@ function mergeManualAdjustmentsIntoPayslip(record, manualDetails, taxContext) {
 }
 
 module.exports = {
-  MONTH_13, nowVN, PERIOD_STATUSES, LOCKED_PAYROLL_STATUSES, PAYROLL_COMPONENTS, MANUAL_COMPONENT_CODES, findLockedPayrollPeriodForDate, findLockedPayrollPeriodInRange,
+  lastContractOf, MONTH_13, nowVN, PERIOD_STATUSES, LOCKED_PAYROLL_STATUSES, PAYROLL_COMPONENTS, MANUAL_COMPONENT_CODES, findLockedPayrollPeriodForDate, findLockedPayrollPeriodInRange,
   defaultRateConfig, canManagePayroll, canApprovePayroll, canViewAllPayroll,
   computeTaxFromBrackets, periodDateRange, computeEmployeePayslip, defaultPayslip,
   assertValidNewPeriod, defaultPeriod, assertCanDeletePeriod,

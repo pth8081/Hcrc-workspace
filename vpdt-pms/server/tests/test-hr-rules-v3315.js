@@ -72,7 +72,8 @@ let ok = 0, bad = 0; const run = async (name, fn) => { try { await fn(); ok++; c
     assert.throws(() => attendance.decideAbsence({ ...kept }, 'DEDUCT', 'x', HR), /không còn là ngày vắng/); const old = { ...kept, absence: { action: 'KEEP', before: { recordType: 'ABSENT' } } }; eq(attendance.decideAbsence(old, 'UNDO', '', HR).recordType, 'WORK', 'không biến ngày công thành vắng');
   });
   await run('Ngày lễ đã trả theo đơn làm thêm thì không trả thêm tiền ca lễ', () => {
-    const on = { holidayShiftOn: 1 }, ot = { id: 9, employeeCode: 'BL1', workDate: '2026-12-24', status: 'SETTLED', settlement: 'PAY', hours: 8, segments: [] }; eq(line(pay(on, [W('24')], { overtimeRequests: [ot] }), 'HOLIDAY_SHIFT'), 0);
+    const on = { holidayShiftOn: 1 }, ot = (a, b, minutes) => ({ id: 9, employeeCode: 'BL1', workDate: '2026-12-24', startTime: a, endTime: b, status: 'SETTLED', settlement: 'PAY', result: { hours: minutes / 60, weighted: minutes / 20, bands: [{ dayType: 'HOLIDAY', rate: 3, minutes }] } }), got = (o) => line(pay(on, [W('24')], { overtimeRequests: [o], shiftTemplates: [{ id: 1, startTime: '06:00', endTime: '14:00' }] }), 'HOLIDAY_SHIFT');
+    eq(got(ot('06:00', '14:00', 480)), 0, 'đã trả cả ca theo đơn'); eq(got(ot('14:00', '16:00', 120)), 3000000, 'làm thêm sau ca: vẫn được tiền ca lễ'); eq(got(ot('13:00', '16:00', 120)), 3000000, 'giờ trong ca đã trừ lúc chốt đơn');
   });
   await run('Đổi ca: giám đốc siêu thị khai ở Quy Trình Duyệt duyệt được, không cần quyền riêng; không tự duyệt; người khác không', () => {
     const flow = require('../lib/attendanceFlow'), { filterShiftSwapRequestsForUser } = require('../lib/recordViewScope'), ctx = flow.context(null, users), swap = { id: 1, status: 'PENDING', creator: 'nv', requesterEmployeeCode: 'BL1', targetEmployeeCode: 'BL9', requesterRosterId: 1000, dept: SM };
@@ -83,6 +84,24 @@ let ok = 0, bad = 0; const run = async (name, fn) => { try { await fn(); ok++; c
   await run('Hồ Sơ Của Tôi và Việc Của Tôi đi theo quyền vào module, nhóm quyền cũ tắt riêng cũng không khoá', () => {
     const { hasModuleAccessServer: can } = require('../lib/recordViewScope'), me = (moduleAccess) => ({ perms: { moduleAccess } });
     for (const [self, mod] of [['hrProfileMe', 'hrProfile'], ['hrLifecycleMyTasks', 'hrLifecycle'], ['hrAttendanceSelf', 'hrAttendance'], ['hrPayrollSelf', 'hrPayroll']]) { eq(can(me({ [self]: false }), self), true, self); eq(can(me({ [mod]: false }), self), false, mod); }
+  });
+  await run('Đơn nghỉ bị huỷ để lại ngày công trống: vẫn quyết định được như ngày vắng', () => {
+    const blank = { ...attendance.absentRecord('BL1', '2026-12-21', 'SHIFT_BASED'), recordType: 'WORK', note: 'Đơn nghỉ phép đã bị huỷ' }, cut = attendance.decideAbsence(blank, 'DEDUCT', 'x', HR); eq(cut.recordType, 'LEAVE_UNPAID'); eq(attendance.decideAbsence(cut, 'UNDO', '', HR).recordType, 'ABSENT'); eq(attendance.decideAbsence(blank, 'KEEP', 'x', HR).absence.action, 'KEEP');
+  });
+  await run('Lương theo hợp đồng của kỳ: kích hoạt sớm hợp đồng mới không đổi lương tháng này; đổi giữa kỳ thì nhắc; hợp đồng chỉ hiệu lực kỳ sau thì báo rõ', () => {
+    const c = (id, status, startDate, baseSalary, x = {}) => ({ id, employeeCode: 'BL1', status, contractType: 'INDEFINITE', startDate, baseSalary, history: [], ...x }), get = (list) => pay({}, [W('21')], { laborContracts: list }), base = (r) => r.details.find(d => d.componentCode === 'BASIC_SALARY');
+    const early = base(get([c(1, 'SUPERSEDED', '2024-01-01', 10e6), c(2, 'ACTIVE', '2027-01-01', 15e6)])); eq(early.amount, 10e6); assert(/hợp đồng mới hiệu lực từ 01\/01\/2027/.test(early.note), early.note);
+    const mid = base(get([c(1, 'SUPERSEDED', '2024-01-01', 10e6), c(2, 'ACTIVE', '2026-12-15', 15e6)])); eq(mid.amount, 15e6); assert(/giữa kỳ/.test(mid.note), mid.note); assert(/sau kỳ lương này/.test(get([c(2, 'ACTIVE', '2027-01-01', 15e6)]).reason)); assert(/đang hiệu lực/.test(base(get([c(2, 'ACTIVE', '2024-01-01', 15e6)])).note));
+  });
+  await run('Chấm dứt hợp đồng không qua Offboarding: tháng cuối vẫn có phiếu lương kèm nhắc rà soát; các tháng sau thì không', () => {
+    const gone = employeeProfiles.map(p => (p.employeeCode === 'BL1' ? { ...p, status: 'INACTIVE' } : p)), k = (terminationDate, status = 'TERMINATED') => [{ id: 1, employeeCode: 'BL1', status, contractType: 'FIXED_TERM', startDate: '2024-01-01', endDate: '2026-12-20', terminationDate, baseSalary: 10e6, history: [] }], get = (list) => pay({}, [W('10')], { employeeProfiles: gone, laborContracts: list });
+    for (const list of [k('2026-12-20'), k(null, 'EXPIRED')]) { const r = get(list); eq(r.skipped, false, r.reason); assert(/nghỉ việc ngày 2026-12-20/.test(r.details[0].note), r.details[0].note); }
+    const later = get(k('2027-01-05')); eq(later.details[0].amount, 10e6); assert(!/nghỉ việc/.test(later.details[0].note)); eq(get(k('2026-11-20')).skipped, true);
+  });
+  await run('Người chỉ được giao việc On/Offboarding không nhận lương, CCCD, địa chỉ; người quản lý quy trình thì đủ', () => {
+    const { filterHrProcessesForUser: f } = require('../lib/recordViewScope'), item = { id: 1, processType: 'ONBOARDING', creator: 'z', fullName: 'A', plannedBaseSalary: 9e6, nationalId: '012345678901', currentAddress: 'HN', tasks: [{ templateId: 1, assignedToUsername: 'nv', leavePayoutInfo: { dailyRate: 5e5 } }] };
+    const [low] = f([item], NV); eq(low.fullName, 'A'); eq(low.plannedBaseSalary, undefined); eq(low.nationalId, undefined); eq(low.currentAddress, undefined); eq(low.tasks[0].leavePayoutInfo, undefined); eq(low.tasks[0].templateId, 1); eq(item.nationalId, '012345678901', 'không sửa bản gốc');
+    eq(f([item], { ...NV, perms: { hrOnboardingManage: true } })[0].plannedBaseSalary, 9e6); eq(f([item], { ...NV, perms: { hrOffboardingManage: true } })[0].plannedBaseSalary, undefined); eq(f([item], { ...NV, perms: { paymentManage: true } })[0].tasks[0].leavePayoutInfo.dailyRate, 5e5);
   });
   console.log(`\n==== ${ok}/${ok + bad} scenario(s) passed ====`); process.exit(bad ? 1 : 0);
 })().catch(e => { console.log('FATAL', e.stack); process.exit(1); });

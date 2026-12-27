@@ -45,7 +45,7 @@ const UPLOAD_DIR = path.join(__dirname, '..', 'uploads');
 // sanitizeInternalPostCommentsForUser: cùng hàm mà routes/data.js dùng để lọc GET /api/data (qua
 // filterInternalPostsForUser) — MỌI response trả về bản ghi internalPosts đã mutate ở file này cũng
 // PHẢI đi qua nó, xem chú thích ở withInternalPostAction() bên dưới.
-const { sanitizeInternalPostCommentsForUser, canViewInternalPost, assertNoManagerCycle, hasModuleAccessServer, canAccessItPriceApprovalModuleServer, canAccessHrFeedbackModuleServer, resolveEmployeeUsername } = require('../lib/recordViewScope');
+const { sanitizeInternalPostCommentsForUser, canViewInternalPost, assertNoManagerCycle, hasModuleAccessServer, canAccessItPriceApprovalModuleServer, canAccessHrFeedbackModuleServer, resolveEmployeeUsername, redactHrProcess } = require('../lib/recordViewScope');
 const { insertSystemLog } = require('../lib/systemLogStore');
 // MODULE_CONFIGS.operationOrders.resolveWfConfig: dùng LẠI đúng hàm resolveOperationOrderWorkflow() mà
 // routes/create.js đã dùng để cảnh báo "chưa có người duyệt" lúc TẠO — xem chú thích đầy đủ ở route
@@ -4983,7 +4983,7 @@ router.post('/hrProcesses/:id/assign-successor', async (req, res) => {
     const result = await withLockedRecordForCollection('hrProcesses', itemId, (item) =>
       recordActions.assignHrSuccessor(freshUser, item, req.body, users));
     await syncManagerUsernameOnSuccessorAssigned(result, `hrProcesses/${itemId}/assign-successor`);
-    res.json({ ok: true, item: result });
+    res.json({ ok: true, item: redactHrProcess(req.freshUser, result) });
   } catch (err) {
     handleError(res, `hrProcesses/${req.params.id}/assign-successor`, err);
   }
@@ -5312,7 +5312,7 @@ router.post('/hrProcesses/:id/complete-task', async (req, res) => {
     // Huỷ ticket Hỗ Trợ IT tự sinh còn mở của chính task vừa hoàn thành trực tiếp — xem
     // cleanupSettledTaskItTickets() ở trên.
     await cleanupSettledTaskItTickets(result, freshUser, req, `hrProcesses/${itemId}/complete-task`);
-    res.json({ ok: true, item: result });
+    res.json({ ok: true, item: redactHrProcess(req.freshUser, result) });
   } catch (err) {
     handleError(res, `hrProcesses/${req.params.id}/complete-task`, err);
   }
@@ -5332,7 +5332,7 @@ router.post('/hrProcesses/:id/skip-task', async (req, res) => {
     // Huỷ ticket Hỗ Trợ IT tự sinh còn mở của chính task vừa bị bỏ qua trực tiếp — xem
     // cleanupSettledTaskItTickets() ở trên.
     await cleanupSettledTaskItTickets(result, freshUser, req, `hrProcesses/${itemId}/skip-task`);
-    res.json({ ok: true, item: result });
+    res.json({ ok: true, item: redactHrProcess(req.freshUser, result) });
   } catch (err) {
     handleError(res, `hrProcesses/${req.params.id}/skip-task`, err);
   }
@@ -5347,7 +5347,7 @@ router.post('/hrProcesses/:id/reassign-task', async (req, res) => {
     const { freshUser, users } = await getFreshUser(req);
     const result = await withLockedRecordForCollection('hrProcesses', itemId, (item) =>
       recordActions.reassignHrTask(freshUser, item, req.body, users));
-    res.json({ ok: true, item: result });
+    res.json({ ok: true, item: redactHrProcess(req.freshUser, result) });
   } catch (err) {
     handleError(res, `hrProcesses/${req.params.id}/reassign-task`, err);
   }
@@ -5442,7 +5442,7 @@ router.post('/hrProcesses/:id/attachments', async (req, res) => {
       await assertPayloadFileUrlsOwnedByUser({ attachments: updated.attachments }, freshUser, { exemptFileUrls });
       return updated;
     });
-    res.json({ ok: true, item: result });
+    res.json({ ok: true, item: redactHrProcess(req.freshUser, result) });
   } catch (err) {
     handleError(res, `hrProcesses/${req.params.id}/attachments`, err);
   }
@@ -5468,7 +5468,7 @@ router.post('/hrProcesses/:id/create-it-ticket', async (req, res) => {
       return item;
     });
     const ticket = await createForCollection('itSupportTickets', () => ({ ...draft, id: ticketId }));
-    res.json({ ok: true, item: result, ticket });
+    res.json({ ok: true, item: redactHrProcess(req.freshUser, result), ticket });
   } catch (err) {
     handleError(res, `hrProcesses/${req.params.id}/create-it-ticket`, err);
   }

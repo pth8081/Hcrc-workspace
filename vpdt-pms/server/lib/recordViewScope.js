@@ -1446,7 +1446,17 @@ function canViewHrProcess(user, item) {
   });
 }
 function filterHrProcessesForUser(items, user) {
-  return (items || []).filter(q => canViewHrProcess(user, q));
+  return (items || []).filter(q => canViewHrProcess(user, q)).map(q => redactHrProcess(user, q));
+}
+// Người chỉ được giao việc trong quy trình (IT, kế toán, quản lý trực tiếp...) không cần biết lương, giấy tờ tuỳ thân, địa chỉ (v33.15).
+// Quy đổi phép năm chưa nghỉ (tính ra được lương) chỉ gửi cho người làm lương, thanh toán.
+const HR_PROCESS_PRIVATE = ['plannedBaseSalary', 'nationalId', 'nationalIdIssueDate', 'nationalIdIssuePlace', 'dateOfBirth', 'currentAddress', 'permanentAddress'];
+function redactHrProcess(user, item) {
+  const p = user?.perms || {};
+  if (!item || p.hrViewAll || item.creator === user?.username || p[item.processType === 'OFFBOARDING' ? 'hrOffboardingManage' : 'hrOnboardingManage']) return item;
+  const out = { ...item }; HR_PROCESS_PRIVATE.forEach(k => delete out[k]);
+  if (!p.paymentManage && !p.hrPayrollManage && (item.tasks || []).some(t => t.leavePayoutInfo)) out.tasks = item.tasks.map(({ leavePayoutInfo, ...t }) => t);
+  return out;
 }
 
 // careerPathConfirmations (Đào Tạo — mốc "Xác nhận hoàn thành cấp bậc" của Lộ Trình Thăng Tiến): trước
@@ -2147,7 +2157,7 @@ module.exports = {
   canViewOnboardingProgress, filterOnboardingProgressForUser,
   canViewLicense, filterLicensesForUser,
   canViewHrFeedback, filterHrFeedbackForUser,
-  canViewHrProcess, filterHrProcessesForUser,
+  canViewHrProcess, redactHrProcess, filterHrProcessesForUser,
   canViewCareerPathConfirmation, filterCareerPathConfirmationsForUser,
   // itServiceRenewals: 2 hàm này ĐÃ được định nghĩa ở trên nhưng trước đây BỊ BỎ SÓT khỏi khối export
   // này — hậu quả kép: (1) routes/data.js không lọc được collection này ở GET /api/data (lộ toàn bộ

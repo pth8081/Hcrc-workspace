@@ -563,7 +563,8 @@ const absenceHasClock = (record) => record?.absence?.action === 'DEDUCT' && !!re
 // place: { dept, appData } để tính lại ngày công khi bỏ quyết định của ngày có giờ chấm.
 function decideAbsence(record, action, reason, actor, place = {}) {
   const { absence, ...rec } = record, held = absence?.action === 'DEDUCT' && rec.recordType === 'LEAVE_UNPAID';
-  const base = held && absence.before ? { ...rec, ...absence.before, leavePay: undefined, leaveLabel: undefined } : rec;
+  const base = held && absence.before ? { ...rec, ...absence.before, leavePay: undefined, leaveLabel: undefined } : { ...rec };
+  if (base.recordType === 'WORK' && !base.checkInTime && !base.checkOutTime && !base.clockIn) base.recordType = 'ABSENT'; // đơn nghỉ bị huỷ để lại ngày công trống: thực ra là vắng
   if (action === 'UNDO') {
     const out = { ...base, updatedAt: nowVN() };
     if (held && out.recordType === 'ABSENT' && !out.manualType && out.clockIn) { // có đi làm: về ngày công theo giờ máy

@@ -501,6 +501,7 @@ router.post('/:module', async (req, res) => {
         .catch(e => console.error('⛔ Nghỉ Phép: không gửi được thông báo —', e.message));
       return res.json({ ok: true, item: view });
     }
+    if (moduleKey === 'leaveBalances' && (appData.employeeProfiles || []).some(p => p.employeeCode === record.employeeCode && p.username === freshUser.username)) await require('../lib/attendanceSelfEdit').warnSelfEdit(req, req.allUsers, String(record.year), 'tạo quỹ phép của mình');
     if (moduleKey === 'shiftSwapRequests') {
       const flow = require('../lib/attendanceFlow'), ctx = flow.context(appData[flow.CONFIG_KEY], appData.users), roster = (appData.shiftRoster || []).find(r => r.id === record.requesterRosterId);
       const to = flow.swapApprovers(ctx.users.find(u => u.username === freshUser.username) || freshUser, roster?.storeCode, (appData.employeeProfiles || []).find(p => p.employeeCode === record.targetEmployeeCode)?.username, ctx);

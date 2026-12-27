@@ -15848,9 +15848,12 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 - **Quyết định trừ lương khớp với bảng lương**: kỳ lương đã duyệt thì không quyết định được nữa; kỳ đã tính mà chưa duyệt thì phải bấm Tính Lương lại. Máy chấm công gửi bù giờ cho ngày đã trừ thì Nhân Sự được báo để xem lại, bấm Bỏ Quyết Định là ngày đó về ngày công theo giờ máy.
 - **Đổi ca**: giám đốc siêu thị, cửa hàng trưởng (hoặc người được khai ở Quy Trình Duyệt) duyệt được ngay, không cần cấp quyền Duyệt Đổi Ca. Người duyệt nhận thông báo khi có yêu cầu; hai bên nhận thông báo khi được duyệt. Chưa có ai duyệt được thì nhân viên không gửi được và màn hình báo rõ lý do.
 - **Hồ Sơ Của Tôi** và **Onboarding/Offboarding — Việc Của Tôi** luôn có khi được vào module, như Công & Phép và Lương.
+- **Lương tính theo hợp đồng của đúng tháng**: kích hoạt sớm hợp đồng mới (hiệu lực tháng sau) không còn làm tháng này trả theo lương mới. Hợp đồng đổi giữa tháng thì phiếu lương có dòng nhắc kế toán rà soát.
+- **Nghỉ việc không qua Offboarding** (chấm dứt hoặc hết hạn hợp đồng, chấm dứt thử việc): tháng cuối vẫn có phiếu lương, kèm nhắc chưa trừ những ngày không làm. Trước đây người này không có phiếu và không ai được báo.
+- **Quy trình On/Offboarding**: người chỉ được giao một việc (IT, kế toán, quản lý trực tiếp) không còn nhận lương dự kiến, CCCD, ngày sinh, địa chỉ của nhân viên. Số quy đổi phép chỉ gửi cho người làm lương, thanh toán.
 - **Lệnh kiểm tra trước khi mở cho nhân viên**: `node scripts/check-hr-readiness.js` (chỉ đọc, thêm `--all` để xem đủ) liệt kê ai có quyền vào module mà vẫn chưa dùng được, và vì sao: chưa gắn hồ sơ, chưa có quỹ phép, chưa có người duyệt, chưa có người đánh giá KPI, chưa mở kỳ KPI.
 
-**Triển khai**: copy code, `pm2 restart`, không chạy SQL, không đổi `.env`. Người Nhân Sự đang tự sửa công của mình sẽ bị chặn cho tới khi được cấp quyền mới.
+**Triển khai**: copy code, `pm2 restart`, không chạy SQL, không đổi `.env`. Người Nhân Sự đang tự sửa công của mình sẽ bị chặn cho tới khi được cấp quyền mới. Kỳ lương tháng trước nếu có người chấm dứt hợp đồng không qua Offboarding, hoặc được kích hoạt sớm hợp đồng mới, thì kế toán nên đối chiếu lại.
 
 ## v33.14 — Sửa lỗi nhỏ ở trang Hệ Thống (30/12/2026)
 
