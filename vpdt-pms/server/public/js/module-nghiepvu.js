@@ -1555,8 +1555,8 @@ const NGHIEP_VU_DOCS = {
       { role: 'Nhân Sự', text: 'mỗi tháng vào <b>⚙️ Cấu Hình → 🗓️ Kỳ KPI → ➕ Tạo Kỳ KPI</b>, chọn Khối HO hoặc Khối Siêu Thị, hạn lập kế hoạch và hạn đánh giá, xem lại cấp phê duyệt rồi bấm <b>✅ Xác Nhận Mở Kỳ</b>. Mở kỳ rồi nhân viên mới lập kế hoạch được. Hết kỳ thì bấm <b>🔒 Khoá Kỳ</b>.' },
       { role: 'Nhân viên', text: 'vào <b>💼 Nhân Sự → 🎯 Đánh Giá KPI</b>, nhập công việc rồi bấm <b>Gửi Duyệt Kế Hoạch</b>. Có thể chép từ tháng trước hoặc nhập từ Excel.' },
       { role: 'Quản lý', text: 'tab <b>👥 Quản Lý</b>: duyệt hoặc trả lại kế hoạch. Tab <b>Nhật Ký Sự Kiện</b>: bấm vào ô ngày của nhân viên, chọn mã trừ hoặc cộng, nhập tỷ lệ và nguyên nhân. Mã trừ có hiệu lực ngay; mã khen thưởng m1 đến m5 phải được cấp trên hoặc Nhân Sự phê duyệt mới cộng điểm.' },
-      { role: 'Nhân viên', text: 'cuối kỳ điền kết quả, tự chấm từng tiêu chuẩn, bấm <b>Gửi Quản Lý Đánh Giá</b>. Tab <b>Nhật Ký Sự Kiện</b> cho biết bị trừ gì, ai ghi.' },
-      { role: 'Quản lý', text: 'xem điểm (tính theo nhật ký, không sửa trực tiếp), ghi chú và nhận xét rồi bấm <b>Xác Nhận Hoàn Thành Đánh Giá</b>, phiếu chuyển cho cấp tiếp theo. Chỉ cấp quản lý cuối cùng thấy nút <b>Xác Nhận &amp; Gửi Nhân Sự</b>. Nhân Sự không xác nhận được khi các cấp quản lý chưa xong.' },
+      { role: 'Nhân viên', text: 'cuối kỳ điền kết quả, tự chấm từng tiêu chuẩn, bấm <b>Hoàn Thành Tự Đánh Giá &amp; Gửi Quản Lý</b>. Tab <b>Nhật Ký Sự Kiện</b> cho biết bị trừ gì, ai ghi.' },
+      { role: 'Quản lý', text: 'xem điểm (tính theo nhật ký, không sửa trực tiếp), ghi chú và nhận xét rồi bấm <b>Xác Nhận Đánh Giá</b>, phiếu chuyển cho cấp tiếp theo. Chỉ cấp quản lý cuối cùng thấy nút <b>Xác Nhận Hoàn Thành &amp; Gửi Nhân Sự</b>. Nhân Sự không xác nhận được khi các cấp quản lý chưa xong.' },
       { role: 'Nhân Sự', text: 'xem phiếu, nếu cần thì bấm <b>➕ Thêm Điều Chỉnh</b> để trừ hoặc cộng vào từng tiêu chuẩn kèm lý do, rồi bấm <b>Nhân Sự Xác Nhận Hoàn Tất</b>. Quản lý và nhân viên đều thấy và nhận thông báo.' },
     ],
     footer: { left: [

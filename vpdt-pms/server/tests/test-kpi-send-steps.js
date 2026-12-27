@@ -19,6 +19,9 @@ eq('Ba cấp: hai cấp đầu chỉ xác nhận, cấp cuối mới gửi Nhân
 eq('Cấp cuối khoá tài khoản: cấp trước thành cấp cuối', play([['a'], ['b']], ['a', 'hr'], { users: base.map(u => (u.username === 'b' ? { ...u, active: false } : u)) }), 'a:HR hr:DONE');
 eq('Một người giữ hai cấp cuối liền nhau: bấm một lần rồi gửi Nhân Sự', play([['b'], ['a'], ['a']], ['b', 'a', 'hr']), 'b:LEVEL>a a:HR hr:DONE');
 eq('Phiếu đang chờ từ bản cũ đi tiếp đúng', play([['a'], ['b']], ['hr', 'b', 'hr2'], { passed: ['L0'] }), 'hr:- b:HR hr2:DONE');
+// Quản lý cũng tự đánh giá như nhân viên; chuỗi đánh giá họ bắt đầu từ cấp ngay trên họ, họ không tự duyệt phiếu của mình.
+eq('Quản lý cấp 1 được đánh giá: cấp 2 xác nhận, cấp 3 gửi Nhân Sự', play([['a'], ['b'], ['c']], ['a', 'hr', 'b', 'hr', 'c', 'hr'], { who: 'a' }), 'a:- hr:- b:LEVEL>c hr:- c:HR hr:DONE');
+eq('Quản lý chỉ có một cấp trên: cấp đó gửi thẳng Nhân Sự', play([['a'], ['b']], ['a', 'hr', 'b', 'hr'], { who: 'a' }), 'a:- hr:- b:HR hr:DONE');
 eq('Quản lý cấp cuối cũng là Nhân Sự: một lần bấm, ghi rõ là kiêm nhiệm', play([['a'], ['hr']], ['a', 'hr']), 'a:LEVEL>hr hr:BOTH');
 eq('Không còn Nhân Sự nào khác: không ghi nhầm là Nhân Sự xác nhận', play([['a']], ['hr', 'a'], { who: 'hr', users: [U('a'), U('hr', { perms: { kpiManage: true } })] }), 'hr:- a:END');
 const src = require('fs').readFileSync(require('path').join(__dirname, '../public/js/module-kpi.js'), 'utf8'); eq('Màn hình có đủ nút, dòng nhắc và chữ lịch sử cho mọi trường hợp', ['LEVEL', 'HR', 'DONE', 'BOTH', 'END'].filter(k => !(new RegExp(`(KPR_SEND\\.${k}\\b|\\n  ${k}: \\{ btn)`).test(src) && (src.match(new RegExp(`\\b${k}: ['\`]`, 'g')) || []).length >= 2)).join(), '');

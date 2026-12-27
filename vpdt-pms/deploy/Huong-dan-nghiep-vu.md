@@ -15837,7 +15837,7 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 ## v33.17 — Đánh Giá KPI: chỉ cấp quản lý cuối gửi Nhân Sự (01/01/2027)
 
-- **Nút theo đúng từng bước**: các cấp quản lý trước thấy **✅ Xác Nhận Hoàn Thành Đánh Giá**, phiếu chuyển cho cấp tiếp theo. Chỉ cấp quản lý cuối cùng thấy **📨 Xác Nhận & Gửi Nhân Sự**. Nhân Sự thấy **✅ Nhân Sự Xác Nhận Hoàn Tất**, và chỉ bấm được khi các cấp quản lý đã xong. Phòng chỉ có một cấp quản lý thì cấp đó gửi thẳng Nhân Sự.
+- **Nút theo đúng từng bước**: nhân viên và quản lý đều tự đánh giá phiếu của mình rồi bấm **✅ Hoàn Thành Tự Đánh Giá & Gửi Quản Lý**. Các cấp quản lý trước thấy **✅ Xác Nhận Đánh Giá**, phiếu chuyển cho cấp tiếp theo. Chỉ cấp quản lý cuối cùng thấy **📨 Xác Nhận Hoàn Thành & Gửi Nhân Sự**. Nhân Sự thấy **✅ Nhân Sự Xác Nhận Hoàn Tất**, và chỉ bấm được khi các cấp quản lý đã xong. Phòng chỉ có một cấp quản lý thì cấp đó gửi thẳng Nhân Sự.
 - Trên nút có dòng cho biết bấm xong phiếu sang ai. Lịch sử phiếu và thông báo ghi rõ từng bước.
 - Thứ tự duyệt, cách tính điểm, chữ ký điện tử và quyền không đổi. Phiếu đang chờ đi tiếp bình thường.
 
