@@ -3435,11 +3435,14 @@ function isSubmissionLayerAfterOpinion(layerKey) {
 
 // Cổng truy cập module độc lập với các quyền hành động chi tiết (Xem/Tạo/Tải...) — admin luôn qua
 // được; user thường mặc định được BẬT ở mọi module (giữ nguyên hành vi cũ) trừ khi admin tắt riêng.
+// Phần "Của Tôi" của nhân viên: được vào module là có, không khoá riêng (v33.13). Khớp SELF_TAB_OF_MODULE ở lib/recordViewScope.js.
+const SELF_TAB_OF_MODULE = { hrAttendanceSelf: 'hrAttendance', hrPayrollSelf: 'hrPayroll' };
 function hasModuleAccess(user, moduleKey) {
   if (!user) return false;
   if (user.perms?.admin) return true;
   const ma = user.perms?.moduleAccess;
   if (!ma) return true;
+  moduleKey = SELF_TAB_OF_MODULE[moduleKey] || moduleKey;
   // Module/tab con (vd "car"/"meeting"/"vpp" thuộc cha "hanhchinh", hoặc sâu hơn — "trainingLmsDashboard"
   // thuộc cha "internalTraining" thuộc cha "internal", xem BUSINESS_MODULES) bị khoá NGAY nếu BẤT KỲ tổ
   // tiên nào (cha, ông, ...) đang tắt, bất kể checkbox riêng của chính nó đang bật hay tắt — tổ tiên khoá
@@ -11335,6 +11338,7 @@ async function runApprovalPollTick() {
   let keys;
   let budgetSignature = '';
   let itSupportSignature = '';
+  let permSignature = ''; // quyền của chính mình vừa được Quản Trị đổi thì cũng tải lại, không chờ tới lúc có hồ sơ duyệt mới (v33.13)
   try {
     const res = await fetch('/api/approvals/pending-signature');
     // 401 (hết phiên) — startSessionKeepAlive() đã lo việc PHÁT HIỆN hết phiên + đăng xuất (ping riêng,
@@ -11344,6 +11348,7 @@ async function runApprovalPollTick() {
     keys = Array.isArray(data.keys) ? data.keys : [];
     budgetSignature = typeof data.budgetSignature === 'string' ? data.budgetSignature : '';
     itSupportSignature = typeof data.itSupportSignature === 'string' ? data.itSupportSignature : '';
+    permSignature = typeof data.permSignature === 'string' ? data.permSignature : '';
   } catch (e) {
     return; // mất mạng tạm thời — bỏ qua, thử lại ở lượt poll kế tiếp (cùng cách startSessionKeepAlive() xử lý)
   }
@@ -11356,7 +11361,7 @@ async function runApprovalPollTick() {
   // itSupportSignature (MỚI, 11/2026, phản hồi người dùng — "đội Hỗ Trợ IT phải nhìn vào màn Yêu Cầu Hỗ
   // Trợ IT để hỗ trợ, cứ phải tự ấn refresh mới thấy ticket mới") — cùng khuôn budgetSignature, xem
   // computeMyPendingItTicketSignature() (routes/approvals.js) + nhánh itSupportSection cuối hàm này.
-  const signature = keys.join('|') + '§' + budgetSignature + '§' + itSupportSignature;
+  const signature = keys.join('|') + '§' + budgetSignature + '§' + itSupportSignature + '§' + permSignature;
 
   // (a) Cập nhật NGAY nhãn số đếm trên nav — CỐ TÌNH lấy số từ CHÍNH kết quả poll (keys.length, server đã
   // tính đúng bằng computeMyPendingApprovalKeys()) thay vì gọi lại updateApprovalHubBadge() (hàm đó tự
@@ -11420,7 +11425,11 @@ async function runApprovalPollTick() {
   // DB.users, nên menu vẫn hiện theo quyền CŨ cho tới khi F5/đăng nhập lại dù admin vừa cấp/thu hồi
   // quyền xong. Tìm lại đúng bản ghi của mình trong DB.users vừa tải, nếu phạm vi quyền đã đổi thì gán
   // lại currentUser + vẽ lại nav NGAY — không cần F5.
-  const freshSelf = (DB.users || []).find(u => u.username === currentUser.username);
+  // DB.users là bản lưu thô: thiếu các quyền suy ra lúc đăng nhập (hrProfileContractFullEdit, xem expandHrFullEditPerms() ở
+  // lib/auth.js) và các trường riêng của phiên (hasPin...), nên chỉ lấy phần quyền, giữ phần còn lại.
+  const savedSelf = (DB.users || []).find(u => u.username === currentUser.username);
+  const freshSelf = savedSelf && { ...currentUser, ...savedSelf, groupIds: savedSelf.groupIds, permOverrides: savedSelf.permOverrides,
+    perms: savedSelf.perms?.hrProfileContractFullEdit ? { ...savedSelf.perms, hrProfileEdit: true, hrContractManage: true } : savedSelf.perms };
   if (freshSelf && permsFingerprintFor(freshSelf) !== oldPermsFingerprint) {
     currentUser = freshSelf;
     applyNavVisibility(currentUser);
@@ -11772,7 +11781,8 @@ function updateHrNavVisibility() {
   const auditVisible = !document.getElementById('btnHrAuditNav').classList.contains('hidden');
   const attendanceVisible = !document.getElementById('btnHrAttendanceNav').classList.contains('hidden');
   const kpiVisible = !document.getElementById('btnKpiReviewNav').classList.contains('hidden');
-  document.getElementById('hrNavWrap').classList.toggle('hidden', !kpiVisible && !feedbackVisible && !orgChartVisible && !lifecycleVisible && !profileVisible && !contractVisible && !reportVisible && !auditVisible && !attendanceVisible);
+  const payrollVisible = !document.getElementById('btnHrPayrollNav').classList.contains('hidden');
+  document.getElementById('hrNavWrap').classList.toggle('hidden', !kpiVisible && !payrollVisible && !feedbackVisible && !orgChartVisible && !lifecycleVisible && !profileVisible && !contractVisible && !reportVisible && !auditVisible && !attendanceVisible);
 }
 function toggleHrDropdown(e) {
   e.stopPropagation();
@@ -12079,7 +12089,7 @@ async function switchTab(tabName, keepFormTab) {
     return;
   }
   if (tabName === 'kpiReview' && !canAccessKpiReviewModule(currentUser)) {
-    alert('⛔ Bạn chưa vào được Đánh Giá KPI. Module này chưa mở hoặc đã khoá với tài khoản của bạn.');
+    alert('⛔ Bạn không có quyền truy cập Module Đánh Giá KPI!');
     return;
   }
   if (tabName === 'budget' && !canAccessBudgetModule(currentUser)) {
@@ -12568,9 +12578,9 @@ function canAccessHrPayrollModule(user) {
   if (!user) return false;
   return hasModuleAccess(user, 'hrPayroll');
 }
-// Đánh Giá KPI (v33.05): chưa mở cho nhân viên thì chỉ Nhân Sự và người cấu hình KPI thấy; máy chủ chặn đúng như vậy (routes/kpiReview.js).
+// Đánh Giá KPI: được cấp quyền vào module là vào được (v33.13). Nhân Sự chưa mở kỳ nào thì màn hình báo chưa mở, máy chủ chưa trả dữ liệu (routes/kpiReview.js).
 function canAccessKpiReviewModule(user) {
-  return !!user && hasModuleAccess(user, 'kpiReview') && !!(DB.kpiReviewOpen || user.perms?.nhanSuManage || user.perms?.orgChartManage || user.perms?.kpiFlowConfigManage || user.perms?.kpiManage || user.perms?.kpiReportView);
+  return hasModuleAccess(user, 'kpiReview');
 }
 
 // ===== Chuông thông báo trong app (GENERIC — không riêng module Lương, xem lib/notifications.js) =====

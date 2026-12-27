@@ -41,7 +41,7 @@ router.use(requireAuth, blockIfMustChangePassword, async (req, res, next) => {
   try {
     if (!hasModuleAccessServer(req.freshUser, 'kpiReview')) return res.status(403).json({ error: 'Module Đánh Giá KPI đã bị khoá cho tài khoản của bạn' });
     req.kpiConfig = kpi.resolveConfig(await getAppDataValue(kpi.CONFIG_KEY));
-    if (!req.kpiConfig.open && !isStaff(req.freshUser) && !canReportAll(req.freshUser)) return res.status(403).json({ error: 'Đánh Giá KPI chưa mở cho nhân viên' });
+    if (!req.kpiConfig.open && !isStaff(req.freshUser) && !canReportAll(req.freshUser)) return res.status(403).json({ error: 'Nhân Sự chưa mở kỳ đánh giá KPI. Khi mở, bạn sẽ nhận thông báo và phiếu của bạn hiện ở đây.' });
     next();
   } catch (err) { sendCatchError(res, err, 'KPI'); }
 });
