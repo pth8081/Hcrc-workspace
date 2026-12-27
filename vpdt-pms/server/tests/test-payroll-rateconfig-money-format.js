@@ -26,7 +26,8 @@ async function main() {
       'hrpRcBhxhPercent', 'hrpRcBhytPercent', 'hrpRcBhtnPercent',
       'hrpRcBhxhCap', 'hrpRcPersonalDeduction', 'hrpRcDependentDeduction',
       'hrpRcStandardWorkDaysHo', 'hrpRcStandardWorkDaysStore', 'hrpRcStandardHoursPerDay',
-      'hrpRcOtMultiplierNormal', 'hrpRcOtMultiplierWeekend', 'hrpRcOtMultiplierHoliday'
+      'hrpRcOtMultiplierNormal', 'hrpRcOtMultiplierWeekend', 'hrpRcOtMultiplierHoliday',
+      'hrpRcHolidayShiftOn', 'hrpRcHolidayShiftRate', 'hrpRcInsuranceOffDays'
     ];
     const inputsHtml = rcFields.map((id) => `<input id="${id}" type="text" inputmode="numeric" class="money-input">`).join('');
     res.set('Content-Type', 'text/html; charset=utf-8').send(

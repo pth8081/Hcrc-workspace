@@ -15842,9 +15842,12 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 - **Cho phép hoặc chặn nghỉ thứ 7, chủ nhật có ca**: chọn chung, và chọn siêu thị áp dụng ngược lại. Mặc định cho phép. Nghỉ ốm, thai sản, cưới, tang không bị chặn.
 - **Tiền làm ca ngày lễ ở siêu thị** (Lương → ⚙️ Cấu Hình Lương): **mặc định tắt**. Bật thì mỗi ca lễ có phân ca và có chấm công được trả **thêm** số ngày lương cấu hình (mặc định 3), ngoài lương tháng. Vào làm ngày lễ mà không có ca thì phải có đơn làm thêm. Kế toán nên xác nhận hệ số trước khi bật.
 - **Không trích bảo hiểm khi nghỉ từ mấy ngày**: cấu hình ở cùng màn, mặc định 14; đặt 0 là luôn trích.
-- **Nhân Sự không tự sửa công của mình**. Quyền mới **⚠️ Tự Sửa Công Của Mình** cho phép sửa; mỗi lần sửa báo cho người duyệt công của họ, những người Quản Lý Chấm Công khác và ghi nhật ký.
+- **Nhân Sự không tự sửa công và quỹ phép của mình** (kể cả up phép bằng file). Quyền mới **⚠️ Tự Sửa Công Của Mình** cho phép sửa; mỗi lần sửa báo cho người duyệt công của họ, những người Quản Lý Chấm Công khác và ghi nhật ký.
 
 - **Sửa ngày bị lùi một hôm** trong Hồ Sơ Nhân Sự (lịch sử nhân sự, báo cáo vào làm, nghỉ việc, hợp đồng theo khoảng ngày) với việc làm trước 7 giờ sáng; việc quá hạn ở On/Offboarding và nút huỷ đơn nghỉ cũng tính theo ngày trên máy.
+- **Quyết định trừ lương khớp với bảng lương**: kỳ lương đã duyệt thì không quyết định được nữa; kỳ đã tính mà chưa duyệt thì phải bấm Tính Lương lại. Máy chấm công gửi bù giờ cho ngày đã trừ thì Nhân Sự được báo để xem lại, bấm Bỏ Quyết Định là ngày đó về ngày công theo giờ máy.
+- **Đổi ca**: giám đốc siêu thị, cửa hàng trưởng (hoặc người được khai ở Quy Trình Duyệt) duyệt được ngay, không cần cấp quyền Duyệt Đổi Ca. Người duyệt nhận thông báo khi có yêu cầu; hai bên nhận thông báo khi được duyệt. Chưa có ai duyệt được thì nhân viên không gửi được và màn hình báo rõ lý do.
+- **Hồ Sơ Của Tôi** và **Onboarding/Offboarding — Việc Của Tôi** luôn có khi được vào module, như Công & Phép và Lương.
 - **Lệnh kiểm tra trước khi mở cho nhân viên**: `node scripts/check-hr-readiness.js` (chỉ đọc, thêm `--all` để xem đủ) liệt kê ai có quyền vào module mà vẫn chưa dùng được, và vì sao: chưa gắn hồ sơ, chưa có quỹ phép, chưa có người duyệt, chưa có người đánh giá KPI, chưa mở kỳ KPI.
 
 **Triển khai**: copy code, `pm2 restart`, không chạy SQL, không đổi `.env`. Người Nhân Sự đang tự sửa công của mình sẽ bị chặn cho tới khi được cấp quyền mới.
