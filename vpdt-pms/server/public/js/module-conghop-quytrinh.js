@@ -92,7 +92,7 @@ function hacFlowChain(levels, hold, hr, hrNow) {
 }
 function hacFlowHrText(hr, now) {
   const d = hacFlowCur().data; if (!d.hrPick) return '<b>Nhân Sự</b>';
-  if (!hr) return `<b>Mọi người có quyền KPI: Quản Lý</b><span class="block text-gray-600">${d.hrNames.length ? escapeHtml(d.hrNames.join(', ')) : '<span class="text-red-700 font-bold">chưa có ai</span>'}</span>`;
+  if (!hr) return `<b>Theo quyền</b> (chưa chọn người)<span class="block text-gray-600">${d.hrNames.length ? escapeHtml(d.hrNames.join(', ')) : '<span class="text-red-700 font-bold">chưa có ai</span>'}</span>`;
   const none = now?.length ? '' : '<span class="block text-red-700 font-bold">không còn ai, tạm dùng người có quyền</span>';
   return hr.titles.length ? `<b>${escapeHtml(hr.titles.join(' hoặc '))}</b> <span class="text-gray-600">(${escapeHtml(hr.dept)})</span>${none || `<span class="block text-gray-600">${escapeHtml(now.join(', '))}</span>`}` : `<b>${escapeHtml(hr.usernames.map(u => hacFlowPerson(u).name).join(' hoặc '))}</b>${none}`;
 }
@@ -195,7 +195,7 @@ function countHacFlowPick() {
   document.getElementById('hacFlowLeftCount').innerHTML = `Đã chọn <b>${p.left.size} ${p.type === 'PERSON' ? 'người' : p.side === 'STORE' ? 'siêu thị' : 'phòng'}</b>`;
   if (isHr) {
     const n = hacFlowLevelSize(l), all = hacFlowCur().data.hrNames;
-    document.getElementById('hacFlowRightCount').innerHTML = n ? `Nhân Sự đã chọn <b>${n} ${l.by === 'USER' ? 'người' : 'chức danh'}</b>. Chỉ những người này xác nhận được, không cần cấp thêm quyền KPI. Nhiều người thì một người xác nhận là xong.` : `Chưa chọn ai: mọi người có quyền <b>KPI: Quản Lý</b> đều xác nhận được (${all.length ? escapeHtml(all.join(', ')) : 'hiện chưa có ai'}).`;
+    document.getElementById('hacFlowRightCount').innerHTML = n ? `Nhân Sự đã chọn <b>${n} ${l.by === 'USER' ? 'người' : 'chức danh'}</b>. Chỉ những người này xác nhận được, không cần cấp thêm quyền KPI. Nhiều người thì một người xác nhận là xong.` : `Chưa chọn ai: mọi người có quyền <b>KPI: Quản Lý</b> hoặc <b>Quản lý Nhân Sự</b> đều xác nhận được (${all.length ? escapeHtml(all.join(', ')) : 'hiện chưa có ai'}).`;
     return;
   }
   document.getElementById('hacFlowRightCount').innerHTML = `${hacFlowCur().step} ${p.cur + 1} đã chọn <b>${hacFlowLevelSize(l)} ${l.by === 'USER' ? 'người' : 'chức danh'}</b>. ${l.by === 'USER' ? `Chọn nhiều người thì một người ${hacFlowCur().act} là được.` : `Lấy người giữ chức danh này trong chính ${p.side === 'STORE' ? 'siêu thị' : 'phòng'} của ${hacFlowCur().target}. Đổi người thì không cần sửa cấu hình.`}`;

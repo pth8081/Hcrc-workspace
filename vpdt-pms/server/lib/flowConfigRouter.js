@@ -37,7 +37,7 @@ function buildFlowRouter(o) {
       if (d.codeOf.get(u.username)?.status !== 'ACTIVE') continue;
       const plan = flow.planOf(u, ctx), hrLost = !!o.hrPick && o.hrPick.hrOf(u, ctx).lost;
       if (!plan.reason && !plan.gaps.length && !hrLost) continue;
-      const reason = plan.reason || (plan.gaps.length ? o.gapText(plan.gaps.join(', ')) : 'Người Nhân Sự đã chọn không xác nhận được, đang tạm dùng người có quyền KPI: Quản Lý');
+      const reason = plan.reason || (plan.gaps.length ? o.gapText(plan.gaps.join(', ')) : 'Người Nhân Sự đã chọn không xác nhận được, đang tạm dùng người có quyền KPI: Quản Lý hoặc Quản lý Nhân Sự');
       const ruleId = plan.source === 'PERSON' ? ctx.config.personRules.find(r => r.people.includes(u.username)).id : null, key = `${u.dept}|${reason}|${ruleId}`;
       if (!groups.has(key)) groups.set(key, { dept: u.dept || '', store: flow.isStore(u), reason, self: !!plan.reason && plan.self, gap: plan.reason ? null : plan.gaps[0] || 'HR', source: plan.source, ruleId, people: [] });
       groups.get(key).people.push({ username: u.username, name: u.name || u.username, jobTitle: u.jobTitle || '' });
