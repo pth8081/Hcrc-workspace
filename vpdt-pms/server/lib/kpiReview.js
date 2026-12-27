@@ -102,7 +102,7 @@ function checkPlan(review) {
 }
 function sendPlan(review, person, user, ctx, at) {
   if (review.status !== 'DRAFT') throw new HttpError(409, 'Phiếu này đã gửi đánh giá rồi'); checkPlan(review);
-  if (review.plan?.status === 'OK') throw new HttpError(409, 'Kế hoạch này đã được duyệt'); assertRedone(review); if (!nextOf(review, person, ctx)) throw new HttpError(400, 'Chưa có ai đánh giá KPI cho bạn, vui lòng báo Nhân Sự khai ở Cấu Hình Đánh Giá KPI');
+  if (review.plan?.status === 'OK') throw new HttpError(409, 'Kế hoạch này đã được duyệt'); assertRedone(review); if (!nextOf(review, person, ctx)) throw Object.assign(new HttpError(400, 'Chưa có ai đánh giá KPI cho bạn. Quản trị viên đã được báo để khai ở Cấu Hình Đánh Giá KPI'), { noApprover: 'phiếu KPI' });
   return stamp({ ...review, plan: { status: 'SENT', at } }, user, 'PLAN_SEND', at);
 }
 const canDecidePlan = (review, person, user, ctx) => review?.status === 'DRAFT' && review.plan?.status === 'SENT' && person.user?.username !== user.username && (isHrOf(person.user, user, ctx) || levelOf(person, user, ctx) > 0);
@@ -175,7 +175,7 @@ function submit(review, person, user, ctx, at) {
   checkPlan(review); assertRedone(review);
   const miss = review.criteria.find(c => c.self === null); if (miss) throw new HttpError(400, `Vui lòng tự chấm điểm "${miss.name}"`);
   const next = { ...review, status: 'REVIEW', returned: null, passed: [], scoredBy: null, finalScore: null, adjust: [], unit: { dept: person.dept, jobTitle: person.jobTitle, block: person.block } }; // unit: đơn vị lúc gửi, dùng cho báo cáo và kỳ KPI dù sau này chuyển nơi khác
-  if (!nextOf(next, person, ctx)) throw new HttpError(400, 'Chưa có ai đánh giá KPI cho bạn, vui lòng báo Nhân Sự khai ở Cấu Hình Đánh Giá KPI');
+  if (!nextOf(next, person, ctx)) throw Object.assign(new HttpError(400, 'Chưa có ai đánh giá KPI cho bạn. Quản trị viên đã được báo để khai ở Cấu Hình Đánh Giá KPI'), { noApprover: 'phiếu KPI' });
   return stamp(next, user, 'SUBMIT', at);
 }
 function recall(review, user, at) {

@@ -238,9 +238,9 @@ async function checkHacFlow() {
   if (!v) { box.innerHTML = ''; return; }
   const p = hacFlowCur().data.people.find(x => [x.code, x.name].filter(Boolean).join(' ') === v) || hacFlowCur().data.people.find(x => x.code && hacFlowNorm(x.code) === hacFlowNorm(v));
   if (!p) { box.innerHTML = '<p class="text-red-700">Không tìm thấy nhân viên, vui lòng chọn trong danh sách gợi ý.</p>'; return; }
-  let d;
+  let d; const hrPick = ui.data.hrPick; // màn có thể đã tải lại trong lúc chờ
   try { d = await hacFlowApi(`/check?username=${encodeURIComponent(p.username)}`); } catch (err) { if (seq === ui.seq) box.innerHTML = `<p class="text-red-700">⛔ ${escapeHtml(err.message)}</p>`; return; }
   if (seq !== ui.seq) return;
   const bx = (s, t) => `<span class="inline-block border rounded-lg px-3 py-2 bg-white"><span class="block text-gray-600">${escapeHtml(s)}</span><b>${t}</b></span>`;
-  box.innerHTML = d.kinds.map(k => `<div class="flex flex-wrap items-center gap-2"><span class="w-36 font-semibold">${escapeHtml(k.label)}</span>${[bx(d.dept, escapeHtml(d.name)), ...k.chain.map(c => bx(c.hr ? `${ui.step} cuối${hacFlowCur().data.hrPick ? ': Nhân Sự' : ''}` : `${ui.step} ${c.step}`, c.nobody ? '<span class="text-red-700">Nhân Sự (chưa có ai khác có quyền)</span>' : c.names.map(escapeHtml).join('<br>hoặc ')))].join('<span aria-hidden="true">→</span>')}<span aria-hidden="true">→</span>${hacFlowDone}</div>`).join('') + (d.reason ? `<p class="text-amber-700">${escapeHtml(d.reason)}. ${ui.toHr}</p>` : '');
+  box.innerHTML = d.kinds.map(k => `<div class="flex flex-wrap items-center gap-2"><span class="w-36 font-semibold">${escapeHtml(k.label)}</span>${[bx(d.dept, escapeHtml(d.name)), ...k.chain.map(c => bx(c.hr ? `${ui.step} cuối${hrPick ? ': Nhân Sự' : ''}` : `${ui.step} ${c.step}`, c.nobody ? '<span class="text-red-700">Nhân Sự (chưa có ai khác có quyền)</span>' : c.names.map(escapeHtml).join('<br>hoặc ')))].join('<span aria-hidden="true">→</span>')}<span aria-hidden="true">→</span>${hacFlowDone}</div>`).join('') + (d.reason ? `<p class="text-amber-700">${escapeHtml(d.reason)}. ${ui.toHr}</p>` : '');
 }

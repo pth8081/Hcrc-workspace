@@ -20,7 +20,7 @@ const kprEl = (id) => document.getElementById(id);
 const kprChip = (color, t) => (t ? `<span class="inline-block px-2 py-0.5 rounded-full font-bold whitespace-nowrap ${{ g: 'bg-green-100 text-green-800', a: 'bg-amber-100 text-amber-800', b: 'bg-blue-100 text-blue-800', r: 'bg-red-100 text-red-800', x: 'bg-gray-200 text-gray-700' }[color]}">${kprH(t)}</span>` : '');
 const kprStage = (s, t) => kprChip({ DONE: 'g', LEVEL1: 'a', UPPER: 'a', HR: 'a', PLAN_WAIT: 'a', STUCK: 'r', MORE: 'a', REJECTED: 'r', NONE: 'x' }[s] || 'b', t);
 const kprBtn = (op, label, cls = KPR_BTN, args = []) => `<button type="button" data-op="${op}" ${args.map((a, i) => `data-arg${i}="${kprArg(a)}"`).join(' ')} class="${cls}">${label}</button>`;
-function kprMsg(ok, t) { const el = kprEl('kprMsg'); if (!el) return; el.textContent = t || ''; el.className = `rounded p-2 mb-3 font-semibold empty:hidden ${ok ? 'bg-green-50 text-green-800' : 'bg-red-50 text-red-800'}`; }
+function kprMsg(ok, t, warn) { const el = kprEl('kprMsg'); if (!el) return; el.textContent = t || ''; el.className = `rounded p-2 mb-3 font-semibold empty:hidden ${warn ? 'bg-amber-50 text-amber-800' : ok ? 'bg-green-50 text-green-800' : 'bg-red-50 text-red-800'}`; }
 async function kprApi(path, method = 'GET', body) {
   const res = await fetch(`/api/kpi-review${path}`, body ? { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : { method });
   if (res.status === 401) { handleSessionExpired(); throw new Error('Phiên đăng nhập đã hết hạn'); }
@@ -124,7 +124,7 @@ async function copyKprPrevious() { const r = kpr.data.review; try { const d = aw
 // Gửi thay đổi của phiếu đang mở; người dùng đã sang màn khác trong lúc chờ thì không vẽ đè.
 async function kprSave(path, method, body, ok) {
   const at = kpr, data = kpr.data, body$ = kprEl('kprBody'); kprMsg(true, ''); body$.inert = true; // khoá ô nhập trong lúc chờ, chữ gõ thêm không bị phản hồi đè mất
-  try { const d = await kprApi(path, method, body); if (at !== kpr || kpr.data !== data) return false; kpr.data = { ...data, review: d.review }; if (path.endsWith('/score')) kpr.dirty = !!(kpr.note.comment || kpr.note.adjust); else { kpr.dirty = false; kpr.note = {}; } kprDraw(); kprMsg(true, `✅ ${ok}`); return true; } catch (err) { if (kpr.data === data) kprMsg(false, `⛔ ${err.message}`); return false; } finally { body$.inert = false; }
+  try { const d = await kprApi(path, method, body); if (at !== kpr || kpr.data !== data) return false; kpr.data = { ...data, review: d.review }; if (path.endsWith('/score')) kpr.dirty = !!(kpr.note.comment || kpr.note.adjust); else { kpr.dirty = false; kpr.note = {}; } kprDraw(); kprMsg(true, `✅ ${ok}${d.notice ? ` ⚠️ ${d.notice}` : ''}`, !!d.notice); return true; } catch (err) { if (kpr.data === data) kprMsg(false, `⛔ ${err.message}`); return false; } finally { body$.inert = false; }
 }
 function saveKprMine(action) {
   const r = kpr.data.review, body = { month: r.month, rev: r.rev, tasks: r.tasks, criteria: r.criteria };

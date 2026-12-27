@@ -14,12 +14,12 @@ const evaluatorsOf = (person, ctx) => flow.planOf(person, ctx).steps.filter(x =>
 
 // Ai xác nhận bước Nhân Sự của một người (v33.18). Dòng cấu hình áp cho người đó (theo người → phòng, siêu thị → mặc định siêu thị) có chọn Nhân Sự thì CHỈ những người được chọn,
 // không cần quyền gì thêm. Không chọn, hoặc người được chọn không còn ai làm được (nghỉ, khoá tài khoản, là chính người được đánh giá) thì dùng mọi người có quyền quản lý KPI, để phiếu không bị treo.
-// → { users, picked: đang theo người được chọn, lost: có chọn nhưng không còn ai }
+// → { users, picked: đang theo người được chọn, lost: có chọn nhưng không còn ai làm được (người duy nhất được chọn là chính người này thì không tính) }
 const namedHr = (hr, ctx) => [...new Set([...hr.usernames.map(n => ctx.ix.byName.get(n)).filter(Boolean), ...(hr.dept ? flow.holders(hr.dept, hr.titles, ctx) : [])])].filter(u => ctx.can(u) && require('./recordViewScope').hasModuleAccessServer(u, 'kpiReview')); // bị khoá module Đánh Giá KPI thì không bấm xác nhận được
 function hrOf(person, ctx) {
   const c = ctx.config, { rule } = person ? flow.ruleOf(person, c) : {}, hr = !person ? null : rule ? rule.hr : flow.isStore(person) ? c.storeHr : null;
-  const users = hr ? namedHr(hr, ctx).filter(u => u.username !== person.username) : [];
-  return users.length ? { users, picked: true, lost: false } : { users: flow.hrUsers(ctx, person?.username), picked: false, lost: !!hr };
+  const named = hr ? namedHr(hr, ctx) : [], users = named.filter(u => u.username !== person.username);
+  return users.length ? { users, picked: true, lost: false } : { users: flow.hrUsers(ctx, person?.username), picked: false, lost: !!hr && !named.length };
 }
 const isHrOf = (person, user, ctx) => hrOf(person, ctx).users.some(u => u.username === user.username);
 
