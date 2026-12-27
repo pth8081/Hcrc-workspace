@@ -79,6 +79,13 @@ async function main() {
       assert.ok(hasObserver, 'container phải giữ tham chiếu resizeObserver MỚI NHẤT để lần render kế tiếp dọn đúng');
     });
 
+    // v33.14: trước đây lỗi này lúc có lúc không, tuỳ module Hệ Thống đã tải nền xong hay chưa lúc đổi kích thước cửa sổ.
+    await run('đổi kích thước cửa sổ khi module Hệ Thống đã nạp mà trang không có khung Hệ Thống -> không phát sinh lỗi', async () => {
+      await page.evaluate(() => loadModuleGroup('hethong-tabs')); const before = pageErrors.length;
+      await page.setViewportSize({ width: 900, height: 700 }); await page.evaluate(() => window.dispatchEvent(new Event('resize'))); await page.waitForTimeout(100);
+      assertEqual(pageErrors.length, before, pageErrors.map((e) => e.message).join(' | '));
+    });
+
     assertEqual(pageErrors.length, 0, `unexpected page errors: ${pageErrors.map((e) => e.message).join(' | ')}`);
   } finally {
     try { fs.unlinkSync(testPdfPath); } catch (e) { /* ignore */ }

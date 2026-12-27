@@ -15835,6 +15835,12 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.14 — Sửa lỗi nhỏ ở trang Hệ Thống (30/12/2026)
+
+- Đổi kích thước cửa sổ hoặc xoay màn hình khi trang chưa có khung Hệ Thống không còn phát sinh lỗi trong trình duyệt. Người dùng không thấy khác gì; không đổi nghiệp vụ, không đổi quyền.
+
+**Triển khai**: copy code, `pm2 restart`, không chạy SQL, không đổi `.env`.
+
 ## v33.13 — Quyền vào module: cấp là vào được, menu hiện đúng quyền (29/12/2026)
 
 - **Menu bên trái chỉ hiện mục được vào.** Trước đây mục không có quyền vẫn hiện, bấm vào mới báo không được truy cập. Vì vậy sau bản này menu của nhiều người sẽ ngắn lại; ai thiếu mục cần dùng thì Quản Trị cấp quyền vào module đó.
