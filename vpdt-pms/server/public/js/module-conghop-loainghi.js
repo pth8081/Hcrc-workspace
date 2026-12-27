@@ -90,9 +90,9 @@ async function submitHacLeaveRequest(e) {
   try {
     payload.customData = await collectDynamicFieldsData('HAC_LEAVE_REQUEST');
     if (filesOn) payload.files = await uploadHacLeaveFiles(document.getElementById('hacLrFiles'));
-    const sent = await callCreateAction('leaveRequests', payload), newLeave = sent.item;
+    const newLeave = (await callCreateAction('leaveRequests', payload)).item;
     closeHacLeaveRequestModal();
-    alert(`✅ Đã gửi đơn nghỉ, chờ ${newLeave.waitingFor || 'Nhân Sự'} duyệt.${sent.notice ? `\n\n⚠️ ${sent.notice}` : ''}`);
+    alert(`✅ Đã gửi đơn nghỉ, chờ ${newLeave.waitingFor || 'Nhân Sự'} duyệt.`);
     emailHacLeaveApprovers(newLeave, currentUser, newLeave.waitingHr ? 'Nhân Sự duyệt' : `Bước ${newLeave.waitingStep}`);
     await initDatabase(currentUser);
     renderHacSelfView();

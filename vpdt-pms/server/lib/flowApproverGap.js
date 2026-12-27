@@ -1,8 +1,8 @@
 // lib/flowApproverGap.js — Người duyệt trong cấu hình Công & Phép (nghỉ, giải trình, đổi ca, làm thêm) và Đánh Giá KPI đã nghỉ, bị khoá hoặc xoá tài khoản (v33.19).
 // Cùng cách báo với quy trình khác (routes/create.js blockCreateForMissingApprover, lib/workflowApproverAudit.js):
 //   scan(appData)      mọi chỗ trong cấu hình đang giữ người không duyệt được nữa, hoặc bước không còn ai: cho Audit Quy Trình và jobs/flowApproverGone.js.
-//   announce(req, ...) lúc nhân viên gửi phiếu: trả câu báo cho người gửi, đồng thời báo quản trị viên. Phiếu vẫn đi tiếp bước sau, không bị chặn.
-//   onError(req, err)  phiếu bị chặn vì không còn ai duyệt (lỗi có noApprover): báo quản trị viên.
+//   assertReady(...)   lúc nhân viên gửi phiếu: có bước không còn ai duyệt thì chặn gửi cho tới khi khai thêm người (v33.21). Phiếu đã gửi từ trước vẫn đi tiếp bước sau.
+//   onError(req, err)  phiếu bị chặn (lỗi có noApprover): báo quản trị viên.
 const { getAppDataValue, withLockedAppDataValue, setAppDataValueIfMissing } = require('./appData');
 const { insertSystemLog } = require('./systemLogStore');
 const flow = require('./attendanceFlow');
@@ -23,7 +23,7 @@ const goneText = (username, ctx, can) => `${ctx.ix.byName.has(username) ? nameOf
 const canHr = (ctx) => (u) => kpiFlow.namedHr({ usernames: [u.username], titles: [], dept: '' }, ctx).length > 0;
 
 // Hồ sơ nhân viên đã nghỉ việc mà tài khoản chưa khoá: phiếu vẫn chờ người này nên cũng phải báo. Có hồ sơ nào còn làm (vào làm lại) thì không tính; hồ sơ Nháp là chưa đi làm.
-const LEFT_JOB = 'đã nghỉ việc nhưng chưa khoá tài khoản, phiếu vẫn chờ người này';
+const LEFT_JOB = 'đã nghỉ việc nhưng chưa khoá tài khoản';
 function resignedOf(profiles) {
   const on = new Set(), off = new Set(); for (const p of profiles || []) if (p?.username && p.status !== 'DRAFT') (p.status === 'INACTIVE' ? off : on).add(p.username);
   return new Set([...off].filter(n => !on.has(n)));
@@ -42,7 +42,7 @@ function scanConfig(out, base, ctx, resigned, block) {
     const empty = !r.left, gone = [...r.gone, ...(empty ? r.locked : []), ...r.stuck]; if (!empty && !gone.length) return;
     const why = gone.length ? `${gone.join('; ')}.` : `Chưa có ai giữ chức danh ${titles.join(', ')}.`;
     const f = { id: `${base.key}|${id}|${no}`, scope, module: base.module, moduleLabel: base.label, scopeLabel: `${base.label} — ${scope}`, stepOrder: no === 'HR' ? 99 : no, stepName: no === 'HR' ? 'Nhân Sự' : `${step} ${no}`, severity: empty || r.waiting ? 'CRITICAL' : 'WARNING',
-      reason: `${why} ${r.waiting ? '' : !empty ? 'Bước này vẫn còn người khác duyệt.' : no === 'HR' ? 'Đang tạm dùng người có quyền KPI.' : 'Phiếu đang bỏ qua bước này.'}`.trim() };
+      reason: `${why} ${!empty && !r.waiting ? 'Bước này vẫn còn người khác duyệt.' : 'Nhân viên chưa gửi được phiếu cho tới khi bước này có người.'}`.trim() };
     if (!out.some(x => x.module === f.module && x.scope === f.scope && x.stepName === f.stepName && x.reason === f.reason)) out.push(f); // kỳ KPI thiếu giống hệt cấu hình chung: một dòng là đủ
   };
   const row = (id, scope, depts, r) => {
@@ -58,10 +58,10 @@ function scanConfig(out, base, ctx, resigned, block) {
   if (stores.length) { c.storeLevels.forEach((l, i) => (l.titles.length ? stores.forEach(d => add(`S:${d}`, d, i + 1, checkLevel(l, [d], ctx, ctx.can, resigned), l.titles)) : add('S', 'Mọi siêu thị', i + 1, checkLevel(l, [], ctx, ctx.can, resigned), l.titles))); if (c.storeHr) add('S', 'Mọi siêu thị', 'HR', checkLevel(c.storeHr, c.storeHr.dept ? [c.storeHr.dept] : [], ctx, canHr(ctx), resigned), c.storeHr.titles); }
   const hr = flow.hrUsers(ctx); if (!block && hr.every(u => resigned.has(u.username))) out.push({ id: `${base.key}|HR`, scope: 'Nhân Sự', module: base.module, moduleLabel: base.label, scopeLabel: `${base.label} — Nhân Sự`, stepOrder: 99, stepName: 'Nhân Sự', severity: 'CRITICAL', reason: hr.length ? `${hr.map(u => `${nameOf(u)} ${LEFT_JOB}`).join('; ')}.` : base.kpi ? 'Chưa có ai có quyền KPI: Quản Lý hoặc Quản lý Nhân Sự. Phòng nào chưa chọn người Nhân Sự thì phiếu tới bước này không ai xác nhận.' : 'Chưa có ai có quyền Quản Lý Công/Phép đang dùng được, phiếu tới bước này không ai xử lý.' });
 }
-// Chưa từng lưu cấu hình thì chưa dùng, không báo. Kỳ KPI giữ bản riêng: xét cả kỳ đang chuẩn bị và đang mở.
+// Công phép chưa lưu cấu hình thì dùng mặc định của siêu thị, vẫn xét vì thiếu người là nhân viên bị chặn gửi. KPI chưa lưu thì chưa dùng, không báo. Kỳ KPI giữ bản riêng: xét cả kỳ đang chuẩn bị và đang mở.
 function scan(appData) {
   const out = [], users = appData.users || [], resigned = resignedOf(appData.employeeProfiles), att = appData[flow.CONFIG_KEY], kpi = appData[kpiFlow.CONFIG_KEY];
-  if (att) scanConfig(out, { key: 'ATT', module: 'attendanceFlow', label: '🗓️ Công & Phép, Làm Thêm' }, flow.context(att, users), resigned);
+  scanConfig(out, { key: 'ATT', module: 'attendanceFlow', label: '🗓️ Công & Phép, Làm Thêm' }, flow.context(att, users), resigned);
   if (kpi) scanConfig(out, { key: 'KPI', module: 'kpiFlow', label: '🎯 Đánh Giá KPI', kpi: true }, kpiFlow.context(kpi, users), resigned);
   for (const p of period.listOf(appData[period.CONFIG_KEY])) if (p.status !== 'LOCKED') scanConfig(out, { key: `KPI ${period.keyOf(p)}`, module: 'kpiFlow', label: `🎯 KPI tháng ${period.vnMonth(p.month)} ${period.BLOCKS[p.block]}`, kpi: true }, kpiFlow.context(p.flow, users), resigned, p.block);
   return out.map(({ scope, ...f }) => f);
@@ -87,27 +87,30 @@ async function firstToday(key) {
   await withLockedAppDataValue(STATE_KEY, (cur) => { const told = Object.fromEntries(Object.entries(cur?.told || {}).filter(([, d]) => d === day)); first = !told[key]; return { ...cur, told: { ...told, [key]: day } }; });
   return first;
 }
-// → câu báo cho người gửi, '' nếu các bước đủ người. Quản trị viên nhận mỗi chỗ thiếu một lần trong ngày, để cả phòng cùng gửi phiếu không thành hàng trăm thông báo.
-// label: tên phiếu ; kpi: xét thêm người Nhân Sự được chọn ; managers=false: phiếu này không qua quản lý ; next: đang chờ ai.
-async function announce(req, { person, ctx, label, kpi = false, managers = true, next = '' }) {
-  try {
-    if (!person) return '';
-    const resigned = resignedOf(await getAppDataValue('employeeProfiles')), gaps = managers ? skippedOf(person, ctx, resigned) : [];
-    // Người Nhân Sự duy nhất được chọn lại chính là người gửi thì không phải họ đã nghỉ: không báo.
-    if (kpi && kpiFlow.hrOf(person, ctx).lost) { const { rule } = flow.ruleOf(person, ctx.config), hr = rule ? rule.hr : ctx.config.storeHr, r = checkLevel(hr, hr.dept ? [hr.dept] : [], ctx, canHr(ctx)), who = [...r.gone, ...r.locked]; gaps.push(`Nhân Sự: ${who.length ? who.join('; ') : `chưa có ai giữ chức danh ${hr.titles.join(', ')}`}`); }
-    else { const hr = kpi ? kpiFlow.hrOf(person, ctx).users : flow.hrUsers(ctx, person.username); if (hr.length && hr.every(u => resigned.has(u.username))) gaps.push(`Nhân Sự: ${hr.map(u => `${nameOf(u)} ${LEFT_JOB}`).join('; ')}`); }
-    if (!gaps.length) return '';
-    if (await firstToday(`${kpi ? 'KPI' : 'ATT'}|${person.dept || ''}|${gaps.join('|')}`)) { await tellAdmins(req.allUsers, `⚠️ Thiếu người duyệt: ${label}`, `${nameOf(req.freshUser)} (${person.dept || 'chưa có đơn vị'}) vừa gửi ${label}. ${gaps.join('. ')}. Vui lòng khai lại người duyệt.`); log(req, label, `${person.dept || ''}: ${gaps.join('. ')}`); }
-    return `Người duyệt không còn trong quy trình. ${gaps.join('. ')}. ${next ? `Phiếu đang chờ ${next}. ` : ''}${adminsOf(req.allUsers).length ? 'Quản trị viên đã được báo để khai lại.' : 'Vui lòng báo Nhân Sự khai lại.'}`;
-  } catch (err) { console.error('⛔ Báo thiếu người duyệt:', err.message); return ''; } // không làm hỏng việc gửi phiếu
+// Mọi bước mà phiếu của người này không còn ai duyệt. → [câu], rỗng là đủ người.
+// kpi: xét thêm người Nhân Sự được chọn ; managers=false: phiếu này không qua quản lý ; hr=false: phiếu này không qua Nhân Sự.
+function gapsOf(person, ctx, { kpi = false, managers = true, hr = true, resigned = new Set() } = {}) {
+  if (!person) return [];
+  const gaps = managers ? skippedOf(person, ctx, resigned) : []; if (!hr) return gaps;
+  // Người Nhân Sự duy nhất lại chính là người gửi thì không phải bước đó hết người: không tính.
+  const { rule } = flow.ruleOf(person, ctx.config), chosen = !kpi ? null : rule ? rule.hr : flow.isStore(person) ? ctx.config.storeHr : null;
+  if (kpi && kpiFlow.hrOf(person, ctx).lost) { const x = chosen, r = checkLevel(x, x.dept ? [x.dept] : [], ctx, canHr(ctx)), who = [...r.gone, ...r.locked]; gaps.push(`Nhân Sự: ${who.length ? who.join('; ') : `chưa có ai giữ chức danh ${x.titles.join(', ')}`}`); }
+  else { const x = chosen ? kpiFlow.namedHr(chosen, ctx) : flow.hrUsers(ctx); if (x.every(u => resigned.has(u.username))) gaps.push(`Nhân Sự: ${x.length ? x.map(u => `${nameOf(u)} ${LEFT_JOB}`).join('; ') : `chưa có ai có quyền ${kpi ? 'KPI: Quản Lý' : 'Quản Lý Công/Phép'}`}`); }
+  return gaps;
+}
+// Chặn gửi cho tới khi mọi bước đã khai đều có người duyệt (v33.21). makeError(câu): lỗi của nơi gọi. Thiếu thì ném lỗi, onError báo quản trị viên.
+function assertReady(person, ctx, label, makeError, opts) {
+  const gaps = gapsOf(person, ctx, opts); if (!gaps.length) return;
+  const err = noApprover(makeError(`Chưa gửi được ${label} vì có bước không còn người duyệt. ${gaps.join('. ')}. ${adminsOf(ctx.users).length ? 'Quản trị viên đã được báo.' : 'Vui lòng báo Nhân Sự.'} Bước đó có người duyệt rồi thì bạn gửi lại.`), label);
+  err.gaps = gaps; throw err;
 }
 // Đặt lên lỗi chặn gửi: throw noApprover(new HttpError(...), 'Đơn nghỉ')
 const noApprover = (err, label) => Object.assign(err, { noApprover: label });
 async function onError(req, err) {
   if (!err?.noApprover || !req.freshUser) return;
-  try { if (!await firstToday(`CHẶN|${err.noApprover}|${req.freshUser.dept || ''}`)) return; } catch (e) { console.error('⛔ Báo thiếu người duyệt:', e.message); return; }
-  await tellAdmins(req.allUsers, `⚠️ Thiếu người duyệt: ${err.noApprover}`, `${nameOf(req.freshUser)} (${req.freshUser.dept || 'chưa có đơn vị'}) vừa bị chặn gửi ${err.noApprover} vì không có ai duyệt được. Vui lòng khai người duyệt.`);
+  try { if (!await firstToday(`CHẶN|${err.noApprover}|${req.freshUser.dept || ''}|${(err.gaps || []).join('|')}`)) return; } catch (e) { console.error('⛔ Báo thiếu người duyệt:', e.message); return; }
+  await tellAdmins(req.allUsers, `⚠️ Thiếu người duyệt: ${err.noApprover}`, `${nameOf(req.freshUser)} (${req.freshUser.dept || 'chưa có đơn vị'}) vừa bị chặn gửi ${err.noApprover}. ${err.gaps ? err.gaps.join('. ') : 'Không có ai duyệt được'}. Vui lòng khai người duyệt cho bước này.`);
   log(req, err.noApprover, `Bị chặn gửi: ${err.message}`);
 }
 
-module.exports = { STATE_KEY, scan, keyOf, announce, noApprover, onError, tellAdmins, adminsOf };
+module.exports = { STATE_KEY, scan, keyOf, gapsOf, resignedOf, assertReady, noApprover, onError, tellAdmins, adminsOf };

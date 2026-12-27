@@ -9,14 +9,14 @@ const HAC_FLOW_UI = {
   LEAVE: {
     p: 'hacFlow', api: '/api/attendance-flow', data: null, tab: 'STEPS', seq: 0, tabs: [['STEPS', '✅ Các Bước Duyệt'], ['HO', '🏢 Khối Văn Phòng'], ['STORE', '🏬 Siêu Thị'], ['CHECK', '🔎 Kiểm Tra']],
     step: 'Bước', act: 'duyệt', whose: 'Phiếu phê duyệt của ai', who: 'Ai duyệt từng bước', config: 'Cấu Hình Duyệt', storeTitle: 'Các Bước Duyệt', levels: 'bước quản lý', target: 'người nộp',
-    noDept: 'Chưa có phòng nào. Phiếu của khối văn phòng đang chuyển thẳng cho Nhân Sự.', missing: 'Bước chưa có ai duyệt thì phiếu bỏ qua, không có bước nào thì chuyển thẳng Nhân Sự.', complete: '✅ Ai cũng có người duyệt.', toHr: 'Phiếu chuyển thẳng cho Nhân Sự.', fix: 'Chọn Người Duyệt',
+    noDept: 'Chưa có phòng nào. Phiếu của khối văn phòng đang chuyển thẳng cho Nhân Sự.', missing: 'Bước đã khai mà không còn ai duyệt thì nhân viên chưa gửi được phiếu cho tới khi bước đó có người. Phòng chưa khai gì thì phiếu chuyển thẳng Nhân Sự.', complete: '✅ Ai cũng có người duyệt.', toHr: 'Phiếu chuyển thẳng cho Nhân Sự.', fix: 'Chọn Người Duyệt',
     saved: '✅ Đã lưu. Áp dụng ngay, kể cả phiếu đang chờ.', confirmDelete: 'Xoá dòng này? Phiếu của những người trong dòng sẽ theo cấu hình còn lại, chưa có thì chuyển Nhân Sự.',
     hrNote: (hr) => (hr.length > 1 ? '' : hr.length ? `⚠️ Chỉ có ${hr[0]} duyệt được bước Nhân Sự. Phiếu của chính người này không có Nhân Sự nào duyệt, và không ai chốt được đơn làm thêm của họ. Nên cấp quyền Quản Lý Công/Phép cho ít nhất 2 người.` : '⛔ Chưa có ai được cấp quyền Quản Lý Công/Phép để duyệt bước Nhân Sự.')
   },
   KPI: {
     p: 'kpiFlow', api: '/api/kpi-flow', data: null, tab: 'HO', seq: 0, tabs: [['HO', '🏢 Khối Văn Phòng'], ['STORE', '🏬 Siêu Thị'], ['CHECK', '🔎 Tra Cứu & Còn Thiếu']],
     step: 'Cấp', act: 'đánh giá', whose: 'KPI của ai', who: 'Ai đánh giá từng cấp', config: 'Cấu Hình Đánh Giá KPI', storeTitle: 'Các Cấp Đánh Giá', levels: 'cấp quản lý', target: 'người được đánh giá',
-    noDept: 'Chưa có phòng nào. KPI của khối văn phòng đang chỉ có Nhân Sự đánh giá.', missing: 'Cấp chưa có ai đánh giá thì bỏ qua, không có cấp nào thì chỉ còn Nhân Sự.', complete: '✅ Ai cũng có người đánh giá.', toHr: 'Chỉ còn Nhân Sự đánh giá.', fix: 'Chọn Người Đánh Giá',
+    noDept: 'Chưa có phòng nào. KPI của khối văn phòng đang chỉ có Nhân Sự đánh giá.', missing: 'Cấp đã khai mà không còn ai đánh giá thì nhân viên chưa gửi được phiếu cho tới khi cấp đó có người. Phòng chưa khai gì thì chỉ Nhân Sự đánh giá.', complete: '✅ Ai cũng có người đánh giá.', toHr: 'Chỉ còn Nhân Sự đánh giá.', fix: 'Chọn Người Đánh Giá',
     saved: '✅ Đã lưu.', confirmDelete: 'Xoá dòng này? KPI của những người trong dòng sẽ theo cấu hình còn lại, chưa có thì chỉ còn Nhân Sự.',
     hrNote: (hr) => (hr.length ? '' : '⛔ Chưa có ai được cấp quyền KPI: Quản Lý hoặc Quản lý Nhân Sự. Dòng nào chưa chọn người Nhân Sự thì phiếu không có ai xác nhận bước cuối.')
   }
@@ -93,7 +93,7 @@ function hacFlowChain(levels, hold, hr, hrNow) {
 function hacFlowHrText(hr, now) {
   const d = hacFlowCur().data; if (!d.hrPick) return '<b>Nhân Sự</b>';
   if (!hr) return `<b>Theo quyền</b> (chưa chọn người)<span class="block text-gray-600">${d.hrNames.length ? escapeHtml(d.hrNames.join(', ')) : '<span class="text-red-700 font-bold">chưa có ai</span>'}</span>`;
-  const none = now?.length ? '' : '<span class="block text-red-700 font-bold">không còn ai, tạm dùng người có quyền</span>';
+  const none = now?.length ? '' : '<span class="block text-red-700 font-bold">không còn ai, nhân viên chưa gửi được phiếu</span>';
   return hr.titles.length ? `<b>${escapeHtml(hr.titles.join(' hoặc '))}</b> <span class="text-gray-600">(${escapeHtml(hr.dept)})</span>${none || `<span class="block text-gray-600">${escapeHtml(now.join(', '))}</span>`}` : `<b>${escapeHtml(hr.usernames.map(u => hacFlowPerson(u).name).join(' hoặc '))}</b>${none}`;
 }
 function renderHacFlowRules() {
@@ -242,5 +242,5 @@ async function checkHacFlow() {
   try { d = await hacFlowApi(`/check?username=${encodeURIComponent(p.username)}`); } catch (err) { if (seq === ui.seq) box.innerHTML = `<p class="text-red-700">⛔ ${escapeHtml(err.message)}</p>`; return; }
   if (seq !== ui.seq) return;
   const bx = (s, t) => `<span class="inline-block border rounded-lg px-3 py-2 bg-white"><span class="block text-gray-600">${escapeHtml(s)}</span><b>${t}</b></span>`;
-  box.innerHTML = d.kinds.map(k => `<div class="flex flex-wrap items-center gap-2"><span class="w-36 font-semibold">${escapeHtml(k.label)}</span>${[bx(d.dept, escapeHtml(d.name)), ...k.chain.map(c => bx(c.hr ? `${ui.step} cuối${hrPick ? ': Nhân Sự' : ''}` : `${ui.step} ${c.step}`, c.nobody ? '<span class="text-red-700">Nhân Sự (chưa có ai khác có quyền)</span>' : c.names.map(escapeHtml).join('<br>hoặc ')))].join('<span aria-hidden="true">→</span>')}<span aria-hidden="true">→</span>${hacFlowDone}</div>`).join('') + (d.reason ? `<p class="text-amber-700">${escapeHtml(d.reason)}. ${ui.toHr}</p>` : '');
+  box.innerHTML = d.kinds.map(k => `<div class="flex flex-wrap items-center gap-2"><span class="w-36 font-semibold">${escapeHtml(k.label)}</span>${[bx(d.dept, escapeHtml(d.name)), ...k.chain.map(c => bx(c.hr ? `${ui.step} cuối${hrPick ? ': Nhân Sự' : ''}` : `${ui.step} ${c.step}`, c.nobody ? '<span class="text-red-700">Nhân Sự (chưa có ai khác có quyền)</span>' : c.names.map(escapeHtml).join('<br>hoặc ')))].join('<span aria-hidden="true">→</span>')}<span aria-hidden="true">→</span>${hacFlowDone}</div>`).join('') + (d.blocked ? `<p class="text-red-700 font-bold">⛔ Nhân viên chưa gửi được phiếu${ui.p === 'hacFlow' ? ': ' : '. '}${escapeHtml(d.blocked)}.</p>` : d.reason ? `<p class="text-amber-700">${escapeHtml(d.reason)}. ${ui.toHr}</p>` : '');
 }

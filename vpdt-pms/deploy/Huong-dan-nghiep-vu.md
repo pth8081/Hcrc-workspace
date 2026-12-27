@@ -15835,6 +15835,17 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.21 — Công phép, làm thêm, KPI: bước không còn người duyệt thì chặn gửi; quản lý kiêm Nhân Sự có hỏi lại (28/12/2026)
+
+- **Chặn gửi khi thiếu người duyệt**: đơn nghỉ, giải trình, đi muộn về sớm, làm thêm, kế hoạch và phiếu KPI chỉ gửi được khi **mọi bước đã khai đều còn người duyệt**. Thiếu thì nhân viên thấy rõ bước nào, thiếu ai; quản trị viên nhận thông báo (mỗi chỗ một lần trong ngày). Khai thêm người vào bước đó là gửi được ngay. Trước đây (33.19) phiếu bỏ qua bước trống.
+- **Tính là không còn người**: tài khoản bị khoá, bị xoá, bị khoá màn hình duyệt, hồ sơ đã nghỉ việc, hoặc không có ai giữ chức danh đã khai. Bước Nhân Sự cũng xét: người Nhân Sự được chọn ở KPI không còn ai, hoặc không có ai có quyền.
+- **Siêu thị chưa có Giám đốc siêu thị hoặc Cửa hàng trưởng** thì nhân viên siêu thị đó chưa gửi được đơn, vì đây là bước mặc định. Cần gắn chức danh cho tài khoản hoặc thêm dòng riêng cho siêu thị đó.
+- **Không bị chặn**: phòng chưa khai người duyệt (đơn chuyển Nhân Sự như trước); bước có nhiều người mà còn ít nhất một người; phiếu của người đứng đầu; trả lời yêu cầu bổ sung của phiếu đang duyệt dở; phiếu đang chờ duyệt đã gửi từ trước (vẫn đi tiếp bước sau; riêng phiếu KPI bị trả lại hoặc đăng ký tự sửa thì là gửi lại, vẫn phải đủ người); đổi ca (một người duyệt là xong).
+- **KPI**: quản lý cấp cuối cũng là người Nhân Sự xác nhận thì vẫn bấm một lần là xong cả hai bước, nay **có hỏi lại** nói rõ điều này trước khi hoàn tất.
+- **Ca ngày lễ**: giữ như cũ, ca có nghỉ giữa giờ thì khai là **ca gãy** để không tính giờ nghỉ.
+
+**Triển khai**: chạy `node scripts/check-hr-readiness.js` trước hoặc ngay sau khi cập nhật, xem mục **KHÔNG GỬI ĐƯỢC** và khai đủ người, rồi mới báo nhân viên dùng. Copy code, `pm2 restart`, không chạy SQL, không đổi `.env`. Nhắc người dùng tải lại trang.
+
 ## v33.20 — Checklist VSATTP: đánh giá xong vẫn để nháp, thêm và thay ảnh thoải mái trước khi nộp (28/12/2026)
 
 - **✅ Đánh Giá Xong, Để Nháp**: lưu toàn bộ bài, chưa nộp. Bài nằm ở "Bài Đang Làm Dở", ghi giờ đánh giá xong và số ảnh, có nút **🖼️ Bổ Sung Ảnh, Sửa** và **📋 Xem Lại & Nộp**.
@@ -15854,7 +15865,7 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 - **Khi người duyệt nghỉ**: tài khoản bị khoá hoặc xoá thì trong 10 phút mọi quản trị viên nhận thông báo ở chuông, ghi rõ người đó đang duyệt ở phòng nào, bước nào. Mỗi chỗ thiếu báo một lần; khai lại xong mà sau này thiếu tiếp thì báo lại. Áp dụng cho Quy Trình Duyệt của Công & Phép (nghỉ phép, nghỉ bù, giải trình, đi muộn về sớm, đổi ca, làm thêm), Cấu Hình Đánh Giá KPI, và các kỳ KPI đang chuẩn bị hoặc đang mở, gồm cả người Nhân Sự được chọn.
 - **Hồ sơ đã nghỉ việc mà tài khoản chưa khoá** cũng được báo. Lúc này phiếu vẫn chờ người đó, cần khoá tài khoản hoặc khai người khác. Offboarding hoàn tất thì tự khoá tài khoản; chấm dứt hợp đồng bằng tay thì phải tự khoá.
 - **Khi nhân viên gửi phiếu** mà có bước không còn ai duyệt: người gửi thấy ngay ai đã nghỉ và phiếu đang chờ ai; quản trị viên nhận thông báo "⚠️ Thiếu người duyệt". Cùng một chỗ thiếu thì quản trị viên nhận một lần mỗi ngày, để cả phòng cùng gửi phiếu không thành hàng trăm thông báo.
-- **Phiếu vẫn đi tiếp** sang bước sau, không bị chặn. Chỉ khi không còn ai duyệt được, kể cả Nhân Sự, thì mới chặn gửi, và quản trị viên cũng được báo. Các quy trình khác (tài liệu, hợp đồng, đặt hàng...) giữ như cũ: thiếu người ở bất kỳ bước nào cũng chặn gửi.
+- *(Từ v33.21 đã đổi: thiếu người ở bước nào cũng chặn gửi.)* **Phiếu vẫn đi tiếp** sang bước sau, không bị chặn. Chỉ khi không còn ai duyệt được, kể cả Nhân Sự, thì mới chặn gửi, và quản trị viên cũng được báo. Các quy trình khác (tài liệu, hợp đồng, đặt hàng...) giữ như cũ: thiếu người ở bất kỳ bước nào cũng chặn gửi.
 - **Audit Quy Trình** (Hệ Thống → Quản Trị) và email cảnh báo hằng ngày có thêm công phép, làm thêm, KPI. **Nghiêm trọng**: bước không còn ai. **Cảnh báo**: có người đã nghỉ nhưng bước vẫn còn người khác duyệt.
 - Phòng chưa khai người duyệt thì đơn vẫn do Nhân Sự duyệt như trước, không tính là thiếu; xem ở tab Tra Cứu & Còn Thiếu.
 - **Sửa lỗi của 33.18**: quản lý cấp cuối cũng là người Nhân Sự duy nhất được chọn thì ghi được mã khen thưởng (người có quyền KPI: Quản Lý phê duyệt); màn Còn Thiếu không báo nhầm chính người được chọn; chuyển màn trong lúc đang tra cứu không còn lỗi.

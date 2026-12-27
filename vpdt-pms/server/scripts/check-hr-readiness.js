@@ -11,6 +11,7 @@ const flow = require('../lib/attendanceFlow');
 const kpiFlow = require('../lib/kpiFlow');
 const kpi = require('../lib/kpiReview');
 const period = require('../lib/kpiPeriod');
+const gap = require('../lib/flowApproverGap');
 
 function check({ users, profiles, balances, leaveFlow, kpiFlowConfig, kpiConfig, periods }, now = new Date()) {
   const out = new Map(), add = (reason, u, extra) => { if (!out.has(reason)) out.set(reason, []); out.get(reason).push(`${u.username} — ${u.name || ''} | ${u.dept || '(chưa có đơn vị)'}${extra ? ` | ${extra}` : ''}`); };
@@ -30,6 +31,18 @@ function check({ users, profiles, balances, leaveFlow, kpiFlowConfig, kpiConfig,
     if (rev && !kpiFlow.evaluatorsOf(u, kctx).length) add('KPI chưa có quản lý đánh giá', u, p.employeeCode);
   }
   const month = `${year}-${String(now.getMonth() + 1).padStart(2, '0')}`, general = [];
+  // Từ v33.21: bước đã khai mà không còn ai duyệt thì bị chặn gửi, kể cả Quản Trị. Xét đúng luật của từng loại phiếu; KPI theo mọi kỳ chưa khoá (đầu tháng thường chấm kỳ tháng trước), tháng này chưa có kỳ thì xét cả cấu hình chung.
+  const ctxs = new Map(), ctxOf = (p) => { if (!ctxs.has(p)) ctxs.set(p, kpiFlow.context(p.flow, users)); return ctxs.get(p); };
+  const resigned = gap.resignedOf(profiles), FORMS = { LEAVE: 'đơn nghỉ', EXPLAIN: 'giải trình, đi muộn về sớm', OVERTIME: 'đơn làm thêm' };
+  for (const u of (users || []).filter(x => x.active !== false && ['ACTIVE', 'ON_LEAVE'].includes(byUser.get(x.username)?.status))) {
+    const by = new Map(), put = (label, l) => { if (!l.length) return; const t = l.join('. '); by.set(t, [...(by.get(t) || []), label]); }, code = byUser.get(u.username).employeeCode;
+    if (hasModuleAccessServer(u, 'hrAttendance')) for (const [k, label] of Object.entries(FORMS)) { const s = ctx.config.steps[k]; put(label, gap.gapsOf(u, ctx, { managers: s.step1, hr: s.step2, resigned })); }
+    for (const [t, labels] of by) add('KHÔNG GỬI ĐƯỢC phiếu Công & Phép: có bước không còn người duyệt', u, `${code} | ${labels.join(', ')} | ${t}`);
+    if (!hasModuleAccessServer(u, 'kpiReview')) continue;
+    const block = period.blockOf(u), live = period.listOf(periods).filter(p => p.block === block && p.status !== 'LOCKED'), kpiBy = new Map();
+    for (const [label, c] of [...live.map(p => [`kỳ ${period.vnMonth(p.month)}`, ctxOf(p)]), ...(live.some(p => p.month === month) ? [] : [['cấu hình chung', kctx]])]) { const t = gap.gapsOf(u, c, { kpi: true, resigned }).join('. '); if (t) kpiBy.set(t, [...(kpiBy.get(t) || []), label]); }
+    for (const [t, labels] of kpiBy) add('KHÔNG GỬI ĐƯỢC phiếu KPI: có cấp không còn người đánh giá', u, `${code} | ${labels.join(', ')} | ${t}`);
+  }
   const everyone = (users || []).filter(u => u.active !== false); // Quản Trị cũng có thể giữ quyền Nhân Sự
   if (!everyone.some(u => flow.isHr(u) && flow.canOpenApprove(u))) general.push('Chưa có ai giữ quyền Quản Lý Chấm Công & Phép Năm: đơn không qua được bước Nhân Sự.');
   if (!everyone.some(u => kpiFlow.isManager(u))) general.push('Chưa có ai giữ quyền KPI: Quản Lý: phiếu KPI không chốt được.');

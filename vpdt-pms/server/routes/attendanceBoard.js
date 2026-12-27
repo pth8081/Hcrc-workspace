@@ -242,6 +242,8 @@ async function shiftData(employeeCode, workDate) {
   return { attendanceHoConfig, publicHolidays, shiftTemplates, shiftRoster: roster };
 }
 
+// Có bước không còn ai duyệt thì chặn gửi. Trả lời yêu cầu bổ sung của phiếu đang duyệt dở thì không chặn.
+const readyCheck = (req, ctx, people) => (label) => gap.assertReady(ctx.ix.byName.get(req.freshUser.username), ctx, label, (m) => new HttpError(409, m), { managers: ctx.config.steps.EXPLAIN.step1, hr: ctx.config.steps.EXPLAIN.step2, resigned: gap.resignedOf(people.profiles) });
 // Nhân viên gửi (hoặc sửa lúc còn chờ duyệt) giải trình của CHÍNH MÌNH: mã nhân viên lấy từ phiên đăng nhập.
 router.post('/explain', async (req, res) => {
   try {
@@ -253,7 +255,7 @@ router.post('/explain', async (req, res) => {
     if (!profile) throw new HttpError(400, 'Tài khoản của bạn chưa liên kết Hồ Sơ Nhân Sự');
     const emp = toEmployee(profile, people), ctx = await loadFlow(people), approval = flow.newApproval('EXPLAIN', ctx.config);
     if (!flow.waiting(req.freshUser, approval, ctx).usernames.length) throw gap.noApprover(new HttpError(409, 'Chưa có ai duyệt được giải trình của bạn. Quản trị viên đã được báo để khai người duyệt ở Cấu Hình → Quy Trình Duyệt'), 'giải trình công');
-    await assertPeriodOpen(workDate);
+    await assertPeriodOpen(workDate); const ready = readyCheck(req, ctx, people);
     let resumed = null; // đang bị hỏi bổ sung: gửi lại thì tiếp tục đúng bước đang chờ, không quay về bước đầu
     await withAppLock(`attendanceRecords:${emp.code}:${workDate}`, async () => {
       const { rows, hoConfig } = await buildRows([emp], workDate, workDate);
@@ -266,15 +268,14 @@ router.post('/explain', async (req, res) => {
       if (!infoRequest.openOf(asked) && board.daysBetween(workDate, attendance.localDateStr(new Date())) > limit) throw new HttpError(400, `Đã quá hạn giải trình (${limit} ngày). Vui lòng liên hệ Nhân Sự.`);
       // Dựng lại trên bản mới nhất trong khoá dòng: Nhân Sự có thể vừa sửa tay bản ghi này.
       const withExplain = (rec) => {
-        const old = rec.explain?.status === 'PENDING' ? rec.explain : null, open = infoRequest.openOf(old); resumed = open && old.approval ? { by: open.by, approval: old.approval } : null;
+        const old = rec.explain?.status === 'PENDING' ? rec.explain : null, open = infoRequest.openOf(old); resumed = open && old.approval ? { by: open.by, approval: old.approval } : null; if (!resumed) ready('giải trình công');
         return { ...rec, explain: { ...attendance.buildExplain(req.body, row.flags, rec, req.freshUser, shift, row.slots.length === 2, row.over), approval: resumed?.approval || approval, ...resent(old) } };
       };
       if (current) await withLockedRecordForCollection('attendanceRecords', current.id, withExplain);
       else { const rec = withExplain(attendance.absentRecord(emp.code, workDate, emp.workModel)); await createForCollection('attendanceRecords', () => rec, { skipExisting: true }); }
     });
     await notify([...new Set([...(resumed ? [resumed.by] : []), ...flow.waiting(req.freshUser, resumed?.approval || approval, ctx).usernames])], resumed ? `${emp.name} đã bổ sung giải trình công` : 'Giải trình công cần bạn duyệt', `${emp.name}: ngày ${vnDate(workDate)}`);
-    const sent = resumed?.approval || approval;
-    res.json({ ok: true, notice: await gap.announce(req, { person: ctx.ix.byName.get(req.freshUser.username), ctx, label: 'giải trình công', managers: sent.step1 !== false, next: flow.waiting(req.freshUser, sent, ctx).text }) });
+    res.json({ ok: true });
   } catch (err) { await gap.onError(req, err); sendCatchError(res, err, 'POST /api/attendance-board/explain'); }
 });
 
@@ -298,17 +299,16 @@ router.post('/plan', async (req, res) => {
     const workDate = String(req.body?.workDate || ''); if (!isDate(workDate)) throw new HttpError(400, 'Vui lòng chọn ngày');
     const { people, emp } = await myEmployee(req), ctx = await loadFlow(people), fresh = flow.newApproval('EXPLAIN', ctx.config);
     if (!flow.waiting(req.freshUser, fresh, ctx).usernames.length) throw gap.noApprover(new HttpError(409, 'Chưa có ai duyệt được đăng ký của bạn. Quản trị viên đã được báo để khai người duyệt ở Cấu Hình → Quy Trình Duyệt'), 'đăng ký đi muộn, về sớm');
-    await assertPeriodOpen(workDate); let saved, asker = null;
+    await assertPeriodOpen(workDate); const ready = readyCheck(req, ctx, people); let saved, asker = null;
     await withAppLock(`attendanceRecords:${emp.code}:${workDate}`, async () => {
       const day = await shiftData(emp.code, workDate), shift = attendance.resolveDayShift(emp.workModel, workDate, day.shiftRoster.find(r => r.status !== 'CANCELLED'), day, emp.dept), d = new Date(), now = { today: attendance.localDateStr(d), minutes: d.getHours() * 60 + d.getMinutes() };
       const off = (await getAllForCollection('leaveRequests')).find(l => l.employeeCode === emp.code && ['APPROVED', 'PENDING'].includes(l.status) && attendance.leaveCovers(l, workDate) && !attendance.isHourlyLeave(l)); if (off) throw new HttpError(409, `Ngày này bạn đã có đơn nghỉ ${off.status === 'APPROVED' ? 'được duyệt' : 'đang chờ duyệt'}`);
-      const withPlan = (rec) => { const old = rec.explain?.plan && rec.explain.status === 'PENDING' ? rec.explain : null, open = infoRequest.openOf(old); asker = open && old.approval ? open.by : null; saved = { ...attendance.buildPlan(req.body, rec, req.freshUser, shift, now), approval: asker ? old.approval : fresh, ...resent(old, 'Đã gửi lại đăng ký') }; return { ...rec, explain: saved }; };
+      const withPlan = (rec) => { const old = rec.explain?.plan && rec.explain.status === 'PENDING' ? rec.explain : null, open = infoRequest.openOf(old); asker = open && old.approval ? open.by : null; if (!asker) ready('đăng ký đi muộn, về sớm'); saved = { ...attendance.buildPlan(req.body, rec, req.freshUser, shift, now), approval: asker ? old.approval : fresh, ...resent(old, 'Đã gửi lại đăng ký') }; return { ...rec, explain: saved }; };
       const current = await getAttendanceRecord(emp.code, workDate);
       if (current) await withLockedRecordForCollection('attendanceRecords', current.id, withPlan); else { const rec = withPlan(attendance.plannedRecord(emp.code, workDate, emp.workModel)); await createForCollection('attendanceRecords', () => rec, { skipExisting: true }); }
     });
     await notify([...new Set([...(asker ? [asker] : []), ...flow.waiting(req.freshUser, saved.approval, ctx).usernames])], 'Đăng ký đi muộn, về sớm cần bạn duyệt', `${emp.name}, ngày ${vnDate(workDate)}: ${attendance.planText(saved.plan)}. ${saved.reason}`);
-    log(req, 'PLAN_SEND', emp.code, `Đăng ký ngày ${workDate}: ${attendance.planText(saved.plan)}`); const waitingFor = flow.waiting(req.freshUser, saved.approval, ctx).text;
-    res.json({ ok: true, waitingFor, notice: await gap.announce(req, { person: ctx.ix.byName.get(req.freshUser.username), ctx, label: 'đăng ký đi muộn, về sớm', managers: saved.approval.step1 !== false, next: waitingFor }) });
+    log(req, 'PLAN_SEND', emp.code, `Đăng ký ngày ${workDate}: ${attendance.planText(saved.plan)}`); res.json({ ok: true, waitingFor: flow.waiting(req.freshUser, saved.approval, ctx).text });
   } catch (err) { await gap.onError(req, err); sendCatchError(res, err, 'POST /api/attendance-board/plan'); }
 });
 router.post('/plan/cancel', async (req, res) => {
