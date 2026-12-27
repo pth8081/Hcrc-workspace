@@ -41,6 +41,8 @@ let ok = 0, bad = 0; const run = async (name, fn) => { try { await fn(); ok++; c
     store((c, i, am) => add(c, am ? '05:55' : '13:55', am ? '14:05' : null)); eq(await go(), '', 'mất mạng từ 18:00'); store((c, i, am) => { if (am) add(c, '05:55', null); }); eq(await go(), '', 'mất mạng từ 13:00');
     store((c, i, am) => add(c, am ? '05:55' : '13:55', i === 3 || i === 12 ? null : am ? '14:05' : '22:05')); eq(await go(), 's12,s3', 'hai người quên chấm');
     reset(); for (let i = 0; i < 12; i++) { person(`H${i}`, `Phòng ${Math.floor(i / 2)}`, 'HO'); add(`H${i}`, '07:55', null); } eq(await go(), '', 'máy văn phòng mất mạng');
+    reset(); for (let i = 0; i < 12; i++) { person(`H${i}`, `Phòng ${Math.floor(i / 2)}`, 'HO'); add(`H${i}`, '07:55', i < 2 ? null : '17:35'); } eq(await go(), 'h0,h1', 'phòng 2 người cùng quên chấm về');
+    for (let i = 0; i < 6; i++) w.appData.shiftTemplates.push({ id: 10 + i, shiftName: `Chiều ${i}`, startTime: `${13 + Math.floor(i / 2)}:${i % 2 ? '30' : '00'}`, endTime: '22:00' }); reset(); for (let i = 0; i < 16; i++) { person(`S${i}`, SM, 'STORE'); w.collections.shiftRoster.push({ id: i + 1, employeeCode: `S${i}`, workDate: D, shiftTemplateId: i < 10 ? 1 : i, status: 'SCHEDULED' }); add(`S${i}`, i < 10 ? '05:55' : '12:55', i < 10 ? '14:05' : null); } eq(await go(), '', 'ca chiều xếp lệch giờ, mất mạng từ 18:00');
   });
   console.log(`\n==== ${ok}/${ok + bad} scenario(s) passed ====`); process.exit(bad ? 1 : 0);
 })().catch(e => { console.log('FATAL', e.stack); process.exit(1); });

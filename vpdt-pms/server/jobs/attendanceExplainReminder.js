@@ -22,13 +22,15 @@ function messageFor(rows, sent, today, limit) {
   const lines = show.slice(0, MAX_LINES).map(r => `${vn(r.workDate)}: ${r.statusText} (hạn ${last(r) ? 'hôm nay' : vn(shiftDay(r.workDate, limit))})`), more = rows.length - lines.length;
   return { title: show.some(last) ? 'Hôm nay là hạn cuối giải trình công' : 'Bạn có ngày công cần giải trình', message: `${lines.join('; ')}.${more ? ` Còn ${more} ngày khác đang chờ giải trình.` : ''} Bấm để giải trình.`, link: `/hrAttendance/self?m=${show[0].workDate.slice(0, 7)}` };
 }
-// Nghi máy chấm công mất mạng: trong cùng một ngày, một ca, một phòng, một nơi chấm hoặc cả đơn vị có quá nửa số người (từ 3 người), hoặc tất cả (từ 2 người), cùng thiếu giờ chấm hay không chấm gì.
-// Xét theo ca vì ca sáng đủ giờ không nói gì về ca chiều. Khối HO là một đơn vị (lib/attendanceBoard.js unitOf). → hàm cho biết dòng này có nên chờ không.
-const noPunch = (r) => r.flags.includes('MISSING') || r.flags.includes('ABSENT');
+// Nghi máy chấm công mất mạng: trong cùng một ngày, từ 3 người và quá nửa của một phòng, một nơi chấm, một ca, một buổi vào ca hoặc cả đơn vị cùng thiếu giờ chấm hay không chấm gì.
+// Đơn vị hoặc buổi chỉ có 2 người thì cả hai cùng thiếu mới nghi. Xét theo ca và buổi vì ca sáng đủ giờ không nói gì về ca chiều, và ca chiều có thể xếp lệch giờ mỗi người một mẫu.
+// Khối HO là một đơn vị (lib/attendanceBoard.js unitOf). → hàm cho biết dòng này có nên chờ không.
+const noPunch = (r) => r.flags.includes('MISSING') || r.flags.includes('ABSENT'), sessionOf = (r) => (r.startMin === null ? '' : r.startMin < 720 ? 'sáng' : r.startMin < 1200 ? 'chiều' : 'đêm');
 function outageOf(rows, modelByCode) {
-  const by = new Map(), keysOf = (r) => { const k = `${board.unitOf(modelByCode.get(r.employeeCode), r.dept)}|${r.workDate}`; return [k, `${k}|phòng|${r.dept}`, `${k}|ca|${r.shift}`, ...(r.place ? [`${k}|nơi|${r.place}`] : [])]; };
-  for (const r of rows) if (['OK', 'BAD'].includes(r.status)) for (const k of keysOf(r)) { const x = by.get(k) || { all: 0, miss: 0 }; x.all++; if (noPunch(r)) x.miss++; by.set(k, x); }
-  return (r) => noPunch(r) && keysOf(r).some(k => { const x = by.get(k); return x && ((x.miss >= 3 && x.miss * 2 > x.all) || (x.miss >= 2 && x.miss === x.all)); });
+  const by = new Map(), groupsOf = (r) => { const k = `${board.unitOf(modelByCode.get(r.employeeCode), r.dept)}|${r.workDate}`; return { wide: [k, `${k}|buổi|${sessionOf(r)}`], part: [`${k}|phòng|${r.dept}`, `${k}|ca|${r.shift}`, ...(r.place ? [`${k}|nơi|${r.place}`] : [])] }; };
+  for (const r of rows) if (['OK', 'BAD'].includes(r.status)) { const g = groupsOf(r); for (const k of [...g.wide, ...g.part]) { const x = by.get(k) || { all: 0, miss: 0 }; x.all++; if (noPunch(r)) x.miss++; by.set(k, x); } }
+  const most = (k) => { const x = by.get(k); return !!x && x.miss >= 3 && x.miss * 2 > x.all; }, pair = (k) => { const x = by.get(k); return !!x && x.all === 2 && x.miss === 2; };
+  return (r) => { if (!noPunch(r)) return false; const g = groupsOf(r); return [...g.wide, ...g.part].some(most) || g.wide.some(pair); };
 }
 
 async function runExplainReminder(now = new Date()) {
