@@ -216,16 +216,17 @@ function contractEndDay(c) {
   if (c.endDate && day) return c.endDate < day ? c.endDate : day;
   return day || (c.endDate && c.endDate < today ? c.endDate : null);
 }
-// Người đã nghỉ việc KHÔNG qua Offboarding, không còn hợp đồng hiệu lực: hợp đồng cuối cùng nếu còn kéo tới kỳ này. → { contract, day } hoặc null.
-// Đã có Offboarding cho lần làm việc đó thì chỉ theo ngày nghỉ của Offboarding.
+// Người đã nghỉ việc, không còn hợp đồng hiệu lực: hợp đồng cuối cùng nếu còn kéo tới kỳ này. → { contract, day } hoặc null.
+// Có Offboarding cho lần làm việc đó thì lấy ngày nghỉ của Offboarding thay cho ngày đóng hợp đồng. Nghỉ đầu tháng sau thì kỳ tháng trước vẫn phải có phiếu.
 function lastContractOf(profile, { laborContracts, hrProcesses }, period) {
   if (!profile || profile.status !== 'INACTIVE' || findActiveContractByEmployeeCode(laborContracts, profile.employeeCode)) return null;
   const { start, end } = periodDateRange(period);
-  const list = findContractsByEmployeeCode(laborContracts, profile.employeeCode).map(contract => ({ contract, day: contractEndDay(contract) })).filter(x => x.day);
+  const left = findCompletedOffboardingForProfile(profile, hrProcesses)?.lastWorkingDate;
+  const closed = findContractsByEmployeeCode(laborContracts, profile.employeeCode).filter(c => c.startDate && (contractEndDay(c) || (left && c.status === 'TERMINATED' && !c.terminationDate)));
+  const leftContract = left && closed.filter(c => c.startDate <= left).sort((a, b) => a.startDate.localeCompare(b.startDate) || a.id - b.id).at(-1); // hợp đồng của lần làm việc kết thúc bằng Offboarding
+  const list = closed.map(contract => ({ contract, day: contract === leftContract ? left : contractEndDay(contract) })).filter(x => x.day);
   const last = list.sort((a, b) => a.day.localeCompare(b.day) || a.contract.id - b.contract.id).at(-1);
-  if (!last || last.day < start || !last.contract.startDate || last.contract.startDate > end) return null;
-  const left = findCompletedOffboardingForProfile(profile, hrProcesses);
-  return left && left.lastWorkingDate >= last.contract.startDate ? null : last;
+  return last && last.day >= start && last.contract.startDate <= end ? last : null;
 }
 // Tính 1 payslip cho 1 nhân viên — TRẢ VỀ null nếu bỏ qua (không có hợp đồng ACTIVE/không xác định được
 // mô hình chấm công), caller (calculatePayrollPeriod) tự quyết định có báo cho HR biết ai bị bỏ qua.
