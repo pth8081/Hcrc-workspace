@@ -211,7 +211,7 @@ function computeMyPendingApprovalKeys(user, appData) {
   (appData.shiftSwapRequests || []).filter(s => s.status === 'PENDING').forEach(s => {
     const roster = (appData.shiftRoster || []).find(r => r.id === s.requesterRosterId);
     const targetUsername = resolveEmployeeUsername(s.targetEmployeeCode, appData.employeeProfiles);
-    try { assertShiftSwapApprover(user, roster, s.creator, targetUsername); } catch (err) { return; }
+    try { assertShiftSwapApprover(user, roster, s.creator, targetUsername, leaveFlow.swapManagers(leaveCtx.users.find(u => u.username === s.creator), leaveCtx, targetUsername)); } catch (err) { return; }
     keys.push(`shiftSwapRequest:${s.id}`);
   });
   // LỖI ĐÃ VÁ (re-audit lần 10, mức Thấp — "Approval Hub thiếu loại trừ tự-liên-quan cho Đào Tạo-huỷ"):

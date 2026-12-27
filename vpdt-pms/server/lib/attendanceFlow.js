@@ -116,6 +116,14 @@ function waiting(person, approval, ctx) {
   const now = where(person, approval, ctx), users = now.hr ? hrUsers(ctx, person?.username) : now.users;
   return { step: now.hr ? null : now.no, hr: !!now.hr, usernames: users.map(u => u.username), text: now.hr ? 'Nhân Sự' : now.users.map(u => u.name || u.username).join(', ') };
 }
+// Đổi ca (v33.15): quản lý ở bất kỳ bước nào của người xin đổi đều duyệt được, một người duyệt là xong; không gồm hai bên đổi ca.
+const swapManagers = (person, ctx, targetUsername) => [...new Set(planOf(person, ctx).steps.flatMap(s => s.users.map(u => u.username)))].filter(n => n !== person?.username && n !== targetUsername);
+// Mọi người duyệt được một yêu cầu đổi ca: quản lý, người có quyền Duyệt Đổi Ca đúng siêu thị, Nhân Sự.
+function swapApprovers(person, storeCode, targetUsername, ctx) {
+  const { hasModuleAccessServer } = require('./recordViewScope');
+  const flagged = ctx.users.filter(u => u.active !== false && hasModuleAccessServer(u, 'hrAttendanceRosterTab') && (u.perms?.hrAttendanceManage || (u.perms?.hrShiftSwapApprove && u.dept === storeCode))).map(u => u.username);
+  return [...new Set([...swapManagers(person, ctx, targetUsername), ...flagged])].filter(n => n !== person?.username && n !== targetUsername);
+}
 // Có thể là người duyệt của ai đó không (để hiện tab Duyệt Đơn).
 function isApprover(user, ctx) {
   if (!user) return false;
@@ -217,4 +225,4 @@ function renameInConfig(saved, field, from, to) {
   return { ...saved, ...c, storeLevels: c.storeLevels.map(level), deptRules: rows(c.deptRules, 'depts', 'dept'), personRules: rows(c.personRules, 'people', 'username') };
 }
 
-module.exports = { CONFIG_KEY, KINDS, WORDS, DEFAULT_CONFIG, MAX_LEVELS, resolveConfig, context, planOf, holders, hrUsers, newApproval, where, actionFor, waiting, passStep, isApprover, isHr, canOpenApprove, leaveAction, viewLeave, canSeeLeave, cleanMain, cleanRule, saveRule, removeRule, renameInConfig, norm, isStore };
+module.exports = { swapManagers, swapApprovers, personByCode, CONFIG_KEY, KINDS, WORDS, DEFAULT_CONFIG, MAX_LEVELS, resolveConfig, context, planOf, holders, hrUsers, newApproval, where, actionFor, waiting, passStep, isApprover, isHr, canOpenApprove, leaveAction, viewLeave, canSeeLeave, cleanMain, cleanRule, saveRule, removeRule, renameInConfig, norm, isStore };

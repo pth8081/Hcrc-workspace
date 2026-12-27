@@ -48,7 +48,8 @@ function isHacRosterCompanyWide(user) { return !!(user?.perms?.admin || (user?.p
 function canViewHacReport(user) { return (hasModuleAccess(user, 'hrAttendanceManageTab') && canManageHacAttendance(user)) || !!(user?.perms?.hrAttendanceReport && user.dept); }
 function canImportHacRoster(user) { return isHacRosterCompanyWide(user) || !!user?.perms?.hrShiftRosterImport; }
 function canViewHacRosterGrid(user) { return canImportHacRoster(user) || !!user?.perms?.hrShiftRosterManage; }
-function canApproveHacSwap(user) { return !!(user?.perms?.admin || user?.perms?.hrAttendanceManage || user?.perms?.hrShiftSwapApprove); }
+// Quản lý theo Quy Trình Duyệt cũng duyệt đổi ca, không cần quyền riêng: máy chủ đánh dấu canDecide trên từng yêu cầu (lib/recordViewScope.js).
+function canApproveHacSwap(user) { return !!(user?.perms?.hrAttendanceManage || user?.perms?.hrShiftSwapApprove || (DB.myAttendanceApprover && (user?.posType === 'STORE' || (DB.shiftSwapRequests || []).some(s => s.canDecide)))); }
 
 // resolveHacApproverRecipientsByFlag() (đợt rà soát chuyên sâu lần 2 trước go-live, mức Trung Bình — thêm
 // email "Cần phê duyệt" cho Nghỉ Phép/Đổi Ca, trước đây CHƯA có email nào): Nghỉ Phép/Đổi Ca KHÔNG có
@@ -78,7 +79,8 @@ function emailHacLeaveApprovers(item, creator, stepName) {
 // Đổi Ca: hrAttendanceManage/admin luôn duyệt được MỌI yêu cầu + hrShiftSwapApprove ĐÚNG siêu thị của
 // người xin đổi (roster.storeCode === requester.dept, xem assertShiftSwapApprover() — dùng currentUser.dept
 // làm đại diện vì roster luôn thuộc đúng siêu thị của chính người tạo yêu cầu).
-function resolveHacSwapEmailRecipients() {
+function resolveHacSwapEmailRecipients(item) {
+  if (Array.isArray(item?.waitingUsernames)) return item.waitingUsernames;
   const flagList = DB.moduleApproverUsernames?.hrShiftSwapApprove || [];
   const sameStore = (DB.users || []).filter(u => flagList.includes(u.username) && u.dept === currentUser.dept).map(u => u.username);
   return [...new Set([...sameStore, ...(DB.moduleApproverUsernames?.hrAttendanceManage || [])])];
@@ -93,10 +95,10 @@ async function previewHacLeaveWorkflow() {
   openSimpleApproverPreviewModal('🔍 Người Duyệt Nghỉ Phép', d.chain.map((x, i) => `Bước ${i + 1}: ${x}`).join(' → '),
     d.usernames, 'Chưa có ai duyệt được phiếu của bạn, vui lòng liên hệ Nhân Sự.');
 }
-function previewHacSwapWorkflow() {
-  openSimpleApproverPreviewModal('🔍 Người Duyệt Đổi Ca', 'Áp dụng chung toàn công ty (không theo phòng ban)',
-    getFlatApproverUsernames(['hrShiftSwapApprove', 'hrAttendanceManage']),
-    'Chưa có ai được cấp quyền duyệt đổi ca (hrShiftSwapApprove) — liên hệ Quản trị viên.');
+async function previewHacSwapWorkflow() {
+  let d;
+  try { d = await hacLeaveApi('/approvers?kind=SWAP'); } catch (err) { return alert('⛔ ' + err.message); }
+  openSimpleApproverPreviewModal('🔍 Người Duyệt Đổi Ca', 'Một người trong danh sách duyệt là xong', d.usernames, 'Chưa có ai duyệt được yêu cầu đổi ca của bạn, vui lòng liên hệ Nhân Sự.');
 }
 // SHIFT_BASED cho CHÍNH người xem — dùng luôn currentUser.posType (đúng ĐÚNG khuôn
 // resolveWorkModelForEmployeeCode() phía server áp dụng cho tài khoản đã liên kết, xem lib/attendance.js).
@@ -161,7 +163,7 @@ PANE_GROUPS.hrRoster = {
   barId: 'hacRosterPaneBar', rootId: 'hacViewRoster', tab: () => activeHrAttendanceView,
   panes: { ROSTER: [['ROSTER', '📅 Lịch Phân Ca'], ['SWAP', '🔄 Yêu Cầu Đổi Ca']] },
   // Không đếm đơn của chính mình (server không cho tự duyệt), giống Trung tâm Phê Duyệt.
-  pending: () => ({ SWAP: (DB.shiftSwapRequests || []).filter(s => s.status === 'PENDING' && (!DB.myEmployeeCode || ![s.requesterEmployeeCode, s.targetEmployeeCode].includes(DB.myEmployeeCode))).length })
+  pending: () => ({ SWAP: (DB.shiftSwapRequests || []).filter(s => s.status === 'PENDING' && s.canDecide !== false && (!DB.myEmployeeCode || ![s.requesterEmployeeCode, s.targetEmployeeCode].includes(DB.myEmployeeCode))).length })
 };
 const HAC_VIEW_IDS = { SELF: 'Self', APPROVE: 'Approve', ROSTER: 'Roster', MANAGE: 'Manage', REPORT: 'Report', CONFIG: 'Config' };
 const hacViewRootId = (v) => `hacView${v === 'CONFIG' ? 'Manage' : HAC_VIEW_IDS[v]}`;
@@ -315,7 +317,7 @@ async function submitHacSwapRequest(e) {
     const newSwap = result.item;
     closeHacSwapRequestModal();
     alert('✅ Đã gửi yêu cầu đổi ca, chờ Quản Lý Siêu Thị/HR duyệt.');
-    const swapApprovers = resolveHacSwapEmailRecipients();
+    const swapApprovers = resolveHacSwapEmailRecipients(newSwap);
     if (swapApprovers.length) {
       notifyUsersByEmail('HR_SWAP', 'NOTIFY_APPROVAL_NEEDED', newSwap.id, swapApprovers,
         `[VPDT] Yêu cầu đổi ca của ${currentUser.name} cần bạn phê duyệt`,
@@ -470,7 +472,7 @@ function renderHacRosterView() {
   if (showManage) initHacRosterGrid();
 
   if (showSwap) {
-    const list = (DB.shiftSwapRequests || []).filter(s => s.status === 'PENDING');
+    const list = (DB.shiftSwapRequests || []).filter(s => s.status === 'PENDING' && s.canDecide !== false);
     const body = document.getElementById('hacSwapBody');
     document.getElementById('hacSwapEmpty').classList.toggle('hidden', list.length > 0);
     body.innerHTML = list.map(s => {

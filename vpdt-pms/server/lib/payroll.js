@@ -382,7 +382,9 @@ function computeEmployeePayslip(employeeCode, period, appData, rateConfig) {
   // Ca ngày lễ ở siêu thị: chỉ ngày có ca được phân và có chấm công. Vào làm ngày lễ mà không có ca thì phải có đơn làm thêm (OT_300), không trả hai lần.
   if (Number(rateConfig.holidayShiftOn) === 1 && workModelInfo.workModel === 'SHIFT_BASED' && Number(rateConfig.holidayShiftRate) > 0) {
     const rostered = new Set((appData.holidayRoster || []).filter(r => r.employeeCode === employeeCode && r.status !== 'CANCELLED').map(r => r.workDate));
-    const days = records.filter(r => r.recordType === 'WORK' && !r.emptied && (r.checkInTime || r.checkOutTime) && rostered.has(r.workDate) && attendance.isHolidayDate(r.workDate, appData.publicHolidays)).map(r => r.workDate).sort();
+    // Ngày lễ đã trả tiền theo đơn làm thêm (ca được phân bổ sung về sau) thì không trả thêm lần nữa.
+    const paidOt = new Set(otRequests.map(r => r.workDate));
+    const days = records.filter(r => r.recordType === 'WORK' && !r.emptied && (r.checkInTime || r.checkOutTime) && rostered.has(r.workDate) && !paidOt.has(r.workDate) && attendance.isHolidayDate(r.workDate, appData.publicHolidays)).map(r => r.workDate).sort();
     if (days.length) addDetail(details, 'HOLIDAY_SHIFT', days.length * dailyRate * Number(rateConfig.holidayShiftRate), `${days.length} ca lễ (${days.map(d => d.split('-').reverse().slice(0, 2).join('/')).join(', ')}) × ${Math.round(dailyRate).toLocaleString('vi-VN')}đ/ngày × ${Number(rateConfig.holidayShiftRate).toLocaleString('vi-VN')}, ngoài lương tháng`, false);
   }
 
@@ -488,7 +490,7 @@ function assertCanDeletePeriod(period) {
 // trình rồi mới phát hiện lúc Công Bố, khi đã khó sửa hơn nhiều (phải Mở Lại).
 // Đơn nghỉ duyệt hoặc huỷ sau lần tính lương gần nhất (lib/leaveEffects.js touchPeriods).
 function assertLeaveCalculated(period, todo) {
-  if (period.leaveChangedAtMs && !(period.calculatedAtMs > period.leaveChangedAtMs)) throw new HttpError(409, `Có đơn nghỉ vừa được duyệt hoặc huỷ trong kỳ này — ${todo}`);
+  if (period.leaveChangedAtMs && !(period.calculatedAtMs > period.leaveChangedAtMs)) throw new HttpError(409, `Có đơn nghỉ hoặc ngày vắng vừa thay đổi trong kỳ này — ${todo}`);
 }
 function applySubmitForApproval(period, actorUsername, actorName, payslips) {
   assertTransition(period, ['DRAFT'], 'Gửi duyệt');

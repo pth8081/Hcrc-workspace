@@ -501,6 +501,12 @@ router.post('/:module', async (req, res) => {
         .catch(e => console.error('⛔ Nghỉ Phép: không gửi được thông báo —', e.message));
       return res.json({ ok: true, item: view });
     }
+    if (moduleKey === 'shiftSwapRequests') {
+      const flow = require('../lib/attendanceFlow'), ctx = flow.context(appData[flow.CONFIG_KEY], appData.users), roster = (appData.shiftRoster || []).find(r => r.id === record.requesterRosterId);
+      const to = flow.swapApprovers(ctx.users.find(u => u.username === freshUser.username) || freshUser, roster?.storeCode, (appData.employeeProfiles || []).find(p => p.employeeCode === record.targetEmployeeCode)?.username, ctx);
+      await require('../lib/notifications').notifyUsers(to, 'LEAVE', `Yêu cầu đổi ca của ${freshUser.name || freshUser.username} cần bạn duyệt`, roster ? `Ca ngày ${roster.workDate.split('-').reverse().join('/')}` : '', '/hrAttendance').catch(e => console.error('⛔ Đổi Ca: không gửi được thông báo —', e.message));
+      return res.json({ ok: true, item: { ...record, waitingUsernames: to } });
+    }
     res.json({ ok: true, item: record });
   } catch (err) {
     if (err instanceof CreateError) return res.status(err.status).json({ error: err.message });

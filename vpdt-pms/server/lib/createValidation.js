@@ -5051,7 +5051,10 @@ const CREATE_MODULE_CONFIGS = {
       if (!targetProfile || targetProfile.status !== 'ACTIVE') {
         throw new CreateError(400, `Không tìm thấy nhân viên đang hoạt động với mã "${built.targetEmployeeCode}" — vui lòng chọn lại người nhận ca`);
       }
+      const flow = require('./attendanceFlow'), ctx = flow.context(appData?.[flow.CONFIG_KEY], appData?.users);
+      if (!flow.swapApprovers(ctx.users.find(u => u.username === user.username) || user, roster.storeCode, targetProfile.username, ctx).length) throw new CreateError(409, 'Chưa có ai duyệt được yêu cầu đổi ca của bạn. Nhờ Nhân Sự hoặc Quản Trị Viên khai người duyệt ở Công & Phép → Cấu Hình → Quy Trình Duyệt');
       Object.assign(payload, built);
+      for (const k of ['canDecide', 'waitingUsernames', 'infoRequests', 'eSigns']) delete payload[k];
       validateRequiredCustomData(payload.customData, appData?.formTemplates, 'HAC_SWAP_REQUEST');
     }
   },

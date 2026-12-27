@@ -58,5 +58,31 @@ let ok = 0, bad = 0; const run = async (name, fn) => { try { await fn(); ok++; c
     const sr = roster('BL2', ['21']); w.collections.shiftRoster = sr; const boss = { ...GD, perms: { hrAttendanceManage: true } }; assert(/không được tự sửa/.test((await decide(boss, 'KEEP', ['21'], 'x', 'BL2')).body.failed[0].error));
     sent.length = 0; const me = { ...NV, perms: { hrAttendanceSelfEdit: true, hrAttendanceManage: true } }; await warnSelfEdit({ freshUser: me, ip: '' }, users, '2026-12-21', 'sửa bản ghi công'); eq(sent[0].to, 'gd,hr,hr2'); assert(w.logs.some(l => l.actionType === 'ATTENDANCE_SELF_EDIT'));
   });
+  await run('Kỳ lương đã duyệt: không quyết định được; kỳ đã tính: trừ hoặc bỏ trừ thì phải Tính Lương lại, Không Trừ thì không', async () => {
+    w.collections.shiftRoster = roster('BL1', ['21', '22']); w.collections.attendanceRecords = []; const period = (status) => { w.collections.payrollPeriods = [{ id: 1, periodName: 'T12', periodYear: 2026, periodMonth: 12, status, calculatedAtMs: 1 }]; }, stale = () => !!w.collections.payrollPeriods[0].leaveChangedAtMs;
+    period('APPROVED'); assert(/đã duyệt/.test((await decide(HR, 'DEDUCT', ['21'])).body.failed[0].error)); eq((await absences())[0].wait, 'Kỳ lương đã duyệt');
+    period('DRAFT'); await decide(HR, 'KEEP', ['21']); eq(stale(), false); await decide(HR, 'DEDUCT', ['21']); eq(stale(), true); assert.throws(() => payroll.applySubmitForApproval({ ...w.collections.payrollPeriods[0], employeeCount: 1 }, 'x', 'x', []), /Tính Lương lại/);
+    period('PENDING_APPROVAL'); await decide(HR, 'UNDO', ['21'], ''); eq(stale(), true); w.collections.payrollPeriods = [];
+  });
+  await run('Máy chấm công gửi bù: ngày Không Trừ thành ngày công và hết quyết định; ngày đã trừ thì giữ, có cờ xem lại, bỏ quyết định ra ngày công đủ giờ', async () => {
+    const place = { workModel: 'SHIFT_BASED', dept: SM }, data = { shiftTemplates: [{ id: 1, startTime: '06:00', endTime: '14:00' }], shiftRoster: roster('BL1', ['21']), publicHolidays: [] }, punch = { employeeCode: 'BL1', workDate: '2026-12-21', times: ['2026-12-21 05:58:00', '2026-12-21 14:03:00'], storeCode: '1', place: '' };
+    const absent = attendance.absentRecord('BL1', '2026-12-21', 'SHIFT_BASED'), kept = attendance.applyClockDay(attendance.decideAbsence(absent, 'KEEP', 'x', HR), punch, place, data); eq(kept.recordType, 'WORK'); eq(kept.absence, undefined);
+    const cut = attendance.applyClockDay(attendance.decideAbsence(absent, 'DEDUCT', 'x', HR), punch, place, data); eq(cut.recordType, 'LEAVE_UNPAID'); eq(attendance.absenceHasClock(cut), true); eq(attendance.absenceHasClock(attendance.decideAbsence(absent, 'DEDUCT', 'x', HR)), false);
+    const back = attendance.decideAbsence(cut, 'UNDO', '', HR, { dept: SM, appData: data }); eq(back.recordType, 'WORK'); assert(back.hoursWorked >= 7.9, String(back.hoursWorked)); eq(back.isLate, false); eq(back.absence, undefined); eq(attendance.applyClockDay(back, punch, place, data)?.recordType ?? 'WORK', 'WORK');
+    assert.throws(() => attendance.decideAbsence({ ...kept }, 'DEDUCT', 'x', HR), /không còn là ngày vắng/); const old = { ...kept, absence: { action: 'KEEP', before: { recordType: 'ABSENT' } } }; eq(attendance.decideAbsence(old, 'UNDO', '', HR).recordType, 'WORK', 'không biến ngày công thành vắng');
+  });
+  await run('Ngày lễ đã trả theo đơn làm thêm thì không trả thêm tiền ca lễ', () => {
+    const on = { holidayShiftOn: 1 }, ot = { id: 9, employeeCode: 'BL1', workDate: '2026-12-24', status: 'SETTLED', settlement: 'PAY', hours: 8, segments: [] }; eq(line(pay(on, [W('24')], { overtimeRequests: [ot] }), 'HOLIDAY_SHIFT'), 0);
+  });
+  await run('Đổi ca: giám đốc siêu thị khai ở Quy Trình Duyệt duyệt được, không cần quyền riêng; không tự duyệt; người khác không', () => {
+    const flow = require('../lib/attendanceFlow'), { filterShiftSwapRequestsForUser } = require('../lib/recordViewScope'), ctx = flow.context(null, users), swap = { id: 1, status: 'PENDING', creator: 'nv', requesterEmployeeCode: 'BL1', targetEmployeeCode: 'BL9', requesterRosterId: 1000, dept: SM };
+    eq(flow.swapManagers(NV, ctx).join(), 'gd'); assert(flow.swapApprovers(NV, SM, '', ctx).includes('hr')); eq(flow.swapManagers(NV, ctx, 'gd').join(), '', 'giám đốc là người nhận ca thì không duyệt'); eq(flow.swapManagers(GD, ctx).join(), '');
+    attendance.assertShiftSwapApprover(GD, { storeCode: SM }, 'nv', 'x', flow.swapManagers(NV, ctx)); assert.throws(() => attendance.assertShiftSwapApprover(GD, { storeCode: SM }, 'gd', 'x', ['gd']), /tự duyệt/); assert.throws(() => attendance.assertShiftSwapApprover(NV, { storeCode: SM }, 'z', 'x', ['gd']), /không có quyền/);
+    const see = (who, x = {}) => filterShiftSwapRequestsForUser([{ ...swap, ...x }], who, { users, employeeProfiles, shiftRoster: roster('BL1', ['21']) }); eq(see(GD)[0].canDecide, true); eq(see(NV)[0].canDecide, false); eq(see(u('z', 'Z', 'Siêu thị B', 'STORE')).length, 0); eq(see(HR)[0].canDecide, true);
+  });
+  await run('Hồ Sơ Của Tôi và Việc Của Tôi đi theo quyền vào module, nhóm quyền cũ tắt riêng cũng không khoá', () => {
+    const { hasModuleAccessServer: can } = require('../lib/recordViewScope'), me = (moduleAccess) => ({ perms: { moduleAccess } });
+    for (const [self, mod] of [['hrProfileMe', 'hrProfile'], ['hrLifecycleMyTasks', 'hrLifecycle'], ['hrAttendanceSelf', 'hrAttendance'], ['hrPayrollSelf', 'hrPayroll']]) { eq(can(me({ [self]: false }), self), true, self); eq(can(me({ [mod]: false }), self), false, mod); }
+  });
   console.log(`\n==== ${ok}/${ok + bad} scenario(s) passed ====`); process.exit(bad ? 1 : 0);
 })().catch(e => { console.log('FATAL', e.stack); process.exit(1); });

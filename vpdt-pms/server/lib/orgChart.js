@@ -762,7 +762,7 @@ function applyVersionInPlace(list, versionId, users, actingUsername, employeePro
   if (wantsKeepEffectiveDate && !canKeepEffectiveDate) {
     throw new HttpError(400, 'Không thể giữ nguyên "Áp dụng từ" của kỳ hiện tại — bản đang áp dụng đã đổi khác so với lúc bạn tạo bản nháp này (có thể người khác vừa áp dụng 1 bản khác). Vui lòng tải lại trang và kiểm tra lại trước khi áp dụng.');
   }
-  const effectiveDateToUse = wantsKeepEffectiveDate ? applied.effectiveDate : new Date().toISOString().slice(0, 10);
+  const effectiveDateToUse = wantsKeepEffectiveDate ? applied.effectiveDate : new Date().toLocaleDateString('en-CA'); // ngày theo giờ máy chủ
   if (applied) applied.status = 'ARCHIVED';
   version.status = 'APPLIED';
   version.effectiveDate = effectiveDateToUse;

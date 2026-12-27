@@ -425,8 +425,8 @@ function getMyPendingApprovals(user) {
         if (s.status !== 'PENDING') return false;
         if (s.creator === user.username) return false;
         if (s.targetEmployeeCode === DB.myEmployeeCode) return false;
-        if (!user.perms?.admin && !user.perms?.hrAttendanceManage && s.dept !== user.dept) return false;
-        return true;
+        if (typeof s.canDecide === 'boolean') return s.canDecide; // máy chủ đã xét đúng người duyệt
+        return !!user.perms?.hrAttendanceManage || s.dept === user.dept;
       }).forEach(s => {
         items.push({
           type: 'shiftSwapRequest', typeLabel: '🔄 Đổi Ca', code: s.requesterEmployeeCode, title: `${s.requesterEmployeeCode} ↔ ${s.targetEmployeeCode}`, dept: s.dept,

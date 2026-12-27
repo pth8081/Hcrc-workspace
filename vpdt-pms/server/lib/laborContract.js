@@ -522,7 +522,7 @@ function assertValidTerminationDate(rawDate, contractStartDate) {
   if (contractStartDate && value < String(contractStartDate)) {
     throw new HttpError(400, `Ngày chấm dứt (${value}) không được trước Ngày hiệu lực hợp đồng (${contractStartDate})`);
   }
-  const maxDate = new Date(Date.now() + TERMINATION_MAX_FUTURE_DAYS * 86400000).toISOString().slice(0, 10);
+  const maxDate = localDateStr(new Date(Date.now() + TERMINATION_MAX_FUTURE_DAYS * 86400000));
   if (value > maxDate) {
     throw new HttpError(400, `Ngày chấm dứt quá xa trong tương lai (tối đa tới ${maxDate}) — vui lòng kiểm tra lại`);
   }

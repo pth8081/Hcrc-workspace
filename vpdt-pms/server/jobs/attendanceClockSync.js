@@ -10,6 +10,7 @@ const { savePunches } = require('../lib/attendancePunchStore');
 const attendance = require('../lib/attendance');
 const { unitOf } = require('../lib/attendanceBoard');
 const { findLockedPayrollPeriodForDate } = require('../lib/payroll');
+const { notifyUsers } = require('../lib/notifications');
 
 const STATE_KEY = 'attendanceSyncState';
 const FULL_EVERY_MS = 60 * 60 * 1000;
@@ -114,6 +115,7 @@ async function runAttendanceSync({ force = false } = {}) {
       const item = { storeCode: p.storeCode, employeeCode: code, workDate, first: p.at, punches: 1, reason };
       missed.set(key, item); unmatched.push(item);
     });
+    const lateClocks = []; // ngày đã bị trừ lương vì vắng, nay máy gửi bù giờ chấm
     const save = async (code, workDate, build) => {
       if (!build(existing.get(`${code}|${workDate}`))) return; // không có gì đổi
       try {
@@ -125,6 +127,7 @@ async function runAttendanceSync({ force = false } = {}) {
           if (fresh) await withLockedRecordForCollection('attendanceRecords', fresh.id, (cur) => build(cur) || cur);
           else await createForCollection('attendanceRecords', () => next, { skipExisting: true });
           result.written++;
+          if (attendance.absenceHasClock(next) && !attendance.absenceHasClock(fresh)) lateClocks.push(`${code} ngày ${workDate.split('-').reverse().join('/')}`);
         });
         if (result.written && result.written % CHECK_EVERY === 0) { payrollPeriods = await getAllForCollection('payrollPeriods'); await keepClaim(); }
       } catch (err) {
@@ -167,6 +170,10 @@ async function runAttendanceSync({ force = false } = {}) {
         if (rec.workDate < from || byDay.has(rec.workDate) || findLockedPayrollPeriodForDate(payrollPeriods, rec.workDate)) continue;
         await save(code, rec.workDate, (cur) => (cur && cur.recordType === 'WORK' && !cur.manualTimes && cur.clockIn && movedOk(cur.clockIn) ? attendance.emptyClockDay(cur) : null));
       }
+    }
+    if (lateClocks.length) { // Nhân Sự xem lại, hệ thống không tự đổi quyết định
+      const hr = (users || []).filter(u => u.active !== false && u.perms?.hrAttendanceManage).map(u => u.username);
+      await notifyUsers(hr, 'EXPLAIN', `⚠️ ${lateClocks.length} ngày đã trừ lương nay có giờ chấm công`, `${lateClocks.slice(0, 5).join('; ')}${lateClocks.length > 5 ? '...' : ''}. Xem lại ở Quản Lý → Vắng Không Đơn, đúng là có đi làm thì bấm Bỏ Quyết Định.`, '/hrAttendance').catch(e => console.error('⛔ jobs/attendanceClockSync: không gửi được thông báo —', e.message));
     }
     // Ngày đã qua, có dữ liệu và ghi trọn: đủ căn cứ kết luận ai vắng (lib/attendanceBoard.js).
     const goodDays = [...unitsByDay.keys()].filter(d => d < today && !badDays.has(d));
