@@ -42,6 +42,28 @@ const NV = { id: 1, username: 'nv', name: 'Nhân Viên', dept: 'IT', posType: 'H
       await has({ ...all, moduleAccess: { vanHanh: false, kiemKe: false } }, [], [ORDER, SHELF, PRICE, ...KK]); await has({ ...all, moduleAccess: { vanHanhOrders: false } }, [SHELF, PRICE], [ORDER]);
       await has({ admin: true }, [ORDER, SHELF, PRICE, ...KK, ...Object.values(NAV), 'btnApprovalHubTab']);
     });
+    await run.run('Thử lần lượt TỪNG quyền: vào được module nào thì menu có mục của module đó; lưu lại quyền không mất, không thừa', async () => {
+      await login(AD); const r = await page.evaluate(async () => {
+        await switchTab('system'); await loadModuleGroup('admin-permgroups'); const saved = currentUser, bad = [], lost = []; document.querySelectorAll('#userHeader nav [id$="DropdownPanel"]').forEach(x => x.classList.remove('hidden')); openMobileSidebar();
+        const base = defaultNewUserPerms(), keys = Object.keys(base).filter(k => k !== 'admin' && k !== 'moduleAccess' && k !== 'approverAuthLevel'); let n = 0;
+        const skip = new Set(['dashboard', 'approvalHub']);
+        for (const k of ['', ...keys]) {
+          const v = base[k], on = k === '' ? null : typeof v === 'boolean' ? true : Array.isArray(v) ? ['IT'] : v && typeof v === 'object' ? { all: true, depts: [] } : null; if (k && on === null) continue; n++;
+          const perms = { ...JSON.parse(JSON.stringify(base)), ...(k ? { [k]: on } : {}) }; currentUser = { ...saved, username: 'nv', dept: 'IT', perms }; applyNavVisibility(currentUser);
+          for (const [tab, can] of Object.entries(TAB_PREFETCH_ACCESS)) {
+            if (skip.has(tab) || !can(currentUser)) continue;
+            const btn = [...document.querySelectorAll('#userHeader nav button')].some(b => `${b.dataset.opSeq || ''}|${b.dataset.op || ''}(${b.dataset.arg0 || ''})`.replace(/['"]/g, '').includes(`switchTab(${tab})`) && b.getBoundingClientRect().height > 0); if (!btn) bad.push(`${k || '(mặc định)'} -> ${tab}`);
+          }
+        }
+        currentUser = saved; applyNavVisibility(saved);
+        // Mở rồi lưu trên màn Phân Quyền: các quyền Công & Phép, KPI, Lương giữ nguyên.
+        for (const k of ['hrAttendanceManage', 'hrAttendanceReport', 'hrShiftRosterManage', 'hrShiftRosterImport', 'hrShiftSwapApprove', 'hrLeaveApprove', 'hrPayrollManage', 'hrPayrollApprove', 'kpiManage', 'kpiReportView', 'kpiFlowConfigManage', 'nhanSuManage', 'orgChartManage']) {
+          populatePermsForm({ ...JSON.parse(JSON.stringify(base)), [k]: true, moduleAccess: { ...base.moduleAccess, car: false } }, 'IT'); const got = collectPermsFromForm(); if (got[k] !== true || got.moduleAccess.car !== false || got.moduleAccess.hrAttendance !== true) lost.push(k);
+        }
+        return { n, bad, lost };
+      });
+      console.log(`  đã thử ${r.n} quyền`); assert(r.n > 60, String(r.n)); assertEqual(r.bad.join('; '), ''); assertEqual(r.lost.join(), '');
+    });
     await run.run('Vừa được đặt làm người duyệt: mục Phê Duyệt tự hiện, kể cả khi đăng nhập bằng dữ liệu lưu sẵn trong máy', async () => {
       const u = { ...NV, perms: {} }, seen = () => page.evaluate(() => document.getElementById('btnApprovalHubTab').getBoundingClientRect().height > 0); state.users[0] = u; state.paymentDeptWorkflows = {}; await login(u); assertEqual(await seen(), false);
       state.paymentDeptWorkflows = { IT: { steps: 1, approvers: { 1: ['nv'] } } }; await page.evaluate(() => { window.__sig = 'moi3'; return runApprovalPollTick(); }); assertEqual(await seen(), true, 'sau lượt cập nhật');
