@@ -535,7 +535,7 @@ function buildHrContractDetailHTML(c) {
     ${c.status === 'ACTIVE' ? `
     <div class="border border-blue-300 rounded p-2 bg-blue-50">
       <div class="font-semibold mb-1 text-blue-900">✏️ Sửa Thông Tin Hợp Đồng</div>
-      <p class="text-[11px] text-blue-800 mb-1.5">Đây là cách DUY NHẤT thay đổi Loại HĐ/Ngày hiệu lực/Ngày hết hạn/Lương cơ bản mà hệ thống dùng để tính Lương hàng tháng — mục "➕ Thêm Thay Đổi" bên dưới chỉ ghi lại lịch sử/văn bản, KHÔNG tự cập nhật các số này.</p>
+      <p class="text-[11px] text-blue-800 mb-1.5">Dùng để sửa thông tin nhập sai. Tăng lương theo quyết định thì thêm phụ lục ở dưới và tick "Đổi lương cơ bản" để có ngày hiệu lực và lịch sử.</p>
       <div class="grid grid-cols-2 gap-2">
         <div><label class="block text-gray-600 mb-1">Loại HĐ</label><select id="hrcEditContractType" class="w-full border p-1.5 rounded bg-white"></select></div>
         <div><label class="block text-gray-600 mb-1">Ngày hiệu lực</label><input type="date" id="hrcEditStartDate" value="${escapeHtml(c.startDate || '')}" class="w-full border p-1.5 rounded"></div>
@@ -550,7 +550,8 @@ function buildHrContractDetailHTML(c) {
 
     <div class="border-t pt-2">
       <div class="font-semibold mb-1">📋 Lịch Sử Thay Đổi (Phụ Lục)</div>
-      <p class="text-[11px] text-gray-500 mb-1.5">Phần này chỉ LƯU LẠI văn bản/lịch sử thay đổi để tra cứu — không tự cập nhật Lương cơ bản hay bất kỳ field nào khác của hợp đồng. Muốn đổi Lương cơ bản thật sự dùng để tính Lương, dùng khối "💰 Cập Nhật Lương Cơ Bản" ở trên.</p>
+      <p class="text-[11px] text-gray-500 mb-1.5">Phụ lục được lưu lại để tra cứu. Tick "Đổi lương cơ bản" thì hệ thống tự đổi lương theo ngày hiệu lực và nhắc Nhân Sự.</p>
+      ${hrcSalaryHistoryHTML(c)}
       <div class="space-y-1 mb-2">${amendmentsHTML}</div>
       <!-- amendmentType (11/2026, rà soát "trường có nút select nhưng đang để nhập tay") — đổi sang
            <select> nguồn DB.contractAmendmentTypes, GIỮ NGUYÊN khả năng nhập tay tự do khi chọn "Khác"
@@ -570,6 +571,11 @@ function buildHrContractDetailHTML(c) {
         <div><label class="block text-[11px] text-gray-500 mb-0.5">Ngày áp dụng</label><input type="date" id="hrcNewAmendmentApplyDate" class="w-full border p-1.5 rounded"></div>
         <div><label class="block text-[11px] text-gray-500 mb-0.5">Ngày hiệu lực <span class="text-red-500">*</span></label><input type="date" id="hrcNewAmendmentDate" class="w-full border p-1.5 rounded"></div>
       </div>
+      ${c.status === 'ACTIVE' ? `<label class="flex items-center gap-1.5 text-xs font-semibold text-teal-800 mb-1"><input type="checkbox" id="hrcNewAmendmentSalary" data-op-change="toggleHrcAmendmentSalary"> 💰 Đổi lương cơ bản của hợp đồng theo phụ lục này</label>
+      <div id="hrcNewAmendmentSalaryBox" class="hidden bg-teal-50 border border-teal-200 rounded p-2 mb-2"><div class="grid grid-cols-2 gap-2"><div><span class="block text-[11px] text-gray-600 mb-0.5">Lương cơ bản hiện tại</span><b>${c.baseSalary != null ? `${formatMoneyDisplay(c.baseSalary)} đ` : 'Chưa có'}</b></div>
+        <div><label class="block text-[11px] text-gray-600 mb-0.5" for="hrcNewAmendmentBaseSalary">Lương cơ bản mới (đ) <span class="text-red-600">*</span></label><input type="text" inputmode="numeric" id="hrcNewAmendmentBaseSalary" class="w-full border p-1.5 rounded money-input"></div></div>
+        <p class="text-[11px] text-gray-700 mt-1">Mức mới áp cho cả tháng có ngày hiệu lực. Tháng trước đó giữ mức cũ.</p></div>` : ''}
+      <div id="hrcNewAmendmentValues">
       <!-- Checkbox tường minh (9/2026, thay cho đoán theo nội dung "Loại thay đổi" — không đáng tin, xem
            chú thích toggleHrcAmendmentMoneyMode()) — mặc định BẬT vì đa số phụ lục liên quan lương. -->
       <label class="flex items-center gap-1.5 text-[11px] text-gray-600 mb-1">
@@ -579,6 +585,7 @@ function buildHrContractDetailHTML(c) {
       <div class="grid grid-cols-2 gap-2">
         <input type="text" inputmode="numeric" id="hrcNewAmendmentOld" placeholder="Giá trị cũ (đ)" class="border p-1.5 rounded money-input">
         <input type="text" inputmode="numeric" id="hrcNewAmendmentNew" placeholder="Giá trị mới (đ)" class="border p-1.5 rounded money-input">
+      </div>
       </div>
       <textarea id="hrcNewAmendmentNote" placeholder="Ghi chú" class="w-full border p-1.5 rounded mt-2"></textarea>
       <div class="mt-2">
@@ -732,6 +739,17 @@ function toggleHrcAmendmentTypeOther() {
   other.classList.toggle('hidden', sel.value !== 'Khác');
   if (sel.value !== 'Khác') other.value = '';
 }
+function toggleHrcAmendmentSalary() {
+  const on = !!document.getElementById('hrcNewAmendmentSalary')?.checked;
+  document.getElementById('hrcNewAmendmentSalaryBox')?.classList.toggle('hidden', !on);
+  document.getElementById('hrcNewAmendmentValues').classList.toggle('hidden', on);
+}
+// Các lần đổi lương cơ bản theo phụ lục (contract.salaryChanges), mới nhất trên cùng.
+function hrcSalaryHistoryHTML(c) {
+  const list = [...(c.salaryChanges || [])].sort((a, b) => b.effectiveDate.localeCompare(a.effectiveDate)); if (!list.length) return '';
+  const now = list.find(x => x.appliedAt), chip = (x) => (!x.appliedAt ? '<span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-bold">Chờ tới tháng</span>' : x === now ? '<span class="px-2 py-0.5 rounded bg-green-100 text-green-800 font-bold">Đang áp dụng</span>' : '<span class="px-2 py-0.5 rounded bg-gray-200 text-gray-700 font-bold">Đã qua</span>');
+  return `<div class="border rounded p-2 mb-2"><div class="font-semibold mb-1">💰 Lịch Sử Lương Cơ Bản</div><div class="overflow-x-auto"><table class="w-full text-[11px]"><thead><tr class="border-b bg-gray-50"><th class="p-1 text-left">Hiệu Lực</th><th class="p-1 text-left">Mức Cũ</th><th class="p-1 text-left">Mức Mới</th><th class="p-1 text-left">Người Làm</th><th class="p-1 text-left">Trạng Thái</th></tr></thead><tbody>${list.map(x => `<tr class="border-b"><td class="p-1">${formatDateVN(x.effectiveDate)}</td><td class="p-1">${formatMoneyDisplay(x.from || 0)} đ</td><td class="p-1 font-bold">${formatMoneyDisplay(x.to)} đ</td><td class="p-1">${escapeHtml(x.byName || x.by)}, ${escapeHtml(x.at)}</td><td class="p-1">${chip(x)}</td></tr>`).join('')}</tbody></table></div></div>`;
+}
 async function submitHrContractAmendment(id) {
   const typeSel = document.getElementById('hrcNewAmendmentType').value;
   const amendmentType = typeSel === 'Khác'
@@ -742,6 +760,9 @@ async function submitHrContractAmendment(id) {
   const applyDate = document.getElementById('hrcNewAmendmentApplyDate').value || null;
   const oldValue = document.getElementById('hrcNewAmendmentOld').value.trim();
   const newValue = document.getElementById('hrcNewAmendmentNew').value.trim();
+  const changeSalary = !!document.getElementById('hrcNewAmendmentSalary')?.checked, newBaseSalary = changeSalary ? getMoneyValue(document.getElementById('hrcNewAmendmentBaseSalary')) : undefined;
+  if (changeSalary && !(newBaseSalary > 0)) return alert('⛔ Vui lòng nhập Lương cơ bản mới.');
+  if (changeSalary && !confirm(`Đổi lương cơ bản thành ${formatMoneyDisplay(newBaseSalary)} đ, hiệu lực ${formatDateVN(effectiveDate)}, áp cho cả tháng đó?`)) return;
   const note = document.getElementById('hrcNewAmendmentNote').value.trim();
   // Quyết định đính kèm (tuỳ chọn) — cùng khuôn tệp hợp đồng gốc lúc tạo (uploadFileToServer('hrContract')
   // ở trên), giúp tra soát lịch sử thay đổi lương/chức vụ có văn bản quyết định đi kèm.
@@ -756,7 +777,7 @@ async function submitHrContractAmendment(id) {
     }
   }
   try {
-    const result = await callRecordAction('laborContracts', id, 'add-amendment', { amendmentType, effectiveDate, applyDate, oldValue, newValue, note, fileUrl, fileName });
+    const result = await callRecordAction('laborContracts', id, 'add-amendment', { amendmentType, effectiveDate, applyDate, oldValue, newValue, note, fileUrl, fileName, newBaseSalary });
     hrcApplyUpdate(result.item);
     openHrContractDetailModal(id);
   } catch (err) {

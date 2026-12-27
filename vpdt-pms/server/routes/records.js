@@ -6646,13 +6646,14 @@ router.post('/laborContracts/:id/add-amendment', async (req, res) => {
     let amendment = null;
     const result = await withLockedRecordForCollection('laborContracts', itemId, async (item) => {
       laborContract.assertNotSelfDecidingLaborContract(freshUser, item);
-      amendment = laborContract.addAmendment(item, req.body, freshUser.username, freshUser.name);
+      amendment = laborContract.addAmendment(item, req.body, freshUser.username, freshUser.name); // có newBaseSalary thì đổi luôn lương cơ bản
       // LỖI ĐÃ VÁ (đợt rà soát chuyên sâu upload 10/2026, mức Trung bình — "giả mạo quyền sở hữu file"):
       // mỗi phụ lục là 1 "Tệp quyết định" MỚI hoàn toàn (không có tệp cũ để giữ nguyên/exempt).
       await assertPayloadFileUrlsOwnedByUser({ fileUrl: amendment.fileUrl }, freshUser);
       return item;
     });
-    logLaborContractAction(req, freshUser, 'ADD_AMENDMENT', result.code || String(itemId), `Bổ sung phụ lục hợp đồng [${result.code || itemId}]: ${amendment?.amendmentType || ''}`);
+    logLaborContractAction(req, freshUser, 'ADD_AMENDMENT', result.code || String(itemId), `Bổ sung phụ lục hợp đồng [${result.code || itemId}]: ${amendment?.amendmentType || ''}${amendment?.salaryChange ? `, lương cơ bản ${amendment.oldValue} thành ${amendment.newValue}` : ''}`);
+    if (amendment?.salaryChange) await require('../lib/salaryChangeNotice').onAdded(result, result.salaryChanges.at(-1), req.allUsers);
     res.json({ ok: true, item: result, amendment });
   } catch (err) {
     handleError(res, `laborContracts/${req.params.id}/add-amendment`, err);
@@ -6928,6 +6929,25 @@ function notifyLeave(usernames, title, item) {
     .catch(e => console.error('⛔ Nghỉ Phép: không gửi được thông báo —', e.message));
 }
 
+async function loadLeaveDayData(leave) {
+  const [publicHolidays, attendanceHoConfig, shiftTemplates, shiftRoster] = await Promise.all([getAppDataValue('publicHolidays'), getAppDataValue('attendanceHoConfig'), getAppDataValue('shiftTemplates'), queryRoster({ from: leave.fromDate, to: leave.toDate, employeeCodes: [leave.employeeCode] })]);
+  return { publicHolidays, attendanceHoConfig, shiftTemplates, shiftRoster };
+}
+// Tăng số giờ nghỉ bù của đơn: quỹ phải còn đủ vào ngày nghỉ, như lúc nộp (lib/createValidation.js leaveRequests).
+async function assertCompEnough(leave, hours) {
+  const ot = require('../lib/overtime'), credits = ot.creditsOf(await queryOvertime({ employeeCodes: [leave.employeeCode], settlement: 'COMP', allowMissing: true })), debits = ot.debitsOf((await getAllForCollection('leaveRequests')).filter(l => l.employeeCode === leave.employeeCode)), day = attendance.localDateStr(new Date());
+  if (ot.compBalance(credits, debits.map(d => (d.id === leave.id ? { ...d, hours } : d)), day).shortfall > ot.compBalance(credits, debits, day).shortfall) throw new HttpError(409, `Quỹ nghỉ bù không đủ ${String(hours).replace('.', ',')} giờ cho đơn này`);
+}
+// Các ngày của đơn để Nhân Sự xem và chọn lại trước khi duyệt.
+router.get('/leaveRequests/:id/days', async (req, res) => {
+  try {
+    const { freshUser, users } = await getFreshUser(req), item = (await getAllForCollection('leaveRequests')).find(r => r.id === Number(req.params.id));
+    if (!item) throw new HttpError(404, 'Không tìm thấy đơn nghỉ phép');
+    const act = assertLeaveApprover(freshUser, item, await loadLeaveFlow(users, (await getAppDataValue('employeeProfiles')) || []));
+    if (!act.final || !freshUser.perms?.hrAttendanceManage || item.status !== 'PENDING' || !attendance.canReviewLeaveDays(item)) return res.json({ canReview: false });
+    res.json({ canReview: true, days: attendance.leaveDayPlan(item, await loadLeaveDayData(item)) });
+  } catch (err) { handleError(res, `leaveRequests/${req.params.id}/days`, err); }
+});
 router.post('/leaveRequests/:id/approve', async (req, res) => {
   const itemId = Number(req.params.id);
   if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
@@ -6937,7 +6957,7 @@ router.post('/leaveRequests/:id/approve', async (req, res) => {
     const personOf = (item) => { const p = employeeProfile.findProfile(profileList, item.employeeCode); return p?.username ? users.find(u => u.username === p.username) || null : null; };
     const pass = (item) => (item.approval ? attendanceFlow.passStep(item.approval, freshUser, personOf(item), flow.ctx, attendance.nowVN(), item) : undefined);
     const out = await leaveEffects.withLeaveLock(itemId, async () => {
-      const pendingItem = (await getAllForCollection('leaveRequests')).find(r => r.id === itemId);
+      let pendingItem = (await getAllForCollection('leaveRequests')).find(r => r.id === itemId);
       if (!pendingItem) throw new HttpError(404, 'Không tìm thấy đơn nghỉ phép');
       const act = assertLeaveApprover(freshUser, pendingItem, flow);
       if (pendingItem.status !== 'PENDING') throw new HttpError(400, 'Đơn nghỉ phép không còn ở trạng thái chờ duyệt');
@@ -6947,6 +6967,16 @@ router.post('/leaveRequests/:id/approve', async (req, res) => {
           return { ...infoRequest.settle(item, freshUser, attendance.nowVN()), approval: pass(item), updatedAt: attendance.nowVN() };
         });
         return { item: passed, nextStep: true };
+      }
+      // Nhân Sự chọn lại ngày nào tính nghỉ (v33.16).
+      let review = null;
+      if (Array.isArray(req.body?.days)) {
+        if (!freshUser.perms?.hrAttendanceManage) throw new HttpError(403, 'Chỉ Nhân Sự được đổi ngày tính nghỉ');
+        review = attendance.reviewLeaveDays(pendingItem, req.body.days, req.body.dayReason, freshUser, await loadLeaveDayData(pendingItem));
+        if (review) {
+          if (review.compHours > (pendingItem.compHours || 0)) await assertCompEnough(pendingItem, review.compHours);
+          pendingItem = { ...pendingItem, ...review };
+        }
       }
       // Kỳ lương đã khoá thì không ghi thêm ngày công được.
       if (pendingItem.unit || !attendance.isHourlyLeave(pendingItem)) { // chỉ đơn nghỉ theo giờ cũ là không ảnh hưởng công, lương
@@ -6963,6 +6993,7 @@ router.post('/leaveRequests/:id/approve', async (req, res) => {
       let approved;
       try {
         approved = await withLockedRecordForCollection('leaveRequests', itemId, (item) => {
+          if (review) item = { ...item, ...review };
           if (!assertLeaveApprover(freshUser, item, flow).final) throw new HttpError(409, 'Đơn này vừa thay đổi, vui lòng Làm Mới');
           const approval = pass(item);
           return { ...attendance.applyApproveLeaveRequest(infoRequest.settle(item, freshUser, attendance.nowVN()), freshUser.username, freshUser.name, []).updated, ...(approval ? { approval } : {}), tracked: true, effects: true };

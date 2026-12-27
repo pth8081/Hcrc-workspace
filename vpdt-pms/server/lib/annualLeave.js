@@ -32,10 +32,12 @@ function cleanPolicy(body, actor) {
 // Siêu thị này có chặn nghỉ thứ 7, chủ nhật không.
 const blocksWeekend = (policy, store) => (policy.storeWeekend === 'BLOCK') !== (policy.storeWeekendOther || []).includes(store);
 
+// Phép cộng từ đơn làm thêm, ca ngày lễ (lib/leaveCredit.js).
+const otDaysOf = (balance) => Object.values(balance?.otCredits || {}).reduce((s, n) => s + (Number(n) || 0), 0);
 // Các phần của một quỹ phép. Thâm niên = phần vượt phép cơ bản.
 function partsOf(balance, policy) {
   const full = Number(balance.baseDays) || DEFAULT_POLICY.baseDays, total = Number(balance.totalDays) || 0, base = Math.min(total, full);
-  return { full, base, senior: round1(total - base), extra: Number(balance.extraDays) || 0, carry: policy.carryOver ? Number(balance.carryDays) || 0 : 0 };
+  return { full, base, senior: round1(total - base), extra: round1((Number(balance.extraDays) || 0) + otDaysOf(balance)), carry: policy.carryOver ? Number(balance.carryDays) || 0 : 0 };
 }
 // Phép cơ bản cộng dần đến hết tháng: đủ vào tháng 12, lùi mỗi tháng 1/12. Người vào giữa năm bắt đầu từ tháng vào làm.
 const accruedAt = (p, month, policy) => (policy.accrual === 'YEARLY' ? p.base : Math.max(0, p.base - ((12 - month) * p.full) / 12));
@@ -89,7 +91,7 @@ function summarize(balance, leaves, { policy, publicHolidays, day, today }) {
   const p = partsOf(balance, policy), u = usage(balance, leaves, publicHolidays), month = Number(day.slice(5, 7)), limit = policy.carryUntilMonth;
   const carryUsed = Math.min(p.carry, u.used[limit]), expired = month > limit;
   return {
-    base: round1(p.base), senior: p.senior, extra: p.extra, carry: p.carry, carryLeft: expired ? 0 : round1(p.carry - carryUsed), carryExpired: expired ? round1(p.carry - carryUsed) : 0, carryUntil: monthEnd(balance.year, limit),
+    base: round1(p.base), senior: p.senior, extra: p.extra, otDays: round1(otDaysOf(balance)), carry: p.carry, carryLeft: expired ? 0 : round1(p.carry - carryUsed), carryExpired: expired ? round1(p.carry - carryUsed) : 0, carryUntil: monthEnd(balance.year, limit),
     total: round1(p.base + p.senior + p.extra), used: u.taken, pending: u.pending, month, available: availableIn(p, u.used, month, policy, open), // Đang xem đúng tháng này: ngày nghỉ của tháng sau được đăng ký gối bao nhiêu.
     next: policy.accrual === 'MONTHLY' && today?.slice(0, 7) === day.slice(0, 7) && month < 12 ? { month: month + 1, available: availableIn(p, u.used, month + 1, policy, open) } : null, openMonth: policy.accrual === 'MONTHLY' && open < month ? open : null,
     yearLeft: round1(p.base + p.senior + p.extra + (expired ? carryUsed : p.carry) - u.taken - u.pending)
@@ -124,4 +126,4 @@ function carryFrom(previous, leaves, { policy, publicHolidays }) {
   return policy.carryMax === null ? left : Math.min(left, policy.carryMax);
 }
 
-module.exports = { blocksWeekend, CONFIG_KEY, DEFAULT_POLICY, FIRST_AUTO_CARRY_YEAR, resolvePolicy, cleanPolicy, partsOf, accruedAt, monthsOf, usage, summarize, assertCanRequest, leftAtLeaving, carryFrom, round1 };
+module.exports = { otDaysOf, blocksWeekend, CONFIG_KEY, DEFAULT_POLICY, FIRST_AUTO_CARRY_YEAR, resolvePolicy, cleanPolicy, partsOf, accruedAt, monthsOf, usage, summarize, assertCanRequest, leftAtLeaving, carryFrom, round1 };

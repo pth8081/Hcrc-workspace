@@ -4770,6 +4770,7 @@ const CREATE_MODULE_CONFIGS = {
         payload.probationSalaryRate = n;
       }
       payload.dept = payload.dept ? String(payload.dept).trim().slice(0, 100) : null;
+      for (const k of ['salaryChanges', 'amendments']) delete payload[k]; // chỉ thêm qua phụ lục
       payload.hrProcessId = null; // tạo tay ngoài luồng Onboarding -> không gắn với quy trình nào
       payload.renewalIndex = payload.contractType === 'PROBATION' ? 0 : (Number(payload.renewalIndex) || 1);
       // PHÁT HIỆN (đợt rà soát theo kịch bản test chuyên sâu): Luật Lao Động chỉ cho phép TỐI ĐA 2 lần
@@ -4894,7 +4895,7 @@ const CREATE_MODULE_CONFIGS = {
       const totalDays = Number(payload.totalDays);
       if (!Number.isFinite(totalDays) || totalDays < 0 || totalDays > 60) throw new CreateError(400, 'Tổng số ngày phép không hợp lệ');
       payload.employeeCode = employeeCode; payload.year = year; payload.totalDays = totalDays; payload.usedDays = 0;
-      ['extraDays', 'carryDays', 'changes'].forEach(k => delete payload[k]); // chỉ sửa qua /api/annual-leave
+      ['extraDays', 'carryDays', 'otCredits', 'changes'].forEach(k => delete payload[k]); // chỉ sửa qua /api/annual-leave
       payload.baseDays = require('./annualLeave').resolvePolicy(appData?.leavePolicy).baseDays;
     }
   },
@@ -4957,7 +4958,7 @@ const CREATE_MODULE_CONFIGS = {
       payload.approval = flow.newApproval('LEAVE', ctx.config); // luôn do máy chủ ghi
       if (!flow.waiting(user, payload.approval, ctx).usernames.length) throw new CreateError(409, 'Chưa có ai duyệt được phiếu của bạn. Nhờ Nhân Sự hoặc Quản Trị Viên khai người duyệt ở Công & Phép → Cấu Hình → Quy Trình Duyệt');
       // Các trường máy chủ tự tính hoặc chỉ để hiển thị: không nhận từ trình duyệt.
-      for (const k of [...(valid.unit === 'DAY' ? ['hours'] : []), 'note', 'cancelledAt', 'effects', 'tracked', 'employeeName', 'employeeDept', 'myAction', 'waitingFor', 'waitingStep', 'waitingHr', 'waitingUsernames']) delete payload[k];
+      for (const k of [...(valid.unit === 'DAY' ? ['hours'] : []), 'note', 'cancelledAt', 'effects', 'tracked', 'keptDays', 'dayReview', 'employeeName', 'employeeDept', 'myAction', 'waitingFor', 'waitingStep', 'waitingHr', 'waitingUsernames']) delete payload[k];
       delete payload.compHours;
       if (valid.compHours) { // nghỉ bù: quỹ phải còn đủ vào ngày nghỉ, tính cả các đơn đang chờ duyệt
         const ot = require('./overtime');

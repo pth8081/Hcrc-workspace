@@ -15835,12 +15835,24 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.16 — Nhân Sự chốt ca ngày lễ, cộng phép, xác nhận ngày nghỉ; phụ lục đổi lương (31/12/2026)
+
+- **Ca ngày lễ ở siêu thị** (Công & Phép → Quản Lý → ⏱️ Chốt Làm Thêm, lọc Loại "Ca ngày lễ"): nhân viên có ca và có chấm công vào ngày lễ thì tự có một dòng chờ chốt, không phải nộp đơn. Nhân Sự chọn **💰 Tính Lương**, **🌴 Nghỉ Bù** hoặc **🏖️ Cộng Phép** cho từng người hoặc nhiều người một lượt. Hệ thống không tự trả gì khi chưa chốt. Ca đêm chỉ tính phần giờ nằm trong ngày lễ.
+- **Thay cách của v33.15**: hai ô ca ngày lễ ở Cấu Hình Lương đã bỏ. Hệ số nằm ở Cấu Hình → 📐 Hệ Số Làm Thêm, dòng **"Ngày lễ, làm theo ca (siêu thị)"**, mặc định 3, là phần trả **thêm** ngoài lương tháng. Chia được theo khung giờ và ngày áp dụng.
+- **Cộng Phép** (cả đơn làm thêm của HO và siêu thị): số ngày = giờ nhân hệ số, chia số giờ một ngày công (8). Ví dụ 4 giờ hệ số 2 được 1 ngày. Muốn cộng theo giờ thực tế thì đổi ở Hệ Số Làm Thêm, mục cách tính giờ nghỉ bù; mục này dùng chung cho Nghỉ Bù và Cộng Phép. Phép vào quỹ của năm bấm chốt, tách khỏi cột Cộng Thêm nên up file phép không làm mất. Mở lại đơn thì trừ ra; đã nghỉ mất số phép đó thì không mở lại được.
+- **Nhân Sự xác nhận ngày tính nghỉ**: duyệt bước cuối đơn nghỉ cả ngày (phép năm, nghỉ bù, không lương), cửa sổ duyệt hiện từng ngày kèm ca, hệ thống tick sẵn; Nhân Sự bỏ hoặc thêm ngày thì bắt buộc ghi lý do. Ngày bỏ ra vẫn giữ ca đi làm. Phiếu in ghi rõ số ngày ban đầu.
+- **⚠️ Cảnh Báo Sửa Công** (Quản Lý): lưu mọi lần người có quyền Tự Sửa Công sửa công, phép của chính mình; lọc theo ngày, người, trạng thái; xuất Excel. Người Nhân Sự khác bấm Đã Xem và ghi chú, không tự xác nhận của mình được. Danh sách bắt đầu từ bản này.
+- **Phụ lục đổi lương** (Hợp Đồng Lao Động → chi tiết → Bổ Sung Thay Đổi, tick "Đổi lương cơ bản"): lương cơ bản tự đổi, áp cho **cả tháng** có ngày hiệu lực, tháng trước giữ mức cũ. Ngày hiệu lực ở tháng sau thì chờ tới tháng đó mới đổi. Người có quyền Quản Lý Hợp Đồng nhận thông báo, kèm tên kỳ lương đã duyệt theo mức cũ nếu có. Lịch sử các lần đổi hiện ngay trong hợp đồng. Lương đóng BHXH và phụ cấp không tự đổi, Nhân Sự sửa tay.
+- Người nghỉ việc hai lần, hoặc nghỉ khi hợp đồng mới chưa tới ngày hiệu lực: tháng cuối tính theo đúng hợp đồng đang làm.
+
+**Triển khai**: copy code, `pm2 restart`, không chạy SQL, không đổi `.env`. Ca ngày lễ được lấy từ đầu tháng cài bản này. Nếu đã bật tiền ca lễ ở v33.15 thì tính lại kỳ lương chưa duyệt sau khi chốt ở Chốt Làm Thêm.
+
 ## v33.15 — Công, phép, lương: các quy tắc do Nhân Sự cấu hình (30/12/2026)
 
 - **Vắng không có đơn** (Công & Phép → Quản Lý → 🚫 Vắng Không Đơn): hệ thống không tự trừ lương. Hết hạn giải trình, Nhân Sự chọn từng ngày hoặc nhiều ngày rồi bấm **Trừ Lương** hoặc **Không Trừ**, bắt buộc ghi lý do; nhân viên nhận thông báo. Trừ lương tính như một ngày nghỉ không lương. Bỏ quyết định được tới khi kỳ lương chốt. Sau đó có đơn nghỉ được duyệt cho ngày này thì ngày công theo đơn.
 - **Siêu thị nghỉ phép năm, nghỉ bù, không lương** (Cấu Hình → 🌴 Quy Định Phép): **mặc định tính theo lịch ca**, ngày có ca thì trừ, kể cả thứ 7, chủ nhật; ngày lịch ca nghỉ thì không trừ; tuần chưa xếp lịch tính thứ 2 – thứ 6. Đổi lại cách cũ được ở cùng màn. Đơn đã nộp giữ nguyên số ngày.
 - **Cho phép hoặc chặn nghỉ thứ 7, chủ nhật có ca**: chọn chung, và chọn siêu thị áp dụng ngược lại. Mặc định cho phép. Nghỉ ốm, thai sản, cưới, tang không bị chặn.
-- **Tiền làm ca ngày lễ ở siêu thị** (Lương → ⚙️ Cấu Hình Lương): **mặc định tắt**. Bật thì mỗi ca lễ có phân ca và có chấm công được trả **thêm** số ngày lương cấu hình (mặc định 3), ngoài lương tháng. Vào làm ngày lễ mà không có ca thì phải có đơn làm thêm. Kế toán nên xác nhận hệ số trước khi bật.
+- **Tiền làm ca ngày lễ ở siêu thị** (đã thay bằng cách chốt từng ca từ v33.16) (Lương → ⚙️ Cấu Hình Lương): **mặc định tắt**. Bật thì mỗi ca lễ có phân ca và có chấm công được trả **thêm** số ngày lương cấu hình (mặc định 3), ngoài lương tháng. Vào làm ngày lễ mà không có ca thì phải có đơn làm thêm. Kế toán nên xác nhận hệ số trước khi bật.
 - **Không trích bảo hiểm khi nghỉ từ mấy ngày**: cấu hình ở cùng màn, mặc định 14; đặt 0 là luôn trích.
 - **Nhân Sự không tự sửa công và quỹ phép của mình** (kể cả up phép bằng file). Quyền mới **⚠️ Tự Sửa Công Của Mình** cho phép sửa; mỗi lần sửa báo cho người duyệt công của họ, những người Quản Lý Chấm Công khác và ghi nhật ký.
 

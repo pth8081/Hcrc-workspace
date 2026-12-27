@@ -882,6 +882,34 @@ function canApproveLeaveRequest(approver, allUsers, employeeProfileUsername) {
   return isManagerOf(approver.username, employeeProfileUsername, allUsers);
 }
 
+// ----- Nhân Sự xác nhận lại ngày nào tính nghỉ trước khi duyệt (v33.16). Chỉ đơn nghỉ cả ngày loại phép năm, nghỉ bù, không lương.
+const canReviewLeaveDays = (leave) => (leave.unit || 'DAY') === 'DAY' && ['ANNUAL', 'COMP', 'UNPAID'].includes(leave.leaveType) && !isHourlyLeave(leave);
+// Từng ngày của đơn: on = đang tính nghỉ; credit = số ngày trừ nếu tính.
+function leaveDayPlan(leave, { publicHolidays, attendanceHoConfig, shiftTemplates, shiftRoster } = {}) {
+  const sat = new Map((leave.saturdayDays || []).map((d, i) => [d, Number(leave.saturdayCredits?.[i]) || 1]));
+  return listDatesInRange(leave.fromDate, leave.toDate).map(day => {
+    const holiday = isHolidayDate(day, publicHolidays), weekend = isWeekendDate(day), roster = (shiftRoster || []).find(r => r.employeeCode === leave.employeeCode && r.workDate === day && r.status !== 'CANCELLED');
+    const credit = weekend ? sat.get(day) || (leave.workModel === 'OFFICE_HOURS' && saturdayCredit(leave.saturdayDept, day, attendanceHoConfig)) || 1 : 1;
+    return { day, holiday, on: !holiday && (weekend ? sat.has(day) : !(leave.offDays || []).includes(day)), credit, shift: roster ? resolveDayShift('SHIFT_BASED', day, roster, { shiftTemplates })?.label || 'Có ca' : '', rostered: !!roster };
+  });
+}
+// picked: các ngày Nhân Sự chọn tính nghỉ. → phần sửa trên đơn, hoặc null nếu không khác đề xuất.
+function reviewLeaveDays(leave, picked, reason, actor, data) {
+  if (!canReviewLeaveDays(leave)) throw new HttpError(400, 'Loại đơn này không chọn lại từng ngày được');
+  const plan = leaveDayPlan(leave, data), want = new Set((Array.isArray(picked) ? picked : []).map(String)), known = new Set(plan.filter(d => !d.holiday).map(d => d.day));
+  if ([...want].some(d => !known.has(d))) throw new HttpError(400, 'Có ngày không thuộc đơn này hoặc là ngày lễ');
+  if (!want.size) throw new HttpError(400, 'Phải chọn ít nhất một ngày tính nghỉ. Không ngày nào thì hãy Từ Chối đơn');
+  if (plan.every(d => d.on === want.has(d.day))) return null;
+  const why = String(reason || '').trim().slice(0, 300); if (!why) throw new HttpError(400, 'Vui lòng nhập lý do đổi ngày tính nghỉ');
+  const on = plan.filter(d => want.has(d.day)), weekend = on.filter(d => isWeekendDate(d.day)), daysCount = Math.round(on.reduce((s, d) => s + d.credit, 0) * 100) / 100;
+  return {
+    daysCount, offDays: plan.filter(d => !d.holiday && !isWeekendDate(d.day) && !want.has(d.day)).map(d => d.day), saturdayDays: weekend.map(d => d.day), saturdayCredits: weekend.map(d => d.credit),
+    ...(leave.leaveType === 'COMP' ? { compHours: Math.round(daysCount * (Number(data?.attendanceHoConfig?.standardHoursPerDay) || 8) * 100) / 100 } : {}),
+    keptDays: plan.filter(d => d.rostered && !want.has(d.day)).map(d => d.day), // ngày không tính nghỉ mà có ca: vẫn đi làm, không huỷ ca
+    dayReview: { by: actor.username, name: actor.name || actor.username, at: nowVN(), reason: why, before: leave.daysCount, after: daysCount }
+  };
+}
+
 function applyApproveLeaveRequest(request, actorUsername, actorName, shiftRosterList) {
   if (request.status !== 'PENDING') throw new HttpError(400, 'Đơn nghỉ phép không còn ở trạng thái chờ duyệt');
   const updated = Object.assign({}, request, {
@@ -928,7 +956,7 @@ function applyCancelLeaveRequest(request, actorUsername) {
 // ở đây là ATOMIC — điểm gác THẬT duy nhất, không chỉ dựa vào 1 lượt kiểm tra sơ bộ trước đó.
 function deductLeaveBalance(balance, daysCount) {
   const usedDays = round4((balance.usedDays || 0) + daysCount);
-  const limit = (balance.totalDays || 0) + (balance.extraDays || 0) + (balance.carryDays || 0); // gồm phép cộng thêm và phép năm trước chuyển sang
+  const limit = (balance.totalDays || 0) + (balance.extraDays || 0) + require('./annualLeave').otDaysOf(balance) + (balance.carryDays || 0); // gồm phép cộng thêm và phép năm trước chuyển sang
   if (usedDays > limit + 0.01) {
     throw new HttpError(409, `Duyệt đơn này sẽ vượt quá quỹ phép năm còn lại (đã dùng ${balance.usedDays || 0}/${limit} ngày, đơn này xin thêm ${daysCount} ngày) — kiểm tra lại các đơn khác đang chờ duyệt của nhân viên này trước khi duyệt tiếp.`);
   }
@@ -1243,7 +1271,7 @@ module.exports = {
   nowVN,
   WORK_MODELS, ATTENDANCE_RECORD_TYPES, LEAVE_TYPES, LEAVE_STATUSES, ROSTER_STATUSES, SWAP_STATUSES,
   resolveWorkModelForEmployeeCode, findCompletedOffboardingForProfile, isHolidayDate, assertNoSettledOvertime, isWeekendDate, localDateStr, timeStrToMinutes, minutesOfDay,
-  assertMayEditOwn, decideAbsence, absenceHasClock, MAX_PLAN_DAYS, planText, buildPlan, plannedRecord, approvedPlans, cancelPlan, explainMinutes, ROSTER_OFF_NOTE, resolveDayShift, workBlocks, manualLeavePay, leaveAffectsPay, leaveMinutes, assertNoLeaveOverlap, weekRange, assignPunches, dayParts, relMinutes, emptyClockDay, saturdayGroupOf, saturdayCredit, stampDayCredit, assertStandardDaysChange, cleanSaturdayGroups, assertSplitShifts, applyClockDay, buildExplain, explainCovers, decideExplain, absentRecord,
+  assertMayEditOwn, decideAbsence, absenceHasClock, canReviewLeaveDays, leaveDayPlan, reviewLeaveDays, MAX_PLAN_DAYS, planText, buildPlan, plannedRecord, approvedPlans, cancelPlan, explainMinutes, ROSTER_OFF_NOTE, resolveDayShift, workBlocks, manualLeavePay, leaveAffectsPay, leaveMinutes, assertNoLeaveOverlap, weekRange, assignPunches, dayParts, relMinutes, emptyClockDay, saturdayGroupOf, saturdayCredit, stampDayCredit, assertStandardDaysChange, cleanSaturdayGroups, assertSplitShifts, applyClockDay, buildExplain, explainCovers, decideExplain, absentRecord,
   defaultAttendanceRecord, applyClockPunch, assertValidManualAttendanceEdit, applyManualAttendanceEdit,
   computeAnnualLeaveDays, defaultLeaveBalance, ensureLeaveBalanceForYear, computeLeavePayoutInfo,
   assertValidLeaveRequest, isHourlyLeave, countLeaveDaysExcludingRestDays, defaultLeaveRequest, canApproveLeaveRequest,

@@ -134,10 +134,10 @@ function renderHrAttendanceModule() {
 PANE_GROUPS.hrAttendance = {
   barId: 'hacManagePaneBar', rootId: 'hacViewManage', tab: () => activeHrAttendanceView,
   panes: {
-    MANAGE: [['ATTENDANCE', '🕐 Bảng Công'], ['OTSETTLE', '⏱️ Chốt Làm Thêm'], ['ABSENCE', '🚫 Vắng Không Đơn'], ['LEAVEREQ', '📄 Đơn Nghỉ'], ['LEAVE', '🌴 Nghỉ Phép & Nghỉ Bù'], ['OTCOMP', '🌙 Quỹ Nghỉ Bù'], ['PUNCH', '🧾 Lượt Chấm Gốc']],
+    MANAGE: [['ATTENDANCE', '🕐 Bảng Công'], ['OTSETTLE', '⏱️ Chốt Làm Thêm'], ['ABSENCE', '🚫 Vắng Không Đơn'], ['LEAVEREQ', '📄 Đơn Nghỉ'], ['LEAVE', '🌴 Nghỉ Phép & Nghỉ Bù'], ['OTCOMP', '🌙 Quỹ Nghỉ Bù'], ['PUNCH', '🧾 Lượt Chấm Gốc'], ['SELFEDIT', '⚠️ Cảnh Báo Sửa Công']],
     CONFIG: [['HOURS', '🏢 Giờ Hành Chính'], ['SATURDAY', '📅 Làm Thứ 7'], ['HOLIDAYS', '🎉 Ngày Lễ'], ['SHIFT', '🕒 Mẫu Ca'], ['POLICY', '🌴 Quy Định Phép'], ['LEAVETYPE', '🗂️ Loại Nghỉ'], ['FLOW', '✅ Quy Trình Duyệt'], ['OTCONFIG', '📐 Hệ Số Làm Thêm'], ['DEVICE', '🔗 Máy Chấm Công']]
   },
-  onShow: { ABSENCE: () => loadHacAbsences(), LEAVEREQ: () => loadHacLeaveFiling(), LEAVE: () => loadHacMgrLeave(), POLICY: () => loadHacPolicy(), LEAVETYPE: () => loadHacLeaveTypes(), FLOW: () => loadHacFlow(), OTSETTLE: () => loadHacOtSettle(), OTCOMP: () => loadHacOtComp(), OTCONFIG: () => loadHacOtConfig() }
+  onShow: { ABSENCE: () => loadHacAbsences(), SELFEDIT: () => loadHacSelfEdits(), LEAVEREQ: () => loadHacLeaveFiling(), LEAVE: () => loadHacMgrLeave(), POLICY: () => loadHacPolicy(), LEAVETYPE: () => loadHacLeaveTypes(), FLOW: () => loadHacFlow(), OTSETTLE: () => loadHacOtSettle(), OTCOMP: () => loadHacOtComp(), OTCONFIG: () => loadHacOtConfig() }
 };
 // Điện thoại: mỗi dòng của các bảng này hiện thành một thẻ, nút bấm nằm ngay trong thẻ (kiểu .hws-cards ở app.css). Nhãn từng dòng lấy từ tiêu đề cột.
 const HAC_CARD_TABLES = ['hacSelfAttendanceBody', 'hacSelfLeaveRequestBody', 'hacPlanBody', 'hacOtSelfBody', 'hacSelfRosterBody', 'hacApproveLeaveBody', 'hacExplainBody', 'hacOtPendingBody', 'hacSwapBody'];
@@ -427,20 +427,46 @@ function hacApplyLeaveRequestUpdate(item) {
   if (idx >= 0) DB.leaveRequests[idx] = item; else DB.leaveRequests.unshift(item);
 }
 
-function approveHacLeaveRequest(id) {
+// Nhân Sự duyệt bước cuối: xem và chọn lại ngày nào tính nghỉ (v33.16).
+const HAC_REVIEW_TYPES = ['ANNUAL', 'COMP', 'UNPAID'];
+let hacReviewDays = null;
+async function loadHacReviewDays(r) {
+  if (!currentUser?.perms?.hrAttendanceManage || (r.unit || 'DAY') !== 'DAY' || !HAC_REVIEW_TYPES.includes(r.leaveType)) return null;
+  const res = await fetch(`/api/records/leaveRequests/${r.id}/days`); if (res.status === 401) { handleSessionExpired(); return null; }
+  const d = await res.json().catch(() => ({})); if (!res.ok) throw new Error(d.error || 'Không tải được các ngày nghỉ');
+  return d.canReview ? d.days : null;
+}
+const hacReviewHTML = (days) => `<div class="mt-3 border rounded p-2 text-left"><b>Ngày nào tính nghỉ</b> <span class="text-gray-600">Hệ thống tick sẵn, bạn đổi được trước khi duyệt</span>
+  <div class="max-h-60 overflow-y-auto mt-1">${days.map(d => `<label class="flex items-center gap-2 py-1 border-b"><input type="checkbox" class="hacRvDay" value="${d.day}" data-op-change="drawHacReviewSum" ${d.on ? 'checked' : ''} ${d.holiday ? 'disabled' : ''}><span class="w-40">${hacDayLabel(d.day)}</span><span class="text-gray-600">${d.holiday ? 'Ngày lễ, không tính' : `${d.shift ? escapeHtml(d.shift) : 'Không có ca'}${d.credit !== 1 ? `, ${hacNum(d.credit)} công` : ''}`}</span></label>`).join('')}</div>
+  <p id="hacRvSum" class="font-bold mt-2"></p><input type="text" id="hacRvReason" maxlength="300" placeholder="Lý do đổi (bắt buộc khi khác đề xuất)" aria-label="Lý do đổi ngày tính nghỉ" class="hidden w-full border p-1.5 rounded mt-1"></div>`;
+const hacReviewPicked = () => [...document.querySelectorAll('.hacRvDay:checked')].map(el => el.value);
+function drawHacReviewSum() {
+  if (!hacReviewDays) return; const on = new Set(hacReviewPicked()), sum = hacReviewDays.filter(d => on.has(d.day)).reduce((s, d) => s + d.credit, 0), old = hacReviewDays.filter(d => d.on).reduce((s, d) => s + d.credit, 0), changed = hacReviewDays.some(d => d.on !== on.has(d.day));
+  document.getElementById('hacRvSum').textContent = `Tính nghỉ ${hacNum(sum)} ngày${changed ? ` (hệ thống đề xuất ${hacNum(old)} ngày)` : ''}`; document.getElementById('hacRvReason').classList.toggle('hidden', !changed);
+}
+async function approveHacLeaveRequest(id, keep = null) {
   const r = (DB.leaveRequests || []).find(x => x.id === id);
   if (!r) return;
+  try { hacReviewDays = await loadHacReviewDays(r); } catch (err) { return alert('⛔ ' + err.message); }
   showConfirmModal({
     title: 'Xác Nhận Phê Duyệt',
-    bodyHTML: `${r.myAction === 'SUBSTITUTE' ? `Đơn này đang chờ <b>${escapeHtml(r.waitingFor)}</b>. Bạn đang duyệt thay bước này.<br>` : ''}Bạn có chắc chắn muốn <b>duyệt</b> đơn nghỉ phép của <b>${escapeHtml(`${r.employeeCode} ${r.employeeName || ''}`.trim())}</b> (${escapeHtml(formatDateVN(r.fromDate))} → ${escapeHtml(formatDateVN(r.toDate))}) không?`,
+    bodyHTML: `${r.myAction === 'SUBSTITUTE' ? `Đơn này đang chờ <b>${escapeHtml(r.waitingFor)}</b>. Bạn đang duyệt thay bước này.<br>` : ''}Bạn có chắc chắn muốn <b>duyệt</b> đơn nghỉ phép của <b>${escapeHtml(`${r.employeeCode} ${r.employeeName || ''}`.trim())}</b> (${escapeHtml(formatDateVN(r.fromDate))} → ${escapeHtml(formatDateVN(r.toDate))}) không?${hacReviewDays ? hacReviewHTML(hacReviewDays) : ''}`,
     confirmLabel: 'Duyệt',
-    onConfirm: () => approveHacLeaveRequestConfirmed(id)
+    onConfirm: () => {
+      if (!hacReviewDays) return approveHacLeaveRequestConfirmed(id);
+      const days = hacReviewPicked(), dayReason = document.getElementById('hacRvReason').value.trim(), changed = hacReviewDays.some(d => d.on !== days.includes(d.day));
+      const bad = !days.length ? 'Phải chọn ít nhất một ngày tính nghỉ. Không ngày nào thì hãy Từ Chối đơn.' : changed && !dayReason ? 'Vui lòng nhập lý do đổi ngày tính nghỉ.' : '';
+      if (bad) { alert('⛔ ' + bad); return approveHacLeaveRequest(id, days); } // mở lại, giữ các ngày vừa chọn
+      return approveHacLeaveRequestConfirmed(id, { days, dayReason });
+    }
   });
+  if (keep && hacReviewDays) document.querySelectorAll('.hacRvDay').forEach(el => { el.checked = keep.includes(el.value); });
+  drawHacReviewSum();
 }
-async function approveHacLeaveRequestConfirmed(id) {
+async function approveHacLeaveRequestConfirmed(id, body = {}) {
   if (!(await approvalAuthReady())) return;
   try {
-    const result = await callRecordAction('leaveRequests', id, 'approve', {});
+    const result = await callRecordAction('leaveRequests', id, 'approve', body);
     hacApplyLeaveRequestUpdate(result.item);
     if (result.nextStep) emailHacLeaveApprovers(result.item, { name: result.item.employeeName || result.item.employeeCode, dept: result.item.employeeDept }, result.item.waitingHr ? 'Nhân Sự duyệt' : `Bước ${result.item.waitingStep}`);
     await initDatabase(currentUser);
@@ -1611,7 +1637,7 @@ async function hacOtApi(path, method = 'GET', body) {
   return json;
 }
 const HAC_OT_WISH = { PAY: 'Tính lương', COMP: 'Nghỉ bù' };
-const HAC_OT_DAY_TYPES = { HOLIDAY: 'ngày lễ', SATURDAY: 'thứ 7', REST: 'ngày nghỉ', WORKDAY: 'ngày thường' };
+const HAC_OT_DAY_TYPES = { HOLIDAY_SHIFT: 'ca ngày lễ', HOLIDAY: 'ngày lễ', SATURDAY: 'thứ 7', REST: 'ngày nghỉ', WORKDAY: 'ngày thường' };
 const hacOtRange = (r) => `${r.startTime} – ${r.endTime}${r.endTime <= r.startTime ? ' (hôm sau)' : ''}`;
 const hacOtRates = (bands) => (bands || []).map(b => `× ${hacNum(b.rate)} <span class="text-gray-600">${HAC_OT_DAY_TYPES[b.dayType] || ''}${bands.length > 1 ? `, ${hacNum(b.minutes / 60)} giờ` : ''}</span>`).join('<br>') || '—';
 function hacOtStatusChip(r) {
@@ -1620,9 +1646,11 @@ function hacOtStatusChip(r) {
 function hacOtResultText(r) {
   if (r.status === 'REJECTED') return r.rejectReason || '';
   if (r.status !== 'SETTLED') return '';
+  if (r.settlement === 'LEAVE') return `🏖️ Cộng ${hacNum(r.leaveDays)} ngày phép năm ${r.leaveYear}`;
   return r.settlement === 'PAY' ? `💰 Tính lương tháng ${r.payMonth.split('-').reverse().join('/')}` : `🌴 Cộng ${hacNum(r.compHours)} giờ nghỉ bù${r.compExpiresOn ? `, hạn ${formatDateVN(r.compExpiresOn)}` : ''}`;
 }
 const hacOtBtn = (op, args, cls, label, title = '') => `<button type="button" data-op="${op}" ${args.map((a, i) => `data-arg${i}="${escapeHtml(String(a))}"`).join(' ')} ${title ? `title="${escapeHtml(title)}" aria-label="${escapeHtml(title)}"` : ''} class="${cls} px-2 py-1 rounded text-[11px] font-bold whitespace-nowrap">${label}</button>`;
+const hacIsHolidayShift = (r) => r.kind === 'HOLIDAY_SHIFT', HAC_OT_ACTIONS = { PAY: 'TÍNH LƯƠNG', COMP: 'NGHỈ BÙ', LEAVE: 'CỘNG PHÉP' };
 const hacOtPrintBtn = (r) => hacOtBtn('viewHacOvertimeSlip', [r.id], 'bg-white border hover:bg-gray-50', '🖨️ In Phiếu');
 
 // ----- Của Tôi -----
@@ -1711,7 +1739,7 @@ function initHacOtSettleFilters() {
     from.value = hacLocalDay(new Date(now.getFullYear(), now.getMonth() - 1, 1));
   }
 }
-const hacOtsQuery = () => new URLSearchParams([['from', 'hacOtsFrom'], ['to', 'hacOtsTo'], ['status', 'hacOtsStatus'], ['dept', 'hacOtsDept'], ['q', 'hacOtsQ']].map(([k, id]) => [k, document.getElementById(id).value.trim()]));
+const hacOtsQuery = () => new URLSearchParams([['from', 'hacOtsFrom'], ['to', 'hacOtsTo'], ['status', 'hacOtsStatus'], ['kind', 'hacOtsKind'], ['dept', 'hacOtsDept'], ['q', 'hacOtsQ']].map(([k, id]) => [k, document.getElementById(id).value.trim()]));
 async function loadHacOtSettle() {
   const seq = ++hacOtSeq, body = document.getElementById('hacOtsBody'), empty = document.getElementById('hacOtsEmpty');
   empty.textContent = '⏳ Đang tải...';
@@ -1722,21 +1750,21 @@ async function loadHacOtSettle() {
   const deptEl = document.getElementById('hacOtsDept'), keep = deptEl.value, s = d.summary;
   deptEl.innerHTML = '<option value="">-- Tất cả --</option>' + d.depts.map(x => `<option value="${escapeHtml(x)}">${escapeHtml(x)}</option>`).join('');
   deptEl.value = keep;
-  document.getElementById('hacOtsStats').innerHTML = hacStat('bg-amber-50', 'Chờ chốt', s.waiting) + hacStat('bg-gray-50', 'Chờ quản lý duyệt', s.pending) + hacStat('bg-green-50', 'Đã chốt tính lương', `${hacNum(s.pay)} giờ quy đổi`) + hacStat('bg-blue-50', 'Đã chốt nghỉ bù', `${hacNum(s.comp)} giờ`);
+  document.getElementById('hacOtsStats').innerHTML = hacStat('bg-amber-50', 'Chờ chốt', s.waiting) + hacStat('bg-gray-50', 'Chờ quản lý duyệt', s.pending) + hacStat('bg-green-50', 'Đã chốt tính lương', `${hacNum(s.pay)} giờ quy đổi`) + hacStat('bg-blue-50', 'Đã chốt nghỉ bù', `${hacNum(s.comp)} giờ`) + hacStat('bg-amber-50', 'Đã chốt cộng phép', `${hacNum(s.leave)} ngày`);
   empty.textContent = d.rows.length ? '' : 'Không có đơn nào khớp.';
   document.getElementById('hacOtsAll').checked = false;
   const clock = (day, m) => { if (m == null) return '—'; const x = ((m % 1440) + 1440) % 1440; return `${String(Math.floor(x / 60)).padStart(2, '0')}:${String(x % 60).padStart(2, '0')}${m >= 1440 ? ' (hôm sau)' : m < 0 ? ' (hôm trước)' : ''}`; };
   body.innerHTML = d.rows.map(r => {
     const x = r.result || r.actual, p = x?.presence, open = hacOtSettleCan && r.status === 'APPROVED' && r.over && !r.own, ok = open && x?.hours > 0;
     const actions = r.own && r.status === 'APPROVED' ? '<span class="text-gray-600">Đơn của bạn, người khác chốt</span>'
-      : open ? `${ok ? hacOtBtn('settleHacOt', [r.id, 'PAY'], 'bg-teal-600 text-white hover:bg-teal-700', '💰 Tính Lương') + ' ' + hacOtBtn('settleHacOt', [r.id, 'COMP'], 'bg-blue-600 text-white hover:bg-blue-700', '🌴 Nghỉ Bù') : ''} ${hacOtBtn('openHacOtManual', [r.id], 'bg-white border hover:bg-gray-50', '✍️ Nhập Giờ')} ${hacInfoBtn('OT', r.id, r)} ${hacOtBtn('settleHacOt', [r.id, 'REJECT'], 'bg-red-600 text-white hover:bg-red-700', '⛔', 'Từ chối')}`
+      : open ? `${ok ? hacOtBtn('settleHacOt', [r.id, 'PAY'], 'bg-teal-600 text-white hover:bg-teal-700', '💰 Tính Lương') + ' ' + hacOtBtn('settleHacOt', [r.id, 'COMP'], 'bg-blue-600 text-white hover:bg-blue-700', '🌴 Nghỉ Bù') + ' ' + hacOtBtn('settleHacOt', [r.id, 'LEAVE'], 'bg-amber-600 text-white hover:bg-amber-700', '🏖️ Cộng Phép') : ''} ${hacOtBtn('openHacOtManual', [r.id], 'bg-white border hover:bg-gray-50', '✍️ Nhập Giờ')} ${hacIsHolidayShift(r) ? '' : hacInfoBtn('OT', r.id, r)} ${hacOtBtn('settleHacOt', [r.id, 'REJECT'], 'bg-red-600 text-white hover:bg-red-700', '⛔', 'Từ chối')}`
         : r.status === 'APPROVED' ? '<span class="text-gray-600">Chưa qua giờ làm thêm</span>' : `${hacOtStatusChip(r)}<br>${escapeHtml(hacOtResultText(r))} ${r.status === 'SETTLED' && hacOtSettleCan && !r.own ? hacOtBtn('reopenHacOt', [r.id], 'bg-gray-200 text-gray-800 hover:bg-gray-300', '↩️ Mở Lại') : ''}`;
     return `<tr class="border-b hover:bg-gray-50 align-top"><td class="p-2">${ok && !p?.odd && !p?.atShiftEnd ? `<input type="checkbox" class="hacOtsPick" value="${r.id}" data-op-change="updateHacOtsBar" aria-label="Chọn đơn ${escapeHtml(r.employeeCode)}">` : ''}</td>
-      <td class="p-2"><b class="font-mono">${escapeHtml(r.employeeCode)}</b> ${escapeHtml(r.name)}<br><span class="text-gray-600">${escapeHtml(r.dept)}</span></td><td class="p-2 whitespace-nowrap">${hacDayLabel(r.workDate)}</td>
+      <td class="p-2"><b class="font-mono">${escapeHtml(r.employeeCode)}</b> ${escapeHtml(r.name)}<br><span class="text-gray-600">${escapeHtml(r.dept)}</span></td><td class="p-2 whitespace-nowrap">${hacDayLabel(r.workDate)}${hacIsHolidayShift(r) ? `<br>${hacChip('r', '🎉 Ca ngày lễ')}` : ''}</td>
       <td class="p-2">${hacOtRange(r)}${r.breakMinutes ? `<br><span class="text-gray-600">nghỉ ${r.breakMinutes} phút</span>` : ''}<br><span class="text-gray-600">${escapeHtml(r.content)}</span>${hacInfoBlock(r)}</td>
       <td class="p-2 whitespace-nowrap">${r.result?.manual ? `Nhập tay ${r.result.manual.startTime} – ${r.result.manual.endTime}` : p ? `${clock(r.workDate, p.from)} – ${clock(r.workDate, p.to)}` : '—'}</td>
       <td class="p-2">${x ? `${hacNum(x.hours)} giờ` : '—'}${(x?.warnings || []).map(w => `<br>${hacChip('a', escapeHtml(w))}`).join('')}</td><td class="p-2">${x ? hacOtRates(x.bands) : '—'}</td><td class="p-2 font-bold">${x ? `${hacNum(x.weighted)} giờ` : '—'}</td>
-      <td class="p-2">${HAC_OT_WISH[r.wish] || ''}</td><td class="p-2 space-y-1">${actions} ${hacOtPrintBtn(r)}</td></tr>`;
+      <td class="p-2">${hacIsHolidayShift(r) ? '<span class="text-gray-600">Tự lấy từ lịch ca</span>' : HAC_OT_WISH[r.wish] || ''}</td><td class="p-2 space-y-1">${actions} ${hacOtPrintBtn(r)}</td></tr>`;
   }).join('');
   updateHacOtsBar();
 }
@@ -1773,11 +1801,11 @@ async function settleHacOt(id, action) {
     if (reason) await runHacOtSettle([{ id: r.id }], action, reason);
     return;
   }
-  if (confirm(`Chốt ${action === 'PAY' ? 'TÍNH LƯƠNG' : 'NGHỈ BÙ'} cho ${r.name}, ngày ${formatDateVN(r.workDate)}: ${hacNum(r.actual.hours)} giờ, quy đổi ${hacNum(r.actual.weighted)} giờ?`)) await runHacOtSettle([{ id: r.id }], action);
+  if (confirm(`Chốt ${HAC_OT_ACTIONS[action]} cho ${r.name}, ngày ${formatDateVN(r.workDate)}: ${hacNum(r.actual.hours)} giờ, quy đổi ${hacNum(r.actual.weighted)} giờ?`)) await runHacOtSettle([{ id: r.id }], action);
 }
 async function settleHacOtPicked(action) {
   const ids = hacOtsPicked();
-  if (ids.length && confirm(`Chốt ${action === 'PAY' ? 'TÍNH LƯƠNG' : 'NGHỈ BÙ'} cho ${ids.length} đơn đã chọn?`)) await runHacOtSettle(ids.map(id => ({ id })), action);
+  if (ids.length && confirm(`Chốt ${HAC_OT_ACTIONS[action]} cho ${ids.length} đơn đã chọn?`)) await runHacOtSettle(ids.map(id => ({ id })), action);
 }
 function openHacOtManual(id) {
   const r = hacOtSettleRows.find(x => x.id === Number(id));
@@ -1785,7 +1813,7 @@ function openHacOtManual(id) {
   hacOtManualId = r.id;
   document.getElementById('hacOtmInfo').textContent = `${r.employeeCode} ${r.name}, ngày ${formatDateVN(r.workDate)}. Đăng ký ${hacOtRange(r)}. Giờ nhập phải nằm trong giờ đăng ký.`;
   document.getElementById('hacOtmFrom').value = r.startTime; document.getElementById('hacOtmTo').value = r.endTime;
-  document.getElementById('hacOtmReason').value = ''; document.getElementById('hacOtmAction').value = r.wish;
+  document.getElementById('hacOtmReason').value = ''; document.getElementById('hacOtmAction').value = r.wish || 'PAY';
   document.getElementById('hacOtManualModal').classList.remove('hidden');
 }
 function closeHacOtManual() { document.getElementById('hacOtManualModal').classList.add('hidden'); }
@@ -1855,7 +1883,7 @@ function buildHacLeaveSlipHTML(r) {
     approvedNote: { PENDING: '⏳ Đang chờ duyệt', APPROVED: '✅ Đã duyệt', REJECTED: '⛔ Đã từ chối', CANCELLED: '🚫 Đơn đã huỷ' }[r.status] || '',
     bodyHTML: `<table class="as-field-table">
       ${row('Mã phiếu:', `NP-${r.id}`)}${row('Nhân viên:', `${escapeHtml(r.employeeCode)} — ${escapeHtml(name)}`)}${row('Chức danh, đơn vị:', escapeHtml([r.employeeJobTitle || getUserJobTitle(r.creator), r.employeeDept || who?.dept].filter(Boolean).join(' — ')))}
-      ${row('Loại nghỉ:', escapeHtml(hacLeaveName(r)))}${row('Thời gian nghỉ:', r.fromDate === r.toDate ? `Ngày ${formatDateVN(r.fromDate)}` : `Từ ngày ${formatDateVN(r.fromDate)} đến ngày ${formatDateVN(r.toDate)}`)}${row('Khung giờ:', r.startTime ? escapeHtml(`${r.startTime} – ${r.endTime}`) : '')}${row('Số ngày:', hacNum(r.daysCount))}
+      ${row('Loại nghỉ:', escapeHtml(hacLeaveName(r)))}${row('Thời gian nghỉ:', r.fromDate === r.toDate ? `Ngày ${formatDateVN(r.fromDate)}` : `Từ ngày ${formatDateVN(r.fromDate)} đến ngày ${formatDateVN(r.toDate)}`)}${row('Khung giờ:', r.startTime ? escapeHtml(`${r.startTime} – ${r.endTime}`) : '')}${row('Số ngày:', `${hacNum(r.daysCount)}${r.dayReview ? ` (Nhân Sự xác nhận lại, đơn ban đầu ${hacNum(r.dayReview.before)} ngày: ${escapeHtml(r.dayReview.reason)})` : ''}`)}
       ${row('Lý do:', escapeHtml(r.reason || ''))}${row('Giấy tờ kèm theo:', (r.files || []).map(f => escapeHtml(f.fileName)).join('<br>'))}${row('Yêu cầu bổ sung:', hacInfoLines(r).join('<br>'))}${no ? row('Lý do từ chối:', escapeHtml(r.rejectReason || '')) : ''}</table>`,
     requesterRoleLabel: 'Người Xin Nghỉ', requesterName: name, requesterUsername: r.creator, requesterTime: `Gửi lúc: ${escapeHtml(r.createdAt || '')}`,
     signatureColumnsHTML: [...passed, ...(no ? [{ role: 'Người Duyệt', name: r.approverName, username: r.approverUsername, stamp: 'TỪ CHỐI', at: r.decidedAt || ' ' }] : waiting ? [{ role: r.waitingHr ? 'Nhân Sự' : 'Người Duyệt', name: r.waitingFor && !r.waitingFor.includes(',') && !r.waitingHr ? r.waitingFor : '', wait: 'Chờ duyệt' }] : [])].map(eSignColumnHTML).join(''),
@@ -1873,7 +1901,7 @@ function buildHacOvertimeSlipHTML(r) {
   const sign = (role, name, username, stamp, at, wait, hash) => eSignColumnHTML({ role, name: stamp ? name : '', username, stamp, at: stamp ? at || ' ' : '', wait, hash }), settled = r.eSigns?.at(-1);
   const managerNo = r.status === 'REJECTED' && r.rejectedBy !== 'HR', hrDone = r.status === 'SETTLED' || (r.status === 'REJECTED' && r.rejectedBy === 'HR');
   return buildApprovalSlipShellHTML({
-    formCode: 'Nhân Sự — Công & Phép', title: 'Phiếu Đăng Ký Làm Thêm Giờ',
+    formCode: 'Nhân Sự — Công & Phép', title: hacIsHolidayShift(r) ? 'Phiếu Làm Ca Ngày Lễ' : 'Phiếu Đăng Ký Làm Thêm Giờ',
     approvedNote: { PENDING: '⏳ Đang chờ quản lý duyệt', APPROVED: '⏳ Chờ Nhân Sự chốt', SETTLED: '✅ Nhân Sự đã chốt', REJECTED: '⛔ Đã từ chối', CANCELLED: '🚫 Đơn đã huỷ' }[r.status] || '',
     bodyHTML: `<table class="as-field-table">
       ${row('Mã phiếu:', `LT-${r.id}`)}${row('Nhân viên:', `${escapeHtml(r.employeeCode)} — ${escapeHtml(r.name)}`)}${row('Chức danh, đơn vị:', escapeHtml([r.jobTitle, r.dept].filter(Boolean).join(' — ')))}

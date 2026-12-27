@@ -481,6 +481,37 @@ function assertValidAmendment(payload) {
 // nghiệp vụ, mà vẫn được computeHrReportSummary() (lib/employeeProfile.js) tính thẳng vào mục "tăng
 // lương" của Báo Cáo Nhân Sự nên còn làm sai cả số liệu báo cáo. Hợp đồng còn DRAFT muốn sửa lương/ngày
 // thì dùng applyManualEdit() (đúng công cụ cho giai đoạn đó, xem chú thích ở trên).
+// ----- Phụ lục đổi lương cơ bản (v33.16) -----
+// contract.salaryChanges: [{ id (của phụ lục), effectiveDate, from, to, by, byName, at, appliedAt }]. Áp cho CẢ THÁNG có ngày hiệu lực, không chia theo ngày.
+// contract.baseSalary luôn là mức đang dùng; phụ lục của tháng sau thì chờ, jobs/laborContractSalaryChange.js đổi khi sang tháng đó.
+const monthEndOf = (day) => { const [y, m] = day.split('-').map(Number); return localDateStr(new Date(y, m, 0)); };
+// Lương cơ bản dùng cho kỳ kết thúc ngày periodEnd: bỏ các lần đổi hiệu lực sau kỳ, tính cả lần đổi trong kỳ chưa kịp áp.
+function salaryForPeriod(contract, periodEnd) {
+  const list = [...(contract?.salaryChanges || [])].sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate)), later = list.find(c => c.appliedAt && c.effectiveDate > periodEnd), waiting = list.filter(c => !c.appliedAt && c.effectiveDate <= periodEnd).at(-1);
+  return Number(later ? later.from : waiting ? waiting.to : contract?.baseSalary);
+}
+// Đổi baseSalary cho các phụ lục đã tới tháng hiệu lực. → các lần vừa áp.
+function applyDueSalaryChanges(contract, today = todayISO()) {
+  const due = (contract.salaryChanges || []).filter(c => !c.appliedAt && c.effectiveDate <= monthEndOf(today)).sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate));
+  for (const c of due) {
+    c.from = contract.baseSalary ?? c.from; contract.baseSalary = c.to; c.appliedAt = nowVN();
+    contract.history = [...(contract.history || []), { action: 'SALARY_CHANGED', by: c.by, byName: c.byName, time: c.appliedAt, detail: `Lương cơ bản theo phụ lục: ${Number(c.from || 0).toLocaleString('vi-VN')}đ thành ${Number(c.to).toLocaleString('vi-VN')}đ, hiệu lực ${c.effectiveDate.split('-').reverse().join('/')}` }];
+    contract.updatedAt = c.appliedAt;
+  }
+  return due;
+}
+function readNewSalary(contract, payload) {
+  if (payload.newBaseSalary === undefined || payload.newBaseSalary === null || payload.newBaseSalary === '') return null;
+  const to = Number(payload.newBaseSalary), day = String(payload.effectiveDate).slice(0, 10);
+  if (!Number.isFinite(to) || to <= 0 || to > 1e10) throw new HttpError(400, 'Lương cơ bản mới không hợp lệ');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new HttpError(400, 'Ngày hiệu lực không hợp lệ');
+  if (contract.startDate && day < contract.startDate) throw new HttpError(400, 'Ngày hiệu lực của mức lương mới không được trước ngày hiệu lực hợp đồng');
+  const list = contract.salaryChanges || [], newest = list.map(c => c.effectiveDate).sort().at(-1);
+  if (newest && day <= newest) throw new HttpError(409, `Đã có phụ lục đổi lương hiệu lực ${newest.split('-').reverse().join('/')}. Phụ lục mới phải có ngày hiệu lực sau ngày đó; muốn sửa mức hiện tại thì dùng Sửa Thông Tin Hợp Đồng`);
+  const from = salaryForPeriod(contract, monthEndOf(day)) || 0;
+  if (from === to) throw new HttpError(400, 'Lương cơ bản mới bằng mức đang áp dụng');
+  return { from, to, day };
+}
 function addAmendment(contract, payload, actorUsername, actorName) {
   if (contract.status !== 'ACTIVE') {
     throw new HttpError(409, contract.status === 'DRAFT'
@@ -488,6 +519,7 @@ function addAmendment(contract, payload, actorUsername, actorName) {
       : 'Chỉ bổ sung phụ lục được cho hợp đồng ĐANG HIỆU LỰC (hợp đồng đã chấm dứt/hết hạn/bị thay thế không sửa đổi được nữa)');
   }
   assertValidAmendment(payload);
+  const salary = readNewSalary(contract, payload), money = (n) => `${Number(n).toLocaleString('vi-VN')}đ`;
   const { assertUploadedFileUrl } = require('./createValidation'); // require trễ — tránh vòng lặp require
   assertUploadedFileUrl(payload.fileUrl, 'Tệp quyết định');
   const amendment = {
@@ -495,15 +527,20 @@ function addAmendment(contract, payload, actorUsername, actorName) {
     amendmentType: String(payload.amendmentType).trim().slice(0, 100),
     effectiveDate: String(payload.effectiveDate).trim(),
     applyDate: payload.applyDate ? String(payload.applyDate).trim().slice(0, 10) : null,
-    oldValue: payload.oldValue ? String(payload.oldValue).trim().slice(0, 300) : null,
-    newValue: payload.newValue ? String(payload.newValue).trim().slice(0, 300) : null,
+    oldValue: salary ? money(salary.from) : payload.oldValue ? String(payload.oldValue).trim().slice(0, 300) : null,
+    newValue: salary ? money(salary.to) : payload.newValue ? String(payload.newValue).trim().slice(0, 300) : null,
     note: payload.note ? String(payload.note).trim().slice(0, 500) : null,
     fileUrl: payload.fileUrl ? String(payload.fileUrl).trim().slice(0, 500) : null,
     fileName: payload.fileUrl ? String(payload.fileName || '').trim().slice(0, 200) : null,
     createdAt: nowVN(), createdBy: actorUsername, createdByName: actorName || actorUsername
   };
+  if (salary) amendment.salaryChange = true;
   contract.amendments = [...(contract.amendments || []), amendment];
   contract.history.push({ action: 'AMENDMENT_ADDED', by: actorUsername, byName: actorName || actorUsername, time: nowVN(), detail: `Bổ sung thay đổi: ${amendment.amendmentType}` });
+  if (salary) {
+    contract.salaryChanges = [...(contract.salaryChanges || []), { id: amendment.id, effectiveDate: salary.day, from: salary.from, to: salary.to, by: actorUsername, byName: actorName || actorUsername, at: nowVN(), appliedAt: null }];
+    applyDueSalaryChanges(contract);
+  }
   contract.updatedAt = nowVN(); contract.updatedBy = actorUsername;
   return amendment;
 }
@@ -544,5 +581,5 @@ module.exports = {
   generateContractCode, defaultContract,
   buildProbationDraftPayload, applyActivateProbation, applyPostProbationDecision, applyOffboardingTermination,
   applyOnboardingCancelTermination, terminateProbationContract,
-  applyManualEdit, applyActivateManual, addAmendment, assertValidManualStatusTransition, assertValidTerminationDate
+  applyManualEdit, applyActivateManual, addAmendment, salaryForPeriod, applyDueSalaryChanges, monthEndOf, assertValidManualStatusTransition, assertValidTerminationDate
 };

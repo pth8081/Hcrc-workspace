@@ -417,7 +417,7 @@ async function openHrpRateConfigModal() {
     document.getElementById('hrpRcOtMultiplierNormal').value = c.otMultiplierNormal;
     document.getElementById('hrpRcOtMultiplierWeekend').value = c.otMultiplierWeekend;
     document.getElementById('hrpRcOtMultiplierHoliday').value = c.otMultiplierHoliday;
-    document.getElementById('hrpRcHolidayShiftOn').value = String(c.holidayShiftOn); document.getElementById('hrpRcHolidayShiftRate').value = c.holidayShiftRate; document.getElementById('hrpRcInsuranceOffDays').value = c.insuranceOffDays;
+    document.getElementById('hrpRcInsuranceOffDays').value = c.insuranceOffDays;
     document.getElementById('hrpRateConfigModal').classList.remove('hidden');
   } catch (err) { alert('⛔ ' + err.message); }
 }
@@ -438,7 +438,7 @@ async function submitHrpRateConfig() {
       otMultiplierNormal: Number(document.getElementById('hrpRcOtMultiplierNormal').value),
       otMultiplierWeekend: Number(document.getElementById('hrpRcOtMultiplierWeekend').value),
       otMultiplierHoliday: Number(document.getElementById('hrpRcOtMultiplierHoliday').value),
-      holidayShiftOn: Number(document.getElementById('hrpRcHolidayShiftOn').value), holidayShiftRate: document.getElementById('hrpRcHolidayShiftRate').value, insuranceOffDays: document.getElementById('hrpRcInsuranceOffDays').value // để trống thì máy chủ báo lỗi
+      insuranceOffDays: document.getElementById('hrpRcInsuranceOffDays').value // để trống thì máy chủ báo lỗi
     });
     const result = await hrpApiCall('PUT', '/api/payroll/rate-config', payload);
     hrpRateConfigCache = result.config;
