@@ -5073,6 +5073,7 @@ function diffPerms(formPerms, basePerms) {
       const baseModuleAccess = (baseVal && typeof baseVal === 'object') ? baseVal : {};
       const subOverrides = {};
       Object.keys(formPerms[key]).forEach(subKey => {
+        if (SELF_TAB_OF_MODULE[subKey]) return; // luôn đi theo module, không phải tuỳ chỉnh riêng
         const baseSub = baseModuleAccess[subKey];
         const formSub = formPerms[key][subKey];
         if (baseSub === undefined && formSub !== false) return;
@@ -6092,6 +6093,10 @@ async function initDatabase(loggingInUser, opts) {
     // LỚP 1: lưu lại snapshot DB.* vừa tải xong (đã "gán/di trú" đầy đủ) để lượt đăng nhập KẾ TIẾP của
     // đúng tài khoản này có thể hiện giao diện ngay từ cache trong lúc chờ tải bản mới nhất ở nền.
     if (loggingInUser?.username) saveDbSnapshotToCache(loggingInUser);
+    // Nhiều mục menu phụ thuộc DỮ LIỆU (vừa được đặt làm người duyệt, vừa được giao việc...): dữ liệu mới về thì vẽ lại menu.
+    if (currentUser && !document.getElementById('userHeader').classList.contains('hidden')) {
+      try { applyNavVisibility(currentUser); } catch (err) { console.error('initDatabase: không vẽ lại được menu', err); }
+    }
     lastDbLoadAt = new Date(); // "Việc D" — CHỈ set ở đúng điểm DB.* vừa tải lại từ server thành công.
   } catch (e) {
     console.error('Lỗi khi tải dữ liệu từ máy chủ (API /api/data):', e);
@@ -11019,17 +11024,19 @@ function applyNavVisibility(user) {
   document.getElementById('btnOfficeSubPaymentNav').classList.toggle('hidden', !canAccessPaymentModule(user));
   document.getElementById('btnBudgetNav').classList.toggle('hidden', !canAccessBudgetModule(user));
   updateTongHopNavVisibility();
-  document.getElementById('btnOperationOrderNav').classList.toggle('hidden', !canAccessOperationSubTab(user, 'ORDER'));
-  document.getElementById('btnOperationStoreNav').classList.toggle('hidden', !canAccessOperationSubTab(user, 'STORE'));
+  // Module hoặc tab bên trong bị tắt thì vào không được dù còn quyền chi tiết: không hiện trên menu.
+  const inKiemKe = canAccessStocktakeModule(user), inVanHanh = (tab) => canAccessOperationModule(user) && hasModuleAccess(user, tab);
+  document.getElementById('btnOperationOrderNav').classList.toggle('hidden', !(inVanHanh('vanHanhOrders') && canAccessOperationSubTab(user, 'ORDER')));
+  document.getElementById('btnOperationStoreNav').classList.toggle('hidden', !(inVanHanh('vanHanhStoreGroup') && canAccessOperationSubTab(user, 'STORE')));
   document.getElementById('btnChecklistNav').classList.toggle('hidden', !canAccessChecklistModule(user));
-  document.getElementById('btnVanHanhItPriceNav').classList.toggle('hidden', !canAccessVanHanhItPriceNav(user));
+  document.getElementById('btnVanHanhItPriceNav').classList.toggle('hidden', !(inVanHanh('vanHanhItpriceTab') && canAccessVanHanhItPriceNav(user)));
   // Kiểm Soát Hàng Hóa (Phase 1 MVP, 11/2026) — cùng khuôn 3 nút Vận Hành ngay trên: hiện nút shortcut
   // nếu có ÍT NHẤT 1 trong 3 quyền chi tiết của tính năng này (không cần hasModuleAccess('vanHanhShelfTab')
   // riêng — setVanHanhSubTab() đã tự gác lại đúng Khối 0 khi bấm vào).
   document.getElementById('btnVanHanhShelfNav').classList.toggle('hidden',
-    !(user.perms?.admin || user.perms?.shelfRecordCreate || user.perms?.shelfLocationManage
+    !(inVanHanh('vanHanhShelfTab') && (user.perms?.admin || user.perms?.shelfRecordCreate || user.perms?.shelfLocationManage
       || user.perms?.shelfReportView?.all || (user.perms?.shelfReportView?.depts || []).length || user.perms?.shelfReportViewAll
-      || user.perms?.shelfAnyStoreAccess));
+      || user.perms?.shelfAnyStoreAccess)));
   updateVanHanhNavVisibility();
   // Kiểm Kê (📋) — module TOP-LEVEL riêng (PROMOTE khỏi sub-tab Vận Hành), ĐỔI sang dropdown 8 tab con
   // (12/2026, theo yêu cầu người dùng "muốn module kiểm kê trong slide bar hiện ra các tab bên trong
@@ -11038,14 +11045,14 @@ function applyNavVisibility(user) {
   // chú thích renderKkPeriodList()/loadKkPeriodSessions() — mọi vai trò đều cần biết kỳ nào đang hoạt
   // động), không có quyền riêng của chính nó.
   document.getElementById('btnKkNavPeriod').classList.toggle('hidden', !canAccessStocktakeModule(user));
-  document.getElementById('btnKkNavInventory').classList.toggle('hidden', !canViewKkInventoryClient(user));
-  document.getElementById('btnKkNavGomMa').classList.toggle('hidden', !canDoStocktakeGomMaClient(user));
-  document.getElementById('btnKkNavKiemDem').classList.toggle('hidden', !canDoStocktakeKiemDemClient(user));
-  document.getElementById('btnKkNavKiemSoat').classList.toggle('hidden', !canDoStocktakeKiemSoatClient(user));
-  document.getElementById('btnKkNavShelfConfig').classList.toggle('hidden', !canSeeStocktakeShelfConfigTabClient(user));
-  document.getElementById('btnKkNavConfirm').classList.toggle('hidden', !canSeeStocktakeConfirmTabClient(user));
-  document.getElementById('btnKkNavReport').classList.toggle('hidden', !canViewStocktakeReportClient(user));
-  document.getElementById('btnKkNavUserAccess').classList.toggle('hidden', !canManageStocktakeUserAccessClient(user));
+  document.getElementById('btnKkNavInventory').classList.toggle('hidden', !(inKiemKe && canViewKkInventoryClient(user)));
+  document.getElementById('btnKkNavGomMa').classList.toggle('hidden', !(inKiemKe && canDoStocktakeGomMaClient(user)));
+  document.getElementById('btnKkNavKiemDem').classList.toggle('hidden', !(inKiemKe && canDoStocktakeKiemDemClient(user)));
+  document.getElementById('btnKkNavKiemSoat').classList.toggle('hidden', !(inKiemKe && canDoStocktakeKiemSoatClient(user)));
+  document.getElementById('btnKkNavShelfConfig').classList.toggle('hidden', !(inKiemKe && canSeeStocktakeShelfConfigTabClient(user)));
+  document.getElementById('btnKkNavConfirm').classList.toggle('hidden', !(inKiemKe && canSeeStocktakeConfirmTabClient(user)));
+  document.getElementById('btnKkNavReport').classList.toggle('hidden', !(inKiemKe && canViewStocktakeReportClient(user)));
+  document.getElementById('btnKkNavUserAccess').classList.toggle('hidden', !(inKiemKe && canManageStocktakeUserAccessClient(user)));
   updateKiemKeNavVisibility();
   document.getElementById('muaHangNavWrap').classList.toggle('hidden', !canAccessPurchasingModule(user));
   document.getElementById('btnMuaHangItPriceNav').classList.toggle('hidden', !canAccessMuaHangItPriceNav(user));
@@ -13083,7 +13090,10 @@ function canAccessOperationSubTab(user, kind) {
   // "🧾 Đơn Hàng" (btnOperationOrderNav) trước đây ẨN với người CHỈ thuộc Nhóm Phê Duyệt Cuối
   // OPERATION_ORDER_STORE/HO dù canAccessOperationModule() đã cho vào module — họ không tự bấm vào lại
   // sub-tab được (chỉ vào được gián tiếp qua nút "🔍 Xem" ở Approval Hub).
-  if (kind === 'ORDER') return !!user.perms?.operationOrderCreate
+  // Người nhập hàng, xem báo cáo đơn hàng, duyệt đơn theo Quy Trình Hỗn Hợp cũng dùng màn Đơn Hàng, khớp canAccessOperationModule().
+  if (kind === 'ORDER') return !!(user.perms?.operationOrderCreate || user.perms?.operationOrderReportView || user.perms?.operationOrderReceiptManageHO
+    || user.perms?.operationOrderReceiptManageStore?.all || (user.perms?.operationOrderReceiptManageStore?.depts || []).length)
+    || isApproverInOperationOrderStoreMixedRules(user.username)
     || isMemberOfAnyExtraApprovalGroup(user, ['OPERATION_ORDER_STORE', 'OPERATION_ORDER_HO']);
   // Mục 0 (10/2026, đợt "không bỏ qua bất kỳ subtab nào"): AND thêm checkbox vanHanhStoreOpen/vanHanhRepair.
   if (kind === 'STORE_OPEN') return hasModuleAccess(user, 'vanHanhStoreOpen') && !!user.perms?.operationStoreOpenCreate;

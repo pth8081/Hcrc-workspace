@@ -5,7 +5,7 @@ const { startStaticServer, createMockState, launchPage, createRunner, assert, as
 const { hasModuleAccessServer } = require('../lib/recordViewScope');
 const NAV = { hrAttendance: 'btnHrAttendanceNav', hrPayroll: 'btnHrPayrollNav', kpiReview: 'btnKpiReviewNav' }, KEYS = Object.keys(NAV);
 const off = { hrAttendance: false, hrAttendanceSelf: false, hrPayroll: false, hrPayrollSelf: false, kpiReview: false };
-const NV = { id: 1, username: 'nv', name: 'Nhân Viên', dept: 'IT', posType: 'HO', active: true, perms: { moduleAccess: off } }, AD = { id: 2, username: 'admin', name: 'Quản Trị', dept: 'IT', active: true, perms: { admin: true } };
+const NV = { id: 1, username: 'nv', name: 'Nhân Viên', dept: 'IT', posType: 'HO', active: true, perms: { moduleAccess: off } }, AD = { id: 2, username: 'admin', name: 'Quản Trị', dept: 'IT', active: true, totpEnabled: true, perms: { admin: true } };
 
 (async () => {
   const server = await startStaticServer(8973), state = createMockState({ users: [NV, AD] }), { browser, page } = await launchPage(8973, state), run = createRunner();
@@ -32,6 +32,21 @@ const NV = { id: 1, username: 'nv', name: 'Nhân Viên', dept: 'IT', posType: 'H
       state.users[0] = { ...raw, perms: { ...raw.perms, taskCreate: true } }; await page.evaluate(() => { window.__sig = 'moi2'; return runApprovalPollTick(); });
       assertEqual(await page.evaluate(() => [currentUser.perms.taskCreate, currentUser.perms.hrProfileEdit, currentUser.perms.hrContractManage, currentUser.hasPin].join()), 'true,true,true,true');
     });
+    await run.run('Mục menu khớp với chỗ vào được: người nhập hàng, xem báo cáo, duyệt đơn vẫn thấy; module hoặc tab bị tắt thì ẩn', async () => {
+      const ORDER = 'btnOperationOrderNav', SHELF = 'btnVanHanhShelfNav', PRICE = 'btnVanHanhItPriceNav', KK = ['btnKkNavPeriod', 'btnKkNavGomMa', 'btnKkNavReport'];
+      const menu = async (perms) => { const u = { ...NV, perms, totpEnabled: true }; state.users[0] = u; await login(u); return page.evaluate(() => { document.querySelectorAll('#userHeader nav [id$="DropdownPanel"]').forEach(x => x.classList.remove('hidden')); return [...document.querySelectorAll('#userHeader nav button[id]')].filter(b => b.getBoundingClientRect().height > 0).map(b => b.id); }); };
+      const has = async (perms, yes, no = []) => { const m = await menu(perms); yes.forEach(id => assert(m.includes(id), `${id} phải hiện: ${JSON.stringify(perms)}`)); no.forEach(id => assert(!m.includes(id), `${id} phải ẩn: ${JSON.stringify(perms)}`)); };
+      for (const p of [{ operationOrderReceiptManageStore: { all: false, depts: ['IT'] } }, { operationOrderReceiptManageHO: true }, { operationOrderReportView: true }, { operationOrderCreate: true }]) await has(p, [ORDER], [SHELF, PRICE]);
+      await has({ shelfRecordCreate: true, operationOrderReceiptManageStore: { all: true, depts: [] } }, [ORDER, SHELF]);
+      const all = { operationOrderCreate: true, shelfRecordCreate: true, itPriceProposeCreateWholesale: true, kiemKeGomMaDo: true, kiemKeReportView: true }; await has(all, [ORDER, SHELF, PRICE, ...KK]);
+      await has({ ...all, moduleAccess: { vanHanh: false, kiemKe: false } }, [], [ORDER, SHELF, PRICE, ...KK]); await has({ ...all, moduleAccess: { vanHanhOrders: false } }, [SHELF, PRICE], [ORDER]);
+      await has({ admin: true }, [ORDER, SHELF, PRICE, ...KK, ...Object.values(NAV), 'btnApprovalHubTab']);
+    });
+    await run.run('Vừa được đặt làm người duyệt: mục Phê Duyệt tự hiện, kể cả khi đăng nhập bằng dữ liệu lưu sẵn trong máy', async () => {
+      const u = { ...NV, perms: {} }, seen = () => page.evaluate(() => document.getElementById('btnApprovalHubTab').getBoundingClientRect().height > 0); state.users[0] = u; state.paymentDeptWorkflows = {}; await login(u); assertEqual(await seen(), false);
+      state.paymentDeptWorkflows = { IT: { steps: 1, approvers: { 1: ['nv'] } } }; await page.evaluate(() => { window.__sig = 'moi3'; return runApprovalPollTick(); }); assertEqual(await seen(), true, 'sau lượt cập nhật');
+      await page.evaluate(() => { DB.paymentDeptWorkflows = {}; saveDbSnapshotToCache(currentUser); applyNavVisibility(currentUser); }); assertEqual(await seen(), false); await login(u); await page.waitForFunction(() => document.getElementById('btnApprovalHubTab').getBoundingClientRect().height > 0, null, { timeout: 5000 });
+    });
     await run.run('Máy chủ và trình duyệt hiểu quyền như nhau: phần Của Tôi đi theo module, module cha tắt thì con tắt', async () => {
       const cases = [{ hrAttendanceSelf: false, hrPayrollSelf: false }, off, { hr: false }, { hrAttendance: true, hrAttendanceSelf: false, hrPayroll: false }, {}], keys = [...KEYS, 'hrAttendanceSelf', 'hrPayrollSelf'];
       for (const ma of cases) assertEqual(await page.evaluate((x) => x.keys.map(k => hasModuleAccess({ perms: { moduleAccess: x.ma } }, k)).join(), { ma, keys }), keys.map(k => hasModuleAccessServer({ perms: { moduleAccess: ma } }, k)).join(), JSON.stringify(ma));
@@ -43,6 +58,8 @@ const NV = { id: 1, username: 'nv', name: 'Nhân Viên', dept: 'IT', posType: 'H
       await page.evaluate(() => document.getElementById('pModuleAccess_hrPayrollManageTab').click()); assertEqual(await tick(), 'true,true,true,true');
       await page.evaluate(() => document.getElementById('pModuleAccess_hrPayroll').click()); assertEqual(await tick(), 'true,false,true,true', 'bỏ tick không lan lên cha');
       assert(await page.evaluate(() => document.getElementById('pModuleAccess_hrPayrollSelf').disabled));
+      assertEqual(await page.evaluate(() => { const note = () => document.querySelectorAll('.ma-auto-on').length, n = note(); populateModuleAccessForm({}); return [n > 0, note()].join(); }), 'true,0', 'ghi chú tự bật, mở người khác thì xoá');
+      assertEqual(await page.evaluate(() => JSON.stringify(diffPerms({ moduleAccess: { hrPayroll: true, hrPayrollSelf: true } }, { moduleAccess: { hrPayroll: true, hrPayrollSelf: false } }))), '{}', 'không sinh quyền riêng thừa');
     });
   } catch (e) { console.log('FATAL', e.stack); process.exitCode = 1; }
   await browser.close(); server.close(); run.summary(); process.exit();

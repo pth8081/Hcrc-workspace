@@ -15840,8 +15840,9 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 - **Menu bên trái chỉ hiện mục được vào.** Trước đây mục không có quyền vẫn hiện, bấm vào mới báo không được truy cập. Vì vậy sau bản này menu của nhiều người sẽ ngắn lại; ai thiếu mục cần dùng thì Quản Trị cấp quyền vào module đó.
 - **Được cấp quyền vào Công & Phép, Lương hoặc Đánh Giá KPI là nhân viên dùng được ngay phần của mình** (bảng công, đơn nghỉ, phiếu lương, phiếu KPI), không cần quyền nào khác. Phần quản lý, duyệt vẫn cần quyền riêng. Hai ô "Công & Phép — Của Tôi" và "Lương — Phiếu Lương Của Tôi" ở màn Phân Quyền nay luôn bật.
 - **Đánh Giá KPI**: Nhân Sự chưa mở kỳ thì người được cấp quyền vẫn thấy mục trên menu, vào thì màn hình báo chưa mở kỳ. Chưa muốn nhân viên thấy thì tắt quyền vào module.
-- **Đổi quyền có hiệu lực trong khoảng 20 giây** với người đang mở ứng dụng, không phải đăng nhập lại.
-- Màn Phân Quyền: tick module con thì tự tick luôn module cha (cha đang tắt thì con có tick cũng không vào được).
+- **Đổi quyền có hiệu lực trong khoảng 20 giây** với người đang mở ứng dụng, không phải đăng nhập lại. Người đó đang mở một cửa sổ nhập liệu thì chờ đóng cửa sổ mới cập nhật. Vừa được đặt làm người duyệt thì mục Phê Duyệt cũng tự hiện khi có hồ sơ tới lượt.
+- Màn Phân Quyền: tick module con thì tự tick luôn module cha (cha đang tắt thì con có tick cũng không vào được) và ghi chú ở module cha; các mục con khác đang tick của module cha đó cũng mở theo, xem lại trước khi Lưu.
+- Mục **Phê Duyệt Đơn Hàng** hiện cho cả người nhập hàng, người xem báo cáo đơn hàng và người duyệt theo Quy Trình Hỗn Hợp.
 - Cấp rồi mà vẫn không vào được: chạy `node scripts/diagnose-user-perms.js <tên đăng nhập>` trong thư mục `server` (chỉ đọc) để biết module bị tắt ở nhóm nào hay tắt riêng ở tài khoản.
 
 **Triển khai**: copy code, `pm2 restart`, không chạy SQL, không đổi `.env`. Nhắc người dùng tải lại trang.
