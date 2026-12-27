@@ -18,6 +18,7 @@ const uniformReg = require('../lib/uniformCentralRegistration');
 const attendance = require('../lib/attendance');
 const leaveTypes = require('../lib/leaveTypes');
 const attendanceFlow = require('../lib/attendanceFlow');
+const { warnSelfEdit } = require('../lib/attendanceSelfEdit');
 const infoRequest = require('../lib/infoRequest');
 const leaveEffects = require('../lib/leaveEffects');
 const { notifyUsers } = require('../lib/notifications');
@@ -7051,7 +7052,9 @@ router.post('/attendanceRecords/:id/edit', async (req, res) => {
     const payrollPeriods = await getAllForCollection('payrollPeriods');
     const savedTypes = await getAppDataValue(leaveTypes.CONFIG_KEY);
     const settledOvertime = req.body?.recordType === 'OVERTIME' ? await queryOvertime({ statuses: ['SETTLED'], allowMissing: true }) : [];
+    const profiles = await getAppDataValue('employeeProfiles'); let own = false;
     const result = await withLockedRecordForCollection('attendanceRecords', itemId, (item) => {
+      own = attendance.assertMayEditOwn(freshUser, item.employeeCode, profiles);
       attendance.assertNoSettledOvertime(settledOvertime, item.employeeCode, item.workDate);
       const lockedPeriod = findLockedPayrollPeriodForDate(payrollPeriods, item.workDate);
       if (lockedPeriod) {
@@ -7059,6 +7062,7 @@ router.post('/attendanceRecords/:id/edit', async (req, res) => {
       }
       return attendance.applyManualAttendanceEdit(item, req.body, freshUser.username, { [leaveTypes.CONFIG_KEY]: savedTypes });
     });
+    if (own) await warnSelfEdit(req, req.allUsers, result.workDate, 'sửa bản ghi công');
     res.json({ ok: true, item: result });
   } catch (err) {
     handleError(res, `attendanceRecords/${req.params.id}/edit`, err);

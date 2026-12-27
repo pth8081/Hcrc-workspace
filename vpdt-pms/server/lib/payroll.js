@@ -118,6 +118,7 @@ const PAYROLL_COMPONENTS = {
   OT_150: { label: 'Làm thêm giờ 150% (ngày thường)', type: 'INCOME', autoCalculated: true },
   OT_200: { label: 'Làm thêm giờ 200% (cuối tuần)', type: 'INCOME', autoCalculated: true },
   OT_300: { label: 'Làm thêm giờ 300% (lễ/tết)', type: 'INCOME', autoCalculated: true },
+  HOLIDAY_SHIFT: { label: 'Làm ca ngày lễ', type: 'INCOME', autoCalculated: true },
   KPI_BONUS: { label: 'Thưởng theo KPI', type: 'INCOME', autoCalculated: false },
   BONUS_OTHER: { label: 'Thưởng khác (đột xuất)', type: 'INCOME', autoCalculated: false },
   SOCIAL_INSURANCE: { label: 'BHXH', type: 'DEDUCTION', autoCalculated: true },
@@ -143,6 +144,9 @@ function defaultRateConfig() {
     personalDeduction: 11000000, dependentDeduction: 4400000,
     standardWorkDaysHo: 22, standardWorkDaysStore: 26, standardHoursPerDay: 8,
     otMultiplierNormal: 1.5, otMultiplierWeekend: 2.0, otMultiplierHoliday: 3.0,
+    // v33.15. holidayShiftOn: 1 = nhân viên siêu thị làm đúng ca được phân vào ngày lễ được trả THÊM holidayShiftRate ngày lương (lương tháng đã có sẵn 1 ngày). Mặc định tắt.
+    holidayShiftOn: 0, holidayShiftRate: 3,
+    insuranceOffDays: 14, // nghỉ không lương và hưởng BHXH từ số ngày này trong tháng thì không trích bảo hiểm; 0 = luôn trích
     taxBrackets: [
       { upTo: 5000000, rate: 5 }, { upTo: 10000000, rate: 10 }, { upTo: 18000000, rate: 15 },
       { upTo: 32000000, rate: 20 }, { upTo: 52000000, rate: 25 }, { upTo: 80000000, rate: 30 },
@@ -323,8 +327,8 @@ function computeEmployeePayslip(employeeCode, period, appData, rateConfig) {
   const partOf = (pay) => partLeaves.filter(l => l.pay === pay).reduce((sum, l) => sum + partDays(l), 0);
   const partWorked = partLeaves.filter(l => records.some(r => r.workDate === l.fromDate && ['WORK', 'BUSINESS_TRIP'].includes(r.recordType))).reduce((sum, l) => sum + partDays(l), 0);
   const unpaidRaw = sumDays(isUnpaid) + partOf('NONE'), bhxhRaw = sumDays(isBhxh) + partOf('BHXH'), unpaidDays = days2(unpaidRaw), bhxhDays = days2(bhxhRaw);
-  // Nghỉ không hưởng lương từ 14 ngày làm việc trong tháng: người lao động không đóng bảo hiểm tháng đó.
-  const skipInsurance = unpaidRaw + bhxhRaw >= 14;
+  // Nghỉ không hưởng lương từ 14 ngày làm việc trong tháng (cấu hình được): người lao động không đóng bảo hiểm tháng đó.
+  const offLimit = Number(rateConfig.insuranceOffDays ?? 14) || 0, skipInsurance = offLimit > 0 && unpaidRaw + bhxhRaw >= offLimit;
   const workDays = days2(Math.max(0, sumDays(r => ['WORK', 'LEAVE_PAID', 'SICK_LEAVE', 'BUSINESS_TRIP'].includes(r.recordType) && !isBhxh(r) && !isUnpaid(r)) - partWorked));
 
   // LỖI ĐÃ VÁ (rà soát chuyên sâu cụm Nhân Sự vòng 2, mức Trung bình — #8): hợp đồng ACTIVE đã qua
@@ -375,10 +379,17 @@ function computeEmployeePayslip(employeeCode, period, appData, rateConfig) {
   addDetail(details, 'OT_200', ot200, otNotes[200].length ? `Đơn làm thêm: ${otNotes[200].join(', ')}` : `Làm thêm giờ hệ số ${rateConfig.otMultiplierWeekend}`, false);
   addDetail(details, 'OT_300', ot300, otNotes[300].length ? `Đơn làm thêm: ${otNotes[300].join(', ')}` : `Làm thêm giờ hệ số ${rateConfig.otMultiplierHoliday}`, false);
 
+  // Ca ngày lễ ở siêu thị: chỉ ngày có ca được phân và có chấm công. Vào làm ngày lễ mà không có ca thì phải có đơn làm thêm (OT_300), không trả hai lần.
+  if (Number(rateConfig.holidayShiftOn) === 1 && workModelInfo.workModel === 'SHIFT_BASED' && Number(rateConfig.holidayShiftRate) > 0) {
+    const rostered = new Set((appData.holidayRoster || []).filter(r => r.employeeCode === employeeCode && r.status !== 'CANCELLED').map(r => r.workDate));
+    const days = records.filter(r => r.recordType === 'WORK' && !r.emptied && (r.checkInTime || r.checkOutTime) && rostered.has(r.workDate) && attendance.isHolidayDate(r.workDate, appData.publicHolidays)).map(r => r.workDate).sort();
+    if (days.length) addDetail(details, 'HOLIDAY_SHIFT', days.length * dailyRate * Number(rateConfig.holidayShiftRate), `${days.length} ca lễ (${days.map(d => d.split('-').reverse().slice(0, 2).join('/')).join(', ')}) × ${Math.round(dailyRate).toLocaleString('vi-VN')}đ/ngày × ${Number(rateConfig.holidayShiftRate).toLocaleString('vi-VN')}, ngoài lương tháng`, false);
+  }
+
   if (unpaidDays + bhxhDays > 0) {
     const off = [[unpaidDays, 'ngày nghỉ không lương'], [bhxhDays, 'ngày nghỉ hưởng BHXH']].filter(([n]) => n > 0).map(([n, t]) => `${n.toLocaleString('vi-VN')} ${t}`).join(' + ');
     // Nghỉ cả tháng có thể nhiều ngày hơn công chuẩn: không trừ quá lương cơ bản.
-    addDetail(details, 'UNPAID_LEAVE_DEDUCT', Math.min(baseSalary, (unpaidRaw + bhxhRaw) * dailyRate), `${off} × ${Math.round(dailyRate).toLocaleString('vi-VN')}đ/ngày${skipInsurance ? '. Từ 14 ngày làm việc trong tháng nên không trích bảo hiểm tháng này, kế toán kiểm tra lại' : ''}`, false);
+    addDetail(details, 'UNPAID_LEAVE_DEDUCT', Math.min(baseSalary, (unpaidRaw + bhxhRaw) * dailyRate), `${off} × ${Math.round(dailyRate).toLocaleString('vi-VN')}đ/ngày${skipInsurance ? `. Từ ${offLimit.toLocaleString('vi-VN')} ngày làm việc trong tháng nên không trích bảo hiểm tháng này, kế toán kiểm tra lại` : ''}`, false);
   }
 
   const grossSoFar = sumDetails(details, 'INCOME');

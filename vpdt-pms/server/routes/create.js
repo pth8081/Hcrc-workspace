@@ -9,6 +9,7 @@ const { CREATE_MODULE_CONFIGS, CreateError, validateAndPrepareCreate } = require
 const { rememberAttendanceFile } = require('../lib/attendanceStore');
 const { weekRange } = require('../lib/attendance');
 const { queryRoster, rememberRosterFile } = require('../lib/rosterStore');
+const { warnSelfEdit } = require('../lib/attendanceSelfEdit');
 const { queryOvertime } = require('../lib/overtimeStore');
 const { createForCollection, createForCollectionSerialized, getAllForCollection, withAppLock, getTrashItems } = require('../lib/recordStore');
 const employeeProfile = require('../lib/employeeProfile');
@@ -462,6 +463,7 @@ router.post('/:module', async (req, res) => {
       ? await withAppLock(familyLockKey, () => createForCollection(config.dbKey, builderFn))
       : await createForCollection(config.dbKey, builderFn);
     if (moduleKey === 'attendanceRecords') await rememberAttendanceFile(record); // Id có thể bị cấp lại khi trùng
+    if (moduleKey === 'attendanceRecords' && (appData.employeeProfiles || []).some(p => p.employeeCode === record.employeeCode && p.username === freshUser.username)) await warnSelfEdit(req, req.allUsers, record.workDate, 'bổ sung công tay');
     if (moduleKey === 'shiftRoster') await rememberRosterFile(record);
 
     // Tự học loại giấy phép mới vào danh mục gợi ý — xem learnLicenseType() ở đầu file.

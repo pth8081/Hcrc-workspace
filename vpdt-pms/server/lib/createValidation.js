@@ -4820,6 +4820,7 @@ const CREATE_MODULE_CONFIGS = {
     extraValidate: (payload, collection, user, appData) => {
       const attendance = require('./attendance');
       if (!user.perms?.admin && !user.perms?.hrAttendanceManage) throw new CreateError(403, 'Bạn không có quyền bổ sung bản ghi công tay');
+      try { attendance.assertMayEditOwn(user, String(payload.employeeCode || '').trim(), appData?.employeeProfiles); } catch (err) { throw new CreateError(err.status || 403, err.message); }
       const employeeCode = String(payload.employeeCode || '').trim();
       if (!employeeCode) throw new CreateError(400, 'Vui lòng nhập Mã Nhân Viên');
       const workDate = String(payload.workDate || '').trim();
@@ -4863,7 +4864,7 @@ const CREATE_MODULE_CONFIGS = {
       if (payload.checkInTime && payload.checkOutTime && payload.checkInTime !== payload.checkOutTime) {
         payload.hoursWorked = Math.round(((new Date(payload.checkOutTime) - new Date(payload.checkInTime)) / 3600000) * 100) / 100;
       }
-      ['dayCredit', 'dayCreditDept', 'segments', 'explain', 'emptied', 'clockIn', 'clockOut', 'clockPunches'].forEach(k => delete payload[k]); // do máy chủ tính, không nhận từ trình duyệt
+      ['dayCredit', 'dayCreditDept', 'segments', 'explain', 'absence', 'emptied', 'clockIn', 'clockOut', 'clockPunches'].forEach(k => delete payload[k]); // do máy chủ tính, không nhận từ trình duyệt
       delete payload.recordTypeInput; delete payload.checkInTimeInput; delete payload.checkOutTimeInput; delete payload.noteInput;
       validateRequiredCustomData(payload.customData, appData?.formTemplates, 'HAC_MANUAL_ATTENDANCE');
     }

@@ -106,7 +106,7 @@ router.post('/preview', selfOnly, wrap('/preview', async (req, res) => {
   const { profiles, saved, me } = await loadMine(req), isoDay = (d) => /^\d{4}-\d{2}-\d{2}$/.test(String(d || '')) && isDay(d), from = req.body?.fromDate, to = req.body?.unit && req.body.unit !== 'DAY' ? from : req.body?.toDate || from;
   if (!isoDay(from) || !isoDay(to)) throw new HttpError(400, 'Ngày nghỉ không hợp lệ');
   const [hrProcesses, shiftRoster, rules, attendanceHoConfig, shiftTemplates] = await Promise.all([getAllForCollection('hrProcesses'), queryRoster({ employeeCodes: [me.employeeCode], ...attendance.weekRange(from, to) }), loadRules(), getAppDataValue('attendanceHoConfig'), getAppDataValue('shiftTemplates')]);
-  const appData = { users: req.allUsers, employeeProfiles: profiles, hrProcesses, shiftRoster, attendanceHoConfig, shiftTemplates, publicHolidays: rules.publicHolidays, [leaveTypes.CONFIG_KEY]: saved };
+  const appData = { users: req.allUsers, employeeProfiles: profiles, hrProcesses, shiftRoster, attendanceHoConfig, shiftTemplates, publicHolidays: rules.publicHolidays, leavePolicy: rules.policy, [leaveTypes.CONFIG_KEY]: saved };
   const v = attendance.assertValidLeaveRequest(req.body, appData, attendance.resolveWorkModelForEmployeeCode(me.employeeCode, appData)), amount = v.unit === 'DAY' ? `${comma(v.daysCount)} ngày` : `${comma(v.hours)} giờ`;
   const allLeaves = await getAllForCollection('leaveRequests'); attendance.assertNoLeaveOverlap(allLeaves, me.employeeCode, v);
   let tone = 'ok', text;

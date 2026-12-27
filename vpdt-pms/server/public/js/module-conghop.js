@@ -132,10 +132,10 @@ function renderHrAttendanceModule() {
 PANE_GROUPS.hrAttendance = {
   barId: 'hacManagePaneBar', rootId: 'hacViewManage', tab: () => activeHrAttendanceView,
   panes: {
-    MANAGE: [['ATTENDANCE', '🕐 Bảng Công'], ['OTSETTLE', '⏱️ Chốt Làm Thêm'], ['LEAVEREQ', '📄 Đơn Nghỉ'], ['LEAVE', '🌴 Nghỉ Phép & Nghỉ Bù'], ['OTCOMP', '🌙 Quỹ Nghỉ Bù'], ['PUNCH', '🧾 Lượt Chấm Gốc']],
+    MANAGE: [['ATTENDANCE', '🕐 Bảng Công'], ['OTSETTLE', '⏱️ Chốt Làm Thêm'], ['ABSENCE', '🚫 Vắng Không Đơn'], ['LEAVEREQ', '📄 Đơn Nghỉ'], ['LEAVE', '🌴 Nghỉ Phép & Nghỉ Bù'], ['OTCOMP', '🌙 Quỹ Nghỉ Bù'], ['PUNCH', '🧾 Lượt Chấm Gốc']],
     CONFIG: [['HOURS', '🏢 Giờ Hành Chính'], ['SATURDAY', '📅 Làm Thứ 7'], ['HOLIDAYS', '🎉 Ngày Lễ'], ['SHIFT', '🕒 Mẫu Ca'], ['POLICY', '🌴 Quy Định Phép'], ['LEAVETYPE', '🗂️ Loại Nghỉ'], ['FLOW', '✅ Quy Trình Duyệt'], ['OTCONFIG', '📐 Hệ Số Làm Thêm'], ['DEVICE', '🔗 Máy Chấm Công']]
   },
-  onShow: { LEAVEREQ: () => loadHacLeaveFiling(), LEAVE: () => loadHacMgrLeave(), POLICY: () => loadHacPolicy(), LEAVETYPE: () => loadHacLeaveTypes(), FLOW: () => loadHacFlow(), OTSETTLE: () => loadHacOtSettle(), OTCOMP: () => loadHacOtComp(), OTCONFIG: () => loadHacOtConfig() }
+  onShow: { ABSENCE: () => loadHacAbsences(), LEAVEREQ: () => loadHacLeaveFiling(), LEAVE: () => loadHacMgrLeave(), POLICY: () => loadHacPolicy(), LEAVETYPE: () => loadHacLeaveTypes(), FLOW: () => loadHacFlow(), OTSETTLE: () => loadHacOtSettle(), OTCOMP: () => loadHacOtComp(), OTCONFIG: () => loadHacOtConfig() }
 };
 // Điện thoại: mỗi dòng của các bảng này hiện thành một thẻ, nút bấm nằm ngay trong thẻ (kiểu .hws-cards ở app.css). Nhãn từng dòng lấy từ tiêu đề cột.
 const HAC_CARD_TABLES = ['hacSelfAttendanceBody', 'hacSelfLeaveRequestBody', 'hacPlanBody', 'hacOtSelfBody', 'hacSelfRosterBody', 'hacApproveLeaveBody', 'hacExplainBody', 'hacOtPendingBody', 'hacSwapBody'];
@@ -248,9 +248,9 @@ function renderHacSelfView() {
   const rosterWrap = document.getElementById('hacSelfRosterWrap');
   rosterWrap.classList.toggle('hidden', workModel !== 'SHIFT_BASED');
   if (workModel === 'SHIFT_BASED') {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = hacLocalDay(new Date()); // theo giờ máy, không theo UTC: trước 7 giờ sáng sẽ lùi về hôm qua
     const until = new Date(); until.setDate(until.getDate() + 14);
-    const untilStr = until.toISOString().slice(0, 10);
+    const untilStr = hacLocalDay(until);
     const rosterList = (DB.shiftRoster || [])
       .filter(r => r.employeeCode === myCode && r.workDate >= today && r.workDate <= untilStr && r.status !== 'CANCELLED')
       .sort((a, b) => a.workDate.localeCompare(b.workDate));

@@ -35,7 +35,7 @@ function buildBoardRow({ emp, workDate, rec, shift, leaves, ctx }) {
   const row = {
     employeeCode: emp.code, name: emp.name, dept: emp.dept, workDate, id: rec?.id || null, recordType: rec?.recordType || null,
     shift: shift ? shift.label : '', startMin: shift?.startMin ?? null, in: '', out: '', inAt: '', outAt: '', slots: [], hours: rec?.hoursWorked ?? null, place: rec?.clockPlace || rec?.clockStore || '',
-    flags: [], status: 'OK', statusText: '', explain: rec?.explain || null, autoText: '', over: [], result: '', note: rec?.note || ''
+    flags: [], status: 'OK', statusText: '', explain: rec?.explain || null, autoText: '', over: [], result: '', note: rec?.note || '', absence: rec?.absence || null
   };
   // Đăng ký trước đi muộn, về sớm đã duyệt (lib/attendance.js buildPlan).
   const planned = attendance.approvedPlans(row.explain, shift), planMin = (t) => (t ? attendance.explainMinutes(t, shift) : null), planIn = planMin(planned.in), planOut = planMin(planned.out);

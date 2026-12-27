@@ -15835,6 +15835,17 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.15 — Công, phép, lương: các quy tắc do Nhân Sự cấu hình (30/12/2026)
+
+- **Vắng không có đơn** (Công & Phép → Quản Lý → 🚫 Vắng Không Đơn): hệ thống không tự trừ lương. Hết hạn giải trình, Nhân Sự chọn từng ngày hoặc nhiều ngày rồi bấm **Trừ Lương** hoặc **Không Trừ**, bắt buộc ghi lý do; nhân viên nhận thông báo. Trừ lương tính như một ngày nghỉ không lương. Bỏ quyết định được tới khi kỳ lương chốt. Sau đó có đơn nghỉ được duyệt cho ngày này thì ngày công theo đơn.
+- **Siêu thị nghỉ phép năm, nghỉ bù, không lương** (Cấu Hình → 🌴 Quy Định Phép): **mặc định tính theo lịch ca**, ngày có ca thì trừ, kể cả thứ 7, chủ nhật; ngày lịch ca nghỉ thì không trừ; tuần chưa xếp lịch tính thứ 2 – thứ 6. Đổi lại cách cũ được ở cùng màn. Đơn đã nộp giữ nguyên số ngày.
+- **Cho phép hoặc chặn nghỉ thứ 7, chủ nhật có ca**: chọn chung, và chọn siêu thị áp dụng ngược lại. Mặc định cho phép. Nghỉ ốm, thai sản, cưới, tang không bị chặn.
+- **Tiền làm ca ngày lễ ở siêu thị** (Lương → ⚙️ Cấu Hình Lương): **mặc định tắt**. Bật thì mỗi ca lễ có phân ca và có chấm công được trả **thêm** số ngày lương cấu hình (mặc định 3), ngoài lương tháng. Vào làm ngày lễ mà không có ca thì phải có đơn làm thêm. Kế toán nên xác nhận hệ số trước khi bật.
+- **Không trích bảo hiểm khi nghỉ từ mấy ngày**: cấu hình ở cùng màn, mặc định 14; đặt 0 là luôn trích.
+- **Nhân Sự không tự sửa công của mình**. Quyền mới **⚠️ Tự Sửa Công Của Mình** cho phép sửa; mỗi lần sửa báo cho người duyệt công của họ, những người Quản Lý Chấm Công khác và ghi nhật ký.
+
+**Triển khai**: copy code, `pm2 restart`, không chạy SQL, không đổi `.env`. Người Nhân Sự đang tự sửa công của mình sẽ bị chặn cho tới khi được cấp quyền mới.
+
 ## v33.14 — Sửa lỗi nhỏ ở trang Hệ Thống (30/12/2026)
 
 - Đổi kích thước cửa sổ hoặc xoay màn hình khi trang chưa có khung Hệ Thống không còn phát sinh lỗi trong trình duyệt. Người dùng không thấy khác gì; không đổi nghiệp vụ, không đổi quyền.
