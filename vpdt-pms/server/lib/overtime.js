@@ -217,7 +217,7 @@ function computeActual(request, { records, punches, ctx, config }) {
 function computeManual(request, manual, { ctx, config }) {
   const startTime = String(manual?.startTime || ''), endTime = String(manual?.endTime || ''), reason = String(manual?.reason || '').trim().slice(0, 300);
   if (!isTime(startTime) || !isTime(endTime)) throw new HttpError(400, 'Vui lòng nhập đúng giờ bắt đầu và giờ kết thúc thực tế');
-  if (!reason) throw new HttpError(400, 'Vui lòng nhập lý do nhập giờ tay');
+  if (!reason) throw new HttpError(400, 'Vui lòng nhập lý do sửa giờ');
   const reg = rangeOf(request); let start = toMin(startTime), end = toMin(endTime);
   if (start < reg.start && start + DAY < reg.end) start += DAY;
   while (end <= start) end += DAY;
