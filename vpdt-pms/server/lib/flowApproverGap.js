@@ -34,8 +34,9 @@ function checkLevel(level, depts, ctx, can, resigned = new Set()) {
   const valid = [...new Set([...level.usernames.filter(n => !named.includes(n)), ...holders.filter(can).map(u => u.username)])], stuck = valid.filter(n => resigned.has(n));
   return { gone: out, left: valid.length, stuck: stuck.map(n => `${nameOf(ctx.ix.byName.get(n))} ${LEFT_JOB}`), waiting: stuck.length > 0 && stuck.length === valid.length, locked: [...new Set(holders.filter(u => !can(u)).map(u => goneText(u.username, ctx, can)))] };
 }
-function scanConfig(out, base, ctx, resigned, block) {
-  const c = ctx.config, step = base.kpi ? 'Cấp' : 'Bước', apart = new Set(c.personRules.flatMap(r => r.people)), active = ctx.users.filter(u => u.active !== false && u.dept && !apart.has(u.username) && !flow.titleRuleOf(u, c)), inBlock = (isStore) => !block || (block === 'STORE') === isStore;
+// inScope: kỳ KPI chỉ áp dụng cho một số đơn vị thì không báo thiếu ở đơn vị khác.
+function scanConfig(out, base, ctx, resigned, block, inScope = () => true) {
+  const c = ctx.config, step = base.kpi ? 'Cấp' : 'Bước', apart = new Set(c.personRules.flatMap(r => r.people)), active = ctx.users.filter(u => u.active !== false && u.dept && inScope(u.dept) && !apart.has(u.username) && !flow.titleRuleOf(u, c)), inBlock = (isStore) => !block || (block === 'STORE') === isStore;
   const storeDepts = new Set(active.filter(flow.isStore).map(u => u.dept)), hoDepts = new Set(active.filter(u => !flow.isStore(u)).map(u => u.dept));
   // id: chỗ khai (không gồm tên người áp dụng), để quét lại không coi chỗ thiếu cũ là mới.
   const add = (id, scope, no, r, titles) => {
@@ -51,11 +52,11 @@ function scanConfig(out, base, ctx, resigned, block) {
   };
   for (const r of c.deptRules) { const depts = r.depts.filter(d => (storeDepts.has(d) && inBlock(true)) || (hoDepts.has(d) && inBlock(false))); if (depts.length) row(`D${r.id}`, depts.join(', '), depts, r); }
   for (const r of c.titleRules.filter(x => inBlock(x.side === 'STORE'))) {
-    const depts = [...new Set(ctx.users.filter(u => u.active !== false && u.dept && flow.ruleOf(u, c).title === r).map(u => u.dept))];
+    const depts = [...new Set(ctx.users.filter(u => u.active !== false && u.dept && inScope(u.dept) && flow.ruleOf(u, c).title === r).map(u => u.dept))];
     if (depts.length) row(`T${r.id}`, `Theo chức danh: ${r.jobTitles.join(', ')}${depts.length === 1 ? ` (${depts[0]})` : ''}`, depts, r);
   }
   for (const r of c.personRules) {
-    const people = r.people.map(n => ctx.ix.byName.get(n)).filter(u => u && u.active !== false && inBlock(flow.isStore(u))); if (!people.length) continue;
+    const people = r.people.map(n => ctx.ix.byName.get(n)).filter(u => u && u.active !== false && inBlock(flow.isStore(u)) && inScope(u.dept)); if (!people.length) continue;
     row(`P${r.id}`, `Theo người: ${people.map(nameOf).join(', ')}`, [...new Set(people.map(u => u.dept))].filter(Boolean), r);
   }
   const own = new Set(c.deptRules.flatMap(r => r.depts)), stores = inBlock(true) ? [...storeDepts].filter(d => !own.has(d)) : [];
@@ -67,7 +68,7 @@ function scan(appData) {
   const out = [], users = appData.users || [], resigned = resignedOf(appData.employeeProfiles), att = appData[flow.CONFIG_KEY], kpi = appData[kpiFlow.CONFIG_KEY];
   scanConfig(out, { key: 'ATT', module: 'attendanceFlow', label: '🗓️ Công & Phép, Làm Thêm' }, flow.context(att, users), resigned);
   if (kpi) scanConfig(out, { key: 'KPI', module: 'kpiFlow', label: '🎯 Đánh Giá KPI', kpi: true }, kpiFlow.context(kpi, users), resigned);
-  for (const p of period.listOf(appData[period.CONFIG_KEY])) if (p.status !== 'LOCKED') scanConfig(out, { key: `KPI ${period.keyOf(p)}`, module: 'kpiFlow', label: `🎯 KPI tháng ${period.vnMonth(p.month)} ${period.BLOCKS[p.block]}`, kpi: true }, kpiFlow.context(p.flow, users), resigned, p.block);
+  for (const p of period.listOf(appData[period.CONFIG_KEY])) if (p.status !== 'LOCKED') scanConfig(out, { key: `KPI ${period.keyOf(p)}`, module: 'kpiFlow', label: `🎯 KPI tháng ${period.vnMonth(p.month)} ${period.BLOCKS[p.block]}`, kpi: true }, kpiFlow.context(p.flow, users), resigned, p.block, (d) => period.covers(p, d));
   return out.map(({ scope, ...f }) => f);
 }
 const keyOf = (f) => `${f.id}|${f.severity}|${f.reason}`;

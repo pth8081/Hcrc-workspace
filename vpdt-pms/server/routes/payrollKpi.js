@@ -17,8 +17,10 @@ const titlesOf = (users) => new Map((users || []).map(u => [u.username, u]));
 
 // Hàm tra KPI của kỳ lương tháng: infoOf(mã, tài khoản, các dòng lương). Đọc phiếu KPI một lần cho cả công ty.
 async function monthlyContext(appData, period, users) {
-  const config = pk.resolveConfig(appData[pk.CONFIG_KEY]), month = pk.monthOf(period), scores = new Map((await queryScores({ from: month, to: month })).map(s => [s.employeeCode, s])), byName = titlesOf(users);
-  return { config, infoOf: (code, username, details) => pk.monthlyInfo(details, scores.get(code), pk.shareOf(config, code, byName.get(username)?.jobTitle), config) };
+  const config = pk.resolveConfig(appData[pk.CONFIG_KEY]), month = pk.monthOf(period), scores = new Map((await queryScores({ from: month, to: month })).map(s => [s.employeeCode, s])), byName = titlesOf(users), kpiPeriod = require('../lib/kpiPeriod');
+  // Kỳ KPI tháng đó không áp dụng cho đơn vị của người này (v33.30).
+  const outOf = (username) => { const u = byName.get(username), p = u && kpiPeriod.find(appData[kpiPeriod.CONFIG_KEY], month, kpiPeriod.blockOf(u)); return !!p && !kpiPeriod.covers(p, u.dept || ''); };
+  return { config, infoOf: (code, username, details) => pk.monthlyInfo(details, scores.get(code), pk.shareOf(config, code, byName.get(username)?.jobTitle), config, outOf(username)) };
 }
 async function month13Data(appData, period) {
   const [laborContracts, hrProcesses, payslips, payrollPeriods, scores] = await Promise.all([...['laborContracts', 'hrProcesses', 'payslips', 'payrollPeriods'].map(getAllForCollection), queryScores(yearRange(period))]), config = pk.resolveConfig(appData[pk.CONFIG_KEY]);

@@ -52,8 +52,8 @@ function check({ users, profiles, balances, leaveFlow, kpiFlowConfig, kpiConfig,
     if (hasModuleAccessServer(u, 'hrAttendance')) for (const [k, label] of Object.entries(FORMS)) { const s = ctx.config.steps[k]; put(label, gap.gapsOf(u, ctx, { managers: s.step1, hr: s.step2, resigned })); }
     for (const [t, labels] of by) add('KHÔNG GỬI ĐƯỢC phiếu Công & Phép: có bước không còn người duyệt', u, `${code} | ${labels.join(', ')} | ${t}`);
     if (!hasModuleAccessServer(u, 'kpiReview')) continue;
-    const block = period.blockOf(u), live = period.listOf(periods).filter(p => p.block === block && p.status !== 'LOCKED'), kpiBy = new Map();
-    for (const [label, c] of [...live.map(p => [`kỳ ${period.vnMonth(p.month)}`, ctxOf(p)]), ...(live.some(p => p.month === month) ? [] : [['cấu hình chung', kctx]])]) { const t = gap.gapsOf(u, c, { kpi: true, resigned }).join('. '); if (t) kpiBy.set(t, [...(kpiBy.get(t) || []), label]); }
+    const block = period.blockOf(u), live = period.listOf(periods).filter(p => p.block === block && p.status !== 'LOCKED'), mine = live.filter(p => period.covers(p, u.dept || '')), kpiBy = new Map();
+    for (const [label, c] of [...mine.map(p => [`kỳ ${period.vnMonth(p.month)}`, ctxOf(p)]), ...(live.some(p => p.month === month) ? [] : [['cấu hình chung', kctx]])]) { const t = gap.gapsOf(u, c, { kpi: true, resigned }).join('. '); if (t) kpiBy.set(t, [...(kpiBy.get(t) || []), label]); }
     for (const [t, labels] of kpiBy) add('KHÔNG GỬI ĐƯỢC phiếu KPI: có cấp không còn người đánh giá', u, `${code} | ${labels.join(', ')} | ${t}`);
   }
   const everyone = (users || []).filter(u => u.active !== false); // Quản Trị cũng có thể giữ quyền Nhân Sự
