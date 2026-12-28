@@ -69,7 +69,7 @@ let ok = 0, bad = 0; const run = async (name, fn) => { try { await fn(); ok++; c
   });
   await run('Đổi ca: giám đốc siêu thị khai ở Quy Trình Duyệt duyệt được, không cần quyền riêng; không tự duyệt; người khác không', () => {
     const flow = require('../lib/attendanceFlow'), { filterShiftSwapRequestsForUser } = require('../lib/recordViewScope'), ctx = flow.context(null, users), swap = { id: 1, status: 'PENDING', creator: 'nv', requesterEmployeeCode: 'BL1', targetEmployeeCode: 'BL9', requesterRosterId: 1000, dept: SM };
-    eq(flow.swapManagers(NV, ctx).join(), 'gd'); assert(flow.swapApprovers(NV, SM, '', ctx).includes('hr')); eq(flow.swapManagers(NV, ctx, 'gd').join(), '', 'giám đốc là người nhận ca thì không duyệt'); eq(flow.swapManagers(GD, ctx).join(), '');
+    eq(flow.swapManagers(NV, ctx).join(), 'gd'); assert(flow.swapApprovers(NV, '', ctx).includes('hr')); eq(flow.swapManagers(NV, ctx, 'gd').join(), '', 'giám đốc là người nhận ca thì không duyệt'); eq(flow.swapManagers(GD, ctx).join(), '');
     attendance.assertShiftSwapApprover(GD, { storeCode: SM }, 'nv', 'x', flow.swapManagers(NV, ctx)); assert.throws(() => attendance.assertShiftSwapApprover(GD, { storeCode: SM }, 'gd', 'x', ['gd']), /tự duyệt/); assert.throws(() => attendance.assertShiftSwapApprover(NV, { storeCode: SM }, 'z', 'x', ['gd']), /không có quyền/);
     const see = (who, x = {}) => filterShiftSwapRequestsForUser([{ ...swap, ...x }], who, { users, employeeProfiles, shiftRoster: roster('BL1', ['21']) }); eq(see(GD)[0].canDecide, true); eq(see(NV)[0].canDecide, false); eq(see(u('z', 'Z', 'Siêu thị B', 'STORE')).length, 0); eq(see(HR)[0].canDecide, true);
   });
