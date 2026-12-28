@@ -48,6 +48,8 @@ const {
   hasModuleAccessServer, MODULE_ACCESS_GATED_COLLECTIONS, canAccessHrFeedbackModuleServer,
   canAccessItPriceApprovalModuleServer, moduleViewConfig, isForwardThreadParticipant
 } = require('../lib/recordViewScope');
+const { isParticipant } = require('../lib/eventInvite');
+const shiftScope = require('../lib/shiftScope');
 const { insertSystemLog } = require('../lib/systemLogStore');
 const { canManagePayroll } = require('../lib/payroll');
 const attendanceFlow = require('../lib/attendanceFlow');
@@ -484,12 +486,11 @@ const NON_ADMIN_GATED_KEYS = new Map([
     error: 'Chỉ người có quyền Quản Lý Checklist Mẫu (Nhân Sự) mới được sửa danh mục này'
   }],
   // shiftTemplates/publicHolidays/attendanceHoConfig: 3 danh mục cấu hình của Công & Phép (Phần E, xem
-  // lib/attendance.js) — sửa được ở màn "Công & Phép > Cấu Hình" bởi HR (hrAttendanceManage) hoặc riêng
-  // shiftTemplates còn mở thêm cho Quản Lý Siêu Thị (hrShiftRosterManage, cần chọn ca khi lập lịch phân
-  // ca — không cần sửa được publicHolidays/attendanceHoConfig vì 2 cấu hình đó áp dụng TOÀN CÔNG TY).
+  // lib/attendance.js) — chỉ Nhân Sự (hrAttendanceManage) sửa ở "Công & Phép > Cấu Hình". Từ v33.32 quản lý siêu thị
+  // (hrShiftRosterManage) không còn sửa được shiftTemplates, chỉ chọn ca đã giao cho siêu thị mình.
   ['shiftTemplates', {
-    allow: (perms) => !!(perms?.admin || perms?.hrAttendanceManage || perms?.hrShiftRosterManage),
-    error: 'Chỉ người có quyền Quản Lý Chấm Công/Lịch Phân Ca mới được sửa danh mục ca làm việc'
+    allow: (perms) => !!(perms?.admin || perms?.hrAttendanceManage),
+    error: 'Chỉ Nhân Sự (quyền Quản Lý Chấm Công) mới được tạo, sửa mẫu ca. Siêu thị chỉ chọn ca đã được giao để phân lịch'
   }],
   ['publicHolidays', {
     allow: (perms) => !!(perms?.admin || perms?.hrAttendanceManage),
@@ -1344,6 +1345,8 @@ async function loadCarRegsScoped(user, data) {
   }));
   const ownDriverItems = await getForCollectionByColumnCached('carRegs', 'AssignedDriverUsername', user?.username);
   for (const r of ownDriverItems) byId.set(r.id, r);
+  // Chuyến có tên mình trong Người Tham Gia dù khác phòng (v33.31): chỉ đọc các phiếu có khai người tham gia, bản đệm dùng chung cho mọi người.
+  for (const r of await getForCollectionByColumnCached('carRegs', 'HasParticipants', 1)) if (isParticipant(user, r)) byId.set(r.id, r);
   return [...byId.values()];
 }
 
@@ -1780,6 +1783,7 @@ router.get('/', async (req, res) => {
     delete data.attendanceFileIds;
     delete data.rosterFileIds;
     delete data.employmentEndState; // mốc tự khoá tài khoản người nghỉ việc, chỉ máy chủ dùng
+    delete data[shiftScope.CONFIG_KEY]; delete data[shiftScope.DRAFT_KEY]; // phân ca tự động: chỉ đọc qua /api/shift-roster/auto
     delete data[require('../lib/flowApproverGap').STATE_KEY]; // sổ các lần đã báo thiếu người duyệt, chỉ máy chủ dùng
     delete data[require('../lib/payrollKpi').CONFIG_KEY]; // mức trừ lương theo KPI: chỉ đọc qua /api/payroll/kpi-config
     // tasks (Bước 6b) và mọi collection trong MIGRATED_COLLECTIONS (Bước 6c trở đi — hiện tại:
@@ -2508,6 +2512,7 @@ router.post('/:key', async (req, res) => {
     if (key === 'shiftTemplates' && Array.isArray(value)) {
       assertSplitShifts(value);
       const oldShiftTemplates = await getAppDataValue('shiftTemplates');
+      value = shiftScope.cleanShiftScopes(value, oldShiftTemplates, await getAppDataValue('stores'));
       const keptIds = new Set(value.map(t => t?.id));
       const removedIds = (oldShiftTemplates || []).map(t => t?.id).filter(id => id != null && !keptIds.has(id));
       assertShiftTemplatesSafeToSave(value, oldShiftTemplates, await countRosterByTemplate(removedIds));

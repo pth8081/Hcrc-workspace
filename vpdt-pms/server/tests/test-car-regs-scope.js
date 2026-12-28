@@ -91,6 +91,7 @@ stubModule('lib/recordStore', {
     if (column === 'AssignedDriverUsername') {
       return ALL_CARS.filter(r => r.assignedDriverUsername === value).map(r => ({ ...r }));
     }
+    if (column === 'HasParticipants') return ALL_CARS.filter(r => r.participants?.length).map(r => ({ ...r }));
     return [];
   }
 });
@@ -150,6 +151,13 @@ async function main() {
       const ids = (res.body.carRegs || []).map(r => r.id).sort();
       assertEqual(ids.join(','), '1', 'Phòng A (nva) chỉ thấy đúng xe của phòng mình');
       assertEqual(fullLoadCallCount, 0, 'người thường KHÔNG được tải toàn bộ company-wide');
+    });
+
+    await run.run('Người tham gia chuyến của phòng khác (v33.31): thấy đúng chuyến đó, không tải cả bảng; người khác cùng phòng không thấy', async () => {
+      resetData(); ALL_CARS[2].participants = ['nva']; fullLoadCallCount = 0;
+      const see = async (u) => ((await api('GET', '/api/data', undefined, u)).body.carRegs || []).map(r => r.id).sort().join(',');
+      assertEqual(await see(REGULAR_A), '1,3', 'người tham gia'); assertEqual(await see(DRIVER_B), '1,2', 'người khác');
+      assertEqual(fullLoadCallCount, 0, 'không tải cả bảng');
     });
 
     await run.run('Người duyệt carDeptWorkflows của Phòng D (không phải phòng mình): PHẢI thấy xe Phòng D để duyệt', async () => {

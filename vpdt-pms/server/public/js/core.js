@@ -41,7 +41,7 @@
 // (dữ liệu HTML thuần, không phải script bị THỰC THI) để không bị scriptSrc chi phối gì cả.
 window.__ASSET_VERSION__ = document.querySelector('meta[name="app-version"]')?.content || null;
 
-const MODULE_LOAD_GROUPS = {"kpi":{"files":["module-kpi.js","module-kpi-ky.js"],"deps":[]},"formbuilder-nav":{"files":["module-tailieu.js","module-tailieu-phathanh.js","module-formbuilder-nav.js"],"deps":[]},"admin-core":{"files":["module-admin.js"],"deps":["formbuilder-nav"]},"admin-permtree":{"files":["module-admin-permtree.js"],"deps":["admin-core"]},"admin-permgroups":{"files":["module-admin-permgroups.js","module-admin-submissiongroups.js","module-admin-userstaging.js"],"deps":["admin-core","admin-permtree"]},"admin-specialperm":{"files":["module-admin-specialperm.js"],"deps":[]},"admin-deptviewscope":{"files":["module-admin-deptviewscope.js"],"deps":[]},"baocaodinhky-nhap":{"files":["module-baocaodinhky-nhap.js","module-baocaodinhky-trinhchieu.js"],"deps":["formbuilder-nav","internalcomms-daotao-viewer"]},"dongphuc":{"files":["module-dongphuc.js"],"deps":[]},"baocaoquantri-preview":{"files":["module-baocaoquantri-preview.js","module-baocaoquantri.js"],"deps":["baocaodinhky-nhap","dongphuc","formbuilder-nav"]},"congviec":{"files":["module-congviec.js"],"deps":[]},"bienbanhop":{"files":["module-bienbanhop.js"],"deps":["congviec","formbuilder-nav"]},"dangkyxe":{"files":["module-dangkyxe.js"],"deps":["bienbanhop","formbuilder-nav"]},"hcrcdonghanh":{"files":["module-hcrcdonghanh.js"],"deps":["bienbanhop"]},"orgchart-v2":{"files":["module-orgchart.js"],"deps":["bienbanhop","flow-config"]},"itsupport-renewal":{"files":["module-itsupport-renewal.js"],"deps":["formbuilder-nav"]},"itsupport-price":{"files":["module-itsupport-price.js","module-itsupport-dsmartprice.js","module-itsupport-dsmartprice-report.js"],"deps":["formbuilder-nav","itsupport-renewal"]},"internalcomms-daotao-viewer":{"files":["module-internalcomms-daotao-viewer.js"],"deps":["formbuilder-nav"]},"workflow":{"files":["module-workflow.js"],"deps":[]},"itsupport-tier":{"files":["module-ngansach.js","module-itsupport-tier.js"],"deps":["admin-specialperm","baocaodinhky-nhap","formbuilder-nav","internalcomms-daotao-viewer","itsupport-price","workflow"]},"logsystem-trash":{"files":["module-logsystem-trash.js"],"deps":[]},"hethong-tabs":{"files":["module-hethong-tabs.js"],"deps":["admin-core","admin-permgroups","admin-specialperm","admin-deptviewscope","formbuilder-nav","itsupport-tier","logsystem-trash","dangkyxe","phonghop","admin-checklistconfig"]},"vanbantrinh":{"files":["module-vanbantrinh.js"],"deps":["congviec","formbuilder-nav"]},"vpp":{"files":["module-vpp.js"],"deps":["admin-specialperm","formbuilder-nav"]},"hopdong":{"files":["module-hopdong.js","module-thanhtoan.js","module-office.js"],"deps":["formbuilder-nav","vanbantrinh","vpp"]},"internalcomms-daotao":{"files":["module-internalcomms-daotao.js"],"deps":["bienbanhop","formbuilder-nav"]},"phonghop":{"files":["module-phonghop.js"],"deps":["formbuilder-nav"]},"internalcomms-nhipsong":{"files":["module-internalcomms-nhipsong.js"],"deps":["formbuilder-nav","hcrcdonghanh","internalcomms-daotao","phonghop"]},"vanhanh":{"files":["module-vanhanh.js"],"deps":["bienbanhop","formbuilder-nav","itsupport-price"]},"hrlifecycle":{"files":["module-hrlifecycle.js"],"deps":["bienbanhop","formbuilder-nav"]},"hrprofile":{"files":["module-hrprofile.js"],"deps":["bienbanhop","formbuilder-nav"]},"hopdonglaodong":{"files":["module-hopdonglaodong.js"],"deps":["bienbanhop","formbuilder-nav"]},"hraudit":{"files":["module-hraudit.js"],"deps":["bienbanhop","formbuilder-nav"]},"conghop":{"files":["module-conghop.js","module-conghop-phep.js","module-conghop-loainghi.js"],"deps":["bienbanhop","formbuilder-nav","flow-config"]},"flow-config":{"files":["module-conghop-quytrinh.js"],"deps":[]},"luong":{"files":["module-luong.js","module-luong-kpi.js"],"deps":["bienbanhop","formbuilder-nav"]},"checklist":{"files":["module-checklist.js"],"deps":["formbuilder-nav"]},"muahang":{"files":["module-muahang.js"],"deps":["formbuilder-nav","itsupport-price"]},"nghiepvu":{"files":["module-nghiepvu.js"],"deps":[]},"admin-checklistconfig":{"files":["module-admin-checklistconfig.js"],"deps":[]}};
+const MODULE_LOAD_GROUPS = {"kpi":{"files":["module-kpi.js","module-kpi-ky.js"],"deps":[]},"formbuilder-nav":{"files":["module-tailieu.js","module-tailieu-phathanh.js","module-formbuilder-nav.js"],"deps":[]},"admin-core":{"files":["module-admin.js"],"deps":["formbuilder-nav"]},"admin-permtree":{"files":["module-admin-permtree.js"],"deps":["admin-core"]},"admin-permgroups":{"files":["module-admin-permgroups.js","module-admin-submissiongroups.js","module-admin-userstaging.js"],"deps":["admin-core","admin-permtree"]},"admin-specialperm":{"files":["module-admin-specialperm.js"],"deps":[]},"admin-deptviewscope":{"files":["module-admin-deptviewscope.js"],"deps":[]},"baocaodinhky-nhap":{"files":["module-baocaodinhky-nhap.js","module-baocaodinhky-trinhchieu.js"],"deps":["formbuilder-nav","internalcomms-daotao-viewer"]},"dongphuc":{"files":["module-dongphuc.js"],"deps":[]},"baocaoquantri-preview":{"files":["module-baocaoquantri-preview.js","module-baocaoquantri.js"],"deps":["baocaodinhky-nhap","dongphuc","formbuilder-nav"]},"congviec":{"files":["module-congviec.js"],"deps":[]},"bienbanhop":{"files":["module-bienbanhop.js"],"deps":["congviec","formbuilder-nav"]},"dangkyxe":{"files":["module-dangkyxe.js"],"deps":["bienbanhop","formbuilder-nav"]},"hcrcdonghanh":{"files":["module-hcrcdonghanh.js"],"deps":["bienbanhop"]},"orgchart-v2":{"files":["module-orgchart.js"],"deps":["bienbanhop","flow-config"]},"itsupport-renewal":{"files":["module-itsupport-renewal.js"],"deps":["formbuilder-nav"]},"itsupport-price":{"files":["module-itsupport-price.js","module-itsupport-dsmartprice.js","module-itsupport-dsmartprice-report.js"],"deps":["formbuilder-nav","itsupport-renewal"]},"internalcomms-daotao-viewer":{"files":["module-internalcomms-daotao-viewer.js"],"deps":["formbuilder-nav"]},"workflow":{"files":["module-workflow.js"],"deps":[]},"itsupport-tier":{"files":["module-ngansach.js","module-itsupport-tier.js"],"deps":["admin-specialperm","baocaodinhky-nhap","formbuilder-nav","internalcomms-daotao-viewer","itsupport-price","workflow"]},"logsystem-trash":{"files":["module-logsystem-trash.js"],"deps":[]},"hethong-tabs":{"files":["module-hethong-tabs.js"],"deps":["admin-core","admin-permgroups","admin-specialperm","admin-deptviewscope","formbuilder-nav","itsupport-tier","logsystem-trash","dangkyxe","phonghop","admin-checklistconfig"]},"vanbantrinh":{"files":["module-vanbantrinh.js"],"deps":["congviec","formbuilder-nav"]},"vpp":{"files":["module-vpp.js"],"deps":["admin-specialperm","formbuilder-nav"]},"hopdong":{"files":["module-hopdong.js","module-thanhtoan.js","module-office.js"],"deps":["formbuilder-nav","vanbantrinh","vpp"]},"internalcomms-daotao":{"files":["module-internalcomms-daotao.js"],"deps":["bienbanhop","formbuilder-nav"]},"phonghop":{"files":["module-phonghop.js"],"deps":["formbuilder-nav"]},"internalcomms-nhipsong":{"files":["module-internalcomms-nhipsong.js"],"deps":["formbuilder-nav","hcrcdonghanh","internalcomms-daotao","phonghop"]},"vanhanh":{"files":["module-vanhanh.js"],"deps":["bienbanhop","formbuilder-nav","itsupport-price"]},"hrlifecycle":{"files":["module-hrlifecycle.js"],"deps":["bienbanhop","formbuilder-nav"]},"hrprofile":{"files":["module-hrprofile.js"],"deps":["bienbanhop","formbuilder-nav"]},"hopdonglaodong":{"files":["module-hopdonglaodong.js"],"deps":["bienbanhop","formbuilder-nav"]},"hraudit":{"files":["module-hraudit.js"],"deps":["bienbanhop","formbuilder-nav"]},"conghop":{"files":["module-conghop-xepca-core.js","module-conghop.js","module-conghop-xepca.js","module-conghop-phep.js","module-conghop-loainghi.js"],"deps":["bienbanhop","formbuilder-nav","flow-config"]},"flow-config":{"files":["module-conghop-quytrinh.js"],"deps":[]},"luong":{"files":["module-luong.js","module-luong-kpi.js"],"deps":["bienbanhop","formbuilder-nav"]},"checklist":{"files":["module-checklist.js"],"deps":["formbuilder-nav"]},"muahang":{"files":["module-muahang.js"],"deps":["formbuilder-nav","itsupport-price"]},"nghiepvu":{"files":["module-nghiepvu.js"],"deps":[]},"admin-checklistconfig":{"files":["module-admin-checklistconfig.js"],"deps":[]}};
 
 // MODULE_FN_GROUP: tra CHINH XAC 1 identifier top-level (function/const/let/class hoac window.X=)
 // duoc dinh nghia o file module-*.js NAO thuoc cum nao - dung cho ensureFnReady() (goi qua ten
@@ -783,7 +783,9 @@ const CORE_FIELD_MANIFEST = {
     { id: 'carKm', label: 'Số KM Dự Kiến (2 chiều)', required: true },
     { id: 'carStartTime', label: 'Thời Gian Bắt Đầu Đi', required: true },
     { id: 'carEndTime', label: 'Thời Gian Dự Kiến Về', required: true },
-    { id: 'carDestination', label: 'Lộ Trình Di Chuyển', required: true }
+    { id: 'carDestination', label: 'Lộ Trình Di Chuyển', required: true },
+    { id: 'carParticipants', label: 'Người Tham Gia', required: false },
+    { id: 'carReason', label: 'Nội Dung Chi Tiết', required: true }
   ],
   // OFFICE TÁCH 2 (10/2026, rà soát "biểu mẫu không dùng chung" theo yêu cầu người dùng): Mua Sắm
   // (MUA_BAN) và Sửa Chữa (SUA_CHUA) dùng chung 1 DOM form #officeForm, nhưng offQty/offAmount/
@@ -842,6 +844,7 @@ const CORE_FIELD_MANIFEST = {
     { id: 'meetingStartTime', label: 'Thời Gian Bắt Đầu', required: true },
     { id: 'meetingEndTime', label: 'Thời Gian Kết Thúc', required: true },
     { id: 'meetingEquipment', label: 'Thiết Bị Hỗ Trợ Yêu Cầu', required: false },
+    { id: 'meetingParticipants', label: 'Người Tham Gia', required: false },
     { id: 'meetingAgenda', label: 'Nội Dung / Chương Trình Họp Chi Tiết', required: true }
   ],
   // Truyền Thông Nội Bộ TÁCH 2 (10/2026, rà soát "biểu mẫu không dùng chung" theo yêu cầu người dùng) —
@@ -9108,6 +9111,7 @@ function openBosungEditModal(moduleKey, id) {
       </div>
       <div><label class="block font-semibold mb-1">Số người sử dụng</label><input id="bsPassengers" class="w-full border p-2 rounded" value="${escapeHtml(item.passengers || '')}"></div>
       <div><label class="block font-semibold mb-1">Số Lượng Người Đi (SL)</label><input type="number" min="1" step="1" id="bsPassengerCount" class="w-full border p-2 rounded" value="${Number.isFinite(item.passengerCount) ? item.passengerCount : ''}"></div>
+      <div><label class="block font-semibold mb-1">Người tham gia</label><section id="bsParticipants"></section></div>
       <div><label class="block font-semibold mb-1">Người sử dụng trực tiếp</label><input id="bsDirectUser" class="w-full border p-2 rounded" value="${escapeHtml(item.directUser || '')}"></div>
       <div><label class="block font-semibold mb-1">Mục đích sử dụng</label><input id="bsPurpose" class="w-full border p-2 rounded" value="${escapeHtml(item.purpose || '')}"></div>
       <div><label class="block font-semibold mb-1">Số KM dự kiến</label><input type="number" id="bsKm" class="w-full border p-2 rounded" value="${item.km || 0}"></div>
@@ -9152,6 +9156,7 @@ function openBosungEditModal(moduleKey, id) {
     `;
   }
   document.getElementById('bosungEditBody').innerHTML = bodyHTML;
+  if (moduleKey === 'carRegs') renderEventPeople('bsParticipants', item.participants, 'bsPassengerCount');
   document.getElementById('bosungEditModal').classList.remove('hidden');
 }
 
@@ -9198,6 +9203,7 @@ async function confirmBosungResubmit() {
         // "không đổi" (editCarRegDraft() chỉ validate khi payload.passengerCount !== undefined) — tránh
         // chặn oan việc Bổ Sung của phiếu CŨ (tạo trước khi có field này, ô trống sẵn trong modal).
         passengerCount: document.getElementById('bsPassengerCount').value.trim() ? parseInt(document.getElementById('bsPassengerCount').value, 10) : undefined,
+        participants: readEventPeople('bsParticipants'),
         directUser: document.getElementById('bsDirectUser').value.trim(),
         purpose: document.getElementById('bsPurpose').value.trim(),
         km: parseFloat(document.getElementById('bsKm').value) || 0,
@@ -12733,6 +12739,7 @@ async function onClickNotifItem(id, linkTo) {
     const tabMatch = /^\/tab\/(license|budget|uniform|task|internal)$/.exec(linkTo || '');
     if (tabMatch) { await switchTab(tabMatch[1]); if (tabMatch[1] === 'internal') setInternalSubTab('TRAINING'); return; }
     if (linkTo === '/kpiReview') { await switchTab('kpiReview'); return; }
+    if (linkTo === '/meeting' || linkTo === '/car') { await switchTab(linkTo.slice(1)); return; }
     const selfBoard = /^\/hrAttendance\/self(?:\?m=(\d{4}-\d{2}))?$/.exec(linkTo || ''); // nhắc giải trình: mở Bảng Công đúng tháng của ngày cần giải trình
     if (selfBoard) { await switchTab('hrAttendance'); if (selfBoard[1]) document.getElementById('hacSelfMonth').value = selfBoard[1]; setHrAttendanceView('SELF'); setPane('hrSelf', 'BOARD'); await loadHacSelfBoard(); return; }
     if (linkTo === '/overtime' || linkTo === '/hrAttendance') { await switchTab('hrAttendance'); return; }
@@ -15836,6 +15843,35 @@ function renderPeopleMultiSelect(containerId, candidates, initialSelected, check
   container._pmsRenderChips = renderChips;
   container._pmsRenderDropdown = renderDropdown;
   renderChips();
+}
+// Ô "Người Tham Gia" của Đặt Phòng Họp, Đăng Ký Xe (v33.31). countId: ô số lượng, tự điền bằng số người chọn cộng người đặt;
+// người dùng đã tự sửa số thì không ghi đè.
+// owner: người đặt lịch (mặc định là người đang nhập), luôn được báo nên không cần chọn.
+function renderEventPeople(containerId, selected, countId, owner = currentUser?.username) {
+  const box = document.getElementById(containerId);
+  if (!box) return;
+  renderPeopleMultiSelect(containerId, (DB.users || []).filter(u => u?.active !== false && u.username !== owner), selected || [], '', {});
+  const search = box.querySelector('[data-pms-search]'), draw = box._pmsRenderChips, count = document.getElementById(countId);
+  search.placeholder = 'Gõ tên, tài khoản (mã nhân viên) hoặc phòng ban để tìm...';
+  let auto = selected?.length ? String(selected.length + 1) : '';
+  box._pmsRenderChips = () => {
+    draw();
+    const n = box._pmsSelected.size ? String(box._pmsSelected.size + 1) : '';
+    if (count && (!count.value || count.value === auto)) count.value = n;
+    auto = n;
+  };
+}
+const readEventPeople = (containerId) => [...(document.getElementById(containerId)?._pmsSelected || [])];
+// Admin đặt "Bắt buộc" cho ô này ở Biểu Mẫu: ô không phải <input> nên tự kiểm.
+function eventPeopleMissing(containerId) {
+  if (!document.getElementById(containerId)?.required || readEventPeople(containerId).length) return false;
+  alert('⛔ Vui lòng chọn Người Tham Gia.');
+  return true;
+}
+const eventPeopleNames = (item) => (item?.participants || []).map(u => (DB.users || []).find(x => x.username === u)?.name || u);
+function eventPeopleHTML(item) {
+  const n = eventPeopleNames(item);
+  return n.length ? `<span title="${escapeHtml(n.join(', '))}">👥 Tham gia: ${escapeHtml(n.slice(0, 3).join(', '))}${n.length > 3 ? ` và ${n.length - 3} người khác` : ''}</span>` : '';
 }
 function pmsFilter(containerId, query) { document.getElementById(containerId)?._pmsRenderDropdown(query); }
 function pmsAdd(containerId, username) {

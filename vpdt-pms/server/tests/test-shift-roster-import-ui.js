@@ -73,7 +73,7 @@ const shiftTemplates = [{ id: 1, shiftCode: 'S', shiftName: 'Ca Sáng', startTim
     await editTemplate(set => { NVS.forEach((n, k) => plan.forEach((_, i) => set(n.name, i, plan[(i + k * 2) % 14]))); }); await upload();
     const p = await text('#hacRosterPreview'); assert(p.includes('Phân mới 72') && p.includes('Không đổi 12'), p); assertEqual(roster().length, 0); await shot('2-xem-truoc');
     await page.click('[data-op="confirmHacRosterImport"]'); await page.waitForFunction(() => document.querySelector('#hacRosterImportStatus').textContent.includes('Đã ghi 72')); assertEqual(roster().length, 72); assert(!(await page.isVisible('#hacRosterPreview')));
-    await page.waitForFunction(() => document.querySelectorAll('#hacRosterGrid tbody td span[title]').length === 72); assertEqual(await page.locator('#hacRosterGrid [data-op="cancelHacRoster"]').count(), 0, 'không có quyền huỷ ca tay'); await shot('1-lich-phan-ca');
+    await page.waitForFunction(() => document.querySelectorAll('#hacRosterGrid tbody td:not(.bg-gray-100):not(.bg-green-100) span[title]').length === 72); assertEqual(await page.locator('#hacRosterGrid [data-op="cancelHacRoster"]').count(), 0, 'không có quyền huỷ ca tay'); await shot('1-lich-phan-ca');
   });
   await run.run('Sửa lịch: file có lỗi, có ngày nghỉ phép đã duyệt; hiện rõ ô đổi, ô bỏ, ô bỏ qua', async () => {
     w.collections.leaveRequests = [{ id: 1, employeeCode: code('Hoàng Thu Dung'), fromDate: '2026-12-30', toDate: '2026-12-30', status: 'APPROVED', leaveType: 'ANNUAL' }];
@@ -87,7 +87,7 @@ const shiftTemplates = [{ id: 1, shiftCode: 'S', shiftName: 'Ca Sáng', startTim
     await editTemplate((set, s) => { for (let i = 0; i < 14; i++) { const d = new Date(RealDate.UTC(2027, 0, 11 + i)); s.getRow(1).getCell(3 + i).value = i ? { formula: `$C$1+${i}`, result: d } : d; } }, 'exportHacRoster'); await upload();
     const p = await text('#hacRosterPreview'); assert(p.includes(`Phân mới ${total}`) && p.includes('11/01/2027 đến 24/01/2027'), p); await shot('4-doi-ngay');
     await page.click('[data-op="confirmHacRosterImport"]'); await page.waitForFunction((n) => document.querySelector('#hacRosterImportStatus').textContent.includes(`Đã ghi ${n}`), total);
-    assert(await page.isVisible('#hacRosterGrid')); assertEqual(await page.inputValue('#hacRosterFrom') + await page.inputValue('#hacRosterTo'), '2027-01-112027-01-24', 'bảng chuyển sang ngày vừa ghi'); await page.waitForFunction((n) => document.querySelectorAll('#hacRosterGrid tbody td span[title]').length === n, total);
+    assert(await page.isVisible('#hacRosterGrid')); assertEqual(await page.inputValue('#hacRosterFrom') + await page.inputValue('#hacRosterTo'), '2027-01-112027-01-24', 'bảng chuyển sang ngày vừa ghi'); await page.waitForFunction((n) => document.querySelectorAll('#hacRosterGrid tbody td:not(.bg-gray-100):not(.bg-green-100) span[title]').length === n, total);
     w.collections.shiftRoster = JSON.parse(saved); await page.fill('#hacRosterFrom', '2026-12-28'); await page.fill('#hacRosterTo', '2027-01-10'); await page.waitForTimeout(300);
     await editTemplate((set) => { set('Nguyễn Văn An', 0, 'C'); set('Nguyễn Văn An', 1, 'OFF'); }, 'exportHacRoster'); await upload();
   });

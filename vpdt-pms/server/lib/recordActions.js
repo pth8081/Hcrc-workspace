@@ -633,6 +633,7 @@ function editCarRegDraft(payload, user, item, appData) {
     if (payload[f] !== undefined) item[f] = payload[f];
   }
   if (payload.km !== undefined && Number(item.km) < 0) throw new HttpError(400, 'Số KM dự kiến không được là số âm');
+  if (payload.participants !== undefined) item.participants = require('./eventInvite').cleanParticipants(payload.participants, appData?.users, item.creator, item.participants);
   if (payload.passengerCount !== undefined) {
     const pc = Number(item.passengerCount);
     if (!Number.isInteger(pc) || pc < 1) throw new HttpError(400, 'Vui lòng nhập Số Lượng Người Đi (số nguyên ≥ 1)');

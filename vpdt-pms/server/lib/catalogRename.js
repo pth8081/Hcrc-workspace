@@ -581,7 +581,7 @@ async function cascadeMixedApprovalRuleJobTitleDept(oldValue, newValue) {
 // SAU KHI ghi thành công key 'meetingRooms' (route đó tự so sánh mảng cũ/mới theo id để tìm ra (các) cặp
 // tên đã đổi rồi gọi hàm này cho từng cặp).
 async function cascadeMeetingRoomRename(oldValue, newValue) {
-  await renameFieldValueInCollection('meetings', (item) => renameSimpleFields(item, ['room'], oldValue, newValue));
+  await renameFieldValueInCollection('meetings', (item) => require('./eventInvite').renameRoom(item, oldValue, newValue));
 }
 
 // So sánh mảng meetingRooms CŨ/MỚI theo `id` để tìm ra (các) cặp (tên cũ -> tên mới) — TÁCH RIÊNG thành
@@ -671,7 +671,15 @@ async function renameFlowConfigs(field, oldValue, newValue) {
   const period = require('./kpiPeriod'); if ((await getAppDataValue(period.CONFIG_KEY))?.length) await withLockedAppDataValue(period.CONFIG_KEY, (list) => period.renameIn(list, field, oldValue, newValue)); else return; // mỗi kỳ KPI giữ bản riêng
   if (field !== 'username') await require('./kpiReviewStore').renameUnits(field, oldValue, newValue); // chưa có kỳ nào thì chưa phiếu nào ghi đơn vị lúc gửi
 }
+// Mẫu ca theo siêu thị, cấu hình và bản nháp phân ca tự động (v33.32).
+async function renameInShiftScope(field, oldValue, newValue) {
+  const scope = require('./shiftScope');
+  if (field === 'dept' && ((await getAppDataValue('shiftTemplates')) || []).some(t => t?.stores?.includes(oldValue))) await withLockedAppDataValue('shiftTemplates', (list) => scope.renameStoreInTemplates(list, oldValue, newValue));
+  if (field === 'username') return;
+  for (const key of [scope.CONFIG_KEY, scope.DRAFT_KEY]) if (await getAppDataValue(key)) await withLockedAppDataValue(key, (map) => (field === 'dept' ? scope.renameKey(map, oldValue, newValue) : scope.renameTitle(map, oldValue, newValue)));
+}
 async function renameInAttendanceFlow(field, oldValue, newValue) {
+  await renameInShiftScope(field, oldValue, newValue);
   await renameFlowConfigs(field, oldValue, newValue);
   await renameFieldValueInCollection('docs', (doc) => require('./docPublish').renameInScope(doc, field, oldValue, newValue)); // người được xem của tài liệu phát hành có giới hạn (v33.25)
 }
@@ -1471,6 +1479,9 @@ const SINGLE_USERNAME_ASSIGNMENT_FIELDS = [
 ];
 async function cascadeUsernameChangesToCarDriverAndOfficeReqTech(renamed, deletedUsernames) {
   if (!(renamed || []).length && !(deletedUsernames || []).length) return;
+  // Người tham gia lịch họp, lịch xe (v33.31): làm trước khi đổi lái xe để không bị hiểu là đổi lái xe rồi gửi email cho cả chuyến.
+  const { renameUser } = require('./eventInvite'), pairs = [...(renamed || []).map(r => [r.oldValue, r.newValue]), ...(deletedUsernames || []).map(u => [u, null])];
+  for (const collection of ['meetings', 'carRegs']) await renameFieldValueInCollection(collection, (item) => pairs.reduce((it, [a, b]) => renameUser(it, a, b), item));
   for (const { collection, field } of SINGLE_USERNAME_ASSIGNMENT_FIELDS) {
     await renameFieldValueInCollection(collection, (item) => {
       const current = item[field];

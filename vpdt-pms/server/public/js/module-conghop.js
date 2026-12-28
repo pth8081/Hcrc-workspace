@@ -545,6 +545,7 @@ function initHacRosterGrid() {
     sel.value = (DB.stores || []).includes(keep) ? keep : '';
   }
   document.getElementById('btnHacRosterNew').classList.toggle('hidden', !canManageHacRoster(currentUser));
+  if (hacAutoOpen) return; // đang mở Tự Động Phân Ca: không vẽ lại bảng lịch đè lên bản nháp đang sửa
   document.getElementById('hacRosterImportBtns').classList.toggle('hidden', !canImportHacRoster(currentUser));
   loadHacRosterGrid();
 }
@@ -577,13 +578,18 @@ async function loadHacRosterGrid() {
     if (!res.ok) return say(`⛔ ${data.error || 'Không tải được lịch phân ca'}`);
     if (!data.employees.length) return say('Siêu thị này chưa có nhân viên làm theo ca.');
     const byKey = new Map(data.roster.map(r => [`${r.employeeCode}|${r.workDate}`, r])), canCancel = canManageHacRoster(currentUser);
+    const weekOf = (d) => { const x = new Date(`${d}T00:00:00`); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return hacLocalDay(x); }, weeks = new Set(data.roster.map(r => `${r.employeeCode}|${weekOf(r.workDate)}`));
     box.innerHTML = hacRosterTableHTML(data.employees, data.days, (code, day) => {
       const r = byKey.get(`${code}|${day}`);
-      if (!r) return null;
-      const t = hacShiftById(r.shiftTemplateId), title = `${t ? `${t.shiftName} (${hacShiftTimes(t)})` : 'Mẫu ca đã xoá'}${r.status === 'SWAPPED' ? ', đã đổi ca' : ''}${r.otherStore ? `, ở ${r.otherStore}` : ''}`;
-      const text = `${escapeHtml(hacShiftCode(r.shiftTemplateId))}${r.status === 'SWAPPED' ? ' 🔁' : ''}${r.otherStore ? ' 📍' : ''}`;
+      const leave = data.leaves?.[code]?.[day], half = data.partial?.[code]?.[day];
+      if (!r) {
+        if (leave) return { html: `<span title="${escapeHtml(leave.label)}" class="font-bold">${escapeHtml(leave.s)}</span>`, cls: HAC_LEAVE_CLS };
+        return weeks.has(`${code}|${weekOf(day)}`) ? { html: '<span title="Nghỉ tuần theo lịch">OFF</span>', cls: HAC_OFF_CLS } : null; // tuần chưa có ca nào là chưa xếp lịch, để trống
+      }
+      const t = hacShiftById(r.shiftTemplateId), title = `${t ? `${t.shiftName} (${hacShiftTimes(t)})` : 'Mẫu ca đã xoá'}${r.status === 'SWAPPED' ? ', đã đổi ca' : ''}${r.otherStore ? `, ở ${r.otherStore}` : ''}${half ? `, có đơn: ${half}` : ''}`;
+      const text = `${escapeHtml(hacShiftCode(r.shiftTemplateId))}${r.status === 'SWAPPED' ? ' 🔁' : ''}${r.otherStore ? ' 📍' : ''}${half ? ' ½' : ''}`;
       return { html: canCancel && (!r.otherStore || hacRosterCompanyWide()) ? `<button type="button" data-op="cancelHacRoster" data-arg0="${r.id}" title="${escapeHtml(title)}. Bấm để huỷ ca" class="font-bold text-teal-800 hover:underline px-1">${text}</button>` : `<span class="font-bold text-teal-800" title="${escapeHtml(title)}">${text}</span>` };
-    });
+    }) + hacRosterLegendHTML(RosterCore.templatesForStore(DB.shiftTemplates, data.store));
   } catch (e) { if (seq === hacRosterGridSeq) say(`⛔ Không thể kết nối tới máy chủ: ${e.message}`); }
 }
 
@@ -698,13 +704,17 @@ function showHacRosterDays(days) {
 
 function openHacRosterModal() {
   document.getElementById('hacRosterForm').reset();
-  const sel = document.getElementById('hacRosterShiftTemplateId');
-  sel.innerHTML = (DB.shiftTemplates || []).filter(t => t.isActive !== false)
-    .map(t => `<option value="${t.id}">${escapeHtml(t.shiftCode)} — ${escapeHtml(t.shiftName)} (${escapeHtml(hacShiftTimes(t))})</option>`).join('');
   sddSetOptions('hacRosterStoreDatalist', DB.stores || []);
   if (currentUser?.posType === 'STORE') document.getElementById('hacRosterStoreCode').value = currentUser.dept || '';
+  onHacRosterStoreChange();
   renderDynamicInputsForModule('HAC_ROSTER', 'dynamicFieldsContainer_HAC_ROSTER');
   document.getElementById('hacRosterModal').classList.remove('hidden');
+}
+// Chỉ hiện ca áp dụng cho siêu thị đang chọn (v33.32).
+function onHacRosterStoreChange() {
+  const store = document.getElementById('hacRosterStoreCode').value.trim(), sel = document.getElementById('hacRosterShiftTemplateId'), keep = sel.value;
+  sel.innerHTML = (store ? RosterCore.templatesForStore(DB.shiftTemplates, store) : []).map(t => `<option value="${t.id}">${escapeHtml(t.shiftCode)} — ${escapeHtml(t.shiftName)} (${escapeHtml(hacShiftTimes(t))})</option>`).join('') || '<option value="">Chọn siêu thị trước</option>';
+  if ([...sel.options].some(o => o.value === keep)) sel.value = keep;
 }
 function closeHacRosterModal() { document.getElementById('hacRosterModal').classList.add('hidden'); }
 
@@ -1541,6 +1551,7 @@ function renderHacShiftTemplateTable() {
       <td class="p-2">${escapeHtml(t.shiftName)}${t.isNightShift ? ' 🌙' : ''}</td>
       <td class="p-2">${escapeHtml(hacShiftTimes(t))}${t.startTime2 ? `<br><span class="text-gray-500">Ca gãy, chấm ${Number(t.punches) === 2 ? 2 : 4} lần</span>` : ''}</td>
       <td class="p-2">${t.standardHours}</td>
+      <td class="p-2">${hacStScopeCell(t)}</td>
       <td class="p-2">${t.isActive === false ? '<span class="text-gray-400 font-bold">Ngừng dùng</span>' : '<span class="text-green-700 font-bold">Đang dùng</span>'}</td>
       <td class="p-2 whitespace-nowrap">
         <button type="button" data-op="editHacShiftTemplate" data-arg0="${t.id}" class="text-indigo-600 hover:text-indigo-800 text-[11px] font-bold mr-2">✏️ Sửa</button>
@@ -1564,6 +1575,7 @@ function setHacShiftTemplateModalTitle(isEdit) {
 function openHacShiftTemplateModal() {
   editingHacShiftTemplateId = null;
   document.getElementById('hacShiftTemplateForm').reset();
+  renderHacStScope([]);
   setHacShiftTemplateModalTitle(false);
   onHacStSplitChange();
   document.getElementById('hacShiftTemplateModal').classList.remove('hidden');
@@ -1575,6 +1587,7 @@ function editHacShiftTemplate(id) {
   editingHacShiftTemplateId = t.id;
   document.getElementById('hacShiftTemplateForm').reset();
   document.getElementById('hacStShiftCode').value = t.shiftCode || '';
+  renderHacStScope(t.stores);
   document.getElementById('hacStShiftName').value = t.shiftName || '';
   document.getElementById('hacStStartTime').value = t.startTime || '';
   document.getElementById('hacStEndTime').value = t.endTime || '';
@@ -1608,7 +1621,8 @@ async function submitHacShiftTemplate(e) {
   const endTime = document.getElementById('hacStEndTime').value;
   const standardHours = Number(document.getElementById('hacStStandardHours').value);
   if (!shiftCode || !shiftName || !startTime || !endTime || !Number.isFinite(standardHours)) return alert('⛔ Vui lòng điền đủ thông tin.');
-  const isEdit = editingHacShiftTemplateId != null;
+  const isEdit = editingHacShiftTemplateId != null, stores = readHacStScope();
+  if (stores && !stores.length) return alert('⛔ Vui lòng chọn ít nhất một siêu thị, hoặc chọn Toàn bộ siêu thị.');
   // Trùng Mã Ca: chặn khi trùng với mẫu ca KHÁC — riêng đang sửa thì mã GIỮ NGUYÊN của chính nó không
   // tính là trùng (cho phép chỉ sửa giờ/tên mà không phải đổi mã).
   if ((DB.shiftTemplates || []).some(t => t.shiftCode === shiftCode && t.id !== editingHacShiftTemplateId)) return alert('⛔ Mã Ca này đã tồn tại.');
@@ -1629,11 +1643,11 @@ async function submitHacShiftTemplate(e) {
     }
     const next = [...prevList];
     // Giữ nguyên id + isActive (bật/tắt qua nút "Ngừng dùng"/"Bật lại" riêng, form không có ô này).
-    next[idx] = { ...prevList[idx], shiftCode, shiftName, startTime, endTime, ...split, breakMinutes, isNightShift, standardHours };
+    next[idx] = { ...prevList[idx], shiftCode, shiftName, startTime, endTime, ...split, breakMinutes, isNightShift, standardHours, stores };
     DB.shiftTemplates = next;
   } else {
     const nextId = (prevList.reduce((m, t) => Math.max(m, Number(t.id) || 0), 0)) + 1;
-    DB.shiftTemplates = [...prevList, { id: nextId, shiftCode, shiftName, startTime, endTime, ...split, breakMinutes, isNightShift, standardHours, isActive: true }];
+    DB.shiftTemplates = [...prevList, { id: nextId, shiftCode, shiftName, startTime, endTime, ...split, breakMinutes, isNightShift, standardHours, isActive: true, stores }];
   }
   // LỖI ĐÃ VÁ (rà soát toàn hệ thống 10/2026) — thiếu baseline gây 409 giả.
   const ok = await syncStorage('shiftTemplates', { baseline: prevList });

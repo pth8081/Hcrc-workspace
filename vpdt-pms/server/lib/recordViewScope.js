@@ -11,6 +11,7 @@
 const { MODULE_CONFIGS, resolveContractApprovalWorkflow, resolveContractManageWorkflow } = require('./workflowEngine');
 const { canApproveInternalPost, canManageTraining, canManageTrainingClass, canManageRecruitment, canEvaluateOnboardingStage3, workItemAssignees, isWorkItemAssignee } = require('./recordActions');
 const { HttpError } = require('./httpErrors');
+const { isParticipant } = require('./eventInvite');
 const { canManageChecklistTemplates, canViewChecklistReports, canViewChecklistReportForTemplate, canExecuteChecklistGeneral, canExecuteChecklistAtvstp } = require('./checklist');
 const { canManageVendors, canManageTerms, canActivateTerm, canViewReport: canViewRebateReport } = require('./vendorRebate');
 
@@ -683,6 +684,7 @@ function canViewCarReg(user, carReg, appData) {
   // Lái xe được phân công (assignedDriverUsername) luôn xem được phiếu của mình dù khác phòng ban —
   // cần thấy để vào sub-tab "Lái Xe" xác nhận (xem confirmCarDriverAssignment()).
   if (carReg.assignedDriverUsername === user.username) return true;
+  if (isParticipant(user, carReg)) return true; // người tham gia chuyến đi, dù khác phòng (v33.31)
   if (scopeAllows(user, null, carReg.dept, 'car', appData, carReg.creator)) return true;
   return isApproverForApproversMap(MODULE_CONFIGS.carRegs.resolveWfConfig(carReg, appData).approvers, user.username);
 }
@@ -1177,6 +1179,7 @@ function canViewMeeting(user, meeting, appData) {
   if (!user) return false;
   if (user.perms?.admin) return true;
   if (meeting.creator === user.username) return true;
+  if (isParticipant(user, meeting)) return true; // người được mời họp, dù khác phòng (v33.31)
   if (scopeAllows(user, {}, meeting.dept, 'meeting', appData, meeting.creator)) return true;
   return !!(user.perms?.meetingApprove || user.perms?.meetingCancel || user.perms?.meetingReportView);
 }

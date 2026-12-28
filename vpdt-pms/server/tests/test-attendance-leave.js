@@ -390,7 +390,7 @@ async function partB() {
     blockIfMustChangePassword: (req, res, next) => next()
   });
   // Quy Trình Duyệt một bước như trước; hai bước: xem test-attendance-flow.js.
-  const APP_DATA = { attendanceFlow: { steps: { LEAVE: { step1: true, step2: false }, EXPLAIN: { step1: true, step2: false }, OVERTIME: { step1: true } }, personRules: [{ id: 1, people: ['staff1'], levels: [{ usernames: ['mgr1'] }] }] }, users: USERS, employeeProfiles: EMPLOYEE_PROFILES, depts: ['Nhân Sự', 'Kinh Doanh'], stores: ['Siêu Thị A', 'Siêu Thị B'], shiftTemplates: [], publicHolidays: [], attendanceHoConfig: {}, leavePolicy: { accrual: 'YEARLY' } }; // cộng dần theo tháng: xem test-annual-leave.js
+  const APP_DATA = { attendanceFlow: { steps: { LEAVE: { step1: true, step2: false }, EXPLAIN: { step1: true, step2: false }, OVERTIME: { step1: true } }, personRules: [{ id: 1, people: ['staff1'], levels: [{ usernames: ['mgr1'] }] }] }, users: USERS, employeeProfiles: EMPLOYEE_PROFILES, depts: ['Nhân Sự', 'Kinh Doanh'], stores: ['Siêu Thị A', 'Siêu Thị B'], shiftTemplates: [{ id: 1, shiftCode: 'S', shiftName: 'Sáng', startTime: '06:00', endTime: '14:00' }], publicHolidays: [], attendanceHoConfig: {}, leavePolicy: { accrual: 'YEARLY' } }; // cộng dần theo tháng: xem test-annual-leave.js
   stubModule('lib/appData', {
     getAppDataValue: async (key) => (APP_DATA[key] !== undefined ? APP_DATA[key] : null),
     getAllAppData: async () => Object.assign({}, APP_DATA),

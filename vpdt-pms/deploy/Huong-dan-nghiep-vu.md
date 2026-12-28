@@ -15835,6 +15835,47 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.33 — Ghi rõ vì sao ô bị khoá khi sửa Loại Nghỉ (28/12/2026)
+
+- **Công & Phép → Cấu Hình → Loại Nghỉ → Sửa**: hộp sửa có dòng 🔒 giải thích ô nào bị khoá.
+  - Phép năm, Nghỉ bù, Nghỉ không lương do phần mềm tự tính quỹ và lương: chỉ đổi được tên và cách nghỉ (cả ngày, nửa ngày, theo giờ), kể cả quản trị viên.
+  - Các loại khác đổi được mọi ô trừ Nhóm. Cần nhóm hoặc cách trả lương khác thì thêm loại nghỉ mới.
+
+**Triển khai**: copy code rồi `pm2 restart`. Không thêm SQL, không đổi `.env`.
+
+## v33.32 — Phân ca tự động cho siêu thị, mẫu ca theo từng siêu thị (28/12/2026)
+
+**Mẫu ca (Nhân Sự khai ở Công & Phép → Cấu Hình → Mẫu Ca)**
+- Mỗi ca chọn **Toàn bộ siêu thị** hoặc **Chọn siêu thị** (gõ tên để tìm, chọn nhiều). Siêu thị có ca riêng đang dùng thì chỉ dùng ca riêng, ca chung tự loại trừ siêu thị đó. Ngừng dùng hết ca riêng thì siêu thị quay về ca chung.
+- Lịch đã phân trước đó giữ nguyên. Phân ca tay, up file và phân ca tự động chỉ nhận ca áp dụng cho siêu thị.
+- Chỉ Nhân Sự (quyền Quản Lý Chấm Công) và quản trị viên tạo, sửa được mẫu ca. Quyền Lập Lịch Phân Ca của siêu thị chỉ dùng để phân lịch.
+
+**Tự động phân ca (Công & Phép → Lịch Trực/Ca → ✨ Tự Động Phân Ca)**: quản lý siêu thị làm cho siêu thị mình, Nhân Sự chọn siêu thị.
+1. **Tiêu chí**: số người cần mỗi ca theo từng vị trí (chức danh ở Cơ Cấu Tổ Chức), ngày thường và cuối tuần, lễ khai riêng; hệ thống gợi ý sẵn và nhớ cho lần sau. Công mục tiêu mặc định theo công chuẩn siêu thị ở Cấu Hình Lương (26). Các tiêu chí khác: chia đều công, số ngày làm liền tối đa (6), giờ nghỉ tối thiểu giữa hai ca (12), chia đều ca và cuối tuần, giữ ca ổn định. Luôn không trùng ca và không xếp vào ngày nghỉ đã duyệt.
+   - Mỗi vị trí chọn **Xếp tự động**, **Phân ca riêng** (một ca cố định và các thứ nghỉ trong tuần, hợp với giám đốc siêu thị, cửa hàng trưởng) hoặc **Tự phân tay**.
+   - Giữ ca đã phân và chỉ xếp ngày còn trống, hoặc xếp lại từ đầu. Ngày đã qua, kỳ lương đã chốt, ca đã duyệt đổi và ca ở siêu thị khác luôn giữ nguyên.
+2. **Bản nháp**: nhân viên chưa thấy. Bấm vào ô để đổi ca. **Lưu Nháp** để làm tiếp sau; mỗi siêu thị một bản nháp.
+3. **Kiểm Tra**: dòng ⛔ (làm liền quá số ngày, nghỉ giữa hai ca quá ít) phải sửa mới dùng được; dòng ⚠️ (thiếu người, thiếu hoặc thừa công, lệch công) thì hỏi lại. Có gợi ý sửa, bấm Áp Dụng từng dòng hoặc áp dụng tất cả.
+4. **Lưu & Sử Dụng**: ghi vào lịch thật, nhân viên có thay đổi nhận thông báo. Yêu cầu đổi ca đang chờ của ca bị sửa tự đóng. Nhân viên đổi ca cho nhau vẫn theo Quy Trình Duyệt như trước.
+   - Lịch vừa được người khác phân hoặc đổi sau lúc lưu nháp thì giữ theo lịch mới; ô nào nháp cũng đổi thì báo lại để xem. Mẫu ca trong nháp vừa ngừng dùng thì hệ thống dừng và yêu cầu mở lại nháp, không ghi gì.
+
+**Ký hiệu trên bảng lịch** (có chú thích ngay dưới bảng): OFF nghỉ tuần theo lịch; P phép năm; B nghỉ bù; R việc riêng; KL không lương; Ô ốm, chăm con ốm; TS thai sản; ½ có đơn nghỉ nửa ngày hoặc theo giờ. Tuần chưa phân ca nào thì để trống, không ghi OFF.
+
+**Triển khai**: copy code rồi `pm2 restart`. Không thêm SQL, không đổi `.env`. Mẫu ca đang có tự hiểu là áp dụng cho toàn bộ siêu thị.
+
+## v33.31 — Người tham gia và email nhắc lịch cho Đặt Phòng Họp, Đăng Ký Xe (28/12/2026)
+
+- Form **Đặt Phòng Họp** và **Đăng Ký Xe** có ô **Người Tham Gia**: gõ tên, tài khoản (mã nhân viên) hoặc phòng ban để tìm, chọn nhiều người. Số lượng người tự điền theo danh sách cộng người đặt, vẫn sửa được. Không bắt buộc chọn.
+- **Phòng họp**: email ngay khi đặt (ghi "chờ duyệt"), khi được duyệt, khi đổi giờ hoặc phòng, khi huỷ, và nhắc **trước 15 phút**.
+- **Xe**: email khi chuyến được duyệt (kèm loại xe, biển số, lái xe nếu đã phân công), khi đổi giờ, lộ trình, xe hoặc lái xe, khi huỷ, và nhắc **trước 30 phút** khởi hành.
+- Email gửi cho cả người đặt và người tham gia, kèm thông báo ở chuông. Người đặt đã có email duyệt, từ chối hoặc huỷ phòng từ luồng duyệt nên không nhận thêm bản thứ hai; chuyến xe bị người khác huỷ thì người đặt cũng được báo.
+- Thêm người thì chỉ người mới được mời; bỏ người thì người đó được báo không cần tham gia. Sửa nội dung nhỏ mà giờ và phòng không đổi thì không gửi lại. Lịch chưa duyệt lại thì không nhắc giờ.
+- Người tham gia xem được lịch có tên mình dù khác phòng ban, nếu có quyền vào module.
+- Lịch đặt từ trước bản này vẫn được nhắc trước giờ cho người đặt.
+- Gửi lỗi thì tự gửi lại, giãn cách tăng dần, tới giờ bắt đầu thì thôi. Ai chưa khai email hoặc gửi lỗi được ghi ở Nhật Ký Hệ Thống. Ai tự tắt email của phân hệ thì chỉ nhận chuông.
+
+**Triển khai**: copy code rồi `pm2 restart`. Không thêm SQL, không đổi `.env`. Cần đã cấu hình gửi email ở Quản Trị; muốn email có nút mở lịch thì `.env` phải có `APP_BASE_URL`.
+
 ## v33.30 — Kỳ KPI chọn được từng phòng, từng siêu thị (28/12/2026)
 
 - **Đánh Giá KPI → Cấu Hình → Kỳ KPI → Tạo Kỳ KPI**: mỗi khối chọn **Toàn bộ**, **Chọn phòng / Chọn siêu thị** (có ô tìm, tick một hoặc nhiều) hoặc **Không tạo**. Tạo cả HO và siêu thị trong một lần. Các đơn vị trong một khối dùng chung hạn lập kế hoạch và hạn đánh giá.

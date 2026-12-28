@@ -78,7 +78,7 @@ async function runServerTests(run) {
     assert.ok(!C.meetingRoomCatalog.allow({ hrAttendanceManage: true }));
     assert.ok(C.uniformCatalog.allow({ uniformManage: true }) && !C.uniformCatalog.allow({ uniformStoreManage: true }));
     assert.ok(C.publicHolidays.allow({ hrAttendanceManage: true }) && !C.publicHolidays.allow({ hrShiftRosterManage: true }));
-    assert.ok(C.shiftTemplates.allow({ hrShiftRosterManage: true }) && C.shiftTemplates.allow({ hrAttendanceManage: true }) && !C.shiftTemplates.allow({ uniformManage: true }));
+    assert.ok(!C.shiftTemplates.allow({ hrShiftRosterManage: true }) && C.shiftTemplates.allow({ hrAttendanceManage: true }) && !C.shiftTemplates.allow({ uniformManage: true }));
   });
 
   await run.run('[Server] carVehicleTypes: parse đúng, Taxi tự xoá BKS, báo lỗi thiếu tên/bool sai/trùng tên trong file', async () => {

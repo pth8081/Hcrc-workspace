@@ -88,7 +88,7 @@ const USERS = [
   { username: 'hr1', name: 'Nhân Sự Một', dept: 'Nhân Sự', perms: { hrAttendanceManage: true }, active: true },
   { username: 'admin', name: 'Quản Trị Viên', dept: 'Nhân Sự', perms: { admin: true }, active: true }
 ];
-const APP_DATA = { users: USERS, employeeProfiles: EMPLOYEE_PROFILES, depts: ['Nhân Sự'], stores: ['Siêu Thị A'], shiftTemplates: [], publicHolidays: [], attendanceHoConfig: {} };
+const APP_DATA = { users: USERS, employeeProfiles: EMPLOYEE_PROFILES, depts: ['Nhân Sự'], stores: ['Siêu Thị A'], shiftTemplates: [{ id: 1, shiftCode: 'S', shiftName: 'Sáng', startTime: '06:00', endTime: '14:00' }], publicHolidays: [], attendanceHoConfig: {} };
 stubModule('lib/auth', {
   requireAuth: (req, res, next) => {
     const username = req.headers['x-demo-user'];
