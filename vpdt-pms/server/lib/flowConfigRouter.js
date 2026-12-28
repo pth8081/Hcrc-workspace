@@ -3,7 +3,7 @@
 // o: { path, key: khoá lưu cấu hình, name, logModule, words, context(saved, users), gapText(bước), access(user): null hoặc câu báo lỗi, canEdit(user, req) }
 // titleRules: bật dòng theo chức danh (KPI).
 // hrPick (lib/kpiFlow.js): chọn được người xác nhận bước Nhân Sự cho từng dòng.
-// Cấu hình không nằm ở khoá riêng (kỳ KPI, routes/kpiReview.js) thì đưa thêm read(req) và write(req, fn) trả cấu hình đã lưu ; extra(req, config): phần gửi kèm ; block: chỉ xét còn thiếu của khối HO hoặc STORE.
+// Cấu hình không nằm ở khoá riêng (kỳ KPI, routes/kpiReview.js) thì đưa thêm read(req) và write(req, fn) trả cấu hình đã lưu ; extra(req, config): phần gửi kèm ; block: chỉ xét còn thiếu của khối HO hoặc STORE ; covers(req, dept): chỉ xét những đơn vị này.
 const express = require('express');
 const { requireAuth, blockIfMustChangePassword } = require('./auth');
 const { getAppDataValue, setAppDataValueIfMissing, withLockedAppDataValue } = require('./appData');
@@ -58,7 +58,7 @@ function buildFlowRouter(o) {
     }
     const hr = d.users.filter(u => ctx.hr(u) && ctx.can(u)), hrNow = o.hrPick ? { hrPick: true, hrHolders: Object.fromEntries([...ctx.config.deptRules.map(r => [`D${r.id}`, r.hr]), ...ctx.config.titleRules.map(r => [`T${r.id}`, r.hr]), ...ctx.config.personRules.map(r => [`P${r.id}`, r.hr]), ['STORE', ctx.config.storeHr]].filter(([, x]) => x).map(([k, x]) => [k, o.hrPick.namedHr(x, ctx).map(u => u.name || u.username)])) } : {};
     return {
-      config: ctx.config, ...hrNow, canEdit: o.canEdit(req.freshUser, req), ...(o.extra ? await o.extra(req, ctx.config) : {}), ...d.lists, holders, ...(o.titleRules ? { titleHolders, titleCount } : {}), maxLevels: flow.MAX_LEVELS, missing: missingOf(d, ctx).filter(g => !o.block || g.store === (o.block(req) === 'STORE')), hrNames: hr.map(u => u.name || u.username),
+      config: ctx.config, ...hrNow, canEdit: o.canEdit(req.freshUser, req), ...(o.extra ? await o.extra(req, ctx.config) : {}), ...d.lists, holders, ...(o.titleRules ? { titleHolders, titleCount } : {}), maxLevels: flow.MAX_LEVELS, missing: missingOf(d, ctx).filter(g => (!o.block || g.store === (o.block(req) === 'STORE')) && (!o.covers || o.covers(req, g.dept))), hrNames: hr.map(u => u.name || u.username),
       people: d.users.map(u => ({ username: u.username, code: code(d, u), name: u.name || u.username, dept: u.dept || '', jobTitle: u.jobTitle || '', store: flow.isStore(u) })).sort((a, b) => a.name.localeCompare(b.name, 'vi'))
     };
   }

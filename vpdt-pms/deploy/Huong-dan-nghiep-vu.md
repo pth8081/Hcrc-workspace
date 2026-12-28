@@ -15835,6 +15835,20 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.30 — Kỳ KPI chọn được từng phòng, từng siêu thị (28/12/2026)
+
+- **Đánh Giá KPI → Cấu Hình → Kỳ KPI → Tạo Kỳ KPI**: mỗi khối chọn **Toàn bộ**, **Chọn phòng / Chọn siêu thị** (có ô tìm, tick một hoặc nhiều) hoặc **Không tạo**. Tạo cả HO và siêu thị trong một lần. Các đơn vị trong một khối dùng chung hạn lập kế hoạch và hạn đánh giá.
+- Cấp phê duyệt mặc định chép từ kỳ gần nhất của từng khối, chưa có thì lấy cấu hình chung.
+- Kỳ đang mở: bấm **➕ Phạm Vi** để thêm đơn vị, chỉ nhân viên đơn vị mới thêm nhận thông báo. Không bỏ được đơn vị đã có người gửi kế hoạch hoặc phiếu. Kỳ đã khoá thì không đổi phạm vi.
+- Đơn vị không được chọn trong tháng:
+  - Nhân viên thấy thông báo kỳ chưa áp dụng cho đơn vị mình, không lập và gửi phiếu được. Nhật ký sự kiện vẫn ghi bình thường.
+  - Không có trong danh sách đánh giá và Báo Cáo KPI của tháng đó.
+  - Lương theo KPI ghi "Không áp dụng KPI tháng này", không trừ và không tính là thiếu KPI.
+- Kỳ đã tạo từ trước giữ nguyên là toàn bộ khối.
+- Đổi phạm vi kỳ KPI sau khi đã tính lương tháng đó thì phải Tính Lương lại trước khi gửi duyệt.
+
+**Triển khai**: copy code rồi `pm2 restart`. Không thêm SQL, không đổi `.env`. Máy chủ chưa lên 33.29 thì làm đủ các bước của 33.28 và 33.29 trước.
+
 ## v33.29 — Giải trình công gửi duyệt một lần cho nhiều ngày (28/12/2026)
 
 - **Nhân viên** (Công & Phép → Của Tôi → Bảng Công & Giải Trình): bấm từng ngày, điền loại và lý do, bấm **💾 Lưu**. Lưu thì chưa gửi đi, quản lý chưa thấy; mở lại máy khác vẫn còn. Xong thì bấm **📨 Gửi Duyệt** một lần.

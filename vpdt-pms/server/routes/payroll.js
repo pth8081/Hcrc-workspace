@@ -222,7 +222,7 @@ router.post('/periods/:id/calculate', requireManage, async (req, res) => {
       for (const profile of profilesOf(appData, period)) {
         const result = payroll.computeEmployeePayslip(profile.employeeCode, period, appData, rateConfig);
         if (result.skipped) { skippedList.push({ employeeCode: profile.employeeCode, reason: result.reason }); continue; }
-        if (kpiCtx) { payrollKpi.applyMonthly(result, kpiCtx.infoOf(result.employeeCode, result.employeeUsername, result.details), { rateConfig, dependentCount: dependentsIn(profile, monthOf(period)) }); if (result.kpi.missing) kpiMissing++; }
+        if (kpiCtx) { payrollKpi.applyMonthly(result, kpiCtx.infoOf(result.employeeCode, result.employeeUsername, result.details), { rateConfig, dependentCount: dependentsIn(profile, monthOf(period)) }); if (result.kpi.missing && !result.kpi.off) kpiMissing++; }
         computedList.push(result);
       }
 
