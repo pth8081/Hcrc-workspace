@@ -103,6 +103,7 @@ function previewMeetingWorkflow() {
 // form ra — KHÔNG tự reset gì ở đây (chỉ hiện/ẩn), closeMeetingForm() gọi luôn resetMeetingReqForm() để
 // thoát hẳn chế độ Sửa (nếu có) khi thu gọn, tránh giữ editingMeetingId dở dang trong lúc form đang ẩn.
 function openMeetingForm() {
+  if (!document.getElementById('meetingParticipants')._pmsSelected) renderEventPeople('meetingParticipants', [], 'meetingAttendees');
   document.getElementById('meetingForm').classList.remove('hidden');
 }
 function closeMeetingForm() {
@@ -764,7 +765,7 @@ function showMeetingSlotInfo(id) {
     return;
   }
   const statusLabel = { PENDING: 'Đang chờ duyệt', APPROVED: 'Đã duyệt', CANCELLED: 'Đã hủy' }[m.status] || m.status;
-  alert(`📅 ${m.title}\nMã: ${m.code}\nPhòng: ${m.room}\nNgười đặt: ${m.creatorName} (${m.dept})\nThời gian: ${m.startTime} ➔ ${m.endTime}\nTrạng thái: ${statusLabel}`);
+  alert(`📅 ${m.title}\nMã: ${m.code}\nPhòng: ${m.room}\nNgười đặt: ${m.creatorName} (${m.dept})\nThời gian: ${m.startTime} ➔ ${m.endTime}${m.participants?.length ? `\nNgười tham gia: ${eventPeopleNames(m).join(', ')}` : ''}\nTrạng thái: ${statusLabel}`);
 }
 
 // Bấm 1 ô trống trên lưới -> chuyển sang tab Đăng Ký, đổ sẵn phòng/ngày/giờ (mặc định 1 tiếng),
@@ -814,6 +815,7 @@ async function submitMeetingReq(e) {
   const endTime = document.getElementById('meetingEndTime').value;
   const equipment = document.getElementById('meetingEquipment').value.trim();
   const agenda = document.getElementById('meetingAgenda').value.trim();
+  const participants = readEventPeople('meetingParticipants');
 
   // Trùng mã chỉ cần kiểm khi TẠO MỚI — đang Sửa thì đây chính là mã của bản ghi đang sửa, dĩ nhiên
   // "trùng" với chính nó.
@@ -846,7 +848,7 @@ async function submitMeetingReq(e) {
   }
 
   if (isEditing) {
-    const updatePayload = { dept, room, title, attendees, startTime, endTime, equipment, agenda, customData };
+    const updatePayload = { dept, room, title, attendees, startTime, endTime, equipment, agenda, participants, customData };
     let updated;
     try {
       const result = await callMeetingUpdate(editingMeetingId, updatePayload);
@@ -889,6 +891,7 @@ async function submitMeetingReq(e) {
     endTime: endTime,
     equipment: equipment,
     agenda: agenda,
+    participants: participants,
     customData: customData,
     createdAt: new Date().toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }),
     status: 'PENDING'
@@ -961,6 +964,7 @@ function editMeeting(id) {
   document.getElementById('meetingEndTime').value = m.endTime;
   document.getElementById('meetingEquipment').value = m.equipment || '';
   document.getElementById('meetingAgenda').value = m.agenda || '';
+  renderEventPeople('meetingParticipants', m.participants, 'meetingAttendees');
   prefillDynamicFieldsData('dynamicFieldsContainer_MEETING_ROOM', m.customData);
 
   document.getElementById('meetingEditingBanner')?.classList.remove('hidden');
@@ -986,6 +990,7 @@ function resetMeetingReqForm() {
   const formEl = document.getElementById('meetingForm');
   if (formEl) formEl.reset();
   document.getElementById('meetingCode').value = generateMeetingCode();
+  renderEventPeople('meetingParticipants', [], 'meetingAttendees');
   // Luôn thoát chế độ Sửa (nếu đang có) khi form bị reset — "↺ Làm Mới"/"✕ Hủy Sửa" đều dùng chung hàm
   // này, tránh trạng thái dở dang (form trống nhưng vẫn gọi callMeetingUpdate() cho id cũ).
   editingMeetingId = null;
@@ -1097,6 +1102,7 @@ function renderMeetings() {
         <td class="border p-2">
           <div class="font-bold text-gray-800">${escapeHtml(m.title)}</div>
           <div class="text-xs text-gray-500">Số người: ${m.attendees} | Thiết bị: ${escapeHtml(m.equipment || 'Không')}</div>
+          <div class="text-xs text-gray-500">${eventPeopleHTML(m)}</div>
         </td>
         <td class="border p-2 text-xs">${formatMeetingUsageTime(m.startTime, m.endTime)}</td>
         <td class="border p-2">${escapeHtml(m.dept)} (${escapeHtml(m.creatorName)})</td>

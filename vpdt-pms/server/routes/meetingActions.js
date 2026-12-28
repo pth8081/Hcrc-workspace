@@ -19,6 +19,7 @@ const { getAllAppData } = require('../lib/appData');
 const { assertPayloadFileUrlsOwnedByUser, collectFileUrlsDeep } = require('../lib/uploadedFiles');
 const { hasModuleAccessServer } = require('../lib/recordViewScope');
 const { canDecideMeeting } = require('../lib/recordActions');
+const { cleanParticipants } = require('../lib/eventInvite');
 
 router.use(requireAuth, blockIfMustChangePassword);
 // LỖI ĐÃ VÁ (đợt audit chuyên sâu mới, mức Cao): file router RIÊNG này (mount độc lập tại
@@ -262,6 +263,7 @@ router.put('/:id', async (req, res) => {
       item.room = payload.room;
       item.title = String(payload.title || '').trim();
       item.attendees = normalizedAttendees;
+      if (payload.participants !== undefined) item.participants = cleanParticipants(payload.participants, req.allUsers, item.creator, item.participants);
       item.startTime = payload.startTime;
       item.endTime = payload.endTime;
       item.equipment = String(payload.equipment || '').trim();

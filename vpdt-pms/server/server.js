@@ -97,6 +97,7 @@ const { checkItServiceRenewalReminders } = require('./jobs/itServiceRenewalRemin
 const { checkDiskSpace } = require('./jobs/diskSpaceMonitor');
 const { checkWorkflowApproverGaps } = require('./jobs/workflowApproverGapAudit');
 const { checkFlowApproverGone } = require('./jobs/flowApproverGone');
+const { runEventInviteMail } = require('./jobs/eventInviteMail');
 const { runEmploymentEnd } = require('./jobs/employmentEnd');
 const { checkUserAccountGaps } = require('./jobs/userAccountGapAudit');
 const { checkSystemHealthGaps } = require('./jobs/systemHealthAudit');
@@ -708,6 +709,8 @@ async function start() {
       setInterval(checkWorkflowApproverGaps, 24 * 60 * 60 * 1000);
       // Người duyệt công phép, làm thêm, KPI vừa nghỉ hoặc bị khoá tài khoản: báo quản trị viên trong ứng dụng (v33.19).
       checkFlowApproverGone(); setInterval(checkFlowApproverGone, 10 * 60 * 1000);
+      // Email lịch họp, lịch xe cho người đặt và người tham gia (v33.31): mỗi phút, xem jobs/eventInviteMail.js.
+      runEventInviteMail(); setInterval(runEventInviteMail, 60 * 1000);
       runEmploymentEnd(); setInterval(runEmploymentEnd, 10 * 60 * 1000);
       // "🔍 Audit Người Dùng"/"🔍 Audit Hệ Thống" (11/2026, mở rộng từ Audit Quy Trình) — CÙNG khuôn
       // quét 1 lần/24h, chỉ gửi email khi chữ ký phát hiện đổi.

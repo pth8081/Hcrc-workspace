@@ -48,6 +48,7 @@ const {
   hasModuleAccessServer, MODULE_ACCESS_GATED_COLLECTIONS, canAccessHrFeedbackModuleServer,
   canAccessItPriceApprovalModuleServer, moduleViewConfig, isForwardThreadParticipant
 } = require('../lib/recordViewScope');
+const { isParticipant } = require('../lib/eventInvite');
 const { insertSystemLog } = require('../lib/systemLogStore');
 const { canManagePayroll } = require('../lib/payroll');
 const attendanceFlow = require('../lib/attendanceFlow');
@@ -1344,6 +1345,8 @@ async function loadCarRegsScoped(user, data) {
   }));
   const ownDriverItems = await getForCollectionByColumnCached('carRegs', 'AssignedDriverUsername', user?.username);
   for (const r of ownDriverItems) byId.set(r.id, r);
+  // Chuyến có tên mình trong Người Tham Gia dù khác phòng (v33.31): chỉ đọc các phiếu có khai người tham gia, bản đệm dùng chung cho mọi người.
+  for (const r of await getForCollectionByColumnCached('carRegs', 'HasParticipants', 1)) if (isParticipant(user, r)) byId.set(r.id, r);
   return [...byId.values()];
 }
 

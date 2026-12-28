@@ -62,6 +62,7 @@ async function submitCarReq(e) {
     routePoints: routePoints,
     destination: destination,
     reason: reason,
+    participants: readEventPeople('carParticipants'),
     customData: customData,
     registrantPhone: currentUser.phone || '',
     createdAt: new Date().toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }),
@@ -137,6 +138,7 @@ function resetCarRegForm() {
   if (formEl) formEl.reset();
   resetCarRoutePoints();
   document.getElementById('carCode').value = generateCarCode();
+  renderEventPeople('carParticipants', [], 'carPassengerCount');
   // LỖI ĐÃ VÁ (10/2026, phản hồi người dùng — "Cấp Phê Duyệt Cuối Cùng" đổi nhưng "Phê Duyệt Thêm" không
   // theo kịp): formEl.reset() ở trên đưa <select id="extraApprovalLevel_CAR"> về lại option đầu tiên
   // NHƯNG KHÔNG bắn sự kiện 'change' (hành vi chuẩn của form.reset() với mọi trình duyệt) — nên
@@ -1514,6 +1516,7 @@ function openCarProcessModal(carId) {
       <div><b>Người sử dụng trực tiếp:</b> ${escapeHtml(c.directUser || c.creatorName)} ${c.directUserPhone ? `(SĐT: ${escapeHtml(c.directUserPhone)})` : ''}</div>
       <div><b>Mục đích sử dụng:</b> ${escapeHtml(c.purpose || '')}</div>
       <div><b>Thời gian sử dụng:</b> ${escapeHtml(c.startTime)} ➔ ${escapeHtml(c.endTime)}</div>
+      ${c.participants?.length ? `<div class="col-span-2"><b>Người tham gia:</b> ${escapeHtml(eventPeopleNames(c).join(', '))}</div>` : ''}
       <div class="col-span-2"><b>Nội dung chi tiết:</b> <p class="bg-white p-2 rounded border mt-1">${escapeHtml(c.reason)}</p></div>
       ${c.tripGroupId && findCarGroupSiblings(c).length ? `<div class="col-span-2 text-indigo-700 bg-indigo-50 border border-indigo-200 rounded p-1.5">🔗 Đã ghép xe chung với ${findCarGroupSiblings(c).length} phiếu khác: ${findCarGroupSiblings(c).map(x => `<b>${escapeHtml(x.code)}</b> (${escapeHtml(x.dept)})`).join(', ')}</div>` : ''}
     </div>
@@ -1714,7 +1717,7 @@ async function processCarReg(actionType) {
     msg = '✅ Phê duyệt đăng ký xe thành công!';
     notifyUsersByEmail('CAR', 'NOTIFY_APPROVED', updatedCar.code, [updatedCar.creator],
       `[VPDT] Đăng ký xe ${updatedCar.code} đã được phê duyệt`,
-      `Phiếu đăng ký xe "${updatedCar.destination}" (${updatedCar.code}) của bạn đã được phê duyệt hoàn tất.`,
+      `Phiếu đăng ký xe "${updatedCar.destination}" (${updatedCar.code}) của bạn đã được phê duyệt hoàn tất.${updatedCar.assignedPlate ? ` Biển số xe: ${updatedCar.assignedPlate}.` : ''}${updatedCar.assignedDriverUsername ? ` Lái xe: ${DB.users.find(u => u.username === updatedCar.assignedDriverUsername)?.name || updatedCar.assignedDriverUsername}.` : ''}`,
       comment);
   } else if (transition.type === 'PARTIAL_APPROVE') {
     msg = '✅ Đã ghi nhận phê duyệt của bạn — đang chờ các đồng phê duyệt còn lại ở bước này.';

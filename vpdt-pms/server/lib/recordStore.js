@@ -1730,11 +1730,19 @@ async function getAllForCollectionCached(collection) {
 // getAllForCollectionCached() rồi mới lọc). Gọi hàm này KHÔNG thay cho filter*ForUser() thật ở
 // lib/recordViewScope.js — nơi gọi vẫn PHẢI áp lại đúng hàm đó sau khi nhận kết quả (SQL chỉ thu hẹp,
 // không phải chốt quyền xem — cùng nguyên tắc xuyên suốt Bước 7/8, xem routes/reports.js/notifications.js).
+// Phiếu có khai Người Tham Gia (v33.31), 2000 phiếu mới nhất. Danh sách nằm trong JSON, không có cột riêng nên dò chuỗi;
+// dùng CHARINDEX vì dấu [ trong LIKE là ký tự đại diện.
+async function queryRecordsWithParticipants(collection) {
+  const pool = await getPool();
+  const result = await pool.request().query(`SELECT TOP (2000) Payload FROM ${dedicatedTableName(collection)} WHERE CHARINDEX(N'"participants":["', Payload) > 0 ORDER BY CreatedAt DESC, Id DESC`);
+  return result.recordset.map(toRecord);
+}
+
 async function getForCollectionByColumnCached(collection, column, value) {
   const key = `${collection}::${column}::${value}`;
   const hit = collectionByColumnCache.get(key);
   if (hit && hit.expiresAt > Date.now()) return hit.value;
-  const { items } = await queryDedicatedRecords(collection, { where: { [column]: value } });
+  const items = column === 'HasParticipants' ? await queryRecordsWithParticipants(collection) : (await queryDedicatedRecords(collection, { where: { [column]: value } })).items;
   collectionByColumnCache.set(key, { value: items, expiresAt: Date.now() + RECORDS_CACHE_TTL_MS });
   return items;
 }

@@ -38,6 +38,7 @@ const { canManageVendors, canManageTerms, validateVendorPayload, defaultVendor, 
 // normalizeDedupKey: dùng CHUNG công thức khoá so trùng với các route nhập Excel/CSV (lib/importDedup.js)
 // — xem trainingPlanDedupKey() bên dưới (Kế Hoạch Đào Tạo nhập tay).
 const { normalizeDedupKey } = require('./importDedup');
+const { cleanParticipants } = require('./eventInvite');
 
 function scopeAllows(user, scope, dept) {
   if (!user) return false;
@@ -1645,6 +1646,8 @@ const CREATE_MODULE_CONFIGS = {
       // (routes/meetingActions.js). 3 field approvedBy/approvedByName/approvedAt CHỈ được ghi ở đúng
       // nhánh duyệt thật (routes/meetingActions.js, lấy từ phiên đăng nhập) — xoá hẳn khỏi payload lúc
       // tạo, cùng khuôn "status/currentStep/history gán cứng" ở carRegs ngay dưới.
+      payload.participants = cleanParticipants(payload.participants, appData?.users, user.username);
+      delete payload.invite; // chỉ jobs/eventInviteMail.js được ghi
       payload.status = 'PENDING';
       delete payload.approvedBy;
       delete payload.approvedByName;
@@ -1717,6 +1720,8 @@ const CREATE_MODULE_CONFIGS = {
       // contracts ở trên) — trước đây module này KHÔNG đụng tới 3 field trạng thái này dù client vẫn gửi
       // kèm (xem confirmCreateCarReg() ở index.html), nên 1 request tự soạn (bỏ qua UI) có thể tự đặt
       // sẵn status:"APPROVED" cùng history giả để bỏ qua TOÀN BỘ quy trình duyệt xe của phòng ban.
+      payload.participants = cleanParticipants(payload.participants, appData?.users, user.username);
+      delete payload.invite;
       payload.status = 'PENDING';
       payload.currentStep = 1;
       payload.history = [];

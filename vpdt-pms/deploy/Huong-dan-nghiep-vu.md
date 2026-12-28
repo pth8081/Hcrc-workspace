@@ -15835,6 +15835,19 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.31 — Người tham gia và email nhắc lịch cho Đặt Phòng Họp, Đăng Ký Xe (28/12/2026)
+
+- Form **Đặt Phòng Họp** và **Đăng Ký Xe** có ô **Người Tham Gia**: gõ tên, tài khoản (mã nhân viên) hoặc phòng ban để tìm, chọn nhiều người. Số lượng người tự điền theo danh sách cộng người đặt, vẫn sửa được. Không bắt buộc chọn.
+- **Phòng họp**: email ngay khi đặt (ghi "chờ duyệt"), khi được duyệt, khi đổi giờ hoặc phòng, khi huỷ, và nhắc **trước 15 phút**.
+- **Xe**: email khi chuyến được duyệt (kèm loại xe, biển số, lái xe nếu đã phân công), khi đổi giờ, lộ trình, xe hoặc lái xe, khi huỷ, và nhắc **trước 30 phút** khởi hành.
+- Email gửi cho cả người đặt và người tham gia, kèm thông báo ở chuông. Người đặt đã có email duyệt, huỷ hoặc từ chối từ luồng duyệt nên không nhận thêm bản thứ hai.
+- Thêm người thì chỉ người mới được mời; bỏ người thì người đó được báo không cần tham gia. Sửa nội dung nhỏ mà giờ và phòng không đổi thì không gửi lại. Lịch chưa duyệt lại thì không nhắc giờ.
+- Người tham gia xem được lịch có tên mình dù khác phòng ban, nếu có quyền vào module.
+- Lịch đặt từ trước bản này vẫn được nhắc trước giờ cho người đặt.
+- Gửi lỗi thì tự gửi lại, tối đa 5 lần. Ai chưa khai email hoặc gửi lỗi được ghi ở Nhật Ký Hệ Thống. Ai tự tắt email của phân hệ thì chỉ nhận chuông.
+
+**Triển khai**: copy code rồi `pm2 restart`. Không thêm SQL, không đổi `.env`. Cần đã cấu hình gửi email ở Quản Trị; muốn email có nút mở lịch thì `.env` phải có `APP_BASE_URL`.
+
 ## v33.30 — Kỳ KPI chọn được từng phòng, từng siêu thị (28/12/2026)
 
 - **Đánh Giá KPI → Cấu Hình → Kỳ KPI → Tạo Kỳ KPI**: mỗi khối chọn **Toàn bộ**, **Chọn phòng / Chọn siêu thị** (có ô tìm, tick một hoặc nhiều) hoặc **Không tạo**. Tạo cả HO và siêu thị trong một lần. Các đơn vị trong một khối dùng chung hạn lập kế hoạch và hạn đánh giá.

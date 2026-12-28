@@ -783,7 +783,9 @@ const CORE_FIELD_MANIFEST = {
     { id: 'carKm', label: 'Số KM Dự Kiến (2 chiều)', required: true },
     { id: 'carStartTime', label: 'Thời Gian Bắt Đầu Đi', required: true },
     { id: 'carEndTime', label: 'Thời Gian Dự Kiến Về', required: true },
-    { id: 'carDestination', label: 'Lộ Trình Di Chuyển', required: true }
+    { id: 'carDestination', label: 'Lộ Trình Di Chuyển', required: true },
+    { id: 'carParticipants', label: 'Người Tham Gia', required: false },
+    { id: 'carReason', label: 'Nội Dung Chi Tiết', required: true }
   ],
   // OFFICE TÁCH 2 (10/2026, rà soát "biểu mẫu không dùng chung" theo yêu cầu người dùng): Mua Sắm
   // (MUA_BAN) và Sửa Chữa (SUA_CHUA) dùng chung 1 DOM form #officeForm, nhưng offQty/offAmount/
@@ -842,6 +844,7 @@ const CORE_FIELD_MANIFEST = {
     { id: 'meetingStartTime', label: 'Thời Gian Bắt Đầu', required: true },
     { id: 'meetingEndTime', label: 'Thời Gian Kết Thúc', required: true },
     { id: 'meetingEquipment', label: 'Thiết Bị Hỗ Trợ Yêu Cầu', required: false },
+    { id: 'meetingParticipants', label: 'Người Tham Gia', required: false },
     { id: 'meetingAgenda', label: 'Nội Dung / Chương Trình Họp Chi Tiết', required: true }
   ],
   // Truyền Thông Nội Bộ TÁCH 2 (10/2026, rà soát "biểu mẫu không dùng chung" theo yêu cầu người dùng) —
@@ -9108,6 +9111,7 @@ function openBosungEditModal(moduleKey, id) {
       </div>
       <div><label class="block font-semibold mb-1">Số người sử dụng</label><input id="bsPassengers" class="w-full border p-2 rounded" value="${escapeHtml(item.passengers || '')}"></div>
       <div><label class="block font-semibold mb-1">Số Lượng Người Đi (SL)</label><input type="number" min="1" step="1" id="bsPassengerCount" class="w-full border p-2 rounded" value="${Number.isFinite(item.passengerCount) ? item.passengerCount : ''}"></div>
+      <div><label class="block font-semibold mb-1">Người tham gia</label><section id="bsParticipants"></section></div>
       <div><label class="block font-semibold mb-1">Người sử dụng trực tiếp</label><input id="bsDirectUser" class="w-full border p-2 rounded" value="${escapeHtml(item.directUser || '')}"></div>
       <div><label class="block font-semibold mb-1">Mục đích sử dụng</label><input id="bsPurpose" class="w-full border p-2 rounded" value="${escapeHtml(item.purpose || '')}"></div>
       <div><label class="block font-semibold mb-1">Số KM dự kiến</label><input type="number" id="bsKm" class="w-full border p-2 rounded" value="${item.km || 0}"></div>
@@ -9152,6 +9156,7 @@ function openBosungEditModal(moduleKey, id) {
     `;
   }
   document.getElementById('bosungEditBody').innerHTML = bodyHTML;
+  if (moduleKey === 'carRegs') renderEventPeople('bsParticipants', item.participants, 'bsPassengerCount');
   document.getElementById('bosungEditModal').classList.remove('hidden');
 }
 
@@ -9198,6 +9203,7 @@ async function confirmBosungResubmit() {
         // "không đổi" (editCarRegDraft() chỉ validate khi payload.passengerCount !== undefined) — tránh
         // chặn oan việc Bổ Sung của phiếu CŨ (tạo trước khi có field này, ô trống sẵn trong modal).
         passengerCount: document.getElementById('bsPassengerCount').value.trim() ? parseInt(document.getElementById('bsPassengerCount').value, 10) : undefined,
+        participants: readEventPeople('bsParticipants'),
         directUser: document.getElementById('bsDirectUser').value.trim(),
         purpose: document.getElementById('bsPurpose').value.trim(),
         km: parseFloat(document.getElementById('bsKm').value) || 0,
@@ -12733,6 +12739,7 @@ async function onClickNotifItem(id, linkTo) {
     const tabMatch = /^\/tab\/(license|budget|uniform|task|internal)$/.exec(linkTo || '');
     if (tabMatch) { await switchTab(tabMatch[1]); if (tabMatch[1] === 'internal') setInternalSubTab('TRAINING'); return; }
     if (linkTo === '/kpiReview') { await switchTab('kpiReview'); return; }
+    if (linkTo === '/meeting' || linkTo === '/car') { await switchTab(linkTo.slice(1)); return; }
     const selfBoard = /^\/hrAttendance\/self(?:\?m=(\d{4}-\d{2}))?$/.exec(linkTo || ''); // nhắc giải trình: mở Bảng Công đúng tháng của ngày cần giải trình
     if (selfBoard) { await switchTab('hrAttendance'); if (selfBoard[1]) document.getElementById('hacSelfMonth').value = selfBoard[1]; setHrAttendanceView('SELF'); setPane('hrSelf', 'BOARD'); await loadHacSelfBoard(); return; }
     if (linkTo === '/overtime' || linkTo === '/hrAttendance') { await switchTab('hrAttendance'); return; }
@@ -15836,6 +15843,28 @@ function renderPeopleMultiSelect(containerId, candidates, initialSelected, check
   container._pmsRenderChips = renderChips;
   container._pmsRenderDropdown = renderDropdown;
   renderChips();
+}
+// Ô "Người Tham Gia" của Đặt Phòng Họp, Đăng Ký Xe (v33.31). countId: ô số lượng, tự điền bằng số người chọn cộng người đặt;
+// người dùng đã tự sửa số thì không ghi đè.
+function renderEventPeople(containerId, selected, countId) {
+  const box = document.getElementById(containerId);
+  if (!box) return;
+  renderPeopleMultiSelect(containerId, (DB.users || []).filter(u => u?.active !== false && u.username !== currentUser?.username), selected || [], '', {});
+  const search = box.querySelector('[data-pms-search]'), draw = box._pmsRenderChips, count = document.getElementById(countId);
+  search.placeholder = 'Gõ tên, tài khoản (mã nhân viên) hoặc phòng ban để tìm...';
+  let auto = selected?.length ? String(selected.length + 1) : '';
+  box._pmsRenderChips = () => {
+    draw();
+    const n = box._pmsSelected.size ? String(box._pmsSelected.size + 1) : '';
+    if (count && (!count.value || count.value === auto)) count.value = n;
+    auto = n;
+  };
+}
+const readEventPeople = (containerId) => [...(document.getElementById(containerId)?._pmsSelected || [])];
+const eventPeopleNames = (item) => (item?.participants || []).map(u => (DB.users || []).find(x => x.username === u)?.name || u);
+function eventPeopleHTML(item) {
+  const n = eventPeopleNames(item);
+  return n.length ? `<span title="${escapeHtml(n.join(', '))}">👥 Tham gia: ${escapeHtml(n.slice(0, 3).join(', '))}${n.length > 3 ? ` và ${n.length - 3} người khác` : ''}</span>` : '';
 }
 function pmsFilter(containerId, query) { document.getElementById(containerId)?._pmsRenderDropdown(query); }
 function pmsAdd(containerId, username) {
