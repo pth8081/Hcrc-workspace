@@ -505,6 +505,7 @@ router.post('/submissions/:id/store-response', async (req, res) => {
       if (sub.storeCode !== user.dept || user.posType !== 'STORE') {
         throw new HttpError(403, 'Bạn chỉ có thể phản hồi kết quả đánh giá của đúng siêu thị mình');
       }
+      if (!checklist.hasAnyChecklistPerm(user)) throw new HttpError(403, 'Bạn chỉ có quyền xem kết quả checklist');
       // LỖI ĐÃ VÁ (rà soát chuyên sâu 2, cụm "Hành Chính", mức Trung bình): route này TRƯỚC ĐÂY ghi đè
       // TRỰC TIẾP storeResponseText mà không lưu vết bản cũ — BẤT KỲ nhân viên nào của siêu thị (không
       // riêng quản lý, route chỉ đòi storeCode===user.dept && posType==='STORE') gửi được, ghi đè VĨNH

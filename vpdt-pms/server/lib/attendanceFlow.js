@@ -53,10 +53,10 @@ function indexOf(users) {
 // opts: nơi khác dùng chung cách khai theo người/phòng/siêu thị (lib/kpiFlow.js) thì đổi ai được tính là người duyệt, ai là Nhân Sự và cách gọi.
 const WORDS = { step: 'Bước', selfReason: 'Là người duyệt của đơn vị, chưa chọn ai duyệt cho mình', goneReason: 'Người duyệt không còn tài khoản', lockedReason: 'Người duyệt đã khoá tài khoản hoặc bị khoá tab Duyệt Đơn', levels: 'bước quản lý', needLevel: 'bước duyệt', who: 'người duyệt', selfError: 'không thể tự duyệt phiếu của mình' };
 function context(saved, users, opts = {}) { const config = resolveConfig(saved), all = users || []; return { config, users: all, ix: indexOf(all), can: opts.can || canOpenApprove, hr: opts.hr || isHr, words: opts.words || WORDS }; }
-// Người bị khoá tài khoản hoặc khoá tab Duyệt Đơn không bấm duyệt được: không tính là người duyệt, để đơn không bị treo.
+// Có tên trong Quy Trình Duyệt và vào được module là duyệt được, không cần quyền nào khác (v33.28). Người bị khoá tài khoản hoặc khoá module không tính là người duyệt, để đơn không bị treo.
 function canOpenApprove(u) {
   const { hasModuleAccessServer } = require('./recordViewScope');
-  return !!u && u.active !== false && hasModuleAccessServer(u, 'hrAttendance') && hasModuleAccessServer(u, 'hrAttendanceApproveTab');
+  return !!u && u.active !== false && hasModuleAccessServer(u, 'hrAttendance');
 }
 const isHr = (u) => !!u?.perms?.hrAttendanceManage;
 const holders = (dept, titles, ctx) => { const want = new Set(titles.map(norm)); return [...new Set((ctx.ix.byDept.get(dept) || []).filter(x => want.has(x.title)).map(x => x.user))]; };
@@ -126,12 +126,10 @@ function waiting(person, approval, ctx) {
   return { step: now.hr ? null : now.no, hr: !!now.hr, usernames: users.map(u => u.username), text: now.hr ? 'Nhân Sự' : now.users.map(u => u.name || u.username).join(', ') };
 }
 // Đổi ca (v33.15): quản lý ở bất kỳ bước nào của người xin đổi đều duyệt được, một người duyệt là xong; không gồm hai bên đổi ca.
-const swapManagers = (person, ctx, targetUsername) => { const { hasModuleAccessServer } = require('./recordViewScope'); return [...new Set(planOf(person, ctx).steps.flatMap(s => s.users.filter(u => hasModuleAccessServer(u, 'hrAttendanceRosterTab')).map(u => u.username)))].filter(n => n !== person?.username && n !== targetUsername); };
-// Mọi người duyệt được một yêu cầu đổi ca: quản lý, người có quyền Duyệt Đổi Ca đúng siêu thị, Nhân Sự.
-function swapApprovers(person, storeCode, targetUsername, ctx) {
-  const { hasModuleAccessServer } = require('./recordViewScope');
-  const flagged = ctx.users.filter(u => u.active !== false && hasModuleAccessServer(u, 'hrAttendanceRosterTab') && (u.perms?.hrAttendanceManage || (u.perms?.hrShiftSwapApprove && u.dept === storeCode))).map(u => u.username);
-  return [...new Set([...swapManagers(person, ctx, targetUsername), ...flagged])].filter(n => n !== person?.username && n !== targetUsername);
+const swapManagers = (person, ctx, targetUsername) => { return [...new Set(planOf(person, ctx).steps.flatMap(s => s.users.map(u => u.username)))].filter(n => n !== person?.username && n !== targetUsername); };
+// Mọi người duyệt được một yêu cầu đổi ca: quản lý theo Quy Trình Duyệt, Nhân Sự.
+function swapApprovers(person, targetUsername, ctx) {
+  return [...new Set([...swapManagers(person, ctx, targetUsername), ...hrUsers(ctx, person?.username).map(u => u.username)])].filter(n => n !== person?.username && n !== targetUsername);
 }
 // Có thể là người duyệt của ai đó không (để hiện tab Duyệt Đơn).
 function isApprover(user, ctx) {
@@ -151,11 +149,15 @@ const personByCode = (code, employeeProfiles, ctx) => {
   if (!codeIndexes.has(employeeProfiles)) codeIndexes.set(employeeProfiles, new Map(employeeProfiles.map(p => [p.employeeCode, p.username])));
   return ctx.ix.byName.get(codeIndexes.get(employeeProfiles).get(code)) || null;
 };
-// Đơn nộp trước bản này (không có approval) giữ cách duyệt cũ: một người duyệt là xong.
+// Phiếu nộp trước khi có Quy Trình Duyệt (không có approval): quản lý ở bất kỳ bước nào trong quy trình, hoặc Nhân Sự, duyệt một lần là xong.
+function oldAction(user, person, ctx) {
+  if (!user || (person && person.username === user.username)) return null;
+  return isHr(user) || planOf(person, ctx).steps.some(s => within(s.users, user)) ? { hr: true, final: true, managersDone: true } : null;
+}
 function leaveAction(user, item, appData, ctx = context(appData?.[CONFIG_KEY], appData?.users)) {
   const person = personByCode(item.employeeCode, appData?.employeeProfiles, ctx);
   if (item.approval) return actionFor(user, person, item.approval, ctx);
-  return require('./attendance').canApproveLeaveRequest(user, appData?.users, person?.username) ? { hr: true, final: true, managersDone: true } : null;
+  return oldAction(user, person, ctx);
 }
 function viewLeave(item, user, appData, ctx = context(appData?.[CONFIG_KEY], appData?.users)) {
   const person = personByCode(item.employeeCode, appData?.employeeProfiles, ctx), base = { ...item, employeeName: person?.name || '', employeeDept: person?.dept || '' };
@@ -167,7 +169,7 @@ function viewLeave(item, user, appData, ctx = context(appData?.[CONFIG_KEY], app
 function canSeeLeave(user, item, appData, ctx) {
   if (!canOpenApprove(user)) return false;
   if ((item.approval?.log || []).some(x => x.by === user.username) || item.approverUsername === user.username) return true;
-  return item.status === 'PENDING' && !!item.approval && !!leaveAction(user, item, appData, ctx);
+  return item.status === 'PENDING' && !!leaveAction(user, item, appData, ctx);
 }
 
 // ----- Cấu hình -----
@@ -260,4 +262,4 @@ function renameInConfig(saved, field, from, to) {
     personRules: rows(c.personRules, 'people', 'username') };
 }
 
-module.exports = { swapManagers, swapApprovers, personByCode, CONFIG_KEY, KINDS, WORDS, DEFAULT_CONFIG, MAX_LEVELS, resolveConfig, context, planOf, ruleOf, titleRuleOf, RULE_KEYS, holders, hrUsers, newApproval, where, actionFor, waiting, passStep, isApprover, isHr, canOpenApprove, leaveAction, viewLeave, canSeeLeave, cleanMain, cleanRule, saveRule, removeRule, renameInConfig, norm, isStore };
+module.exports = { oldAction, swapManagers, swapApprovers, personByCode, CONFIG_KEY, KINDS, WORDS, DEFAULT_CONFIG, MAX_LEVELS, resolveConfig, context, planOf, ruleOf, titleRuleOf, RULE_KEYS, holders, hrUsers, newApproval, where, actionFor, waiting, passStep, isApprover, isHr, canOpenApprove, leaveAction, viewLeave, canSeeLeave, cleanMain, cleanRule, saveRule, removeRule, renameInConfig, norm, isStore };

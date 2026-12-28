@@ -98,8 +98,7 @@ await run.run('computeModuleApproverUsernames(): 5 cờ "Xem Quy Trình" (Đặt
   assert(!result.uniformApprove.includes('admin1') && result.uniformApprove.includes('hc2'), 'uniformApprove phải gồm hc2, KHÔNG được gồm admin');
   assert(!result.uniformApprove.includes('hc1'), 'hc1 chỉ có uniformManage, không được lọt vào danh sách uniformApprove');
   assert(result.hrAttendanceManage.includes('hr1'), 'hrAttendanceManage phải gồm hr1');
-  assert(result.hrLeaveApprove.includes('hr2') && !result.hrLeaveApprove.includes('hr1'), 'hrLeaveApprove chỉ gồm đúng hr2 (hr1 có cờ khác, client tự OR lại)');
-  assert(result.hrShiftSwapApprove.includes('hr3') && !result.hrShiftSwapApprove.includes('hr1'), 'hrShiftSwapApprove chỉ gồm đúng hr3');
+  assert(!('hrLeaveApprove' in result) && !('hrShiftSwapApprove' in result), 'v33.28 bỏ 2 quyền duyệt công phép cũ, người duyệt lấy theo Quy Trình Duyệt');
 });
 
 await run.run('computeModuleApproverUsernames(): input rỗng -> mỗi cờ trả mảng rỗng, không throw', () => {

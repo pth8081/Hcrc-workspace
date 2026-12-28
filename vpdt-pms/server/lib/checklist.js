@@ -153,11 +153,12 @@ function canExecuteChecklistAtvstp(user) {
   const oldScope = user?.perms?.checklistAuditScope;
   return !!(oldScope?.all || (oldScope?.depts || []).length);
 }
+function hasAnyChecklistPerm(user) {
+  return !!(user?.perms?.admin || canExecuteChecklistGeneral(user) || canExecuteChecklistAtvstp(user) || canViewChecklistReportsGeneral(user) || canViewChecklistReportsAtvstp(user));
+}
+// Nhân viên siêu thị không có quyền checklist nào vẫn vào được để xem kết quả của siêu thị mình, chỉ xem (v33.28).
 function canAccessChecklistModule(user) {
-  if (!user) return false;
-  if (user.perms?.admin) return true;
-  return !!(canExecuteChecklistGeneral(user) || canExecuteChecklistAtvstp(user)
-    || canViewChecklistReportsGeneral(user) || canViewChecklistReportsAtvstp(user));
+  return !!user && (hasAnyChecklistPerm(user) || (user.posType === 'STORE' && !!user.dept));
 }
 
 // ===================== Validate Template (tạo mới/sửa khi còn DRAFT) =====================
@@ -892,7 +893,7 @@ function computeVsattpDashboardData(submissions, templates, storeTypes) {
 
 module.exports = {
   TEMPLATE_TYPES, TEMPLATE_STATUSES, QUESTION_TYPES, SCORING_MODES, TEMPLATE_KINDS,
-  canManageChecklistTemplates, canAccessChecklistModule, isAtvstpTemplate,
+  canManageChecklistTemplates, canAccessChecklistModule, hasAnyChecklistPerm, isAtvstpTemplate,
   canViewChecklistReports, canViewChecklistReportsGeneral, canViewChecklistReportsAtvstp,
   canViewChecklistReportForTemplate,
   hasHomeStore, canExecuteChecklistGeneral, getChecklistExecuteScope, canExecuteChecklistAtvstp,

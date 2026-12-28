@@ -1764,7 +1764,7 @@ function renderModuleAccessNode(m, prefix, depth, wrapId) {
     <div class="flex items-center gap-1.5">
       <label class="flex items-center gap-1.5 ${labelCls} cursor-pointer">
         <input type="checkbox" id="${prefix}_${m.key}" checked ${SELF_TAB_OF_MODULE[m.key] ? 'disabled' : `data-op-change="onModuleAccessTick" data-arg0="${prefix}" data-arg1="${m.key}"`}>
-        <span>${depth >= 2 ? '↳ ' : ''}${escapeHtml(m.label)}${SELF_TAB_OF_MODULE[m.key] ? ' (luôn có khi được vào module)' : ''}</span>
+        <span>${depth >= 2 ? '↳ ' : ''}${escapeHtml(m.label)}${m.key === 'hrAttendanceApproveTab' ? ' (tự có theo Quy Trình Duyệt)' : SELF_TAB_OF_MODULE[m.key] ? ' (luôn có khi được vào module)' : ''}</span>
       </label>
       ${subtreeTogglesHTML}
     </div>
@@ -1836,13 +1836,16 @@ function renderModuleAccessCheckboxes(containerId = 'moduleAccessCheckboxes', pr
 // cho cả nút toàn cục (wrapId = containerId, toàn bộ cây) lẫn nút riêng từng module gốc (wrapId = khối
 // module đó, xem renderModuleAccessCheckboxes()/renderModuleAccessNode() ở trên). checked truyền vào dạng
 // chuỗi "true"/"false" (data-arg* luôn là chuỗi) — ép lại thành boolean thật trước khi gán.
-// Module cha đang tắt thì module con có tick cũng không vào được: tick con là tick luôn các cấp cha.
+// Module cha đang tắt thì module con có tick cũng không vào được: tick con là tick luôn các cấp cha. Tick module thì tick luôn các mục con dành cho nhân viên (STAFF_TABS).
 function onModuleAccessTick(prefix, key) {
   const own = document.getElementById(`${prefix}_${key}`); if (!own) return;
   if (!own.checked) return own.closest('label').querySelector('.ma-auto-on')?.remove();
+  const autoOn = (cb, note) => { cb.checked = true; cb.closest('label').insertAdjacentHTML('beforeend', `<span class="ma-auto-on text-amber-700 font-bold">(${note})</span>`); };
+  const tickStaffTabs = (parent) => BUSINESS_MODULES.filter(m => m.parent === parent && STAFF_TABS.includes(m.key)).forEach(m => { const cb = document.getElementById(`${prefix}_${m.key}`); if (cb && !cb.checked) autoOn(cb, 'vừa tự tick'); tickStaffTabs(m.key); });
+  tickStaffTabs(key);
   for (let m = BUSINESS_MODULES.find(x => x.key === key); m?.parent; m = BUSINESS_MODULES.find(x => x.key === m.parent)) {
     const cb = document.getElementById(`${prefix}_${m.parent}`); if (!cb || cb.checked) continue;
-    cb.checked = true; cb.closest('label').insertAdjacentHTML('beforeend', '<span class="ma-auto-on text-amber-700 font-bold">(vừa tự bật, xem lại các mục con khác)</span>');
+    autoOn(cb, 'vừa tự bật, xem lại các mục con khác');
   }
 }
 function toggleModuleAccessSubtree(wrapId, checked) {

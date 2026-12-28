@@ -28,4 +28,10 @@ run('KHÔNG GỬI ĐƯỢC: xét riêng từng loại phiếu theo bước đang
   const prev = (status) => check({ users: us, profiles: ps, balances, kpiFlowConfig: store('hr'), periods: [{ month: '2026-11', block: 'STORE', status, flow: store('gd') }] }, now), p = prev('OPEN'); assert.strictEqual(names(p, K), 'ok,nophep,ad', 'kỳ tháng trước còn mở'); assert(p.people.get([...p.people.keys()].find(k => K.test(k)))[0].includes('| kỳ 11/2026 |')); assert.strictEqual(names(prev('LOCKED'), K), '');
   assert.strictEqual(names(check({ users: us, profiles: ps.map(x => (x.username === 'ok' ? { ...x, status: 'INACTIVE' } : x)), balances }, now), /KHÔNG GỬI ĐƯỢC phiếu Công/), 'nophep,ad', 'hồ sơ đã nghỉ việc không lẫn vào đây');
 });
+run('v33.28: ai đang duyệt bằng quyền cũ mà chưa có tên trong Quy Trình Duyệt thì được nêu; đơn nộp theo cách cũ còn chờ thì đếm', () => {
+  const OLD = /quyền cũ/, us = [...users, U('totruong', { jobTitle: 'Tổ trưởng', perms: { hrShiftSwapApprove: true } }), U('tphong', { dept: 'Kế Toán', posType: 'HO', perms: { hrLeaveApprove: true } }), U('kt1', { dept: 'Kế Toán', posType: 'HO', managerUsername: 'tphong' })].map(u => (u.username === 'gd' ? { ...u, perms: { hrLeaveApprove: true, hrShiftSwapApprove: true } } : u)), ps = [...profiles, { username: 'kt1', employeeCode: 'M_kt1', status: 'ACTIVE' }];
+  const leaves = [{ status: 'PENDING' }, { status: 'APPROVED' }, { status: 'PENDING', approval: {} }], r = check({ users: us, profiles: ps, balances, leaves }, now);
+  assert.strictEqual(names(r, OLD), 'totruong,tphong', 'giám đốc siêu thị đã có trong quy trình mặc định thì không nêu'); assert(r.general.some(x => /Còn 1 đơn nghỉ/.test(x)));
+  assert.strictEqual(names(check({ users: us, profiles: ps, balances, leaveFlow: { deptRules: [{ id: 1, depts: ['Kế Toán'], levels: [{ usernames: ['tphong'] }] }] } }, now), OLD), 'totruong', 'thêm vào quy trình rồi thì hết nêu');
+});
 console.log(`\n==== ${ok}/${ok + bad} scenario(s) passed ====`); process.exit(bad ? 1 : 0);

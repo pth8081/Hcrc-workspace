@@ -6,8 +6,8 @@
 //      phép), lịch phân ca + đổi ca.
 //   B) Dựng 1 Express app THẬT mount routes/create.js + routes/records.js, lib/recordStore.js THẬT
 //      nhưng thay getPool()/db bằng in-memory (mirror ĐÚNG khuôn tests/test-labor-contract.js) — xác
-//      nhận API tạo/duyệt/huỷ qua đúng đường HTTP, đúng quyền hrAttendanceManage/hrLeaveApprove/
-//      hrShiftRosterManage/hrShiftSwapApprove.
+//      nhận API tạo/duyệt/huỷ qua đúng đường HTTP, đúng quyền hrAttendanceManage/
+//      hrShiftRosterManage và Quy Trình Duyệt.
 //
 // Chạy: node server/tests/test-attendance-leave.js
 'use strict';
@@ -195,27 +195,6 @@ async function partA() {
     assert.ok(results.every(r => r.record.recordType === 'LEAVE_UNPAID'));
   });
 
-  await test('canApproveLeaveRequest() hrAttendanceManage luôn true không cần isManagerOf; admin đơn thuần (11/2026, không còn bypass) thì false', () => {
-    assert.strictEqual(attendance.canApproveLeaveRequest({ username: 'adm', perms: { admin: true } }, [], 'u1'), false);
-    assert.strictEqual(attendance.canApproveLeaveRequest({ username: 'hrm', perms: { hrAttendanceManage: true } }, [], 'u1'), true);
-  });
-
-  await test('canApproveLeaveRequest() hrLeaveApprove CHỈ true khi thực sự là quản lý trực tiếp (transitive)', () => {
-    const users = [
-      { username: 'staff', managerUsername: 'lead' },
-      { username: 'lead', managerUsername: 'mgr' }
-    ];
-    const mgr = { username: 'mgr', perms: { hrLeaveApprove: true } };
-    assert.strictEqual(attendance.canApproveLeaveRequest(mgr, users, 'staff'), true, 'mgr là cấp trên gián tiếp của staff qua lead');
-    const stranger = { username: 'stranger', perms: { hrLeaveApprove: true } };
-    assert.strictEqual(attendance.canApproveLeaveRequest(stranger, users, 'staff'), false);
-  });
-
-  await test('canApproveLeaveRequest() có hrLeaveApprove nhưng KHÔNG phải quản lý -> false', () => {
-    const approver = { username: 'someone', perms: { hrLeaveApprove: true } };
-    assert.strictEqual(attendance.canApproveLeaveRequest(approver, [], 'emp'), false);
-  });
-
   await test('applyApproveLeaveRequest() chuyển PENDING -> APPROVED, tính affectedRosterIds cho SHIFT_BASED', () => {
     const request = { employeeCode: 'NV1', workModel: 'SHIFT_BASED', status: 'PENDING', fromDate: '2026-03-02', toDate: '2026-03-03' };
     const roster = [
@@ -392,10 +371,10 @@ async function partB() {
   const USERS = [
     { username: 'hr1', name: 'Nhân Sự Một', dept: 'Nhân Sự', posType: 'HO', perms: { hrAttendanceManage: true }, active: true },
     { username: 'staff1', name: 'Nhân Viên Văn Phòng', dept: 'Kinh Doanh', posType: 'HO', managerUsername: 'mgr1', perms: {}, active: true },
-    { username: 'mgr1', name: 'Trưởng Phòng', dept: 'Kinh Doanh', posType: 'HO', perms: { hrLeaveApprove: true }, active: true },
+    { username: 'mgr1', name: 'Trưởng Phòng', dept: 'Kinh Doanh', posType: 'HO', perms: {}, active: true },
     { username: 'store1', name: 'Nhân Viên Siêu Thị', dept: 'Siêu Thị A', posType: 'STORE', perms: {}, active: true },
-    { username: 'storeMgr1', name: 'Quản Lý Siêu Thị A', dept: 'Siêu Thị A', posType: 'STORE', perms: { hrShiftRosterManage: true, hrShiftSwapApprove: true }, active: true },
-    { username: 'storeMgrB', name: 'Quản Lý Siêu Thị B', dept: 'Siêu Thị B', posType: 'STORE', perms: { hrShiftRosterManage: true, hrShiftSwapApprove: true }, active: true },
+    { username: 'storeMgr1', name: 'Quản Lý Siêu Thị A', dept: 'Siêu Thị A', posType: 'STORE', jobTitle: 'Giám đốc siêu thị', perms: { hrShiftRosterManage: true }, active: true },
+    { username: 'storeMgrB', name: 'Quản Lý Siêu Thị B', dept: 'Siêu Thị B', posType: 'STORE', jobTitle: 'Giám đốc siêu thị', perms: { hrShiftRosterManage: true }, active: true },
     { username: 'admin', name: 'Quản Trị Viên', dept: 'Nhân Sự', perms: { admin: true }, active: true }
   ];
   stubModule('lib/auth', {

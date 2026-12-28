@@ -699,7 +699,7 @@ async function scenario(name, fn) {
       const hrUser = {
         id: 9001, username: 'hr.manager.test', name: 'HR Test', email: 'hrtest@hcrc.local', phone: '0955555555',
         posType: 'HO', dept: 'Kế Toán', jobTitle: 'Trưởng phòng', groupIds: [], permOverrides: null,
-        perms: { ...defaultNewUserPerms(), hrProfileManage: true, hrContractManage: true, hrAttendanceManage: true, hrLeaveApprove: true },
+        perms: { ...defaultNewUserPerms(), hrProfileManage: true, hrContractManage: true, hrAttendanceManage: true, hrShiftRosterManage: true },
       };
       DB.users.push(hrUser);
 
@@ -708,7 +708,7 @@ async function scenario(name, fn) {
         hrProfileManage: document.getElementById('pHrProfileManage').checked,
         hrContractManage: document.getElementById('pHrContractManage').checked,
         hrAttendanceManage: document.getElementById('pHrAttendanceManage').checked,
-        hrLeaveApprove: document.getElementById('pHrLeaveApprove').checked,
+        hrShiftRosterManage: document.getElementById('pHrShiftRosterManage').checked,
       };
 
       resetUserForm(); // bắt đầu tạo NGƯỜI DÙNG MỚI ngay sau đó, không tải lại trang
@@ -716,7 +716,7 @@ async function scenario(name, fn) {
         hrProfileManage: document.getElementById('pHrProfileManage').checked,
         hrContractManage: document.getElementById('pHrContractManage').checked,
         hrAttendanceManage: document.getElementById('pHrAttendanceManage').checked,
-        hrLeaveApprove: document.getElementById('pHrLeaveApprove').checked,
+        hrShiftRosterManage: document.getElementById('pHrShiftRosterManage').checked,
       };
 
       document.getElementById('uUsername').value = 'nv.moi.khong.hr';
@@ -735,21 +735,21 @@ async function scenario(name, fn) {
         checkedAfterReset,
         newUserPerms: newUser ? {
           hrProfileManage: newUser.perms.hrProfileManage, hrContractManage: newUser.perms.hrContractManage,
-          hrAttendanceManage: newUser.perms.hrAttendanceManage, hrLeaveApprove: newUser.perms.hrLeaveApprove,
+          hrAttendanceManage: newUser.perms.hrAttendanceManage, hrShiftRosterManage: newUser.perms.hrShiftRosterManage,
         } : null,
       };
     });
     record('(h) editUser() tick đúng 4 quyền Nhân Sự của người ĐANG sửa (đúng, không phải bug)',
       r.checkedWhileEditingHrUser.hrProfileManage && r.checkedWhileEditingHrUser.hrContractManage
-      && r.checkedWhileEditingHrUser.hrAttendanceManage && r.checkedWhileEditingHrUser.hrLeaveApprove,
+      && r.checkedWhileEditingHrUser.hrAttendanceManage && r.checkedWhileEditingHrUser.hrShiftRosterManage,
       JSON.stringify(r.checkedWhileEditingHrUser));
     record('(h) resetUserForm() gỡ hết 4 quyền Nhân Sự đó (không còn dính lại trên form)',
       !r.checkedAfterReset.hrProfileManage && !r.checkedAfterReset.hrContractManage
-      && !r.checkedAfterReset.hrAttendanceManage && !r.checkedAfterReset.hrLeaveApprove,
+      && !r.checkedAfterReset.hrAttendanceManage && !r.checkedAfterReset.hrShiftRosterManage,
       JSON.stringify(r.checkedAfterReset));
     record('(h) người dùng MỚI tạo ra không hề có quyền Nhân Sự nào (không bị leak)',
       r.newUserPerms && !r.newUserPerms.hrProfileManage && !r.newUserPerms.hrContractManage
-      && !r.newUserPerms.hrAttendanceManage && !r.newUserPerms.hrLeaveApprove,
+      && !r.newUserPerms.hrAttendanceManage && !r.newUserPerms.hrShiftRosterManage,
       JSON.stringify(r.newUserPerms));
   });
 

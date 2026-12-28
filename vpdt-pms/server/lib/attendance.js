@@ -41,7 +41,6 @@
 
 const { HttpError } = require('./httpErrors');
 const esign = require('./esign');
-const { isManagerOf } = require('./recordViewScope');
 
 function nowVN() {
   return new Date().toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
@@ -867,26 +866,6 @@ function defaultLeaveRequest(employeeCode, valid, workModel) {
   };
 }
 
-// allUsers: toàn bộ users (để xác định quản lý trực tiếp qua isManagerOf).
-function canApproveLeaveRequest(approver, allUsers, employeeProfileUsername) {
-  // 11/2026 (quyết định của người dùng, "admin không ở đúng vị trí trong quy trình phê duyệt thì không
-  // được phê duyệt — không có ngoại lệ"): đã BỎ HOÀN TOÀN nhánh admin `return true` riêng từng có ở đây
-  // (trước đó chỉ thêm điều kiện "không phải chính người xin nghỉ" — vẫn là 1 dạng bypass cấu hình quản
-  // lý trực tiếp/hrLeaveApprove). Admin giờ phải THẬT SỰ có hrAttendanceManage hoặc là quản lý trực
-  // tiếp/hrLeaveApprove hợp lệ (như bất kỳ user khác) mới duyệt được — rơi thẳng xuống 2 nhánh dưới.
-  // LỖI ĐÃ VÁ (đợt rà soát chuyên sâu 9/2026, form có điều kiện phê duyệt): hrAttendanceManage cho phép
-  // duyệt TOÀN CÔNG TY (không cần đúng cây quản lý trực tiếp) nên trước đây return true NGAY, bỏ qua
-  // hoàn toàn khả năng approver chính là người xin nghỉ — khác nhánh hrLeaveApprove thường bên dưới, vốn
-  // tự động được isManagerOf() chặn (không ai là "quản lý trực tiếp của chính mình", xem
-  // assertNoManagerCycle() ở routes/data.js). Người có hrAttendanceManage (quyền đặt tên riêng, không
-  // phải cờ admin chung) vẫn vượt được cấu hình quản lý trực tiếp — chỉ thêm đúng 1 điều kiện không
-  // được là chính người xin nghỉ.
-  if (approver?.perms?.hrAttendanceManage) return approver.username !== employeeProfileUsername;
-  if (!approver?.perms?.hrLeaveApprove) return false;
-  if (!employeeProfileUsername) return false;
-  return isManagerOf(approver.username, employeeProfileUsername, allUsers);
-}
-
 // ----- Nhân Sự xác nhận lại ngày nào tính nghỉ trước khi duyệt (v33.16). Chỉ đơn nghỉ cả ngày loại phép năm, nghỉ bù, không lương.
 const canReviewLeaveDays = (leave) => (leave.unit || 'DAY') === 'DAY' && ['ANNUAL', 'COMP', 'UNPAID'].includes(leave.leaveType) && !isHourlyLeave(leave);
 // Từng ngày của đơn: on = đang tính nghỉ; credit = số ngày trừ nếu tính.
@@ -1137,9 +1116,8 @@ function assertShiftSwapApprover(freshUser, roster, requesterUsername, targetUse
     throw new HttpError(403, 'Bạn không thể tự duyệt yêu cầu đổi ca mà chính mình là người nhận ca');
   }
   // 11/2026: đã bỏ `freshUser.perms?.admin ||` — quyết định của người dùng, admin không còn bypass
-  // riêng, phải THẬT SỰ có hrAttendanceManage hoặc hrShiftSwapApprove đúng siêu thị.
-  const allowed = freshUser.perms?.hrAttendanceManage
-    || (freshUser.perms?.hrShiftSwapApprove && roster && roster.storeCode === freshUser.dept) || managers.includes(freshUser.username);
+  // riêng, phải THẬT SỰ có hrAttendanceManage hoặc có tên trong Quy Trình Duyệt (v33.28 bỏ quyền hrShiftSwapApprove).
+  const allowed = freshUser.perms?.hrAttendanceManage || managers.includes(freshUser.username);
   if (!allowed) throw new HttpError(403, 'Bạn không có quyền duyệt yêu cầu đổi ca này');
 }
 
@@ -1279,7 +1257,7 @@ module.exports = {
   assertMayEditOwn, decideAbsence, absenceHasClock, leaveCovers, canReviewLeaveDays, leaveDayPlan, reviewLeaveDays, MAX_PLAN_DAYS, planText, buildPlan, plannedRecord, approvedPlans, cancelPlan, explainMinutes, ROSTER_OFF_NOTE, resolveDayShift, workBlocks, manualLeavePay, leaveAffectsPay, leaveMinutes, assertNoLeaveOverlap, weekRange, assignPunches, dayParts, relMinutes, emptyClockDay, saturdayGroupOf, saturdayCredit, stampDayCredit, assertStandardDaysChange, cleanSaturdayGroups, assertSplitShifts, applyClockDay, buildExplain, explainCovers, decideExplain, absentRecord,
   defaultAttendanceRecord, applyClockPunch, assertValidManualAttendanceEdit, applyManualAttendanceEdit,
   computeAnnualLeaveDays, defaultLeaveBalance, ensureLeaveBalanceForYear, computeLeavePayoutInfo,
-  assertValidLeaveRequest, isHourlyLeave, countLeaveDaysExcludingRestDays, defaultLeaveRequest, canApproveLeaveRequest,
+  assertValidLeaveRequest, isHourlyLeave, countLeaveDaysExcludingRestDays, defaultLeaveRequest,
   applyApproveLeaveRequest, applyRejectLeaveRequest, applyCancelLeaveRequest, deductLeaveBalance,
   refundLeaveBalance, buildLeaveAttendanceRecords, buildLeaveCancelAttendanceReverts, listDatesInRange,
   assertValidShiftTemplate, assertValidRosterAssignment, defaultShiftRoster, assertNoRosterConflict, applyCancelRoster,

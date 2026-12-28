@@ -398,8 +398,9 @@ async function main() {
       assertEqual(res.status, 403, 'Chưa được cấp quyền Đánh Giá Checklist thì dù có Vị Trí Siêu Thị vẫn không tự đánh giá được');
     });
 
-    await run.run('canAccessChecklistModule(): người ở Vị Trí Siêu Thị nhưng chưa được cấp checklistExecute + không có quyền checklist nào khác -> KHÔNG thấy tab module', () => {
-      assertEqual(checklist.canAccessChecklistModule(STORE_A_EMP_NO_PERM), false, 'Chưa được cấp quyền nào ở module Checklist thì tab phải bị ẩn hẳn');
+    await run.run('canAccessChecklistModule(): người ở Vị Trí Siêu Thị nhưng không có quyền checklist nào -> vẫn vào được để xem kết quả siêu thị mình (v33.28); người khối văn phòng thì không', () => {
+      assertEqual(checklist.canAccessChecklistModule(STORE_A_EMP_NO_PERM), true, 'Nhân viên siêu thị được xem kết quả của siêu thị mình');
+      assertEqual(checklist.canAccessChecklistModule({ ...STORE_A_EMP_NO_PERM, posType: 'HO' }), false, 'Khối văn phòng không có quyền checklist nào thì không thấy');
       assertEqual(checklist.canAccessChecklistModule(STORE_A_EMP), true, 'Đối chứng: có checklistExecute thì vẫn thấy tab như cũ');
     });
 
@@ -567,6 +568,7 @@ async function main() {
       const wrongStore = await api('POST', `/api/checklist/submissions/${subId}/store-response`, { responseText: 'Đã khắc phục' }, STORE_B_EMP);
       assertEqual(wrongStore.status, 403, 'Nhân viên siêu thị KHÁC không được phản hồi kết quả');
 
+      const viewOnly = await api('POST', `/api/checklist/submissions/${subId}/store-response`, { responseText: 'x' }, STORE_A_EMP_NO_PERM); assertEqual(viewOnly.status, 403, 'người chỉ được xem thì không gửi phản hồi được');
       const correctStore = await api('POST', `/api/checklist/submissions/${subId}/store-response`, { responseText: 'Đã khắc phục' }, STORE_A_EMP);
       assertEqual(correctStore.status, 200, 'Đúng nhân viên siêu thị được đánh giá phải phản hồi được');
       assertEqual(correctStore.body.item.storeResponseText, 'Đã khắc phục', 'Nội dung phản hồi phải được lưu đúng');

@@ -77,7 +77,7 @@ const byPerson = (list) => list.reduce((m, x) => { if (!m.has(x.employeeCode)) m
 // Phiếu nghỉ của mình sẽ do ai duyệt (nút Xem Quy Trình trên đơn nghỉ).
 router.get('/approvers', wrap('/approvers', async (req, res) => {
   const ctx = flow.context(await getAppDataValue(flow.CONFIG_KEY), req.allUsers);
-  if (req.query.kind === 'SWAP') return res.json({ usernames: flow.swapApprovers(ctx.users.find(u => u.username === req.freshUser.username) || req.freshUser, req.freshUser.dept, '', ctx) });
+  if (req.query.kind === 'SWAP') return res.json({ usernames: flow.swapApprovers(ctx.users.find(u => u.username === req.freshUser.username) || req.freshUser, '', ctx) });
   const steps = flow.newApproval('LEAVE', ctx.config), w = flow.waiting(req.freshUser, steps, ctx);
   const chain = (steps.step1 ? flow.planOf(req.freshUser, ctx).steps : []).filter(x => x.users.length).map(x => x.users.map(u => u.name || u.username).join(' hoặc '));
   res.json({ chain: steps.step2 || !chain.length ? [...chain, 'Nhân Sự'] : chain, usernames: w.usernames });

@@ -5057,7 +5057,7 @@ const CREATE_MODULE_CONFIGS = {
         throw new CreateError(400, `Không tìm thấy nhân viên đang hoạt động với mã "${built.targetEmployeeCode}" — vui lòng chọn lại người nhận ca`);
       }
       const flow = require('./attendanceFlow'), ctx = flow.context(appData?.[flow.CONFIG_KEY], appData?.users);
-      if (!flow.swapApprovers(ctx.users.find(u => u.username === user.username) || user, roster.storeCode, targetProfile.username, ctx).length) throw Object.assign(new CreateError(409, 'Chưa có ai duyệt được yêu cầu đổi ca của bạn. Quản trị viên đã được báo để khai người duyệt ở Công & Phép → Cấu Hình → Quy Trình Duyệt'), { noApprover: 'yêu cầu đổi ca' });
+      if (!flow.swapApprovers(ctx.users.find(u => u.username === user.username) || user, targetProfile.username, ctx).length) throw Object.assign(new CreateError(409, 'Chưa có ai duyệt được yêu cầu đổi ca của bạn. Quản trị viên đã được báo để khai người duyệt ở Công & Phép → Cấu Hình → Quy Trình Duyệt'), { noApprover: 'yêu cầu đổi ca' });
       Object.assign(payload, built);
       for (const k of ['canDecide', 'requesterName', 'targetName', 'waitingUsernames', 'infoRequests', 'eSigns']) delete payload[k];
       validateRequiredCustomData(payload.customData, appData?.formTemplates, 'HAC_SWAP_REQUEST');

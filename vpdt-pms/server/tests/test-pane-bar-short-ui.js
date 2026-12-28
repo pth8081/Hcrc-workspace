@@ -5,7 +5,7 @@ const { startStaticServer, createMockState, launchPage, createRunner, assert, as
 const PORT = 8995, SHOT = process.env.SHOT_DIR, WIDTH = Number(process.env.SHOT_WIDTH) || 1280;
 const HC = 'Phòng Hành Chính', A = 'ST Sài Đồng';
 const AD = { id: 1, username: 'ad', name: 'Quản Trị', dept: HC, active: true, totpEnabled: true, email: 'ad@x.vn', perms: { admin: true } };
-const DUYET = { ...AD, id: 2, username: 'gd', name: 'Giám Đốc Siêu Thị', dept: A, perms: { hrShiftSwapApprove: true } };
+const DUYET = { ...AD, id: 2, username: 'gd', name: 'Giám Đốc Siêu Thị', dept: A, posType: 'STORE', jobTitle: 'Giám đốc siêu thị', perms: { moduleAccess: { hrAttendanceRosterTab: false } } };
 const item = (name, qty) => ({ catalogId: name === 'Bút bi' ? 1 : 2, name, unit: 'Cái', price: 5000, qty, amount: 5000 * qty });
 const reg = (id, dept, status, items) => ({ id, code: `VPP-${id}`, periodId: 1, dept, creator: 'ad', creatorName: 'Quản Trị', status, items, totalAmount: items.reduce((s, i) => s + i.amount, 0), createdAt: '08:00:00 10/12/2026', history: [] });
 const state = createMockState({
@@ -61,7 +61,7 @@ async function main() {
       assertEqual((await page.textContent('#hacRosterPaneBar [data-arg1="SWAP"]')).replace(/\D/g, ''), '', 'hết số chờ');
     });
     await run.run('Phân Ca: người chỉ duyệt đổi ca thấy thẳng yêu cầu, không có hàng tab con', async () => {
-      await open(DUYET, 'hrAttendance', 'setHrAttendanceView', 'ROSTER');
+      await open(DUYET, 'hrAttendance', 'setHrAttendanceView', 'ROSTER'); await page.evaluate(() => { DB.myAttendanceApprover = true; renderHrAttendanceModule(); setHrAttendanceView('ROSTER'); }); await page.waitForTimeout(150); // máy chủ trả cờ này cho người có tên trong Quy Trình Duyệt
       assert(!await vis('#hacRosterPaneBar') && await vis('#hacSwapApproveWrap') && !await vis('#hacRosterManageWrap'), 'chỉ 1 khối');
     });
     await run.run('Đào Tạo Dashboard: theo tháng / theo năm', async () => {
