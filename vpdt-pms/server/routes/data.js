@@ -1614,10 +1614,8 @@ async function loadDocsScoped(user, data) {
   // published — filterDocsForUser() (lớp chắn thứ 2 ngay sau khi hàm này return) vẫn tự lọc lại đúng
   // phạm vi thật (canViewDoc() nhánh docViewPublished), nên tải hơi thừa ở đây là AN TOÀN, không lộ gì
   // thêm ngoài phạm vi quyền đã cấp.
-  if (user?.perms?.docViewPublished) {
-    const allDocs = await getAllForCollectionCached('docs');
-    for (const r of allDocs) { if (r.published) byId.set(r.id, r); }
-  }
+  // v33.25: bản phát hành có giới hạn thì ai trong phạm vi cũng cần, không phụ thuộc quyền trên.
+  { const { canSeePublished } = require('../lib/docPublish'), allDocs = await getAllForCollectionCached('docs'); for (const r of allDocs) { if (canSeePublished(user, r)) byId.set(r.id, r); } }
   return [...byId.values()];
 }
 

@@ -7,6 +7,7 @@ const { requireAuth, blockIfMustChangePassword } = require('../lib/auth');
 const { requireApprovalGrant } = require('../lib/approvalAuth');
 const { HttpError } = require('../lib/httpErrors');
 const recordActions = require('../lib/recordActions');
+const docPublish = require('../lib/docPublish');
 const employeeProfile = require('../lib/employeeProfile');
 const laborContract = require('../lib/laborContract');
 const laborContractImport = require('../lib/laborContractImport');
@@ -2892,13 +2893,27 @@ router.post('/docs/:id/submit', async (req, res) => {
 
 // "Phát Hành" tài liệu (10/2026, "6-module") — publishDoc()/unpublishDoc() (lib/recordActions.js) tự
 // kiểm quyền docPublish + trạng thái APPROVED, xem chú thích đầy đủ ở đó.
+// Phạm vi người xem (v33.25, lib/docPublish.js): body.scope không có hoặc { all: true } là toàn công ty.
+async function docAudience(req, freshUser) {
+  if (!docPublish.canPublish(freshUser)) throw new HttpError(403, 'Bạn không có quyền phát hành tài liệu');
+  const appData = await getAllAppData(), byName = new Map((appData.users || []).map(u => [u.username, u]));
+  return { scope: docPublish.cleanScope(req.body?.scope, docPublish.directory(appData)), nameOf: (n) => byName.get(n)?.name || n };
+}
+router.post('/docs/:id/publish-scope', async (req, res) => {
+  const itemId = Number(req.params.id); if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
+  try {
+    const { freshUser } = await getFreshUser(req), { scope, nameOf } = await docAudience(req, freshUser);
+    const result = await withLockedRecordForCollection('docs', itemId, (item) => recordActions.setDocAudience(freshUser, item, scope, nameOf));
+    res.json({ ok: true, item: docPublish.forClient(freshUser, result) });
+  } catch (err) { handleError(res, `docs/${req.params.id}/publish-scope`, err); }
+});
 router.post('/docs/:id/publish', async (req, res) => {
   const itemId = Number(req.params.id);
   if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
   try {
-    const { freshUser } = await getFreshUser(req);
-    const result = await withLockedRecordForCollection('docs', itemId, (item) => recordActions.publishDoc(freshUser, item));
-    res.json({ ok: true, item: result });
+    const { freshUser } = await getFreshUser(req), { scope, nameOf } = await docAudience(req, freshUser);
+    const result = await withLockedRecordForCollection('docs', itemId, (item) => recordActions.publishDoc(freshUser, item, scope, nameOf));
+    res.json({ ok: true, item: docPublish.forClient(freshUser, result) });
   } catch (err) { handleError(res, `docs/${req.params.id}/publish`, err); }
 });
 router.post('/docs/:id/unpublish', async (req, res) => {

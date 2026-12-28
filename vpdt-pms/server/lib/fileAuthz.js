@@ -639,9 +639,10 @@ async function authorizeFileAccess(user, fileUrl, mode) {
     // dưới đây là no-op cho các module không có khái niệm custodian.
     // owning.record?.published (10/2026, "6-module") — chỉ 'doc' có field này, các moduleKey khác luôn
     // undefined nên tham số thứ 5 là no-op an toàn cho carRegs/officeReqs/submissions/contracts.
-    const allowedByDept = canDownloadRecordFile(user, owning.moduleKey, owning.dept, owning.ownerUsername, owning.record?.published);
+    const published = owning.moduleKey === 'doc' ? require('./docPublish').publishedFor(user, owning.record) : owning.record?.published; // v33.25: phát hành có giới hạn
+    const allowedByDept = canDownloadRecordFile(user, owning.moduleKey, owning.dept, owning.ownerUsername, published);
     const allowedByCustodian = owning.custodianDept && owning.custodianDept !== owning.dept &&
-      canDownloadRecordFile(user, owning.moduleKey, owning.custodianDept, owning.ownerUsername, owning.record?.published);
+      canDownloadRecordFile(user, owning.moduleKey, owning.custodianDept, owning.ownerUsername, published);
     // Chuyển Tiếp Xin Ý Kiến (forwardThreads[]) — chỉ áp dụng cho submission/contract, cho phép TẢI VỀ
     // (không chỉ xem tại chỗ) đúng mức đã cấp ở mode 'view' (canViewSubmission/canViewContract ở dưới) —
     // người chỉ xem được hồ sơ NHỜ tham gia 1 nhánh chuyển tiếp vẫn cần tải được file ý kiến đính kèm/
