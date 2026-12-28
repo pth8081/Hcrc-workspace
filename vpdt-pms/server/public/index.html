@@ -1937,7 +1937,7 @@
         </div>
         <div>
           <label class="block font-semibold text-gray-600 mb-1">Siêu Thị <span class="text-red-500">*</span></label>
-          <input type="text" id="hacRosterStoreCode" required data-sdd-list="hacRosterStoreDatalist" autocomplete="off" class="w-full border p-1.5 rounded">
+          <input type="text" id="hacRosterStoreCode" data-op-change="onHacRosterStoreChange" required data-sdd-list="hacRosterStoreDatalist" autocomplete="off" class="w-full border p-1.5 rounded">
           <div id="hacRosterStoreDatalist" class="hidden sdd-dropdown" data-sdd-dropdown></div>
         </div>
         <!-- class "contents" — cùng khuôn dynamicFieldsContainer_SUBMISSION, xem chú thích ở đó. -->
@@ -2179,6 +2179,15 @@
             <div><label class="block font-semibold text-gray-600 mb-1" for="hacStEndTime2">Buổi 2: giờ kết thúc</label><input type="time" id="hacStEndTime2" class="w-full border p-1.5 rounded"></div>
           </div>
           <div><label class="block font-semibold text-gray-600 mb-1" for="hacStPunches">Số lần chấm trong ngày</label><select id="hacStPunches" class="w-full border p-1.5 rounded bg-white"><option value="4">4 lần: đến và về ở cả hai buổi</option><option value="2">2 lần: đến đầu ngày, về cuối ngày</option></select></div>
+        </div>
+        <div class="border rounded p-3 space-y-2 bg-gray-50">
+          <b class="text-gray-700">Áp dụng cho</b>
+          <div class="flex flex-wrap gap-3">
+            <label class="flex items-center gap-1"><input type="radio" name="hacStScope" id="hacStScopeAll" data-op-change="onHacStScopeChange" checked>Toàn bộ siêu thị</label>
+            <label class="flex items-center gap-1"><input type="radio" name="hacStScope" id="hacStScopeSome" data-op-change="onHacStScopeChange">Chọn siêu thị</label>
+          </div>
+          <div id="hacStStores" class="hidden"></div>
+          <p id="hacStScopeNote" class="rounded border p-2 bg-amber-50 border-amber-200 text-amber-900"></p>
         </div>
         <button type="submit" class="w-full bg-teal-600 text-white py-2 rounded font-semibold hover:bg-teal-700">Lưu</button>
       </form>

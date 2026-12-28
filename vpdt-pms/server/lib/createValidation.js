@@ -5019,6 +5019,7 @@ const CREATE_MODULE_CONFIGS = {
       }
       // Ô Siêu Thị cho gõ tay: gõ sai tên thì ca nằm ở một siêu thị không tồn tại.
       if (Array.isArray(appData?.stores) && !appData.stores.includes(valid.storeCode)) throw new CreateError(400, 'Siêu thị không có trong danh mục, vui lòng chọn trong danh sách');
+      if (Array.isArray(appData?.shiftTemplates)) require('./shiftScope').assertShiftForStore(appData.shiftTemplates, valid.storeCode, valid.shiftTemplateId);
       attendance.assertNoRosterConflict(collection, valid.employeeCode, valid.workDate, null);
       Object.assign(payload, valid, { status: 'SCHEDULED' });
       delete payload.creatorName;

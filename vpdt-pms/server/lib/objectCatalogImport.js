@@ -171,7 +171,7 @@ const OBJECT_CATALOG_IMPORT_CONFIG = {
     label: 'Ca Làm Việc',
     dataKey: 'shiftTemplates',
     matchKey: 'shiftCode',
-    allow: (perms) => !!(perms?.admin || perms?.hrAttendanceManage || perms?.hrShiftRosterManage), // NON_ADMIN_GATED_KEYS['shiftTemplates']
+    allow: (perms) => !!(perms?.admin || perms?.hrAttendanceManage), // NON_ADMIN_GATED_KEYS['shiftTemplates']
     columns: [
       { header: 'Mã Ca', key: 'shiftCode', type: 'text', required: true, maxLength: 20, width: 14 },
       { header: 'Tên Ca', key: 'shiftName', type: 'text', required: true, maxLength: 60, width: 24 },
