@@ -559,7 +559,9 @@ function runDocAction(id, action) {
 // version đang thao tác trong modal "Chi Tiết Tài Liệu", không phải id của bản gốc).
 // publishDocAction(), editDocAudience(): module-tailieu-phathanh.js (chọn người được xem, v33.25).
 function unpublishDocAction(id) {
-  const doc = DB.docs.find(d => d.id === id);
+  id = Number(id);
+  // Bấm từ tab Báo Cáo thì bản đó có thể không nằm trong danh sách mình xem được.
+  const doc = DB.docs.find(d => d.id === id) || drp.data?.published.find(d => d.id === id);
   if (!doc) return;
   showConfirmModal({
     title: 'Hủy Phát Hành Tài Liệu',
@@ -574,7 +576,8 @@ function unpublishDocAction(id) {
       if (idx !== -1) DB.docs[idx] = result.item;
       logSystemAction('DOC', 'UNPUBLISH_DOC', `Hủy phát hành tài liệu [${result.item.code}]`, 'SUCCESS', result.item.code);
       renderDocs();
-      viewDocDetails(id);
+      if (!document.getElementById('docDetailModal').classList.contains('hidden')) viewDocDetails(id);
+      if (document.getElementById('docReportWrap')?.offsetParent) loadDocReport();
     }
   });
 }

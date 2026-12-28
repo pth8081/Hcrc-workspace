@@ -116,6 +116,12 @@ let ok = 0, bad = 0; const test = async (n, f) => { try { await f(); ok++; conso
     reset('2027-03-15', { hrProcesses: [onb()], laborContracts: [tay] }); const d = [...require('../lib/laborContract').POST_PROBATION_DECISIONS || ['SIGN_OFFICIAL']].find(x => x !== 'TERMINATE'); good(await done(1, { decision: d })); assert.notStrictEqual(ct().status, 'ACTIVE'); assert.strictEqual(col.laborContracts.length, 2); assert.strictEqual(col.laborContracts[1].employeeCode, 'BL1');
     reset('2027-03-15', { hrProcesses: [onb()], laborContracts: [hd()] }); const r = await done(1, { decision: 'TERMINATE' }); assert.strictEqual(r.status, 409); assert.match(r.body.error, /tạo Offboarding/); assert.strictEqual(prof().status, 'ACTIVE');
   });
+  await test('Hợp đồng hết hạn sớm hơn hạn ghi trên giấy thì tính ngày bấm Hết Hạn; đổi tên đăng nhập thì lịch sử chức vụ theo tên mới', async () => {
+    const { lastLeaveDay } = require('../lib/hrMovement'), hd = (o) => ({ employeeCode: 'BL1', startDate: '2026-01-01', endDate: '2026-12-31', status: 'EXPIRED', history: [], ...o }), p = { employeeCode: 'BL1' };
+    assert.strictEqual(lastLeaveDay(p, [hd()], []), '2026-12-31'); assert.strictEqual(lastLeaveDay(p, [hd({ history: [{ action: 'EXPIRED', time: '08:00:00 15/06/2026' }] })], []), '2026-06-15'); assert.strictEqual(lastLeaveDay(p, [hd({ status: 'TERMINATED', terminationDate: '2026-03-10' })], []), '2026-03-10');
+    const list = [{ username: 'cu', positionHistory: [{ changedBy: 'cu' }, { changedBy: 'khac' }] }, { username: null, positionHistory: [{ changedBy: 'cu' }] }]; require('../lib/employeeProfile').cascadeUsernameChangesToProfiles(list, [{ oldValue: 'cu', newValue: 'moi' }], [], 'ad');
+    assert.deepStrictEqual(list.map(x => [x.username, x.positionHistory.map(h => h.changedBy).join()]), [['moi', 'moi,khac'], [null, 'moi']]);
+  });
   await test('Tái tuyển lấy lần nghỉ muộn nhất, kể cả hợp đồng hết hạn; Chấm Dứt Thử Việc với hồ sơ Nháp báo lỗi mà không đóng dở', async () => {
     const back = (newStartDate) => api('hr', 'POST', '/hr-profile/by-code/BL1/rehire', { newStartDate }), cu = off({ status: 'COMPLETED', lastWorkingDate: '2024-05-31' });
     for (const c of [{ status: 'TERMINATED', terminationDate: '2027-03-20' }, { status: 'EXPIRED', endDate: '2027-03-20' }]) { reset('2027-03-25', { hrProcesses: [cu], laborContracts: [hd({ startDate: '2025-01-01', ...c })] }); prof().status = 'INACTIVE'; assert.notStrictEqual((await back('2027-01-01')).status, 200, c.status); good(await back('2027-03-25')); }

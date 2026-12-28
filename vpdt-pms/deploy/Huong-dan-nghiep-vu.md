@@ -15856,7 +15856,9 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 - **Bỏ tab "Cấu Hình Đánh Giá KPI" ở Cơ Cấu Tổ Chức** vì trùng với màn ở Đánh Giá KPI. Các dòng đã khai giữ nguyên. Người trước đây chỉ vào được Cơ Cấu Tổ Chức cần có quyền vào module Đánh Giá KPI mới sửa được.
 - **Phát hành tài liệu có giới hạn**: bấm 🚀 Phát Hành thì chọn Toàn công ty hoặc Giới hạn theo Khối Văn Phòng, siêu thị, phòng, chức danh, từng người. Thuộc một trong các mục là xem được. Màn hình báo trước số người và danh sách.
 - **Ai xem được bản giới hạn**: người trong phạm vi chỉ cần vào được module Tài Liệu. Người ngoài phạm vi không xem được dù có quyền "Xem tài liệu Đã Phát Hành". Quản trị viên, người tải lên, người duyệt và người được xem theo phòng ban vẫn xem được như trước. Tải file vẫn theo quyền tải như trước.
-- **Đổi người được xem**: nút ✏️ Người Xem ở Chi Tiết Tài Liệu. Lịch sử tài liệu ghi phát hành cho những ai. Huỷ phát hành thì phạm vi cũ bỏ đi.
+- **Đổi người được xem**: nút ✏️ Người Xem ở Chi Tiết Tài Liệu. Lịch sử tài liệu ghi phát hành cho những ai; người không có quyền Phát Hành chỉ thấy "Phát hành có giới hạn".
+- **Phát hành lại hoặc phát hành phiên bản mới**: nếu lần trước có giới hạn thì hệ thống chọn sẵn đúng người cũ. Chuyển sang Toàn công ty thì phải xác nhận.
+- **Người có quyền Phát Hành nhưng nằm ngoài phạm vi**: vẫn đổi người xem và huỷ được ở 📊 Báo Cáo → Văn Bản Đã Phát Hành.
 - **Chuyển phòng, đổi chức danh**: quyền xem tự đổi theo nơi mới. Đổi tên phòng, siêu thị, chức danh, tài khoản thì phạm vi đổi theo; bị xoá thì bỏ khỏi phạm vi, không tự thành toàn công ty.
 - **Tài liệu đã phát hành từ trước**: giữ nguyên người xem, tính là Toàn công ty.
 - **Tab 📊 Báo Cáo trong Tài Liệu** (quản trị viên và người có quyền Phát Hành): Tổng Hợp theo phòng, Văn Bản Đã Phát Hành cho những ai, Ai Được Xem Gì; xuất Excel. Mỗi phiên bản tính là một văn bản, bản nháp không tính.
@@ -15869,7 +15871,7 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 - **Tự gán kiêm nhiệm cho chính mình** cần quyền riêng, kể cả người sửa được Hồ Sơ Nhân Sự. Áp dụng ở Hồ Sơ Nhân Sự và ô gán nhanh trong Sửa Người Dùng:
   - 👤 **Tự Gán Kiêm Nhiệm Cho Chính Mình**: chỉ vị trí ngang cấp hoặc thấp hơn cấp hiện có.
   - ⬆️ **Tự Gán Kiêm Nhiệm Vượt Cấp**: cả vị trí cao hơn; phải bật kèm quyền trên, nhật ký ghi rõ là vượt cấp.
-  - Tự đổi Chức Vụ chính thức của mình không làm tăng cấp dùng để so.
+  - Tự đổi Chức Vụ chính thức của mình không làm tăng cấp dùng để so. Người tự gán chức vụ đầu tiên cho mình (trước đó chưa có) thì coi là chưa rõ cấp, cần người khác trong Nhân Sự gán lại chức vụ.
   - Kiêm nhiệm người khác đã gỡ ở màn Phân Quyền thì lưu lại hồ sơ của mình không đưa trở lại.
   - Mặc định tắt cả hai. Kiêm nhiệm đang giữ thì giữ nguyên và vẫn gỡ được. Gán cho người khác không so cấp.
 - **So cấp theo Danh Mục Cấp Bậc**, xếp từ thấp đến cao bằng nút ↑ ↓. Vị trí hoặc người chưa khai Cấp Bậc thì coi là vượt cấp.

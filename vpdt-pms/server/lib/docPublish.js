@@ -18,19 +18,29 @@ function reasonsOf(user, scope) {
   if (has(scope.titles, user.jobTitle)) out.push('Chức danh');
   return out;
 }
-// Người này xem được bản đã phát hành vì đâu. [] là không.
+// Người này xem được bản đã phát hành vì đâu. [] là không. Bản giới hạn đòi phải vào được module Tài Liệu; bản toàn công ty giữ như trước v33.25.
+const inModule = (user) => require('./recordViewScope').hasModuleAccessServer(user, 'doc'); // nạp lúc chạy vì hai tệp gọi nhau
 function whyVisible(user, doc) {
   if (!doc?.published || !user) return [];
-  return doc.publishScope ? reasonsOf(user, doc.publishScope) : user.perms?.admin || user.perms?.docViewPublished ? ['Toàn công ty'] : [];
+  return doc.publishScope ? (inModule(user) ? reasonsOf(user, doc.publishScope) : []) : user.perms?.admin || user.perms?.docViewPublished ? ['Toàn công ty'] : [];
 }
 const canSeePublished = (user, doc) => whyVisible(user, doc).length > 0;
 // Quyền "Tải tài liệu đã phát hành" chỉ dùng được với bản mà người đó xem được.
 const publishedFor = (user, doc) => !!doc?.published && (!doc.publishScope || canSeePublished(user, doc));
 const canPublish = (user) => !!(user?.perms?.admin || user?.perms?.docPublish);
-// Bản gửi về trình duyệt: người thường không thấy danh sách người được xem.
+const TO_ALL = 'Phát hành cho: 🌐 Toàn công ty', hidesWho = (h) => h?.action === 'PUBLISHED' && !!h.comment && h.comment !== TO_ALL;
+// Bản gửi về trình duyệt: người thường không thấy danh sách người được xem, kể cả trong lịch sử và sau khi đã huỷ phát hành.
 function forClient(user, doc) {
-  if (!doc?.published || !doc.publishScope) return doc;
-  const { publishScope, ...rest } = doc; return { ...rest, publishLimited: true, publishMine: canSeePublished(user, doc), ...(canPublish(user) ? { publishScope } : {}) };
+  if (!doc) return doc;
+  const boss = canPublish(user), { publishScope, lastPublishScope, ...rest } = doc, limited = !!(doc.published && publishScope);
+  if (!boss && (rest.history || []).some(hidesWho)) rest.history = rest.history.map(h => (hidesWho(h) ? { ...h, comment: 'Phát hành có giới hạn' } : h));
+  return { ...rest, ...(limited ? { publishLimited: true, publishMine: canSeePublished(user, doc) } : {}), ...(boss && publishScope ? { publishScope } : {}), ...(boss && lastPublishScope ? { lastPublishScope } : {}) };
+}
+// Phạm vi của lần phát hành gần nhất trước bản này: chính bản này nếu từng phát hành rồi huỷ, không thì phiên bản liền trước từng phát hành. null: chưa phát hành lần nào, hoặc lần đó là toàn công ty.
+function previousScope(doc, docs) {
+  const root = (d) => d.rootDocId ?? d.id, was = (d) => d.published || (d.history || []).some(h => h?.action === 'PUBLISHED'), no = (d) => Number(d.versionNumber) || 1;
+  const from = !doc.published && was(doc) ? doc : docs.filter(d => d.id !== doc.id && root(d) === root(doc) && no(d) < no(doc) && was(d)).sort((a, b) => no(b) - no(a))[0];
+  const scope = from && (from.published ? from.publishScope : from.lastPublishScope); return scope ? { scope, ver: from.ver || '', same: from === doc } : null;
 }
 
 // Danh sách để chọn: danh mục cộng với tên đang dùng thật trên tài khoản.
@@ -63,10 +73,10 @@ function describe(scope, nameOf = (n) => n) {
 }
 // Đổi tên phòng/siêu thị, chức danh, tài khoản. to rỗng = đã xoá: bỏ khỏi danh sách, phạm vi trống thì không ai xem thêm chứ không thành toàn công ty.
 function renameInScope(doc, field, from, to) {
-  const s = doc.publishScope; if (!s) return doc;
   const same = field === 'username' ? (x) => x === from : (x) => norm(x) === norm(from), keys = { dept: ['stores', 'depts'], jobTitle: ['titles'], username: ['usernames'] }[field] || [];
-  if (!keys.some(k => (s[k] || []).some(same))) return doc;
-  return { ...doc, publishScope: { ...s, ...Object.fromEntries(keys.map(k => [k, [...new Set((s[k] || []).flatMap(x => (same(x) ? (to ? [to] : []) : [x])))]])) } };
+  const swap = (s) => (s && keys.some(k => (s[k] || []).some(same)) ? { ...s, ...Object.fromEntries(keys.map(k => [k, [...new Set((s[k] || []).flatMap(x => (same(x) ? (to ? [to] : []) : [x])))]])) } : s);
+  const out = { ...doc }; for (const f of ['publishScope', 'lastPublishScope']) if (doc[f]) out[f] = swap(doc[f]);
+  return out.publishScope === doc.publishScope && out.lastPublishScope === doc.lastPublishScope ? doc : out;
 }
 
 // ----- Báo cáo -----
@@ -90,4 +100,4 @@ function published(docs, users, { from, to, dept } = {}, nameOf) {
     .map(d => ({ id: d.id, code: d.displayCode || d.code, ver: d.ver || '', title: d.title || '', dept: d.dept || '', publishedAt: d.publishedAt || '', publishedBy: d.publishedBy ? nameOf(d.publishedBy) : '', limited: !!d.publishScope, scope: describe(d.publishScope, nameOf), people: whoSees(d, users).length }));
 }
 
-module.exports = { reasonsOf, whyVisible, canSeePublished, publishedFor, canPublish, forClient, directory, cleanScope, describe, renameInScope, summary, published, whoSees, readers, isoOf, publishedDay, norm };
+module.exports = { reasonsOf, whyVisible, canSeePublished, publishedFor, canPublish, forClient, previousScope, directory, cleanScope, describe, renameInScope, summary, published, whoSees, readers, isoOf, publishedDay, norm };

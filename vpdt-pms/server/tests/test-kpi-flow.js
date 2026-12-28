@@ -67,5 +67,11 @@ const test = async (n, fn) => { delete appData[kpi.CONFIG_KEY]; w.logs.length = 
     const base = structuredClone(cur()), changed = structuredClone(cur()); changed.titleRules[0].levels[0].usernames = ['tp']; assert.deepStrictEqual(require('../lib/kpiPeriod').changedRules(af.resolveConfig(changed), af.resolveConfig(base)).titleRules, [1]);
     const d = await api('cf', 'POST', '/kpi-review/flow/rules/delete', { type: 'TITLE', id: 2 }); assert.deepStrictEqual(d.body.config.titleRules.map(x => x.id), [1, 3, 4]); const leave = await api('hp', 'POST', '/attendance-flow/rules', { type: 'TITLE', side: 'HO', jobTitles: ['Nhân viên'], levels: [N('gd')] }); assert.strictEqual(leave.status, 400);
   });
+  await test('Đổi tên chức danh thành trùng dòng khác: bỏ ở dòng sau đã bị che hết, dòng khác khối hoặc khác phòng giữ nguyên', async () => {
+    const { renameInConfig, titleRuleOf, resolveConfig } = require('../lib/attendanceFlow'), L = [{ id: '', titles: [], usernames: ['gd'] }], R = (id, jobTitles, depts = [], side = 'HO') => ({ id, side, jobTitles, depts, levels: L }), run = (...titleRules) => renameInConfig({ titleRules }, 'jobTitle', 'B', 'A').titleRules.map(r => `${r.id}:${r.jobTitles.join('+')}`).join(' ');
+    assert.strictEqual(run(R(1, ['A']), R(2, ['B', 'C'])), '1:A 2:C'); assert.strictEqual(run(R(1, ['A']), R(2, ['B'])), '1:A'); assert.strictEqual(run(R(1, ['B']), R(2, ['A'])), '1:A');
+    assert.strictEqual(run(R(1, ['A']), R(2, ['B'], ['P1']), R(3, ['B'], [], 'STORE')), '1:A 2:A 3:A'); assert.strictEqual(run(R(1, ['A'], ['P1', 'P2']), R(2, ['B'], ['P1']), R(3, ['B'], ['P2', 'P3'])), '1:A 3:A');
+    const c = resolveConfig(renameInConfig({ titleRules: [R(1, ['A'], ['P1', 'P2']), R(3, ['B'], ['P2', 'P3'])] }, 'jobTitle', 'B', 'A')); assert.deepStrictEqual(['P1', 'P2', 'P3'].map(dept => titleRuleOf({ jobTitle: 'A', dept, posType: 'HO' }, c).id), [1, 1, 3], 'không phòng nào mất người đánh giá');
+  });
   console.log(`\n==== ${ok}/${ok + bad} scenario(s) passed ====`); server.close(); process.exit(bad ? 1 : 0);
 })();

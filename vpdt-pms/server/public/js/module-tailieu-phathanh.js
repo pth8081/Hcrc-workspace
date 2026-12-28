@@ -16,12 +16,14 @@ const docPublishedForMe = (doc) => !!doc?.published && (!doc.publishLimited || !
 async function publishDocAction(id) { return openDocPublish(id, false); }
 async function editDocAudience(id) { return openDocPublish(id, true); }
 async function openDocPublish(id, edit) {
-  const doc = DB.docs.find(d => d.id === Number(id)); if (!doc) return;
-  let options; try { options = await dpubApi('/options'); } catch (err) { return alert(`⛔ ${err.message}`); }
-  const s = edit && doc.publishScope || {}, ok = { stores: new Set(options.stores), depts: new Set(options.depts), titles: new Set(options.titles), usernames: new Set(options.people.map(p => p.username)) }, gone = [];
+  // Lấy từ máy chủ, không từ DB.docs: người có quyền Phát Hành có thể nằm ngoài phạm vi của bản này hoặc bản trước.
+  let options, doc; try { [options, doc] = await Promise.all([dpubApi('/options'), dpubApi(`/${Number(id)}/scope`)]); } catch (err) { return alert(`⛔ ${err.message}`); }
+  if (doc.published !== edit) return alert(edit ? '⛔ Tài liệu này không còn phát hành, vui lòng tải lại trang.' : '⛔ Tài liệu này đã được phát hành rồi, vui lòng tải lại trang.');
+  const base = edit ? doc.scope : doc.previous?.scope, s = base || {}, ok = { stores: new Set(options.stores), depts: new Set(options.depts), titles: new Set(options.titles), usernames: new Set(options.people.map(p => p.username)) }, gone = [];
   const keep = (k) => new Set((s[k] || []).filter(x => ok[k].has(x) || (gone.push(x), false)));
-  dpub = { doc, edit, options, all: !(edit && doc.publishScope), ho: !!s.ho, allStores: !!s.allStores, q: {}, seq: 0 }; for (const [k] of DPUB_KINDS) dpub[k] = keep(k);
-  dpubEl('docPublishTitle').textContent = edit ? '✏️ Đổi Người Được Xem' : '🚀 Phát Hành Tài Liệu'; dpubEl('docPublishMsg').textContent = gone.length ? `Đã bỏ khỏi lựa chọn vì không còn dùng: ${gone.join(', ')}. Bấm Lưu để cập nhật.` : '';
+  dpub = { doc, edit, options, all: !base, wasLimited: !!base, ho: !!s.ho, allStores: !!s.allStores, q: {}, seq: 0 }; for (const [k] of DPUB_KINDS) dpub[k] = keep(k);
+  dpubEl('docPublishTitle').textContent = edit ? '✏️ Đổi Người Được Xem' : '🚀 Phát Hành Tài Liệu'; dpubEl('docPublishMsg').textContent = gone.length ? `Đã bỏ khỏi lựa chọn vì không còn dùng: ${gone.join(', ')}.${edit ? ' Bấm Lưu để cập nhật.' : ''}` : '';
+  if (!edit && base) dpub.note = `Đã chọn sẵn người xem của ${doc.previous.same ? 'lần phát hành trước' : `phiên bản ${doc.previous.ver}`}. Kiểm tra lại rồi bấm Phát Hành.`;
   dpubEl('docPublishSave').textContent = edit ? '💾 Lưu' : '🚀 Phát Hành'; dpubEl('docPublishModal').classList.remove('hidden'); drawDocPublish();
 }
 function closeDocPublish() { dpubEl('docPublishModal').classList.add('hidden'); dpub = null; }
@@ -31,7 +33,7 @@ const dpubLabel = (k, v) => (k === 'usernames' ? dpub.options.people.find(p => p
 function drawDocPublish() {
   const d = dpub.doc, radio = (all, text) => `<label class="flex items-start gap-2 font-semibold py-1"><input type="radio" name="docPublishAll" class="mt-0.5 w-4 h-4" data-op-change="setDocPublishAll" data-arg0="${all ? 1 : 0}" ${dpub.all === all ? 'checked' : ''}><span>${text}</span></label>`;
   const box = (op, on, text) => `<label class="flex items-center gap-2 font-semibold"><input type="checkbox" class="w-4 h-4" data-op-change="${op}" ${on ? 'checked' : ''}>${text}</label>`;
-  dpubEl('docPublishBody').innerHTML = `<p class="text-gray-600">${dpubH(d.displayCode || d.code)}: ${dpubH(d.title)} (${dpubH(d.ver)})</p>
+  dpubEl('docPublishBody').innerHTML = `<p class="text-gray-600">${dpubH(d.code)}: ${dpubH(d.title)} (${dpubH(d.ver)})</p>${dpub.note ? `<p id="docPublishNote" class="rounded border p-2 bg-amber-50 border-amber-200 text-amber-900 font-semibold">${dpubH(dpub.note)}</p>` : ''}
   ${radio(true, 'Toàn công ty <span class="font-normal text-gray-600">(người có quyền "Xem tài liệu đã phát hành")</span>')}${radio(false, 'Giới hạn: chỉ những nơi, những người chọn dưới đây')}
   ${dpub.all ? '' : `<div class="border rounded-lg p-3">${box('toggleDocPublishHo', dpub.ho, '🏢 Toàn bộ Khối Văn Phòng (HO)')}</div>
   ${DPUB_KINDS.map(([k, label, unit]) => `<div class="border rounded-lg p-3 space-y-2"><div class="flex flex-wrap items-center justify-between gap-2"><b>${label}</b>${k === 'stores' ? box('toggleDocPublishStores', dpub.allStores, 'Tất cả siêu thị') : ''}</div>${k === 'stores' && dpub.allStores ? '' : `<div id="docPublishChips_${k}"></div><input type="text" value="${dpubH(dpub.q[k] || '')}" data-op-input="searchDocPublish" data-arg0="${k}" data-arg-value="1" placeholder="🔍 Gõ để tìm ${unit}" aria-label="Tìm ${unit}" class="w-full border p-1.5 rounded"><div id="docPublishList_${k}" class="max-h-40 overflow-y-auto border rounded"></div>`}</div>`).join('')}`}
@@ -68,6 +70,7 @@ function dpubPeopleTable(people) {
 async function saveDocPublish() {
   const cur = dpub; if (!cur) return; const msg = dpubEl('docPublishMsg'), btn = dpubEl('docPublishSave');
   if (dpubEmpty()) { msg.textContent = '⛔ Vui lòng chọn ít nhất một nơi hoặc một người được xem.'; return; }
+  if (cur.all && cur.wasLimited && !confirm('Trước đây tài liệu này chỉ phát hành cho một số nơi, một số người.\nChuyển sang Toàn công ty thì mọi người có quyền "Xem tài liệu đã phát hành" đều xem được. Tiếp tục?')) return;
   btn.disabled = true;
   try {
     const { item } = await callRecordAction('docs', cur.doc.id, cur.edit ? 'publish-scope' : 'publish', { scope: dpubScope() }), i = DB.docs.findIndex(d => d.id === cur.doc.id); if (i !== -1) DB.docs[i] = item;
@@ -102,7 +105,7 @@ function drpSummary(d, num) {
 }
 const drpPills = (list) => list.map(x => `<span class="inline-block bg-teal-50 border border-teal-200 text-teal-900 rounded-full px-2 py-0.5 mr-1 mb-1">${dpubH(x)}</span>`).join('');
 function drpPublished(d, num) {
-  return `<div class="overflow-x-auto"><table class="w-full"><thead><tr class="bg-gray-50 border-b">${['Mã', 'Tên Văn Bản', 'Phòng Trình', 'Phát Hành', 'Phát Hành Cho'].map(h => `<th class="p-2 text-left">${h}</th>`).join('')}<th class="p-2 text-right">Số Người</th></tr></thead><tbody>${d.published.map(x => `<tr class="border-b"><td class="p-2 font-bold">${dpubH(x.code)}<div class="font-normal text-gray-600">${dpubH(x.ver)}</div></td><td class="p-2">${dpubH(x.title)}</td><td class="p-2">${dpubH(x.dept)}</td><td class="p-2">${dpubH(x.publishedAt || '(không ghi ngày)')}<div class="text-gray-600">${dpubH(x.publishedBy)}</div></td><td class="p-2">${drpPills(x.scope)}</td><td class="p-2 text-right"><button type="button" data-op="showDocReportPeople" data-arg0="${x.id}" class="text-blue-700 font-bold underline">${num(x.people)}</button></td></tr>${drp.open?.id === x.id ? `<tr><td colspan="6" class="p-2 bg-gray-50"><b>${dpubH(x.code)} phát hành cho ${num(drp.open.people.length)} người</b>${dpubPeopleTable(drp.open.people)}</td></tr>` : ''}`).join('') || '<tr><td colspan="6" class="p-3 text-center text-gray-600">Chưa có văn bản nào được phát hành trong khoảng này.</td></tr>'}</tbody></table></div>`;
+  return `<div class="overflow-x-auto"><table class="w-full"><thead><tr class="bg-gray-50 border-b">${['Mã', 'Tên Văn Bản', 'Phòng Trình', 'Phát Hành', 'Phát Hành Cho'].map(h => `<th class="p-2 text-left">${h}</th>`).join('')}<th class="p-2 text-right">Số Người</th><th class="p-2 text-left">Thao Tác</th></tr></thead><tbody>${d.published.map(x => `<tr class="border-b"><td class="p-2 font-bold">${dpubH(x.code)}<div class="font-normal text-gray-600">${dpubH(x.ver)}</div></td><td class="p-2">${dpubH(x.title)}</td><td class="p-2">${dpubH(x.dept)}</td><td class="p-2">${dpubH(x.publishedAt || '(không ghi ngày)')}<div class="text-gray-600">${dpubH(x.publishedBy)}</div></td><td class="p-2">${drpPills(x.scope)}</td><td class="p-2 text-right"><button type="button" data-op="showDocReportPeople" data-arg0="${x.id}" class="text-blue-700 font-bold underline">${num(x.people)}</button></td><td class="p-2 whitespace-nowrap"><button type="button" data-op="editDocAudience" data-arg0="${x.id}" class="px-2 py-1 border rounded font-bold hover:bg-gray-50">✏️ Người Xem</button> <button type="button" data-op="unpublishDocAction" data-arg0="${x.id}" class="px-2 py-1 border rounded font-bold hover:bg-gray-50">↩️ Huỷ</button></td></tr>${drp.open?.id === x.id ? `<tr><td colspan="7" class="p-2 bg-gray-50"><b>${dpubH(x.code)} phát hành cho ${num(drp.open.people.length)} người</b>${dpubPeopleTable(drp.open.people)}</td></tr>` : ''}`).join('') || '<tr><td colspan="7" class="p-3 text-center text-gray-600">Chưa có văn bản nào được phát hành trong khoảng này.</td></tr>'}</tbody></table></div>`;
 }
 async function showDocReportPeople(id) {
   if (drp.open?.id === Number(id)) { drp.open = null; return drawDocReport(); }

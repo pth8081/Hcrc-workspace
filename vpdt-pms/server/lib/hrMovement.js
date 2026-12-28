@@ -71,7 +71,7 @@ const missingOf = (list) => list.flatMap(({ profile, stays }) => [...new Set(sta
 // Ngày nghỉ gần nhất đã xảy ra: ngày làm việc cuối ở Offboarding hoàn tất, ngày chấm dứt hoặc hết hạn hợp đồng; lấy lần nghỉ muộn nhất. Cùng một lần nghỉ (hợp đồng bắt đầu trước ngày Offboarding) thì theo Offboarding. Trống khi không rõ (v33.24).
 function lastLeaveDay(profile, contracts, hrProcesses) {
   const left = (hrProcesses || []).filter(h => h.processType === 'OFFBOARDING' && h.status === 'COMPLETED' && (leaverCode(h) ? leaverCode(h) === profile.employeeCode : h.employeeUsername && h.employeeUsername === profile.username)).map(h => dayOf(h.lastWorkingDate));
-  const off = uniq(left).at(-1) || '', ended = (contracts || []).filter(c => c.employeeCode === profile.employeeCode && ['TERMINATED', 'EXPIRED'].includes(c.status) && !closedByCancel(c, profile) && !(off && dayOf(c.startDate) <= off)).map(c => dayOf(c.status === 'EXPIRED' ? c.endDate : c.terminationDate));
+  const off = uniq(left).at(-1) || '', ended = (contracts || []).filter(c => c.employeeCode === profile.employeeCode && ['TERMINATED', 'EXPIRED'].includes(c.status) && !closedByCancel(c, profile) && !(off && dayOf(c.startDate) <= off)).map(endDayOf);
   return uniq([off, ...ended].filter(Boolean)).at(-1) || '';
 }
 // Hợp đồng ký tiếp: trong cùng lần làm việc đã có hợp đồng trước đó, hoặc Nhân Sự khai từ lần gia hạn thứ 2.

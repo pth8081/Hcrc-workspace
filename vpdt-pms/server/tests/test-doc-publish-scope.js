@@ -19,15 +19,15 @@ const test = async (n, f) => { w.collections.docs = [doc(1), doc(2, { dept: NS, 
     good(await pub(undefined)); assert.strictEqual(who(), 'ph,ad,xem,up'); assert.strictEqual('publishScope' in D(), false); assert.match(D().history.at(-1).comment, /Toàn công ty/); w.collections.docs = [doc(1, { published: true })]; assert.strictEqual(who(), 'ph,ad,xem,up'); good(await pub({ all: true }, 'ph', 1).then(r => (r.status === 409 ? { status: 200, body: {} } : r)));
   });
   await test('Giới hạn: siêu thị, phòng, chức danh, người, HO, mọi siêu thị; thuộc một mục là xem được; người có quyền xem chung mà ngoài phạm vi thì không', async () => {
-    for (const [scope, expect] of [[{ stores: [SD] }, 'ad,gs,sd,up'], [{ depts: [NS] }, 'ph,ad,ns,up,khoa,nghi'], [{ titles: ['Giám đốc siêu thị'] }, 'ad,gs,up'], [{ usernames: ['hd'] }, 'ad,hd,up'], [{ allStores: true }, 'ad,gs,sd,hd,up'], [{ stores: [HD], titles: ['chuyên viên'.replace('c', 'C')], usernames: ['it'] }, 'ph,ad,it,hd,up']]) { D().published = false; good(await pub(scope)); assert.strictEqual(who(), expect, JSON.stringify(scope)); }
+    for (const [scope, expect] of [[{ stores: [SD] }, 'ad,gs,sd,up'], [{ depts: [NS] }, 'ph,ad,ns,up,nghi'], [{ titles: ['Giám đốc siêu thị'] }, 'ad,gs,up'], [{ usernames: ['hd'] }, 'ad,hd,up'], [{ allStores: true }, 'ad,gs,sd,hd,up'], [{ stores: [HD], titles: ['chuyên viên'.replace('c', 'C')], usernames: ['it'] }, 'ph,ad,it,hd,up']]) { D().published = false; good(await pub(scope)); assert.strictEqual(who(), expect, JSON.stringify(scope)); }
     D().published = false; good(await pub({ ho: true })); assert(!who().split(',').some(n => ['gs', 'sd', 'hd'].includes(n))); assert(who().includes('ns'));
   });
   await test('Dữ liệu sai bị chặn; không có quyền thì không phát hành, không xem báo cáo; chưa duyệt thì không phát hành', async () => {
     for (const [s, re] of [[{}, /ít nhất một nơi/], [{ stores: ['Lạ'] }, /không còn trong danh sách/], [{ depts: [SD] }, /không còn trong danh sách phòng/], [{ usernames: ['nghi'] }, /không còn tài khoản/], [{ ho: 'true' }, /ít nhất một nơi/]]) { const r = await pub(s); assert.strictEqual(r.status, 400, JSON.stringify(s)); assert.match(r.body.error, re); } assert.strictEqual(D().published, false);
     assert.strictEqual((await pub({ ho: true }, 'xem')).status, 403); assert.strictEqual((await pub({ ho: true }, 'ph', 3)).status, 409); for (const u of ['xem', 'ns']) for (const p of ['', '/options', '/export', '/1/people', '/who?kind=PERSON&value=ns']) assert.strictEqual((await api(u, 'GET', `/doc-report${p}`)).status, 403, u + p); assert.strictEqual((await api('xem', 'POST', '/records/docs/1/publish-scope', { scope: null })).status, 403); assert.strictEqual((await api('ph', 'POST', '/records/docs/1/publish-scope', { scope: null })).status, 409);
   });
-  await test('Đổi người được xem của bản đang phát hành; huỷ phát hành thì hết; phát hành lại không giữ phạm vi cũ; lịch sử ghi rõ', async () => {
-    good(await pub({ stores: [SD] })); const at = D().publishedAt; good(await api('ph', 'POST', '/records/docs/1/publish-scope', { scope: { depts: [NS], usernames: ['sd'] } })); assert.strictEqual(who(), 'ph,ad,ns,sd,up,khoa,nghi'); assert.strictEqual(D().publishedAt, at); assert.match(D().history.at(-1).comment, /Phòng Nhân Sự, 👤 Tên sd/);
+  await test('Đổi người được xem của bản đang phát hành; huỷ phát hành thì hết; phát hành lại toàn công ty được; lịch sử ghi rõ', async () => {
+    good(await pub({ stores: [SD] })); const at = D().publishedAt; good(await api('ph', 'POST', '/records/docs/1/publish-scope', { scope: { depts: [NS], usernames: ['sd'] } })); assert.strictEqual(who(), 'ph,ad,ns,sd,up,nghi'); assert.strictEqual(D().publishedAt, at); assert.match(D().history.at(-1).comment, /Phòng Nhân Sự, 👤 Tên sd/);
     good(await api('ph', 'POST', '/records/docs/1/unpublish', {})); assert.strictEqual(who(), 'ad,up'); good(await pub({ all: true })); assert.strictEqual(who(), 'ph,ad,xem,up');
   });
   await test('Tải file theo đúng phạm vi; bản gửi về trình duyệt không lộ danh sách người xem cho người thường', async () => {
@@ -47,6 +47,21 @@ const test = async (n, f) => { w.collections.docs = [doc(1), doc(2, { dept: NS, 
     const q = (kind, value) => api('ph', 'GET', `/doc-report/who?kind=${kind}&value=${encodeURIComponent(value)}`).then(good); assert.deepStrictEqual((await q('PERSON', 'gs')).docs.map(x => x.code), ['QD-1']); const s = await q('DEPT', SD); assert.deepStrictEqual([s.total, s.docs[0].people], [2, 2]); assert.deepStrictEqual((await q('TITLE', 'Nhân viên')).docs.map(x => [x.code, x.people]), [['QD-1', 2], ['QD-2', 1]]); assert.strictEqual((await q('PERSON', 'hd')).docs.length, 0);
     assert.strictEqual(good(await api('ph', 'POST', '/doc-report/preview', { scope: { depts: [NS] } })).count, 2, 'không tính người khoá module và đã nghỉ'); assert.strictEqual((await api('ph', 'POST', '/doc-report/preview', { scope: {} })).status, 400);
     const x = await raw('ph', 'GET', '/doc-report/export'); assert.strictEqual(x.status, 200); const wb = new ExcelJS.Workbook(); await wb.xlsx.load(Buffer.from(await x.arrayBuffer())); assert.deepStrictEqual(wb.worksheets.map(z => [z.name, z.rowCount]), [['Tổng Hợp', 4], ['Văn Bản Đã Phát Hành', 3], ['Phát Hành Cho Ai', 4]]);
+  });
+  await test('Lịch sử không lộ người được xem cho người thường, kể cả sau khi huỷ; người bị khoá module Tài Liệu không xem được bản giới hạn', async () => {
+    good(await pub({ depts: [NS], usernames: ['up'] })); const see = (n) => filterDocsForUser(w.collections.docs, by[n], appData).find(d => d.id === 1);
+    assert.strictEqual(see('ns').history.at(-1).comment, 'Phát hành có giới hạn'); assert.match(see('ph').history.at(-1).comment, /Phòng Nhân Sự/); assert.match(D().history.at(-1).comment, /Phòng Nhân Sự/, 'bản lưu giữ nguyên');
+    assert.strictEqual(dp.publishedFor(by.khoa, D()), false); assert.strictEqual(see('khoa'), undefined);
+    good(await api('ph', 'POST', '/records/docs/1/unpublish', {})); const own = see('up'); assert(!own.history.some(h => /Nhân Sự/.test(h.comment))); assert.strictEqual('lastPublishScope' in own, false);
+    good(await pub({ all: true })); assert.match(see('xem').history.at(-1).comment, /Toàn công ty/);
+  });
+  await test('Phát hành lại hoặc phiên bản mới: máy chủ trả phạm vi lần trước để chọn sẵn; đổi tên phòng theo cả phạm vi đã huỷ; người ngoài phạm vi vẫn đổi được', async () => {
+    const prev = async (id) => good(await api('ph', 'GET', `/doc-report/${id}/scope`)).previous; assert.strictEqual(await prev(1), null); good(await pub({ stores: [SD] }));
+    w.collections.docs.push(doc(9, { rootDocId: 1, versionNumber: 2, ver: 'v2.0' })); let p = await prev(9); assert.deepStrictEqual([p.scope.stores, p.ver, p.same], [[SD], 'v1.0', false]);
+    const cur = good(await api('ph', 'GET', '/doc-report/1/scope')); assert.deepStrictEqual([cur.published, cur.scope.stores, cur.previous], [true, [SD], null]); good(await api('ph', 'POST', '/records/docs/1/publish-scope', { scope: { stores: [SD, HD] } }));
+    good(await api('ph', 'POST', '/records/docs/1/unpublish', {})); p = await prev(1); assert.deepStrictEqual([p.scope.stores, p.same], [[SD, HD], true]); assert.deepStrictEqual((await prev(9)).scope.stores, [SD, HD]);
+    assert.deepStrictEqual(dp.renameInScope(D(), 'dept', HD, 'Siêu thị HD').lastPublishScope.stores, [SD, 'Siêu thị HD']);
+    good(await pub({ all: true })); assert.strictEqual('lastPublishScope' in D(), false); assert.strictEqual(await prev(9), null, 'lần gần nhất là toàn công ty'); assert.strictEqual((await api('xem', 'GET', '/doc-report/1/scope')).status, 403); assert.strictEqual((await api('ph', 'GET', '/doc-report/999/scope')).status, 404);
   });
   console.log(`\n==== ${ok}/${ok + bad} passed, ${bad} FAILED ====`); server.close(); process.exit(bad ? 1 : 0);
 })();

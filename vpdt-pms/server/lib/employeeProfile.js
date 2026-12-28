@@ -373,6 +373,8 @@ function cascadeUsernameChangesToProfiles(profiles, renamed, deletedUsernames, a
   const renameMap = new Map(renamed.map(r => [r.oldValue, r.newValue]));
   const deletedSet = new Set(deletedUsernames || []);
   for (const profile of arr) {
+    // Ai đổi chức vụ (lib/positionLevel.js xét lần tự gán theo tên này) phải theo tên đăng nhập mới.
+    for (const h of profile.positionHistory || []) if (renameMap.has(h?.changedBy)) h.changedBy = renameMap.get(h.changedBy);
     if (!profile.username) continue;
     if (renameMap.has(profile.username)) {
       profile.username = renameMap.get(profile.username);

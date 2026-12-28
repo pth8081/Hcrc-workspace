@@ -2922,7 +2922,7 @@ router.post('/docs/:id/unpublish', async (req, res) => {
   try {
     const { freshUser } = await getFreshUser(req);
     const result = await withLockedRecordForCollection('docs', itemId, (item) => recordActions.unpublishDoc(freshUser, item));
-    res.json({ ok: true, item: result });
+    res.json({ ok: true, item: docPublish.forClient(freshUser, result) });
   } catch (err) { handleError(res, `docs/${req.params.id}/unpublish`, err); }
 });
 

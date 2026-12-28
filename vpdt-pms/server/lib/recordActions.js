@@ -562,7 +562,7 @@ function submitDocDraft(user, item) {
 // published=true (ẩn lại bất kỳ lúc nào, kể cả về sau tài liệu có bị thay thế bởi phiên bản mới).
 // scope (v33.25): null là toàn công ty, có thì chỉ người trong phạm vi (đã kiểm bằng docPublish.cleanScope). setDocAudience: đổi phạm vi của bản đang phát hành.
 const audienceText = (scope, nameOf) => `Phát hành cho: ${docPublish.describe(scope, nameOf).join(', ')}`.slice(0, 500);
-function setAudience(item, scope) { if (scope) item.publishScope = scope; else delete item.publishScope; }
+function setAudience(item, scope) { delete item.lastPublishScope; if (scope) item.publishScope = scope; else delete item.publishScope; }
 function setDocAudience(user, item, scope = null, nameOf) {
   if (!user.perms?.admin && !user.perms?.docPublish) throw new HttpError(403, 'Bạn không có quyền phát hành tài liệu');
   if (!item.published) throw new HttpError(409, 'Tài liệu này chưa được phát hành');
@@ -593,6 +593,8 @@ function unpublishDoc(user, item) {
   }
   if (!item.published) throw new HttpError(409, 'Tài liệu này chưa được phát hành');
   item.published = false;
+  // Giữ lại để lần phát hành sau chọn sẵn đúng người cũ (docPublish.previousScope).
+  if (item.publishScope) item.lastPublishScope = item.publishScope; else delete item.lastPublishScope;
   delete item.publishScope;
   item.history = item.history || [];
   item.history.push({ step: 0, stepName: 'Hủy phát hành', approver: user.name, username: user.username, action: 'UNPUBLISHED', comment: '', time: nowVN() });

@@ -243,6 +243,11 @@ function removeRule(config, type, id) { const [key] = RULE_KEYS[type]; return { 
 const DELETED = '(đã xoá)'; // giữ chỗ người duyệt đã xoá tài khoản; không trùng tên đăng nhập nào, nên cấp lại tên cũ cho người mới không thừa kế quyền duyệt
 const swap = (arr, from, to) => [...new Set((arr || []).flatMap(x => (x === from ? (to ? [to] : []) : [x])))];
 // username: to rỗng = tài khoản đã xoá. Bước mất người duyệt cuối cùng vẫn giữ lại (DELETED) để hiện ở danh sách còn thiếu, không âm thầm bỏ bước.
+// Đổi tên làm hai dòng chức danh trùng nhau: dòng sau đã bị dòng trước che hết thì bỏ chức danh đó ở dòng sau (dòng đó vốn không còn tác dụng), để màn hình vẫn lưu được.
+function dropCovered(list) {
+  const covers = (a, b) => a.side === b.side && (a.depts.length ? b.depts.length > 0 && b.depts.every(d => a.depts.includes(d)) : !b.depts.length);
+  return list.map((r, i) => ({ ...r, jobTitles: r.jobTitles.filter(t => !list.slice(0, i).some(p => covers(p, r) && p.jobTitles.some(x => norm(x) === norm(t)))) })).filter(r => r.jobTitles.length);
+}
 function renameInConfig(saved, field, from, to) {
   if (!saved) return saved;
   const c = resolveConfig(saved), byTitle = (arr) => [...new Set(arr.map(t => (norm(t) === norm(from) ? to : t)))];
@@ -251,7 +256,7 @@ function renameInConfig(saved, field, from, to) {
   const rows = (list, f, key, keepEmpty) => list.map(r => ({ ...r, ...(field === key ? { [f]: swap(r[f], from, to) } : {}), levels: r.levels.map(level), ...(r.hr ? { hr: hrOf(r.hr) } : {}) })).filter(r => keepEmpty || r[f].length);
   return { ...saved, ...c, storeLevels: c.storeLevels.map(level), ...(c.storeHr ? { storeHr: hrOf(c.storeHr) } : {}), deptRules: rows(c.deptRules, 'depts', 'dept'),
     // Dòng chỉ áp dụng ở vài phòng mà các phòng đó đều đã xoá thì bỏ dòng, không để thành áp dụng cho mọi phòng.
-    titleRules: rows(c.titleRules, 'depts', 'dept', true).map(r => (field === 'jobTitle' ? { ...r, jobTitles: byTitle(r.jobTitles) } : r)).filter(r => r.depts.length || !c.titleRules.find(x => x.id === r.id).depts.length),
+    titleRules: dropCovered(rows(c.titleRules, 'depts', 'dept', true).map(r => (field === 'jobTitle' ? { ...r, jobTitles: byTitle(r.jobTitles) } : r)).filter(r => r.depts.length || !c.titleRules.find(x => x.id === r.id).depts.length)),
     personRules: rows(c.personRules, 'people', 'username') };
 }
 

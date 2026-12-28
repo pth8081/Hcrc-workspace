@@ -1,5 +1,5 @@
 // routes/docReport.js — Tài Liệu > Báo Cáo và danh sách chọn người được xem khi phát hành (v33.25). Mount tại /api/doc-report. Tính toán: lib/docPublish.js.
-//   GET /options ; POST /preview {scope} → số người, danh sách ; GET /?from&to&dept ; GET /:id/people ; GET /who?kind=PERSON|TITLE|DEPT&value ; GET /export?from&to&dept
+//   GET /options ; POST /preview {scope} → số người, danh sách ; GET /?from&to&dept ; GET /:id/people ; GET /:id/scope (mở hộp thoại, kể cả bản mình không xem được) ; GET /who?kind=PERSON|TITLE|DEPT&value ; GET /export?from&to&dept
 // Quyền: quản trị viên hoặc người có quyền Phát Hành tài liệu.
 const express = require('express');
 const ExcelJS = require('exceljs');
@@ -44,6 +44,10 @@ router.get('/export', exportLimiter, wrap('/export', async (req, res) => {
   const rows = []; for (const d of r.published) { if (!d.limited) continue; for (const p of cards(c, dp.whoSees(byId.get(d.id), c.users))) rows.push({ doc: d.code, ver: d.ver, title: d.title, ...p }); if (rows.length > 200000) throw new HttpError(400, 'Danh sách quá dài để xuất, vui lòng thu hẹp khoảng ngày hoặc chọn một phòng'); }
   sheet('Phát Hành Cho Ai', [['Mã Văn Bản', 'doc', 22], ['Phiên Bản', 'ver', 11], ['Tên Văn Bản', 'title', 44], ['Mã NV', 'code', 12], ['Họ Tên', 'name', 28], ['Chức Danh', 'jobTitle', 26], ['Phòng / Siêu Thị', 'dept', 32], ['Được Xem Vì', 'why', 26]], rows);
   res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'); res.setHeader('Content-Disposition', 'attachment; filename="bao-cao-van-ban.xlsx"'); await wb.xlsx.write(res); res.end();
+}));
+router.get('/:id/scope', wrap('/:id/scope', async (req, res) => {
+  const docs = await getAllForCollectionCached('docs'), d = docs.find(x => x.id === Number(req.params.id)); if (!d) throw new HttpError(404, 'Không tìm thấy tài liệu');
+  res.json({ id: d.id, code: d.displayCode || d.code, ver: d.ver || '', title: d.title || '', published: !!d.published, scope: d.published ? d.publishScope || null : null, previous: dp.previousScope(d, docs) });
 }));
 router.get('/:id/people', wrap('/:id/people', async (req, res) => {
   const c = await load(req), d = (await getAllForCollectionCached('docs')).find(x => x.id === Number(req.params.id)); if (!d || !d.published) throw new HttpError(404, 'Tài liệu này chưa được phát hành');
