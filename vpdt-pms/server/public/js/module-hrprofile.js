@@ -1942,13 +1942,14 @@ function renderHrpfProfileForm(profile, { scope, readOnly, selfVisibleFields } =
   </div>`;
 
   // Kỷ luật (10/2026, theo yêu cầu người dùng, đối chiếu mục "Số kỷ luật" ở mẫu Excel Bao_cao_thang) —
+  // v33.24: hồ sơ của chính mình thì Kỷ luật, Bổ nhiệm/Điều động chỉ xem và không gửi lên (máy chủ cấm tự ghi, trước đây chặn luôn cả lần lưu).
   // CHỈ scope MANAGE (HR/admin), KHÔNG BAO GIỜ hiện ở scope ME — gợi ý Loại kỷ luật từ DB.disciplinaryTypes.
   const disciplinaryBlock = scope !== 'MANAGE' ? '' : `<div class="mt-3 pt-3 border-t">
     <div class="flex items-center justify-between mb-1">
       <label class="block text-[11px] font-semibold text-gray-500">⚠️ Kỷ luật</label>
-      ${isReadOnly ? '' : '<button type="button" data-op="addHrpfDisciplinaryRow" class="text-[11px] font-bold text-teal-700 hover:underline">+ Thêm dòng</button>'}
+      ${isReadOnly || ownInManage ? '' : '<button type="button" data-op="addHrpfDisciplinaryRow" class="text-[11px] font-bold text-teal-700 hover:underline">+ Thêm dòng</button>'}
     </div>
-    <div id="hrpfDisciplinaryRows" class="space-y-1">${isReadOnly
+    <div ${ownInManage ? '' : 'id="hrpfDisciplinaryRows" '}class="space-y-1">${isReadOnly || ownInManage
       ? ((profile.disciplinaryActions || []).length ? (profile.disciplinaryActions || []).map(hrpfDisciplinaryRowReadOnlyHtml).join('') : '<p class="text-xs text-gray-400 italic">Không có.</p>')
       : (profile.disciplinaryActions || []).map(hrpfDisciplinaryRowHtml).join('')}</div>
   </div>`;
@@ -1958,9 +1959,9 @@ function renderHrpfProfileForm(profile, { scope, readOnly, selfVisibleFields } =
   const transfersBlock = scope !== 'MANAGE' ? '' : `<div class="mt-3 pt-3 border-t">
     <div class="flex items-center justify-between mb-1">
       <label class="block text-[11px] font-semibold text-gray-500">🔀 Bổ nhiệm/Điều động</label>
-      ${isReadOnly ? '' : '<button type="button" data-op="addHrpfTransferRow" class="text-[11px] font-bold text-teal-700 hover:underline">+ Thêm dòng</button>'}
+      ${isReadOnly || ownInManage ? '' : '<button type="button" data-op="addHrpfTransferRow" class="text-[11px] font-bold text-teal-700 hover:underline">+ Thêm dòng</button>'}
     </div>
-    <div id="hrpfTransferRows" class="space-y-1">${isReadOnly
+    <div ${ownInManage ? '' : 'id="hrpfTransferRows" '}class="space-y-1">${isReadOnly || ownInManage
       ? ((profile.transfers || []).length ? (profile.transfers || []).map(hrpfTransferRowReadOnlyHtml).join('') : '<p class="text-xs text-gray-400 italic">Không có.</p>')
       : (profile.transfers || []).map(hrpfTransferRowHtml).join('')}</div>
   </div>`;

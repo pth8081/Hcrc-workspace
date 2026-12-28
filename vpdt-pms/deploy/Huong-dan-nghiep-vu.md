@@ -15835,6 +15835,27 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.24 — Quyền tự gán kiêm nhiệm; siết các bước Nhân Sự còn hở (28/12/2026)
+
+- **Tự gán kiêm nhiệm cho chính mình** cần quyền riêng, kể cả người sửa được Hồ Sơ Nhân Sự. Áp dụng ở Hồ Sơ Nhân Sự và ô gán nhanh trong Sửa Người Dùng:
+  - 👤 **Tự Gán Kiêm Nhiệm Cho Chính Mình**: chỉ vị trí ngang cấp hoặc thấp hơn cấp hiện có.
+  - ⬆️ **Tự Gán Kiêm Nhiệm Vượt Cấp**: cả vị trí cao hơn; phải bật kèm quyền trên, nhật ký ghi rõ là vượt cấp.
+  - Mặc định tắt cả hai. Kiêm nhiệm đang giữ thì giữ nguyên và vẫn gỡ được. Gán cho người khác không so cấp.
+- **So cấp theo Danh Mục Cấp Bậc**, xếp từ thấp đến cao bằng nút ↑ ↓. Vị trí hoặc người chưa khai Cấp Bậc thì coi là vượt cấp.
+- **Nhân Sự lưu hồ sơ của chính mình**: trước đây luôn bị báo lỗi "Không được tự ghi nhận Kỷ luật/Bổ nhiệm". Nay lưu được; hai khối đó chỉ xem ở hồ sơ của mình.
+- **Lương người "Nghỉ dài hạn"**: đơn nghỉ không trừ đủ công cả tháng thì Tính Lương liệt kê, và phải xác nhận mới gửi duyệt được.
+- **Quyết định sau thử việc**: chưa có hợp đồng, hợp đồng còn Nháp hoặc đã đóng thì báo rõ, việc chưa hoàn thành.
+- **Tái tuyển**: ngày vào làm lại phải sau ngày nghỉ; nhắc khi tài khoản cũ còn khoá.
+- **Huỷ hoặc xoá Onboarding của người đã đi làm**: không cho, chuyển sang dùng Chấm Dứt Thử Việc.
+- **Xoá hợp đồng**: chỉ xoá được bản Nháp.
+- **Bài thi quá giờ hoặc không ghi được giờ bắt đầu**: có dấu ⏱️ ở bảng Kết Quả; người quản lý lớp công nhận hoặc không công nhận kèm lý do.
+- **Giờ của giảng viên**: kế hoạch không gắn chương trình mà có ghi giảng viên thì chỉ tính lớp của đúng giảng viên đó.
+- **Email nhắc hợp đồng sắp hết hạn**: chỉ gửi người có quyền Quản Lý Hợp Đồng Lao Động; quản trị viên không có quyền này thì không nhận nữa.
+
+**Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Cần làm:
+- Vào Danh Mục Cấp Bậc xếp lại từ thấp đến cao, và khai Cấp Bậc cho vị trí ở Cơ Cấu Tổ Chức, **trước khi** cấp hai quyền tự gán.
+- Nhân Sự nào đang cần tự gán kiêm nhiệm thì cấp quyền mới; chưa cấp thì không thêm được.
+
 ## v33.23 — Nghỉ việc theo ngày làm việc cuối; người phụ thuộc phải xác nhận; kiêm nhiệm không tự gán (28/12/2026)
 
 - **Ngày làm việc cuối quyết định mọi thứ**, dù nghỉ qua Offboarding hay Chấm Dứt Hợp Đồng. Chưa qua ngày đó thì hồ sơ vẫn "Đang làm", hợp đồng còn hiệu lực, tài khoản vẫn dùng. Hết ngày đó hệ thống tự: chuyển hồ sơ "Đã nghỉ", đóng hợp đồng, huỷ đơn nghỉ đang chờ, đơn làm thêm và lịch ca sau ngày đó, khoá tài khoản và đăng xuất mọi máy. Kiểm tra 10 phút một lần.
