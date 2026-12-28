@@ -1459,9 +1459,7 @@ function approveContractAction(id) {
   showConfirmModal({
     title: `${approveLabel} hợp đồng`,
     bodyHTML: `Bạn có chắc chắn muốn ${escapeHtml(approveLabel.toLowerCase())} hợp đồng "<b>${escapeHtml(c.title)}</b>" (${escapeHtml(c.code)})?${buildApproveCommentFieldHTML()}`,
-    // APPROVAL_SIGN_SUFFIX (core.js) — gắn vào ĐÚNG nút bấm thật sự (confirmLabel), không gắn title/
-    // bodyHTML phía trên (tránh lặp chữ "Ký Điện Tử" trong cùng 1 hộp thoại).
-    confirmLabel: approveLabel + APPROVAL_SIGN_SUFFIX,
+    confirmLabel: approveLabel,
     // Xác thực lại (mật khẩu/OTP/PIN) trước khi Duyệt — khớp đúng cách approveDoc() ở trên, mở rộng
     // withApprovalAuth() ra cả 7 module dùng chung engine phê duyệt (trước đây Hợp Đồng không có).
     onConfirm: () => withApprovalAuth(async () => {
@@ -1480,7 +1478,7 @@ function approveContractAction(id) {
 
       let msg = '✅ Đã ghi nhận phê duyệt của bạn!';
       if (transition.type === 'COMPLETED') {
-        msg = '✅ Phê duyệt hợp đồng thành công (đã ký điện tử)!';
+        msg = '✅ Phê duyệt hợp đồng thành công!';
         notifyUsersByEmail('CONTRACT', 'NOTIFY_APPROVED', updated.code, [updated.creator],
           `[VPDT] Hợp đồng ${updated.code} đã được phê duyệt`,
           `Hợp đồng "${updated.title}" (${updated.code}) đã được phê duyệt và chuyển sang "Quản Lý Hợp Đồng & Giấy Phép".`);
@@ -1499,7 +1497,7 @@ function approveContractAction(id) {
             }));
         }
       } else if (transition.type === 'PARTIAL_APPROVE') {
-        msg = '✅ Đã ghi nhận phê duyệt của bạn (đã ký điện tử) — đang chờ các đồng phê duyệt còn lại ở bước này.';
+        msg = '✅ Đã ghi nhận phê duyệt của bạn — đang chờ các đồng phê duyệt còn lại ở bước này.';
       }
       showApprovalToast(msg);
       renderContracts();
@@ -1552,8 +1550,7 @@ function approveContractSignedFileAction(id) {
   showConfirmModal({
     title: `${approveLabel} tài liệu ký`,
     bodyHTML: `Bạn có chắc chắn muốn ${escapeHtml(approveLabel.toLowerCase())} tài liệu ký của hợp đồng "<b>${escapeHtml(c.title)}</b>" (${escapeHtml(c.code)})?${buildApproveCommentFieldHTML()}`,
-    // APPROVAL_SIGN_SUFFIX (core.js) — xem chú thích ở approveContractAction() ngay trên.
-    confirmLabel: approveLabel + APPROVAL_SIGN_SUFFIX,
+    confirmLabel: approveLabel,
     onConfirm: () => withApprovalAuth(async () => {
       const comment = readApproveCommentInput();
       let result;
@@ -1569,9 +1566,9 @@ function approveContractSignedFileAction(id) {
       logSystemAction('CONTRACT', 'APPROVE_CONTRACT_SIGNED_FILE', `Duyệt tài liệu ký hợp đồng [${updated.code} - ${updated.title}]`, 'SUCCESS', updated.code);
 
       let msg = '✅ Đã ghi nhận phê duyệt của bạn!';
-      if (transition.type === 'COMPLETED') msg = '✅ Duyệt tài liệu ký thành công (đã ký điện tử) — có thể chuyển sang thanh toán!';
+      if (transition.type === 'COMPLETED') msg = '✅ Duyệt tài liệu ký thành công — có thể chuyển sang thanh toán!';
       else if (transition.type === 'ADVANCED') msg = getStepAdvanceMessage(transition.stepApprovers);
-      else if (transition.type === 'PARTIAL_APPROVE') msg = '✅ Đã ghi nhận phê duyệt của bạn (đã ký điện tử) — đang chờ các đồng phê duyệt còn lại ở bước này.';
+      else if (transition.type === 'PARTIAL_APPROVE') msg = '✅ Đã ghi nhận phê duyệt của bạn — đang chờ các đồng phê duyệt còn lại ở bước này.';
       showApprovalToast(msg);
       renderContracts();
       refreshApprovalSurfaces();

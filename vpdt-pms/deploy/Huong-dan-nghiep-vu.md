@@ -15842,8 +15842,9 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
   - Ngày đang chờ duyệt vẫn sửa được. Ngày bị từ chối thì giải trình và gửi lại. Ngày được yêu cầu bổ sung thì trả lời riêng ngày đó.
   - Ngày đang có đơn nghỉ hoặc đăng ký chờ duyệt, hay có tình trạng mới sau lúc điền (ví dụ lúc điền là đi muộn, sau đó thiếu thêm giờ về) thì chưa gửi, hệ thống báo rõ và giữ phần đã điền.
   - Đã lưu mà không bấm gửi thì hết hạn vẫn tính là chưa giải trình. Thông báo nhắc buổi sáng có ghi số ngày đã điền nhưng chưa gửi.
-- **Quản lý và Nhân Sự duyệt**: mỗi người mỗi tháng là một phiếu. Mỗi ngày chọn Duyệt, Bổ Sung hoặc Từ Chối (hai lựa chọn sau phải ghi lý do) hoặc Để Sau, rồi bấm **✅ Phê Duyệt** một lần là ký điện tử. Mặc định là Duyệt, riêng ngày đang chờ nhân viên bổ sung thì mặc định Để Sau. Nút **⛔ Từ Chối** từ chối mọi ngày trong phiếu, có hỏi lý do. Mỗi lần gửi hoặc duyệt chỉ báo một thông báo gộp.
+- **Quản lý và Nhân Sự duyệt**: mỗi người mỗi tháng là một phiếu. Mỗi ngày chọn Duyệt, Bổ Sung hoặc Từ Chối (hai lựa chọn sau phải ghi lý do) hoặc Để Sau, rồi bấm **✅ Phê Duyệt** một lần. Mặc định là Duyệt, riêng ngày đang chờ nhân viên bổ sung thì mặc định Để Sau. Nút **⛔ Từ Chối** từ chối mọi ngày trong phiếu, có hỏi lý do. Mỗi lần gửi hoặc duyệt chỉ báo một thông báo gộp.
 - Đăng ký trước đi muộn, về sớm vẫn gửi và duyệt từng đơn như cũ.
+- **Mọi module**: nút và thông báo sau khi duyệt không ghi "Ký Điện Tử" nữa, chỉ còn Duyệt, Phê Duyệt, Xác Nhận hoặc tên bước. Bấm duyệt vẫn là ký điện tử như trước; chữ ký, thời gian và mã xác thực vẫn hiện ở lịch sử duyệt và phiếu in.
 - Sửa lỗi hai ô Giờ Đến Thực Tế và Giờ Về Thực Tế đè lên nhau trên iPhone.
 
 **Triển khai**: copy code, chạy `sql/schema.sql` một lần (thêm bảng `AttendanceExplainDrafts`), rồi `pm2 restart`. **Phải chạy `schema.sql` trước khi khởi động lại**: chưa có bảng này thì nhân viên không giải trình được ngày mới nào, các phần khác vẫn chạy. Giải trình đang chờ duyệt từ bản cũ giữ nguyên, hiện trong phiếu tháng của người duyệt.

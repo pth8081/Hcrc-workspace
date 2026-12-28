@@ -4050,11 +4050,9 @@ function workflowStepProgressText(wfConfig, currentStep, status) {
 // "đồng phê duyệt" chỉ khi bước đó thực sự có từ 2 người duyệt trở lên, tránh gây hiểu nhầm ở
 // trường hợp phổ biến nhất (1 người duyệt/bước) vốn luôn chuyển bước ngay như hành vi cũ.
 function getStepAdvanceMessage(stepApprovers) {
-  // "(đã ký điện tử)" (12/2026) — xem chú thích APPROVAL_SIGN_SUFFIX (core.js): hàm DÙNG CHUNG cho cả
-  // 10 module đi qua engine phê duyệt chung, sửa 1 chỗ là đủ hiện rõ cho MỌI module bước trung gian.
   return normalizeApproversList(stepApprovers).length > 1
-    ? '✅ Đã đủ đồng phê duyệt bước này (đã ký điện tử) — chuyển sang bước tiếp theo!'
-    : '✅ Đã chuyển sang bước phê duyệt tiếp theo (đã ký điện tử)!';
+    ? '✅ Đã đủ đồng phê duyệt bước này — chuyển sang bước tiếp theo!'
+    : '✅ Đã chuyển sang bước phê duyệt tiếp theo!';
 }
 
 // ==========================================
@@ -13846,18 +13844,7 @@ function resolveStepActionLabel(wf, stepOrder) {
   return (step?.actionLabel && step.actionLabel.trim()) || 'Phê Duyệt';
 }
 
-// APPROVAL_SIGN_SUFFIX (12/2026, "làm rõ nút Duyệt chính là Ký Điện Tử" — mọi lượt duyệt qua engine
-// MODULE_CONFIGS dùng chung (lib/workflowEngine.js) đã TỰ sinh mã băm SHA-256 từ v32.39
-// (computeApprovalContentHash()), nhưng nút bấm trước đây không hề nói rõ cho người dùng biết việc này
-// đang diễn ra — chỉ hiện "🔒 Nội dung đã khoá" ẩn trong phiếu in sau đó). Hằng số DÙNG CHUNG, chỉ gắn
-// vào ĐÚNG nhãn nút XÁC NHẬN CUỐI (nơi thật sự gọi withApprovalAuth() rồi gửi action 'approve') của 10
-// module dùng chung engine — carRegs/contracts/contractsSignedFile/docs/itPriceApprovals/officeReqs/
-// operationOrders/paymentRequests/submissions/vppRegistrations (xem từng module-*.js gọi
-// APPROVAL_SIGN_SUFFIX ở đúng confirmLabel/labelMap.APPROVE của showConfirmModal() bọc
-// withApprovalAuth()). KHÔNG gắn vào nhãn nút nhanh ở danh sách/tiêu đề modal/câu mô tả (title/
-// actionTextMap) để tránh lặp chữ "Ký Điện Tử" nhiều lần trong cùng 1 hộp thoại gây rối mắt — chỉ cần
-// đúng 1 chỗ RÕ NHẤT (nút bấm thật sự thực hiện hành động) là đủ theo đúng yêu cầu người dùng.
-const APPROVAL_SIGN_SUFFIX = ' & Ký Điện Tử';
+// Bấm duyệt là ký điện tử, nhưng nút chỉ ghi Phê Duyệt/Xác Nhận cho gọn (v33.29, yêu cầu người dùng). Chữ ký hiện ở lịch sử duyệt và phiếu in.
 
 // step.actionLabel (tuỳ chọn, đặt ở khối "🛠️ Định Nghĩa Các Mẫu Bước Phê Duyệt" — xem addStepRow()/
 // saveWorkflowTemplate() ở module-itsupport-tier.js): nhãn hành động RIÊNG của bước đó (VD "Xác Nhận"/

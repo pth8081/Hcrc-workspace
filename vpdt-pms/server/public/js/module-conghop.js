@@ -323,7 +323,7 @@ async function submitHacSwapRequest(e) {
 // ===================== "Duyệt Nghỉ Phép" =====================
 // Mặc định chỉ hiện phiếu đang tới lượt mình; Nhân Sự tick ô "phiếu đang chờ quản lý" thì hiện thêm phiếu duyệt thay được.
 const hacIsMyTurn = (r) => r.myAction === 'TURN' || (r.myAction === 'SUBSTITUTE' && document.getElementById('hacSubstitute').checked);
-const hacApproveLabel = (r) => (r.myAction === 'SUBSTITUTE' ? '✅ Duyệt Thay & Ký Điện Tử' : '✅ Duyệt & Ký Điện Tử');
+const hacApproveLabel = (r) => (r.myAction === 'SUBSTITUTE' ? '✅ Duyệt Thay' : '✅ Duyệt');
 // Phiếu đang chờ ai, những bước nào đã duyệt.
 function hacStepText(r, plain) {
   const a = r.approval || r.explain?.approval, lines = [];
@@ -497,7 +497,7 @@ function renderHacRosterView() {
         <td class="p-2">${hacSwapWho(s.targetEmployeeCode, s.targetName)}</td>
         <td class="p-2 text-gray-600">${escapeHtml(s.reason || '')}${hacInfoBlock(s)}</td>
         <td class="p-2 space-x-1">
-          ${s.canDecide === false ? '<span class="text-gray-600">Chờ quản lý hoặc Nhân Sự duyệt</span>' : `<button type="button" data-op="approveHacSwapRequest" data-arg0="${s.id}" class="bg-teal-600 text-white px-2 py-1 rounded text-[11px] font-bold hover:bg-teal-700">✅ Duyệt & Ký Điện Tử</button>
+          ${s.canDecide === false ? '<span class="text-gray-600">Chờ quản lý hoặc Nhân Sự duyệt</span>' : `<button type="button" data-op="approveHacSwapRequest" data-arg0="${s.id}" class="bg-teal-600 text-white px-2 py-1 rounded text-[11px] font-bold hover:bg-teal-700">✅ Duyệt</button>
           ${hacInfoBtn('SWAP', s.id, s)}
           <button type="button" data-op="rejectHacSwapRequest" data-arg0="${s.id}" class="bg-red-600 text-white px-2 py-1 rounded text-[11px] font-bold hover:bg-red-700">Từ Chối</button>`}
         </td>
@@ -1020,7 +1020,7 @@ function hacGroupHTML(g) {
     return `<tr class="border-b align-top" data-day="${r.workDate}"><td class="p-2 whitespace-nowrap font-semibold">${hacDayLabel(r.workDate)}</td><td class="p-2" data-label="Ca">${escapeHtml(r.shift)}</td><td class="p-2 whitespace-nowrap" data-label="Đến – Về">${r.in || '—'} – ${r.out || '—'}</td><td class="p-2" data-label="Tình Trạng">${hacStatusChip(r)}</td><td class="p-2" data-label="Giải Trình">${hacExplainText(r)}</td><td class="p-2" data-label="Tiến Độ">${hacStepText(r, true)}${!sub && r.myAction === 'SUBSTITUTE' ? `<div>${hacChip('a', 'Duyệt thay quản lý')}</div>` : ''}</td>
       <td class="p-2 space-y-1"><select data-op-change="setHacDecision" data-arg0="${i}" aria-label="Quyết định ngày ${formatDateVN(r.workDate)}" class="border rounded p-1.5 font-bold ${{ APPROVE: 'bg-green-50 text-green-800', ASK: 'bg-amber-50 text-amber-900', REJECT: 'bg-red-50 text-red-800', LATER: 'bg-gray-50 text-gray-700' }[d.action]}">${HAC_DECISIONS.filter(([a]) => a !== 'ASK' || !hacInfoOpen(r.explain)).map(([a, t]) => `<option value="${a}" ${a === d.action ? 'selected' : ''}>${t}</option>`).join('')}</select>
       ${['ASK', 'REJECT'].includes(d.action) ? `<input type="text" data-key="${k}" data-op-input="setHacDecisionReason" data-arg0="${i}" maxlength="300" value="${escapeHtml(d.reason)}" placeholder="${d.action === 'ASK' ? 'Cần bổ sung gì?' : 'Lý do từ chối'}" aria-label="${d.action === 'ASK' ? 'Nội dung cần bổ sung' : 'Lý do từ chối'}" class="w-full border rounded p-1.5">` : ''}</td></tr>`; }).join('')}</tbody></table></div>
-    <div class="flex flex-wrap items-center justify-end gap-2"><span class="text-xs text-gray-600" data-sum>Đang chọn: ${s.text}.${s.approve ? ' Bấm Phê Duyệt là ký điện tử.' : ''}</span><button type="button" data-op="rejectHacMonth" data-arg0="${escapeHtml(g.key)}" ${busy ? 'disabled' : ''} class="bg-red-600 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-red-700 disabled:bg-gray-300">⛔ Từ Chối</button><button type="button" data-op="confirmHacMonth" data-arg0="${escapeHtml(g.key)}" ${busy || s.none ? 'disabled' : ''} class="bg-teal-600 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-teal-700 disabled:bg-gray-300 disabled:text-gray-600">${busy ? '⏳ Đang xử lý...' : s.approve ? '✅ Phê Duyệt' : '📨 Gửi Quyết Định'}</button></div></div>`;
+    <div class="flex flex-wrap items-center justify-end gap-2"><span class="text-xs text-gray-600" data-sum>Đang chọn: ${s.text}.</span><button type="button" data-op="rejectHacMonth" data-arg0="${escapeHtml(g.key)}" ${busy ? 'disabled' : ''} class="bg-red-600 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-red-700 disabled:bg-gray-300">⛔ Từ Chối</button><button type="button" data-op="confirmHacMonth" data-arg0="${escapeHtml(g.key)}" ${busy || s.none ? 'disabled' : ''} class="bg-teal-600 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-teal-700 disabled:bg-gray-300 disabled:text-gray-600">${busy ? '⏳ Đang xử lý...' : s.approve ? '✅ Phê Duyệt' : '📨 Gửi Quyết Định'}</button></div></div>`;
 }
 function setHacDecision(index) {
   const r = hacPendingExplains[Number(index)], g = hacExplainGroups([r])[0], el = document.querySelector(`#hacExplainMonths [data-group="${CSS.escape(g.key)}"] tr[data-day="${r.workDate}"] select`);
