@@ -21,7 +21,7 @@ const scopeText = (p) => (Array.isArray(p.depts) ? `${p.depts.length} ${p.block 
 // input: 'ALL' hoặc danh sách tên. known: tên được chọn (đơn vị đang có người, hoặc đang nằm trong kỳ). → { depts } ; depts undefined là toàn bộ.
 function cleanScope(input, block, known) {
   if (input === undefined || input === null || input === 'ALL') return { depts: undefined };
-  const unit = block === 'HO' ? 'phòng' : 'siêu thị', list = [...new Set((Array.isArray(input) ? input : []).map(x => String(x || '').trim()).filter(Boolean))];
+  const unit = block === 'HO' ? 'phòng' : 'siêu thị', list = [...new Set((Array.isArray(input) ? input : []).map(x => String(x || '')).filter(x => x.trim()))];
   if (!list.length) throw new HttpError(400, `Vui lòng chọn ít nhất một ${unit} cho ${BLOCKS[block]}, hoặc chọn toàn bộ`);
   const odd = list.filter(d => !known.has(d)); if (odd.length) throw new HttpError(400, `Không tìm thấy ${unit}: ${odd.slice(0, 5).join(', ')}`);
   return { depts: list };
@@ -53,9 +53,11 @@ function create(saved, { month, block, from, depts, ...dates }, liveFlow, user, 
   return [...listOf(saved), mark({ month, block, status: 'DRAFT', ...cleanScope(depts, block, known), ...cleanDates(dates), ...copyFlow(saved, block, String(from || LIVE), liveFlow) }, user, 'CREATE', at)];
 }
 const change = (saved, month, block, fn) => { const old = must(saved, month, block), next = fn(old); return listOf(saved).map(p => (p === old ? next : p)); };
-// from chỉ gửi khi muốn chép lại người phê duyệt, chỉ với kỳ chưa mở. depts không gửi thì giữ nguyên phạm vi.
+// from chỉ gửi khi muốn chép lại người phê duyệt, chỉ với kỳ chưa mở. depts không gửi thì giữ nguyên phạm vi. was: phạm vi người sửa đang nhìn thấy, khác hiện tại là có người vừa đổi.
+const sameScope = (a, b) => { const k = (x) => (Array.isArray(x) ? JSON.stringify([...x].sort()) : 'ALL'); return k(a) === k(b); };
 const update = (saved, month, block, input, liveFlow, user, at, known = new Set()) => change(saved, month, block, (p) => {
   if (p.status === 'LOCKED') throw new HttpError(409, 'Kỳ này đã khoá, muốn sửa thì mở lại trước'); if (input?.from && p.status !== 'DRAFT') throw new HttpError(409, 'Kỳ đã mở, chỉ sửa từng dòng người phê duyệt, không chép lại toàn bộ');
+  if (input?.depts !== undefined && input.was !== undefined && !sameScope(input.was, p.depts)) throw new HttpError(409, 'Người khác vừa đổi phạm vi của kỳ này, vui lòng tải lại trang rồi sửa');
   if (input?.from === month) throw new HttpError(400, 'Kỳ dùng để chép người phê duyệt không hợp lệ');
   return mark({ ...p, ...cleanDates(input), ...(input?.depts === undefined ? {} : cleanScope(input.depts, block, new Set([...known, ...(p.depts || [])]))), ...(input?.from ? copyFlow(saved, block, String(input.from), liveFlow) : {}) }, user, 'UPDATE', at);
 });

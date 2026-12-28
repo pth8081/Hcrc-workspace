@@ -65,12 +65,12 @@ async function loadContext(req) {
   return { periods: period.listOf(periods), savedFlow: saved, env: envs(req, period.listOf(periods), live), units: unitsOnce(), people, mine: [...people.values()].filter(p => p.user.username === req.freshUser.username).sort((a, b) => b.active - a.active)[0] || null };
 }
 // Mỗi tháng, mỗi khối dùng người đánh giá, mẫu tiêu chuẩn và mốc xếp loại của đúng kỳ KPI đó; chưa có kỳ thì theo cấu hình chung, chỉ để xem.
-// env(month, person, review) → { month, block, dept, out, period, ctx, config, closed }. out: tháng đó khối này có kỳ nhưng không áp dụng cho đơn vị của người này, coi như chưa có kỳ. Phiếu đã gửi giữ khối lúc gửi, dù sau đó người này chuyển nơi khác.
+// env(month, person, review) → { month, block, dept, out, period, ctx, config, closed }. out: tháng đó khối này có kỳ nhưng không áp dụng cho đơn vị của người này, coi như chưa có kỳ (mẫu và bảng mã vẫn theo kỳ của khối, để nhật ký dùng chung một bảng mã). Phiếu đã gửi giữ khối lúc gửi, dù sau đó người này chuyển nơi khác.
 function envs(req, periods, live) {
   const memo = new Map();
   return (month, p, review) => {
     const block = review?.unit?.block || p?.block || 'HO', key = `${month}:${block}:${review?.unit?.block ? review.unit.dept : p?.dept}`; if (memo.has(key)) return memo.get(key);
-    const row = period.find(periods, month, block), dept = review?.unit?.block ? review.unit.dept || '' : p?.dept, out = !!row && !period.covers(row, dept), own = out ? null : row, e = { month, block, dept, out: out ? row : null, period: own, ctx: own ? kpiFlow.context(own.flow, req.allUsers) : live, config: own?.forms ? kpi.resolveConfig({ ...req.kpiConfig, forms: own.forms, grades: own.grades, codes: own.codes || req.kpiConfig.codes }) : req.kpiConfig, closed: own?.status !== 'OPEN' }; memo.set(key, e); return e;
+    const row = period.find(periods, month, block), dept = review?.unit?.block ? review.unit.dept || '' : p?.dept, out = !!row && !period.covers(row, dept), own = out ? null : row, e = { month, block, dept, out: out ? row : null, period: own, ctx: own ? kpiFlow.context(own.flow, req.allUsers) : live, config: row?.forms ? kpi.resolveConfig({ ...req.kpiConfig, forms: row.forms, grades: row.grades, codes: row.codes || req.kpiConfig.codes }) : req.kpiConfig, closed: own?.status !== 'OPEN' }; memo.set(key, e); return e;
   };
 }
 // Phiếu đã gửi vẫn do người đánh giá của đơn vị lúc gửi xử lý tiếp, dù nhân viên đã chuyển phòng, siêu thị hay chức danh. Trả lại phiếu thì theo đơn vị mới.
@@ -89,6 +89,9 @@ function periodInfoFor(c, month, block, people) {
   const info = periodInfo(c.env(month, { block })), row = c.env(month, { block }).period, own = [...new Set(people.filter(p => p.block === block).map(p => p.dept || ''))], out = row ? own.filter(d => !period.covers(row, d)).sort((a, b) => a.localeCompare(b, 'vi')) : [];
   return out.length && out.length === own.length ? { ...info, state: 'NONE', planDue: '', reviewDue: '', out } : { ...info, out };
 }
+// Phiếu trả về nhân viên thì theo đơn vị hiện tại; đơn vị đó không nằm trong kỳ thì nhân viên sẽ không gửi lại được, nên chặn trước.
+function assertHomeOpen(c, month, code) { const e = c.env(month, personOf(c, code)); if (e.out) throw new HttpError(409, `Nhân viên đã chuyển sang ${e.dept || 'đơn vị khác'}, đơn vị này chưa nằm trong kỳ KPI tháng ${vnMonth(month)} nên phiếu trả về sẽ không gửi lại được. Nhân Sự thêm đơn vị này vào kỳ trước`); }
+const outDraft = (c, month, p, r) => c.env(month, p, r).out && (!r || r.status === 'DRAFT'); // ngoài phạm vi và chưa gửi phiếu: không liệt kê, không đếm
 const mustMe = (c) => { if (!c.mine) throw new HttpError(400, 'Tài khoản của bạn chưa gắn hồ sơ nhân viên, vui lòng báo Nhân Sự'); return c.mine; };
 const personOf = (c, code) => c.people.get(code) || { code, name: code, dept: '', jobTitle: '', active: false, user: null, block: 'HO' };
 const eventsOf = (code, month) => queryEvents({ ...journal.rangeOf(month), employeeCodes: [code] });
@@ -138,7 +141,7 @@ router.post('/mine/plan', wrap('/mine/plan', async (req, res) => {
   const month = readMonth(req.body?.month), c = await loadContext(req), ready = await kpiReady('kế hoạch KPI'), r = await changeMine(req, c, month, (cur, me, e) => ready(kpi.sendPlan(kpi.applyDraft(cur, req.body), me, req.freshUser, e.ctx, now()), me, e));
   notify(kpi.nextOf(r, c.mine, c.env(month, c.mine, r).ctx).users.map(u => u.username), `${c.mine.name} đã gửi kế hoạch KPI tháng ${vnMonth(month)}`, 'Kế hoạch đang chờ bạn duyệt'); res.json({ review: await show(req, c, r) });
 }));
-router.post('/mine/recall', wrap('/mine/recall', async (req, res) => { const month = readMonth(req.body?.month), c = await loadContext(req), r = await changeMine(req, c, month, (cur) => kpi.recall(cur, req.freshUser, now())); res.json({ review: await show(req, c, r) }); }));
+router.post('/mine/recall', wrap('/mine/recall', async (req, res) => { const month = readMonth(req.body?.month), c = await loadContext(req), r = await changeMine(req, c, month, (cur, me) => { assertHomeOpen(c, month, me.code); return kpi.recall(cur, req.freshUser, now()); }); res.json({ review: await show(req, c, r) }); }));
 router.post('/mine/opinion', wrap('/mine/opinion', async (req, res) => {
   const month = readMonth(req.body?.month), c = await loadContext(req), r = await changeMine(req, c, month, (cur) => { if (!cur.scoredBy) throw new HttpError(409, 'Quản lý chưa đánh giá xong, chưa ghi ý kiến được'); return { ...cur, opinion: kpi.text(req.body?.opinion, 2000) }; }); res.json({ review: await show(req, c, r) });
 }));
@@ -153,7 +156,7 @@ const table = (sheetName, columns, rows) => buildMultiSheetWorkbook([{ sheetName
 router.get('/staff', wrap('/staff', async (req, res) => {
   const month = readMonth(req.query.month || thisMonth()), c = await loadContext(req), staff = await scopeOf(req, c, 'all', month), have = new Map((await queryReviews({ from: month, employeeCodes: staff.map(p => p.code) })).map(r => [r.employeeCode, r]));
   // Chưa có phiếu mà kỳ không áp dụng cho đơn vị thì không liệt kê, tránh bị hiểu là chưa làm.
-  const rows = staff.filter(p => have.has(p.code) || !c.env(month, p).out).map(p => {
+  const rows = staff.filter(p => !outDraft(c, month, p, have.get(p.code))).map(p => {
     const r = have.get(p.code), e = c.env(month, p, r), v = r && kpi.view(r, p, req.freshUser, e.ctx, e.config, e.closed), stage = kpi.stageOf(r, p, e.ctx);
     return { ...card(p), block: e.block, id: r?.id || null, stage, stageText: kpi.STAGE[stage], waitingFor: v?.waitingFor || '', myTurn: !!v?.turn || !!v?.canDecidePlan, planStatus: r?.plan?.status || null, tasks: r?.tasks.length || 0, selfTotal: r && r.status !== 'DRAFT' ? v.selfTotal : null, score: r?.finalScore ?? null, grade: v?.finalGrade || null };
   });
@@ -167,7 +170,7 @@ async function loadReview(req, c) {
 router.get('/reviews/:id', wrap('/reviews/:id', async (req, res) => { const c = await loadContext(req); res.json({ review: await show(req, c, await loadReview(req, c)) }); }));
 router.get('/reviews/:id/export', wrap('/reviews/:id/export', async (req, res) => { const c = await loadContext(req), r = await loadReview(req, c), p = whoOf(c, r); await sendXlsx(res, `KPI_${r.employeeCode.replace(/[^\w-]/g, '')}_${r.month}`, excel.buildWorkbook(await show(req, c, r), p)); }));
 async function changeReview(req, fn) {
-  const c = await loadContext(req); await loadReview(req, c); const r = await updateReview(Number(req.params.id), async (cur, tx) => { const p = whoOf(c, cur), e = c.env(cur.month, p, cur); await assertStillOpen(e, false, tx); checkRev(cur, req.body?.rev); return bump(fn(cur, p, e)); }); return { c, r, p: whoOf(c, r) };
+  const c = await loadContext(req); await loadReview(req, c); const r = await updateReview(Number(req.params.id), async (cur, tx) => { const p = whoOf(c, cur), e = c.env(cur.month, p, cur); await assertStillOpen(e, false, tx); checkRev(cur, req.body?.rev); return bump(fn(cur, p, e, c)); }); return { c, r, p: whoOf(c, r) };
 }
 router.put('/reviews/:id/score', wrap('/reviews/:id/score', async (req, res) => { const { c, r } = await changeReview(req, (cur, p, x) => kpi.saveManagerScores(cur, p, req.freshUser, x.ctx, req.body?.criteria)); res.json({ review: await show(req, c, r) }); }));
 router.post('/reviews/:id/plan', requireApprovalGrant(q => q.body?.action === 'OK'), wrap('/reviews/:id/plan', async (req, res) => {
@@ -197,7 +200,7 @@ router.post('/reviews/:id/adjust', requireApprovalGrant(), wrap('/reviews/:id/ad
   log(req, 'KPI_ADJUST', r.employeeCode, `Điều chỉnh phiếu KPI tháng ${vnMonth(r.month)}: ${what}. Điểm cuối ${excel.pct(r.finalScore)}`); res.json({ review: await show(req, c, r) });
 }));
 router.post('/reviews/:id/return', wrap('/reviews/:id/return', async (req, res) => {
-  const { c, r, p } = await changeReview(req, (cur, who, x) => kpi.giveBack(cur, who, req.freshUser, x.ctx, String(req.body?.kind || ''), req.body?.reason, now())), why = r.log.at(-1).comment, did = r.returned.kind === 'REJECT' ? 'bị từ chối' : 'cần bổ sung';
+  const { c, r, p } = await changeReview(req, (cur, who, x, ctx) => { assertHomeOpen(ctx, cur.month, cur.employeeCode); return kpi.giveBack(cur, who, req.freshUser, x.ctx, String(req.body?.kind || ''), req.body?.reason, now()); }), why = r.log.at(-1).comment, did = r.returned.kind === 'REJECT' ? 'bị từ chối' : 'cần bổ sung';
   if (p.user) notify([p.user.username], `Phiếu KPI tháng ${vnMonth(r.month)} ${did}`, `Lý do: ${why}`); log(req, 'KPI_RETURN', r.employeeCode, `Phiếu KPI tháng ${vnMonth(r.month)} ${did}: ${why}`); res.json({ review: await show(req, c, r) });
 }));
 
@@ -365,7 +368,9 @@ async function changePeriods(fn) { await setAppDataValueIfMissing(period.CONFIG_
 const keyFrom = (req) => { const month = readMonth(req.params.month), block = String(req.params.block); if (!period.BLOCKS[block]) throw new HttpError(400, 'Khối không hợp lệ'); return { month, block }; };
 router.get('/periods', wrap('/periods', async (req, res) => {
   staffOnly(req); const c = await loadContext(req), list = [...c.periods].sort((a, b) => b.month.localeCompare(a.month) || a.block.localeCompare(b.block)).slice(0, 48), units = { HO: unitsIn(c, 'HO'), STORE: unitsIn(c, 'STORE') }, got = new Map(), rowOf = new Map(list.map(p => [period.keyOf(p), p]));
-  if (list.length) for (const r of await queryStatuses({ from: list.at(-1).month, to: list[0].month })) { const who = c.people.get(r.employeeCode), k = `${r.month}:${who?.block || ''}`; if (!period.covers(rowOf.get(k), who?.dept)) continue; const x = got.get(k) || { sent: 0, done: 0 }; if (r.status !== 'DRAFT') x.sent++; if (r.status === 'DONE') x.done++; got.set(k, x); }
+  // Kỳ chỉ áp dụng cho vài đơn vị: phiếu đã gửi tính cho đơn vị lúc gửi, dù sau đó nhân viên chuyển nơi khác.
+  const moved = new Map(await Promise.all([...new Set(list.filter(p => p.depts).map(p => p.month))].map(async m => [m, await c.units(m)])));
+  if (list.length) for (const r of await queryStatuses({ from: list.at(-1).month, to: list[0].month })) { const own = c.people.get(r.employeeCode), who = own && asUnit(own, moved.get(r.month)?.get(r.employeeCode)), k = `${r.month}:${who?.block || ''}`; if (!period.covers(rowOf.get(k), who?.dept)) continue; const x = got.get(k) || { sent: 0, done: 0 }; if (r.status !== 'DRAFT') x.sent++; if (r.status === 'DONE') x.done++; got.set(k, x); }
   res.json({ canEdit: isHr(req.freshUser), rows: list.map(p => ({ ...period.view(p), ...journal.rangeOf(p.month), people: inPeriod(c, p).length, units: p.depts ? p.depts.length : units[p.block].length, sent: 0, done: 0, ...got.get(period.keyOf(p)) })), units, months: c.periods.map(period.keyOf) });
 }));
 router.post('/periods', wrap('/periods', async (req, res) => {
@@ -376,18 +381,20 @@ router.post('/periods', wrap('/periods', async (req, res) => {
 }));
 // Trước khi mở: còn ai chưa có người đánh giá, đã có sẵn bao nhiêu phiếu lập từ trước.
 router.get('/periods/:month/:block', wrap('/periods/:month/:block', async (req, res) => {
-  staffOnly(req); const { month, block } = keyFrom(req), c = await loadContext(req), p = period.must(c.periods, month, block), ctx = kpiFlow.context(p.flow, req.allUsers), all = inPeriod(c, p), none = all.filter(x => !flow.planOf(x.user, ctx).steps.some(s => s.users.length)), stuck = none.filter(x => !kpiFlow.hrOf(x.user, ctx).users.length), mine = new Set(all.map(x => x.code));
-  res.json({ period: period.view(p), canEdit: isHr(req.freshUser), opened: req.kpiConfig.open, check: { people: all.length, none: none.map(card), stuck: stuck.length }, reviews: (await queryStatuses({ from: month, to: month })).filter(r => mine.has(r.employeeCode)).length, unfinished: (await queryStatuses({ from: month, to: month })).filter(r => mine.has(r.employeeCode) && r.status !== 'DONE').length, options: unitsIn(c, block), sources: c.periods.filter(x => x.block === block && x.month !== month).map(x => x.month).sort().reverse() });
+  staffOnly(req); const { month, block } = keyFrom(req), c = await loadContext(req), p = period.must(c.periods, month, block), ctx = kpiFlow.context(p.flow, req.allUsers), all = inPeriod(c, p), none = all.filter(x => !flow.planOf(x.user, ctx).steps.some(s => s.users.length)), stuck = none.filter(x => !kpiFlow.hrOf(x.user, ctx).users.length), at = await c.units(month), mine = new Set([...c.people.values()].filter(x => { const u = asUnit(x, at.get(x.code)); return (x.active || at.has(x.code)) && u.block === block && period.covers(p, u.dept); }).map(x => x.code)), have = (await queryStatuses({ from: month, to: month })).filter(r => mine.has(r.employeeCode));
+  res.json({ period: period.view(p), canEdit: isHr(req.freshUser), opened: req.kpiConfig.open, check: { people: all.length, none: none.map(card), stuck: stuck.length }, reviews: have.length, unfinished: have.filter(r => r.status !== 'DONE').length, options: unitsIn(c, block), sources: c.periods.filter(x => x.block === block && x.month !== month).map(x => x.month).sort().reverse() });
 }));
 // Chỉ bỏ được đơn vị chưa có ai gửi kế hoạch hay gửi phiếu trong kỳ.
 async function assertNoneLost(c, old, want) {
-  const units = await c.units(old.month), lost = [...c.people.values()].map(p => asUnit(p, units.get(p.code))).filter(p => p.block === old.block && period.covers(old, p.dept) && !period.covers(want, p.dept)); if (!lost.length) return;
+  const units = await queryUnits(old.month), lost = [...c.people.values()].map(p => asUnit(p, units.get(p.code))).filter(p => p.block === old.block && period.covers(old, p.dept) && !period.covers(want, p.dept)); if (!lost.length) return;
   const at = new Map(lost.map(p => [p.code, p.dept])), busy = [...new Set((await queryReviews({ from: old.month, employeeCodes: [...at.keys()] })).filter(r => r.status !== 'DRAFT' || r.plan?.status).map(r => at.get(r.employeeCode)))];
   if (busy.length) throw new HttpError(409, `Không bỏ được ${busy.slice(0, 5).join(', ')}${busy.length > 5 ? ` và ${busy.length - 5} đơn vị khác` : ''} khỏi kỳ này vì đã có nhân viên gửi kế hoạch hoặc phiếu KPI`);
 }
 router.put('/periods/:month/:block', wrap('/periods/:month/:block', async (req, res) => {
   hrOnly(req); const { month, block } = keyFrom(req), c = await loadContext(req), known = knownUnits(c, block), old = period.must(c.periods, month, block), want = period.find(period.update(c.periods, month, block, req.body, c.savedFlow, req.freshUser, now(), known), month, block);
   await assertNoneLost(c, old, want); let next; await changePeriods((list) => { const l = period.update(list, month, block, req.body, c.savedFlow, req.freshUser, now(), known); next = period.find(l, month, block); return l; });
+  // Nhân viên vừa gửi đúng lúc đơn vị bị bỏ: trả lại phạm vi cũ, không để phiếu treo.
+  try { await assertNoneLost(c, old, next); } catch (err) { await changePeriods((list) => list.map(p => (p.month === month && p.block === block && p.depts ? { ...p, depts: old.depts ? [...new Set([...old.depts, ...p.depts])] : undefined } : p))); throw err; }
   const added = next.status === 'OPEN' ? inPeriod(c, next).filter(p => !period.covers(old, p.dept)) : []; if (added.length) notify(added.map(p => p.user.username), `Đã mở kỳ KPI tháng ${vnMonth(month)}`, `Hạn lập kế hoạch ${excel.vn(next.planDue)}, hạn đánh giá ${excel.vn(next.reviewDue)}`);
   log(req, 'KPI_PERIOD_UPDATE', `${month} ${block}`, `Sửa ${period.nameOf({ month, block })}: hạn kế hoạch ${excel.vn(req.body.planDue)}, hạn đánh giá ${excel.vn(req.body.reviewDue)}${req.body.from ? ', chép lại người phê duyệt' : ''}${period.scopeText(old) === period.scopeText(next) ? '' : `, áp dụng cho ${period.scopeText(next)}`}`); res.json({ ok: true });
 }));
@@ -419,7 +426,7 @@ router.use('/flow', commonFlow.router);
 // Nhân Sự và người có quyền Xem Báo Cáo KPI Toàn Công Ty thấy mọi người; người khác chỉ thấy nhân viên mình đánh giá trong kỳ đó.
 async function reportRows(req, c, month) {
   const all = canReportAll(req.freshUser), base = all ? [...c.people.values()] : await scopeOf(req, c, 'all', month), reviews = new Map((await queryReviews({ from: month, employeeCodes: base.map(p => p.code) })).map(r => [r.employeeCode, r]));
-  const people = base.filter(p => reviews.has(p.code) || (p.active && !c.env(month, p).out)), events = new Map(); for (const e of await queryEvents({ ...journal.rangeOf(month), employeeCodes: people.map(p => p.code) })) events.set(e.employeeCode, [...(events.get(e.employeeCode) || []), e]);
+  const people = base.filter(p => (p.active || reviews.has(p.code)) && !outDraft(c, month, p, reviews.get(p.code))), events = new Map(); for (const e of await queryEvents({ ...journal.rangeOf(month), employeeCodes: people.map(p => p.code) })) events.set(e.employeeCode, [...(events.get(e.employeeCode) || []), e]);
   return people.map(x => {
     const r = reviews.get(x.code), p = asUnit(x, r?.unit), e = c.env(month, p, r), v = r && kpi.view(r, p, req.freshUser, e.ctx, e.config, true), stage = kpi.stageOf(r, p, e.ctx);
     return report.rowOf({ person: p, unit: r?.unit?.block ? r.unit : p, review: r, v, mgrNet: v ? netOf(v) : null, stage, stageText: kpi.STAGE[stage], month, criteria: r?.criteria || kpi.formFor(e.config, p.jobTitle).criteria, events: (events.get(p.code) || []).map(r?.scoredBy ? journal.settled : (x) => x) });

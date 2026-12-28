@@ -15844,6 +15844,8 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
   - Nhân viên thấy thông báo kỳ chưa áp dụng cho đơn vị mình, không lập và gửi phiếu được. Nhật ký sự kiện vẫn ghi bình thường.
   - Không có trong danh sách đánh giá và Báo Cáo KPI của tháng đó.
   - Lương theo KPI ghi "Không áp dụng KPI tháng này", không trừ và không tính là thiếu KPI.
+  - Tháng không áp dụng thì không có điểm KPI để tính thưởng tháng 13. Số tháng KPI ít hơn mức tối thiểu khai ở Cấu Hình Lương KPI (mặc định 3 tháng) thì không có thưởng.
+- Nhân viên đã gửi phiếu rồi chuyển sang đơn vị chưa nằm trong kỳ: phiếu vẫn được đánh giá tiếp theo đơn vị cũ, nhưng không rút lại hay trả lại được cho tới khi thêm đơn vị mới vào kỳ.
 - Kỳ đã tạo từ trước giữ nguyên là toàn bộ khối.
 - Đổi phạm vi kỳ KPI sau khi đã tính lương tháng đó thì phải Tính Lương lại trước khi gửi duyệt.
 
