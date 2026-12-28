@@ -5,7 +5,7 @@
 // Thiếu ngày thì đưa vào danh sách thiếu, không suy từ ngày nhập hay ngày sửa hồ sơ. Nghỉ rồi vào lại là một lần vào làm mới (again).
 const WORKED = new Set(['ACTIVE', 'ON_LEAVE', 'INACTIVE']);
 const pad = (n) => String(n).padStart(2, '0');
-const dayOf = (v) => { const s = String(v || '').slice(0, 10); return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : ''; };
+const dayOf = (v) => { const s = String(v || '').slice(0, 10); return /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s)) ? s : ''; };
 const uniq = (l) => [...new Set(l.filter(Boolean))].sort();
 const inRange = (d, from, to) => !!d && (!from || d >= from) && (!to || d <= to);
 const group = (list, key) => list.reduce((m, x) => { const k = x[key]; if (k) m.set(k, [...(m.get(k) || []), x]); return m; }, new Map());
@@ -27,12 +27,16 @@ function staysOf(profile, contracts, offboardings, onboardings) {
   const real = contracts.filter(c => c.status !== 'DRAFT' && !(c.terminationDate && dayOf(c.terminationDate) < dayOf(c.startDate)) && !closedByCancel(c, profile)), gone = profile.status === 'INACTIVE';
   const starts = uniq(real.map(c => dayOf(c.startDate))), hired = uniq(onboardings.map(h => dayOf(h.startDate))), left = uniq(offboardings.map(h => dayOf(h.lastWorkingDate))), ended = uniq(real.map(endDayOf));
   // Hợp đồng thôi hiệu lực mà không có Offboarding cũng là một lần nghỉ khi sau đó vào lại: chấm dứt rồi hơn một ngày sau mới có hợp đồng mới, hoặc có quy trình Onboarding mới. Ký nối tiếp thì không phải nghỉ.
-  const covered = (d) => real.some(c => dayOf(c.startDate) && dayOf(c.startDate) <= nextDay(d) && c.status !== 'SUPERSEDED' && (!endDayOf(c) || endDayOf(c) > d));
-  const cuts = uniq([...left, ...real.filter(c => { const d = endDayOf(c); return d && !covered(d) && (hired.some(h => h > d) || (c.status === 'TERMINATED' && starts.some(x => x > nextDay(d)))); }).map(endDayOf)]);
+  // Hợp đồng đã thay thế thì hiệu lực tới khi hợp đồng kế tiếp bắt đầu.
+  const lasts = (c, d) => { if (c.status !== 'SUPERSEDED') return !endDayOf(c) || endDayOf(c) > d; const next = uniq(real.filter(x => x !== c).map(x => dayOf(x.startDate))).find(x => x >= dayOf(c.startDate)); return !next || next > nextDay(d); };
+  const covered = (d) => real.some(c => dayOf(c.startDate) && dayOf(c.startDate) <= nextDay(d) && lasts(c, d));
+  // Cùng một lần nghỉ mà Offboarding và hợp đồng ghi lệch ngày: lấy ngày của Offboarding.
+  const back = uniq([...starts, ...hired, ...(profile.rehireHistory || []).map(r => dayOf(r.newStartDate))]), sameLeave = (d) => left.some(l => !back.some(x => x > (d < l ? d : l) && x <= (d < l ? l : d)));
+  const cuts = uniq([...left, ...real.filter(c => { const d = endDayOf(c); return d && !covered(d) && !sameLeave(d) && (hired.some(h => h > d) || (c.status === 'TERMINATED' && starts.some(x => x > nextDay(d)))); }).map(endDayOf)]);
   const first = dayOf(profile.joinDateAtHcrc) || starts[0] || hired[0] || '';
   let joins = uniq([first, ...(profile.rehireHistory || []).map(r => dayOf(r.newStartDate))]);
   // Đã nghỉ mà sau đó có hợp đồng mới hoặc Onboarding mới, không qua nút Tái Tuyển: ngày đó là ngày vào lại.
-  cuts.forEach((d, i) => { const next = cuts[i + 1] || '9999', back = uniq([...starts, ...hired]).find(x => x > d && x <= next); if (back && !joins.some(j => j >= d && j <= next)) joins = uniq([...joins, back]); });
+  cuts.forEach((d, i) => { const next = cuts[i + 1] || '9999', again = uniq([...starts, ...hired]).find(x => x > d && x <= next); if (again && !joins.some(j => j >= d && j <= next)) joins = uniq([...joins, again]); });
   const stays = [], before = cuts.filter(d => !joins.length || d < joins[0]); // ngày vào đã ghi lại theo lần vào sau
   for (const d of before) { const join = starts.filter(x => x <= d && !stays.some(y => x <= y.leave)).at(0) || ''; stays.push({ join, leave: d, missing: join ? '' : 'JOIN' }); }
   const used = new Set(before);
