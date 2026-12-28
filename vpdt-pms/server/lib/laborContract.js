@@ -484,6 +484,40 @@ function applyActivateManual(contract, actorUsername) {
   return contract;
 }
 
+// ----- Gỡ kích hoạt nhầm (v33.27): đưa về đúng tình trạng ngay trước khi kích hoạt -----
+// contract.activation = { supersededId } ghi lúc kích hoạt. Hợp đồng kích hoạt trước v33.27 chưa có thì tìm theo lịch sử "Tự đóng do hợp đồng <mã> được kích hoạt".
+const closedBy = (code) => `Tự đóng do hợp đồng ${code} được kích hoạt`;
+function supersededByActivation(contract, list) {
+  const others = (list || []).filter(c => c.id !== contract.id && c.status === 'SUPERSEDED' && String(c.employeeCode).toLowerCase() === String(contract.employeeCode).toLowerCase());
+  return contract.activation ? others.find(c => c.id === contract.activation.supersededId) || null : others.find(c => (c.history || []).filter(h => h?.action === 'SUPERSEDED').at(-1)?.detail === closedBy(contract.code)) || null;
+}
+// Kỳ lương đã gửi duyệt trở đi mà phiếu lương tính theo hợp đồng này thì không gỡ, để số lương đã duyệt không mất căn cứ.
+function assertCanRevertActivation(contract, payslips, periods) {
+  if (contract.status !== 'ACTIVE') throw new HttpError(409, 'Chỉ gỡ được hợp đồng đang hiệu lực');
+  if (['WAIT_END', 'ENDING', 'WAIT_LOCK'].includes(contract.endPlan?.state)) throw new HttpError(409, 'Hợp đồng đang hẹn chấm dứt. Hãy bỏ lịch chấm dứt trước rồi gỡ');
+  const used = new Set((payslips || []).filter(p => p.contractId === contract.id).map(p => p.periodId)), period = (periods || []).find(p => used.has(p.id) && p.status !== 'DRAFT');
+  if (period) throw new HttpError(409, `Kỳ lương tháng ${period.periodMonth}/${period.periodYear} ${period.status === 'PENDING_APPROVAL' ? 'đang chờ duyệt' : 'đã duyệt'} có dùng hợp đồng này. Hãy mở lại kỳ lương trước, hoặc dùng Đóng Hợp Đồng`);
+}
+function revertReason(raw) { const reason = String(raw || '').trim().slice(0, 300); if (!reason) throw new HttpError(400, 'Vui lòng nhập lý do gỡ'); return reason; }
+function applyRevertActivation(contract, reason, user) {
+  contract.status = 'DRAFT'; delete contract.activation; contract.notifiedThresholds = [];
+  contract.history = [...(contract.history || []), { action: 'ACTIVATION_REVERTED', by: user.username, byName: user.name || user.username, time: nowVN(), detail: `Gỡ kích hoạt nhầm, trở về Nháp: ${reason}` }];
+  contract.updatedAt = nowVN(); contract.updatedBy = user.username; return contract;
+}
+function applyRestoreSuperseded(contract, code, user) {
+  if (contract.status !== 'SUPERSEDED') throw new HttpError(409, 'Hợp đồng trước đó vừa thay đổi, vui lòng Làm Mới rồi thử lại');
+  contract.status = 'ACTIVE';
+  contract.history = [...(contract.history || []), { action: 'RESTORED', by: user.username, byName: user.name || user.username, time: nowVN(), detail: `Hiệu lực trở lại do gỡ kích hoạt nhầm hợp đồng ${code}` }];
+  contract.updatedAt = nowVN(); contract.updatedBy = user.username; return contract;
+}
+
+// Hợp đồng của chính nhân viên, chỉ những gì được xem (v33.27).
+function ownContractsView(list, username) {
+  const pick = (o, keys) => Object.fromEntries(keys.map(k => [k, o[k] ?? null]));
+  return (list || []).filter(c => username && c.employeeUsername === username && c.status !== 'DRAFT').sort((a, b) => (b.status === 'ACTIVE') - (a.status === 'ACTIVE') || String(b.startDate || '').localeCompare(String(a.startDate || '')) || b.id - a.id)
+    .map(c => ({ ...pick(c, ['id', 'code', 'contractType', 'status', 'startDate', 'endDate', 'terminationDate', 'baseSalary', 'fileUrl', 'fileName']), amendments: (c.amendments || []).filter(a => !a.cancelled).map(a => pick(a, ['id', 'amendmentType', 'effectiveDate', 'applyDate', 'oldValue', 'newValue', 'fileUrl', 'fileName'])) }));
+}
+
 function assertValidAmendment(payload) {
   if (!payload?.amendmentType || !String(payload.amendmentType).trim()) throw new HttpError(400, 'Vui lòng nhập Loại thay đổi');
   if (!payload?.effectiveDate || isNaN(new Date(payload.effectiveDate).getTime())) throw new HttpError(400, 'Vui lòng nhập Ngày hiệu lực thay đổi hợp lệ');
@@ -633,5 +667,5 @@ module.exports = {
   generateContractCode, defaultContract,
   buildProbationDraftPayload, applyActivateProbation, applyPostProbationDecision, applyOffboardingTermination,
   applyOnboardingCancelTermination, terminateProbationContract,
-  applyManualEdit, applyActivateManual, addAmendment, cancelSalaryChange, guardStaleSalary, salaryForPeriod, applyDueSalaryChanges, monthEndOf, assertValidManualStatusTransition, assertValidTerminationDate
+  applyManualEdit, applyActivateManual, closedBy, supersededByActivation, assertCanRevertActivation, revertReason, applyRevertActivation, applyRestoreSuperseded, ownContractsView, addAmendment, cancelSalaryChange, guardStaleSalary, salaryForPeriod, applyDueSalaryChanges, monthEndOf, assertValidManualStatusTransition, assertValidTerminationDate
 };

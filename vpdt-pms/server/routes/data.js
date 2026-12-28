@@ -748,6 +748,7 @@ async function prepareUsersForSave(incomingUsers, currentUsername) {
       // user trong mảng, buộc thiết lập lại từ đầu dù không ai có ý định đó.
       ...(u.webauthnCredentials === undefined && { webauthnCredentials: prior.webauthnCredentials }),
       ...(u.webauthnUserId === undefined && { webauthnUserId: prior.webauthnUserId }),
+      ...(u.moduleAccessOptIn === undefined && prior.moduleAccessOptIn && { moduleAccessOptIn: true }), // v33.27, xem lib/permGroupMerge.js
       ...(u.totpSecretEnc === undefined && { totpSecretEnc: prior.totpSecretEnc }),
       ...(u.totpBackupCodeHashes === undefined && { totpBackupCodeHashes: prior.totpBackupCodeHashes })
     } : {};

@@ -485,6 +485,9 @@ function buildHrContractDetailHTML(c) {
   const terminateProbationBtn = (c.contractType === 'PROBATION' && ['DRAFT', 'ACTIVE'].includes(c.status))
     ? `<button type="button" data-op="terminateProbationContract" data-arg0="${c.id}" class="bg-orange-600 text-white px-3 py-1.5 rounded font-semibold hover:bg-orange-700">✏️ Chấm Dứt Thử Việc</button>`
     : '';
+  const own = !!c.employeeUsername && c.employeeUsername === currentUser?.username;
+  const revertBtn = c.status !== 'ACTIVE' ? '' : own ? '<span class="bg-gray-200 text-gray-600 px-3 py-1.5 rounded font-semibold" title="Nhờ người khác trong Nhân Sự gỡ giúp">🔒 Hợp đồng của chính bạn, không tự gỡ kích hoạt được</span>'
+    : `<button type="button" data-op="revertHrContractActivation" data-arg0="${c.id}" class="bg-amber-700 text-white px-3 py-1.5 rounded font-semibold hover:bg-amber-800">↩️ Gỡ Kích Hoạt Nhầm</button>`;
   const deleteBtn = c.status === 'DRAFT' && currentUser?.perms?.hrContractManage
     ? `<button type="button" data-op="deleteHrContractRecord" data-arg0="${c.id}" class="bg-gray-500 text-white px-3 py-1.5 rounded font-semibold hover:bg-gray-600">🗑️ Xoá Bản Nháp</button>`
     : '';
@@ -549,7 +552,7 @@ function buildHrContractDetailHTML(c) {
       <button type="button" data-op="saveHrContractEdit" data-arg0="${c.id}" class="mt-2 bg-blue-600 text-white px-3 py-1.5 rounded text-[11px] font-semibold hover:bg-blue-700">💾 Lưu Thay Đổi</button>
     </div>` : ''}
 
-    <div class="flex flex-wrap gap-2">${activateBtn}${terminateProbationBtn}${closeBtn}${deleteBtn}</div>
+    <div class="flex flex-wrap gap-2">${activateBtn}${terminateProbationBtn}${closeBtn}${revertBtn}${deleteBtn}</div>
 
     <div class="border-t pt-2">
       <div class="font-semibold mb-1">📋 Lịch Sử Thay Đổi (Phụ Lục)</div>
@@ -660,6 +663,27 @@ const hrcToday = () => { const d = new Date(); return `${d.getFullYear()}-${Stri
 async function cancelHrContractEndPlan(id) {
   if (!confirm('Bỏ lịch chấm dứt? Hợp đồng tiếp tục hiệu lực.')) return;
   try { const result = await callRecordAction('laborContracts', id, 'cancel-end-plan', {}); hrcApplyUpdate(result.item); openHrContractDetailModal(id); if (result.warning) alert('⚠️ ' + result.warning); } catch (err) { alert('⛔ ' + err.message); }
+}
+// Hợp đồng bị lần kích hoạt này thay thế: máy chủ tự xét lại (lib/laborContract.js supersededByActivation), ở đây chỉ để báo trước.
+function hrcReplacedBy(c) {
+  const others = (DB.laborContracts || []).filter(x => x.id !== c.id && x.employeeCode === c.employeeCode && x.status === 'SUPERSEDED');
+  return c.activation ? others.find(x => x.id === c.activation.supersededId) : others.find(x => (x.history || []).filter(h => h?.action === 'SUPERSEDED').at(-1)?.detail === `Tự đóng do hợp đồng ${c.code} được kích hoạt`);
+}
+function revertHrContractActivation(id) {
+  const c = findHrContractById(id); if (!c) return; const prev = hrcReplacedBy(c), code = (x) => `<b>${escapeHtml(x.code || String(x.id))}</b>`;
+  showConfirmModal({
+    title: '↩️ Gỡ Kích Hoạt Nhầm',
+    bodyHTML: `<div class="bg-blue-50 border border-blue-200 text-blue-900 rounded p-2 mb-2 text-xs"><b>Sau khi gỡ:</b><ul class="list-disc pl-5"><li>${code(c)} trở về <b>Nháp</b>, sửa hoặc xoá được.</li><li>${prev ? `${code(prev)} trở lại <b>Đang hiệu lực</b>.` : 'Lần kích hoạt này không thay hợp đồng nào, nên nhân viên sẽ không có hợp đồng hiệu lực.'}</li><li>Nhật ký ghi ai gỡ, lúc nào, lý do gì.</li></ul></div>
+      <label class="block text-xs font-semibold text-gray-700 mb-1" for="hrcRevertReason">Lý do (bắt buộc)</label><input type="text" id="hrcRevertReason" maxlength="300" placeholder="VD: hợp đồng này của người khác" class="w-full border p-1.5 rounded text-sm">`,
+    confirmLabel: 'Gỡ Kích Hoạt',
+    onConfirm: async () => {
+      const reason = document.getElementById('hrcRevertReason').value.trim(); if (!reason) return alert('⛔ Vui lòng nhập lý do gỡ.');
+      try {
+        const r = await callRecordAction('laborContracts', id, 'revert-activation', { reason }); if (r.restored) hrcApplyUpdate(r.restored); hrcApplyUpdate(r.item); openHrContractDetailModal(id);
+        alert(`✅ Đã gỡ kích hoạt. ${r.restored ? `Hợp đồng ${r.restored.code || r.restored.id} hiệu lực trở lại.` : ''}${r.warning ? `\n⚠️ ${r.warning}` : ''}`);
+      } catch (err) { alert('⛔ ' + err.message); }
+    }
+  });
 }
 function closeHrContractManual(id) {
   showConfirmModal({

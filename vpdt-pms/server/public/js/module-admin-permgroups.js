@@ -126,7 +126,7 @@ function rememberUserPermForm(user) {
     return;
   }
   const shown = flattenPermForm();
-  userPermForm = { noGroupPerms: user ? {} : defaultNewUserPerms(), own: {}, wasAdmin: !!shown.admin };
+  userPermForm = { noGroupPerms: !user ? blankFormPerms() : user.moduleAccessOptIn ? { moduleAccess: noModuleAccess() } : {}, own: {}, wasAdmin: !!shown.admin };
   const base = userPermBase(effectiveGroupsOfUserForm());
   Object.keys(shown).forEach(k => { const d = permValueDelta(base[k], shown[k]); if (d) userPermForm.own[k] = d; });
   // Quyền riêng TRÙNG với quyền của nhóm không hiện ra ở phần khác nhau trên: lấy từ permOverrides, để khi rời nhóm vẫn còn.
@@ -449,6 +449,14 @@ async function savePermGroup(e) {
       ? mergePerms(mergeGroupsBasePerms(userGroups.map(g => g.perms)), u.permOverrides) : u.perms;
     changedUsers.push(u);
   });
+
+  // Nhóm mới không tick sẵn module nào (v33.27): người đang vào được module theo mặc định cũ sẽ mất module đó khi vào nhóm, nên hỏi trước.
+  const losing = !isNewGroup ? [] : changedUsers.map((u, i) => ({ u, lost: BUSINESS_MODULES.filter(m => !m.parent && hasModuleAccess(changedUsersSnapshot[i], m.key) && !hasModuleAccess(u, m.key)).map(m => m.label) })).filter(x => x.lost.length);
+  if (losing.length && !confirm(`⚠️ ${losing.length} người sẽ KHÔNG vào được một số module nữa sau khi thêm vào nhóm "${name}":\n\n${losing.slice(0, 8).map(x => `- ${x.u.name || x.u.username}: ${x.lost.slice(0, 5).join(', ')}${x.lost.length > 5 ? ` và ${x.lost.length - 5} module khác` : ''}`).join('\n')}${losing.length > 8 ? `\n... và ${losing.length - 8} người khác` : ''}\n\nMuốn họ vẫn vào được thì bấm Huỷ rồi tick thêm module cho nhóm. Vẫn lưu?`)) {
+    DB.permGroups = permGroupsSnapshot;
+    changedUsersSnapshot.forEach(snap => { const idx = DB.users.findIndex(u => u.id === snap.id); if (idx !== -1) DB.users[idx] = snap; });
+    return;
+  }
 
   // baseline: permGroupsSnapshot — cùng cơ chế thử-lại-1-lần-sau-409 vốn chỉ có ở "users" (10/2026, "Item
   // 6" đợt golive: tổng quát hoá retryArraySaveAfterConflict() sang "permGroups" — nhiều admin cùng sửa
@@ -1150,7 +1158,8 @@ function buildPermMatrixRowChanges(kind, target, row) {
     newPermOverrides = JSON.parse(JSON.stringify(ownPermsBeyondGroups(target, DB.permGroups)));
     touched.forEach(([path, val]) => {
       const top = path.split('.')[0];
-      if (top === 'moduleAccess') setPermMatrixDeep(newPermOverrides, path, val);
+      if (top === 'moduleAccess' && target.moduleAccessOptIn && !val) delete newPermOverrides.moduleAccess?.[path.slice(13)]; // chưa cấp, không phải khoá riêng
+      else if (top === 'moduleAccess') setPermMatrixDeep(newPermOverrides, path, val);
       else if (isEmptyPermValue(newPerms[top])) delete newPermOverrides[top]; // thu hồi, không phải chặn riêng
       else newPermOverrides[top] = newPerms[top];
     });

@@ -528,7 +528,7 @@ function assertCanDeletePeriod(period) {
 // trình rồi mới phát hiện lúc Công Bố, khi đã khó sửa hơn nhiều (phải Mở Lại).
 // Đơn nghỉ duyệt hoặc huỷ sau lần tính lương gần nhất (lib/leaveEffects.js touchPeriods).
 function assertLeaveCalculated(period, todo) {
-  if (period.leaveChangedAtMs && !(period.calculatedAtMs > period.leaveChangedAtMs)) throw new HttpError(409, `Có đơn nghỉ hoặc ngày vắng vừa thay đổi trong kỳ này — ${todo}`);
+  if (period.leaveChangedAtMs && !(period.calculatedAtMs > period.leaveChangedAtMs)) throw new HttpError(409, `Có đơn nghỉ, ngày vắng hoặc hợp đồng vừa thay đổi trong kỳ này — ${todo}`);
 }
 function applySubmitForApproval(period, actorUsername, actorName, payslips, confirmLongLeave) {
   assertTransition(period, ['DRAFT'], 'Gửi duyệt');

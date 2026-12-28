@@ -353,8 +353,7 @@ function resetUserForm() {
   // thêm quyền mới (bắt buộc theo CLAUDE.md) — với bộ mặc định AN TOÀN defaultNewUserPerms() (toàn bộ
   // false/rỗng). Mọi quyền hiện có VÀ quyền thêm sau này đều tự được đặt lại đúng, không còn phụ thuộc
   // vào 1 danh sách chép tay thứ 2 có thể lạc hậu.
-  const defaults = defaultNewUserPerms();
-  populatePermsForm(defaults);
+  populatePermsForm(blankFormPerms());
   rememberUserPermForm();
   document.getElementById('uWebauthnWrap').classList.add('hidden');
   document.getElementById('uWebauthnListWrap').innerHTML = '';

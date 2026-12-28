@@ -1233,7 +1233,9 @@ function readUserFormState() {
   // Vừa rời hết nhóm ở lượt sửa này: gửi rõ phần riêng đúng như cây đang hiện. Để null thì máy chủ tự suy từ bản ghi cũ
   // và bỏ mất quyền của nhóm mà admin vừa tick lại để giữ.
   const leftAllGroups = !basePerms && !!userPermForm?.openedWithGroups;
-  const permOverrides = basePerms ? diffPerms(formPerms, basePerms) : leftAllGroups ? standalonePermsAsOverrides(formPerms) : null;
+  // Người mới (v33.27) hoặc tạo theo cách mới: ghi rõ phần được cấp riêng, để vào nhóm sau thì module chưa tick không thành khoá riêng.
+  const optIn = !editId || !!DB.users.find(u => u.id === parseInt(editId, 10))?.moduleAccessOptIn;
+  const permOverrides = basePerms ? diffPerms(formPerms, basePerms) : leftAllGroups || optIn ? standalonePermsAsOverrides(formPerms, optIn) : null;
   const perms = basePerms ? mergePerms(basePerms, permOverrides) : formPerms;
 
   // Mã PIN kiểm tra sơ bộ ở client (server vẫn xác minh lại) — chỉ ép buộc khi thực sự nhập giá trị
@@ -1257,7 +1259,7 @@ function buildNewUserFromState(state) {
   if (pendingNewUsers.some(u => u.username === username)) { alert('Tên đăng nhập đã có trong danh sách chờ lưu!'); return null; }
   return {
     id: Date.now() + pendingNewUsers.length,
-    username, pass, ...(pin && { pin }), name, email, phone, posType, dept, khoiBan, jobTitle, secondaryPositions, nghiepVuExtraKeys, reportExtraKeys, isDriver, maxConcurrentSessions, startDate, perms, groupIds, permOverrides
+    username, pass, ...(pin && { pin }), name, email, phone, posType, dept, khoiBan, jobTitle, secondaryPositions, nghiepVuExtraKeys, reportExtraKeys, isDriver, maxConcurrentSessions, startDate, perms, groupIds, permOverrides, moduleAccessOptIn: true
   };
 }
 

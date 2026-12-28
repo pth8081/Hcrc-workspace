@@ -388,7 +388,7 @@ function setHrProfileView(view) {
   document.getElementById('btnHrpfViewMe').className = (view === 'ME' ? activeCls : inactiveCls) + (hrpfCanMe ? '' : ' hidden');
   document.getElementById('btnHrpfViewManage').className = (view === 'MANAGE' ? activeCls : inactiveCls) + (hrpfCanManageTab ? '' : ' hidden');
   document.getElementById('btnHrpfViewOnboardingQueue').className = (view === 'ONBOARDING_QUEUE' ? activeCls : inactiveCls) + (hrpfCanQueue ? '' : ' hidden');
-  if (view === 'ME') { loadHrpfMyProfile(); return; }
+  if (view === 'ME') { renderPaneBar('hrpfMe'); loadHrpfMyProfile(); if (PANE_GROUPS.hrpfMe.showing() === 'CONTRACT') loadHrpfMyContracts(); return; }
   if (view === 'ONBOARDING_QUEUE') { loadHrpfOnboardingQueue(); return; }
 
   // MANAGE: nút Tạo/Nhập Excel cần hrProfileCreate; Xuất Excel + xem DANH SÁCH cần hrProfileFullView (hoặc
@@ -510,6 +510,26 @@ async function hrpfCancelOnboardingQueue(employeeCode) {
 }
 
 // ===================== Hồ Sơ Của Tôi =====================
+PANE_GROUPS.hrpfMe = {
+  barId: 'hrpfMePaneBar', rootId: 'hrpfViewMe', tab: () => 'ME', panes: { ME: [['INFO', '👤 Thông Tin'], ['CONTRACT', '📄 Hợp Đồng Của Tôi']] },
+  showing: () => (document.querySelector('#hrpfViewMe > [data-pane="CONTRACT"]').style.display === 'none' ? 'INFO' : 'CONTRACT'), onShow: { CONTRACT: () => loadHrpfMyContracts() }
+};
+// 📄 Hợp Đồng Của Tôi (v33.27): chỉ xem, máy chủ trả bản gọn (GET /api/hr-profile/my-contracts).
+let hrpfMyContractsSeq = 0;
+async function loadHrpfMyContracts() {
+  const seq = ++hrpfMyContractsSeq, el = document.getElementById('hrpfMyContracts'); el.innerHTML = '<p class="text-gray-600">⏳ Đang tải...</p>';
+  try { const { contracts } = await hrProfileApiCall('GET', '/api/hr-profile/my-contracts'); if (seq === hrpfMyContractsSeq) el.innerHTML = hrpfMyContractsHTML(contracts); } catch (err) { if (seq === hrpfMyContractsSeq) el.innerHTML = `<p class="text-red-700 font-semibold">⛔ ${escapeHtml(err.message)}</p>`; }
+}
+function hrpfMyContractsHTML(list) {
+  if (!list.length) return '<p class="text-gray-700">Chưa có hợp đồng nào của bạn trên hệ thống. Cần thì hỏi Nhân Sự.</p>';
+  const day = (d) => (d ? formatDateVN(d) : ''), chips = { ACTIVE: ['bg-green-100 text-green-800', 'Đang hiệu lực'], EXPIRED: ['bg-gray-200 text-gray-700', 'Hết hạn'], TERMINATED: ['bg-gray-200 text-gray-700', 'Đã chấm dứt'], SUPERSEDED: ['bg-gray-200 text-gray-700', 'Đã thay thế'] }, field = (l, v) => `<div><span class="text-gray-600">${l}:</span> <b>${v}</b></div>`;
+  const file = (o, code) => (o.fileUrl ? `<a href="${attachmentDownloadUrl(o.fileUrl, null, o.fileName, code)}" target="_blank" class="text-teal-700 font-semibold underline break-all">📎 ${escapeHtml(o.fileName || 'Tải tệp')}</a>` : '');
+  const card = (c) => `<section class="border rounded-lg p-3 space-y-2"><div class="flex flex-wrap items-center justify-between gap-2"><b class="font-mono">${escapeHtml(c.code || '')}</b><span class="${(chips[c.status] || chips.EXPIRED)[0]} rounded-full px-2.5 py-0.5 text-xs font-bold">${(chips[c.status] || ['', escapeHtml(c.status)])[1]}</span></div>
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-x-4 gap-y-1">${field('Loại hợp đồng', escapeHtml(c.typeLabel || laborContractTypeLabel(c.contractType)))}${field('Hiệu lực', `${day(c.startDate) || '(chưa rõ)'} đến ${day(c.status === 'TERMINATED' && c.terminationDate || c.endDate) || 'khi có thay đổi (vô thời hạn)'}`)}${c.status === 'ACTIVE' && currentUser.jobTitle ? field('Chức danh', escapeHtml(currentUser.jobTitle)) : ''}${field('Lương cơ bản', c.baseSalary != null ? `${formatMoneyDisplay(c.baseSalary)}đ` : '(chưa ghi)')}</div>${file(c, c.code) || '<span class="text-gray-600">Chưa có tệp hợp đồng.</span>'}
+    ${c.amendments.length ? `<div><div class="font-bold mt-1 mb-1">Phụ lục, thay đổi</div>${c.amendments.slice().sort((a, b) => String(b.effectiveDate).localeCompare(String(a.effectiveDate))).map(a => `<div class="border-t py-1.5"><b>${escapeHtml(a.amendmentType || '')}</b>${a.oldValue || a.newValue ? `: ${escapeHtml(a.oldValue || '(trống)')} thành ${escapeHtml(a.newValue || '(trống)')}` : ''}<div class="text-gray-600">Hiệu lực ${day(a.effectiveDate)}</div>${file(a, c.code)}</div>`).join('')}</div>` : ''}</section>`;
+  const now = list.filter(c => c.status === 'ACTIVE'), old = list.filter(c => c.status !== 'ACTIVE');
+  return `${now.map(card).join('') || '<p class="text-gray-700">Hiện không có hợp đồng nào đang hiệu lực.</p>'}${old.length ? `<div class="space-y-2"><h4 class="font-bold">Hợp đồng trước đây</h4>${old.map(card).join('')}</div>` : ''}<p class="bg-blue-50 border border-blue-200 text-blue-900 rounded p-2">Chỉ xem. Thông tin sai thì báo Nhân Sự.</p>`;
+}
 async function loadHrpfMyProfile() {
   const notFoundBox = document.getElementById('hrpfMeNotFound');
   const container = document.getElementById('hrpfMeContainer');
@@ -1810,7 +1830,11 @@ function renderHrpfProfileForm(profile, { scope, readOnly, selfVisibleFields } =
   // Gán/Đổi Chức Vụ — LUÔN chọn từ Cơ Cấu Tổ Chức (không gõ tự do), mỗi lần đổi tự ghi vào
   // positionHistory[] (xem applyPositionAssignment() ở lib/employeeProfile.js). Chỉ HR/admin (scope
   // MANAGE, không phải readOnly) — mirror khối "Liên Kết Tài Khoản" ở trên.
-  const positionAssignBlock = (scope !== 'MANAGE' || isReadOnly) ? '' : `<div class="pb-3 border-b">
+  // Hồ sơ của chính mình: khoá, máy chủ cũng chặn (employeeProfile.assertNotOwnPosition).
+  const positionAssignBlock = (scope !== 'MANAGE' || isReadOnly) ? '' : profile.username && profile.username === currentUser?.username ? `<div class="pb-3 border-b" id="hrpfOwnPositionLocked">
+    <div class="text-[11px] font-semibold text-gray-500 mb-1">🏷️ Chức Vụ hiện tại: <span class="font-normal text-gray-700">${escapeHtml(profile.positionLabel || '(chưa gán)')}</span></div>
+    <p class="bg-amber-50 border border-amber-200 text-amber-900 rounded p-2 text-xs">🔒 Bạn không tự đổi Chức Vụ của chính mình được. Nhờ người khác trong Nhân Sự đổi giúp.</p>
+  </div>` : `<div class="pb-3 border-b">
     <label class="block text-[11px] font-semibold text-gray-500 mb-1">🏷️ Chức Vụ hiện tại: <span class="font-normal text-gray-700">${escapeHtml(profile.positionLabel || '(chưa gán)')}</span></label>
     <div class="flex flex-wrap items-center gap-1">
       <input id="hrpfAssignPositionInput" data-sdd-list="hrpfPositionDatalist" autocomplete="off" data-op-input="resolveHrpfAssignPositionInput" data-arg-value="0" placeholder="Gõ tên chức vụ mới..." class="border p-1.5 rounded text-xs w-56">

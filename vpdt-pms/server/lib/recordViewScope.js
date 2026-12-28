@@ -1555,7 +1555,7 @@ function filterPaymentRequestsForUser(items, user, appData) {
 // MÌNH như mọi nhân viên khác qua nhánh employeeUsername === user.username bên dưới.
 function canViewLaborContract(user, item) {
   if (user?.perms?.hrContractManage) return true;
-  return !!(item?.employeeUsername && user?.username && item.employeeUsername === user.username);
+  return !!(item?.employeeUsername && user?.username && item.employeeUsername === user.username && item.status !== 'DRAFT'); // bản Nháp của Nhân Sự, kể cả tệp, nhân viên chưa thấy (v33.27)
 }
 function filterLaborContractsForUser(items, user) {
   if (user?.perms?.hrContractManage) return items || [];

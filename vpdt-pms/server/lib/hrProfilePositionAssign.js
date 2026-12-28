@@ -43,6 +43,7 @@ async function assignPositionToProfile(employeeCode, positionKey, freshUser, opt
   await withLockedAppDataValue('employeeProfiles', async (list) => {
     const profile = employeeProfile.findProfile(list, employeeCode);
     if (!profile) throw new HttpError(404, 'Không tìm thấy hồ sơ');
+    employeeProfile.assertNotOwnPosition(profile, freshUser.username);
     employeeProfile.applyPositionAssignment(profile, applied, positionKey, effectiveDate || null, freshUser.username, freshUser.name, note, fileUrl, fileName);
     await assertPayloadFileUrlsOwnedByUser({ fileUrl }, freshUser);
     updated = profile;
