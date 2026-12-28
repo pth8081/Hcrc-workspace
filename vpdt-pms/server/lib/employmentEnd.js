@@ -106,7 +106,7 @@ function moveEndDate(item, rawDay, rawReason, user) {
   if (day > attendance.localDateStr(new Date(new Date().getFullYear() + 1, new Date().getMonth(), new Date().getDate()))) throw new HttpError(400, 'Ngày làm việc cuối mới không được quá một năm kể từ hôm nay');
   if (day === item.endPlan.lastDay) throw new HttpError(400, 'Ngày mới trùng với ngày đang hẹn');
   if (!reason) throw new HttpError(400, 'Vui lòng nhập lý do đổi ngày');
-  return { ...item, lastWorkingDate: day, endPlan: { ...item.endPlan, state: day > now ? 'WAIT_END' : 'ENDING', lastDay: day }, history: [...(item.history || []), { action: 'END_DATE_CHANGED', detail: `Đổi ngày làm việc cuối từ ${vn(item.endPlan.lastDay)} sang ${vn(day)} — Lý do: ${reason}`, actionBy: user.username, actionByName: user.name, actionAt: attendance.nowVN() }] };
+  return { ...item, lastWorkingDate: day, targetEndDate: day, endPlan: { ...item.endPlan, state: day > now ? 'WAIT_END' : 'ENDING', lastDay: day }, history: [...(item.history || []), { action: 'END_DATE_CHANGED', detail: `Đổi ngày làm việc cuối từ ${vn(item.endPlan.lastDay)} sang ${vn(day)} — Lý do: ${reason}`, actionBy: user.username, actionByName: user.name, actionAt: attendance.nowVN() }] };
 }
 const isWaiting = (item) => ['WAIT_END', 'ENDING', 'WAIT_LOCK'].includes(item?.endPlan?.state);
 const settle = (collection, id, state, note) => withLockedRecordForCollection(collection, id, (cur) => (isWaiting(cur) ? { ...cur, endPlan: { ...cur.endPlan, state, ...(note ? { note } : {}) } } : cur));

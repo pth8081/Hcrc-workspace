@@ -265,6 +265,7 @@ async function hrpCalculate(id) {
     let msg = `✅ Đã tính ${hrpIsMonth13(result.item) ? 'thưởng' : 'lương'} cho ${result.item.employeeCount} nhân viên.`;
     if (result.kpiOn) msg += result.kpiMissing ? `\n⚠️ Đã trừ theo KPI, riêng ${result.kpiMissing} người chưa có KPI nên chưa trừ.` : '\nĐã trừ theo KPI.';
     if (result.allowanceDoubled?.length) msg += `\n⚠️ ${result.allowanceDoubled.length} người vừa có phụ cấp tự tính theo hợp đồng, vừa có phụ cấp cùng loại nhập tay, có thể trả hai lần: ${result.allowanceDoubled.slice(0, 20).join(', ')}${result.allowanceDoubled.length > 20 ? '...' : ''}. Bỏ dòng nhập tay ở Điều Chỉnh nếu trùng.`;
+    if (result.lowInsured?.length) msg += `\n⚠️ ${result.lowInsured.length} người có "Mức lương đóng BHXH" trên hợp đồng thấp hơn lương cơ bản, kiểm tra xem có quên sửa sau khi tăng lương không: ${result.lowInsured.slice(0, 20).join(', ')}${result.lowInsured.length > 20 ? '...' : ''}.`;
     if (result.longLeave?.length) msg += `\n⚠️ ${result.longLeave.length} người đang "Nghỉ dài hạn" vẫn được tính lương, cần kiểm tra trước khi gửi duyệt:\n${hrpLongLeaveLines(result.longLeave)}`;
     if (result.skipped?.length) msg += `\n⚠️ Bỏ qua ${result.skipped.length} người:\n` + result.skipped.slice(0, 30).map(s => `- ${s.employeeCode}: ${s.reason}`).join('\n') + (result.skipped.length > 30 ? `\n... và ${result.skipped.length - 30} người khác` : '');
     alert(msg);

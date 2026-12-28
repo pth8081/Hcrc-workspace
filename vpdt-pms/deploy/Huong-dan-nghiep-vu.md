@@ -15842,11 +15842,12 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 - Lương đóng BHXH, BHYT, BHTN: lấy ô "Mức lương đóng BHXH" trên hợp đồng; hợp đồng để trống thì lương cơ bản cộng các khoản tick đóng BHXH. Hoặc chọn "Chỉ lương cơ bản" như trước. Vẫn áp trần ở Cấu Hình Lương.
 - 👁️ Xem Thử: so lương đóng BHXH và thực nhận của từng người trước và sau, không ghi gì. Nên xem trước khi bật.
 - Đổi cấu hình thì kỳ chưa chốt phải Tính Lương lại mới gửi duyệt, duyệt được. Người vừa có phụ cấp tự tính vừa có dòng nhập tay cùng loại (ăn trưa, điện thoại, chức vụ) được cảnh báo sau khi Tính Lương.
-- Mức miễn thuế ăn trưa 730.000đ và các khoản đóng BHXH đặt sẵn chỉ để tham khảo, kế toán xác nhận trước khi bật. Vào làm hoặc nghỉ giữa tháng: phụ cấp chưa chia theo ngày, giống lương cơ bản.
+- Mức miễn thuế ăn trưa 730.000đ và các khoản đóng BHXH đặt sẵn chỉ để tham khảo, kế toán xác nhận trước khi bật. Vào làm hoặc nghỉ giữa tháng: phụ cấp chưa chia theo ngày, giống lương cơ bản. Nghỉ không lương hoặc hưởng BHXH cả tháng thì không trả phụ cấp nào.
+- Mức đóng BHXH trên hợp đồng thấp hơn lương cơ bản (thường do quên sửa sau khi tăng lương) thì Xem Thử và Tính Lương có cảnh báo, hệ thống không tự đổi số.
 
 **Nhắc bài VSATTP để nháp**: bài trừ điểm để nháp từ 2 ngày chưa nộp thì người đang giữ bài nhận thông báo ở chuông (từ 08:00), nhắc lại mỗi 2 ngày. Quản trị viên đổi số ngày hoặc tắt ở Hệ Thống → Cấu Hình Checklist. Danh sách Bài Đang Làm Dở ghi rõ đã để nháp mấy ngày.
 
-**Offboarding đã hoàn tất, chưa tới ngày làm việc cuối**: ở Chi Tiết Quy Trình đổi thẳng ngày làm việc cuối kèm lý do, không phải rút lịch rồi làm lại.
+**Offboarding đã hoàn tất, chưa tới ngày làm việc cuối**: ở Chi Tiết Quy Trình đổi thẳng ngày làm việc cuối kèm lý do, không phải rút lịch rồi làm lại. Tiền quy đổi phép được tính lại; sang năm mới mà quỹ phép năm đó chưa có hoặc chưa chuyển phép cũ thì giữ số cũ và nhắc kế toán kiểm tra.
 
 **Thưởng tháng 13**: số tháng KPI tối thiểu mặc định 3, Nhân Sự đổi ở Lương → ⚙️ Cấu Hình Lương KPI → 🎁 Thưởng Tháng 13 (đã có từ v33.11).
 

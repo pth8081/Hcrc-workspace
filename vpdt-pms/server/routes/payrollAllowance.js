@@ -22,11 +22,12 @@ function mount(router, { requireManage, requireViewAll, buildComputationAppData,
       old = al.resolveConfig(cur); if (Number(req.body?.rev) !== old.rev) throw new HttpError(409, 'Cấu hình vừa được người khác lưu, vui lòng tải lại trang rồi sửa');
       return (saved = { ...al.cleanConfig(req.body), rev: old.rev + 1, updatedAt: payroll.nowVN(), updatedBy: req.freshUser.username });
     });
-    // Kỳ chưa chốt đã tính theo cấu hình cũ: phải Tính Lương lại mới gửi duyệt, duyệt được.
-    for (const p of await getAllForCollection('payrollPeriods')) if (['DRAFT', 'PENDING_APPROVAL', 'APPROVED'].includes(p.status) && p.employeeCount && (al.applies(old, p) || al.applies(saved, p))) await withLockedRecordForCollection('payrollPeriods', p.id, (cur) => (['FINALIZED', 'PUBLISHED'].includes(cur.status) ? cur : { ...cur, leaveChangedAtMs: Date.now() }));
+    // Mọi kỳ thuộc tháng áp dụng, kể cả kỳ đang tính dở và kỳ đã chốt: gửi duyệt hoặc duyệt lại (sau khi Mở Lại) thì phải Tính Lương lại trước. Phiếu của kỳ đã chốt không đổi.
+    const approved = [];
+    for (const p of await getAllForCollection('payrollPeriods')) if (al.applies(old, p) || al.applies(saved, p)) { if (p.status === 'APPROVED') approved.push(p.periodName); await withLockedRecordForCollection('payrollPeriods', p.id, (cur) => ({ ...cur, leaveChangedAtMs: Date.now() })); }
     const on = fields.filter(f => saved.items[f.key].on).map(f => `${f.label}${saved.items[f.key].insured ? ' (đóng BHXH)' : ''}`).join(', ');
     log(req, 'ALLOWANCE_CONFIG', al.CONFIG_KEY, `Phụ cấp theo hợp đồng ${saved.enabled ? `bật từ tháng ${vnMonth(saved.from)}` : 'tắt'}. Khoản đưa vào lương: ${on || 'không có'}. Lương đóng BHXH: ${saved.insurance === 'BASE' ? 'lương cơ bản' : 'mức trên hợp đồng, để trống thì lương cơ bản cộng khoản đóng BHXH'}`.slice(0, 900));
-    res.json({ ok: true, config: saved });
+    res.json({ ok: true, config: saved, approved });
   }));
   router.post('/allowance-config/preview', requireViewAll, wrap('/allowance-config/preview', async (req, res) => {
     const month = String(req.body?.month || ''); if (!/^20\d\d-(0[1-9]|1[0-2])$/.test(month)) throw new HttpError(400, 'Vui lòng chọn tháng xem thử');
@@ -35,7 +36,7 @@ function mount(router, { requireManage, requireViewAll, buildComputationAppData,
     for (const p of profilesOf(appData, period)) {
       const a = payroll.computeEmployeePayslip(p.employeeCode, period, off, rateConfig), b = payroll.computeEmployeePayslip(p.employeeCode, period, on, rateConfig); if (a.skipped || b.skipped) { skipped++; continue; }
       const u = users.get(p.username), lines = b.details.filter(d => codes.has(d.componentCode)).map(d => ({ label: payroll.PAYROLL_COMPONENTS[d.componentCode].label, amount: d.amount }));
-      rows.push({ code: p.employeeCode, name: u?.name || p.fullName || p.employeeCode, dept: u?.dept || b.dept || '', lines, allowance: lines.reduce((s, x) => s + x.amount, 0), insuredFrom: a.insuranceSalary, insuredTo: b.insuranceSalary, netFrom: a.netPay, netTo: b.netPay });
+      rows.push({ code: p.employeeCode, name: u?.name || p.fullName || p.employeeCode, dept: u?.dept || b.dept || '', lines, allowance: lines.reduce((s, x) => s + x.amount, 0), lowInsured: !!b.lowInsured, insuredFrom: a.insuranceSalary, insuredTo: b.insuranceSalary, netFrom: a.netPay, netTo: b.netPay });
     }
     const sum = (k) => rows.reduce((s, r) => s + r[k], 0); rows.sort((a, b) => a.code.localeCompare(b.code));
     res.json({ month, rows, skipped, totals: { people: rows.length, withAllowance: rows.filter(r => r.allowance).length, allowance: sum('allowance'), netFrom: sum('netFrom'), netTo: sum('netTo') } });

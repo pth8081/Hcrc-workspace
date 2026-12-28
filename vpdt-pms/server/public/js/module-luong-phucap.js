@@ -30,7 +30,7 @@ function hrpAllowancePreviewHTML() {
   const top = `<div class="flex flex-wrap items-end gap-3"><label><span class="block font-semibold text-gray-700 mb-1">Lương tháng</span><input type="month" value="${hrpKh(s.month)}" data-op-change="setHrpAllowanceMonth" data-arg-value="0" class="${HRP_ALW_IN}"></label><button type="button" data-op="previewHrpAllowance" class="bg-emerald-600 text-white px-4 py-2 rounded font-bold hover:bg-emerald-700">🔍 Tính Thử</button></div><p class="text-gray-600">Tính theo quy định đang hiện ở tab Quy Định, kể cả phần chưa lưu. Chưa gồm phần trừ KPI và các dòng kế toán nhập tay. Không ghi gì vào kỳ lương.</p>`;
   if (!p) return `${top}<p id="hrpAlwPreviewMsg" role="status" class="text-gray-600">${s.msg}</p>`;
   const t = p.totals; return `${top}${hrpKpiStats([['Nhân viên', t.people], ['Có phụ cấp trên hợp đồng', t.withAllowance], ['Tổng phụ cấp', fmtMoney(t.allowance)], ['Thực nhận thay đổi', `${t.netTo >= t.netFrom ? '+' : '−'}${fmtMoney(Math.abs(t.netTo - t.netFrom))}`]])}${p.skipped ? `<p class="text-amber-700">⚠️ ${p.skipped} người không tính được lương tháng này nên không có trong bảng.</p>` : ''}
-    ${p.rows.length ? hrpKpiTable(['Nhân Viên', 'Phụ cấp đưa vào lương', '>Lương đóng BHXH', '>Thực nhận', '>Chênh lệch'], p.rows.map(r => [`<b>${hrpKh(r.name)}</b><span class="block text-gray-600">${hrpKh(r.code)}, ${hrpKh(r.dept)}</span>`, r.lines.map(l => `<div>${hrpKh(l.label)}: ${fmtMoney(l.amount)}</div>`).join('') || '<span class="text-gray-500">Hợp đồng không có phụ cấp</span>', move(r.insuredFrom, r.insuredTo), move(r.netFrom, r.netTo), diff(r.netTo - r.netFrom)])) : '<p class="text-center text-gray-500 py-4">Không có nhân viên nào.</p>'}`;
+    ${p.rows.length ? hrpKpiTable(['Nhân Viên', 'Phụ cấp đưa vào lương', '>Lương đóng BHXH', '>Thực nhận', '>Chênh lệch'], p.rows.map(r => [`<b>${hrpKh(r.name)}</b><span class="block text-gray-600">${hrpKh(r.code)}, ${hrpKh(r.dept)}</span>`, r.lines.map(l => `<div>${hrpKh(l.label)}: ${fmtMoney(l.amount)}</div>`).join('') || '<span class="text-gray-500">Hợp đồng không có phụ cấp</span>', `${move(r.insuredFrom, r.insuredTo)}${r.lowInsured ? '<span class="block whitespace-normal text-amber-700">⚠️ Mức trên hợp đồng thấp hơn lương cơ bản</span>' : ''}`, move(r.netFrom, r.netTo), diff(r.netTo - r.netFrom)])) : '<p class="text-center text-gray-500 py-4">Không có nhân viên nào.</p>'}`;
 }
 function setHrpAllowancePane(pane) { hrpAlw.pane = pane; renderHrpAllowance(); if (pane === 'PREVIEW') return previewHrpAllowance(); }
 function hrpAllowanceDirty() { hrpAlw.dirty = true; hrpAlw.edits = (hrpAlw.edits || 0) + 1; hrpAlw.preview = null; hrpAlw.msg = '<span class="text-amber-700">Có thay đổi chưa lưu</span>'; const el = document.getElementById('hrpAlwMsg'); if (el) el.innerHTML = hrpAlw.msg; }
@@ -46,10 +46,10 @@ async function previewHrpAllowance() {
 }
 async function saveHrpAllowance() {
   const s = hrpAlw, edits = s.edits || 0; const c = s.config;
-  if (c.enabled && !confirm(`Bật tự tính phụ cấp và lương đóng BHXH từ lương tháng ${c.from ? c.from.split('-').reverse().join('/') : '(chưa chọn)'}? Kỳ lương chưa chốt từ tháng đó phải bấm Tính Lương lại.`)) return;
+  if (c.enabled && !confirm(`Bật tự tính phụ cấp và lương đóng BHXH từ lương tháng ${c.from ? c.from.split('-').reverse().join('/') : '(chưa chọn)'}? Kỳ lương Nháp hoặc chờ duyệt từ tháng đó phải bấm Tính Lương lại.`)) return;
   try {
     const r = await hrpApiCall('PUT', '/api/payroll/allowance-config', c); if (hrpAlw !== s) return;
-    if ((s.edits || 0) === edits) { s.config = r.config; s.dirty = false; s.msg = '<span class="text-green-700 font-bold">✅ Đã lưu.</span>'; } else s.config.rev = r.config.rev; // vừa sửa tiếp trong lúc lưu: giữ phần đang sửa
+    if ((s.edits || 0) === edits) { s.config = r.config; s.dirty = false; s.msg = `<span class="text-green-700 font-bold">✅ Đã lưu.</span>${r.approved?.length ? ` <span class="text-amber-700">⚠️ ${hrpKh(r.approved.join(', '))} đã duyệt theo số cũ. Muốn tính theo cấu hình mới thì Chốt rồi Mở Lại để Tính Lương lại.</span>` : ''}`; } else s.config.rev = r.config.rev; // vừa sửa tiếp trong lúc lưu: giữ phần đang sửa
   } catch (err) { if (hrpAlw !== s) return; s.msg = `<span class="text-red-700 font-bold">⛔ ${hrpKh(err.message)}</span>`; }
   renderHrpAllowance();
 }

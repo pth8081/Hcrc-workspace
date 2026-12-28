@@ -32,6 +32,7 @@ const applies = (config, period) => config.enabled && Number(period.periodMonth)
 
 // Các dòng phụ cấp của một phiếu lương. offDays: ngày nghỉ không lương và hưởng BHXH ; partial: vào làm hoặc nghỉ việc giữa kỳ, hệ thống chưa chia theo ngày làm.
 function linesOf(contract, config, { offDays, standardDays, partial }) {
+  if (standardDays > 0 && offDays >= standardDays) return []; // nghỉ không lương hoặc hưởng BHXH cả tháng: lương trừ hết thì phụ cấp cũng không trả
   const part = standardDays > 0 ? Math.min(1, Math.max(0, offDays / standardDays)) : 0;
   return ALLOWANCE_FIELDS.filter(f => config.items[f].on && money(contract[f]) > 0).map(f => {
     const full = money(contract[f]), cut = config.items[f].byDays ? full * part : 0, amount = Math.round(full - cut), taxFree = Math.min(amount, config.items[f].taxFree);
@@ -45,8 +46,10 @@ function insuredSalary(contract, baseSalary, config) {
   const extra = ALLOWANCE_FIELDS.filter(f => config.items[f].on && config.items[f].insured && money(contract[f]) > 0);
   return { amount: baseSalary + extra.reduce((s, f) => s + money(contract[f]), 0), note: ['lương cơ bản', ...extra.map(f => ALLOWANCE_FIELD_LABELS[f].toLowerCase())].join(' + ') };
 }
+// Mức đóng BHXH ghi trên hợp đồng thấp hơn lương cơ bản: có thể quên sửa sau khi tăng lương.
+const isLowInsured = (contract, baseSalary, config) => config.insurance === 'CONTRACT' && money(contract.socialInsuranceSalary) > 0 && money(contract.socialInsuranceSalary) < Math.round(baseSalary);
 // Phụ cấp tự động và phụ cấp kế toán nhập tay cùng loại trên một phiếu: nhiều khả năng trả hai lần.
 const MANUAL_TWIN = { ALLOWANCE_LUNCH: 'ALW_LUNCH', ALLOWANCE_PHONE: 'ALW_PHONE', ALLOWANCE_POSITION: 'ALW_RESPONSIBILITY' };
 const isDoubled = (details) => (details || []).some(d => d.isManualAdjustment && MANUAL_TWIN[d.componentCode] && details.some(x => x.componentCode === MANUAL_TWIN[d.componentCode]));
 
-module.exports = { CONFIG_KEY, CODES, DEFAULT_CONFIG, resolveConfig, cleanConfig, applies, linesOf, insuredSalary, isDoubled, monthOf };
+module.exports = { CONFIG_KEY, CODES, DEFAULT_CONFIG, resolveConfig, cleanConfig, applies, linesOf, insuredSalary, isLowInsured, isDoubled, monthOf };
