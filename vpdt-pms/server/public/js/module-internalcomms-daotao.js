@@ -1472,6 +1472,13 @@ function trainingClassDurationHours(cls) {
 // phải cùng courseId, không gắn thì tính MỌI lớp phát sinh trong tháng đó (không lọc theo đơn vị ở bước
 // này — trainingClasses không có khái niệm "đơn vị lớp phục vụ", lọc theo đơn vị chỉ áp dụng ở bước đăng
 // ký bên dưới).
+// Tên giảng viên trên kế hoạch là chữ tự do, có thể ghi nhiều người cách nhau bằng dấu phẩy, chấm phẩy, gạch chéo hoặc xuống dòng.
+const trainingNameKey = (v) => String(v || '').normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
+function trainingPlanTaughtBy(plan, cls) {
+  const names = String(plan.instructor || '').split(/[,;\/&\n]+/).map(trainingNameKey).filter(Boolean);
+  return !names.length || names.includes(trainingNameKey(cls.instructor)) || trainingNameKey(plan.instructor) === trainingNameKey(cls.instructor);
+}
+// v33.24: kế hoạch không gắn Chương Trình mà có ghi giảng viên thì chỉ tính lớp của đúng giảng viên đó.
 function getClassesForTrainingPlan(plan) {
   const { start, end } = trainingPlanMonthRange(plan.month);
   if (!Number.isFinite(start)) return [];
@@ -1479,7 +1486,7 @@ function getClassesForTrainingPlan(plan) {
     if (!c.startTime) return false;
     const t = new Date(c.startTime).getTime();
     if (!(t >= start && t < end)) return false;
-    if (plan.courseId != null && c.courseId !== plan.courseId) return false;
+    if (plan.courseId != null ? c.courseId !== plan.courseId : !trainingPlanTaughtBy(plan, c)) return false;
     return true;
   });
 }
@@ -2229,7 +2236,7 @@ function renderTrainingResultsModalBody() {
           ? `<span class="text-xs font-bold text-emerald-700">✅ Hoàn thành</span>`
           : r.result === 'FAILED'
             ? `<span class="text-xs font-bold text-red-600">❌ Chưa hoàn thành</span>`
-            : `<span class="text-xs italic text-gray-400">🧪 Chưa làm bài test (tự động chấm khi nộp bài)</span>`)
+            : `<span class="text-xs italic text-gray-400">🧪 Chưa làm bài test (tự động chấm khi nộp bài)</span>`) + trainingTimeFlagHTML(r, cls)
       : `<select id="trResult_${r.id}" class="border rounded p-1">
           <option value="REGISTERED" ${r.result === 'REGISTERED' ? 'selected' : ''}>Đang học</option>
           <option value="PASSED" ${r.result === 'PASSED' ? 'selected' : ''}>✅ Hoàn thành</option>
@@ -2266,6 +2273,25 @@ function renderTrainingResultsModalBody() {
       <td class="border p-2 text-center">${actionCell}${cancelReqHTML}</td>
     </tr>`;
   }).join('');
+}
+
+// Bài nộp quá giờ, hoặc không ghi được giờ bắt đầu (v33.24): người quản lý lớp quyết định có công nhận kết quả không.
+function trainingTimeFlagHTML(r, cls) {
+  const f = r.timeFlag; if (!f) return '';
+  const min = (s) => (s / 60).toLocaleString('vi-VN', { maximumFractionDigits: 1 }), what = f.kind === 'OVER' ? `Quá giờ: làm ${min(f.elapsedSeconds)} phút, cho phép ${min(f.limitSeconds)} phút` : 'Không ghi được giờ bắt đầu làm bài';
+  const review = f.review ? `<div class="text-gray-600">${f.review.accept ? '✅ Đã công nhận' : '⛔ Không công nhận'}: ${escapeHtml(f.review.byName)}${f.review.reason ? `, ${escapeHtml(f.review.reason)}` : ''}</div>`
+    : r.result === 'PASSED' && canDecideTrainingClass(cls, r.creator) ? `<div class="flex gap-1 mt-1"><button data-op="reviewTrainingTime" data-arg0="${r.id}" data-arg1="accept" class="bg-emerald-600 text-white px-2 py-0.5 rounded font-bold">✅ Công Nhận</button><button data-op="reviewTrainingTime" data-arg0="${r.id}" data-arg1="reject" class="bg-red-600 text-white px-2 py-0.5 rounded font-bold">⛔ Không Công Nhận</button></div>` : '';
+  return `<div class="mt-1 text-xs bg-amber-50 border border-amber-200 rounded p-1"><span class="font-bold text-amber-700">⏱️ ${what}</span>${review}</div>`;
+}
+async function reviewTrainingTime(regId, action) {
+  const accept = action === 'accept', reason = accept ? '' : prompt('Lý do không công nhận kết quả:');
+  if (accept ? !confirm('Công nhận kết quả bài thi này?') : reason == null) return;
+  if (!accept && !reason.trim()) return alert('⛔ Vui lòng nhập lý do.');
+  try {
+    const { item } = await callRecordAction('trainingRegistrations', regId, 'review-time', { accept, reason });
+    const idx = DB.trainingRegistrations.findIndex(x => x.id === item.id); if (idx !== -1) DB.trainingRegistrations[idx] = item;
+  } catch (err) { return alert(`⛔ ${err.message}`); }
+  renderTrainingResultsModalBody(); renderTrainingClasses(); renderCareerPaths();
 }
 
 async function saveTrainingResult(regId) {
@@ -2402,7 +2428,7 @@ async function exportTrainingResultsExcel() {
       maNV: employeeCodeByUsername.get(r.creator) || '',
       hocVien: r.creatorName || '',
       phongBan: r.dept || '',
-      trangThai: disp.label + (disp.sub ? ` (${disp.sub})` : ''),
+      trangThai: disp.label + (disp.sub ? ` (${disp.sub})` : '') + (r.timeFlag ? (r.timeFlag.kind === 'OVER' ? ' - Quá giờ' : ' - Không rõ giờ bắt đầu') + (r.timeFlag.review ? (r.timeFlag.review.accept ? ', đã công nhận' : ', không công nhận') : '') : ''),
       diem: r.score != null ? r.score : '',
       dangKyLuc: r.registeredAt || '',
       coKetQuaLuc: r.resultAt || ''

@@ -17,6 +17,8 @@ function check({ users, profiles, balances, leaveFlow, kpiFlowConfig, kpiConfig,
   const out = new Map(), add = (reason, u, extra) => { if (!out.has(reason)) out.set(reason, []); out.get(reason).push(`${u.username} — ${u.name || ''} | ${u.dept || '(chưa có đơn vị)'}${extra ? ` | ${extra}` : ''}`); };
   const active = (users || []).filter(u => u.active !== false && !u.perms?.admin), byUser = new Map();
   for (const p of profiles || []) if (p.username && (!byUser.has(p.username) || p.status === 'ACTIVE')) byUser.set(p.username, p);
+  // v33.25: cấu hình người đánh giá KPI chỉ còn ở module Đánh Giá KPI.
+  for (const u of users || []) if (u.active !== false && (u.perms?.kpiFlowConfigManage || u.perms?.orgChartManage) && !hasModuleAccessServer(u, 'kpiReview')) add('Có quyền cấu hình KPI nhưng chưa vào được module Đánh Giá KPI: cấp quyền truy cập ở Phân Quyền', u);
   const year = now.getFullYear(), hasBalance = new Set((balances || []).filter(b => Number(b.year) === year).map(b => b.employeeCode));
   const ctx = flow.context(leaveFlow, users || []), steps = flow.newApproval('LEAVE', ctx.config), kctx = kpiFlow.context(kpiFlowConfig, users || []);
   for (const u of users || []) if (u.active !== false && byUser.get(u.username)?.status === 'INACTIVE') add('ĐÃ NGHỈ VIỆC nhưng tài khoản còn đăng nhập được: khoá ở Quản Trị, hoặc Tái Tuyển nếu đang làm lại', u, byUser.get(u.username).employeeCode);

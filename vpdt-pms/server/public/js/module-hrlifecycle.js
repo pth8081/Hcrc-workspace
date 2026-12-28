@@ -1118,6 +1118,7 @@ async function hrpCompleteTask(processId, taskId, decision) {
   try {
     const result = await callRecordAction('hrProcesses', processId, 'complete-task', { taskId: Number(taskId), ...(decision ? { decision } : {}) });
     hrpApplyProcessUpdate(result.item);
+    if (result.warning) alert('⚠️ ' + result.warning);
   } catch (err) {
     alert(`⛔ ${err.message}`);
   }

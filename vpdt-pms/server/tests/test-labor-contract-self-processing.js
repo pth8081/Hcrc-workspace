@@ -214,7 +214,8 @@ async function partB() {
     });
 
     await test('đối chứng: /delete — hr.self xoá hợp đồng NGƯỜI KHÁC vẫn thành công', async () => {
-      delete STORE.laborContracts.find(c => c.id === otherContract.id).endPlan; // đang chờ khoá tài khoản thì chưa xoá được (v33.23, test-employment-end.js)
+      assert.strictEqual((await call('hr.self', 'POST', `/api/records/laborContracts/${otherContract.id}/delete`, {})).status, 409, 'v33.24: chỉ xoá được bản Nháp');
+      Object.assign(STORE.laborContracts.find(c => c.id === otherContract.id), { status: 'DRAFT', endPlan: undefined });
       const r = await call('hr.self', 'POST', `/api/records/laborContracts/${otherContract.id}/delete`, {});
       assert.strictEqual(r.status, 200, JSON.stringify(r.json));
     });

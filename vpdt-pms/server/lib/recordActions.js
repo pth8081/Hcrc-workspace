@@ -9,6 +9,7 @@
 // họp thêm cờ minutesEdit (toàn công ty, không theo phòng ban) cho SỬA — riêng XÓA là quyền tối cao,
 // chỉ Admin; Công việc theo NGƯỜI (assignedBy/assignee), hoàn toàn không có khái niệm phòng ban.
 const { randomUUID } = require('crypto');
+const docPublish = require('./docPublish');
 const { HttpError } = require('./httpErrors');
 const esign = require('./esign');
 const { scopeAllows, OFFICE_SUBTYPE_TO_PERM_FLAG, normalizeReportEntryPayload, buildEffectiveContractApprovalWorkflowServer, sanitizeUniformItems, sanitizeBudgetLines, getBudgetTemplateCustomFields, sanitizeBudgetCustomFields, resolveTrainingInstructorUsername, normalizeInviteList, normalizeTrainingCourseFields, normalizeTrainingTestFields, assertTrainingTestGradingStructureUnchanged, normalizeTrainingPlanFields, normalizeOnboardingPathFields, normalizeCareerPathFields, normalizeRecruitmentJobFields, isValidYoutubeUrl, extractYoutubeVideoIdForThumbnail, buildEffectiveSubmissionWorkflowServer, resolveApprovalLevelRule, normalizeSubmissionCoreFields, validateRequiredCustomData, assertUploadedFileUrl, assertUploadedFileUrlList, canManageOperationRecord, HR_ONBOARDING_STAGES, HR_OFFBOARDING_STAGES, normalizeBudgetLineCoreFields, canCreateInternalPostType, prepareExtraApprovalSelectionForCreate, normalizeInternalPostContent, normalizeInternalPostMedia, isInternalPostImageAttachmentUrl, normalizeMeetingMinutesContent, resolveOperationPersonInChargeUsername, validateItPriceCoreFields, validateAndPrepareCreate, CREATE_MODULE_CONFIGS } = require('./createValidation');
@@ -559,7 +560,17 @@ function submitDocDraft(user, item) {
 // bản công ty sau khi phòng ban khác tải lên & đã duyệt xong). Publish yêu cầu status APPROVED (tài
 // liệu phải qua đúng quy trình duyệt trước khi công khai); Unpublish không yêu cầu gì thêm ngoài đang
 // published=true (ẩn lại bất kỳ lúc nào, kể cả về sau tài liệu có bị thay thế bởi phiên bản mới).
-function publishDoc(user, item) {
+// scope (v33.25): null là toàn công ty, có thì chỉ người trong phạm vi (đã kiểm bằng docPublish.cleanScope). setDocAudience: đổi phạm vi của bản đang phát hành.
+const audienceText = (scope, nameOf) => `Phát hành cho: ${docPublish.describe(scope, nameOf).join(', ')}`.slice(0, 500);
+function setAudience(item, scope) { delete item.lastPublishScope; if (scope) item.publishScope = scope; else delete item.publishScope; }
+function setDocAudience(user, item, scope = null, nameOf) {
+  if (!user.perms?.admin && !user.perms?.docPublish) throw new HttpError(403, 'Bạn không có quyền phát hành tài liệu');
+  if (!item.published) throw new HttpError(409, 'Tài liệu này chưa được phát hành');
+  setAudience(item, scope); item.history = item.history || [];
+  item.history.push({ step: 0, stepName: 'Đổi người được xem', approver: user.name, username: user.username, action: 'PUBLISHED', comment: audienceText(scope, nameOf), time: nowVN() });
+  return item;
+}
+function publishDoc(user, item, scope = null, nameOf) {
   if (!user.perms?.admin && !user.perms?.docPublish) {
     throw new HttpError(403, 'Bạn không có quyền phát hành tài liệu');
   }
@@ -570,8 +581,9 @@ function publishDoc(user, item) {
   item.published = true;
   item.publishedBy = user.username;
   item.publishedAt = nowVN();
+  setAudience(item, scope);
   item.history = item.history || [];
-  item.history.push({ step: 0, stepName: 'Phát hành', approver: user.name, username: user.username, action: 'PUBLISHED', comment: '', time: nowVN() });
+  item.history.push({ step: 0, stepName: 'Phát hành', approver: user.name, username: user.username, action: 'PUBLISHED', comment: audienceText(scope, nameOf), time: nowVN() });
   return item;
 }
 
@@ -581,6 +593,9 @@ function unpublishDoc(user, item) {
   }
   if (!item.published) throw new HttpError(409, 'Tài liệu này chưa được phát hành');
   item.published = false;
+  // Giữ lại để lần phát hành sau chọn sẵn đúng người cũ (docPublish.previousScope).
+  if (item.publishScope) item.lastPublishScope = item.publishScope; else delete item.lastPublishScope;
+  delete item.publishScope;
   item.history = item.history || [];
   item.history.push({ step: 0, stepName: 'Hủy phát hành', approver: user.name, username: user.username, action: 'UNPUBLISHED', comment: '', time: nowVN() });
   return item;
@@ -6260,7 +6275,8 @@ function evaluateTrainingTestTiming(reg, cls, test) {
   const secPerQ = Number(cls?.testSecondsPerQuestion);
   const perQuestion = Number.isFinite(secPerQ) && secPerQ >= 10 ? Math.floor(secPerQ) : 120;
   if (!questionCount) return null;
-  const limitSeconds = perQuestion * questionCount;
+  // Bài có đặt tổng thời gian thì lấy mức chặt hơn, như đồng hồ trên màn hình.
+  const total = Number(test?.timeLimitMinutes) > 0 ? Number(test.timeLimitMinutes) * 60 : Infinity, limitSeconds = Math.min(perQuestion * questionCount, total);
   const elapsedSeconds = Math.max(0, Math.round((Date.now() - startedMs) / 1000));
   return {
     startedAt: reg.testStartedAt,
@@ -6282,6 +6298,19 @@ function evaluateTrainingTestTiming(reg, cls, test) {
 // động chấm lúc nộp bài), ghi rõ TÊN NGƯỜI đã chấm phần nghị luận vào resultBy/resultByName + đổi câu
 // resultNote cho đúng thực tế thay vì nói "tự động chấm" cho 1 kết quả có phần con người tham gia. Không
 // truyền opts (luồng chấm tự động 100% cũ, KHÔNG có câu ESSAY nào) thì hành vi giữ NGUYÊN 100% như trước.
+// Dấu "Quá giờ" ghi lên đăng ký để người quản lý lớp quyết định. OVER: quá giờ ; NO_START: máy chủ không có giờ bắt đầu nên không biết làm trong bao lâu.
+const trainingTimeFlag = (timing) => (!timing ? { kind: 'NO_START' } : timing.overTimeLimit ? { kind: 'OVER', elapsedSeconds: timing.elapsedSeconds, limitSeconds: timing.limitSeconds } : null);
+function reviewTrainingTime(payload, user, reg, cls) {
+  if (!canManageTrainingClass(user, cls)) throw new HttpError(403, 'Bạn không có quyền quyết định kết quả của lớp học này');
+  assertNotSelfInTrainingAction(user, reg.creator, 'quyết định bài thi quá giờ');
+  if (!reg.timeFlag || reg.timeFlag.review) throw new HttpError(409, 'Bài thi này không còn chờ quyết định');
+  if (reg.result !== 'PASSED') throw new HttpError(409, 'Chỉ quyết định khi kết quả đang là Hoàn thành');
+  const accept = payload?.accept === true, reason = String(payload?.reason || '').trim().slice(0, 300);
+  if (!accept && !reason) throw new HttpError(400, 'Vui lòng nhập lý do không công nhận');
+  reg.timeFlag = { ...reg.timeFlag, review: { accept, reason, by: user.username, byName: user.name, at: nowVN() } };
+  if (!accept) { reg.result = 'FAILED'; reg.resultNote = `Không công nhận bài thi ${reg.timeFlag.kind === 'OVER' ? 'quá giờ' : 'không rõ giờ bắt đầu'}: ${reason}`; reg.resultBy = user.username; reg.resultByName = user.name; reg.resultAt = nowVN(); }
+  return reg;
+}
 function applyAutoGradedTestResult(reg, graded, opts) {
   if (reg.result !== 'REGISTERED') {
     throw new HttpError(409, 'Đăng ký này đã có kết quả từ trước, không thể ghi đè bằng kết quả bài test');
@@ -10081,7 +10110,7 @@ module.exports = {
   hasAnyValidMeetingApprover, hasAnyValidLicenseApprover,
   canDecideMeeting,
   editContract,
-  editDocDraft, submitDocDraft, publishDoc, unpublishDoc,
+  editDocDraft, submitDocDraft, setDocAudience, publishDoc, unpublishDoc,
   editCarRegDraft, submitCarRegDraft,
   editOfficeReqDraft, submitOfficeReqDraft, canCancelOfficeReq, cancelOfficeReq,
   editSubmissionDraft, submitSubmissionDraft,
@@ -10114,7 +10143,7 @@ module.exports = {
   bulkRegisterTrainingClass, autoAssignOnboardingProgressForClassRegistration, editTrainingClass, startOfflineTrainingClass, endOfflineTrainingClass, editTrainingPlan,
   editTrainingCourse, editTrainingDocument, editTrainingTest,
   closeTrainingClassRegistration, reopenTrainingClassRegistration,
-  gradeTrainingTestSubmission, applyAutoGradedTestResult, gradeTrainingTestEssayAnswers,
+  gradeTrainingTestSubmission, trainingTimeFlag, reviewTrainingTime, applyAutoGradedTestResult, gradeTrainingTestEssayAnswers,
   startTrainingTestAttempt, evaluateTrainingTestTiming,
   editOnboardingPath, confirmOnboardingStage, canEvaluateOnboardingStage3, evaluateOnboardingStage3,
   reevaluateOnboardingStage3, issueOnboardingCertificate,

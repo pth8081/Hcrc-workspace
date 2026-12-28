@@ -15835,6 +15835,61 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.26 — Bảng công của nhân viên: lịch đủ ngày trong tháng; tháng nào giải trình tháng đó (28/12/2026)
+
+- **Bảng Công & Giải Trình** (Công & Phép → Của Tôi) hiện đủ mọi ngày trong tháng, từ ngày 1 đến cuối tháng: ngày chưa chấm công, ngày nghỉ, nghỉ lễ, chưa phân ca, chưa tới đều có dòng riêng.
+- **Lịch công trong tháng** nằm phía trên bảng. Ngày cần giải trình màu đỏ ở cả lịch và bảng; chờ duyệt màu vàng, đủ công màu xanh lá, nghỉ có đơn màu xanh dương. Bấm vào ngày đỏ là mở giải trình; bấm ngày khác thì tới dòng của ngày đó. Lịch mở sẵn, thu gọn được, máy nhớ lựa chọn.
+- **Xem theo tháng**: nút ◀ ▶ hoặc chọn tháng. Các ô số chỉ tính đúng tháng đang xem. Lọc nhanh: Cần giải trình, Quá hạn, Chờ duyệt, Đã duyệt.
+- **Hạn giải trình đổi**: ngày công tháng nào giải trình trong tháng đó, cộng thêm 3 ngày đầu tháng sau. Ví dụ tháng 12 giải trình đến hết 03/01. Trước đây là 3 ngày kể từ ngày công. Nhân Sự tự đặt ngày này ở Cấu Hình → Giờ Hành Chính, ô "Hạn giải trình: ngày mấy hàng tháng" (0 đến 31, không quá cuối tháng sau). Riêng ngày cuối tháng luôn được ít nhất hết hôm sau.
+- **🚫 Vắng Không Đơn** (Quản Lý): Nhân Sự chọn Trừ Lương hoặc Không Trừ được sau khi hết hạn giải trình, nên các ngày vắng của tháng 12 xử lý từ 04/01. Trong hạn thì hiện "Còn hạn giải trình". Ngày đã quyết định rồi thì nhân viên không bị nhắc nữa.
+- **Hết hạn hoặc kỳ lương đã chốt**: tháng đó chỉ xem lại, không báo đỏ; cần sửa thì báo Nhân Sự.
+- **Nhắc mỗi sáng**: vẫn nhắc khi có ngày mới cần giải trình, và nhắc lại vào ngày cuối của hạn. Nghi máy chấm công mất mạng thì chờ tối đa 3 ngày, nhưng ngày cuối của hạn vẫn nhắc.
+
+**Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Cần biết trước:
+- Ô cấu hình "Hạn giải trình (ngày)" cũ nay là "Hạn giải trình: ngày mấy hàng tháng". Số đang khai được dùng theo nghĩa mới, nên kiểm lại sau khi cập nhật.
+- Ngày công từ đầu tháng này đã quá 3 ngày sẽ mở lại để giải trình, tới hết hạn mới. Sáng đầu tiên sau cập nhật nhân viên có thể nhận thông báo nhắc gộp các ngày đó.
+- Nên chốt lương sau ngày hết hạn giải trình.
+
+## v33.25 — KPI theo chức danh; phát hành văn bản có giới hạn; báo cáo văn bản (28/12/2026)
+
+- **KPI theo chức danh**: Đánh Giá KPI → ⚙️ Cấu Hình → Người Đánh Giá Chung (và trong từng Kỳ KPI) có thêm khối 🏷️ Theo Chức Danh, nằm giữa Theo Phòng và Theo Người. Chọn nhiều chức danh, áp dụng cho mọi phòng hoặc chỉ vài phòng. Tab Siêu Thị cũng có.
+- **Thứ tự xét**: theo người, rồi chức danh (dòng chỉ rõ phòng trước, dòng mọi phòng sau), cuối cùng là phòng hoặc siêu thị. Tính theo chức danh chính thức, không tính kiêm nhiệm. Một chức danh ở cùng một nơi chỉ khai được một dòng.
+- **Bỏ tab "Cấu Hình Đánh Giá KPI" ở Cơ Cấu Tổ Chức** vì trùng với màn ở Đánh Giá KPI. Các dòng đã khai giữ nguyên. Người trước đây chỉ vào được Cơ Cấu Tổ Chức cần có quyền vào module Đánh Giá KPI mới sửa được.
+- **Phát hành tài liệu có giới hạn**: bấm 🚀 Phát Hành thì chọn Toàn công ty hoặc Giới hạn theo Khối Văn Phòng, siêu thị, phòng, chức danh, từng người. Thuộc một trong các mục là xem được. Màn hình báo trước số người và danh sách.
+- **Ai xem được bản giới hạn**: người trong phạm vi chỉ cần vào được module Tài Liệu. Người ngoài phạm vi không xem được dù có quyền "Xem tài liệu Đã Phát Hành". Quản trị viên, người tải lên, người duyệt và người được xem theo phòng ban vẫn xem được như trước. Tải file vẫn theo quyền tải như trước.
+- **Đổi người được xem**: nút ✏️ Người Xem ở Chi Tiết Tài Liệu. Lịch sử tài liệu ghi phát hành cho những ai; người không có quyền Phát Hành chỉ thấy "Phát hành có giới hạn".
+- **Phát hành lại hoặc phát hành phiên bản mới**: nếu lần trước có giới hạn thì hệ thống chọn sẵn đúng người cũ. Chuyển sang Toàn công ty thì phải xác nhận.
+- **Người có quyền Phát Hành nhưng nằm ngoài phạm vi**: vẫn đổi người xem và huỷ được ở 📊 Báo Cáo → Văn Bản Đã Phát Hành.
+- **Chuyển phòng, đổi chức danh**: quyền xem tự đổi theo nơi mới. Đổi tên phòng, siêu thị, chức danh, tài khoản thì phạm vi đổi theo; bị xoá thì bỏ khỏi phạm vi, không tự thành toàn công ty.
+- **Tài liệu đã phát hành từ trước**: giữ nguyên người xem, tính là Toàn công ty.
+- **Tab 📊 Báo Cáo trong Tài Liệu** (quản trị viên và người có quyền Phát Hành): Tổng Hợp theo phòng, Văn Bản Đã Phát Hành cho những ai, Ai Được Xem Gì; xuất Excel. Mỗi phiên bản tính là một văn bản, bản nháp không tính.
+- **Trên điện thoại**: dòng bản quyền và số phiên bản không còn đè lên chữ ở cuối trang.
+
+**Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Trước khi cập nhật chạy `node scripts/check-hr-readiness.js` để xem ai đang có quyền cấu hình KPI mà chưa vào được module Đánh Giá KPI, rồi cấp quyền truy cập cho họ.
+
+## v33.24 — Quyền tự gán kiêm nhiệm; siết các bước Nhân Sự còn hở (28/12/2026)
+
+- **Tự gán kiêm nhiệm cho chính mình** cần quyền riêng, kể cả người sửa được Hồ Sơ Nhân Sự. Áp dụng ở Hồ Sơ Nhân Sự và ô gán nhanh trong Sửa Người Dùng:
+  - 👤 **Tự Gán Kiêm Nhiệm Cho Chính Mình**: chỉ vị trí ngang cấp hoặc thấp hơn cấp hiện có.
+  - ⬆️ **Tự Gán Kiêm Nhiệm Vượt Cấp**: cả vị trí cao hơn; phải bật kèm quyền trên, nhật ký ghi rõ là vượt cấp.
+  - Tự đổi Chức Vụ chính thức của mình không làm tăng cấp dùng để so. Người tự gán chức vụ đầu tiên cho mình (trước đó chưa có) thì coi là chưa rõ cấp, cần người khác trong Nhân Sự gán lại chức vụ.
+  - Kiêm nhiệm người khác đã gỡ ở màn Phân Quyền thì lưu lại hồ sơ của mình không đưa trở lại.
+  - Mặc định tắt cả hai. Kiêm nhiệm đang giữ thì giữ nguyên và vẫn gỡ được. Gán cho người khác không so cấp.
+- **So cấp theo Danh Mục Cấp Bậc**, xếp từ thấp đến cao bằng nút ↑ ↓. Vị trí hoặc người chưa khai Cấp Bậc thì coi là vượt cấp.
+- **Nhân Sự lưu hồ sơ của chính mình**: trước đây luôn bị báo lỗi "Không được tự ghi nhận Kỷ luật/Bổ nhiệm". Nay lưu được; hai khối đó chỉ xem ở hồ sơ của mình.
+- **Lương người "Nghỉ dài hạn"**: đơn nghỉ không trừ đủ công cả tháng thì Tính Lương liệt kê, và phải xác nhận mới gửi duyệt được.
+- **Quyết định sau thử việc**: chưa có hợp đồng, hợp đồng còn Nháp hoặc đã đóng thì báo rõ, việc chưa hoàn thành. Hợp đồng thử việc tạo tay, không gắn quy trình, nay cũng được ký tiếp hoặc đóng theo quyết định.
+- **Tái tuyển**: ngày vào làm lại không được trước ngày nghỉ gần nhất; nhắc khi tài khoản cũ còn khoá.
+- **Huỷ hoặc xoá Onboarding của người đã đi làm**: không cho, chuyển sang dùng Chấm Dứt Thử Việc.
+- **Xoá hợp đồng**: chỉ xoá được bản Nháp.
+- **Bài thi quá giờ hoặc không ghi được giờ bắt đầu**: có dấu ⏱️ ở bảng Kết Quả; người quản lý lớp công nhận hoặc không công nhận kèm lý do.
+- **Giờ của giảng viên**: kế hoạch không gắn chương trình mà có ghi giảng viên thì chỉ tính lớp của đúng giảng viên đó.
+- **Email nhắc hợp đồng sắp hết hạn**: chỉ gửi người có quyền Quản Lý Hợp Đồng Lao Động; quản trị viên không có quyền này thì không nhận nữa.
+
+**Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Cần làm:
+- Vào Danh Mục Cấp Bậc xếp lại từ thấp đến cao, và khai Cấp Bậc cho vị trí ở Cơ Cấu Tổ Chức, **trước khi** cấp hai quyền tự gán.
+- Nhân Sự nào đang cần tự gán kiêm nhiệm thì cấp quyền mới; chưa cấp thì không thêm được.
+
 ## v33.23 — Nghỉ việc theo ngày làm việc cuối; người phụ thuộc phải xác nhận; kiêm nhiệm không tự gán (28/12/2026)
 
 - **Ngày làm việc cuối quyết định mọi thứ**, dù nghỉ qua Offboarding hay Chấm Dứt Hợp Đồng. Chưa qua ngày đó thì hồ sơ vẫn "Đang làm", hợp đồng còn hiệu lực, tài khoản vẫn dùng. Hết ngày đó hệ thống tự: chuyển hồ sơ "Đã nghỉ", đóng hợp đồng, huỷ đơn nghỉ đang chờ, đơn làm thêm và lịch ca sau ngày đó, khoá tài khoản và đăng xuất mọi máy. Kiểm tra 10 phút một lần.

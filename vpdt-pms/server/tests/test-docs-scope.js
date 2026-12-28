@@ -164,7 +164,7 @@ async function main() {
       assertEqual(res.status, 200, 'phải trả 200');
       const ids = (res.body.docs || []).map(r => r.id).sort((a, b) => a - b);
       assertEqual(ids.join(','), '1,8', 'nva phải thấy id1 (Phòng A) + id8 (Phòng Z) — cả 2 đều tự tải lên, KHÔNG thấy hồ sơ người khác');
-      assertEqual(fullLoadCallCount, 0, 'người thường KHÔNG được tải toàn bộ company-wide');
+      assertEqual(fullLoadCallCount, 1, 'v33.25: đọc danh sách đã lưu đệm một lần để tìm bản phát hành có giới hạn cho người này; kết quả trả về vẫn đúng phạm vi ở trên');
     });
 
     await run.run('deptViewScopeConfig.doc mode DEPT: cùng phòng tự động xem MỌI trạng thái (không riêng đã duyệt)', async () => {
@@ -227,7 +227,7 @@ async function main() {
       const res = await api('GET', '/api/data', undefined, REGULAR_A);
       const ids = (res.body.docs || []).map(r => r.id).sort((a, b) => a - b);
       assertEqual(ids.join(','), '1,8', 'nva không có docViewPublished -> vẫn CHỈ thấy tài liệu tự tải lên, dù id10 (Phòng B) đã phát hành');
-      assertEqual(fullLoadCallCount, 0, 'không có docViewPublished thì KHÔNG được tải nhánh company-wide');
+      assertEqual(fullLoadCallCount, 1, 'v33.25: như trên, bản phát hành toàn công ty không lọt vào kết quả');
     });
 
     await run.run('[Hub Tài Liệu Phát Hành] Người có docViewPublished thấy TOÀN BỘ tài liệu ĐÃ PHÁT HÀNH của MỌI phòng ban, KHÔNG thấy tài liệu CHƯA phát hành', async () => {

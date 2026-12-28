@@ -825,10 +825,11 @@ function renderGenericSimpleCatalogList(key) {
   if (!cfg) return;
   const ul = document.getElementById(cfg.listId);
   if (!ul) return;
-  ul.innerHTML = renderCatalogBulkBarHtml(key) + (DB[key] || []).map(v => `
+  ul.innerHTML = renderCatalogBulkBarHtml(key) + (DB[key] || []).map((v, i, all) => `
     <li class="p-2 flex justify-between items-center gap-2 hover:bg-gray-50">
       ${renderCatalogBulkCheckboxHtml(key, v)}
       <span class="flex-1">${escapeHtml(v)}</span>
+      ${key === 'jobGrades' ? [['up', '↑', 'lên (thấp hơn)', i > 0], ['down', '↓', 'xuống (cao hơn)', i < all.length - 1]].map(([dir, mark, text, on]) => `<button data-op="moveJobGrade" data-arg0="${i}" data-arg1="${dir}" title="Chuyển ${text}" aria-label="Chuyển ${escapeHtml(v)} ${text}" class="px-1.5 font-bold text-gray-600 hover:text-gray-900 ${on ? '' : 'invisible'}">${mark}</button>`).join('') : ''}
       <button data-op="renameGenericSimpleCatalogEntry" data-arg0="'${escapeHtml(key)}'" data-arg1="'${escapeHtml(v)}'" class="text-blue-600 font-bold hover:underline">✏️ Sửa</button>
       <button data-op="deleteGenericSimpleCatalogEntry" data-arg0="'${escapeHtml(key)}'" data-arg1="'${escapeHtml(v)}'" class="text-red-500 font-bold hover:underline">Xóa</button>
     </li>
@@ -843,6 +844,14 @@ async function renameGenericSimpleCatalogEntry(key, name) {
   if (!cfg) return;
   const ok = await renameCatalogEntryClient(key, name, cfg.label);
   if (ok) renderGenericSimpleCatalogList(key);
+}
+// Thứ tự Cấp Bậc từ thấp đến cao, dùng để so cấp khi tự gán kiêm nhiệm (v33.24). Không truyền baseline: danh mục vừa bị máy khác sửa thì báo để tải lại, không âm thầm bỏ thứ tự mới.
+async function moveJobGrade(index, dir) {
+  const i = Number(index), j = dir === 'up' ? i - 1 : i + 1, prev = [...(DB.jobGrades || [])];
+  if (prev[i] == null || prev[j] == null) return;
+  const next = [...prev]; [next[i], next[j]] = [next[j], next[i]]; DB.jobGrades = next;
+  if (!await syncStorage('jobGrades')) DB.jobGrades = prev; else logSystemAction('USER_MGM', 'ORDER_JOB_GRADE', `Đổi thứ tự cấp bậc: ${next.join(' < ')}`, 'SUCCESS', prev[i]);
+  renderJobGradeList();
 }
 function renderJobGradeList() { renderGenericSimpleCatalogList('jobGrades'); }
 function renderResignationReasonList() { renderGenericSimpleCatalogList('resignationReasons'); }

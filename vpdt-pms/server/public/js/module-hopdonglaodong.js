@@ -485,8 +485,8 @@ function buildHrContractDetailHTML(c) {
   const terminateProbationBtn = (c.contractType === 'PROBATION' && ['DRAFT', 'ACTIVE'].includes(c.status))
     ? `<button type="button" data-op="terminateProbationContract" data-arg0="${c.id}" class="bg-orange-600 text-white px-3 py-1.5 rounded font-semibold hover:bg-orange-700">✏️ Chấm Dứt Thử Việc</button>`
     : '';
-  const deleteBtn = currentUser?.perms?.admin
-    ? `<button type="button" data-op="deleteHrContractRecord" data-arg0="${c.id}" class="bg-gray-500 text-white px-3 py-1.5 rounded font-semibold hover:bg-gray-600">🗑️ Xoá (Admin)</button>`
+  const deleteBtn = c.status === 'DRAFT' && currentUser?.perms?.hrContractManage
+    ? `<button type="button" data-op="deleteHrContractRecord" data-arg0="${c.id}" class="bg-gray-500 text-white px-3 py-1.5 rounded font-semibold hover:bg-gray-600">🗑️ Xoá Bản Nháp</button>`
     : '';
 
   return `
@@ -806,7 +806,7 @@ async function submitHrContractAmendment(id) {
 }
 
 async function deleteHrContractRecord(id) {
-  if (!confirm('Xoá vĩnh viễn hợp đồng này? Không thể hoàn tác.')) return;
+  if (!confirm('Xoá hợp đồng nháp này?')) return;
   try {
     await callRecordAction('laborContracts', id, 'delete', {});
     DB.laborContracts = (DB.laborContracts || []).filter(c => c.id !== Number(id));

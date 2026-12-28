@@ -75,7 +75,8 @@ stubModule('lib/recordStore', {
   withAppLock: async (key, fn) => fn(), getTrashItems: async () => [], isUniqueConstraintViolation: () => false
 });
 stubModule('lib/employeeProfile', { ensureDraftProfile: () => {} });
-stubModule('lib/laborContract', {});
+const realLaborContract = require('../lib/laborContract'); // luật chặn xoá Onboarding của người đã đi làm (v33.24): dùng hàm thật
+stubModule('lib/laborContract', { assertCanDropOnboarding: realLaborContract.assertCanDropOnboarding });
 stubModule('lib/laborContractImport', {});
 stubModule('lib/laborContractCreateImport', {});
 stubModule('lib/hrProcessOnboardingCreate', { createOnboardingProcessRecord: () => {} });
@@ -225,4 +226,4 @@ async function main() {
   }
 }
 
-main().then(() => process.exit(0)).catch(err => { console.error(err); process.exit(1); });
+main().then(() => process.exit(process.exitCode || 0)).catch(err => { console.error(err); process.exit(1); });

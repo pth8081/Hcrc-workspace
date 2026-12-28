@@ -107,7 +107,7 @@ async function renderSecondaryPositionQuickEditor(username) {
     const res = await fetch(`/api/hr-profile/secondary-position-options?username=${encodeURIComponent(username)}`);
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Lỗi tải danh sách vị trí');
-    const items = (data.positions || []).map(p => ({ value: encodeWfPositionPair(p), label: wfPositionPairLabel(p) }));
+    const items = (data.positions || []).map(p => ({ value: encodeWfPositionPair(p), label: wfPositionPairLabel(p) + (data.self ? ` · ${p.grade || 'chưa khai cấp'}${p.level === 'OK' || data.self.above ? '' : ' 🔒'}` : '') }));
     const selected = (data.current || []).map(p => encodeWfPositionPair(p));
     if (pickerEl) pickerEl.innerHTML = '';
     renderMultiSelectDropdown('uSecondaryPositionManagePicker', items, selected, {
@@ -117,6 +117,7 @@ async function renderSecondaryPositionQuickEditor(username) {
       hoverClass: 'hover:bg-teal-50'
     });
     if (saveBtn) saveBtn.classList.remove('hidden');
+    if (data.self && noteEl) noteEl.innerHTML = secondarySelfNoteHTML(data.self);
   } catch (err) {
     if (pickerEl) pickerEl.innerHTML = `<p class="text-[11px] text-red-600">⛔ ${escapeHtml(err.message)}</p>`;
   }

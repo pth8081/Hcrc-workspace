@@ -169,9 +169,11 @@ function renderHrProfileModule() {
 
 // ===================== Chức Vụ (chọn từ Cơ Cấu Tổ Chức) =====================
 // Nạp 1 lần/phiên khi mở module (HR/admin) — mirror populateSystemUsersDatalist() (module-bienbanhop.js).
+let _hrpfPositionOptions = [], _hrpfPositionSelf = null; // kèm cấp từng vị trí và quyền tự gán của mình (v33.24)
 async function populateHrpfPositionDatalist() {
   try {
     const data = await hrProfileApiCall('GET', '/api/hr-profile/position-options');
+    _hrpfPositionOptions = data.positions || []; _hrpfPositionSelf = data.self || null;
     sddSetOptions('hrpfPositionDatalist', (data.positions || []).map(p => ({ value: p.positionKey, label: `${p.label} (${p.positionKey})` })));
   } catch (err) {
     // Im lặng bỏ qua (VD chưa có bản Cơ Cấu Tổ Chức nào áp dụng) — ô Chức Vụ vẫn hiện, chỉ không gợi ý gì.
@@ -882,7 +884,8 @@ async function confirmHrpfRehire() {
   const newStartDate = document.getElementById('hrpfRehireNewStartDate').value;
   if (!newStartDate) return alert('⛔ Vui lòng nhập Ngày bắt đầu làm việc lại.');
   try {
-    await hrProfileApiCall('POST', `/api/hr-profile/by-code/${encodeURIComponent(employeeCode)}/rehire`, { newStartDate });
+    const { accountNote } = await hrProfileApiCall('POST', `/api/hr-profile/by-code/${encodeURIComponent(employeeCode)}/rehire`, { newStartDate });
+    if (accountNote) alert(`🔒 ${accountNote}`);
     alert(`✅ Đã tái tuyển hồ sơ ${employeeCode} — chuyển lại "Đang làm việc", giữ nguyên Mã NV + lịch sử cũ.\n\nNhớ vào Hợp Đồng Lao Động tạo hợp đồng MỚI (Thử việc) với đúng Ngày hiệu lực = ${newStartDate} để thâm niên/mốc tăng lương tính đúng từ đợt làm việc mới.`);
     closeHrpfCreateModal();
     loadHrProfileManageList();
@@ -1939,13 +1942,14 @@ function renderHrpfProfileForm(profile, { scope, readOnly, selfVisibleFields } =
   </div>`;
 
   // Kỷ luật (10/2026, theo yêu cầu người dùng, đối chiếu mục "Số kỷ luật" ở mẫu Excel Bao_cao_thang) —
+  // v33.24: hồ sơ của chính mình thì Kỷ luật, Bổ nhiệm/Điều động chỉ xem và không gửi lên (máy chủ cấm tự ghi, trước đây chặn luôn cả lần lưu).
   // CHỈ scope MANAGE (HR/admin), KHÔNG BAO GIỜ hiện ở scope ME — gợi ý Loại kỷ luật từ DB.disciplinaryTypes.
   const disciplinaryBlock = scope !== 'MANAGE' ? '' : `<div class="mt-3 pt-3 border-t">
     <div class="flex items-center justify-between mb-1">
       <label class="block text-[11px] font-semibold text-gray-500">⚠️ Kỷ luật</label>
-      ${isReadOnly ? '' : '<button type="button" data-op="addHrpfDisciplinaryRow" class="text-[11px] font-bold text-teal-700 hover:underline">+ Thêm dòng</button>'}
+      ${isReadOnly || ownInManage ? '' : '<button type="button" data-op="addHrpfDisciplinaryRow" class="text-[11px] font-bold text-teal-700 hover:underline">+ Thêm dòng</button>'}
     </div>
-    <div id="hrpfDisciplinaryRows" class="space-y-1">${isReadOnly
+    <div ${ownInManage ? '' : 'id="hrpfDisciplinaryRows" '}class="space-y-1">${isReadOnly || ownInManage
       ? ((profile.disciplinaryActions || []).length ? (profile.disciplinaryActions || []).map(hrpfDisciplinaryRowReadOnlyHtml).join('') : '<p class="text-xs text-gray-400 italic">Không có.</p>')
       : (profile.disciplinaryActions || []).map(hrpfDisciplinaryRowHtml).join('')}</div>
   </div>`;
@@ -1955,9 +1959,9 @@ function renderHrpfProfileForm(profile, { scope, readOnly, selfVisibleFields } =
   const transfersBlock = scope !== 'MANAGE' ? '' : `<div class="mt-3 pt-3 border-t">
     <div class="flex items-center justify-between mb-1">
       <label class="block text-[11px] font-semibold text-gray-500">🔀 Bổ nhiệm/Điều động</label>
-      ${isReadOnly ? '' : '<button type="button" data-op="addHrpfTransferRow" class="text-[11px] font-bold text-teal-700 hover:underline">+ Thêm dòng</button>'}
+      ${isReadOnly || ownInManage ? '' : '<button type="button" data-op="addHrpfTransferRow" class="text-[11px] font-bold text-teal-700 hover:underline">+ Thêm dòng</button>'}
     </div>
-    <div id="hrpfTransferRows" class="space-y-1">${isReadOnly
+    <div ${ownInManage ? '' : 'id="hrpfTransferRows" '}class="space-y-1">${isReadOnly || ownInManage
       ? ((profile.transfers || []).length ? (profile.transfers || []).map(hrpfTransferRowReadOnlyHtml).join('') : '<p class="text-xs text-gray-400 italic">Không có.</p>')
       : (profile.transfers || []).map(hrpfTransferRowHtml).join('')}</div>
   </div>`;
@@ -1974,8 +1978,9 @@ function renderHrpfProfileForm(profile, { scope, readOnly, selfVisibleFields } =
   const secondaryPositionsBlock = scope !== 'MANAGE' ? '' : `<div class="mt-3 pt-3 border-t">
     <div class="flex items-center justify-between mb-1">
       <label class="block text-[11px] font-semibold text-gray-500">🏷️ Vị Trí Kiêm Nhiệm</label>
-      ${isReadOnly ? '' : '<button type="button" data-op="addHrpfSecondaryPositionRow" class="text-[11px] font-bold text-teal-700 hover:underline">+ Thêm vị trí</button>'}
+      ${isReadOnly || (ownInManage && !currentUser.perms?.hrSecondarySelfAssign) ? '' : '<button type="button" data-op="addHrpfSecondaryPositionRow" class="text-[11px] font-bold text-teal-700 hover:underline">+ Thêm vị trí</button>'}
     </div>
+    ${ownInManage && !isReadOnly ? secondarySelfNoteHTML({ allowed: !!currentUser.perms?.hrSecondarySelfAssign, above: !!currentUser.perms?.hrSecondarySelfAssignAbove, mine: _hrpfPositionSelf?.mine }) : ''}
     <div id="hrpfSecondaryPositionRows" class="space-y-1">${isReadOnly
       ? ((profile.secondaryPositions || []).length ? (profile.secondaryPositions || []).map(hrpfSecondaryPositionRowReadOnlyHtml).join('') : '<p class="text-xs text-gray-400 italic">Không có.</p>')
       : (profile.secondaryPositions || []).map(hrpfSecondaryPositionRowHtml).join('')}</div>
@@ -2089,13 +2094,21 @@ function hrpfSecondaryPositionRowReadOnlyHtml(item) {
     ${it.note ? `<div class="text-gray-500">${escapeHtml(it.note)}</div>` : ''}
   </div>`;
 }
+// Hồ sơ của chính mình: ghi cấp của vị trí vừa chọn. Máy chủ kiểm lại khi lưu.
+function hrpfSecondaryLevelNote(row, positionKey) {
+  row.querySelector('.hrpf-secpos-level')?.remove();
+  const p = _hrpfPositionOptions.find(x => x.positionKey === positionKey);
+  if (!p || !_hrpfPositionSelf || _hrpfManageDetailProfile?.username !== currentUser?.username) return;
+  const ok = p.level === 'OK' || _hrpfPositionSelf.above, text = `Cấp ${p.grade || 'chưa khai'}: ${p.level === 'OK' ? 'ngang cấp hoặc thấp hơn cấp của bạn' : `${p.level === 'HIGHER' ? 'cao hơn cấp của bạn' : 'không so được với cấp của bạn'}${ok ? ', bạn có quyền Vượt Cấp' : ', cần quyền Tự Gán Kiêm Nhiệm Vượt Cấp'}`}`;
+  row.insertAdjacentHTML('beforeend', `<p class="hrpf-secpos-level text-[11px] font-semibold ${ok ? 'text-emerald-700' : 'text-red-600'}">${ok ? '✅' : '🔒'} ${escapeHtml(text)}</p>`);
+}
 function addHrpfSecondaryPositionRow() {
   document.getElementById('hrpfSecondaryPositionRows').insertAdjacentHTML('beforeend', hrpfSecondaryPositionRowHtml(null));
 }
 function resolveHrpfSecondaryPositionInput(inputEl) {
   const positionKey = resolveHrpfPositionKeyFromLabel(inputEl.value);
   const row = inputEl.closest('.hrpf-secondaryPosition-row');
-  if (row) row.querySelector('.hrpf-secpos-key').value = positionKey;
+  if (row) { row.querySelector('.hrpf-secpos-key').value = positionKey; hrpfSecondaryLevelNote(row, positionKey); }
 }
 
 function hrpfDependentRowHtml(d) {

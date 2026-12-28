@@ -3,7 +3,7 @@
 //   Quản lý : GET /staff?month[&format=xlsx] ; GET /reviews/:id ; PUT /reviews/:id/score ; POST /reviews/:id/plan {action, reason} ; POST /reviews/:id/approve ; POST /reviews/:id/return {kind: MORE|REJECT, reason}
 //   Nhật ký : GET /events?month&scope=me|staff ; POST /events {employeeCode, date, code, percent, note} ; DELETE /events/:id ; POST /events/:id/decide {ok, reason} | request-info {comment} | supplement {answer} (mã khen thưởng) ; GET /events/export?month ; POST /events/parse?month (file) ; POST /events/import {month, rows} (quy tắc: lib/kpiEvents.js)
 //   Excel   : GET /template?month ; GET /reviews/:id/export ; POST /parse (một file) ; POST /import {month, employeeCode, rev, ...}
-//   Kỳ KPI  : GET|POST /periods ; GET|PUT|DELETE /periods/:month/:block ; POST /periods/:month/:block/open|lock|reopen ; /periods/:month/:block/flow (ai đánh giá ai trong kỳ, giống /api/kpi-flow). Quy tắc: lib/kpiPeriod.js
+//   Kỳ KPI  : GET|POST /periods ; GET|PUT|DELETE /periods/:month/:block ; POST /periods/:month/:block/open|lock|reopen ; /periods/:month/:block/flow (ai đánh giá ai trong kỳ, giống /flow) ; /flow (người đánh giá chung). Quy tắc: lib/kpiPeriod.js
 //   Báo cáo : GET /report?month&block&dept=..&code=..&grade[&format=xlsx] (lib/kpiReport.js) ; Điều chỉnh của Nhân Sự: gửi kèm approve {adjust}, hoặc POST /reviews/:id/adjust khi phiếu đã hoàn tất
 //   Kỳ dài  : GET /period?year&part=H1|H2|YEAR&scope=me|direct|upper[&format=xlsx] ; Cấu hình: GET|PUT /config
 // rev: số lần sửa của phiếu; bản trên màn hình cũ hơn thì báo 409, không ghi đè.
@@ -383,7 +383,7 @@ router.post('/periods/:month/:block/:action(open|lock|reopen)', wrap('/periods/:
 }));
 // Người phê duyệt của riêng kỳ này: cùng màn hình, cùng quy tắc với Cấu Hình Đánh Giá KPI.
 const periodFlow = buildFlowRouter({
-  path: '/api/kpi-review/periods/flow', name: 'Kỳ KPI', nameOf: (req) => `${req.kpiPeriod.month} ${req.kpiPeriod.block}`, logModule: 'SYSTEM', words: kpiFlow.WORDS, context: kpiFlow.context, hrPick: kpiFlow, gapText: (steps) => `Cấp ${steps} chưa có ai đánh giá, nhân viên chưa gửi được phiếu`,
+  path: '/api/kpi-review/periods/flow', name: 'Kỳ KPI', nameOf: (req) => `${req.kpiPeriod.month} ${req.kpiPeriod.block}`, logModule: 'SYSTEM', words: kpiFlow.WORDS, context: kpiFlow.context, hrPick: kpiFlow, titleRules: true, gapText: (steps) => `Cấp ${steps} chưa có ai đánh giá, nhân viên chưa gửi được phiếu`,
   access: (u) => (isStaff(u) ? null : 'Bạn không có quyền xem kỳ KPI'), canEdit: (u, req) => isHr(u) && req.kpiPeriod.row.status !== 'LOCKED', block: (req) => req.kpiPeriod.block, read: async (req) => req.kpiPeriod.row.flow,
   write: async (req, fn) => { const { month, block } = req.kpiPeriod; let saved; await changePeriods((list) => { const next = period.setFlow(list, month, block, fn, req.freshUser, now()); saved = period.find(next, month, block).flow; return next; }); return saved; },
   // Đánh dấu dòng khác với kỳ liền trước cùng khối, chưa có kỳ trước thì so với cấu hình chung.
@@ -392,8 +392,8 @@ const periodFlow = buildFlowRouter({
 periodFlow.router.get('/check', periodFlow.wrap('/check', async (req, res) => { const person = (req.allUsers || []).find(u => u.username === String(req.query.username || '')); if (!person) throw new HttpError(404, 'Không tìm thấy nhân viên'); res.json(kpiFlow.checkOf(person, kpiFlow.context(req.kpiPeriod.row.flow, req.allUsers), await getAppDataValue('employeeProfiles'))); }));
 router.use('/periods/:month/:block/flow', async (req, res, next) => { try { const { month, block } = keyFrom(req), list = period.listOf(await getAppDataValue(period.CONFIG_KEY)); req.kpiPeriod = { month, block, list, row: period.must(list, month, block) }; next(); } catch (err) { sendCatchError(res, err, 'KPI flow'); } }, periodFlow.router);
 
-// Người đánh giá chung, dùng khi tạo kỳ mới: cùng dữ liệu với Cơ Cấu Tổ Chức > Cấu Hình Đánh Giá KPI (routes/kpiFlow.js).
-const commonFlow = buildFlowRouter({ path: '/api/kpi-review/flow', key: kpiFlow.CONFIG_KEY, name: 'Cấu Hình Đánh Giá KPI', logModule: 'SYSTEM', words: kpiFlow.WORDS, context: kpiFlow.context, hrPick: kpiFlow, gapText: (steps) => `Cấp ${steps} chưa có ai đánh giá, nhân viên chưa gửi được phiếu`, access: (u) => (isStaff(u) ? null : 'Bạn không có quyền xem cấu hình KPI'), canEdit: canConfig });
+// Người đánh giá chung, dùng khi tạo kỳ mới. Từ v33.25 đây là chỗ khai duy nhất.
+const commonFlow = buildFlowRouter({ path: '/api/kpi-review/flow', key: kpiFlow.CONFIG_KEY, name: 'Cấu Hình Đánh Giá KPI', logModule: 'SYSTEM', words: kpiFlow.WORDS, context: kpiFlow.context, hrPick: kpiFlow, titleRules: true, gapText: (steps) => `Cấp ${steps} chưa có ai đánh giá, nhân viên chưa gửi được phiếu`, access: (u) => (isStaff(u) ? null : 'Bạn không có quyền xem cấu hình KPI'), canEdit: canConfig });
 commonFlow.router.get('/check', commonFlow.wrap('/check', async (req, res) => { const person = (req.allUsers || []).find(u => u.username === String(req.query.username || '')); if (!person) throw new HttpError(404, 'Không tìm thấy nhân viên'); res.json(kpiFlow.checkOf(person, kpiFlow.context(await getAppDataValue(kpiFlow.CONFIG_KEY), req.allUsers), await getAppDataValue('employeeProfiles'))); }));
 router.use('/flow', commonFlow.router);
 

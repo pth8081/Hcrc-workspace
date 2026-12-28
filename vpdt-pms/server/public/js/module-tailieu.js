@@ -304,15 +304,17 @@ function onDocUpdateTargetChange() {
 // người có quyền này (loadDocsScoped(), routes/data.js) — client chỉ lọc published === true rồi hiện,
 // không tự ý mở rộng phạm vi (cùng nguyên tắc "client chỉ RENDER" như renderDocs() ngay dưới).
 function renderPublishedDocsHub() {
+  document.getElementById('docReportWrap')?.classList.toggle('hidden', !canManageDocPublish(currentUser));
   const wrap = document.getElementById('publishedDocsHubWrap');
   if (!wrap) return;
-  const canSee = !!(currentUser?.perms?.admin || currentUser?.perms?.docViewPublished);
+  const mine = (d) => d.published && (d.publishLimited ? docPublishedForMe(d) : !!(currentUser?.perms?.admin || currentUser?.perms?.docViewPublished)); // bản giới hạn: người trong phạm vi không cần quyền xem chung
+  const canSee = !!(currentUser?.perms?.admin || currentUser?.perms?.docViewPublished) || (DB.docs || []).some(mine);
   wrap.classList.toggle('hidden', !canSee);
   if (!canSee) return;
 
   const keyword = (document.getElementById('publishedDocsHubKeyword')?.value || '').toLowerCase().trim();
   const published = (DB.docs || [])
-    .filter(d => d.published)
+    .filter(mine)
     .filter(d => !keyword || matchesAnyKeyword([d.displayCode || d.code, d.title, d.dept], null, keyword))
     .sort((a, b) => (b.id || 0) - (a.id || 0));
 
@@ -328,7 +330,7 @@ function renderPublishedDocsHub() {
       <td class="border p-2">${escapeHtml(d.title)}</td>
       <td class="border p-2">${escapeHtml(d.dept)}</td>
       <td class="border p-2 text-center font-bold text-purple-700">${escapeHtml(d.ver)}</td>
-      <td class="border p-2 text-xs text-gray-500">${escapeHtml(d.createdAt || '')}</td>
+      <td class="border p-2 text-xs text-gray-500">${escapeHtml(d.publishedAt || d.createdAt || '')}</td>
       <td class="border p-2 text-center"><button type="button" data-op="viewDocDetails" data-arg0="${d.id}" data-arg1="${d.id}" class="px-2 py-1 bg-blue-600 text-white rounded text-[11px] font-bold hover:bg-blue-700">👁️ Xem Chi Tiết</button></td>
     </tr>
   `).join('');
@@ -485,7 +487,7 @@ function buildDocRowHTML(doc, { versionCount = 0, isExpanded = false, isChild = 
         <div class="flex items-start gap-2">
           ${docThumbHTML(doc)}
           <div class="min-w-0">
-            <div class="font-bold text-gray-800">${escapeHtml(doc.title)}${doc.published ? ' <span class="px-1.5 py-0.5 bg-emerald-100 text-emerald-700 rounded-full text-[10px] font-bold align-middle">📣 Đã Phát Hành</span>' : ''}</div>
+            <div class="font-bold text-gray-800">${escapeHtml(doc.title)}${doc.published ? ' <span class="px-1.5 py-0.5 bg-emerald-100 text-emerald-700 rounded-full text-[10px] font-bold align-middle">📣 Đã Phát Hành' + (doc.publishLimited ? ' (giới hạn)' : '') + '</span>' : ''}</div>
             <div class="text-xs text-gray-500 line-clamp-2 mt-0.5">${escapeHtml(doc.summary)}</div>
           </div>
         </div>
@@ -496,7 +498,7 @@ function buildDocRowHTML(doc, { versionCount = 0, isExpanded = false, isChild = 
       <td class="border p-2">${progressBadge}</td>
       <td class="border p-2 text-center space-x-1">
         ${(() => {
-          const canDownload = (doc.fileUrl || doc.fileData) && canDownloadFile(currentUser, 'doc', doc.dept, doc.uploader, doc.published);
+          const canDownload = (doc.fileUrl || doc.fileData) && canDownloadFile(currentUser, 'doc', doc.dept, doc.uploader, docPublishedForMe(doc));
           const secondaryOptions = [];
           let primaryBtnHTML;
           if (canApprove) {
@@ -522,7 +524,7 @@ function buildDocRowHTML(doc, { versionCount = 0, isExpanded = false, isChild = 
           if (canDownload) secondaryOptions.push({ value: 'download', label: '⬇️ Tải' });
           // "Phát Hành" (10/2026, "6-module") — RIÊNG TỪNG bản ghi version (đúng hàng này).
           if (canManageDocPublish(currentUser, doc)) {
-            if (doc.published) secondaryOptions.push({ value: 'unpublish', label: '↩️ Hủy Phát Hành' });
+            if (doc.published) secondaryOptions.push({ value: 'audience', label: '✏️ Đổi Người Được Xem' }, { value: 'unpublish', label: '↩️ Hủy Phát Hành' });
             else if (doc.status === 'APPROVED') secondaryOptions.push({ value: 'publish', label: '🚀 Phát Hành' });
           }
           if (currentUser.perms?.admin) secondaryOptions.push({ value: 'delete', label: '🗑️ Xóa' });
@@ -546,6 +548,7 @@ function runDocAction(id, action) {
     case 'editDraft': openBosungEditModal('docs', id); break;
     case 'download': downloadDocFile(id); break;
     case 'publish': publishDocAction(id); break;
+    case 'audience': editDocAudience(id); break;
     case 'unpublish': unpublishDocAction(id); break;
     case 'delete': deleteDocAction(id); break;
   }
@@ -554,28 +557,11 @@ function runDocAction(id, action) {
 // "Phát Hành" tài liệu (10/2026, "6-module") — publishDoc()/unpublishDoc() (lib/recordActions.js) tự
 // kiểm quyền docPublish + trạng thái APPROVED. RIÊNG TỪNG bản ghi version (id ở đây là id của ĐÚNG
 // version đang thao tác trong modal "Chi Tiết Tài Liệu", không phải id của bản gốc).
-function publishDocAction(id) {
-  const doc = DB.docs.find(d => d.id === id);
-  if (!doc) return;
-  showConfirmModal({
-    title: 'Phát Hành Tài Liệu',
-    bodyHTML: `Bạn có chắc chắn muốn phát hành phiên bản <b>${escapeHtml(doc.displayCode || doc.code)} (v${escapeHtml(doc.ver)})</b>? Sau khi phát hành, MỌI người có quyền "Xem/Tải tài liệu đã phát hành" sẽ xem/tải được, bất kể phòng ban/quy trình duyệt.`,
-    confirmLabel: 'Phát Hành',
-    onConfirm: async () => {
-      let result;
-      try {
-        result = await callRecordAction('docs', id, 'publish', {});
-      } catch (err) { return alert(`⛔ ${err.message}`); }
-      const idx = DB.docs.findIndex(d => d.id === id);
-      if (idx !== -1) DB.docs[idx] = result.item;
-      logSystemAction('DOC', 'PUBLISH_DOC', `Phát hành tài liệu [${result.item.code}]`, 'SUCCESS', result.item.code);
-      renderDocs();
-      viewDocDetails(id);
-    }
-  });
-}
+// publishDocAction(), editDocAudience(): module-tailieu-phathanh.js (chọn người được xem, v33.25).
 function unpublishDocAction(id) {
-  const doc = DB.docs.find(d => d.id === id);
+  id = Number(id);
+  // Bấm từ tab Báo Cáo thì bản đó có thể không nằm trong danh sách mình xem được.
+  const doc = DB.docs.find(d => d.id === id) || drp.data?.published.find(d => d.id === id);
   if (!doc) return;
   showConfirmModal({
     title: 'Hủy Phát Hành Tài Liệu',
@@ -590,7 +576,8 @@ function unpublishDocAction(id) {
       if (idx !== -1) DB.docs[idx] = result.item;
       logSystemAction('DOC', 'UNPUBLISH_DOC', `Hủy phát hành tài liệu [${result.item.code}]`, 'SUCCESS', result.item.code);
       renderDocs();
-      viewDocDetails(id);
+      if (!document.getElementById('docDetailModal').classList.contains('hidden')) viewDocDetails(id);
+      if (document.getElementById('docReportWrap')?.offsetParent) loadDocReport();
     }
   });
 }
@@ -2136,16 +2123,16 @@ function viewDocDetails(anyDocId, highlightVersionId) {
     } else {
       approverHTML = `<span class="text-gray-400 italic">Chưa duyệt</span>`;
     }
-    const canDL = (v.fileUrl || v.fileData) && canDownloadFile(currentUser, 'doc', v.dept, v.uploader, v.published);
+    const canDL = (v.fileUrl || v.fileData) && canDownloadFile(currentUser, 'doc', v.dept, v.uploader, docPublishedForMe(v));
     // "Phát Hành" (10/2026, "6-module") — RIÊNG TỪNG bản ghi version, không lan sang version khác.
     const canManagePublish = canManageDocPublish(currentUser, v);
     const publishBtnHTML = canManagePublish
       ? (v.published
-          ? `<button type="button" data-op="unpublishDocAction" data-arg0="${v.id}" class="px-2 py-1 bg-amber-600 text-white rounded text-[11px] font-bold hover:bg-amber-700 ml-1">↩️ Hủy Phát Hành</button>`
+          ? `<button type="button" data-op="editDocAudience" data-arg0="${v.id}" class="px-2 py-1 bg-teal-700 text-white rounded text-[11px] font-bold hover:bg-teal-800 ml-1">✏️ Người Xem</button><button type="button" data-op="unpublishDocAction" data-arg0="${v.id}" class="px-2 py-1 bg-amber-600 text-white rounded text-[11px] font-bold hover:bg-amber-700 ml-1">↩️ Hủy Phát Hành</button>`
           : (v.status === 'APPROVED' ? `<button type="button" data-op="publishDocAction" data-arg0="${v.id}" class="px-2 py-1 bg-emerald-600 text-white rounded text-[11px] font-bold hover:bg-emerald-700 ml-1">🚀 Phát Hành</button>` : ''))
       : '';
     const publishedBadgeHTML = v.published
-      ? `<div class="mt-1"><span class="px-1.5 py-0.5 bg-emerald-100 text-emerald-700 rounded-full text-[10px] font-bold">📣 Đã Phát Hành</span></div>`
+      ? `<div class="mt-1"><span class="px-1.5 py-0.5 bg-emerald-100 text-emerald-700 rounded-full text-[10px] font-bold">📣 Đã Phát Hành${v.publishLimited ? ' (giới hạn)' : ''}</span></div>`
       : '';
     // Trước đây customData (trường tuỳ biến bắt buộc nhập lúc upload — collectDynamicFieldsData('DOC'),
     // validateRequiredCustomData ở server) không hiển thị lại ở bất kỳ đâu của module Tài Liệu, khác

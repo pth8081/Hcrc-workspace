@@ -664,6 +664,8 @@ const PERM_KEY_VN_LABELS = {
   "hrProfileManage": "Nhân Sự — 🗂️ Quản Lý Hồ Sơ Nhân Sự (HR — xem/sửa đầy đủ, liên kết tài khoản)",
   "hrProfileView": "Nhân Sự — 👁️ Xem Hồ Sơ Nhân Sự Cấp Dưới (quản lý trực tiếp)",
   "hrSecondaryPositionManage": "Nhân Sự — 🏷️ Gán Vị Trí Kiêm Nhiệm (riêng, không cần quyền Hồ Sơ Nhân Sự khác)",
+  "hrSecondarySelfAssign": "Nhân Sự — 👤 Tự Gán Kiêm Nhiệm Cho Chính Mình (ngang cấp hoặc thấp hơn)",
+  "hrSecondarySelfAssignAbove": "Nhân Sự — ⬆️ Tự Gán Kiêm Nhiệm Vượt Cấp",
   "hrReportView": "Nhân Sự — 📊 Xem Báo Cáo Nhân Sự (không kèm 2 quyền Quản Lý ở trên)",
   "hrShiftRosterManage": "Nhân Sự — 📅 Lập Lịch Phân Ca (Quản Lý Siêu Thị)",
   "hrShiftRosterImport": "Nhân Sự — 📤 Up Lịch Phân Ca Bằng File (Giám Đốc Siêu Thị)",
@@ -779,7 +781,6 @@ const PERM_KEY_VN_LABELS = {
   "moduleAccess.officeSuaChua": "Quyền Vào Module — Tổng Hợp > Sửa Chữa",
   "moduleAccess.orgChart": "Quyền Vào Module — Nhân Sự > Cơ Cấu Tổ Chức",
   "moduleAccess.orgChartDiagram": "Quyền Vào Module — Nhân Sự > Cơ Cấu Tổ Chức > Sơ Đồ",
-  "moduleAccess.orgChartKpi": "Quyền Vào Module — Nhân Sự > Cơ Cấu Tổ Chức > KPI",
   "moduleAccess.orgChartTree": "Quyền Vào Module — Nhân Sự > Cơ Cấu Tổ Chức > Cây",
   // Mục 0 (10/2026): "payment" TRƯỚC ĐÂY vắng mặt khỏi BUSINESS_MODULES — xem chú thích đầy đủ tại entry
   // 'payment' trong BUSINESS_MODULES (core.js)/canAccessPaymentModule().

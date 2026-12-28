@@ -259,6 +259,30 @@ function nextContractTypeAndRenewal(prevType, prevRenewalIndex) {
 // templateId=15 "Ra quyết định: ký chính thức/gia hạn/chấm dứt" hoàn thành, kèm body.decision.
 // Trả về { closedContract, nextContractPayload } — closedContract là contract đã mutate tại chỗ (đóng
 // lại), nextContractPayload là bản ghi MỚI cần insert (null nếu TERMINATE, không tạo hợp đồng kế tiếp).
+// Trước khi ghi quyết định sau thử việc: hợp đồng phải ở đúng trạng thái, nếu không quyết định ghi xong mà hợp đồng không đổi (v33.24).
+// Hợp đồng mà quyết định sau thử việc tác động: của quy trình này, hoặc hợp đồng Thử Việc tạo tay (không gắn quy trình) đang hiệu lực của cùng mã.
+function findProbationToDecide(contracts, process) {
+  const own = findLatestContractForProcess(contracts, process.id); if (own?.status === 'ACTIVE') return own;
+  const code = normalizeEmployeeCodeForMatch(process.employeeCode);
+  return (contracts || []).find(c => code && !c.hrProcessId && c.contractType === 'PROBATION' && c.status === 'ACTIVE' && normalizeEmployeeCodeForMatch(c.employeeCode) === code) || own;
+}
+function assertCanDecideProbation(contracts, process, decision) {
+  const own = findProbationToDecide(contracts, process);
+  if (own?.status === 'ACTIVE') return;
+  const other = findActiveContractByEmployeeCode(contracts, process.employeeCode);
+  if (other && decision === 'TERMINATE') throw new HttpError(409, `Nhân viên này đang có hợp đồng [${other.code || other.id}] hiệu lực, không phải hợp đồng thử việc. Cho nghỉ thì tạo Offboarding`);
+  if (other) return; // đã ký chính thức bằng tay từ trước
+  if (own?.status === 'DRAFT') throw new HttpError(409, decision === 'TERMINATE' ? 'Hợp đồng thử việc còn ở dạng Nháp. Người đã đi làm thì dùng nút "Chấm Dứt Thử Việc", người chưa đi làm thì dùng nút Huỷ quy trình' : 'Hợp đồng thử việc còn ở dạng Nháp. Vào Hợp Đồng Lao Động kích hoạt hợp đồng rồi mới ra quyết định');
+  if (decision !== 'TERMINATE') throw new HttpError(409, 'Nhân viên này không có hợp đồng thử việc đang hiệu lực. Vào Hợp Đồng Lao Động tạo và kích hoạt hợp đồng rồi mới ra quyết định');
+}
+// Huỷ hoặc xoá Onboarding của người đã đi làm sẽ đóng hợp đồng mà hồ sơ vẫn "Đang làm": hướng sang nút đúng. Đang hẹn ngày nghỉ thì dọn quy trình được.
+function assertCanDropOnboarding(contracts, process, profiles) {
+  if (process.processType !== 'ONBOARDING') return;
+  const code = normalizeEmployeeCodeForMatch(process.employeeCode), profile = (profiles || []).find(p => normalizeEmployeeCodeForMatch(p.employeeCode) === code);
+  if (!profile || !['ACTIVE', 'ON_LEAVE'].includes(profile.status)) return;
+  const live = (contracts || []).find(c => c.hrProcessId === process.id && ['DRAFT', 'ACTIVE'].includes(c.status) && c.endPlan?.state !== 'WAIT_END'); if (!live) return;
+  throw new HttpError(409, `Nhân viên này đã đi làm và hợp đồng [${live.code || live.id}] còn hiệu lực. ${live.contractType === 'PROBATION' ? 'Nếu cho nghỉ thì dùng "Chấm Dứt Thử Việc"' : 'Nếu cho nghỉ thì tạo Offboarding hoặc đóng hợp đồng'}. Nếu vẫn làm việc thì hoàn thành nốt checklist`);
+}
 function applyPostProbationDecision(contract, decision, existingList, actorUsername) {
   if (!contract) throw new HttpError(404, 'Không tìm thấy hợp đồng thử việc đang hiệu lực của quy trình này');
   if (contract.status !== 'ACTIVE') throw new HttpError(409, 'Hợp đồng thử việc không ở trạng thái đang hiệu lực (có thể đã được xử lý quyết định trước đó)');
@@ -605,7 +629,7 @@ function assertValidManualStatusTransition(currentStatus, nextStatus) {
 module.exports = {
   CONTRACT_TYPES, STATUSES, POST_PROBATION_DECISIONS, MANUAL_EDITABLE_FIELDS, ALLOWANCE_FIELDS, ALLOWANCE_FIELD_LABELS,
   INCOME_FIELDS, INCOME_FIELD_LABELS, PROBATION_SALARY_RATES,
-  canManageContracts, assertNotSelfDecidingLaborContract, findContractsByEmployeeCode, findActiveContractByEmployeeCode, findLatestContractForProcess,
+  canManageContracts, assertNotSelfDecidingLaborContract, findContractsByEmployeeCode, findActiveContractByEmployeeCode, findLatestContractForProcess, assertCanDecideProbation, findProbationToDecide, assertCanDropOnboarding,
   generateContractCode, defaultContract,
   buildProbationDraftPayload, applyActivateProbation, applyPostProbationDecision, applyOffboardingTermination,
   applyOnboardingCancelTermination, terminateProbationContract,

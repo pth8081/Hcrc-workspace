@@ -452,6 +452,8 @@ function computeEmployeePayslip(employeeCode, period, appData, rateConfig) {
     employeeCode, employeeUsername: workModelInfo.user?.username || profile?.username || null,
     contractId: contract.id, dept: contract.dept || workModelInfo.dept || null, workModel: workModelInfo.workModel,
     workDays, standardDays, unpaidDays, bhxhDays,
+    // Hồ sơ "Nghỉ dài hạn" mà đơn nghỉ không trừ đủ tháng: lương vẫn tính phần còn lại, kế toán phải xác nhận trước khi gửi duyệt (v33.24).
+    ...(profile?.status === 'ON_LEAVE' && unpaidDays + bhxhDays < standardDays ? { longLeave: { from: profile.currentWorkStatusFrom || '', to: profile.currentWorkStatusTo || '', offDays: unpaidDays + bhxhDays, standardDays } } : {}),
     details, grossIncome: Math.round(grossIncome), totalDeduction: Math.round(totalDeduction),
     netPay: Math.round(grossIncome - totalDeduction)
   };
@@ -465,6 +467,7 @@ function defaultPayslip(period, computed) {
     dept: computed.dept, workModel: computed.workModel,
     workDays: computed.workDays, standardDays: computed.standardDays, unpaidDays: computed.unpaidDays, bhxhDays: computed.bhxhDays || 0,
     details: computed.details, grossIncome: computed.grossIncome, totalDeduction: computed.totalDeduction, netPay: computed.netPay,
+    ...(computed.longLeave ? { longLeave: computed.longLeave } : {}),
     viewedByEmployeeAt: null,
     createdAt: nowVN(), updatedAt: nowVN()
   };
@@ -527,7 +530,7 @@ function assertCanDeletePeriod(period) {
 function assertLeaveCalculated(period, todo) {
   if (period.leaveChangedAtMs && !(period.calculatedAtMs > period.leaveChangedAtMs)) throw new HttpError(409, `Có đơn nghỉ hoặc ngày vắng vừa thay đổi trong kỳ này — ${todo}`);
 }
-function applySubmitForApproval(period, actorUsername, actorName, payslips) {
+function applySubmitForApproval(period, actorUsername, actorName, payslips, confirmLongLeave) {
   assertTransition(period, ['DRAFT'], 'Gửi duyệt');
   if (!period.employeeCount) throw new HttpError(400, 'Vui lòng tính lương trước khi gửi duyệt');
   if (period.overtimeChangedAtMs && !(period.calculatedAtMs > period.overtimeChangedAtMs)) throw new HttpError(409, 'Nhân Sự vừa chốt hoặc mở lại đơn làm thêm của kỳ này — vui lòng bấm Tính Lương lại trước khi gửi duyệt');
@@ -537,8 +540,10 @@ function applySubmitForApproval(period, actorUsername, actorName, payslips) {
     const codes = negativeSlips.slice(0, 5).map(s => s.employeeCode).join(', ');
     throw new HttpError(400, `Có ${negativeSlips.length} phiếu lương bị ÂM (${codes}${negativeSlips.length > 5 ? '...' : ''}) — vui lòng vào "Điều Chỉnh" sửa lại (thường do khấu trừ/tạm ứng/phạt nhập tay lớn hơn lương gộp) trước khi gửi duyệt`);
   }
+  const longLeave = (payslips || []).filter(s => s.longLeave);
+  if (longLeave.length && confirmLongLeave !== true) throw new HttpError(409, `Có ${longLeave.length} người hồ sơ đang "Nghỉ dài hạn" nhưng vẫn được tính lương (${longLeave.slice(0, 5).map(s => s.employeeCode).join(', ')}${longLeave.length > 5 ? '...' : ''}). Kế toán kiểm tra và xác nhận rồi mới gửi duyệt`);
   period.status = 'PENDING_APPROVAL';
-  pushHistory(period, 'SUBMITTED', actorUsername, actorName, 'Gửi duyệt kỳ lương');
+  pushHistory(period, 'SUBMITTED', actorUsername, actorName, `Gửi duyệt kỳ lương${longLeave.length ? `. Đã xác nhận lương của ${longLeave.length} người nghỉ dài hạn: ${longLeave.map(s => s.employeeCode).join(', ')}`.slice(0, 500) : ''}`);
   return period;
 }
 // LỖI ĐÃ VÁ (rà soát chuyên sâu cụm Nhân Sự vòng 2, mức Thấp — #14): applyApprove() TRƯỚC ĐÂY không hề

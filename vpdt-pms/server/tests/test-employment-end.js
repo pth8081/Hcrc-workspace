@@ -185,9 +185,9 @@ let ok = 0, bad = 0; const test = async (n, f) => { try { await f(); ok++; conso
     const slip = (dependents) => payroll.computeEmployeePayslip('BL1', { id: 1, periodMonth: 3, periodYear: 2027, status: 'DRAFT' }, { ...appData, employeeProfiles: [{ ...ep.defaultProfile('BL1'), username: 'nv', status: 'ACTIVE', dependents }], hrProcesses: [], leaveRequests: [], attendanceRecords: [], laborContracts: [hd({ baseSalary: 40000000 })] }, payroll.defaultRateConfig()), tax = (d) => slip(d).details.find(x => /PIT|TAX/.test(x.componentCode)).amount;
     assert.notStrictEqual(tax([DEP()]), tax([])); assert.strictEqual(tax([DEP({ deductionToMonth: '2027-02' })]), tax([])); assert.strictEqual(tax([DEP({ deductionFromMonth: '2027-04' })]), tax([]));
   });
-  await test('Vị trí kiêm nhiệm: không tự gán cho mình, chỉ nhận vị trí trong danh mục, vị trí đang giữ thì giữ được', async () => {
+  await test('Vị trí kiêm nhiệm: không có quyền thì không tự gán cho mình, chỉ nhận vị trí trong danh mục, vị trí đang giữ thì giữ được', async () => {
     reset(); const set = (u, username, list) => api(u, 'POST', '/hr-profile/secondary-positions', { username, secondaryPositions: list });
-    const self = await set('hr', 'hr', [{ jobTitle: 'Trưởng phòng', dept: 'Phòng IT' }]); assert.strictEqual(self.status, 403); assert.match(self.body.error, /chính mình/); const out = await set('hr', 'nv', [{ jobTitle: 'Tổng Giám Đốc Tự Đặt', dept: '' }]); assert.strictEqual(out.status, 400); assert.match(out.body.error, /danh mục/);
+    const self = await set('hr', 'hr', [{ jobTitle: 'Trưởng phòng', dept: 'Phòng IT' }]); assert.strictEqual(self.status, 403); assert.match(self.body.error, /chưa có quyền Tự Gán/); const out = await set('hr', 'nv', [{ jobTitle: 'Tổng Giám Đốc Tự Đặt', dept: '' }]); assert.strictEqual(out.status, 400); assert.match(out.body.error, /danh mục/);
     user().secondaryPositions = [{ jobTitle: 'Chức danh cũ', dept: 'Phòng IT' }]; good(await set('hr', 'nv', [{ jobTitle: 'Chức danh cũ', dept: 'Phòng IT' }])); good(await set('hr', 'nv', [])); assert.deepStrictEqual(user().secondaryPositions, []);
   });
   server.close(); console.log(`==== ${ok} passed, ${bad} failed ====`); process.exit(bad ? 1 : 0);

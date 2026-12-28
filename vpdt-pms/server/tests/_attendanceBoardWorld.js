@@ -22,7 +22,7 @@ module.exports = function createWorld({ appData, collections }) {
   const list = (c) => (collections[c] ||= []);
   stub('lib/recordStore', {
     deleteRecordById: async (c, id, check) => { const r = list(c).find(x => x.id === id); if (check) await check(clone(r)); collections[c] = list(c).filter(x => x !== r); },
-    getAllForCollection: async (c) => clone(list(c)), withAppLock: async (k, fn) => { (w.locks ||= []).push(...[].concat(k)); return fn(); },
+    getAllForCollection: async (c) => clone(list(c)), renameFieldValueInCollection: async (c, fn) => { let n = 0; collections[c] = list(c).map(r => { const x = fn(r); if (x !== r) n++; return x; }); return n; }, withAppLock: async (k, fn) => { (w.locks ||= []).push(...[].concat(k)); return fn(); },
     createForCollection: async (c, fn) => {
       const rec = clone(await fn([]));
       if (!Number.isFinite(rec.id)) throw new Error(`Cannot insert the value NULL into column 'Id', table '${c}'`); // như bảng thật

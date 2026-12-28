@@ -215,7 +215,8 @@ function canViewDoc(user, doc, appData) {
   // docViewPublished, hoàn toàn ĐỘC LẬP với 4 lớp bên dưới (uploader/approver/dept/extraViewer) — không
   // thay thế, chỉ THÊM 1 lối xem phụ. Riêng từng bản ghi version (doc.published), không lan sang
   // version khác của cùng họ tài liệu.
-  if (doc.published && user.perms?.docViewPublished) return true;
+  // v33.25: phát hành có giới hạn thì chỉ người trong phạm vi (lib/docPublish.js).
+  if (require('./docPublish').canSeePublished(user, doc)) return true;
   if (doc.uploader === user.username) return true;
   if (isApproverForApproversMap(MODULE_CONFIGS.docs.resolveWfConfig(doc, appData).approvers, user.username)) return true;
   if (doc.dept && doc.dept === user.dept && deptAutoViewOn(appData, 'doc', 'CREATOR_ONLY')) return true;
@@ -276,7 +277,8 @@ function canViewSubmission(user, sub, appData) {
 }
 
 function filterDocsForUser(docs, user, appData) {
-  return (docs || []).filter(d => canViewDoc(user, d, appData));
+  const { forClient } = require('./docPublish');
+  return (docs || []).filter(d => canViewDoc(user, d, appData)).map(d => forClient(user, d));
 }
 
 function filterSubmissionsForUser(submissions, user, appData) {

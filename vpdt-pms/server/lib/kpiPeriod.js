@@ -52,10 +52,12 @@ const reopen = (saved, month, block, user, at) => change(saved, month, block, (p
 function remove(saved, month, block) { const p = must(saved, month, block); if (p.status !== 'DRAFT') throw new HttpError(409, 'Kỳ đã mở thì không xoá được'); return listOf(saved).filter(x => x !== p); }
 const setFlow = (saved, month, block, fn, user, at) => change(saved, month, block, (p) => { if (p.status === 'LOCKED') throw new HttpError(409, 'Kỳ này đã khoá, không sửa được người phê duyệt'); return mark({ ...p, flow: fn(flow.resolveConfig(p.flow)) }, user, 'FLOW', at); });
 
-// Dòng nào khác với cấu hình gốc (base). → { deptRules: [id], personRules: [id] }
+// Dòng nào khác với cấu hình gốc (base). → { deptRules: [id], titleRules: [id], personRules: [id] }
 function changedRules(config, base) {
   const pick = (l) => [[...l.titles].sort(), [...l.usernames].sort()], chain = (r) => JSON.stringify([r.levels.map(pick), r.hr ? [r.hr.dept, ...pick(r.hr)] : null]), out = {};
   for (const [key, field] of [['deptRules', 'depts'], ['personRules', 'people']]) { const old = new Map(base[key].flatMap(r => r[field].map(x => [x, chain(r)]))); out[key] = config[key].filter(r => r[field].some(x => old.get(x) !== chain(r))).map(r => r.id); }
+  const cells = (r) => r.jobTitles.flatMap(t => (r.depts.length ? r.depts : ['*']).map(d => `${r.side}|${flow.norm(t)}|${d}`)), oldT = new Map(base.titleRules.flatMap(r => cells(r).map(x => [x, chain(r)])));
+  out.titleRules = config.titleRules.filter(r => cells(r).some(x => oldT.get(x) !== chain(r))).map(r => r.id);
   return out;
 }
 // Đổi tên phòng, chức danh, tài khoản (lib/catalogRename.js) áp dụng cho mọi kỳ.

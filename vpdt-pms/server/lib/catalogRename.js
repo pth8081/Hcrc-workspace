@@ -657,7 +657,7 @@ async function cascadeSubmissionTypeRename(oldLabel, newLabel) {
 }
 
 // Quy Trình Duyệt Công & Phép (lib/attendanceFlow.js) và Cấu Hình Đánh Giá KPI (lib/kpiFlow.js) lưu phòng/siêu thị, chức danh, tài khoản theo tên, cùng một dạng cấu hình.
-async function renameInAttendanceFlow(field, oldValue, newValue) {
+async function renameFlowConfigs(field, oldValue, newValue) {
   // Không nằm trong defaults.js (để không ghi được qua /api/data), nên có thể chưa có dòng.
   const { CONFIG_KEY, DEFAULT_CONFIG, norm, renameInConfig } = require('./attendanceFlow');
   for (const key of [CONFIG_KEY, require('./kpiFlow').CONFIG_KEY]) {
@@ -670,6 +670,10 @@ async function renameInAttendanceFlow(field, oldValue, newValue) {
   }
   const period = require('./kpiPeriod'); if ((await getAppDataValue(period.CONFIG_KEY))?.length) await withLockedAppDataValue(period.CONFIG_KEY, (list) => period.renameIn(list, field, oldValue, newValue)); else return; // mỗi kỳ KPI giữ bản riêng
   if (field !== 'username') await require('./kpiReviewStore').renameUnits(field, oldValue, newValue); // chưa có kỳ nào thì chưa phiếu nào ghi đơn vị lúc gửi
+}
+async function renameInAttendanceFlow(field, oldValue, newValue) {
+  await renameFlowConfigs(field, oldValue, newValue);
+  await renameFieldValueInCollection('docs', (doc) => require('./docPublish').renameInScope(doc, field, oldValue, newValue)); // người được xem của tài liệu phát hành có giới hạn (v33.25)
 }
 // Mẫu tiêu chuẩn KPI gắn theo chức danh (lib/kpiReview.js).
 async function renameTitleInKpiForms(oldValue, newValue) {

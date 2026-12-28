@@ -57,12 +57,11 @@
     <!-- Sub-tab: "Định Biên Nhân Sự" (cây Phòng Ban+Vị Trí+định biên, ĐỔI TÊN 11/2026 từ "🌳 Sơ Đồ Tổ
          Chức" — chức năng giữ NGUYÊN, chỉ đổi tên theo yêu cầu người dùng "tách cơ cấu tổ chức ra khỏi
          định biên") / "Cây Sơ Đồ Tổ Chức" (MỚI 11/2026, cây Phòng Ban/Siêu Thị RIÊNG — xem
-         lib/orgChartDiagramTree.js, HOÀN TOÀN TÁCH BIỆT khỏi cây Định Biên bên cạnh) / "Cấu Hình Đánh
-         Giá KPI" (theo người, phòng, siêu thị, nhiều cấp; không theo version — lib/kpiFlow.js). -->
+         lib/orgChartDiagramTree.js, HOÀN TOÀN TÁCH BIỆT khỏi cây Định Biên bên cạnh).
+         Ai đánh giá KPI của ai: từ v33.25 chỉ còn ở Đánh Giá KPI > Cấu Hình > Người Đánh Giá Chung. -->
     <div id="orgChartSubTabsWrap" class="hidden flex flex-wrap items-center gap-2">
       <button type="button" id="btnOrgChartSubTree" data-op="setOrgChartSubTab" data-arg0="TREE" class="px-2.5 py-1.5 rounded text-xs font-bold bg-teal-700 text-white">🧩 Định Biên Nhân Sự</button>
       <button type="button" id="btnOrgChartSubDiagram" data-op="setOrgChartSubTab" data-arg0="DIAGRAM" class="px-2.5 py-1.5 rounded text-xs font-bold bg-gray-200 text-gray-700 hover:bg-gray-300">🖼️ Cây Sơ Đồ Tổ Chức</button>
-      <button type="button" id="btnOrgChartSubKpi" data-op="setOrgChartSubTab" data-arg0="KPI" class="px-2.5 py-1.5 rounded text-xs font-bold bg-gray-200 text-gray-700 hover:bg-gray-300">🎯 Cấu Hình Đánh Giá KPI</button>
     </div>
 
     <div id="orgChartTreeView" class="hidden space-y-2">
@@ -119,49 +118,6 @@
           <p id="orgChartDiagramStatus" class="text-[11px] text-gray-500 min-h-[14px]"></p>
           <div class="overflow-x-auto p-2">
             <div id="orgChartDiagramContainer"></div>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <div id="orgChartKpiView" class="hidden">
-      <div class="space-y-4 text-xs">
-        <div id="kpiFlowTabs" class="flex flex-wrap gap-2"></div>
-        <p class="text-gray-600">Xét theo người trước, rồi mới theo phòng hoặc siêu thị. Người đã tách riêng thì quản lý phòng không đánh giá nữa. Đây là cấu hình chung, dùng khi tạo kỳ KPI mới; kỳ đã tạo thì sửa ở Đánh Giá KPI → ⚙️ Cấu Hình → 🗓️ Kỳ KPI.</p>
-        <p id="kpiFlowMsg" role="status" class="font-semibold empty:hidden"></p>
-        <p id="kpiFlowHrNote" class="font-semibold text-red-700 empty:hidden"></p>
-        <div data-flow-tab="HO" class="space-y-5">
-          <div class="space-y-2">
-            <div class="flex flex-wrap items-center justify-between gap-2"><h3 class="font-bold text-sm text-gray-800">🏢 Theo Phòng</h3><button type="button" data-op="openHacFlowRule" data-arg0="DEPT" data-arg1="HO" class="hidden bg-teal-600 text-white px-3 py-1.5 rounded font-bold hover:bg-teal-700">➕ Thêm Phòng</button></div>
-            <div class="overflow-x-auto"><table class="w-full"><thead><tr class="border-b bg-gray-50"><th class="p-2 text-left">Phòng</th><th class="p-2 text-left">Các Cấp Đánh Giá</th><th class="p-2 text-left"></th></tr></thead><tbody id="kpiFlowDeptsHO"></tbody></table></div>
-          </div>
-          <div class="space-y-2">
-            <div class="flex flex-wrap items-center justify-between gap-2"><h3 class="font-bold text-sm text-gray-800">👤 Theo Người</h3><button type="button" data-op="openHacFlowRule" data-arg0="PERSON" data-arg1="HO" class="hidden bg-teal-600 text-white px-3 py-1.5 rounded font-bold hover:bg-teal-700">➕ Thêm Người</button></div>
-            <p class="text-gray-600">Dùng cho trưởng phòng, phó phòng và các trường hợp riêng.</p>
-            <div class="overflow-x-auto"><table class="w-full"><thead><tr class="border-b bg-gray-50"><th class="p-2 text-left">KPI Của Ai</th><th class="p-2 text-left">Các Cấp Đánh Giá</th><th class="p-2 text-left"></th></tr></thead><tbody id="kpiFlowPeopleHO"></tbody></table></div>
-          </div>
-        </div>
-        <div data-flow-tab="STORE" class="hidden space-y-5">
-          <div class="space-y-2">
-            <div class="flex flex-wrap items-center justify-between gap-2"><h3 class="font-bold text-sm text-gray-800">🏬 Theo Siêu Thị</h3><button type="button" data-op="openHacFlowRule" data-arg0="DEPT" data-arg1="STORE" class="hidden bg-teal-600 text-white px-3 py-1.5 rounded font-bold hover:bg-teal-700">➕ Thêm Siêu Thị</button></div>
-            <div class="overflow-x-auto"><table class="w-full"><thead><tr class="border-b bg-gray-50"><th class="p-2 text-left">Siêu Thị</th><th class="p-2 text-left">Các Cấp Đánh Giá</th><th class="p-2 text-left"></th></tr></thead><tbody id="kpiFlowDeptsSTORE"></tbody></table></div>
-          </div>
-          <div class="space-y-2">
-            <div class="flex flex-wrap items-center justify-between gap-2"><h3 class="font-bold text-sm text-gray-800">👤 Theo Người</h3><button type="button" data-op="openHacFlowRule" data-arg0="PERSON" data-arg1="STORE" class="hidden bg-teal-600 text-white px-3 py-1.5 rounded font-bold hover:bg-teal-700">➕ Thêm Người</button></div>
-            <p class="text-gray-600">Dùng cho chính giám đốc siêu thị, cửa hàng trưởng và các trường hợp riêng.</p>
-            <div class="overflow-x-auto"><table class="w-full"><thead><tr class="border-b bg-gray-50"><th class="p-2 text-left">KPI Của Ai</th><th class="p-2 text-left">Các Cấp Đánh Giá</th><th class="p-2 text-left"></th></tr></thead><tbody id="kpiFlowPeopleSTORE"></tbody></table></div>
-          </div>
-        </div>
-        <div data-flow-tab="CHECK" class="hidden space-y-5">
-          <div class="space-y-2">
-            <h3 class="font-bold text-sm text-gray-800">🔎 KPI Của Một Người Do Ai Đánh Giá</h3>
-            <input type="text" id="kpiFlowCheck" list="kpiFlowCheckList" data-op-change="checkHacFlow" placeholder="Gõ mã nhân viên hoặc họ tên rồi chọn" aria-label="Nhân viên cần tra cứu" class="w-full md:w-96 border p-1.5 rounded"><datalist id="kpiFlowCheckList"></datalist>
-            <div id="kpiFlowCheckResult" class="space-y-2"></div>
-          </div>
-          <div class="space-y-2">
-            <h3 class="font-bold text-sm text-gray-800">⚠️ Chưa Có Quản Lý Đánh Giá</h3>
-            <p id="kpiFlowMissingNote" class="text-gray-600"></p>
-            <div class="overflow-x-auto"><table class="w-full"><thead><tr class="border-b bg-gray-50"><th class="p-2 text-left">Đơn Vị</th><th class="p-2 text-left">Số Người</th><th class="p-2 text-left">Lý Do</th><th class="p-2 text-left"></th></tr></thead><tbody id="kpiFlowMissing"></tbody></table></div>
           </div>
         </div>
       </div>
