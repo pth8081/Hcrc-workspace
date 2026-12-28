@@ -46,10 +46,12 @@ function insuredSalary(contract, baseSalary, config) {
   const extra = ALLOWANCE_FIELDS.filter(f => config.items[f].on && config.items[f].insured && money(contract[f]) > 0);
   return { amount: baseSalary + extra.reduce((s, f) => s + money(contract[f]), 0), note: ['lương cơ bản', ...extra.map(f => ALLOWANCE_FIELD_LABELS[f].toLowerCase())].join(' + ') };
 }
+// Số tiền trên hợp đồng đã dùng để tính phiếu lương (lib/payrollContractCheck.js so lại trước khi gửi duyệt).
+const basisOf = (contract, config) => ({ ...(config.insurance === 'CONTRACT' ? { insured: Math.round(money(contract.socialInsuranceSalary)) } : {}), ...Object.fromEntries(ALLOWANCE_FIELDS.filter(f => config.items[f].on).map(f => [f, Math.round(money(contract[f]))])) });
 // Mức đóng BHXH ghi trên hợp đồng thấp hơn lương cơ bản: có thể quên sửa sau khi tăng lương.
 const isLowInsured = (contract, baseSalary, config) => config.insurance === 'CONTRACT' && money(contract.socialInsuranceSalary) > 0 && money(contract.socialInsuranceSalary) < Math.round(baseSalary);
 // Phụ cấp tự động và phụ cấp kế toán nhập tay cùng loại trên một phiếu: nhiều khả năng trả hai lần.
 const MANUAL_TWIN = { ALLOWANCE_LUNCH: 'ALW_LUNCH', ALLOWANCE_PHONE: 'ALW_PHONE', ALLOWANCE_POSITION: 'ALW_RESPONSIBILITY' };
 const isDoubled = (details) => (details || []).some(d => d.isManualAdjustment && MANUAL_TWIN[d.componentCode] && details.some(x => x.componentCode === MANUAL_TWIN[d.componentCode]));
 
-module.exports = { CONFIG_KEY, CODES, DEFAULT_CONFIG, resolveConfig, cleanConfig, applies, linesOf, insuredSalary, isLowInsured, isDoubled, monthOf };
+module.exports = { CONFIG_KEY, CODES, DEFAULT_CONFIG, resolveConfig, cleanConfig, applies, linesOf, insuredSalary, isLowInsured, basisOf, isDoubled, monthOf };

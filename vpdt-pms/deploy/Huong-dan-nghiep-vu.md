@@ -15835,6 +15835,17 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.37 — Hợp đồng đổi sau khi Tính Lương thì phải tính lại (28/12/2026)
+
+Trước bản này, sửa lương trên hợp đồng sau khi đã Tính Lương thì kỳ lương vẫn gửi duyệt và duyệt được với số cũ.
+- Khi Gửi Duyệt và khi Duyệt, hệ thống so lương cơ bản của kỳ trên hợp đồng với số đã dùng lúc Tính Lương. Nếu đang bật Phụ Cấp & BHXH thì so cả các khoản phụ cấp đưa vào lương và mức đóng BHXH. Khác thì dừng lại, ghi rõ mã nhân viên, số cũ, số mới. Kỳ Nháp: Tính Lương lại. Kỳ chờ duyệt: Từ Chối rồi Tính Lương lại.
+- Đổi bằng cách nào cũng nhận ra: sửa tay, phụ lục, nhập Excel, kích hoạt hợp đồng mới. Sửa rồi trả về số cũ thì không báo. Tăng lương hiệu lực từ tháng sau không ảnh hưởng kỳ này.
+- Người có hợp đồng hiệu lực sau khi đã Tính Lương nên chưa có phiếu lương cũng được báo.
+- Lương → Chi Tiết kỳ lương có khung vàng liệt kê những người bị đổi. Kỳ đã duyệt chỉ cảnh báo, kể cả lúc bấm Chốt; muốn trả theo số mới thì Chốt, Mở Lại rồi Tính Lương lại.
+- Kỳ đã tính trước khi lên bản này chỉ so lương cơ bản, cho tới lần Tính Lương tiếp theo. Kỳ thưởng tháng 13 giữ cách kiểm riêng như cũ.
+
+**Triển khai**: copy code rồi `pm2 restart`. Không thêm SQL, không đổi `.env`.
+
 ## v33.36 — Phụ cấp và lương đóng BHXH, nhắc bài VSATTP để nháp, đổi ngày Offboarding (28/12/2026)
 
 **Lương → 🧾 Phụ Cấp & BHXH** (người quản lý lương sửa, người duyệt lương xem). **Mặc định tắt**, phiếu lương không đổi cho tới khi bật.

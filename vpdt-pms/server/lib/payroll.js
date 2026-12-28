@@ -466,7 +466,7 @@ function computeEmployeePayslip(employeeCode, period, appData, rateConfig) {
     skipped: false,
     employeeCode, employeeUsername: workModelInfo.user?.username || profile?.username || null,
     contractId: contract.id, dept: contract.dept || workModelInfo.dept || null, workModel: workModelInfo.workModel,
-    workDays, standardDays, unpaidDays, bhxhDays, insuranceSalary: Math.round(insuranceSalary), lowInsured: allowanceOn && !skipInsurance && allowance.isLowInsured(contract, baseSalary, allowanceConfig),
+    workDays, standardDays, unpaidDays, bhxhDays, insuranceSalary: Math.round(insuranceSalary), payBasis: { base: Math.round(baseSalary), ...(allowanceOn ? allowance.basisOf(contract, allowanceConfig) : {}) }, lowInsured: allowanceOn && !skipInsurance && allowance.isLowInsured(contract, baseSalary, allowanceConfig),
     // Hồ sơ "Nghỉ dài hạn" mà đơn nghỉ không trừ đủ tháng: lương vẫn tính phần còn lại, kế toán phải xác nhận trước khi gửi duyệt (v33.24).
     ...(profile?.status === 'ON_LEAVE' && unpaidDays + bhxhDays < standardDays ? { longLeave: { from: profile.currentWorkStatusFrom || '', to: profile.currentWorkStatusTo || '', offDays: unpaidDays + bhxhDays, standardDays } } : {}),
     details, grossIncome: Math.round(grossIncome), totalDeduction: Math.round(totalDeduction),
@@ -482,7 +482,7 @@ function defaultPayslip(period, computed) {
     dept: computed.dept, workModel: computed.workModel,
     workDays: computed.workDays, standardDays: computed.standardDays, unpaidDays: computed.unpaidDays, bhxhDays: computed.bhxhDays || 0,
     details: computed.details, grossIncome: computed.grossIncome, totalDeduction: computed.totalDeduction, netPay: computed.netPay,
-    ...(computed.longLeave ? { longLeave: computed.longLeave } : {}),
+    ...(computed.longLeave ? { longLeave: computed.longLeave } : {}), ...(computed.payBasis ? { payBasis: computed.payBasis } : {}),
     viewedByEmployeeAt: null,
     createdAt: nowVN(), updatedAt: nowVN()
   };

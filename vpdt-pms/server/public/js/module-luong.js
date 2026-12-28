@@ -316,8 +316,25 @@ async function hrpReject(id) {
   try { hrpApplyPeriodUpdate((await hrpApiCall('POST', `/api/payroll/periods/${id}/reject`, { reason })).item); renderHrpPeriodsTable(); }
   catch (err) { alert('⛔ ' + err.message); }
 }
+// Tiền trên hợp đồng đổi sau lần Tính Lương cuối (v33.37, lib/payrollContractCheck.js).
+const hrpContractChanges = async (id) => (await hrpApiCall('GET', `/api/payroll/periods/${id}/contract-changes`)).changes;
+const hrpContractChangeText = (c) => c.added ? 'chưa có phiếu lương' : c.items.map(i => `${i.label} ${fmtMoney(i.from)} → ${fmtMoney(i.to)}`).join('; ');
+const HRP_CONTRACT_TODO = { DRAFT: 'Bấm Tính Lương lại rồi mới gửi duyệt được.', PENDING_APPROVAL: 'Chưa duyệt được: hãy Từ Chối để kế toán Tính Lương lại.', APPROVED: 'Kỳ đã duyệt giữ số cũ. Muốn trả theo số mới: Chốt, Mở Lại rồi Tính Lương lại.' };
+async function hrpRenderContractChanges(period) {
+  const box = document.getElementById('hrpPdContract'); box.classList.add('hidden'); box.innerHTML = '';
+  if (!HRP_CONTRACT_TODO[period.status] || !period.employeeCount) return;
+  let html;
+  try {
+    const list = await hrpContractChanges(period.id); if (!list.length) return;
+    html = `<b>⚠️ Lương hoặc phụ cấp theo hợp đồng của ${list.length} người đã khác lần Tính Lương cuối.</b> ${HRP_CONTRACT_TODO[period.status]}<ul class="list-disc pl-5 mt-1 max-h-40 overflow-y-auto">${list.map(c => `<li><span class="font-mono">${escapeHtml(c.employeeCode)}</span> ${escapeHtml(c.name)}: ${escapeHtml(hrpContractChangeText(c))}</li>`).join('')}</ul>`;
+  } catch (err) { html = `Chưa kiểm được hợp đồng có đổi sau khi Tính Lương hay không: ${escapeHtml(err.message)}`; }
+  if (hrpCurrentPeriodDetail === period.id) { box.innerHTML = html; box.classList.remove('hidden'); }
+}
 async function hrpFinalize(id) {
-  if (!confirm('Chốt kỳ lương này? Sau khi chốt sẽ khoá hoàn toàn, chỉ mở lại được khi có lý do.')) return;
+  let warn = '';
+  try { const list = await hrpContractChanges(id); if (list.length) warn = `⚠️ Lương hoặc phụ cấp theo hợp đồng của ${list.length} người đã khác số trong kỳ này:\n${list.slice(0, 10).map(c => `- ${c.employeeCode} ${c.name}: ${hrpContractChangeText(c)}`).join('\n')}${list.length > 10 ? `\n- và ${list.length - 10} người khác` : ''}\nMuốn trả theo số mới: Chốt, Mở Lại rồi Tính Lương lại.\n\n`; }
+  catch (err) { warn = `⚠️ Chưa kiểm được hợp đồng có đổi sau khi Tính Lương hay không: ${err.message}\n\n`; }
+  if (!confirm(`${warn}Chốt kỳ lương này? Sau khi chốt sẽ khoá hoàn toàn, chỉ mở lại được khi có lý do.`)) return;
   try { hrpApplyPeriodUpdate((await hrpApiCall('POST', `/api/payroll/periods/${id}/finalize`)).item); renderHrpPeriodsTable(); }
   catch (err) { alert('⛔ ' + err.message); }
 }
@@ -357,6 +374,7 @@ async function openHrpPeriodDetailModal(id) {
   document.getElementById('hrpPdTitle').textContent = period.periodName;
   document.getElementById('hrpPdStatusBadge').textContent = HRP_STATUS_LABELS[period.status] || period.status;
   document.getElementById('hrpPdActions').innerHTML = hrpPeriodActionButtons(period);
+  hrpRenderContractChanges(period);
   await hrpRenderPeriodDetailTable();
   document.getElementById('hrpPeriodDetailModal').classList.remove('hidden');
 }
