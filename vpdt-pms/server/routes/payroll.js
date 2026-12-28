@@ -22,6 +22,7 @@ const { queryOvertime } = require('../lib/overtimeStore');
 const payroll = require('../lib/payroll');
 const payrollKpi = require('../lib/payrollKpi');
 const kpiRoutes = require('./payrollKpi');
+const { isDoubled } = require('../lib/payrollAllowance');
 const { hasModuleAccessServer } = require('../lib/recordViewScope');
 const { insertSystemLog } = require('../lib/systemLogStore');
 
@@ -174,6 +175,7 @@ async function saveMonth13(req, period) {
   return { updated, skipped, computedCount: payslips.length };
 }
 kpiRoutes.mount(router, { requireManage, requireViewAll, buildComputationAppData, profilesOf, log: logPayrollAction });
+require('./payrollAllowance').mount(router, { requireManage, requireViewAll, buildComputationAppData, profilesOf, log: logPayrollAction });
 
 // LỖI ĐÃ VÁ (rà soát chuyên sâu cụm Nhân Sự vòng 2, mức Trung bình): route này TRƯỚC ĐÂY đọc
 // period.status/existingPayslips NGOÀI mọi khoá — 2 lượt bấm "Tính Lương Tự Động" gần như đồng thời
@@ -189,7 +191,7 @@ router.post('/periods/:id/calculate', requireManage, async (req, res) => {
   const periodId = Number(req.params.id);
   if (!Number.isFinite(periodId)) return res.status(400).json({ error: 'id không hợp lệ' });
   try {
-    const { updated, skipped, computedCount, kpiOn, kpiMissing, longLeave } = await withAppLock(`payroll_calculate:${periodId}`, async () => {
+    const { updated, allowanceDoubled, lowInsured, skipped, computedCount, kpiOn, kpiMissing, longLeave } = await withAppLock(`payroll_calculate:${periodId}`, async () => {
       const periods = await getAllForCollection('payrollPeriods');
       const period = periods.find(p => p.id === periodId);
       if (!period) throw new HttpError(404, 'Không tìm thấy kỳ lương');
@@ -257,6 +259,7 @@ router.post('/periods/:id/calculate', requireManage, async (req, res) => {
         record.id = Date.now() + (idSeq++);
         return record;
       });
+      const allowanceDoubled = newPayslips.filter(p => isDoubled(p.details)).map(p => p.employeeCode);
       await replaceRecordsInCollection('payslips', existingPayslips.map(p => p.id), newPayslips);
 
       const totalGross = computedList.reduce((s, c) => s + c.grossIncome, 0);
@@ -272,10 +275,10 @@ router.post('/periods/:id/calculate', requireManage, async (req, res) => {
         p.updatedAt = new Date().toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }); p.updatedBy = req.freshUser.username;
         return p;
       });
-      return { updated: updatedPeriod, skipped: skippedList, computedCount: computedList.length, kpiOn, kpiMissing, longLeave: computedList.filter(x => x.longLeave).map(x => ({ employeeCode: x.employeeCode, ...x.longLeave })) };
+      return { updated: updatedPeriod, allowanceDoubled, lowInsured: computedList.filter(x => x.lowInsured).map(x => x.employeeCode), skipped: skippedList, computedCount: computedList.length, kpiOn, kpiMissing, longLeave: computedList.filter(x => x.longLeave).map(x => ({ employeeCode: x.employeeCode, ...x.longLeave })) };
     });
     logPayrollAction(req, 'CALCULATE', String(periodId), `Tính lương tự động kỳ #${periodId}: ${computedCount} nhân viên${skipped.length ? `, bỏ qua ${skipped.length} người` : ''}`);
-    res.json({ ok: true, item: updated, skipped, kpiOn: !!kpiOn, kpiMissing: kpiMissing || 0, longLeave: longLeave || [] });
+    res.json({ ok: true, item: updated, allowanceDoubled: allowanceDoubled || [], lowInsured: lowInsured || [], skipped, kpiOn: !!kpiOn, kpiMissing: kpiMissing || 0, longLeave: longLeave || [] });
   } catch (err) { sendCatchError(res, err, `payroll/periods/${req.params.id}/calculate`); }
 });
 

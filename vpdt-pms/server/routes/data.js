@@ -1785,6 +1785,8 @@ router.get('/', async (req, res) => {
     delete data.employmentEndState; // mốc tự khoá tài khoản người nghỉ việc, chỉ máy chủ dùng
     delete data[shiftScope.CONFIG_KEY]; delete data[shiftScope.DRAFT_KEY]; // phân ca tự động: chỉ đọc qua /api/shift-roster/auto
     delete data[require('../lib/flowApproverGap').STATE_KEY]; // sổ các lần đã báo thiếu người duyệt, chỉ máy chủ dùng
+    delete data.checklistDraftRemindConfig; delete data.checklistDraftReminder; // nhắc bài VSATTP để nháp: cấu hình đọc qua /api/checklist/draft-reminder
+    delete data[require('../lib/payrollAllowance').CONFIG_KEY]; // phụ cấp trong lương: chỉ đọc qua /api/payroll/allowance-config
     delete data[require('../lib/payrollKpi').CONFIG_KEY]; // mức trừ lương theo KPI: chỉ đọc qua /api/payroll/kpi-config
     // tasks (Bước 6b) và mọi collection trong MIGRATED_COLLECTIONS (Bước 6c trở đi — hiện tại:
     // submissions) không còn trong dbo.AppData — nguồn riêng từ bảng của chúng. Không có

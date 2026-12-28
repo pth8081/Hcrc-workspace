@@ -1104,10 +1104,19 @@ async function hrpCancelEndPlan(processId) {
   if (!reason.trim()) return alert('⛔ Vui lòng nhập lý do!');
   try { const r = await callRecordAction('hrProcesses', processId, 'cancel-end-plan', { reason: reason.trim() }); hrpApplyProcessUpdate(r.item); if (r.warning) alert('⚠️ ' + r.warning); } catch (err) { alert(`⛔ ${err.message}`); }
 }
+// Đổi ngày làm việc cuối đã hẹn (v33.36).
+function hrpTodayIso() { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
+async function hrpChangeEndDate(processId) {
+  const lastDay = document.getElementById('hrpNewEndDate').value, reason = document.getElementById('hrpNewEndReason').value.trim(), today = hrpTodayIso();
+  if (!lastDay || !reason) return alert('⛔ Vui lòng chọn ngày và nhập lý do!');
+  if (lastDay === today && !confirm('Ngày làm việc cuối là hôm nay: hồ sơ chuyển "Đã nghỉ" và hợp đồng đóng ngay bây giờ, tài khoản khoá khi hết ngày. Tiếp tục?')) return;
+  try { const r = await callRecordAction('hrProcesses', processId, 'change-end-date', { lastDay, reason }); hrpApplyProcessUpdate(r.item); alert(`✅ Đã đổi ngày làm việc cuối thành ${formatDateVN(lastDay)}.${r.warning ? `\n⚠️ ${r.warning}` : ''}`); } catch (err) { alert(`⛔ ${err.message}`); }
+}
 // Dòng báo phần còn chờ tới ngày làm cuối (hồ sơ, hợp đồng, tài khoản).
 function hrpEndPlanHTML(item, canManage) {
   const plan = item.endPlan, day = (d) => escapeHtml(formatDateVN(d || '')), box = (html) => `<div class="mt-2 text-xs bg-amber-50 border border-amber-200 rounded p-2">${html}</div>`;
-  if (plan?.state === 'WAIT_END') return box(`⏳ Nhân viên làm việc đến hết ngày <b>${day(plan.lastDay)}</b>. Sau ngày đó hồ sơ tự chuyển "Đã nghỉ", hợp đồng đóng và tài khoản bị khoá.${canManage ? ` <button type="button" data-op="hrpCancelEndPlan" data-arg0="${item.id}" class="text-red-600 font-bold hover:underline ml-1">Rút lịch nghỉ</button>` : ''}`);
+  if (plan?.state === 'WAIT_END') return box(`⏳ Nhân viên làm việc đến hết ngày <b>${day(plan.lastDay)}</b>. Sau ngày đó hồ sơ tự chuyển "Đã nghỉ", hợp đồng đóng và tài khoản bị khoá.${canManage ? ` <button type="button" data-op="hrpCancelEndPlan" data-arg0="${item.id}" class="text-red-600 font-bold hover:underline ml-1">Rút lịch nghỉ</button>
+    <div class="flex flex-wrap items-end gap-2 mt-2 pt-2 border-t border-amber-200"><label class="block"><span class="block font-semibold mb-0.5">Đổi ngày làm việc cuối</span><input type="date" id="hrpNewEndDate" min="${hrpTodayIso()}" value="${escapeHtml(plan.lastDay)}" class="border p-1.5 rounded bg-white"></label><label class="block flex-1 min-w-[180px]"><span class="block font-semibold mb-0.5">Lý do</span><input type="text" id="hrpNewEndReason" maxlength="300" class="w-full border p-1.5 rounded bg-white"></label><button type="button" data-op="hrpChangeEndDate" data-arg0="${item.id}" class="bg-teal-600 text-white px-3 py-1.5 rounded font-bold hover:bg-teal-700">💾 Đổi Ngày</button></div>` : ''}`);
   if (plan?.state === 'WAIT_LOCK') return box(`🔒 Tài khoản sẽ tự khoá khi hết ngày <b>${day(plan.lastDay)}</b>.`);
   if (plan?.note && item.status === 'COMPLETED') return box(`⚠️ Quy trình đã hoàn tất nhưng nhân viên không được chuyển "Đã nghỉ". Lý do: ${escapeHtml(plan.note)}.`);
   return item.accountLockedAt && item.status === 'IN_PROGRESS' ? box(`🔒 Đã qua ngày làm việc cuối (${day(item.lastWorkingDate)}): hệ thống đã khoá tài khoản. Checklist vẫn cần làm nốt.`) : '';

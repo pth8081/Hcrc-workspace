@@ -4832,7 +4832,8 @@ async function syncLeaveBalanceOnOnboardingCompletion(hrProcessItem, routeLabel)
 // của nhân viên (component BONUS_OTHER, module Lương — lib/payroll.js) sau khi rà soát, vì: (1) kỳ lương
 // tháng nghỉ việc có thể chưa được HR tạo tại thời điểm Offboarding hoàn tất, và (2) việc có thực sự chi
 // trả khoản này hay không là quyết định của công ty/kế toán, không nên tự động ghi thẳng vào payslip.
-async function syncLeavePayoutInfoOnSettlementTask(hrProcessItem, taskId, routeLabel) {
+// moved: { user } khi đổi ngày làm việc cuối của quy trình đã quyết toán. Khi đó không ghi đè số đã có nếu quỹ phép của năm mới chưa đủ dữ liệu, và trả câu nhắc cho người bấm.
+async function syncLeavePayoutInfoOnSettlementTask(hrProcessItem, taskId, routeLabel, moved) {
   if (hrProcessItem.processType !== 'OFFBOARDING') return;
   const task = (hrProcessItem.tasks || []).find(t => t.taskId === Number(taskId));
   if (!task || task.status !== 'DONE' || task.templateId !== 25) return;
@@ -4848,16 +4849,19 @@ async function syncLeavePayoutInfoOnSettlementTask(hrProcessItem, taskId, routeL
     const lastDay = hrProcessItem.lastWorkingDate || attendance.localDateStr(new Date()), year = Number(lastDay.slice(0, 4));
     const balanceList = await getAllForCollection('leaveBalances');
     const balance = balanceList.find(b => b.employeeCode === profile.employeeCode && b.year === year);
+    if (moved && (!activeContract || !balance || (balance.carryDays === undefined && balanceList.some(b => b.employeeCode === profile.employeeCode && b.year === year - 1)))) return `Tiền quy đổi phép chưa nghỉ giữ nguyên ${Number(task.leavePayoutInfo?.amount || 0).toLocaleString('vi-VN')}đ vì ${!activeContract ? 'không có hợp đồng đang hiệu lực' : !balance ? `chưa có quỹ phép năm ${year}` : `quỹ phép năm ${year} chưa chuyển phép năm trước`}. Kế toán kiểm tra lại số này.`;
     // Phép cộng dần theo tháng: chỉ quy đổi phần đã được hưởng đến tháng nghỉ việc.
     const remainingDays = balance ? annualLeave.leftAtLeaving(balance, await getAllForCollection('leaveRequests'), { policy: annualLeave.resolvePolicy(await getAppDataValue(annualLeave.CONFIG_KEY)), publicHolidays: await getAppDataValue('publicHolidays'), day: lastDay }) : 0;
     const payout = attendance.computeLeavePayoutInfo(activeContract?.baseSalary, remainingDays, info?.workModel);
     await withLockedRecordForCollection('hrProcesses', hrProcessItem.id, (item) => {
       const t = (item.tasks || []).find(x => x.taskId === Number(taskId));
+      if (moved && t && (t.leavePayoutInfo?.amount || 0) !== payout.amount) item.history = [...(item.history || []), { action: 'LEAVE_PAYOUT_UPDATED', detail: `Tiền quy đổi phép tính lại theo ngày làm việc cuối mới: ${Number(t.leavePayoutInfo?.amount || 0).toLocaleString('vi-VN')}đ thành ${payout.amount.toLocaleString('vi-VN')}đ`, actionBy: moved.user.username, actionByName: moved.user.name, actionAt: attendance.nowVN() }];
       if (t) t.leavePayoutInfo = payout;
       return item;
     });
   } catch (err) {
     console.error(`${routeLabel}: lỗi tính tiền phép năm chưa nghỉ khi Offboarding:`, err.message);
+    if (moved) return 'Chưa tính lại được tiền quy đổi phép chưa nghỉ, kế toán kiểm tra lại số này.';
   }
 }
 
@@ -5383,6 +5387,26 @@ router.post('/hrProcesses/:id/cancel-end-plan', async (req, res) => {
     const other = laborContract.findContractsByEmployeeCode(await getAllForCollection('laborContracts'), result.endPlan.employeeCode).find(c => result.endPlan.employeeCode && c.endPlan?.state === 'WAIT_END');
     res.json({ ok: true, item: redactHrProcess(req.freshUser, result), warning: other ? `Hợp đồng [${other.code || other.id}] vẫn đang hẹn chấm dứt sau ngày ${employmentEnd.vn(other.endPlan.lastDay)}. Muốn nhân viên làm tiếp thì bỏ cả lịch đó ở màn Hợp Đồng Lao Động.` : null });
   } catch (err) { handleError(res, `hrProcesses/${req.params.id}/cancel-end-plan`, err); }
+});
+
+// Đổi ngày làm việc cuối của Offboarding đã hoàn tất mà chưa tới ngày (v33.36), không phải rút lịch rồi làm lại quy trình.
+router.post('/hrProcesses/:id/change-end-date', async (req, res) => {
+  const itemId = Number(req.params.id);
+  if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
+  try {
+    const { freshUser } = await getFreshUser(req);
+    let result = await withLockedRecordForCollection('hrProcesses', itemId, (item) => {
+      if (!recordActions.canManageHrProcess(freshUser, item)) throw new HttpError(403, 'Bạn không có quyền đổi ngày nghỉ của quy trình này');
+      return employmentEnd.moveEndDate(item, req.body?.lastDay, req.body?.reason, freshUser);
+    });
+    // Tiền phép chưa nghỉ đã tính ở bước quyết toán thì tính lại theo ngày mới.
+    const settled = (result.tasks || []).find(t => t.templateId === 25 && t.status === 'DONE');
+    let payoutNote = '';
+    if (settled) { payoutNote = await syncLeavePayoutInfoOnSettlementTask(result, settled.taskId, `hrProcesses/${itemId}/change-end-date`, { user: freshUser }) || ''; result = (await getAllForCollection('hrProcesses')).find(p => p.id === itemId) || result; }
+    result = (await employmentEnd.advance('hrProcesses', result)).item;
+    const other = laborContract.findContractsByEmployeeCode(await getAllForCollection('laborContracts'), result.endPlan?.employeeCode).find(c => result.endPlan?.employeeCode && c.endPlan?.state === 'WAIT_END' && c.endPlan.lastDay !== result.lastWorkingDate);
+    res.json({ ok: true, item: redactHrProcess(req.freshUser, result), warning: [payoutNote, other ? `Hợp đồng [${other.code || other.id}] đang hẹn chấm dứt riêng ngày ${employmentEnd.vn(other.endPlan.lastDay)}, khác ngày vừa đổi. Vui lòng bỏ hoặc hẹn lại lịch đó ở màn Hợp Đồng Lao Động.` : ''].filter(Boolean).join(' ') || null });
+  } catch (err) { handleError(res, `hrProcesses/${req.params.id}/change-end-date`, err); }
 });
 
 router.post('/hrProcesses/:id/sync-draft-profile', async (req, res) => {

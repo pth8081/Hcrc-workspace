@@ -4,6 +4,7 @@
         <button type="button" data-op="setHrPayrollView" data-arg0="SELF" id="btnHrpViewSelf" class="px-3 py-1.5 rounded text-xs font-bold">🙋 Phiếu Lương Của Tôi</button>
         <button type="button" data-op="setHrPayrollView" data-arg0="MANAGE" id="btnHrpViewManage" class="hidden px-3 py-1.5 rounded text-xs font-bold">🛠️ Quản Lý Kỳ Lương</button>
         <button type="button" data-op="setHrPayrollView" data-arg0="KPI" id="btnHrpViewKpi" class="hidden px-3 py-1.5 rounded text-xs font-bold">⚙️ Cấu Hình Lương KPI</button>
+        <button type="button" data-op="setHrPayrollView" data-arg0="ALLOW" id="btnHrpViewAllow" class="hidden px-3 py-1.5 rounded text-xs font-bold">🧾 Phụ Cấp &amp; BHXH</button>
       </div>
 
       <!-- ===== "Phiếu Lương Của Tôi" — mọi người có module "hr" (hrPayrollView mặc định true) ===== -->
@@ -68,5 +69,7 @@
 
       <!-- ===== "Cấu Hình Lương KPI" — cùng quyền Quản Lý Kỳ Lương, vẽ bằng module-luong-kpi.js ===== -->
       <div id="hrpViewKpi" class="hidden space-y-3"></div>
+      <!-- Phụ cấp theo hợp đồng, lương đóng BHXH — vẽ bằng module-luong-phucap.js -->
+      <div id="hrpViewAllow" class="hidden space-y-3"></div>
     </div>
   

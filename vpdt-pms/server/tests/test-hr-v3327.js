@@ -47,7 +47,7 @@ let ok = 0, bad = 0; const test = async (n, f) => { try { reset(); await f(); ok
   await test('Gỡ kích hoạt: chặn khi kỳ lương đã gửi duyệt, đã duyệt; kỳ Nháp thì phải Tính Lương lại; đang hẹn chấm dứt, hợp đồng của mình thì không gỡ', async () => {
     const world = (status, o = {}) => reset({ laborContracts: [hd(2, o)], payslips: [{ id: 1, periodId: 5, employeeCode: 'BL1', contractId: 2 }], payrollPeriods: [{ id: 5, periodYear: 2026, periodMonth: 12, status, calculatedAtMs: 1 }, { id: 6, periodYear: 2026, periodMonth: 11, status: 'DRAFT' }] });
     for (const s of ['PENDING_APPROVAL', 'APPROVED', 'FINALIZED', 'PUBLISHED']) { world(s); const r = await revert(2); eq(r.status, 409, s); assert.match(r.body.error, /Kỳ lương tháng 12\/2026/); eq(ct(2).status, 'ACTIVE'); }
-    world('DRAFT'); good(await revert(2)); assert(col.payrollPeriods[0].leaveChangedAtMs > 1); assert(!col.payrollPeriods[1].leaveChangedAtMs); assert.throws(() => require('../lib/payroll').applySubmitForApproval({ ...col.payrollPeriods[0], employeeCount: 1 }, 'x', 'x', []), /hợp đồng vừa thay đổi/);
+    world('DRAFT'); good(await revert(2)); assert(col.payrollPeriods[0].leaveChangedAtMs > 1); assert(!col.payrollPeriods[1].leaveChangedAtMs); assert.throws(() => require('../lib/payroll').applySubmitForApproval({ ...col.payrollPeriods[0], employeeCount: 1 }, 'x', 'x', []), /hợp đồng hoặc cấu hình phụ cấp vừa thay đổi/);
     world('DRAFT', { endPlan: { state: 'WAIT_END', lastDay: '2027-01-31' } }); assert.match((await revert(2)).body.error, /hẹn chấm dứt/); world('DRAFT', { employeeUsername: 'hr' }); eq((await revert(2)).status, 403);
   });
   await test('Hợp đồng của tôi: chỉ của mình, không có bản Nháp, ghi chú, lịch sử; chỉ cần vào được module', async () => {

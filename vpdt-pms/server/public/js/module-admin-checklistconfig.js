@@ -39,7 +39,20 @@ async function checklistConfigAction(path, payload) {
   return body;
 }
 // ===================== Sub-tab: Cấu Hình (CHỈ admin) =====================
+// Nhắc bài VSATTP để nháp quá lâu (v33.36).
+async function loadChecklistDraftRemind() {
+  const box = document.getElementById('checklistDraftRemindBox'); if (!box || !currentUser?.perms?.admin || !box.classList.contains('hidden')) return; // đã nạp thì giữ phần đang sửa
+  try { const res = await fetch('/api/checklist/draft-reminder'); if (!res.ok) return; showChecklistDraftRemind((await res.json()).config); box.classList.remove('hidden'); } catch { /* chỉ là ô cấu hình phụ, danh sách mẫu vẫn dùng được */ }
+}
+function showChecklistDraftRemind(c) {
+  document.getElementById('checklistDraftRemindOn').checked = c.enabled; document.getElementById('checklistDraftRemindDays').value = c.days; document.getElementById('checklistDraftRemindRepeat').value = c.repeat;
+}
+async function saveChecklistDraftRemind() {
+  const msg = document.getElementById('checklistDraftRemindMsg'), show = (ok, text) => { msg.className = `font-semibold ${ok ? 'text-green-700' : 'text-red-700'}`; msg.textContent = text; };
+  try { showChecklistDraftRemind((await checklistConfigAction('/api/checklist/draft-reminder', { enabled: document.getElementById('checklistDraftRemindOn').checked, days: document.getElementById('checklistDraftRemindDays').value, repeat: document.getElementById('checklistDraftRemindRepeat').value })).config); show(true, '✅ Đã lưu.'); } catch (err) { show(false, `⛔ ${err.message}`); }
+}
 function renderChecklistConfigAdmin() {
+  loadChecklistDraftRemind();
   const el = document.getElementById('checklistTemplateListWrap');
   const templates = [...(DB.checklistTemplates || [])].sort((a, b) => (b.id || 0) - (a.id || 0));
   if (!templates.length) { el.innerHTML = '<p class="text-xs text-gray-400 italic">Chưa có mẫu checklist nào.</p>'; return; }
