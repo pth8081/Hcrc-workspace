@@ -190,7 +190,7 @@ async function applyCells(store, cells, { user, importId, by }) {
         moved = r.employeeCode !== c.employeeCode || r.workDate !== c.workDate || r.storeCode !== store || r.shiftTemplateId !== c.before || r.status === 'CANCELLED' || r.status === 'SWAPPED';
         if (moved) return r;
         return c.shiftTemplateId === null
-          ? { ...r, status: 'CANCELLED', updatedAt: now, note: `${attendance.ROSTER_OFF_NOTE} do ${user.username} up` }
+          ? { ...r, status: 'CANCELLED', updatedAt: now, note: `${attendance.ROSTER_OFF_NOTE}${by === 'file lịch' ? '' : ` (${by})`} do ${user.username} up` } // giữ nguyên phần đầu: lib/attendance.js nhận ra ngày nghỉ theo nó
           : { ...r, shiftTemplateId: c.shiftTemplateId, status: 'SCHEDULED', updatedAt: now, importId, note: `Đổi ca theo ${by} do ${user.username} up` };
       });
       if (moved) plan.skipped.push({ employeeCode: c.employeeCode, workDate: c.workDate, shiftTemplateId: c.shiftTemplateId, reason: 'ca này vừa có người thay đổi' });

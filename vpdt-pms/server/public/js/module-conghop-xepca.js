@@ -3,6 +3,7 @@
 const HAC_SHIFT_COLORS = ['bg-sky-100 text-sky-800', 'bg-amber-100 text-amber-900', 'bg-violet-100 text-violet-800', 'bg-rose-100 text-rose-800', 'bg-lime-100 text-lime-900', 'bg-cyan-100 text-cyan-900'];
 const HAC_OFF_CLS = 'bg-gray-100 text-gray-600', HAC_LEAVE_CLS = 'bg-green-100 text-green-800';
 const HAC_WEEKDAYS = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
+let hacAutoOpen = false; // hộp đang mở, kể cả lúc còn đang tải
 let hacAuto = null; // { data, w, positions, rules, keep, step, issues, stats, rev, dirty, busy, savedAt }
 
 // Bảng giải thích ký hiệu, dùng cho cả bảng nháp lẫn bảng lịch đang dùng. shifts: mẫu ca của siêu thị.
@@ -19,8 +20,9 @@ function hacRosterLegendHTML(shifts, draft) {
 
 const hacAutoBox = () => document.getElementById('hacAutoBox');
 function hacAutoShow(on) {
+  hacAutoOpen = on;
   hacAutoBox().classList.toggle('hidden', !on);
-  ['hacRosterToolbar', 'hacRosterImportStatus', 'hacRosterGrid'].forEach(id => document.getElementById(id).classList.toggle('hidden', on));
+  ['btnHacAutoRoster', 'hacRosterToolbar', 'hacRosterImportStatus', 'hacRosterGrid'].forEach(id => document.getElementById(id).classList.toggle('hidden', on));
 }
 async function hacAutoCall(url, body) {
   const res = await fetch(`/api/shift-roster${url}`, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : undefined);
@@ -31,6 +33,7 @@ async function hacAutoCall(url, body) {
 }
 // ---- Bước 1: tiêu chí ----
 async function openHacAutoRoster() {
+  if (hacAutoOpen) return;
   const q = hacRosterQuery();
   if (hacRosterCompanyWide() && !q.get('store')) return alert('⛔ Vui lòng chọn siêu thị trước.');
   if (!q.get('from') || !q.get('to')) return alert('⛔ Vui lòng chọn Từ Ngày và Đến Ngày.');
@@ -115,8 +118,10 @@ function reloadHacAuto() {
 function openHacAutoDraft() { return loadHacAuto(`/auto?${new URLSearchParams({ store: hacAuto.data.store, draft: '1' })}`, true); }
 function hacAutoOpenDraft() {
   const d = hacAuto.data.draft;
-  hacAuto.w = RosterCore.applyRows(RosterCore.buildWorld(hacAuto.data), d.rows);
-  hacAuto.dirty = false; hacAuto.step = 'DRAFT'; hacAuto.issues = null;
+  hacAuto.w = RosterCore.buildWorld(hacAuto.data);
+  const m = RosterCore.mergeDraft(hacAuto.w, d.rows, d.base, true);
+  hacAuto.note = [m.lost.length ? `⚠️ ${m.lost.length} ô dùng ca không còn áp dụng, đã để OFF, cần xếp lại.` : '', m.kept.length ? `${m.kept.length} ô lấy theo lịch vừa được phân sau lúc lưu nháp.` : '', m.clash.length ? `⚠️ ${m.clash.length} ô khác với lịch vừa được người khác đổi, đang giữ theo bản nháp.` : ''].filter(Boolean).join(' ');
+  hacAuto.dirty = !!(m.lost.length || m.kept.length || m.clash.length); hacAuto.step = 'DRAFT'; hacAuto.issues = null;
   hacAutoRecount(); renderHacAutoDraft();
 }
 async function runHacAuto() {
@@ -208,10 +213,18 @@ function setHacAutoCell(p, d, id) {
 function runHacAutoCheck() { const r = RosterCore.check(hacAuto.w, hacAuto.positions, hacAuto.rules); hacAuto.issues = r.issues; hacAuto.stats = r.stats; }
 function checkHacAuto() { runHacAutoCheck(); hacAuto.note = ''; renderHacAutoDraft(); }
 function fixHacAuto(i) { const fix = hacAuto.issues?.[i]?.fix; if (!fix) return; hacAutoPut(fix.set); hacAuto.dirty = true; checkHacAuto(); }
-function fixAllHacAuto() {
-  // Mỗi lần sửa một chỗ rồi kiểm lại, vì một chỗ sửa thường làm mất luôn chỗ khác.
-  let n = 0; for (; n < 150; n++) { const x = hacAuto.issues.find(i => i.fix); if (!x) break; hacAutoPut(x.fix.set); runHacAutoCheck(); }
-  hacAuto.dirty = true; hacAuto.note = `Đã áp dụng ${n} gợi ý.`; renderHacAutoDraft();
+async function fixAllHacAuto() {
+  const st = hacAuto; if (!st || st.busy) return;
+  st.busy = true; st.note = '⏳ Đang sửa theo gợi ý...'; renderHacAutoDraft();
+  // Mỗi lần sửa một chỗ rồi kiểm lại, vì một chỗ sửa thường làm mất luôn chỗ khác. Nhường cho trình duyệt vẽ để trang không đứng.
+  let n = 0, last = performance.now();
+  for (; n < 500; n++) {
+    const x = RosterCore.check(st.w, st.positions, st.rules, 1).issues.find(i => i.fix); if (!x) break;
+    hacAutoPut(x.fix.set);
+    if (performance.now() - last > 60) { const el = document.getElementById('hacAutoProgress'); if (!el || hacAuto !== st) return; el.textContent = `⏳ Đã sửa ${n + 1} chỗ...`; await new Promise(r => setTimeout(r, 0)); last = performance.now(); }
+  }
+  st.busy = false; st.dirty = true; runHacAutoCheck();
+  st.note = `Đã áp dụng ${n} gợi ý.${st.issues.length ? ` Còn ${st.issues.length} chỗ, xem bên dưới.` : ''}`; renderHacAutoDraft();
 }
 function backHacAutoSetup() {
   if (hacAuto.dirty && !confirm('Quay lại chọn tiêu chí thì các chỗ vừa sửa trong bản nháp này sẽ mất. Tiếp tục?')) return;
@@ -223,7 +236,7 @@ function closeHacAuto() {
   closeHacAutoMenu(); hacAuto = null; hacAutoBox().innerHTML = ''; hacAutoShow(false); loadHacRosterGrid();
 }
 async function hacAutoSave() {
-  const st = hacAuto, r = await hacAutoCall('/auto/draft', { store: st.data.store, from: st.data.days[0], to: st.data.days.at(-1), rows: RosterCore.toRows(st.w), positions: st.positions, rules: st.rules, baseRev: st.rev });
+  const st = hacAuto, r = await hacAutoCall('/auto/draft', { store: st.data.store, from: st.data.days[0], to: st.data.days.at(-1), rows: RosterCore.toRows(st.w), base: RosterCore.toBase(st.w), positions: st.positions, rules: st.rules, baseRev: st.rev });
   st.rev = r.draft.rev; st.data.draft = r.draft; st.dirty = false;
 }
 async function hacAutoBusy(fn) {
@@ -247,14 +260,14 @@ async function useHacAuto() {
   let written = 0; const skipped = [];
   await hacAutoBusy(async () => {
     if (st.dirty || !st.rev) await hacAutoSave();
-    for (let offset = 0, done = false; !done;) {
-      const r = await hacAutoCall('/auto/apply', { store: st.data.store, rev: st.rev, offset });
-      written += r.changed; skipped.push(...r.skipped); offset = r.next; done = r.done;
-      const el = document.getElementById('hacAutoProgress'); if (el) el.textContent = `⏳ Đang ghi lịch ${Math.round(offset / r.total * 100)}%, vui lòng không đóng trang...`;
+    for (let done = false; !done;) {
+      const r = await hacAutoCall('/auto/apply', { store: st.data.store, rev: st.rev });
+      written += r.changed; skipped.push(...r.skipped); done = r.done;
+      const el = document.getElementById('hacAutoProgress'); if (el) el.textContent = `⏳ Đã ghi ${written} ô, còn ${r.left} ô, vui lòng không đóng trang...`;
     }
-    hacAuto = null;
+    st.used = true; hacAuto = null;
   });
-  if (hacAuto) return; // lỗi giữa chừng: bản nháp còn nguyên, bấm lại để ghi tiếp
+  if (!st.used) return; // lỗi giữa chừng: bản nháp còn nguyên, bấm lại để ghi tiếp
   const days = st.data.days; closeHacAuto(); showHacRosterDays(days);
   document.getElementById('hacRosterImportStatus').textContent = `✅ Đã dùng lịch mới, ${written} ô thay đổi.${skipped.length ? ` Bỏ qua ${skipped.length} ô vì vừa có thay đổi: ${skipped.slice(0, 3).map(c => `${c.employeeCode} ${formatDateVN(c.workDate)} (${c.reason})`).join('; ')}` : ''}`;
   loadHacRosterGrid();

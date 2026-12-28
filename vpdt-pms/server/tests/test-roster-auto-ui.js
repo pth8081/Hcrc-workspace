@@ -57,6 +57,10 @@ const RealDate = Date, NOW = new RealDate(2026, 11, 28, 10, 0).getTime(), offset
     await op('useHacAuto'); await page.waitForFunction(() => document.getElementById('hacRosterImportStatus').innerText.includes('Đã dùng lịch mới'), null, { timeout: 15000 }); await page.waitForSelector('#hacRosterGrid table');
     assert(w.collections.shiftRoster.length > 400, String(w.collections.shiftRoster.length)); assertEqual(w.bells.length, 1); const t = await text('#hacRosterGrid'); for (const x of ['OFF', 'P', 'Ô', 'Chú thích ký hiệu']) assert(t.includes(x), x); await shot('#hacRosterManageWrap', '4-lich-dang-dung');
   });
+  await run('Đang mở bản nháp: nút Tự Động Phân Ca ẩn đi, làm mới màn hình không mất nháp', async () => {
+    await page.click('#btnHacAutoRoster'); await page.waitForSelector('#hacAutoRunBtn'); await op('runHacAuto'); await page.waitForSelector('#hacAutoTable', { timeout: 30000 }); assert(!(await page.isVisible('#btnHacAutoRoster')), 'ẩn nút');
+    await page.evaluate(() => { openHacAutoRoster(); renderHacRosterView(); }); await page.waitForTimeout(200); assert(await page.isVisible('#hacAutoTable'), 'nháp còn'); await op('closeHacAuto'); await page.waitForSelector('#hacRosterGrid table'); assert(await page.isVisible('#btnHacAutoRoster'));
+  });
   await run('Quản lý siêu thị không thấy phần khai Mẫu Ca', async () => { assert(!(await page.isVisible('[data-op="openHacShiftTemplateModal"]')), 'ẩn'); });
   await run('Nhân Sự khai ca riêng cho siêu thị: tìm và chọn siêu thị, báo rõ siêu thị còn ca nào, bảng ghi phạm vi', async () => {
     await login(HR, 'CONFIG'); await page.evaluate(() => { setPane('hrManage', 'SHIFT'); renderHacShiftTemplateTable(); openHacShiftTemplateModal(); });

@@ -69,12 +69,28 @@ const RosterCore = (() => {
     });
     return { data, all, from, to, people, shifts, index, usable, spans, grid, lock, here, orig: grid.map(r => r.slice()), big: all.map(d => [0, 6].includes(new Date(`${d}T00:00:00`).getDay()) || holiday.has(d)), byCode: new Map(people.map((e, i) => [e.code, i])) };
   }
-  // Bản nháp lưu theo Id ca: rows[mã] = [id hoặc 0, ...] theo data.days. Ô khoá luôn lấy theo dữ liệu mới nhất, không theo bản nháp.
-  function applyRows(w, rows) {
-    w.people.forEach((e, p) => { const r = rows?.[e.code]; if (r) for (let d = w.from; d < w.to; d++) if (!w.lock[p][d]) w.grid[p][d] = w.index.get(r[d - w.from]) || 0; });
-    return w;
+  // Bản nháp lưu theo Id ca: rows[mã] = [id hoặc 0, ...] theo data.days; base là lịch thật lúc mở nháp, cùng dạng. Ô khoá luôn theo dữ liệu mới nhất.
+  // Lịch thật đã đổi sau lúc đó: ô nháp không đụng tới thì theo lịch mới (kept); ô cả hai bên cùng đổi là clash (draftWins: màn hình giữ theo nháp để người dùng thấy, máy chủ giữ lịch mới).
+  // lost: ô dùng ca không còn áp dụng cho siêu thị.
+  function mergeDraft(w, rows, base, draftWins) {
+    const out = { kept: [], clash: [], lost: [] }, idOf = (v) => (v ? w.shifts[v - 1].id : 0);
+    w.people.forEach((e, p) => {
+      const r = rows?.[e.code], b = base?.[e.code]; if (!r) return;
+      for (let d = w.from; d < w.to; d++) {
+        if (w.lock[p][d]) continue;
+        const want = r[d - w.from] || 0, now = idOf(w.orig[p][d]), was = b ? b[d - w.from] || 0 : now, key = [e.code, w.all[d]];
+        if (want === now) { w.grid[p][d] = w.orig[p][d]; continue; }
+        if (now !== was) {
+          if (want === was) { w.grid[p][d] = w.orig[p][d]; out.kept.push(key); continue; }
+          out.clash.push(key); if (!draftWins) { w.grid[p][d] = w.orig[p][d]; continue; }
+        }
+        const v = w.index.get(want) || 0;
+        if (want && !w.usable.includes(v)) { out.lost.push(key); w.grid[p][d] = 0; } else w.grid[p][d] = v;
+      }
+    });
+    return out;
   }
-  const toRows = (w) => Object.fromEntries(w.people.map((e, p) => [e.code, w.grid[p].slice(w.from, w.to).map(v => (v ? w.shifts[v - 1].id : 0))]));
+  const rowsOf = (w, grid) => Object.fromEntries(w.people.map((e, p) => [e.code, grid[p].slice(w.from, w.to).map(v => (v ? w.shifts[v - 1].id : 0))])), toRows = (w) => rowsOf(w, w.grid), toBase = (w) => rowsOf(w, w.orig);
 
   // Ngày nghỉ theo đơn: đơn dài từ 7 ngày đã gồm ngày nghỉ tuần.
   const leaveCredit = (n) => n - Math.floor(n / 7);
@@ -216,8 +232,9 @@ const RosterCore = (() => {
     close(r.length);
     return out;
   }
-  // withFix = false: chỉ đếm, không tìm cách sửa (dùng sau mỗi lần bấm đổi ca).
+  // withFix = false: chỉ đếm, không tìm cách sửa; là số: chỉ tìm chừng đó gợi ý đầu tiên (tìm gợi ý là phần tốn thời gian nhất).
   function check(w, positions, rules, withFix = true) {
+    let budget = withFix === true ? Infinity : Number(withFix) || 0;
     const issues = [], nameV = (v) => w.shifts[v - 1].shiftName || w.shifts[v - 1].shiftCode, canEdit = (p, a, b) => { for (let d = a; d <= b; d++) if (!w.lock[p][d]) return true; return false; };
     const posOf = new Map(positions.map(x => [x.title, x])), groups = new Map(positions.map(x => [x.title, groupOf(w, x.title)]));
     const surplus = (pos, d, v) => (v ? countOn(w, groups.get(pos.title), d, v) - needOf(w, pos, v, d) : 0);
@@ -230,7 +247,7 @@ const RosterCore = (() => {
       return { hard, soft };
     };
     const tryFix = (list, better) => {
-      if (!withFix) return null;
+      if (budget <= 0) return null;
       let best = null;
       for (const ch of list) {
         if (ch.some(([p, d]) => w.lock[p][d])) continue;
@@ -240,6 +257,7 @@ const RosterCore = (() => {
         if (after.hard <= before.hard && better(before, after) && gain > 0 && (!best || gain > best.gain)) best = { gain, ch };
       }
       if (!best) return null;
+      budget--;
       const say = best.ch.map(([p, d, v]) => (v ? (w.grid[p][d] ? `chuyển ${w.people[p].name} sang ${nameV(v)} ngày ${vn(w.all[d])}` : `phân ${w.people[p].name} vào ${nameV(v)} ngày ${vn(w.all[d])}`) : `cho ${w.people[p].name} nghỉ ngày ${vn(w.all[d])}`));
       return { text: say.join(', '), set: best.ch.map(([p, d, v]) => [w.people[p].code, w.all[d], v ? w.shifts[v - 1].id : 0]) };
     };
@@ -303,6 +321,6 @@ const RosterCore = (() => {
     issues.sort((a, b) => (a.level === b.level ? 0 : a.level === 'E' ? -1 : 1));
     return { issues, stats };
   }
-  return { OFF, SYMBOLS, symbolOf, isActive, templatesForStore, storesWithOwn, spanOf, DEFAULT_RULES, cleanRules, defaultTarget, buildWorld, applyRows, toRows, dutyOf, workedIn, leaveCredit, suggestNeed, groupOf, needOf, countOn, solve, check };
+  return { OFF, SYMBOLS, symbolOf, isActive, templatesForStore, storesWithOwn, spanOf, DEFAULT_RULES, cleanRules, defaultTarget, buildWorld, mergeDraft, toRows, toBase, dutyOf, workedIn, leaveCredit, suggestNeed, groupOf, needOf, countOn, solve, check };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = RosterCore;

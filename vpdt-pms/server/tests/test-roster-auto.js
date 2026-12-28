@@ -61,26 +61,55 @@ const roster = (c, day) => col.shiftRoster.find(r => r.employeeCode === c && r.w
     reset(); const d = (await call(QL, `/auto${Q}`)).body, m = make(d, { over: { 'Nhân viên kho': { need: { 1: [2, 2], 2: [2, 2] } } } }); assert(m.stats.short > 20); assert(m.stats.run <= 6); assert.strictEqual(m.stats.ok, m.stats.people);
   });
   await test('Lưu nháp, mở lại y nguyên và nhớ tiêu chí; người khác vừa lưu bản khác thì không ghi đè; nháp chưa đụng tới lịch thật', async () => {
-    reset(); const d = (await call(QL, `/auto${Q}`)).body, m = make(d), body = { from: d.days[0], to: d.days.at(-1), rows: C.toRows(m.world), positions: m.pos, rules: m.rules };
+    reset(); const d = (await call(QL, `/auto${Q}`)).body, m = make(d), body = { from: d.days[0], to: d.days.at(-1), rows: C.toRows(m.world), base: C.toBase(m.world), positions: m.pos, rules: m.rules };
     const s = await call(QL, '/auto/draft', body); assert.strictEqual(s.status, 200, JSON.stringify(s.body)); assert.strictEqual(col.shiftRoster.length, 0); assert.strictEqual(w.bells.length, 0);
     const again = (await call(QL, '/auto?draft=1')).body; assert.deepStrictEqual(again.draft.rows, body.rows); assert.strictEqual(again.config.positions.length, 4);
     assert.strictEqual((await call(HR, '/auto/draft', { ...body, store: A })).status, 409); assert.strictEqual((await call(HR, '/auto/draft', { ...body, store: A, baseRev: s.body.draft.rev })).status, 200);
     assert.strictEqual((await call(QL, '/auto/apply', { rev: s.body.draft.rev })).status, 409, 'bản cũ'); assert.strictEqual((await call(QLB, '/auto/apply', { rev: s.body.draft.rev })).status, 409, 'siêu thị khác');
   });
-  const use = async (m, d) => { const s = await call(QL, '/auto/draft', { from: d.days[0], to: d.days.at(-1), rows: C.toRows(m.world), positions: m.pos, rules: m.rules, baseRev: w.appData.rosterAutoDrafts?.[A]?.rev }); let r, offset = 0, turns = 0; do { r = await call(QL, '/auto/apply', { rev: s.body.draft?.rev, offset }); offset = r.body.next; turns++; } while (r.status === 200 && !r.body.done); return { ...r, turns }; };
+  const draftBody = (m, d) => ({ from: d.days[0], to: d.days.at(-1), rows: C.toRows(m.world), base: C.toBase(m.world), positions: m.pos, rules: m.rules, baseRev: w.appData.rosterAutoDrafts?.[A]?.rev });
+  const finish = async (rev, each) => { let r, turns = 0; do { r = await call(QL, '/auto/apply', { rev }); turns++; each?.(turns, r); } while (r.status === 200 && !r.body.done && turns < 20); return { ...r, turns }; };
+  const use = async (m, d, each) => { const s = await call(QL, '/auto/draft', draftBody(m, d)); return s.status === 200 ? finish(s.body.draft.rev, each) : s; };
   await test('Lưu & Sử Dụng: ghi đúng từng ô, báo nhân viên một lần, xoá nháp; dùng lại lịch y hệt thì không đổi gì', async () => {
     reset(); leave(code('Đỗ Minh Châu'), '2027-01-12', '2027-01-13'); const d = (await call(QL, `/auto${Q}`)).body, m = make(d), r = await use(m, d); assert.strictEqual(r.status, 200, JSON.stringify(r.body)); assert.strictEqual(r.turns, 3);
     const rows = C.toRows(m.world); let n = 0; for (const [c, l] of Object.entries(rows)) l.forEach((id, i) => { assert.strictEqual(roster(c, d.days[i])?.shiftTemplateId ?? 0, id); if (id) n++; }); assert.strictEqual(col.shiftRoster.length, n); assert(col.shiftRoster.every(x => x.storeCode === A && x.status === 'SCHEDULED'));
     assert.strictEqual(w.bells.length, 1); assert.strictEqual(w.bells[0].to.length, 18); assert.strictEqual(w.appData.rosterAutoDrafts[A], undefined);
     const writes = w.rosterWrites; w.bells.length = 0; assert.strictEqual((await use(m, d)).status, 200); assert.strictEqual(w.rosterWrites, writes); assert.strictEqual(w.bells.length, 0);
     // Đổi một ô thành nghỉ: ca cũ được bỏ, chỉ người đó được báo.
-    const p = m.world.grid.findIndex(g => g[m.world.from]), c = m.world.people[p].code; m.world.grid[p][m.world.from] = 0; await use(m, d); assert.strictEqual(roster(c, d.days[0]), undefined); assert.strictEqual(w.bells[0].to.length, 1);
+    const now = C.buildWorld((await call(QL, `/auto${Q}`)).body); m.world.orig = now.orig; m.world.lock = now.lock; // như mở lại màn hình
+    const p = m.world.grid.findIndex(g => g[m.world.from]), c = m.world.people[p].code; m.world.grid[p][m.world.from] = 0; await use(m, d); assert.strictEqual(roster(c, d.days[0]), undefined); assert.strictEqual(w.bells[0].to.length, 1); assert(col.shiftRoster.some(x => x.status === 'CANCELLED' && x.note.startsWith('Nghỉ theo file lịch (phân ca tự động)')));
+  });
+  await test('Mẫu ca bị ngừng hoặc siêu thị vừa có ca riêng sau lúc lưu nháp: dừng lại, KHÔNG được xoá lịch thật', async () => {
+    reset(); const d = (await call(QL, `/auto${Q}`)).body, m = make(d); await use(m, d); const live = () => col.shiftRoster.filter(x => x.status !== 'CANCELLED').length, n = live(); assert(n > 400);
+    // Nháp mới chỉ toàn ca chiều ở khoảng sau, rồi Nhân Sự ngừng ca chiều.
+    const q2 = '?from=2027-02-01&to=2027-02-28', d2 = (await call(QL, `/auto${q2}`)).body, m2 = make(d2), s = await call(QL, '/auto/draft', draftBody(m2, d2)); w.appData.shiftTemplates[1].isActive = false;
+    const r = await finish(s.body.draft.rev); assert.strictEqual(r.status, 409, JSON.stringify(r.body)); assert(r.body.error.includes('Mẫu ca vừa thay đổi')); assert.strictEqual(live(), n); assert(w.appData.rosterAutoDrafts[A], 'nháp còn');
+    const open = (await call(QL, '/auto?draft=1')).body, back = C.buildWorld(open), lost = C.mergeDraft(back, open.draft.rows, open.draft.base, true).lost.length; assert(lost > 100, 'màn hình biết số ô mất ca'); assert.strictEqual((await call(QL, '/auto/draft', { ...draftBody(m2, d2) })).status, 409, 'lưu nháp cũ cũng bị chặn'); w.appData.shiftTemplates[1].isActive = true;
+  });
+  await test('Lịch được phân tay sau lúc lưu nháp: ô nháp không đụng tới thì giữ lịch mới, ô cả hai cùng đổi thì giữ lịch mới và báo lại', async () => {
+    reset(); const d = (await call(QL, `/auto${Q}`)).body, m = make(d, { over: { 'Cửa hàng trưởng': { mode: 'MANUAL' } } }), s = await call(QL, '/auto/draft', draftBody(m, d)), uy = code('Trịnh Văn Uy'), an = code('Nguyễn Văn An');
+    for (let i = 4; i <= 9; i++) col.shiftRoster.push({ id: 700 + i, employeeCode: uy, workDate: `2027-01-0${i}`, shiftTemplateId: 1, storeCode: A, status: 'SCHEDULED' });
+    const k = C.toRows(m.world)[an].findIndex(v => v === 1), day = d.days[k]; col.shiftRoster.push({ id: 800, employeeCode: an, workDate: day, shiftTemplateId: 2, storeCode: A, status: 'SCHEDULED' });
+    const r = await finish(s.body.draft.rev);
+    if (r.status === 400) { assert(r.body.error.includes(an) || r.body.error.includes('Nguyễn Văn An')); col.shiftRoster = col.shiftRoster.filter(x => x.id !== 800); assert.strictEqual((await finish(s.body.draft.rev)).status, 200); }
+    else { assert.deepStrictEqual(r.body.skipped.map(c => [c.employeeCode, c.workDate]), [[an, day]]); assert.strictEqual(roster(an, day).shiftTemplateId, 2); }
+    for (let i = 4; i <= 9; i++) assert.strictEqual(roster(uy, `2027-01-0${i}`)?.shiftTemplateId, 1, `ngày ${i}`);
+  });
+  await test('Đơn nghỉ dài được duyệt giữa hai lượt ghi: không sót ca của người khác', async () => {
+    reset(); const d = (await call(QL, `/auto${Q}`)).body, m = make(d), an = m.world.people[0].code, r = await use(m, d, (n) => { if (n === 1) leave(an, '2027-01-05', '2027-01-24', 'SICK'); }); assert.strictEqual(r.status, 200, JSON.stringify(r.body)); assert(r.turns >= 2);
+    for (const [c, l] of Object.entries(C.toRows(m.world))) if (c !== an) l.forEach((id, i) => assert.strictEqual(roster(c, d.days[i])?.shiftTemplateId ?? 0, id, `${c} ${d.days[i]}`));
+  });
+  await test('Lỗi giữa chừng rồi bấm lại: mọi người có ca mới đều được báo', async () => {
+    reset(); const d = (await call(QL, `/auto${Q}`)).body, m = make(d); await use(m, d); w.bells.length = 0; const before = JSON.parse(JSON.stringify(col.shiftRoster));
+    m.world.grid.forEach((g, p) => { for (let x = m.world.from; x < m.world.to; x++) if (g[x]) { g[x] = 0; break; } }); m.world.orig.forEach((g, p) => { d.days.forEach((day, i) => { const o = before.find(x => x.employeeCode === m.world.people[p].code && x.workDate === day); g[m.world.from + i] = o ? m.world.index.get(o.shiftTemplateId) : 0; }); });
+    const s = await call(QL, '/auto/draft', draftBody(m, d)); let n = 0; w.beforeLock = (c) => { if (c === 'shiftRoster' && ++n === 10) throw new Error('mất kết nối'); }; assert.strictEqual((await finish(s.body.draft.rev)).status, 500); w.beforeLock = null;
+    assert.strictEqual((await finish(s.body.draft.rev)).status, 200); assert.strictEqual(w.bells.length, 1); assert.strictEqual(w.bells[0].to.length, 18);
   });
   await test('Máy chủ kiểm lại: lịch còn lỗi thì không cho dùng; đơn nghỉ duyệt sau lúc lưu nháp thì ngày đó không bị ghi ca', async () => {
     reset(); const d = (await call(QL, `/auto${Q}`)).body, m = make(d), an = m.world.byCode.get(code('Nguyễn Văn An')), old = m.world.grid[an].slice(); for (let i = m.world.from; i < m.world.from + 10; i++) m.world.grid[an][i] = 1;
     const r = await use(m, d); assert.strictEqual(r.status, 400); assert(r.body.error.includes('làm liền'), r.body.error); assert.strictEqual(col.shiftRoster.length, 0);
-    m.world.grid[an] = old; const k = old.findIndex((v, i) => v && i >= m.world.from), day = m.world.all[k], s = await call(QL, '/auto/draft', { from: d.days[0], to: d.days.at(-1), rows: C.toRows(m.world), positions: m.pos, rules: m.rules, baseRev: w.appData.rosterAutoDrafts[A].rev });
-    leave(code('Nguyễn Văn An'), day, day, 'SICK'); let o = 0, x; do { x = await call(QL, '/auto/apply', { rev: s.body.draft.rev, offset: o }); o = x.body.next; } while (!x.body.done); assert.strictEqual(roster(code('Nguyễn Văn An'), day), undefined);
+    m.world.grid[an] = old; const k = old.findIndex((v, i) => v && i >= m.world.from), day = m.world.all[k], s = await call(QL, '/auto/draft', draftBody(m, d));
+    leave(code('Nguyễn Văn An'), day, day, 'SICK'); assert.strictEqual((await finish(s.body.draft.rev)).status, 200); assert.strictEqual(roster(code('Nguyễn Văn An'), day), undefined);
   });
   await test('Ký hiệu ngày nghỉ trên bảng lịch: phép P, ốm Ô không tính công, nửa ngày vẫn có ca', async () => {
     reset(); const an = code('Nguyễn Văn An'); leave(an, '2027-01-04', '2027-01-04'); leave(an, '2027-01-05', '2027-01-05', 'SICK', { pay: 'BHXH' }); leave(an, '2027-01-06', '2027-01-06', 'ANNUAL', { unit: 'HALF' });

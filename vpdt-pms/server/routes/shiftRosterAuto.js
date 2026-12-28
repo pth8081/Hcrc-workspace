@@ -56,16 +56,22 @@ module.exports = (router, { resolveStore, loadStoreEmployees, applyCells }) => {
     });
   }
   function cleanRows(input, world) {
-    const usable = new Set(world.usable), out = {};
+    const out = {};
     for (const e of world.employees) {
       const r = input?.[e.code];
       if (!Array.isArray(r) || r.length !== world.days.length) throw new HttpError(409, 'Danh sách nhân viên vừa thay đổi, vui lòng mở lại Tự Động Phân Ca');
-      out[e.code] = r.map((v, i) => (usable.has(Number(v)) ? Number(v) : v && world.cells[e.code]?.[world.days[i]]?.id === Number(v) ? Number(v) : 0)); // ca cũ không còn áp dụng: giữ được nếu chưa đụng tới
+      out[e.code] = r.map(v => (Number.isSafeInteger(Number(v)) ? Number(v) : 0));
     }
     return out;
   }
+  // Ghép nháp với lịch thật lúc này. Nháp dùng ca vừa ngừng hoặc không còn áp dụng thì dừng, không được hiểu là "cho nghỉ".
+  function mergeWorld(world, rows, base) {
+    const w = core.buildWorld(world), m = core.mergeDraft(w, rows, base, false);
+    if (m.lost.length) throw new HttpError(409, `Mẫu ca vừa thay đổi: ${m.lost.length} ô trong bản nháp dùng ca không còn áp dụng cho siêu thị. Vui lòng đóng rồi mở lại bản nháp để xếp lại các ô đó`);
+    return { w, ...m };
+  }
   const draftOf = async (store) => (await getAppDataValue(DRAFT_KEY))?.[store] || null;
-  const publicDraft = (d) => (d ? { from: d.from, to: d.to, rows: d.rows, positions: d.positions, rules: d.rules, rev: d.rev, byName: d.byName, at: d.at, partial: !!d.touched?.length } : null);
+  const publicDraft = (d) => (d ? { from: d.from, to: d.to, rows: d.rows, base: d.base, positions: d.positions, rules: d.rules, rev: d.rev, byName: d.byName, at: d.at, partial: !!d.touched?.length } : null);
   const wrap = (label, fn) => async (req, res) => { try { await fn(req, res); } catch (err) { sendCatchError(res, err, label); } };
 
   router.get('/auto', wrap('GET /api/shift-roster/auto', async (req, res) => {
@@ -80,7 +86,8 @@ module.exports = (router, { resolveStore, loadStoreEmployees, applyCells }) => {
   // Lưu nháp: baseRev là bản đang mở; người khác vừa lưu bản khác thì báo, không ghi đè.
   router.post('/auto/draft', wrap('POST /api/shift-roster/auto/draft', async (req, res) => {
     const store = await resolveStore(req, req.body?.store), days = assertRange(req.body?.from, req.body?.to, MAX_AUTO_DAYS), world = await loadWorld(req, store, days), user = req.freshUser;
-    const next = { from: days[0], to: days.at(-1), rows: cleanRows(req.body?.rows, world), positions: cleanPositions(req.body?.positions, world), rules: core.cleanRules(req.body?.rules), rev: newRev(), by: user.username, byName: user.name || user.username, at: attendance.nowVN() };
+    const next = { from: days[0], to: days.at(-1), rows: cleanRows(req.body?.rows, world), base: cleanRows(req.body?.base, world), positions: cleanPositions(req.body?.positions, world), rules: core.cleanRules(req.body?.rules), rev: newRev(), by: user.username, byName: user.name || user.username, at: attendance.nowVN() };
+    mergeWorld(world, next.rows, next.base);
     await setAppDataValueIfMissing(DRAFT_KEY, {});
     await withLockedAppDataValue(DRAFT_KEY, (cur) => {
       const old = cur?.[store];
@@ -101,30 +108,31 @@ module.exports = (router, { resolveStore, loadStoreEmployees, applyCells }) => {
     res.json({ ok: true });
   }));
 
-  // Lưu & Sử Dụng: ghi bản nháp đã lưu vào lịch thật, mỗi lượt một phần (màn hình gọi lại với next). Gọi lại từ đầu không ghi trùng vì ô đã đúng thì bỏ qua.
+  // Lưu & Sử Dụng: ghi bản nháp đã lưu vào lịch thật, mỗi lượt tối đa BATCH ô (màn hình gọi lại tới khi done). Mỗi lượt tính lại từ đầu xem còn ô nào khác lịch thật,
+  // không đếm vị trí: giữa hai lượt có thể vừa duyệt đơn nghỉ, chốt lương hay thêm bớt nhân viên. Gọi lại sau khi mất mạng cũng không ghi trùng.
   router.post('/auto/apply', wrap('POST /api/shift-roster/auto/apply', async (req, res) => {
     const store = await resolveStore(req, req.body?.store), draft = await draftOf(store), user = req.freshUser;
     if (!draft || draft.rev !== req.body?.rev) throw new HttpError(409, 'Bản nháp vừa được người khác sửa hoặc đã dùng rồi, vui lòng mở lại');
     const days = assertRange(draft.from, draft.to, MAX_AUTO_DAYS), world = await loadWorld(req, store, days);
     if (world.employees.some(e => !draft.rows[e.code])) throw new HttpError(409, 'Siêu thị vừa có thêm nhân viên, vui lòng mở lại bản nháp để xếp cho người mới');
-    const w = core.applyRows(core.buildWorld(world), draft.rows), found = core.check(w, draft.positions, draft.rules).issues.filter(i => i.level === 'E');
+    const { w, clash } = mergeWorld(world, draft.rows, draft.base), found = core.check(w, draft.positions, draft.rules, false).issues.filter(i => i.level === 'E');
     if (found.length) throw new HttpError(400, `Còn ${found.length} lỗi phải sửa trước khi dùng: ${found.slice(0, 3).map(i => i.text).join('; ')}`);
-    const offset = Math.max(0, Math.floor(Number(req.body?.offset) || 0)), cells = [];
-    w.people.forEach((e, p) => { for (let d = w.from; d < w.to; d++) if (!w.lock[p][d]) cells.push({ employeeCode: e.code, workDate: w.all[d], shiftTemplateId: w.grid[p][d] ? w.shifts[w.grid[p][d] - 1].id : null }); });
-    // Chỉ gửi đi những ô khác lịch đang có: ghi lại lượt sau thì số ô còn lại ít dần, nên offset tính trên danh sách đầy đủ.
-    const part = cells.slice(offset, offset + BATCH), now = (c) => world.cells[c.employeeCode]?.[c.workDate]?.id ?? null, diff = part.filter(c => now(c) !== c.shiftTemplateId);
-    const result = diff.length ? await applyCells(store, diff, { user, importId: `auto-${draft.rev}`, by: 'phân ca tự động' }) : { changed: 0, skipped: [], codes: [] };
-    const next = offset + part.length, done = next >= cells.length; let touched = [];
-    await withLockedAppDataValue(DRAFT_KEY, (cur) => {
-      const mine = cur?.[store]; if (!mine || mine.rev !== draft.rev) return cur;
-      touched = [...new Set([...(mine.touched || []), ...result.codes])];
-      const { [store]: _bo, ...rest } = cur; return done ? rest : { ...cur, [store]: { ...mine, touched } };
-    });
+    const gone = new Set((draft.skipped || []).map(c => `${c.employeeCode}|${c.workDate}`)), diff = [];
+    w.people.forEach((e, p) => { for (let d = w.from; d < w.to; d++) if (!w.lock[p][d] && w.grid[p][d] !== w.orig[p][d] && !gone.has(`${e.code}|${w.all[d]}`)) diff.push({ employeeCode: e.code, workDate: w.all[d], shiftTemplateId: w.grid[p][d] ? w.shifts[w.grid[p][d] - 1].id : null }); });
+    const part = diff.slice(0, BATCH), done = diff.length <= BATCH, mark = (fn) => withLockedAppDataValue(DRAFT_KEY, (cur) => (cur?.[store]?.rev === draft.rev ? fn(cur) : cur));
+    let touched = [...new Set([...(draft.touched || []), ...part.map(c => c.employeeCode)])], skipped = draft.skipped || [], changed = 0;
+    if (part.length) {
+      await mark(cur => ({ ...cur, [store]: { ...cur[store], touched } })); // ghi trước: lỗi giữa chừng thì người đã có ca mới vẫn được báo ở lượt sau
+      const result = await applyCells(store, part, { user, importId: `auto-${draft.rev}`, by: 'phân ca tự động' });
+      changed = result.changed; skipped = [...skipped, ...result.skipped];
+    }
+    if (done) skipped = [...skipped, ...clash.map(([employeeCode, workDate]) => ({ employeeCode, workDate, reason: 'ca vừa được người khác đổi sau lúc lưu nháp, giữ theo lịch mới' }))];
+    await mark(cur => { const { [store]: mine, ...rest } = cur; return done ? rest : { ...cur, [store]: { ...mine, skipped } }; });
     if (done) {
       const profiles = (await getAppDataValue('employeeProfiles')) || [], set = new Set(touched), names = profiles.filter(p => set.has(p.employeeCode) && p.username).map(p => p.username);
       if (names.length) await notifyUsers(names, 'ROSTER', '📅 Có lịch phân ca mới', `${store}: từ ${vn(draft.from)} đến ${vn(draft.to)}. Mở Công & Phép để xem ca của bạn.`, '/hrAttendance').catch(e => console.error('⛔ Phân ca tự động: không gửi được thông báo —', e.message));
       insertSystemLog({ username: user.username, fullName: user.name || '', ipAddress: req.ip, module: 'ATTENDANCE', actionType: 'ROSTER_AUTO', targetObject: store, description: `Dùng lịch phân ca tự động ${store}, ${vn(draft.from)} - ${vn(draft.to)}: ${touched.length} nhân viên có thay đổi`, status: 'SUCCESS' }).catch(e => console.error('Lỗi ghi nhật ký hệ thống (phân ca tự động):', e.message));
     }
-    res.json({ changed: result.changed, skipped: result.skipped, next, total: cells.length, done });
+    res.json({ changed, skipped: done ? skipped : [], left: diff.length - part.length, done });
   }));
 };

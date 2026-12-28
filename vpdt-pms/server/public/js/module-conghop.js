@@ -545,8 +545,7 @@ function initHacRosterGrid() {
     sel.value = (DB.stores || []).includes(keep) ? keep : '';
   }
   document.getElementById('btnHacRosterNew').classList.toggle('hidden', !canManageHacRoster(currentUser));
-  if (hacAuto) return; // đang mở Tự Động Phân Ca: không vẽ lại bảng lịch đè lên bản nháp đang sửa
-  hacAutoShow(false);
+  if (hacAutoOpen) return; // đang mở Tự Động Phân Ca: không vẽ lại bảng lịch đè lên bản nháp đang sửa
   document.getElementById('hacRosterImportBtns').classList.toggle('hidden', !canImportHacRoster(currentUser));
   loadHacRosterGrid();
 }

@@ -15849,6 +15849,7 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 2. **Bản nháp**: nhân viên chưa thấy. Bấm vào ô để đổi ca. **Lưu Nháp** để làm tiếp sau; mỗi siêu thị một bản nháp.
 3. **Kiểm Tra**: dòng ⛔ (làm liền quá số ngày, nghỉ giữa hai ca quá ít) phải sửa mới dùng được; dòng ⚠️ (thiếu người, thiếu hoặc thừa công, lệch công) thì hỏi lại. Có gợi ý sửa, bấm Áp Dụng từng dòng hoặc áp dụng tất cả.
 4. **Lưu & Sử Dụng**: ghi vào lịch thật, nhân viên có thay đổi nhận thông báo. Yêu cầu đổi ca đang chờ của ca bị sửa tự đóng. Nhân viên đổi ca cho nhau vẫn theo Quy Trình Duyệt như trước.
+   - Lịch vừa được người khác phân hoặc đổi sau lúc lưu nháp thì giữ theo lịch mới; ô nào nháp cũng đổi thì báo lại để xem. Mẫu ca trong nháp vừa ngừng dùng thì hệ thống dừng và yêu cầu mở lại nháp, không ghi gì.
 
 **Ký hiệu trên bảng lịch** (có chú thích ngay dưới bảng): OFF nghỉ tuần theo lịch; P phép năm; B nghỉ bù; R việc riêng; KL không lương; Ô ốm, chăm con ốm; TS thai sản; ½ có đơn nghỉ nửa ngày hoặc theo giờ. Tuần chưa phân ca nào thì để trống, không ghi OFF.
 
