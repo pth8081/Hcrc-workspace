@@ -189,4 +189,6 @@ function summarizeBoard(rows) {
 
 // Lúc điền giải trình ngày này mới có tình trạng A (đi muộn), nay thêm tình trạng B (thiếu giờ về): phải xem lại rồi mới gửi. Quên chấm công, Công tác ngoài phủ cả ngày thì không cần.
 const draftStale = (draft, flags) => Array.isArray(draft?.flags) && !['FORGOT', 'BUSINESS'].includes(draft.type) && flags.some(f => !draft.flags.includes(f));
-module.exports = { draftStale, EXPLAIN_TYPES, RESULT_LABELS, DEFAULT_EXPLAIN_DAYS, explainDays, explainUntil, canExplain, explainFrom, daysBetween, unitOf, buildBoard, buildBoardRow, summarizeBoard };
+// Lúc điền ngày này cần giải trình, nay hết (ví dụ đơn nghỉ đã duyệt): phần đã điền bỏ đi.
+const draftObsolete = (draft, flags) => !!draft?.flags?.length && !flags.length;
+module.exports = { draftStale, draftObsolete, EXPLAIN_TYPES, RESULT_LABELS, DEFAULT_EXPLAIN_DAYS, explainDays, explainUntil, canExplain, explainFrom, daysBetween, unitOf, buildBoard, buildBoardRow, summarizeBoard };

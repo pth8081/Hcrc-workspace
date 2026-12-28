@@ -65,6 +65,13 @@ const test = async (n, fn) => {
     const r = await send('nv'); same([r.body.sent, r.body.skipped, r.body.held.map(x => x.workDate)], [[D(21)], [], [D(23), D(25)]]); eq(w.drafts.map.size, 2, 'giữ phần đã điền'); eq(rec('nv', D(25))?.explain, undefined); eq((await draft('nv', D(25), { type: 'BUSINESS' })).status, 409);
     col.leaveRequests = []; eq((await self('nv'))[D(25)].draft.reason, 'Gặp khách'); same((await send('nv')).body.sent, [D(25)], 'đơn bị huỷ thì gửi lại được');
   });
+  await test('Đơn nghỉ đã duyệt sau lúc điền: không hiện, không gửi, tự dọn', async () => {
+    for (const type of ['BUSINESS', 'SUDDEN']) {
+      col.leaveRequests = []; await draft('nv', D(21)); eq((await draft('nv', D(25), { type })).status, 200); col.leaveRequests = [{ id: 1, employeeCode: CODE.nv, leaveType: 'ANNUAL', status: 'APPROVED', fromDate: D(25), toDate: D(25), startDate: D(25), endDate: D(25), daysCount: 1 }];
+      const x = (await self('nv'))[D(25)]; same([x.flags, x.draft, x.oldDraft, x.editable], [[], undefined, undefined, true]); const r = await send('nv'); same([r.body.sent, r.body.skipped, r.body.held, r.body.failed, w.drafts.map.size], [[D(21)], [D(25)], [], [], 0]); eq(rec('nv', D(25)), undefined); delete rec('nv', D(21)).explain;
+    }
+    eq((await draft('nv', D(25), { type: 'OTHER', reason: 'Có ghé công ty' })).status, 200); eq((await self('nv'))[D(25)].draft.reason, 'Có ghé công ty', 'sửa phần tự điền thì vẫn lưu'); same((await send('nv')).body.sent, [D(25)]);
+  });
   await test('Tình trạng mới sau lúc điền: tính là chưa điền, phải xem lại mới gửi; Quên chấm công phủ cả ngày thì gửi được', async () => {
     await draft('nv', D(21)); rec('nv', D(21)).checkOutTime = null; let s = await self('nv'); same([s[D(21)].draft, s[D(21)].oldDraft.reason, s[D(21)].flags], [undefined, 'Kẹt xe', ['MISSING', 'LATE']]);
     const r = await send('nv'); same([r.body.sent, r.body.held.length], [[], 1]); assert(/xem lại/.test(r.body.held[0].error)); eq((await draft('nv', D(21), { type: 'FORGOT', timeIn: '08:41', timeOut: '17:35' })).status, 200); same((await send('nv')).body.sent, [D(21)]);

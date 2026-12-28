@@ -121,7 +121,7 @@ router.get('/self', async (req, res) => {
       rows.forEach(r => { if (r.explain?.status === 'PENDING') r.waitingFor = text(r.explain.approval); });
     }
     // Đã điền, chưa gửi: chỉ kèm vào ngày còn gửi được.
-    const mine = new Map((await drafts.listDrafts({ employeeCode: profile.employeeCode, from, to })).map(x => [x.workDate, x.draft])); rows.forEach(r => { if (mine.has(r.workDate) && r.explain?.status !== 'PENDING' && (r.result === 'NEED' || r.editable)) { const x = mine.get(r.workDate); r[board.draftStale(x, r.flags) ? 'oldDraft' : 'draft'] = x; } });
+    const mine = new Map((await drafts.listDrafts({ employeeCode: profile.employeeCode, from, to })).map(x => [x.workDate, x.draft])); rows.forEach(r => { if (mine.has(r.workDate) && r.explain?.status !== 'PENDING' && (r.result === 'NEED' || r.editable)) { const x = mine.get(r.workDate); if (!board.draftObsolete(x, r.flags)) r[board.draftStale(x, r.flags) ? 'oldDraft' : 'draft'] = x; } });
     res.json({ rows, summary: board.summarizeBoard(rows), today, until, open: today <= until, locked });
   } catch (err) { sendCatchError(res, err, 'GET /api/attendance-board/self'); }
 });
@@ -266,7 +266,7 @@ async function checkExplain(req, emp, workDate, body, fresh = false) {
   const asked = current?.explain?.status === 'PENDING' ? current.explain : null; // người duyệt yêu cầu bổ sung thì gửi lại được cả khi đã quá hạn
   if (!infoRequest.openOf(asked) && !board.canExplain(workDate, attendance.localDateStr(new Date()), hoConfig)) throw new HttpError(400, `Đã quá hạn giải trình (hết ngày ${vnDate(board.explainUntil(workDate, hoConfig))}). Vui lòng liên hệ Nhân Sự.`);
   if (fresh && current?.explain?.status !== 'PENDING') {
-    if (row.result === 'DONE' && !row.editable) throw NOT_NEEDED('Ngày này đã được duyệt');
+    if (board.draftObsolete(body, row.flags) || (row.result === 'DONE' && !row.editable)) throw NOT_NEEDED('Ngày này không còn cần giải trình');
     if (row.result !== 'NEED' && !row.editable) throw HELD(row.absence ? 'Nhân Sự đã quyết định ngày này' : row.autoText || 'Ngày này đang chờ duyệt một đơn khác');
     if (board.draftStale(body, row.flags)) throw HELD(`Ngày này nay là "${row.statusText}", khác lúc điền. Vui lòng mở ra xem lại rồi Lưu`);
   }
