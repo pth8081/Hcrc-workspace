@@ -155,6 +155,7 @@ function defaultRateConfig() {
     standardWorkDaysHo: 22, standardWorkDaysStore: 26, standardHoursPerDay: 8,
     otMultiplierNormal: 1.5, otMultiplierWeekend: 2.0, otMultiplierHoliday: 3.0,
     insuranceOffDays: 14, // nghỉ không lương và hưởng BHXH từ số ngày này trong tháng thì không trích bảo hiểm; 0 = luôn trích
+    probationNoInsuranceFrom: '', // v33.38: từ tháng lương này (YYYY-MM) người có hợp đồng thử việc không bị trích bảo hiểm; rỗng = luôn trích
     taxBrackets: [
       { upTo: 5000000, rate: 5 }, { upTo: 10000000, rate: 10 }, { upTo: 18000000, rate: 15 },
       { upTo: 32000000, rate: 20 }, { upTo: 52000000, rate: 25 }, { upTo: 80000000, rate: 30 },
@@ -384,12 +385,13 @@ function computeEmployeePayslip(employeeCode, period, appData, rateConfig) {
   // đổi status hợp đồng là 1 quyết định nghiệp vụ cần xác nhận riêng, không phải thuần vá lỗi). Ưu tiên
   // THẤP NHẤT trong 4 nhánh cảnh báo BASIC_SALARY (chỉ hiện khi không rơi vào 3 tình huống cụ thể hơn ở
   // trên) vì đây là cảnh báo "còn treo", không phải biến động NGAY TRONG kỳ đang tính.
+  const probationFree = contract.contractType === 'PROBATION' && !!rateConfig.probationNoInsuranceFrom && pStart.slice(0, 7) >= rateConfig.probationNoInsuranceFrom;
   const contractExpiredInPeriod = contract.status === 'ACTIVE' && contract.contractType !== 'INDEFINITE'
     && contract.endDate && contract.endDate < periodEnd;
 
   const probationNote = probationRateApplies
     ? ` (đã áp dụng ${probationRate}% lương thử việc theo hợp đồng — mức lương cơ bản gốc ${rawBaseSalary.toLocaleString('vi-VN')}đ)`
-    : '';
+    : '', freeNote = probationFree ? '. Hợp đồng thử việc: không trích bảo hiểm theo Cấu Hình Lương' : '';
   const contractChangedInPeriod = !!contract.startDate && contract.startDate > start && contract.startDate <= periodEnd && findContractsByEmployeeCode(appData.laborContracts, employeeCode).some(c => c.id !== contract.id && c.status === 'SUPERSEDED' && c.startDate && c.startDate < contract.startDate && Number(c.baseSalary) !== rawBaseSalary);
   const details = [];
   addDetail(details, 'BASIC_SALARY', baseSalary,
@@ -407,7 +409,7 @@ function computeEmployeePayslip(employeeCode, period, appData, rateConfig) {
                 ? `Theo hợp đồng lao động hiệu lực từ ${contract.startDate.split('-').reverse().join('/')} giữa kỳ (trước đó là hợp đồng khác), CHƯA chia theo ngày, kế toán cần rà soát + Điều chỉnh dòng lương`
                 : salaryChange && rawBaseSalary === Number(salaryChange.to)
                   ? `Theo phụ lục đổi lương hiệu lực ${salaryChange.effectiveDate.split('-').reverse().join('/')}, áp cho cả tháng (mức cũ ${Number(salaryChange.from).toLocaleString('vi-VN')}đ)`
-                  : 'Theo hợp đồng lao động đang hiệu lực') + probationNote,
+                  : 'Theo hợp đồng lao động đang hiệu lực') + probationNote + freeNote,
     false);
 
   let ot150 = 0, ot200 = 0, ot300 = 0;
@@ -445,7 +447,7 @@ function computeEmployeePayslip(employeeCode, period, appData, rateConfig) {
 
   const grossSoFar = sumDetails(details, 'INCOME');
   const insured = allowanceOn ? allowance.insuredSalary(contract, baseSalary, allowanceConfig) : { amount: baseSalary, note: '' };
-  const insuranceSalary = skipInsurance ? 0 : Math.min(insured.amount, Number(rateConfig.bhxhCap) || Infinity), insuranceNote = (percent) => `${percent}% trên ${Math.round(insuranceSalary).toLocaleString('vi-VN')}đ${insured.note ? ` (${insuranceSalary < insured.amount ? 'trần đóng' : insured.note})` : ''}`;
+  const insuranceSalary = skipInsurance || probationFree ? 0 : Math.min(insured.amount, Number(rateConfig.bhxhCap) || Infinity), insuranceNote = (percent) => `${percent}% trên ${Math.round(insuranceSalary).toLocaleString('vi-VN')}đ${insured.note ? ` (${insuranceSalary < insured.amount ? 'trần đóng' : insured.note})` : ''}`;
   const bhxh = insuranceSalary * (Number(rateConfig.bhxhPercent) || 0) / 100;
   const bhyt = insuranceSalary * (Number(rateConfig.bhytPercent) || 0) / 100;
   const bhtn = insuranceSalary * (Number(rateConfig.bhtnPercent) || 0) / 100;
@@ -466,7 +468,7 @@ function computeEmployeePayslip(employeeCode, period, appData, rateConfig) {
     skipped: false,
     employeeCode, employeeUsername: workModelInfo.user?.username || profile?.username || null,
     contractId: contract.id, dept: contract.dept || workModelInfo.dept || null, workModel: workModelInfo.workModel,
-    workDays, standardDays, unpaidDays, bhxhDays, insuranceSalary: Math.round(insuranceSalary), payBasis: { base: Math.round(baseSalary), ...(allowanceOn ? allowance.basisOf(contract, allowanceConfig) : {}) }, lowInsured: allowanceOn && !skipInsurance && allowance.isLowInsured(contract, baseSalary, allowanceConfig),
+    workDays, standardDays, unpaidDays, bhxhDays, insuranceSalary: Math.round(insuranceSalary), payBasis: { base: Math.round(baseSalary), ...(allowanceOn ? allowance.basisOf(contract, allowanceConfig) : {}), ...(probationFree ? { insured: 0, noInsurance: 1 } : {}) }, lowInsured: allowanceOn && !skipInsurance && !probationFree && allowance.isLowInsured(contract, baseSalary, allowanceConfig),
     // Hồ sơ "Nghỉ dài hạn" mà đơn nghỉ không trừ đủ tháng: lương vẫn tính phần còn lại, kế toán phải xác nhận trước khi gửi duyệt (v33.24).
     ...(profile?.status === 'ON_LEAVE' && unpaidDays + bhxhDays < standardDays ? { longLeave: { from: profile.currentWorkStatusFrom || '', to: profile.currentWorkStatusTo || '', offDays: unpaidDays + bhxhDays, standardDays } } : {}),
     details, grossIncome: Math.round(grossIncome), totalDeduction: Math.round(totalDeduction),

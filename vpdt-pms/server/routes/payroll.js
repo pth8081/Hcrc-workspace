@@ -88,6 +88,7 @@ router.put('/rate-config', requireManage, async (req, res) => {
     const body = req.body || {}, saved = Object.assign(payroll.defaultRateConfig(), (await getAppDataValue('payrollRateConfig')) || {}), keep = (k) => (body[k] === undefined ? Number(saved[k]) : body[k] === '' || body[k] === null ? NaN : Number(body[k])); // màn cũ chưa có ô thì giữ số đang lưu
     const next = Object.assign(payroll.defaultRateConfig(), {
       insuranceOffDays: keep('insuranceOffDays'),
+      probationNoInsuranceFrom: String((body.probationNoInsuranceFrom === undefined ? saved.probationNoInsuranceFrom : body.probationNoInsuranceFrom) || ''),
       bhxhPercent: Number(body.bhxhPercent), bhytPercent: Number(body.bhytPercent), bhtnPercent: Number(body.bhtnPercent),
       bhxhCap: Number(body.bhxhCap), personalDeduction: Number(body.personalDeduction), dependentDeduction: Number(body.dependentDeduction),
       standardWorkDaysHo: Number(body.standardWorkDaysHo), standardWorkDaysStore: Number(body.standardWorkDaysStore),
@@ -99,7 +100,7 @@ router.put('/rate-config', requireManage, async (req, res) => {
       updatedAt: new Date().toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }), updatedBy: req.freshUser.username
     });
     for (const [k, v] of Object.entries(next)) {
-      if (['taxBrackets', 'updatedAt', 'updatedBy'].includes(k)) continue;
+      if (['taxBrackets', 'updatedAt', 'updatedBy', 'probationNoInsuranceFrom'].includes(k)) continue;
       if (!Number.isFinite(v) || v < 0) return res.status(400).json({ error: `Giá trị "${k}" không hợp lệ` });
     }
     // LỖI ĐÃ VÁ (đợt rà soát chuyên sâu cụm Nhân Sự, 10/2026, mức Trung bình): vòng kiểm ở trên chỉ chặn
@@ -116,6 +117,7 @@ router.put('/rate-config', requireManage, async (req, res) => {
     for (const [k, label] of Object.entries(POSITIVE_ONLY_KEYS)) {
       if (!(next[k] > 0)) return res.status(400).json({ error: `"${label}" phải lớn hơn 0 (giá trị này được dùng làm mẫu số khi tính lương ngày/giờ)` });
     }
+    if (next.probationNoInsuranceFrom && !/^20\d\d-(0[1-9]|1[0-2])$/.test(next.probationNoInsuranceFrom)) return res.status(400).json({ error: 'Vui lòng chọn tháng lương bắt đầu không trích bảo hiểm người thử việc' });
     if (next.insuranceOffDays > 31) return res.status(400).json({ error: 'Số ngày nghỉ để không trích bảo hiểm phải từ 0 đến 31 (0 = luôn trích)' });
     const PERCENT_KEYS = { bhxhPercent: 'BHXH', bhytPercent: 'BHYT', bhtnPercent: 'BHTN' };
     for (const [k, label] of Object.entries(PERCENT_KEYS)) {
@@ -126,7 +128,7 @@ router.put('/rate-config', requireManage, async (req, res) => {
       if (b.upTo !== null && (!Number.isFinite(b.upTo) || b.upTo <= 0)) return res.status(400).json({ error: 'Ngưỡng bậc thuế TNCN không hợp lệ' });
     }
     await withLockedAppDataValue('payrollRateConfig', () => next);
-    logPayrollAction(req, 'RATE_CONFIG_UPDATE', 'payrollRateConfig', `Cập nhật cấu hình tính lương. Không trích bảo hiểm: ${next.insuranceOffDays ? `nghỉ từ ${next.insuranceOffDays} ngày` : 'không áp dụng'}`);
+    logPayrollAction(req, 'RATE_CONFIG_UPDATE', 'payrollRateConfig', `Cập nhật cấu hình tính lương. Không trích bảo hiểm: ${next.insuranceOffDays ? `nghỉ từ ${next.insuranceOffDays} ngày` : 'không áp dụng'}. Người thử việc: ${next.probationNoInsuranceFrom ? `không trích từ lương tháng ${next.probationNoInsuranceFrom.split('-').reverse().join('/')}` : 'có trích'}`);
     res.json({ ok: true, config: next });
   } catch (err) { sendCatchError(res, err, 'PUT /api/payroll/rate-config'); }
 });

@@ -330,7 +330,7 @@ async function hrpReject(id) {
 // Tiền trên hợp đồng đổi sau lần Tính Lương cuối (v33.37, lib/payrollContractCheck.js).
 const hrpContractChanges = (id) => hrpApiCall('GET', `/api/payroll/periods/${id}/contract-changes`);
 let hrpContractSeq = 0;
-const hrpContractChangeText = (c) => c.removed ? `đang có phiếu lương nhưng nay không tính được (${c.removed}). Tính lại thì người này mất phiếu, cần kiểm tra trước.` : c.added ? 'chưa có phiếu lương' : c.items.map(i => `${i.label} ${fmtMoney(i.from)} → ${fmtMoney(i.to)}`).join('; ');
+const hrpContractChangeText = (c) => c.removed ? `đang có phiếu lương nhưng nay không tính được (${c.removed}). Tính lại thì người này mất phiếu, cần kiểm tra trước.` : c.added ? 'chưa có phiếu lương' : c.items.map(i => `${i.label} ${i.text || `${fmtMoney(i.from)} → ${fmtMoney(i.to)}`}`).join('; ');
 const HRP_CONTRACT_TODO = { DRAFT: 'Bấm Tính Lương lại để lấy số mới. Nếu số mới chỉ áp từ tháng sau thì bấm Gửi Duyệt và ghi lý do giữ số đã tính.', PENDING_APPROVAL: 'Chưa duyệt được: hãy Từ Chối để kế toán Tính Lương lại.', APPROVED: 'Kỳ đã duyệt giữ số cũ. Muốn trả theo số mới: Chốt, Mở Lại rồi Tính Lương lại.' };
 async function hrpRenderContractChanges(period) {
   const seq = ++hrpContractSeq, box = document.getElementById('hrpPdContract'); box.classList.add('hidden'); box.innerHTML = '';
@@ -467,12 +467,19 @@ async function openHrpRateConfigModal() {
     document.getElementById('hrpRcOtMultiplierWeekend').value = c.otMultiplierWeekend;
     document.getElementById('hrpRcOtMultiplierHoliday').value = c.otMultiplierHoliday;
     document.getElementById('hrpRcInsuranceOffDays').value = c.insuranceOffDays;
+    document.getElementById('hrpRcProbationInsured').checked = !c.probationNoInsuranceFrom;
+    document.getElementById('hrpRcProbationFrom').value = c.probationNoInsuranceFrom || '';
+    toggleHrpProbationInsured();
     document.getElementById('hrpRateConfigModal').classList.remove('hidden');
   } catch (err) { alert('⛔ ' + err.message); }
 }
 function closeHrpRateConfigModal() { document.getElementById('hrpRateConfigModal').classList.add('hidden'); }
 
+function toggleHrpProbationInsured() { document.getElementById('hrpRcProbationFromWrap').classList.toggle('hidden', document.getElementById('hrpRcProbationInsured').checked); }
+
 async function submitHrpRateConfig() {
+  const probationInsured = document.getElementById('hrpRcProbationInsured').checked, probationFrom = document.getElementById('hrpRcProbationFrom').value;
+  if (!probationInsured && !probationFrom) return alert('Vui lòng chọn tháng lương bắt đầu không trích bảo hiểm người thử việc.');
   try {
     const payload = Object.assign({}, hrpRateConfigCache, {
       bhxhPercent: Number(document.getElementById('hrpRcBhxhPercent').value),
@@ -487,7 +494,8 @@ async function submitHrpRateConfig() {
       otMultiplierNormal: Number(document.getElementById('hrpRcOtMultiplierNormal').value),
       otMultiplierWeekend: Number(document.getElementById('hrpRcOtMultiplierWeekend').value),
       otMultiplierHoliday: Number(document.getElementById('hrpRcOtMultiplierHoliday').value),
-      insuranceOffDays: document.getElementById('hrpRcInsuranceOffDays').value // để trống thì máy chủ báo lỗi
+      insuranceOffDays: document.getElementById('hrpRcInsuranceOffDays').value, // để trống thì máy chủ báo lỗi
+      probationNoInsuranceFrom: probationInsured ? '' : probationFrom
     });
     const result = await hrpApiCall('PUT', '/api/payroll/rate-config', payload);
     hrpRateConfigCache = result.config;
