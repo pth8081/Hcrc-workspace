@@ -71,7 +71,7 @@ function buildBoardRow({ emp, workDate, rec, shift, leaves, ctx }) {
     row.statusText = rec.leaveLabel ? (rec.recordType === 'SICK_LEAVE' ? HEALTH_LABEL : rec.leaveLabel) : rec.compLeave && rec.recordType === 'LEAVE_PAID' ? 'Nghỉ bù' : RECORD_LABELS[rec.recordType] || rec.recordType;
     if (approvedLeave) row.autoText = leaveText;
   } else if (rec?.recordType === 'ABSENT' || empty) { // Nhân Sự chọn Vắng mặt thì vắng, kể cả còn giờ
-    const expected = shift && emp.active && workDate < ctx.today && elapsed > shift.endMin && ctx.dataDays.has(workDate) && !ctx.silentUnits[workDate]?.includes(unitOf(emp.workModel, emp.dept)) && !(emp.startDate && workDate < emp.startDate);
+    const expected = shift && emp.active && workDate < ctx.today && elapsed > shift.endMin && ctx.dataDays.has(workDate) && !ctx.silentUnits[workDate]?.includes(unitOf(emp.workModel, emp.dept)) && !(emp.startDate && workDate < emp.startDate) && !(emp.endDate && workDate > emp.endDate);
     if (approvedLeave) { row.status = 'LEAVE'; row.statusText = boardLabel(approvedLeave); row.autoText = leaveText; }
     else if (shift && off.length && !rec?.manualType && (shift.punches === 4 ? shift.segments.every(x => dueIn(x.startMin) >= x.endMin) : dueIn(shift.startMin) >= shift.endMin)) { row.status = 'LEAVE'; row.statusText = [...new Set(hourly.map(boardLabel))].join(', '); row.autoText = hourText; } // hai đơn nửa ngày gộp thành cả ngày
     else if ((emptied || (rec?.planned && !rec.manualType)) && !expected && row.explain?.plan) row.statusText = `Đăng ký ${attendance.planText(row.explain.plan)}`;

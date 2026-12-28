@@ -767,7 +767,7 @@ async function main() {
 
     const profiles = [
       Object.assign(employeeProfile.defaultProfile('NV001'), {
-        status: 'INACTIVE', updatedAt: '08:00:00 15/2/2026', // nghỉ việc trong kỳ
+        status: 'INACTIVE', updatedAt: '08:00:00 20/5/2026', joinDateAtHcrc: '2025-01-01', // hồ sơ sửa tháng 5, nghỉ việc theo ngày chấm dứt hợp đồng
         positionHistory: [{ effectiveDate: '2026-02-10', oldPositionKey: null, oldPositionLabel: null, newPositionLabel: 'Nhân Viên' }]
       }),
       Object.assign(employeeProfile.defaultProfile('NV002'), {
@@ -776,6 +776,7 @@ async function main() {
       })
     ];
     const contracts = [
+      { employeeCode: 'NV001', code: 'HDLD-NV001-1', renewalIndex: 1, status: 'TERMINATED', contractType: 'FIXED_TERM', startDate: '2025-01-01', terminationDate: '2026-02-15', createdAt: '09:00:00 1/1/2025', amendments: [] },
       { employeeCode: 'NV002', code: 'HDLD-NV002-1', renewalIndex: 0, status: 'ACTIVE', contractType: 'PROBATION', startDate: '2026-02-01', endDate: iso(15), createdAt: '09:00:00 1/2/2026', amendments: [] },
       { employeeCode: 'NV002', code: 'HDLD-NV002-2', renewalIndex: 1, status: 'ACTIVE', contractType: 'FIXED_TERM', startDate: '2026-02-10', endDate: null, createdAt: '10:00:00 10/2/2026',
         amendments: [
@@ -787,11 +788,11 @@ async function main() {
     ];
 
     const summary = employeeProfile.computeHrReportSummary(profiles, contracts, { from: '2026-02-01', to: '2026-02-28' });
-    assertEqual(summary.counts.joiners, 1, 'Chỉ tính hợp đồng renewalIndex=0 có startDate trong kỳ (NV002, HDLD-NV002-1) -> 1 người vào làm');
+    assertEqual(summary.counts.joiners, 1, 'Hợp đồng đầu tiên của NV002 bắt đầu trong kỳ -> 1 người vào làm');
     assertEqual(summary.joiners[0].employeeCode, 'NV002', 'Đúng người vào làm');
-    assertEqual(summary.counts.leavers, 1, 'NV001 (INACTIVE, updatedAt trong kỳ) -> 1 người nghỉ việc');
+    assertEqual(summary.counts.leavers, 1, 'NV001 (chấm dứt hợp đồng 15/02) -> 1 người nghỉ việc');
     assertEqual(summary.leavers[0].employeeCode, 'NV001', 'Đúng người nghỉ việc');
-    assertEqual(summary.counts.newContracts, 2, 'Cả 2 hợp đồng NV002 có createdAt trong kỳ -> 2 hợp đồng mới (NV003 tạo 2025, ngoài kỳ)');
+    assertEqual(summary.counts.newContracts, 2, 'Cả 2 hợp đồng NV002 bắt đầu trong kỳ (NV003 năm 2025, ngoài kỳ)');
     assertEqual(summary.counts.renewedContracts, 1, 'Chỉ HDLD-NV002-2 (renewalIndex=1) tính là gia hạn');
     assertEqual(summary.counts.salaryIncreases, 1, 'Đúng 1 phụ lục "Tăng lương" trong kỳ');
     assertEqual(summary.salaryIncreases[0].oldValue, '10.000.000', 'Giữ đúng giá trị cũ đã lưu (định dạng tiền)');
@@ -803,7 +804,7 @@ async function main() {
     assertEqual(nv001Change.isNewAppointment, true, 'NV001 không có oldPositionKey -> bổ nhiệm lần đầu');
 
     const filteredByStatus = employeeProfile.computeHrReportSummary(profiles, contracts, { contractStatus: 'TERMINATED' });
-    assertEqual(filteredByStatus.counts.contractsByStatus, 1, 'Lọc theo contractStatus=TERMINATED chỉ ra đúng 1 hợp đồng (NV003)');
+    assertEqual(filteredByStatus.counts.contractsByStatus, 2, 'Lọc theo contractStatus=TERMINATED ra đúng 2 hợp đồng (NV001, NV003)');
 
     const outOfRange = employeeProfile.computeHrReportSummary(profiles, contracts, { from: '2026-05-01', to: '2026-05-31' });
     assertEqual(outOfRange.counts.joiners, 0, 'Ngoài khoảng thời gian -> không có kết quả nào');

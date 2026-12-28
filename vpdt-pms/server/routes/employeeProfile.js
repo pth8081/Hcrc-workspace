@@ -16,6 +16,7 @@ const { HttpError } = require('../lib/httpErrors');
 const { sendCatchError } = require('../lib/errorResponse');
 const { verifyFileSignature } = require('../lib/fileSignature');
 const employeeProfile = require('../lib/employeeProfile');
+const { withDept } = require('../lib/hrMovement');
 const employeeProfileImport = require('../lib/employeeProfileImport');
 const { canManageContracts } = require('../lib/laborContract');
 const orgChart = require('../lib/orgChart');
@@ -877,6 +878,11 @@ const hrReportsRateLimiter = rateLimit({
   message: { error: 'Bạn đang truy vấn báo cáo quá nhiều, vui lòng thử lại sau ít phút.' },
   keyGenerator: (req) => req.freshUser?.username || ipKeyGenerator(req.ip)
 });
+// Dữ liệu chung của các báo cáo dưới đây. Hồ sơ chưa gán vị trí được điền đơn vị theo tài khoản.
+async function loadHrReportData(withContracts = true) {
+  const [profiles, contracts, hrProcesses, users, storeTypes, stores] = await Promise.all([getAppDataValue('employeeProfiles'), withContracts ? getAllForCollection('laborContracts') : [], getAllForCollection('hrProcesses'), getAppDataValue('users'), getAppDataValue('storeTypes'), getAppDataValue('stores')]);
+  return { profiles: withDept(profiles, users, hrProcesses), contracts, hrProcesses, storeTypes: storeTypes || {}, stores: stores || [] };
+}
 router.get('/reports', hrReportsRateLimiter, async (req, res) => {
   try {
     // hrReportView (10/2026, đợt "checkbox phân quyền Báo Cáo theo module/tab/sub-tab"): quyền CHỈ XEM
@@ -888,11 +894,8 @@ router.get('/reports', hrReportsRateLimiter, async (req, res) => {
     const from = req.query?.from ? String(req.query.from).trim() : '';
     const to = req.query?.to ? String(req.query.to).trim() : '';
     const contractStatus = req.query?.contractStatus ? String(req.query.contractStatus).trim() : '';
-    const [profiles, contracts] = await Promise.all([
-      getAppDataValue('employeeProfiles').then(v => v || []),
-      getAllForCollection('laborContracts')
-    ]);
-    const summary = employeeProfile.computeHrReportSummary(profiles, contracts, { from, to, contractStatus });
+    const { profiles, contracts, hrProcesses } = await loadHrReportData();
+    const summary = employeeProfile.computeHrReportSummary(profiles, contracts, { from, to, contractStatus }, hrProcesses);
     logHrProfileAction(req, 'VIEW_REPORT', '', 'Xem Báo Cáo Nhân Sự');
     res.json(summary);
   } catch (err) { sendCatchError(res, err, 'GET /api/hr-profile/reports'); }
@@ -911,13 +914,8 @@ function canViewHrReports(user) {
 router.get('/reports/dashboard', hrReportsRateLimiter, async (req, res) => {
   try {
     if (!canViewHrReports(req.freshUser)) return res.status(403).json({ error: 'Cần đồng thời quyền Quản Lý Hồ Sơ Nhân Sự và Quản Lý Hợp Đồng Lao Động (hoặc quyền Xem Báo Cáo Nhân Sự) để xem Báo Cáo Nhân Sự' });
-    const [profiles, contracts, hrProcesses, storeTypes] = await Promise.all([
-      getAppDataValue('employeeProfiles').then(v => v || []),
-      getAllForCollection('laborContracts'),
-      getAllForCollection('hrProcesses'),
-      getAppDataValue('storeTypes').then(v => v || {})
-    ]);
-    res.json(employeeProfile.computeHrDashboardSummary(profiles, contracts, hrProcesses, storeTypes));
+    const { profiles, contracts, hrProcesses, storeTypes, stores } = await loadHrReportData();
+    res.json(employeeProfile.computeHrDashboardSummary(profiles, contracts, hrProcesses, storeTypes, stores));
   } catch (err) { sendCatchError(res, err, 'GET /api/hr-profile/reports/dashboard'); }
 });
 
@@ -926,12 +924,8 @@ router.get('/reports/monthly', hrReportsRateLimiter, async (req, res) => {
   try {
     if (!canViewHrReports(req.freshUser)) return res.status(403).json({ error: 'Cần đồng thời quyền Quản Lý Hồ Sơ Nhân Sự và Quản Lý Hợp Đồng Lao Động (hoặc quyền Xem Báo Cáo Nhân Sự) để xem Báo Cáo Nhân Sự' });
     const month = req.query?.month ? String(req.query.month).trim() : '';
-    const [profiles, contracts, storeTypes] = await Promise.all([
-      getAppDataValue('employeeProfiles').then(v => v || []),
-      getAllForCollection('laborContracts'),
-      getAppDataValue('storeTypes').then(v => v || {})
-    ]);
-    const result = employeeProfile.computeMonthlyHrReport(profiles, contracts, { month, storeTypes });
+    const { profiles, contracts, hrProcesses, storeTypes, stores } = await loadHrReportData();
+    const result = employeeProfile.computeMonthlyHrReport(profiles, contracts, { month, storeTypes, stores, hrProcesses });
     logHrProfileAction(req, 'VIEW_REPORT', '', `Xem Báo Cáo Nhân Sự theo tháng (${month || 'tất cả'})`);
     res.json(result);
   } catch (err) { sendCatchError(res, err, 'GET /api/hr-profile/reports/monthly'); }
@@ -947,12 +941,8 @@ router.get('/reports/weekly', hrReportsRateLimiter, async (req, res) => {
     const weekEnd = req.query?.weekEnd ? String(req.query.weekEnd).trim() : '';
     if (!weekStart || !weekEnd) return res.status(400).json({ error: 'Thiếu weekStart/weekEnd' });
     const yearStart = req.query?.yearStart ? String(req.query.yearStart).trim() : '';
-    const [profiles, contracts, storeTypes] = await Promise.all([
-      getAppDataValue('employeeProfiles').then(v => v || []),
-      getAllForCollection('laborContracts'),
-      getAppDataValue('storeTypes').then(v => v || {})
-    ]);
-    const result = employeeProfile.computeWeeklyHeadcountFlow(profiles, contracts, { weekStart, weekEnd, yearStart, storeTypes });
+    const { profiles, contracts, hrProcesses, storeTypes, stores } = await loadHrReportData();
+    const result = employeeProfile.computeWeeklyHeadcountFlow(profiles, contracts, { weekStart, weekEnd, yearStart, storeTypes, stores, hrProcesses });
     logHrProfileAction(req, 'VIEW_REPORT', '', `Xem Báo Cáo Nhân Sự theo tuần (${weekStart} - ${weekEnd})`);
     res.json(result);
   } catch (err) { sendCatchError(res, err, 'GET /api/hr-profile/reports/weekly'); }
@@ -965,10 +955,7 @@ router.get('/reports/salary-history', hrReportsRateLimiter, async (req, res) => 
     if (!canViewHrReports(req.freshUser)) return res.status(403).json({ error: 'Cần đồng thời quyền Quản Lý Hồ Sơ Nhân Sự và Quản Lý Hợp Đồng Lao Động (hoặc quyền Xem Báo Cáo Nhân Sự) để xem Báo Cáo Nhân Sự' });
     const from = req.query?.from ? String(req.query.from).trim() : '';
     const to = req.query?.to ? String(req.query.to).trim() : '';
-    const [profiles, contracts] = await Promise.all([
-      getAppDataValue('employeeProfiles').then(v => v || []),
-      getAllForCollection('laborContracts')
-    ]);
+    const { profiles, contracts } = await loadHrReportData();
     const result = employeeProfile.computeSalaryAdjustmentHistory(profiles, contracts, { from, to });
     logHrProfileAction(req, 'VIEW_REPORT', '', `Xem Lịch Sử Điều Chỉnh Lương (${from || '...'} - ${to || '...'})`);
     res.json(result);
@@ -983,7 +970,7 @@ router.get('/reports/transfers', hrReportsRateLimiter, async (req, res) => {
     const from = req.query?.from ? String(req.query.from).trim() : '';
     const to = req.query?.to ? String(req.query.to).trim() : '';
     const type = req.query?.type ? String(req.query.type).trim() : '';
-    const profiles = (await getAppDataValue('employeeProfiles')) || [];
+    const { profiles } = await loadHrReportData(false);
     const result = employeeProfile.computeTransfersReport(profiles, { from, to, type });
     logHrProfileAction(req, 'VIEW_REPORT', '', `Xem Báo Cáo Bổ Nhiệm/Điều Động (${from || '...'} - ${to || '...'})`);
     res.json(result);
@@ -994,7 +981,7 @@ router.get('/reports/transfers', hrReportsRateLimiter, async (req, res) => {
 router.get('/reports/dependents', hrReportsRateLimiter, async (req, res) => {
   try {
     if (!canViewHrReports(req.freshUser)) return res.status(403).json({ error: 'Cần đồng thời quyền Quản Lý Hồ Sơ Nhân Sự và Quản Lý Hợp Đồng Lao Động (hoặc quyền Xem Báo Cáo Nhân Sự) để xem Báo Cáo Nhân Sự' });
-    const profiles = (await getAppDataValue('employeeProfiles')) || [];
+    const { profiles } = await loadHrReportData(false);
     const result = employeeProfile.computeDependentsReport(profiles);
     logHrProfileAction(req, 'VIEW_REPORT', '', 'Xem Báo Cáo Người Phụ Thuộc');
     res.json(result);
@@ -1007,7 +994,7 @@ router.get('/reports/dependents', hrReportsRateLimiter, async (req, res) => {
 router.get('/reports/secondary-positions', hrReportsRateLimiter, async (req, res) => {
   try {
     if (!canViewHrReports(req.freshUser)) return res.status(403).json({ error: 'Cần đồng thời quyền Quản Lý Hồ Sơ Nhân Sự và Quản Lý Hợp Đồng Lao Động (hoặc quyền Xem Báo Cáo Nhân Sự) để xem Báo Cáo Nhân Sự' });
-    const profiles = (await getAppDataValue('employeeProfiles')) || [];
+    const { profiles } = await loadHrReportData(false);
     const result = employeeProfile.computeSecondaryPositionsReport(profiles);
     logHrProfileAction(req, 'VIEW_REPORT', '', 'Xem Báo Cáo Kiêm Nhiệm');
     res.json(result);

@@ -1484,8 +1484,14 @@ function renderOrgChartHeadcountTable(report, statusKey) {
     : '';
   tbody.innerHTML = rootRow + bodyRows + emptyRow;
 }
+function renderOcHeadcountUnassigned(list) {
+  const el = document.getElementById('orgChartHeadcountUnassigned'), total = (list || []).reduce((s, r) => s + r.count, 0);
+  el.classList.toggle('hidden', !total);
+  el.innerHTML = total ? `<details><summary class="cursor-pointer font-semibold text-amber-800">⚠️ ${total} người đang làm chưa gán vị trí trong sơ đồ này, chưa tính vào cột Thực Tế nên Chênh Lệch có thể lớn hơn thực tế</summary><div class="mt-1 max-h-40 overflow-y-auto">${list.map(r => `<div class="border-b border-amber-100 py-0.5">${escapeHtml(r.dept)}: <b>${r.count}</b> người</div>`).join('')}</div></details>` : '';
+}
 async function openOrgChartHeadcountModal() {
   if (!_ocCurrentVersion) return;
+  renderOcHeadcountUnassigned([]);
   document.getElementById('btnOrgChartHeadcountExportXlsx').href = `/api/org-chart/versions/${_ocCurrentVersion.id}/headcount-report/export-xlsx`;
   document.getElementById('btnOrgChartHeadcountTemplateXlsx').href = `/api/org-chart/versions/${_ocCurrentVersion.id}/headcount-template/export-xlsx`;
   document.getElementById('orgChartHeadcountModal').classList.remove('hidden');
@@ -1512,6 +1518,7 @@ async function openOrgChartHeadcountModal() {
   try {
     const report = await orgChartApiCall('GET', `/api/org-chart/versions/${_ocCurrentVersion.id}/headcount-report`);
     _ocHeadcountReportCache = report;
+    renderOcHeadcountUnassigned(report.unassigned);
     populateOcHeadcountFilterSuggestions(report.rows);
     renderOrgChartHeadcountTable(report);
   } catch (err) {

@@ -32,6 +32,7 @@ const { randomUUID } = require('crypto');
 const { HttpError } = require('./httpErrors');
 const { isManagerOf, hasModuleAccessServer } = require('./recordViewScope');
 const { localDateStr } = require('./attendance');
+const move = require('./hrMovement');
 
 function nowVN() {
   return new Date().toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
@@ -1956,10 +1957,6 @@ function parseVNDateTimeLocal(str) {
   const dt = new Date(y, mo - 1, d, h || 0, mi || 0, s || 0);
   return isNaN(dt.getTime()) ? null : dt;
 }
-function vnDateOnlyLocal(str) {
-  const d = parseVNDateTimeLocal(str);
-  return d ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` : ''; // ngày theo giờ máy: đổi sang UTC sẽ lùi 1 ngày với việc làm trước 7 giờ sáng
-}
 function isInDateRange(dateStr, from, to) {
   if (!dateStr) return false;
   if (from && dateStr < from) return false;
@@ -1995,42 +1992,42 @@ function computeTenureYears(startDate, referenceDate) {
 // giới hạn đầu đó) áp dụng cho MỌI mục (trừ "sắp hết hạn" — luôn tính từ HÔM NAY, không phụ thuộc
 // from/to, vì đây là cảnh báo thời điểm hiện tại chứ không phải thống kê quá khứ). contractStatus (tuỳ
 // chọn): lọc riêng phần liệt kê hợp đồng theo đúng 1 trạng thái.
-function computeHrReportSummary(profiles, contracts, filters) {
+// v33.22: ngày vào, ngày nghỉ lấy theo lib/hrMovement.js (không theo ngày nhập, ngày sửa hồ sơ); hợp đồng tính theo ngày bắt đầu, bỏ bản nháp.
+function computeHrReportSummary(profiles, contracts, filters, hrProcesses) {
   const from = filters?.from || '';
   const to = filters?.to || '';
   const contractStatus = filters?.contractStatus || '';
   const profileList = profiles || [];
   const contractList = contracts || [];
-
-  const joiners = contractList
-    .filter(c => (c.renewalIndex || 0) === 0 && isInDateRange(c.startDate, from, to))
-    .map(c => ({ employeeCode: c.employeeCode, date: c.startDate }));
-
-  const leavers = profileList
-    .filter(p => p.status === 'INACTIVE' && isInDateRange(vnDateOnlyLocal(p.updatedAt), from, to))
-    .map(p => ({ employeeCode: p.employeeCode, date: vnDateOnlyLocal(p.updatedAt) }));
-
-  const newContracts = contractList
-    .filter(c => isInDateRange(vnDateOnlyLocal(c.createdAt), from, to))
-    .map(c => ({ employeeCode: c.employeeCode, code: c.code, contractType: c.contractType, date: vnDateOnlyLocal(c.createdAt) }));
-
-  const renewedContracts = contractList
-    .filter(c => (c.renewalIndex || 0) > 0 && isInDateRange(vnDateOnlyLocal(c.createdAt), from, to))
-    .map(c => ({ employeeCode: c.employeeCode, code: c.code, renewalIndex: c.renewalIndex, date: vnDateOnlyLocal(c.createdAt) }));
-
   const today = todayISO();
-  const expiringSoon = contractList
-    .filter(c => c.status === 'ACTIVE' && c.endDate && c.endDate >= today && c.endDate <= localDateStr(new Date(Date.now() + 30 * 86400000)))
-    .map(c => ({ employeeCode: c.employeeCode, code: c.code, endDate: c.endDate }));
+  const people = move.movements(profileList, contractList, hrProcesses), byCode = new Map(people.map(x => [x.profile.employeeCode, x]));
+  const newest = (x, y) => y.date.localeCompare(x.date) || x.employeeCode.localeCompare(y.employeeCode);
 
-  const salaryIncreases = [];
+  const joiners = people.flatMap(({ profile, stays }) => stays.filter(s => isInDateRange(s.join, from, to)).map(s => ({ employeeCode: profile.employeeCode, date: s.join, again: s.again }))).sort(newest);
+  const leavers = people.flatMap(({ profile, stays }) => stays.filter(s => isInDateRange(s.leave, from, to)).map(s => ({ employeeCode: profile.employeeCode, date: s.leave }))).sort(newest);
+  const missingDates = move.missingOf(people);
+
+  // Hợp đồng của người chưa đi làm (hồ sơ nháp, đã huỷ nhận việc) hoặc không còn hồ sơ thì không tính.
+  const signed = contractList.filter(c => c.status !== 'DRAFT' && byCode.has(c.employeeCode)), own = new Map();
+  for (const c of signed) own.set(c.employeeCode, [...(own.get(c.employeeCode) || []), c]);
+  const inPeriod = signed.filter(c => isInDateRange(move.dayOf(c.startDate), from, to));
+  const newContracts = inPeriod.map(c => ({ employeeCode: c.employeeCode, code: c.code, contractType: c.contractType, date: move.dayOf(c.startDate) })).sort(newest);
+  const renewedContracts = inPeriod.filter(c => move.isRenewal(c, own.get(c.employeeCode), byCode.get(c.employeeCode).stays))
+    .map(c => ({ employeeCode: c.employeeCode, code: c.code, renewalIndex: c.renewalIndex, date: move.dayOf(c.startDate) })).sort(newest);
+
+  const { expiringSoon, overdueContracts } = contractsNeedingAction(profileList, contractList);
+
+  const salaryIncreases = [], salaryOthers = [];
   const otherAmendments = [];
   for (const c of contractList) {
     for (const a of (c.amendments || [])) {
       if (a.cancelled) continue; // phụ lục đổi lương đã huỷ trước khi áp dụng
       if (!isInDateRange(a.effectiveDate, from, to)) continue;
       const entry = { employeeCode: c.employeeCode, code: c.code, amendmentType: a.amendmentType, oldValue: a.oldValue, newValue: a.newValue, date: a.effectiveDate };
-      if (isSalaryAmendmentType(a.amendmentType)) salaryIncreases.push(entry); else otherAmendments.push(entry);
+      if (!isSalaryAmendmentType(a.amendmentType)) { otherAmendments.push(entry); continue; }
+      if (a.effectiveDate > today) { salaryOthers.push({ ...entry, note: 'Chưa tới ngày áp dụng' }); continue; }
+      const way = move.salaryDirection(a);
+      if (way === 'UP') salaryIncreases.push(entry); else salaryOthers.push({ ...entry, note: way === 'DOWN' ? 'Giảm' : 'Không rõ tăng hay giảm' });
     }
   }
 
@@ -2049,117 +2046,63 @@ function computeHrReportSummary(profiles, contracts, filters) {
   const contractsByStatus = contractStatus ? contractList.filter(c => c.status === contractStatus) : contractList;
 
   return {
-    joiners, leavers, newContracts, renewedContracts, expiringSoon, salaryIncreases, otherAmendments, positionChanges,
+    joiners, leavers, missingDates, newContracts, renewedContracts, expiringSoon, overdueContracts, salaryIncreases, salaryOthers, otherAmendments, positionChanges,
     contractsByStatus: contractsByStatus.map(c => ({ employeeCode: c.employeeCode, code: c.code, status: c.status, contractType: c.contractType, startDate: c.startDate, endDate: c.endDate })),
     counts: {
       joiners: joiners.length, leavers: leavers.length, newContracts: newContracts.length,
-      renewedContracts: renewedContracts.length, expiringSoon: expiringSoon.length,
+      renewedContracts: renewedContracts.length, expiringSoon: expiringSoon.length, overdueContracts: overdueContracts.length,
+      rejoiners: joiners.filter(j => j.again).length, missingDates: missingDates.length, salaryOthers: salaryOthers.length,
       salaryIncreases: salaryIncreases.length, otherAmendments: otherAmendments.length,
       positionChanges: positionChanges.length, contractsByStatus: contractsByStatus.length
     }
   };
 }
 
-// classifyDept() (11/2026, dùng chung cho computeMonthlyHrReport()/computeWeeklyHeadcountFlow()) — phân
-// loại 1 tên "Đơn vị"/"Bộ phận" thuộc khối HO (Phòng Ban) hay STCH (Siêu Thị/Cửa Hàng), dựa trên danh mục
-// THẬT appData.storeTypes (map tên siêu thị/cửa hàng -> 'ST'|'CH'|'KHO', xem lib/checklist.js dùng cùng
-// map này cho dashboard VSATTP) — tên KHÔNG có trong map này mặc định coi là HO (Phòng Ban văn phòng).
-function classifyDept(dept, storeTypes) {
-  return (storeTypes && Object.prototype.hasOwnProperty.call(storeTypes, dept || '')) ? 'STCH' : 'HO';
+// Hợp đồng đang hiệu lực cần xử lý, tính từ hôm nay: sắp hết hạn trong 30 ngày, và đã quá hạn mà chưa gia hạn hay chấm dứt. Bỏ người đã nghỉ việc.
+function contractsNeedingAction(profiles, contracts) {
+  const today = todayISO(), limit = localDateStr(new Date(Date.now() + 30 * 86400000)), left = new Set((profiles || []).filter(p => p.status === 'INACTIVE').map(p => p.employeeCode));
+  const live = (contracts || []).filter(c => c.status === 'ACTIVE' && c.endDate && !left.has(c.employeeCode)).map(c => ({ employeeCode: c.employeeCode, code: c.code, endDate: c.endDate })).sort((a, b) => a.endDate.localeCompare(b.endDate));
+  return { expiringSoon: live.filter(c => c.endDate >= today && c.endDate <= limit), overdueContracts: live.filter(c => c.endDate < today) };
 }
 
-// computeMonthlyHrReport() (11/2026, theo yêu cầu người dùng, đối chiếu mẫu Excel "Bao_cao_thang") — số
-// tuyển mới (hợp đồng renewalIndex=0, startDate trong tháng) + số ký tiếp/gia hạn (renewalIndex>0, cùng
-// điều kiện), gộp theo TỪNG PHÒNG BAN (contract.dept) và tổng HO/STCH. month: chuỗi "YYYY-MM".
+// Số tuyển mới (người vào làm trong tháng, gồm người vào lại) và số hợp đồng ký tiếp, theo từng đơn vị. month: "YYYY-MM", trống là tất cả.
+function sumBlocks(rows, fields) {
+  return Object.fromEntries(Object.keys(move.BLOCKS).map(b => [b, Object.fromEntries(fields.map(f => [f, rows.filter(r => r.classification === b).reduce((s, r) => s + r[f], 0)]))]));
+}
 function computeMonthlyHrReport(profiles, contracts, options) {
-  const month = options?.month || '';
-  const storeTypes = options?.storeTypes || {};
-  const from = month ? `${month}-01` : '';
-  const to = month ? `${month}-31` : '';
-  const contractList = contracts || [];
-  const byDept = new Map();
-  function bump(dept, field) {
-    const key = dept || '(Chưa rõ)';
-    if (!byDept.has(key)) byDept.set(key, { dept: key, classification: classifyDept(key, storeTypes), newHires: 0, renewals: 0 });
+  const month = options?.month || '', from = month ? `${month}-01` : '', to = month ? `${month}-31` : '';
+  const people = move.movements(profiles, contracts, options?.hrProcesses), byDept = new Map(), fields = ['newHires', 'rejoins', 'renewals'], own = new Map();
+  const bump = (dept, field) => {
+    const key = dept || move.UNKNOWN_DEPT;
+    if (!byDept.has(key)) byDept.set(key, { dept: key, classification: move.classify(key, options?.storeTypes, options?.stores), newHires: 0, rejoins: 0, renewals: 0 });
     byDept.get(key)[field]++;
-  }
-  let totalNewHires = 0, totalRenewals = 0;
-  for (const c of contractList) {
-    if (!isInDateRange(c.startDate, from, to)) continue;
-    if ((c.renewalIndex || 0) === 0) { bump(c.dept, 'newHires'); totalNewHires++; }
-    else { bump(c.dept, 'renewals'); totalRenewals++; }
+  };
+  for (const c of contracts || []) if (c.status !== 'DRAFT') own.set(c.employeeCode, [...(own.get(c.employeeCode) || []), c]);
+  for (const { profile, stays } of people) {
+    for (const s of stays) if (isInDateRange(s.join, from, to)) { bump(profile.dept, 'newHires'); if (s.again) bump(profile.dept, 'rejoins'); }
+    const list = own.get(profile.employeeCode) || [];
+    for (const c of list) if (isInDateRange(move.dayOf(c.startDate), from, to) && move.isRenewal(c, list, stays)) bump(c.dept || profile.dept, 'renewals');
   }
   const rows = Array.from(byDept.values()).sort((a, b) => a.dept.localeCompare(b.dept, 'vi'));
-  const hoRows = rows.filter(r => r.classification === 'HO');
-  const stchRows = rows.filter(r => r.classification === 'STCH');
-  const sumField = (list, f) => list.reduce((s, r) => s + r[f], 0);
-  return {
-    month, rows,
-    totals: { newHires: totalNewHires, renewals: totalRenewals },
-    byClassification: {
-      HO: { newHires: sumField(hoRows, 'newHires'), renewals: sumField(hoRows, 'renewals') },
-      STCH: { newHires: sumField(stchRows, 'newHires'), renewals: sumField(stchRows, 'renewals') }
-    }
-  };
+  return { month, rows, totals: Object.fromEntries(fields.map(f => [f, rows.reduce((s, r) => s + r[f], 0)])), byClassification: sumBlocks(rows, fields), missingDates: move.missingOf(people) };
 }
 
-// computeWeeklyHeadcountFlow() (11/2026, theo yêu cầu người dùng, đối chiếu mẫu Excel "Bao_cao_tuan") —
-// biến động nhân sự theo tuần (đầu tuần/tăng/giảm/cuối tuần/luỹ kế tăng-giảm từ đầu kỳ), gộp theo từng
-// phòng ban (dùng dept HIỆN TẠI trên hồ sơ — không truy ngược dept-tại-thời-điểm-đó, cùng giới hạn đã
-// chấp nhận ở computeHrReportSummary()/positionChanges). "Ngày vào" = startDate hợp đồng ĐẦU TIÊN
-// (renewalIndex=0) của nhân viên; "Ngày nghỉ" (xấp xỉ) = updatedAt của hồ sơ khi status chuyển INACTIVE
-// — CÙNG cách tính leavers đã dùng ở computeHrReportSummary(), không phát minh nguồn dữ liệu mới.
-// weekStart/weekEnd/yearStart: chuỗi "YYYY-MM-DD".
+// Biến động theo tuần: đầu tuần, tăng, giảm, cuối tuần, luỹ kế từ đầu năm; theo đơn vị hiện tại của từng người.
+// Người thiếu ngày vào hoặc ngày nghỉ không tính vào số nào, trả riêng ở missingDates.
 function computeWeeklyHeadcountFlow(profiles, contracts, options) {
-  const weekStart = options?.weekStart || '';
-  const weekEnd = options?.weekEnd || '';
+  const weekStart = options?.weekStart || '', weekEnd = options?.weekEnd || '';
   const yearStart = options?.yearStart || (weekStart ? `${weekStart.slice(0, 4)}-01-01` : '');
-  const storeTypes = options?.storeTypes || {};
-  const profileList = profiles || [];
-  const contractList = contracts || [];
-
-  const firstContractByCode = new Map();
-  for (const c of contractList) {
-    if ((c.renewalIndex || 0) !== 0 || !c.employeeCode) continue;
-    const existing = firstContractByCode.get(c.employeeCode);
-    if (!existing || (c.startDate || '') < (existing.startDate || '')) firstContractByCode.set(c.employeeCode, c);
-  }
-  const employees = profileList.map(p => {
-    const firstContract = firstContractByCode.get(p.employeeCode);
-    const joinDate = firstContract?.startDate || vnDateOnlyLocal(p.createdAt) || '';
-    const leaveDate = p.status === 'INACTIVE' ? vnDateOnlyLocal(p.updatedAt) : '';
-    return { dept: p.dept || '(Chưa rõ)', joinDate, leaveDate };
-  }).filter(e => e.joinDate);
-
-  const depts = new Set(employees.map(e => e.dept));
+  const people = move.movements(profiles, contracts, options?.hrProcesses), byDept = new Map();
+  for (const { profile, stays } of people) for (const s of stays) if (!s.missing) { const k = profile.dept || move.UNKNOWN_DEPT; byDept.set(k, [...(byDept.get(k) || []), s]); }
   const dayBefore = weekStart ? new Date(new Date(weekStart).getTime() - 86400000).toISOString().slice(0, 10) : '';
-  function headcountAsOf(list, asOf) {
-    if (!asOf) return 0;
-    return list.filter(e => e.joinDate <= asOf && (!e.leaveDate || e.leaveDate > asOf)).length;
-  }
-  function joinedInRange(list, from, to) { return list.filter(e => isInDateRange(e.joinDate, from, to)).length; }
-  function leftInRange(list, from, to) { return list.filter(e => e.leaveDate && isInDateRange(e.leaveDate, from, to)).length; }
-
-  const rows = Array.from(depts).sort((a, b) => a.localeCompare(b, 'vi')).map(dept => {
-    const list = employees.filter(e => e.dept === dept);
-    return {
-      dept, classification: classifyDept(dept, storeTypes),
-      startOfWeek: headcountAsOf(list, dayBefore),
-      increased: joinedInRange(list, weekStart, weekEnd),
-      decreased: leftInRange(list, weekStart, weekEnd),
-      endOfWeek: headcountAsOf(list, weekEnd),
-      cumulativeIncreased: joinedInRange(list, yearStart, weekEnd),
-      cumulativeDecreased: leftInRange(list, yearStart, weekEnd)
-    };
-  });
-  const sumField = f => rows.reduce((s, r) => s + r[f], 0);
-  return {
-    weekStart, weekEnd, yearStart, rows,
-    totals: {
-      startOfWeek: sumField('startOfWeek'), increased: sumField('increased'), decreased: sumField('decreased'),
-      endOfWeek: sumField('endOfWeek'), cumulativeIncreased: sumField('cumulativeIncreased'), cumulativeDecreased: sumField('cumulativeDecreased')
-    }
-  };
+  const headcount = (list, day) => (day ? list.filter(s => s.join <= day && (!s.leave || s.leave > day)).length : 0), count = (list, key, a, b) => list.filter(s => isInDateRange(s[key], a, b)).length;
+  const rows = [...byDept].sort((a, b) => a[0].localeCompare(b[0], 'vi')).map(([dept, list]) => ({
+    dept, classification: move.classify(dept, options?.storeTypes, options?.stores),
+    startOfWeek: headcount(list, dayBefore), increased: count(list, 'join', weekStart, weekEnd), decreased: count(list, 'leave', weekStart, weekEnd), endOfWeek: headcount(list, weekEnd),
+    cumulativeIncreased: count(list, 'join', yearStart, weekEnd), cumulativeDecreased: count(list, 'leave', yearStart, weekEnd)
+  })).filter(r => r.startOfWeek || r.endOfWeek || r.cumulativeIncreased || r.cumulativeDecreased || r.increased || r.decreased);
+  const fields = ['startOfWeek', 'increased', 'decreased', 'endOfWeek', 'cumulativeIncreased', 'cumulativeDecreased'];
+  return { weekStart, weekEnd, yearStart, rows, totals: Object.fromEntries(fields.map(f => [f, rows.reduce((s, r) => s + r[f], 0)])), byClassification: sumBlocks(rows, fields), missingDates: move.missingOf(people) };
 }
 
 // computeSalaryAdjustmentHistory() (11/2026, theo yêu cầu người dùng, đối chiếu mẫu Excel
@@ -2223,6 +2166,7 @@ function computeTransfersReport(profiles, filters) {
 function computeDependentsReport(profiles) {
   const rows = [];
   for (const p of (profiles || [])) {
+    if (p.status === 'INACTIVE') continue; // người đã nghỉ việc
     for (const d of (p.dependents || [])) {
       rows.push({
         employeeCode: p.employeeCode, dept: p.dept || '', taxpayerTaxCode: p.taxCode || '',
@@ -2260,29 +2204,23 @@ function computeSecondaryPositionsReport(profiles) {
 // thông tin brief") — số liệu tổng quan CHỈ thuộc phạm vi module Nhân Sự (không lặp lại Báo Cáo Định
 // Biên vốn đã có màn riêng ở Cơ Cấu Tổ Chức, xem lib/headcountReport.js — dashboard này chỉ dẫn link
 // sang đó ở client, không tính lại). ACTIVE_LIKE = ACTIVE hoặc ON_LEAVE (đang thật sự là nhân sự công ty).
-function computeHrDashboardSummary(profiles, contracts, hrProcesses, storeTypes) {
+function computeHrDashboardSummary(profiles, contracts, hrProcesses, storeTypes, stores) {
   const profileList = profiles || [];
   const activeLike = profileList.filter(p => p.status === 'ACTIVE' || p.status === 'ON_LEAVE');
-  const byClassification = { HO: 0, STCH: 0 };
-  for (const p of activeLike) byClassification[classifyDept(p.dept, storeTypes)]++;
+  const byClassification = { HO: 0, STCH: 0, WH: 0, NONE: 0 };
+  for (const p of activeLike) byClassification[move.classify(p.dept, storeTypes, stores)]++;
 
-  const onboardingInProgress = (hrProcesses || []).filter(h => h.processType === 'ONBOARDING' && h.status === 'IN_PROGRESS').length;
-  const offboardingInProgress = (hrProcesses || []).filter(h => h.processType === 'OFFBOARDING' && h.status === 'IN_PROGRESS').length;
-
-  const today = todayISO();
-  const expiringSoonCount = (contracts || []).filter(c => c.status === 'ACTIVE' && c.endDate && c.endDate >= today && c.endDate <= localDateStr(new Date(Date.now() + 30 * 86400000))).length;
-
-  let transfersInProbation = 0;
-  for (const p of profileList) {
-    for (const t of (p.transfers || [])) { if (t.status === 'IN_PROBATION') transfersInProbation++; }
-  }
-
+  // Onboarding đang chạy: đã đi làm thì là thử việc (cùng nguồn với Báo Cáo Định Biên), chưa đi làm mới là chuẩn bị gia nhập.
+  const working = new Set(activeLike.map(p => p.employeeCode)), running = (hrProcesses || []).filter(h => h.status === 'IN_PROGRESS'), onboarding = running.filter(h => h.processType === 'ONBOARDING');
+  const onProbation = new Set(onboarding.filter(h => working.has(h.employeeCode)).map(h => h.employeeCode)).size;
+  const { expiringSoon, overdueContracts } = contractsNeedingAction(profileList, contracts);
   return {
     totalActive: activeLike.length,
     onLeave: activeLike.filter(p => p.status === 'ON_LEAVE').length,
     byClassification,
-    onboardingInProgress, offboardingInProgress,
-    expiringSoonCount, transfersInProbation
+    onboardingInProgress: onboarding.filter(h => !working.has(h.employeeCode)).length, onProbation, offboardingInProgress: running.filter(h => h.processType === 'OFFBOARDING').length,
+    expiringSoonCount: expiringSoon.length, overdueContractCount: overdueContracts.length,
+    transfersInProbation: activeLike.reduce((n, p) => n + (p.transfers || []).filter(t => t.status === 'IN_PROBATION').length, 0)
   };
 }
 

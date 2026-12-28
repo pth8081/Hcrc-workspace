@@ -1016,10 +1016,11 @@ const HRPF_REPORT_CONTRACT_STATUS_LABELS = {
 const HRPF_REPORT_CARDS = [
   { key: 'joiners', icon: '🆕', label: 'Nhân sự vào làm' },
   { key: 'leavers', icon: '🚪', label: 'Nhân sự nghỉ việc' },
-  { key: 'newContracts', icon: '📄', label: 'Hợp đồng mới' },
+  { key: 'newContracts', icon: '📄', label: 'Hợp đồng ký trong kỳ (gồm gia hạn)' },
   { key: 'renewedContracts', icon: '🔄', label: 'Hợp đồng gia hạn' },
   { key: 'expiringSoon', icon: '⚠️', label: 'HĐ sắp hết hạn (≤30 ngày)' },
-  { key: 'salaryIncreases', icon: '💰', label: 'Tăng lương' },
+  { key: 'overdueContracts', icon: '⏰', label: 'HĐ quá hạn chưa xử lý' },
+  { key: 'salaryIncreases', icon: '💰', label: 'Tăng lương đã áp dụng' },
   { key: 'otherAmendments', icon: '📋', label: 'Thay đổi HĐLĐ khác' },
   { key: 'positionChanges', icon: '🏷️', label: 'Thăng chức / đổi chức danh' }
 ];
@@ -1076,10 +1077,14 @@ async function loadHrpfDashboardSummary() {
       ${card('👥', data.totalActive, 'Tổng nhân sự đang làm việc')}
       ${card('🏢', data.byClassification?.HO ?? 0, 'Khối Văn Phòng (HO)')}
       ${card('🏬', data.byClassification?.STCH ?? 0, 'Siêu Thị/Cửa Hàng')}
+      ${card('📦', data.byClassification?.WH ?? 0, 'Kho')}
+      ${data.byClassification?.NONE ? card('❓', data.byClassification.NONE, 'Chưa có đơn vị', 'text-amber-700') : ''}
       ${card('🌴', data.onLeave, 'Đang nghỉ (thai sản/ốm...)')}
+      ${card('🧪', data.onProbation, 'Đang thử việc (trong số đang làm)')}
       ${card('🆕', data.onboardingInProgress, 'Đang chuẩn bị gia nhập')}
       ${card('🚪', data.offboardingInProgress, 'Đang bàn giao nghỉ việc')}
       ${card('⚠️', data.expiringSoonCount, 'HĐLĐ sắp hết hạn (≤30 ngày)', 'text-amber-700')}
+      ${card('⏰', data.overdueContractCount, 'HĐLĐ quá hạn chưa xử lý', data.overdueContractCount ? 'text-red-700' : '')}
       ${card('🔀', data.transfersInProbation, 'Đang trong thời gian thử thách')}
     </div>
     <p class="text-[11px] text-gray-400 mt-1.5">ℹ️ Xem định biên nhân sự chi tiết (so với thực tế từng vị trí) tại Nhân Sự → Cơ Cấu Tổ Chức → Báo Cáo Định Biên.</p>`;
@@ -1109,10 +1114,24 @@ function hrpfSundayOfWeek(mondayStr) {
   return date.toISOString().slice(0, 10);
 }
 
+const HRPF_BLOCKS = { HO: 'Văn Phòng', STCH: 'Siêu Thị/Cửa Hàng', WH: 'Kho', NONE: 'Chưa rõ' };
+// Dòng cộng theo khối, đặt dưới bảng đơn vị.
+const hrpfBlockRows = (data) => Object.entries(data.byClassification || {}).filter(([, v]) => Object.values(v).some(Boolean)).map(([b, v]) => ({ dept: `Cộng ${HRPF_BLOCKS[b]}`, classification: '', ...v }));
+// Người thiếu ngày vào hoặc ngày nghỉ: chưa được tính vào số trên bảng, Nhân Sự bổ sung ngày là số tự đúng.
+const HRPF_MISSING = { JOIN: 'Thiếu ngày vào làm', LEAVE: 'Thiếu ngày nghỉ việc' };
+function hrpfMissingBox(list) {
+  if (!list?.length) return '';
+  const working = list.filter(m => m.status !== 'INACTIVE' && m.kind === 'JOIN').length;
+  return `<details class="mt-2 bg-amber-50 border border-amber-200 rounded-lg p-2 text-xs"><summary class="cursor-pointer font-semibold text-amber-800">⚠️ ${list.length} dòng thiếu ngày${working ? `, trong đó ${working} người đang làm việc` : ''}, chưa tính vào số ở trên</summary>
+    <p class="text-gray-600 mt-1">Bổ sung "Ngày vào HCRC" trên hồ sơ, hoặc ngày bắt đầu và ngày chấm dứt trên hợp đồng.</p>
+    <div class="mt-1 max-h-48 overflow-y-auto">${list.map(m => `<div class="border-b border-amber-100 py-1">${escapeHtml(m.employeeCode)} — ${escapeHtml(m.dept || '(chưa có đơn vị)')} — ${HRPF_MISSING[m.kind]}</div>`).join('')}</div></details>`;
+}
+const hrpfMissingSheet = (list) => ({ sheetName: 'Thiếu Ngày', columns: [{ header: 'Mã NV', key: 'employeeCode' }, { header: 'Phòng Ban', key: 'dept', width: 30 }, { header: 'Cần bổ sung', key: 'text', width: 26 }], rows: (list || []).map(m => ({ ...m, text: HRPF_MISSING[m.kind] })) });
+
 // ===== 📅 Theo Tuần (11/2026, đối chiếu mẫu Excel "Bao_cao_tuan") =====
 const HRPF_WEEKLY_COLUMNS = [
   { header: 'Phòng Ban/Siêu Thị', key: 'dept' },
-  { header: 'Khối', key: 'classification', render: r => r.classification === 'HO' ? 'Văn Phòng' : (r.classification === 'STCH' ? 'Siêu Thị/Cửa Hàng' : '') },
+  { header: 'Khối', key: 'classification', render: r => HRPF_BLOCKS[r.classification] || '' },
   { header: 'Đầu tuần', key: 'startOfWeek' }, { header: 'Tăng', key: 'increased' }, { header: 'Giảm', key: 'decreased' },
   { header: 'Cuối tuần', key: 'endOfWeek' }, { header: 'Luỹ kế tăng (từ đầu năm)', key: 'cumulativeIncreased' },
   { header: 'Luỹ kế giảm (từ đầu năm)', key: 'cumulativeDecreased' }
@@ -1130,8 +1149,8 @@ async function loadHrpfWeeklyReport() {
   body.innerHTML = '<p class="text-xs text-gray-400 italic">⏳ Đang tải...</p>';
   try {
     const data = await fetchHrpfWeeklyReport();
-    const rowsWithTotal = [...data.rows, { dept: 'TỔNG CỘNG', classification: '', ...data.totals }];
-    body.innerHTML = hrpfSimpleTable(HRPF_WEEKLY_COLUMNS, rowsWithTotal);
+    const rowsWithTotal = [...data.rows, ...hrpfBlockRows(data), { dept: 'TỔNG CỘNG', classification: '', ...data.totals }];
+    body.innerHTML = hrpfSimpleTable(HRPF_WEEKLY_COLUMNS, rowsWithTotal) + hrpfMissingBox(data.missingDates);
   } catch (err) { body.innerHTML = `<p class="text-xs text-red-600">⛔ ${escapeHtml(err.message)}</p>`; }
 }
 async function exportHrpfWeeklyReport() {
@@ -1139,20 +1158,20 @@ async function exportHrpfWeeklyReport() {
     const data = await fetchHrpfWeeklyReport();
     if (!data.rows.length) return alert('Chưa có dữ liệu để xuất.');
     const cols = HRPF_WEEKLY_COLUMNS.map(c => ({ header: c.header, key: c.key }));
-    const rows = data.rows.map(r => ({ ...r, classification: r.classification === 'HO' ? 'Văn Phòng' : 'Siêu Thị/Cửa Hàng' }));
-    downloadXlsxFromServer(`Bao_Cao_Nhan_Su_Theo_Tuan_${data.weekStart}_${data.weekEnd}.xlsx`, 'Theo Tuần', cols, rows);
+    const rows = data.rows.map(r => ({ ...r, classification: HRPF_BLOCKS[r.classification] || '' }));
+    downloadMultiSheetXlsxFromServer(`Bao_Cao_Nhan_Su_Theo_Tuan_${data.weekStart}_${data.weekEnd}.xlsx`, [{ sheetName: 'Theo Tuần', columns: cols, rows: [...rows, ...hrpfBlockRows(data), { dept: 'TỔNG CỘNG', ...data.totals }] }, hrpfMissingSheet(data.missingDates)]);
   } catch (err) { alert('⛔ ' + err.message); }
 }
 
 // ===== 📆 Theo Tháng (11/2026, đối chiếu mẫu Excel "Bao_cao_thang") =====
 const HRPF_MONTHLY_COLUMNS = [
   { header: 'Phòng Ban/Siêu Thị', key: 'dept' },
-  { header: 'Khối', key: 'classification', render: r => r.classification === 'HO' ? 'Văn Phòng' : (r.classification === 'STCH' ? 'Siêu Thị/Cửa Hàng' : '') },
-  { header: 'Số tuyển mới', key: 'newHires' }, { header: 'Số ký tiếp/gia hạn', key: 'renewals' }
+  { header: 'Khối', key: 'classification', render: r => HRPF_BLOCKS[r.classification] || '' },
+  { header: 'Số vào làm', key: 'newHires' }, { header: 'Trong đó vào lại', key: 'rejoins' }, { header: 'Số ký tiếp/gia hạn', key: 'renewals' }
 ];
 async function fetchHrpfMonthlyReport() {
   const monthEl = document.getElementById('hrpfMonthlyMonth');
-  if (!monthEl.value) monthEl.value = new Date().toISOString().slice(0, 7);
+  if (!monthEl.value) { const d = new Date(); monthEl.value = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; }
   const qs = new URLSearchParams({ month: monthEl.value });
   return hrProfileApiCall('GET', `/api/hr-profile/reports/monthly?${qs.toString()}`);
 }
@@ -1161,8 +1180,8 @@ async function loadHrpfMonthlyReport() {
   body.innerHTML = '<p class="text-xs text-gray-400 italic">⏳ Đang tải...</p>';
   try {
     const data = await fetchHrpfMonthlyReport();
-    const rowsWithTotal = [...data.rows, { dept: 'TỔNG CỘNG', classification: '', newHires: data.totals.newHires, renewals: data.totals.renewals }];
-    body.innerHTML = hrpfSimpleTable(HRPF_MONTHLY_COLUMNS, rowsWithTotal);
+    const rowsWithTotal = [...data.rows, ...hrpfBlockRows(data), { dept: 'TỔNG CỘNG', classification: '', ...data.totals }];
+    body.innerHTML = hrpfSimpleTable(HRPF_MONTHLY_COLUMNS, rowsWithTotal) + hrpfMissingBox(data.missingDates);
   } catch (err) { body.innerHTML = `<p class="text-xs text-red-600">⛔ ${escapeHtml(err.message)}</p>`; }
 }
 async function exportHrpfMonthlyReport() {
@@ -1170,8 +1189,8 @@ async function exportHrpfMonthlyReport() {
     const data = await fetchHrpfMonthlyReport();
     if (!data.rows.length) return alert('Chưa có dữ liệu để xuất.');
     const cols = HRPF_MONTHLY_COLUMNS.map(c => ({ header: c.header, key: c.key }));
-    const rows = data.rows.map(r => ({ ...r, classification: r.classification === 'HO' ? 'Văn Phòng' : 'Siêu Thị/Cửa Hàng' }));
-    downloadXlsxFromServer(`Bao_Cao_Nhan_Su_Theo_Thang_${data.month}.xlsx`, 'Theo Tháng', cols, rows);
+    const rows = data.rows.map(r => ({ ...r, classification: HRPF_BLOCKS[r.classification] || '' }));
+    downloadMultiSheetXlsxFromServer(`Bao_Cao_Nhan_Su_Theo_Thang_${data.month}.xlsx`, [{ sheetName: 'Theo Tháng', columns: cols, rows: [...rows, ...hrpfBlockRows(data), { dept: 'TỔNG CỘNG', ...data.totals }] }, hrpfMissingSheet(data.missingDates)]);
   } catch (err) { alert('⛔ ' + err.message); }
 }
 
@@ -1325,14 +1344,17 @@ function renderHrpfReportBody(data) {
 
   return `
     <div data-pane="OVERVIEW" class="grid grid-cols-2 md:grid-cols-4 gap-2">${cardsHtml}</div>
+    <div data-pane="STAFF">${hrpfMissingBox(data.missingDates)}</div>
     <div data-pane="STAFF" class="grid grid-cols-1 md:grid-cols-2 gap-3">
-      ${listSection('🆕 Nhân sự vào làm', data.joiners || [], j => `<div class="border-b py-1">${escapeHtml(j.employeeCode)} — ${escapeHtml(formatDateVN(j.date || ''))}</div>`)}
+      ${listSection('🆕 Nhân sự vào làm', data.joiners || [], j => `<div class="border-b py-1">${escapeHtml(j.employeeCode)} — ${escapeHtml(formatDateVN(j.date || ''))}${j.again ? ' <b class="text-teal-700">(vào lại)</b>' : ''}</div>`)}
       ${listSection('🚪 Nhân sự nghỉ việc', data.leavers || [], j => `<div class="border-b py-1">${escapeHtml(j.employeeCode)} — ${escapeHtml(formatDateVN(j.date || ''))}</div>`)}
-      ${listSection('💰 Tăng lương', data.salaryIncreases || [], a => `<div class="border-b py-1">${escapeHtml(a.employeeCode)} (${escapeHtml(a.code)}): ${escapeHtml(a.oldValue || '')} → ${escapeHtml(a.newValue || '')} — ${escapeHtml(formatDateVN(a.date || ''))}</div>`)}
+      ${listSection('💰 Tăng lương đã áp dụng', data.salaryIncreases || [], a => `<div class="border-b py-1">${escapeHtml(a.employeeCode)} (${escapeHtml(a.code)}): ${escapeHtml(a.oldValue || '')} → ${escapeHtml(a.newValue || '')} — ${escapeHtml(formatDateVN(a.date || ''))}</div>`)}
+      ${data.salaryOthers?.length ? listSection('💱 Phụ lục lương khác, không tính vào tăng lương', data.salaryOthers, a => `<div class="border-b py-1">${escapeHtml(a.employeeCode)} (${escapeHtml(a.code)}): ${escapeHtml(a.oldValue || '')} → ${escapeHtml(a.newValue || '')} — ${escapeHtml(formatDateVN(a.date || ''))} — ${escapeHtml(a.note)}</div>`) : ''}
       ${listSection('🏷️ Thăng chức / đổi chức danh', data.positionChanges || [], p => `<div class="border-b py-1">${escapeHtml(p.employeeCode)}: ${p.isNewAppointment ? 'Bổ nhiệm mới' : escapeHtml(p.oldPositionLabel || '') + ' → '}${escapeHtml(p.newPositionLabel || '')} — ${escapeHtml(formatDateVN(p.date || ''))}</div>`)}
     </div>
     <div data-pane="CONTRACT" class="grid grid-cols-1 md:grid-cols-2 gap-3">
       ${listSection('⚠️ Hợp đồng sắp hết hạn', data.expiringSoon || [], c => `<div class="border-b py-1">${escapeHtml(c.employeeCode)} (${escapeHtml(c.code)}) — hết hạn ${escapeHtml(formatDateVN(c.endDate || ''))}</div>`)}
+      ${listSection('⏰ Hợp đồng quá hạn chưa xử lý', data.overdueContracts || [], c => `<div class="border-b py-1 text-red-700">${escapeHtml(c.employeeCode)} (${escapeHtml(c.code)}) — hết hạn ${escapeHtml(formatDateVN(c.endDate || ''))}</div>`)}
       ${listSection('🔄 Hợp đồng gia hạn', data.renewedContracts || [], c => `<div class="border-b py-1">${escapeHtml(c.employeeCode)} (${escapeHtml(c.code)}, lần ${c.renewalIndex}) — ${escapeHtml(formatDateVN(c.date || ''))}</div>`)}
     </div>
     <div data-pane="CONTRACT">
