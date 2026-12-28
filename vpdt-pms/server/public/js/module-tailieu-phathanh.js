@@ -79,7 +79,8 @@ async function saveDocPublish() {
 // ----- Báo cáo -----
 const drp = { pane: 'SUM', from: '', to: '', dept: '', data: null, open: null, who: null, seq: 0 };
 const DRP_PANES = [['SUM', 'Tổng Hợp'], ['PUB', 'Văn Bản Đã Phát Hành'], ['WHO', 'Ai Được Xem Gì']];
-function openDocReport() { return loadDocReport(); }
+// Đăng nhập tài khoản khác trên cùng máy thì bỏ dữ liệu và bộ lọc của người trước.
+function openDocReport() { if (drp.user !== currentUser?.username) Object.assign(drp, { user: currentUser?.username, pane: 'SUM', from: '', to: '', dept: '', data: null, open: null, who: null, options: null }); return loadDocReport(); }
 const drpQuery = () => new URLSearchParams(Object.entries({ from: drp.from, to: drp.to, dept: drp.dept }).filter(([, v]) => v)).toString();
 async function loadDocReport() {
   const seq = ++drp.seq; drp.open = null; if (!drp.data) dpubEl('docReportBody').innerHTML = '<p class="py-6 text-center text-gray-600">⏳ Đang tải...</p>';

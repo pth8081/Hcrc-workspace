@@ -15835,6 +15835,21 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.25 — KPI theo chức danh; phát hành văn bản có giới hạn; báo cáo văn bản (28/12/2026)
+
+- **KPI theo chức danh**: Đánh Giá KPI → ⚙️ Cấu Hình → Người Đánh Giá Chung (và trong từng Kỳ KPI) có thêm khối 🏷️ Theo Chức Danh, nằm giữa Theo Phòng và Theo Người. Chọn nhiều chức danh, áp dụng cho mọi phòng hoặc chỉ vài phòng. Tab Siêu Thị cũng có.
+- **Thứ tự xét**: theo người, rồi chức danh (dòng chỉ rõ phòng trước, dòng mọi phòng sau), cuối cùng là phòng hoặc siêu thị. Tính theo chức danh chính thức, không tính kiêm nhiệm. Một chức danh ở cùng một nơi chỉ khai được một dòng.
+- **Bỏ tab "Cấu Hình Đánh Giá KPI" ở Cơ Cấu Tổ Chức** vì trùng với màn ở Đánh Giá KPI. Các dòng đã khai giữ nguyên. Người trước đây chỉ vào được Cơ Cấu Tổ Chức cần có quyền vào module Đánh Giá KPI mới sửa được.
+- **Phát hành tài liệu có giới hạn**: bấm 🚀 Phát Hành thì chọn Toàn công ty hoặc Giới hạn theo Khối Văn Phòng, siêu thị, phòng, chức danh, từng người. Thuộc một trong các mục là xem được. Màn hình báo trước số người và danh sách.
+- **Ai xem được bản giới hạn**: người trong phạm vi chỉ cần vào được module Tài Liệu. Người ngoài phạm vi không xem được dù có quyền "Xem tài liệu Đã Phát Hành". Quản trị viên, người tải lên, người duyệt và người được xem theo phòng ban vẫn xem được như trước. Tải file vẫn theo quyền tải như trước.
+- **Đổi người được xem**: nút ✏️ Người Xem ở Chi Tiết Tài Liệu. Lịch sử tài liệu ghi phát hành cho những ai. Huỷ phát hành thì phạm vi cũ bỏ đi.
+- **Chuyển phòng, đổi chức danh**: quyền xem tự đổi theo nơi mới. Đổi tên phòng, siêu thị, chức danh, tài khoản thì phạm vi đổi theo; bị xoá thì bỏ khỏi phạm vi, không tự thành toàn công ty.
+- **Tài liệu đã phát hành từ trước**: giữ nguyên người xem, tính là Toàn công ty.
+- **Tab 📊 Báo Cáo trong Tài Liệu** (quản trị viên và người có quyền Phát Hành): Tổng Hợp theo phòng, Văn Bản Đã Phát Hành cho những ai, Ai Được Xem Gì; xuất Excel. Mỗi phiên bản tính là một văn bản, bản nháp không tính.
+- **Trên điện thoại**: dòng bản quyền và số phiên bản không còn đè lên chữ ở cuối trang.
+
+**Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Trước khi cập nhật chạy `node scripts/check-hr-readiness.js` để xem ai đang có quyền cấu hình KPI mà chưa vào được module Đánh Giá KPI, rồi cấp quyền truy cập cho họ.
+
 ## v33.24 — Quyền tự gán kiêm nhiệm; siết các bước Nhân Sự còn hở (28/12/2026)
 
 - **Tự gán kiêm nhiệm cho chính mình** cần quyền riêng, kể cả người sửa được Hồ Sơ Nhân Sự. Áp dụng ở Hồ Sơ Nhân Sự và ô gán nhanh trong Sửa Người Dùng:

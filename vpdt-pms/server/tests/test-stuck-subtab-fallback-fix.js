@@ -207,7 +207,7 @@ async function main() {
       assert(state2.vendorHidden, 'Panel Nhà Cung Cấp phải ẩn');
     });
 
-    await run.run('setOrgChartSubTab(): activeOrgChartSubTab=null khi cả 3 checkbox con đều tắt, mọi panel ẩn, KHÔNG render KPI cho giá trị null', async () => {
+    await run.run('setOrgChartSubTab(): activeOrgChartSubTab=null khi cả 3 checkbox con đều tắt, mọi panel ẩn, không render tab nào cho giá trị null', async () => {
       await loginAs(page, ORGCHART_USER);
       await page.evaluate(() => { switchTab('orgChart'); });
       const state2 = await page.evaluate(() => {
@@ -215,11 +215,11 @@ async function main() {
         return {
           active: activeOrgChartSubTab,
           treeHidden: document.getElementById('orgChartTreeView').classList.contains('hidden'),
-          kpiHidden: document.getElementById('orgChartKpiView').classList.contains('hidden')
+          diagramHidden: document.getElementById('orgChartDiagramView').classList.contains('hidden')
         };
       });
       assertEqual(state2.active, null, `activeOrgChartSubTab phải null, thực tế: ${state2.active}`);
-      assert(state2.treeHidden && state2.kpiHidden, 'Mọi panel con Cơ Cấu Tổ Chức phải ẩn (kể cả KPI — trước đây `else` trần render KPI cho BẤT KỲ giá trị không phải TREE/DIAGRAM)');
+      assert(state2.treeHidden && state2.diagramHidden, 'Mọi panel con Cơ Cấu Tổ Chức phải ẩn');
     });
 
     await run.run('setPaymentSubTab(): activePaymentSubTab=null khi cả 3 checkbox con đều tắt, mọi panel ẩn, KHÔNG render APPROVE cho giá trị null', async () => {
