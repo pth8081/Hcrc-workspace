@@ -340,7 +340,10 @@ function periodTransitionRoute(path, guard, applyFn, historyNoteRequired, action
 }
 periodTransitionRoute('/periods/:id/submit', [requireManage, kpiRoutes.freshGate('DRAFT', 'vui lòng bấm Tính Lương lại trước khi gửi duyệt'), contractRoutes.contractGate('DRAFT', 'vui lòng bấm Tính Lương lại trước khi gửi duyệt', profilesOf)], async (p, u, n, reason, actor, body) => {
   const payslips = (await getAllForCollection('payslips')).filter(s => s.periodId === p.id);
-  return payroll.applySubmitForApproval(p, u, n, payslips, body?.confirmLongLeave);
+  payroll.applySubmitForApproval(p, u, n, payslips, body?.confirmLongLeave);
+  const kept = body?.contractKept; delete p.contractKept;
+  if (kept) { p.contractKept = { ...kept, by: u, byName: n, at: p.updatedAt }; Object.assign(p.history.at(-1), { detail: `${p.history.at(-1).detail}. Giữ số đã tính dù hợp đồng của ${kept.codes.length} người đã đổi (${kept.codes.slice(0, 10).join(', ')}${kept.codes.length > 10 ? '...' : ''}): ${kept.reason}`.slice(0, 700) }); }
+  return p;
 }, false, 'SUBMIT');
 periodTransitionRoute('/periods/:id/approve', [(req, res, next) => {
   if (!payroll.canApprovePayroll(req.freshUser)) return res.status(403).json({ error: 'Bạn không có quyền duyệt kỳ lương' });
