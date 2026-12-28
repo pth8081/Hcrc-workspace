@@ -102,7 +102,8 @@ let ok = 0, bad = 0; const test = async (n, f) => { try { await f(); ok++; conso
     const q = good(await api('hr', 'GET', '/hr-profile/secondary-position-options?username=hr')); assert.strictEqual(q.self.mine, 'L5'); assert.strictEqual(q.positions.find(p => p.jobTitle === 'Trưởng phòng' && p.dept === 'Phòng IT').level, 'HIGHER'); assert.strictEqual(good(await api('hr', 'GET', '/hr-profile/secondary-position-options?username=nv')).self, undefined);
   });
   await test('Không lách được bằng cách tự đổi Chức Vụ của mình; người khác đổi thì tính cấp mới; tên cấp thừa dấu cách vẫn so đúng', async () => {
-    const setPos = (positionKey, by = 'hr') => api(by, 'POST', '/hr-profile/by-code/BL3/set-position', { positionKey });
+    // Từ v33.27 màn hình không cho tự đổi Chức Vụ; ghi thẳng như dữ liệu đã tự đổi từ trước để kiểm cách tính cấp.
+    const setPos = async (positionKey, by = 'hr') => { if (by !== 'hr') return api(by, 'POST', '/hr-profile/by-code/BL3/set-position', { positionKey }); assert.strictEqual((await api('hr', 'POST', '/hr-profile/by-code/BL3/set-position', { positionKey })).status, 403); ep.applyPositionAssignment(prof('BL3'), appData.orgChartVersions[0], positionKey, null, 'hr', 'HR'); return { status: 200 }; };
     org(SELF); good(await setPos('k13')); assert.strictEqual((await viaProfile(['k13'])).status, 403); const r = await quick(['Trưởng phòng']); assert.strictEqual(r.status, 403); good(await viaProfile(['k11'])); good(await setPos('k12')); assert.strictEqual((await viaProfile(['k11', 'k13'])).status, 403);
     org(SELF); appData.orgChartVersions[0].nodes.push(N(17, 'Giám đốc', 'L7')); good(await setPos('k13', 'hr2')); good(await viaProfile(['k17'])); org(SELF); appData.jobGrades = ['L3', 'Cấp  5', 'L7']; for (const n of appData.orgChartVersions[0].nodes) if (n.jobGrade === 'L5') n.jobGrade = 'Cấp 5'; good(await viaProfile(['k16']));
   });

@@ -748,6 +748,7 @@ async function prepareUsersForSave(incomingUsers, currentUsername) {
       // user trong mảng, buộc thiết lập lại từ đầu dù không ai có ý định đó.
       ...(u.webauthnCredentials === undefined && { webauthnCredentials: prior.webauthnCredentials }),
       ...(u.webauthnUserId === undefined && { webauthnUserId: prior.webauthnUserId }),
+      ...(u.moduleAccessOptIn === undefined && prior.moduleAccessOptIn && { moduleAccessOptIn: true }), // v33.27, xem lib/permGroupMerge.js
       ...(u.totpSecretEnc === undefined && { totpSecretEnc: prior.totpSecretEnc }),
       ...(u.totpBackupCodeHashes === undefined && { totpBackupCodeHashes: prior.totpBackupCodeHashes })
     } : {};
@@ -835,6 +836,7 @@ async function prepareUsersForSave(incomingUsers, currentUsername) {
       record.groupIds = result.groupIds;
       record.jobTitleGroupIds = result.jobTitleGroupIds;
       record.perms = result.perms;
+      record.moduleAccessClosed = result.moduleAccessClosed; // máy chủ tự tính, không nhận từ trình duyệt
     }
 
     if (u.pin) {
@@ -960,14 +962,14 @@ async function syncUsersWithPermGroupsChange(newGroups) {
         // TẤT CẢ nhóm đang gán tay đều đã bị xoá khỏi mảng mới lưu, VÀ không khớp chức danh nhóm nào
         // còn lại -> gỡ liên kết, giữ nguyên quyền hiện tại làm quyền riêng (khớp đúng hành vi
         // deletePermGroup() ở module-admin-permgroups.js).
-        return { ...u, groupIds: [], jobTitleGroupIds: [], permOverrides: u.permOverrides || {} };
+        return { ...u, groupIds: [], jobTitleGroupIds: [], permOverrides: u.permOverrides || {}, moduleAccessClosed: u.moduleAccessOptIn ? true : undefined };
       }
       // recomputeEffectivePerms() (lib/permGroupMerge.js) tự HỢP thêm autoGroupIds + tự xử lý đúng
       // trường hợp "trước đây khớp chức danh nhóm nào đó (u.jobTitleGroupIds), giờ không còn khớp nhóm
       // nào nữa" (phải reset perms về {} + permOverrides, không giữ quyền "thừa kế" từ nhóm cũ).
       const permOverrides = permOverridesForFirstAutoGroup(u, u, newGroups);
       const result = recomputeEffectivePerms({ ...u, permOverrides, groupIds: survivingGroupIds }, newGroups);
-      return { ...u, permOverrides, groupIds: result.groupIds, jobTitleGroupIds: result.jobTitleGroupIds, perms: result.perms };
+      return { ...u, permOverrides, groupIds: result.groupIds, jobTitleGroupIds: result.jobTitleGroupIds, perms: result.perms, moduleAccessClosed: result.moduleAccessClosed };
     });
     assertAtLeastOneAdmin(updated);
     return updated;

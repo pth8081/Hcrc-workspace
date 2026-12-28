@@ -114,7 +114,8 @@ router.post('/bulk-create-accounts', async (req, res) => {
       if (!prepared.toCreate.length) return usersArr; // không ghi gì nếu không có dòng nào hợp lệ
       const merged = [...usersArr, ...prepared.toCreate];
       const result = await prepareUsersForSave(merged, req.user.username);
-      created = prepared.toCreate.map(u => ({ employeeCode: u.username, name: u.name }));
+      const closed = new Set(result.filter(u => u.moduleAccessClosed).map(u => u.username));
+      created = prepared.toCreate.map(u => ({ employeeCode: u.username, name: u.name, noModule: closed.has(u.username) }));
       toLinkCodes = prepared.toLinkCodes;
       return result;
     });

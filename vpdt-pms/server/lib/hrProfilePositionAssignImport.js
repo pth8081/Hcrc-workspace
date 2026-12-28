@@ -71,7 +71,7 @@ function detectColumns(headerCells) {
 // áp dụng thật (applyPositionAssignToProfiles(), gọi lại assignPositionToProfile() cho từng dòng) vẫn tự
 // đọc lại bản Cơ Cấu Tổ Chức THẬT tại thời điểm xác nhận (Zero-Trust — không tin cờ positionKey đã khớp
 // ở preview, phòng trường hợp Cơ Cấu Tổ Chức bị đổi giữa lúc xem trước và lúc xác nhận).
-function rowToPreviewItem(cells, cols, appliedVersion, profiles) {
+function rowToPreviewItem(cells, cols, appliedVersion, profiles, actorUsername) {
   const get = (field) => (cols[field] !== undefined ? cells[cols[field]] : undefined);
   const employeeCode = toTrimmedString(get('employeeCode'));
   if (!employeeCode) return null;
@@ -84,6 +84,7 @@ function rowToPreviewItem(cells, cols, appliedVersion, profiles) {
 
   const profile = (profiles || []).find(p => p.employeeCode === employeeCode);
   if (!profile) errors.push(`Mã Nhân Viên "${employeeCode}" không có trong Hồ Sơ Nhân Sự — nhập Hồ Sơ Nhân Sự trước khi dùng file này`);
+  else if (actorUsername && profile.username === actorUsername) errors.push('Hồ sơ của chính bạn: không tự đổi Chức Vụ được, nhờ người khác trong Nhân Sự');
 
   let positionKey = null;
   let positionLabel = '';
@@ -108,7 +109,7 @@ function rowToPreviewItem(cells, cols, appliedVersion, profiles) {
 }
 
 // parseAssignImportBuffer(buffer, appData) — appData cần {employeeProfiles, orgChartVersions}.
-async function parseAssignImportBuffer(buffer, appData) {
+async function parseAssignImportBuffer(buffer, appData, actorUsername) {
   const profiles = appData?.employeeProfiles || [];
   const appliedVersion = orgChart.getAppliedVersion(appData?.orgChartVersions || []);
 
@@ -126,7 +127,7 @@ async function parseAssignImportBuffer(buffer, appData) {
       }
       return true;
     }
-    const item = rowToPreviewItem(cells, cols, appliedVersion, profiles);
+    const item = rowToPreviewItem(cells, cols, appliedVersion, profiles, actorUsername);
     if (item) items.push(item);
     if (items.length > MAX_ROWS_PER_IMPORT) { overLimit = true; return false; }
     return true;

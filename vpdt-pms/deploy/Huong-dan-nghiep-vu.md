@@ -15835,6 +15835,23 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.27 — Không tự đổi Chức Vụ; gỡ hợp đồng kích hoạt nhầm; nhân viên xem hợp đồng; quyền truy cập không tick sẵn (28/12/2026)
+
+- **Không tự đổi Chức Vụ chính thức của mình trong Hồ Sơ Nhân Sự**, kể cả quản trị viên: nút Gán/Đổi Chức Vụ ở hồ sơ của mình bị khoá, gán hàng loạt bằng Excel bỏ qua dòng của mình, và không tự tạo hoặc tự liên kết hồ sơ có chức vụ khác với tài khoản mình. Phải nhờ người khác trong Nhân Sự. Thay cho quy tắc từ 11/2026 (người có quyền sửa hồ sơ được tự gán). Kiêm nhiệm vẫn theo hai quyền của v33.24.
+- **↩️ Gỡ Kích Hoạt Nhầm** (Hợp Đồng Lao Động → Chi Tiết hợp đồng đang hiệu lực): bắt buộc nhập lý do. Hợp đồng nhầm về Nháp, hợp đồng bị nó thay thế hiệu lực trở lại, có lịch sử và nhật ký.
+  - Không gỡ được khi kỳ lương dùng hợp đồng đó đã gửi duyệt trở đi, khi hợp đồng đang hẹn chấm dứt, hoặc khi là hợp đồng của chính mình.
+  - Kỳ lương còn Nháp thì phải Tính Lương lại mới gửi duyệt được.
+  - Hợp đồng cũ từng hẹn chấm dứt thì lịch hẹn đã bỏ, cần thì hẹn lại.
+- **📄 Hợp Đồng Của Tôi** (Hồ Sơ Nhân Sự → Hồ Sơ Của Tôi): nhân viên xem hợp đồng đang hiệu lực, lương cơ bản, phụ lục, hợp đồng trước đây và tải tệp. Chỉ cần quyền vào module Hồ Sơ Nhân Sự. Không sửa được; không thấy bản Nháp, ghi chú nội bộ, lịch hẹn chấm dứt.
+- **Tạo người dùng hoặc nhóm phân quyền mới**: mục Quyền Truy Cập Module không tick sẵn ô nào, quản trị tự chọn. Trước đây tick sẵn tất cả.
+  - Người mới chưa có nhóm nào, sau này vào nhóm thì nhận thêm module của nhóm; module đã tick riêng vẫn giữ. Rời hết nhóm thì chỉ còn module tick riêng.
+  - Thêm người vào nhóm (ở form nhóm hoặc gán hàng loạt) mà họ sẽ mất module đang vào được thì hệ thống liệt kê và hỏi trước khi lưu.
+  - Nhập Excel người dùng và công cụ Mã NV ↔ Tài Khoản cũng vậy: người không gán nhóm thì tài khoản chưa vào được module nào, nhập xong hệ thống báo có bao nhiêu tài khoản như thế.
+  - Người và nhóm đã có giữ nguyên.
+  - Liên kết hồ sơ làm đổi chức danh của tài khoản thì quyền của nhóm theo chức danh đó chưa có ngay; mở người đó ở Quản Lý Người Dùng và bấm Lưu.
+
+**Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Cần ít nhất hai người có quyền sửa Hồ Sơ Nhân Sự để đổi Chức Vụ cho nhau.
+
 ## v33.26 — Bảng công của nhân viên: lịch đủ ngày trong tháng; tháng nào giải trình tháng đó (28/12/2026)
 
 - **Bảng Công & Giải Trình** (Công & Phép → Của Tôi) hiện đủ mọi ngày trong tháng, từ ngày 1 đến cuối tháng: ngày chưa chấm công, ngày nghỉ, nghỉ lễ, chưa phân ca, chưa tới đều có dòng riêng.

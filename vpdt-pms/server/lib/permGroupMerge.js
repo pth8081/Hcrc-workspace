@@ -20,6 +20,7 @@
 // giá trị của ĐÚNG 1 quyền cụ thể đó, không có khái niệm "key con mới phát sinh sau" như moduleAccess).
 // khớp Y HỆT mergePerms() ở public/js/core.js (2 cài đặt độc lập, client không import chung được với
 // server). PHẢI giữ giống hệt nếu sửa 1 bên.
+const MODULE_KEYS = require('./moduleKeys');
 function mergePermsServer(basePerms, overrides) {
   const merged = { ...(basePerms || {}), ...(overrides || {}) };
   if (overrides && overrides.moduleAccess && typeof overrides.moduleAccess === 'object') {
@@ -141,7 +142,7 @@ function emptyPermsLike(perms) {
   for (const [k, v] of Object.entries(perms || {})) {
     if (typeof v === 'boolean') empty[k] = false;
     else if (Array.isArray(v)) empty[k] = [];
-    else if (k === 'moduleAccess') empty[k] = {};
+    else if (k === 'moduleAccess') empty[k] = {}; // người có optIn: closeUnlisted() điền các module còn lại là tắt
     else if (k === 'approverAuthLevel') empty[k] = 'NONE';
     else if (v && typeof v === 'object') empty[k] = { all: false, depts: [] };
   }
@@ -152,16 +153,19 @@ function recomputeEffectivePerms(user, permGroups) {
   const autoGroupIds = computeAutoMatchedGroupIds(user, permGroups);
   const effectiveGroupIds = [...new Set([...explicitGroupIds, ...autoGroupIds])];
   const hadAnyGroupBefore = explicitGroupIds.length > 0 || (user.jobTitleGroupIds || []).length > 0;
+  // Người tạo theo cách mới (v33.27, moduleAccessOptIn) mà không thuộc nhóm nào còn tồn tại: module nào không ghi rõ là mở thì đóng.
+  const known = new Set((permGroups || []).map(g => g?.id)), closed = !!user.moduleAccessOptIn && !effectiveGroupIds.some(id => known.has(id));
+  const finish = (r) => ({ ...r, moduleAccessClosed: closed || undefined, perms: closed && !r.perms?.admin ? { ...r.perms, moduleAccess: { ...Object.fromEntries(MODULE_KEYS.map(k => [k, false])), ...(r.perms?.moduleAccess || {}) } } : r.perms });
   if (!effectiveGroupIds.length && !hadAnyGroupBefore) {
-    return { groupIds: explicitGroupIds, jobTitleGroupIds: autoGroupIds, perms: user.perms };
+    return finish({ groupIds: explicitGroupIds, jobTitleGroupIds: autoGroupIds, perms: user.perms });
   }
   const permGroupsById = new Map((permGroups || []).map(g => [g.id, g.perms]));
   const groupsPerms = effectiveGroupIds.map(id => permGroupsById.get(id)).filter(Boolean);
-  return {
+  return finish({
     groupIds: explicitGroupIds,
     jobTitleGroupIds: autoGroupIds,
     perms: mergePermsServer(groupsPerms.length ? mergeGroupsBasePermsServer(groupsPerms) : emptyPermsLike(user.perms), user.permOverrides)
-  };
+  });
 }
 
 // Sanitize permGroup.jobTitles khi ghi collection "permGroups" (điểm ghi DUY NHẤT, xem routes/data.js) —
@@ -196,7 +200,8 @@ function permOverridesAfterLeavingGroups(user, before, permGroups) {
         if ((a[m] !== false) === (b[m] !== false)) continue;
         // Mở lại lúc rời nhóm chỉ là hết bị nhóm khoá, không phải mở riêng: ghi true sẽ vô hiệu khoá của nhóm sau này.
         const { [m]: _old, ...rest } = own[k] || {};
-        own[k] = b[m] === false ? { ...rest, [m]: false } : rest;
+        if (user.moduleAccessOptIn) own[k] = b[m] === false ? rest : { ...rest, [m]: true }; // chưa tick là chưa cấp, không phải khoá riêng
+        else own[k] = b[m] === false ? { ...rest, [m]: false } : rest;
       }
       if (own[k] && !Object.keys(own[k]).length) delete own[k];
     } else if (!(isEmptyPerm(was[k]) && isEmptyPerm(now[k])) && JSON.stringify(was[k]) !== JSON.stringify(now[k])) {
@@ -210,11 +215,11 @@ function permOverridesAfterLeavingGroups(user, before, permGroups) {
 
 // Quyền riêng của người CHƯA thuộc nhóm nào, dùng làm permOverrides khi lần đầu vào nhóm: chỉ giữ phần đang CÓ
 // quyền và module bị khoá tường minh. Mirror standalonePermsAsOverrides() ở public/js/core.js.
-function standalonePermsAsOverrides(perms) {
+function standalonePermsAsOverrides(perms, optIn) {
   const own = {};
   for (const [k, v] of Object.entries(perms || {})) {
     if (k === 'moduleAccess') {
-      const locked = Object.entries(v || {}).filter(([, on]) => on === false);
+      const locked = Object.entries(v || {}).filter(([, on]) => on === !!optIn);
       if (locked.length) own[k] = Object.fromEntries(locked);
     } else if (!isEmptyPerm(v)) own[k] = v;
   }
@@ -229,7 +234,7 @@ function permOverridesForFirstAutoGroup(user, before, permGroups) {
   if (!before) return user.permOverrides; // tài khoản mới tạo: đúng 100% quyền của nhóm
   if (before.permOverrides) return before.permOverrides; // từng có nhóm
   if (hasAnyGroup(user) || hasAnyGroup(before) || !computeAutoMatchedGroupIds(user, permGroups).length) return user.permOverrides;
-  return standalonePermsAsOverrides(user.perms);
+  return standalonePermsAsOverrides(user.perms, user.moduleAccessOptIn);
 }
 
 module.exports = {

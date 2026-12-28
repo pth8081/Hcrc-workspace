@@ -334,6 +334,7 @@ function autoLinkUnlinkedProfiles(profiles, users, actorUsername) {
     if (profile.username) continue;
     const matchUsername = findAutoLinkableAccount(profile.employeeCode, users, arr);
     if (!matchUsername) continue;
+    if (matchUsername === actorUsername) { try { assertOwnLinkKeepsPosition(profile, (users || []).find(u => u.username === matchUsername), actorUsername); } catch (e) { continue; } } // để người khác trong Nhân Sự liên kết
     profile.username = matchUsername;
     profile.updatedAt = nowVN();
     profile.updatedBy = actorUsername || 'system';
@@ -1625,9 +1626,18 @@ function assertValidEducation(edu, idx) {
 // CHÈN THÊM 1 dòng "Bổ nhiệm/Điều động" giả cho chính mình (VD tự "bổ nhiệm" lên 1 đơn vị/chức danh khác
 // trong lịch sử — dù KHÔNG đổi positionKey/jobTitle hiện tại, dữ liệu lịch sử này vẫn dùng để tra soát/
 // đối chiếu báo cáo nhân sự). Chặn CỨNG, không phân biệt actor có admin hay không (giống khuôn mọi
-// assertNotSelfDecidingXxx() khác, quyết định 11/2026) — LƯU Ý: khác với self-assign chức vụ (đã GỠ
-// chặn theo yêu cầu người dùng, xem applyPositionAssignment()), chặn RIÊNG này (kỷ luật/bổ nhiệm) VẪN
-// GIỮ NGUYÊN, không nằm trong phạm vi yêu cầu gỡ bỏ.
+// assertNotSelfDecidingXxx() khác, quyết định 11/2026).
+// Chức Vụ chính thức quyết định cấp bậc, người duyệt, KPI: không ai tự đổi của mình, kể cả quản trị viên (v33.27, thay quyết định bỏ chặn 11/2026). Kiêm nhiệm có hai quyền riêng (lib/positionLevel.js).
+const OWN_POSITION_ERROR = 'Bạn không tự đổi Chức Vụ của chính mình được. Nhờ người khác trong Nhân Sự đổi giúp';
+function assertNotOwnPosition(profile, actorUsername) {
+  if (profile?.username && profile.username === actorUsername) throw new HttpError(403, OWN_POSITION_ERROR);
+}
+// Liên kết hồ sơ với tài khoản của chính mình: chức vụ trên hồ sơ sẽ ghi vào tài khoản, nên phải trùng chức vụ tài khoản đang có.
+function assertOwnLinkKeepsPosition(profile, account, actorUsername) {
+  if (!profile?.positionKey || account?.username !== actorUsername) return;
+  const same = (a, b) => String(a || '').normalize('NFC').trim().toLowerCase() === String(b || '').normalize('NFC').trim().toLowerCase();
+  if (!same(profile.jobTitle, account.jobTitle) || !same(profile.dept, account.dept)) throw new HttpError(403, 'Chức Vụ trên hồ sơ này khác Chức Vụ tài khoản của bạn, nên bạn không tự liên kết được. Nhờ người khác trong Nhân Sự liên kết giúp');
+}
 const SELF_EDIT_RESTRICTED_FIELDS = new Set(['disciplinaryActions', 'transfers']);
 function assertNotSelfEditingDisciplinaryOrTransfers(profile, actorUsername, touchedFields) {
   if (!profile?.username || profile.username !== actorUsername) return;
@@ -2275,6 +2285,7 @@ function computeHrDashboardSummary(profiles, contracts, hrProcesses, storeTypes,
 }
 
 module.exports = {
+  assertNotOwnPosition, assertOwnLinkKeepsPosition, OWN_POSITION_ERROR,
   STATUSES, GENDERS, EMPLOYMENT_TYPES, WORK_SCHEDULES, MARITAL_STATUSES, SENSITIVE_FIELDS, SENSITIVE_FIELD_LABELS, SELF_EDITABLE_FIELDS, HR_ONLY_EDITABLE_FIELDS, PROFILE_FIELD_LABELS,
   ONBOARDING_QUEUE_EDITABLE_FIELDS, ONBOARDING_QUEUE_EDITABLE_FIELDS_PROCESS_MANAGER, redactFieldsForOnboardingQueueActor,
   classifyOnboardingQueueBypassActor, resolveOnboardingQueueBypassTier,

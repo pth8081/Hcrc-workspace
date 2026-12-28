@@ -1582,6 +1582,8 @@ async function umapSubmitBulkCreate(rows) {
     const skipped = body.skipped || [];
     let msg = '';
     if (created.length) msg += `✅ Đã tạo thành công ${created.length} tài khoản: ${created.map(c => c.employeeCode).join(', ')}.\n`;
+    const noModule = created.filter(c => c.noModule).length;
+    if (noModule) msg += `⚠️ ${noModule} tài khoản chưa có nhóm phân quyền nên chưa vào được module nào. Gán nhóm hoặc tick Quyền Truy Cập Module cho họ.\n`;
     if (skipped.length) msg += `⛔ Bỏ qua ${skipped.length} hồ sơ:\n${skipped.map(s => `- ${s.employeeCode} (${s.name}): ${s.reason}`).join('\n')}`;
     alert(msg || 'Không có gì thay đổi.');
     await loadUsernameMappingReport();

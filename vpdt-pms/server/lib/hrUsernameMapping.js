@@ -174,7 +174,7 @@ function prepareBulkCreateAccounts(selections, appData, nextIdStart, groupIds) {
       posType: profile.posType || (appData.hrProcesses || []).find(x => x.id === profile.processId)?.employeePosType || null,
       dept,
       jobTitle,
-      perms: {},
+      perms: {}, moduleAccessOptIn: true, // không gán nhóm thì chưa vào được module nào (v33.27, lib/permGroupMerge.js)
       groupIds: Array.isArray(groupIds) ? groupIds.filter(g => typeof g === 'string' && g.trim()) : []
     });
     toLinkCodes.push(employeeCode);

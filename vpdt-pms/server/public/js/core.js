@@ -3445,8 +3445,8 @@ const SELF_TAB_OF_MODULE = { hrAttendanceSelf: 'hrAttendance', hrPayrollSelf: 'h
 function hasModuleAccess(user, moduleKey) {
   if (!user) return false;
   if (user.perms?.admin) return true;
-  const ma = user.perms?.moduleAccess;
-  if (!ma) return true;
+  const ma = user.perms?.moduleAccess, open = (k) => (user.moduleAccessClosed ? ma[k] === true : ma[k] !== false); // moduleAccessClosed: máy chủ tính (lib/permGroupMerge.js), module không ghi rõ là đóng
+  if (!ma) return !user.moduleAccessClosed;
   moduleKey = SELF_TAB_OF_MODULE[moduleKey] || moduleKey;
   // Module/tab con (vd "car"/"meeting"/"vpp" thuộc cha "hanhchinh", hoặc sâu hơn — "trainingLmsDashboard"
   // thuộc cha "internalTraining" thuộc cha "internal", xem BUSINESS_MODULES) bị khoá NGAY nếu BẤT KỲ tổ
@@ -3458,10 +3458,10 @@ function hasModuleAccess(user, moduleKey) {
   for (let guard = 0; guard < 10; guard++) {
     const mod = BUSINESS_MODULES.find(m => m.key === cur);
     if (!mod?.parent) break;
-    if (ma[mod.parent] === false) return false;
+    if (!open(mod.parent)) return false;
     cur = mod.parent;
   }
-  return ma[moduleKey] !== false;
+  return open(moduleKey);
 }
 
 // Danh sách phòng ban được phép — dùng đổ vào <select> phòng ban khi tạo mới 1 hồ sơ.
@@ -4873,6 +4873,11 @@ function defaultModuleAccess() {
   return ma;
 }
 
+// Form tạo người dùng, tạo nhóm quyền (v33.27): không tick sẵn module nào, quản trị tự chọn. defaultModuleAccess() ở trên vẫn là "mở hết",
+// dùng cho dữ liệu cũ chưa có mục này nên không đổi.
+// Người tạo theo cách này có user.moduleAccessOptIn = true: module chưa tick là "chưa cấp", không phải "khoá riêng", nên vào nhóm sau vẫn nhận module của nhóm.
+const noModuleAccess = () => Object.fromEntries(BUSINESS_MODULES.map(m => [m.key, false]));
+const blankFormPerms = () => ({ ...defaultNewUserPerms(), moduleAccess: noModuleAccess() });
 function defaultNewUserPerms() {
   const emptyScope = () => ({ all: false, depts: [] });
   return {
@@ -5191,11 +5196,12 @@ function effectiveGroupBasePerms(groups) {
 }
 // Người chưa thuộc nhóm nào mà lần đầu vào nhóm: chỉ giữ phần đang CÓ quyền (và module bị khoá tường minh) làm
 // tuỳ chỉnh riêng. Các ô "không có quyền" không được đè lên quyền nhóm cấp. Mirror lib/permGroupMerge.js.
-function standalonePermsAsOverrides(perms) {
+// optIn: xem noModuleAccess(), chỉ giữ module đang tick.
+function standalonePermsAsOverrides(perms, optIn) {
   const own = {};
   Object.keys(perms || {}).forEach(k => {
     if (k === 'moduleAccess') {
-      const locked = Object.entries(perms[k] || {}).filter(([, v]) => v === false);
+      const locked = Object.entries(perms[k] || {}).filter(([, v]) => v === !!optIn);
       if (locked.length) own[k] = Object.fromEntries(locked);
     } else if (!isEmptyPermValue(perms[k])) own[k] = perms[k];
   });
@@ -5208,8 +5214,8 @@ function ownPermsBeyondGroups(user, permGroups) {
   if (user.permOverrides) return user.permOverrides;
   // Không còn nhóm nào nhưng từng có: quyền đang giữ có thể là của nhóm cũ, không coi là quyền riêng.
   if (!groups.length && (explicit.length || (user.jobTitleGroupIds || []).length)) return {};
-  if (!groups.length) return standalonePermsAsOverrides(user.perms);
-  return diffPerms(standalonePermsAsOverrides(user.perms), effectiveGroupBasePerms(groups));
+  if (!groups.length) return standalonePermsAsOverrides(user.perms, user.moduleAccessOptIn);
+  return diffPerms(standalonePermsAsOverrides(user.perms, user.moduleAccessOptIn), effectiveGroupBasePerms(groups));
 }
 function userMatchesPermGroupJobTitles(user, jobTitles) {
   if (!user || !Array.isArray(jobTitles) || !jobTitles.length) return false;
@@ -5757,6 +5763,7 @@ async function initDatabase(loggingInUser, opts) {
     let nextFixedId = Date.now();
     let idsFixed = false;
     DB.users = (data.users || []).map(u => {
+      if (u.moduleAccessClosed && u.perms) u.perms.moduleAccess = { ...noModuleAccess(), ...u.perms.moduleAccess }; // module thêm ở bản sau: hiện là chưa tick
       const { perms, changed } = migrateLegacyPerms(u.perms);
       if (changed) permsMigrated = true;
       const needsGroupIdsMigration = !u.groupIds && u.groupId;

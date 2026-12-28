@@ -353,8 +353,7 @@ function resetUserForm() {
   // thêm quyền mới (bắt buộc theo CLAUDE.md) — với bộ mặc định AN TOÀN defaultNewUserPerms() (toàn bộ
   // false/rỗng). Mọi quyền hiện có VÀ quyền thêm sau này đều tự được đặt lại đúng, không còn phụ thuộc
   // vào 1 danh sách chép tay thứ 2 có thể lạc hậu.
-  const defaults = defaultNewUserPerms();
-  populatePermsForm(defaults);
+  populatePermsForm(blankFormPerms());
   rememberUserPermForm();
   document.getElementById('uWebauthnWrap').classList.add('hidden');
   document.getElementById('uWebauthnListWrap').innerHTML = '';
@@ -1183,6 +1182,7 @@ async function confirmUsersImport() {
   // KHÔNG dùng giá trị thô của file) — mọi dòng vào tới đây (action !== 'skip') chắc chắn errors.length
   // === 0 nên normalized luôn có đủ field hợp lệ, khớp đúng field posType/startDate mà buildNewUserFromState()
   // gán khi tạo user qua form tay (module-admin-submissiongroups.js).
+  let noAccessCount = 0;
   toAdd.forEach(({ username, pass, name, email, phone, normalized }) => {
     // Nhóm Phân Quyền (9/2026) — mirror ĐÚNG readUserFormState() (module-admin-submissiongroups.js): có
     // gán nhóm thì perms = nền GỘP của các nhóm (mergeGroupsBasePerms), không có nhóm nào (mảng rỗng,
@@ -1191,14 +1191,16 @@ async function confirmUsersImport() {
     // của (các) nhóm được gán, không có phần tuỳ biến riêng.
     const groupIds = normalized.groupIds || [];
     const groups = groupIds.map(id => DB.permGroups.find(g => g.id === id)).filter(Boolean);
-    const perms = groups.length ? mergeGroupsBasePerms(groups.map(g => g.perms)) : defaultNewUserPerms();
+    const perms = groups.length ? mergeGroupsBasePerms(groups.map(g => g.perms)) : blankFormPerms(); // không gán nhóm thì chưa vào được module nào (v33.27)
+    const inGroup = groups.length || DB.permGroups.some(g => userMatchesPermGroupJobTitles({ jobTitle: normalized.jobTitle }, g.jobTitles)); // có nhóm, kể cả tự khớp theo chức danh: đúng 100% quyền của nhóm
+    if (!inGroup) noAccessCount++;
     DB.users.push({
       id: Date.now() + addCount,
       username, pass, name, email, phone,
       dept: normalized.dept, jobTitle: normalized.jobTitle || null,
       posType: normalized.posType, startDate: normalized.startDate || '',
       khoiBan: normalized.khoiBan || '',
-      groupIds, perms
+      groupIds, perms, moduleAccessOptIn: true, permOverrides: inGroup ? null : standalonePermsAsOverrides(perms, true)
     });
     addCount++;
   });
@@ -1220,7 +1222,7 @@ async function confirmUsersImport() {
     DB.users = usersSnapshot;
     return;
   }
-  alert(`✅ Đã thêm mới ${addCount} + ghi đè ${overwriteCount} tài khoản!`);
+  alert(`✅ Đã thêm mới ${addCount} + ghi đè ${overwriteCount} tài khoản!${noAccessCount ? `\n\n⚠️ ${noAccessCount} tài khoản mới chưa có nhóm phân quyền nên chưa vào được module nào. Gán nhóm hoặc tick Quyền Truy Cập Module cho họ.` : ''}`);
   cancelUsersImport();
   renderUsers();
 }

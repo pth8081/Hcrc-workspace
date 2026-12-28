@@ -20,7 +20,7 @@ const { withDept, lastLeaveDay } = require('../lib/hrMovement');
 const { levelsOf, compare, assertSelfAssign, selfRule } = require('../lib/positionLevel');
 const { notifyUsers } = require('../lib/notifications');
 const employeeProfileImport = require('../lib/employeeProfileImport');
-const { canManageContracts } = require('../lib/laborContract');
+const { canManageContracts, ownContractsView } = require('../lib/laborContract');
 const orgChart = require('../lib/orgChart');
 const { assignPositionToProfile } = require('../lib/hrProfilePositionAssign');
 const hrProfilePositionAssignImport = require('../lib/hrProfilePositionAssignImport');
@@ -261,6 +261,15 @@ router.get('/me', async (req, res) => {
       (await getAppDataValue('hrProfileSelfVisibleFields')) || []);
     res.json({ profile: employeeProfile.stripSelfHiddenFields(profile, selfVisibleFields), selfVisibleFields });
   } catch (err) { sendCatchError(res, err, 'GET /api/hr-profile/me'); }
+});
+
+// GET /api/hr-profile/my-contracts — nhân viên xem hợp đồng của chính mình (v33.27), chỉ cần vào được Hồ Sơ Nhân Sự. Bản gọn: không có bản Nháp, ghi chú, lịch sử, lịch hẹn chấm dứt.
+router.get('/my-contracts', async (req, res) => {
+  try {
+    if (!hasModuleAccessServer(req.freshUser, 'hrProfile') || !hasModuleAccessServer(req.freshUser, 'hrProfileMe')) return res.status(403).json({ error: 'Bạn không có quyền truy cập module này' });
+    const labels = new Map(((await getAppDataValue('laborContractTypes')) || []).map(t => [t.id, t.label]));
+    res.json({ contracts: ownContractsView(await getAllForCollection('laborContracts'), req.freshUser.username).map(c => ({ ...c, typeLabel: labels.get(c.contractType) || '' })) });
+  } catch (err) { sendCatchError(res, err, 'GET /api/hr-profile/my-contracts'); }
 });
 
 // PATCH /api/hr-profile/me — tự sửa trường tự phục vụ (SELF_EDITABLE_FIELDS) — field đang bị ẩn
@@ -734,7 +743,7 @@ router.post('/position-assign-parse-import', uploadRateLimiter, requireProfileEd
       const check = await verifyFileSignature(buffer, ext);
       if (!check.ok) return res.status(400).json({ error: check.reason });
       const appData = await getAllAppData();
-      const items = await hrProfilePositionAssignImport.parseAssignImportBuffer(buffer, appData);
+      const items = await hrProfilePositionAssignImport.parseAssignImportBuffer(buffer, appData, req.freshUser.username);
       res.json({ items, fileName: req.file.originalname });
     } catch (parseErr) {
       sendCatchError(res, parseErr, 'POST /api/hr-profile/position-assign-parse-import');
@@ -1344,6 +1353,7 @@ router.post('/by-code/:employeeCode/link-account', async (req, res) => {
     let updated, overNote = '';
     await withLockedAppDataValue('employeeProfiles', (list) => {
       updated = employeeProfile.linkAccount(list, req.params.employeeCode, username, req.freshUser.username);
+      employeeProfile.assertOwnLinkKeepsPosition(updated, account, req.freshUser.username);
       if (username === req.freshUser.username) { const levels = levelsOf({ ...appData, employeeProfiles: list }), held = new Set((account.secondaryPositions || []).filter(Boolean).map(p => `${p.jobTitle}|${p.dept || ''}`)); overNote = assertSelfAssign(req.freshUser, (updated.secondaryPositions || []).filter(p => !held.has(`${p.jobTitle}|${p.dept || ''}`)).map(p => ({ label: p.jobTitle, grade: levels.ofKey(p.positionKey) })), levels); } // hồ sơ mang sẵn kiêm nhiệm
       return list;
     });
@@ -1403,6 +1413,7 @@ router.post('/by-code/:employeeCode/relink-account', async (req, res) => {
     let updated, overNote = '';
     await withLockedAppDataValue('employeeProfiles', (list) => {
       updated = employeeProfile.relinkAccount(list, req.params.employeeCode, username, req.freshUser.username, req.freshUser.name);
+      employeeProfile.assertOwnLinkKeepsPosition(updated, account, req.freshUser.username);
       if (username === req.freshUser.username) { const levels = levelsOf({ ...appData, employeeProfiles: list }), held = new Set((account.secondaryPositions || []).filter(Boolean).map(p => `${p.jobTitle}|${p.dept || ''}`)); overNote = assertSelfAssign(req.freshUser, (updated.secondaryPositions || []).filter(p => !held.has(`${p.jobTitle}|${p.dept || ''}`)).map(p => ({ label: p.jobTitle, grade: levels.ofKey(p.positionKey) })), levels); } // hồ sơ mang sẵn kiêm nhiệm
       return list;
     });
@@ -1470,6 +1481,7 @@ router.post('/', requireProfileCreate, async (req, res) => {
       // TOÀN BỘ" ở assignPositionToProfile(), lib/hrProfilePositionAssign.js — đọc chú thích đầy đủ ở
       // đầu file đó). applyPositionAssignment() chỉ còn ghi vào employeeProfiles.
       if (positionKey) {
+        employeeProfile.assertNotOwnPosition(created, req.freshUser.username);
         employeeProfile.applyPositionAssignment(created, applied, positionKey, null, req.freshUser.username, req.freshUser.name, null);
       }
       return list;

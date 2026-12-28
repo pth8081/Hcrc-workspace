@@ -126,7 +126,7 @@ function rememberUserPermForm(user) {
     return;
   }
   const shown = flattenPermForm();
-  userPermForm = { noGroupPerms: user ? {} : defaultNewUserPerms(), own: {}, wasAdmin: !!shown.admin };
+  userPermForm = { noGroupPerms: !user ? blankFormPerms() : user.moduleAccessOptIn ? { moduleAccess: noModuleAccess() } : {}, own: {}, wasAdmin: !!shown.admin };
   const base = userPermBase(effectiveGroupsOfUserForm());
   Object.keys(shown).forEach(k => { const d = permValueDelta(base[k], shown[k]); if (d) userPermForm.own[k] = d; });
   // Quyền riêng TRÙNG với quyền của nhóm không hiện ra ở phần khác nhau trên: lấy từ permOverrides, để khi rời nhóm vẫn còn.
@@ -361,6 +361,11 @@ function closeUserPermForm() {
 // CHỈ chụp + gửi đúng những bản ghi THẬT SỰ đổi (changedUsers, xem syncUsersPatchBatch() ở
 // module-admin-submissiongroups.js) — logic tính quyền/thành viên BÊN DƯỚI giữ NGUYÊN VẸN, không viết
 // lại nghiệp vụ, chỉ đổi phạm vi chụp/gửi.
+// Nhóm mới không tick sẵn module nào (v33.27): người đang vào được module mà vào nhóm sẽ mất thì hỏi trước. pairs: [[trước, sau]]. → false khi bấm Huỷ.
+function confirmModuleLoss(pairs, groupName) {
+  const losing = pairs.map(([was, u]) => ({ u, lost: BUSINESS_MODULES.filter(m => !m.parent && hasModuleAccess(was, m.key) && !hasModuleAccess({ ...u, moduleAccessClosed: false }, m.key)).map(m => m.label) })).filter(x => x.lost.length);
+  return !losing.length || confirm(`⚠️ ${losing.length} người sẽ KHÔNG vào được một số module nữa sau khi thêm vào nhóm "${groupName}":\n\n${losing.slice(0, 8).map(x => `- ${x.u.name || x.u.username}: ${x.lost.slice(0, 5).join(', ')}${x.lost.length > 5 ? ` và ${x.lost.length - 5} module khác` : ''}`).join('\n')}${losing.length > 8 ? `\n... và ${losing.length - 8} người khác` : ''}\n\nMuốn họ vẫn vào được thì bấm Huỷ rồi tick thêm module cho nhóm. Vẫn lưu?`);
+}
 async function savePermGroup(e) {
   e.preventDefault();
   const name = document.getElementById('gGroupName').value.trim();
@@ -449,6 +454,14 @@ async function savePermGroup(e) {
       ? mergePerms(mergeGroupsBasePerms(userGroups.map(g => g.perms)), u.permOverrides) : u.perms;
     changedUsers.push(u);
   });
+
+  // Chỉ xét người VỪA vào nhóm ở lượt lưu này; bớt module của nhóm đang có là cố ý nên không hỏi.
+  const joined = changedUsers.map((u, i) => [changedUsersSnapshot[i], u]).filter(([was, u]) => ![...(was.groupIds || []), ...(was.jobTitleGroupIds || [])].includes(group.id) && [...(u.groupIds || []), ...(u.jobTitleGroupIds || [])].includes(group.id));
+  if (!confirmModuleLoss(joined, name)) {
+    DB.permGroups = permGroupsSnapshot;
+    changedUsersSnapshot.forEach(snap => { const idx = DB.users.findIndex(u => u.id === snap.id); if (idx !== -1) DB.users[idx] = snap; });
+    return;
+  }
 
   // baseline: permGroupsSnapshot — cùng cơ chế thử-lại-1-lần-sau-409 vốn chỉ có ở "users" (10/2026, "Item
   // 6" đợt golive: tổng quát hoá retryArraySaveAfterConflict() sang "permGroups" — nhiều admin cùng sửa
@@ -1150,7 +1163,8 @@ function buildPermMatrixRowChanges(kind, target, row) {
     newPermOverrides = JSON.parse(JSON.stringify(ownPermsBeyondGroups(target, DB.permGroups)));
     touched.forEach(([path, val]) => {
       const top = path.split('.')[0];
-      if (top === 'moduleAccess') setPermMatrixDeep(newPermOverrides, path, val);
+      if (top === 'moduleAccess' && target.moduleAccessOptIn && !val) delete newPermOverrides.moduleAccess?.[path.slice(13)]; // chưa cấp, không phải khoá riêng
+      else if (top === 'moduleAccess') setPermMatrixDeep(newPermOverrides, path, val);
       else if (isEmptyPermValue(newPerms[top])) delete newPermOverrides[top]; // thu hồi, không phải chặn riêng
       else newPermOverrides[top] = newPerms[top];
     });
@@ -1736,6 +1750,7 @@ async function applyUserBulkGroupAction(mode) { // mode: 'ADD' | 'REMOVE'
   });
 
   if (!changed) return alert('Không có thay đổi nào (tất cả đã ở đúng trạng thái).');
+  if (mode === 'ADD' && !confirmModuleLoss(targets.map(u => [usersSnapshot.find(x => x.id === u.id), u]).filter(([was]) => !(was.groupIds || []).includes(group.id)), group.name)) { DB.users = usersSnapshot; renderUsers(); return; }
 
   const savedUsers = await syncStorage('users', { usersBaseline: usersSnapshot });
   if (!savedUsers) { DB.users = usersSnapshot; renderUsers(); return; }

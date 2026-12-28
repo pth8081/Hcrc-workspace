@@ -6598,14 +6598,15 @@ router.post('/laborContracts/:id/activate', async (req, res) => {
       if (otherActive) {
         await withLockedRecordForCollection('laborContracts', otherActive.id, (item) => {
           item.status = 'SUPERSEDED'; dropped = employmentEnd.dropPlan(item);
-          item.history.push({ action: 'SUPERSEDED', by: freshUser.username, byName: freshUser.name, time: new Date().toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }), detail: `Tự đóng do hợp đồng ${activated.code} được kích hoạt` });
+          item.history.push({ action: 'SUPERSEDED', by: freshUser.username, byName: freshUser.name, time: new Date().toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }), detail: laborContract.closedBy(activated.code) });
           item.updatedAt = new Date().toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }); item.updatedBy = freshUser.username;
           return item;
         });
       }
+      const noted = await withLockedRecordForCollection('laborContracts', itemId, (item) => { item.activation = { supersededId: otherActive?.id ?? null }; return item; }); // để gỡ kích hoạt nhầm biết trả lại hợp đồng nào
       const before = allContracts.filter(c => c.id !== itemId && c.employeeCode === activated.employeeCode && ['ACTIVE', 'SUPERSEDED'].includes(c.status)).sort((a, b) => String(a.startDate || '').localeCompare(String(b.startDate || ''))).at(-1); // chỉ hợp đồng ngay trước
       lost = (before?.salaryChanges || []).filter(x => !x.appliedAt);
-      return activated;
+      return noted;
     });
     if (lost.length) await require('../lib/salaryChangeNotice').onLost(result, lost, req.allUsers);
     logLaborContractAction(req, freshUser, 'ACTIVATE', result.code || String(itemId), `Kích hoạt hợp đồng lao động [${result.code || itemId}]`);
@@ -6615,6 +6616,28 @@ router.post('/laborContracts/:id/activate', async (req, res) => {
   }
 });
 
+// "↩️ Gỡ Kích Hoạt Nhầm" (v33.27): hợp đồng về Nháp, hợp đồng bị lần kích hoạt đó thay thế hiệu lực trở lại.
+router.post('/laborContracts/:id/revert-activation', async (req, res) => {
+  const itemId = Number(req.params.id); if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
+  try {
+    const { freshUser } = await getFreshUser(req); assertContractManage(freshUser); const reason = laborContract.revertReason(req.body?.reason);
+    const peek = (await getAllForCollection('laborContracts')).find(c => c.id === itemId); if (!peek) throw new HttpError(404, 'Không tìm thấy hợp đồng lao động');
+    let restored = null, other = false;
+    const result = await withAppLock(`labor_contract_activate:${peek.employeeCode}`, async () => {
+      const list = await getAllForCollection('laborContracts'), payslips = await getAllForCollection('payslips'), periods = await getAllForCollection('payrollPeriods');
+      const active = list.some(c => c.id !== itemId && c.status === 'ACTIVE' && c.employeeCode === peek.employeeCode), previous = (other = active) ? null : laborContract.supersededByActivation(list.find(c => c.id === itemId) || peek, list);
+      const reverted = await withLockedRecordForCollection('laborContracts', itemId, (item) => { laborContract.assertNotSelfDecidingLaborContract(freshUser, item); laborContract.assertCanRevertActivation(item, payslips, periods); return laborContract.applyRevertActivation(item, reason, freshUser); });
+      if (previous) restored = await withLockedRecordForCollection('laborContracts', previous.id, (item) => laborContract.applyRestoreSuperseded(item, reverted.code, freshUser));
+      // Kỳ lương còn Nháp đã tính cho người này: phải Tính Lương lại mới gửi duyệt được.
+      const mine = new Set(payslips.filter(p => p.employeeCode === reverted.employeeCode).map(p => p.periodId));
+      for (const p of periods) if (p.status === 'DRAFT' && mine.has(p.id)) await withLockedRecordForCollection('payrollPeriods', p.id, (cur) => (cur.status === 'DRAFT' ? { ...cur, leaveChangedAtMs: Date.now() } : cur));
+      return reverted;
+    });
+    logLaborContractAction(req, freshUser, 'REVERT_ACTIVATION', result.code || String(itemId), `Gỡ kích hoạt nhầm hợp đồng [${result.code || itemId}]${restored ? `, hợp đồng [${restored.code}] hiệu lực trở lại` : ''}. Lý do: ${reason}`);
+    const plan = restored?.endPlan?.state === 'CANCELLED' ? ` Trước đó hợp đồng này có hẹn chấm dứt ngày ${employmentEnd.vn(restored.endPlan.lastDay)}, lịch đó đã bỏ; cần thì hẹn lại.` : '';
+    res.json({ ok: true, item: result, restored, warning: restored ? plan.trim() : other ? '' : 'Nhân viên hiện không có hợp đồng nào đang hiệu lực.' });
+  } catch (err) { handleError(res, `laborContracts/${req.params.id}/revert-activation`, err); }
+});
 router.post('/laborContracts/:id/add-amendment', async (req, res) => {
   const itemId = Number(req.params.id);
   if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
