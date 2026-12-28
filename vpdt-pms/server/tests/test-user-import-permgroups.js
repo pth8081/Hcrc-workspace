@@ -106,15 +106,15 @@ async function main() {
       assertEqual(pushedUser.perms.paymentManage, true, JSON.stringify(pushedUser.perms));
     });
 
-    await run.run('confirmUsersImport(): user MỚI KHÔNG gán nhóm -> vẫn dùng defaultNewUserPerms() như hành vi cũ (an toàn)', async () => {
+    await run.run('confirmUsersImport(): user MỚI KHÔNG gán nhóm -> không quyền gì và chưa vào được module nào (v33.27), có câu báo', async () => {
       const pushedUser = await page.evaluate(async () => {
         usersImportPreviewItems = [{
           _idx: 0, username: 'nhanvien1', pass: 'MatKhau@2024', name: 'Nhân Viên Một', email: '', phone: '',
           errors: [], duplicateInFile: false, duplicateExisting: false, action: 'add',
           normalized: { posType: 'HO', dept: 'Phòng Kế Toán', jobTitle: '', startDate: '', khoiBan: '', groupIds: [] }
         }];
-        await confirmUsersImport();
-        return DB.users.find(u => u.username === 'nhanvien1');
+        window.alert = (m) => { window.__msg = m; }; await confirmUsersImport();
+        const n = DB.users.find(u => u.username === 'nhanvien1'); return n && { ...n, __open: BUSINESS_MODULES.filter(m => hasModuleAccess(n, m.key)).length, __msg: window.__msg };
       });
       assert(!!pushedUser, 'Không tìm thấy user vừa import');
       assertEqual(JSON.stringify(pushedUser.groupIds), JSON.stringify([]));
@@ -122,6 +122,7 @@ async function main() {
       // KHÔNG bị lây quyền từ nhóm nào dù DB.permGroups đã seed sẵn cả 2 nhóm.
       assertEqual(pushedUser.perms.paymentManage, false, JSON.stringify(pushedUser.perms));
       assertEqual(pushedUser.perms.admin, false, JSON.stringify(pushedUser.perms));
+      assertEqual(pushedUser.__open, 0, 'chưa vào được module nào'); assertEqual(pushedUser.moduleAccessOptIn, true); assertEqual(JSON.stringify(pushedUser.permOverrides), '{}'); assert(/1 tài khoản mới chưa có nhóm/.test(pushedUser.__msg), pushedUser.__msg);
     });
 
     run.summary();

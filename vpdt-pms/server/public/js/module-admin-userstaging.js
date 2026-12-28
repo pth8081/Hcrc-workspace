@@ -1182,6 +1182,7 @@ async function confirmUsersImport() {
   // KHÔNG dùng giá trị thô của file) — mọi dòng vào tới đây (action !== 'skip') chắc chắn errors.length
   // === 0 nên normalized luôn có đủ field hợp lệ, khớp đúng field posType/startDate mà buildNewUserFromState()
   // gán khi tạo user qua form tay (module-admin-submissiongroups.js).
+  let noAccessCount = 0;
   toAdd.forEach(({ username, pass, name, email, phone, normalized }) => {
     // Nhóm Phân Quyền (9/2026) — mirror ĐÚNG readUserFormState() (module-admin-submissiongroups.js): có
     // gán nhóm thì perms = nền GỘP của các nhóm (mergeGroupsBasePerms), không có nhóm nào (mảng rỗng,
@@ -1190,14 +1191,15 @@ async function confirmUsersImport() {
     // của (các) nhóm được gán, không có phần tuỳ biến riêng.
     const groupIds = normalized.groupIds || [];
     const groups = groupIds.map(id => DB.permGroups.find(g => g.id === id)).filter(Boolean);
-    const perms = groups.length ? mergeGroupsBasePerms(groups.map(g => g.perms)) : defaultNewUserPerms();
+    const perms = groups.length ? mergeGroupsBasePerms(groups.map(g => g.perms)) : blankFormPerms(); // không gán nhóm thì chưa vào được module nào (v33.27)
+    if (!groups.length && !DB.permGroups.some(g => userMatchesPermGroupJobTitles({ jobTitle: normalized.jobTitle }, g.jobTitles))) noAccessCount++;
     DB.users.push({
       id: Date.now() + addCount,
       username, pass, name, email, phone,
       dept: normalized.dept, jobTitle: normalized.jobTitle || null,
       posType: normalized.posType, startDate: normalized.startDate || '',
       khoiBan: normalized.khoiBan || '',
-      groupIds, perms
+      groupIds, perms, moduleAccessOptIn: true, permOverrides: groups.length ? null : standalonePermsAsOverrides(perms, true)
     });
     addCount++;
   });
@@ -1219,7 +1221,7 @@ async function confirmUsersImport() {
     DB.users = usersSnapshot;
     return;
   }
-  alert(`✅ Đã thêm mới ${addCount} + ghi đè ${overwriteCount} tài khoản!`);
+  alert(`✅ Đã thêm mới ${addCount} + ghi đè ${overwriteCount} tài khoản!${noAccessCount ? `\n\n⚠️ ${noAccessCount} tài khoản mới chưa có nhóm phân quyền nên chưa vào được module nào. Gán nhóm hoặc tick Quyền Truy Cập Module cho họ.` : ''}`);
   cancelUsersImport();
   renderUsers();
 }

@@ -15846,7 +15846,8 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 - **Tạo người dùng hoặc nhóm phân quyền mới**: mục Quyền Truy Cập Module không tick sẵn ô nào, quản trị tự chọn. Trước đây tick sẵn tất cả.
   - Người mới chưa có nhóm nào, sau này vào nhóm thì nhận thêm module của nhóm; module đã tick riêng vẫn giữ.
   - Thêm người đang có vào nhóm mới mà họ sẽ mất module đang vào được thì hệ thống liệt kê và hỏi trước khi lưu.
-  - Người và nhóm đã có giữ nguyên. Tài khoản tạo bằng Nhập Excel mà không gán nhóm vẫn mở hết module như trước.
+  - Nhập Excel người dùng cũng vậy: dòng không gán nhóm thì tài khoản chưa vào được module nào, nhập xong hệ thống báo có bao nhiêu tài khoản như thế.
+  - Người và nhóm đã có giữ nguyên.
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Cần ít nhất hai người có quyền sửa Hồ Sơ Nhân Sự để đổi Chức Vụ cho nhau.
 
