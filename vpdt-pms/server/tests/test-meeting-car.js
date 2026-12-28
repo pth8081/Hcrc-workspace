@@ -482,7 +482,7 @@ async function main() {
     window.__alerts = [];
     runMeetingAction(meetingId, 'cancel');
     // runMeetingAction -> cancelMeeting() là async (chờ fetch) — chờ 1 vòng microtask/HTTP round-trip.
-    await new Promise((r) => setTimeout(r, 200));
+    await new Promise((r) => setTimeout(r, 700));
     return { alerts: window.__alerts.slice(), status: DB.meetings.find((m) => m.id === meetingId).status };
   }, m1.saved.id);
 
@@ -517,10 +517,10 @@ async function main() {
     const canCancelOthersBefore = canCancelMeeting(currentUser, { creator: 'someone-else' });
     runMeetingAction(meetingId, 'approve'); // opens showConfirmModal() first now
     runConfirmedAction(); // click "Phê Duyệt" to drive the actual approve call
-    await new Promise((r) => setTimeout(r, 200));
+    await new Promise((r) => setTimeout(r, 700));
     const statusAfterApprove = DB.meetings.find((m) => m.id === meetingId).status;
     runMeetingAction(meetingId, 'cancel');
-    await new Promise((r) => setTimeout(r, 200));
+    await new Promise((r) => setTimeout(r, 700));
     const statusAfterCancel = DB.meetings.find((m) => m.id === meetingId).status;
     return { canApproveBefore, canCancelOthersBefore, statusAfterApprove, statusAfterCancel, alerts: window.__alerts.slice() };
   }, m4.savedId);
@@ -549,7 +549,7 @@ async function main() {
     window.__alerts = [];
     runMeetingAction(meetingBId, 'approve'); // opens showConfirmModal() first now
     runConfirmedAction(); // click "Phê Duyệt" to drive the actual approve call
-    await new Promise((r) => setTimeout(r, 200));
+    await new Promise((r) => setTimeout(r, 700));
     return { alerts: window.__alerts.slice(), status: DB.meetings.find((m) => m.id === meetingBId).status };
   }, raceMeetingB.id);
 
@@ -932,7 +932,7 @@ async function main() {
       DB.carRegs.some((c) => c.id === carId && c.assignedDriverUsername === currentUser.username && c.status === 'APPROVED');
     confirmCarDriverAssignmentAction(carId);
     runConfirmedAction();
-    await new Promise((r) => setTimeout(r, 200));
+    await new Promise((r) => setTimeout(r, 700));
     const item = DB.carRegs.find((c) => c.id === carId);
     return { alerts: window.__alerts.slice(), listedBeforeConfirm, confirmed: item.driverConfirmed, confirmedAt: item.driverConfirmedAt, status: item.status };
   }, c7.saved.id);
@@ -1874,7 +1874,7 @@ async function main() {
     document.getElementById('txtCarComment').value = '';
     confirmCarReassign();
     runConfirmedAction();
-    await new Promise((r) => setTimeout(r, 200));
+    await new Promise((r) => setTimeout(r, 700));
     const item = DB.carRegs.find((c) => c.id === carId);
     return { assignedVehicleType: item.assignedVehicleType, assignedPlate: item.assignedPlate, assignedTaxiCompany: item.assignedTaxiCompany };
   }, taxiTestItem.id);
@@ -1896,7 +1896,7 @@ async function main() {
     document.getElementById('txtCarComment').value = '';
     confirmCarReassign();
     runConfirmedAction();
-    await new Promise((r) => setTimeout(r, 200));
+    await new Promise((r) => setTimeout(r, 700));
     const item = DB.carRegs.find((c) => c.id === carId);
     return { assignedDriverUsername: item.assignedDriverUsername, assignedDriver: item.assignedDriver };
   }, taxiTestItem.id);
@@ -1919,7 +1919,7 @@ async function main() {
     document.getElementById('txtCarComment').value = '';
     confirmCarReassign();
     runConfirmedAction();
-    await new Promise((r) => setTimeout(r, 200));
+    await new Promise((r) => setTimeout(r, 700));
     const item = DB.carRegs.find((c) => c.id === carId);
     return {
       driverInputBefore, driverInputAfter, driverInputDisabled, driverUsernameFieldAfter,

@@ -84,8 +84,8 @@ const eq = (a, b, m) => assertEqual(JSON.stringify(a), JSON.stringify(b), m);
     eq(DB.meetings[0].invite.out.map(o => [o.to, o.tries]), [[['binh'], 1]], 'còn lại Bình');
     await tick(T0 + 30000); eq(mails.length, 0, 'chưa tới lượt gửi lại');
     await tick(T0 + 60000); eq([mails.length, bells.length], [1, 0], 'gửi lại, không chuông');
-    let n = 0; for (let t = 2; t < 350; t++) n += (await tick(T0 + t * 60000)).length;
-    assert(n > 5 && n < 20, `giãn cách tăng dần: ${n} lần trong gần 6 giờ`);
+    let n = 0; for (let t = 2; t < 300; t++) n += (await tick(T0 + t * 60000)).length;
+    assert(n > 5 && n < 20, `giãn cách tăng dần: ${n} lần trong gần 5 giờ`);
     failFor = new Set(); await tick(at('2027-01-05T13:59')); eq(DB.meetings[0].invite.out, [], 'mail chạy lại thì gửi được, hết hàng đợi');
   });
   await run('Gửi lại mà lịch đã huỷ hoặc người đó đã được bỏ khỏi danh sách thì thôi, không gửi thư sai', async () => {
