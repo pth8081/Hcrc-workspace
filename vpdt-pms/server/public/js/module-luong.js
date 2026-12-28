@@ -190,6 +190,7 @@ function hrpApplyPeriodUpdate(item) {
   DB.payrollPeriods = DB.payrollPeriods || [];
   const idx = DB.payrollPeriods.findIndex(p => p.id === item.id);
   if (idx >= 0) DB.payrollPeriods[idx] = item; else DB.payrollPeriods.unshift(item);
+  if (hrpCurrentPeriodDetail === item.id && !document.getElementById('hrpPeriodDetailModal').classList.contains('hidden')) openHrpPeriodDetailModal(item.id); // bấm nút ngay trong cửa sổ Chi Tiết: làm mới trạng thái, cảnh báo, bảng số
 }
 
 function hrpPeriodActionButtons(p) {
@@ -291,8 +292,18 @@ async function hrpSubmit(id) {
     const list = (DB.payrollPeriods || []).find(p => p.id === Number(id))?.longLeaveCount ? (await hrpApiCall('GET', `/api/payroll/periods/${id}/payslips`)).payslips.filter(s => s.longLeave) : [];
     if (list.length) { if (!confirm(`⚠️ ${list.length} người đang "Nghỉ dài hạn" nhưng vẫn được tính lương:\n${hrpLongLeaveLines(list)}\n\nBạn đã kiểm tra và xác nhận số lương này đúng?`)) return; confirmLongLeave = true; }
   } catch (err) { return alert('⛔ ' + err.message); }
+  let keepContract;
+  try {
+    const { changes, sign } = await hrpContractChanges(id), diff = changes.filter(c => !c.removed), gone = changes.filter(c => c.removed), lines = (l) => l.slice(0, 10).map(c => `- ${c.employeeCode} ${c.name}: ${hrpContractChangeText(c)}`).join('\n') + (l.length > 10 ? `\n- và ${l.length - 10} người khác` : '');
+    if (gone.length && !confirm(`⚠️ ${gone.length} người cần kiểm tra trước khi gửi duyệt:\n${lines(gone)}\n\nBạn đã kiểm tra và vẫn gửi duyệt?`)) return;
+    if (diff.length) {
+      const reason = prompt(`⚠️ Lương hoặc phụ cấp của ${diff.length} người đã khác lần Tính Lương cuối:\n${lines(diff)}\n\nMuốn trả theo số mới: bấm Huỷ rồi Tính Lương lại.\nSố mới chỉ áp từ tháng sau: ghi lý do giữ số đã tính (người duyệt sẽ thấy):`);
+      if (reason === null) return; if (!reason.trim()) return alert('Vui lòng ghi lý do giữ số đã tính, hoặc Tính Lương lại.');
+      keepContract = { sign, reason: reason.trim() };
+    }
+  } catch (err) { return alert('⛔ ' + err.message); }
   if (!confirm('Gửi duyệt kỳ lương này? Sau khi gửi sẽ không điều chỉnh được nữa (trừ khi bị từ chối).')) return;
-  try { hrpApplyPeriodUpdate((await hrpApiCall('POST', `/api/payroll/periods/${id}/submit`, { confirmLongLeave })).item); renderHrpPeriodsTable(); }
+  try { hrpApplyPeriodUpdate((await hrpApiCall('POST', `/api/payroll/periods/${id}/submit`, { confirmLongLeave, keepContract })).item); renderHrpPeriodsTable(); }
   catch (err) { alert('⛔ ' + err.message); }
 }
 function hrpApprove(id) {
@@ -316,8 +327,26 @@ async function hrpReject(id) {
   try { hrpApplyPeriodUpdate((await hrpApiCall('POST', `/api/payroll/periods/${id}/reject`, { reason })).item); renderHrpPeriodsTable(); }
   catch (err) { alert('⛔ ' + err.message); }
 }
+// Tiền trên hợp đồng đổi sau lần Tính Lương cuối (v33.37, lib/payrollContractCheck.js).
+const hrpContractChanges = (id) => hrpApiCall('GET', `/api/payroll/periods/${id}/contract-changes`);
+let hrpContractSeq = 0;
+const hrpContractChangeText = (c) => c.removed ? `đang có phiếu lương nhưng nay không tính được (${c.removed}). Tính lại thì người này mất phiếu, cần kiểm tra trước.` : c.added ? 'chưa có phiếu lương' : c.items.map(i => `${i.label} ${fmtMoney(i.from)} → ${fmtMoney(i.to)}`).join('; ');
+const HRP_CONTRACT_TODO = { DRAFT: 'Bấm Tính Lương lại để lấy số mới. Nếu số mới chỉ áp từ tháng sau thì bấm Gửi Duyệt và ghi lý do giữ số đã tính.', PENDING_APPROVAL: 'Chưa duyệt được: hãy Từ Chối để kế toán Tính Lương lại.', APPROVED: 'Kỳ đã duyệt giữ số cũ. Muốn trả theo số mới: Chốt, Mở Lại rồi Tính Lương lại.' };
+async function hrpRenderContractChanges(period) {
+  const seq = ++hrpContractSeq, box = document.getElementById('hrpPdContract'); box.classList.add('hidden'); box.innerHTML = '';
+  if (!HRP_CONTRACT_TODO[period.status] || !period.employeeCount) return;
+  let html;
+  try {
+    const { changes: list, kept } = await hrpContractChanges(period.id), diff = list.filter(c => !c.removed).length; if (!list.length) return;
+    html = `${diff ? `<b>⚠️ Lương hoặc phụ cấp của ${diff} người đã khác lần Tính Lương cuối, do hợp đồng hoặc cấu hình thay đổi.</b> ${kept && period.status !== 'DRAFT' ? `${escapeHtml(kept.byName)} đã chọn giữ số đã tính. Lý do: <b>${escapeHtml(kept.reason)}</b>` : HRP_CONTRACT_TODO[period.status]}` : '<b>⚠️ Có người đang có phiếu lương nhưng nay không tính được lương.</b>'}<ul class="list-disc pl-5 mt-1 max-h-40 overflow-y-auto">${list.map(c => `<li><span class="font-mono">${escapeHtml(c.employeeCode)}</span> ${escapeHtml(c.name)}: ${escapeHtml(hrpContractChangeText(c))}</li>`).join('')}</ul>`;
+  } catch (err) { html = `Chưa kiểm được hợp đồng có đổi sau khi Tính Lương hay không: ${escapeHtml(err.message)}`; }
+  if (seq === hrpContractSeq) { box.innerHTML = html; box.classList.remove('hidden'); }
+}
 async function hrpFinalize(id) {
-  if (!confirm('Chốt kỳ lương này? Sau khi chốt sẽ khoá hoàn toàn, chỉ mở lại được khi có lý do.')) return;
+  let warn = '';
+  try { const list = (await hrpContractChanges(id)).changes; if (list.length) warn = `⚠️ Lương hoặc phụ cấp của ${list.length} người đã khác lúc Tính Lương:\n${list.slice(0, 10).map(c => `- ${c.employeeCode} ${c.name}: ${hrpContractChangeText(c)}`).join('\n')}${list.length > 10 ? `\n- và ${list.length - 10} người khác` : ''}\nMuốn trả theo số mới: Chốt, Mở Lại rồi Tính Lương lại.\n\n`; }
+  catch (err) { warn = `⚠️ Chưa kiểm được hợp đồng có đổi sau khi Tính Lương hay không: ${err.message}\n\n`; }
+  if (!confirm(`${warn}Chốt kỳ lương này? Sau khi chốt sẽ khoá hoàn toàn, chỉ mở lại được khi có lý do.`)) return;
   try { hrpApplyPeriodUpdate((await hrpApiCall('POST', `/api/payroll/periods/${id}/finalize`)).item); renderHrpPeriodsTable(); }
   catch (err) { alert('⛔ ' + err.message); }
 }
@@ -357,6 +386,7 @@ async function openHrpPeriodDetailModal(id) {
   document.getElementById('hrpPdTitle').textContent = period.periodName;
   document.getElementById('hrpPdStatusBadge').textContent = HRP_STATUS_LABELS[period.status] || period.status;
   document.getElementById('hrpPdActions').innerHTML = hrpPeriodActionButtons(period);
+  hrpRenderContractChanges(period);
   await hrpRenderPeriodDetailTable();
   document.getElementById('hrpPeriodDetailModal').classList.remove('hidden');
 }

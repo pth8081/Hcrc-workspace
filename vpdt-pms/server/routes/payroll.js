@@ -23,6 +23,7 @@ const payroll = require('../lib/payroll');
 const payrollKpi = require('../lib/payrollKpi');
 const kpiRoutes = require('./payrollKpi');
 const { isDoubled } = require('../lib/payrollAllowance');
+const contractRoutes = require('./payrollContract');
 const { hasModuleAccessServer } = require('../lib/recordViewScope');
 const { insertSystemLog } = require('../lib/systemLogStore');
 
@@ -175,6 +176,7 @@ async function saveMonth13(req, period) {
   return { updated, skipped, computedCount: payslips.length };
 }
 kpiRoutes.mount(router, { requireManage, requireViewAll, buildComputationAppData, profilesOf, log: logPayrollAction });
+contractRoutes.mount(router, { requireViewAll, profilesOf });
 require('./payrollAllowance').mount(router, { requireManage, requireViewAll, buildComputationAppData, profilesOf, log: logPayrollAction });
 
 // LỖI ĐÃ VÁ (rà soát chuyên sâu cụm Nhân Sự vòng 2, mức Trung bình): route này TRƯỚC ĐÂY đọc
@@ -336,14 +338,17 @@ function periodTransitionRoute(path, guard, applyFn, historyNoteRequired, action
     } catch (err) { sendCatchError(res, err, `payroll${path.replace(':id', req.params.id)}`); }
   });
 }
-periodTransitionRoute('/periods/:id/submit', [requireManage, kpiRoutes.freshGate('DRAFT', 'vui lòng bấm Tính Lương lại trước khi gửi duyệt')], async (p, u, n, reason, actor, body) => {
+periodTransitionRoute('/periods/:id/submit', [requireManage, kpiRoutes.freshGate('DRAFT', 'vui lòng bấm Tính Lương lại trước khi gửi duyệt'), contractRoutes.contractGate('DRAFT', 'vui lòng bấm Tính Lương lại trước khi gửi duyệt', profilesOf)], async (p, u, n, reason, actor, body) => {
   const payslips = (await getAllForCollection('payslips')).filter(s => s.periodId === p.id);
-  return payroll.applySubmitForApproval(p, u, n, payslips, body?.confirmLongLeave);
+  payroll.applySubmitForApproval(p, u, n, payslips, body?.confirmLongLeave);
+  const kept = body?.contractKept; delete p.contractKept;
+  if (kept) { p.contractKept = { ...kept, by: u, byName: n, at: p.updatedAt }; Object.assign(p.history.at(-1), { detail: `${p.history.at(-1).detail}. Giữ số đã tính dù hợp đồng của ${kept.codes.length} người đã đổi (${kept.codes.slice(0, 10).join(', ')}${kept.codes.length > 10 ? '...' : ''}): ${kept.reason}`.slice(0, 700) }); }
+  return p;
 }, false, 'SUBMIT');
 periodTransitionRoute('/periods/:id/approve', [(req, res, next) => {
   if (!payroll.canApprovePayroll(req.freshUser)) return res.status(403).json({ error: 'Bạn không có quyền duyệt kỳ lương' });
   next();
-}, kpiRoutes.freshGate('PENDING_APPROVAL', 'vui lòng Từ Chối để kế toán bấm Tính Lương lại rồi gửi duyệt lại')], (p, u, n, reason, actorUser) => payroll.applyApprove(p, u, n, actorUser), false, 'APPROVE');
+}, kpiRoutes.freshGate('PENDING_APPROVAL', 'vui lòng Từ Chối để kế toán bấm Tính Lương lại rồi gửi duyệt lại'), contractRoutes.contractGate('PENDING_APPROVAL', 'vui lòng Từ Chối để kế toán bấm Tính Lương lại rồi gửi duyệt lại', profilesOf)], (p, u, n, reason, actorUser) => payroll.applyApprove(p, u, n, actorUser), false, 'APPROVE');
 // PHÁT HIỆN (đợt rà soát theo kịch bản test chuyên sâu, LUONG-04): route này TRƯỚC ĐÂY thiếu tham số
 // `historyNoteRequired=true` (khác /reopen ngay dưới) — periodTransitionRoute() chỉ bắt buộc `reason`
 // khi cờ này bật, nên Từ Chối một kỳ lương KHÔNG cần nhập lý do gì cả, dù applyReject() (lib/payroll.js)
