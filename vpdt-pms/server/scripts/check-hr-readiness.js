@@ -8,6 +8,7 @@ const { getAppDataValue } = require('../lib/appData');
 const { getAllForCollection } = require('../lib/recordStore');
 const { hasModuleAccessServer, isManagerOf } = require('../lib/recordViewScope');
 const { queryAttendance } = require('../lib/attendanceStore');
+const { localDateStr } = require('../lib/attendance');
 const flow = require('../lib/attendanceFlow');
 const kpiFlow = require('../lib/kpiFlow');
 const kpi = require('../lib/kpiReview');
@@ -68,7 +69,7 @@ function check({ users, profiles, balances, leaveFlow, kpiFlowConfig, kpiConfig,
 
 async function main() {
   const all = process.argv.includes('--all');
-  const [users, profiles, balances, leaveFlow, kpiFlowConfig, kpiConfig, periods, leaves, explains, swaps] = await Promise.all([getAppDataValue('users'), getAppDataValue('employeeProfiles'), getAllForCollection('leaveBalances'), getAppDataValue(flow.CONFIG_KEY), getAppDataValue(kpiFlow.CONFIG_KEY), getAppDataValue(kpi.CONFIG_KEY), getAppDataValue(period.CONFIG_KEY), getAllForCollection('leaveRequests'), queryAttendance({ from: `${new Date().getFullYear() - 1}-01-01`, pendingOnly: true }), getAllForCollection('shiftSwapRequests')]);
+  const [users, profiles, balances, leaveFlow, kpiFlowConfig, kpiConfig, periods, leaves, explains, swaps] = await Promise.all([getAppDataValue('users'), getAppDataValue('employeeProfiles'), getAllForCollection('leaveBalances'), getAppDataValue(flow.CONFIG_KEY), getAppDataValue(kpiFlow.CONFIG_KEY), getAppDataValue(kpi.CONFIG_KEY), getAppDataValue(period.CONFIG_KEY), getAllForCollection('leaveRequests'), queryAttendance({ from: localDateStr(new Date(Date.now() - 62 * 86400000)), pendingOnly: true }).catch(err => { console.error('⚠️ Chưa đếm được giải trình nộp theo cách cũ:', err.message); return []; }), getAllForCollection('shiftSwapRequests')]);
   const r = check({ users, profiles, balances, leaveFlow, kpiFlowConfig, kpiConfig, periods, leaves, explains, swaps });
   console.log(`Đã xét ${r.total} tài khoản đang hoạt động (không tính Quản Trị).`);
   if (r.general.length) console.log(`\n=== Việc chung cần làm\n${r.general.map(x => `- ${x}`).join('\n')}`);

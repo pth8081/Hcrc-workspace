@@ -488,7 +488,7 @@ function renderHacRosterView() {
     const body = document.getElementById('hacSwapBody');
     document.getElementById('hacSwapEmpty').classList.toggle('hidden', list.length > 0);
     body.innerHTML = list.map(s => {
-      const roster = (DB.shiftRoster || []).find(r => r.id === s.requesterRosterId);
+      const roster = s.rosterInfo || (DB.shiftRoster || []).find(r => r.id === s.requesterRosterId);
       const tpl = roster ? (DB.shiftTemplates || []).find(t => t.id === roster.shiftTemplateId) : null;
       return `
       <tr class="border-b hover:bg-gray-50">
