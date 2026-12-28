@@ -39,7 +39,7 @@ const kprLeave = () => !kpr.dirty || confirm('Bạn chưa lưu phần vừa nh�
 function setKprGroup(g) { if (g === kpr.group || !kprLeave()) return; kpr.group = g; kpr.open = null; kpr.period = null; kprMsg(true, ''); return kprLoad(); }
 function setKprPane(p) {
   if ((p === kprPane() && !kpr.open && !kpr.period) || !kprLeave()) return; kpr.pane[kpr.group] = p; kpr.open = null; kpr.period = null; kprMsg(true, '');
-  if (kpr.group === 'rp' && kpr.loaded === kprPath()) return kprDraw(); // ba tab báo cáo dùng chung một bộ số liệu: bộ lọc chưa đổi thì chỉ vẽ lại
+  if (kpr.group === 'rp' && kpr.loaded === kprPath()) { if (kprEl('kprBody').hasAttribute('aria-busy')) kprBusy(true); return kprDraw(); } // ba tab báo cáo dùng chung một bộ số liệu: bộ lọc chưa đổi thì chỉ vẽ lại
   return kprLoad();
 }
 function setKprMonth(m) { if (!kprLeave()) return kprDraw(); kpr[kprPane() === 'events' ? 'evMonth' : 'month'] = m; kprMsg(true, ''); return kprLoad(); }
@@ -56,9 +56,10 @@ async function kprLoad() {
     let m = null, first = '';
     if (!kpr.tabs) { first = `/mine?month=${kpr.month}`; m = await kprApi(`/mine?month=${kpr.month}`); if (seq !== kprSeq) return; kpr.tabs = { mg: m.manages, rp: m.manages || m.reportAll, cf: m.config }; kpr.evMonth = m.journalMonth; if (m.noProfile && kpr.group === 'me' && (m.manages || m.config || m.reportAll)) kpr.group = m.manages ? 'mg' : m.config ? 'cf' : 'rp'; }
     const path = kpr.loaded = kprPath(), d = m && path === first ? m : await kprApi(path); if (seq !== kprSeq) return; kpr.data = d; kprBusy(false); kprDraw();
-  } catch (err) { if (seq === kprSeq) { kpr.loaded = ''; kpr.data = null; kprBusy(false); kprMsg(false, `⛔ ${err.message}`); kprEl('kprBody').innerHTML = kprBtn('kprLoad', '🔄 Tải Lại'); } }
+  } catch (err) { if (seq === kprSeq) { kpr.loaded = ''; kpr.data = null; kprBusy(false); kprMsg(false, `⛔ ${err.message}`); kprEl('kprBody').innerHTML = kprBtn('retryKprLoad', '🔄 Tải Lại'); } }
 }
-function kprBusy(on) { const el = kprEl('kprBody'); el.classList.toggle('opacity-50', on); if (on) { el.setAttribute('aria-busy', 'true'); kprMsg(true, '⏳ Đang tải số liệu...'); } else if (el.hasAttribute('aria-busy')) { el.removeAttribute('aria-busy'); kprMsg(true, ''); } }
+function retryKprLoad() { kprMsg(true, ''); return kprLoad(); }
+function kprBusy(on) { const el = kprEl('kprBody'); el.classList.toggle('opacity-50', on); if (on) { el.setAttribute('aria-busy', 'true'); el.inert = true; kprMsg(true, '⏳ Đang tải số liệu...'); } else if (el.hasAttribute('aria-busy')) { el.removeAttribute('aria-busy'); el.inert = false; kprMsg(true, ''); } }
 function kprDraw() {
   const groups = KPR_GROUPS.filter(([k]) => k === 'me' || kpr.tabs?.[k]);
   kprEl('kprGroups').innerHTML = groups.map(([k, l]) => `<button type="button" data-op="setKprGroup" data-arg0="${k}" ${k === kpr.group ? 'aria-current="true"' : ''} class="px-4 py-2 rounded font-bold ${k === kpr.group ? 'bg-teal-700 text-white' : 'bg-gray-200 text-gray-700 hover:bg-gray-300'}">${l}</button>`).join('');
