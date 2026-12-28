@@ -114,11 +114,12 @@ async function main() {
   await run.run('computeMonthlyHrReport(): gộp đúng tuyển mới/gia hạn theo phòng ban + tổng HO/STCH', () => {
     const contracts = [
       { employeeCode: 'NV001', dept: 'Phòng Kinh Doanh', renewalIndex: 0, startDate: '2026-03-05' },
+      { employeeCode: 'NV002', dept: 'Phòng Kinh Doanh', renewalIndex: 0, startDate: '2026-01-10' },
       { employeeCode: 'NV002', dept: 'Phòng Kinh Doanh', renewalIndex: 1, startDate: '2026-03-10' },
       { employeeCode: 'NV003', dept: 'Siêu Thị Quận 1', renewalIndex: 0, startDate: '2026-03-15' },
       { employeeCode: 'NV004', dept: 'Phòng Kinh Doanh', renewalIndex: 0, startDate: '2026-02-20' } // ngoài tháng 3
     ];
-    const result = employeeProfile.computeMonthlyHrReport([], contracts, { month: '2026-03', storeTypes: STORE_TYPES });
+    const result = employeeProfile.computeMonthlyHrReport([['NV001', 'Phòng Kinh Doanh'], ['NV002', 'Phòng Kinh Doanh'], ['NV003', 'Siêu Thị Quận 1'], ['NV004', 'Phòng Kinh Doanh']].map(([code, dept]) => Object.assign(employeeProfile.defaultProfile(code), { dept, status: 'ACTIVE' })), contracts, { month: '2026-03', storeTypes: STORE_TYPES });
     assertEqual(result.totals.newHires, 2, 'Đúng 2 tuyển mới trong tháng 3 (NV001 + NV003, loại NV004 tháng 2)');
     assertEqual(result.totals.renewals, 1, 'Đúng 1 gia hạn trong tháng 3');
     const kdRow = result.rows.find(r => r.dept === 'Phòng Kinh Doanh');
@@ -135,12 +136,12 @@ async function main() {
     const profiles = [
       Object.assign(employeeProfile.defaultProfile('NV001'), { dept: 'Phòng Kinh Doanh', status: 'ACTIVE' }),
       Object.assign(employeeProfile.defaultProfile('NV002'), { dept: 'Phòng Kinh Doanh', status: 'ACTIVE' }),
-      Object.assign(employeeProfile.defaultProfile('NV003'), { dept: 'Phòng Kinh Doanh', status: 'INACTIVE', updatedAt: '10:00:00 26/8/2026' })
+      Object.assign(employeeProfile.defaultProfile('NV003'), { dept: 'Phòng Kinh Doanh', status: 'INACTIVE', updatedAt: '10:00:00 1/12/2026' })
     ];
     const contracts = [
       { employeeCode: 'NV001', renewalIndex: 0, startDate: '2026-01-10' }, // đã vào từ đầu năm, trước tuần
       { employeeCode: 'NV002', renewalIndex: 0, startDate: '2026-08-26' }, // vào TRONG tuần đang xét
-      { employeeCode: 'NV003', renewalIndex: 0, startDate: '2026-02-01' } // nghỉ TRONG tuần đang xét (updatedAt 26/8)
+      { employeeCode: 'NV003', renewalIndex: 0, startDate: '2026-02-01', status: 'TERMINATED', terminationDate: '2026-08-26' } // nghỉ TRONG tuần đang xét
     ];
     const result = employeeProfile.computeWeeklyHeadcountFlow(profiles, contracts, { weekStart: '2026-08-24', weekEnd: '2026-08-30' });
     const row = result.rows.find(r => r.dept === 'Phòng Kinh Doanh');

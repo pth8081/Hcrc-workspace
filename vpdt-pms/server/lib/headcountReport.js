@@ -20,6 +20,7 @@
 // riêng — đã nêu rõ với người dùng ở doc phân tích), nên cột này = toàn bộ profile ON_LEAVE tại vị trí.
 const ExcelJS = require('exceljs');
 const { findNearestDeptAncestor, buildNodeDisplayName } = require('./orgChart');
+const { withDept, UNKNOWN_DEPT } = require('./hrMovement');
 
 const ACTIVE_LIKE_STATUSES = new Set(['ACTIVE', 'ON_LEAVE']);
 
@@ -235,6 +236,16 @@ function collectPositionsInBucket(node, childrenByParent, extraPathParts, out) {
   }
 }
 
+// Người đang làm chưa gán vị trí, hoặc vị trí đang giữ không có trong sơ đồ này: không vào được "Thực tế" của dòng nào.
+function unassignedByDept(version, employeeProfiles, hrProcesses, users) {
+  const keys = new Set((version?.nodes || []).filter(n => n.nodeType === 'POSITION' && n.positionKey).map(n => n.positionKey)), byDept = new Map();
+  for (const p of withDept(employeeProfiles, users, hrProcesses)) {
+    if (!p || !ACTIVE_LIKE_STATUSES.has(p.status) || keys.has(p.positionKey)) continue;
+    const dept = p.dept || UNKNOWN_DEPT; byDept.set(dept, (byDept.get(dept) || 0) + 1);
+  }
+  return [...byDept].map(([dept, count]) => ({ dept, count })).sort((a, b) => b.count - a.count || a.dept.localeCompare(b.dept, 'vi'));
+}
+
 function buildFlatGroupedHeadcountReport(version, employeeProfiles, hrProcesses, users, deptAbbrs) {
   const { rows: statRows } = computeHeadcountReport(version, employeeProfiles, hrProcesses, users);
   const statsByNodeId = new Map(statRows.map(r => [r.nodeId, r]));
@@ -311,7 +322,7 @@ function buildFlatGroupedHeadcountReport(version, employeeProfiles, hrProcesses,
   }
 
   const rootStats = statsByNodeId.get(root.nodeId) || {};
-  return { rootLabel: root.nodeName, rootAbbr: abbrForNode(root, deptAbbrs), rootStats, rows };
+  return { unassigned: unassignedByDept(version, employeeProfiles, hrProcesses, users), rootLabel: root.nodeName, rootAbbr: abbrForNode(root, deptAbbrs), rootStats, rows };
 }
 
 // Xuất Excel đúng layout bảng phẳng ở trên (dùng ExcelJS trực tiếp — không qua buildGenericWorkbook() vì
@@ -396,6 +407,11 @@ function buildFlatHeadcountReportWorkbook(report) {
   sheet.eachRow(row => row.eachCell(c => {
     c.border = { ...(c.border || {}), left: { style: 'thin', color: { argb: 'FFD1D5DB' } }, right: { style: 'thin', color: { argb: 'FFD1D5DB' } }, top: { style: 'thin', color: { argb: 'FFD1D5DB' } }, bottom: { style: 'thin', color: { argb: 'FFD1D5DB' } } };
   }));
+  if (report.unassigned?.length) {
+    const list = wb.addWorksheet('Chưa Gán Vị Trí');
+    list.columns = [{ header: 'Phòng Ban / Siêu Thị', key: 'dept', width: 36 }, { header: 'Số người đang làm chưa gán vị trí', key: 'count', width: 34 }];
+    list.getRow(1).font = { bold: true }; list.addRows(report.unassigned);
+  }
   return wb;
 }
 

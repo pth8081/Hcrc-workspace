@@ -15835,6 +15835,25 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.22 — Sửa số liệu các báo cáo Nhân Sự (28/12/2026)
+
+- **Ngày vào làm**: lấy "Ngày vào HCRC" trên hồ sơ; không có thì hợp đồng đầu tiên (bỏ bản nháp); không có nữa thì ngày bắt đầu ở quy trình Onboarding.
+- **Ngày nghỉ việc**: ngày làm việc cuối cùng ở Offboarding đã hoàn tất; không có thì ngày chấm dứt hợp đồng, hoặc ngày hết hạn (bấm Hết Hạn sớm hơn thì lấy ngày bấm). Không còn lấy theo ngày sửa hồ sơ.
+- **Thiếu ngày**: không đoán. Người đó nằm trong danh sách "thiếu ngày" dưới bảng (và sheet Thiếu Ngày của Excel), chưa tính vào quân số. Bổ sung ngày là số tự đúng.
+- **Nghỉ rồi vào lại**: tính là một lần vào làm mới, ghi "(vào lại)"; Theo Tháng có cột riêng. Nhận ra từ nút Tái Tuyển, từ quy trình Onboarding mới, hoặc từ hợp đồng mới sau khi đã nghỉ. Ký nối tiếp hợp đồng không tính là nghỉ.
+- **Quân số** không tính hồ sơ nháp và người đã huỷ nhận việc. Mỗi người chỉ đếm một lần vào làm dù có nhiều hợp đồng.
+- **Ký tiếp, gia hạn**: chỉ khi trước đó đã có hợp đồng trong cùng lần làm việc, hoặc Nhân Sự khai từ lần gia hạn thứ 2. Hợp đồng tính theo ngày bắt đầu, không theo ngày nhập máy.
+- **Khối**: Kho là dòng riêng; siêu thị chưa khai loại vẫn là siêu thị; người chưa có đơn vị để riêng. Hồ sơ chưa gán vị trí lấy đơn vị theo tài khoản.
+- **Tổng Quan**: tách "Đang thử việc" khỏi "Đang chuẩn bị gia nhập"; thêm hợp đồng quá hạn chưa xử lý; bỏ người đã nghỉ khỏi hợp đồng sắp hết hạn, thử thách, người phụ thuộc.
+- **Tăng lương**: chỉ lần tăng đã tới ngày áp dụng. Giảm, chưa tới ngày, không rõ số tiền thì nằm ở danh sách riêng.
+- **Định Biên**: báo số người đang làm chưa gán vị trí, theo đơn vị.
+- **Đào Tạo**: giờ cộng đúng từng lớp; tỉ lệ đạt, tham gia tính trên tổng số người; một lớp khớp nhiều kế hoạch chỉ đếm một lần ở dòng cộng. Sửa hai tiêu đề cột "Tỉ Lệ Tham Gia" bị đặt ngược.
+- **Công & Phép**: bảng công tháng có người nghỉ việc trong tháng, kèm ngày nghỉ; báo cáo phép tách "Đã nghỉ" và "Đã duyệt, chưa tới ngày".
+
+Số các tháng cũ xem lại có thể khác báo cáo đã in trước đây.
+
+**Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL.
+
 ## v33.21 — Công phép, làm thêm, KPI: bước không còn người duyệt thì chặn gửi; quản lý kiêm Nhân Sự có hỏi lại (28/12/2026)
 
 - **Chặn gửi khi thiếu người duyệt**: đơn nghỉ, giải trình, đi muộn về sớm, làm thêm, kế hoạch và phiếu KPI chỉ gửi được khi **mọi bước đã khai đều còn người duyệt**. Thiếu thì nhân viên thấy rõ bước nào, thiếu ai; quản trị viên nhận thông báo (mỗi chỗ một lần trong ngày). Khai thêm người vào bước đó là gửi được ngay. Trước đây (33.19) phiếu bỏ qua bước trống.

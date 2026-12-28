@@ -1397,7 +1397,7 @@ const NGHIEP_VU_DOCS = {
   },
   hrReport: {
     icon: '📊', title: 'Báo Cáo (Nhân Sự)', badge: 'Nhân Sự',
-    desc: 'Dashboard brief + 5 báo cáo chi tiết (11/2026, mở rộng theo file mẫu quản lý thủ công của khối Nhân Sự): Tổng Quan (8 chỉ số nhanh), Theo Tuần, Theo Tháng, Điều Chỉnh Lương, Bổ Nhiệm/Điều Động, Người Phụ Thuộc — mỗi báo cáo chi tiết có nút Xuất Excel riêng. KHÔNG tạo collection mới — vẫn đọc từ Hồ Sơ Nhân Sự + Hợp Đồng Lao Động qua 6 route thống kê riêng (route /reports cũ + 6 route /reports/* mới), chỉ tính lại khi mở màn, không lưu gì thêm.',
+    desc: 'Dashboard brief + 5 báo cáo chi tiết (11/2026, mở rộng theo file mẫu quản lý thủ công của khối Nhân Sự): Tổng Quan (chỉ số nhanh), Theo Tuần, Theo Tháng, Điều Chỉnh Lương, Bổ Nhiệm/Điều Động, Người Phụ Thuộc — mỗi báo cáo chi tiết có nút Xuất Excel riêng. KHÔNG tạo collection mới — vẫn đọc từ Hồ Sơ Nhân Sự + Hợp Đồng Lao Động qua 6 route thống kê riêng (route /reports cũ + 6 route /reports/* mới), chỉ tính lại khi mở màn, không lưu gì thêm.',
     flow: { ariaLabel: 'Quy trình xem Báo Cáo Nhân Sự', chain: [
       { label: 'Chọn sub-tab', sub: 'Tổng Quan / Theo Tuần / Theo Tháng / Điều Chỉnh Lương / Bổ Nhiệm-Điều Động / Người Phụ Thuộc' },
       { label: 'Chọn bộ lọc', sub: 'Khoảng thời gian/tháng/tuần tuỳ sub-tab' },
@@ -1405,7 +1405,7 @@ const NGHIEP_VU_DOCS = {
     ] },
     steps: [
       { text: 'Vào <b>💼 Nhân Sự ▾ → 📊 Báo Cáo</b> (sidebar — nút này nằm CUỐI CÙNG trong dropdown Nhân Sự; đừng nhầm với mục "📊 Báo Cáo" cấp 1 — module Báo Cáo & Biểu Mẫu dùng chung, đứng riêng trên sidebar) → chọn 1 trong 6 sub-tab ngay đầu màn.' },
-      { text: 'Tab <b>"📊 Tổng Quan"</b>: xem ngay 8 chỉ số brief (không cần bấm gì) — tổng đang làm việc/đang nghỉ phép dài hạn, tách HO/STCH, Onboarding/Offboarding đang thực hiện, hợp đồng sắp hết hạn, lượt Bổ Nhiệm/Điều Động đang thử thách. Bảng chi tiết (vào làm/nghỉ việc/tăng lương...) nằm ở các tab con bên cạnh, bấm <b>"🔍 Xem Báo Cáo"</b> sau khi chọn khoảng thời gian.' },
+      { text: 'Tab <b>"📊 Tổng Quan"</b>: xem ngay các chỉ số brief (không cần bấm gì) — tổng đang làm việc/đang nghỉ phép dài hạn, tách HO/Siêu thị, Cửa hàng/Kho, đang thử việc, chuẩn bị gia nhập, đang bàn giao nghỉ việc, hợp đồng sắp hết hạn và quá hạn chưa xử lý, lượt Bổ Nhiệm/Điều Động đang thử thách. Bảng chi tiết (vào làm/nghỉ việc/tăng lương...) nằm ở các tab con bên cạnh, bấm <b>"🔍 Xem Báo Cáo"</b> sau khi chọn khoảng thời gian.' },
       { text: 'Tab "📊 Tổng Quan" chia thành <b>hàng tab con</b>: Số Liệu Chung / Biến Động Nhân Sự (vào làm, nghỉ việc, tăng lương, đổi chức danh) / Hợp Đồng (sắp hết hạn, gia hạn, theo tình trạng).' },
       { text: 'Tab <b>"📅 Theo Tuần"/"📆 Theo Tháng"/"💰 Điều Chỉnh Lương"/"🔀 Bổ Nhiệm/Điều Động"/"👨‍👩‍👧 Người Phụ Thuộc"</b>: chọn bộ lọc tương ứng → bấm <b>"🔍 Xem"</b> để xem bảng, hoặc <b>"📤 Xuất Excel"</b> để tải về file đầy đủ (không cần bấm Xem trước).' },
     ],
@@ -1413,6 +1413,8 @@ const NGHIEP_VU_DOCS = {
       { label: 'Cần đủ 2 quyền (hoặc 1 quyền xem riêng)', text: 'CẦN CẢ "Quản Lý Hồ Sơ Nhân Sự" LẪN "Quản Lý Hợp Đồng Lao Động" (hoặc admin) — HOẶC quyền riêng "📊 Xem Báo Cáo Nhân Sự" (<code>hrReportView</code>, dành cho người chỉ cần xem/xuất báo cáo, không cần sửa hồ sơ/hợp đồng). Thiếu đủ điều kiện trên sẽ không thấy mục này, vì số liệu gộp cả 2 nguồn dữ liệu nhạy cảm (kể cả tăng lương).' },
     ], right: [
       { label: 'Không phải báo cáo tổng hợp chung', text: 'tách biệt hoàn toàn khỏi màn "📊 Báo Cáo" (module Báo Cáo & Biểu Mẫu dùng chung) — dữ liệu nhân sự cực nhạy cảm nên có route + màn hình thống kê RIÊNG, gác đúng quyền của module Nhân Sự.' },
+      { label: 'Ngày vào làm, ngày nghỉ việc lấy ở đâu', text: 'ngày vào: "Ngày vào HCRC" trên hồ sơ, không có thì hợp đồng đầu tiên, rồi tới ngày bắt đầu Onboarding. Ngày nghỉ: ngày làm việc cuối cùng ở Offboarding, không có thì ngày chấm dứt hợp đồng. Thiếu ngày thì người đó nằm trong danh sách "thiếu ngày" dưới bảng và chưa tính vào quân số.' },
+      { label: 'Vào lại, ký tiếp', text: 'nghỉ rồi vào lại tính là một lần vào làm mới, ghi "(vào lại)". Hợp đồng chỉ là ký tiếp khi trước đó đã có hợp đồng trong cùng lần làm việc, hoặc Nhân Sự khai từ lần gia hạn thứ 2.' },
       { label: 'Điều Chỉnh Lương chưa tách từng khoản', text: 'hệ thống ghi mỗi lần điều chỉnh dạng "1 loại thay đổi + giá trị cũ/mới" (qua Phụ Lục Hợp Đồng) — KHÔNG tách riêng lương CB/thưởng/phụ cấp như file Excel quản lý tay cũ.' },
     ] },
   },

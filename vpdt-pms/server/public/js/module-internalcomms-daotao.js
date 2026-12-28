@@ -1580,17 +1580,18 @@ function computeTrainingPlanDashboard(filters) {
   const audienceNeedle = (filters.audience || '').trim().toLowerCase();
   if (audienceNeedle) plans = plans.filter(p => (p.audience || '').toLowerCase().includes(audienceNeedle));
 
-  let totalPlannedClasses = 0, totalPlannedTrainees = 0, totalPlannedHours = 0, totalActualClasses = 0, totalActualHours = 0;
+  // Nhiều kế hoạch cùng khớp một lớp thì lớp đó chỉ đếm một lần trong mỗi dòng cộng.
+  let totalPlannedClasses = 0, totalPlannedTrainees = 0, totalPlannedHours = 0;
+  const allClasses = new Set(), hoursOf = (set) => [...set].reduce((s, c) => s + trainingClassDurationHours(c), 0);
   const distinctTrainees = new Set();
   const overdue = [];
   const byMonth = new Map(), byInstructor = new Map(), byCourse = new Map();
   const bump = (map, key, plan, stats) => {
-    const row = map.get(key) || { key, plannedClasses: 0, plannedTrainees: 0, plannedHours: 0, actualClasses: 0, actualHours: 0, traineeSet: new Set() };
+    const row = map.get(key) || { key, plannedClasses: 0, plannedTrainees: 0, plannedHours: 0, classSet: new Set(), traineeSet: new Set() };
     row.plannedClasses += plan.plannedClasses || 0;
     row.plannedTrainees += plan.plannedTrainees || 0;
     row.plannedHours += plan.plannedHours || 0;
-    row.actualClasses += stats.actualClasses;
-    row.actualHours += stats.actualHours;
+    stats.classes.forEach(c => row.classSet.add(c));
     stats.regs.forEach(r => row.traineeSet.add(r.creator));
     map.set(key, row);
   };
@@ -1604,14 +1605,13 @@ function computeTrainingPlanDashboard(filters) {
     const key = `${instructor}||${plan.jobTitle || ''}||${plan.targetDept || ''}`;
     const row = byInstructor.get(key) || {
       key, instructor, jobTitle: plan.jobTitle || '', targetDept: plan.targetDept || '',
-      plannedClasses: 0, plannedTrainees: 0, plannedHours: 0, actualClasses: 0, actualHours: 0,
+      plannedClasses: 0, plannedTrainees: 0, plannedHours: 0, classSet: new Set(),
       traineeSet: new Set(), participantsSum: 0, ratingSum: 0, ratingCount: 0
     };
     row.plannedClasses += plan.plannedClasses || 0;
     row.plannedTrainees += plan.plannedTrainees || 0;
     row.plannedHours += plan.plannedHours || 0;
-    row.actualClasses += stats.actualClasses;
-    row.actualHours += stats.actualHours;
+    stats.classes.forEach(c => row.classSet.add(c));
     stats.regs.forEach(r => row.traineeSet.add(r.creator));
     row.participantsSum += plan.actualParticipants || 0;
     if (plan.instructorRating != null) { row.ratingSum += plan.instructorRating; row.ratingCount++; }
@@ -1623,8 +1623,7 @@ function computeTrainingPlanDashboard(filters) {
     totalPlannedClasses += plan.plannedClasses || 0;
     totalPlannedTrainees += plan.plannedTrainees || 0;
     totalPlannedHours += plan.plannedHours || 0;
-    totalActualClasses += stats.actualClasses;
-    totalActualHours += stats.actualHours;
+    stats.classes.forEach(c => allClasses.add(c));
     stats.regs.forEach(r => distinctTrainees.add(r.creator));
     if (isTrainingPlanOverdue(plan)) overdue.push({ plan, stats });
 
@@ -1635,12 +1634,13 @@ function computeTrainingPlanDashboard(filters) {
   });
 
   const finalizeRows = (map) => [...map.values()]
-    .map(r => ({ ...r, actualTrainees: r.traineeSet.size }))
+    .map(r => ({ ...r, actualTrainees: r.traineeSet.size, actualClasses: r.classSet.size, actualHours: hoursOf(r.classSet) }))
     .sort((a, b) => String(a.key).localeCompare(String(b.key)));
   const finalizeInstructorRows = () => [...byInstructor.values()]
-    .map(r => ({ ...r, actualTrainees: r.traineeSet.size, avgRating: r.ratingCount ? Math.round((r.ratingSum / r.ratingCount) * 10) / 10 : null }))
+    .map(r => ({ ...r, actualTrainees: r.traineeSet.size, actualClasses: r.classSet.size, actualHours: hoursOf(r.classSet), avgRating: r.ratingCount ? Math.round((r.ratingSum / r.ratingCount) * 10) / 10 : null }))
     .sort((a, b) => a.instructor.localeCompare(b.instructor));
 
+  const totalActualClasses = allClasses.size, totalActualHours = hoursOf(allClasses);
   const ratios = [];
   if (totalPlannedClasses > 0) ratios.push(Math.min(totalActualClasses / totalPlannedClasses, 1));
   if (totalPlannedTrainees > 0) ratios.push(Math.min(distinctTrainees.size / totalPlannedTrainees, 1));
@@ -1862,6 +1862,16 @@ function trainingReportTestTitleForClass(cls) {
   const test = DB.trainingTests.find(t => t.id === cls.testId);
   return test ? test.title : '';
 }
+// Tỉ lệ tính trên tổng số người, không lấy trung bình các tỉ lệ (lớp 1 người và lớp 50 người không ngang nhau).
+const trainingRate = (part, whole) => (whole ? Math.round((part / whole) * 1000) / 1000 : '');
+function trainingRatesOf(rows) {
+  const sum = (list, k) => list.reduce((s, r) => s + r[k], 0), sized = rows.filter(r => r.expected), rest = sized.filter(r => !r.isTanBinh);
+  return {
+    avgParticipationRate: trainingRate(sum(sized, 'participated'), sum(sized, 'expected')),
+    avgParticipationRateExTanBinh: trainingRate(sum(rest, 'participated'), sum(rest, 'expected')),
+    avgPassRate: trainingRate(sum(rows, 'passed'), sum(rows, 'participated'))
+  };
+}
 function computeTrainingReportFull(year) {
   const classes = DB.trainingClasses.filter(c => c.startTime && new Date(c.startTime).getFullYear() === year);
 
@@ -1892,23 +1902,23 @@ function computeTrainingReportFull(year) {
     const key = `${r.className}||${r.trainingMonth}`;
     const row = byClassMonth.get(key) || {
       className: r.className, month: r.trainingMonth, participantGroup: r.participantGroup,
-      classCount: 0, hoursPerClass: r.durationHours, days: [], expectedSum: 0, participatedSum: 0,
-      passRatioSum: 0, passRatioCount: 0
+      classCount: 0, hoursSum: 0, days: [], expectedSum: 0, participatedSum: 0, passedSum: 0
     };
     row.classCount++;
+    row.hoursSum += r.durationHours;
+    row.passedSum += r.passed;
     row.days.push(r.trainingDay);
     row.expectedSum += r.expected;
     row.participatedSum += r.participated;
-    if (r.participated) { row.passRatioSum += r.passed / r.participated; row.passRatioCount++; }
     byClassMonth.set(key, row);
   });
   const summary = [...byClassMonth.values()].sort((a, b) => a.month - b.month || a.className.localeCompare(b.className))
     .map(r => ({
-      className: r.className, classCount: r.classCount, hoursPerClass: r.hoursPerClass,
-      totalHours: Math.round(r.classCount * r.hoursPerClass * 10) / 10,
+      className: r.className, classCount: r.classCount, hoursPerClass: Math.round((r.hoursSum / r.classCount) * 10) / 10, // trung bình một lớp
+      totalHours: Math.round(r.hoursSum * 10) / 10,
       organizedDays: r.days.sort((a, b) => a - b).join(','), month: r.month, participantGroup: r.participantGroup,
       expected: r.expectedSum, participated: r.participatedSum,
-      passRate: r.passRatioCount ? Math.round((r.passRatioSum / r.passRatioCount) * 1000) / 1000 : ''
+      passRate: trainingRate(r.passedSum, r.participatedSum)
     }));
 
   // ---- Sheet 4: Báo cáo tổng hợp (12 tháng + dòng Tổng năm) ----
@@ -1920,7 +1930,6 @@ function computeTrainingReportFull(year) {
     const plannedClasses = plansOfYear.filter(p => Number(p.month.split('-')[1]) === m)
       .reduce((s, p) => s + (p.plannedClasses || 0), 0);
     const sum = (arr, f) => arr.reduce((s, r) => s + f(r), 0);
-    const avgRate = (arr, f) => { const v = arr.filter(r => f(r) !== '').map(f); return v.length ? Math.round((v.reduce((a, b) => a + b, 0) / v.length) * 1000) / 1000 : ''; };
     monthRows.push({
       month: m,
       plannedClasses,
@@ -1932,9 +1941,7 @@ function computeTrainingReportFull(year) {
       participated: sum(monthDetail, r => r.participated),
       passedExTanBinh: sum(monthDetailExTanBinh, r => r.passed),
       passed: sum(monthDetail, r => r.passed),
-      avgParticipationRate: avgRate(monthDetail, r => r.participationRate),
-      avgParticipationRateExTanBinh: avgRate(monthDetailExTanBinh, r => r.participationRate),
-      avgPassRate: avgRate(monthDetail, r => r.passRate),
+      ...trainingRatesOf(monthDetail),
       completionRate: plannedClasses ? Math.round((monthDetail.length / plannedClasses) * 1000) / 1000 : ''
     });
   }
@@ -1945,10 +1952,8 @@ function computeTrainingReportFull(year) {
     expectedExTanBinh: sumField(monthRows, 'expectedExTanBinh'), expected: sumField(monthRows, 'expected'),
     participatedExTanBinh: sumField(monthRows, 'participatedExTanBinh'), participated: sumField(monthRows, 'participated'),
     passedExTanBinh: sumField(monthRows, 'passedExTanBinh'), passed: sumField(monthRows, 'passed'),
-    avgParticipationRate: avgField(monthRows, 'avgParticipationRate'),
-    avgParticipationRateExTanBinh: avgField(monthRows, 'avgParticipationRateExTanBinh'),
-    avgPassRate: avgField(monthRows, 'avgPassRate'),
-    completionRate: avgField(monthRows, 'completionRate')
+    ...trainingRatesOf(detail),
+    completionRate: trainingRate(sumField(monthRows.filter(r => r.plannedClasses), 'totalClasses'), sumField(monthRows, 'plannedClasses')) // chỉ các tháng có kế hoạch
   };
 
   // ---- Sheet 3: Báo cáo Tân Binh (theo NGƯỜI/giai đoạn — quyết định #4) ----
@@ -1981,9 +1986,9 @@ function computeTrainingReportFull(year) {
     const stats = getTrainingPlanActualStats(plan);
     const row = byInstructorMonth.get(key) || {
       instructor: plan.instructor, month: Number(plan.month.split('-')[1]),
-      hours: 0, days: new Set(), ratingSum: 0, ratingCount: 0, participants: 0
+      classes: new Set(), days: new Set(), ratingSum: 0, ratingCount: 0, participants: 0
     };
-    row.hours += stats.actualHours;
+    stats.classes.forEach(c => row.classes.add(c));
     if (plan.actualTrainingDateFrom) row.days.add(new Date(plan.actualTrainingDateFrom).getDate());
     if (plan.instructorRating != null) { row.ratingSum += plan.instructorRating; row.ratingCount++; }
     row.participants += plan.actualParticipants || 0;
@@ -1991,7 +1996,7 @@ function computeTrainingReportFull(year) {
   });
   const instructorRows = [...byInstructorMonth.values()].sort((a, b) => a.instructor.localeCompare(b.instructor) || a.month - b.month)
     .map(r => ({
-      instructor: r.instructor, hours: Math.round(r.hours * 10) / 10, month: r.month,
+      instructor: r.instructor, hours: Math.round([...r.classes].reduce((s, c) => s + trainingClassDurationHours(c), 0) * 10) / 10, month: r.month,
       days: [...r.days].sort((a, b) => a - b).join(','),
       rating: r.ratingCount ? Math.round((r.ratingSum / r.ratingCount) * 100) / 100 : '',
       participants: r.participants
@@ -2000,10 +2005,6 @@ function computeTrainingReportFull(year) {
   return { year, detail, summary, monthRows, yearTotal, tanBinhRows, tanBinhSummary, instructorRows };
 }
 function sumField(rows, key) { return rows.reduce((s, r) => s + (Number(r[key]) || 0), 0); }
-function avgField(rows, key) {
-  const v = rows.map(r => r[key]).filter(x => x !== '' && x != null);
-  return v.length ? Math.round((v.reduce((a, b) => a + b, 0) / v.length) * 1000) / 1000 : '';
-}
 
 // Dựng lại #trYearSelect mỗi lần vào tab PLANS (cùng danh sách năm như Dashboard tdYear ở trên) — giữ
 // nguyên lựa chọn hiện tại của người dùng nếu năm đó vẫn còn trong danh sách (tránh nhảy về mặc định mỗi
@@ -2038,7 +2039,7 @@ function exportTrainingReportFullExcel() {
     sheetName: 'Báo cáo',
     columns: [
       { header: 'Tên Lớp', key: 'className', width: 24 }, { header: 'Số Lớp', key: 'classCount', width: 10 },
-      { header: 'Thời Lượng (giờ)', key: 'hoursPerClass', width: 14 }, { header: 'Tổng Số Giờ', key: 'totalHours', width: 12 },
+      { header: 'Thời Lượng TB (giờ/lớp)', key: 'hoursPerClass', width: 14 }, { header: 'Tổng Số Giờ', key: 'totalHours', width: 12 },
       { header: 'Ngày Tổ Chức', key: 'organizedDays', width: 18 }, { header: 'Tháng', key: 'month', width: 8 },
       { header: 'Đối Tượng', key: 'participantGroup', width: 20 }, { header: 'SL Dự Kiến', key: 'expected', width: 12 },
       { header: 'SL Tham Gia', key: 'participated', width: 12 }, { header: 'Tỉ Lệ Đạt', key: 'passRate', width: 12 }
@@ -2051,8 +2052,8 @@ function exportTrainingReportFullExcel() {
     { header: 'SL Dự Kiến (không tính Tân Binh)', key: 'expectedExTanBinh', width: 18 }, { header: 'SL Dự Kiến', key: 'expected', width: 12 },
     { header: 'SL Tham Gia (không tính Tân Binh)', key: 'participatedExTanBinh', width: 18 }, { header: 'SL Tham Gia', key: 'participated', width: 12 },
     { header: 'SL Đạt (không tính Tân Binh)', key: 'passedExTanBinh', width: 18 }, { header: 'SL Đạt', key: 'passed', width: 10 },
-    { header: 'Tỉ Lệ Tham Gia TB', key: 'avgParticipationRate', width: 14 }, { header: 'Tỉ Lệ Tham Gia TB (có Tân Binh)', key: 'avgParticipationRateExTanBinh', width: 18 },
-    { header: 'Tỉ Lệ Đạt TB', key: 'avgPassRate', width: 12 }, { header: 'Tỉ Lệ Hoàn Thành Mục Tiêu', key: 'completionRate', width: 16 }
+    { header: 'Tỉ Lệ Tham Gia', key: 'avgParticipationRate', width: 14 }, { header: 'Tỉ Lệ Tham Gia (không tính Tân Binh)', key: 'avgParticipationRateExTanBinh', width: 18 },
+    { header: 'Tỉ Lệ Đạt', key: 'avgPassRate', width: 12 }, { header: 'Tỉ Lệ Hoàn Thành Mục Tiêu', key: 'completionRate', width: 16 }
   ];
   const monthTotalSheet = { sheetName: 'Báo cáo tổng hợp', columns: monthColumns, rows: [...data.monthRows, data.yearTotal] };
   const tanBinhSheet = {

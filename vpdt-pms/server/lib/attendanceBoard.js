@@ -71,7 +71,7 @@ function buildBoardRow({ emp, workDate, rec, shift, leaves, ctx }) {
     row.statusText = rec.leaveLabel ? (rec.recordType === 'SICK_LEAVE' ? HEALTH_LABEL : rec.leaveLabel) : rec.compLeave && rec.recordType === 'LEAVE_PAID' ? 'Nghỉ bù' : RECORD_LABELS[rec.recordType] || rec.recordType;
     if (approvedLeave) row.autoText = leaveText;
   } else if (rec?.recordType === 'ABSENT' || empty) { // Nhân Sự chọn Vắng mặt thì vắng, kể cả còn giờ
-    const expected = shift && emp.active && workDate < ctx.today && elapsed > shift.endMin && ctx.dataDays.has(workDate) && !ctx.silentUnits[workDate]?.includes(unitOf(emp.workModel, emp.dept)) && !(emp.startDate && workDate < emp.startDate);
+    const expected = shift && emp.active && workDate < ctx.today && elapsed > shift.endMin && ctx.dataDays.has(workDate) && !ctx.silentUnits[workDate]?.includes(unitOf(emp.workModel, emp.dept)) && !(emp.startDate && workDate < emp.startDate) && !(emp.spans && !emp.spans.some(([a, b]) => workDate >= a && workDate <= b));
     if (approvedLeave) { row.status = 'LEAVE'; row.statusText = boardLabel(approvedLeave); row.autoText = leaveText; }
     else if (shift && off.length && !rec?.manualType && (shift.punches === 4 ? shift.segments.every(x => dueIn(x.startMin) >= x.endMin) : dueIn(shift.startMin) >= shift.endMin)) { row.status = 'LEAVE'; row.statusText = [...new Set(hourly.map(boardLabel))].join(', '); row.autoText = hourText; } // hai đơn nửa ngày gộp thành cả ngày
     else if ((emptied || (rec?.planned && !rec.manualType)) && !expected && row.explain?.plan) row.statusText = `Đăng ký ${attendance.planText(row.explain.plan)}`;
@@ -133,7 +133,7 @@ function buildBoardRow({ emp, workDate, rec, shift, leaves, ctx }) {
   return row;
 }
 
-// employees: [{ code, name, dept, workModel, active, startDate }]. dataDays: các ngày đã lấy trọn dữ liệu máy chấm công
+// employees: [{ code, name, dept, workModel, active, startDate, spans }]. spans (người đã nghỉ việc): các lần làm việc [ngày vào, ngày làm cuối], ngoài các khoảng đó không kết luận vắng. dataDays: các ngày đã lấy trọn dữ liệu máy chấm công
 // (jobs/attendanceClockSync.js); ngày khác không kết luận ai vắng. silentUnits: { ngày: [đơn vị không có lượt chấm nào] } — nhiều khả năng máy
 // ở đó mất mạng, cũng không kết luận.
 function buildBoard({ employees, records, leaves, shiftRoster, shiftTemplates, hoConfig, publicHolidays, from, to, today, nowMinutes, dataDays, silentUnits }) {
