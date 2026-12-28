@@ -116,7 +116,7 @@ function resolveWorkModelForEmployeeCode(employeeCode, { employeeProfiles, users
 // thích dòng 76). Trả về hrProcess (có employeePosType/employeeDept/lastWorkingDate) hoặc null.
 function findCompletedOffboardingForProfile(profile, hrProcesses) {
   if (!profile) return null;
-  const own = (p) => (p.offboardCode ? p.offboardCode === profile.employeeCode : p.employeeUsername === profile.username);
+  const { leaverCode } = require('./hrMovement'), own = (p) => (leaverCode(p) ? leaverCode(p) === profile.employeeCode : p.employeeUsername === profile.username);
   // Nghỉ rồi vào lại rồi nghỉ tiếp: lấy lần nghỉ gần nhất.
   return (hrProcesses || []).filter(p => p.processType === 'OFFBOARDING' && p.status === 'COMPLETED' &&
     // Offboarding xong sớm: hồ sơ còn "Đang làm" tới hết ngày làm cuối nhưng ngày nghỉ đã chốt.

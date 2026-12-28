@@ -5103,7 +5103,7 @@ async function cleanupLaborContractOnOnboardingClosed(hrProcessItem, actorUser, 
   if (!hrProcessItem || hrProcessItem.processType !== 'ONBOARDING') return false;
   try {
     const list = await getAllForCollection('laborContracts');
-    const orphans = (list || []).filter(c => c.hrProcessId === hrProcessItem.id && (c.status === 'DRAFT' || c.status === 'ACTIVE'));
+    const orphans = (list || []).filter(c => c.hrProcessId === hrProcessItem.id && (c.status === 'DRAFT' || c.status === 'ACTIVE') && c.endPlan?.state !== 'WAIT_END'); // đang hẹn ngày nghỉ thì để lịch đó đóng hợp đồng
     for (const orphan of orphans) {
       await withLockedRecordForCollection('laborContracts', orphan.id, (item) =>
         laborContract.applyOnboardingCancelTermination(item, hrProcessItem));
@@ -6542,6 +6542,7 @@ router.post('/laborContracts/:id/activate', async (req, res) => {
     const peekList = await getAllForCollection('laborContracts');
     const peekTarget = peekList.find(c => c.id === itemId);
     if (!peekTarget) throw new HttpError(404, 'Không tìm thấy hợp đồng lao động');
+    let dropped = null; // hợp đồng cũ đang hẹn chấm dứt
     let lost = []; // phụ lục đổi lương chưa tới tháng ở hợp đồng cũ: không chuyển sang hợp đồng mới, phải nhắc Nhân Sự
     const result = await withAppLock(`labor_contract_activate:${peekTarget.employeeCode}`, async () => {
       const activated = await withLockedRecordForCollection('laborContracts', itemId, (item) => {
@@ -6555,7 +6556,7 @@ router.post('/laborContracts/:id/activate', async (req, res) => {
       const otherActive = allContracts.find(c => c.id !== itemId && c.employeeCode === activated.employeeCode && c.status === 'ACTIVE');
       if (otherActive) {
         await withLockedRecordForCollection('laborContracts', otherActive.id, (item) => {
-          item.status = 'SUPERSEDED';
+          item.status = 'SUPERSEDED'; dropped = employmentEnd.dropPlan(item);
           item.history.push({ action: 'SUPERSEDED', by: freshUser.username, byName: freshUser.name, time: new Date().toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }), detail: `Tự đóng do hợp đồng ${activated.code} được kích hoạt` });
           item.updatedAt = new Date().toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }); item.updatedBy = freshUser.username;
           return item;
@@ -6567,7 +6568,7 @@ router.post('/laborContracts/:id/activate', async (req, res) => {
     });
     if (lost.length) await require('../lib/salaryChangeNotice').onLost(result, lost, req.allUsers);
     logLaborContractAction(req, freshUser, 'ACTIVATE', result.code || String(itemId), `Kích hoạt hợp đồng lao động [${result.code || itemId}]`);
-    res.json({ ok: true, item: result });
+    res.json({ ok: true, item: result, warning: dropped ? `Hợp đồng cũ đang hẹn chấm dứt sau ngày ${employmentEnd.vn(dropped)}. Lịch đó đã bỏ vì hợp đồng mới có hiệu lực, nhân viên làm việc tiếp.` : null });
   } catch (err) {
     handleError(res, `laborContracts/${req.params.id}/activate`, err);
   }

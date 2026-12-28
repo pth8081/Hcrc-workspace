@@ -59,7 +59,7 @@ async function partB() {
   const express = require('express');
   const http = require('http');
 
-  const STORE = { laborContracts: [] };
+  const STORE = { laborContracts: [], hrProcesses: [], leaveRequests: [], shiftRoster: [] };
   let nextId = 1;
   function stubModule(relPath, exportsObj) {
     const full = require.resolve(path.join(__dirname, '..', relPath));
@@ -214,6 +214,7 @@ async function partB() {
     });
 
     await test('đối chứng: /delete — hr.self xoá hợp đồng NGƯỜI KHÁC vẫn thành công', async () => {
+      delete STORE.laborContracts.find(c => c.id === otherContract.id).endPlan; // đang chờ khoá tài khoản thì chưa xoá được (v33.23, test-employment-end.js)
       const r = await call('hr.self', 'POST', `/api/records/laborContracts/${otherContract.id}/delete`, {});
       assert.strictEqual(r.status, 200, JSON.stringify(r.json));
     });

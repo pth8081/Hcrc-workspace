@@ -15847,6 +15847,9 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 - **Lỗi mạng hoặc khởi động lại giữa chừng**: phần còn dở tự làm nốt trong 10 phút.
 - **Đổi tài khoản, đổi Mã Nhân Viên khi đang hẹn nghỉ**: hệ thống theo đúng người, không theo tên tài khoản cũ.
 - **Tái tuyển khi Offboarding cũ còn dở**: không bị khoá lại, làm nốt checklist cũ cũng không thành "Đã nghỉ".
+- **Nghỉ khi quy trình Onboarding còn dở**: quy trình đó tự huỷ, không làm nốt để hồ sơ quay lại "Đang làm".
+- **Kích hoạt hợp đồng mới khi hợp đồng cũ đang hẹn chấm dứt**: lịch cũ tự bỏ và có báo, vì nhân viên làm việc tiếp.
+- **Đóng hợp đồng mà hồ sơ không đổi** (còn hợp đồng khác đang hiệu lực): màn hình nói rõ lý do.
 - **Nhân viên xem hợp đồng của mình** không thấy lịch chấm dứt; Nhân Sự báo trực tiếp.
 - **Người phụ thuộc nhân viên tự khai**: chờ Nhân Sự xác nhận mới vào hồ sơ và bảng lương; từ chối phải có lý do. Không tự xác nhận, không tự sửa cho mình. Người đã có trong hồ sơ từ trước giữ nguyên; báo cáo Người phụ thuộc có cột Nguồn ghi "Nhân viên từng tự khai" để Nhân Sự kiểm lại.
 - **Giảm trừ theo tháng**: bảng lương chỉ tính người phụ thuộc còn trong thời gian giảm trừ. Đến Tháng tính hết tháng đó; chỉ khai Tháng cắt thì thôi giảm trừ từ tháng đó; để trống thì luôn giảm trừ như cũ. Tháng 13 tính theo tháng 12.

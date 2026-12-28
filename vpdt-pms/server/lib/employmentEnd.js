@@ -11,6 +11,7 @@ const leaveEffects = require('./leaveEffects');
 const attendance = require('./attendance');
 const employeeProfile = require('./employeeProfile');
 const laborContract = require('./laborContract');
+const { leaverCode } = require('./hrMovement');
 
 const STATE_KEY = 'employmentEndState'; // { since: ngày bắt đầu tự khoá theo ngày làm cuối, oldTold: đã báo các quy trình cũ }
 const today = () => attendance.localDateStr(new Date());
@@ -37,13 +38,16 @@ async function lockAccount(username, note) {
 }
 
 // Người nghỉ của một quy trình Offboarding. Tài khoản có thể đã đổi hoặc cấp cho người khác nên tra theo mã nhân viên đã ghi lại, chưa ghi thì mới theo tài khoản.
-const leaverCode = (item) => item.endPlan?.employeeCode || item.offboardCode || '';
 const leaverOf = (item, profiles) => (leaverCode(item) ? employeeProfile.findProfile(profiles, leaverCode(item)) : employeeProfile.findProfileByUsername(profiles, item.employeeUsername)) || null;
 const usernameOf = (profile, item) => (profile ? profile.username : item.employeeUsername) || '';
-// Đã làm lại sau lần nghỉ này: có lần Tái Tuyển hoặc quy trình Onboarding bắt đầu sau ngày làm cuối. Không xét hợp đồng: có thể đã ký sẵn hợp đồng kỳ sau rồi mới xin nghỉ.
-function backAgain(profile, lastDay, processes) {
+const stampOf = (v) => { const d = /(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(v || ''), t = /(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?/.exec(v || ''); return d ? new Date(+d[3], d[2] - 1, +d[1], ...(t ? [+t[1], +t[2], +(t[3] || 0)] : [0, 0, 0])).getTime() : null; };
+// Đã làm lại sau lần nghỉ này: có lần Tái Tuyển ghi sau khi lập quy trình hoặc lịch chấm dứt, hay có quy trình Onboarding khác bắt đầu sau ngày làm cuối.
+// Không xét hợp đồng: có thể đã ký sẵn hợp đồng kỳ sau rồi mới xin nghỉ.
+function backAgain(profile, item, lastDay, processes) {
   if (!profile) return false;
-  return (profile.rehireHistory || []).some(r => r.newStartDate > lastDay) || (processes || []).some(p => p.processType === 'ONBOARDING' && p.status !== 'CANCELLED' && p.employeeCode === profile.employeeCode && p.startDate > lastDay);
+  const since = stampOf(item.processType === 'OFFBOARDING' ? (item.history || []).find(h => h?.action === 'CREATED')?.actionAt : item.endPlan?.at), own = item.processType ? item.id : item.hrProcessId;
+  return (profile.rehireHistory || []).some(r => { const at = stampOf(r.rehiredAt); return since && at ? at >= since : r.newStartDate > lastDay; })
+    || (processes || []).some(p => p.processType === 'ONBOARDING' && p.id !== own && p.status !== 'CANCELLED' && p.employeeCode === profile.employeeCode && p.startDate > lastDay);
 }
 
 // Huỷ đơn nghỉ đang chờ, đơn làm thêm và lịch ca sau ngày làm cuối. Trả false khi còn phần chưa làm được, job sẽ làm lại.
@@ -85,6 +89,12 @@ function closeContract(cur, plan) {
 }
 // Hẹn chấm dứt hợp đồng: hợp đồng vẫn hiệu lực tới hết ngày làm cuối.
 const planContractEnd = (contract, lastDay, reason, user) => ({ ...contract, endPlan: planFor(lastDay, { employeeCode: contract.employeeCode, reason, ...who(user) }), history: [...(contract.history || []), { action: 'END_PLANNED', ...who(user), time: attendance.nowVN(), detail: `Hẹn chấm dứt, ngày làm việc cuối ${vn(lastDay)}${reason ? ` — Lý do: ${reason}` : ''}` }], updatedAt: attendance.nowVN(), updatedBy: user?.username });
+// Kích hoạt hợp đồng mới thay hợp đồng đang hẹn chấm dứt nghĩa là làm tiếp: bỏ lịch cũ. Trả ngày đã hẹn, hoặc null.
+function dropPlan(contract) {
+  if (contract.endPlan?.state !== 'WAIT_END') return null;
+  contract.endPlan = { ...contract.endPlan, state: 'CANCELLED', note: 'Đã có hợp đồng mới thay thế' };
+  return contract.endPlan.lastDay;
+}
 const isWaiting = (item) => ['WAIT_END', 'ENDING', 'WAIT_LOCK'].includes(item?.endPlan?.state);
 const settle = (collection, id, state, note) => withLockedRecordForCollection(collection, id, (cur) => (isWaiting(cur) ? { ...cur, endPlan: { ...cur.endPlan, state, ...(note ? { note } : {}) } } : cur));
 
@@ -95,15 +105,16 @@ async function finish(collection, id) {
   const item = await withLockedRecordForCollection(collection, id, (cur) => {
     const plan = cur.endPlan; go = !!plan && (plan.state === 'ENDING' || (plan.state === 'WAIT_END' && plan.lastDay < today()));
     if (!go || plan.state === 'ENDING') return cur;
-    if (collection === 'laborContracts' ? cur.status !== 'ACTIVE' : cur.status !== 'COMPLETED') { go = false; return { ...cur, endPlan: { ...plan, state: 'CANCELLED', note: 'Bản ghi không còn ở trạng thái đã hẹn' } }; }
-    return { ...(collection === 'laborContracts' ? closeContract(cur, plan) : cur), endPlan: { ...plan, state: 'ENDING' } };
+    // Hợp đồng đã đóng bằng đường khác mà lịch chưa bị bỏ (VD dọn quy trình Onboarding): người đó vẫn nghỉ theo lịch, làm nốt phần còn lại.
+    if (collection === 'laborContracts' ? !['ACTIVE', 'TERMINATED', 'EXPIRED'].includes(cur.status) : cur.status !== 'COMPLETED') { go = false; return { ...cur, endPlan: { ...plan, state: 'CANCELLED', note: 'Bản ghi không còn ở trạng thái đã hẹn' } }; }
+    return { ...(collection === 'laborContracts' && cur.status === 'ACTIVE' ? closeContract(cur, plan) : cur), endPlan: { ...plan, state: 'ENDING' } };
   });
   if (!go) return { item, profile: null };
-  const plan = item.endPlan, { lastDay } = plan, profiles = await profilesNow(), contracts = await getAllForCollection('laborContracts'), offboarding = item.processType === 'OFFBOARDING';
+  const plan = item.endPlan, { lastDay } = plan, profiles = await profilesNow(), contracts = await getAllForCollection('laborContracts'), processes = await getAllForCollection('hrProcesses'), offboarding = item.processType === 'OFFBOARDING';
   const profile = offboarding ? leaverOf(item, profiles) : employeeProfile.findProfile(profiles, item.employeeCode), code = profile?.employeeCode || (offboarding ? '' : item.employeeCode);
   const stop = async (state, note) => ({ item: await settle(collection, id, state, note), profile: null });
   if (collection === 'laborContracts' && laborContract.findContractsByEmployeeCode(contracts, code).some(c => c.id !== id && c.status === 'ACTIVE')) return stop('DONE', 'Còn hợp đồng khác đang hiệu lực, vẫn đang làm việc');
-  if (profile && profile.status !== 'INACTIVE' && backAgain(profile, lastDay, await getAllForCollection('hrProcesses'))) return stop('CANCELLED', 'Đã làm việc lại sau ngày này');
+  if (profile && profile.status !== 'INACTIVE' && backAgain(profile, item, lastDay, processes)) return stop('CANCELLED', 'Đã làm việc lại sau ngày này');
 
   let changed = null, still = false;
   if (profile) {
@@ -119,7 +130,16 @@ async function finish(collection, id) {
       return list;
     });
     if (still) return stop('DONE', 'Hồ sơ không ở trạng thái đang làm việc nên giữ nguyên');
-    if (offboarding) for (const c of laborContract.findContractsByEmployeeCode(contracts, code)) if (c.status === 'ACTIVE') await withLockedRecordForCollection('laborContracts', c.id, (cur) => laborContract.applyOffboardingTermination(cur, { ...item, lastWorkingDate: lastDay }));
+    if (collection === 'hrProcesses') for (const c of laborContract.findContractsByEmployeeCode(contracts, code)) {
+      if (c.status !== 'ACTIVE' || !(offboarding || c.hrProcessId === id)) continue;
+      await withLockedRecordForCollection('laborContracts', c.id, (cur) => (offboarding ? laborContract.applyOffboardingTermination(cur, { ...item, lastWorkingDate: lastDay }) : cur.status === 'ACTIVE' ? closeContract(cur, plan) : cur));
+    }
+    // Quy trình Onboarding còn dở của lần làm việc này: huỷ, nếu không làm nốt checklist sẽ đưa hồ sơ về "Đang làm".
+    for (const p of processes) {
+      if (p.processType !== 'ONBOARDING' || p.status !== 'IN_PROGRESS' || p.employeeCode !== code || (p.id === id && collection === 'hrProcesses') || !(p.id === item.hrProcessId || p.startDate <= lastDay)) continue;
+      const why = `Nhân viên đã nghỉ việc, ngày làm việc cuối ${vn(lastDay)}`;
+      await withLockedRecordForCollection('hrProcesses', p.id, (cur) => (cur.status === 'IN_PROGRESS' ? { ...cur, status: 'CANCELLED', cancelReason: why, history: [...(cur.history || []), { action: 'CANCELLED', detail: `Tự huỷ quy trình — ${why}`, actionBy: 'system', actionByName: 'Hệ thống', actionAt: attendance.nowVN() }] } : cur));
+    }
   }
   if (lastDay < today()) await lockAccount(usernameOf(profile, item), `nghỉ việc ngày ${vn(lastDay)}`);
   if (code && !(await cancelWork(code, lastDay))) return { item, profile: changed };
@@ -180,7 +200,7 @@ async function runDue() {
   for (const p of processes) {
     if (p.processType !== 'OFFBOARDING' || p.status !== 'IN_PROGRESS' || !p.lastWorkingDate || p.lastWorkingDate >= day || p.accountLockedAt) continue;
     const profile = leaverOf(p, fresh), username = usernameOf(profile, p);
-    if (open.has(username) && !backAgain(profile, p.lastWorkingDate, processes)) late.push([p, username]);
+    if (open.has(username) && !backAgain(profile, p, p.lastWorkingDate, processes)) late.push([p, username]);
   }
   for (const [p, username] of late) if (p.lastWorkingDate >= since) await step(`hrProcesses/${p.id}`, () => lockLate(p, username));
   if (!state.oldTold) {
@@ -196,4 +216,4 @@ function renameCode(item, oldCode, newCode) {
   return { ...item, ...(item.offboardCode === oldCode ? { offboardCode: newCode } : {}), ...(item.endPlan?.employeeCode === oldCode ? { endPlan: { ...item.endPlan, employeeCode: newCode } } : {}) };
 }
 
-module.exports = { STATE_KEY, today, vn, planFor, withPlan, planContractEnd, isWaiting, advance, reopenIfLocked, runDue, renameCode, leaverOf };
+module.exports = { STATE_KEY, today, vn, planFor, withPlan, planContractEnd, isWaiting, dropPlan, advance, reopenIfLocked, runDue, renameCode, leaverOf };

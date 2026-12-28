@@ -52,15 +52,17 @@ function staysOf(profile, contracts, offboardings, onboardings) {
   return stays.map((s, i) => ({ ...s, again: i > 0 }));
 }
 
+// Mã nhân viên của người nghỉ ghi trên quy trình Offboarding (v33.23). Quy trình cũ chưa có thì trống, lúc đó tra theo tài khoản.
+const leaverCode = (h) => h?.offboardCode || h?.endPlan?.employeeCode || '';
 // → [{ profile, stays }] cho mọi hồ sơ đã từng đi làm.
 function movements(profiles, contracts, hrProcesses) {
   const byCode = group(contracts || [], 'employeeCode'), done = (hrProcesses || []).filter(h => h.status === 'COMPLETED' || h.status === 'IN_PROGRESS');
-  const off = group(done.filter(h => h.processType === 'OFFBOARDING' && h.status === 'COMPLETED' && dayOf(h.lastWorkingDate)), 'employeeUsername'), on = group(done.filter(h => h.processType === 'ONBOARDING'), 'employeeCode');
+  left = done.filter(h => h.processType === 'OFFBOARDING' && h.status === 'COMPLETED' && dayOf(h.lastWorkingDate)), coded = group(left.filter(leaverCode).map(h => ({ h, code: leaverCode(h) })), 'code'), off = group(left.filter(h => !leaverCode(h)), 'employeeUsername'), on = group(done.filter(h => h.processType === 'ONBOARDING'), 'employeeCode');
   // Tài khoản cũ của hồ sơ chỉ tính tới ngày đổi: sau đó có thể đã cấp cho người khác, và người đó không nhận lần nghỉ của chủ cũ.
   const oldOf = (p) => (p.accountRelinkHistory || []).flatMap(r => (off.get(r.oldUsername) || []).filter(h => r.oldUsername !== p.username && dayOf(h.lastWorkingDate) <= (vnToIso(r.relinkedAt) || '9999')));
   const owner = new Map(); for (const p of profiles || []) if (p) for (const h of oldOf(p)) owner.set(h, p);
   return (profiles || []).filter(p => p?.employeeCode && WORKED.has(p.status)).map(profile => ({
-    profile, stays: staysOf(profile, byCode.get(profile.employeeCode) || [], [...(off.get(profile.username) || []).filter(h => !owner.has(h)), ...oldOf(profile)], on.get(profile.employeeCode) || [])
+    profile, stays: staysOf(profile, byCode.get(profile.employeeCode) || [], [...(coded.get(profile.employeeCode) || []).map(x => x.h), ...(off.get(profile.username) || []).filter(h => !owner.has(h)), ...oldOf(profile)], on.get(profile.employeeCode) || [])
   }));
 }
 // Người thiếu ngày, để Nhân Sự bổ sung. Người đã nghỉ mà thiếu cả hai ngày chỉ ghi một dòng.
@@ -109,4 +111,4 @@ function dependentsIn(profile, month) {
   return (profile?.dependents || []).filter(d => (!d.deductionFromMonth || d.deductionFromMonth <= month) && (d.deductionToMonth ? month <= d.deductionToMonth : !d.deductionCutMonth || month < d.deductionCutMonth)).length;
 }
 
-module.exports = { dependentsIn, movements, staysOf, missingOf, isRenewal, withDept, classify, moneyOf, salaryDirection, inRange, dayOf, BLOCKS, UNKNOWN_DEPT };
+module.exports = { leaverCode, dependentsIn, movements, staysOf, missingOf, isRenewal, withDept, classify, moneyOf, salaryDirection, inRange, dayOf, BLOCKS, UNKNOWN_DEPT };

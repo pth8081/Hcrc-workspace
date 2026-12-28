@@ -502,6 +502,7 @@ function buildHrContractDetailHTML(c) {
       <div><span class="text-gray-500">Ngày hết hạn:</span> ${escapeHtml(formatDateVN(c.endDate || '(Vô thời hạn)'))}${hrcExpiryBadgeHtml(c)}</div>
       <div><span class="text-gray-500">Lương cơ bản:</span> ${c.baseSalary != null ? formatMoneyDisplay(c.baseSalary) + 'đ' : '(chưa điền)'}</div>
       <div><span class="text-gray-500">Tệp:</span> ${fileRow}</div>
+      ${c.endPlan?.note ? `<div class="col-span-2 bg-amber-50 border border-amber-200 rounded p-2">ℹ️ Lịch nghỉ việc ngày ${escapeHtml(formatDateVN(c.endPlan.lastDay))}: ${escapeHtml(c.endPlan.note)}.</div>` : ''}
       ${c.status === 'ACTIVE' && c.endPlan?.state === 'WAIT_END' ? `<div class="col-span-2 bg-amber-50 border border-amber-200 rounded p-2">⏳ Đã hẹn chấm dứt: làm việc đến hết ngày <b>${escapeHtml(formatDateVN(c.endPlan.lastDay))}</b>${c.endPlan.reason ? ` (${escapeHtml(c.endPlan.reason)})` : ''}. <button type="button" data-op="cancelHrContractEndPlan" data-arg0="${c.id}" class="text-red-600 font-bold hover:underline">Bỏ lịch</button></div>` : ''}
       ${c.status === 'TERMINATED' ? `<div class="col-span-2"><span class="text-gray-500">Lý do chấm dứt:</span> ${escapeHtml(c.terminationReason || '')} (${escapeHtml(formatDateVN(c.terminationDate || ''))})</div>` : ''}
       ${allowancesSummaryHTML}
@@ -636,6 +637,7 @@ async function activateHrContract(id) {
   if (!confirm('Kích hoạt hợp đồng này? Hợp đồng ACTIVE khác (nếu có) của cùng nhân viên sẽ tự đóng.')) return;
   try {
     const result = await callRecordAction('laborContracts', id, 'activate', {});
+    if (result.warning) alert('⚠️ ' + result.warning);
     hrcApplyUpdate(result.item);
     openHrContractDetailModal(id);
   } catch (err) {
@@ -690,6 +692,7 @@ function closeHrContractManual(id) {
         // alert() ở terminateProbationContract() ngay dưới. result.profile vắng mặt (null) nếu hồ sơ đã
         // "Đã nghỉ" từ trước hoặc không tìm thấy — không báo gì thêm trong trường hợp đó.
         if (result.item.endPlan?.state === 'WAIT_END') return alert(`✅ Đã hẹn chấm dứt. Nhân viên làm việc đến hết ngày ${formatDateVN(terminationDate)}, sau đó hồ sơ tự chuyển "Đã nghỉ" và tài khoản bị khoá.`);
+        if (result.item.endPlan?.note) alert(`⚠️ Đã đóng hợp đồng nhưng hồ sơ nhân viên không đổi. ${result.item.endPlan.note}.`);
         if (result.profile) {
           alert(`✅ Đã chấm dứt hợp đồng. Hồ sơ Nhân Sự "${result.profile.employeeCode}" đã tự chuyển sang "Đã nghỉ"${result.item.endPlan?.state === 'WAIT_LOCK' ? ', tài khoản khoá khi hết hôm nay' : ', tài khoản đã khoá'} (có thể Tái Tuyển sau này qua "🔍 Kiểm Tra Nhân Sự Cũ").`);
         }
