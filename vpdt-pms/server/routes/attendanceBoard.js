@@ -273,7 +273,7 @@ async function checkExplain(req, emp, workDate, body, fresh = false) {
   return { current, flags: row.flags, build: (rec) => attendance.buildExplain(body, row.flags, rec, req.freshUser, shift, row.slots.length === 2, row.over) };
 }
 // Gửi (hoặc sửa lúc còn chờ duyệt) một ngày. → resumed: đang bị hỏi bổ sung thì gửi lại tiếp tục đúng bước đang chờ, không quay về bước đầu.
-// fresh: gửi cả tháng, ngày đang chờ duyệt rồi thì bỏ qua, không gửi đè.
+// fresh: gửi các ngày đã điền, ngày đang chờ duyệt rồi thì bỏ qua, không gửi đè.
 async function sendExplain(req, s, workDate, body, fresh = false) {
   await assertPeriodOpen(workDate); let resumed = null; const { emp } = s;
   await withAppLock(`attendanceRecords:${emp.code}:${workDate}`, async () => {
@@ -303,7 +303,7 @@ router.post('/explain', async (req, res) => {
   } catch (err) { await gap.onError(req, err); sendCatchError(res, err, 'POST /api/attendance-board/explain'); }
 });
 
-// ----- Gửi duyệt cả tháng (v33.29): điền từng ngày thì chỉ lưu lại, bấm Gửi Duyệt Cả Tháng mới tới quản lý -----
+// ----- Gửi duyệt theo tháng (v33.29): điền từng ngày thì chỉ lưu lại, bấm Gửi Duyệt mới tới quản lý -----
 router.post('/explain-draft', async (req, res) => {
   try {
     const workDate = String(req.body?.workDate || ''); if (!isDate(workDate)) throw new HttpError(400, 'Ngày không hợp lệ');

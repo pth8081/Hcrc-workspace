@@ -82,7 +82,7 @@ const test = async (n, fn) => {
   });
   await test('schema.sql có bảng chứa phần đã điền; nhắc việc ghi rõ còn ngày điền mà chưa gửi', async () => {
     const ddl = /CREATE TABLE dbo\.AttendanceExplainDrafts \(([\s\S]*?)\n    \);/.exec(require('fs').readFileSync(require('path').join(__dirname, '../sql/schema.sql'), 'utf8'))[1]; for (const c of ['EmployeeCode', 'WorkDate', 'UpdatedAt', 'Payload']) assert(ddl.includes(c));
-    await draft('nv', D(21)); appData.attendanceSourceConfig = { enabled: true }; appData.attendanceSyncState = { ...appData.attendanceSyncState, lastOkAt: new Date().toISOString() }; await require('../jobs/attendanceExplainReminder').runExplainReminder(new Date()); const m = notes.find(n => n.to === 'nv'); assert(/1 ngày đã điền nhưng chưa gửi, nhớ bấm Gửi Duyệt Cả Tháng/.test(m?.msg || ''), JSON.stringify(notes));
+    await draft('nv', D(21)); appData.attendanceSourceConfig = { enabled: true }; appData.attendanceSyncState = { ...appData.attendanceSyncState, lastOkAt: new Date().toISOString() }; await require('../jobs/attendanceExplainReminder').runExplainReminder(new Date()); const m = notes.find(n => n.to === 'nv'); assert(/1 ngày đã điền nhưng chưa gửi, nhớ bấm Gửi Duyệt/.test(m?.msg || ''), JSON.stringify(notes));
   });
   server.close(); console.log(`\n==== ${ok}/${ok + bad} scenario(s) passed ====`); process.exit(bad ? 1 : 0);
 })();

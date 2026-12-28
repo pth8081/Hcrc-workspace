@@ -15835,14 +15835,14 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
-## v33.29 — Giải trình công gửi duyệt cả tháng một lần (28/12/2026)
+## v33.29 — Giải trình công gửi duyệt một lần cho nhiều ngày (28/12/2026)
 
-- **Nhân viên** (Công & Phép → Của Tôi → Bảng Công & Giải Trình): bấm từng ngày, điền loại và lý do, bấm **💾 Lưu**. Lưu thì chưa gửi đi, quản lý chưa thấy; mở lại máy khác vẫn còn. Xong thì bấm **📨 Gửi Duyệt Cả Tháng** một lần.
+- **Nhân viên** (Công & Phép → Của Tôi → Bảng Công & Giải Trình): bấm từng ngày, điền loại và lý do, bấm **💾 Lưu**. Lưu thì chưa gửi đi, quản lý chưa thấy; mở lại máy khác vẫn còn. Xong thì bấm **📨 Gửi Duyệt** một lần.
   - Còn ngày chưa điền thì hệ thống liệt kê và hỏi lại, vẫn cho gửi. Ngày còn lại điền và gửi bổ sung khi còn hạn.
   - Ngày đang chờ duyệt vẫn sửa được. Ngày bị từ chối thì giải trình và gửi lại. Ngày được yêu cầu bổ sung thì trả lời riêng ngày đó.
   - Ngày đang có đơn nghỉ hoặc đăng ký chờ duyệt, hay có tình trạng mới sau lúc điền (ví dụ lúc điền là đi muộn, sau đó thiếu thêm giờ về) thì chưa gửi, hệ thống báo rõ và giữ phần đã điền.
   - Đã lưu mà không bấm gửi thì hết hạn vẫn tính là chưa giải trình. Thông báo nhắc buổi sáng có ghi số ngày đã điền nhưng chưa gửi.
-- **Quản lý và Nhân Sự duyệt**: mỗi người mỗi tháng là một phiếu. Mỗi ngày chọn Duyệt, Bổ Sung hoặc Từ Chối (hai lựa chọn sau phải ghi lý do) hoặc Để Sau, rồi xác nhận và ký điện tử một lần. Mặc định là Duyệt, riêng ngày đang chờ nhân viên bổ sung thì mặc định Để Sau. Có nút Từ Chối Cả Tháng. Mỗi lần gửi hoặc duyệt chỉ báo một thông báo gộp.
+- **Quản lý và Nhân Sự duyệt**: mỗi người mỗi tháng là một phiếu. Mỗi ngày chọn Duyệt, Bổ Sung hoặc Từ Chối (hai lựa chọn sau phải ghi lý do) hoặc Để Sau, rồi bấm **✅ Phê Duyệt** một lần là ký điện tử. Mặc định là Duyệt, riêng ngày đang chờ nhân viên bổ sung thì mặc định Để Sau. Nút **⛔ Từ Chối** từ chối mọi ngày trong phiếu, có hỏi lý do. Mỗi lần gửi hoặc duyệt chỉ báo một thông báo gộp.
 - Đăng ký trước đi muộn, về sớm vẫn gửi và duyệt từng đơn như cũ.
 - Sửa lỗi hai ô Giờ Đến Thực Tế và Giờ Về Thực Tế đè lên nhau trên iPhone.
 

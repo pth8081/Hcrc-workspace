@@ -22,7 +22,7 @@ function messageFor(rows, sent, today, hoConfig, drafted = new Set()) {
   const until = (r) => board.explainUntil(r.workDate, hoConfig), last = (r) => today >= until(r), // hôm nay là ngày cuối còn gửi được
     show = rows.filter(r => !sent[keyOf(r)] || last(r)).sort((a, b) => a.workDate.localeCompare(b.workDate)); if (!show.length) return null;
   const lines = show.slice(0, MAX_LINES).map(r => `${vn(r.workDate)}: ${r.statusText} (hạn ${last(r) ? 'hôm nay' : vn(until(r))})`), more = rows.length - lines.length, filled = rows.filter(r => drafted.has(keyOf(r))).length;
-  return { title: show.some(last) ? 'Hôm nay là hạn cuối giải trình công' : 'Bạn có ngày công cần giải trình', message: `${lines.join('; ')}.${more ? ` Còn ${more} ngày khác đang chờ giải trình.` : ''}${filled ? ` ${filled} ngày đã điền nhưng chưa gửi, nhớ bấm Gửi Duyệt Cả Tháng.` : ''} Bấm để giải trình.`, link: `/hrAttendance/self?m=${show[0].workDate.slice(0, 7)}` };
+  return { title: show.some(last) ? 'Hôm nay là hạn cuối giải trình công' : 'Bạn có ngày công cần giải trình', message: `${lines.join('; ')}.${more ? ` Còn ${more} ngày khác đang chờ giải trình.` : ''}${filled ? ` ${filled} ngày đã điền nhưng chưa gửi, nhớ bấm Gửi Duyệt.` : ''} Bấm để giải trình.`, link: `/hrAttendance/self?m=${show[0].workDate.slice(0, 7)}` };
 }
 // Nghi máy chấm công mất mạng: trong cùng một ngày, từ 3 người và quá nửa của một phòng, một nơi chấm, một ca, một buổi vào ca hoặc cả đơn vị cùng thiếu giờ chấm hay không chấm gì.
 // Đơn vị hoặc buổi chỉ có 2 người thì cả hai cùng thiếu mới nghi. Xét theo ca và buổi vì ca sáng đủ giờ không nói gì về ca chiều, và ca chiều có thể xếp lệch giờ mỗi người một mẫu.
