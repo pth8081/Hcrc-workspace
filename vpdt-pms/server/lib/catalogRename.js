@@ -1725,10 +1725,11 @@ const EMPLOYEE_CODE_FIELD_COLLECTIONS = [
 // renameFieldValueInCollection() có sẵn (tự lo cả cột mirror SQL của collection đã migrate, xem
 // lib/recordStore.js — không cần tự đồng bộ cột mirror thủ công ở đây).
 async function cascadeEmployeeCodeRename(oldCode, newCode) {
+  const { renameCode } = require('./employmentEnd'); // mã ghi trên lịch nghỉ việc
   for (const { collection, fields } of EMPLOYEE_CODE_FIELD_COLLECTIONS) {
     // Bản ghi công, lịch phân ca quá nhiều để đọc hết: chỉ đọc dòng của mã cũ.
     const opts = ['attendanceRecords', 'shiftRoster'].includes(collection) ? { where: { col: 'EmployeeCode', value: oldCode } } : undefined;
-    await renameFieldValueInCollection(collection, (item) => renameSimpleFields(item, fields, oldCode, newCode), opts);
+    await renameFieldValueInCollection(collection, (item) => { const next = renameSimpleFields(item, fields, oldCode, newCode); return ['hrProcesses', 'laborContracts'].includes(collection) ? renameCode(next, oldCode, newCode) : next; }, opts);
   }
   await require('./overtimeStore').renameOvertimeEmployee(oldCode, newCode); // đơn làm thêm ở bảng riêng
   await require('./kpiReviewStore').renameReviewEmployee(oldCode, newCode); // phiếu KPI ở bảng riêng

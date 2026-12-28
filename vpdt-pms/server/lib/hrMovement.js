@@ -5,6 +5,7 @@
 // Thiếu ngày thì đưa vào danh sách thiếu, không suy từ ngày nhập hay ngày sửa hồ sơ. Nghỉ rồi vào lại là một lần vào làm mới (again).
 const WORKED = new Set(['ACTIVE', 'ON_LEAVE', 'INACTIVE']);
 const pad = (n) => String(n).padStart(2, '0');
+const localToday = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; }; // Offboarding xong sớm: tới ngày làm cuối vẫn đang làm
 const dayOf = (v) => { const s = String(v || '').slice(0, 10); return /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s)) ? s : ''; };
 const uniq = (l) => [...new Set(l.filter(Boolean))].sort();
 const inRange = (d, from, to) => !!d && (!from || d >= from) && (!to || d <= to);
@@ -47,19 +48,21 @@ function staysOf(profile, contracts, offboardings, onboardings) {
     stays.push({ join, leave, missing: !leave && (gone || !last) ? 'LEAVE' : '' });
   });
   if (!stays.length) stays.push({ join: '', leave: gone ? left.at(-1) || ended.at(-1) || '' : '', missing: 'JOIN' });
-  else if (!gone && stays.at(-1).leave) stays.push({ join: '', leave: '', missing: 'JOIN' }); // đang làm lại nhưng không có ngày vào lại
+  else if (!gone && stays.at(-1).leave && stays.at(-1).leave < localToday()) stays.push({ join: '', leave: '', missing: 'JOIN' }); // đang làm lại nhưng không có ngày vào lại
   return stays.map((s, i) => ({ ...s, again: i > 0 }));
 }
 
+// Mã nhân viên của người nghỉ ghi trên quy trình Offboarding (v33.23). Quy trình cũ chưa có thì trống, lúc đó tra theo tài khoản.
+const leaverCode = (h) => h?.offboardCode || h?.endPlan?.employeeCode || '';
 // → [{ profile, stays }] cho mọi hồ sơ đã từng đi làm.
 function movements(profiles, contracts, hrProcesses) {
   const byCode = group(contracts || [], 'employeeCode'), done = (hrProcesses || []).filter(h => h.status === 'COMPLETED' || h.status === 'IN_PROGRESS');
-  const off = group(done.filter(h => h.processType === 'OFFBOARDING' && h.status === 'COMPLETED' && dayOf(h.lastWorkingDate)), 'employeeUsername'), on = group(done.filter(h => h.processType === 'ONBOARDING'), 'employeeCode');
+  const left = done.filter(h => h.processType === 'OFFBOARDING' && h.status === 'COMPLETED' && dayOf(h.lastWorkingDate)), coded = group(left.filter(leaverCode).map(h => ({ h, code: leaverCode(h) })), 'code'), off = group(left.filter(h => !leaverCode(h)), 'employeeUsername'), on = group(done.filter(h => h.processType === 'ONBOARDING'), 'employeeCode');
   // Tài khoản cũ của hồ sơ chỉ tính tới ngày đổi: sau đó có thể đã cấp cho người khác, và người đó không nhận lần nghỉ của chủ cũ.
   const oldOf = (p) => (p.accountRelinkHistory || []).flatMap(r => (off.get(r.oldUsername) || []).filter(h => r.oldUsername !== p.username && dayOf(h.lastWorkingDate) <= (vnToIso(r.relinkedAt) || '9999')));
   const owner = new Map(); for (const p of profiles || []) if (p) for (const h of oldOf(p)) owner.set(h, p);
   return (profiles || []).filter(p => p?.employeeCode && WORKED.has(p.status)).map(profile => ({
-    profile, stays: staysOf(profile, byCode.get(profile.employeeCode) || [], [...(off.get(profile.username) || []).filter(h => !owner.has(h)), ...oldOf(profile)], on.get(profile.employeeCode) || [])
+    profile, stays: staysOf(profile, byCode.get(profile.employeeCode) || [], [...(coded.get(profile.employeeCode) || []).map(x => x.h), ...(off.get(profile.username) || []).filter(h => !owner.has(h)), ...oldOf(profile)], on.get(profile.employeeCode) || [])
   }));
 }
 // Người thiếu ngày, để Nhân Sự bổ sung. Người đã nghỉ mà thiếu cả hai ngày chỉ ghi một dòng.
@@ -103,4 +106,9 @@ function salaryDirection(a) {
   return /\btang\b/.test(name) ? 'UP' : /\bgiam\b/.test(name) ? 'DOWN' : 'SAME';
 }
 
-module.exports = { movements, staysOf, missingOf, isRenewal, withDept, classify, moneyOf, salaryDirection, inRange, dayOf, BLOCKS, UNKNOWN_DEPT };
+// Số người phụ thuộc được giảm trừ trong tháng ("YYYY-MM"). Có Đến Tháng thì tính hết tháng đó; chỉ có Tháng Cắt thì thôi giảm trừ từ tháng cắt.
+function dependentsIn(profile, month) {
+  return (profile?.dependents || []).filter(d => (!d.deductionFromMonth || d.deductionFromMonth <= month) && (d.deductionToMonth ? month <= d.deductionToMonth : !d.deductionCutMonth || month < d.deductionCutMonth)).length;
+}
+
+module.exports = { leaverCode, dependentsIn, movements, staysOf, missingOf, isRenewal, withDept, classify, moneyOf, salaryDirection, inRange, dayOf, BLOCKS, UNKNOWN_DEPT };

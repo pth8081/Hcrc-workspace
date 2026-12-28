@@ -19,6 +19,7 @@ function check({ users, profiles, balances, leaveFlow, kpiFlowConfig, kpiConfig,
   for (const p of profiles || []) if (p.username && (!byUser.has(p.username) || p.status === 'ACTIVE')) byUser.set(p.username, p);
   const year = now.getFullYear(), hasBalance = new Set((balances || []).filter(b => Number(b.year) === year).map(b => b.employeeCode));
   const ctx = flow.context(leaveFlow, users || []), steps = flow.newApproval('LEAVE', ctx.config), kctx = kpiFlow.context(kpiFlowConfig, users || []);
+  for (const u of users || []) if (u.active !== false && byUser.get(u.username)?.status === 'INACTIVE') add('ĐÃ NGHỈ VIỆC nhưng tài khoản còn đăng nhập được: khoá ở Quản Trị, hoặc Tái Tuyển nếu đang làm lại', u, byUser.get(u.username).employeeCode);
   for (const u of active) {
     const att = hasModuleAccessServer(u, 'hrAttendance'), rev = hasModuleAccessServer(u, 'kpiReview'), p = byUser.get(u.username);
     if (!att) add('Module Công & Phép đang tắt ở Phân Quyền', u);

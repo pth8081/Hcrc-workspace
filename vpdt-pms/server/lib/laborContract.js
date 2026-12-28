@@ -275,7 +275,7 @@ function applyPostProbationDecision(contract, decision, existingList, actorUsern
     return { closedContract: contract, nextContractPayload: null };
   }
   // SIGN_OFFICIAL
-  contract.status = 'SUPERSEDED';
+  contract.status = 'SUPERSEDED'; if (contract.endPlan?.state === 'WAIT_END') contract.endPlan = { ...contract.endPlan, state: 'CANCELLED', note: 'Đã có hợp đồng mới thay thế' };
   contract.history.push({ action: 'SUPERSEDED', by: actorUsername || 'system', byName: actorUsername || 'Hệ Thống', time: nowStr, detail: 'Thử việc đạt yêu cầu — chuyển sang hợp đồng chính thức' });
   contract.updatedAt = nowStr; contract.updatedBy = actorUsername || 'system';
   const { contractType, renewalIndex } = nextContractTypeAfterProbation();
@@ -331,6 +331,7 @@ function applyOffboardingTermination(contract, hrProcessItem) {
   contract.status = 'TERMINATED';
   contract.terminationDate = hrProcessItem.lastWorkingDate || todayISO();
   contract.terminationReason = 'Chấm dứt theo quy trình Offboarding';
+  if (contract.endPlan?.state === 'WAIT_END') contract.endPlan = { ...contract.endPlan, state: 'CANCELLED', note: 'Đã nghỉ theo quy trình Offboarding' };
   contract.history.push({
     action: 'TERMINATED', by: 'system', byName: 'Hệ Thống (Tự Động)', time: nowVN(),
     detail: 'Tự đóng hợp đồng khi quy trình Offboarding hoàn tất'

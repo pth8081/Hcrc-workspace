@@ -16,6 +16,7 @@ const { getAllAppData, getAppDataValue, withLockedAppDataValue } = require('../l
 const { getAllForCollection, insertRecord, deleteRecordById, deleteRecordForCollection, replaceRecordsInCollection, withLockedRecordForCollection, withLockedRecordById, withAppLock } = require('../lib/recordStore');
 const { queryAttendance } = require('../lib/attendanceStore');
 const { findProfileByUsername } = require('../lib/employeeProfile');
+const { dependentsIn } = require('../lib/hrMovement');
 const { notifyUsers } = require('../lib/notifications');
 const { queryOvertime } = require('../lib/overtimeStore');
 const payroll = require('../lib/payroll');
@@ -39,6 +40,7 @@ function requireHrPayrollModuleAccess(req, res, next) {
 router.use(requireAuth, blockIfMustChangePassword, requireHrPayrollModuleAccess);
 router.post('/periods/:id/approve', requireApprovalGrant());
 
+const monthOf = (period) => `${period.periodYear}-${String(Math.min(12, period.periodMonth)).padStart(2, '0')}`; // tháng 13 tính theo tháng 12
 function requireManage(req, res, next) {
   if (!payroll.canManagePayroll(req.freshUser)) return res.status(403).json({ error: 'Bạn không có quyền quản lý Lương' });
   next();
@@ -220,7 +222,7 @@ router.post('/periods/:id/calculate', requireManage, async (req, res) => {
       for (const profile of profilesOf(appData, period)) {
         const result = payroll.computeEmployeePayslip(profile.employeeCode, period, appData, rateConfig);
         if (result.skipped) { skippedList.push({ employeeCode: profile.employeeCode, reason: result.reason }); continue; }
-        if (kpiCtx) { payrollKpi.applyMonthly(result, kpiCtx.infoOf(result.employeeCode, result.employeeUsername, result.details), { rateConfig, dependentCount: (profile.dependents || []).length }); if (result.kpi.missing) kpiMissing++; }
+        if (kpiCtx) { payrollKpi.applyMonthly(result, kpiCtx.infoOf(result.employeeCode, result.employeeUsername, result.details), { rateConfig, dependentCount: dependentsIn(profile, monthOf(period)) }); if (result.kpi.missing) kpiMissing++; }
         computedList.push(result);
       }
 
@@ -250,7 +252,7 @@ router.post('/periods/:id/calculate', requireManage, async (req, res) => {
         if (computed.kpi) record.kpi = computed.kpi;
         payroll.mergeManualAdjustmentsIntoPayslip(record, manualAdjustmentsByEmployee.get(computed.employeeCode), {
           rateConfig,
-          dependentCount: ((appData.employeeProfiles || []).find(p => p.employeeCode === computed.employeeCode)?.dependents || []).length
+          dependentCount: dependentsIn((appData.employeeProfiles || []).find(p => p.employeeCode === computed.employeeCode), monthOf(period))
         });
         record.id = Date.now() + (idSeq++);
         return record;
@@ -296,7 +298,7 @@ router.patch('/payslips/:id/details', requireManage, async (req, res) => {
     const result = await withLockedRecordById('payslips', payslipId, (payslip) => {
       const period = periods.find(p => p.id === payslip.periodId);
       if (!period || period.status !== 'DRAFT') throw new HttpError(409, 'Chỉ điều chỉnh được khi kỳ lương đang ở trạng thái Nháp');
-      const dependentCount = ((appData.employeeProfiles || []).find(p => p.employeeCode === payslip.employeeCode)?.dependents || []).length;
+      const dependentCount = dependentsIn((appData.employeeProfiles || []).find(p => p.employeeCode === payslip.employeeCode), monthOf(period));
       return payroll.applyAdjustPayslipDetail(payslip, req.body || {}, req.freshUser.username, { rateConfig, dependentCount }, actorOwnEmployeeCode);
     });
     logPayrollAction(req, 'ADJUST_PAYSLIP', String(payslipId), 'Điều chỉnh dòng lương nhập tay của phiếu lương');

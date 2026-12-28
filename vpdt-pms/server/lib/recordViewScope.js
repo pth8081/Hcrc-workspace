@@ -1557,7 +1557,8 @@ function canViewLaborContract(user, item) {
 }
 function filterLaborContractsForUser(items, user) {
   if (user?.perms?.hrContractManage) return items || [];
-  return (items || []).filter(it => canViewLaborContract(user, it));
+  // Nhân viên xem hợp đồng của mình: lịch chấm dứt chưa tới ngày do Nhân Sự báo, không hiện trước.
+  return (items || []).filter(it => canViewLaborContract(user, it)).map(({ endPlan, ...it }) => ({ ...it, history: (it.history || []).filter(h => !['END_PLANNED', 'END_PLAN_CANCELLED'].includes(h?.action)) }));
 }
 
 // ===== Công & Phép (Nhân Sự, Đợt 3/4 — Phần E tài liệu thiết kế, xem lib/attendance.js) =====

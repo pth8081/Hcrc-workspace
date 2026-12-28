@@ -146,7 +146,7 @@ function renderHrContractTable() {
       <td class="p-2">${escapeHtml(info.jobTitle)}</td>
       <td class="p-2">${escapeHtml(info.dept)}</td>
       <td class="p-2">${escapeHtml(laborContractTypeLabel(c.contractType))}</td>
-      <td class="p-2">${escapeHtml(HRC_STATUS_LABELS[c.status] || c.status)}</td>
+      <td class="p-2">${escapeHtml(HRC_STATUS_LABELS[c.status] || c.status)}${c.status === 'ACTIVE' && c.endPlan?.state === 'WAIT_END' ? `<br><span class="text-[11px] text-amber-700">Nghỉ sau ${escapeHtml(formatDateVN(c.endPlan.lastDay))}</span>` : ''}</td>
       <td class="p-2">${escapeHtml(formatDateVN(c.startDate || ''))}</td>
       <td class="p-2 whitespace-nowrap">${escapeHtml(formatDateVN(c.endDate || '(Vô thời hạn)'))}${hrcExpiryBadgeHtml(c)}</td>
       <td class="p-2">
@@ -502,6 +502,8 @@ function buildHrContractDetailHTML(c) {
       <div><span class="text-gray-500">Ngày hết hạn:</span> ${escapeHtml(formatDateVN(c.endDate || '(Vô thời hạn)'))}${hrcExpiryBadgeHtml(c)}</div>
       <div><span class="text-gray-500">Lương cơ bản:</span> ${c.baseSalary != null ? formatMoneyDisplay(c.baseSalary) + 'đ' : '(chưa điền)'}</div>
       <div><span class="text-gray-500">Tệp:</span> ${fileRow}</div>
+      ${c.endPlan?.note ? `<div class="col-span-2 bg-amber-50 border border-amber-200 rounded p-2">ℹ️ Lịch nghỉ việc ngày ${escapeHtml(formatDateVN(c.endPlan.lastDay))}: ${escapeHtml(c.endPlan.note)}.</div>` : ''}
+      ${c.status === 'ACTIVE' && c.endPlan?.state === 'WAIT_END' ? `<div class="col-span-2 bg-amber-50 border border-amber-200 rounded p-2">⏳ Đã hẹn chấm dứt: làm việc đến hết ngày <b>${escapeHtml(formatDateVN(c.endPlan.lastDay))}</b>${c.endPlan.reason ? ` (${escapeHtml(c.endPlan.reason)})` : ''}. <button type="button" data-op="cancelHrContractEndPlan" data-arg0="${c.id}" class="text-red-600 font-bold hover:underline">Bỏ lịch</button></div>` : ''}
       ${c.status === 'TERMINATED' ? `<div class="col-span-2"><span class="text-gray-500">Lý do chấm dứt:</span> ${escapeHtml(c.terminationReason || '')} (${escapeHtml(formatDateVN(c.terminationDate || ''))})</div>` : ''}
       ${allowancesSummaryHTML}
       ${incomeSummaryHTML}
@@ -635,6 +637,7 @@ async function activateHrContract(id) {
   if (!confirm('Kích hoạt hợp đồng này? Hợp đồng ACTIVE khác (nếu có) của cùng nhân viên sẽ tự đóng.')) return;
   try {
     const result = await callRecordAction('laborContracts', id, 'activate', {});
+    if (result.warning) alert('⚠️ ' + result.warning);
     hrcApplyUpdate(result.item);
     openHrContractDetailModal(id);
   } catch (err) {
@@ -653,10 +656,18 @@ function toggleHrcTerminationReasonOther() {
   other.classList.toggle('hidden', sel.value !== 'Khác');
   if (sel.value !== 'Khác') other.value = '';
 }
+const hrcToday = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+async function cancelHrContractEndPlan(id) {
+  if (!confirm('Bỏ lịch chấm dứt? Hợp đồng tiếp tục hiệu lực.')) return;
+  try { const result = await callRecordAction('laborContracts', id, 'cancel-end-plan', {}); hrcApplyUpdate(result.item); openHrContractDetailModal(id); if (result.warning) alert('⚠️ ' + result.warning); } catch (err) { alert('⛔ ' + err.message); }
+}
 function closeHrContractManual(id) {
   showConfirmModal({
     title: '🚪 Chấm Dứt Hợp Đồng',
     bodyHTML: `
+      <label class="block text-xs font-semibold text-gray-600 mb-1" for="hrcTerminationDate">Ngày làm việc cuối</label>
+      <input type="date" id="hrcTerminationDate" value="${hrcToday()}" class="w-full border p-1.5 rounded text-sm mb-1">
+      <p class="text-[11px] text-gray-500 mb-2">Chọn ngày sau hôm nay thì nhân viên vẫn làm việc bình thường tới hết ngày đó. Tài khoản khoá khi hết ngày làm việc cuối.</p>
       <p class="text-xs text-gray-600 mb-2">Vui lòng chọn lý do chấm dứt hợp đồng:</p>
       <select id="hrcTerminationReasonSelect" data-op-change="toggleHrcTerminationReasonOther" class="w-full border p-1.5 rounded text-sm bg-white mb-2">
         <option value="">-- Chọn lý do --</option>
@@ -669,8 +680,10 @@ function closeHrContractManual(id) {
       const sel = document.getElementById('hrcTerminationReasonSelect').value;
       const reason = sel === 'Khác' ? document.getElementById('hrcTerminationReasonOther').value.trim() : sel.trim();
       if (!reason) return alert('⛔ Vui lòng chọn/nhập lý do chấm dứt hợp đồng.');
+      const terminationDate = document.getElementById('hrcTerminationDate').value;
+      if (!terminationDate) return alert('⛔ Vui lòng chọn ngày làm việc cuối.');
       try {
-        const result = await callRecordAction('laborContracts', id, 'status', { status: 'TERMINATED', terminationReason: reason });
+        const result = await callRecordAction('laborContracts', id, 'status', { status: 'TERMINATED', terminationReason: reason, terminationDate });
         hrcApplyUpdate(result.item);
         openHrContractDetailModal(id);
         // LỖI THẬT đã vá (12/2026, "hợp đồng Đã chấm dứt nhưng hồ sơ vẫn Đang làm việc"): route server giờ
@@ -678,8 +691,10 @@ function closeHrContractManual(id) {
         // POST /laborContracts/:id/status) — báo rõ cho người dùng biết cả 2 việc đã xảy ra, cùng khuôn
         // alert() ở terminateProbationContract() ngay dưới. result.profile vắng mặt (null) nếu hồ sơ đã
         // "Đã nghỉ" từ trước hoặc không tìm thấy — không báo gì thêm trong trường hợp đó.
+        if (result.item.endPlan?.state === 'WAIT_END') return alert(`✅ Đã hẹn chấm dứt. Nhân viên làm việc đến hết ngày ${formatDateVN(terminationDate)}, sau đó hồ sơ tự chuyển "Đã nghỉ" và tài khoản bị khoá.`);
+        if (result.item.endPlan?.note) alert(`⚠️ Đã đóng hợp đồng nhưng hồ sơ nhân viên không đổi. ${result.item.endPlan.note}.`);
         if (result.profile) {
-          alert(`✅ Đã chấm dứt hợp đồng. Hồ sơ Nhân Sự "${result.profile.employeeCode}" đã tự chuyển sang "Đã nghỉ" (có thể Tái Tuyển sau này qua "🔍 Kiểm Tra Nhân Sự Cũ").`);
+          alert(`✅ Đã chấm dứt hợp đồng. Hồ sơ Nhân Sự "${result.profile.employeeCode}" đã tự chuyển sang "Đã nghỉ"${result.item.endPlan?.state === 'WAIT_LOCK' ? ', tài khoản khoá khi hết hôm nay' : ', tài khoản đã khoá'} (có thể Tái Tuyển sau này qua "🔍 Kiểm Tra Nhân Sự Cũ").`);
         }
       } catch (err) {
         alert('⛔ ' + err.message);
@@ -716,7 +731,7 @@ function terminateProbationContract(id) {
         const result = await callRecordAction('laborContracts', id, 'terminate-probation', { reason });
         hrcApplyUpdate(result.item);
         openHrContractDetailModal(id);
-        alert(`✅ Đã chấm dứt thử việc.${result.hrProcess ? ' Đã huỷ quy trình Onboarding liên kết.' : ''} Hồ sơ "${result.profile?.employeeCode || ''}" đã chuyển sang "Đã nghỉ".`);
+        alert(`✅ Đã chấm dứt thử việc.${result.hrProcess ? ' Đã huỷ quy trình Onboarding liên kết.' : ''} Hồ sơ "${result.profile?.employeeCode || ''}" đã chuyển sang "Đã nghỉ", tài khoản khoá khi hết hôm nay.`);
       } catch (err) {
         alert('⛔ ' + err.message);
       }

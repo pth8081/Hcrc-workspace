@@ -65,13 +65,15 @@ function applyMonthly(target, info, taxContext) {
 // ----- Thưởng tháng 13 -----
 // Lần làm việc tính thưởng của năm: nghỉ hẳn rồi vào lại thì chỉ tính từ lần vào lại. → { hired, end } ; end = null là làm đến hết năm ; null là không làm ngày nào trong năm ; { why } là thiếu dữ liệu.
 // Nghỉ đúng 31/12 hoặc sau đó là đã làm hết năm. Offboarding ghi theo tài khoản: tài khoản cũ của hồ sơ chỉ tính tới ngày đổi, vì sau đó có thể đã cấp cho người khác.
+const { leaverCode } = require('./hrMovement');
 const relinkDay = (r) => { const m = /(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(r.relinkedAt || ''); return m ? `${m[3]}-${pad(m[2])}-${pad(m[1])}` : '9999'; };
 function employmentIn(year, profile, contracts, hrProcesses) {
   const first = `${year}-01-01`, last = `${year}-12-31`, uniq = (l) => [...new Set(l.filter(Boolean))].sort();
-  const left = uniq(hrProcesses.filter(h => h.processType === 'OFFBOARDING' && h.status === 'COMPLETED' && h.employeeUsername && (h.employeeUsername === profile.username || (profile.accountRelinkHistory || []).some(r => r.oldUsername === h.employeeUsername && String(h.lastWorkingDate) <= relinkDay(r)))).map(h => h.lastWorkingDate)), starts = uniq([...contracts.map(c => c.startDate), ...(profile.rehireHistory || []).map(h => h.newStartDate)]);
+  const left = uniq(hrProcesses.filter(h => h.processType === 'OFFBOARDING' && h.status === 'COMPLETED' && h.employeeUsername && (leaverCode(h) ? leaverCode(h) === profile.employeeCode : h.employeeUsername === profile.username || (profile.accountRelinkHistory || []).some(r => r.oldUsername === h.employeeUsername && String(h.lastWorkingDate) <= relinkDay(r)))).map(h => h.lastWorkingDate)), starts = uniq([...contracts.map(c => c.startDate), ...(profile.rehireHistory || []).map(h => h.newStartDate)]);
   const out = left.filter(d => d < last).at(-1), back = out ? starts.find(d => d > out) : uniq((profile.rehireHistory || []).map(h => h.newStartDate)).filter(d => d <= last).at(-1), /* có ghi vào lại mà không thấy lần nghỉ: vẫn tính từ lần vào lại */ gone = profile.status === 'INACTIVE';
   if (out && !(back && back <= last)) { // nghỉ trong năm này hoặc trước đó, chưa vào lại trong năm
-    if (!gone && !back) return { why: `Đã nghỉ việc ngày ${vnDay(out)} và đang làm lại nhưng không có ngày vào lại trên hợp đồng` };
+    const planned = hrProcesses.some(h => h.processType === 'OFFBOARDING' && h.lastWorkingDate === out && ['WAIT_END', 'ENDING'].includes(h.endPlan?.state) && leaverCode(h) === profile.employeeCode); // đã chốt ngày nghỉ, hồ sơ còn "Đang làm" tới hết ngày đó (v33.23)
+    if (!gone && !back && !planned) return { why: `Đã nghỉ việc ngày ${vnDay(out)} và đang làm lại nhưng không có ngày vào lại trên hợp đồng` };
     if (out < first) return null; const before = left.filter(d => d < out).at(-1), hired = (before && starts.find(d => d > before && d <= out)) || starts[0];
     return hired && hired <= out ? { hired, end: out, again: !!before && hired > before } : hired ? { why: `Ngày vào làm trên hợp đồng (${vnDay(hired)}) sau ngày nghỉ việc ${vnDay(out)}` } : { why: 'Không có hợp đồng lao động nên không biết ngày vào làm' };
   }
@@ -117,4 +119,4 @@ function renameRule(saved, kind, from, to) {
   return { ...saved, monthly: { ...saved.monthly, rules: rules.filter(r => !(has && r.kind === kind && norm(r.key) === norm(from))).map(r => (r.kind === kind && norm(r.key) === norm(from) ? { ...r, key: to } : r)) } };
 }
 
-module.exports = { CONFIG_KEY, DEFAULT_CONFIG, resolveConfig, cleanConfig, ownRule, applies, shareOf, monthlyInfo, applyMonthly, computeMonth13, month13Payslip, renameRule, isMonth13, monthOf };
+module.exports = { CONFIG_KEY, DEFAULT_CONFIG, resolveConfig, cleanConfig, ownRule, applies, shareOf, monthlyInfo, applyMonthly, computeMonth13, month13Payslip, renameRule, isMonth13, monthOf, employmentIn };

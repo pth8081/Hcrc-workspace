@@ -46,6 +46,7 @@ const esign = require('./esign');
 const { HttpError } = require('./httpErrors');
 const { findActiveContractByEmployeeCode, findContractsByEmployeeCode, salaryForPeriod } = require('./laborContract');
 const attendance = require('./attendance');
+const { dependentsIn } = require('./hrMovement');
 const overtime = require('./overtime');
 const { resolveWorkModelForEmployeeCode, findCompletedOffboardingForProfile } = attendance;
 
@@ -237,8 +238,10 @@ function computeEmployeePayslip(employeeCode, period, appData, rateConfig) {
   const { start: pStart, end: pEnd } = periodDateRange(period);
   // Nghỉ việc không qua Offboarding (chấm dứt hoặc hết hạn hợp đồng): lấy ngày kết thúc hợp đồng trong kỳ (v33.15).
   const ended = lastContractOf(profile, appData, period), contractExit = ended && ended.day <= pEnd ? ended.day : null;
+  // Hợp đồng đã hẹn ngày chấm dứt trong kỳ (v33.23).
+  const plan = findActiveContractByEmployeeCode(appData.laborContracts, employeeCode)?.endPlan, plannedExit = ['WAIT_END', 'ENDING'].includes(plan?.state) && plan.lastDay >= pStart && plan.lastDay < pEnd ? plan.lastDay : null;
   const offboardingLastWorkingDate = (offboarding && offboarding.lastWorkingDate >= pStart && offboarding.lastWorkingDate <= pEnd)
-    ? offboarding.lastWorkingDate : contractExit;
+    ? offboarding.lastWorkingDate : contractExit || plannedExit;
 
   let contract = findActiveContractByEmployeeCode(appData.laborContracts, employeeCode), nextContract = null;
   // Hợp đồng kích hoạt sớm, hiệu lực sau kỳ này: kỳ này vẫn trả theo hợp đồng cũ vừa bị thay thế (v33.15).
@@ -435,7 +438,7 @@ function computeEmployeePayslip(employeeCode, period, appData, rateConfig) {
   addDetail(details, 'HEALTH_INSURANCE', bhyt, insuranceNote(rateConfig.bhytPercent), false);
   addDetail(details, 'UNEMPLOYMENT_INSURANCE', bhtn, insuranceNote(rateConfig.bhtnPercent), false);
 
-  const dependentCount = (profile?.dependents || []).length;
+  const dependentCount = dependentsIn(profile, pStart.slice(0, 7)); // chỉ người còn trong thời gian giảm trừ
   const unpaidLeaveAmount = sumDetails(details.filter(d => d.componentCode === 'UNPAID_LEAVE_DEDUCT'), 'DEDUCTION');
   const taxableBase = grossSoFar - (bhxh + bhyt + bhtn) - unpaidLeaveAmount
     - (Number(rateConfig.personalDeduction) || 0) - dependentCount * (Number(rateConfig.dependentDeduction) || 0);

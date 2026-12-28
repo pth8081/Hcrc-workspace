@@ -189,7 +189,7 @@ async function partB() {
   // In-memory thay cho dbo.Records — mirror ĐÚNG chữ ký các hàm lib/recordStore.js mà routes/create.js
   // và routes/records.js gọi tới, xem tests/demo-hr-profile.js đầu file cho khuôn "stub module qua
   // require.cache" tương tự.
-  const STORE = { laborContracts: [] };
+  const STORE = { laborContracts: [], hrProcesses: [], leaveRequests: [], shiftRoster: [] };
   let nextId = 1;
   function stubModule(relPath, exportsObj) {
     const full = require.resolve(path.join(__dirname, '..', relPath));
@@ -414,6 +414,7 @@ async function partB() {
     // hrContractManage — 1 trong 3 ngoại lệ "dữ liệu nhân sự nhạy cảm" đã xác nhận, xem canManageContracts())
     // KHÔNG còn tự động bypass, giống hệt các route edit/activate/status ở trên.
     await test('POST /api/records/laborContracts/:id/delete — gác bằng hrContractManage (KHÔNG còn admin tự bypass)', async () => {
+      delete STORE.laborContracts.find(c => c.id === created.id).endPlan; // đang chờ khoá tài khoản thì chưa xoá được (v33.23, test-employment-end.js)
       const r1 = await call('emp1', 'POST', `/api/records/laborContracts/${created.id}/delete`, {});
       assert.strictEqual(r1.status, 403, 'Nhân viên thường (không quyền gì) không được xoá');
       const r2 = await call('admin', 'POST', `/api/records/laborContracts/${created.id}/delete`, {});
