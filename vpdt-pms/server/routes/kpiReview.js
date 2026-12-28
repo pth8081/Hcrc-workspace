@@ -89,8 +89,11 @@ function periodInfoFor(c, month, block, people) {
   const info = periodInfo(c.env(month, { block })), row = c.env(month, { block }).period, own = [...new Set(people.filter(p => p.block === block).map(p => p.dept || ''))], out = row ? own.filter(d => !period.covers(row, d)).sort((a, b) => a.localeCompare(b, 'vi')) : [];
   return out.length && out.length === own.length ? { ...info, state: 'NONE', planDue: '', reviewDue: '', out } : { ...info, out };
 }
-// Phiếu trả về nhân viên thì theo đơn vị hiện tại; đơn vị đó không nằm trong kỳ thì nhân viên sẽ không gửi lại được, nên chặn trước.
-function assertHomeOpen(c, month, code) { const e = c.env(month, personOf(c, code)); if (e.out) throw new HttpError(409, `Nhân viên đã chuyển sang ${e.dept || 'đơn vị khác'}, đơn vị này chưa nằm trong kỳ KPI tháng ${vnMonth(month)} nên phiếu trả về sẽ không gửi lại được. Nhân Sự thêm đơn vị này vào kỳ trước`); }
+// Phiếu trả về nhân viên thì theo đơn vị hiện tại; đơn vị đó không nằm trong kỳ, hoặc kỳ của khối mới chưa mở hay đã khoá, thì nhân viên sẽ không gửi lại được, nên chặn trước.
+function assertHomeOpen(c, month, code) {
+  const e = c.env(month, personOf(c, code)); if (!e.closed) return; const name = `kỳ KPI tháng ${vnMonth(month)}`;
+  throw new HttpError(409, `Nhân viên đã chuyển sang ${e.dept || 'đơn vị khác'}, nơi ${e.out ? `chưa nằm trong ${name}` : `${name} ${e.period?.status === 'LOCKED' ? 'đã khoá' : 'chưa mở'}`}, nên phiếu trả về sẽ không gửi lại được. Nhân Sự ${e.out ? 'thêm đơn vị này vào kỳ' : 'mở kỳ đó'} trước`);
+}
 const outDraft = (c, month, p, r) => c.env(month, p, r).out && (!r || r.status === 'DRAFT'); // ngoài phạm vi và chưa gửi phiếu: không liệt kê, không đếm
 const mustMe = (c) => { if (!c.mine) throw new HttpError(400, 'Tài khoản của bạn chưa gắn hồ sơ nhân viên, vui lòng báo Nhân Sự'); return c.mine; };
 const personOf = (c, code) => c.people.get(code) || { code, name: code, dept: '', jobTitle: '', active: false, user: null, block: 'HO' };
@@ -394,7 +397,11 @@ router.put('/periods/:month/:block', wrap('/periods/:month/:block', async (req, 
   hrOnly(req); const { month, block } = keyFrom(req), c = await loadContext(req), known = knownUnits(c, block), old = period.must(c.periods, month, block), want = period.find(period.update(c.periods, month, block, req.body, c.savedFlow, req.freshUser, now(), known), month, block);
   await assertNoneLost(c, old, want); let next; await changePeriods((list) => { const l = period.update(list, month, block, req.body, c.savedFlow, req.freshUser, now(), known); next = period.find(l, month, block); return l; });
   // Nhân viên vừa gửi đúng lúc đơn vị bị bỏ: trả lại phạm vi cũ, không để phiếu treo.
-  try { await assertNoneLost(c, old, next); } catch (err) { await changePeriods((list) => list.map(p => (p.month === month && p.block === block && p.depts ? { ...p, depts: old.depts ? [...new Set([...old.depts, ...p.depts])] : undefined } : p))); throw err; }
+  try { await assertNoneLost(c, old, next); } catch (err) {
+    // Đúng phạm vi vừa ghi thì trả về như cũ; đã có người sửa tiếp thì gộp cả hai.
+    await changePeriods((list) => list.map(p => (p.month === month && p.block === block && p.depts ? { ...p, depts: !old.depts ? undefined : period.sameScope(p.depts, next.depts) ? old.depts : [...new Set([...old.depts, ...p.depts])] } : p)));
+    log(req, 'KPI_PERIOD_UPDATE', `${month} ${block}`, `Sửa ${period.nameOf({ month, block })}: đã lưu hạn, giữ nguyên phạm vi vì có nhân viên vừa gửi phiếu`); if (err instanceof HttpError) err.message += '. Phạm vi giữ nguyên, hạn đã được lưu'; throw err;
+  }
   const added = next.status === 'OPEN' ? inPeriod(c, next).filter(p => !period.covers(old, p.dept)) : []; if (added.length) notify(added.map(p => p.user.username), `Đã mở kỳ KPI tháng ${vnMonth(month)}`, `Hạn lập kế hoạch ${excel.vn(next.planDue)}, hạn đánh giá ${excel.vn(next.reviewDue)}`);
   log(req, 'KPI_PERIOD_UPDATE', `${month} ${block}`, `Sửa ${period.nameOf({ month, block })}: hạn kế hoạch ${excel.vn(req.body.planDue)}, hạn đánh giá ${excel.vn(req.body.reviewDue)}${req.body.from ? ', chép lại người phê duyệt' : ''}${period.scopeText(old) === period.scopeText(next) ? '' : `, áp dụng cho ${period.scopeText(next)}`}`); res.json({ ok: true });
 }));
