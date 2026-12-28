@@ -139,6 +139,9 @@ async function finish(collection, id) {
       if (p.processType !== 'ONBOARDING' || p.status !== 'IN_PROGRESS' || p.employeeCode !== code || (p.id === id && collection === 'hrProcesses') || !(p.id === item.hrProcessId || p.startDate <= lastDay)) continue;
       const why = `Nhân viên đã nghỉ việc, ngày làm việc cuối ${vn(lastDay)}`;
       await withLockedRecordForCollection('hrProcesses', p.id, (cur) => (cur.status === 'IN_PROGRESS' ? { ...cur, status: 'CANCELLED', cancelReason: why, history: [...(cur.history || []), { action: 'CANCELLED', detail: `Tự huỷ quy trình — ${why}`, actionBy: 'system', actionByName: 'Hệ thống', actionAt: attendance.nowVN() }] } : cur));
+      // Hợp đồng nháp và phiếu Hỗ Trợ IT còn mở của quy trình đó, như khi bấm nút Huỷ.
+      for (const c of contracts) if (c.hrProcessId === p.id && c.status === 'DRAFT') await withLockedRecordForCollection('laborContracts', c.id, (cur) => (cur.status === 'DRAFT' ? laborContract.applyOnboardingCancelTermination(cur, p) : cur));
+      for (const t of await getAllForCollection('itSupportTickets')) if (t.sourceType === 'HR_PROCESS_TASK' && t.sourceId === p.id && !['DONE', 'CANCELLED'].includes(t.status)) await withLockedRecordForCollection('itSupportTickets', t.id, (cur) => require('./recordActions').closeItTicketOnHrProcessClosed(cur, p));
     }
   }
   if (lastDay < today()) await lockAccount(usernameOf(profile, item), `nghỉ việc ngày ${vn(lastDay)}`);

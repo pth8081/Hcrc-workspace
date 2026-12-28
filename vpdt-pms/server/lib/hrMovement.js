@@ -57,7 +57,7 @@ const leaverCode = (h) => h?.offboardCode || h?.endPlan?.employeeCode || '';
 // → [{ profile, stays }] cho mọi hồ sơ đã từng đi làm.
 function movements(profiles, contracts, hrProcesses) {
   const byCode = group(contracts || [], 'employeeCode'), done = (hrProcesses || []).filter(h => h.status === 'COMPLETED' || h.status === 'IN_PROGRESS');
-  left = done.filter(h => h.processType === 'OFFBOARDING' && h.status === 'COMPLETED' && dayOf(h.lastWorkingDate)), coded = group(left.filter(leaverCode).map(h => ({ h, code: leaverCode(h) })), 'code'), off = group(left.filter(h => !leaverCode(h)), 'employeeUsername'), on = group(done.filter(h => h.processType === 'ONBOARDING'), 'employeeCode');
+  const left = done.filter(h => h.processType === 'OFFBOARDING' && h.status === 'COMPLETED' && dayOf(h.lastWorkingDate)), coded = group(left.filter(leaverCode).map(h => ({ h, code: leaverCode(h) })), 'code'), off = group(left.filter(h => !leaverCode(h)), 'employeeUsername'), on = group(done.filter(h => h.processType === 'ONBOARDING'), 'employeeCode');
   // Tài khoản cũ của hồ sơ chỉ tính tới ngày đổi: sau đó có thể đã cấp cho người khác, và người đó không nhận lần nghỉ của chủ cũ.
   const oldOf = (p) => (p.accountRelinkHistory || []).flatMap(r => (off.get(r.oldUsername) || []).filter(h => r.oldUsername !== p.username && dayOf(h.lastWorkingDate) <= (vnToIso(r.relinkedAt) || '9999')));
   const owner = new Map(); for (const p of profiles || []) if (p) for (const h of oldOf(p)) owner.set(h, p);

@@ -1109,6 +1109,7 @@ function hrpEndPlanHTML(item, canManage) {
   const plan = item.endPlan, day = (d) => escapeHtml(formatDateVN(d || '')), box = (html) => `<div class="mt-2 text-xs bg-amber-50 border border-amber-200 rounded p-2">${html}</div>`;
   if (plan?.state === 'WAIT_END') return box(`⏳ Nhân viên làm việc đến hết ngày <b>${day(plan.lastDay)}</b>. Sau ngày đó hồ sơ tự chuyển "Đã nghỉ", hợp đồng đóng và tài khoản bị khoá.${canManage ? ` <button type="button" data-op="hrpCancelEndPlan" data-arg0="${item.id}" class="text-red-600 font-bold hover:underline ml-1">Rút lịch nghỉ</button>` : ''}`);
   if (plan?.state === 'WAIT_LOCK') return box(`🔒 Tài khoản sẽ tự khoá khi hết ngày <b>${day(plan.lastDay)}</b>.`);
+  if (plan?.note && item.status === 'COMPLETED') return box(`⚠️ Quy trình đã hoàn tất nhưng nhân viên không được chuyển "Đã nghỉ". Lý do: ${escapeHtml(plan.note)}.`);
   return item.accountLockedAt && item.status === 'IN_PROGRESS' ? box(`🔒 Đã qua ngày làm việc cuối (${day(item.lastWorkingDate)}): hệ thống đã khoá tài khoản. Checklist vẫn cần làm nốt.`) : '';
 }
 async function hrpCompleteTask(processId, taskId, decision) {

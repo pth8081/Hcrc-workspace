@@ -5103,7 +5103,9 @@ async function cleanupLaborContractOnOnboardingClosed(hrProcessItem, actorUser, 
   if (!hrProcessItem || hrProcessItem.processType !== 'ONBOARDING') return false;
   try {
     const list = await getAllForCollection('laborContracts');
-    const orphans = (list || []).filter(c => c.hrProcessId === hrProcessItem.id && (c.status === 'DRAFT' || c.status === 'ACTIVE') && c.endPlan?.state !== 'WAIT_END'); // đang hẹn ngày nghỉ thì để lịch đó đóng hợp đồng
+    // Đang hẹn ngày nghỉ thì để lịch đó đóng hợp đồng, trừ khi hồ sơ nháp vừa bị xoá (mã có thể cấp cho người khác).
+    const known = employeeProfile.findProfile((await getAppDataValue('employeeProfiles')) || [], hrProcessItem.employeeCode);
+    const orphans = (list || []).filter(c => c.hrProcessId === hrProcessItem.id && (c.status === 'DRAFT' || c.status === 'ACTIVE') && !(known && c.endPlan?.state === 'WAIT_END'));
     for (const orphan of orphans) {
       await withLockedRecordForCollection('laborContracts', orphan.id, (item) =>
         laborContract.applyOnboardingCancelTermination(item, hrProcessItem));
