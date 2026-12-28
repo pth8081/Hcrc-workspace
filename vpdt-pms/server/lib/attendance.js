@@ -467,7 +467,7 @@ function buildExplain(payload, flags, record, actor, shift, split = shift?.punch
   if (type === 'SUDDEN' && !flags.includes('ABSENT')) throw new HttpError(400, 'Ngày này có chấm công, không chọn Nghỉ đột xuất được');
   const prev = record?.explain;
   const manual = approvedOf(prev).filter(e => !e.plan); // phần tự điền từ đăng ký trước thì vẫn sửa tay được, gửi lại bao nhiêu lần cũng được
-  if (manual.length && explainCovers({ previous: manual }, flags, over)) throw new HttpError(409, 'Giải trình ngày này đã được duyệt');
+  if (manual.length && explainCovers({ previous: manual }, flags, over)) throw Object.assign(new HttpError(409, 'Giải trình ngày này đã được duyệt'), { notNeeded: true });
   // Đã duyệt "đi muộn" rồi mới phát sinh "thiếu giờ về": gửi bản mới, giữ bản đã duyệt để đối chiếu.
   const approved = keptApprovals(prev);
   if (approved.length) explain.previous = approved;

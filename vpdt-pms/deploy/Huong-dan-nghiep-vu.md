@@ -15835,6 +15835,20 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.29 — Giải trình công gửi duyệt một lần cho nhiều ngày (28/12/2026)
+
+- **Nhân viên** (Công & Phép → Của Tôi → Bảng Công & Giải Trình): bấm từng ngày, điền loại và lý do, bấm **💾 Lưu**. Lưu thì chưa gửi đi, quản lý chưa thấy; mở lại máy khác vẫn còn. Xong thì bấm **📨 Gửi Duyệt** một lần.
+  - Còn ngày chưa điền thì hệ thống liệt kê và hỏi lại, vẫn cho gửi. Ngày còn lại điền và gửi bổ sung khi còn hạn.
+  - Ngày đang chờ duyệt vẫn sửa được. Ngày bị từ chối thì giải trình và gửi lại. Ngày được yêu cầu bổ sung thì trả lời riêng ngày đó.
+  - Ngày đang có đơn nghỉ hoặc đăng ký chờ duyệt, hay có tình trạng mới sau lúc điền (ví dụ lúc điền là đi muộn, sau đó thiếu thêm giờ về) thì chưa gửi, hệ thống báo rõ và giữ phần đã điền.
+  - Đã lưu mà không bấm gửi thì hết hạn vẫn tính là chưa giải trình. Thông báo nhắc buổi sáng có ghi số ngày đã điền nhưng chưa gửi.
+- **Quản lý và Nhân Sự duyệt**: mỗi người mỗi tháng là một phiếu. Mỗi ngày chọn Duyệt, Bổ Sung hoặc Từ Chối (hai lựa chọn sau phải ghi lý do) hoặc Để Sau, rồi bấm **✅ Phê Duyệt** một lần. Mặc định là Duyệt, riêng ngày đang chờ nhân viên bổ sung thì mặc định Để Sau. Nút **⛔ Từ Chối** từ chối mọi ngày trong phiếu, có hỏi lý do. Mỗi lần gửi hoặc duyệt chỉ báo một thông báo gộp.
+- Đăng ký trước đi muộn, về sớm vẫn gửi và duyệt từng đơn như cũ.
+- **Mọi module**: nút và thông báo sau khi duyệt không ghi "Ký Điện Tử" nữa, chỉ còn Duyệt, Phê Duyệt, Xác Nhận hoặc tên bước. Bấm duyệt vẫn là ký điện tử như trước; chữ ký, thời gian và mã xác thực vẫn hiện ở lịch sử duyệt và phiếu in.
+- Sửa lỗi hai ô Giờ Đến Thực Tế và Giờ Về Thực Tế đè lên nhau trên iPhone.
+
+**Triển khai**: copy code, chạy `sql/schema.sql` một lần (thêm bảng `AttendanceExplainDrafts`), rồi `pm2 restart`. **Phải chạy `schema.sql` trước khi khởi động lại**: chưa có bảng này thì nhân viên không giải trình được ngày mới nào, các phần khác vẫn chạy. Giải trình đang chờ duyệt từ bản cũ giữ nguyên, hiện trong phiếu tháng của người duyệt.
+
 ## v33.28 — Duyệt công phép chỉ theo Quy Trình Duyệt; tick module là nhân viên dùng được ngay (28/12/2026)
 
 - **Một quy tắc duyệt công phép: có tên trong Quy Trình Duyệt thì được duyệt, không có thì không.** Áp dụng cho nghỉ phép, nghỉ bù, giải trình công, đi muộn về sớm, làm thêm và đổi ca. Người duyệt chỉ cần vào được module Công & Phép. KPI đã theo quy tắc này từ trước.

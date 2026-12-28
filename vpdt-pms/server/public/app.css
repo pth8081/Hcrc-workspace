@@ -944,5 +944,14 @@ button:disabled { opacity: .55; filter: grayscale(.25); cursor: not-allowed; }
 
 /* v33.26: lịch công và bảng công, ngày cần giải trình viền đỏ đậm (viền chung của trang nhạt màu nên phải đặt riêng). */
 .hac-day-need { border: 2px solid #dc2626 !important; }
+.hac-day-draft { border: 2px dashed #d97706 !important; }
+#hacSelfAttendanceBody tr.hac-row-draft > td:first-child { box-shadow: inset 4px 0 0 #d97706; }
+/* Safari trên iPhone cho ô giờ một bề rộng tối thiểu riêng, hai ô cạnh nhau bị đè lên nhau. */
+.hac-time-pair > * { min-width: 0; }
+.hac-time-pair input { -webkit-appearance: none; appearance: none; min-width: 0; max-width: 100%; min-height: 34px; box-sizing: border-box; background-color: #fff; }
+/* Thanh gửi duyệt cả tháng luôn thấy khi cuộn bảng công. */
+#hacSelfSendBar:not(:empty) { position: sticky; bottom: 0; z-index: 20; }
+@media (max-width: 767px) { #hacSelfSendBar:not(:empty) { bottom: 22px; } }
 .hac-day-late { border: 2px dashed #94a3b8 !important; }
 #hacSelfAttendanceBody tr.hac-row-need > td:first-child { box-shadow: inset 4px 0 0 #dc2626; }
+@media (max-width: 767px) { #hacExplainMonths button { min-height: 38px; } #hacExplainMonths select, #hacExplainMonths td input { width: 100%; min-height: 38px; font-size: 16px; } } /* v33.29: nút duyệt phiếu tháng đủ to để bấm trên điện thoại */

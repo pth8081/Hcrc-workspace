@@ -47,6 +47,7 @@ module.exports = function createWorld({ appData, collections }) {
       .map(p => ({ EmployeeCode: p.code, StoreCode: p.store, PunchAt: p.at, Status: p.status || 'Đã xác định đầy đủ' }));
   } });
   w.punchTable = require('./_attendancePunchStoreStub')();
+  w.drafts = require('./_explainDraftStoreStub')();
   w.sync = require('../jobs/attendanceClockSync').runAttendanceSync;
   const router = require('../routes/attendanceBoard');
   w.start = async () => {

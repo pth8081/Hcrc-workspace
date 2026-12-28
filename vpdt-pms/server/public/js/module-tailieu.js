@@ -1061,7 +1061,7 @@ function buildLicenseRowHTML(item, { versionCount = 0, isExpanded = false, isChi
           const secondaryOptions = [];
           let primaryBtnHTML;
           if (canApprove && item.status === 'PENDING') {
-            primaryBtnHTML = `<button data-op="runLicenseAction" data-arg0="${item.id}" data-arg1="approve" class="px-2 py-1 bg-emerald-600 text-white rounded text-xs hover:bg-emerald-700 font-semibold" title="Phê duyệt giấy phép">✅ Duyệt & Ký Điện Tử</button>`;
+            primaryBtnHTML = `<button data-op="runLicenseAction" data-arg0="${item.id}" data-arg1="approve" class="px-2 py-1 bg-emerald-600 text-white rounded text-xs hover:bg-emerald-700 font-semibold" title="Phê duyệt giấy phép">✅ Duyệt</button>`;
             if (!infoRequestOpen('licenses', item)) secondaryOptions.push({ value: 'askInfo', label: '📝 Yêu cầu bổ sung' });
             secondaryOptions.push({ value: 'reject', label: '❌ Từ chối' });
             secondaryOptions.push({ value: 'view', label: '📋 Chi tiết' });
@@ -1773,8 +1773,7 @@ function approveDoc(docId) {
   showConfirmModal({
     title: 'Xác Nhận Phê Duyệt',
     bodyHTML: `Bạn có chắc chắn muốn <b>phê duyệt</b> tài liệu "${escapeHtml(doc.title)}" (${escapeHtml(doc.code)}) không?${buildApproveCommentFieldHTML()}`,
-    // APPROVAL_SIGN_SUFFIX (core.js) — xem chú thích ở resolveStepActionLabel()/APPROVAL_SIGN_SUFFIX.
-    confirmLabel: 'Phê Duyệt' + APPROVAL_SIGN_SUFFIX,
+    confirmLabel: 'Phê Duyệt',
     onConfirm: () => withApprovalAuth(() => approveDocConfirmed(docId, readApproveCommentInput()))
   });
 }
@@ -1796,7 +1795,7 @@ async function approveDocConfirmed(docId, comment) {
 
   let msg = '✅ Đã ghi nhận phê duyệt của bạn!';
   if (transition.type === 'COMPLETED') {
-    msg = '✅ Phê duyệt tài liệu thành công (đã ký điện tử)!';
+    msg = '✅ Phê duyệt tài liệu thành công!';
     notifyUsersByEmail('DOC', 'NOTIFY_APPROVED', updatedDoc.code, [updatedDoc.uploader],
       `[VPDT] Tài liệu ${updatedDoc.code} đã được phê duyệt`,
       `Tài liệu "${updatedDoc.title}" (${updatedDoc.code}) của bạn đã được phê duyệt hoàn tất.`);
@@ -1812,7 +1811,7 @@ async function approveDocConfirmed(docId, comment) {
         }));
     }
   } else if (transition.type === 'PARTIAL_APPROVE') {
-    msg = '✅ Đã ghi nhận phê duyệt của bạn (đã ký điện tử) — đang chờ các đồng phê duyệt còn lại ở bước này.';
+    msg = '✅ Đã ghi nhận phê duyệt của bạn — đang chờ các đồng phê duyệt còn lại ở bước này.';
   }
 
   logSystemAction('DOC', 'APPROVE_DOC', `Phê duyệt tài liệu [${updatedDoc.code}] thành công.`, 'SUCCESS', updatedDoc.code);

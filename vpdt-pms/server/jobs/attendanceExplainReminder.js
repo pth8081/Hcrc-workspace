@@ -9,6 +9,7 @@ const { getAllForCollection } = require('../lib/recordStore');
 const { findLockedPayrollPeriodForDate } = require('../lib/payroll');
 const attendance = require('../lib/attendance');
 const board = require('../lib/attendanceBoard');
+const { listDrafts, purgeDrafts } = require('../lib/explainDraftStore');
 const { STATE_KEY: SYNC_KEY } = require('./attendanceClockSync');
 
 const STATE_KEY = 'attendanceExplainReminder', FROM_HOUR = 8, MAX_LINES = 5, FRESH_MS = 30 * 60 * 1000;
@@ -17,11 +18,11 @@ const vn = (day) => day.split('-').reverse().slice(0, 2).join('/');
 
 // rows: các ngày NEED của một người ; sent: { 'mã|ngày': 1 } đã nhắc lần đầu. Chỉ liệt kê ngày chưa nhắc và ngày tới hạn cuối, ngày khác chỉ đếm. → null khi hôm nay không có gì mới để nhắc.
 const keyOf = (r) => `${r.employeeCode}|${r.workDate}`, WAIT_DAYS = 3;
-function messageFor(rows, sent, today, hoConfig) {
+function messageFor(rows, sent, today, hoConfig, drafted = new Set()) {
   const until = (r) => board.explainUntil(r.workDate, hoConfig), last = (r) => today >= until(r), // hôm nay là ngày cuối còn gửi được
     show = rows.filter(r => !sent[keyOf(r)] || last(r)).sort((a, b) => a.workDate.localeCompare(b.workDate)); if (!show.length) return null;
-  const lines = show.slice(0, MAX_LINES).map(r => `${vn(r.workDate)}: ${r.statusText} (hạn ${last(r) ? 'hôm nay' : vn(until(r))})`), more = rows.length - lines.length;
-  return { title: show.some(last) ? 'Hôm nay là hạn cuối giải trình công' : 'Bạn có ngày công cần giải trình', message: `${lines.join('; ')}.${more ? ` Còn ${more} ngày khác đang chờ giải trình.` : ''} Bấm để giải trình.`, link: `/hrAttendance/self?m=${show[0].workDate.slice(0, 7)}` };
+  const lines = show.slice(0, MAX_LINES).map(r => `${vn(r.workDate)}: ${r.statusText} (hạn ${last(r) ? 'hôm nay' : vn(until(r))})`), more = rows.length - lines.length, filled = rows.filter(r => drafted.has(keyOf(r))).length;
+  return { title: show.some(last) ? 'Hôm nay là hạn cuối giải trình công' : 'Bạn có ngày công cần giải trình', message: `${lines.join('; ')}.${more ? ` Còn ${more} ngày khác đang chờ giải trình.` : ''}${filled ? ` ${filled} ngày đã điền nhưng chưa gửi, nhớ bấm Gửi Duyệt.` : ''} Bấm để giải trình.`, link: `/hrAttendance/self?m=${show[0].workDate.slice(0, 7)}` };
 }
 // Nghi máy chấm công mất mạng: trong cùng một ngày, từ 3 người và quá nửa của một phòng, một nơi chấm, một ca, một buổi vào ca hoặc cả đơn vị cùng thiếu giờ chấm hay không chấm gì.
 // Đơn vị hoặc buổi chỉ có 2 người thì cả hai cùng thiếu mới nghi. Xét theo ca và buổi vì ca sáng đủ giờ không nói gì về ca chiều, và ca chiều có thể xếp lệch giờ mỗi người một mẫu.
@@ -55,9 +56,13 @@ async function runExplainReminder(now = new Date()) {
     return { lastDay: today, sent: keep };
   });
   if (!sent) return { skipped: 'đã nhắc hôm nay' };
+  // Đọc, dọn phần đã điền bị lỗi thì vẫn nhắc bình thường.
+  const all = [...need.values()].flat(), span = all.map(r => r.workDate).sort(), flagsOf = new Map(all.map(r => [keyOf(r), r.flags])), warn = (err) => { console.error('⛔ Nhắc giải trình: không đọc được phần đã điền —', err.message); return []; };
+  const drafted = new Set((span.length ? await listDrafts({ from: span[0], to: span.at(-1) }).catch(warn) : []).filter(x => flagsOf.has(keyOf(x)) && !board.draftStale(x.draft, flagsOf.get(keyOf(x)))).map(keyOf));
+  await purgeDrafts(shiftDay(today, -100)).catch(warn);
   let count = 0;
   for (const e of staff) {
-    const msg = need.has(e.code) && messageFor(need.get(e.code), sent, today, hoConfig); if (!msg) continue;
+    const msg = need.has(e.code) && messageFor(need.get(e.code), sent, today, hoConfig, drafted); if (!msg) continue;
     try { await notifyUsers([e.username], 'EXPLAIN', msg.title, msg.message, msg.link); count++; } catch (err) { console.error(`⛔ Nhắc giải trình: không gửi được cho ${e.code} —`, err.message); }
   }
   if (count) console.log(`✅ Nhắc giải trình công: đã gửi ${count} nhân viên.`);

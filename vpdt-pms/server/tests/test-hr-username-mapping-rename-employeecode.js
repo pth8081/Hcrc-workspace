@@ -27,6 +27,8 @@ function stubModule(relPath, exportsObj) {
   return exportsObj;
 }
 
+require('./_explainDraftStoreStub')();
+
 async function main() {
   const run = createRunner();
 

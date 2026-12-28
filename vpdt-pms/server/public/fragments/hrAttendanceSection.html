@@ -60,6 +60,7 @@
               <p id="hacSelfAttendanceEmpty" class="text-center text-gray-500 text-xs py-4"></p>
             </div>
             <p id="hacSelfBoardNote" class="text-[11px] text-gray-600"></p>
+            <div id="hacSelfSendBar"></div>
           </div>
 
           <div data-pane="OVERTIME" class="space-y-3">
@@ -162,7 +163,9 @@
             <h3 class="font-bold text-sm text-gray-800">✍️ Giải Trình Công Chờ Bạn Duyệt</h3>
             <button type="button" data-op="loadHacPendingExplains" class="border rounded px-3 py-1.5 text-sm bg-white hover:bg-gray-50 font-semibold text-gray-700 whitespace-nowrap">🔄 Làm Mới</button>
           </div>
-          <div class="overflow-x-auto">
+          <div id="hacExplainMonths" class="space-y-3"></div>
+          <div id="hacPlanPendingWrap" class="overflow-x-auto">
+            <h4 class="font-bold text-xs text-gray-800 mb-1">⏰ Đăng Ký Đi Muộn, Về Sớm</h4>
             <table class="w-full text-xs">
               <thead><tr class="border-b bg-gray-50">
                 <th class="p-2 text-left">Nhân Viên</th><th class="p-2 text-left">Ngày</th><th class="p-2 text-left">Ca</th><th class="p-2 text-left">Đến – Về</th>
@@ -170,8 +173,8 @@
               </tr></thead>
               <tbody id="hacExplainBody"></tbody>
             </table>
-            <p id="hacExplainEmpty" class="text-center text-gray-500 text-xs py-4"></p>
           </div>
+          <p id="hacExplainEmpty" class="text-center text-gray-500 text-xs py-4"></p>
           <p class="text-[11px] text-gray-600">Duyệt <b>Quên chấm công</b>, <b>Công tác ngoài</b>: tính đủ công ngày đó. Duyệt đi muộn, về sớm, nghỉ đột xuất, lý do khác: chỉ ghi nhận lý do.</p>
         </div>
       </div>
