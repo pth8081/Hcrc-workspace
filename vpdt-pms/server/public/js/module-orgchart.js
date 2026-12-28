@@ -45,13 +45,6 @@ async function orgChartApiCall(method, path, body) {
 // ===== Khởi động module khi vào tab "Cơ Cấu Tổ Chức" (renderOrgChartModule(), gọi từ core.js
 // _dispatchTabRender()) — luôn tải LẠI danh sách version mới nhất từ server (không cache lâu dài, dữ
 // liệu do nhiều admin cùng sửa). =====
-// Chưa có phiên bản cây ('EMPTY') hoặc chưa tải được ('ERROR'): Cấu Hình Đánh Giá KPI không phụ thuộc cây nên vẫn mở được; tab Định Biên hiện khối tạo cây hoặc câu báo lỗi.
-let _ocTreeBlock = null;
-function openOrgChartWithoutTree(block) {
-  _ocTreeBlock = block;
-  document.getElementById('orgChartSubTabsWrap').classList.remove('hidden');
-  setOrgChartSubTab(activeOrgChartSubTab);
-}
 async function renderOrgChartModule() {
   // Danh sách gợi ý tài khoản dùng chung: Cơ Cấu Tổ Chức có thể là module đầu tiên mở trong phiên.
   populateSystemUsersDatalist();
@@ -60,10 +53,10 @@ async function renderOrgChartModule() {
     data = await orgChartApiCall('GET', '/api/org-chart/versions');
   } catch (err) {
     document.getElementById('orgChartTreeContainer').innerHTML = `<p class="text-xs text-red-600">⛔ ${escapeHtml(err.message)}</p>`;
-    if (!_ocVersions.length && hasModuleAccess(currentUser, 'orgChartKpi')) openOrgChartWithoutTree('ERROR');
+    if (!_ocVersions.length) document.getElementById('orgChartTreeView').classList.remove('hidden'); // chưa mở được lần nào thì khung chứa câu báo còn ẩn
     return;
   }
-  _ocVersions = data.versions || []; _ocTreeBlock = null;
+  _ocVersions = data.versions || [];
 
   const bootstrapWrap = document.getElementById('orgChartBootstrapWrap');
   const versionBarWrap = document.getElementById('orgChartVersionBarWrap');
@@ -73,9 +66,7 @@ async function renderOrgChartModule() {
     versionBarWrap.classList.add('hidden');
     subTabsWrap.classList.add('hidden');
     document.getElementById('orgChartTreeView').classList.add('hidden');
-    document.getElementById('orgChartKpiView').classList.add('hidden');
     document.getElementById('orgChartDiagramView').classList.add('hidden');
-    if (hasModuleAccess(currentUser, 'orgChartKpi')) openOrgChartWithoutTree('EMPTY');
     return;
   }
   bootstrapWrap.classList.add('hidden');
@@ -173,13 +164,12 @@ async function loadOrgChartCurrentVersion(id) {
   badge.innerText = BADGE_TXT[_ocCurrentVersion.status] || _ocCurrentVersion.status;
 }
 
-// ===== Sub-tab TREE / DIAGRAM / KPI =====
+// ===== Sub-tab TREE / DIAGRAM =====
 function setOrgChartSubTab(subTab) {
-  // Mục 0 (10/2026): AND thêm checkbox orgChartTree/Diagram/Kpi.
+  // Mục 0 (10/2026): AND thêm checkbox orgChartTree/Diagram.
   const canTree = hasModuleAccess(currentUser, 'orgChartTree');
-  const canDiagram = hasModuleAccess(currentUser, 'orgChartDiagram') && !_ocTreeBlock;
-  const canKpi = hasModuleAccess(currentUser, 'orgChartKpi');
-  const ocTabOrder = [['TREE', canTree], ['DIAGRAM', canDiagram], ['KPI', canKpi]];
+  const canDiagram = hasModuleAccess(currentUser, 'orgChartDiagram');
+  const ocTabOrder = [['TREE', canTree], ['DIAGRAM', canDiagram]];
   const curOcTab = ocTabOrder.find(([k]) => k === subTab);
   if (!curOcTab || !curOcTab[1]) {
     // LỖI ĐÃ VÁ (rà soát v24.74→v24.81, 11/2026, mức Cao — cùng lớp "stuck-fallback" đã vá ở
@@ -191,19 +181,14 @@ function setOrgChartSubTab(subTab) {
     subTab = fallback ? fallback[0] : null;
   }
   activeOrgChartSubTab = subTab;
-  document.getElementById('orgChartTreeView').classList.toggle('hidden', subTab !== 'TREE' || _ocTreeBlock === 'EMPTY');
+  document.getElementById('orgChartTreeView').classList.toggle('hidden', subTab !== 'TREE');
   document.getElementById('orgChartDiagramView').classList.toggle('hidden', subTab !== 'DIAGRAM');
-  document.getElementById('orgChartKpiView').classList.toggle('hidden', subTab !== 'KPI');
-  document.getElementById('orgChartVersionBarWrap').classList.toggle('hidden', subTab === 'KPI' || !!_ocTreeBlock); // cấu hình KPI không theo phiên bản cây
-  document.getElementById('orgChartBootstrapWrap').classList.toggle('hidden', !(_ocTreeBlock === 'EMPTY' && subTab === 'TREE'));
   const activeCls = 'px-2.5 py-1.5 rounded text-xs font-bold bg-teal-700 text-white';
   const inactiveCls = 'px-2.5 py-1.5 rounded text-xs font-bold bg-gray-200 text-gray-700 hover:bg-gray-300';
   document.getElementById('btnOrgChartSubTree').className = (subTab === 'TREE' ? activeCls : inactiveCls) + (canTree ? '' : ' hidden');
   document.getElementById('btnOrgChartSubDiagram').className = (subTab === 'DIAGRAM' ? activeCls : inactiveCls) + (canDiagram ? '' : ' hidden');
-  document.getElementById('btnOrgChartSubKpi').className = (subTab === 'KPI' ? activeCls : inactiveCls) + (canKpi ? '' : ' hidden');
-  if (subTab === 'TREE') { if (!_ocTreeBlock) renderOrgChartTree(); }
+  if (subTab === 'TREE') renderOrgChartTree();
   else if (subTab === 'DIAGRAM') renderOrgChartDiagramTab();
-  else if (subTab === 'KPI') loadKpiFlow(); // module-conghop-quytrinh.js, không phụ thuộc phiên bản cây
 }
 
 // ===== Suy diễn hiển thị/occupant — mirror ĐÚNG lib/orgChart.js (buildNodeDisplayName()/

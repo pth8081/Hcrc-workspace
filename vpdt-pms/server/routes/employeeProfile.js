@@ -1166,9 +1166,11 @@ router.patch('/by-code/:employeeCode', async (req, res) => {
         : onboardingQueueBypassTier === 'PROCESS_MANAGER'
           ? employeeProfile.ONBOARDING_QUEUE_EDITABLE_FIELDS_PROCESS_MANAGER
           : employeeProfile.ONBOARDING_QUEUE_EDITABLE_FIELDS;
+      let droppedElsewhere = null; // hồ sơ của mình: kiêm nhiệm người khác đã gỡ ở màn Phân Quyền mà hồ sơ còn ghi, lưu lại hồ sơ không được đưa trở lại tài khoản
       // Tự thêm kiêm nhiệm cho chính mình cần quyền riêng; giữ hoặc gỡ dòng đang có thì không cần (lib/positionLevel.js).
       if (profile.username && profile.username === req.freshUser.username && allowed.includes('secondaryPositions') && Array.isArray(req.body?.secondaryPositions)) {
-        const held = new Set((profile.secondaryPositions || []).map(p => p.positionKey)), levels = levelsOf({ ...catalogAppData, employeeProfiles: list });
+        const held = new Set((profile.secondaryPositions || []).map(p => p.positionKey)), levels = levelsOf({ ...catalogAppData, employeeProfiles: list }), pair = (p) => `${p.jobTitle}|${p.dept || ''}`, onAccount = new Set((req.freshUser.secondaryPositions || []).filter(Boolean).map(pair));
+        droppedElsewhere = new Set((profile.secondaryPositions || []).filter(p => !onAccount.has(pair(p))).map(p => p.positionKey));
         overNote = assertSelfAssign(req.freshUser, req.body.secondaryPositions.filter(p => p?.positionKey && !held.has(String(p.positionKey).trim())).map(p => ({ label: (applied?.nodes || []).find(n => n.positionKey === p.positionKey)?.jobTitle || p.positionKey, grade: levels.ofKey(String(p.positionKey).trim()) })), levels);
       }
       employeeProfile.applyProfileEdit(profile, req.body, allowed, req.freshUser.username, req.freshUser.name, {
@@ -1197,7 +1199,7 @@ router.patch('/by-code/:employeeCode', async (req, res) => {
       // phát hiện khi người dùng hỏi lại "sửa ở đây có update ngược Hồ Sơ Nhân Sự không" (ngược lại,
       // CHIỀU NÀY vẫn giữ nguyên như cũ: HR sửa khối Kiêm Nhiệm ở Hồ Sơ Nhân Sự vẫn đồng bộ xuống NGAY).
       if (req.body && 'secondaryPositions' in req.body && profile.username) {
-        syncSecondaryPositions = { username: profile.username, secondaryPositions: (profile.secondaryPositions || []).map(sp => ({ jobTitle: sp.jobTitle, dept: sp.dept || '', source: 'HR_PROFILE' })) };
+        syncSecondaryPositions = { username: profile.username, secondaryPositions: (profile.secondaryPositions || []).filter(sp => !droppedElsewhere?.has(sp.positionKey)).map(sp => ({ jobTitle: sp.jobTitle, dept: sp.dept || '', source: 'HR_PROFILE' })) };
       }
       // syncAccountContact (12/2026, phản hồi TRỰC TIẾP người dùng: "không đồng bộ từ VPDT mà tôi yêu cầu
       // đồng bộ 2 trường email và SĐT từ hồ sơ NS hoặc Onboarding sang [tài khoản VPDT]") — CHIỀU NGƯỢC
@@ -1339,10 +1341,10 @@ router.post('/by-code/:employeeCode/link-account', async (req, res) => {
     const appData = await getAllAppData();
     const account = (appData.users || []).find(u => u.username === username && u.active !== false);
     if (!account) return res.status(400).json({ error: 'Không tìm thấy tài khoản VPDT này (hoặc đã bị khoá)' });
-    let updated;
+    let updated, overNote = '';
     await withLockedAppDataValue('employeeProfiles', (list) => {
       updated = employeeProfile.linkAccount(list, req.params.employeeCode, username, req.freshUser.username);
-      if (username === req.freshUser.username) { const levels = levelsOf({ ...appData, employeeProfiles: list }), held = new Set((account.secondaryPositions || []).filter(Boolean).map(p => `${p.jobTitle}|${p.dept || ''}`)); assertSelfAssign(req.freshUser, (updated.secondaryPositions || []).filter(p => !held.has(`${p.jobTitle}|${p.dept || ''}`)).map(p => ({ label: p.jobTitle, grade: levels.ofKey(p.positionKey) })), levels); } // hồ sơ mang sẵn kiêm nhiệm
+      if (username === req.freshUser.username) { const levels = levelsOf({ ...appData, employeeProfiles: list }), held = new Set((account.secondaryPositions || []).filter(Boolean).map(p => `${p.jobTitle}|${p.dept || ''}`)); overNote = assertSelfAssign(req.freshUser, (updated.secondaryPositions || []).filter(p => !held.has(`${p.jobTitle}|${p.dept || ''}`)).map(p => ({ label: p.jobTitle, grade: levels.ofKey(p.positionKey) })), levels); } // hồ sơ mang sẵn kiêm nhiệm
       return list;
     });
     // LỖI ĐÃ VÁ (rà soát chuyên sâu đợt 3, 9/2026): nếu hồ sơ đã được gán Chức Vụ TRƯỚC KHI liên kết tài
@@ -1379,7 +1381,7 @@ router.post('/by-code/:employeeCode/link-account', async (req, res) => {
       ));
     }
     await syncLaborContractsEmployeeUsername(updated.employeeCode, username, `POST /api/hr-profile/by-code/${req.params.employeeCode}/link-account`);
-    logHrProfileAction(req, 'LINK_ACCOUNT', req.params.employeeCode, `Liên kết hồ sơ [${req.params.employeeCode}] với tài khoản "${username}"`);
+    logHrProfileAction(req, 'LINK_ACCOUNT', req.params.employeeCode, `Liên kết hồ sơ [${req.params.employeeCode}] với tài khoản "${username}"${overNote ? `. ${overNote}` : ''}`);
     res.json({ ok: true, profile: updated });
   } catch (err) { sendCatchError(res, err, `POST /api/hr-profile/by-code/${req.params.employeeCode}/link-account`); }
 });
@@ -1398,10 +1400,10 @@ router.post('/by-code/:employeeCode/relink-account', async (req, res) => {
     const appData = await getAllAppData();
     const account = (appData.users || []).find(u => u.username === username && u.active !== false);
     if (!account) return res.status(400).json({ error: 'Không tìm thấy tài khoản VPDT này (hoặc đã bị khoá)' });
-    let updated;
+    let updated, overNote = '';
     await withLockedAppDataValue('employeeProfiles', (list) => {
       updated = employeeProfile.relinkAccount(list, req.params.employeeCode, username, req.freshUser.username, req.freshUser.name);
-      if (username === req.freshUser.username) { const levels = levelsOf({ ...appData, employeeProfiles: list }), held = new Set((account.secondaryPositions || []).filter(Boolean).map(p => `${p.jobTitle}|${p.dept || ''}`)); assertSelfAssign(req.freshUser, (updated.secondaryPositions || []).filter(p => !held.has(`${p.jobTitle}|${p.dept || ''}`)).map(p => ({ label: p.jobTitle, grade: levels.ofKey(p.positionKey) })), levels); } // hồ sơ mang sẵn kiêm nhiệm
+      if (username === req.freshUser.username) { const levels = levelsOf({ ...appData, employeeProfiles: list }), held = new Set((account.secondaryPositions || []).filter(Boolean).map(p => `${p.jobTitle}|${p.dept || ''}`)); overNote = assertSelfAssign(req.freshUser, (updated.secondaryPositions || []).filter(p => !held.has(`${p.jobTitle}|${p.dept || ''}`)).map(p => ({ label: p.jobTitle, grade: levels.ofKey(p.positionKey) })), levels); } // hồ sơ mang sẵn kiêm nhiệm
       return list;
     });
     // secondaryPositions (11/2026) — xem chú thích đầy đủ ở route link-account phía trên (chỉ ghi đè
@@ -1424,7 +1426,7 @@ router.post('/by-code/:employeeCode/relink-account', async (req, res) => {
       ));
     }
     await syncLaborContractsEmployeeUsername(updated.employeeCode, username, `POST /api/hr-profile/by-code/${req.params.employeeCode}/relink-account`);
-    logHrProfileAction(req, 'RELINK_ACCOUNT', req.params.employeeCode, `Đổi tài khoản liên kết hồ sơ [${req.params.employeeCode}] sang "${username}"`);
+    logHrProfileAction(req, 'RELINK_ACCOUNT', req.params.employeeCode, `Đổi tài khoản liên kết hồ sơ [${req.params.employeeCode}] sang "${username}"${overNote ? `. ${overNote}` : ''}`);
     res.json({ ok: true, profile: updated });
   } catch (err) { sendCatchError(res, err, `POST /api/hr-profile/by-code/${req.params.employeeCode}/relink-account`); }
 });

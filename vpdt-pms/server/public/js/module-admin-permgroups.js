@@ -781,7 +781,6 @@ const PERM_KEY_VN_LABELS = {
   "moduleAccess.officeSuaChua": "Quyền Vào Module — Tổng Hợp > Sửa Chữa",
   "moduleAccess.orgChart": "Quyền Vào Module — Nhân Sự > Cơ Cấu Tổ Chức",
   "moduleAccess.orgChartDiagram": "Quyền Vào Module — Nhân Sự > Cơ Cấu Tổ Chức > Sơ Đồ",
-  "moduleAccess.orgChartKpi": "Quyền Vào Module — Nhân Sự > Cơ Cấu Tổ Chức > KPI",
   "moduleAccess.orgChartTree": "Quyền Vào Module — Nhân Sự > Cơ Cấu Tổ Chức > Cây",
   // Mục 0 (10/2026): "payment" TRƯỚC ĐÂY vắng mặt khỏi BUSINESS_MODULES — xem chú thích đầy đủ tại entry
   // 'payment' trong BUSINESS_MODULES (core.js)/canAccessPaymentModule().

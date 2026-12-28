@@ -936,3 +936,8 @@ button:disabled { opacity: .55; filter: grayscale(.25); cursor: not-allowed; }
   .hws-cards tbody td[colspan] { padding-left: 0; }
   .hws-cards tbody td[colspan]::before { content: none; }
 }
+/* v33.25: trên điện thoại dòng bản quyền và số phiên bản ghim ở đáy đè lên chữ của trang. Đặt dải nền phía sau chúng và chừa chỗ cuối trang. */
+@media (max-width: 767px) {
+  body:has(#mobileTopBar:not(.hidden))::after { content: ''; position: fixed; left: 0; right: 0; bottom: 0; height: 22px; background: #f1f5f9; border-top: 1px solid #e2e8f0; z-index: 9; pointer-events: none; }
+  body:has(#mobileTopBar:not(.hidden)) { padding-bottom: 28px; }
+}

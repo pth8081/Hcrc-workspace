@@ -453,7 +453,7 @@ function computeEmployeePayslip(employeeCode, period, appData, rateConfig) {
     contractId: contract.id, dept: contract.dept || workModelInfo.dept || null, workModel: workModelInfo.workModel,
     workDays, standardDays, unpaidDays, bhxhDays,
     // Hồ sơ "Nghỉ dài hạn" mà đơn nghỉ không trừ đủ tháng: lương vẫn tính phần còn lại, kế toán phải xác nhận trước khi gửi duyệt (v33.24).
-    ...(profile?.status === 'ON_LEAVE' && unpaidDays + bhxhDays < standardDays ? { longLeave: { detail: profile.currentWorkStatusDetail || '', from: profile.currentWorkStatusFrom || '', to: profile.currentWorkStatusTo || '', offDays: unpaidDays + bhxhDays, standardDays } } : {}),
+    ...(profile?.status === 'ON_LEAVE' && unpaidDays + bhxhDays < standardDays ? { longLeave: { from: profile.currentWorkStatusFrom || '', to: profile.currentWorkStatusTo || '', offDays: unpaidDays + bhxhDays, standardDays } } : {}),
     details, grossIncome: Math.round(grossIncome), totalDeduction: Math.round(totalDeduction),
     netPay: Math.round(grossIncome - totalDeduction)
   };

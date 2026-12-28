@@ -4770,8 +4770,8 @@ async function syncLaborContractOnHrTaskEvent(hrProcessItem, taskId, actorUser, 
       }
     } else if (task.templateId === 15 && task.decision) {
       const list = await getAllForCollection('laborContracts');
-      const contract = laborContract.findLatestContractForProcess(list, hrProcessItem.id);
-      if (!contract) return;
+      const contract = laborContract.findProbationToDecide(list, hrProcessItem);
+      if (!contract || (task.decision !== 'TERMINATE' && contract.status !== 'ACTIVE' && laborContract.findActiveContractByEmployeeCode(list, hrProcessItem.employeeCode))) return; // đã ký chính thức bằng tay từ trước
       let nextPayload = null;
       await withLockedRecordForCollection('laborContracts', contract.id, (item) => {
         const result = laborContract.applyPostProbationDecision(item, task.decision, list, actorUser?.username);
@@ -6755,6 +6755,8 @@ async function handleTerminateProbation(req, res, contractId, logRouteLabel) {
     if (!peekTarget) throw new HttpError(404, 'Không tìm thấy hợp đồng lao động');
 
     const result = await withAppLock(`labor_contract_terminate_probation:${peekTarget.employeeCode}`, async () => {
+      // Thử trên bản sao trước: hồ sơ Nháp hay đã nghỉ thì báo ngay, không để hợp đồng đóng mà hồ sơ không đổi.
+      employeeProfile.terminateProbationProfile(structuredClone((await getAppDataValue('employeeProfiles')) || []), peekTarget.employeeCode, reason, freshUser.username, freshUser.name);
       const terminatedContract = await withLockedRecordForCollection('laborContracts', contractId, (item) => {
         laborContract.assertNotSelfDecidingLaborContract(freshUser, item);
         const done = laborContract.terminateProbationContract(item, reason, freshUser.username);

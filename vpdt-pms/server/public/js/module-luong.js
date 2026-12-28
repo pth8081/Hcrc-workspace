@@ -273,7 +273,7 @@ async function hrpDeletePeriod(id) {
 }
 
 // Người hồ sơ "Nghỉ dài hạn" mà vẫn có lương (v33.24).
-const hrpLongLeaveLines = (list) => list.slice(0, 20).map(s => { const x = s.longLeave || s; return `- ${s.employeeCode}${x.detail ? ` (${x.detail}${x.from ? ` từ ${formatDateVN(x.from)}` : ''})` : ''}: đơn nghỉ mới trừ ${Number(x.offDays).toLocaleString('vi-VN')}/${Number(x.standardDays).toLocaleString('vi-VN')} công`; }).join('\n') + (list.length > 20 ? `\n... và ${list.length - 20} người khác` : '');
+const hrpLongLeaveLines = (list) => list.slice(0, 20).map(s => { const x = s.longLeave || s; return `- ${s.employeeCode}${x.from ? ` (nghỉ từ ${formatDateVN(x.from)})` : ''}: đơn nghỉ mới trừ ${Number(x.offDays).toLocaleString('vi-VN')}/${Number(x.standardDays).toLocaleString('vi-VN')} công`; }).join('\n') + (list.length > 20 ? `\n... và ${list.length - 20} người khác` : '');
 async function hrpSubmit(id) {
   let confirmLongLeave = false;
   try {

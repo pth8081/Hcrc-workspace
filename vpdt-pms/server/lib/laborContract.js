@@ -260,10 +260,19 @@ function nextContractTypeAndRenewal(prevType, prevRenewalIndex) {
 // Trả về { closedContract, nextContractPayload } — closedContract là contract đã mutate tại chỗ (đóng
 // lại), nextContractPayload là bản ghi MỚI cần insert (null nếu TERMINATE, không tạo hợp đồng kế tiếp).
 // Trước khi ghi quyết định sau thử việc: hợp đồng phải ở đúng trạng thái, nếu không quyết định ghi xong mà hợp đồng không đổi (v33.24).
+// Hợp đồng mà quyết định sau thử việc tác động: của quy trình này, hoặc hợp đồng Thử Việc tạo tay (không gắn quy trình) đang hiệu lực của cùng mã.
+function findProbationToDecide(contracts, process) {
+  const own = findLatestContractForProcess(contracts, process.id); if (own?.status === 'ACTIVE') return own;
+  const code = normalizeEmployeeCodeForMatch(process.employeeCode);
+  return (contracts || []).find(c => code && !c.hrProcessId && c.contractType === 'PROBATION' && c.status === 'ACTIVE' && normalizeEmployeeCodeForMatch(c.employeeCode) === code) || own;
+}
 function assertCanDecideProbation(contracts, process, decision) {
-  const own = findLatestContractForProcess(contracts, process.id);
-  if (own?.status === 'ACTIVE' || findActiveContractByEmployeeCode(contracts, process.employeeCode)) return;
-  if (own?.status === 'DRAFT') throw new HttpError(409, decision === 'TERMINATE' ? 'Hợp đồng thử việc còn ở dạng Nháp. Dùng nút "Chấm Dứt Thử Việc" để đóng cả hợp đồng và quy trình' : 'Hợp đồng thử việc còn ở dạng Nháp. Vào Hợp Đồng Lao Động kích hoạt hợp đồng rồi mới ra quyết định');
+  const own = findProbationToDecide(contracts, process);
+  if (own?.status === 'ACTIVE') return;
+  const other = findActiveContractByEmployeeCode(contracts, process.employeeCode);
+  if (other && decision === 'TERMINATE') throw new HttpError(409, `Nhân viên này đang có hợp đồng [${other.code || other.id}] hiệu lực, không phải hợp đồng thử việc. Cho nghỉ thì tạo Offboarding`);
+  if (other) return; // đã ký chính thức bằng tay từ trước
+  if (own?.status === 'DRAFT') throw new HttpError(409, decision === 'TERMINATE' ? 'Hợp đồng thử việc còn ở dạng Nháp. Người đã đi làm thì dùng nút "Chấm Dứt Thử Việc", người chưa đi làm thì dùng nút Huỷ quy trình' : 'Hợp đồng thử việc còn ở dạng Nháp. Vào Hợp Đồng Lao Động kích hoạt hợp đồng rồi mới ra quyết định');
   if (decision !== 'TERMINATE') throw new HttpError(409, 'Nhân viên này không có hợp đồng thử việc đang hiệu lực. Vào Hợp Đồng Lao Động tạo và kích hoạt hợp đồng rồi mới ra quyết định');
 }
 // Huỷ hoặc xoá Onboarding của người đã đi làm sẽ đóng hợp đồng mà hồ sơ vẫn "Đang làm": hướng sang nút đúng. Đang hẹn ngày nghỉ thì dọn quy trình được.
@@ -620,7 +629,7 @@ function assertValidManualStatusTransition(currentStatus, nextStatus) {
 module.exports = {
   CONTRACT_TYPES, STATUSES, POST_PROBATION_DECISIONS, MANUAL_EDITABLE_FIELDS, ALLOWANCE_FIELDS, ALLOWANCE_FIELD_LABELS,
   INCOME_FIELDS, INCOME_FIELD_LABELS, PROBATION_SALARY_RATES,
-  canManageContracts, assertNotSelfDecidingLaborContract, findContractsByEmployeeCode, findActiveContractByEmployeeCode, findLatestContractForProcess, assertCanDecideProbation, assertCanDropOnboarding,
+  canManageContracts, assertNotSelfDecidingLaborContract, findContractsByEmployeeCode, findActiveContractByEmployeeCode, findLatestContractForProcess, assertCanDecideProbation, findProbationToDecide, assertCanDropOnboarding,
   generateContractCode, defaultContract,
   buildProbationDraftPayload, applyActivateProbation, applyPostProbationDecision, applyOffboardingTermination,
   applyOnboardingCancelTermination, terminateProbationContract,

@@ -2671,7 +2671,6 @@ const BUSINESS_MODULES = [
   { key: 'orgChart', label: 'Cơ Cấu Tổ Chức', parent: 'hr' },
   { key: 'orgChartTree', label: 'Cơ Cấu Tổ Chức — Cây', parent: 'orgChart' },
   { key: 'orgChartDiagram', label: 'Cơ Cấu Tổ Chức — Sơ Đồ', parent: 'orgChart' },
-  { key: 'orgChartKpi', label: 'Cơ Cấu Tổ Chức — KPI', parent: 'orgChart' },
   // "Onboarding / Offboarding" v2 — module con nối vào chỗ trống đã chừa sẵn ở trên (xem git log "thêm
   // tab con Cơ Cấu Tổ Chức"). Thay hẳn bản v1 (2 sub-tab tạo yêu cầu cấp/khoá tài khoản qua Hỗ Trợ IT,
   // dùng 2 cờ hrOnboardingCreate/hrOffboardingCreate) bằng mô hình quy trình có checklist theo giai đoạn

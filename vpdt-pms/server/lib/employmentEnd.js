@@ -131,7 +131,7 @@ async function finish(collection, id) {
     });
     if (still) return stop('DONE', 'Hồ sơ không ở trạng thái đang làm việc nên giữ nguyên');
     if (collection === 'hrProcesses') for (const c of laborContract.findContractsByEmployeeCode(contracts, code)) {
-      if (c.status !== 'ACTIVE' || !(offboarding || c.hrProcessId === id)) continue;
+      if (c.status !== 'ACTIVE' || !(offboarding || c.hrProcessId === id || (!c.hrProcessId && c.contractType === 'PROBATION'))) continue;
       await withLockedRecordForCollection('laborContracts', c.id, (cur) => (offboarding ? laborContract.applyOffboardingTermination(cur, { ...item, lastWorkingDate: lastDay }) : cur.status === 'ACTIVE' ? closeContract(cur, plan) : cur));
     }
     // Quy trình Onboarding còn dở của lần làm việc này: huỷ, nếu không làm nốt checklist sẽ đưa hồ sơ về "Đang làm".

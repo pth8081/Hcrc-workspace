@@ -35,7 +35,7 @@ function checkLevel(level, depts, ctx, can, resigned = new Set()) {
   return { gone: out, left: valid.length, stuck: stuck.map(n => `${nameOf(ctx.ix.byName.get(n))} ${LEFT_JOB}`), waiting: stuck.length > 0 && stuck.length === valid.length, locked: [...new Set(holders.filter(u => !can(u)).map(u => goneText(u.username, ctx, can)))] };
 }
 function scanConfig(out, base, ctx, resigned, block) {
-  const c = ctx.config, step = base.kpi ? 'Cấp' : 'Bước', apart = new Set(c.personRules.flatMap(r => r.people)), active = ctx.users.filter(u => u.active !== false && u.dept && !apart.has(u.username)), inBlock = (isStore) => !block || (block === 'STORE') === isStore;
+  const c = ctx.config, step = base.kpi ? 'Cấp' : 'Bước', apart = new Set(c.personRules.flatMap(r => r.people)), active = ctx.users.filter(u => u.active !== false && u.dept && !apart.has(u.username) && !flow.titleRuleOf(u, c)), inBlock = (isStore) => !block || (block === 'STORE') === isStore;
   const storeDepts = new Set(active.filter(flow.isStore).map(u => u.dept)), hoDepts = new Set(active.filter(u => !flow.isStore(u)).map(u => u.dept));
   // id: chỗ khai (không gồm tên người áp dụng), để quét lại không coi chỗ thiếu cũ là mới.
   const add = (id, scope, no, r, titles) => {
@@ -50,6 +50,10 @@ function scanConfig(out, base, ctx, resigned, block) {
     if (r.hr) add(id, scope, 'HR', checkLevel(r.hr, r.hr.dept ? [r.hr.dept] : [], ctx, canHr(ctx), resigned), r.hr.titles);
   };
   for (const r of c.deptRules) { const depts = r.depts.filter(d => (storeDepts.has(d) && inBlock(true)) || (hoDepts.has(d) && inBlock(false))); if (depts.length) row(`D${r.id}`, depts.join(', '), depts, r); }
+  for (const r of c.titleRules.filter(x => inBlock(x.side === 'STORE'))) {
+    const depts = [...new Set(ctx.users.filter(u => u.active !== false && u.dept && flow.ruleOf(u, c).title === r).map(u => u.dept))];
+    if (depts.length) row(`T${r.id}`, `Theo chức danh: ${r.jobTitles.join(', ')}${depts.length === 1 ? ` (${depts[0]})` : ''}`, depts, r);
+  }
   for (const r of c.personRules) {
     const people = r.people.map(n => ctx.ix.byName.get(n)).filter(u => u && u.active !== false && inBlock(flow.isStore(u))); if (!people.length) continue;
     row(`P${r.id}`, `Theo người: ${people.map(nameOf).join(', ')}`, [...new Set(people.map(u => u.dept))].filter(Boolean), r);

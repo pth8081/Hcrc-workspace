@@ -1,4 +1,4 @@
-// lib/kpiFlow.js — Ai đánh giá KPI của ai (Cơ Cấu Tổ Chức > Cấu Hình Đánh Giá KPI). Cách khai và thứ tự xét giống Quy Trình Duyệt công phép
+// lib/kpiFlow.js — Ai đánh giá KPI của ai (Đánh Giá KPI > Cấu Hình > Người Đánh Giá Chung, và riêng từng Kỳ KPI). Cách khai và thứ tự xét giống Quy Trình Duyệt công phép
 // (lib/attendanceFlow.js): theo người → theo phòng/siêu thị → mặc định của siêu thị, một hoặc nhiều cấp, cấp cuối là Nhân Sự. Cấu hình lưu riêng, không ảnh hưởng công phép.
 // Từ v33.09 đây là cấu hình chung để tạo kỳ KPI mới; mỗi kỳ giữ bản chép riêng (lib/kpiPeriod.js).
 const flow = require('./attendanceFlow');

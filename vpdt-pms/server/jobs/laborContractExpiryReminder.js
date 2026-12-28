@@ -80,7 +80,7 @@ async function checkLaborContractExpiryReminders() {
 
     const users = await getCollection(pool, 'users', []);
     const hrEmails = users
-      .filter(u => u && u.active !== false && u.email && u.perms?.hrContractManage && !isUserOptedOutOfEmailModule(u, 'LABOR_CONTRACT_EXPIRY'))
+      .filter(u => u && u.active !== false && u.email && (u.perms?.hrContractManage || u.perms?.hrProfileContractFullEdit) && !isUserOptedOutOfEmailModule(u, 'LABOR_CONTRACT_EXPIRY'))
       .map(u => ({ email: u.email, name: u.name || u.username }));
 
     for (const c of contracts) {
