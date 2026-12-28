@@ -20,6 +20,7 @@
 // giá trị của ĐÚNG 1 quyền cụ thể đó, không có khái niệm "key con mới phát sinh sau" như moduleAccess).
 // khớp Y HỆT mergePerms() ở public/js/core.js (2 cài đặt độc lập, client không import chung được với
 // server). PHẢI giữ giống hệt nếu sửa 1 bên.
+const MODULE_KEYS = require('./moduleKeys');
 function mergePermsServer(basePerms, overrides) {
   const merged = { ...(basePerms || {}), ...(overrides || {}) };
   if (overrides && overrides.moduleAccess && typeof overrides.moduleAccess === 'object') {
@@ -136,13 +137,12 @@ function computeAutoMatchedGroupIds(user, permGroups) {
 // Không còn nhóm nào: nền là ĐỦ các quyền đang có nhưng ở trạng thái tắt, không phải {}. Bộ quyền thiếu mục thì
 // migrateLegacyPerms() (public/js/core.js) tưởng là dữ liệu đời cũ và dựng lại: xoá các phạm vi tải, bật officeCreate...
 // perms do trình duyệt gửi lên nên CHỈ lấy tên mục, không giữ lại giá trị nào.
-// optIn (v33.27, user.moduleAccessOptIn): người tạo từ khi form không tick sẵn module, module chưa cấp là tắt chứ không phải mở.
-function emptyPermsLike(perms, optIn) {
+function emptyPermsLike(perms) {
   const empty = {};
   for (const [k, v] of Object.entries(perms || {})) {
     if (typeof v === 'boolean') empty[k] = false;
     else if (Array.isArray(v)) empty[k] = [];
-    else if (k === 'moduleAccess') empty[k] = optIn ? Object.fromEntries(Object.keys(v || {}).map(m => [m, false])) : {};
+    else if (k === 'moduleAccess') empty[k] = {}; // người có optIn: closeUnlisted() điền các module còn lại là tắt
     else if (k === 'approverAuthLevel') empty[k] = 'NONE';
     else if (v && typeof v === 'object') empty[k] = { all: false, depts: [] };
   }
@@ -153,16 +153,19 @@ function recomputeEffectivePerms(user, permGroups) {
   const autoGroupIds = computeAutoMatchedGroupIds(user, permGroups);
   const effectiveGroupIds = [...new Set([...explicitGroupIds, ...autoGroupIds])];
   const hadAnyGroupBefore = explicitGroupIds.length > 0 || (user.jobTitleGroupIds || []).length > 0;
+  // Người tạo theo cách mới (v33.27, moduleAccessOptIn) mà không thuộc nhóm nào còn tồn tại: module nào không ghi rõ là mở thì đóng.
+  const known = new Set((permGroups || []).map(g => g?.id)), closed = !!user.moduleAccessOptIn && !effectiveGroupIds.some(id => known.has(id));
+  const finish = (r) => ({ ...r, moduleAccessClosed: closed || undefined, perms: closed && !r.perms?.admin ? { ...r.perms, moduleAccess: { ...Object.fromEntries(MODULE_KEYS.map(k => [k, false])), ...(r.perms?.moduleAccess || {}) } } : r.perms });
   if (!effectiveGroupIds.length && !hadAnyGroupBefore) {
-    return { groupIds: explicitGroupIds, jobTitleGroupIds: autoGroupIds, perms: user.perms };
+    return finish({ groupIds: explicitGroupIds, jobTitleGroupIds: autoGroupIds, perms: user.perms });
   }
   const permGroupsById = new Map((permGroups || []).map(g => [g.id, g.perms]));
   const groupsPerms = effectiveGroupIds.map(id => permGroupsById.get(id)).filter(Boolean);
-  return {
+  return finish({
     groupIds: explicitGroupIds,
     jobTitleGroupIds: autoGroupIds,
-    perms: mergePermsServer(groupsPerms.length ? mergeGroupsBasePermsServer(groupsPerms) : emptyPermsLike(user.perms, user.moduleAccessOptIn), user.permOverrides)
-  };
+    perms: mergePermsServer(groupsPerms.length ? mergeGroupsBasePermsServer(groupsPerms) : emptyPermsLike(user.perms), user.permOverrides)
+  });
 }
 
 // Sanitize permGroup.jobTitles khi ghi collection "permGroups" (điểm ghi DUY NHẤT, xem routes/data.js) —

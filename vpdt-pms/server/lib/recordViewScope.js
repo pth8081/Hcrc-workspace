@@ -1559,8 +1559,8 @@ function canViewLaborContract(user, item) {
 }
 function filterLaborContractsForUser(items, user) {
   if (user?.perms?.hrContractManage) return items || [];
-  // Nhân viên xem hợp đồng của mình: lịch chấm dứt chưa tới ngày do Nhân Sự báo, không hiện trước.
-  return (items || []).filter(it => canViewLaborContract(user, it)).map(({ endPlan, ...it }) => ({ ...it, history: (it.history || []).filter(h => !['END_PLANNED', 'END_PLAN_CANCELLED'].includes(h?.action)) }));
+  // Nhân viên xem hợp đồng của mình: không có lịch hẹn chấm dứt, ghi chú, lịch sử nội bộ (cùng nguyên tắc với ownContractsView ở lib/laborContract.js).
+  return (items || []).filter(it => canViewLaborContract(user, it)).map(({ endPlan, activation, ...it }) => ({ ...it, history: [], amendments: (it.amendments || []).filter(a => !a.cancelled).map(({ note, ...a }) => a) }));
 }
 
 // ===== Công & Phép (Nhân Sự, Đợt 3/4 — Phần E tài liệu thiết kế, xem lib/attendance.js) =====
@@ -2033,12 +2033,12 @@ const SELF_TAB_OF_MODULE = { hrAttendanceSelf: 'hrAttendance', hrPayrollSelf: 'h
 function hasModuleAccessServer(user, moduleKey) {
   if (!user) return false;
   if (user.perms?.admin) return true;
-  const ma = user.perms?.moduleAccess;
-  if (!ma) return true;
+  const ma = user.perms?.moduleAccess, open = (k) => (user.moduleAccessClosed ? ma[k] === true : ma[k] !== false); // moduleAccessClosed (lib/permGroupMerge.js): module không ghi rõ, kể cả module thêm ở bản sau, là đóng
+  if (!ma) return !user.moduleAccessClosed;
   moduleKey = SELF_TAB_OF_MODULE[moduleKey] || moduleKey;
   const parent = MODULE_ACCESS_PARENTS[moduleKey];
-  if (parent && ma[parent] === false) return false;
-  return ma[moduleKey] !== false;
+  if (parent && !open(parent)) return false;
+  return open(moduleKey);
 }
 
 // hrFeedback dùng CHUNG 2 module: tab GỬI câu hỏi "HCRC Đồng Hành" (module 'internal', mở cho MỌI nhân

@@ -56,5 +56,9 @@ let ok = 0, bad = 0; const test = async (n, f) => { try { reset(); await f(); ok
     eq(good(await api('moi', 'GET', '/hr-profile/my-contracts')).contracts.map(c => c.id).join(), '4'); eq((await api('khoa', 'GET', '/hr-profile/my-contracts')).status, 403);
     const { canViewLaborContract: see } = require('../lib/recordViewScope'); eq([see({ username: 'nv', perms: {} }, ct(3)), see({ username: 'nv', perms: {} }, ct(2)), see({ username: 'moi', perms: {} }, ct(2)), see({ username: 'x', perms: { hrContractManage: true } }, ct(3))].join(), 'false,true,false,true', 'tệp của bản Nháp nhân viên chưa tải được');
   });
+  await test('Đường đọc hợp đồng cũ của nhân viên không có ghi chú, lịch sử nội bộ; tự liên kết theo Mã NV không lách quy tắc chức vụ', async () => {
+    const { filterLaborContractsForUser: view } = require('../lib/recordViewScope'), c = hd(1, { activation: { supersededId: 9 }, history: [{ detail: 'mật' }], amendments: [{ id: 'p', note: 'mật', newValue: '1' }] }); const mine = view([c, hd(2, { status: 'DRAFT' })], { username: 'nv', perms: {} }); eq(mine.length, 1); assert(!/mật|activation/.test(JSON.stringify(mine))); assert(/mật/.test(JSON.stringify(view([c], { username: 'hr', perms: { hrContractManage: true } }))));
+    const link = (jobTitle, by) => { const p = { employeeCode: 'BL9', username: null, positionKey: 'k12', jobTitle, dept: 'Phòng IT' }; ep.autoLinkUnlinkedProfiles([p], [{ username: 'BL9', active: true, jobTitle: 'Nhân viên', dept: 'Phòng IT' }], by); return p.username; }; eq([link('Trưởng phòng', 'BL9'), link('Trưởng phòng', 'ad'), link('Nhân viên', 'BL9')].join(), ',BL9,BL9');
+  });
   console.log(`\n==== ${ok}/${ok + bad} passed, ${bad} FAILED ====`); server.close(); process.exit(bad ? 1 : 0);
 })();

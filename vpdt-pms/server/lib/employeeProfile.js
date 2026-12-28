@@ -334,6 +334,7 @@ function autoLinkUnlinkedProfiles(profiles, users, actorUsername) {
     if (profile.username) continue;
     const matchUsername = findAutoLinkableAccount(profile.employeeCode, users, arr);
     if (!matchUsername) continue;
+    if (matchUsername === actorUsername) { try { assertOwnLinkKeepsPosition(profile, (users || []).find(u => u.username === matchUsername), actorUsername); } catch (e) { continue; } } // để người khác trong Nhân Sự liên kết
     profile.username = matchUsername;
     profile.updatedAt = nowVN();
     profile.updatedBy = actorUsername || 'system';

@@ -3445,8 +3445,8 @@ const SELF_TAB_OF_MODULE = { hrAttendanceSelf: 'hrAttendance', hrPayrollSelf: 'h
 function hasModuleAccess(user, moduleKey) {
   if (!user) return false;
   if (user.perms?.admin) return true;
-  const ma = user.perms?.moduleAccess;
-  if (!ma) return true;
+  const ma = user.perms?.moduleAccess, open = (k) => (user.moduleAccessClosed ? ma[k] === true : ma[k] !== false); // moduleAccessClosed: máy chủ tính (lib/permGroupMerge.js), module không ghi rõ là đóng
+  if (!ma) return !user.moduleAccessClosed;
   moduleKey = SELF_TAB_OF_MODULE[moduleKey] || moduleKey;
   // Module/tab con (vd "car"/"meeting"/"vpp" thuộc cha "hanhchinh", hoặc sâu hơn — "trainingLmsDashboard"
   // thuộc cha "internalTraining" thuộc cha "internal", xem BUSINESS_MODULES) bị khoá NGAY nếu BẤT KỲ tổ
@@ -3458,10 +3458,10 @@ function hasModuleAccess(user, moduleKey) {
   for (let guard = 0; guard < 10; guard++) {
     const mod = BUSINESS_MODULES.find(m => m.key === cur);
     if (!mod?.parent) break;
-    if (ma[mod.parent] === false) return false;
+    if (!open(mod.parent)) return false;
     cur = mod.parent;
   }
-  return ma[moduleKey] !== false;
+  return open(moduleKey);
 }
 
 // Danh sách phòng ban được phép — dùng đổ vào <select> phòng ban khi tạo mới 1 hồ sơ.
@@ -5763,6 +5763,7 @@ async function initDatabase(loggingInUser, opts) {
     let nextFixedId = Date.now();
     let idsFixed = false;
     DB.users = (data.users || []).map(u => {
+      if (u.moduleAccessClosed && u.perms) u.perms.moduleAccess = { ...noModuleAccess(), ...u.perms.moduleAccess }; // module thêm ở bản sau: hiện là chưa tick
       const { perms, changed } = migrateLegacyPerms(u.perms);
       if (changed) permsMigrated = true;
       const needsGroupIdsMigration = !u.groupIds && u.groupId;

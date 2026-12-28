@@ -15837,15 +15837,15 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 ## v33.27 — Không tự đổi Chức Vụ; gỡ hợp đồng kích hoạt nhầm; nhân viên xem hợp đồng; quyền truy cập không tick sẵn (28/12/2026)
 
-- **Không tự đổi Chức Vụ chính thức của mình**, kể cả quản trị viên: nút Gán/Đổi Chức Vụ ở hồ sơ của mình bị khoá, gán hàng loạt bằng Excel bỏ qua dòng của mình, và không tự tạo hoặc tự liên kết hồ sơ có chức vụ khác với tài khoản mình. Phải nhờ người khác trong Nhân Sự. Thay cho quy tắc từ 11/2026 (người có quyền sửa hồ sơ được tự gán). Kiêm nhiệm vẫn theo hai quyền của v33.24.
+- **Không tự đổi Chức Vụ chính thức của mình trong Hồ Sơ Nhân Sự**, kể cả quản trị viên: nút Gán/Đổi Chức Vụ ở hồ sơ của mình bị khoá, gán hàng loạt bằng Excel bỏ qua dòng của mình, và không tự tạo hoặc tự liên kết hồ sơ có chức vụ khác với tài khoản mình. Phải nhờ người khác trong Nhân Sự. Thay cho quy tắc từ 11/2026 (người có quyền sửa hồ sơ được tự gán). Kiêm nhiệm vẫn theo hai quyền của v33.24.
 - **↩️ Gỡ Kích Hoạt Nhầm** (Hợp Đồng Lao Động → Chi Tiết hợp đồng đang hiệu lực): bắt buộc nhập lý do. Hợp đồng nhầm về Nháp, hợp đồng bị nó thay thế hiệu lực trở lại, có lịch sử và nhật ký.
   - Không gỡ được khi kỳ lương dùng hợp đồng đó đã gửi duyệt trở đi, khi hợp đồng đang hẹn chấm dứt, hoặc khi là hợp đồng của chính mình.
   - Kỳ lương còn Nháp thì phải Tính Lương lại mới gửi duyệt được.
   - Hợp đồng cũ từng hẹn chấm dứt thì lịch hẹn đã bỏ, cần thì hẹn lại.
 - **📄 Hợp Đồng Của Tôi** (Hồ Sơ Nhân Sự → Hồ Sơ Của Tôi): nhân viên xem hợp đồng đang hiệu lực, lương cơ bản, phụ lục, hợp đồng trước đây và tải tệp. Chỉ cần quyền vào module Hồ Sơ Nhân Sự. Không sửa được; không thấy bản Nháp, ghi chú nội bộ, lịch hẹn chấm dứt.
 - **Tạo người dùng hoặc nhóm phân quyền mới**: mục Quyền Truy Cập Module không tick sẵn ô nào, quản trị tự chọn. Trước đây tick sẵn tất cả.
-  - Người mới chưa có nhóm nào, sau này vào nhóm thì nhận thêm module của nhóm; module đã tick riêng vẫn giữ.
-  - Thêm người đang có vào nhóm mới mà họ sẽ mất module đang vào được thì hệ thống liệt kê và hỏi trước khi lưu.
+  - Người mới chưa có nhóm nào, sau này vào nhóm thì nhận thêm module của nhóm; module đã tick riêng vẫn giữ. Rời hết nhóm thì chỉ còn module tick riêng.
+  - Thêm người vào nhóm (ở form nhóm hoặc gán hàng loạt) mà họ sẽ mất module đang vào được thì hệ thống liệt kê và hỏi trước khi lưu.
   - Nhập Excel người dùng cũng vậy: dòng không gán nhóm thì tài khoản chưa vào được module nào, nhập xong hệ thống báo có bao nhiêu tài khoản như thế.
   - Người và nhóm đã có giữ nguyên.
 
