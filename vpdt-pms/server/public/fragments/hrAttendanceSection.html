@@ -36,11 +36,19 @@
             <div class="flex flex-wrap items-center justify-between gap-2">
               <h3 class="font-bold text-sm text-gray-800">📋 Bảng Công &amp; Giải Trình</h3>
               <div class="flex items-center gap-2">
+                <button type="button" data-op="moveHacSelfMonth" data-arg0="-1" aria-label="Tháng trước" class="border rounded px-2.5 py-1.5 text-xs bg-white hover:bg-gray-50 font-bold">◀</button>
                 <input type="month" id="hacSelfMonth" data-op-change="loadHacSelfBoard" aria-label="Tháng" class="border rounded px-2 py-1 text-xs">
+                <button type="button" data-op="moveHacSelfMonth" data-arg0="1" aria-label="Tháng sau" class="border rounded px-2.5 py-1.5 text-xs bg-white hover:bg-gray-50 font-bold">▶</button>
                 <button type="button" data-op="loadHacSelfBoard" class="border rounded px-3 py-1.5 text-xs bg-white hover:bg-gray-50 font-semibold text-gray-700">🔄 Làm Mới</button>
               </div>
             </div>
+            <p id="hacSelfDeadline" class="rounded border p-2 text-xs empty:hidden"></p>
             <div id="hacSelfSummary" class="grid grid-cols-2 md:grid-cols-4 gap-2"></div>
+            <details id="hacSelfCalBox" class="border rounded-lg p-2" open>
+              <summary class="cursor-pointer text-xs font-bold text-gray-700">📅 Lịch công trong tháng</summary>
+              <div id="hacSelfCalendar" class="mt-2 text-xs"></div>
+            </details>
+            <div id="hacSelfFilter" class="flex flex-wrap gap-2"></div>
             <div class="overflow-x-auto">
               <table class="w-full text-xs">
                 <thead><tr class="border-b bg-gray-50">
@@ -450,7 +458,7 @@
             <div><label class="block text-[11px] font-semibold text-gray-600 mb-1">Giờ ra</label><input type="time" id="hacCfgEndTime" class="w-full border p-1.5 rounded text-xs"></div>
             <div><label class="block text-[11px] font-semibold text-gray-600 mb-1">Nghỉ trưa (phút)</label><input type="number" id="hacCfgBreakMinutes" min="0" class="w-full border p-1.5 rounded text-xs"></div>
             <div><label class="block text-[11px] font-semibold text-gray-600 mb-1">Trễ được phép (phút)</label><input type="number" id="hacCfgLateGrace" min="0" class="w-full border p-1.5 rounded text-xs"></div>
-            <div><label class="block text-[11px] font-semibold text-gray-600 mb-1" for="hacCfgExplainDays">Hạn giải trình (ngày)</label><input type="number" id="hacCfgExplainDays" min="0" max="60" class="w-full border p-1.5 rounded text-xs"></div>
+            <div><label class="block text-[11px] font-semibold text-gray-600 mb-1" for="hacCfgExplainDays">Giải trình thêm (ngày đầu tháng sau)</label><input type="number" id="hacCfgExplainDays" min="0" max="31" title="Ngày công tháng nào giải trình trong tháng đó, cộng thêm số ngày này của tháng sau" class="w-full border p-1.5 rounded text-xs"></div>
             <button type="submit" class="bg-teal-600 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-teal-700 h-fit">💾 Lưu</button>
             <label class="col-span-2 md:col-span-6 flex items-start gap-2 text-xs"><input type="checkbox" id="hacCfgExplainRemind" class="mt-0.5"> <span><b>Nhắc giải trình mỗi sáng</b>: từ 08:00, nhân viên có ngày đi muộn, về sớm, thiếu giờ chấm hoặc vắng chưa có đơn nhận thông báo, và được nhắc lại vào ngày cuối của hạn giải trình.</span></label>
           </form>

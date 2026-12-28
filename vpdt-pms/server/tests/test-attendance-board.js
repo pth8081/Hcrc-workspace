@@ -29,7 +29,7 @@ const w = require('./_attendanceBoardWorld')({
 });
 const punch = (code, store, ...ats) => ats.forEach(at => w.punches.push({ code, store, at }));
 const att = (code, day) => w.collections.attendanceRecords.find(r => r.employeeCode === code && r.workDate === day);
-const self = async (user, from = '2026-12-01', to = '2026-12-25') => Object.fromEntries((await w.api(user, 'GET', `/api/attendance-board/self?from=${from}&to=${to}`)).body.rows.map(r => [r.workDate.slice(8), r]));
+const self = async (user, from = '2026-12-01', to = '2026-12-25') => Object.fromEntries((await w.api(user, 'GET', `/api/attendance-board/self?from=${from}&to=${to}`)).body.rows.filter(r => !r.blank).map(r => [r.workDate.slice(8), r]));
 const explain = (user, body) => w.api(user, 'POST', '/api/attendance-board/explain', { reason: 'lý do', ...body });
 const decide = (user, body) => w.api(user, 'POST', '/api/attendance-board/decide', body);
 let passed = 0, failed = 0;
@@ -81,9 +81,9 @@ const test = async (name, fn) => { try { await fn(); passed++; console.log(`PASS
     const r = await self(NV);
     assert.strictEqual(r['17'].statusText, 'Đủ công');
     assert.strictEqual(r['24'].statusText, 'Đi muộn 17 phút, Về sớm 80 phút'); assert.strictEqual(r['24'].result, 'NEED');
-    assert.strictEqual(r['21'].statusText, 'Thiếu giờ về'); assert.strictEqual(r['21'].out, ''); assert.strictEqual(r['21'].result, 'EXPIRED', 'quá 3 ngày');
+    assert.strictEqual(r['21'].statusText, 'Thiếu giờ về'); assert.strictEqual(r['21'].out, ''); assert.strictEqual(r['21'].result, 'NEED', 'còn trong tháng thì còn hạn');
     assert.strictEqual(r['22'].status, 'LEAVE'); assert(r['22'].autoText.includes('22/12/2026')); assert.strictEqual(r['22'].result, '');
-    assert.strictEqual(r['23'].statusText, 'Vắng, chưa có đơn'); assert.strictEqual(r['18'].result, 'EXPIRED');
+    assert.strictEqual(r['23'].statusText, 'Vắng, chưa có đơn'); assert.strictEqual(r['18'].result, 'NEED');
     assert.strictEqual(r['25'].statusText, 'Đang trong ca');
     for (const d of ['09', '16', '19', '20']) assert(!r[d], 'ngày ' + d);
     assert.strictEqual(r['10'].statusText, 'Vắng, chưa có đơn');
@@ -102,7 +102,6 @@ const test = async (name, fn) => { try { await fn(); passed++; console.log(`PASS
   });
   await test('Giải trình: đúng loại, đúng hạn, chỉ của mình; ngày đủ công không gửi được', async () => {
     assert.strictEqual((await explain(NV, { workDate: '2026-12-17', type: 'OTHER' })).status, 400);
-    assert.strictEqual((await explain(NV, { workDate: '2026-12-21', type: 'FORGOT', timeIn: '08:00', timeOut: '17:30' })).body.error.includes('quá hạn'), true);
     assert.strictEqual((await explain(NV, { workDate: '2026-12-24', type: 'FORGOT', timeIn: '08:00', timeOut: '17:30' })).status, 400, 'đã đủ 2 giờ');
     assert.strictEqual((await explain(NV, { workDate: '2026-12-24', type: 'SUDDEN' })).status, 400);
     assert.strictEqual((await explain(NV, { workDate: '2026-12-24', type: 'LATE', reason: ' ' })).status, 400);
@@ -201,7 +200,7 @@ const test = async (name, fn) => { try { await fn(); passed++; console.log(`PASS
   });
   await test('Ngày bắt đầu lấy quá 62 ngày, nguồn trả 0 dòng, kỳ lương đã chốt: không kết luận vắng cho những ngày đó', async () => {
     w.appData.attendanceSourceConfig.syncFrom = '2026-09-01'; world(everyDay('2026-09-01', '2026-12-25')); await w.sync();
-    const get = async (from, to) => (await w.api(NV, 'GET', `/api/attendance-board/self?from=${from}&to=${to}`)).body.rows;
+    const get = async (from, to) => (await w.api(NV, 'GET', `/api/attendance-board/self?from=${from}&to=${to}`)).body.rows.filter(r => !r.blank);
     w.appData.employeeProfiles[0].joinDateAtHcrc = '2026-01-01';
     assert.strictEqual((await get('2026-09-01', '2026-10-20')).length, 0, 'trước mốc 62 ngày'); assert((await get('2026-11-01', '2026-12-24')).length > 20);
     w.appData.attendanceSourceConfig.syncFrom = '2026-12-01';

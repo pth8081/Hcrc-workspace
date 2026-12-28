@@ -62,7 +62,7 @@ function toEmployee(p, people) {
     active: p.status === 'ACTIVE' && !!(user || proc), startDate: String(p.joinDateAtHcrc || proc?.startDate || '').slice(0, 10)
   };
 }
-async function buildRows(employees, from, to) {
+async function buildRows(employees, from, to, opts = {}) {
   const codes = employees.map(e => e.code);
   const wanted = new Set(codes);
   const [records, leaves, roster, shiftTemplates, hoConfig, publicHolidays, state] = await Promise.all([
@@ -75,7 +75,7 @@ async function buildRows(employees, from, to) {
     rows: board.buildBoard({
       employees, records, leaves: leaves.filter(l => wanted.has(l.employeeCode) && l.fromDate <= to && l.toDate >= from),
       shiftRoster: roster, shiftTemplates, hoConfig, publicHolidays,
-      from, to, today: attendance.localDateStr(now), nowMinutes: now.getHours() * 60 + now.getMinutes(), dataDays: state?.dataDays, silentUnits: state?.silentUnits
+      from, to, today: attendance.localDateStr(now), nowMinutes: now.getHours() * 60 + now.getMinutes(), dataDays: state?.dataDays, silentUnits: state?.silentUnits, ...opts
     })
   };
 }
@@ -111,14 +111,15 @@ router.get('/self', async (req, res) => {
     const { from, to } = readRange(req.query);
     const people = await loadPeople(req);
     const profile = people.profiles.find(p => p.username && p.username === req.freshUser.username);
-    if (!profile) return res.json({ rows: [], summary: board.summarizeBoard([]), explainDays: board.DEFAULT_EXPLAIN_DAYS });
-    const { rows, hoConfig } = await buildRows([toEmployee(profile, people)], from, to);
-    rows.sort((a, b) => b.workDate.localeCompare(a.workDate));
+    if (!profile) return res.json({ rows: [], summary: board.summarizeBoard([]), noProfile: true });
+    const { rows, hoConfig } = await buildRows([toEmployee(profile, people)], from, to, { everyDay: true }), today = attendance.localDateStr(new Date()), until = board.explainUntil(from, hoConfig), periods = await getAllForCollection('payrollPeriods');
+    // Kỳ lương đã chốt thì không gửi giải trình được nữa (assertPeriodOpen), nên không báo đỏ.
+    let locked = ''; for (const r of rows) if (r.result === 'NEED' || r.editable) { const p = findLockedPayrollPeriodForDate(periods, r.workDate); if (p) { locked = p.periodName || 'đã chốt'; r.editable = false; if (r.result === 'NEED') r.result = 'EXPIRED'; } }
     if (rows.some(r => r.explain?.status === 'PENDING')) {
       const ctx = await loadFlow(people), text = (a) => (a ? flow.waiting(people.userByName.get(profile.username), a, ctx).text : 'quản lý');
       rows.forEach(r => { if (r.explain?.status === 'PENDING') r.waitingFor = text(r.explain.approval); });
     }
-    res.json({ rows, summary: board.summarizeBoard(rows), explainDays: board.explainDays(hoConfig) });
+    res.json({ rows, summary: board.summarizeBoard(rows), today, until, open: today <= until, locked });
   } catch (err) { sendCatchError(res, err, 'GET /api/attendance-board/self'); }
 });
 
@@ -263,9 +264,9 @@ router.post('/explain', async (req, res) => {
       const shift = attendance.resolveDayShift(emp.workModel, workDate, dayData.shiftRoster.find(r => r.status !== 'CANCELLED'), dayData, emp.dept);
       const row = rows[0];
       if (!row || !(row.flags.length || row.editable || (row.autoText && row.explain?.status === 'PENDING'))) throw new HttpError(400, 'Ngày này không có gì cần giải trình');
-      const limit = board.explainDays(hoConfig), current = await getAttendanceRecord(emp.code, workDate);
+      const current = await getAttendanceRecord(emp.code, workDate);
       const asked = current?.explain?.status === 'PENDING' ? current.explain : null; // người duyệt yêu cầu bổ sung thì gửi lại được cả khi đã quá hạn
-      if (!infoRequest.openOf(asked) && board.daysBetween(workDate, attendance.localDateStr(new Date())) > limit) throw new HttpError(400, `Đã quá hạn giải trình (${limit} ngày). Vui lòng liên hệ Nhân Sự.`);
+      if (!infoRequest.openOf(asked) && !board.canExplain(workDate, attendance.localDateStr(new Date()), hoConfig)) throw new HttpError(400, `Đã quá hạn giải trình (hết ngày ${vnDate(board.explainUntil(workDate, hoConfig))}). Vui lòng liên hệ Nhân Sự.`);
       // Dựng lại trên bản mới nhất trong khoá dòng: Nhân Sự có thể vừa sửa tay bản ghi này.
       const withExplain = (rec) => {
         const old = rec.explain?.status === 'PENDING' ? rec.explain : null, open = infoRequest.openOf(old); resumed = open && old.approval ? { by: open.by, approval: old.approval } : null; if (!resumed) ready('giải trình công');

@@ -15835,6 +15835,20 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.26 — Bảng công của nhân viên: lịch đủ ngày trong tháng; tháng nào giải trình tháng đó (28/12/2026)
+
+- **Bảng Công & Giải Trình** (Công & Phép → Của Tôi) hiện đủ mọi ngày trong tháng, từ ngày 1 đến cuối tháng: ngày chưa chấm công, ngày nghỉ, nghỉ lễ, chưa phân ca, chưa tới đều có dòng riêng.
+- **Lịch công trong tháng** nằm phía trên bảng. Ngày cần giải trình màu đỏ ở cả lịch và bảng; chờ duyệt màu vàng, đủ công màu xanh lá, nghỉ có đơn màu xanh dương. Bấm vào ngày đỏ là mở giải trình; bấm ngày khác thì tới dòng của ngày đó. Lịch mở sẵn, thu gọn được, máy nhớ lựa chọn.
+- **Xem theo tháng**: nút ◀ ▶ hoặc chọn tháng. Các ô số chỉ tính đúng tháng đang xem. Lọc nhanh: Cần giải trình, Chờ duyệt, Đã duyệt.
+- **Hạn giải trình đổi**: ngày công tháng nào giải trình trong tháng đó, cộng thêm 3 ngày đầu tháng sau. Ví dụ tháng 12 giải trình đến hết 03/01. Trước đây là 3 ngày kể từ ngày công. Nhân Sự chỉnh số ngày thêm ở Cấu Hình → Giờ Hành Chính (0 đến 31).
+- **Hết hạn hoặc kỳ lương đã chốt**: tháng đó chỉ xem lại, không báo đỏ; cần sửa thì báo Nhân Sự.
+- **Nhắc mỗi sáng**: vẫn nhắc khi có ngày mới cần giải trình, và nhắc lại vào ngày cuối của hạn. Nghi máy chấm công mất mạng thì chờ tối đa 3 ngày.
+
+**Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Cần biết trước:
+- Ô cấu hình "Hạn giải trình (ngày)" cũ nay là "Giải trình thêm (ngày đầu tháng sau)". Số đang khai được dùng theo nghĩa mới, nên kiểm lại sau khi cập nhật.
+- Ngày công từ đầu tháng này đã quá 3 ngày sẽ mở lại để giải trình, tới hết hạn mới. Sáng đầu tiên sau cập nhật nhân viên có thể nhận thông báo nhắc gộp các ngày đó.
+- Nên chốt lương sau ngày hết hạn giải trình.
+
 ## v33.25 — KPI theo chức danh; phát hành văn bản có giới hạn; báo cáo văn bản (28/12/2026)
 
 - **KPI theo chức danh**: Đánh Giá KPI → ⚙️ Cấu Hình → Người Đánh Giá Chung (và trong từng Kỳ KPI) có thêm khối 🏷️ Theo Chức Danh, nằm giữa Theo Phòng và Theo Người. Chọn nhiều chức danh, áp dụng cho mọi phòng hoặc chỉ vài phòng. Tab Siêu Thị cũng có.

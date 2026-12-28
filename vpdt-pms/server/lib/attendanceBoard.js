@@ -18,8 +18,13 @@ const DEFAULT_EXPLAIN_DAYS = 3;
 
 function explainDays(hoConfig) {
   const n = Number(hoConfig?.explainDays);
-  return Number.isInteger(n) && n >= 0 && n <= 60 ? n : DEFAULT_EXPLAIN_DAYS;
+  return hoConfig?.explainDays != null && Number.isInteger(n) && n >= 0 && n <= 60 ? Math.min(n, 31) : DEFAULT_EXPLAIN_DAYS;
 }
+// Tháng nào giải trình tháng đó (v33.26): hạn là ngày cuối tháng của ngày công, cộng explainDays ngày đầu tháng sau.
+function explainUntil(workDate, hoConfig) { const [y, m] = workDate.split('-').map(Number); return attendance.localDateStr(new Date(y, m, explainDays(hoConfig))); }
+const canExplain = (workDate, today, hoConfig) => today <= explainUntil(workDate, hoConfig);
+// Ngày công sớm nhất còn giải trình được.
+function explainFrom(today, hoConfig) { const [y, m] = today.split('-').map(Number), prev = attendance.localDateStr(new Date(y, m - 2, 1)); return canExplain(prev, today, hoConfig) ? prev : `${today.slice(0, 7)}-01`; }
 // Đơn vị để xét máy chấm công có gửi dữ liệu không: từng siêu thị; khối văn phòng tính chung.
 const unitOf = (workModel, dept) => (workModel === 'OFFICE_HOURS' ? 'HO' : dept || '');
 function daysBetween(a, b) { return Math.round((new Date(`${b}T00:00:00`) - new Date(`${a}T00:00:00`)) / 86400000); }
@@ -125,18 +130,25 @@ function buildBoardRow({ emp, workDate, rec, shift, leaves, ctx }) {
     if (attendance.explainCovers(row.explain, row.flags, row.over)) row.result = 'DONE';
     else if (st === 'PENDING') row.result = 'PENDING';
     else if (pendingLeave && row.flags.includes('ABSENT')) { row.result = 'PENDING'; row.autoText = 'Đơn nghỉ phép đang chờ duyệt'; }
-    else row.result = daysBetween(workDate, ctx.today) <= explainDays(ctx.hoConfig) ? 'NEED' : 'EXPIRED';
+    else row.result = canExplain(workDate, ctx.today, ctx.hoConfig) ? 'NEED' : 'EXPIRED';
   } else if (st === 'APPROVED') row.result = 'DONE';
   else if (st === 'PENDING' && (row.autoText || row.explain.plan)) row.result = 'PENDING';
   // Phần tự điền (đơn nghỉ, đăng ký trước) vẫn sửa bằng tay được trong hạn giải trình.
-  row.editable = !!row.autoText && st !== 'PENDING' && ['DONE', ''].includes(row.result) && !(st === 'APPROVED' && !row.explain.plan) && workDate <= ctx.today && daysBetween(workDate, ctx.today) <= explainDays(ctx.hoConfig);
+  row.editable = !!row.autoText && st !== 'PENDING' && ['DONE', ''].includes(row.result) && !(st === 'APPROVED' && !row.explain.plan) && workDate <= ctx.today && canExplain(workDate, ctx.today, ctx.hoConfig);
   return row;
+}
+
+// Ngày chưa có gì để tính: chưa tới, ngày nghỉ, chưa phân ca, chưa có dữ liệu. Không thuộc nhóm nào khi đếm.
+function blankRow(emp, workDate, shift, ctx, publicHolidays) {
+  const working = !(emp.startDate && workDate < emp.startDate);
+  const statusText = !working ? 'Chưa vào làm' : workDate > ctx.today ? 'Chưa tới' : shift ? (workDate === ctx.today ? 'Chưa có giờ chấm công' : 'Chưa có dữ liệu chấm công') : attendance.isHolidayDate(workDate, publicHolidays) ? 'Nghỉ lễ' : emp.workModel === 'OFFICE_HOURS' ? 'Ngày nghỉ' : 'Không có ca';
+  return { employeeCode: emp.code, name: emp.name, dept: emp.dept, workDate, id: null, blank: true, shift: working && shift ? shift.label : '', in: '', out: '', slots: [], flags: [], status: 'NONE', statusText, explain: null, autoText: '', over: [], result: '', off: {}, editable: false };
 }
 
 // employees: [{ code, name, dept, workModel, active, startDate, spans }]. spans (người đã nghỉ việc): các lần làm việc [ngày vào, ngày làm cuối], ngoài các khoảng đó không kết luận vắng. dataDays: các ngày đã lấy trọn dữ liệu máy chấm công
 // (jobs/attendanceClockSync.js); ngày khác không kết luận ai vắng. silentUnits: { ngày: [đơn vị không có lượt chấm nào] } — nhiều khả năng máy
-// ở đó mất mạng, cũng không kết luận.
-function buildBoard({ employees, records, leaves, shiftRoster, shiftTemplates, hoConfig, publicHolidays, from, to, today, nowMinutes, dataDays, silentUnits }) {
+// ở đó mất mạng, cũng không kết luận. everyDay: ngày không có gì để ghép vẫn trả một dòng (blank) để lịch tháng hiện đủ ngày.
+function buildBoard({ employees, records, leaves, shiftRoster, shiftTemplates, hoConfig, publicHolidays, from, to, today, nowMinutes, dataDays, silentUnits, everyDay = false }) {
   const byKey = new Map(records.map(r => [`${r.employeeCode}|${r.workDate}`, r]));
   const rosterByKey = new Map((shiftRoster || []).filter(r => r.status !== 'CANCELLED').map(r => [`${r.employeeCode}|${r.workDate}`, r]));
   const leavesByCode = new Map();
@@ -154,9 +166,9 @@ function buildBoard({ employees, records, leaves, shiftRoster, shiftTemplates, h
       const key = `${emp.code}|${workDate}`;
       const shift = attendance.resolveDayShift(emp.workModel, workDate, rosterByKey.get(key), { attendanceHoConfig: hoConfig, shiftTemplates, publicHolidays }, emp.dept);
       const saved = byKey.get(key) || null, rec = saved?.planned && saved.emptied && saved.recordType === 'ABSENT' && !saved.explain ? null : saved; // đăng ký đi muộn đã huỷ: coi như chưa có gì
-      if (!rec && !shift) continue;
+      if (!rec && !shift) { if (everyDay) rows.push(blankRow(emp, workDate, null, ctx, publicHolidays)); continue; }
       const row = buildBoardRow({ emp, workDate, rec, shift, leaves: own.filter(l => attendance.leaveCovers(l, workDate)), ctx });
-      if (row) rows.push(row);
+      if (row) rows.push(row); else if (everyDay) rows.push(blankRow(emp, workDate, shift, ctx, publicHolidays));
     }
   }
   return rows;
@@ -171,4 +183,4 @@ function summarizeBoard(rows) {
   };
 }
 
-module.exports = { EXPLAIN_TYPES, RESULT_LABELS, DEFAULT_EXPLAIN_DAYS, explainDays, daysBetween, unitOf, buildBoard, buildBoardRow, summarizeBoard };
+module.exports = { EXPLAIN_TYPES, RESULT_LABELS, DEFAULT_EXPLAIN_DAYS, explainDays, explainUntil, canExplain, explainFrom, daysBetween, unitOf, buildBoard, buildBoardRow, summarizeBoard };

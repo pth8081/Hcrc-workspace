@@ -848,35 +848,70 @@ async function hacBoardApi(path, method = 'GET', body) {
   return json;
 }
 
-// ----- Của Tôi -----
-let hacSelfRows = [], hacSelfSeq = 0;
+// ----- Của Tôi: xem theo tháng, đủ mọi ngày (v33.26) -----
+let hacSelfRows = [], hacSelfSeq = 0, hacSelfData = null, hacSelfFilter = 'ALL';
+const HAC_SELF_FILTERS = [['ALL', 'Tất cả ngày', () => true], ['NEED', 'Cần giải trình', r => r.result === 'NEED' || r.result === 'EXPIRED'], ['PENDING', 'Chờ duyệt', r => r.result === 'PENDING' || r.explain?.status === 'PENDING'], ['DONE', 'Đã duyệt', r => r.result === 'DONE']];
+const HAC_CAL_OPEN = 'hacSelfCalOpen';
+function moveHacSelfMonth(step) {
+  const el = document.getElementById('hacSelfMonth'), [y, m] = (el.value || hacLocalDay(new Date()).slice(0, 7)).split('-').map(Number);
+  el.value = hacLocalDay(new Date(y, m - 1 + Number(step), 1)).slice(0, 7); return loadHacSelfBoard();
+}
+function setHacSelfFilter(k) { hacSelfFilter = k; drawHacSelfTable(); }
 async function loadHacSelfBoard() {
   const monthEl = document.getElementById('hacSelfMonth');
-  const now = new Date();
-  if (!monthEl.value) monthEl.value = hacLocalDay(now).slice(0, 7);
-  const [y, m] = monthEl.value.split('-').map(Number);
-  const from = `${monthEl.value}-01`, end = hacLocalDay(new Date(y, m, 0)), today = hacLocalDay(now);
-  const seq = ++hacSelfSeq;
+  if (!monthEl.value) monthEl.value = hacLocalDay(new Date()).slice(0, 7);
+  const [y, m] = monthEl.value.split('-').map(Number), month = monthEl.value;
+  const seq = ++hacSelfSeq, set = (id, html) => { document.getElementById(id).innerHTML = html; };
   const emptyEl = document.getElementById('hacSelfAttendanceEmpty');
   emptyEl.textContent = '⏳ Đang tải...';
   let data;
-  try { data = await hacBoardApi(`/self?from=${from}&to=${end < today || from > today ? end : today}`); } catch (err) {
-    if (seq === hacSelfSeq) { hacSelfRows = []; document.getElementById('hacSelfAttendanceBody').innerHTML = ''; document.getElementById('hacSelfSummary').innerHTML = ''; emptyEl.textContent = `⛔ ${err.message}`; }
+  try { data = await hacBoardApi(`/self?from=${month}-01&to=${hacLocalDay(new Date(y, m, 0))}`); } catch (err) {
+    if (seq === hacSelfSeq) { hacSelfRows = []; hacSelfData = null; for (const id of ['hacSelfAttendanceBody', 'hacSelfSummary', 'hacSelfCalendar', 'hacSelfFilter', 'hacSelfDeadline']) set(id, ''); emptyEl.textContent = `⛔ ${err.message}`; }
     return;
   }
   if (seq !== hacSelfSeq) return;
-  hacSelfRows = data.rows;
-  const s = data.summary;
-  document.getElementById('hacSelfSummary').innerHTML = hacStat('bg-green-50', 'Ngày đủ công', s.ok) + hacStat('bg-blue-50', 'Nghỉ có đơn, công tác', s.leave) + hacStat('bg-amber-50', 'Đi muộn, về sớm', s.lateEarly) + hacStat('bg-red-50', 'Cần giải trình', s.need);
-  emptyEl.textContent = data.rows.length ? '' : 'Chưa có dữ liệu chấm công trong tháng này.';
-  document.getElementById('hacSelfBoardNote').textContent = `Ngày có đơn nghỉ phép, nghỉ bù hoặc đăng ký đi muộn, về sớm đã duyệt thì cột Giải Trình tự điền; cần sửa thì bấm Sửa Giải Trình. Hạn giải trình: ${data.explainDays} ngày kể từ ngày công.`;
-  document.getElementById('hacSelfAttendanceBody').innerHTML = data.rows.map(r => {
-    const planOnly = r.explain?.plan && r.explain.status === 'PENDING' && !r.flags.length, canSend = !planOnly && (r.result === 'NEED' || r.editable || (r.explain && r.explain.status === 'PENDING'));
+  hacSelfRows = data.rows; hacSelfData = { ...data, month };
+  const s = data.summary, late = data.rows.filter(r => r.result === 'EXPIRED').length, need = s.need;
+  set('hacSelfSummary', hacStat('bg-green-50', 'Ngày đủ công', s.ok) + hacStat('bg-blue-50', 'Nghỉ có đơn, công tác', s.leave) + hacStat('bg-amber-50', 'Đi muộn, về sớm', s.lateEarly) + (need || !late ? hacStat(need ? 'bg-red-100 text-red-800 hac-day-need' : 'bg-white', 'Cần giải trình', need) : hacStat('bg-slate-100', 'Quá hạn, chưa giải trình', late)));
+  const name = `${String(m).padStart(2, '0')}/${y}`, box = document.getElementById('hacSelfDeadline'), future = data.today && `${month}-01` > data.today;
+  box.className = `rounded border p-2 text-xs empty:hidden ${data.open && !data.locked ? 'bg-blue-50 border-blue-200 text-blue-900' : 'bg-gray-50 text-gray-700'}`;
+  box.innerHTML = data.noProfile || future ? '' : data.locked ? `🔒 Kỳ lương ${escapeHtml(data.locked)} đã chốt nên tháng ${name} chỉ xem lại. Cần sửa thì báo Nhân Sự.` : data.open ? `Ngày công tháng ${name} giải trình đến hết <b>${formatDateVN(data.until)}</b>. Các số bên dưới chỉ tính tháng đang xem.` : `🔒 Tháng ${name} đã hết hạn giải trình (${formatDateVN(data.until)}), chỉ xem lại. Cần sửa thì báo Nhân Sự.`;
+  document.getElementById('hacSelfBoardNote').textContent = 'Ngày có đơn nghỉ phép, nghỉ bù hoặc đăng ký đi muộn, về sớm đã duyệt thì cột Giải Trình tự điền; cần sửa thì bấm Sửa Giải Trình.';
+  drawHacSelfCalendar(); drawHacSelfTable();
+}
+// Màu của một ngày, dùng chung cho lịch và bảng.
+function hacDayTone(r) {
+  if (r.result === 'NEED') return 'need'; if (r.result === 'EXPIRED') return 'late'; if (r.result === 'PENDING' || r.explain?.status === 'PENDING') return 'wait';
+  if (r.blank) return 'none'; if (r.status === 'LEAVE' || r.status === 'TRIP') return 'leave'; return r.result === 'DONE' || r.statusText === 'Đủ công' ? 'ok' : 'none';
+}
+const HAC_CAL_TONES = { need: ['bg-red-100 hac-day-need text-red-800', 'Cần giải trình'], wait: ['bg-amber-100 border-amber-300', 'Chờ duyệt'], ok: ['bg-green-50 border-green-200', 'Đủ công, đã duyệt'], leave: ['bg-blue-50 border-blue-200', 'Nghỉ có đơn, công tác'], late: ['bg-slate-200 hac-day-late', 'Quá hạn giải trình'], none: ['bg-gray-50 text-gray-600', 'Ngày nghỉ, chưa tới'] };
+function drawHacSelfCalendar() {
+  const el = document.getElementById('hacSelfCalendar'), box = document.getElementById('hacSelfCalBox'), rows = hacSelfRows; if (!rows.length) { el.innerHTML = ''; box.classList.add('hidden'); return; }
+  box.classList.remove('hidden');
+  if (!box.dataset.ready) { box.dataset.ready = '1'; try { box.open = localStorage.getItem(HAC_CAL_OPEN) !== '0'; } catch (e) { /* chỉ là ghi nhớ */ } box.addEventListener('toggle', () => { try { localStorage.setItem(HAC_CAL_OPEN, box.open ? '1' : '0'); } catch (e) { /* như trên */ } }); }
+  const lead = (new Date(`${rows[0].workDate}T00:00:00`).getDay() + 6) % 7;
+  el.innerHTML = `<div class="grid grid-cols-7 gap-1">${['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'].map(d => `<div class="text-center font-bold text-gray-600">${d}</div>`).join('')}${'<div></div>'.repeat(lead)}${rows.map(r => {
+    const tone = hacDayTone(r), text = tone === 'need' ? `⚠️ ${r.statusText}` : tone === 'late' ? `Quá hạn: ${r.statusText}` : tone === 'wait' ? '⏳ Chờ duyệt' : r.statusText;
+    return `<button type="button" data-op="showHacSelfDay" data-arg0="'${r.workDate}'" title="${escapeHtml(`${hacDayLabel(r.workDate)}: ${r.statusText}`)}" class="border rounded-lg p-1 md:p-1.5 min-h-[46px] md:min-h-[62px] flex flex-col items-start text-left text-[10px] md:text-xs leading-tight ${HAC_CAL_TONES[tone][0]} ${r.workDate === hacSelfData.today ? 'ring-2 ring-teal-700 ring-offset-1' : ''}"><b class="text-xs md:text-sm">${Number(r.workDate.slice(8))}</b>${r.in || r.out ? `<span>${escapeHtml(r.in || '--')} – ${escapeHtml(r.out || '--')}</span>` : ''}<span class="break-words max-w-full">${escapeHtml(text)}</span></button>`;
+  }).join('')}</div><div class="flex flex-wrap gap-x-4 gap-y-1 mt-2 text-gray-600">${Object.values(HAC_CAL_TONES).map(([cls, label]) => `<span class="inline-flex items-center gap-1"><i class="inline-block w-3 h-3 rounded border ${cls}"></i>${label}</span>`).join('')}</div>`;
+}
+// Bấm một ngày trên lịch: ngày cần giải trình thì mở luôn hộp thoại, ngày khác thì đưa tới dòng của ngày đó.
+function showHacSelfDay(workDate) {
+  const r = hacSelfRows.find(x => x.workDate === workDate); if (!r) return; if (r.result === 'NEED') return openHacExplainModal(workDate);
+  if (!HAC_SELF_FILTERS.find(([k]) => k === hacSelfFilter)[2](r)) setHacSelfFilter('ALL');
+  const row = document.querySelector(`#hacSelfAttendanceBody tr[data-day="${workDate}"]`); if (row) { row.scrollIntoView({ block: 'center' }); row.classList.add('bg-yellow-100'); setTimeout(() => row.classList.remove('bg-yellow-100'), 1500); }
+}
+function drawHacSelfTable() {
+  const [, , keep] = HAC_SELF_FILTERS.find(([k]) => k === hacSelfFilter), rows = hacSelfRows.filter(keep), emptyEl = document.getElementById('hacSelfAttendanceEmpty');
+  document.getElementById('hacSelfFilter').innerHTML = hacSelfRows.length ? HAC_SELF_FILTERS.map(([k, label, fn]) => `<button type="button" data-op="setHacSelfFilter" data-arg0="${k}" ${k === hacSelfFilter ? 'aria-current="true"' : ''} class="px-3 py-1 rounded-full border text-xs font-bold ${k === hacSelfFilter ? 'bg-teal-50 border-teal-500 text-teal-800' : 'bg-white text-gray-700 hover:bg-gray-50'}">${label}${k === 'ALL' ? '' : ` (${hacSelfRows.filter(fn).length})`}</button>`).join('') : '';
+  emptyEl.textContent = rows.length ? '' : hacSelfRows.length ? 'Không có ngày nào thuộc nhóm này trong tháng.' : 'Chưa có dữ liệu chấm công trong tháng này.';
+  document.getElementById('hacSelfAttendanceBody').innerHTML = rows.map(r => {
+    const planOnly = r.explain?.plan && r.explain.status === 'PENDING' && !r.flags.length, canSend = !planOnly && (r.result === 'NEED' || r.editable || (r.explain && r.explain.status === 'PENDING')), need = r.result === 'NEED';
     return `
-    <tr class="border-b hover:bg-gray-50 ${r.status === 'OK' && !r.explain && !r.autoText ? 'hws-mini' : ''}">
-      <td class="p-2 whitespace-nowrap">${hacDayLabel(r.workDate)}</td><td class="p-2">${escapeHtml(r.shift)}</td>
-      <td class="p-2">${r.in || '—'}</td><td class="p-2">${r.out || '—'}</td><td class="p-2">${hacStatusChip(r)}</td><td class="p-2">${hacExplainText(r)}</td>
-      <td class="p-2 space-y-1">${r.result === 'NEED' ? '' : hacResultChip(r)}${hacStepText(r)} ${canSend ? `<button type="button" data-op="openHacExplainModal" data-arg0="'${r.workDate}'" class="${r.editable ? 'bg-white border hover:bg-gray-50' : 'bg-teal-600 text-white hover:bg-teal-700'} px-2 py-1 rounded text-[11px] font-bold whitespace-nowrap">✍️ ${r.editable ? 'Sửa Giải Trình' : r.explain ? 'Sửa' : 'Giải Trình'}</button>` : ''}</td>
+    <tr data-day="${r.workDate}" class="border-b ${need ? 'bg-red-100 text-red-900 hac-row-need' : r.blank ? 'bg-gray-50 text-gray-500' : 'hover:bg-gray-50'} ${r.blank || (r.status === 'OK' && !r.explain && !r.autoText) ? 'hws-mini' : ''}">
+      <td class="p-2 whitespace-nowrap ${need ? 'font-bold' : ''}">${hacDayLabel(r.workDate)}</td><td class="p-2">${escapeHtml(r.shift)}</td>
+      <td class="p-2">${r.in || '—'}</td><td class="p-2">${r.out || '—'}</td><td class="p-2">${r.blank ? hacChip('x', escapeHtml(r.statusText)) : hacStatusChip(r)}</td><td class="p-2">${hacExplainText(r)}</td>
+      <td class="p-2 space-y-1">${need ? '' : hacResultChip(r)}${hacStepText(r)} ${canSend ? `<button type="button" data-op="openHacExplainModal" data-arg0="'${r.workDate}'" class="${r.editable ? 'bg-white border hover:bg-gray-50' : 'bg-teal-600 text-white hover:bg-teal-700'} px-2 py-1 rounded text-[11px] font-bold whitespace-nowrap">✍️ ${r.editable ? 'Sửa Giải Trình' : r.explain ? 'Sửa' : 'Giải Trình'}</button>` : ''}</td>
     </tr>`;
   }).join('');
 }
