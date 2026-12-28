@@ -92,13 +92,13 @@ const STATUS_FILTERS = {
   missing: r => r.flags.includes('MISSING'), absent: r => r.flags.includes('ABSENT'), leave: r => r.status === 'LEAVE' || r.status === 'TRIP', ok: r => r.status === 'OK'
 };
 
-// Quy Trình Duyệt (lib/attendanceFlow.js). Giải trình gửi trước khi có quy trình (không có approval) giữ cách duyệt cũ: một người duyệt là xong.
+// Quy Trình Duyệt (lib/attendanceFlow.js). Giải trình gửi trước khi có quy trình (không có approval) thì một người trong quy trình hoặc Nhân Sự duyệt là xong.
 const loadFlow = async (people) => flow.context(await getAppDataValue(flow.CONFIG_KEY), people.users);
 // username: tài khoản trên hồ sơ, có thể không còn trong danh sách tài khoản (khi đó chỉ Nhân Sự duyệt được).
 function explainAction(user, username, explain, people, ctx) {
   if (!username || username === user.username) return null;
   if (explain?.approval) return flow.actionFor(user, people.userByName.get(username) || null, explain.approval, ctx);
-  return attendance.canApproveLeaveRequest(user, people.users, username) ? { step: 2, final: true } : null;
+  return flow.oldAction(user, people.userByName.get(username) || null, ctx) ? { step: 2, final: true } : null;
 }
 // Thông báo trong ứng dụng; lỗi ở đây không làm hỏng thao tác chính.
 const notify = (names, title, message) => notifyUsers(names, 'EXPLAIN', title, message, '/hrAttendance').catch(e => console.error('⛔ Giải Trình: không gửi được thông báo —', e.message));
@@ -129,8 +129,8 @@ router.get('/pending', async (req, res) => {
     if (!hasModuleAccessServer(req.freshUser, 'hrAttendanceApproveTab')) throw new HttpError(403, 'Bạn không có quyền xem mục này');
     const people = await loadPeople(req);
     const ctx = await loadFlow(people), hr = flow.isHr(req.freshUser);
-    // Người có thể đang chờ mình: Nhân Sự xem hết; người khác thì lọc theo quy trình, cộng cách cũ cho giải trình gửi trước khi có quy trình.
-    const mine = people.profiles.filter(p => p.username && p.username !== req.freshUser.username && (hr || flow.planOf(people.userByName.get(p.username), ctx).steps.some(x => x.users.some(u => u.username === req.freshUser.username)) || attendance.canApproveLeaveRequest(req.freshUser, people.users, p.username))).map(p => toEmployee(p, people));
+    // Người có thể đang chờ mình: Nhân Sự xem hết; người khác thì lọc theo quy trình.
+    const mine = people.profiles.filter(p => p.username && p.username !== req.freshUser.username && (hr || flow.planOf(people.userByName.get(p.username), ctx).steps.some(x => x.users.some(u => u.username === req.freshUser.username)))).map(p => toEmployee(p, people));
     const start = new Date(); start.setDate(start.getDate() - (MAX_DAYS - 1));
     // Lọc sẵn bản ghi chờ duyệt rồi mới dựng dòng: người duyệt toàn công ty không phải dựng cả nghìn nhân viên.
     const waiting = (await queryAttendance({ from: attendance.localDateStr(start), to: addDays(attendance.MAX_PLAN_DAYS), employeeCodes: mine.map(e => e.code), pendingOnly: true })).filter(r => r.explain?.status === 'PENDING');

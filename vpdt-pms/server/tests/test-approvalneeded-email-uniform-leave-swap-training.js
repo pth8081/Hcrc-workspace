@@ -119,8 +119,7 @@ async function scenario(name, fn) {
     // server, lib/recordViewScope.js — test này seed TRỰC TIẾP vì không có GET /api/data thật chạy qua).
     DB.moduleApproverUsernames = {
       uniformApprove: ['ua1'], uniformManage: ['um1'],
-      hrLeaveApprove: ['tp1', 'tp_other_store'], hrAttendanceManage: ['hr1'],
-      hrShiftSwapApprove: ['gd_a', 'gd_b'], trainingManage: ['tm1']
+      hrAttendanceManage: ['hr1'], trainingManage: ['tm1']
     };
     // submitHacLeaveRequest()/submitHacSwapRequest() gọi await initDatabase(currentUser) SAU khi gửi
     // email (đúng hành vi thật, tải lại dữ liệu mới nhất) — initDatabase() gán "DB.x = data.x || <mặc
@@ -175,7 +174,7 @@ async function scenario(name, fn) {
   // ==========================================================================
   await scenario('Nghỉ Phép: nộp đơn -> notifyUsersByEmail("HR_LEAVE", ...) đúng người duyệt bước 1 máy chủ trả về, chưa gửi Nhân Sự', async () => {
     const r = await page.evaluate(async () => {
-      const tp1 = { username: 'tp1', name: 'Trưởng Phòng', dept: 'Kế Toán', role: 'NHANVIEN', jobTitle: null, perms: { admin: false, moduleAccess: {}, hrLeaveApprove: true } };
+      const tp1 = { username: 'tp1', name: 'Trưởng Phòng', dept: 'Kế Toán', role: 'NHANVIEN', jobTitle: null, perms: { admin: false, moduleAccess: {} } };
       const nv1 = { username: 'nv1', name: 'Nhân Viên Một', dept: 'Kế Toán', role: 'NHANVIEN', jobTitle: null, managerUsername: 'tp1', perms: { admin: false, moduleAccess: {} } };
       DB.users.push(tp1, nv1);
       finishLogin(nv1);
@@ -202,20 +201,20 @@ async function scenario(name, fn) {
   });
 
   // ==========================================================================
-  // 4) Đổi Ca: người xin đổi (nv_a, Siêu Thị A) -> gd_a (hrShiftSwapApprove, CÙNG siêu thị) PHẢI có mặt;
-  // gd_b (hrShiftSwapApprove nhưng Siêu Thị B KHÁC) PHẢI bị loại trừ. hr1 luôn có mặt.
+  // 4) Đổi Ca: người xin đổi (nv_a, Siêu Thị A) -> gd_a (CÙNG siêu thị, máy chủ trả sẵn trong waitingUsernames) PHẢI có mặt;
+  // gd_b (Siêu Thị B KHÁC) PHẢI bị loại trừ. hr1 luôn có mặt.
   // ==========================================================================
   await scenario('Đổi Ca: gửi yêu cầu -> notifyUsersByEmail("HR_SWAP", ...) đúng người duyệt CÙNG siêu thị + HR, loại trừ siêu thị khác', async () => {
     const r = await page.evaluate(async () => {
       const nv_a = { username: 'nv_a', name: 'Nhân Viên Siêu Thị A', dept: 'Siêu Thị A', role: 'NHANVIEN', jobTitle: null, perms: { admin: false, moduleAccess: {} } };
-      const gd_a = { username: 'gd_a', name: 'GD Siêu Thị A', dept: 'Siêu Thị A', role: 'NHANVIEN', jobTitle: null, perms: { admin: false, moduleAccess: {}, hrShiftSwapApprove: true } };
-      const gd_b = { username: 'gd_b', name: 'GD Siêu Thị B', dept: 'Siêu Thị B', role: 'NHANVIEN', jobTitle: null, perms: { admin: false, moduleAccess: {}, hrShiftSwapApprove: true } };
+      const gd_a = { username: 'gd_a', name: 'GD Siêu Thị A', dept: 'Siêu Thị A', role: 'NHANVIEN', jobTitle: null, perms: { admin: false, moduleAccess: {} } };
+      const gd_b = { username: 'gd_b', name: 'GD Siêu Thị B', dept: 'Siêu Thị B', role: 'NHANVIEN', jobTitle: null, perms: { admin: false, moduleAccess: {} } };
       DB.users.push(nv_a, gd_a, gd_b);
       finishLogin(nv_a);
       DB.shiftRoster = [{ id: 501, employeeCode: 'NV-A', workDate: '2026-11-10', shiftTemplateId: 1, storeCode: 'Siêu Thị A', status: 'SCHEDULED' }];
 
       window.__fetchHandlers['POST /api/create/shiftSwapRequests'] = (body) => ({
-        status: 200, body: { ok: true, item: { id: 2101, requesterRosterId: body.requesterRosterId, requesterEmployeeCode: 'NV-A', targetEmployeeCode: body.targetEmployeeCode, status: 'PENDING', createdAt: '2026-11-01 10:00:00' } }
+        status: 200, body: { ok: true, item: { id: 2101, requesterRosterId: body.requesterRosterId, requesterEmployeeCode: 'NV-A', targetEmployeeCode: body.targetEmployeeCode, status: 'PENDING', createdAt: '2026-11-01 10:00:00', waitingUsernames: ['gd_a', 'hr1'] } }
       });
 
       document.getElementById('hacSwapRosterId').value = '501';

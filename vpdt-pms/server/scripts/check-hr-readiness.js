@@ -6,14 +6,16 @@
 'use strict';
 const { getAppDataValue } = require('../lib/appData');
 const { getAllForCollection } = require('../lib/recordStore');
-const { hasModuleAccessServer } = require('../lib/recordViewScope');
+const { hasModuleAccessServer, isManagerOf } = require('../lib/recordViewScope');
+const { queryAttendance } = require('../lib/attendanceStore');
+const { localDateStr } = require('../lib/attendance');
 const flow = require('../lib/attendanceFlow');
 const kpiFlow = require('../lib/kpiFlow');
 const kpi = require('../lib/kpiReview');
 const period = require('../lib/kpiPeriod');
 const gap = require('../lib/flowApproverGap');
 
-function check({ users, profiles, balances, leaveFlow, kpiFlowConfig, kpiConfig, periods }, now = new Date()) {
+function check({ users, profiles, balances, leaveFlow, kpiFlowConfig, kpiConfig, periods, leaves, explains, swaps }, now = new Date()) {
   const out = new Map(), add = (reason, u, extra) => { if (!out.has(reason)) out.set(reason, []); out.get(reason).push(`${u.username} — ${u.name || ''} | ${u.dept || '(chưa có đơn vị)'}${extra ? ` | ${extra}` : ''}`); };
   const active = (users || []).filter(u => u.active !== false && !u.perms?.admin), byUser = new Map();
   for (const p of profiles || []) if (p.username && (!byUser.has(p.username) || p.status === 'ACTIVE')) byUser.set(p.username, p);
@@ -33,6 +35,14 @@ function check({ users, profiles, balances, leaveFlow, kpiFlowConfig, kpiConfig,
     if (att && !flow.waiting(u, steps, ctx).usernames.length) add('Đơn Công & Phép chưa có ai duyệt', u, p.employeeCode);
     if (rev && !kpiFlow.evaluatorsOf(u, kctx).length) add('KPI chưa có quản lý đánh giá', u, p.employeeCode);
   }
+  // v33.28 bỏ quyền Duyệt Đơn Nghỉ Phép và Duyệt Đổi Ca: ai chưa có tên trong Quy Trình Duyệt của những người mình đang duyệt thì hết duyệt được.
+  const inFlow = (boss, person) => flow.planOf(person, ctx).steps.some(s => s.users.some(x => x.username === boss.username));
+  const working = (users || []).filter(x => x.active !== false && ['ACTIVE', 'ON_LEAVE'].includes(byUser.get(x.username)?.status));
+  for (const u of (users || []).filter(x => x.active !== false && !flow.isHr(x) && (x.perms?.hrLeaveApprove || x.perms?.hrShiftSwapApprove))) {
+    const staff = working.filter(x => x.username !== u.username && ((u.perms.hrLeaveApprove && isManagerOf(u.username, x.username, users)) || (u.perms.hrShiftSwapApprove && x.posType === 'STORE' && x.dept === u.dept)));
+    const lost = staff.filter(x => !inFlow(u, x));
+    if (lost.length) add('Đang duyệt công phép bằng quyền cũ (bỏ ở v33.28) mà chưa có tên trong Quy Trình Duyệt: thêm vào quy trình trước khi cập nhật', u, `${lost.length} người: ${lost.slice(0, 5).map(x => x.username).join(', ')}${lost.length > 5 ? '...' : ''}`);
+  }
   const month = `${year}-${String(now.getMonth() + 1).padStart(2, '0')}`, general = [];
   // Từ v33.21: bước đã khai mà không còn ai duyệt thì bị chặn gửi, kể cả Quản Trị. Xét đúng luật của từng loại phiếu; KPI theo mọi kỳ chưa khoá (đầu tháng thường chấm kỳ tháng trước), tháng này chưa có kỳ thì xét cả cấu hình chung.
   const ctxs = new Map(), ctxOf = (p) => { if (!ctxs.has(p)) ctxs.set(p, kpiFlow.context(p.flow, users)); return ctxs.get(p); };
@@ -48,6 +58,9 @@ function check({ users, profiles, balances, leaveFlow, kpiFlowConfig, kpiConfig,
   }
   const everyone = (users || []).filter(u => u.active !== false); // Quản Trị cũng có thể giữ quyền Nhân Sự
   if (!everyone.some(u => flow.isHr(u) && flow.canOpenApprove(u))) general.push('Chưa có ai giữ quyền Quản Lý Chấm Công & Phép Năm: đơn không qua được bước Nhân Sự.');
+  const old = (leaves || []).filter(l => l.status === 'PENDING' && !l.approval).length, oldEx = (explains || []).filter(r => r.explain?.status === 'PENDING' && !r.explain.approval).length, swapping = (swaps || []).filter(s => s.status === 'PENDING').length;
+  if (swapping) general.push(`Còn ${swapping} yêu cầu đổi ca đang chờ: sau khi lên v33.28 do quản lý trong Quy Trình Duyệt hoặc Nhân Sự duyệt.`);
+  if (old || oldEx) general.push(`Còn ${old} đơn nghỉ và ${oldEx} giải trình nộp theo cách cũ đang chờ: quản lý trong Quy Trình Duyệt hoặc Nhân Sự duyệt một lần là xong.`);
   if (!everyone.some(u => kpiFlow.isManager(u))) general.push('Chưa có ai giữ quyền KPI: Quản Lý: phiếu KPI không chốt được.');
   if (!kpi.resolveConfig(kpiConfig).open) general.push('KPI chưa mở cho nhân viên ở Cấu Hình KPI.');
   for (const b of ['HO', 'STORE']) if (period.find(periods, month, b)?.status !== 'OPEN') general.push(`Chưa mở kỳ KPI tháng ${period.vnMonth(month)} của ${period.BLOCKS[b]}.`);
@@ -56,8 +69,8 @@ function check({ users, profiles, balances, leaveFlow, kpiFlowConfig, kpiConfig,
 
 async function main() {
   const all = process.argv.includes('--all');
-  const [users, profiles, balances, leaveFlow, kpiFlowConfig, kpiConfig, periods] = await Promise.all([getAppDataValue('users'), getAppDataValue('employeeProfiles'), getAllForCollection('leaveBalances'), getAppDataValue(flow.CONFIG_KEY), getAppDataValue(kpiFlow.CONFIG_KEY), getAppDataValue(kpi.CONFIG_KEY), getAppDataValue(period.CONFIG_KEY)]);
-  const r = check({ users, profiles, balances, leaveFlow, kpiFlowConfig, kpiConfig, periods });
+  const [users, profiles, balances, leaveFlow, kpiFlowConfig, kpiConfig, periods, leaves, explains, swaps] = await Promise.all([getAppDataValue('users'), getAppDataValue('employeeProfiles'), getAllForCollection('leaveBalances'), getAppDataValue(flow.CONFIG_KEY), getAppDataValue(kpiFlow.CONFIG_KEY), getAppDataValue(kpi.CONFIG_KEY), getAppDataValue(period.CONFIG_KEY), getAllForCollection('leaveRequests'), queryAttendance({ from: localDateStr(new Date(Date.now() - 62 * 86400000)), pendingOnly: true }).catch(err => { console.error('⚠️ Chưa đếm được giải trình nộp theo cách cũ:', err.message); return []; }), getAllForCollection('shiftSwapRequests')]);
+  const r = check({ users, profiles, balances, leaveFlow, kpiFlowConfig, kpiConfig, periods, leaves, explains, swaps });
   console.log(`Đã xét ${r.total} tài khoản đang hoạt động (không tính Quản Trị).`);
   if (r.general.length) console.log(`\n=== Việc chung cần làm\n${r.general.map(x => `- ${x}`).join('\n')}`);
   for (const [reason, list] of r.people) {

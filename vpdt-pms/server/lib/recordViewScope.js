@@ -477,7 +477,7 @@ function filterTrainingDocumentProgressForUser(list, user) {
 // perms cho non-admin — xem sanitizeUsersPermsForViewer()).
 // ĐỢT "Xem Quy Trình" cho 3 module chỉ có 1 người duyệt qua cờ phẳng (không có dept-workflow nhiều
 // bước): Đặt Phòng Họp (đã có sẵn meetingApprove), Đồng Phục (uniformApprove + uniformManage — cùng
-// canApproveUniformClient() client), Công & Phép nghỉ phép/đổi ca (hrLeaveApprove/hrShiftSwapApprove +
+// canApproveUniformClient() client), Công & Phép nghỉ phép/đổi ca (người trong Quy Trình Duyệt +
 // hrAttendanceManage — cùng canApproveHacLeave()/canApproveHacSwap() client, xem module-conghop.js).
 // LỖI ĐÃ VÁ (báo cáo người dùng 10/2026, "Phê Duyệt Giá Bán Lẻ đã cấu hình Theo Vị Trí nhưng khi xem vẫn
 // báo không ai phê duyệt"): 'canBeApprover' (cờ "Người duyệt" — điều kiện BẮT BUỘC thứ 2 của "Theo vị
@@ -503,7 +503,7 @@ function filterTrainingDocumentProgressForUser(list, user) {
 // duyệt" cho yêu cầu huỷ đăng ký lớp học) — cần có mặt ở đây để resolveTrainingCancelApproverUsernames()
 // (module-internalcomms-daotao.js) đọc được danh sách người duyệt mà không phải tự quét u.perms của
 // NGƯỜI KHÁC (bị ẩn với viewer không phải admin, cùng lý do các cờ còn lại ở trên).
-const APPROVER_FLAG_KEYS = ['meetingApprove', 'internalPostApprove', 'itPriceEmergencyRejectApproveWholesale', 'itPriceEmergencyRejectApproveRetail', 'licenseApprove', 'uniformApprove', 'uniformManage', 'hrLeaveApprove', 'hrShiftSwapApprove', 'hrAttendanceManage', 'canBeApprover', 'officeFixTechIT', 'officeFixTechMechanical', 'trainingManage'];
+const APPROVER_FLAG_KEYS = ['meetingApprove', 'internalPostApprove', 'itPriceEmergencyRejectApproveWholesale', 'itPriceEmergencyRejectApproveRetail', 'licenseApprove', 'uniformApprove', 'uniformManage', 'hrAttendanceManage', 'canBeApprover', 'officeFixTechIT', 'officeFixTechMechanical', 'trainingManage'];
 // KHÔNG còn gộp admin vào danh sách gợi ý (11/2026, theo yêu cầu người dùng — admin xuất hiện trong mọi
 // ô "Người duyệt/Người xác nhận" gợi ý dù CHƯA được cấp đúng quyền cụ thể, gây hiểu lầm). Áp dụng ĐỒNG
 // BỘ cho CẢ 13 cờ ở trên — riêng `canBeApprover` còn là quyền duyệt THẬT (không chỉ hiển thị, xem
@@ -1592,9 +1592,6 @@ function canSeeHacManageAll(user) {
 function canSeeHacRosterManageAll(user) {
   return !!(user?.perms?.hrShiftRosterManage && hasModuleAccessServer(user, 'hrAttendanceRosterTab'));
 }
-function canSeeHacSwapApproveAll(user) {
-  return !!(user?.perms?.hrShiftSwapApprove && hasModuleAccessServer(user, 'hrAttendanceRosterTab'));
-}
 function canViewEmployeeAttendanceRecord(user, item, appData) {
   if (!user) return false;
   if (canSeeHacManageAll(user)) return true;
@@ -1613,10 +1610,7 @@ function filterLeaveBalancesForUser(items, user, appData) {
   return (items || []).filter(b => canViewLeaveBalance(user, b, appData));
 }
 
-// leaveRequests: chính chủ + quản lý trực tiếp CHỈ khi có hrLeaveApprove (không phải mọi quản lý đều
-// tự động thấy đơn nghỉ phép cấp dưới — Phần G tài liệu thiết kế: "hrLeaveApprove: Quản lý duyệt đơn
-// nghỉ phép cấp dưới", tức đây là 1 quyền phải cấp riêng, không suy ra tự động từ managerUsername) +
-// hrAttendanceManage/admin.
+// leaveRequests: chính chủ + người đang phải duyệt hoặc đã duyệt theo Quy Trình Duyệt + hrAttendanceManage/admin.
 function canViewLeaveRequest(user, item, appData, ctx) {
   if (!user) return false;
   if (canSeeHacManageAll(user)) return true;
@@ -1624,9 +1618,7 @@ function canViewLeaveRequest(user, item, appData, ctx) {
   if (!empUsername) return false;
   if (empUsername === user.username) return true;
   // Người duyệt theo Quy Trình Duyệt (lib/attendanceFlow.js), không cần quyền riêng.
-  if (item.approval) return require('./attendanceFlow').canSeeLeave(user, item, appData, ctx);
-  // Đơn nộp trước khi có Quy Trình Duyệt: quản lý có quyền Duyệt nghỉ phép.
-  return !!(user.perms?.hrLeaveApprove && hasModuleAccessServer(user, 'hrAttendanceApproveTab') && isManagerOf(user.username, empUsername, appData?.users));
+  return require('./attendanceFlow').canSeeLeave(user, item, appData, ctx);
 }
 // Kèm tên nhân viên, đơn đang chờ ai và người xem có được duyệt không (lib/attendanceFlow.js viewLeave).
 function filterLeaveRequestsForUser(items, user, appData) {
@@ -1648,19 +1640,16 @@ function filterShiftRosterForUser(items, user, appData) {
   return (items || []).filter(r => canViewShiftRoster(user, r, appData));
 }
 
-// shiftSwapRequests: 2 bên liên quan (người xin đổi/người nhận ca) + Quản Lý Siêu Thị ĐÚNG siêu thị của
-// dòng roster liên quan (tra qua appData.shiftRoster, vì bản thân yêu cầu đổi ca không lưu storeCode
-// trực tiếp) + hrShiftSwapApprove nói chung + hrAttendanceManage/admin.
+// shiftSwapRequests: 2 bên liên quan (người xin đổi/người nhận ca) + quản lý theo Quy Trình Duyệt + hrAttendanceManage/admin.
 function canViewShiftSwapRequest(user, item, appData, ctx) {
   if (!user) return false;
   if (canSeeHacManageAll(user)) return true;
   const requesterUsername = resolveEmployeeUsername(item.requesterEmployeeCode, appData?.employeeProfiles);
   const targetUsername = resolveEmployeeUsername(item.targetEmployeeCode, appData?.employeeProfiles);
   if (requesterUsername === user.username || targetUsername === user.username) return true;
-  if (canSeeHacSwapApproveAll(user)) {
-    const roster = (appData?.shiftRoster || []).find(r => r.id === item.requesterRosterId);
-    if (roster && roster.storeCode === user.dept) return true;
-  }
+  // Nhân Sự bị tắt mục Quản Lý, Cấu Hình vẫn là người duyệt đổi ca (swapApprovers) nên phải thấy yêu cầu đang chờ và yêu cầu mình đã xử lý.
+  const flow = require('./attendanceFlow');
+  if (flow.isHr(user) && flow.canOpenApprove(user) && (item.status === 'PENDING' || item.approverUsername === user.username)) return true;
   return isSwapManager(user, item, targetUsername, appData, ctx);
 }
 // Quản lý của người xin đổi theo Quy Trình Duyệt công phép, không cần quyền riêng (v33.15).
@@ -1676,7 +1665,8 @@ function filterShiftSwapRequestsForUser(items, user, appData) {
     const target = resolveEmployeeUsername(s.targetEmployeeCode, appData?.employeeProfiles), roster = (appData?.shiftRoster || []).find(r => r.id === s.requesterRosterId);
     let canDecide = true; try { assertShiftSwapApprover(user, roster || { storeCode: s.dept }, s.creator, target, isSwapManager(user, s, target, appData, ctx) ? [user.username] : []); } catch { canDecide = false; }
     const nameOf = (code) => { const n = resolveEmployeeUsername(code, appData?.employeeProfiles); return ctx.users.find(u => u.username === n)?.name || ''; };
-    return { ...s, canDecide, requesterName: nameOf(s.requesterEmployeeCode), targetName: nameOf(s.targetEmployeeCode) };
+    // Ca xin đổi: gửi kèm vì người duyệt có thể không được xem lịch phân ca.
+    return { ...s, canDecide, ...(roster ? { rosterInfo: { workDate: roster.workDate, shiftTemplateId: roster.shiftTemplateId, storeCode: roster.storeCode } } : {}), requesterName: nameOf(s.requesterEmployeeCode), targetName: nameOf(s.targetEmployeeCode) };
   });
 }
 
@@ -1726,11 +1716,11 @@ function canViewChecklistTemplate(user, item, appData) {
     // (STORE_SELF -> checklistExecute, CONTROL_AUDIT -> checklistAtvstpExecute cho MỌI mẫu Kiểm Soát,
     // KHÔNG riêng mẫu isAtvstp=true) — isAtvstp CHỈ là nhãn định tuyến BÁO CÁO (canViewChecklistReportForTemplate
     // ở trên), KHÔNG phải điều kiện thực hiện/xem riêng.
-    if (item.templateType === 'CONTROL_AUDIT') return canExecuteChecklistAtvstp(user);
-    if (item.templateType === 'STORE_SELF') return canExecuteChecklistGeneral(user);
-    return false;
+    if (item.templateType === 'CONTROL_AUDIT' && canExecuteChecklistAtvstp(user)) return true;
+    if (item.templateType === 'STORE_SELF' && canExecuteChecklistGeneral(user)) return true;
   }
-  // Template không còn ACTIVE (đã bị thay bằng bản clone khác, xem lib/checklist.js activate()): vẫn
+  // Không được thực hiện mẫu này (v33.28: nhân viên siêu thị chỉ xem kết quả), hoặc mẫu không còn ACTIVE
+  // (đã bị thay bằng bản clone khác, xem lib/checklist.js activate()): vẫn
   // phải cho user xem nếu họ có 1 bài nộp (checklistSubmissions) tham chiếu đúng template này mà họ có
   // quyền xem bài đó — nếu không, người từng làm bài sẽ mất khả năng tra cứu lại câu hỏi/đáp án gốc
   // ngay khi có ai đó kích hoạt bản template mới thay thế.
@@ -2028,8 +2018,8 @@ const MODULE_ACCESS_PARENTS = {
   budget: 'office', payment: 'office',
   orgChart: 'hr', hrAudit: 'hr', kpiReview: 'hr'
 };
-// Phần "Của Tôi" của nhân viên: được vào module là có, không khoá riêng (v33.13). Khớp SELF_TAB_OF_MODULE ở public/js/core.js.
-const SELF_TAB_OF_MODULE = { hrAttendanceSelf: 'hrAttendance', hrPayrollSelf: 'hrPayroll', hrProfileMe: 'hrProfile', hrLifecycleMyTasks: 'hrLifecycle' };
+// Phần "Của Tôi" của nhân viên (v33.13) và tab Duyệt Đơn, chỉ hiện với người có tên trong Quy Trình Duyệt (v33.28): được vào module là có, không khoá riêng. Khớp SELF_TAB_OF_MODULE ở public/js/core.js.
+const SELF_TAB_OF_MODULE = { hrAttendanceSelf: 'hrAttendance', hrPayrollSelf: 'hrPayroll', hrProfileMe: 'hrProfile', hrLifecycleMyTasks: 'hrLifecycle', hrAttendanceApproveTab: 'hrAttendance' };
 function hasModuleAccessServer(user, moduleKey) {
   if (!user) return false;
   if (user.perms?.admin) return true;

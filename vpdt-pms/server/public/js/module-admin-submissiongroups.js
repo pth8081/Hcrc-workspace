@@ -1335,6 +1335,7 @@ async function saveUser(e) {
   const state = readUserFormState();
   if (!state) return;
   const { editId, username, pass, pin, name, email, phone, posType, dept, khoiBan, jobTitle, secondaryPositions, nghiepVuExtraKeys, reportExtraKeys, isDriver, maxConcurrentSessions, startDate, groupIds, perms, permOverrides } = state;
+  if (!confirmEmptyModules(perms)) return;
 
   // Chụp lại nguyên trạng DB.users TRƯỚC khi sửa trực tiếp trong mảng bên dưới — nếu server từ chối
   // lưu (409/400), phục hồi lại đúng bằng bản chụp này rồi render lại, tránh để "user"/DB.users bị sửa

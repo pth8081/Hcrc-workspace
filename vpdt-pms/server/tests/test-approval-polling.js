@@ -354,12 +354,14 @@ async function runPartA(run) {
   });
 
   const SIEUTHI_APPROVER = {
-    username: 'quanly.sieuthi', name: 'Quản Lý Siêu Thị ABC', dept: 'Siêu Thị ABC',
-    perms: { hrShiftSwapApprove: true }
+    username: 'quanly.sieuthi', name: 'Quản Lý Siêu Thị ABC', dept: 'Siêu Thị ABC', posType: 'STORE', jobTitle: 'Giám đốc siêu thị', active: true,
+    perms: {}
   };
-  await run.run('computeMyPendingApprovalKeys(): tự tạo yêu cầu đổi ca (creator) KHÔNG được tính dù hrShiftSwapApprove đúng siêu thị — tránh thông báo giả dẫn tới bấm Duyệt bị 403', async () => {
+  // Người duyệt đổi ca lấy theo Quy Trình Duyệt: siêu thị mặc định là Giám đốc siêu thị cùng siêu thị với người xin đổi (v33.28 bỏ quyền hrShiftSwapApprove).
+  const swapUsers = (creatorDept = 'Siêu Thị ABC') => [SIEUTHI_APPROVER, { username: 'nguoi.khac', dept: creatorDept, posType: 'STORE', active: true, perms: {} }, { username: 'quanly.cu', dept: 'Siêu Thị ABC', posType: 'STORE', active: true, perms: { hrShiftSwapApprove: true } }];
+  await run.run('computeMyPendingApprovalKeys(): tự tạo yêu cầu đổi ca (creator) KHÔNG được tính dù là Giám đốc siêu thị — tránh thông báo giả dẫn tới bấm Duyệt bị 403', async () => {
     const appData = buildFixtureAppData();
-    appData.shiftRoster = [{ id: 301, storeCode: 'Siêu Thị ABC' }];
+    appData.users = swapUsers(); appData.shiftRoster = [{ id: 301, storeCode: 'Siêu Thị ABC' }];
     appData.employeeProfiles = [{ employeeCode: 'EMP-TARGET', username: 'nhanvien.target' }];
     appData.shiftSwapRequests = [
       { id: 221, status: 'PENDING', requesterRosterId: 301, creator: 'quanly.sieuthi', targetEmployeeCode: 'EMP-TARGET' }
@@ -368,9 +370,9 @@ async function runPartA(run) {
     assert(!keys.includes('shiftSwapRequest:221'), 'PHẢI KHÔNG nhận shiftSwapRequest:221 — quanly.sieuthi chính là người tạo yêu cầu đổi ca này');
   });
 
-  await run.run('computeMyPendingApprovalKeys(): chính mình là người NHẬN ca (targetEmployeeCode) của yêu cầu đổi ca KHÔNG được tính dù hrShiftSwapApprove đúng siêu thị — tránh thông báo giả dẫn tới bấm Duyệt bị 403', async () => {
+  await run.run('computeMyPendingApprovalKeys(): chính mình là người NHẬN ca (targetEmployeeCode) của yêu cầu đổi ca KHÔNG được tính dù là Giám đốc siêu thị — tránh thông báo giả dẫn tới bấm Duyệt bị 403', async () => {
     const appData = buildFixtureAppData();
-    appData.shiftRoster = [{ id: 301, storeCode: 'Siêu Thị ABC' }];
+    appData.users = swapUsers(); appData.shiftRoster = [{ id: 301, storeCode: 'Siêu Thị ABC' }];
     appData.employeeProfiles = [{ employeeCode: 'EMP-MANAGER', username: 'quanly.sieuthi' }];
     appData.shiftSwapRequests = [
       { id: 222, status: 'PENDING', requesterRosterId: 301, creator: 'nguoi.khac', targetEmployeeCode: 'EMP-MANAGER' }
@@ -379,20 +381,21 @@ async function runPartA(run) {
     assert(!keys.includes('shiftSwapRequest:222'), 'PHẢI KHÔNG nhận shiftSwapRequest:222 — quanly.sieuthi chính là người NHẬN ca của yêu cầu này');
   });
 
-  await run.run('computeMyPendingApprovalKeys(): hrShiftSwapApprove đúng siêu thị, KHÔNG phải creator/target -> vẫn nhận bình thường (đối chứng, không chặn nhầm)', async () => {
+  await run.run('computeMyPendingApprovalKeys(): Giám đốc siêu thị đúng siêu thị, KHÔNG phải creator/target -> vẫn nhận bình thường (đối chứng, không chặn nhầm)', async () => {
     const appData = buildFixtureAppData();
-    appData.shiftRoster = [{ id: 301, storeCode: 'Siêu Thị ABC' }];
+    appData.users = swapUsers(); appData.shiftRoster = [{ id: 301, storeCode: 'Siêu Thị ABC' }];
     appData.employeeProfiles = [{ employeeCode: 'EMP-TARGET', username: 'nhanvien.target' }];
     appData.shiftSwapRequests = [
       { id: 223, status: 'PENDING', requesterRosterId: 301, creator: 'nguoi.khac', targetEmployeeCode: 'EMP-TARGET' }
     ];
     const keys = computeMyPendingApprovalKeys(SIEUTHI_APPROVER, appData);
     assert(keys.includes('shiftSwapRequest:223'), 'quanly.sieuthi không phải creator/target -> vẫn phải nhận khoá bình thường');
+    assert(!computeMyPendingApprovalKeys(appData.users[2], appData).includes('shiftSwapRequest:223'), 'chỉ còn quyền cũ hrShiftSwapApprove, không có tên trong quy trình -> không nhận');
   });
 
-  await run.run('computeMyPendingApprovalKeys(): hrShiftSwapApprove KHÁC siêu thị (roster.storeCode khác dept) -> KHÔNG nhận, dù không phải creator/target (đối chứng regression, không liên quan tự-liên-quan)', async () => {
+  await run.run('computeMyPendingApprovalKeys(): Giám đốc siêu thị KHÁC siêu thị (roster.storeCode khác dept) -> KHÔNG nhận, dù không phải creator/target (đối chứng regression, không liên quan tự-liên-quan)', async () => {
     const appData = buildFixtureAppData();
-    appData.shiftRoster = [{ id: 301, storeCode: 'Siêu Thị XYZ' }];
+    appData.users = swapUsers('Siêu Thị XYZ'); appData.shiftRoster = [{ id: 301, storeCode: 'Siêu Thị XYZ' }];
     appData.employeeProfiles = [{ employeeCode: 'EMP-TARGET', username: 'nhanvien.target' }];
     appData.shiftSwapRequests = [
       { id: 224, status: 'PENDING', requesterRosterId: 301, creator: 'nguoi.khac', targetEmployeeCode: 'EMP-TARGET' }

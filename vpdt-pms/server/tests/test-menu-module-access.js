@@ -57,7 +57,7 @@ const NV = { id: 1, username: 'nv', name: 'Nhân Viên', dept: 'IT', posType: 'H
         }
         currentUser = saved; applyNavVisibility(saved);
         // Mở rồi lưu trên màn Phân Quyền: các quyền Công & Phép, KPI, Lương giữ nguyên.
-        for (const k of ['hrAttendanceManage', 'hrAttendanceReport', 'hrShiftRosterManage', 'hrShiftRosterImport', 'hrShiftSwapApprove', 'hrLeaveApprove', 'hrPayrollManage', 'hrPayrollApprove', 'kpiManage', 'kpiReportView', 'kpiFlowConfigManage', 'nhanSuManage', 'orgChartManage']) {
+        for (const k of ['hrAttendanceManage', 'hrAttendanceReport', 'hrShiftRosterManage', 'hrShiftRosterImport', 'hrPayrollManage', 'hrPayrollApprove', 'kpiManage', 'kpiReportView', 'kpiFlowConfigManage', 'nhanSuManage', 'orgChartManage']) {
           populatePermsForm({ ...JSON.parse(JSON.stringify(base)), [k]: true, moduleAccess: { ...base.moduleAccess, car: false } }, 'IT'); const got = collectPermsFromForm(); if (got[k] !== true || got.moduleAccess.car !== false || got.moduleAccess.hrAttendance !== true) lost.push(k);
         }
         return { n, bad, lost };

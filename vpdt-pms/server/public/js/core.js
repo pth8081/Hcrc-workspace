@@ -2711,7 +2711,7 @@ const BUSINESS_MODULES = [
   // "Công & Phép" — module con MỚI của "Nhân Sự" (Đợt 3/4, xem lib/attendance.js đầu file phía server).
   // MỞ CHO MỌI NGƯỜI (cùng khuôn hrProfile, KHÁC hrContract) vì mọi nhân viên đều cần tự xem chấm công/
   // phép năm/nộp đơn nghỉ phép của CHÍNH MÌNH — các khối quản lý (HR/Quản lý trực tiếp/Quản Lý Siêu Thị)
-  // tự ẩn/hiện theo đúng quyền hrAttendanceManage/hrLeaveApprove/hrShiftRosterManage/hrShiftSwapApprove,
+  // tự ẩn/hiện theo đúng quyền hrAttendanceManage/hrShiftRosterManage và Quy Trình Duyệt,
   // xem canAccessHrAttendanceModule().
   { key: 'hrAttendance', label: 'Công & Phép', parent: 'hr' },
   { key: 'hrAttendanceSelf', label: 'Công & Phép — Của Tôi', parent: 'hrAttendance' },
@@ -3440,8 +3440,22 @@ function isSubmissionLayerAfterOpinion(layerKey) {
 
 // Cổng truy cập module độc lập với các quyền hành động chi tiết (Xem/Tạo/Tải...) — admin luôn qua
 // được; user thường mặc định được BẬT ở mọi module (giữ nguyên hành vi cũ) trừ khi admin tắt riêng.
-// Phần "Của Tôi" của nhân viên: được vào module là có, không khoá riêng (v33.13). Khớp SELF_TAB_OF_MODULE ở lib/recordViewScope.js.
-const SELF_TAB_OF_MODULE = { hrAttendanceSelf: 'hrAttendance', hrPayrollSelf: 'hrPayroll', hrProfileMe: 'hrProfile', hrLifecycleMyTasks: 'hrLifecycle' };
+// Phần "Của Tôi" của nhân viên (v33.13) và tab Duyệt Đơn, chỉ hiện với người có tên trong Quy Trình Duyệt (v33.28): được vào module là có, không khoá riêng. Khớp SELF_TAB_OF_MODULE ở lib/recordViewScope.js.
+const SELF_TAB_OF_MODULE = { hrAttendanceSelf: 'hrAttendance', hrPayrollSelf: 'hrPayroll', hrProfileMe: 'hrProfile', hrLifecycleMyTasks: 'hrLifecycle', hrAttendanceApproveTab: 'hrAttendance' };
+// Mục con dành cho nhân viên: tick module thì tự tick (v33.28). Mục quản lý, cấu hình, báo cáo để quản trị tự chọn.
+const STAFF_TABS = ['internalNews', 'internalTraining', 'internalRecruitment', 'internalRecruitmentJobs', 'internalRecruitmentMyReferrals', 'internalShare', 'internalQna',
+  'trainingLmsClasses', 'trainingLmsMyRegs', 'trainingLmsDocs', 'trainingLmsPaths', 'trainingLmsOnboarding', 'contractApproval', 'meetingRegister', 'meetingCalendar', 'carReg', 'carCalendar', 'carDriver', 'vppRegister',
+  'officeMuaBan', 'officeSuaChua', 'budgetPropose', 'paymentCreateTab', 'itSupportTicket', 'periodicReportEntry', 'periodicReportPublished', 'orgChartTree', 'orgChartDiagram', 'hrLifecycleList', 'checklistExecute', 'checklistResult'];
+// Module đang tick mà không mục con nào mở được: vào sẽ thấy trang trống. Đồng Phục luôn có phần Của Tôi; Nhân Sự có màn Quản Lý & Phản Hồi Ý Kiến theo quyền nhanSuManage.
+function modulesWithoutTabs(perms) {
+  if (perms?.admin) return [];
+  const u = { perms };
+  return BUSINESS_MODULES.filter(m => m.key !== 'uniform' && !(m.key === 'hr' && perms?.nhanSuManage) && hasModuleAccess(u, m.key)).filter(m => { const kids = BUSINESS_MODULES.filter(c => c.parent === m.key); return kids.length && !kids.some(c => hasModuleAccess(u, c.key)); }).map(m => m.label);
+}
+function confirmEmptyModules(perms) {
+  const empty = modulesWithoutTabs(perms);
+  return !empty.length || confirm(`⚠️ Các module sau đã tick nhưng chưa tick mục con nào, người dùng vào sẽ thấy trang trống:\n\n${empty.map(x => `- ${x}`).join('\n')}\n\nVẫn lưu?`);
+}
 function hasModuleAccess(user, moduleKey) {
   if (!user) return false;
   if (user.perms?.admin) return true;
@@ -4973,7 +4987,7 @@ function defaultNewUserPerms() {
     // (dữ liệu Nhân Sự vốn nhạy cảm hơn các module khác — xem nguyên tắc "phải được cấp riêng qua tick
     // tường minh" đã áp dụng cho toàn bộ module Nhân Sự).
     hrReportView: false,
-    hrAttendanceManage: false, hrLeaveApprove: false, hrShiftRosterManage: false, hrShiftRosterImport: false, hrAttendanceReport: false, hrAttendanceSelfEdit: false, hrShiftSwapApprove: false,
+    hrAttendanceManage: false, hrShiftRosterManage: false, hrShiftRosterImport: false, hrAttendanceReport: false, hrAttendanceSelfEdit: false,
     operationOrderCreate: false, operationStoreOpenCreate: false, operationRepairCreate: false,
     operationRecordManageAll: false,
     // operationRecordViewAll — quyền CHỈ XEM/TẢI (không sửa) MỌI hồ sơ Mở Mới/Sửa Chữa + Danh Mục Đầu Tư,
@@ -9475,8 +9489,8 @@ function getItPriceEmergencyRejectApproverUsernames(priceType) {
 }
 
 // Gộp danh sách người duyệt từ NHIỀU cờ quyền cùng cấp cho 1 module chỉ có ĐÚNG 1 bước duyệt (không có
-// dept-workflow nhiều bước) — VD Đồng Phục (uniformApprove HOẶC uniformManage), Công&Phép (hrLeaveApprove/
-// hrShiftSwapApprove HOẶC hrAttendanceManage), khớp đúng logic OR ở canApproveUniformClient()/
+// dept-workflow nhiều bước) — VD Đồng Phục (uniformApprove HOẶC uniformManage), Công&Phép (Quy Trình Duyệt
+// HOẶC hrAttendanceManage), khớp đúng logic OR ở canApproveUniformClient()/
 // canApproveHacLeave()/canApproveHacSwap(). Dùng cho openSimpleApproverPreviewModal() bên dưới.
 function getFlatApproverUsernames(flags) {
   const usernames = new Set();
@@ -12847,12 +12861,15 @@ function getChecklistExecuteScopeClient(user) {
   if (user?.perms?.admin) return { all: true, depts: [] };
   return user?.perms?.checklistExecuteScope || { all: false, depts: [] };
 }
+function hasAnyChecklistPermClient(user) {
+  return canExecuteChecklistGeneralClient(user) || canExecuteChecklistAtvstpClient(user) || canViewChecklistReportsGeneralClient(user) || canViewChecklistReportsAtvstpClient(user);
+}
+// Nhân viên siêu thị không có quyền checklist nào vẫn vào được để xem kết quả của siêu thị mình, chỉ xem (v33.28).
 function canAccessChecklistModule(user) {
   if (!user) return false;
   if (user.perms?.admin) return true;
   if (!hasModuleAccess(user, 'checklist')) return false;
-  return !!(canExecuteChecklistGeneralClient(user) || canExecuteChecklistAtvstpClient(user)
-    || canViewChecklistReportsGeneralClient(user) || canViewChecklistReportsAtvstpClient(user));
+  return hasAnyChecklistPermClient(user) || (user.posType === 'STORE' && !!user.dept && hasModuleAccess(user, 'checklistResult'));
 }
 // Mua Hàng > BAS (v23.30) — mirror ĐÚNG lib/vendorRebate.js phía server (canManageVendors/
 // canManageTerms/canActivateTerm/canViewReport/canReconcile/canApprove) — sửa 1 bên PHẢI sửa cả 2 bên.

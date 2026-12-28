@@ -133,14 +133,11 @@ function testItPriceApplySelfDealing() {
 
 // ===== 5) leaveRequests — hrAttendanceManage không tự duyệt được đơn của chính mình =====
 function testLeaveRequestSelfApproval() {
-  const hrManager = { username: 'hr1', perms: { hrAttendanceManage: true } };
-  check('leaveRequests: hrAttendanceManage KHÔNG tự duyệt được đơn của CHÍNH MÌNH (LỖI ĐÃ VÁ)',
-    attendance.canApproveLeaveRequest(hrManager, [], 'hr1') === false);
-  check('leaveRequests: hrAttendanceManage vẫn duyệt được đơn của NGƯỜI KHÁC bình thường',
-    attendance.canApproveLeaveRequest(hrManager, [], 'nv_khac') === true);
-  const adminUser = { perms: { admin: true } };
-  check('leaveRequests: 11/2026 admin ĐƠN THUẦN (không hrAttendanceManage/hrLeaveApprove) KHÔNG còn tự động duyệt được (đã bỏ bypass)',
-    attendance.canApproveLeaveRequest(adminUser, [], 'admin') === false);
+  const flow = require('../lib/attendanceFlow'), hrManager = { username: 'hr1', perms: { hrAttendanceManage: true } }, other = { username: 'nv_khac', perms: {} }, adminUser = { username: 'admin', perms: { admin: true } };
+  const ctx = flow.context(null, [hrManager, other, adminUser]), item = (code) => ({ status: 'PENDING', employeeCode: code, approval: { step1: false, step2: true, passed: [] } }), data = { users: ctx.users, employeeProfiles: [{ employeeCode: 'H', username: 'hr1' }, { employeeCode: 'N', username: 'nv_khac' }] };
+  check('leaveRequests: hrAttendanceManage KHÔNG tự duyệt được đơn của CHÍNH MÌNH (LỖI ĐÃ VÁ)', flow.leaveAction(hrManager, item('H'), data, ctx) === null);
+  check('leaveRequests: hrAttendanceManage vẫn duyệt được đơn của NGƯỜI KHÁC bình thường', !!flow.leaveAction(hrManager, item('N'), data, ctx));
+  check('leaveRequests: 11/2026 admin ĐƠN THUẦN (không hrAttendanceManage, không có tên trong Quy Trình Duyệt) KHÔNG tự động duyệt được (đã bỏ bypass)', flow.leaveAction(adminUser, item('N'), data, ctx) === null);
 }
 
 // ===== 6) leaveRequests — chặn vượt quỹ phép năm tại thời điểm DUYỆT =====

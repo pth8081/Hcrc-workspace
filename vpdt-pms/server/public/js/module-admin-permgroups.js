@@ -371,6 +371,7 @@ async function savePermGroup(e) {
   const name = document.getElementById('gGroupName').value.trim();
   if (!name) return alert('Vui lòng nhập Tên Nhóm Phân Quyền!');
   const perms = collectPermsFromForm();
+  if (!confirmEmptyModules(perms)) return;
   const reportExtraKeys = getMultiSelectValues('pgReportExtraKeysMultiSelect');
   const jobTitles = getMultiSelectValues('pgJobTitlesMultiSelect');
   const selectedMembers = new Set([...document.querySelectorAll('input.group-member-toggle:checked')].map(cb => cb.value));
@@ -663,7 +664,6 @@ const PERM_KEY_VN_LABELS = {
   "docViewPublished": "Tài Liệu — 📣 Xem tài liệu Đã Phát Hành (mọi phòng ban)",
   "hrAttendanceManage": "Nhân Sự — ⏱️ Quản Lý Chấm Công & Phép Năm (HR)",
   "hrContractManage": "Nhân Sự — 📝 Quản Lý Hợp Đồng Lao Động (HR)",
-  "hrLeaveApprove": "Nhân Sự — ✅ Duyệt Đơn Nghỉ Phép (chỉ đơn nộp trước v33.01)",
   "hrOffboardingManage": "Nhân Sự — 🚪 Quản Lý Offboarding (toàn quyền thao tác + xoá quy trình Offboarding)",
   "hrOffboardingProcessManage": "Nhân Sự — ✅ Toàn Quyền Thao Tác Quy Trình Offboarding (ép BẤT KỲ task Offboarding nào, kể cả giao người khác/phòng ban khác — kể cả task quyết định chấm dứt hợp đồng)",
   "hrOnboardingManage": "Nhân Sự — 🆕 Quản Lý Onboarding (toàn quyền thao tác + xoá quy trình Onboarding)",
@@ -684,7 +684,6 @@ const PERM_KEY_VN_LABELS = {
   "hrShiftRosterImport": "Nhân Sự — 📤 Up Lịch Phân Ca Bằng File (Giám Đốc Siêu Thị)",
   "hrAttendanceSelfEdit": "Nhân Sự — ⚠️ Tự Sửa Công Của Mình (có cảnh báo cho quản lý)",
   "hrAttendanceReport": "Nhân Sự — 📊 Xem Báo Cáo Công & Phép Đơn Vị Mình (Giám Đốc Siêu Thị, Trưởng Phòng)",
-  "hrShiftSwapApprove": "Nhân Sự — 🔁 Duyệt Đổi Ca (Quản Lý Siêu Thị)",
   "hrTaskTemplateManage": "Nhân Sự — 📋 Quản Lý Checklist Mẫu (Onboarding/Offboarding)",
   "hrViewAll": "Nhân Sự — 👁️ Xem Toàn Bộ Quy Trình Onboarding/Offboarding (CHỈ xem tiến độ, KHÔNG thao tác được task/quy trình — cần thêm \"Toàn Quyền Thao Tác\" ở trên nếu muốn ghi)",
   "internalNewsCreate": "Truyền Thông Nội Bộ — 📰 Đăng Nhịp Sống HCRC",
@@ -975,11 +974,13 @@ function collectPermMatrixColumns(permsList) {
       if (typeof v === 'boolean') seenBoolean.add(k); else seenNonBoolean.add(k);
     });
   });
-  return [...seenBoolean].filter(k => !seenNonBoolean.has(k)).sort();
+  return [...seenBoolean].filter(k => !seenNonBoolean.has(k) && !PERM_MATRIX_RETIRED.has(k)).sort();
 }
 
 // Tên sheet cho quyền chưa có nhãn tiếng Việt (vẫn hiện cột dạng Q_<khoá> cũ, xem permMatrixColumnHeader())
 // — gom hết vào 1 sheet riêng thay vì lỗi/rải rác khi không tách được theo tiền tố " — ".
+// Đã bỏ ở v33.28: người duyệt công phép chọn ở Quy Trình Duyệt. Dữ liệu cũ có thể còn khoá này, không có tác dụng.
+const PERM_MATRIX_RETIRED = new Set(['hrLeaveApprove', 'hrShiftSwapApprove', 'moduleAccess.hrAttendanceApproveTab']);
 const PERM_MATRIX_UNLABELED_SHEET = 'Khác (chưa có nhãn)';
 
 // permMatrixColumnGroup(key) — suy ra tên "khối quyền" (= tên sheet khi xuất, 10/2026) từ đúng phần đầu

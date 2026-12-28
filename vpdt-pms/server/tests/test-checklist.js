@@ -398,8 +398,9 @@ async function main() {
       assertEqual(res.status, 403, 'Chưa được cấp quyền Đánh Giá Checklist thì dù có Vị Trí Siêu Thị vẫn không tự đánh giá được');
     });
 
-    await run.run('canAccessChecklistModule(): người ở Vị Trí Siêu Thị nhưng chưa được cấp checklistExecute + không có quyền checklist nào khác -> KHÔNG thấy tab module', () => {
-      assertEqual(checklist.canAccessChecklistModule(STORE_A_EMP_NO_PERM), false, 'Chưa được cấp quyền nào ở module Checklist thì tab phải bị ẩn hẳn');
+    await run.run('canAccessChecklistModule(): người ở Vị Trí Siêu Thị nhưng không có quyền checklist nào -> vẫn vào được để xem kết quả siêu thị mình (v33.28); người khối văn phòng thì không', () => {
+      assertEqual(checklist.canAccessChecklistModule(STORE_A_EMP_NO_PERM), true, 'Nhân viên siêu thị được xem kết quả của siêu thị mình');
+      assertEqual(checklist.canAccessChecklistModule({ ...STORE_A_EMP_NO_PERM, posType: 'HO' }), false, 'Khối văn phòng không có quyền checklist nào thì không thấy');
       assertEqual(checklist.canAccessChecklistModule(STORE_A_EMP), true, 'Đối chứng: có checklistExecute thì vẫn thấy tab như cũ');
     });
 
@@ -567,6 +568,7 @@ async function main() {
       const wrongStore = await api('POST', `/api/checklist/submissions/${subId}/store-response`, { responseText: 'Đã khắc phục' }, STORE_B_EMP);
       assertEqual(wrongStore.status, 403, 'Nhân viên siêu thị KHÁC không được phản hồi kết quả');
 
+      const viewOnly = await api('POST', `/api/checklist/submissions/${subId}/store-response`, { responseText: 'x' }, STORE_A_EMP_NO_PERM); assertEqual(viewOnly.status, 403, 'người chỉ được xem thì không gửi phản hồi được');
       const correctStore = await api('POST', `/api/checklist/submissions/${subId}/store-response`, { responseText: 'Đã khắc phục' }, STORE_A_EMP);
       assertEqual(correctStore.status, 200, 'Đúng nhân viên siêu thị được đánh giá phải phản hồi được');
       assertEqual(correctStore.body.item.storeResponseText, 'Đã khắc phục', 'Nội dung phản hồi phải được lưu đúng');
@@ -615,6 +617,9 @@ async function main() {
       assertEqual(canViewChecklistTemplate(STORE_A_EMP, otherArchived, appData), false, 'user KHÔNG có bài nộp nào tham chiếu template ARCHIVED khác vẫn phải bị chặn');
       assertEqual(canViewChecklistTemplate(STORE_B_EMP, archived, appData), false, 'user khác (không phải chủ bài nộp) không được xem template ARCHIVED qua lỗ hổng này');
 
+      const live = [{ id: 91, status: 'ACTIVE', templateType: 'CONTROL_AUDIT' }, { id: 92, status: 'ACTIVE', templateType: 'CONTROL_AUDIT' }], bai = (templateId, storeCode, status) => ({ id: templateId, templateId, templateType: 'CONTROL_AUDIT', storeCode, status, submittedByUsername: 'ks' });
+      const seen = (subs) => filterChecklistTemplatesForUser(live, STORE_A_EMP_NO_PERM, { checklistSubmissions: subs, checklistTemplates: live }).map(t => t.id).join();
+      assertEqual(seen([bai(91, 'Siêu thị A', 'SUBMITTED'), bai(92, 'Siêu thị B', 'SUBMITTED')]), '91', 'v33.28: người chỉ xem mở được chi tiết bài của siêu thị mình với mẫu đang dùng, không thấy mẫu của siêu thị khác'); assertEqual(seen([bai(91, 'Siêu thị A', 'DRAFT')]), '', 'bài nháp thì không');
       const visible = filterChecklistTemplatesForUser([archived, otherArchived], STORE_A_EMP, appData);
       assertEqual(visible.length, 1, 'filterChecklistTemplatesForUser phải chỉ giữ lại đúng 1 template được tham chiếu');
       assertEqual(visible[0].id, 501, 'template giữ lại phải đúng là template được bài nộp tham chiếu');

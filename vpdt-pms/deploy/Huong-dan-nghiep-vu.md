@@ -15835,6 +15835,27 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.28 — Duyệt công phép chỉ theo Quy Trình Duyệt; tick module là nhân viên dùng được ngay (28/12/2026)
+
+- **Một quy tắc duyệt công phép: có tên trong Quy Trình Duyệt thì được duyệt, không có thì không.** Áp dụng cho nghỉ phép, nghỉ bù, giải trình công, đi muộn về sớm, làm thêm và đổi ca. Người duyệt chỉ cần vào được module Công & Phép. KPI đã theo quy tắc này từ trước.
+  - Bỏ hai quyền "Duyệt Đơn Nghỉ Phép" và "Duyệt Đổi Ca". Dữ liệu cũ còn hai quyền này thì không có tác dụng.
+  - Mục con "Duyệt Đơn" không tick tay nữa, tự có theo Quy Trình Duyệt. Mục con "Lịch Trực/Ca" chỉ còn dùng cho bảng xếp lịch, không ảnh hưởng việc duyệt đổi ca.
+  - Bước Nhân Sự không đổi: người có quyền Quản Lý Chấm Công & Phép Năm.
+  - Đơn nghỉ, giải trình nộp từ trước khi có Quy Trình Duyệt mà còn chờ: người trong quy trình hoặc Nhân Sự duyệt một lần là xong.
+  - Quy trình của tờ trình, hợp đồng, mua bán, thanh toán... không đổi, vẫn cần quyền "Có thể được chọn làm người duyệt".
+- **Tick một module ở Quyền Truy Cập Module thì tự tick luôn các mục con dành cho nhân viên**, có ghi chú "(vừa tự tick)". Mục quản lý, cấu hình, báo cáo vẫn để trống; mục nào không muốn mở thì bỏ tick. Tạo người dùng hoặc nhóm mới vẫn trống hoàn toàn. Tick nhóm lớn như Nhân Sự, Hành Chính không tự mở các module bên trong. Người và nhóm đã có giữ nguyên.
+- **Lưu nhóm hoặc người dùng mà có module chưa tick mục con nào** thì hệ thống liệt kê và hỏi trước, vì vào sẽ thấy trang trống.
+- Sửa quyền bằng Ma Trận (Excel, Sửa Nhanh) không tự tick mục con: phải để Y cho cả mục con cần dùng.
+- **Checklist Đánh Giá**: nhân viên siêu thị không có quyền checklist nào vẫn vào được để xem kết quả của siêu thị mình, chỉ xem. Gửi phản hồi vẫn cần một quyền checklist như trước. Không muốn cho xem thì bỏ tick "Checklist — Kết Quả".
+
+**Triển khai**, không phải chạy SQL, làm đúng thứ tự:
+1. Copy code mới lên máy chủ, **chưa khởi động lại**.
+2. Trong thư mục `server/` chạy `node scripts/check-hr-readiness.js --all` (phải là script của bản mới). Mục "Đang duyệt công phép bằng quyền cũ..." liệt kê ai phải thêm vào Quy Trình Duyệt, nếu không họ hết duyệt được.
+3. Thêm những người đó ở Công & Phép → Cấu Hình → Quy Trình Duyệt, chạy lại script cho tới khi mục này hết.
+4. `pm2 restart`.
+
+Cần biết trước: quản lý từng bị tắt mục "Duyệt Đơn" mà vẫn có tên trong Quy Trình Duyệt sẽ duyệt được ngay sau khi khởi động lại, phiếu đang chờ có thể quay về chờ họ; ai không còn duyệt thì bỏ tên khỏi quy trình. Nhân viên siêu thị đang vào được module Checklist sẽ thấy thêm mục này trong menu. Nhân Sự chốt làm thêm phải mở mục con "Quản Lý, Cấu Hình" của Công & Phép.
+
 ## v33.27 — Không tự đổi Chức Vụ; gỡ hợp đồng kích hoạt nhầm; nhân viên xem hợp đồng; quyền truy cập không tick sẵn (28/12/2026)
 
 - **Không tự đổi Chức Vụ chính thức của mình trong Hồ Sơ Nhân Sự**, kể cả quản trị viên: nút Gán/Đổi Chức Vụ ở hồ sơ của mình bị khoá, gán hàng loạt bằng Excel bỏ qua dòng của mình, và không tự tạo hoặc tự liên kết hồ sơ có chức vụ khác với tài khoản mình. Phải nhờ người khác trong Nhân Sự. Thay cho quy tắc từ 11/2026 (người có quyền sửa hồ sơ được tự gán). Kiêm nhiệm vẫn theo hai quyền của v33.24.

@@ -683,7 +683,7 @@ function createDispatcher(state) {
         const canManageContracts = !!freshUser.perms?.hrContractManage;
         const canReadForLifecycle = !!(freshUser.perms?.hrOnboardingProcessManage || freshUser.perms?.hrOnboardingManage
           || freshUser.perms?.hrOffboardingProcessManage || freshUser.perms?.hrOffboardingManage);
-        const namesOnly = !canFullView && !canManageContracts && !canReadForLifecycle && !!(freshUser.perms?.hrAttendanceManage || freshUser.perms?.hrLeaveApprove);
+        const namesOnly = !canFullView && !canManageContracts && !canReadForLifecycle && !!freshUser.perms?.hrAttendanceManage;
         if (!canFullView && !canManageContracts && !canReadForLifecycle && !namesOnly) return { status: 403, body: { error: 'Bạn không có quyền tra cứu danh sách nhân viên từ Hồ Sơ Nhân Sự' } };
         // latestContractByEmployeeCode — mirror ĐÚNG route thật (hợp đồng MỚI TẠO GẦN NHẤT, id lớn nhất).
         const latestContractByEmployeeCode = {};

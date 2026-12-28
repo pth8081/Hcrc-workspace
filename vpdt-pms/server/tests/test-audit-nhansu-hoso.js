@@ -245,7 +245,7 @@ async function main() {
       assert.strictEqual(r.status, 200, JSON.stringify(r.json));
     });
 
-    for (const [name, perms] of [['hrAttendanceManage', { hrAttendanceManage: true }], ['hrLeaveApprove', { hrLeaveApprove: true }]]) {
+    for (const [name, perms] of [['hrAttendanceManage', { hrAttendanceManage: true }]]) {
       await test(`#23 chỉ có ${name} (v32.82): xem được danh bạ nhưng CHỈ gồm mã + họ tên`, async () => {
         resetAppData();
         seedProfile({ employeeCode: 'BL0001', username: 'nv.a', employmentType: 'Chính thức', workEmail: 'a@x.com', contactPhone: '0900' });
@@ -269,14 +269,13 @@ async function main() {
         for (const perms of [
           { hrAttendanceManage: true, moduleAccess: { hrAttendance: false } },
           { hrAttendanceManage: true, moduleAccess: { hr: false } },
-          { hrLeaveApprove: true, moduleAccess: { hrAttendanceApproveTab: false } },
-          { hrAttendanceManage: true, moduleAccess: { hrAttendanceApproveTab: false, hrAttendanceManageTab: false } },
+          { hrLeaveApprove: true }, // quyền đã bỏ ở v33.28
           { admin: true }
         ]) {
           HR_ONB_ONLY.perms = perms;
           assert.strictEqual((await call(HR_ONB_ONLY, 'GET', '/api/hr-profile/employee-directory')).status, 403, JSON.stringify(perms));
         }
-        for (const tab of ['hrAttendanceApproveTab', 'hrAttendanceManageTab']) { // còn 1 trong 2 tab thì vẫn tra được
+        for (const tab of ['hrAttendanceApproveTab', 'hrAttendanceManageTab']) { // Duyệt Đơn luôn đi theo module nên vẫn tra được
           HR_ONB_ONLY.perms = { hrAttendanceManage: true, moduleAccess: { [tab]: false } };
           assert.strictEqual((await call(HR_ONB_ONLY, 'GET', '/api/hr-profile/employee-directory')).status, 200, tab);
         }
@@ -287,7 +286,7 @@ async function main() {
       seedProfile({ employeeCode: 'BL0001', username: 'nv.a', employmentType: 'Chính thức' });
       const saved = HR_ONB_ONLY.perms;
       try {
-        HR_ONB_ONLY.perms = { hrLeaveApprove: true, hrContractManage: true };
+        HR_ONB_ONLY.perms = { hrAttendanceManage: true, hrContractManage: true };
         const r = await call(HR_ONB_ONLY, 'GET', '/api/hr-profile/employee-directory');
         assert.strictEqual(r.json.directory[0].employmentType, 'Chính thức');
       } finally { HR_ONB_ONLY.perms = saved; }

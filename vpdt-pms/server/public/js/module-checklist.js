@@ -803,7 +803,7 @@ function renderChecklistResultTab() {
         </div>
       </div>
       ${(() => {
-        const canRespond = s.templateType === 'CONTROL_AUDIT' && s.storeCode === user.dept && user.posType === 'STORE';
+        const canRespond = hasAnyChecklistPermClient(user) && s.templateType === 'CONTROL_AUDIT' && s.storeCode === user.dept && user.posType === 'STORE';
         // LỖI ĐÃ VÁ (rà soát chuyên sâu đợt 4, 9/2026): route store-response ở server (routes/checklist.js)
         // KHÔNG hề chặn gửi lại (chỉ đòi status==='SUBMITTED') — nhưng client trước đây ẨN VĨNH VIỄN ô
         // nhập ngay khi đã có storeResponseText, khiến siêu thị không có cách nào sửa/nộp lại phản hồi

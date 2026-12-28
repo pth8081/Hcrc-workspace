@@ -428,10 +428,7 @@ function canReadEmployeeDirectory(user) {
 // Công & Phép (12/2026, v32.82): người quản lý chấm công/duyệt nghỉ phép tìm theo Họ Tên nên cần tra tên theo mã.
 // CHỈ trả mã + họ tên, không kèm các field khác của danh bạ. Cùng điều kiện mở 2 tab đó ở lib/recordViewScope.js.
 function canReadEmployeeNames(user) {
-  const { hrAttendanceManage, hrLeaveApprove } = user?.perms || {};
-  if (!hasModuleAccessServer(user, 'hrAttendance')) return false;
-  return !!((hrAttendanceManage && hasModuleAccessServer(user, 'hrAttendanceManageTab'))
-    || ((hrAttendanceManage || hrLeaveApprove) && hasModuleAccessServer(user, 'hrAttendanceApproveTab')));
+  return !!user?.perms?.hrAttendanceManage && hasModuleAccessServer(user, 'hrAttendance');
 }
 router.get('/employee-directory', async (req, res) => {
   try {

@@ -293,12 +293,10 @@ function collectPermsFromForm() {
     hrContractManage: document.getElementById('pHrContractManage').checked,
     hrReportView: document.getElementById('pHrReportView').checked,
     hrAttendanceManage: document.getElementById('pHrAttendanceManage').checked,
-    hrLeaveApprove: document.getElementById('pHrLeaveApprove').checked,
     hrShiftRosterManage: document.getElementById('pHrShiftRosterManage').checked,
     hrShiftRosterImport: document.getElementById('pHrShiftRosterImport').checked,
     hrAttendanceReport: document.getElementById('pHrAttendanceReport').checked,
     hrAttendanceSelfEdit: document.getElementById('pHrAttendanceSelfEdit').checked,
-    hrShiftSwapApprove: document.getElementById('pHrShiftSwapApprove').checked,
     hrPayrollManage: document.getElementById('pHrPayrollManage').checked,
     hrPayrollApprove: document.getElementById('pHrPayrollApprove').checked,
     operationOrderCreate: document.getElementById('pOperationOrderCreate').checked,
@@ -492,12 +490,10 @@ function populatePermsForm(permsInput, targetDept) {
   document.getElementById('pHrContractManage').checked = !!perms.hrContractManage;
   document.getElementById('pHrReportView').checked = !!perms.hrReportView;
   document.getElementById('pHrAttendanceManage').checked = !!perms.hrAttendanceManage;
-  document.getElementById('pHrLeaveApprove').checked = !!perms.hrLeaveApprove;
   document.getElementById('pHrShiftRosterManage').checked = !!perms.hrShiftRosterManage;
   document.getElementById('pHrShiftRosterImport').checked = !!perms.hrShiftRosterImport;
   document.getElementById('pHrAttendanceReport').checked = !!perms.hrAttendanceReport;
   document.getElementById('pHrAttendanceSelfEdit').checked = !!perms.hrAttendanceSelfEdit;
-  document.getElementById('pHrShiftSwapApprove').checked = !!perms.hrShiftSwapApprove;
   document.getElementById('pHrPayrollManage').checked = !!perms.hrPayrollManage;
   document.getElementById('pHrPayrollApprove').checked = !!perms.hrPayrollApprove;
   document.getElementById('pOperationOrderCreate').checked = !!perms.operationOrderCreate;

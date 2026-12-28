@@ -19,31 +19,16 @@ async function test(name, fn) {
   catch (err) { failed++; console.error(`  ❌ ${name}\n     ${err.stack || err.message}`); }
 }
 
-// ===================== 1) canApproveLeaveRequest() (thuần) =====================
+// ===================== 1) Phiếu nộp trước khi có Quy Trình Duyệt (thuần) =====================
 async function partLeave() {
-  console.log('\n== 1) canApproveLeaveRequest() (lib/attendance.js, thuần) ==');
-  const { canApproveLeaveRequest } = require('../lib/attendance');
-
-  await test('LỖI ĐÃ VÁ: admin KHÔNG tự duyệt được đơn nghỉ phép của chính mình', () => {
-    const admin = { username: 'admin', perms: { admin: true } };
-    assert.strictEqual(canApproveLeaveRequest(admin, [], 'admin'), false);
-  });
-
-  await test('11/2026: admin ĐƠN THUẦN (không hrAttendanceManage/hrLeaveApprove) KHÔNG còn tự động duyệt được đơn nghỉ phép của người khác (đã bỏ bypass)', () => {
-    const admin = { username: 'admin', perms: { admin: true } };
-    assert.strictEqual(canApproveLeaveRequest(admin, [], 'nv_khac'), false);
-  });
-
-  await test('LỖI ĐÃ VÁ (đã có từ trước, giữ nguyên): hrAttendanceManage KHÔNG tự duyệt được đơn của chính mình', () => {
-    const hr = { username: 'hr1', perms: { hrAttendanceManage: true } };
-    assert.strictEqual(canApproveLeaveRequest(hr, [], 'hr1'), false);
-  });
-
-  await test('hrLeaveApprove (quản lý trực tiếp thật) vẫn duyệt được đơn của cấp dưới', () => {
-    const mgr = { username: 'mgr1', perms: { hrLeaveApprove: true } };
-    const allUsers = [{ username: 'mgr1' }, { username: 'staff1', managerUsername: 'mgr1' }];
-    assert.strictEqual(canApproveLeaveRequest(mgr, allUsers, 'staff1'), true);
-  });
+  console.log('\n== 1) oldAction() (lib/attendanceFlow.js, thuần) ==');
+  const flow = require('../lib/attendanceFlow');
+  const boss = { username: 'gd', dept: 'ST A', posType: 'STORE', jobTitle: 'Giám đốc siêu thị', active: true, perms: {} }, staff = { username: 'nv', dept: 'ST A', posType: 'STORE', jobTitle: 'Nhân viên', managerUsername: 'cu', active: true, perms: {} };
+  const old = { username: 'cu', dept: 'ST A', posType: 'STORE', jobTitle: 'Tổ trưởng', active: true, perms: { hrLeaveApprove: true } }, hr = { username: 'hr1', dept: 'Nhân Sự', active: true, perms: { hrAttendanceManage: true } }, admin = { username: 'admin', dept: 'IT', active: true, perms: { admin: true } };
+  const ctx = flow.context(null, [boss, staff, old, hr, admin]), can = (u, p) => !!flow.oldAction(u, p, ctx);
+  await test('không ai tự duyệt đơn của chính mình: quản trị, Nhân Sự, giám đốc siêu thị', () => assert.deepStrictEqual([can(admin, admin), can(hr, hr), can(boss, boss)], [false, false, false]));
+  await test('admin đơn thuần không duyệt được đơn của người khác', () => assert.strictEqual(can(admin, staff), false));
+  await test('có tên trong quy trình hoặc Nhân Sự thì duyệt được; chỉ còn quyền cũ hrLeaveApprove, dù là quản lý trực tiếp, thì không', () => assert.deepStrictEqual([can(boss, staff), can(hr, staff), can(old, staff)], [true, true, false]));
 }
 
 // ===================== 2) canDecideMeeting() (thuần) =====================
@@ -130,7 +115,7 @@ async function partShiftSwap() {
     }
   });
 
-  const STORE_MGR = { username: 'storeMgr1', name: 'Quản Lý Siêu Thị A', dept: 'Siêu Thị A', posType: 'STORE', perms: { hrShiftRosterManage: true, hrShiftSwapApprove: true }, active: true };
+  const STORE_MGR = { username: 'storeMgr1', name: 'Quản Lý Siêu Thị A', dept: 'Siêu Thị A', posType: 'STORE', jobTitle: 'Giám đốc siêu thị', perms: { hrShiftRosterManage: true }, active: true };
   const ADMIN = { username: 'admin', name: 'Quản Trị Viên', dept: 'Siêu Thị A', posType: 'STORE', perms: { admin: true }, active: true };
   const USERS = [STORE_MGR, ADMIN, { username: 'store1', dept: 'Siêu Thị A', posType: 'STORE', perms: {}, active: true }];
 
@@ -178,7 +163,7 @@ async function partShiftSwap() {
       assert.ok(/không thể tự duyệt/.test(r.json?.error || ''), JSON.stringify(r.json));
     });
 
-    await test('LỖI ĐÃ VÁ: hrShiftSwapApprove (Quản Lý Siêu Thị) KHÔNG tự duyệt được yêu cầu đổi ca do chính mình tạo', async () => {
+    await test('LỖI ĐÃ VÁ: Giám đốc siêu thị KHÔNG tự duyệt được yêu cầu đổi ca do chính mình tạo', async () => {
       resetStore();
       STORE.shiftSwapRequests.push({ id: 2, requesterRosterId: 1, requesterEmployeeCode: 'NV1', targetEmployeeCode: 'NV2', creator: 'storeMgr1', status: 'PENDING', history: [] });
       const r = await call('storeMgr1', 'POST', '/api/records/shiftSwapRequests/2/approve', {});
@@ -205,7 +190,7 @@ async function partShiftSwap() {
     // (targetEmployeeCode). storeMgr1 (hrShiftSwapApprove, đúng siêu thị) KHÔNG phải người tạo đơn #5
     // dưới đây (store1 tạo), nhưng CHÍNH LÀ người nhận ca (targetEmployeeCode: NV3 -> storeMgr1) — phải
     // bị chặn giống hệt trường hợp tự tạo đơn.
-    await test('LỖI ĐÃ VÁ: hrShiftSwapApprove (Quản Lý Siêu Thị) KHÔNG tự duyệt được yêu cầu đổi ca mà CHÍNH MÌNH là người NHẬN ca (không phải người tạo)', async () => {
+    await test('LỖI ĐÃ VÁ: Giám đốc siêu thị KHÔNG tự duyệt được yêu cầu đổi ca mà CHÍNH MÌNH là người NHẬN ca (không phải người tạo)', async () => {
       resetStore();
       STORE.shiftSwapRequests.push({ id: 5, requesterRosterId: 1, requesterEmployeeCode: 'NV1', targetEmployeeCode: 'NV3', creator: 'store1', status: 'PENDING', history: [] });
       const r = await call('storeMgr1', 'POST', '/api/records/shiftSwapRequests/5/approve', {});
@@ -213,14 +198,14 @@ async function partShiftSwap() {
       assert.ok(/không thể tự duyệt/.test(r.json?.error || ''), JSON.stringify(r.json));
     });
 
-    await test('LỖI ĐÃ VÁ: hrShiftSwapApprove (Quản Lý Siêu Thị) KHÔNG tự TỪ CHỐI được yêu cầu đổi ca mà chính mình là người nhận ca (cùng chặn như approve)', async () => {
+    await test('LỖI ĐÃ VÁ: Giám đốc siêu thị KHÔNG tự TỪ CHỐI được yêu cầu đổi ca mà chính mình là người nhận ca (cùng chặn như approve)', async () => {
       resetStore();
       STORE.shiftSwapRequests.push({ id: 6, requesterRosterId: 1, requesterEmployeeCode: 'NV1', targetEmployeeCode: 'NV3', creator: 'store1', status: 'PENDING', history: [] });
       const r = await call('storeMgr1', 'POST', '/api/records/shiftSwapRequests/6/reject', { reason: 'không đủ người' });
       assert.strictEqual(r.status, 403, JSON.stringify(r.json));
     });
 
-    await test('đối chứng: hrShiftSwapApprove vẫn duyệt được đơn KHÔNG liên quan tới chính mình (không phải người tạo, không phải người nhận ca)', async () => {
+    await test('đối chứng: Giám đốc siêu thị vẫn duyệt được đơn KHÔNG liên quan tới chính mình (không phải người tạo, không phải người nhận ca)', async () => {
       resetStore();
       STORE.shiftSwapRequests.push({ id: 7, requesterRosterId: 1, requesterEmployeeCode: 'NV1', targetEmployeeCode: 'NV2', creator: 'store1', status: 'PENDING', history: [] });
       const r = await call('storeMgr1', 'POST', '/api/records/shiftSwapRequests/7/approve', {});

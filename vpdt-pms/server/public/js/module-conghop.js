@@ -4,8 +4,8 @@
 //   SELF    - "Của Tôi": mở cho MỌI người có module "hr" (canAccessHrAttendanceModule() ở core.js) — tự
 //             xem chấm công/phép năm/nộp đơn nghỉ phép/lịch phân ca của CHÍNH MÌNH.
 //   APPROVE - Duyệt nghỉ phép, giải trình, làm thêm: người duyệt theo Cấu Hình > Quy Trình Duyệt (máy chủ tính, lib/attendanceFlow.js).
-//   ROSTER  - "Phân Ca Siêu Thị": Quản Lý Siêu Thị (hrShiftRosterManage lập lịch / hrShiftRosterImport up file / hrShiftSwapApprove
-//             duyệt đổi ca — 2 quyền độc lập, 1 người có thể chỉ có 1 trong 2) + HR/admin (cả 2).
+//   ROSTER  - "Phân Ca Siêu Thị": Quản Lý Siêu Thị (hrShiftRosterManage lập lịch / hrShiftRosterImport up file; duyệt đổi ca
+//             theo Quy Trình Duyệt, không cần quyền) + HR/admin (cả 2).
 //   MANAGE  - "Quản Lý": HR (hrAttendanceManage) — bảng công toàn công ty, chốt làm thêm, nghỉ phép & nghỉ bù, lượt chấm gốc.
 //   REPORT  - "Báo Cáo": xem module-conghop-phep.js.
 //   CONFIG  - "Cấu Hình": cùng quyền với MANAGE — giờ hành chính/ngày lễ/mẫu ca/hệ số làm thêm/máy chấm công.
@@ -40,29 +40,18 @@ let activeHrAttendanceView = 'SELF';
 function canManageHacAttendance(user) { return !!(user?.perms?.admin || user?.perms?.hrAttendanceManage); }
 // Ai được chọn duyệt trong Quy Trình Duyệt thì thấy tab này, không cần cấp quyền riêng.
 const canOpenHacApprove = (user) => canApproveHacLeave(user) || !!DB.myAttendanceApprover;
-function canApproveHacLeave(user) { return !!(user?.perms?.admin || user?.perms?.hrAttendanceManage || user?.perms?.hrLeaveApprove); }
+function canApproveHacLeave(user) { return !!(user?.perms?.admin || user?.perms?.hrAttendanceManage); }
 function canManageHacRoster(user) { return !!(user?.perms?.admin || user?.perms?.hrAttendanceManage || user?.perms?.hrShiftRosterManage); }
 // Lịch và up file của mọi siêu thị cần cả tab Quản Lý (khớp routes/shiftRosterImport.js).
 function isHacRosterCompanyWide(user) { return !!(user?.perms?.admin || (user?.perms?.hrAttendanceManage && hasModuleAccess(user, 'hrAttendanceManageTab'))); }
 // Báo Cáo: Quản Lý Công/Phép và Quản Trị xem toàn công ty; quyền hrAttendanceReport xem đơn vị của mình (khớp routes/annualLeave.js).
 function canViewHacReport(user) { return (hasModuleAccess(user, 'hrAttendanceManageTab') && canManageHacAttendance(user)) || !!(user?.perms?.hrAttendanceReport && user.dept); }
 function canImportHacRoster(user) { return isHacRosterCompanyWide(user) || !!user?.perms?.hrShiftRosterImport; }
-function canViewHacRosterGrid(user) { return canImportHacRoster(user) || !!user?.perms?.hrShiftRosterManage; }
+// Bảng xếp lịch theo mục con Lịch Trực/Ca; duyệt đổi ca thì không, chỉ cần có tên trong Quy Trình Duyệt (v33.28).
+function canViewHacRosterGrid(user) { return hasModuleAccess(user, 'hrAttendanceRosterTab') && (canImportHacRoster(user) || !!user?.perms?.hrShiftRosterManage); }
 // Quản lý theo Quy Trình Duyệt cũng duyệt đổi ca, không cần quyền riêng: máy chủ đánh dấu canDecide trên từng yêu cầu (lib/recordViewScope.js).
-function canApproveHacSwap(user) { return !!(user?.perms?.hrAttendanceManage || user?.perms?.hrShiftSwapApprove || (DB.myAttendanceApprover && (user?.posType === 'STORE' || (DB.shiftSwapRequests || []).some(s => s.canDecide)))); }
+function canApproveHacSwap(user) { return !!(user?.perms?.hrAttendanceManage || (DB.myAttendanceApprover && (user?.posType === 'STORE' || (DB.shiftSwapRequests || []).some(s => s.canDecide)))); }
 
-// resolveHacApproverRecipientsByFlag() (đợt rà soát chuyên sâu lần 2 trước go-live, mức Trung Bình — thêm
-// email "Cần phê duyệt" cho Nghỉ Phép/Đổi Ca, trước đây CHƯA có email nào): Nghỉ Phép/Đổi Ca KHÔNG có
-// quy trình phẳng-toàn-công-ty như hầu hết module khác (uniform/car/...) — hrLeaveApprove/hrShiftSwapApprove
-// chỉ được duyệt đúng theo quan hệ quản lý/siêu thị (isManagerOf()/roster.storeCode, xem
-// canApproveLeaveRequest()/assertShiftSwapApprover() ở server, lib/attendance.js + routes/records.js), và
-// client KHÔNG đọc được u.perms của người khác (sanitizeUsersPermsForViewer() ẩn với viewer không phải
-// admin) — nên KHÔNG tự lọc đúng 100% như server được. Đây là danh sách NGƯỜI NHẬN EMAIL (best-effort,
-// không phải quyết định phân quyền), dùng DB.moduleApproverUsernames (danh sách an toàn đã lọc sẵn theo
-// cờ quyền, xem computeModuleApproverUsernames() lib/recordViewScope.js) + user.managerUsername (field
-// công khai, không bị ẩn) để dò lên cây quản lý — CHƯA kiểm thêm hasModuleAccessServer('hrAttendanceApproveTab')
-// như server làm (chấp nhận có thể gửi dư 1 vài trường hợp hiếm quản lý bị khoá riêng tab đó, không phải
-// lỗ hổng bảo mật vì đây chỉ là gửi thông báo, không phải cấp quyền duyệt).
 // Nghỉ Phép: máy chủ trả sẵn những người đang phải duyệt đơn này (bước quản lý hoặc Nhân Sự).
 const resolveHacLeaveEmailRecipients = (item) => item?.waitingUsernames || [];
 function emailHacLeaveApprovers(item, creator, stepName) {
@@ -76,14 +65,10 @@ function emailHacLeaveApprovers(item, creator, stepName) {
       creatorName: creator.name, creatorDept: creator.dept, createdAt: item.createdAt, stepName
     }));
 }
-// Đổi Ca: hrAttendanceManage/admin luôn duyệt được MỌI yêu cầu + hrShiftSwapApprove ĐÚNG siêu thị của
-// người xin đổi (roster.storeCode === requester.dept, xem assertShiftSwapApprover() — dùng currentUser.dept
-// làm đại diện vì roster luôn thuộc đúng siêu thị của chính người tạo yêu cầu).
+// Đổi Ca: máy chủ trả sẵn người duyệt (quản lý theo Quy Trình Duyệt + Nhân Sự).
 function resolveHacSwapEmailRecipients(item) {
   if (Array.isArray(item?.waitingUsernames)) return item.waitingUsernames;
-  const flagList = DB.moduleApproverUsernames?.hrShiftSwapApprove || [];
-  const sameStore = (DB.users || []).filter(u => flagList.includes(u.username) && u.dept === currentUser.dept).map(u => u.username);
-  return [...new Set([...sameStore, ...(DB.moduleApproverUsernames?.hrAttendanceManage || [])])];
+  return DB.moduleApproverUsernames?.hrAttendanceManage || [];
 }
 
 // "Xem Quy Trình" cho 2 modal tự phục vụ (Đăng Ký Nghỉ/Xin Đổi Ca) — Công&Phép KHÔNG có dept-
@@ -113,8 +98,8 @@ function renderHrAttendanceModule() {
   initHacCards();
   // Mục 0 (10/2026): AND thêm checkbox hrAttendanceSelf/ApproveTab/RosterTab/ManageTab.
   const canSelf = hasModuleAccess(currentUser, 'hrAttendanceSelf');
-  const canApprove = hasModuleAccess(currentUser, 'hrAttendanceApproveTab') && canOpenHacApprove(currentUser);
-  const canRoster = hasModuleAccess(currentUser, 'hrAttendanceRosterTab') && (canViewHacRosterGrid(currentUser) || canApproveHacSwap(currentUser));
+  const canApprove = canOpenHacApprove(currentUser);
+  const canRoster = canViewHacRosterGrid(currentUser) || canApproveHacSwap(currentUser);
   const canManageView = hasModuleAccess(currentUser, 'hrAttendanceManageTab') && canManageHacAttendance(currentUser), canReport = canViewHacReport(currentUser);
   document.getElementById('btnHacViewReport').classList.toggle('hidden', !canReport);
   document.getElementById('btnHacViewSelf').classList.toggle('hidden', !canSelf);
@@ -179,8 +164,8 @@ function setHrAttendanceView(view) {
   // setItSupportSubTab()/setInternalSubTab().
   const hacViewAllowed = {
     SELF: hasModuleAccess(currentUser, 'hrAttendanceSelf'),
-    APPROVE: hasModuleAccess(currentUser, 'hrAttendanceApproveTab') && canOpenHacApprove(currentUser),
-    ROSTER: hasModuleAccess(currentUser, 'hrAttendanceRosterTab') && (canViewHacRosterGrid(currentUser) || canApproveHacSwap(currentUser)),
+    APPROVE: canOpenHacApprove(currentUser),
+    ROSTER: canViewHacRosterGrid(currentUser) || canApproveHacSwap(currentUser),
     MANAGE: hasModuleAccess(currentUser, 'hrAttendanceManageTab') && canManageHacAttendance(currentUser)
   };
   hacViewAllowed.CONFIG = hacViewAllowed.MANAGE;
@@ -503,7 +488,7 @@ function renderHacRosterView() {
     const body = document.getElementById('hacSwapBody');
     document.getElementById('hacSwapEmpty').classList.toggle('hidden', list.length > 0);
     body.innerHTML = list.map(s => {
-      const roster = (DB.shiftRoster || []).find(r => r.id === s.requesterRosterId);
+      const roster = s.rosterInfo || (DB.shiftRoster || []).find(r => r.id === s.requesterRosterId);
       const tpl = roster ? (DB.shiftTemplates || []).find(t => t.id === roster.shiftTemplateId) : null;
       return `
       <tr class="border-b hover:bg-gray-50">

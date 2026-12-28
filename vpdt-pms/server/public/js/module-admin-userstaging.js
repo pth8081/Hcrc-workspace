@@ -196,6 +196,7 @@ function addUserToStagingList() {
   if (editId) return alert('⛔ Đang sửa 1 người dùng có sẵn — không thể thêm vào danh sách chờ. Bấm "Hủy" trước nếu muốn tạo người dùng mới.');
   const state = readUserFormState();
   if (!state) return;
+  if (!confirmEmptyModules(state.perms)) return;
   const newUser = buildNewUserFromState(state);
   if (!newUser) return;
   pendingNewUsers.push(newUser);

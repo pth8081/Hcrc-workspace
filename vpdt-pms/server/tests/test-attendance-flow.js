@@ -42,9 +42,9 @@ const test = async (n, fn) => {
     const both = { deptRules: [{ id: 1, ...DEPT(['Marketing'], T('Trưởng phòng', 'Phó phòng')) }] }; assert.deepStrictEqual([who('nv', both), who('tp', both)], ['tp|pp', ''], 'cấp phó không duyệt cho trưởng phòng');
     assert.deepStrictEqual(who('st', { deptRules: [{ id: 1, ...DEPT([SD], N('gd', 'kt')) }] }), 'gd|kt', 'siêu thị có dòng riêng');
   });
-  await test('Người duyệt bị khoá tài khoản hoặc khoá tab Duyệt Đơn: không tính, phiếu chuyển Nhân Sự; kiêm nhiệm chức danh đứng đầu được tính', async () => {
+  await test('Người duyệt bị khoá tài khoản hoặc khoá module: không tính, phiếu chuyển Nhân Sự; bỏ tick mục con Duyệt Đơn, Lịch Trực/Ca vẫn duyệt được (v33.28); kiêm nhiệm chức danh đứng đầu được tính', async () => {
     const swap = (o) => users.map(u => (u.username === 'tp' ? { ...u, ...o } : u)), at = (list, u) => chain(u, null, flow.context(base(), list));
-    assert.deepStrictEqual([at(swap({ active: false }), 'nv'), at(swap({ perms: { moduleAccess: { hrAttendanceApproveTab: false } } }), 'nv'), at(swap({ jobTitle: 'Chuyên viên' }), 'nv')], ['', '', '']);
+    assert.deepStrictEqual([at(swap({ active: false }), 'nv'), at(swap({ perms: { moduleAccess: { hrAttendance: false } } }), 'nv'), at(swap({ jobTitle: 'Chuyên viên' }), 'nv'), at(swap({ perms: { moduleAccess: { hrAttendanceApproveTab: false, hrAttendanceRosterTab: false } } }), 'nv'), at(swap({ moduleAccessClosed: true, perms: { moduleAccess: { hr: true, hrAttendance: true } } }), 'nv')], ['', '', '', 'tp', 'tp']);
     const plus = users.map(u => (u.username === 'gs' ? { ...u, secondaryPositions: [{ dept: CB, jobTitle: 'Cửa Hàng Trưởng' }] } : u)); assert.strictEqual(at(plus, 'ch'), 'gs');
   });
   await test('Nghỉ phép hai bước: quản lý duyệt chưa trừ phép, chưa ghi công; Nhân Sự duyệt mới xong; báo đúng người từng bước', async () => {
@@ -82,9 +82,9 @@ const test = async (n, fn) => {
     by.hr2.active = false; const b = await leave('hr', '2027-03-23'); const d = await act('gd', b.id); by.hr2.active = true; assert.deepStrictEqual([d.status, lr(b.id).status], [200, 'APPROVED']);
     appData.attendanceFlow.personRules.push({ id: 3, people: ['kt'], levels: [{ usernames: ['hr'] }] }); const c = await leave('kt', '2027-03-23'); await act('hr', c.id); assert.strictEqual(lr(c.id).status, 'APPROVED', 'người duyệt bước 1 là Nhân Sự: không phải bấm hai lần');
   });
-  await test('Đơn nghỉ nộp trước bản này (không có approval): vẫn duyệt theo cách cũ, một người duyệt là xong', async () => {
+  await test('Đơn nghỉ nộp trước bản này (không có approval): người trong quy trình hoặc Nhân Sự duyệt một lần là xong; quyền Duyệt Đơn Nghỉ Phép cũ không còn tác dụng', async () => {
     col.leaveRequests.push({ id: 50, employeeCode: 'BL1', leaveType: 'ANNUAL', fromDate: '2027-03-22', toDate: '2027-03-22', daysCount: 1, status: 'PENDING', workModel: 'OFFICE_HOURS' });
-    by.nv.managerUsername = 'pp'; by.pp.perms.hrLeaveApprove = true; try { assert.strictEqual((await act('tp', 50)).status, 403); assert.strictEqual((await act('pp', 50)).status, 200); assert.strictEqual(lr(50).status, 'APPROVED'); } finally { delete by.nv.managerUsername; delete by.pp.perms.hrLeaveApprove; }
+    by.nv.managerUsername = 'pp'; by.pp.perms.hrLeaveApprove = true; try { assert.strictEqual((await act('pp', 50)).status, 403); assert.deepStrictEqual([scope.canViewLeaveRequest(by.pp, lr(50), appData), scope.canViewLeaveRequest(by.tp, lr(50), appData)], [false, true]); assert.strictEqual((await act('tp', 50)).status, 200); assert.strictEqual(lr(50).status, 'APPROVED'); } finally { delete by.nv.managerUsername; delete by.pp.perms.hrLeaveApprove; }
   });
   await test('Giải trình hai bước: bước 1 chưa sửa giờ công; nhân viên sửa lại thì duyệt lại từ bước 1; Nhân Sự duyệt mới đủ công', async () => {
     col.attendanceRecords.push({ id: 1, employeeCode: 'BL1', workDate: '2027-03-12', recordType: 'WORK', workModel: 'OFFICE_HOURS', checkInTime: new Date(2027, 2, 12, 7, 55).toISOString(), checkOutTime: null }); appData.attendanceSyncState = { dataDays: ['2027-03-12'] };
@@ -109,10 +109,16 @@ const test = async (n, fn) => {
     appData.attendanceFlow.deptRules[0].levels = [N('tp'), N('tp', 'gd'), N('gd')]; const s3 = await leave('nv', '2027-03-24'); await act('tp', s3.id); assert.deepStrictEqual(turn('gd'), [[s3.id, 'TURN']], 'cùng người ở hai bước liền nhau: bấm một lần'); await act('gd', s3.id); assert.deepStrictEqual(turn('hr'), [[s3.id, 'TURN']]);
     appData.attendanceFlow.deptRules[0].levels = [N('tp'), N('gd')]; const o = (await api('nv', 'POST', '/overtime', { workDate: '2027-03-16', startTime: '18:00', endTime: '20:00', wish: 'PAY', content: 'x' })).body.item; const d1 = await api('tp', 'POST', `/overtime/${o.id}/decide`, { approve: true }); assert.deepStrictEqual([d1.body.item.status, d1.body.item.managerName], ['PENDING', 'Nguyễn Hải Nam']); assert.strictEqual((await api('tp', 'POST', `/overtime/${o.id}/decide`, { approve: true })).status, 403); assert.strictEqual((await api('gd', 'POST', `/overtime/${o.id}/decide`, { approve: true })).body.item.status, 'APPROVED');
   });
-  await test('Quyền xem: trưởng phòng có quyền Duyệt nghỉ phép kiểu cũ vẫn không đọc được phiếu của người đã tách riêng; khoá tab Duyệt Đơn thì gọi thẳng API cũng không duyệt được', async () => {
+  await test('Đổi ca: Nhân Sự tắt mục Quản Lý vẫn là người duyệt thì phải thấy yêu cầu đang chờ; người ngoài quy trình thì không', async () => {
+    const item = { id: 5, status: 'PENDING', creator: 'gs', requesterEmployeeCode: CODE.gs, targetEmployeeCode: CODE.st, requesterRosterId: 1 }, data = { ...appData, shiftRoster: [{ id: 1, storeCode: SD, workDate: '2027-03-20', shiftTemplateId: 7, employeeCode: CODE.gs }] }, see = (u, o = {}) => scope.filterShiftSwapRequestsForUser([{ ...item, ...o }], u, data).map(x => x.canDecide ?? 'xem').join();
+    const hr = { ...by.hr, perms: { hrAttendanceManage: true, moduleAccess: { hrAttendanceManageTab: false, hrAttendanceRosterTab: false } } }; assert.ok(flow.swapApprovers(by.gs, 'st', ctx()).includes('hr'));
+    assert.deepStrictEqual(scope.filterShiftSwapRequestsForUser([{ ...item, creator: 'st', requesterEmployeeCode: CODE.st, targetEmployeeCode: CODE.ch }], by.gs, data)[0].rosterInfo, { workDate: '2027-03-20', shiftTemplateId: 7, storeCode: SD }, 'người duyệt không xem được lịch phân ca vẫn biết ngày, ca xin đổi'); assert.deepStrictEqual(scope.filterShiftRosterForUser(data.shiftRoster, by.tp, data), []);
+    assert.deepStrictEqual([see(hr), see(hr, { status: 'APPROVED', approverUsername: 'hr2' }), see(hr, { status: 'APPROVED', approverUsername: 'hr' }), see({ ...by.tp, perms: { hrShiftSwapApprove: true } })], ['true', '', 'xem', '']);
+  });
+  await test('Quyền xem: trưởng phòng có quyền Duyệt nghỉ phép kiểu cũ vẫn không đọc được phiếu của người đã tách riêng; khoá module thì gọi thẳng API cũng không duyệt được', async () => {
     appData.attendanceFlow.personRules.push({ id: 2, people: ['pp'], levels: [N('gd')] }); by.pp.managerUsername = 'tp'; by.tp.perms.hrLeaveApprove = true; const p = await leave('pp', '2027-03-22', { waitingFor: 'giả', note: 'giả', employeeName: 'giả' });
     try { assert.strictEqual(scope.canViewLeaveRequest(by.tp, lr(p.id), appData), false); assert.strictEqual(scope.filterLeaveRequestsForUser(structuredClone(col.leaveRequests), by.tp, appData).length, 0); } finally { delete by.pp.managerUsername; delete by.tp.perms.hrLeaveApprove; }
-    assert.deepStrictEqual([lr(p.id).waitingFor, lr(p.id).note, lr(p.id).employeeName], [undefined, undefined, undefined]); by.hr2.perms.moduleAccess = { hrAttendanceApproveTab: false }; try { assert.strictEqual((await act('hr2', p.id)).status, 403); } finally { delete by.hr2.perms.moduleAccess; }
+    assert.deepStrictEqual([lr(p.id).waitingFor, lr(p.id).note, lr(p.id).employeeName], [undefined, undefined, undefined]); by.hr2.perms.moduleAccess = { hrAttendance: false }; try { assert.strictEqual((await act('hr2', p.id)).status, 403); } finally { delete by.hr2.perms.moduleAccess; }
   });
   await test('Không để phiếu treo: Nhân Sự duy nhất mà chưa có quản lý duyệt thì báo ngay lúc nộp; hết Nhân Sự giữa chừng thì người duyệt cuối hoàn tất', async () => {
     by.hr2.active = false; try { const r = await api('hr', 'POST', '/create/leaveRequests', { leaveType: 'ANNUAL', fromDate: '2027-03-22', toDate: '2027-03-22', reason: 'x' }); assert.strictEqual(r.status, 409); assert.match(r.body.error, /Chưa có ai duyệt được/); } finally { by.hr2.active = true; }

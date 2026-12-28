@@ -84,7 +84,7 @@ stubModule('lib/systemLogStore', {
 const USERS = [
   { username: 'store1', name: 'Nhân Viên Siêu Thị 1', dept: 'Siêu Thị A', posType: 'STORE', perms: {}, active: true },
   { username: 'store2', name: 'Nhân Viên Siêu Thị 2', dept: 'Siêu Thị A', posType: 'STORE', perms: {}, active: true },
-  { username: 'storeMgr1', name: 'Quản Lý Siêu Thị A', dept: 'Siêu Thị A', posType: 'STORE', perms: { hrShiftRosterManage: true, hrShiftSwapApprove: true }, active: true },
+  { username: 'storeMgr1', name: 'Quản Lý Siêu Thị A', dept: 'Siêu Thị A', posType: 'STORE', jobTitle: 'Giám đốc siêu thị', perms: { hrShiftRosterManage: true }, active: true },
   { username: 'hr1', name: 'Nhân Sự Một', dept: 'Nhân Sự', perms: { hrAttendanceManage: true }, active: true },
   { username: 'admin', name: 'Quản Trị Viên', dept: 'Nhân Sự', perms: { admin: true }, active: true }
 ];
