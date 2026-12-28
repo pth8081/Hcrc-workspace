@@ -11,8 +11,8 @@ const RealDate = Date, NOW = new RealDate(2026, 11, 28, 10, 0).getTime(), offset
   await page.setViewportSize({ width: 1560, height: 1000 }); await page.clock.setFixedTime(new RealDate(NOW));
   global.Date = class extends RealDate { constructor(...a) { super(...(a.length ? a : [RealDate.now() + offset])); } static now() { return RealDate.now() + offset; } };
   leave(code('Đỗ Minh Châu'), '2027-01-12', '2027-01-13'); leave(code('Lê Văn Hải'), '2027-01-21', '2027-01-21', 'COMP'); leave(code('Hồ Văn Sơn'), '2027-01-06', '2027-01-06', 'SICK', { pay: 'BHXH' }); leave(code('Mai Thị Lan'), '2027-01-19', '2027-01-19', 'ANNUAL', { unit: 'HALF' });
-  const port = await w.startRoster(); let fail = false;
-  await page.exposeFunction('__roster', async (method, url, body) => { if (fail && url.includes('/apply')) { fail = false; return null; } const r = await fetch(`http://127.0.0.1:${port}${url}`, { method, body, headers: body ? { 'Content-Type': 'application/json' } : {} }); return [r.status, await r.text()]; });
+  const port = await w.startRoster(); let fail = false, cut = false, off = false; // fail: ghi xong mà mất phản hồi; cut: rồi mất mạng hẳn
+  await page.exposeFunction('__roster', async (method, url, body) => { if (off) return null; const lose = fail && url.includes('/apply'); const r = await fetch(`http://127.0.0.1:${port}${url}`, { method, body, headers: body ? { 'Content-Type': 'application/json' } : {} }); if (lose) { fail = false; if (cut) off = true; return null; } return [r.status, await r.text()]; });
   await page.evaluate(() => { const prev = window.fetch; window.fetch = async (url, opt = {}) => { if (!String(url).startsWith('/api/shift-roster')) return prev(url, opt); const r = await window.__roster(opt.method || 'GET', String(url), opt.body); if (!r) throw new Error('mất mạng'); return new Response(r[1], { status: r[0], headers: { 'Content-Type': 'application/json' } }); }; });
   const runner = createRunner(), run = runner.run, shot = async (sel, n) => { if (!SHOT) return; await page.evaluate(() => document.querySelectorAll('[id*="oast"]').forEach(e => e.replaceChildren())); await page.evaluate(() => { const t = document.getElementById('hacAutoTable'); if (t) t.classList.remove('max-h-[70vh]'); }); await page.locator(sel).screenshot({ path: `${SHOT}/${n}.png` }); };
   const login = async (user, view) => { w.user = user; await page.evaluate(async ([u, v]) => { window.__resetCapture(); await proceedAfterAuth(u); await switchTab('hrAttendance'); setHrAttendanceView(v); }, [user, view]); await page.waitForTimeout(250); };
@@ -53,13 +53,24 @@ const RealDate = Date, NOW = new RealDate(2026, 11, 28, 10, 0).getTime(), offset
     assertEqual(await page.evaluate(() => JSON.stringify(RosterCore.toRows(hacAuto.w))), before);
   });
   await run('Mất mạng lúc ghi thì bản nháp còn nguyên, bấm lại ghi xong; bảng lịch hiện ca mới, OFF, ký hiệu nghỉ và chú thích', async () => {
-    fail = true; await op('useHacAuto'); await page.waitForFunction(() => document.getElementById('hacAutoProgress')?.innerText.includes('mất mạng'));
-    await op('useHacAuto'); await page.waitForFunction(() => document.getElementById('hacRosterImportStatus').innerText.includes('Đã dùng lịch mới'), null, { timeout: 15000 }); await page.waitForSelector('#hacRosterGrid table');
+    fail = cut = true; await op('useHacAuto'); await page.waitForFunction(() => document.getElementById('hacAutoProgress')?.innerText.includes('Chưa tải lại được'));
+    assertEqual(w.collections.shiftRoster.length > 100, true, 'máy chủ đã ghi một phần'); assert(!(await page.isVisible('#hacAutoBox [data-op="useHacAuto"]')), 'chưa tải lại thì chưa cho sửa');
+    off = cut = false; await op('openHacAutoDraft'); await page.waitForSelector('#hacAutoBox [data-op="useHacAuto"]');
+    // Sửa đúng một ô đã được ghi ở lượt lỗi: phải được tôn trọng.
+    const first = await page.evaluate(() => { const { w: x } = hacAuto; for (let p = 0; p < x.people.length; p++) for (let d = x.from; d < x.to; d++) if (!x.lock[p][d] && x.grid[p][d] && x.orig[p][d] === x.grid[p][d]) return [p, d, x.people[p].code, x.all[d]]; });
+    await page.click(`#hacAutoTable [data-arg0="${first[0]}"][data-arg1="${first[1]}"]`); await page.locator('#hacAutoMenu button').last().click(); await op('useHacAuto'); await page.waitForFunction(() => document.getElementById('hacRosterImportStatus').innerText.includes('Đã dùng lịch mới'), null, { timeout: 15000 }); await page.waitForSelector('#hacRosterGrid table');
+    assert(!w.collections.shiftRoster.some(r => r.employeeCode === first[2] && r.workDate === first[3] && r.status !== 'CANCELLED'), 'ô vừa cho nghỉ phải là nghỉ');
     assert(w.collections.shiftRoster.length > 400, String(w.collections.shiftRoster.length)); assertEqual(w.bells.length, 1); const t = await text('#hacRosterGrid'); for (const x of ['OFF', 'P', 'Ô', 'Chú thích ký hiệu']) assert(t.includes(x), x); await shot('#hacRosterManageWrap', '4-lich-dang-dung');
   });
   await run('Đang mở bản nháp: nút Tự Động Phân Ca ẩn đi, làm mới màn hình không mất nháp', async () => {
     await page.click('#btnHacAutoRoster'); await page.waitForSelector('#hacAutoRunBtn'); await op('runHacAuto'); await page.waitForSelector('#hacAutoTable', { timeout: 30000 }); assert(!(await page.isVisible('#btnHacAutoRoster')), 'ẩn nút');
     await page.evaluate(() => { openHacAutoRoster(); renderHacRosterView(); }); await page.waitForTimeout(200); assert(await page.isVisible('#hacAutoTable'), 'nháp còn'); await op('closeHacAuto'); await page.waitForSelector('#hacRosterGrid table'); assert(await page.isVisible('#btnHacAutoRoster'));
+  });
+  await run('Có nhân viên mới sau lúc lưu nháp: mở lại báo rõ, dùng được ngay, không bị kẹt', async () => {
+    await page.click('#btnHacAutoRoster'); await page.waitForSelector('#hacAutoRunBtn'); await op('runHacAuto'); await page.waitForSelector('#hacAutoTable', { timeout: 30000 }); await op('saveHacAutoDraft'); await page.waitForFunction(() => document.getElementById('hacAutoProgress').innerText.includes('Đã lưu nháp')); await op('closeHacAuto');
+    d.users.push({ username: 'moi1', name: 'Người Mới', dept: A, posType: 'STORE', jobTitle: 'Bán hàng', perms: {}, active: true }); d.employeeProfiles.push({ id: 99, employeeCode: 'MOI1', username: 'moi1', status: 'ACTIVE', fullName: 'Người Mới' });
+    await page.click('#btnHacAutoRoster'); await page.waitForSelector('#hacAutoBox [data-op="openHacAutoDraft"]'); await op('openHacAutoDraft'); await page.waitForFunction(() => document.getElementById('hacAutoProgress')?.innerText.includes('1 nhân viên mới'));
+    await op('useHacAuto'); await page.waitForFunction(() => document.getElementById('hacRosterImportStatus').innerText.includes('Đã dùng lịch mới'), null, { timeout: 15000 });
   });
   await run('Quản lý siêu thị không thấy phần khai Mẫu Ca', async () => { assert(!(await page.isVisible('[data-op="openHacShiftTemplateModal"]')), 'ẩn'); });
   await run('Nhân Sự khai ca riêng cho siêu thị: tìm và chọn siêu thị, báo rõ siêu thị còn ca nào, bảng ghi phạm vi', async () => {

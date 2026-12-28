@@ -127,8 +127,9 @@ module.exports = (router, { resolveStore, loadStoreEmployees, applyCells }) => {
       changed = result.changed; skipped = [...skipped, ...result.skipped];
     }
     if (done) skipped = [...skipped, ...clash.map(([employeeCode, workDate]) => ({ employeeCode, workDate, reason: 'ca vừa được người khác đổi sau lúc lưu nháp, giữ theo lịch mới' }))];
-    await mark(cur => { const { [store]: mine, ...rest } = cur; return done ? rest : { ...cur, [store]: { ...mine, skipped } }; });
-    if (done) {
+    let mineDone = false; // hai người cùng bấm: chỉ lượt xoá được nháp mới báo nhân viên
+    await mark(cur => { const { [store]: mine, ...rest } = cur; mineDone = done; return done ? rest : { ...cur, [store]: { ...mine, skipped } }; });
+    if (mineDone) {
       const profiles = (await getAppDataValue('employeeProfiles')) || [], set = new Set(touched), names = profiles.filter(p => set.has(p.employeeCode) && p.username).map(p => p.username);
       if (names.length) await notifyUsers(names, 'ROSTER', '📅 Có lịch phân ca mới', `${store}: từ ${vn(draft.from)} đến ${vn(draft.to)}. Mở Công & Phép để xem ca của bạn.`, '/hrAttendance').catch(e => console.error('⛔ Phân ca tự động: không gửi được thông báo —', e.message));
       insertSystemLog({ username: user.username, fullName: user.name || '', ipAddress: req.ip, module: 'ATTENDANCE', actionType: 'ROSTER_AUTO', targetObject: store, description: `Dùng lịch phân ca tự động ${store}, ${vn(draft.from)} - ${vn(draft.to)}: ${touched.length} nhân viên có thay đổi`, status: 'SUCCESS' }).catch(e => console.error('Lỗi ghi nhật ký hệ thống (phân ca tự động):', e.message));

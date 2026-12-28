@@ -40,13 +40,12 @@ async function openHacAutoRoster() {
   hacAutoShow(true);
   await loadHacAuto(`/auto?${q}`);
 }
-async function loadHacAuto(url, asDraft) {
+async function loadHacAuto(url) {
   hacAutoBox().innerHTML = '<p class="text-center text-gray-600 py-4">⏳ Đang tải dữ liệu nhân viên và ca...</p>';
   try {
     const data = await hacAutoCall(url);
-    const src = asDraft && data.draft ? data.draft : data.config, rules = RosterCore.cleanRules({ ...(src?.rules || {}), target: asDraft && src ? src.rules.target : RosterCore.defaultTarget(data.days, data.standardDays) });
+    const src = data.config, rules = RosterCore.cleanRules({ ...(src?.rules || {}), target: RosterCore.defaultTarget(data.days, data.standardDays) });
     hacAuto = { data, rules, keep: true, step: 'SETUP', rev: data.draft?.rev || null, positions: hacAutoPositions(data, src?.positions, rules), dirty: false };
-    if (asDraft && data.draft) return hacAutoOpenDraft();
     renderHacAutoSetup();
   } catch (e) {
     hacAuto = null; hacAutoShow(false);
@@ -115,13 +114,29 @@ function reloadHacAuto() {
   if (!from || !to) return alert('⛔ Vui lòng chọn Từ Ngày và Đến Ngày.');
   return loadHacAuto(`/auto?${new URLSearchParams({ store: hacAuto.data.store, from, to })}`);
 }
-function openHacAutoDraft() { return loadHacAuto(`/auto?${new URLSearchParams({ store: hacAuto.data.store, draft: '1' })}`, true); }
-function hacAutoOpenDraft() {
-  const d = hacAuto.data.draft;
+// Mở (hoặc tải lại) bản nháp cùng lịch thật mới nhất. Sau mỗi lần ghi lỗi phải tải lại rồi mới cho sửa tiếp: lịch thật có thể đã đổi một phần
+// mà màn hình không biết, sửa trên dữ liệu cũ thì máy chủ sẽ hiểu nhầm là người khác vừa đổi.
+async function openHacAutoDraft(note = '') {
+  const st = hacAuto; if (!st || st.busy) return;
+  try {
+    const { store, days } = st.data, data = await hacAutoCall(`/auto?${new URLSearchParams({ store, draft: '1', from: days[0], to: days.at(-1) })}`);
+    if (hacAuto !== st) return;
+    if (!data.draft) { st.dirty = false; closeHacAuto(); document.getElementById('hacRosterImportStatus').textContent = `${note} Bản nháp đã được dùng hoặc đã bỏ.`.trim(); return; }
+    const rules = RosterCore.cleanRules(data.draft.rules);
+    hacAuto = { data, rules, keep: true, step: 'DRAFT', rev: data.draft.rev, positions: hacAutoPositions(data, data.draft.positions, rules), dirty: false };
+    hacAutoOpenDraft(note);
+  } catch (e) {
+    if (hacAuto !== st) return;
+    if (st.step !== 'DRAFT') { document.getElementById('hacAutoProgress').textContent = `⛔ ${e.message}`; return; }
+    st.stale = true; st.issues = null; st.note = `${note} ⛔ Chưa tải lại được bản nháp: ${e.message}. Bấm Tải Lại Bản Nháp để tiếp tục.`.trim(); renderHacAutoDraft();
+  }
+}
+function hacAutoOpenDraft(note) {
+  const d = hacAuto.data.draft, fresh = hacAuto.data.employees.filter(e => !d.rows[e.code]).length;
   hacAuto.w = RosterCore.buildWorld(hacAuto.data);
   const m = RosterCore.mergeDraft(hacAuto.w, d.rows, d.base, true);
-  hacAuto.note = [m.lost.length ? `⚠️ ${m.lost.length} ô dùng ca không còn áp dụng, đã để OFF, cần xếp lại.` : '', m.kept.length ? `${m.kept.length} ô lấy theo lịch vừa được phân sau lúc lưu nháp.` : '', m.clash.length ? `⚠️ ${m.clash.length} ô khác với lịch vừa được người khác đổi, đang giữ theo bản nháp.` : ''].filter(Boolean).join(' ');
-  hacAuto.dirty = !!(m.lost.length || m.kept.length || m.clash.length); hacAuto.step = 'DRAFT'; hacAuto.issues = null;
+  hacAuto.note = [note, fresh ? `⚠️ Có ${fresh} nhân viên mới chưa xếp ca.` : '', m.lost.length ? `⚠️ ${m.lost.length} ô dùng ca không còn áp dụng, đã để OFF, cần xếp lại.` : '', m.kept.length ? `${m.kept.length} ô lấy theo lịch vừa được phân sau lúc lưu nháp.` : '', m.clash.length ? `⚠️ ${m.clash.length} ô khác với lịch vừa được người khác đổi, đang giữ theo bản nháp.` : ''].filter(Boolean).join(' ');
+  hacAuto.dirty = !!(fresh || m.lost.length || m.kept.length || m.clash.length); hacAuto.step = 'DRAFT'; hacAuto.issues = null;
   hacAutoRecount(); renderHacAutoDraft();
 }
 async function runHacAuto() {
@@ -170,7 +185,7 @@ function renderHacAutoDraft() {
   const btn = (op, label, cls) => `<button type="button" data-op="${op}" ${st.busy ? 'disabled' : ''} class="px-3 py-1.5 rounded font-bold disabled:opacity-50 ${cls}">${label}</button>`;
   hacAutoBox().innerHTML = `<div class="border border-teal-300 rounded-lg bg-white p-3 space-y-3 text-xs">
     <div class="flex flex-wrap items-start justify-between gap-2"><div><h3 class="font-bold text-base">📝 Bản Nháp Lịch Ca, ${escapeHtml(data.store)}, ${formatDateVN(data.days[0])} đến ${formatDateVN(data.days.at(-1))}</h3><p class="text-gray-700">Nhân viên chưa thấy lịch này. Bấm vào ô để đổi ca, rồi Kiểm Tra hoặc Lưu &amp; Sử Dụng.</p></div>
-      <div class="flex flex-wrap gap-2">${btn('backHacAutoSetup', '✨ Xếp Lại', 'border bg-white hover:bg-gray-50')}${btn('saveHacAutoDraft', '💾 Lưu Nháp', 'border bg-white hover:bg-gray-50')}${st.rev ? btn('dropHacAutoDraft', '🗑️ Bỏ Nháp', 'border bg-white text-red-700 hover:bg-red-50') : ''}${btn('checkHacAuto', '🔍 Kiểm Tra', 'bg-indigo-600 text-white hover:bg-indigo-700')}${btn('useHacAuto', '✅ Lưu &amp; Sử Dụng', 'bg-teal-600 text-white hover:bg-teal-700')}${btn('closeHacAuto', 'Đóng', 'bg-gray-200 text-gray-800 hover:bg-gray-300')}</div></div>
+      <div class="flex flex-wrap gap-2">${st.stale ? `${btn('openHacAutoDraft', '🔄 Tải Lại Bản Nháp', 'bg-teal-600 text-white hover:bg-teal-700')}${btn('closeHacAuto', 'Đóng', 'bg-gray-200 text-gray-800 hover:bg-gray-300')}` : `${btn('backHacAutoSetup', '✨ Xếp Lại', 'border bg-white hover:bg-gray-50')}${btn('saveHacAutoDraft', '💾 Lưu Nháp', 'border bg-white hover:bg-gray-50')}${st.rev ? btn('dropHacAutoDraft', '🗑️ Bỏ Nháp', 'border bg-white text-red-700 hover:bg-red-50') : ''}${btn('checkHacAuto', '🔍 Kiểm Tra', 'bg-indigo-600 text-white hover:bg-indigo-700')}${btn('useHacAuto', '✅ Lưu &amp; Sử Dụng', 'bg-teal-600 text-white hover:bg-teal-700')}${btn('closeHacAuto', 'Đóng', 'bg-gray-200 text-gray-800 hover:bg-gray-300')}`}</div></div>
     <p id="hacAutoProgress" role="status" class="font-semibold text-gray-800">${escapeHtml(st.note || (st.dirty ? 'Chưa lưu nháp.' : ''))}</p>
     <div class="grid grid-cols-2 md:grid-cols-4 gap-2">${card('Đủ công', `${stats.ok}/${stats.people} người`, stats.ok === stats.people)}${card('Lệch công nhiều nhất cùng vị trí', `${stats.spread} công`, stats.spread <= st.rules.spread)}${card('Làm liền nhiều nhất', `${stats.run} ngày`, stats.run <= st.rules.maxRun)}${card('Ca thiếu người', `${stats.short} lượt`, !stats.short)}</div>
     ${hacAutoIssuesHTML()}
@@ -187,6 +202,7 @@ function hacAutoIssuesHTML() {
 }
 function openHacAutoMenu(p, d, el) {
   closeHacAutoMenu();
+  if (hacAuto.stale || hacAuto.busy) return;
   const { w } = hacAuto, r = el.getBoundingClientRect(), menu = document.createElement('div');
   menu.id = 'hacAutoMenu'; menu.className = 'fixed z-[70] bg-white border rounded shadow-lg p-1 text-xs';
   menu.innerHTML = [...w.usable.map(v => [w.shifts[v - 1].id, `${w.shifts[v - 1].shiftCode}, ${w.shifts[v - 1].shiftName} (${hacShiftTimes(w.shifts[v - 1])})`]), [0, 'OFF, nghỉ tuần']].map(([id, text]) => `<button type="button" data-op="setHacAutoCell" data-arg0="${p}" data-arg1="${d}" data-arg2="${id}" class="block w-full text-left px-3 py-1.5 rounded hover:bg-teal-50 ${(w.grid[p][d] ? w.shifts[w.grid[p][d] - 1].id : 0) === id ? 'font-bold text-teal-800' : ''}">${escapeHtml(text)}</button>`).join('');
@@ -232,7 +248,7 @@ function backHacAutoSetup() {
 }
 function closeHacAuto() {
   if (hacAuto?.busy && hacAuto.step === 'DRAFT') return;
-  if (hacAuto?.step === 'DRAFT' && hacAuto.dirty && !confirm('Bản nháp chưa lưu, đóng thì mất. Vẫn đóng?')) return;
+  if (hacAuto?.step === 'DRAFT' && hacAuto.dirty && !hacAuto.stale && !confirm('Bản nháp chưa lưu, đóng thì mất. Vẫn đóng?')) return;
   closeHacAutoMenu(); hacAuto = null; hacAutoBox().innerHTML = ''; hacAutoShow(false); loadHacRosterGrid();
 }
 async function hacAutoSave() {
@@ -257,9 +273,10 @@ async function useHacAuto() {
   const hard = st.issues.filter(i => i.level === 'E').length, soft = st.issues.length - hard;
   if (hard) return alert(`⛔ Còn ${hard} lỗi phải sửa trước khi dùng lịch. Xem danh sách phía trên bảng.`);
   if (!confirm(`${soft ? `Còn ${soft} cảnh báo chưa xử lý.\n\n` : ''}Dùng lịch này từ ${formatDateVN(st.data.days[0])} đến ${formatDateVN(st.data.days.at(-1))}? Nhân viên sẽ nhận thông báo và thấy lịch ngay.`)) return;
-  let written = 0; const skipped = [];
+  let written = 0, writing = false; const skipped = [];
   await hacAutoBusy(async () => {
     if (st.dirty || !st.rev) await hacAutoSave();
+    writing = true;
     for (let done = false; !done;) {
       const r = await hacAutoCall('/auto/apply', { store: st.data.store, rev: st.rev });
       written += r.changed; skipped.push(...r.skipped); done = r.done;
@@ -267,7 +284,7 @@ async function useHacAuto() {
     }
     st.used = true; hacAuto = null;
   });
-  if (!st.used) return; // lỗi giữa chừng: bản nháp còn nguyên, bấm lại để ghi tiếp
+  if (!st.used) { if (writing) await openHacAutoDraft(`${st.note}${written ? ` Đã ghi ${written} ô.` : ''}`); return; } // lỗi giữa chừng: bản nháp còn nguyên, bấm lại để ghi tiếp
   const days = st.data.days; closeHacAuto(); showHacRosterDays(days);
   document.getElementById('hacRosterImportStatus').textContent = `✅ Đã dùng lịch mới, ${written} ô thay đổi.${skipped.length ? ` Bỏ qua ${skipped.length} ô vì vừa có thay đổi: ${skipped.slice(0, 3).map(c => `${c.employeeCode} ${formatDateVN(c.workDate)} (${c.reason})`).join('; ')}` : ''}`;
   loadHacRosterGrid();

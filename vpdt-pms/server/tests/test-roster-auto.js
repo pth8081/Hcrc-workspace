@@ -99,6 +99,11 @@ const roster = (c, day) => col.shiftRoster.find(r => r.employeeCode === c && r.w
     reset(); const d = (await call(QL, `/auto${Q}`)).body, m = make(d), an = m.world.people[0].code, r = await use(m, d, (n) => { if (n === 1) leave(an, '2027-01-05', '2027-01-24', 'SICK'); }); assert.strictEqual(r.status, 200, JSON.stringify(r.body)); assert(r.turns >= 2);
     for (const [c, l] of Object.entries(C.toRows(m.world))) if (c !== an) l.forEach((id, i) => assert.strictEqual(roster(c, d.days[i])?.shiftTemplateId ?? 0, id, `${c} ${d.days[i]}`));
   });
+  await test('Hai người cùng bấm dùng: lịch đúng, nhân viên chỉ nhận một thông báo', async () => {
+    reset(); const d = (await call(QL, `/auto${Q}`)).body, m = make(d), s = await call(QL, '/auto/draft', draftBody(m, d)), rev = s.body.draft.rev; for (let i = 0; i < 2; i++) await call(QL, '/auto/apply', { rev });
+    await Promise.all([call(QL, '/auto/apply', { rev }), call(QL, '/auto/apply', { rev })]); assert.strictEqual(w.appData.rosterAutoDrafts[A], undefined); assert.strictEqual(w.bells.length, 1);
+    const seen = new Set(); for (const x of col.shiftRoster.filter(y => y.status !== 'CANCELLED')) { const k = `${x.employeeCode}|${x.workDate}`; assert(!seen.has(k), 'trùng ca'); seen.add(k); }
+  });
   await test('Lỗi giữa chừng rồi bấm lại: mọi người có ca mới đều được báo', async () => {
     reset(); const d = (await call(QL, `/auto${Q}`)).body, m = make(d); await use(m, d); w.bells.length = 0; const before = JSON.parse(JSON.stringify(col.shiftRoster));
     m.world.grid.forEach((g, p) => { for (let x = m.world.from; x < m.world.to; x++) if (g[x]) { g[x] = 0; break; } }); m.world.orig.forEach((g, p) => { d.days.forEach((day, i) => { const o = before.find(x => x.employeeCode === m.world.people[p].code && x.workDate === day); g[m.world.from + i] = o ? m.world.index.get(o.shiftTemplateId) : 0; }); });
