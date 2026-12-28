@@ -15848,6 +15848,7 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
   - Thêm người vào nhóm (ở form nhóm hoặc gán hàng loạt) mà họ sẽ mất module đang vào được thì hệ thống liệt kê và hỏi trước khi lưu.
   - Nhập Excel người dùng và công cụ Mã NV ↔ Tài Khoản cũng vậy: người không gán nhóm thì tài khoản chưa vào được module nào, nhập xong hệ thống báo có bao nhiêu tài khoản như thế.
   - Người và nhóm đã có giữ nguyên.
+  - Liên kết hồ sơ làm đổi chức danh của tài khoản thì quyền của nhóm theo chức danh đó chưa có ngay; mở người đó ở Quản Lý Người Dùng và bấm Lưu.
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Cần ít nhất hai người có quyền sửa Hồ Sơ Nhân Sự để đổi Chức Vụ cho nhau.
 
