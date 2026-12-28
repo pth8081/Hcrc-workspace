@@ -59,6 +59,20 @@ const test = async (n, fn) => {
     w.drafts.missing = true; const x = await draft('nv', D(22), { type: 'FORGOT', timeIn: '07:55', timeOut: '17:35' }); eq(x.status, 503); assert(/schema\.sql/.test(x.body.error)); eq((await api('nv', 'GET', `/self?from=${D(1)}&to=${D(31)}`)).status, 200);
     eq((await send('nv', '2026-13')).status, 400);
   });
+  await test('Không gửi ngày màn hình đang ẩn: có đơn nghỉ hoặc đăng ký chờ duyệt, Nhân Sự đã quyết định; giữ phần đã điền và báo rõ', async () => {
+    await draft('nv', D(21)); await draft('nv', D(23)); eq((await draft('nv', D(25), { type: 'BUSINESS', reason: 'Gặp khách' })).status, 200); col.leaveRequests = [{ id: 1, employeeCode: CODE.nv, leaveType: 'ANNUAL', status: 'PENDING', fromDate: D(25), toDate: D(25), startDate: D(25), endDate: D(25), daysCount: 1 }];
+    rec('nv', D(23)).explain = { plan: { in: '', out: '17:00' }, type: 'EARLY', reason: 'Đón con', flags: ['EARLY'], status: 'PENDING', sentAt: 'x', approval: { step1: true, step2: true, log: [] } }; const s = await self('nv'); same([s[D(25)].draft, s[D(23)].draft], [undefined, undefined]);
+    const r = await send('nv'); same([r.body.sent, r.body.skipped, r.body.held.map(x => x.workDate)], [[D(21)], [], [D(23), D(25)]]); eq(w.drafts.map.size, 2, 'giữ phần đã điền'); eq(rec('nv', D(25))?.explain, undefined); eq((await draft('nv', D(25), { type: 'BUSINESS' })).status, 409);
+    col.leaveRequests = []; eq((await self('nv'))[D(25)].draft.reason, 'Gặp khách'); same((await send('nv')).body.sent, [D(25)], 'đơn bị huỷ thì gửi lại được');
+  });
+  await test('Tình trạng mới sau lúc điền: tính là chưa điền, phải xem lại mới gửi; Quên chấm công phủ cả ngày thì gửi được', async () => {
+    await draft('nv', D(21)); rec('nv', D(21)).checkOutTime = null; let s = await self('nv'); same([s[D(21)].draft, s[D(21)].oldDraft.reason, s[D(21)].flags], [undefined, 'Kẹt xe', ['MISSING', 'LATE']]);
+    const r = await send('nv'); same([r.body.sent, r.body.held.length], [[], 1]); assert(/xem lại/.test(r.body.held[0].error)); eq((await draft('nv', D(21), { type: 'FORGOT', timeIn: '08:41', timeOut: '17:35' })).status, 200); same((await send('nv')).body.sent, [D(21)]);
+  });
+  await test('Dọn phần đã điền bị lỗi sau khi gửi xong: vẫn là đã gửi, quản lý vẫn được báo một lần; lần sau tự dọn', async () => {
+    await draft('nv', D(21)); w.drafts.failDelete = true; try { const r = await send('nv'); same([r.status, r.body.sent, r.body.failed], [200, [D(21)], []]); eq(notes.length, 1); eq((await api('nv', 'POST', '/explain', { workDate: D(23), type: 'LATE', reason: 'Kẹt xe' })).status, 200); eq(notes.length, 2); } finally { w.drafts.failDelete = false; }
+    const again = await send('nv'); same([again.body.sent, again.body.skipped, w.drafts.map.size, notes.length], [[], [D(21)], 0, 2]);
+  });
   await test('schema.sql có bảng chứa phần đã điền; nhắc việc ghi rõ còn ngày điền mà chưa gửi', async () => {
     const ddl = /CREATE TABLE dbo\.AttendanceExplainDrafts \(([\s\S]*?)\n    \);/.exec(require('fs').readFileSync(require('path').join(__dirname, '../sql/schema.sql'), 'utf8'))[1]; for (const c of ['EmployeeCode', 'WorkDate', 'UpdatedAt', 'Payload']) assert(ddl.includes(c));
     await draft('nv', D(21)); appData.attendanceSourceConfig = { enabled: true }; appData.attendanceSyncState = { ...appData.attendanceSyncState, lastOkAt: new Date().toISOString() }; await require('../jobs/attendanceExplainReminder').runExplainReminder(new Date()); const m = notes.find(n => n.to === 'nv'); assert(/1 ngày đã điền nhưng chưa gửi, nhớ bấm Gửi Duyệt Cả Tháng/.test(m?.msg || ''), JSON.stringify(notes));

@@ -121,7 +121,7 @@ router.get('/self', async (req, res) => {
       rows.forEach(r => { if (r.explain?.status === 'PENDING') r.waitingFor = text(r.explain.approval); });
     }
     // Đã điền, chưa gửi: chỉ kèm vào ngày còn gửi được.
-    const mine = new Map((await drafts.listDrafts({ employeeCode: profile.employeeCode, from, to })).map(x => [x.workDate, x.draft])); rows.forEach(r => { if (mine.has(r.workDate) && r.explain?.status !== 'PENDING' && (r.result === 'NEED' || r.editable)) r.draft = mine.get(r.workDate); });
+    const mine = new Map((await drafts.listDrafts({ employeeCode: profile.employeeCode, from, to })).map(x => [x.workDate, x.draft])); rows.forEach(r => { if (mine.has(r.workDate) && r.explain?.status !== 'PENDING' && (r.result === 'NEED' || r.editable)) { const x = mine.get(r.workDate); r[board.draftStale(x, r.flags) ? 'oldDraft' : 'draft'] = x; } });
     res.json({ rows, summary: board.summarizeBoard(rows), today, until, open: today <= until, locked });
   } catch (err) { sendCatchError(res, err, 'GET /api/attendance-board/self'); }
 });
@@ -256,24 +256,31 @@ async function loadSender(req) {
 const assertApprover = (req, s) => { if (!flow.waiting(req.freshUser, s.approval, s.ctx).usernames.length) throw gap.noApprover(new HttpError(409, 'Chưa có ai duyệt được giải trình của bạn. Quản trị viên đã được báo để khai người duyệt ở Cấu Hình → Quy Trình Duyệt'), 'giải trình công'); };
 // Ngày này còn gì để giải trình không, và nội dung có hợp lệ không. → { current, build(rec): giải trình }
 const NOT_NEEDED = (message) => Object.assign(new HttpError(400, message), { notNeeded: true });
-async function checkExplain(req, emp, workDate, body) {
+// Ngày màn hình không cho giải trình (đang có đơn nghỉ, đăng ký chờ duyệt, Nhân Sự đã quyết định) hoặc có tình trạng mới sau lúc điền: chưa gửi, giữ nguyên phần đã điền.
+const HELD = (message) => Object.assign(new HttpError(409, message), { held: true });
+async function checkExplain(req, emp, workDate, body, fresh = false) {
   const { rows, hoConfig } = await buildRows([emp], workDate, workDate), dayData = await shiftData(emp.code, workDate), row = rows[0];
   const shift = attendance.resolveDayShift(emp.workModel, workDate, dayData.shiftRoster.find(r => r.status !== 'CANCELLED'), dayData, emp.dept);
   if (!row || !(row.flags.length || row.editable || (row.autoText && row.explain?.status === 'PENDING'))) throw NOT_NEEDED('Ngày này không có gì cần giải trình');
   const current = await getAttendanceRecord(emp.code, workDate);
   const asked = current?.explain?.status === 'PENDING' ? current.explain : null; // người duyệt yêu cầu bổ sung thì gửi lại được cả khi đã quá hạn
   if (!infoRequest.openOf(asked) && !board.canExplain(workDate, attendance.localDateStr(new Date()), hoConfig)) throw new HttpError(400, `Đã quá hạn giải trình (hết ngày ${vnDate(board.explainUntil(workDate, hoConfig))}). Vui lòng liên hệ Nhân Sự.`);
-  return { current, build: (rec) => attendance.buildExplain(body, row.flags, rec, req.freshUser, shift, row.slots.length === 2, row.over) };
+  if (fresh && current?.explain?.status !== 'PENDING') {
+    if (row.result === 'DONE' && !row.editable) throw NOT_NEEDED('Ngày này đã được duyệt');
+    if (row.result !== 'NEED' && !row.editable) throw HELD(row.absence ? 'Nhân Sự đã quyết định ngày này' : row.autoText || 'Ngày này đang chờ duyệt một đơn khác');
+    if (board.draftStale(body, row.flags)) throw HELD(`Ngày này nay là "${row.statusText}", khác lúc điền. Vui lòng mở ra xem lại rồi Lưu`);
+  }
+  return { current, flags: row.flags, build: (rec) => attendance.buildExplain(body, row.flags, rec, req.freshUser, shift, row.slots.length === 2, row.over) };
 }
 // Gửi (hoặc sửa lúc còn chờ duyệt) một ngày. → resumed: đang bị hỏi bổ sung thì gửi lại tiếp tục đúng bước đang chờ, không quay về bước đầu.
 // fresh: gửi cả tháng, ngày đang chờ duyệt rồi thì bỏ qua, không gửi đè.
 async function sendExplain(req, s, workDate, body, fresh = false) {
   await assertPeriodOpen(workDate); let resumed = null; const { emp } = s;
   await withAppLock(`attendanceRecords:${emp.code}:${workDate}`, async () => {
-    const { current, build } = await checkExplain(req, emp, workDate, body);
+    const { current, build } = await checkExplain(req, emp, workDate, body, fresh);
     // Dựng lại trên bản mới nhất trong khoá dòng: Nhân Sự có thể vừa sửa tay bản ghi này.
     const withExplain = (rec) => {
-      if (fresh && rec.explain?.status === 'PENDING') throw NOT_NEEDED('Ngày này đang chờ duyệt rồi');
+      if (fresh && rec.explain?.status === 'PENDING') throw !rec.explain.plan && rec.explain.type === body.type && rec.explain.reason === body.reason ? NOT_NEEDED('Ngày này đang chờ duyệt rồi') : HELD('Ngày này đang có phiếu chờ duyệt');
       const old = rec.explain?.status === 'PENDING' ? rec.explain : null, open = infoRequest.openOf(old); resumed = open && old.approval ? { by: open.by, approval: old.approval } : null; if (!resumed) s.ready('giải trình công');
       return { ...rec, explain: { ...build(rec), approval: resumed?.approval || s.approval, ...resent(old) } };
     };
@@ -282,13 +289,15 @@ async function sendExplain(req, s, workDate, body, fresh = false) {
   });
   return resumed;
 }
+// Dọn phần đã điền sau khi gửi. Dọn lỗi không được làm hỏng việc gửi đã xong.
+const dropDraft = (...a) => drafts.deleteDraft(...a).catch(err => console.error('Giải trình công: chưa dọn được phần đã điền —', err.message));
 // Một ngày: trả lời yêu cầu bổ sung, sửa ngày đang chờ duyệt.
 router.post('/explain', async (req, res) => {
   try {
     const workDate = String(req.body?.workDate || '');
     if (!isDate(workDate)) throw new HttpError(400, 'Ngày không hợp lệ');
     const s = await loadSender(req); assertApprover(req, s);
-    const resumed = await sendExplain(req, s, workDate, req.body); await drafts.deleteDraft(s.emp.code, workDate);
+    const resumed = await sendExplain(req, s, workDate, req.body); await dropDraft(s.emp.code, workDate);
     await notify([...new Set([...(resumed ? [resumed.by] : []), ...flow.waiting(req.freshUser, resumed?.approval || s.approval, s.ctx).usernames])], resumed ? `${s.emp.name} đã bổ sung giải trình công` : 'Giải trình công cần bạn duyệt', `${s.emp.name}: ngày ${vnDate(workDate)}`);
     res.json({ ok: true });
   } catch (err) { await gap.onError(req, err); sendCatchError(res, err, 'POST /api/attendance-board/explain'); }
@@ -300,10 +309,10 @@ router.post('/explain-draft', async (req, res) => {
     const workDate = String(req.body?.workDate || ''); if (!isDate(workDate)) throw new HttpError(400, 'Ngày không hợp lệ');
     const { emp } = await myEmployee(req);
     if (req.body?.clear === true) { await drafts.deleteDraft(emp.code, workDate); return res.json({ ok: true, draft: null }); }
-    await assertPeriodOpen(workDate); const { current, build } = await checkExplain(req, emp, workDate, req.body);
+    await assertPeriodOpen(workDate); const { current, build, flags } = await checkExplain(req, emp, workDate, { ...req.body, flags: undefined }, true);
     if (current?.explain?.status === 'PENDING') throw new HttpError(409, 'Ngày này đã gửi và đang chờ duyệt, vui lòng Làm Mới');
     build(current || attendance.absentRecord(emp.code, workDate, emp.workModel)); // chỉ để kiểm nội dung
-    const draft = await drafts.saveDraft(emp.code, workDate, { ...req.body, reason: String(req.body.reason).trim().slice(0, 500) });
+    const draft = await drafts.saveDraft(emp.code, workDate, { ...req.body, reason: String(req.body.reason).trim().slice(0, 500) }, flags);
     res.json({ ok: true, draft });
   } catch (err) { sendCatchError(res, err, 'POST /api/attendance-board/explain-draft'); }
 });
@@ -315,14 +324,14 @@ router.post('/explain-month', async (req, res) => {
     const month = String(req.body?.month || ''), range = monthRange(month), s = await loadSender(req);
     const list = await drafts.listDrafts({ employeeCode: s.emp.code, ...range }); if (!list.length) throw new HttpError(400, 'Tháng này chưa có ngày nào đã điền để gửi');
     assertApprover(req, s); s.ready('giải trình công');
-    const sent = [], skipped = [], failed = [];
+    const sent = [], skipped = [], held = [], failed = [];
     for (const { workDate, draft } of list) {
-      try { await sendExplain(req, s, workDate, draft, true); sent.push(workDate); await drafts.deleteDraft(s.emp.code, workDate, draft); } catch (err) {
-        if (err.notNeeded) { skipped.push(workDate); await drafts.deleteDraft(s.emp.code, workDate, draft); } else if (err instanceof HttpError) failed.push({ workDate, error: err.message }); else { console.error(`POST /api/attendance-board/explain-month ${s.emp.code} ${workDate}:`, err.message); failed.push({ workDate, error: 'Máy chủ gặp lỗi, vui lòng gửi lại' }); }
+      try { await sendExplain(req, s, workDate, draft, true); sent.push(workDate); await dropDraft(s.emp.code, workDate, draft); } catch (err) {
+        if (err.notNeeded) { skipped.push(workDate); await dropDraft(s.emp.code, workDate, draft); } else if (err.held) held.push({ workDate, error: err.message }); else if (err instanceof HttpError) failed.push({ workDate, error: err.message }); else { console.error(`POST /api/attendance-board/explain-month ${s.emp.code} ${workDate}:`, err.message); failed.push({ workDate, error: 'Máy chủ gặp lỗi, vui lòng gửi lại' }); }
       }
     }
     if (sent.length) { const w = flow.waiting(req.freshUser, s.approval, s.ctx); await notify(w.usernames, `Giải trình công tháng ${vnMonth(month)} cần bạn duyệt`, `${s.emp.name}: ${dayList(sent)}`); log(req, 'EXPLAIN_SEND_MONTH', s.emp.code, `Gửi giải trình công tháng ${month}: ${sent.join(', ')}`); }
-    res.json({ ok: true, sent, skipped, failed, waitingFor: flow.waiting(req.freshUser, s.approval, s.ctx).text });
+    res.json({ ok: true, sent, skipped, held, failed, waitingFor: flow.waiting(req.freshUser, s.approval, s.ctx).text });
   } catch (err) { await gap.onError(req, err); sendCatchError(res, err, 'POST /api/attendance-board/explain-month'); }
 });
 

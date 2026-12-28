@@ -17,8 +17,9 @@ async function listDrafts({ employeeCode, from, to }) {
     return (await req.query(`SELECT EmployeeCode, CONVERT(nvarchar(10), WorkDate, 23) AS WorkDate, Payload FROM dbo.AttendanceExplainDrafts WHERE ${where.join(' AND ')} ORDER BY WorkDate`)).recordset.map(r => ({ employeeCode: r.EmployeeCode, workDate: r.WorkDate, draft: JSON.parse(r.Payload) }));
   } catch (err) { if (isMissingTable(err)) return []; throw err; }
 }
-async function saveDraft(employeeCode, workDate, body) {
-  const draft = pick(body);
+// flags: tình trạng của ngày lúc điền (lib/attendanceBoard.js draftStale).
+async function saveDraft(employeeCode, workDate, body, flags = []) {
+  const draft = { ...pick(body), flags };
   try {
     await (await getPool()).request().input('code', sql.NVarChar(50), employeeCode).input('day', sql.NVarChar(10), workDate).input('payload', sql.NVarChar(sql.MAX), JSON.stringify(draft))
       .query(`MERGE dbo.AttendanceExplainDrafts WITH (HOLDLOCK) AS t USING (SELECT @code AS EmployeeCode, CONVERT(date, @day, 23) AS WorkDate) AS s ON t.EmployeeCode = s.EmployeeCode AND t.WorkDate = s.WorkDate

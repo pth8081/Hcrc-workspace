@@ -954,4 +954,4 @@ button:disabled { opacity: .55; filter: grayscale(.25); cursor: not-allowed; }
 @media (max-width: 767px) { #hacSelfSendBar:not(:empty) { bottom: 22px; } }
 .hac-day-late { border: 2px dashed #94a3b8 !important; }
 #hacSelfAttendanceBody tr.hac-row-need > td:first-child { box-shadow: inset 4px 0 0 #dc2626; }
-@media (max-width: 767px) { #hacExplainMonths button { min-height: 38px; } } /* v33.29: nút duyệt phiếu tháng đủ to để bấm trên điện thoại */
+@media (max-width: 767px) { #hacExplainMonths button { min-height: 38px; } #hacExplainMonths select, #hacExplainMonths td input { width: 100%; min-height: 38px; font-size: 16px; } } /* v33.29: nút duyệt phiếu tháng đủ to để bấm trên điện thoại */

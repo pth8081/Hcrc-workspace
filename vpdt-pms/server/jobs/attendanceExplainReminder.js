@@ -56,8 +56,10 @@ async function runExplainReminder(now = new Date()) {
     return { lastDay: today, sent: keep };
   });
   if (!sent) return { skipped: 'đã nhắc hôm nay' };
-  const span = [...need.values()].flat().map(r => r.workDate).sort(), drafted = new Set(span.length ? (await listDrafts({ from: span[0], to: span.at(-1) })).map(keyOf) : []);
-  await purgeDrafts(shiftDay(today, -100));
+  // Đọc, dọn phần đã điền bị lỗi thì vẫn nhắc bình thường.
+  const all = [...need.values()].flat(), span = all.map(r => r.workDate).sort(), flagsOf = new Map(all.map(r => [keyOf(r), r.flags])), warn = (err) => { console.error('⛔ Nhắc giải trình: không đọc được phần đã điền —', err.message); return []; };
+  const drafted = new Set((span.length ? await listDrafts({ from: span[0], to: span.at(-1) }).catch(warn) : []).filter(x => flagsOf.has(keyOf(x)) && !board.draftStale(x.draft, flagsOf.get(keyOf(x)))).map(keyOf));
+  await purgeDrafts(shiftDay(today, -100)).catch(warn);
   let count = 0;
   for (const e of staff) {
     const msg = need.has(e.code) && messageFor(need.get(e.code), sent, today, hoConfig, drafted); if (!msg) continue;

@@ -15840,12 +15840,13 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 - **Nhân viên** (Công & Phép → Của Tôi → Bảng Công & Giải Trình): bấm từng ngày, điền loại và lý do, bấm **💾 Lưu**. Lưu thì chưa gửi đi, quản lý chưa thấy; mở lại máy khác vẫn còn. Xong thì bấm **📨 Gửi Duyệt Cả Tháng** một lần.
   - Còn ngày chưa điền thì hệ thống liệt kê và hỏi lại, vẫn cho gửi. Ngày còn lại điền và gửi bổ sung khi còn hạn.
   - Ngày đang chờ duyệt vẫn sửa được. Ngày bị từ chối thì giải trình và gửi lại. Ngày được yêu cầu bổ sung thì trả lời riêng ngày đó.
+  - Ngày đang có đơn nghỉ hoặc đăng ký chờ duyệt, hay có tình trạng mới sau lúc điền (ví dụ lúc điền là đi muộn, sau đó thiếu thêm giờ về) thì chưa gửi, hệ thống báo rõ và giữ phần đã điền.
   - Đã lưu mà không bấm gửi thì hết hạn vẫn tính là chưa giải trình. Thông báo nhắc buổi sáng có ghi số ngày đã điền nhưng chưa gửi.
-- **Quản lý và Nhân Sự duyệt**: mỗi người mỗi tháng là một phiếu. Mỗi ngày chọn Duyệt, Bổ Sung hoặc Từ Chối (hai lựa chọn sau phải ghi lý do), mặc định Duyệt, rồi xác nhận và ký điện tử một lần. Có nút Từ Chối Cả Tháng. Mỗi lần gửi hoặc duyệt chỉ báo một thông báo gộp.
+- **Quản lý và Nhân Sự duyệt**: mỗi người mỗi tháng là một phiếu. Mỗi ngày chọn Duyệt, Bổ Sung hoặc Từ Chối (hai lựa chọn sau phải ghi lý do) hoặc Để Sau, rồi xác nhận và ký điện tử một lần. Mặc định là Duyệt, riêng ngày đang chờ nhân viên bổ sung thì mặc định Để Sau. Có nút Từ Chối Cả Tháng. Mỗi lần gửi hoặc duyệt chỉ báo một thông báo gộp.
 - Đăng ký trước đi muộn, về sớm vẫn gửi và duyệt từng đơn như cũ.
 - Sửa lỗi hai ô Giờ Đến Thực Tế và Giờ Về Thực Tế đè lên nhau trên iPhone.
 
-**Triển khai**: copy code, chạy `sql/schema.sql` một lần (thêm bảng `AttendanceExplainDrafts`), rồi `pm2 restart`. Chưa chạy `schema.sql` thì nút Lưu báo lỗi; các phần khác vẫn chạy. Giải trình đang chờ duyệt từ bản cũ giữ nguyên, hiện trong phiếu tháng của người duyệt.
+**Triển khai**: copy code, chạy `sql/schema.sql` một lần (thêm bảng `AttendanceExplainDrafts`), rồi `pm2 restart`. **Phải chạy `schema.sql` trước khi khởi động lại**: chưa có bảng này thì nhân viên không giải trình được ngày mới nào, các phần khác vẫn chạy. Giải trình đang chờ duyệt từ bản cũ giữ nguyên, hiện trong phiếu tháng của người duyệt.
 
 ## v33.28 — Duyệt công phép chỉ theo Quy Trình Duyệt; tick module là nhân viên dùng được ngay (28/12/2026)
 
