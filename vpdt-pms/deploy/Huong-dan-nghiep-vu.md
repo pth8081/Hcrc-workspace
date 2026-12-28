@@ -15835,6 +15835,14 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.33 — Ghi rõ vì sao ô bị khoá khi sửa Loại Nghỉ (28/12/2026)
+
+- **Công & Phép → Cấu Hình → Loại Nghỉ → Sửa**: hộp sửa có dòng 🔒 giải thích ô nào bị khoá.
+  - Phép năm, Nghỉ bù, Nghỉ không lương do phần mềm tự tính quỹ và lương: chỉ đổi được tên và cách nghỉ (cả ngày, nửa ngày, theo giờ), kể cả quản trị viên.
+  - Các loại khác đổi được mọi ô trừ Nhóm. Cần nhóm hoặc cách trả lương khác thì thêm loại nghỉ mới.
+
+**Triển khai**: copy code rồi `pm2 restart`. Không thêm SQL, không đổi `.env`.
+
 ## v33.32 — Phân ca tự động cho siêu thị, mẫu ca theo từng siêu thị (28/12/2026)
 
 **Mẫu ca (Nhân Sự khai ở Công & Phép → Cấu Hình → Mẫu Ca)**

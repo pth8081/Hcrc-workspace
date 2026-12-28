@@ -131,6 +131,9 @@ function openHacLeaveType(id) {
   const g = document.getElementById('hacLtGroup'), p = document.getElementById('hacLtPay'), a = document.getElementById('hacLtActive');
   g.innerHTML = opt(t ? hacTypes.groups : { PERSONAL: hacTypes.groups.PERSONAL, SICK: hacTypes.groups.SICK, MATERNITY: hacTypes.groups.MATERNITY }, t?.group || 'PERSONAL'); g.disabled = !!t;
   p.innerHTML = opt(hacTypes.pays, t?.pay || 'COMPANY'); p.disabled = !!t?.fixed; a.checked = t ? t.active : true; a.disabled = !!t?.fixed; document.getElementById('hacLtMax').disabled = !!t?.fixed;
+  document.getElementById('hacLtLockNote').textContent = t?.fixed
+    ? `🔒 "${t.label}" là loại phần mềm tự tính quỹ và lương nên không đổi được nhóm, tiền lương, số ngày tối đa và không ngừng dùng được, kể cả quản trị viên. Cần cách trả lương khác thì thêm loại nghỉ mới.`
+    : t ? '🔒 Nhóm chỉ chọn lúc thêm mới. Cần nhóm khác thì thêm loại nghỉ mới và bỏ tick "Đang dùng" ở loại này.' : '';
   document.getElementById('hacLtUnits').innerHTML = Object.entries(hacTypes.units).map(([k, l]) => `<label class="inline-flex items-center gap-1.5"><input type="checkbox" value="${k}" class="w-4 h-4"${(t?.units || ['DAY']).includes(k) ? ' checked' : ''}> ${l}</label>`).join('');
   document.getElementById('hacLtMsg').textContent = ''; document.getElementById('hacLeaveTypeModal').classList.remove('hidden');
 }
