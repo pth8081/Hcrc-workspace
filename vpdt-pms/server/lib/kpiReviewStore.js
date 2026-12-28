@@ -3,6 +3,8 @@ const { getPool, sql } = require('../db');
 const { HttpError } = require('./httpErrors');
 
 const MAX_CODES = 1000;
+// Đọc gọn trong một tháng thì chỉ đưa danh sách mã vào câu lệnh khi còn ngắn: câu có cả nghìn tham số bắt SQL Server dịch lại rất lâu. Dài hơn thì đọc cả tháng rồi lọc ở đây.
+const codeLimit = (oneMonth) => (oneMonth ? 100 : MAX_CODES);
 const isMissingTable = (err) => err?.number === 208 || /Invalid object name/i.test(err?.message || '');
 const explain = (err) => (isMissingTable(err) ? new HttpError(503, 'Chức năng Đánh Giá KPI chưa sẵn sàng: Quản Trị cần chạy sql/schema.sql của bản này') : err);
 const isDuplicate = (err) => err?.number === 2627 || err?.number === 2601;
@@ -12,15 +14,15 @@ async function queryReviews({ from, to, employeeCodes, allowMissing = false } = 
   const codes = employeeCodes ? [...new Set([...employeeCodes].filter(Boolean).map(String))] : null;
   if (codes && !codes.length) return [];
   if (!from && !codes) throw new Error('queryReviews(): phải có tháng hoặc mã nhân viên');
-  const req = (await getPool()).request(), where = [];
+  const req = (await getPool()).request(), where = [], max = codeLimit(!!from && (!to || to === from));
   if (from) { req.input('from', sql.NVarChar(7), from).input('to', sql.NVarChar(7), to || from); where.push('ReviewMonth >= @from AND ReviewMonth <= @to'); }
-  if (codes && codes.length <= MAX_CODES) where.push(`EmployeeCode IN (${codes.map((c, i) => { req.input(`c${i}`, sql.NVarChar(50), c); return `@c${i}`; }).join(',')})`);
+  if (codes && codes.length <= max) where.push(`EmployeeCode IN (${codes.map((c, i) => { req.input(`c${i}`, sql.NVarChar(50), c); return `@c${i}`; }).join(',')})`);
   let rows;
   try { rows = (await req.query(`SELECT Payload FROM dbo.KpiReviews${where.length ? ` WHERE ${where.join(' AND ')}` : ''} ORDER BY ReviewMonth DESC, EmployeeCode`)).recordset.map(r => JSON.parse(r.Payload)); } catch (err) {
     if (allowMissing && isMissingTable(err)) return [];
     throw explain(err);
   }
-  if (!codes || codes.length <= MAX_CODES) return rows;
+  if (!codes || codes.length <= max) return rows;
   const wanted = new Set(codes); return rows.filter(r => wanted.has(r.employeeCode));
 }
 // Chỉ tháng, mã, trạng thái: đếm tiến độ nhiều kỳ mà không tải nội dung phiếu.
@@ -85,9 +87,11 @@ async function renameReviewEmployee(oldCode, newCode) {
 }
 
 // ----- Nhật ký sự kiện -----
+// Kỳ nhật ký có thể vắt qua hai tháng (lib/kpiEvents.js rangeOf).
+const monthBefore = (day) => { const [y, m] = day.split('-').map(Number); return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`; };
 async function queryEvents({ from, to, employeeCodes, allowMissing = false }) {
   const codes = [...new Set([...employeeCodes].filter(Boolean).map(String))]; if (!codes.length) return [];
-  const req = (await getPool()).request().input('from', sql.NVarChar(10), from).input('to', sql.NVarChar(10), to), few = codes.length <= MAX_CODES;
+  const req = (await getPool()).request().input('from', sql.NVarChar(10), from).input('to', sql.NVarChar(10), to), few = codes.length <= codeLimit(from.slice(0, 7) >= monthBefore(to));
   const only = few ? ` AND EmployeeCode IN (${codes.map((c, i) => { req.input(`c${i}`, sql.NVarChar(50), c); return `@c${i}`; }).join(',')})` : '';
   try { const rows = (await req.query(`SELECT Payload FROM dbo.KpiEvents WHERE EventDate >= CONVERT(date, @from, 23) AND EventDate <= CONVERT(date, @to, 23)${only} ORDER BY EventDate, Id`)).recordset.map(r => JSON.parse(r.Payload)), wanted = new Set(codes); return few ? rows : rows.filter(r => wanted.has(r.employeeCode)); } catch (err) {
     if (allowMissing && isMissingTable(err)) return [];

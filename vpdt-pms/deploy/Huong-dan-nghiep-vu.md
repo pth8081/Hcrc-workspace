@@ -15835,6 +15835,14 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.35 — Báo cáo KPI nhanh hơn (28/12/2026)
+
+- **Đánh Giá KPI → 📊 Báo Cáo**: chuyển giữa Từng Nhân Viên, Theo Đơn Vị và Lý Do Trừ, Cộng hiện ngay, không tải lại. Đổi bộ lọc rồi chuyển tab hoặc bấm 🔍 Xem thì mới tải số mới; trong lúc chờ bảng cũ vẫn hiện mờ. Muốn cập nhật số mới nhất thì bấm 🔍 Xem.
+- Lần đầu vào module không còn tải trùng dữ liệu. Đọc phiếu và nhật ký của cả công ty nhẹ hơn cho máy chủ cơ sở dữ liệu.
+- Số liệu, cách tính và quyền xem giữ nguyên.
+
+**Triển khai**: copy code rồi `pm2 restart`. Không thêm SQL, không đổi `.env`.
+
 ## v33.34 — Quy Trình Duyệt công phép: thêm Theo Chức Danh (28/12/2026)
 
 - **Công & Phép → Cấu Hình → Quy Trình Duyệt**: tab Khối Văn Phòng và Siêu Thị có thêm khối 🏷️ **Theo Chức Danh**, nằm giữa Theo Phòng (Theo Siêu Thị) và Theo Người, dùng giống màn Đánh Giá KPI.
