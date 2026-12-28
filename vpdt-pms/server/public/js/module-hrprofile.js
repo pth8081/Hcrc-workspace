@@ -169,9 +169,11 @@ function renderHrProfileModule() {
 
 // ===================== Chức Vụ (chọn từ Cơ Cấu Tổ Chức) =====================
 // Nạp 1 lần/phiên khi mở module (HR/admin) — mirror populateSystemUsersDatalist() (module-bienbanhop.js).
+let _hrpfPositionOptions = [], _hrpfPositionSelf = null; // kèm cấp từng vị trí và quyền tự gán của mình (v33.24)
 async function populateHrpfPositionDatalist() {
   try {
     const data = await hrProfileApiCall('GET', '/api/hr-profile/position-options');
+    _hrpfPositionOptions = data.positions || []; _hrpfPositionSelf = data.self || null;
     sddSetOptions('hrpfPositionDatalist', (data.positions || []).map(p => ({ value: p.positionKey, label: `${p.label} (${p.positionKey})` })));
   } catch (err) {
     // Im lặng bỏ qua (VD chưa có bản Cơ Cấu Tổ Chức nào áp dụng) — ô Chức Vụ vẫn hiện, chỉ không gợi ý gì.
@@ -1975,8 +1977,9 @@ function renderHrpfProfileForm(profile, { scope, readOnly, selfVisibleFields } =
   const secondaryPositionsBlock = scope !== 'MANAGE' ? '' : `<div class="mt-3 pt-3 border-t">
     <div class="flex items-center justify-between mb-1">
       <label class="block text-[11px] font-semibold text-gray-500">🏷️ Vị Trí Kiêm Nhiệm</label>
-      ${isReadOnly ? '' : '<button type="button" data-op="addHrpfSecondaryPositionRow" class="text-[11px] font-bold text-teal-700 hover:underline">+ Thêm vị trí</button>'}
+      ${isReadOnly || (ownInManage && !currentUser.perms?.hrSecondarySelfAssign) ? '' : '<button type="button" data-op="addHrpfSecondaryPositionRow" class="text-[11px] font-bold text-teal-700 hover:underline">+ Thêm vị trí</button>'}
     </div>
+    ${ownInManage && !isReadOnly ? secondarySelfNoteHTML({ allowed: !!currentUser.perms?.hrSecondarySelfAssign, above: !!currentUser.perms?.hrSecondarySelfAssignAbove, mine: _hrpfPositionSelf?.mine }) : ''}
     <div id="hrpfSecondaryPositionRows" class="space-y-1">${isReadOnly
       ? ((profile.secondaryPositions || []).length ? (profile.secondaryPositions || []).map(hrpfSecondaryPositionRowReadOnlyHtml).join('') : '<p class="text-xs text-gray-400 italic">Không có.</p>')
       : (profile.secondaryPositions || []).map(hrpfSecondaryPositionRowHtml).join('')}</div>
@@ -2090,13 +2093,21 @@ function hrpfSecondaryPositionRowReadOnlyHtml(item) {
     ${it.note ? `<div class="text-gray-500">${escapeHtml(it.note)}</div>` : ''}
   </div>`;
 }
+// Hồ sơ của chính mình: ghi cấp của vị trí vừa chọn. Máy chủ kiểm lại khi lưu.
+function hrpfSecondaryLevelNote(row, positionKey) {
+  row.querySelector('.hrpf-secpos-level')?.remove();
+  const p = _hrpfPositionOptions.find(x => x.positionKey === positionKey);
+  if (!p || !_hrpfPositionSelf || _hrpfManageDetailProfile?.username !== currentUser?.username) return;
+  const ok = p.level === 'OK' || _hrpfPositionSelf.above, text = `Cấp ${p.grade || 'chưa khai'}: ${p.level === 'OK' ? 'ngang cấp hoặc thấp hơn cấp của bạn' : `${p.level === 'HIGHER' ? 'cao hơn cấp của bạn' : 'không so được với cấp của bạn'}${ok ? ', bạn có quyền Vượt Cấp' : ', cần quyền Tự Gán Kiêm Nhiệm Vượt Cấp'}`}`;
+  row.insertAdjacentHTML('beforeend', `<p class="hrpf-secpos-level text-[11px] font-semibold ${ok ? 'text-emerald-700' : 'text-red-600'}">${ok ? '✅' : '🔒'} ${escapeHtml(text)}</p>`);
+}
 function addHrpfSecondaryPositionRow() {
   document.getElementById('hrpfSecondaryPositionRows').insertAdjacentHTML('beforeend', hrpfSecondaryPositionRowHtml(null));
 }
 function resolveHrpfSecondaryPositionInput(inputEl) {
   const positionKey = resolveHrpfPositionKeyFromLabel(inputEl.value);
   const row = inputEl.closest('.hrpf-secondaryPosition-row');
-  if (row) row.querySelector('.hrpf-secpos-key').value = positionKey;
+  if (row) { row.querySelector('.hrpf-secpos-key').value = positionKey; hrpfSecondaryLevelNote(row, positionKey); }
 }
 
 function hrpfDependentRowHtml(d) {

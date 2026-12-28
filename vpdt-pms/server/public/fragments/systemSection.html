@@ -1700,7 +1700,7 @@
       <details data-pane="ORG" class="filter-box-details bg-fuchsia-50 p-4 rounded border border-fuchsia-200 space-y-3">
         <summary class="font-bold text-fuchsia-900 text-sm flex items-center gap-1"><span class="filter-box-chevron text-fuchsia-400">▸</span><span>🎚️ Danh Mục Cấp Bậc</span></summary>
         <div class="p-0 pt-2 space-y-3">
-          <p class="text-[11px] text-fuchsia-700">Gợi ý cho ô "Cấp Bậc" khi Thêm/Sửa Vị Trí ở Cơ Cấu Tổ Chức (Nhân Sự) — chỉ là danh sách gợi ý, vẫn gõ tự do được.</p>
+          <p class="text-[11px] text-fuchsia-700">Gợi ý cho ô "Cấp Bậc" khi Thêm/Sửa Vị Trí ở Cơ Cấu Tổ Chức (Nhân Sự) — chỉ là danh sách gợi ý, vẫn gõ tự do được. <b>Xếp từ thấp đến cao</b> bằng nút ↑ ↓: thứ tự này dùng để so cấp khi Nhân Sự tự gán kiêm nhiệm.</p>
           <form data-op-submit="saveGenericSimpleCatalogEntry" data-catalog-key="jobGrades" class="flex gap-2">
             <input id="txtJobGradeName" placeholder="Tên cấp bậc mới, VD: L5..." class="border p-1.5 rounded text-xs flex-1" required>
             <button type="submit" class="bg-fuchsia-600 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-fuchsia-700">Thêm</button>
@@ -3272,6 +3272,13 @@
                  Chức đang áp dụng (xem POST /api/hr-profile/secondary-positions). -->
             <label class="flex items-center gap-2 text-teal-700 font-semibold cursor-pointer">
               <input type="checkbox" id="pHrSecondaryPositionManage"> 🏷️ Gán Vị Trí Kiêm Nhiệm (riêng, không cần quyền Hồ Sơ Nhân Sự khác — sửa ngay ở màn Sửa Người Dùng)
+            </label>
+            <!-- v33.24: hai quyền tự gán, xem lib/positionLevel.js. -->
+            <label class="flex items-center gap-2 text-teal-700 font-semibold cursor-pointer">
+              <input type="checkbox" id="pHrSecondarySelfAssign"> 👤 Tự Gán Kiêm Nhiệm Cho Chính Mình (chỉ vị trí ngang cấp hoặc thấp hơn cấp hiện có)
+            </label>
+            <label class="flex items-center gap-2 text-red-700 font-semibold cursor-pointer">
+              <input type="checkbox" id="pHrSecondarySelfAssignAbove"> ⬆️ Tự Gán Kiêm Nhiệm Vượt Cấp (cả vị trí cao hơn cấp hiện có — phải bật kèm ô Tự Gán ở trên)
             </label>
             <!-- hrProfileContractFullEdit (12/2026, theo yêu cầu người dùng: "1 quyền đặc biệt, sửa được
                  tất cả các trường trong hồ sơ và trong hợp đồng lao động, trừ sửa mã") — quyền GỘP, bật

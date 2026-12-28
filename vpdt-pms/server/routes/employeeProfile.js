@@ -17,6 +17,7 @@ const { sendCatchError } = require('../lib/errorResponse');
 const { verifyFileSignature } = require('../lib/fileSignature');
 const employeeProfile = require('../lib/employeeProfile');
 const { withDept, lastLeaveDay } = require('../lib/hrMovement');
+const { levelsOf, compare, assertSelfAssign, selfRule } = require('../lib/positionLevel');
 const { notifyUsers } = require('../lib/notifications');
 const employeeProfileImport = require('../lib/employeeProfileImport');
 const { canManageContracts } = require('../lib/laborContract');
@@ -575,7 +576,10 @@ router.get('/secondary-position-options', async (req, res) => {
     const current = (userRecord.secondaryPositions || [])
       .filter(sp => sp && sp.jobTitle)
       .map(sp => ({ jobTitle: sp.jobTitle, dept: sp.dept || '' }));
-    res.json({ positions, current });
+    // Mở ô của chính mình: kèm quyền tự gán và cấp từng vị trí (v33.24).
+    if (username !== req.freshUser.username) return res.json({ positions, current });
+    const levels = levelsOf(appData), self = selfRule(req.freshUser, levels);
+    res.json({ positions: positions.map(p => { const grade = levels.ofPair(p); return { ...p, grade, level: compare(levels, grade, self.mine) }; }), current, self });
   } catch (err) { sendCatchError(res, err, 'GET /api/hr-profile/secondary-position-options'); }
 });
 
@@ -605,8 +609,7 @@ router.post('/secondary-positions', async (req, res) => {
     const username = String(req.body?.username || '').trim();
     if (!username) return res.status(400).json({ error: 'Thiếu tài khoản cần gán' });
     const items = Array.isArray(req.body?.secondaryPositions) ? req.body.secondaryPositions : [];
-    // Vị trí kiêm nhiệm cho người giữ nó quyền duyệt theo chức danh: không tự gán cho mình, và chỉ nhận vị trí trong danh mục.
-    if (username === req.freshUser.username) return res.status(403).json({ error: 'Không tự gán Vị Trí Kiêm Nhiệm cho chính mình, cần người khác có quyền này thực hiện' });
+    // Vị trí kiêm nhiệm cho người giữ nó quyền duyệt theo chức danh: chỉ nhận vị trí trong danh mục; tự gán cho mình cần quyền riêng (lib/positionLevel.js).
     const appData = await getAllAppData(), pairKey = (p) => `${p.jobTitle}\u0000${p.dept || ''}`;
     const allowed = new Set([...buildWorkflowParticipatingPositionPairs(appData), ...((appData.users || []).find(u => u.username === username)?.secondaryPositions || []).filter(sp => sp?.jobTitle)].map(pairKey)); // vị trí đang giữ từ trước thì giữ được
     const seenKeys = new Set();
@@ -624,6 +627,11 @@ router.post('/secondary-positions', async (req, res) => {
       if (resolved.length >= 20) throw new HttpError(400, 'Chỉ được chọn tối đa 20 vị trí kiêm nhiệm');
       resolved.push({ jobTitle, dept, source: 'ADMIN_QUICK_EDIT' });
     }
+    let overNote = '';
+    if (username === req.freshUser.username) {
+      const held = new Set(((appData.users || []).find(u => u.username === username)?.secondaryPositions || []).filter(Boolean).map(pairKey)), levels = levelsOf(appData);
+      overNote = assertSelfAssign(req.freshUser, resolved.filter(p => !held.has(pairKey(p))).map(p => ({ label: p.dept ? `${p.jobTitle}, ${p.dept}` : p.jobTitle, grade: levels.ofPair(p) })), levels);
+    }
     let found = false;
     await withLockedAppDataValue('users', (list) => (list || []).map(u => {
       if (u.username !== username) return u;
@@ -634,7 +642,7 @@ router.post('/secondary-positions', async (req, res) => {
     insertSystemLog({
       username: req.user.username, fullName: req.freshUser?.name || req.user.username, ipAddress: req.ip,
       module: 'HR', actionType: 'UPDATE_SECONDARY_POSITIONS_NON_HR', targetObject: username,
-      description: `Sửa Vị Trí Kiêm Nhiệm của tài khoản [${username}] qua màn Phân Quyền (quyền hrSecondaryPositionManage — không cần quyền Hồ Sơ Nhân Sự đầy đủ, không update ngược lại Hồ Sơ Nhân Sự)`,
+      description: `${overNote ? `${overNote}. ` : ''}Sửa Vị Trí Kiêm Nhiệm của tài khoản [${username}] qua màn Phân Quyền (quyền hrSecondaryPositionManage — không cần quyền Hồ Sơ Nhân Sự đầy đủ, không update ngược lại Hồ Sơ Nhân Sự)`,
       status: 'SUCCESS'
     }).catch(e => console.error('Lỗi ghi nhật ký hệ thống (Vị Trí Kiêm Nhiệm):', e.message));
     res.json({ ok: true, secondaryPositions: resolved });
@@ -652,6 +660,7 @@ router.get('/position-options', requireProfileEdit, async (req, res) => {
     const orgChartVersions = (await getAppDataValue('orgChartVersions')) || [];
     const applied = orgChart.getAppliedVersion(orgChartVersions);
     if (!applied) return res.json({ positions: [] });
+    const levels = levelsOf(await getAllAppData()), self = selfRule(req.freshUser, levels);
     // buildNodeDisplayNameWithDept() (không phải buildNodeDisplayName() — xem chú thích đầy đủ ở
     // lib/orgChart.js, CÙNG lý do áp dụng cho GET /kpi-flow): ô tìm-kiếm-gõ-chọn "Chức Vụ" ở Hồ Sơ Nhân
     // Sự là 1 danh sách PHẲNG toàn công ty, nhiều siêu thị/phòng ban có thể CÙNG 1 chức danh (VD "Giám
@@ -660,9 +669,9 @@ router.get('/position-options', requireProfileEdit, async (req, res) => {
     // này), nên không ảnh hưởng gì tới Chức Danh hiển thị trong hồ sơ.
     const positions = (applied.nodes || [])
       .filter(n => n.nodeType === 'POSITION')
-      .map(n => ({ positionKey: n.positionKey, label: orgChart.buildNodeDisplayNameWithDept(applied, n) }))
+      .map(n => { const grade = levels.ofKey(n.positionKey); return { positionKey: n.positionKey, label: orgChart.buildNodeDisplayNameWithDept(applied, n), grade, level: compare(levels, grade, self.mine) }; })
       .sort((a, b) => a.label.localeCompare(b.label, 'vi'));
-    res.json({ positions });
+    res.json({ positions, self });
   } catch (err) { sendCatchError(res, err, 'GET /api/hr-profile/position-options'); }
 });
 
@@ -1114,7 +1123,7 @@ router.patch('/by-code/:employeeCode', async (req, res) => {
     // orgChartAppliedVersion (11/2026, cho case 'secondaryPositions') — cùng cách set-position đọc bản
     // Cơ Cấu Tổ Chức đang áp dụng, đọc 1 LẦN ở đây (đỡ phải đọc lại bên trong khối khoá).
     const applied = orgChart.getAppliedVersion(catalogAppData.orgChartVersions || []);
-    let updated, syncSecondaryPositions = null, syncAccountContact = null, isOnboardingQueueOnlyActor = false, onboardingQueueBypassTier = null, positionWarning = null;
+    let overNote = '', updated, syncSecondaryPositions = null, syncAccountContact = null, isOnboardingQueueOnlyActor = false, onboardingQueueBypassTier = null, positionWarning = null;
     await withLockedAppDataValue('employeeProfiles', async (list) => {
       const profile = employeeProfile.findProfile(list, req.params.employeeCode);
       if (!profile) throw new HttpError(404, 'Không tìm thấy hồ sơ');
@@ -1157,6 +1166,11 @@ router.patch('/by-code/:employeeCode', async (req, res) => {
         : onboardingQueueBypassTier === 'PROCESS_MANAGER'
           ? employeeProfile.ONBOARDING_QUEUE_EDITABLE_FIELDS_PROCESS_MANAGER
           : employeeProfile.ONBOARDING_QUEUE_EDITABLE_FIELDS;
+      // Tự thêm kiêm nhiệm cho chính mình cần quyền riêng; giữ hoặc gỡ dòng đang có thì không cần (lib/positionLevel.js).
+      if (profile.username && profile.username === req.freshUser.username && allowed.includes('secondaryPositions') && Array.isArray(req.body?.secondaryPositions)) {
+        const held = new Set((profile.secondaryPositions || []).map(p => p.positionKey)), levels = levelsOf({ ...catalogAppData, employeeProfiles: list });
+        overNote = assertSelfAssign(req.freshUser, req.body.secondaryPositions.filter(p => p?.positionKey && !held.has(String(p.positionKey).trim())).map(p => ({ label: (applied?.nodes || []).find(n => n.positionKey === p.positionKey)?.jobTitle || p.positionKey, grade: levels.ofKey(String(p.positionKey).trim()) })), levels);
+      }
       employeeProfile.applyProfileEdit(profile, req.body, allowed, req.freshUser.username, req.freshUser.name, {
         employmentTypes: catalogAppData.employmentTypes, workSchedules: catalogAppData.workSchedules,
         // 4 catalog MỚI (10/2026, mẫu Excel 90 trường) — xem chú thích case 'legalEntity'/
@@ -1242,7 +1256,7 @@ router.patch('/by-code/:employeeCode', async (req, res) => {
           : u
       ));
     }
-    logHrProfileAction(req, 'EDIT', req.params.employeeCode, `Sửa hồ sơ [${req.params.employeeCode}]`);
+    logHrProfileAction(req, 'EDIT', req.params.employeeCode, `Sửa hồ sơ [${req.params.employeeCode}]${overNote ? `. ${overNote}` : ''}`);
     // LỖI ĐÃ VÁ (re-audit lần 7, mức Cao — xem chú thích ở khối gán `allowed` phía trên): response trước
     // đây trả NGUYÊN object `profile` không lọc gì — actor chỉ có hrOnboardingManage đọc được cả field
     // chỉ HR thật mới được xem (kỷ luật, bổ nhiệm, CCCD, BHXH, MST, ngân hàng, lịch sử sửa/tái tuyển) dù
@@ -1328,6 +1342,7 @@ router.post('/by-code/:employeeCode/link-account', async (req, res) => {
     let updated;
     await withLockedAppDataValue('employeeProfiles', (list) => {
       updated = employeeProfile.linkAccount(list, req.params.employeeCode, username, req.freshUser.username);
+      if (username === req.freshUser.username) { const levels = levelsOf({ ...appData, employeeProfiles: list }), held = new Set((account.secondaryPositions || []).filter(Boolean).map(p => `${p.jobTitle}|${p.dept || ''}`)); assertSelfAssign(req.freshUser, (updated.secondaryPositions || []).filter(p => !held.has(`${p.jobTitle}|${p.dept || ''}`)).map(p => ({ label: p.jobTitle, grade: levels.ofKey(p.positionKey) })), levels); } // hồ sơ mang sẵn kiêm nhiệm
       return list;
     });
     // LỖI ĐÃ VÁ (rà soát chuyên sâu đợt 3, 9/2026): nếu hồ sơ đã được gán Chức Vụ TRƯỚC KHI liên kết tài
@@ -1386,6 +1401,7 @@ router.post('/by-code/:employeeCode/relink-account', async (req, res) => {
     let updated;
     await withLockedAppDataValue('employeeProfiles', (list) => {
       updated = employeeProfile.relinkAccount(list, req.params.employeeCode, username, req.freshUser.username, req.freshUser.name);
+      if (username === req.freshUser.username) { const levels = levelsOf({ ...appData, employeeProfiles: list }), held = new Set((account.secondaryPositions || []).filter(Boolean).map(p => `${p.jobTitle}|${p.dept || ''}`)); assertSelfAssign(req.freshUser, (updated.secondaryPositions || []).filter(p => !held.has(`${p.jobTitle}|${p.dept || ''}`)).map(p => ({ label: p.jobTitle, grade: levels.ofKey(p.positionKey) })), levels); } // hồ sơ mang sẵn kiêm nhiệm
       return list;
     });
     // secondaryPositions (11/2026) — xem chú thích đầy đủ ở route link-account phía trên (chỉ ghi đè

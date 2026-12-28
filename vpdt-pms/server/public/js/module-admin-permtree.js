@@ -287,6 +287,8 @@ function collectPermsFromForm() {
     hrProfileFullView: document.getElementById('pHrProfileFullView').checked,
     hrProfileEdit: document.getElementById('pHrProfileEdit').checked,
     hrSecondaryPositionManage: document.getElementById('pHrSecondaryPositionManage').checked,
+    hrSecondarySelfAssign: document.getElementById('pHrSecondarySelfAssign').checked,
+    hrSecondarySelfAssignAbove: document.getElementById('pHrSecondarySelfAssignAbove').checked,
     hrProfileContractFullEdit: document.getElementById('pHrProfileContractFullEdit').checked,
     hrContractManage: document.getElementById('pHrContractManage').checked,
     hrReportView: document.getElementById('pHrReportView').checked,
@@ -484,6 +486,8 @@ function populatePermsForm(permsInput, targetDept) {
   document.getElementById('pHrProfileFullView').checked = !!perms.hrProfileFullView;
   document.getElementById('pHrProfileEdit').checked = !!perms.hrProfileEdit;
   document.getElementById('pHrSecondaryPositionManage').checked = !!perms.hrSecondaryPositionManage;
+  document.getElementById('pHrSecondarySelfAssign').checked = !!perms.hrSecondarySelfAssign;
+  document.getElementById('pHrSecondarySelfAssignAbove').checked = !!perms.hrSecondarySelfAssignAbove;
   document.getElementById('pHrProfileContractFullEdit').checked = !!perms.hrProfileContractFullEdit;
   document.getElementById('pHrContractManage').checked = !!perms.hrContractManage;
   document.getElementById('pHrReportView').checked = !!perms.hrReportView;

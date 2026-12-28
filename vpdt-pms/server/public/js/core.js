@@ -1982,6 +1982,12 @@ let activeInternalSubTab = 'NEWS';
 // Tab con đang chọn trong khối Tuyển Dụng (thay "Khen Thưởng" cũ): JOBS/MY_REFERRALS/MANAGE.
 let activeRecruitmentTab = 'JOBS';
 
+// Dòng báo quyền tự gán kiêm nhiệm cho chính mình (v33.24). self: { allowed, above, mine }.
+function secondarySelfNoteHTML(self) {
+  const box = (cls, t) => `<p class="text-[11px] rounded border p-1.5 my-1 ${cls}">${t}</p>`, mine = escapeHtml(self.mine || 'chưa khai');
+  if (!self.allowed) return box('bg-red-50 border-red-200 text-red-800', '⛔ Bạn chưa có quyền Tự Gán Kiêm Nhiệm Cho Chính Mình. Vẫn gỡ được vị trí đang có; muốn thêm thì nhờ người khác trong Nhân Sự.');
+  return box('bg-emerald-50 border-emerald-200 text-emerald-800', self.above ? `Cấp hiện có của bạn: <b>${mine}</b>. Bạn có quyền Vượt Cấp, chọn được cả vị trí cao hơn; nhật ký sẽ ghi rõ.` : `Cấp hiện có của bạn: <b>${mine}</b>. Chỉ thêm được vị trí ngang cấp hoặc thấp hơn.`);
+}
 function escapeHtml(str) {
   if (!str) return '';
   return String(str).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#039;");
