@@ -29,7 +29,7 @@ async function main() {
       'hrpRcOtMultiplierNormal', 'hrpRcOtMultiplierWeekend', 'hrpRcOtMultiplierHoliday',
       'hrpRcHolidayShiftOn', 'hrpRcHolidayShiftRate', 'hrpRcInsuranceOffDays'
     ];
-    const inputsHtml = rcFields.map((id) => `<input id="${id}" type="text" inputmode="numeric" class="money-input">`).join('');
+    const inputsHtml = rcFields.map((id) => `<input id="${id}" type="text" inputmode="numeric" class="money-input">`).join('') + '<input id="hrpRcProbationInsured" type="checkbox"><div id="hrpRcProbationFromWrap"><input id="hrpRcProbationFrom" type="month"></div>'; // ô người thử việc (v33.38)
     res.set('Content-Type', 'text/html; charset=utf-8').send(
       `<!DOCTYPE html><html><head></head><body>${inputsHtml}<script src="/js/core.js"></script><script src="/js/module-luong.js"></script></body></html>`
     );
