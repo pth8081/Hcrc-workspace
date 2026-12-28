@@ -20,8 +20,10 @@ function contractChanges(period, slips, profiles, appData, rateConfig) {
     if (now.skipped) { if (slip) out.push({ employeeCode: p.employeeCode, items: [], removed: now.reason }); continue; }
     if (!slip) { out.push({ employeeCode: p.employeeCode, added: true, items: [{ label: LABELS.base, from: 0, to: now.payBasis.base }] }); continue; }
     const was = basisOf(slip), keys = slip.payBasis ? [...new Set([...Object.keys(was), ...Object.keys(now.payBasis)])] : ['base', 'noInsurance'];
-    let items = keys.filter(k => (was[k] || 0) !== (now.payBasis[k] || 0)).map(k => ({ label: LABELS[k] || k, from: was[k] || 0, to: now.payBasis[k] || 0, ...(k === 'noInsurance' ? { text: now.payBasis[k] ? 'có trích thành không trích' : 'không trích thành có trích' } : {}) }));
-    if (items.some(i => i.text)) items = items.filter(i => i.label !== LABELS.insured); // đã nói có trích hay không thì thôi kê mức đóng
+    // Tháng đó nghỉ đủ ngày nên vốn không trích bảo hiểm: miễn trích hay không cũng ra cùng số.
+    const offLimit = Number(rateConfig.insuranceOffDays ?? 14) || 0, noneAnyway = offLimit > 0 && (Number(slip.unpaidDays) || 0) + (Number(slip.bhxhDays) || 0) >= offLimit;
+    const items = keys.filter(k => !(k === 'noInsurance' && noneAnyway) && (was[k] || 0) !== (now.payBasis[k] || 0)).map(k => ({ label: LABELS[k] || k, from: was[k] || 0, to: now.payBasis[k] || 0, ...(k === 'noInsurance' ? { text: now.payBasis[k] ? 'có trích thành không trích' : 'không trích thành có trích' } : {}) }));
+    if (items.some(i => i.text)) for (const i of items) if (i.label === LABELS.insured) i.hidden = true; // đã nói có trích hay không thì thôi kê mức đóng; vẫn giữ để signOf nhận ra khi đổi tiếp
     if (items.length) out.push({ employeeCode: p.employeeCode, items });
   }
   for (const code of have.keys()) out.push({ employeeCode: code, items: [], removed: 'Hồ sơ không còn thuộc diện tính lương kỳ này' });
@@ -31,5 +33,5 @@ const blocking = (list) => list.filter(c => !c.removed);
 // Dấu của đúng danh sách thay đổi đã được đồng ý giữ số cũ: phát sinh thêm thay đổi khác thì phải hỏi lại.
 const signOf = (list) => crypto.createHash('sha256').update(JSON.stringify(blocking(list).map(c => [c.employeeCode, !!c.added, c.items.map(i => [i.label, i.from, i.to])]).sort((a, b) => a[0].localeCompare(b[0])))).digest('hex').slice(0, 24);
 const vnd = (n) => `${Math.round(n).toLocaleString('vi-VN')}đ`;
-const describe = (list) => `${list.slice(0, 5).map(c => `${c.employeeCode} (${c.added ? 'chưa có phiếu lương' : c.items.map(i => `${i.label.toLowerCase()} ${i.text || `${vnd(i.from)} thành ${vnd(i.to)}`}`).join(', ')})`).join('; ')}${list.length > 5 ? ` và ${list.length - 5} người khác` : ''}`;
+const describe = (list) => `${list.slice(0, 5).map(c => `${c.employeeCode} (${c.added ? 'chưa có phiếu lương' : c.items.filter(i => !i.hidden).map(i => `${i.label.toLowerCase()} ${i.text || `${vnd(i.from)} thành ${vnd(i.to)}`}`).join(', ')})`).join('; ')}${list.length > 5 ? ` và ${list.length - 5} người khác` : ''}`;
 module.exports = { contractChanges, blocking, signOf, describe };

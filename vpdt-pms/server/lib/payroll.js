@@ -385,7 +385,8 @@ function computeEmployeePayslip(employeeCode, period, appData, rateConfig) {
   // đổi status hợp đồng là 1 quyết định nghiệp vụ cần xác nhận riêng, không phải thuần vá lỗi). Ưu tiên
   // THẤP NHẤT trong 4 nhánh cảnh báo BASIC_SALARY (chỉ hiện khi không rơi vào 3 tình huống cụ thể hơn ở
   // trên) vì đây là cảnh báo "còn treo", không phải biến động NGAY TRONG kỳ đang tính.
-  const probationFree = contract.contractType === 'PROBATION' && !!rateConfig.probationNoInsuranceFrom && pStart.slice(0, 7) >= rateConfig.probationNoInsuranceFrom;
+  // Hợp đồng thử việc đã hết hạn trước kỳ này (quên ký chính thức) thì vẫn trích, để không thiếu bảo hiểm nhiều tháng.
+  const probationFree = contract.contractType === 'PROBATION' && !(contract.endDate && contract.endDate < pStart) && !!rateConfig.probationNoInsuranceFrom && pStart.slice(0, 7) >= rateConfig.probationNoInsuranceFrom;
   const contractExpiredInPeriod = contract.status === 'ACTIVE' && contract.contractType !== 'INDEFINITE'
     && contract.endDate && contract.endDate < periodEnd;
 

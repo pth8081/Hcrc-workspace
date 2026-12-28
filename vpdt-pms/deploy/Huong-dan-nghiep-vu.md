@@ -15840,6 +15840,7 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 **Lương → 🛠️ Quản Lý Kỳ Lương → ⚙️ Cấu Hình Lương** có thêm ô **Trích bảo hiểm người thử việc**. Người có quyền Lập/Tính Lương sửa được. **Mặc định vẫn trích**, lương không đổi cho tới khi có người bỏ tick.
 - Bỏ tick thì phải chọn tháng lương bắt đầu. Từ kỳ đó, người có hợp đồng loại Thử việc không bị trừ BHXH, BHYT, BHTN; dòng Lương cơ bản trên phiếu có ghi chú. Thuế TNCN tính lại theo thu nhập không trừ bảo hiểm. Kỳ trước tháng đó giữ nguyên.
 - Chuyển sang hợp đồng chính thức trong tháng thì trích bảo hiểm cả tháng như bình thường, kế toán điều chỉnh nếu cần.
+- Hợp đồng thử việc đã hết hạn từ trước kỳ lương mà chưa ký hợp đồng mới thì vẫn trích bảo hiểm.
 - Đổi ô này, hoặc nhân viên hết thử việc, sau khi đã Tính Lương: kỳ lương được báo giống v33.37, phải tính lại hoặc ghi lý do giữ số đã tính.
 - Kế toán xác nhận theo quy định hiện hành trước khi tắt.
 

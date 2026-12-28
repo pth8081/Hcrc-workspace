@@ -330,7 +330,7 @@ async function hrpReject(id) {
 // Tiền trên hợp đồng đổi sau lần Tính Lương cuối (v33.37, lib/payrollContractCheck.js).
 const hrpContractChanges = (id) => hrpApiCall('GET', `/api/payroll/periods/${id}/contract-changes`);
 let hrpContractSeq = 0;
-const hrpContractChangeText = (c) => c.removed ? `đang có phiếu lương nhưng nay không tính được (${c.removed}). Tính lại thì người này mất phiếu, cần kiểm tra trước.` : c.added ? 'chưa có phiếu lương' : c.items.map(i => `${i.label} ${i.text || `${fmtMoney(i.from)} → ${fmtMoney(i.to)}`}`).join('; ');
+const hrpContractChangeText = (c) => c.removed ? `đang có phiếu lương nhưng nay không tính được (${c.removed}). Tính lại thì người này mất phiếu, cần kiểm tra trước.` : c.added ? 'chưa có phiếu lương' : c.items.filter(i => !i.hidden).map(i => `${i.label} ${i.text || `${fmtMoney(i.from)} → ${fmtMoney(i.to)}`}`).join('; ');
 const HRP_CONTRACT_TODO = { DRAFT: 'Bấm Tính Lương lại để lấy số mới. Nếu số mới chỉ áp từ tháng sau thì bấm Gửi Duyệt và ghi lý do giữ số đã tính.', PENDING_APPROVAL: 'Chưa duyệt được: hãy Từ Chối để kế toán Tính Lương lại.', APPROVED: 'Kỳ đã duyệt giữ số cũ. Muốn trả theo số mới: Chốt, Mở Lại rồi Tính Lương lại.' };
 async function hrpRenderContractChanges(period) {
   const seq = ++hrpContractSeq, box = document.getElementById('hrpPdContract'); box.classList.add('hidden'); box.innerHTML = '';
@@ -446,6 +446,7 @@ async function submitHrpAdjustDetail() {
 
 // ===== Cấu hình % BHXH/BHYT/BHTN/thuế/ngày công chuẩn =====
 async function openHrpRateConfigModal() {
+  if (!document.getElementById('hrpRcProbationInsured')) return alert('Ứng dụng vừa cập nhật bản mới, vui lòng tải lại trang rồi mở lại Cấu Hình Lương.'); // trang mở từ trước lúc lên bản
   try {
     const data = await hrpApiCall('GET', '/api/payroll/rate-config');
     hrpRateConfigCache = data.config;
