@@ -2,7 +2,7 @@
 // Cấu hình riêng, không phụ thuộc Cơ Cấu Tổ Chức hay KPI. Phiếu giữ phần đang bật lúc nộp và chỗ đã duyệt tới đâu:
 //   approval: { step1: có phần quản lý, step2: có bước Nhân Sự, passed: [id các bước quản lý đã xong], log: [{ step, by, name, at }] }
 // NGƯỜI duyệt thì luôn tính theo cấu hình hiện tại, nên đổi trưởng phòng là phiếu đang chờ chuyển sang người mới.
-// Dòng theo chức danh (v33.25, chỉ KPI bật): { id, side: HO|STORE, jobTitles, depts: [] là mọi đơn vị của khối, levels, hr }.
+// Dòng theo chức danh (KPI từ v33.25, Công & Phép từ v33.34): { id, side: HO|STORE, jobTitles, depts: [] là mọi đơn vị của khối, levels, hr }.
 // Dòng cấu hình: { id, depts | people, levels: [{ id, titles, usernames }] } ; id của bước giữ nguyên khi sửa người, nên thêm/bớt bước lúc phiếu đang giữa chừng không nhảy nhầm ; bước theo chức danh lấy người trong chính đơn vị của người nộp.
 const crypto = require('crypto');
 const { HttpError } = require('./httpErrors');
@@ -138,6 +138,9 @@ function isApprover(user, ctx) {
   const c = ctx.config, named = (levels) => levels.some(l => l.usernames.includes(user.username)), titled = (levels, depts) => levels.some(l => l.titles.length && depts.some(d => within(holders(d, l.titles, ctx), user)));
   const deptOf = (n) => ctx.ix.byName.get(n)?.dept;
   if (c.personRules.some(r => named(r.levels) || titled(r.levels, r.people.map(deptOf).filter(Boolean))) || c.deptRules.some(r => named(r.levels) || titled(r.levels, r.depts))) return true;
+  // Dòng theo chức danh: chỉ xét những đơn vị đang có người thuộc dòng đó.
+  const placesOf = (r) => [...new Set(ctx.users.filter(u => u.dept && ruleOf(u, c).title === r).map(u => u.dept))];
+  if (c.titleRules.some(r => named(r.levels) || titled(r.levels, placesOf(r)))) return true;
   const mine = [user.dept, ...(user.secondaryPositions || []).map(p => p?.dept)].filter(d => d && (ctx.ix.byDept.get(d) || []).some(x => isStore(x.user)));
   return named(c.storeLevels) || titled(c.storeLevels, mine);
 }

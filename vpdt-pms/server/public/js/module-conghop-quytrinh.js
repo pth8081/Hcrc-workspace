@@ -8,14 +8,14 @@ let hacFlowPick = null; // hộp thoại đang mở { ui, type: DEPT|PERSON|STOR
 const HAC_FLOW_UI = {
   LEAVE: {
     p: 'hacFlow', api: '/api/attendance-flow', data: null, tab: 'STEPS', seq: 0, tabs: [['STEPS', '✅ Các Bước Duyệt'], ['HO', '🏢 Khối Văn Phòng'], ['STORE', '🏬 Siêu Thị'], ['CHECK', '🔎 Kiểm Tra']],
-    step: 'Bước', act: 'duyệt', whose: 'Phiếu phê duyệt của ai', who: 'Ai duyệt từng bước', config: 'Cấu Hình Duyệt', storeTitle: 'Các Bước Duyệt', levels: 'bước quản lý', target: 'người nộp',
+    step: 'Bước', act: 'duyệt', whose: 'Phiếu phê duyệt của ai', whoseTitle: 'Phiếu phê duyệt của chức danh nào', who: 'Ai duyệt từng bước', config: 'Cấu Hình Duyệt', storeTitle: 'Các Bước Duyệt', levels: 'bước quản lý', target: 'người nộp',
     noDept: 'Chưa có phòng nào. Phiếu của khối văn phòng đang chuyển thẳng cho Nhân Sự.', missing: 'Bước đã khai mà không còn ai duyệt thì nhân viên chưa gửi được phiếu cho tới khi bước đó có người. Phòng chưa khai gì thì phiếu chuyển thẳng Nhân Sự.', complete: '✅ Ai cũng có người duyệt.', toHr: 'Phiếu chuyển thẳng cho Nhân Sự.', fix: 'Chọn Người Duyệt',
     saved: '✅ Đã lưu. Áp dụng ngay, kể cả phiếu đang chờ.', confirmDelete: 'Xoá dòng này? Phiếu của những người trong dòng sẽ theo cấu hình còn lại, chưa có thì chuyển Nhân Sự.',
     hrNote: (hr) => (hr.length > 1 ? '' : hr.length ? `⚠️ Chỉ có ${hr[0]} duyệt được bước Nhân Sự. Phiếu của chính người này không có Nhân Sự nào duyệt, và không ai chốt được đơn làm thêm của họ. Nên cấp quyền Quản Lý Công/Phép cho ít nhất 2 người.` : '⛔ Chưa có ai được cấp quyền Quản Lý Công/Phép để duyệt bước Nhân Sự.')
   },
   KPI: {
     p: 'kprFlow', api: '', data: null, tab: 'HO', seq: 0, tabs: [['HO', '🏢 Khối Văn Phòng'], ['STORE', '🏬 Siêu Thị'], ['CHECK', '🔎 Tra Cứu & Còn Thiếu']],
-    step: 'Cấp', act: 'đánh giá', whose: 'KPI của ai', who: 'Ai đánh giá từng cấp', config: 'Cấu Hình Đánh Giá KPI', storeTitle: 'Các Cấp Đánh Giá', levels: 'cấp quản lý', target: 'người được đánh giá',
+    step: 'Cấp', act: 'đánh giá', whose: 'KPI của ai', whoseTitle: 'KPI của chức danh nào', who: 'Ai đánh giá từng cấp', config: 'Cấu Hình Đánh Giá KPI', storeTitle: 'Các Cấp Đánh Giá', levels: 'cấp quản lý', target: 'người được đánh giá',
     noDept: 'Chưa có phòng nào. KPI của khối văn phòng đang chỉ có Nhân Sự đánh giá.', missing: 'Cấp đã khai mà không còn ai đánh giá thì nhân viên chưa gửi được phiếu cho tới khi cấp đó có người. Phòng chưa khai gì thì chỉ Nhân Sự đánh giá.', complete: '✅ Ai cũng có người đánh giá.', toHr: 'Chỉ còn Nhân Sự đánh giá.', fix: 'Chọn Người Đánh Giá',
     saved: '✅ Đã lưu.', confirmDelete: 'Xoá dòng này? KPI của những người trong dòng sẽ theo cấu hình còn lại, chưa có thì chỉ còn Nhân Sự.',
     hrNote: (hr) => (hr.length ? '' : '⛔ Chưa có ai được cấp quyền KPI: Quản Lý hoặc Quản lý Nhân Sự. Dòng nào chưa chọn người Nhân Sự thì phiếu không có ai xác nhận bước cuối.')
@@ -132,7 +132,7 @@ function openHacFlowRule(type, side, id, preset, presetLevels, presetHr) {
   if (hacFlowCur().data.hrPick) { const h = r ? r.hr : presetHr, ok = !h?.dept || depts.has(h.dept); if (h && !ok) gone.push(h.dept); hacFlowPick.hr = { ...newHacFlowLevel(h ? { titles: ok ? keep(h.titles, titles) : [], usernames: keep(h.usernames, names) } : { titles: [], usernames: [] }), dept: (ok && h?.dept) || hacFlowHrDept() }; if (h?.titles.length) hacFlowPick.hr.by = 'TITLE'; }
   const ui = hacFlowCur(), set = (k, v) => { document.getElementById(k).textContent = v; }, unit = side === 'STORE' ? 'Siêu Thị' : 'Phòng';
   set('hacFlowModalTitle', type === 'STORE' ? `✏️ ${ui.storeTitle} Mặc Định Của Mọi Siêu Thị` : `${r ? '✏️ Sửa' : '➕ Thêm'} ${ui.config} Theo ${person ? 'Người' : type === 'TITLE' ? 'Chức Danh' : unit}`);
-  set('hacFlowLeftTitle', person ? `1. ${ui.whose} (chọn nhiều)` : type === 'TITLE' ? '1. KPI của chức danh nào (chọn nhiều)' : `1. ${side === 'STORE' ? 'Siêu thị' : 'Phòng'} (chọn nhiều)`);
+  set('hacFlowLeftTitle', person ? `1. ${ui.whose} (chọn nhiều)` : type === 'TITLE' ? `1. ${ui.whoseTitle} (chọn nhiều)` : `1. ${side === 'STORE' ? 'Siêu thị' : 'Phòng'} (chọn nhiều)`);
   set('hacFlowRightTitle', `${type === 'STORE' ? '' : '2. '}${ui.who}`);
   set('hacFlowModalMsg', gone.length ? `Đã bỏ khỏi lựa chọn vì không còn dùng: ${gone.join(', ')}. Bấm Lưu để cập nhật.` : '');
   document.getElementById('hacFlowLeftQ').placeholder = person ? '🔍 Tìm mã, họ tên, phòng, chức danh' : type === 'TITLE' ? '🔍 Tìm chức danh' : '🔍 Tìm phòng, siêu thị';

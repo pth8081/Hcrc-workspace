@@ -1,7 +1,7 @@
 // lib/flowConfigRouter.js — Route xem và sửa cấu hình "ai duyệt/đánh giá ai" theo người, phòng, siêu thị, nhiều bước. Dùng cho routes/attendanceFlow.js (công phép) và routes/kpiFlow.js (KPI).
 //   GET / ; POST /rules {type: DEPT|TITLE|PERSON|STORE, id?, depts|people|side+jobTitles+depts, levels} ; POST /rules/delete {type, id}
 // o: { path, key: khoá lưu cấu hình, name, logModule, words, context(saved, users), gapText(bước), access(user): null hoặc câu báo lỗi, canEdit(user, req) }
-// titleRules: bật dòng theo chức danh (KPI).
+// titleRules: bật dòng theo chức danh (KPI, Công & Phép).
 // hrPick (lib/kpiFlow.js): chọn được người xác nhận bước Nhân Sự cho từng dòng.
 // Cấu hình không nằm ở khoá riêng (kỳ KPI, routes/kpiReview.js) thì đưa thêm read(req) và write(req, fn) trả cấu hình đã lưu ; extra(req, config): phần gửi kèm ; block: chỉ xét còn thiếu của khối HO hoặc STORE ; covers(req, dept): chỉ xét những đơn vị này.
 const express = require('express');
