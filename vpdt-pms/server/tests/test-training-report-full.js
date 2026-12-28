@@ -86,6 +86,20 @@ async function main() {
       assertEqual(seedResult.detail.length, 4, 'Data chi tiết: phải đúng 4 lớp năm 2026 (loại lớp năm 2025)');
     });
 
+    await run('v33.22: giờ, tỉ lệ tính trên tổng; một lớp khớp nhiều kế hoạch chỉ đếm một lần', async () => {
+      const r = await page.evaluate(() => {
+        const keep = {}; for (const k of ['trainingClasses', 'trainingRegistrations', 'trainingPlans']) keep[k] = DB[k];
+        const cls = (id, h, courseId) => ({ id, title: 'Bán Hàng', category: 'Nghiệp vụ', startTime: `2026-11-0${id}T08:00`, endTime: `2026-11-0${id}T${h}:00`, capacity: id === 1 ? 1 : 50, courseId });
+        DB.trainingClasses = [cls(1, 10, 7), cls(2, 16, null)];
+        DB.trainingRegistrations = [{ id: 1, classId: 1, creator: 'a', result: 'PASSED', dept: 'X' }, ...Array.from({ length: 10 }, (_, i) => ({ id: 10 + i, classId: 2, creator: `b${i}`, result: 'FAILED', dept: 'X' }))];
+        DB.trainingPlans = [{ id: 1, month: '2026-11', plannedClasses: 1, instructor: 'GV', targetDept: '', courseId: null }, { id: 2, month: '2026-11', plannedClasses: 3, instructor: 'GV', targetDept: '', courseId: null }];
+        const f = computeTrainingReportFull(2026), d = computeTrainingPlanDashboard({}), nov = f.monthRows[10], pick = (x) => [x.avgParticipationRate, x.avgPassRate, x.completionRate];
+        const out = { summary: f.summary.map(x => [x.classCount, x.hoursPerClass, x.totalHours, x.passRate]), nov: pick(nov), year: pick(f.yearTotal), gv: f.instructorRows.map(x => x.hours), dash: [d.totalActualClasses, d.totalActualHours, d.byMonth[0].actualClasses, d.byMonth[0].actualHours, d.byCourse[0].actualClasses, d.byInstructor[0].actualClasses, d.byInstructor[0].actualHours] };
+        Object.assign(DB, keep); return out;
+      });
+      assertEqual(JSON.stringify(r), JSON.stringify({ summary: [[2, 5, 10, 0.091]], nov: [0.216, 0.091, 0.5], year: [0.216, 0.091, 0.5], gv: [10], dash: [2, 10, 2, 10, 2, 2, 10] }));
+    });
+
     await run('Data chi tiết: lớp Tân Binh — SL dự kiến/tham gia/đạt + hình thức đánh giá lấy đúng tên bài test', async () => {
       const detail901 = seedResult.detail.find(d => d.durationHours === 9 && d.participantGroup === 'CBNV mới' && d.participated === 2);
       assert(detail901, 'không tìm thấy dòng lớp 901 trong Data chi tiết');

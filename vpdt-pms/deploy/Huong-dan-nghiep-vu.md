@@ -15838,9 +15838,9 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 ## v33.22 — Sửa số liệu các báo cáo Nhân Sự (28/12/2026)
 
 - **Ngày vào làm**: lấy "Ngày vào HCRC" trên hồ sơ; không có thì hợp đồng đầu tiên (bỏ bản nháp); không có nữa thì ngày bắt đầu ở quy trình Onboarding.
-- **Ngày nghỉ việc**: ngày làm việc cuối cùng ở Offboarding đã hoàn tất; không có thì ngày chấm dứt hoặc hết hạn hợp đồng. Không còn lấy theo ngày sửa hồ sơ.
+- **Ngày nghỉ việc**: ngày làm việc cuối cùng ở Offboarding đã hoàn tất; không có thì ngày chấm dứt hợp đồng, hoặc ngày hết hạn (bấm Hết Hạn sớm hơn thì lấy ngày bấm). Không còn lấy theo ngày sửa hồ sơ.
 - **Thiếu ngày**: không đoán. Người đó nằm trong danh sách "thiếu ngày" dưới bảng (và sheet Thiếu Ngày của Excel), chưa tính vào quân số. Bổ sung ngày là số tự đúng.
-- **Nghỉ rồi vào lại**: tính là một lần vào làm mới, ghi "(vào lại)"; Theo Tháng có cột riêng.
+- **Nghỉ rồi vào lại**: tính là một lần vào làm mới, ghi "(vào lại)"; Theo Tháng có cột riêng. Nhận ra từ nút Tái Tuyển, từ quy trình Onboarding mới, hoặc từ hợp đồng mới sau khi đã nghỉ. Ký nối tiếp hợp đồng không tính là nghỉ.
 - **Quân số** không tính hồ sơ nháp và người đã huỷ nhận việc. Mỗi người chỉ đếm một lần vào làm dù có nhiều hợp đồng.
 - **Ký tiếp, gia hạn**: chỉ khi trước đó đã có hợp đồng trong cùng lần làm việc, hoặc Nhân Sự khai từ lần gia hạn thứ 2. Hợp đồng tính theo ngày bắt đầu, không theo ngày nhập máy.
 - **Khối**: Kho là dòng riêng; siêu thị chưa khai loại vẫn là siêu thị; người chưa có đơn vị để riêng. Hồ sơ chưa gán vị trí lấy đơn vị theo tài khoản.

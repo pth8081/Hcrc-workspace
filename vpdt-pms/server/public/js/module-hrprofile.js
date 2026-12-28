@@ -1122,7 +1122,7 @@ const HRPF_MISSING = { JOIN: 'Thiếu ngày vào làm', LEAVE: 'Thiếu ngày ng
 function hrpfMissingBox(list) {
   if (!list?.length) return '';
   const working = list.filter(m => m.status !== 'INACTIVE' && m.kind === 'JOIN').length;
-  return `<details class="mt-2 bg-amber-50 border border-amber-200 rounded-lg p-2 text-xs"><summary class="cursor-pointer font-semibold text-amber-800">⚠️ ${list.length} dòng thiếu ngày${working ? `, trong đó ${working} người đang làm việc` : ''}, chưa tính vào số ở trên</summary>
+  return `<details class="mt-2 bg-amber-50 border border-amber-200 rounded-lg p-2 text-xs"><summary class="cursor-pointer font-semibold text-amber-800">⚠️ ${list.length} dòng thiếu ngày${working ? `, trong đó ${working} người đang làm việc` : ''}, chưa tính đủ vào báo cáo này</summary>
     <p class="text-gray-600 mt-1">Bổ sung "Ngày vào HCRC" trên hồ sơ, hoặc ngày bắt đầu và ngày chấm dứt trên hợp đồng.</p>
     <div class="mt-1 max-h-48 overflow-y-auto">${list.map(m => `<div class="border-b border-amber-100 py-1">${escapeHtml(m.employeeCode)} — ${escapeHtml(m.dept || '(chưa có đơn vị)')} — ${HRPF_MISSING[m.kind]}</div>`).join('')}</div></details>`;
 }

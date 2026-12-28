@@ -68,7 +68,7 @@ async function sendXlsx(res, name, sheets) {
 // left: hồ sơ đã nghỉ việc cần lấy thêm (bảng công của tháng họ còn làm), kèm ngày làm cuối.
 async function loadScope(req, withLeft = false, left = null) {
   const people = await loadPeople(req), all = canManage(req.freshUser), own = req.freshUser.dept, gone = left ? await left(people) : new Map();
-  const staff = people.profiles.filter(p => p.employeeCode && ((withLeft && all) || ['ACTIVE', 'ON_LEAVE'].includes(p.status) || gone.has(p.employeeCode))).map(p => (gone.has(p.employeeCode) ? { ...toEmployee(p, people), active: !!gone.get(p.employeeCode), endDate: gone.get(p.employeeCode), left: true } : toEmployee(p, people))).filter(e => all || e.dept === own);
+  const staff = people.profiles.filter(p => p.employeeCode && ((withLeft && all) || ['ACTIVE', 'ON_LEAVE'].includes(p.status) || gone.has(p.employeeCode))).map(p => (gone.has(p.employeeCode) ? { ...toEmployee(p, people), ...gone.get(p.employeeCode) } : toEmployee(p, people))).filter(e => all || e.dept === own);
   const depts = [...new Set(staff.map(e => e.dept).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'vi')), dept = String(req.query.dept || ''), q = norm(String(req.query.q || '').trim());
   return { all, depts, staff: staff.filter(e => (!dept || e.dept === dept) && (!q || norm(e.code).includes(q) || norm(e.name).includes(q))) };
 }
@@ -232,20 +232,24 @@ router.get('/slips', manageOnly, wrap('/slips', async (req, res) => {
   res.json({ items });
 }));
 
-// Người đã nghỉ việc còn làm trong khoảng này: Mã NV → ngày làm cuối ('' là chưa có ngày nghỉ, chỉ giữ lại nếu có bản ghi công).
-const leftSince = (from) => async (people) => new Map(movements(people.profiles.filter(p => p.status === 'INACTIVE'), await getAllForCollection('laborContracts'), people.hrProcesses)
-  .map(({ profile, stays }) => [profile.employeeCode, stays.at(-1).leave]).filter(([, day]) => !day || day >= from));
+// Người đã nghỉ việc nhưng có đi làm trong khoảng này: Mã NV → { left: ngày làm cuối của lần đó, spans }.
+// Thiếu ngày vào hoặc ngày nghỉ (left trống) thì không xét vắng, và chỉ hiện khi có bản ghi công.
+const leftDuring = (from, to) => async (people) => new Map(movements(people.profiles, await getAllForCollection('laborContracts'), people.hrProcesses).filter(x => x.profile.status === 'INACTIVE').flatMap(({ profile, stays }) => {
+  const known = stays.filter(s => s.join && s.leave && s.join <= to && s.leave >= from), unclear = stays.some(s => s.missing && s.join <= to && (!s.leave || s.leave >= from));
+  if (known.length) return [[profile.employeeCode, { gone: true, active: true, startDate: '', left: known.at(-1).leave, spans: known.map(s => [s.join, s.leave]) }]];
+  return unclear ? [[profile.employeeCode, { gone: true, active: false, left: '' }]] : [];
+}));
 const WORK_COLUMNS = [['Mã NV', 'code'], ['Họ Tên', 'name', 28], ['Đơn Vị', 'dept', 28], ['Ngày Nghỉ Việc', 'left', 16], ['Ngày Đi Làm', 'worked'], ['Tổng Giờ', 'hours'], ['Đi Muộn', 'late'], ['Về Sớm', 'early'], ['Thiếu Giờ Chấm', 'missing', 16], ['Vắng', 'absent'], ['Phép Năm', 'annual'], ['Nghỉ Bù', 'comp'], ['Việc Riêng Có Lương', 'paid', 20], ['Ốm, Chế Độ BHXH', 'sick', 18], ['Không Lương', 'unpaid'], ['Công Tác', 'trip'], ['Giờ Làm Thêm Đã Chốt', 'overtime', 22], ['Chờ Giải Trình', 'need', 16]];
 router.get('/attendance', reportOnly, exportLimiter, wrap('/attendance', async (req, res) => {
   const month = String(req.query.month || ''), from = `${month}-01`;
   if (!isDay(from)) throw new HttpError(400, 'Tháng không hợp lệ');
-  const to = attendance.localDateStr(new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)), { staff } = await loadScope(req, false, leftSince(from));
+  const to = attendance.localDateStr(new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)), { staff } = await loadScope(req, false, leftDuring(from, to));
   const [board, extra] = staff.length ? await Promise.all([buildRows(staff, from, to), queryOvertime({ from, to, statuses: ['SETTLED'], allowMissing: true })]) : [{ rows: [] }, []];
   const own = byPerson(board.rows), hoursOf = extra.reduce((m, r) => m.set(r.employeeCode, (m.get(r.employeeCode) || 0) + (r.result?.hours || 0)), new Map());
-  const rows = staff.filter(e => !e.left || e.endDate || own.has(e.code)).map(e => {
+  const rows = staff.filter(e => !e.gone || e.left || own.has(e.code)).map(e => {
     const list = own.get(e.code) || [], n = (f) => list.filter(f).length, days = (k) => leave.round1(list.reduce((t, r) => t + (r.off?.[k] || 0), 0)), work = list.filter(r => r.in || r.out);
     return {
-      code: e.code, name: e.name, dept: e.dept, left: e.left ? e.endDate || 'chưa rõ ngày' : '', worked: work.length, hours: overtime.round2(work.reduce((s, r) => s + (Number(r.hours) || 0), 0)), late: n(r => r.flags.includes('LATE')), early: n(r => r.flags.includes('EARLY')), missing: n(r => r.flags.includes('MISSING')), absent: n(r => r.flags.includes('ABSENT')),
+      code: e.code, name: e.name, dept: e.dept, left: e.gone ? e.left || 'chưa rõ ngày' : '', worked: work.length, hours: overtime.round2(work.reduce((s, r) => s + (Number(r.hours) || 0), 0)), late: n(r => r.flags.includes('LATE')), early: n(r => r.flags.includes('EARLY')), missing: n(r => r.flags.includes('MISSING')), absent: n(r => r.flags.includes('ABSENT')),
       annual: days('ANNUAL'), comp: days('COMP'), paid: days('PAID'), sick: days('SICK'), unpaid: days('UNPAID'), trip: n(r => r.status === 'TRIP' && r.statusText === 'Công tác'), overtime: overtime.round2(hoursOf.get(e.code) || 0), need: n(r => r.result === 'NEED')
     };
   }).sort((a, b) => a.dept.localeCompare(b.dept, 'vi') || a.code.localeCompare(b.code));

@@ -89,10 +89,10 @@ const avail = (b, l, day, o) => al.summarize(b, l, { ...ctx(o), day }).available
     const get = async (month, u = HR) => (await api(u, 'GET', `/attendance?month=${month}`)).body.rows.find(x => x.code === 'BL7');
     assert.strictEqual(await get('2027-02'), undefined, 'không có ngày nghỉ, không có công: không hiện');
     col.laborContracts = [{ id: 1, employeeCode: 'BL7', status: 'TERMINATED', startDate: '2026-01-01', terminationDate: '2027-02-10' }];
-    assert.strictEqual((await get('2027-02')).left, '2027-02-10'); assert.strictEqual((await get('2027-01')).left, '2027-02-10'); assert.strictEqual(await get('2027-03'), undefined); assert.strictEqual((await get('2027-02', GD)).code, 'BL7', 'giám đốc cùng siêu thị');
+    assert.strictEqual((await get('2027-02')).left, '2027-02-10'); assert.strictEqual((await get('2027-01')).left, '2027-02-10'); assert.strictEqual(await get('2025-12'), undefined, 'chưa vào làm'); assert.strictEqual(await get('2027-03'), undefined); assert.strictEqual((await get('2027-02', GD)).code, 'BL7', 'giám đốc cùng siêu thị');
     const board = require('../lib/attendanceBoard'), base = { records: [], leaves: [], shiftRoster: [], shiftTemplates: [], hoConfig: w.appData.attendanceHoConfig, publicHolidays: [], from: '2027-02-08', to: '2027-02-12', today: '2027-03-15', nowMinutes: 600, dataDays: { '2027-02-08': 1 } };
     const days = Array.from({ length: 5 }, (_, i) => `2027-02-${String(8 + i).padStart(2, '0')}`), run = (o) => { for (const dataDays of [days, Object.fromEntries(days.map(x => [x, true]))]) { try { return board.buildBoard({ ...base, dataDays, employees: [{ code: 'X', name: 'X', dept: MK, workModel: 'OFFICE_HOURS', active: true, startDate: '', ...o }] }).filter(x => x.flags.includes('ABSENT')).map(x => x.workDate); } catch (e) { if (dataDays !== days) throw e; } } };
-    assert.deepStrictEqual(run({}), days); assert.deepStrictEqual(run({ endDate: '2027-02-10' }), days.slice(0, 3));
+    assert.deepStrictEqual(run({}), days); assert.deepStrictEqual(run({ spans: [['2027-02-09', '2027-02-10'], ['2027-02-12', '2027-02-20']] }), [days[1], days[2], days[4]]);
   });
   await test('Báo cáo: từng người, theo đơn vị, tổng khớp nhau, nghỉ bù, lọc tình trạng; người đã nghỉ việc không hiện; xuất Excel', async () => {
     col.leaveBalances = [bal({ usedDays: 1, carryDays: 2 }), bal({ id: 2, employeeCode: 'BL2', totalDays: 13 }), bal({ id: 3, employeeCode: 'BL3', usedDays: 3 }), bal({ id: 4, employeeCode: 'BL7' })];

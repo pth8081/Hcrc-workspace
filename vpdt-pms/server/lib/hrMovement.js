@@ -1,7 +1,7 @@
 // lib/hrMovement.js — Ngày vào làm, ngày nghỉ việc của từng người cho Báo Cáo Nhân Sự và bảng công tháng (v33.22). THUẦN LOGIC.
 // Hợp đồng ký tiếp nhưng nghỉ trước ngày bắt đầu (ngày chấm dứt trước ngày hiệu lực) thì bỏ qua.
 // Ngày vào: "Ngày vào HCRC" trên hồ sơ; không có thì hợp đồng đầu tiên (không tính bản nháp); không có nữa thì Ngày bắt đầu của quy trình Onboarding.
-// Ngày nghỉ: ngày làm việc cuối cùng ở Offboarding đã hoàn tất; không có thì ngày chấm dứt (hoặc hết hạn) hợp đồng.
+// Ngày nghỉ: ngày làm việc cuối cùng ở Offboarding đã hoàn tất; không có thì ngày chấm dứt, hoặc ngày hết hạn, của hợp đồng.
 // Thiếu ngày thì đưa vào danh sách thiếu, không suy từ ngày nhập hay ngày sửa hồ sơ. Nghỉ rồi vào lại là một lần vào làm mới (again).
 const WORKED = new Set(['ACTIVE', 'ON_LEAVE', 'INACTIVE']);
 const pad = (n) => String(n).padStart(2, '0');
@@ -11,21 +11,35 @@ const inRange = (d, from, to) => !!d && (!from || d >= from) && (!to || d <= to)
 const group = (list, key) => list.reduce((m, x) => { const k = x[key]; if (k) m.set(k, [...(m.get(k) || []), x]); return m; }, new Map());
 const vnToIso = (v) => { const m = /(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(v || ''); return m ? `${m[3]}-${pad(m[2])}-${pad(m[1])}` : ''; };
 
+const nextDay = (d) => new Date(Date.parse(d) + 86400000).toISOString().slice(0, 10);
+// Ngày hợp đồng thôi hiệu lực. Hết hạn: ngày nào tới trước giữa hạn trên hợp đồng và ngày bấm Hết Hạn (cùng cách với bảng lương).
+function endDayOf(c) {
+  if (c.status === 'TERMINATED') return dayOf(c.terminationDate);
+  if (c.status !== 'EXPIRED') return '';
+  return uniq([dayOf(c.endDate), vnToIso([...(c.history || [])].reverse().find(h => h?.action === 'EXPIRED')?.time)])[0] || '';
+}
+// Hợp đồng tự đóng do huỷ một quy trình Onboarding khác (mã được dùng lại cho người này): không phải của lần làm việc nào.
+const closedByCancel = (c, profile) => c.hrProcessId && c.hrProcessId !== profile.processId && (c.history || []).some(h => String(h?.detail || '').startsWith('Tự đóng khi quy trình Onboarding'));
+
 // → [{ join, leave, again, missing: '' | 'JOIN' | 'LEAVE' }], xếp theo thời gian. Lần có missing thì không tính vào quân số.
 function staysOf(profile, contracts, offboardings, onboardings) {
   if (!WORKED.has(profile.status)) return [];
-  const real = contracts.filter(c => c.status !== 'DRAFT' && !(c.terminationDate && dayOf(c.terminationDate) < dayOf(c.startDate))), starts = uniq(real.map(c => dayOf(c.startDate))), gone = profile.status === 'INACTIVE';
-  const left = uniq(offboardings.map(h => dayOf(h.lastWorkingDate))), ended = uniq(real.map(c => (c.status === 'TERMINATED' ? dayOf(c.terminationDate) : c.status === 'EXPIRED' ? dayOf(c.endDate) : '')));
-  const first = dayOf(profile.joinDateAtHcrc) || starts[0] || uniq(onboardings.map(h => dayOf(h.startDate)))[0] || '';
+  const real = contracts.filter(c => c.status !== 'DRAFT' && !(c.terminationDate && dayOf(c.terminationDate) < dayOf(c.startDate)) && !closedByCancel(c, profile)), gone = profile.status === 'INACTIVE';
+  const starts = uniq(real.map(c => dayOf(c.startDate))), hired = uniq(onboardings.map(h => dayOf(h.startDate))), left = uniq(offboardings.map(h => dayOf(h.lastWorkingDate))), ended = uniq(real.map(endDayOf));
+  // Hợp đồng thôi hiệu lực mà không có Offboarding cũng là một lần nghỉ khi sau đó vào lại: chấm dứt rồi hơn một ngày sau mới có hợp đồng mới, hoặc có quy trình Onboarding mới. Ký nối tiếp thì không phải nghỉ.
+  const covered = (d) => real.some(c => dayOf(c.startDate) && dayOf(c.startDate) <= nextDay(d) && c.status !== 'SUPERSEDED' && (!endDayOf(c) || endDayOf(c) > d));
+  const cuts = uniq([...left, ...real.filter(c => { const d = endDayOf(c); return d && !covered(d) && (hired.some(h => h > d) || (c.status === 'TERMINATED' && starts.some(x => x > nextDay(d)))); }).map(endDayOf)]);
+  const first = dayOf(profile.joinDateAtHcrc) || starts[0] || hired[0] || '';
   let joins = uniq([first, ...(profile.rehireHistory || []).map(r => dayOf(r.newStartDate))]);
-  // Đã nghỉ mà sau đó có hợp đồng mới, không qua nút Tái Tuyển: ngày hợp đồng là ngày vào lại.
-  left.forEach((d, i) => { const next = left[i + 1] || '9999', back = starts.find(s => s > d && s <= next); if (back && !joins.some(j => j > d && j <= next)) joins = uniq([...joins, back]); });
-  const stays = [], before = left.filter(d => !joins.length || d < joins[0]); // ngày vào đã ghi lại theo lần vào sau
-  for (const d of before) { const join = starts.filter(s => s <= d && !stays.some(x => s <= x.leave)).at(0) || ''; stays.push({ join, leave: d, missing: join ? '' : 'JOIN' }); }
+  // Đã nghỉ mà sau đó có hợp đồng mới hoặc Onboarding mới, không qua nút Tái Tuyển: ngày đó là ngày vào lại.
+  cuts.forEach((d, i) => { const next = cuts[i + 1] || '9999', back = uniq([...starts, ...hired]).find(x => x > d && x <= next); if (back && !joins.some(j => j >= d && j <= next)) joins = uniq([...joins, back]); });
+  const stays = [], before = cuts.filter(d => !joins.length || d < joins[0]); // ngày vào đã ghi lại theo lần vào sau
+  for (const d of before) { const join = starts.filter(x => x <= d && !stays.some(y => x <= y.leave)).at(0) || ''; stays.push({ join, leave: d, missing: join ? '' : 'JOIN' }); }
+  const used = new Set(before);
   joins.forEach((join, i) => {
-    const next = joins[i + 1] || '', within = (d) => d >= join && (!next || d < next), last = !next;
-    let leave = left.filter(within).at(-1) || '';
-    if (!leave && (gone || !last)) leave = ended.filter(within).at(-1) || '';
+    const next = joins[i + 1] || '', last = !next;
+    const pick = (list) => { const own = list.filter(d => d >= join && !used.has(d) && (!next || d <= next)); return own.filter(d => d !== next).at(-1) || own.at(-1) || ''; }; // vào lại đúng ngày làm cuối của lần trước
+    const leave = pick(left) || (gone || !last ? pick(ended) : ''); if (leave) used.add(leave);
     stays.push({ join, leave, missing: !leave && (gone || !last) ? 'LEAVE' : '' });
   });
   if (!stays.length) stays.push({ join: '', leave: gone ? left.at(-1) || ended.at(-1) || '' : '', missing: 'JOIN' });
@@ -37,11 +51,12 @@ function staysOf(profile, contracts, offboardings, onboardings) {
 function movements(profiles, contracts, hrProcesses) {
   const byCode = group(contracts || [], 'employeeCode'), done = (hrProcesses || []).filter(h => h.status === 'COMPLETED' || h.status === 'IN_PROGRESS');
   const off = group(done.filter(h => h.processType === 'OFFBOARDING' && h.status === 'COMPLETED' && dayOf(h.lastWorkingDate)), 'employeeUsername'), on = group(done.filter(h => h.processType === 'ONBOARDING'), 'employeeCode');
-  return (profiles || []).filter(p => p?.employeeCode && WORKED.has(p.status)).map(profile => {
-    // Tài khoản cũ của hồ sơ chỉ tính tới ngày đổi: sau đó có thể đã cấp cho người khác.
-    const old = (profile.accountRelinkHistory || []).flatMap(r => (off.get(r.oldUsername) || []).filter(h => r.oldUsername !== profile.username && dayOf(h.lastWorkingDate) <= (vnToIso(r.relinkedAt) || '9999')));
-    return { profile, stays: staysOf(profile, byCode.get(profile.employeeCode) || [], [...(off.get(profile.username) || []), ...old], on.get(profile.employeeCode) || []) };
-  });
+  // Tài khoản cũ của hồ sơ chỉ tính tới ngày đổi: sau đó có thể đã cấp cho người khác, và người đó không nhận lần nghỉ của chủ cũ.
+  const oldOf = (p) => (p.accountRelinkHistory || []).flatMap(r => (off.get(r.oldUsername) || []).filter(h => r.oldUsername !== p.username && dayOf(h.lastWorkingDate) <= (vnToIso(r.relinkedAt) || '9999')));
+  const owner = new Map(); for (const p of profiles || []) if (p) for (const h of oldOf(p)) owner.set(h, p);
+  return (profiles || []).filter(p => p?.employeeCode && WORKED.has(p.status)).map(profile => ({
+    profile, stays: staysOf(profile, byCode.get(profile.employeeCode) || [], [...(off.get(profile.username) || []).filter(h => !owner.has(h)), ...oldOf(profile)], on.get(profile.employeeCode) || [])
+  }));
 }
 // Người thiếu ngày, để Nhân Sự bổ sung. Người đã nghỉ mà thiếu cả hai ngày chỉ ghi một dòng.
 const missingOf = (list) => list.flatMap(({ profile, stays }) => [...new Set(stays.map(s => s.missing).filter(Boolean))].map(kind => ({ employeeCode: profile.employeeCode, dept: profile.dept || '', status: profile.status, kind })));
@@ -74,7 +89,7 @@ function classify(dept, storeTypes, stores) {
 function moneyOf(v) {
   const s = String(v ?? '').trim().toLowerCase().replace(/\s+/g, ''), short = /^(\d+(?:[.,]\d+)?)(tr|triệu)$/.exec(s);
   if (short) return Number(short[1].replace(',', '.')) * 1e6;
-  return /^\d[\d.,]*(đ|₫|vnd|vnđ|đồng)?$/.test(s) ? Number(s.replace(/\D/g, '')) : null;
+  return /^\d[\d.,]*(đ|₫|vnd|vnđ|đồng)?$/.test(s) ? Number(s.replace(/[.,]\d{1,2}(?=\D*$)/, '').replace(/\D/g, '')) : null;
 }
 // Phụ lục lương là tăng, giảm hay không rõ. So số tiền trước; không đọc được số thì theo tên phụ lục.
 function salaryDirection(a) {
