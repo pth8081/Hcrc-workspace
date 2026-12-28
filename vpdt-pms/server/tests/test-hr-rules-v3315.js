@@ -1,7 +1,7 @@
 // tests/test-hr-rules-v3315.js — v33.15: nghỉ theo lịch ca ở siêu thị, chặn nghỉ thứ 7/chủ nhật, tiền ca lễ, mốc không trích bảo hiểm, vắng không đơn do Nhân Sự quyết định, chặn tự sửa công.
 'use strict';
 process.env.EMAIL_ENCRYPTION_KEY ||= 'a'.repeat(64);
-const assert = require('assert'), eq = assert.strictEqual, RealDate = Date, off = new RealDate(2026, 11, 29, 10, 0).getTime() - RealDate.now();
+const assert = require('assert'), eq = assert.strictEqual, RealDate = Date; let off = 0; const goto = (y, m, d) => { off = new RealDate(y, m - 1, d, 10, 0).getTime() - RealDate.now(); }; goto(2026, 12, 29);
 global.Date = class extends RealDate { constructor(...a) { super(...(a.length ? a : [RealDate.now() + off])); } static now() { return RealDate.now() + off; } };
 const SM = 'Siêu thị A', u = (username, name, dept, posType, perms = {}, x = {}) => ({ username, name, dept, posType, perms, active: true, ...x });
 const NV = u('nv', 'Nguyễn Văn A', SM, 'STORE'), GD = u('gd', 'Giám Đốc', SM, 'STORE', {}, { jobTitle: 'Giám đốc siêu thị' }), HR = u('hr', 'Nhân Sự 1', 'Nhân Sự', 'HO', { hrAttendanceManage: true }), HR2 = u('hr2', 'Nhân Sự 2', 'Nhân Sự', 'HO', { hrAttendanceManage: true }), VP = u('vp', 'Văn Phòng', 'IT', 'HO'), users = [NV, GD, HR, HR2, VP];
@@ -39,8 +39,9 @@ let ok = 0, bad = 0; const run = async (name, fn) => { try { await fn(); ok++; c
   const decide = (user, action, days, reason = 'Không liên lạc được', code = 'BL1') => w.api(user, 'POST', '/api/attendance-board/absences/decide', { action, reason, items: days.map(d => ({ employeeCode: code, workDate: `2026-12-${d}` })) }), absences = async () => (await w.api(HR, 'GET', '/api/attendance-board/absences?month=2026-12')).body.rows.filter(r => r.employeeCode === 'BL1');
   await run('Vắng không đơn: không tự trừ; còn hạn giải trình thì chưa quyết định; Trừ, Không trừ, Bỏ quyết định; báo nhân viên', async () => {
     w.collections.shiftRoster = roster('BL1', ['21', '22', '28']); w.collections.attendanceRecords = [{ id: 1, ...attendance.absentRecord('BL1', '2026-12-22', 'SHIFT_BASED') }];
-    let rows = await absences(); eq(rows.map(r => `${r.workDate.slice(8)}:${r.wait}`).join(), '21:,22:,28:Còn hạn giải trình'); eq((await decide(NV, 'DEDUCT', ['21'])).status, 403); eq((await decide(HR, 'DEDUCT', ['21'], '')).status, 400);
-    const r = await decide(HR, 'DEDUCT', ['21', '22', '28']); eq(r.body.done.length, 2, JSON.stringify(r.body)); assert(/Còn hạn giải trình/.test(r.body.failed[0].error)); assert(sent.some(s => s.to === 'nv' && /bị trừ lương/.test(s.title)));
+    let rows = await absences(); eq(rows.map(r => `${r.workDate.slice(8)}:${r.wait}`).join(), '21:Còn hạn giải trình,22:Còn hạn giải trình,28:Còn hạn giải trình', 'tháng 12 còn hạn tới hết 03/01'); assert(/Còn hạn giải trình/.test((await decide(HR, 'DEDUCT', ['21'])).body.failed[0].error)); eq(w.collections.attendanceRecords.length, 1);
+    goto(2027, 1, 3); eq((await absences())[0].wait, 'Còn hạn giải trình'); goto(2027, 1, 4); eq((await absences()).map(r => r.wait).join(), ',,', 'hết hạn thì quyết định được cả tháng'); eq((await decide(NV, 'DEDUCT', ['21'])).status, 403); eq((await decide(HR, 'DEDUCT', ['21'], '')).status, 400);
+    const r = await decide(HR, 'DEDUCT', ['21', '22']); eq(r.body.done.length, 2, JSON.stringify(r.body)); assert(sent.some(s => s.to === 'nv' && /bị trừ lương/.test(s.title)));
     eq(w.collections.attendanceRecords.filter(x => x.recordType === 'LEAVE_UNPAID').length, 2); eq(pay({}, w.collections.attendanceRecords).unpaidDays, 2); rows = await absences(); eq(rows.filter(x => x.absence?.action === 'DEDUCT').length, 2);
     eq((await decide(HR, 'KEEP', ['22'], 'Mất điện')).body.done.length, 1); eq(pay({}, w.collections.attendanceRecords).unpaidDays, 1); eq((await decide(HR, 'UNDO', ['21'], '')).body.done.length, 1); const back = w.collections.attendanceRecords.find(x => x.workDate === '2026-12-21'); eq([back.recordType, back.absence, back.leaveLabel].join(), 'ABSENT,,'); eq(pay({}, w.collections.attendanceRecords).unpaidDays, 0);
   });
