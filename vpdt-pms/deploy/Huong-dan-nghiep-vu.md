@@ -15840,13 +15840,13 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 - **Bảng Công & Giải Trình** (Công & Phép → Của Tôi) hiện đủ mọi ngày trong tháng, từ ngày 1 đến cuối tháng: ngày chưa chấm công, ngày nghỉ, nghỉ lễ, chưa phân ca, chưa tới đều có dòng riêng.
 - **Lịch công trong tháng** nằm phía trên bảng. Ngày cần giải trình màu đỏ ở cả lịch và bảng; chờ duyệt màu vàng, đủ công màu xanh lá, nghỉ có đơn màu xanh dương. Bấm vào ngày đỏ là mở giải trình; bấm ngày khác thì tới dòng của ngày đó. Lịch mở sẵn, thu gọn được, máy nhớ lựa chọn.
 - **Xem theo tháng**: nút ◀ ▶ hoặc chọn tháng. Các ô số chỉ tính đúng tháng đang xem. Lọc nhanh: Cần giải trình, Quá hạn, Chờ duyệt, Đã duyệt.
-- **Hạn giải trình đổi**: ngày công tháng nào giải trình trong tháng đó, cộng thêm 3 ngày đầu tháng sau. Ví dụ tháng 12 giải trình đến hết 03/01. Trước đây là 3 ngày kể từ ngày công. Nhân Sự chỉnh số ngày thêm ở Cấu Hình → Giờ Hành Chính (0 đến 31, không quá cuối tháng sau). Riêng ngày cuối tháng luôn được ít nhất hết hôm sau.
+- **Hạn giải trình đổi**: ngày công tháng nào giải trình trong tháng đó, cộng thêm 3 ngày đầu tháng sau. Ví dụ tháng 12 giải trình đến hết 03/01. Trước đây là 3 ngày kể từ ngày công. Nhân Sự tự đặt ngày này ở Cấu Hình → Giờ Hành Chính, ô "Hạn giải trình: ngày mấy hàng tháng" (0 đến 31, không quá cuối tháng sau). Riêng ngày cuối tháng luôn được ít nhất hết hôm sau.
 - **🚫 Vắng Không Đơn** (Quản Lý): Nhân Sự chọn Trừ Lương hoặc Không Trừ được sau khi hết hạn giải trình, nên các ngày vắng của tháng 12 xử lý từ 04/01. Trong hạn thì hiện "Còn hạn giải trình". Ngày đã quyết định rồi thì nhân viên không bị nhắc nữa.
 - **Hết hạn hoặc kỳ lương đã chốt**: tháng đó chỉ xem lại, không báo đỏ; cần sửa thì báo Nhân Sự.
 - **Nhắc mỗi sáng**: vẫn nhắc khi có ngày mới cần giải trình, và nhắc lại vào ngày cuối của hạn. Nghi máy chấm công mất mạng thì chờ tối đa 3 ngày, nhưng ngày cuối của hạn vẫn nhắc.
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Cần biết trước:
-- Ô cấu hình "Hạn giải trình (ngày)" cũ nay là "Giải trình thêm (ngày đầu tháng sau)". Số đang khai được dùng theo nghĩa mới, nên kiểm lại sau khi cập nhật.
+- Ô cấu hình "Hạn giải trình (ngày)" cũ nay là "Hạn giải trình: ngày mấy hàng tháng". Số đang khai được dùng theo nghĩa mới, nên kiểm lại sau khi cập nhật.
 - Ngày công từ đầu tháng này đã quá 3 ngày sẽ mở lại để giải trình, tới hết hạn mới. Sáng đầu tiên sau cập nhật nhân viên có thể nhận thông báo nhắc gộp các ngày đó.
 - Nên chốt lương sau ngày hết hạn giải trình.
 
