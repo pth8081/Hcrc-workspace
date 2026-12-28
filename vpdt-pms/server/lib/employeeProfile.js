@@ -214,6 +214,7 @@ function stripSelfHiddenFields(profile, selfVisibleFields) {
   const visible = new Set(sanitizeSelfVisibleFields(selfVisibleFields));
   const limited = Object.assign({}, profile);
   for (const f of SENSITIVE_FIELDS) { if (!visible.has(f)) delete limited[f]; }
+  if (!visible.has('dependents')) delete limited.dependentsPending;
   return limited;
 }
 
@@ -633,12 +634,25 @@ function renameEmployeeCode(list, oldCode, newCode, actorUsername) {
 // lib/recordActions.js) — chuyển đúng trạng thái hồ sơ, không đụng tới các trường dữ liệu khác.
 // hrProcessItem: bản ghi hrProcesses đã COMPLETED — ONBOARDING tra theo employeeCode, OFFBOARDING tra
 // theo employeeUsername (đúng field nào thật sự có giá trị ở đúng loại quy trình, xem chú thích #5 trên).
+// Quy trình Onboarding đã chọn "Chấm dứt sau thử việc".
+const probationFailed = (item) => (item?.tasks || []).some(t => t.templateId === 15 && t.status === 'DONE' && t.decision === 'TERMINATE');
+// Chuyển hồ sơ sang "Đã nghỉ" theo quyết định đó, kể cả khi hồ sơ còn Nháp (chưa bấm Kích Hoạt). null: không có gì để đổi.
+function endAfterProbation(list, employeeCode, actorUsername, actorName) {
+  const profile = findProfile(list || [], employeeCode);
+  if (!profile || profile.status === 'INACTIVE') return null;
+  profile.status = 'INACTIVE'; profile.workStatusAutoSetLeave = false;
+  if (profile.onboardingQueueStatus === 'PENDING') profile.onboardingQueueStatus = 'CONFIRMED';
+  profile.profileEditHistory = [...(profile.profileEditHistory || []), { id: randomUUID(), type: 'PROBATION_TERMINATED', changedFields: ['status'], by: actorUsername || 'system', byName: actorName || actorUsername || 'system', detail: 'Quyết định chấm dứt sau thử việc (chuyển "Đã nghỉ")', createdAt: nowVN() }];
+  profile.updatedAt = nowVN(); profile.updatedBy = actorUsername || 'system';
+  return profile;
+}
 function applyProcessCompletion(list, hrProcessItem) {
   const arr = list || [];
   const profile = hrProcessItem.processType === 'ONBOARDING'
     ? findProfile(arr, hrProcessItem.employeeCode)
     : findProfileByUsername(arr, hrProcessItem.employeeUsername);
   if (!profile) return arr; // hồ sơ có thể chưa tồn tại nếu quy trình tạo trước khi tính năng này ra đời
+  if (hrProcessItem.processType === 'ONBOARDING' && probationFailed(hrProcessItem)) return arr; // hồ sơ đã chuyển "Đã nghỉ" lúc ra quyết định
   profile.status = hrProcessItem.processType === 'ONBOARDING' ? 'ACTIVE' : 'INACTIVE';
   profile.updatedAt = nowVN(); profile.updatedBy = 'system';
   return arr;
@@ -1294,6 +1308,7 @@ function getProfileForViewer(profile, viewer, allUsers, managerVisibleFields, se
     const visible = new Set(sanitizeManagerVisibleFields(managerVisibleFields));
     const limited = Object.assign({}, profile);
     for (const f of SENSITIVE_FIELDS) { if (!visible.has(f)) delete limited[f]; }
+    delete limited.dependentsPending;
     return limited;
   }
   return null;
@@ -1450,6 +1465,7 @@ function redactFieldsForOnboardingQueueActor(profile, tier) {
   const result = Object.assign({}, profile);
   const fieldsToRedact = tier === 'PROCESS_MANAGER' ? ONBOARDING_QUEUE_RESTRICTED_FIELDS_PROCESS_MANAGER : ONBOARDING_QUEUE_RESTRICTED_FIELDS;
   for (const f of fieldsToRedact) delete result[f];
+  delete result.dependentsPending;
   return result;
 }
 
@@ -1523,6 +1539,32 @@ function assertValidDependent(dep, idx) {
     const amount = Number(dep.deductionAmount);
     if (!Number.isFinite(amount) || amount < 0) throw new HttpError(400, `Người phụ thuộc dòng ${idx + 1}: Số tiền giảm trừ không hợp lệ`);
   }
+}
+// ===== Người phụ thuộc do nhân viên tự khai (v33.23): chờ Nhân Sự xác nhận rồi mới vào hồ sơ, bảng lương và báo cáo. =====
+// profile.dependentsPending = { list, submittedAt, at, by } ; bị từ chối: profile.dependentsRejected = { reason, byName, at }.
+const cleanDependents = (list, by) => { const scratch = { dependents: [], profileEditHistory: [] }; applyProfileEdit(scratch, { dependents: list }, ['dependents'], by, by, { skipHistory: true }); return scratch.dependents; };
+const sameDependents = (a, b) => { const flat = (l) => JSON.stringify((l || []).map(d => [d.fullName, d.relationship, d.dateOfBirth, d.taxCode, d.nationality, d.idNumber, d.deductionFromMonth, d.deductionToMonth, d.deductionCutMonth, d.deductionAmount, d.declarationMonth].map(v => v ?? null))); return flat(a) === flat(b); };
+// Trả true khi có danh sách mới cần xác nhận. Khai lại đúng như hồ sơ thì bỏ yêu cầu đang chờ.
+function submitDependents(profile, list, username) {
+  const cleaned = cleanDependents(list, username);
+  if (sameDependents(cleaned, profile.dependents)) { profile.dependentsPending = null; return false; }
+  if (profile.dependentsPending && sameDependents(cleaned, profile.dependentsPending.list)) return false;
+  profile.dependentsPending = { list: cleaned, submittedAt: Date.now(), at: nowVN(), by: username }; profile.dependentsRejected = null;
+  profile.updatedAt = nowVN(); profile.updatedBy = username;
+  return true;
+}
+function reviewDependents(profile, { approve, reason, submittedAt }, actorUsername, actorName) {
+  const pending = profile.dependentsPending;
+  if (profile.username && profile.username === actorUsername) throw new HttpError(403, 'Không tự xác nhận người phụ thuộc của chính mình, cần người khác xác nhận');
+  if (!pending) throw new HttpError(409, 'Không còn yêu cầu nào đang chờ xác nhận');
+  if (Number(submittedAt) !== pending.submittedAt) throw new HttpError(409, 'Nhân viên vừa khai lại, vui lòng mở lại hồ sơ để xem bản mới');
+  const why = String(reason || '').trim().slice(0, 300);
+  if (!approve && !why) throw new HttpError(400, 'Vui lòng nhập lý do từ chối');
+  if (approve) profile.dependents = pending.list; else profile.dependentsRejected = { reason: why, byName: actorName || actorUsername, at: nowVN() };
+  profile.dependentsPending = null;
+  profile.profileEditHistory = [...(profile.profileEditHistory || []), { id: randomUUID(), type: 'EDIT', changedFields: approve ? ['Người phụ thuộc'] : [], by: actorUsername, byName: actorName || actorUsername, detail: approve ? `Xác nhận người phụ thuộc nhân viên tự khai (${pending.list.length} người)` : `Từ chối người phụ thuộc nhân viên tự khai: ${why}`, createdAt: nowVN() }];
+  profile.updatedAt = nowVN(); profile.updatedBy = actorUsername;
+  return profile;
 }
 // disciplinaryActions[] (10/2026, theo yêu cầu người dùng, đối chiếu mục "Số kỷ luật" ở mẫu Excel
 // Bao_cao_thang) — mỗi dòng 1 lần ghi nhận kỷ luật: ngày, loại (gợi ý từ danh mục DB.disciplinaryTypes,
@@ -1886,6 +1928,7 @@ function applyProfileEdit(profile, payload, allowedFields, actorUsername, actorN
   }
   if (!skipHistory && touchedFields.length) {
     const changed = touchedFields.filter(f => JSON.stringify(before[f]) !== JSON.stringify(profile[f]));
+    if (changed.includes('dependents') && profile.username && profile.username === actorUsername && !sameDependents(before.dependents, profile.dependents)) { profile.dependents = before.dependents; throw new HttpError(403, 'Không tự sửa người phụ thuộc của chính mình ở đây. Hãy khai ở Hồ Sơ Của Tôi để người khác xác nhận'); }
     if (changed.length) {
       profile.profileEditHistory = profile.profileEditHistory || [];
       profile.profileEditHistory.push({
@@ -2174,7 +2217,8 @@ function computeDependentsReport(profiles) {
         nationality: d.nationality || '', idNumber: d.idNumber || '', relationship: d.relationship,
         deductionFromMonth: d.deductionFromMonth || '', deductionToMonth: d.deductionToMonth || '',
         deductionCutMonth: d.deductionCutMonth || '', deductionAmount: d.deductionAmount,
-        declarationMonth: d.declarationMonth || ''
+        declarationMonth: d.declarationMonth || '',
+        source: (p.profileEditHistory || []).some(h => h.by && h.by === p.username && (h.changedFields || []).includes(PROFILE_FIELD_LABELS.dependents)) ? 'Nhân viên từng tự khai' : ''
       });
     }
   }
@@ -2235,7 +2279,7 @@ module.exports = {
   generateEmployeeCode, generateDeptCode, searchInactiveProfilesForRehire, reactivateForRehire,
   findProfile, findProfileByUsername, findAutoLinkableAccount, autoLinkUnlinkedProfiles, defaultProfile, createDraftProfileForOnboarding, ensureDraftProfile, linkAccount, relinkAccount, renameEmployeeCode, createManualProfile, updateProfileFromImport, applyProcessCompletion,
   diffUserRenamesAndDeletions, cascadeUsernameChangesToProfiles, cascadeUsernameChangesToManagerUsername,
-  cancelOnboardingQueueProfile, terminateProbationProfile, terminateProfileOnContractEnd, isCancelledQueuePlaceholder,
+  cancelOnboardingQueueProfile, probationFailed, endAfterProbation, submitDependents, reviewDependents, terminateProbationProfile, terminateProfileOnContractEnd, isCancelledQueuePlaceholder,
   assertNationalIdNotDuplicated,
   canViewFullProfile, hasAdminProfileAccess, canViewLimitedProfile, canManageProfiles, getProfileForViewer, resolveWiredReadOnlyFields, filterWiredFieldsForViewer,
   canCreateProfiles, canEditProfiles, canFullViewProfiles,

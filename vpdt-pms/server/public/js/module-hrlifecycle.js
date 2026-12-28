@@ -1060,6 +1060,7 @@ function renderHrProcessDetailBody(item) {
         ${historyList}
       </div>
     </div>
+    ${hrpEndPlanHTML(item, canManage)}
     ${item.status === 'IN_PROGRESS' && canManage ? `<div class="text-right mt-3 flex justify-end gap-3">
       ${item.processType === 'ONBOARDING' ? `<button type="button" data-op="hrpSyncDraftProfile" data-arg0="${item.id}" class="text-teal-600 font-bold text-xs hover:underline" title="Dùng khi quy trình này KHÔNG hiện trong hàng đợi &quot;🕐 Hồ Sơ Onboarding&quot; dù vẫn đang thực hiện bình thường ở đây">🔄 Đồng Bộ Hồ Sơ Nháp</button>` : ''}
       ${item.processType === 'ONBOARDING' ? `<button type="button" data-op="hrpTerminateProbationFromProcess" data-arg0="${item.id}" class="text-orange-600 font-bold text-xs hover:underline" title="Nhân viên không đạt/nghỉ ngang giữa thử việc — đóng hợp đồng Thử Việc + huỷ quy trình này + chuyển Hồ Sơ Nhân Sự sang &quot;Đã nghỉ&quot; ngay">✏️ Chấm Dứt Thử Việc</button>` : ''}
@@ -1080,9 +1081,41 @@ function populateHrpTaskAssignDropdowns() {
   document.querySelectorAll('.hrp-task-assign-dropdown[data-sdd-dropdown]').forEach(dd => sddSetOptions(dd.id, candidates));
 }
 
-async function hrpCompleteTask(processId, taskId) {
+// Việc "Ra quyết định" sau thử việc phải chọn một trong hai, máy chủ không nhận khi thiếu.
+function hrpDecideProbation(processId, taskId) {
+  showConfirmModal({
+    title: 'Ra Quyết Định Sau Thử Việc',
+    bodyHTML: `<div class="space-y-2 text-sm">
+      <label class="flex gap-2 items-start border rounded p-2 cursor-pointer"><input type="radio" name="hrpDecision" value="SIGN_OFFICIAL" class="mt-1"><span><b>Ký hợp đồng chính thức</b><br><span class="text-xs text-gray-600">Đóng hợp đồng thử việc, tạo hợp đồng chính thức ở dạng Nháp để điền lương và ngày hết hạn.</span></span></label>
+      <label class="flex gap-2 items-start border rounded p-2 cursor-pointer"><input type="radio" name="hrpDecision" value="TERMINATE" class="mt-1"><span><b>Chấm dứt sau thử việc</b><br><span class="text-xs text-gray-600">Đóng hợp đồng, hồ sơ chuyển "Đã nghỉ" hôm nay, huỷ đơn đang chờ và lịch ca sau hôm nay. Tài khoản khoá khi hết hôm nay.</span></span></label>
+    </div>`,
+    confirmLabel: 'Xác Nhận',
+    onConfirm: () => {
+      const decision = document.querySelector('input[name="hrpDecision"]:checked')?.value;
+      if (!decision) return alert('⛔ Vui lòng chọn một quyết định.');
+      return hrpCompleteTask(processId, taskId, decision);
+    }
+  });
+}
+// Nhân viên rút đơn nghỉ khi quy trình đã xong nhưng chưa tới ngày làm cuối.
+async function hrpCancelEndPlan(processId) {
+  const reason = prompt('Lý do bỏ lịch nghỉ việc (nhân viên tiếp tục làm việc):');
+  if (reason == null) return;
+  if (!reason.trim()) return alert('⛔ Vui lòng nhập lý do!');
+  try { hrpApplyProcessUpdate((await callRecordAction('hrProcesses', processId, 'cancel-end-plan', { reason: reason.trim() })).item); } catch (err) { alert(`⛔ ${err.message}`); }
+}
+// Dòng báo phần còn chờ tới ngày làm cuối (hồ sơ, hợp đồng, tài khoản).
+function hrpEndPlanHTML(item, canManage) {
+  const plan = item.endPlan, day = (d) => escapeHtml(formatDateVN(d || '')), box = (html) => `<div class="mt-2 text-xs bg-amber-50 border border-amber-200 rounded p-2">${html}</div>`;
+  if (plan?.state === 'WAIT_END') return box(`⏳ Nhân viên làm việc đến hết ngày <b>${day(plan.lastDay)}</b>. Sau ngày đó hồ sơ tự chuyển "Đã nghỉ", hợp đồng đóng và tài khoản bị khoá.${canManage ? ` <button type="button" data-op="hrpCancelEndPlan" data-arg0="${item.id}" class="text-red-600 font-bold hover:underline ml-1">Rút lịch nghỉ</button>` : ''}`);
+  if (plan?.state === 'WAIT_LOCK') return box(`🔒 Tài khoản sẽ tự khoá khi hết ngày <b>${day(plan.lastDay)}</b>.`);
+  return item.accountLockedAt && item.status === 'IN_PROGRESS' ? box(`🔒 Đã qua ngày làm việc cuối (${day(item.lastWorkingDate)}): hệ thống đã khoá tài khoản. Checklist vẫn cần làm nốt.`) : '';
+}
+async function hrpCompleteTask(processId, taskId, decision) {
+  const task = (findHrProcessById(processId)?.tasks || []).find(t => t.taskId === Number(taskId));
+  if (task?.templateId === 15 && !decision) return hrpDecideProbation(processId, taskId);
   try {
-    const result = await callRecordAction('hrProcesses', processId, 'complete-task', { taskId: Number(taskId) });
+    const result = await callRecordAction('hrProcesses', processId, 'complete-task', { taskId: Number(taskId), ...(decision ? { decision } : {}) });
     hrpApplyProcessUpdate(result.item);
   } catch (err) {
     alert(`⛔ ${err.message}`);
@@ -1198,7 +1231,7 @@ function hrpTerminateProbationFromProcess(processId) {
           const idx = DB.laborContracts.findIndex(c => c.id === result.item.id);
           if (idx >= 0) DB.laborContracts[idx] = result.item;
         }
-        alert(`✅ Đã chấm dứt thử việc + huỷ quy trình Onboarding này. Hồ sơ "${result.profile?.employeeCode || ''}" đã chuyển sang "Đã nghỉ".`);
+        alert(`✅ Đã chấm dứt thử việc + huỷ quy trình Onboarding này. Hồ sơ "${result.profile?.employeeCode || ''}" đã chuyển sang "Đã nghỉ", tài khoản khoá khi hết hôm nay.`);
       } catch (err) {
         alert(`⛔ ${err.message}`);
       }

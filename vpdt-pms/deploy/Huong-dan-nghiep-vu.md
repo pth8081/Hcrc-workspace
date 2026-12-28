@@ -15835,6 +15835,23 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.23 — Nghỉ việc theo ngày làm việc cuối; người phụ thuộc phải xác nhận; kiêm nhiệm không tự gán (28/12/2026)
+
+- **Ngày làm việc cuối quyết định mọi thứ**, dù nghỉ qua Offboarding hay Chấm Dứt Hợp Đồng. Chưa qua ngày đó thì hồ sơ vẫn "Đang làm", hợp đồng còn hiệu lực, tài khoản vẫn dùng. Hết ngày đó hệ thống tự: chuyển hồ sơ "Đã nghỉ", đóng hợp đồng, huỷ đơn nghỉ đang chờ, đơn làm thêm và lịch ca sau ngày đó, khoá tài khoản và đăng xuất mọi máy. Kiểm tra 10 phút một lần.
+- **Checklist Offboarding làm trễ**: qua ngày làm việc cuối thì tài khoản vẫn khoá; hồ sơ, hợp đồng chờ xong checklist. Đổi lại ngày hoặc huỷ quy trình thì tài khoản tự mở. Quản Trị đã mở lại bằng tay thì hệ thống không khoá lại, trừ khi quy trình hoàn tất.
+- **Chấm Dứt Hợp Đồng**: thêm ô Ngày làm việc cuối. Chọn ngày sau hôm nay là hẹn, có nút Bỏ lịch. Trước đây đường này không khoá tài khoản, không huỷ đơn và ca. Nhân viên còn một hợp đồng khác đang hiệu lực thì vẫn là đang làm.
+- **Hết Hạn, Chấm Dứt Thử Việc**: hồ sơ đổi ngay, tài khoản khoá khi hết ngày hôm đó.
+- **Quyết định sau thử việc**: việc "Ra quyết định" nay có hộp chọn Ký chính thức hoặc Chấm dứt. Trước đây màn hình không cho chọn nên bấm Hoàn thành luôn báo lỗi. Chọn chấm dứt thì hồ sơ thành "Đã nghỉ" và không quay lại "Đang làm" khi quy trình xong.
+- **Nhân viên rút đơn nghỉ**: nút Rút lịch nghỉ ở Chi Tiết Quy Trình khi chưa qua ngày làm việc cuối.
+- **Người phụ thuộc nhân viên tự khai**: chờ Nhân Sự xác nhận mới vào hồ sơ và bảng lương; từ chối phải có lý do. Không tự xác nhận, không tự sửa cho mình. Người đã có trong hồ sơ từ trước giữ nguyên; báo cáo Người phụ thuộc có cột Nguồn ghi "Nhân viên từng tự khai" để Nhân Sự kiểm lại.
+- **Giảm trừ theo tháng**: bảng lương chỉ tính người phụ thuộc còn trong thời gian giảm trừ. Đến Tháng tính hết tháng đó; chỉ khai Tháng cắt thì thôi giảm trừ từ tháng đó; để trống thì luôn giảm trừ như cũ. Tháng 13 tính theo tháng 12.
+- **Vị Trí Kiêm Nhiệm**: không tự gán cho mình; chỉ nhận vị trí trong danh mục. Vị trí đang giữ từ trước không bị gỡ.
+
+**Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Cần biết trước:
+- Quy trình Offboarding đang dở có ngày làm việc cuối **trước** ngày cập nhật thì **không** tự khoá tài khoản, chỉ báo Nhân Sự một lần. Quy trình có ngày từ hôm cập nhật trở đi thì tự khoá, nên kiểm lại ngày làm việc cuối của các quy trình đang chạy.
+- Chạy `node scripts/check-hr-readiness.js` để xem người "Đã nghỉ" mà tài khoản còn mở.
+- Người phụ thuộc đã hết thời gian giảm trừ sẽ thôi được trừ, thuế của người đó tăng ở kỳ lương tính sau khi cập nhật.
+
 ## v33.22 — Sửa số liệu các báo cáo Nhân Sự (28/12/2026)
 
 - **Ngày vào làm**: lấy "Ngày vào HCRC" trên hồ sơ; không có thì hợp đồng đầu tiên (bỏ bản nháp); không có nữa thì ngày bắt đầu ở quy trình Onboarding.

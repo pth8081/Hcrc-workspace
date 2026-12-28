@@ -17,6 +17,7 @@ const { sendCatchError } = require('../lib/errorResponse');
 const { verifyFileSignature } = require('../lib/fileSignature');
 const employeeProfile = require('../lib/employeeProfile');
 const { withDept } = require('../lib/hrMovement');
+const { notifyUsers } = require('../lib/notifications');
 const employeeProfileImport = require('../lib/employeeProfileImport');
 const { canManageContracts } = require('../lib/laborContract');
 const orgChart = require('../lib/orgChart');
@@ -215,6 +216,7 @@ function stripForList(profile) {
     jobGrade: profile.jobGrade || null,
     processId: profile.processId,
     onboardingQueueStatus: profile.onboardingQueueStatus || null,
+    dependentsPending: !!profile.dependentsPending,
     onboardingQueueCancelReason: profile.onboardingQueueCancelReason || null,
     onboardingQueueCancelledAt: profile.onboardingQueueCancelledAt || null,
     // employmentType/nationalId/mốc Ngày Vào Làm Việc (12/2026, theo yêu cầu người dùng: thêm bộ lọc
@@ -272,16 +274,38 @@ router.patch('/me', async (req, res) => {
       (await getAppDataValue('hrProfileSelfVisibleFields')) || []);
     const editableFields = employeeProfile.SELF_EDITABLE_FIELDS.filter(
       f => !employeeProfile.SENSITIVE_FIELDS.includes(f) || selfVisibleFields.includes(f));
-    let updated;
+    let updated, dependentsSent = false;
     await withLockedAppDataValue('employeeProfiles', (list) => {
       const profile = employeeProfile.findProfileByUsername(list, req.freshUser.username);
       if (!profile) throw new HttpError(404, 'Bạn chưa có Hồ Sơ Nhân Sự');
-      employeeProfile.applyProfileEdit(profile, req.body, editableFields, req.freshUser.username, req.freshUser.name);
+      const { dependents, ...body } = req.body || {};
+      employeeProfile.applyProfileEdit(profile, body, editableFields, req.freshUser.username, req.freshUser.name);
+      // Người phụ thuộc tự khai: chờ Nhân Sự xác nhận mới vào hồ sơ và bảng lương.
+      dependentsSent = dependents !== undefined && editableFields.includes('dependents') && employeeProfile.submitDependents(profile, dependents, req.freshUser.username);
       updated = profile;
       return list;
     });
-    res.json({ ok: true, profile: employeeProfile.stripSelfHiddenFields(updated, selfVisibleFields), selfVisibleFields });
+    if (dependentsSent) await notifyDependents((req.allUsers || (await getAppDataValue('users')) || []).filter(u => u.active !== false && u.username !== req.freshUser.username && employeeProfile.canEditProfiles(u)).map(u => u.username), 'Người phụ thuộc chờ xác nhận', `${req.freshUser.name || req.freshUser.username} (${updated.employeeCode}) vừa khai ${updated.dependentsPending.list.length} người phụ thuộc. Mở hồ sơ để xác nhận.`);
+    res.json({ ok: true, dependentsSent, profile: employeeProfile.stripSelfHiddenFields(updated, selfVisibleFields), selfVisibleFields });
   } catch (err) { sendCatchError(res, err, 'PATCH /api/hr-profile/me'); }
+});
+
+const notifyDependents = (names, title, message) => notifyUsers(names, 'HR', title, message, '/hrProfile').catch(e => console.error('⛔ Người phụ thuộc: không gửi được thông báo —', e.message));
+// Nhân Sự xác nhận hoặc từ chối người phụ thuộc nhân viên tự khai.
+router.post('/by-code/:employeeCode/dependents-review', async (req, res) => {
+  try {
+    if (!employeeProfile.canEditProfiles(req.freshUser)) return res.status(403).json({ error: 'Chỉ Nhân Sự có quyền sửa hồ sơ mới xác nhận được người phụ thuộc' });
+    const approve = req.body?.approve === true; let updated;
+    await withLockedAppDataValue('employeeProfiles', (list) => {
+      const profile = employeeProfile.findProfile(list, req.params.employeeCode);
+      if (!profile) throw new HttpError(404, 'Không tìm thấy hồ sơ');
+      updated = employeeProfile.reviewDependents(profile, { approve, reason: req.body?.reason, submittedAt: req.body?.submittedAt }, req.freshUser.username, req.freshUser.name);
+      return list;
+    });
+    logHrProfileAction(req, approve ? 'APPROVE_DEPENDENTS' : 'REJECT_DEPENDENTS', updated.employeeCode, `${approve ? 'Xác nhận' : 'Từ chối'} người phụ thuộc nhân viên tự khai [${updated.employeeCode}]`);
+    if (updated.username) await notifyDependents([updated.username], approve ? 'Người phụ thuộc đã được xác nhận' : 'Người phụ thuộc bị từ chối', approve ? 'Thông tin đã vào hồ sơ của bạn.' : `Lý do: ${updated.dependentsRejected.reason}`);
+    res.json({ ok: true, profile: updated });
+  } catch (err) { sendCatchError(res, err, `POST /api/hr-profile/by-code/${req.params.employeeCode}/dependents-review`); }
 });
 
 // GET /api/hr-profile — danh sách nhẹ (HR/admin only) — dùng cho màn quản lý, không lộ field nhạy cảm.
@@ -581,6 +605,10 @@ router.post('/secondary-positions', async (req, res) => {
     const username = String(req.body?.username || '').trim();
     if (!username) return res.status(400).json({ error: 'Thiếu tài khoản cần gán' });
     const items = Array.isArray(req.body?.secondaryPositions) ? req.body.secondaryPositions : [];
+    // Vị trí kiêm nhiệm cho người giữ nó quyền duyệt theo chức danh: không tự gán cho mình, và chỉ nhận vị trí trong danh mục.
+    if (username === req.freshUser.username) return res.status(403).json({ error: 'Không tự gán Vị Trí Kiêm Nhiệm cho chính mình, cần người khác có quyền này thực hiện' });
+    const appData = await getAllAppData(), pairKey = (p) => `${p.jobTitle}\u0000${p.dept || ''}`;
+    const allowed = new Set([...buildWorkflowParticipatingPositionPairs(appData), ...((appData.users || []).find(u => u.username === username)?.secondaryPositions || []).filter(sp => sp?.jobTitle)].map(pairKey)); // vị trí đang giữ từ trước thì giữ được
     const seenKeys = new Set();
     const resolved = [];
     for (const item of items) {
@@ -591,6 +619,7 @@ router.post('/secondary-positions', async (req, res) => {
       const dept = typeof item.dept === 'string' ? item.dept.trim().slice(0, 200) : '';
       const dedupeKey = `${jobTitle}\u0000${dept}`;
       if (seenKeys.has(dedupeKey)) throw new HttpError(400, 'Trùng lặp vị trí trong danh sách gửi lên');
+      if (!allowed.has(dedupeKey)) throw new HttpError(400, `Vị trí "${jobTitle}${dept ? ` — ${dept}` : ''}" không có trong danh mục Vị Trí Tham Gia Quy Trình`);
       seenKeys.add(dedupeKey);
       if (resolved.length >= 20) throw new HttpError(400, 'Chỉ được chọn tối đa 20 vị trí kiêm nhiệm');
       resolved.push({ jobTitle, dept, source: 'ADMIN_QUICK_EDIT' });

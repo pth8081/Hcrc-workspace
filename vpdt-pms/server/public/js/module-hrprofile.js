@@ -531,7 +531,7 @@ async function saveHrpfMyProfile() {
     const data = await hrProfileApiCall('PATCH', '/api/hr-profile/me', payload);
     _hrpfMyProfile = data.profile;
     _hrpfMySelfVisibleFields = data.selfVisibleFields || [];
-    alert('✅ Đã lưu Hồ Sơ Nhân Sự của bạn.');
+    alert(data.dependentsSent ? '✅ Đã lưu. Danh sách người phụ thuộc đã gửi Nhân Sự xác nhận.' : '✅ Đã lưu Hồ Sơ Nhân Sự của bạn.');
     document.getElementById('hrpfMeContainer').innerHTML = renderHrpfProfileForm(_hrpfMyProfile, { scope: 'ME', selfVisibleFields: _hrpfMySelfVisibleFields });
   } catch (err) {
     alert('⛔ ' + err.message);
@@ -629,7 +629,7 @@ function renderHrProfileManageList() {
     ].filter(Boolean).map(b => `<span class="ml-1 inline-block bg-rose-500 text-white text-[10px] font-bold px-1.5 py-0.5 rounded align-middle">⚠️ ${escapeHtml(b)}</span>`).join('');
     return `<tr class="border-t hover:bg-gray-50">
       <td class="p-2 font-mono">${escapeHtml(p.employeeCode)}</td>
-      <td class="p-2">${escapeHtml(idn.fullName || '(chưa rõ)')}${missingBadgesHtml}</td>
+      <td class="p-2">${escapeHtml(idn.fullName || '(chưa rõ)')}${missingBadgesHtml}${p.dependentsPending ? '<span class="ml-1 inline-block bg-amber-500 text-white text-[10px] font-bold px-1.5 py-0.5 rounded align-middle">👨‍👩‍👧 Chờ xác nhận người phụ thuộc</span>' : ''}</td>
       <td class="p-2">${escapeHtml(idn.dept)}${idn.jobTitle ? ' — ' + escapeHtml(idn.jobTitle) : ''}</td>
       <td class="p-2">${p.username ? '<span class="font-mono">' + escapeHtml(p.username) + '</span>' : '<span class="text-gray-400 italic">Chưa liên kết</span>'}</td>
       <td class="p-2">${HRPF_STATUS_BADGES[p.status] || p.status}</td>
@@ -1259,7 +1259,7 @@ const HRPF_DEPENDENTS_COLUMNS = [
   { header: 'Họ tên người phụ thuộc', key: 'fullName' }, { header: 'Ngày sinh', key: 'dateOfBirth' }, { header: 'MST người phụ thuộc', key: 'taxCode' },
   { header: 'Quốc tịch', key: 'nationality' }, { header: 'CMND/Hộ chiếu', key: 'idNumber' }, { header: 'Quan hệ', key: 'relationship' },
   { header: 'Giảm trừ từ tháng', key: 'deductionFromMonth' }, { header: 'Giảm trừ đến tháng', key: 'deductionToMonth' },
-  { header: 'Tháng cắt giảm trừ', key: 'deductionCutMonth' }, { header: 'Số tiền giảm trừ', key: 'deductionAmount' }, { header: 'Tháng kê khai', key: 'declarationMonth' }
+  { header: 'Tháng cắt giảm trừ', key: 'deductionCutMonth' }, { header: 'Số tiền giảm trừ', key: 'deductionAmount' }, { header: 'Tháng kê khai', key: 'declarationMonth' }, { header: 'Nguồn', key: 'source' }
 ];
 async function fetchHrpfDependentsReport() {
   return hrProfileApiCall('GET', '/api/hr-profile/reports/dependents');
@@ -1612,6 +1612,30 @@ function hrpfTenureDisplay(profile) {
   return `${Math.round(years * 10) / 10} năm`;
 }
 
+// Người phụ thuộc nhân viên tự khai: chờ Nhân Sự xác nhận mới tính giảm trừ thuế.
+function hrpfDependentsNote(profile, scope) {
+  const p = profile.dependentsPending, r = profile.dependentsRejected, box = (cls, html) => `<div class="text-xs rounded border p-2 mb-1 ${cls}">${html}</div>`;
+  if (scope === 'ME') {
+    if (p) return box('bg-amber-50 border-amber-200', `⏳ Bản khai gửi lúc ${escapeHtml(p.at)} đang chờ Nhân Sự xác nhận. Chưa tính vào thuế.`);
+    return (r ? box('bg-red-50 border-red-200', `⛔ ${escapeHtml(r.byName)} đã từ chối bản khai trước. Lý do: ${escapeHtml(r.reason)}`) : '') + box('bg-gray-50 border-gray-200 text-gray-600', 'Thêm hoặc sửa người phụ thuộc cần Nhân Sự xác nhận rồi mới tính vào thuế.');
+  }
+  if (!p) return '';
+  const can = hrpfCanEdit() && profile.username !== currentUser?.username;
+  return box('bg-amber-50 border-amber-200', `<div class="font-semibold mb-1">⏳ Nhân viên tự khai lúc ${escapeHtml(p.at)}, chờ xác nhận (${p.list.length} người). Danh sách này sẽ thay danh sách đang có:</div>
+    <div class="space-y-1">${p.list.length ? p.list.map(hrpfDependentRowReadOnlyHtml).join('') : '<p class="italic">Xoá hết người phụ thuộc.</p>'}</div>
+    ${can ? `<div class="mt-2 flex gap-2"><button type="button" data-op="reviewHrpfDependents" data-arg0="approve" class="px-2 py-1 rounded text-[11px] font-bold bg-teal-700 text-white hover:bg-teal-800">✅ Xác Nhận</button><button type="button" data-op="reviewHrpfDependents" data-arg0="reject" class="px-2 py-1 rounded text-[11px] font-bold bg-red-600 text-white hover:bg-red-700">⛔ Từ Chối</button></div>` : '<p class="mt-1 text-gray-600">Cần người có quyền Sửa Hồ Sơ Nhân Sự, không phải chính người khai, xác nhận.</p>'}`);
+}
+async function reviewHrpfDependents(action) {
+  const profile = _hrpfManageDetailProfile, approve = action === 'approve'; let reason = '';
+  if (!profile?.dependentsPending) return;
+  if (approve ? !confirm('Xác nhận danh sách người phụ thuộc này? Bảng lương sẽ tính giảm trừ theo danh sách mới.') : (reason = prompt('Lý do từ chối:')) == null) return;
+  if (!approve && !reason.trim()) return alert('⛔ Vui lòng nhập lý do từ chối.');
+  try {
+    await hrProfileApiCall('POST', `/api/hr-profile/by-code/${encodeURIComponent(profile.employeeCode)}/dependents-review`, { approve, reason, submittedAt: profile.dependentsPending.submittedAt });
+    alert(approve ? '✅ Đã xác nhận.' : '✅ Đã từ chối và báo cho nhân viên.');
+    await openHrpfDetailModal(profile.employeeCode, _hrpfManageDetailReadOnly); loadHrProfileManageList();
+  } catch (err) { alert('⛔ ' + err.message); }
+}
 function renderHrpfProfileForm(profile, { scope, readOnly, selfVisibleFields } = {}) {
   const idn = hrpfIdentitySnapshot(profile);
   // readOnly: chế độ "👁️ Xem" ở "Quản Lý Hồ Sơ" (KHÁC hẳn scope — scope vẫn là 'MANAGE', chỉ đổi cách
@@ -1891,14 +1915,17 @@ function renderHrpfProfileForm(profile, { scope, readOnly, selfVisibleFields } =
   // object profile nữa (lỗi ĐÃ VÁ trước đây ở đây khi còn dùng `'nationalId' in profile`/`'dependents' in
   // profile` làm tín hiệu — hồ sơ cũ tạo trước khi 2 field này ra đời thiếu key này một cách TỰ NHIÊN,
   // không liên quan gì tới quyền xem, khiến khối "+ Thêm dòng" biến mất nhầm cho người CÓ đủ quyền).
+  // Nhân viên đang có bản khai chờ xác nhận thì sửa tiếp trên bản đó. Nhân Sự không tự sửa người phụ thuộc của chính mình ở màn Quản Lý.
+  const shownDependents = scope === 'ME' && profile.dependentsPending ? profile.dependentsPending.list : profile.dependents, ownInManage = scope === 'MANAGE' && !!profile.username && profile.username === currentUser?.username;
   const dependentsBlock = !canSee('dependents') ? '' : `<div class="mt-3 pt-3 border-t">
     <div class="flex items-center justify-between mb-1">
       <label class="block text-[11px] font-semibold text-gray-500">👨‍👩‍👧 Người phụ thuộc</label>
-      ${isReadOnly ? '' : '<button type="button" data-op="addHrpfDependentRow" class="text-[11px] font-bold text-teal-700 hover:underline">+ Thêm dòng</button>'}
+      ${isReadOnly || ownInManage ? '' : '<button type="button" data-op="addHrpfDependentRow" class="text-[11px] font-bold text-teal-700 hover:underline">+ Thêm dòng</button>'}
     </div>
-    <div id="hrpfDependentsRows" class="space-y-1">${isReadOnly
+    ${hrpfDependentsNote(profile, scope)}
+    <div ${ownInManage ? '' : 'id="hrpfDependentsRows" '}class="space-y-1">${isReadOnly || ownInManage
       ? ((profile.dependents || []).length ? (profile.dependents || []).map(hrpfDependentRowReadOnlyHtml).join('') : '<p class="text-xs text-gray-400 italic">Không có.</p>')
-      : (profile.dependents || []).map(hrpfDependentRowHtml).join('')}</div>
+      : (shownDependents || []).map(hrpfDependentRowHtml).join('')}</div>
   </div>`;
 
   const educationBlock = !canSee('education') ? '' : `<div class="mt-3 pt-3 border-t">

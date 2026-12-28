@@ -46,6 +46,7 @@ const esign = require('./esign');
 const { HttpError } = require('./httpErrors');
 const { findActiveContractByEmployeeCode, findContractsByEmployeeCode, salaryForPeriod } = require('./laborContract');
 const attendance = require('./attendance');
+const { dependentsIn } = require('./hrMovement');
 const overtime = require('./overtime');
 const { resolveWorkModelForEmployeeCode, findCompletedOffboardingForProfile } = attendance;
 
@@ -435,7 +436,7 @@ function computeEmployeePayslip(employeeCode, period, appData, rateConfig) {
   addDetail(details, 'HEALTH_INSURANCE', bhyt, insuranceNote(rateConfig.bhytPercent), false);
   addDetail(details, 'UNEMPLOYMENT_INSURANCE', bhtn, insuranceNote(rateConfig.bhtnPercent), false);
 
-  const dependentCount = (profile?.dependents || []).length;
+  const dependentCount = dependentsIn(profile, pStart.slice(0, 7)); // chỉ người còn trong thời gian giảm trừ
   const unpaidLeaveAmount = sumDetails(details.filter(d => d.componentCode === 'UNPAID_LEAVE_DEDUCT'), 'DEDUCTION');
   const taxableBase = grossSoFar - (bhxh + bhyt + bhtn) - unpaidLeaveAmount
     - (Number(rateConfig.personalDeduction) || 0) - dependentCount * (Number(rateConfig.dependentDeduction) || 0);

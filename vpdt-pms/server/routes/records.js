@@ -21,11 +21,12 @@ const attendanceFlow = require('../lib/attendanceFlow');
 const { warnSelfEdit } = require('../lib/attendanceSelfEdit');
 const infoRequest = require('../lib/infoRequest');
 const leaveEffects = require('../lib/leaveEffects');
+const employmentEnd = require('../lib/employmentEnd');
 const { notifyUsers } = require('../lib/notifications');
 const annualLeave = require('../lib/annualLeave');
 const { queryAttendance } = require('../lib/attendanceStore');
 const { queryRoster } = require('../lib/rosterStore');
-const { queryOvertime, updateOvertime } = require('../lib/overtimeStore');
+const { queryOvertime } = require('../lib/overtimeStore');
 const { findLockedPayrollPeriodForDate, findLockedPayrollPeriodInRange } = require('../lib/payroll');
 const { insertTask, withLockedTaskById, deleteTaskById, getAllTasks, migrateDirectiveTaskLinks } = require('../lib/taskStore');
 const { getAllWorkItems, getWorkItemsBySource, insertWorkItem, withLockedWorkItemById, withLockedWorkItemByIdForDelete, deleteWorkItemById, deleteWorkItemsByIds } = require('../lib/operationWorkItemStore');
@@ -4533,14 +4534,8 @@ router.post('/itSupportTickets/:id/update-status', async (req, res) => {
           const linkedItem = await withLockedRecordForCollection(linkedCollection, result.sourceId, (item) =>
             recordActions.applyItTicketCompletionToHrProcessTask(freshUser, item, result, users));
           await syncEmployeeProfileOnHrCompletion(linkedItem, `itSupportTickets/${itemId}/update-status`);
-          // PHÁT HIỆN ở đợt audit chuyên sâu lần 2: nhánh ghi ngược này thiếu 2 lượt đồng bộ mà
-          // complete-task/skip-task ĐỀU gọi sau khi task cuối cùng hoàn tất quy trình — nếu chính task
-          // nhãn IT (VD "Thu hồi thiết bị + khoá tài khoản") là task BẮT BUỘC CUỐI CÙNG khiến Offboarding
-          // tự chuyển COMPLETED, thì trước đây hợp đồng lao động KHÔNG tự đóng và tài khoản người dùng
-          // KHÔNG tự khoá khi IT xác nhận qua đường ticket này (chỉ hoạt động đúng khi HR tự bấm "Hoàn
-          // thành" trực tiếp trên task).
-          await syncLaborContractOnHrProcessCompletion(linkedItem, `itSupportTickets/${itemId}/update-status`);
-          await syncUserAccountOnOffboardingCompletion(linkedItem, `itSupportTickets/${itemId}/update-status`);
+          // Việc IT có thể là việc cuối cùng làm Offboarding hoàn tất: xử lý hồ sơ, hợp đồng, tài khoản như complete-task/skip-task.
+          await finishEmployment(linkedItem, freshUser, `itSupportTickets/${itemId}/update-status`);
         } catch (linkErr) {
           console.error(`itSupportTickets/${itemId}/update-status: lỗi ghi ngược hồ sơ ${linkedCollection}/${result.sourceId}:`, linkErr.message);
         }
@@ -4712,7 +4707,15 @@ router.post('/hrFeedback/:id/mark-read', async (req, res) => {
 // employeeProfiles, 2 khoá AppData/Records khác nhau, không atomic được với nhau) — cùng tinh thần
 // learnLicenseType() ở routes/create.js: lỗi ở bước phụ này KHÔNG được phép làm hỏng thao tác chính đã
 // commit xong, chỉ log lại để tra cứu sau.
+// Offboarding vừa Hoàn Tất: hồ sơ, hợp đồng, đơn từ, lịch ca và tài khoản xử lý theo ngày làm việc cuối (lib/employmentEnd.js).
+// Quyết định "Chấm dứt sau thử việc" vừa ghi: hồ sơ thành "Đã nghỉ".
+async function finishEmployment(item, actorUser, routeLabel) {
+  const last = (item.history || []).at(-1);
+  if (item.processType === 'OFFBOARDING') return last?.action === 'COMPLETED' && !item.endPlan ? employmentEnd.onOffboardingCompleted(item, routeLabel) : item;
+  return employeeProfile.probationFailed(item) && !item.endPlan ? employmentEnd.onProbationFailed(item, actorUser, routeLabel) : item;
+}
 async function syncEmployeeProfileOnHrCompletion(hrProcessItem, routeLabel) {
+  if (hrProcessItem.processType === 'OFFBOARDING' || employeeProfile.probationFailed(hrProcessItem)) return; // xem finishEmployment()
   const last = (hrProcessItem.history || [])[hrProcessItem.history.length - 1];
   if (!last || last.action !== 'COMPLETED') return;
   try {
@@ -4775,60 +4778,11 @@ async function syncLaborContractOnHrTaskEvent(hrProcessItem, taskId, actorUser, 
   }
 }
 
-// OFFBOARDING hoàn tất (COMPLETED, cùng tín hiệu "dòng history cuối là COMPLETED" như
-// syncEmployeeProfileOnHrCompletion) -> đóng hợp đồng đang ACTIVE của nhân viên này (nếu có). Tra theo
-// employeeProfiles để đổi employeeUsername (duy nhất OFFBOARDING có) sang employeeCode (khoá thật của
-// laborContracts) — tái dùng employeeProfile.findProfileByUsername() đã xây ở Đợt 1.
-async function syncLaborContractOnHrProcessCompletion(hrProcessItem, routeLabel) {
-  if (hrProcessItem.processType !== 'OFFBOARDING') return;
-  const last = (hrProcessItem.history || [])[hrProcessItem.history.length - 1];
-  if (!last || last.action !== 'COMPLETED') return;
-  try {
-    const profileList = (await getAppDataValue('employeeProfiles')) || [];
-    const profile = employeeProfile.findProfileByUsername(profileList, hrProcessItem.employeeUsername);
-    if (!profile) return;
-    const list = await getAllForCollection('laborContracts');
-    const contract = laborContract.findActiveContractByEmployeeCode(list, profile.employeeCode);
-    if (!contract) return;
-    await withLockedRecordForCollection('laborContracts', contract.id, (item) => laborContract.applyOffboardingTermination(item, hrProcessItem));
-  } catch (err) {
-    console.error(`${routeLabel}: lỗi cập nhật Hợp Đồng Lao Động khi Offboarding hoàn tất:`, err.message);
-  }
-}
-
-// PHÁT HIỆN ở đợt audit chuyên sâu: OFFBOARDING hoàn tất chỉ đóng Hợp Đồng Lao Động (hàm ở trên) —
-// KHÔNG hề tự động khoá tài khoản đăng nhập của nhân viên đã nghỉ việc, để lại tài khoản còn active vô
-// thời hạn (vẫn đăng nhập/gọi API bình thường cho tới khi HR/admin nhớ ra và khoá tay). Khoá NGAY khi
-// dòng lịch sử cuối là COMPLETED — đặt active=false + tăng sessionVersion (mẫu đã dùng cho đổi mật khẩu/
-// PIN, gỡ TOTP/WebAuthn) để mọi JWT đang có của tài khoản này mất hiệu lực NGAY, không chỉ chặn đăng
-// nhập lần sau.
-async function syncUserAccountOnOffboardingCompletion(hrProcessItem, routeLabel) {
-  if (hrProcessItem.processType !== 'OFFBOARDING') return;
-  const last = (hrProcessItem.history || [])[hrProcessItem.history.length - 1];
-  if (!last || last.action !== 'COMPLETED') return;
-  if (!hrProcessItem.employeeUsername) return;
-  try {
-    await withLockedAppDataValue('users', (list) => {
-      let changed = false;
-      const updated = (list || []).map(u => {
-        if (u.username === hrProcessItem.employeeUsername && u.active !== false) {
-          changed = true;
-          return { ...u, active: false, sessionVersion: (u.sessionVersion || 0) + 1 };
-        }
-        return u;
-      });
-      return changed ? updated : list;
-    });
-  } catch (err) {
-    console.error(`${routeLabel}: lỗi tự động khoá tài khoản khi Offboarding hoàn tất:`, err.message);
-  }
-}
-
 // Công & Phép (Đợt 3/4 module Nhân Sự — xem lib/attendance.js đầu file cho toàn bộ các điều chỉnh so
 // với tài liệu gốc). ONBOARDING Stage=COMPLETED -> tạo LeaveBalance năm hiện tại (pro-rated theo
 // startDate) cho employeeCode này — idempotent (ensureLeaveBalanceForYear không tạo trùng).
 async function syncLeaveBalanceOnOnboardingCompletion(hrProcessItem, routeLabel) {
-  if (hrProcessItem.processType !== 'ONBOARDING') return;
+  if (hrProcessItem.processType !== 'ONBOARDING' || employeeProfile.probationFailed(hrProcessItem)) return;
   const last = (hrProcessItem.history || [])[hrProcessItem.history.length - 1];
   if (!last || last.action !== 'COMPLETED') return;
   try {
@@ -4888,41 +4842,6 @@ async function syncLeavePayoutInfoOnSettlementTask(hrProcessItem, taskId, routeL
 // lastWorkingDate của nhân viên này (Phần F tài liệu thiết kế: khoá đơn nghỉ mới, cảnh báo Quản Lý Siêu
 // Thị roster tương lai bị huỷ — ở đây chỉ tự huỷ dữ liệu, cảnh báo hiển thị phía client khi Quản Lý Siêu
 // Thị mở màn Lịch Phân Ca thấy dòng bị huỷ ghi rõ lý do).
-async function syncOffboardingToAttendanceAndLeave(hrProcessItem, routeLabel) {
-  if (hrProcessItem.processType !== 'OFFBOARDING') return;
-  const last = (hrProcessItem.history || [])[hrProcessItem.history.length - 1];
-  if (!last || last.action !== 'COMPLETED') return;
-  try {
-    const profileList = (await getAppDataValue('employeeProfiles')) || [];
-    const profile = employeeProfile.findProfileByUsername(profileList, hrProcessItem.employeeUsername);
-    if (!profile) return;
-    const leaveList = await getAllForCollection('leaveRequests');
-    const updatedLeave = attendance.cancelPendingLeaveRequestsAfterOffboarding(leaveList, profile.employeeCode);
-    for (const r of updatedLeave) {
-      const before = leaveList.find(x => x.id === r.id);
-      if (before && before.status !== r.status) {
-        // Đọc lại trong khoá: đơn có thể vừa được duyệt.
-        await leaveEffects.withLeaveLock(r.id, async () => finishLeave(await withLockedRecordForCollection('leaveRequests', r.id, (cur) => (cur.status === 'PENDING' ? leaveEffects.closePending(attendance.cancelPendingLeaveRequestsAfterOffboarding([cur], profile.employeeCode)[0]) : cur)), `leaveRequests/${r.id}/offboarding`));
-      }
-    }
-    // Đơn làm thêm chưa chốt của ngày sau ngày làm cuối.
-    const lastDay = hrProcessItem.lastWorkingDate || attendance.localDateStr(new Date());
-    for (const r of await queryOvertime({ employeeCodes: [profile.employeeCode], statuses: ['PENDING', 'APPROVED'], allowMissing: true })) {
-      if (r.workDate > lastDay) await updateOvertime(r.id, (cur) => (['PENDING', 'APPROVED'].includes(cur.status) ? { ...cur, status: 'CANCELLED', cancelledAt: attendance.nowVN(), cancelNote: 'Tự huỷ do nhân viên nghỉ việc' } : cur));
-    }
-    const rosterList = await queryRoster({ employeeCodes: [profile.employeeCode] });
-    const updatedRoster = attendance.cancelFutureRosterAfterOffboarding(rosterList, profile.employeeCode, hrProcessItem.lastWorkingDate || attendance.localDateStr(new Date()));
-    for (const r of updatedRoster) {
-      const before = rosterList.find(x => x.id === r.id);
-      if (before && before.status !== r.status) {
-        await withLockedRecordForCollection('shiftRoster', r.id, () => r);
-      }
-    }
-  } catch (err) {
-    console.error(`${routeLabel}: lỗi huỷ đơn nghỉ phép/lịch phân ca khi Offboarding hoàn tất:`, err.message);
-  }
-}
-
 // Đợt 4 (vá Phần B, mục A.6 tài liệu thiết kế) — vừa chỉ định người kế nhiệm xong (assignHrSuccessor())
 // -> chuyển NGAY managerUsername của mọi báo cáo trực tiếp hiện tại (managerUsername === employeeUsername
 // đang nghỉ việc) sang người kế nhiệm. 2 bước khoá riêng (hrProcesses rồi users) — cùng khuôn
@@ -5287,6 +5206,7 @@ router.post('/hrProcesses/:id/delete', async (req, res) => {
     const preItem = preList.find(p => p.id === itemId);
     await deleteRecordForCollection('hrProcesses', itemId, () => assertHrProcessDeletePermission(freshUser, preItem), { username: freshUser.username, name: freshUser.name });
     await cleanupDraftProfileOnOnboardingClosed(preItem, freshUser, req, `hrProcesses/${itemId}/delete`);
+    if (preItem?.accountLockedAt && preItem.status === 'IN_PROGRESS') await employmentEnd.openAccount(preItem.employeeUsername, `đã xoá quy trình Offboarding #${itemId}`, freshUser.username);
     await cleanupLaborContractOnOnboardingClosed(preItem, freshUser, req, `hrProcesses/${itemId}/delete`);
     await cleanupItTicketsOnHrProcessClosed(preItem, freshUser, req, `hrProcesses/${itemId}/delete`);
     res.json({ ok: true });
@@ -5300,15 +5220,13 @@ router.post('/hrProcesses/:id/complete-task', async (req, res) => {
   if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
   try {
     const { freshUser, users } = await getFreshUser(req);
-    const result = await withLockedRecordForCollection('hrProcesses', itemId, (item) =>
+    let result = await withLockedRecordForCollection('hrProcesses', itemId, (item) =>
       recordActions.completeHrTask(freshUser, item, req.body, users));
     await syncEmployeeProfileOnHrCompletion(result, `hrProcesses/${itemId}/complete-task`);
     await syncLaborContractOnHrTaskEvent(result, req.body?.taskId, freshUser, `hrProcesses/${itemId}/complete-task`);
-    await syncLaborContractOnHrProcessCompletion(result, `hrProcesses/${itemId}/complete-task`);
     await syncLeaveBalanceOnOnboardingCompletion(result, `hrProcesses/${itemId}/complete-task`);
     await syncLeavePayoutInfoOnSettlementTask(result, req.body?.taskId, `hrProcesses/${itemId}/complete-task`);
-    await syncOffboardingToAttendanceAndLeave(result, `hrProcesses/${itemId}/complete-task`);
-    await syncUserAccountOnOffboardingCompletion(result, `hrProcesses/${itemId}/complete-task`);
+    result = await finishEmployment(result, freshUser, `hrProcesses/${itemId}/complete-task`);
     // Huỷ ticket Hỗ Trợ IT tự sinh còn mở của chính task vừa hoàn thành trực tiếp — xem
     // cleanupSettledTaskItTickets() ở trên.
     await cleanupSettledTaskItTickets(result, freshUser, req, `hrProcesses/${itemId}/complete-task`);
@@ -5323,12 +5241,10 @@ router.post('/hrProcesses/:id/skip-task', async (req, res) => {
   if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
   try {
     const { freshUser, users } = await getFreshUser(req);
-    const result = await withLockedRecordForCollection('hrProcesses', itemId, (item) =>
+    let result = await withLockedRecordForCollection('hrProcesses', itemId, (item) =>
       recordActions.skipHrTask(freshUser, item, req.body, users));
     await syncEmployeeProfileOnHrCompletion(result, `hrProcesses/${itemId}/skip-task`);
-    await syncLaborContractOnHrProcessCompletion(result, `hrProcesses/${itemId}/skip-task`);
-    await syncOffboardingToAttendanceAndLeave(result, `hrProcesses/${itemId}/skip-task`);
-    await syncUserAccountOnOffboardingCompletion(result, `hrProcesses/${itemId}/skip-task`);
+    result = await finishEmployment(result, freshUser, `hrProcesses/${itemId}/skip-task`);
     // Huỷ ticket Hỗ Trợ IT tự sinh còn mở của chính task vừa bị bỏ qua trực tiếp — xem
     // cleanupSettledTaskItTickets() ở trên.
     await cleanupSettledTaskItTickets(result, freshUser, req, `hrProcesses/${itemId}/skip-task`);
@@ -5359,7 +5275,7 @@ router.post('/hrProcesses/:id/cancel', async (req, res) => {
   try {
     const { freshUser } = await getFreshUser(req);
     const result = await withLockedRecordForCollection('hrProcesses', itemId, (item) =>
-      recordActions.cancelHrProcess(freshUser, item, req.body));
+      recordActions.cancelHrProcess(freshUser, item, req.body)).then(x => employmentEnd.reopenIfLocked(x, freshUser.username));
     // Dọn hồ sơ nhân sự còn ở trạng thái Nháp đã đặt chỗ lúc tạo quy trình — xem
     // cleanupDraftProfileOnOnboardingClosed() ở trên.
     const draftProfileRemoved = await cleanupDraftProfileOnOnboardingClosed(result, freshUser, req, `hrProcesses/${itemId}/cancel`);
@@ -5394,7 +5310,7 @@ router.post('/hrProcesses/:id/edit', async (req, res) => {
     appData.hrProcesses = await getAllForCollection('hrProcesses');
     appData.employeeProfiles = await getAllForCollection('employeeProfiles');
     const result = await withLockedRecordForCollection('hrProcesses', itemId, (item) =>
-      recordActions.editHrProcess(freshUser, item, req.body, appData));
+      recordActions.editHrProcess(freshUser, item, req.body, appData)).then(x => employmentEnd.reopenIfLocked(x, freshUser.username));
     const syncResult = await syncDraftProfileOnOnboardingEdited(result, freshUser, `hrProcesses/${itemId}/edit`);
     res.json({ ok: true, item: redactHrProcess(req.freshUser, result), draftProfileSynced: syncResult.linked, positionWarning: syncResult.blockedMessage || syncResult.positionWarning || null });
   } catch (err) {
@@ -5412,6 +5328,22 @@ router.post('/hrProcesses/:id/edit', async (req, res) => {
 // đồng bộ lại NGAY, không cần bịa 1 thay đổi giả để kích hoạt. KHÔNG mutate hrProcesses (chỉ đọc để kiểm
 // tra quyền/trạng thái) — side effect DUY NHẤT là employeeProfiles, qua ĐÚNG hàm dùng chung
 // syncDraftProfileOnOnboardingEdited() (xem ngay phía trên, cùng hàm route "/edit" gọi).
+// Nhân viên rút đơn nghỉ khi Offboarding đã hoàn tất mà chưa tới ngày làm việc cuối: huỷ quy trình, người này làm việc tiếp.
+router.post('/hrProcesses/:id/cancel-end-plan', async (req, res) => {
+  const itemId = Number(req.params.id);
+  if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
+  try {
+    const { freshUser } = await getFreshUser(req), reason = String(req.body?.reason || '').trim().slice(0, 500);
+    const result = await withLockedRecordForCollection('hrProcesses', itemId, (item) => {
+      if (!recordActions.canManageHrProcess(freshUser, item)) throw new HttpError(403, 'Bạn không có quyền huỷ quy trình này');
+      if (item.endPlan?.state !== 'WAIT_END') throw new HttpError(409, 'Quy trình này không còn lịch nghỉ đang chờ');
+      if (!reason) throw new HttpError(400, 'Vui lòng nhập lý do');
+      return { ...item, status: 'CANCELLED', cancelReason: reason, endPlan: { ...item.endPlan, state: 'CANCELLED', note: reason }, history: [...(item.history || []), { action: 'CANCELLED', detail: `Rút lịch nghỉ việc, tiếp tục làm việc — Lý do: ${reason}`, actionBy: freshUser.username, actionByName: freshUser.name, actionAt: attendance.nowVN() }] };
+    });
+    res.json({ ok: true, item: redactHrProcess(req.freshUser, result) });
+  } catch (err) { handleError(res, `hrProcesses/${req.params.id}/cancel-end-plan`, err); }
+});
+
 router.post('/hrProcesses/:id/sync-draft-profile', async (req, res) => {
   const itemId = Number(req.params.id);
   if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
@@ -6710,7 +6642,9 @@ router.post('/laborContracts/:id/status', async (req, res) => {
         // ngày hiệu lực hợp đồng, làm hỏng mọi thống kê nghỉ việc/thâm niên đọc field này. Kiểm TRƯỚC KHI
         // chạm vào bản ghi (mọi assert phải chạy xong trước bước mutate đầu tiên).
         if (req.body?.status === 'TERMINATED') laborContract.assertValidTerminationDate(req.body?.terminationDate, item.startDate);
-        item.status = req.body.status;
+        const planned = req.body.status === 'TERMINATED' && String(req.body.terminationDate || '') > employmentEnd.today();
+        if (planned) return employmentEnd.planContractEnd(item, String(req.body.terminationDate), req.body.terminationReason ? String(req.body.terminationReason).trim().slice(0, 300) : '', freshUser.username, freshUser.name);
+        item.status = req.body.status; delete item.endPlan;
         if (req.body.status === 'TERMINATED') {
           item.terminationDate = req.body.terminationDate || attendance.localDateStr(new Date());
           item.terminationReason = req.body.terminationReason ? String(req.body.terminationReason).trim().slice(0, 300) : null;
@@ -6723,12 +6657,17 @@ router.post('/laborContracts/:id/status', async (req, res) => {
       let updatedProfile = null;
       if (contract.status === 'TERMINATED' || contract.status === 'EXPIRED') {
         const detail = `Hợp đồng [${contract.code || itemId}] chuyển tay sang "${contract.status === 'TERMINATED' ? 'Đã chấm dứt' : 'Hết hạn'}" — tự chuyển hồ sơ sang "Đã nghỉ"`;
+        // Còn hợp đồng khác đang hiệu lực (dữ liệu nhập từ file có thể có hai bản) thì người này vẫn đang làm.
+        const stillHired = (await getAllForCollection('laborContracts')).some(c => c.id !== contract.id && c.employeeCode === contract.employeeCode && c.status === 'ACTIVE');
         await withLockedAppDataValue('employeeProfiles', (list) => {
+          if (stillHired) return list;
           updatedProfile = employeeProfile.terminateProfileOnContractEnd(list, contract.employeeCode, detail, freshUser.username, freshUser.name);
           return list;
         });
       }
-      return { contract, profile: updatedProfile };
+      const lastDay = contract.status === 'TERMINATED' ? contract.terminationDate : employmentEnd.today();
+      const closed = updatedProfile ? await employmentEnd.afterEnded('laborContracts', itemId, { employeeCode: contract.employeeCode, username: updatedProfile.username, lastDay, reason: contract.terminationReason || 'Hợp đồng hết hạn', by: freshUser.username, byName: freshUser.name }) : contract;
+      return { contract: closed, profile: updatedProfile };
     });
 
     logLaborContractAction(req, freshUser, 'STATUS_CHANGE', result.contract.code || String(itemId), `Đổi trạng thái hợp đồng [${result.contract.code || itemId}] -> ${result.contract.status}`);
@@ -6769,6 +6708,23 @@ router.post('/laborContracts/:id/status', async (req, res) => {
 // hrProcessId — xem route POST /hrProcesses/:id/terminate-probation ngay dưới tự tra contractId trước
 // khi gọi lại hàm này) — tránh lặp lại cùng 1 cascade 3 bước ở 2 route khác nhau (dễ lệch nhau dần theo
 // thời gian, đúng bài học đã rút ra ở syncLaborContractOnHrTaskEvent()/cancelOnboardingQueueProfile()).
+// Bỏ lịch chấm dứt hợp đồng chưa tới ngày.
+router.post('/laborContracts/:id/cancel-end-plan', async (req, res) => {
+  const itemId = Number(req.params.id);
+  if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
+  try {
+    const { freshUser } = await getFreshUser(req);
+    assertContractManage(freshUser);
+    const result = await withLockedRecordForCollection('laborContracts', itemId, (item) => {
+      laborContract.assertNotSelfDecidingLaborContract(freshUser, item);
+      if (item.status !== 'ACTIVE' || item.endPlan?.state !== 'WAIT_END') throw new HttpError(409, 'Hợp đồng này không còn lịch chấm dứt đang chờ');
+      const by = { by: freshUser.username, byName: freshUser.name, time: attendance.nowVN() };
+      return { ...item, endPlan: { ...item.endPlan, state: 'CANCELLED' }, history: [...(item.history || []), { action: 'END_PLAN_CANCELLED', ...by, detail: `Bỏ lịch chấm dứt ngày ${employmentEnd.vn(item.endPlan.lastDay)}` }], updatedAt: by.time, updatedBy: by.by };
+    });
+    logLaborContractAction(req, freshUser, 'CANCEL_END_PLAN', result.code || String(itemId), `Bỏ lịch chấm dứt hợp đồng [${result.code || itemId}]`);
+    res.json({ ok: true, item: result });
+  } catch (err) { handleError(res, `laborContracts/${req.params.id}/cancel-end-plan`, err); }
+});
 async function handleTerminateProbation(req, res, contractId, logRouteLabel) {
   try {
     const { freshUser } = await getFreshUser(req);
@@ -6816,7 +6772,8 @@ async function handleTerminateProbation(req, res, contractId, logRouteLabel) {
         return list;
       });
 
-      return { contract: terminatedContract, cancelledHrProcess, profile: updatedProfile };
+      const closed = await employmentEnd.afterEnded('laborContracts', contractId, { employeeCode: terminatedContract.employeeCode, username: updatedProfile?.username, lastDay: employmentEnd.today(), reason, by: freshUser.username, byName: freshUser.name });
+      return { contract: closed, cancelledHrProcess, profile: updatedProfile };
     });
 
     logLaborContractAction(req, freshUser, 'TERMINATE_PROBATION', result.contract.code || String(contractId), `Chấm dứt thử việc [${result.contract.code || contractId}] — Lý do: ${reason}`);
