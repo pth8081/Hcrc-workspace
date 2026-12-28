@@ -9,14 +9,14 @@ const HAC_FLOW_UI = {
   LEAVE: {
     p: 'hacFlow', api: '/api/attendance-flow', data: null, tab: 'STEPS', seq: 0, tabs: [['STEPS', '✅ Các Bước Duyệt'], ['HO', '🏢 Khối Văn Phòng'], ['STORE', '🏬 Siêu Thị'], ['CHECK', '🔎 Kiểm Tra']],
     step: 'Bước', act: 'duyệt', whose: 'Phiếu phê duyệt của ai', whoseTitle: 'Phiếu phê duyệt của chức danh nào', who: 'Ai duyệt từng bước', config: 'Cấu Hình Duyệt', storeTitle: 'Các Bước Duyệt', levels: 'bước quản lý', target: 'người nộp',
-    noDept: 'Chưa có phòng nào. Phiếu của khối văn phòng đang chuyển thẳng cho Nhân Sự.', missing: 'Bước đã khai mà không còn ai duyệt thì nhân viên chưa gửi được phiếu cho tới khi bước đó có người. Phòng chưa khai gì thì phiếu chuyển thẳng Nhân Sự.', complete: '✅ Ai cũng có người duyệt.', toHr: 'Phiếu chuyển thẳng cho Nhân Sự.', fix: 'Chọn Người Duyệt',
+    noDept: 'Chưa có phòng nào. Người chưa có dòng theo chức danh hoặc theo người thì phiếu chuyển thẳng cho Nhân Sự.', missing: 'Bước đã khai mà không còn ai duyệt thì nhân viên chưa gửi được phiếu cho tới khi bước đó có người. Phòng chưa khai gì thì phiếu chuyển thẳng Nhân Sự.', complete: '✅ Ai cũng có người duyệt.', toHr: 'Phiếu chuyển thẳng cho Nhân Sự.', fix: 'Chọn Người Duyệt',
     saved: '✅ Đã lưu. Áp dụng ngay, kể cả phiếu đang chờ.', confirmDelete: 'Xoá dòng này? Phiếu của những người trong dòng sẽ theo cấu hình còn lại, chưa có thì chuyển Nhân Sự.',
     hrNote: (hr) => (hr.length > 1 ? '' : hr.length ? `⚠️ Chỉ có ${hr[0]} duyệt được bước Nhân Sự. Phiếu của chính người này không có Nhân Sự nào duyệt, và không ai chốt được đơn làm thêm của họ. Nên cấp quyền Quản Lý Công/Phép cho ít nhất 2 người.` : '⛔ Chưa có ai được cấp quyền Quản Lý Công/Phép để duyệt bước Nhân Sự.')
   },
   KPI: {
     p: 'kprFlow', api: '', data: null, tab: 'HO', seq: 0, tabs: [['HO', '🏢 Khối Văn Phòng'], ['STORE', '🏬 Siêu Thị'], ['CHECK', '🔎 Tra Cứu & Còn Thiếu']],
     step: 'Cấp', act: 'đánh giá', whose: 'KPI của ai', whoseTitle: 'KPI của chức danh nào', who: 'Ai đánh giá từng cấp', config: 'Cấu Hình Đánh Giá KPI', storeTitle: 'Các Cấp Đánh Giá', levels: 'cấp quản lý', target: 'người được đánh giá',
-    noDept: 'Chưa có phòng nào. KPI của khối văn phòng đang chỉ có Nhân Sự đánh giá.', missing: 'Cấp đã khai mà không còn ai đánh giá thì nhân viên chưa gửi được phiếu cho tới khi cấp đó có người. Phòng chưa khai gì thì chỉ Nhân Sự đánh giá.', complete: '✅ Ai cũng có người đánh giá.', toHr: 'Chỉ còn Nhân Sự đánh giá.', fix: 'Chọn Người Đánh Giá',
+    noDept: 'Chưa có phòng nào. Người chưa có dòng theo chức danh hoặc theo người thì chỉ Nhân Sự đánh giá.', missing: 'Cấp đã khai mà không còn ai đánh giá thì nhân viên chưa gửi được phiếu cho tới khi cấp đó có người. Phòng chưa khai gì thì chỉ Nhân Sự đánh giá.', complete: '✅ Ai cũng có người đánh giá.', toHr: 'Chỉ còn Nhân Sự đánh giá.', fix: 'Chọn Người Đánh Giá',
     saved: '✅ Đã lưu.', confirmDelete: 'Xoá dòng này? KPI của những người trong dòng sẽ theo cấu hình còn lại, chưa có thì chỉ còn Nhân Sự.',
     hrNote: (hr) => (hr.length ? '' : '⛔ Chưa có ai được cấp quyền KPI: Quản Lý hoặc Quản lý Nhân Sự. Dòng nào chưa chọn người Nhân Sự thì phiếu không có ai xác nhận bước cuối.')
   }
@@ -234,7 +234,7 @@ async function deleteHacFlowRule(type, id) {
 function fixHacFlowMissing(i) {
   const g = hacFlowCur().data.missing[Number(i)], side = g.store ? 'STORE' : 'HO', people = g.people.map(p => p.username);
   setHacFlowTab(side);
-  if (g.ruleId) { openHacFlowRule(g.source === 'TITLE' ? 'TITLE' : 'PERSON', side, g.ruleId); if (g.gap) setHacFlowLevel(g.gap === 'HR' ? 'HR' : g.gap - 1); return; } // đang có dòng riêng nhưng người duyệt không còn: sửa đúng dòng đó
+  if (g.ruleId && !(g.source === 'TITLE' && g.self)) { openHacFlowRule(g.source === 'TITLE' ? 'TITLE' : 'PERSON', side, g.ruleId); if (g.gap) setHacFlowLevel(g.gap === 'HR' ? 'HR' : g.gap - 1); return; } // đang có dòng riêng nhưng người duyệt không còn: sửa đúng dòng đó
   if (g.self || !g.dept) return openHacFlowRule('PERSON', side, null, people);
   const row = hacFlowCur().data.config.deptRules.find(r => r.depts.includes(g.dept));
   // Siêu thị đang theo dòng Tất Cả mà thiếu một bước: dòng riêng thay cả quy trình, nên chép sẵn các bước hiện có rồi mở đúng bước đang trống.

@@ -15842,7 +15842,8 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
   - Áp dụng chung cho nghỉ phép, nghỉ bù, giải trình công, làm thêm và đổi ca.
 - **Thứ tự xét**: Theo Người → Theo Chức Danh (dòng chỉ rõ nơi áp dụng trước, dòng mọi nơi sau) → Theo Phòng, Theo Siêu Thị → mặc định của siêu thị.
 - Người chỉ có tên ở dòng theo chức danh vẫn tự thấy tab Duyệt Phép & Giải Trình, không cần cấp quyền.
-- Cấu hình đang có giữ nguyên. Thêm dòng theo chức danh thì áp dụng ngay, kể cả phiếu đang chờ: phiếu chuyển sang người duyệt mới.
+- Cấu hình đang có giữ nguyên. Thêm dòng theo chức danh thì áp dụng ngay, kể cả phiếu đang chờ: phiếu duyệt lại từ bước 1 của dòng mới, kể cả phiếu đã qua quản lý và đang chờ Nhân Sự.
+- Đổi tên chức danh ở danh mục của khối nào thì chỉ dòng theo chức danh của khối đó đổi theo (sửa luôn cho Đánh Giá KPI).
 
 **Triển khai**: copy code rồi `pm2 restart`. Không thêm SQL, không đổi `.env`.
 

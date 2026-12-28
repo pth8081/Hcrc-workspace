@@ -69,6 +69,8 @@ function titleRuleOf(person, c) {
   return hit.find(r => r.depts.includes(person.dept)) || hit.find(r => !r.depts.length);
 }
 const ruleOf = (person, c) => { const own = c.personRules.find(r => r.people.includes(person.username)), title = own ? undefined : titleRuleOf(person, c); return { own, title, rule: own || title || c.deptRules.find(r => r.depts.includes(person.dept)) }; };
+// Ai đang theo dòng chức danh nào, tính một lượt cho mọi tài khoản. → Map(dòng → [tài khoản])
+function peopleByTitleRule(users, c) { const out = new Map(c.titleRules.map(r => [r, []])); if (out.size) for (const u of users) out.get(ruleOf(u, c).title)?.push(u); return out; }
 function planOf(person, ctx) {
   if (!person) return { steps: [], source: null, reason: 'Chưa có tài khoản' };
   const c = ctx.config, { own, title, rule } = ruleOf(person, c);
@@ -131,6 +133,7 @@ const swapManagers = (person, ctx, targetUsername) => { return [...new Set(planO
 function swapApprovers(person, targetUsername, ctx) {
   return [...new Set([...swapManagers(person, ctx, targetUsername), ...hrUsers(ctx, person?.username).map(u => u.username)])].filter(n => n !== person?.username && n !== targetUsername);
 }
+const positionsOf = (u) => [{ dept: u.dept, jobTitle: u.jobTitle }, ...(u.secondaryPositions || []).filter(p => p && p.source !== 'HR_PROFILE')].filter(p => p.dept && p.jobTitle);
 // Có thể là người duyệt của ai đó không (để hiện tab Duyệt Đơn).
 function isApprover(user, ctx) {
   if (!user) return false;
@@ -138,9 +141,10 @@ function isApprover(user, ctx) {
   const c = ctx.config, named = (levels) => levels.some(l => l.usernames.includes(user.username)), titled = (levels, depts) => levels.some(l => l.titles.length && depts.some(d => within(holders(d, l.titles, ctx), user)));
   const deptOf = (n) => ctx.ix.byName.get(n)?.dept;
   if (c.personRules.some(r => named(r.levels) || titled(r.levels, r.people.map(deptOf).filter(Boolean))) || c.deptRules.some(r => named(r.levels) || titled(r.levels, r.depts))) return true;
-  // Dòng theo chức danh: chỉ xét những đơn vị đang có người thuộc dòng đó.
-  const placesOf = (r) => [...new Set(ctx.users.filter(u => u.dept && ruleOf(u, c).title === r).map(u => u.dept))];
-  if (c.titleRules.some(r => named(r.levels) || titled(r.levels, placesOf(r)))) return true;
+  // Dòng theo chức danh. Bước gắn chức danh chỉ duyệt cho đúng đơn vị mình giữ chức danh đó, nên chỉ cần xét người ở các đơn vị ấy (chạy mỗi lần tải dữ liệu, không quét mọi tài khoản cho từng dòng).
+  if (c.titleRules.some(r => named(r.levels))) return true;
+  const places = new Map(c.titleRules.map(r => [r, positionsOf(user).filter(p => r.levels.some(l => l.titles.some(t => norm(t) === norm(p.jobTitle)))).map(p => p.dept)]).filter(([, depts]) => depts.length)), near = new Set([...places.values()].flat());
+  if (near.size && ctx.users.some(u => near.has(u.dept) && places.get(ruleOf(u, c).title)?.includes(u.dept))) return true;
   const mine = [user.dept, ...(user.secondaryPositions || []).map(p => p?.dept)].filter(d => d && (ctx.ix.byDept.get(d) || []).some(x => isStore(x.user)));
   return named(c.storeLevels) || titled(c.storeLevels, mine);
 }
@@ -253,7 +257,8 @@ function dropCovered(list) {
   const covers = (a, b) => a.side === b.side && (a.depts.length ? b.depts.length > 0 && b.depts.every(d => a.depts.includes(d)) : !b.depts.length);
   return list.map((r, i) => ({ ...r, jobTitles: r.jobTitles.filter(t => !list.slice(0, i).some(p => covers(p, r) && p.jobTitles.some(x => norm(x) === norm(t)))) })).filter(r => r.jobTitles.length);
 }
-function renameInConfig(saved, field, from, to) {
+// side (HO|STORE): đổi tên ở danh mục chức danh của khối nào thì chỉ dòng theo chức danh của khối đó đổi theo, vì hai khối có thể trùng tên chức danh.
+function renameInConfig(saved, field, from, to, side) {
   if (!saved) return saved;
   const c = resolveConfig(saved), byTitle = (arr) => [...new Set(arr.map(t => (norm(t) === norm(from) ? to : t)))];
   const level = (l) => (field === 'jobTitle' ? { ...l, titles: byTitle(l.titles) } : field === 'username' ? { ...l, usernames: to || l.usernames.length + l.titles.length > 1 ? swap(l.usernames, from, to) : swap(l.usernames, from, DELETED) } : l);
@@ -261,8 +266,8 @@ function renameInConfig(saved, field, from, to) {
   const rows = (list, f, key, keepEmpty) => list.map(r => ({ ...r, ...(field === key ? { [f]: swap(r[f], from, to) } : {}), levels: r.levels.map(level), ...(r.hr ? { hr: hrOf(r.hr) } : {}) })).filter(r => keepEmpty || r[f].length);
   return { ...saved, ...c, storeLevels: c.storeLevels.map(level), ...(c.storeHr ? { storeHr: hrOf(c.storeHr) } : {}), deptRules: rows(c.deptRules, 'depts', 'dept'),
     // Dòng chỉ áp dụng ở vài phòng mà các phòng đó đều đã xoá thì bỏ dòng, không để thành áp dụng cho mọi phòng.
-    titleRules: dropCovered(rows(c.titleRules, 'depts', 'dept', true).map(r => (field === 'jobTitle' ? { ...r, jobTitles: byTitle(r.jobTitles) } : r)).filter(r => r.depts.length || !c.titleRules.find(x => x.id === r.id).depts.length)),
+    titleRules: dropCovered(rows(c.titleRules, 'depts', 'dept', true).map(r => (field === 'jobTitle' && (!side || r.side === side) ? { ...r, jobTitles: byTitle(r.jobTitles) } : r)).filter(r => r.depts.length || !c.titleRules.find(x => x.id === r.id).depts.length)),
     personRules: rows(c.personRules, 'people', 'username') };
 }
 
-module.exports = { oldAction, swapManagers, swapApprovers, personByCode, CONFIG_KEY, KINDS, WORDS, DEFAULT_CONFIG, MAX_LEVELS, resolveConfig, context, planOf, ruleOf, titleRuleOf, RULE_KEYS, holders, hrUsers, newApproval, where, actionFor, waiting, passStep, isApprover, isHr, canOpenApprove, leaveAction, viewLeave, canSeeLeave, cleanMain, cleanRule, saveRule, removeRule, renameInConfig, norm, isStore };
+module.exports = { oldAction, swapManagers, swapApprovers, personByCode, CONFIG_KEY, KINDS, WORDS, DEFAULT_CONFIG, MAX_LEVELS, resolveConfig, context, planOf, ruleOf, titleRuleOf, peopleByTitleRule, RULE_KEYS, holders, hrUsers, newApproval, where, actionFor, waiting, passStep, isApprover, isHr, canOpenApprove, leaveAction, viewLeave, canSeeLeave, cleanMain, cleanRule, saveRule, removeRule, renameInConfig, norm, isStore };

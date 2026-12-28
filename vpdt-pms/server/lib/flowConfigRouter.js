@@ -52,8 +52,8 @@ function buildFlowRouter(o) {
     for (const r of ctx.config.deptRules) holders[r.id] = r.levels.map(l => (l.titles.length ? r.depts.map(dept => ({ dept, names: flow.holders(dept, l.titles, ctx).map(u => u.name || u.username) })) : []));
     // Dòng theo chức danh: xét ở từng đơn vị đang có người giữ chức danh đó. titleCount: số người đang theo dòng này.
     const titleHolders = {}, titleCount = {};
-    if (o.titleRules) for (const r of ctx.config.titleRules) {
-      const people = d.users.filter(u => { const x = flow.ruleOf(u, ctx.config); return x.title === r; }), at = [...new Set(people.map(u => u.dept).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'vi')); titleCount[r.id] = people.length;
+    if (o.titleRules) for (const [r, people] of flow.peopleByTitleRule(d.users, ctx.config)) {
+      const at = [...new Set(people.map(u => u.dept).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'vi')); titleCount[r.id] = people.length;
       titleHolders[r.id] = r.levels.map(l => (l.titles.length ? at.map(dept => ({ dept, names: flow.holders(dept, l.titles, ctx).map(u => u.name || u.username) })) : []));
     }
     const hr = d.users.filter(u => ctx.hr(u) && ctx.can(u)), hrNow = o.hrPick ? { hrPick: true, hrHolders: Object.fromEntries([...ctx.config.deptRules.map(r => [`D${r.id}`, r.hr]), ...ctx.config.titleRules.map(r => [`T${r.id}`, r.hr]), ...ctx.config.personRules.map(r => [`P${r.id}`, r.hr]), ['STORE', ctx.config.storeHr]].filter(([, x]) => x).map(([k, x]) => [k, o.hrPick.namedHr(x, ctx).map(u => u.name || u.username)])) } : {};
