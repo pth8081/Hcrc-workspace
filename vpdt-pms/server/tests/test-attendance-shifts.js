@@ -23,7 +23,7 @@ const attendance = require('../lib/attendance');
 const roster = (...list) => { w.collections.shiftRoster = list.map(([code, d, t], i) => ({ id: i + 1, employeeCode: code, workDate: `2026-12-${d}`, shiftTemplateId: t, status: 'SCHEDULED' })); };
 const reset = () => { w.punches.length = 0; w.collections.attendanceRecords = []; w.collections.leaveRequests = []; w.collections.payrollPeriods = []; delete w.appData.attendanceSyncState; };
 const punch = (code, ...at) => at.forEach(a => w.punches.push({ code, store: code < 'B3' ? '268' : 'HO01', at: `2026-12-${a}:00` }));
-const board = async (u, from = '2026-12-01', to = '2026-12-25') => Object.fromEntries((await w.api(u, 'GET', `/api/attendance-board/self?from=${from}&to=${to}`)).body.rows.map(r => [r.workDate.slice(8), r]));
+const board = async (u, from = '2026-12-01', to = '2026-12-25') => Object.fromEntries((await w.api(u, 'GET', `/api/attendance-board/self?from=${from}&to=${to}`)).body.rows.filter(r => !r.blank).map(r => [r.workDate.slice(8), r]));
 const post = (u, url, body) => w.api(u, 'POST', `/api/attendance-board/${url}`, body);
 const rec = (code, d) => w.collections.attendanceRecords.find(r => r.employeeCode === code && r.workDate === `2026-12-${d}`);
 const show = (r) => r && `${r.in} | ${r.out} | ${r.statusText}`;

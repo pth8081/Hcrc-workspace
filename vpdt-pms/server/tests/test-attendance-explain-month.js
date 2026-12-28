@@ -28,6 +28,12 @@ const test = async (n, f) => { goto(2026, 12, 28); w.collections.payrollPeriods 
   await test('Kỳ lương đã chốt: không báo đỏ, không cho sửa, nói rõ đã chốt', async () => {
     w.collections.payrollPeriods = [{ id: 1, periodName: 'Tháng 12/2026', periodYear: 2026, periodMonth: 12, status: 'FINALIZED' }]; const r = await month('2026-12'); assert.deepStrictEqual([r.locked, r.summary.need, r.day[4].result], ['Tháng 12/2026', 0, 'EXPIRED']); assert.strictEqual((await send('2026-12-11')).status, 409);
   });
+  await test('Biên của hạn: khai 0 thì ngày cuối tháng vẫn còn hôm sau; khai 31 không tràn sang tháng thứ hai; ngày Nhân Sự đã quyết định thì không đỏ lại', async () => {
+    const until = (d, n) => board.explainUntil(d, { explainDays: n }); assert.deepStrictEqual([until('2026-12-30', 0), until('2026-12-31', 0), until('2027-01-15', 31), until('2027-01-31', 1)], ['2026-12-31', '2027-01-01', '2027-02-28', '2027-02-01']);
+    assert.deepStrictEqual([board.explainFrom('2027-01-01', { explainDays: 0 }), board.explainFrom('2027-01-02', { explainDays: 0 }), board.explainFrom('2027-03-01', { explainDays: 31 })], ['2026-12-01', '2027-01-01', '2027-02-01']);
+    appData.attendanceHoConfig = { ...appData.attendanceHoConfig, explainDays: 0 }; w.collections.attendanceRecords.push(rec(7, '2026-12-30', '07:55', null), rec(8, '2026-12-31', '07:55', null)); goto(2027, 1, 1); const r = await month('2026-12'); assert.deepStrictEqual([r.open, r.until, r.day[31].result, r.day[30].result], [true, '2027-01-01', 'NEED', 'EXPIRED']); delete appData.attendanceHoConfig.explainDays;
+    goto(2026, 12, 28); w.collections.attendanceRecords.push({ id: 9, employeeCode: 'BL1', workDate: '2026-12-02', recordType: 'ABSENT', checkInTime: null, checkOutTime: null, absence: { action: 'KEEP', reason: 'đi công tác', byName: 'HR' } }); const k = await month('2026-12'); assert.notStrictEqual(k.day[2].result, 'NEED'); assert.strictEqual(k.day[3].result, 'NEED');
+  });
   await test('Bảng công toàn công ty không thêm dòng trống', async () => {
     const { rows } = await require('../routes/attendanceBoard').buildRows([{ code: 'BL1', name: 'NV', dept: 'IT', workModel: 'OFFICE_HOURS', active: true }], '2026-12-01', '2026-12-31'); assert(rows.every(r => !r.blank));
   });

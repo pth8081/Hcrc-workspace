@@ -850,7 +850,7 @@ async function hacBoardApi(path, method = 'GET', body) {
 
 // ----- Của Tôi: xem theo tháng, đủ mọi ngày (v33.26) -----
 let hacSelfRows = [], hacSelfSeq = 0, hacSelfData = null, hacSelfFilter = 'ALL';
-const HAC_SELF_FILTERS = [['ALL', 'Tất cả ngày', () => true], ['NEED', 'Cần giải trình', r => r.result === 'NEED' || r.result === 'EXPIRED'], ['PENDING', 'Chờ duyệt', r => r.result === 'PENDING' || r.explain?.status === 'PENDING'], ['DONE', 'Đã duyệt', r => r.result === 'DONE']];
+const HAC_SELF_FILTERS = [['ALL', 'Tất cả ngày', () => true], ['NEED', 'Cần giải trình', r => r.result === 'NEED'], ['EXPIRED', 'Quá hạn', r => r.result === 'EXPIRED'], ['PENDING', 'Chờ duyệt', r => r.result === 'PENDING' || r.explain?.status === 'PENDING'], ['DONE', 'Đã duyệt', r => r.result === 'DONE']];
 const HAC_CAL_OPEN = 'hacSelfCalOpen';
 function moveHacSelfMonth(step) {
   const el = document.getElementById('hacSelfMonth'), [y, m] = (el.value || hacLocalDay(new Date()).slice(0, 7)).split('-').map(Number);

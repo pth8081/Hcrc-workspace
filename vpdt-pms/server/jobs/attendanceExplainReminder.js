@@ -45,7 +45,7 @@ async function runExplainReminder(now = new Date()) {
   const staff = people.profiles.filter(p => { const u = people.userByName.get(p.username); return p.status === 'ACTIVE' && u && u.active !== false && hasModuleAccessServer(u, 'hrAttendance') && hasModuleAccessServer(u, 'hrAttendanceSelf'); }).map(p => toEmployee(p, people));
   const { rows } = staff.length && board.explainFrom(today, hoConfig) < today ? await buildRows(staff, board.explainFrom(today, hoConfig), shiftDay(today, -1)) : { rows: [] }, need = new Map();
   const down = outageOf(rows, new Map(staff.map(e => [e.code, e.workModel]))), periods = await getAllForCollection('payrollPeriods'); // kỳ lương đã chốt thì không gửi giải trình được nữa
-  for (const r of rows) if (r.result === 'NEED' && !findLockedPayrollPeriodForDate(periods, r.workDate) && (board.daysBetween(r.workDate, today) >= WAIT_DAYS || !down(r))) { if (!need.has(r.employeeCode)) need.set(r.employeeCode, []); need.get(r.employeeCode).push(r); }
+  for (const r of rows) if (r.result === 'NEED' && !findLockedPayrollPeriodForDate(periods, r.workDate) && (board.daysBetween(r.workDate, today) >= WAIT_DAYS || today >= board.explainUntil(r.workDate, hoConfig) || !down(r))) { if (!need.has(r.employeeCode)) need.set(r.employeeCode, []); need.get(r.employeeCode).push(r); }
 
   // Ghi nhận đã nhắc TRƯỚC khi gửi: máy chủ khởi động lại giữa chừng thì thiếu vài người, không gửi trùng cả công ty.
   await setAppDataValueIfMissing(STATE_KEY, {}); let sent = null;

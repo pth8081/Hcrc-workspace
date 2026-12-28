@@ -112,7 +112,7 @@ router.get('/self', async (req, res) => {
     const people = await loadPeople(req);
     const profile = people.profiles.find(p => p.username && p.username === req.freshUser.username);
     if (!profile) return res.json({ rows: [], summary: board.summarizeBoard([]), noProfile: true });
-    const { rows, hoConfig } = await buildRows([toEmployee(profile, people)], from, to, { everyDay: true }), today = attendance.localDateStr(new Date()), until = board.explainUntil(from, hoConfig), periods = await getAllForCollection('payrollPeriods');
+    const { rows, hoConfig } = await buildRows([toEmployee(profile, people)], from, to, { everyDay: true }), today = attendance.localDateStr(new Date()), until = board.explainUntil(to, hoConfig), periods = await getAllForCollection('payrollPeriods');
     // Kỳ lương đã chốt thì không gửi giải trình được nữa (assertPeriodOpen), nên không báo đỏ.
     let locked = ''; for (const r of rows) if (r.result === 'NEED' || r.editable) { const p = findLockedPayrollPeriodForDate(periods, r.workDate); if (p) { locked = p.periodName || 'đã chốt'; r.editable = false; if (r.result === 'NEED') r.result = 'EXPIRED'; } }
     if (rows.some(r => r.explain?.status === 'PENDING')) {

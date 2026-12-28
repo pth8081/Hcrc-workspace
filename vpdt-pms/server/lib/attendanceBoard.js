@@ -21,10 +21,14 @@ function explainDays(hoConfig) {
   return hoConfig?.explainDays != null && Number.isInteger(n) && n >= 0 && n <= 60 ? Math.min(n, 31) : DEFAULT_EXPLAIN_DAYS;
 }
 // Tháng nào giải trình tháng đó (v33.26): hạn là ngày cuối tháng của ngày công, cộng explainDays ngày đầu tháng sau.
-function explainUntil(workDate, hoConfig) { const [y, m] = workDate.split('-').map(Number); return attendance.localDateStr(new Date(y, m, explainDays(hoConfig))); }
+// Không vượt quá cuối tháng sau (khai 31 mà tháng sau có 28 ngày). Ít nhất tới hết hôm sau ngày công: ngày cuối tháng phải qua ngày mới biết thiếu công.
+function explainUntil(workDate, hoConfig) {
+  const [y, m, d] = workDate.split('-').map(Number), limit = attendance.localDateStr(new Date(y, m, Math.min(explainDays(hoConfig), new Date(y, m + 1, 0).getDate()))), next = attendance.localDateStr(new Date(y, m - 1, d + 1));
+  return limit > next ? limit : next;
+}
 const canExplain = (workDate, today, hoConfig) => today <= explainUntil(workDate, hoConfig);
 // Ngày công sớm nhất còn giải trình được.
-function explainFrom(today, hoConfig) { const [y, m] = today.split('-').map(Number), prev = attendance.localDateStr(new Date(y, m - 2, 1)); return canExplain(prev, today, hoConfig) ? prev : `${today.slice(0, 7)}-01`; }
+function explainFrom(today, hoConfig) { const [y, m] = today.split('-').map(Number), prev = attendance.localDateStr(new Date(y, m - 2, 1)); return canExplain(attendance.localDateStr(new Date(y, m - 1, 0)), today, hoConfig) ? prev : `${today.slice(0, 7)}-01`; }
 // Đơn vị để xét máy chấm công có gửi dữ liệu không: từng siêu thị; khối văn phòng tính chung.
 const unitOf = (workModel, dept) => (workModel === 'OFFICE_HOURS' ? 'HO' : dept || '');
 function daysBetween(a, b) { return Math.round((new Date(`${b}T00:00:00`) - new Date(`${a}T00:00:00`)) / 86400000); }
@@ -130,7 +134,7 @@ function buildBoardRow({ emp, workDate, rec, shift, leaves, ctx }) {
     if (attendance.explainCovers(row.explain, row.flags, row.over)) row.result = 'DONE';
     else if (st === 'PENDING') row.result = 'PENDING';
     else if (pendingLeave && row.flags.includes('ABSENT')) { row.result = 'PENDING'; row.autoText = 'Đơn nghỉ phép đang chờ duyệt'; }
-    else row.result = canExplain(workDate, ctx.today, ctx.hoConfig) ? 'NEED' : 'EXPIRED';
+    else row.result = !row.absence && canExplain(workDate, ctx.today, ctx.hoConfig) ? 'NEED' : 'EXPIRED'; // Nhân Sự đã quyết định ngày vắng thì không đòi giải trình nữa
   } else if (st === 'APPROVED') row.result = 'DONE';
   else if (st === 'PENDING' && (row.autoText || row.explain.plan)) row.result = 'PENDING';
   // Phần tự điền (đơn nghỉ, đăng ký trước) vẫn sửa bằng tay được trong hạn giải trình.
