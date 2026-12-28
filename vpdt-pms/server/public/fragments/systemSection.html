@@ -4143,6 +4143,14 @@
         <h3 class="font-bold text-gray-800 text-base flex items-center gap-2">✅ Cấu Hình Checklist — 📋 Danh Sách Mẫu</h3>
         <button type="button" data-op="openChecklistTemplateCreatePicker" class="bg-rose-600 text-white px-4 py-1.5 rounded text-xs font-bold hover:bg-rose-700">+ Tạo Mẫu Mới</button>
       </div>
+      <div id="checklistDraftRemindBox" class="hidden border rounded p-3 bg-gray-50 text-xs">
+        <div class="flex flex-wrap items-center gap-3"><b>⏰ Nhắc Bài VSATTP Để Nháp</b>
+          <label class="flex items-center gap-2"><input type="checkbox" id="checklistDraftRemindOn" class="w-4 h-4"> Bật</label>
+          <label>Để nháp từ <input type="number" id="checklistDraftRemindDays" min="1" max="30" class="border p-1.5 rounded w-16 bg-white"> ngày thì nhắc</label>
+          <label>nhắc lại sau mỗi <input type="number" id="checklistDraftRemindRepeat" min="1" max="30" class="border p-1.5 rounded w-16 bg-white"> ngày</label>
+          <button type="button" data-op="saveChecklistDraftRemind" class="bg-teal-600 text-white px-3 py-1.5 rounded font-bold hover:bg-teal-700">💾 Lưu</button><span id="checklistDraftRemindMsg" role="status" class="font-semibold"></span></div>
+        <p class="text-gray-600 mt-1">Người đang giữ bài nhận thông báo ở chuông vào buổi sáng (từ 08:00), cho tới khi nộp hoặc huỷ bài.</p>
+      </div>
       <div id="checklistTemplateListWrap" class="space-y-2"></div>
 
       <!-- Chọn LOẠI mẫu TRƯỚC KHI mở khung soạn (v21.0) — 2 loại loại trừ lẫn nhau, không đổi được sau

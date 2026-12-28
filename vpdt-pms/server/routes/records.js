@@ -5385,6 +5385,25 @@ router.post('/hrProcesses/:id/cancel-end-plan', async (req, res) => {
   } catch (err) { handleError(res, `hrProcesses/${req.params.id}/cancel-end-plan`, err); }
 });
 
+// Đổi ngày làm việc cuối của Offboarding đã hoàn tất mà chưa tới ngày (v33.36), không phải rút lịch rồi làm lại quy trình.
+router.post('/hrProcesses/:id/change-end-date', async (req, res) => {
+  const itemId = Number(req.params.id);
+  if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
+  try {
+    const { freshUser } = await getFreshUser(req);
+    let result = await withLockedRecordForCollection('hrProcesses', itemId, (item) => {
+      if (!recordActions.canManageHrProcess(freshUser, item)) throw new HttpError(403, 'Bạn không có quyền đổi ngày nghỉ của quy trình này');
+      return employmentEnd.moveEndDate(item, req.body?.lastDay, req.body?.reason, freshUser);
+    });
+    // Tiền phép chưa nghỉ đã tính ở bước quyết toán thì tính lại theo ngày mới.
+    const settled = (result.tasks || []).find(t => t.templateId === 25 && t.status === 'DONE');
+    if (settled) { await syncLeavePayoutInfoOnSettlementTask(result, settled.taskId, `hrProcesses/${itemId}/change-end-date`); result = (await getAllForCollection('hrProcesses')).find(p => p.id === itemId) || result; }
+    result = (await employmentEnd.advance('hrProcesses', result)).item;
+    const other = laborContract.findContractsByEmployeeCode(await getAllForCollection('laborContracts'), result.endPlan?.employeeCode).find(c => result.endPlan?.employeeCode && c.endPlan?.state === 'WAIT_END' && c.endPlan.lastDay !== result.lastWorkingDate);
+    res.json({ ok: true, item: redactHrProcess(req.freshUser, result), warning: other ? `Hợp đồng [${other.code || other.id}] đang hẹn chấm dứt riêng ngày ${employmentEnd.vn(other.endPlan.lastDay)}, khác ngày vừa đổi. Vui lòng bỏ hoặc hẹn lại lịch đó ở màn Hợp Đồng Lao Động.` : null });
+  } catch (err) { handleError(res, `hrProcesses/${req.params.id}/change-end-date`, err); }
+});
+
 router.post('/hrProcesses/:id/sync-draft-profile', async (req, res) => {
   const itemId = Number(req.params.id);
   if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });

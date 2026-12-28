@@ -14,7 +14,8 @@ const { sendCatchError } = require('../lib/errorResponse');
 const { getAllForCollection, insertRecord, withLockedRecordForCollection, withAppLock, deleteRecordForCollection } = require('../lib/recordStore');
 const { assertUploadedFileUrl } = require('../lib/createValidation');
 const { assertPayloadFileUrlsOwnedByUser } = require('../lib/uploadedFiles');
-const { getAppDataValueCached } = require('../lib/appData');
+const { getAppDataValueCached, getAppDataValue, setAppDataValueIfMissing, withLockedAppDataValue } = require('../lib/appData');
+const draftReminder = require('../jobs/checklistDraftReminder');
 const { hasModuleAccessServer } = require('../lib/recordViewScope');
 const checklist = require('../lib/checklist');
 const { buildQaReportWorkbook, buildDeductionReportWorkbook, buildVsattpDashboardWorkbook } = require('../lib/checklistReportExport');
@@ -254,6 +255,18 @@ router.post('/templates/:id/delete', async (req, res) => {
     }, { username: req.freshUser.username, name: req.freshUser.name });
     res.json({ ok: true });
   } catch (err) { sendCatchError(res, err, `checklistTemplates/${req.params.id}/delete`); }
+});
+
+// ===================== Nhắc bài VSATTP để nháp quá lâu (v33.36, jobs/checklistDraftReminder.js) =====================
+router.get('/draft-reminder', requireManage, async (req, res) => {
+  try { res.json({ config: draftReminder.resolveConfig(await getAppDataValue(draftReminder.CONFIG_KEY)) }); } catch (err) { sendCatchError(res, err, 'checklist/draft-reminder'); }
+});
+router.post('/draft-reminder', requireManage, async (req, res) => {
+  try {
+    const next = draftReminder.cleanConfig(req.body); await setAppDataValueIfMissing(draftReminder.CONFIG_KEY, {});
+    await withLockedAppDataValue(draftReminder.CONFIG_KEY, () => next);
+    res.json({ ok: true, config: next });
+  } catch (err) { sendCatchError(res, err, 'checklist/draft-reminder'); }
 });
 
 // ===================== SUBMISSION: bắt đầu 1 bài (Mục 7.1 — điểm bảo mật cốt lõi) =====================

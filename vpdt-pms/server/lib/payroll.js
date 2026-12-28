@@ -48,6 +48,7 @@ const { findActiveContractByEmployeeCode, findContractsByEmployeeCode, salaryFor
 const attendance = require('./attendance');
 const { dependentsIn } = require('./hrMovement');
 const overtime = require('./overtime');
+const allowance = require('./payrollAllowance');
 const { resolveWorkModelForEmployeeCode, findCompletedOffboardingForProfile } = attendance;
 
 function nowVN() {
@@ -130,7 +131,15 @@ const PAYROLL_COMPONENTS = {
   PENALTY_DEDUCT: { label: 'Khấu trừ vi phạm/phạt', type: 'DEDUCTION', autoCalculated: false },
   UNPAID_LEAVE_DEDUCT: { label: 'Trừ ngày nghỉ không lương', type: 'DEDUCTION', autoCalculated: true },
   KPI_DEDUCT: { label: 'Trừ theo KPI', type: 'DEDUCTION', autoCalculated: true }, // lib/payrollKpi.js
-  BONUS_13: { label: 'Thưởng tháng 13', type: 'INCOME', autoCalculated: true }
+  BONUS_13: { label: 'Thưởng tháng 13', type: 'INCOME', autoCalculated: true },
+  // Phụ cấp tự lấy từ hợp đồng (lib/payrollAllowance.js)
+  ALW_RESPONSIBILITY: { label: 'Phụ cấp trách nhiệm', type: 'INCOME', autoCalculated: true },
+  ALW_CONCURRENT: { label: 'Phụ cấp kiêm nhiệm', type: 'INCOME', autoCalculated: true },
+  ALW_HAZARD: { label: 'Phụ cấp độc hại nặng nhọc', type: 'INCOME', autoCalculated: true },
+  ALW_LUNCH: { label: 'Phụ cấp ăn trưa (hợp đồng)', type: 'INCOME', autoCalculated: true },
+  ALW_TRANSPORT: { label: 'Hỗ trợ đi lại', type: 'INCOME', autoCalculated: true },
+  ALW_PHONE: { label: 'Hỗ trợ điện thoại (hợp đồng)', type: 'INCOME', autoCalculated: true },
+  ALW_OTHER: { label: 'Phụ cấp, hỗ trợ khác', type: 'INCOME', autoCalculated: true }
 };
 const MONTH_13 = 13; // kỳ thưởng tháng 13 là một kỳ lương có periodMonth = 13
 const MANUAL_COMPONENT_CODES = new Set(Object.keys(PAYROLL_COMPONENTS).filter(c => !PAYROLL_COMPONENTS[c].autoCalculated));
@@ -198,6 +207,8 @@ function addDetail(details, componentCode, amount, note, isManualAdjustment) {
   details.push({ componentCode, amount: rounded, note: note || null, isManualAdjustment: !!isManualAdjustment, createdAt: nowVN() });
 }
 
+// Phần thu nhập miễn thuế TNCN ghi trên từng dòng (phụ cấp tự động).
+const taxFreeOf = (details) => (details || []).reduce((s, d) => s + (Number(d.taxFree) || 0), 0);
 function sumDetails(details, type) {
   return (details || []).reduce((sum, d) => {
     const comp = PAYROLL_COMPONENTS[d.componentCode];
@@ -429,8 +440,12 @@ function computeEmployeePayslip(employeeCode, period, appData, rateConfig) {
     addDetail(details, 'UNPAID_LEAVE_DEDUCT', Math.min(baseSalary, (unpaidRaw + bhxhRaw) * dailyRate), `${off} × ${Math.round(dailyRate).toLocaleString('vi-VN')}đ/ngày${skipInsurance ? `. Từ ${offLimit.toLocaleString('vi-VN')} ngày làm việc trong tháng nên không trích bảo hiểm tháng này, kế toán kiểm tra lại` : ''}`, false);
   }
 
+  const allowanceConfig = allowance.resolveConfig(appData[allowance.CONFIG_KEY]), allowanceOn = allowance.applies(allowanceConfig, period);
+  if (allowanceOn) for (const line of allowance.linesOf(contract, allowanceConfig, { offDays: unpaidRaw + bhxhRaw, standardDays, partial: !!(offboardingLastWorkingDate || hireDateInPeriod) })) details.push({ ...line, isManualAdjustment: false, createdAt: nowVN() });
+
   const grossSoFar = sumDetails(details, 'INCOME');
-  const insuranceSalary = skipInsurance ? 0 : Math.min(baseSalary, Number(rateConfig.bhxhCap) || Infinity), insuranceNote = (percent) => `${percent}% trên ${Math.round(insuranceSalary).toLocaleString('vi-VN')}đ`;
+  const insured = allowanceOn ? allowance.insuredSalary(contract, baseSalary, allowanceConfig) : { amount: baseSalary, note: '' };
+  const insuranceSalary = skipInsurance ? 0 : Math.min(insured.amount, Number(rateConfig.bhxhCap) || Infinity), insuranceNote = (percent) => `${percent}% trên ${Math.round(insuranceSalary).toLocaleString('vi-VN')}đ${insured.note ? ` (${insuranceSalary < insured.amount ? 'trần đóng' : insured.note})` : ''}`;
   const bhxh = insuranceSalary * (Number(rateConfig.bhxhPercent) || 0) / 100;
   const bhyt = insuranceSalary * (Number(rateConfig.bhytPercent) || 0) / 100;
   const bhtn = insuranceSalary * (Number(rateConfig.bhtnPercent) || 0) / 100;
@@ -440,7 +455,7 @@ function computeEmployeePayslip(employeeCode, period, appData, rateConfig) {
 
   const dependentCount = dependentsIn(profile, pStart.slice(0, 7)); // chỉ người còn trong thời gian giảm trừ
   const unpaidLeaveAmount = sumDetails(details.filter(d => d.componentCode === 'UNPAID_LEAVE_DEDUCT'), 'DEDUCTION');
-  const taxableBase = grossSoFar - (bhxh + bhyt + bhtn) - unpaidLeaveAmount
+  const taxableBase = grossSoFar - taxFreeOf(details) - (bhxh + bhyt + bhtn) - unpaidLeaveAmount
     - (Number(rateConfig.personalDeduction) || 0) - dependentCount * (Number(rateConfig.dependentDeduction) || 0);
   const tax = computeTaxFromBrackets(taxableBase, rateConfig.taxBrackets);
   addDetail(details, 'PERSONAL_INCOME_TAX', tax, `Thu nhập chịu thuế ${Math.max(0, Math.round(taxableBase)).toLocaleString('vi-VN')}đ (${dependentCount} người phụ thuộc)`, false);
@@ -451,7 +466,7 @@ function computeEmployeePayslip(employeeCode, period, appData, rateConfig) {
     skipped: false,
     employeeCode, employeeUsername: workModelInfo.user?.username || profile?.username || null,
     contractId: contract.id, dept: contract.dept || workModelInfo.dept || null, workModel: workModelInfo.workModel,
-    workDays, standardDays, unpaidDays, bhxhDays,
+    workDays, standardDays, unpaidDays, bhxhDays, insuranceSalary: Math.round(insuranceSalary),
     // Hồ sơ "Nghỉ dài hạn" mà đơn nghỉ không trừ đủ tháng: lương vẫn tính phần còn lại, kế toán phải xác nhận trước khi gửi duyệt (v33.24).
     ...(profile?.status === 'ON_LEAVE' && unpaidDays + bhxhDays < standardDays ? { longLeave: { from: profile.currentWorkStatusFrom || '', to: profile.currentWorkStatusTo || '', offDays: unpaidDays + bhxhDays, standardDays } } : {}),
     details, grossIncome: Math.round(grossIncome), totalDeduction: Math.round(totalDeduction),
@@ -528,7 +543,7 @@ function assertCanDeletePeriod(period) {
 // trình rồi mới phát hiện lúc Công Bố, khi đã khó sửa hơn nhiều (phải Mở Lại).
 // Đơn nghỉ duyệt hoặc huỷ sau lần tính lương gần nhất (lib/leaveEffects.js touchPeriods).
 function assertLeaveCalculated(period, todo) {
-  if (period.leaveChangedAtMs && !(period.calculatedAtMs > period.leaveChangedAtMs)) throw new HttpError(409, `Có đơn nghỉ, ngày vắng hoặc hợp đồng vừa thay đổi trong kỳ này — ${todo}`);
+  if (period.leaveChangedAtMs && !(period.calculatedAtMs > period.leaveChangedAtMs)) throw new HttpError(409, `Có đơn nghỉ, ngày vắng, hợp đồng hoặc cấu hình phụ cấp vừa thay đổi trong kỳ này — ${todo}`);
 }
 function applySubmitForApproval(period, actorUsername, actorName, payslips, confirmLongLeave) {
   assertTransition(period, ['DRAFT'], 'Gửi duyệt');
@@ -684,7 +699,7 @@ function recomputePersonalIncomeTax(payslip, taxContext) {
     .reduce((s, d) => s + (Number(d.amount) || 0), 0);
   const dependentCount = Number(taxContext?.dependentCount) || 0;
   const grossIncome = sumDetails(details, 'INCOME');
-  const taxableBase = grossIncome - insuranceAmount - unpaidLeaveAmount
+  const taxableBase = grossIncome - taxFreeOf(details) - insuranceAmount - unpaidLeaveAmount
     - (Number(rateConfig.personalDeduction) || 0) - dependentCount * (Number(rateConfig.dependentDeduction) || 0);
   const tax = computeTaxFromBrackets(taxableBase, rateConfig.taxBrackets);
   const rest = details.filter(d => d.componentCode !== 'PERSONAL_INCOME_TAX');

@@ -101,6 +101,12 @@ function checklistApplySubmissionUpdate(item) {
 function hasHomeStoreClient(user) {
   return !!(user && user.posType === 'STORE' && user.dept);
 }
+// Bài VSATTP để nháp từ 2 ngày trở lên: hiện số ngày để người đánh giá thấy ngay (v33.36).
+function checklistDraftAge(s) {
+  const m = /(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(s.startedAt || s.createdAt || ''); if (!m) return '';
+  const now = new Date(), days = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()) - new Date(+m[3], m[2] - 1, +m[1])) / 86400000);
+  return days >= 2 ? `<b class="text-red-700">⏰ Để nháp ${days} ngày chưa nộp.</b> ` : '';
+}
 function renderChecklistExecuteTab() {
   const el = document.getElementById('checklistExecuteListWrap');
   const user = currentUser;
@@ -161,7 +167,7 @@ function renderChecklistExecuteTab() {
         // Bài VSATTP (v33.20): đánh giá xong vẫn là nháp, bổ sung hoặc thay ảnh rồi mới nộp.
         const audit = (DB.checklistTemplates || []).find(t => t.id === s.templateId)?.templateKind === 'DEDUCTION', photos = (s.deductions || []).reduce((n, d) => n + (d.attachments || []).length, 0);
         if (audit) return `<div class="flex flex-wrap items-center justify-between text-xs gap-2 bg-white border border-amber-200 rounded p-2">
-        <span><b>${escapeHtml(s.templateName)} — ${escapeHtml(s.storeCode)}</b>${canContinue ? '' : ' <span class="text-rose-500 italic">(đã mất quyền thực hiện)</span>'}<br><span class="text-[11px] text-gray-600">${s.evaluatedAt ? `✅ Đã đánh giá xong lúc ${escapeHtml(s.evaluatedAt)}, đang để nháp, chưa tính vào báo cáo` : '✏️ Đang đánh giá'} · ${photos} ảnh</span></span>
+        <span><b>${escapeHtml(s.templateName)} — ${escapeHtml(s.storeCode)}</b>${canContinue ? '' : ' <span class="text-rose-500 italic">(đã mất quyền thực hiện)</span>'}<br><span class="text-[11px] text-gray-600">${checklistDraftAge(s)}${s.evaluatedAt ? `✅ Đã đánh giá xong lúc ${escapeHtml(s.evaluatedAt)}, đang để nháp, chưa tính vào báo cáo` : '✏️ Đang đánh giá'} · ${photos} ảnh</span></span>
         <span class="flex flex-wrap items-center gap-1">
           ${canContinue ? `<button type="button" data-op="resumeChecklistSubmission" data-arg0="${s.id}" class="px-2 py-1 bg-amber-600 text-white rounded text-[11px] font-bold hover:bg-amber-700">${s.evaluatedAt ? '🖼️ Bổ Sung Ảnh, Sửa' : 'Tiếp Tục'}</button>` : ''}
           ${canContinue && s.evaluatedAt ? `<button type="button" data-op="reviewChecklistSubmission" data-arg0="${s.id}" class="px-2 py-1 bg-indigo-600 text-white rounded text-[11px] font-bold hover:bg-indigo-700">📋 Xem Lại & Nộp</button>` : ''}

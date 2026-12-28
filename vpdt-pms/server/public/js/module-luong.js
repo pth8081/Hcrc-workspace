@@ -42,9 +42,10 @@ function renderHrPayrollModule() {
   document.getElementById('btnHrpViewSelf').classList.toggle('hidden', !canSelfView);
   document.getElementById('btnHrpViewManage').classList.toggle('hidden', !canManageView);
   document.getElementById('btnHrpViewKpi').classList.toggle('hidden', !canManageView);
+  document.getElementById('btnHrpViewAllow').classList.toggle('hidden', !canManageView);
   document.getElementById('btnHrpCreatePeriod').classList.toggle('hidden', !canManage);
   document.getElementById('btnHrpRateConfig').classList.toggle('hidden', !(canManage || canApprove));
-  const hrpViewOrder = [['SELF', canSelfView], ['MANAGE', canManageView], ['KPI', canManageView]];
+  const hrpViewOrder = [['SELF', canSelfView], ['MANAGE', canManageView], ['KPI', canManageView], ['ALLOW', canManageView]];
   const curHrpView = hrpViewOrder.find(([v]) => v === hrpActiveView);
   if (!curHrpView || !curHrpView[1]) {
     const fallback = hrpViewOrder.find(([, ok]) => ok);
@@ -63,7 +64,7 @@ function setHrPayrollView(view) {
   const canApprove = !!currentUser?.perms?.hrPayrollApprove;
   const canSelfView = hasModuleAccess(currentUser, 'hrPayrollSelf');
   const canManageView = hasModuleAccess(currentUser, 'hrPayrollManageTab') && (canManage || canApprove);
-  if (['MANAGE', 'KPI'].includes(view) && !canManageView) view = canSelfView ? 'SELF' : null;
+  if (['MANAGE', 'KPI', 'ALLOW'].includes(view) && !canManageView) view = canSelfView ? 'SELF' : null;
   if (view === 'SELF' && !canSelfView) view = canManageView ? 'MANAGE' : null;
   if (!view) {
     hrpActiveView = view;
@@ -73,6 +74,8 @@ function setHrPayrollView(view) {
     document.getElementById('hrpViewManage').classList.add('hidden');
     document.getElementById('btnHrpViewKpi').classList.add('hidden');
     document.getElementById('hrpViewKpi').classList.add('hidden');
+    document.getElementById('btnHrpViewAllow').classList.add('hidden');
+    document.getElementById('hrpViewAllow').classList.add('hidden');
     return;
   }
   hrpActiveView = view;
@@ -85,8 +88,12 @@ function setHrPayrollView(view) {
   document.getElementById('btnHrpViewKpi').classList.toggle('bg-emerald-600', view === 'KPI');
   document.getElementById('btnHrpViewKpi').classList.toggle('text-white', view === 'KPI');
   document.getElementById('hrpViewKpi').classList.toggle('hidden', view !== 'KPI');
+  document.getElementById('btnHrpViewAllow').classList.toggle('bg-emerald-600', view === 'ALLOW');
+  document.getElementById('btnHrpViewAllow').classList.toggle('text-white', view === 'ALLOW');
+  document.getElementById('hrpViewAllow').classList.toggle('hidden', view !== 'ALLOW');
   if (view === 'SELF') loadHrpMyPayslips();
   else if (view === 'KPI') return loadHrpKpiConfig();
+  else if (view === 'ALLOW') return loadHrpAllowance();
   else { if (hrpKpiView?.user !== currentUser.username) hrpKpiView = null; showHrpKpiPanel(!!hrpKpiView); renderHrpPeriodsTable(); }
 }
 
@@ -170,7 +177,9 @@ const HRP_COMPONENT_LABELS = {
   KPI_BONUS: 'Thưởng KPI', BONUS_OTHER: 'Thưởng khác', SOCIAL_INSURANCE: 'BHXH', HEALTH_INSURANCE: 'BHYT',
   UNEMPLOYMENT_INSURANCE: 'BHTN', PERSONAL_INCOME_TAX: 'Thuế TNCN', ADVANCE_DEDUCT: 'Khấu trừ tạm ứng',
   PENALTY_DEDUCT: 'Khấu trừ phạt', UNPAID_LEAVE_DEDUCT: 'Trừ nghỉ không lương',
-  KPI_DEDUCT: 'Trừ theo KPI', BONUS_13: 'Thưởng tháng 13'
+  KPI_DEDUCT: 'Trừ theo KPI', BONUS_13: 'Thưởng tháng 13',
+  ALW_RESPONSIBILITY: 'Phụ cấp trách nhiệm', ALW_CONCURRENT: 'Phụ cấp kiêm nhiệm', ALW_HAZARD: 'Phụ cấp độc hại nặng nhọc', ALW_LUNCH: 'Phụ cấp ăn trưa (hợp đồng)',
+  ALW_TRANSPORT: 'Hỗ trợ đi lại', ALW_PHONE: 'Hỗ trợ điện thoại (hợp đồng)', ALW_OTHER: 'Phụ cấp, hỗ trợ khác'
 };
 const HRP_MANUAL_COMPONENTS = ['ALLOWANCE_LUNCH', 'ALLOWANCE_PHONE', 'ALLOWANCE_POSITION', 'ALLOWANCE_NIGHT_SHIFT', 'ALLOWANCE_HOLIDAY', 'KPI_BONUS', 'BONUS_OTHER', 'ADVANCE_DEDUCT', 'PENALTY_DEDUCT'];
 
@@ -255,6 +264,7 @@ async function hrpCalculate(id) {
     renderHrpPeriodsTable();
     let msg = `✅ Đã tính ${hrpIsMonth13(result.item) ? 'thưởng' : 'lương'} cho ${result.item.employeeCount} nhân viên.`;
     if (result.kpiOn) msg += result.kpiMissing ? `\n⚠️ Đã trừ theo KPI, riêng ${result.kpiMissing} người chưa có KPI nên chưa trừ.` : '\nĐã trừ theo KPI.';
+    if (result.allowanceDoubled?.length) msg += `\n⚠️ ${result.allowanceDoubled.length} người vừa có phụ cấp tự tính theo hợp đồng, vừa có phụ cấp cùng loại nhập tay, có thể trả hai lần: ${result.allowanceDoubled.slice(0, 20).join(', ')}${result.allowanceDoubled.length > 20 ? '...' : ''}. Bỏ dòng nhập tay ở Điều Chỉnh nếu trùng.`;
     if (result.longLeave?.length) msg += `\n⚠️ ${result.longLeave.length} người đang "Nghỉ dài hạn" vẫn được tính lương, cần kiểm tra trước khi gửi duyệt:\n${hrpLongLeaveLines(result.longLeave)}`;
     if (result.skipped?.length) msg += `\n⚠️ Bỏ qua ${result.skipped.length} người:\n` + result.skipped.slice(0, 30).map(s => `- ${s.employeeCode}: ${s.reason}`).join('\n') + (result.skipped.length > 30 ? `\n... và ${result.skipped.length - 30} người khác` : '');
     alert(msg);

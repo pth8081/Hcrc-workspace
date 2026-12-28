@@ -190,5 +190,16 @@ let ok = 0, bad = 0; const test = async (n, f) => { try { await f(); ok++; conso
     const self = await set('hr', 'hr', [{ jobTitle: 'Trưởng phòng', dept: 'Phòng IT' }]); assert.strictEqual(self.status, 403); assert.match(self.body.error, /chưa có quyền Tự Gán/); const out = await set('hr', 'nv', [{ jobTitle: 'Tổng Giám Đốc Tự Đặt', dept: '' }]); assert.strictEqual(out.status, 400); assert.match(out.body.error, /danh mục/);
     user().secondaryPositions = [{ jobTitle: 'Chức danh cũ', dept: 'Phòng IT' }]; good(await set('hr', 'nv', [{ jobTitle: 'Chức danh cũ', dept: 'Phòng IT' }])); good(await set('hr', 'nv', [])); assert.deepStrictEqual(user().secondaryPositions, []);
   });
+  await test('Đổi ngày làm việc cuối đã hẹn (v33.36): lùi, sớm hơn, đúng hôm nay; ngày sai, thiếu lý do, không quyền, đã tới ngày thì chặn', async () => {
+    const move = (u, lastDay, reason = 'Bàn giao thêm') => api(u, 'POST', '/records/hrProcesses/1/change-end-date', { lastDay, reason });
+    reset('2027-03-15', { hrProcesses: [off()], laborContracts: [hd()], ...work() }); assert.strictEqual((await move('hr', '2027-03-25')).status, 409, 'chưa hoàn tất thì sửa ở Sửa Quy Trình'); good(await done());
+    for (const [u, d, r, code] of [['nv', '2027-03-25', 'x', 403], ['nv2', '2027-03-25', 'x', 403], ['hr', '2027-03-14', 'x', 400], ['hr', '2027-02-30', 'x', 400], ['hr', '', 'x', 400], ['hr', '2029-01-01', 'x', 400], ['hr', '2027-03-20', 'x', 400], ['hr', '2027-03-25', ' ', 400]]) assert.strictEqual((await move(u, d, r)).status, code, `${u} ${d}`);
+    good(await move('hr', '2027-03-25')); assert.deepStrictEqual([pr().lastWorkingDate, pr().endPlan.lastDay, pr().endPlan.state, pr().status], ['2027-03-25', '2027-03-25', 'WAIT_END', 'COMPLETED']); assert.match(pr().history.at(-1).detail, /từ 20\/03\/2027 sang 25\/03\/2027 — Lý do: Bàn giao thêm/);
+    goto('2027-03-21'); await end.runDue(); assert.strictEqual(state(), 'ACTIVE ACTIVE true WAIT_END', 'ngày cũ qua rồi vẫn đang làm'); assert.strictEqual(col.shiftRoster[2].status, 'SCHEDULED');
+    good(await move('hr', '2027-03-23')); goto('2027-03-24'); await end.runDue(); assert.strictEqual(state(), 'INACTIVE TERMINATED false DONE'); assert.strictEqual(ct().terminationDate, '2027-03-23'); assert.strictEqual((await move('hr', '2027-03-30')).status, 409);
+    reset('2027-03-15', { hrProcesses: [off()], laborContracts: [hd()] }); good(await done()); good(await move('hr', '2027-03-15')); assert.strictEqual(state(), 'INACTIVE TERMINATED true WAIT_LOCK'); assert.strictEqual(ct().terminationDate, '2027-03-15'); goto('2027-03-16'); await end.runDue(); assert.strictEqual(user().active, false);
+    reset('2027-03-15', { hrProcesses: [off()], laborContracts: [hd()] }); good(await done()); goto('2027-03-21'); assert.strictEqual((await move('hr', '2027-03-30')).status, 409, 'đã qua ngày cuối, job chưa kịp chạy');
+    reset('2027-03-15', { hrProcesses: [off()], laborContracts: [hd({ endPlan: { state: 'WAIT_END', lastDay: '2027-03-22', employeeCode: 'BL1' } })] }); good(await done()); assert.match(good(await move('hr', '2027-03-25')).warning, /hẹn chấm dứt riêng ngày 22\/03\/2027/);
+  });
   server.close(); console.log(`==== ${ok} passed, ${bad} failed ====`); process.exit(bad ? 1 : 0);
 })();

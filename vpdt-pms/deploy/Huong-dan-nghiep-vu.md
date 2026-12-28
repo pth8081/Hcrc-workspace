@@ -15835,6 +15835,23 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.36 — Phụ cấp và lương đóng BHXH, nhắc bài VSATTP để nháp, đổi ngày Offboarding (28/12/2026)
+
+**Lương → 🧾 Phụ Cấp & BHXH** (người quản lý lương sửa, người duyệt lương xem). **Mặc định tắt**, phiếu lương không đổi cho tới khi bật.
+- Bật và chọn tháng bắt đầu: khi Tính Lương, hệ thống tự lấy 7 khoản phụ cấp trên hợp đồng lao động đưa vào phiếu lương. Từng khoản chọn được: đưa vào lương, trừ theo ngày nghỉ không lương, tính đóng BHXH, phần miễn thuế TNCN mỗi tháng.
+- Lương đóng BHXH, BHYT, BHTN: lấy ô "Mức lương đóng BHXH" trên hợp đồng; hợp đồng để trống thì lương cơ bản cộng các khoản tick đóng BHXH. Hoặc chọn "Chỉ lương cơ bản" như trước. Vẫn áp trần ở Cấu Hình Lương.
+- 👁️ Xem Thử: so lương đóng BHXH và thực nhận của từng người trước và sau, không ghi gì. Nên xem trước khi bật.
+- Đổi cấu hình thì kỳ chưa chốt phải Tính Lương lại mới gửi duyệt, duyệt được. Người vừa có phụ cấp tự tính vừa có dòng nhập tay cùng loại (ăn trưa, điện thoại, chức vụ) được cảnh báo sau khi Tính Lương.
+- Mức miễn thuế ăn trưa 730.000đ và các khoản đóng BHXH đặt sẵn chỉ để tham khảo, kế toán xác nhận trước khi bật. Vào làm hoặc nghỉ giữa tháng: phụ cấp chưa chia theo ngày, giống lương cơ bản.
+
+**Nhắc bài VSATTP để nháp**: bài trừ điểm để nháp từ 2 ngày chưa nộp thì người đang giữ bài nhận thông báo ở chuông (từ 08:00), nhắc lại mỗi 2 ngày. Quản trị viên đổi số ngày hoặc tắt ở Hệ Thống → Cấu Hình Checklist. Danh sách Bài Đang Làm Dở ghi rõ đã để nháp mấy ngày.
+
+**Offboarding đã hoàn tất, chưa tới ngày làm việc cuối**: ở Chi Tiết Quy Trình đổi thẳng ngày làm việc cuối kèm lý do, không phải rút lịch rồi làm lại.
+
+**Thưởng tháng 13**: số tháng KPI tối thiểu mặc định 3, Nhân Sự đổi ở Lương → ⚙️ Cấu Hình Lương KPI → 🎁 Thưởng Tháng 13 (đã có từ v33.11).
+
+**Triển khai**: copy code rồi `pm2 restart`. Không thêm SQL, không đổi `.env`.
+
 ## v33.35 — Báo cáo KPI nhanh hơn (28/12/2026)
 
 - **Đánh Giá KPI → 📊 Báo Cáo**: chuyển giữa Từng Nhân Viên, Theo Đơn Vị và Lý Do Trừ, Cộng hiện ngay, không tải lại. Đổi bộ lọc rồi chuyển tab hoặc bấm 🔍 Xem thì mới tải số mới; trong lúc chờ bảng cũ vẫn hiện mờ. Muốn cập nhật số mới nhất thì bấm 🔍 Xem.

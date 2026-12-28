@@ -12,6 +12,7 @@ const attendance = require('./attendance');
 const employeeProfile = require('./employeeProfile');
 const laborContract = require('./laborContract');
 const { leaverCode } = require('./hrMovement');
+const { HttpError } = require('./httpErrors');
 
 const STATE_KEY = 'employmentEndState'; // { since: ngày bắt đầu tự khoá theo ngày làm cuối, oldTold: đã báo các quy trình cũ }
 const today = () => attendance.localDateStr(new Date());
@@ -94,6 +95,18 @@ function dropPlan(contract) {
   if (contract.endPlan?.state !== 'WAIT_END') return null;
   contract.endPlan = { ...contract.endPlan, state: 'CANCELLED', note: 'Đã có hợp đồng mới thay thế' };
   return contract.endPlan.lastDay;
+}
+// Đổi ngày làm việc cuối khi quy trình đã hoàn tất mà chưa tới ngày (v33.36). Ngày mới là hôm nay thì làm các bước nghỉ việc ngay.
+function moveEndDate(item, rawDay, rawReason, user) {
+  const day = String(rawDay || ''), reason = String(rawReason || '').trim().slice(0, 300), [y, m, d] = day.split('-').map(Number), now = today();
+  if (item.processType !== 'OFFBOARDING' || item.endPlan?.state !== 'WAIT_END') throw new HttpError(409, 'Quy trình này không còn lịch nghỉ đang chờ, vui lòng tải lại trang');
+  if (item.endPlan.lastDay < now) throw new HttpError(409, `Đã qua ngày làm việc cuối ${vn(item.endPlan.lastDay)}, hệ thống đang chuyển hồ sơ sang "Đã nghỉ" nên không đổi ngày được`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || attendance.localDateStr(new Date(y, m - 1, d)) !== day) throw new HttpError(400, 'Vui lòng chọn ngày làm việc cuối');
+  if (day < now) throw new HttpError(400, 'Ngày làm việc cuối mới không được trước hôm nay');
+  if (day > attendance.localDateStr(new Date(new Date().getFullYear() + 1, new Date().getMonth(), new Date().getDate()))) throw new HttpError(400, 'Ngày làm việc cuối mới không được quá một năm kể từ hôm nay');
+  if (day === item.endPlan.lastDay) throw new HttpError(400, 'Ngày mới trùng với ngày đang hẹn');
+  if (!reason) throw new HttpError(400, 'Vui lòng nhập lý do đổi ngày');
+  return { ...item, lastWorkingDate: day, endPlan: { ...item.endPlan, state: day > now ? 'WAIT_END' : 'ENDING', lastDay: day }, history: [...(item.history || []), { action: 'END_DATE_CHANGED', detail: `Đổi ngày làm việc cuối từ ${vn(item.endPlan.lastDay)} sang ${vn(day)} — Lý do: ${reason}`, actionBy: user.username, actionByName: user.name, actionAt: attendance.nowVN() }] };
 }
 const isWaiting = (item) => ['WAIT_END', 'ENDING', 'WAIT_LOCK'].includes(item?.endPlan?.state);
 const settle = (collection, id, state, note) => withLockedRecordForCollection(collection, id, (cur) => (isWaiting(cur) ? { ...cur, endPlan: { ...cur.endPlan, state, ...(note ? { note } : {}) } } : cur));
@@ -219,4 +232,4 @@ function renameCode(item, oldCode, newCode) {
   return { ...item, ...(item.offboardCode === oldCode ? { offboardCode: newCode } : {}), ...(item.endPlan?.employeeCode === oldCode ? { endPlan: { ...item.endPlan, employeeCode: newCode } } : {}) };
 }
 
-module.exports = { STATE_KEY, today, vn, planFor, withPlan, planContractEnd, isWaiting, dropPlan, advance, reopenIfLocked, runDue, renameCode, leaverOf };
+module.exports = { STATE_KEY, today, vn, planFor, withPlan, planContractEnd, moveEndDate, isWaiting, dropPlan, advance, reopenIfLocked, runDue, renameCode, leaverOf };
