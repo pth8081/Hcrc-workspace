@@ -1192,14 +1192,15 @@ async function confirmUsersImport() {
     const groupIds = normalized.groupIds || [];
     const groups = groupIds.map(id => DB.permGroups.find(g => g.id === id)).filter(Boolean);
     const perms = groups.length ? mergeGroupsBasePerms(groups.map(g => g.perms)) : blankFormPerms(); // không gán nhóm thì chưa vào được module nào (v33.27)
-    if (!groups.length && !DB.permGroups.some(g => userMatchesPermGroupJobTitles({ jobTitle: normalized.jobTitle }, g.jobTitles))) noAccessCount++;
+    const inGroup = groups.length || DB.permGroups.some(g => userMatchesPermGroupJobTitles({ jobTitle: normalized.jobTitle }, g.jobTitles)); // có nhóm, kể cả tự khớp theo chức danh: đúng 100% quyền của nhóm
+    if (!inGroup) noAccessCount++;
     DB.users.push({
       id: Date.now() + addCount,
       username, pass, name, email, phone,
       dept: normalized.dept, jobTitle: normalized.jobTitle || null,
       posType: normalized.posType, startDate: normalized.startDate || '',
       khoiBan: normalized.khoiBan || '',
-      groupIds, perms, moduleAccessOptIn: true, permOverrides: groups.length ? null : standalonePermsAsOverrides(perms, true)
+      groupIds, perms, moduleAccessOptIn: true, permOverrides: inGroup ? null : standalonePermsAsOverrides(perms, true)
     });
     addCount++;
   });

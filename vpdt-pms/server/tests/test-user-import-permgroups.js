@@ -122,7 +122,16 @@ async function main() {
       // KHÔNG bị lây quyền từ nhóm nào dù DB.permGroups đã seed sẵn cả 2 nhóm.
       assertEqual(pushedUser.perms.paymentManage, false, JSON.stringify(pushedUser.perms));
       assertEqual(pushedUser.perms.admin, false, JSON.stringify(pushedUser.perms));
-      assertEqual(pushedUser.__open, 0, 'chưa vào được module nào'); assertEqual(pushedUser.moduleAccessOptIn, true); assertEqual(JSON.stringify(pushedUser.permOverrides), '{}'); assert(/1 tài khoản mới chưa có nhóm/.test(pushedUser.__msg), pushedUser.__msg);
+      assertEqual(pushedUser.__open, 0, 'chưa vào được module nào'); assertEqual(pushedUser.moduleAccessOptIn, true); assert(!pushedUser.permOverrides.moduleAccess, 'không ghi khoá riêng, để vào nhóm sau vẫn nhận module'); assert(/1 tài khoản mới chưa có nhóm/.test(pushedUser.__msg), pushedUser.__msg);
+    });
+
+    await run.run('confirmUsersImport(): không gán nhóm nhưng chức danh khớp nhóm -> không ghi quyền riêng, không báo thiếu nhóm (v33.27)', async () => {
+      const r = await page.evaluate(async () => {
+        const g = DB.permGroups[0], was = g.jobTitles; g.jobTitles = ['Trưởng Kho Thử'];
+        usersImportPreviewItems = [{ _idx: 0, username: 'nhanvien2', pass: 'MatKhau@2024', name: 'Hai', email: '', phone: '', errors: [], duplicateInFile: false, duplicateExisting: false, action: 'add', normalized: { posType: 'HO', dept: 'Phòng Kế Toán', jobTitle: 'Trưởng Kho Thử', startDate: '', khoiBan: '', groupIds: [] } }];
+        window.alert = (m) => { window.__msg = m; }; await confirmUsersImport(); g.jobTitles = was; const n = DB.users.find(u => u.username === 'nhanvien2'); return { own: n.permOverrides ?? null, msg: window.__msg };
+      });
+      assertEqual(r.own, null); assert(!/chưa có nhóm/.test(r.msg), r.msg);
     });
 
     run.summary();
