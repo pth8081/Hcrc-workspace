@@ -255,6 +255,7 @@ async function hrpCalculate(id) {
     renderHrpPeriodsTable();
     let msg = `✅ Đã tính ${hrpIsMonth13(result.item) ? 'thưởng' : 'lương'} cho ${result.item.employeeCount} nhân viên.`;
     if (result.kpiOn) msg += result.kpiMissing ? `\n⚠️ Đã trừ theo KPI, riêng ${result.kpiMissing} người chưa có KPI nên chưa trừ.` : '\nĐã trừ theo KPI.';
+    if (result.longLeave?.length) msg += `\n⚠️ ${result.longLeave.length} người đang "Nghỉ dài hạn" vẫn được tính lương, cần kiểm tra trước khi gửi duyệt:\n${hrpLongLeaveLines(result.longLeave)}`;
     if (result.skipped?.length) msg += `\n⚠️ Bỏ qua ${result.skipped.length} người:\n` + result.skipped.slice(0, 30).map(s => `- ${s.employeeCode}: ${s.reason}`).join('\n') + (result.skipped.length > 30 ? `\n... và ${result.skipped.length - 30} người khác` : '');
     alert(msg);
     return true;
@@ -271,9 +272,16 @@ async function hrpDeletePeriod(id) {
   } catch (err) { alert('⛔ ' + err.message); }
 }
 
+// Người hồ sơ "Nghỉ dài hạn" mà vẫn có lương (v33.24).
+const hrpLongLeaveLines = (list) => list.slice(0, 20).map(s => { const x = s.longLeave || s; return `- ${s.employeeCode}${x.detail ? ` (${x.detail}${x.from ? ` từ ${formatDateVN(x.from)}` : ''})` : ''}: đơn nghỉ mới trừ ${Number(x.offDays).toLocaleString('vi-VN')}/${Number(x.standardDays).toLocaleString('vi-VN')} công`; }).join('\n') + (list.length > 20 ? `\n... và ${list.length - 20} người khác` : '');
 async function hrpSubmit(id) {
+  let confirmLongLeave = false;
+  try {
+    const list = (DB.payrollPeriods || []).find(p => p.id === Number(id))?.longLeaveCount ? (await hrpApiCall('GET', `/api/payroll/periods/${id}/payslips`)).payslips.filter(s => s.longLeave) : [];
+    if (list.length) { if (!confirm(`⚠️ ${list.length} người đang "Nghỉ dài hạn" nhưng vẫn được tính lương:\n${hrpLongLeaveLines(list)}\n\nBạn đã kiểm tra và xác nhận số lương này đúng?`)) return; confirmLongLeave = true; }
+  } catch (err) { return alert('⛔ ' + err.message); }
   if (!confirm('Gửi duyệt kỳ lương này? Sau khi gửi sẽ không điều chỉnh được nữa (trừ khi bị từ chối).')) return;
-  try { hrpApplyPeriodUpdate((await hrpApiCall('POST', `/api/payroll/periods/${id}/submit`)).item); renderHrpPeriodsTable(); }
+  try { hrpApplyPeriodUpdate((await hrpApiCall('POST', `/api/payroll/periods/${id}/submit`, { confirmLongLeave })).item); renderHrpPeriodsTable(); }
   catch (err) { alert('⛔ ' + err.message); }
 }
 function hrpApprove(id) {

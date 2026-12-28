@@ -68,6 +68,12 @@ function movements(profiles, contracts, hrProcesses) {
 // Người thiếu ngày, để Nhân Sự bổ sung. Người đã nghỉ mà thiếu cả hai ngày chỉ ghi một dòng.
 const missingOf = (list) => list.flatMap(({ profile, stays }) => [...new Set(stays.map(s => s.missing).filter(Boolean))].map(kind => ({ employeeCode: profile.employeeCode, dept: profile.dept || '', status: profile.status, kind })));
 
+// Ngày nghỉ gần nhất đã xảy ra: ngày làm việc cuối ở Offboarding hoàn tất hoặc ngày chấm dứt hợp đồng. Trống khi không rõ (v33.24).
+function lastLeaveDay(profile, contracts, hrProcesses) {
+  const left = (hrProcesses || []).filter(h => h.processType === 'OFFBOARDING' && h.status === 'COMPLETED' && (leaverCode(h) ? leaverCode(h) === profile.employeeCode : h.employeeUsername && h.employeeUsername === profile.username)).map(h => dayOf(h.lastWorkingDate));
+  const ended = (contracts || []).filter(c => c.employeeCode === profile.employeeCode && c.status === 'TERMINATED' && !closedByCancel(c, profile)).map(c => dayOf(c.terminationDate));
+  return uniq(left).at(-1) || uniq(ended).at(-1) || '';
+}
 // Hợp đồng ký tiếp: trong cùng lần làm việc đã có hợp đồng trước đó, hoặc Nhân Sự khai từ lần gia hạn thứ 2.
 function isRenewal(contract, own, stays) {
   if (!(Number(contract.renewalIndex) > 0)) return false;
@@ -111,4 +117,4 @@ function dependentsIn(profile, month) {
   return (profile?.dependents || []).filter(d => (!d.deductionFromMonth || d.deductionFromMonth <= month) && (d.deductionToMonth ? month <= d.deductionToMonth : !d.deductionCutMonth || month < d.deductionCutMonth)).length;
 }
 
-module.exports = { leaverCode, dependentsIn, movements, staysOf, missingOf, isRenewal, withDept, classify, moneyOf, salaryDirection, inRange, dayOf, BLOCKS, UNKNOWN_DEPT };
+module.exports = { leaverCode, lastLeaveDay, dependentsIn, movements, staysOf, missingOf, isRenewal, withDept, classify, moneyOf, salaryDirection, inRange, dayOf, BLOCKS, UNKNOWN_DEPT };

@@ -4,7 +4,7 @@
 // bản ghi, gửi email THẬT qua lib/mailer.js nếu đã cấu hình SMTP thật).
 //
 // Khác Giấy Phép ở người nhận: theo đúng Phần D.2 ("cảnh báo HR"), không phải danh sách người có quyền
-// duyệt (Hợp Đồng Lao Động không có bước duyệt) — người nhận = mọi tài khoản có hrContractManage/admin.
+// duyệt (Hợp Đồng Lao Động không có bước duyệt) — người nhận = tài khoản có hrContractManage. Quản trị viên không có quyền này thì không nhận (v33.24).
 // Hợp đồng INDEFINITE (endDate null) không bao giờ hết hạn -> bỏ qua tự nhiên (daysUntil() trả null).
 //
 // LỊCH SỬ: trước đây (tới v26.8) còn CỘNG thêm quản lý trực tiếp của nhân viên (tra qua employeeProfiles
@@ -80,7 +80,7 @@ async function checkLaborContractExpiryReminders() {
 
     const users = await getCollection(pool, 'users', []);
     const hrEmails = users
-      .filter(u => u && u.active !== false && u.email && (u.perms?.admin || u.perms?.hrContractManage) && !isUserOptedOutOfEmailModule(u, 'LABOR_CONTRACT_EXPIRY'))
+      .filter(u => u && u.active !== false && u.email && u.perms?.hrContractManage && !isUserOptedOutOfEmailModule(u, 'LABOR_CONTRACT_EXPIRY'))
       .map(u => ({ email: u.email, name: u.name || u.username }));
 
     for (const c of contracts) {

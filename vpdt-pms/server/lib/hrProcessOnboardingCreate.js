@@ -23,6 +23,7 @@ const { withLockedAppDataValue } = require('./appData');
 const { assertPayloadFileUrlsOwnedByUser } = require('./uploadedFiles');
 const { insertSystemLog } = require('./systemLogStore');
 const employeeProfile = require('./employeeProfile');
+const { lastLeaveDay } = require('./hrMovement');
 
 // payload: req.body gốc (hoặc 1 object tương đương dựng từ 1 dòng Excel) — HÀM NÀY MUTATE payload.employeeCode
 // nếu để trống (giống hệt hành vi cũ ở routes/create.js), nên caller không nên tái sử dụng object này cho
@@ -142,6 +143,8 @@ async function createOnboardingProcessRecord(payload, freshUser, appData) {
         const payloadDob = String(payload?.dateOfBirth || '').trim();
         const nidMatches = !!payloadNid && !!existing.nationalId && payloadNid === existing.nationalId;
         const dobMatches = !!payloadDob && !!existing.dateOfBirth && payloadDob === existing.dateOfBirth;
+        const left = lastLeaveDay(existing, await getAllForCollection('laborContracts'), await getAllForCollection('hrProcesses')), start = String(payload?.startDate || '').slice(0, 10);
+        if ((nidMatches || dobMatches) && left && start && start < left) throw new CreateError(400, `Ngày vào làm lại không được trước ngày nghỉ việc ${left.split('-').reverse().join('/')}`);
         if (!nidMatches && !dobMatches) {
           throw new CreateError(403, `Không thể Tái Tuyển hồ sơ "${clientProvidedEmployeeCode}" — CCCD/CMND hoặc Ngày sinh trong form không khớp hồ sơ cũ. Vui lòng dùng "Kiểm Tra Nhân Sự Cũ" trong form Onboarding để tra đúng hồ sơ trước khi Tái Tuyển.`);
         }

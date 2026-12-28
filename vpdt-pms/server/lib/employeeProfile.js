@@ -924,7 +924,7 @@ function searchInactiveProfilesForRehire(list, nationalId, dateOfBirth) {
 // + ghi thêm 1 dòng lịch sử, KHÔNG xoá/reset field nào khác. Mốc "Ngày bắt đầu làm việc lại" KHÔNG lưu
 // thành field riêng trên hồ sơ (đã xác nhận: tính thâm niên theo Ngày hiệu lực hợp đồng lao động MỚI sẽ
 // tạo, không phải field riêng ở đây) — chỉ lưu lại trong rehireHistory để tra soát.
-function reactivateForRehire(list, employeeCode, newStartDate, actorUsername, actorName) {
+function reactivateForRehire(list, employeeCode, newStartDate, actorUsername, actorName, leftOn) {
   const arr = list || [];
   const profile = findProfile(arr, employeeCode);
   if (!profile) throw new HttpError(404, 'Không tìm thấy hồ sơ nhân sự');
@@ -935,6 +935,8 @@ function reactivateForRehire(list, employeeCode, newStartDate, actorUsername, ac
   if (!startDate || Number.isNaN(new Date(startDate).getTime())) {
     throw new HttpError(400, 'Vui lòng nhập Ngày bắt đầu làm việc lại hợp lệ');
   }
+  const left = typeof leftOn === 'function' ? leftOn(profile) : leftOn;
+  if (left && startDate.slice(0, 10) < left) throw new HttpError(400, `Ngày vào làm lại không được trước ngày nghỉ việc ${left.split('-').reverse().join('/')}`);
   profile.status = 'ACTIVE';
   profile.rehireHistory = profile.rehireHistory || [];
   profile.rehireHistory.push({

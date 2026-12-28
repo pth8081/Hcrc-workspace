@@ -16,7 +16,7 @@ const { HttpError } = require('../lib/httpErrors');
 const { sendCatchError } = require('../lib/errorResponse');
 const { verifyFileSignature } = require('../lib/fileSignature');
 const employeeProfile = require('../lib/employeeProfile');
-const { withDept } = require('../lib/hrMovement');
+const { withDept, lastLeaveDay } = require('../lib/hrMovement');
 const { notifyUsers } = require('../lib/notifications');
 const employeeProfileImport = require('../lib/employeeProfileImport');
 const { canManageContracts } = require('../lib/laborContract');
@@ -1552,13 +1552,15 @@ router.get('/released-codes', requireProfileCreateOrEdit, async (req, res) => {
 // tái tuyển — xem lib/employeeProfile.js::reactivateForRehire()). Body: { newStartDate }.
 router.post('/by-code/:employeeCode/rehire', requireProfileCreateOrEdit, async (req, res) => {
   try {
-    let updated;
+    let updated; const [contracts, processes] = await Promise.all([getAllForCollection('laborContracts'), getAllForCollection('hrProcesses')]);
     await withLockedAppDataValue('employeeProfiles', (list) => {
-      updated = employeeProfile.reactivateForRehire(list, req.params.employeeCode, req.body?.newStartDate, req.freshUser.username, req.freshUser.name);
+      updated = employeeProfile.reactivateForRehire(list, req.params.employeeCode, req.body?.newStartDate, req.freshUser.username, req.freshUser.name, (p) => lastLeaveDay(p, contracts, processes));
       return list;
     });
     logHrProfileAction(req, 'REHIRE', req.params.employeeCode, `Tái tuyển hồ sơ [${req.params.employeeCode}]`);
-    res.json({ ok: true, profile: updated });
+    // Tài khoản đã khoá lúc nghỉ không tự mở: việc mở và cấp quyền lại là của Quản Trị.
+    const account = ((await getAppDataValue('users')) || []).find(u => u.username === updated.username);
+    res.json({ ok: true, profile: updated, accountNote: !updated.username ? 'Hồ sơ chưa liên kết tài khoản.' : !account ? `Tài khoản [${updated.username}] không còn, cần cấp tài khoản mới rồi liên kết lại.` : account.active === false ? `Tài khoản [${updated.username}] đang khoá. Nhờ Quản Trị mở lại và kiểm tra quyền trước ngày vào làm.` : null });
   } catch (err) { sendCatchError(res, err, `POST /api/hr-profile/by-code/${req.params.employeeCode}/rehire`); }
 });
 

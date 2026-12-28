@@ -189,7 +189,7 @@ router.post('/periods/:id/calculate', requireManage, async (req, res) => {
   const periodId = Number(req.params.id);
   if (!Number.isFinite(periodId)) return res.status(400).json({ error: 'id không hợp lệ' });
   try {
-    const { updated, skipped, computedCount, kpiOn, kpiMissing } = await withAppLock(`payroll_calculate:${periodId}`, async () => {
+    const { updated, skipped, computedCount, kpiOn, kpiMissing, longLeave } = await withAppLock(`payroll_calculate:${periodId}`, async () => {
       const periods = await getAllForCollection('payrollPeriods');
       const period = periods.find(p => p.id === periodId);
       if (!period) throw new HttpError(404, 'Không tìm thấy kỳ lương');
@@ -263,7 +263,7 @@ router.post('/periods/:id/calculate', requireManage, async (req, res) => {
       const totalNet = computedList.reduce((s, c) => s + c.netPay, 0);
       const updatedPeriod = await withLockedRecordForCollection('payrollPeriods', periodId, (p) => {
         if (p.status !== 'DRAFT') throw new HttpError(409, 'Kỳ lương không còn ở trạng thái Nháp — có thể vừa được người khác thao tác');
-        p.calculatedAtMs = calculatedAtMs; p.employeeCount = computedList.length; p.skippedCount = skippedList.length;
+        p.calculatedAtMs = calculatedAtMs; p.employeeCount = computedList.length; p.skippedCount = skippedList.length; p.longLeaveCount = computedList.filter(x => x.longLeave).length;
         p.totalGross = Math.round(totalGross); p.totalNet = Math.round(totalNet);
         p.history = [...(p.history || []), {
           action: 'CALCULATED', by: req.freshUser.username, byName: req.freshUser.name, time: new Date().toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }),
@@ -272,10 +272,10 @@ router.post('/periods/:id/calculate', requireManage, async (req, res) => {
         p.updatedAt = new Date().toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }); p.updatedBy = req.freshUser.username;
         return p;
       });
-      return { updated: updatedPeriod, skipped: skippedList, computedCount: computedList.length, kpiOn, kpiMissing };
+      return { updated: updatedPeriod, skipped: skippedList, computedCount: computedList.length, kpiOn, kpiMissing, longLeave: computedList.filter(x => x.longLeave).map(x => ({ employeeCode: x.employeeCode, ...x.longLeave })) };
     });
     logPayrollAction(req, 'CALCULATE', String(periodId), `Tính lương tự động kỳ #${periodId}: ${computedCount} nhân viên${skipped.length ? `, bỏ qua ${skipped.length} người` : ''}`);
-    res.json({ ok: true, item: updated, skipped, kpiOn: !!kpiOn, kpiMissing: kpiMissing || 0 });
+    res.json({ ok: true, item: updated, skipped, kpiOn: !!kpiOn, kpiMissing: kpiMissing || 0, longLeave: longLeave || [] });
   } catch (err) { sendCatchError(res, err, `payroll/periods/${req.params.id}/calculate`); }
 });
 
@@ -326,16 +326,16 @@ function periodTransitionRoute(path, guard, applyFn, historyNoteRequired, action
       // req.freshUser (5º tham số, LỖI ĐÃ VÁ #14) — thêm để applyApprove() biết actor có phải admin
       // không (bypass tự duyệt) mà không đổi chữ ký các applyFn khác đang chỉ dùng 4 tham số đầu.
       const updated = await withLockedRecordForCollection('payrollPeriods', periodId, (period) =>
-        applyFn(period, req.freshUser.username, req.freshUser.name, req.body?.reason, req.freshUser)
+        applyFn(period, req.freshUser.username, req.freshUser.name, req.body?.reason, req.freshUser, req.body)
       );
       logPayrollAction(req, actionType, String(periodId), `${actionType} kỳ lương #${periodId}${req.body?.reason ? ` — Lý do: ${req.body.reason}` : ''}`);
       res.json({ ok: true, item: updated });
     } catch (err) { sendCatchError(res, err, `payroll${path.replace(':id', req.params.id)}`); }
   });
 }
-periodTransitionRoute('/periods/:id/submit', [requireManage, kpiRoutes.freshGate('DRAFT', 'vui lòng bấm Tính Lương lại trước khi gửi duyệt')], async (p, u, n) => {
+periodTransitionRoute('/periods/:id/submit', [requireManage, kpiRoutes.freshGate('DRAFT', 'vui lòng bấm Tính Lương lại trước khi gửi duyệt')], async (p, u, n, reason, actor, body) => {
   const payslips = (await getAllForCollection('payslips')).filter(s => s.periodId === p.id);
-  return payroll.applySubmitForApproval(p, u, n, payslips);
+  return payroll.applySubmitForApproval(p, u, n, payslips, body?.confirmLongLeave);
 }, false, 'SUBMIT');
 periodTransitionRoute('/periods/:id/approve', [(req, res, next) => {
   if (!payroll.canApprovePayroll(req.freshUser)) return res.status(403).json({ error: 'Bạn không có quyền duyệt kỳ lương' });

@@ -2302,6 +2302,17 @@ router.post('/trainingRegistrations/:id/set-result', async (req, res) => {
   }
 });
 
+// Bài thi quá giờ hoặc không rõ giờ bắt đầu: người quản lý lớp công nhận hay không công nhận (v33.24).
+router.post('/trainingRegistrations/:id/review-time', async (req, res) => {
+  const itemId = Number(req.params.id);
+  if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
+  try {
+    const { freshUser } = await getFreshUser(req), reg = (await getAllForCollection('trainingRegistrations')).find(r => r.id === itemId), cls = reg && (await getAllForCollection('trainingClasses')).find(c => c.id === reg.classId);
+    if (!cls) throw new HttpError(404, 'Không tìm thấy đăng ký hoặc lớp học');
+    res.json({ ok: true, item: await withLockedRecordForCollection('trainingRegistrations', itemId, (item) => recordActions.reviewTrainingTime(req.body, freshUser, item, cls)) });
+  } catch (err) { handleError(res, `trainingRegistrations/${req.params.id}/review-time`, err); }
+});
+
 // POST /api/records/trainingClasses/:id/bulk-register — nhân sự (người tạo lớp) hoặc Admin thêm HÀNG
 // LOẠT học viên vào 1 lớp cùng lúc (dropdown chọn từng người, hoặc theo danh sách đọc từ file Excel —
 // cả 2 cách client đều gửi lên đúng { usernames: [...] }). Khoá theo classId trong SUỐT lúc đọc-kiểm
@@ -2554,9 +2565,12 @@ router.post('/trainingClasses/:id/submit-test', async (req, res) => {
       // (gradingStatus 'COMPLETE', hành vi giữ NGUYÊN 100% như trước tính năng này). Có câu Nghị Luận thì
       // đăng ký (reg) GIỮ NGUYÊN 'REGISTERED' — chưa có kết quả — cho tới khi chấm tay xong (xem route
       // .../submissions/:id/grade-essay bên dưới, gọi applyAutoGradedTestResult() lúc đó).
-      const updatedReg = graded.gradingStatus === 'COMPLETE'
-        ? await withLockedRecordForCollection('trainingRegistrations', reg.id, (item) =>
-            recordActions.applyAutoGradedTestResult(item, graded))
+      const timeFlag = recordActions.trainingTimeFlag(timing);
+      const updatedReg = graded.gradingStatus === 'COMPLETE' || timeFlag
+        ? await withLockedRecordForCollection('trainingRegistrations', reg.id, (item) => {
+            if (timeFlag) item.timeFlag = timeFlag;
+            return graded.gradingStatus === 'COMPLETE' ? recordActions.applyAutoGradedTestResult(item, graded) : item;
+          })
         : reg;
 
       return { submission: insertedSubmission, registration: updatedReg };
@@ -4768,6 +4782,7 @@ async function syncLaborContractOnHrTaskEvent(hrProcessItem, taskId, actorUser, 
     }
   } catch (err) {
     console.error(`${routeLabel}: lỗi đồng bộ Hợp Đồng Lao Động:`, err.message);
+    return 'Việc đã ghi xong nhưng hợp đồng lao động chưa cập nhật được. Vui lòng kiểm tra và làm tay ở màn Hợp Đồng Lao Động.';
   }
 }
 
@@ -5202,9 +5217,10 @@ router.post('/hrProcesses/:id/delete', async (req, res) => {
   if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
   try {
     const { freshUser } = await getFreshUser(req);
+    const contracts = await getAllForCollection('laborContracts'), profiles = (await getAppDataValue('employeeProfiles')) || [];
     const preList = await getAllForCollection('hrProcesses');
     const preItem = preList.find(p => p.id === itemId);
-    await deleteRecordForCollection('hrProcesses', itemId, (item) => { assertHrProcessDeletePermission(freshUser, preItem); assertNoEndPlan(item); }, { username: freshUser.username, name: freshUser.name });
+    await deleteRecordForCollection('hrProcesses', itemId, (item) => { assertHrProcessDeletePermission(freshUser, preItem); assertNoEndPlan(item); laborContract.assertCanDropOnboarding(contracts, item, profiles); }, { username: freshUser.username, name: freshUser.name });
     await cleanupDraftProfileOnOnboardingClosed(preItem, freshUser, req, `hrProcesses/${itemId}/delete`);
     if (preItem?.status === 'IN_PROGRESS') await employmentEnd.reopenIfLocked(preItem, freshUser.username, true);
     await cleanupLaborContractOnOnboardingClosed(preItem, freshUser, req, `hrProcesses/${itemId}/delete`);
@@ -5220,17 +5236,21 @@ router.post('/hrProcesses/:id/complete-task', async (req, res) => {
   if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
   try {
     const { freshUser, users } = await getFreshUser(req);
-    let result = await withLockedRecordForCollection('hrProcesses', itemId, employmentEnd.withPlan((item) =>
-      recordActions.completeHrTask(freshUser, item, req.body, users), freshUser));
+    const contracts = req.body?.decision ? await getAllForCollection('laborContracts') : [];
+    let result = await withLockedRecordForCollection('hrProcesses', itemId, employmentEnd.withPlan((item) => {
+      const done = recordActions.completeHrTask(freshUser, item, req.body, users);
+      if (item.tasks.find(t => t.taskId === Number(req.body?.taskId))?.templateId === 15) laborContract.assertCanDecideProbation(contracts, done, req.body.decision);
+      return done;
+    }, freshUser));
     await syncEmployeeProfileOnHrCompletion(result, `hrProcesses/${itemId}/complete-task`);
-    await syncLaborContractOnHrTaskEvent(result, req.body?.taskId, freshUser, `hrProcesses/${itemId}/complete-task`);
+    const contractError = await syncLaborContractOnHrTaskEvent(result, req.body?.taskId, freshUser, `hrProcesses/${itemId}/complete-task`);
     await syncLeaveBalanceOnOnboardingCompletion(result, `hrProcesses/${itemId}/complete-task`);
     await syncLeavePayoutInfoOnSettlementTask(result, req.body?.taskId, `hrProcesses/${itemId}/complete-task`);
     result = (await employmentEnd.advance('hrProcesses', result)).item;
     // Huỷ ticket Hỗ Trợ IT tự sinh còn mở của chính task vừa hoàn thành trực tiếp — xem
     // cleanupSettledTaskItTickets() ở trên.
     await cleanupSettledTaskItTickets(result, freshUser, req, `hrProcesses/${itemId}/complete-task`);
-    res.json({ ok: true, item: redactHrProcess(req.freshUser, result) });
+    res.json({ ok: true, item: redactHrProcess(req.freshUser, result), warning: contractError || null });
   } catch (err) {
     handleError(res, `hrProcesses/${req.params.id}/complete-task`, err);
   }
@@ -5274,8 +5294,12 @@ router.post('/hrProcesses/:id/cancel', async (req, res) => {
   if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
   try {
     const { freshUser } = await getFreshUser(req);
-    const result = await withLockedRecordForCollection('hrProcesses', itemId, (item) =>
-      recordActions.cancelHrProcess(freshUser, item, req.body)).then(x => employmentEnd.reopenIfLocked(x, freshUser.username));
+    const contracts = await getAllForCollection('laborContracts'), profiles = (await getAppDataValue('employeeProfiles')) || [];
+    const result = await withLockedRecordForCollection('hrProcesses', itemId, (item) => {
+      const done = recordActions.cancelHrProcess(freshUser, item, req.body);
+      laborContract.assertCanDropOnboarding(contracts, item, profiles);
+      return done;
+    }).then(x => employmentEnd.reopenIfLocked(x, freshUser.username));
     // Dọn hồ sơ nhân sự còn ở trạng thái Nháp đã đặt chỗ lúc tạo quy trình — xem
     // cleanupDraftProfileOnOnboardingClosed() ở trên.
     const draftProfileRemoved = await cleanupDraftProfileOnOnboardingClosed(result, freshUser, req, `hrProcesses/${itemId}/cancel`);
@@ -6841,7 +6865,8 @@ router.post('/hrProcesses/:id/terminate-probation', async (req, res) => {
 router.post('/laborContracts/:id/delete', (req, res) => deleteWithGuard(req, res, 'laborContracts', (freshUser, item) => {
   assertContractManage(freshUser);
   laborContract.assertNotSelfDecidingLaborContract(freshUser, item);
-  assertNoEndPlan(item);
+  // Hợp đồng đã có hiệu lực là chứng từ của lương, thâm niên, báo cáo: không xoá (v33.24).
+  if (item.status !== 'DRAFT') throw new HttpError(409, 'Chỉ xoá được hợp đồng Nháp. Hợp đồng đã có hiệu lực thì dùng "Đóng Hợp Đồng" hoặc sửa thông tin');
 }));
 
 // ===================== NHÂN SỰ > Công & Phép (Đợt 3/4 — xem lib/attendance.js) =====================
