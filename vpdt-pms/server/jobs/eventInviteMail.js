@@ -3,7 +3,7 @@
 'use strict';
 const inv = require('../lib/eventInvite');
 const { getAppDataValue } = require('../lib/appData');
-const { getAllForCollection, withLockedRecordForCollection } = require('../lib/recordStore');
+const { getUpcomingEvents, withLockedRecordForCollection } = require('../lib/recordStore');
 const { sendMail, resolveEncryption, resolveGraphOption, resolveEwsOption, buildReminderEmailLink, buildReminderEmailUrl } = require('../lib/mailer');
 const { buildNotificationEmailHtml } = require('../lib/emailTemplate');
 const { decryptSecret } = require('../lib/emailCrypto');
@@ -22,8 +22,8 @@ async function mailOptions() {
 }
 
 // Trả về danh sách người còn phải gửi lại (gửi lỗi); rỗng là xong.
-async function deliver(kind, item, job, users, options) {
-  const cfg = inv.KINDS[kind], msg = inv.message(kind, job.type, item, users);
+async function deliver(kind, item, job, users, options, now) {
+  const cfg = inv.KINDS[kind], msg = inv.message(kind, job.type, item, users, now);
   const people = job.to.map(u => users.find(x => x.username === u)).filter(u => u && u.active !== false);
   if (!job.tries) await notifyUsers(people.map(u => u.username), 'EVENT', msg.bell.title, msg.bell.text, `/${cfg.tab}`).catch(e => console.error('⛔ [Lịch họp, lịch xe] Không tạo được thông báo:', e.message));
   if (!options) return [];
@@ -56,25 +56,31 @@ async function runEventInviteMail(now = Date.now()) {
   try {
     let users = null, options;
     for (const kind of Object.keys(inv.KINDS)) {
-      for (const row of await getAllForCollection(kind)) {
+      const due = (row) => (row?.invite?.out || []).some(j => !(j.next > now));
+      const rows = (await getUpcomingEvents(kind, now)).filter(row => due(row) || inv.plan(kind, row, now));
+      if (!rows.length) continue;
+      if (!users) { users = (await getAppDataValue('users')) || []; options = await mailOptions(); }
+      const one = async (row) => {
         try {
-          if (!row?.invite?.out?.length && !inv.plan(kind, row, now)) continue;
-          if (!users) { users = (await getAppDataValue('users')) || []; options = await mailOptions(); }
           // Tính lại trên bản đang khoá: lịch có thể vừa đổi sau lúc đọc danh sách.
           const item = await withLockedRecordForCollection(kind, row.id, (it) => { const p = inv.plan(kind, it, now); if (p) it.invite = p.invite; return it; });
-          for (const job of [...(item.invite?.out || [])]) {
-            // Lời nhắc hoặc lời mời gửi lỗi mà đã quá giờ thì bỏ, gửi nữa chỉ gây rối.
-            const late = job.tries > 0 && inv.vnTime(item.startTime) <= now, again = late ? [] : await deliver(kind, item, job, users, options);
+          for (const job of (item.invite?.out || []).filter(j => !(j.next > now))) {
+            // Gửi lại mà lịch đã đổi trạng thái, đổi giờ hoặc đã qua giờ thì bỏ, gửi nữa chỉ gây rối.
+            const to = job.tries ? (inv.vnTime(item.startTime) <= now ? [] : inv.stillFor(kind, item, job)) : job.to;
+            const again = to.length ? await deliver(kind, item, { ...job, to }, users, options, now) : [];
             const key = JSON.stringify(job);
             await withLockedRecordForCollection(kind, row.id, (it) => {
               const out = [...(it.invite?.out || [])], i = out.findIndex(x => JSON.stringify(x) === key);
-              if (i >= 0) { if (again.length && job.tries + 1 < inv.MAX_TRIES) out[i] = { ...job, to: again, tries: job.tries + 1 }; else out.splice(i, 1); it.invite.out = out; }
+              if (i >= 0) { if (again.length && job.tries + 1 < inv.MAX_TRIES) out[i] = { ...job, to: again, tries: job.tries + 1, next: now + Math.min(2 ** job.tries, 30) * 60000 - 5000 }; else out.splice(i, 1); it.invite.out = out; }
               return it;
             });
             sent++;
           }
         } catch (err) { console.error(`⛔ [Lịch họp, lịch xe] ${kind} ${row?.code || row?.id}:`, err.message); }
-      }
+      };
+      // Bốn lịch một lúc: một lịch đông người hoặc máy chủ mail chậm không làm trễ lời nhắc của lịch khác.
+      let next = 0;
+      await Promise.all(Array.from({ length: 4 }, async () => { while (next < rows.length) await one(rows[next++]); }));
     }
   } catch (err) { console.error('⛔ jobs/eventInviteMail:', err.message); } finally { running = false; }
   return sent;

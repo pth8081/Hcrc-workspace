@@ -41,6 +41,13 @@ const eq = (a, b, m) => assertEqual(JSON.stringify(a), JSON.stringify(b), m);
     await page.evaluate(() => editMeeting(DB.meetings[0].id));
     eq(await page.evaluate(() => readEventPeople('meetingParticipants')), ['BL1002', 'BL1003', 'BL1004'], 'người'); await page.evaluate(() => closeMeetingForm());
   });
+  await run('Người được mời ở phòng khác thấy lịch trong danh sách, người ngoài thì không', async () => {
+    const see = (u) => page.evaluate((x) => { const me = currentUser; currentUser = DB.users.find(z => z.username === x); renderMeetings(); const t = document.getElementById('meetingSection').innerText.includes('Giao ban tuần'); currentUser = me; renderMeetings(); return t; }, u);
+    eq([await see('BL1002'), await see('BL1005')], [true, false], 'thấy');
+  });
+  await run('Biểu Mẫu đặt Người Tham Gia là bắt buộc thì để trống không gửi được', async () => {
+    eq(await page.evaluate(() => { window.__alert = ''; const el = document.getElementById('meetingParticipants'); renderEventPeople('meetingParticipants', []); el.required = true; const r = eventPeopleMissing('meetingParticipants'); el.required = false; return [r, window.__alert.includes('Người Tham Gia')]; }), [true, true], 'chặn');
+  });
   await run('Đăng ký xe: chọn người tham gia, số lượng tự điền, gửi kèm danh sách', async () => {
     await page.evaluate(async () => { await switchTab('car'); }); await page.locator('[data-form-tabs="car"] button', { hasText: 'Tạo Mới' }).click();
     await pick('#carParticipants', 'châu'); await pick('#carParticipants', 'BL1004');

@@ -8,7 +8,7 @@ const KINDS = {
   meetings: { tab: 'meeting', module: 'MEETING', leadMinutes: 15, what: 'Lịch họp', verb: 'họp' },
   carRegs: { tab: 'car', module: 'CAR', leadMinutes: 30, what: 'Lịch xe', verb: 'xe khởi hành' }
 };
-const MAX_PEOPLE = 200, MAX_TRIES = 5;
+const MAX_PEOPLE = 200, MAX_TRIES = 20;
 
 // Giờ trên form là giờ Việt Nam, không kèm múi giờ: ghi rõ +07:00 để không phụ thuộc múi giờ máy chủ.
 function vnTime(s) {
@@ -47,9 +47,12 @@ function plan(kind, item, now) {
   const others = (l) => l.filter(u => u !== item.creator), mails = [], add = (type, to) => { if (to.length) mails.push({ type, to }); };
   let next = invite.last || null;
   if (state === 'GONE') {
-    // Người đặt lịch đã nhận email huỷ/từ chối (kèm lý do) từ luồng duyệt sẵn có.
-    if (last) { add('CANCELLED', others(last.people)); next = { ...last, state }; }
-  } else if (state !== 'HOLD') {
+    // Huỷ phòng họp, từ chối xe: người đặt đã nhận email từ luồng duyệt sẵn có. Huỷ chuyến xe thì chưa ai báo, trừ khi chính họ huỷ.
+    const tellCreator = kind === 'carRegs' && item.status === 'CANCELLED' && item.cancelledBy !== item.creator;
+    if (last) { add('CANCELLED', tellCreator ? last.people : others(last.people)); next = { ...last, state }; }
+  } else if (state === 'HOLD') {
+    if (last && !last.held) next = { ...last, held: true }; // phiếu xe đang duyệt lại: lúc duyệt xong người đặt có email duyệt rồi
+  } else {
     if (!last) {
       // Hồ sơ đặt trước bản 33.31 (không có mục người tham gia) thì chỉ được nhắc trước giờ, không báo lại từ đầu.
       if (Array.isArray(item.participants)) { add('INVITED', state === 'OK' ? others(people) : people); next = { state, ...facts, people }; }
@@ -57,19 +60,42 @@ function plan(kind, item, now) {
       const changed = FACTS.some(k => last[k] !== facts[k]), stay = people.filter(u => last.people.includes(u));
       add('INVITED', people.filter(u => !last.people.includes(u)));
       add('REMOVED', others(last.people.filter(u => !people.includes(u))));
-      if (changed) add('CHANGED', stay); else if (state === 'OK' && last.state !== 'OK') add('CONFIRMED', others(stay));
+      if (changed) add('CHANGED', last.held ? others(stay) : stay); else if (state === 'OK' && last.state !== 'OK') add('CONFIRMED', others(stay));
       // Sửa nội dung nhỏ khiến lịch chờ duyệt lại nhưng giờ và phòng như cũ: giữ dấu đã xác nhận để không báo hai lần.
       const keep = !changed && last.state === 'OK';
-      if (changed || people.join() !== last.people.join() || (!keep && last.state !== state)) next = { state: keep ? 'OK' : state, ...facts, people };
+      if (changed || last.held || people.join() !== last.people.join() || (!keep && last.state !== state)) next = { state: keep ? 'OK' : state, ...facts, people };
     }
   }
   let reminded = invite.reminded;
-  if (state === 'OK' && now >= start - KINDS[kind].leadMinutes * 60000 && reminded !== item.startTime) { add('REMIND', people); reminded = item.startTime; }
+  // Vừa báo xong trong lượt này (đặt hoặc duyệt sát giờ) thì không nhắc thêm một email nữa.
+  if (state === 'OK' && now >= start - KINDS[kind].leadMinutes * 60000 && reminded !== item.startTime) { const told = new Set(mails.flatMap(m => m.to)); add('REMIND', people.filter(u => !told.has(u))); reminded = item.startTime; }
   if (!mails.length && next === (invite.last || null)) return null;
-  return { mails, invite: { ...invite, last: next, ...(reminded ? { reminded } : {}), out: [...(invite.out || []), ...mails.map(m => ({ ...m, tries: 0 }))] } };
+  return { mails, invite: { ...invite, last: next, ...(reminded ? { reminded } : {}), out: [...(invite.out || []), ...mails.map(m => ({ ...m, tries: 0, start: item.startTime }))] } };
 }
 
-function message(kind, type, item, users) {
+// Việc gửi lại (lần trước lỗi) còn đúng với lịch lúc này không, và còn những ai cần nhận.
+function stillFor(kind, item, job) {
+  const state = stateOf(kind, item), people = new Set([item.creator, ...(item.participants || [])]);
+  if (job.type === 'CANCELLED') return state === 'GONE' ? job.to : [];
+  if (job.type === 'REMOVED') return state === 'GONE' ? [] : job.to.filter(u => !people.has(u));
+  if (state === 'GONE' || state === 'HOLD' || (state === 'WAIT' && ['CONFIRMED', 'REMIND'].includes(job.type)) || (job.type === 'REMIND' && job.start !== item.startTime)) return [];
+  return job.to.filter(u => people.has(u));
+}
+// Đổi hoặc xoá tên đăng nhập (newName null): sửa cả danh sách người tham gia lẫn dấu đã báo, để không gửi nhầm người hay báo "thay đổi".
+function renameUser(item, oldName, newName) {
+  if (!item.participants?.includes(oldName) && !item.invite) return item;
+  const swap = (l) => [...new Set((l || []).map(u => (u === oldName ? newName : u)).filter(Boolean))], next = { ...item };
+  if (item.participants) next.participants = swap(item.participants);
+  if (item.invite) {
+    const last = item.invite.last;
+    next.invite = { ...item.invite, out: (item.invite.out || []).map(j => ({ ...j, to: swap(j.to) })) };
+    if (last) next.invite.last = { ...last, people: swap(last.people), extra: String(last.extra || '').split('|').map(x => (x === oldName ? newName || '' : x)).join('|') };
+  }
+  return JSON.stringify(next) === JSON.stringify(item) ? item : next;
+}
+const renameRoom = (item, oldName, newName) => (item.room !== oldName ? item : { ...item, room: newName, ...(item.invite?.last?.place === oldName ? { invite: { ...item.invite, last: { ...item.invite.last, place: newName } } } : {}) });
+
+function message(kind, type, item, users, now = Date.now()) {
   const cfg = KINDS[kind], nameOf = (u) => (users || []).find(x => x.username === u)?.name || u, waiting = stateOf(kind, item) === 'WAIT';
   const title = kind === 'meetings' ? item.title : `Đi ${item.destination || ''}`;
   const head = {
@@ -78,7 +104,7 @@ function message(kind, type, item, users) {
     CHANGED: ['warning', `✏️ ${cfg.what} thay đổi${waiting ? ' (chờ duyệt lại)' : ''}`, 'Lịch vừa thay đổi, vui lòng xem thông tin mới bên dưới.'],
     CANCELLED: ['danger', `❌ ${cfg.what} đã huỷ`, 'Lịch này không còn hiệu lực.'],
     REMOVED: ['warning', `${cfg.what}: không cần tham gia`, 'Anh/chị không còn trong danh sách người tham gia lịch này.'],
-    REMIND: ['info', `⏰ Sắp đến giờ ${cfg.verb}`, `Còn khoảng ${cfg.leadMinutes} phút nữa.`]
+    REMIND: ['info', `⏰ Sắp đến giờ ${cfg.verb}`, `Còn khoảng ${Math.max(1, Math.round((vnTime(item.startTime) - now) / 60000))} phút nữa.`]
   }[type];
   const lines = kind === 'meetings'
     ? [`Chủ đề: ${item.title || ''}`, `Phòng: ${item.room || ''}`, `Thời gian: ${showTime(item.startTime)} đến ${showTime(item.endTime)}`]
@@ -95,4 +121,4 @@ function message(kind, type, item, users) {
   };
 }
 
-module.exports = { KINDS, MAX_TRIES, vnTime, cleanParticipants, isParticipant, plan, message };
+module.exports = { KINDS, MAX_TRIES, vnTime, cleanParticipants, isParticipant, plan, stillFor, renameUser, renameRoom, message };

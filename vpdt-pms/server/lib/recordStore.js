@@ -1738,6 +1738,15 @@ async function queryRecordsWithParticipants(collection) {
   return result.recordset.map(toRecord);
 }
 
+// Lịch họp, lịch xe chưa tới giờ (jobs/eventInviteMail.js đọc mỗi phút): lọc ở SQL, không kéo cả lịch đã qua về. startTime là giờ Việt Nam dạng YYYY-MM-DDTHH:mm.
+// Không dùng JSON_VALUE vì cần SQL Server 2016 trở lên, dự án chưa chỗ nào đòi mức đó.
+async function getUpcomingEvents(collection, now) {
+  const pool = await getPool(), req = pool.request();
+  req.input('from', sql.NVarChar(16), new Date(now + 7 * 3600000).toISOString().slice(0, 16));
+  const result = await req.query(`SELECT Payload FROM ${dedicatedTableName(collection)} WHERE CHARINDEX(N'"startTime":"', Payload) > 0 AND SUBSTRING(Payload, CHARINDEX(N'"startTime":"', Payload) + 13, 16) COLLATE Latin1_General_BIN2 >= @from`);
+  return result.recordset.map(toRecord);
+}
+
 async function getForCollectionByColumnCached(collection, column, value) {
   const key = `${collection}::${column}::${value}`;
   const hit = collectionByColumnCache.get(key);
@@ -2044,7 +2053,7 @@ module.exports = {
   MIGRATED_COLLECTIONS,
   CODE_SEQ_SUFFIX_RE, computeNextSeqForPrefix, isUniqueConstraintViolation,
   getAllRecords, insertRecord, insertRecordsBatch, withLockedRecordById, deleteRecordById, replaceRecordsInCollection,
-  getAllForCollection, getAllForCollectionCached, getForCollectionByColumnCached, getForCollectionByDeptCached, getForCollectionByUsernameCached, invalidateCollectionCache, createForCollection, createForCollectionSerialized, withAppLock, withLockedRecordForCollection, deleteRecordForCollection,
+  getAllForCollection, getAllForCollectionCached, getUpcomingEvents, getForCollectionByColumnCached, getForCollectionByDeptCached, getForCollectionByUsernameCached, invalidateCollectionCache, createForCollection, createForCollectionSerialized, withAppLock, withLockedRecordForCollection, deleteRecordForCollection,
   renameFieldValueInCollection,
   moveRecordToTrash, getTrashItems, getTrashItemCollection, getAllTrashItemsCached, restoreTrashItem, restoreTrashItemWithFamily, familyRootId, permanentlyDeleteTrashItem,
   collectRecordFileUrls, unlinkUnreferencedUploads, sweepOrphanedUploads,

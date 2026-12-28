@@ -35,6 +35,7 @@ async function submitCarReq(e) {
   if (routePoints.length < 2) {
     return alert('Vui lòng nhập ít nhất Điểm xuất phát và 1 điểm đến!');
   }
+  if (eventPeopleMissing('carParticipants')) return;
   if (DB.carRegs.some(c => c.code === code)) {
     return alert('Mã phiếu đăng ký xe đã tồn tại!');
   }

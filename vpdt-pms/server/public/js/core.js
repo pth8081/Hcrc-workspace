@@ -15846,10 +15846,11 @@ function renderPeopleMultiSelect(containerId, candidates, initialSelected, check
 }
 // Ô "Người Tham Gia" của Đặt Phòng Họp, Đăng Ký Xe (v33.31). countId: ô số lượng, tự điền bằng số người chọn cộng người đặt;
 // người dùng đã tự sửa số thì không ghi đè.
-function renderEventPeople(containerId, selected, countId) {
+// owner: người đặt lịch (mặc định là người đang nhập), luôn được báo nên không cần chọn.
+function renderEventPeople(containerId, selected, countId, owner = currentUser?.username) {
   const box = document.getElementById(containerId);
   if (!box) return;
-  renderPeopleMultiSelect(containerId, (DB.users || []).filter(u => u?.active !== false && u.username !== currentUser?.username), selected || [], '', {});
+  renderPeopleMultiSelect(containerId, (DB.users || []).filter(u => u?.active !== false && u.username !== owner), selected || [], '', {});
   const search = box.querySelector('[data-pms-search]'), draw = box._pmsRenderChips, count = document.getElementById(countId);
   search.placeholder = 'Gõ tên, tài khoản (mã nhân viên) hoặc phòng ban để tìm...';
   let auto = selected?.length ? String(selected.length + 1) : '';
@@ -15861,6 +15862,12 @@ function renderEventPeople(containerId, selected, countId) {
   };
 }
 const readEventPeople = (containerId) => [...(document.getElementById(containerId)?._pmsSelected || [])];
+// Admin đặt "Bắt buộc" cho ô này ở Biểu Mẫu: ô không phải <input> nên tự kiểm.
+function eventPeopleMissing(containerId) {
+  if (!document.getElementById(containerId)?.required || readEventPeople(containerId).length) return false;
+  alert('⛔ Vui lòng chọn Người Tham Gia.');
+  return true;
+}
 const eventPeopleNames = (item) => (item?.participants || []).map(u => (DB.users || []).find(x => x.username === u)?.name || u);
 function eventPeopleHTML(item) {
   const n = eventPeopleNames(item);

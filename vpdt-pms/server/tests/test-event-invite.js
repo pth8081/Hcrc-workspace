@@ -8,7 +8,7 @@ const U = (username, name, dept, x = {}) => ({ username, name, dept, email: `${u
 const users = [U('an', 'An', 'KD'), U('binh', 'Bình', 'KT'), U('chau', 'Châu', 'NS'), U('khoa', 'Khoa', 'NS', { active: false }), U('nomail', 'Không Mail', 'NS', { email: '' }), U('tat', 'Tắt Mail', 'NS', { notifyEmailModules: { MEETING: false } }), U('lai', 'Lái', 'HC')];
 stub('lib/appData.js', { getAppDataValue: async (k) => (k === 'users' ? users : k === 'emailConfig' ? cfg : null) });
 stub('lib/recordStore.js', {
-  getAllForCollection: async (c) => JSON.parse(JSON.stringify(DB[c])),
+  getUpcomingEvents: async (c, now) => JSON.parse(JSON.stringify(DB[c].filter(x => new Date(`${x.startTime}:00+07:00`) >= now))), renameFieldValueInCollection: async (c, fn) => { if (DB[c]) DB[c] = DB[c].map(fn); },
   withLockedRecordForCollection: async (c, id, fn) => { const i = DB[c].findIndex(x => x.id === id), next = await fn(JSON.parse(JSON.stringify(DB[c][i]))); DB[c][i] = JSON.parse(JSON.stringify(next)); return next; }
 });
 stub('lib/systemLogStore.js', { insertSystemLog: async (l) => { logs.push(l); } });
@@ -75,15 +75,41 @@ const eq = (a, b, m) => assertEqual(JSON.stringify(a), JSON.stringify(b), m);
     DB.carRegs[0].assignedPlate = '30A-2'; eq(await tick(), [['Lịch xe thay đổi', 'an,binh']], 'đổi xe');
     DB.carRegs[0].status = 'IN_PROGRESS';
     eq(await tick(at('2027-01-05T13:29')), [], 'chưa tới'); eq(await tick(at('2027-01-05T13:30')), [['Sắp đến giờ xe khởi hành', 'an,binh']], 'nhắc');
-    DB.carRegs[0].status = 'CANCELLED'; eq(await tick(), [['Lịch xe đã huỷ', 'binh']], 'huỷ');
+    Object.assign(DB.carRegs[0], { status: 'CANCELLED', cancelledBy: 'an' }); eq(await tick(), [['Lịch xe đã huỷ', 'binh']], 'tự huỷ');
+    reset([], [C({ status: 'APPROVED' })]); await tick(); Object.assign(DB.carRegs[0], { status: 'CANCELLED', cancelledBy: 'sep' }); eq(await tick(), [['Lịch xe đã huỷ', 'an,binh']], 'người khác huỷ thì báo cả người đặt');
   });
   await run('Xe bị từ chối khi chưa báo ai thì không làm phiền người tham gia', async () => { reset([], [C({ status: 'REJECTED' })]); eq(await tick(), [], 'im'); });
-  await run('Gửi lỗi: chỉ gửi lại cho người lỗi, tối đa 5 lần, chuông chỉ một lần', async () => {
+  await run('Gửi lỗi: chỉ gửi lại cho người lỗi, giãn cách tăng dần, chuông chỉ một lần', async () => {
     reset([M()]); failFor = new Set(['binh@x.vn']); await tick();
     eq(DB.meetings[0].invite.out.map(o => [o.to, o.tries]), [[['binh'], 1]], 'còn lại Bình');
-    await tick(); eq([mails.length, bells.length], [1, 0], 'gửi lại, không chuông');
-    for (let i = 0; i < 5; i++) await tick();
-    eq(DB.meetings[0].invite.out, [], 'thôi sau 5 lần');
+    await tick(T0 + 30000); eq(mails.length, 0, 'chưa tới lượt gửi lại');
+    await tick(T0 + 60000); eq([mails.length, bells.length], [1, 0], 'gửi lại, không chuông');
+    let n = 0; for (let t = 2; t < 350; t++) n += (await tick(T0 + t * 60000)).length;
+    assert(n > 5 && n < 20, `giãn cách tăng dần: ${n} lần trong gần 6 giờ`);
+    failFor = new Set(); await tick(at('2027-01-05T13:59')); eq(DB.meetings[0].invite.out, [], 'mail chạy lại thì gửi được, hết hàng đợi');
+  });
+  await run('Gửi lại mà lịch đã huỷ hoặc người đó đã được bỏ khỏi danh sách thì thôi, không gửi thư sai', async () => {
+    reset([M()]); failFor = new Set(['binh@x.vn', 'chau@x.vn']); await tick(); failFor = new Set(); DB.meetings[0].status = 'CANCELLED';
+    eq(await tick(T0 + 60000), [['Lịch họp đã huỷ', 'binh,chau']], 'chỉ thư huỷ');
+    reset([M()]); failFor = new Set(['binh@x.vn']); await tick(); failFor = new Set(); DB.meetings[0].participants = ['chau'];
+    eq((await tick(T0 + 60000)).map(x => x[1]), ['binh'], 'chỉ báo không cần tham gia');
+  });
+  await run('Xe duyệt lại sau khi đổi lộ trình: người đặt chỉ có email duyệt sẵn, người tham gia được báo thay đổi', async () => {
+    reset([], [C({ status: 'APPROVED' })]); await tick(); Object.assign(DB.carRegs[0], { status: 'PENDING', destination: 'HN → QN' }); eq(await tick(), [], 'đang duyệt lại');
+    DB.carRegs[0].status = 'APPROVED'; eq(await tick(), [['Lịch xe thay đổi', 'binh']], 'duyệt lại');
+    DB.carRegs[0].assignedPlate = '30B'; eq(await tick(), [['Lịch xe thay đổi', 'an,binh']], 'đổi xe thì báo cả người đặt');
+  });
+  await run('Đặt hoặc duyệt sát giờ: người vừa được báo không nhận thêm thư nhắc; số phút còn lại đúng thực tế', async () => {
+    reset([M({ status: 'APPROVED' })]); eq(await tick(at('2027-01-05T13:55')), [['Lịch họp', 'binh,chau'], ['Sắp đến giờ họp', 'an']], 'mỗi người một thư'); eq(await tick(at('2027-01-05T13:56')), [], 'không nhắc thêm');
+    const old = M({ status: 'APPROVED' }); delete old.participants; reset([old]); await tick(at('2027-01-05T13:53')); assert(mails[0].text.includes('Còn khoảng 7 phút'), mails[0].text);
+  });
+  await run('Đổi tên phòng, đổi hoặc xoá tên đăng nhập: cập nhật danh sách, không gửi email "thay đổi" cho cả lịch', async () => {
+    const r = require('../lib/catalogRename');
+    reset([M({ status: 'APPROVED' })], [C({ status: 'APPROVED', assignedDriverUsername: 'lai' })]); await tick();
+    await r.cascadeMeetingRoomRename('A', 'A mới'); users.push(U('binh2', 'Bình', 'KT'), U('lai2', 'Lái', 'HC'));
+    await r.cascadeUsernameChangesToCarDriverAndOfficeReqTech([{ oldValue: 'binh', newValue: 'binh2' }, { oldValue: 'lai', newValue: 'lai2' }], ['chau']);
+    eq([DB.meetings[0].room, DB.meetings[0].participants, DB.carRegs[0].participants, DB.carRegs[0].assignedDriverUsername], ['A mới', ['binh2'], ['binh2'], 'lai2'], 'dữ liệu');
+    eq(await tick(), [], 'không gửi gì');
   });
   await run('Người tự tắt email của phân hệ vẫn có chuông; người chưa khai email được ghi vào nhật ký; tắt gửi email toàn hệ thống vẫn có chuông', async () => {
     reset([M({ participants: ['tat', 'nomail'] })]);

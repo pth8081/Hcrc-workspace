@@ -581,7 +581,7 @@ async function cascadeMixedApprovalRuleJobTitleDept(oldValue, newValue) {
 // SAU KHI ghi thành công key 'meetingRooms' (route đó tự so sánh mảng cũ/mới theo id để tìm ra (các) cặp
 // tên đã đổi rồi gọi hàm này cho từng cặp).
 async function cascadeMeetingRoomRename(oldValue, newValue) {
-  await renameFieldValueInCollection('meetings', (item) => renameSimpleFields(item, ['room'], oldValue, newValue));
+  await renameFieldValueInCollection('meetings', (item) => require('./eventInvite').renameRoom(item, oldValue, newValue));
 }
 
 // So sánh mảng meetingRooms CŨ/MỚI theo `id` để tìm ra (các) cặp (tên cũ -> tên mới) — TÁCH RIÊNG thành
@@ -1471,6 +1471,9 @@ const SINGLE_USERNAME_ASSIGNMENT_FIELDS = [
 ];
 async function cascadeUsernameChangesToCarDriverAndOfficeReqTech(renamed, deletedUsernames) {
   if (!(renamed || []).length && !(deletedUsernames || []).length) return;
+  // Người tham gia lịch họp, lịch xe (v33.31): làm trước khi đổi lái xe để không bị hiểu là đổi lái xe rồi gửi email cho cả chuyến.
+  const { renameUser } = require('./eventInvite'), pairs = [...(renamed || []).map(r => [r.oldValue, r.newValue]), ...(deletedUsernames || []).map(u => [u, null])];
+  for (const collection of ['meetings', 'carRegs']) await renameFieldValueInCollection(collection, (item) => pairs.reduce((it, [a, b]) => renameUser(it, a, b), item));
   for (const { collection, field } of SINGLE_USERNAME_ASSIGNMENT_FIELDS) {
     await renameFieldValueInCollection(collection, (item) => {
       const current = item[field];

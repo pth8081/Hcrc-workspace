@@ -816,6 +816,7 @@ async function submitMeetingReq(e) {
   const equipment = document.getElementById('meetingEquipment').value.trim();
   const agenda = document.getElementById('meetingAgenda').value.trim();
   const participants = readEventPeople('meetingParticipants');
+  if (eventPeopleMissing('meetingParticipants')) return;
 
   // Trùng mã chỉ cần kiểm khi TẠO MỚI — đang Sửa thì đây chính là mã của bản ghi đang sửa, dĩ nhiên
   // "trùng" với chính nó.
@@ -964,7 +965,7 @@ function editMeeting(id) {
   document.getElementById('meetingEndTime').value = m.endTime;
   document.getElementById('meetingEquipment').value = m.equipment || '';
   document.getElementById('meetingAgenda').value = m.agenda || '';
-  renderEventPeople('meetingParticipants', m.participants, 'meetingAttendees');
+  renderEventPeople('meetingParticipants', m.participants, 'meetingAttendees', m.creator);
   prefillDynamicFieldsData('dynamicFieldsContainer_MEETING_ROOM', m.customData);
 
   document.getElementById('meetingEditingBanner')?.classList.remove('hidden');
@@ -1054,7 +1055,7 @@ function renderMeetings() {
   // phải thấy ĐÚNG lịch đó trong bảng mới duyệt được, mirror server (canViewMeeting(), xem
   // lib/recordViewScope.js — đã thêm nhánh tương ứng, nếu không bảng sẽ ẩn mất dòng dù server đã gửi về).
   const canViewMeeting = m => m.dept === currentUser.dept ||
-    m.creator === currentUser.username ||
+    m.creator === currentUser.username || (m.participants || []).includes(currentUser.username) ||
     canDecideMeetingClient(currentUser, m) || canCancelMeeting(currentUser);
 
   const scopedMeetings = DB.meetings.filter(canViewMeeting);

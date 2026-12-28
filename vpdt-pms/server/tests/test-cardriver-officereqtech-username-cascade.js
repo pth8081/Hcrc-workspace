@@ -26,6 +26,7 @@ function stubModule(relPath, exportsObj) {
 let STORE;
 function resetState() {
   STORE = {
+    meetings: [],
     carRegs: [
       { id: 1, status: 'APPROVED', assignedDriverUsername: 'nv_old', assignedDriver: 'Nguyễn Văn Old' },
       { id: 2, status: 'PENDING', assignedDriverUsername: null }, // chưa phân công — không liên quan, phải giữ nguyên
