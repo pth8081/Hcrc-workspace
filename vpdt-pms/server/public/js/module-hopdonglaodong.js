@@ -657,7 +657,7 @@ function toggleHrcTerminationReasonOther() {
 const hrcToday = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 async function cancelHrContractEndPlan(id) {
   if (!confirm('Bỏ lịch chấm dứt? Hợp đồng tiếp tục hiệu lực.')) return;
-  try { const result = await callRecordAction('laborContracts', id, 'cancel-end-plan', {}); hrcApplyUpdate(result.item); openHrContractDetailModal(id); } catch (err) { alert('⛔ ' + err.message); }
+  try { const result = await callRecordAction('laborContracts', id, 'cancel-end-plan', {}); hrcApplyUpdate(result.item); openHrContractDetailModal(id); if (result.warning) alert('⚠️ ' + result.warning); } catch (err) { alert('⛔ ' + err.message); }
 }
 function closeHrContractManual(id) {
   showConfirmModal({

@@ -14,7 +14,8 @@ store.MIGRATED_COLLECTIONS = new Set(['hrProcesses', 'laborContracts', 'leaveReq
 store.createForCollection = store.createForCollectionSerialized = async (c, a, b) => { const rec = await (b || a)(structuredClone(col[c])); rec.id = 1 + Math.max(0, ...col[c].map(r => r.id)); col[c].push(rec); return structuredClone(rec); };
 store.deleteRecordForCollection = async (c, id, check) => { const r = col[c].find(x => x.id === id); if (!r) throw new HttpError(404, 'không có'); await check(structuredClone(r)); col[c] = col[c].filter(x => x !== r); };
 data.getAllAppData = async () => structuredClone(appData);
-let writes = []; const locked = data.withLockedAppDataValue; data.withLockedAppDataValue = (k, fn) => { writes.push(k); return locked(k, fn); };
+let writes = []; const locked = data.withLockedAppDataValue; let fail = null, before = null; data.withLockedAppDataValue = async (k, fn) => { writes.push(k); if (fail?.(k)) throw new Error('mất kết nối'); return locked(k, fn); };
+const lockedRec = store.withLockedRecordForCollection; store.withLockedRecordForCollection = async (c, id, fn) => { if (fail?.(c)) throw new Error('mất kết nối'); const r = await lockedRec(c, id, fn); await before?.(c, id); return r; };
 const ot = require('./_overtimeStoreStub')([]), end = require('../lib/employmentEnd'), ep = require('../lib/employeeProfile'), payroll = require('../lib/payroll');
 const app = express(); app.use(express.json()); app.use('/api/records', require('../routes/records')); app.use('/api/hr-profile', require('../routes/employeeProfile'));
 let port; const api = async (u, method, url, body) => { w.user = structuredClone(appData.users.find(x => x.username === u)); const r = await fetch(`http://127.0.0.1:${port}/api${url}`, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }); return { status: r.status, body: await r.json().catch(() => ({})) }; };
@@ -40,7 +41,7 @@ let ok = 0, bad = 0; const test = async (n, f) => { try { await f(); ok++; conso
     goto('2027-03-20'); await end.runDue(); assert.strictEqual(state(), 'ACTIVE ACTIVE true WAIT_END', 'ngày làm cuối vẫn đang làm');
     goto('2027-03-21'); assert.strictEqual(await end.runDue(), 1); assert.strictEqual(state(), 'INACTIVE TERMINATED false DONE'); assert.strictEqual(ct().terminationDate, '2027-03-20'); assert.strictEqual(user().sessionVersion, 2);
     assert.strictEqual(col.leaveRequests[0].status, 'CANCELLED'); assert.deepStrictEqual(col.shiftRoster.map(r => r.status), ['SCHEDULED', 'SCHEDULED', 'CANCELLED']); assert.deepStrictEqual(ot.rows.map(r => r.status), ['APPROVED', 'CANCELLED']);
-    const before = JSON.stringify([appData, col]); writes = []; assert.strictEqual(await end.runDue(), 0); assert.strictEqual(JSON.stringify([appData, col]), before); assert.deepStrictEqual(writes, [], 'không ghi CSDL khi không có việc');
+    const was = JSON.stringify([appData, col]); writes = []; assert.strictEqual(await end.runDue(), 0); assert.strictEqual(JSON.stringify([appData, col]), was); assert.deepStrictEqual(writes, [], 'không ghi CSDL khi không có việc');
   });
   await test('Offboarding xong đúng ngày cuối: hồ sơ đổi ngay, tài khoản khoá khi hết ngày; xong sau ngày cuối: khoá ngay', async () => {
     reset('2027-03-20', { hrProcesses: [off()], laborContracts: [hd()] }); good(await done()); assert.strictEqual(state(), 'INACTIVE TERMINATED true WAIT_LOCK'); await end.runDue(); assert.strictEqual(user().active, true);
@@ -84,6 +85,52 @@ let ok = 0, bad = 0; const test = async (n, f) => { try { await f(); ok++; conso
   });
   await test('Chấm Dứt Thử Việc (nghỉ ngang): khoá tài khoản khi hết hôm nay, huỷ ca và đơn', async () => {
     reset('2027-03-15', { laborContracts: [hd({ contractType: 'PROBATION', renewalIndex: 0 })], ...work() }); good(await api('hr', 'POST', '/records/laborContracts/1/terminate-probation', { reason: 'nghỉ ngang' })); assert.strictEqual(state(), 'INACTIVE TERMINATED true WAIT_LOCK'); assert.strictEqual(col.leaveRequests[0].status, 'CANCELLED'); goto('2027-03-16'); await end.runDue(); assert.strictEqual(user().active, false);
+  });
+  // ----- Các trường hợp review tìm ra -----
+  const stop = (o = {}, id = 1) => api('hr', 'POST', `/records/laborContracts/${id}/status`, { status: 'TERMINATED', terminationReason: 'x', ...o });
+  // Làm lỗi một lần ghi vào một kho dữ liệu, như mất kết nối CSDL.
+  const failOnce = async (key, fn) => { const err = console.error; let left = 1; fail = (k) => k === key && left-- > 0; console.error = () => {}; try { return await fn(); } finally { fail = null; console.error = err; } };
+  await test('Chỉ định người kế nhiệm làm Offboarding hoàn tất: xử lý như các đường khác', async () => {
+    reset('2027-03-25', { hrProcesses: [off()], laborContracts: [hd()] }); user('nv2').managerUsername = 'nv'; good(await done()); assert.strictEqual(pr().status, 'IN_PROGRESS'); good(await api('hr', 'POST', '/records/hrProcesses/1/assign-successor', { successorUsername: 'hr' })); assert.strictEqual(state(), 'INACTIVE TERMINATED false DONE');
+  });
+  await test('Hẹn chấm dứt một hợp đồng khi còn hợp đồng khác hiệu lực: tới ngày vẫn đang làm', async () => {
+    reset('2027-03-15', { laborContracts: [hd(), hd({ id: 2, code: 'HD2' })], ...work() }); good(await stop({ terminationDate: '2027-03-20' })); goto('2027-03-21'); await end.runDue(); assert.deepStrictEqual([prof().status, ct().status, ct(2).status, user().active, ct().endPlan.state, col.shiftRoster[2].status], ['ACTIVE', 'TERMINATED', 'ACTIVE', true, 'DONE', 'SCHEDULED']);
+  });
+  await test('Lỗi giữa chừng ở bất kỳ bước nào: lượt sau tự làm nốt', async () => {
+    for (const key of ['employeeProfiles', 'users', 'laborContracts', 'hrProcesses', 'leaveRequests', 'shiftRoster']) for (const way of ['offboarding', 'job', 'contract']) {
+      const c = way === 'contract' ? { laborContracts: [hd()], ...work() } : { hrProcesses: [off()], laborContracts: [hd()], ...work() }; reset(way === 'job' ? '2027-03-15' : '2027-03-25', c);
+      if (way === 'offboarding') { const r = await failOnce(key, done); if (r.status !== 200) { assert.strictEqual(pr().status, 'IN_PROGRESS', 'chưa ghi gì thì bấm lại được'); good(await done()); } }
+      else if (way === 'contract') { const r = await failOnce(key, () => stop({ terminationDate: '2027-03-20' })); if (r.status !== 200) { assert.strictEqual(ct().status, 'ACTIVE'); good(await stop({ terminationDate: '2027-03-20' })); } }
+      else { good(await done()); goto('2027-03-25'); await failOnce(key, () => end.runDue()); }
+      await end.runDue(); await end.runDue(); assert.strictEqual(state(), 'INACTIVE TERMINATED false DONE', `${way}/${key}`); assert.deepStrictEqual([col.leaveRequests[0].status, col.shiftRoster[2].status], ['CANCELLED', 'CANCELLED'], `${way}/${key}`);
+    }
+  });
+  await test('Tái tuyển khi Offboarding cũ còn dở: không khoá, làm nốt checklist cũ cũng không thành "Đã nghỉ"', async () => {
+    reset('2027-03-15', { hrProcesses: [off()], laborContracts: [hd()] }); good(await stop({ terminationDate: '2027-03-14' })); assert.strictEqual(user().active, false); good(await api('hr', 'POST', '/hr-profile/by-code/BL1/rehire', { newStartDate: '2027-04-01' })); user().active = true; goto('2027-04-02'); await end.runDue(); assert.strictEqual(user().active, true); good(await done()); assert.deepStrictEqual([prof().status, user().active, pr().endPlan.state], ['ACTIVE', true, 'CANCELLED']);
+  });
+  await test('Đổi tài khoản hoặc đổi mã nhân viên khi đang hẹn: đúng người nghỉ bị khoá, người nhận lại tài khoản cũ không sao', async () => {
+    const relink = () => { ep.relinkAccount(appData.employeeProfiles, 'BL1', 'moi', 'hr', 'hr'); appData.users.push(U('moi')); appData.employeeProfiles.push({ ...ep.defaultProfile('BL9'), username: 'nv', status: 'ACTIVE' }); }, check = (n) => assert.deepStrictEqual([prof().status, user('moi').active, prof('BL9').status, user().active], ['INACTIVE', false, 'ACTIVE', true], n);
+    reset('2027-03-15', { hrProcesses: [off()], laborContracts: [hd()] }); good(await done()); relink(); goto('2027-03-21'); await end.runDue(); check('đã hẹn');
+    reset('2027-03-15', { hrProcesses: [off()], laborContracts: [hd()] }); await end.runDue(); assert.strictEqual(pr().offboardCode, 'BL1'); relink(); goto('2027-03-21'); await end.runDue(); assert.deepStrictEqual([user('moi').active, user().active], [false, true], 'checklist trễ'); good(await done()); check('hoàn tất trễ');
+    const rename = () => { ep.renameEmployeeCode(appData.employeeProfiles, 'BL1', 'BL1A', 'hr'); for (const k of ['hrProcesses', 'laborContracts']) col[k] = col[k].map(x => end.renameCode({ ...x, ...(x.employeeCode === 'BL1' ? { employeeCode: 'BL1A' } : {}) }, 'BL1', 'BL1A')); appData.employeeProfiles.push({ ...ep.defaultProfile('BL1'), username: 'nv2', status: 'ACTIVE' }); };
+    for (const c of [{ hrProcesses: [off()], laborContracts: [hd()] }, { laborContracts: [hd()] }]) { reset('2027-03-15', c); appData.employeeProfiles = appData.employeeProfiles.filter(p => p.username !== 'nv2'); good(await (c.hrProcesses ? done() : stop({ terminationDate: '2027-03-20' }))); rename(); goto('2027-03-21'); await end.runDue(); assert.deepStrictEqual([prof('BL1A').status, user().active, prof('BL1').status, user('nv2').active], ['INACTIVE', false, 'ACTIVE', true]); }
+  });
+  await test('Đã nghỉ qua hợp đồng rồi huỷ hoặc xoá Offboarding thừa: tài khoản vẫn khoá', async () => {
+    for (const act of ['cancel', 'delete']) { reset('2027-03-21', { hrProcesses: [off()], laborContracts: [hd()] }); await end.runDue(); good(await stop({ terminationDate: '2027-03-20' })); good(await api('hr', 'POST', `/records/hrProcesses/1/${act}`, { reason: 'thừa' })); assert.deepStrictEqual([prof().status, user().active], ['INACTIVE', false], act); }
+    reset('2027-03-21', { hrProcesses: [off()], laborContracts: [hd()] }); await end.runDue(); good(await api('hr', 'POST', '/records/hrProcesses/1/delete', {})); assert.strictEqual(user().active, true, 'xoá quy trình tạo nhầm');
+  });
+  await test('Đang có lịch nghỉ thì không xoá được quy trình, hợp đồng; bỏ lịch lúc job đang chạy vẫn được tôn trọng; nhắc lịch còn lại', async () => {
+    for (const day of ['2027-03-15', '2027-03-20']) { reset(day, { hrProcesses: [off()], laborContracts: [hd()] }); good(await done()); assert.strictEqual((await api('hr', 'POST', '/records/hrProcesses/1/delete', {})).status, 409); }
+    reset('2027-03-15', { hrProcesses: [off()], laborContracts: [hd()] }); good(await stop({ terminationDate: '2027-03-20' })); assert.strictEqual((await api('hr', 'POST', '/records/laborContracts/1/delete', {})).status, 409); good(await done()); assert.match(good(await api('hr', 'POST', '/records/hrProcesses/1/cancel-end-plan', { reason: 'ở lại' })).warning, /HD1.*20\/03\/2027/); assert.strictEqual(good(await api('hr', 'POST', '/records/laborContracts/1/cancel-end-plan', {})).warning, null); goto('2027-03-22'); await end.runDue(); assert.deepStrictEqual([prof().status, user().active], ['ACTIVE', true]);
+    reset('2027-03-15', { hrProcesses: [off()], laborContracts: [hd()] }); good(await stop({ terminationDate: '2027-03-20' })); assert.match(good(await api('hr', 'POST', '/records/laborContracts/1/cancel-end-plan', {})).warning, /Offboarding #1/);
+    reset('2027-03-15', { laborContracts: [hd(), hd({ id: 2, code: 'HD2', employeeCode: 'BL2', employeeUsername: 'nv2' })] }); good(await stop({ terminationDate: '2027-03-20' })); good(await stop({ terminationDate: '2027-03-20' }, 2)); goto('2027-03-21'); before = async (k, id) => { if (k === 'laborContracts' && id === 1) { before = null; const c = ct(2); c.endPlan = { ...c.endPlan, state: 'CANCELLED' }; } }; await end.runDue(); assert.deepStrictEqual([prof().status, prof('BL2').status, user('nv2').active], ['INACTIVE', 'ACTIVE', true]);
+  });
+  await test('Đang hẹn nghỉ: tháng 13 vẫn tính, phiếu lương vẫn nhắc nghỉ giữa kỳ, nhân viên không thấy lịch trên hợp đồng của mình', async () => {
+    const slip = () => payroll.computeEmployeePayslip('BL1', { id: 1, periodMonth: 3, periodYear: 2027, status: 'DRAFT' }, { ...structuredClone(col), ...structuredClone(appData) }, payroll.defaultRateConfig()).details.map(d => d.note).join(' ');
+    reset('2027-03-15', { hrProcesses: [off()], laborContracts: [hd()] }); assert.doesNotMatch(slip(), /nghỉ việc ngày/); good(await done()); assert.match(slip(), /nghỉ việc ngày 2027-03-20/);
+    reset('2027-03-15', { laborContracts: [hd()] }); good(await stop({ terminationDate: '2027-03-20' })); assert.match(slip(), /nghỉ việc ngày 2027-03-20/);
+    const { filterLaborContractsForUser: view } = require('../lib/recordViewScope'); const mine = view(col.laborContracts, { username: 'nv', perms: {} })[0]; assert(!mine.endPlan && !JSON.stringify(mine.history).includes('Hẹn')); assert(view(col.laborContracts, { username: 'hr', perms: { hrContractManage: true } })[0].endPlan);
+    reset('2027-12-28', { hrProcesses: [off({ lastWorkingDate: '2027-12-29' })], laborContracts: [hd()] }); good(await done()); const k = require('../lib/payrollKpi').employmentIn(2027, prof(), col.laborContracts, col.hrProcesses); assert.deepStrictEqual([k.why, k.end], [undefined, '2027-12-29']);
   });
   const DEP = (o = {}) => ({ fullName: 'Con A', relationship: 'Con', dateOfBirth: '2020-01-01', deductionFromMonth: '2027-01', ...o }), review = (u, code, o) => api(u, 'POST', `/hr-profile/by-code/${code}/dependents-review`, o);
   await test('Người phụ thuộc tự khai: chờ Nhân Sự, chưa vào hồ sơ và thuế; duyệt, từ chối có lý do, khai lại; không tự duyệt, không tự sửa', async () => {

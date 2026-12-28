@@ -71,7 +71,7 @@ function employmentIn(year, profile, contracts, hrProcesses) {
   const left = uniq(hrProcesses.filter(h => h.processType === 'OFFBOARDING' && h.status === 'COMPLETED' && h.employeeUsername && (h.employeeUsername === profile.username || (profile.accountRelinkHistory || []).some(r => r.oldUsername === h.employeeUsername && String(h.lastWorkingDate) <= relinkDay(r)))).map(h => h.lastWorkingDate)), starts = uniq([...contracts.map(c => c.startDate), ...(profile.rehireHistory || []).map(h => h.newStartDate)]);
   const out = left.filter(d => d < last).at(-1), back = out ? starts.find(d => d > out) : uniq((profile.rehireHistory || []).map(h => h.newStartDate)).filter(d => d <= last).at(-1), /* có ghi vào lại mà không thấy lần nghỉ: vẫn tính từ lần vào lại */ gone = profile.status === 'INACTIVE';
   if (out && !(back && back <= last)) { // nghỉ trong năm này hoặc trước đó, chưa vào lại trong năm
-    if (!gone && !back) return { why: `Đã nghỉ việc ngày ${vnDay(out)} và đang làm lại nhưng không có ngày vào lại trên hợp đồng` };
+    if (!gone && !back && out < require('./attendance').localDateStr(new Date())) return { why: `Đã nghỉ việc ngày ${vnDay(out)} và đang làm lại nhưng không có ngày vào lại trên hợp đồng` };
     if (out < first) return null; const before = left.filter(d => d < out).at(-1), hired = (before && starts.find(d => d > before && d <= out)) || starts[0];
     return hired && hired <= out ? { hired, end: out, again: !!before && hired > before } : hired ? { why: `Ngày vào làm trên hợp đồng (${vnDay(hired)}) sau ngày nghỉ việc ${vnDay(out)}` } : { why: 'Không có hợp đồng lao động nên không biết ngày vào làm' };
   }
@@ -117,4 +117,4 @@ function renameRule(saved, kind, from, to) {
   return { ...saved, monthly: { ...saved.monthly, rules: rules.filter(r => !(has && r.kind === kind && norm(r.key) === norm(from))).map(r => (r.kind === kind && norm(r.key) === norm(from) ? { ...r, key: to } : r)) } };
 }
 
-module.exports = { CONFIG_KEY, DEFAULT_CONFIG, resolveConfig, cleanConfig, ownRule, applies, shareOf, monthlyInfo, applyMonthly, computeMonth13, month13Payslip, renameRule, isMonth13, monthOf };
+module.exports = { CONFIG_KEY, DEFAULT_CONFIG, resolveConfig, cleanConfig, ownRule, applies, shareOf, monthlyInfo, applyMonthly, computeMonth13, month13Payslip, renameRule, isMonth13, monthOf, employmentIn };

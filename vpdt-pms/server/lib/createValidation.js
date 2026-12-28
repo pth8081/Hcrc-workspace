@@ -4568,6 +4568,8 @@ const CREATE_MODULE_CONFIGS = {
         if (dupOffboarding) {
           throw new CreateError(409, `Nhân viên này đã có 1 quy trình Offboarding đang thực hiện (quy trình #${dupOffboarding.id}) — vui lòng xử lý/huỷ quy trình cũ trước khi tạo mới`);
         }
+        const planned = (collection || []).find(p => p.processType === 'OFFBOARDING' && p.employeeUsername === employee.username && ['WAIT_END', 'ENDING', 'WAIT_LOCK'].includes(p.endPlan?.state));
+        if (planned) throw new CreateError(409, `Nhân viên này đã có lịch nghỉ việc ngày ${String(planned.endPlan.lastDay).split('-').reverse().join('/')} (quy trình #${planned.id}). Muốn đổi thì bấm "Rút lịch nghỉ" ở quy trình đó trước`);
 
         const lastWorkingDate = String(payload.lastWorkingDate || '').trim();
         if (!lastWorkingDate || Number.isNaN(new Date(lastWorkingDate).getTime())) {

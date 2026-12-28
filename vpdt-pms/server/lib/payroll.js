@@ -238,8 +238,10 @@ function computeEmployeePayslip(employeeCode, period, appData, rateConfig) {
   const { start: pStart, end: pEnd } = periodDateRange(period);
   // Nghỉ việc không qua Offboarding (chấm dứt hoặc hết hạn hợp đồng): lấy ngày kết thúc hợp đồng trong kỳ (v33.15).
   const ended = lastContractOf(profile, appData, period), contractExit = ended && ended.day <= pEnd ? ended.day : null;
+  // Hợp đồng đã hẹn ngày chấm dứt trong kỳ (v33.23).
+  const plan = findActiveContractByEmployeeCode(appData.laborContracts, employeeCode)?.endPlan, plannedExit = ['WAIT_END', 'ENDING'].includes(plan?.state) && plan.lastDay >= pStart && plan.lastDay < pEnd ? plan.lastDay : null;
   const offboardingLastWorkingDate = (offboarding && offboarding.lastWorkingDate >= pStart && offboarding.lastWorkingDate <= pEnd)
-    ? offboarding.lastWorkingDate : contractExit;
+    ? offboarding.lastWorkingDate : contractExit || plannedExit;
 
   let contract = findActiveContractByEmployeeCode(appData.laborContracts, employeeCode), nextContract = null;
   // Hợp đồng kích hoạt sớm, hiệu lực sau kỳ này: kỳ này vẫn trả theo hợp đồng cũ vừa bị thay thế (v33.15).

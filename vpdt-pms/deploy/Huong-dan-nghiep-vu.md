@@ -15842,10 +15842,15 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 - **Chấm Dứt Hợp Đồng**: thêm ô Ngày làm việc cuối. Chọn ngày sau hôm nay là hẹn, có nút Bỏ lịch. Trước đây đường này không khoá tài khoản, không huỷ đơn và ca. Nhân viên còn một hợp đồng khác đang hiệu lực thì vẫn là đang làm.
 - **Hết Hạn, Chấm Dứt Thử Việc**: hồ sơ đổi ngay, tài khoản khoá khi hết ngày hôm đó.
 - **Quyết định sau thử việc**: việc "Ra quyết định" nay có hộp chọn Ký chính thức hoặc Chấm dứt. Trước đây màn hình không cho chọn nên bấm Hoàn thành luôn báo lỗi. Chọn chấm dứt thì hồ sơ thành "Đã nghỉ" và không quay lại "Đang làm" khi quy trình xong.
-- **Nhân viên rút đơn nghỉ**: nút Rút lịch nghỉ ở Chi Tiết Quy Trình khi chưa qua ngày làm việc cuối.
+- **Nhân viên rút đơn nghỉ**: nút Rút lịch nghỉ ở Chi Tiết Quy Trình khi chưa qua ngày làm việc cuối. Hợp đồng cũng đang hẹn chấm dứt thì hệ thống nhắc bỏ cả lịch đó. Muốn đổi ngày của quy trình đã xong: rút lịch rồi tạo quy trình mới.
+- **Đang có lịch nghỉ thì không xoá được** quy trình và hợp đồng đó, cũng không tạo thêm Offboarding cho cùng người.
+- **Lỗi mạng hoặc khởi động lại giữa chừng**: phần còn dở tự làm nốt trong 10 phút.
+- **Đổi tài khoản, đổi Mã Nhân Viên khi đang hẹn nghỉ**: hệ thống theo đúng người, không theo tên tài khoản cũ.
+- **Tái tuyển khi Offboarding cũ còn dở**: không bị khoá lại, làm nốt checklist cũ cũng không thành "Đã nghỉ".
+- **Nhân viên xem hợp đồng của mình** không thấy lịch chấm dứt; Nhân Sự báo trực tiếp.
 - **Người phụ thuộc nhân viên tự khai**: chờ Nhân Sự xác nhận mới vào hồ sơ và bảng lương; từ chối phải có lý do. Không tự xác nhận, không tự sửa cho mình. Người đã có trong hồ sơ từ trước giữ nguyên; báo cáo Người phụ thuộc có cột Nguồn ghi "Nhân viên từng tự khai" để Nhân Sự kiểm lại.
 - **Giảm trừ theo tháng**: bảng lương chỉ tính người phụ thuộc còn trong thời gian giảm trừ. Đến Tháng tính hết tháng đó; chỉ khai Tháng cắt thì thôi giảm trừ từ tháng đó; để trống thì luôn giảm trừ như cũ. Tháng 13 tính theo tháng 12.
-- **Vị Trí Kiêm Nhiệm**: không tự gán cho mình; chỉ nhận vị trí trong danh mục. Vị trí đang giữ từ trước không bị gỡ.
+- **Vị Trí Kiêm Nhiệm ở màn Phân Quyền**: người có quyền gán kiêm nhiệm không tự gán cho mình; chỉ nhận vị trí trong danh mục. Vị trí đang giữ từ trước không bị gỡ. Khối Kiêm Nhiệm trong Hồ Sơ Nhân Sự giữ như cũ: người xử lý hồ sơ vẫn gán được cho chính mình.
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Cần biết trước:
 - Quy trình Offboarding đang dở có ngày làm việc cuối **trước** ngày cập nhật thì **không** tự khoá tài khoản, chỉ báo Nhân Sự một lần. Quy trình có ngày từ hôm cập nhật trở đi thì tự khoá, nên kiểm lại ngày làm việc cuối của các quy trình đang chạy.

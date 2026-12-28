@@ -1102,7 +1102,7 @@ async function hrpCancelEndPlan(processId) {
   const reason = prompt('Lý do bỏ lịch nghỉ việc (nhân viên tiếp tục làm việc):');
   if (reason == null) return;
   if (!reason.trim()) return alert('⛔ Vui lòng nhập lý do!');
-  try { hrpApplyProcessUpdate((await callRecordAction('hrProcesses', processId, 'cancel-end-plan', { reason: reason.trim() })).item); } catch (err) { alert(`⛔ ${err.message}`); }
+  try { const r = await callRecordAction('hrProcesses', processId, 'cancel-end-plan', { reason: reason.trim() }); hrpApplyProcessUpdate(r.item); if (r.warning) alert('⚠️ ' + r.warning); } catch (err) { alert(`⛔ ${err.message}`); }
 }
 // Dòng báo phần còn chờ tới ngày làm cuối (hồ sơ, hợp đồng, tài khoản).
 function hrpEndPlanHTML(item, canManage) {

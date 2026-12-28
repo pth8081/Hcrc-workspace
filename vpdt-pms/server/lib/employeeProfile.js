@@ -214,7 +214,7 @@ function stripSelfHiddenFields(profile, selfVisibleFields) {
   const visible = new Set(sanitizeSelfVisibleFields(selfVisibleFields));
   const limited = Object.assign({}, profile);
   for (const f of SENSITIVE_FIELDS) { if (!visible.has(f)) delete limited[f]; }
-  if (!visible.has('dependents')) delete limited.dependentsPending;
+  if (!visible.has('dependents')) { delete limited.dependentsPending; delete limited.dependentsRejected; }
   return limited;
 }
 
@@ -646,6 +646,8 @@ function endAfterProbation(list, employeeCode, actorUsername, actorName) {
   profile.updatedAt = nowVN(); profile.updatedBy = actorUsername || 'system';
   return profile;
 }
+// Offboarding hoàn tất và đã tới ngày làm cuối (lib/employmentEnd.js).
+function markLeft(profile) { profile.status = 'INACTIVE'; profile.workStatusAutoSetLeave = false; profile.updatedAt = nowVN(); profile.updatedBy = 'system'; }
 function applyProcessCompletion(list, hrProcessItem) {
   const arr = list || [];
   const profile = hrProcessItem.processType === 'ONBOARDING'
@@ -1308,7 +1310,7 @@ function getProfileForViewer(profile, viewer, allUsers, managerVisibleFields, se
     const visible = new Set(sanitizeManagerVisibleFields(managerVisibleFields));
     const limited = Object.assign({}, profile);
     for (const f of SENSITIVE_FIELDS) { if (!visible.has(f)) delete limited[f]; }
-    delete limited.dependentsPending;
+    delete limited.dependentsPending; delete limited.dependentsRejected;
     return limited;
   }
   return null;
@@ -1465,7 +1467,7 @@ function redactFieldsForOnboardingQueueActor(profile, tier) {
   const result = Object.assign({}, profile);
   const fieldsToRedact = tier === 'PROCESS_MANAGER' ? ONBOARDING_QUEUE_RESTRICTED_FIELDS_PROCESS_MANAGER : ONBOARDING_QUEUE_RESTRICTED_FIELDS;
   for (const f of fieldsToRedact) delete result[f];
-  delete result.dependentsPending;
+  delete result.dependentsPending; delete result.dependentsRejected;
   return result;
 }
 
@@ -2279,7 +2281,7 @@ module.exports = {
   generateEmployeeCode, generateDeptCode, searchInactiveProfilesForRehire, reactivateForRehire,
   findProfile, findProfileByUsername, findAutoLinkableAccount, autoLinkUnlinkedProfiles, defaultProfile, createDraftProfileForOnboarding, ensureDraftProfile, linkAccount, relinkAccount, renameEmployeeCode, createManualProfile, updateProfileFromImport, applyProcessCompletion,
   diffUserRenamesAndDeletions, cascadeUsernameChangesToProfiles, cascadeUsernameChangesToManagerUsername,
-  cancelOnboardingQueueProfile, probationFailed, endAfterProbation, submitDependents, reviewDependents, terminateProbationProfile, terminateProfileOnContractEnd, isCancelledQueuePlaceholder,
+  cancelOnboardingQueueProfile, markLeft, probationFailed, endAfterProbation, submitDependents, reviewDependents, terminateProbationProfile, terminateProfileOnContractEnd, isCancelledQueuePlaceholder,
   assertNationalIdNotDuplicated,
   canViewFullProfile, hasAdminProfileAccess, canViewLimitedProfile, canManageProfiles, getProfileForViewer, resolveWiredReadOnlyFields, filterWiredFieldsForViewer,
   canCreateProfiles, canEditProfiles, canFullViewProfiles,
