@@ -77,7 +77,7 @@ function changedRules(config, base) {
   return out;
 }
 // Đổi tên phòng, chức danh, tài khoản (lib/catalogRename.js) áp dụng cho mọi kỳ.
-const renameIn = (saved, field, from, to) => listOf(saved).map(p => ({ ...p, flow: flow.renameInConfig(p.flow, field, from, to), ...(field === 'dept' && p.depts ? { depts: [...new Set(p.depts.flatMap(d => (d === from ? (to ? [to] : []) : [d])))] } : {}), ...(field === 'jobTitle' && p.forms ? { forms: p.forms.map(f => ({ ...f, titles: [...new Set((f.titles || []).map(t => (flow.norm(t) === flow.norm(from) ? to : t)))] })) } : {}) }));
+const renameIn = (saved, field, from, to, side) => listOf(saved).map(p => ({ ...p, flow: flow.renameInConfig(p.flow, field, from, to, side), ...(field === 'dept' && p.depts ? { depts: [...new Set(p.depts.flatMap(d => (d === from ? (to ? [to] : []) : [d])))] } : {}), ...(field === 'jobTitle' && p.forms ? { forms: p.forms.map(f => ({ ...f, titles: [...new Set((f.titles || []).map(t => (flow.norm(t) === flow.norm(from) ? to : t)))] })) } : {}) }));
 const view = ({ flow: _f, forms: _m, grades: _g, codes: _c, log, ...p }) => ({ ...p, name: BLOCKS[p.block], openedBy: (log || []).filter(l => l.action === 'OPEN').at(-1)?.name || '' });
 
 module.exports = { CONFIG_KEY, LIVE, BLOCKS, blockOf, listOf, keyOf, find, must, nameOf, covers, sameScope, scopeText, assertOpen, cleanDates, create, update, open, lock, reopen, remove, setFlow, changedRules, renameIn, view, vnMonth };

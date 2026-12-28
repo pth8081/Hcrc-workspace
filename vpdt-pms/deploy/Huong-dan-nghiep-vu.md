@@ -15835,6 +15835,18 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.34 — Quy Trình Duyệt công phép: thêm Theo Chức Danh (28/12/2026)
+
+- **Công & Phép → Cấu Hình → Quy Trình Duyệt**: tab Khối Văn Phòng và Siêu Thị có thêm khối 🏷️ **Theo Chức Danh**, nằm giữa Theo Phòng (Theo Siêu Thị) và Theo Người, dùng giống màn Đánh Giá KPI.
+  - Chọn nhiều chức danh, áp dụng cho mọi phòng (mọi siêu thị) hoặc chỉ những nơi được chọn; khai một hoặc nhiều bước duyệt, theo chức danh hoặc theo người.
+  - Áp dụng chung cho nghỉ phép, nghỉ bù, giải trình công, làm thêm và đổi ca.
+- **Thứ tự xét**: Theo Người → Theo Chức Danh (dòng chỉ rõ nơi áp dụng trước, dòng mọi nơi sau) → Theo Phòng, Theo Siêu Thị → mặc định của siêu thị.
+- Người chỉ có tên ở dòng theo chức danh vẫn tự thấy tab Duyệt Phép & Giải Trình, không cần cấp quyền.
+- Cấu hình đang có giữ nguyên. Thêm dòng theo chức danh thì áp dụng ngay, kể cả phiếu đang chờ: phiếu duyệt lại từ bước 1 của dòng mới, kể cả phiếu đã qua quản lý và đang chờ Nhân Sự.
+- Đổi tên chức danh ở danh mục của khối nào thì chỉ dòng theo chức danh của khối đó đổi theo (sửa luôn cho Đánh Giá KPI).
+
+**Triển khai**: copy code rồi `pm2 restart`. Không thêm SQL, không đổi `.env`.
+
 ## v33.33 — Ghi rõ vì sao ô bị khoá khi sửa Loại Nghỉ (28/12/2026)
 
 - **Công & Phép → Cấu Hình → Loại Nghỉ → Sửa**: hộp sửa có dòng 🔒 giải thích ô nào bị khoá.

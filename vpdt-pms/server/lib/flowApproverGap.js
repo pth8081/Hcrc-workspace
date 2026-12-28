@@ -51,8 +51,8 @@ function scanConfig(out, base, ctx, resigned, block, inScope = () => true) {
     if (r.hr) add(id, scope, 'HR', checkLevel(r.hr, r.hr.dept ? [r.hr.dept] : [], ctx, canHr(ctx), resigned), r.hr.titles);
   };
   for (const r of c.deptRules) { const depts = r.depts.filter(d => (storeDepts.has(d) && inBlock(true)) || (hoDepts.has(d) && inBlock(false))); if (depts.length) row(`D${r.id}`, depts.join(', '), depts, r); }
-  for (const r of c.titleRules.filter(x => inBlock(x.side === 'STORE'))) {
-    const depts = [...new Set(ctx.users.filter(u => u.active !== false && u.dept && inScope(u.dept) && flow.ruleOf(u, c).title === r).map(u => u.dept))];
+  for (const [r, people] of flow.peopleByTitleRule(ctx.users.filter(u => u.active !== false && u.dept && inScope(u.dept)), c)) {
+    if (!inBlock(r.side === 'STORE')) continue; const depts = [...new Set(people.map(u => u.dept))];
     if (depts.length) row(`T${r.id}`, `Theo chức danh: ${r.jobTitles.join(', ')}${depts.length === 1 ? ` (${depts[0]})` : ''}`, depts, r);
   }
   for (const r of c.personRules) {

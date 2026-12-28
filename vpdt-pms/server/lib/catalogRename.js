@@ -657,7 +657,8 @@ async function cascadeSubmissionTypeRename(oldLabel, newLabel) {
 }
 
 // Quy Trình Duyệt Công & Phép (lib/attendanceFlow.js) và Cấu Hình Đánh Giá KPI (lib/kpiFlow.js) lưu phòng/siêu thị, chức danh, tài khoản theo tên, cùng một dạng cấu hình.
-async function renameFlowConfigs(field, oldValue, newValue) {
+// side (HO|STORE): chức danh vừa đổi tên thuộc danh mục của khối nào.
+async function renameFlowConfigs(field, oldValue, newValue, side) {
   // Không nằm trong defaults.js (để không ghi được qua /api/data), nên có thể chưa có dòng.
   const { CONFIG_KEY, DEFAULT_CONFIG, norm, renameInConfig } = require('./attendanceFlow');
   for (const key of [CONFIG_KEY, require('./kpiFlow').CONFIG_KEY]) {
@@ -666,9 +667,9 @@ async function renameFlowConfigs(field, oldValue, newValue) {
       if (field !== 'jobTitle' || !DEFAULT_CONFIG.storeLevels.some(l => l.titles.some(t => norm(t) === norm(oldValue)))) continue;
       await setAppDataValueIfMissing(key, DEFAULT_CONFIG);
     }
-    await withLockedAppDataValue(key, (cfg) => renameInConfig(cfg, field, oldValue, newValue));
+    await withLockedAppDataValue(key, (cfg) => renameInConfig(cfg, field, oldValue, newValue, side));
   }
-  const period = require('./kpiPeriod'); if ((await getAppDataValue(period.CONFIG_KEY))?.length) await withLockedAppDataValue(period.CONFIG_KEY, (list) => period.renameIn(list, field, oldValue, newValue)); else return; // mỗi kỳ KPI giữ bản riêng
+  const period = require('./kpiPeriod'); if ((await getAppDataValue(period.CONFIG_KEY))?.length) await withLockedAppDataValue(period.CONFIG_KEY, (list) => period.renameIn(list, field, oldValue, newValue, side)); else return; // mỗi kỳ KPI giữ bản riêng
   if (field !== 'username') await require('./kpiReviewStore').renameUnits(field, oldValue, newValue); // chưa có kỳ nào thì chưa phiếu nào ghi đơn vị lúc gửi
 }
 // Mẫu ca theo siêu thị, cấu hình và bản nháp phân ca tự động (v33.32).
@@ -678,9 +679,9 @@ async function renameInShiftScope(field, oldValue, newValue) {
   if (field === 'username') return;
   for (const key of [scope.CONFIG_KEY, scope.DRAFT_KEY]) if (await getAppDataValue(key)) await withLockedAppDataValue(key, (map) => (field === 'dept' ? scope.renameKey(map, oldValue, newValue) : scope.renameTitle(map, oldValue, newValue)));
 }
-async function renameInAttendanceFlow(field, oldValue, newValue) {
+async function renameInAttendanceFlow(field, oldValue, newValue, side) {
   await renameInShiftScope(field, oldValue, newValue);
-  await renameFlowConfigs(field, oldValue, newValue);
+  await renameFlowConfigs(field, oldValue, newValue, side);
   await renameFieldValueInCollection('docs', (doc) => require('./docPublish').renameInScope(doc, field, oldValue, newValue)); // người được xem của tài liệu phát hành có giới hạn (v33.25)
 }
 // Mẫu tiêu chuẩn KPI gắn theo chức danh (lib/kpiReview.js).
@@ -759,8 +760,8 @@ async function cascadeJobTitleGradeDefaultRename(oldValue, newValue) {
 // gọi CHUNG 1 hàm từ CẢ 3 nguồn đổi tên chức danh (jobTitles/storeJobTitles/Vị Trí Làm Việc tự thêm).
 // Đổi tên mà không cascade: tiêu chí của nhóm vẫn ghi TÊN CŨ -> không còn ai khớp được chức danh đó nữa
 // (mọi người đã đổi sang tên mới "rơi" khỏi nhóm), dù màn Quản Lý Danh Mục chỉ đơn giản đổi tên hiển thị.
-async function cascadePermGroupJobTitleRename(oldValue, newValue) {
-  await renameInAttendanceFlow('jobTitle', oldValue, newValue);
+async function cascadePermGroupJobTitleRename(oldValue, newValue, side) {
+  await renameInAttendanceFlow('jobTitle', oldValue, newValue, side);
   await renameTitleInKpiForms(oldValue, newValue);
   await renameInPayrollKpi('TITLE', oldValue, newValue);
   await withLockedAppDataValue('permGroups', (list) => (Array.isArray(list) ? list : []).map(g => {
@@ -784,7 +785,7 @@ async function cascadeJobTitleRename(oldValue, newValue) {
   await cascadeMixedApprovalRuleJobTitle(oldValue, newValue);
   await cascadePositionPairs('jobTitle', oldValue, newValue);
   await cascadeJobTitleGradeDefaultRename(oldValue, newValue);
-  await cascadePermGroupJobTitleRename(oldValue, newValue);
+  await cascadePermGroupJobTitleRename(oldValue, newValue, 'HO');
   await withLockedAppDataValue('orgChartVersions', (list) => {
     const { renameJobTitleInAllVersions } = require('./orgChart');
     return renameJobTitleInAllVersions(list, oldValue, newValue, false);
@@ -803,7 +804,7 @@ async function cascadeStoreJobTitleRename(oldValue, newValue) {
   // Cặp "Theo vị trí" lưu jobTitle THUẦN (không phân biệt nguồn HO/Siêu Thị, cùng lý do
   // cascadeMixedApprovalRuleJobTitle() ở trên) — dùng chung 1 hàm cho cả 2 danh mục chức danh.
   await cascadePositionPairs('jobTitle', oldValue, newValue);
-  await cascadePermGroupJobTitleRename(oldValue, newValue);
+  await cascadePermGroupJobTitleRename(oldValue, newValue, 'STORE');
   await withLockedAppDataValue('orgChartVersions', (list) => {
     const { renameJobTitleInAllVersions } = require('./orgChart');
     return renameJobTitleInAllVersions(list, oldValue, newValue, true);
@@ -822,7 +823,7 @@ async function cascadeCustomPosTypeJobTitleRename(posTypeKey, oldValue, newValue
     (u.jobTitle === oldValue && u.posType === posTypeKey) ? { ...u, jobTitle: newValue } : u
   ));
   await cascadePositionPairs('jobTitle', oldValue, newValue);
-  await cascadePermGroupJobTitleRename(oldValue, newValue);
+  await cascadePermGroupJobTitleRename(oldValue, newValue, 'HO');
 }
 
 // deptAbbrs/docCatAbbrs: 2 map {tên -> viết tắt} khoá theo ĐÚNG tên phòng ban/loại tài liệu (xem

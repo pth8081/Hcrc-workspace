@@ -9,7 +9,7 @@ const gap = require('../lib/flowApproverGap');
 
 const canManage = (u) => !!(u?.perms?.admin || u?.perms?.hrAttendanceManage) && hasModuleAccessServer(u, 'hrAttendanceManageTab');
 const { router, wrap, change } = buildFlowRouter({
-  path: '/api/attendance-flow', key: flow.CONFIG_KEY, name: 'Quy Trình Duyệt', logModule: 'ATTENDANCE', words: flow.WORDS, context: flow.context,
+  path: '/api/attendance-flow', key: flow.CONFIG_KEY, name: 'Quy Trình Duyệt', logModule: 'ATTENDANCE', words: flow.WORDS, context: flow.context, titleRules: true,
   gapText: (steps) => `Bước ${steps} chưa có ai duyệt, nhân viên chưa gửi được phiếu`,
   access: (u) => (hasModuleAccessServer(u, 'hrAttendance') && canManage(u) ? null : 'Cần quyền Quản Lý Công/Phép để xem và sửa quy trình duyệt'), canEdit: canManage
 });

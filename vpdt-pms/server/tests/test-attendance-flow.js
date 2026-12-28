@@ -178,5 +178,39 @@ const test = async (n, fn) => {
     assert.deepStrictEqual(flow.renameInConfig(c, 'username', 'gd', 'gd9').personRules[0].levels[0].usernames, ['gd9']); assert.strictEqual(flow.renameInConfig(c, 'username', 'tp', null).personRules.length, 0); const del = flow.renameInConfig(c, 'username', 'gd', null); assert.deepStrictEqual(del.personRules[0].levels[0].usernames, ['(đã xoá)'], 'cấp lại tên đăng nhập cũ cho người mới không thừa kế quyền duyệt'); assert.strictEqual(chain('tp', del), '');
     const cat = require('../lib/catalogRename'); delete appData.attendanceFlow;
   });
+  await test('Theo chức danh (v33.34): xếp sau theo người, trước theo phòng/siêu thị; chỉ vài phòng thì ưu tiên hơn mọi phòng; người chỉ có tên ở dòng này vẫn thấy tab Duyệt Đơn', async () => {
+    const save = (b) => api('hr', 'POST', '/attendance-flow/rules', { type: 'TITLE', side: 'HO', ...b }), cur = () => appData.attendanceFlow, src = (n) => flow.planOf(by[n], ctx()).source, sees = (n) => flow.isApprover(by[n], ctx());
+    assert.deepStrictEqual([who('nv'), sees('kt'), sees('gd'), sees('pp')], ['tp', false, true, false]); appData.attendanceFlow.personRules = []; assert.strictEqual(sees('gd'), false);
+    let r = await save({ jobTitles: ['Nhân viên'], levels: [N('kt')] }); assert.strictEqual(r.status, 200, JSON.stringify(r.body)); assert.deepStrictEqual([who('nv'), src('nv'), who('pp'), src('pp'), who('st'), sees('kt'), sees('gd'), r.body.titleCount[1]], ['kt', 'TITLE', 'tp', 'DEPT', 'gs', true, false, 2]);
+    r = await save({ jobTitles: ['Nhân viên'], onlyDepts: true, depts: ['Marketing'], levels: [T('Phó phòng'), N('gd')] }); assert.strictEqual(r.status, 200, JSON.stringify(r.body)); assert.deepStrictEqual([who('nv'), who('ad'), sees('pp'), sees('gd'), sees('st')], ['pp>gd', 'kt', true, true, false]);
+    assert.strictEqual((await save({ jobTitles: ['Nhân viên'], levels: [N('gd')] })).status, 409, 'chức danh đã có dòng cho mọi phòng');
+    const a = await leave('nv', '2027-03-22'); assert.deepStrictEqual(a.waitingUsernames, ['pp']); assert.strictEqual((await act('tp', a.id)).status, 403, 'trưởng phòng không còn trong quy trình của người này'); assert.strictEqual((await act('pp', a.id)).status, 200); assert.strictEqual((await act('gd', a.id)).status, 200); assert.strictEqual((await act('hr', a.id)).status, 200); assert.strictEqual(lr(a.id).status, 'APPROVED');
+    assert.deepStrictEqual(flow.swapManagers(by.nv, ctx(), 'x').sort(), ['gd', 'pp']); const chk = await api('hr', 'GET', '/attendance-flow/check?username=nv'); assert.deepStrictEqual(chk.body.kinds[0].chain.map(x => x.names[0]), ['Phó Hà, Phó phòng', 'Nguyễn Hải Nam, Giám đốc phụ trách', 'Nhân Sự']);
+    appData.attendanceFlow.personRules = [{ id: 1, people: ['nv'], levels: [{ id: 'x', titles: [], usernames: ['tp'] }] }]; assert.deepStrictEqual([who('nv'), src('nv')], ['tp', 'PERSON']);
+    r = await save({ side: 'STORE', jobTitles: ['Giám Đốc Siêu Thị'], levels: [N('gd')] }); assert.strictEqual(r.status, 200, JSON.stringify(r.body)); assert.deepStrictEqual([who('gs'), who('st'), sees('gs')], ['gd', 'gs', true]);
+    assert.strictEqual((await api('tp', 'POST', '/attendance-flow/rules', { type: 'TITLE', side: 'HO', jobTitles: ['Phó phòng'], levels: [N('gd')] })).status, 403);
+  });
+  await test('Theo chức danh: thiếu người duyệt thì chặn gửi và nằm ở danh sách còn thiếu, Audit; đổi tên chức danh, xoá phòng đi theo; cấu hình cũ không đổi', async () => {
+    const before = ['nv', 'pp', 'tp', 'st', 'gs', 'ch', 'kt'].map(n => who(n)); assert.deepStrictEqual(before, ['tp', 'tp', 'gd', 'gs', '', '', '']); assert.deepStrictEqual(ctx().config.titleRules, []);
+    const r = await api('hr', 'POST', '/attendance-flow/rules', { type: 'TITLE', side: 'HO', jobTitles: ['Nhân viên'], onlyDepts: true, depts: ['Marketing'], levels: [N('gd')] }); assert.strictEqual(r.status, 200, JSON.stringify(r.body)); by.gd.active = false;
+    try { const x = await api('nv', 'POST', '/create/leaveRequests', { leaveType: 'ANNUAL', fromDate: '2027-03-22', toDate: '2027-03-22', reason: 'việc nhà' }); assert(x.status >= 400 && /Nguyễn Hải Nam/.test(x.body.error), JSON.stringify(x.body)); const g = (await api('hr', 'GET', '/attendance-flow')).body.missing.find(m => m.source === 'TITLE'); assert(g && g.ruleId === 1 && g.people[0].username === 'nv', JSON.stringify(g)); assert(require('../lib/flowApproverGap').scan(appData).some(f => f.module === 'attendanceFlow' && /Theo chức danh: Nhân viên/.test(f.scopeLabel))); } finally { by.gd.active = true; }
+    const c = appData.attendanceFlow; assert.deepStrictEqual(flow.renameInConfig(c, 'jobTitle', 'Nhân viên', 'Chuyên viên').titleRules[0].jobTitles, ['Chuyên viên']); assert.strictEqual(flow.renameInConfig(c, 'dept', 'Marketing', null).titleRules.length, 0, 'phòng bị xoá: bỏ dòng, không thành mọi phòng');
+    const d = await api('hr', 'POST', '/attendance-flow/rules/delete', { type: 'TITLE', id: 1 }); assert.strictEqual(d.status, 200); assert.deepStrictEqual(['nv', 'pp', 'tp', 'st', 'gs', 'ch', 'kt'].map(n => who(n)), before);
+  });
+  await test('Người thấy tab Duyệt Đơn không thiếu ai đang phải duyệt, và nhanh khi có nhiều dòng chức danh (2000 tài khoản)', async () => {
+    let n = 7; const R = (k) => (n = (n * 1103515245 + 12345) % 2147483648) % k, L = () => [R(4) ? { id: 'a', titles: ['T' + R(6)], usernames: [] } : { id: 'b', titles: [], usernames: ['u' + R(20)] }]; let seen = 0;
+    for (let k = 0; k < 150; k++) {
+      const us = Array.from({ length: 20 }, (_, i) => U('u' + i, 'u' + i, 'D' + R(4), 'T' + R(6), {}, { posType: R(2) ? 'STORE' : 'HO', secondaryPositions: R(4) ? [] : [{ dept: 'D' + R(4), jobTitle: 'T' + R(6), ...(R(3) ? {} : { source: 'HR_PROFILE' }) }] }));
+      const x = flow.context({ storeLevels: [], titleRules: [1, 2, 3].map(id => ({ id, side: R(2) ? 'STORE' : 'HO', jobTitles: ['T' + R(6)], depts: R(2) ? [] : ['D' + R(4)], levels: L() })) }, us), real = new Set(us.flatMap(u => flow.planOf(u, x).steps.flatMap(s => s.users.map(y => y.username))));
+      for (const u of us) if (real.has(u.username)) { seen++; assert(flow.isApprover(u, x), `${k} ${u.username}`); } else if (!x.config.titleRules.some(r => r.levels.some(l => l.usernames.length))) { const self = us.some(p => flow.ruleOf(p, x.config).title?.levels.some(l => flow.holders(p.dept, l.titles, x).includes(u))); assert.strictEqual(flow.isApprover(u, x), self, `thừa ${k} ${u.username}`); }
+    }
+    assert(seen > 200, String(seen));
+    const big = Array.from({ length: 2000 }, (_, i) => U('u' + i, 'u' + i, (i % 4 ? 'ST ' : 'P ') + (i % 60), 'Chức danh ' + (i % 40), {}, { posType: i % 4 ? 'STORE' : 'HO' })), many = flow.context({ titleRules: Array.from({ length: 50 }, (_, i) => ({ id: i + 1, side: i % 2 ? 'STORE' : 'HO', jobTitles: ['Chức danh ' + (i % 40)], depts: ['P ' + i], levels: [{ titles: ['Chức danh ' + (39 - i % 40)] }] })) }, big);
+    flow.isApprover(big[0], many); const t = process.hrtime.bigint(); for (const u of big.slice(0, 40)) flow.isApprover(u, many); const ms = Number(process.hrtime.bigint() - t) / 1e6 / 40; assert(ms < 40, `${ms} ms mỗi lượt`); // cách cũ: 1400 ms
+  });
+  await test('Hai khối trùng tên chức danh: đổi tên ở danh mục Văn Phòng không đụng dòng của Siêu Thị và ngược lại', async () => {
+    const lv = [{ id: 'q', titles: [], usernames: ['gd'] }]; appData.attendanceFlow.titleRules = [{ id: 1, side: 'STORE', jobTitles: ['Nhân viên'], depts: [], levels: lv }, { id: 2, side: 'HO', jobTitles: ['Nhân viên'], depts: [], levels: lv }];
+    const names = (s) => flow.renameInConfig(appData.attendanceFlow, 'jobTitle', 'Nhân viên', 'Chuyên viên', s).titleRules.map(r => r.jobTitles.join()); assert.deepStrictEqual([names('HO'), names('STORE'), names()], [['Nhân viên', 'Chuyên viên'], ['Chuyên viên', 'Nhân viên'], ['Chuyên viên', 'Chuyên viên']]);
+  });
   console.log(`\n==== ${ok}/${ok + bad} scenario(s) passed ====`); server.close(); process.exit(bad ? 1 : 0);
 })();
