@@ -1736,6 +1736,7 @@ async function cascadeEmployeeCodeRename(oldCode, newCode) {
     await renameFieldValueInCollection(collection, (item) => { const next = renameSimpleFields(item, fields, oldCode, newCode); return ['hrProcesses', 'laborContracts'].includes(collection) ? renameCode(next, oldCode, newCode) : next; }, opts);
   }
   await require('./overtimeStore').renameOvertimeEmployee(oldCode, newCode); // đơn làm thêm ở bảng riêng
+  await require('./explainDraftStore').renameDraftEmployee(oldCode, newCode); // giải trình công đã điền, chưa gửi
   await require('./kpiReviewStore').renameReviewEmployee(oldCode, newCode); // phiếu KPI ở bảng riêng
   await renameInPayrollKpi('PERSON', oldCode, newCode);
 }

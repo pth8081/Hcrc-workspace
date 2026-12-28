@@ -1990,23 +1990,24 @@
       <div><label class="block font-semibold text-gray-600 mb-1" for="hacExplainType">Loại Giải Trình</label><select id="hacExplainType" data-op-change="onHacExplainTypeChange" class="w-full border p-1.5 rounded bg-white"></select></div>
       <div id="hacExplainTimes" class="hidden space-y-2">
         <p id="hacExplainSlot1Label" class="hidden font-semibold text-gray-600">Buổi 1</p>
-        <div class="grid grid-cols-2 gap-2">
+        <div class="hac-time-pair grid grid-cols-2 gap-2">
         <div><label class="block font-semibold text-gray-600 mb-1" for="hacExplainTimeIn">Giờ Đến Thực Tế</label><input type="time" id="hacExplainTimeIn" class="w-full border p-1.5 rounded"></div>
         <div><label class="block font-semibold text-gray-600 mb-1" for="hacExplainTimeOut">Giờ Về Thực Tế</label><input type="time" id="hacExplainTimeOut" class="w-full border p-1.5 rounded"></div>
         </div>
         <div id="hacExplainSlot2" class="hidden space-y-2">
           <p class="font-semibold text-gray-600">Buổi 2</p>
-          <div class="grid grid-cols-2 gap-2">
+          <div class="hac-time-pair grid grid-cols-2 gap-2">
             <div><label class="block font-semibold text-gray-600 mb-1" for="hacExplainTimeIn2">Giờ Đến Thực Tế</label><input type="time" id="hacExplainTimeIn2" class="w-full border p-1.5 rounded"></div>
             <div><label class="block font-semibold text-gray-600 mb-1" for="hacExplainTimeOut2">Giờ Về Thực Tế</label><input type="time" id="hacExplainTimeOut2" class="w-full border p-1.5 rounded"></div>
           </div>
         </div>
       </div>
       <p id="hacExplainHint" class="text-gray-600"></p>
+      <p id="hacExplainNote" class="text-gray-600 empty:hidden"></p>
       <div><label class="block font-semibold text-gray-600 mb-1" for="hacExplainReason">Lý Do</label><textarea id="hacExplainReason" rows="3" maxlength="500" required class="w-full border p-1.5 rounded"></textarea></div>
       <div class="flex justify-end gap-2">
         <button type="button" data-op="closeHacExplainModal" class="bg-gray-200 text-gray-700 px-3 py-1.5 rounded font-bold hover:bg-gray-300">Đóng</button>
-        <button type="submit" class="bg-teal-600 text-white px-3 py-1.5 rounded font-bold hover:bg-teal-700">📨 Gửi Quản Lý Duyệt</button>
+        <button type="submit" id="hacExplainSubmit" class="bg-teal-600 text-white px-3 py-1.5 rounded font-bold hover:bg-teal-700">💾 Lưu</button>
       </div>
     </form>
   </div>
@@ -2015,7 +2016,7 @@
     <form data-op-submit="submitHacPlan" class="bg-white rounded-lg shadow-xl w-full max-w-md max-h-[90vh] overflow-y-auto p-4 space-y-3 text-xs">
       <h3 id="hacPlanTitle" class="font-bold text-sm text-gray-800"></h3>
       <div><label class="block font-semibold text-gray-600 mb-1" for="hacPlanDate">Ngày</label><input type="date" id="hacPlanDate" required class="w-full border p-1.5 rounded"></div>
-      <div class="grid grid-cols-2 gap-2">
+      <div class="hac-time-pair grid grid-cols-2 gap-2">
         <div><label class="block font-semibold text-gray-600 mb-1" for="hacPlanIn">Đi muộn: giờ sẽ đến</label><input type="time" id="hacPlanIn" class="w-full border p-1.5 rounded"></div>
         <div><label class="block font-semibold text-gray-600 mb-1" for="hacPlanOut">Về sớm: giờ sẽ về</label><input type="time" id="hacPlanOut" class="w-full border p-1.5 rounded"></div>
       </div>

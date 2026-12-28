@@ -2135,6 +2135,19 @@ BEGIN
 END
 GO
 
+/* AttendanceExplainDrafts (v33.29) — giải trình công nhân viên đã điền, chưa bấm Gửi Duyệt Cả Tháng (lib/explainDraftStore.js). Gửi xong thì xoá dòng. */
+IF OBJECT_ID('dbo.AttendanceExplainDrafts', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.AttendanceExplainDrafts (
+        EmployeeCode  NVARCHAR(50)   NOT NULL,
+        WorkDate      DATE           NOT NULL,
+        UpdatedAt     DATETIME2(3)   NOT NULL DEFAULT SYSUTCDATETIME(),
+        Payload       NVARCHAR(MAX)  NOT NULL,
+        CONSTRAINT PK_AttendanceExplainDrafts PRIMARY KEY (EmployeeCode, WorkDate)
+    );
+END
+GO
+
 /* KpiReviews (v33.05) — phiếu đánh giá KPI tháng (routes/kpiReview.js), mỗi người mỗi tháng một phiếu. */
 IF OBJECT_ID('dbo.KpiReviews', 'U') IS NULL
 BEGIN
