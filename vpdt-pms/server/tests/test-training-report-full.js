@@ -89,7 +89,7 @@ async function main() {
     await run('v33.22: giờ, tỉ lệ tính trên tổng; một lớp khớp nhiều kế hoạch chỉ đếm một lần', async () => {
       const r = await page.evaluate(() => {
         const keep = {}; for (const k of ['trainingClasses', 'trainingRegistrations', 'trainingPlans']) keep[k] = DB[k];
-        const cls = (id, h, courseId) => ({ id, title: 'Bán Hàng', category: 'Nghiệp vụ', startTime: `2026-11-0${id}T08:00`, endTime: `2026-11-0${id}T${h}:00`, capacity: id === 1 ? 1 : 50, courseId });
+        const cls = (id, h, courseId) => ({ id, title: 'Bán Hàng', category: 'Nghiệp vụ', startTime: `2026-11-0${id}T08:00`, endTime: `2026-11-0${id}T${h}:00`, capacity: id === 1 ? 1 : 50, courseId, instructor: 'GV' });
         DB.trainingClasses = [cls(1, 10, 7), cls(2, 16, null)];
         DB.trainingRegistrations = [{ id: 1, classId: 1, creator: 'a', result: 'PASSED', dept: 'X' }, ...Array.from({ length: 10 }, (_, i) => ({ id: 10 + i, classId: 2, creator: `b${i}`, result: 'FAILED', dept: 'X' }))];
         DB.trainingPlans = [{ id: 1, month: '2026-11', plannedClasses: 1, instructor: 'GV', targetDept: '', courseId: null }, { id: 2, month: '2026-11', plannedClasses: 3, instructor: 'GV', targetDept: '', courseId: null }];

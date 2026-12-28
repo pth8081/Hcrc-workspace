@@ -414,11 +414,13 @@ async function partB() {
     // hrContractManage — 1 trong 3 ngoại lệ "dữ liệu nhân sự nhạy cảm" đã xác nhận, xem canManageContracts())
     // KHÔNG còn tự động bypass, giống hệt các route edit/activate/status ở trên.
     await test('POST /api/records/laborContracts/:id/delete — gác bằng hrContractManage (KHÔNG còn admin tự bypass)', async () => {
-      delete STORE.laborContracts.find(c => c.id === created.id).endPlan; // đang chờ khoá tài khoản thì chưa xoá được (v33.23, test-employment-end.js)
       const r1 = await call('emp1', 'POST', `/api/records/laborContracts/${created.id}/delete`, {});
       assert.strictEqual(r1.status, 403, 'Nhân viên thường (không quyền gì) không được xoá');
       const r2 = await call('admin', 'POST', `/api/records/laborContracts/${created.id}/delete`, {});
       assert.strictEqual(r2.status, 403, 'LỖI ĐÃ VÁ: admin KHÔNG có hrContractManage KHÔNG còn tự bypass xoá được hợp đồng lao động');
+      // v33.24: chỉ xoá được bản Nháp; hợp đồng đã có hiệu lực thì giữ làm lịch sử
+      assert.strictEqual((await call('hr1', 'POST', `/api/records/laborContracts/${created.id}/delete`, {})).status, 409, 'hợp đồng đã chấm dứt thì không xoá');
+      Object.assign(STORE.laborContracts.find(c => c.id === created.id), { status: 'DRAFT', endPlan: undefined });
       const r3 = await call('hr1', 'POST', `/api/records/laborContracts/${created.id}/delete`, {});
       assert.strictEqual(r3.status, 200, JSON.stringify(r3.json));
     });

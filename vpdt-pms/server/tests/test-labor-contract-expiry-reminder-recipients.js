@@ -98,7 +98,7 @@ function requireFreshJob({ appData, contracts }) {
 }
 
 async function main() {
-  await test('Cảnh báo hết hạn HĐLĐ CHỈ gửi cho HR (hrContractManage/admin), KHÔNG gửi cho quản lý trực tiếp của nhân viên', async () => {
+  await test('Cảnh báo hết hạn HĐLĐ CHỈ gửi cho người có hrContractManage, KHÔNG gửi cho admin thường hay quản lý trực tiếp của nhân viên', async () => {
     const appData = {
       emailConfig: { enabled: true },
       users: [
@@ -126,9 +126,9 @@ async function main() {
     assert.strictEqual(sentMails.length, 1, 'phải gửi đúng 1 lượt email cho hợp đồng sắp hết hạn');
     const recipients = sentMails[0].to.map((e) => e.toLowerCase());
     assert.ok(recipients.includes('hr1@company.com'), 'phải gửi cho HR (hrContractManage)');
-    assert.ok(recipients.includes('admin1@company.com'), 'phải gửi cho admin');
+    assert.ok(!recipients.includes('admin1@company.com'), 'v33.24: admin không có hrContractManage thì không nhận');
     assert.ok(!recipients.includes('tp.binh@company.com'), 'KHÔNG được gửi cho quản lý trực tiếp của nhân viên (tp.binh)');
-    assert.strictEqual(recipients.length, 2, 'chỉ đúng 2 người nhận (HR + admin), không thêm quản lý trực tiếp');
+    assert.strictEqual(recipients.length, 1, 'chỉ đúng người quản lý hợp đồng');
 
     assert.strictEqual(systemLogs.length, 1, 'phải ghi đúng 1 dòng Nhật ký hệ thống');
     assert.ok(!systemLogs[0].description.includes('tp.binh@company.com'), 'log Nhật ký hệ thống cũng không được nhắc tới email quản lý trực tiếp');
