@@ -477,7 +477,7 @@ function filterTrainingDocumentProgressForUser(list, user) {
 // perms cho non-admin — xem sanitizeUsersPermsForViewer()).
 // ĐỢT "Xem Quy Trình" cho 3 module chỉ có 1 người duyệt qua cờ phẳng (không có dept-workflow nhiều
 // bước): Đặt Phòng Họp (đã có sẵn meetingApprove), Đồng Phục (uniformApprove + uniformManage — cùng
-// canApproveUniformClient() client), Công & Phép nghỉ phép/đổi ca (hrLeaveApprove/hrShiftSwapApprove +
+// canApproveUniformClient() client), Công & Phép nghỉ phép/đổi ca (người trong Quy Trình Duyệt +
 // hrAttendanceManage — cùng canApproveHacLeave()/canApproveHacSwap() client, xem module-conghop.js).
 // LỖI ĐÃ VÁ (báo cáo người dùng 10/2026, "Phê Duyệt Giá Bán Lẻ đã cấu hình Theo Vị Trí nhưng khi xem vẫn
 // báo không ai phê duyệt"): 'canBeApprover' (cờ "Người duyệt" — điều kiện BẮT BUỘC thứ 2 của "Theo vị
@@ -1647,6 +1647,9 @@ function canViewShiftSwapRequest(user, item, appData, ctx) {
   const requesterUsername = resolveEmployeeUsername(item.requesterEmployeeCode, appData?.employeeProfiles);
   const targetUsername = resolveEmployeeUsername(item.targetEmployeeCode, appData?.employeeProfiles);
   if (requesterUsername === user.username || targetUsername === user.username) return true;
+  // Nhân Sự bị tắt mục Quản Lý, Cấu Hình vẫn là người duyệt đổi ca (swapApprovers) nên phải thấy yêu cầu đang chờ và yêu cầu mình đã xử lý.
+  const flow = require('./attendanceFlow');
+  if (flow.isHr(user) && flow.canOpenApprove(user) && (item.status === 'PENDING' || item.approverUsername === user.username)) return true;
   return isSwapManager(user, item, targetUsername, appData, ctx);
 }
 // Quản lý của người xin đổi theo Quy Trình Duyệt công phép, không cần quyền riêng (v33.15).
@@ -1712,11 +1715,11 @@ function canViewChecklistTemplate(user, item, appData) {
     // (STORE_SELF -> checklistExecute, CONTROL_AUDIT -> checklistAtvstpExecute cho MỌI mẫu Kiểm Soát,
     // KHÔNG riêng mẫu isAtvstp=true) — isAtvstp CHỈ là nhãn định tuyến BÁO CÁO (canViewChecklistReportForTemplate
     // ở trên), KHÔNG phải điều kiện thực hiện/xem riêng.
-    if (item.templateType === 'CONTROL_AUDIT') return canExecuteChecklistAtvstp(user);
-    if (item.templateType === 'STORE_SELF') return canExecuteChecklistGeneral(user);
-    return false;
+    if (item.templateType === 'CONTROL_AUDIT' && canExecuteChecklistAtvstp(user)) return true;
+    if (item.templateType === 'STORE_SELF' && canExecuteChecklistGeneral(user)) return true;
   }
-  // Template không còn ACTIVE (đã bị thay bằng bản clone khác, xem lib/checklist.js activate()): vẫn
+  // Không được thực hiện mẫu này (v33.28: nhân viên siêu thị chỉ xem kết quả), hoặc mẫu không còn ACTIVE
+  // (đã bị thay bằng bản clone khác, xem lib/checklist.js activate()): vẫn
   // phải cho user xem nếu họ có 1 bài nộp (checklistSubmissions) tham chiếu đúng template này mà họ có
   // quyền xem bài đó — nếu không, người từng làm bài sẽ mất khả năng tra cứu lại câu hỏi/đáp án gốc
   // ngay khi có ai đó kích hoạt bản template mới thay thế.

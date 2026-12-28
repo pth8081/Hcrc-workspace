@@ -2711,7 +2711,7 @@ const BUSINESS_MODULES = [
   // "Công & Phép" — module con MỚI của "Nhân Sự" (Đợt 3/4, xem lib/attendance.js đầu file phía server).
   // MỞ CHO MỌI NGƯỜI (cùng khuôn hrProfile, KHÁC hrContract) vì mọi nhân viên đều cần tự xem chấm công/
   // phép năm/nộp đơn nghỉ phép của CHÍNH MÌNH — các khối quản lý (HR/Quản lý trực tiếp/Quản Lý Siêu Thị)
-  // tự ẩn/hiện theo đúng quyền hrAttendanceManage/hrLeaveApprove/hrShiftRosterManage/hrShiftSwapApprove,
+  // tự ẩn/hiện theo đúng quyền hrAttendanceManage/hrShiftRosterManage và Quy Trình Duyệt,
   // xem canAccessHrAttendanceModule().
   { key: 'hrAttendance', label: 'Công & Phép', parent: 'hr' },
   { key: 'hrAttendanceSelf', label: 'Công & Phép — Của Tôi', parent: 'hrAttendance' },
@@ -3446,11 +3446,11 @@ const SELF_TAB_OF_MODULE = { hrAttendanceSelf: 'hrAttendance', hrPayrollSelf: 'h
 const STAFF_TABS = ['internalNews', 'internalTraining', 'internalRecruitment', 'internalRecruitmentJobs', 'internalRecruitmentMyReferrals', 'internalShare', 'internalQna',
   'trainingLmsClasses', 'trainingLmsMyRegs', 'trainingLmsDocs', 'trainingLmsPaths', 'trainingLmsOnboarding', 'contractApproval', 'meetingRegister', 'meetingCalendar', 'carReg', 'carCalendar', 'carDriver', 'vppRegister',
   'officeMuaBan', 'officeSuaChua', 'budgetPropose', 'paymentCreateTab', 'itSupportTicket', 'periodicReportEntry', 'periodicReportPublished', 'orgChartTree', 'orgChartDiagram', 'hrLifecycleList', 'checklistExecute', 'checklistResult'];
-// Module đang tick mà không mục con nào mở được: vào sẽ thấy trang trống. Đồng Phục luôn có phần Của Tôi.
+// Module đang tick mà không mục con nào mở được: vào sẽ thấy trang trống. Đồng Phục luôn có phần Của Tôi; Nhân Sự có màn Quản Lý & Phản Hồi Ý Kiến theo quyền nhanSuManage.
 function modulesWithoutTabs(perms) {
   if (perms?.admin) return [];
   const u = { perms };
-  return BUSINESS_MODULES.filter(m => m.key !== 'uniform' && hasModuleAccess(u, m.key)).filter(m => { const kids = BUSINESS_MODULES.filter(c => c.parent === m.key); return kids.length && !kids.some(c => hasModuleAccess(u, c.key)); }).map(m => m.label);
+  return BUSINESS_MODULES.filter(m => m.key !== 'uniform' && !(m.key === 'hr' && perms?.nhanSuManage) && hasModuleAccess(u, m.key)).filter(m => { const kids = BUSINESS_MODULES.filter(c => c.parent === m.key); return kids.length && !kids.some(c => hasModuleAccess(u, c.key)); }).map(m => m.label);
 }
 function confirmEmptyModules(perms) {
   const empty = modulesWithoutTabs(perms);
@@ -9489,8 +9489,8 @@ function getItPriceEmergencyRejectApproverUsernames(priceType) {
 }
 
 // Gộp danh sách người duyệt từ NHIỀU cờ quyền cùng cấp cho 1 module chỉ có ĐÚNG 1 bước duyệt (không có
-// dept-workflow nhiều bước) — VD Đồng Phục (uniformApprove HOẶC uniformManage), Công&Phép (hrLeaveApprove/
-// hrShiftSwapApprove HOẶC hrAttendanceManage), khớp đúng logic OR ở canApproveUniformClient()/
+// dept-workflow nhiều bước) — VD Đồng Phục (uniformApprove HOẶC uniformManage), Công&Phép (Quy Trình Duyệt
+// HOẶC hrAttendanceManage), khớp đúng logic OR ở canApproveUniformClient()/
 // canApproveHacLeave()/canApproveHacSwap(). Dùng cho openSimpleApproverPreviewModal() bên dưới.
 function getFlatApproverUsernames(flags) {
   const usernames = new Set();

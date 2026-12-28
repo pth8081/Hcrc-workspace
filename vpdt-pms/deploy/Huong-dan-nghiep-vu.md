@@ -15848,7 +15848,13 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 - Sửa quyền bằng Ma Trận (Excel, Sửa Nhanh) không tự tick mục con: phải để Y cho cả mục con cần dùng.
 - **Checklist Đánh Giá**: nhân viên siêu thị không có quyền checklist nào vẫn vào được để xem kết quả của siêu thị mình, chỉ xem. Gửi phản hồi vẫn cần một quyền checklist như trước. Không muốn cho xem thì bỏ tick "Checklist — Kết Quả".
 
-**Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. **Trước khi cập nhật** chạy `node scripts/check-hr-readiness.js --all`: mục "Đang duyệt công phép bằng quyền cũ..." liệt kê ai phải thêm vào Quy Trình Duyệt, nếu không họ hết duyệt được.
+**Triển khai**, không phải chạy SQL, làm đúng thứ tự:
+1. Copy code mới lên máy chủ, **chưa khởi động lại**.
+2. Trong thư mục `server/` chạy `node scripts/check-hr-readiness.js --all` (phải là script của bản mới). Mục "Đang duyệt công phép bằng quyền cũ..." liệt kê ai phải thêm vào Quy Trình Duyệt, nếu không họ hết duyệt được.
+3. Thêm những người đó ở Công & Phép → Cấu Hình → Quy Trình Duyệt, chạy lại script cho tới khi mục này hết.
+4. `pm2 restart`.
+
+Cần biết trước: quản lý từng bị tắt mục "Duyệt Đơn" mà vẫn có tên trong Quy Trình Duyệt sẽ duyệt được ngay sau khi khởi động lại, phiếu đang chờ có thể quay về chờ họ; ai không còn duyệt thì bỏ tên khỏi quy trình. Nhân viên siêu thị đang vào được module Checklist sẽ thấy thêm mục này trong menu. Nhân Sự chốt làm thêm phải mở mục con "Quản Lý, Cấu Hình" của Công & Phép.
 
 ## v33.27 — Không tự đổi Chức Vụ; gỡ hợp đồng kích hoạt nhầm; nhân viên xem hợp đồng; quyền truy cập không tick sẵn (28/12/2026)
 

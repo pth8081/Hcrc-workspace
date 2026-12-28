@@ -617,6 +617,9 @@ async function main() {
       assertEqual(canViewChecklistTemplate(STORE_A_EMP, otherArchived, appData), false, 'user KHÔNG có bài nộp nào tham chiếu template ARCHIVED khác vẫn phải bị chặn');
       assertEqual(canViewChecklistTemplate(STORE_B_EMP, archived, appData), false, 'user khác (không phải chủ bài nộp) không được xem template ARCHIVED qua lỗ hổng này');
 
+      const live = [{ id: 91, status: 'ACTIVE', templateType: 'CONTROL_AUDIT' }, { id: 92, status: 'ACTIVE', templateType: 'CONTROL_AUDIT' }], bai = (templateId, storeCode, status) => ({ id: templateId, templateId, templateType: 'CONTROL_AUDIT', storeCode, status, submittedByUsername: 'ks' });
+      const seen = (subs) => filterChecklistTemplatesForUser(live, STORE_A_EMP_NO_PERM, { checklistSubmissions: subs, checklistTemplates: live }).map(t => t.id).join();
+      assertEqual(seen([bai(91, 'Siêu thị A', 'SUBMITTED'), bai(92, 'Siêu thị B', 'SUBMITTED')]), '91', 'v33.28: người chỉ xem mở được chi tiết bài của siêu thị mình với mẫu đang dùng, không thấy mẫu của siêu thị khác'); assertEqual(seen([bai(91, 'Siêu thị A', 'DRAFT')]), '', 'bài nháp thì không');
       const visible = filterChecklistTemplatesForUser([archived, otherArchived], STORE_A_EMP, appData);
       assertEqual(visible.length, 1, 'filterChecklistTemplatesForUser phải chỉ giữ lại đúng 1 template được tham chiếu');
       assertEqual(visible[0].id, 501, 'template giữ lại phải đúng là template được bài nộp tham chiếu');

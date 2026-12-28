@@ -417,7 +417,7 @@ function getMyPendingApprovals(user) {
       // Uniform/Shift-Swap"): mirror đúng assertShiftSwapApprover() (lib/attendance.js, server ÁP DỤNG
       // THẬT) — người xin đổi ca (s.creator) hoặc chính người NHẬN ca (s.targetEmployeeCode, so theo
       // DB.myEmployeeCode — cùng khuôn leaveRequest ngay trên) không được tự duyệt đơn liên quan tới
-      // mình, và hrShiftSwapApprove (KHÔNG phải admin/hrAttendanceManage) CHỈ duyệt đúng siêu thị mình
+      // mình, và quản lý theo Quy Trình Duyệt (KHÔNG phải hrAttendanceManage) CHỈ duyệt đúng siêu thị mình
       // quản lý (s.dept — forceOwnDept gán sẵn đúng dept của người xin đổi lúc tạo, chính là
       // roster.storeCode). Trước đây chỉ gate phẳng canApproveHacSwap(), khiến badge/Hub đếm dư các
       // đơn chắc chắn bị 403 khi bấm Duyệt thật.

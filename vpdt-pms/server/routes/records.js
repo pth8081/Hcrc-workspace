@@ -6914,7 +6914,7 @@ router.post('/laborContracts/:id/delete', (req, res) => deleteWithGuard(req, res
 // LỖI ĐÃ VÁ (rà soát chuyên sâu lần 2 trước go-live, 11/2026, mức Cao): hrAttendance có mặt đúng ở
 // MODULE_ACCESS_GATED_COLLECTIONS (GET /api/data đã zero-out đúng cho cả 5 collection dưới đây) nhưng
 // TOÀN BỘ route tự phục vụ/duyệt (cancel/approve/reject/edit/adjust) chỉ kiểm quyền chi tiết
-// (hrAttendanceManage/hrLeaveApprove/hrShiftSwapApprove...) qua canApproveLeaveRequest()/tương đương ở
+// (hrAttendanceManage...) hoặc Quy Trình Duyệt, ở
 // lib/attendance.js — các hàm đó KHÔNG gọi hasModuleAccessServer(). Admin tắt moduleAccess.hrAttendance
 // cho 1 tài khoản (còn giữ quyền chi tiết) vẫn duyệt/từ chối đơn nghỉ phép/đổi ca, điều chỉnh quỹ phép,
 // sửa chấm công, huỷ lịch phân ca của bất kỳ ai qua API trực tiếp. Mirror ĐÚNG khuôn

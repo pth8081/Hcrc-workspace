@@ -183,7 +183,7 @@ function computeMyPendingApprovalKeys(user, appData) {
   // assertNotSelfDecidingUniformTransfer() ở approveUniformPeriod()/approveUniformTransfer() —
   // lib/recordActions.js; assertShiftSwapApprover() ở routes/shiftSwapRequests/:id/approve — nay đã dời
   // sang lib/attendance.js để tái dùng được ở đây). Hậu quả: người có uniformApprove/uniformManage tự
-  // tạo kỳ cấp phát/điều chuyển của chính mình, hoặc người có hrShiftSwapApprove/hrAttendanceManage/admin
+  // tạo kỳ cấp phát/điều chuyển của chính mình, hoặc người trong Quy Trình Duyệt/hrAttendanceManage
   // là chính bên tạo/nhận ca của 1 yêu cầu đổi ca, đều thấy khoá "cần duyệt" ở Approval Hub/endpoint
   // polling dù bấm Duyệt thật sẽ luôn bị 403 (server vẫn enforce đúng, không phải lỗ hổng bảo mật) — chỉ
   // là thông báo giả. Gọi THẲNG đúng hàm assert thật qua try/catch (cùng khuôn pushDeptWorkflowKeys() ở
@@ -204,8 +204,8 @@ function computeMyPendingApprovalKeys(user, appData) {
     if (act && !act.substitute) keys.push(`leaveRequest:${r.id}`); // duyệt thay thì không nhắc, chỉ hiện trong Công & Phép
   });
   // Đổi ca — mirror ĐÚNG assertShiftSwapApprover() (lib/attendance.js, routes/records.js tái dùng cho
-  // chính route duyệt thật): hrShiftSwapApprove CHỈ duyệt được đúng siêu thị mình quản lý
-  // (roster.storeCode === user.dept), chặt hơn điều kiện hiện nút Duyệt ở client (canApproveHacSwap() —
+  // chính route duyệt thật): quản lý CHỈ duyệt được người mình phụ trách theo Quy Trình Duyệt,
+  // chặt hơn điều kiện hiện nút Duyệt ở client (canApproveHacSwap() —
   // module-conghop.js, cố tình KHÔNG lọc theo siêu thị, xem chú thích ở getMyPendingApprovals()) — giữ
   // đúng enforcement thật ở đây để khoá polling không báo sai.
   (appData.shiftSwapRequests || []).filter(s => s.status === 'PENDING').forEach(s => {

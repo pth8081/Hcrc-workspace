@@ -4,8 +4,8 @@
 //   SELF    - "Của Tôi": mở cho MỌI người có module "hr" (canAccessHrAttendanceModule() ở core.js) — tự
 //             xem chấm công/phép năm/nộp đơn nghỉ phép/lịch phân ca của CHÍNH MÌNH.
 //   APPROVE - Duyệt nghỉ phép, giải trình, làm thêm: người duyệt theo Cấu Hình > Quy Trình Duyệt (máy chủ tính, lib/attendanceFlow.js).
-//   ROSTER  - "Phân Ca Siêu Thị": Quản Lý Siêu Thị (hrShiftRosterManage lập lịch / hrShiftRosterImport up file / hrShiftSwapApprove
-//             duyệt đổi ca — 2 quyền độc lập, 1 người có thể chỉ có 1 trong 2) + HR/admin (cả 2).
+//   ROSTER  - "Phân Ca Siêu Thị": Quản Lý Siêu Thị (hrShiftRosterManage lập lịch / hrShiftRosterImport up file; duyệt đổi ca
+//             theo Quy Trình Duyệt, không cần quyền) + HR/admin (cả 2).
 //   MANAGE  - "Quản Lý": HR (hrAttendanceManage) — bảng công toàn công ty, chốt làm thêm, nghỉ phép & nghỉ bù, lượt chấm gốc.
 //   REPORT  - "Báo Cáo": xem module-conghop-phep.js.
 //   CONFIG  - "Cấu Hình": cùng quyền với MANAGE — giờ hành chính/ngày lễ/mẫu ca/hệ số làm thêm/máy chấm công.
