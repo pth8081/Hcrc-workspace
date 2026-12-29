@@ -37,7 +37,26 @@ let ok = 0, bad = 0; const test = async (n, fn) => { STORE.hrProcesses = [onb(),
   });
   await test('Offboarding: đổi ngày nghỉ việc thì hạn đi theo, không đụng hợp đồng; quy trình không có việc nào vẫn đổi được ngày', async () => {
     const r = await edit(2, { lastWorkingDate: '2027-02-15' }); eq(r.status, 200); const p = proc(2); same([p.targetEndDate, due(p, 16), due(p, 18), r.contractNote], ['2027-02-15', '2027-02-01', '2027-02-10', null]);
-    STORE.hrProcesses[0] = onb({ tasks: [] }); await edit(1, { startDate: '2027-01-11' }); eq(proc(1).targetEndDate, '2027-03-12'); STORE.hrProcesses[0] = onb({ tasks: undefined, startDate: '2026-01-01', targetEndDate: '2026-03-01' }); eq((await edit(1, { startDate: '2026-01-01' })).status, 400);
+    STORE.hrProcesses[0] = onb({ tasks: [] }); await edit(1, { startDate: '2027-01-11' }); eq(proc(1).targetEndDate, '2027-03-12'); STORE.hrProcesses[0] = onb({ tasks: undefined, startDate: '2026-01-01', targetEndDate: '2026-03-02' }); eq((await edit(1, { startDate: '2026-01-01' })).status, 400);
+  });
+  await test('Việc job đã ghi QUÁ HẠN: hạn mới chưa tới thì về chưa làm (job nhắc lại được), hạn mới vẫn đã qua thì giữ', async () => {
+    const day = (n) => { const d = new Date(Date.now() + n * 86400000); return D.addDays(d.toISOString().slice(0, 10), 0); }, late = (a) => tasksOf('ONBOARDING', a, [1, 3]).map(t => ({ ...t, status: t.status === 'DONE' ? 'DONE' : 'OVERDUE' }));
+    STORE.hrProcesses[0] = onb({ tasks: late('2026-01-11') }); const r = await edit(1, { startDate: day(40) }); eq(r.status, 200); eq(proc(1).tasks.filter(t => t.status === 'OVERDUE').length, 0); eq(proc(1).tasks.filter(t => t.status === 'DONE').length, 2); assert.match(proc(1).history.at(-1).detail, /bỏ báo quá hạn 13 việc/);
+    const past = onb({ tasks: late('2026-01-11'), startDate: '2026-01-12' }); D.reschedule(past, templates, '2026-01-11'); eq(past.tasks.filter(t => t.status === 'OVERDUE').length, 13);
+    const stuck = onb({ tasks: late(day(40)), startDate: day(40), targetEndDate: D.addDays(day(40), 60) }); eq(D.reschedule(stuck, templates, day(40)).reopened, 13, 'ngày đã đúng nhưng kẹt nhãn quá hạn: bấm Lưu là gỡ');
+  });
+  await test('Mẫu việc đã đổi số ngày: hồ sơ sai từ trước vẫn tính lại được, cả Offboarding', async () => {
+    const t13 = templates.find(t => t.id === 13), old = t13.dueDaysOffset; t13.dueDaysOffset = 25; try { STORE.hrProcesses[0] = onb({ startDate: '2027-01-11' }); eq((await edit(1, { startDate: '2027-01-11' })).status, 200); same([proc(1).targetEndDate, due(proc(1), 7)], ['2027-03-12', '2027-01-11']); } finally { t13.dueDaysOffset = old; }
+    const o = off({ lastWorkingDate: '2027-01-20', targetEndDate: '2027-01-20', tasks: tasksOf('OFFBOARDING', '2026-01-11') }), tpl = templates.map(t => ({ ...t, dueDaysOffset: t.dueDaysOffset + (t.id === 18 ? 3 : 0) })); D.reschedule(o, tpl, '2027-01-11'); eq(due(o, 16), D.addDays('2027-01-20', templates.find(t => t.id === 16).dueDaysOffset));
+  });
+  await test('Ngày sai dạng bị chặn, không làm hỏng ngày gốc; ngày gốc hỏng sẵn thì suy lại được; file Excel nhận ngày kiểu Việt Nam', async () => {
+    for (const d of ['12027-01-11', '2027-1-5', '01/02/2027', '2027-02-30', '']) eq((await edit(1, { startDate: d })).status, 400, d); eq((await edit(2, { lastWorkingDate: '12027-01-11' })).status, 400); eq(proc(1).taskAnchorDate, undefined);
+    STORE.hrProcesses[0] = onb({ taskAnchorDate: '12027-01-11' }); eq((await edit(1, { startDate: '2027-01-11' })).status, 200); eq(due(proc(1), 7), '2027-01-11');
+  });
+  await test('Hợp đồng nháp: Nhân Sự đã tự sửa ngày kết thúc đúng thì giữ, lệch cả năm thì về 60 ngày; người không quản lý hợp đồng không thấy mã và ngày', async () => {
+    contract({ endDate: '2027-03-12' }); await edit(1, { startDate: '2027-01-11' }); same([STORE.laborContracts[0].startDate, STORE.laborContracts[0].endDate], ['2027-01-11', '2027-03-12']);
+    contract({ endDate: '2027-03-20' }); await edit(1, { startDate: '2027-01-12' }); eq(STORE.laborContracts[0].endDate, '2027-03-13');
+    HR.perms.hrContractManage = false; try { const r = await edit(1, { startDate: '2027-01-13' }); assert.match(r.contractNote, /đã đổi theo ngày mới/); assert(!/HDTV|\d{2}\/\d{2}/.test(r.contractNote)); eq(STORE.laborContracts[0].startDate, '2027-01-13'); } finally { HR.perms.hrContractManage = true; }
   });
   server.close(); console.log(`\n==== ${ok}/${ok + bad} scenario(s) passed ====`); process.exit(bad ? 1 : 0);
 })();

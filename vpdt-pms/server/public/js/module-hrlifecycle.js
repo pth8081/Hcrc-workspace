@@ -527,6 +527,7 @@ async function submitHrpOffboarding(e) {
   if (!employeeUsername) return alert('⛔ Vui lòng gõ tên/tài khoản rồi bấm chọn đúng 1 nhân viên trong gợi ý!');
   const lastWorkingDate = document.getElementById('hrpOffbLastWorkingDate').value;
   if (!lastWorkingDate) return alert('⛔ Vui lòng nhập Ngày nghỉ việc!');
+  if (!hrpConfirmStartDate(lastWorkingDate, 'Ngày làm việc cuối')) return;
   // OFFBOARDING (12/2026, theo yêu cầu người dùng) — KHÔNG còn chặn tạo quy trình nếu thiếu Phụ Trách
   // cho 1 vài/toàn bộ việc bắt buộc (khác ONBOARDING, xem submitHrpOnboarding() — vẫn giữ nguyên chặn ở
   // đó). hrpCreateTaskAssignments.OFFBOARDING vẫn gửi kèm nguyên trạng ở payload bên dưới — phần nào HR
@@ -1413,11 +1414,11 @@ function hrpOnEditDeptOrStoreChange() {
 }
 
 // Ngày vào làm lùi quá 30 ngày hoặc xa hơn 180 ngày thường là gõ nhầm năm: hỏi lại, không chặn. → câu cảnh báo hoặc ''.
-function hrpFarDateNote(day) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(day || '')) return ''; const n = Math.round((new Date(`${day}T00:00:00`) - new Date(new Date().setHours(0, 0, 0, 0))) / 86400000);
-  return n < -30 ? `Ngày vào làm ${formatDateVN(day)} đã qua ${-n} ngày` : n > 180 ? `Ngày vào làm ${formatDateVN(day)} còn ${n} ngày nữa` : '';
+function hrpFarDateNote(day, label = 'Ngày vào làm') {
+  if (!day) return ''; if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return `${label} có năm không đúng 4 chữ số`; const n = Math.round((new Date(`${day}T00:00:00`) - new Date(new Date().setHours(0, 0, 0, 0))) / 86400000);
+  return n < -30 ? `${label} ${formatDateVN(day)} đã qua ${-n} ngày` : n > 180 ? `${label} ${formatDateVN(day)} còn ${n} ngày nữa` : '';
 }
-const hrpConfirmStartDate = (day) => { const note = hrpFarDateNote(day); return !note || confirm(`⚠️ ${note}. Có thể gõ nhầm năm. Vẫn dùng ngày này?`); };
+const hrpConfirmStartDate = (day, label) => { const note = hrpFarDateNote(day, label); return !note || confirm(`⚠️ ${note}. Có thể gõ nhầm năm. Vẫn dùng ngày này?`); };
 async function hrpSubmitEditProcess(item) {
   let payload;
   if (item.processType === 'ONBOARDING') {
@@ -1441,7 +1442,11 @@ async function hrpSubmitEditProcess(item) {
       note: document.getElementById('hrpEditNote').value.trim()
     };
   }
-  if (payload.startDate && payload.startDate !== item.startDate && !hrpConfirmStartDate(payload.startDate)) return;
+  // Bấm Huỷ ở câu hỏi thì mở lại hộp Sửa, giữ nguyên những gì vừa nhập.
+  const day = payload.startDate || payload.lastWorkingDate, was = item.processType === 'ONBOARDING' ? item.startDate : item.lastWorkingDate;
+  if (day && day !== was && !hrpConfirmStartDate(day, item.processType === 'ONBOARDING' ? 'Ngày vào làm' : 'Ngày làm việc cuối')) {
+    const modal = document.getElementById('genericConfirmModal'); _pendingConfirmAction = () => hrpSubmitEditProcess(item); modal.style.zIndex = '90'; modal.classList.remove('hidden'); return;
+  }
   try {
     const result = await callRecordAction('hrProcesses', item.id, 'edit', payload);
     hrpApplyProcessUpdate(result.item);

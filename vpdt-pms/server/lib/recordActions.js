@@ -8079,7 +8079,7 @@ function editHrProcess(user, item, body, appData) {
     }
     if ('startDate' in body) {
       const startDate = String(body.startDate || '').trim();
-      if (!startDate || Number.isNaN(new Date(startDate).getTime())) throw new HttpError(400, 'Vui lòng nhập Ngày Vào Làm Việc hợp lệ');
+      if (!require('./hrProcessDates').isDay(startDate)) throw new HttpError(400, 'Vui lòng nhập Ngày Vào Làm Việc hợp lệ');
       if (startDate !== item.startDate) { item.startDate = startDate; changedFields.push('startDate'); }
     }
     if ('employeeCode' in body) {
@@ -8101,7 +8101,7 @@ function editHrProcess(user, item, body, appData) {
     // OFFBOARDING — Tài Khoản/Người Kế Nhiệm KHÔNG sửa được ở đây, xem chú thích đầu hàm.
     if ('lastWorkingDate' in body) {
       const lastWorkingDate = String(body.lastWorkingDate || '').trim();
-      if (!lastWorkingDate || Number.isNaN(new Date(lastWorkingDate).getTime())) throw new HttpError(400, 'Vui lòng nhập Ngày nghỉ việc hợp lệ');
+      if (!require('./hrProcessDates').isDay(lastWorkingDate)) throw new HttpError(400, 'Vui lòng nhập Ngày nghỉ việc hợp lệ');
       if (lastWorkingDate !== item.lastWorkingDate) {
         item.lastWorkingDate = lastWorkingDate; item.targetEndDate = lastWorkingDate; changedFields.push('lastWorkingDate');
       }
@@ -8124,7 +8124,7 @@ function editHrProcess(user, item, body, appData) {
   const hrDates = require('./hrProcessDates'), dates = hrDates.reschedule(item, appData.hrTaskTemplates, oldDate); if (dates) changedFields.push('dueDates');
   if (!changedFields.length) throw new HttpError(400, 'Không có thay đổi nào để lưu');
   item.history = item.history || [];
-  item.history.push({ action: 'EDITED', detail: `Sửa thông tin quy trình — field đổi: ${changedFields.join(', ')}${dates ? `. Tính lại hạn ${dates.moved} việc chưa làm, dự kiến ${item.processType === 'ONBOARDING' ? 'hết thử việc' : 'nghỉ việc'} ${hrDates.vn(dates.newTarget)}` : ''}`, actionBy: user.username, actionByName: user.name, actionAt: nowVN() });
+  item.history.push({ action: 'EDITED', detail: `Sửa thông tin quy trình — field đổi: ${changedFields.join(', ')}${dates ? `. ${dates.moved ? `Tính lại hạn ${dates.moved} việc chưa làm` : 'Tính lại ngày'}${dates.reopened ? `, bỏ báo quá hạn ${dates.reopened} việc` : ''}, dự kiến ${item.processType === 'ONBOARDING' ? 'hết thử việc' : 'nghỉ việc'} ${hrDates.vn(dates.newTarget)}` : ''}`, actionBy: user.username, actionByName: user.name, actionAt: nowVN() });
   return item;
 }
 

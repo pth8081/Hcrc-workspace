@@ -40,7 +40,7 @@ function partA() {
       id: 1, processType: 'ONBOARDING', status: 'IN_PROGRESS', creator: 'hr1',
       employeeCode: 'BL0001', fullName: 'Nguyễn Văn A', employeePosType: 'HO',
       employeeDept: 'Phòng Kế Toán', employeeJobTitle: 'Nhân viên Kế Toán',
-      email: '', phone: '0900000001', startDate: '2026-01-01', targetEndDate: '2026-03-01',
+      email: '', phone: '0900000001', startDate: '2026-01-01', targetEndDate: '2026-03-02',
       history: []
     }, overrides);
   }
@@ -171,14 +171,14 @@ async function partB() {
   const STORE = { hrProcesses: [
     { id: 1, processType: 'ONBOARDING', status: 'IN_PROGRESS', creator: 'hr1', employeeCode: 'BL1001', fullName: 'Ứng Viên A',
       employeePosType: 'HO', employeeDept: 'Phòng Kế Toán', employeeJobTitle: 'Nhân viên Kế Toán', email: '', phone: '0911',
-      startDate: '2026-01-01', targetEndDate: '2026-03-01', history: [] },
+      startDate: '2026-01-01', targetEndDate: '2026-03-02', history: [] },
     { id: 2, processType: 'OFFBOARDING', status: 'IN_PROGRESS', creator: 'hr1', employeeUsername: 'kd1', fullName: 'Nhân Viên B',
       employeeDept: 'Phòng Kinh Doanh', lastWorkingDate: '2026-02-01', targetEndDate: '2026-02-01', reason: '', note: '', history: [] },
     // #3: quy trình "mồ côi" KHÔNG hề có hồ sơ DRAFT nào trong PROFILES (mô phỏng dữ liệu CŨ trước khi
     // chặn điền tay Mã Nhân Viên ở Nhập Excel hàng loạt — xem lib/hrProcessCreateImport.js cùng đợt).
     { id: 3, processType: 'ONBOARDING', status: 'IN_PROGRESS', creator: 'hr1', employeeCode: 'BL1003', fullName: 'Mồ Côi C',
       employeePosType: 'HO', employeeDept: 'Phòng Kế Toán', employeeJobTitle: 'Nhân viên Kế Toán', email: '', phone: '0913',
-      startDate: '2026-01-01', targetEndDate: '2026-03-01', history: [] }
+      startDate: '2026-01-01', targetEndDate: '2026-03-02', history: [] }
   ] };
   let PROFILES = [
     { employeeCode: 'BL1001', status: 'DRAFT', processId: 1, onboardingQueueStatus: 'PENDING' }

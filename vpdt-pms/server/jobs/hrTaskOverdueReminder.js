@@ -151,7 +151,7 @@ async function checkHrTaskOverdueReminders() {
         // lần duy nhất, tránh nhiều lượt khoá liên tiếp cho từng task như nếu khoá bên trong vòng lặp trên.
         await withLockedRecordById('hrProcesses', item.id, (record) => {
           for (const task of (record.tasks || [])) {
-            if (task.status === 'PENDING' && overdueTasks.some(t => t.taskId === task.taskId)) {
+            if (task.status === 'PENDING' && isPastDue(task.dueDate) && overdueTasks.some(t => t.taskId === task.taskId)) {
               task.status = 'OVERDUE';
             }
           }
