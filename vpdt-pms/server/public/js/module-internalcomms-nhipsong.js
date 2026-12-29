@@ -1469,7 +1469,7 @@ async function submitRecruitmentReferral(e) {
     newReferral = result.item;
   } catch (err) { return alert(`⛔ ${err.message}`); }
   DB.recruitmentReferrals.unshift(newReferral);
-  logSystemAction('INTERNAL', 'CREATE_RECRUITMENT_REFERRAL', `Giới thiệu ứng viên [${newReferral.candidateName}] cho vị trí [${newReferral.jobTitle}]`, 'SUCCESS');
+  logSystemAction('INTERNAL', 'CREATE_RECRUITMENT_REFERRAL', `Giới thiệu ứng viên [mã ${newReferral.referralCode || newReferral.id}] cho vị trí [${newReferral.jobTitle}]`, 'SUCCESS');
   alert('✅ Đã gửi giới thiệu ứng viên, bộ phận nhân sự sẽ liên hệ ứng viên sớm nhất!');
   closeRecruitmentReferModal();
   renderRecruitmentJobs();
@@ -1498,7 +1498,7 @@ function renderRecruitmentMyReferrals() {
         ${r.candidateNote ? `<p class="text-xs text-gray-500 italic mt-1">${escapeHtml(r.candidateNote)}</p>` : ''}
         ${r.statusNote ? `<p class="text-xs text-blue-600 mt-1">📌 Phản hồi từ HR: ${escapeHtml(r.statusNote)}</p>` : ''}
       </div>
-      <span class="text-[10px] font-bold px-2 py-0.5 rounded-full whitespace-nowrap ${RECRUITMENT_STATUS_COLORS[r.status] || ''}">${RECRUITMENT_STATUS_LABELS[r.status] || r.status}</span>
+      <span class="text-[10px] font-bold px-2 py-0.5 rounded-full whitespace-nowrap ${r.stop ? 'bg-gray-200 text-gray-800' : RECRUITMENT_STATUS_COLORS[r.status] || ''}">${r.stop ? 'Đã dừng' : RECRUITMENT_STATUS_LABELS[r.status] || r.status}</span>
     </div>`).join('');
 }
 
@@ -1522,7 +1522,7 @@ function renderRecruitmentManage() {
   populateRecruitmentManageFilter();
   const tbody = document.getElementById('recruitmentManageTableBody');
   const filterJobId = document.getElementById('recruitmentManageFilterJob').value;
-  let list = (DB.recruitmentReferrals || []).slice().sort((a, b) => b.id - a.id);
+  let list = (DB.recruitmentReferrals || []).filter(r => !r.stop).sort((a, b) => b.id - a.id); // ứng viên đã yêu cầu dừng thì rời danh sách
   if (filterJobId) list = list.filter(r => String(r.jobId) === filterJobId);
   const filterStatus = document.getElementById('recruitmentManageFilterStatus').value, words = listFindNorm(document.getElementById('recruitmentManageFind').value).split(/\s+/).filter(Boolean);
   if (filterStatus) list = list.filter(r => r.status === filterStatus);
@@ -1545,6 +1545,7 @@ function renderRecruitmentManage() {
         <select data-op-change="setRecruitmentReferralStatusUi" data-arg0="${r.id}" data-arg-value="1" class="border p-1 rounded bg-white text-xs">
           ${Object.keys(RECRUITMENT_STATUS_LABELS).map(s => `<option value="${s}" ${s === r.status ? 'selected' : ''}>${RECRUITMENT_STATUS_LABELS[s]}</option>`).join('')}
         </select>
+        <button type="button" data-op="askRcrReferralErase" data-arg0="${r.id}" class="mt-1 block mx-auto text-xs font-semibold text-red-700 underline">Xoá theo yêu cầu</button>
       </td>
     </tr>`).join('');
   moduleRefreshLastUpdatedLabel('recruitmentLastUpdated', 'internalHub');

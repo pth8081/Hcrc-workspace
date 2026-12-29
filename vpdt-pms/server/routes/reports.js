@@ -39,7 +39,7 @@ const {
   // thích ở REPORT_QUERY_CONFIGS bên dưới.
   sanitizeTrainingClassesForUser, filterTrainingRegistrationsForUser, sanitizeTrainingTestsForUser,
   filterTrainingTestSubmissionsForUser, filterCareerPathConfirmationsForUser,
-  filterRecruitmentReferralsForUser, filterOnboardingProgressForUser,
+  filterRecruitmentReferralsForUser, hideStoppedReferral, filterOnboardingProgressForUser,
   // stocktakeSessions (Kiểm Kê) — THÊM MỚI vào REPORT_QUERY_CONFIGS đợt này (12/2026, mở rộng xem chéo
   // Báo Cáo) — trước đây collection này hoàn toàn KHÔNG có route Báo Cáo lọc SQL riêng (client tự rơi
   // về fallback filter trên dữ liệu GET /api/data đã có sẵn, xem module-baocaoquantri.js), nên không có
@@ -241,7 +241,7 @@ const REPORT_QUERY_CONFIGS = {
   // SQL (client hiện không truyền dept cho 2 module này nên vô hại) rồi lọc thêm đúng theo filterFn.
   careerPathConfirmations: { filterFn: filterCareerPathConfirmationsForUser, needsAppData: false },
   recruitmentJobs: { filterFn: null, needsAppData: false, ignoreDept: true },
-  recruitmentReferrals: { filterFn: filterRecruitmentReferralsForUser, needsAppData: false },
+  recruitmentReferrals: { filterFn: filterRecruitmentReferralsForUser, needsAppData: false, postFilter: items => items.map(hideStoppedReferral) },
   onboardingPaths: { filterFn: null, needsAppData: false, ignoreDept: true },
   onboardingProgress: { filterFn: filterOnboardingProgressForUser, needsAppData: true, ignoreDept: true },
   // stocktakeSessions (Kiểm Kê) — MỚI THÊM (12/2026, mở rộng xem chéo Báo Cáo, xem chú thích đầy đủ tại

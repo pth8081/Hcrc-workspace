@@ -40,8 +40,21 @@ async function openRequest(t, app, kind, { verified, channel, ip, ua, callNote =
   return r;
 }
 
+// Yêu cầu "mất mã" cùng số chưa gắn hồ sơ nào: người này không còn hồ sơ nào khác thì khép lại và xoá luôn tên, số điện thoại.
+async function closeLost(t, phones, mine, user, at) {
+  for (const phone of phones) if (!(await t.byPhone('application', phone)).length) for (const x of (await t.byPhone('request', phone)).filter(x => !x.ref)) await t.put('request', { ...R.eraseRequest(x, phone), ...(x.status === 'VERIFY' && { status: 'REJECTED', reason: `Hồ sơ đã được xoá theo yêu cầu ${mine.code}`, doneAt: at, by: user.username, byName: user.name || user.username }) });
+}
+async function finishErase(r, email, hadCv, cvLeft) {
+  const sent = await mail.send(email, 'HCRC đã xoá hồ sơ ứng tuyển của bạn', `Chào bạn,\n\nTheo yêu cầu ${r.code}, HCRC đã xoá hồ sơ ${r.ref}${hadCv ? ' và file CV' : ''} vào lúc ${R.showAt(r.doneAt)}.\n\nChúng tôi chỉ giữ mã hồ sơ, thời điểm xác nhận và số điện thoại che bớt để chứng minh đã thực hiện yêu cầu.\n\nĐây là email cuối cùng về hồ sơ này. Địa chỉ email của bạn cũng đã được xoá.\n\nBộ phận Tuyển dụng HCRC`, { status: 'success', badge: 'ĐÃ XOÁ HỒ SƠ' });
+  const saved = await store.tx(async (t) => t.put('request', { ...(await t.get('request', r.id)), mail: sent, cvLeft }));
+  // Tin nhắn mẫu cho Tuyển dụng gửi Zalo/SMS: chỉ trả về lần này, không lưu tên.
+  return { request: saved, message: sent === 'SENT' ? '' : `HCRC đã xoá hồ sơ ứng tuyển ${r.ref} của bạn lúc ${R.showAt(r.doneAt)} theo yêu cầu ${r.code}. Bộ phận Tuyển dụng HCRC.` };
+}
+
 // Xoá hẳn. Lấy email ra trước, xoá xong trong CSDL rồi mới gửi báo; gửi lỗi thì Tuyển dụng nhắn thay.
 async function eraseNow(requestId, user) {
+  const first = await store.getById('request', requestId), referral = require('./recruitReferral'); if (first?.source === 'REFERRAL') { if (first.kind !== 'ERASE' || first.status !== 'WAIT') throw new HttpError(409, 'Yêu cầu này không ở bước chờ xoá, vui lòng tải lại'); return referral.erase(first, user); }
+  const held = await store.getByCode('application', first?.ref), phones = []; for (const p of [held?.phone, ...(held?.oldPhones || [])].filter(Boolean)) if (!(await referral.byPhone(p)).length) phones.push(p); // số còn hồ sơ giới thiệu thì giữ yêu cầu mất mã lại để xử lý tiếp
   const at = now(); let email = '', cv = '';
   const r = await store.tx(async (t) => {
     const req = await t.get('request', requestId); if (!req) throw new HttpError(404, 'Không tìm thấy yêu cầu');
@@ -52,15 +65,10 @@ async function eraseNow(requestId, user) {
     let mine = null;
     for (const x of await t.byRef('request', app.code)) { const y = R.eraseRequest(x, app.phone); if (x.id === requestId) mine = Object.assign(y, { status: 'DONE', doneAt: at, by: user.username, byName: user.name || user.username, hadCv: !!cv }); await t.put('request', y); }
     await t.put('application', R.eraseApp(app, user, at));
-    // Yêu cầu "mất mã" cùng số chưa gắn hồ sơ nào: người này không còn hồ sơ nào khác thì khép lại và xoá luôn tên, số điện thoại.
-    for (const phone of [app.phone, ...(app.oldPhones || [])]) if (!(await t.byPhone('application', phone)).length) for (const x of (await t.byPhone('request', phone)).filter(x => !x.ref)) await t.put('request', { ...R.eraseRequest(x, phone), ...(x.status === 'VERIFY' && { status: 'REJECTED', reason: `Hồ sơ đã được xoá theo yêu cầu ${mine.code}`, doneAt: at, by: user.username, byName: user.name || user.username }) });
+    await closeLost(t, phones, mine, user, at);
     return mine;
   });
-  const cvGone = await dropCv(cv);
-  const sent = await mail.send(email, 'HCRC đã xoá hồ sơ ứng tuyển của bạn', `Chào bạn,\n\nTheo yêu cầu ${r.code}, HCRC đã xoá hồ sơ ${r.ref}${cv ? ' và file CV' : ''} vào lúc ${R.showAt(at)}.\n\nChúng tôi chỉ giữ mã hồ sơ, thời điểm xác nhận và số điện thoại che bớt để chứng minh đã thực hiện yêu cầu.\n\nĐây là email cuối cùng về hồ sơ này. Địa chỉ email của bạn cũng đã được xoá.\n\nBộ phận Tuyển dụng HCRC`, { status: 'success', badge: 'ĐÃ XOÁ HỒ SƠ' });
-  const saved = await store.tx(async (t) => t.put('request', { ...(await t.get('request', requestId)), mail: sent, cvLeft: !cvGone }));
-  // Tin nhắn mẫu cho Tuyển dụng gửi Zalo/SMS: chỉ trả về lần này, không lưu tên.
-  return { request: saved, message: sent === 'SENT' ? '' : `HCRC đã xoá hồ sơ ứng tuyển ${r.ref} của bạn lúc ${R.showAt(at)} theo yêu cầu ${r.code}. Bộ phận Tuyển dụng HCRC.` };
+  return finishErase(r, email, !!cv, !(await dropCv(cv)));
 }
 async function rejectRequest(requestId, reason, user) {
   let email = ''; const at = now(); if (!reason) throw new HttpError(400, 'Vui lòng ghi lý do');
@@ -71,8 +79,9 @@ async function rejectRequest(requestId, reason, user) {
     if (app?.stop === 'ERASE_PENDING') { email = app.answers?.email || ''; await t.put('application', { ...app, stop: req.prevStop || undefined }); }
     return t.put('request', { ...(req.ref ? req : R.eraseRequest(req)), status: 'REJECTED', reason, doneAt: at, by: user.username, byName: user.name || user.username });
   });
+  if (r.source === 'REFERRAL') await require('./recruitReferral').restore(r);
   const sent = await mail.send(email, 'Về yêu cầu xoá hồ sơ ứng tuyển của bạn', `Chào bạn,\n\nHCRC chưa thực hiện yêu cầu ${r.code} về hồ sơ ${r.ref}.\n\nLý do: ${reason}\n\nBạn có thể gửi lại yêu cầu bất cứ lúc nào bằng mã hồ sơ của mình.\n\nBộ phận Tuyển dụng HCRC`, { badge: 'YÊU CẦU CHƯA THỰC HIỆN' });
   const saved = await store.tx(async (t) => t.put('request', { ...(await t.get('request', requestId)), mail: sent }));
   return { request: saved, message: sent === 'SENT' || !r.ref ? '' : `HCRC chưa thực hiện yêu cầu ${r.code} về hồ sơ ${r.ref}. Lý do: ${reason}. Bộ phận Tuyển dụng HCRC.` };
 }
-module.exports = { UPLOAD_DIR, dropCv, now, activePolicy, config, numbered, addConsent, openRequest, eraseNow, rejectRequest, referralPolicy, addReferralConsent };
+module.exports = { UPLOAD_DIR, dropCv, now, activePolicy, config, numbered, addConsent, openRequest, eraseNow, rejectRequest, referralPolicy, addReferralConsent, closeLost, finishErase };

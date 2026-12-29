@@ -9,7 +9,7 @@ const { getFileUrlOwners } = require('../lib/uploadedFiles');
 const { insertSystemLog } = require('../lib/systemLogStore');
 const { sendCatchError } = require('../lib/errorResponse');
 const { HttpError } = require('../lib/httpErrors');
-const store = require('../lib/recruitStore'), R = require('../lib/recruit'), S = require('../lib/recruitService'), mail = require('../lib/recruitMail');
+const store = require('../lib/recruitStore'), R = require('../lib/recruit'), S = require('../lib/recruitService'), mail = require('../lib/recruitMail'), referral = require('../lib/recruitReferral');
 
 const router = express.Router();
 const canLog = (u) => !!(u?.perms?.admin || u?.perms?.recruitConsentView);
@@ -50,6 +50,12 @@ router.post('/applications/:id/request', wrap('/applications/request', async (re
   const kind = req.body?.kind; if (!['ERASE', 'WITHDRAW'].includes(kind)) throw new HttpError(400, 'Yêu cầu không hợp lệ'); const callNote = callProof(req.body);
   const r = await store.tx(async (t) => { const a = await t.get('application', idOf(req)); if (!a) throw new HttpError(404, 'Không tìm thấy hồ sơ'); return S.openRequest(t, a, kind, { verified: 'CALL', channel: 'CALL', callNote, by: req.freshUser }); });
   audit(req, 'RECRUIT_REQUEST', r.code, `Ghi yêu cầu ${r.code} thay ứng viên, hồ sơ ${r.ref}`); res.json({ row: r });
+}));
+
+// Ứng viên do nhân viên giới thiệu (v33.53): không có mã hồ sơ, Tuyển dụng gọi xác minh rồi ghi thay.
+router.post('/referrals/:id/request', wrap('/referrals/request', async (req, res) => {
+  const kind = req.body?.kind; if (!['ERASE', 'WITHDRAW'].includes(kind)) throw new HttpError(400, 'Yêu cầu không hợp lệ');
+  const r = await referral.open(idOf(req), kind, { callNote: callProof(req.body), by: req.freshUser }); audit(req, 'RECRUIT_REQUEST', r.code, `Ghi yêu cầu ${r.code} thay ứng viên được giới thiệu, hồ sơ ${r.ref}`); res.json({ row: r });
 }));
 
 // ===== Form =====
@@ -104,10 +110,17 @@ router.get('/requests', wrap('/requests', async (req, res) => { const [open, don
 router.get('/requests/:id', wrap('/requests', async (req, res) => {
   const r = await store.getById('request', idOf(req)); if (!r) throw new HttpError(404, 'Không tìm thấy yêu cầu');
   const apps = r.status === 'VERIFY' ? (await store.list('application', { phone: r.phone, limit: 20 })).filter(a => a.stop !== 'ERASED') : r.ref ? [await store.getByCode('application', r.ref)].filter(Boolean) : [];
-  res.json({ row: r, apps: apps.map(R.staffApp), today: R.vnDay() });
+  const mine = r.source === 'REFERRAL', open = ['WAIT', 'VERIFY'].includes(r.status), same = open && r.phone ? await referral.byPhone(r.phone) : [], more = r.status === 'WAIT' ? (await store.list('application', { phone: r.phone, limit: 20 })).filter(a => a.stop !== 'ERASED') : [];
+  // others: hồ sơ khác cùng số, để hỏi luôn ứng viên có muốn xoá không.
+  const others = r.status === 'WAIT' ? [...more, ...same].filter(x => x.code !== r.ref && x.stop !== 'ERASE_PENDING').map(x => ({ code: x.code, name: x.name, source: x.source || 'FORM' })) : [];
+  res.json({ row: r, apps: mine ? [] : apps.map(R.staffApp), refs: r.status === 'VERIFY' ? same.filter(x => x.stop !== 'ERASE_PENDING') : mine ? same.filter(x => x.id === r.referralId) : [], others, today: R.vnDay() });
 }));
 router.post('/requests/:id/verify', wrap('/requests/verify', async (req, res) => {
   const callNote = callProof(req.body);
+  if (req.body.referralId) {
+    const r = await store.getById('request', idOf(req)); if (!r) throw new HttpError(404, 'Không tìm thấy yêu cầu'); if (r.status !== 'VERIFY') throw new HttpError(409, 'Yêu cầu này đã được xác minh hoặc xử lý'); if (!(await referral.byPhone(r.phone)).some(x => x.id === Number(req.body.referralId))) throw new HttpError(400, 'Vui lòng chọn đúng hồ sơ có cùng số điện thoại');
+    const done = await referral.open(Number(req.body.referralId), r.want, { callNote, by: req.freshUser, req: r }); audit(req, 'RECRUIT_REQUEST_VERIFY', done.code, `Xác minh yêu cầu ${done.code} qua điện thoại, hồ sơ ${done.ref}`); return res.json({ row: done });
+  }
   const out = await store.tx(async (t) => {
     const r = await t.get('request', idOf(req)); if (!r) throw new HttpError(404, 'Không tìm thấy yêu cầu'); if (r.status !== 'VERIFY') throw new HttpError(409, 'Yêu cầu này đã được xác minh hoặc xử lý');
     const a = await t.get('application', Number(req.body.appId)); if (!a || a.phone !== r.phone) throw new HttpError(400, 'Vui lòng chọn đúng hồ sơ có cùng số điện thoại');

@@ -554,9 +554,10 @@ function sanitizePermGroupsForViewer(permGroups, isAdmin) {
 // trainingClasses (công khai toàn công ty có chủ đích, xem đầu file), hồ sơ này CHỈ nên lộ cho chính
 // người đã giới thiệu (xem lại hồ sơ của mình) và bộ phận tuyển dụng (canManageRecruitment) xử lý —
 // tuyệt đối không để lộ thông tin liên hệ ứng viên cho toàn công ty.
+// Ứng viên đã yêu cầu dừng (v33.53, lib/recruitReferral.js): không trả thông tin ứng viên nữa, kể cả cho Tuyển dụng; Tuyển dụng đối chiếu ở tab Yêu Cầu Của Ứng Viên.
+const hideStoppedReferral = (r) => (r.stop && r.stop !== 'ERASED' ? { ...r, candidateName: 'Đã dừng theo yêu cầu ứng viên', candidatePhone: '', candidateEmail: '', candidateNote: '', statusNote: '', cvFileUrl: '', cvFileName: '', customData: {} } : r);
 function filterRecruitmentReferralsForUser(referrals, user) {
-  if (canManageRecruitment(user)) return referrals || [];
-  return (referrals || []).filter(r => r.referrerUsername === user.username);
+  const all = canManageRecruitment(user); return (referrals || []).filter(r => all || r.referrerUsername === user.username).map(hideStoppedReferral);
 }
 
 // Khớp khối lọc trong renderPrEntryTable() (public/index.html, ~dòng 16904-16913): reportManage/
@@ -2116,7 +2117,7 @@ module.exports = {
   sanitizeTrainingClassesForUser,
   canViewTrainingTestQuestionImage, filterTrainingDocumentProgressForUser,
   computeModuleApproverUsernames, sanitizeUsersPermsForViewer, sanitizePermGroupsForViewer,
-  filterRecruitmentReferralsForUser,
+  hideStoppedReferral, filterRecruitmentReferralsForUser,
   canViewReportEntry, filterReportEntriesForUser,
   canViewContract, filterContractsForUser, canViewContractWithoutForward,
   canViewSubmissionWithoutForward, sanitizeForwardThreadsForUser,
