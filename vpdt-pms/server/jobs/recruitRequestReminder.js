@@ -2,6 +2,7 @@
 'use strict';
 const store = require('../lib/recruitStore'), R = require('../lib/recruit'), mail = require('../lib/recruitMail');
 async function runRecruitRequestReminder(now = Date.now()) {
+  await require('../lib/recruitService').finishLeftovers(now).catch(err => { if (err.status !== 503) console.error('⛔ [Tuyển dụng] Chưa báo nốt được yêu cầu đã xoá:', err.message); });
   if (new Date(now + 7 * 3600e3).getUTCHours() < 8) return 0;
   const today = R.vnDay(now); let rows;
   try { rows = await store.list('request', { status: ['WAIT', 'VERIFY'], limit: 2000, oldest: true }); } catch (err) { if (err.status === 503) return 0; throw err; }

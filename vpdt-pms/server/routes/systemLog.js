@@ -75,6 +75,7 @@ router.get('/', async (req, res) => {
 // (thường là IP của Nginx, không phải IP người dùng thật — không phải lỗi ở route này).
 router.post('/', async (req, res) => {
   const { module: moduleKey, actionType, description, status, target } = req.body || {};
+  if ([moduleKey, actionType, description, status, target].some(v => v && typeof v === 'object')) return res.status(400).json({ error: 'Thông tin nhật ký không hợp lệ' });
   if (!moduleKey || !actionType || !description) {
     return res.status(400).json({ error: 'Thiếu thông tin nhật ký (module/actionType/description)' });
   }

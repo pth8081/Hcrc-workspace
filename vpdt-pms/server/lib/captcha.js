@@ -27,7 +27,14 @@ function randomDigits(len) {
   return s;
 }
 
-// Vẽ SVG có nhiễu nhẹ — mỗi chữ số 1 <text> riêng, xoay/lệch dọc ngẫu nhiên, cộng vài đường kẻ + chấm
+// Nét vẽ của từng chữ số trên khung 10 x 16.
+const DIGIT_STROKES = {
+  0: [[[5, 0], [9, 3], [9, 13], [5, 16], [1, 13], [1, 3], [5, 0]]], 1: [[[2, 4], [6, 0], [6, 16]], [[2, 16], [10, 16]]], 2: [[[1, 4], [3, 0], [7, 0], [9, 4], [8, 8], [1, 16], [9, 16]]],
+  3: [[[1, 1], [6, 0], [9, 3], [8, 7], [4, 8]], [[4, 8], [9, 10], [9, 14], [5, 16], [1, 15]]], 4: [[[7, 16], [7, 0], [0, 11], [10, 11]]], 5: [[[9, 0], [2, 0], [1, 7], [6, 6], [9, 9], [9, 13], [5, 16], [1, 15]]],
+  6: [[[8, 0], [3, 4], [1, 10], [2, 15], [6, 16], [9, 13], [8, 9], [5, 8], [1, 11]]], 7: [[[1, 0], [9, 0], [4, 16]], [[3, 8], [9, 8]]],
+  8: [[[5, 8], [1, 5], [2, 1], [5, 0], [8, 1], [9, 5], [5, 8], [1, 11], [2, 15], [5, 16], [8, 15], [9, 11], [5, 8]]], 9: [[[9, 5], [6, 8], [2, 7], [1, 3], [4, 0], [8, 1], [9, 5], [8, 11], [4, 16]]]
+};
+// Vẽ SVG có nhiễu nhẹ — mỗi chữ số vài nét riêng, xoay/lệch dọc ngẫu nhiên, cộng vài đường kẻ + chấm
 // nhiễu phủ lên trên. Đủ để chặn regex/trích text thô đơn giản, KHÔNG chống được OCR chuyên biệt (chấp
 // nhận được — mục tiêu là thêm ma sát cho bot hàng loạt, không phải chống tấn công có chủ đích).
 function renderCaptchaSvg(code) {
@@ -45,14 +52,18 @@ function renderCaptchaSvg(code) {
     svg += `<line x1="0" y1="${y1.toFixed(1)}" x2="${W}" y2="${y2.toFixed(1)}" stroke="#c3c8dc" stroke-width="1"/>`;
   }
 
-  const step = W / (code.length + 1);
+  // Chữ số vẽ bằng nét, không ghi thành chữ (v33.55): trước đây mỗi số là một thẻ <text> nên máy đọc thẳng ra được.
+  // Nét được chia nhỏ ngẫu nhiên và xếp lẫn thứ tự, nên cùng một số mỗi lần ra một đường khác nhau.
+  const step = W / (code.length + 1), strokes = [];
   for (let i = 0; i < code.length; i++) {
-    const x = step * (i + 1) + (Math.random() * 10 - 5);
-    const y = H / 2 + 8 + (Math.random() * 10 - 5);
-    const rot = (Math.random() * 30 - 15).toFixed(1);
-    const color = digitColors[i % digitColors.length];
-    svg += `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" transform="rotate(${rot} ${x.toFixed(1)} ${y.toFixed(1)})" font-family="'IBM Plex Mono',monospace" font-size="26" font-weight="700" fill="${color}" text-anchor="middle">${code[i]}</text>`;
+    const cx = step * (i + 1) + (Math.random() * 10 - 5), cy = H / 2 + (Math.random() * 8 - 4), rot = (Math.random() * 30 - 15) * Math.PI / 180, size = 1.55 + Math.random() * 0.25;
+    const at = ([x, y]) => { const px = (x - 5 + Math.random() * 0.8 - 0.4) * size, py = (y - 8 + Math.random() * 0.8 - 0.4) * size; return `${(cx + px * Math.cos(rot) - py * Math.sin(rot)).toFixed(1)} ${(cy + px * Math.sin(rot) + py * Math.cos(rot)).toFixed(1)}`; };
+    for (const line of DIGIT_STROKES[code[i]]) {
+      const pts = [line[0]]; for (let k = 1; k < line.length; k++) { const [p, q] = [line[k - 1], line[k]], cut = 0.25 + Math.random() * 0.5; if (Math.random() < 0.6) pts.push([p[0] + (q[0] - p[0]) * cut, p[1] + (q[1] - p[1]) * cut]); pts.push(q); }
+      strokes.push(`<path d="M${pts.map(at).join('L')}" fill="none" stroke="${digitColors[crypto.randomInt(digitColors.length)]}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`);
+    }
   }
+  strokes.sort(() => Math.random() - 0.5); svg += strokes.join('');
 
   // Nhiễu: vài chấm rải rác.
   for (let i = 0; i < 18; i++) {
@@ -75,7 +86,7 @@ async function generateCaptcha() {
 // Dùng 1 lần dù đúng hay sai — không cho thử lại nhiều lần trên cùng 1 captchaId (mỗi lượt thử sai phải
 // lấy mã mới, đúng tinh thần CAPTCHA thay vì cho dò không giới hạn).
 async function verifyCaptcha(captchaId, answer) {
-  if (!captchaId) return false;
+  if (!captchaId || typeof captchaId !== 'string') return false;
   const entry = await consumeToken(captchaKey(captchaId));
   return !!entry && String(answer || '').trim() === entry.code;
 }

@@ -3855,6 +3855,7 @@ const CREATE_MODULE_CONFIGS = {
       const candidatePhone = String(payload.candidatePhone || '').trim();
       if (!candidateName) throw new CreateError(400, 'Thiếu tên ứng viên');
       if (!candidatePhone) throw new CreateError(400, 'Thiếu số điện thoại ứng viên');
+      if (candidatePhone.length > 100 || /[<>]/.test(candidatePhone)) throw new CreateError(400, 'Số điện thoại ứng viên không hợp lệ');
       if (!payload.cvFileUrl) throw new CreateError(400, 'Vui lòng tải lên CV của ứng viên');
       // CV là tệp mà bộ phận tuyển dụng BẮT BUỘC phải bấm mở để xét — cùng lỗ hổng scheme "javascript:"
       // như attachment/bannerUrl ở trên, xem assertUploadedFileUrl().

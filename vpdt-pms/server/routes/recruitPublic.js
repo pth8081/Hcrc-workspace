@@ -2,7 +2,7 @@
 // Nguyên tắc: không trả về gì cho biết một số điện thoại hay một người có hồ sơ hay không; muốn xem hồ sơ phải có đủ mã và đúng số điện thoại.
 'use strict';
 const express = require('express'), path = require('path'), fs = require('fs'), crypto = require('crypto'), multer = require('multer');
-const { rateLimit } = require('express-rate-limit');
+const { rateLimit, ipKeyGenerator } = require('express-rate-limit');
 const store = require('../lib/recruitStore'), R = require('../lib/recruit'), S = require('../lib/recruitService'), mail = require('../lib/recruitMail');
 const { HttpError } = require('../lib/httpErrors');
 const { sendCatchError } = require('../lib/errorResponse');
@@ -17,6 +17,7 @@ const wrap = (label, fn) => async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   try { await fn(req, res); } catch (err) { if (err.captcha) return res.status(428).json({ error: err.message, captcha: err.captcha }); if (err.fields) return res.status(400).json({ error: err.message, fields: err.fields }); sendCatchError(res, err, `Trang ứng tuyển ${label}`); }
 };
+const netOf = (req) => ipKeyGenerator(req.ip || '', 64); // một nhà mạng cấp cả dải IPv6 /64 cho một máy, nên đếm theo dải
 const MIN = 60e3, DAY = 24 * 60 * MIN, keyOf = (s) => crypto.createHash('sha256').update(s).digest('hex').slice(0, 40); // không để email, số điện thoại nằm trong tên bộ đếm
 // Lượng gửi bất thường thì hỏi mã số trước khi nhận tiếp. Trình duyệt gửi lại kèm ?c=<id>&a=<mã>.
 async function askHuman(req) {
@@ -67,7 +68,7 @@ router.post('/form/:slug/apply', limit(10, 400, 'Mạng này vừa gửi quá nh
     if (!f) throw new HttpError(404, 'Không tìm thấy trang ứng tuyển này');
     if (!R.isAccepting(f) || !policy) throw new HttpError(409, 'Đợt tuyển này vừa kết thúc nhận hồ sơ');
     // Hỏi mã kiểm tra trước rồi mới đếm: lần bị hỏi mã không tính vào trần. Trần để rộng cho ngày hội tuyển dụng dùng chung một mạng.
-    const mine = `recruit-apply:${req.ip}`, all = 'recruit-apply'; if (Number(await peekToken(mine)) >= 10 || Number(await peekToken(all)) >= 300) await askHuman(req);
+    const mine = `recruit-apply:${netOf(req)}`, all = 'recruit-apply'; if (Number(await peekToken(mine)) >= 10 || Number(await peekToken(all)) >= 300) await askHuman(req);
     const [n] = await Promise.all([bumpToken(mine, 10 * MIN), bumpToken(all, 60 * MIN)]); if (n > 150) throw new HttpError(429, 'Mạng này vừa gửi quá nhiều hồ sơ. Vui lòng thử lại sau ít phút.');
     await roomForFile(req); await intake(req); const b = bodyOf(req), tryKey = /^[a-z0-9-]{16,64}$/i.test(b.tryId || '') ? `recruit-done:${b.tryId}` : '';
     if (tryKey) { const done = await peekToken(tryKey); if (done) { drop(req); return res.json(done); } if (await bumpToken(`${tryKey}:busy`, MIN) > 1) throw new HttpError(409, 'Hồ sơ đang được nhận. Vui lòng đợi vài giây rồi bấm gửi lại.'); req.busy = `${tryKey}:busy`; } // lần trước đã nhận nhưng ứng viên mất mạng nên chưa thấy mã
@@ -99,7 +100,7 @@ const TRIES = 5, HOLD = 15 * MIN, HELD = 'Bạn đã nhập sai nhiều lần. V
 async function owned(req, b) {
   const s = R.splitCode(b?.code), phone = R.phoneOf(b?.phone); if (!s || !phone) throw new HttpError(400, 'Vui lòng nhập đủ mã hồ sơ và số điện thoại 10 số');
   // Đếm trước khi chấm, trong một câu lệnh: gửi song song cũng chỉ được 5 lần. Mức chung của cả mã (nhiều mạng cùng dò) thì hỏi mã kiểm tra chứ không khoá, để người lạ không chặn được chủ hồ sơ.
-  const key = `recruit-try:${s.code}:${req.ip}`, wide = `recruit-try:${s.code}`; if (Number(await peekToken(key)) >= TRIES) throw new HttpError(429, HELD); if (Number(await peekToken(wide)) >= 15) await askHuman(req);
+  const key = `recruit-try:${s.code}:${netOf(req)}`, wide = `recruit-try:${s.code}`; if (Number(await peekToken(key)) >= TRIES) throw new HttpError(429, HELD); if (Number(await peekToken(wide)) >= 15) await askHuman(req);
   const [n] = await Promise.all([bumpToken(key, HOLD), bumpToken(wide, DAY)]); if (n > TRIES) throw new HttpError(429, HELD);
   const app = await store.getByCode('application', s.code);
   if (!R.isOwner(app, s.secret, phone)) throw new HttpError(n >= TRIES ? 429 : 403, `Mã hồ sơ hoặc số điện thoại không đúng. ${n >= TRIES ? 'Vui lòng thử lại sau 15 phút.' : `Bạn còn ${TRIES - n} lần thử.`}`);
@@ -127,17 +128,17 @@ router.post('/me/edit', tries, wrap('sửa hồ sơ', async (req, res) => {
     req.file = null; if (old) await S.dropCv(old); res.json(await mineView(app));
   } catch (err) { drop(req); throw err; }
 }));
-const VERB = { ERASE: 'xoá hồ sơ', WITHDRAW: 'rút lại đồng ý' };
+const VERB = { ERASE: 'xoá hồ sơ', WITHDRAW: 'rút lại đồng ý' }, isVerb = (v) => typeof v === 'string' && Object.hasOwn(VERB, v); // VERB['constructor'] cũng có giá trị nên không được tra thẳng
 router.post('/me/request', tries, wrap('gửi yêu cầu', async (req, res) => {
-  const kind = req.body?.kind; if (!VERB[kind]) throw new HttpError(400, 'Yêu cầu không hợp lệ'); if (req.body.confirm !== true) throw new HttpError(400, 'Vui lòng tích ô xác nhận');
+  const kind = req.body?.kind; if (!isVerb(kind)) throw new HttpError(400, 'Yêu cầu không hợp lệ'); if (req.body.confirm !== true) throw new HttpError(400, 'Vui lòng tích ô xác nhận');
   const found = await owned(req, req.body);
   const r = await store.tx(async (t) => S.openRequest(t, await t.get('application', found.id), kind, { verified: 'CODE', channel: 'WEB', ip: req.ip, ua: req.get('user-agent') || '' }));
   mail.tellRecruiters(`Ứng viên yêu cầu ${VERB[kind]}: ${r.code}`, kind === 'ERASE' ? `Hồ sơ ${r.ref} đã rời danh sách tuyển dụng. Cần xử lý trước ${R.showDay(r.due)}. Mở Tuyển Dụng, Quản Lý Ứng Viên, Yêu Cầu Của Ứng Viên.` : `Hồ sơ ${r.ref} đã rời danh sách tuyển dụng. Vui lòng không liên hệ ứng viên này nữa.`);
   res.json(await mineView(await store.getById('application', found.id)));
 }));
 router.post('/lost', limit(60, 60, 'Bạn đã gửi nhiều yêu cầu. Vui lòng thử lại sau.'), wrap('mất mã', async (req, res) => {
-  const name = R.line(req.body?.name, 100), phone = R.phoneOf(req.body?.phone), want = req.body?.want; if (!R.isName(name) || !phone) throw new HttpError(400, 'Vui lòng điền họ tên và số điện thoại 10 số'); if (!VERB[want]) throw new HttpError(400, 'Vui lòng chọn việc bạn cần');
-  const key = `recruit-lost:${req.ip}`; if (Number(await peekToken(key)) >= 3 || Number(await peekToken('recruit-lost')) >= 30) await askHuman(req);
+  const name = R.line(req.body?.name, 100), phone = R.phoneOf(req.body?.phone), want = req.body?.want; if (!R.isName(name) || !phone) throw new HttpError(400, 'Vui lòng điền họ tên và số điện thoại 10 số'); if (!isVerb(want)) throw new HttpError(400, 'Vui lòng chọn việc bạn cần');
+  const key = `recruit-lost:${netOf(req)}`; if (Number(await peekToken(key)) >= 3 || Number(await peekToken('recruit-lost')) >= 30) await askHuman(req);
   const [mine, everyone] = await Promise.all([bumpToken(key, 60 * MIN), bumpToken('recruit-lost', 60 * MIN)]); if (mine > 20) throw new HttpError(429, 'Mạng này đã gửi nhiều yêu cầu. Vui lòng thử lại sau một giờ.');
   const days = (await S.config()).eraseDays;
   const [r, fresh] = await store.tx(async (t) => {

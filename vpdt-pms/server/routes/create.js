@@ -375,7 +375,7 @@ router.post('/:module', async (req, res) => {
         gap.assertReady(ctx.ix.byName.get(freshUser.username), ctx, 'đơn nghỉ', (m) => new CreateError(409, m), { managers: record.approval.step1 !== false, hr: record.approval.step2 !== false, resigned: gap.resignedOf(appData.employeeProfiles) });
       }
       await assertPayloadFileUrlsOwnedByUser(record, freshUser);
-      if (moduleKey === 'recruitmentReferrals' && appData.recruitPolicy) Object.assign(record, await require('../lib/recruitService').addReferralConsent(record, appData.recruitPolicy, freshUser, { ip: req.ip, ua: req.get('user-agent') || '' }));
+      if (moduleKey === 'recruitmentReferrals' && appData.recruitPolicy) Object.assign(record, await require('../lib/recruitService').addReferralConsent(record, appData.recruitPolicy, freshUser, { ip: req.ip, ua: req.get('user-agent') || '' })), (req.newConsents ||= []).push(record.consentCode);
       if (moduleKey === 'attendanceRecords') await rememberAttendanceFile(record);
       if (moduleKey === 'shiftRoster') await rememberRosterFile(record);
       // Chặn TẠO MỚI nếu BẤT KỲ bước nào (không chỉ bước 1) của quy trình duyệt áp dụng cho hồ sơ này
@@ -516,6 +516,7 @@ router.post('/:module', async (req, res) => {
     }
     res.json({ ok: true, item: record });
   } catch (err) {
+    if (req.newConsents) await require('../lib/recruitService').dropReferralConsents(req.newConsents).catch(e => console.error('⛔ [Tuyển dụng] Chưa dọn được nhật ký đồng ý của hồ sơ giới thiệu lỗi:', e.message));
     await require('../lib/flowApproverGap').onError(req, err);
     if (err instanceof CreateError) return res.status(err.status).json({ error: err.message });
     // In đủ err.stack (trước đây chỉ err.message) — lỗi không mong đợi (không phải CreateError/HttpError)

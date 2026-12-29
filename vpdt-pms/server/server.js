@@ -8,6 +8,7 @@ require('dotenv').config();
 require('./lib/errorLogCapture').installErrorLogCapture();
 
 const express = require('express');
+require('./lib/asyncRouteGuard').installAsyncRouteGuard();
 const compression = require('compression');
 const cookieParser = require('cookie-parser');
 const { rateLimit, ipKeyGenerator } = require('express-rate-limit');
