@@ -297,9 +297,14 @@ async function cascadeUsernameChangesToWorkItemAssignment(renamed, deletedUserna
         if (renameMap.has(nextAcceptor)) { nextAcceptor = renameMap.get(nextAcceptor); changed = true; }
         else if (deletedSet.has(nextAcceptor)) { nextAcceptor = null; changed = true; }
       }
+      let nextDoers = item.doers;
+      if (Array.isArray(nextDoers) && nextDoers.some(u => renameMap.has(u) || deletedSet.has(u))) {
+        nextDoers = nextDoers.filter(u => !deletedSet.has(u)).map(u => (renameMap.has(u) ? renameMap.get(u) : u));
+        changed = true;
+      }
       if (!changed) continue;
       changedCount++;
-      const updated = { ...item, assignedTo: nextAssignedTo, acceptorUsername: nextAcceptor };
+      const updated = { ...item, assignedTo: nextAssignedTo, acceptorUsername: nextAcceptor, ...(nextDoers ? { doers: nextDoers } : {}) };
       const writeReq = new sql.Request(tx);
       writeReq.input('id', sql.BigInt, row.Id);
       writeReq.input('payload', sql.NVarChar(sql.MAX), JSON.stringify(updated));

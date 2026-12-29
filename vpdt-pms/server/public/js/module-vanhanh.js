@@ -2379,7 +2379,7 @@ async function submitKkConfirmAll() {
     if (res.status === 401) return handleSessionExpired();
     const body = await res.json().catch(() => ({}));
     if (!res.ok) { alert(body.error || 'Không xác nhận được, vui lòng thử lại.'); return; }
-    alert('✅ Đã chốt kỳ kiểm kê thành công.');
+    alert('✅ Đã chốt kỳ kiểm kê thành công.' + (body.stockWarning ? `\n\n⚠️ ${body.stockWarning}.` : ''));
   } catch (err) {
     alert('⛔ Không thể kết nối tới máy chủ.'); return;
   }
@@ -2603,6 +2603,17 @@ function kkReportIsGomMaKy() {
 function renderKkReportStatCards() {
   const wrap = document.getElementById('kkReportStatCards');
   if (!wrap || !kkReportData) return;
+  // v33.42: nói rõ đang so với tồn kho lúc nào.
+  const basisEl = document.getElementById('kkReportStockBasis');
+  const basis = kkReportData.stockBasis;
+  if (basisEl) {
+    const when = v => { const d = new Date(v); return v && !isNaN(d) ? d.toLocaleString('vi-VN') : String(v || ''); };
+    const closing = basis?.mode === 'CLOSING', live = basis?.mode === 'CLOSED_LIVE' && kkReportData.systemConfigured;
+    basisEl.className = `text-xs rounded border px-3 py-2 ${closing ? 'bg-green-50 border-green-200 text-green-800' : 'bg-amber-50 border-amber-200 text-amber-800'}${closing || live ? '' : ' hidden'}`;
+    basisEl.textContent = closing
+      ? `🔒 So với tồn kho hệ thống lúc chốt kỳ ${when(basis.at)}${basis.stockAt ? ` (số liệu tồn kho cập nhật ${when(basis.stockAt)})` : ''}. Số này không đổi theo hàng bán các ngày sau.`
+      : live ? '⚠️ Kỳ này không có số tồn kho lúc chốt, nên đang so với tồn kho hiện tại. Chênh lệch có thể gồm cả hàng đã bán hoặc nhập sau khi chốt.' : '';
+  }
   const rows = kkReportData.rows || [];
   const totalFinal = rows.reduce((sum, r) => sum + (Number(r.finalQty) || 0), 0);
   const totalSystem = rows.reduce((sum, r) => sum + (r.systemQty === null ? 0 : Number(r.systemQty) || 0), 0);
@@ -3696,6 +3707,7 @@ async function postKkPeriodAction(id, action) {
     const data = await res.json();
     if (!res.ok) { alert(data.error || 'Thao tác không thành công'); return; }
     await loadKkPeriodSessions();
+    if (data.stockWarning) alert(`⚠️ ${data.stockWarning}.`);
     return data;
   } catch (err) {
     alert('Lỗi kết nối — thử lại.');
@@ -10055,6 +10067,7 @@ function canOwnEstimateCategoryClient(user, sourceRecord) {
   return (sourceRecord?.estimateItems || []).some(it => it.parentId == null && Array.isArray(it.assignedToUsernames) && it.assignedToUsernames.includes(user.username));
 }
 function canEditOperationEstimateClient(user, kind, sourceRecord) {
+  if (sourceRecord?.status === 'CANCELLED') return false;
   return canCreateOperationEstimateClient(user, kind, sourceRecord) || canOwnEstimateCategoryClient(user, sourceRecord);
 }
 
@@ -10842,7 +10855,7 @@ function renderOperationWorkItemModalBody() {
   // cho MỌI thao tác quản lý (tạo/sửa/xoá công việc, Xác Nhận Đưa Vào Sử Dụng...) — giữ 2 biến tên cũ
   // (canManageExecution/canManageAcceptance) để đỡ phải sửa lại toàn bộ buildOperationWorkItemRow(s)()
   // bên dưới, nay LUÔN cùng giá trị vì không còn tách theo giai đoạn nữa.
-  const canManage = canManageOperationRecordClient(currentUser, kind, sourceRecord);
+  const canManage = sourceRecord?.status !== 'CANCELLED' && canManageOperationRecordClient(currentUser, kind, sourceRecord); // hồ sơ đã huỷ thì chỉ xem
   const canManageExecution = canManage;
   const canManageAcceptance = canManage;
   // "✏️ Sửa" công việc — Mục 4 (RÚT GỌN): personInCharge KHÔNG còn tự động có quyền sửa nữa, CHỈ
@@ -11115,7 +11128,8 @@ function buildOperationWorkItemRow(w, depth, hasChildren, mode, canManageExecuti
     // "Toàn quyền" (canManageExecution) làm được mọi thao tác trên mọi việc; NGOÀI RA đúng người phụ
     // trách (assignedTo[], Mục E) được tự cập nhật tiến độ VIỆC CỦA MÌNH — không được thêm/xoá cây (vẫn
     // chỉ canManageExecution), khớp lib/recordActions.js updateOperationWorkItemProgress().
-    const isOwner = isWorkItemAssignee(w, currentUser.username);
+    const isAssignee = isWorkItemAssignee(w, currentUser.username);
+    const isOwner = isAssignee && sourceRecord?.status !== 'CANCELLED';
     let actionHTML = '';
     // Mục E: nút "✏️ Sửa" gate theo canEditWorkItems (toàn quyền HOẶC Người Phụ Trách hồ sơ gốc) — "➕
     // Con" GIỮ NGUYÊN chỉ canManageExecution, đúng phạm vi hẹp đã chốt.
@@ -11194,7 +11208,8 @@ function buildOperationWorkItemRow(w, depth, hasChildren, mode, canManageExecuti
     // Trị Đầu Tư" chuyển ra cột riêng trong bảng (investmentValueCell, tự động), modal này giờ CHỈ còn
     // "Giá Trị Hợp Đồng" nhập tay + tệp đính kèm. Gate HIỆN nút: canEditWorkItems (toàn quyền) HOẶC
     // đúng người phụ trách (isOwner) — mirror ĐÚNG quyền server updateOperationWorkItemContract().
-    if (canEditWorkItems || isOwner) {
+    // Hồ sơ đã đóng hoặc đã huỷ vẫn mở được, chỉ xem và tải tệp.
+    if (canEditWorkItems || isAssignee || (sourceRecord?.status === 'CANCELLED' && canManageOperationRecordClient(currentUser, currentWorkItemModalKind, sourceRecord))) {
       actionHTML += ` <button type="button" data-op="openOperationWorkItemContractModal" data-id="${w.id}" class="text-xs px-1.5 py-0.5 bg-emerald-100 text-emerald-700 rounded font-bold hover:bg-emerald-200" title="Giá trị hợp đồng + tệp đính kèm">💰</button>`;
     }
     // "🔁 Giao Lại" (MỚI, 11/2026) — mở cho CẢ người phụ trách ĐANG được gán (isOwner) VÀ toàn quyền quản
@@ -11228,7 +11243,7 @@ function buildOperationWorkItemRow(w, depth, hasChildren, mode, canManageExecuti
   const acceptorCell = `<td class="border p-2">${escapeHtml(w.acceptedByName || '-')}${(!w.acceptedByName && w.acceptorName) ? `<div class="text-[10px] text-gray-400">Chỉ định: ${escapeHtml(w.acceptorName)}</div>` : ''}</td>`;
   // "Toàn quyền" (canManageAcceptance) nghiệm thu được mọi việc; NGOÀI RA đúng người được CHỈ ĐỊNH
   // (acceptorUsername) mới nghiệm thu/bổ sung được việc đó — khớp acceptOperationWorkItem() ở server.
-  const isDesignatedAcceptor = !!(currentUser.username && w.acceptorUsername && w.acceptorUsername === currentUser.username);
+  const isDesignatedAcceptor = sourceRecord?.status !== 'CANCELLED' && !!(currentUser.username && w.acceptorUsername && w.acceptorUsername === currentUser.username);
   let actionHTML = '<span class="text-xs text-gray-400 italic">—</span>';
   // Việc có con (không phải lá) KHÔNG được nghiệm thu trực tiếp bằng tay — mirror đúng chặn 409 ở
   // server (acceptOperationWorkItem(), lib/recordActions.js) và mirror pattern EXECUTION-mode ở trên
@@ -11245,7 +11260,9 @@ function buildOperationWorkItemRow(w, depth, hasChildren, mode, canManageExecuti
         : '<span class="text-xs text-gray-400 italic">Tự cập nhật theo việc con</span>';
     }
   } else if ((canManageAcceptance || isDesignatedAcceptor) && w.status === 'DANG_NGHIEM_THU') {
-    actionHTML = `<button type="button" data-op="openOperationAcceptanceActionModal" data-id="${w.id}" data-action="ACCEPT" class="text-xs px-2 py-0.5 bg-green-600 text-white rounded font-bold hover:bg-green-700 mr-1">✅ Nghiệm Thu</button>
+    // Người làm không tự nghiệm thu việc của mình (khớp acceptOperationWorkItem() ở server).
+    const isDoer = isWorkItemAssignee(w, currentUser.username) || (w.doers || []).includes(currentUser.username);
+    actionHTML = isDoer ? '<span class="text-xs text-amber-700 italic">Bạn là người thực hiện, cần người khác nghiệm thu</span>' : `<button type="button" data-op="openOperationAcceptanceActionModal" data-id="${w.id}" data-action="ACCEPT" class="text-xs px-2 py-0.5 bg-green-600 text-white rounded font-bold hover:bg-green-700 mr-1">✅ Nghiệm Thu</button>
       <button type="button" data-op="openOperationAcceptanceActionModal" data-id="${w.id}" data-action="REQUEST_INFO" class="text-xs px-2 py-0.5 bg-amber-500 text-white rounded font-bold hover:bg-amber-600">🔄 Bổ Sung</button>`;
   }
   // Cùng bug/cùng nút "📜" với nhánh EXECUTION ở trên — xem chú thích đầy đủ tại đó. Riêng ACCEPTANCE:
@@ -11261,13 +11278,18 @@ function buildOperationWorkItemRow(w, depth, hasChildren, mode, canManageExecuti
 // (CREATED/EDITED/STATUS_.../ACCEPTED/REQUEST_INFO, kể cả entry "system" lúc cascade tự động ở
 // syncOperationWorkItemAncestors()) nhưng trước bản sửa này KHÔNG có nơi nào đọc lại được — xem chú thích
 // đầy đủ ở buildOperationWorkItemRow() (nhánh EXECUTION) phía trên.
+const OWI_HISTORY_LABEL = {
+  CREATED: 'Tạo công việc', EDITED: 'Sửa thông tin', DEPENDENCIES_EDITED: 'Sửa liên kết', REASSIGNED: 'Giao lại', CONTRACT_UPDATED: 'Sửa giá trị hợp đồng',
+  ACCEPTED: 'Nghiệm thu', REQUEST_INFO: 'Yêu cầu bổ sung', STATUS_CHUA_BAT_DAU: 'Chưa bắt đầu', STATUS_DANG_THUC_HIEN: 'Đang thực hiện',
+  STATUS_DANG_NGHIEM_THU: 'Gửi nghiệm thu', STATUS_DA_NGHIEM_THU: 'Đã nghiệm thu'
+};
 function openOperationWorkItemHistoryModal(id) {
   const w = (DB.operationWorkItems || []).find(x => x.id === id);
   if (!w) return;
   document.getElementById('operationWorkItemHistoryModalTitle').innerText = `📜 Lịch sử: ${w.title}`;
   const rows = (w.history || []).map(h => `
     <tr>
-      <td class="border p-1.5">${escapeHtml(h.action)}</td>
+      <td class="border p-1.5">${escapeHtml(OWI_HISTORY_LABEL[h.action] || h.action)}</td>
       <td class="border p-1.5">${escapeHtml(h.byName || h.by || '')}</td>
       <td class="border p-1.5">${escapeHtml(h.time || '')}</td>
       <td class="border p-1.5">${escapeHtml(h.note || '')}</td>
@@ -11342,7 +11364,13 @@ function openOperationWorkItemContractModal(id) {
     owiContractors = [{ name: '', value: 0, attachments: [] }];
   }
   renderOwiContractorRows();
-  document.getElementById('operationWorkItemContractModal').classList.remove('hidden');
+  const readOnly = linkedSourceRecord?.useConfirmStatus === 'CONFIRMED' || linkedSourceRecord?.status === 'CANCELLED';
+  const modal = document.getElementById('operationWorkItemContractModal');
+  modal.querySelectorAll('#owiContractorsList input').forEach(el => { el.disabled = readOnly; });
+  modal.querySelectorAll('[data-op="addOwiContractorRow"], [data-op="submitOperationWorkItemContract"], [data-op="removeOwiContractorRow"], [data-op="removeOwiContractorAttachment"], #owiContractorsList label.cursor-pointer')
+    .forEach(el => el.classList.toggle('hidden', readOnly));
+  document.getElementById('owiContractReadOnlyNote').classList.toggle('hidden', !readOnly);
+  modal.classList.remove('hidden');
 }
 function closeOperationWorkItemContractModal() {
   document.getElementById('operationWorkItemContractModal').classList.add('hidden');
@@ -11449,8 +11477,18 @@ async function submitOperationWorkItemContract() {
   const payload = {
     contractors: owiContractors.map(c => ({ name: (c.name || '').trim(), value: c.value || 0, attachments: c.attachments }))
   };
+  if ((DB.operationWorkItems || []).find(x => x.id === id)?.status === 'DA_NGHIEM_THU') {
+    payload.reason = (prompt('Công việc đã nghiệm thu. Lý do sửa giá trị hợp đồng:') || '').trim();
+    if (!payload.reason) return;
+  }
   try {
-    const result = await callRecordAction('operationWorkItems', id, 'contract', payload);
+    const result = await callRecordAction('operationWorkItems', id, 'contract', payload).catch(err => {
+      // Người khác vừa nghiệm thu, máy này chưa biết: hỏi lý do rồi gửi lại.
+      if (payload.reason || !/nhập lý do sửa/.test(err.message)) throw err;
+      payload.reason = (prompt('Công việc vừa được nghiệm thu. Lý do sửa giá trị hợp đồng:') || '').trim();
+      if (!payload.reason) throw err;
+      return callRecordAction('operationWorkItems', id, 'contract', payload);
+    });
     const idx = DB.operationWorkItems.findIndex(x => x.id === id);
     if (idx !== -1) DB.operationWorkItems[idx] = result.item;
     alert('✅ Đã lưu giá trị hợp đồng!');
@@ -11682,6 +11720,21 @@ function notifyOperationWorkItemAssigned(item, newlyAssignedUsernames, sourceRec
     'Vui lòng truy cập hệ thống để xem chi tiết và thực hiện.'
   ].join('\n');
   notifyUsersByEmail(meta.logModule, 'NOTIFY_WORK_ITEM_ASSIGNED', sourceRecord.code, recipients, subject, body);
+}
+// Việc gửi nghiệm thu: báo người được chỉ định, chưa chỉ định thì báo người tạo hồ sơ.
+function notifyOperationWorkItemSubmitted(item, sourceRecord, kind) {
+  const to = item.acceptorUsername || sourceRecord?.creator;
+  if (!to || to === currentUser.username) return;
+  const meta = OPERATION_KIND_META[kind];
+  notifyUsersByEmail(meta.logModule, 'NOTIFY_WORK_ITEM_SUBMITTED', sourceRecord.code, [to], `[Vận Hành] Công việc "${item.title}" đang chờ nghiệm thu`, [
+    'Công việc dưới đây đã làm xong và đang chờ nghiệm thu:',
+    '',
+    `- Hồ sơ: ${meta.titleField(sourceRecord)} (${sourceRecord.code})`,
+    `- Công việc: ${item.title}`,
+    `- Người phụ trách: ${(item.assignedToName || []).join(', ') || '(chưa gán)'}`,
+    '',
+    'Người thực hiện không tự nghiệm thu được việc của mình. Vui lòng truy cập hệ thống, tab Nghiệm thu, để nghiệm thu hoặc chọn Người Nghiệm Thu khác.'
+  ].join('\n'));
 }
 function notifyOperationWorkItemStatusMilestone(item, milestone, sourceRecord, kind) {
   if (!sourceRecord || !sourceRecord.creator || sourceRecord.creator === currentUser.username) return;
@@ -11918,6 +11971,7 @@ async function confirmOperationWorkItemImport() {
   if (!selected.length) return alert('Chưa có công việc nào được chọn để tạo.');
   const statusEl = document.getElementById('operationWorkItemImportStatus');
   let created = 0, failed = 0;
+  const reasons = new Set();
   for (const row of selected) {
     try {
       const result = await callRecordCreate('operationWorkItems', {
@@ -11928,14 +11982,14 @@ async function confirmOperationWorkItemImport() {
       });
       DB.operationWorkItems.push(result.item);
       created += 1;
-    } catch (err) { failed += 1; }
+    } catch (err) { failed += 1; reasons.add(err.message); }
   }
   operationWorkItemImportPreviewItems = [];
   renderOperationWorkItemModalBody();
   renderOperationExecutionList();
   renderOperationAcceptanceList();
   const newStatusEl = document.getElementById('operationWorkItemImportStatus') || statusEl;
-  if (newStatusEl) newStatusEl.innerText = `✅ Đã tạo ${created}/${selected.length} công việc gốc từ file.${failed ? ` ⚠️ ${failed} dòng lỗi (kiểm tra đúng username Người Phụ Trách/Người Nghiệm Thu).` : ''}`;
+  if (newStatusEl) newStatusEl.innerText = `✅ Đã tạo ${created}/${selected.length} công việc gốc từ file.${failed ? ` ⚠️ ${failed} dòng lỗi: ${[...reasons].slice(0, 3).join('; ')}` : ''}`;
 }
 
 async function updateOperationWorkItemProgressAction(id, newStatus, note) {
@@ -11953,6 +12007,10 @@ async function updateOperationWorkItemProgressAction(id, newStatus, note) {
   if (oldStatus === 'CHUA_BAT_DAU' && result.item.status === 'DANG_THUC_HIEN') {
     const kind = operationKindFromSourceType(result.item.sourceType);
     notifyOperationWorkItemStatusMilestone(result.item, 'STARTED', operationWorkItemSourceRecord(kind, result.item.sourceId), kind);
+  }
+  if (result.item.status === 'DANG_NGHIEM_THU') {
+    const kind = operationKindFromSourceType(result.item.sourceType);
+    notifyOperationWorkItemSubmitted(result.item, operationWorkItemSourceRecord(kind, result.item.sourceId), kind);
   }
   renderOperationWorkItemModalBody();
   renderOperationExecutionList();

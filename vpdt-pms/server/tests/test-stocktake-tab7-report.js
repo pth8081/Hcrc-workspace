@@ -196,6 +196,17 @@ stubModule('jobs/priceSync.js', {
   syncStorePriceCatalog: async (maDiemRaw) => { priceSyncTriggeredFor.push(maDiemRaw); return { skipped: true }; }
 });
 
+// v33.42 — bảng tồn kho lúc chốt: giữ trong bộ nhớ, dùng đúng hàm đóng/mở gói thật.
+const closingTable = new Map();
+let closingBroken = false, closingFailId = null;
+const { packClosingStock, unpackClosingStock } = require('../lib/stocktakeClosingStore');
+stubModule('lib/stocktakeClosingStore.js', {
+  packClosingStock, unpackClosingStock,
+  saveClosingStock: async (id, data) => { if (closingBroken || id === closingFailId) throw new Error("Invalid object name 'dbo.StocktakeClosingStocks'"); closingTable.set(id, JSON.stringify(data)); },
+  deleteClosingStocks: async (ids) => ids.forEach(id => closingTable.delete(id)),
+  getClosingStocks: async (ids) => { if (closingBroken) throw new Error('Invalid object name'); return new Map(ids.filter(id => closingTable.has(id)).map(id => [id, unpackClosingStock(JSON.parse(closingTable.get(id)))])); }
+});
+
 const express = require('express');
 const stocktakeRoutes = require('../routes/stocktake');
 
@@ -359,6 +370,46 @@ function request(port, method, urlPath, username, body) {
     // 9) Thiếu sessionId -> 400.
     res = await request(port, 'GET', '/api/stocktake/report', 'qlA');
     check('Thiếu sessionId -> 400', res.status === 400, res);
+
+    // 10) v33.42 — chốt kỳ thì giữ tồn kho và giá lúc chốt.
+    const report = async (user = 'admin') => (await request(port, 'GET', `/api/stocktake/report?sessionId=${THONGKE_SESSION_ID}`, user)).body;
+    const qtyOf = (b, ma) => b.rows.find(r => r.maHang === ma)?.systemQty;
+    check('Kỳ đang mở: so với tồn kho hiện tại', (await report()).stockBasis.mode === 'LIVE');
+    res = await request(port, 'POST', `/api/stocktake/sessions/${THONGKE_SESSION_ID}/close`, 'admin');
+    check('Chốt kỳ: 200, đã lưu tồn kho, không cảnh báo', res.status === 200 && closingTable.has(THONGKE_SESSION_ID) && !res.body.stockWarning, res);
+    FAKE_SNAPSHOT['101'].rows[0].soLuongTon = 7; // hôm sau bán bớt
+    FAKE_PRICE_SNAPSHOT['101'].rows[0].giaThuong = 99999;
+    let b = await report();
+    check('Tồn kho đổi sau khi chốt: báo cáo vẫn dùng số lúc chốt (50)', b.stockBasis.mode === 'CLOSING' && qtyOf(b, 'SP001') === 50, b.stockBasis);
+    check('Giá trị thừa thiếu dùng giá lúc chốt (136000)', b.valueReport.tongGiaTri === 136000, b.valueReport);
+    check('Bảng so sánh siêu thị cũng dùng số lúc chốt', b.storeComparison.find(c => c.dept === DEPT1).systemQty === 80 && b.storeComparison.find(c => c.dept === DEPT1).tongGiaTri === 136000, b.storeComparison);
+    inventoryApiConfigured = false;
+    b = await report();
+    check('Tắt API tồn kho: kỳ đã chốt vẫn đủ số', b.systemConfigured === true && qtyOf(b, 'SP001') === 50, b.stockBasis);
+    inventoryApiConfigured = true;
+    b = (await request(port, 'GET', `/api/stocktake/report?sessionId=${THONGKE_DEPT2_ID}`, 'admin')).body;
+    check('Kỳ chốt từ trước, không có số lưu: dùng hiện tại và báo rõ', b.stockBasis.mode === 'CLOSED_LIVE' && qtyOf(b, 'SP003') === 20, b.stockBasis);
+    res = await request(port, 'POST', `/api/stocktake/sessions/${THONGKE_SESSION_ID}/reopen`, 'admin');
+    b = await report();
+    check('Mở lại: bỏ số đã lưu, so với hiện tại (7)', res.status === 200 && !closingTable.has(THONGKE_SESSION_ID) && b.stockBasis.mode === 'LIVE' && qtyOf(b, 'SP001') === 7, b.stockBasis);
+    closingBroken = true;
+    res = await request(port, 'POST', `/api/stocktake/sessions/${THONGKE_SESSION_ID}/close`, 'admin');
+    check('Chưa có bảng: vẫn chốt được, có cảnh báo', res.status === 200 && res.body.item.trangThai === 'DA_CHOT' && /chưa lưu được/.test(res.body.stockWarning || ''), res);
+    b = await report();
+    check('Chưa có bảng: báo cáo vẫn xem được', b.stockBasis?.mode === 'CLOSED_LIVE' && qtyOf(b, 'SP001') === 7, b);
+    closingBroken = false;
+    closingTable.set(THONGKE_SESSION_ID, JSON.stringify(packClosingStock({ at: '2020-01-01T00:00:00.000Z', stock: new Map([['SP001', { soLuongTon: 1 }]]) })));
+    check('Số lưu của lần chốt cũ thì không dùng', qtyOf(await report(), 'SP001') === 7);
+    // Chốt cả nhóm: một siêu thị lưu hỏng không làm mất số của siêu thị khác; thiếu mã điểm thì không lưu và báo tên.
+    const group = (a, c) => appDataStore.stocktakeSessions.push(...[[a, DEPT1], [c, DEPT2]].map(([id, dept]) => ({ id, dept, loaiKy: 'THONG_KE', tenKy: 'Nhóm', batchId: a, trangThai: 'DANG_HOAT_DONG' })));
+    group(4001, 4002); closingFailId = 4001;
+    res = await request(port, 'POST', '/api/stocktake/sessions/4001/close', 'admin');
+    check('Một siêu thị lưu hỏng: siêu thị kia vẫn lưu, cảnh báo đúng tên', res.status === 200 && !closingTable.has(4001) && closingTable.has(4002) && res.body.stockWarning.includes(DEPT1) && !res.body.stockWarning.includes(DEPT2), res.body);
+    closingFailId = null; appDataStore.storeExternalCodes[DEPT1] = '101,999';
+    group(4003, 4004);
+    FAKE_SNAPSHOT['102'].fetchedAt = '2026-01-01T00:00:00.000Z';
+    res = await request(port, 'POST', '/api/stocktake/sessions/4003/close', 'admin');
+    check('Thiếu tồn kho một mã điểm: không lưu; tồn kho cũ: lưu và báo', !closingTable.has(4003) && closingTable.has(4004) && /Chưa có đủ/.test(res.body.stockWarning) && /quá 2 giờ/.test(res.body.stockWarning), res.body);
 
     console.log(`\n==== ${pass} passed, ${fail} failed ====`);
     process.exitCode = fail ? 1 : 0;

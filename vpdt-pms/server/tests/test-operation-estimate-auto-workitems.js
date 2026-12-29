@@ -52,12 +52,12 @@ async function main() {
     assertEqual(root.title, 'Setup khu A');
     assertEqual(root.estimateItemId, 10);
     assertEqual(root.assignedTo.join(','), 'nv_a');
-    assertEqual(root.acceptorUsername, 'nv_a', 'Nghiệm thu mặc định = người phụ trách danh mục lớn');
+    assertEqual(root.acceptorUsername, null, 'v33.42: không gán người làm làm người nghiệm thu');
     assertEqual(child.title, 'Lắp kệ trưng bày');
     assertEqual(child.estimateItemId, 11);
     assertEqual(child.parentWorkItemId, root.id, 'Công Việc Con phải trỏ ĐÚNG parentWorkItemId của gốc vừa tạo');
     assertEqual(child.assignedTo.join(','), 'nv_a', 'Con kế thừa Người Phụ Trách từ danh mục lớn (không có assignedToUsernames riêng)');
-    assertEqual(child.acceptorUsername, 'nv_a');
+    assertEqual(child.acceptorUsername, null);
     assertEqual(root.status, 'CHUA_BAT_DAU');
   });
 
@@ -198,7 +198,7 @@ async function main() {
     const item = { id: 1, sourceType: 'OPERATION_STORE_OPENING', assignedTo: ['nv_a'], assignedToName: ['Nhân Viên A'], acceptorUsername: 'nv_a', acceptorName: 'Nhân Viên A', status: 'DANG_THUC_HIEN', history: [] };
     const result = reassignOperationWorkItem(OWNER_A, item, { assignedTo: ['nv_b'] }, [OWNER_A, OWNER_B, MANAGER], SOURCE);
     assertEqual(result.assignedTo.join(','), 'nv_b', 'Người thực hiện phải đổi sang nv_b');
-    assertEqual(result.acceptorUsername, 'nv_a', 'Nghiệm thu KHÔNG đổi — vẫn giữ nguyên người phụ trách gốc');
+    assertEqual(result.acceptorUsername, null, 'v33.42: người đang làm giao lại thì không còn là người nghiệm thu');
     assertEqual(result.history[result.history.length - 1].action, 'REASSIGNED');
   });
 

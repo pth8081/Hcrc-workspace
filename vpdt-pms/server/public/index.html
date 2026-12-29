@@ -1190,7 +1190,7 @@
           <div id="owiAssignedToPicker" class="border rounded p-2"></div>
         </div>
         <div class="relative">
-          <label class="block font-semibold text-gray-600 mb-1">Người Nghiệm Thu Chỉ Định</label>
+          <label class="block font-semibold text-gray-600 mb-1">Người Nghiệm Thu Chỉ Định (khác người phụ trách; để trống thì người quản lý hồ sơ nghiệm thu)</label>
           <input id="owiAcceptorInput" data-sdd-list="systemUsersDatalist" autocomplete="off" data-op-change="resolveOwiAcceptorInput" placeholder="Gõ tên hoặc tài khoản..." class="w-full border p-1.5 rounded">
           <input type="hidden" id="owiAcceptorUsername">
         </div>
@@ -1285,6 +1285,7 @@
       </div>
       <div class="p-4 space-y-3">
         <input type="hidden" id="owiContractId">
+        <p id="owiContractReadOnlyNote" class="hidden text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-1.5">🔒 Hồ sơ đã đóng hoặc đã huỷ, chỉ xem và tải tệp.</p>
         <div class="flex items-center justify-between">
           <label class="text-xs font-bold text-gray-600">🏗️ Nhà Thầu / Giá Trị Hợp Đồng</label>
           <button type="button" data-op="addOwiContractorRow" class="bg-sky-600 text-white px-2.5 py-1 rounded text-[11px] font-bold hover:bg-sky-700">+ Thêm Nhà Thầu</button>

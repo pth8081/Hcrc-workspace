@@ -37,6 +37,7 @@ const {
   getAllShelfLocations, findSiblingsInDept, deleteShelfLocationRow,
   createShelfLocationRow, editShelfLocationRow, bulkSetShelfLocationLocked
 } = require('../lib/kiemKeShelfLocationsStore');
+const { saveClosingStock, deleteClosingStocks, getClosingStocks, packClosingStock } = require('../lib/stocktakeClosingStore');
 const { hasModuleAccessServer } = require('../lib/recordViewScope');
 const {
   LOAI_KY, TRANG_THAI,
@@ -240,7 +241,51 @@ router.post('/sessions', async (req, res) => {
 // số này (Kích Hoạt/Sửa/Xoá) thì hành vi y hệt trước đây — không đổi gì.
 // transitionFn có thể trả về chính item (Đóng/Mở Lại/Sửa) HOẶC {item, ...extra} (Kích Hoạt — kèm
 // `siblings` của activateSessionBatch()) — tự nhận diện qua `result && result.item !== undefined`.
-async function handleSessionTransition(req, res, routeLabel, checkPerm, transitionFn, itemAccessCheck) {
+// v33.42 — sau khi chốt: lưu tồn kho hệ thống và giá lúc này cho từng kỳ vừa chốt; mở lại: bỏ số đã lưu. Kỳ đã chốt xong
+// rồi nên lỗi ở đây chỉ báo lại, không huỷ việc chốt. Trả về câu cảnh báo, hoặc null.
+async function syncClosingStocks(sessionIds) {
+  const STALE_MS = 2 * 60 * 60 * 1000; // tồn kho lấy về cách đây quá 2 giờ thì vẫn lưu, nhưng báo
+  let closed;
+  const missing = [], failed = [], stale = [];
+  try {
+    const sessions = (await getAllSessions()).filter(s => sessionIds.includes(s.id));
+    const open = sessions.filter(s => s.trangThai !== TRANG_THAI.DA_CHOT).map(s => s.id);
+    // Xoá hỏng cũng không sao: báo cáo chỉ dùng số lưu khớp đúng giờ chốt của kỳ.
+    if (open.length) await deleteClosingStocks(open).catch(err => console.error('⛔ Kiểm Kê: không xoá được tồn kho lúc chốt của kỳ vừa mở lại —', err.message));
+    closed = sessions.filter(s => s.trangThai === TRANG_THAI.DA_CHOT);
+    if (!closed.length || !(await isInventoryApiConfigured())) return null;
+    const externalCodes = (await getAppDataValue('storeExternalCodes')) || {};
+    for (const s of closed) {
+      const codes = [...new Set(String(externalCodes[s.dept] || '').split(',').map(c => c.trim()).filter(Boolean))];
+      const saveOne = async () => {
+        const snapshots = codes.length ? await getSnapshotMapForMaDiems(codes) : {};
+        // Thiếu một mã điểm thì hàng của mã đó sẽ thành "thừa" vĩnh viễn, nên không lưu.
+        if (!codes.length || codes.some(c => !snapshots[c])) { missing.push(s.dept); return; }
+        const times = codes.map(c => snapshots[c].fetchedAt).filter(Boolean).sort();
+        const priceEntry = await getSnapshotForMaDiemMerged(externalCodes[s.dept]);
+        await saveClosingStock(s.id, packClosingStock({
+          at: s.closedAt, stockAt: times[0] || null,
+          stock: systemInventoryMapFromRows(codes.flatMap(c => snapshots[c].rows || [])), prices: buildPriceMapFromRows(priceEntry?.rows)
+        }));
+        if (times[0] && Date.now() - new Date(times[0]).getTime() > STALE_MS) stale.push(s.dept);
+      };
+      try { await saveOne().catch(saveOne); } catch (err) {
+        failed.push(s.dept);
+        console.error(`⛔ Kiểm Kê: không lưu được tồn kho lúc chốt của "${s.dept}" (đã chạy sql/schema.sql của bản 33.42 chưa?) —`, err.message);
+      }
+    }
+  } catch (err) {
+    console.error('⛔ Kiểm Kê: không lưu được tồn kho lúc chốt kỳ —', err.message);
+    return 'Kỳ đã chốt nhưng chưa lưu được tồn kho lúc chốt, báo cáo sẽ so với tồn kho hiện tại';
+  }
+  return [
+    failed.length ? `Kỳ đã chốt nhưng chưa lưu được tồn kho lúc chốt của ${failed.join(', ')}, báo cáo sẽ so với tồn kho hiện tại` : '',
+    missing.length ? `Chưa có đủ tồn kho hệ thống của ${missing.join(', ')} nên báo cáo sẽ so với tồn kho hiện tại` : '',
+    stale.length ? `Tồn kho của ${stale.join(', ')} lấy về đã quá 2 giờ trước lúc chốt, nên kiểm tra lại đồng bộ tồn kho` : ''
+  ].filter(Boolean).join('. ') || null;
+}
+
+async function handleSessionTransition(req, res, routeLabel, checkPerm, transitionFn, itemAccessCheck, { closingStocks } = {}) {
   if (!requireKiemKeModuleAccess(req, res)) return;
   if (!checkPerm(req.freshUser)) {
     return res.status(403).json({ error: 'Bạn không có quyền thực hiện thao tác này trên Kỳ Kiểm Kê' });
@@ -248,7 +293,7 @@ async function handleSessionTransition(req, res, routeLabel, checkPerm, transiti
   const id = Number(req.params.id);
   if (!Number.isFinite(id)) return res.status(400).json({ error: 'id không hợp lệ' });
   try {
-    const { updated, extra } = await transitionSessionRow((arr) => {
+    const { updated, extra, changedIds } = await transitionSessionRow((arr) => {
       const item = arr.find(s => s.id === id);
       if (!item) throw new HttpError(404, 'Không tìm thấy kỳ kiểm kê');
       const accessOk = itemAccessCheck
@@ -284,10 +329,11 @@ async function handleSessionTransition(req, res, routeLabel, checkPerm, transiti
       return {
         changedIds,
         removedIds,
-        result: { updated: updatedItem, extra: extraResult }
+        result: { updated: updatedItem, extra: extraResult, changedIds }
       };
     });
-    res.json(extra ? { item: updated, siblings: extra.siblings } : { item: updated });
+    const stockWarning = closingStocks ? await syncClosingStocks(changedIds) : null;
+    res.json({ item: updated, ...(extra ? { siblings: extra.siblings } : {}), ...(stockWarning ? { stockWarning } : {}) });
   } catch (err) {
     sendCatchError(res, err, routeLabel);
   }
@@ -305,11 +351,11 @@ router.post('/sessions/:id/activate', (req, res) =>
 // reopenSessionBatch (gọi thẳng canCloseStocktakePeriodForDept/canReopenStocktakePeriodForDept).
 router.post('/sessions/:id/close', (req, res) =>
   handleSessionTransition(req, res, 'POST /api/stocktake/sessions/:id/close', canCloseStocktakePeriodAtAll, closeSessionBatch,
-    (user, item) => canCloseStocktakePeriodForDept(user, item.dept)));
+    (user, item) => canCloseStocktakePeriodForDept(user, item.dept), { closingStocks: true }));
 
 router.post('/sessions/:id/reopen', (req, res) =>
   handleSessionTransition(req, res, 'POST /api/stocktake/sessions/:id/reopen', canReopenStocktakePeriodAtAll, reopenSessionBatch,
-    (user, item) => canReopenStocktakePeriodForDept(user, item.dept)));
+    (user, item) => canReopenStocktakePeriodForDept(user, item.dept), { closingStocks: true }));
 
 // PATCH /sessions/:id (MỚI, 12/2026, theo yêu cầu người dùng "cho tôi có nút sửa kỳ kiểm kê"; mở rộng
 // SAU ĐÓ theo phản hồi thật "Sửa, xóa, kích hoạt cho kỳ và ảnh hưởng all st thuộc kỳ đó" — dùng
@@ -1150,7 +1196,8 @@ router.post('/sessions/:id/confirm-all', async (req, res) => {
       const item = closeSession(arr, id, req.freshUser);
       return { changedIds: [id], removedId: null, result: { updated: item } };
     });
-    res.json({ item: updated });
+    const stockWarning = await syncClosingStocks([id]);
+    res.json({ item: updated, ...(stockWarning ? { stockWarning } : {}) });
   } catch (err) {
     sendCatchError(res, err, 'POST /api/stocktake/sessions/:id/confirm-all');
   }
@@ -1172,7 +1219,10 @@ async function getDeptSystemInventoryMap(dept, storeExternalCodes) {
   if (!maDiem) return null;
   const cached = await getSystemInventoryForMaDiem(maDiem);
   if (!cached) return null;
-  const rows = aggregateSystemInventoryRowsByMaHang(cached.rows);
+  return systemInventoryMapFromRows(cached.rows);
+}
+function systemInventoryMapFromRows(rawRows) {
+  const rows = aggregateSystemInventoryRowsByMaHang(rawRows);
   const map = new Map();
   rows.forEach(r => { if (r.maHang) map.set(String(r.maHang), { soLuongTon: Number(r.soLuongTon) || 0, tenHang: r.tenHang || '', maVach: r.maVach || '' }); });
   return map;
@@ -1301,7 +1351,21 @@ router.get('/report', async (req, res) => {
     }
     const allCounts = await getCountsForSessions([...neededSessionIds]);
 
-    const systemMap = apiConfigured ? await getDeptSystemInventoryMap(session.dept, storeExternalCodes) : null;
+    // v33.42: kỳ đã chốt so với tồn kho và giá LÚC CHỐT. Kỳ chốt từ trước bản này không có số đó: so với hiện tại và nói rõ.
+    const closedIds = [session, ...(perDeptLatestThongKe ? perDeptLatestThongKe.values() : [])]
+      .filter(s => s.trangThai === TRANG_THAI.DA_CHOT).map(s => s.id);
+    const closingStocks = await getClosingStocks([...new Set(closedIds)]).catch((err) => {
+      console.error('⛔ GET /api/stocktake/report: không đọc được tồn kho lúc chốt —', err.message);
+      return new Map();
+    });
+    // Số lưu của lần chốt trước (đã mở lại rồi chốt lại mà lưu hỏng) thì không dùng.
+    [session, ...(perDeptLatestThongKe ? perDeptLatestThongKe.values() : [])].forEach(s => {
+      if (closingStocks.has(s.id) && closingStocks.get(s.id).at !== s.closedAt) closingStocks.delete(s.id);
+    });
+    const closing = closingStocks.get(session.id) || null;
+    const systemMap = closing ? closing.stock : (apiConfigured ? await getDeptSystemInventoryMap(session.dept, storeExternalCodes) : null);
+    const stockBasis = closing ? { mode: 'CLOSING', at: closing.at, stockAt: closing.stockAt }
+      : { mode: session.trangThai === TRANG_THAI.DA_CHOT ? 'CLOSED_LIVE' : 'LIVE' };
 
     const { rows: baseRows, finalMap } = computeSessionPrimaryRows(session, allCounts);
     const maHangSet = new Set(baseRows.map(r => r.maHang));
@@ -1334,6 +1398,7 @@ router.get('/report', async (req, res) => {
       if (maDiemRaw) {
         const priceEntry = await getSnapshotForMaDiemMerged(maDiemRaw);
         const priceMap = buildPriceMapFromRows(priceEntry?.rows);
+        if (closing) closing.prices.forEach((v, k) => priceMap.set(k, v)); // mã lúc chốt chưa có giá thì dùng giá hiện tại
         const breakdown = computeValueBreakdown(rows, priceMap);
         rows = breakdown.rows;
         valueReport = { tongGiaTri: breakdown.tongGiaTri, soMaThieuGia: breakdown.soMaThieuGia, giaCapNhatLuc: priceEntry?.capNhatLuc || null };
@@ -1405,8 +1470,10 @@ router.get('/report', async (req, res) => {
         const codes = raw ? String(raw).split(',').map(c => c.trim()).filter(Boolean) : [];
         const entries = codes.map(c => snapshotMap[c]).filter(Boolean);
         const sysRowsArr = entries.length ? aggregateSystemInventoryRowsByMaHang(entries.flatMap(e => e.rows || [])) : [];
-        const sysByMaHang = new Map(sysRowsArr.map(r => [String(r.maHang), Number(r.soLuongTon) || 0]));
-        const systemQty = entries.length ? sysRowsArr.reduce((sum, r) => sum + (Number(r.soLuongTon) || 0), 0) : null;
+        const closed = closingStocks.get(s.id);
+        const sysByMaHang = closed ? new Map([...closed.stock].map(([k, v]) => [k, v.soLuongTon]))
+          : new Map(sysRowsArr.map(r => [String(r.maHang), Number(r.soLuongTon) || 0]));
+        const systemQty = closed || entries.length ? [...sysByMaHang.values()].reduce((sum, v) => sum + v, 0) : null;
         const sessionCounts = sumCountsByMaHang(allCounts, s.id, c => finalCountQty(c));
         const finalQty = [...sessionCounts.values()].reduce((sum, v) => sum + v.total, 0);
 
@@ -1415,6 +1482,7 @@ router.get('/report', async (req, res) => {
         // tổng SL (mỗi mã hàng có giá khác nhau, không cộng dồn được trước rồi mới nhân giá).
         const priceEntries = codes.map(c => priceByMaDiem[c]).filter(Boolean);
         const priceMap = buildPriceMapFromRows(priceEntries.flatMap(e => e.rows || []));
+        if (closed) closed.prices.forEach((v, k) => priceMap.set(k, v));
         const storeMaHangSet = new Set([...sysByMaHang.keys(), ...sessionCounts.keys()]);
         const storeRows = [...storeMaHangSet].map(maHang => ({
           maHang,
@@ -1429,7 +1497,7 @@ router.get('/report', async (req, res) => {
 
     res.json({
       session, compares,
-      systemConfigured: apiConfigured, rows, totalSystemSkuCount, countedSkuCount, storeComparison, valueReport
+      systemConfigured: apiConfigured || !!closing, stockBasis, rows, totalSystemSkuCount, countedSkuCount, storeComparison, valueReport
     });
   } catch (err) {
     sendCatchError(res, err, 'GET /api/stocktake/report');
