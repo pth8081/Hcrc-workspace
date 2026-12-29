@@ -154,6 +154,11 @@ function createMockApi(state) {
     }
 
     if (module1 === 'paymentRequests') {
+      // khớp withPaymentLimitContext() ở routes/records.js
+      const limitCtx = (pr) => (!pr.sourceModule || pr.sourceModule === 'MANUAL' ? null : {
+        source: (pr.sourceModule === 'CONTRACT' ? state.collections.contracts : state.collections.officeReqs).find(x => x.id === pr.sourceId) || null,
+        allPaymentRequests: state.collections.paymentRequests
+      });
       if (idOrAction === 'from-source') {
         if (!recordActions.canManagePaymentRequests(user)) throw new HttpError(403, 'Bạn không có quyền tạo đề nghị thanh toán');
         const sourceModule = String((payload && payload.sourceModule) || '');
@@ -177,15 +182,15 @@ function createMockApi(state) {
       const id = Number(idOrAction);
       if (action === 'edit') {
         const item = findOr404(state.collections.paymentRequests, id);
-        return { item: recordActions.editPaymentRequest(payload, user, item) };
+        return { item: recordActions.editPaymentRequest(payload, user, item, undefined, limitCtx(item)) };
       }
       if (action === 'submit') {
         const item = findOr404(state.collections.paymentRequests, id);
-        return { item: recordActions.submitPaymentRequest(user, item) };
+        return { item: recordActions.submitPaymentRequest(user, item, undefined, limitCtx(item) && { ...limitCtx(item), overLimitReason: payload?.overLimitReason }) };
       }
       if (action === 'request-info') {
         const item = findOr404(state.collections.paymentRequests, id);
-        return { item: recordActions.requestPaymentInfo(payload, user, item) };
+        return { item: recordActions.requestPaymentInfo(payload, user, item, state.appData) };
       }
       // "approve" KHÔNG còn ở đây — đi qua /api/workflow/paymentRequests/:id/approve (handleWorkflow() ở
       // trên, dùng chung applyWorkflowAction()), khớp routes/workflow.js thật (route bespoke cũ đã bị gỡ).

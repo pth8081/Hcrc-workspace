@@ -31,6 +31,8 @@ const { queryOvertime } = require('../lib/overtimeStore');
 const { findLockedPayrollPeriodForDate, findLockedPayrollPeriodInRange } = require('../lib/payroll');
 const { insertTask, withLockedTaskById, deleteTaskById, getAllTasks, migrateDirectiveTaskLinks } = require('../lib/taskStore');
 const { getAllWorkItems, getWorkItemsBySource, insertWorkItem, withLockedWorkItemById, withLockedWorkItemByIdForDelete, deleteWorkItemById, deleteWorkItemsByIds } = require('../lib/operationWorkItemStore');
+const { withPaymentLimitContext } = require('../lib/paymentLimitContext');
+const { isSourceFullyPaid } = require('../lib/paymentRules');
 const { createForCollection, createForCollectionSerialized, insertRecord, withLockedRecordForCollection, withLockedRecordById, withLockedDedicatedRecordsByIds, deleteRecordForCollection, getAllForCollection, getTrashItems, withAppLock, isUniqueConstraintViolation } = require('../lib/recordStore');
 const uniformSlip = require('../lib/uniformSlip');
 const { saveUniformSlipCode, getTrashedSlipCodes } = require('../jobs/uniformSlipCodeBackfill');
@@ -491,15 +493,15 @@ router.post('/paymentRequests/:id/edit', async (req, res) => {
     const { freshUser } = await getFreshUser(req);
     // appData — đối chiếu 'dept' MỚI với danh mục phòng ban/siêu thị thật (xem editPaymentRequest()).
     const appData = await getAllAppData();
-    const result = await withLockedRecordForCollection('paymentRequests', itemId, async (item) => {
+    const result = await withPaymentLimitContext(itemId, ctx => withLockedRecordForCollection('paymentRequests', itemId, async (item) => {
       const exemptFileUrls = [
         ...(item.requestFiles || []).map(f => f?.fileUrl).filter(Boolean),
         ...(item.installments || []).flatMap(it => (it.files || []).map(f => f?.fileUrl).filter(Boolean)),
       ];
-      const updated = recordActions.editPaymentRequest(req.body, freshUser, item, appData);
+      const updated = recordActions.editPaymentRequest(req.body, freshUser, item, appData, ctx);
       await assertPayloadFileUrlsOwnedByUser({ requestFiles: updated.requestFiles, installments: updated.installments }, freshUser, { exemptFileUrls });
       return updated;
-    });
+    }));
     res.json({ ok: true, item: result });
   } catch (err) { handleError(res, `paymentRequests/${req.params.id}/edit`, err); }
 });
@@ -516,12 +518,21 @@ router.post('/paymentRequests/:id/edit', async (req, res) => {
 // appData đọc sẵn ở đây (ngoài khoá bản ghi) — submitPaymentRequest() cần tra paymentDeptWorkflows để
 // CHẶN gửi đề nghị vào ngõ cụt khi bước 1 của phòng ban không resolve ra người duyệt nào.
 router.post('/paymentRequests/:id/submit', async (req, res) => {
-  const appData = await getAllAppData().catch(() => null);
-  return withPaymentAction(req, res, 'submit', (payload, user, item) => recordActions.submitPaymentRequest(user, item, appData));
+  const itemId = Number(req.params.id);
+  if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
+  try {
+    const { freshUser } = await getFreshUser(req);
+    const appData = await getAllAppData().catch(() => null);
+    const result = await withPaymentLimitContext(itemId, ctx => withLockedRecordForCollection('paymentRequests', itemId, (item) =>
+      recordActions.submitPaymentRequest(freshUser, item, appData, ctx && { ...ctx, overLimitReason: req.body?.overLimitReason })));
+    res.json({ ok: true, item: result });
+  } catch (err) { handleError(res, `paymentRequests/${req.params.id}/submit`, err); }
 });
 
-router.post('/paymentRequests/:id/request-info', (req, res) =>
-  withPaymentAction(req, res, 'request-info', recordActions.requestPaymentInfo));
+router.post('/paymentRequests/:id/request-info', async (req, res) => {
+  const appData = await getAllAppData().catch(() => null); // tra người duyệt của bước hiện tại
+  return withPaymentAction(req, res, 'request-info', (payload, user, item) => recordActions.requestPaymentInfo(payload, user, item, appData));
+});
 
 // Đề nghị thanh toán tới APPROVED thì bản ghi nguồn (Hợp đồng/officeReqs) đã bị startContractPayment()/
 // tương đương chuyển sang paymentStatus=CHO_THANH_TOAN (xem confirm-installment ở dưới, ghi ngược
@@ -538,6 +549,7 @@ router.post('/paymentRequests/:id/delete', async (req, res) => {
       recordActions.assertCanDeletePaymentRequest(freshUser, item);
       deletedPr = item;
     }, { username: freshUser.username, name: freshUser.name });
+    let sourcePaymentStatus = null;
     if (deletedPr && deletedPr.sourceModule && deletedPr.sourceId != null) {
       // Đề nghị đã bị TÁCH theo lô (cycleGroupId) — chỉ trả nguồn về CHUA_THANH_TOAN khi CẢ lô đã hoàn tất
       // (không còn đợt anh em nào dang dở), tránh mở lại nguồn quá sớm trong khi các đợt khác của CÙNG chu
@@ -546,12 +558,16 @@ router.post('/paymentRequests/:id/delete', async (req, res) => {
       if (recordActions.isCycleGroupFullyResolved(deletedPr, allPrs)) {
         const sourceCollection = deletedPr.sourceModule === 'CONTRACT' ? 'contracts' : 'officeReqs';
         await withLockedRecordForCollection(sourceCollection, deletedPr.sourceId, (item) => {
-          if (item.paymentStatus === 'CHO_THANH_TOAN') item.paymentStatus = 'CHUA_THANH_TOAN';
+          // v33.40: các đợt còn lại đã trả đủ giá trị thì nguồn là Đã thanh toán, không mở lại.
+          if (item.paymentStatus === 'CHO_THANH_TOAN') {
+            item.paymentStatus = isSourceFullyPaid(deletedPr.sourceModule, item, allPrs) ? 'DA_THANH_TOAN' : 'CHUA_THANH_TOAN';
+          }
+          sourcePaymentStatus = item.paymentStatus;
           return item;
         }).catch(() => {}); // nguồn có thể đã bị xoá — không chặn việc xoá đề nghị thanh toán hợp lệ
       }
     }
-    res.json({ ok: true });
+    res.json({ ok: true, sourcePaymentStatus });
   } catch (err) {
     handleError(res, `paymentRequests/${req.params.id}/delete`, err);
   }
@@ -3446,6 +3462,12 @@ router.use('/budgetLines', (req, res, next) => {
   next();
 });
 // POST /api/records/budgetLines/:id/update — sửa Đề Xuất/Phê Duyệt khi còn SUBMITTED.
+// v33.40 — đề xuất gốc của một dòng Phê Duyệt, để biết ai đề xuất với các dòng chuyển từ trước bản này.
+async function findBudgetProposal(id) {
+  const lines = await getAllForCollection('budgetLines');
+  const line = lines.find(l => l.id === id);
+  return line?.promotedFromProposalId && !line.proposedBy ? lines.find(l => l.id === line.promotedFromProposalId) || null : null;
+}
 router.post('/budgetLines/:id/update', async (req, res) => {
   const itemId = Number(req.params.id);
   if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
@@ -3511,8 +3533,9 @@ router.post('/budgetLines/:id/approve', async (req, res) => {
   try {
     const { freshUser } = await getFreshUser(req);
     const appData = await getAllAppData();
+    const proposal = await findBudgetProposal(itemId);
     const approved = await withLockedRecordForCollection('budgetLines', itemId, (item) =>
-      recordActions.approveBudgetLine(freshUser, item, appData));
+      recordActions.approveBudgetLine(freshUser, recordActions.fillBudgetProposer(item, proposal), appData));
     const usedItem = await createForCollection('budgetLines', () => ({
       ...recordActions.buildBudgetLineUsedRow(freshUser, approved), id: Date.now()
     }));
@@ -3549,8 +3572,9 @@ router.post('/budgetLines/:id/reject', async (req, res) => {
   try {
     const { freshUser } = await getFreshUser(req);
     const appData = await getAllAppData();
+    const proposal = await findBudgetProposal(itemId);
     const result = await withLockedRecordForCollection('budgetLines', itemId, (item) =>
-      recordActions.rejectBudgetLine(freshUser, item, req.body, appData));
+      recordActions.rejectBudgetLine(freshUser, recordActions.fillBudgetProposer(item, proposal), req.body, appData));
     res.json({ ok: true, item: result });
   } catch (err) { handleError(res, `budgetLines/${req.params.id}/reject`, err); }
 });

@@ -30,6 +30,7 @@ const {
   assertNotSelfDecidingUniformTransfer
 } = require('./recordActions');
 const { assertShiftSwapApprover } = require('./attendance');
+const { hasModuleAccessServer } = require('./recordViewScope');
 const leaveFlow = require('./attendanceFlow');
 
 // resolveEmployeeUsername() — bản copy nhỏ của lib/recordViewScope.js (cùng tên, không export sẵn ở đó)
@@ -150,10 +151,11 @@ function computeMyPendingApprovalKeys(user, appData) {
   // lib/recordActions.js requestPaymentInfo()) giữ nguyên cờ phẳng canManagePaymentRequests(), khớp
   // đúng canManagePaymentRequestsClient() ở core-approvalhub.js — quyết định đã chốt với người dùng,
   // không đổi. PENDING đã chuyển sang pushDeptWorkflowKeys() ở mục 1) phía trên.
-  if (canManagePaymentRequests(user)) {
-    (appData.paymentRequests || []).filter(pr => pr.status === 'NEED_INFO')
-      .forEach(pr => keys.push(`payment:${pr.id}`));
-  }
+  // v33.40: người lập cũng nhận nhắc khi đề nghị của mình bị yêu cầu bổ sung hoặc từ chối.
+  const managesPayments = canManagePaymentRequests(user);
+  if (hasModuleAccessServer(user, 'payment')) (appData.paymentRequests || []).filter(pr => (pr.status === 'NEED_INFO' && managesPayments)
+    || (['NEED_INFO', 'REJECTED'].includes(pr.status) && pr.createdBy === user.username))
+    .forEach(pr => keys.push(`payment:${pr.id}`));
   // "Từ chối khẩn cấp" (Phê Duyệt Giá) — quyền phẳng itPriceEmergencyRejectApproveWholesale/Retail
   // (10/2026 tách theo priceType), KHÔNG đi qua bước duyệt theo phòng ban (khớp
   // requestItPriceEmergencyReject() ở lib/recordActions.js) — kiểm tra TỪNG hồ sơ theo đúng priceType

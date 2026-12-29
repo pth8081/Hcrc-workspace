@@ -52,7 +52,7 @@ function renderPaymentCreateInstallmentsList(installments) {
   const container = document.getElementById('paymentCreateInstallmentsList');
   if (!container) return;
   container.innerHTML = (installments || []).map((it, idx) => `
-    <div class="flex gap-2 items-center" data-installment-row="${idx}">
+    <div class="flex gap-2 items-center" data-installment-row="${idx}" data-existing-files="${escapeHtml(JSON.stringify(it.files || []))}">
       <input placeholder="Mô tả đợt (VD: Đợt 1)" value="${escapeHtml(it.description || '')}" class="flex-1 border p-1.5 rounded payment-installment-desc">
       <input type="text" inputmode="numeric" placeholder="Số tiền (VNĐ)" value="${formatMoneyDisplay(it.amount)}" class="w-40 border p-1.5 rounded payment-installment-amount money-input">
       <input type="date" value="${escapeHtml(it.dueDate || '')}" class="w-40 border p-1.5 rounded payment-installment-due">
@@ -73,6 +73,7 @@ function removePaymentCreateInstallmentRow(idx) {
 }
 function collectPaymentCreateInstallments() {
   return [...document.querySelectorAll('#paymentCreateInstallmentsList [data-installment-row]')].map(row => ({
+    files: JSON.parse(row.dataset.existingFiles || '[]'), // tệp đã đính kèm của đợt đi theo dòng khi thêm/bớt đợt
     description: row.querySelector('.payment-installment-desc').value.trim(),
     amount: getMoneyValue(row.querySelector('.payment-installment-amount')),
     dueDate: row.querySelector('.payment-installment-due').value
@@ -97,7 +98,11 @@ function updatePaymentCreateInstallmentsSummary() {
   if (Math.abs(total - reference) <= 1) {
     box.innerHTML = `<span class="text-gray-500">Tổng các đợt: ${total.toLocaleString('vi-VN')} VNĐ — khớp giá trị hồ sơ nguồn.</span>`;
   } else {
-    box.innerHTML = `<span class="text-red-600 font-bold">⚠️ Tổng các đợt (${total.toLocaleString('vi-VN')} VNĐ) lệch giá trị hồ sơ nguồn (${reference.toLocaleString('vi-VN')} VNĐ) — vẫn gửi được, nhưng người duyệt sẽ thấy cảnh báo này.</span>`;
+    const over = total > reference && reference > 0;
+    const note = !over ? 'vẫn gửi được, người duyệt sẽ thấy phần chênh lệch'
+      : sourceType === 'CONTRACT' && record.paymentType === 'PERIODIC' ? 'hợp đồng định kỳ, sẽ phải ghi lý do khi gửi duyệt'
+      : 'không lập và gửi duyệt được khi vượt giá trị đã duyệt';
+    box.innerHTML = `<span class="text-red-600 font-bold">⚠️ Tổng các đợt (${total.toLocaleString('vi-VN')} VNĐ) ${over ? 'vượt' : 'lệch'} giá trị hồ sơ nguồn (${reference.toLocaleString('vi-VN')} VNĐ) — ${note}.</span>`;
   }
 }
 
@@ -193,7 +198,8 @@ async function submitManualPaymentRequest(e) {
   if (editingPaymentRequestId !== null) {
     let updated;
     try {
-      const result = await callRecordAction('paymentRequests', editingPaymentRequestId, 'edit', { title, dept, installments });
+      const result = await callPaymentActionWithReason(editingPaymentRequestId, 'edit', { title, dept, installments });
+      if (!result) return;
       updated = result.item;
     } catch (err) {
       return alert(`⛔ ${err.message}`);
@@ -201,6 +207,7 @@ async function submitManualPaymentRequest(e) {
     const idx = DB.paymentRequests.findIndex(x => x.id === editingPaymentRequestId);
     if (idx !== -1) DB.paymentRequests[idx] = updated;
     logSystemAction('OFFICE', 'EDIT_PAYMENT_REQUEST', `Cập nhật đề nghị thanh toán [${updated.title}]`, 'SUCCESS', String(updated.id));
+    notifyPaymentResent(updated);
     alert('✅ Đã cập nhật đề nghị thanh toán!');
     cancelEditPaymentRequest();
     // v15.8 — nút "✏️ Sửa" giờ chỉ còn xuất hiện ở "🗂️ Quản Lý Thanh Toán" (đã dời khỏi "✅ Xác Nhận Đề
@@ -363,8 +370,8 @@ function openEditPaymentRequest(id) {
 // ghi ngược về Hợp đồng/Mua Bán/Sửa Chữa lúc này — xem lib/recordActions.js hasActivePaymentRequestForSource(),
 // routes/workflow.js) — trước là "Đã duyệt (chờ xác nhận)", đổi tên cho khớp đúng tinh thần nghiệp vụ
 // "khi đề nghị được phê duyệt thì trạng thái ở tổng... sẽ là đang chờ thanh toán".
-const PAYMENT_STATUS_LABELS = { DRAFT: '📝 Nháp — chưa gửi duyệt', PENDING: '⏳ Chờ duyệt', NEED_INFO: '📝 Cần bổ sung', APPROVED: '⏳ Đang chờ thanh toán', PAID: '💰 Đã thanh toán' };
-const PAYMENT_STATUS_BADGE_CLS = { DRAFT: 'bg-gray-200 text-gray-700', PENDING: 'bg-amber-100 text-amber-800', NEED_INFO: 'bg-orange-100 text-orange-800', APPROVED: 'bg-blue-100 text-blue-800', PAID: 'bg-green-100 text-green-800' };
+const PAYMENT_STATUS_LABELS = { DRAFT: '📝 Nháp — chưa gửi duyệt', PENDING: '⏳ Chờ duyệt', NEED_INFO: '📝 Cần bổ sung', REJECTED: '❌ Bị từ chối', APPROVED: '⏳ Đang chờ thanh toán', PAID: '💰 Đã thanh toán' };
+const PAYMENT_STATUS_BADGE_CLS = { DRAFT: 'bg-gray-200 text-gray-700', PENDING: 'bg-amber-100 text-amber-800', NEED_INFO: 'bg-orange-100 text-orange-800', REJECTED: 'bg-red-100 text-red-800', APPROVED: 'bg-blue-100 text-blue-800', PAID: 'bg-green-100 text-green-800' };
 const PAYMENT_SOURCE_LABELS = { CONTRACT: '📄 Hợp đồng', MUA_BAN: '🛒 Mua Bán', SUA_CHUA: '🔧 Sửa Chữa', MANUAL: '✍️ Thủ công' };
 
 function onPaymentFilterChange() {
@@ -437,6 +444,7 @@ function paymentInstallmentDeadlineBadge(installment, pr) {
   if (deadlineBadge) return deadlineBadge;
   if (pr?.status === 'APPROVED') return '<span class="inline-block px-1.5 py-0.5 bg-blue-100 text-blue-800 rounded font-bold text-[10px]">⏳ Đang chờ thanh toán</span>';
   if (pr?.status === 'PENDING' || pr?.status === 'NEED_INFO') return '<span class="inline-block px-1.5 py-0.5 bg-amber-50 text-amber-700 border border-amber-200 rounded font-bold text-[10px]">🕐 Đang chờ phê duyệt</span>';
+  if (pr?.status === 'REJECTED') return '<span class="inline-block px-1.5 py-0.5 bg-red-50 text-red-700 border border-red-200 rounded font-bold text-[10px]">❌ Bị từ chối</span>';
   if (pr?.status === 'DRAFT') return '<span class="inline-block px-1.5 py-0.5 bg-gray-100 text-gray-600 rounded font-bold text-[10px]">📝 Nháp</span>';
   return '';
 }
@@ -637,6 +645,76 @@ function notifyPaymentApprovalNeeded(pr, approvers, stepName) {
 // "📨 Chuyển Xác Nhận Thanh Toán" (DRAFT -> PENDING) — kiểm tra CLIENT trước (mirror đúng luật server:
 // mọi đợt phải có số tiền > 0) để báo lỗi rõ ràng NGAY, không cần round-trip; server (submitPaymentRequest(),
 // lib/recordActions.js) vẫn tự kiểm tra lại 400 nếu có ai bỏ qua bước này (DevTools/API trực tiếp).
+// v33.40 — máy chủ đòi lý do khi số tiền vượt giá trị hợp đồng định kỳ (hoặc hồ sơ nguồn không khai số tiền):
+// hỏi rồi gửi lại. Trả về null nếu người dùng thôi không nhập.
+async function callPaymentActionWithReason(id, action, payload) {
+  try {
+    return await callRecordAction('paymentRequests', id, action, payload);
+  } catch (err) {
+    if (!/^Vui lòng nhập lý do vượt/.test(err.message || '')) throw err;
+    const reason = (prompt(err.message) || '').trim();
+    if (!reason) return null;
+    return callRecordAction('paymentRequests', id, action, { ...payload, overLimitReason: reason });
+  }
+}
+
+// Sửa lại đề nghị đang chờ duyệt/bị trả về là duyệt lại từ bước đang mở: báo cho người duyệt bước đó.
+function notifyPaymentResent(pr) {
+  if (pr.status !== 'PENDING') return;
+  const wf = resolvePaymentApprovalWorkflow(pr), step = pr.currentStep || 1;
+  notifyPaymentApprovalNeeded(pr, wf.approvers?.[step] || [], wf.steps?.[step - 1]?.name);
+}
+
+// "📨 Gửi Lại" sau khi bị yêu cầu bổ sung hoặc từ chối.
+async function resubmitPaymentRequestAction(id) {
+  const pr = DB.paymentRequests.find(x => x.id === id);
+  if (!pr) return;
+  const installments = collectPaymentManageInstallments(id);
+  const missing = installments.map((it, i) => (Number(it.amount) > 0 ? null : i + 1)).filter(n => n !== null);
+  if (!installments.length || missing.length) return alert('⛔ Mỗi đợt thanh toán phải có số tiền lớn hơn 0!');
+  let result;
+  try {
+    const requestFiles = await collectAndUploadPaymentManageRequestFiles(id);
+    await collectAndUploadPaymentManageInstallmentFiles(id, installments);
+    result = await callPaymentActionWithReason(id, 'edit', { installments, requestFiles });
+  } catch (err) { return alert(`⛔ ${err.message}`); }
+  if (!result) return;
+  const idx = DB.paymentRequests.findIndex(x => x.id === id);
+  if (idx !== -1) DB.paymentRequests[idx] = result.item;
+  logSystemAction('OFFICE', 'RESUBMIT_PAYMENT_REQUEST', `Gửi lại đề nghị thanh toán [${result.item.title}]`, 'SUCCESS', String(id));
+  notifyPaymentResent(result.item);
+  alert('✅ Đã gửi lại đề nghị thanh toán để duyệt!');
+  managePaymentExpandedId = null;
+  renderPaymentManageTab();
+  refreshApprovalSurfaces();
+}
+
+// Mở thẳng đề nghị bị trả về từ Hộp Thư Phê Duyệt.
+async function openReturnedPaymentRequest(id) {
+  await switchTab('office');
+  setOfficeSubTab('PAYMENT');
+  managePaymentFilterSource = ''; // bộ lọc đang chọn có thể che mất đề nghị này
+  pendingManagePaymentFocusId = id;
+  setPaymentSubTab('MANAGE');
+}
+
+// Các dòng người duyệt cần thấy: lý do trả về/từ chối, đối chiếu giá trị đã duyệt, lịch sử sửa.
+function paymentReviewNotesHTML(pr) {
+  const money = v => `${Number(v || 0).toLocaleString('vi-VN')} VNĐ`;
+  const out = [];
+  if (pr.status === 'NEED_INFO' && pr.infoRequestComment) out.push(`<div class="text-orange-700">📝 Cần bổ sung: <b>${escapeHtml(pr.infoRequestComment)}</b></div>`);
+  const rejected = pr.status === 'REJECTED' ? (pr.history || []).filter(h => h.action === 'REJECTED').at(-1) : null;
+  if (rejected) out.push(`<div class="text-red-700">❌ ${escapeHtml(rejected.approver || '')} từ chối: <b>${escapeHtml(rejected.comment || '')}</b></div>`);
+  const l = pr.paymentLimit;
+  if (l && !l.unknown) {
+    out.push(`<div class="${l.over ? 'text-red-700 font-bold' : 'text-gray-600'}">${l.over ? '⚠️ ' : ''}Giá trị đã duyệt: ${money(l.limit)} · Tổng đề nghị${l.periodic ? ' kỳ này' : ''}: ${money(l.total)}${l.over ? ` · Vượt ${money(l.over)}` : ''}</div>`);
+  } else if (l) out.push('<div class="text-amber-700">⚠️ Hồ sơ nguồn không khai số tiền nên không đối chiếu được</div>');
+  if (pr.overLimitReason) out.push(`<div class="text-red-700">Lý do: <b>${escapeHtml(pr.overLimitReason)}</b></div>`);
+  (pr.editHistory || []).slice(-3).forEach(e => out.push(
+    `<div class="text-gray-600">✏️ ${escapeHtml(e.byName || e.by)} sửa lúc ${escapeHtml(e.at)}: ${escapeHtml((e.changed || []).join(', '))}${e.amountBefore !== e.amountAfter ? ` (${money(e.amountBefore)} → ${money(e.amountAfter)})` : ''}</div>`));
+  return out.length ? `<div class="text-[11px] space-y-0.5 mt-1 whitespace-normal">${out.join('')}</div>` : '';
+}
+
 function submitPaymentRequestAction(id) {
   const pr = DB.paymentRequests.find(x => x.id === id);
   if (!pr) return;
@@ -679,9 +757,13 @@ function submitPaymentRequestAction(id) {
       if (editIdx !== -1) DB.paymentRequests[editIdx] = afterEdit;
       let updated;
       try {
-        const result = await callRecordAction('paymentRequests', id, 'submit', {});
+        const result = await callPaymentActionWithReason(id, 'submit', {});
+        if (!result) return renderPaymentManageTab();
         updated = result.item;
-      } catch (err) { return alert(`⛔ ${err.message}`); }
+      } catch (err) {
+        renderPaymentManageTab(); // nháp vừa lưu rồi: vẽ lại để hiện phần vượt và không tải trùng tệp vừa chọn
+        return alert(`⛔ ${err.message}`);
+      }
       const idx = DB.paymentRequests.findIndex(x => x.id === id);
       if (idx !== -1) DB.paymentRequests[idx] = updated;
       logSystemAction('OFFICE', 'SUBMIT_PAYMENT_REQUEST', `Chuyển xác nhận thanh toán đề nghị [${updated.title}]`, 'SUCCESS', String(updated.id));
@@ -718,7 +800,7 @@ function renderPaymentManageTab() {
   // NEED_INFO PHẢI có trong danh sách này (trước đây thiếu — hồ sơ "Cần bổ sung" sẽ hoàn toàn không hiện
   // ở đâu cả nếu bỏ sót, vì giờ hành động Sửa/Yêu Cầu Bổ Sung đã dời hẳn về tab này, không còn ở
   // "✅ Xác Nhận Đề Nghị Thanh Toán" nữa).
-  const all = (DB.paymentRequests || []).filter(pr => ['DRAFT', 'PENDING', 'NEED_INFO', 'APPROVED', 'PAID'].includes(pr.status))
+  const all = (DB.paymentRequests || []).filter(pr => ['DRAFT', 'PENDING', 'NEED_INFO', 'REJECTED', 'APPROVED', 'PAID'].includes(pr.status))
     .sort((a, b) => (b.id || 0) - (a.id || 0));
   populatePaymentManageFilterOptions(all);
   const list = all.filter(pr => !managePaymentFilterSource || pr.sourceCode === managePaymentFilterSource);
@@ -729,6 +811,7 @@ function renderPaymentManageTab() {
   container.innerHTML = list.map(pr => {
     const canEditThis = canManage || pr.createdBy === currentUser.username;
     const isExpanded = managePaymentExpandedId === pr.id;
+    const isReturned = pr.status === 'NEED_INFO' || pr.status === 'REJECTED';
     const totalAmount = (pr.installments || []).reduce((s, it) => s + (it.amount || 0), 0);
     const readOnlyRows = (pr.installments || []).map((it, idx) => `
       <div class="flex items-center justify-between gap-2 text-[11px] text-gray-700 border-b py-1">
@@ -757,16 +840,17 @@ function renderPaymentManageTab() {
             <div class="text-sm text-gray-700">${escapeHtml(pr.title)}</div>
             <div class="text-xs text-gray-500">Phòng ban: ${escapeHtml(pr.dept)} | Tổng hiện tại: ${totalAmount.toLocaleString('vi-VN')} VNĐ</div>
             ${paymentWarningCountsHTML(pr)}
+            ${paymentReviewNotesHTML(pr)}
           </div>
           <div class="text-right space-y-1 whitespace-nowrap">
             <div><span class="px-2 py-0.5 rounded font-bold text-xs ${PAYMENT_STATUS_BADGE_CLS[pr.status] || ''}">${PAYMENT_STATUS_LABELS[pr.status] || pr.status}</span></div>
             <div>${paymentOverallStatusBadge(pr)}</div>
           </div>
         </div>
-        ${pr.status === 'DRAFT' && canEditThis ? (isExpanded ? `
+        ${(pr.status === 'DRAFT' || (isReturned && isExpanded)) && canEditThis ? (isExpanded ? `
           <div class="border-t pt-2 space-y-2">
             <div class="flex justify-between items-center">
-              <label class="font-semibold text-gray-600 text-xs">Các Đợt Thanh Toán (số tiền có thể để trống — chỉ bắt buộc khi Chuyển Xác Nhận Thanh Toán)</label>
+              <label class="font-semibold text-gray-600 text-xs">Các Đợt Thanh Toán${isReturned ? '' : ' (số tiền có thể để trống — chỉ bắt buộc khi Chuyển Xác Nhận Thanh Toán)'}</label>
               <button type="button" data-op="addPaymentManageInstallmentRow" data-arg0="${pr.id}" class="text-amber-600 font-bold hover:underline text-xs">+ Thêm Đợt</button>
             </div>
             <div id="paymentManageInstallmentsList_${pr.id}" class="space-y-2"></div>
@@ -778,8 +862,9 @@ function renderPaymentManageTab() {
             </div>
             <div class="flex justify-end gap-2 pt-1">
               <button type="button" data-op="closePaymentManageEdit" class="bg-gray-200 text-gray-700 px-3 py-1.5 rounded text-xs font-bold hover:bg-gray-300">Đóng</button>
+              ${isReturned ? `<button type="button" data-op="resubmitPaymentRequestAction" data-arg0="${pr.id}" class="bg-amber-600 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-amber-700">📨 Gửi Lại</button>` : `
               <button type="button" data-op="savePaymentManageDraft" data-arg0="${pr.id}" class="bg-gray-600 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-gray-700">💾 Lưu</button>
-              <button type="button" data-op="submitPaymentRequestAction" data-arg0="${pr.id}" class="bg-amber-600 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-amber-700">📨 Chuyển Xác Nhận Thanh Toán</button>
+              <button type="button" data-op="submitPaymentRequestAction" data-arg0="${pr.id}" class="bg-amber-600 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-amber-700">📨 Chuyển Xác Nhận Thanh Toán</button>`}
             </div>
           </div>
         ` : `
@@ -794,15 +879,23 @@ function renderPaymentManageTab() {
           // "bộ phận kế toán sẽ được phân quyền ở sub-tab đó chỉ để ấn xác nhận khi đã thanh toán".
           const mgmtBtns = [];
           if (pr.status !== 'DRAFT') {
-            if (canManage && (pr.status === 'PENDING' || pr.status === 'NEED_INFO')) {
+            if (isReturned && canEditThis) {
+              mgmtBtns.push(`<button type="button" data-op="openPaymentManageEdit" data-arg0="${pr.id}" class="bg-amber-600 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-amber-700">📨 Bổ Sung & Gửi Lại</button>`);
+            }
+            if (canManage && (pr.status === 'PENDING' || isReturned)) {
               mgmtBtns.push(`<button type="button" data-op="openEditPaymentRequest" data-arg0="${pr.id}" class="bg-gray-500 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-gray-600">✏️ Sửa</button>`);
             }
-            if (canApprovePaymentRequestStepClient(currentUser, pr)) {
+            const isStepApprover = canApprovePaymentRequestStepClient(currentUser, pr)
+              && !(pr.createdBy === currentUser.username && (pr.sourceModule || 'MANUAL') !== 'MANUAL');
+            if (isStepApprover) {
               const prApproveLabel = resolveStepActionLabel(resolvePaymentApprovalWorkflow(pr), pr.currentStep);
               mgmtBtns.push(`<button type="button" data-op="approvePaymentRequestAction" data-arg0="${pr.id}" class="bg-emerald-600 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-emerald-700">✅ ${escapeHtml(prApproveLabel)}</button>`);
             }
-            if (canManage && pr.status === 'PENDING') {
+            if ((canManage || isStepApprover) && pr.status === 'PENDING') {
               mgmtBtns.push(`<button type="button" data-op="requestPaymentInfoAction" data-arg0="${pr.id}" class="bg-orange-500 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-orange-600">📝 Yêu Cầu Bổ Sung</button>`);
+            }
+            if (isStepApprover) {
+              mgmtBtns.push(`<button type="button" data-op="rejectPaymentRequestAction" data-arg0="${pr.id}" class="bg-red-600 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-red-700">❌ Từ Chối</button>`);
             }
             if (currentUser.perms?.admin && pr.status !== 'PAID') {
               mgmtBtns.push(`<button type="button" data-op="deletePaymentRequestAction" data-arg0="${pr.id}" class="bg-red-500 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-red-600">🗑️ Xoá</button>`);
@@ -828,7 +921,8 @@ function renderPaymentManageTab() {
   // renderPaymentManageInstallmentsList() PHẢI chạy SAU khi innerHTML ở trên đã tạo xong container đích
   // (#paymentManageInstallmentsList_<id>) — mảng installments hiện tại của đề nghị đang mở, nếu có.
   if (managePaymentExpandedId != null) {
-    const openPr = list.find(pr => pr.id === managePaymentExpandedId && pr.status === 'DRAFT');
+    const openPr = list.find(pr => pr.id === managePaymentExpandedId && ['DRAFT', 'NEED_INFO', 'REJECTED'].includes(pr.status)
+      && (canManage || pr.createdBy === currentUser.username));
     if (openPr) renderPaymentManageInstallmentsList(openPr.id, openPr.installments || []);
   }
 }
@@ -848,6 +942,7 @@ function renderPaymentRequests() {
     { key: '', label: 'Tổng Đề Nghị', count: allRequests.length, colorClass: 'border-l-blue-500' },
     { key: 'PENDING', label: 'Chờ Duyệt', count: allRequests.filter(pr => pr.status === 'PENDING').length, colorClass: 'border-l-yellow-500' },
     { key: 'NEED_INFO', label: 'Cần Bổ Sung', count: allRequests.filter(pr => pr.status === 'NEED_INFO').length, colorClass: 'border-l-orange-500' },
+    { key: 'REJECTED', label: 'Từ Chối', count: allRequests.filter(pr => pr.status === 'REJECTED').length, colorClass: 'border-l-red-500' },
     { key: 'APPROVED', label: 'Đã Duyệt (Chờ Xác Nhận)', count: allRequests.filter(pr => pr.status === 'APPROVED').length, colorClass: 'border-l-sky-500' },
     { key: 'PAID', label: 'Đã Thanh Toán', count: allRequests.filter(pr => pr.status === 'PAID').length, colorClass: 'border-l-green-500' }
   ];
@@ -874,6 +969,7 @@ function renderPaymentRequests() {
     // xác nhận TỪNG ĐỢT như cũ — không còn bắt buộc upload tệp ở đây nữa (xem chú thích đầu khối
     // "✅ Xác Nhận Thanh Toán" — "Hồ Sơ Đề Nghị Thanh Toán" đã bắt buộc đính kèm từ lúc gửi).
     const isOneTime = pr.sourcePaymentType === 'ONE_TIME';
+    const isMine = pr.createdBy === currentUser.username; // người lập không tự xác nhận đã chi
     const requestFilesHTMLApprove = (pr.requestFiles || []).length
       ? `<div class="flex flex-wrap gap-1 mt-1">${pr.requestFiles.map(f => `<span class="inline-flex items-center gap-1 bg-gray-100 border rounded px-1.5 py-0.5 text-[10px]"><button type="button" data-op="viewPaymentRequestFile" data-arg0="${pr.id}" data-arg1="${escapeHtml(f.fileUrl)}" data-arg2="${escapeHtml(f.fileName)}" data-arg3="${escapeHtml(f.fileType || '')}" class="text-cyan-700 hover:underline">📎 ${escapeHtml(f.fileName)}</button></span>`).join('')}</div>`
       : '';
@@ -884,7 +980,7 @@ function renderPaymentRequests() {
           ${(it.files || []).map(f => `<button type="button" data-op="viewPaymentRequestFile" data-arg0="${pr.id}" data-arg1="${escapeHtml(f.fileUrl)}" data-arg2="${escapeHtml(f.fileName)}" data-arg3="${escapeHtml(f.fileType || '')}" class="text-cyan-600 hover:underline ml-1">📎</button>`).join('')}
           <span class="ml-1">${paymentInstallmentDeadlineBadge(it, pr)}</span>
         </span>
-        ${(!it.confirmed && pr.status === 'APPROVED' && canConfirm && !isOneTime) ? `<button data-op="confirmPaymentInstallmentAction" data-arg0="${pr.id}" data-arg1="${idx}" class="text-cyan-600 font-bold hover:underline">Xác nhận</button>` : ''}
+        ${(!it.confirmed && pr.status === 'APPROVED' && canConfirm && !isMine && !isOneTime) ? `<button data-op="confirmPaymentInstallmentAction" data-arg0="${pr.id}" data-arg1="${idx}" class="text-cyan-600 font-bold hover:underline">Xác nhận</button>` : ''}
       </div>
     `).join('');
     return `
@@ -898,13 +994,15 @@ function renderPaymentRequests() {
           ${pr.lumpConfirmFileUrl ? `<div class="text-[11px] mt-1">📎 <button type="button" data-op="viewPaymentConfirmFile" data-arg0="${pr.id}" class="text-cyan-600 hover:underline">${escapeHtml(pr.lumpConfirmFileName || 'Tệp đề nghị thanh toán đã phê duyệt')}</button></div>` : ''}
           ${requestFilesHTMLApprove}
           ${paymentWarningCountsHTML(pr)}
+          ${paymentReviewNotesHTML(pr)}
         </td>
         <td class="border p-2">
           <div><span class="px-2 py-0.5 rounded font-bold text-xs ${PAYMENT_STATUS_BADGE_CLS[pr.status] || ''}">${PAYMENT_STATUS_LABELS[pr.status] || pr.status}</span></div>
           <div class="mt-1">${paymentOverallStatusBadge(pr)}</div>
         </td>
         <td class="border p-2 text-center space-y-1">
-          ${canConfirm && pr.status === 'APPROVED' && isOneTime ? `<button data-op="confirmPaymentRequestLumpSumAction" data-arg0="${pr.id}" class="block w-full bg-cyan-600 text-white px-2 py-1 rounded text-xs font-bold hover:bg-cyan-700">💰 Xác Nhận Toàn Bộ</button>` : ''}
+          ${canConfirm && isMine && pr.status === 'APPROVED' ? '<span class="block text-[11px] text-amber-700 whitespace-normal">Bạn là người lập nên cần người khác xác nhận đã chi</span>' : ''}
+          ${canConfirm && !isMine && pr.status === 'APPROVED' && isOneTime ? `<button data-op="confirmPaymentRequestLumpSumAction" data-arg0="${pr.id}" class="block w-full bg-cyan-600 text-white px-2 py-1 rounded text-xs font-bold hover:bg-cyan-700">💰 Xác Nhận Toàn Bộ</button>` : ''}
           ${canManage && pr.status === 'APPROVED' && !(pr.installments || []).some(it => it.confirmed === true) ? `<button data-op="requestPaymentInfoAction" data-arg0="${pr.id}" class="block w-full bg-orange-500 text-white px-2 py-1 rounded text-xs font-bold hover:bg-orange-600">📝 Yêu Cầu Bổ Sung</button>` : ''}
           ${pr.status !== 'APPROVED' ? '<span class="text-[11px] text-gray-400 italic">Không có thao tác</span>' : ''}
         </td>
@@ -998,10 +1096,43 @@ function requestPaymentInfoAction(id) {
       } catch (err) { return alert(`⛔ ${err.message}`); }
       const idx = DB.paymentRequests.findIndex(x => x.id === id);
       if (idx !== -1) DB.paymentRequests[idx] = updated;
+      notifyUsersByEmail('OFFICE', 'NOTIFY_REQUEST_CHANGES', String(updated.id), [updated.createdBy],
+        `[VPDT] Đề nghị thanh toán "${updated.title}" cần bổ sung`,
+        `Đề nghị thanh toán "${updated.title}" của bạn cần bổ sung trước khi duyệt.`, comment.trim());
       logSystemAction('OFFICE', 'REQUEST_PAYMENT_INFO', `Yêu cầu bổ sung đề nghị thanh toán [${updated.title}]: ${comment.trim()}`, 'SUCCESS', String(updated.id));
       renderPaymentRequests();
       renderPaymentManageTab();
+      refreshApprovalSurfaces();
     }
+  });
+}
+
+// v33.40 — người duyệt của bước hiện tại từ chối; người lập sửa rồi "Gửi Lại", duyệt lại từ bước 1.
+function rejectPaymentRequestAction(id) {
+  const pr = DB.paymentRequests.find(x => x.id === id);
+  if (!pr) return;
+  const comment = (prompt('Nhập lý do từ chối:') || '').trim();
+  if (!comment) return;
+  showConfirmModal({
+    title: 'Từ chối đề nghị thanh toán',
+    bodyHTML: `Từ chối đề nghị "<b>${escapeHtml(pr.title)}</b>"?<br><span class="text-xs text-gray-500">${escapeHtml(comment)}</span>`,
+    confirmLabel: 'Từ Chối',
+    onConfirm: () => withApprovalAuth(async () => {
+      let updated;
+      try {
+        updated = (await callWorkflowAction('paymentRequests', id, 'reject', { comment })).item;
+      } catch (err) { return alert(`⛔ ${err.message}`); }
+      const idx = DB.paymentRequests.findIndex(x => x.id === id);
+      if (idx !== -1) DB.paymentRequests[idx] = updated;
+      logSystemAction('OFFICE', 'REJECT_PAYMENT_REQUEST', `Từ chối đề nghị thanh toán [${updated.title}]: ${comment}`, 'WARNING', String(updated.id));
+      notifyUsersByEmail('OFFICE', 'NOTIFY_REJECTED', String(updated.id), [updated.createdBy],
+        `[VPDT] Đề nghị thanh toán "${updated.title}" bị từ chối`,
+        `Đề nghị thanh toán "${updated.title}" của bạn đã bị từ chối. Bạn có thể sửa rồi gửi lại.`, comment);
+      showApprovalToast('✅ Đã từ chối đề nghị thanh toán.');
+      renderPaymentRequests();
+      renderPaymentManageTab();
+      refreshApprovalSurfaces();
+    })
   });
 }
 
@@ -1013,8 +1144,9 @@ function deletePaymentRequestAction(id) {
     bodyHTML: `Bạn có chắc chắn muốn xoá đề nghị "<b>${escapeHtml(pr.title)}</b>"?`,
     confirmLabel: 'Xoá',
     onConfirm: async () => {
+      let sourceStatus;
       try {
-        await callRecordAction('paymentRequests', id, 'delete', {});
+        sourceStatus = (await callRecordAction('paymentRequests', id, 'delete', {})).sourcePaymentStatus;
       } catch (err) { return alert(`⛔ ${err.message}`); }
       // v15.5 — đồng bộ cục bộ ĐÚNG như routes/records.js vừa ghi: chỉ trả nguồn (Hợp đồng/officeReqs) về
       // CHUA_THANH_TOAN khi CẢ LÔ (mọi bản ghi cùng cycleGroupId) đã PAID hết (isCycleGroupFullyResolvedClient()) —
@@ -1022,7 +1154,7 @@ function deletePaymentRequestAction(id) {
       if (pr.sourceModule && pr.sourceId != null && isCycleGroupFullyResolvedClient(pr)) {
         const coll = pr.sourceModule === 'CONTRACT' ? DB.contracts : DB.officeReqs;
         const src = coll.find(x => x.id === pr.sourceId);
-        if (src && src.paymentStatus === 'CHO_THANH_TOAN') src.paymentStatus = 'CHUA_THANH_TOAN';
+        if (src && src.paymentStatus === 'CHO_THANH_TOAN') src.paymentStatus = sourceStatus || 'CHUA_THANH_TOAN';
       }
       DB.paymentRequests = DB.paymentRequests.filter(x => x.id !== id);
       logSystemAction('OFFICE', 'DELETE_PAYMENT_REQUEST', `Xoá đề nghị thanh toán [${pr.title}]`, 'SUCCESS', String(id));

@@ -1291,7 +1291,7 @@ async function loadPaymentRequestsScoped(user, data) {
   // chưa từng được đọc ở lớp SQL pre-filter này.
   const cfg = moduleViewConfig(data, 'payment', 'DEPT');
   const isExtraViewer = !!(user?.username && cfg.extraViewers.includes(user.username));
-  if (user?.perms?.admin || user?.perms?.paymentManage || isExtraApprovalLayerApprover(user, data, ['PAYMENT']) || isExtraViewer || cfg.managerCanView) {
+  if (user?.perms?.admin || user?.perms?.paymentManage || user?.perms?.paymentConfirm || isExtraApprovalLayerApprover(user, data, ['PAYMENT']) || isExtraViewer || cfg.managerCanView) {
     return getAllForCollectionCached('paymentRequests');
   }
   const depts = new Set();

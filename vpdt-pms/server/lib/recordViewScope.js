@@ -1521,6 +1521,8 @@ function canViewPaymentRequest(user, item, appData) {
   // giữ flat-perm paymentManage thì user đó gọi thẳng GET /api/data vẫn đọc được TOÀN BỘ yêu
   // cầu thanh toán công ty dù menu đã ẩn.
   if (user.perms?.paymentManage && hasModuleAccessServer(user, 'paymentManageTab')) return true;
+  // v33.40: người chỉ có quyền xác nhận đã chi phải thấy đề nghị đã duyệt của mọi phòng ban, vì người lập không tự xác nhận được.
+  if (user.perms?.paymentConfirm && ['APPROVED', 'PAID'].includes(item.status) && hasModuleAccessServer(user, 'paymentApproveTab')) return true;
   // LỖI ĐÃ VÁ (4-state model 10/2026): Thanh Toán KHÔNG có nhánh "chính người tạo luôn xem" như MỌI
   // hàm canView* chị em khác (budget/office/car/contract/submission/meeting/report đều có) — người tạo
   // đề nghị mất quyền xem lại chính đề nghị mình vừa tạo ngay khi tắt dept-view (mode CREATOR_ONLY) cho

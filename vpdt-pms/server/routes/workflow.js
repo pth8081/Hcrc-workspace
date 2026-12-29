@@ -12,6 +12,8 @@ const { assertUploadedFileUrl } = require('../lib/createValidation');
 const recordActions = require('../lib/recordActions');
 const { insertTask } = require('../lib/taskStore');
 const { withLockedRecordForCollection, getAllForCollection, withAppLock } = require('../lib/recordStore');
+const { withPaymentLimitContext } = require('../lib/paymentLimitContext');
+const { assertPaymentLimitForApproval } = require('../lib/paymentRules');
 const { consumeApprovalGrant } = require('../lib/approvalAuth');
 // Thông báo EMAIL cho hành động chuyển tiếp/trả lời ý kiến — CỐ Ý KHÔNG gửi ở đây: toàn bộ ~88 điểm gửi
 // email "Cần phê duyệt"/"Xin ý kiến"/... hiện có đều gọi notifyUsersByEmail() phía CLIENT (public/js/
@@ -722,7 +724,7 @@ router.post('/:module/:id/:action', async (req, res) => {
     const lockKeys = [];
     if (newPlate) lockKeys.push(`car_plate:${newPlate}`);
     if (newDriverUsername) lockKeys.push(`car_driver:${newDriverUsername}`);
-    const runApprove = async () => {
+    const runApprove = async (paymentCtx) => {
       const existingCollection = moduleKey === 'carRegs' ? await getAllForCollection('carRegs') : null;
       return withLockedRecordForCollection(MODULE_CONFIGS[moduleKey].dbKey, itemId, (item) => {
         // LỖI ĐÃ VÁ (báo cáo người dùng 11/2026, "vị trí kiêm nhiệm cho vào quy trình đang chập chờn —
@@ -745,13 +747,16 @@ router.post('/:module/:id/:action', async (req, res) => {
         const outcome = applyWorkflowAction({
           moduleKey, item, action, user: freshUser, comment, extraFields, appData, existingCollection, users: req.allUsers
         });
+        if (paymentCtx) assertPaymentLimitForApproval(outcome.item, paymentCtx); // sau khi đã kiểm quyền duyệt; lỗi thì không lưu gì
         transition = outcome.transition;
         return outcome.item;
       });
     };
     const resultItem = lockKeys.length
-      ? await withAppLock(lockKeys, runApprove)
-      : await runApprove();
+      ? await withAppLock(lockKeys, () => runApprove())
+      : moduleKey === 'paymentRequests' && action === 'APPROVE'
+        ? await withPaymentLimitContext(itemId, runApprove)
+        : await runApprove();
 
     // Tờ trình được phê duyệt HOÀN TẤT (bước cuối cùng) kèm ý kiến chỉ đạo -> tự tạo 1 Công việc theo
     // dõi (chưa gán người nhận). Trước đây client tự dựng + ghi thẳng qua POST /api/data/tasks (route

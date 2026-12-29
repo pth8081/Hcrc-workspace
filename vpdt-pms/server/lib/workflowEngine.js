@@ -864,13 +864,12 @@ const MODULE_CONFIGS = {
   // THEO BƯỚC/PHÒNG BAN (paymentDeptWorkflows, không snapshot — tra cấu hình admin MỚI NHẤT mỗi lần
   // duyệt, cùng khuôn contractsSignedFile/Xe/Mua Bán/VPP ở trên), thay cho quyền phẳng
   // canManagePaymentRequests() (admin||paymentManage) trước đây. Chỉ Duyệt (APPROVE) đi qua engine này —
-  // KHÔNG wire REJECT (disallowReject: true, xem applyWorkflowAction() bên dưới): paymentRequests không
-  // có khái niệm REJECTED, chỉ có NEED_INFO (giữ nguyên NGOÀI engine này — requestPaymentInfo() ở
-  // lib/recordActions.js, KHÔNG đổi) — quyết định đã chốt với người dùng.
+  // v33.40: có TỪ CHỐI như mọi module khác (người dùng đã duyệt, thay quyết định cũ "chỉ có NEED_INFO").
+  // Người lập sửa rồi gửi lại được (editPaymentRequest() ở lib/recordActions.js). Yêu Cầu Bổ Sung vẫn đi
+  // ngoài engine này (requestPaymentInfo()), nay người duyệt bước hiện tại cũng dùng được.
   paymentRequests: {
     dbKey: 'paymentRequests',
     resolveWfConfig: (item, appData) => appendExtraApprovalLayers(flatWorkflowConfigToSteps(appData.paymentDeptWorkflows?.[item.dept], appData), item),
-    disallowReject: true,
     // NGOẠI LỆ đã CHỐT với người dùng từ trước (xác nhận qua bộ test tests/test-payment.js, kịch bản
     // 10/18 — "ketoan1 (approver bước 1 dept 'Phòng Kế Toán') duyệt được đề nghị thủ công của chính
     // mình"): đề nghị thanh toán "thủ công" (sourceModule='MANUAL', không gắn nguồn nào từ module khác)

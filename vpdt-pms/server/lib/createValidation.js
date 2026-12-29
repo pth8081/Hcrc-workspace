@@ -5297,6 +5297,10 @@ function validateAndPrepareCreate(moduleKey, payload, user, existingCollection, 
   if (!payload || typeof payload !== 'object') throw new CreateError(400, 'Thiếu dữ liệu hồ sơ');
   // Chỉ người duyệt mới sinh ra các trường này; người tạo gửi kèm thì bỏ, tránh giả lời người duyệt.
   for (const k of ['infoRequests', 'pendingExtension', 'pendingCancellation', 'cancelRejected', 'eSigns']) delete payload[k];
+  // v33.40: các trường kiểm soát chỉ máy chủ được ghi.
+  if (moduleKey === 'budgetLines' || moduleKey === 'paymentRequests') {
+    for (const k of ['editHistory', 'proposedBy', 'proposedByName', 'promotedFromProposalId', 'promotedToApprovedId', 'paymentLimit', 'overLimitReason']) delete payload[k];
+  }
 
   const dept = config.forceOwnDept ? user.dept : payload.dept;
   if (!dept) throw new CreateError(400, 'Thiếu phòng ban');

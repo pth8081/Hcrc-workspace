@@ -674,11 +674,21 @@ async function run() {
     check('officeReqs (Mua Bán) KHÔNG có paymentType -> sourcePaymentType luôn null (đi theo chế độ xác nhận TỪNG ĐỢT, KHÔNG có lối tắt lump-sum)', officePrApproved.sourcePaymentType === null || officePrApproved.sourcePaymentType === undefined, officePrApproved.sourcePaymentType);
     const officeCAfterApprove = await page.evaluate((id) => DB.officeReqs.find((o) => o.id === id).paymentStatus, officeC.id);
     check('Duyệt xong -> đề xuất Mua Bán nguồn (officeC) NGAY LÚC NÀY mới chuyển CHO_THANH_TOAN', officeCAfterApprove === 'CHO_THANH_TOAN', officeCAfterApprove);
+    // v33.40: ketoan1 là người lập đề nghị này nên không tự xác nhận đã chi được, người khác mới xác nhận.
     await loginAs('ketoan1');
+    await goToPaymentApprove();
+    await clearAlerts();
+    await confirmInstallmentViaModal(afterFromSourceOffice.pr.id, 0, confirmFile);
+    await page.waitForTimeout(150);
+    check('Người lập đề nghị tự xác nhận đã chi -> bị chặn', (await alerts()).some((a) => /không tự xác nhận đã chi/.test(a)) && (await readPr(afterFromSourceOffice.pr.id)).status === 'APPROVED', await alerts());
+    await page.evaluate(() => closePaymentConfirmFileModal());
+    await loginAs('admin');
     await goToPaymentApprove();
     // officeReqs cũng đi qua ĐÚNG 1 cơ chế confirmPaymentInstallment() dùng chung — vẫn bắt buộc tệp chứng từ.
     await confirmInstallmentViaModal(afterFromSourceOffice.pr.id, 0, confirmFile);
     await page.waitForTimeout(150);
+    await loginAs('ketoan1');
+    await goToPaymentApprove();
     const officePrPaid = await readPr(afterFromSourceOffice.pr.id);
     const officeAfterPaid = await page.evaluate((id) => DB.officeReqs.find((o) => o.id === id).paymentStatus, officeC.id);
     check('officeReqs (Mua Bán) — xác nhận từng đợt (kèm tệp chứng từ) -> đề nghị chuyển PAID', officePrPaid.status === 'PAID', officePrPaid);

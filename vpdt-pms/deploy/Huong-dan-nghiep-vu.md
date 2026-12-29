@@ -2554,7 +2554,7 @@ khác nhóm 4.2 ở chỗ luôn cần ít nhất 1 bước duyệt tài chính r
       Sub-tab này cũng là nơi **duyệt theo bước/phòng ban** cho đề nghị đang
       "Chờ duyệt"/"Cần bổ sung" (admin cấu hình người duyệt ở "⚙️ Quản Trị" >
       "Quy Trình & Phê Duyệt" > "💰 QT Thanh Toán") — mỗi đề nghị hiện nút
-      **"✅ Xác Nhận Duyệt"**/**"📝 Yêu Cầu Bổ Sung"** (không có nút Từ Chối ở
+      **"✅ Xác Nhận Duyệt"**/**"📝 Yêu Cầu Bổ Sung"** (từ v33.40 có thêm **"❌ Từ Chối"**; trước đó không có nút Từ Chối ở
       bước này, chỉ đưa về "Cần bổ sung" để sửa lại) cộng "✏️ Sửa"/"🗑️ Xoá" —
       **KHÔNG còn ở sub-tab "✅ Xác Nhận" như trước** (đổi chỗ để tách bạch:
       "🗂️ Quản Lý Thanh Toán" phụ trách toàn bộ vòng lập + duyệt nội bộ, "✅
@@ -15834,6 +15834,23 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 - **Đổi so với trước**: tiền phép chưa nghỉ khi nghỉ việc (số tham khảo ở quy trình Offboarding) tính theo phép được hưởng đến tháng nghỉ việc, không tính đủ 12 tháng.
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
+
+## v33.40 — Thanh Toán và Ngân Sách: chặn trả vượt, người khác xác nhận chi (29/12/2026)
+
+**Thanh Toán**
+- **Không trả vượt giá trị đã duyệt.** Đề xuất Mua Bán, Sửa Chữa và hợp đồng trả một lần: tổng các đề nghị đã gửi của cùng hồ sơ không được vượt số đã duyệt (Sửa Chữa: nếu có người duyệt sau bước Kỹ Thuật thì lấy số lớn hơn giữa giá trị đề xuất và chi phí kỹ thuật ghi; quy trình mà Kỹ Thuật là bước cuối thì vẫn lấy giá trị đề xuất). Vượt thì không gửi duyệt được; trả ít hơn vẫn được. Nháp vẫn lưu được để chuyển tiền qua lại giữa các đợt.
+- Hợp đồng **định kỳ**: tổng một kỳ vượt giá trị hợp đồng thì phải **ghi lý do** lúc gửi, người duyệt thấy số vượt và lý do. Hồ sơ nguồn không khai số tiền cũng phải ghi lý do vì không đối chiếu được. Sau đó tăng số tiền thì phải ghi lý do lại.
+- Hồ sơ trả một lần đã trả một phần, đợt nháp còn lại bị xoá: lập lại thì hệ thống chỉ đưa ra **phần còn lại**. Nếu các đợt kia đã trả đủ thì hồ sơ chuyển Đã Thanh Toán.
+- Đề nghị **gửi từ trước bản này** mà đang vượt thì không duyệt được nữa; người duyệt bấm Yêu Cầu Bổ Sung hoặc Từ Chối để người lập sửa.
+- **Sửa là duyệt lại.** Đang chờ duyệt mà đổi tiêu đề, phòng ban, số tiền, hạn hoặc hồ sơ đính kèm thì duyệt lại từ bước 1. Lịch sử sửa hiện ngay trên đề nghị.
+- **Người duyệt của bước đang chờ** có đủ ba nút Duyệt, Yêu Cầu Bổ Sung, Từ Chối (hai nút sau phải ghi lý do), không cần quyền quản lý Thanh Toán. Người lập nhận email, thấy trong Hộp Thư Phê Duyệt, bấm **📨 Bổ Sung & Gửi Lại**; duyệt lại từ bước 1.
+- **Người lập không tự xác nhận đã chi**, áp dụng cho mọi loại đề nghị và cả Quản Trị Viên. Người chỉ có quyền "Xác nhận thanh toán" nay thấy được đề nghị đã duyệt của mọi phòng ban để xác nhận. Đề nghị lập tay vẫn cho người lập tự duyệt nếu có tên trong quy trình, như trước.
+
+**Ngân Sách**
+- Sửa một dòng Đề Xuất hoặc Phê Duyệt thì lưu ai sửa, lúc nào, số cũ và số mới; xem ở "✏️ Đã sửa … lần".
+- Người đã sửa dòng, và người đề xuất gốc khi dòng được chuyển hộ sang Phê Duyệt, không tự duyệt dòng đó. Người tạo vốn đã bị chặn.
+
+**Triển khai**: copy code rồi `pm2 restart`. Không thêm SQL, không đổi `.env`. **Kiểm trước**: phải có ít nhất hai người xác nhận đã chi được. Nếu chỉ một kế toán vừa lập vừa xác nhận thì cấp quyền "✅ Xác nhận thanh toán" cho một người nữa, không thì đề nghị đã duyệt sẽ nằm chờ. Ngân sách tương tự: người tạo, người đề xuất và người sửa đều không duyệt được, nên cần thêm người duyệt.
 
 ## v33.39 — Đổi Cấu Hình Lương sau khi Tính Lương thì phải tính lại (29/12/2026)
 
