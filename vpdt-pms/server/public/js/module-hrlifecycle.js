@@ -481,6 +481,7 @@ async function submitHrpOnboarding(e) {
   // di động/mạng chập chờn, đúng bối cảnh ảnh chụp người dùng gửi) gửi 2 request gần như đồng thời. Khoá
   // nút NGAY TỪ LÚC bắt đầu gửi tới khi có kết quả (thành công/lỗi đều mở lại ở `finally`) — chặn đứng
   // nguồn double-submit phổ biến nhất, bổ sung cho chặn trùng phía server (createOnboardingProcessRecord()).
+  if (!hrpConfirmStartDate(payload.startDate)) return;
   const submitBtn = document.getElementById('btnSubmitHrpOnboarding');
   if (submitBtn) submitBtn.disabled = true;
   let newItem;
@@ -688,7 +689,7 @@ function exportHrProcessExcel() {
     { header: 'Chức Danh', key: 'jobTitle', width: 20 }, { header: 'Vị Trí', key: 'posType', width: 10 },
     { header: 'Email', key: 'email', width: 22 }, { header: 'SĐT', key: 'phone', width: 14 },
     { header: 'Giai Đoạn', key: 'stage', width: 24 }, { header: 'Tiến Độ Checklist', key: 'progress', width: 14 },
-    { header: 'Ngày Bắt Đầu/Dự Kiến', key: 'startDate', width: 18 }, { header: 'Ngày Dự Kiến Kết Thúc', key: 'targetEndDate', width: 18 },
+    { header: 'Ngày Vào Làm', key: 'startDate', width: 18 }, { header: 'Dự Kiến Hết Thử Việc / Nghỉ Việc', key: 'targetEndDate', width: 24 },
     { header: 'Ngày Nghỉ Thực Tế', key: 'actualEndDate', width: 16 }, { header: 'Trạng Thái', key: 'status', width: 16 },
     { header: 'Quản Lý Trực Tiếp', key: 'directManager', width: 20 }, { header: 'Ghi Chú', key: 'note', width: 26 }
   ];
@@ -785,7 +786,7 @@ function renderHrpOnbCreateImportPreviewBody() {
       <td class="p-1">${escapeHtml(it.fullName || '')}</td>
       <td class="p-1 font-mono">${escapeHtml(it.employeeCode || '(tự sinh)')}</td>
       <td class="p-1">${it.valid ? escapeHtml(it.fields.employeePosType === 'STORE' ? 'Siêu Thị' : 'Khối VP/HO') : '-'}</td>
-      <td class="p-1">${it.valid ? escapeHtml(formatDateVN(it.fields.startDate || '')) : '-'}</td>
+      <td class="p-1">${it.valid ? escapeHtml(formatDateVN(it.fields.startDate || '')) + (hrpFarDateNote(it.fields.startDate) ? `<div class="text-amber-800 font-semibold">⚠️ ${escapeHtml(hrpFarDateNote(it.fields.startDate))}</div>` : '') : '-'}</td>
       <td class="p-1">${statusCell}</td>
     </tr>`;
   }).join('');
@@ -841,7 +842,7 @@ function renderHrProcessList() {
       <table class="w-full text-xs">
         <thead class="bg-gray-50"><tr class="text-left text-gray-600">
           <th class="p-2">Nhân Viên</th><th class="p-2">Vị Trí</th><th class="p-2">Loại</th>
-          <th class="p-2">Giai Đoạn</th><th class="p-2">Tiến Độ</th><th class="p-2">Ngày Dự Kiến</th>
+          <th class="p-2">Giai Đoạn</th><th class="p-2">Tiến Độ</th><th class="p-2">Ngày Vào Làm</th><th class="p-2">Dự Kiến Hết Thử Việc / Nghỉ Việc</th>
           <th class="p-2">Trạng Thái</th><th class="p-2"></th>
         </tr></thead>
         <tbody>
@@ -860,7 +861,7 @@ function renderHrProcessList() {
               <td class="p-2">${p.processType === 'ONBOARDING' ? '🆕 Onboarding' : '🚪 Offboarding'}</td>
               <td class="p-2">${escapeHtml(HR_STAGE_LABELS[p.stage] || p.stage)}</td>
               <td class="p-2 font-mono">${hrProcessProgressLabel(p)}</td>
-              <td class="p-2">${escapeHtml(formatDateVN(p.targetEndDate || ''))}</td>
+              <td class="p-2 whitespace-nowrap">${p.processType === 'ONBOARDING' ? escapeHtml(formatDateVN(p.startDate || '')) : '—'}</td><td class="p-2 whitespace-nowrap">${escapeHtml(formatDateVN(p.targetEndDate || ''))}</td>
               <td class="p-2">${HR_PROCESS_STATUS_BADGES[p.status] || escapeHtml(p.status)}</td>
               <td class="p-2"><button type="button" data-op="openHrProcessDetail" data-arg0="${p.id}" class="text-teal-700 font-bold hover:underline">Xem</button></td>
             </tr>`;
@@ -1411,6 +1412,12 @@ function hrpOnEditDeptOrStoreChange() {
   hrpResetEditJobTitleOptions();
 }
 
+// Ngày vào làm lùi quá 30 ngày hoặc xa hơn 180 ngày thường là gõ nhầm năm: hỏi lại, không chặn. → câu cảnh báo hoặc ''.
+function hrpFarDateNote(day) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day || '')) return ''; const n = Math.round((new Date(`${day}T00:00:00`) - new Date(new Date().setHours(0, 0, 0, 0))) / 86400000);
+  return n < -30 ? `Ngày vào làm ${formatDateVN(day)} đã qua ${-n} ngày` : n > 180 ? `Ngày vào làm ${formatDateVN(day)} còn ${n} ngày nữa` : '';
+}
+const hrpConfirmStartDate = (day) => { const note = hrpFarDateNote(day); return !note || confirm(`⚠️ ${note}. Có thể gõ nhầm năm. Vẫn dùng ngày này?`); };
 async function hrpSubmitEditProcess(item) {
   let payload;
   if (item.processType === 'ONBOARDING') {
@@ -1434,10 +1441,11 @@ async function hrpSubmitEditProcess(item) {
       note: document.getElementById('hrpEditNote').value.trim()
     };
   }
+  if (payload.startDate && payload.startDate !== item.startDate && !hrpConfirmStartDate(payload.startDate)) return;
   try {
     const result = await callRecordAction('hrProcesses', item.id, 'edit', payload);
     hrpApplyProcessUpdate(result.item);
-    alert('✅ Đã lưu thay đổi.' + (result.positionWarning ? `\n⚠️ ${result.positionWarning}` : ''));
+    alert('✅ Đã lưu thay đổi.' + (result.datesMoved ? '\nĐã tính lại hạn các việc chưa làm theo ngày mới.' : '') + (result.contractNote ? `\n📄 ${result.contractNote}` : '') + (result.positionWarning ? `\n⚠️ ${result.positionWarning}` : ''));
   } catch (err) {
     alert(`⛔ ${err.message}`);
   }

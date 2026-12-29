@@ -15836,6 +15836,15 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.49 — Onboarding: sửa ngày vào làm thì hạn công việc và hợp đồng nháp đi theo
+
+- **Sửa Quy Trình, đổi Ngày Vào Làm**: hệ thống tính lại ngày dự kiến hết thử việc (cộng 60 ngày) và hạn của các việc chưa làm. Việc đã hoàn thành hoặc bỏ qua giữ nguyên. Offboarding đổi ngày nghỉ việc cũng vậy.
+- **Hợp đồng thử việc**: còn nháp thì đổi ngày theo, Nhân Sự đã tự đặt thời hạn riêng (ví dụ 30 ngày) thì giữ số ngày đó. Hợp đồng đã có hiệu lực thì không tự đổi, hệ thống báo để kiểm tra.
+- **Hồ sơ đã sửa ngày từ trước bản này**: mở Sửa Quy Trình, bấm Lưu Thay Đổi, hệ thống tính lại.
+- **Nhập ngày vào làm đã qua hơn 30 ngày hoặc còn hơn 180 ngày**: hệ thống hỏi lại vì có thể gõ nhầm năm. Nhập bằng Excel thì cảnh báo ở bước xem trước.
+- **Danh sách quy trình**: cột Ngày Dự Kiến đổi thành Ngày Vào Làm và Dự Kiến Hết Thử Việc / Nghỉ Việc.
+- **Triển khai**: copy code, `pm2 restart`. Không cần chạy `sql/schema.sql` nếu đã lên 33.42.
+
 ## v33.48 — Giải trình công ngay trong bảng, duyệt theo bảng công từng người, bảng rõ nét hơn
 
 - **Đánh Giá KPI → Quản Lý → Nhật Ký Sự Kiện**: vẽ lại bảng. Đường kẻ rõ, tiêu đề nền đậm có thứ trong tuần, thứ 7 và chủ nhật nền xám, hôm nay nền xanh.

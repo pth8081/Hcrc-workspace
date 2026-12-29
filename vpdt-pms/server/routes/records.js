@@ -5443,6 +5443,19 @@ router.post('/hrProcesses/:id/cancel', async (req, res) => {
   }
 });
 
+// v33.49: đổi ngày vào làm thì hợp đồng thử việc còn nháp đi theo; đã ký hoặc đã kích hoạt thì không tự đổi, chỉ nhắc. → câu báo cho người sửa, hoặc null.
+async function syncContractDatesOnProcessEdited(proc, oldTarget, actor) {
+  if (proc.processType !== 'ONBOARDING') return null;
+  try {
+    const contract = laborContract.findLatestContractForProcess(await getAllForCollection('laborContracts'), proc.id); if (!contract || contract.contractType !== 'PROBATION') return null;
+    const { moveDraftContract, vn } = require('../lib/hrProcessDates'), code = contract.code || `#${contract.id}`;
+    if (contract.status === 'DRAFT') {
+      let moved = null; await withLockedRecordForCollection('laborContracts', contract.id, (cur) => { if (cur.status !== 'DRAFT') return cur; moved = moveDraftContract(cur, proc, oldTarget, actor, attendance.nowVN()); return moved; });
+      return moved ? `Hợp đồng thử việc nháp ${code} đã đổi theo: ${vn(moved.startDate)} đến ${vn(moved.endDate)}.` : null;
+    }
+    return contract.status === 'ACTIVE' && (contract.startDate !== proc.startDate || contract.endDate !== proc.targetEndDate) ? `Hợp đồng thử việc ${code} đã có hiệu lực nên không tự đổi, đang ghi ${vn(contract.startDate) || '?'} đến ${vn(contract.endDate) || '?'}. Vui lòng kiểm tra và sửa ở Hợp Đồng Lao Động nếu cần.` : null;
+  } catch (err) { console.error(`hrProcesses/${proc.id}/edit: chưa cập nhật được hợp đồng thử việc —`, err.message); return 'Chưa cập nhật được hợp đồng thử việc theo ngày mới, vui lòng kiểm tra ở Hợp Đồng Lao Động.'; }
+}
 // POST /hrProcesses/:id/edit — "✏️ Sửa Quy Trình" (11/2026) — xem chú thích đầy đủ ở editHrProcess()
 // (lib/recordActions.js). appData.hrProcesses/employeeProfiles đọc THÊM ở đây (KHÔNG có sẵn trong
 // getAllAppData() — cả 2 đều là collection dbo.Records riêng, cùng lý do các nhánh cross-lookup khác ở
@@ -5455,10 +5468,15 @@ router.post('/hrProcesses/:id/edit', async (req, res) => {
     const appData = await getAllAppData();
     appData.hrProcesses = await getAllForCollection('hrProcesses');
     appData.employeeProfiles = await getAllForCollection('employeeProfiles');
-    const result = await withLockedRecordForCollection('hrProcesses', itemId, (item) =>
-      recordActions.editHrProcess(freshUser, item, req.body, appData)).then(x => employmentEnd.reopenIfLocked(x, freshUser.username));
+    let before = null;
+    const result = await withLockedRecordForCollection('hrProcesses', itemId, (item) => {
+      before = { target: item.targetEndDate || null, due: JSON.stringify((item.tasks || []).map(t => t.dueDate)), start: item.startDate };
+      return recordActions.editHrProcess(freshUser, item, req.body, appData);
+    }).then(x => employmentEnd.reopenIfLocked(x, freshUser.username));
     const syncResult = await syncDraftProfileOnOnboardingEdited(result, freshUser, `hrProcesses/${itemId}/edit`);
-    res.json({ ok: true, item: redactHrProcess(req.freshUser, result), draftProfileSynced: syncResult.linked, positionWarning: syncResult.blockedMessage || syncResult.positionWarning || null });
+    const datesMoved = before.target !== (result.targetEndDate || null) || before.start !== result.startDate || before.due !== JSON.stringify((result.tasks || []).map(t => t.dueDate));
+    const contractNote = datesMoved ? await syncContractDatesOnProcessEdited(result, before.target, freshUser) : null;
+    res.json({ ok: true, datesMoved, contractNote, item: redactHrProcess(req.freshUser, result), draftProfileSynced: syncResult.linked, positionWarning: syncResult.blockedMessage || syncResult.positionWarning || null });
   } catch (err) {
     handleError(res, `hrProcesses/${req.params.id}/edit`, err);
   }
