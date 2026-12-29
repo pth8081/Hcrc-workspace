@@ -330,7 +330,7 @@ async function hrpReject(id) {
   catch (err) { alert('⛔ ' + err.message); }
 }
 // Tiền trên hợp đồng đổi sau lần Tính Lương cuối (v33.37, lib/payrollContractCheck.js).
-const hrpContractChanges = (id) => hrpApiCall('GET', `/api/payroll/periods/${id}/contract-changes`);
+const hrpContractChanges = async (id) => ({ changes: [], rates: [], ...(await hrpApiCall('GET', `/api/payroll/periods/${id}/contract-changes`)) }); // máy chủ bản cũ chưa trả rates
 let hrpContractSeq = 0;
 const hrpContractChangeText = (c) => c.removed ? `đang có phiếu lương nhưng nay không tính được (${c.removed}). Tính lại thì người này mất phiếu, cần kiểm tra trước.` : c.added ? 'chưa có phiếu lương' : c.items.filter(i => !i.hidden).map(i => `${i.label} ${i.text || `${fmtMoney(i.from)} → ${fmtMoney(i.to)}`}`).join('; ');
 const hrpRateChangeText = (rates) => rates.map(r => `${r.label} ${r.text}`).join('; ');
