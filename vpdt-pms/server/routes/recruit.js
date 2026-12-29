@@ -108,9 +108,9 @@ router.get('/forms/:id/qr', wrap('/forms/qr', async (req, res) => { const f = aw
 router.get('/requests', wrap('/requests', async (req, res) => { const [open, done] = await Promise.all([store.list('request', { status: ['WAIT', 'VERIFY'], limit: 2000, oldest: true }), store.list('request', { status: ['DONE', 'REJECTED'], limit: 1000 })]); res.json({ rows: [...open, ...done], config: await S.config(), today: R.vnDay() }); }));
 // Chi tiết để đối chiếu: hồ sơ của yêu cầu, hoặc các hồ sơ cùng số điện thoại khi ứng viên mất mã.
 router.get('/requests/:id', wrap('/requests', async (req, res) => {
-  const r = await store.getById('request', idOf(req)); if (!r) throw new HttpError(404, 'Không tìm thấy yêu cầu');
+  const r = await store.getById('request', idOf(req)); if (!r) throw new HttpError(404, 'Không tìm thấy yêu cầu'); await referral.heal(r);
   const apps = r.status === 'VERIFY' ? (await store.list('application', { phone: r.phone, limit: 20 })).filter(a => a.stop !== 'ERASED') : r.ref ? [await store.getByCode('application', r.ref)].filter(Boolean) : [];
-  const mine = r.source === 'REFERRAL', open = ['WAIT', 'VERIFY'].includes(r.status), same = open && r.phone ? await referral.byPhone(r.phone) : [], more = r.status === 'WAIT' ? (await store.list('application', { phone: r.phone, limit: 20 })).filter(a => a.stop !== 'ERASED') : [];
+  const mine = r.source === 'REFERRAL', open = ['WAIT', 'VERIFY'].includes(r.status), same = open && r.phone ? await referral.byPhone(r.phone) : [], more = r.status === 'WAIT' && /^\d{10}$/.test(r.phone || '') ? (await store.list('application', { phone: r.phone, limit: 20 })).filter(a => a.stop !== 'ERASED') : [];
   // others: hồ sơ khác cùng số, để hỏi luôn ứng viên có muốn xoá không.
   const others = r.status === 'WAIT' ? [...more, ...same].filter(x => x.code !== r.ref && x.stop !== 'ERASE_PENDING').map(x => ({ code: x.code, name: x.name, source: x.source || 'FORM' })) : [];
   res.json({ row: r, apps: mine ? [] : apps.map(R.staffApp), refs: r.status === 'VERIFY' ? same.filter(x => x.stop !== 'ERASE_PENDING') : mine ? same.filter(x => x.id === r.referralId) : [], others, today: R.vnDay() });

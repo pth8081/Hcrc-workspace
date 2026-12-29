@@ -70,7 +70,7 @@ router.post('/form/:slug/apply', limit(10, 400, 'Mạng này vừa gửi quá nh
     const mine = `recruit-apply:${req.ip}`, all = 'recruit-apply'; if (Number(await peekToken(mine)) >= 10 || Number(await peekToken(all)) >= 300) await askHuman(req);
     const [n] = await Promise.all([bumpToken(mine, 10 * MIN), bumpToken(all, 60 * MIN)]); if (n > 150) throw new HttpError(429, 'Mạng này vừa gửi quá nhiều hồ sơ. Vui lòng thử lại sau ít phút.');
     await roomForFile(req); await intake(req); const b = bodyOf(req), tryKey = /^[a-z0-9-]{16,64}$/i.test(b.tryId || '') ? `recruit-done:${b.tryId}` : '';
-    if (tryKey) { const done = await peekToken(tryKey); if (done) { drop(req); return res.json(done); } } // lần trước đã nhận nhưng ứng viên mất mạng nên chưa thấy mã
+    if (tryKey) { const done = await peekToken(tryKey); if (done) { drop(req); return res.json(done); } if (await bumpToken(`${tryKey}:busy`, MIN) > 1) throw new HttpError(409, 'Hồ sơ đang được nhận. Vui lòng đợi vài giây rồi bấm gửi lại.'); req.busy = `${tryKey}:busy`; } // lần trước đã nhận nhưng ứng viên mất mạng nên chưa thấy mã
     const mode = b.mode === 'cv' ? 'cv' : 'form'; if (!f.modes[mode]) throw new HttpError(400, 'Cách ứng tuyển này đang tắt');
     const fields = R.fieldsOf(f), answers = R.cleanAnswers(fields, b.answers, mode);
     if (mode === 'cv' && !req.file) throw Object.assign(new HttpError(400, 'Vui lòng chọn file CV'), { fields: { cv: 'Vui lòng chọn file CV' } });
@@ -91,7 +91,7 @@ router.post('/form/:slug/apply', limit(10, 400, 'Mạng này vừa gửi quá nh
     const full = `${app.code}-${secret}`, mailed = !!answers.email && await bumpToken(`recruit-mail:${keyOf(answers.email.toLowerCase())}`, DAY).catch(() => 99) <= 3; // không để ai mượn form dội email vào người khác
     if (mailed) mail.send(answers.email, 'HCRC đã nhận hồ sơ ứng tuyển của bạn', `Chào bạn,\n\nHCRC đã nhận hồ sơ của bạn.\nVị trí: ${answers.position}, khu vực ${answers.area}. Gửi lúc ${R.showAt(at)}.\n\nMã hồ sơ của bạn: ${full}\n\nKhông chia sẻ mã này cho người khác. Dùng mã và số điện thoại để xem, sửa hoặc xoá hồ sơ.`, { badge: 'ĐÃ NHẬN HỒ SƠ', status: 'success', url: mail.publicBase() ? `${mail.publicBase()}/ung-tuyen/ho-so` : '', button: 'Mở hồ sơ của tôi' });
     const out = { code: full, email: mailed ? R.maskEmail(answers.email) : '' }; if (tryKey) await setToken(tryKey, out, 10 * MIN).catch(() => {}); res.json(out);
-  } catch (err) { req.resume(); drop(req); throw err; }
+  } catch (err) { req.resume(); drop(req); if (req.busy) await deleteToken(req.busy).catch(() => {}); throw err; }
 }));
 
 // ===== Hồ sơ đã gửi =====

@@ -14,10 +14,16 @@ const all = () => rec.getAllForCollection(COL);
 async function one(id) { const x = (await all()).find(r => r.id === id); if (!x) throw new HttpError(404, 'Không tìm thấy hồ sơ giới thiệu'); return x; }
 const byPhone = async (phone) => (await all()).filter(x => x.stop !== 'ERASED' && phonesOf(x.candidatePhone).includes(phone)).map(card);
 
+const mark = (id, stop) => rec.withLockedRecordForCollection(COL, id, (it) => { if (it.stop !== 'ERASED') it.stop = stop; return it; });
+// Xoá: ghi yêu cầu trước rồi mới ẩn hồ sơ, không bao giờ có hồ sơ bị ẩn mà không có yêu cầu; ẩn lỗi thì bấm lại hoặc mở yêu cầu là làm nốt (heal).
+// Rút đồng ý: ẩn hồ sơ trước rồi mới ghi "đã xong", để không ai tưởng đã dừng mà ứng viên vẫn bị liên hệ.
 async function open(id, kind, { callNote, by, req = null }) {
   const x = await one(id), ref = refOf(x), c = card(x);
-  if (x.stop === 'ERASED') throw new HttpError(409, 'Hồ sơ này đã được xoá'); if (kind === 'WITHDRAW' && x.stop) throw new HttpError(409, 'Hồ sơ này đã dừng sử dụng trước đó');
-  const at = S.now(), done = kind === 'WITHDRAW';
+  if (x.stop === 'ERASED') throw new HttpError(409, 'Hồ sơ này đã được xoá');
+  const at = S.now(), done = kind === 'WITHDRAW', before = await store.list('request', { ref }), waiting = before.find(q => q.kind === 'ERASE' && q.status === 'WAIT');
+  if (waiting) { if (x.stop === 'ERASE_PENDING' || done || req) throw new HttpError(409, 'Hồ sơ này đang chờ xoá'); await mark(id, 'ERASE_PENDING'); return waiting; }
+  if (done && x.stop && before.some(q => q.kind === 'WITHDRAW')) throw new HttpError(409, 'Hồ sơ này đã dừng sử dụng trước đó');
+  if (done) await mark(id, 'WITHDRAWN');
   const r = await store.tx(async (t) => {
     if (req && (await t.get('request', req.id))?.status !== 'VERIFY') throw new HttpError(409, 'Yêu cầu này đã được xác minh hoặc xử lý');
     if ((await t.byRef('request', ref)).some(q => q.kind === 'ERASE' && q.status === 'WAIT')) throw new HttpError(409, 'Hồ sơ này đang chờ xoá');
@@ -26,22 +32,28 @@ async function open(id, kind, { callNote, by, req = null }) {
     if (req) await t.put('request', q); else await t.insert('request', q);
     await S.addConsent(t, { code: ref, name: c.name, phone: c.phone, formId: 'GT', formName: 'Giới thiệu ứng viên', policyNo: first?.policyNo, policyHash: first?.policyHash }, kind, { channel: 'CALL', checks: { confirm: true } }); return q;
   });
-  await rec.withLockedRecordForCollection(COL, id, (it) => { it.stop = done ? 'WITHDRAWN' : 'ERASE_PENDING'; return it; }); return r;
+  if (!done) await mark(id, 'ERASE_PENDING'); return r;
 }
+async function heal(request) { if (request?.source === 'REFERRAL' && request.kind === 'ERASE' && request.status === 'WAIT') { const x = (await all()).find(r => r.id === request.referralId); if (x && !['ERASE_PENDING', 'ERASED'].includes(x.stop)) await mark(x.id, 'ERASE_PENDING'); } }
 // Giữ tin tuyển dụng, người giới thiệu, trạng thái để báo cáo giới thiệu vẫn đủ số; mọi thông tin của ứng viên thì xoá hẳn.
 const redact = (x, at) => ({ ...x, candidateName: GONE, candidatePhone: R.maskPhone(phonesOf(x.candidatePhone)[0] || ''), candidateEmail: '', candidateNote: '', statusNote: '', cvFileUrl: '', cvFileName: '', customData: {}, stop: 'ERASED', erasedAt: at });
 async function erase(request, user) {
-  const at = S.now(), x = await one(request.referralId), files = rec.collectRecordFileUrls(x), phones = phonesOf(x.candidatePhone), email = emailOf(x), hadCv = !!x.cvFileUrl;
+  const at = S.now(), x = await one(request.referralId);
+  // Ghi lại những gì phải dọn TRƯỚC khi xoá trắng hồ sơ: lỗi giữa chừng rồi bấm lại vẫn dọn đủ file, yêu cầu mất mã và gửi được email.
+  const todo = (await store.tx(async (t) => {
+    const cur = await t.get('request', request.id); if (cur?.status !== 'WAIT') throw new HttpError(409, 'Yêu cầu này đã xử lý xong, vui lòng tải lại');
+    return cur.cleanup ? cur : t.put('request', { ...cur, cleanup: { files: [...rec.collectRecordFileUrls(x)], phones: phonesOf(x.candidatePhone), email: emailOf(x), hadCv: !!x.cvFileUrl } });
+  })).cleanup;
   await rec.withLockedRecordForCollection(COL, x.id, (it) => (it.stop === 'ERASED' ? it : redact(it, at)));
-  const lost = []; for (const p of phones) if (!(await byPhone(p)).length) lost.push(p); // số này không còn hồ sơ giới thiệu nào
+  const { kept = [] } = todo.files.length ? await rec.unlinkUnreferencedUploads(new Set(todo.files)) : {};
+  const lost = []; for (const p of todo.phones) if (!(await byPhone(p)).length) lost.push(p); // số này không còn hồ sơ giới thiệu nào
   const r = await store.tx(async (t) => {
     const cur = await t.get('request', request.id); if (cur?.status !== 'WAIT') throw new HttpError(409, 'Yêu cầu này đã xử lý xong, vui lòng tải lại');
     for (const c of await t.byRef('consent', cur.ref)) if (!c.erased) await t.put('consent', R.eraseConsent(c));
-    let mine = null; for (const q of await t.byRef('request', cur.ref)) { const y = R.eraseRequest(q); if (q.id === cur.id) mine = Object.assign(y, { status: 'DONE', doneAt: at, by: user.username, byName: user.name || user.username, hadCv }); await t.put('request', y); }
+    let mine = null; for (const q of await t.byRef('request', cur.ref)) { const y = R.eraseRequest(q); if (q.id === cur.id) mine = Object.assign(y, { status: 'DONE', doneAt: at, by: user.username, byName: user.name || user.username, hadCv: todo.hadCv }); await t.put('request', y); }
     await S.closeLost(t, lost, mine, user, at); return mine;
   });
-  const { kept = [] } = files.size ? await rec.unlinkUnreferencedUploads(files) : {};
-  return S.finishErase(r, email, hadCv, kept.length > 0);
+  return S.finishErase(r, todo.email, todo.hadCv, kept.length > 0);
 }
 const restore = (request) => rec.withLockedRecordForCollection(COL, request.referralId, (it) => { if (it.stop === 'ERASE_PENDING') { if (request.prevStop) it.stop = request.prevStop; else delete it.stop; } return it; });
-module.exports = { phonesOf, card, one, byPhone, open, erase, restore };
+module.exports = { heal, emailOf, phonesOf, card, one, byPhone, open, erase, restore };

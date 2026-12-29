@@ -16,7 +16,7 @@ module.exports = function stubRecruitStore() {
     count: async (k, s) => { up(); return find(k, r => st(r) === s).length; },
     getByCode: async (k, c) => { up(); return api.getByCode(k, c); }, getById: async (k, id) => { up(); return api.get(k, id); },
     countByForm: async () => { up(); const m = new Map(); find('application', () => true).forEach(a => m.set(a.ref, (m.get(a.ref) || 0) + 1)); return m; },
-    tx: (work) => { const run = chain.then(async () => { up(); const back = clone(db.rows); try { return await inTx.run(true, () => work(api)); } catch (err) { db.rows = back; throw err; } }); chain = run.catch(() => {}); return run; }
+    tx: (work) => { const run = chain.then(async () => { up(); const back = clone(db.rows); try { const out = await inTx.run(true, () => work(api)); if (db.failTx && --db.failTx === 0) throw new Error('lỗi giao dịch giả lập'); return out; } catch (err) { db.rows = back; throw err; } }); chain = run.catch(() => {}); return run; }
   };
   const full = require.resolve(path.join(__dirname, '../lib/recruitStore.js')); require.cache[full] = { id: full, filename: full, path: path.dirname(full), loaded: true, exports, children: [], paths: [] };
   db.all = (k) => find(k, () => true); return db;

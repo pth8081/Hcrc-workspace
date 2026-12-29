@@ -542,6 +542,7 @@ async function authorizeFileAccess(user, fileUrl, mode) {
   }
   if (owning.reportEntry) return canViewReportEntry(user, owning.entry, await getAllAppData());
   if (owning.reportPeriod) return canSeeReportCompilation(user, owning.period) || canSeeReportPdfCompilation(user, owning.period);
+  if (owning.recruitment && owning.referral.stop) return canManageRecruitment(user); // ứng viên đã yêu cầu dừng: người giới thiệu cũng không mở CV nữa
   if (owning.recruitment) return filterRecruitmentReferralsForUser([owning.referral], user).length > 0;
   if (owning.license) return canViewLicense(user, owning.item);
   if (owning.itServiceRenewal) return canViewItServiceRenewal(user);

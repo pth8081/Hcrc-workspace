@@ -32,7 +32,8 @@ function drawRcrTabs() {
   const s = rcr.sum, refs = (DB.recruitmentReferrals || []).filter(r => r.status === 'NEW' && !r.stop).length, n = (x) => (x ? ` (${x})` : '');
   const tabs = [['REF', `Ứng Viên Giới Thiệu${n(refs)}`], ['APP', `Ứng Viên Tự Ứng Tuyển${n(s?.newApps)}`], ['FORM', 'Form Tuyển Dụng'], ['REQ', `Yêu Cầu Của Ứng Viên${n(s?.openRequests)}`]]; if (s?.canLog) tabs.push(['LOG', 'Nhật Ký Xác Nhận']);
   rcrEl('rcrTabs').innerHTML = tabs.map(([k, t]) => `<button type="button" data-op="setRcrTab" data-arg0="${k}" aria-current="${k === rcr.tab ? 'true' : 'false'}" class="px-1 pb-2 text-sm font-semibold whitespace-nowrap border-b-4 ${k === rcr.tab ? 'border-amber-700 text-amber-800' : 'border-transparent text-gray-600 hover:text-gray-900'}">${t}</button>`).join('');
-  if (rcr.tab !== 'REF') rcrEl('rcrReferralErase').innerHTML = ''; rcrEl('rcrReferralBox').classList.toggle('hidden', rcr.tab !== 'REF'); rcrEl('rcrBody').classList.toggle('hidden', rcr.tab === 'REF');
+  rcrEl(rcr.tab === 'REF' ? 'rcrBody' : 'rcrReferralErase').innerHTML = ''; // khung bị ẩn vẫn còn ô tích xác minh sẽ bị đọc nhầm
+  rcrEl('rcrReferralBox').classList.toggle('hidden', rcr.tab !== 'REF'); rcrEl('rcrBody').classList.toggle('hidden', rcr.tab === 'REF');
 }
 async function loadRcrSummary() { const me = rcr; try { const s = await rcrApi('/summary'); if (rcr !== me) return; me.sum = s; if (me.tab === 'LOG' && !s.canLog) me.tab = 'REF'; drawRcrTabs(); } catch { /* tab đang mở tự báo lỗi */ } }
 function rcrLeaveOk() { return !(rcr.form?.dirty || rcr.edit?.dirty) || confirm(`${rcr.form?.dirty ? 'Form' : 'Văn bản'} đang sửa chưa lưu. Bỏ các thay đổi này?`); }
@@ -40,7 +41,7 @@ function setRcrTab(tab) { if (tab === rcr.tab && !rcr.form && !rcr.edit) return 
 const RCR_DRAW = { APP: () => drawRcrApps(), FORM: () => (rcr.form ? drawRcrBuilder() : drawRcrForms()), REQ: () => drawRcrRequests(), LOG: () => drawRcrLog() };
 const drawRcr = () => RCR_DRAW[rcr.tab]?.();
 async function loadRcrTab() {
-  if (rcr.tab === 'REF') return; const me = rcr, seq = ++me.seq, tab = me.tab, body = rcrEl('rcrBody'); if (!(tab === 'APP' ? me.apps : tab === 'FORM' ? me.forms : tab === 'REQ' ? me.reqs : me.log)) body.innerHTML = '<p class="p-6 text-gray-600">Đang tải…</p>'; body.setAttribute('aria-busy', 'true');
+  if (rcr.tab === 'REF') return; const me = rcr, seq = ++me.seq, tab = me.tab, body = rcrEl('rcrBody'); if (!body.firstChild || !(tab === 'APP' ? me.apps : tab === 'FORM' ? me.forms : tab === 'REQ' ? me.reqs : me.log)) body.innerHTML = '<p class="p-6 text-gray-600">Đang tải…</p>'; body.setAttribute('aria-busy', 'true');
   try {
     if (tab === 'APP') { const d = await rcrApi('/applications'); if (seq !== me.seq) return; me.apps = d.rows; me.capped = d.capped; }
     if (tab === 'FORM') { const d = await rcrApi('/forms'); if (seq !== me.seq) return; me.forms = d.rows; me.base = d.baseFields; me.policy = d.policy; }
