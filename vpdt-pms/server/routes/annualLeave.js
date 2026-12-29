@@ -243,7 +243,7 @@ const WORK_COLUMNS = [['Mã NV', 'code'], ['Họ Tên', 'name', 28], ['Đơn V�
 router.get('/attendance', reportOnly, exportLimiter, wrap('/attendance', async (req, res) => {
   const month = String(req.query.month || ''), from = `${month}-01`;
   if (!isDay(from)) throw new HttpError(400, 'Tháng không hợp lệ');
-  const to = attendance.localDateStr(new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)), { staff } = await loadScope(req, false, leftDuring(from, to));
+  const to = attendance.localDateStr(new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)), { staff, depts } = await loadScope(req, false, leftDuring(from, to));
   const [board, extra] = staff.length ? await Promise.all([buildRows(staff, from, to), queryOvertime({ from, to, statuses: ['SETTLED'], allowMissing: true })]) : [{ rows: [] }, []];
   const own = byPerson(board.rows), hoursOf = extra.reduce((m, r) => m.set(r.employeeCode, (m.get(r.employeeCode) || 0) + (r.result?.hours || 0)), new Map());
   const rows = staff.filter(e => !e.gone || e.left || own.has(e.code)).map(e => {
@@ -254,7 +254,7 @@ router.get('/attendance', reportOnly, exportLimiter, wrap('/attendance', async (
     };
   }).sort((a, b) => a.dept.localeCompare(b.dept, 'vi') || a.code.localeCompare(b.code));
   if (req.query.format === 'xlsx') return sendXlsx(res, `CongThang_${month}`, [{ sheetName: 'CongThang', columns: WORK_COLUMNS, rows: rows.map(r => ({ ...r, left: isDay(r.left) ? vn(r.left) : r.left })) }]);
-  res.json({ month, rows });
+  res.json({ month, rows, depts });
 }));
 
 // ===== Quy định phép =====

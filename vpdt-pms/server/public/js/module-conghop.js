@@ -367,11 +367,10 @@ function renderHacApproveView() {
   const kwInputEl = document.getElementById('hacApproveFilterKeyword');
   const kw = (kwInputEl?.value || '').trim();
   let list = sortByCreatedAtDesc((DB.leaveRequests || []).filter(r => r.status === 'PENDING' && hacIsMyTurn(r) && r.employeeCode !== myCode));
-  if (kw) {
-    list = list.filter(r => matchesAnyKeyword([r.employeeCode, r.employeeName, r.employeeDept, r.reason, ...customDataSearchValues(r.customData)], kwInputEl?._multiKeywords, kw));
-  }
-  const body = document.getElementById('hacApproveLeaveBody');
-  document.getElementById('hacApproveLeaveEmpty').classList.toggle('hidden', list.length > 0);
+  const total = list.length, hit = (r) => { const f = [r.employeeCode, r.employeeName, r.employeeDept, r.reason, ...customDataSearchValues(r.customData)]; return matchesAnyKeyword(f, kwInputEl?._multiKeywords, kw) || (!kwInputEl?._multiKeywords?.length && matchesKeywordFields(f.map(listFindNorm), listFindNorm(kw))); };
+  list = listFindFilter('hacLeave', list, { draw: renderHacApproveView, noSearch: true, unit: 'đơn', dept: (r) => r.employeeDept, id: (r) => r.id, also: kw ? hit : null }); listFindSync('hacLeave');
+  const body = document.getElementById('hacApproveLeaveBody'), emptyEl = document.getElementById('hacApproveLeaveEmpty');
+  emptyEl.classList.toggle('hidden', list.length > 0); emptyEl.textContent = total ? 'Không có đơn nào khớp với nội dung đang tìm.' : 'Không có đơn nào đang chờ bạn duyệt.';
   body.innerHTML = list.map(r => `
     <tr class="border-b hover:bg-gray-50">
       <td class="p-2"><b class="font-mono">${escapeHtml(r.employeeCode)}</b> ${escapeHtml(r.employeeName || '')}<br><span class="text-gray-600">${escapeHtml(r.employeeDept || '')}</span></td>
@@ -402,7 +401,7 @@ async function refreshHacApproveView() {
 }
 
 function resetHacApproveFilters() {
-  document.getElementById('hacApproveFilterKeyword').value = '';
+  document.getElementById('hacApproveFilterKeyword').value = ''; resetListFind('hacLeave');
   renderHacApproveView();
 }
 
@@ -564,9 +563,10 @@ function hacRosterTableHTML(employees, days, cell) {
 }
 const hacShiftById = (id) => (DB.shiftTemplates || []).find(t => t.id === id);
 const hacShiftCode = (id) => (id == null ? 'OFF' : hacShiftById(id)?.shiftCode || '?');
+let hacRosterGridDraw = null; // vẽ lại lưới từ số liệu đã tải, khi gõ tìm
 async function loadHacRosterGrid() {
   const box = document.getElementById('hacRosterGrid'), q = hacRosterQuery(), seq = ++hacRosterGridSeq;
-  const say = (text) => { box.innerHTML = `<p class="text-center text-gray-600 text-xs py-4">${escapeHtml(text)}</p>`; };
+  const say = (text) => { hacRosterGridDraw = null; listFindHide('hacRoster'); box.innerHTML = `<p class="text-center text-gray-600 text-xs py-4">${escapeHtml(text)}</p>`; };
   if (hacRosterCompanyWide() && !q.get('store')) return say('Chọn siêu thị để xem lịch phân ca.');
   if (!q.get('from') || !q.get('to')) return say('Chọn Từ Ngày và Đến Ngày.');
   if (!box.innerHTML) say('⏳ Đang tải...');
@@ -579,7 +579,8 @@ async function loadHacRosterGrid() {
     if (!data.employees.length) return say('Siêu thị này chưa có nhân viên làm theo ca.');
     const byKey = new Map(data.roster.map(r => [`${r.employeeCode}|${r.workDate}`, r])), canCancel = canManageHacRoster(currentUser);
     const weekOf = (d) => { const x = new Date(`${d}T00:00:00`); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return hacLocalDay(x); }, weeks = new Set(data.roster.map(r => `${r.employeeCode}|${weekOf(r.workDate)}`));
-    box.innerHTML = hacRosterTableHTML(data.employees, data.days, (code, day) => {
+    hacRosterGridDraw = () => { const people = listFindFilter('hacRoster', data.employees, { text: (e) => `${e.name} ${e.code}`, id: (e) => e.code, draw: () => hacRosterGridDraw?.() }); listFindSync('hacRoster'); box.innerHTML = people.length ? table(people) : `<p class="text-center text-gray-600 text-xs py-4">${HAC_NO_MATCH}</p>`; };
+    const table = (people) => hacRosterTableHTML(people, data.days, (code, day) => {
       const r = byKey.get(`${code}|${day}`);
       const leave = data.leaves?.[code]?.[day], half = data.partial?.[code]?.[day];
       if (!r) {
@@ -590,6 +591,7 @@ async function loadHacRosterGrid() {
       const text = `${escapeHtml(hacShiftCode(r.shiftTemplateId))}${r.status === 'SWAPPED' ? ' 🔁' : ''}${r.otherStore ? ' 📍' : ''}${half ? ' ½' : ''}`;
       return { html: canCancel && (!r.otherStore || hacRosterCompanyWide()) ? `<button type="button" data-op="cancelHacRoster" data-arg0="${r.id}" title="${escapeHtml(title)}. Bấm để huỷ ca" class="font-bold text-teal-800 hover:underline px-1">${text}</button>` : `<span class="font-bold text-teal-800" title="${escapeHtml(title)}">${text}</span>` };
     }) + hacRosterLegendHTML(RosterCore.templatesForStore(DB.shiftTemplates, data.store));
+    hacRosterGridDraw();
   } catch (e) { if (seq === hacRosterGridSeq) say(`⛔ Không thể kết nối tới máy chủ: ${e.message}`); }
 }
 
@@ -1156,10 +1158,12 @@ async function submitHacPlan(e) {
 async function cancelHacPlan(workDate) { if (!confirm(`Huỷ đăng ký ngày ${formatDateVN(workDate)}?`)) return; try { const d = await hacBoardApi('/plan/cancel', 'POST', { workDate }); showApprovalToast(d.kept ? `Đã huỷ thay đổi. Đăng ký đã duyệt trước đó vẫn còn: ${d.kept}.` : 'Đã huỷ đăng ký.'); } catch (err) { alert('⛔ ' + err.message); } await Promise.all([loadHacPlans(), loadHacSelfBoard()]); }
 
 // ----- Duyệt giải trình -----
+// Ô tìm và lọc của các danh sách theo nhân viên (listFind..., core.js). Chỉ ẩn bớt dòng; ngày đã tích của người đang bị ẩn vẫn giữ nhưng chưa gửi đi đâu.
+const HAC_FIND = { text: (r) => `${r.name} ${r.employeeCode}`, dept: (r) => r.dept, id: (r) => r.employeeCode }, HAC_NO_MATCH = 'Không có nhân viên nào khớp với nội dung đang lọc.';
 async function loadHacPendingExplains() {
   const emptyEl = document.getElementById('hacExplainEmpty');
   let rows;
-  try { rows = (await hacBoardApi('/pending')).rows; } catch (err) { emptyEl.textContent = `⛔ ${err.message}`; return; }
+  try { rows = (await hacBoardApi('/pending')).rows; } catch (err) { listFindHide('hacExplain'); emptyEl.textContent = `⛔ ${err.message}`; return; }
   hacPendingExplains = rows; const live = new Set(rows.map(hacDecisionKey)); hacTicks.forEach(k => { if (!live.has(k)) hacTicks.delete(k); }); hacNotes.forEach((v, k) => { if (!live.has(k)) hacNotes.delete(k); });
   if (hacApproveOpen && !hacGroupOf(hacApproveOpen)) { hacApproveOpen = ''; hacApproveMonth = null; }
   renderHacPendingExplains(); if (hacApproveOpen) await loadHacApproveMonth();
@@ -1231,10 +1235,10 @@ async function sendHacMonthDecision(key, items) {
   await loadHacPendingExplains();
 }
 function renderHacPendingExplains() {
-  const emptyEl = document.getElementById('hacExplainEmpty'), all = hacPendingExplains || [], turn = all.filter(hacIsMyTurn), rows = turn.filter(r => r.explain.plan), groups = hacExplainGroups(turn);
+  const emptyEl = document.getElementById('hacExplainEmpty'), all = hacPendingExplains || [], turn = all.filter(hacIsMyTurn), shown = listFindFilter('hacExplain', turn, { ...HAC_FIND, draw: renderHacPendingExplains }), rows = shown.filter(r => r.explain.plan), groups = hacExplainGroups(shown); listFindSync('hacExplain');
   const box = document.querySelector('#hacExplainMonths .hac-grid'), seen = box && [box.scrollLeft, box.scrollTop]; // tích một ngày thì bảng đứng yên chỗ đang xem
   document.getElementById('hacExplainMonths').innerHTML = groups.map(hacGroupHTML).join(''); if (seen) document.querySelector('#hacExplainMonths .hac-grid')?.scrollTo(...seen); document.getElementById('hacPlanPendingWrap').classList.toggle('hidden', !rows.length);
-  emptyEl.textContent = turn.length ? '' : 'Không có giải trình hoặc đăng ký đi muộn, về sớm nào đang chờ bạn duyệt.';
+  emptyEl.textContent = shown.length ? '' : turn.length ? HAC_NO_MATCH : 'Không có giải trình hoặc đăng ký đi muộn, về sớm nào đang chờ bạn duyệt.';
   document.getElementById('hacExplainBody').innerHTML = rows.map(r => { const i = all.indexOf(r); return `
     <tr class="border-b hover:bg-gray-50">
       <td class="p-2"><b class="font-mono">${escapeHtml(r.employeeCode)}</b> ${escapeHtml(r.name)}<br><span class="text-gray-500">${escapeHtml(r.dept)}</span></td>
@@ -1992,12 +1996,13 @@ async function cancelHacOvertime(id) {
 // ----- Quản lý trực tiếp duyệt -----
 async function loadHacOtPending() {
   const body = document.getElementById('hacOtPendingBody'), empty = document.getElementById('hacOtPendingEmpty');
-  try { hacOtPending = (await hacOtApi('/pending')).rows; } catch (err) { hacOtPending = []; body.innerHTML = ''; empty.textContent = `⛔ ${err.message}`; return; }
+  try { hacOtPending = (await hacOtApi('/pending')).rows; } catch (err) { hacOtPending = []; listFindHide('hacOt'); body.innerHTML = ''; empty.textContent = `⛔ ${err.message}`; return; }
   renderHacOtPending();
 }
 function renderHacOtPending() {
-  const body = document.getElementById('hacOtPendingBody'), empty = document.getElementById('hacOtPendingEmpty'), rows = (hacOtPending || []).filter(hacIsMyTurn);
-  empty.textContent = rows.length ? '' : 'Không có đơn làm thêm nào đang chờ bạn duyệt.';
+  const body = document.getElementById('hacOtPendingBody'), empty = document.getElementById('hacOtPendingEmpty'), turn = (hacOtPending || []).filter(hacIsMyTurn);
+  const rows = listFindFilter('hacOt', turn, { ...HAC_FIND, draw: renderHacOtPending }); listFindSync('hacOt');
+  empty.textContent = rows.length ? '' : turn.length ? HAC_NO_MATCH : 'Không có đơn làm thêm nào đang chờ bạn duyệt.';
   body.innerHTML = rows.map(r => `<tr class="border-b hover:bg-gray-50"><td class="p-2"><b class="font-mono">${escapeHtml(r.employeeCode)}</b> ${escapeHtml(r.name)}<br><span class="text-gray-600">${escapeHtml(r.dept)}</span></td>
       <td class="p-2 whitespace-nowrap">${hacDayLabel(r.workDate)}</td><td class="p-2">${hacOtRange(r)}<br>${hacNum(r.planned.hours)} giờ, ${hacOtRates(r.planned.bands)}</td><td class="p-2">${escapeHtml(r.content)}${hacInfoBlock(r)}</td>
       <td class="p-2">${hacNum(r.limit.month)} / ${hacNum(r.limit.maxMonth)} giờ ${r.limit.overMonth ? hacChip('r', `⚠️ Sẽ vượt ${hacNum(r.limit.maxMonth)} giờ`) : ''} ${r.limit.overYear ? hacChip('r', `⚠️ Sẽ vượt ${hacNum(r.limit.maxYear)} giờ/năm`) : ''}</td>
@@ -2119,13 +2124,19 @@ async function exportHacOtSettle() {
 }
 
 // ----- Quỹ nghỉ bù -----
+let hacOtCompData = null;
 async function loadHacOtComp() {
   const body = document.getElementById('hacOtCompBody'), empty = document.getElementById('hacOtCompEmpty');
   empty.textContent = '⏳ Đang tải...';
   let d;
-  try { d = await hacOtApi('/comp'); } catch (err) { body.innerHTML = ''; empty.textContent = `⛔ ${err.message}`; return; }
-  empty.textContent = d.rows.length ? '' : 'Chưa có ai có giờ nghỉ bù.';
-  body.innerHTML = d.rows.map(r => `<tr class="border-b align-top"><td class="p-2"><b class="font-mono">${escapeHtml(r.employeeCode)}</b> ${escapeHtml(r.name)}<br><span class="text-gray-600">${escapeHtml(r.dept)}</span></td><td class="p-2">${hacNum(r.credited)} giờ</td><td class="p-2">${hacNum(r.used)} giờ</td><td class="p-2">${hacNum(r.expired)} giờ</td>
+  try { d = await hacOtApi('/comp'); } catch (err) { hacOtCompData = null; listFindHide('hacOtComp'); body.innerHTML = ''; empty.textContent = `⛔ ${err.message}`; return; }
+  hacOtCompData = d; drawHacOtComp();
+}
+function drawHacOtComp() {
+  const d = hacOtCompData, body = document.getElementById('hacOtCompBody'), empty = document.getElementById('hacOtCompEmpty'); if (!d) return;
+  const rows = listFindFilter('hacOtComp', d.rows, { ...HAC_FIND, draw: drawHacOtComp }); listFindSync('hacOtComp');
+  empty.textContent = rows.length ? '' : d.rows.length ? HAC_NO_MATCH : 'Chưa có ai có giờ nghỉ bù.';
+  body.innerHTML = rows.map(r => `<tr class="border-b align-top"><td class="p-2"><b class="font-mono">${escapeHtml(r.employeeCode)}</b> ${escapeHtml(r.name)}<br><span class="text-gray-600">${escapeHtml(r.dept)}</span></td><td class="p-2">${hacNum(r.credited)} giờ</td><td class="p-2">${hacNum(r.used)} giờ</td><td class="p-2">${hacNum(r.expired)} giờ</td>
       <td class="p-2 font-bold">${hacNum(r.left)} giờ (${hacNum(r.left / d.hoursPerDay)} ngày)${r.shortfall ? ` ${hacChip('r', `Nghỉ quá ${hacNum(r.shortfall)} giờ`)}` : ''}</td><td class="p-2">${r.nextExpiry ? formatDateVN(r.nextExpiry) : '—'}</td>
       <td class="p-2"><details><summary class="cursor-pointer font-bold text-teal-700">Xem ${r.lines.length} dòng</summary><ul class="mt-1 space-y-1">${r.lines.map(l => `<li>${formatDateVN(l.day)}: ${escapeHtml(l.text)} <b class="${l.hours < 0 ? 'text-red-700' : 'text-green-700'}">${l.hours < 0 ? '−' : '+'} ${hacNum(Math.abs(l.hours))} giờ</b>${l.expiresOn ? ` <span class="text-gray-600">hạn ${formatDateVN(l.expiresOn)}</span>` : ''}</li>`).join('')}</ul></details></td></tr>`).join('');
 }

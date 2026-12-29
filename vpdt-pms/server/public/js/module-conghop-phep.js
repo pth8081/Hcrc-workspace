@@ -39,7 +39,7 @@ function initHacMgrLeave() {
   const sel = document.getElementById('hacMgrLeaveYear'), y = new Date().getFullYear();
   if (!sel.value) sel.innerHTML = [y + 1, y, y - 1].map(v => `<option value="${v}"${v === y ? ' selected' : ''}>${v}</option>`).join('');
 }
-function hacFillDepts(id, depts) { const el = document.getElementById(id), cur = el.value; el.innerHTML = `<option value="">-- Tất cả --</option>${depts.map(d => `<option value="${escapeHtml(d)}">${escapeHtml(d)}</option>`).join('')}`; if (depts.includes(cur)) el.value = cur; }
+function hacFillDepts(id, depts) { const el = document.getElementById(id), cur = el.value; el.innerHTML = `<option value="">-- Tất cả --</option>${depts.map(d => `<option value="${escapeHtml(d)}">${escapeHtml(d)}</option>`).join('')}${cur && !depts.includes(cur) ? `<option value="${escapeHtml(cur)}">${escapeHtml(cur)}</option>` : ''}`; el.value = cur; } // đơn vị đang lọc không có trong số liệu mới: vẫn để đó, đúng với bảng đang hiện
 async function loadHacMgrLeave() {
   initHacMgrLeave();
   const body = document.getElementById('hacMgrLeaveBalanceBody'), empty = document.getElementById('hacMgrLeaveBalanceEmpty'), last = hacLatest('mgr');
@@ -239,21 +239,23 @@ async function loadHacReport() {
   note.textContent = d.rows.length ? hacMore(d.rows.length, Math.min(d.rows.length, HAC_REPORT_PAGE)) : 'Không có nhân viên nào khớp.';
 }
 function exportHacReport() { return downloadFileFromServerGet(hacLeaveUrl('/report', { ...hacReportQuery(), format: 'xlsx' }), `BaoCaoPhep_${hacVal('hacRpDay')}.xlsx`); }
-const hacRequestQuery = () => ({ from: hacVal('hacRqFrom'), to: hacVal('hacRqTo'), type: hacVal('hacRqType'), status: hacVal('hacRqStatus'), q: hacVal('hacRqQ') });
+const hacRequestQuery = () => ({ from: hacVal('hacRqFrom'), to: hacVal('hacRqTo'), type: hacVal('hacRqType'), status: hacVal('hacRqStatus'), dept: hacVal('hacRqDept'), q: hacVal('hacRqQ') });
 async function loadHacReportRequests() {
   const note = document.getElementById('hacRqNote'), body = document.getElementById('hacRqBody'), last = hacLatest('requests');
   note.textContent = '⏳ Đang tải...'; let d;
   try { d = await hacLeaveApi('/requests', hacRequestQuery()); if (!last()) return; } catch (err) { if (last()) { body.innerHTML = ''; note.textContent = `⛔ ${err.message}`; } return; }
+  hacFillDepts('hacRqDept', d.depts); document.getElementById('hacRqDeptWrap').classList.toggle('hidden', d.depts.length < 2 && !hacVal('hacRqDept'));
   const sel = document.getElementById('hacRqType'), cur = sel.value; sel.innerHTML = `<option value="">-- Tất cả --</option>${Object.entries(d.types).map(([k, t]) => `<option value="${escapeHtml(k)}">${escapeHtml(t)}</option>`).join('')}`; sel.value = cur;
   body.innerHTML = d.rows.slice(0, HAC_REPORT_PAGE).map(r => `<tr class="border-b hover:bg-gray-50">${hacTd([hacPerson(r), escapeHtml(r.dept), escapeHtml(r.type) + hacLeaveFiles(r), `${formatDateVN(r.from)}${r.to !== r.from ? ` – ${formatDateVN(r.to)}` : ''}${r.time ? `<br>${escapeHtml(r.time)}` : ''}`, escapeHtml(r.amount), hacChip({ PENDING: 'a', APPROVED: 'g', REJECTED: 'r' }[r.status] || 'x', escapeHtml(r.statusText)), escapeHtml(r.approver), r.available === null ? '—' : hacDays(r.available)])}</tr>`).join('');
   note.textContent = d.total ? hacMore(d.total, Math.min(d.total, HAC_REPORT_PAGE)) : 'Không có đơn nào trong khoảng ngày này.';
 }
 function exportHacReportRequests() { return downloadFileFromServerGet(hacLeaveUrl('/requests', { ...hacRequestQuery(), format: 'xlsx' }), `DonNghi_${hacVal('hacRqFrom')}_${hacVal('hacRqTo')}.xlsx`); }
-const hacWorkQuery = () => ({ month: hacVal('hacRwMonth'), q: hacVal('hacRwQ') });
+const hacWorkQuery = () => ({ month: hacVal('hacRwMonth'), dept: hacVal('hacRwDept'), q: hacVal('hacRwQ') });
 async function loadHacReportWork() {
   const note = document.getElementById('hacRwNote'), body = document.getElementById('hacRwBody'), last = hacLatest('work');
   note.textContent = '⏳ Đang tải...'; let d;
   try { d = await hacLeaveApi('/attendance', hacWorkQuery()); if (!last()) return; } catch (err) { if (last()) { body.innerHTML = ''; note.textContent = `⛔ ${err.message}`; } return; }
+  hacFillDepts('hacRwDept', d.depts); document.getElementById('hacRwDeptWrap').classList.toggle('hidden', d.depts.length < 2 && !hacVal('hacRwDept'));
   const bad = (n) => (n ? `<b class="text-red-700">${n}</b>` : '0');
   body.innerHTML = d.rows.slice(0, HAC_REPORT_PAGE).map(r => `<tr class="border-b hover:bg-gray-50">${hacTd([hacPerson(r) + (r.left ? `<br><span class="text-red-700">Đã nghỉ việc ${escapeHtml(/^\d{4}-/.test(r.left) ? formatDateVN(r.left) : `(${r.left})`)}</span>` : ''), escapeHtml(r.dept), r.worked, hacNum(r.hours), bad(r.late), bad(r.early), bad(r.missing), bad(r.absent), hacNum(r.annual), hacNum(r.comp), hacNum(r.paid), hacNum(r.sick), hacNum(r.unpaid), r.trip, `${hacNum(r.overtime)} giờ`])}</tr>`).join('');
   note.textContent = d.rows.length ? hacMore(d.rows.length, Math.min(d.rows.length, HAC_REPORT_PAGE)) : 'Không có nhân viên nào khớp.';

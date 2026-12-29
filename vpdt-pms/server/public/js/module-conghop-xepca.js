@@ -22,7 +22,7 @@ const hacAutoBox = () => document.getElementById('hacAutoBox');
 function hacAutoShow(on) {
   hacAutoOpen = on;
   hacAutoBox().classList.toggle('hidden', !on);
-  ['btnHacAutoRoster', 'hacRosterToolbar', 'hacRosterImportStatus', 'hacRosterGrid'].forEach(id => document.getElementById(id).classList.toggle('hidden', on));
+  ['btnHacAutoRoster', 'hacRosterToolbar', 'hacRosterImportStatus', 'hacRosterGridWrap'].forEach(id => document.getElementById(id).classList.toggle('hidden', on));
 }
 async function hacAutoCall(url, body) {
   const res = await fetch(`/api/shift-roster${url}`, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : undefined);

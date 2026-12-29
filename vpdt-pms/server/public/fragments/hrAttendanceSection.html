@@ -134,9 +134,10 @@
             <div id="hacLeaveLastUpdated" class="text-[11px] text-gray-400 mt-1"></div>
           </div>
         </div>
-        <div class="flex items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2">
           <input type="text" id="hacApproveFilterKeyword" data-multi-paste-search data-op-input="renderHacApproveView" placeholder="🔍 Mã NV, Họ Tên, Lý do..." class="border rounded px-2 py-1 text-xs w-72">
           <button type="button" data-op="resetHacApproveFilters" class="bg-gray-200 text-gray-700 px-2 py-1 rounded text-xs font-bold hover:bg-gray-300">Xóa Tìm Kiếm</button>
+          <div data-list-find="hacLeave" class="hidden flex flex-wrap items-center gap-2 text-xs"></div>
         </div>
         <div class="overflow-x-auto">
           <table class="w-full text-xs">
@@ -155,7 +156,7 @@
             <button type="button" data-op="loadHacOtPending" class="border rounded px-3 py-1.5 text-sm bg-white hover:bg-gray-50 font-semibold text-gray-700 whitespace-nowrap">🔄 Làm Mới</button>
           </div>
           <p class="text-[11px] text-gray-600">Người duyệt lấy theo Cấu Hình → Quy Trình Duyệt. Duyệt xong, Nhân Sự chốt giờ sau khi có chấm công.</p>
-          <div class="overflow-x-auto"><table class="w-full text-xs"><thead><tr class="border-b bg-gray-50"><th class="p-2 text-left">Nhân Viên</th><th class="p-2 text-left">Ngày</th><th class="p-2 text-left">Giờ Đăng Ký</th><th class="p-2 text-left">Nội Dung</th><th class="p-2 text-left">Đã Làm Thêm Trong Tháng</th><th class="p-2 text-left">Thao Tác</th></tr></thead><tbody id="hacOtPendingBody"></tbody></table>
+          <div data-list-find="hacOt" class="hidden flex flex-wrap items-center gap-2 text-xs mb-2"></div><div class="overflow-x-auto"><table class="w-full text-xs"><thead><tr class="border-b bg-gray-50"><th class="p-2 text-left">Nhân Viên</th><th class="p-2 text-left">Ngày</th><th class="p-2 text-left">Giờ Đăng Ký</th><th class="p-2 text-left">Nội Dung</th><th class="p-2 text-left">Đã Làm Thêm Trong Tháng</th><th class="p-2 text-left">Thao Tác</th></tr></thead><tbody id="hacOtPendingBody"></tbody></table>
             <p id="hacOtPendingEmpty" class="text-center text-gray-600 text-xs py-4"></p></div>
         </div>
         <div data-pane="EXPLAIN" id="hacApproveExplainWrap" class="space-y-3">
@@ -163,7 +164,7 @@
             <h3 class="font-bold text-sm text-gray-800">✍️ Giải Trình Công Chờ Bạn Duyệt</h3>
             <button type="button" data-op="loadHacPendingExplains" class="border rounded px-3 py-1.5 text-sm bg-white hover:bg-gray-50 font-semibold text-gray-700 whitespace-nowrap">🔄 Làm Mới</button>
           </div>
-          <div id="hacExplainMonths" class="space-y-3"></div>
+          <div data-list-find="hacExplain" class="hidden flex flex-wrap items-center gap-2 text-xs mb-2"></div><div id="hacExplainMonths" class="space-y-3"></div>
           <div id="hacPlanPendingWrap" class="overflow-x-auto">
             <h4 class="font-bold text-xs text-gray-800 mb-1">⏰ Đăng Ký Đi Muộn, Về Sớm</h4>
             <table class="w-full text-xs">
@@ -213,7 +214,7 @@
           <p id="hacRosterImportStatus" class="text-xs text-gray-700" role="status"></p>
           <div id="hacRosterPreview" class="hidden border border-teal-300 bg-teal-50/50 rounded p-3 space-y-2 text-xs"></div>
           <div id="hacAutoBox" class="hidden"></div>
-          <div id="hacRosterGrid" class="overflow-auto max-h-[70vh]"></div>
+          <div id="hacRosterGridWrap"><div data-list-find="hacRoster" class="hidden flex flex-wrap items-center gap-2 text-xs mb-2"></div><div id="hacRosterGrid" class="overflow-auto max-h-[70vh]"></div></div>
         </div>
 
         <div data-pane="SWAP" id="hacSwapApproveWrap" class="hidden space-y-2">
@@ -253,6 +254,7 @@
             <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacRqTo">Đến Ngày</label><input type="date" id="hacRqTo"  class="w-full border p-1.5 rounded bg-white"></div>
             <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacRqType">Loại Nghỉ</label><select id="hacRqType" class="w-full border p-1.5 rounded bg-white"><option value="">-- Tất cả --</option></select></div>
             <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacRqStatus">Tình Trạng</label><select id="hacRqStatus" class="w-full border p-1.5 rounded bg-white"><option value="">-- Tất cả --</option><option value="PENDING">Chờ duyệt</option><option value="APPROVED">Đã duyệt</option><option value="REJECTED">Từ chối</option><option value="CANCELLED">Đã huỷ</option></select></div>
+            <div id="hacRqDeptWrap"><label class="block text-gray-600 font-semibold mb-0.5" for="hacRqDept">Đơn Vị</label><select id="hacRqDept" class="w-full border p-1.5 rounded bg-white"><option value="">-- Tất cả --</option></select></div>
             <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacRqQ">Nhân Viên</label><input type="text" id="hacRqQ" placeholder="Mã NV, Họ Tên..." class="w-full border p-1.5 rounded bg-white"></div>
             <div class="flex gap-2"><button type="button" data-op="loadHacReportRequests" class="flex-1 bg-teal-600 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-teal-700">🔍 Xem</button><button type="button" data-op="exportHacReportRequests" class="bg-white border px-3 py-1.5 rounded text-xs font-bold hover:bg-gray-50">📥 Excel</button></div>
           </div>
@@ -262,6 +264,7 @@
         <div data-pane="WORK" class="space-y-3">
           <div class="grid grid-cols-2 md:grid-cols-3 gap-2 bg-gray-50 border rounded p-2 text-xs items-end">
             <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacRwMonth">Tháng</label><input type="month" id="hacRwMonth"  class="w-full border p-1.5 rounded bg-white"></div>
+            <div id="hacRwDeptWrap"><label class="block text-gray-600 font-semibold mb-0.5" for="hacRwDept">Đơn Vị</label><select id="hacRwDept" class="w-full border p-1.5 rounded bg-white"><option value="">-- Tất cả --</option></select></div>
             <div><label class="block text-gray-600 font-semibold mb-0.5" for="hacRwQ">Nhân Viên</label><input type="text" id="hacRwQ" placeholder="Mã NV, Họ Tên..." class="w-full border p-1.5 rounded bg-white"></div>
             <div class="flex gap-2"><button type="button" data-op="loadHacReportWork" class="flex-1 bg-teal-600 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-teal-700">🔍 Xem</button><button type="button" data-op="exportHacReportWork" class="bg-white border px-3 py-1.5 rounded text-xs font-bold hover:bg-gray-50">📥 Excel</button></div>
           </div>
@@ -375,7 +378,7 @@
         <div data-pane="OTCOMP" class="space-y-3">
           <div class="flex flex-wrap items-center justify-between gap-2"><h3 class="font-bold text-sm text-gray-800">🌙 Quỹ Nghỉ Bù</h3>
             <button type="button" data-op="loadHacOtComp" class="border rounded px-3 py-1.5 text-xs bg-white hover:bg-gray-50 font-semibold text-gray-700">🔄 Làm Mới</button></div>
-          <div class="overflow-x-auto"><table class="w-full text-xs"><thead><tr class="border-b bg-gray-50"><th class="p-2 text-left">Nhân Viên</th><th class="p-2 text-left">Đã Cộng</th><th class="p-2 text-left">Đã Nghỉ</th><th class="p-2 text-left">Hết Hạn</th><th class="p-2 text-left">Còn Lại</th><th class="p-2 text-left">Hết Hạn Gần Nhất</th><th class="p-2 text-left">Chi Tiết</th></tr></thead><tbody id="hacOtCompBody"></tbody></table>
+          <div data-list-find="hacOtComp" class="hidden flex flex-wrap items-center gap-2 text-xs mb-2"></div><div class="overflow-x-auto"><table class="w-full text-xs"><thead><tr class="border-b bg-gray-50"><th class="p-2 text-left">Nhân Viên</th><th class="p-2 text-left">Đã Cộng</th><th class="p-2 text-left">Đã Nghỉ</th><th class="p-2 text-left">Hết Hạn</th><th class="p-2 text-left">Còn Lại</th><th class="p-2 text-left">Hết Hạn Gần Nhất</th><th class="p-2 text-left">Chi Tiết</th></tr></thead><tbody id="hacOtCompBody"></tbody></table>
             <p id="hacOtCompEmpty" class="text-center text-gray-600 text-xs py-4"></p></div>
           <p class="text-[11px] text-gray-600">Nhân viên dùng quỹ này bằng đơn nghỉ phép loại "Nghỉ bù". Ngày nghỉ bù hưởng lương, không trừ phép năm. Đơn nghỉ bù đang chờ duyệt cũng tạm trừ vào quỹ.</p>
         </div>
@@ -542,6 +545,7 @@
             <label class="flex items-center gap-2 font-semibold text-gray-700"><input type="checkbox" id="hacFlowSubstitute" class="w-4 h-4"> Nhân Sự được duyệt thay khi quản lý vắng (duyệt thay từng bước đang chờ)</label>
           </form>
           <div data-flow-tab="HO" class="space-y-5">
+            <div data-list-find="hacFlow-HO" class="hidden flex flex-wrap items-center gap-2 text-xs"></div>
             <div class="space-y-2">
               <div class="flex flex-wrap items-center justify-between gap-2"><h3 class="font-bold text-sm text-gray-800">🏢 Theo Phòng</h3><button type="button" data-op="openHacFlowRule" data-arg0="DEPT" data-arg1="HO" class="bg-teal-600 text-white px-3 py-1.5 rounded font-bold hover:bg-teal-700">➕ Thêm Phòng</button></div>
               <div class="overflow-x-auto"><table class="w-full"><thead><tr class="border-b bg-gray-50"><th class="p-2 text-left">Phòng</th><th class="p-2 text-left">Các Bước Duyệt</th><th class="p-2 text-left">Thao Tác</th></tr></thead><tbody id="hacFlowDeptsHO"></tbody></table></div>
@@ -558,6 +562,7 @@
             </div>
           </div>
           <div data-flow-tab="STORE" class="space-y-5">
+            <div data-list-find="hacFlow-STORE" class="hidden flex flex-wrap items-center gap-2 text-xs"></div>
             <div class="space-y-2">
               <div class="flex flex-wrap items-center justify-between gap-2"><h3 class="font-bold text-sm text-gray-800">🏬 Theo Siêu Thị</h3><button type="button" data-op="openHacFlowRule" data-arg0="DEPT" data-arg1="STORE" class="bg-teal-600 text-white px-3 py-1.5 rounded font-bold hover:bg-teal-700">➕ Thêm Siêu Thị</button></div>
               <div class="overflow-x-auto"><table class="w-full"><thead><tr class="border-b bg-gray-50"><th class="p-2 text-left">Siêu Thị</th><th class="p-2 text-left">Các Bước Duyệt</th><th class="p-2 text-left">Thao Tác</th></tr></thead><tbody id="hacFlowDeptsSTORE"></tbody></table></div>
