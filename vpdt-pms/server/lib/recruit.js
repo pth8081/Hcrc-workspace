@@ -34,7 +34,8 @@ const showAt = (at) => { const s = new Date(new Date(at).getTime() + 7 * 3600e3)
 const phoneOf = (v) => { const d = String(v ?? '').replace(/[\s.()-]/g, '').replace(/^(\+84|0084|84(?=\d{9}$))/, '0'); return /^0\d{9}$/.test(d) ? d : ''; };
 // Ô điện thoại khi giới thiệu là chữ tự do, có thể ghi hai số.
 const phonesOf = (v) => { const one = phoneOf(v); return one ? [one] : [...new Set((String(v || '').match(/(?:\+?84|0)(?:[\s.()-]*\d){9}(?!\d)/g) || []).map(phoneOf).filter(Boolean))]; };
-const maskPhone = (p) => { if (/^\d{4} \*{3} \d{3}$/.test(p || '')) return p; const n = phonesOf(p)[0]; return n ? `${n.slice(0, 4)} *** ${n.slice(-3)}` : ''; }; // không tìm ra số 10 chữ số thì bỏ hẳn, không giữ chữ tự do
+// Chỉ giữ 3 số cuối (v33.56): giữ thêm 4 số đầu thì chỉ còn 1.000 khả năng, dò ra được người. Số đã che kiểu cũ thì che thêm.
+const maskPhone = (p) => { const old = /^(?:\d{4}|\*{3}) \*{3} (\d{3})$/.exec(p || ''); if (old) return `*** *** ${old[1]}`; const n = phonesOf(p)[0]; return n ? `*** *** ${n.slice(-3)}` : ''; }; // không tìm ra số 10 chữ số thì bỏ hẳn, không giữ chữ tự do
 const maskEmail = (e) => (e ? `${e[0]}***${e.slice(e.indexOf('@'))}` : '');
 const EMAIL = /^[^\s@,;<>"']+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/;
 // Tên đi vào email gửi ra ngoài: chỉ nhận chữ cái để không ai chèn được đường link.
@@ -108,7 +109,7 @@ function splitCode(v) { const m = /^(UV-?\d{4}-?\d{4,6})-?([2-9A-HJ-NP-Z]{4})$/.
 // Hồ sơ đã xoá không còn số điện thoại: đối chiếu theo số đã che bớt.
 function isOwner(app, secret, phone) {
   if (!app) return false; const a = Buffer.from(sha(`${app.salt}|${secret}`)), b = Buffer.from(String(app.secretHash));
-  return a.length === b.length && crypto.timingSafeEqual(a, b) && (app.stop === 'ERASED' ? app.phoneMask === maskPhone(phone) : app.phone === phone);
+  return a.length === b.length && crypto.timingSafeEqual(a, b) && (app.stop === 'ERASED' ? maskPhone(app.phoneMask) === maskPhone(phone) : app.phone === phone);
 }
 
 // ===== Nhật ký xác nhận =====
