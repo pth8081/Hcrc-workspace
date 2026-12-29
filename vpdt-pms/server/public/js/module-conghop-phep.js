@@ -25,7 +25,7 @@ async function loadHacMyLeave() {
   const l = hacMyLeave.leave, card = (cls, title, value, note) => `<div class="${cls} border rounded p-3"><div class="text-[11px] font-semibold text-gray-700">${title}</div><div class="text-sm font-bold mt-1">${value}</div><div class="text-[11px] text-gray-600 mt-0.5">${note}</div></div>`;
   if (!l) { box.innerHTML = card('bg-amber-50 border-amber-200', `Phép năm ${hacMyLeave.year}`, 'Chưa có quỹ phép', 'Vui lòng liên hệ Nhân Sự'); return; }
   const plus = [[l.senior, 'thâm niên'], [l.extra, 'cộng thêm']].filter(([n]) => n > 0).map(([n, t]) => `${hacNum(n)} ${t}`).join(', ');
-  box.innerHTML = card('bg-green-50 border-green-200', `Phép được đăng ký${hacMyLeave.accrual === 'MONTHLY' ? ` (đến tháng ${l.month})` : ''}`, hacDays(l.available), `${l.next ? `Cho ngày nghỉ tháng ${l.next.month}: ${hacDays(l.next.available)}. ` : ''}Đã nghỉ ${hacNum(l.used)}, chờ duyệt ${hacNum(l.pending)}`)
+  box.innerHTML = card('bg-green-50 border-green-200', `Phép được đăng ký${hacMyLeave.accrual === 'MONTHLY' ? ` (đến tháng ${l.month})` : ''}`, hacDays(l.available), `${l.next ? `Cho ngày nghỉ tháng ${l.next.month}: ${hacDays(l.next.available)}. ` : ''}Đã nghỉ ${hacNum(l.used)}${hacPriorText(l)}, chờ duyệt ${hacNum(l.pending)}`)
     + card('bg-amber-50 border-amber-200', 'Phép năm trước còn dùng được', hacDays(l.carryLeft), l.carryExpired > 0 ? `Đã hết hạn ${hacDays(l.carryExpired)} từ ${formatDateVN(l.carryUntil)}` : l.carry > 0 ? `Có ${hacNum(l.carry)}, hạn dùng ${formatDateVN(l.carryUntil)}` : 'Không có phép chuyển sang')
     + card('bg-blue-50 border-blue-200', 'Phép còn nếu tính cả năm', hacDays(l.yearLeft), `Cả năm ${hacDays(l.total)}${plus ? `, gồm ${plus}` : ''}`);
 }
@@ -50,7 +50,7 @@ async function loadHacMgrLeave() {
   empty.textContent = hacMgrLeave.rows.length ? '' : 'Không có nhân viên nào khớp.';
   body.innerHTML = hacMgrLeave.rows.map(r => {
     const l = r.leave, comp = `${hacNum(r.comp.left)} giờ`;
-    return `<tr class="border-b hover:bg-gray-50">${hacTd([hacPerson(r), escapeHtml(r.dept), ...(l ? [hacNum(l.base), hacNum(l.senior), hacNum(l.extra), hacNum(l.carry), hacNum(l.used), hacNum(l.pending), hacAvail(l.available), `<b>${hacDays(l.yearLeft)}</b>`] : ['<span class="text-red-700">Chưa có quỹ</span>', '', '', '', '', '', '—', '—']), comp,
+    return `<tr class="border-b hover:bg-gray-50">${hacTd([hacPerson(r), escapeHtml(r.dept), ...(l ? [hacNum(l.base), hacNum(l.senior), hacNum(l.extra), hacNum(l.carry), `${hacNum(l.used)}${l.prior > 0 ? `<div class="text-[10px] text-gray-600">trước phần mềm ${hacNum(l.prior)}</div>` : ''}`, hacNum(l.pending), hacAvail(l.available), `<b>${hacDays(l.yearLeft)}</b>`] : ['<span class="text-red-700">Chưa có quỹ</span>', '', '', '', '', '', '—', '—']), comp,
       l ? `<button type="button" data-op="openHacAdjustLeaveBalanceModal" data-arg0="${cspArgLiteral(r.code)}" class="bg-slate-600 text-white px-2 py-1 rounded text-[11px] font-bold hover:bg-slate-700">Sửa</button>` : ''])}</tr>`;
   }).join('');
 }
@@ -58,8 +58,8 @@ function openHacAdjustLeaveBalanceModal(code) {
   const r = (hacMgrLeave?.rows || []).find(x => x.code === String(code));
   if (!r?.leave) return;
   document.getElementById('hacAdjLbId').value = r.balanceId;
-  document.getElementById('hacAdjLbWho').textContent = `${r.code} ${r.name}, năm ${hacMgrLeave.year}. Đã nghỉ ${hacNum(r.leave.used)} ngày, chờ duyệt ${hacNum(r.leave.pending)} ngày.${r.leave.otDays ? ` Đã cộng ${hacNum(r.leave.otDays)} ngày từ làm thêm, ca ngày lễ (ngoài ô Cộng Thêm).` : ''}`;
-  for (const [id, v] of [['hacAdjLbTotalDays', hacRound(r.leave.base + r.leave.senior)], ['hacAdjLbExtraDays', hacRound(r.leave.extra - (r.leave.otDays || 0))], ['hacAdjLbCarryDays', r.leave.carry]]) { const el = document.getElementById(id); el.value = v; el.dataset.old = v; }
+  document.getElementById('hacAdjLbWho').textContent = `${r.code} ${r.name}, năm ${hacMgrLeave.year}. Đã nghỉ ${hacNum(r.leave.used)} ngày${hacPriorText(r.leave)}, chờ duyệt ${hacNum(r.leave.pending)} ngày.${r.leave.otDays ? ` Đã cộng ${hacNum(r.leave.otDays)} ngày từ làm thêm, ca ngày lễ (ngoài ô Cộng Thêm).` : ''}`;
+  for (const [id, v] of [['hacAdjLbTotalDays', hacRound(r.leave.base + r.leave.senior)], ['hacAdjLbExtraDays', hacRound(r.leave.extra - (r.leave.otDays || 0))], ['hacAdjLbCarryDays', r.leave.carry], ['hacAdjLbPriorUsed', r.leave.prior]]) { const el = document.getElementById(id); el.value = v; el.dataset.old = v; }
   document.getElementById('hacAdjustLeaveBalanceModal').classList.remove('hidden');
 }
 const hacRound = (n) => Math.round(n * 100) / 100;
@@ -68,7 +68,7 @@ async function submitHacAdjustLeaveBalance(e) {
   e.preventDefault();
   const total = Number(hacVal('hacAdjLbTotalDays')), body = { totalDays: total };
   // Chỉ gửi ô có đổi: "Năm trước chuyển" chưa ai đặt thì năm sau hệ thống còn tự chuyển được.
-  for (const [k, id] of [['extraDays', 'hacAdjLbExtraDays'], ['carryDays', 'hacAdjLbCarryDays']]) { const el = document.getElementById(id); if (el.value !== el.dataset.old) body[k] = el.value === '' ? 0 : Number(el.value); }
+  for (const [k, id] of [['extraDays', 'hacAdjLbExtraDays'], ['carryDays', 'hacAdjLbCarryDays'], ['priorUsed', 'hacAdjLbPriorUsed']]) { const el = document.getElementById(id); if (el.value !== el.dataset.old) body[k] = el.value === '' ? 0 : Number(el.value); }
   try {
     await callRecordAction('leaveBalances', Number(hacVal('hacAdjLbId')), 'adjust', body);
     closeHacAdjustLeaveBalanceModal(); loadHacMgrLeave();
@@ -82,7 +82,8 @@ function exportHacMgrLeave() { return downloadFileFromServerGet(hacLeaveUrl('/re
 
 // ----- Up phép bằng Excel -----
 let hacLeaveImport = null;
-const HAC_LEAVE_FIELDS = { totalDays: 'Phép Cả Năm', extraDays: 'Cộng Thêm', carryDays: 'Năm Trước Chuyển' };
+const HAC_LEAVE_FIELDS = { totalDays: 'Phép Cả Năm', extraDays: 'Cộng Thêm', carryDays: 'Năm Trước Chuyển', priorUsed: 'Đã Nghỉ Trước Phần Mềm', compOpening: 'Giờ Nghỉ Bù Còn Tồn' };
+const hacPriorText = (l) => (l.prior > 0 ? ` (gồm ${hacNum(l.prior)} ngày trước khi dùng phần mềm)` : '');
 function setHacLeaveImportStatus(text) { document.getElementById('hacLeaveImportStatus').textContent = text; }
 function downloadHacLeaveTemplate() { return downloadFileFromServerGet(hacLeaveUrl('/template', { year: hacMgrLeaveYear() }), `MauPhepNam_${hacMgrLeaveYear()}.xlsx`); }
 function pickHacLeaveFile() { document.getElementById('hacLeaveFile').click(); }

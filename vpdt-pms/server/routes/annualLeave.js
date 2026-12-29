@@ -25,7 +25,7 @@ const leaveTypes = require('../lib/leaveTypes');
 const { cleanFiles, MAX_FILES } = require('../lib/leaveFiles');
 const { queryRoster } = require('../lib/rosterStore');
 const { assertPayloadFileUrlsOwnedByUser } = require('../lib/uploadedFiles');
-const { FIELDS, MAX_DAYS, buildTemplate, parseFile, planItem } = require('../lib/annualLeaveImport');
+const { FIELDS, currentOf, applyAfter, buildTemplate, parseFile, planItem } = require('../lib/annualLeaveImport');
 const { receiveUpload } = require('./objectCatalogImport');
 const { loadPeople, toEmployee, buildRows } = require('./attendanceBoard');
 const { warnSelfEdit } = require('../lib/attendanceSelfEdit');
@@ -101,7 +101,7 @@ async function loadMine(req) {
   if (!me) throw new HttpError(400, 'Không tìm thấy hồ sơ nhân sự liên kết với tài khoản của bạn, vui lòng liên hệ Nhân Sự');
   return { profiles, saved, me };
 }
-async function compOf(me, leaves) { return { credits: overtime.creditsOf(await queryOvertime({ employeeCodes: [me.employeeCode], settlement: 'COMP', allowMissing: true })), debits: overtime.debitsOf(leaves.filter(l => l.employeeCode === me.employeeCode)) }; }
+async function compOf(me, leaves) { return { credits: overtime.creditsOf(await queryOvertime({ employeeCodes: [me.employeeCode], settlement: 'COMP', allowMissing: true }), overtime.openingOf(await getAllForCollection('leaveBalances'), me.employeeCode)), debits: overtime.debitsOf(leaves.filter(l => l.employeeCode === me.employeeCode)) }; }
 router.get('/form', selfOnly, wrap('/form', async (req, res) => {
   const { saved, me } = await loadMine(req), [balances, leaves, rules] = await Promise.all([getAllForCollection('leaveBalances'), getAllForCollection('leaveRequests'), loadRules()]);
   const day = today(), balance = balances.find(b => b.employeeCode === me.employeeCode && b.year === Number(day.slice(0, 4))), comp = await compOf(me, leaves);
@@ -172,9 +172,9 @@ async function buildReport(req) {
   if (!isDay(day)) throw new HttpError(400, 'Ngày không hợp lệ');
   const year = Number(day.slice(0, 4)), scope = await loadScope(req);
   const [balances, leaves, credits, rules, hoConfig] = await Promise.all([getAllForCollection('leaveBalances'), getAllForCollection('leaveRequests'), queryOvertime({ statuses: ['SETTLED'], settlement: 'COMP', allowMissing: true }), loadRules(), getAppDataValue('attendanceHoConfig')]);
-  const balOf = new Map(balances.filter(b => b.year === year).map(b => [b.employeeCode, b])), leavesOf = byPerson(leaves), creditOf = byPerson(credits);
+  const balOf = new Map(balances.filter(b => b.year === year).map(b => [b.employeeCode, b])), leavesOf = byPerson(leaves), creditOf = byPerson(credits), quotasOf = byPerson(balances);
   let rows = scope.staff.map(e => {
-    const b = balOf.get(e.code), own = leavesOf.get(e.code) || [], comp = overtime.compBalance(overtime.creditsOf(creditOf.get(e.code) || []), overtime.debitsOf(own), today());
+    const b = balOf.get(e.code), own = leavesOf.get(e.code) || [], comp = overtime.compBalance(overtime.creditsOf(creditOf.get(e.code) || [], overtime.openingOf(quotasOf.get(e.code), e.code)), overtime.debitsOf(own), today());
     return { code: e.code, name: e.name, dept: e.dept, balanceId: b?.id || null, leave: b ? withUpcoming(leave.summarize(b, own, { ...rules, day, today: today() }), own, year) : null, comp: { credited: comp.credited, used: comp.used, left: comp.left, expired: comp.expired } };
   });
   if (STATUS[req.query.status]) rows = rows.filter(STATUS[req.query.status]);
@@ -186,7 +186,7 @@ async function buildReport(req) {
   const units = [...rows.reduce((m, r) => m.set(r.dept, [...(m.get(r.dept) || []), r]), new Map())].map(([dept, list]) => ({ dept, ...add(list) }));
   return { day, year, rows, units, summary: add(rows), depts: scope.depts, companyWide: scope.all, dept: scope.all ? '' : req.freshUser.dept, hoursPerDay: Number(hoConfig?.standardHoursPerDay) || 8, carryUntilMonth: rules.policy.carryUntilMonth };
 }
-const REPORT_COLUMNS = [['Mã NV', 'code'], ['Họ Tên', 'name', 28], ['Đơn Vị', 'dept', 28], ['Phép Năm', 'base'], ['Thâm Niên', 'senior'], ['Cộng Thêm', 'extra'], ['Năm Trước Chuyển', 'carry', 18], ['Năm Trước Còn Dùng Được', 'carryLeft', 24], ['Đã Nghỉ', 'taken'], ['Đã Duyệt, Chưa Tới Ngày', 'upcoming', 22], ['Chờ Duyệt', 'pending'], ['Còn Được Đăng Ký', 'available', 18], ['Còn Cả Năm', 'yearLeft'], ['Nghỉ Bù Được Cộng (giờ)', 'credited', 22], ['Nghỉ Bù Đã Đăng Ký (giờ)', 'compUsed', 24], ['Nghỉ Bù Còn Lại (giờ)', 'compLeft', 22], ['Nghỉ Bù Hết Hạn (giờ)', 'compExpired', 22]];
+const REPORT_COLUMNS = [['Mã NV', 'code'], ['Họ Tên', 'name', 28], ['Đơn Vị', 'dept', 28], ['Phép Năm', 'base'], ['Thâm Niên', 'senior'], ['Cộng Thêm', 'extra'], ['Năm Trước Chuyển', 'carry', 18], ['Năm Trước Còn Dùng Được', 'carryLeft', 24], ['Đã Nghỉ', 'taken'], ['Trong Đó Trước Phần Mềm', 'prior', 24], ['Đã Duyệt, Chưa Tới Ngày', 'upcoming', 22], ['Chờ Duyệt', 'pending'], ['Còn Được Đăng Ký', 'available', 18], ['Còn Cả Năm', 'yearLeft'], ['Nghỉ Bù Được Cộng (giờ)', 'credited', 22], ['Nghỉ Bù Đã Đăng Ký (giờ)', 'compUsed', 24], ['Nghỉ Bù Còn Lại (giờ)', 'compLeft', 22], ['Nghỉ Bù Hết Hạn (giờ)', 'compExpired', 22]];
 const UNIT_COLUMNS = [['Đơn Vị', 'dept', 30], ['Số Người', 'people'], ['Phép Cả Năm + Chuyển', 'entitled', 22], ['Đã Nghỉ', 'taken'], ['Đã Duyệt, Chưa Tới Ngày', 'upcoming', 22], ['Chờ Duyệt', 'pending'], ['Còn Được Đăng Ký', 'available', 18], ['Còn Cả Năm', 'yearLeft'], ['Nghỉ Bù Đã Đăng Ký (giờ)', 'compUsed', 24], ['Nghỉ Bù Còn Lại (giờ)', 'compLeft', 22]];
 router.get('/report', reportOnly, exportLimiter, wrap('/report', async (req, res) => {
   const d = await buildReport(req);
@@ -294,7 +294,7 @@ router.post('/parse', manageOnly, uploadRateLimiter, async (req, res) => {
     const auto = await autoTotals(items.filter(i => !have.has(i.employeeCode)).map(i => i.employeeCode), year, policy), changes = [], profiles = await getAppDataValue('employeeProfiles'); let same = 0;
     for (const item of items) {
       try {
-        const plan = planItem(item, have.get(item.employeeCode), auto(item.employeeCode)), e = info.get(item.employeeCode);
+        const plan = planItem(item, have.get(item.employeeCode), auto(item.employeeCode), balances.filter(b => b.employeeCode === item.employeeCode && b.year !== year)), e = info.get(item.employeeCode);
         if (plan) attendance.assertMayEditOwn(req.freshUser, e.code, profiles, 'phép'); // chỉ báo khi dòng của mình có thay đổi
         if (plan) changes.push({ row: item.row, employeeCode: e.code, name: e.name, dept: e.dept, note: item.note, isNew: !have.has(e.code), ...plan }); else same++;
       } catch (err) { errors.push({ row: item.row, message: `${item.employeeCode}: ${err.message}` }); }
@@ -310,32 +310,41 @@ router.post('/import', manageOnly, wrap('/import', async (req, res) => {
   const list = items.map(it => {
     const employeeCode = String(it?.employeeCode || ''), after = {}, before = {};
     if (!known.has(employeeCode)) throw new HttpError(400, `Mã NV "${employeeCode.slice(0, 40)}" không phải nhân viên đang làm`);
-    for (const [k, label] of FIELDS) {
+    for (const [k, label, max] of FIELDS) {
       if (it?.after?.[k] === undefined) continue;
       const v = it.after[k];
-      if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > MAX_DAYS) throw new HttpError(400, `${employeeCode}: ${label} không hợp lệ`);
+      if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > max) throw new HttpError(400, `${employeeCode}: ${label} không hợp lệ`);
       after[k] = v; before[k] = it.before?.[k] ?? null;
     }
     if (!Object.keys(after).length) throw new HttpError(400, `${employeeCode}: không có số nào thay đổi`);
     return { employeeCode, after, before, note: String(it.note || '').trim().slice(0, 200) };
   });
   if (new Set(list.map(x => x.employeeCode)).size !== list.length) throw new HttpError(400, 'Có Mã NV bị trùng, vui lòng chọn lại file');
-  const profiles = await getAppDataValue('employeeProfiles'), skipped = [], done = [], moved = 'số phép vừa có người thay đổi, vui lòng up lại', current = (b, k) => b[k] ?? (k === 'carryDays' ? null : 0);
+  const profiles = await getAppDataValue('employeeProfiles'), skipped = [], done = [], moved = 'số phép vừa có người thay đổi, vui lòng up lại', now = today();
+  const compMonths = overtime.resolveConfig(await getAppDataValue('overtimeConfig')).compMonths, stamp = { day: now, expiresOn: compMonths > 0 ? overtime.addMonths(now, compMonths) : null };
+  const allLeaves = list.some(x => x.after.compOpening !== undefined) ? await getAllForCollection('leaveRequests') : [], allCredits = allLeaves.length ? await queryOvertime({ statuses: ['SETTLED'], settlement: 'COMP', allowMissing: true }) : [];
+  // Hạ số giờ còn tồn xuống dưới số nhân viên đã đăng ký nghỉ bù thì không ghi.
+  const overused = (code, own, next) => {
+    const mine = allCredits.filter(r => r.employeeCode === code), debits = overtime.debitsOf(allLeaves.filter(l => l.employeeCode === code)), short = (bs) => overtime.compBalance(overtime.creditsOf(mine, overtime.openingOf(bs, code)), debits, now).shortfall;
+    return short([...own.filter(b => b.year !== year), next]) > short(own);
+  };
   for (const it of list) {
     let own = false; try { own = attendance.assertMayEditOwn(user, it.employeeCode, profiles, 'phép'); } catch (err) { skipped.push({ employeeCode: it.employeeCode, reason: err.message }); continue; }
     const entry = { at: attendance.nowVN(), by: user.username, note: it.note, before: it.before, after: it.after };
     // Cùng khoá với tạo quỹ phép bằng tay (lib/createValidation.js leaveBalances.getLockKey).
     const result = await withAppLock(`leave_balance:${it.employeeCode}:${year}`, async () => {
-      const found = (await getAllForCollection('leaveBalances')).find(b => b.employeeCode === it.employeeCode && b.year === year);
+      const own = (await getAllForCollection('leaveBalances')).filter(b => b.employeeCode === it.employeeCode), found = own.find(b => b.year === year);
+      if (it.after.compOpening > 0 && own.some(b => b.year !== year && b.compOpening?.hours > 0)) return 'giờ nghỉ bù còn tồn đã khai ở file phép năm khác';
+      if (it.after.compOpening !== undefined && found && overused(it.employeeCode, own, applyAfter(found, it.after, stamp))) return 'nhân viên đã đăng ký nghỉ bù nhiều hơn số giờ còn tồn mới';
       if (!found) {
         if (it.after.totalDays === undefined) return moved;
-        await createForCollection('leaveBalances', () => ({ ...attendance.defaultLeaveBalance(it.employeeCode, year, it.after.totalDays), baseDays: policy.baseDays, ...it.after, changes: [entry] }));
+        await createForCollection('leaveBalances', () => ({ ...applyAfter({ ...attendance.defaultLeaveBalance(it.employeeCode, year, it.after.totalDays), baseDays: policy.baseDays }, it.after, stamp), changes: [entry] }));
         return null;
       }
       let same = true;
       await withLockedRecordForCollection('leaveBalances', found.id, (b) => {
-        same = Object.keys(it.after).every(k => current(b, k) === it.before[k]);
-        return same ? { ...b, ...it.after, ...(it.after.totalDays !== undefined ? { baseDays: policy.baseDays } : {}), changes: [...(b.changes || []), entry].slice(-20), updatedAt: entry.at } : b;
+        same = Object.keys(it.after).every(k => currentOf(b, k) === it.before[k]);
+        return same ? { ...applyAfter(b, it.after, stamp), ...(it.after.totalDays !== undefined ? { baseDays: policy.baseDays } : {}), changes: [...(b.changes || []), entry].slice(-20), updatedAt: entry.at } : b;
       });
       return same ? null : moved;
     });

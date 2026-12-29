@@ -140,5 +140,39 @@ const avail = (b, l, day, o) => al.summarize(b, l, { ...ctx(o), day }).available
       NOW = new RealDate(2028, 0, 2).getTime(); await job(); assert.strictEqual(of('BL1', 2028).carryDays, 11); assert.strictEqual(of('BL2', 2028).carryDays, 0); of('BL1', 2028).carryDays = 3; await job(); assert.strictEqual(of('BL1', 2028).carryDays, 3); assert.strictEqual(al.carryFrom(bal(), [], ctx({ carryMax: 5 })), 5); assert.strictEqual(al.carryFrom(bal(), [], ctx({ carryOver: false })), null);
     } finally { NOW = real; }
   });
+  // v33.47: công ty dùng phần mềm giữa năm, khai phép đã nghỉ và giờ nghỉ bù còn tồn bằng file.
+  const x47 = async (rows, year = 2027) => { const wb = new ExcelJS.Workbook(), ws = wb.addWorksheet('x'); ws.addRow(['Mã NV', 'Họ Tên', 'Đơn Vị', `Phép Cả Năm ${year}`, `Cộng Thêm ${year}`, `Năm Trước Chuyển ${year}`, `Đã Nghỉ Trước Phần Mềm ${year}`, 'Giờ Nghỉ Bù Còn Tồn', 'Lý Do']); rows.forEach(r => ws.addRow(r)); const f = new FormData(); f.append('file', new Blob([await wb.xlsx.writeBuffer()]), 'phep.xlsx'); return f; };
+  const up = async (rows, year = 2027) => { const d = (await api(HR, 'POST', `/parse?year=${year}`, await x47(rows, year))).body, r = d.changes?.length ? (await api(HR, 'POST', '/import', { year, items: d.changes })).body : null; return { d, r }; };
+  const quota = (c, y = 2027) => col.leaveBalances.find(b => b.employeeCode === c && b.year === y);
+  await test('v33.47: đã nghỉ trước phần mềm trừ vào phép còn, dùng phép năm trước trước, chặn duyệt vượt quỹ', () => {
+    const att = require('../lib/attendance'), s = al.summarize(bal({ priorUsed: 2 }), [], ctx()); assert.deepStrictEqual([s.used, s.prior, s.available, s.yearLeft], [2, 2, 1, 10]);
+    const c = al.summarize(bal({ priorUsed: 2, carryDays: 3 }), [], { ...ctx(), day: '2027-04-10' }); assert.deepStrictEqual([c.available, c.carryExpired, c.yearLeft], [4, 1, 12]);
+    const m = al.summarize(bal({ priorUsed: 2, usedDays: 1 }), [lv('2027-03-01', '2027-03-01', 1)], ctx()); assert.deepStrictEqual([m.used, m.available, m.yearLeft], [3, 0, 9], 'đơn trên phần mềm cộng riêng');
+    assert.match(ask(bal({ priorUsed: 2 }), [], lv('2027-03-22', '2027-03-23', 2)), /chỉ còn 1 ngày/); assert.strictEqual(ask(bal({ priorUsed: 2 }), [], lv('2027-03-22', '2027-03-22', 1)), 1);
+    const b = bal({ priorUsed: 11 }); assert.strictEqual(att.deductLeaveBalance(b, 1, 12).usedDays, 1); assert.throws(() => att.deductLeaveBalance(b, 2, 12), /đã dùng 11\/12 ngày/); assert.strictEqual(att.deductLeaveBalance(b, 1, 12).priorUsed, 11);
+    assert.strictEqual(al.carryFrom(bal({ priorUsed: 2 }), [], { policy: P, publicHolidays: [] }) ?? 'năm đầu chưa tự chuyển', 10);
+  });
+  await test('v33.47: up hai cột mới, ghi lịch sử, up lại không cộng dồn, ô trống giữ nguyên, ghi 0 thì xoá', async () => {
+    col.leaveBalances = [bal({ usedDays: 1 }), bal({ id: 2, employeeCode: 'BL2' })]; const { d, r } = await up([['BL1', '', '', '', '', '', 2, 16, 'Trước phần mềm'], ['BL2', '', '', '', '', '', '0,5', '7,5']]);
+    assert.deepStrictEqual([d.errors, r.changed, r.skipped], [[], 2, []]); const q = quota('BL1'); assert.deepStrictEqual([q.totalDays, q.usedDays, q.priorUsed, q.compOpening], [12, 1, 2, { hours: 16, day: '2027-03-15', expiresOn: '2027-06-15' }]); assert.deepStrictEqual([quota('BL2').priorUsed, quota('BL2').compOpening.hours], [0.5, 7.5]); assert.strictEqual(q.changes.length, 1);
+    const same = await up([['BL1', '', '', '', '', '', 2, 16]]); assert.deepStrictEqual([same.d.changes.length, same.d.same], [0, 1]);
+    const real = NOW; try { NOW = new RealDate(2027, 3, 20, 10, 0).getTime(); assert.strictEqual((await up([['BL1', '', '', '', '', '', '', 12]])).r.changed, 1); } finally { NOW = real; } assert.deepStrictEqual([quota('BL1').priorUsed, quota('BL1').compOpening], [2, { hours: 12, day: '2027-03-15', expiresOn: '2027-06-15' }], 'giữ hạn cũ');
+    assert.strictEqual((await up([['BL1', '', '', '', '', '', 0, 0]])).r.changed, 1); assert.deepStrictEqual([quota('BL1').priorUsed, 'compOpening' in quota('BL1')], [0, false]);
+  });
+  await test('v33.47: không hết hạn khi cấu hình 0 tháng; giới hạn từng cột; mẫu cũ vẫn nhận; mẫu tải về up lại được', async () => {
+    col.leaveBalances = ['BL1', 'BL2', 'BL3', 'BL4'].map((c, i) => bal({ id: i + 1, employeeCode: c })); w.appData.overtimeConfig = { compMonths: 0 }; try { await up([['BL1', '', '', '', '', '', '', 8]]); assert.strictEqual(quota('BL1').compOpening.expiresOn, null); } finally { delete w.appData.overtimeConfig; }
+    const e = (await up([['BL1', '', '', '', '', '', 61], ['BL2', '', '', '', '', '', '', 501], ['BL3', '', '', '', '', '', -1], ['BL4', '', '', '', '', '', '', 200]])).d; assert.deepStrictEqual([e.errors.map(x => x.row), e.changes.map(c => c.employeeCode)], [[2, 3, 4], ['BL4']]);
+    const old = (await api(HR, 'POST', '/parse?year=2027', await xlsx([['BL2', '', '', '', 1, '', 'Thâm niên']]))).body; assert.deepStrictEqual([old.errors, old.changes[0].after, old.changes[0].note], [[], { extraDays: 1 }, 'Thâm niên']);
+    const f = new FormData(); f.append('file', new Blob([(await api(HR, 'GET', '/template?year=2027')).body]), 'mau.xlsx'); const t = (await api(HR, 'POST', '/parse?year=2027', f)).body; assert.deepStrictEqual([t.errors, t.changes], [[], []]);
+  });
+  await test('v33.47: giờ còn tồn chỉ khai một năm; không hạ dưới số đã đăng ký nghỉ bù; gọi thẳng cũng bị chặn', async () => {
+    col.leaveBalances = [bal(), bal({ id: 2, year: 2028 })]; await up([['BL1', '', '', '', '', '', '', 16]]); const y = (await up([['BL1', '', '', '', '', '', '', 8]], 2028)).d; assert.match(y.errors[0].message, /đã khai ở file phép năm 2027 \(16 giờ\)/);
+    const force = (await api(HR, 'POST', '/import', { year: 2028, items: [{ employeeCode: 'BL1', before: { compOpening: 0 }, after: { compOpening: 8 } }] })).body; assert.strictEqual(force.changed, 0); assert.match(JSON.stringify(force.skipped), /năm khác/);
+    col.leaveRequests = [lv('2027-03-22', '2027-03-22', 1, 'PENDING', { leaveType: 'COMP', compHours: 8 })]; const low = await up([['BL1', '', '', '', '', '', '', 4]]); assert.strictEqual(low.r.changed, 0); assert.match(JSON.stringify(low.r.skipped), /đã đăng ký nghỉ bù nhiều hơn/); assert.strictEqual(quota('BL1').compOpening.hours, 16);
+    assert.strictEqual((await up([['BL1', '', '', '', '', '', '', 8]])).r.changed, 1);
+  });
+  await test('v33.47: báo cáo và trang của nhân viên cộng cả hai số', async () => {
+    col.leaveBalances = [bal()]; await up([['BL1', '', '', '', '', '', 2, 16]]); const me = [(await api(NV, 'GET', '/mine')).body, (await api(NV, 'GET', '/form')).body], row = (await api(HR, 'GET', '/report')).body.rows.find(r => r.employeeCode === 'BL1' || r.code === 'BL1'); assert.match(JSON.stringify(me), /"prior":2/); assert.match(JSON.stringify(me), /"compLeft":16/); assert.match(JSON.stringify(row), /"prior":2/); assert.match(JSON.stringify(row), /"left":16|16/);
+  });
   console.log(`==== ${ok}/${ok + bad} scenario(s) passed ====`); server.close(); process.exit(bad ? 1 : 0);
 })();

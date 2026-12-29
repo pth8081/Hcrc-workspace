@@ -7129,7 +7129,7 @@ async function loadLeaveDayData(leave) {
 }
 // Tăng số giờ nghỉ bù của đơn: quỹ phải còn đủ vào ngày nghỉ, như lúc nộp (lib/createValidation.js leaveRequests).
 async function assertCompEnough(leave, hours) {
-  const ot = require('../lib/overtime'), credits = ot.creditsOf(await queryOvertime({ employeeCodes: [leave.employeeCode], settlement: 'COMP', allowMissing: true })), debits = ot.debitsOf((await getAllForCollection('leaveRequests')).filter(l => l.employeeCode === leave.employeeCode)), day = attendance.localDateStr(new Date());
+  const ot = require('../lib/overtime'), credits = ot.creditsOf(await queryOvertime({ employeeCodes: [leave.employeeCode], settlement: 'COMP', allowMissing: true }), ot.openingOf(await getAllForCollection('leaveBalances'), leave.employeeCode)), debits = ot.debitsOf((await getAllForCollection('leaveRequests')).filter(l => l.employeeCode === leave.employeeCode)), day = attendance.localDateStr(new Date());
   if (ot.compBalance(credits, debits.map(d => (d.id === leave.id ? { ...d, hours } : d)), day).shortfall > ot.compBalance(credits, debits, day).shortfall) throw new HttpError(409, `Quỹ nghỉ bù không đủ ${String(hours).replace('.', ',')} giờ cho đơn này`);
 }
 // Các ngày của đơn để Nhân Sự xem và chọn lại trước khi duyệt.
@@ -7309,7 +7309,7 @@ router.post('/leaveBalances/:id/adjust', async (req, res) => {
       own = attendance.assertMayEditOwn(freshUser, item.employeeCode, profiles, 'phép');
       if (item.totalDays !== totalDays) item.baseDays = policy.baseDays; // số mới theo quy định hiện hành: phần vượt phép cơ bản là thâm niên
       item.totalDays = totalDays;
-      for (const [k, label] of [['extraDays', 'Số ngày cộng thêm'], ['carryDays', 'Phép năm trước chuyển sang']]) {
+      for (const [k, label] of [['extraDays', 'Số ngày cộng thêm'], ['carryDays', 'Phép năm trước chuyển sang'], ['priorUsed', 'Số ngày đã nghỉ trước khi dùng phần mềm']]) {
         if (req.body?.[k] === undefined || req.body[k] === null) continue;
         const n = Number(req.body[k]);
         if (req.body[k] === '' || !Number.isFinite(n) || n < 0 || n > 60) throw new HttpError(400, `${label} phải từ 0 đến 60`);

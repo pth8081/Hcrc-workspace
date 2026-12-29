@@ -939,10 +939,10 @@ function applyCancelLeaveRequest(request, actorUsername) {
 // TRONG khoá bản ghi leaveBalances (withLockedRecordForCollection, xem routes/records.js) nên việc chặn
 // ở đây là ATOMIC — điểm gác THẬT duy nhất, không chỉ dựa vào 1 lượt kiểm tra sơ bộ trước đó.
 function deductLeaveBalance(balance, daysCount) {
-  const usedDays = round4((balance.usedDays || 0) + daysCount);
+  const usedDays = round4((balance.usedDays || 0) + daysCount), prior = require('./annualLeave').priorOf(balance); // prior: đã nghỉ trước khi dùng phần mềm
   const limit = (balance.totalDays || 0) + (balance.extraDays || 0) + require('./annualLeave').otDaysOf(balance) + (balance.carryDays || 0); // gồm phép cộng thêm và phép năm trước chuyển sang
-  if (usedDays > limit + 0.01) {
-    throw new HttpError(409, `Duyệt đơn này sẽ vượt quá quỹ phép năm còn lại (đã dùng ${balance.usedDays || 0}/${limit} ngày, đơn này xin thêm ${daysCount} ngày) — kiểm tra lại các đơn khác đang chờ duyệt của nhân viên này trước khi duyệt tiếp.`);
+  if (usedDays + prior > limit + 0.01) {
+    throw new HttpError(409, `Duyệt đơn này sẽ vượt quá quỹ phép năm còn lại (đã dùng ${round4((balance.usedDays || 0) + prior)}/${limit} ngày, đơn này xin thêm ${daysCount} ngày) — kiểm tra lại các đơn khác đang chờ duyệt của nhân viên này trước khi duyệt tiếp.`);
   }
   return Object.assign({}, balance, { usedDays, updatedAt: nowVN() });
 }
