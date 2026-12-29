@@ -105,7 +105,7 @@ router.post('/forms/:id/:act(open|close)', wrap('/forms/open', async (req, res) 
 router.get('/forms/:id/qr', wrap('/forms/qr', async (req, res) => { const f = await store.getById('form', idOf(req)); if (!f) throw new HttpError(404, 'Không tìm thấy form'); res.json({ link: linkOf(req, f), qr: await QRCode.toDataURL(linkOf(req, f), { width: 640, margin: 2 }) }); }));
 
 // ===== Yêu cầu của ứng viên =====
-const shown = ({ cleanup, ...r }) => r; // phần ghi nhớ để xoá nốt chỉ dùng ở máy chủ
+const shown = ({ cleanup, notify, ...r }) => r; // phần ghi nhớ để làm nốt chỉ dùng ở máy chủ
 router.get('/requests', wrap('/requests', async (req, res) => { const [open, done] = await Promise.all([store.list('request', { status: ['WAIT', 'VERIFY'], limit: 2000, oldest: true }), store.list('request', { status: ['DONE', 'REJECTED'], limit: 1000 })]); res.json({ rows: [...open, ...done].map(shown), config: await S.config(), today: R.vnDay() }); }));
 // Chi tiết để đối chiếu: hồ sơ của yêu cầu, hoặc các hồ sơ cùng số điện thoại khi ứng viên mất mã.
 router.get('/requests/:id', wrap('/requests', async (req, res) => {

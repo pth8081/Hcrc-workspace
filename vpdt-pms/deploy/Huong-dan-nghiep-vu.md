@@ -15836,6 +15836,15 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.55 — Vá trước khi mở form tuyển dụng ra internet
+
+- **Yêu Cầu Của Ứng Viên**: yêu cầu có nội dung lạ gửi từ trang công khai bị từ chối, không còn làm hỏng danh sách của Tuyển dụng.
+- **Máy chủ**: một yêu cầu gửi dữ liệu sai kiểu chỉ báo lỗi cho chính yêu cầu đó, không còn làm khởi động lại tiến trình. Áp dụng cho mọi chức năng.
+- **Mã kiểm tra** (trang ứng tuyển, đăng nhập): số được vẽ bằng nét, máy không đọc thẳng ra được. Gửi dồn từ cùng một dải mạng IPv6 được tính chung.
+- **Giới thiệu ứng viên**: số điện thoại tối đa 100 ký tự, không nhận dấu < và >. Tạo hồ sơ lỗi thì nhật ký đồng ý vừa ghi được xoá thông tin cá nhân.
+- **Xoá hồ sơ**: máy chủ tắt giữa chừng thì hệ thống tự báo ứng viên và dọn file nốt trong khoảng một giờ. File CV chưa xoá được thì email nói rõ, không ghi là đã xoá.
+- **Triển khai**: copy code, `pm2 restart`. Không cần SQL mới, không đổi `.env`. Nên lên bản này trước khi công bố link ứng tuyển.
+
 ## v33.54 — Lệnh thay họ tên ứng viên bằng mã trong Nhật Ký Hệ Thống cũ
 
 - **Vì sao**: trước 33.53, mỗi lần có người giới thiệu ứng viên, Nhật Ký Hệ Thống ghi cả họ tên. Lệnh này thay họ tên bằng mã hồ sơ; không chắc là hồ sơ nào (đã xoá, trùng tên) thì ghi "đã ẩn họ tên", không đoán mã. Từ bản này máy chủ cũng tự ẩn tên nếu trình duyệt còn mở từ bản cũ gửi lên.

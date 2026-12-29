@@ -44,9 +44,11 @@ async function openRequest(t, app, kind, { verified, channel, ip, ua, callNote =
 async function closeLost(t, phones, mine, user, at) {
   for (const phone of phones) if (!(await t.byPhone('application', phone)).length) for (const x of (await t.byPhone('request', phone)).filter(x => !x.ref)) await t.put('request', { ...R.eraseRequest(x, phone), ...(x.status === 'VERIFY' && { status: 'REJECTED', reason: `Hồ sơ đã được xoá theo yêu cầu ${mine.code}`, doneAt: at, by: user.username, byName: user.name || user.username }) });
 }
-async function finishErase(r, email, hadCv, cvLeft) {
-  const sent = await mail.send(email, 'HCRC đã xoá hồ sơ ứng tuyển của bạn', `Chào bạn,\n\nTheo yêu cầu ${r.code}, HCRC đã xoá hồ sơ ${r.ref}${hadCv ? ' và file CV' : ''} vào lúc ${R.showAt(r.doneAt)}.\n\nChúng tôi chỉ giữ mã hồ sơ, thời điểm xác nhận và số điện thoại che bớt để chứng minh đã thực hiện yêu cầu.\n\nĐây là email cuối cùng về hồ sơ này. Địa chỉ email của bạn cũng đã được xoá.\n\nBộ phận Tuyển dụng HCRC`, { status: 'success', badge: 'ĐÃ XOÁ HỒ SƠ' });
-  const saved = await store.tx(async (t) => t.put('request', { ...(await t.get('request', r.id)), mail: sent, cvLeft }));
+// r.notify: địa chỉ email và file còn phải dọn, chỉ giữ tới khi báo xong. Máy chủ tắt giữa chừng thì jobs/recruitRequestReminder.js làm nốt.
+async function finishErase(r) {
+  const { email = '', cv, hadCv } = r.notify || {}, cvLeft = cv === undefined ? !!r.notify?.cvLeft : !(await dropCv(cv));
+  const sent = await mail.send(email, 'HCRC đã xoá hồ sơ ứng tuyển của bạn', `Chào bạn,\n\nTheo yêu cầu ${r.code}, HCRC đã xoá hồ sơ ${r.ref}${hadCv && !cvLeft ? ' và file CV' : ''} vào lúc ${R.showAt(r.doneAt)}.${hadCv && cvLeft ? ' Riêng file CV chưa xoá xong, chúng tôi đang xử lý tiếp.' : ''}\n\nChúng tôi chỉ giữ mã hồ sơ, thời điểm xác nhận và số điện thoại che bớt để chứng minh đã thực hiện yêu cầu.\n\nĐây là email cuối cùng về hồ sơ này. Địa chỉ email của bạn cũng đã được xoá.\n\nBộ phận Tuyển dụng HCRC`, { status: 'success', badge: 'ĐÃ XOÁ HỒ SƠ' });
+  const saved = await store.tx(async (t) => { const { notify, ...x } = await t.get('request', r.id); return t.put('request', { ...x, mail: sent, cvLeft }); });
   // Tin nhắn mẫu cho Tuyển dụng gửi Zalo/SMS: chỉ trả về lần này, không lưu tên.
   return { request: saved, message: sent === 'SENT' ? '' : `HCRC đã xoá hồ sơ ứng tuyển ${r.ref} của bạn lúc ${R.showAt(r.doneAt)} theo yêu cầu ${r.code}. Bộ phận Tuyển dụng HCRC.` };
 }
@@ -56,19 +58,37 @@ async function eraseNow(requestId, user) {
   const first = await store.getById('request', requestId), referral = require('./recruitReferral'); if (first?.source === 'REFERRAL') { if (first.kind !== 'ERASE' || first.status !== 'WAIT') throw new HttpError(409, 'Yêu cầu này không ở bước chờ xoá, vui lòng tải lại'); return referral.erase(first, user); }
   const held = await store.getByCode('application', first?.ref), phones = []; for (const p of [held?.phone, ...(held?.oldPhones || [])].filter(Boolean)) if (!(await referral.byPhone(p)).length) phones.push(p); // số còn hồ sơ giới thiệu thì giữ yêu cầu mất mã lại để xử lý tiếp
   const at = now(); let email = '', cv = '';
-  const r = await store.tx(async (t) => {
+  return finishErase(await store.tx(async (t) => {
     const req = await t.get('request', requestId); if (!req) throw new HttpError(404, 'Không tìm thấy yêu cầu');
     if (req.kind !== 'ERASE' || req.status !== 'WAIT') throw new HttpError(409, 'Yêu cầu này không ở bước chờ xoá, vui lòng tải lại');
     const app = await t.getByCode('application', req.ref); if (!app || app.stop !== 'ERASE_PENDING') throw new HttpError(409, 'Hồ sơ đã đổi trạng thái, vui lòng tải lại');
     email = app.answers?.email || ''; cv = app.cv?.url || '';
     for (const c of await t.byRef('consent', app.code)) await t.put('consent', R.eraseConsent(c));
     let mine = null;
-    for (const x of await t.byRef('request', app.code)) { const y = R.eraseRequest(x, app.phone); if (x.id === requestId) mine = Object.assign(y, { status: 'DONE', doneAt: at, by: user.username, byName: user.name || user.username, hadCv: !!cv }); await t.put('request', y); }
+    for (const x of await t.byRef('request', app.code)) { const y = R.eraseRequest(x, app.phone); if (x.id === requestId) mine = Object.assign(y, { status: 'DONE', doneAt: at, by: user.username, byName: user.name || user.username, hadCv: !!cv, notify: { email, cv, hadCv: !!cv, claimedAt: at, tries: 1 } }); await t.put('request', y); }
     await t.put('application', R.eraseApp(app, user, at));
     await closeLost(t, phones, mine, user, at);
     return mine;
-  });
-  return finishErase(r, email, !!cv, !(await dropCv(cv)));
+  }));
+}
+// Hồ sơ đã xoá nhưng máy chủ tắt trước khi báo ứng viên hoặc dọn xong file: làm nốt.
+async function finishLeftovers(nowMs = Date.now()) {
+  const waiting = (r) => r?.notify && nowMs - Date.parse(r.notify.claimedAt || r.doneAt) > 10 * 60e3; let n = 0;
+  for (const { id, code } of (await store.list('request', { status: ['DONE'], limit: 1000 })).filter(waiting)) try {
+    // Nhận việc trước khi gửi để hai tiến trình không cùng gửi. Quá 3 lần thì thôi: bỏ địa chỉ email, ghi là chưa báo được để Tuyển dụng nhắn thay.
+    const r = await store.tx(async (t) => {
+      const cur = await t.get('request', id); if (!waiting(cur)) return null; const { notify, ...x } = cur;
+      if (notify.tries >= 3) { await t.put('request', { ...x, mail: x.mail || 'FAILED', cvLeft: notify.cvLeft || !!notify.cv }); return null; }
+      return t.put('request', { ...cur, notify: { ...notify, tries: (notify.tries || 1) + 1, claimedAt: new Date(nowMs).toISOString() } });
+    });
+    if (r) { await finishErase(r); n++; }
+  } catch (err) { console.error(`⛔ [Tuyển dụng] Chưa báo nốt được yêu cầu ${code}:`, err.message); }
+  return n;
+}
+// Tạo hồ sơ giới thiệu không thành: dòng nhật ký đồng ý vừa ghi không gắn với hồ sơ nào, xoá thông tin cá nhân trong đó.
+// Chỉ xoá khi chắc chắn không hồ sơ nào đang dùng mã đó: CSDL có thể đã lưu xong mà phản hồi bị đứt.
+async function dropReferralConsents(all) {
+  const used = new Set((await require('./recordStore').getAllForCollection('recruitmentReferrals')).map(x => x.consentCode)), codes = all.filter(c => c && !used.has(c)); if (codes.length) await store.tx(async (t) => { for (const code of codes) { const c = await t.getByCode('consent', code); if (c && !c.erased) await t.put('consent', R.eraseConsent(c)); } });
 }
 async function rejectRequest(requestId, reason, user) {
   let email = ''; const at = now(); if (!reason) throw new HttpError(400, 'Vui lòng ghi lý do');
@@ -89,4 +109,4 @@ async function rejectRequest(requestId, reason, user) {
   const saved = await store.tx(async (t) => t.put('request', { ...(await t.get('request', requestId)), mail: sent }));
   return { request: saved, message: sent === 'SENT' || !r.ref ? '' : `HCRC chưa thực hiện yêu cầu ${r.code} về hồ sơ ${r.ref}. Lý do: ${reason}. Bộ phận Tuyển dụng HCRC.` };
 }
-module.exports = { UPLOAD_DIR, dropCv, now, activePolicy, config, numbered, addConsent, openRequest, eraseNow, rejectRequest, referralPolicy, addReferralConsent, closeLost, finishErase };
+module.exports = { UPLOAD_DIR, dropCv, now, activePolicy, config, numbered, addConsent, openRequest, eraseNow, rejectRequest, referralPolicy, addReferralConsent, closeLost, finishErase, finishLeftovers, dropReferralConsents };

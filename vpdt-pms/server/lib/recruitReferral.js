@@ -15,7 +15,12 @@ const byPhone = async (phone) => (await all()).filter(x => x.stop !== 'ERASED' &
 
 const mark = (id, stop) => rec.withLockedRecordForCollection(COL, id, (it) => { if (it.stop !== 'ERASED') { if (stop) it.stop = stop; else delete it.stop; } return it; });
 // Ghi, từ chối, xoá, mở yêu cầu của cùng một hồ sơ phải xếp hàng: hai kho không chung giao dịch nên hai người bấm cùng lúc có thể làm lệch nhau.
-const alone = (id, fn) => rec.withAppLock(`recruit_referral:${id}`, fn);
+// Xếp hàng trong tiến trình trước, rồi mới xin khoá chung: nhiều người cùng chờ một hồ sơ không được giữ hết kết nối CSDL. Hàm bên trong KHÔNG gọi lại alone().
+const queue = new Map();
+function alone(id, fn) {
+  const run = (queue.get(id) || Promise.resolve()).then(() => rec.withAppLock(`recruit_referral:${id}`, fn, { timeoutMs: 10000 })), tail = run.then(() => {}, () => {});
+  queue.set(id, tail); tail.then(() => { if (queue.get(id) === tail) queue.delete(id); }); return run;
+}
 const open = (id, kind, o) => alone(id, () => openNow(id, kind, o));
 // Xoá: ghi yêu cầu trước rồi mới ẩn hồ sơ, không bao giờ có hồ sơ bị ẩn mà không có yêu cầu; ẩn lỗi thì bấm lại hoặc mở yêu cầu là làm nốt (heal).
 // Rút đồng ý: ẩn hồ sơ trước rồi mới ghi "đã xong", để không ai tưởng đã dừng mà ứng viên vẫn bị liên hệ.
@@ -56,11 +61,11 @@ async function eraseNow(request, user) {
   const r = await store.tx(async (t) => {
     const cur = await t.get('request', request.id); if (cur?.status !== 'WAIT') throw new HttpError(409, 'Yêu cầu này đã xử lý xong, vui lòng tải lại');
     for (const c of await t.byRef('consent', cur.ref)) if (!c.erased) await t.put('consent', R.eraseConsent(c));
-    let mine = null; for (const q of await t.byRef('request', cur.ref)) { const y = R.eraseRequest(q); if (q.id === cur.id) mine = Object.assign(y, { status: 'DONE', doneAt: at, by: user.username, byName: user.name || user.username, hadCv: todo.hadCv }); await t.put('request', y); }
+    let mine = null; for (const q of await t.byRef('request', cur.ref)) { const y = R.eraseRequest(q); if (q.id === cur.id) mine = Object.assign(y, { status: 'DONE', doneAt: at, by: user.username, byName: user.name || user.username, hadCv: todo.hadCv, notify: { email: todo.email, hadCv: todo.hadCv, cvLeft: kept.length > 0, claimedAt: at, tries: 1 } }); await t.put('request', y); }
     await S.closeLost(t, lost, mine, user, at); return mine;
   });
-  return [r, todo.email, todo.hadCv, kept.length > 0];
+  return r;
 }
-const erase = async (request, user) => S.finishErase(...await alone(request.referralId, () => eraseNow(request, user))); // gửi email ngoài khoá
+const erase = async (request, user) => S.finishErase(await alone(request.referralId, () => eraseNow(request, user))); // gửi email ngoài khoá
 const restore = (request) => rec.withLockedRecordForCollection(COL, request.referralId, (it) => { if (it.stop === 'ERASE_PENDING') { if (request.prevStop) it.stop = request.prevStop; else delete it.stop; } return it; });
 module.exports = { alone, heal, emailOf, phonesOf, card, one, byPhone, open, erase, restore };
