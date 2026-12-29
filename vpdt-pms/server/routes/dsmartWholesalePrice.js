@@ -26,7 +26,7 @@ const express = require('express');
 const multer = require('multer');
 const { requireAuth, blockIfMustChangePassword } = require('../lib/auth');
 const { hasModuleAccessServer } = require('../lib/recordViewScope');
-const { getAllForCollection, createForCollection, withLockedRecordForCollection, withAppLock, queryDedicatedRecords } = require('../lib/recordStore');
+const { getAllForCollection, createForCollection, withLockedRecordForCollection, withAppLock } = require('../lib/recordStore');
 const {
   getSanitizedConfig, saveConfig, getAutoDeleteConfig, saveAutoDeleteConfig, getAutoApplyConfig, saveAutoApplyConfig,
   getRawConfig, decryptSecret, getExternalApiConfig, savePriceOperationMode, saveExternalApiConfig
@@ -55,6 +55,7 @@ const { isSchedulerInstance } = require('../lib/clusterInstance');
 // mới (lib/dsmartPriceApplyQueueStore.js) — xem chú thích đầy đủ tại sql/schema.sql ngay trên CREATE TABLE
 // dbo.DsmartPriceApplyQueue.
 const { processDsmartPriceApplyRow } = require('../lib/dsmartPriceApplyRowProcessor');
+const { scanEntries, getEntry, findPairEntries } = require('../lib/dsmartPriceEntryStore');
 const applyQueueStore = require('../lib/dsmartPriceApplyQueueStore');
 
 const router = express.Router();
@@ -801,21 +802,20 @@ router.get('/template', async (req, res) => {
 // ===================== Đọc danh sách (chỉ dữ liệu tự nộp qua tính năng này) =====================
 router.get('/entries', async (req, res) => {
   try {
-    const entries = await getAllForCollection('dsmartWholesalePriceEntries');
-    res.json({ ok: true, items: entries });
+    // Không gửi history (chiếm gần hết dung lượng, màn này không dùng). Máy khách tự sắp xếp theo createdAt.
+    const items = [];
+    await scanEntries({}, ({ history, ...e }) => items.push(e));
+    res.json({ ok: true, items });
   } catch (err) { sendCatchError(res, err, 'GET /api/dsmart-price/entries'); }
 });
 
 // Lịch Sử Thao Tác — GỘP (flatten) mảng history của TỪNG bản ghi thành 1 danh sách phẳng, mới nhất trước.
 router.get('/history', async (req, res) => {
   try {
-    const entries = await getAllForCollection('dsmartWholesalePriceEntries');
     const rows = [];
-    for (const e of entries) {
-      for (const h of (e.history || [])) {
-        rows.push({ ...h, entryId: e.id, custId: e.custId, skuId: e.skuId });
-      }
-    }
+    await scanEntries({}, (e) => {
+      for (const { storeResults, ...h } of (e.history || [])) rows.push({ ...h, entryId: e.id, custId: e.custId, skuId: e.skuId });
+    });
     rows.sort((a, b) => new Date(b.at) - new Date(a.at));
     res.json({ ok: true, items: rows });
   } catch (err) { sendCatchError(res, err, 'GET /api/dsmart-price/history'); }
@@ -924,6 +924,21 @@ const priceFileUpload = multer({
   }
 });
 
+// Giá đang hiệu lực của đúng các cặp khách và hàng có trong file. File lớn thì quét một lượt theo lô, chỉ giữ cặp cần.
+async function loadActiveForPreview(rows) {
+  const pairs = new Map(rows.filter(r => r.custId && r.skuId).map(r => [`${r.custId}|${r.skuId}`, r]));
+  const out = [];
+  if (pairs.size > 300) {
+    await scanEntries({ Status: 'ACTIVE' }, e => { if (pairs.has(`${e.custId}|${e.skuId}`)) out.push(e); });
+    return out;
+  }
+  const list = [...pairs.values()];
+  for (let i = 0; i < list.length; i += 5) {
+    (await Promise.all(list.slice(i, i + 5).map(r => findPairEntries(String(r.custId), String(r.skuId), 'ACTIVE')))).forEach(x => out.push(...x));
+  }
+  return out;
+}
+
 router.post('/preview', uploadRateLimiter, (req, res) => {
   priceFileUpload.single('file')(req, res, async (err) => {
     if (err instanceof multer.MulterError) {
@@ -934,7 +949,7 @@ router.post('/preview', uploadRateLimiter, (req, res) => {
     if (!req.file) return res.status(400).json({ error: 'Thiếu tệp cần tải lên' });
     try {
       const { rows } = await parseWholesalePriceFile(req.file.buffer);
-      const { items: existingActive } = await queryDedicatedRecords('dsmartWholesalePriceEntries', { where: { Status: 'ACTIVE' } });
+      const existingActive = await loadActiveForPreview(rows);
       // Tra DEALER + SKU_DEF NGAY ở bước xem trước (12/2026, theo yêu cầu người dùng: "nên kt mã ncc và mã
       // hàng trong review thay vì khi ấn ghi") — cả 2 trước nay CHỈ được tra ở bước ghi thật
       // insertWholesalePrice() (Mã Khách B2B qua validateDealerExists(), Mã Sản Phẩm qua
@@ -1603,7 +1618,7 @@ router.patch('/entries/:id', async (req, res) => {
     // "Lên Lịch Áp Giá" đang dùng — nên có thể đụng độ (race) với 1 request /apply/job khác CÙNG lúc ghi
     // đè đúng cặp CUST_ID/SKU_ID này (hiếm nhưng cùng loại lỗi vừa vá ở jobs/dsmartAutoDeleteExpiredPrices.js).
     // Vá: đọc trước CUST_ID/SKU_ID (không đổi qua Sửa) để giành ĐÚNG khoá chung, rồi mới khoá record-id.
-    const peek = (await getAllForCollection('dsmartWholesalePriceEntries')).find(x => x.id === id);
+    const peek = await getEntry(id);
     if (!peek) throw new HttpError(404, 'Không tìm thấy hồ sơ');
     let storeResults, storeFanOutError;
     const updated = await withAppLock(`dsmartWholesalePrice:${peek.custId}:${peek.skuId}`, () => withLockedRecordForCollection('dsmartWholesalePriceEntries', id, async (item) => {
@@ -1655,7 +1670,7 @@ router.post('/entries/:id/cancel-schedule', async (req, res) => {
     // thái NGAY TRONG khoá trước khi ghi, nhưng vẫn cần route này giành ĐÚNG khoá đó để job phải CHỜ, không
     // xen vào giữa job đang xử lý). Vá: đọc trước CUST_ID/SKU_ID để giành ĐÚNG khoá chung, rồi mới khoá
     // record-id — cùng khuôn PATCH /entries/:id và POST /entries/:id/delete ở trên.
-    const peek = (await getAllForCollection('dsmartWholesalePriceEntries')).find(x => x.id === id);
+    const peek = await getEntry(id);
     if (!peek) throw new HttpError(404, 'Không tìm thấy hồ sơ');
     const updated = await withAppLock(`dsmartWholesalePrice:${peek.custId}:${peek.skuId}`, () => withLockedRecordForCollection('dsmartWholesalePriceEntries', id, async (item) => {
       if (item.status !== 'SCHEDULED') throw new HttpError(409, 'Dòng này không còn ở trạng thái "Đã Lên Lịch" (có thể đã được áp dụng hoặc đã hủy trước đó).');
@@ -1678,7 +1693,7 @@ router.post('/entries/:id/delete', async (req, res) => {
     // Khoá theo cặp (CUST_ID, SKU_ID) TRƯỚC khi khoá record-id — cùng lý do đã vá ở PATCH /entries/:id và
     // jobs/dsmartAutoDeleteExpiredPrices.js ngay trên (tránh race với /apply/job Lên Lịch cùng chạm đúng
     // cặp này).
-    const peek = (await getAllForCollection('dsmartWholesalePriceEntries')).find(x => x.id === id);
+    const peek = await getEntry(id);
     if (!peek) throw new HttpError(404, 'Không tìm thấy hồ sơ');
     let storeResults, storeFanOutError;
     const updated = await withAppLock(`dsmartWholesalePrice:${peek.custId}:${peek.skuId}`, () => withLockedRecordForCollection('dsmartWholesalePriceEntries', id, async (item) => {

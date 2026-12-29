@@ -840,7 +840,9 @@ async function getAllDedicatedRecords(collection) {
 // nguyên SAU khi đọc, trên tập đã được SQL thu hẹp trước thay vì trên nguyên cả collection. Vì vậy hàm
 // này AN TOÀN dùng ngay (không đổi hành vi phân quyền hiện có), chỉ đổi hiệu năng: bớt số dòng phải tải
 // + JSON.parse ở Node khi caller đã biết trước sẽ chỉ cần 1 khoảng dept/thời gian cụ thể (VD Báo Cáo).
-async function queryDedicatedRecords(collection, { where = {}, dateFrom, dateTo, page, pageSize } = {}) {
+// v33.41 — bảng lớn: where nhận thêm Id (khoá chính); unordered bỏ ORDER BY (SQL khỏi sắp xếp cả khối Payload);
+// afterId + limit đọc từng lô theo khoá chính.
+async function queryDedicatedRecords(collection, { where = {}, dateFrom, dateTo, page, pageSize, unordered, afterId, limit } = {}) {
   const cfg = DEDICATED_TABLES[collection];
   const table = dedicatedTableName(collection);
   const pool = await getPool();
@@ -848,7 +850,7 @@ async function queryDedicatedRecords(collection, { where = {}, dateFrom, dateTo,
   const conditions = [];
   for (const [col, value] of Object.entries(where)) {
     if (value == null) continue;
-    const def = cfg.columns[col];
+    const def = col === 'Id' ? { sqlType: () => sql.BigInt } : cfg.columns[col];
     if (!def) continue; // KHÔNG khai báo trong schema -> bỏ qua âm thầm, không đoán mò/không lỗi 500
     const paramName = 'w_' + col;
     req.input(paramName, def.sqlType(), value);
@@ -862,10 +864,17 @@ async function queryDedicatedRecords(collection, { where = {}, dateFrom, dateTo,
     req.input('dateTo', sql.DateTime2(3), new Date(dateTo));
     conditions.push('CreatedAt <= @dateTo');
   }
+  if (limit != null) {
+    req.input('afterId', sql.BigInt, afterId || 0);
+    req.input('limit', sql.Int, limit);
+    conditions.push('Id > @afterId');
+    const batch = await req.query(`SELECT TOP (@limit) Payload FROM ${table} WHERE ${conditions.join(' AND ')} ORDER BY Id`);
+    return { items: batch.recordset.map(toRecord), total: batch.recordset.length };
+  }
   const whereSql = conditions.length ? ` WHERE ${conditions.join(' AND ')}` : '';
 
   if (page == null || pageSize == null) {
-    const result = await req.query(`SELECT Payload FROM ${table}${whereSql} ORDER BY CreatedAt DESC, Id DESC`);
+    const result = await req.query(`SELECT Payload FROM ${table}${whereSql}${unordered ? '' : ' ORDER BY CreatedAt DESC, Id DESC'}`);
     return { items: result.recordset.map(toRecord), total: result.recordset.length };
   }
 

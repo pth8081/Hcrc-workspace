@@ -15835,6 +15835,21 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.41 — Giá Bán Buôn: hết báo lỗi oan khi CSDL chậm (29/12/2026)
+
+- **Hiện tượng**: up giá báo "Giá ĐÃ ghi vào DSmart Trung Tâm nhưng ứng dụng chưa lưu được… Timeout 15000ms", kết quả 0 dòng thành công. Giá thật ra đã vào
+  DSmart; chỗ hỏng là bước ứng dụng lưu lại để theo dõi, vì CSDL của ứng dụng bị nghẽn.
+- **Tự thử lại**: sau khi DSmart đã nhận giá, bước lưu tự thử lại tối đa 3 lần nữa (cách 2, 5, 15 giây), không ghi thành hai dòng. Chỉ khi cả 4 lần đều hỏng mới báo
+  lỗi, và Nhật Ký Lỗi ghi rõ hỏng ở bước nào. Áp dụng cả cho giá đã lên lịch và tự xoá giá hết hạn.
+- **Bớt đọc cả bảng theo dõi** (hàng chục nghìn dòng, hơn 100 MB): gõ ô lọc và sang trang ở Quản Lý Giá, Lịch Sử không tải lại nữa; mở màn đọc từng lô nhỏ; xem trước
+  file, sửa, xoá, huỷ lịch và job thử lại siêu thị chỉ đọc đúng dòng cần dùng.
+- **Tự xoá giá hết hạn** đọc bảng khi sang ngày mới, vừa qua giờ đã đặt, khi lượt trước lỗi, còn lại 60 phút một lần (trước là 10 phút). Vì vậy nếu sửa ngày kết thúc
+  về hôm nay sau giờ xoá thì giá được xoá chậm nhất sau 60 phút.
+- Muốn xem người khác vừa up gì thì bấm 🔄 Làm Mới.
+
+**Triển khai**: copy code rồi `pm2 restart`. Không thêm SQL, không đổi `.env`. **Up lại** các dòng đã báo lỗi này để ứng dụng theo dõi và tự xoá khi hết hạn; bỏ dòng nào đã
+đổi giá sau đó.
+
 ## v33.40 — Thanh Toán và Ngân Sách: chặn trả vượt, người khác xác nhận chi (29/12/2026)
 
 **Thanh Toán**

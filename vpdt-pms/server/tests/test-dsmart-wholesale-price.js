@@ -1645,14 +1645,18 @@ async function main() {
     const recordStoreStub = require('../lib/recordStore');
     const originalQuery = recordStoreStub.queryDedicatedRecords;
     let callCount = 0;
+    let nested = false; // các lần đọc của lượt ghi đè chen ngang không tính cho job
     recordStoreStub.queryDedicatedRecords = async (c, opts) => {
+      if (nested) return originalQuery(c, opts);
       callCount++;
       const isFirst = callCount === 1;
       const snapshot = await originalQuery(c, opts);
       if (c === 'dsmartWholesalePriceEntries' && isFirst) {
         // Lần gọi ĐẦU TIÊN = snapshot `due` ban đầu của job — NGAY SAU khi job "cầm" snapshot này (nhưng
         // trước khi giành khoá), mô phỏng 1 thao tác khác ghi đè ĐÚNG cặp RACE1/SKR1 (giá MỚI = 999).
+        nested = true;
         await apiPost('/apply', { rows: [{ custId: 'RACE1', skuId: 'SKR1', price: 999, frDate: today, toDate: '2099-12-31' }] });
+        nested = false;
       }
       return snapshot;
     };

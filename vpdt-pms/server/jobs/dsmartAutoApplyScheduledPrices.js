@@ -16,6 +16,7 @@
 const { insertWholesalePrice, preValidateCustIdsForExternalApi, DsmartConfigError } = require('../lib/dsmartSqlClient');
 const { getAutoApplyConfig } = require('../lib/dsmartPriceConfigStore');
 const { withLockedRecordForCollection, withAppLock, queryDedicatedRecords } = require('../lib/recordStore');
+const { markOverwritten, trackWithRetry } = require('../lib/dsmartPriceEntryStore');
 const { insertSystemLog } = require('../lib/systemLogStore');
 // Email thông báo Áp Giá thành công + hàng đợi tự động thử lại (12/2026, theo yêu cầu người dùng — xem
 // chú thích đầy đủ ở lib/dsmartPriceNotify.js/lib/dsmartStoreFanOutRetryStore.js). GỘP 1 email DUY NHẤT
@@ -57,7 +58,7 @@ async function runDsmartAutoApplyScheduledPrices() {
     // những dòng SCHEDULED — đổi sang lọc ĐÚNG ở SQL theo Status (đã có index
     // IX_DsmartWholesalePriceEntries_Status, sql/schema.sql), chỉ tải đúng các dòng ĐANG chờ lên lịch
     // (thường rất ít so với tổng lịch sử), không ảnh hưởng gì tới dueForAutoApply() lọc tiếp theo FrDate.
-    const { items } = await queryDedicatedRecords('dsmartWholesalePriceEntries', { where: { Status: 'SCHEDULED' } });
+    const { items } = await queryDedicatedRecords('dsmartWholesalePriceEntries', { where: { Status: 'SCHEDULED' }, unordered: true });
     entries = items;
   } catch (err) {
     console.error('⛔ jobs/dsmartAutoApplyScheduledPrices: không đọc được danh sách giá —', err.message);
@@ -100,7 +101,7 @@ async function runDsmartAutoApplyScheduledPrices() {
         // SCHEDULED đến hạn trong lượt chạy — chỉ để tìm lại ĐÚNG 1 dòng theo id. Lọc ở SQL theo CustId+SkuId
         // (đã có index IX_DsmartWholesalePriceEntries_Cust_Sku) — thường chỉ 1-2 dòng, rồi mới .find() theo id
         // trong tập nhỏ đó (KHÔNG lọc thêm Status ở SQL vì cần đọc đúng trạng thái HIỆN TẠI, kể cả đã bị huỷ).
-        const { items: freshListForPair } = await queryDedicatedRecords('dsmartWholesalePriceEntries', { where: { CustId: e.custId, SkuId: e.skuId } });
+        const { items: freshListForPair } = await queryDedicatedRecords('dsmartWholesalePriceEntries', { where: { CustId: e.custId, SkuId: e.skuId }, unordered: true });
         const fresh = freshListForPair.find(x => x.id === e.id);
         if (!fresh || fresh.status !== 'SCHEDULED' || !dueForAutoApply(fresh, now, cfg)) return false;
         // targetStoreIds (12/2026): tái dùng đúng danh sách siêu thị đã ĐÓNG BĂNG lúc "Thêm Giá Mới"/tick
@@ -115,27 +116,12 @@ async function runDsmartAutoApplyScheduledPrices() {
         // dsmartWholesalePrice.js::POST /apply) — tránh mirror có nhiều entry ACTIVE cùng trỏ 1 dòng
         // CSPRICE thật.
         if (wasOverwrite) {
-          // LỖI HIỆU NĂNG ĐÃ VÁ (12/2026, cùng đợt vá /apply — xem chú thích đầy đủ tại nhánh wasOverwrite
-          // ở routes/dsmartWholesalePrice.js::POST /apply) — lọc ĐÚNG ở SQL theo CustId+SkuId+Status thay
-          // vì tải nguyên bảng mỗi lần ghi đè.
-          const { items: staleList } = await queryDedicatedRecords('dsmartWholesalePriceEntries', {
-            where: { CustId: fresh.custId, SkuId: fresh.skuId, Status: 'ACTIVE' }
+          await markOverwritten(fresh.custId, fresh.skuId, {
+            actor: null, at: nowIso,
+            note: 'Bị ghi đè tự động bởi 1 dòng khác (Lên Lịch Áp Giá hoặc Thêm Giá Mới) cho cùng Mã Khách B2B/Mã Sản Phẩm (CSPRICE chỉ cho phép 1 dòng/cặp)'
           });
-          for (const stale of staleList) {
-            await withLockedRecordForCollection('dsmartWholesalePriceEntries', stale.id, (item) => {
-              if (item.status !== 'ACTIVE') return item;
-              return {
-                ...item, status: 'DELETED', deletedBy: null, deletedAt: nowIso,
-                history: [...(item.history || []), {
-                  action: 'DELETE', mode: 'AUTO_OVERWRITTEN', actor: null, at: nowIso,
-                  oldPrice: item.price, oldFrDate: item.frDate, oldToDate: item.toDate,
-                  note: 'Bị ghi đè tự động bởi 1 dòng khác (Lên Lịch Áp Giá hoặc Thêm Giá Mới) cho cùng Mã Khách B2B/Mã Sản Phẩm (CSPRICE chỉ cho phép 1 dòng/cặp)'
-                }]
-              };
-            });
-          }
         }
-        await withLockedRecordForCollection('dsmartWholesalePriceEntries', fresh.id, (item) => {
+        await trackWithRetry(`ghi nhận đã áp giá ${fresh.custId}/${fresh.skuId}`, () => withLockedRecordForCollection('dsmartWholesalePriceEntries', fresh.id, (item) => {
           if (item.status !== 'SCHEDULED') return item; // đã bị hủy/xử lý bởi thao tác khác trong lúc job đang chạy
           return {
             ...item, dsmartKey, status: 'ACTIVE', appliedAt: nowIso, lastAutoApplyError: null, lastAutoApplyAt: null,
@@ -145,7 +131,7 @@ async function runDsmartAutoApplyScheduledPrices() {
               note: 'Tự động áp dụng đúng Ngày Bắt Đầu đã lên lịch'
             }]
           };
-        });
+        }));
         if (storeFanOutError || (storeResults || []).some(r => !r.ok)) {
           const failCount = (storeResults || []).filter(r => !r.ok).length;
           errorDetails.push(`${fresh.custId}/${fresh.skuId}: áp dụng HO thành công nhưng ${storeFanOutError ? 'không đọc được danh sách siêu thị' : `${failCount} siêu thị fan-out lỗi`}`);

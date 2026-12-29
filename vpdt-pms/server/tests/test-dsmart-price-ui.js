@@ -87,6 +87,7 @@ async function main() {
     window.fetch = async (url, opts) => {
       const u = String(url);
       const method = (opts && opts.method) || 'GET';
+      if (u === '/api/dsmart-price/entries' || u === '/api/dsmart-price/history') window.__bigReads = (window.__bigReads || 0) + 1;
       if (u === '/api/dsmart-price/entries') return { ok: true, status: 200, json: async () => ({ ok: true, items: entries }) };
       if (u === '/api/dsmart-price/history') return { ok: true, status: 200, json: async () => ({ ok: true, items: history }) };
       // 📊 Báo Cáo Cài Đặt Giá (12/2026) — mock tối giản cho GET /apply-stats + /apply-logs (query string
@@ -366,10 +367,13 @@ async function main() {
   check('Dòng ACTIVE có nút "✏️ Sửa"', mgText.includes('Sửa'));
 
   // Bỏ tick "Chỉ hiện Đã hết hạn" -> hiện lại dòng còn hiệu lực lâu, kiểm tra badge "Đang áp dụng"
+  const bigReadsBefore = await page.evaluate(() => window.__bigReads);
   await page.uncheck('#dsmartPriceMgOnlyExpired');
   await page.waitForTimeout(100);
   mgText = await page.textContent('#dsmartPriceEntriesBody');
   check('Bỏ tick "Chỉ hiện Đã hết hạn" -> hiện lại dòng còn hiệu lực lâu (240000000005)', mgText.includes('240000000005'));
+  await page.evaluate(() => { onDsmartPriceHistoryFilterChange(); goToListPage('dsmartPriceEntries', 1, 'drawDsmartPriceEntries'); });
+  check('v33.41: lọc và sang trang KHÔNG tải lại cả bảng giá', bigReadsBefore > 0 && (await page.evaluate(() => window.__bigReads)) === bigReadsBefore, bigReadsBefore);
   check('Dòng ACTIVE đang trong hiệu lực -> hiện "Đang áp dụng"', mgText.includes('Đang áp dụng'));
 
   // ===== Nút "🗑️ Áp Dụng Xoá Đã Chọn": tự disable + đếm số dòng đã chọn khi KHÔNG có dòng nào hết hạn

@@ -227,9 +227,9 @@ let forceEntriesReadError = false;
 // dbo.DsmartPriceApplyLogs bằng mảng trong bộ nhớ, cùng khuôn ENTRIES ở trên.
 let APPLY_LOGS = [];
 stubModule('lib/recordStore', {
-  getAllForCollection: async (c) => {
+  queryDedicatedRecords: async (c, { where = {} } = {}) => {
     if (forceEntriesReadError) throw new Error('Mô phỏng lỗi đọc mirror (giả lập)');
-    return c === 'dsmartWholesalePriceEntries' ? ENTRIES.slice() : [];
+    return { items: (c === 'dsmartWholesalePriceEntries' ? ENTRIES : []).filter(e => Object.entries(where).every(([k, v]) => e[k.charAt(0).toLowerCase() + k.slice(1)] === v)) };
   },
   // withLockedRecordForCollection()/createForCollection() (12/2026) — bản giả lập ĐƠN GIẢN (không cần
   // mô phỏng khoá thật — chỉ 1 "tiến trình" duy nhất trong test này) — ĐỦ để test đúng logic
