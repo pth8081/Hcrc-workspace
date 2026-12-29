@@ -4,6 +4,7 @@
 // tự GHI ĐÈ nếu ĐÃ có dòng (không báo lỗi trùng khoá), "Sửa" = UPDATE đúng dòng CHƯA xoá, "Xoá" = DELETE
 // thật, "Dùng Lại" (từ dòng đã xoá) = INSERT (hoặc tự ghi đè nếu lúc này đã có dòng khác).
 let _dsmartPriceEntries = [];
+const _dsmartPriceLoadFailed = { entries: false, history: false };
 let _dsmartPriceUploadRows = null;
 let _dsmartPriceUploadFileName = null;
 let _dsmartPriceAddFormCollapsed = true;
@@ -840,6 +841,7 @@ function dsmartPriceEntryStatusBadge(e) {
 // cùng khuôn onUserFilterChange() (module-admin-userstaging.js).
 function onDsmartPriceEntriesFilterChange() {
   resetListPage('dsmartPriceEntries');
+  if (_dsmartPriceLoadFailed.entries) return renderDsmartPriceEntries(); // lần trước tải lỗi: tải lại, không hiện "không có dòng nào"
   drawDsmartPriceEntries();
 }
 async function renderDsmartPriceEntries() {
@@ -848,7 +850,9 @@ async function renderDsmartPriceEntries() {
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Lỗi không xác định');
     _dsmartPriceEntries = data.items || [];
+    _dsmartPriceLoadFailed.entries = false;
   } catch (err) {
+    _dsmartPriceLoadFailed.entries = true;
     document.getElementById('dsmartPriceEntriesBody').innerHTML = `<tr><td colspan="8" class="p-3 text-center text-red-500">⛔ ${escapeHtml(err.message)}</td></tr>`;
     return;
   }
@@ -1024,7 +1028,7 @@ async function cancelDsmartPriceSchedule(id) {
     const res = await fetch(`/api/dsmart-price/entries/${id}/cancel-schedule`, { method: 'POST' });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Lỗi không xác định');
-    await renderDsmartPriceEntries();
+    await Promise.all([renderDsmartPriceEntries(), renderDsmartPriceHistory()]);
   } catch (err) { alert('⛔ ' + err.message); }
 }
 
@@ -1285,6 +1289,7 @@ function dsmartPriceHistoryDetail(h) {
 // riêng cho mục "3. Lịch Sử Thao Tác".
 function onDsmartPriceHistoryFilterChange() {
   resetListPage('dsmartPriceHistory');
+  if (_dsmartPriceLoadFailed.history) return renderDsmartPriceHistory();
   drawDsmartPriceHistory();
 }
 let _dsmartPriceHistoryItems = [];
@@ -1294,7 +1299,9 @@ async function renderDsmartPriceHistory() {
     const data = await res.json();
     if (!res.ok) throw new Error(data.error);
     _dsmartPriceHistoryItems = data.items || [];
+    _dsmartPriceLoadFailed.history = false;
   } catch (err) {
+    _dsmartPriceLoadFailed.history = true;
     document.getElementById('dsmartPriceHistoryBody').innerHTML = `<tr><td colspan="7" class="p-3 text-center text-red-500">⛔ ${escapeHtml(err.message)}</td></tr>`;
     return;
   }

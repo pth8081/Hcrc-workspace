@@ -16,10 +16,10 @@ const RETRY_DELAYS_MS = [2000, 5000, 15000];
 async function scanEntries(where, onItem) {
   let afterId = 0;
   for (;;) {
-    const { items } = await recordStore.queryDedicatedRecords(COLLECTION, { where, afterId, limit: BATCH });
+    const { items, lastId } = await recordStore.queryDedicatedRecords(COLLECTION, { where, afterId, limit: BATCH });
     items.forEach(onItem);
     if (items.length < BATCH) return;
-    afterId = items[items.length - 1].id;
+    afterId = lastId || items[items.length - 1].id;
   }
 }
 
@@ -64,7 +64,8 @@ function saveNewEntry(entry) {
   });
 }
 
-// CSPRICE chỉ giữ một dòng cho mỗi cặp khách và hàng: giá mới ghi đè thì các dòng đang hiệu lực cũ chuyển Đã xoá.
+// CSPRICE chỉ giữ một dòng cho mỗi cặp khách và hàng: có giá mới thì MỌI dòng đang hiệu lực cũ chuyển Đã xoá. Luôn gọi, kể cả
+// khi DSmart báo không ghi đè: dòng cũ có thể đã xoá ở DSmart mà chưa ghi được ở đây, để sót thì job tự xoá sẽ xoá nhầm giá mới.
 function markOverwritten(custId, skuId, { actor, at, note }) {
   return trackWithRetry(`đánh dấu giá cũ ${custId}/${skuId}`, async () => {
     for (const stale of await findPairEntries(custId, skuId, 'ACTIVE')) {

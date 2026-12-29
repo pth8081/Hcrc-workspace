@@ -15841,6 +15841,9 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
   DSmart; chỗ hỏng là bước ứng dụng lưu lại để theo dõi, vì CSDL của ứng dụng bị nghẽn.
 - **Tự thử lại**: sau khi DSmart đã nhận giá, bước lưu tự thử lại tối đa 3 lần nữa (cách 2, 5, 15 giây), không ghi thành hai dòng. Chỉ khi cả 4 lần đều hỏng mới báo
   lỗi, và Nhật Ký Lỗi ghi rõ hỏng ở bước nào. Áp dụng cả cho giá đã lên lịch và tự xoá giá hết hạn.
+- **Không xoá nhầm giá mới**: giá cũ đã xoá ở DSmart mà HWS chưa ghi nhận được, sau đó up giá mới thì trước đây việc tự xoá có thể xoá luôn giá mới. Nay up giá mới
+  luôn đóng các dòng cũ của cùng cặp khách và hàng. Sửa, Xoá tay cũng tự thử lại phần lưu.
+- CSDL chậm tới mức hết lượt thử lại thì hàng đợi up giá nghỉ 1 phút rồi mới chạy tiếp.
 - **Bớt đọc cả bảng theo dõi** (hàng chục nghìn dòng, hơn 100 MB): gõ ô lọc và sang trang ở Quản Lý Giá, Lịch Sử không tải lại nữa; mở màn đọc từng lô nhỏ; xem trước
   file, sửa, xoá, huỷ lịch và job thử lại siêu thị chỉ đọc đúng dòng cần dùng.
 - **Tự xoá giá hết hạn** đọc bảng khi sang ngày mới, vừa qua giờ đã đặt, khi lượt trước lỗi, còn lại 60 phút một lần (trước là 10 phút). Vì vậy nếu sửa ngày kết thúc

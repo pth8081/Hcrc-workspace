@@ -55,7 +55,7 @@ const { isSchedulerInstance } = require('../lib/clusterInstance');
 // mới (lib/dsmartPriceApplyQueueStore.js) — xem chú thích đầy đủ tại sql/schema.sql ngay trên CREATE TABLE
 // dbo.DsmartPriceApplyQueue.
 const { processDsmartPriceApplyRow } = require('../lib/dsmartPriceApplyRowProcessor');
-const { scanEntries, getEntry, findPairEntries } = require('../lib/dsmartPriceEntryStore');
+const { scanEntries, getEntry, findPairEntries, trackWithRetry } = require('../lib/dsmartPriceEntryStore');
 const applyQueueStore = require('../lib/dsmartPriceApplyQueueStore');
 
 const router = express.Router();
@@ -814,7 +814,8 @@ router.get('/history', async (req, res) => {
   try {
     const rows = [];
     await scanEntries({}, (e) => {
-      for (const { storeResults, ...h } of (e.history || [])) rows.push({ ...h, entryId: e.id, custId: e.custId, skuId: e.skuId });
+      // duyệt từ mới tới cũ: hai thao tác cùng mili giây vẫn giữ đúng thứ tự sau khi sắp xếp
+      for (const { storeResults, ...h } of [...(e.history || [])].reverse()) rows.push({ ...h, entryId: e.id, custId: e.custId, skuId: e.skuId });
     });
     rows.sort((a, b) => new Date(b.at) - new Date(a.at));
     res.json({ ok: true, items: rows });
@@ -926,7 +927,7 @@ const priceFileUpload = multer({
 
 // Giá đang hiệu lực của đúng các cặp khách và hàng có trong file. File lớn thì quét một lượt theo lô, chỉ giữ cặp cần.
 async function loadActiveForPreview(rows) {
-  const pairs = new Map(rows.filter(r => r.custId && r.skuId).map(r => [`${r.custId}|${r.skuId}`, r]));
+  const pairs = new Map(rows.filter(r => r.custId && r.skuId && !(r.errors || []).length).map(r => [`${r.custId}|${r.skuId}`, r]));
   const out = [];
   if (pairs.size > 300) {
     await scanEntries({ Status: 'ACTIVE' }, e => { if (pairs.has(`${e.custId}|${e.skuId}`)) out.push(e); });
@@ -1309,6 +1310,7 @@ router.post('/apply', uploadRateLimiter, async (req, res) => {
 // sau chỉ return ngay (hàng đợi mới sẽ được bản ĐANG CHẠY tự thấy ở vòng lặp kế tiếp, không cần 2 bản chạy
 // song song).
 let drainLoopRunning = false;
+const SLOW_DB_PAUSE = { ms: 60000 };
 
 // todayDateOnlyIso() dùng lại hàm đã có ở đầu file (xem phía trên APPLY_ROW_CONCURRENCY).
 
@@ -1384,6 +1386,7 @@ async function runApplyQueueDrainLoop() {
     // này (chỉ reset khi vòng lặp đi vào trạng thái nghỉ rồi được gọi lại từ đầu bởi 1 lượt "Ghi"/lúc khởi
     // động SAU — đủ để tự phục hồi nếu admin đã sửa xong cấu hình kết nối).
     const configErrorJobIds = new Set();
+    let pauseBeforeNextBatch = false;
 
     for (;;) {
       // candidates/items (xem chú thích đầy đủ tại SAME_CUST_ID_CONCURRENCY_WINDOW phía trên) — rút 1 cửa
@@ -1394,6 +1397,11 @@ async function runApplyQueueDrainLoop() {
       // thường, không có rủi ro tranh chấp khoá thật nào để tránh.
       const candidates = await applyQueueStore.listAnyQueueItems(APPLY_ROW_CONCURRENCY * SAME_CUST_ID_CONCURRENCY_WINDOW);
       if (!candidates.length) break;
+      if (pauseBeforeNextBatch) {
+        // CSDL chậm tới mức hết lượt thử lại: nghỉ một lát rồi mới đẩy tiếp giá vào DSmart, tránh cả file hỏng theo.
+        pauseBeforeNextBatch = false;
+        await new Promise(r => setTimeout(r, SLOW_DB_PAUSE.ms));
+      }
       let items = pickDistinctCustRows(candidates);
       if (items.length < APPLY_ROW_CONCURRENCY && candidates.length >= APPLY_ROW_CONCURRENCY * SAME_CUST_ID_CONCURRENCY_WINDOW) {
         // Chỉ để chạy nhanh hơn: đọc rộng lỗi thì dùng các dòng đã có, không làm dừng cả lượt.
@@ -1436,12 +1444,13 @@ async function runApplyQueueDrainLoop() {
           await applyQueueStore.advanceQueueItem(item.id, job.id, { doneRowsDelta: 1, failCountDelta: 1 });
           return;
         }
-        const { isConfigError, ...result } = await processDsmartPriceApplyRow({
+        const { isConfigError, trackingFailed, ...result } = await processDsmartPriceApplyRow({
           r: item.r, schedule: job.schedule, targetStoreIds: job.targetStoreIds, today,
           dupCountByKey: new Map(), preValidatedCustIds, actorUsername: job.actor,
           sourceFileName: job.sourceFileName, sourceAction: job.sourceAction
         });
         if (isConfigError) configErrorJobIds.add(job.id);
+        if (trackingFailed) pauseBeforeNextBatch = true;
         const acc = touchJobAcc(job.id);
         const deltas = { doneRowsDelta: 1 };
         if (result.success) {
@@ -1621,8 +1630,11 @@ router.patch('/entries/:id', async (req, res) => {
     const peek = await getEntry(id);
     if (!peek) throw new HttpError(404, 'Không tìm thấy hồ sơ');
     let storeResults, storeFanOutError;
-    const updated = await withAppLock(`dsmartWholesalePrice:${peek.custId}:${peek.skuId}`, () => withLockedRecordForCollection('dsmartWholesalePriceEntries', id, async (item) => {
-      if (item.status !== 'ACTIVE') throw new HttpError(409, 'Dòng này đã bị xoá khỏi DSmart — không thể sửa, dùng "↩️ Dùng Lại" để tạo dòng mới.');
+    const updated = await withAppLock(`dsmartWholesalePrice:${peek.custId}:${peek.skuId}`, async () => {
+      // Gọi DSmart đúng một lần, rồi chỉ phần lưu mới thử lại khi CSDL bận (khoá theo cặp giữ suốt lượt).
+      const cur = await getEntry(id);
+      if (!cur) throw new HttpError(404, 'Không tìm thấy hồ sơ');
+      if (cur.status !== 'ACTIVE') throw new HttpError(409, 'Dòng này đã bị xoá khỏi DSmart — không thể sửa, dùng "↩️ Dùng Lại" để tạo dòng mới.');
       // Lần 5: khoá chính thật CHỈ gồm CUST_ID+SKU_ID (KHÔNG đổi khi FR_DATE/TO_DATE đổi như giả định Lần 2
       // sai trước đây) — lưu lại khoá trả về chỉ để nhất quán, không còn bắt buộc như trước (xem chú thích
       // đầy đủ tại updateWholesalePrice()/lib/dsmartSqlClient.js).
@@ -1630,14 +1642,14 @@ router.patch('/entries/:id', async (req, res) => {
       // (null = đã chọn "Tất Cả" lúc đó, vẫn linh động theo Enabled hiện tại) — KHÔNG có UI chọn lại ở
       // bước Sửa, tránh "Sửa" vô tình fan-out sang 1 siêu thị CHƯA từng nhận dòng này lúc Thêm (báo lỗi
       // rõ ràng, xem updatePriceOnPool()/lib/dsmartSqlClient.js).
-      const { storeResults: sr, storeFanOutError: sfe, ...newDsmartKey } = await updateWholesalePrice({ dsmartKey: item.dsmartKey, price, frDate, toDate }, item.targetStoreIds);
+      const { storeResults: sr, storeFanOutError: sfe, ...newDsmartKey } = await updateWholesalePrice({ dsmartKey: cur.dsmartKey, price, frDate, toDate }, cur.targetStoreIds);
       storeResults = sr; storeFanOutError = sfe;
       const now = new Date().toISOString();
-      return {
+      return trackWithRetry(`lưu lần sửa giá ${cur.custId}/${cur.skuId}`, () => withLockedRecordForCollection('dsmartWholesalePriceEntries', id, item => ({
         ...item, price, frDate, toDate, dsmartKey: newDsmartKey, updatedBy: req.freshUser.username, updatedAt: now,
         history: [...(item.history || []), { action: 'UPDATE', actor: req.freshUser.username, at: now, oldPrice: item.price, oldFrDate: item.frDate, oldToDate: item.toDate, newPrice: price, newFrDate: frDate, newToDate: toDate, storeResults }]
-      };
-    }));
+      })));
+    });
     logDsmartPrice(req, 'UPDATE_DSMART_PRICE', String(id), `Sửa giá bán buôn DSmart (${updated.custId}/${updated.skuId})`);
 
     // Hàng đợi tự động thử lại (12/2026, người dùng nhắc lại: "cũng như là update giá mới mất mạng vậy")
@@ -1696,17 +1708,19 @@ router.post('/entries/:id/delete', async (req, res) => {
     const peek = await getEntry(id);
     if (!peek) throw new HttpError(404, 'Không tìm thấy hồ sơ');
     let storeResults, storeFanOutError;
-    const updated = await withAppLock(`dsmartWholesalePrice:${peek.custId}:${peek.skuId}`, () => withLockedRecordForCollection('dsmartWholesalePriceEntries', id, async (item) => {
-      if (item.status !== 'ACTIVE') throw new HttpError(409, 'Dòng này đã được xoá trước đó rồi.');
+    const updated = await withAppLock(`dsmartWholesalePrice:${peek.custId}:${peek.skuId}`, async () => {
+      const cur = await getEntry(id);
+      if (!cur) throw new HttpError(404, 'Không tìm thấy hồ sơ');
+      if (cur.status !== 'ACTIVE') throw new HttpError(409, 'Dòng này đã được xoá trước đó rồi.');
       // targetStoreIds: tái dùng đúng danh sách đã chọn lúc Thêm (xem chú thích ở PATCH /entries/:id ở trên).
-      const delResult = await deleteWholesalePrice({ dsmartKey: item.dsmartKey }, item.targetStoreIds);
+      const delResult = await deleteWholesalePrice({ dsmartKey: cur.dsmartKey }, cur.targetStoreIds);
       storeResults = delResult.storeResults; storeFanOutError = delResult.storeFanOutError;
       const now = new Date().toISOString();
-      return {
+      return trackWithRetry(`lưu lần xoá giá ${cur.custId}/${cur.skuId}`, () => withLockedRecordForCollection('dsmartWholesalePriceEntries', id, item => ({
         ...item, status: 'DELETED', deletedBy: req.freshUser.username, deletedAt: now,
         history: [...(item.history || []), { action: 'DELETE', mode: 'MANUAL', actor: req.freshUser.username, at: now, storeResults }]
-      };
-    }));
+      })));
+    });
     logDsmartPrice(req, 'DELETE_DSMART_PRICE', String(id), `Xoá giá bán buôn DSmart (${updated.custId}/${updated.skuId})`);
 
     // Email thông báo Xoá thành công + hàng đợi tự động thử lại (12/2026) — KHÔNG await (không chặn

@@ -66,6 +66,11 @@ const active = () => rows.filter(r => r.Status === 'ACTIVE').map(r => JSON.parse
     const r = await up();
     assert.ok(r.success, r.error); assert.strictEqual(rows.length, 1); assert.strictEqual(r.entryId, rows[0].Id);
   });
+  await test('Dòng cũ còn sót (đã xoá ở DSmart, chưa ghi được ở đây): up giá mới vẫn đóng dòng cũ, không để hai dòng hiệu lực', async () => {
+    reset(); add(1, { p: { toDate: '2026-12-01' } }); overwrite = false;
+    const r = await up(); overwrite = true;
+    assert.ok(r.success, r.error); assert.deepStrictEqual(active(), [9]);
+  });
   await test('CSDL chậm mãi -> báo rõ giá đã vào DSmart, thử đủ 4 lần', async () => {
     reset([{ re: /^INSERT/, times: 99 }]);
     const r = await up();

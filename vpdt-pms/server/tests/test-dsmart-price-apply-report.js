@@ -41,6 +41,7 @@ function collectionArray(c) {
 let nextId = 1;
 stubModule('lib/recordStore', {
   getAllForCollection: async (c) => (collectionArray(c) || []).slice(),
+  queryDedicatedRecords: async (c, { where = {} } = {}) => ({ items: (collectionArray(c) || []).filter(e => Object.entries(where).every(([k, v]) => e[k.charAt(0).toLowerCase() + k.slice(1)] === v)) }),
   createForCollection: async (c, builderFn) => {
     const arr = collectionArray(c);
     if (!arr) throw new Error(`Mock createForCollection(): collection "${c}" chưa được khai báo`);

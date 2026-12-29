@@ -868,8 +868,8 @@ async function queryDedicatedRecords(collection, { where = {}, dateFrom, dateTo,
     req.input('afterId', sql.BigInt, afterId || 0);
     req.input('limit', sql.Int, limit);
     conditions.push('Id > @afterId');
-    const batch = await req.query(`SELECT TOP (@limit) Payload FROM ${table} WHERE ${conditions.join(' AND ')} ORDER BY Id`);
-    return { items: batch.recordset.map(toRecord), total: batch.recordset.length };
+    const batch = await req.query(`SELECT TOP (@limit) Id, Payload FROM ${table} WHERE ${conditions.join(' AND ')} ORDER BY Id`);
+    return { items: batch.recordset.map(toRecord), total: batch.recordset.length, lastId: Number(batch.recordset.at(-1)?.Id) };
   }
   const whereSql = conditions.length ? ` WHERE ${conditions.join(' AND ')}` : '';
 

@@ -1075,6 +1075,26 @@ async function main() {
     assert.strictEqual(res.body.items[0].action, 'UPDATE'); // mới nhất trước
   });
 
+  await test('v33.41 Sửa tay: DSmart nhận rồi mà CSDL ứng dụng chậm -> tự lưu lại, không gọi DSmart lần hai', async () => {
+    CSPRICE = []; ENTRIES = [];
+    await apiPost('/apply', { rows: [{ custId: 'A1', skuId: 'S1', price: 100, frDate: '2026-01-01', toDate: '2026-01-31' }] });
+    const recordStoreStub = require('../lib/recordStore'), client = require('../lib/dsmartSqlClient');
+    require('../lib/dsmartPriceEntryStore').RETRY_DELAYS_MS.splice(0, 3, 1, 1, 1);
+    const original = recordStoreStub.withLockedRecordForCollection;
+    let failed = 0;
+    recordStoreStub.withLockedRecordForCollection = async (c, id, fn, o) => {
+      if (!failed++) throw Object.assign(new Error('Timeout: Request failed to complete in 15000ms'), { code: 'ETIMEOUT' });
+      return original(c, id, fn, o);
+    };
+    try {
+      const res = await apiPatch(`/entries/${ENTRIES[0].id}`, { price: 110, frDate: '2026-01-01', toDate: '2026-02-28' });
+      assert.strictEqual(res.status, 200, JSON.stringify(res.body));
+      assert.strictEqual(ENTRIES[0].toDate, '2026-02-28');
+      assert.strictEqual(ENTRIES[0].history.length, 2);
+      assert.ok(client);
+    } finally { recordStoreStub.withLockedRecordForCollection = original; }
+  });
+
   // ===== Job tự động xoá =====
   await test('jobs/dsmartAutoDeleteExpiredPrices: tắt autoDeleteEnabled -> không làm gì', async () => {
     CSPRICE = []; ENTRIES = [];

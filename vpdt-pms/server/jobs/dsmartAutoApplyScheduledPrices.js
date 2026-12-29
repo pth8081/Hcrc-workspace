@@ -115,12 +115,10 @@ async function runDsmartAutoApplyScheduledPrices() {
         // DSmart. Đánh dấu DELETED MỌI entry mirror ACTIVE khác cho đúng cặp này (cùng logic routes/
         // dsmartWholesalePrice.js::POST /apply) — tránh mirror có nhiều entry ACTIVE cùng trỏ 1 dòng
         // CSPRICE thật.
-        if (wasOverwrite) {
-          await markOverwritten(fresh.custId, fresh.skuId, {
-            actor: null, at: nowIso,
-            note: 'Bị ghi đè tự động bởi 1 dòng khác (Lên Lịch Áp Giá hoặc Thêm Giá Mới) cho cùng Mã Khách B2B/Mã Sản Phẩm (CSPRICE chỉ cho phép 1 dòng/cặp)'
-          });
-        }
+        await markOverwritten(fresh.custId, fresh.skuId, {
+          actor: null, at: nowIso,
+          note: 'Bị ghi đè tự động bởi 1 dòng khác (Lên Lịch Áp Giá hoặc Thêm Giá Mới) cho cùng Mã Khách B2B/Mã Sản Phẩm (CSPRICE chỉ cho phép 1 dòng/cặp)'
+        });
         await trackWithRetry(`ghi nhận đã áp giá ${fresh.custId}/${fresh.skuId}`, () => withLockedRecordForCollection('dsmartWholesalePriceEntries', fresh.id, (item) => {
           if (item.status !== 'SCHEDULED') return item; // đã bị hủy/xử lý bởi thao tác khác trong lúc job đang chạy
           return {
