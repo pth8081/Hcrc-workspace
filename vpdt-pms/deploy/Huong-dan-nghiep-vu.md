@@ -15836,6 +15836,12 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.50 — Nhật Ký Sự Kiện KPI: tìm tên và lọc phòng ban
+
+- **Đánh Giá KPI → Quản Lý → Nhật Ký Sự Kiện**: có ô tìm theo tên hoặc mã nhân viên, gõ không dấu vẫn ra, và ô lọc phòng ban, siêu thị kèm số người. Ô lọc chỉ hiện khi người xem quản lý từ hai phòng ban trở lên.
+- **Khi đang lọc**: ghi mã, đổi tháng vẫn giữ nội dung lọc, bấm Bỏ Lọc để xem lại tất cả. Xuất File vẫn xuất đủ mọi nhân viên, mã khen thưởng chờ phê duyệt vẫn hiện đủ.
+- **Triển khai**: copy code, `pm2 restart`. Không cần chạy `sql/schema.sql` nếu đã lên 33.42.
+
 ## v33.49 — Onboarding: sửa ngày vào làm thì hạn công việc và hợp đồng nháp đi theo
 
 - **Sửa Quy Trình, đổi Ngày Vào Làm**: hệ thống tính lại ngày dự kiến hết thử việc (cộng 60 ngày) và hạn của các việc chưa làm. Việc đã hoàn thành hoặc bỏ qua giữ nguyên. Việc đang báo quá hạn mà hạn mới chưa tới thì về chưa làm và được nhắc lại đúng hạn. Offboarding đổi ngày nghỉ việc cũng vậy.

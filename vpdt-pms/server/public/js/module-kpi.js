@@ -219,7 +219,26 @@ async function decideKprReward(id, action) {
 const KPR_WEEKDAY = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
 // Màu một mã trên bảng: đỏ là trừ, xanh là cộng, vàng là khen thưởng chờ duyệt, xám gạch ngang là không duyệt.
 const kprPill = (e) => (e.sign < 0 ? 'bg-red-600 text-white' : e.status === 'PENDING' ? 'bg-amber-300 text-amber-950' : e.status === 'REJECT' ? 'bg-gray-200 text-gray-600 line-through' : 'bg-green-700 text-white');
-function kprGrid() {
+// v33.50: tìm theo tên, mã và lọc phòng ban/siêu thị. Chỉ lọc dòng đang xem; tổng trừ cộng, Xuất File và mã chờ duyệt không đổi.
+const kprEvNorm = (s) => stripVnDiacritics(String(s || '')).toLowerCase();
+function kprEvPeople() {
+  const f = kpr.evFind, words = kprEvNorm(f.q).split(/\s+/).filter(Boolean);
+  return kpr.data.people.filter(p => (!f.dept || p.dept === f.dept) && (!words.length || words.every(w => kprEvNorm(`${p.name} ${p.code}`).includes(w))));
+}
+const kprEvCount = () => { const n = kprEvPeople().length, all = kpr.data.people.length; return n === all ? `${all} nhân viên` : `Đang xem ${n}/${all} nhân viên`; };
+// Gõ tới đâu chỉ vẽ lại các dòng, ô đang gõ giữ nguyên con trỏ.
+function setKprEvFind(k, v) {
+  kpr.evFind[k] = String(v ?? ''); const box = kprEl('kprGridBox'); box.querySelector('tbody').innerHTML = kprGrid(true); box.scrollTop = 0;
+  kprEl('kprEvCount').textContent = kprEvCount(); kprEl('kprEvClear').classList.toggle('hidden', !kpr.evFind.q.trim() && !kpr.evFind.dept);
+}
+function clearKprEvFind() { kpr.evFind = { q: '', dept: '' }; kprDraw(); }
+function kprEvFilterBar() {
+  const f = kpr.evFind, count = new Map(); kpr.data.people.forEach(p => { if (p.dept) count.set(p.dept, (count.get(p.dept) || 0) + 1); }); if (f.dept && !count.has(f.dept)) f.dept = ''; // tháng khác không còn phòng này
+  const depts = [...count].sort((a, b) => a[0].localeCompare(b[0], 'vi')), cls = 'border border-gray-400 rounded px-2 py-1.5 bg-white';
+  return `<div class="flex flex-wrap items-center gap-2"><input type="search" value="${kprH(f.q)}" data-op-input="setKprEvFind" data-arg0="q" data-arg-value="1" placeholder="Tìm tên hoặc mã nhân viên" aria-label="Tìm tên hoặc mã nhân viên" autocomplete="off" class="${cls} w-full sm:w-64">${depts.length > 1 ? `<select data-op-change="setKprEvFind" data-arg0="dept" data-arg-value="1" aria-label="Lọc phòng ban, siêu thị" class="${cls} max-w-full"><option value="">Tất cả phòng ban, siêu thị</option>${depts.map(([x, n]) => `<option value="${kprH(x)}" ${x === f.dept ? 'selected' : ''}>${kprH(x)} (${n})</option>`).join('')}</select>` : ''}<button type="button" id="kprEvClear" data-op="clearKprEvFind" class="${KPR_BTN} ${f.q.trim() || f.dept ? '' : 'hidden'}">Bỏ Lọc</button><span id="kprEvCount" role="status" class="font-semibold text-slate-700">${kprEvCount()}</span></div>`;
+}
+function kprGrid(rowsOnly) {
+  kpr.evFind ||= { q: '', dept: '' }; const bar = rowsOnly ? '' : kprEvFilterBar(); // chạy trước để bỏ phòng ban không còn trong tháng
   const d = kpr.data, by = new Map(); d.events.forEach(e => { const k = `${e.employeeCode}|${e.date}`; if (!by.has(k)) by.set(k, []); by.get(k).push(e); });
   const first = d.days.filter(x => !x.startsWith(kpr.evMonth)).length, day = new Map(d.days.map(x => [x, new Date(`${x}T00:00:00`).getDay()])), off = (x) => [0, 6].includes(day.get(x)), line = 'border-r border-b border-slate-300';
   const head = 'border-r border-b border-slate-500 bg-slate-700 text-white', sumCol = 'min-w-[48px] w-12 md:sticky';
@@ -229,13 +248,16 @@ function kprGrid() {
     return `<td class="${line} p-0 text-center align-middle ${bg}"><button type="button" data-op="openKprEvent" data-arg0="${kprArg(p.code)}" data-arg1="${x}" aria-label="${kprH(p.name)} ngày ${formatDateVN(x)}" title="${kprH(l.length ? l.map(e => `${e.code} ${e.sign < 0 ? '−' : '+'}${kprPct(e.percent)}${e.status === 'PENDING' ? ' (chờ duyệt)' : e.status === 'REJECT' ? ' (không duyệt)' : ''}: ${e.note}`).join('\n') : `Ghi sự kiện ngày ${formatDateVN(x)}`)}" class="group w-full min-w-[32px] md:min-w-[24px] min-h-[44px] px-px flex flex-col items-center justify-center gap-0.5 hover:bg-teal-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-700">${l.map(e => `<span class="block rounded px-1 py-0.5 text-[11px] leading-none font-bold ${kprPill(e)}">${kprH(e.code)}</span>`).join('') || '<span aria-hidden="true" class="text-teal-700 font-bold opacity-0 group-hover:opacity-100">+</span>'}</button></td>`;
   };
   const row = (p, n) => { const own = d.events.filter(e => e.employeeCode === p.code), a = kprSumOf(own, -1), b = kprSumOf(own, 1), bg = n % 2 ? 'bg-slate-50' : 'bg-white'; return `<tr><th scope="row" class="${line} border-l px-2 py-1.5 text-left font-normal sticky left-0 z-10 ${bg}"><b class="text-[13px] text-slate-900">${kprH(p.name)}</b>${p.locked ? ' <span title="Quản lý đã chấm phiếu tháng này, nhật ký đã khoá">🔒</span>' : ''}<span class="block text-slate-600">${[p.code, p.jobTitle].filter(Boolean).map(kprH).join(' · ')}</span></th>${d.days.map(x => cell(p, x, n)).join('')}<td class="${line} ${sumCol} right-12 z-10 text-center font-bold ${a ? 'bg-red-100 text-red-800' : `${bg} text-slate-500`}">${a ? `−${kprPct(a)}` : '–'}</td><td class="${line} ${sumCol} right-0 z-10 text-center font-bold ${b ? 'bg-green-100 text-green-800' : `${bg} text-slate-500`}">${b ? `+${kprPct(b)}` : '–'}</td></tr>`; };
+  const rows = kprEvPeople().map(row).join('') || `<tr><td colspan="${d.days.length + 3}" class="${line} border-l p-4 text-center text-slate-600">${d.people.length ? 'Không có nhân viên nào khớp với nội dung đang lọc' : 'Chưa có nhân viên nào thuộc quyền đánh giá của bạn'}</td></tr>`;
+  if (rowsOnly) return rows;
   const legend = [['bg-red-600', 'Trừ điểm'], ['bg-green-700', 'Cộng điểm'], ['bg-amber-300', 'Khen thưởng chờ duyệt'], ['', 'Không duyệt'], ['bg-slate-200 border border-slate-300', 'Thứ 7, Chủ nhật'], ['bg-teal-700', 'Hôm nay']];
   return `<div class="flex flex-wrap items-center justify-between gap-2"><div class="flex flex-wrap items-center gap-2">${kprMonthSelect(kpr.evMonth)}<b class="text-slate-800">${kprEventRange()}</b></div><div class="flex flex-wrap gap-2"><label class="${KPR_BTN} cursor-pointer">📤 Nhập File<input type="file" accept=".xlsx" class="hidden" data-op-change="onKprEventFile" data-arg-event="0"></label>${kprBtn('exportKprEvents', '📥 Xuất File')}</div></div>
   <p class="text-slate-700">Bấm vào ô ngày của nhân viên để ghi mã sự kiện. Muốn ghi nhiều: bấm Xuất File, sửa ở trang "Danh sách" rồi Nhập File.</p>
   ${kprRewardQueue(d)}
+  ${d.people.length ? bar : ''}
   <div class="flex flex-wrap gap-x-4 gap-y-1 text-slate-700">${legend.map(([c, t]) => `<span class="inline-flex items-center gap-1.5">${c ? `<span aria-hidden="true" class="inline-block w-3.5 h-3.5 rounded ${c}"></span>` : '<span aria-hidden="true" class="rounded px-1 py-0.5 text-[11px] leading-none font-bold bg-gray-200 text-gray-600 line-through">m1</span>'}${t}</span>`).join('')}</div>
   <div id="kprGridBox" class="isolate overflow-auto max-h-[72vh] border-t border-slate-300 rounded"><table class="no-cell-border border-separate border-spacing-0 w-full"><thead class="sticky top-0 z-20"><tr><th rowspan="2" class="${head} px-2 text-left min-w-[150px] sticky left-0 z-30">Họ Tên</th><th colspan="${first}" class="${head} p-1.5">Tháng ${kprMonthText(kprAddMonth(kpr.evMonth, -1))}</th><th colspan="${d.days.length - first}" class="${head} p-1.5">Tháng ${kprMonthText(kpr.evMonth)}</th><th rowspan="2" class="${head} ${sumCol} right-12 z-30">Trừ</th><th rowspan="2" class="${head} ${sumCol} right-0 z-30">Cộng</th></tr><tr>${d.days.map(x => `<th class="border-r border-b border-slate-500 px-0 py-1 min-w-[33px] md:min-w-[25px] leading-tight ${x === d.today ? 'bg-teal-700 text-white' : off(x) ? 'bg-slate-500 text-white' : 'bg-slate-700 text-white'}"><span class="block text-[13px]">${Number(x.slice(8))}</span><span class="block text-[10px] font-normal">${KPR_WEEKDAY[day.get(x)]}</span></th>`).join('')}</tr></thead>
-  <tbody>${d.people.map(row).join('') || `<tr><td colspan="${d.days.length + 3}" class="${line} border-l p-4 text-center text-slate-600">Chưa có nhân viên nào thuộc quyền đánh giá của bạn</td></tr>`}</tbody></table></div>`;
+  <tbody>${rows}</tbody></table></div>`;
 }
 function exportKprEvents() { return downloadFileFromServerGet(`/api/kpi-review/events/export?month=${kpr.evMonth}`, `NKSK_${kpr.evMonth}.xlsx`); }
 function openKprEvent(code, date) { kprEvent = { code: String(code), date, pick: '', percent: '', note: '' }; kprEl('kprEventMsg').textContent = ''; drawKprEvent(); kprEl('kprEventModal').classList.remove('hidden'); }
