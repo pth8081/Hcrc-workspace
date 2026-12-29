@@ -33,7 +33,7 @@ const { insertTask, withLockedTaskById, deleteTaskById, getAllTasks, migrateDire
 const { getAllWorkItems, getWorkItemSource, getWorkItemsBySource, insertWorkItem, withLockedWorkItemById, withLockedWorkItemByIdForDelete, deleteWorkItemById, deleteWorkItemsByIds } = require('../lib/operationWorkItemStore');
 const { withPaymentLimitContext } = require('../lib/paymentLimitContext');
 const { isSourceFullyPaid } = require('../lib/paymentRules');
-const { createForCollection, createForCollectionSerialized, insertRecord, withLockedRecordForCollection, withLockedRecordById, withLockedDedicatedRecordsByIds, deleteRecordForCollection, getAllForCollection, getTrashItems, withAppLock, isUniqueConstraintViolation } = require('../lib/recordStore');
+const { createForCollection, createForCollectionSerialized, insertRecord, withLockedRecordForCollection, withLockedRecordById, withLockedDedicatedRecordsByIds, deleteRecordForCollection, getAllForCollection, queryDedicatedRecords, getTrashItems, withAppLock, isUniqueConstraintViolation } = require('../lib/recordStore');
 const uniformSlip = require('../lib/uniformSlip');
 const { saveUniformSlipCode, getTrashedSlipCodes } = require('../jobs/uniformSlipCodeBackfill');
 const { getAllAppData, getAppDataValue, withLockedAppDataValue } = require('../lib/appData');
@@ -74,14 +74,15 @@ function logLaborContractAction(req, freshUser, actionType, targetObject, descri
 // requireAuth đã tự xác định lại CHÍNH XÁC người dùng hiện tại từ DB (kể cả trạng thái active) và gắn
 // sẵn vào req.freshUser/req.allUsers — không cần đọc lại DB thêm 1 lần nữa cho cùng mục đích.
 // Thao tác trên cùng hồ sơ Vận Hành hoặc cùng kỳ báo cáo chạy lần lượt (v33.46, lib/serialRoute.js).
-const oneAtATime = require('../lib/serialRoute').makeSerialRoute((key, fn) => withAppLock(key, fn), (res, label, err) => handleError(res, label, err));
+const oneAtATime = require('../lib/serialRoute').makeSerialRoute((key, fn, opt) => withAppLock(key, fn, opt), (res, label, err) => handleError(res, label, err));
 const idOf = (req) => { const id = Number(req.params.id); return Number.isFinite(id) ? id : null; };
 const operationKey = (type, id) => (type && Number.isFinite(Number(id)) ? `operation_record:${type}:${Number(id)}` : null);
 const repairKey = (req) => operationKey('OPERATION_REPAIR', idOf(req) ?? NaN), openingKey = (req) => operationKey('OPERATION_STORE_OPENING', idOf(req) ?? NaN);
 const newWorkItemKey = (req) => (['OPERATION_REPAIR', 'OPERATION_STORE_OPENING'].includes(req.body?.sourceType) ? operationKey(req.body.sourceType, req.body.sourceId) : null);
 const workItemKey = async (req) => { const id = idOf(req), s = id == null ? null : await getWorkItemSource(id); return s ? operationKey(s.sourceType, s.sourceId) : null; };
 const periodKey = (req) => (idOf(req) == null ? null : `report_period:${idOf(req)}`);
-const entryPeriodKey = async (req) => { const e = (await getAllForCollection('reportEntries')).find(x => x.id === idOf(req)); return e ? `report_period:${e.periodId}` : null; };
+const entryPeriodKey = async (req) => { const id = idOf(req), e = id == null ? null : (await queryDedicatedRecords('reportEntries', { where: { Id: id }, unordered: true })).items[0]; return e ? `report_period:${e.periodId}` : null; };
+const executionPeriodKey = async (req) => { const p = (await getAllForCollection('operationExecutionPeriods')).find(x => x.id === idOf(req)); return p ? operationKey(p.sourceType, p.sourceId) : null; };
 function getFreshUser(req) {
   return { freshUser: req.freshUser, users: req.allUsers };
 }
@@ -4115,7 +4116,7 @@ router.post('/operationWorkItems', oneAtATime(newWorkItemKey, async (req, res) =
 
 // POST /api/records/operationExecutionPeriods/:id/start — "Bắt Đầu Kỳ" (CHUA_BAT_DAU -> DANG_THUC_HIEN),
 // mở khoá chọn kỳ này khi tạo công việc gốc — xem lib/recordActions.js startOperationExecutionPeriod().
-router.post('/operationExecutionPeriods/:id/start', async (req, res) => {
+router.post('/operationExecutionPeriods/:id/start', oneAtATime(executionPeriodKey, async (req, res) => {
   const itemId = Number(req.params.id);
   if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
   try {
@@ -4137,7 +4138,7 @@ router.post('/operationExecutionPeriods/:id/start', async (req, res) => {
     });
     res.json({ ok: true, item: result });
   } catch (err) { handleError(res, `operationExecutionPeriods/${req.params.id}/start`, err); }
-});
+}));
 
 router.post('/operationWorkItems/:id/progress', oneAtATime(workItemKey, async (req, res) => {
   const itemId = Number(req.params.id);
