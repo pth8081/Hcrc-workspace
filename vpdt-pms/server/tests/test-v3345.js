@@ -41,6 +41,7 @@ const task = (o = {}) => ({ id: 1, title: 'Việc', assignedTo: 'b', assignedBy:
     RA.returnTask({ reason: 'Thiếu ảnh' }, a, t); assert.equal(t.status, 'DOING'); assert.equal(t.returnCount, 1); assert.throws(() => RA.returnTask({ reason: 'x' }, a, t), /đã báo Hoàn thành/);
     RA.updateTaskStatusAction({ newStatus: 'DONE' }, b, t); assert.equal(t.lateCount, 1, 'cùng hạn không đếm hai lần'); t.doneAtMs = Date.now() - 8 * 86400000; assert.throws(() => RA.returnTask({ reason: 'x' }, a, t), /quá 7 ngày/);
     const today = task({ deadline: day(0) }); RA.updateTaskStatusAction({ newStatus: 'DONE' }, b, today); assert.equal(today.lateCount, 0, 'xong đúng ngày hạn không trễ');
+    const redo = task({ deadline: day(-1), onTimeFor: day(-1) }); RA.updateTaskStatusAction({ newStatus: 'DONE' }, b, redo); assert.equal(redo.lateCount, 0, 'đã xong đúng hạn, bị trả lại muộn thì không tính trễ');
     const own = task({ assignedTo: 'a', status: 'DONE', doneAtMs: Date.now() }); assert.throws(() => RA.returnTask({ reason: 'x' }, a, own), /người thực hiện/);
     const old = task({ status: 'DONE', history: [{ action: 'STATUS_DONE', time: new Date(Date.now() - 86400000).toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }) }] }); assert.equal(RA.returnTask({ reason: 'x' }, a, old).status, 'DOING', 'việc xong trước bản này');
   });
@@ -56,6 +57,10 @@ const task = (o = {}) => ({ id: 1, title: 'Việc', assignedTo: 'b', assignedBy:
   await test('Báo cáo: tổng hợp trước khi báo cáo bị trả hoặc gửi lại thì phải tổng hợp lại mới phát hành', () => {
     const p = per({ compilation: { status: 'MERGED', compiledMs: 1000, slides: [{ sourceEntryId: 7 }] } });
     assert.throws(() => RA.publishReportPeriod(ag, p, [ent({ status: 'DRAFT' })]), /tổng hợp lại/); assert.throws(() => RA.publishReportPeriod(ag, p, [ent({ resubmittedMs: 2000 })]), /tổng hợp lại/); assert.equal(RA.publishReportPeriod(ag, p, [ent({ resubmittedMs: 500 })]).compilation.status, 'PUBLISHED');
+  });
+  await test('Báo cáo gửi lại: dạng cũ thành PDF; trang của tệp cũ bị chặn khi tổng hợp', () => {
+    const e = RA.updateReportEntryDraft(b, ent({ entryType: 'PPTX', status: 'DRAFT', returned: { name: 'x' } }), { title: 't', fileUrl: '/uploads/moi.pdf', fileName: 'moi.pdf' }, per()); assert.equal(e.entryType, 'PDF');
+    const go = url => RA.mergeReportPeriodPdf(ag, per(), [7], [{ sourceEntryId: 7, sourcePageIndex: 0, sourceFileUrl: url }], [ent({ fileUrl: '/uploads/moi.pdf' })]); assert.throws(() => go('/uploads/cu.pdf'), /gửi lại tệp mới/); assert.equal(go('/uploads/moi.pdf').pdfCompilation.status, 'MERGED');
   });
   await test('Kỳ báo cáo: gia hạn, mở lại; chặn hạn quá khứ, hạn sớm hơn, đã phát hành, không quyền', () => {
     assert.throws(() => RA.extendReportPeriod(ag, per(), { endTime: iso(5) }), /quyền quản lý/); assert.throws(() => RA.extendReportPeriod(mg, per(), { endTime: iso(-1) }), /tương lai/); assert.throws(() => RA.extendReportPeriod(mg, per({ endTime: iso(9) }), { endTime: iso(5) }), /muộn hơn/);

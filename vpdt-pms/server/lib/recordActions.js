@@ -4446,7 +4446,7 @@ function createTask(payload, user, usersList, formTemplates) {
   record.sourceType = 'MANUAL';
   record.sourceCode = '';
   record.extensionCount = 0; record.lateCount = 0;
-  for (const k of ['collaboratorAccepts', 'subtasks', 'startedAt', 'doneAtMs', 'lateDoneFor', 'returnCount']) delete record[k]; // máy chủ tự ghi trong quá trình xử lý
+  for (const k of ['collaboratorAccepts', 'subtasks', 'startedAt', 'doneAtMs', 'lateDoneFor', 'onTimeFor', 'returnCount']) delete record[k]; // máy chủ tự ghi trong quá trình xử lý
   record.pendingExtension = null;
   record.pendingCancellation = null;
   record.history = [{ action: 'CREATED', by: user.username, byName: user.name, time: nowVN() }];
@@ -4664,8 +4664,9 @@ function updateTaskStatusAction(payload, user, task) {
     // Mỗi hạn chỉ đếm trễ một lần, kể cả khi việc bị trả lại rồi hoàn thành lại.
     if (/^\d{4}-\d{2}-\d{2}$/.test(deadline) && require('./attendance').localDateStr(new Date()) > deadline) {
       lateNote = `Hoàn thành trễ hạn ${deadline.split('-').reverse().join('/')}`;
-      if (task.lateDoneFor !== deadline) { task.lateCount = (task.lateCount || 0) + 1; task.lateDoneFor = deadline; }
-    }
+      if (task.onTimeFor === deadline) lateNote = ''; // đã báo xong đúng hạn, làm lại do người giao trả lại thì không tính trễ
+      else if (task.lateDoneFor !== deadline) { task.lateCount = (task.lateCount || 0) + 1; task.lateDoneFor = deadline; }
+    } else if (deadline) task.onTimeFor = deadline;
   }
   task.history = Array.isArray(task.history) ? task.history : [];
   task.history.push({ action: `STATUS_${newStatus}`, by: user.username, byName: user.name, time: nowVN(), note: [payload?.note || '', lateNote].filter(Boolean).join('. ') });
@@ -5246,6 +5247,7 @@ function updateReportEntryDraft(user, item, payload, period) {
   item.fileName = draft.fileName;
   item.fileType = draft.fileType;
   item.parsedSlides = draft.parsedSlides;
+  item.entryType = draft.entryType; // báo cáo dạng cũ nộp lại bằng PDF thì thành báo cáo PDF
   return item;
 }
 
@@ -5380,6 +5382,7 @@ function mergeReportPeriodPdf(user, period, orderedEntryIds, pages, entries) {
   const cleanedPages = list.map((p, idx) => {
     const entry = entriesById.get(p?.sourceEntryId);
     if (!entry) throw new HttpError(400, `Trang thứ ${idx + 1} tham chiếu tới báo cáo không hợp lệ`);
+    if (p?.sourceFileUrl && p.sourceFileUrl !== entry.fileUrl) throw new HttpError(409, `Báo cáo "${entry.title}" vừa gửi lại tệp mới. Vui lòng bấm Làm Mới, chọn lại báo cáo này rồi tổng hợp.`);
     const pageIndex = Number(p?.sourcePageIndex);
     if (!Number.isInteger(pageIndex) || pageIndex < 0) {
       throw new HttpError(400, `Trang thứ ${idx + 1} có số trang nguồn không hợp lệ`);
@@ -5525,7 +5528,7 @@ function mergeReportPeriodByTasks(user, period, tasks, users, allPeriods, filter
   let immediatePrior = null;
   (allPeriods || []).forEach((p) => {
     if (p.id === period.id || !p.endTime) return;
-    const t = new Date(p.endTime);
+    const t = new Date(p.extensions?.[0]?.from || p.endTime); // kỳ được gia hạn vẫn lấy mốc ban đầu, không làm lệch kỳ sau
     if (isNaN(t.getTime()) || t >= autoEndBoundary) return;
     if (!immediatePrior || t > immediatePrior.time) immediatePrior = { period: p, time: t };
     if (p.status !== 'CLOSED') return;

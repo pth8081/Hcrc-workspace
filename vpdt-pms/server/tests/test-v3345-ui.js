@@ -42,6 +42,17 @@ const day = n => { const d = new Date(Date.now() + n * 86400000); return `${d.ge
     await login(NV, 'periodicReport'); await page.evaluate(() => setPeriodicReportSubTab('ENTRY')); assertIncludes(await page.innerText('#prEntryTableBody'), 'Thiếu số liệu ngày 26'); await page.evaluate(() => editPrEntryDraft(22)); await page.waitForTimeout(200); assertIncludes(await page.innerText('#prEntryAlreadySentNote'), 'yêu cầu bổ sung'); assert(await page.isVisible('#prEntryFormWrap')); await shot('7-nguoi-nop-bo-sung');
     await login(QL, 'periodicReport'); await page.evaluate(() => setPeriodicReportSubTab('PERIODS')); await page.waitForTimeout(150); await page.evaluate(() => extendPrPeriodAction(21)); await page.fill('#prExtendEndTime', `${day(3)}T17:00`); await shot('8-mo-lai-ky'); await okBtn(); assertIncludes(await alerts(), 'nhận bài đến'); assertIncludes(await page.innerText('#prPeriodsTableBody'), 'ĐANG MỞ');
   });
+  await run.run('Tổng hợp: báo cáo đang bị trả không còn kẹt trong danh sách chọn; tệp gửi lại thì bỏ trang cũ và nhắc tick lại', async () => {
+    const r = await page.evaluate(() => {
+      const p = DB.reportPeriods[0], keep = [DB.reportEntries, p.status, p.compilation, p.pdfCompilation]; p.status = 'CLOSED';
+      const e = (id, o) => ({ ...keep[0][0], id, title: 'BC' + id, status: 'SUBMITTED', returned: null, ...o });
+      DB.reportEntries = [e(1, { entryType: 'PPTX' }), e(2, { entryType: 'PPTX', status: 'DRAFT' }), e(3, { entryType: 'PDF', fileUrl: '/uploads/moi.pdf' })];
+      p.compilation = { status: 'MERGED', slides: [{ kind: 'PPTX_SLIDE', title: '', sourceEntryId: 1 }, { kind: 'PPTX_SLIDE', title: '', sourceEntryId: 2 }] }; p.pdfCompilation = { status: 'MERGED', pages: [{ sourceEntryId: 3, sourcePageIndex: 0, sourceFileUrl: '/uploads/cu.pdf' }] };
+      setPeriodicReportSubTab('AGGREGATE'); document.getElementById('prAggPeriodSelect').value = String(p.id); onPrAggPeriodChange();
+      const out = [prAggSelectedIds.join(), prAggPdfPages.length, document.getElementById('prAggPdfStatusLine').innerText]; [DB.reportEntries, p.status, p.compilation, p.pdfCompilation] = keep; return out;
+    });
+    assertEqual(r[0], '1'); assertEqual(r[1], 0); assertIncludes(r[2], 'BC3'); 
+  });
   await run.run('Giá theo lịch: hiện các lịch không áp dụng kèm lý do; xem trước báo đang có lịch khác', async () => {
     await login(IT, 'itSupport');
     await page.evaluate(([x, y, z]) => {

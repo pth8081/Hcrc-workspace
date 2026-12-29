@@ -1263,6 +1263,10 @@ async function deleteTask(id) {
   }
 
   DB.tasks = DB.tasks.filter(x => x.id !== id);
+  if (t.sourceType === 'MEETING_MINUTES' && !DB.tasks.some(x => x.sourceType === t.sourceType && x.sourceCode === t.sourceCode && x.sourceDirectiveId === t.sourceDirectiveId)) {
+    const d = ((DB.meetingMinutes || []).find(m => m.code === t.sourceCode)?.directives || []).find((x, i) => (x.id != null ? x.id : i) === t.sourceDirectiveId);
+    if (d) d.taskCreated = false; // khớp máy chủ: dòng chỉ đạo được giao lại
+  }
   logSystemAction('TASK', 'DELETE_TASK', `Xóa công việc [${t.title}]`, 'SUCCESS', t.sourceCode || t.title);
   renderTasks();
 }

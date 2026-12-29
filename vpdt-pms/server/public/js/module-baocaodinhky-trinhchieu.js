@@ -6,8 +6,9 @@
 // tick/bỏ tick qua lại nhiều lần không phải tải/vẽ lại. pdfjsLib giờ nạp LƯỜI qua ensurePdfJsReady()
 // (core.js, Task hiệu năng) — gọi thẳng, tự tải lần đầu cần dùng, có cache theo Promise riêng.
 function ensureEntryPagesCached(entryId) {
-  if (prAggPdfEntryPagesCache.has(entryId)) return prAggPdfEntryPagesCache.get(entryId);
   const entry = DB.reportEntries.find(e => e.id === entryId);
+  const cacheKey = `${entryId}|${entry?.fileUrl || ''}`; // báo cáo gửi lại sau khi bổ sung là tệp khác, không dùng ảnh cũ
+  if (prAggPdfEntryPagesCache.has(cacheKey)) return prAggPdfEntryPagesCache.get(cacheKey);
   const promise = (async () => {
     if (!entry || !entry.fileUrl) return [];
     await ensurePdfJsReady();
@@ -23,7 +24,7 @@ function ensureEntryPagesCached(entryId) {
     }
     return urls;
   })();
-  prAggPdfEntryPagesCache.set(entryId, promise);
+  prAggPdfEntryPagesCache.set(cacheKey, promise);
   return promise;
 }
 
@@ -295,13 +296,20 @@ function renderPrAggPdfSection() {
   if (!shouldShow) return;
 
   const validIds = new Set(pdfEntries.map(e => e.id));
-  const savedPages = (period.pdfCompilation?.pages || []).filter(p => validIds.has(p.sourceEntryId));
+  // Báo cáo đã gửi lại tệp mới sau khi tổng hợp: bỏ các trang của tệp cũ, người tổng hợp tick lại để lấy đủ trang mới (v33.45).
+  const urlOf = new Map(pdfEntries.map(e => [e.id, e.fileUrl]));
+  const savedPages = (period.pdfCompilation?.pages || []).filter(p => validIds.has(p.sourceEntryId) && (!p.sourceFileUrl || p.sourceFileUrl === urlOf.get(p.sourceEntryId)));
   prAggPdfSelectedIds = [...new Set(savedPages.map(p => p.sourceEntryId))];
   prAggPdfPages = savedPages.map(p => ({ ...p, dataUrl: null }));
 
   renderPrAggPdfEntriesList();
   renderPrAggPdfGrid();
   updatePrAggPdfActionsWrap(period);
+  const renewed = pdfEntries.filter(e => (period.pdfCompilation?.pages || []).some(p => p.sourceEntryId === e.id && p.sourceFileUrl && p.sourceFileUrl !== e.fileUrl));
+  if (renewed.length) {
+    const st = document.getElementById('prAggPdfStatusLine'); st.className = 'text-xs text-amber-700 font-bold';
+    st.innerText = `⚠️ ${renewed.map(e => `"${e.title}"`).join(', ')} đã gửi lại tệp mới. Hãy tick lại để lấy các trang mới rồi tổng hợp lại.`;
+  }
   if (prAggPdfPages.length) loadPrAggPdfThumbnails();
 }
 
@@ -314,7 +322,7 @@ async function mergeReportPeriodPdfAction() {
     return alert('⛔ Bản tổng hợp PDF đã phát hành — vui lòng "Hủy phát hành" trước khi tổng hợp lại.');
   }
   const pages = prAggPdfPages.map(p => ({
-    sourceEntryId: p.sourceEntryId, sourcePageIndex: p.sourcePageIndex,
+    sourceEntryId: p.sourceEntryId, sourcePageIndex: p.sourcePageIndex, sourceFileUrl: DB.reportEntries.find(e => e.id === p.sourceEntryId)?.fileUrl,
     replacement: p.replacement ? { fileUrl: p.replacement.fileUrl, fileName: p.replacement.fileName } : null
   }));
   let result;

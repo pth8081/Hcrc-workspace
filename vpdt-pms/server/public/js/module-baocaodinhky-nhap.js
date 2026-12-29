@@ -133,6 +133,7 @@ function findOwnReportEntryForPeriod(periodId) {
   return DB.reportEntries.find(e => e.periodId === periodId && e.creator === currentUser.username);
 }
 
+const entryPublishedIn = (e, p) => (e.entryType === 'PDF' ? p?.pdfCompilation : p?.compilation)?.status === 'PUBLISHED';
 function renderPrEntryPeriodOptions() {
   const canCreate = canCreateReportEntryClient(currentUser);
   document.getElementById('prEntryNoCreatePermNote').classList.toggle('hidden', canCreate);
@@ -141,7 +142,7 @@ function renderPrEntryPeriodOptions() {
 
   const sel = document.getElementById('prEntryPeriodSelect');
   // Kỳ đã đóng vẫn hiện nếu báo cáo của chính mình ở kỳ đó đang được yêu cầu bổ sung (v33.45).
-  const openPeriods = DB.reportPeriods.filter(p => (reportPeriodIsOpen(p) && reportPeriodDeptAllowed(p, currentUser.dept)) || !!findOwnReportEntryForPeriod(p.id)?.returned);
+  const openPeriods = DB.reportPeriods.filter(p => (reportPeriodIsOpen(p) && reportPeriodDeptAllowed(p, currentUser.dept)) || (!!findOwnReportEntryForPeriod(p.id)?.returned && !entryPublishedIn(findOwnReportEntryForPeriod(p.id), p)));
   sel.innerHTML = `<option value="">-- Chọn kỳ báo cáo --</option>` +
     openPeriods.map(p => `<option value="${p.id}">${escapeHtml(p.name)} (hạn ${formatDateTimeVN(p.endTime)})</option>`).join('');
   document.getElementById('prEntryNoPeriodNote').classList.toggle('hidden', openPeriods.length > 0);
@@ -404,6 +405,7 @@ async function submitPrEntryAction(entryId, fromForm) {
 }
 
 function prEntryStatusBadge(e) {
+  if (e.returned && entryPublishedIn(e, DB.reportPeriods.find(p => p.id === e.periodId))) return `<span class="badge-neutral">Kỳ đã phát hành, không nhận bổ sung</span>`;
   if (e.returned) return `<span class="badge-warning">📝 Cần bổ sung</span><div class="text-[11px] text-gray-600 mt-1">${escapeHtml(e.returned.name)}: ${escapeHtml(e.returned.reason)}</div>`;
   if (e.status === 'DRAFT') return `<span class="badge-neutral">📝 Nháp</span>`;
   return `<span class="badge-success">✅ Đã gửi</span>`;
@@ -649,7 +651,9 @@ function onPrAggPeriodChange() {
 
   prAggCurrentPeriodId = periodId;
   // Khởi tạo lại thứ tự đã chọn + bản đang sửa từ bản tổng hợp hiện có (nếu có), không mất lựa chọn cũ.
-  prAggSelectedIds = (period.compilation?.slides || []).map(s => s.sourceEntryId).filter(id => id != null);
+  // Bỏ báo cáo đang được yêu cầu bổ sung: nó không còn trong danh sách đã gửi nên không bỏ chọn tay được (v33.45).
+  const sentIds = new Set(getPrAggPeriodEntries().map(e => e.id));
+  prAggSelectedIds = [...new Set((period.compilation?.slides || []).map(s => s.sourceEntryId))].filter(id => sentIds.has(id));
   prAggPendingSlides = period.compilation ? period.compilation.slides.map(s => ({ ...s })) : null;
   wrap.classList.remove('hidden');
   renderPrAggEntriesList();

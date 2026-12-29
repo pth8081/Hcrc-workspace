@@ -949,6 +949,8 @@ router.post('/internalPosts/:id/delete', (req, res) => deleteWithGuard(req, res,
 // Bước 3 — Công việc có nhiều action cùng khuôn "tìm việc trong collection, khoá, gọi hàm xác minh +
 // mutate ở lib/recordActions.js, trả về bản ghi mới" — gom vào 1 helper dùng chung thay vì lặp lại
 // nguyên khối try/withLockedAppDataValue cho từng action (assign/edit/accept/status/gia hạn/huỷ việc...).
+// Module Công Việc bị khoá thì mọi thao tác /tasks đều chặn (v33.45), giống các module khác.
+router.use('/tasks', (req, res, next) => (hasModuleAccessServer(req.freshUser, 'task') ? next() : res.status(403).json({ error: 'Module Công Việc đã bị khoá cho tài khoản của bạn — liên hệ Quản Trị Viên nếu cần mở lại' })));
 async function withTaskAction(req, res, action, mutator) {
   const itemId = Number(req.params.id);
   if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
