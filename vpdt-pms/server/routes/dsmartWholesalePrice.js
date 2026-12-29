@@ -926,16 +926,16 @@ const priceFileUpload = multer({
 });
 
 // Giá đang hiệu lực của đúng các cặp khách và hàng có trong file. File lớn thì quét một lượt theo lô, chỉ giữ cặp cần.
-async function loadActiveForPreview(rows) {
+async function loadActiveForPreview(rows, status = 'ACTIVE') {
   const pairs = new Map(rows.filter(r => r.custId && r.skuId && !(r.errors || []).length).map(r => [`${r.custId}|${r.skuId}`, r]));
   const out = [];
   if (pairs.size > 300) {
-    await scanEntries({ Status: 'ACTIVE' }, e => { if (pairs.has(`${e.custId}|${e.skuId}`)) out.push(e); });
+    await scanEntries({ Status: status }, e => { if (pairs.has(`${e.custId}|${e.skuId}`)) out.push(e); });
     return out;
   }
   const list = [...pairs.values()];
   for (let i = 0; i < list.length; i += 5) {
-    (await Promise.all(list.slice(i, i + 5).map(r => findPairEntries(String(r.custId), String(r.skuId), 'ACTIVE')))).forEach(x => out.push(...x));
+    (await Promise.all(list.slice(i, i + 5).map(r => findPairEntries(String(r.custId), String(r.skuId), status)))).forEach(x => out.push(...x));
   }
   return out;
 }
@@ -951,6 +951,7 @@ router.post('/preview', uploadRateLimiter, (req, res) => {
     try {
       const { rows } = await parseWholesalePriceFile(req.file.buffer);
       const existingActive = await loadActiveForPreview(rows);
+      const existingScheduled = await loadActiveForPreview(rows, 'SCHEDULED');
       // Tra DEALER + SKU_DEF NGAY ở bước xem trước (12/2026, theo yêu cầu người dùng: "nên kt mã ncc và mã
       // hàng trong review thay vì khi ấn ghi") — cả 2 trước nay CHỈ được tra ở bước ghi thật
       // insertWholesalePrice() (Mã Khách B2B qua validateDealerExists(), Mã Sản Phẩm qua
@@ -978,7 +979,8 @@ router.post('/preview', uploadRateLimiter, (req, res) => {
         if (r.errors.length === 0 && skuDefErrorsBySkuId && skuDefErrorsBySkuId.get(r.skuId)) {
           errors.push(skuDefErrorsBySkuId.get(r.skuId));
         }
-        return { ...r, errors, hasOverlap: errors.length === 0 && overlapsExisting(existingActive, r.custId, r.skuId) };
+        const waiting = errors.length ? [] : existingScheduled.filter(e => e.custId === r.custId && e.skuId === r.skuId);
+        return { ...r, errors, hasOverlap: errors.length === 0 && overlapsExisting(existingActive, r.custId, r.skuId), scheduledDates: waiting.map(e => ({ frDate: e.frDate, toDate: e.toDate, price: e.price })) };
       });
       res.json({ ok: true, fileName: req.file.originalname, rows: withOverlap });
     } catch (err2) { sendCatchError(res, err2, 'POST /api/dsmart-price/preview'); }

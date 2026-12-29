@@ -590,6 +590,7 @@ function renderDsmartPriceUploadPreview() {
     if (r.errors.length) statusHtml = `<span class="bg-red-50 text-red-700 text-[10.5px] font-bold px-2 py-0.5 rounded-full">⛔ ${escapeHtml(r.errors.join('; '))}</span>`;
     else if (r.hasOverlap) statusHtml = `<span class="bg-amber-50 text-amber-700 text-[10.5px] font-bold px-2 py-0.5 rounded-full">⚠️ Sẽ GHI ĐÈ giá đang có</span>`;
     else statusHtml = `<span class="bg-emerald-50 text-emerald-700 text-[10.5px] font-bold px-2 py-0.5 rounded-full">✅ Sẽ thêm mới</span>`;
+    if ((r.scheduledDates || []).length) statusHtml += `<div class="text-[10.5px] text-amber-700 mt-1">📅 Đang có lịch khác: ${r.scheduledDates.slice(0, 2).map(x => `${Number(x.price).toLocaleString('vi-VN')} từ ${dsmartPriceFmtDate(x.frDate)}`).join('; ')}. Ngày bắt đầu muộn hơn sẽ được giữ, cùng ngày thì lấy lịch lập sau.</div>`;
     return `<tr class="${r.errors.length ? 'bg-red-50' : r.hasOverlap ? 'bg-amber-50' : ''}">
       <td class="p-1.5 text-gray-400">${i + 1}</td>
       <td class="p-1.5">${escapeHtml(r.custId)}</td>
@@ -972,6 +973,24 @@ function renderDsmartPriceScheduled() {
       <td class="p-1.5 text-gray-400">Tạo ${dsmartPriceFmtDate((e.createdAt || '').slice(0, 10))} bởi ${escapeHtml(e.createdBy || '—')}${dsmartPriceRetryErrorBadge(e.lastAutoApplyError, e.lastAutoApplyAt)}</td>
       <td class="p-1.5"><button type="button" data-op="cancelDsmartPriceSchedule" data-arg0="${e.id}" class="bg-red-50 border border-red-300 text-red-700 text-[10.5px] font-bold px-2 py-0.5 rounded">❌ Hủy Lịch</button></td>
     </tr>`).join('') || `<tr><td colspan="6" class="p-3 text-center text-gray-400 italic">Không có dòng nào đang chờ áp dụng</td></tr>`;
+  renderDsmartPriceSkipped();
+}
+// Lịch không áp dụng (v33.45): đã quá ngày kết thúc, hoặc đã có giá mới hơn. Hiện 30 ngày gần nhất.
+function renderDsmartPriceSkipped() {
+  const box = document.getElementById('dsmartPriceSkippedBox'); if (!box) return;
+  const from = new Date(Date.now() - 30 * 86400000).toISOString();
+  const list = _dsmartPriceEntries.filter(e => e.status === 'SKIPPED' && (e.skippedAt || '') >= from).sort((a, b) => (b.skippedAt || '').localeCompare(a.skippedAt || ''));
+  box.classList.toggle('hidden', !list.length);
+  document.getElementById('dsmartPriceSkippedCount').textContent = list.length ? `(${list.length})` : '';
+  document.getElementById('dsmartPriceSkippedBody').innerHTML = list.slice(0, 200).map(e => `
+    <tr>
+      <td class="p-1.5">${escapeHtml(e.custId)}</td>
+      <td class="p-1.5">${escapeHtml(e.skuId)}</td>
+      <td class="p-1.5 text-right">${Number(e.price).toLocaleString('vi-VN')}</td>
+      <td class="p-1.5">${dsmartPriceFmtDate(e.frDate)} → ${dsmartPriceFmtDate(e.toDate)}</td>
+      <td class="p-1.5"><span class="${e.skipReason === 'EXPIRED' ? 'badge-danger' : 'badge-warning'}">${e.skipReason === 'EXPIRED' ? 'Lịch quá hạn' : 'Đã có giá mới hơn'}</span><div class="text-[10.5px] text-gray-500 mt-0.5">${escapeHtml(e.skipNote || '')}</div></td>
+      <td class="p-1.5 text-gray-500">${escapeHtml(e.createdBy || '—')}</td>
+    </tr>`).join('');
 }
 
 // exportDsmartPriceScheduledExcel() (12/2026, theo yêu cầu người dùng — "ở phần cài đặt giá ở trên có thể
@@ -1275,6 +1294,7 @@ function dsmartPriceHistoryActionBadge(h) {
   if (h.action === 'DELETE' && h.mode === 'AUTO_OVERWRITTEN') return `<span class="bg-amber-50 text-amber-700 text-[10.5px] font-bold px-2 py-0.5 rounded-full">♻️ Bị ghi đè tự động</span>`;
   if (h.action === 'DELETE') return `<span class="bg-red-50 text-red-700 text-[10.5px] font-bold px-2 py-0.5 rounded-full">🗑️ Xoá giá hết hạn</span>`;
   if (h.action === 'UPDATE') return `<span class="bg-sky-50 text-sky-700 text-[10.5px] font-bold px-2 py-0.5 rounded-full">✏️ Sửa giá</span>`;
+  if (h.action === 'SKIP_SCHEDULE') return `<span class="bg-gray-100 text-gray-600 text-[10.5px] font-bold px-2 py-0.5 rounded-full">⏭️ Không áp dụng lịch</span>`;
   if (h.action === 'INSERT_OVERWRITE') return `<span class="bg-amber-50 text-amber-700 text-[10.5px] font-bold px-2 py-0.5 rounded-full">♻️ Ghi đè giá</span>`;
   return `<span class="bg-indigo-50 text-indigo-700 text-[10.5px] font-bold px-2 py-0.5 rounded-full">${h.mode === 'REUSE' ? '↩️ Dùng lại' : '➕ Thêm giá'}</span>`;
 }

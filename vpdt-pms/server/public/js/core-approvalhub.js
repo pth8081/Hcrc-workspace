@@ -480,7 +480,7 @@ function getMyPendingApprovals(user) {
   }
 
   if (typeof openExtensionApproveModal === 'function') {
-    (DB.tasks || []).filter(t => (t.pendingExtension || t.pendingCancellation) && (t.assignedBy === user.username || user.perms?.admin)).forEach(t => {
+    (DB.tasks || []).filter(t => (t.pendingExtension || t.pendingCancellation) && t.assignedBy === user.username && (t.pendingExtension || t.pendingCancellation).requestedBy !== user.username).forEach(t => {
       items.push({
         type: 'taskPending', typeLabel: t.pendingExtension ? '✅ Công Việc - Gia Hạn' : '✅ Công Việc - Huỷ',
         code: t.sourceCode || String(t.id), title: t.title, dept: t.dept,
@@ -1071,6 +1071,7 @@ const INFO_REQUEST_UI = {
   budgetLines: { holder: r => (r.status === 'SUBMITTED' ? r : null), owner: r => r.createdBy, redraw: r => renderBudgetLineList(r.stage) },
   uniformTransfers: { holder: r => (r.status === 'PENDING_APPROVAL' ? r : null), owner: r => r.requestedBy, redraw: () => { renderUniformTransferApprovalQueue(); renderUniformTransfersTable(); } },
   tasks: { holder: r => r.pendingExtension || r.pendingCancellation || null, owner: r => (r.pendingExtension || r.pendingCancellation)?.requestedBy, redraw: () => renderTasks() },
+  itSupportTickets: { holder: r => (r.approvalStatus === 'PENDING' && ['TODO', 'DOING'].includes(r.status) ? r : null), owner: r => r.escalatedBy, redraw: () => { renderItTickets(); renderItTicketModal(); } },
   trainingRegistrations: { holder: r => r.pendingCancellation || null, owner: r => r.creator, redraw: () => { renderTrainingResultsModalBody(); renderTrainingCancelRequestsQueue(); renderTrainingMyRegs(); } }
 };
 // Bỏ qua dòng hỏng (đơn cũ có thể bị chèn sẵn khi nộp).

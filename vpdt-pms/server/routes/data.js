@@ -1785,6 +1785,7 @@ router.get('/', async (req, res) => {
     delete data.employmentEndState; // mốc tự khoá tài khoản người nghỉ việc, chỉ máy chủ dùng
     delete data[shiftScope.CONFIG_KEY]; delete data[shiftScope.DRAFT_KEY]; // phân ca tự động: chỉ đọc qua /api/shift-roster/auto
     delete data[require('../lib/flowApproverGap').STATE_KEY]; // sổ các lần đã báo thiếu người duyệt, chỉ máy chủ dùng
+    delete data.taskDeadlineReminder; // sổ nhắc hạn công việc (jobs/taskDeadlineReminder.js)
     delete data.checklistDeadlineRemindConfig; delete data.checklistDeadlineReminder; // nhắc hạn khắc phục: cấu hình đọc qua /api/checklist/deadline-reminder
     delete data.checklistDraftRemindConfig; delete data.checklistDraftReminder; // nhắc bài VSATTP để nháp: cấu hình đọc qua /api/checklist/draft-reminder
     delete data[require('../lib/payrollAllowance').CONFIG_KEY]; // phụ cấp trong lương: chỉ đọc qua /api/payroll/allowance-config

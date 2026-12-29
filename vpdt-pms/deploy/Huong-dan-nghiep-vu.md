@@ -15836,6 +15836,19 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.45 — Giá bán buôn theo lịch, Công Việc, Báo Cáo Định Kỳ, Hỗ Trợ IT
+
+- **Giá bán buôn, lịch áp giá**: lịch đã quá ngày kết thúc không ghi xuống DSmart nữa. Khi cùng khách và mã hàng có nhiều giá, giá có ngày bắt đầu muộn hơn được giữ; cùng ngày bắt đầu thì lấy giá lập sau. Lịch không được áp dụng hiện ở mục Giá Đã Lên Lịch kèm lý do trong 30 ngày, người lập nhận thông báo ở chuông. Xem trước file báo dòng nào đang có lịch khác. Nút Thêm Giá Mới áp ngay vẫn ghi đè như cũ.
+- **Công Việc, gia hạn**: việc tự giao cho mình thì gia hạn có hiệu lực ngay, vẫn đếm số lần. Việc đang kẹt từ trước: bấm Gia hạn lại là được.
+- **Công Việc, đổi người giao**: người có quyền sửa công việc bấm Khác, Đổi người giao. Người mới duyệt các yêu cầu gia hạn, huỷ đang chờ. Người đang nhận việc đó không tự đổi được.
+- **Công Việc, hoàn thành**: xong sau hạn thì tính một lần trễ hạn. Người giao nhận email khi việc xong và có 7 ngày để Trả lại kèm lý do.
+- **Công Việc, nhắc hạn**: mỗi ngày từ 08:00, báo ở chuông và email trước hạn 1 ngày và khi quá hạn. Người giao được báo thêm khi quá hạn. Mỗi người một thông báo gộp. Lần chạy đầu tiên không nhắc các việc đã quá hạn từ trước.
+- **Báo Cáo Định Kỳ**: người tổng hợp bấm Yêu Cầu Bổ Sung thì báo cáo về lại Nháp, người nộp sửa và gửi lại được kể cả khi kỳ đã đóng. Tổng hợp trước đó phải làm lại mới phát hành. Người quản lý kỳ bấm Gia Hạn hoặc Mở Lại Kỳ. Kỳ đã phát hành thì phải Hủy phát hành trước.
+- **Báo Cáo Định Kỳ, tổng hợp theo công việc**: việc có hạn đúng ngày chốt kỳ chưa tính là quá hạn.
+- **Hỗ Trợ IT**: khi đang chờ duyệt, đội IT bấm Đổi Người Duyệt được. Người duyệt có thêm Yêu Cầu Bổ Sung, người gửi trả lời ngay trong yêu cầu.
+- **Biên Bản Họp**: xoá công việc giao từ biên bản thì dòng chỉ đạo đó giao lại được.
+- **Triển khai**: copy code, `pm2 restart`. Không cần chạy `sql/schema.sql` nếu đã lên 33.42.
+
 ## v33.44 — Tài Liệu, Đồng Phục, đặt phòng và xe, danh mục Văn Phòng Phẩm
 
 - **Tài Liệu**: phát hành phiên bản mới thì các phiên bản cũ của cùng tài liệu tự ngừng phát hành, vẫn còn trong lịch sử phiên bản. Bản mới đang phát hành thì không phát hành lại bản cũ được; muốn dùng lại bản cũ thì hủy phát hành bản mới trước. Tài liệu đang có cả bản cũ lẫn bản mới cùng phát hành từ trước không tự đổi: danh sách đánh dấu "Bản cũ còn phát hành, nên hủy" cho người có quyền phát hành.

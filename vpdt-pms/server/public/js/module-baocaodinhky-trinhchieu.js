@@ -78,7 +78,7 @@ function renderPrAggPdfEntriesList() {
     <label class="flex items-center gap-2 text-xs p-1.5 rounded hover:bg-sky-50 cursor-pointer">
       <input type="checkbox" data-op-change="onPrAggPdfEntryCheckboxChange" data-arg0="${e.id}" data-arg-el="1" ${prAggPdfSelectedIds.includes(e.id) ? 'checked' : ''}>
       <span class="font-semibold text-gray-700">${escapeHtml(e.title)}</span>
-      <span class="text-gray-400">— ${escapeHtml(e.creatorName)} (${escapeHtml(e.dept)})</span>
+      <span class="text-gray-400">— ${escapeHtml(e.creatorName)} (${escapeHtml(e.dept)})</span>${prReturnBtn(e)}
     </label>
   `).join('');
 }

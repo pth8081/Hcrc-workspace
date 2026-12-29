@@ -2610,6 +2610,7 @@ const CREATE_MODULE_CONFIGS = {
       // dưới (không lặp lại logic ở 2 chỗ).
       const isDraft = payload.draft === true;
       delete payload.draft;
+      for (const k of ['approvedBy', 'approvedByName', 'approvedAt', 'rejectedBy', 'rejectedByName', 'rejectedAt', 'rejectReason', 'hiddenBy', 'hiddenAt', 'infoRequestComment']) delete payload[k];
 
       // Lịch đăng bài (Nhịp Sống HCRC) — publishAt để trống = đăng ngay, có giá trị = "Chờ đăng" cho tới
       // khi tới giờ (tính live ở canViewInternalPost/render, KHÔNG cron — giống pinExpiresAt bên dưới).
@@ -2960,6 +2961,7 @@ const CREATE_MODULE_CONFIGS = {
       // parsedSlides .pptx) — dành cho reportEntries.entryType==='PDF', xem mergeReportPeriodPdf()/
       // publishReportPeriodPdf() ở lib/recordActions.js.
       payload.pdfCompilation = null;
+      delete payload.extensions; delete payload.notifiedDeadlineThresholds;
       validateRequiredCustomData(payload.customData, appData?.formTemplates, 'REPORT_PERIOD');
     }
   },
@@ -3002,6 +3004,7 @@ const CREATE_MODULE_CONFIGS = {
       payload.periodName = period.name;
       payload.periodEndTime = period.endTime;
       payload.status = 'DRAFT';
+      for (const k of ['submittedAt', 'returned', 'returnHistory', 'resubmittedMs']) delete payload[k];
       validateRequiredCustomData(payload.customData, appData?.formTemplates, 'REPORT_ENTRY');
     }
   },
@@ -3131,6 +3134,8 @@ const CREATE_MODULE_CONFIGS = {
       payload.approvalApproverName = null;
       payload.approvalReason = '';
       payload.approvalComment = '';
+      // Liên kết sang quy trình Nhân Sự và dấu vết xin duyệt do máy chủ ghi, không nhận từ người tạo (v33.45).
+      for (const k of ['sourceType', 'sourceId', 'sourceTaskId', 'escalatedBy', 'escalatedByName', 'escalatedAt', 'approvalReminderSent']) delete payload[k];
       validateRequiredCustomData(payload.customData, appData?.formTemplates, 'IT_TICKET');
     }
   },

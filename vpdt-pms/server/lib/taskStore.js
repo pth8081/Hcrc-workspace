@@ -170,13 +170,14 @@ async function withLockedTaskById(id, mutatorFn) {
 // hưởng 0 dòng — vô hại, không phải race condition cần khoá tránh.
 async function deleteTaskById(id, permissionCheckFn) {
   const pool = await getPool();
-  const existing = await pool.request().input('id', sql.BigInt, id).query('SELECT 1 FROM dbo.Tasks WHERE Id = @id');
+  const existing = await pool.request().input('id', sql.BigInt, id).query('SELECT Payload FROM dbo.Tasks WHERE Id = @id');
   if (existing.recordset.length === 0) throw new HttpError(404, 'Không tìm thấy công việc');
 
   permissionCheckFn();
 
   await pool.request().input('id', sql.BigInt, id).query('DELETE FROM dbo.Tasks WHERE Id = @id');
   invalidateTasksCache();
+  try { return toTask(existing.recordset[0]); } catch (err) { return null; } // công việc vừa xoá, để gỡ dấu đã giao ở biên bản nguồn
 }
 
 // Đọc Công việc CÓ LỌC theo khoảng ngày ngay ở SQL — dùng cho GET /api/reports/tasks (routes/reports.js,

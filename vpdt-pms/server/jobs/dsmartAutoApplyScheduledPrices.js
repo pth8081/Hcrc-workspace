@@ -23,6 +23,8 @@ const { insertSystemLog } = require('../lib/systemLogStore');
 // cho CẢ LƯỢT CHẠY (có thể nhiều dòng SCHEDULED cùng đến hạn 1 lúc) — không phải 1 email/dòng.
 const { notifyDsmartPriceApplyBatch } = require('../lib/dsmartPriceNotify');
 const retryQueueStore = require('../lib/dsmartStoreFanOutRetryStore');
+const { skipReason } = require('../lib/dsmartScheduleRule');
+const { notifyUsers } = require('../lib/notifications');
 
 function todayDateOnlyIso(d = new Date()) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -79,6 +81,7 @@ async function runDsmartAutoApplyScheduledPrices() {
   // thông báo DUY NHẤT ở cuối job (xem lib/dsmartPriceNotify.js), không phải 1 email/dòng (tránh bão
   // email nếu nhiều dòng SCHEDULED cùng đến hạn 1 lúc).
   const appliedItems = [];
+  const skippedItems = []; // lịch không ghi vì đã hết hạn hoặc đã có giá mới hơn (v33.45)
   let stoppedEarly = false;
   for (const e of due) {
     if (stoppedEarly) break;
@@ -104,6 +107,16 @@ async function runDsmartAutoApplyScheduledPrices() {
         const { items: freshListForPair } = await queryDedicatedRecords('dsmartWholesalePriceEntries', { where: { CustId: e.custId, SkuId: e.skuId }, unordered: true });
         const fresh = freshListForPair.find(x => x.id === e.id);
         if (!fresh || fresh.status !== 'SCHEDULED' || !dueForAutoApply(fresh, now, cfg)) return false;
+        const skip = skipReason(fresh, freshListForPair, todayDateOnlyIso(now), x => dueForAutoApply(x, now, cfg));
+        if (skip) {
+          const at = new Date().toISOString();
+          await withLockedRecordForCollection('dsmartWholesalePriceEntries', fresh.id, (item) => (item.status !== 'SCHEDULED' ? item : {
+            ...item, status: 'SKIPPED', skippedAt: at, skipReason: skip.reason, skipNote: skip.note, lastAutoApplyError: null, lastAutoApplyAt: null,
+            history: [...(item.history || []), { action: 'SKIP_SCHEDULE', mode: 'AUTO_SCHEDULED', actor: null, at, price: item.price, frDate: item.frDate, toDate: item.toDate, note: skip.note }]
+          }));
+          skippedItems.push({ ...fresh, skipNote: skip.note });
+          return false;
+        }
         // targetStoreIds (12/2026): tái dùng đúng danh sách siêu thị đã ĐÓNG BĂNG lúc "Thêm Giá Mới"/tick
         // "Đặt Lịch Áp Giá" (null = đã chọn "Tất Cả" lúc đó) — xem chú thích tại fanOutToStores()/
         // lib/dsmartSqlClient.js.
@@ -163,21 +176,27 @@ async function runDsmartAutoApplyScheduledPrices() {
       if (err instanceof DsmartConfigError) stoppedEarly = true;
     }
   }
-  if (appliedCount || errorCount) {
+  if (appliedCount || errorCount || skippedItems.length) {
     const errorNote = errorDetails.length
       ? ` — ${errorDetails.join(' | ')}${errorCount > errorDetails.length ? ` (và ${errorCount - errorDetails.length} lỗi khác, xem log server)` : ''}`
       : '';
     insertSystemLog({
       username: 'SYSTEM', fullName: 'Hệ thống (tự động)', ipAddress: null, module: 'IT_SUPPORT',
       actionType: 'AUTO_APPLY_DSMART_SCHEDULED_PRICE', targetObject: 'dsmartWholesalePriceEntries',
-      description: `Tự động áp dụng giá bán buôn đã lên lịch: ${appliedCount} thành công, ${errorCount} lỗi${errorNote}`,
+      description: `Tự động áp dụng giá bán buôn đã lên lịch: ${appliedCount} thành công, ${errorCount} lỗi${skippedItems.length ? `, ${skippedItems.length} không áp dụng (hết hạn hoặc đã có giá mới hơn)` : ''}${errorNote}`,
       status: errorCount && !appliedCount ? 'FAILED' : 'SUCCESS'
     }).catch(() => {});
   }
   if (appliedItems.length) {
     notifyDsmartPriceApplyBatch({ mode: 'AUTO_SCHEDULED', actor: null, items: appliedItems }).catch(() => {});
   }
-  return { skipped: false, appliedCount, errorCount, checked: due.length };
+  for (const who of new Set(skippedItems.map(x => x.createdBy).filter(Boolean))) {
+    const mine = skippedItems.filter(x => x.createdBy === who);
+    await notifyUsers([who], 'DSMART_PRICE', `${mine.length} lịch áp giá bán buôn không được áp dụng`,
+      `${mine.slice(0, 2).map(x => `${x.custId}/${x.skuId}: ${x.skipNote}`).join('. ')}${mine.length > 2 ? `. Và ${mine.length - 2} dòng khác` : ''}. Xem ở mục Giá Đã Lên Lịch.`, '/tab/itSupport')
+      .catch(err => console.error('⛔ jobs/dsmartAutoApplyScheduledPrices: không gửi được thông báo lịch không áp dụng —', err.message));
+  }
+  return { skipped: false, appliedCount, errorCount, skippedCount: skippedItems.length, checked: due.length };
 }
 
 module.exports = { runDsmartAutoApplyScheduledPrices };

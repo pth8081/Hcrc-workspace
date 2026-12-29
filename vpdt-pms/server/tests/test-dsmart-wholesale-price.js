@@ -1568,8 +1568,8 @@ async function main() {
     const manualActiveEntry = ENTRIES.find(e => e.status === 'ACTIVE' && e.custId === 'AUTO4');
     assert.ok(manualActiveEntry, 'phải có 1 entry ACTIVE từ lượt Thêm tay');
     assert.strictEqual(CSPRICE.length, 1, 'CSPRICE chỉ có đúng 1 dòng (PK CUST_ID+SKU_ID)');
-    // 3) Mô phỏng "đã tới Ngày Bắt Đầu" của dòng SCHEDULED, chạy job.
-    scheduledEntry.frDate = today;
+    // 3) Mô phỏng "đã tới Ngày Bắt Đầu" của dòng SCHEDULED, chạy job. Giá tay đã bắt đầu từ trước đó nên lịch (bắt đầu muộn hơn) thắng (v33.45).
+    scheduledEntry.frDate = today; manualActiveEntry.frDate = new Date(Date.now() - 5 * 86400000).toISOString().slice(0, 10);
     delete require.cache[require.resolve('../jobs/dsmartAutoApplyScheduledPrices')];
     const { runDsmartAutoApplyScheduledPrices } = require('../jobs/dsmartAutoApplyScheduledPrices');
     const result = await runDsmartAutoApplyScheduledPrices();
