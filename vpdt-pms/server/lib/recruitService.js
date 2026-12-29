@@ -72,17 +72,20 @@ async function eraseNow(requestId, user) {
 }
 async function rejectRequest(requestId, reason, user) {
   let email = ''; const at = now(); if (!reason) throw new HttpError(400, 'Vui lòng ghi lý do');
-  const first = await store.getById('request', requestId), mine = first?.source === 'REFERRAL' && first.status === 'WAIT';
-  if (first?.cleanup) throw new HttpError(409, 'Hồ sơ này đang xoá dở, vui lòng bấm Xoá hồ sơ để làm nốt');
-  if (mine) { const g = require('./recruitReferral'); email = g.emailOf(await g.one(first.referralId)); await g.restore(first); } // cho hồ sơ hiện lại TRƯỚC khi khép yêu cầu: lỗi giữa chừng thì yêu cầu vẫn còn để bấm lại
-  const r = await store.tx(async (t) => {
+  const first = await store.getById('request', requestId), g = require('./recruitReferral'), fromReferral = first?.source === 'REFERRAL';
+  const work = () => store.tx(async (t) => {
     const req = await t.get('request', requestId); if (!req) throw new HttpError(404, 'Không tìm thấy yêu cầu');
-    if (!['WAIT', 'VERIFY'].includes(req.status)) throw new HttpError(409, 'Yêu cầu này đã xử lý xong');
-    const app = req.status === 'WAIT' ? await t.getByCode('application', req.ref) : null;
+    if (!['WAIT', 'VERIFY'].includes(req.status)) throw new HttpError(409, 'Yêu cầu này đã xử lý xong'); if (req.cleanup) throw new HttpError(409, 'Hồ sơ này đang xoá dở, vui lòng bấm Xoá hồ sơ để làm nốt');
+    const app = req.status === 'WAIT' && !fromReferral ? await t.getByCode('application', req.ref) : null;
     if (app?.stop === 'ERASE_PENDING') { email = app.answers?.email || ''; await t.put('application', { ...app, stop: req.prevStop || undefined }); }
     return t.put('request', { ...(req.ref ? req : R.eraseRequest(req)), status: 'REJECTED', reason, doneAt: at, by: user.username, byName: user.name || user.username });
   });
-  const sent = await mail.send(email, 'Về yêu cầu xoá hồ sơ ứng tuyển của bạn', `Chào bạn,\n\nHCRC chưa thực hiện yêu cầu ${r.code} về hồ sơ ${r.ref}.\n\nLý do: ${reason}\n\nBạn có thể gửi lại yêu cầu bất cứ lúc nào bằng mã hồ sơ của mình.\n\nBộ phận Tuyển dụng HCRC`, { badge: 'YÊU CẦU CHƯA THỰC HIỆN' });
+  // Hồ sơ giới thiệu: cho hiện lại TRƯỚC khi khép yêu cầu, lỗi giữa chừng thì yêu cầu vẫn còn để bấm lại.
+  const r = !fromReferral ? await work() : await g.alone(first.referralId, async () => {
+    const cur = await store.getById('request', requestId); if (cur.status !== 'WAIT') throw new HttpError(409, 'Yêu cầu này đã xử lý xong'); if (cur.cleanup) throw new HttpError(409, 'Hồ sơ này đang xoá dở, vui lòng bấm Xoá hồ sơ để làm nốt');
+    email = g.emailOf(await g.one(first.referralId)); await g.restore(cur); return work();
+  });
+  const sent = await mail.send(email, 'Về yêu cầu xoá hồ sơ ứng tuyển của bạn', `Chào bạn,\n\nHCRC chưa thực hiện yêu cầu ${r.code} về hồ sơ ${r.ref}.\n\nLý do: ${reason}\n\n${fromReferral ? 'Bạn có thể liên hệ Tuyển dụng HCRC nếu cần trao đổi thêm.' : 'Bạn có thể gửi lại yêu cầu bất cứ lúc nào bằng mã hồ sơ của mình.'}\n\nBộ phận Tuyển dụng HCRC`, { badge: 'YÊU CẦU CHƯA THỰC HIỆN' });
   const saved = await store.tx(async (t) => t.put('request', { ...(await t.get('request', requestId)), mail: sent }));
   return { request: saved, message: sent === 'SENT' || !r.ref ? '' : `HCRC chưa thực hiện yêu cầu ${r.code} về hồ sơ ${r.ref}. Lý do: ${reason}. Bộ phận Tuyển dụng HCRC.` };
 }
