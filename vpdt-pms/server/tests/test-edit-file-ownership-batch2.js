@@ -134,6 +134,7 @@ resetAppData();
 stubModule('lib/recordStore', {
   MIGRATED_COLLECTIONS: new Set(Object.keys(defaultRecords())),
   getAllForCollection: async (c) => (RECORDS[c] || []).slice(),
+  queryDedicatedRecords: async (c, { where }) => ({ items: (RECORDS[c] || []).filter(x => x.id === where.Id) }),
   // isUniqueConstraintViolation: dùng bởi withCodeRegenRetry() (routes/records.js, vá race trùng mã ở
   // đợt rà soát chuyên sâu mới) cho 3 route contracts/docs/submissions "edit"/"update" test file này gọi
   // tới — mock luôn trả false (kịch bản test không giả lập đụng độ mã ở tầng DB) để lỗi thật (403 ownership

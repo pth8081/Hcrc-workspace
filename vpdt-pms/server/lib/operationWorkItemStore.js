@@ -42,6 +42,12 @@ async function getAllWorkItemsCached() {
   return value;
 }
 
+// Hồ sơ gốc của một công việc (không bao giờ đổi sau khi tạo), để biết phải khoá hồ sơ nào.
+async function getWorkItemSource(id) {
+  const pool = await getPool();
+  const r = await pool.request().input('id', sql.BigInt, id).query('SELECT SourceType, SourceId FROM dbo.OperationWorkItems WHERE Id = @id');
+  return r.recordset.length ? { sourceType: r.recordset[0].SourceType, sourceId: Number(r.recordset[0].SourceId) } : null;
+}
 async function getWorkItemsBySource(sourceType, sourceId) {
   const pool = await getPool();
   const result = await pool.request()
@@ -320,6 +326,7 @@ async function cascadeUsernameChangesToWorkItemAssignment(renamed, deletedUserna
 }
 
 module.exports = {
+  getWorkItemSource,
   getAllWorkItems, getAllWorkItemsCached, getWorkItemsBySource,
   insertWorkItem, withLockedWorkItemById, withLockedWorkItemByIdForDelete, deleteWorkItemById, deleteWorkItemsByIds, invalidateWorkItemsCache,
   cascadeUsernameChangesToWorkItemAssignment,

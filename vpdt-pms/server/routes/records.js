@@ -30,10 +30,10 @@ const { queryRoster } = require('../lib/rosterStore');
 const { queryOvertime } = require('../lib/overtimeStore');
 const { findLockedPayrollPeriodForDate, findLockedPayrollPeriodInRange } = require('../lib/payroll');
 const { insertTask, withLockedTaskById, deleteTaskById, getAllTasks, migrateDirectiveTaskLinks, findTaskBySource } = require('../lib/taskStore');
-const { getAllWorkItems, getWorkItemsBySource, insertWorkItem, withLockedWorkItemById, withLockedWorkItemByIdForDelete, deleteWorkItemById, deleteWorkItemsByIds } = require('../lib/operationWorkItemStore');
+const { getAllWorkItems, getWorkItemSource, getWorkItemsBySource, insertWorkItem, withLockedWorkItemById, withLockedWorkItemByIdForDelete, deleteWorkItemById, deleteWorkItemsByIds } = require('../lib/operationWorkItemStore');
 const { withPaymentLimitContext } = require('../lib/paymentLimitContext');
 const { isSourceFullyPaid } = require('../lib/paymentRules');
-const { createForCollection, createForCollectionSerialized, insertRecord, withLockedRecordForCollection, withLockedRecordById, withLockedDedicatedRecordsByIds, deleteRecordForCollection, getAllForCollection, getTrashItems, withAppLock, isUniqueConstraintViolation } = require('../lib/recordStore');
+const { createForCollection, createForCollectionSerialized, insertRecord, withLockedRecordForCollection, withLockedRecordById, withLockedDedicatedRecordsByIds, deleteRecordForCollection, getAllForCollection, queryDedicatedRecords, getTrashItems, withAppLock, isUniqueConstraintViolation } = require('../lib/recordStore');
 const uniformSlip = require('../lib/uniformSlip');
 const { saveUniformSlipCode, getTrashedSlipCodes } = require('../jobs/uniformSlipCodeBackfill');
 const { getAllAppData, getAppDataValue, withLockedAppDataValue } = require('../lib/appData');
@@ -73,6 +73,16 @@ function logLaborContractAction(req, freshUser, actionType, targetObject, descri
 
 // requireAuth đã tự xác định lại CHÍNH XÁC người dùng hiện tại từ DB (kể cả trạng thái active) và gắn
 // sẵn vào req.freshUser/req.allUsers — không cần đọc lại DB thêm 1 lần nữa cho cùng mục đích.
+// Thao tác trên cùng hồ sơ Vận Hành hoặc cùng kỳ báo cáo chạy lần lượt (v33.46, lib/serialRoute.js).
+const oneAtATime = require('../lib/serialRoute').makeSerialRoute((key, fn, opt) => withAppLock(key, fn, opt), (res, label, err) => handleError(res, label, err));
+const idOf = (req) => { const id = Number(req.params.id); return Number.isFinite(id) ? id : null; };
+const operationKey = (type, id) => (type && Number.isFinite(Number(id)) ? `operation_record:${type}:${Number(id)}` : null);
+const repairKey = (req) => operationKey('OPERATION_REPAIR', idOf(req) ?? NaN), openingKey = (req) => operationKey('OPERATION_STORE_OPENING', idOf(req) ?? NaN);
+const newWorkItemKey = (req) => (['OPERATION_REPAIR', 'OPERATION_STORE_OPENING'].includes(req.body?.sourceType) ? operationKey(req.body.sourceType, req.body.sourceId) : null);
+const workItemKey = async (req) => { const id = idOf(req), s = id == null ? null : await getWorkItemSource(id); return s ? operationKey(s.sourceType, s.sourceId) : null; };
+const periodKey = (req) => (idOf(req) == null ? null : `report_period:${idOf(req)}`);
+const entryPeriodKey = async (req) => { const id = idOf(req), e = id == null ? null : (await queryDedicatedRecords('reportEntries', { where: { Id: id }, unordered: true })).items[0]; return e ? `report_period:${e.periodId}` : null; };
+const executionPeriodKey = async (req) => { const p = (await getAllForCollection('operationExecutionPeriods')).find(x => x.id === idOf(req)); return p ? operationKey(p.sourceType, p.sourceId) : null; };
 function getFreshUser(req) {
   return { freshUser: req.freshUser, users: req.allUsers };
 }
@@ -3192,16 +3202,16 @@ router.post('/reportPeriods/:id/close', async (req, res) => {
 });
 
 // Gia hạn hoặc mở lại kỳ (v33.45). Body: { endTime }.
-router.post('/reportPeriods/:id/extend', async (req, res) => {
+router.post('/reportPeriods/:id/extend', oneAtATime(periodKey, async (req, res) => {
   const itemId = Number(req.params.id);
   if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
   try {
     const { freshUser } = await getFreshUser(req);
     res.json({ ok: true, item: await withLockedRecordForCollection('reportPeriods', itemId, (item) => recordActions.extendReportPeriod(freshUser, item, req.body)) });
   } catch (err) { handleError(res, `reportPeriods/${req.params.id}/extend`, err); }
-});
+}));
 // Yêu cầu bổ sung một báo cáo đã gửi (v33.45): báo cáo về lại Nháp, người nộp sửa rồi gửi lại. Body: { reason }.
-router.post('/reportEntries/:id/return', async (req, res) => {
+router.post('/reportEntries/:id/return', oneAtATime(entryPeriodKey, async (req, res) => {
   const itemId = Number(req.params.id);
   if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
   try {
@@ -3210,11 +3220,11 @@ router.post('/reportEntries/:id/return', async (req, res) => {
     await notifyUsers([item.creator], 'PERIODIC_REPORT', `Báo cáo "${item.title}" cần bổ sung`.slice(0, 200), `${freshUser.name}: ${item.returned.reason}`, '/tab/periodicReport').catch(e => console.error('⛔ Trả báo cáo: không gửi được thông báo —', e.message));
     res.json({ ok: true, item });
   } catch (err) { handleError(res, `reportEntries/${req.params.id}/return`, err); }
-});
+}));
 
 // POST /api/records/reportPeriods/:id/merge — người có quyền reportAggregate/admin chọn + sắp thứ tự
 // các báo cáo SUBMITTED của kỳ, dựng bản tổng hợp. Body: { entryIds: [id,...] } (đúng thứ tự đã chọn).
-router.post('/reportPeriods/:id/merge', async (req, res) => {
+router.post('/reportPeriods/:id/merge', oneAtATime(periodKey, async (req, res) => {
   const itemId = Number(req.params.id);
   if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
   try {
@@ -3227,7 +3237,7 @@ router.post('/reportPeriods/:id/merge', async (req, res) => {
   } catch (err) {
     handleError(res, `reportPeriods/${req.params.id}/merge`, err);
   }
-});
+}));
 
 // POST /api/records/reportPeriods/:id/mergeByTasks — CÁCH THỨ 2 để dựng bản tổng hợp của kỳ, tự động
 // từ module Công Việc (DB.tasks) thay vì các reportEntries do từng phòng gửi — body optional
@@ -3283,7 +3293,7 @@ router.post('/reportPeriods/:id/compilation', async (req, res) => {
   }
 });
 
-router.post('/reportPeriods/:id/publish', async (req, res) => {
+router.post('/reportPeriods/:id/publish', oneAtATime(periodKey, async (req, res) => {
   const itemId = Number(req.params.id);
   if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
   try {
@@ -3296,7 +3306,7 @@ router.post('/reportPeriods/:id/publish', async (req, res) => {
   } catch (err) {
     handleError(res, `reportPeriods/${req.params.id}/publish`, err);
   }
-});
+}));
 
 router.post('/reportPeriods/:id/unpublish', async (req, res) => {
   const itemId = Number(req.params.id);
@@ -3315,7 +3325,7 @@ router.post('/reportPeriods/:id/unpublish', async (req, res) => {
 // ===== Tổng hợp/phát hành bằng GHÉP FILE PDF THẬT (reportEntries.entryType==='PDF') — 3 route SONG
 // SONG với merge/compilation/publish/unpublish ở trên (dựng từ .pptx), xem chú thích đầu
 // mergeReportPeriodPdf() ở lib/recordActions.js. =====
-router.post('/reportPeriods/:id/mergePdf', async (req, res) => {
+router.post('/reportPeriods/:id/mergePdf', oneAtATime(periodKey, async (req, res) => {
   const itemId = Number(req.params.id);
   if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
   try {
@@ -3333,13 +3343,13 @@ router.post('/reportPeriods/:id/mergePdf', async (req, res) => {
   } catch (err) {
     handleError(res, `reportPeriods/${req.params.id}/mergePdf`, err);
   }
-});
+}));
 
 // publish thật sự ghép byte PDF (đọc file/pdf-lib/đóng dấu) NGAY TRONG transaction khoá của
 // withLockedRecordForCollection — collection này nằm trong MIGRATED_COLLECTIONS nên mutator chạy qua
 // withLockedRecordById() (lib/recordStore.js), có `await mutatorFn(item)` trong 1 transaction SQL thật
 // (UPDLOCK, HOLDLOCK) — mutator async ở đây an toàn, tự chặn race giữa 2 lượt merge/publish chồng nhau.
-router.post('/reportPeriods/:id/publishPdf', async (req, res) => {
+router.post('/reportPeriods/:id/publishPdf', oneAtATime(periodKey, async (req, res) => {
   const itemId = Number(req.params.id);
   if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
   try {
@@ -3352,7 +3362,7 @@ router.post('/reportPeriods/:id/publishPdf', async (req, res) => {
   } catch (err) {
     handleError(res, `reportPeriods/${req.params.id}/publishPdf`, err);
   }
-});
+}));
 
 router.post('/reportPeriods/:id/unpublishPdf', async (req, res) => {
   const itemId = Number(req.params.id);
@@ -3369,7 +3379,7 @@ router.post('/reportPeriods/:id/unpublishPdf', async (req, res) => {
 });
 
 // POST /api/records/reportEntries/:id/submit — "Gửi": NHÁP -> SUBMITTED, chốt hẳn.
-router.post('/reportEntries/:id/submit', async (req, res) => {
+router.post('/reportEntries/:id/submit', oneAtATime(entryPeriodKey, async (req, res) => {
   const itemId = Number(req.params.id);
   if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
   try {
@@ -3383,10 +3393,10 @@ router.post('/reportEntries/:id/submit', async (req, res) => {
   } catch (err) {
     handleError(res, `reportEntries/${req.params.id}/submit`, err);
   }
-});
+}));
 
 // POST /api/records/reportEntries/:id/update — sửa tiêu đề/nội dung khi báo cáo còn NHÁP.
-router.post('/reportEntries/:id/update', async (req, res) => {
+router.post('/reportEntries/:id/update', oneAtATime(entryPeriodKey, async (req, res) => {
   const itemId = Number(req.params.id);
   if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
   try {
@@ -3403,7 +3413,7 @@ router.post('/reportEntries/:id/update', async (req, res) => {
   } catch (err) {
     handleError(res, `reportEntries/${req.params.id}/update`, err);
   }
-});
+}));
 
 // ===================== NGÂN SÁCH =====================
 
@@ -3948,7 +3958,7 @@ async function autoCreateOperationWorkItemsAfterEstimateSave(user, savedRecord, 
 // xong, vì đợi await bên trong callback trước khi return) -> request thứ 2 mới được đọc lại existingWorkItems
 // VÀ LUÔN thấy đúng trạng thái mới nhất, không còn tạo trùng. touchedItemIds thu hẹp phạm vi tạo — xem
 // chú thích submitOperationEstimate()/buildAutoWorkItemsFromEstimate().
-router.post('/operationStoreOpenings/:id/estimate/submit', async (req, res) => {
+router.post('/operationStoreOpenings/:id/estimate/submit', oneAtATime(openingKey, async (req, res) => {
   const itemId = Number(req.params.id);
   if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
   try {
@@ -3961,8 +3971,8 @@ router.post('/operationStoreOpenings/:id/estimate/submit', async (req, res) => {
     });
     res.json({ ok: true, item: result, autoCreatedWorkItems: outInfo.autoCreatedWorkItems || [] });
   } catch (err) { handleError(res, `operationStoreOpenings/${req.params.id}/estimate/submit`, err); }
-});
-router.post('/operationRepairs/:id/estimate/submit', async (req, res) => {
+}));
+router.post('/operationRepairs/:id/estimate/submit', oneAtATime(repairKey, async (req, res) => {
   const itemId = Number(req.params.id);
   if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
   try {
@@ -3975,7 +3985,7 @@ router.post('/operationRepairs/:id/estimate/submit', async (req, res) => {
     });
     res.json({ ok: true, item: result, autoCreatedWorkItems: outInfo.autoCreatedWorkItems || [] });
   } catch (err) { handleError(res, `operationRepairs/${req.params.id}/estimate/submit`, err); }
-});
+}));
 
 // Vận Hành > "Siêu Thị" > Giai đoạn Dự toán — "Lập lại" sau khi bị Từ chối (REJECTED -> DRAFT), xem
 // lib/recordActions.js resetOperationEstimateToDraft() (audit Đợt 5, Giai đoạn 4).
@@ -4072,7 +4082,7 @@ async function getOperationWorkItemSourceRecord(item) {
   return sourceRecords.find(r => r.id === item.sourceId);
 }
 
-router.post('/operationWorkItems', async (req, res) => {
+router.post('/operationWorkItems', oneAtATime(newWorkItemKey, async (req, res) => {
   try {
     const { freshUser, users } = await getFreshUser(req);
     const { sourceType, sourceId } = req.body || {};
@@ -4102,11 +4112,11 @@ router.post('/operationWorkItems', async (req, res) => {
     await syncOperationWorkItemAncestors(newItem.parentWorkItemId, sourceType, srcId);
     res.json({ ok: true, item: newItem });
   } catch (err) { handleError(res, 'operationWorkItems', err); }
-});
+}));
 
 // POST /api/records/operationExecutionPeriods/:id/start — "Bắt Đầu Kỳ" (CHUA_BAT_DAU -> DANG_THUC_HIEN),
 // mở khoá chọn kỳ này khi tạo công việc gốc — xem lib/recordActions.js startOperationExecutionPeriod().
-router.post('/operationExecutionPeriods/:id/start', async (req, res) => {
+router.post('/operationExecutionPeriods/:id/start', oneAtATime(executionPeriodKey, async (req, res) => {
   const itemId = Number(req.params.id);
   if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
   try {
@@ -4128,9 +4138,9 @@ router.post('/operationExecutionPeriods/:id/start', async (req, res) => {
     });
     res.json({ ok: true, item: result });
   } catch (err) { handleError(res, `operationExecutionPeriods/${req.params.id}/start`, err); }
-});
+}));
 
-router.post('/operationWorkItems/:id/progress', async (req, res) => {
+router.post('/operationWorkItems/:id/progress', oneAtATime(workItemKey, async (req, res) => {
   const itemId = Number(req.params.id);
   if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
   try {
@@ -4152,14 +4162,14 @@ router.post('/operationWorkItems/:id/progress', async (req, res) => {
     await syncOperationWorkItemAncestors(result.parentWorkItemId, sourceType, sourceId);
     res.json({ ok: true, item: result });
   } catch (err) { handleError(res, `operationWorkItems/${req.params.id}/progress`, err); }
-});
+}));
 
 // POST /api/records/operationWorkItems/:id/edit — sửa thông tin công việc (title/mô tả/người phụ
 // trách[]/người nghiệm thu chỉ định/hạn/nghiệm thu ngay-sau N ngày) — xem lib/recordActions.js
 // editOperationWorkItem(). Quyền sửa nay CHỈ theo "toàn quyền quản lý hồ sơ" (đã RÚT GỌN "Người Phụ
 // Trách" khỏi vai trò cấp quyền) — cần load sourceRecord (KHÔNG cache vì quyền/creator có thể vừa đổi)
 // để editOperationWorkItem() tự đối chiếu.
-router.post('/operationWorkItems/:id/edit', async (req, res) => {
+router.post('/operationWorkItems/:id/edit', oneAtATime(workItemKey, async (req, res) => {
   const itemId = Number(req.params.id);
   if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
   try {
@@ -4174,13 +4184,13 @@ router.post('/operationWorkItems/:id/edit', async (req, res) => {
     });
     res.json({ ok: true, item: result });
   } catch (err) { handleError(res, `operationWorkItems/${req.params.id}/edit`, err); }
-});
+}));
 
 // POST /api/records/operationWorkItems/:id/dependencies — VHST-5: "🔗 Liên kết" công việc (chọn nhiều
 // công việc LÁ khác cùng hồ sơ mà item này PHỤ THUỘC vào — dependsOnWorkItemIds) — route sub-endpoint
 // RIÊNG (mirror /edit, /progress, /accept — mỗi route chỉ đổi đúng phần dữ liệu của thao tác đó), xem
 // lib/recordActions.js setOperationWorkItemDependencies().
-router.post('/operationWorkItems/:id/dependencies', async (req, res) => {
+router.post('/operationWorkItems/:id/dependencies', oneAtATime(workItemKey, async (req, res) => {
   const itemId = Number(req.params.id);
   if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
   try {
@@ -4195,12 +4205,12 @@ router.post('/operationWorkItems/:id/dependencies', async (req, res) => {
     });
     res.json({ ok: true, item: result });
   } catch (err) { handleError(res, `operationWorkItems/${req.params.id}/dependencies`, err); }
-});
+}));
 
 // POST /api/records/operationWorkItems/:id/contract — C2: "Giá trị hợp đồng" + tệp đính kèm hợp đồng
 // (route sub-endpoint RIÊNG, mirror /dependencies — xem lib/recordActions.js updateOperationWorkItemContract()
 // cho lý do tách riêng khỏi /edit: quyền mở rộng cho CẢ người phụ trách, không chỉ toàn quyền hồ sơ).
-router.post('/operationWorkItems/:id/contract', async (req, res) => {
+router.post('/operationWorkItems/:id/contract', oneAtATime(workItemKey, async (req, res) => {
   const itemId = Number(req.params.id);
   if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
   try {
@@ -4220,12 +4230,12 @@ router.post('/operationWorkItems/:id/contract', async (req, res) => {
     });
     res.json({ ok: true, item: result });
   } catch (err) { handleError(res, `operationWorkItems/${req.params.id}/contract`, err); }
-});
+}));
 
 // POST /api/records/operationWorkItems/:id/reassign — "🔁 Giao Lại" (MỚI, 11/2026 — route sub-endpoint
 // RIÊNG, mirror /contract: quyền mở cho CẢ người phụ trách đang được gán VÀ toàn quyền quản lý hồ sơ, xem
 // lib/recordActions.js reassignOperationWorkItem() cho lý do tách riêng khỏi /edit).
-router.post('/operationWorkItems/:id/reassign', async (req, res) => {
+router.post('/operationWorkItems/:id/reassign', oneAtATime(workItemKey, async (req, res) => {
   const itemId = Number(req.params.id);
   if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
   try {
@@ -4236,9 +4246,9 @@ router.post('/operationWorkItems/:id/reassign', async (req, res) => {
     });
     res.json({ ok: true, item: result });
   } catch (err) { handleError(res, `operationWorkItems/${req.params.id}/reassign`, err); }
-});
+}));
 
-router.post('/operationWorkItems/:id/accept', async (req, res) => {
+router.post('/operationWorkItems/:id/accept', oneAtATime(workItemKey, async (req, res) => {
   const itemId = Number(req.params.id);
   if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
   try {
@@ -4256,7 +4266,7 @@ router.post('/operationWorkItems/:id/accept', async (req, res) => {
     await syncOperationWorkItemAncestors(parentWorkItemId, sourceType, sourceId);
     res.json({ ok: true, item: result });
   } catch (err) { handleError(res, `operationWorkItems/${req.params.id}/accept`, err); }
-});
+}));
 
 // LỖI ĐÃ VÁ (đợt audit chuyên sâu 8-agent song song, mức Trung bình): trước đây route này đọc item qua
 // getAllWorkItems() THƯỜNG (không khoá) rồi mới xác thực + DELETE ở 2 bước tách rời, khác /progress và
@@ -4269,7 +4279,7 @@ router.post('/operationWorkItems/:id/accept', async (req, res) => {
 // giao dịch với bước DELETE) — nay dùng thẳng `allLockedItems` (tham số thứ 2) mà
 // withLockedWorkItemByIdForDelete() đã khoá UPDLOCK/HOLDLOCK NGAY TRONG transaction, xem chú thích đầy
 // đủ tại đó — không còn đọc gì không khoá trước khi quyết định danh sách xoá nữa.
-router.post('/operationWorkItems/:id/delete', async (req, res) => {
+router.post('/operationWorkItems/:id/delete', oneAtATime(workItemKey, async (req, res) => {
   const itemId = Number(req.params.id);
   if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
   try {
@@ -4287,12 +4297,12 @@ router.post('/operationWorkItems/:id/delete', async (req, res) => {
     await syncOperationWorkItemAncestors(capturedItem.parentWorkItemId, capturedItem.sourceType, capturedItem.sourceId);
     res.json({ ok: true });
   } catch (err) { handleError(res, `operationWorkItems/${req.params.id}/delete`, err); }
-});
+}));
 
 // POST /api/records/(operationStoreOpenings|operationRepairs)/:id/confirm-use — mốc CẤP HỒ SƠ "Xác
 // Nhận Đưa Vào Sử Dụng" (chỉ mở khi TOÀN BỘ cây công việc đã "Đã nghiệm thu") — xem lib/recordActions.js
 // confirmOperationUse().
-router.post('/operationStoreOpenings/:id/confirm-use', async (req, res) => {
+router.post('/operationStoreOpenings/:id/confirm-use', oneAtATime(openingKey, async (req, res) => {
   const itemId = Number(req.params.id);
   if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
   try {
@@ -4303,9 +4313,9 @@ router.post('/operationStoreOpenings/:id/confirm-use', async (req, res) => {
     });
     res.json({ ok: true, item: result });
   } catch (err) { handleError(res, `operationStoreOpenings/${req.params.id}/confirm-use`, err); }
-});
+}));
 
-router.post('/operationRepairs/:id/confirm-use', async (req, res) => {
+router.post('/operationRepairs/:id/confirm-use', oneAtATime(repairKey, async (req, res) => {
   const itemId = Number(req.params.id);
   if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
   try {
@@ -4316,12 +4326,12 @@ router.post('/operationRepairs/:id/confirm-use', async (req, res) => {
     });
     res.json({ ok: true, item: result });
   } catch (err) { handleError(res, `operationRepairs/${req.params.id}/confirm-use`, err); }
-});
+}));
 
 // POST /api/records/operationRepairs/:id/cancel — "🚫 Hủy" đề xuất (A2, 11/2026, yêu cầu QA) — đổi
 // status sang CANCELLED, KHÔNG xoá vật lý (xem rejectOperationDelete() ngay trên, quyết định nghiệp vụ
 // chặn xoá hồ sơ Sửa Chữa/Mở Mới vẫn giữ nguyên) — xem lib/recordActions.js cancelOperationRecord().
-router.post('/operationRepairs/:id/cancel', async (req, res) => {
+router.post('/operationRepairs/:id/cancel', oneAtATime(repairKey, async (req, res) => {
   const itemId = Number(req.params.id);
   if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
   try {
@@ -4332,12 +4342,12 @@ router.post('/operationRepairs/:id/cancel', async (req, res) => {
     });
     res.json({ ok: true, item: result });
   } catch (err) { handleError(res, `operationRepairs/${req.params.id}/cancel`, err); }
-});
+}));
 
 // POST /api/records/operationRepairs/:id/update — "✏️ Sửa Đề Xuất" (A3, 11/2026, yêu cầu QA) — sửa
 // Tiêu đề/Ngân sách/Mô tả/tệp đính kèm, xem lib/recordActions.js updateOperationRepairDetails() (tự
 // chặn sửa Tiêu đề/Ngân sách khi hồ sơ đã có công việc triển khai).
-router.post('/operationRepairs/:id/update', async (req, res) => {
+router.post('/operationRepairs/:id/update', oneAtATime(repairKey, async (req, res) => {
   const itemId = Number(req.params.id);
   if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
   try {
@@ -4348,12 +4358,12 @@ router.post('/operationRepairs/:id/update', async (req, res) => {
     });
     res.json({ ok: true, item: result });
   } catch (err) { handleError(res, `operationRepairs/${req.params.id}/update`, err); }
-});
+}));
 
 // POST /api/records/operationStoreOpenings/:id/cancel — "🚫 Hủy" đề xuất (đối xứng A2 operationRepairs,
 // phản hồi người dùng 11/2026 — "Mở Mới" trước đây thiếu hẳn route này dù modal chi tiết dùng chung đã
 // có sẵn nút). cancelOperationRecord() đã generic theo sourceType, không cần hàm riêng.
-router.post('/operationStoreOpenings/:id/cancel', async (req, res) => {
+router.post('/operationStoreOpenings/:id/cancel', oneAtATime(openingKey, async (req, res) => {
   const itemId = Number(req.params.id);
   if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
   try {
@@ -4364,12 +4374,12 @@ router.post('/operationStoreOpenings/:id/cancel', async (req, res) => {
     });
     res.json({ ok: true, item: result });
   } catch (err) { handleError(res, `operationStoreOpenings/${req.params.id}/cancel`, err); }
-});
+}));
 
 // POST /api/records/operationStoreOpenings/:id/update — "✏️ Sửa Đề Xuất" (đối xứng A3 operationRepairs)
 // — sửa Tên Siêu Thị/Địa Điểm/Diện Tích/Ngân Sách/Người Phụ Trách/Ghi Chú, xem lib/recordActions.js
 // updateOperationStoreOpeningDetails() (tự chặn sửa field định danh/ngân sách khi đã có công việc triển khai).
-router.post('/operationStoreOpenings/:id/update', async (req, res) => {
+router.post('/operationStoreOpenings/:id/update', oneAtATime(openingKey, async (req, res) => {
   const itemId = Number(req.params.id);
   if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
   try {
@@ -4380,7 +4390,7 @@ router.post('/operationStoreOpenings/:id/update', async (req, res) => {
     });
     res.json({ ok: true, item: result });
   } catch (err) { handleError(res, `operationStoreOpenings/${req.params.id}/update`, err); }
-});
+}));
 
 // POST /api/records/budgetTemplates/:id/update — sửa tên/cột bổ sung 1 mẫu ngân sách đã tạo.
 router.post('/budgetTemplates/:id/update', async (req, res) => {

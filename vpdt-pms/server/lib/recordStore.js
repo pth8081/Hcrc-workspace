@@ -1918,7 +1918,7 @@ async function createForCollectionSerialized(collection, lockKey, builderFn, { w
 // LƯỢT theo đúng thứ tự đó, TRONG CÙNG 1 giao dịch (chỉ nhả hết khi commit/rollback) — đảm bảo 2 yêu cầu
 // đụng CÙNG 2 khoá nhưng theo THỨ TỰ NGƯỢC NHAU (vd điều chuyển A->B và B->A cùng lúc) luôn giành khoá
 // theo ĐÚNG 1 THỨ TỰ CỐ ĐỊNH như nhau -> không bao giờ deadlock chờ chéo nhau.
-async function withAppLock(lockKeyOrKeys, fn) {
+async function withAppLock(lockKeyOrKeys, fn, { timeoutMs = 15000 } = {}) {
   const pool = await getPool();
   const tx = new sql.Transaction(pool);
   await tx.begin();
@@ -1929,7 +1929,7 @@ async function withAppLock(lockKeyOrKeys, fn) {
       lockReq.input('Resource', sql.NVarChar(255), key);
       lockReq.input('LockMode', sql.VarChar(32), 'Exclusive');
       lockReq.input('LockOwner', sql.VarChar(32), 'Transaction');
-      lockReq.input('LockTimeout', sql.Int, 15000);
+      lockReq.input('LockTimeout', sql.Int, timeoutMs);
       const lockResult = await lockReq.execute('sp_getapplock');
       if (lockResult.returnValue < 0) {
         throw new HttpError(409, 'Hệ thống đang bận xử lý một yêu cầu trùng — vui lòng thử lại.');
