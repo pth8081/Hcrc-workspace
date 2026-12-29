@@ -234,7 +234,7 @@ function fillMissingPrices(items, catalogItems) {
 }
 // Kỳ có ngày bắt đầu chưa tới (theo giờ máy chủ).
 function vppPeriodNotStarted(period) {
-  return !!period?.startDate && require('./attendance').localDateStr(new Date()) < period.startDate;
+  return /^\d{4}-\d{2}-\d{2}$/.test(period?.startDate || '') && require('./attendance').localDateStr(new Date()) < period.startDate;
 }
 
 // Mức/người + tổng ngân sách áp dụng cho 1 phòng ban của 1 kỳ đăng ký — TỪ v22.5: mỗi phòng ban có thể

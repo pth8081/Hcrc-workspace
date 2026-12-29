@@ -14,7 +14,7 @@ const { sendCatchError } = require('../lib/errorResponse');
 const { getAllForCollection, insertRecord, withLockedRecordForCollection, withAppLock, deleteRecordForCollection } = require('../lib/recordStore');
 const { assertUploadedFileUrl } = require('../lib/createValidation');
 const { assertPayloadFileUrlsOwnedByUser } = require('../lib/uploadedFiles');
-const { getAppDataValueCached, getAppDataValue, setAppDataValueIfMissing, withLockedAppDataValue } = require('../lib/appData');
+const { getAllAppData, getAppDataValueCached, getAppDataValue, setAppDataValueIfMissing, withLockedAppDataValue } = require('../lib/appData');
 const draftReminder = require('../jobs/checklistDraftReminder');
 const deadlineReminder = require('../jobs/checklistDeadlineReminder');
 const { failedItems, storeRecipients, resultMessage } = require('../lib/checklistFollowup');
@@ -288,9 +288,10 @@ router.post('/deadline-reminder', requireManage, async (req, res) => {
 async function notifyStoreOfResult(sub, template) {
   try {
     if (sub.templateType !== 'CONTROL_AUDIT') return;
-    const [users, flow] = await Promise.all([getAppDataValue('users'), getAppDataValue('attendanceFlow')]);
-    const to = storeRecipients(sub.storeCode, users, flow, u => hasModuleAccessServer(u, 'checklist')).filter(u => u !== sub.submittedByUsername);
-    if (to.length) await notifyUsers(to, 'CHECKLIST', `${sub.storeCode}: có kết quả ${sub.templateName || 'đánh giá checklist'}`, resultMessage(sub, failedItems(sub, template)), '/tab/checklist');
+    const appData = await getAllAppData();
+    const { to: all, canRespond } = storeRecipients(sub.storeCode, appData.users, appData);
+    const to = all.filter(u => u !== sub.submittedByUsername);
+    if (to.length) await notifyUsers(to, 'CHECKLIST', `${sub.storeCode}: có kết quả ${sub.templateName || 'đánh giá checklist'}`, resultMessage(sub, failedItems(sub, template), canRespond), '/tab/checklist');
   } catch (err) { console.error(`⛔ Checklist: không báo được kết quả cho ${sub.storeCode} —`, err.message); }
 }
 

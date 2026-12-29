@@ -806,7 +806,12 @@ async function refreshVpp() {
 function editVppRegDraft(id) {
   const r = DB.vppRegistrations.find(x => x.id === id);
   if (!r) return;
-  document.getElementById('vppRegPeriodSelect').value = String(r.periodId);
+  const sel = document.getElementById('vppRegPeriodSelect');
+  sel.value = String(r.periodId);
+  if (sel.value !== String(r.periodId)) {
+    const p = DB.vppPeriods.find(x => x.id === r.periodId);
+    return alert(p && vppPeriodNotStarted(p) ? `📅 Kỳ "${p.name}" bắt đầu từ ${formatDateVN(p.startDate)}, tới ngày đó mới sửa và gửi được.` : '⛔ Kỳ đăng ký này đã kết thúc, không sửa nháp được nữa.');
+  }
   const deptSel = document.getElementById('vppRegDeptSelect');
   if (deptSel && [...deptSel.options].some(o => o.value === r.dept)) deptSel.value = r.dept;
   onVppRegPeriodChange();
@@ -1575,12 +1580,15 @@ function renderVppReports() {
   // thống CHẶN THẬT lúc nhân viên bấm "Gửi phê duyệt" (xem submitVppRegistration() ở lib/recordActions.js
   // — chặn theo tổng quỹ CẢ PHÒNG, gồm cả phần đang giữ chỗ chờ duyệt, không còn giới hạn theo từng người).
   const byDept = {};
-  regs.forEach(r => {
+  // Hồ sơ gửi từ lúc danh mục chưa có giá: tính theo giá hiện có, khớp cách máy chủ chặn ngân sách (fillMissingPrices()).
+  const priceByName = new Map((period.catalogItems || []).map(c => [c.name, c.price]));
+  const moneyOf = r => vppCalcItemsTotal(r.items.map(it => (it.price == null ? { ...it, price: priceByName.get(it.name) } : it)));
+  regs.filter(r => r.status !== 'CANCELLED').forEach(r => {
     if (!byDept[r.dept]) byDept[r.dept] = { total: 0, pending: 0, approved: 0, rejected: 0, approvedMoney: 0, heldMoney: 0 };
     const s = byDept[r.dept];
     s.total++;
-    if (r.status === 'PENDING') { s.pending++; s.heldMoney += vppCalcItemsTotal(r.items); }
-    else if (r.status === 'APPROVED') { s.approved++; s.approvedMoney += vppCalcItemsTotal(r.items); s.heldMoney += vppCalcItemsTotal(r.items); }
+    if (r.status === 'PENDING') { s.pending++; s.heldMoney += moneyOf(r); }
+    else if (r.status === 'APPROVED') { s.approved++; s.approvedMoney += vppCalcItemsTotal(r.items); s.heldMoney += moneyOf(r); }
     else if (r.status === 'REJECTED') s.rejected++;
   });
   const deptRows = Object.entries(byDept);

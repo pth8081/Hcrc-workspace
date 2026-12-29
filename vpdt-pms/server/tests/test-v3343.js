@@ -5,7 +5,7 @@ const assert = require('assert'), path = require('path');
 const stub = (rel, exports) => { const f = require.resolve(path.join(__dirname, '..', rel)); require.cache[f] = { id: f, filename: f, path: path.dirname(f), loaded: true, exports, children: [], paths: [] }; };
 const app = {}, R = {}, sent = []; let failSend = false;
 stub('db', { getPool: async () => { throw new Error('không dùng CSDL'); }, sql: {} });
-stub('lib/appData', { getAppDataValue: async k => structuredClone(app[k] ?? null), getAppDataValueCached: async k => app[k] ?? null, getAllAppData: async () => ({}), setAppDataValueIfMissing: async (k, v) => { if (!(k in app)) app[k] = v; }, withLockedAppDataValue: async (k, fn) => { app[k] = await fn(structuredClone(app[k])); return app[k]; } });
+stub('lib/appData', { getAppDataValue: async k => structuredClone(app[k] ?? null), getAppDataValueCached: async k => app[k] ?? null, getAllAppData: async () => structuredClone(app), setAppDataValueIfMissing: async (k, v) => { if (!(k in app)) app[k] = v; }, withLockedAppDataValue: async (k, fn) => { app[k] = await fn(structuredClone(app[k])); return app[k]; } });
 stub('lib/recordStore', { getAllForCollection: async c => structuredClone(R[c] || []), insertRecord: async () => {}, withAppLock: async (k, fn) => fn(), deleteRecordForCollection: async () => {},
   withLockedRecordForCollection: async (c, id, fn) => { const i = R[c].findIndex(x => x.id === id); return (R[c][i] = await fn(structuredClone(R[c][i]))); } });
 stub('lib/notifications', { notifyUsers: async (who, type, title, message) => { if (failSend) throw new Error('hỏng'); sent.push({ who: [...who].sort().join(), title, message }); } });
@@ -18,16 +18,17 @@ let ok = 0, bad = 0; const test = async (n, fn) => { try { await fn(); ok++; con
 (async () => {
   await test('Mua Hàng: bản cũ tính được tới trước ngày hiệu lực của bản mới', () => {
     const T = (id, version, status, effectiveFrom, history) => ({ id, vendorId: 1, termCode: 'A', version, status, effectiveFrom, history });
-    const act = { action: 'ACTIVATED' }, old = T(1, 1, 'ARCHIVED', '2026-01-01', [act, { action: 'ARCHIVED' }]);
-    const neu = T(2, 2, 'ACTIVE', '2026-07-01', [act, { action: 'CLONED' }, act]);
-    assert.deepStrictEqual(RB.calculableWindow(old, [old, neu]), { ok: true, until: '2026-06-30' });
-    assert.deepStrictEqual(RB.calculableWindow(neu, [old, neu]), { ok: true, until: null });
-    assert.strictEqual(RB.calculableWindow(old, [old]).ok, false, 'tự lưu trữ, không có bản mới');
-    const draft = T(2, 2, 'DRAFT', '2026-07-01', [act, { action: 'CLONED' }]);
-    assert.strictEqual(RB.calculableWindow(draft, [old, draft]).ok, false); assert.strictEqual(RB.calculableWindow(old, [old, draft]).ok, false, 'bản nháp chưa thay bản cũ');
-    assert.strictEqual(RB.calculableWindow({ ...draft, status: 'ARCHIVED' }, [neu]).ok, false, 'nháp chưa từng dùng');
-    const exp = T(3, 1, 'EXPIRED', '2026-01-01', [act, { action: 'EXPIRED', time: '08:00:00 05/04/2026' }]);
-    assert.deepStrictEqual(RB.calculableWindow(exp, [exp]), { ok: true, until: '2026-04-05' });
+    const act = { action: 'ACTIVATED' }, by = id => ({ action: 'ARCHIVED', detail: `Tự lưu trữ khi kích hoạt bản mới hơn (#${id})` }), W = (t, all) => RB.calculableWindow(t, all);
+    const v1 = T(1, 1, 'ARCHIVED', '2026-01-01', [act, by(2)]), v2 = T(2, 2, 'ACTIVE', '2026-07-01', [act, { action: 'CLONED' }, act]);
+    assert.deepStrictEqual(W(v1, [v1, v2]), { ok: true, until: '2026-06-30' }); assert.deepStrictEqual(W(v2, [v1, v2]), { ok: true, until: null });
+    // Nhân bản hai lần từ v1: hai bản cùng số 2, bản đầu bị bản sau thay.
+    const a = T(2, 2, 'ARCHIVED', '2026-04-01', [act, { action: 'CLONED' }, act, by(3)]), b = T(3, 2, 'ACTIVE', '2026-07-01', [act, { action: 'CLONED' }, act]);
+    assert.strictEqual(W(a, [v1, a, b]).until, '2026-06-30'); assert.strictEqual(W(v1, [v1, a, b]).until, '2026-03-31');
+    assert.strictEqual(W(T(1, 1, 'ARCHIVED', '2026-01-01', [act, { action: 'ARCHIVED' }]), [v2]).ok, false, 'tự tay lưu trữ');
+    assert.strictEqual(W(T(9, 2, 'ARCHIVED', '2026-01-01', [act, by(2), { action: 'CLONED' }, { action: 'ARCHIVED' }]), [v2]).ok, false, 'nháp chưa từng dùng'); assert.strictEqual(W(T(9, 2, 'DRAFT', '2026-01-01', []), []).ok, false);
+    const ex = { action: 'EXPIRED', time: '08:00:00 05/04/2026' };
+    assert.deepStrictEqual(W(T(3, 1, 'EXPIRED', '2026-01-01', [act, ex]), []), { ok: true, until: '2026-04-05' });
+    assert.strictEqual(W(T(3, 1, 'ARCHIVED', '2026-01-01', [act, ex, { action: 'ARCHIVED' }]), []).until, '2026-04-05', 'hết hạn rồi lưu trữ giữ mốc hết hạn');
   });
   const user = { username: 'nv', name: 'NV', dept: 'Kế Toán', active: true, perms: { vppRegisterCreate: true } };
   const period = (o = {}) => ({ id: 9, code: 'K', name: 'Kỳ', status: 'OPEN', startDate: '', endDate: '', catalogItems: [{ code: 'B', name: 'Bút', unit: 'Cái', price: 5000 }, { code: 'G', name: 'Giấy', unit: 'Ram', price: null }], perPersonBudget: 10000, deptHeadcounts: { 'Kế Toán': 1 }, ...o });
@@ -49,7 +50,8 @@ let ok = 0, bad = 0; const test = async (n, fn) => { try { await fn(); ok++; con
     assert.match(send(item('Bút', 5000), period({ startDate: plus(2) })).message, /chưa gửi được/);
   });
   const ST = 'Siêu thị Mẫu', U = (username, o) => ({ username, name: username, dept: ST, posType: 'STORE', active: true, perms: {}, ...o });
-  const users = [U('gd', { jobTitle: 'Giám đốc siêu thị' }), U('tn', { jobTitle: 'Thu ngân' }), U('cu', { jobTitle: 'Giám đốc siêu thị', active: false }), U('khac', { jobTitle: 'Cửa hàng trưởng', dept: 'Siêu thị B' }), U('ks', { dept: 'Kiểm Soát', posType: 'HO', perms: { checklistAtvstpExecute: true } })];
+  const P = { checklistExecute: true };
+  const users = [U('gd', { jobTitle: 'Giám đốc siêu thị', perms: P }), U('tn', { jobTitle: 'Thu ngân', perms: P }), U('cu', { jobTitle: 'Giám đốc siêu thị', active: false }), U('khac', { jobTitle: 'Cửa hàng trưởng', dept: 'Siêu thị B' }), U('ks', { dept: 'Kiểm Soát', posType: 'HO', perms: { checklistAtvstpExecute: true } })];
   const tpl = { id: 1, templateKind: 'DEDUCTION', templateType: 'CONTROL_AUDIT', isAtvstp: true, status: 'ACTIVE', templateName: 'VSATTP', categories: [{ id: 1, name: 'Kho', maxDeduction: 50, subItems: [{ id: 1, name: 'Kệ', criteria: [{ id: 11, text: 'Kệ bẩn' }, { id: 12, text: 'Nền ướt' }] }] }] };
   const sub = (o = {}) => ({ id: 5, templateId: 1, templateName: 'VSATTP', templateType: 'CONTROL_AUDIT', storeCode: ST, submittedByUsername: 'ks', status: 'SUBMITTED', deductions: [{ criteriaId: 11, deductedPoints: 5, deadline: '2027-03-10' }, { criteriaId: 12, deductedPoints: 0, deadline: '2027-03-01' }], ...o });
   const at = (d, h = 9) => new Date(`${d}T${String(h).padStart(2, '0')}:00:00`), run = async (d, h) => { sent.length = 0; await job.runChecklistDeadlineReminder(at(d, h)); return sent; };
@@ -63,7 +65,18 @@ let ok = 0, bad = 0; const test = async (n, fn) => { try { await fn(); ok++; con
     reset([sub()]); assert.strictEqual((await run('2027-04-30')).length, 0, 'dữ liệu cũ không dồn thông báo');
     reset([sub({ storeResponseText: 'Đã sửa' })]); assert.strictEqual((await run('2027-03-09')).length, 0); reset([sub({ status: 'DRAFT' })]); assert.strictEqual((await run('2027-03-09')).length, 0);
     reset([sub()]); app[job.CONFIG_KEY] = { enabled: false, before: 1 }; assert.strictEqual((await run('2027-03-09')).length, 0);
+    // Lần chạy đầu: hạn đã qua chỉ ghi nhận. Đổi số ngày nhắc qua lại không báo lần hai. Bài siêu thị tự làm không nhắc.
+    reset([sub()]); assert.strictEqual((await run('2027-03-11')).length, 0); assert.strictEqual((await run('2027-03-12')).length, 0);
+    reset([sub()]); app[job.CONFIG_KEY] = { enabled: true, before: 5 }; assert.strictEqual((await run('2027-03-06')).length, 1); app[job.CONFIG_KEY].before = 1; await run('2027-03-07'); app[job.CONFIG_KEY].before = 5; assert.strictEqual((await run('2027-03-08')).length, 0);
+    reset([sub({ templateType: 'STORE_SELF' })]); assert.strictEqual((await run('2027-03-09')).length, 0);
     assert.throws(() => job.cleanConfig({ before: '' }), /0 đến 14/);
+  });
+  await test('Checklist: chọn đúng người nhận ở siêu thị', () => {
+    const { storeRecipients: R1 } = require('../lib/checklistFollowup'), pick = (us, d = {}) => { const x = R1(ST, us, d); return `${x.to.join()}|${x.canRespond}`; };
+    const gd = U('gd', { jobTitle: 'Giám đốc siêu thị' }), tn = U('tn', { jobTitle: 'Thu ngân', perms: P }), bv = U('bv', { jobTitle: 'Bảo vệ' }), ql = U('ql', { jobTitle: 'Quản lý ST', perms: P });
+    assert.strictEqual(pick([{ ...gd, perms: P }, tn, bv]), 'gd|true'); assert.strictEqual(pick([gd, tn, bv]), 'gd,tn|true', 'giám đốc không phản hồi được thì báo thêm người có quyền'); assert.strictEqual(pick([gd, bv]), 'gd|false');
+    assert.strictEqual(pick([ql, tn, bv], { attendanceFlow: { storeLevels: [{ titles: [], usernames: ['ql'] }] } }), 'ql|true', 'người chỉ định đích danh'); assert.strictEqual(pick([bv]), '|false');
+    assert.strictEqual(pick([{ ...gd, perms: { ...P, moduleAccess: { checklist: false } } }, tn]), 'tn|true', 'tắt module thì không báo');
   });
   await test('Checklist: nộp bài thì siêu thị được báo; gửi thông báo hỏng vẫn nộp được', async () => {
     const http = require('http'), express = require('express'), x = express(); x.use(express.json()); x.use('/c', require('../routes/checklist'));

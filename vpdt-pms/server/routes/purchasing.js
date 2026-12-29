@@ -195,6 +195,8 @@ router.post('/terms/:id/clone', requireManageTerms, async (req, res) => {
     if (!source) return res.status(404).json({ error: 'Không tìm thấy điều khoản' });
     if (source.status === 'DRAFT') return res.status(409).json({ error: 'Điều khoản Nháp đã sửa trực tiếp được — không cần nhân bản' });
     const clone = vendorRebate.cloneTermAsDraft(source, req.freshUser.username);
+    // Nhân bản từ bản cũ thì vẫn lấy số phiên bản kế tiếp của cả mã điều khoản, không trùng số với bản đã có.
+    clone.version = Math.max(...terms.filter(t => t.vendorId === source.vendorId && t.termCode === source.termCode).map(t => t.version || 1)) + 1;
     const inserted = await insertRecord('rebateTerms', clone);
     logPurchasing(req, 'CLONE_TERM', inserted.termCode, `Nhân bản điều khoản ${inserted.termCode} từ #${source.id} (v${source.version || 1}) thành v${inserted.version}`);
     res.json({ ok: true, item: inserted });

@@ -393,27 +393,28 @@ function assertCalcBasisAndTermTypeSupported(calcBasis, termType) {
   return null;
 }
 
-// v33.43 — điều khoản nào tính được, và tính tới ngày nào. Kích hoạt bản mới thì bản cũ bị lưu trữ, nhưng các kỳ trước ngày hiệu
-// lực của bản mới vẫn phải tính theo bản cũ. → { ok, until: 'YYYY-MM-DD' | null, error }
+// v33.43 — điều khoản nào tính được, và tính tới ngày nào. Kích hoạt bản mới thì bản cũ bị tự lưu trữ, nhưng các kỳ trước ngày hiệu
+// lực của bản mới vẫn phải tính theo bản cũ. Bản thay thế lấy theo ghi chú "Tự lưu trữ khi kích hoạt bản mới hơn (#id)" chứ không so số
+// phiên bản, vì nhân bản hai lần từ một bản thì ra hai bản trùng số. → { ok, until: 'YYYY-MM-DD' | null, error }
 function calculableWindow(term, allTerms) {
-  const everActive = t => {
-    if (t.status === 'ACTIVE') return true;
-    const h = t.history || [];
-    // Bản nhân bản chép cả lịch sử của bản gốc: chỉ xét từ sau lần nhân bản cuối.
-    return h.slice(h.map(x => x.action).lastIndexOf('CLONED') + 1).some(x => x.action === 'ACTIVATED');
-  };
-  const dayBefore = d => new Date(Date.parse(`${d}T00:00:00Z`) - 24 * 3600 * 1000).toISOString().slice(0, 10);
-  const newer = (allTerms || []).filter(t => t.id !== term.id && t.vendorId === term.vendorId && t.termCode === term.termCode
-    && (t.version || 1) > (term.version || 1) && everActive(t) && t.effectiveFrom);
-  const limits = newer.map(t => dayBefore(t.effectiveFrom));
   if (term.status === 'ACTIVE') return { ok: true, until: null };
-  if (term.status === 'EXPIRED') {
-    const at = /(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec([...(term.history || [])].reverse().find(x => x.action === 'EXPIRED')?.time || '');
-    if (at) limits.push(`${at[3]}-${at[2].padStart(2, '0')}-${at[1].padStart(2, '0')}`);
-  } else if (term.status !== 'ARCHIVED' || !everActive(term) || !newer.length) {
+  // Bản nhân bản chép cả lịch sử của bản gốc: chỉ xét từ sau lần nhân bản cuối.
+  const ownHistory = t => (t.history || []).slice((t.history || []).map(x => x.action).lastIndexOf('CLONED') + 1);
+  const last = (t, action) => [...ownHistory(t)].reverse().find(x => x.action === action);
+  const replacedBy = t => { const m = /bản mới hơn \(#(\d+)\)/.exec(last(t, 'ARCHIVED')?.detail || ''); return m && (allTerms || []).find(x => String(x.id) === m[1]); };
+  const limits = [];
+  const expired = /(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(last(term, 'EXPIRED')?.time || '');
+  if (expired) limits.push(`${expired[3]}-${expired[2].padStart(2, '0')}-${expired[1].padStart(2, '0')}`);
+  const seen = new Set([term.id]);
+  for (let t = replacedBy(term); t && !seen.has(t.id); t = replacedBy(t)) {
+    seen.add(t.id);
+    const at = Date.parse(`${t.effectiveFrom}T00:00:00Z`);
+    if (Number.isFinite(at)) limits.push(new Date(at - 24 * 3600 * 1000).toISOString().slice(0, 10));
+  }
+  if (!['EXPIRED', 'ARCHIVED'].includes(term.status) || !limits.length) {
     return { ok: false, until: null, error: 'Chỉ tính được cho điều khoản đang Hoạt động, đã Hết hạn, hoặc bản cũ đã được thay bằng bản mới' };
   }
-  return { ok: true, until: limits.length ? limits.sort()[0] : null };
+  return { ok: true, until: limits.sort()[0] };
 }
 
 // Tính kỳ LIỀN TRƯỚC cùng độ dài với [periodStart, periodEnd] (cả 2 dạng YYYY-MM-DD) — dùng CHO

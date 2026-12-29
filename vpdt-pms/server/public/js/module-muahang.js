@@ -465,7 +465,9 @@ async function cloneMhTerm(id) {
 // Bản cũ đã được thay (lưu trữ) hoặc hết hạn vẫn tính được cho các kỳ trước đó (khớp calculableWindow() ở lib/vendorRebate.js).
 function mhTermCalculable(t) {
   if (t.status === 'ACTIVE' || t.status === 'EXPIRED') return true;
-  return t.status === 'ARCHIVED' && mhTerms.some(x => x.vendorId === t.vendorId && x.termCode === t.termCode && (x.version || 1) > (t.version || 1) && x.status !== 'DRAFT');
+  if (t.status !== 'ARCHIVED') return false;
+  const h = (t.history || []).slice((t.history || []).map(x => x.action).lastIndexOf('CLONED') + 1);
+  return h.some(x => x.action === 'EXPIRED' || (x.action === 'ARCHIVED' && /bản mới hơn \(#\d+\)/.test(x.detail || '')));
 }
 function calculateMhTerm(id) {
   const oldTerm = mhTerms.find(t => String(t.id) === String(id) && t.status !== 'ACTIVE');
