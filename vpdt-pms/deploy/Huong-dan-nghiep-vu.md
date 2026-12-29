@@ -15836,6 +15836,12 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.46 — Hai thao tác cùng lúc trên một hồ sơ
+
+- **Báo Cáo Định Kỳ**: Phát Hành, Tổng Hợp, Yêu Cầu Bổ Sung và Gửi Báo Cáo của cùng một kỳ chạy lần lượt. Hai người bấm cùng lúc thì người sau thấy đúng kết quả của người trước, không còn kỳ đã phát hành mà báo cáo lại đang chờ bổ sung.
+- **Vận Hành**: hủy hồ sơ và thao tác công việc của cùng hồ sơ chạy lần lượt. Công việc đã bắt đầu thì không hủy hồ sơ được, hồ sơ đã hủy thì không bắt đầu công việc được.
+- **Triển khai**: copy code, `pm2 restart`. Không cần chạy `sql/schema.sql` nếu đã lên 33.42.
+
 ## v33.45 — Giá bán buôn theo lịch, Công Việc, Báo Cáo Định Kỳ, Hỗ Trợ IT
 
 - **Giá bán buôn, lịch áp giá**: lịch đã quá ngày kết thúc không ghi xuống DSmart nữa. Khi cùng khách và mã hàng có nhiều giá, giá có ngày bắt đầu muộn hơn được giữ; cùng ngày bắt đầu thì lấy giá lập sau. Lịch không được áp dụng hiện ở mục Giá Đã Lên Lịch kèm lý do trong 30 ngày, người lập nhận thông báo ở chuông. Xem trước file báo dòng nào đang có lịch khác. Nút Thêm Giá Mới áp ngay vẫn ghi đè như cũ.
