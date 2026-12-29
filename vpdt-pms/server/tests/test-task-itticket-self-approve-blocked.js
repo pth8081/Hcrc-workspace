@@ -41,8 +41,9 @@ const OTHER_APPROVER = { username: 'nv1', name: 'NV 1', perms: {} };
 (async () => {
   // ===== Phần 1: Công Việc — Gia hạn/Huỷ việc =====
 
-  await test('LỖI ĐÃ VÁ: admin tự gửi yêu cầu gia hạn cho task của chính mình RỒI tự duyệt -> bị chặn 403 (trước đây admin vượt qua được)', () => {
-    const task = { assignedTo: 'admin1', assignedBy: 'admin1', status: 'DOING', deadline: '2026-01-10', history: [] };
+  // v33.45: việc tự giao cho mình thì gia hạn có hiệu lực ngay (không ai khác duyệt được). Yêu cầu do chính mình gửi còn treo vẫn không tự duyệt được.
+  await test('admin tự duyệt yêu cầu gia hạn do chính mình gửi -> bị chặn 403', () => {
+    const task = { assignedTo: 'nv1', assignedBy: 'admin1', status: 'DOING', deadline: '2026-01-10', history: [] };
     recordActions.requestExtension({ newDeadline: '2026-01-20', reason: 'Cần thêm thời gian' }, ADMIN, task);
     assert.ok(task.pendingExtension, 'phải có yêu cầu gia hạn đang chờ');
     assert.throws(
@@ -56,8 +57,8 @@ const OTHER_APPROVER = { username: 'nv1', name: 'NV 1', perms: {} };
   // nên KHÔNG còn tự động duyệt được nữa, dù "là admin khác". Dựng thêm 1 task riêng với assignedBy
   // THẬT là OTHER_ADMIN để chứng minh người ĐÚNG VỊ TRÍ vẫn duyệt được bình thường.
   await test('11/2026: admin KHÁC (không phải assignedBy) KHÔNG còn tự động duyệt được gia hạn (đã bỏ admin-bypass)', () => {
-    const task = { assignedTo: 'admin1', assignedBy: 'admin1', status: 'DOING', deadline: '2026-01-10', history: [] };
-    recordActions.requestExtension({ newDeadline: '2026-01-20', reason: 'Cần thêm thời gian' }, ADMIN, task);
+    const task = { assignedTo: 'nv1', assignedBy: 'admin1', status: 'DOING', deadline: '2026-01-10', history: [] };
+    recordActions.requestExtension({ newDeadline: '2026-01-20', reason: 'Cần thêm thời gian' }, OTHER_APPROVER, task);
     assert.throws(
       () => recordActions.resolvePendingTaskAction('extension', 'approve', OTHER_ADMIN, task),
       /Chỉ người giao việc/i

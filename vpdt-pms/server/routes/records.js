@@ -29,7 +29,7 @@ const { queryAttendance } = require('../lib/attendanceStore');
 const { queryRoster } = require('../lib/rosterStore');
 const { queryOvertime } = require('../lib/overtimeStore');
 const { findLockedPayrollPeriodForDate, findLockedPayrollPeriodInRange } = require('../lib/payroll');
-const { insertTask, withLockedTaskById, deleteTaskById, getAllTasks, migrateDirectiveTaskLinks } = require('../lib/taskStore');
+const { insertTask, withLockedTaskById, deleteTaskById, getAllTasks, migrateDirectiveTaskLinks, findTaskBySource } = require('../lib/taskStore');
 const { getAllWorkItems, getWorkItemsBySource, insertWorkItem, withLockedWorkItemById, withLockedWorkItemByIdForDelete, deleteWorkItemById, deleteWorkItemsByIds } = require('../lib/operationWorkItemStore');
 const { withPaymentLimitContext } = require('../lib/paymentLimitContext');
 const { isSourceFullyPaid } = require('../lib/paymentRules');
@@ -949,6 +949,8 @@ router.post('/internalPosts/:id/delete', (req, res) => deleteWithGuard(req, res,
 // Bước 3 — Công việc có nhiều action cùng khuôn "tìm việc trong collection, khoá, gọi hàm xác minh +
 // mutate ở lib/recordActions.js, trả về bản ghi mới" — gom vào 1 helper dùng chung thay vì lặp lại
 // nguyên khối try/withLockedAppDataValue cho từng action (assign/edit/accept/status/gia hạn/huỷ việc...).
+// Module Công Việc bị khoá thì mọi thao tác /tasks đều chặn (v33.45), giống các module khác.
+router.use('/tasks', (req, res, next) => (hasModuleAccessServer(req.freshUser, 'task') ? next() : res.status(403).json({ error: 'Module Công Việc đã bị khoá cho tài khoản của bạn — liên hệ Quản Trị Viên nếu cần mở lại' })));
 async function withTaskAction(req, res, action, mutator) {
   const itemId = Number(req.params.id);
   if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
@@ -1042,6 +1044,9 @@ router.post('/tasks/:id/confirm-collaborator', (req, res) => withTaskAction(req,
 router.post('/tasks/:id/status', (req, res) => withTaskAction(req, res, 'status', recordActions.updateTaskStatusAction));
 
 // POST /api/records/tasks/:id/request-extension
+// Người giao trả lại việc đã báo xong (trong 7 ngày) và đổi người giao việc (v33.45).
+router.post('/tasks/:id/return', (req, res) => withTaskAction(req, res, 'return', recordActions.returnTask));
+router.post('/tasks/:id/change-assigner', (req, res) => withTaskAction(req, res, 'change-assigner', recordActions.changeTaskAssigner));
 router.post('/tasks/:id/request-extension', (req, res) => withTaskAction(req, res, 'request-extension', recordActions.requestExtension));
 
 // POST /api/records/tasks/:id/approve-extension | reject-extension — dùng chung 1 engine duyệt/từ chối
@@ -1066,13 +1071,28 @@ router.post('/tasks/:id/toggle-subtask', (req, res) => withTaskAction(req, res, 
 router.post('/tasks/:id/delete-subtask', (req, res) => withTaskAction(req, res, 'delete-subtask', recordActions.deleteSubtask));
 router.post('/tasks/:id/edit-subtask', (req, res) => withTaskAction(req, res, 'edit-subtask', recordActions.editSubtask));
 
+// Xoá công việc giao từ biên bản họp (v33.45): dòng chỉ đạo nguồn được giao lại, trừ khi còn việc khác của cùng dòng đó.
+async function reopenDirectiveOfDeletedTask(task) {
+  if (task?.sourceType !== 'MEETING_MINUTES' || !task.sourceCode) return;
+  try {
+    if (await findTaskBySource('MEETING_MINUTES', task.sourceCode, task.sourceDirectiveId)) return;
+    const minutes = (await getAllForCollection('meetingMinutes')).find(m => m.code === task.sourceCode); if (!minutes) return;
+    await withLockedRecordForCollection('meetingMinutes', minutes.id, (m) => {
+      const d = (m.directives || []).find((x, i) => (x.id != null ? x.id : i) === task.sourceDirectiveId);
+      if (d) d.taskCreated = false;
+      return m;
+    });
+  } catch (err) { console.error(`⛔ Xoá công việc ${task.id}: không gỡ được dấu đã giao ở biên bản ${task.sourceCode} —`, err.message); }
+}
+
 // POST /api/records/tasks/:id/delete
 router.post('/tasks/:id/delete', async (req, res) => {
   const itemId = Number(req.params.id);
   if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
   try {
     const { freshUser } = await getFreshUser(req);
-    await deleteTaskById(itemId, () => recordActions.assertCanDeleteTask(freshUser));
+    const removed = await deleteTaskById(itemId, () => recordActions.assertCanDeleteTask(freshUser));
+    await reopenDirectiveOfDeletedTask(removed);
     res.json({ ok: true });
   } catch (err) {
     handleError(res, `tasks/${req.params.id}/delete`, err);
@@ -3171,6 +3191,27 @@ router.post('/reportPeriods/:id/close', async (req, res) => {
   }
 });
 
+// Gia hạn hoặc mở lại kỳ (v33.45). Body: { endTime }.
+router.post('/reportPeriods/:id/extend', async (req, res) => {
+  const itemId = Number(req.params.id);
+  if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
+  try {
+    const { freshUser } = await getFreshUser(req);
+    res.json({ ok: true, item: await withLockedRecordForCollection('reportPeriods', itemId, (item) => recordActions.extendReportPeriod(freshUser, item, req.body)) });
+  } catch (err) { handleError(res, `reportPeriods/${req.params.id}/extend`, err); }
+});
+// Yêu cầu bổ sung một báo cáo đã gửi (v33.45): báo cáo về lại Nháp, người nộp sửa rồi gửi lại. Body: { reason }.
+router.post('/reportEntries/:id/return', async (req, res) => {
+  const itemId = Number(req.params.id);
+  if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
+  try {
+    const { freshUser } = await getFreshUser(req), periods = await getAllForCollection('reportPeriods');
+    const item = await withLockedRecordForCollection('reportEntries', itemId, (e) => recordActions.returnReportEntry(freshUser, e, periods.find(p => p.id === e.periodId), req.body));
+    await notifyUsers([item.creator], 'PERIODIC_REPORT', `Báo cáo "${item.title}" cần bổ sung`.slice(0, 200), `${freshUser.name}: ${item.returned.reason}`, '/tab/periodicReport').catch(e => console.error('⛔ Trả báo cáo: không gửi được thông báo —', e.message));
+    res.json({ ok: true, item });
+  } catch (err) { handleError(res, `reportEntries/${req.params.id}/return`, err); }
+});
+
 // POST /api/records/reportPeriods/:id/merge — người có quyền reportAggregate/admin chọn + sắp thứ tự
 // các báo cáo SUBMITTED của kỳ, dựng bản tổng hợp. Body: { entryIds: [id,...] } (đúng thứ tự đã chọn).
 router.post('/reportPeriods/:id/merge', async (req, res) => {
@@ -3247,8 +3288,9 @@ router.post('/reportPeriods/:id/publish', async (req, res) => {
   if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
   try {
     const { freshUser } = await getFreshUser(req);
+    const entries = await getAllForCollection('reportEntries');
     const result = await withLockedRecordForCollection('reportPeriods', itemId, (item) =>
-      recordActions.publishReportPeriod(freshUser, item)
+      recordActions.publishReportPeriod(freshUser, item, entries)
     );
     res.json({ ok: true, item: result });
   } catch (err) {
@@ -4674,6 +4716,16 @@ router.post('/itSupportTickets/:id/escalate', async (req, res) => {
   } catch (err) {
     handleError(res, `itSupportTickets/${req.params.id}/escalate`, err);
   }
+});
+
+// Đổi người duyệt khi đang chờ (v33.45). Body: { approverUsername }.
+router.post('/itSupportTickets/:id/change-approver', async (req, res) => {
+  const itemId = Number(req.params.id);
+  if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
+  try {
+    const { freshUser, users } = await getFreshUser(req);
+    res.json({ ok: true, item: await withLockedRecordForCollection('itSupportTickets', itemId, (item) => recordActions.changeItTicketApprover(freshUser, item, req.body, users)) });
+  } catch (err) { handleError(res, `itSupportTickets/${req.params.id}/change-approver`, err); }
 });
 
 router.post('/itSupportTickets/:id/approve-escalation', async (req, res) => {

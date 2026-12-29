@@ -100,6 +100,7 @@ const { checkFlowApproverGone } = require('./jobs/flowApproverGone');
 const { runEventInviteMail } = require('./jobs/eventInviteMail');
 const { runEmploymentEnd } = require('./jobs/employmentEnd');
 const { runChecklistDraftReminder } = require('./jobs/checklistDraftReminder');
+const { runTaskDeadlineReminder } = require('./jobs/taskDeadlineReminder');
 const { runChecklistDeadlineReminder } = require('./jobs/checklistDeadlineReminder');
 const { checkUserAccountGaps } = require('./jobs/userAccountGapAudit');
 const { checkSystemHealthGaps } = require('./jobs/systemHealthAudit');
@@ -719,6 +720,8 @@ async function start() {
       remindDrafts(); setInterval(remindDrafts, 60 * 60 * 1000);
       const remindDeadlines = () => runChecklistDeadlineReminder().catch(err => console.error('⛔ checklistDeadlineReminder lỗi:', err.message));
       remindDeadlines(); setInterval(remindDeadlines, 60 * 60 * 1000);
+      const remindTasks = () => runTaskDeadlineReminder().catch(err => console.error('⛔ taskDeadlineReminder lỗi:', err.message)); // v33.45
+      remindTasks(); setInterval(remindTasks, 60 * 60 * 1000);
       // "🔍 Audit Người Dùng"/"🔍 Audit Hệ Thống" (11/2026, mở rộng từ Audit Quy Trình) — CÙNG khuôn
       // quét 1 lần/24h, chỉ gửi email khi chữ ký phát hiện đổi.
       checkUserAccountGaps();

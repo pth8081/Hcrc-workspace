@@ -4140,6 +4140,42 @@ function canAssignSpecificTask(user, task) {
   return !!(user.perms?.admin || task.assignedBy === user.username);
 }
 
+// Việc tự giao cho mình (v33.45): không có ai khác để duyệt nên gia hạn có hiệu lực ngay, vẫn ghi lịch sử và đếm số lần.
+const isSelfTask = (task) => !!task.assignedBy && task.assignedBy === task.assignedTo;
+const RETURN_TASK_DAYS = 7;
+const taskDoneMs = (task) => { if (task.doneAtMs) return task.doneAtMs; const h = [...(task.history || [])].reverse().find(x => x.action === 'STATUS_DONE'); return h ? (parseVNDateTime(h.time)?.getTime() || 0) : 0; };
+// Người giao trả lại việc đã báo hoàn thành (v33.45), trong 7 ngày: việc quay về Đang thực hiện kèm lý do.
+function returnTask(payload, user, task) {
+  if (task.assignedBy !== user.username && !user.perms?.admin) throw new HttpError(403, 'Chỉ người giao việc mới trả lại được công việc này');
+  if (task.assignedTo === user.username) throw new HttpError(403, 'Bạn là người thực hiện nên không tự trả lại được việc này');
+  if (task.status !== 'DONE') throw new HttpError(409, 'Chỉ trả lại được công việc đã báo Hoàn thành');
+  const doneMs = taskDoneMs(task);
+  if (!doneMs || Date.now() - doneMs > RETURN_TASK_DAYS * 86400000) throw new HttpError(409, `Đã quá ${RETURN_TASK_DAYS} ngày kể từ lúc hoàn thành, không trả lại được nữa. Vui lòng giao việc mới.`);
+  const reason = String(payload?.reason || '').trim().slice(0, 1000);
+  if (!reason) throw new HttpError(400, 'Vui lòng nhập lý do trả lại');
+  task.status = 'DOING'; task.doneAtMs = null; task.returnCount = (task.returnCount || 0) + 1;
+  task.history = Array.isArray(task.history) ? task.history : [];
+  task.history.push({ action: 'RETURNED', by: user.username, byName: user.name, time: nowVN(), note: reason });
+  return task;
+}
+// Đổi người giao việc (v33.45): khi người giao đã nghỉ hoặc chuyển bộ phận thì người mới duyệt gia hạn, huỷ.
+function changeTaskAssigner(payload, user, task, usersList) {
+  if (!canManageTasks(user)) throw new HttpError(403, 'Bạn không có quyền đổi người giao việc');
+  if (task.status === 'DONE' || task.status === 'CANCELLED') throw new HttpError(409, 'Công việc đã Hoàn thành/Đã huỷ, không đổi người giao được');
+  const waiting = task.pendingExtension || task.pendingCancellation;
+  if (task.assignedTo === user.username || waiting?.requestedBy === user.username) throw new HttpError(403, 'Bạn đang thực hiện hoặc đang chờ duyệt ở việc này nên không tự đổi người giao được. Vui lòng nhờ người quản lý công việc khác.');
+  const next = findActiveUser(usersList, payload?.assignedBy);
+  if (!next) throw new HttpError(400, 'Vui lòng chọn người giao mới từ danh sách (tài khoản đang hoạt động)');
+  if (next.username === task.assignedBy) throw new HttpError(400, 'Người này đang là người giao việc rồi');
+  if (next.username === task.assignedTo) throw new HttpError(400, 'Người giao mới không được trùng người nhận việc');
+  if (waiting?.requestedBy === next.username) throw new HttpError(400, 'Người này đang gửi yêu cầu chờ duyệt ở việc này nên không làm người giao được');
+  const oldName = task.assignedByName || task.assignedBy || 'chưa rõ';
+  task.assignedBy = next.username; task.assignedByName = next.name;
+  task.history = Array.isArray(task.history) ? task.history : [];
+  task.history.push({ action: 'ASSIGNER_CHANGED', by: user.username, byName: user.name, time: nowVN(), note: `Đổi người giao việc từ ${oldName} sang ${next.name}` });
+  return task;
+}
+
 function resolveAssigneeName(usersList, username) {
   const u = (usersList || []).find(x => x.username === username);
   return u ? u.name : username;
@@ -4409,7 +4445,8 @@ function createTask(payload, user, usersList, formTemplates) {
   record.status = 'TODO';
   record.sourceType = 'MANUAL';
   record.sourceCode = '';
-  record.extensionCount = 0;
+  record.extensionCount = 0; record.lateCount = 0;
+  for (const k of ['collaboratorAccepts', 'subtasks', 'startedAt', 'doneAtMs', 'lateDoneFor', 'onTimeFor', 'returnCount']) delete record[k]; // máy chủ tự ghi trong quá trình xử lý
   record.pendingExtension = null;
   record.pendingCancellation = null;
   record.history = [{ action: 'CREATED', by: user.username, byName: user.name, time: nowVN() }];
@@ -4620,8 +4657,19 @@ function updateTaskStatusAction(payload, user, task) {
     task.startedAt = nowVN();
   }
   task.status = newStatus;
+  let lateNote = '';
+  if (newStatus === 'DONE') {
+    task.doneAtMs = Date.now();
+    const deadline = String(task.deadline || '').slice(0, 10);
+    // Mỗi hạn chỉ đếm trễ một lần, kể cả khi việc bị trả lại rồi hoàn thành lại.
+    if (/^\d{4}-\d{2}-\d{2}$/.test(deadline) && require('./attendance').localDateStr(new Date()) > deadline) {
+      lateNote = `Hoàn thành trễ hạn ${deadline.split('-').reverse().join('/')}`;
+      if (task.onTimeFor === deadline) lateNote = ''; // đã báo xong đúng hạn, làm lại do người giao trả lại thì không tính trễ
+      else if (task.lateDoneFor !== deadline) { task.lateCount = (task.lateCount || 0) + 1; task.lateDoneFor = deadline; }
+    } else if (deadline) task.onTimeFor = deadline;
+  }
   task.history = Array.isArray(task.history) ? task.history : [];
-  task.history.push({ action: `STATUS_${newStatus}`, by: user.username, byName: user.name, time: nowVN(), note: payload?.note || '' });
+  task.history.push({ action: `STATUS_${newStatus}`, by: user.username, byName: user.name, time: nowVN(), note: [payload?.note || '', lateNote].filter(Boolean).join('. ') });
   return task;
 }
 
@@ -4641,7 +4689,7 @@ function requestExtension(payload, user, task) {
   // giao việc đang xem để quyết định (đường dây lịch sử vẫn ghi 2 dòng EXTENSION_REQUESTED nhưng lượt
   // duyệt sau đó chỉ áp dụng hạn của yêu cầu MỚI NHẤT) — người nhận việc có thể "đổi hạn xin" ngay
   // trước khi người giao việc bấm Đồng ý, khiến họ duyệt phải 1 hạn khác với hạn mình đã đọc.
-  if (task.pendingExtension) {
+  if (task.pendingExtension && !isSelfTask(task)) {
     throw new HttpError(409, 'Công việc đang có 1 yêu cầu gia hạn chờ duyệt — vui lòng đợi người giao việc Đồng ý/Từ chối trước khi xin gia hạn tiếp');
   }
   const newDeadline = payload?.newDeadline;
@@ -4660,6 +4708,13 @@ function requestExtension(payload, user, task) {
     throw new HttpError(400, `Không thể xin gia hạn tới ${newDeadline}: công việc nhỏ ${detail} có hạn muộn hơn.`);
   }
 
+  if (isSelfTask(task)) {
+    const note = PENDING_TASK_CONFIGS.extension.applyApprove(task, { newDeadline, reason });
+    task.pendingExtension = null;
+    task.history = Array.isArray(task.history) ? task.history : [];
+    task.history.push({ action: 'EXTENSION_SELF', by: user.username, byName: user.name, time: nowVN(), note: note.replace('Đồng ý gia hạn', 'Tự gia hạn việc của mình') });
+    return task;
+  }
   task.pendingExtension = { newDeadline, reason, requestedBy: user.username, requestedByName: user.name, requestedAt: nowVN() };
   task.history = Array.isArray(task.history) ? task.history : [];
   task.history.push({ action: 'EXTENSION_REQUESTED', by: user.username, byName: user.name, time: nowVN(), note: `Xin gia hạn tới ${newDeadline}. Lý do: ${reason}` });
@@ -4695,6 +4750,7 @@ function cancelOrRequestCancelTask(payload, user, task) {
     if (task.pendingExtension) {
       throw new HttpError(409, 'Công việc đang có 1 yêu cầu gia hạn chờ duyệt — không thể xin huỷ lúc này');
     }
+    if (task.pendingCancellation) throw new HttpError(409, `Đã có yêu cầu huỷ của ${task.pendingCancellation.requestedByName || 'người khác'} đang chờ duyệt, vui lòng đợi xử lý xong`);
     task.pendingCancellation = { reason, requestedBy: user.username, requestedByName: user.name, requestedAt: nowVN() };
     task.history.push({ action: 'CANCEL_REQUESTED', by: user.username, byName: user.name, time: nowVN(), note: reason });
   }
@@ -4766,7 +4822,8 @@ function assertCanDecidePendingTask(kind, user, task) {
   // không bắt được: admin tự gửi yêu cầu RỒI tự duyệt luôn yêu cầu CHÍNH MÌNH đã gửi, dời hạn/tăng
   // extensionCount mà không qua bất kỳ xét duyệt độc lập của người giao việc (assignedBy) nào. So thêm
   // với `pending.requestedBy` (người THỰC SỰ gửi yêu cầu đang xét) — bắt đúng cả 2 trường hợp.
-  if (task.assignedTo === user.username || pending.requestedBy === user.username) {
+  // v33.45: chỉ chặn khi CHÍNH họ gửi yêu cầu. Việc tự giao mà người phối hợp xin huỷ thì người giao vẫn duyệt được.
+  if ((pending.requestedBy || task.assignedTo) === user.username) {
     throw new HttpError(403, 'Bạn không thể tự duyệt/từ chối yêu cầu do chính mình gửi (việc tự giao cho bản thân)');
   }
   // Công việc có thể đã bị huỷ trực tiếp (isAssignerOrAdmin, xem cancelOrRequestCancelTask()) SAU khi
@@ -5117,18 +5174,58 @@ function closeReportPeriod(user, period) {
 // "Gửi": NHÁP -> SUBMITTED (chốt hẳn — đã bỏ luồng "yêu cầu bổ sung", nhân viên không sửa lại được
 // nữa sau khi gửi). period: bản ghi kỳ tương ứng item.periodId — CALLER (routes/records.js) đọc trước
 // rồi truyền vào, cùng nguyên tắc với updateVppRegistrationDraft().
+// Báo cáo bị trả lại để bổ sung (v33.45) vẫn sửa, gửi được dù kỳ đã đóng, miễn là bản tổng hợp chưa phát hành.
+const entryCompilation = (item, period) => (item.entryType === 'PDF' ? period?.pdfCompilation : period?.compilation);
+function assertEntryEditable(item, period, message) {
+  if (!item.returned) { if (isReportPeriodClosed(period)) throw new HttpError(409, message); return; }
+  if (entryCompilation(item, period)?.status === 'PUBLISHED') throw new HttpError(409, 'Bản tổng hợp của kỳ này đã phát hành, không sửa hoặc gửi lại báo cáo được nữa');
+}
+function returnReportEntry(user, item, period, payload) {
+  if (!canAggregateReports(user)) throw new HttpError(403, 'Chỉ người tổng hợp mới yêu cầu bổ sung báo cáo được');
+  if (item.status !== 'SUBMITTED') throw new HttpError(409, 'Chỉ yêu cầu bổ sung được báo cáo đã gửi');
+  if (!period) throw new HttpError(404, 'Không tìm thấy kỳ báo cáo');
+  if (entryCompilation(item, period)?.status === 'PUBLISHED') throw new HttpError(409, 'Bản tổng hợp đã phát hành. Vui lòng "Hủy phát hành" trước khi yêu cầu bổ sung.');
+  const reason = String(payload?.reason || '').trim().slice(0, 1000);
+  if (!reason) throw new HttpError(400, 'Vui lòng ghi rõ cần bổ sung gì');
+  item.status = 'DRAFT';
+  item.returned = { by: user.username, name: user.name, at: nowVN(), reason };
+  item.returnHistory = [...(Array.isArray(item.returnHistory) ? item.returnHistory : []), item.returned].slice(-20);
+  return item;
+}
+// Bản tổng hợp dựng trước khi báo cáo nguồn bị trả lại hoặc gửi lại thì phải tổng hợp lại, tránh phát hành nội dung cũ.
+function assertCompilationFresh(ids, entries, compiledMs) {
+  const used = new Set((ids || []).filter(x => x != null));
+  const old = (entries || []).filter(e => used.has(e.id) && (e.status !== 'SUBMITTED' || (e.resubmittedMs || 0) > (compiledMs || 0)));
+  if (old.length) throw new HttpError(409, `Báo cáo ${old.map(e => `"${e.title}" (${e.dept})`).join(', ')} đã được yêu cầu bổ sung sau khi tổng hợp. Vui lòng tổng hợp lại rồi mới phát hành.`);
+}
+// Gia hạn hoặc mở lại kỳ (v33.45).
+function extendReportPeriod(user, period, payload) {
+  if (!canManageReportPeriods(user)) throw new HttpError(403, 'Chỉ người có quyền quản lý Báo Cáo Định Kỳ mới gia hạn được kỳ báo cáo');
+  if ([period.compilation, period.pdfCompilation].some(c => c?.status === 'PUBLISHED')) throw new HttpError(409, 'Kỳ này đã phát hành bản tổng hợp. Vui lòng "Hủy phát hành" trước khi gia hạn.');
+  const next = new Date(payload?.endTime || '').getTime();
+  if (!Number.isFinite(next)) throw new HttpError(400, 'Vui lòng chọn hạn chót mới');
+  if (next <= Date.now()) throw new HttpError(400, 'Hạn chót mới phải ở trong tương lai');
+  const wasClosed = isReportPeriodClosed(period), oldEnd = period.endTime;
+  if (!wasClosed && next <= new Date(oldEnd).getTime()) throw new HttpError(400, 'Hạn chót mới phải muộn hơn hạn hiện tại');
+  period.endTime = new Date(next).toISOString();
+  period.status = 'OPEN'; period.closedAt = null; period.closedBy = null;
+  period.notifiedDeadlineThresholds = [];
+  period.extensions = [...(Array.isArray(period.extensions) ? period.extensions : []), { by: user.username, byName: user.name, at: nowVN(), from: oldEnd, to: period.endTime, reopened: wasClosed }].slice(-20);
+  return period;
+}
+
 function submitReportEntry(user, item, period) {
   if (item.creator !== user.username) throw new HttpError(403, 'Chỉ người tạo báo cáo mới được gửi báo cáo này');
   if (item.status !== 'DRAFT') throw new HttpError(409, 'Báo cáo này không còn ở trạng thái nháp (có thể đã gửi rồi)');
   if (!period) throw new HttpError(404, 'Không tìm thấy kỳ báo cáo');
-  if (isReportPeriodClosed(period)) {
-    throw new HttpError(409, 'Kỳ báo cáo này đã kết thúc, không thể gửi báo cáo nữa');
-  }
+  assertEntryEditable(item, period, 'Kỳ báo cáo này đã kết thúc, không thể gửi báo cáo nữa');
   if (!item.title || !String(item.title).trim()) {
     throw new HttpError(400, 'Báo cáo còn thiếu tiêu đề — vui lòng bổ sung trước khi gửi');
   }
   item.status = 'SUBMITTED';
   item.submittedAt = nowVN();
+  if (item.returnHistory?.length) item.resubmittedMs = Date.now();
+  item.returned = null;
   return item;
 }
 
@@ -5140,9 +5237,7 @@ function updateReportEntryDraft(user, item, payload, period) {
   if (item.creator !== user.username) throw new HttpError(403, 'Chỉ người tạo báo cáo mới được sửa báo cáo này');
   if (item.status !== 'DRAFT') throw new HttpError(409, 'Báo cáo này không còn ở trạng thái nháp, không thể sửa');
   if (!period) throw new HttpError(404, 'Không tìm thấy kỳ báo cáo');
-  if (isReportPeriodClosed(period)) {
-    throw new HttpError(409, 'Kỳ báo cáo này đã kết thúc, không thể sửa báo cáo nữa');
-  }
+  assertEntryEditable(item, period, 'Kỳ báo cáo này đã kết thúc, không thể sửa báo cáo nữa');
   const title = String(payload?.title || '').trim();
   if (!title) throw new HttpError(400, 'Thiếu tiêu đề báo cáo');
   const draft = { ...payload, title };
@@ -5152,6 +5247,7 @@ function updateReportEntryDraft(user, item, payload, period) {
   item.fileName = draft.fileName;
   item.fileType = draft.fileType;
   item.parsedSlides = draft.parsedSlides;
+  item.entryType = draft.entryType; // báo cáo dạng cũ nộp lại bằng PDF thì thành báo cáo PDF
   return item;
 }
 
@@ -5222,7 +5318,7 @@ function mergeReportPeriod(user, period, orderedEntryIds, entries) {
   slides.forEach((s, idx) => { s.order = idx + 1; });
   period.compilation = {
     slides,
-    status: 'MERGED',
+    status: 'MERGED', compiledMs: Date.now(),
     compiledBy: user.username, compiledByName: user.name, compiledAt: nowVN(),
     updatedBy: null, updatedByName: null, updatedAt: null,
     publishedBy: null, publishedByName: null, publishedAt: null
@@ -5286,6 +5382,7 @@ function mergeReportPeriodPdf(user, period, orderedEntryIds, pages, entries) {
   const cleanedPages = list.map((p, idx) => {
     const entry = entriesById.get(p?.sourceEntryId);
     if (!entry) throw new HttpError(400, `Trang thứ ${idx + 1} tham chiếu tới báo cáo không hợp lệ`);
+    if (p?.sourceFileUrl && p.sourceFileUrl !== entry.fileUrl) throw new HttpError(409, `Báo cáo "${entry.title}" vừa gửi lại tệp mới. Vui lòng bấm Làm Mới, chọn lại báo cáo này rồi tổng hợp.`);
     const pageIndex = Number(p?.sourcePageIndex);
     if (!Number.isInteger(pageIndex) || pageIndex < 0) {
       throw new HttpError(400, `Trang thứ ${idx + 1} có số trang nguồn không hợp lệ`);
@@ -5313,7 +5410,7 @@ function mergeReportPeriodPdf(user, period, orderedEntryIds, pages, entries) {
   });
 
   period.pdfCompilation = {
-    status: 'MERGED',
+    status: 'MERGED', compiledMs: Date.now(),
     deptOrder,
     pages: cleanedPages,
     compiledBy: user.username, compiledByName: user.name, compiledAt: nowVN(),
@@ -5339,6 +5436,7 @@ async function publishReportPeriodPdf(user, period, entries) {
   if (!period.pdfCompilation || period.pdfCompilation.status !== 'MERGED') {
     throw new HttpError(409, 'Chưa có bản tổng hợp PDF ở trạng thái sẵn sàng phát hành');
   }
+  assertCompilationFresh((period.pdfCompilation.pages || []).map(p => p.sourceEntryId), entries, period.pdfCompilation.compiledMs);
   const { bytes } = await materializeReportPeriodPdf(period.pdfCompilation.pages, entries);
   const { fileUrl, fileName } = writeMergedPdfFile(bytes, period.name);
   period.pdfCompilation.status = 'PUBLISHED';
@@ -5430,7 +5528,7 @@ function mergeReportPeriodByTasks(user, period, tasks, users, allPeriods, filter
   let immediatePrior = null;
   (allPeriods || []).forEach((p) => {
     if (p.id === period.id || !p.endTime) return;
-    const t = new Date(p.endTime);
+    const t = new Date(p.extensions?.[0]?.from || p.endTime); // kỳ được gia hạn vẫn lấy mốc ban đầu, không làm lệch kỳ sau
     if (isNaN(t.getTime()) || t >= autoEndBoundary) return;
     if (!immediatePrior || t > immediatePrior.time) immediatePrior = { period: p, time: t };
     if (p.status !== 'CLOSED') return;
@@ -5456,7 +5554,9 @@ function mergeReportPeriodByTasks(user, period, tasks, users, allPeriods, filter
 
   const usersByUsername = new Map((users || []).map(u => [u.username, u]));
   const inScope = (dept) => !!(period.deptScope?.all || (period.deptScope?.depts || []).includes(dept));
-  const isOverdue = (t) => t.status !== 'DONE' && t._deadlineDate && !isNaN(t._deadlineDate.getTime()) && t._deadlineDate < endBoundary;
+  // v33.45: so theo NGÀY. Việc có hạn đúng ngày chốt kỳ vẫn còn trong hạn, từ ngày hôm sau mới là quá hạn.
+  const endDay = require('./attendance').localDateStr(endBoundary);
+  const isOverdue = (t) => t.status !== 'DONE' && !!t._deadlineDay && t._deadlineDay < endDay;
   const GROUP_ORDER = { 'Quá hạn': 0, 'Đang thực hiện': 1, 'Chưa bắt đầu': 2, 'Đã hoàn thành': 3 };
   // Khớp đúng 3 mốc TASK_STATUS đang dùng ở statsText bên dưới (Đã hoàn thành/Đang thực hiện/Chưa bắt
   // đầu) — trước đây nhóm mọi việc chưa Quá hạn và chưa DONE chung 1 nhãn "Đang thực hiện", khiến việc
@@ -5478,13 +5578,13 @@ function mergeReportPeriodByTasks(user, period, tasks, users, allPeriods, filter
     if (!dept || !inScope(dept)) return;
 
     const t = { ...raw };
-    t._deadlineDate = t.deadline ? new Date(t.deadline) : null;
+    t._deadlineDay = /^\d{4}-\d{2}-\d{2}/.test(t.deadline || '') ? t.deadline.slice(0, 10) : '';
     if (filters?.status === 'OVERDUE' && !isOverdue(t)) return;
     if (t.status === 'DONE') {
       const doneEntry = [...(t.history || [])].reverse().find(h => h.action === 'STATUS_DONE');
       const doneAt = doneEntry ? parseVNDateTime(doneEntry.time) : null;
       if (!doneAt || doneAt > endBoundary || (startBoundary && doneAt < startBoundary)) return;
-    } else if (t._deadlineDate && !isNaN(t._deadlineDate.getTime()) && t._deadlineDate > endBoundary) {
+    } else if (t._deadlineDay > endDay) {
       return; // hạn chót thuộc kỳ sau, chưa cần báo cáo ở kỳ này
     }
 
@@ -5615,13 +5715,14 @@ function updateReportCompilation(user, period, slides) {
   return period;
 }
 
-function publishReportPeriod(user, period) {
+function publishReportPeriod(user, period, entries) {
   if (!canAggregateReports(user)) {
     throw new HttpError(403, 'Bạn không có quyền tổng hợp Báo Cáo Định Kỳ');
   }
   if (!period.compilation || period.compilation.status !== 'MERGED') {
     throw new HttpError(409, 'Chưa có bản tổng hợp ở trạng thái sẵn sàng phát hành');
   }
+  assertCompilationFresh((period.compilation.slides || []).map(s => s.sourceEntryId), entries, period.compilation.compiledMs);
   period.compilation.status = 'PUBLISHED';
   period.compilation.publishedBy = user.username;
   period.compilation.publishedByName = user.name;
@@ -7523,6 +7624,7 @@ function escalateItTicket(user, ticket, payload, usersList) {
   // chỉ hiện badge chờ trên giao diện như trước (không job nào nhắc chủ động).
   ticket.escalatedAt = nowVN();
   ticket.approvalReminderSent = false;
+  delete ticket.infoRequests; // câu hỏi bổ sung thuộc lần gửi trước
   ticket.comments = ticket.comments || [];
   ticket.comments.push({ id: Date.now(), username: user.username, name: user.name, content: `🔔 Đã gửi yêu cầu phê duyệt tới ${approver.name}: ${reason}`, time: nowVN() });
   return ticket;
@@ -7542,6 +7644,27 @@ function escalateItTicket(user, ticket, payload, usersList) {
 // lệ cho cờ admin nữa) — admin chỉ duyệt/từ chối được nếu THẬT SỰ là ticket.approvalApprover; "gỡ kẹt
 // hộ" khi approver gốc không xử lý được thì sửa approvalApprover của ticket (hoặc leo thang lại cho
 // người khác) thay vì dùng cờ admin.
+// Đổi người duyệt khi đang chờ (v33.45): người được chọn nghỉ, vắng hoặc chọn nhầm. Lý do xin duyệt giữ nguyên.
+function changeItTicketApprover(user, ticket, payload, usersList) {
+  if (!canManageItSupport(user)) throw new HttpError(403, 'Bạn không có quyền đổi người duyệt ở đây');
+  if (ticket.approvalStatus !== 'PENDING' || !['TODO', 'DOING'].includes(ticket.status)) throw new HttpError(409, 'Yêu cầu này không còn chờ phê duyệt');
+  if (ticket.approvalApprover === user.username) throw new HttpError(403, 'Bạn đang là người duyệt nên không tự chuyển cho người khác được. Vui lòng Duyệt, Từ Chối hoặc Yêu Cầu Bổ Sung.');
+  const approver = findActiveUser(usersList, payload?.approverUsername);
+  if (!approver) throw new HttpError(400, 'Không tìm thấy người được chọn phê duyệt (hoặc tài khoản đã bị khoá)');
+  if (approver.username === ticket.approvalApprover) throw new HttpError(400, 'Người này đang là người duyệt rồi');
+  if ([user.username, ticket.creator, ticket.escalatedBy].includes(approver.username)) throw new HttpError(400, 'Người duyệt không được là người gửi xin duyệt hoặc người tạo yêu cầu');
+  const oldName = ticket.approvalApproverName || ticket.approvalApprover;
+  ticket.approvalApprover = approver.username; ticket.approvalApproverName = approver.name;
+  ticket.escalatedAt = nowVN(); ticket.approvalReminderSent = false; delete ticket.infoRequests;
+  ticket.comments = ticket.comments || [];
+  ticket.comments.push({ id: Date.now(), username: user.username, name: user.name, content: `🔁 Đổi người duyệt từ ${oldName} sang ${approver.name}`, time: nowVN() });
+  return ticket;
+}
+function assertCanDecideItTicketEscalation(user, ticket) {
+  if (ticket.approvalApprover !== user.username) throw new HttpError(403, 'Bạn không phải người được yêu cầu phê duyệt ở đây');
+  assertNotSelfDecidingItTicketEscalation(user, ticket);
+}
+
 function assertNotSelfDecidingItTicketEscalation(user, ticket) {
   if (ticket.escalatedBy === user.username) {
     throw new HttpError(403, 'Bạn không thể tự duyệt/từ chối yêu cầu phê duyệt do chính mình gửi');
@@ -10315,10 +10438,10 @@ module.exports = {
   canManageTasks, canDeleteTaskPerm, canAssignSpecificTask, assignTask, editTask, assertCanDeleteTask,
   createTask,
   acceptTask, confirmCollaboratorParticipation, updateTaskStatusAction, requestExtension,
-  cancelOrRequestCancelTask, resolvePendingTaskAction,
+  cancelOrRequestCancelTask, resolvePendingTaskAction, returnTask, changeTaskAssigner, isSelfTask,
   addSubtask, toggleSubtask, deleteSubtask, editSubtask,
   closeVppPeriod, isVppPeriodCurrentlyOpen, updateVppPeriod, reopenVppPeriod, submitVppRegistration, updateVppRegistrationDraft, canCancelVppRegistration, cancelVppRegistration,
-  closeReportPeriod, submitReportEntry, updateReportEntryDraft,
+  closeReportPeriod, extendReportPeriod, submitReportEntry, updateReportEntryDraft, returnReportEntry,
   mergeReportPeriod, mergeReportPeriodByTasks, updateReportCompilation, publishReportPeriod, unpublishReportPeriod,
   mergeReportPeriodPdf, publishReportPeriodPdf, unpublishReportPeriodPdf,
   canManageTraining, canManageTrainingClass, cancelTrainingRegistration, approveCancelTrainingRegistration,
@@ -10337,7 +10460,7 @@ module.exports = {
   canApproveItPriceEmergencyReject, requestItPriceEmergencyReject, approveItPriceEmergencyReject, denyItPriceEmergencyReject,
   resolveApprovedFileId, resolveApprovedFileUrl,
   claimItTicket, updateItTicketStatus, addItTicketComment, cancelItTicket,
-  escalateItTicket, approveItTicketEscalation, denyItTicketEscalation,
+  escalateItTicket, changeItTicketApprover, assertCanDecideItTicketEscalation, approveItTicketEscalation, denyItTicketEscalation,
   canManageHrFeedback, respondToHrFeedback, markHrFeedbackRead, canWithdrawHrFeedback, withdrawHrFeedback,
   canActOnHrTask, canCreateHrProcess, canManageHrProcess, computeHrProcessProgress,
   completeHrTask, skipHrTask, reassignHrTask, cancelHrProcess, editHrProcess, addHrProcessAttachment, assignHrSuccessor,

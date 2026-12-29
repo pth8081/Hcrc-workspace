@@ -133,6 +133,7 @@ function findOwnReportEntryForPeriod(periodId) {
   return DB.reportEntries.find(e => e.periodId === periodId && e.creator === currentUser.username);
 }
 
+const entryPublishedIn = (e, p) => (e.entryType === 'PDF' ? p?.pdfCompilation : p?.compilation)?.status === 'PUBLISHED';
 function renderPrEntryPeriodOptions() {
   const canCreate = canCreateReportEntryClient(currentUser);
   document.getElementById('prEntryNoCreatePermNote').classList.toggle('hidden', canCreate);
@@ -140,7 +141,8 @@ function renderPrEntryPeriodOptions() {
   if (!canCreate) return;
 
   const sel = document.getElementById('prEntryPeriodSelect');
-  const openPeriods = DB.reportPeriods.filter(p => reportPeriodIsOpen(p) && reportPeriodDeptAllowed(p, currentUser.dept));
+  // Kỳ đã đóng vẫn hiện nếu báo cáo của chính mình ở kỳ đó đang được yêu cầu bổ sung (v33.45).
+  const openPeriods = DB.reportPeriods.filter(p => (reportPeriodIsOpen(p) && reportPeriodDeptAllowed(p, currentUser.dept)) || (!!findOwnReportEntryForPeriod(p.id)?.returned && !entryPublishedIn(findOwnReportEntryForPeriod(p.id), p)));
   sel.innerHTML = `<option value="">-- Chọn kỳ báo cáo --</option>` +
     openPeriods.map(p => `<option value="${p.id}">${escapeHtml(p.name)} (hạn ${formatDateTimeVN(p.endTime)})</option>`).join('');
   document.getElementById('prEntryNoPeriodNote').classList.toggle('hidden', openPeriods.length > 0);
@@ -282,6 +284,7 @@ function onPrEntryPeriodChange() {
     return;
   }
   noteEl.classList.add('hidden');
+  if (existing?.returned) { noteEl.innerHTML = `📝 <b>${escapeHtml(existing.returned.name)}</b> yêu cầu bổ sung (${escapeHtml(existing.returned.at)}): ${escapeHtml(existing.returned.reason)}<br>Sửa xong hãy bấm Gửi Báo Cáo lại.`; noteEl.classList.remove('hidden'); }
 
   prEntryDraftId = existing ? existing.id : null; // existing (nếu có) chắc chắn đang DRAFT ở nhánh này
   document.getElementById('prEntryTitle').value = existing?.title || '';
@@ -402,6 +405,8 @@ async function submitPrEntryAction(entryId, fromForm) {
 }
 
 function prEntryStatusBadge(e) {
+  if (e.returned && entryPublishedIn(e, DB.reportPeriods.find(p => p.id === e.periodId))) return `<span class="badge-neutral">Kỳ đã phát hành, không nhận bổ sung</span>`;
+  if (e.returned) return `<span class="badge-warning">📝 Cần bổ sung</span><div class="text-[11px] text-gray-600 mt-1">${escapeHtml(e.returned.name)}: ${escapeHtml(e.returned.reason)}</div>`;
   if (e.status === 'DRAFT') return `<span class="badge-neutral">📝 Nháp</span>`;
   return `<span class="badge-success">✅ Đã gửi</span>`;
 }
@@ -430,11 +435,12 @@ function renderPrEntryTable() {
     } else {
       primaryBtnHTML = `<span class="text-gray-400 italic text-[11px]">${escapeHtml(e.creatorName)} (${escapeHtml(e.dept)})</span>`;
     }
+    if (e.status === 'SUBMITTED' && canAggregateReportsClient(currentUser)) secondaryOptions.push({ value: 'return', label: '📝 Yêu Cầu Bổ Sung' });
     if (currentUser.perms?.admin) secondaryOptions.push({ value: 'delete', label: '🗑️ Xóa' });
     return `
       <tr class="hover:bg-gray-50 border-b">
         <td class="border p-2">${escapeHtml(e.periodName || '')}</td>
-        <td class="border p-2 text-xs">${formatDateTimeVN(e.periodEndTime)}</td>
+        <td class="border p-2 text-xs">${formatDateTimeVN(DB.reportPeriods.find(p => p.id === e.periodId)?.endTime || e.periodEndTime)}</td>
         <td class="border p-2">${escapeHtml(e.title)}${e.entryType === 'PDF' ? ' <span class="text-[10px] font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded px-1.5 py-0.5 align-middle">PDF</span>' : ''}</td>
         <td class="border p-2">${prEntryStatusBadge(e)}</td>
         <td class="border p-2 text-center space-x-1">${buildActionCell(e.id, primaryBtnHTML, secondaryOptions, 'runPrEntryAction')}</td>
@@ -446,9 +452,23 @@ function renderPrEntryTable() {
 function runPrEntryAction(id, action) {
   switch (action) {
     case 'submit': submitPrEntryAction(id, false); break;
+    case 'return': returnPrEntryAction(id); break;
     case 'delete': deletePrEntryAction(id); break;
   }
 }
+
+// Người tổng hợp yêu cầu bổ sung (v33.45): báo cáo về lại Nháp, người nộp sửa rồi gửi lại, kể cả khi kỳ đã đóng.
+async function returnPrEntryAction(id) {
+  const e = DB.reportEntries.find(x => x.id === id); if (!e) return;
+  const reason = (prompt(`Báo cáo "${e.title}" của ${e.creatorName} cần bổ sung gì?`) || '').trim(); if (!reason) return;
+  let updated; try { updated = (await callRecordAction('reportEntries', id, 'return', { reason })).item; } catch (err) { return alert(`⛔ ${err.message}`); }
+  const i = DB.reportEntries.findIndex(x => x.id === id); if (i !== -1) DB.reportEntries[i] = updated;
+  logSystemAction('PERIODIC_REPORT', 'RETURN_REPORT_ENTRY', `Yêu cầu bổ sung báo cáo [${updated.title}]. Lý do: ${reason}`, 'SUCCESS', String(id));
+  notifyUsersByEmail('PERIODIC_REPORT', 'NOTIFY_REPORT_RETURNED', updated.title, [updated.creator], `[VPDT] Báo cáo cần bổ sung: ${updated.title}`, `${currentUser.name} yêu cầu bổ sung báo cáo "${updated.title}" (kỳ ${updated.periodName}). Nội dung: ${reason}`);
+  alert('✅ Đã gửi yêu cầu bổ sung cho người nộp.');
+  renderPrEntryTable(); if (prAggCurrentPeriodId) onPrAggPeriodChange();
+}
+const prReturnBtn = e => `<button type="button" data-op="returnPrEntryAction" data-arg0="${e.id}" class="ml-auto bg-amber-500 text-white px-2 py-0.5 rounded text-[11px] font-bold hover:bg-amber-600 whitespace-nowrap">📝 Yêu Cầu Bổ Sung</button>`;
 
 function editPrEntryDraft(id) {
   const e = DB.reportEntries.find(x => x.id === id);
@@ -537,8 +557,10 @@ function renderPrPeriodsTable() {
     const isOpen = reportPeriodIsOpen(p);
     const secondaryOptions = [];
     if (isOpen) secondaryOptions.push({ value: 'close', label: '🔒 Đóng Kỳ Sớm' });
+    const published = [p.compilation, p.pdfCompilation].some(c => c?.status === 'PUBLISHED');
     if (currentUser.perms?.admin) secondaryOptions.push({ value: 'delete', label: '🗑️ Xóa' });
-    const primaryBtnHTML = `<span class="text-gray-400 italic text-[11px]">—</span>`;
+    const primaryBtnHTML = published ? `<span class="text-gray-400 italic text-[11px]">—</span>`
+      : `<button type="button" data-op="extendPrPeriodAction" data-arg0="${p.id}" class="px-2.5 py-1 bg-sky-600 text-white rounded text-xs hover:bg-sky-700 font-bold">📅 ${isOpen ? 'Gia Hạn' : 'Mở Lại Kỳ'}</button>`;
     return `
       <tr class="hover:bg-gray-50 border-b">
         <td class="border p-2 font-bold text-sky-800">${escapeHtml(p.name)}</td>
@@ -556,6 +578,24 @@ function runPrPeriodAction(id, action) {
     case 'close': closePrPeriodAction(id); break;
     case 'delete': deletePrPeriodAction(id); break;
   }
+}
+
+// Gia hạn hoặc mở lại kỳ (v33.45), người quản lý kỳ dùng.
+function extendPrPeriodAction(id) {
+  const p = DB.reportPeriods.find(x => x.id === id); if (!p) return;
+  const isOpen = reportPeriodIsOpen(p);
+  showConfirmModal({
+    title: isOpen ? '📅 Gia Hạn Kỳ Báo Cáo' : '📅 Mở Lại Kỳ Báo Cáo', confirmLabel: isOpen ? 'Gia Hạn' : 'Mở Lại Kỳ',
+    bodyHTML: `<p>Kỳ <b>${escapeHtml(p.name)}</b>, hạn hiện tại ${formatDateTimeVN(p.endTime)}.</p><label class="block font-semibold text-gray-600 mt-2 mb-1">Hạn chót mới</label><input type="datetime-local" id="prExtendEndTime" class="w-full border p-2 rounded text-sm">${p.compilation || p.pdfCompilation ? '<p class="text-amber-700 mt-2">Kỳ này đã có bản tổng hợp. Sau khi nhận thêm báo cáo, hãy tổng hợp lại.</p>' : ''}`,
+    onConfirm: async () => {
+      const v = document.getElementById('prExtendEndTime').value; if (!v) return alert('Vui lòng chọn hạn chót mới.');
+      let updated; try { updated = (await callRecordAction('reportPeriods', id, 'extend', { endTime: new Date(v).toISOString() })).item; } catch (err) { return alert(`⛔ ${err.message}`); }
+      const i = DB.reportPeriods.findIndex(x => x.id === id); if (i !== -1) DB.reportPeriods[i] = updated;
+      logSystemAction('PERIODIC_REPORT', 'EXTEND_REPORT_PERIOD', `${isOpen ? 'Gia hạn' : 'Mở lại'} kỳ báo cáo [${updated.name}] đến ${formatDateTimeVN(updated.endTime)}`, 'SUCCESS', String(id));
+      alert(`✅ Kỳ báo cáo nhận bài đến ${formatDateTimeVN(updated.endTime)}.`);
+      renderPrPeriodsTable();
+    }
+  });
 }
 
 function closePrPeriodAction(id) {
@@ -611,7 +651,9 @@ function onPrAggPeriodChange() {
 
   prAggCurrentPeriodId = periodId;
   // Khởi tạo lại thứ tự đã chọn + bản đang sửa từ bản tổng hợp hiện có (nếu có), không mất lựa chọn cũ.
-  prAggSelectedIds = (period.compilation?.slides || []).map(s => s.sourceEntryId).filter(id => id != null);
+  // Bỏ báo cáo đang được yêu cầu bổ sung: nó không còn trong danh sách đã gửi nên không bỏ chọn tay được (v33.45).
+  const sentIds = new Set(getPrAggPeriodEntries().map(e => e.id));
+  prAggSelectedIds = [...new Set((period.compilation?.slides || []).map(s => s.sourceEntryId))].filter(id => sentIds.has(id));
   prAggPendingSlides = period.compilation ? period.compilation.slides.map(s => ({ ...s })) : null;
   wrap.classList.remove('hidden');
   renderPrAggEntriesList();
@@ -643,7 +685,7 @@ function renderPrAggEntriesList() {
     <label class="flex items-center gap-2 text-xs p-1.5 rounded hover:bg-sky-50 cursor-pointer">
       <input type="checkbox" data-op-change="onPrAggEntryCheckboxChange" data-arg0="${e.id}" data-arg-el="1" ${prAggSelectedIds.includes(e.id) ? 'checked' : ''}>
       <span class="font-semibold text-gray-700">${escapeHtml(e.title)}</span>
-      <span class="text-gray-400">— ${escapeHtml(e.creatorName)} (${escapeHtml(e.dept)})</span>
+      <span class="text-gray-400">— ${escapeHtml(e.creatorName)} (${escapeHtml(e.dept)})</span>${prReturnBtn(e)}
     </label>
   `).join('');
 }

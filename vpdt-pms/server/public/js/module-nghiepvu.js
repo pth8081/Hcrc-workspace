@@ -893,9 +893,13 @@ const NGHIEP_VU_DOCS = {
     ],
     footer: { left: [
       { label: 'Giao việc thay người khác', text: 'tạo/sửa (đổi tiêu đề, mô tả, hạn, người nhận) BẤT KỲ việc nào cần quyền quản lý công việc (hoặc admin); riêng "gán người nhận" cho 1 việc CHƯA có người nhận (VD việc tự sinh từ Văn Bản Trình) hẹp hơn — chỉ admin hoặc đúng người đã tạo/giao việc đó mới gán được, không dùng chung quyền Sửa. Nhân viên thường chỉ tự cập nhật tiến độ việc của mình. **Đổi người nhận khi đang "Đang thực hiện"**: việc tự đưa về "Chưa bắt đầu" (người mới phải tự Nhận việc lại từ đầu), xoá sạch công việc nhỏ cũ, và (từ 9/2026) tự huỷ luôn mọi yêu cầu Xin Gia Hạn/Xin Huỷ còn treo của người nhận CŨ — tránh người nhận MỚI bị chặn "Hoàn thành" vô cớ vì 1 yêu cầu không còn liên quan tới mình.' },
-      { label: 'Xin Gia Hạn / Xin Huỷ — phải được duyệt', text: 'người NHẬN việc xin gia hạn hoặc xin huỷ đều phải chờ người GIAO việc (hoặc admin) Đồng ý/Từ chối, chưa có hiệu lực ngay khi xin. Mỗi lần gia hạn ĐƯỢC DUYỆT (không phải lúc xin) cộng thêm cả "số lần gia hạn" lẫn "số lần trễ hạn" — hệ thống không tự tính trễ hạn theo ngày hệ thống, chỉ tăng khi có xin gia hạn được duyệt. Ngược lại, người GIAO việc (hoặc admin) huỷ trực tiếp thì có hiệu lực NGAY, không cần ai duyệt.' },
+      { label: 'Xin Gia Hạn / Xin Huỷ — phải được duyệt', text: 'người NHẬN việc xin gia hạn hoặc xin huỷ đều phải chờ người GIAO việc Đồng ý/Từ chối, chưa có hiệu lực ngay khi xin. Mỗi lần gia hạn ĐƯỢC DUYỆT (không phải lúc xin) cộng thêm cả "số lần gia hạn" lẫn "số lần trễ hạn" — hệ thống không tự tính trễ hạn theo ngày hệ thống, chỉ tăng khi có xin gia hạn được duyệt. Ngược lại, người GIAO việc (hoặc admin) huỷ trực tiếp thì có hiệu lực NGAY, không cần ai duyệt.' },
       { label: 'Người phối hợp: nội bộ và ngoài hệ thống', text: 'chọn nội bộ từ danh sách tài khoản đang hoạt động, hoặc tự sinh "ngoài hệ thống" (có tên/email nhưng không đăng nhập được) khi Thành Phần Tham Dự trong Biên Bản Họp không khớp tài khoản nào — người ngoài hệ thống không tự bấm "Nhận việc"/"Xác nhận tham gia" được, người giao việc hoặc admin phải xác nhận thay.' },
     ], right: [
+      { label: 'Việc tự giao cho mình', text: 'bấm Gia hạn là có hiệu lực ngay vì không có ai khác duyệt; vẫn đếm số lần gia hạn.' },
+      { label: 'Người giao đã nghỉ hoặc chuyển bộ phận', text: 'người có quyền sửa công việc bấm Khác → <b>Đổi người giao</b>. Người mới duyệt tiếp các yêu cầu gia hạn, huỷ đang chờ.' },
+      { label: 'Hoàn thành và trả lại', text: 'xong sau hạn thì tính một lần trễ hạn. Người giao nhận email khi việc xong, có 7 ngày để bấm <b>Trả lại</b> kèm lý do.' },
+      { label: 'Nhắc hạn', text: 'mỗi ngày từ 08:00, báo ở chuông và email trước hạn 1 ngày và khi quá hạn. Người giao được báo thêm khi quá hạn.' },
       { label: 'Tự sinh từ Văn Bản Trình / Biên Bản Họp', text: 'Văn Bản Trình: server TỰ ĐỘNG tạo 1 việc (CHƯA gán người) khi bước duyệt CUỐI CÙNG có kèm ý kiến chỉ đạo — vào Công Việc bấm "Gán người nhận" sau. Biên Bản Họp: phải bấm nút "Giao việc" thủ công cho từng đầu việc đã gán người trong biên bản — việc tạo ra vào THẲNG trạng thái "Đang thực hiện" (bỏ qua bước Nhận việc, vì coi như chủ trì/thư ký đã giao trực tiếp tại cuộc họp).' },
       { label: 'Xem được nhưng không thao tác', text: 'trưởng phòng (kể cả gián tiếp — đi lên hết chuỗi quản lý theo Cơ Cấu Tổ Chức, không chỉ đúng 1 cấp) xem được việc của toàn bộ nhân viên mình quản lý, nhưng CHỈ xem — không sửa/gán/huỷ được.' },
       { label: 'Công việc nhỏ (subtasks)', text: 'chỉ CHÍNH người nhận việc quản lý được (thêm/tick/xoá), và chỉ khi việc chính đang "Đang thực hiện" — hạn của việc nhỏ không được vượt hạn việc chính.' },
@@ -919,6 +923,8 @@ const NGHIEP_VU_DOCS = {
     footer: { left: [
       { label: 'Nhắc hạn (9/2026, job nền chạy thật)', text: 'hệ thống tự quét mỗi 24h, gửi email nhắc TỪNG phòng ban còn thuộc phạm vi kỳ mà CHƯA nộp báo cáo (Nháp chưa gửi vẫn tính là chưa nộp) — nhắc ở các mốc còn khoảng 3/1 ngày và ngay ngày hết hạn/đã quá hạn, mỗi mốc chỉ nhắc đúng 1 lần cho phòng ban đó. Người nhận là người của đúng phòng ban đang thiếu, có quyền "Nộp Báo Cáo Định Kỳ".' },
     ], right: [
+      { label: 'Yêu cầu bổ sung', text: 'người tổng hợp bấm <b>Yêu Cầu Bổ Sung</b> ở báo cáo đã gửi. Báo cáo về lại Nháp, người nộp sửa và gửi lại được kể cả khi kỳ đã đóng. Bản tổng hợp làm trước đó phải tổng hợp lại mới phát hành.' },
+      { label: 'Gia hạn, mở lại kỳ', text: 'người quản lý kỳ bấm <b>Gia Hạn</b> hoặc <b>Mở Lại Kỳ</b>. Kỳ đã phát hành thì phải Hủy phát hành trước.' },
       { label: 'Khác mục "Báo Cáo"', text: 'đây là quy trình chủ động — từng phòng ban tự nhập và nộp số liệu theo kỳ; mục "📊 Báo Cáo" ở cuối menu chỉ để xem lại số liệu đã tổng hợp, không có thao tác riêng.' },
     ] },
   },
@@ -1659,6 +1665,7 @@ const NGHIEP_VU_DOCS = {
       { label: 'Không có "Từ chối khẩn cấp" cho ticket (9/2026, sửa lại tài liệu)', text: 'người được xin ý kiến leo thang chỉ Duyệt hoặc Từ chối NGAY LÚC ĐƯỢC HỎI (sơ đồ trên) — sau khi đã bấm Duyệt thì KHÔNG có cách nào đổi ý/chặn khẩn cấp lại giữa chừng nữa (khác hẳn "Phê Duyệt Giá Bán" — mục riêng bên dưới — CÓ cơ chế Từ Chối Khẩn Cấp thật sự, vì rủi ro tài chính lớn hơn); tài liệu bản trước ghi nhầm ticket cũng có tính năng này, đã sửa lại cho đúng thực tế.' },
       { label: 'Nhắc hạn tự động khi leo thang treo lâu (9/2026)', text: 'yêu cầu leo thang phê duyệt còn chờ xử lý quá 2 ngày sẽ tự động gửi email nhắc người được xin ý kiến (job chạy mỗi 24h) — không còn phải tự nhớ vào xem badge chờ trên giao diện.' },
     ], right: [
+      { label: 'Đổi người duyệt, yêu cầu bổ sung', text: 'đang chờ duyệt mà người duyệt nghỉ hoặc chọn nhầm: đội IT mở yêu cầu, bấm <b>Đổi Người Duyệt</b>. Người duyệt cần thêm thông tin thì bấm <b>Yêu Cầu Bổ Sung</b>, người gửi trả lời ngay trong yêu cầu.' },
       { label: 'Chống trùng mã', text: 'nếu 2 người cùng tạo phiếu cùng lúc và mã bị trùng, hệ thống tự đổi sang mã kế tiếp — người dùng không thấy lỗi gì cả.' },
     ] },
   },
@@ -1726,6 +1733,7 @@ const NGHIEP_VU_DOCS = {
       { role: 'Đội Hỗ Trợ IT', text: 'xuất Excel: cả bảng <b>"📊 Báo Cáo Cài Đặt Giá"</b> lẫn 3 bảng có sẵn (<b>"2b. Giá Đã Lên Lịch"</b>/<b>"2. Quản Lý Giá Đã Hết Hạn"</b>/<b>"3. Lịch Sử Thao Tác"</b>) đều có ô chọn <b>số dòng muốn xuất (20/50/100) hoặc "Tất Cả"</b> ngay cạnh nút <b>"📊 Xuất Excel"</b> — xuất đúng dữ liệu đang lọc/xem trên màn, không phải toàn bộ dữ liệu hệ thống.' },
     ],
     footer: { left: [
+      { label: 'Lịch áp giá trùng nhau hoặc quá hạn', text: 'giá có ngày bắt đầu muộn hơn được giữ, cùng ngày thì lấy giá lập sau. Lịch đã quá ngày kết thúc không ghi xuống DSmart. Các lịch không được áp dụng hiện ở <b>Giá Đã Lên Lịch</b> kèm lý do.' },
       { label: 'Tốc độ', text: 'tối đa 5 dòng cùng lúc và không chạy cùng lúc hai dòng của một khách, để DSmart không tự khoá nhau. File chỉ có một khách thì chạy lần lượt từng dòng.' },
       { label: 'Theo Phần Mềm / Theo API', text: 'Quản Trị Viên chọn một trong hai cách ghi giá. <b>Theo Phần Mềm</b>: ghi thẳng vào cơ sở dữ liệu DSmart. <b>Theo API</b>: gửi qua API của đối tác. Bấm nút là đổi ngay cho mọi người.' },
       { label: 'CSPRICE là bảng LỊCH SỬ, không phải 1-dòng-1-cặp-khách-sản-phẩm', text: 'mọi lần đổi giá đều INSERT dòng mới (Id tự tăng) — DSmart tự chọn dòng đang hiệu lực theo FR_DATE/TO_DATE, hệ thống này KHÔNG can thiệp vào cách DSmart chọn.' },

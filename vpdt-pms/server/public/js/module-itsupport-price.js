@@ -3048,7 +3048,8 @@ function renderItTicketModal() {
         <div class="flex gap-2">
           <button type="button" data-op="approveItTicketEscalationAction" class="bg-emerald-600 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-emerald-700">✅ Duyệt</button>
           <button type="button" data-op="denyItTicketEscalationAction" class="bg-red-600 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-red-700">❌ Từ chối</button>
-        </div>
+          ${infoAskBtn('itSupportTickets', t)}
+        </div>${infoRequestHTML('itSupportTickets', t)}
       </div>`;
   }
 
@@ -3066,7 +3067,7 @@ function renderItTicketModal() {
   // server ở escalateItTicket() (lib/recordActions.js).
   if (canManage && (t.status === 'TODO' || t.status === 'DOING')) {
     if (awaitingApproval) {
-      controlsHTML += `<div class="bg-amber-50 text-amber-800 text-xs p-2 rounded border border-amber-200 mb-2">⏳ Đang chờ <b>${escapeHtml(t.approvalApproverName)}</b> phê duyệt trước khi ${t.status === 'TODO' ? 'nhận việc/' : ''}tiếp tục xử lý.<br>Lý do đã gửi: "${escapeHtml(t.approvalReason)}"</div>`;
+      controlsHTML += `<div class="bg-amber-50 text-amber-800 text-xs p-2 rounded border border-amber-200 mb-2">⏳ Đang chờ <b>${escapeHtml(t.approvalApproverName)}</b> phê duyệt trước khi ${t.status === 'TODO' ? 'nhận việc/' : ''}tiếp tục xử lý.<br>Lý do đã gửi: "${escapeHtml(t.approvalReason)}"${isDesignatedApprover ? '' : infoRequestHTML('itSupportTickets', t)}<div class="flex gap-2 mt-2">${infoAnswerBtn('itSupportTickets', t)}${isDesignatedApprover ? '' : '<button type="button" data-op="changeItTicketApproverAction" class="bg-violet-600 text-white px-2 py-1 rounded text-xs font-bold hover:bg-violet-700">🔁 Đổi Người Duyệt</button>'}</div></div>`;
     } else {
       if (blockedByRejection) {
         controlsHTML += `<div class="bg-red-50 text-red-700 text-xs p-2 rounded border border-red-200 mb-2">❌ <b>${escapeHtml(t.approvalApproverName)}</b> đã từ chối yêu cầu phê duyệt${t.approvalComment ? `: "${escapeHtml(t.approvalComment)}"` : '.'}<br>Gửi lại yêu cầu tới người khác hoặc hủy yêu cầu hỗ trợ này.</div>`;
@@ -3184,6 +3185,22 @@ async function escalateItTicketAction() {
   // Hoàn trả dropdown dùng chung — xem chú thích đầy đủ ở closeItTicketEscalateForm().
   populateSystemUsersDatalist();
   alert(`✅ Đã gửi yêu cầu phê duyệt tới ${updated.approvalApproverName}.`);
+}
+
+// Đổi người duyệt khi đang chờ (v33.45): người được chọn nghỉ, vắng hoặc chọn nhầm.
+function changeItTicketApproverAction() {
+  const t = DB.itSupportTickets.find(x => x.id === currentItTicketModalId); if (!t) return;
+  askPickUser({
+    title: '🔁 Đổi Người Duyệt', confirmLabel: 'Đổi Người Duyệt', exclude: [currentUser.username, t.creator, t.escalatedBy, t.approvalApprover],
+    noteHTML: `<p>Đang chờ <b>${escapeHtml(t.approvalApproverName || '')}</b> duyệt. Lý do xin duyệt được giữ nguyên.</p>`,
+    onPick: async (approverUsername, name) => {
+      let updated; try { updated = (await callRecordAction('itSupportTickets', t.id, 'change-approver', { approverUsername })).item; } catch (e) { return alert('⛔ ' + e.message); }
+      const i = DB.itSupportTickets.findIndex(x => x.id === t.id); if (i !== -1) DB.itSupportTickets[i] = updated;
+      logSystemAction('IT_SUPPORT', 'CHANGE_IT_TICKET_APPROVER', `Đổi người duyệt yêu cầu hỗ trợ IT [${updated.code}] sang ${name}`, 'SUCCESS', updated.code);
+      notifyUsersByEmail('IT_SUPPORT', 'NOTIFY_TICKET_APPROVAL_NEEDED', updated.code, [approverUsername], `[VPDT] Yêu cầu hỗ trợ IT ${updated.code} cần bạn phê duyệt`, `Đội Hỗ Trợ IT đang xin ý kiến phê duyệt của bạn cho yêu cầu "${updated.title}" (${updated.code}). Lý do: ${updated.approvalReason}`);
+      renderItTickets(); renderItTicketModal(); alert(`✅ Đã chuyển yêu cầu phê duyệt sang ${name}.`);
+    }
+  });
 }
 
 async function approveItTicketEscalationAction() {

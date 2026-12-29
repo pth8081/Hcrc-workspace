@@ -310,6 +310,44 @@ function createTaskFromSubmission(subId) {
 // tạo việc trùng lặp được và không khoá biên bản/chỉ đạo như thiết kế. Nút đó giờ gọi thẳng
 // confirmAssignMinutesTasks() — CÙNG đường tạo việc với nút "Giao việc" hàng loạt (xem module-bienbanhop.js).
 
+// Trong 7 ngày từ lúc báo xong, người giao trả lại được (v33.45). Khớp returnTask() ở máy chủ.
+function canReturnTask(t) {
+  if (t.status !== 'DONE' || t.assignedTo === currentUser.username) return false;
+  if (t.assignedBy !== currentUser.username && !currentUser.perms?.admin) return false;
+  let at = t.doneAtMs;
+  if (!at) {
+    const m = String([...(t.history || [])].reverse().find(h => h.action === 'STATUS_DONE')?.time || '').match(/^(\d+):(\d+):(\d+) (\d+)\/(\d+)\/(\d+)$/);
+    at = m ? new Date(+m[6], m[5] - 1, +m[4], +m[1], +m[2], +m[3]).getTime() : 0;
+  }
+  return !!at && Date.now() - at <= 7 * 86400000;
+}
+async function returnTaskAction(id) {
+  const t = DB.tasks.find(x => x.id === id); if (!t) return;
+  const reason = (prompt(`Trả lại công việc "${t.title}". Cần làm thêm hoặc sửa gì?`) || '').trim(); if (!reason) return;
+  let updated; try { updated = (await callRecordAction('tasks', id, 'return', { reason })).item; } catch (err) { return alert(`⛔ ${err.message}`); }
+  replaceTask(updated);
+  logSystemAction('TASK', 'RETURN_TASK', `${currentUser.name} trả lại công việc [${updated.title}]. Lý do: ${reason}`, 'SUCCESS', updated.sourceCode || updated.title);
+  if (updated.assignedTo) notifyUsersByEmail('TASK', 'NOTIFY_TASK_RETURNED', updated.sourceCode || updated.title, [updated.assignedTo], `[VPDT] Công việc cần làm lại: ${updated.title}`, `${currentUser.name} trả lại công việc "${updated.title}". Lý do: ${reason}`);
+  alert('✅ Đã trả lại, công việc quay về Đang thực hiện.');
+}
+function changeTaskAssignerAction(id) {
+  const t = DB.tasks.find(x => x.id === id); if (!t) return;
+  askPickUser({
+    title: '👤 Đổi Người Giao Việc', confirmLabel: 'Đổi Người Giao', exclude: [t.assignedBy, t.assignedTo],
+    noteHTML: `<p><b>${escapeHtml(t.title)}</b></p><p>Người giao hiện tại: <b>${escapeHtml(t.assignedByName || 'chưa có')}</b>. Người mới sẽ duyệt các yêu cầu gia hạn, huỷ của việc này.</p>`,
+    onPick: async (assignedBy, name) => {
+      let updated; try { updated = (await callRecordAction('tasks', id, 'change-assigner', { assignedBy })).item; } catch (err) { return alert(`⛔ ${err.message}`); }
+      replaceTask(updated);
+      logSystemAction('TASK', 'CHANGE_TASK_ASSIGNER', `${currentUser.name} đổi người giao công việc [${updated.title}] sang ${name}`, 'SUCCESS', updated.sourceCode || updated.title);
+      const waiting = updated.pendingExtension || updated.pendingCancellation;
+      notifyUsersByEmail('TASK', 'NOTIFY_TASK_ASSIGNER_CHANGED', updated.sourceCode || updated.title, [assignedBy], `[VPDT] Bạn là người giao việc mới: ${updated.title}`, `${currentUser.name} chuyển cho bạn vai trò người giao công việc "${updated.title}".${waiting ? ' Việc này đang có yêu cầu chờ bạn duyệt.' : ''}`);
+      alert(`✅ Đã đổi người giao việc sang ${name}.`);
+    }
+  });
+}
+function replaceTask(updated) { const i = DB.tasks.findIndex(x => x.id === updated.id); if (i !== -1) DB.tasks[i] = updated; renderTasks(); refreshApprovalSurfaces(); }
+const isSelfTaskClient = t => !!t.assignedBy && t.assignedBy === t.assignedTo;
+
 async function updateTaskStatus(id, newStatus, note) {
   const t = DB.tasks.find(x => x.id === id);
   if (!t) return;
@@ -332,6 +370,10 @@ async function updateTaskStatus(id, newStatus, note) {
     ? `Cập nhật tiến độ công việc [${updated.title}] — Ghi chú: ${note}`
     : `Cập nhật công việc [${updated.title}] sang trạng thái ${TASK_STATUS_LABELS[newStatus] || newStatus}${note ? ` — Ghi chú: ${note}` : ''}`;
   logSystemAction('TASK', isProgressNoteOnly ? 'UPDATE_TASK_PROGRESS' : 'UPDATE_TASK_STATUS', logMsg, 'SUCCESS', updated.sourceCode || updated.title);
+  if (updated.status === 'DONE' && updated.assignedBy && updated.assignedBy !== currentUser.username) {
+    notifyUsersByEmail('TASK', 'NOTIFY_TASK_DONE', updated.sourceCode || updated.title, [updated.assignedBy], `[VPDT] Công việc đã hoàn thành: ${updated.title}`,
+      `${currentUser.name} báo hoàn thành công việc "${updated.title}".${note ? ` Ghi chú: ${note}.` : ''} Nếu chưa đạt, bạn có thể trả lại trong 7 ngày.`);
+  }
   renderTasks();
 }
 
@@ -620,13 +662,14 @@ function openExtensionRequestModal(taskId) {
   if (t.assignedTo !== currentUser.username && !currentUser.perms?.admin) {
     return alert('⛔ Chỉ người nhận việc mới có thể xin gia hạn!');
   }
-  if (t.pendingExtension) return alert('⛔ Công việc này đang có 1 yêu cầu gia hạn chờ duyệt, vui lòng đợi xử lý xong.');
+  if (t.pendingExtension && !isSelfTaskClient(t)) return alert('⛔ Công việc này đang có 1 yêu cầu gia hạn chờ duyệt, vui lòng đợi xử lý xong.');
   if (t.pendingCancellation) return alert('⛔ Công việc đang có 1 yêu cầu huỷ chờ duyệt, vui lòng xử lý xong yêu cầu đó trước.');
   requestingExtensionTaskId = taskId;
 
   document.getElementById('extReqCurrentInfo').innerText = `${t.title} — Hạn hiện tại: ${t.deadline || 'Chưa đặt'}`;
   document.getElementById('extReqNewDeadline').value = t.deadline || '';
   document.getElementById('extReqReason').value = '';
+  document.getElementById('extReqHint').innerText = isSelfTaskClient(t) ? '⚠️ Mỗi lần gia hạn được tính là 1 lần trễ hạn. Việc tự giao cho mình thì gia hạn có hiệu lực ngay.' : '⚠️ Mỗi lần gia hạn được tính là 1 lần trễ hạn. Yêu cầu cần người giao việc phê duyệt mới có hiệu lực.';
 
   document.getElementById('taskExtensionRequestModal').classList.remove('hidden');
 }
@@ -659,13 +702,14 @@ async function confirmRequestExtension() {
   if (idx !== -1) DB.tasks[idx] = updated;
   logSystemAction('TASK', 'EXTENSION_REQUESTED', `${currentUser.name} xin gia hạn công việc [${updated.title}] tới ${newDeadline}. Lý do: ${reason}`, 'SUCCESS', updated.sourceCode || updated.title);
 
-  if (updated.assignedBy) {
+  const selfDone = !updated.pendingExtension;
+  if (updated.assignedBy && !selfDone) {
     notifyUsersByEmail('TASK', 'NOTIFY_EXTENSION_REQUESTED', updated.sourceCode || updated.title, [updated.assignedBy],
       `[VPDT] Yêu cầu gia hạn công việc: ${updated.title}`,
       `${currentUser.name} xin gia hạn công việc "${updated.title}" tới ${newDeadline}. Lý do: ${reason}`);
   }
 
-  alert('✅ Đã gửi yêu cầu gia hạn, chờ người giao việc phê duyệt.');
+  alert(selfDone ? '✅ Đã gia hạn. Đây là việc bạn tự giao nên có hiệu lực ngay.' : '✅ Đã gửi yêu cầu gia hạn, chờ người giao việc phê duyệt.');
   closeExtensionRequestModal();
   renderTasks();
 }
@@ -947,6 +991,12 @@ async function rejectCancellation() {
 // ==========================================
 // XEM CHI TIẾT CÔNG VIỆC — modal chỉ đọc, tổng hợp đầy đủ thông tin bao gồm số lần gia hạn/trễ hạn.
 // ==========================================
+const TASK_HISTORY_LABELS = {
+  CREATED: 'Tạo việc', ASSIGNED: 'Gán người nhận', ACCEPTED: 'Nhận việc', EDITED: 'Sửa', REASSIGNED_RESET: 'Đổi người nhận', ASSIGNER_CHANGED: 'Đổi người giao', RETURNED: 'Trả lại',
+  STATUS_DOING: 'Cập nhật tiến độ', STATUS_DONE: 'Hoàn thành', INFO_REQUESTED: 'Yêu cầu bổ sung', EXTENSION_REQUESTED: 'Xin gia hạn', EXTENSION_APPROVED: 'Duyệt gia hạn', EXTENSION_REJECTED: 'Từ chối gia hạn',
+  EXTENSION_SELF: 'Tự gia hạn', CANCEL_REQUESTED: 'Xin huỷ', CANCELLED: 'Huỷ', CANCEL_REJECTED: 'Từ chối huỷ', COLLABORATOR_CONFIRMED: 'Xác nhận tham gia',
+  SUBTASK_ADDED: 'Thêm việc nhỏ', SUBTASK_TOGGLED: 'Cập nhật việc nhỏ', SUBTASK_EDITED: 'Sửa việc nhỏ', SUBTASK_DELETED: 'Xoá việc nhỏ'
+};
 function openTaskDetailModal(taskId) {
   const t = DB.tasks.find(x => x.id === taskId);
   if (!t) return;
@@ -986,7 +1036,7 @@ function openTaskDetailModal(taskId) {
 
   const historyRows = (t.history || []).map(h => `
     <tr>
-      <td class="border p-1.5">${escapeHtml(h.action === 'INFO_REQUESTED' ? 'Yêu cầu bổ sung' : h.action)}</td>
+      <td class="border p-1.5">${escapeHtml(TASK_HISTORY_LABELS[h.action] || h.action)}</td>
       <td class="border p-1.5">${escapeHtml(h.byName)}</td>
       <td class="border p-1.5">${escapeHtml(h.time)}</td>
       <td class="border p-1.5">${escapeHtml(h.note || '')}</td>
@@ -1117,16 +1167,19 @@ function renderTasks() {
     if (infoRequestOpen('tasks', t) && INFO_REQUEST_UI.tasks.owner(t) === currentUser.username) {
       candidates.push({ value: 'answerInfo', label: '📝 Bổ sung', urgent: true, cls: 'bg-amber-500 hover:bg-amber-600' });
     }
-    if (t.pendingExtension && isAssigner) {
+    const canDecide = p => !!p && t.assignedBy === currentUser.username && (p.requestedBy || t.assignedTo) !== currentUser.username;
+    if (canDecide(t.pendingExtension)) {
       candidates.push({ value: 'extApprove', label: '📅 Duyệt gia hạn', urgent: true, cls: 'bg-orange-600 hover:bg-orange-700' });
-    } else if (isAssignee && t.assignedTo && isOpenTask) {
-      candidates.push({ value: 'extRequest', label: '📅 Xin gia hạn', cls: 'bg-orange-500 hover:bg-orange-600' });
+    } else if (isAssignee && isOpenTask && (!t.pendingExtension || isSelfTaskClient(t))) {
+      candidates.push({ value: 'extRequest', label: isSelfTaskClient(t) ? '📅 Gia hạn' : '📅 Xin gia hạn', cls: 'bg-orange-500 hover:bg-orange-600' });
     }
-    if (t.pendingCancellation && isAssigner) {
+    if (canDecide(t.pendingCancellation)) {
       candidates.push({ value: 'cancelApprove', label: '✕ Duyệt huỷ', urgent: true, cls: 'bg-red-700 hover:bg-red-800' });
     } else if (isOpenTask && (isAssigner || isAssignee || isCollaborator) && !t.pendingCancellation) {
       candidates.push({ value: 'cancelRequest', label: `✕ ${isAssigner ? 'Huỷ' : 'Xin huỷ'}`, cls: 'bg-red-600 hover:bg-red-700' });
     }
+    if (canReturnTask(t)) candidates.push({ value: 'return', label: '↩️ Trả lại', cls: 'bg-orange-600 hover:bg-orange-700' });
+    if (canManage && isOpenTask && !isAssignee) candidates.push({ value: 'changeAssigner', label: '👤 Đổi người giao', cls: 'bg-violet-600 hover:bg-violet-700' });
     if (canManage && isOpenTask) {
       candidates.push({ value: 'edit', label: '✏️ Sửa', cls: 'bg-amber-600 hover:bg-amber-700' });
     }
@@ -1189,6 +1242,8 @@ function runTaskAction(id, action) {
     case 'extRequest': openExtensionRequestModal(id); break;
     case 'cancelApprove': openCancelApproveModal(id); break;
     case 'cancelRequest': openCancelTaskModal(id); break;
+    case 'return': returnTaskAction(id); break;
+    case 'changeAssigner': changeTaskAssignerAction(id); break;
     case 'edit': openEditTaskModal(id); break;
     case 'delete': deleteTask(id); break;
     case 'download': downloadTaskSlip(id); break;
@@ -1208,6 +1263,10 @@ async function deleteTask(id) {
   }
 
   DB.tasks = DB.tasks.filter(x => x.id !== id);
+  if (t.sourceType === 'MEETING_MINUTES' && !DB.tasks.some(x => x.sourceType === t.sourceType && x.sourceCode === t.sourceCode && x.sourceDirectiveId === t.sourceDirectiveId)) {
+    const d = ((DB.meetingMinutes || []).find(m => m.code === t.sourceCode)?.directives || []).find((x, i) => (x.id != null ? x.id : i) === t.sourceDirectiveId);
+    if (d) d.taskCreated = false; // khớp máy chủ: dòng chỉ đạo được giao lại
+  }
   logSystemAction('TASK', 'DELETE_TASK', `Xóa công việc [${t.title}]`, 'SUCCESS', t.sourceCode || t.title);
   renderTasks();
 }
