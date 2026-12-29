@@ -2933,11 +2933,16 @@ router.post('/docs/:id/publish', async (req, res) => {
     // Khoá theo họ tài liệu: hai người phát hành hai phiên bản cùng lúc thì không để cả hai cùng hiện.
     const { result, replaced } = await withAppLock(`doc_publish:${target.rootDocId ?? target.id}`, async () => {
       const docs = await getAllForCollection('docs');
-      recordActions.assertNoNewerPublished(target, docs);
-      const published = await withLockedRecordForCollection('docs', itemId, (item) => recordActions.publishDoc(freshUser, item, scope, nameOf));
+      const current = docs.find(d => d.id === itemId) || target;
+      recordActions.assertNoNewerPublished(current, docs);
+      // Lần trước phát hành xong bản mới rồi lỗi giữa chừng, bản cũ chưa ngừng: bấm lại thì làm nốt phần còn thiếu.
+      const resume = current.published && docPublish.canPublish(freshUser) && recordActions.olderPublished(current, docs).length > 0;
+      const published = resume ? current : await withLockedRecordForCollection('docs', itemId, (item) => recordActions.publishDoc(freshUser, item, scope, nameOf));
       const old = [];
       for (const d of recordActions.olderPublished(published, docs)) {
-        old.push(await withLockedRecordForCollection('docs', d.id, (item) => recordActions.supersedeDoc(freshUser, item, published)));
+        try {
+          old.push(await withLockedRecordForCollection('docs', d.id, (item) => recordActions.supersedeDoc(freshUser, item, published)));
+        } catch (err) { if (err.status !== 404) throw err; } // bản cũ vừa bị xoá
       }
       return { result: published, replaced: old };
     });

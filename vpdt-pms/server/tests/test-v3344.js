@@ -24,6 +24,14 @@ test('Đồng phục: nhận thiếu, hỏng chỉ cộng số tốt; Hành Chí
   const full = UR.receiveUniformRegistration(GD, reg()); assert.strictEqual(full.discrepancies, undefined); assert.strictEqual(UR.receivedItemsOf(full), full.adjustedItems);
   const none = UR.receiveUniformRegistration(GD, reg(), { items: [{ name: 'Áo', size: 'M', received: 0 }, { name: 'Quần', size: 'L', received: 0 }], note: 'Mất cả thùng' }); assert.deepStrictEqual(UR.receivedItemsOf(none), []);
 });
+test('Đồng phục: gửi kèm số nhận giả lúc đăng ký thì bị bỏ; hai dòng trùng được gộp', () => {
+  const user = { username: 'dk', name: 'DK', dept: 'ST', perms: { uniformRegister: true, uniformStoreManage: true } }, period = { id: 5, name: 'K', regStatus: 'OPEN', catalogItems: [{ name: 'Áo', size: 'M' }] };
+  const fake = { receivedItems: [{ name: 'Áo', size: 'M', qty: 9999 }], discrepancies: [{ name: 'Áo', size: 'M', returned: 500 }], discrepancyStatus: 'OPEN' };
+  const rec = validateAndPrepareCreate('uniformRegistrations', { periodId: 5, items: [{ name: 'Áo', size: 'M', qty: 2 }], ...structuredClone(fake) }, user, [], { uniformRegPeriods: [period], uniformCatalog: [{ name: 'Áo', sizes: ['M'] }] });
+  for (const k of Object.keys(fake)) assert.strictEqual(rec[k], undefined, k);
+  const r = UR.receiveUniformRegistration(GD, reg({ ...structuredClone(fake), adjustedItems: [{ name: 'Áo', size: 'M', qty: 2 }] }), {}); assert.deepStrictEqual(UR.receivedItemsOf(r).map(x => x.qty), [2]); assert.strictEqual(avail(r), 18);
+  const dup = UR.receiveUniformRegistration(GD, reg({ adjustedItems: [{ name: 'Áo', size: 'M', qty: 5 }, { name: 'Áo', size: 'M', qty: 3 }] }), { items: [{ name: 'Áo', size: 'M', received: 8 }] }); assert.deepStrictEqual(UR.receivedItemsOf(dup).map(x => x.qty), [8]);
+});
 test('Đồng phục: ghi hao hụt kho trung tâm không quá số còn lại; xoá dòng nhập không làm âm kho', () => {
   const r = reg({ status: 'RECEIVED' }), loss = (qty, o = {}) => UR.buildCentralLoss(HC, { name: 'Áo', size: 'M', qty, reason: 'Mất', ...o }, stock, [r]);
   assert.throws(() => loss(11), /chỉ còn 10/); assert.throws(() => loss(1, { reason: 'x' }), /lý do/); assert.throws(() => loss(1, { reason: 'Khác' }), /ghi rõ/); assert.throws(() => loss(0), /lớn hơn 0/); assert.throws(() => UR.buildCentralLoss(GD, {}, stock, []), /quyền/);
@@ -31,7 +39,7 @@ test('Đồng phục: ghi hao hụt kho trung tâm không quá số còn lại; 
   assert.throws(() => UR.assertStockInDeletable(all[0], all, [r]), /Không thể xoá/); UR.assertStockInDeletable(l, all, [r]);
 });
 test('Giờ đã qua: cho trễ 15 phút; chặn lúc tạo, đổi giờ, gửi lại', () => {
-  const at = m => { const d = new Date(Date.now() + m * 60000), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; };
+  const at = m => new Date(Date.now() + (m + 7 * 60) * 60000).toISOString().slice(0, 16); // giờ Việt Nam
   assert.strictEqual(pastStartError(at(-10), 'Giờ'), null); assert.match(pastStartError(at(-20), 'Giờ'), /đã qua/); assert.strictEqual(pastStartError(at(60), 'Giờ'), null);
   const car = m => validateAndPrepareCreate('carRegs', { code: 'X', dept: 'HC', startTime: at(m), endTime: at(600), passengerCount: 1, routePoints: ['A', 'B'] }, AD, [], { users: [AD], formTemplates: {} });
   assert.ok(car(5)); assert.throws(() => car(-60), /Giờ xuất phát đã qua/);

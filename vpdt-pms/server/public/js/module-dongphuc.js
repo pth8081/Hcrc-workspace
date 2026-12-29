@@ -2213,6 +2213,12 @@ async function exportUniformCentralStockExcel() {
 }
 // Dòng số âm là hao hụt, ghi kèm lý do (v33.44).
 function uniformStockInNote(s) { return [s.qty < 0 ? `Hao hụt: ${s.reason || ''}` : '', s.note].filter(Boolean).join('. '); }
+// Hộp thoại xác nhận đóng trước khi gọi máy chủ: bị từ chối thì mở lại, giữ nguyên các ô đã nhập.
+function reopenUniformDialog(open, message) {
+  const typed = [...document.querySelectorAll('#genericConfirmBody input, #genericConfirmBody select')].map(e => [e.id, e.value]);
+  alert(`⛔ ${message}`); open();
+  typed.forEach(([id, v]) => { const e = document.getElementById(id); if (e) e.value = v; });
+}
 function openUniformCentralLoss() {
   const rows = [...computeUniformCentralStockClient().values()].filter(r => r.available > 0).sort((a, b) => a.name.localeCompare(b.name, 'vi') || a.size.localeCompare(b.size, 'vi'));
   if (!rows.length) return alert('Kho trung tâm không còn hàng để ghi hao hụt.');
@@ -2231,7 +2237,7 @@ function openUniformCentralLoss() {
         DB.uniformStockIns.unshift(item);
         logSystemAction('UNIFORM', 'UNIFORM_CENTRAL_LOSS', `Ghi hao hụt kho trung tâm [${item.name} - ${item.size}]: ${-item.qty} (${item.reason})`, 'SUCCESS', item.name);
         renderUniformCentralStockTable(); alert('✅ Đã ghi hao hụt.');
-      } catch (err) { alert(`⛔ ${err.message}`); }
+      } catch (err) { reopenUniformDialog(openUniformCentralLoss, err.message); }
     }
   });
 }
@@ -2268,7 +2274,7 @@ function openUniformResolveDiscrepancy(id) {
         const at = DB.uniformRegistrations.findIndex(x => x.id === r.id); if (at !== -1) DB.uniformRegistrations[at] = item;
         logSystemAction('UNIFORM', 'RESOLVE_UNIFORM_DISCREPANCY', `Xử lý hàng thiếu, hỏng của ${item.dept} kỳ [${item.periodName}]`, 'SUCCESS', item.periodName);
         renderUniformCentralStockTable(); alert('✅ Đã xử lý.');
-      } catch (err) { alert(`⛔ ${err.message}`); }
+      } catch (err) { reopenUniformDialog(() => openUniformResolveDiscrepancy(id), err.message); }
     }
   });
 }
@@ -2828,7 +2834,9 @@ function renderUniformReceiveQueue() {
 function receiveUniformRegistrationAction(id) {
   const reg = (DB.uniformRegistrations || []).find(x => x.id === Number(id)); if (!reg) return;
   id = reg.id;
-  const items = reg.status === 'ALLOCATED' ? (reg.adjustedItems || []) : []; // đã khai số nhận rồi (lần trước lỗi giữa chừng) thì chỉ ghi nốt vào kho
+  const merged = new Map(); // hai dòng trùng mặt hàng và size thì hiện một dòng, khớp mergeSameItems() ở máy chủ
+  for (const it of reg.adjustedItems || []) { const k = `${it.name}|||${it.size || ''}`; if (merged.has(k)) merged.get(k).qty += it.qty; else merged.set(k, { ...it }); }
+  const items = reg.status === 'ALLOCATED' ? [...merged.values()] : []; // đã khai số nhận rồi (lần trước lỗi giữa chừng) thì chỉ ghi nốt vào kho
   showConfirmModal({
     title: 'Xác Nhận Nhận Đồng Phục',
     bodyHTML: `<div class="space-y-3 text-left text-sm"><p>Kiểm đếm rồi nhập số nhận tốt và số hỏng. Phần còn lại hệ thống ghi là thiếu. Chỉ số nhận tốt được cộng vào tồn kho siêu thị.</p>
@@ -2843,7 +2851,7 @@ function receiveUniformRegistrationAction(id) {
         note: document.getElementById('uniformReceiveNote').value
       } : {};
       try { result = await callRecordAction('uniformRegistrations', id, 'receive', payload); }
-      catch (err) { return alert(`⛔ ${err.message}`); }
+      catch (err) { return reopenUniformDialog(() => receiveUniformRegistrationAction(id), err.message); }
       const idx = DB.uniformRegistrations.findIndex(x => x.id === id);
       if (idx !== -1) DB.uniformRegistrations[idx] = result.item;
       if (result.shadowPeriod) {

@@ -55,6 +55,14 @@ const test = async (n, f) => { w.collections.docs = [doc(1), doc(2, { dept: NS, 
     good(await api('ph', 'POST', '/records/docs/1/unpublish', {})); const own = see('up'); assert(!own.history.some(h => /Nhân Sự/.test(h.comment))); assert.strictEqual('lastPublishScope' in own, false);
     good(await pub({ all: true })); assert.match(see('xem').history.at(-1).comment, /Toàn công ty/);
   });
+  await test('v33.44: phát hành bản mới thì bản cũ tự ngừng; lỗi giữa chừng bấm lại thì làm nốt; không phát hành ngược bản cũ', async () => {
+    good(await pub({ stores: [SD] })); w.collections.docs.push(doc(9, { rootDocId: 1, versionNumber: 2, ver: 'v2.0' }), doc(10, { rootDocId: 1, versionNumber: 3, ver: 'v3.0' }));
+    let r = good(await pub({ all: true }, 'ph', 9)); assert.deepStrictEqual(r.replaced.map(d => [d.id, d.published]), [[1, false]]); assert.deepStrictEqual([D(1).published, D(9).published, D(2).published], [false, true, false]); assert.match(D(1).history.at(-1).comment, /v2\.0/);
+    assert.strictEqual((await pub({ all: true }, 'ph', 1)).status, 409); assert.strictEqual(D(1).published, false);
+    D(1).published = true; r = good(await pub({ all: true }, 'ph', 9)); assert.deepStrictEqual(r.replaced.map(d => d.id), [1], 'làm nốt lần trước dở dang'); assert.strictEqual((await pub({ all: true }, 'ph', 9)).status, 409, 'xong rồi thì báo đã phát hành');
+    D(1).published = true; assert.strictEqual((await pub({ all: true }, 'xem', 9)).status, 403); assert.strictEqual(D(1).published, true);
+    good(await api('ph', 'POST', '/records/docs/9/unpublish', {})); D(1).published = false; good(await pub({ all: true }, 'ph', 1)); assert.strictEqual(D(1).published, true, 'hủy bản mới rồi thì dùng lại bản cũ được');
+  });
   await test('Phát hành lại hoặc phiên bản mới: máy chủ trả phạm vi lần trước để chọn sẵn; đổi tên phòng theo cả phạm vi đã huỷ; người ngoài phạm vi vẫn đổi được', async () => {
     const prev = async (id) => good(await api('ph', 'GET', `/doc-report/${id}/scope`)).previous; assert.strictEqual(await prev(1), null); good(await pub({ stores: [SD] }));
     w.collections.docs.push(doc(9, { rootDocId: 1, versionNumber: 2, ver: 'v2.0' })); let p = await prev(9); assert.deepStrictEqual([p.scope.stores, p.ver, p.same], [[SD], 'v1.0', false]);

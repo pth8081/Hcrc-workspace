@@ -236,6 +236,14 @@ function formatShortageMessage(shortages) {
 // Siêu thị xác nhận ĐÃ NHẬN — chỉ gọi được khi registration đang ALLOCATED, đúng dept của chính siêu thị
 // đó. KHÔNG tự đụng gì tới kho (caller — routes/records.js — chịu trách nhiệm vật chất hoá vào
 // uniformPeriods.allocations ngay sau khi hàm này trả về thành công, xem chú thích đầu file).
+function mergeSameItems(items) {
+  const map = new Map();
+  for (const it of items || []) {
+    const key = `${it.name}|||${it.size || ''}`, cur = map.get(key);
+    if (cur) cur.qty += it.qty; else map.set(key, { ...it });
+  }
+  return [...map.values()];
+}
 // payload.items (v33.44, tuỳ chọn): [{name, size, received, damaged}] — số nhận tốt và số hỏng của từng dòng, phần còn lại là thiếu. Không
 // gửi thì coi như nhận đủ.
 function receiveUniformRegistration(user, registration, payload) {
@@ -251,6 +259,10 @@ function receiveUniformRegistration(user, registration, payload) {
   if (registration.status !== 'ALLOCATED') {
     throw new HttpError(409, 'Đăng ký này đã được xác nhận nhận hàng trước đó');
   }
+  // Chỉ tin số nhận do chính bước này ghi.
+  for (const k of ['receivedItems', 'discrepancies', 'discrepancyNote', 'discrepancyStatus']) delete registration[k];
+  // Dữ liệu cũ có thể có hai dòng trùng mặt hàng và size: gộp để khai một số nhận cho mỗi loại (giao diện cũng hiện đã gộp).
+  registration.adjustedItems = mergeSameItems(registration.adjustedItems);
   const declared = Array.isArray(payload?.items) ? payload.items : null;
   if (declared) {
     const count = (v, label) => { const n = Number(v ?? 0); if (!Number.isInteger(n) || n < 0) throw new HttpError(400, `${label} phải là số nguyên từ 0 trở lên`); return n; };

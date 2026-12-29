@@ -3971,6 +3971,8 @@ const CREATE_MODULE_CONFIGS = {
         throw new CreateError(409, 'Siêu thị của bạn đã có đăng ký cho kỳ này rồi — vui lòng sửa lại đăng ký hiện có thay vì tạo mới');
       }
       const items = uniformReg.sanitizeRegistrationItems(payload.items, appData?.uniformCatalog, period);
+      // Số nhận, hàng thiếu hỏng, cấp phát chỉ do máy chủ ghi ở các bước sau: gửi kèm lúc đăng ký thì bỏ.
+      Object.keys(payload).filter(k => /^(received|discrepanc|allocated)/.test(k)).forEach(k => delete payload[k]);
       payload.items = items;
       payload.adjustedItems = items.map(it => ({ ...it })); // mặc định = số đăng ký gốc, Hành Chính điều chỉnh sau
       payload.periodName = period.name;

@@ -20,7 +20,7 @@ const GD = U('gd', 'Giám Đốc Mẫu', ST, 'STORE', { uniformStoreManage: true
   await run.run('Siêu thị: thiếu mà không ghi chú thì chặn; ghi chú rồi thì chỉ số nhận tốt vào kho', async () => {
     await login(GD); await page.click('[data-op="receiveUniformRegistrationAction"]'); await page.fill('#uniformGood_0', '7'); await page.fill('#uniformBad_0', '1');
     await okBtn(); assertIncludes(await alerts(), 'ghi chú');
-    await page.click('[data-op="receiveUniformRegistrationAction"]'); await page.fill('#uniformGood_0', '7'); await page.fill('#uniformBad_0', '1'); await page.fill('#uniformReceiveNote', 'Thùng bị rách, thiếu 2 áo'); await shot('1-sieu-thi-nhan');
+    assertEqual([await page.inputValue('#uniformGood_0'), await page.inputValue('#uniformBad_0')].join(), '7,1', 'bị từ chối thì giữ số đã nhập'); await page.fill('#uniformReceiveNote', 'Thùng bị rách, thiếu 2 áo'); await shot('1-sieu-thi-nhan');
     await okBtn(); assertIncludes(await alerts(), 'đã gửi Hành Chính');
     assertEqual(await page.evaluate(() => [...computeUniformStockClient(currentUser.dept).values()].map(r => r.stock).join()), '7,4');
     assertIncludes(await page.innerText('#uniformReceiveListWrap'), 'thiếu 2, hỏng 1'); await shot('2-sieu-thi-sau-khi-nhan');

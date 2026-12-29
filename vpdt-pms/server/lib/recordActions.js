@@ -592,8 +592,9 @@ function publishDoc(user, item, scope = null, nameOf) {
 // v33.44 — phát hành phiên bản mới thì các phiên bản cũ của cùng tài liệu tự ngừng phát hành, để nhân viên chỉ thấy bản đang hiệu lực.
 const docFamily = (doc, docs) => { const root = doc.rootDocId ?? doc.id; return (docs || []).filter(d => d.id !== doc.id && (d.id === root || d.rootDocId === root)); };
 const olderPublished = (doc, docs) => docFamily(doc, docs).filter(d => d.published && (d.versionNumber || 1) < (doc.versionNumber || 1));
+const newerPublished = (doc, docs) => docFamily(doc, docs).find(d => d.published && (d.versionNumber || 1) > (doc.versionNumber || 1));
 function assertNoNewerPublished(doc, docs) {
-  const newer = docFamily(doc, docs).find(d => d.published && (d.versionNumber || 1) > (doc.versionNumber || 1));
+  const newer = newerPublished(doc, docs);
   if (newer) throw new HttpError(409, `Phiên bản mới hơn (${newer.ver || `V${newer.versionNumber}`}) đang phát hành. Muốn dùng lại bản cũ thì hủy phát hành bản mới trước`);
 }
 function supersedeDoc(user, item, newDoc) {
@@ -10288,7 +10289,7 @@ function hasAnyValidLicenseApprover(appData) {
 }
 
 module.exports = {
-  olderPublished, assertNoNewerPublished, supersedeDoc,
+  olderPublished, newerPublished, assertNoNewerPublished, supersedeDoc,
   assertCanDecideLicense, assertCanDecideBudgetLine, fillBudgetProposer, assertCanDecideUniformTransfer, assertCanDecidePendingTask, assertCanDecideCancelTraining,
   notifyAdminsNoApprover,
   hasAnyValidMeetingApprover, hasAnyValidLicenseApprover,
