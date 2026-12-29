@@ -6,7 +6,7 @@ const { HttpError } = require('./httpErrors');
 
 const isMissingTable = (err) => err?.number === 208 || /Invalid object name/i.test(err?.message || '');
 const explain = (err) => (isMissingTable(err) ? new HttpError(503, 'Chưa lưu được giải trình: Quản Trị cần chạy sql/schema.sql của bản này') : err);
-const FIELDS = ['type', 'reason', 'timeIn', 'timeOut', 'timeIn2', 'timeOut2'];
+const FIELDS = ['type', 'leaveTypeId', 'reason', 'timeIn', 'timeOut', 'timeIn2', 'timeOut2'];
 const pick = (x) => Object.fromEntries(FIELDS.filter(k => x?.[k]).map(k => [k, String(x[k])]));
 
 // → [{ employeeCode, workDate, draft }]. Không có employeeCode: của mọi người (nhắc việc).

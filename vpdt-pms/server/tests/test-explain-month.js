@@ -72,6 +72,16 @@ const test = async (n, fn) => {
     }
     eq((await draft('nv', D(25), { type: 'OTHER', reason: 'Có ghé công ty' })).status, 200); eq((await self('nv'))[D(25)].draft.reason, 'Có ghé công ty', 'sửa phần tự điền thì vẫn lưu'); same((await send('nv')).body.sent, [D(25)]);
   });
+  await test('v33.48: quản lý xem bảng công cả tháng của người đang chờ mình duyệt; người khác, tháng khác, hết việc thì không xem được', async () => {
+    const month = (u, who = 'nv', m = '2026-12') => api(u, 'GET', `/pending-month?employeeCode=${CODE[who]}&month=${m}`); eq((await month('tp')).status, 403, 'chưa gửi gì thì chưa xem được'); await draft('nv', D(21)); await send('nv');
+    const r = await month('tp'); same([r.status, r.body.rows.length, r.body.rows.filter(x => x.explain?.status === 'PENDING').map(x => x.workDate)], [200, 31, [D(21)]]); for (const [u, who, m] of [['nv', 'nv'], ['nv2', 'nv'], ['tp2', 'nv'], ['tp', 'nv2'], ['tp', 'nv', '2026-11']]) eq((await month(u, who, m)).status, 403, [u, who, m].join()); eq((await month('tp', 'nv', '2026-13')).status, 400);
+    const list = await items('tp', { action: 'APPROVE', reason: 'Đã xác minh' }); eq((await decide('tp', list)).body.next, 1); same(rec('nv', D(21)).explain.managerNotes, [{ name: 'Trần Hà', text: 'Đã xác minh' }]); eq((await month('tp')).status, 403, 'duyệt xong lượt mình'); await decide('hr', await items('hr', { action: 'APPROVE' })); same([rec('nv', D(21)).explain.status, rec('nv', D(21)).explain.managerNotes.length], ['APPROVED', 1]);
+  });
+  await test('v33.48: ngày vắng lưu được loại nghỉ; ngày có chấm công, loại lạ, thiếu lý do thì không; gửi giải trình bỏ qua loại nghỉ', async () => {
+    const leave = (d, o = {}) => draft('nv', d, { type: 'LEAVE', leaveTypeId: 'UNPAID', reason: 'Việc nhà', ...o }); eq((await leave(D(21))).status, 400); eq((await leave(D(25), { leaveTypeId: 'LA' })).status, 400); eq((await leave(D(25), { reason: ' ' })).status, 400); eq((await leave(D(25))).status, 200);
+    same([(await self('nv'))[D(25)].draft.type, (await self('nv'))[D(25)].draft.leaveTypeId], ['LEAVE', 'UNPAID']); const types = (await api('nv', 'GET', '/self?from=2026-12-01&to=2026-12-31')).body.leaveTypes; assert(types.some(x => x.id === 'ANNUAL' && x.label === 'Phép năm')); eq((await send('nv')).status, 400, 'chỉ có loại nghỉ thì không có giải trình để gửi');
+    await draft('nv', D(21)); same((await send('nv')).body.sent, [D(21)]); eq(w.drafts.map.size, 1, 'loại nghỉ còn nguyên cho tới khi nộp đơn'); eq(rec('nv', D(25)), undefined);
+  });
   await test('Tình trạng mới sau lúc điền: tính là chưa điền, phải xem lại mới gửi; Quên chấm công phủ cả ngày thì gửi được', async () => {
     await draft('nv', D(21)); rec('nv', D(21)).checkOutTime = null; let s = await self('nv'); same([s[D(21)].draft, s[D(21)].oldDraft.reason, s[D(21)].flags], [undefined, 'Kẹt xe', ['MISSING', 'LATE']]);
     const r = await send('nv'); same([r.body.sent, r.body.held.length], [[], 1]); assert(/xem lại/.test(r.body.held[0].error)); eq((await draft('nv', D(21), { type: 'FORGOT', timeIn: '08:41', timeOut: '17:35' })).status, 200); same((await send('nv')).body.sent, [D(21)]);
