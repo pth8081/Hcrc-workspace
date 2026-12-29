@@ -8,6 +8,7 @@ const express = require('express');
 const router = express.Router();
 const { requireAuth } = require('../lib/auth');
 const { insertSystemLog, clearAllSystemLogs, getRecentSystemLogs } = require('../lib/systemLogStore');
+const referralLogText = require('../lib/referralLogText');
 
 router.use(requireAuth);
 
@@ -87,7 +88,7 @@ router.post('/', async (req, res) => {
   if (!STATUS_RE.test(statusValue)) {
     return res.status(400).json({ error: 'status không hợp lệ' });
   }
-  const descriptionValue = String(description).slice(0, MAX_DESCRIPTION_LEN);
+  const descriptionValue = (actionType === referralLogText.ACTION ? referralLogText.hideName(String(description)) : String(description)).slice(0, MAX_DESCRIPTION_LEN);
   const targetValue = String(target || '').slice(0, MAX_TARGET_LEN);
 
   try {

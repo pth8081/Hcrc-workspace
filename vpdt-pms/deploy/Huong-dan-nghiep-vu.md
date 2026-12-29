@@ -15838,9 +15838,9 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 ## v33.54 — Lệnh thay họ tên ứng viên bằng mã trong Nhật Ký Hệ Thống cũ
 
-- **Vì sao**: trước 33.53, mỗi lần có người giới thiệu ứng viên, Nhật Ký Hệ Thống ghi cả họ tên. Lệnh này thay họ tên bằng mã hồ sơ; hồ sơ đã xoá hoặc trùng tên thì ghi "hồ sơ không còn đối chiếu được".
+- **Vì sao**: trước 33.53, mỗi lần có người giới thiệu ứng viên, Nhật Ký Hệ Thống ghi cả họ tên. Lệnh này thay họ tên bằng mã hồ sơ; không chắc là hồ sơ nào (đã xoá, trùng tên) thì ghi "đã ẩn họ tên", không đoán mã. Từ bản này máy chủ cũng tự ẩn tên nếu trình duyệt còn mở từ bản cũ gửi lên.
 - **Giữ nguyên**: thời điểm, người giới thiệu, vị trí, số dòng nhật ký. Các loại nhật ký khác không bị đụng tới.
-- **Triển khai**: copy code, `pm2 restart`, không cần SQL mới. Sao lưu cơ sở dữ liệu, rồi trong thư mục `server` chạy `node scripts/anonymize-referral-logs.js` để xem trước (không ghi gì). Thấy số dòng hợp lý thì chạy `node scripts/anonymize-referral-logs.js --confirm`. Chạy một lần là đủ; tên cũ không lấy lại được từ nhật ký.
+- **Triển khai**: copy code, `pm2 restart`, không cần SQL mới. Sao lưu cơ sở dữ liệu, rồi trong thư mục `server` chạy `node scripts/anonymize-referral-logs.js` để xem trước (không ghi gì). Thấy số dòng hợp lý thì chạy `node scripts/anonymize-referral-logs.js --confirm`. Chạy sau khi đã lên code 33.54 và `pm2 restart` thì một lần là đủ; chạy lại không sao. Tên cũ không lấy lại được từ nhật ký. Nếu bản xem trước báo dòng "Khác mẫu", lệnh in kèm Id để mở ra xem.
 - **Bản sao lưu cũ** của cơ sở dữ liệu vẫn còn tên tới khi hết hạn lưu.
 
 ## v33.53 — Xoá hồ sơ theo yêu cầu cho ứng viên do nhân viên giới thiệu

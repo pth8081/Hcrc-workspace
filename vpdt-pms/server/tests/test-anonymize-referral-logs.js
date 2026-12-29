@@ -1,17 +1,36 @@
-// tests/test-anonymize-referral-logs.js — v33.54: thay họ tên ứng viên bằng mã trong nhật ký cũ. Chạy script THẬT trên CSDL giả.
+// tests/test-anonymize-referral-logs.js — v33.54: nhật ký giới thiệu ứng viên không còn họ tên. Chạy script và route THẬT trên CSDL giả.
 'use strict';
 const path = require('path'), { createRunner, assert, assertEqual } = require('./testHarness'), run = createRunner();
 const stub = (rel, exports) => { const f = require.resolve(path.join(__dirname, '..', rel)); require.cache[f] = { id: f, filename: f, loaded: true, exports, children: [], paths: [] }; };
-const A = 'CREATE_RECRUITMENT_REFERRAL', line = (n, j) => `Giới thiệu ứng viên [${n}] cho vị trí [${j}]`;
-const logs = [[1, A, 'nv1', line('Trần Mẫu', 'Thu ngân')], [2, A, 'nv1', line('Đã Xoá Mẫu', 'Thu ngân')], [3, A, 'nv2', line('Trùng Mẫu', 'Kho [ca đêm]')], [4, A, 'nv1', line('mã 9', 'Thu ngân')], [5, A, 'nv1', 'Dòng lạ'], [6, 'LOGIN_SUCCESS', 'nv1', line('Trần Mẫu', 'Thu ngân')], [7, A, 'nv2', line('Lê [Tí] Mẫu', 'Thu ngân')]].map(([Id, ActionType, Username, Description]) => ({ Id, ActionType, Username, Description }));
-let legacy = [{ id: 1, actionType: A, username: 'nv1', description: line('Trần Mẫu', 'Thu ngân') }, { id: 2, actionType: 'X', description: 'giữ' }], writes = 0;
-const refs = [{ id: 11, candidateName: 'Trần Mẫu', jobTitle: 'Thu ngân', referrerUsername: 'nv1', referralCode: 'GT-2612-0001' }, { id: 12, candidateName: 'Trùng Mẫu', jobTitle: 'Kho [ca đêm]', referrerUsername: 'nv2' }, { id: 13, candidateName: 'Trùng Mẫu', jobTitle: 'Kho [ca đêm]', referrerUsername: 'nv2' }, { id: 14, candidateName: 'Lê [Tí] Mẫu', jobTitle: 'Thu ngân', referrerUsername: 'nv2' }];
-stub('db', { sql: { NVarChar: () => 0, BigInt: 0, MAX: 0 }, getPool: async () => ({ request: () => { const p = {}, r = { input: (k, t, v) => { p[k] = v; return r; }, query: async (q) => { if (/^SELECT/.test(q)) return { recordset: logs.filter(l => l.ActionType === p.a).map(l => ({ ...l })) }; assert(/^UPDATE dbo\.SystemLogs SET Description = @d WHERE Id = @id AND ActionType = @a$/.test(q), q); writes++; const l = logs.find(x => x.Id === p.id && x.ActionType === p.a); l.Description = p.d; return { rowsAffected: [1] }; } }; return r; } }) });
+const A = 'CREATE_RECRUITMENT_REFERRAL', H = 'đã ẩn họ tên', line = (n, j = 'Thu ngân') => `Giới thiệu ứng viên [${n}] cho vị trí [${j}]`;
+const long = 'Vị trí mẫu ' + 'x'.repeat(480), cut = line('Phan Mẫu', long).slice(0, 500), broken = `Giới thiệu ứng viên [${'Mẫu '.repeat(130)}`.slice(0, 500);
+// [người ghi, mô tả cũ, mô tả phải thành]
+const cases = [
+  ['nv1', line('Trần Mẫu'), line('mã GT-2612-0001')], ['nv2', line('Trần Mẫu'), line('mã 21')], ['nv1', line('Trần Mẫu', 'Kho'), line('mã 22', 'Kho')], // cùng tên, khác người giới thiệu / vị trí
+  ['nv1', line('Đã Xoá Mẫu'), line(H)], ['nv2', line('Trùng Mẫu', 'Kho [ca đêm]'), line(H, 'Kho [ca đêm]')], // không còn hồ sơ; hai hồ sơ cùng khớp
+  ['nv3', line('Song Mẫu'), line(H)], ['nv3', line('Song Mẫu'), line(H)], // hai dòng, một hồ sơ đã xoá: không gán nhầm mã
+  ['nv1', line('mã 9'), line('mã 9')], ['nv1', line('mã GT-2612-0009'), line('mã GT-2612-0009')], ['nv1', line('mã văn mẫu'), line(H)],
+  ['nv2', line('Lê [Tí] Mẫu'), line('mã 14')], ['nv1', cut, line(H, cut.split('cho vị trí [')[1])], ['nv1', broken, `Giới thiệu ứng viên [${H}]`], ['nv1', 'Dòng lạ', 'Dòng lạ']];
+const logs = cases.map(([Username, Description], i) => ({ Id: String(i + 1), ActionType: A, Username, Description })).concat({ Id: '99', ActionType: 'LOGIN_SUCCESS', Username: 'nv1', Description: line('Trần Mẫu') });
+let legacy = [{ actionType: A, username: 'nv1', description: line('Trần Mẫu') }, { actionType: 'X', description: 'giữ' }], writes = 0; const types = new Set(), inserted = [];
+const ref = (id, candidateName, referrerUsername, jobTitle = 'Thu ngân', referralCode) => ({ id, candidateName, referrerUsername, jobTitle, referralCode });
+const refs = [ref(11, 'Trần Mẫu', 'nv1', undefined, 'GT-2612-0001'), ref(21, 'Trần Mẫu', 'nv2'), ref(22, 'Trần Mẫu', 'nv1', 'Kho'), ref(12, 'Trùng Mẫu', 'nv2', 'Kho [ca đêm]'), ref(13, 'Trùng Mẫu', 'nv2', 'Kho [ca đêm]'), ref(15, 'Song Mẫu', 'nv3'), ref(14, 'Lê [Tí] Mẫu', 'nv2')];
+stub('db', { sql: { NVarChar: (n) => `nvarchar(${n})`, BigInt: 'bigint', MAX: 'max' }, getPool: async () => ({ request: () => { const p = {}, r = { input: (k, t, v) => { types.add(`${k}:${t}`); p[k] = v; return r; }, query: async (q) => { if (/^SELECT/.test(q)) return { recordset: logs.filter(l => l.ActionType === p.a).map(l => ({ ...l })) }; assert(/^UPDATE dbo\.SystemLogs SET Description = @d WHERE Id = @id AND ActionType = @a$/.test(q), q); writes++; logs.find(x => x.Id === p.id && x.ActionType === p.a).Description = p.d; return { rowsAffected: [1] }; } }; return r; } }) });
 stub('lib/recordStore', { getAllForCollection: async () => refs }); stub('lib/appData', { getAppDataValue: async () => legacy, withLockedAppDataValue: async (k, fn) => { writes++; legacy = await fn(legacy); } });
+stub('lib/auth', { requireAuth: (q, s, n) => n() }); stub('lib/systemLogStore', { insertSystemLog: async (e) => { inserted.push(e.description); return e; }, clearAllSystemLogs: async () => {}, getRecentSystemLogs: async () => [] });
 (async () => {
-  const { main } = require('../scripts/anonymize-referral-logs'), said = [], log = (s) => said.push(s), before = JSON.stringify([logs, legacy]);
-  await run.run('Xem trước: không ghi gì, không in họ tên', async () => { const r = await main({ log }); assertEqual([r.wouldChange, writes, JSON.stringify([logs, legacy]) === before].join(), '5,0,true'); assert(!/Mẫu/.test(said.join('\n')), said.join('\n')); assert(said.join('\n').includes('--confirm')); });
-  await run.run('Ghi thật: tên thành mã khi chắc chắn, trùng hoặc không còn hồ sơ thì bỏ tên không đoán; dòng khác giữ nguyên', async () => { await main({ confirm: true, log }); assertEqual(logs.map(l => l.Description).join('|'), [line('mã GT-2612-0001', 'Thu ngân'), line('hồ sơ không còn đối chiếu được', 'Thu ngân'), line('hồ sơ không còn đối chiếu được', 'Kho [ca đêm]'), line('mã 9', 'Thu ngân'), 'Dòng lạ', line('Trần Mẫu', 'Thu ngân'), line('mã 14', 'Thu ngân')].join('|')); assertEqual(legacy.map(l => l.description).join('|'), `${line('mã GT-2612-0001', 'Thu ngân')}|giữ`); });
+  const { main } = require('../scripts/anonymize-referral-logs'), said = [], log = (s) => said.push(s), before = JSON.stringify([logs, legacy]), quiet = () => assert(!/Mẫu|văn mẫu/.test(said.join('\n').replaceAll('Vị trí mẫu', '')), said.join('\n'));
+  await run.run('Xem trước: không ghi gì, không in họ tên, nêu Id dòng khác mẫu', async () => { const r = await main({ log }); assertEqual([r.wouldChange, writes, JSON.stringify([logs, legacy]) === before].join(), '12,0,true'); quiet(); assert(said.join('\n').includes('--confirm') && said.join('\n').includes('(Id 14)'), said.join('\n')); });
+  await run.run('Ghi thật: chỉ ghi mã khi chắc chắn, còn lại ẩn tên; không in họ tên; dòng khác giữ nguyên', async () => {
+    await main({ confirm: true, log }); cases.forEach((c, i) => assertEqual(logs[i].Description, c[2], `dòng ${i + 1}`)); assertEqual(logs[14].Description, line('Trần Mẫu'));
+    assertEqual(legacy.map(l => l.description).join('|'), `${line('mã GT-2612-0001')}|giữ`); quiet(); assert(types.has('d:nvarchar(max)') && types.has('id:bigint'), [...types].join());
+  });
   await run.run('Chạy lại lần hai: không còn gì để sửa', async () => { writes = 0; const r = await main({ confirm: true, log }); assertEqual([r.changed, writes].join(), '0,0'); });
+  await run.run('Máy chủ tự ẩn tên khi trình duyệt còn mở từ bản cũ gửi lên; dòng ghi mã và loại nhật ký khác giữ nguyên', async () => {
+    const h = require('../routes/systemLog').stack.find(l => l.route?.path === '/' && l.route.methods.post).route.stack[0].handle;
+    const post = async (actionType, description) => { let code = 200; await h({ body: { module: 'INTERNAL', actionType, description }, freshUser: { username: 'nv1', name: 'NV' }, ip: '::1' }, { status(c) { code = c; return this; }, json() {} }); assertEqual(code, 200); return inserted.at(-1); };
+    assertEqual(await post(A, line('Trần Mẫu')), line(H)); assertEqual(await post(A, line('mã GT-2612-0001')), line('mã GT-2612-0001')); assertEqual(await post('OTHER_ACTION', line('Trần Mẫu')), line('Trần Mẫu'));
+    assert(!(await post(A, `Giới thiệu ứng viên [Trần Mẫu`)).includes('Mẫu')); assert((await post('OTHER_ACTION', 'a'.repeat(900))).length === 500);
+  });
   run.summary();
 })();
