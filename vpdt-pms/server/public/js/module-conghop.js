@@ -819,13 +819,18 @@ function hacStatusChip(r) {
   const color = r.flags.includes('ABSENT') || r.flags.includes('MISSING') ? 'r' : r.flags.length ? 'a' : r.status === 'OK' ? (r.statusText === 'Đủ công' ? 'g' : 'x') : 'b';
   return hacChip(color, `${icon} ${escapeHtml(r.statusText)}`.trim());
 }
-function hacExplainText(r) {
+// Cột Lý Do: loại giải trình hoặc loại nghỉ. Cột Giải Thích Chi Tiết: hacExplainText(r, true).
+function hacReasonText(r) {
+  if (r.explain && !r.draft) return `<b>${escapeHtml(HAC_EXPLAIN_TYPES[r.explain.type] || r.explain.type)}</b>`;
+  return r.autoText && ['LEAVE', 'TRIP'].includes(r.status) ? `<b>${escapeHtml(r.statusText)}</b>` : '';
+}
+function hacExplainText(r, detail) {
   const e = r.explain;
   const parts = [];
   if (r.autoText) parts.push(`<span class="font-semibold text-blue-700">${escapeHtml(r.autoText)}</span>`);
   (e?.previous || []).forEach(p => parts.push(`<span class="text-gray-500">Đã duyệt: ${escapeHtml(HAC_EXPLAIN_TYPES[p.type] || p.type)}${p.plan ? ` (đăng ký trước ${escapeHtml(hacPlanText(p.plan))})` : ''}, ${escapeHtml(p.reason)}</span>`));
   if (e) {
-    parts.push(`<b>${escapeHtml(HAC_EXPLAIN_TYPES[e.type] || e.type)}</b>${e.plan ? ` (đăng ký trước ${escapeHtml(hacPlanText(e.plan))})` : ''}: ${escapeHtml(e.reason)}${e.timeIn ? ` (${escapeHtml(e.timeIn)} – ${escapeHtml(e.timeOut)}${e.timeIn2 ? `, ${escapeHtml(e.timeIn2)} – ${escapeHtml(e.timeOut2)}` : ''})` : ''}`);
+    parts.push(`${detail ? '' : `<b>${escapeHtml(HAC_EXPLAIN_TYPES[e.type] || e.type)}</b>`}${e.plan ? `${detail ? 'Đ' : ' (đ'}ăng ký trước ${escapeHtml(hacPlanText(e.plan))}${detail ? '' : ')'}` : ''}${detail && !e.plan ? '' : ': '}${escapeHtml(e.reason)}${e.timeIn ? ` (${escapeHtml(e.timeIn)} – ${escapeHtml(e.timeOut)}${e.timeIn2 ? `, ${escapeHtml(e.timeIn2)} – ${escapeHtml(e.timeOut2)}` : ''})` : ''}`);
     (e.managerNotes || []).forEach(n => parts.push(`<span class="text-teal-800">💬 ${escapeHtml(n.name)}: ${escapeHtml(n.text)}</span>`));
     if (e.status === 'REJECTED') parts.push(`<span class="text-red-600">${escapeHtml(e.decidedByName || '')} từ chối: ${escapeHtml(e.rejectReason || '')}</span>`);
   } else if (!r.autoText && !r.draft && r.flags.length) parts.push('<i class="text-gray-500">Chưa giải trình</i>');
@@ -874,7 +879,7 @@ async function loadHacSelfBoard() {
   set('hacSelfSummary', stat('hac-tone-ok', 'Ngày đủ công', s.ok) + stat('hac-tone-leave', 'Nghỉ có đơn, công tác', s.leave) + stat('hac-tone-wait', 'Đi muộn, về sớm', s.lateEarly) + (need || !late ? stat(need ? 'bg-red-100 text-red-800 hac-day-need' : 'hac-tone-none', 'Cần giải trình', need) : stat('bg-slate-300 text-slate-900 hac-day-late', 'Quá hạn, chưa giải trình', late)));
   const name = `${String(m).padStart(2, '0')}/${y}`, box = document.getElementById('hacSelfDeadline'), future = data.today && `${month}-01` > data.today;
   box.className = `rounded border p-2 text-xs empty:hidden ${data.open && !data.locked ? 'bg-blue-50 border-blue-200 text-blue-900' : 'bg-gray-50 text-gray-700'}`;
-  box.innerHTML = data.noProfile || future ? '' : data.locked ? `🔒 Kỳ lương ${escapeHtml(data.locked)} đã chốt nên tháng ${name} chỉ xem lại. Cần sửa thì báo Nhân Sự.` : data.open ? `Công tháng ${name} giải trình lúc nào cũng được, đến hết <b>${formatDateVN(data.until)}</b>. Điền thẳng vào cột Giải Trình, hệ thống tự lưu. Xong cả tháng thì bấm <b>Gửi Duyệt</b> một lần.` : `🔒 Tháng ${name} đã hết hạn giải trình (${formatDateVN(data.until)}), chỉ xem lại. Cần sửa thì báo Nhân Sự.`;
+  box.innerHTML = data.noProfile || future ? '' : data.locked ? `🔒 Kỳ lương ${escapeHtml(data.locked)} đã chốt nên tháng ${name} chỉ xem lại. Cần sửa thì báo Nhân Sự.` : data.open ? `Công tháng ${name} giải trình lúc nào cũng được, đến hết <b>${formatDateVN(data.until)}</b>. Chọn Lý Do và gõ Giải Thích Chi Tiết ngay trong bảng, hệ thống tự lưu. Xong cả tháng thì bấm <b>Gửi Duyệt</b> một lần.` : `🔒 Tháng ${name} đã hết hạn giải trình (${formatDateVN(data.until)}), chỉ xem lại. Cần sửa thì báo Nhân Sự.`;
   document.getElementById('hacSelfBoardNote').textContent = 'Ngày có đơn nghỉ phép, nghỉ bù hoặc đăng ký đi muộn, về sớm đã duyệt thì hệ thống tự điền, không phải giải trình lại. Cần sửa thì bấm Sửa Giải Trình.';
   drawHacSelfCalendar(); drawHacSelfTable(); drawHacSelfSendBar();
 }
@@ -913,7 +918,7 @@ function drawHacSelfTable() {
     <tr data-day="${r.workDate}" class="${hacSelfRowClass(r)}">
       <td class="p-2 whitespace-nowrap">${hacDayLabel(r.workDate)}</td><td class="p-2">${escapeHtml(r.shift)}</td>
       <td class="p-2 hac-time">${r.in || '—'}</td><td class="p-2 hac-time">${r.out || '—'}</td><td class="p-2">${r.blank ? escapeHtml(r.statusText) : hacStatusChip(r)}</td>
-      <td class="p-2 ${hacCanInline(r) ? 'hac-inline' : ''}">${hacSelfExplainHTML(r)}</td><td class="p-2 space-y-1">${hacSelfStatusHTML(r)}</td>
+      <td class="p-2 ${hacCanInline(r) ? 'hac-inline' : hacReasonText(r) ? '' : 'hws-none'}">${hacSelfTypeHTML(r)}</td><td class="p-2 ${hacCanInline(r) ? 'hac-inline hac-detail' : ''}">${hacSelfExplainHTML(r)}</td><td class="p-2 space-y-1">${hacSelfStatusHTML(r)}</td>
     </tr>`).join('');
 }
 const hacSelfRowClass = (r) => `border-b ${r.result === 'NEED' && !r.draft ? 'bg-red-100 text-red-900 hac-row-need' : r.draft ? 'bg-amber-50 hac-row-draft' : r.blank ? `${hacDayOff(r) ? 'bg-slate-200' : 'bg-slate-50'} text-slate-600` : 'hover:bg-gray-50'} ${r.blank || (r.status === 'OK' && !r.explain && !r.autoText) ? 'hws-mini' : ''}`;
@@ -945,14 +950,18 @@ function hacTypeOptions(r, value) {
   return `${value ? '' : opt(['', '-- Chọn lý do --'])}<optgroup label="Nghỉ, nộp thành đơn nghỉ">${leaves.map(opt).join('')}</optgroup><optgroup label="Giải trình công">${own.map(opt).join('')}</optgroup>`;
 }
 const HAC_LEAVE_HINT = 'Bấm Gửi Duyệt thì hệ thống tự nộp đơn nghỉ cho ngày này. Trừ phép, trừ lương như đơn nghỉ thường.';
+const HAC_INLINE_BOX = 'border rounded px-2 py-1.5 bg-white text-slate-900';
+function hacSelfTypeHTML(r) {
+  if (!hacCanInline(r)) return hacReasonText(r);
+  return `<select data-op-change="setHacInline" data-arg0="'${r.workDate}'" data-arg1="type" data-arg-value="2" aria-label="Lý do ngày ${formatDateVN(r.workDate)}" class="${HAC_INLINE_BOX} font-semibold w-full md:w-[150px]">${hacTypeOptions(r, hacInlineOf(r).type)}</select>`;
+}
 function hacSelfExplainHTML(r) {
-  if (!hacCanInline(r)) return hacExplainText(r) + (r.draft ? `<div class="text-amber-900">✍️ ${escapeHtml(r.draft.reason)}</div>` : '');
-  const s = hacInlineOf(r), day = `'${r.workDate}'`, label = `ngày ${formatDateVN(r.workDate)}`, split = r.slots.length === 2, box = 'border rounded px-2 py-1.5 bg-white text-slate-900';
+  if (!hacCanInline(r)) return hacExplainText(r, true) + (r.draft ? `<div class="text-amber-900">✍️ ${escapeHtml(r.draft.reason)}</div>` : '');
+  const s = hacInlineOf(r), day = `'${r.workDate}'`, label = `ngày ${formatDateVN(r.workDate)}`, split = r.slots.length === 2, box = HAC_INLINE_BOX;
   const time = (key, name) => `<label class="flex items-center gap-1 text-slate-700">${name}<input type="time" value="${escapeHtml(s[key])}" data-op-input="setHacInline" data-op-change="commitHacInline" data-arg0="${day}" data-arg1="${key}" data-arg-value="2" aria-label="${name} thực tế ${label}" class="${box}"></label>`;
-  const before = hacExplainText({ ...r, draft: r.draft || {} });
+  const before = `${r.explain && !r.explain.plan ? `Lần trước: ${hacReasonText({ explain: r.explain })}. ` : ''}${hacExplainText({ ...r, draft: r.draft || {} }, true)}`;
   return `${before ? `<div class="mb-1.5">${before}</div>` : ''}${r.oldDraft ? '<div class="mb-1.5 text-red-800 font-semibold">Ngày này có tình trạng mới sau lúc điền. Vui lòng xem lại rồi bấm Lưu Lại.</div>' : ''}
-    <div class="hac-inline-row flex flex-wrap items-center gap-1.5"><select data-op-change="setHacInline" data-arg0="${day}" data-arg1="type" data-arg-value="2" aria-label="Loại giải trình ${label}" class="${box} font-semibold max-w-full md:max-w-[220px]">${hacTypeOptions(r, s.type)}</select>
-    <input type="text" maxlength="500" value="${escapeHtml(s.reason)}" placeholder="Nhập lý do" data-op-input="setHacInline" data-op-change="commitHacInline" data-arg0="${day}" data-arg1="reason" data-arg-value="2" aria-label="Lý do ${label}" class="${box} flex-1 min-w-[150px]"></div>
+    <div class="flex"><input type="text" maxlength="500" value="${escapeHtml(s.reason)}" placeholder="Nhập giải thích chi tiết" data-op-input="setHacInline" data-op-change="commitHacInline" data-arg0="${day}" data-arg1="reason" data-arg-value="2" aria-label="Giải thích chi tiết ${label}" class="${box} w-full min-w-[150px]"></div>
     ${s.type === 'FORGOT' ? `<div class="hac-inline-row flex flex-wrap items-center gap-x-3 gap-y-1.5 mt-1.5">${split ? '<b class="text-slate-700">Buổi 1</b>' : ''}${time('timeIn', 'Giờ đến')}${time('timeOut', 'Giờ về')}${split ? `<b class="text-slate-700">Buổi 2</b>${time('timeIn2', 'Giờ đến')}${time('timeOut2', 'Giờ về')}` : ''}</div>` : ''}
     <div data-hint class="mt-1 text-[11px] text-slate-700 empty:hidden">${escapeHtml(s.type.startsWith('LEAVE:') ? HAC_LEAVE_HINT : HAC_EXPLAIN_HINTS[s.type] || '')}</div>`;
 }
@@ -979,7 +988,7 @@ function refreshHacInline(day, all) {
 function setHacInline(day, key, value) {
   const r = hacSelfRows.find(x => x.workDate === day); if (!r) return; const s = hacInlineOf(r); if (s[key] === value) return;
   s[key] = value; s.dirty = true; s.bad = false; s.msg = ''; s.v = (s.v || 0) + 1; clearTimeout(s.timer); s.timer = setTimeout(() => saveHacInline(day), 1500);
-  if (key === 'type') { const cell = hacSelfRowEl(day)?.querySelector('.hac-inline'); if (cell) { cell.innerHTML = hacSelfExplainHTML(r); cell.querySelector('select').focus({ preventScroll: true }); } }
+  if (key === 'type') { const cell = hacSelfRowEl(day)?.querySelector('.hac-detail'); if (cell) cell.innerHTML = hacSelfExplainHTML(r); }
   refreshHacInline(day);
 }
 // Lưu lần lượt từng ngày: gõ tiếp trong lúc đang lưu thì lưu thêm một lượt, không để bản cũ đè bản mới.
@@ -1141,12 +1150,12 @@ function hacApproveTable(g) {
   const btn = (action, text, cls) => `<button type="button" data-op="decideHacMonth" data-arg0="${key}" data-arg1="${action}" ${busy || !picked.length ? 'disabled' : ''} class="${cls} px-3 py-2 rounded text-xs font-bold disabled:bg-gray-300 disabled:text-gray-600 disabled:border-gray-300">${text}${picked.length ? ` (${picked.length})` : ''}</button>`;
   const tick = (r) => { const on = hacTicks.has(hacDecisionKey(r)); return `<label class="inline-flex items-center gap-1.5 font-bold cursor-pointer ${on ? 'text-teal-800' : 'text-slate-700'}"><input type="checkbox" data-op-change="tickHacDay" data-arg0="${key}" data-arg1="'${r.workDate}'" ${on ? 'checked' : ''} ${busy ? 'disabled' : ''} aria-label="Chọn ngày ${formatDateVN(r.workDate)}" class="w-5 h-5 accent-teal-700">${on ? '✅ Xác nhận' : 'Chọn'}</label>`; };
   return `<label class="md:hidden flex items-center gap-2 px-3 pb-2 text-sm font-bold"><input type="checkbox" data-op-change="tickHacAll" data-arg0="${key}" ${all ? 'checked' : ''} class="w-5 h-5 accent-teal-700">Chọn tất cả ${free.length} ngày</label>
-    <div class="hac-grid overflow-x-auto"><table class="w-full text-xs hws-cards"><thead><tr class="border-b bg-gray-50"><th class="p-2 text-left">Ngày</th><th class="p-2 text-left">Ca</th><th class="p-2 text-left">Giờ Đến</th><th class="p-2 text-left">Giờ Về</th><th class="p-2 text-left">Tình Trạng</th><th class="p-2 text-left">Giải Trình</th><th class="p-2 text-left"><label class="inline-flex items-center gap-1.5 cursor-pointer"><input type="checkbox" data-op-change="tickHacAll" data-arg0="${key}" ${all ? 'checked' : ''} ${busy || !free.length ? 'disabled' : ''} aria-label="Chọn tất cả các ngày chờ duyệt" class="w-5 h-5 accent-teal-500">Phê Duyệt</label></th><th class="p-2 text-left">Ý Kiến Của Quản Lý</th></tr></thead><tbody>${m.rows.map(row => {
+    <div class="hac-grid overflow-x-auto"><table class="w-full text-xs hws-cards"><thead><tr class="border-b bg-gray-50"><th class="p-2 text-left">Ngày</th><th class="p-2 text-left">Ca</th><th class="p-2 text-left">Giờ Đến</th><th class="p-2 text-left">Giờ Về</th><th class="p-2 text-left">Tình Trạng</th><th class="p-2 text-left">Lý Do</th><th class="p-2 text-left">Giải Thích Chi Tiết</th><th class="p-2 text-left"><label class="inline-flex items-center gap-1.5 cursor-pointer"><input type="checkbox" data-op-change="tickHacAll" data-arg0="${key}" ${all ? 'checked' : ''} ${busy || !free.length ? 'disabled' : ''} aria-label="Chọn tất cả các ngày chờ duyệt" class="w-5 h-5 accent-teal-500">Phê Duyệt</label></th><th class="p-2 text-left">Ý Kiến Của Quản Lý</th></tr></thead><tbody>${m.rows.map(row => {
     const r = mine.get(row.workDate), x = r || row, on = r && hacTicks.has(hacDecisionKey(r)), off = !r && row.blank;
     return `<tr data-day="${row.workDate}" ${r ? 'data-wait' : ''} class="border-b ${on ? 'bg-teal-100' : r ? 'bg-amber-50' : row.blank ? `${hacDayOff(row) ? 'bg-slate-200' : 'bg-slate-50'} text-slate-600` : ''} ${r ? '' : 'hws-mini'}"><td class="p-2 whitespace-nowrap">${hacDayLabel(row.workDate)}</td><td class="p-2" data-label="Ca">${escapeHtml(row.shift)}</td><td class="p-2 hac-time" data-label="Giờ Đến">${x.in || '—'}</td><td class="p-2 hac-time" data-label="Giờ Về">${x.out || '—'}</td><td class="p-2" data-label="Tình Trạng">${off ? escapeHtml(row.statusText) : hacStatusChip(x)}</td>
-      <td class="p-2 ${r || x.explain || x.autoText ? '' : 'hws-none'}" data-label="Giải Trình">${r || x.result !== 'NEED' ? hacExplainText(x) : ''}${r ? hacStepText(r) : ''}${r && !hacAllSubstitute(g) && r.myAction === 'SUBSTITUTE' ? `<div>${hacChip('a', 'Duyệt thay quản lý')}</div>` : ''}</td>
+      <td class="p-2 ${hacReasonText(x) ? '' : 'hws-none'}" data-label="Lý Do">${hacReasonText(x)}</td><td class="p-2 ${r || x.explain || x.autoText ? '' : 'hws-none'}" data-label="Giải Thích Chi Tiết">${r || x.result !== 'NEED' ? hacExplainText(x, true) : ''}${r ? hacStepText(r) : ''}${r && !hacAllSubstitute(g) && r.myAction === 'SUBSTITUTE' ? `<div>${hacChip('a', 'Duyệt thay quản lý')}</div>` : ''}</td>
       <td class="p-2 whitespace-nowrap ${r || HAC_RESULT_CHIPS[x.result] ? '' : 'hws-none'}" data-label="Phê Duyệt">${r ? tick(r) : x.result === 'NEED' ? hacChip('r', 'Chưa gửi') : hacResultChip(x)}</td>
-      <td class="p-2 ${r ? '' : 'hws-none'}">${r ? `<input type="text" maxlength="300" value="${escapeHtml(hacNotes.get(hacDecisionKey(r)) || '')}" placeholder="Ghi ý kiến" data-op-input="noteHacDay" data-arg0="${key}" data-arg1="'${r.workDate}'" data-arg-value="2" ${busy ? 'disabled' : ''} aria-label="Ý kiến ngày ${formatDateVN(r.workDate)}" class="w-full min-w-[150px] border rounded px-2 py-1.5 bg-white">` : ''}</td></tr>`; }).join('')}</tbody></table></div>
+      <td class="p-2 ${r ? '' : 'hws-none'}">${r ? `<input type="text" maxlength="300" value="${escapeHtml(hacNotes.get(hacDecisionKey(r)) || '')}" placeholder="Ghi ý kiến" data-op-input="noteHacDay" data-arg0="${key}" data-arg1="'${r.workDate}'" data-arg-value="2" ${busy ? 'disabled' : ''} aria-label="Ý kiến ngày ${formatDateVN(r.workDate)}" class="w-full min-w-[115px] border rounded px-2 py-1.5 bg-white">` : ''}</td></tr>`; }).join('')}</tbody></table></div>
     <div class="hac-approve-bar flex flex-wrap items-center justify-between gap-2 p-3 bg-white border-t-2 border-teal-600 rounded-b-lg"><span class="text-xs font-semibold text-slate-800" data-sum>${busy ? '⏳ Đang xử lý...' : picked.length ? `Đã chọn ${picked.length}/${g.rows.length} ngày: ${picked.slice(0, 10).map(r => formatDateVN(r.workDate).slice(0, 5)).join(', ')}${picked.length > 10 ? '...' : ''}` : 'Tích từng ngày hoặc tích ô Phê Duyệt ở đầu cột để chọn tất cả.'}</span>
       <div class="flex flex-wrap gap-2">${btn('REJECT', '⛔ Từ Chối', 'bg-red-600 text-white hover:bg-red-700')}${btn('ASK', '📝 Yêu Cầu Bổ Sung', 'bg-white border border-amber-600 text-amber-900 hover:bg-amber-50')}${btn('APPROVE', '✅ Phê Duyệt', 'bg-teal-600 text-white hover:bg-teal-700')}</div></div>`;
 }

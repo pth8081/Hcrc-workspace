@@ -964,9 +964,12 @@ button:disabled { opacity: .55; filter: grayscale(.25); cursor: not-allowed; }
   .hac-grid td { border-right: 1px solid #cbd5e1; border-bottom: 1px solid #cbd5e1; padding: 8px 10px; vertical-align: middle; }
   .hac-grid td:first-child { font-weight: 600; }
   .hac-grid td.hac-time { font-weight: 600; font-variant-numeric: tabular-nums; text-align: center; }
-  #hacSelfBoardBox td:nth-child(5) { min-width: 140px; overflow-wrap: anywhere; }
-  #hacSelfBoardBox td:nth-child(6) { width: 42%; min-width: 300px; overflow-wrap: anywhere; }
-  #hacSelfBoardBox td:nth-child(7) { min-width: 130px; }
+  #hacSelfBoardBox td:nth-child(5) { min-width: 125px; overflow-wrap: anywhere; }
+  #hacSelfBoardBox td:nth-child(7) { width: 36%; min-width: 190px; overflow-wrap: anywhere; }
+  #hacSelfBoardBox td:nth-child(8) { min-width: 115px; }
+  .hac-approve td:nth-child(5) { min-width: 125px; }
+  .hac-approve td:nth-child(6) { min-width: 110px; }
+  .hac-approve td:nth-child(7) { min-width: 145px; overflow-wrap: anywhere; }
 }
 /* Màn đủ rộng thì bảng không cần cuộn ngang, tiêu đề đứng yên theo trang; hẹp hơn thì cuộn ngang trong khung. */
 @media (min-width: 1280px) {
@@ -982,6 +985,7 @@ button:disabled { opacity: .55; filter: grayscale(.25); cursor: not-allowed; }
   #hacSelfAttendanceBody .hac-inline select, #hacSelfAttendanceBody .hac-inline input[type=text] { width: 100%; flex: 1 1 100%; }
 }
 #hacSelfAttendanceBody tr.hac-row-need:hover { background-color: #fecaca !important; }
+.hac-grid tr.bg-slate-200:hover { background-color: #e2e8f0 !important; }
 #hacSelfAttendanceBody tr.hac-row-draft:hover { background-color: #fef3c7 !important; }
 #hacSelfAttendanceBody tr.bg-yellow-100, #hacSelfAttendanceBody tr.bg-yellow-100:hover { background-color: #fef08a !important; }
 /* v33.26: lịch công và bảng công, ngày cần giải trình viền đỏ đậm (viền chung của trang nhạt màu nên phải đặt riêng). */
