@@ -73,7 +73,7 @@ const shiftTemplates = [{ id: 1, shiftCode: 'CA1', shiftName: 'Ca Sáng', startT
     await page.fill(`${at} input[data-arg1=timeOut2]`, '20:05'); await shot('6-giai-trinh-ca-gay'); await page.waitForFunction((q) => document.querySelector(q).innerText.includes('Đã điền, chưa gửi'), at); assertEqual([...w.drafts.map.values()].map(x => [x.timeIn, x.timeOut, x.timeIn2, x.timeOut2].join()).join(), '05:58,10:01,15:55,20:05');
   });
   await run.run('Bảng công nhân viên văn phòng: thứ 7 có trong bảng, xét đi muộn', async () => {
-    await login(KT, 'SELF'); await page.waitForSelector('#hacSelfAttendanceBody tr'); const r = await page.locator('#hacSelfAttendanceBody tr', { hasText: '19/12/2026' }).innerText(); assert(r.includes('T7') && r.includes('Thứ 7 (0,5 công)') && r.includes('Đi muộn 12 phút'), r); await shot('7-bang-cong-van-phong');
+    await login(KT, 'SELF'); await page.waitForSelector('#hacSelfAttendanceBody tr'); const r = await page.locator('#hacSelfAttendanceBody tr', { hasText: '19/12/2026' }).innerText(); assert(r.includes('T7') && r.includes('Thứ 7 (0,5 công)') && r.includes('12 phút') && r.includes('Đi muộn'), r); await shot('7-bang-cong-van-phong');
   });
   await run.run('Không có lỗi JavaScript', async () => assertEqual(pageErrors.join('|'), ''));
   w.server.close(); await browser.close(); server.close(); run.summary(); process.exit(process.exitCode || 0);
