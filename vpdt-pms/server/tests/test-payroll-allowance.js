@@ -3,7 +3,7 @@
 const w = require('./_payrollKpiWorld')(), assert = require('assert'), al = require('../lib/payrollAllowance'), M = '2026-12';
 const eq = assert.strictEqual, ct = (who) => w.records.laborContracts.find(c => c.employeeCode === w.codes[who]), amount = (who, p, c) => w.line(who, p, c)?.amount;
 const cfg = (o = {}) => { const c = al.resolveConfig(w.appData[al.CONFIG_KEY]); return { rev: c.rev, enabled: true, from: M, insurance: 'CONTRACT', items: { ...c.items }, ...o }; };
-const save = (o, who = 'luong') => w.api(who, 'PUT', '/allowance-config', cfg(o)), calc = async (p) => { const r = await w.api('luong', 'POST', `/periods/${p.id}/calculate`); eq(r.status, 200, JSON.stringify(r)); return r; };
+const save = (o, who = 'luong') => w.api(who, 'PUT', '/allowance-config', cfg(o)), calc = async (p) => { await new Promise(r => setTimeout(r, 3)); /* lưu và tính trong cùng một mili giây thì hệ thống coi như chưa tính lại */ const r = await w.api('luong', 'POST', `/periods/${p.id}/calculate`); eq(r.status, 200, JSON.stringify(r)); return r; };
 let ok = 0, bad = 0; const test = async (n, fn) => { w.records.payrollPeriods = []; w.records.payslips = []; w.records.attendanceRecords = []; delete w.appData[al.CONFIG_KEY]; for (const c of w.records.laborContracts) for (const k of [...Object.keys(al.CODES), 'socialInsuranceSalary']) delete c[k]; try { await fn(); ok++; console.log('PASS: ' + n); } catch (e) { bad++; console.log(`FAIL: ${n}\n  -> ${e.stack.split('\n').slice(0, 8).join('\n')}`); } };
 (async () => {
   await w.start();

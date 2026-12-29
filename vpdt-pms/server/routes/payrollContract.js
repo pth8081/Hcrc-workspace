@@ -3,7 +3,7 @@
 const { HttpError } = require('../lib/httpErrors');
 const { sendCatchError } = require('../lib/errorResponse');
 const { getAllAppData } = require('../lib/appData');
-const { getAllForCollection } = require('../lib/recordStore');
+const { getAllForCollection, withAppLock } = require('../lib/recordStore');
 const payroll = require('../lib/payroll');
 const { rateChanges, describeRates, contractChanges, blocking, signOf, describe } = require('../lib/payrollContractCheck');
 
@@ -14,6 +14,11 @@ async function changesOf(req, period, profilesOf) {
 const find = async (id) => (await getAllForCollection('payrollPeriods')).find(p => p.id === Number(id));
 // Phụ cấp, mức BHXH và lương sửa thẳng trên hợp đồng không có ngày hiệu lực: đổi cho tháng sau vẫn hiện là khác với kỳ này, mà tính lại thì kỳ này bị trả theo mức mới.
 // Nên lúc Gửi Duyệt được giữ số đã tính nếu ghi lý do ({ keepContract: { sign, reason } }); lưu period.contractKept để người duyệt thấy, và chỉ đúng với danh sách thay đổi lúc đó.
+// Gửi Duyệt không được chen giữa lúc Tính Lương đang ghi phiếu mới: giữ cùng khoá với Tính Lương cho tới khi trả lời xong.
+const calculateLock = async (req, res, next) => {
+  try { await withAppLock(`payroll_calculate:${Number(req.params.id)}`, () => new Promise(done => { res.once('close', done); next(); })); }
+  catch (err) { if (!res.headersSent) sendCatchError(res, err, `payroll${req.path}`); }
+};
 // status: trạng thái mà bước này nhận; kỳ ở trạng thái khác thì để bước sau báo lỗi như cũ.
 const contractGate = (status, todo, profilesOf) => async (req, res, next) => {
   try {
@@ -22,7 +27,7 @@ const contractGate = (status, todo, profilesOf) => async (req, res, next) => {
     const changedAt = Math.max(period?.leaveChangedAtMs || 0, period?.overtimeChangedAtMs || 0); // đã bị đánh dấu phải tính lại vì lý do khác: để lib/payroll.js báo đúng lý do đó
     if (period?.status === status && period.employeeCount && !(changedAt && !(period.calculatedAtMs > changedAt))) {
       const { list, rates } = await changesOf(req, period, profilesOf); const block = blocking(list), any = block.length || rates.length, sign = signOf(list, rates), reason = String(keep?.reason || '').trim().slice(0, 300), kept = status === 'DRAFT' ? keep?.sign === sign && !!reason : period.contractKept?.sign === sign; if (any && kept) req.body.contractKept = { sign, reason, codes: block.map(c => c.employeeCode), rates: rates.map(r => r.label) }; // không ghi số tiền vào kỳ lương
-      else if (any) throw new HttpError(409, `${[rates.length ? `Cấu Hình Lương đã đổi sau lần Tính Lương cuối: ${describeRates(rates)}` : '', block.length ? `Lương hoặc phụ cấp của ${block.length} người đã khác lần Tính Lương cuối do hợp đồng, hồ sơ hoặc cấu hình thay đổi: ${describe(block)}` : ''].filter(Boolean).join('. ')} — ${todo}`);
+      else if (any) throw new HttpError(409, `${[rates.length ? `Cấu Hình Lương đã đổi sau lần Tính Lương cuối: ${describeRates(rates)}` : '', block.length ? `Số của ${block.length} người đã khác lần Tính Lương cuối do hợp đồng, hồ sơ hoặc cấu hình thay đổi: ${describe(block)}` : ''].filter(Boolean).join('. ')} — ${todo}`);
     }
     next();
   } catch (err) { sendCatchError(res, err, `payroll${req.path}`); }
@@ -37,4 +42,4 @@ function mount(router, { requireViewAll, profilesOf }) {
     } catch (err) { sendCatchError(res, err, `payroll/periods/${req.params.id}/contract-changes`); }
   });
 }
-module.exports = { mount, contractGate };
+module.exports = { mount, contractGate, calculateLock };

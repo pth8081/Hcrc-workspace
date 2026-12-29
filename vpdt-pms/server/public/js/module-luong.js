@@ -258,7 +258,9 @@ async function hrpCalculate(id) {
   // bộ, kể cả các dòng đã điều chỉnh tay") mô tả SAI hành vi server hiện tại — server đã giữ lại các
   // dòng isManualAdjustment (gộp lại vào payslip mới qua mergeManualAdjustmentsIntoPayslip(), xem
   // routes/payroll.js) từ đợt vá lỗi trước, chỉ dựng lại các dòng TỰ ĐỘNG tính (lương cơ bản/OT/BH/thuế).
-  if (period?.employeeCount > 0 && !confirm('Kỳ lương này đã có dữ liệu tính lương trước đó — tính lại sẽ dựng lại các dòng TỰ ĐỘNG tính (lương cơ bản/OT/bảo hiểm/thuế); các dòng "Điều Chỉnh" nhập tay (phụ cấp/thưởng/tạm ứng/phạt) được GIỮ NGUYÊN và gộp lại vào phiếu mới. Tiếp tục?')) return;
+  let warn = '';
+  if (period?.employeeCount > 0) try { const { rates } = await hrpContractChanges(id); if (rates.length) warn = `⚠️ Cấu Hình Lương đã đổi sau lần tính trước: ${hrpRateChangeText(rates)}.\nTính lại thì kỳ này áp số MỚI. Nếu số mới chỉ áp từ tháng sau: bấm Huỷ, trả số cũ ở Cấu Hình Lương, Tính Lương, rồi mới đổi sang số mới.\n\n`; } catch (err) { warn = `⚠️ Chưa kiểm được Cấu Hình Lương có đổi sau lần tính trước hay không: ${err.message}\n\n`; }
+  if (period?.employeeCount > 0 && !confirm(warn + 'Kỳ lương này đã có dữ liệu tính lương trước đó — tính lại sẽ dựng lại các dòng TỰ ĐỘNG tính (lương cơ bản/OT/bảo hiểm/thuế); các dòng "Điều Chỉnh" nhập tay (phụ cấp/thưởng/tạm ứng/phạt) được GIỮ NGUYÊN và gộp lại vào phiếu mới. Tiếp tục?')) return;
   try {
     const result = await hrpApiCall('POST', `/api/payroll/periods/${id}/calculate`);
     hrpApplyPeriodUpdate(result.item);

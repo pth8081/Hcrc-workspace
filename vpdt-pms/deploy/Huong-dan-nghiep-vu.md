@@ -15841,8 +15841,10 @@ Mở rộng v33.37 sang các số ở **Lương → ⚙️ Cấu Hình Lương**
 - Đổi sau khi đã Tính Lương thì kỳ Nháp không gửi duyệt được, kỳ chờ duyệt không duyệt được. Chọn một trong hai: Tính Lương lại, hoặc bấm Gửi Duyệt và **ghi lý do giữ số đã tính** khi số mới chỉ áp từ tháng sau (kỳ chờ duyệt thì Từ Chối trước). Người duyệt thấy lý do.
 - Kỳ đã duyệt chỉ cảnh báo, kể cả lúc bấm Chốt. Sửa rồi trả về số cũ thì không báo.
 - Theo từng người: số người phụ thuộc thay đổi (chỉ khi làm thuế khác đi), và công chuẩn thay đổi do nhóm làm thứ 7 hoặc chuyển khối (chỉ khi phiếu có khoản tính theo ngày, giờ).
+- Bấm Tính Lương lại khi cấu hình đã đổi: hệ thống ghi rõ số cũ, số mới và hỏi trước; lịch sử kỳ lương cũng ghi. Nếu phải tính lại vì lý do khác (VD đơn nghỉ đổi) mà số mới chỉ áp từ tháng sau: trả số cũ ở Cấu Hình Lương, Tính Lương, đổi lại số mới, rồi Gửi Duyệt kèm lý do.
 - Điều Chỉnh dòng lương nhập tay: thuế tính lại bằng đúng cấu hình của lần Tính Lương cuối, không trộn với số vừa đổi.
-- Kỳ đã tính trước khi lên bản này chưa lưu bộ số đã dùng, nên phần cấu hình chung chỉ được kiểm từ lần Tính Lương tiếp theo.
+- Kỳ đã tính trước khi lên bản này chưa lưu bộ số đã dùng, nên phần cấu hình chung chỉ được kiểm từ lần Tính Lương tiếp theo. Riêng Điều Chỉnh ở kỳ đó: nếu thuế trên phiếu không còn khớp cấu hình hiện tại thì phải Tính Lương lại trước.
+- Kỳ đang chờ duyệt đã giữ số từ bản trước mà phát sinh thêm công chuẩn khác thì phải Từ Chối và gửi lại kèm lý do.
 
 **Triển khai**: copy code rồi `pm2 restart`. Không thêm SQL, không đổi `.env`.
 

@@ -24,7 +24,7 @@ const payrollKpi = require('../lib/payrollKpi');
 const kpiRoutes = require('./payrollKpi');
 const { isDoubled } = require('../lib/payrollAllowance');
 const contractRoutes = require('./payrollContract');
-const { ratesOf } = require('../lib/payrollContractCheck');
+const { ratesOf, rateChanges, describeRates, taxStale } = require('../lib/payrollContractCheck');
 const { hasModuleAccessServer } = require('../lib/recordViewScope');
 const { insertSystemLog } = require('../lib/systemLogStore');
 
@@ -271,11 +271,12 @@ router.post('/periods/:id/calculate', requireManage, async (req, res) => {
       const totalNet = computedList.reduce((s, c) => s + c.netPay, 0);
       const updatedPeriod = await withLockedRecordForCollection('payrollPeriods', periodId, (p) => {
         if (p.status !== 'DRAFT') throw new HttpError(409, 'Kỳ lương không còn ở trạng thái Nháp — có thể vừa được người khác thao tác');
+        const newRates = p.employeeCount ? rateChanges(p, rateConfig) : []; // tính lại bằng cấu hình khác lần trước: ghi vào lịch sử để người duyệt thấy
         p.calculatedAtMs = calculatedAtMs; p.calcRates = ratesOf(rateConfig); p.employeeCount = computedList.length; p.skippedCount = skippedList.length; p.longLeaveCount = computedList.filter(x => x.longLeave).length;
         p.totalGross = Math.round(totalGross); p.totalNet = Math.round(totalNet);
         p.history = [...(p.history || []), {
           action: 'CALCULATED', by: req.freshUser.username, byName: req.freshUser.name, time: new Date().toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }),
-          detail: `Tính lương tự động: ${computedList.length} nhân viên${skippedList.length ? `, bỏ qua ${skippedList.length} người (xem chi tiết)` : ''}${kpiOn ? `. Đã trừ theo KPI${kpiMissing ? `, ${kpiMissing} người chưa có KPI nên chưa trừ` : ''}` : ''}`
+          detail: `Tính lương tự động: ${computedList.length} nhân viên${skippedList.length ? `, bỏ qua ${skippedList.length} người (xem chi tiết)` : ''}${kpiOn ? `. Đã trừ theo KPI${kpiMissing ? `, ${kpiMissing} người chưa có KPI nên chưa trừ` : ''}` : ''}${newRates.length ? `. Cấu Hình Lương khác lần tính trước: ${describeRates(newRates)}` : ''}`
         }];
         p.updatedAt = new Date().toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }); p.updatedBy = req.freshUser.username;
         return p;
@@ -308,6 +309,7 @@ router.patch('/payslips/:id/details', requireManage, async (req, res) => {
       if (!period || period.status !== 'DRAFT') throw new HttpError(409, 'Chỉ điều chỉnh được khi kỳ lương đang ở trạng thái Nháp');
       // Thuế tính lại bằng đúng bộ số của lần Tính Lương cuối, không trộn với cấu hình đổi sau đó (v33.39).
       const dependentCount = dependentsIn((appData.employeeProfiles || []).find(p => p.employeeCode === payslip.employeeCode), monthOf(period));
+      if (!period.calcRates && taxStale(payslip, rateConfig, dependentCount)) throw new HttpError(409, 'Cấu Hình Lương hoặc số người phụ thuộc đã đổi sau lần Tính Lương cuối — vui lòng bấm Tính Lương lại trước khi điều chỉnh');
       return payroll.applyAdjustPayslipDetail(payslip, req.body || {}, req.freshUser.username, { rateConfig: { ...rateConfig, ...period.calcRates }, dependentCount: payslip.payBasis?.dependents ?? dependentCount }, actorOwnEmployeeCode);
     });
     logPayrollAction(req, 'ADJUST_PAYSLIP', String(payslipId), 'Điều chỉnh dòng lương nhập tay của phiếu lương');
@@ -342,7 +344,7 @@ function periodTransitionRoute(path, guard, applyFn, historyNoteRequired, action
     } catch (err) { sendCatchError(res, err, `payroll${path.replace(':id', req.params.id)}`); }
   });
 }
-periodTransitionRoute('/periods/:id/submit', [requireManage, kpiRoutes.freshGate('DRAFT', 'vui lòng bấm Tính Lương lại trước khi gửi duyệt'), contractRoutes.contractGate('DRAFT', 'vui lòng bấm Tính Lương lại trước khi gửi duyệt', profilesOf)], async (p, u, n, reason, actor, body) => {
+periodTransitionRoute('/periods/:id/submit', [requireManage, contractRoutes.calculateLock, kpiRoutes.freshGate('DRAFT', 'vui lòng bấm Tính Lương lại trước khi gửi duyệt'), contractRoutes.contractGate('DRAFT', 'vui lòng bấm Tính Lương lại trước khi gửi duyệt', profilesOf)], async (p, u, n, reason, actor, body) => {
   const payslips = (await getAllForCollection('payslips')).filter(s => s.periodId === p.id);
   payroll.applySubmitForApproval(p, u, n, payslips, body?.confirmLongLeave);
   const kept = body?.contractKept; delete p.contractKept;
