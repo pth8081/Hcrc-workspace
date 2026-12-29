@@ -35,11 +35,10 @@ const far = '2099-01-05', cat = [{ code: 'B1', name: 'Bút bi xanh', unit: 'Cái
     assertEqual(await page.evaluate(() => mhTerms.map(mhTermCalculable).join()), 'true,true,false,false');
     await page.waitForTimeout(400); await page.click('[data-op="calculateMhTerm"][data-arg0="1"]', { timeout: 4000 }); await page.waitForTimeout(150);
     assertIncludes(await page.evaluate(() => document.body.innerText), 'Bản v1 đã được thay bằng bản mới'); await shot('2-mua-hang-tinh-ban-cu');
-    await page.keyboard.press('Escape'); await page.reload(); 
+    await page.evaluate(() => document.querySelectorAll('.fixed.inset-0').forEach(m => m.classList.add('hidden')));
   });
   await run.run('Cấu hình nhắc hạn khắc phục: hiện và lưu được', async () => {
-    await page.evaluate(() => { const prev = window.fetch; window.__cfg = { enabled: true, before: 1 }; window.fetch = async (u, o = {}) => { if (!/deadline-reminder/.test(String(u))) return prev(u, o); if (o.method === 'POST') window.__cfg = JSON.parse(o.body); return new Response(JSON.stringify({ ok: true, config: { ...window.__cfg, before: Number(window.__cfg.before) } }), { status: 200, headers: { 'Content-Type': 'application/json' } }); }; });
-    await page.evaluate(async u => { await proceedAfterAuth(u); await switchTab('system'); setSystemSubTab('BIZCONFIG'); renderChecklistConfigAdmin(); }, AD);
+    await page.evaluate(async () => { await switchTab('system'); setSystemSubTab('BIZCONFIG'); renderChecklistConfigAdmin(); });
     await page.waitForSelector('#checklistDeadlineRemindBox:not(.hidden)', { state: 'attached' });
     await page.evaluate(() => { for (let e = document.getElementById('checklistDeadlineRemindBox'); e; e = e.parentElement) e.classList.remove('hidden'); });
     await page.fill('#checklistDeadlineRemindBefore', '3'); await page.click('[data-op="saveChecklistDeadlineRemind"]');
