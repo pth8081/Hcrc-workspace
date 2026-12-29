@@ -198,7 +198,7 @@ async function main() {
     const item = { id: 1, sourceType: 'OPERATION_STORE_OPENING', assignedTo: ['nv_a'], assignedToName: ['Nhân Viên A'], acceptorUsername: 'nv_a', acceptorName: 'Nhân Viên A', status: 'DANG_THUC_HIEN', history: [] };
     const result = reassignOperationWorkItem(OWNER_A, item, { assignedTo: ['nv_b'] }, [OWNER_A, OWNER_B, MANAGER], SOURCE);
     assertEqual(result.assignedTo.join(','), 'nv_b', 'Người thực hiện phải đổi sang nv_b');
-    assertEqual(result.acceptorUsername, 'nv_a', 'Nghiệm thu KHÔNG đổi — vẫn giữ nguyên người phụ trách gốc');
+    assertEqual(result.acceptorUsername, null, 'v33.42: người đang làm giao lại thì không còn là người nghiệm thu');
     assertEqual(result.history[result.history.length - 1].action, 'REASSIGNED');
   });
 
