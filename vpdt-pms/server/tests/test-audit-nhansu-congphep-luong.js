@@ -437,14 +437,14 @@ async function main() {
       resetAppData();
       APP_DATA.employeeProfiles[0].dependents = [{ id: 'd1', fullName: 'Con A', relationship: 'Con' }];
       STORE.payrollPeriods = [{ id: 3001, periodName: 'Lương Tháng 03/2026', periodMonth: 3, periodYear: 2026, status: 'DRAFT', history: [] }];
-      const rateConfig = payroll.defaultRateConfig();
+      const rateConfig = payroll.defaultRateConfig(), wasTax = payroll.computeTaxFromBrackets(30000000 - 11000000 - 4400000, rateConfig.taxBrackets); // khớp hồ sơ, nếu lệch thì từ v33.39 phải Tính Lương lại trước
       STORE.payslips = [{
         id: 4001, periodId: 3001, employeeCode: 'NV1', employeeUsername: 'store1',
         details: [
           { componentCode: 'BASIC_SALARY', amount: 30000000, isManualAdjustment: false },
-          { componentCode: 'PERSONAL_INCOME_TAX', amount: 100, isManualAdjustment: false }
+          { componentCode: 'PERSONAL_INCOME_TAX', amount: wasTax, isManualAdjustment: false }
         ],
-        grossIncome: 30000000, totalDeduction: 100, netPay: 29999900
+        grossIncome: 30000000, totalDeduction: wasTax, netPay: 30000000 - wasTax
       }];
       const r = await call('ketoan1', 'PATCH', '/api/payroll/payslips/4001/details', { componentCode: 'BONUS_OTHER', amount: 20000000, note: 'Thưởng năm' });
       assert.strictEqual(r.status, 200, JSON.stringify(r.json));

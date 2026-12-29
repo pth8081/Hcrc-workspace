@@ -258,7 +258,9 @@ async function hrpCalculate(id) {
   // bộ, kể cả các dòng đã điều chỉnh tay") mô tả SAI hành vi server hiện tại — server đã giữ lại các
   // dòng isManualAdjustment (gộp lại vào payslip mới qua mergeManualAdjustmentsIntoPayslip(), xem
   // routes/payroll.js) từ đợt vá lỗi trước, chỉ dựng lại các dòng TỰ ĐỘNG tính (lương cơ bản/OT/BH/thuế).
-  if (period?.employeeCount > 0 && !confirm('Kỳ lương này đã có dữ liệu tính lương trước đó — tính lại sẽ dựng lại các dòng TỰ ĐỘNG tính (lương cơ bản/OT/bảo hiểm/thuế); các dòng "Điều Chỉnh" nhập tay (phụ cấp/thưởng/tạm ứng/phạt) được GIỮ NGUYÊN và gộp lại vào phiếu mới. Tiếp tục?')) return;
+  let warn = '';
+  if (period?.employeeCount > 0) try { const { rates } = await hrpContractChanges(id); if (rates.length) warn = `⚠️ Cấu Hình Lương đã đổi sau lần tính trước: ${hrpRateChangeText(rates)}.\nTính lại thì kỳ này áp số MỚI. Nếu số mới chỉ áp từ tháng sau: bấm Huỷ, trả số cũ ở Cấu Hình Lương, Tính Lương, rồi mới đổi sang số mới.\n\n`; } catch (err) { warn = `⚠️ Chưa kiểm được Cấu Hình Lương có đổi sau lần tính trước hay không: ${err.message}\n\n`; }
+  if (period?.employeeCount > 0 && !confirm(warn + 'Kỳ lương này đã có dữ liệu tính lương trước đó — tính lại sẽ dựng lại các dòng TỰ ĐỘNG tính (lương cơ bản/OT/bảo hiểm/thuế); các dòng "Điều Chỉnh" nhập tay (phụ cấp/thưởng/tạm ứng/phạt) được GIỮ NGUYÊN và gộp lại vào phiếu mới. Tiếp tục?')) return;
   try {
     const result = await hrpApiCall('POST', `/api/payroll/periods/${id}/calculate`);
     hrpApplyPeriodUpdate(result.item);
@@ -294,10 +296,10 @@ async function hrpSubmit(id) {
   } catch (err) { return alert('⛔ ' + err.message); }
   let keepContract;
   try {
-    const { changes, sign } = await hrpContractChanges(id), diff = changes.filter(c => !c.removed), gone = changes.filter(c => c.removed), lines = (l) => l.slice(0, 10).map(c => `- ${c.employeeCode} ${c.name}: ${hrpContractChangeText(c)}`).join('\n') + (l.length > 10 ? `\n- và ${l.length - 10} người khác` : '');
+    const { changes, sign, rates } = await hrpContractChanges(id), diff = changes.filter(c => !c.removed), gone = changes.filter(c => c.removed), lines = (l) => l.slice(0, 10).map(c => `- ${c.employeeCode} ${c.name}: ${hrpContractChangeText(c)}`).join('\n') + (l.length > 10 ? `\n- và ${l.length - 10} người khác` : '');
     if (gone.length && !confirm(`⚠️ ${gone.length} người cần kiểm tra trước khi gửi duyệt:\n${lines(gone)}\n\nBạn đã kiểm tra và vẫn gửi duyệt?`)) return;
-    if (diff.length) {
-      const reason = prompt(`⚠️ Lương hoặc phụ cấp của ${diff.length} người đã khác lần Tính Lương cuối:\n${lines(diff)}\n\nMuốn trả theo số mới: bấm Huỷ rồi Tính Lương lại.\nSố mới chỉ áp từ tháng sau: ghi lý do giữ số đã tính (người duyệt sẽ thấy):`);
+    if (diff.length || rates.length) {
+      const reason = prompt(`${rates.length ? `⚠️ Cấu Hình Lương đã đổi sau lần Tính Lương cuối: ${hrpRateChangeText(rates)}\n\n` : ''}${diff.length ? `⚠️ Số của ${diff.length} người đã khác lần Tính Lương cuối:\n${lines(diff)}\n\n` : ''}Muốn trả theo số mới: bấm Huỷ rồi Tính Lương lại.\nSố mới chỉ áp từ tháng sau: ghi lý do giữ số đã tính (người duyệt sẽ thấy):`);
       if (reason === null) return; if (!reason.trim()) return alert('Vui lòng ghi lý do giữ số đã tính, hoặc Tính Lương lại.');
       keepContract = { sign, reason: reason.trim() };
     }
@@ -328,23 +330,24 @@ async function hrpReject(id) {
   catch (err) { alert('⛔ ' + err.message); }
 }
 // Tiền trên hợp đồng đổi sau lần Tính Lương cuối (v33.37, lib/payrollContractCheck.js).
-const hrpContractChanges = (id) => hrpApiCall('GET', `/api/payroll/periods/${id}/contract-changes`);
+const hrpContractChanges = async (id) => ({ changes: [], rates: [], ...(await hrpApiCall('GET', `/api/payroll/periods/${id}/contract-changes`)) }); // máy chủ bản cũ chưa trả rates
 let hrpContractSeq = 0;
 const hrpContractChangeText = (c) => c.removed ? `đang có phiếu lương nhưng nay không tính được (${c.removed}). Tính lại thì người này mất phiếu, cần kiểm tra trước.` : c.added ? 'chưa có phiếu lương' : c.items.filter(i => !i.hidden).map(i => `${i.label} ${i.text || `${fmtMoney(i.from)} → ${fmtMoney(i.to)}`}`).join('; ');
+const hrpRateChangeText = (rates) => rates.map(r => `${r.label} ${r.text}`).join('; ');
 const HRP_CONTRACT_TODO = { DRAFT: 'Bấm Tính Lương lại để lấy số mới. Nếu số mới chỉ áp từ tháng sau thì bấm Gửi Duyệt và ghi lý do giữ số đã tính.', PENDING_APPROVAL: 'Chưa duyệt được: hãy Từ Chối để kế toán Tính Lương lại.', APPROVED: 'Kỳ đã duyệt giữ số cũ. Muốn trả theo số mới: Chốt, Mở Lại rồi Tính Lương lại.' };
 async function hrpRenderContractChanges(period) {
   const seq = ++hrpContractSeq, box = document.getElementById('hrpPdContract'); box.classList.add('hidden'); box.innerHTML = '';
   if (!HRP_CONTRACT_TODO[period.status] || !period.employeeCount) return;
   let html;
   try {
-    const { changes: list, kept } = await hrpContractChanges(period.id), diff = list.filter(c => !c.removed).length; if (!list.length) return;
-    html = `${diff ? `<b>⚠️ Lương hoặc phụ cấp của ${diff} người đã khác lần Tính Lương cuối, do hợp đồng hoặc cấu hình thay đổi.</b> ${kept && period.status !== 'DRAFT' ? `${escapeHtml(kept.byName)} đã chọn giữ số đã tính. Lý do: <b>${escapeHtml(kept.reason)}</b>` : HRP_CONTRACT_TODO[period.status]}` : '<b>⚠️ Có người đang có phiếu lương nhưng nay không tính được lương.</b>'}<ul class="list-disc pl-5 mt-1 max-h-40 overflow-y-auto">${list.map(c => `<li><span class="font-mono">${escapeHtml(c.employeeCode)}</span> ${escapeHtml(c.name)}: ${escapeHtml(hrpContractChangeText(c))}</li>`).join('')}</ul>`;
+    const { changes: list, kept, rates } = await hrpContractChanges(period.id), diff = list.filter(c => !c.removed).length; if (!list.length && !rates.length) return;
+    html = `${rates.length ? `<div class="mb-1"><b>⚠️ Cấu Hình Lương đã đổi sau lần Tính Lương cuối:</b> ${escapeHtml(hrpRateChangeText(rates))}</div>` : ''}${diff || rates.length ? `${diff ? `<b>⚠️ Số của ${diff} người đã khác lần Tính Lương cuối, do hợp đồng, hồ sơ hoặc cấu hình thay đổi.</b> ` : ''}${kept && period.status !== 'DRAFT' ? `${escapeHtml(kept.byName)} đã chọn giữ số đã tính. Lý do: <b>${escapeHtml(kept.reason)}</b>` : HRP_CONTRACT_TODO[period.status]}` : '<b>⚠️ Có người đang có phiếu lương nhưng nay không tính được lương.</b>'}${list.length ? `<ul class="list-disc pl-5 mt-1 max-h-40 overflow-y-auto">${list.map(c => `<li><span class="font-mono">${escapeHtml(c.employeeCode)}</span> ${escapeHtml(c.name)}: ${escapeHtml(hrpContractChangeText(c))}</li>`).join('')}</ul>` : ''}`;
   } catch (err) { html = `Chưa kiểm được hợp đồng có đổi sau khi Tính Lương hay không: ${escapeHtml(err.message)}`; }
   if (seq === hrpContractSeq) { box.innerHTML = html; box.classList.remove('hidden'); }
 }
 async function hrpFinalize(id) {
   let warn = '';
-  try { const list = (await hrpContractChanges(id)).changes; if (list.length) warn = `⚠️ Lương hoặc phụ cấp của ${list.length} người đã khác lúc Tính Lương:\n${list.slice(0, 10).map(c => `- ${c.employeeCode} ${c.name}: ${hrpContractChangeText(c)}`).join('\n')}${list.length > 10 ? `\n- và ${list.length - 10} người khác` : ''}\nMuốn trả theo số mới: Chốt, Mở Lại rồi Tính Lương lại.\n\n`; }
+  try { const { changes: list, rates } = await hrpContractChanges(id); if (list.length || rates.length) warn = `${rates.length ? `⚠️ Cấu Hình Lương đã đổi sau khi Tính Lương: ${hrpRateChangeText(rates)}\n` : ''}${list.length ? `⚠️ Số của ${list.length} người đã khác lúc Tính Lương:\n${list.slice(0, 10).map(c => `- ${c.employeeCode} ${c.name}: ${hrpContractChangeText(c)}`).join('\n')}${list.length > 10 ? `\n- và ${list.length - 10} người khác` : ''}\n` : ''}Muốn trả theo số mới: Chốt, Mở Lại rồi Tính Lương lại.\n\n`; }
   catch (err) { warn = `⚠️ Chưa kiểm được hợp đồng có đổi sau khi Tính Lương hay không: ${err.message}\n\n`; }
   if (!confirm(`${warn}Chốt kỳ lương này? Sau khi chốt sẽ khoá hoàn toàn, chỉ mở lại được khi có lý do.`)) return;
   try { hrpApplyPeriodUpdate((await hrpApiCall('POST', `/api/payroll/periods/${id}/finalize`)).item); renderHrpPeriodsTable(); }
