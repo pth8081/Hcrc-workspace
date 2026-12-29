@@ -85,4 +85,4 @@ async function runEventInviteMail(now = Date.now()) {
   } catch (err) { console.error('⛔ jobs/eventInviteMail:', err.message); } finally { running = false; }
   return sent;
 }
-module.exports = { runEventInviteMail };
+module.exports = { runEventInviteMail, mailOptions };

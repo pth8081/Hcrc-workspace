@@ -307,7 +307,7 @@ router.post('/:module', async (req, res) => {
     if (moduleKey === 'onboardingProgress') appData.onboardingPaths = await getAllForCollection('onboardingPaths');
     // recruitmentReferrals cần tra cứu chéo sang collection recruitmentJobs (tin còn OPEN/snapshot
     // jobTitle) — cùng lý do trainingRegistrations ở trên.
-    if (moduleKey === 'recruitmentReferrals') appData.recruitmentJobs = await getAllForCollection('recruitmentJobs');
+    if (moduleKey === 'recruitmentReferrals') { appData.recruitmentJobs = await getAllForCollection('recruitmentJobs'); appData.recruitPolicy = await require('../lib/recruitService').referralPolicy(); appData.recruitConsent = req.body?.consent; }
     // budgetEntries cần tra cứu chéo sang budgetPeriods (kỳ còn mở/phạm vi phòng ban/hạn chót/mẫu đã
     // chọn) + budgetTemplates (đọc field mẫu để validate các dòng ngân sách) — cùng lý do reportEntries
     // ở trên. budgetPeriods cần tra cứu chéo sang budgetTemplates (kiểm tra templateId có thật) — cùng
@@ -375,6 +375,7 @@ router.post('/:module', async (req, res) => {
         gap.assertReady(ctx.ix.byName.get(freshUser.username), ctx, 'đơn nghỉ', (m) => new CreateError(409, m), { managers: record.approval.step1 !== false, hr: record.approval.step2 !== false, resigned: gap.resignedOf(appData.employeeProfiles) });
       }
       await assertPayloadFileUrlsOwnedByUser(record, freshUser);
+      if (moduleKey === 'recruitmentReferrals' && appData.recruitPolicy) Object.assign(record, await require('../lib/recruitService').addReferralConsent(record, appData.recruitPolicy, freshUser, { ip: req.ip, ua: req.get('user-agent') || '' }));
       if (moduleKey === 'attendanceRecords') await rememberAttendanceFile(record);
       if (moduleKey === 'shiftRoster') await rememberRosterFile(record);
       // Chặn TẠO MỚI nếu BẤT KỲ bước nào (không chỉ bước 1) của quy trình duyệt áp dụng cho hồ sơ này

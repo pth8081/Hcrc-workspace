@@ -2191,6 +2191,27 @@ BEGIN
 END
 GO
 
+/* RecruitItems (v33.52) — Form Tuyển Dụng công khai (lib/recruitStore.js): form, hồ sơ ứng viên, nhật ký xác nhận dữ liệu cá nhân, yêu cầu xoá, văn bản theo số.
+   Phone chỉ để tìm hồ sơ cùng số điện thoại; hồ sơ đã xoá theo yêu cầu thì cột này là NULL. */
+IF OBJECT_ID('dbo.RecruitItems', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.RecruitItems (
+        Id            BIGINT         NOT NULL CONSTRAINT PK_RecruitItems PRIMARY KEY,
+        CreatedAt     DATETIME2(3)   NOT NULL DEFAULT SYSUTCDATETIME(),
+        Kind          NVARCHAR(20)   NOT NULL,
+        Code          NVARCHAR(80)   NOT NULL,
+        Ref           NVARCHAR(40)   NULL,
+        Phone         NVARCHAR(20)   NULL,
+        Status        NVARCHAR(20)   NOT NULL DEFAULT N'',
+        Payload       NVARCHAR(MAX)  NOT NULL,
+        CONSTRAINT UQ_RecruitItems_KindCode UNIQUE (Kind, Code)
+    );
+    CREATE INDEX IX_RecruitItems_Kind ON dbo.RecruitItems (Kind, CreatedAt);
+    CREATE INDEX IX_RecruitItems_Ref ON dbo.RecruitItems (Kind, Ref);
+    CREATE INDEX IX_RecruitItems_Phone ON dbo.RecruitItems (Kind, Phone) WHERE Phone IS NOT NULL;
+END
+GO
+
 /* AppDataMigrations — LỖI THẬT PRODUCTION đã vá (12/2026, người dùng báo "đã xoá hết Kỳ Kiểm Kê mà mỗi
    lần lên code mới lại xuất hiện lại"): migrateLegacyAppDataCollection() (lib/recordStore.js) trước đây
    coi "bảng đích hiện ĐANG RỖNG" là dấu hiệu CHƯA di trú — nhưng bảng rỗng cũng xảy ra khi người dùng đã

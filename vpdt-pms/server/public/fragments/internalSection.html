@@ -995,8 +995,14 @@
 
       <!-- QUẢN LÝ ỨNG VIÊN (HR) -->
       <div id="recruitmentManagePanel" class="hidden space-y-3">
-        <div class="flex items-center gap-2 flex-wrap">
-          <label class="text-xs font-semibold text-gray-600">Lọc theo tin tuyển dụng:</label>
+        <!-- Subtab Quản Lý Ứng Viên (v33.52), xem module-tuyendung.js. Khối dưới là "Ứng Viên Giới Thiệu"; các tab khác vẽ vào #rcrBody. -->
+        <div id="rcrTabs" class="flex gap-6 border-b border-gray-300 overflow-x-auto"></div>
+        <div id="rcrBody" class="hidden"></div>
+        <div id="rcrReferralBox" class="space-y-3">
+        <div class="flex items-center gap-2 flex-wrap text-xs">
+          <input id="recruitmentManageFind" type="search" data-op-input="onRecruitmentManageFilterChange" placeholder="Tìm tên, số điện thoại, người giới thiệu" aria-label="Tìm tên, số điện thoại, người giới thiệu" class="border border-gray-400 rounded p-1.5 w-full sm:w-72">
+          <select id="recruitmentManageFilterStatus" data-op-change="onRecruitmentManageFilterChange" aria-label="Lọc trạng thái" class="border p-1.5 rounded bg-white"><option value="">Tất cả trạng thái</option><option value="NEW">Chưa xử lý</option><option value="NO_ANSWER">Không nghe máy</option><option value="CONTACTED">Đã liên hệ</option><option value="INTERVIEW">Đã hẹn PV</option><option value="HIRED">Đã đến nhận việc</option><option value="REJECTED">Không phù hợp</option><option value="NO_SHOW">Không đến PV</option><option value="NO_START">Không đến nhận việc</option></select>
+          <label class="text-xs font-semibold text-gray-600" for="recruitmentManageFilterJob">Lọc theo tin tuyển dụng:</label>
           <select id="recruitmentManageFilterJob" data-op-change="onRecruitmentManageFilterChange" class="border p-1.5 rounded bg-white text-xs"></select>
         </div>
         <div class="flex justify-between items-center flex-wrap gap-2">
@@ -1012,13 +1018,14 @@
           <table class="w-full border-collapse border text-xs">
             <thead><tr class="bg-gray-100 text-left">
               <th class="border p-2">Ứng Viên</th><th class="border p-2">Liên Hệ</th><th class="border p-2">Vị Trí</th>
-              <th class="border p-2">Người Giới Thiệu</th><th class="border p-2">CV</th><th class="border p-2">Trạng Thái</th>
+              <th class="border p-2">Người Giới Thiệu</th><th class="border p-2">CV</th><th class="border p-2">Trạng Thái</th><th class="border p-2">Ghi Chú</th>
               <th class="border p-2 text-center">Thao Tác</th>
             </tr></thead>
             <tbody id="recruitmentManageTableBody"></tbody>
           </table>
         </div>
         <div id="paginationContainer_recruitmentManage"></div>
+        </div>
       </div>
     </div>
 
@@ -1329,6 +1336,8 @@
     <!-- Modal Giới Thiệu Ứng Viên — ai đăng nhập cũng mở được (không cần quyền riêng), người giới thiệu
          LUÔN là currentUser (server tự gán từ req.freshUser, xem createValidation.js recruitmentReferrals
          creatorField, KHÔNG tin bất kỳ giá trị người giới thiệu nào từ client). -->
+    <!-- Người giới thiệu đọc văn bản bảo vệ dữ liệu cá nhân (v33.52): askRecruitConsent(), module-tuyendung.js -->
+    <div id="rcrConsentModal" class="hidden !mt-0 fixed inset-0 bg-black/60 flex items-center justify-center z-[60] p-4"></div>
     <div id="recruitmentReferModal" class="hidden fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
       <div class="bg-white rounded-lg shadow-xl max-w-lg w-full max-h-[85vh] overflow-y-auto">
         <div class="p-4 border-b flex justify-between items-center sticky top-0 bg-white">

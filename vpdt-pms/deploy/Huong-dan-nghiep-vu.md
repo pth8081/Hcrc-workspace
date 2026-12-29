@@ -15836,6 +15836,17 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.52 — Form Tuyển Dụng công khai, quản lý ứng viên, bảo vệ dữ liệu cá nhân
+
+- **Truyền Thông → Tuyển Dụng → Quản Lý Ứng Viên** có 5 tab con: Ứng Viên Giới Thiệu, Ứng Viên Tự Ứng Tuyển, Form Tuyển Dụng, Yêu Cầu Của Ứng Viên, Nhật Ký Xác Nhận.
+- **Form Tuyển Dụng**: mỗi chiến dịch một form, một link, một mã QR. Tuyển dụng tự chọn màu, ảnh, tiêu đề, hạn nộp, các ô thông tin và danh sách lựa chọn. Ứng viên mở link không cần đăng nhập, điền thông tin hoặc gửi CV.
+- **Văn bản bảo vệ dữ liệu cá nhân**: tải file Word lên hoặc dán nội dung ở Nhật Ký Xác Nhận → Văn Bản Đang Dùng. Chưa áp dụng văn bản thì chưa mở được form. Mỗi lần thay là một số mới, số cũ giữ nguyên.
+- **Giới thiệu ứng viên**: khi đã có văn bản áp dụng, nhân viên giới thiệu phải đọc và tích đồng ý trước khi gửi. Chưa có văn bản thì giới thiệu như trước.
+- **Ứng viên tự xem, sửa, rút đồng ý, yêu cầu xoá** bằng mã hồ sơ và số điện thoại tại `/ung-tuyen/ho-so`. Có yêu cầu thì hồ sơ rời danh sách ngay. Tuyển dụng xử lý trong 3 ngày (đổi được từ 1 đến 30). Hệ thống chỉ nhắc, không tự xoá.
+- **Nhật Ký Xác Nhận**: mỗi lần đồng ý một dòng, tìm theo mã, tên, số điện thoại, lọc ngày, form, văn bản, loại; in phiếu, xuất Excel.
+- **Trạng thái ứng viên** dùng chung 8 mức. Hồ sơ giới thiệu cũ tự hiện tên mới: Mới → Chưa xử lý, Đã tuyển → Đã đến nhận việc, Từ chối → Không phù hợp.
+- **Triển khai**: chạy `sql/schema.sql` (thêm bảng `RecruitItems`), copy code, `pm2 restart`. Trong `.env` phải có `APP_BASE_URL` là tên miền ứng viên mở từ internet, và `TRUST_PROXY=1` nếu chạy sau Nginx (thiếu thì mọi ứng viên bị tính chung một địa chỉ mạng, dễ bị chặn nhầm). Nginx cho phép file tới 10 MB (`client_max_body_size`). Sau đó cấp quyền "Tuyển dụng: Xem nhật ký xác nhận" cho người phụ trách, rồi đưa văn bản lên.
+
 ## v33.51 — Công & Phép, Đánh Giá KPI: thêm ô tìm tên và lọc phòng ban
 
 - **Đánh Giá KPI → Quản Lý**: danh sách nhân viên theo tháng và hai tab KPI 6 Tháng (Quản Lý Trực Tiếp, Quản Lý Cấp Trên) có ô tìm và ô lọc phòng ban.

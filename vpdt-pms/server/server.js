@@ -293,6 +293,8 @@ app.use('/api/overtime', require('./routes/overtime'));
 app.use('/api/annual-leave', require('./routes/annualLeave'));
 app.use('/api/attendance-flow', require('./routes/attendanceFlow'));
 app.use('/api/kpi-review', require('./routes/kpiReview'));
+app.use('/api/public/recruit', require('./routes/recruitPublic')); // trang ứng tuyển công khai, không đăng nhập (v33.52)
+app.use('/api/recruit', require('./routes/recruit'));
 app.use('/api/doc-report', require('./routes/docReport'));
 // Nhân Sự > Lương (Module Lương) + Thông báo trong app dùng chung — xem lib/payroll.js/lib/notifications.js.
 app.use('/api/notifications', notificationsRoutes);
@@ -484,6 +486,7 @@ function sendIndexHtml(req, res) {
 // tự phục vụ index.html làm "trang mặc định" của thư mục "/", KHÔNG chặn request gõ thẳng path
 // "/index.html" — nếu không có route riêng này thì request đó vẫn lọt qua express.static và trả về
 // bản GỐC chưa gắn version, vô hiệu hoá toàn bộ cơ chế cache-busting ở trên).
+app.get('/ung-tuyen/:slug', require('./lib/recruitPage')); // trang ứng tuyển công khai (v33.52)
 app.get('/index.html', sendIndexHtml);
 
 // Phục vụ frontend tĩnh (file index.html đã chuyển đổi sang gọi API thay vì localStorage). index:false
@@ -715,6 +718,9 @@ async function start() {
       // Email lịch họp, lịch xe cho người đặt và người tham gia (v33.31): mỗi phút, xem jobs/eventInviteMail.js.
       runEventInviteMail(); setInterval(runEventInviteMail, 60 * 1000);
       runEmploymentEnd(); setInterval(runEmploymentEnd, 10 * 60 * 1000);
+      // Nhắc Tuyển dụng yêu cầu xoá hồ sơ ứng viên sắp đến hạn (v33.52): chỉ nhắc, không tự xoá.
+      const remindRecruit = () => require('./jobs/recruitRequestReminder').runRecruitRequestReminder().catch(err => console.error('⛔ recruitRequestReminder lỗi:', err.message));
+      remindRecruit(); setInterval(remindRecruit, 60 * 60 * 1000);
       // Nhắc bài VSATTP để nháp quá lâu (v33.36): xét mỗi giờ, mỗi ngày gửi một lượt từ 08:00.
       const remindDrafts = () => runChecklistDraftReminder().catch(err => console.error('⛔ checklistDraftReminder lỗi:', err.message));
       remindDrafts(); setInterval(remindDrafts, 60 * 60 * 1000);
