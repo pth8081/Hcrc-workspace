@@ -469,7 +469,7 @@ function computeEmployeePayslip(employeeCode, period, appData, rateConfig) {
     skipped: false,
     employeeCode, employeeUsername: workModelInfo.user?.username || profile?.username || null,
     contractId: contract.id, dept: contract.dept || workModelInfo.dept || null, workModel: workModelInfo.workModel,
-    workDays, standardDays, unpaidDays, bhxhDays, insuranceSalary: Math.round(insuranceSalary), payBasis: { base: Math.round(baseSalary), ...(allowanceOn ? allowance.basisOf(contract, allowanceConfig) : {}), ...(probationFree ? { insured: 0, noInsurance: 1 } : {}) }, lowInsured: allowanceOn && !skipInsurance && !probationFree && allowance.isLowInsured(contract, baseSalary, allowanceConfig),
+    workDays, standardDays, unpaidDays, bhxhDays, insuranceSalary: Math.round(insuranceSalary), payBasis: { base: Math.round(baseSalary), dependents: dependentCount, ...(allowanceOn ? allowance.basisOf(contract, allowanceConfig) : {}), ...(probationFree ? { insured: 0, noInsurance: 1 } : {}) }, lowInsured: allowanceOn && !skipInsurance && !probationFree && allowance.isLowInsured(contract, baseSalary, allowanceConfig),
     // Hồ sơ "Nghỉ dài hạn" mà đơn nghỉ không trừ đủ tháng: lương vẫn tính phần còn lại, kế toán phải xác nhận trước khi gửi duyệt (v33.24).
     ...(profile?.status === 'ON_LEAVE' && unpaidDays + bhxhDays < standardDays ? { longLeave: { from: profile.currentWorkStatusFrom || '', to: profile.currentWorkStatusTo || '', offDays: unpaidDays + bhxhDays, standardDays } } : {}),
     details, grossIncome: Math.round(grossIncome), totalDeduction: Math.round(totalDeduction),
