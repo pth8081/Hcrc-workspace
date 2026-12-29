@@ -387,7 +387,7 @@ h1, h2, h3 { font-weight: 800 !important; }
    viền ngang mảnh + hover dòng, ÁP DỤNG TOÀN CỤC cho mọi bảng hiện có. Chọn "td.border, th.border" (class
    + thẻ) để đủ độ đặc hiệu THẮNG bare ".border" ở trên mà KHÔNG đụng tới .border dùng cho card/box khác
    (xem specificity: "td.border" > ".border" do có thêm 1 tag selector, không liên quan !important).
-   table.no-cell-border cho phép 1 vài bảng tự loại trừ nếu cần (không có bảng nào dùng hiện tại). */
+   table.no-cell-border cho phép 1 vài bảng tự loại trừ nếu cần (bảng Nhật Ký Sự Kiện KPI, #kprGridBox). */
 table:not(.no-cell-border) td.border, table:not(.no-cell-border) th.border {
   border-left-width: 0 !important;
   border-right-width: 0 !important;
@@ -445,6 +445,8 @@ select {
    white-space:nowrap để các ô có mô tả dài vẫn xuống dòng bình thường như cũ; chỉ bảng nào thực sự
    rộng hơn khung chứa mới xuất hiện thanh cuộn ngang. */
 table { display: block; overflow-x: auto; max-width: 100%; }
+/* Nhật Ký Sự Kiện KPI: khung ngoài cuộn cả hai chiều, tiêu đề và cột tên đứng yên nên bảng không tự làm khung cuộn. */
+#kprGridBox > table { display: table; overflow: visible; max-width: none; }
 
 /* Khung xem file Word (.docx) qua mammoth.js (renderWordProtected(), xem script cuối trang) — mammoth
    xuất HTML thuần (p/h1-h6/table/ul/img...) không kèm style riêng, cần giới hạn lại trong khung xem

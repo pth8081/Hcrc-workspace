@@ -15836,6 +15836,14 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.48 — Bảng Nhật Ký Sự Kiện rõ nét hơn
+
+- **Đánh Giá KPI → Quản Lý → Nhật Ký Sự Kiện**: vẽ lại bảng. Đường kẻ rõ, tiêu đề nền đậm có thứ trong tuần, thứ 7 và chủ nhật nền xám, hôm nay nền xanh.
+- **Màu mã sự kiện**: đỏ là trừ điểm, xanh là cộng điểm, vàng là khen thưởng chờ duyệt, xám gạch ngang là không duyệt. Rê chuột vào ô để xem tỷ lệ và nguyên nhân.
+- **Khi cuộn**: tiêu đề, cột Họ Tên và cột Trừ, Cộng đứng yên. Ghi xong một mã, bảng giữ nguyên chỗ đang xem.
+- Cách ghi, tính điểm, Nhập File, Xuất File không đổi.
+- **Triển khai**: copy code, `pm2 restart`. Không cần chạy `sql/schema.sql` nếu đã lên 33.42.
+
 ## v33.47 — Khai phép đã nghỉ và nghỉ bù còn tồn khi áp dụng phần mềm giữa năm
 
 - **File up phép có thêm hai cột**: Quản Lý → 🌴 Nghỉ Phép & Nghỉ Bù → Tải Mẫu.
