@@ -65,7 +65,7 @@ async function eraseNow(requestId, user) {
     email = app.answers?.email || ''; cv = app.cv?.url || '';
     for (const c of await t.byRef('consent', app.code)) await t.put('consent', R.eraseConsent(c));
     let mine = null;
-    for (const x of await t.byRef('request', app.code)) { const y = R.eraseRequest(x, app.phone); if (x.id === requestId) mine = Object.assign(y, { status: 'DONE', doneAt: at, by: user.username, byName: user.name || user.username, hadCv: !!cv, notify: { email, cv, hadCv: !!cv } }); await t.put('request', y); }
+    for (const x of await t.byRef('request', app.code)) { const y = R.eraseRequest(x, app.phone); if (x.id === requestId) mine = Object.assign(y, { status: 'DONE', doneAt: at, by: user.username, byName: user.name || user.username, hadCv: !!cv, notify: { email, cv, hadCv: !!cv, claimedAt: at, tries: 1 } }); await t.put('request', y); }
     await t.put('application', R.eraseApp(app, user, at));
     await closeLost(t, phones, mine, user, at);
     return mine;
@@ -73,11 +73,23 @@ async function eraseNow(requestId, user) {
 }
 // Hồ sơ đã xoá nhưng máy chủ tắt trước khi báo ứng viên hoặc dọn xong file: làm nốt.
 async function finishLeftovers(nowMs = Date.now()) {
-  const left = (await store.list('request', { status: ['DONE'], limit: 1000 })).filter(r => r.notify && nowMs - Date.parse(r.doneAt) > 10 * 60e3);
-  for (const r of left) await finishErase(r); return left.length;
+  const waiting = (r) => r?.notify && nowMs - Date.parse(r.notify.claimedAt || r.doneAt) > 10 * 60e3; let n = 0;
+  for (const { id, code } of (await store.list('request', { status: ['DONE'], limit: 1000 })).filter(waiting)) try {
+    // Nhận việc trước khi gửi để hai tiến trình không cùng gửi. Quá 3 lần thì thôi: bỏ địa chỉ email, ghi là chưa báo được để Tuyển dụng nhắn thay.
+    const r = await store.tx(async (t) => {
+      const cur = await t.get('request', id); if (!waiting(cur)) return null; const { notify, ...x } = cur;
+      if (notify.tries >= 3) { await t.put('request', { ...x, mail: x.mail || 'FAILED', cvLeft: notify.cvLeft || !!notify.cv }); return null; }
+      return t.put('request', { ...cur, notify: { ...notify, tries: (notify.tries || 1) + 1, claimedAt: new Date(nowMs).toISOString() } });
+    });
+    if (r) { await finishErase(r); n++; }
+  } catch (err) { console.error(`⛔ [Tuyển dụng] Chưa báo nốt được yêu cầu ${code}:`, err.message); }
+  return n;
 }
 // Tạo hồ sơ giới thiệu không thành: dòng nhật ký đồng ý vừa ghi không gắn với hồ sơ nào, xoá thông tin cá nhân trong đó.
-async function dropReferralConsents(codes) { await store.tx(async (t) => { for (const code of codes) { const c = await t.getByCode('consent', code); if (c && !c.erased) await t.put('consent', R.eraseConsent(c)); } }); }
+// Chỉ xoá khi chắc chắn không hồ sơ nào đang dùng mã đó: CSDL có thể đã lưu xong mà phản hồi bị đứt.
+async function dropReferralConsents(all) {
+  const used = new Set((await require('./recordStore').getAllForCollection('recruitmentReferrals')).map(x => x.consentCode)), codes = all.filter(c => c && !used.has(c)); if (codes.length) await store.tx(async (t) => { for (const code of codes) { const c = await t.getByCode('consent', code); if (c && !c.erased) await t.put('consent', R.eraseConsent(c)); } });
+}
 async function rejectRequest(requestId, reason, user) {
   let email = ''; const at = now(); if (!reason) throw new HttpError(400, 'Vui lòng ghi lý do');
   const first = await store.getById('request', requestId), g = require('./recruitReferral'), fromReferral = first?.source === 'REFERRAL';

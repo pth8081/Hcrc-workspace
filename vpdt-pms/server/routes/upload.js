@@ -152,7 +152,7 @@ router.post('/', uploadRateLimiter, (req, res) => {
     // tổng, dùng ở fileFilter phía trên) đã chặn phần mở rộng nguy hiểm. Module chưa được cấu hình
     // riêng (hoặc field "module" bỏ trống) thì coi như dùng nguyên danh sách tổng — không phá vỡ các
     // chỗ gọi /api/upload cũ chưa gửi kèm "module".
-    const moduleKey = (req.body.module || '').trim();
+    const moduleKey = String(req.body.module || '').trim();
     // Làn video chỉ dành đúng cho moduleKey 'internalVideo' — khai ?module=internalVideo trên URL để được
     // giới hạn 200MB nhưng body lại khai module khác (hoặc bỏ trống) thì TỪ CHỐI, không cho mượn làn.
     if (isVideoLane && moduleKey !== INTERNAL_VIDEO_MODULE_KEY) {

@@ -61,7 +61,7 @@ async function eraseNow(request, user) {
   const r = await store.tx(async (t) => {
     const cur = await t.get('request', request.id); if (cur?.status !== 'WAIT') throw new HttpError(409, 'Yêu cầu này đã xử lý xong, vui lòng tải lại');
     for (const c of await t.byRef('consent', cur.ref)) if (!c.erased) await t.put('consent', R.eraseConsent(c));
-    let mine = null; for (const q of await t.byRef('request', cur.ref)) { const y = R.eraseRequest(q); if (q.id === cur.id) mine = Object.assign(y, { status: 'DONE', doneAt: at, by: user.username, byName: user.name || user.username, hadCv: todo.hadCv, notify: { email: todo.email, hadCv: todo.hadCv, cvLeft: kept.length > 0 } }); await t.put('request', y); }
+    let mine = null; for (const q of await t.byRef('request', cur.ref)) { const y = R.eraseRequest(q); if (q.id === cur.id) mine = Object.assign(y, { status: 'DONE', doneAt: at, by: user.username, byName: user.name || user.username, hadCv: todo.hadCv, notify: { email: todo.email, hadCv: todo.hadCv, cvLeft: kept.length > 0, claimedAt: at, tries: 1 } }); await t.put('request', y); }
     await S.closeLost(t, lost, mine, user, at); return mine;
   });
   return r;
