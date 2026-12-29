@@ -9,11 +9,11 @@ const { notifyUsers } = require('./notifications');
 const publicBase = (req) => String(process.env.APP_BASE_URL || '').trim().replace(/\/+$/, '') || (req ? `${req.protocol}://${req.get('host')}` : '');
 const mailOptions = () => require('../jobs/eventInviteMail').mailOptions();
 // Trả về 'SENT' | 'FAILED' | 'NONE' (không có địa chỉ, chưa cấu hình hoặc đang tắt email).
-async function send(to, subject, text, { status = 'info', badge = 'TUYỂN DỤNG', url = '', button = '' } = {}) {
+async function send(to, subject, text, { status = 'info', badge = 'TUYỂN DỤNG', url = '', button = '', privateRecipient = true } = {}) {
   const list = [].concat(to).filter(Boolean); if (!list.length) return 'NONE';
   try {
     const options = await mailOptions(); if (!options) return 'NONE';
-    const r = await sendMail({ ...options, to: list, subject, text: url ? `${text}\n\n${button}: ${url}` : text, html: buildNotificationEmailHtml({ status, badge, bodyText: text, ctaUrl: url || undefined, ctaText: button || undefined }) });
+    const r = await sendMail({ ...options, privateRecipient, to: list, subject, text: url ? `${text}\n\n${button}: ${url}` : text, html: buildNotificationEmailHtml({ status, badge, bodyText: text, ctaUrl: url || undefined, ctaText: button || undefined }) });
     return r.simulated ? 'NONE' : r.failed?.length ? 'FAILED' : 'SENT';
   } catch (err) { console.error('⛔ [Tuyển dụng] Gửi email thất bại:', String(err.code || err.responseCode || 'lỗi gửi')); return 'FAILED'; }
 }
@@ -22,10 +22,10 @@ async function recruiters() {
   const users = ((await getAppDataValue('users')) || []).filter(u => u?.username && u.active !== false), staff = users.filter(u => u.perms?.internalRecruitmentCreate && !u.perms?.admin);
   return staff.length ? staff : users.filter(u => u.perms?.admin);
 }
-async function tellRecruiters(title, text) {
+async function tellRecruiters(title, text, { email = true } = {}) {
   try {
     const people = await recruiters(); await notifyUsers(people.map(u => u.username), 'RECRUIT', title, text, '/recruitRequests');
-    await send(people.map(u => u.email), `[HWS] ${title}`, text, { status: 'warning', url: publicBase() ? `${publicBase()}/?gotoModule=internal` : '', button: 'Mở HCRC Workspace' });
+    if (email) await send(people.map(u => u.email), `[HWS] ${title}`, text, { status: 'warning', url: publicBase() ? `${publicBase()}/?gotoModule=internal` : '', button: 'Mở HCRC Workspace', privateRecipient: false });
   } catch (err) { console.error('⛔ [Tuyển dụng] Không báo được Tuyển dụng:', err.message); }
 }
 module.exports = { send, tellRecruiters, publicBase };

@@ -30,7 +30,7 @@ async function openRequest(t, app, kind, { verified, channel, ip, ua, callNote =
   if (app.stop === 'ERASED') throw new HttpError(409, 'Hồ sơ này đã được xoá');
   if (app.stop === 'ERASE_PENDING') throw new HttpError(409, 'Hồ sơ này đang chờ xoá');
   if (kind === 'WITHDRAW' && app.stop === 'WITHDRAWN') throw new HttpError(409, 'Hồ sơ này đã rút đồng ý trước đó');
-  const at = now(), done = kind === 'WITHDRAW', days = (await config()).eraseDays;
+  const at = now(), done = kind === 'WITHDRAW', days = (await t.getByCode('config', 'config'))?.value?.eraseDays || R.DEFAULT_CONFIG.eraseDays;
   const r = { ...(req || { code: await numbered(t, 'YC'), at, due: R.addDays(R.vnDay(), days) }), ref: app.code, kind, name: app.name, phone: app.phone, verified, callNote, status: done ? 'DONE' : 'WAIT', prevStop: app.stop || null };
   if (by) Object.assign(r, { verifiedBy: by.username, verifiedByName: by.name || by.username, verifiedAt: at });
   if (done) r.doneAt = at;
@@ -42,33 +42,36 @@ async function openRequest(t, app, kind, { verified, channel, ip, ua, callNote =
 
 // Xoá hẳn. Lấy email ra trước, xoá xong trong CSDL rồi mới gửi báo; gửi lỗi thì Tuyển dụng nhắn thay.
 async function eraseNow(requestId, user) {
-  const at = now(); let email = '', name = '', cv = '';
+  const at = now(); let email = '', cv = '';
   const r = await store.tx(async (t) => {
     const req = await t.get('request', requestId); if (!req) throw new HttpError(404, 'Không tìm thấy yêu cầu');
     if (req.kind !== 'ERASE' || req.status !== 'WAIT') throw new HttpError(409, 'Yêu cầu này không ở bước chờ xoá, vui lòng tải lại');
     const app = await t.getByCode('application', req.ref); if (!app || app.stop !== 'ERASE_PENDING') throw new HttpError(409, 'Hồ sơ đã đổi trạng thái, vui lòng tải lại');
-    email = app.answers?.email || ''; name = app.name; cv = app.cv?.url || '';
+    email = app.answers?.email || ''; cv = app.cv?.url || '';
     for (const c of await t.byRef('consent', app.code)) await t.put('consent', R.eraseConsent(c));
     let mine = null;
     for (const x of await t.byRef('request', app.code)) { const y = R.eraseRequest(x, app.phone); if (x.id === requestId) mine = Object.assign(y, { status: 'DONE', doneAt: at, by: user.username, byName: user.name || user.username, hadCv: !!cv }); await t.put('request', y); }
-    await t.put('application', R.eraseApp(app, user, at)); return mine;
+    await t.put('application', R.eraseApp(app, user, at));
+    // Yêu cầu "mất mã" cùng số chưa gắn hồ sơ nào: người này không còn hồ sơ nào khác thì khép lại và xoá luôn tên, số điện thoại.
+    if (!(await t.byPhone('application', app.phone)).length) for (const x of (await t.byPhone('request', app.phone)).filter(x => !x.ref)) await t.put('request', { ...R.eraseRequest(x, app.phone), ...(x.status === 'VERIFY' && { status: 'REJECTED', reason: `Hồ sơ đã được xoá theo yêu cầu ${mine.code}`, doneAt: at, by: user.username, byName: user.name || user.username }) });
+    return mine;
   });
   const cvGone = await dropCv(cv);
-  const sent = await mail.send(email, 'HCRC đã xoá hồ sơ ứng tuyển của bạn', `Chào ${name},\n\nTheo yêu cầu ${r.code}, HCRC đã xoá hồ sơ ${r.ref}${cv ? ' và file CV' : ''} vào lúc ${R.showAt(at)}.\n\nChúng tôi chỉ giữ mã hồ sơ, thời điểm xác nhận và số điện thoại che bớt để chứng minh đã thực hiện yêu cầu.\n\nĐây là email cuối cùng về hồ sơ này. Địa chỉ email của bạn cũng đã được xoá.\n\nBộ phận Tuyển dụng HCRC`, { status: 'success', badge: 'ĐÃ XOÁ HỒ SƠ' });
+  const sent = await mail.send(email, 'HCRC đã xoá hồ sơ ứng tuyển của bạn', `Chào bạn,\n\nTheo yêu cầu ${r.code}, HCRC đã xoá hồ sơ ${r.ref}${cv ? ' và file CV' : ''} vào lúc ${R.showAt(at)}.\n\nChúng tôi chỉ giữ mã hồ sơ, thời điểm xác nhận và số điện thoại che bớt để chứng minh đã thực hiện yêu cầu.\n\nĐây là email cuối cùng về hồ sơ này. Địa chỉ email của bạn cũng đã được xoá.\n\nBộ phận Tuyển dụng HCRC`, { status: 'success', badge: 'ĐÃ XOÁ HỒ SƠ' });
   const saved = await store.tx(async (t) => t.put('request', { ...(await t.get('request', requestId)), mail: sent, cvLeft: !cvGone }));
   // Tin nhắn mẫu cho Tuyển dụng gửi Zalo/SMS: chỉ trả về lần này, không lưu tên.
   return { request: saved, message: sent === 'SENT' ? '' : `HCRC đã xoá hồ sơ ứng tuyển ${r.ref} của bạn lúc ${R.showAt(at)} theo yêu cầu ${r.code}. Bộ phận Tuyển dụng HCRC.` };
 }
 async function rejectRequest(requestId, reason, user) {
-  let email = '', name = ''; const at = now(); if (!reason) throw new HttpError(400, 'Vui lòng ghi lý do');
+  let email = ''; const at = now(); if (!reason) throw new HttpError(400, 'Vui lòng ghi lý do');
   const r = await store.tx(async (t) => {
     const req = await t.get('request', requestId); if (!req) throw new HttpError(404, 'Không tìm thấy yêu cầu');
     if (!['WAIT', 'VERIFY'].includes(req.status)) throw new HttpError(409, 'Yêu cầu này đã xử lý xong');
     const app = req.status === 'WAIT' ? await t.getByCode('application', req.ref) : null;
-    if (app?.stop === 'ERASE_PENDING') { email = app.answers?.email || ''; name = app.name; await t.put('application', { ...app, stop: req.prevStop || undefined }); }
-    return t.put('request', { ...req, status: 'REJECTED', reason, doneAt: at, by: user.username, byName: user.name || user.username });
+    if (app?.stop === 'ERASE_PENDING') { email = app.answers?.email || ''; await t.put('application', { ...app, stop: req.prevStop || undefined }); }
+    return t.put('request', { ...(req.ref ? req : R.eraseRequest(req)), status: 'REJECTED', reason, doneAt: at, by: user.username, byName: user.name || user.username });
   });
-  const sent = await mail.send(email, 'Về yêu cầu xoá hồ sơ ứng tuyển của bạn', `Chào ${name},\n\nHCRC chưa thực hiện yêu cầu ${r.code} về hồ sơ ${r.ref}.\n\nLý do: ${reason}\n\nBạn có thể gửi lại yêu cầu bất cứ lúc nào bằng mã hồ sơ của mình.\n\nBộ phận Tuyển dụng HCRC`, { badge: 'YÊU CẦU CHƯA THỰC HIỆN' });
+  const sent = await mail.send(email, 'Về yêu cầu xoá hồ sơ ứng tuyển của bạn', `Chào bạn,\n\nHCRC chưa thực hiện yêu cầu ${r.code} về hồ sơ ${r.ref}.\n\nLý do: ${reason}\n\nBạn có thể gửi lại yêu cầu bất cứ lúc nào bằng mã hồ sơ của mình.\n\nBộ phận Tuyển dụng HCRC`, { badge: 'YÊU CẦU CHƯA THỰC HIỆN' });
   const saved = await store.tx(async (t) => t.put('request', { ...(await t.get('request', requestId)), mail: sent }));
   return { request: saved, message: sent === 'SENT' || !r.ref ? '' : `HCRC chưa thực hiện yêu cầu ${r.code} về hồ sơ ${r.ref}. Lý do: ${reason}. Bộ phận Tuyển dụng HCRC.` };
 }

@@ -4,7 +4,7 @@ const store = require('../lib/recruitStore'), R = require('../lib/recruit'), mai
 async function runRecruitRequestReminder(now = Date.now()) {
   if (new Date(now + 7 * 3600e3).getUTCHours() < 8) return 0;
   const today = R.vnDay(now); let rows;
-  try { rows = await store.list('request', { status: ['WAIT', 'VERIFY'], limit: 1000 }); } catch (err) { if (err.status === 503) return 0; throw err; }
+  try { rows = await store.list('request', { status: ['WAIT', 'VERIFY'], limit: 2000, oldest: true }); } catch (err) { if (err.status === 503) return 0; throw err; }
   const due = rows.filter(r => r.due <= R.addDays(today, 1) && r.remindedOn !== today); if (!due.length) return 0;
   for (const r of due) await store.tx(async (t) => t.put('request', { ...(await t.get('request', r.id)), remindedOn: today }));
   const late = due.filter(r => r.due < today), line = (r) => `${r.code}: hạn ${R.showDay(r.due)}${r.due < today ? ', ĐÃ QUÁ HẠN' : ''}`;

@@ -5,13 +5,13 @@ const path = require('path'), http = require('http');
 module.exports = async function world(users) {
   const w = { user: null, mails: [], bells: [], logs: [], mailFail: false, owners: {}, users }, stub = (rel, exports) => { const f = require.resolve(path.join(__dirname, '..', rel)); require.cache[f] = { id: f, filename: f, path: path.dirname(f), loaded: true, exports, children: [], paths: [] }; };
   w.db = require('./_recruitStoreStub')(); const tokens = new Map();
-  stub('lib/ephemeralStore', { setToken: async (k, v) => { tokens.set(k, v); }, peekToken: async (k) => tokens.get(k) || null, consumeToken: async (k) => { const v = tokens.get(k); tokens.delete(k); return v || null; }, deleteToken: async (k) => { tokens.delete(k); } }); w.tokens = tokens;
+  stub('lib/ephemeralStore', { setToken: async (k, v) => { tokens.set(k, v); }, peekToken: async (k) => tokens.get(k) || null, consumeToken: async (k) => { const v = tokens.get(k); tokens.delete(k); return v || null; }, deleteToken: async (k) => { tokens.delete(k); }, bumpToken: async (k, ttl, by = 1) => { const n = (Number(tokens.get(k)) || 0) + by; tokens.set(k, n); await new Promise(r => setTimeout(r, 3)); return n; } }); w.tokens = tokens;
   stub('lib/appData', { getAppDataValue: async (k) => (k === 'users' ? users : null), getAppDataValueCached: async () => null });
   stub('lib/notifications', { notifyUsers: async (to, type, title, text, link) => { w.bells.push({ to, title, text, link }); } });
   stub('jobs/eventInviteMail', { mailOptions: async () => ({}) });
   stub('lib/mailer', { sendMail: async (m) => { if (w.mailFail) throw new Error('SMTP lỗi'); w.mails.push(m); return { sent: m.to }; } });
   stub('lib/systemLogStore', { insertSystemLog: async (l) => { w.logs.push(l); } });
-  stub('lib/uploadedFiles', { assertPayloadFileUrlsOwnedByUser: async () => {}, recordUploadedFile: async () => {} });
+  stub('lib/uploadedFiles', { getFileUrlOwners: async (l) => new Map(l.filter(x => w.owners[x]).map(x => [x, w.owners[x]])), recordUploadedFile: async () => {} });
   stub('lib/uploadRateLimiter', (q, r, n) => n());
   stub('lib/recordActions', { canManageRecruitment: (u) => !!(u.perms?.admin || u.perms?.internalRecruitmentCreate) });
   stub('lib/recordViewScope', { hasModuleAccessServer: (u, k) => u.perms?.moduleAccess?.[k] !== false });

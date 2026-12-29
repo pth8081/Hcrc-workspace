@@ -77,4 +77,20 @@ async function deleteToken(key) {
   await pool.request().input('key', sql.NVarChar(200), key).query('DELETE FROM dbo.EphemeralAuthTokens WHERE TokenKey = @key');
 }
 
-module.exports = { setToken, peekToken, consumeToken, deleteToken, pruneExpired };
+// Bộ đếm có hạn dùng chung cho mọi tiến trình (v33.52): cộng và đọc trong MỘT câu lệnh nên gửi song song không lách được. Hạn tính từ lần đầu, không gia hạn thêm.
+async function bumpToken(key, ttlMs, by = 1) {
+  const pool = await getPool();
+  const rs = await pool.request().input('key', sql.NVarChar(200), key).input('by', sql.Int, by).input('expiresAt', sql.DateTime2, new Date(Date.now() + ttlMs)).query(`
+      MERGE dbo.EphemeralAuthTokens WITH (HOLDLOCK) AS target
+      USING (SELECT @key AS TokenKey) AS src ON target.TokenKey = src.TokenKey
+      WHEN MATCHED THEN UPDATE SET
+        Payload = CASE WHEN target.ExpiresAt <= SYSUTCDATETIME() THEN CAST(@by AS NVARCHAR(20)) ELSE CAST(ISNULL(TRY_CAST(CAST(target.Payload AS NVARCHAR(20)) AS INT), 0) + @by AS NVARCHAR(20)) END,
+        ExpiresAt = CASE WHEN target.ExpiresAt <= SYSUTCDATETIME() THEN @expiresAt ELSE target.ExpiresAt END
+      WHEN NOT MATCHED THEN INSERT (TokenKey, Payload, ExpiresAt) VALUES (@key, CAST(@by AS NVARCHAR(20)), @expiresAt)
+      OUTPUT CAST(CAST(inserted.Payload AS NVARCHAR(20)) AS INT) AS N;
+    `);
+  if (crypto.randomInt(0, 100) < 2) pruneExpired().catch(err => console.error('Dọn dẹp ephemeral token lỗi:', err.message));
+  return rs.recordset[0].N;
+}
+
+module.exports = { bumpToken, setToken, peekToken, consumeToken, deleteToken, pruneExpired };

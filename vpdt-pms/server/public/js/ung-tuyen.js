@@ -7,9 +7,14 @@
   const day = (d) => String(d || '').slice(0, 10).split('-').reverse().join('/'), at = (x) => { const s = new Date(new Date(x).getTime() + 7 * 3600e3).toISOString(); return `${s.slice(11, 16)}, ${day(s)}`; };
   const isoOf = (v) => { const m = /^\s*(\d{1,2})[/.\- ](\d{1,2})[/.\- ](\d{4})\s*$/.exec(v); return m ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : v; }; // sai dạng thì gửi nguyên văn để máy chủ báo lỗi
   const st = { form: null, policy: null, mode: 'form', answers: {}, file: null, errors: {}, preview: slug === 'xem-thu', hero: '' };
-  async function call(path, body) {
-    let res; try { res = await fetch(API + path, body === undefined ? {} : body instanceof FormData ? { method: 'POST', body } : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); } catch { throw new Error('Mất kết nối mạng. Thông tin bạn điền vẫn còn, vui lòng thử lại.'); }
-    const d = await res.json().catch(() => ({})); if (!res.ok) throw Object.assign(new Error(d.error || 'Trang đang bận, vui lòng thử lại sau ít phút.'), { fields: d.fields, status: res.status }); return d;
+  // Máy chủ hỏi mã kiểm tra (428): hiện ảnh số, nhập xong gửi lại đúng yêu cầu cũ.
+  const solve = (c, note) => new Promise((ok, no) => {
+    const box = $('#captcha'), back = document.activeElement; box.innerHTML = `<div class="ov"><form class="dl" role="dialog" aria-modal="true" aria-label="Mã kiểm tra"><h2>Mã kiểm tra</h2><p>${h(note)}. Nhập 4 số trong ảnh để tiếp tục.</p><div class="cap">${c.svg}</div><label class="lb" for="capText">4 số trong ảnh</label><input id="capText" type="text" inputmode="numeric" maxlength="4" autocomplete="off"><div class="bt"><button type="button" class="plain">Quay lại</button><button class="go">Tiếp tục</button></div></form></div>`; $('#capText').focus();
+    const end = (f, v) => { box.innerHTML = ''; back?.focus?.(); f(v); }; $('form', box).addEventListener('submit', (e) => { e.preventDefault(); e.stopPropagation(); const a = $('#capText').value.trim(); if (a) end(ok, `?c=${encodeURIComponent(c.id)}&a=${encodeURIComponent(a)}`); }); $('.plain', box).addEventListener('click', () => end(no, new Error('Bạn chưa nhập mã kiểm tra.')));
+  });
+  async function call(path, body, extra = '') {
+    let res; try { res = await fetch(API + path + extra, body === undefined ? {} : body instanceof FormData ? { method: 'POST', body } : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); } catch { throw new Error('Mất kết nối mạng. Thông tin bạn điền vẫn còn, vui lòng thử lại.'); }
+    const d = await res.json().catch(() => ({})); if (res.status === 428 && d.captcha) return call(path, body, await solve(d.captcha, d.error)); if (!res.ok) throw Object.assign(new Error(d.error || 'Trang đang bận, vui lòng thử lại sau ít phút.'), { fields: d.fields, status: res.status }); return d;
   }
 
   // ===== Màu theo form: nút đậm dần tới khi chữ trắng đủ rõ =====
@@ -74,8 +79,8 @@
     <div class="bt"><button type="button" class="plain" data-do="back">Quay lại</button><button type="button" class="go" id="send" data-do="send" disabled>Đồng ý và gửi</button></div>`, 'Bảo vệ dữ liệu cá nhân');
   }
   async function send() {
-    const btn = $('#send'); if (btn.disabled || !$('#agree').checked) return; btn.disabled = true; btn.textContent = 'Đang gửi…'; $('[data-do=back]', dialog).disabled = true;
-    const body = new FormData(); body.append('data', JSON.stringify({ mode: st.mode, answers: st.answers, agree: true, keep: $('#keep').checked, policyNo: st.policy.no, website: $('[name=website]')?.value || '' })); if (st.mode === 'cv') body.append('cv', st.file);
+    const btn = $('#send'); st.tryId ||= [...crypto.getRandomValues(new Uint8Array(16))].map(x => x.toString(16).padStart(2, '0')).join(''); if (btn.disabled || !$('#agree').checked) return; btn.disabled = true; btn.textContent = 'Đang gửi…'; $('[data-do=back]', dialog).disabled = true;
+    const body = new FormData(); body.append('data', JSON.stringify({ tryId: st.tryId, mode: st.mode, answers: st.answers, agree: true, keep: $('#keep').checked, policyNo: st.policy.no, website: $('[name=website]')?.value || '' })); if (st.mode === 'cv') body.append('cv', st.file);
     try { const r = await call(`/form/${encodeURIComponent(slug)}/apply`, body); closeDialog(); drawDone(r); } catch (err) {
       if (err.fields) { st.errors = err.fields; closeDialog(); drawForm(err.message); markErrors(true); return; }
       const box = $('#sendErr'); box.hidden = false; box.textContent = err.message; btn.disabled = false; btn.textContent = 'Đồng ý và gửi'; $('[data-do=back]', dialog).disabled = false;
@@ -83,7 +88,7 @@
   }
   const tick = '<svg class="tick" viewBox="0 0 60 60" aria-hidden="true"><circle cx="30" cy="30" r="29" fill="var(--tint)"/><path d="M17 31l9 9 18-20" fill="none" stroke="var(--btn)" stroke-width="5"/></svg>';
   function drawDone(r) {
-    st.done = r.code; st.answers = {}; st.file = null;
+    st.done = r.code; st.tryId = ''; st.answers = {}; st.file = null;
     app.innerHTML = `<div class="sheet">${tick}<h1 tabindex="-1">Đã nhận hồ sơ của bạn</h1><p>Bộ phận Tuyển dụng sẽ gọi theo số điện thoại bạn đã khai nếu hồ sơ phù hợp.</p><p class="code">Mã hồ sơ của bạn<b>${h(r.code)}</b></p><div class="bt"><button type="button" class="plain" data-do="copy">Chép mã</button><button type="button" class="go" data-do="image">Lưu ảnh mã</button></div><p>Giữ mã này. Bạn cần mã và số điện thoại để xem, sửa hoặc xoá hồ sơ.${r.email ? ` Mã cũng được gửi tới ${h(r.email)}.` : ''}</p><p><a href="/ung-tuyen/ho-so">Xem, sửa hoặc xoá hồ sơ đã gửi</a></p></div>`;
     scrollTo(0, 0); $('h1', app).focus();
   }
@@ -119,7 +124,7 @@
     e.preventDefault(); const f = e.target;
     if (f.id === 'apply') { if (st.preview) return; keepAnswers(); if (precheck()) { drawForm(); askConsent(); } else { drawForm('Vui lòng kiểm tra lại các mục được đánh dấu.'); markErrors(true); } }
     if (f.id === 'find') busy(f, async () => { me.login = { code: f.code.value.trim(), phone: f.phone.value.trim() }; try { me.data = await call('/me', me.login); me.pick = ''; drawMe(); } catch (err) { drawFind(err.message); } });
-    if (f.id === 'lost') busy(f, async () => { const v = read(f, [{ id: 'name' }, { id: 'phone' }, { id: 'want', type: 'choice' }]); try { const r = await call('/lost', { ...v, want: v.want === 'Xoá hồ sơ' ? 'ERASE' : 'WITHDRAW' }); me.view = 'lostDone'; sheet(`${tick}<h1>Đã nhận yêu cầu</h1><p class="code">Mã yêu cầu: ${h(r.code)}<br>Liên hệ trước: ${day(r.due)}</p><p>Tuyển dụng sẽ gọi vào số bạn đã dùng khi ứng tuyển để xác minh, sau đó mới xử lý hồ sơ.</p>`); } catch (err) { drawLost(err.message, v); } });
+    if (f.id === 'lost') busy(f, async () => { const v = read(f, [{ id: 'name' }, { id: 'phone' }, { id: 'want', type: 'choice' }]); try { const r = await call('/lost', { ...v, want: v.want === 'Xoá hồ sơ' ? 'ERASE' : 'WITHDRAW' }); me.view = 'lostDone'; sheet(`${tick}<h1>Đã nhận yêu cầu</h1><p>Nếu số điện thoại này có hồ sơ ứng tuyển, Tuyển dụng sẽ gọi vào chính số đó trong ${r.days} ngày để xác minh, sau đó mới xử lý hồ sơ.</p>`); } catch (err) { drawLost(err.message, v); } });
     if (f.id === 'act') { if (me.pick === 'EDIT') { me.answers = { ...me.data.answers }; me.file = null; return drawEdit(); } if (!$('#sure').checked) return drawMe('Vui lòng tích ô xác nhận trước khi gửi.'); busy(f, async () => { try { me.data = await call('/me/request', { ...me.login, kind: me.pick, confirm: true }); me.pick = ''; drawMe(); } catch (err) { drawMe(err.message); } }); }
     if (f.id === 'edit') busy(f, async () => {
       Object.assign(me.answers, read(f, me.data.fields)); const body = new FormData(); body.append('data', JSON.stringify({ ...me.login, answers: me.answers })); if (me.file) body.append('cv', me.file);
@@ -136,7 +141,7 @@
   });
   document.addEventListener('input', (e) => { const t = e.target; if (!('day' in t.dataset) || e.inputType?.startsWith('delete') || t.selectionStart !== t.value.length) return; const m = /^(\d{2})(\/?)(\d{0,2})(\/?)(\d{0,4})$/.exec(t.value); if (m) t.value = m[1] + '/' + (m[3].length === 2 ? `${m[3]}/${m[5]}` : m[3]); });
   document.addEventListener('keydown', (e) => {
-    if (!dialog.firstChild) return; if (e.key === 'Escape' && !$('[data-do=back]', dialog).disabled) return closeDialog(); if (e.key !== 'Tab') return;
+    if (!dialog.firstChild || $('#captcha').firstChild) return; if (e.key === 'Escape' && !$('[data-do=back]', dialog).disabled) return closeDialog(); if (e.key !== 'Tab') return;
     const all = [...dialog.querySelectorAll('.law,input,button:not(:disabled)')], i = all.indexOf(document.activeElement); if (e.shiftKey ? i <= 0 : i === all.length - 1) { e.preventDefault(); all[e.shiftKey ? all.length - 1 : 0].focus(); }
   });
 

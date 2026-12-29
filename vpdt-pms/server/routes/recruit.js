@@ -5,7 +5,7 @@ const uploadRateLimiter = require('../lib/uploadRateLimiter'), { verifyFileSigna
 const { requireAuth, blockIfMustChangePassword } = require('../lib/auth');
 const { canManageRecruitment } = require('../lib/recordActions');
 const { hasModuleAccessServer } = require('../lib/recordViewScope');
-const { assertPayloadFileUrlsOwnedByUser } = require('../lib/uploadedFiles');
+const { getFileUrlOwners } = require('../lib/uploadedFiles');
 const { insertSystemLog } = require('../lib/systemLogStore');
 const { sendCatchError } = require('../lib/errorResponse');
 const { HttpError } = require('../lib/httpErrors');
@@ -25,8 +25,8 @@ const idOf = (req) => Number(req.params.id), who = (u) => ({ by: u.username, byN
 const APP_LIMIT = 5000;
 
 router.get('/summary', wrap('/summary', async (req, res) => {
-  const [apps, reqs, config] = await Promise.all([store.list('application', { status: ['NEW'], limit: APP_LIMIT }), store.list('request', { status: ['WAIT', 'VERIFY'], limit: 1000 }), S.config()]);
-  res.json({ newApps: apps.length, openRequests: reqs.length, config, canLog: canLog(req.freshUser) });
+  const [apps, reqs, config] = await Promise.all([store.count('application', 'NEW'), Promise.all([store.count('request', 'WAIT'), store.count('request', 'VERIFY')]), S.config()]);
+  res.json({ newApps: apps, openRequests: reqs[0] + reqs[1], config, canLog: canLog(req.freshUser) });
 }));
 
 // ===== Ứng viên tự ứng tuyển =====
@@ -35,13 +35,14 @@ router.get('/applications', wrap('/applications', async (req, res) => {
   res.json({ rows: rows.slice(0, APP_LIMIT).map(R.staffApp), capped: rows.length > APP_LIMIT });
 }));
 router.post('/applications/:id/status', wrap('/applications/status', async (req, res) => {
-  const { status } = req.body || {}, note = R.clean(req.body?.note, 500), u = req.freshUser; if (!R.STATUS[status]) throw new HttpError(400, 'Trạng thái không hợp lệ');
+  // Trình duyệt chỉ gửi mục vừa đổi; mục không gửi giữ nguyên, để không đè lên ghi chú người khác vừa ghi.
+  const b = req.body || {}, u = req.freshUser; if (b.status !== undefined && !R.STATUS[b.status]) throw new HttpError(400, 'Trạng thái không hợp lệ');
   const app = await store.tx(async (t) => {
     const a = await t.get('application', idOf(req)); if (!a) throw new HttpError(404, 'Không tìm thấy hồ sơ'); if (a.stop) throw new HttpError(409, 'Ứng viên đã yêu cầu dừng sử dụng hồ sơ này, vui lòng tải lại');
-    if (a.status === status && a.note === note) return a;
-    return t.put('application', { ...a, status, note, log: [...a.log, { at: S.now(), ...who(u), from: a.status, to: status, note }].slice(-50) });
+    const status = b.status ?? a.status, note = b.note === undefined ? a.note : R.clean(b.note, 500); if (a.status === status && a.note === note) return a;
+    return t.put('application', { ...a, status, note, rev: (a.rev || 0) + 1, log: [...a.log, { at: S.now(), ...who(u), from: a.status, to: status, note }].slice(-50) });
   });
-  audit(req, 'RECRUIT_STATUS', app.code, `Hồ sơ ${app.code}: ${R.STATUS[status]}`); res.json({ row: R.staffApp(app) });
+  audit(req, 'RECRUIT_STATUS', app.code, `Hồ sơ ${app.code}: ${R.STATUS[app.status]}`); res.json({ row: R.staffApp(app) });
 }));
 const CHECKS = 3;
 const callProof = (b) => { const note = R.clean(b?.note, 500); if (!Array.isArray(b?.checks) || b.checks.length !== CHECKS || !b.checks.every(x => x === true)) throw new HttpError(400, 'Cần tích đủ 3 mục đã xác minh qua điện thoại'); if (!note) throw new HttpError(400, 'Vui lòng ghi chú cuộc gọi'); return note; };
@@ -54,6 +55,8 @@ router.post('/applications/:id/request', wrap('/applications/request', async (re
 // ===== Form =====
 const linkOf = (req, f) => `${mail.publicBase(req)}/ung-tuyen/${f.code}`;
 const formView = (req, f, n, policy) => ({ ...f, link: linkOf(req, f), count: n || 0, accepting: R.isAccepting(f), missing: R.openErrors(f, policy) });
+// Ảnh đầu trang sẽ ra internet: phải đúng là file do chính người này tải lên, không nhận file cũ không rõ chủ.
+const assertHero = async (url, user) => { if (url && (await getFileUrlOwners([url])).get(url) !== user.username) throw new HttpError(403, 'Không xác định được người tải ảnh đầu trang. Vui lòng tải ảnh lên lại.'); };
 const oneForm = async (req, f) => formView(req, f, (await store.countByForm()).get(String(f.id)), await S.activePolicy());
 router.get('/forms', wrap('/forms', async (req, res) => {
   const [rows, counts, policy] = await Promise.all([store.list('form', { limit: 1000 }), store.countByForm(), S.activePolicy()]);
@@ -65,12 +68,12 @@ async function newForm(t, f, u) {
   return t.insert('form', { ...f, code, status: 'DRAFT', rev: 1, createdAt: S.now(), ...who(u) });
 }
 router.post('/forms', wrap('/forms', async (req, res) => {
-  const f = R.cleanForm(req.body); await assertPayloadFileUrlsOwnedByUser({ heroUrl: f.heroUrl }, req.freshUser);
+  const f = R.cleanForm(req.body); await assertHero(f.heroUrl, req.freshUser);
   const out = await store.tx((t) => newForm(t, f, req.freshUser)); audit(req, 'RECRUIT_FORM_CREATE', out.code, `Tạo form tuyển dụng ${out.name}`); res.json({ form: await oneForm(req, out) });
 }));
 router.put('/forms/:id', wrap('/forms', async (req, res) => {
   const old = await store.getById('form', idOf(req)); if (!old) throw new HttpError(404, 'Không tìm thấy form');
-  if (req.body?.heroUrl && req.body.heroUrl !== old.heroUrl) await assertPayloadFileUrlsOwnedByUser({ heroUrl: req.body.heroUrl }, req.freshUser);
+  if (req.body?.heroUrl && req.body.heroUrl !== old.heroUrl) await assertHero(String(req.body.heroUrl), req.freshUser);
   const policy = await S.activePolicy();
   const out = await store.tx(async (t) => {
     const cur = await t.get('form', old.id); if (req.body?.rev !== cur.rev) throw new HttpError(409, 'Form này vừa được người khác sửa. Vui lòng tải lại trước khi lưu.');
@@ -96,7 +99,7 @@ router.post('/forms/:id/:act(open|close)', wrap('/forms/open', async (req, res) 
 router.get('/forms/:id/qr', wrap('/forms/qr', async (req, res) => { const f = await store.getById('form', idOf(req)); if (!f) throw new HttpError(404, 'Không tìm thấy form'); res.json({ link: linkOf(req, f), qr: await QRCode.toDataURL(linkOf(req, f), { width: 640, margin: 2 }) }); }));
 
 // ===== Yêu cầu của ứng viên =====
-router.get('/requests', wrap('/requests', async (req, res) => { res.json({ rows: await store.list('request', { limit: 2000 }), config: await S.config(), today: R.vnDay() }); }));
+router.get('/requests', wrap('/requests', async (req, res) => { const [open, done] = await Promise.all([store.list('request', { status: ['WAIT', 'VERIFY'], limit: 2000, oldest: true }), store.list('request', { status: ['DONE', 'REJECTED'], limit: 1000 })]); res.json({ rows: [...open, ...done], config: await S.config(), today: R.vnDay() }); }));
 // Chi tiết để đối chiếu: hồ sơ của yêu cầu, hoặc các hồ sơ cùng số điện thoại khi ứng viên mất mã.
 router.get('/requests/:id', wrap('/requests', async (req, res) => {
   const r = await store.getById('request', idOf(req)); if (!r) throw new HttpError(404, 'Không tìm thấy yêu cầu');

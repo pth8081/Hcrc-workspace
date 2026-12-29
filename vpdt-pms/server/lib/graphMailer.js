@@ -75,7 +75,7 @@ async function sendOneViaGraph({ accessToken, senderMailbox, to, subject, text, 
 // Gửi tới NHIỀU người nhận — gửi RIÊNG từng người (khớp đúng ngữ nghĩa sent/failed của
 // lib/mailer.js#sendMail() ở luồng SMTP, để 1 địa chỉ sai không làm rớt cả loạt người nhận hợp lệ khác
 // trong cùng 1 lượt gửi thông báo).
-async function sendMailViaGraph({ tenantId, clientId, clientSecret, senderMailbox, to, subject, text, html, attachments }) {
+async function sendMailViaGraph({ tenantId, clientId, clientSecret, senderMailbox, to, subject, text, html, attachments, privateRecipient }) {
   const recipients = (Array.isArray(to) ? to : [to]).map(a => (a || '').trim()).filter(Boolean);
   const sent = [];
   const failed = [];
@@ -96,7 +96,7 @@ async function sendMailViaGraph({ tenantId, clientId, clientSecret, senderMailbo
       await sendOneViaGraph({ accessToken, senderMailbox, to: addr, subject, text, html, attachments });
       sent.push(addr);
     } catch (err) {
-      console.error(`⛔ Gửi email (Graph API) tới ${addr} thất bại:`, err.message);
+      console.error(privateRecipient ? '⛔ Gửi email (Graph API) tới người ngoài công ty thất bại' : `⛔ Gửi email (Graph API) tới ${addr} thất bại:`, privateRecipient ? (err.code || '') : err.message);
       lastErrorMessage = err.message;
       failed.push(addr);
     }
