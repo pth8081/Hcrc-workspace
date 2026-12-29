@@ -34,7 +34,7 @@ const root = path.join(__dirname, '..');
     // Lưu kết quả lỗi mãi: gửi tối đa 3 lần rồi thôi, không giữ email; hai tiến trình cùng chạy chỉ một bên gửi; một yêu cầu lỗi không chặn yêu cầu khác.
     const st = require('../lib/recruitStore'), t0 = Date.now(); await tx(async (t) => t.put('request', { ...(await t.get('request', q.id)), mail: undefined, notify: { email: 'ba@example.com', hadCv: false, claimedAt: new Date(t0).toISOString(), tries: 1 } })); const m0 = w.mails.length;
     await Promise.all([S.finishLeftovers(t0 + 11 * 60e3), S.finishLeftovers(t0 + 11 * 60e3)]); assertEqual(w.mails.length - m0, 1); const put = (o) => tx(async (t) => t.put('request', { ...(await t.get('request', q.id)), ...o })); await put({ mail: undefined, notify: { email: 'ba@example.com', hadCv: false, claimedAt: new Date(t0).toISOString(), tries: 1 } });
-    const keep = console.error; console.error = () => {}; for (let h = 1; h <= 5; h++) { let k = 0; st.tx = (f) => (++k === 2 ? Promise.reject(new Error('lỗi lưu')) : tx(f)); await S.finishLeftovers(t0 + h * 3600e3); } st.tx = tx; console.error = keep; assertEqual([w.mails.length - m0, row().mail, row().notify].join(), '3,FAILED,'); assert(!JSON.stringify(w.db.rows).includes('ba@'));
+    const keep = console.error; console.error = () => {}; for (let h = 1; h <= 5; h++) { let k = 0; st.tx = (f) => (++k === 2 ? Promise.reject(new Error('lỗi lưu')) : tx(f)); await S.finishLeftovers(t0 + h * 3600e3); } st.tx = tx; console.error = keep; assertEqual([w.mails.length - m0, row().mail, row().notify].join(), '3,UNSURE,'); assert(!JSON.stringify(w.db.rows).includes('ba@'));
   });
   await run.run('File CV chưa xoá được thì email không nói là đã xoá', async () => {
     w.referrals = [ref(51, '0900000251', { candidateEmail: 'a51@example.com', cvFileUrl: '/uploads/chung.pdf' }), ref(52, '0900000252', { cvFileUrl: '/uploads/chung.pdf' })]; const erase = async (id) => { const q = (await hr('POST', `/referrals/${id}/request`, { kind: 'ERASE', checks: [true, true, true], note: 'Gọi' })).row; return hr('POST', `/requests/${q.id}/erase`, { confirm: true }); };
@@ -60,6 +60,10 @@ const root = path.join(__dirname, '..');
   });
   await run.run('Nhật ký: thông tin không phải chữ thì trả 400', async () => {
     const h = require('../routes/systemLog').stack.find(l => l.route?.path === '/' && l.route.methods.post).route.stack[0].handle; for (const k of ['module', 'actionType', 'description', 'status', 'target']) { let code = 0; await h({ body: { module: 'HR', actionType: 'ABC', description: 'x', [k]: { toString: 1 } }, freshUser: NV }, { status(c) { code = c; return this; }, json() {} }); assertEqual(code, 400, k); }
+  });
+  await run.run('Số điện thoại sau khi xoá chỉ còn 3 số cuối; hồ sơ đã che kiểu cũ vẫn tra cứu được và không lộ 4 số đầu', async () => {
+    const R = require('../lib/recruit'); for (const x of ['0912345678', '+84 912 345 678', '0912 *** 678', '*** *** 678', '0912345678 / 0900000001']) assertEqual(R.maskPhone(x), '*** *** 678', x); assertEqual(R.maskPhone('gọi Lan'), ''); assertEqual(R.maskPhone(''), '');
+    const { secret, ...k } = R.newSecret(), a = { ...k, stop: 'ERASED', phoneMask: '0912 *** 678' }; assertEqual([R.isOwner(a, secret, '0912345678'), R.isOwner(a, secret, '0912345679'), R.isOwner(a, 'SAI1', '0912345678'), R.isOwner({ ...a, phoneMask: '' }, secret, '0912345678')].join(), 'true,false,false,false');
   });
   run.summary(); setTimeout(() => process.exit(process.exitCode || 0), 50);
 })();

@@ -108,7 +108,7 @@ async function owned(req, b) {
 }
 async function mineView(app) {
   const reqs = (await store.list('request', { ref: app.code })).map(r => ({ code: r.code, kind: r.kind, status: r.status, at: r.at, due: r.due, doneAt: r.doneAt, reason: r.reason }));
-  if (app.stop === 'ERASED') return { code: app.code, stop: 'ERASED', erasedAt: app.erasedAt, phone: app.phoneMask, requests: reqs };
+  if (app.stop === 'ERASED') return { code: app.code, stop: 'ERASED', erasedAt: app.erasedAt, phone: R.maskPhone(app.phoneMask), requests: reqs };
   const form = await store.getById('form', app.formId), known = new Set(app.fields.map(f => f.id));
   const fields = R.fieldsOf(form).filter(f => known.has(f.id)).map(({ id, label, type, required, hint, options, wide }) => ({ id, label, type, required, hint, options: options && app.answers[id] && !options.includes(app.answers[id]) ? [app.answers[id], ...options] : options, wide: !!wide }));
   return { code: app.code, stop: app.stop || null, name: app.name, phone: app.phone, position: app.answers.position, area: app.answers.area, createdAt: app.createdAt, mode: app.mode, cv: app.cv ? { name: app.cv.name, size: app.cv.size } : null, answers: app.answers, fields, email: R.maskEmail(app.answers.email), color: form?.color, requests: reqs };

@@ -75,10 +75,11 @@ async function eraseNow(requestId, user) {
 async function finishLeftovers(nowMs = Date.now()) {
   const waiting = (r) => r?.notify && nowMs - Date.parse(r.notify.claimedAt || r.doneAt) > 10 * 60e3; let n = 0;
   for (const { id, code } of (await store.list('request', { status: ['DONE'], limit: 1000 })).filter(waiting)) try {
-    // Nhận việc trước khi gửi để hai tiến trình không cùng gửi. Quá 3 lần thì thôi: bỏ địa chỉ email, ghi là chưa báo được để Tuyển dụng nhắn thay.
+    // Nhận việc trước khi gửi để hai tiến trình không cùng gửi. Quá 3 lần thì thôi: bỏ địa chỉ email, ghi là chưa chắc đã báo được.
+    const seen = await store.getById('request', id), cvLeft = seen?.notify?.tries >= 3 && (seen.notify.cvLeft || !(await dropCv(seen.notify.cv)));
     const r = await store.tx(async (t) => {
       const cur = await t.get('request', id); if (!waiting(cur)) return null; const { notify, ...x } = cur;
-      if (notify.tries >= 3) { await t.put('request', { ...x, mail: x.mail || 'FAILED', cvLeft: notify.cvLeft || !!notify.cv }); return null; }
+      if (notify.tries >= 3) { await t.put('request', { ...x, mail: x.mail || (notify.email ? 'UNSURE' : 'NONE'), cvLeft: !!cvLeft }); return null; }
       return t.put('request', { ...cur, notify: { ...notify, tries: (notify.tries || 1) + 1, claimedAt: new Date(nowMs).toISOString() } });
     });
     if (r) { await finishErase(r); n++; }

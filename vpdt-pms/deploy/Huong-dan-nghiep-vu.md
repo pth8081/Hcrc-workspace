@@ -15836,6 +15836,13 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.56 — Sau khi xoá hồ sơ ứng viên chỉ giữ 3 số cuối điện thoại
+
+- **Bằng chứng đã xoá** giữ số điện thoại dạng `*** *** 345`, trước đây là `0912 *** 345`. Áp dụng cho hồ sơ tự ứng tuyển và hồ sơ do nhân viên giới thiệu.
+- Ứng viên vẫn tra cứu được yêu cầu xoá bằng mã hồ sơ và số điện thoại. Hồ sơ đã xoá từ bản trước vẫn tra cứu được, trang công khai hiện dạng mới.
+- Biên bản xoá ghi "Chưa chắc email đã tới" khi máy chủ lưu kết quả lỗi nhiều lần, thay vì ghi là email lỗi.
+- **Triển khai**: copy code, `pm2 restart`. Không cần SQL mới, không đổi `.env`.
+
 ## v33.55 — Vá trước khi mở form tuyển dụng ra internet
 
 - **Yêu Cầu Của Ứng Viên**: yêu cầu có nội dung lạ gửi từ trang công khai bị từ chối, không còn làm hỏng danh sách của Tuyển dụng.
