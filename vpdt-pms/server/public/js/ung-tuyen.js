@@ -79,7 +79,9 @@
     <div class="bt"><button type="button" class="plain" data-do="back">Quay lại</button><button type="button" class="go" id="send" data-do="send" disabled>Đồng ý và gửi</button></div>`, 'Bảo vệ dữ liệu cá nhân');
   }
   async function send() {
-    const btn = $('#send'); st.tryId ||= [...crypto.getRandomValues(new Uint8Array(16))].map(x => x.toString(16).padStart(2, '0')).join(''); if (btn.disabled || !$('#agree').checked) return; btn.disabled = true; btn.textContent = 'Đang gửi…'; $('[data-do=back]', dialog).disabled = true;
+    const btn = $('#send'); if (btn.disabled || !$('#agree').checked) return; btn.disabled = true; btn.textContent = 'Đang gửi…'; $('[data-do=back]', dialog).disabled = true;
+    // Mất mạng rồi gửi lại y nguyên thì máy chủ trả mã đã cấp; đổi bất cứ gì thì là lần gửi mới.
+    const now = JSON.stringify([st.mode, st.answers, $('#keep').checked, st.mode === 'cv' && [st.file.name, st.file.size, st.file.lastModified]]); if (st.trySig !== now) { st.trySig = now; st.tryId = [...crypto.getRandomValues(new Uint8Array(16))].map(x => x.toString(16).padStart(2, '0')).join(''); }
     const body = new FormData(); body.append('data', JSON.stringify({ tryId: st.tryId, mode: st.mode, answers: st.answers, agree: true, keep: $('#keep').checked, policyNo: st.policy.no, website: $('[name=website]')?.value || '' })); if (st.mode === 'cv') body.append('cv', st.file);
     try { const r = await call(`/form/${encodeURIComponent(slug)}/apply`, body); closeDialog(); drawDone(r); } catch (err) {
       if (err.fields) { st.errors = err.fields; closeDialog(); drawForm(err.message); markErrors(true); return; }
@@ -88,7 +90,7 @@
   }
   const tick = '<svg class="tick" viewBox="0 0 60 60" aria-hidden="true"><circle cx="30" cy="30" r="29" fill="var(--tint)"/><path d="M17 31l9 9 18-20" fill="none" stroke="var(--btn)" stroke-width="5"/></svg>';
   function drawDone(r) {
-    st.done = r.code; st.tryId = ''; st.answers = {}; st.file = null;
+    st.done = r.code; st.trySig = ''; st.answers = {}; st.file = null;
     app.innerHTML = `<div class="sheet">${tick}<h1 tabindex="-1">Đã nhận hồ sơ của bạn</h1><p>Bộ phận Tuyển dụng sẽ gọi theo số điện thoại bạn đã khai nếu hồ sơ phù hợp.</p><p class="code">Mã hồ sơ của bạn<b>${h(r.code)}</b></p><div class="bt"><button type="button" class="plain" data-do="copy">Chép mã</button><button type="button" class="go" data-do="image">Lưu ảnh mã</button></div><p>Giữ mã này. Bạn cần mã và số điện thoại để xem, sửa hoặc xoá hồ sơ.${r.email ? ` Mã cũng được gửi tới ${h(r.email)}.` : ''}</p><p><a href="/ung-tuyen/ho-so">Xem, sửa hoặc xoá hồ sơ đã gửi</a></p></div>`;
     scrollTo(0, 0); $('h1', app).focus();
   }

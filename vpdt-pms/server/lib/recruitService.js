@@ -53,7 +53,7 @@ async function eraseNow(requestId, user) {
     for (const x of await t.byRef('request', app.code)) { const y = R.eraseRequest(x, app.phone); if (x.id === requestId) mine = Object.assign(y, { status: 'DONE', doneAt: at, by: user.username, byName: user.name || user.username, hadCv: !!cv }); await t.put('request', y); }
     await t.put('application', R.eraseApp(app, user, at));
     // Yêu cầu "mất mã" cùng số chưa gắn hồ sơ nào: người này không còn hồ sơ nào khác thì khép lại và xoá luôn tên, số điện thoại.
-    if (!(await t.byPhone('application', app.phone)).length) for (const x of (await t.byPhone('request', app.phone)).filter(x => !x.ref)) await t.put('request', { ...R.eraseRequest(x, app.phone), ...(x.status === 'VERIFY' && { status: 'REJECTED', reason: `Hồ sơ đã được xoá theo yêu cầu ${mine.code}`, doneAt: at, by: user.username, byName: user.name || user.username }) });
+    for (const phone of [app.phone, ...(app.oldPhones || [])]) if (!(await t.byPhone('application', phone)).length) for (const x of (await t.byPhone('request', phone)).filter(x => !x.ref)) await t.put('request', { ...R.eraseRequest(x, phone), ...(x.status === 'VERIFY' && { status: 'REJECTED', reason: `Hồ sơ đã được xoá theo yêu cầu ${mine.code}`, doneAt: at, by: user.username, byName: user.name || user.username }) });
     return mine;
   });
   const cvGone = await dropCv(cv);

@@ -75,10 +75,10 @@ function drawRcrAppList() {
 }
 // Chỉ gửi mục vừa đổi và chỉ sửa đúng dòng đó trên màn hình: vẽ lại cả bảng sẽ cắt chữ đang gõ ở dòng khác.
 async function rcrSaveApp(id, change) {
-  const a = rcr.apps.find(x => x.id === id); if (!a) return; const me = rcr;
-  try { const d = await rcrApi(`/applications/${id}/status`, 'POST', change); if ((d.row.rev || 0) >= (a.rev || 0)) Object.assign(a, d.row); if (rcr !== me) return; rcrSay(true, `Đã lưu ${a.code}: ${RCR_STATUS[a.status][0]}.`); loadRcrSummary(); } catch (err) { if (rcr !== me) return; rcrSay(false, err.message); if (err.status === 409 || err.status === 404) return loadRcrTab(); }
+  const a = rcr.apps.find(x => x.id === id); if (!a) return; const me = rcr; let failed = false; // lưu lỗi thì giữ nguyên chữ vừa gõ để bấm lại
+  try { const d = await rcrApi(`/applications/${id}/status`, 'POST', change); if ((d.row.rev || 0) >= (a.rev || 0)) Object.assign(a, d.row); if (rcr !== me) return; rcrSay(true, `Đã lưu ${a.code}: ${RCR_STATUS[a.status][0]}.`); loadRcrSummary(); } catch (err) { if (rcr !== me) return; rcrSay(false, `Chưa lưu được: ${err.message}`); if (err.status === 409 || err.status === 404) return loadRcrTab(); failed = true; }
   const row = document.querySelector(`#rcrAppTable tr[data-id="${id}"]`), sel = row?.querySelector('select'), note = row?.querySelector('input');
-  if (sel) { sel.value = a.status; sel.className = rcrStatusClass(a.status); } if (note && document.activeElement !== note) note.value = a.note; if (rcr.open === id && !rcrEl('rcrEraseBox')?.innerHTML) drawRcrDetail();
+  if (sel) { sel.value = a.status; sel.className = rcrStatusClass(a.status); } if (note && !failed && document.activeElement !== note) note.value = a.note; if (rcr.open === id && !rcrEl('rcrEraseBox')?.innerHTML) drawRcrDetail();
 }
 const rcrStatusClass = (s) => `rounded-full px-2 py-1 font-semibold border border-transparent ${RCR_STATUS[s][1]}`;
 function saveRcrStatus(id, status) { return rcrSaveApp(id, { status }); }

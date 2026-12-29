@@ -20,8 +20,12 @@ const wrap = (label, fn) => async (req, res) => {
 const MIN = 60e3, DAY = 24 * 60 * MIN, keyOf = (s) => crypto.createHash('sha256').update(s).digest('hex').slice(0, 40); // không để email, số điện thoại nằm trong tên bộ đếm
 // Lượng gửi bất thường thì hỏi mã số trước khi nhận tiếp. Trình duyệt gửi lại kèm ?c=<id>&a=<mã>.
 async function askHuman(req) {
-  if (req.query.c && await verifyCaptcha(String(req.query.c), String(req.query.a || ''))) return;
+  if (req.human) return; if (req.query.c && await verifyCaptcha(String(req.query.c), String(req.query.a || ''))) { req.human = true; return; } // mỗi mã chỉ dùng một lần nên phải nhớ trong cùng yêu cầu
   const { captchaId, svg } = await generateCaptcha(); throw Object.assign(new HttpError(428, req.query.c ? 'Mã kiểm tra chưa đúng, vui lòng nhập mã mới' : 'Vui lòng nhập mã kiểm tra'), { captcha: { id: captchaId, svg } });
+}
+// Còn dưới 1 GB trống thì không nhận file, để hệ thống nội bộ không bị đầy đĩa. Không khai độ dài thì coi như có file.
+async function roomForFile(req) {
+  const n = Number(req.get('content-length')); if (n && n <= 300 * 1024) return; const d = await fs.promises.statfs(S.UPLOAD_DIR); if (d.bavail * d.bsize < 1024 ** 3) throw new HttpError(503, 'Tạm thời chưa nhận được file CV. Vui lòng thử lại sau hoặc chọn "Điền thông tin".');
 }
 const openForm = async (slug) => { const f = R.RESERVED_SLUG.has(slug) ? null : await store.getByCode('form', String(slug || '').slice(0, 80)); return f && f.status !== 'DRAFT' ? f : null; };
 
@@ -56,16 +60,16 @@ const bodyOf = (req) => { try { const b = JSON.parse(req.body?.data || ''); if (
 const flat = (answers) => ({ name: answers.name, phone: answers.phone });
 
 // Ngày hội tuyển dụng có thể nhiều người dùng chung một mạng nên để hạn mức rộng tay.
-router.post('/form/:slug/apply', limit(10, 60, 'Mạng này vừa gửi quá nhiều hồ sơ. Vui lòng thử lại sau ít phút.'), wrap('nhận hồ sơ', async (req, res) => {
+router.post('/form/:slug/apply', limit(10, 400, 'Mạng này vừa gửi quá nhiều hồ sơ. Vui lòng thử lại sau ít phút.'), wrap('nhận hồ sơ', async (req, res) => {
   try {
     // Kiểm form, hạn mức và chỗ trống trên đĩa trước khi nhận file.
     const [f, policy] = await Promise.all([openForm(req.params.slug), S.activePolicy()]);
     if (!f) throw new HttpError(404, 'Không tìm thấy trang ứng tuyển này');
     if (!R.isAccepting(f) || !policy) throw new HttpError(409, 'Đợt tuyển này vừa kết thúc nhận hồ sơ');
-    const [mine, everyone] = await Promise.all([bumpToken(`recruit-apply:${req.ip}`, 10 * MIN), bumpToken('recruit-apply', 60 * MIN)]);
-    if (mine > 60) throw new HttpError(429, 'Mạng này vừa gửi quá nhiều hồ sơ. Vui lòng thử lại sau ít phút.'); if (mine > 10 || everyone > 300) await askHuman(req);
-    if (Number(req.get('content-length')) > 300 * 1024) { const d = await fs.promises.statfs(S.UPLOAD_DIR); if (d.bavail * d.bsize < 1024 ** 3) throw new HttpError(503, 'Tạm thời chưa nhận được file CV. Vui lòng chọn "Điền thông tin".'); }
-    await intake(req); const b = bodyOf(req), tryKey = /^[a-z0-9-]{16,64}$/i.test(b.tryId || '') ? `recruit-done:${b.tryId}` : '';
+    // Hỏi mã kiểm tra trước rồi mới đếm: lần bị hỏi mã không tính vào trần. Trần để rộng cho ngày hội tuyển dụng dùng chung một mạng.
+    const mine = `recruit-apply:${req.ip}`, all = 'recruit-apply'; if (Number(await peekToken(mine)) >= 10 || Number(await peekToken(all)) >= 300) await askHuman(req);
+    const [n] = await Promise.all([bumpToken(mine, 10 * MIN), bumpToken(all, 60 * MIN)]); if (n > 150) throw new HttpError(429, 'Mạng này vừa gửi quá nhiều hồ sơ. Vui lòng thử lại sau ít phút.');
+    await roomForFile(req); await intake(req); const b = bodyOf(req), tryKey = /^[a-z0-9-]{16,64}$/i.test(b.tryId || '') ? `recruit-done:${b.tryId}` : '';
     if (tryKey) { const done = await peekToken(tryKey); if (done) { drop(req); return res.json(done); } } // lần trước đã nhận nhưng ứng viên mất mạng nên chưa thấy mã
     const mode = b.mode === 'cv' ? 'cv' : 'form'; if (!f.modes[mode]) throw new HttpError(400, 'Cách ứng tuyển này đang tắt');
     const fields = R.fieldsOf(f), answers = R.cleanAnswers(fields, b.answers, mode);
@@ -73,7 +77,7 @@ router.post('/form/:slug/apply', limit(10, 60, 'Mạng này vừa gửi quá nhi
     if (b.agree !== true) throw new HttpError(400, 'Bạn cần đồng ý với nội dung bảo vệ dữ liệu cá nhân');
     if (Number(b.policyNo) !== policy.no) throw new HttpError(409, 'Nội dung bảo vệ dữ liệu cá nhân vừa được cập nhật. Vui lòng tải lại trang để đọc bản mới.');
     if (b.website) { drop(req); return res.json({ code: 'UV-0000-0000-0000' }); } // ô bẫy: chỉ máy mới điền
-    if (await bumpToken(`recruit-phone:${keyOf(answers.phone)}`, DAY) > 10) throw new HttpError(429, 'Số điện thoại này đã gửi nhiều hồ sơ hôm nay. Vui lòng thử lại ngày mai.');
+    if (await bumpToken(`recruit-phone:${keyOf(answers.phone)}`, DAY) > 10) await askHuman(req); // không chặn hẳn: người lạ có thể gửi bằng số của người khác
     const cv = mode === 'cv' ? await readCv(req) : null; if (!cv) drop(req);
     const { secret, ...lock } = R.newSecret(), at = S.now(), keep = b.keep === true;
     const app = await store.tx(async (t) => {
@@ -113,12 +117,12 @@ router.post('/me', tries, wrap('xem hồ sơ', async (req, res) => { res.json(aw
 router.post('/me/edit', tries, wrap('sửa hồ sơ', async (req, res) => {
   let old = '';
   try {
-    await intake(req); const b = bodyOf(req), found = await owned(req, b), form = await store.getById('form', found.formId); if (found.stop) throw new HttpError(409, 'Hồ sơ này đã dừng xử lý nên không sửa được');
+    await roomForFile(req); await intake(req); const b = bodyOf(req), found = await owned(req, b), form = await store.getById('form', found.formId); if (found.stop) throw new HttpError(409, 'Hồ sơ này đã dừng xử lý nên không sửa được');
     const known = new Set(found.fields.map(f => f.id)), fields = R.fieldsOf(form).filter(f => known.has(f.id)), cv = found.mode === 'cv' ? await readCv(req) : null; if (!cv) drop(req);
     const app = await store.tx(async (t) => {
       const a = await t.get('application', found.id); if (a.stop) throw new HttpError(409, 'Hồ sơ này đã dừng xử lý nên không sửa được');
       const answers = { ...a.answers, ...R.cleanAnswers(fields, b.answers, a.mode, a.answers) }; if (cv) old = a.cv?.url || '';
-      return t.put('application', { ...a, answers, ...flat(answers), cv: cv || a.cv, editedAt: S.now(), log: [...a.log, { at: S.now(), by: 'ỨNG VIÊN', text: 'Ứng viên sửa hồ sơ' }].slice(-50) });
+      return t.put('application', { ...a, answers, ...flat(answers), ...(a.phone !== answers.phone && { oldPhones: [...new Set([...(a.oldPhones || []), a.phone])].slice(-5) }), cv: cv || a.cv, editedAt: S.now(), log: [...a.log, { at: S.now(), by: 'ỨNG VIÊN', text: 'Ứng viên sửa hồ sơ' }].slice(-50) });
     });
     req.file = null; if (old) await S.dropCv(old); res.json(await mineView(app));
   } catch (err) { drop(req); throw err; }
@@ -131,9 +135,10 @@ router.post('/me/request', tries, wrap('gửi yêu cầu', async (req, res) => {
   mail.tellRecruiters(`Ứng viên yêu cầu ${VERB[kind]}: ${r.code}`, kind === 'ERASE' ? `Hồ sơ ${r.ref} đã rời danh sách tuyển dụng. Cần xử lý trước ${R.showDay(r.due)}. Mở Tuyển Dụng, Quản Lý Ứng Viên, Yêu Cầu Của Ứng Viên.` : `Hồ sơ ${r.ref} đã rời danh sách tuyển dụng. Vui lòng không liên hệ ứng viên này nữa.`);
   res.json(await mineView(await store.getById('application', found.id)));
 }));
-router.post('/lost', limit(60, 10, 'Bạn đã gửi nhiều yêu cầu. Vui lòng thử lại sau.'), wrap('mất mã', async (req, res) => {
+router.post('/lost', limit(60, 60, 'Bạn đã gửi nhiều yêu cầu. Vui lòng thử lại sau.'), wrap('mất mã', async (req, res) => {
   const name = R.line(req.body?.name, 100), phone = R.phoneOf(req.body?.phone), want = req.body?.want; if (!R.isName(name) || !phone) throw new HttpError(400, 'Vui lòng điền họ tên và số điện thoại 10 số'); if (!VERB[want]) throw new HttpError(400, 'Vui lòng chọn việc bạn cần');
-  const mine = await bumpToken(`recruit-lost:${req.ip}`, 60 * MIN), everyone = await bumpToken('recruit-lost', 60 * MIN); if (mine > 10) throw new HttpError(429, 'Bạn đã gửi nhiều yêu cầu. Vui lòng thử lại sau.'); if (mine > 3 || everyone > 30) await askHuman(req);
+  const key = `recruit-lost:${req.ip}`; if (Number(await peekToken(key)) >= 3 || Number(await peekToken('recruit-lost')) >= 30) await askHuman(req);
+  const [mine, everyone] = await Promise.all([bumpToken(key, 60 * MIN), bumpToken('recruit-lost', 60 * MIN)]); if (mine > 20) throw new HttpError(429, 'Mạng này đã gửi nhiều yêu cầu. Vui lòng thử lại sau một giờ.');
   const days = (await S.config()).eraseDays;
   const [r, fresh] = await store.tx(async (t) => {
     const dup = (await t.byPhone('request', phone)).find(x => x.status === 'VERIFY' && x.want === want); if (dup) return [await t.put('request', { ...dup, again: [...(dup.again || []), { at: S.now(), name }].slice(-5) }), false];
