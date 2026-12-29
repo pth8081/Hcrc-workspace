@@ -44,12 +44,12 @@
             </div>
             <p id="hacSelfDeadline" class="rounded border p-2 text-xs empty:hidden"></p>
             <div id="hacSelfSummary" class="grid grid-cols-2 md:grid-cols-4 gap-2"></div>
-            <details id="hacSelfCalBox" class="border rounded-lg p-2" open>
-              <summary class="cursor-pointer text-xs font-bold text-gray-700">📅 Lịch công trong tháng</summary>
+            <details id="hacSelfCalBox" class="border rounded-lg p-2 md:p-3" open>
+              <summary class="cursor-pointer text-sm font-bold text-slate-800">📅 Lịch công trong tháng</summary>
               <div id="hacSelfCalendar" class="mt-2 text-xs"></div>
             </details>
             <div id="hacSelfFilter" class="flex flex-wrap gap-2"></div>
-            <div class="overflow-x-auto">
+            <div id="hacSelfBoardBox" class="overflow-x-auto">
               <table class="w-full text-xs">
                 <thead><tr class="border-b bg-gray-50">
                   <th class="p-2 text-left">Ngày</th><th class="p-2 text-left">Ca</th><th class="p-2 text-left">Giờ Đến</th><th class="p-2 text-left">Giờ Về</th>
@@ -59,7 +59,7 @@
               </table>
               <p id="hacSelfAttendanceEmpty" class="text-center text-gray-500 text-xs py-4"></p>
             </div>
-            <p id="hacSelfBoardNote" class="text-[11px] text-gray-600"></p>
+            <p id="hacSelfBoardNote" class="text-xs text-slate-700"></p>
             <div id="hacSelfSendBar"></div>
           </div>
 
