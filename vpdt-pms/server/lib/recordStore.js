@@ -1507,10 +1507,12 @@ async function isFileUrlStillReferenced(pool, fileUrl) {
     // đây là field file ĐẦU TIÊN trên bảng này — thiếu dòng quét này khiến sweepOrphanedUploads()/
     // unlinkUnreferencedUploads() coi MỌI tệp đính kèm hợp đồng là "mồ côi" và xoá vật lý sau 48h dù
     // công việc vẫn còn sống, gây 404 âm thầm cho người dùng.
-    'SELECT TOP 1 1 AS c FROM dbo.OperationWorkItems WHERE Payload LIKE @pat'
+    'SELECT TOP 1 1 AS c FROM dbo.OperationWorkItems WHERE Payload LIKE @pat',
+    // CV ứng viên và ảnh đầu trang form tuyển dụng (v33.52); bảng có thể chưa tạo nếu chưa chạy schema.sql.
+    "IF OBJECT_ID('dbo.RecruitItems', 'U') IS NOT NULL SELECT TOP 1 1 AS c FROM dbo.RecruitItems WHERE Kind IN (N'application', N'form') AND Payload LIKE @pat"
   ];
   const results = await Promise.all(queries.map(q => pool.request().input('pat', sql.NVarChar(sql.MAX), pattern).query(q)));
-  return results.some(r => r.recordset.length > 0);
+  return results.some(r => (r.recordset || []).length > 0);
 }
 
 // Xoá thật các file trên đĩa mà KHÔNG còn bản ghi nào (sống hay trong thùng rác) tham chiếu tới. Mọi

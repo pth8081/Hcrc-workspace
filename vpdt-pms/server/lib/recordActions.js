@@ -7044,7 +7044,8 @@ function confirmRecruitmentJobFilled(payload, user, job) {
   return job;
 }
 
-const RECRUITMENT_REFERRAL_STATUSES = new Set(['NEW', 'CONTACTED', 'HIRED', 'REJECTED']);
+// v33.52: cùng bộ trạng thái với ứng viên tự ứng tuyển (lib/recruit.js); bốn mã cũ giữ nguyên nên hồ sơ cũ không phải chuyển đổi.
+const RECRUITMENT_REFERRAL_STATUSES = new Set(Object.keys(require('./recruit').STATUS));
 
 // Chặn người TỰ giới thiệu ứng viên (referral.referrerUsername) rồi TỰ quyết định luôn trạng thái hồ sơ
 // đó (rà soát chuyên sâu 9/2026, phát hiện #3 — giới thiệu ứng viên mở cho mọi người, không cần quyền

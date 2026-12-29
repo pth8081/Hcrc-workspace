@@ -190,7 +190,8 @@ function buildTransporter({ host, port, encryption, user, pass, allowSelfSigned 
 // attachments (11/2026, đính kèm .docx Biên Bản Họp — xem routes/email.js): mảng tuỳ chọn
 // [{filename, content: Buffer, contentType}], KHÔNG truyền hoặc mảng rỗng = hành vi CŨ 100% ở cả 3
 // phương thức gửi (không nơi gọi nào khác truyền tham số này nên không đổi gì luồng hiện có).
-async function sendMail({ to, subject, text, html, host, port, encryption, user, pass, from, allowSelfSigned, graph, ews, attachments }) {
+// privateRecipient (v33.52): người nhận là ứng viên, không ghi địa chỉ hay lời báo lỗi có địa chỉ vào nhật ký lỗi.
+async function sendMail({ to, subject, text, html, host, port, encryption, user, pass, from, allowSelfSigned, graph, ews, attachments, privateRecipient }) {
   const recipients = (Array.isArray(to) ? to : [to]).map(a => (a || '').trim()).filter(Boolean);
   if (recipients.length === 0) return { sent: [], failed: [], simulated: false };
 
@@ -208,7 +209,7 @@ async function sendMail({ to, subject, text, html, host, port, encryption, user,
     }
     const { sent, failed, lastErrorMessage } = await sendMailViaGraph({
       tenantId: graph.tenantId, clientId: graph.clientId, clientSecret: graph.clientSecret,
-      senderMailbox: graph.senderMailbox, to: recipients, subject, text, html, attachments
+      senderMailbox: graph.senderMailbox, to: recipients, subject, text, html, attachments, privateRecipient
     });
     return { sent, failed, simulated: false, host: 'graph.microsoft.com (Microsoft Graph API)', port: 443, errorMessage: lastErrorMessage };
   }
@@ -225,7 +226,7 @@ async function sendMail({ to, subject, text, html, host, port, encryption, user,
     }
     const { sent, failed, lastErrorMessage } = await sendMailViaEws({
       ewsUrl: ews.ewsUrl, mailboxUser: ews.mailboxUser, mailboxPass: ews.mailboxPass,
-      allowSelfSigned: ews.allowSelfSigned, to: recipients, subject, text, html, attachments
+      allowSelfSigned: ews.allowSelfSigned, to: recipients, subject, text, html, attachments, privateRecipient
     });
     return { sent, failed, simulated: false, host: `${ews.ewsUrl} (Exchange Web Services)`, port: 443, errorMessage: lastErrorMessage };
   }
@@ -257,7 +258,7 @@ async function sendMail({ to, subject, text, html, host, port, encryption, user,
       await transporter.sendMail({ from: fromAddr, to: addr, subject, text, html: html || undefined, attachments: (attachments && attachments.length) ? attachments : undefined });
       sent.push(addr);
     } catch (err) {
-      console.error(`⛔ Gửi email tới ${addr} thất bại:`, err.message);
+      console.error(privateRecipient ? '⛔ Gửi email tới người ngoài công ty thất bại' : `⛔ Gửi email tới ${addr} thất bại:`, privateRecipient ? (err.code || '') : err.message);
       lastErrorMessage = err.message;
       failed.push(addr);
     }

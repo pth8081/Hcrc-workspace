@@ -141,7 +141,7 @@ async function sendOneViaEws({ ewsUrl, mailboxUser, mailboxPass, to, subject, te
 
 // Gửi tới NHIỀU người nhận — gửi RIÊNG từng người (khớp đúng ngữ nghĩa sent/failed của lib/mailer.js ở
 // luồng SMTP/Graph API, để 1 địa chỉ sai không làm rớt cả loạt người nhận hợp lệ khác).
-async function sendMailViaEws({ ewsUrl, mailboxUser, mailboxPass, to, subject, text, html, allowSelfSigned, attachments }) {
+async function sendMailViaEws({ ewsUrl, mailboxUser, mailboxPass, to, subject, text, html, allowSelfSigned, attachments, privateRecipient }) {
   const recipients = (Array.isArray(to) ? to : [to]).map(a => (a || '').trim()).filter(Boolean);
   const sent = [];
   const failed = [];
@@ -151,7 +151,7 @@ async function sendMailViaEws({ ewsUrl, mailboxUser, mailboxPass, to, subject, t
       await sendOneViaEws({ ewsUrl, mailboxUser, mailboxPass, to: addr, subject, text, html, allowSelfSigned, attachments });
       sent.push(addr);
     } catch (err) {
-      console.error(`⛔ Gửi email (EWS) tới ${addr} thất bại:`, err.message);
+      console.error(privateRecipient ? '⛔ Gửi email (EWS) tới người ngoài công ty thất bại' : `⛔ Gửi email (EWS) tới ${addr} thất bại:`, privateRecipient ? (err.code || '') : err.message);
       lastErrorMessage = err.message;
       failed.push(addr);
     }

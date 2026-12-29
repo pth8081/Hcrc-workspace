@@ -626,7 +626,7 @@ const REPORT_MODULE_CONFIGS = {
     getRecords: (dept, from, to) => fetchReportRecords('recruitmentReferrals', dept, from, to,
       () => DB.recruitmentReferrals.filter(r => (!dept || r.dept === dept) && isInDateRange(r.createdAt, from, to))),
     statusOf: r => r.status,
-    statusBuckets: [['NEW', 'Mới', 'bg-gray-500'], ['CONTACTED', 'Đã liên hệ', 'bg-yellow-500'], ['HIRED', 'Đã tuyển', 'bg-green-500'], ['REJECTED', 'Từ chối', 'bg-red-500']]
+    statusBuckets: [['NEW', 'Chưa xử lý', 'bg-gray-500'], ['NO_ANSWER', 'Không nghe máy', 'bg-amber-500'], ['CONTACTED', 'Đã liên hệ', 'bg-yellow-500'], ['INTERVIEW', 'Đã hẹn PV', 'bg-blue-500'], ['HIRED', 'Đã đến nhận việc', 'bg-green-500'], ['REJECTED', 'Không phù hợp', 'bg-red-500'], ['NO_SHOW', 'Không đến PV', 'bg-orange-500'], ['NO_START', 'Không đến nhận việc', 'bg-rose-500']]
   },
   careerPaths: {
     title: '🪜 Báo Cáo Lộ Trình Thăng Tiến (Danh Mục)',

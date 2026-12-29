@@ -25,6 +25,7 @@
 // Các module có khuôn quyền PHẲNG/riêng (Góc Chia Sẻ, bảng giá IT, Báo Cáo Định Kỳ, CV ứng viên, Giấy
 // Phép, Gia Hạn Dịch Vụ CNTT) dùng CHUNG một phép kiểm canView* cho cả 2 mode — vì bản thân các module
 // đó không có khái niệm quyền "tải riêng", ai xem được thì tải được.
+const { canManageRecruitment } = require('./recordActions');
 const { getAllForCollection, getAllForCollectionCached, getAllTrashItemsCached } = require('./recordStore');
 const { getAttendanceWithFiles } = require('./attendanceStore');
 const { queryRoster, getRosterWithFiles } = require('./rosterStore');
@@ -457,6 +458,8 @@ function parseUploadsFileUrl(fileUrl) {
 // của module đã rà quyền" trước, còn việc phủ nốt các collection còn lại cần rà từng module một
 // (mỗi module một khuôn canView* khác nhau) và nên làm ở một lần sửa riêng, có test riêng cho từng cái.
 async function authorizeFileAccess(user, fileUrl, mode) {
+  // CV ứng viên gửi qua form tuyển dụng (v33.52, routes/recruitPublic.js): chỉ Tuyển dụng, kể cả khi hồ sơ không còn.
+  if (/^\/uploads\/rcv-/i.test(fileUrl)) return canManageRecruitment(user) && hasModuleAccessServer(user, 'internalRecruitmentManage');
   const owning = await findOwningRecord(fileUrl);
   if (!owning) {
     // Không khớp bản ghi ĐANG SỐNG nào -> trước khi cho qua theo FAIL-OPEN, phải xét tiếp Thùng Rác:

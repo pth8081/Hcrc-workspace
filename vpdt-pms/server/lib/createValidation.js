@@ -3876,6 +3876,11 @@ const CREATE_MODULE_CONFIGS = {
       });
       if (dup) throw new CreateError(409, `Ứng viên "${candidateName}" đã được giới thiệu cho vị trí này rồi (trùng số điện thoại hoặc email)`);
 
+      // Văn bản bảo vệ dữ liệu cá nhân đang áp dụng (v33.52): người giới thiệu phải đọc và đồng ý; ghi nhật ký ở routes/create.js.
+      const consent = appData?.recruitConsent || payload.consent, policy = appData?.recruitPolicy; delete payload.consent; delete payload.consentCode; delete payload.referralCode;
+      if (policy && consent?.agree !== true) throw new CreateError(400, 'Bạn cần đọc và đồng ý với nội dung bảo vệ dữ liệu cá nhân trước khi gửi');
+      if (policy && Number(consent.policyNo) !== policy.no) throw new CreateError(409, 'Nội dung bảo vệ dữ liệu cá nhân vừa được cập nhật. Vui lòng gửi lại để đọc bản mới.');
+
       payload.jobId = jobId;
       payload.jobTitle = job.title;
       payload.candidateName = candidateName;

@@ -982,8 +982,9 @@ function canManageRecruitmentLocal(user) {
   return !!(user?.perms?.admin || user?.perms?.internalRecruitmentCreate);
 }
 
-const RECRUITMENT_STATUS_LABELS = { NEW: 'Mới', CONTACTED: 'Đã liên hệ', HIRED: 'Đã tuyển', REJECTED: 'Từ chối' };
-const RECRUITMENT_STATUS_COLORS = { NEW: 'bg-gray-100 text-gray-700', CONTACTED: 'bg-blue-100 text-blue-700', HIRED: 'bg-emerald-100 text-emerald-700', REJECTED: 'bg-red-100 text-red-700' };
+// v33.52: cùng bộ trạng thái với ứng viên tự ứng tuyển (RCR_STATUS, module-tuyendung.js; máy chủ: lib/recruit.js).
+const RECRUITMENT_STATUS_LABELS = { NEW: 'Chưa xử lý', NO_ANSWER: 'Không nghe máy', CONTACTED: 'Đã liên hệ', INTERVIEW: 'Đã hẹn PV', HIRED: 'Đã đến nhận việc', REJECTED: 'Không phù hợp', NO_SHOW: 'Không đến PV', NO_START: 'Không đến nhận việc' };
+const RECRUITMENT_STATUS_COLORS = { NEW: 'bg-gray-200 text-gray-800', NO_ANSWER: 'bg-amber-100 text-amber-800', CONTACTED: 'bg-blue-100 text-blue-800', INTERVIEW: 'bg-blue-100 text-blue-800', HIRED: 'bg-green-100 text-green-800', REJECTED: 'bg-red-100 text-red-800', NO_SHOW: 'bg-amber-100 text-amber-800', NO_START: 'bg-red-100 text-red-800' };
 
 // ===== Đợt 2: Bản Tin Tuyển Dụng — 4 trạng thái hiển thị của TIN (khác 4 trạng thái ỨNG VIÊN ở trên) =====
 // 3 trạng thái LƯU (OPEN/FILLED/CLOSED, xem lib/createValidation.js + closeRecruitmentJob()/
@@ -1044,7 +1045,7 @@ function renderRecruitment() {
 
   if (activeRecruitmentTab === 'JOBS') renderRecruitmentJobs();
   else if (activeRecruitmentTab === 'MY_REFERRALS') renderRecruitmentMyReferrals();
-  else if (activeRecruitmentTab === 'MANAGE') renderRecruitmentManage();
+  else if (activeRecruitmentTab === 'MANAGE') { renderRecruitmentManage(); renderRcr(); }
 }
 
 let editingRecruitmentJobId = null;
@@ -1438,6 +1439,7 @@ async function submitRecruitmentReferral(e) {
   const jobId = Number(document.getElementById('rrJobId').value);
   const file = document.getElementById('rrCvFile').files[0];
   if (!file) return alert('Vui lòng tải lên CV của ứng viên!');
+  const consent = await askRecruitConsent(); if (consent === null) return; // v33.52: đọc văn bản bảo vệ dữ liệu cá nhân và đồng ý rồi mới gửi
   let uploaded;
   try {
     uploaded = await uploadFileToServer(file, 'internal');
@@ -1458,7 +1460,8 @@ async function submitRecruitmentReferral(e) {
     candidateNote: document.getElementById('rrCandidateNote').value.trim(),
     cvFileUrl: uploaded.fileUrl,
     cvFileName: uploaded.fileName,
-    customData
+    customData,
+    ...(consent && { consent })
   };
   let newReferral;
   try {
@@ -1521,11 +1524,14 @@ function renderRecruitmentManage() {
   const filterJobId = document.getElementById('recruitmentManageFilterJob').value;
   let list = (DB.recruitmentReferrals || []).slice().sort((a, b) => b.id - a.id);
   if (filterJobId) list = list.filter(r => String(r.jobId) === filterJobId);
+  const filterStatus = document.getElementById('recruitmentManageFilterStatus').value, words = listFindNorm(document.getElementById('recruitmentManageFind').value).split(/\s+/).filter(Boolean);
+  if (filterStatus) list = list.filter(r => r.status === filterStatus);
+  if (words.length) list = list.filter(r => { const t = listFindNorm(`${r.candidateName} ${r.candidatePhone} ${String(r.candidatePhone || '').replace(/\s/g, '')} ${r.candidateEmail || ''} ${r.referrerName || r.referrerUsername}`); return words.every(w => t.includes(w)); });
 
   document.getElementById('paginationContainer_recruitmentManage').innerHTML = buildPaginationBoxHTML('recruitmentManage', 'renderRecruitmentManage');
   const pageItems = paginateList('recruitmentManage', list, 'renderRecruitmentManage', 'ứng viên');
 
-  if (!pageItems.length) { tbody.innerHTML = `<tr><td colspan="7" class="text-center p-4 text-gray-400 italic">Chưa có ứng viên nào được giới thiệu.</td></tr>`; moduleRefreshLastUpdatedLabel('recruitmentLastUpdated', 'internalHub'); return; }
+  if (!pageItems.length) { tbody.innerHTML = `<tr><td colspan="8" class="text-center p-4 text-gray-600">${(DB.recruitmentReferrals || []).length ? 'Không có ứng viên nào khớp.' : 'Chưa có ứng viên nào được giới thiệu.'}</td></tr>`; moduleRefreshLastUpdatedLabel('recruitmentLastUpdated', 'internalHub'); return; }
   tbody.innerHTML = pageItems.map(r => `
     <tr>
       <td class="border p-2">${escapeHtml(r.candidateName)}</td>
@@ -1534,6 +1540,7 @@ function renderRecruitmentManage() {
       <td class="border p-2">${escapeHtml(r.referrerName || r.referrerUsername)}</td>
       <td class="border p-2">${r.cvFileUrl ? `<a href="${escapeHtml(r.cvFileUrl)}" target="_blank" class="text-indigo-600 font-bold hover:underline">📄 Xem CV</a>` : '-'}</td>
       <td class="border p-2"><span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${RECRUITMENT_STATUS_COLORS[r.status] || ''}">${RECRUITMENT_STATUS_LABELS[r.status] || r.status}</span></td>
+      <td class="border p-2">${escapeHtml(r.statusNote || '')}</td>
       <td class="border p-2 text-center">
         <select data-op-change="setRecruitmentReferralStatusUi" data-arg0="${r.id}" data-arg-value="1" class="border p-1 rounded bg-white text-xs">
           ${Object.keys(RECRUITMENT_STATUS_LABELS).map(s => `<option value="${s}" ${s === r.status ? 'selected' : ''}>${RECRUITMENT_STATUS_LABELS[s]}</option>`).join('')}
@@ -1553,7 +1560,7 @@ async function refreshRecruitmentManage() {
 }
 
 function setRecruitmentReferralStatusUi(id, status) {
-  const statusNote = prompt('Ghi chú thêm cho ứng viên (tuỳ chọn, để trống nếu không có):', '') || '';
+  const old = (DB.recruitmentReferrals || []).find(r => r.id === id)?.statusNote || '', answer = prompt('Ghi chú thêm cho ứng viên (tuỳ chọn, để trống nếu không có):', old), statusNote = answer === null ? old : answer; // bấm Huỷ thì giữ ghi chú đang có
   callRecordAction('recruitmentReferrals', id, 'set-status', { status, statusNote }).then(result => {
     const idx = DB.recruitmentReferrals.findIndex(r => r.id === id);
     if (idx >= 0) DB.recruitmentReferrals[idx] = result.item;

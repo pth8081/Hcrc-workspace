@@ -689,6 +689,7 @@ const PERM_KEY_VN_LABELS = {
   "internalNewsCreate": "Truyền Thông Nội Bộ — 📰 Đăng Nhịp Sống HCRC",
   "internalNewsManage": "Truyền Thông Nội Bộ — 📝 Quản Lý Nhịp Sống HCRC (sửa/xoá bài của người khác)",
   "internalPostApprove": "Truyền Thông Nội Bộ — ✅ Duyệt bài \"Góc chia sẻ\" (toàn công ty)",
+  "recruitConsentView": "Truyền Thông Nội Bộ — 🔏 Tuyển Dụng: Xem Nhật Ký Xác Nhận, quản lý văn bản bảo vệ dữ liệu cá nhân",
   "internalRecruitmentCreate": "Truyền Thông Nội Bộ — 💼 Đăng Tuyển dụng (toàn quyền sửa/đóng/ghim/xoá mọi tin)",
   "itManage": "Hỗ Trợ IT — 🛠️ Đội Hỗ Trợ IT (nhận xử lý ticket Hỗ Trợ Yêu Cầu)",
   "itPriceAllowSelfApproveRetail": "Mua Hàng — ⚠️ Cho Phép Tự Duyệt/Tự Xử Lý Đề Xuất Giá Bán Lẻ Do Chính Mình Tạo",
