@@ -290,17 +290,22 @@ function getMyPendingApprovals(user) {
     {
       type: 'payment', typeLabel: '💰 Thanh toán', codeOf: r => r.sourceCode || String(r.id), titleOf: r => r.title,
       submitterOf: r => resolveApprovalHubSubmitter(r, 'createdBy', 'createdByName'),
-      actionsOf: r => [{ label: '✅ Xác nhận', fn: 'approvePaymentRequestAction', args: [r.id], primary: true }]
+      actionsOf: r => [{ label: '✅ Xác nhận', fn: 'approvePaymentRequestAction', args: [r.id], primary: true },
+        { label: '📝 Yêu cầu bổ sung', fn: 'requestPaymentInfoAction', args: [r.id] },
+        { label: '❌ Từ chối', fn: 'rejectPaymentRequestAction', args: [r.id] }]
     }
   );
-  if (canManagePaymentRequestsClient(user)) {
-    (DB.paymentRequests || []).filter(pr => pr.status === 'NEED_INFO').forEach(pr => {
+  {
+    // v33.40: người lập cũng thấy đề nghị của mình khi bị yêu cầu bổ sung hoặc từ chối.
+    const canManagePayments = canManagePaymentRequestsClient(user);
+    (DB.paymentRequests || []).filter(pr => (pr.status === 'NEED_INFO' && canManagePayments)
+      || (['NEED_INFO', 'REJECTED'].includes(pr.status) && pr.createdBy === user.username)).forEach(pr => {
       items.push({
         type: 'payment', typeLabel: '💰 Thanh toán', code: pr.sourceCode || String(pr.id), title: pr.title,
         submitter: resolveApprovalHubSubmitter(pr, 'createdBy', 'createdByName'),
-        dept: pr.dept, stepLabel: '', createdAt: pr.createdAt,
+        dept: pr.dept, stepLabel: pr.status === 'REJECTED' ? '❌ Bị từ chối' : '', createdAt: pr.createdAt,
         statusBadge: approvalHubNeedInfoBadge(),
-        actions: [{ label: '✏️ Sửa & Gửi Lại', fn: 'openEditPaymentRequest', args: [pr.id], primary: true }]
+        actions: [{ label: '✏️ Sửa & Gửi Lại', fn: 'openReturnedPaymentRequest', args: [pr.id], primary: true }]
       });
     });
   }

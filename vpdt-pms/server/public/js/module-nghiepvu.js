@@ -563,8 +563,7 @@ function renderNVVppApprovalFlow() {
 }
 
 // Mua Bán/Sửa Chữa (officeReqs) + Thanh Toán (paymentRequests) — 2 quy trình TÁCH RIÊNG trên cùng 1
-// trang tài liệu, cả 2 đều dept-based + Bước 3 CÓ — nhưng Thanh Toán KHÔNG có nhánh Từ Chối
-// (disallowReject:true, chỉ có NEED_INFO giữ nguyên quyết định, xem MODULE_CONFIGS.paymentRequests).
+// trang tài liệu, cả 2 đều dept-based + Bước 3 CÓ. Từ v33.40 Thanh Toán cũng có nhánh Từ Chối.
 function renderNVOfficeApprovalFlow() {
   const a = renderNVApprovalFlow({
     ariaLabel: 'Quy trình Mua Bán/Sửa Chữa: bước, bước và ai duyệt',
@@ -588,9 +587,10 @@ function renderNVOfficeApprovalFlow() {
       { title: 'BƯỚC 2 · BƯỚC 2', lines: ['Chỉ áp dụng nếu mẫu quy trình đã chọn có ≥2 bước'] },
     ],
     khau3: { title: 'BƯỚC 3 (TUỲ CHỌN)', lines: ['Nhóm Phê Duyệt Cuối', 'Lớp duyệt bổ sung tự chọn, chạy SAU các bước trên'] },
-    khau4: { title: 'BƯỚC 4 — ĐÃ THANH TOÁN', lines: ['Xác nhận đã chi tiền, bắt buộc đính kèm chứng từ — khoá cứng, không sửa/xoá được nữa'] },
+    khau4: { title: 'BƯỚC 4 — ĐÃ THANH TOÁN', lines: ['Người KHÁC người lập xác nhận đã chi, bắt buộc đính kèm chứng từ — khoá cứng, không sửa/xoá được nữa'] },
     branches: [
-      { title: '✉️ CẦN THÔNG TIN THÊM', tone: 'amber', lines: ['Thanh Toán KHÔNG có nhánh Từ Chối — chỉ giữ nguyên quyết định chờ bổ sung thông tin'] },
+      { title: '❌ TỪ CHỐI', tone: 'red', lines: ['Người lập sửa rồi Gửi Lại, duyệt lại từ bước 1'] },
+      { title: '✉️ YÊU CẦU BỔ SUNG', tone: 'amber', lines: ['Trả về người lập bổ sung hồ sơ rồi Gửi Lại'] },
     ],
   });
   return `<div class="mb-2 text-[11px] font-bold uppercase tracking-wide text-gray-500">🛒 Mua Sắm / Sửa Chữa</div>${a}<div class="mt-8 mb-2 text-[11px] font-bold uppercase tracking-wide text-gray-500">💰 Thanh Toán (luồng riêng, bắt đầu SAU khi có Tài Liệu Ký)</div>${b}`;
@@ -1075,13 +1075,15 @@ const NGHIEP_VU_DOCS = {
       { role: 'Người Xác Nhận Kỹ Thuật (CHỈ Sửa Chữa, 11/2026)', text: 'ngay sau khi Trưởng Phòng duyệt bước 1, hồ sơ Sửa Chữa tự chuyển tới đúng 1 người đã được chọn lúc tạo — chỉ người đó thấy nút xử lý, phải điền đủ "Hiện Trạng/Kết Quả Kiểm Tra", "Mức Độ Hư Hỏng" (Nhẹ/Trung bình/Nặng), "Phương Án Đề Xuất", "Chi Phí Dự Kiến" (có thể đính kèm ảnh/tài liệu hiện trường) trước khi bấm Xác Nhận để chuyển tiếp các bước duyệt chi phí còn lại.' },
       { role: 'Người đề xuất', text: 'sau khi duyệt xong (cả bước Kỹ Thuật Xác Nhận nếu là Sửa Chữa), tải "Tài liệu ký" ngay trên đề xuất đó — bắt buộc phải có tài liệu này mới hiện được nút chuyển sang Thanh Toán.' },
       { role: 'Người lập thanh toán', text: 'vào tab <b>"💰 Thanh Toán"</b> → mục <b>"➕ Tạo Mới"</b> → tạo đề nghị thanh toán từ đề xuất đã có Tài liệu ký (hoặc tạo thủ công), có thể đính kèm tuỳ chọn "Hồ Sơ Đề Nghị Thanh Toán" → gửi duyệt.' },
-      { role: 'Người duyệt thanh toán (kế toán)', text: 'mục <b>"✅ Xác Nhận Đề Nghị Thanh Toán"</b> → Duyệt xong đợt chuyển "Đã duyệt" (đang chờ thanh toán) → xác nhận đã chi tiền (bắt buộc đính kèm 1 tệp chứng từ, VD uỷ nhiệm chi/phiếu chi) để chuyển "Đã thanh toán" (khoá cứng, không sửa/xoá được nữa).' },
+      { role: 'Người duyệt thanh toán (kế toán)', text: 'mục <b>"✅ Xác Nhận Đề Nghị Thanh Toán"</b> → Duyệt xong đợt chuyển "Đã duyệt" (đang chờ thanh toán) → một người khác người lập xác nhận đã chi tiền (bắt buộc đính kèm 1 tệp chứng từ, VD uỷ nhiệm chi/phiếu chi) để chuyển "Đã thanh toán" (khoá cứng, không sửa/xoá được nữa).' },
       { text: 'Theo dõi/sửa các đợt thanh toán: mục "🗂️ Quản Lý Thanh Toán".' },
     ],
     footer: { left: [
       { label: 'Tab con Danh Sách / Tạo Mới (từ 12/2026)', text: 'vào module là thấy <b>📋 Danh Sách</b>, form nhập nằm ở tab con <b>➕ Tạo Mới</b> (chỉ hiện với người có quyền tạo). Gửi xong tự về Danh Sách. Hồ sơ bị yêu cầu bổ sung thì bấm "✏️ Sửa &amp; Gửi Lại" và sửa ngay trong cửa sổ hiện ra. Đang nhập dở mà chuyển tab con thì nội dung vẫn còn; rời hẳn module thì có thể mất, nên lưu trước.' },
       { label: 'Hạng mục chi tiết — CHỈ ở Mua Sắm', text: 'phân hệ Mua Sắm có bảng hạng mục con (tên tài sản/model/ĐVT/số lượng/đơn giá/thành tiền tự tính); phân hệ Sửa Chữa KHÔNG dùng bảng hạng mục — chỉ 1 dòng tổng (số lượng/giá trị dự kiến/nhà cung cấp).' },
-      { label: 'Thanh Toán: 5 trạng thái + chia đợt', text: 'Nháp (chưa gửi) → Chờ duyệt → (Cần bổ sung) → Đã duyệt (đang chờ thanh toán) → Đã thanh toán (khoá cứng, không sửa/xoá được nữa). Chia được nhiều đợt thanh toán, mỗi đợt có hạn riêng; tạo THỦ CÔNG (không từ Hợp Đồng/Office) với nhiều đợt thì MỖI đợt tách thành 1 hồ sơ riêng, tự đi hết quy trình duyệt/xác nhận độc lập.' },
+      { label: 'Không trả vượt giá trị đã duyệt (từ v33.40)', text: 'Mua Bán, Sửa Chữa và hợp đồng trả một lần: tổng các đề nghị của cùng hồ sơ vượt số đã duyệt thì không gửi được. Hợp đồng định kỳ: vượt giá trị một kỳ thì phải ghi lý do, người duyệt thấy số vượt và lý do.' },
+      { label: 'Sửa là duyệt lại, trả về thì gửi lại được (từ v33.40)', text: 'đang chờ duyệt mà đổi tiêu đề, số tiền hoặc hồ sơ đính kèm thì duyệt lại từ bước 1. Người duyệt bước đang chờ được Yêu Cầu Bổ Sung hoặc Từ Chối; người lập bấm "📨 Bổ Sung &amp; Gửi Lại" ở Quản Lý Thanh Toán.' },
+      { label: 'Thanh Toán: 6 trạng thái + chia đợt', text: 'Nháp (chưa gửi) → Chờ duyệt → (Cần bổ sung hoặc Bị từ chối, sửa rồi gửi lại) → Đã duyệt (đang chờ thanh toán) → Đã thanh toán (khoá cứng, không sửa/xoá được nữa). Chia được nhiều đợt thanh toán, mỗi đợt có hạn riêng; tạo THỦ CÔNG (không từ Hợp Đồng/Office) với nhiều đợt thì MỖI đợt tách thành 1 hồ sơ riêng, tự đi hết quy trình duyệt/xác nhận độc lập.' },
       { label: 'Hủy Đề Xuất (từ 9/2026)', text: 'chỉ hủy được khi ĐANG chờ duyệt bước 1 (chưa ai duyệt gì cả) — người tạo hoặc admin bấm "🚫 Hủy Đề Xuất" ở danh sách. Đề xuất đã qua ít nhất 1 bước duyệt/đã Phê Duyệt xong thì KHÔNG tự hủy được nữa qua nút này (khác Đăng Ký Xe không mở rộng huỷ sau duyệt cho Mua Sắm/Sửa Chữa — chưa có khái niệm "đang thực hiện giữa chừng" cần huỷ).' },
       { label: 'Kỹ Thuật Xác Nhận (11/2026, CHỈ Sửa Chữa VP)', text: 'bước duyệt mới tự chèn NGAY SAU bước Trưởng Phòng duyệt — người đề xuất chọn loại IT hoặc Máy Móc/Thiết Bị rồi chọn đúng 1 người đã được cấp quyền tương ứng; hồ sơ Sửa Chữa cũ (tạo trước khi có tính năng này) không bị ảnh hưởng, vẫn giữ nguyên quy trình cũ.' },
     ], right: [
@@ -1107,7 +1109,7 @@ const NGHIEP_VU_DOCS = {
     ],
     footer: { left: [
       { label: 'Không cho sửa nội dung nguồn', text: 'khi hệ thống tự sinh dòng Sử Dụng, nội dung và loại hạng mục luôn lấy nguyên từ dòng gốc — không ai chỉnh sửa được ở bước này. Nếu chọn Vị trí là Siêu Thị, hệ thống cũng tự gán đúng tên siêu thị đó cho dòng ngân sách.' },
-      { label: 'Không tự duyệt hồ sơ mình tạo', text: 'áp dụng cho mọi vai trò, kể cả quản trị viên, không có ngoại lệ.' },
+      { label: 'Không tự duyệt hồ sơ mình tạo', text: 'áp dụng cho mọi vai trò, kể cả quản trị viên, không có ngoại lệ. Từ v33.40: người đã sửa dòng và người đề xuất gốc (khi dòng được chuyển hộ sang Phê Duyệt) cũng không tự duyệt được. Mỗi lần sửa đều lưu ai sửa, số cũ và số mới, xem ở "✏️ Đã sửa … lần".' },
     ], right: [
       { label: 'Quyền đề xuất & ghi nhận', text: 'tự tạo/sửa/xoá đề xuất của mình, và ghi nhận phần Sử Dụng cho đúng phòng ban/siêu thị mình phụ trách.' },
       { label: 'Quyền quản lý toàn bộ', text: 'duyệt đề xuất, tạo và duyệt phần Phê Duyệt, sửa/xoá được dòng Sử Dụng gốc — quyền cao nhất trong mục này. **Từ 9/2026**: chỉ sửa được Vị Trí/Khối Phòng Ban của dòng Sử Dụng gốc khi dòng đó CHƯA có mục con nào ghi nhận — đã có mục con thì chỉ sửa được Ghi chú (đổi Vị Trí/Khối Phòng Ban lúc này sẽ làm lệch quyền xem/sửa của các mục con đã ghi nhận), muốn chuyển hẳn sang phòng ban khác thì tạo 1 dòng Sử Dụng mới.' },

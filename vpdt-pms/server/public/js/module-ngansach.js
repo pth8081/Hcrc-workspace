@@ -237,6 +237,21 @@ function budgetLineStatusBadge(item) {
   if (item.status === 'REJECTED') return `<span class="badge-danger">❌ Từ chối</span>`;
   return '';
 }
+// v33.40 — người tạo, người đề xuất gốc và người đã sửa đều không tự duyệt được (khớp assertNotSelfDecidingBudgetLine()).
+function budgetLineSelfBlockReason(item) {
+  const me = currentUser.username;
+  if (item.createdBy === me) return 'Chờ người khác duyệt';
+  const proposer = item.proposedBy || (item.promotedFromProposalId && (DB.budgetLines || []).find(l => l.id === item.promotedFromProposalId)?.createdBy);
+  if (proposer === me) return 'Đề xuất do bạn lập, chờ người khác duyệt';
+  return (item.editHistory || []).some(e => e.by === me) ? 'Bạn đã sửa dòng này, chờ người khác duyệt' : '';
+}
+function budgetLineEditHistoryHTML(item) {
+  const list = item.editHistory || [];
+  if (!list.length) return '';
+  const val = v => (typeof v === 'number' ? v.toLocaleString('vi-VN') : escapeHtml(String(v === '' ? '(trống)' : v)));
+  return `<details class="text-[11px] text-gray-600 mt-1 whitespace-normal"><summary class="cursor-pointer font-semibold">✏️ Đã sửa ${list.length} lần</summary>${list.slice().reverse().map(e =>
+    `<div class="mt-1"><b>${escapeHtml(e.byName || e.by)}</b> — ${escapeHtml(e.at)}<br>${(e.changes || []).map(c => `${escapeHtml(c.field)}: ${val(c.from)} → <b>${val(c.to)}</b>`).join('<br>')}</div>`).join('')}</details>`;
+}
 function budgetLineLocationLabel(loc) { return loc === 'HO' ? '🏢 HO' : `🏬 ${escapeHtml(loc || '')}`; }
 
 function renderBudgetLineList(stage) {
@@ -261,7 +276,8 @@ function renderBudgetLineList(stage) {
   const canManage = canManageBudgetLineClient(currentUser);
   tbody.innerHTML = items.map(item => {
     const isOwner = item.createdBy === currentUser.username;
-    const canDecide = item.status === 'SUBMITTED' && !isOwner && (stage === 'APPROVED' ? canDecideBudgetLineFinalClient(currentUser, item) : canDecideBudgetLineProposalClient(currentUser, item));
+    const selfBlock = budgetLineSelfBlockReason(item);
+    const canDecide = item.status === 'SUBMITTED' && !selfBlock && (stage === 'APPROVED' ? canDecideBudgetLineFinalClient(currentUser, item) : canDecideBudgetLineProposalClient(currentUser, item));
     // LỖI ĐÃ VÁ (rà soát chuyên sâu Tổng Hợp, 9/2026): trước đây dòng REJECTED không có canEdit nào cả
     // (chỉ hiện "Đã xử lý bởi ...", không nút gì khác) — NGÕ CỤT VĨNH VIỄN, trái sơ đồ Nghiệp Vụ tự vẽ
     // "Bị từ chối -> Sửa & gửi lại". Server (updateBudgetLineDraft()) nay đã cho sửa cả khi REJECTED
@@ -272,7 +288,7 @@ function renderBudgetLineList(stage) {
       actionsHTML += `<button data-op="approveBudgetLineDraft" data-arg0="${item.id}" data-arg1="${stage}" class="px-2 py-0.5 bg-emerald-600 text-white rounded text-xs font-bold">✅ Duyệt</button> ${infoAskBtn('budgetLines', item)} ` +
         `<button data-op="rejectBudgetLineDraft" data-arg0="${item.id}" data-arg1="${stage}" class="px-2 py-0.5 bg-red-600 text-white rounded text-xs font-bold">✖ Từ chối</button>`;
     } else if (item.status === 'SUBMITTED') {
-      actionsHTML = `<span class="text-gray-400 italic text-[11px]">${isOwner ? 'Chờ người khác duyệt' : 'Chưa xử lý'}</span> ${infoAnswerBtn('budgetLines', item)}`;
+      actionsHTML = `<span class="text-gray-400 italic text-[11px]">${selfBlock || 'Chưa xử lý'}</span> ${infoAnswerBtn('budgetLines', item)}`;
     } else if (item.status === 'REJECTED') {
       actionsHTML = `<span class="text-gray-400 italic text-[11px]" title="${escapeHtml(item.rejectReason || '')}">Bị từ chối bởi ${escapeHtml(item.decidedByName || '')}${item.rejectReason ? ` — ${escapeHtml(item.rejectReason)}` : ''}</span>`;
     } else {
@@ -303,7 +319,7 @@ function renderBudgetLineList(stage) {
       <td class="border p-2">${escapeHtml(item.budgetType || '')}</td>
       <td class="border p-2 text-right">${Number(item.totalAmount || 0).toLocaleString('vi-VN')} đ</td>
       <td class="border p-2">T${item.budgetMonth}/${item.budgetYear}</td>
-      <td class="border p-2">${budgetLineStatusBadge(item)}${infoRequestHTML('budgetLines', item)}</td>
+      <td class="border p-2">${budgetLineStatusBadge(item)}${budgetLineEditHistoryHTML(item)}${infoRequestHTML('budgetLines', item)}</td>
       <td class="border p-2 text-center space-x-1 whitespace-nowrap">${actionsHTML}</td>
     </tr>`;
   }).join('');

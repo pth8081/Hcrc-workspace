@@ -12,6 +12,7 @@ const { randomUUID } = require('crypto');
 const docPublish = require('./docPublish');
 const { HttpError } = require('./httpErrors');
 const esign = require('./esign');
+const { applyPaymentLimit, limitInstallmentsForStart } = require('./paymentRules');
 const { scopeAllows, OFFICE_SUBTYPE_TO_PERM_FLAG, normalizeReportEntryPayload, buildEffectiveContractApprovalWorkflowServer, sanitizeUniformItems, sanitizeBudgetLines, getBudgetTemplateCustomFields, sanitizeBudgetCustomFields, resolveTrainingInstructorUsername, normalizeInviteList, normalizeTrainingCourseFields, normalizeTrainingTestFields, assertTrainingTestGradingStructureUnchanged, normalizeTrainingPlanFields, normalizeOnboardingPathFields, normalizeCareerPathFields, normalizeRecruitmentJobFields, isValidYoutubeUrl, extractYoutubeVideoIdForThumbnail, buildEffectiveSubmissionWorkflowServer, resolveApprovalLevelRule, normalizeSubmissionCoreFields, validateRequiredCustomData, assertUploadedFileUrl, assertUploadedFileUrlList, canManageOperationRecord, HR_ONBOARDING_STAGES, HR_OFFBOARDING_STAGES, normalizeBudgetLineCoreFields, canCreateInternalPostType, prepareExtraApprovalSelectionForCreate, normalizeInternalPostContent, normalizeInternalPostMedia, isInternalPostImageAttachmentUrl, normalizeMeetingMinutesContent, resolveOperationPersonInChargeUsername, validateItPriceCoreFields, validateAndPrepareCreate, CREATE_MODULE_CONFIGS } = require('./createValidation');
 const { validateRegistrationItems: validateVppRegItems, calcItemsTotal: calcVppItemsTotal, resolveVppDeptBudget, computeEligibleUnregisteredUsers: computeVppEligibleUnregisteredUsers } = require('./vppCatalog');
 const { sanitizePriceFileItems, sanitizeColumnLabels } = require('./priceFileParser');
@@ -2647,7 +2648,9 @@ function startContractPayment(user, contract, overrides, allPaymentRequests, app
   // paymentStatus KHÔNG còn đổi ngay ở đây nữa — sẽ được ghi CHO_THANH_TOAN khi đề nghị thanh toán vừa
   // tạo ra ở đây duyệt xong (routes/workflow.js, transition COMPLETED của module paymentRequests).
   const overrideInstallments = normalizePaymentInstallmentsOverride(overrides?.installments);
-  const installments = overrideInstallments || buildPaymentInstallments(contract.paymentInstallments, contract.amount, 'Thanh toán toàn bộ giá trị hợp đồng');
+  const planned = overrideInstallments || buildPaymentInstallments(contract.paymentInstallments, contract.amount, 'Thanh toán toàn bộ giá trị hợp đồng');
+  const installments = limitInstallmentsForStart('CONTRACT', contract, allPaymentRequests, planned, !!overrideInstallments); // v33.40
+  const usesPlan = !overrideInstallments && installments === planned;
   const base = {
     sourceModule: 'CONTRACT', sourceId: contract.id, sourceCode: contract.code,
     // Đề nghị thanh toán mang dept của ĐƠN VỊ CUSTODIAN (đơn vị đang thao tác chuyển sang thanh toán,
@@ -2675,9 +2678,9 @@ function startContractPayment(user, contract, overrides, allPaymentRequests, app
       // còn khoá cứng contract.amount, vì override cho phép kế toán khai lại khác giá trị tham khảo gốc.
       // Vẫn CHO PHÉP lệch (không chặn) nhưng phải cảnh báo rõ cho người duyệt — xem amountMismatchesSource
       // bên dưới, giữ nguyên referenceAmount (giá trị hợp đồng gốc) để client tự so sánh/hiển thị.
-      amount: overrideInstallments ? installments.reduce((s, it) => s + (it.amount || 0), 0) : contract.amount,
+      amount: usesPlan ? contract.amount : installments.reduce((s, it) => s + (it.amount || 0), 0),
       referenceAmount: contract.amount,
-      amountMismatchesSource: overrideInstallments
+      amountMismatchesSource: !usesPlan
         ? Math.abs(installments.reduce((s, it) => s + (it.amount || 0), 0) - contract.amount) > 1
         : false,
       installments,
@@ -2796,7 +2799,8 @@ function startOfficePayment(user, item, overrides, allPaymentRequests, appData) 
   // paymentStatus KHÔNG còn đổi ngay ở đây nữa — sẽ được ghi CHO_THANH_TOAN khi đề nghị thanh toán vừa
   // tạo ra ở đây duyệt xong (routes/workflow.js, transition COMPLETED của module paymentRequests).
   const overrideInstallments = normalizePaymentInstallmentsOverride(overrides?.installments);
-  const installments = overrideInstallments || buildPaymentInstallments(null, item.amount, 'Thanh toán toàn bộ giá trị đề xuất');
+  const planned = overrideInstallments || buildPaymentInstallments(null, item.amount, 'Thanh toán toàn bộ giá trị đề xuất');
+  const installments = limitInstallmentsForStart(item.subType, item, allPaymentRequests, planned, !!overrideInstallments); // v33.40
   const base = {
     sourceModule: item.subType, sourceId: item.id, sourceCode: item.code,
     dept: item.dept,
@@ -2847,12 +2851,30 @@ function canEditPaymentRequest(user, pr) {
 
 // appData (tuỳ chọn, caller tự đọc sẵn — xem routes/records.js POST /paymentRequests/:id/edit): CHỈ dùng
 // để đối chiếu 'dept' MỚI với danh mục phòng ban/siêu thị thật, cùng khuôn custodianDept ở editContract().
-function editPaymentRequest(payload, user, pr, appData) {
+// v33.40 — nội dung người duyệt đã đọc: đổi bất cứ phần nào trong này thì phải duyệt lại từ bước 1.
+function paymentContentParts(pr) {
+  const files = list => (Array.isArray(list) ? list : []).map(f => f?.fileUrl).filter(Boolean);
+  const its = Array.isArray(pr.installments) ? pr.installments : [];
+  return {
+    'tiêu đề': String(pr.title || '').trim(),
+    'phòng ban': pr.dept || '',
+    'các đợt thanh toán': JSON.stringify(its.map(it => [String(it.description || '').trim(), Number(it.amount) || 0, it.dueDate || ''])),
+    'hồ sơ đính kèm': JSON.stringify([files(pr.requestFiles), its.map(it => files(it.files))])
+  };
+}
+const paymentAmountOf = pr => (pr.installments || []).reduce((s, it) => s + (Number(it?.amount) || 0), 0);
+
+// ctx (v33.40): { source, allPaymentRequests } để đối chiếu số tiền với giá trị đã duyệt, xem lib/paymentRules.js.
+function editPaymentRequest(payload, user, pr, appData, ctx) {
   const isDraft = pr.status === 'DRAFT';
-  if (!(isDraft ? canEditPaymentRequest(user, pr) : canManagePaymentRequests(user))) {
+  const isReturned = pr.status === 'NEED_INFO' || pr.status === 'REJECTED';
+  const before = paymentContentParts(pr);
+  const amountBefore = paymentAmountOf(pr);
+  // v33.40: người lập được tự bổ sung và gửi lại khi bị trả về hoặc từ chối, không cần quyền quản lý.
+  if (!(isDraft || isReturned ? canEditPaymentRequest(user, pr) : canManagePaymentRequests(user))) {
     throw new HttpError(403, 'Bạn không có quyền sửa đề nghị thanh toán');
   }
-  if (!['PENDING', 'NEED_INFO', 'DRAFT'].includes(pr.status)) throw new HttpError(409, 'Đề nghị thanh toán không còn ở trạng thái được sửa');
+  if (!['PENDING', 'NEED_INFO', 'REJECTED', 'DRAFT'].includes(pr.status)) throw new HttpError(409, 'Đề nghị thanh toán không còn ở trạng thái được sửa');
   // Khớp đúng luật lúc TẠO (xem createValidation.js CREATE_MODULE_CONFIGS.paymentRequests) — "Cần ít
   // nhất 1 đợt thanh toán" chỉ được kiểm tra lúc tạo, chưa từng được kiểm tra lại lúc sửa: xoá hết các
   // đợt trong form Sửa rồi lưu để lại 1 đề nghị thanh toán installments=[] amount=0, không đợt nào để
@@ -2909,6 +2931,7 @@ function editPaymentRequest(payload, user, pr, appData) {
       }
     }
   }
+  const oldInstallments = Array.isArray(pr.installments) ? pr.installments : [];
   for (const field of PAYMENT_EDITABLE_FIELDS) {
     if (payload[field] !== undefined) pr[field] = payload[field];
   }
@@ -2924,7 +2947,10 @@ function editPaymentRequest(payload, user, pr, appData) {
     if (!pr.title) throw new HttpError(400, 'Vui lòng nhập tiêu đề đề nghị thanh toán');
   }
   if (Array.isArray(pr.installments)) {
-    pr.installments = pr.installments.map(it => {
+    // v33.40: form không gửi kèm tệp của từng đợt (files undefined) thì giữ tệp cũ, trước đây bị mất.
+    const keepFiles = pr.installments.length === oldInstallments.length;
+    pr.installments = pr.installments.map((it, i) => {
+      if (it && it.files === undefined && keepFiles) it = { ...it, files: oldInstallments[i]?.files };
       // DRAFT: số tiền để trống/không hợp lệ -> lưu null (rõ ràng "chưa nhập", KHÁC 0 đồng thật) — ép về
       // 0 như trước sẽ không phân biệt được "chưa nhập" với "khai 0 đồng", làm sai lệch tổng hiển thị.
       let amount;
@@ -2958,10 +2984,19 @@ function editPaymentRequest(payload, user, pr, appData) {
   // không đụng khi chỉ sửa title/dept (không ảnh hưởng số tiền đang chờ duyệt).
   // deptChanged (xem chú thích ở trên) kéo theo ĐỔI HẲN bộ người duyệt -> phải reset y hệt nhánh
   // installments, không chỉ khi số tiền đổi.
-  if (!isDraft && (payload.installments !== undefined || deptChanged)) {
-    (pr.history || []).forEach(h => { if (h.action === 'APPROVED') h.invalidated = true; });
+  const after = paymentContentParts(pr);
+  const changed = Object.keys(after).filter(k => after[k] !== before[k]);
+  if (!isDraft && (payload.installments !== undefined || deptChanged || changed.length || pr.status === 'REJECTED')) {
+    (pr.history || []).forEach(h => { if (h.action === 'APPROVED' || h.action === 'REJECTED') h.invalidated = true; });
     pr.currentStep = 1;
   }
+  if (!isDraft && changed.length) {
+    pr.editHistory = [...(pr.editHistory || []), {
+      by: user.username, byName: user.name, at: nowVN(), changed,
+      amountBefore, amountAfter: paymentAmountOf(pr)
+    }].slice(-50);
+  }
+  applyPaymentLimit(pr, ctx, { enforce: !isDraft, reason: payload.overLimitReason });
   // NHÁP lưu lại vẫn giữ nguyên NHÁP (nút "💾 Lưu" — chưa gửi duyệt); PENDING/NEED_INFO sửa xong luôn
   // quay lại PENDING như hành vi cũ (NEED_INFO -> "Sửa & Gửi Lại" tự động gửi lại hàng chờ duyệt).
   if (!isDraft) pr.status = 'PENDING';
@@ -2976,7 +3011,7 @@ function editPaymentRequest(payload, user, pr, appData) {
 // appData (tuỳ chọn, caller tự đọc sẵn — xem routes/records.js POST /paymentRequests/:id/submit): dùng
 // để tra TRƯỚC quy trình duyệt của phòng ban (paymentDeptWorkflows) và CHẶN gửi khi bước 1 không resolve
 // ra người duyệt nào — xem khối kiểm tra ở cuối hàm.
-function submitPaymentRequest(user, pr, appData) {
+function submitPaymentRequest(user, pr, appData, ctx) {
   if (!canEditPaymentRequest(user, pr)) throw new HttpError(403, 'Bạn không có quyền gửi duyệt đề nghị thanh toán này');
   if (pr.status !== 'DRAFT') throw new HttpError(409, 'Đề nghị thanh toán không ở trạng thái nháp, không thể chuyển xác nhận thanh toán');
   if (!String(pr.title || '').trim()) throw new HttpError(400, 'Vui lòng nhập tiêu đề đề nghị thanh toán');
@@ -3012,6 +3047,7 @@ function submitPaymentRequest(user, pr, appData) {
       throw new HttpError(409, message);
     }
   }
+  applyPaymentLimit(pr, ctx, { enforce: true, reason: ctx?.overLimitReason });
   pr.status = 'PENDING';
   pr.currentStep = 1;
   pr.history = [];
@@ -3025,8 +3061,17 @@ function submitPaymentRequest(user, pr, appData) {
 // phòng ban, đang chờ kế toán xác nhận chi) — trước đây CHỈ gọi được lúc còn PENDING (giữa chừng quy
 // trình duyệt). Mục đích nghiệp vụ: kế toán phát hiện thiếu giấy tờ đủ điều kiện chi NGAY LÚC chuẩn bị
 // xác nhận thanh toán (sau khi đã duyệt xong), cần trả lại để bổ sung thay vì phải Xoá + tạo lại từ đầu.
-function requestPaymentInfo(payload, user, pr) {
-  if (!canManagePaymentRequests(user)) throw new HttpError(403, 'Bạn không có quyền yêu cầu bổ sung');
+// v33.40 — người duyệt của ĐÚNG bước hiện tại (không cần quyền quản lý Thanh Toán) cũng trả lại được.
+function isCurrentPaymentApprover(user, pr, appData) {
+  if (!appData || pr.status !== 'PENDING') return false;
+  if (pr.createdBy === user.username && (pr.sourceModule || 'MANUAL') !== 'MANUAL') return false;
+  const { canApproveStep, resolveWorkflowStepApprovers } = require('./workflowEngine'); // require trễ — tránh vòng lặp
+  const step = pr.currentStep || 1;
+  return canApproveStep(user, resolveWorkflowStepApprovers('paymentRequests', pr, appData, step), pr.history, step);
+}
+
+function requestPaymentInfo(payload, user, pr, appData) {
+  if (!canManagePaymentRequests(user) && !isCurrentPaymentApprover(user, pr, appData)) throw new HttpError(403, 'Bạn không có quyền yêu cầu bổ sung');
   if (!['PENDING', 'APPROVED'].includes(pr.status)) {
     throw new HttpError(409, 'Đề nghị thanh toán không ở trạng thái chờ duyệt hoặc đã duyệt xong');
   }
@@ -3049,6 +3094,8 @@ function requestPaymentInfo(payload, user, pr) {
     (pr.history || []).forEach(h => { if (h.action === 'APPROVED') h.invalidated = true; });
     pr.currentStep = 1;
   }
+  pr.history = pr.history || [];
+  pr.history.push({ step: pr.currentStep || 1, approver: user.name, username: user.username, action: 'REQUEST_INFO', comment, time: nowVN() });
   pr.status = 'NEED_INFO';
   pr.infoRequestComment = comment;
   return pr;
@@ -3135,8 +3182,16 @@ function countPaymentInstallmentWarnings(pr) {
 // đợt vừa xác nhận (confirmFileUrl/confirmFileName/confirmFileType) — field này đã có sẵn trong data
 // model (buildPaymentInstallments()/normalizePaymentInstallmentsOverride()) nhưng bị bỏ trống từ đợt đảo
 // ngược trước, nay dùng lại đúng mục đích ban đầu.
+// v33.40 — người lập đề nghị không tự xác nhận đã chi (mọi loại đề nghị, kể cả Quản Trị Viên).
+function assertNotSelfConfirmingPayment(user, pr) {
+  if (pr.createdBy && pr.createdBy === user.username) {
+    throw new HttpError(403, 'Bạn là người lập đề nghị này nên không tự xác nhận đã chi được — cần người khác có quyền "Xác nhận đã thanh toán" xác nhận');
+  }
+}
+
 function confirmPaymentInstallment(payload, user, pr) {
   if (!canConfirmPaymentRequest(user)) throw new HttpError(403, 'Bạn không có quyền xác nhận thanh toán');
+  assertNotSelfConfirmingPayment(user, pr);
   if (pr.status !== 'APPROVED') throw new HttpError(409, 'Đề nghị thanh toán chưa được duyệt hoặc đã hoàn tất');
   if (pr.sourcePaymentType === 'ONE_TIME') {
     throw new HttpError(409, 'Đề nghị thanh toán "1 lần" — vui lòng xác nhận toàn bộ đề nghị (không xác nhận theo từng đợt)');
@@ -3172,6 +3227,7 @@ function confirmPaymentInstallment(payload, user, pr) {
 // confirmPaymentInstallment()).
 function confirmPaymentRequestLumpSum(payload, user, pr) {
   if (!canConfirmPaymentRequest(user)) throw new HttpError(403, 'Bạn không có quyền xác nhận thanh toán');
+  assertNotSelfConfirmingPayment(user, pr);
   if (pr.status !== 'APPROVED') throw new HttpError(409, 'Đề nghị thanh toán chưa được duyệt hoặc đã hoàn tất');
   if (pr.sourcePaymentType !== 'ONE_TIME') {
     throw new HttpError(409, 'Chỉ đề nghị thanh toán "1 lần" mới được xác nhận toàn bộ 1 lần — đề nghị này phải xác nhận theo từng đợt');
@@ -8929,7 +8985,28 @@ function assertNotSelfDecidingBudgetLine(user, item) {
   if (item.createdBy && item.createdBy === user.username) {
     throw new HttpError(403, 'Bạn không thể tự duyệt/từ chối đề xuất hoặc phê duyệt do chính mình tạo');
   }
+  // v33.40: chuyển hoặc sửa hộ không làm mất quy tắc "người khác duyệt".
+  if (item.proposedBy && item.proposedBy === user.username) {
+    throw new HttpError(403, 'Dòng này chuyển từ đề xuất do chính bạn lập — cần người khác duyệt');
+  }
+  if ((item.editHistory || []).some(e => e.by === user.username)) {
+    throw new HttpError(403, 'Bạn đã sửa dòng ngân sách này nên không tự duyệt được — cần người khác duyệt');
+  }
 }
+
+// v33.40 — dòng Phê Duyệt chuyển từ trước bản này chưa lưu người đề xuất: route tra lại đề xuất gốc rồi truyền vào.
+function fillBudgetProposer(item, proposal) {
+  if (item.proposedBy || !proposal || !item.promotedFromProposalId || proposal.id !== item.promotedFromProposalId) return item;
+  item.proposedBy = proposal.createdBy || null;
+  item.proposedByName = proposal.createdByName || null;
+  return item;
+}
+
+const BUDGET_EDIT_LABELS = {
+  location: 'Vị trí', dept: 'Phòng ban', content: 'Nội dung', description: 'Diễn giải', quantity: 'Số lượng',
+  unitPrice: 'Đơn giá', vatPercent: 'VAT %', totalAmount: 'Thành tiền', budgetType: 'Loại ngân sách',
+  itemCategory: 'Nhóm hàng', budgetYear: 'Năm', budgetMonth: 'Tháng', note: 'Ghi chú'
+};
 
 // Ai được QUYẾT ĐỊNH (Duyệt/Từ chối) 1 dòng Đề Xuất (PROPOSED) — rà soát chuyên sâu 9/2026, phát hiện
 // #5: trước đây BẤT KỲ ai có budgetCreate đều "duyệt chéo" được Đề Xuất của BẤT KỲ phòng ban nào (chỉ
@@ -9073,12 +9150,19 @@ function updateBudgetLineDraft(user, item, payload, appData) {
 
   const draft = { ...payload };
   normalizeBudgetLineCoreFields(draft);
+  const before = Object.fromEntries(Object.keys(BUDGET_EDIT_LABELS).map(k => [k, item[k]]));
   item.dept = dept;
   item.location = location;
   item.content = draft.content; item.description = draft.description;
   item.quantity = draft.quantity; item.unitPrice = draft.unitPrice; item.vatPercent = draft.vatPercent;
   item.totalAmount = draft.totalAmount; item.budgetType = draft.budgetType; item.itemCategory = draft.itemCategory;
   item.budgetYear = draft.budgetYear; item.budgetMonth = draft.budgetMonth; item.note = draft.note;
+  const changes = Object.keys(BUDGET_EDIT_LABELS)
+    .filter(k => String(before[k] ?? '') !== String(item[k] ?? ''))
+    .map(k => ({ field: BUDGET_EDIT_LABELS[k], from: before[k] ?? '', to: item[k] ?? '' }));
+  if (changes.length) {
+    item.editHistory = [...(item.editHistory || []), { by: user.username, byName: user.name, at: nowVN(), changes }];
+  }
   if (wasRejected) {
     // Sửa xong thì coi như GỬI LẠI ngay — quay về SUBMITTED, xoá sạch dấu vết quyết định Từ Chối cũ để
     // không hiển thị nhầm lý do/thời điểm từ chối của VÒNG TRƯỚC lên nội dung đã sửa của vòng MỚI.
@@ -9142,6 +9226,7 @@ function buildPromotedBudgetLineApprovedRow(user, sourceProposedLine) {
   return {
     stage: 'APPROVED', dept: sourceProposedLine.dept, location: sourceProposedLine.location, status: 'SUBMITTED',
     parentId: null, sourceLineId: null, promotedFromProposalId: sourceProposedLine.id,
+    proposedBy: sourceProposedLine.createdBy || null, proposedByName: sourceProposedLine.createdByName || null,
     content: sourceProposedLine.content, description: sourceProposedLine.description,
     quantity: sourceProposedLine.quantity, unitPrice: sourceProposedLine.unitPrice,
     vatPercent: sourceProposedLine.vatPercent, totalAmount: sourceProposedLine.totalAmount,
@@ -10106,7 +10191,7 @@ function hasAnyValidLicenseApprover(appData) {
 }
 
 module.exports = {
-  assertCanDecideLicense, assertCanDecideBudgetLine, assertCanDecideUniformTransfer, assertCanDecidePendingTask, assertCanDecideCancelTraining,
+  assertCanDecideLicense, assertCanDecideBudgetLine, fillBudgetProposer, assertCanDecideUniformTransfer, assertCanDecidePendingTask, assertCanDecideCancelTraining,
   notifyAdminsNoApprover,
   hasAnyValidMeetingApprover, hasAnyValidLicenseApprover,
   canDecideMeeting,
