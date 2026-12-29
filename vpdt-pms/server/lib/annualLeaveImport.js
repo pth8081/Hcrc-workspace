@@ -24,7 +24,7 @@ function buildTemplate(year, rows) {
   const guide = [
     `Phép Cả Năm ${year}: phép cơ bản cộng thâm niên hệ thống tự tính. Chỉ sửa khi số này sai, hoặc điền cho người chưa có quỹ phép.`,
     `Cộng Thêm ${year}: số ngày công ty cộng thêm, ví dụ thâm niên cao. Dùng được ngay từ đầu năm.`,
-    `Năm Trước Chuyển ${year}: phép năm ${year - 1} chưa nghỉ được chuyển sang, tính tại đầu năm ${year}.`,
+    `Năm Trước Chuyển ${year}: phép năm ${year - 1} chưa nghỉ được chuyển sang, tính tại đầu năm ${year}. Nếu bắt đầu dùng phần mềm sau hạn dùng phép năm trước thì chỉ ghi số ngày đã thực sự nghỉ trước hạn đó.`,
     `Đã Nghỉ Trước Phần Mềm ${year}: số ngày phép đã nghỉ trong năm ${year} trước khi công ty dùng phần mềm. Không tính các đơn đã nộp trên phần mềm. Ví dụ phép cả năm 12, đã nghỉ 2 ngày thì để Phép Cả Năm là 12, cột này ghi 2.`,
     `Giờ Nghỉ Bù Còn Tồn: số GIỜ nghỉ bù chưa dùng từ trước khi dùng phần mềm. Một ngày thường là 8 giờ. Chỉ khai ở file của một năm.`,
     'Ô để trống là giữ nguyên số đang có. Ghi 0 là đặt về 0. Số trong file là số mới, up lại cùng file không cộng hai lần.',
@@ -45,7 +45,8 @@ async function parseFile(buffer, year, codes) {
     const text = (i) => cellToText(cellRaw(row[i])).trim();
     if (!header) {
       if (norm(text(0)) !== 'MÃ NV') throw new HttpError(400, 'Dòng 1 phải bắt đầu bằng cột "Mã NV". Vui lòng dùng đúng file mẫu (Tải Mẫu)');
-      if (['', 'LÝ DO'].includes(norm(text(3 + OLD_COUNT)))) fields = FIELDS.slice(0, OLD_COUNT); // file mẫu trước v33.47
+      // File mẫu trước v33.47: cột G là Lý Do và không có cột nào sau đó. Có cột H, I thì là mẫu mới, thiếu tiêu đề phải báo lỗi chứ không bỏ qua số.
+      if (!norm(text(7)) && !norm(text(8)) && !FIELDS.slice(OLD_COUNT).some(([, label]) => norm(text(6)).startsWith(norm(label)))) fields = FIELDS.slice(0, OLD_COUNT);
       fields.forEach((f, i) => {
         const [, label, , yearly] = f, m = new RegExp(`^${norm(label)}${yearly ? ' (\\d{4})' : ''}$`).exec(norm(text(3 + i)));
         if (!m) throw new HttpError(400, `Cột ${'DEFGH'[i]} phải là "${title(f, year)}". Vui lòng dùng đúng file mẫu (Tải Mẫu)`);
@@ -92,4 +93,14 @@ function planItem(item, balance, autoTotal, otherYears = []) {
   return Object.keys(after).length ? { before, after } : null;
 }
 
-module.exports = { FIELDS, currentOf, applyAfter, buildTemplate, parseFile, planItem };
+// Các điều nên xem lại trước khi xác nhận; không chặn vì Nhân Sự có thể cố ý. next: quỹ sau khi ghi. today: 'YYYY-MM-DD'.
+function warningsOf(next, after, { policy, today }) {
+  const out = [], n = (x) => String(Math.round(x * 100) / 100).replace('.', ','), prior = Number(next.priorUsed) || 0, carry = policy.carryOver ? Number(next.carryDays) || 0 : 0;
+  const quota = (Number(next.totalDays) || 0) + (Number(next.extraDays) || 0) + carry, used = (Number(next.usedDays) || 0) + prior, limit = `${next.year}-${String(policy.carryUntilMonth).padStart(2, '0')}-31`;
+  if (after.priorUsed > 0 && used > quota + 0.001) out.push(`Tổng đã nghỉ ${n(used)} ngày, nhiều hơn phép được có ${n(quota)} ngày`);
+  if (prior > 0 && carry > 0 && today > limit && (after.priorUsed !== undefined || after.carryDays !== undefined)) out.push(`Đã quá hạn phép năm trước (hết tháng ${policy.carryUntilMonth}): Năm Trước Chuyển chỉ ghi số ngày đã thực sự nghỉ trước hạn, nếu không nhân viên được thừa phép`);
+  if (after.compOpening > 0 && next.compOpening?.expiresOn && next.compOpening.expiresOn < today) out.push(`Giờ nghỉ bù còn tồn đã hết hạn ngày ${next.compOpening.expiresOn.split('-').reverse().join('/')}, sửa số giờ không gia hạn. Muốn tính hạn mới thì ghi 0 rồi khai lại`);
+  return out;
+}
+
+module.exports = { FIELDS, warningsOf, currentOf, applyAfter, buildTemplate, parseFile, planItem };

@@ -423,10 +423,11 @@ router.post('/:id/reopen', settleOnly, wrap('/reopen', async (req, res) => {
 // ===== Quỹ nghỉ bù =====
 router.get('/comp', manageOnly, wrap('/comp', async (req, res) => {
   const c = await loadContext(req), [requests, leaves, balances] = await Promise.all([queryOvertime({ statuses: ['SETTLED'], settlement: 'COMP' }), getAllForCollection('leaveRequests'), getAllForCollection('leaveBalances')]);
-  const comp = leaves.filter(l => ot.COMP_LEAVES.has(l.leaveType)), codes = [...new Set([...requests, ...comp, ...balances.filter(b => b.compOpening?.hours > 0)].map(x => x.employeeCode))], now = today();
+  const comp = leaves.filter(l => ot.COMP_LEAVES.has(l.leaveType)), codes = [...new Set([...requests, ...comp, ...balances.filter(b => b.compOpening?.hours > 0)].map(x => x.employeeCode))], now = today(), quotas = new Map();
+  for (const b of balances) if (b.compOpening?.hours > 0) quotas.set(b.employeeCode, [...(quotas.get(b.employeeCode) || []), b]);
   const rows = codes.map(code => {
     const mine = requests.filter(r => r.employeeCode === code), used = comp.filter(l => l.employeeCode === code && ['PENDING', 'APPROVED'].includes(l.status)), person = personOf(code, c);
-    const opening = ot.openingOf(balances, code), lines = [
+    const opening = ot.openingOf(quotas.get(code), code), lines = [
       ...opening.map(o => ({ day: o.day, text: 'Còn tồn từ trước khi dùng phần mềm', hours: o.hours, expiresOn: o.expiresOn })),
       ...mine.map(r => ({ day: r.settledDay, text: `Chốt ${ot.isHolidayShift(r) ? 'ca ngày lễ' : 'làm thêm'} ${vnDay(r.workDate)} (${String(r.result.hours).replace('.', ',')} giờ ${r.result.bands.map(b => `× ${String(b.rate).replace('.', ',')}`).join(', ')})`, hours: r.compHours, expiresOn: r.compExpiresOn })),
       ...used.map(l => ({ day: l.fromDate, text: `Nghỉ bù ${l.fromDate === l.toDate ? vnDay(l.fromDate) : `${vnDay(l.fromDate)} – ${vnDay(l.toDate)}`}${l.startTime ? `, ${l.startTime} – ${l.endTime}` : ''}${l.status === 'PENDING' ? ' (đơn chờ duyệt)' : ''}`, hours: -(l.compHours || 0) }))

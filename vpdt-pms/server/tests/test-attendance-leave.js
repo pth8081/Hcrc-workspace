@@ -695,6 +695,12 @@ async function partB() {
       assert(r.json.item.note.includes('Đã kiểm tra lại'));
     });
 
+    await test('v33.47: quỹ phép còn khai giờ nghỉ bù thì chưa xoá được, ghi 0 rồi mới xoá', async () => {
+      const list = STORE.leaveBalances, row = { id: 987654, employeeCode: 'NV-TON', year: 2027, totalDays: 12, usedDays: 0, compOpening: { hours: 16, day: '2027-03-01', expiresOn: null } }; list.push(row);
+      const no = await call('admin', 'POST', '/api/records/leaveBalances/987654/delete', {}); assert.strictEqual(no.status, 409); assert.match(no.json.error, /16 giờ nghỉ bù còn tồn/);
+      const at = () => STORE.leaveBalances.find(b => b.id === 987654); delete at().compOpening; assert.strictEqual((await call('hr1', 'POST', '/api/records/leaveBalances/987654/delete', {})).status, 403);
+      assert.strictEqual((await call('admin', 'POST', '/api/records/leaveBalances/987654/delete', {})).status, 200); assert.strictEqual(at(), undefined);
+    });
     await test('POST /api/records/attendanceRecords/:id/delete — chỉ admin mới xoá được', async () => {
       const r1 = await call('hr1', 'POST', `/api/records/attendanceRecords/${attendanceRecordId}/delete`, {});
       assert.strictEqual(r1.status, 403, 'HR (không phải admin) không được xoá');

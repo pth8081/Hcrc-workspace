@@ -25,7 +25,7 @@ const leaveTypes = require('../lib/leaveTypes');
 const { cleanFiles, MAX_FILES } = require('../lib/leaveFiles');
 const { queryRoster } = require('../lib/rosterStore');
 const { assertPayloadFileUrlsOwnedByUser } = require('../lib/uploadedFiles');
-const { FIELDS, currentOf, applyAfter, buildTemplate, parseFile, planItem } = require('../lib/annualLeaveImport');
+const { FIELDS, currentOf, applyAfter, warningsOf, buildTemplate, parseFile, planItem } = require('../lib/annualLeaveImport');
 const { receiveUpload } = require('./objectCatalogImport');
 const { loadPeople, toEmployee, buildRows } = require('./attendanceBoard');
 const { warnSelfEdit } = require('../lib/attendanceSelfEdit');
@@ -284,6 +284,8 @@ router.get('/template', manageOnly, wrap('/template', async (req, res) => {
   res.setHeader('Content-Disposition', `attachment; filename="MauPhepNam_${year}.xlsx"`);
   await wb.xlsx.write(res); res.end();
 }));
+// Ngày khai và hạn dùng của giờ nghỉ bù còn tồn khai lần đầu.
+async function compStamp() { const day = today(), months = overtime.resolveConfig(await getAppDataValue('overtimeConfig')).compMonths; return { day, expiresOn: months > 0 ? overtime.addMonths(day, months) : null }; }
 router.post('/parse', manageOnly, uploadRateLimiter, async (req, res) => {
   const label = 'POST /api/annual-leave/parse', file = await receiveUpload(req, res, label);
   if (!file) return;
@@ -291,12 +293,13 @@ router.post('/parse', manageOnly, uploadRateLimiter, async (req, res) => {
   try {
     const year = readYear(req.query.year), [{ staff }, balances, { policy }] = await Promise.all([loadScope({ freshUser: req.freshUser, allUsers: req.allUsers, query: {} }), getAllForCollection('leaveBalances'), loadRules()]);
     const { items, errors } = await parseFile(file.buffer, year, staff.map(e => e.code)), have = new Map(balances.filter(b => b.year === year).map(b => [b.employeeCode, b])), info = new Map(staff.map(e => [e.code, e]));
+    const mineOf = byPerson(balances), stamp = await compStamp();
     const auto = await autoTotals(items.filter(i => !have.has(i.employeeCode)).map(i => i.employeeCode), year, policy), changes = [], profiles = await getAppDataValue('employeeProfiles'); let same = 0;
     for (const item of items) {
       try {
-        const plan = planItem(item, have.get(item.employeeCode), auto(item.employeeCode), balances.filter(b => b.employeeCode === item.employeeCode && b.year !== year)), e = info.get(item.employeeCode);
+        const plan = planItem(item, have.get(item.employeeCode), auto(item.employeeCode), (mineOf.get(item.employeeCode) || []).filter(b => b.year !== year)), e = info.get(item.employeeCode);
         if (plan) attendance.assertMayEditOwn(req.freshUser, e.code, profiles, 'phép'); // chỉ báo khi dòng của mình có thay đổi
-        if (plan) changes.push({ row: item.row, employeeCode: e.code, name: e.name, dept: e.dept, note: item.note, isNew: !have.has(e.code), ...plan }); else same++;
+        if (plan) changes.push({ row: item.row, employeeCode: e.code, name: e.name, dept: e.dept, note: item.note, isNew: !have.has(e.code), warnings: warningsOf(applyAfter(have.get(e.code) || { year }, plan.after, stamp), plan.after, { policy, today: today() }), ...plan }); else same++;
       } catch (err) { errors.push({ row: item.row, message: `${item.employeeCode}: ${err.message}` }); }
     }
     res.json({ fileName: file.originalname, year, changes, same, errors: errors.sort((a, b) => a.row - b.row) });
@@ -320,22 +323,23 @@ router.post('/import', manageOnly, wrap('/import', async (req, res) => {
     return { employeeCode, after, before, note: String(it.note || '').trim().slice(0, 200) };
   });
   if (new Set(list.map(x => x.employeeCode)).size !== list.length) throw new HttpError(400, 'Có Mã NV bị trùng, vui lòng chọn lại file');
-  const profiles = await getAppDataValue('employeeProfiles'), skipped = [], done = [], moved = 'số phép vừa có người thay đổi, vui lòng up lại', now = today();
-  const compMonths = overtime.resolveConfig(await getAppDataValue('overtimeConfig')).compMonths, stamp = { day: now, expiresOn: compMonths > 0 ? overtime.addMonths(now, compMonths) : null };
-  const allLeaves = list.some(x => x.after.compOpening !== undefined) ? await getAllForCollection('leaveRequests') : [], allCredits = allLeaves.length ? await queryOvertime({ statuses: ['SETTLED'], settlement: 'COMP', allowMissing: true }) : [];
+  const profiles = await getAppDataValue('employeeProfiles'), skipped = [], done = [], moved = 'số phép vừa có người thay đổi, vui lòng up lại', stamp = await compStamp(), userOf = new Map((profiles || []).map(p => [p.employeeCode, p.username]));
   // Hạ số giờ còn tồn xuống dưới số nhân viên đã đăng ký nghỉ bù thì không ghi.
-  const overused = (code, own, next) => {
-    const mine = allCredits.filter(r => r.employeeCode === code), debits = overtime.debitsOf(allLeaves.filter(l => l.employeeCode === code)), short = (bs) => overtime.compBalance(overtime.creditsOf(mine, overtime.openingOf(bs, code)), debits, now).shortfall;
+  const overused = async (code, own, next) => {
+    const [mine, leaves] = await Promise.all([queryOvertime({ employeeCodes: [code], settlement: 'COMP', allowMissing: true }), getAllForCollection('leaveRequests')]);
+    const debits = overtime.debitsOf(leaves.filter(l => l.employeeCode === code)), short = (bs) => overtime.compBalance(overtime.creditsOf(mine, overtime.openingOf(bs, code)), debits, stamp.day).shortfall;
     return short([...own.filter(b => b.year !== year), next]) > short(own);
   };
   for (const it of list) {
     let own = false; try { own = attendance.assertMayEditOwn(user, it.employeeCode, profiles, 'phép'); } catch (err) { skipped.push({ employeeCode: it.employeeCode, reason: err.message }); continue; }
     const entry = { at: attendance.nowVN(), by: user.username, note: it.note, before: it.before, after: it.after };
-    // Cùng khoá với tạo quỹ phép bằng tay (lib/createValidation.js leaveBalances.getLockKey).
-    const result = await withAppLock(`leave_balance:${it.employeeCode}:${year}`, async () => {
+    // Cùng khoá với tạo quỹ phép bằng tay (lib/createValidation.js leaveBalances.getLockKey). Dòng có giờ nghỉ bù giữ thêm khoá nộp đơn nghỉ,
+    // lấy trước như /overtime/:id/reopen: không để vừa hạ số giờ vừa đăng ký nghỉ bù bằng số giờ đó.
+    const run = (fn) => (it.after.compOpening === undefined ? fn() : withAppLock(`leave_request:${userOf.get(it.employeeCode) || it.employeeCode}`, fn));
+    const result = await run(() => withAppLock(`leave_balance:${it.employeeCode}:${year}`, async () => {
       const own = (await getAllForCollection('leaveBalances')).filter(b => b.employeeCode === it.employeeCode), found = own.find(b => b.year === year);
       if (it.after.compOpening > 0 && own.some(b => b.year !== year && b.compOpening?.hours > 0)) return 'giờ nghỉ bù còn tồn đã khai ở file phép năm khác';
-      if (it.after.compOpening !== undefined && found && overused(it.employeeCode, own, applyAfter(found, it.after, stamp))) return 'nhân viên đã đăng ký nghỉ bù nhiều hơn số giờ còn tồn mới';
+      if (found && it.after.compOpening < currentOf(found, 'compOpening') && await overused(it.employeeCode, own, applyAfter(found, it.after, stamp))) return 'nhân viên đã đăng ký nghỉ bù nhiều hơn số giờ còn tồn mới';
       if (!found) {
         if (it.after.totalDays === undefined) return moved;
         await createForCollection('leaveBalances', () => ({ ...applyAfter({ ...attendance.defaultLeaveBalance(it.employeeCode, year, it.after.totalDays), baseDays: policy.baseDays }, it.after, stamp), changes: [entry] }));
@@ -347,7 +351,7 @@ router.post('/import', manageOnly, wrap('/import', async (req, res) => {
         return same ? { ...applyAfter(b, it.after, stamp), ...(it.after.totalDays !== undefined ? { baseDays: policy.baseDays } : {}), changes: [...(b.changes || []), entry].slice(-20), updatedAt: entry.at } : b;
       });
       return same ? null : moved;
-    });
+    }));
     if (result) skipped.push({ employeeCode: it.employeeCode, reason: result }); else { done.push(it); if (own) await warnSelfEdit(req, req.allUsers, String(year), 'up phép năm của mình bằng file'); }
   }
   if (done.length) log(req, 'LEAVE_IMPORT', `Phép năm ${year}`, `Up phép năm ${year}: ${done.length} người (${done.map(d => `${d.employeeCode} ${Object.entries(d.after).map(([k, v]) => `${FIELDS.find(f => f[0] === k)[1]} ${d.before[k] ?? '-'}→${v}`).join(', ')}`).join('; ')})`);

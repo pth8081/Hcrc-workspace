@@ -7324,7 +7324,11 @@ router.post('/leaveBalances/:id/adjust', async (req, res) => {
     handleError(res, `leaveBalances/${req.params.id}/adjust`, err);
   }
 });
-router.post('/leaveBalances/:id/delete', (req, res) => deleteAdminOnly(req, res, 'leaveBalances'));
+// Quỹ còn khai giờ nghỉ bù thì phải ghi 0 trước: xoá thẳng làm mất giờ nhân viên đã đăng ký, khôi phục lại có thể thành khai hai lần.
+router.post('/leaveBalances/:id/delete', (req, res) => deleteWithGuard(req, res, 'leaveBalances', (freshUser, item) => {
+  assertAdminForDelete(freshUser);
+  if (item?.compOpening?.hours > 0) throw new HttpError(409, `Quỹ phép này đang khai ${item.compOpening.hours} giờ nghỉ bù còn tồn. Vui lòng up file ghi 0 ở cột Giờ Nghỉ Bù Còn Tồn trước khi xoá`);
+}));
 
 // PHÁT HIỆN mức Trung Bình (re-audit lần 5, #141): xem chú thích đầy đủ tại
 // autoRejectShiftSwapsForRemovedRoster() (lib/attendance.js) — huỷ/xoá 1 dòng shiftRoster không hề dọn
