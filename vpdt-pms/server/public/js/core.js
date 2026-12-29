@@ -15459,6 +15459,55 @@ function stripVnDiacritics(str) {
   return (str || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D');
 }
 
+// ===== Ô tìm tên và lọc phòng ban dùng chung cho danh sách đã tải về trình duyệt (v33.51) =====
+// Cách dùng: đặt <div data-list-find="khoá"> trên bảng (hoặc listFindHTML(khoá) khi dựng HTML), hàm vẽ bảng gọi
+// rows = listFindFilter(khoá, tất cả dòng, opt) rồi listFindSync(khoá). Gõ thì chỉ gọi lại opt.draw, ô đang gõ không bị vẽ lại.
+// opt: draw() vẽ lại bảng; text(r) chuỗi để tìm; dept(r) đơn vị, bỏ trống thì không có ô lọc; id(r) mã để đếm người; unit; placeholder;
+//      also(r) điều kiện lọc khác của màn đó; noSearch: màn đã có ô tìm và nút xoá riêng, chỉ thêm ô phòng ban.
+let listFindStore = { user: '', by: {} };
+function listFindOf(key) {
+  const user = currentUser?.username || ''; if (listFindStore.user !== user) listFindStore = { user, by: {} }; // đổi tài khoản thì bỏ nội dung lọc cũ
+  return (listFindStore.by[key] ||= { q: '', dept: '', opt: {}, all: 0, shown: 0, depts: [], timer: 0 });
+}
+const listFindNorm = (s) => stripVnDiacritics(String(s || '')).toLowerCase();
+function listFindFilter(key, rows, opt) {
+  const s = listFindOf(key), idOf = opt.id || ((r) => r), many = (list) => new Set(list.map(idOf)).size, by = new Map(); s.opt = opt;
+  if (opt.dept) rows.forEach(r => { const d = opt.dept(r); if (d) by.set(d, (by.get(d) || new Set()).add(idOf(r))); });
+  s.depts = [...by].map(([d, ids]) => [d, ids.size]).sort((a, b) => a[0].localeCompare(b[0], 'vi')); if (rows.length && s.dept && !by.has(s.dept)) s.dept = ''; // phòng không còn dòng nào
+  const words = opt.noSearch ? [] : listFindNorm(s.q).split(/\s+/).filter(Boolean);
+  const out = rows.filter(r => { if ((s.dept && opt.dept(r) !== s.dept) || (opt.also && !opt.also(r))) return false; if (!words.length) return true; const t = listFindNorm(opt.text(r)); return words.every(w => t.includes(w)); });
+  s.all = many(rows); s.shown = many(out); return out;
+}
+const listFindOn = (s) => !!(s.q.trim() || s.dept);
+const listFindCount = (s) => (s.shown === s.all ? `${s.all} ${s.opt.unit || 'nhân viên'}` : `Đang xem ${s.shown}/${s.all} ${s.opt.unit || 'nhân viên'}`);
+const listFindOptions = (s) => `<option value="">Tất cả phòng ban, siêu thị</option>${s.depts.map(([d, n]) => `<option value="${escapeHtml(d)}" ${d === s.dept ? 'selected' : ''}>${escapeHtml(d)} (${n})</option>`).join('')}`;
+function listFindInner(key) {
+  const s = listFindOf(key), o = s.opt, cls = 'border border-gray-400 rounded px-2 py-1.5 bg-white', hint = o.placeholder || 'Tìm tên hoặc mã nhân viên';
+  return `${o.noSearch ? '' : `<input type="search" value="${escapeHtml(s.q)}" data-op-input="setListFind" data-arg0="${key}" data-arg1="q" data-arg-value="2" placeholder="${hint}" aria-label="${hint}" autocomplete="off" class="${cls} w-full sm:w-64">`}<select data-op-change="setListFind" data-arg0="${key}" data-arg1="dept" data-arg-value="2" aria-label="Lọc phòng ban, siêu thị" class="${cls} max-w-full ${s.depts.length > 1 ? '' : 'hidden'}">${listFindOptions(s)}</select><button type="button" data-op="clearListFind" data-arg0="${key}" class="px-3 py-1.5 rounded font-bold border border-gray-300 bg-white hover:bg-gray-50 whitespace-nowrap ${listFindOn(s) && !o.noSearch ? '' : 'hidden'}">Bỏ Lọc</button><span role="status" class="font-semibold text-slate-700">${listFindCount(s)}</span>`;
+}
+const listFindHidden = (s) => s.all < 2 && !listFindOn(s); // chưa có hoặc chỉ một dòng thì khỏi hiện
+function listFindHTML(key) { return `<div data-list-find="${key}" class="flex flex-wrap items-center gap-2 text-xs ${listFindHidden(listFindOf(key)) ? 'hidden' : ''}">${listFindInner(key)}</div>`; }
+const listFindHost = (key) => document.querySelector(`[data-list-find="${key}"]`);
+function listFindSync(key) {
+  const host = listFindHost(key), s = listFindOf(key); if (!host) return;
+  host.classList.toggle('hidden', listFindHidden(s)); if (!host.firstElementChild) { host.innerHTML = listFindInner(key); return; }
+  const input = host.querySelector('input'), sel = host.querySelector('select'), opts = listFindOptions(s); if (input && input.value !== s.q) input.value = s.q;
+  if (host._opts !== opts) { sel.innerHTML = opts; host._opts = opts; } sel.value = s.dept; sel.classList.toggle('hidden', s.depts.length < 2);
+  host.querySelector('button').classList.toggle('hidden', !listFindOn(s) || !!s.opt.noSearch); host.querySelector('[role=status]').textContent = listFindCount(s);
+}
+function listFindRedraw(key) { if (!listFindHost(key)) return; listFindOf(key).opt.draw?.(); listFindSync(key); }
+// Danh sách nhiều trăm người thì vẽ lại bảng mất thời gian: chờ ngừng gõ một chút mới vẽ.
+function setListFind(key, field, v) {
+  const s = listFindOf(key); s[field] = String(v ?? ''); clearTimeout(s.timer); if (field === 'dept') return listFindRedraw(key); s.timer = setTimeout(() => listFindRedraw(key), 150);
+}
+function resetListFind(key) { const s = listFindOf(key); clearTimeout(s.timer); s.q = s.dept = ''; }
+function clearListFind(key) { resetListFind(key); listFindRedraw(key); listFindHost(key)?.querySelector('input, select')?.focus(); }
+// Màn vẽ lại cả khối trong lúc đang gõ: trả con trỏ về đúng chỗ. Gọi trước khi vẽ, chạy hàm trả về sau khi vẽ.
+function listFindKeepFocus() {
+  const el = document.activeElement, key = el?.matches?.('[data-list-find] input') ? el.closest('[data-list-find]').dataset.listFind : '', at = key && [el.selectionStart, el.selectionEnd];
+  return () => { const now = key && listFindHost(key)?.querySelector('input'); if (now && now !== document.activeElement) { now.focus({ preventScroll: true }); now.setSelectionRange(...at); } };
+}
+
 // populateSystemUsersDatalist() — DỜI về core.js (rà soát chuyên sâu 10/2026, phát hiện từ báo cáo
 // người dùng "ô Quản Lý Trực Tiếp trống lúc đầu, ấn lại mới hiện tên"): #systemUsersDatalist dùng chung
 // cho ~20 ô tìm-kiếm-gõ-chọn ở ~10 module KHÁC NHAU, nhưng hàm này trước đây định nghĩa trong

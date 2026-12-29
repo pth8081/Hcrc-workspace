@@ -15836,6 +15836,15 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.51 — Công & Phép, Đánh Giá KPI: thêm ô tìm tên và lọc phòng ban
+
+- **Đánh Giá KPI → Quản Lý**: danh sách nhân viên theo tháng và hai tab KPI 6 Tháng (Quản Lý Trực Tiếp, Quản Lý Cấp Trên) có ô tìm và ô lọc phòng ban.
+- **Công & Phép → Duyệt**: Đơn Nghỉ Phép có thêm ô lọc phòng ban. Giải Trình, Đi Muộn Về Sớm và Đơn Làm Thêm có cả ô tìm và ô lọc phòng ban.
+- **Công & Phép → Quản Lý → Quỹ Nghỉ Bù**: có ô tìm và ô lọc phòng ban. **Báo Cáo**: danh sách đơn nghỉ và công theo tháng lọc được theo đơn vị, xuất Excel theo đúng đơn vị đang lọc.
+- **Lịch Phân Ca Siêu Thị**: có ô tìm nhân viên. **Quy Trình Duyệt** (công phép và KPI): một ô tìm cho cả ba bảng, tìm theo phòng, chức danh, người được duyệt hoặc người duyệt.
+- **Cách dùng**: gõ không dấu vẫn ra. Ô phòng ban chỉ hiện khi danh sách có từ hai phòng trở lên. Số đơn chờ duyệt trên tab vẫn đếm đủ khi đang lọc. Xuất File của KPI và Lịch Phân Ca vẫn đủ mọi người.
+- **Triển khai**: copy code, `pm2 restart`. Không cần chạy `sql/schema.sql` nếu đã lên 33.42.
+
 ## v33.50 — Nhật Ký Sự Kiện KPI: tìm tên và lọc phòng ban
 
 - **Đánh Giá KPI → Quản Lý → Nhật Ký Sự Kiện**: có ô tìm theo tên hoặc mã nhân viên, gõ không dấu vẫn ra, và ô lọc phòng ban, siêu thị kèm số người. Ô lọc chỉ hiện khi người xem quản lý từ hai phòng ban trở lên.
