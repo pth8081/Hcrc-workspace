@@ -128,7 +128,7 @@ function kprFlowFrame(sides) {
   <div class="space-y-2"><h4 class="font-bold">⚠️ Chưa Có Quản Lý Đánh Giá</h4><p id="kprFlowMissingNote" class="text-gray-600"></p><div class="overflow-x-auto"><table class="w-full"><thead><tr class="border-b bg-gray-50"><th class="p-2 text-left">Đơn Vị</th><th class="p-2 text-left">Số Người</th><th class="p-2 text-left">Lý Do</th><th class="p-2 text-left"></th></tr></thead><tbody id="kprFlowMissing"></tbody></table></div></div></div></div>`;
 }
 const KPR_SIDE_TAB = { HO: ['HO', '🏢 Khối Văn Phòng'], STORE: ['STORE', '🏬 Siêu Thị'] };
-function kprLoadFlow(api, sides, texts, changed) { const ui = HAC_FLOW_UI.PERIOD; Object.assign(ui, { api, tab: sides[0], data: null, tabs: [...sides.map(s => KPR_SIDE_TAB[s]), ['CHECK', '🔎 Tra Cứu & Còn Thiếu']], changed, ...texts }); return loadHacFlow(ui); }
+function kprLoadFlow(api, sides, texts, changed) { const ui = HAC_FLOW_UI.PERIOD; ['HO', 'STORE'].forEach(s => resetListFind(`kprFlow-${s}`)); Object.assign(ui, { api, tab: sides[0], data: null, tabs: [...sides.map(s => KPR_SIDE_TAB[s]), ['CHECK', '🔎 Tra Cứu & Còn Thiếu']], changed, ...texts }); return loadHacFlow(ui); }
 function kprDrawCommonFlow(body) {
   body.innerHTML = `<p class="rounded border p-2 bg-blue-50 border-blue-200 text-blue-900">Người đánh giá chung, dùng khi <b>tạo kỳ KPI mới</b>. Kỳ đã tạo giữ bản riêng, muốn đổi thì sửa trong 🗓️ Kỳ KPI. Xét theo người trước, rồi theo chức danh, cuối cùng mới theo phòng hoặc siêu thị.</p>${kprFlowFrame(['HO', 'STORE'])}`;
   return kprLoadFlow('/api/kpi-review/flow', ['HO', 'STORE'], { saved: '✅ Đã lưu. Dùng khi tạo kỳ mới, kỳ đã tạo không đổi.', confirmDelete: 'Xoá dòng này khỏi cấu hình chung? Kỳ đã tạo không bị ảnh hưởng.' }, null);

@@ -368,7 +368,7 @@ function renderHacApproveView() {
   const kw = (kwInputEl?.value || '').trim();
   let list = sortByCreatedAtDesc((DB.leaveRequests || []).filter(r => r.status === 'PENDING' && hacIsMyTurn(r) && r.employeeCode !== myCode));
   const total = list.length, hit = (r) => { const f = [r.employeeCode, r.employeeName, r.employeeDept, r.reason, ...customDataSearchValues(r.customData)]; return matchesAnyKeyword(f, kwInputEl?._multiKeywords, kw) || (!kwInputEl?._multiKeywords?.length && matchesKeywordFields(f.map(listFindNorm), listFindNorm(kw))); };
-  list = listFindFilter('hacLeave', list, { draw: renderHacApproveView, noSearch: true, dept: (r) => r.employeeDept, id: (r) => r.employeeCode, also: kw ? hit : null }); listFindSync('hacLeave');
+  list = listFindFilter('hacLeave', list, { draw: renderHacApproveView, noSearch: true, unit: 'đơn', dept: (r) => r.employeeDept, id: (r) => r.id, also: kw ? hit : null }); listFindSync('hacLeave');
   const body = document.getElementById('hacApproveLeaveBody'), emptyEl = document.getElementById('hacApproveLeaveEmpty');
   emptyEl.classList.toggle('hidden', list.length > 0); emptyEl.textContent = total ? 'Không có đơn nào khớp với nội dung đang tìm.' : 'Không có đơn nào đang chờ bạn duyệt.';
   body.innerHTML = list.map(r => `
@@ -566,7 +566,7 @@ const hacShiftCode = (id) => (id == null ? 'OFF' : hacShiftById(id)?.shiftCode |
 let hacRosterGridDraw = null; // vẽ lại lưới từ số liệu đã tải, khi gõ tìm
 async function loadHacRosterGrid() {
   const box = document.getElementById('hacRosterGrid'), q = hacRosterQuery(), seq = ++hacRosterGridSeq;
-  const say = (text) => { hacRosterGridDraw = null; listFindHost('hacRoster')?.classList.add('hidden'); box.innerHTML = `<p class="text-center text-gray-600 text-xs py-4">${escapeHtml(text)}</p>`; };
+  const say = (text) => { hacRosterGridDraw = null; listFindHide('hacRoster'); box.innerHTML = `<p class="text-center text-gray-600 text-xs py-4">${escapeHtml(text)}</p>`; };
   if (hacRosterCompanyWide() && !q.get('store')) return say('Chọn siêu thị để xem lịch phân ca.');
   if (!q.get('from') || !q.get('to')) return say('Chọn Từ Ngày và Đến Ngày.');
   if (!box.innerHTML) say('⏳ Đang tải...');
@@ -1163,7 +1163,7 @@ const HAC_FIND = { text: (r) => `${r.name} ${r.employeeCode}`, dept: (r) => r.de
 async function loadHacPendingExplains() {
   const emptyEl = document.getElementById('hacExplainEmpty');
   let rows;
-  try { rows = (await hacBoardApi('/pending')).rows; } catch (err) { emptyEl.textContent = `⛔ ${err.message}`; return; }
+  try { rows = (await hacBoardApi('/pending')).rows; } catch (err) { listFindHide('hacExplain'); emptyEl.textContent = `⛔ ${err.message}`; return; }
   hacPendingExplains = rows; const live = new Set(rows.map(hacDecisionKey)); hacTicks.forEach(k => { if (!live.has(k)) hacTicks.delete(k); }); hacNotes.forEach((v, k) => { if (!live.has(k)) hacNotes.delete(k); });
   if (hacApproveOpen && !hacGroupOf(hacApproveOpen)) { hacApproveOpen = ''; hacApproveMonth = null; }
   renderHacPendingExplains(); if (hacApproveOpen) await loadHacApproveMonth();
@@ -1996,7 +1996,7 @@ async function cancelHacOvertime(id) {
 // ----- Quản lý trực tiếp duyệt -----
 async function loadHacOtPending() {
   const body = document.getElementById('hacOtPendingBody'), empty = document.getElementById('hacOtPendingEmpty');
-  try { hacOtPending = (await hacOtApi('/pending')).rows; } catch (err) { hacOtPending = []; body.innerHTML = ''; empty.textContent = `⛔ ${err.message}`; return; }
+  try { hacOtPending = (await hacOtApi('/pending')).rows; } catch (err) { hacOtPending = []; listFindHide('hacOt'); body.innerHTML = ''; empty.textContent = `⛔ ${err.message}`; return; }
   renderHacOtPending();
 }
 function renderHacOtPending() {
@@ -2129,7 +2129,7 @@ async function loadHacOtComp() {
   const body = document.getElementById('hacOtCompBody'), empty = document.getElementById('hacOtCompEmpty');
   empty.textContent = '⏳ Đang tải...';
   let d;
-  try { d = await hacOtApi('/comp'); } catch (err) { body.innerHTML = ''; empty.textContent = `⛔ ${err.message}`; return; }
+  try { d = await hacOtApi('/comp'); } catch (err) { hacOtCompData = null; listFindHide('hacOtComp'); body.innerHTML = ''; empty.textContent = `⛔ ${err.message}`; return; }
   hacOtCompData = d; drawHacOtComp();
 }
 function drawHacOtComp() {

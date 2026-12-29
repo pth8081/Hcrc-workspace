@@ -134,7 +134,7 @@
             <div id="hacLeaveLastUpdated" class="text-[11px] text-gray-400 mt-1"></div>
           </div>
         </div>
-        <div class="flex items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2">
           <input type="text" id="hacApproveFilterKeyword" data-multi-paste-search data-op-input="renderHacApproveView" placeholder="🔍 Mã NV, Họ Tên, Lý do..." class="border rounded px-2 py-1 text-xs w-72">
           <button type="button" data-op="resetHacApproveFilters" class="bg-gray-200 text-gray-700 px-2 py-1 rounded text-xs font-bold hover:bg-gray-300">Xóa Tìm Kiếm</button>
           <div data-list-find="hacLeave" class="hidden flex flex-wrap items-center gap-2 text-xs"></div>
@@ -214,7 +214,7 @@
           <p id="hacRosterImportStatus" class="text-xs text-gray-700" role="status"></p>
           <div id="hacRosterPreview" class="hidden border border-teal-300 bg-teal-50/50 rounded p-3 space-y-2 text-xs"></div>
           <div id="hacAutoBox" class="hidden"></div>
-          <div data-list-find="hacRoster" class="hidden flex flex-wrap items-center gap-2 text-xs mb-2"></div><div id="hacRosterGrid" class="overflow-auto max-h-[70vh]"></div>
+          <div id="hacRosterGridWrap"><div data-list-find="hacRoster" class="hidden flex flex-wrap items-center gap-2 text-xs mb-2"></div><div id="hacRosterGrid" class="overflow-auto max-h-[70vh]"></div></div>
         </div>
 
         <div data-pane="SWAP" id="hacSwapApproveWrap" class="hidden space-y-2">

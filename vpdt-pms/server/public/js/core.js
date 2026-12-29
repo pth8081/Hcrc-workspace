@@ -15473,7 +15473,7 @@ const listFindNorm = (s) => stripVnDiacritics(String(s || '')).toLowerCase();
 function listFindFilter(key, rows, opt) {
   const s = listFindOf(key), idOf = opt.id || ((r) => r), many = (list) => new Set(list.map(idOf)).size, by = new Map(); s.opt = opt;
   if (opt.dept) rows.forEach(r => { const d = opt.dept(r); if (d) by.set(d, (by.get(d) || new Set()).add(idOf(r))); });
-  s.depts = [...by].map(([d, ids]) => [d, ids.size]).sort((a, b) => a[0].localeCompare(b[0], 'vi')); if (rows.length && s.dept && !by.has(s.dept)) s.dept = ''; // phòng không còn dòng nào
+  s.depts = [...by].map(([d, ids]) => [d, ids.size]).sort((a, b) => a[0].localeCompare(b[0], 'vi')); if (s.dept && !by.has(s.dept)) s.depts.push([s.dept, 0]); // xử lý xong dòng cuối của phòng đang lọc: vẫn giữ lọc, không tự bung ra phòng khác
   const words = opt.noSearch ? [] : listFindNorm(s.q).split(/\s+/).filter(Boolean);
   const out = rows.filter(r => { if ((s.dept && opt.dept(r) !== s.dept) || (opt.also && !opt.also(r))) return false; if (!words.length) return true; const t = listFindNorm(opt.text(r)); return words.every(w => t.includes(w)); });
   s.all = many(rows); s.shown = many(out); return out;
@@ -15483,7 +15483,7 @@ const listFindCount = (s) => (s.shown === s.all ? `${s.all} ${s.opt.unit || 'nh�
 const listFindOptions = (s) => `<option value="">Tất cả phòng ban, siêu thị</option>${s.depts.map(([d, n]) => `<option value="${escapeHtml(d)}" ${d === s.dept ? 'selected' : ''}>${escapeHtml(d)} (${n})</option>`).join('')}`;
 function listFindInner(key) {
   const s = listFindOf(key), o = s.opt, cls = 'border border-gray-400 rounded px-2 py-1.5 bg-white', hint = o.placeholder || 'Tìm tên hoặc mã nhân viên';
-  return `${o.noSearch ? '' : `<input type="search" value="${escapeHtml(s.q)}" data-op-input="setListFind" data-arg0="${key}" data-arg1="q" data-arg-value="2" placeholder="${hint}" aria-label="${hint}" autocomplete="off" class="${cls} w-full sm:w-64">`}<select data-op-change="setListFind" data-arg0="${key}" data-arg1="dept" data-arg-value="2" aria-label="Lọc phòng ban, siêu thị" class="${cls} max-w-full ${s.depts.length > 1 ? '' : 'hidden'}">${listFindOptions(s)}</select><button type="button" data-op="clearListFind" data-arg0="${key}" class="px-3 py-1.5 rounded font-bold border border-gray-300 bg-white hover:bg-gray-50 whitespace-nowrap ${listFindOn(s) && !o.noSearch ? '' : 'hidden'}">Bỏ Lọc</button><span role="status" class="font-semibold text-slate-700">${listFindCount(s)}</span>`;
+  return `${o.noSearch ? '' : `<input type="search" value="${escapeHtml(s.q)}" data-op-input="setListFind" data-arg0="${key}" data-arg1="q" data-arg-value="2" placeholder="${hint}" aria-label="${hint}" autocomplete="off" class="${cls} w-full sm:w-64">`}<select data-op-change="setListFind" data-arg0="${key}" data-arg1="dept" data-arg-value="2" aria-label="Lọc phòng ban, siêu thị" class="${cls} max-w-full ${s.depts.length > 1 || s.dept ? '' : 'hidden'}">${listFindOptions(s)}</select><button type="button" data-op="clearListFind" data-arg0="${key}" class="px-3 py-1.5 rounded font-bold border border-gray-300 bg-white hover:bg-gray-50 whitespace-nowrap ${listFindOn(s) && !o.noSearch ? '' : 'hidden'}">Bỏ Lọc</button><span role="status" class="font-semibold text-slate-700">${listFindCount(s)}</span>`;
 }
 const listFindHidden = (s) => s.all < 2 && !listFindOn(s); // chưa có hoặc chỉ một dòng thì khỏi hiện
 function listFindHTML(key) { return `<div data-list-find="${key}" class="flex flex-wrap items-center gap-2 text-xs ${listFindHidden(listFindOf(key)) ? 'hidden' : ''}">${listFindInner(key)}</div>`; }
@@ -15492,9 +15492,10 @@ function listFindSync(key) {
   const host = listFindHost(key), s = listFindOf(key); if (!host) return;
   host.classList.toggle('hidden', listFindHidden(s)); if (!host.firstElementChild) { host.innerHTML = listFindInner(key); return; }
   const input = host.querySelector('input'), sel = host.querySelector('select'), opts = listFindOptions(s); if (input && input.value !== s.q) input.value = s.q;
-  if (host._opts !== opts) { sel.innerHTML = opts; host._opts = opts; } sel.value = s.dept; sel.classList.toggle('hidden', s.depts.length < 2);
+  if (host._opts !== opts) { sel.innerHTML = opts; host._opts = opts; } sel.value = s.dept; sel.classList.toggle('hidden', s.depts.length < 2 && !s.dept);
   host.querySelector('button').classList.toggle('hidden', !listFindOn(s) || !!s.opt.noSearch); host.querySelector('[role=status]').textContent = listFindCount(s);
 }
+const listFindHide = (key) => listFindHost(key)?.classList.add('hidden'); // tải lỗi: cất ô tìm, lần vẽ sau tự hiện lại
 function listFindRedraw(key) { if (!listFindHost(key)) return; listFindOf(key).opt.draw?.(); listFindSync(key); }
 // Danh sách nhiều trăm người thì vẽ lại bảng mất thời gian: chờ ngừng gõ một chút mới vẽ.
 function setListFind(key, field, v) {

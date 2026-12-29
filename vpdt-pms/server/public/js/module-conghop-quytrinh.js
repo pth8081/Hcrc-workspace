@@ -107,7 +107,8 @@ function renderHacFlowRules() {
   const diff = (key, id) => (hacFlowCur().data.changed?.[key].includes(id) ? ` <span class="inline-block px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800">${escapeHtml(hacFlowCur().data.changedText)}</span>` : '');
   // Một ô tìm cho cả ba bảng của tab: tìm theo phòng, chức danh, người được duyệt và người duyệt.
   const ui = hacFlowCur(), whoText = (u) => { const p = hacFlowPerson(u); return `${p.code} ${p.name}`; }, stepText = (l) => (l ? [...l.titles, ...l.usernames.map(whoText)] : []);
-  const ruleText = (r) => [...(r.depts || []), ...(r.jobTitles || []), ...(r.people || []).map(whoText), ...r.levels.flatMap(stepText), ...stepText(r.hr)].join(' ');
+  const held = (r, k) => [...(k === 'D' ? ui.data.holders?.[r.id] || [] : k === 'T' ? ui.data.titleHolders?.[r.id] || [] : []).flatMap(l => l.flatMap(h => h.names)), ...(hrNow(`${k}${r.id}`) || [])]; // người đang giữ chức danh duyệt, hiện dưới tên chức danh
+  const ruleText = (r) => [...held(r, r.jobTitles ? 'T' : r.depts ? 'D' : 'P'), ...(r.depts || []), ...(r.jobTitles || []), ...(r.people || []).map(whoText), ...r.levels.flatMap(stepText), ...stepText(r.hr)].join(' ');
   for (const side of ['HO', 'STORE'].filter(s => hacFlowEl(`Depts${s}`))) {
     const key = `${ui.p}-${side}`, mine = [c.deptRules, c.titleRules || [], c.personRules].flatMap(l => sideRows(l, side)), shown = new Set(listFindFilter(key, mine, { unit: 'dòng', placeholder: 'Tìm phòng, siêu thị, chức danh, người', text: ruleText, draw: () => ui.data && withHacFlow(ui, renderHacFlowRules) })); listFindSync(key);
     const pick = (list) => sideRows(list, side).filter(r => shown.has(r)), blank = (list, text) => none(sideRows(list, side).length ? 'Không có dòng nào khớp với nội dung đang tìm.' : text);
