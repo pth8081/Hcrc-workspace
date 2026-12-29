@@ -472,6 +472,12 @@ function buildDocRowHTML(doc, { versionCount = 0, isExpanded = false, isChild = 
     progressBadge = `<span class="badge-info">⏳ Bước ${stepRatioText} — đang chờ: ${escapeHtml(stepName)}${escapeHtml(progressText)}</span>`;
   }
 
+  // Dữ liệu từ trước v33.44 có thể còn bản cũ phát hành song song với bản mới: nhắc người phát hành hủy bản cũ.
+  if (doc.published && (currentUser.perms?.admin || currentUser.perms?.docPublish)
+    && getDocFamily(doc.rootDocId ?? doc.id).some(d => d.published && (d.versionNumber || 1) > (doc.versionNumber || 1))) {
+    progressBadge += ' <span class="badge-warning">⚠️ Bản cũ còn phát hành, nên hủy</span>';
+  }
+
   const codeText = escapeHtml(doc.displayCode || doc.code);
   const codeCellHTML = isChild
     ? `<span class="pl-4 text-gray-500">↳ ${codeText}</span>`

@@ -12,10 +12,11 @@ const { requireAuth, blockIfMustChangePassword } = require('../lib/auth');
 const { HttpError } = require('../lib/httpErrors');
 const { withPaymentLimitContext } = require('../lib/paymentLimitContext');
 const { evaluatePaymentLimit } = require('../lib/paymentRules');
-const { getTrashItems, getTrashItemCollection, restoreTrashItemWithFamily, permanentlyDeleteTrashItem, getAllForCollection, withLockedRecordForCollection } = require('../lib/recordStore');
+const { getTrashItems, getTrashItemCollection, restoreTrashItemWithFamily, permanentlyDeleteTrashItem, getAllForCollection, withLockedRecordForCollection, withAppLock } = require('../lib/recordStore');
 const { consumeApprovalGrant } = require('../lib/approvalAuth');
 const { insertSystemLog } = require('../lib/systemLogStore');
 const recordActions = require('../lib/recordActions');
+const { computeUniformCentralStock } = require('../lib/uniformCentralRegistration');
 
 router.use(requireAuth, blockIfMustChangePassword);
 
@@ -110,7 +111,25 @@ router.post('/:id/restore', async (req, res) => {
     assertAdmin(req.freshUser);
     const collection = await getTrashItemCollection(trashId);
     if (collection) assertSensitiveTrashCollectionAllowed(req.freshUser, collection);
-    const result = await restoreTrashItemWithFamily(trashId);
+    // v33.44: khôi phục dòng hao hụt đồng phục (số âm) mà hàng đã cấp đi rồi thì kho trung tâm thành âm, nên chặn.
+    const result = collection === 'uniformStockIns' ? await withAppLock('uniform_central_stock', async () => {
+      const row = (await getTrashItems('uniformStockIns')).find(t => t.trashId === trashId)?.item;
+      if (row?.qty < 0) {
+        const [stockIns, regs] = await Promise.all([getAllForCollection('uniformStockIns'), getAllForCollection('uniformRegistrations')]);
+        const left = computeUniformCentralStock(stockIns, regs).get(`${row.name}|||${row.size || ''}`)?.available || 0;
+        if (left + row.qty < 0) throw new HttpError(409, `Không khôi phục được: kho trung tâm chỉ còn ${left} "${row.name}", dòng hao hụt này là ${-row.qty}`);
+      }
+      return restoreTrashItemWithFamily(trashId);
+    }) : await restoreTrashItemWithFamily(trashId);
+    // v33.44: phiên bản cũ của tài liệu được khôi phục mà bản mới hơn đang phát hành thì ngừng phát hành bản cũ.
+    if (result.collection === 'docs' && result.item) {
+      try {
+        for (const restored of [result.item, ...(result.restoredFamilyMembers || [])]) {
+          const docs = await getAllForCollection('docs'), newer = restored.published && recordActions.newerPublished(restored, docs);
+          if (newer) Object.assign(restored, await withLockedRecordForCollection('docs', restored.id, (item) => recordActions.supersedeDoc(req.freshUser, item, newer)));
+        }
+      } catch (e) { console.error(`${trashId}/restore: lỗi ngừng phát hành phiên bản cũ vừa khôi phục:`, e.message); }
+    }
     // LỖI ĐÃ VÁ (re-audit lần 5, mức TB — "Thùng Rác khôi phục không đồng bộ lại liên kết chéo module"):
     // khôi phục 1 quy trình Nhân Sự (hrProcesses) không đồng bộ lại linkedTicketId trên các task với
     // itSupportTickets — xem chú thích đầy đủ tại resyncHrProcessLinkedTicketsOnRestore() (lib/

@@ -68,7 +68,7 @@ APP_DATA.users = [{ username: 'qlph1', name: 'Quản Lý Phòng Họp', dept: DE
 const MODULES = [
   {
     moduleKey: 'meetings', flag: 'meetingBook', errMsgPart: 'không có quyền đăng ký phòng họp',
-    payload: (dept) => ({ dept, room: 'Phòng Họp Lớn', startTime: '2026-09-01T08:00', endTime: '2026-09-01T09:00', attendees: 3 })
+    payload: (dept) => ({ dept, room: 'Phòng Họp Lớn', startTime: '2096-09-01T08:00', endTime: '2096-09-01T09:00', attendees: 3 })
   },
   {
     moduleKey: 'submissions', flag: 'submissionCreate', errMsgPart: 'không có quyền tạo tờ trình',
@@ -88,7 +88,7 @@ const MODULES = [
   {
     moduleKey: 'carRegs', flag: 'carCreate', errMsgPart: 'không có quyền tạo đăng ký xe',
     payload: (dept) => ({
-      dept, type: 'Xe 4 chỗ', startTime: '2026-09-01T08:00', endTime: '2026-09-01T11:00',
+      dept, type: 'Xe 4 chỗ', startTime: '2096-09-01T08:00', endTime: '2096-09-01T11:00',
       km: 30, routePoints: ['Trụ sở', 'Kho'], purpose: 'Giao hàng', passengerCount: 1
     })
   },

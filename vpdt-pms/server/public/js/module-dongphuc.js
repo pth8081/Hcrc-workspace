@@ -2027,15 +2027,16 @@ function computeUniformCentralStockClient() {
   const keyOf = (name, size) => `${name}|||${size || ''}`;
   const getRow = (name, size) => {
     const key = keyOf(name, size);
-    if (!map.has(key)) map.set(key, { name, size: size || '', stockedIn: 0, allocated: 0 });
+    if (!map.has(key)) map.set(key, { name, size: size || '', stockedIn: 0, lost: 0, allocated: 0, returned: 0 });
     return map.get(key);
   };
-  for (const s of (DB.uniformStockIns || [])) { const row = getRow(s.name, s.size); row.stockedIn += s.qty; }
+  for (const s of (DB.uniformStockIns || [])) { const row = getRow(s.name, s.size); if (s.qty < 0) row.lost -= s.qty; else row.stockedIn += s.qty; }
   for (const r of (DB.uniformRegistrations || [])) {
     if (r.status !== 'ALLOCATED' && r.status !== 'RECEIVED') continue;
     for (const it of (r.adjustedItems || [])) { const row = getRow(it.name, it.size); row.allocated += it.qty; }
+    for (const d of (r.discrepancies || [])) if (d.returned) getRow(d.name, d.size).returned += d.returned;
   }
-  for (const row of map.values()) row.available = row.stockedIn - row.allocated;
+  for (const row of map.values()) row.available = row.stockedIn - row.lost - row.allocated + row.returned;
   return map;
 }
 
@@ -2203,14 +2204,82 @@ async function exportUniformCentralStockExcel() {
   await downloadMultiSheetXlsxFromServer(`DongPhuc_KhoTrungTam_${nowVN().split(' ')[1].replace(/\//g, '-')}.xlsx`, [
     { sheetName: 'Tồn Kho', columns: [
       { key: 'name', header: 'Mặt Hàng' }, { key: 'size', header: 'Size' }, { key: 'stockedIn', header: 'Đã Nhập' },
-      { key: 'allocated', header: 'Đã Cam Kết Cấp' }, { key: 'available', header: 'Còn Lại' }], rows: stock },
-    { sheetName: 'Lịch Sử Nhập Kho', columns: [
+      { key: 'lost', header: 'Hao Hụt' }, { key: 'allocated', header: 'Đã Cam Kết Cấp' }, { key: 'returned', header: 'Siêu Thị Trả Về' }, { key: 'available', header: 'Còn Lại' }], rows: stock },
+    { sheetName: 'Lịch Sử Nhập, Hao Hụt', columns: [
       { key: 'createdAt', header: 'Lúc' }, { key: 'name', header: 'Mặt Hàng' }, { key: 'size', header: 'Size' },
       { key: 'qty', header: 'Số Lượng' }, { key: 'note', header: 'Ghi Chú' }, { key: 'creatorName', header: 'Người Nhập' }],
-    rows: sortByCreatedAtDesc(DB.uniformStockIns || []).map(s => ({ createdAt: s.createdAt, name: s.name, size: s.size, qty: s.qty, note: s.note, creatorName: s.creatorName })) }
+    rows: sortByCreatedAtDesc(DB.uniformStockIns || []).map(s => ({ createdAt: s.createdAt, name: s.name, size: s.size, qty: s.qty, note: uniformStockInNote(s), creatorName: s.creatorName })) }
   ]);
 }
+// Dòng số âm là hao hụt, ghi kèm lý do (v33.44).
+function uniformStockInNote(s) { return [s.qty < 0 ? `Hao hụt: ${s.reason || ''}` : '', s.note].filter(Boolean).join('. '); }
+// Hộp thoại xác nhận đóng trước khi gọi máy chủ: bị từ chối thì mở lại, giữ nguyên các ô đã nhập.
+function reopenUniformDialog(open, message) {
+  const typed = [...document.querySelectorAll('#genericConfirmBody input, #genericConfirmBody select')].map(e => [e.id, e.value]);
+  alert(`⛔ ${message}`); open();
+  typed.forEach(([id, v]) => { const e = document.getElementById(id); if (e) e.value = v; });
+}
+function openUniformCentralLoss() {
+  const rows = [...computeUniformCentralStockClient().values()].filter(r => r.available > 0).sort((a, b) => a.name.localeCompare(b.name, 'vi') || a.size.localeCompare(b.size, 'vi'));
+  if (!rows.length) return alert('Kho trung tâm không còn hàng để ghi hao hụt.');
+  const cls = 'w-full border p-2 rounded text-sm bg-white', label = t => `<label class="block text-xs font-semibold text-gray-600 mb-1">${t}</label>`;
+  showConfirmModal({
+    title: 'Ghi Hao Hụt Kho Trung Tâm', confirmLabel: 'Ghi Hao Hụt',
+    bodyHTML: `<div class="space-y-3 text-left">
+      <div>${label('Mặt hàng')}<select id="uniformLossItem" class="${cls}">${rows.map((r, i) => `<option value="${i}">${escapeHtml(r.name)}${r.size ? `, size ${escapeHtml(r.size)}` : ''} (còn ${r.available.toLocaleString('vi-VN')})</option>`).join('')}</select></div>
+      <div class="grid grid-cols-2 gap-3"><div>${label('Số lượng')}<input id="uniformLossQty" type="number" min="1" step="1" class="${cls}"></div>
+      <div>${label('Lý do')}<select id="uniformLossReason" class="${cls}">${['Hỏng', 'Mất', 'Lệch kiểm kê', 'Khác'].map(x => `<option>${x}</option>`).join('')}</select></div></div>
+      <div>${label('Ghi chú')}<input id="uniformLossNote" maxlength="500" class="${cls}"></div></div>`,
+    onConfirm: async () => {
+      const val = id => document.getElementById(id).value, row = rows[Number(val('uniformLossItem'))];
+      try {
+        const { item } = await callRecordAction('uniformStockIns', 'loss', '', { name: row.name, size: row.size, qty: Number(val('uniformLossQty')), reason: val('uniformLossReason'), note: val('uniformLossNote') });
+        DB.uniformStockIns.unshift(item);
+        logSystemAction('UNIFORM', 'UNIFORM_CENTRAL_LOSS', `Ghi hao hụt kho trung tâm [${item.name} - ${item.size}]: ${-item.qty} (${item.reason})`, 'SUCCESS', item.name);
+        renderUniformCentralStockTable(); alert('✅ Đã ghi hao hụt.');
+      } catch (err) { reopenUniformDialog(openUniformCentralLoss, err.message); }
+    }
+  });
+}
+// ---- Hàng thiếu, hỏng siêu thị báo lúc nhận (v33.44) ----
+const uniformItemTitle = d => `${escapeHtml(d.name)}${d.size ? `, size ${escapeHtml(d.size)}` : ''}`;
+const uniformDiscrepancyText = d => `${uniformItemTitle(d)}: ${[d.missing ? `thiếu ${d.missing}` : '', d.damaged ? `hỏng ${d.damaged}` : ''].filter(Boolean).join(', ')}`;
+function uniformDiscrepancyHTML(r) {
+  if (!r.discrepancies?.length) return '';
+  const done = r.discrepancyStatus === 'RESOLVED';
+  return `<div class="mt-1 text-[11px] rounded border px-2 py-1 ${done ? 'bg-gray-50 border-gray-200 text-gray-700' : 'bg-amber-50 border-amber-200 text-amber-900'}">
+    <b>${done ? 'Hàng thiếu, hỏng đã xử lý' : '⚠️ Hàng thiếu, hỏng chờ Hành Chính xử lý'}</b>: ${r.discrepancies.map(d => `${uniformDiscrepancyText(d)}${done ? ` (trả kho ${d.returned}, hao hụt ${d.writtenOff})` : ''}`).join('; ')}.
+    Ghi chú: ${escapeHtml(r.discrepancyNote || '')}${done && r.discrepancyResolveNote ? `. Xử lý: ${escapeHtml(r.discrepancyResolveNote)}` : ''}</div>`;
+}
+function renderUniformDiscrepancies() {
+  const box = document.getElementById('uniformDiscrepancyWrap'); if (!box) return;
+  const open = (DB.uniformRegistrations || []).filter(r => r.discrepancyStatus === 'OPEN');
+  box.classList.toggle('hidden', !open.length);
+  box.innerHTML = open.length ? `<div class="font-bold text-amber-900 text-sm">⚠️ Hàng thiếu, hỏng chờ xử lý (${open.length})</div>${open.map(r => `<div class="bg-white border rounded p-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+    <div><b>${escapeHtml(r.dept)}</b>, ${escapeHtml(r.periodName || '')}<div>${r.discrepancies.map(uniformDiscrepancyText).join('; ')}</div><div class="text-gray-600">Ghi chú: ${escapeHtml(r.discrepancyNote || '')} (${escapeHtml(r.receivedByName || '')}, ${escapeHtml(r.receivedAt || '')})</div></div>
+    <button type="button" data-op="openUniformResolveDiscrepancy" data-arg0="${r.id}" class="bg-amber-600 text-white px-3 py-1.5 rounded font-bold hover:bg-amber-700">Xử Lý</button></div>`).join('')}` : '';
+}
+function openUniformResolveDiscrepancy(id) {
+  const r = (DB.uniformRegistrations || []).find(x => x.id === Number(id)); if (!r) return;
+  showConfirmModal({
+    title: `Xử Lý Hàng Thiếu, Hỏng: ${r.dept}`, confirmLabel: 'Xác Nhận',
+    bodyHTML: `<div class="space-y-3 text-left text-sm"><p>Nhập số trả về kho trung tâm (còn dùng được). Phần còn lại ghi là hao hụt.</p>
+      <table class="w-full border-collapse text-xs"><thead><tr class="bg-gray-100"><th class="border p-1.5 text-left">Mặt hàng</th><th class="border p-1.5">Thiếu</th><th class="border p-1.5">Hỏng</th><th class="border p-1.5">Trả về kho</th></tr></thead><tbody>
+      ${r.discrepancies.map((d, i) => `<tr><td class="border p-1.5">${uniformItemTitle(d)}</td><td class="border p-1.5 text-center">${d.missing}</td><td class="border p-1.5 text-center">${d.damaged}</td><td class="border p-1.5"><input id="uniformReturn_${i}" type="number" min="0" max="${d.missing + d.damaged}" step="1" value="0" class="w-20 border p-1 rounded"></td></tr>`).join('')}</tbody></table>
+      <input id="uniformResolveNote" maxlength="500" placeholder="Ghi chú xử lý (nếu có)" class="w-full border p-2 rounded text-sm"></div>`,
+    onConfirm: async () => {
+      const items = r.discrepancies.map((d, i) => ({ name: d.name, size: d.size, returned: Number(document.getElementById(`uniformReturn_${i}`).value || 0) }));
+      try {
+        const { item } = await callRecordAction('uniformRegistrations', r.id, 'resolve-discrepancy', { items, note: document.getElementById('uniformResolveNote').value });
+        const at = DB.uniformRegistrations.findIndex(x => x.id === r.id); if (at !== -1) DB.uniformRegistrations[at] = item;
+        logSystemAction('UNIFORM', 'RESOLVE_UNIFORM_DISCREPANCY', `Xử lý hàng thiếu, hỏng của ${item.dept} kỳ [${item.periodName}]`, 'SUCCESS', item.periodName);
+        renderUniformCentralStockTable(); alert('✅ Đã xử lý.');
+      } catch (err) { reopenUniformDialog(() => openUniformResolveDiscrepancy(id), err.message); }
+    }
+  });
+}
 function renderUniformCentralStockTable() {
+  renderUniformDiscrepancies();
   const tbody = document.getElementById('uniformCentralStockTableBody');
   const historyBody = document.getElementById('uniformStockInHistoryBody');
   if (!tbody) return;
@@ -2221,10 +2290,12 @@ function renderUniformCentralStockTable() {
       <td class="border p-1.5">${escapeHtml(r.name)}</td>
       <td class="border p-1.5">${escapeHtml(r.size || '—')}</td>
       <td class="border p-1.5 text-right">${r.stockedIn.toLocaleString('vi-VN')}</td>
+      <td class="border p-1.5 text-right">${r.lost.toLocaleString('vi-VN')}</td>
       <td class="border p-1.5 text-right">${r.allocated.toLocaleString('vi-VN')}</td>
+      <td class="border p-1.5 text-right">${r.returned.toLocaleString('vi-VN')}</td>
       <td class="border p-1.5 text-right font-bold ${r.available <= 0 ? 'text-red-600' : 'text-green-700'}">${r.available.toLocaleString('vi-VN')}</td>
     </tr>
-  `).join('') : `<tr><td colspan="5" class="text-center p-4 text-gray-500 italic">Chưa nhập kho trung tâm mặt hàng nào.</td></tr>`;
+  `).join('') : `<tr><td colspan="7" class="text-center p-4 text-gray-500 italic">Chưa nhập kho trung tâm mặt hàng nào.</td></tr>`;
   if (historyBody) {
     const histRows = sortByCreatedAtDesc(DB.uniformStockIns || []);
     historyBody.innerHTML = histRows.length ? histRows.map(s => `
@@ -2232,8 +2303,8 @@ function renderUniformCentralStockTable() {
         <td class="border p-1.5">${escapeHtml(s.createdAt || '')}</td>
         <td class="border p-1.5">${escapeHtml(s.name)}</td>
         <td class="border p-1.5">${escapeHtml(s.size || '—')}</td>
-        <td class="border p-1.5 text-right">${s.qty.toLocaleString('vi-VN')}</td>
-        <td class="border p-1.5">${escapeHtml(s.note || '')}</td>
+        <td class="border p-1.5 text-right ${s.qty < 0 ? 'text-red-700 font-bold' : ''}">${s.qty.toLocaleString('vi-VN')}</td>
+        <td class="border p-1.5">${escapeHtml(uniformStockInNote(s))}</td>
         <td class="border p-1.5">${escapeHtml(s.creatorName || '')}</td>
         <td class="border p-1.5 text-center">${currentUser.perms?.admin ? `<button type="button" data-op="deleteUniformStockInAction" data-arg0="${s.id}" class="text-red-600 hover:text-red-800 text-xs font-bold">🗑️</button>` : ''}</td>
       </tr>
@@ -2750,6 +2821,7 @@ function renderUniformReceiveQueue() {
         <div class="font-bold text-amber-900 text-xs">${escapeHtml(r.periodName || '')}</div>
         <div class="text-[11px] text-gray-600">${uniformItemsSummary(r.adjustedItems)}</div>
         <div class="mt-0.5">${uniformRegStatusBadge(r.status)}</div>
+        ${uniformDiscrepancyHTML(r)}
       </div>
       <div class="flex items-center gap-2">
         ${isUniformRegistrationAwaitingStock(r) ? `<button type="button" data-op="receiveUniformRegistrationAction" data-arg0="${r.id}" class="bg-amber-600 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-amber-700">✅ Xác Nhận Đã Nhận</button>` : ''}
@@ -2760,14 +2832,26 @@ function renderUniformReceiveQueue() {
   renderPaneBar('uniform');
 }
 function receiveUniformRegistrationAction(id) {
+  const reg = (DB.uniformRegistrations || []).find(x => x.id === Number(id)); if (!reg) return;
+  id = reg.id;
+  const merged = new Map(); // hai dòng trùng mặt hàng và size thì hiện một dòng, khớp mergeSameItems() ở máy chủ
+  for (const it of reg.adjustedItems || []) { const k = `${it.name}|||${it.size || ''}`; if (merged.has(k)) merged.get(k).qty += it.qty; else merged.set(k, { ...it }); }
+  const items = reg.status === 'ALLOCATED' ? [...merged.values()] : []; // đã khai số nhận rồi (lần trước lỗi giữa chừng) thì chỉ ghi nốt vào kho
   showConfirmModal({
     title: 'Xác Nhận Nhận Đồng Phục',
-    bodyHTML: 'Xác nhận siêu thị bạn đã nhận đủ số lượng đồng phục theo đợt phân bổ này? Sau khi xác nhận, số lượng sẽ được tính vào tồn kho siêu thị để cấp cho nhân viên.',
+    bodyHTML: `<div class="space-y-3 text-left text-sm"><p>Kiểm đếm rồi nhập số nhận tốt và số hỏng. Phần còn lại hệ thống ghi là thiếu. Chỉ số nhận tốt được cộng vào tồn kho siêu thị.</p>
+      ${items.length ? `<table class="w-full border-collapse text-xs"><thead><tr class="bg-gray-100"><th class="border p-1.5 text-left">Mặt hàng</th><th class="border p-1.5">Số cấp</th><th class="border p-1.5">Nhận tốt</th><th class="border p-1.5">Hỏng</th></tr></thead><tbody>
+      ${items.map((it, i) => `<tr><td class="border p-1.5">${uniformItemTitle(it)}</td><td class="border p-1.5 text-center">${it.qty}</td><td class="border p-1.5"><input id="uniformGood_${i}" type="number" min="0" max="${it.qty}" step="1" value="${it.qty}" class="w-20 border p-1 rounded"></td><td class="border p-1.5"><input id="uniformBad_${i}" type="number" min="0" max="${it.qty}" step="1" value="0" class="w-20 border p-1 rounded"></td></tr>`).join('')}</tbody></table>
+      <input id="uniformReceiveNote" maxlength="500" placeholder="Ghi chú (bắt buộc nếu thiếu hoặc hỏng)" class="w-full border p-2 rounded text-sm">` : ''}</div>`,
     confirmLabel: 'Xác Nhận',
     onConfirm: async () => {
       let result;
-      try { result = await callRecordAction('uniformRegistrations', id, 'receive', {}); }
-      catch (err) { return alert(`⛔ ${err.message}`); }
+      const payload = items.length ? {
+        items: items.map((it, i) => ({ name: it.name, size: it.size, received: Number(document.getElementById(`uniformGood_${i}`).value || 0), damaged: Number(document.getElementById(`uniformBad_${i}`).value || 0) })),
+        note: document.getElementById('uniformReceiveNote').value
+      } : {};
+      try { result = await callRecordAction('uniformRegistrations', id, 'receive', payload); }
+      catch (err) { return reopenUniformDialog(() => receiveUniformRegistrationAction(id), err.message); }
       const idx = DB.uniformRegistrations.findIndex(x => x.id === id);
       if (idx !== -1) DB.uniformRegistrations[idx] = result.item;
       if (result.shadowPeriod) {
@@ -2778,7 +2862,7 @@ function receiveUniformRegistrationAction(id) {
       // cho phần vừa xác nhận) — cập nhật ngay để hiện mã mới mà không cần tải lại trang.
       if (result.uniformCatalog) DB.uniformCatalog = result.uniformCatalog;
       logSystemAction('UNIFORM', 'RECEIVE_UNIFORM_REGISTRATION', `Xác nhận nhận đồng phục kỳ [${result.item.periodName}]`, 'SUCCESS', result.item.periodName);
-      alert('✅ Đã xác nhận nhận hàng! Tồn kho siêu thị bạn đã cập nhật.');
+      alert(result.item.discrepancyStatus === 'OPEN' ? '✅ Đã xác nhận nhận hàng. Số thiếu, hỏng đã gửi Hành Chính xử lý.' : '✅ Đã xác nhận nhận hàng! Tồn kho siêu thị bạn đã cập nhật.');
       renderUniformReceiveQueue();
       renderUniformMyRegistrations();
       refreshUniformDashboardIfVisible();
@@ -2817,6 +2901,7 @@ function buildUniformRegistrationSlipHTML(registration) {
         }).join('')}
       </tbody>
     </table>
+    ${registration.discrepancies?.length ? `<div class="as-section-title">② Hàng Thiếu, Hỏng Lúc Nhận</div><table class="as-items-table"><thead><tr><th>Mặt hàng</th><th>Thiếu</th><th>Hỏng</th><th>Trả về kho</th><th>Hao hụt</th></tr></thead><tbody>${registration.discrepancies.map(d => `<tr><td>${uniformItemTitle(d)}</td>${[d.missing, d.damaged, d.returned ?? 'Chờ xử lý', d.writtenOff ?? 'Chờ xử lý'].map(x => `<td class="as-items-center">${x}</td>`).join('')}</tr>`).join('')}</tbody></table><p>Ghi chú: ${escapeHtml(registration.discrepancyNote || '')}</p>` : ''}
   `;
   return buildApprovalSlipShellHTML({
     formCode: 'Đồng Phục — Đăng Ký & Phân Bổ',

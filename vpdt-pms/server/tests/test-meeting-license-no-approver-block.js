@@ -107,7 +107,7 @@ async function api(server, method, urlPath, body, asUser) {
 }
 
 function meetingPayload() {
-  return { room: 'Phòng Họp 1', startTime: '2026-12-01T09:00:00', endTime: '2026-12-01T10:00:00', purpose: 'Họp demo', attendees: 5, customData: {} };
+  return { room: 'Phòng Họp 1', startTime: '2096-12-01T09:00:00', endTime: '2096-12-01T10:00:00', purpose: 'Họp demo', attendees: 5, customData: {} };
 }
 function licensePayload() {
   return {

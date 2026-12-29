@@ -14,7 +14,8 @@ const { HttpError } = require('./httpErrors');
 const esign = require('./esign');
 const { applyPaymentLimit, limitInstallmentsForStart } = require('./paymentRules');
 const { scopeAllows, OFFICE_SUBTYPE_TO_PERM_FLAG, normalizeReportEntryPayload, buildEffectiveContractApprovalWorkflowServer, sanitizeUniformItems, sanitizeBudgetLines, getBudgetTemplateCustomFields, sanitizeBudgetCustomFields, resolveTrainingInstructorUsername, normalizeInviteList, normalizeTrainingCourseFields, normalizeTrainingTestFields, assertTrainingTestGradingStructureUnchanged, normalizeTrainingPlanFields, normalizeOnboardingPathFields, normalizeCareerPathFields, normalizeRecruitmentJobFields, isValidYoutubeUrl, extractYoutubeVideoIdForThumbnail, buildEffectiveSubmissionWorkflowServer, resolveApprovalLevelRule, normalizeSubmissionCoreFields, validateRequiredCustomData, assertUploadedFileUrl, assertUploadedFileUrlList, canManageOperationRecord, HR_ONBOARDING_STAGES, HR_OFFBOARDING_STAGES, normalizeBudgetLineCoreFields, canCreateInternalPostType, prepareExtraApprovalSelectionForCreate, normalizeInternalPostContent, normalizeInternalPostMedia, isInternalPostImageAttachmentUrl, normalizeMeetingMinutesContent, resolveOperationPersonInChargeUsername, validateItPriceCoreFields, validateAndPrepareCreate, CREATE_MODULE_CONFIGS } = require('./createValidation');
-const { validateRegistrationItems: validateVppRegItems, calcItemsTotal: calcVppItemsTotal, resolveVppDeptBudget, computeEligibleUnregisteredUsers: computeVppEligibleUnregisteredUsers, fillMissingPrices, vppPeriodNotStarted } = require('./vppCatalog');
+const { validateRegistrationItems: validateVppRegItems, calcItemsTotal: calcVppItemsTotal, resolveVppDeptBudget, computeEligibleUnregisteredUsers: computeVppEligibleUnregisteredUsers, fillMissingPrices, vppPeriodNotStarted, missingPriceError } = require('./vppCatalog');
+const { pastStartError } = require('./bookingTime');
 const { sanitizePriceFileItems, sanitizeColumnLabels } = require('./priceFileParser');
 const { resolveStepApproverUsernames } = require('./positionApprovers');
 const { materializeReportPeriodPdf, writeMergedPdfFile } = require('./reportPdfMerge');
@@ -588,6 +589,24 @@ function publishDoc(user, item, scope = null, nameOf) {
   return item;
 }
 
+// v33.44 — phát hành phiên bản mới thì các phiên bản cũ của cùng tài liệu tự ngừng phát hành, để nhân viên chỉ thấy bản đang hiệu lực.
+const docFamily = (doc, docs) => { const root = doc.rootDocId ?? doc.id; return (docs || []).filter(d => d.id !== doc.id && (d.id === root || d.rootDocId === root)); };
+const olderPublished = (doc, docs) => docFamily(doc, docs).filter(d => d.published && (d.versionNumber || 1) < (doc.versionNumber || 1));
+const newerPublished = (doc, docs) => docFamily(doc, docs).find(d => d.published && (d.versionNumber || 1) > (doc.versionNumber || 1));
+function assertNoNewerPublished(doc, docs) {
+  const newer = newerPublished(doc, docs);
+  if (newer) throw new HttpError(409, `Phiên bản mới hơn (${newer.ver || `V${newer.versionNumber}`}) đang phát hành. Muốn dùng lại bản cũ thì hủy phát hành bản mới trước`);
+}
+function supersedeDoc(user, item, newDoc) {
+  if (!item.published) return item;
+  item.published = false;
+  if (item.publishScope) item.lastPublishScope = item.publishScope; else delete item.lastPublishScope;
+  delete item.publishScope;
+  item.history = item.history || [];
+  item.history.push({ step: 0, stepName: 'Tự ngừng phát hành', approver: user.name, username: user.username, action: 'UNPUBLISHED', comment: `Đã phát hành phiên bản mới ${newDoc.ver || `V${newDoc.versionNumber}`}`, time: nowVN() });
+  return item;
+}
+
 function unpublishDoc(user, item) {
   if (!user.perms?.admin && !user.perms?.docPublish) {
     throw new HttpError(403, 'Bạn không có quyền hủy phát hành tài liệu');
@@ -641,6 +660,8 @@ function editCarRegDraft(payload, user, item, appData) {
     item.passengerCount = pc;
   }
   if (payload.startTime !== undefined || payload.endTime !== undefined) {
+    const pastError = payload.startTime !== undefined && payload.startTime !== item.startTime && pastStartError(payload.startTime, 'Giờ xuất phát');
+    if (pastError) throw new HttpError(400, pastError);
     if (payload.startTime !== undefined) item.startTime = payload.startTime;
     if (payload.endTime !== undefined) item.endTime = payload.endTime;
     const newStart = new Date(item.startTime).getTime();
@@ -660,6 +681,8 @@ function editCarRegDraft(payload, user, item, appData) {
 function submitCarRegDraft(user, item) {
   if (item.creator !== user.username) throw new HttpError(403, 'Chỉ người tạo phiếu mới được gửi lại phiếu đăng ký xe này');
   if (item.status !== 'DRAFT') throw new HttpError(409, 'Phiếu đăng ký xe này không ở trạng thái cần bổ sung (có thể đã gửi lại rồi)');
+  const pastError = pastStartError(item.startTime, 'Giờ xuất phát');
+  if (pastError) throw new HttpError(400, `${pastError} (bấm Sửa) rồi gửi lại`);
   item.history = item.history || [];
   item.history.push({ step: 0, approver: user.name, username: user.username, action: 'RESUBMITTED', comment: '', time: nowVN() });
   resetForResubmit(item, {});
@@ -4846,6 +4869,8 @@ function updateVppPeriod(user, period, body, formTemplates) {
       }))
       .filter(it => it.name);
     if (!cleaned.length) throw new HttpError(400, 'Danh mục mặt hàng trống — vui lòng tải lên file danh mục hợp lệ');
+    const priceError = missingPriceError(cleaned);
+    if (priceError) throw new HttpError(400, priceError);
     period.catalogItems = cleaned;
     period.catalogFileUrl = body.catalogFileUrl || null;
     period.catalogFileName = body.catalogFileName || null;
@@ -9952,6 +9977,8 @@ function changeCarRegRoute(user, item, payload) {
     if (item.status === 'IN_PROGRESS') {
       throw new HttpError(400, 'Chuyến đã bắt đầu (tài xế đã xác nhận nhận chuyến) — không thể đổi Ngày/Giờ Xuất Phát nữa');
     }
+    const pastError = pastStartError(rawNewStartTime, 'Giờ xuất phát');
+    if (pastError) throw new HttpError(400, pastError);
     newStartTime = rawNewStartTime;
   }
   const startMs = new Date(newStartTime).getTime();
@@ -10262,6 +10289,7 @@ function hasAnyValidLicenseApprover(appData) {
 }
 
 module.exports = {
+  olderPublished, newerPublished, assertNoNewerPublished, supersedeDoc,
   assertCanDecideLicense, assertCanDecideBudgetLine, fillBudgetProposer, assertCanDecideUniformTransfer, assertCanDecidePendingTask, assertCanDecideCancelTraining,
   notifyAdminsNoApprover,
   hasAnyValidMeetingApprover, hasAnyValidLicenseApprover,

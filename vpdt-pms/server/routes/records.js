@@ -2928,8 +2928,25 @@ router.post('/docs/:id/publish', async (req, res) => {
   if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
   try {
     const { freshUser } = await getFreshUser(req), { scope, nameOf } = await docAudience(req, freshUser);
-    const result = await withLockedRecordForCollection('docs', itemId, (item) => recordActions.publishDoc(freshUser, item, scope, nameOf));
-    res.json({ ok: true, item: docPublish.forClient(freshUser, result) });
+    const target = (await getAllForCollection('docs')).find(d => d.id === itemId);
+    if (!target) return res.status(404).json({ error: 'Không tìm thấy tài liệu này' });
+    // Khoá theo họ tài liệu: hai người phát hành hai phiên bản cùng lúc thì không để cả hai cùng hiện.
+    const { result, replaced } = await withAppLock(`doc_publish:${target.rootDocId ?? target.id}`, async () => {
+      const docs = await getAllForCollection('docs');
+      const current = docs.find(d => d.id === itemId) || target;
+      recordActions.assertNoNewerPublished(current, docs);
+      // Lần trước phát hành xong bản mới rồi lỗi giữa chừng, bản cũ chưa ngừng: bấm lại thì làm nốt phần còn thiếu.
+      const resume = current.published && docPublish.canPublish(freshUser) && recordActions.olderPublished(current, docs).length > 0;
+      const published = resume ? current : await withLockedRecordForCollection('docs', itemId, (item) => recordActions.publishDoc(freshUser, item, scope, nameOf));
+      const old = [];
+      for (const d of recordActions.olderPublished(published, docs)) {
+        try {
+          old.push(await withLockedRecordForCollection('docs', d.id, (item) => recordActions.supersedeDoc(freshUser, item, published)));
+        } catch (err) { if (err.status !== 404) throw err; } // bản cũ vừa bị xoá
+      }
+      return { result: published, replaced: old };
+    });
+    res.json({ ok: true, item: docPublish.forClient(freshUser, result), replaced: replaced.map(d => docPublish.forClient(freshUser, d)) });
   } catch (err) { handleError(res, `docs/${req.params.id}/publish`, err); }
 });
 router.post('/docs/:id/unpublish', async (req, res) => {
@@ -5863,6 +5880,19 @@ router.use('/uniformRegistrations', (req, res, next) => {
   next();
 });
 
+// v33.44 — ghi hao hụt kho trung tâm (hỏng, mất, lệch kiểm kê): một dòng số âm trong cùng sổ nhập kho. Khoá cùng khoá với xác nhận
+// cấp phát để không ghi quá số còn lại.
+router.post('/uniformStockIns/loss', async (req, res) => {
+  try {
+    const { freshUser } = await getFreshUser(req);
+    const item = await withAppLock('uniform_central_stock', async () => {
+      const [stockIns, regs] = await Promise.all([getAllForCollection('uniformStockIns'), getAllForCollection('uniformRegistrations')]);
+      return insertRecord('uniformStockIns', uniformReg.buildCentralLoss(freshUser, req.body, stockIns, regs));
+    });
+    res.json({ ok: true, item });
+  } catch (err) { handleError(res, 'uniformStockIns/loss', err); }
+});
+
 // Xoá 1 dòng nhập kho trung tâm — chặn (409) nếu xoá sẽ làm tồn kho trung tâm của đúng (mặt hàng,size)
 // đó tính ra ÂM so với những gì đã cam kết cấp cho siêu thị (ALLOCATED/RECEIVED), mirror ĐÚNG lớp chắn
 // đã có ở uniformPeriods/:id/delete phía trên.
@@ -6079,7 +6109,7 @@ router.post('/uniformRegistrations/:id/receive', async (req, res) => {
       && !(await getAllForCollection('uniformPeriods')).some(p => p.source === 'REGISTRATION'
         && p.regPeriodId === reg.periodId && (p.allocations || []).some(a => a.dept === reg.dept));
     const result = await withLockedRecordById('uniformRegistrations', itemId, async (reg) =>
-      (await isReceivedButNotStocked(reg)) ? reg : uniformReg.receiveUniformRegistration(freshUser, reg));
+      (await isReceivedButNotStocked(reg)) ? reg : uniformReg.receiveUniformRegistration(freshUser, reg, req.body));
 
     const periods = await getAllForCollection('uniformRegPeriods');
     const regPeriod = periods.find(p => p.id === result.periodId);
@@ -6103,7 +6133,7 @@ router.post('/uniformRegistrations/:id/receive', async (req, res) => {
       return withLockedRecordById('uniformPeriods', shadow.id, (p) => {
         if ((p.allocations || []).some(a => a.dept === result.dept)) return p;
         p.allocations = [...(p.allocations || []), {
-          id: Date.now(), dept: result.dept, items: result.adjustedItems,
+          id: Date.now(), dept: result.dept, items: uniformReg.receivedItemsOf(result), // chỉ cộng số nhận tốt (v33.44)
           status: 'CONFIRMED', confirmedBy: freshUser.username, confirmedByName: freshUser.name, confirmedAt: uniformReg.nowVN()
         }];
         return p;
@@ -6120,7 +6150,7 @@ router.post('/uniformRegistrations/:id/receive', async (req, res) => {
     try {
       updatedCatalog = await withLockedAppDataValue('uniformCatalog', (catalog) => {
         const list = Array.isArray(catalog) ? catalog : [];
-        recordActions.backfillUniformSkuCodes(result.adjustedItems, list);
+        recordActions.backfillUniformSkuCodes(uniformReg.receivedItemsOf(result), list);
         return list;
       });
     } catch (skuErr) {
@@ -6137,6 +6167,18 @@ router.post('/uniformRegistrations/:id/receive', async (req, res) => {
   } catch (err) {
     handleError(res, `uniformRegistrations/${req.params.id}/receive`, err);
   }
+});
+
+// v33.44 — Hành Chính xử lý hàng thiếu, hỏng siêu thị báo lúc nhận: trả về kho trung tâm hoặc ghi hao hụt.
+router.post('/uniformRegistrations/:id/resolve-discrepancy', async (req, res) => {
+  const itemId = Number(req.params.id);
+  if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
+  try {
+    const { freshUser } = await getFreshUser(req);
+    const item = await withAppLock('uniform_central_stock', () =>
+      withLockedRecordById('uniformRegistrations', itemId, (reg) => uniformReg.resolveDiscrepancy(freshUser, reg, req.body)));
+    res.json({ ok: true, item });
+  } catch (err) { handleError(res, `uniformRegistrations/${req.params.id}/resolve-discrepancy`, err); }
 });
 
 // Xoá 1 đăng ký (chỉ Admin) — chặn nếu đã ALLOCATED/RECEIVED (đã cam kết/vật chất hoá vào tồn kho).

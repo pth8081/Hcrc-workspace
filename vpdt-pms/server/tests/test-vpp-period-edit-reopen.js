@@ -82,11 +82,16 @@ test('updateVppPeriod: KHÔNG gửi catalogItems -> giữ nguyên danh mục hi�
   assert.strictEqual(result.catalogItems.length, 1);
   assert.strictEqual(result.catalogItems[0].name, 'Bút bi cũ');
 });
+test('updateVppPeriod: danh mục mới còn hàng thiếu giá -> chặn, giữ nguyên danh mục cũ (v33.44)', () => {
+  const p = makePeriod({ catalogItems: [{ name: 'Bút bi cũ', unit: 'cây' }] });
+  assert.throws(() => recordActions.updateVppPeriod(ADMIN, p, { name: 'X', catalogItems: [{ name: 'Vở ô ly', unit: 'cuốn' }] }), /chưa có đơn giá: Vở ô ly/);
+  assert.strictEqual(p.catalogItems[0].name, 'Bút bi cũ');
+});
 test('updateVppPeriod: CÓ gửi catalogItems mới -> THAY THẾ hẳn danh mục cũ', () => {
   const p = makePeriod({ catalogItems: [{ name: 'Bút bi cũ', unit: 'cây' }] });
   const result = recordActions.updateVppPeriod(MANAGER, p, {
     name: 'Kỳ Đăng Ký Tháng 12',
-    catalogItems: [{ name: 'Vở ô ly', unit: 'cuốn' }, { name: 'Bút chì', unit: 'cây' }]
+    catalogItems: [{ name: 'Vở ô ly', unit: 'cuốn', price: 8000 }, { name: 'Bút chì', unit: 'cây', price: 3000 }]
   });
   assert.strictEqual(result.catalogItems.length, 2);
   assert.strictEqual(result.catalogItems[0].name, 'Vở ô ly');

@@ -15836,6 +15836,16 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.44 — Tài Liệu, Đồng Phục, đặt phòng và xe, danh mục Văn Phòng Phẩm
+
+- **Tài Liệu**: phát hành phiên bản mới thì các phiên bản cũ của cùng tài liệu tự ngừng phát hành, vẫn còn trong lịch sử phiên bản. Bản mới đang phát hành thì không phát hành lại bản cũ được; muốn dùng lại bản cũ thì hủy phát hành bản mới trước. Tài liệu đang có cả bản cũ lẫn bản mới cùng phát hành từ trước không tự đổi: danh sách đánh dấu "Bản cũ còn phát hành, nên hủy" cho người có quyền phát hành.
+- **Đồng Phục, siêu thị nhận hàng**: nhập số nhận tốt và số hỏng của từng mặt hàng, phần còn lại là thiếu. Chỉ số nhận tốt vào tồn kho siêu thị. Có thiếu hoặc hỏng thì phải ghi chú.
+- **Đồng Phục, Hành Chính xử lý**: hàng thiếu, hỏng hiện ở tab Kho Trung Tâm. Bấm Xử Lý để nhập số trả về kho trung tâm, phần còn lại ghi là hao hụt. Phiếu đăng ký in kèm bảng hàng thiếu, hỏng.
+- **Đồng Phục, kho trung tâm**: nút Ghi Hao Hụt để trừ hàng hỏng, mất, lệch kiểm kê, có lý do, không trừ quá số còn lại.
+- **Đặt phòng họp, đặt xe**: không đặt được giờ đã qua quá 15 phút. Áp dụng cả khi đổi giờ và khi gửi lại phiếu xe bị yêu cầu bổ sung. Sửa thông tin khác của cuộc họp đang diễn ra vẫn được.
+- **Văn Phòng Phẩm**: file danh mục còn mặt hàng chưa có đơn giá thì không lưu được kỳ đăng ký, hệ thống báo tên các mặt hàng đó. Giá 0 ghi rõ thì hợp lệ. Kỳ đang mở có hàng thiếu giá từ trước thì người quản lý up lại danh mục đủ giá.
+- **Triển khai**: copy code, `pm2 restart`. Không cần chạy `sql/schema.sql` nếu đã lên 33.42.
+
 ## v33.43 — Mua Hàng, Văn Phòng Phẩm, Checklist
 
 - **Mua Hàng, so với kỳ trước**: kỳ trọn tháng, quý, năm thì so đúng với tháng, quý, năm liền trước (tháng 3 so với 01/02 đến 28/02). Trước đây lùi theo số ngày nên lệch sang cuối tháng 1. Kỳ lẻ ngày giữ cách cũ. Số đã tính trước bản này không tự đổi, cần thì bấm Tính Ước Tính lại.

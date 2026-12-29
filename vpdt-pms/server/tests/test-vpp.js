@@ -815,8 +815,8 @@ async function main() {
 
   // ===================== V12 — bug thật (12/2026, "Biển tên cài mặt cười" mất giá sau sửa kỳ + thêm
   // mặt hàng mới): file catalog còn mặt hàng không đọc được giá (price null) phải (1) hiện cảnh báo rõ
-  // ở DOM NGAY khi xem trước, và (2) saveVppPeriod() phải hỏi xác nhận (confirm) trước khi lưu — Hủy thì
-  // CHẶN lưu hẳn, không tạo kỳ mới; xác nhận thì vẫn lưu (admin đã biết và chủ động chấp nhận rủi ro). =====
+  // ở DOM NGAY khi xem trước, và (2) từ v33.44 saveVppPeriod() CHẶN lưu hẳn,
+  // không hỏi xác nhận, không có cách bỏ qua. =====
   await loginAs(page, managerUser);
   const v12 = await page.evaluate(async () => {
     switchTab('vpp'); setVppSubTab('PERIODS');
@@ -833,20 +833,11 @@ async function main() {
     const warningShown = !warnEl.classList.contains('hidden');
     const warningText = warnEl.innerText;
 
-    // Nhánh HỦY xác nhận -> PHẢI chặn lưu hẳn, không gọi API tạo kỳ, không thêm vào DB.vppPeriods.
     const countBefore = DB.vppPeriods.length;
-    const confirmCalls = [];
-    window.confirm = (msg) => { confirmCalls.push(msg); return false; };
-    await saveVppPeriod();
-    const countAfterCancel = DB.vppPeriods.length;
-
-    // Nhánh XÁC NHẬN tiếp tục -> vẫn lưu được, mặt hàng thiếu giá lưu với price null (không tự chế giá giả).
+    const confirmCalls = [], alertsBefore = window.__alerts.length;
     window.confirm = (msg) => { confirmCalls.push(msg); return true; };
     await saveVppPeriod();
-    const countAfterConfirm = DB.vppPeriods.length;
-    const saved = DB.vppPeriods[0];
-
-    return { warningShown, warningText, countBefore, countAfterCancel, countAfterConfirm, confirmCallCount: confirmCalls.length, confirmMsg: confirmCalls[0] || '', saved };
+    return { warningShown, warningText, countBefore, countAfter: DB.vppPeriods.length, confirmCallCount: confirmCalls.length, alerts: window.__alerts.slice(alertsBefore).join('|') };
   });
 
   record(
@@ -855,19 +846,9 @@ async function main() {
     `warningShown=${v12.warningShown} warningText=${v12.warningText}`
   );
   record(
-    'VPP-missing-price: saveVppPeriod() PHẢI hỏi xác nhận (confirm) khi còn mặt hàng thiếu giá',
-    v12.confirmCallCount === 2 && v12.confirmMsg.includes('Biển tên cài mặt cười') && v12.confirmMsg.includes('1 mặt hàng'),
-    `confirmCallCount=${v12.confirmCallCount} confirmMsg=${v12.confirmMsg}`
-  );
-  record(
-    'VPP-missing-price: Hủy xác nhận -> CHẶN lưu hẳn, không tạo kỳ mới nào',
-    v12.countAfterCancel === v12.countBefore,
-    `countBefore=${v12.countBefore} countAfterCancel=${v12.countAfterCancel}`
-  );
-  record(
-    'VPP-missing-price: Xác nhận tiếp tục -> vẫn lưu được, mặt hàng thiếu giá giữ price=null (không tự chế giá giả)',
-    v12.countAfterConfirm === v12.countBefore + 1 && v12.saved.catalogItems.find(it => it.name === 'Biển tên cài mặt cười').price === null,
-    `countAfterConfirm=${v12.countAfterConfirm} saved=${JSON.stringify(v12.saved && v12.saved.catalogItems)}`
+    'VPP-missing-price: saveVppPeriod() CHẶN lưu, không hỏi xác nhận, nêu đúng tên mặt hàng',
+    v12.confirmCallCount === 0 && v12.countAfter === v12.countBefore && v12.alerts.includes('Chưa lưu được: 1 mặt hàng') && v12.alerts.includes('Biển tên cài mặt cười'),
+    JSON.stringify(v12)
   );
 
   await browser.close();
