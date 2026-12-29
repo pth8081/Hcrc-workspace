@@ -2379,7 +2379,7 @@ async function submitKkConfirmAll() {
     if (res.status === 401) return handleSessionExpired();
     const body = await res.json().catch(() => ({}));
     if (!res.ok) { alert(body.error || 'Không xác nhận được, vui lòng thử lại.'); return; }
-    alert('✅ Đã chốt kỳ kiểm kê thành công.');
+    alert('✅ Đã chốt kỳ kiểm kê thành công.' + (body.stockWarning ? `\n\n⚠️ ${body.stockWarning}.` : ''));
   } catch (err) {
     alert('⛔ Không thể kết nối tới máy chủ.'); return;
   }
@@ -2603,6 +2603,17 @@ function kkReportIsGomMaKy() {
 function renderKkReportStatCards() {
   const wrap = document.getElementById('kkReportStatCards');
   if (!wrap || !kkReportData) return;
+  // v33.42: nói rõ đang so với tồn kho lúc nào.
+  const basisEl = document.getElementById('kkReportStockBasis');
+  const basis = kkReportData.stockBasis;
+  if (basisEl) {
+    const when = v => { const d = new Date(v); return v && !isNaN(d) ? d.toLocaleString('vi-VN') : String(v || ''); };
+    const closing = basis?.mode === 'CLOSING', live = basis?.mode === 'CLOSED_LIVE' && kkReportData.systemConfigured;
+    basisEl.className = `text-xs rounded border px-3 py-2 ${closing ? 'bg-green-50 border-green-200 text-green-800' : 'bg-amber-50 border-amber-200 text-amber-800'}${closing || live ? '' : ' hidden'}`;
+    basisEl.textContent = closing
+      ? `🔒 So với tồn kho hệ thống lúc chốt kỳ ${when(basis.at)}${basis.stockAt ? ` (số liệu tồn kho cập nhật ${when(basis.stockAt)})` : ''}. Số này không đổi theo hàng bán các ngày sau.`
+      : live ? '⚠️ Kỳ này không có số tồn kho lúc chốt, nên đang so với tồn kho hiện tại. Chênh lệch có thể gồm cả hàng đã bán hoặc nhập sau khi chốt.' : '';
+  }
   const rows = kkReportData.rows || [];
   const totalFinal = rows.reduce((sum, r) => sum + (Number(r.finalQty) || 0), 0);
   const totalSystem = rows.reduce((sum, r) => sum + (r.systemQty === null ? 0 : Number(r.systemQty) || 0), 0);
@@ -3696,6 +3707,7 @@ async function postKkPeriodAction(id, action) {
     const data = await res.json();
     if (!res.ok) { alert(data.error || 'Thao tác không thành công'); return; }
     await loadKkPeriodSessions();
+    if (data.stockWarning) alert(`⚠️ ${data.stockWarning}.`);
     return data;
   } catch (err) {
     alert('Lỗi kết nối — thử lại.');
@@ -10842,7 +10854,7 @@ function renderOperationWorkItemModalBody() {
   // cho MỌI thao tác quản lý (tạo/sửa/xoá công việc, Xác Nhận Đưa Vào Sử Dụng...) — giữ 2 biến tên cũ
   // (canManageExecution/canManageAcceptance) để đỡ phải sửa lại toàn bộ buildOperationWorkItemRow(s)()
   // bên dưới, nay LUÔN cùng giá trị vì không còn tách theo giai đoạn nữa.
-  const canManage = canManageOperationRecordClient(currentUser, kind, sourceRecord);
+  const canManage = sourceRecord?.status !== 'CANCELLED' && canManageOperationRecordClient(currentUser, kind, sourceRecord); // hồ sơ đã huỷ thì chỉ xem
   const canManageExecution = canManage;
   const canManageAcceptance = canManage;
   // "✏️ Sửa" công việc — Mục 4 (RÚT GỌN): personInCharge KHÔNG còn tự động có quyền sửa nữa, CHỈ
@@ -11194,7 +11206,7 @@ function buildOperationWorkItemRow(w, depth, hasChildren, mode, canManageExecuti
     // Trị Đầu Tư" chuyển ra cột riêng trong bảng (investmentValueCell, tự động), modal này giờ CHỈ còn
     // "Giá Trị Hợp Đồng" nhập tay + tệp đính kèm. Gate HIỆN nút: canEditWorkItems (toàn quyền) HOẶC
     // đúng người phụ trách (isOwner) — mirror ĐÚNG quyền server updateOperationWorkItemContract().
-    if (canEditWorkItems || isOwner) {
+    if ((canEditWorkItems || isOwner) && sourceRecord?.useConfirmStatus !== 'CONFIRMED') {
       actionHTML += ` <button type="button" data-op="openOperationWorkItemContractModal" data-id="${w.id}" class="text-xs px-1.5 py-0.5 bg-emerald-100 text-emerald-700 rounded font-bold hover:bg-emerald-200" title="Giá trị hợp đồng + tệp đính kèm">💰</button>`;
     }
     // "🔁 Giao Lại" (MỚI, 11/2026) — mở cho CẢ người phụ trách ĐANG được gán (isOwner) VÀ toàn quyền quản
@@ -11245,7 +11257,9 @@ function buildOperationWorkItemRow(w, depth, hasChildren, mode, canManageExecuti
         : '<span class="text-xs text-gray-400 italic">Tự cập nhật theo việc con</span>';
     }
   } else if ((canManageAcceptance || isDesignatedAcceptor) && w.status === 'DANG_NGHIEM_THU') {
-    actionHTML = `<button type="button" data-op="openOperationAcceptanceActionModal" data-id="${w.id}" data-action="ACCEPT" class="text-xs px-2 py-0.5 bg-green-600 text-white rounded font-bold hover:bg-green-700 mr-1">✅ Nghiệm Thu</button>
+    // Người làm không tự nghiệm thu việc của mình (khớp acceptOperationWorkItem() ở server).
+    const isDoer = [].concat(w.assignedTo || []).includes(currentUser.username) || w.submittedByAssignee === currentUser.username;
+    actionHTML = isDoer ? '<span class="text-xs text-amber-700 italic">Bạn là người thực hiện, cần người khác nghiệm thu</span>' : `<button type="button" data-op="openOperationAcceptanceActionModal" data-id="${w.id}" data-action="ACCEPT" class="text-xs px-2 py-0.5 bg-green-600 text-white rounded font-bold hover:bg-green-700 mr-1">✅ Nghiệm Thu</button>
       <button type="button" data-op="openOperationAcceptanceActionModal" data-id="${w.id}" data-action="REQUEST_INFO" class="text-xs px-2 py-0.5 bg-amber-500 text-white rounded font-bold hover:bg-amber-600">🔄 Bổ Sung</button>`;
   }
   // Cùng bug/cùng nút "📜" với nhánh EXECUTION ở trên — xem chú thích đầy đủ tại đó. Riêng ACCEPTANCE:
@@ -11449,6 +11463,10 @@ async function submitOperationWorkItemContract() {
   const payload = {
     contractors: owiContractors.map(c => ({ name: (c.name || '').trim(), value: c.value || 0, attachments: c.attachments }))
   };
+  if ((DB.operationWorkItems || []).find(x => x.id === id)?.status === 'DA_NGHIEM_THU') {
+    payload.reason = (prompt('Công việc đã nghiệm thu. Lý do sửa giá trị hợp đồng:') || '').trim();
+    if (!payload.reason) return;
+  }
   try {
     const result = await callRecordAction('operationWorkItems', id, 'contract', payload);
     const idx = DB.operationWorkItems.findIndex(x => x.id === id);

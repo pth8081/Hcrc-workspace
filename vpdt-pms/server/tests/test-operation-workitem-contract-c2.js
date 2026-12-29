@@ -106,10 +106,25 @@ async function runPureLogicTests() {
     assertEqual(result.contractAttachments[0].uploadedAt, '2026-01-01');
   });
 
-  await run.run('C2: KHÔNG chặn theo status DA_NGHIEM_THU (khác editOperationWorkItem) — vẫn điền được sau khi nghiệm thu', () => {
+  await run.run('C2: KHÔNG chặn theo status DA_NGHIEM_THU (khác editOperationWorkItem) — vẫn điền được sau khi nghiệm thu, có lý do (v33.42)', () => {
     const item = { id: 9, status: 'DA_NGHIEM_THU', sourceType: 'OPERATION_REPAIR', assignedTo: ['nv_a'], history: [] };
-    const result = updateOperationWorkItemContract(MANAGER, item, { contractValue: 99999 }, SOURCE_REPAIR);
+    let err = null;
+    try { updateOperationWorkItemContract(MANAGER, { ...item, history: [] }, { contractValue: 99999 }, SOURCE_REPAIR); } catch (e) { err = e; }
+    assertEqual(err?.status, 400, 'không lý do thì chặn');
+    const result = updateOperationWorkItemContract(MANAGER, item, { contractValue: 99999, reason: 'Quyết toán' }, SOURCE_REPAIR);
     assertEqual(result.contractValue, 99999);
+    assertEqual(result.history[0].note, '0 VNĐ → 99.999 VNĐ. Lý do: Quyết toán');
+  });
+
+  await run.run('v33.42: hồ sơ đã đóng hoặc đã huỷ thì không sửa được giá trị hợp đồng', () => {
+    for (const extra of [{ useConfirmStatus: 'CONFIRMED' }, { status: 'CANCELLED' }]) {
+      let err = null;
+      try {
+        updateOperationWorkItemContract(MANAGER, { id: 9, status: 'DA_NGHIEM_THU', sourceType: 'OPERATION_REPAIR', assignedTo: ['nv_a'], history: [] },
+          { contractValue: 1, reason: 'x' }, { ...SOURCE_REPAIR, ...extra });
+      } catch (e) { err = e; }
+      assertEqual(err?.status, 409);
+    }
   });
 
   await run.run('C2: createOperationWorkItem() mặc định contractValue=0, contractAttachments=[] khi không gửi', () => {

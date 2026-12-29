@@ -52,12 +52,12 @@ async function main() {
     assertEqual(root.title, 'Setup khu A');
     assertEqual(root.estimateItemId, 10);
     assertEqual(root.assignedTo.join(','), 'nv_a');
-    assertEqual(root.acceptorUsername, 'nv_a', 'Nghiệm thu mặc định = người phụ trách danh mục lớn');
+    assertEqual(root.acceptorUsername, null, 'v33.42: không gán người làm làm người nghiệm thu');
     assertEqual(child.title, 'Lắp kệ trưng bày');
     assertEqual(child.estimateItemId, 11);
     assertEqual(child.parentWorkItemId, root.id, 'Công Việc Con phải trỏ ĐÚNG parentWorkItemId của gốc vừa tạo');
     assertEqual(child.assignedTo.join(','), 'nv_a', 'Con kế thừa Người Phụ Trách từ danh mục lớn (không có assignedToUsernames riêng)');
-    assertEqual(child.acceptorUsername, 'nv_a');
+    assertEqual(child.acceptorUsername, null);
     assertEqual(root.status, 'CHUA_BAT_DAU');
   });
 

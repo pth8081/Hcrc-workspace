@@ -1049,6 +1049,7 @@ function sanitizeOperationEstimateAttachments(raw, existingAttachments, user) {
 }
 
 function submitOperationEstimate(user, item, payload, sourceType, users, outInfo) {
+  assertOperationRecordNotCancelled(item);
   const isFullManager = canManageOperationRecord(user, item, sourceType);
   const existingItems = item.estimateItems || [];
   let ownerTopIds = null; // null = toàn quyền (không giới hạn); Set = CHỈ được đụng đúng các id này (+ con của chúng)
@@ -1279,6 +1280,7 @@ function submitOperationEstimate(user, item, payload, sourceType, users, outInfo
 // làm điểm bắt đầu chỉnh sửa (submitOperationEstimate() sau đó GHI ĐÈ toàn bộ items theo payload mới
 // nên giữ hay xoá không ảnh hưởng kết quả cuối, chỉ tiện cho người dùng không phải nhập lại từ đầu).
 function resetOperationEstimateToDraft(user, item, sourceType) {
+  assertOperationRecordNotCancelled(item);
   if (!canManageOperationRecord(user, item, sourceType)) {
     throw new HttpError(403, 'Bạn không có quyền lập dự toán cho hồ sơ này');
   }
@@ -1309,6 +1311,11 @@ const OPERATION_WORK_ITEM_STATUSES = ['CHUA_BAT_DAU', 'DANG_THUC_HIEN', 'DANG_NG
 // quyền sửa công việc chỉ vì được gán personInCharge nữa — đúng yêu cầu người dùng "còn những người
 // khác chỉ có quyền thực hiện thao tác" (field personInCharge VẪN giữ nguyên trên dữ liệu, chỉ để
 // hiển thị/thông tin — xem chú thích ở createValidation.js resolveOperationPersonInChargeUsername()).
+// v33.42 — hồ sơ Vận Hành đã huỷ thì khoá mọi thao tác bên trong (danh mục, công việc, tiến độ, nghiệm thu).
+function assertOperationRecordNotCancelled(sourceRecord) {
+  if (sourceRecord?.status === 'CANCELLED') throw new HttpError(409, 'Hồ sơ đã hủy, không thể thao tác nữa');
+}
+
 function assertCanManageOperationRecord(user, sourceRecord, sourceType, message) {
   if (!canManageOperationRecord(user, sourceRecord, sourceType)) {
     throw new HttpError(403, message || 'Bạn không có quyền quản lý hồ sơ này');
@@ -1366,6 +1373,12 @@ function resolveOperationAcceptorUsername(rawUsername, users) {
 // về null) — không tin dữ liệu rác gửi kèm khi người dùng đã chọn "ngay". CHỈ tính ngày dự kiến để
 // NHẮC (client tự tính computeOperationWorkItemExpectedAcceptanceDate(), không cron job, không tự
 // chuyển trạng thái — xem completedAt bên dưới, chỉ server tự set lúc chuyển DANG_NGHIEM_THU).
+function assertAcceptorNotAssignee(acceptorUsername, assignedTo) {
+  if (acceptorUsername && assignedTo.includes(acceptorUsername)) {
+    throw new HttpError(400, 'Người Nghiệm Thu phải khác Người Thực Hiện (để trống thì người quản lý hồ sơ nghiệm thu)');
+  }
+}
+
 function resolveOperationAcceptanceConfig(payload) {
   if (payload?.acceptanceMode === 'DELAYED') {
     const days = Number(payload?.acceptanceDelayDays);
@@ -1577,6 +1590,7 @@ function computeOperationWorkItemDeadlineStatus(item) {
 // sourceRecord.__workItemSourceType — field tạm ĐÃ BỎ, tránh gắn field nội bộ lên sourceRecord).
 function createOperationWorkItem(user, payload, sourceRecord, siblingsAndDescendants, periodsForSource, users, sourceType, formTemplates) {
   assertCanManageOperationRecord(user, sourceRecord, sourceType, 'Bạn không có quyền tạo công việc Thực hiện cho hồ sơ này');
+  assertOperationRecordNotCancelled(sourceRecord);
   if (sourceRecord.estimateStatus !== 'APPROVED') {
     throw new HttpError(409, 'Dự toán của hồ sơ này chưa được phê duyệt xong, chưa thể tạo công việc Thực hiện');
   }
@@ -1616,6 +1630,7 @@ function createOperationWorkItem(user, payload, sourceRecord, siblingsAndDescend
   const { usernames: assignedTo, names: assignedToName } = resolveOperationAssignedTo(payload?.assignedTo, users);
   const { acceptanceMode, acceptanceDelayDays } = resolveOperationAcceptanceConfig(payload);
   const acceptorUser = resolveOperationAcceptorUsername(payload?.acceptorUsername, users);
+  assertAcceptorNotAssignee(acceptorUser?.username, assignedTo);
   // Ngày bắt đầu + Tần suất cập nhật tiến độ — CHỈ việc LÁ, luôn gọi hasChildren=false vì công việc VỪA
   // tạo chưa thể có con nào (xem resolveOperationWorkItemScheduleFields() ở trên).
   const { startDate, progressUpdateFrequencyDays } = resolveOperationWorkItemScheduleFields(payload, false, payload?.deadline || '');
@@ -1721,7 +1736,7 @@ function buildAutoWorkItemsFromEstimate(user, sourceRecord, sourceType, validIte
         title: top.content, description: top.description || '',
         startDate: null, progressUpdateFrequencyDays: null, dependsOnWorkItemIds: [],
         assignedTo: [...top.assignedToUsernames], assignedToName: [...(top.assignedToNames || [])],
-        acceptorUsername: top.assignedToUsernames[0], acceptorName: (top.assignedToNames || [])[0] || null,
+        acceptorUsername: null, acceptorName: null, // v33.42: người làm không tự nghiệm thu, người quản lý hồ sơ nghiệm thu
         deadline: '', acceptanceMode: 'IMMEDIATE', acceptanceDelayDays: null, completedAt: null,
         status: 'CHUA_BAT_DAU', acceptedBy: null, acceptedByName: null, acceptanceNote: null,
         history: [{ action: 'AUTO_CREATED_FROM_ESTIMATE', by: user.username, byName: user.name, time: nowVN() }],
@@ -1745,7 +1760,7 @@ function buildAutoWorkItemsFromEstimate(user, sourceRecord, sourceType, validIte
         title: child.content, description: child.description || '',
         startDate: null, progressUpdateFrequencyDays: null, dependsOnWorkItemIds: [],
         assignedTo: [...top.assignedToUsernames], assignedToName: [...(top.assignedToNames || [])],
-        acceptorUsername: top.assignedToUsernames[0], acceptorName: (top.assignedToNames || [])[0] || null,
+        acceptorUsername: null, acceptorName: null, // v33.42: người làm không tự nghiệm thu, người quản lý hồ sơ nghiệm thu
         deadline: '', acceptanceMode: 'IMMEDIATE', acceptanceDelayDays: null, completedAt: null,
         status: 'CHUA_BAT_DAU', acceptedBy: null, acceptedByName: null, acceptanceNote: null,
         history: [{ action: 'AUTO_CREATED_FROM_ESTIMATE', by: user.username, byName: user.name, time: nowVN() }],
@@ -1781,6 +1796,7 @@ function updateOperationWorkItemProgress(user, item, children, newStatus, note, 
   if (!canManageOperationRecord(user, sourceRecord, item.sourceType) && !isOwner) {
     throw new HttpError(403, 'Bạn không có quyền cập nhật công việc này');
   }
+  assertOperationRecordNotCancelled(sourceRecord);
   if (children.length) {
     throw new HttpError(409, 'Công việc này có việc con — chỉ cập nhật được ở các việc con, việc cha tự cập nhật theo');
   }
@@ -1822,7 +1838,10 @@ function updateOperationWorkItemProgress(user, item, children, newStatus, note, 
   // Mục D: mốc để tính "Dự Kiến Nghiệm Thu" (completedAt, IMMEDIATE thì đúng ngày này; DELAYED thì +
   // acceptanceDelayDays, tính ở CLIENT — xem computeOperationWorkItemExpectedAcceptanceDate() ở
   // public/index.html) — CHỈ để nhắc, không tự động chuyển trạng thái/không cron job.
-  if (newStatus === 'DANG_NGHIEM_THU') item.completedAt = nowVN();
+  if (newStatus === 'DANG_NGHIEM_THU') {
+    item.completedAt = nowVN();
+    item.submittedByAssignee = isOwner ? user.username : null; // giao lại cho người khác rồi vẫn nhớ ai đã làm
+  }
   item.history = item.history || [];
   const noteText = String(note || '').trim();
   item.history.push({ action: `STATUS_${newStatus}`, by: user.username, byName: user.name, time: nowVN(), ...(noteText ? { note: noteText } : {}) });
@@ -1842,6 +1861,7 @@ function acceptOperationWorkItem(user, item, children, { action, reason }, sourc
   if (!canManageOperationRecord(user, sourceRecord, item.sourceType) && !isOwner) {
     throw new HttpError(403, 'Bạn không có quyền nghiệm thu công việc này');
   }
+  assertOperationRecordNotCancelled(sourceRecord);
   // Việc có con (không phải lá) không được nghiệm thu trực tiếp bằng tay — chỉ tự động cập nhật khi
   // TẤT CẢ con đã DA_NGHIEM_THU (xem computeParentWorkItemStatus/syncOperationWorkItemAncestors), mirror
   // đúng chặn của updateOperationWorkItemProgress() ở trên cho cùng bất biến "chỉ việc lá cập nhật tay".
@@ -1859,6 +1879,10 @@ function acceptOperationWorkItem(user, item, children, { action, reason }, sourc
   // động), người nghiệm thu vẫn chủ động bấm được ngay khi việc chuyển DANG_NGHIEM_THU bất kể mode nào.
   item.history = item.history || [];
   if (action === 'ACCEPT') {
+    // v33.42: người làm không tự nghiệm thu việc của mình, kể cả khi được chỉ định hoặc là người quản lý hồ sơ.
+    if (isWorkItemAssignee(item, user.username) || (item.submittedByAssignee && item.submittedByAssignee === user.username)) {
+      throw new HttpError(403, 'Bạn là người thực hiện công việc này nên không tự nghiệm thu được — cần người nghiệm thu khác hoặc người quản lý hồ sơ');
+    }
     item.status = 'DA_NGHIEM_THU';
     item.acceptedBy = user.username;
     item.acceptedByName = user.name;
@@ -1912,6 +1936,7 @@ function computeOperationWorkItemExpectedAcceptanceDate(item) {
 // assertCanManageOperationRecord(), period.sourceType tự làm sourceType (đã lưu sẵn lúc tạo Kỳ).
 function startOperationExecutionPeriod(user, period, sourceRecord) {
   assertCanManageOperationRecord(user, sourceRecord, period.sourceType, 'Bạn không có quyền bắt đầu Kỳ Thực Hiện của hồ sơ này');
+  assertOperationRecordNotCancelled(sourceRecord);
   if (period.status !== 'CHUA_BAT_DAU') {
     throw new HttpError(409, 'Kỳ Thực Hiện này đã được bắt đầu trước đó');
   }
@@ -1960,6 +1985,7 @@ function deleteOperationWorkItem(user, item, descendantIds, sourceRecord, descen
 // LÁ, xem chú thích đầy đủ ở đó).
 function editOperationWorkItem(user, item, payload, users, sourceRecord, hasChildren) {
   assertCanManageOperationRecord(user, sourceRecord, item.sourceType, 'Bạn không có quyền sửa công việc này');
+  assertOperationRecordNotCancelled(sourceRecord);
   if (item.status === 'DA_NGHIEM_THU') {
     throw new HttpError(409, 'Công việc đã nghiệm thu xong, không thể sửa lại');
   }
@@ -1972,6 +1998,7 @@ function editOperationWorkItem(user, item, payload, users, sourceRecord, hasChil
   // Đối chiếu users thật qua resolveOperationAcceptorUsername() (thay vì String() thẳng payload như
   // trước) — throw 400 nếu gửi username không khớp tài khoản active nào.
   const acceptorUser = resolveOperationAcceptorUsername(payload?.acceptorUsername, users);
+  assertAcceptorNotAssignee(acceptorUser?.username, assignedTo);
   item.acceptorUsername = acceptorUser ? acceptorUser.username : null;
   item.acceptorName = acceptorUser ? acceptorUser.name : null;
   item.deadline = payload?.deadline || '';
@@ -2006,6 +2033,13 @@ function updateOperationWorkItemContract(user, item, payload, sourceRecord) {
   if (!canManageOperationRecord(user, sourceRecord, item.sourceType) && !isOwner) {
     throw new HttpError(403, 'Bạn không có quyền điền giá trị hợp đồng cho công việc này');
   }
+  assertOperationRecordNotCancelled(sourceRecord);
+  if (sourceRecord?.useConfirmStatus === 'CONFIRMED') {
+    throw new HttpError(409, 'Hồ sơ đã đóng và đưa vào sử dụng, không thể sửa giá trị hợp đồng nữa');
+  }
+  // Quyết toán thường có sau nghiệm thu nên vẫn cho sửa, nhưng phải ghi lý do và lưu số cũ, số mới.
+  const oldValue = Number(item.contractValue) || 0;
+  const reason = String(payload?.reason || '').trim().slice(0, 500);
   const existingContractors = Array.isArray(item.contractors) ? item.contractors : [];
   let contractors;
   if (Array.isArray(payload?.contractors)) {
@@ -2039,8 +2073,13 @@ function updateOperationWorkItemContract(user, item, payload, sourceRecord) {
   item.contractors = contractors;
   item.contractValue = contractors.reduce((sum, c) => sum + c.value, 0);
   item.contractAttachments = contractors.flatMap((c) => c.attachments);
+  if (item.status === 'DA_NGHIEM_THU' && !reason) {
+    throw new HttpError(400, 'Công việc đã nghiệm thu — vui lòng nhập lý do sửa giá trị hợp đồng');
+  }
+  const money = v => `${v.toLocaleString('vi-VN')} VNĐ`;
+  const note = [oldValue !== item.contractValue ? `${money(oldValue)} → ${money(item.contractValue)}` : '', reason ? `Lý do: ${reason}` : ''].filter(Boolean).join('. ');
   item.history = item.history || [];
-  item.history.push({ action: 'CONTRACT_UPDATED', by: user.username, byName: user.name, time: nowVN() });
+  item.history.push({ action: 'CONTRACT_UPDATED', by: user.username, byName: user.name, time: nowVN(), ...(note ? { note } : {}) });
   return item;
 }
 
@@ -2065,14 +2104,19 @@ function reassignOperationWorkItem(user, item, payload, users, sourceRecord) {
   if (!canManageOperationRecord(user, sourceRecord, item.sourceType) && !isOwner) {
     throw new HttpError(403, 'Bạn không có quyền giao lại công việc này');
   }
+  assertOperationRecordNotCancelled(sourceRecord);
   if (item.status === 'DA_NGHIEM_THU') {
     throw new HttpError(409, 'Công việc đã nghiệm thu xong, không thể giao lại');
   }
   const { usernames: assignedTo, names: assignedToName } = resolveOperationAssignedTo(payload?.assignedTo, users);
   if (!assignedTo.length) throw new HttpError(400, 'Vui lòng chọn ít nhất 1 người thực hiện');
   item.assignedTo = assignedTo; item.assignedToName = assignedToName;
+  // Giao cho đúng người đang được chỉ định nghiệm thu (hoặc việc cũ tự gán người làm làm người nghiệm thu): bỏ chỉ định,
+  // người quản lý hồ sơ nghiệm thu.
+  const acceptorCleared = !!item.acceptorUsername && assignedTo.includes(item.acceptorUsername);
+  if (acceptorCleared) { item.acceptorUsername = null; item.acceptorName = null; }
   item.history = item.history || [];
-  item.history.push({ action: 'REASSIGNED', by: user.username, byName: user.name, time: nowVN(), note: `Giao cho: ${assignedToName.join(', ')}` });
+  item.history.push({ action: 'REASSIGNED', by: user.username, byName: user.name, time: nowVN(), note: `Giao cho: ${assignedToName.join(', ')}${acceptorCleared ? '. Bỏ chỉ định người nghiệm thu vì trùng người thực hiện' : ''}` });
   return item;
 }
 
@@ -2087,6 +2131,7 @@ function reassignOperationWorkItem(user, item, payload, users, sourceRecord) {
 // itemsForSource/hasChildren — route tự tính, CÙNG khuôn tham số editOperationWorkItem() ở trên.
 function setOperationWorkItemDependencies(user, item, payload, itemsForSource, hasChildren, sourceRecord) {
   assertCanManageOperationRecord(user, sourceRecord, item.sourceType, 'Bạn không có quyền liên kết công việc này');
+  assertOperationRecordNotCancelled(sourceRecord);
   if (item.status === 'DA_NGHIEM_THU') {
     throw new HttpError(409, 'Công việc đã nghiệm thu xong, không thể sửa liên kết');
   }

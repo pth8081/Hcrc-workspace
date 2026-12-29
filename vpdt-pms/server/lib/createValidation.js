@@ -2355,6 +2355,7 @@ const CREATE_MODULE_CONFIGS = {
       if (!canManageOperationRecord(user, sourceRecord, sourceType)) {
         throw new CreateError(403, 'Bạn không có quyền tạo Kỳ Thực Hiện cho hồ sơ này');
       }
+      if (sourceRecord.status === 'CANCELLED') throw new CreateError(409, 'Hồ sơ đã hủy, không thể tạo Kỳ Thực Hiện');
       if (sourceRecord.estimateStatus !== 'APPROVED') {
         throw new CreateError(409, 'Dự toán của hồ sơ này chưa duyệt xong, chưa thể tạo Kỳ Thực Hiện');
       }

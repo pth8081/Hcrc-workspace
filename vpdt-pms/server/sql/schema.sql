@@ -1747,6 +1747,18 @@ BEGIN
 END
 GO
 
+/* StocktakeClosingStocks (v33.42) — tồn kho hệ thống và giá bán lúc CHỐT kỳ kiểm kê, để báo cáo của kỳ đã chốt không đổi theo
+   tồn kho các ngày sau. Mỗi kỳ một dòng; mở lại kỳ thì xoá, chốt lại thì lưu mới. */
+IF OBJECT_ID('dbo.StocktakeClosingStocks', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.StocktakeClosingStocks (
+        SessionId  BIGINT         NOT NULL CONSTRAINT PK_StocktakeClosingStocks PRIMARY KEY,
+        CreatedAt  DATETIME2(3)   NOT NULL DEFAULT SYSUTCDATETIME(),
+        Payload    NVARCHAR(MAX)  NOT NULL
+    );
+END
+GO
+
 /* StocktakeUserAccess (Tab 8 "Cấu Hình Người Dùng", collection AppData cũ "stocktakeUserAccess") —
    allowlist (user × siêu thị × quầy kệ), CẤU HÌNH, ghi hiếm — CÙNG lý do StocktakeSessions ở trên. */
 IF OBJECT_ID('dbo.StocktakeUserAccess', 'U') IS NULL
