@@ -15836,6 +15836,14 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.53 — Xoá hồ sơ theo yêu cầu cho ứng viên do nhân viên giới thiệu
+
+- **Ứng Viên Giới Thiệu**: mỗi dòng có nút Xoá theo yêu cầu. Tuyển dụng gọi vào số đã lưu, tích đủ 3 mục xác minh, ghi chú cuộc gọi, rồi chọn Ghi yêu cầu xoá hoặc Chỉ ngừng sử dụng. Hồ sơ rời danh sách ngay, xử lý tiếp ở tab Yêu Cầu Của Ứng Viên.
+- **Ứng viên báo mất mã** ở trang công khai: hệ thống tìm cả hồ sơ do nhân viên giới thiệu cùng số điện thoại. Nếu số đó còn hồ sơ khác thì nhắc Tuyển dụng hỏi luôn.
+- **Khi xoá**: xoá hẳn tên, số điện thoại, email, ghi chú, trường bổ sung và CV. Giữ vị trí, người giới thiệu, trạng thái để báo cáo giới thiệu vẫn đủ số.
+- **Nhật Ký Hệ Thống** từ bản này ghi mã thay cho tên khi giới thiệu ứng viên. Dòng nhật ký cũ đã ghi tên thì vẫn còn.
+- **Triển khai**: copy code, `pm2 restart`. Phải đã chạy `sql/schema.sql` của bản 33.52.
+
 ## v33.52 — Form Tuyển Dụng công khai, quản lý ứng viên, bảo vệ dữ liệu cá nhân
 
 - **Truyền Thông → Tuyển Dụng → Quản Lý Ứng Viên** có 5 tab con: Ứng Viên Giới Thiệu, Ứng Viên Tự Ứng Tuyển, Form Tuyển Dụng, Yêu Cầu Của Ứng Viên, Nhật Ký Xác Nhận.

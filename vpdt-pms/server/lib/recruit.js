@@ -32,7 +32,9 @@ const addDays = (day, n) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 864e5)
 const showDay = (d) => String(d || '').split('-').reverse().join('/');
 const showAt = (at) => { const s = new Date(new Date(at).getTime() + 7 * 3600e3).toISOString(); return `${s.slice(11, 16)} ngày ${showDay(s.slice(0, 10))}`; };
 const phoneOf = (v) => { const d = String(v ?? '').replace(/[\s.()-]/g, '').replace(/^(\+84|0084|84(?=\d{9}$))/, '0'); return /^0\d{9}$/.test(d) ? d : ''; };
-const maskPhone = (p) => (p ? `${p.slice(0, 4)} *** ${p.slice(-3)}` : '');
+// Ô điện thoại khi giới thiệu là chữ tự do, có thể ghi hai số.
+const phonesOf = (v) => { const one = phoneOf(v); return one ? [one] : [...new Set((String(v || '').match(/(?:\+?84|0)(?:[\s.()-]*\d){9}(?!\d)/g) || []).map(phoneOf).filter(Boolean))]; };
+const maskPhone = (p) => { if (/^\d{4} \*{3} \d{3}$/.test(p || '')) return p; const n = phonesOf(p)[0]; return n ? `${n.slice(0, 4)} *** ${n.slice(-3)}` : ''; }; // không tìm ra số 10 chữ số thì bỏ hẳn, không giữ chữ tự do
 const maskEmail = (e) => (e ? `${e[0]}***${e.slice(e.indexOf('@'))}` : '');
 const EMAIL = /^[^\s@,;<>"']+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/;
 // Tên đi vào email gửi ra ngoài: chỉ nhận chữ cái để không ai chèn được đường link.
@@ -124,7 +126,7 @@ const policyHash = (p) => sha(JSON.stringify([p.no, p.body, p.agree, p.keep, p.r
 
 // ===== Xoá hồ sơ: chỉ giữ đúng phần làm bằng chứng =====
 const eraseApp = (a, user, at) => ({ id: a.id, code: a.code, ref: a.ref, salt: a.salt, secretHash: a.secretHash, formId: a.formId, formName: a.formName, createdAt: a.createdAt, consentCode: a.consentCode, policyNo: a.policyNo, status: a.status, stop: 'ERASED', phoneMask: maskPhone(a.phone), erasedAt: at, erasedBy: user.username, erasedByName: user.name || user.username });
-const eraseRequest = (r, phone) => { const { callNote, reason, again, ...x } = r; return { ...x, name: '', phone: maskPhone(phone || r.phone) }; };
+const eraseRequest = (r, phone) => { const { callNote, reason, again, cleanup, ...x } = r; return { ...x, name: '', phone: maskPhone(phone || r.phone) }; };
 // Bản cho Tuyển dụng: không bao giờ kèm phần để đoán ra 4 ký tự cuối của mã.
 const staffApp = ({ salt, secretHash, ...a }) => a;
 const staffConsent = ({ salt, piiHash, ...c }) => c;
@@ -136,4 +138,4 @@ const DRAFT_POLICY = {
   refer: 'Tôi đã đọc, hiểu nội dung trên và xác nhận ứng viên đã biết, đồng ý để tôi gửi thông tin này cho HCRC.'
 };
 const DEFAULT_CONFIG = { eraseDays: 3 };
-module.exports = { isName, STATUS, CONSENT_KIND, BASE_FIELDS, LISTS, RESERVED_SLUG, DRAFT_POLICY, DEFAULT_CONFIG, clean, line, slugOf, isDay, vnDay, addDays, showDay, showAt, phoneOf, maskPhone, maskEmail, fieldsOf, cleanForm, openErrors, isAccepting, publicForm, cleanAnswers, prefixOf, codeOf, newSecret, splitCode, isOwner, makeConsent, checkConsent, eraseConsent, policyHash, eraseApp, eraseRequest, staffApp, staffConsent };
+module.exports = { phonesOf, isName, STATUS, CONSENT_KIND, BASE_FIELDS, LISTS, RESERVED_SLUG, DRAFT_POLICY, DEFAULT_CONFIG, clean, line, slugOf, isDay, vnDay, addDays, showDay, showAt, phoneOf, maskPhone, maskEmail, fieldsOf, cleanForm, openErrors, isAccepting, publicForm, cleanAnswers, prefixOf, codeOf, newSecret, splitCode, isOwner, makeConsent, checkConsent, eraseConsent, policyHash, eraseApp, eraseRequest, staffApp, staffConsent };

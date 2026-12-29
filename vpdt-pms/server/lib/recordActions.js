@@ -7062,6 +7062,7 @@ function assertNotSelfDecidingRecruitmentReferral(user, referral) {
 function setRecruitmentReferralStatus(payload, user, referral) {
   if (!canManageRecruitment(user)) throw new HttpError(403, 'Bạn không có quyền cập nhật trạng thái ứng viên');
   assertNotSelfDecidingRecruitmentReferral(user, referral);
+  if (referral.stop) throw new HttpError(409, 'Ứng viên đã yêu cầu dừng sử dụng hồ sơ này, vui lòng bấm Làm Mới');
   const status = payload?.status;
   if (!RECRUITMENT_REFERRAL_STATUSES.has(status)) throw new HttpError(400, 'Trạng thái không hợp lệ');
   referral.status = status;
