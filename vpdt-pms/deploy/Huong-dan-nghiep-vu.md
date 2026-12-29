@@ -15836,6 +15836,15 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.43 — Mua Hàng, Văn Phòng Phẩm, Checklist
+
+- **Mua Hàng, so với kỳ trước**: kỳ trọn tháng, quý, năm thì so đúng với tháng, quý, năm liền trước (tháng 3 so với 01/02 đến 28/02). Trước đây lùi theo số ngày nên lệch sang cuối tháng 1. Kỳ lẻ ngày giữ cách cũ. Số đã tính trước bản này không tự đổi, cần thì bấm Tính Ước Tính lại.
+- **Mua Hàng, bản điều khoản cũ**: bản đã được thay bằng bản mới, hoặc đã hết hạn, vẫn tính được cho các kỳ kết thúc trước ngày hiệu lực của bản mới (hoặc trước ngày hết hạn). Nhớ khai đúng Ngày Hiệu Lực Từ của bản mới trước khi kích hoạt.
+- **Văn Phòng Phẩm**: đăng ký đã hủy thì đăng ký lại được trong cùng kỳ. Kỳ chưa tới ngày bắt đầu thì chưa đăng ký hay gửi được, màn đăng ký ghi rõ ngày mở. Báo cáo theo mặt hàng không cộng đăng ký đã hủy.
+- **Văn Phòng Phẩm, hàng chưa có đơn giá**: phòng có mức ngân sách thì phải có đủ đơn giá mới gửi phê duyệt được. Người quản lý bổ sung giá vào danh mục của kỳ, hệ thống tự lấy giá đó khi gửi. Phòng không đặt ngân sách thì vẫn gửi như cũ.
+- **Checklist**: nộp bài kiểm soát thì giám đốc siêu thị, cửa hàng trưởng nhận thông báo ở chuông kèm điểm và số mục cần khắc phục. Có nhắc trước hạn và khi quá hạn khắc phục; siêu thị đã gửi phản hồi thì không nhắc nữa. Bật, tắt và số ngày nhắc trước ở Hệ Thống, Cấu Hình Checklist. Người nhận lấy theo Quy Trình Duyệt công phép của khối siêu thị; nếu họ chưa có quyền gửi phản hồi checklist thì báo thêm nhân viên siêu thị có quyền. Chỉ nhắc hạn với bài kiểm soát.
+- **Triển khai**: copy code, `pm2 restart`. Không cần chạy `sql/schema.sql` nếu đã lên 33.42.
+
 ## v33.42 — Kiểm Kê giữ tồn kho lúc chốt; Vận Hành khoá hồ sơ đã huỷ, người làm không tự nghiệm thu
 
 - **Kiểm Kê**: khi chốt kỳ (Đóng Kỳ hoặc Xác Nhận Toàn Bộ Đợt), hệ thống lưu tồn kho hệ thống và giá bán lúc đó. Báo cáo của kỳ đã chốt luôn so với số này, không đổi theo hàng bán hay nhập các ngày sau. Màn Báo Cáo ghi rõ đang so với tồn kho lúc nào.

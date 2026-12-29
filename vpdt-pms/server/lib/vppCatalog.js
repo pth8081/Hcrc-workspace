@@ -227,6 +227,16 @@ function calcItemsTotal(items) {
   return (items || []).reduce((sum, it) => sum + (Number(it.price) || 0) * (Number(it.qty) || 0), 0);
 }
 
+// v33.43 — mặt hàng đăng ký lúc danh mục chưa có đơn giá: lấy giá hiện có trong danh mục của kỳ. Giá đã chốt thì giữ nguyên.
+function fillMissingPrices(items, catalogItems) {
+  const priceByName = new Map((catalogItems || []).map(c => [c.name, c.price]));
+  return (items || []).map(it => (it.price === null || it.price === undefined) && priceByName.get(it.name) != null ? { ...it, price: priceByName.get(it.name) } : it);
+}
+// Kỳ có ngày bắt đầu chưa tới (theo giờ máy chủ).
+function vppPeriodNotStarted(period) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(period?.startDate || '') && require('./attendance').localDateStr(new Date()) < period.startDate;
+}
+
 // Mức/người + tổng ngân sách áp dụng cho 1 phòng ban của 1 kỳ đăng ký — TỪ v22.5: mỗi phòng ban có thể
 // có 1 mức/người RIÊNG (period.deptBudgetRates: {dept: rate}), khác nhau giữa các phòng (VD phòng A
 // 100.000đ/người, phòng B 150.000đ/người) thay vì 1 mức chung áp cho toàn kỳ như trước. Phòng nào KHÔNG
@@ -255,7 +265,7 @@ function resolveVppDeptBudget(period, dept) {
 // nghĩa khi còn người đủ điều kiện đăng ký nhưng CHƯA đăng ký, VD "có sót người đăng ký") — mirror ĐÚNG
 // 2 điều kiện "được đăng ký" ở CREATE_MODULE_CONFIGS.vppRegistrations.extraValidate (lib/createValidation.js):
 // (1) admin/vppRegisterCreate, (2) jobTitle KHÔNG thuộc "Nhóm Không Cấp VPP" (vppExcludedJobTitles) — rồi
-// loại tiếp những người ĐÃ có đăng ký (status != REJECTED) CHO ĐÚNG PHÒNG CỦA CHÍNH HỌ ở ĐÚNG kỳ này.
+// loại tiếp những người ĐÃ có đăng ký (khác REJECTED/CANCELLED) CHO ĐÚNG PHÒNG CỦA CHÍNH HỌ ở ĐÚNG kỳ này.
 // Dùng CHUNG cho cả route reopen (chặn thật) lẫn client (hiện/ẩn nút "🔓 Mở Lại Kỳ" + số người còn thiếu).
 //
 // LỖI ĐÃ VÁ (phát hiện qua agent review độc lập, đợt "vppRegisterOtherDept" 12/2026): khoá trước đây CHỈ
@@ -267,7 +277,7 @@ function resolveVppDeptBudget(period, dept) {
 // chỉ tính "đã đăng ký" khi có hồ sơ ĐÚNG phòng của chính người đó.
 function computeEligibleUnregisteredUsers(users, registrations, periodId, excludedJobTitles) {
   const registeredKeys = new Set((registrations || [])
-    .filter(r => r.periodId === periodId && r.status !== 'REJECTED')
+    .filter(r => r.periodId === periodId && !['REJECTED', 'CANCELLED'].includes(r.status))
     .map(r => `${r.creator}|${r.dept}`));
   const excluded = new Set(excludedJobTitles || []);
   return (users || []).filter(u =>
@@ -277,4 +287,4 @@ function computeEligibleUnregisteredUsers(users, registrations, periodId, exclud
     !registeredKeys.has(`${u.username}|${u.dept}`));
 }
 
-module.exports = { parseCatalogFile, validateRegistrationItems, calcItemsTotal, resolveVppDeptBudget, computeEligibleUnregisteredUsers };
+module.exports = { parseCatalogFile, validateRegistrationItems, calcItemsTotal, resolveVppDeptBudget, computeEligibleUnregisteredUsers, fillMissingPrices, vppPeriodNotStarted };

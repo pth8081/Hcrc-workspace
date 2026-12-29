@@ -19,7 +19,7 @@ const { CODE_SEQ_SUFFIX_RE, computeNextSeqForPrefix } = require('./recordStore')
 // require ngược file này nên không có vòng phụ thuộc.
 const recordCodeGen = require('./recordCodeGen');
 // vppCatalog.js là tiện ích THUẦN (không đọc DB, giống httpErrors.js) — an toàn require thẳng ở đây.
-const { validateRegistrationItems: validateVppRegItems } = require('./vppCatalog');
+const { validateRegistrationItems: validateVppRegItems, vppPeriodNotStarted } = require('./vppCatalog');
 const { sanitizePriceFileItems, sanitizeColumnLabels } = require('./priceFileParser');
 // resolveStepApproverUsernames() — điểm tra cứu DUY NHẤT cho approvers[stepOrder] của 1 bước (xử lý cả
 // bước "Theo vị trí"/POSITION mode) — dùng ở buildEffectiveSubmissionWorkflowServer()/
@@ -2863,6 +2863,7 @@ const CREATE_MODULE_CONFIGS = {
       if (period.status !== 'OPEN' || pastEndDate) {
         throw new CreateError(409, 'Kỳ đăng ký này đã kết thúc, không thể đăng ký thêm');
       }
+      if (vppPeriodNotStarted(period)) throw new CreateError(409, `Kỳ đăng ký này bắt đầu từ ${period.startDate.split('-').reverse().join('/')}, chưa đăng ký được`);
       // Chặn thật (không chỉ ẩn form ở client) — chức danh HIỆN TẠI của user nằm trong danh sách "Nhóm
       // Không Cấp Văn Phòng Phẩm" (vppExcludedJobTitles, khối 17 cây phân quyền, mảng chuỗi phẳng) thì
       // không đăng ký được, bất kể phòng ban. vppExcludedJobTitles là key AppData thường (không migrate
@@ -2878,10 +2879,10 @@ const CREATE_MODULE_CONFIGS = {
       // dept như trước sẽ chỉ cho họ đăng ký được ĐÚNG 1 trong số các phòng được uỷ quyền, vô hiệu hoá
       // chính mục đích cấp quyền nhiều phòng). Người KHÔNG có quyền này vẫn hành xử Y HỆT cũ (dept luôn =
       // phòng mình, không đổi được nên vẫn chỉ 1 hồ sơ/kỳ trên thực tế). Vẫn kể cả đang NHÁP (sửa nháp
-      // phải đi qua route .../update, không tạo hồ sơ thứ 2 cho CÙNG phòng). Từ chối (REJECTED) là trạng
-      // thái kết thúc hẳn nên vẫn cho phép đăng ký lại từ đầu như trước.
+      // phải đi qua route .../update, không tạo hồ sơ thứ 2 cho CÙNG phòng). Từ chối (REJECTED)
+      // và đã hủy (CANCELLED, v33.43) là trạng thái kết thúc hẳn nên cho phép đăng ký lại từ đầu.
       const duplicate = (collection || []).some(r =>
-        r.periodId === periodId && r.creator === user.username && r.dept === payload.dept && r.status !== 'REJECTED');
+        r.periodId === periodId && r.creator === user.username && r.dept === payload.dept && !['REJECTED', 'CANCELLED'].includes(r.status));
       if (duplicate) throw new CreateError(409, 'Bạn đã có đăng ký cho phòng ban này ở kỳ này rồi (chỉ 1 đăng ký/người/phòng ban/kỳ) — vui lòng sửa hồ sơ nháp hiện có');
 
       payload.items = validateVppRegItems(payload.items, period.catalogItems);

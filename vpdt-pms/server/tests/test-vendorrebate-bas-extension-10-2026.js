@@ -30,10 +30,16 @@ test('assertCalcBasisAndTermTypeSupported: GROWTH_REBATE KHÔNG còn bị chặn
   assert.strictEqual(err, null);
 });
 
-test('computePreviousPeriod: kỳ liền trước cùng độ dài, kết thúc đúng 1 ngày trước periodStart', () => {
+test('computePreviousPeriod: kỳ trọn tháng lùi đúng số tháng, kỳ lẻ lùi cùng số ngày (v33.43)', () => {
   const { previousPeriodStart, previousPeriodEnd } = vendorRebate.computePreviousPeriod('2026-03-01', '2026-03-31');
   assert.strictEqual(previousPeriodEnd, '2026-02-28');
-  assert.strictEqual(previousPeriodStart, '2026-01-29'); // 31 ngày (01/03->31/03) lùi lại từ 28/02
+  assert.strictEqual(previousPeriodStart, '2026-02-01');
+  const p = (a, b) => Object.values(vendorRebate.computePreviousPeriod(a, b)).join();
+  assert.strictEqual(p('2028-03-01', '2028-03-31'), '2028-02-01,2028-02-29');
+  assert.strictEqual(p('2026-01-01', '2026-01-31'), '2025-12-01,2025-12-31');
+  assert.strictEqual(p('2026-04-01', '2026-06-30'), '2026-01-01,2026-03-31');
+  assert.strictEqual(p('2026-01-01', '2026-12-31'), '2025-01-01,2025-12-31');
+  assert.strictEqual(p('2026-03-10', '2026-03-19'), '2026-02-28,2026-03-09');
 });
 
 test('findAchievedGrowthRate: CLIFF — đạt mốc cao nhất', () => {

@@ -195,6 +195,8 @@ router.post('/terms/:id/clone', requireManageTerms, async (req, res) => {
     if (!source) return res.status(404).json({ error: 'Không tìm thấy điều khoản' });
     if (source.status === 'DRAFT') return res.status(409).json({ error: 'Điều khoản Nháp đã sửa trực tiếp được — không cần nhân bản' });
     const clone = vendorRebate.cloneTermAsDraft(source, req.freshUser.username);
+    // Nhân bản từ bản cũ thì vẫn lấy số phiên bản kế tiếp của cả mã điều khoản, không trùng số với bản đã có.
+    clone.version = Math.max(...terms.filter(t => t.vendorId === source.vendorId && t.termCode === source.termCode).map(t => t.version || 1)) + 1;
     const inserted = await insertRecord('rebateTerms', clone);
     logPurchasing(req, 'CLONE_TERM', inserted.termCode, `Nhân bản điều khoản ${inserted.termCode} từ #${source.id} (v${source.version || 1}) thành v${inserted.version}`);
     res.json({ ok: true, item: inserted });
@@ -308,7 +310,11 @@ router.post('/terms/:id/calculate', requireManageTerms, async (req, res) => {
     const [terms, vendors] = await Promise.all([getAllForCollection('rebateTerms'), getAllForCollection('vendors')]);
     const term = terms.find(t => t.id === termId);
     if (!term) return res.status(404).json({ error: 'Không tìm thấy điều khoản' });
-    if (term.status !== 'ACTIVE') return res.status(409).json({ error: 'Chỉ tính được cho điều khoản đang Hoạt động' });
+    const window = vendorRebate.calculableWindow(term, terms);
+    if (!window.ok) return res.status(409).json({ error: window.error });
+    if (window.until && periodEnd > window.until) {
+      return res.status(400).json({ error: `Bản v${term.version || 1} của điều khoản này chỉ tính được cho các kỳ kết thúc đến ${window.until.split('-').reverse().join('/')} — kỳ sau đó dùng bản đang hoạt động` });
+    }
     // LỖI ĐÃ VÁ (rà soát chuyên sâu Vận Hành/Mua Hàng, 9/2026): trước đây KHÔNG hề đối chiếu kỳ tính với
     // effectiveFrom/effectiveTo của điều khoản — nếu chọn kỳ bao trùm cả những tháng NGOÀI thời hạn hiệu
     // lực thật (VD điều khoản chỉ áp dụng Q1 nhưng tính cho cả năm), hệ thống vẫn tính ước tính dựa trên

@@ -51,8 +51,23 @@ async function saveChecklistDraftRemind() {
   const msg = document.getElementById('checklistDraftRemindMsg'), show = (ok, text) => { msg.className = `font-semibold ${ok ? 'text-green-700' : 'text-red-700'}`; msg.textContent = text; };
   try { showChecklistDraftRemind((await checklistConfigAction('/api/checklist/draft-reminder', { enabled: document.getElementById('checklistDraftRemindOn').checked, days: document.getElementById('checklistDraftRemindDays').value, repeat: document.getElementById('checklistDraftRemindRepeat').value })).config); show(true, '✅ Đã lưu.'); } catch (err) { show(false, `⛔ ${err.message}`); }
 }
+// Nhắc hạn khắc phục mục chưa đạt (v33.43).
+async function loadChecklistDeadlineRemind() {
+  const box = document.getElementById('checklistDeadlineRemindBox'); if (!box || !currentUser?.perms?.admin || !box.classList.contains('hidden')) return;
+  try { const res = await fetch('/api/checklist/deadline-reminder'); if (!res.ok) return; showChecklistDeadlineRemind((await res.json()).config); box.classList.remove('hidden'); } catch { /* ô cấu hình phụ */ }
+}
+function showChecklistDeadlineRemind(c) {
+  document.getElementById('checklistDeadlineRemindOn').checked = c.enabled; document.getElementById('checklistDeadlineRemindBefore').value = c.before;
+}
+async function saveChecklistDeadlineRemind() {
+  const msg = document.getElementById('checklistDeadlineRemindMsg'), show = (ok, text) => { msg.className = `font-semibold ${ok ? 'text-green-700' : 'text-red-700'}`; msg.textContent = text; };
+  try {
+    const body = { enabled: document.getElementById('checklistDeadlineRemindOn').checked, before: document.getElementById('checklistDeadlineRemindBefore').value };
+    showChecklistDeadlineRemind((await checklistConfigAction('/api/checklist/deadline-reminder', body)).config); show(true, '✅ Đã lưu');
+  } catch (err) { show(false, `⛔ ${err.message}`); }
+}
 function renderChecklistConfigAdmin() {
-  loadChecklistDraftRemind();
+  loadChecklistDraftRemind(); loadChecklistDeadlineRemind();
   const el = document.getElementById('checklistTemplateListWrap');
   const templates = [...(DB.checklistTemplates || [])].sort((a, b) => (b.id || 0) - (a.id || 0));
   if (!templates.length) { el.innerHTML = '<p class="text-xs text-gray-400 italic">Chưa có mẫu checklist nào.</p>'; return; }

@@ -100,6 +100,7 @@ const { checkFlowApproverGone } = require('./jobs/flowApproverGone');
 const { runEventInviteMail } = require('./jobs/eventInviteMail');
 const { runEmploymentEnd } = require('./jobs/employmentEnd');
 const { runChecklistDraftReminder } = require('./jobs/checklistDraftReminder');
+const { runChecklistDeadlineReminder } = require('./jobs/checklistDeadlineReminder');
 const { checkUserAccountGaps } = require('./jobs/userAccountGapAudit');
 const { checkSystemHealthGaps } = require('./jobs/systemHealthAudit');
 const { checkHrProfileGaps } = require('./jobs/hrProfileGapAudit');
@@ -716,6 +717,8 @@ async function start() {
       // Nhắc bài VSATTP để nháp quá lâu (v33.36): xét mỗi giờ, mỗi ngày gửi một lượt từ 08:00.
       const remindDrafts = () => runChecklistDraftReminder().catch(err => console.error('⛔ checklistDraftReminder lỗi:', err.message));
       remindDrafts(); setInterval(remindDrafts, 60 * 60 * 1000);
+      const remindDeadlines = () => runChecklistDeadlineReminder().catch(err => console.error('⛔ checklistDeadlineReminder lỗi:', err.message));
+      remindDeadlines(); setInterval(remindDeadlines, 60 * 60 * 1000);
       // "🔍 Audit Người Dùng"/"🔍 Audit Hệ Thống" (11/2026, mở rộng từ Audit Quy Trình) — CÙNG khuôn
       // quét 1 lần/24h, chỉ gửi email khi chữ ký phát hiện đổi.
       checkUserAccountGaps();

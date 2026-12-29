@@ -8,7 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const uploadRateLimiter = require('../lib/uploadRateLimiter');
 const { requireAuth, blockIfMustChangePassword } = require('../lib/auth');
-const { parseCatalogFile, calcItemsTotal, resolveVppDeptBudget, computeEligibleUnregisteredUsers } = require('../lib/vppCatalog');
+const { parseCatalogFile, calcItemsTotal, resolveVppDeptBudget, computeEligibleUnregisteredUsers, fillMissingPrices } = require('../lib/vppCatalog');
 // scopeAllows() (12/2026, "đăng ký hộ phòng ban khác") — TÁI DÙNG đúng hàm gác quyền
 // {all,depts[]}/own-dept đã dùng cho CREATE_MODULE_CONFIGS.vppRegistrations (lib/createValidation.js),
 // không tự viết lại logic y hệt ở đây — xem GET /dept-budget-status bên dưới.
@@ -152,7 +152,7 @@ router.get('/dept-budget-status/:periodId', async (req, res) => {
       const regs = await getAllForCollection('vppRegistrations');
       used = regs
         .filter(r => r.periodId === periodId && r.dept === dept && (r.status === 'PENDING' || r.status === 'APPROVED'))
-        .reduce((sum, r) => sum + calcItemsTotal(r.items), 0);
+        .reduce((sum, r) => sum + calcItemsTotal(fillMissingPrices(r.items, period.catalogItems)), 0);
     }
     res.json({ dept, rate, headcount, totalBudget, used, remaining: Math.max(0, totalBudget - used) });
   } catch (err) {
