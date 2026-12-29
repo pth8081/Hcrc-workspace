@@ -42,7 +42,7 @@ const BOOKER = { username: 'nv1', name: 'Nhân Viên 1', perms: { meetingBook: t
 function meetingPayload(overrides) {
   return Object.assign({
     code: 'HCRC-PH-001', room: 'Phòng Họp Lớn A', title: 'Họp giao ban',
-    startTime: '2026-10-20T09:00:00', endTime: '2026-10-20T10:00:00', attendees: 5, status: 'PENDING'
+    startTime: '2096-10-20T09:00:00', endTime: '2096-10-20T10:00:00', attendees: 5, status: 'PENDING'
   }, overrides);
 }
 
@@ -85,7 +85,7 @@ const USERS = [DRIVER];
 function makeInProgressCarReg() {
   return {
     id: 1, code: 'XE-001', status: 'IN_PROGRESS', creator: CREATOR.username,
-    startTime: '2026-10-20T08:00:00', endTime: '2026-10-20T10:00:00',
+    startTime: '2096-10-20T08:00:00', endTime: '2096-10-20T10:00:00',
     assignedPlate: '51A-11111', assignedVehicleType: 'Xe 5 chỗ', assignedTaxiCompany: '',
     assignedDriverUsername: DRIVER.username, assignedDriver: DRIVER.name,
     driverConfirmed: true, driverConfirmedAt: '20/10/2026 07:00', history: []
@@ -115,7 +115,7 @@ test('Mục 3 — đối chứng: TRƯỚC khi vá phiếu kẹt vì không ai x
 test('Mục 4 — LỖI ĐÃ VÁ: phiếu TAXI (APPROVED, không tài xế) -> người đăng ký Kết Thúc Chuyến được', () => {
   const taxi = {
     id: 2, code: 'XE-002', status: 'APPROVED', creator: CREATOR.username,
-    startTime: '2026-10-20T08:00:00', endTime: '2026-10-20T10:00:00',
+    startTime: '2096-10-20T08:00:00', endTime: '2096-10-20T10:00:00',
     assignedVehicleType: 'Xe Taxi', assignedTaxiCompany: 'Mai Linh',
     assignedDriverUsername: '', assignedDriver: '', driverConfirmed: false, history: []
   };
@@ -132,7 +132,7 @@ test('Mục 4 — LỖI ĐÃ VÁ: phiếu TAXI (APPROVED, không tài xế) -> n
 test('Mục 4 — Người Điều Hành Xe cũng Kết Thúc/Đánh Giá hộ được phiếu Taxi', () => {
   const taxi = {
     id: 3, code: 'XE-003', status: 'APPROVED', creator: CREATOR.username,
-    startTime: '2026-10-20T08:00:00', endTime: '2026-10-20T10:00:00',
+    startTime: '2096-10-20T08:00:00', endTime: '2096-10-20T10:00:00',
     assignedVehicleType: 'Xe Taxi', assignedTaxiCompany: 'Vinasun',
     assignedDriverUsername: '', assignedDriver: '', history: []
   };
@@ -145,7 +145,7 @@ test('Mục 4 — Người Điều Hành Xe cũng Kết Thúc/Đánh Giá hộ �
 test('Mục 4 — người NGOÀI cuộc vẫn không kết thúc/đánh giá được phiếu Taxi (403)', () => {
   const taxi = {
     id: 4, code: 'XE-004', status: 'APPROVED', creator: CREATOR.username,
-    startTime: '2026-10-20T08:00:00', endTime: '2026-10-20T10:00:00',
+    startTime: '2096-10-20T08:00:00', endTime: '2096-10-20T10:00:00',
     assignedVehicleType: 'Xe Taxi', assignedTaxiCompany: 'Mai Linh', assignedDriverUsername: '', history: []
   };
   assert.throws(() => endCarTrip(OTHER, taxi, { km: 5 }, VEHICLE_TYPES), (e) => e.status === 403);
@@ -230,7 +230,7 @@ test('Mục 7 — hàm dùng chung assertValidCarAssignmentCatalogs(): giá tr�
 test('Mục 7 — nhánh DUYỆT (applyWorkflowAction) cũng chặn loại xe không có trong danh mục', () => {
   const item = {
     id: 10, code: 'XE-010', dept: 'Phòng Hành Chính', status: 'PENDING', currentStep: 1, history: [],
-    startTime: '2026-10-21T08:00:00', endTime: '2026-10-21T10:00:00'
+    startTime: '2096-10-21T08:00:00', endTime: '2096-10-21T10:00:00'
   };
   // carDeptWorkflows dùng đúng khuôn thật: { [dept]: { workflowId, approvers: { [stepOrder]: [...] } } }
   // + appData.workflows định nghĩa các bước (xem flatWorkflowConfigToSteps() ở lib/workflowEngine.js).

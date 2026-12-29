@@ -1259,10 +1259,9 @@ async function onVppCatalogFileChange(event) {
 // CẢNH BÁO RÕ liệt kê từng mặt hàng đọc được từ file nhưng KHÔNG có giá (price null/undefined), để admin
 // phát hiện NGAY lúc xem trước — không chỉ lộ ra thầm lặng ở cột "Đơn giá" trống trong bảng xem trước
 // (dễ bị lướt qua, đặc biệt file nhiều mặt hàng). saveVppPeriod() gọi lại đúng logic này (tính lại từ
-// vppPendingCatalog.items) để CHẶN lưu bằng 1 hộp thoại xác nhận nếu còn mặt hàng thiếu giá, không chỉ
-// hiện cảnh báo suông rồi admin có thể bỏ qua không để ý.
+// vppPendingCatalog.items) để CHẶN lưu hẳn nếu còn mặt hàng thiếu giá (v33.44).
 function vppCatalogMissingPriceItems(items) {
-  return (items || []).filter(it => it.price === null || it.price === undefined);
+  return (items || []).filter(it => it.price === null || it.price === undefined || !(it.price >= 0));
 }
 function renderVppCatalogMissingPriceWarning(items) {
   const warnEl = document.getElementById('vppCatalogMissingPriceWarning');
@@ -1271,7 +1270,7 @@ function renderVppCatalogMissingPriceWarning(items) {
   if (!missing.length) { warnEl.classList.add('hidden'); warnEl.innerText = ''; return; }
   const names = missing.slice(0, 8).map(it => it.name).join(', ');
   const more = missing.length > 8 ? ` và ${missing.length - 8} mặt hàng khác` : '';
-  warnEl.innerText = `⛔ ${missing.length} mặt hàng KHÔNG đọc được giá (để trống): ${names}${more}. Kiểm tra lại cột "Đơn Giá" trong file (có thể để trống nhầm, hoặc file có cột đặt tên gây nhầm lẫn) — nên tải "File Mẫu" ở trên và điền đúng theo mẫu.`;
+  warnEl.innerText = `⛔ ${missing.length} mặt hàng chưa có đơn giá: ${names}${more}. Chưa lưu được kỳ đăng ký. Vui lòng điền đủ cột "Đơn Giá" trong file (hoặc dùng "File Mẫu" ở trên) rồi tải lên lại.`;
   warnEl.classList.remove('hidden');
 }
 
@@ -1293,16 +1292,10 @@ async function saveVppPeriod() {
   if (!name) return alert('Vui lòng nhập tên kỳ đăng ký!');
   if (!isEditing && !vppPendingCatalog) return alert('Vui lòng tải lên file danh mục mặt hàng!');
   if (startDate && endDate && endDate < startDate) return alert('Ngày kết thúc phải sau ngày bắt đầu!');
-  // CHẶN lưu nếu file vừa tải lên còn mặt hàng thiếu giá — không chỉ hiện cảnh báo suông, admin PHẢI bấm
-  // xác nhận đã biết mới lưu tiếp được (xem renderVppCatalogMissingPriceWarning() ngay trên).
-  if (vppPendingCatalog) {
-    const missing = vppCatalogMissingPriceItems(vppPendingCatalog.items);
-    if (missing.length) {
-      const names = missing.slice(0, 10).map(it => it.name).join('\n- ');
-      const more = missing.length > 10 ? `\n... và ${missing.length - 10} mặt hàng khác` : '';
-      const ok = confirm(`⛔ Có ${missing.length} mặt hàng KHÔNG đọc được giá từ file vừa tải lên:\n- ${names}${more}\n\nNhững mặt hàng này sẽ lưu với giá TRỐNG. Bạn có chắc muốn tiếp tục? (Khuyến nghị: Hủy, kiểm tra lại file theo đúng "File Mẫu" rồi tải lên lại)`);
-      if (!ok) return;
-    }
+  // v33.44: file còn mặt hàng thiếu giá thì không lưu (máy chủ cũng chặn, xem missingPriceError() ở lib/vppCatalog.js).
+  const noPrice = vppPendingCatalog ? vppCatalogMissingPriceItems(vppPendingCatalog.items) : [];
+  if (noPrice.length) {
+    return alert(`⛔ Chưa lưu được: ${noPrice.length} mặt hàng chưa có đơn giá\n- ${noPrice.slice(0, 10).map(it => it.name).join('\n- ')}${noPrice.length > 10 ? `\n... và ${noPrice.length - 10} mặt hàng khác` : ''}\n\nVui lòng điền đủ cột Đơn Giá trong file rồi tải lên lại.`);
   }
 
   const budgetInput = document.getElementById('vppNewPeriodBudget');

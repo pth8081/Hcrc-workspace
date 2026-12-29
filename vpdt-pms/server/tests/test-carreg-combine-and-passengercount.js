@@ -33,7 +33,7 @@ function carCreatePayload(overrides) {
   return Object.assign({
     code: 'XE-TEST-001', dept: 'Phòng A', type: '5 chỗ', passengers: '02 - A, B',
     passengerCount: 2, purpose: 'Công tác', km: 10,
-    startTime: '2026-11-20T08:00:00', endTime: '2026-11-20T10:00:00',
+    startTime: '2096-11-20T08:00:00', endTime: '2096-11-20T10:00:00',
     routePoints: ['Văn phòng', 'Khách hàng'], reason: 'Đi công tác'
   }, overrides);
 }
@@ -87,7 +87,7 @@ const TAXI_COMPANIES = ['Mai Linh'];
 function makeTrip(id, overrides) {
   return Object.assign({
     id, code: `XE-${id}`, dept: 'Phòng A', status: 'APPROVED',
-    startTime: '2026-11-20T08:00:00', endTime: '2026-11-20T10:00:00',
+    startTime: '2096-11-20T08:00:00', endTime: '2096-11-20T10:00:00',
     passengerCount: 2, assignedPlate: '', assignedVehicleType: '', assignedTaxiCompany: '',
     assignedDriverUsername: '', assignedDriver: '', driverConfirmed: false, history: []
   }, overrides);

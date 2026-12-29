@@ -19,7 +19,8 @@ const { CODE_SEQ_SUFFIX_RE, computeNextSeqForPrefix } = require('./recordStore')
 // require ngược file này nên không có vòng phụ thuộc.
 const recordCodeGen = require('./recordCodeGen');
 // vppCatalog.js là tiện ích THUẦN (không đọc DB, giống httpErrors.js) — an toàn require thẳng ở đây.
-const { validateRegistrationItems: validateVppRegItems, vppPeriodNotStarted } = require('./vppCatalog');
+const { validateRegistrationItems: validateVppRegItems, vppPeriodNotStarted, missingPriceError } = require('./vppCatalog');
+const { pastStartError } = require('./bookingTime');
 const { sanitizePriceFileItems, sanitizeColumnLabels } = require('./priceFileParser');
 // resolveStepApproverUsernames() — điểm tra cứu DUY NHẤT cho approvers[stepOrder] của 1 bước (xử lý cả
 // bước "Theo vị trí"/POSITION mode) — dùng ở buildEffectiveSubmissionWorkflowServer()/
@@ -1621,6 +1622,8 @@ const CREATE_MODULE_CONFIGS = {
       if (newStart >= newEnd) {
         throw new CreateError(400, 'Thời gian kết thúc phải sau thời gian bắt đầu');
       }
+      const pastError = pastStartError(payload.startTime, 'Giờ bắt đầu cuộc họp');
+      if (pastError) throw new CreateError(400, pastError);
       // Số người tham dự — trước đây chỉ client tự làm tròn về 1 khi rỗng/lỗi (parseInt(...)||1,
       // module-phonghop.js), server nhận nguyên giá trị không kiểm gì — 1 request tự soạn gửi được số 0/
       // âm/thập phân/chuỗi không phải số. Chưa có tính năng giới hạn sức chứa phòng nào đọc field này
@@ -1690,6 +1693,8 @@ const CREATE_MODULE_CONFIGS = {
       if (newStart >= newEnd) {
         throw new CreateError(400, 'Thời gian kết thúc phải sau thời gian bắt đầu');
       }
+      const pastError = pastStartError(payload.startTime, 'Giờ xuất phát');
+      if (pastError) throw new CreateError(400, pastError);
       // Input client (#carKm) không có "min", parseFloat(...)||0 vẫn chấp nhận số âm bình thường —
       // server chưa từng kiểm tra lại, số km âm khi duyệt sẽ cộng dồn làm sai lệch "Tổng số km" ở
       // Dashboard (không có cách nào phát hiện qua giao diện thường).
@@ -2767,6 +2772,8 @@ const CREATE_MODULE_CONFIGS = {
         }))
         .filter(it => it.name);
       if (!cleaned.length) throw new CreateError(400, 'Danh mục mặt hàng trống — vui lòng tải lên file danh mục hợp lệ');
+      const priceError = missingPriceError(cleaned);
+      if (priceError) throw new CreateError(400, priceError);
       payload.catalogItems = cleaned;
       if (payload.startDate && payload.endDate && payload.endDate < payload.startDate) {
         throw new CreateError(400, 'Ngày kết thúc phải sau ngày bắt đầu');

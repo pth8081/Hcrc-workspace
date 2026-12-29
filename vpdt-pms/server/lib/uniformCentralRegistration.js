@@ -49,12 +49,12 @@ function computeUniformCentralStock(allStockIns, allRegistrations) {
   const keyOf = (name, size) => `${name}|||${size || ''}`;
   const getRow = (name, size) => {
     const key = keyOf(name, size);
-    if (!map.has(key)) map.set(key, { name, size: size || '', stockedIn: 0, allocated: 0 });
+    if (!map.has(key)) map.set(key, { name, size: size || '', stockedIn: 0, lost: 0, allocated: 0, returned: 0 });
     return map.get(key);
   };
   for (const s of allStockIns || []) {
     const row = getRow(s.name, s.size);
-    row.stockedIn += s.qty;
+    if (s.qty < 0) row.lost -= s.qty; else row.stockedIn += s.qty; // số âm là hao hụt (buildCentralLoss)
   }
   for (const r of allRegistrations || []) {
     if (r.status !== 'ALLOCATED' && r.status !== 'RECEIVED') continue;
@@ -62,8 +62,9 @@ function computeUniformCentralStock(allStockIns, allRegistrations) {
       const row = getRow(it.name, it.size);
       row.allocated += it.qty;
     }
+    for (const d of r.discrepancies || []) if (d.returned) getRow(d.name, d.size).returned += d.returned; // hàng thiếu, hỏng đã trả về kho
   }
-  for (const row of map.values()) row.available = row.stockedIn - row.allocated;
+  for (const row of map.values()) row.available = row.stockedIn - row.lost - row.allocated + row.returned;
   return map;
 }
 
@@ -76,8 +77,7 @@ function assertStockInDeletable(stockIn, allStockIns, allRegistrations) {
   const key = `${stockIn.name}|||${stockIn.size || ''}`;
   const row = central.get(key);
   const allocated = row ? row.allocated : 0;
-  const stockedInAfterDelete = (row ? row.stockedIn : 0) - stockIn.qty;
-  if (stockedInAfterDelete < allocated) {
+  if ((row ? row.available : 0) - stockIn.qty < 0) {
     throw new HttpError(409, `Không thể xoá dòng nhập kho này — đã có ${allocated} đơn vị "${stockIn.name}"${stockIn.size ? ` (size ${stockIn.size})` : ''} được cam kết cấp cho siêu thị (xoá sẽ làm tồn kho trung tâm tính ra âm).`);
   }
 }
@@ -236,7 +236,9 @@ function formatShortageMessage(shortages) {
 // Siêu thị xác nhận ĐÃ NHẬN — chỉ gọi được khi registration đang ALLOCATED, đúng dept của chính siêu thị
 // đó. KHÔNG tự đụng gì tới kho (caller — routes/records.js — chịu trách nhiệm vật chất hoá vào
 // uniformPeriods.allocations ngay sau khi hàm này trả về thành công, xem chú thích đầu file).
-function receiveUniformRegistration(user, registration) {
+// payload.items (v33.44, tuỳ chọn): [{name, size, received, damaged}] — số nhận tốt và số hỏng của từng dòng, phần còn lại là thiếu. Không
+// gửi thì coi như nhận đủ.
+function receiveUniformRegistration(user, registration, payload) {
   if (!canManageUniformStore(user)) {
     throw new HttpError(403, 'Bạn không có quyền xác nhận nhận đồng phục (chỉ Giám Đốc Siêu Thị)');
   }
@@ -249,6 +251,25 @@ function receiveUniformRegistration(user, registration) {
   if (registration.status !== 'ALLOCATED') {
     throw new HttpError(409, 'Đăng ký này đã được xác nhận nhận hàng trước đó');
   }
+  const declared = Array.isArray(payload?.items) ? payload.items : null;
+  if (declared) {
+    const count = (v, label) => { const n = Number(v ?? 0); if (!Number.isInteger(n) || n < 0) throw new HttpError(400, `${label} phải là số nguyên từ 0 trở lên`); return n; };
+    const received = [], discrepancies = [];
+    for (const it of registration.adjustedItems || []) {
+      const row = declared.find(d => d?.name === it.name && String(d?.size || '') === String(it.size || ''));
+      const title = `"${it.name}"${it.size ? ` size ${it.size}` : ''}`;
+      if (!row) throw new HttpError(400, `Thiếu số nhận của ${title}`);
+      const good = count(row.received, `Số nhận của ${title}`), damaged = count(row.damaged, `Số hỏng của ${title}`);
+      if (good + damaged > it.qty) throw new HttpError(400, `${title}: số nhận và số hỏng cộng lại vượt số cấp (${it.qty})`);
+      if (good) received.push({ ...it, qty: good });
+      if (good < it.qty) discrepancies.push({ name: it.name, size: it.size || '', damaged, missing: it.qty - good - damaged });
+    }
+    if (discrepancies.length) {
+      const note = String(payload.note || '').trim().slice(0, 500);
+      if (!note) throw new HttpError(400, 'Vui lòng ghi chú lý do thiếu hoặc hỏng');
+      Object.assign(registration, { receivedItems: received, discrepancies, discrepancyNote: note, discrepancyStatus: 'OPEN' });
+    }
+  }
   registration.status = 'RECEIVED';
   registration.receivedBy = user.username;
   registration.receivedByName = user.name;
@@ -256,8 +277,41 @@ function receiveUniformRegistration(user, registration) {
   return registration;
 }
 
+// Số thật sự vào kho siêu thị. Đăng ký nhận đủ, hoặc nhận trước v33.44, thì là đúng số đã cấp.
+function receivedItemsOf(registration) { return registration.receivedItems || registration.adjustedItems; }
+
+// Hành Chính xử lý hàng thiếu, hỏng: payload.items [{name, size, returned}], phần không trả về kho trung tâm là hao hụt.
+function resolveDiscrepancy(user, registration, payload) {
+  if (!canManageUniform(user)) throw new HttpError(403, 'Chỉ Hành Chính (quản lý đồng phục) mới xử lý được hàng thiếu, hỏng');
+  if (registration.discrepancyStatus !== 'OPEN') throw new HttpError(409, 'Đăng ký này không có hàng thiếu, hỏng đang chờ xử lý');
+  const rows = Array.isArray(payload?.items) ? payload.items : [];
+  registration.discrepancies = registration.discrepancies.map(d => {
+    const total = d.missing + d.damaged, returned = Number(rows.find(x => x?.name === d.name && String(x?.size || '') === d.size)?.returned ?? 0);
+    if (!Number.isInteger(returned) || returned < 0 || returned > total) throw new HttpError(400, `"${d.name}"${d.size ? ` size ${d.size}` : ''}: số trả về kho phải từ 0 đến ${total}`);
+    return { ...d, returned, writtenOff: total - returned };
+  });
+  registration.discrepancyStatus = 'RESOLVED';
+  registration.discrepancyResolvedBy = user.username; registration.discrepancyResolvedByName = user.name; registration.discrepancyResolvedAt = nowVN();
+  registration.discrepancyResolveNote = String(payload?.note || '').trim().slice(0, 500);
+  return registration;
+}
+
+const LOSS_REASONS = ['Hỏng', 'Mất', 'Lệch kiểm kê', 'Khác'];
+function buildCentralLoss(user, payload, allStockIns, allRegistrations) {
+  if (!canManageUniform(user)) throw new HttpError(403, 'Bạn không có quyền ghi hao hụt kho trung tâm đồng phục');
+  const name = String(payload?.name || '').trim(), size = String(payload?.size || '').trim(), qty = Number(payload?.qty);
+  const row = computeUniformCentralStock(allStockIns, allRegistrations).get(`${name}|||${size}`);
+  if (!row) throw new HttpError(400, 'Mặt hàng này không có trong kho trung tâm');
+  if (!Number.isInteger(qty) || qty <= 0) throw new HttpError(400, 'Số lượng hao hụt phải là số nguyên lớn hơn 0');
+  if (qty > row.available) throw new HttpError(409, `Kho trung tâm chỉ còn ${Math.max(0, row.available)} "${name}"${size ? ` size ${size}` : ''}`);
+  if (!LOSS_REASONS.includes(payload?.reason)) throw new HttpError(400, 'Vui lòng chọn lý do hao hụt');
+  const note = String(payload?.note || '').trim().slice(0, 500);
+  if (payload.reason === 'Khác' && !note) throw new HttpError(400, 'Vui lòng ghi rõ lý do hao hụt');
+  return { id: Date.now(), name, size, qty: -qty, reason: payload.reason, note, dept: user.dept, creator: user.username, creatorName: user.name, createdAt: nowVN() };
+}
+
 module.exports = {
-  nowVN,
+  nowVN, receivedItemsOf, resolveDiscrepancy, buildCentralLoss, LOSS_REASONS,
   canManageUniform, canManageUniformStore, canRegisterUniform,
   computeUniformCentralStock, assertStockInDeletable,
   sanitizeRegPeriodCatalogItems, isUniformRegPeriodClosed, closeUniformRegPeriod,

@@ -71,45 +71,18 @@ async function main() {
     const warnAllPriced = await page.evaluate(() => document.getElementById('vppCatalogMissingPriceWarning').classList.contains('hidden'));
     record('Mọi mặt hàng đều có giá: cảnh báo ẨN', warnAllPriced === true);
 
-    // ===== 2) saveVppPeriod() chặn lưu bằng confirm() khi còn thiếu giá — Hủy -> KHÔNG tạo kỳ =====
+    // ===== 2) v33.44: còn thiếu giá thì KHÔNG lưu được, không hỏi xác nhận =====
     await openFormAndSetCatalog(page, ITEMS_WITH_MISSING_PRICE);
-    const cancelResult = await page.evaluate(async () => {
-      window.__resetCapture();
-      window.__confirmAnswers = [false];
+    const blocked = await page.evaluate(async () => {
+      window.__resetCapture(); window.__confirmAnswers = [true];
       await saveVppPeriod();
       return { confirms: window.__confirms.slice(), alerts: window.__alerts.slice(), periodCount: DB.vppPeriods.length };
     });
-    record('Thiếu giá + Hủy xác nhận: CÓ hiện confirm() nhắc rõ số mặt hàng thiếu giá',
-      cancelResult.confirms.length === 1 && cancelResult.confirms[0].includes('2 mặt hàng') && cancelResult.confirms[0].includes('KHÔNG đọc được giá'),
-      JSON.stringify(cancelResult));
-    record('Thiếu giá + Hủy xác nhận: KHÔNG tạo kỳ đăng ký (vẫn 0 kỳ), KHÔNG có alert thành công',
-      cancelResult.periodCount === 0 && !cancelResult.alerts.some(a => a.includes('Đã tạo kỳ đăng ký mới')),
-      JSON.stringify(cancelResult));
-
-    // Form vẫn còn vppPendingCatalog sau khi Hủy (saveVppPeriod() return sớm, không reset form) — mở lại
-    // ĐÚNG dữ liệu cũ rồi set lại tên (phòng trường hợp openVppNewPeriodForm() ở trên đã làm trắng tên).
-    await openFormAndSetCatalog(page, ITEMS_WITH_MISSING_PRICE);
-
-    // ===== 3) saveVppPeriod() chặn lưu bằng confirm() khi còn thiếu giá — Đồng Ý -> VẪN tạo kỳ, giá vẫn null =====
-    const confirmResult = await page.evaluate(async () => {
-      window.__resetCapture();
-      window.__confirmAnswers = [true];
-      await saveVppPeriod();
-      return {
-        confirms: window.__confirms.slice(), alerts: window.__alerts.slice(), periodCount: DB.vppPeriods.length,
-        savedItems: DB.vppPeriods[0] ? DB.vppPeriods[0].catalogItems : null
-      };
-    });
-    record('Thiếu giá + Đồng Ý xác nhận: tạo kỳ THÀNH CÔNG (1 kỳ), có alert "Đã tạo kỳ đăng ký mới"',
-      confirmResult.periodCount === 1 && confirmResult.alerts.some(a => a.includes('Đã tạo kỳ đăng ký mới')), JSON.stringify(confirmResult));
-    record('Kỳ đã tạo vẫn lưu ĐÚNG mặt hàng thiếu giá với price=null (không bị throw/ép giá khác 0 ngầm)',
-      confirmResult.savedItems && confirmResult.savedItems.find(it => it.name === 'Biển tên cài mặt cười')?.price === null,
-      JSON.stringify(confirmResult.savedItems));
-
-    // Lưu thành công -> resetVppNewPeriodForm() phải dọn sạch cảnh báo của lượt trước, không để sót lại
-    // cho form trắng của lượt tạo kỳ TIẾP THEO (dễ gây hoang mang "sao chưa tải file đã thấy cảnh báo").
-    const warningAfterReset = await page.evaluate(() => document.getElementById('vppCatalogMissingPriceWarning').classList.contains('hidden'));
-    record('Sau khi lưu thành công, resetVppNewPeriodForm() dọn sạch cảnh báo thiếu giá của lượt trước', warningAfterReset === true);
+    record('Thiếu giá: chặn lưu, không tạo kỳ, không hỏi xác nhận, nêu đúng tên mặt hàng',
+      blocked.periodCount === 0 && !blocked.confirms.length && blocked.alerts.length === 1 && blocked.alerts[0].includes('Chưa lưu được: 2 mặt hàng') && blocked.alerts[0].includes('Kẹp giấy'), JSON.stringify(blocked));
+    const { missingPriceError } = require('../lib/vppCatalog');
+    record('Máy chủ cũng chặn; giá 0 khai rõ thì hợp lệ', /2 mặt hàng chưa có đơn giá: Biển tên cài mặt cười, Kẹp giấy/.test(missingPriceError(ITEMS_WITH_MISSING_PRICE) || '')
+      && missingPriceError([{ name: 'Quà', price: 0 }]) === null && !!missingPriceError([{ name: 'Sai', price: -1 }]));
 
     // ===== 4) KHÔNG có mặt hàng thiếu giá: lưu luôn, KHÔNG hiện confirm() nào =====
     await openFormAndSetCatalog(page, ITEMS_ALL_PRICED);
@@ -118,8 +91,8 @@ async function main() {
       await saveVppPeriod();
       return { confirms: window.__confirms.slice(), alerts: window.__alerts.slice(), periodCount: DB.vppPeriods.length };
     });
-    record('Không mặt hàng nào thiếu giá: saveVppPeriod() KHÔNG gọi confirm() nào, lưu thành công luôn (2 kỳ)',
-      noMissingResult.confirms.length === 0 && noMissingResult.periodCount === 2 && noMissingResult.alerts.some(a => a.includes('Đã tạo kỳ đăng ký mới')),
+    record('Không mặt hàng nào thiếu giá: saveVppPeriod() KHÔNG gọi confirm() nào, lưu thành công luôn (1 kỳ)',
+      noMissingResult.confirms.length === 0 && noMissingResult.periodCount === 1 && noMissingResult.alerts.some(a => a.includes('Đã tạo kỳ đăng ký mới')),
       JSON.stringify(noMissingResult));
 
     finish();

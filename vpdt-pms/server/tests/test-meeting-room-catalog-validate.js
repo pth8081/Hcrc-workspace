@@ -34,7 +34,7 @@ const USER = { username: 'nv1', name: 'Nhân Viên 1', dept: 'Phòng Kinh Doanh'
 
 function basePayload(overrides) {
   return Object.assign({
-    room: 'Phòng Họp Lớn A', startTime: '2026-09-21T09:00:00', endTime: '2026-09-21T10:00:00', attendees: 5
+    room: 'Phòng Họp Lớn A', startTime: '2096-09-21T09:00:00', endTime: '2096-09-21T10:00:00', attendees: 5
   }, overrides);
 }
 
@@ -68,7 +68,7 @@ test('appData.meetingRooms rỗng/thiếu (dữ liệu lạ) -> mọi room đề
 
 test('Vẫn giữ nguyên hành vi cũ: giờ kết thúc trước giờ bắt đầu -> 400 (không đổi logic đã có)', () => {
   assert.throws(
-    () => CREATE_MODULE_CONFIGS.meetings.extraValidate(basePayload({ startTime: '2026-09-21T10:00:00', endTime: '2026-09-21T09:00:00' }), [], USER, APP_DATA),
+    () => CREATE_MODULE_CONFIGS.meetings.extraValidate(basePayload({ startTime: '2096-09-21T10:00:00', endTime: '2096-09-21T09:00:00' }), [], USER, APP_DATA),
     /400|Thời gian kết thúc phải sau/
   );
 });

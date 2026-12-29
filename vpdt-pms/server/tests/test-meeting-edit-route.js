@@ -53,28 +53,28 @@ function makeMeetings() {
   return [
     {
       id: 1, code: 'PH-001', dept: 'Phòng Kinh Doanh', room: 'Phòng Họp Lớn A', title: 'Họp KD tuần',
-      startTime: '2026-10-20T08:00', endTime: '2026-10-20T09:00', status: 'PENDING',
+      startTime: '2096-10-20T08:00', endTime: '2096-10-20T09:00', status: 'PENDING',
       creator: 'nv_kd', creatorName: 'Nhân Viên KD', agenda: 'Đánh giá tuần', attendees: 5, customData: {}
     },
     {
       id: 2, code: 'PH-002', dept: 'Phòng Kinh Doanh', room: 'Phòng Họp Lớn A', title: 'Họp đã duyệt',
-      startTime: '2026-10-21T08:00', endTime: '2026-10-21T09:00', status: 'APPROVED',
+      startTime: '2096-10-21T08:00', endTime: '2096-10-21T09:00', status: 'APPROVED',
       creator: 'nv_kd', creatorName: 'Nhân Viên KD', agenda: 'Triển khai dự án', attendees: 4, customData: {},
       approvedBy: 'boss', approvedByName: 'Sếp', approvedAt: '2026-10-19 10:00:00'
     },
     {
       id: 3, code: 'PH-003', dept: 'Phòng Kỹ Thuật', room: 'Phòng Họp Nhỏ B', title: 'Lịch của phòng khác',
-      startTime: '2026-10-20T10:00', endTime: '2026-10-20T11:00', status: 'APPROVED',
+      startTime: '2096-10-20T10:00', endTime: '2096-10-20T11:00', status: 'APPROVED',
       creator: 'nv_khac', creatorName: 'Nhân Viên Khác', agenda: '', attendees: 2, customData: {}
     },
     {
       id: 4, code: 'PH-004', dept: 'Phòng Kinh Doanh', room: 'Phòng Họp Nhỏ B', title: 'Chiếm chỗ 14h-15h',
-      startTime: '2026-10-22T14:00', endTime: '2026-10-22T15:00', status: 'PENDING',
+      startTime: '2096-10-22T14:00', endTime: '2096-10-22T15:00', status: 'PENDING',
       creator: 'nv_khac', creatorName: 'Nhân Viên Khác', agenda: '', attendees: 2, customData: {}
     },
     {
       id: 5, code: 'PH-005', dept: 'Phòng Kinh Doanh', room: 'Phòng Họp Lớn A', title: 'Đã huỷ',
-      startTime: '2026-10-23T08:00', endTime: '2026-10-23T09:00', status: 'CANCELLED',
+      startTime: '2096-10-23T08:00', endTime: '2096-10-23T09:00', status: 'CANCELLED',
       creator: 'nv_kd', creatorName: 'Nhân Viên KD', agenda: '', attendees: 2, customData: {}
     }
   ];
@@ -134,7 +134,7 @@ async function put(port, id, body) {
 function basePayload(overrides) {
   return Object.assign({
     dept: 'Phòng Kinh Doanh', room: 'Phòng Họp Lớn A', title: 'Họp KD tuần (đã sửa)',
-    attendees: 6, startTime: '2026-10-20T08:00', endTime: '2026-10-20T09:00',
+    attendees: 6, startTime: '2096-10-20T08:00', endTime: '2096-10-20T09:00',
     equipment: 'Máy chiếu', agenda: 'Đánh giá tuần (cập nhật)', customData: {}
   }, overrides || {});
 }
@@ -155,7 +155,7 @@ async function main() {
 
     await run.run('Sửa lịch ĐANG APPROVED -> tự quay về PENDING (gửi phê duyệt lại), xoá dấu vết duyệt cũ', async () => {
       currentActor = CREATOR;
-      const { status, json } = await put(port, 2, basePayload({ room: 'Phòng Họp Lớn A', startTime: '2026-10-21T08:00', endTime: '2026-10-21T09:00' }));
+      const { status, json } = await put(port, 2, basePayload({ room: 'Phòng Họp Lớn A', startTime: '2096-10-21T08:00', endTime: '2096-10-21T09:00' }));
       assertEqual(status, 200);
       assertEqual(json.item.status, 'PENDING', 'Phải quay về PENDING để chờ duyệt lại');
       assertEqual(json.item.approvedBy, null);
@@ -182,7 +182,7 @@ async function main() {
     await run.run('Lịch ĐÃ HUỶ không sửa được (409)', async () => {
       MEETINGS = makeMeetings();
       currentActor = CREATOR;
-      const { status, json } = await put(port, 5, basePayload({ startTime: '2026-10-23T08:00', endTime: '2026-10-23T09:00' }));
+      const { status, json } = await put(port, 5, basePayload({ startTime: '2096-10-23T08:00', endTime: '2096-10-23T09:00' }));
       assertEqual(status, 409);
       assert(/huỷ/i.test(json.error || ''));
     });
@@ -190,7 +190,7 @@ async function main() {
     await run.run('Check trùng loại trừ ĐÚNG chính bản ghi đang sửa — giữ nguyên giờ/phòng cũ, chỉ đổi nội dung KHÔNG bị tự báo trùng với chính nó', async () => {
       MEETINGS = makeMeetings();
       currentActor = CREATOR;
-      const { status, json } = await put(port, 1, basePayload({ room: 'Phòng Họp Lớn A', startTime: '2026-10-20T08:00', endTime: '2026-10-20T09:00', title: 'Chỉ đổi tiêu đề' }));
+      const { status, json } = await put(port, 1, basePayload({ room: 'Phòng Họp Lớn A', startTime: '2096-10-20T08:00', endTime: '2096-10-20T09:00', title: 'Chỉ đổi tiêu đề' }));
       assertEqual(status, 200, JSON.stringify(json));
       assertEqual(json.item.title, 'Chỉ đổi tiêu đề');
     });
@@ -199,7 +199,7 @@ async function main() {
       MEETINGS = makeMeetings();
       currentActor = CREATOR;
       // id=1 đổi sang đúng khung giờ/phòng của id=4 (Phòng Họp Nhỏ B, 14h-15h ngày 22/10, PENDING của nv_khac).
-      const { status, json } = await put(port, 1, basePayload({ room: 'Phòng Họp Nhỏ B', startTime: '2026-10-22T14:00', endTime: '2026-10-22T15:00' }));
+      const { status, json } = await put(port, 1, basePayload({ room: 'Phòng Họp Nhỏ B', startTime: '2096-10-22T14:00', endTime: '2096-10-22T15:00' }));
       assertEqual(status, 409);
       assert(/trùng/.test(json.error || ''), JSON.stringify(json));
     });

@@ -7,6 +7,7 @@
 // "cancel" — mọi user LUÔN huỷ được lịch do CHÍNH MÌNH tạo (creator === self, không cần quyền gì thêm);
 // meetingCancel (đổi ngữ nghĩa thành "Người quản lý phòng họp") + admin huỷ được TẤT CẢ lịch của mọi
 // người. Khác "approve" (vẫn 1 cờ quyền toàn công ty như cũ, không có khái niệm "tự duyệt lịch của mình").
+const { pastStartError } = require('../lib/bookingTime');
 const express = require('express');
 const router = express.Router();
 const { requireAuth, blockIfMustChangePassword } = require('../lib/auth');
@@ -231,6 +232,9 @@ router.put('/:id', async (req, res) => {
     if (newStart >= newEnd) {
       return res.status(400).json({ error: 'Thời gian kết thúc phải sau thời gian bắt đầu' });
     }
+    // Sửa tiêu đề, người tham gia của cuộc họp đang diễn ra thì được; chỉ kiểm khi đổi giờ bắt đầu.
+    const pastError = payload.startTime !== allMeetings.find((m) => m.id === itemId)?.startTime && pastStartError(payload.startTime, 'Giờ bắt đầu cuộc họp');
+    if (pastError) return res.status(400).json({ error: pastError });
     try {
       validateRequiredCustomData(payload.customData, appData.formTemplates, 'MEETING_ROOM');
     } catch (err) {

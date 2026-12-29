@@ -894,6 +894,15 @@ function createDispatcher(state) {
         return { status: 200, body: { ok: true, item: state.uniformRegistrations[idx] } };
       }
 
+      if ((m = pathName.match(/^\/api\/records\/uniformRegistrations\/(\d+)\/resolve-discrepancy$/)) && method === 'POST') {
+        const idx = state.uniformRegistrations.findIndex(r => r.id === Number(m[1]));
+        try { state.uniformRegistrations[idx] = uniformReg.resolveDiscrepancy(freshUser, { ...state.uniformRegistrations[idx] }, body); } catch (err) { return { status: err.status || 400, body: { error: err.message } }; }
+        return { status: 200, body: { ok: true, item: state.uniformRegistrations[idx] } };
+      }
+      if (/^\/api\/records\/uniformStockIns\/loss\/?$/.test(pathName) && method === 'POST') {
+        try { const item = uniformReg.buildCentralLoss(freshUser, body, state.uniformStockIns, state.uniformRegistrations); state.uniformStockIns.unshift(item); return { status: 200, body: { ok: true, item } }; } catch (err) { return { status: err.status || 400, body: { error: err.message } }; }
+      }
+
       // Xác nhận ĐÃ NHẬN — vật chất hoá vào 1 "shadow" uniformPeriods (source:'REGISTRATION') để
       // recordActions.computeUniformStock() (KHÔNG đổi) tự cộng đúng vào tồn kho siêu thị, mirror ĐÚNG
       // routes/records.js POST /uniformRegistrations/:id/receive.
@@ -911,7 +920,7 @@ function createDispatcher(state) {
         // y hệt lỗi route thật).
         let updated;
         try {
-          updated = uniformReg.receiveUniformRegistration(freshUser, { ...reg });
+          updated = uniformReg.receiveUniformRegistration(freshUser, { ...reg }, body);
         } catch (err) {
           return { status: err.status || 400, body: { error: err.message } };
         }
@@ -930,7 +939,7 @@ function createDispatcher(state) {
         }
         if (!(shadow.allocations || []).some(a => a.dept === updated.dept)) {
           shadow.allocations = [...(shadow.allocations || []), {
-            id: Date.now(), dept: updated.dept, items: updated.adjustedItems,
+            id: Date.now(), dept: updated.dept, items: uniformReg.receivedItemsOf(updated),
             status: 'CONFIRMED', confirmedBy: freshUser.username, confirmedByName: freshUser.name, confirmedAt: uniformReg.nowVN()
           }];
         }

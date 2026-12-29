@@ -232,6 +232,12 @@ function fillMissingPrices(items, catalogItems) {
   const priceByName = new Map((catalogItems || []).map(c => [c.name, c.price]));
   return (items || []).map(it => (it.price === null || it.price === undefined) && priceByName.get(it.name) != null ? { ...it, price: priceByName.get(it.name) } : it);
 }
+// v33.44 — danh mục up lên phải đủ đơn giá mới lưu được (giá 0 khai rõ thì hợp lệ). → câu báo lỗi, hoặc null.
+function missingPriceError(items) {
+  const bad = (items || []).filter(it => it.price === null || it.price === undefined || !(it.price >= 0)).map(it => it.name);
+  if (!bad.length) return null;
+  return `${bad.length} mặt hàng chưa có đơn giá: ${bad.slice(0, 10).join(', ')}${bad.length > 10 ? ` và ${bad.length - 10} mặt hàng khác` : ''}. Vui lòng điền đủ cột Đơn Giá trong file rồi tải lên lại`;
+}
 // Kỳ có ngày bắt đầu chưa tới (theo giờ máy chủ).
 function vppPeriodNotStarted(period) {
   return /^\d{4}-\d{2}-\d{2}$/.test(period?.startDate || '') && require('./attendance').localDateStr(new Date()) < period.startDate;
@@ -287,4 +293,4 @@ function computeEligibleUnregisteredUsers(users, registrations, periodId, exclud
     !registeredKeys.has(`${u.username}|${u.dept}`));
 }
 
-module.exports = { parseCatalogFile, validateRegistrationItems, calcItemsTotal, resolveVppDeptBudget, computeEligibleUnregisteredUsers, fillMissingPrices, vppPeriodNotStarted };
+module.exports = { parseCatalogFile, validateRegistrationItems, calcItemsTotal, resolveVppDeptBudget, computeEligibleUnregisteredUsers, fillMissingPrices, vppPeriodNotStarted, missingPriceError };

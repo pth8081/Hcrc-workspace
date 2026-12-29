@@ -26,7 +26,7 @@ const ADMIN = { username: 'admin', name: 'Quản Trị Viên', perms: { admin: t
 function makePendingStep1Item() {
   return {
     id: 1, code: 'XE-001', status: 'PENDING', currentStep: 1, creator: CREATOR.username,
-    startTime: '2026-09-25T08:00:00', endTime: '2026-09-25T10:00:00',
+    startTime: '2096-09-25T08:00:00', endTime: '2096-09-25T10:00:00',
     routePoints: ['Hà Nội', 'Hải Phòng'], destination: 'Hà Nội → Hải Phòng',
     history: []
   };
@@ -35,19 +35,19 @@ function makePendingStep1Item() {
 function makeApprovedWithAssignmentItem() {
   return {
     id: 2, code: 'XE-002', status: 'APPROVED', currentStep: 0, creator: CREATOR.username,
-    startTime: '2026-09-25T08:00:00', endTime: '2026-09-25T10:00:00',
+    startTime: '2096-09-25T08:00:00', endTime: '2096-09-25T10:00:00',
     routePoints: ['Hà Nội', 'Hải Phòng'], destination: 'Hà Nội → Hải Phòng',
     assignedPlate: '51A-11111', assignedVehicleType: 'Sedan', assignedTaxiCompany: '',
     assignedDriverUsername: 'taixe_a', assignedDriver: 'Tài Xế A',
     driverConfirmed: false, driverConfirmedAt: null,
-    history: [{ step: 1, action: 'APPROVED', username: 'truongphong', comment: '', time: '2026-09-20T00:00:00' }]
+    history: [{ step: 1, action: 'APPROVED', username: 'truongphong', comment: '', time: '2096-09-20T00:00:00' }]
   };
 }
 
 function makeInProgressWithAssignmentItem() {
   const item = makeApprovedWithAssignmentItem();
   item.id = 3; item.code = 'XE-003'; item.status = 'IN_PROGRESS';
-  item.driverConfirmed = true; item.driverConfirmedAt = '2026-09-21T00:00:00';
+  item.driverConfirmed = true; item.driverConfirmedAt = '2096-09-21T00:00:00';
   return item;
 }
 
@@ -60,16 +60,16 @@ test('canChangeCarRegRoute: đúng người tạo -> true, người khác -> fal
 
 test('Người khác (không phải creator/admin) đổi lộ trình -> bị chặn 403', () => {
   const item = makePendingStep1Item();
-  assert.throws(() => changeCarRegRoute(OTHER_USER, item, { routePoints: ['Hà Nội', 'Đà Nẵng'], endTime: '2026-09-25T12:00:00' }),
+  assert.throws(() => changeCarRegRoute(OTHER_USER, item, { routePoints: ['Hà Nội', 'Đà Nẵng'], endTime: '2096-09-25T12:00:00' }),
     (err) => err.status === 403);
 });
 
 test('PENDING bước 1: creator đổi lộ trình (KHÔNG đổi giờ xuất phát) -> cập nhật routePoints/destination/endTime, vẫn PENDING bước 1, có history ROUTE_CHANGED', () => {
   const item = makePendingStep1Item();
-  const updated = changeCarRegRoute(CREATOR, item, { routePoints: ['Hà Nội', 'Nam Định', 'Đà Nẵng'], endTime: '2026-09-25T14:00:00', comment: 'Khách đổi điểm hẹn' });
+  const updated = changeCarRegRoute(CREATOR, item, { routePoints: ['Hà Nội', 'Nam Định', 'Đà Nẵng'], endTime: '2096-09-25T14:00:00', comment: 'Khách đổi điểm hẹn' });
   assert.strictEqual(updated.destination, 'Hà Nội → Nam Định → Đà Nẵng');
-  assert.strictEqual(updated.endTime, '2026-09-25T14:00:00');
-  assert.strictEqual(updated.startTime, '2026-09-25T08:00:00', 'Không gửi startTime mới -> giữ nguyên');
+  assert.strictEqual(updated.endTime, '2096-09-25T14:00:00');
+  assert.strictEqual(updated.startTime, '2096-09-25T08:00:00', 'Không gửi startTime mới -> giữ nguyên');
   assert.strictEqual(updated.status, 'PENDING');
   assert.strictEqual(updated.currentStep, 1);
   const last = updated.history[updated.history.length - 1];
@@ -82,7 +82,7 @@ test('PENDING bước 1: creator đổi lộ trình (KHÔNG đổi giờ xuất 
 
 test('APPROVED (đã có phân công xe/lái xe): đổi lộ trình -> reset về PENDING bước 1, XOÁ hết phân công cũ, invalidate APPROVED cũ trong history', () => {
   const item = makeApprovedWithAssignmentItem();
-  const updated = changeCarRegRoute(CREATOR, item, { routePoints: ['Hà Nội', 'Vinh'], endTime: '2026-09-25T16:00:00' });
+  const updated = changeCarRegRoute(CREATOR, item, { routePoints: ['Hà Nội', 'Vinh'], endTime: '2096-09-25T16:00:00' });
   assert.strictEqual(updated.status, 'PENDING');
   assert.strictEqual(updated.currentStep, 1);
   assert.strictEqual(updated.assignedPlate, '');
@@ -97,7 +97,7 @@ test('APPROVED (đã có phân công xe/lái xe): đổi lộ trình -> reset v�
 
 test('IN_PROGRESS (tài xế đã xác nhận): đổi lộ trình -> cũng reset về PENDING bước 1 + xoá phân công', () => {
   const item = makeInProgressWithAssignmentItem();
-  const updated = changeCarRegRoute(ADMIN, item, { routePoints: ['Hà Nội', 'Huế'], endTime: '2026-09-26T08:00:00' });
+  const updated = changeCarRegRoute(ADMIN, item, { routePoints: ['Hà Nội', 'Huế'], endTime: '2096-09-26T08:00:00' });
   assert.strictEqual(updated.status, 'PENDING');
   assert.strictEqual(updated.currentStep, 1);
   assert.strictEqual(updated.assignedDriverUsername, '');
@@ -106,29 +106,29 @@ test('IN_PROGRESS (tài xế đã xác nhận): đổi lộ trình -> cũng rese
 
 test('PENDING: creator ĐƯỢC đổi cả Ngày/Giờ Xuất Phát (chuyến chưa thực hiện)', () => {
   const item = makePendingStep1Item();
-  const updated = changeCarRegRoute(CREATOR, item, { routePoints: ['Hà Nội', 'Đà Nẵng'], startTime: '2026-09-25T09:00:00', endTime: '2026-09-25T15:00:00' });
-  assert.strictEqual(updated.startTime, '2026-09-25T09:00:00');
+  const updated = changeCarRegRoute(CREATOR, item, { routePoints: ['Hà Nội', 'Đà Nẵng'], startTime: '2096-09-25T09:00:00', endTime: '2096-09-25T15:00:00' });
+  assert.strictEqual(updated.startTime, '2096-09-25T09:00:00');
   const last = updated.history[updated.history.length - 1];
-  assert.strictEqual(last.fromStartTime, '2026-09-25T08:00:00');
-  assert.strictEqual(last.toStartTime, '2026-09-25T09:00:00');
+  assert.strictEqual(last.fromStartTime, '2096-09-25T08:00:00');
+  assert.strictEqual(last.toStartTime, '2096-09-25T09:00:00');
 });
 
 test('APPROVED: creator ĐƯỢC đổi cả Ngày/Giờ Xuất Phát (chuyến chưa thực hiện — tài xế chưa xác nhận nhận chuyến)', () => {
   const item = makeApprovedWithAssignmentItem();
-  const updated = changeCarRegRoute(CREATOR, item, { routePoints: ['Hà Nội', 'Vinh'], startTime: '2026-09-25T09:30:00', endTime: '2026-09-25T16:00:00' });
-  assert.strictEqual(updated.startTime, '2026-09-25T09:30:00');
+  const updated = changeCarRegRoute(CREATOR, item, { routePoints: ['Hà Nội', 'Vinh'], startTime: '2096-09-25T09:30:00', endTime: '2096-09-25T16:00:00' });
+  assert.strictEqual(updated.startTime, '2096-09-25T09:30:00');
 });
 
 test('IN_PROGRESS: KHÔNG cho đổi Ngày/Giờ Xuất Phát (chuyến đã bắt đầu, tài xế đã xác nhận) -> 400', () => {
   const item = makeInProgressWithAssignmentItem();
-  assert.throws(() => changeCarRegRoute(ADMIN, item, { routePoints: ['Hà Nội', 'Huế'], startTime: '2026-09-25T09:00:00', endTime: '2026-09-26T08:00:00' }),
+  assert.throws(() => changeCarRegRoute(ADMIN, item, { routePoints: ['Hà Nội', 'Huế'], startTime: '2096-09-25T09:00:00', endTime: '2096-09-26T08:00:00' }),
     (err) => err.status === 400);
 });
 
 test('IN_PROGRESS: gửi ĐÚNG startTime cũ (không thật sự đổi) -> vẫn cho qua bình thường (chỉ chặn khi GIÁ TRỊ khác)', () => {
   const item = makeInProgressWithAssignmentItem();
-  const updated = changeCarRegRoute(ADMIN, item, { routePoints: ['Hà Nội', 'Huế'], startTime: item.startTime, endTime: '2026-09-26T08:00:00' });
-  assert.strictEqual(updated.startTime, '2026-09-25T08:00:00');
+  const updated = changeCarRegRoute(ADMIN, item, { routePoints: ['Hà Nội', 'Huế'], startTime: item.startTime, endTime: '2096-09-26T08:00:00' });
+  assert.strictEqual(updated.startTime, '2096-09-25T08:00:00');
   assert.strictEqual(updated.status, 'PENDING');
 });
 
@@ -136,14 +136,14 @@ test('AWAITING_EVALUATION/COMPLETED/CANCELLED/REJECTED/DRAFT: bị chặn 409 (�
   ['AWAITING_EVALUATION', 'COMPLETED', 'CANCELLED', 'REJECTED', 'DRAFT'].forEach(status => {
     const item = makePendingStep1Item();
     item.status = status;
-    assert.throws(() => changeCarRegRoute(CREATOR, item, { routePoints: ['A', 'B'], endTime: '2026-09-25T14:00:00' }),
+    assert.throws(() => changeCarRegRoute(CREATOR, item, { routePoints: ['A', 'B'], endTime: '2096-09-25T14:00:00' }),
       (err) => err.status === 409, `status=${status} phải bị chặn 409`);
   });
 });
 
 test('Validate: thiếu điểm đến (chỉ 1 điểm) -> 400', () => {
   const item = makePendingStep1Item();
-  assert.throws(() => changeCarRegRoute(CREATOR, item, { routePoints: ['Hà Nội'], endTime: '2026-09-25T14:00:00' }),
+  assert.throws(() => changeCarRegRoute(CREATOR, item, { routePoints: ['Hà Nội'], endTime: '2096-09-25T14:00:00' }),
     (err) => err.status === 400);
 });
 
@@ -155,9 +155,9 @@ test('Validate: thiếu Ngày Kết Thúc -> 400', () => {
 
 test('Validate: Ngày Kết Thúc mới KHÔNG được sớm hơn/bằng Ngày Xuất Phát -> 400', () => {
   const item = makePendingStep1Item();
-  assert.throws(() => changeCarRegRoute(CREATOR, item, { routePoints: ['Hà Nội', 'Đà Nẵng'], endTime: '2026-09-25T08:00:00' }),
+  assert.throws(() => changeCarRegRoute(CREATOR, item, { routePoints: ['Hà Nội', 'Đà Nẵng'], endTime: '2096-09-25T08:00:00' }),
     (err) => err.status === 400);
-  assert.throws(() => changeCarRegRoute(CREATOR, item, { routePoints: ['Hà Nội', 'Đà Nẵng'], endTime: '2026-09-25T07:00:00' }),
+  assert.throws(() => changeCarRegRoute(CREATOR, item, { routePoints: ['Hà Nội', 'Đà Nẵng'], endTime: '2096-09-25T07:00:00' }),
     (err) => err.status === 400);
 });
 

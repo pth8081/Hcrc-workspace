@@ -415,7 +415,7 @@ async function main() {
     window.__alerts = [];
     switchTab('meeting');
     setMeetingSubTab('CALENDAR');
-    document.getElementById('meetingCalDate').value = '2026-09-01';
+    document.getElementById('meetingCalDate').value = '2037-09-01';
     renderMeetingCalendar();
     const roomIdx = DB.meetingRooms.findIndex((r) => r.name === room);
     // Mô phỏng kéo chuột/Shift+bấm chọn liên tiếp 07:00 -> 08:30 (3 ô 30 phút = slot 0..2) trong đúng 1 cột phòng.
@@ -461,8 +461,8 @@ async function main() {
     document.getElementById('meetingDept').value = 'Phòng Kinh Doanh';
     document.getElementById('meetingTitle').value = 'Họp trùng giờ (phải bị từ chối)';
     document.getElementById('meetingAttendees').value = '4';
-    document.getElementById('meetingStartTime').value = '2026-09-01T07:30';
-    document.getElementById('meetingEndTime').value = '2026-09-01T08:00';
+    document.getElementById('meetingStartTime').value = '2037-09-01T07:30';
+    document.getElementById('meetingEndTime').value = '2037-09-01T08:00';
     document.getElementById('meetingEquipment').value = '';
     document.getElementById('meetingAgenda').value = 'Nội dung bất kỳ';
     const countBefore = DB.meetings.length;
@@ -500,8 +500,8 @@ async function main() {
     document.getElementById('meetingDept').value = 'Phòng Kinh Doanh';
     document.getElementById('meetingTitle').value = 'Họp giao ban tháng';
     document.getElementById('meetingAttendees').value = '10';
-    document.getElementById('meetingStartTime').value = '2026-09-02T09:00';
-    document.getElementById('meetingEndTime').value = '2026-09-02T10:00';
+    document.getElementById('meetingStartTime').value = '2037-09-02T09:00';
+    document.getElementById('meetingEndTime').value = '2037-09-02T10:00';
     document.getElementById('meetingEquipment').value = '';
     document.getElementById('meetingAgenda').value = 'Giao ban tháng 9';
     const form = document.querySelector('#meetingRegisterTabContent form');
@@ -540,9 +540,9 @@ async function main() {
   // Mô phỏng 2 lịch PENDING cùng phòng/trùng giờ đã lọt qua được (race condition thật, hoặc dữ liệu cũ) —
   // duyệt lịch thứ 2 phải bị server chặn lại bằng đúng kiểm tra trùng lịch, không chỉ tin cờ PENDING.
   const raceMeetingA = { id: 555001, code: 'HCRC-DPH-RACE-A', dept: 'Phòng Kinh Doanh', room: ROOM,
-    title: 'Race A', attendees: 5, startTime: '2026-09-03T09:00', endTime: '2026-09-03T10:00',
+    title: 'Race A', attendees: 5, startTime: '2037-09-03T09:00', endTime: '2037-09-03T10:00',
     equipment: '', agenda: '', createdAt: '01/09/2026', status: 'PENDING', creator: bookerUser.username, creatorName: bookerUser.name };
-  const raceMeetingB = { ...raceMeetingA, id: 555002, code: 'HCRC-DPH-RACE-B', title: 'Race B', startTime: '2026-09-03T09:30', endTime: '2026-09-03T10:30' };
+  const raceMeetingB = { ...raceMeetingA, id: 555002, code: 'HCRC-DPH-RACE-B', title: 'Race B', startTime: '2037-09-03T09:30', endTime: '2037-09-03T10:30' };
   store.meetings.push(raceMeetingA, raceMeetingB);
   const m7 = await page.evaluate(({ a, b }) => { DB.meetings.push(a, b); }, { a: raceMeetingA, b: raceMeetingB });
   const m7result = await page.evaluate(async (meetingBId) => {
@@ -565,7 +565,7 @@ async function main() {
   const calWeekMonth = await page.evaluate((room) => {
     switchTab('meeting');
     setMeetingSubTab('CALENDAR');
-    document.getElementById('meetingCalDate').value = '2026-09-03'; // Thứ 5 — cùng tuần với raceMeetingA/B (2026-09-03, phòng ROOM)
+    document.getElementById('meetingCalDate').value = '2037-09-03'; // Thứ 5 — cùng tuần với raceMeetingA/B (2037-09-03, phòng ROOM)
     setMeetingCalViewMode('DAY');
     const dayModeDefaults = {
       dayGridHidden: document.getElementById('meetingCalendarGrid').classList.contains('hidden'),
@@ -580,16 +580,16 @@ async function main() {
       weekGridHidden: document.getElementById('meetingCalendarWeekGrid').classList.contains('hidden'),
       hintHidden: document.getElementById('meetingCalDayHint').classList.contains('hidden')
     };
-    // 2026-09-03 (Thứ 5) có 2 lịch PENDING cùng phòng ROOM (raceMeetingA/B, seed ở M7) -> ô Thứ 5 phải hiện "2 lịch".
+    // 2037-09-03 (Thứ 5) có 2 lịch PENDING cùng phòng ROOM (raceMeetingA/B, seed ở M7) -> ô Thứ 5 phải hiện "2 lịch".
     const weekCells = Array.from(document.querySelectorAll('#meetingCalendarWeekGrid [data-op="jumpMeetingCalToDay"]'));
-    const thu5Cell = weekCells.find((el) => el.getAttribute('data-arg0') === '2026-09-03');
+    const thu5Cell = weekCells.find((el) => el.getAttribute('data-arg0') === '2037-09-03');
     const weekThu5Text = thu5Cell ? thu5Cell.textContent : null;
 
     setMeetingCalViewMode('MONTH');
-    const monthCell = document.querySelector('#meetingCalendarMonthGrid [data-op="jumpMeetingCalToDay"][data-arg0="2026-09-03"]');
+    const monthCell = document.querySelector('#meetingCalendarMonthGrid [data-op="jumpMeetingCalToDay"][data-arg0="2037-09-03"]');
     const monthThu5Text = monthCell ? monthCell.textContent : null;
 
-    // Bấm ô Thứ 5 ở chế độ Tháng -> phải nhảy về chế độ Ngày, đúng ngày 2026-09-03.
+    // Bấm ô Thứ 5 ở chế độ Tháng -> phải nhảy về chế độ Ngày, đúng ngày 2037-09-03.
     monthCell.click();
     const afterJumpFromMonth = {
       dateVal: document.getElementById('meetingCalDate').value,
@@ -600,19 +600,19 @@ async function main() {
 
     // ◀▶ nhảy đúng bước theo từng chế độ đang xem.
     setMeetingCalViewMode('DAY');
-    document.getElementById('meetingCalDate').value = '2026-09-03';
+    document.getElementById('meetingCalDate').value = '2037-09-03';
     shiftMeetingCalDate(1);
     const dayShiftForward = document.getElementById('meetingCalDate').value;
     shiftMeetingCalDate(-1);
     const dayShiftBack = document.getElementById('meetingCalDate').value;
 
     setMeetingCalViewMode('WEEK');
-    document.getElementById('meetingCalDate').value = '2026-09-03';
+    document.getElementById('meetingCalDate').value = '2037-09-03';
     shiftMeetingCalDate(1);
     const weekShiftForward = document.getElementById('meetingCalDate').value;
 
     setMeetingCalViewMode('MONTH');
-    document.getElementById('meetingCalDate').value = '2026-09-03';
+    document.getElementById('meetingCalDate').value = '2037-09-03';
     shiftMeetingCalDate(1);
     const monthShiftForward = document.getElementById('meetingCalDate').value;
 
@@ -638,34 +638,34 @@ async function main() {
     JSON.stringify(calWeekMonth.weekModeVisibility)
   );
   record(
-    'Lịch Họp Nhanh (Tuần): ô Thứ 5 (2026-09-03, có 2 lịch PENDING cùng phòng) hiện đúng "2 lịch"',
+    'Lịch Họp Nhanh (Tuần): ô Thứ 5 (2037-09-03, có 2 lịch PENDING cùng phòng) hiện đúng "2 lịch"',
     typeof calWeekMonth.weekThu5Text === 'string' && calWeekMonth.weekThu5Text.includes('2 lịch'),
     calWeekMonth.weekThu5Text
   );
   record(
-    'Lịch Họp Nhanh (Tháng): ô ngày 3 (2026-09-03) hiện đúng "2 lịch"',
+    'Lịch Họp Nhanh (Tháng): ô ngày 3 (2037-09-03) hiện đúng "2 lịch"',
     typeof calWeekMonth.monthThu5Text === 'string' && calWeekMonth.monthThu5Text.includes('2 lịch'),
     calWeekMonth.monthThu5Text
   );
   record(
     'Lịch Họp Nhanh: bấm ô ngày ở chế độ Tháng -> nhảy đúng về chế độ Ngày của đúng ngày đó',
-    calWeekMonth.afterJumpFromMonth.dateVal === '2026-09-03' && calWeekMonth.afterJumpFromMonth.dayGridHidden === false
+    calWeekMonth.afterJumpFromMonth.dateVal === '2037-09-03' && calWeekMonth.afterJumpFromMonth.dayGridHidden === false
       && calWeekMonth.afterJumpFromMonth.monthGridHidden === true && calWeekMonth.afterJumpFromMonth.activeBtnClass.includes('bg-emerald-700'),
     JSON.stringify(calWeekMonth.afterJumpFromMonth)
   );
   record(
     'Lịch Họp Nhanh: nút ◀▶ ở chế độ Ngày nhảy đúng 1 ngày',
-    calWeekMonth.dayShiftForward === '2026-09-04' && calWeekMonth.dayShiftBack === '2026-09-03',
+    calWeekMonth.dayShiftForward === '2037-09-04' && calWeekMonth.dayShiftBack === '2037-09-03',
     `forward=${calWeekMonth.dayShiftForward} back=${calWeekMonth.dayShiftBack}`
   );
   record(
     'Lịch Họp Nhanh: nút ◀▶ ở chế độ Tuần nhảy đúng 7 ngày',
-    calWeekMonth.weekShiftForward === '2026-09-10',
+    calWeekMonth.weekShiftForward === '2037-09-10',
     calWeekMonth.weekShiftForward
   );
   record(
     'Lịch Họp Nhanh: nút ◀▶ ở chế độ Tháng nhảy đúng 1 tháng (giữ nguyên ngày trong tháng)',
-    calWeekMonth.monthShiftForward === '2026-10-03',
+    calWeekMonth.monthShiftForward === '2037-10-03',
     calWeekMonth.monthShiftForward
   );
   record(
@@ -685,8 +685,8 @@ async function main() {
     document.getElementById('carPassengerCount').value = '2';
     document.getElementById('carPurpose').value = 'Công tác';
     document.getElementById('carKm').value = '120';
-    document.getElementById('carStartTime').value = '2026-09-05T08:00';
-    document.getElementById('carEndTime').value = '2026-09-05T12:00';
+    document.getElementById('carStartTime').value = '2037-09-05T08:00';
+    document.getElementById('carEndTime').value = '2037-09-05T12:00';
     carRoutePoints = ['HN', 'Hải Phòng', 'HN'];
     renderCarRoutePoints();
     document.getElementById('carReason').value = 'Gặp đối tác ký hợp đồng.';
@@ -712,8 +712,8 @@ async function main() {
     document.getElementById('carPassengerCount').value = '1';
     document.getElementById('carPurpose').value = 'Khác';
     document.getElementById('carKm').value = '80';
-    document.getElementById('carStartTime').value = '2026-09-05T10:00'; // chồng lấn với phiếu C1 (08:00-12:00)
-    document.getElementById('carEndTime').value = '2026-09-05T14:00';
+    document.getElementById('carStartTime').value = '2037-09-05T10:00'; // chồng lấn với phiếu C1 (08:00-12:00)
+    document.getElementById('carEndTime').value = '2037-09-05T14:00';
     carRoutePoints = ['HN', 'Bắc Ninh', 'HN'];
     renderCarRoutePoints();
     document.getElementById('carReason').value = 'Giao hàng gấp.';
@@ -826,8 +826,8 @@ async function main() {
     document.getElementById('carPassengers').value = '01';
     document.getElementById('carPurpose').value = 'Công tác';
     document.getElementById('carKm').value = '50';
-    document.getElementById('carStartTime').value = '2026-09-06T08:00';
-    document.getElementById('carEndTime').value = '2026-09-06T12:00';
+    document.getElementById('carStartTime').value = '2037-09-06T08:00';
+    document.getElementById('carEndTime').value = '2037-09-06T12:00';
     carRoutePoints = ['HN']; // chỉ có Điểm xuất phát, thiếu điểm đến
     renderCarRoutePoints();
     document.getElementById('carReason').value = 'Thiếu điểm đến.';
@@ -850,8 +850,8 @@ async function main() {
     document.getElementById('carPassengerCount').value = '1';
     document.getElementById('carPurpose').value = 'Công tác';
     document.getElementById('carKm').value = '60';
-    document.getElementById('carStartTime').value = '2026-09-06T08:00';
-    document.getElementById('carEndTime').value = '2026-09-06T12:00';
+    document.getElementById('carStartTime').value = '2037-09-06T08:00';
+    document.getElementById('carEndTime').value = '2037-09-06T12:00';
     carRoutePoints = ['HN', 'Hạ Long', 'HN'];
     renderCarRoutePoints();
     document.getElementById('carReason').value = 'Khảo sát công trình.';
@@ -1068,7 +1068,7 @@ async function main() {
   // Q2 (sequencing): lái xe KHÔNG kết thúc được chuyến nếu chưa "Xác Nhận Đăng Ký" trước -> 409.
   const cSeqItem = {
     id: 900050, code: 'HCRC-DPH-SEQ', dept: 'Phòng Kinh Doanh', status: 'APPROVED', currentStep: 0,
-    history: [], startTime: '2026-09-08T08:00', endTime: '2026-09-08T12:00',
+    history: [], startTime: '2037-09-08T08:00', endTime: '2037-09-08T12:00',
     creator: bookerUser.username, creatorName: bookerUser.name,
     assignedDriverUsername: 'lx1', assignedDriver: 'Nguyễn Văn Tài', driverConfirmed: false
   };
@@ -1085,7 +1085,7 @@ async function main() {
   // nhiệm chuyến đi đã chuyển người (xem applyWorkflowAction() ở lib/workflowEngine.js).
   const c13Item = {
     id: 900001, code: 'HCRC-DPH-REASSIGN', dept: 'Phòng Kinh Doanh', status: 'PENDING', currentStep: 1,
-    history: [], startTime: '2026-09-07T08:00', endTime: '2026-09-07T12:00',
+    history: [], startTime: '2037-09-07T08:00', endTime: '2037-09-07T12:00',
     assignedDriverUsername: 'lx1', assignedDriver: 'Nguyễn Văn Tài',
     driverConfirmed: true, driverConfirmedAt: '01/09/2026 07:00'
   };
@@ -1109,7 +1109,7 @@ async function main() {
   const itemNoDispatch = {
     id: 900301, code: 'HCRC-DPH-ND', dept: 'Phòng Hành Chính', status: 'PENDING', currentStep: 1,
     history: [], type: 'Xe 4 chỗ', km: '40', passengers: '01', purpose: 'Công tác',
-    startTime: '2026-09-08T08:00', endTime: '2026-09-08T12:00', destination: 'HN', reason: 'Kiểm tra carDispatch',
+    startTime: '2037-09-08T08:00', endTime: '2037-09-08T12:00', destination: 'HN', reason: 'Kiểm tra carDispatch',
     creator: bookerUser.username, creatorName: bookerUser.name,
     // Giá trị ĐÃ gán TRƯỚC lúc duyệt — approver không có carDispatch cố sửa lại thì giá trị này PHẢI
     // được giữ nguyên (server lờ đi field client gửi, không ghi đè).
@@ -1118,7 +1118,7 @@ async function main() {
   const itemWithDispatch = {
     id: 900302, code: 'HCRC-DPH-WD', dept: 'Ban Giám Đốc', status: 'PENDING', currentStep: 1,
     history: [], type: 'Xe 7 chỗ', km: '60', passengers: '02', purpose: 'Công tác',
-    startTime: '2026-09-08T08:00', endTime: '2026-09-08T12:00', destination: 'HN', reason: 'Kiểm tra carDispatch',
+    startTime: '2037-09-08T08:00', endTime: '2037-09-08T12:00', destination: 'HN', reason: 'Kiểm tra carDispatch',
     creator: bookerUser.username, creatorName: bookerUser.name
   };
   store.carRegs.push(itemNoDispatch, itemWithDispatch);
@@ -1267,8 +1267,8 @@ async function main() {
     document.getElementById('carPassengerCount').value = '1';
     document.getElementById('carPurpose').value = 'Công tác';
     document.getElementById('carKm').value = '50';
-    document.getElementById('carStartTime').value = '2026-09-10T08:00';
-    document.getElementById('carEndTime').value = '2026-09-10T12:00';
+    document.getElementById('carStartTime').value = '2037-09-10T08:00';
+    document.getElementById('carEndTime').value = '2037-09-10T12:00';
     carRoutePoints = ['HN', 'Bắc Ninh', 'HN'];
     renderCarRoutePoints();
     document.getElementById('carReason').value = 'Khảo sát địa điểm cho kịch bản Bổ Sung.';
@@ -1369,7 +1369,7 @@ async function main() {
   const carF1 = {
     id: 900401, code: 'HCRC-DPH-F1', dept: 'Ban Giám Đốc', status: 'APPROVED', currentStep: 1, history: [],
     type: 'Xe 4 chỗ', km: '30', passengers: '01', purpose: 'Công tác',
-    startTime: '2026-09-20T08:00', endTime: '2026-09-20T12:00', destination: 'HCM', reason: 'Fix 4 test cancel',
+    startTime: '2037-09-20T08:00', endTime: '2037-09-20T12:00', destination: 'HCM', reason: 'Fix 4 test cancel',
     creator: bookerUser.username, creatorName: bookerUser.name,
     assignedDriverUsername: 'lx1', assignedDriver: 'Nguyễn Văn Tài', assignedPlate: '51A-111.11', assignedVehicleType: 'Xe 4 chỗ',
     driverConfirmed: true, driverConfirmedAt: '18/09/2026 07:00'
@@ -1377,7 +1377,7 @@ async function main() {
   const carF2 = {
     id: 900402, code: 'HCRC-DPH-F2', dept: 'Ban Giám Đốc', status: 'APPROVED', currentStep: 1, history: [],
     type: 'Xe 7 chỗ', km: '40', passengers: '02', purpose: 'Công tác',
-    startTime: '2026-09-21T08:00', endTime: '2026-09-21T12:00', destination: 'HCM', reason: 'Fix 4 test reassign',
+    startTime: '2037-09-21T08:00', endTime: '2037-09-21T12:00', destination: 'HCM', reason: 'Fix 4 test reassign',
     creator: bookerUser.username, creatorName: bookerUser.name,
     assignedDriverUsername: 'lx1', assignedDriver: 'Nguyễn Văn Tài', assignedPlate: '51A-222.22', assignedVehicleType: 'Xe 7 chỗ',
     driverConfirmed: true, driverConfirmedAt: '18/09/2026 07:00'
@@ -1386,12 +1386,12 @@ async function main() {
   // chặn gán trùng biển số lúc "Đổi tài xế-xe" (mirror đúng conflict check applyWorkflowAction() đã có).
   const carF3Conflict = {
     id: 900403, code: 'HCRC-DPH-F3', dept: 'Ban Giám Đốc', status: 'APPROVED', currentStep: 1, history: [],
-    startTime: '2026-09-21T09:00', endTime: '2026-09-21T11:00', destination: 'HN', reason: 'Fix 4 test conflict',
+    startTime: '2037-09-21T09:00', endTime: '2037-09-21T11:00', destination: 'HN', reason: 'Fix 4 test conflict',
     creator: bookerUser.username, creatorName: bookerUser.name, assignedPlate: '51A-333.33'
   };
   const carF4 = {
     id: 900404, code: 'HCRC-DPH-F4', dept: 'Ban Giám Đốc', status: 'APPROVED', currentStep: 1, history: [],
-    startTime: '2026-09-22T08:00', endTime: '2026-09-22T12:00', destination: 'HCM', reason: 'Fix 4 dispatcher-cancel test',
+    startTime: '2037-09-22T08:00', endTime: '2037-09-22T12:00', destination: 'HCM', reason: 'Fix 4 dispatcher-cancel test',
     creator: bookerUser.username, creatorName: bookerUser.name
   };
   // Mục 1 (yêu cầu nghiệp vụ 9/2026) đổi hẳn ý nghĩa quyền hủy khi PENDING: bước 1 (chưa ai duyệt) nay
@@ -1400,19 +1400,19 @@ async function main() {
   const carF5PendingStep2 = {
     id: 900405, code: 'HCRC-DPH-F5', dept: 'Ban Giám Đốc', status: 'PENDING', currentStep: 2,
     history: [{ step: 1, approver: 'Sếp bước 1', username: 'admin', action: 'APPROVED', comment: '', time: '08:00 20/9/2026' }],
-    startTime: '2026-09-23T08:00', endTime: '2026-09-23T12:00', destination: 'HCM', reason: 'Fix 4 pending guard',
+    startTime: '2037-09-23T08:00', endTime: '2037-09-23T12:00', destination: 'HCM', reason: 'Fix 4 pending guard',
     creator: bookerUser.username, creatorName: bookerUser.name
   };
   // Trường hợp MỚI (mục 1) — PENDING bước 1, chưa ai duyệt gì cả -> người tạo tự hủy được.
   const carF10PendingStep1 = {
     id: 900410, code: 'HCRC-DPH-F10', dept: 'Ban Giám Đốc', status: 'PENDING', currentStep: 1, history: [],
-    startTime: '2026-09-25T08:00', endTime: '2026-09-25T12:00', destination: 'HCM', reason: 'Fix 4 step1 self-cancel',
+    startTime: '2037-09-25T08:00', endTime: '2037-09-25T12:00', destination: 'HCM', reason: 'Fix 4 step1 self-cancel',
     creator: bookerUser.username, creatorName: bookerUser.name
   };
   const carF9 = {
     id: 900409, code: 'HCRC-DPH-F9', dept: 'Ban Giám Đốc', status: 'APPROVED', currentStep: 1, history: [],
     type: 'Xe 4 chỗ', km: '20', passengers: '01', purpose: 'Công tác',
-    startTime: '2026-09-24T08:00', endTime: '2026-09-24T12:00', destination: 'HCM', reason: 'Fix 4 UI gating test',
+    startTime: '2037-09-24T08:00', endTime: '2037-09-24T12:00', destination: 'HCM', reason: 'Fix 4 UI gating test',
     creator: bookerUser.username, creatorName: bookerUser.name, assignedPlate: '', assignedDriverUsername: ''
   };
   store.carRegs.push(carF1, carF2, carF3Conflict, carF4, carF5PendingStep2, carF9, carF10PendingStep1);
@@ -1483,7 +1483,7 @@ async function main() {
   // cho test này (carF1/carF2/carF4 đều đã ở trạng thái khác PENDING bước 1 sau các kịch bản trên).
   const carF11PendingStep1 = {
     id: 900411, code: 'HCRC-DPH-F11', dept: 'Ban Giám Đốc', status: 'PENDING', currentStep: 1, history: [],
-    startTime: '2026-09-26T08:00', endTime: '2026-09-26T12:00', destination: 'HCM', reason: 'Fix 4 step1 guard-others',
+    startTime: '2037-09-26T08:00', endTime: '2037-09-26T12:00', destination: 'HCM', reason: 'Fix 4 step1 guard-others',
     creator: bookerUser.username, creatorName: bookerUser.name
   };
   store.carRegs.push(carF11PendingStep1);
@@ -1632,7 +1632,7 @@ async function main() {
   const carF12PendingStep1 = {
     id: 900412, code: 'HCRC-DPH-F12', dept: 'Ban Giám Đốc', status: 'PENDING', currentStep: 1, history: [],
     type: 'Xe 4 chỗ', km: '10', passengers: '01', purpose: 'Công tác',
-    startTime: '2026-09-27T08:00', endTime: '2026-09-27T12:00', destination: 'HN', reason: 'Fix 4b — approver carDispatch không còn thấy nút Hủy',
+    startTime: '2037-09-27T08:00', endTime: '2037-09-27T12:00', destination: 'HN', reason: 'Fix 4b — approver carDispatch không còn thấy nút Hủy',
     creator: bookerUser.username, creatorName: bookerUser.name
   };
   store.carRegs.push(carF12PendingStep1);
@@ -1659,35 +1659,35 @@ async function main() {
   // ===================== "Lịch Xe" READ-ONLY CALENDAR (renderCarScheduleCalendar(), sub-tab CALENDAR,
   // xem module-dangkyxe.js) — mirror khuôn Lịch Họp (renderMeetingCalendar()) nhưng KHÔNG có tương tác
   // đặt lịch/kéo chọn (phương án chỉ-xem đã xác nhận với người dùng). IDs 900501-900505 và các ngày
-  // 2026-10-01..12 CHỈ dùng riêng cho cụm test này — không trùng bất kỳ id/ngày nào các test C*/D*/F*
-  // ở trên đã dùng (900001-900409, ngày 2026-09-01..24). =====================
+  // 2037-10-01..12 CHỈ dùng riêng cho cụm test này — không trùng bất kỳ id/ngày nào các test C*/D*/F*
+  // ở trên đã dùng (900001-900409, ngày 2037-09-01..24). =====================
   const calPendingTrip = {
     id: 900501, code: 'HCRC-DPH-CAL-PENDING', dept: 'Phòng Kinh Doanh', status: 'PENDING', currentStep: 1, history: [],
     assignedDriverUsername: 'lx2', assignedDriver: 'Trần Văn Lái',
-    startTime: '2026-10-01T09:00', endTime: '2026-10-01T10:00', destination: 'HN → Test Lịch Xe (PENDING)'
+    startTime: '2037-10-01T09:00', endTime: '2037-10-01T10:00', destination: 'HN → Test Lịch Xe (PENDING)'
   };
   const calDraftTrip = {
     id: 900502, code: 'HCRC-DPH-CAL-DRAFT', dept: 'Phòng Kinh Doanh', status: 'DRAFT', currentStep: 1, history: [],
     assignedDriverUsername: 'lx2', assignedDriver: 'Trần Văn Lái',
-    startTime: '2026-10-02T09:00', endTime: '2026-10-02T10:00', destination: 'HN → Test Lịch Xe (DRAFT)'
+    startTime: '2037-10-02T09:00', endTime: '2037-10-02T10:00', destination: 'HN → Test Lịch Xe (DRAFT)'
   };
   const calRejectedTrip = {
     id: 900503, code: 'HCRC-DPH-CAL-REJECTED', dept: 'Phòng Kinh Doanh', status: 'REJECTED', currentStep: 1, history: [],
     assignedDriverUsername: 'lx2', assignedDriver: 'Trần Văn Lái',
-    startTime: '2026-10-03T09:00', endTime: '2026-10-03T10:00', destination: 'HN → Test Lịch Xe (REJECTED)'
+    startTime: '2037-10-03T09:00', endTime: '2037-10-03T10:00', destination: 'HN → Test Lịch Xe (REJECTED)'
   };
   const calCancelledTrip = {
     id: 900504, code: 'HCRC-DPH-CAL-CANCELLED', dept: 'Phòng Kinh Doanh', status: 'CANCELLED', currentStep: 1, history: [],
     assignedDriverUsername: 'lx2', assignedDriver: 'Trần Văn Lái',
-    startTime: '2026-10-04T09:00', endTime: '2026-10-04T10:00', destination: 'HN → Test Lịch Xe (CANCELLED)'
+    startTime: '2037-10-04T09:00', endTime: '2037-10-04T10:00', destination: 'HN → Test Lịch Xe (CANCELLED)'
   };
-  // Chuyến dài ngày (2026-10-10 10:00 -> 2026-10-12 15:00) — phải hiện đỏ ở CẢ 3 ngày, kể cả ngày GIỮA
-  // (2026-10-11) không phải ngày bắt đầu/kết thúc — xác nhận overlap tính bằng Date đầy đủ chứ không chỉ
+  // Chuyến dài ngày (2037-10-10 10:00 -> 2037-10-12 15:00) — phải hiện đỏ ở CẢ 3 ngày, kể cả ngày GIỮA
+  // (2037-10-11) không phải ngày bắt đầu/kết thúc — xác nhận overlap tính bằng Date đầy đủ chứ không chỉ
   // giờ-trong-ngày.
   const calMultiDayTrip = {
     id: 900505, code: 'HCRC-DPH-CAL-MULTIDAY', dept: 'Phòng Kinh Doanh', status: 'APPROVED', currentStep: 1, history: [],
     assignedDriverUsername: 'lx1', assignedDriver: 'Nguyễn Văn Tài',
-    startTime: '2026-10-10T10:00', endTime: '2026-10-12T15:00', destination: 'HN → Đà Nẵng (công tác dài ngày)'
+    startTime: '2037-10-10T10:00', endTime: '2037-10-12T15:00', destination: 'HN → Đà Nẵng (công tác dài ngày)'
   };
   store.carRegs.push(calPendingTrip, calDraftTrip, calRejectedTrip, calCancelledTrip, calMultiDayTrip);
   await page.evaluate((items) => { items.forEach((c) => DB.carRegs.push(c)); },
@@ -1715,43 +1715,43 @@ async function main() {
     };
   }, { dateStr, username, slot });
 
-  const calA = await readCarCalCell('2026-10-01', 'lx2', '09:00');
+  const calA = await readCarCalCell('2037-10-01', 'lx2', '09:00');
   record(
     'Lịch Xe: lái xe có phiếu PENDING trùng khung giờ hiện Ô ĐỎ (đang bận)',
     calA.found && calA.isRed && Number(calA.carId) === calPendingTrip.id,
     JSON.stringify(calA)
   );
-  const calA2 = await readCarCalCell('2026-10-01', 'lx2', '08:00');
+  const calA2 = await readCarCalCell('2037-10-01', 'lx2', '08:00');
   record(
     'Lịch Xe: cùng ngày nhưng NGOÀI khung giờ có phiếu — ô trắng (còn trống)',
     calA2.found && calA2.isWhite,
     JSON.stringify(calA2)
   );
 
-  const calB = await readCarCalCell('2026-10-02', 'lx2', '09:00');
+  const calB = await readCarCalCell('2037-10-02', 'lx2', '09:00');
   record(
     'Lịch Xe: phiếu DRAFT ("cần bổ sung — chờ sửa lại") cũng tính là đang bận — ô đỏ (khớp quy ước findCarPlateConflict())',
     calB.found && calB.isRed && Number(calB.carId) === calDraftTrip.id,
     JSON.stringify(calB)
   );
 
-  const calC = await readCarCalCell('2026-10-03', 'lx2', '09:00');
+  const calC = await readCarCalCell('2037-10-03', 'lx2', '09:00');
   record(
     'Lịch Xe: phiếu REJECTED KHÔNG tính là đang bận — ô trắng',
     calC.found && calC.isWhite,
     JSON.stringify(calC)
   );
 
-  const calD = await readCarCalCell('2026-10-04', 'lx2', '09:00');
+  const calD = await readCarCalCell('2037-10-04', 'lx2', '09:00');
   record(
     'Lịch Xe: phiếu CANCELLED KHÔNG tính là đang bận — ô trắng',
     calD.found && calD.isWhite,
     JSON.stringify(calD)
   );
 
-  const calE1 = await readCarCalCell('2026-10-10', 'lx1', '12:00'); // ngày bắt đầu chuyến, sau giờ khởi hành 10:00
-  const calE2 = await readCarCalCell('2026-10-11', 'lx1', '12:00'); // ngày GIỮA — không phải ngày bắt đầu/kết thúc
-  const calE3 = await readCarCalCell('2026-10-12', 'lx1', '12:00'); // ngày kết thúc chuyến, trước giờ về 15:00
+  const calE1 = await readCarCalCell('2037-10-10', 'lx1', '12:00'); // ngày bắt đầu chuyến, sau giờ khởi hành 10:00
+  const calE2 = await readCarCalCell('2037-10-11', 'lx1', '12:00'); // ngày GIỮA — không phải ngày bắt đầu/kết thúc
+  const calE3 = await readCarCalCell('2037-10-12', 'lx1', '12:00'); // ngày kết thúc chuyến, trước giờ về 15:00
   record(
     'Lịch Xe: chuyến nhiều ngày hiện đỏ đúng ở ngày bắt đầu',
     calE1.found && calE1.isRed && Number(calE1.carId) === calMultiDayTrip.id,
@@ -1768,8 +1768,8 @@ async function main() {
     JSON.stringify(calE3)
   );
 
-  const calE0 = await readCarCalCell('2026-10-10', 'lx1', '07:00'); // trước giờ khởi hành (10:00) cùng ngày bắt đầu
-  const calE4 = await readCarCalCell('2026-10-12', 'lx1', '18:30'); // sau giờ về (15:00) cùng ngày kết thúc
+  const calE0 = await readCarCalCell('2037-10-10', 'lx1', '07:00'); // trước giờ khởi hành (10:00) cùng ngày bắt đầu
+  const calE4 = await readCarCalCell('2037-10-12', 'lx1', '18:30'); // sau giờ về (15:00) cùng ngày kết thúc
   record('Lịch Xe: trước giờ khởi hành của ngày đầu chuyến — ô trắng (đúng biên đầu khoảng)', calE0.found && calE0.isWhite, JSON.stringify(calE0));
   record('Lịch Xe: sau giờ về của ngày cuối chuyến — ô trắng (đúng biên cuối khoảng)', calE4.found && calE4.isWhite, JSON.stringify(calE4));
 
@@ -1777,7 +1777,7 @@ async function main() {
   // (đúng phương án chỉ-xem đã xác nhận, khác hẳn quickBookMeetingSlot() của Lịch Họp).
   const calClick = await page.evaluate((carId) => {
     window.__alerts = [];
-    document.getElementById('carCalDate').value = '2026-10-01';
+    document.getElementById('carCalDate').value = '2037-10-01';
     renderCarScheduleCalendar();
     const cell = document.querySelector(`.car-cal-cell[data-car-id="${carId}"]`);
     if (cell) cell.click();
@@ -1800,7 +1800,7 @@ async function main() {
   const taxiTestItem = {
     id: 900601, code: 'HCRC-DPH-TAXI1', dept: 'Ban Giám Đốc', status: 'PENDING', currentStep: 1, history: [],
     type: 'Xe 4 chỗ', km: '15', passengers: '02', purpose: 'Công tác',
-    startTime: '2026-11-01T08:00', endTime: '2026-11-01T12:00', destination: 'HN', reason: 'Kiểm tra loại xe cụ thể/Taxi',
+    startTime: '2037-11-01T08:00', endTime: '2037-11-01T12:00', destination: 'HN', reason: 'Kiểm tra loại xe cụ thể/Taxi',
     creator: bookerUser.username, creatorName: bookerUser.name
   };
   store.carRegs.push(taxiTestItem);

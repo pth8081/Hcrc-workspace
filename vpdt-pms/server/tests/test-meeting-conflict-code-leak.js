@@ -53,13 +53,13 @@ async function runPartA(run) {
   // (canViewMeeting() chỉ cho creator/cùng phòng ban/approver/tham dự).
   const EXISTING = [{
     id: 1, code: 'PH-BI-MAT-999', dept: 'Phòng B', room: 'Phòng Họp Lớn', status: 'APPROVED',
-    creator: 'nv_b', startTime: '2026-10-20T08:00', endTime: '2026-10-20T09:00'
+    creator: 'nv_b', startTime: '2096-10-20T08:00', endTime: '2096-10-20T09:00'
   }];
 
   await run.run('PHẦN A — LỖI ĐÃ VÁ: tạo mới trùng phòng -> 409 nhưng KHÔNG lộ mã hồ sơ cuộc họp (phòng ban khác) đang chiếm phòng', async () => {
     const payload = {
       dept: 'Phòng A', room: 'Phòng Họp Lớn', title: 'Họp mới', attendees: 3,
-      startTime: '2026-10-20T08:30', endTime: '2026-10-20T09:30', customData: {}
+      startTime: '2096-10-20T08:30', endTime: '2096-10-20T09:30', customData: {}
     };
     let caught = null;
     try {
@@ -76,7 +76,7 @@ async function runPartA(run) {
   await run.run('PHẦN A — đối chứng: KHÔNG trùng phòng -> tạo thành công bình thường (không bị chặn oan)', () => {
     const payload = {
       dept: 'Phòng A', room: 'Phòng Họp Lớn', title: 'Họp khác giờ', attendees: 3,
-      startTime: '2026-10-20T10:00', endTime: '2026-10-20T11:00', customData: {}
+      startTime: '2096-10-20T10:00', endTime: '2096-10-20T11:00', customData: {}
     };
     const item = validateAndPrepareCreate('meetings', payload, USER, EXISTING, APP_DATA);
     assertEqual(item.room, 'Phòng Họp Lớn');
@@ -94,14 +94,14 @@ async function runPartB(run) {
     return [
       {
         id: 1, code: 'PH-001', dept: 'Phòng A', room: 'Phòng Họp Lớn', title: 'Lịch của mình',
-        startTime: '2026-10-20T08:00', endTime: '2026-10-20T09:00', status: 'PENDING',
+        startTime: '2096-10-20T08:00', endTime: '2096-10-20T09:00', status: 'PENDING',
         creator: 'nv_a', creatorName: 'NV Phòng A', agenda: '', attendees: 3, customData: {}
       },
       // Cuộc họp chiếm phòng, thuộc Phòng B (KHÔNG liên quan tới CREATOR) — mã "PH-MAT-002" không được
       // phép lộ ra qua bất kỳ thông báo lỗi nào CREATOR nhận được.
       {
         id: 2, code: 'PH-MAT-002', dept: 'Phòng B', room: 'Phòng Họp Lớn', title: 'Lịch phòng khác',
-        startTime: '2026-10-20T10:00', endTime: '2026-10-20T11:00', status: 'APPROVED',
+        startTime: '2096-10-20T10:00', endTime: '2096-10-20T11:00', status: 'APPROVED',
         creator: 'nv_b', creatorName: 'NV Phòng B', agenda: '', attendees: 2, customData: {}
       }
     ];
@@ -161,7 +161,7 @@ async function runPartB(run) {
       MEETINGS = makeMeetings();
       const { status, json } = await put(port, 1, {
         dept: 'Phòng A', room: 'Phòng Họp Lớn', title: 'Đổi giờ trùng', attendees: 3,
-        startTime: '2026-10-20T10:30', endTime: '2026-10-20T11:30', customData: {}
+        startTime: '2096-10-20T10:30', endTime: '2096-10-20T11:30', customData: {}
       });
       assertEqual(status, 409);
       assertTrue(/trùng khung giờ/.test(json.error || ''), JSON.stringify(json));
@@ -172,7 +172,7 @@ async function runPartB(run) {
       MEETINGS = makeMeetings();
       const { status, json } = await put(port, 1, {
         dept: 'Phòng A', room: 'Phòng Họp Lớn', title: 'Sửa tiêu đề thôi', attendees: 3,
-        startTime: '2026-10-20T08:00', endTime: '2026-10-20T09:00', customData: {}
+        startTime: '2096-10-20T08:00', endTime: '2096-10-20T09:00', customData: {}
       });
       assertEqual(status, 200, JSON.stringify(json));
       assertEqual(json.item.title, 'Sửa tiêu đề thôi');
@@ -183,8 +183,8 @@ async function runPartB(run) {
       // B) ngay trước khi duyệt (race thật: lịch #2 được tạo/duyệt SAU khi #1 đã PENDING nhưng TRƯỚC khi
       // #1 được duyệt) — findMeetingConflict() tại nhánh approve phải bắt được, không lộ mã #2.
       MEETINGS = makeMeetings();
-      MEETINGS[0].startTime = '2026-10-20T10:00';
-      MEETINGS[0].endTime = '2026-10-20T11:00';
+      MEETINGS[0].startTime = '2096-10-20T10:00';
+      MEETINGS[0].endTime = '2096-10-20T11:00';
       currentActor = APPROVER;
       const { status, json } = await post(port, '/api/meetings/1/approve');
       assertEqual(status, 409, JSON.stringify(json));

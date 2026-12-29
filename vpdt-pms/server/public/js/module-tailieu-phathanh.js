@@ -73,9 +73,11 @@ async function saveDocPublish() {
   if (cur.all && cur.wasLimited && !confirm('Trước đây tài liệu này chỉ phát hành cho một số nơi, một số người.\nChuyển sang Toàn công ty thì mọi người có quyền "Xem tài liệu đã phát hành" đều xem được. Tiếp tục?')) return;
   btn.disabled = true;
   try {
-    const { item } = await callRecordAction('docs', cur.doc.id, cur.edit ? 'publish-scope' : 'publish', { scope: dpubScope() }), i = DB.docs.findIndex(d => d.id === cur.doc.id); if (i !== -1) DB.docs[i] = item;
+    const { item, replaced = [] } = await callRecordAction('docs', cur.doc.id, cur.edit ? 'publish-scope' : 'publish', { scope: dpubScope() }), i = DB.docs.findIndex(d => d.id === cur.doc.id); if (i !== -1) DB.docs[i] = item;
+    for (const old of replaced) { const at = DB.docs.findIndex(d => d.id === old.id); if (at !== -1) DB.docs[at] = old; }
     logSystemAction('DOC', cur.edit ? 'PUBLISH_DOC_SCOPE' : 'PUBLISH_DOC', `${cur.edit ? 'Đổi người được xem của' : 'Phát hành'} tài liệu [${item.code}]: ${cur.all ? 'toàn công ty' : 'có giới hạn'}`, 'SUCCESS', item.code);
     if (dpub === cur) closeDocPublish(); renderDocs(); if (!dpubEl('docDetailModal').classList.contains('hidden')) viewDocDetails(item.id); if (dpubEl('docReportWrap')?.offsetParent) loadDocReport();
+    if (replaced.length) alert(`✅ Đã phát hành ${item.displayCode || item.code} (${item.ver}).\nPhiên bản cũ ${replaced.map(d => d.ver).join(', ')} đã tự ngừng phát hành, vẫn giữ trong lịch sử phiên bản.`);
   } catch (err) { if (dpub === cur) msg.textContent = `⛔ ${err.message}`; else alert(`⛔ ${err.message}`); } finally { btn.disabled = false; }
 }
 
