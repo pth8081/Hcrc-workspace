@@ -257,7 +257,9 @@ function usedHours(requests, prefix, exceptId) {
 
 // ===== Quỹ nghỉ bù: không lưu số dư, luôn tính từ đơn làm thêm đã chốt Nghỉ Bù (cộng) và đơn nghỉ loại Nghỉ Bù (trừ) =====
 const COMP_LEAVES = new Set(['COMP', 'COMP_HOURLY']);
-const creditsOf = (requests) => requests.filter(r => r.status === 'SETTLED' && r.settlement === 'COMP' && r.compHours > 0).map(r => ({ id: r.id, workDate: r.workDate, day: r.settledDay, hours: r.compHours, expiresOn: r.compExpiresOn || null }));
+// Giờ nghỉ bù còn tồn từ trước khi dùng phần mềm (v33.47), Nhân Sự khai bằng file phép, lưu ở quỹ phép: compOpening { hours, expiresOn, day }.
+const openingOf = (balances, code) => (balances || []).filter(b => b.employeeCode === code && b.compOpening?.hours > 0).map(b => ({ id: `ton-${b.year}`, day: b.compOpening.day, hours: b.compOpening.hours, expiresOn: b.compOpening.expiresOn || null }));
+const creditsOf = (requests, opening = []) => [...opening, ...requests.filter(r => r.status === 'SETTLED' && r.settlement === 'COMP' && r.compHours > 0).map(r => ({ id: r.id, workDate: r.workDate, day: r.settledDay, hours: r.compHours, expiresOn: r.compExpiresOn || null }))];
 const debitsOf = (leaves) => leaves.filter(l => COMP_LEAVES.has(l.leaveType) && ['PENDING', 'APPROVED'].includes(l.status)).map(l => ({ id: l.id, day: l.fromDate, until: l.toDate || l.fromDate, hours: l.compHours || 0, status: l.status }));
 // Trừ đơn nghỉ theo thứ tự ngày, dùng phần sắp hết hạn trước. shortfall > 0: quỹ không đủ.
 function compBalance(credits, debits, today) {
@@ -286,5 +288,5 @@ function payLines(requests, hourlyRate) {
 }
 
 module.exports = {
-  holidayShiftWindows, isHolidayShift, doubleCounted, DAY_TYPES, DEFAULT_CONFIG, COMP_LEAVES, resolveConfig, cleanConfig, rangeOf, dayTypeOf, computeHours, computeActual, computeManual, validateRequest, usedHours, creditsOf, debitsOf, compBalance, payLines, worksOn, addDays, addMonths, round2, isDay
+  openingOf, holidayShiftWindows, isHolidayShift, doubleCounted, DAY_TYPES, DEFAULT_CONFIG, COMP_LEAVES, resolveConfig, cleanConfig, rangeOf, dayTypeOf, computeHours, computeActual, computeManual, validateRequest, usedHours, creditsOf, debitsOf, compBalance, payLines, worksOn, addDays, addMonths, round2, isDay
 };

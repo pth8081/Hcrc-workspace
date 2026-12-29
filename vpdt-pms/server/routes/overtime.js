@@ -104,8 +104,8 @@ function limitInfo(rows, day, hours, c, exceptId) {
   return { month, year, maxMonth: c.config.maxHoursMonth, maxYear: c.config.maxHoursYear, overMonth: c.config.maxHoursMonth > 0 && month + hours > c.config.maxHoursMonth, overYear: c.config.maxHoursYear > 0 && year + hours > c.config.maxHoursYear };
 }
 async function balanceOf(code, day = today()) {
-  const [requests, leaves] = await Promise.all([queryOvertime({ employeeCodes: [code], settlement: 'COMP' }), getAllForCollection('leaveRequests')]);
-  return ot.compBalance(ot.creditsOf(requests), ot.debitsOf(leaves.filter(l => l.employeeCode === code)), day);
+  const [requests, leaves, balances] = await Promise.all([queryOvertime({ employeeCodes: [code], settlement: 'COMP' }), getAllForCollection('leaveRequests'), getAllForCollection('leaveBalances')]);
+  return ot.compBalance(ot.creditsOf(requests, ot.openingOf(balances, code)), ot.debitsOf(leaves.filter(l => l.employeeCode === code)), day);
 }
 
 // ===== Nhân viên =====
@@ -396,14 +396,14 @@ router.post('/:id/reopen', settleOnly, wrap('/reopen', async (req, res) => {
   if (person?.username === req.freshUser.username) throw new HttpError(403, 'Không được tự mở lại đơn của chính mình');
   // Cùng khoá với nộp đơn nghỉ (lib/createValidation.js leaveRequests.getLockKey): không để vừa mở lại vừa dùng số giờ đó.
   const item = await withAppLock(`leave_request:${person?.username || before.employeeCode}`, () => withAppLock(`overtime:${before.employeeCode}`, async () => {
-    const [periods, credits, leaves] = await Promise.all([getAllForCollection('payrollPeriods'), queryOvertime({ employeeCodes: [before.employeeCode], settlement: 'COMP' }), getAllForCollection('leaveRequests')]);
+    const [periods, credits, leaves, quotas] = await Promise.all([getAllForCollection('payrollPeriods'), queryOvertime({ employeeCodes: [before.employeeCode], settlement: 'COMP' }), getAllForCollection('leaveRequests'), getAllForCollection('leaveBalances')]);
     if (before.settlement === 'PAY' && before.payMonth && !(await touchPeriod(before.payMonth, periods))) throw new HttpError(409, `Kỳ lương ${before.payMonth.split('-').reverse().join('/')} đã gửi duyệt hoặc đã chốt, không mở lại được`);
     if (before.settlement === 'LEAVE') await setCredit(before.employeeCode, before.leaveYear, id, 0, { checkUsed: true });
     let reopened;
     try { reopened = await updateOvertime(id, (r) => {
       if (r.status !== 'SETTLED' || r.settledAt !== before.settledAt || r.settlement !== before.settlement) throw new HttpError(409, 'Đơn này chưa chốt hoặc vừa có người thay đổi, vui lòng Làm Mới');
       if (r.settlement === 'COMP') {
-        const debits = ot.debitsOf(leaves.filter(l => l.employeeCode === r.employeeCode)), full = ot.creditsOf(credits);
+        const debits = ot.debitsOf(leaves.filter(l => l.employeeCode === r.employeeCode)), full = ot.creditsOf(credits, ot.openingOf(quotas, r.employeeCode));
         if (ot.compBalance(full.filter(x => x.id !== id), debits, today()).shortfall > ot.compBalance(full, debits, today()).shortfall) throw new HttpError(409, 'Nhân viên đã dùng số giờ nghỉ bù này, không mở lại được');
       }
       return { ...unsettled(r), reopenedBy: req.freshUser.username, reopenedAt: attendance.nowVN() };
@@ -422,15 +422,17 @@ router.post('/:id/reopen', settleOnly, wrap('/reopen', async (req, res) => {
 
 // ===== Quỹ nghỉ bù =====
 router.get('/comp', manageOnly, wrap('/comp', async (req, res) => {
-  const c = await loadContext(req), [requests, leaves] = await Promise.all([queryOvertime({ statuses: ['SETTLED'], settlement: 'COMP' }), getAllForCollection('leaveRequests')]);
-  const comp = leaves.filter(l => ot.COMP_LEAVES.has(l.leaveType)), codes = [...new Set([...requests, ...comp].map(x => x.employeeCode))], now = today();
+  const c = await loadContext(req), [requests, leaves, balances] = await Promise.all([queryOvertime({ statuses: ['SETTLED'], settlement: 'COMP' }), getAllForCollection('leaveRequests'), getAllForCollection('leaveBalances')]);
+  const comp = leaves.filter(l => ot.COMP_LEAVES.has(l.leaveType)), codes = [...new Set([...requests, ...comp, ...balances.filter(b => b.compOpening?.hours > 0)].map(x => x.employeeCode))], now = today(), quotas = new Map();
+  for (const b of balances) if (b.compOpening?.hours > 0) quotas.set(b.employeeCode, [...(quotas.get(b.employeeCode) || []), b]);
   const rows = codes.map(code => {
     const mine = requests.filter(r => r.employeeCode === code), used = comp.filter(l => l.employeeCode === code && ['PENDING', 'APPROVED'].includes(l.status)), person = personOf(code, c);
-    const lines = [
+    const opening = ot.openingOf(quotas.get(code), code), lines = [
+      ...opening.map(o => ({ day: o.day, text: 'Còn tồn từ trước khi dùng phần mềm', hours: o.hours, expiresOn: o.expiresOn })),
       ...mine.map(r => ({ day: r.settledDay, text: `Chốt ${ot.isHolidayShift(r) ? 'ca ngày lễ' : 'làm thêm'} ${vnDay(r.workDate)} (${String(r.result.hours).replace('.', ',')} giờ ${r.result.bands.map(b => `× ${String(b.rate).replace('.', ',')}`).join(', ')})`, hours: r.compHours, expiresOn: r.compExpiresOn })),
       ...used.map(l => ({ day: l.fromDate, text: `Nghỉ bù ${l.fromDate === l.toDate ? vnDay(l.fromDate) : `${vnDay(l.fromDate)} – ${vnDay(l.toDate)}`}${l.startTime ? `, ${l.startTime} – ${l.endTime}` : ''}${l.status === 'PENDING' ? ' (đơn chờ duyệt)' : ''}`, hours: -(l.compHours || 0) }))
     ].sort((a, b) => b.day.localeCompare(a.day));
-    return { employeeCode: code, name: person?.name || code, dept: person?.dept || '', ...ot.compBalance(ot.creditsOf(mine), ot.debitsOf(used), now), lines };
+    return { employeeCode: code, name: person?.name || code, dept: person?.dept || '', ...ot.compBalance(ot.creditsOf(mine, opening), ot.debitsOf(used), now), lines };
   }).sort((a, b) => b.left - a.left || a.name.localeCompare(b.name, 'vi'));
   res.json({ rows, hoursPerDay: Number(c.base.attendanceHoConfig?.standardHoursPerDay) || 8 });
 }));

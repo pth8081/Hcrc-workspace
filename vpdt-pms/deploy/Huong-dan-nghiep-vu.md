@@ -15836,6 +15836,19 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.47 — Khai phép đã nghỉ và nghỉ bù còn tồn khi áp dụng phần mềm giữa năm
+
+- **File up phép có thêm hai cột**: Quản Lý → 🌴 Nghỉ Phép & Nghỉ Bù → Tải Mẫu.
+  - **Đã Nghỉ Trước Phần Mềm** (ngày, tối đa 60): số ngày phép đã nghỉ trong năm trước khi dùng phần mềm, không tính đơn đã nộp trên phần mềm. Hệ thống trừ vào phép còn lại và trừ vào phép năm trước chuyển trước. Ví dụ phép cả năm 12, đã nghỉ 2 ngày: tháng 3 còn đăng ký được 1 ngày, cả năm còn 10.
+  - **Giờ Nghỉ Bù Còn Tồn** (giờ, tối đa 500): cộng vào giờ nghỉ bù nhân viên được dùng. Hạn dùng theo cấu hình hạn nghỉ bù, tính từ ngày up; sửa số giờ sau đó không đổi hạn.
+- **Quy tắc**: ô trống giữ nguyên, số trong file là số mới, ghi 0 là xoá. Giờ còn tồn chỉ khai ở file của một năm. Không hạ được số giờ xuống dưới số nhân viên đã đăng ký nghỉ bù. File mẫu cũ vẫn up được.
+- **Bắt đầu dùng phần mềm sau hạn phép năm trước** (mặc định hết tháng 3): cột Năm Trước Chuyển chỉ ghi số ngày đã thực sự nghỉ trước hạn. Ghi cả số đã hết hạn thì nhân viên được thừa phép; bước xem trước có cảnh báo.
+- **Bước xem trước cảnh báo** (vẫn ghi được): tổng đã nghỉ nhiều hơn phép được có, giờ nghỉ bù còn tồn đã hết hạn, phép năm trước quá hạn.
+- **Xoá quỹ phép**: quỹ còn khai giờ nghỉ bù thì phải up file ghi 0 trước.
+- **Nơi hiển thị**: trang của nhân viên, bảng phép của Nhân Sự, Báo Cáo Công & Phép và file Excel. Nút Sửa ở bảng phép sửa được số ngày đã nghỉ trước phần mềm; giờ nghỉ bù sửa bằng file.
+- **Lưu ý**: người đã khai tạm bằng cách ghi Phép Cả Năm nhỏ đi thì ghi lại đủ số cả năm và điền Đã Nghỉ Trước Phần Mềm.
+- **Triển khai**: copy code, `pm2 restart`. Không cần chạy `sql/schema.sql` nếu đã lên 33.42.
+
 ## v33.46 — Hai thao tác cùng lúc trên một hồ sơ
 
 - **Báo Cáo Định Kỳ**: Phát Hành, Tổng Hợp, Yêu Cầu Bổ Sung và Gửi Báo Cáo của cùng một kỳ chạy lần lượt. Hai người bấm cùng lúc thì người sau thấy đúng kết quả của người trước, không còn kỳ đã phát hành mà báo cáo lại đang chờ bổ sung.

@@ -366,6 +366,7 @@ router.post('/:module', async (req, res) => {
       // Quỹ nghỉ bù đọc TRONG khoá nộp đơn (cùng khoá với mở lại đơn làm thêm) để không dùng số cũ.
       if (moduleKey === 'leaveRequests' && [req.body?.typeId, req.body?.leaveType].includes('COMP')) {
         const own = (appData.employeeProfiles || []).find(p => p.username === req.freshUser.username);
+        appData.leaveBalances = await getAllForCollection('leaveBalances'); // giờ nghỉ bù còn tồn từ trước (compOpening)
         appData.overtimeCredits = own ? await queryOvertime({ employeeCodes: [own.employeeCode], settlement: 'COMP' }) : [];
       }
       const record = validateAndPrepareCreate(moduleKey, req.body, effectiveUser, list, appData, trashedItems);

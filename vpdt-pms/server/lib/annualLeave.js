@@ -56,6 +56,7 @@ function monthsOf(leave, publicHolidays) {
 }
 const yearLeaves = (leaves, code, year) => (leaves || []).filter(l => l.leaveType === 'ANNUAL' && l.employeeCode === code && ['PENDING', 'APPROVED'].includes(l.status) && Number(String(l.fromDate).slice(0, 4)) === year);
 
+const priorOf = (balance) => Number(balance?.priorUsed) || 0;
 // used[m]: đã dùng (duyệt + chờ duyệt) cộng dồn đến hết tháng m.
 function usage(balance, leaves, publicHolidays) {
   const perMonth = new Array(13).fill(0); let approved = 0, pending = 0;
@@ -63,7 +64,8 @@ function usage(balance, leaves, publicHolidays) {
     if (l.status === 'APPROVED') approved += Number(l.daysCount) || 0; else pending += Number(l.daysCount) || 0;
     monthsOf(l, publicHolidays).forEach((n, m) => { perMonth[m] += n; });
   }
-  const taken = Math.max(Number(balance.usedDays) || 0, approved);
+  // priorUsed (v33.47): ngày đã nghỉ trước khi dùng phần mềm, Nhân Sự khai bằng file. Tính vào đầu năm nên dùng phép năm trước trước.
+  const prior = priorOf(balance), taken = Math.max(Number(balance.usedDays) || 0, approved) + prior;
   perMonth[1] += taken - approved; // đã trừ mà không còn đơn trên hệ thống
   const used = []; perMonth.reduce((s, n, m) => (used[m] = s + n), 0);
   return { used, taken: round1(taken), pending: round1(pending) };
@@ -92,7 +94,7 @@ function summarize(balance, leaves, { policy, publicHolidays, day, today }) {
   const carryUsed = Math.min(p.carry, u.used[limit]), expired = month > limit;
   return {
     base: round1(p.base), senior: p.senior, extra: p.extra, otDays: round1(otDaysOf(balance)), carry: p.carry, carryLeft: expired ? 0 : round1(p.carry - carryUsed), carryExpired: expired ? round1(p.carry - carryUsed) : 0, carryUntil: monthEnd(balance.year, limit),
-    total: round1(p.base + p.senior + p.extra), used: u.taken, pending: u.pending, month, available: availableIn(p, u.used, month, policy, open), // Đang xem đúng tháng này: ngày nghỉ của tháng sau được đăng ký gối bao nhiêu.
+    total: round1(p.base + p.senior + p.extra), used: u.taken, prior: round1(priorOf(balance)), pending: u.pending, month, available: availableIn(p, u.used, month, policy, open), // Đang xem đúng tháng này: ngày nghỉ của tháng sau được đăng ký gối bao nhiêu.
     next: policy.accrual === 'MONTHLY' && today?.slice(0, 7) === day.slice(0, 7) && month < 12 ? { month: month + 1, available: availableIn(p, u.used, month + 1, policy, open) } : null, openMonth: policy.accrual === 'MONTHLY' && open < month ? open : null,
     yearLeft: round1(p.base + p.senior + p.extra + (expired ? carryUsed : p.carry) - u.taken - u.pending)
   };
@@ -126,4 +128,4 @@ function carryFrom(previous, leaves, { policy, publicHolidays }) {
   return policy.carryMax === null ? left : Math.min(left, policy.carryMax);
 }
 
-module.exports = { otDaysOf, blocksWeekend, CONFIG_KEY, DEFAULT_POLICY, FIRST_AUTO_CARRY_YEAR, resolvePolicy, cleanPolicy, partsOf, accruedAt, monthsOf, usage, summarize, assertCanRequest, leftAtLeaving, carryFrom, round1 };
+module.exports = { otDaysOf, priorOf, blocksWeekend, CONFIG_KEY, DEFAULT_POLICY, FIRST_AUTO_CARRY_YEAR, resolvePolicy, cleanPolicy, partsOf, accruedAt, monthsOf, usage, summarize, assertCanRequest, leftAtLeaving, carryFrom, round1 };
