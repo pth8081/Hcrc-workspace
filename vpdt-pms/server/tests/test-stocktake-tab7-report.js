@@ -198,11 +198,11 @@ stubModule('jobs/priceSync.js', {
 
 // v33.42 — bảng tồn kho lúc chốt: giữ trong bộ nhớ, dùng đúng hàm đóng/mở gói thật.
 const closingTable = new Map();
-let closingBroken = false;
+let closingBroken = false, closingFailId = null;
 const { packClosingStock, unpackClosingStock } = require('../lib/stocktakeClosingStore');
 stubModule('lib/stocktakeClosingStore.js', {
   packClosingStock, unpackClosingStock,
-  saveClosingStock: async (id, data) => { if (closingBroken) throw new Error("Invalid object name 'dbo.StocktakeClosingStocks'"); closingTable.set(id, JSON.stringify(data)); },
+  saveClosingStock: async (id, data) => { if (closingBroken || id === closingFailId) throw new Error("Invalid object name 'dbo.StocktakeClosingStocks'"); closingTable.set(id, JSON.stringify(data)); },
   deleteClosingStocks: async (ids) => ids.forEach(id => closingTable.delete(id)),
   getClosingStocks: async (ids) => { if (closingBroken) throw new Error('Invalid object name'); return new Map(ids.filter(id => closingTable.has(id)).map(id => [id, unpackClosingStock(JSON.parse(closingTable.get(id)))])); }
 });
@@ -400,6 +400,16 @@ function request(port, method, urlPath, username, body) {
     closingBroken = false;
     closingTable.set(THONGKE_SESSION_ID, JSON.stringify(packClosingStock({ at: '2020-01-01T00:00:00.000Z', stock: new Map([['SP001', { soLuongTon: 1 }]]) })));
     check('Số lưu của lần chốt cũ thì không dùng', qtyOf(await report(), 'SP001') === 7);
+    // Chốt cả nhóm: một siêu thị lưu hỏng không làm mất số của siêu thị khác; thiếu mã điểm thì không lưu và báo tên.
+    const group = (a, c) => appDataStore.stocktakeSessions.push(...[[a, DEPT1], [c, DEPT2]].map(([id, dept]) => ({ id, dept, loaiKy: 'THONG_KE', tenKy: 'Nhóm', batchId: a, trangThai: 'DANG_HOAT_DONG' })));
+    group(4001, 4002); closingFailId = 4001;
+    res = await request(port, 'POST', '/api/stocktake/sessions/4001/close', 'admin');
+    check('Một siêu thị lưu hỏng: siêu thị kia vẫn lưu, cảnh báo đúng tên', res.status === 200 && !closingTable.has(4001) && closingTable.has(4002) && res.body.stockWarning.includes(DEPT1) && !res.body.stockWarning.includes(DEPT2), res.body);
+    closingFailId = null; appDataStore.storeExternalCodes[DEPT1] = '101,999';
+    group(4003, 4004);
+    FAKE_SNAPSHOT['102'].fetchedAt = '2026-01-01T00:00:00.000Z';
+    res = await request(port, 'POST', '/api/stocktake/sessions/4003/close', 'admin');
+    check('Thiếu tồn kho một mã điểm: không lưu; tồn kho cũ: lưu và báo', !closingTable.has(4003) && closingTable.has(4004) && /Chưa có đủ/.test(res.body.stockWarning) && /quá 2 giờ/.test(res.body.stockWarning), res.body);
 
     console.log(`\n==== ${pass} passed, ${fail} failed ====`);
     process.exitCode = fail ? 1 : 0;

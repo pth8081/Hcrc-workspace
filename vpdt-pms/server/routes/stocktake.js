@@ -244,29 +244,45 @@ router.post('/sessions', async (req, res) => {
 // v33.42 — sau khi chốt: lưu tồn kho hệ thống và giá lúc này cho từng kỳ vừa chốt; mở lại: bỏ số đã lưu. Kỳ đã chốt xong
 // rồi nên lỗi ở đây chỉ báo lại, không huỷ việc chốt. Trả về câu cảnh báo, hoặc null.
 async function syncClosingStocks(sessionIds) {
+  const STALE_MS = 2 * 60 * 60 * 1000; // tồn kho lấy về cách đây quá 2 giờ thì vẫn lưu, nhưng báo
+  let closed;
+  const missing = [], failed = [], stale = [];
   try {
     const sessions = (await getAllSessions()).filter(s => sessionIds.includes(s.id));
     const open = sessions.filter(s => s.trangThai !== TRANG_THAI.DA_CHOT).map(s => s.id);
-    if (open.length) await deleteClosingStocks(open);
-    const closed = sessions.filter(s => s.trangThai === TRANG_THAI.DA_CHOT);
-    if (!closed.length) return null;
-    const missing = [];
-    const configured = await isInventoryApiConfigured();
-    const codes = (await getAppDataValue('storeExternalCodes')) || {};
+    // Xoá hỏng cũng không sao: báo cáo chỉ dùng số lưu khớp đúng giờ chốt của kỳ.
+    if (open.length) await deleteClosingStocks(open).catch(err => console.error('⛔ Kiểm Kê: không xoá được tồn kho lúc chốt của kỳ vừa mở lại —', err.message));
+    closed = sessions.filter(s => s.trangThai === TRANG_THAI.DA_CHOT);
+    if (!closed.length || !(await isInventoryApiConfigured())) return null;
+    const externalCodes = (await getAppDataValue('storeExternalCodes')) || {};
     for (const s of closed) {
-      const cached = configured && codes[s.dept] ? await getSystemInventoryForMaDiem(codes[s.dept]) : null;
-      if (!cached) { missing.push(s.dept); continue; }
-      const priceEntry = await getSnapshotForMaDiemMerged(codes[s.dept]);
-      await saveClosingStock(s.id, packClosingStock({
-        at: s.closedAt, stockAt: cached.capNhatLuc || cached.fetchedAt,
-        stock: systemInventoryMapFromRows(cached.rows), prices: buildPriceMapFromRows(priceEntry?.rows)
-      }));
+      const codes = [...new Set(String(externalCodes[s.dept] || '').split(',').map(c => c.trim()).filter(Boolean))];
+      const saveOne = async () => {
+        const snapshots = codes.length ? await getSnapshotMapForMaDiems(codes) : {};
+        // Thiếu một mã điểm thì hàng của mã đó sẽ thành "thừa" vĩnh viễn, nên không lưu.
+        if (!codes.length || codes.some(c => !snapshots[c])) { missing.push(s.dept); return; }
+        const times = codes.map(c => snapshots[c].fetchedAt).filter(Boolean).sort();
+        const priceEntry = await getSnapshotForMaDiemMerged(externalCodes[s.dept]);
+        await saveClosingStock(s.id, packClosingStock({
+          at: s.closedAt, stockAt: times[0] || null,
+          stock: systemInventoryMapFromRows(codes.flatMap(c => snapshots[c].rows || [])), prices: buildPriceMapFromRows(priceEntry?.rows)
+        }));
+        if (times[0] && Date.now() - new Date(times[0]).getTime() > STALE_MS) stale.push(s.dept);
+      };
+      try { await saveOne().catch(saveOne); } catch (err) {
+        failed.push(s.dept);
+        console.error(`⛔ Kiểm Kê: không lưu được tồn kho lúc chốt của "${s.dept}" (đã chạy sql/schema.sql của bản 33.42 chưa?) —`, err.message);
+      }
     }
-    return configured && missing.length ? `Chưa có tồn kho hệ thống của ${missing.join(', ')} nên báo cáo sẽ so với tồn kho hiện tại` : null;
   } catch (err) {
-    console.error('⛔ Kiểm Kê: không lưu được tồn kho lúc chốt kỳ (đã chạy sql/schema.sql của bản 33.42 chưa?) —', err.message);
+    console.error('⛔ Kiểm Kê: không lưu được tồn kho lúc chốt kỳ —', err.message);
     return 'Kỳ đã chốt nhưng chưa lưu được tồn kho lúc chốt, báo cáo sẽ so với tồn kho hiện tại';
   }
+  return [
+    failed.length ? `Kỳ đã chốt nhưng chưa lưu được tồn kho lúc chốt của ${failed.join(', ')}, báo cáo sẽ so với tồn kho hiện tại` : '',
+    missing.length ? `Chưa có đủ tồn kho hệ thống của ${missing.join(', ')} nên báo cáo sẽ so với tồn kho hiện tại` : '',
+    stale.length ? `Tồn kho của ${stale.join(', ')} lấy về đã quá 2 giờ trước lúc chốt, nên kiểm tra lại đồng bộ tồn kho` : ''
+  ].filter(Boolean).join('. ') || null;
 }
 
 async function handleSessionTransition(req, res, routeLabel, checkPerm, transitionFn, itemAccessCheck, { closingStocks } = {}) {

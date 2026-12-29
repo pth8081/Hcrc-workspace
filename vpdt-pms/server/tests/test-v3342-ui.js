@@ -88,11 +88,16 @@ async function main() {
       await page.evaluate(() => openOperationWorkItemHistoryModal(103)); await page.waitForTimeout(150); await shot('5-lich-su');
       await page.evaluate(() => document.querySelectorAll('#operationWorkItemHistoryModal').forEach(m => m.classList.add('hidden')));
     });
-    await run.run('Hồ sơ đã huỷ chỉ xem; hồ sơ đã đóng không sửa được giá trị hợp đồng', async () => {
+    await run.run('Hồ sơ đã huỷ chỉ xem; hồ sơ đã đóng vẫn mở được hợp đồng, chỉ xem', async () => {
       assertEqual(row(await openRec(11, 'ACCEPTANCE'), 'hồ sơ huỷ').ops.includes('openOperationAcceptanceActionModal'), false);
       const r = await page.evaluate(() => callRecordAction('operationWorkItems', 111, 'accept', { action: 'ACCEPT', reason: 'Đạt' }).then(() => 'ok', e => e.message));
       assertIncludes(r, 'đã hủy');
-      assertEqual(row(await openRec(12, 'EXECUTION'), 'hồ sơ đóng').ops.includes('openOperationWorkItemContractModal'), false);
+      assert(row(await openRec(12, 'EXECUTION'), 'hồ sơ đóng').ops.includes('openOperationWorkItemContractModal'));
+      const v = await page.evaluate(() => { openOperationWorkItemContractModal(121); const m = document.getElementById('operationWorkItemContractModal'); const vis = q => { const e = m.querySelector(q); return !!e && e.offsetParent !== null; }; return { save: vis('[data-op="submitOperationWorkItemContract"]'), upload: vis('label.cursor-pointer'), note: vis('#owiContractReadOnlyNote'), disabled: m.querySelector('.money-input').disabled }; });
+      assertEqual(JSON.stringify(v), JSON.stringify({ save: false, upload: false, note: true, disabled: true }));
+      await shot('6-hop-dong-chi-xem');
+      const e = await page.evaluate(() => { openOperationWorkItemContractModal(103); const m = document.getElementById('operationWorkItemContractModal'); return m.querySelector('[data-op="submitOperationWorkItemContract"]').offsetParent !== null && !m.querySelector('.money-input').disabled; });
+      assert(e, 'mở lại hồ sơ đang chạy thì sửa được');
     });
     await run.run('Không lỗi JS', async () => assertEqual(errors.join('|'), ''));
   } finally { await browser.close(); await server.close(); }

@@ -1373,6 +1373,15 @@ function resolveOperationAcceptorUsername(rawUsername, users) {
 // về null) — không tin dữ liệu rác gửi kèm khi người dùng đã chọn "ngay". CHỈ tính ngày dự kiến để
 // NHẮC (client tự tính computeOperationWorkItemExpectedAcceptanceDate(), không cron job, không tự
 // chuyển trạng thái — xem completedAt bên dưới, chỉ server tự set lúc chuyển DANG_NGHIEM_THU).
+// Ai đã từng làm việc này (kể cả khi đã giao lại cho người khác): ghi vào item.doers trước mỗi lần đổi người hoặc đổi trạng
+// thái của việc đã bắt đầu. Việc tạo trước v33.42 chưa có doers thì người đang phụ trách lúc giao lại được ghi vào.
+function rememberWorkItemDoers(item) {
+  item.doers = [...new Set([...(item.doers || []), ...workItemAssignees(item)])];
+}
+function isWorkItemDoer(item, username) {
+  return !!username && (isWorkItemAssignee(item, username) || (item.doers || []).includes(username));
+}
+
 function assertAcceptorNotAssignee(acceptorUsername, assignedTo) {
   if (acceptorUsername && assignedTo.includes(acceptorUsername)) {
     throw new HttpError(400, 'Người Nghiệm Thu phải khác Người Thực Hiện (để trống thì người quản lý hồ sơ nghiệm thu)');
@@ -1838,10 +1847,8 @@ function updateOperationWorkItemProgress(user, item, children, newStatus, note, 
   // Mục D: mốc để tính "Dự Kiến Nghiệm Thu" (completedAt, IMMEDIATE thì đúng ngày này; DELAYED thì +
   // acceptanceDelayDays, tính ở CLIENT — xem computeOperationWorkItemExpectedAcceptanceDate() ở
   // public/index.html) — CHỈ để nhắc, không tự động chuyển trạng thái/không cron job.
-  if (newStatus === 'DANG_NGHIEM_THU') {
-    item.completedAt = nowVN();
-    item.submittedByAssignee = isOwner ? user.username : null; // giao lại cho người khác rồi vẫn nhớ ai đã làm
-  }
+  if (newStatus === 'DANG_NGHIEM_THU') item.completedAt = nowVN();
+  rememberWorkItemDoers(item);
   item.history = item.history || [];
   const noteText = String(note || '').trim();
   item.history.push({ action: `STATUS_${newStatus}`, by: user.username, byName: user.name, time: nowVN(), ...(noteText ? { note: noteText } : {}) });
@@ -1880,8 +1887,8 @@ function acceptOperationWorkItem(user, item, children, { action, reason }, sourc
   item.history = item.history || [];
   if (action === 'ACCEPT') {
     // v33.42: người làm không tự nghiệm thu việc của mình, kể cả khi được chỉ định hoặc là người quản lý hồ sơ.
-    if (isWorkItemAssignee(item, user.username) || (item.submittedByAssignee && item.submittedByAssignee === user.username)) {
-      throw new HttpError(403, 'Bạn là người thực hiện công việc này nên không tự nghiệm thu được — cần người nghiệm thu khác hoặc người quản lý hồ sơ');
+    if (isWorkItemDoer(item, user.username)) {
+      throw new HttpError(403, 'Bạn là người thực hiện công việc này nên không tự nghiệm thu được. Người quản lý hồ sơ bấm "✏️ Sửa" công việc để chọn Người Nghiệm Thu khác');
     }
     item.status = 'DA_NGHIEM_THU';
     item.acceptedBy = user.username;
@@ -1960,6 +1967,7 @@ function startOperationExecutionPeriod(user, period, sourceRecord) {
 // bất kỳ hành vi đang chạy thật nào, chỉ ảnh hưởng tính năng MỚI đang thêm (nút "🗑️ Xoá" ở client).
 function deleteOperationWorkItem(user, item, descendantIds, sourceRecord, descendants) {
   assertCanManageOperationRecord(user, sourceRecord, item.sourceType, 'Bạn không có quyền xoá công việc này');
+  assertOperationRecordNotCancelled(sourceRecord);
   if (item.status !== 'CHUA_BAT_DAU') {
     throw new HttpError(409, 'Công việc đã bắt đầu/đã nghiệm thu, chỉ xoá được công việc còn ở trạng thái "Chưa bắt đầu"');
   }
@@ -1994,11 +2002,14 @@ function editOperationWorkItem(user, item, payload, users, sourceRecord, hasChil
   item.title = title;
   item.description = String(payload?.description || '').trim();
   const { usernames: assignedTo, names: assignedToName } = resolveOperationAssignedTo(payload?.assignedTo, users);
+  if (item.status !== 'CHUA_BAT_DAU') rememberWorkItemDoers(item);
   item.assignedTo = assignedTo; item.assignedToName = assignedToName;
   // Đối chiếu users thật qua resolveOperationAcceptorUsername() (thay vì String() thẳng payload như
   // trước) — throw 400 nếu gửi username không khớp tài khoản active nào.
-  const acceptorUser = resolveOperationAcceptorUsername(payload?.acceptorUsername, users);
-  assertAcceptorNotAssignee(acceptorUser?.username, assignedTo);
+  let acceptorUser = resolveOperationAcceptorUsername(payload?.acceptorUsername, users);
+  // Việc cũ tự gán người làm làm người nghiệm thu: form gửi lại y nguyên thì bỏ chỉ định, không chặn việc sửa tên hay hạn.
+  if (acceptorUser && acceptorUser.username === item.acceptorUsername && isWorkItemDoer(item, acceptorUser.username)) acceptorUser = null;
+  assertAcceptorNotAssignee(acceptorUser?.username, [...assignedTo, ...(item.doers || [])]);
   item.acceptorUsername = acceptorUser ? acceptorUser.username : null;
   item.acceptorName = acceptorUser ? acceptorUser.name : null;
   item.deadline = payload?.deadline || '';
@@ -2039,6 +2050,8 @@ function updateOperationWorkItemContract(user, item, payload, sourceRecord) {
   }
   // Quyết toán thường có sau nghiệm thu nên vẫn cho sửa, nhưng phải ghi lý do và lưu số cũ, số mới.
   const oldValue = Number(item.contractValue) || 0;
+  const describe = list => (list || []).map(c => `${c.name || 'Nhà thầu'}: ${(Number(c.value) || 0).toLocaleString('vi-VN')}, ${(c.attachments || []).length} tệp`).join('; ');
+  const oldDetail = describe(item.contractors);
   const reason = String(payload?.reason || '').trim().slice(0, 500);
   const existingContractors = Array.isArray(item.contractors) ? item.contractors : [];
   let contractors;
@@ -2077,7 +2090,8 @@ function updateOperationWorkItemContract(user, item, payload, sourceRecord) {
     throw new HttpError(400, 'Công việc đã nghiệm thu — vui lòng nhập lý do sửa giá trị hợp đồng');
   }
   const money = v => `${v.toLocaleString('vi-VN')} VNĐ`;
-  const note = [oldValue !== item.contractValue ? `${money(oldValue)} → ${money(item.contractValue)}` : '', reason ? `Lý do: ${reason}` : ''].filter(Boolean).join('. ');
+  const newDetail = describe(contractors);
+  const note = [oldValue !== item.contractValue ? `${money(oldValue)} → ${money(item.contractValue)}` : (oldDetail && oldDetail !== newDetail ? `${oldDetail} → ${newDetail}` : ''), reason ? `Lý do: ${reason}` : ''].filter(Boolean).join('. ');
   item.history = item.history || [];
   item.history.push({ action: 'CONTRACT_UPDATED', by: user.username, byName: user.name, time: nowVN(), ...(note ? { note } : {}) });
   return item;
@@ -2110,10 +2124,11 @@ function reassignOperationWorkItem(user, item, payload, users, sourceRecord) {
   }
   const { usernames: assignedTo, names: assignedToName } = resolveOperationAssignedTo(payload?.assignedTo, users);
   if (!assignedTo.length) throw new HttpError(400, 'Vui lòng chọn ít nhất 1 người thực hiện');
+  if (item.status !== 'CHUA_BAT_DAU') rememberWorkItemDoers(item);
   item.assignedTo = assignedTo; item.assignedToName = assignedToName;
   // Giao cho đúng người đang được chỉ định nghiệm thu (hoặc việc cũ tự gán người làm làm người nghiệm thu): bỏ chỉ định,
   // người quản lý hồ sơ nghiệm thu.
-  const acceptorCleared = !!item.acceptorUsername && assignedTo.includes(item.acceptorUsername);
+  const acceptorCleared = !!item.acceptorUsername && isWorkItemDoer(item, item.acceptorUsername);
   if (acceptorCleared) { item.acceptorUsername = null; item.acceptorName = null; }
   item.history = item.history || [];
   item.history.push({ action: 'REASSIGNED', by: user.username, byName: user.name, time: nowVN(), note: `Giao cho: ${assignedToName.join(', ')}${acceptorCleared ? '. Bỏ chỉ định người nghiệm thu vì trùng người thực hiện' : ''}` });
@@ -2150,6 +2165,7 @@ function confirmOperationUse(user, sourceRecord, allWorkItemsForSource, sourceTy
   if (!canManageOperationRecord(user, sourceRecord, sourceType)) {
     throw new HttpError(403, 'Bạn không có quyền xác nhận đưa vào sử dụng cho hồ sơ này');
   }
+  assertOperationRecordNotCancelled(sourceRecord);
   if (sourceRecord.useConfirmStatus === 'CONFIRMED') {
     throw new HttpError(409, 'Hồ sơ này đã được xác nhận đưa vào sử dụng trước đó');
   }

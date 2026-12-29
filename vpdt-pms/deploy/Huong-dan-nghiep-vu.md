@@ -15841,9 +15841,9 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 - **Kiểm Kê**: khi chốt kỳ (Đóng Kỳ hoặc Xác Nhận Toàn Bộ Đợt), hệ thống lưu tồn kho hệ thống và giá bán lúc đó. Báo cáo của kỳ đã chốt luôn so với số này, không đổi theo hàng bán hay nhập các ngày sau. Màn Báo Cáo ghi rõ đang so với tồn kho lúc nào.
 - Mở lại kỳ thì bỏ số đã lưu, chốt lại thì lưu số mới. Kỳ chốt trước bản này không có số lưu, báo cáo vẫn so với tồn kho hiện tại và có dòng cảnh báo.
 - **Vận Hành, hồ sơ đã huỷ**: chỉ xem. Không lưu danh mục đầu tư, không tạo, sửa, giao lại, cập nhật hay nghiệm thu công việc.
-- **Giá trị hợp đồng của công việc**: hồ sơ đã đưa vào sử dụng thì khoá. Công việc đã nghiệm thu mà hồ sơ chưa đóng thì vẫn sửa được để quyết toán, nhưng phải ghi lý do; lịch sử lưu số cũ, số mới và người sửa.
-- **Nghiệm thu**: người thực hiện không nghiệm thu được việc của mình, kể cả khi là người quản lý hồ sơ hay quản trị. Người Nghiệm Thu phải khác Người Phụ Trách; để trống thì người quản lý hồ sơ nghiệm thu. Công việc tự sinh từ danh mục không gán sẵn Người Nghiệm Thu nữa. Công việc cũ đang gán trùng thì người quản lý hồ sơ nghiệm thu.
-- **Triển khai**: chạy `sql/schema.sql` trước (thêm bảng `StocktakeClosingStocks`), copy code, `pm2 restart`. Quên chạy thì vẫn chốt kỳ được, chỉ có cảnh báo chưa lưu tồn kho.
+- **Giá trị hợp đồng của công việc**: hồ sơ đã đưa vào sử dụng thì khoá, chỉ xem và tải tệp. Công việc đã nghiệm thu mà hồ sơ chưa đóng thì vẫn sửa được để quyết toán, nhưng phải ghi lý do; lịch sử lưu số cũ, số mới và người sửa.
+- **Nghiệm thu**: người thực hiện không nghiệm thu được việc của mình, kể cả khi là người quản lý hồ sơ hay quản trị, và kể cả khi đã giao lại việc cho người khác. Người quản lý hồ sơ mà tự làm thì bấm Sửa để chọn Người Nghiệm Thu khác. Khi gửi nghiệm thu, hệ thống gửi email cho người nghiệm thu, chưa chỉ định thì gửi người tạo hồ sơ. Người Nghiệm Thu phải khác Người Phụ Trách; để trống thì người quản lý hồ sơ nghiệm thu. Công việc tự sinh từ danh mục không gán sẵn Người Nghiệm Thu nữa. Công việc cũ đang gán trùng thì người quản lý hồ sơ nghiệm thu.
+- **Triển khai**: chạy `sql/schema.sql` trước (thêm bảng `StocktakeClosingStocks`), copy code, `pm2 restart`. Quên chạy thì vẫn chốt kỳ được, chỉ có cảnh báo chưa lưu tồn kho. Nếu tồn kho của siêu thị chưa đồng bộ đủ mã điểm thì không lưu và báo tên siêu thị.
 
 ## v33.41 — Giá Bán Buôn: hết báo lỗi oan khi CSDL chậm (29/12/2026)
 
