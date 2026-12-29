@@ -10,6 +10,8 @@ const express = require('express');
 const router = express.Router();
 const { requireAuth, blockIfMustChangePassword } = require('../lib/auth');
 const { HttpError } = require('../lib/httpErrors');
+const { withPaymentLimitContext } = require('../lib/paymentLimitContext');
+const { evaluatePaymentLimit } = require('../lib/paymentRules');
 const { getTrashItems, getTrashItemCollection, restoreTrashItemWithFamily, permanentlyDeleteTrashItem, getAllForCollection, withLockedRecordForCollection } = require('../lib/recordStore');
 const { consumeApprovalGrant } = require('../lib/approvalAuth');
 const { insertSystemLog } = require('../lib/systemLogStore');
@@ -114,6 +116,19 @@ router.post('/:id/restore', async (req, res) => {
     // itSupportTickets — xem chú thích đầy đủ tại resyncHrProcessLinkedTicketsOnRestore() (lib/
     // recordActions.js). Gỡ ngay sau khi khôi phục thành công, best-effort (lỗi ở bước này không làm
     // hỏng lượt khôi phục đã commit — chỉ log lại, cùng tinh thần mọi cleanup chéo collection khác).
+    // v33.40: khôi phục đề nghị thanh toán mà nguồn đã có đề nghị khác, cộng lại vượt giá trị đã duyệt: đưa về
+    // Nháp để phải gửi duyệt lại (và bị kiểm số tiền), không để hai đề nghị cùng được chi.
+    if (result.collection === 'paymentRequests' && result.item) {
+      try {
+        result.item = await withPaymentLimitContext(result.item.id, ctx => withLockedRecordForCollection('paymentRequests', result.item.id, (item) => {
+          const r = ctx && item.status !== 'PAID' && evaluatePaymentLimit(item, ctx.source, ctx.allPaymentRequests);
+          if (r && r.kind === 'BLOCK' && r.over) { item.status = 'DRAFT'; item.currentStep = 0; item.history = []; }
+          return item;
+        }));
+      } catch (e) {
+        console.error(`${trashId}/restore: lỗi đối chiếu số tiền đề nghị thanh toán vừa khôi phục:`, e.message);
+      }
+    }
     if (result.collection === 'hrProcesses' && result.item) {
       try {
         const tickets = await getAllForCollection('itSupportTickets');

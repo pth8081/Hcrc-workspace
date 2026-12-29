@@ -29,8 +29,9 @@ const KT = mk('kt', { paymentManage: true });
 const KT2 = mk('kt2', { paymentConfirm: true });
 const DUYET = mk('duyet', {}), DUYET2 = mk('duyet2', {});
 const NS1 = mk('ns1', { budgetManage: true }), NS2 = mk('ns2', { budgetManage: true }), NS3 = mk('ns3', { budgetManage: true });
-const NV = mk('nv', { budgetCreate: true });
-const USERS = [LAP, KT, KT2, DUYET, DUYET2, NS1, NS2, NS3, NV];
+const NV = mk('nv', { budgetCreate: true }), AD = mk('ad', { admin: true });
+let failRelease = false;
+const USERS = [AD, LAP, KT, KT2, DUYET, DUYET2, NS1, NS2, NS3, NV];
 const APP = {
   users: USERS, depts: [P, 'Phòng Kinh Doanh'], stores: [],
   workflows: [{ id: 'W2', name: '2 bước', steps: [{ order: 1, name: 'B1' }, { order: 2, name: 'B2' }] }],
@@ -50,7 +51,7 @@ async function withFakeAppLock(lockKeyOrKeys, fn) {
     const current = new Promise((resolve) => { release = resolve; });
     lockChains.set(key, prev.then(() => current));
     await prev;
-    try { return await fn(); } finally { release(); }
+    try { const out = await fn(); if (failRelease) throw new Error('mất kết nối CSDL'); return out; } finally { release(); }
   }
 }
 const DELAY_MS = 25;
@@ -79,6 +80,7 @@ stubModule('lib/recordStore', {
     list[idx] = updated;
     return updated;
   },
+  deleteRecordForCollection: async (c, id, checkFn) => { checkFn(RECORDS[c].find(x => x.id === id)); RECORDS[c] = RECORDS[c].filter(x => x.id !== id); },
   withAppLock: async (key, fn) => withFakeAppLock(key, fn)
 });
 // LỖI ĐÃ VÁ (đợt vá 11 lỗi rà soát 8-agent, 9/2026): /contracts/:id/start-payment và
@@ -141,7 +143,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 
 async function main() {
   RECORDS = { contracts: [contract({ id: 1, amount: 100, paymentType: 'ONE_TIME' }), contract({ id: 2, amount: 100, paymentType: 'PERIODIC' }), contract({ id: 3, amount: 100, paymentInstallments: [inst(60), inst(40)] })],
-    officeReqs: [office({ id: 11, amount: 1000 }), office({ id: 12, amount: 0 }), office({ id: 13, subType: 'SUA_CHUA', amount: 500, techEstimatedCost: 800 })], paymentRequests: [], budgetLines: [] };
+    officeReqs: [office({ id: 11, amount: 1000 }), office({ id: 12, amount: 0 }), office({ id: 13, subType: 'SUA_CHUA', amount: 500, techEstimatedCost: 800, history: [{ step: 2, action: 'APPROVED', techEstimatedCost: 800 }, { step: 3, action: 'APPROVED' }] })], paymentRequests: [], budgetLines: [] };
   const app = express();
   app.use(express.json());
   app.use('/api/records', recordsRoutes);
@@ -262,6 +264,55 @@ async function main() {
     r = await post(srv, `${PR}/${m1}/confirm-installment`, proof, KT2);
     check('Người khác có quyền xác nhận -> được', r.status === 200 && get(m1).status === 'PAID', r.body);
 
+    // ---- Các lỗi rà soát độc lập tìm ra ----
+    const seed = (o) => { const x = { id: 9000 + RECORDS.paymentRequests.length, dept: P, title: 'x', status: 'DRAFT', currentStep: 0, history: [], requestFiles: [], createdBy: 'lap', sourcePaymentType: null, ...o }; RECORDS.paymentRequests.push(x); return x.id; };
+    // Quyền xác nhận đã chi phải nhìn thấy đề nghị đã duyệt
+    const { filterPaymentRequestsForUser } = require('../lib/recordViewScope');
+    const seen = filterPaymentRequestsForUser([{ id: 1, status: 'APPROVED', dept: 'Phòng Kinh Doanh', createdBy: 'lap' }, { id: 2, status: 'PENDING', dept: 'Phòng Kinh Doanh', createdBy: 'lap' }], KT2, APP).map(x => x.id);
+    check('Người chỉ có quyền xác nhận chi thấy đề nghị đã duyệt của phòng khác, không thấy đề nghị còn chờ', seen.join() === '1', seen);
+    // Đề nghị cũ gửi trước 33.40, vượt mức
+    RECORDS.officeReqs.push(office({ id: 21, amount: 100 }));
+    const old = seed({ sourceModule: 'MUA_BAN', sourceId: 21, status: 'PENDING', currentStep: 1, installments: [inst(999)] });
+    r = await act(old, 'approve', {}, DUYET);
+    check('Duyệt đề nghị cũ đang vượt -> chặn, chỉ cách trả lại', r.status === 409 && /Từ Chối/.test(r.body.error) && get(old).history.length === 0, r.body);
+    r = await act(old, 'approve', {}, KT2);
+    check('Người không có quyền duyệt vẫn nhận lỗi quyền, không lộ số tiền', r.status === 403, r.body);
+    // Kỹ thuật là bước cuối: con số kỹ thuật ghi chưa ai duyệt
+    const techHist = [{ step: 1, action: 'APPROVED' }, { step: 2, action: 'APPROVED', techEstimatedCost: 500 }];
+    const { approvedLimitOf, applyPaymentLimit } = require('../lib/paymentRules');
+    check('Sửa chữa: kỹ thuật duyệt cuối -> giữ giá trị đề xuất', approvedLimitOf('SUA_CHUA', { amount: 10, techEstimatedCost: 500, history: techHist }) === 10);
+    check('Sửa chữa: có người duyệt sau kỹ thuật -> lấy chi phí kỹ thuật', approvedLimitOf('SUA_CHUA', { amount: 10, techEstimatedCost: 500, history: [...techHist, { step: 3, action: 'APPROVED' }] }) === 500);
+    // Tăng tiền thì lý do cũ hết hiệu lực
+    const src = { id: 1, amount: 100, paymentType: 'PERIODIC' };
+    const pd = { id: 5, sourceModule: 'CONTRACT', sourceId: 1, installments: [inst(105)] };
+    applyPaymentLimit(pd, { source: src, allPaymentRequests: [] }, { enforce: true, reason: 'lệch 5' });
+    applyPaymentLimit(pd, { source: src, allPaymentRequests: [] }, { enforce: true });
+    check('Gửi lại cùng số tiền: giữ lý do cũ', pd.overLimitReason === 'lệch 5');
+    pd.installments = [inst(1000000)];
+    let asked = null; try { applyPaymentLimit(pd, { source: src, allPaymentRequests: [] }, { enforce: true }); } catch (x) { asked = x.message; }
+    check('Tăng số tiền: phải ghi lý do lại', /^Vui lòng nhập lý do vượt/.test(asked || ''), asked);
+    // Xoá đợt thừa khi các đợt kia đã trả đủ
+    RECORDS.officeReqs.push(office({ id: 22, amount: 100, paymentStatus: 'CHO_THANH_TOAN' }));
+    seed({ sourceModule: 'MUA_BAN', sourceId: 22, cycleGroupId: 'g', status: 'PAID', installments: [inst(100, { confirmed: true })] });
+    const rest = seed({ sourceModule: 'MUA_BAN', sourceId: 22, cycleGroupId: 'g', installments: [inst(50)] });
+    r = await post(srv, `${PR}/${rest}/delete`, {}, AD);
+    check('Đã trả đủ rồi xoá đợt thừa -> nguồn là Đã thanh toán', r.body.sourcePaymentStatus === 'DA_THANH_TOAN' && RECORDS.officeReqs.find(o => o.id === 22).paymentStatus === 'DA_THANH_TOAN', r.body);
+    // Lỗi CSDL đúng lúc nhả khoá: trả 500 một lần, không sập
+    RECORDS.officeReqs.push(office({ id: 23, amount: 100 }));
+    const live = seed({ sourceModule: 'MUA_BAN', sourceId: 23, installments: [inst(1)] });
+    let crash = null; const onRej = e => { crash = e.message; }; process.on('unhandledRejection', onRej);
+    failRelease = true; r = await post(srv, `${PR}/${live}/submit`, {}, KT); failRelease = false; await wait(20);
+    process.off('unhandledRejection', onRej);
+    check('Mất kết nối CSDL lúc gửi duyệt -> báo lỗi, tiến trình không sập', r.status === 500 && !crash, [r.status, crash]);
+    // Tệp theo đợt với giao diện cũ không gửi files
+    const m = seed({ sourceModule: 'MANUAL', installments: [inst(1, { description: 'd1', files: [{ fileUrl: '/uploads/1.pdf', fileName: '1' }] }), inst(2, { description: 'd2', files: [{ fileUrl: '/uploads/2.pdf', fileName: '2' }] })] });
+    await post(srv, `${PR}/${m}/edit`, { installments: [inst(2, { description: 'd2' }), inst(3, { description: 'mới' })] }, KT);
+    check('Bớt/thêm đợt: tệp đi theo đúng đợt', get(m).installments.map(x => x.files.map(f => f.fileName).join()).join('|') === '2|', get(m).installments);
+    // Trường kiểm soát không nhận từ người tạo
+    const { validateAndPrepareCreate } = require('../lib/createValidation');
+    const made = validateAndPrepareCreate('paymentRequests', { dept: P, title: 'x', installments: [inst(1)], paymentLimit: { limit: 9 }, editHistory: 5, overLimitReason: 'x' }, KT, [], APP);
+    check('Tạo mới: bỏ các trường kiểm soát do người dùng gửi', made.paymentLimit === undefined && made.editHistory === undefined && made.overLimitReason === undefined, made);
+
     // ---- 4. Ngân sách ----
     const line = (o) => ({ stage: 'APPROVED', status: 'SUBMITTED', dept: P, location: 'HO', content: 'Máy chủ', description: 'Mua mới', quantity: 1, unitPrice: 100, vatPercent: 0, totalAmount: 100, budgetType: 'CAPEX', itemCategory: 'HARDWARE', budgetYear: 2027, budgetMonth: 1, note: '', createdBy: 'ns1', createdByName: 'NS1', ...o });
     const B = '/api/records/budgetLines';
@@ -282,6 +333,10 @@ async function main() {
     check('Dòng chuyển từ trước bản này: người khác duyệt được', r.status === 200, r.body);
     r = await post(srv, `${B}/4/promote-to-approved`, {}, NS1);
     check('Chuyển sang Phê Duyệt: giữ tên người đề xuất', r.body.newItem?.proposedBy === 'ns3', r.body);
+    RECORDS.budgetLines.push(line({ id: 6, stage: 'PROPOSED', status: 'APPROVED', createdBy: 'nv', editHistory: [{ by: 'ns3', changes: [] }] }));
+    const r6 = await post(srv, `${B}/6/promote-to-approved`, {}, NS1);
+    const a6 = await post(srv, `${B}/${r6.body.newItem.id}/approve`, {}, NS3);
+    check('Đã sửa ở Đề Xuất, người khác chuyển sang Phê Duyệt -> vẫn không tự duyệt cuối', a6.status === 403 && /đã sửa/.test(a6.body.error), a6.body);
     r = await post(srv, `${B}/${r.body.newItem.id}/approve`, {}, NS3);
     check('Người đề xuất duyệt dòng người khác chuyển hộ -> chặn', r.status === 403, r.body);
   } finally { srv.close(); }

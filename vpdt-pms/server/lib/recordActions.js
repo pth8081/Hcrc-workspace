@@ -2947,10 +2947,12 @@ function editPaymentRequest(payload, user, pr, appData, ctx) {
     if (!pr.title) throw new HttpError(400, 'Vui lòng nhập tiêu đề đề nghị thanh toán');
   }
   if (Array.isArray(pr.installments)) {
-    // v33.40: form không gửi kèm tệp của từng đợt (files undefined) thì giữ tệp cũ, trước đây bị mất.
-    const keepFiles = pr.installments.length === oldInstallments.length;
+    // v33.40: form gửi kèm tệp từng đợt. Bản giao diện cũ còn mở không gửi (files undefined): giữ tệp của đợt cùng mô tả.
     pr.installments = pr.installments.map((it, i) => {
-      if (it && it.files === undefined && keepFiles) it = { ...it, files: oldInstallments[i]?.files };
+      if (it && it.files === undefined) {
+        const same = o => String(o?.description || '').trim() === String(it.description || '').trim();
+        it = { ...it, files: (same(oldInstallments[i]) ? oldInstallments[i] : oldInstallments.find(same))?.files };
+      }
       // DRAFT: số tiền để trống/không hợp lệ -> lưu null (rõ ràng "chưa nhập", KHÁC 0 đồng thật) — ép về
       // 0 như trước sẽ không phân biệt được "chưa nhập" với "khai 0 đồng", làm sai lệch tổng hiển thị.
       let amount;
@@ -3185,7 +3187,7 @@ function countPaymentInstallmentWarnings(pr) {
 // v33.40 — người lập đề nghị không tự xác nhận đã chi (mọi loại đề nghị, kể cả Quản Trị Viên).
 function assertNotSelfConfirmingPayment(user, pr) {
   if (pr.createdBy && pr.createdBy === user.username) {
-    throw new HttpError(403, 'Bạn là người lập đề nghị này nên không tự xác nhận đã chi được — cần người khác có quyền "Xác nhận đã thanh toán" xác nhận');
+    throw new HttpError(403, 'Bạn là người lập đề nghị này nên không tự xác nhận đã chi được — cần người khác có quyền "Xác nhận thanh toán" xác nhận');
   }
 }
 
@@ -9227,6 +9229,7 @@ function buildPromotedBudgetLineApprovedRow(user, sourceProposedLine) {
     stage: 'APPROVED', dept: sourceProposedLine.dept, location: sourceProposedLine.location, status: 'SUBMITTED',
     parentId: null, sourceLineId: null, promotedFromProposalId: sourceProposedLine.id,
     proposedBy: sourceProposedLine.createdBy || null, proposedByName: sourceProposedLine.createdByName || null,
+    editHistory: sourceProposedLine.editHistory || [], // ai đã sửa đề xuất cũng không tự duyệt cuối
     content: sourceProposedLine.content, description: sourceProposedLine.description,
     quantity: sourceProposedLine.quantity, unitPrice: sourceProposedLine.unitPrice,
     vatPercent: sourceProposedLine.vatPercent, totalAmount: sourceProposedLine.totalAmount,

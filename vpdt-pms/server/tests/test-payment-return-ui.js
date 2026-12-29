@@ -113,6 +113,16 @@ const inst = (description, amount, o) => ({ description, amount, dueDate: '2027-
     await approveTab();
     check('Người khác có quyền thì thấy nút Xác nhận', await confirmBtn.count() === 1);
 
+    // Form Sửa: tệp đi theo đúng đợt khi bớt đợt
+    const file = n => ({ fileUrl: `/uploads/${n}.pdf`, fileName: `${n}.pdf` });
+    await seedRecord('paymentRequests', { ...base, id: 603, sourceModule: 'MANUAL', status: 'PENDING', currentStep: 1, title: 'Lập tay hai đợt', amount: 3, installments: [inst('d1', 1, { files: [file('t1')] }), inst('d2', 2, { files: [file('t2')] })] });
+    await page.evaluate(() => { openEditPaymentRequest(603); removePaymentCreateInstallmentRow(0); addPaymentCreateInstallmentRow(); });
+    await page.locator('#paymentCreateInstallmentsList [data-installment-row="1"] .payment-installment-amount').fill('5');
+    await page.evaluate(() => submitManualPaymentRequest({ preventDefault() {} }));
+    await page.waitForTimeout(200);
+    const kept = (await pr(603)).installments.map(x => (x.files || []).map(y => y.fileName).join());
+    check('Sửa bớt đợt 1, thêm đợt mới: tệp của đợt 2 còn đúng chỗ', kept.join('|') === 't2.pdf|', kept);
+
     // 6. Ngân sách
     await seedRecord('budgetLines', { id: 701, stage: 'APPROVED', status: 'SUBMITTED', dept: D, location: 'HO', content: 'Nâng cấp máy chủ', description: '', quantity: 1, unitPrice: 180000000, vatPercent: 0, totalAmount: 180000000, budgetType: 'CAPEX', itemCategory: 'SYSTEM', budgetYear: 2027, budgetMonth: 1, note: '', createdBy: 'kd1', createdByName: 'Nguyễn Văn Kinh Doanh',
       editHistory: [{ by: 'budgetmgr1', byName: 'Ngô Văn Quản Lý NS', at: '10:15:00 28/12/2026', changes: [{ field: 'Đơn giá', from: 100000000, to: 180000000 }, { field: 'Thành tiền', from: 100000000, to: 180000000 }] }] });

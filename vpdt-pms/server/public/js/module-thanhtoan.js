@@ -52,7 +52,7 @@ function renderPaymentCreateInstallmentsList(installments) {
   const container = document.getElementById('paymentCreateInstallmentsList');
   if (!container) return;
   container.innerHTML = (installments || []).map((it, idx) => `
-    <div class="flex gap-2 items-center" data-installment-row="${idx}">
+    <div class="flex gap-2 items-center" data-installment-row="${idx}" data-existing-files="${escapeHtml(JSON.stringify(it.files || []))}">
       <input placeholder="Mô tả đợt (VD: Đợt 1)" value="${escapeHtml(it.description || '')}" class="flex-1 border p-1.5 rounded payment-installment-desc">
       <input type="text" inputmode="numeric" placeholder="Số tiền (VNĐ)" value="${formatMoneyDisplay(it.amount)}" class="w-40 border p-1.5 rounded payment-installment-amount money-input">
       <input type="date" value="${escapeHtml(it.dueDate || '')}" class="w-40 border p-1.5 rounded payment-installment-due">
@@ -73,6 +73,7 @@ function removePaymentCreateInstallmentRow(idx) {
 }
 function collectPaymentCreateInstallments() {
   return [...document.querySelectorAll('#paymentCreateInstallmentsList [data-installment-row]')].map(row => ({
+    files: JSON.parse(row.dataset.existingFiles || '[]'), // tệp đã đính kèm của đợt đi theo dòng khi thêm/bớt đợt
     description: row.querySelector('.payment-installment-desc').value.trim(),
     amount: getMoneyValue(row.querySelector('.payment-installment-amount')),
     dueDate: row.querySelector('.payment-installment-due').value
@@ -100,7 +101,7 @@ function updatePaymentCreateInstallmentsSummary() {
     const over = total > reference && reference > 0;
     const note = !over ? 'vẫn gửi được, người duyệt sẽ thấy phần chênh lệch'
       : sourceType === 'CONTRACT' && record.paymentType === 'PERIODIC' ? 'hợp đồng định kỳ, sẽ phải ghi lý do khi gửi duyệt'
-      : 'không gửi duyệt được khi vượt giá trị đã duyệt';
+      : 'không lập và gửi duyệt được khi vượt giá trị đã duyệt';
     box.innerHTML = `<span class="text-red-600 font-bold">⚠️ Tổng các đợt (${total.toLocaleString('vi-VN')} VNĐ) ${over ? 'vượt' : 'lệch'} giá trị hồ sơ nguồn (${reference.toLocaleString('vi-VN')} VNĐ) — ${note}.</span>`;
   }
 }
@@ -692,6 +693,7 @@ async function resubmitPaymentRequestAction(id) {
 async function openReturnedPaymentRequest(id) {
   await switchTab('office');
   setOfficeSubTab('PAYMENT');
+  managePaymentFilterSource = ''; // bộ lọc đang chọn có thể che mất đề nghị này
   pendingManagePaymentFocusId = id;
   setPaymentSubTab('MANAGE');
 }
@@ -1100,6 +1102,7 @@ function requestPaymentInfoAction(id) {
       logSystemAction('OFFICE', 'REQUEST_PAYMENT_INFO', `Yêu cầu bổ sung đề nghị thanh toán [${updated.title}]: ${comment.trim()}`, 'SUCCESS', String(updated.id));
       renderPaymentRequests();
       renderPaymentManageTab();
+      refreshApprovalSurfaces();
     }
   });
 }
@@ -1141,8 +1144,9 @@ function deletePaymentRequestAction(id) {
     bodyHTML: `Bạn có chắc chắn muốn xoá đề nghị "<b>${escapeHtml(pr.title)}</b>"?`,
     confirmLabel: 'Xoá',
     onConfirm: async () => {
+      let sourceStatus;
       try {
-        await callRecordAction('paymentRequests', id, 'delete', {});
+        sourceStatus = (await callRecordAction('paymentRequests', id, 'delete', {})).sourcePaymentStatus;
       } catch (err) { return alert(`⛔ ${err.message}`); }
       // v15.5 — đồng bộ cục bộ ĐÚNG như routes/records.js vừa ghi: chỉ trả nguồn (Hợp đồng/officeReqs) về
       // CHUA_THANH_TOAN khi CẢ LÔ (mọi bản ghi cùng cycleGroupId) đã PAID hết (isCycleGroupFullyResolvedClient()) —
@@ -1150,7 +1154,7 @@ function deletePaymentRequestAction(id) {
       if (pr.sourceModule && pr.sourceId != null && isCycleGroupFullyResolvedClient(pr)) {
         const coll = pr.sourceModule === 'CONTRACT' ? DB.contracts : DB.officeReqs;
         const src = coll.find(x => x.id === pr.sourceId);
-        if (src && src.paymentStatus === 'CHO_THANH_TOAN') src.paymentStatus = 'CHUA_THANH_TOAN';
+        if (src && src.paymentStatus === 'CHO_THANH_TOAN') src.paymentStatus = sourceStatus || 'CHUA_THANH_TOAN';
       }
       DB.paymentRequests = DB.paymentRequests.filter(x => x.id !== id);
       logSystemAction('OFFICE', 'DELETE_PAYMENT_REQUEST', `Xoá đề nghị thanh toán [${pr.title}]`, 'SUCCESS', String(id));

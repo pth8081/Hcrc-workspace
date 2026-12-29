@@ -275,11 +275,14 @@ async function main() {
     assert.strictEqual(err.status, 400);
     assert.strictEqual(pr.dept, DEPT_A, 'dept KHÔNG được đổi sau khi bị chặn');
   });
-  await run('4c. KHÔNG chặn nhầm: chỉ sửa title (không đụng dept) -> KHÔNG reset bước duyệt đang dở dang', async () => {
+  await run('4c. v33.40: đổi title cũng duyệt lại từ bước 1 (người duyệt đã đọc nội dung cũ); lưu lại không đổi gì thì giữ nguyên bước', async () => {
     const pr = basePr();
-    recordActions.editPaymentRequest({ title: 'ĐNTT sửa tên' }, KE_TOAN, pr, APP_DATA);
-    assert.strictEqual(pr.currentStep, 2, 'currentStep giữ nguyên khi không đổi dept/installments');
+    recordActions.editPaymentRequest({ title: pr.title }, KE_TOAN, pr, APP_DATA);
+    assert.strictEqual(pr.currentStep, 2, 'currentStep giữ nguyên khi không đổi gì');
     assert.notStrictEqual(pr.history[0].invalidated, true);
+    recordActions.editPaymentRequest({ title: 'ĐNTT sửa tên' }, KE_TOAN, pr, APP_DATA);
+    assert.strictEqual(pr.currentStep, 1);
+    assert.strictEqual(pr.history[0].invalidated, true);
   });
 
   // ================= 5 + 16. [Cao/Thấp] submissions: type/priority/title/content =================

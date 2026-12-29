@@ -12387,7 +12387,7 @@ function canAccessPaymentModule(user) {
   // lớp gác CỨNG độc lập, giống hệt mọi module khác (hasModuleAccess() mặc định TRUE nếu admin chưa tắt
   // riêng, nên không ảnh hưởng ai cho tới khi có người chủ động cấu hình).
   if (!hasModuleAccess(user, 'payment')) return false;
-  if (user.perms?.paymentManage) return true;
+  if (user.perms?.paymentManage || user.perms?.paymentConfirm) return true;
   if (isApproverInWorkflowMap(DB.paymentDeptWorkflows, user.username)) return true;
   // LỖI ĐÃ VÁ (rà soát chuyên sâu 4-agent song song, 9/2026): thiếu nhánh này — người CHỈ thuộc "Nhóm
   // Phê Duyệt Cuối" PAYMENT (VD TGD/PTGD, không có paymentManage/không thuộc paymentDeptWorkflows[dept]

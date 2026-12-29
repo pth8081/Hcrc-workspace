@@ -169,7 +169,11 @@ async function checkPaymentDeadlineReminders() {
 
         if (anyInstallmentChanged) {
           await withLockedRecordById('paymentRequests', pr.id, (item) => {
-            item.installments = pr.installments;
+            // Chỉ ghi dấu đã nhắc lên bản mới nhất: ghi đè cả danh sách sẽ xoá dấu xác nhận chi vừa bấm trong lúc gửi email.
+            (item.installments || []).forEach((it, i) => {
+              const sent = pr.installments[i];
+              if (sent?.notifiedThresholds && sent.dueDate === it.dueDate) it.notifiedThresholds = sent.notifiedThresholds;
+            });
             return item;
           });
         }

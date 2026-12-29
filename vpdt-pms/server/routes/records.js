@@ -31,6 +31,8 @@ const { queryOvertime } = require('../lib/overtimeStore');
 const { findLockedPayrollPeriodForDate, findLockedPayrollPeriodInRange } = require('../lib/payroll');
 const { insertTask, withLockedTaskById, deleteTaskById, getAllTasks, migrateDirectiveTaskLinks } = require('../lib/taskStore');
 const { getAllWorkItems, getWorkItemsBySource, insertWorkItem, withLockedWorkItemById, withLockedWorkItemByIdForDelete, deleteWorkItemById, deleteWorkItemsByIds } = require('../lib/operationWorkItemStore');
+const { withPaymentLimitContext } = require('../lib/paymentLimitContext');
+const { isSourceFullyPaid } = require('../lib/paymentRules');
 const { createForCollection, createForCollectionSerialized, insertRecord, withLockedRecordForCollection, withLockedRecordById, withLockedDedicatedRecordsByIds, deleteRecordForCollection, getAllForCollection, getTrashItems, withAppLock, isUniqueConstraintViolation } = require('../lib/recordStore');
 const uniformSlip = require('../lib/uniformSlip');
 const { saveUniformSlipCode, getTrashedSlipCodes } = require('../jobs/uniformSlipCodeBackfill');
@@ -472,20 +474,6 @@ router.post('/paymentRequests/from-source', async (req, res) => {
 });
 
 // ===================== THANH TOÁN (module "Tổng Hợp" > "Thanh toán") =====================
-// v33.40 — đối chiếu số tiền với giá trị đã duyệt của hồ sơ nguồn. Giữ CÙNG khoá payment_source:<...> với lúc lập
-// đề nghị, để hai đợt gửi duyệt cùng lúc không cùng lọt qua giới hạn. Đề nghị lập tay không có nguồn: bỏ qua.
-async function withPaymentLimitContext(itemId, run) {
-  const all = await getAllForCollection('paymentRequests');
-  const pr = all.find(p => p.id === itemId);
-  if (!pr || !pr.sourceModule || pr.sourceModule === 'MANUAL' || pr.sourceId == null) return run(null);
-  const isContract = pr.sourceModule === 'CONTRACT';
-  return withAppLock(`payment_source:${isContract ? 'CONTRACT' : 'OFFICE'}:${pr.sourceId}`, async () => {
-    const [allPaymentRequests, sources] = await Promise.all([
-      getAllForCollection('paymentRequests'), getAllForCollection(isContract ? 'contracts' : 'officeReqs')]);
-    return run({ source: sources.find(s => s.id === pr.sourceId) || null, allPaymentRequests });
-  });
-}
-
 async function withPaymentAction(req, res, action, mutator) {
   const itemId = Number(req.params.id);
   if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
@@ -533,9 +521,11 @@ router.post('/paymentRequests/:id/submit', async (req, res) => {
   const itemId = Number(req.params.id);
   if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
   try {
+    const { freshUser } = await getFreshUser(req);
     const appData = await getAllAppData().catch(() => null);
-    await withPaymentLimitContext(itemId, ctx => withPaymentAction(req, res, 'submit', (payload, user, item) =>
-      recordActions.submitPaymentRequest(user, item, appData, ctx && { ...ctx, overLimitReason: payload?.overLimitReason })));
+    const result = await withPaymentLimitContext(itemId, ctx => withLockedRecordForCollection('paymentRequests', itemId, (item) =>
+      recordActions.submitPaymentRequest(freshUser, item, appData, ctx && { ...ctx, overLimitReason: req.body?.overLimitReason })));
+    res.json({ ok: true, item: result });
   } catch (err) { handleError(res, `paymentRequests/${req.params.id}/submit`, err); }
 });
 
@@ -559,6 +549,7 @@ router.post('/paymentRequests/:id/delete', async (req, res) => {
       recordActions.assertCanDeletePaymentRequest(freshUser, item);
       deletedPr = item;
     }, { username: freshUser.username, name: freshUser.name });
+    let sourcePaymentStatus = null;
     if (deletedPr && deletedPr.sourceModule && deletedPr.sourceId != null) {
       // Đề nghị đã bị TÁCH theo lô (cycleGroupId) — chỉ trả nguồn về CHUA_THANH_TOAN khi CẢ lô đã hoàn tất
       // (không còn đợt anh em nào dang dở), tránh mở lại nguồn quá sớm trong khi các đợt khác của CÙNG chu
@@ -567,12 +558,16 @@ router.post('/paymentRequests/:id/delete', async (req, res) => {
       if (recordActions.isCycleGroupFullyResolved(deletedPr, allPrs)) {
         const sourceCollection = deletedPr.sourceModule === 'CONTRACT' ? 'contracts' : 'officeReqs';
         await withLockedRecordForCollection(sourceCollection, deletedPr.sourceId, (item) => {
-          if (item.paymentStatus === 'CHO_THANH_TOAN') item.paymentStatus = 'CHUA_THANH_TOAN';
+          // v33.40: các đợt còn lại đã trả đủ giá trị thì nguồn là Đã thanh toán, không mở lại.
+          if (item.paymentStatus === 'CHO_THANH_TOAN') {
+            item.paymentStatus = isSourceFullyPaid(deletedPr.sourceModule, item, allPrs) ? 'DA_THANH_TOAN' : 'CHUA_THANH_TOAN';
+          }
+          sourcePaymentStatus = item.paymentStatus;
           return item;
         }).catch(() => {}); // nguồn có thể đã bị xoá — không chặn việc xoá đề nghị thanh toán hợp lệ
       }
     }
-    res.json({ ok: true });
+    res.json({ ok: true, sourcePaymentStatus });
   } catch (err) {
     handleError(res, `paymentRequests/${req.params.id}/delete`, err);
   }

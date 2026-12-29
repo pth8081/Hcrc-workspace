@@ -21,9 +21,23 @@ function isPeriodicSource(sourceModule, source) {
   return sourceModule === 'CONTRACT' && source?.paymentType === 'PERIODIC';
 }
 
+// Sửa chữa: chi phí kỹ thuật ghi chỉ thành giá trị đã duyệt khi có người duyệt SAU bước kỹ thuật. Quy trình một
+// bước thì kỹ thuật là bước cuối, không ai duyệt con số đó nên vẫn lấy giá trị đề xuất.
 function approvedLimitOf(sourceModule, source) {
-  if (sourceModule === 'SUA_CHUA') return Math.max(money(source.amount), money(source.techEstimatedCost));
-  return money(source.amount);
+  const amount = money(source.amount);
+  if (sourceModule !== 'SUA_CHUA') return amount;
+  const approvals = (source.history || []).filter(h => h.action === 'APPROVED' && !h.invalidated);
+  const tech = approvals.find(h => h.techEstimatedCost !== undefined);
+  const approvedAfterTech = !!tech && approvals.some(h => h.step > tech.step);
+  return approvedAfterTech ? Math.max(amount, money(source.techEstimatedCost)) : amount;
+}
+
+// Nguồn trả một lần: các đề nghị đã chi đã đủ giá trị đã duyệt chưa.
+function isSourceFullyPaid(sourceModule, source, all) {
+  const limit = approvedLimitOf(sourceModule, source);
+  if (limit <= 0 || isPeriodicSource(sourceModule, source)) return false;
+  const paid = (all || []).filter(p => p.status === 'PAID');
+  return otherRequestsTotal({ id: null, sourceModule, sourceId: source.id }, false, paid) >= limit - TOLERANCE;
 }
 
 // Tổng đã đề nghị của các đề nghị KHÁC cùng nguồn (định kỳ: chỉ cùng một kỳ).
@@ -55,6 +69,8 @@ function applyPaymentLimit(pr, ctx, { enforce, reason } = {}) {
   if (!r) return;
   const newReason = String(reason || '').trim().slice(0, 500);
   if (newReason) pr.overLimitReason = newReason;
+  // Số tiền tăng thêm so với lần ghi lý do trước: lý do cũ không còn đúng, phải ghi lại.
+  else if (pr.overLimitReason && pr.paymentLimit && r.total - pr.paymentLimit.total > TOLERANCE) delete pr.overLimitReason;
   if (!r.over && !r.unknown) delete pr.overLimitReason;
   if (enforce && r.over && r.kind === 'BLOCK') {
     const left = Math.max(0, r.limit - r.others);
@@ -66,6 +82,17 @@ function applyPaymentLimit(pr, ctx, { enforce, reason } = {}) {
       : `Vui lòng nhập lý do vượt: tổng tiền kỳ này ${fmt(r.total)} vượt giá trị hợp đồng ${fmt(r.limit)}.`);
   }
   pr.paymentLimit = { limit: r.limit, others: r.others, total: r.total, over: r.over, unknown: r.unknown, periodic: r.periodic };
+}
+
+// Lúc DUYỆT: đề nghị gửi từ trước bản 33.40 chưa được đối chiếu. Người duyệt không sửa số được nên chỉ dẫn cách trả lại.
+function assertPaymentLimitForApproval(pr, ctx) {
+  try {
+    applyPaymentLimit(pr, ctx, { enforce: true });
+  } catch (err) {
+    throw new HttpError(409, /^Vui lòng nhập lý do/.test(err.message)
+      ? `${err.message.replace(/^Vui lòng nhập lý do vượt[^:]*: /, 'Chưa ghi lý do: ')} Bấm "Yêu Cầu Bổ Sung" để người lập ghi lý do rồi gửi lại.`
+      : `${err.message} Bấm "Yêu Cầu Bổ Sung" hoặc "Từ Chối" để người lập sửa số tiền.`);
+  }
 }
 
 // Lúc LẬP nháp từ nguồn trả một lần: nguồn đã trả một phần thì chỉ còn được đề nghị phần còn lại.
@@ -85,4 +112,4 @@ function limitInstallmentsForStart(sourceModule, source, all, installments, isOv
   return [{ ...installments[0], description: 'Phần còn lại', amount: left, dueDate: '' }];
 }
 
-module.exports = { evaluatePaymentLimit, applyPaymentLimit, limitInstallmentsForStart, approvedLimitOf };
+module.exports = { evaluatePaymentLimit, applyPaymentLimit, assertPaymentLimitForApproval, limitInstallmentsForStart, isSourceFullyPaid, approvedLimitOf };
