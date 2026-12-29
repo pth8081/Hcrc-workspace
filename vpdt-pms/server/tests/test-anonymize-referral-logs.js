@@ -32,5 +32,10 @@ stub('lib/auth', { requireAuth: (q, s, n) => n() }); stub('lib/systemLogStore', 
     assertEqual(await post(A, line('Trần Mẫu')), line(H)); assertEqual(await post(A, line('mã GT-2612-0001')), line('mã GT-2612-0001')); assertEqual(await post('OTHER_ACTION', line('Trần Mẫu')), line('Trần Mẫu'));
     assert(!(await post(A, `Giới thiệu ứng viên [Trần Mẫu`)).includes('Mẫu')); assert((await post('OTHER_ACTION', 'a'.repeat(900))).length === 500);
   });
+  await run.run('Mô tả rất dài không làm máy chủ chạy chậm', async () => {
+    const { hideName } = require('../lib/referralLogText'), n = 200000, t = Date.now();
+    for (const s of [line(`mã ${'1'.repeat(n)} `), line(`mã ${'a'.repeat(n)}`), line('] cho vị trí ['.repeat(n / 10)), line('Mẫu', ']'.repeat(n) + 'x')]) assert(!hideName(s).includes('1111'));
+    assert(Date.now() - t < 1500, `${Date.now() - t} ms`);
+  });
   run.summary();
 })();

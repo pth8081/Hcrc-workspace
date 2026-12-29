@@ -4,7 +4,7 @@ const ACTION = 'CREATE_RECRUITMENT_REFERRAL', HIDDEN = 'đã ẩn họ tên', HE
 // Dấu ] cuối có thể thiếu: POST /api/log cắt mô tả còn 500 ký tự.
 const LINE = /^Giới thiệu ứng viên \[([\s\S]*)\] cho vị trí \[([\s\S]*?)\]?$/;
 // Mã luôn có chữ số và không có khoảng trắng; "mã văn an" là họ tên, không phải mã.
-const CODE = /^mã (\S*\d\S*)$/;
+const CODE = /^mã (?=\D*\d)(\S+)$/;
 // kind: 'code' đã là mã | 'hidden' đã ẩn | 'name' còn tên | 'broken' có thể còn tên nhưng không tách được | 'other' dòng khác
 function parse(description) {
   const s = String(description || ''), m = LINE.exec(s);
