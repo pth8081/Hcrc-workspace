@@ -14,6 +14,7 @@
 const { getRawConfig } = require('../lib/dsmartPriceConfigStore');
 const { deleteWholesalePrice } = require('../lib/dsmartSqlClient');
 const { queryDedicatedRecords, withLockedRecordForCollection, withAppLock } = require('../lib/recordStore');
+const { scanEntries, trackWithRetry } = require('../lib/dsmartPriceEntryStore');
 const { insertSystemLog } = require('../lib/systemLogStore');
 // Email thông báo Xoá thành công + hàng đợi tự động thử lại (12/2026, theo yêu cầu người dùng — xem chú
 // thích đầy đủ ở lib/dsmartPriceNotify.js/lib/dsmartStoreFanOutRetryStore.js). GỘP 1 email DUY NHẤT cho
@@ -49,7 +50,9 @@ async function runDsmartAutoDeleteExpiredPrices() {
   const now = new Date();
   let entries;
   try {
-    ({ items: entries } = await queryDedicatedRecords('dsmartWholesalePriceEntries', { where: { Status: 'ACTIVE' } }));
+    // Chỉ giữ lại dòng tới hạn: đọc từng lô, không ôm cả danh sách giá đang hiệu lực trong bộ nhớ.
+    entries = [];
+    await scanEntries({ Status: 'ACTIVE' }, e => { if (dueForAutoDelete(e, now, cfg)) entries.push(e); });
   } catch (err) {
     console.error('⛔ jobs/dsmartAutoDeleteExpiredPrices: không đọc được danh sách giá —', err.message);
     return { skipped: true, reason: 'entries-read-error' };
@@ -81,7 +84,7 @@ async function runDsmartAutoDeleteExpiredPrices() {
       // này (coi như không còn đến hạn xoá nữa), không xoá nhầm dòng CSPRICE vừa được ghi mới.
       const acted = await withAppLock(`dsmartWholesalePrice:${e.custId}:${e.skuId}`, async () => {
         // Chỉ đọc đúng cặp này: đọc cả bảng (147MB) cho từng dòng hết hạn làm nghẽn cả việc up giá.
-        const { items: freshList } = await queryDedicatedRecords('dsmartWholesalePriceEntries', { where: { CustId: e.custId, SkuId: e.skuId } });
+        const { items: freshList } = await queryDedicatedRecords('dsmartWholesalePriceEntries', { where: { CustId: e.custId, SkuId: e.skuId }, unordered: true });
         const fresh = freshList.find(x => x.id === e.id);
         if (!fresh || fresh.status !== 'ACTIVE' || !dueForAutoDelete(fresh, now, cfg)) return false;
         // targetStoreIds (LỖI THẬT đã vá, 12/2026 — người dùng tự phát hiện qua câu hỏi "áp giá 1 vài siêu
@@ -92,14 +95,14 @@ async function runDsmartAutoDeleteExpiredPrices() {
         // thể, khi tự động xoá vì hết hạn, lại bị xoá nhầm ở TẤT CẢ siêu thị đang bật (kể cả siêu thị chưa
         // từng nhận giá đó) — không khớp đúng phạm vi gốc đã chọn lúc Áp Giá.
         const { storeResults, storeFanOutError } = await deleteWholesalePrice({ dsmartKey: fresh.dsmartKey }, fresh.targetStoreIds);
-        await withLockedRecordForCollection('dsmartWholesalePriceEntries', fresh.id, (item) => {
+        await trackWithRetry(`ghi nhận đã xoá giá ${fresh.custId}/${fresh.skuId}`, () => withLockedRecordForCollection('dsmartWholesalePriceEntries', fresh.id, (item) => {
           if (item.status !== 'ACTIVE') return item; // đã bị xoá bởi thao tác khác trong lúc job đang chạy
           const nowIso = now.toISOString();
           return {
             ...item, status: 'DELETED', deletedBy: null, deletedAt: nowIso, lastAutoDeleteError: null, lastAutoDeleteAt: null,
             history: [...(item.history || []), { action: 'DELETE', mode: 'AUTO', actor: null, at: nowIso, storeResults }]
           };
-        });
+        }));
         deletedItems.push({ custId: fresh.custId, skuId: fresh.skuId, entryId: fresh.id, storeResults, storeFanOutError });
         retryQueueStore.enqueueFailedStores({
           storeResults, action: 'DELETE', entryId: fresh.id, custId: fresh.custId, skuId: fresh.skuId,
@@ -141,4 +144,16 @@ async function runDsmartAutoDeleteExpiredPrices() {
   return { skipped: false, deletedCount, errorCount, checked: due.length };
 }
 
-module.exports = { runDsmartAutoDeleteExpiredPrices };
+// v33.41 — lịch gọi 10 phút một lần, nhưng chỉ đọc bảng khi có thể có dòng mới tới hạn: sang ngày mới, vừa qua giờ xoá đã
+// đặt, lượt trước có lỗi hoặc chưa đọc được, hoặc đã quá 60 phút (người dùng có thể vừa sửa ngày kết thúc).
+let lastCleanRun = null;
+async function runDsmartAutoDeleteIfNeeded(now = new Date()) {
+  const cfg = await getRawConfig().catch(() => null);
+  const windowKey = cfg ? `${todayDateOnlyIso(now)}|${now.getHours() * 60 + now.getMinutes() >= (cfg.autoDeleteHour || 0) * 60 + (cfg.autoDeleteMinute || 0)}|${cfg.autoDeleteEnabled}` : null;
+  if (windowKey && lastCleanRun?.key === windowKey && now - lastCleanRun.at < 60 * 60 * 1000) return { skipped: true, reason: 'not-needed' };
+  const r = await runDsmartAutoDeleteExpiredPrices();
+  lastCleanRun = windowKey && !r.errorCount && (!r.skipped || r.reason === 'disabled') ? { key: windowKey, at: now } : null;
+  return r;
+}
+
+module.exports = { runDsmartAutoDeleteExpiredPrices, runDsmartAutoDeleteIfNeeded };

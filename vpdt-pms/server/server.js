@@ -115,7 +115,7 @@ const { runExplainReminder } = require('./jobs/attendanceExplainReminder');
 const { archiveOldPunches } = require('./jobs/attendancePunchArchive');
 const { resumePriceSyncs } = require('./jobs/priceSync');
 const { runShelfAutoSoldOutIfNewSales } = require('./jobs/shelfAutoSoldOut');
-const { runDsmartAutoDeleteExpiredPrices } = require('./jobs/dsmartAutoDeleteExpiredPrices');
+const { runDsmartAutoDeleteIfNeeded } = require('./jobs/dsmartAutoDeleteExpiredPrices');
 const { runDsmartAutoApplyScheduledPrices } = require('./jobs/dsmartAutoApplyScheduledPrices');
 const { runDsmartRetryStoreFanOutQueue } = require('./jobs/dsmartRetryStoreFanOutQueue');
 const { syncOperationOrdersToDsmart16 } = require('./jobs/operationOrderApiSync');
@@ -638,8 +638,8 @@ async function start() {
       // "🔁 Tự động xoá khi hết hạn" (Hỗ Trợ IT > Cài Đặt Giá Bán Buôn, 12/2026) — 10 phút/lần đủ sát giờ
       // đã đặt (vd 23:00) mà không cần job theo phút; tự tắt hẳn nếu chưa bật autoDeleteEnabled (xem
       // jobs/dsmartAutoDeleteExpiredPrices.js).
-      runDsmartAutoDeleteExpiredPrices().catch(err => console.error('⛔ dsmartAutoDeleteExpiredPrices lỗi:', err.message));
-      setInterval(() => { runDsmartAutoDeleteExpiredPrices().catch(err => console.error('⛔ dsmartAutoDeleteExpiredPrices lỗi:', err.message)); }, 10 * 60 * 1000);
+      runDsmartAutoDeleteIfNeeded().catch(err => console.error('⛔ dsmartAutoDeleteExpiredPrices lỗi:', err.message));
+      setInterval(() => { runDsmartAutoDeleteIfNeeded().catch(err => console.error('⛔ dsmartAutoDeleteExpiredPrices lỗi:', err.message)); }, 10 * 60 * 1000);
       // "📅 Lên Lịch Áp Giá" (Hỗ Trợ IT > Cài Đặt Giá Bán Buôn, 12/2026) — 10 phút/lần, cùng cadence job
       // xoá ở trên (xem jobs/dsmartAutoApplyScheduledPrices.js). Không có công tắc bật/tắt module-wide —
       // luôn chạy, chỉ xử lý nếu có dòng SCHEDULED nào đến hạn.

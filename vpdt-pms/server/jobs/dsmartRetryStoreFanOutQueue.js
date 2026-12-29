@@ -26,7 +26,8 @@
 // ảnh chụp cũ có thể đã sai), tự thử lại ở lượt kế tiếp.
 // AN TOÀN: lỗi xử lý 1 dòng KHÔNG làm hỏng các dòng khác trong cùng lượt chạy.
 const { retryStoreFanOut } = require('../lib/dsmartSqlClient');
-const { getAllForCollection, withLockedRecordForCollection, createForCollection } = require('../lib/recordStore');
+const { withLockedRecordForCollection, createForCollection } = require('../lib/recordStore');
+const { getEntry, findPairEntries } = require('../lib/dsmartPriceEntryStore');
 const retryQueueStore = require('../lib/dsmartStoreFanOutRetryStore');
 const { notifyDsmartPriceRetryBatch } = require('../lib/dsmartPriceNotify');
 const { insertSystemLog } = require('../lib/systemLogStore');
@@ -142,20 +143,20 @@ async function runDsmartRetryStoreFanOutQueue() {
   }
   if (!items.length) return { skipped: true, reason: 'empty' };
 
-  let entries;
-  try {
-    entries = await getAllForCollection('dsmartWholesalePriceEntries');
-  } catch (err) {
-    // Không đọc được mirror để kiểm tra lại đủ điều kiện -> KHÔNG thử mù theo ảnh chụp cũ (có thể đã lỗi
-    // thời), dừng cả lượt chạy, tự thử lại ở lượt kế tiếp.
-    console.error('⛔ jobs/dsmartRetryStoreFanOutQueue: không đọc được mirror để kiểm tra lại trước khi thử —', err.message);
-    return { skipped: true, reason: 'entries-read-error' };
-  }
-
   let succeededCount = 0, failedCount = 0, skippedCount = 0, staleCount = 0;
   const succeededItems = [];
   const pendingMarks = [];
   for (const item of items) {
+    // Đọc đúng dòng liên quan, ngay trước khi thử. Không đọc được thì để nguyên trong hàng đợi, lượt sau thử lại.
+    let entries;
+    try {
+      if (item.action === 'APPLY') { const e = item.entryId != null ? await getEntry(item.entryId) : null; entries = e ? [e] : []; }
+      else entries = await findPairEntries(item.custId, item.skuId);
+    } catch (err) {
+      console.error('⛔ jobs/dsmartRetryStoreFanOutQueue: không đọc được mirror để kiểm tra lại trước khi thử —', err.message);
+      if (!succeededCount && !failedCount && !staleCount) return { skipped: true, reason: 'entries-read-error' };
+      break;
+    }
     const { proceed, payload, reason } = revalidateQueueItem(item, entries);
     if (!proceed) {
       // Lượt thử này đã LỖI THỜI (không còn đúng điều kiện nữa) -> dọn khỏi hàng đợi, KHÔNG ghi gì xuống

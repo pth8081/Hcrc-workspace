@@ -1075,6 +1075,26 @@ async function main() {
     assert.strictEqual(res.body.items[0].action, 'UPDATE'); // mới nhất trước
   });
 
+  await test('v33.41 Sửa tay: DSmart nhận rồi mà CSDL ứng dụng chậm -> tự lưu lại, không gọi DSmart lần hai', async () => {
+    CSPRICE = []; ENTRIES = [];
+    await apiPost('/apply', { rows: [{ custId: 'A1', skuId: 'S1', price: 100, frDate: '2026-01-01', toDate: '2026-01-31' }] });
+    const recordStoreStub = require('../lib/recordStore'), client = require('../lib/dsmartSqlClient');
+    require('../lib/dsmartPriceEntryStore').RETRY_DELAYS_MS.splice(0, 3, 1, 1, 1);
+    const original = recordStoreStub.withLockedRecordForCollection;
+    let failed = 0;
+    recordStoreStub.withLockedRecordForCollection = async (c, id, fn, o) => {
+      if (!failed++) throw Object.assign(new Error('Timeout: Request failed to complete in 15000ms'), { code: 'ETIMEOUT' });
+      return original(c, id, fn, o);
+    };
+    try {
+      const res = await apiPatch(`/entries/${ENTRIES[0].id}`, { price: 110, frDate: '2026-01-01', toDate: '2026-02-28' });
+      assert.strictEqual(res.status, 200, JSON.stringify(res.body));
+      assert.strictEqual(ENTRIES[0].toDate, '2026-02-28');
+      assert.strictEqual(ENTRIES[0].history.length, 2);
+      assert.ok(client);
+    } finally { recordStoreStub.withLockedRecordForCollection = original; }
+  });
+
   // ===== Job tự động xoá =====
   await test('jobs/dsmartAutoDeleteExpiredPrices: tắt autoDeleteEnabled -> không làm gì', async () => {
     CSPRICE = []; ENTRIES = [];
@@ -1645,14 +1665,18 @@ async function main() {
     const recordStoreStub = require('../lib/recordStore');
     const originalQuery = recordStoreStub.queryDedicatedRecords;
     let callCount = 0;
+    let nested = false; // các lần đọc của lượt ghi đè chen ngang không tính cho job
     recordStoreStub.queryDedicatedRecords = async (c, opts) => {
+      if (nested) return originalQuery(c, opts);
       callCount++;
       const isFirst = callCount === 1;
       const snapshot = await originalQuery(c, opts);
       if (c === 'dsmartWholesalePriceEntries' && isFirst) {
         // Lần gọi ĐẦU TIÊN = snapshot `due` ban đầu của job — NGAY SAU khi job "cầm" snapshot này (nhưng
         // trước khi giành khoá), mô phỏng 1 thao tác khác ghi đè ĐÚNG cặp RACE1/SKR1 (giá MỚI = 999).
+        nested = true;
         await apiPost('/apply', { rows: [{ custId: 'RACE1', skuId: 'SKR1', price: 999, frDate: today, toDate: '2099-12-31' }] });
+        nested = false;
       }
       return snapshot;
     };

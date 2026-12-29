@@ -5,7 +5,7 @@ const stub = (rel, exports) => { const f = require.resolve(rel); require.cache[f
 let onFail = null; let entry, failures, errCode, calls, queue;
 stub('../lib/dsmartSqlClient', { retryStoreFanOut: async () => ({ storeCode: '004', storeName: 'ST 4' }) });
 stub('../lib/recordStore', {
-  getAllForCollection: async () => [entry],
+  queryDedicatedRecords: async () => ({ items: [entry] }),
   createForCollection: async () => {},
   withLockedRecordForCollection: async (c, id, fn) => { calls++; if (failures-- > 0) { if (onFail) onFail(); onFail = null; } if (failures >= 0) throw Object.assign(new Error('Timeout: Request failed to complete in 15000ms'), { code: errCode }); entry = fn(entry); return entry; }
 });

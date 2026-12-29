@@ -7,7 +7,8 @@
 //
 // KHÔNG phụ thuộc `req` — nhận `actorUsername` (chuỗi) thay vì `req.freshUser.username`, để gọi được từ
 // cả route (có req) lẫn vòng lặp xử lý nền (không có req, job chạy độc lập mọi HTTP request).
-const { createForCollection, withLockedRecordForCollection, withAppLock, queryDedicatedRecords } = require('./recordStore');
+const { createForCollection, withAppLock } = require('./recordStore');
+const { saveNewEntry, markOverwritten } = require('./dsmartPriceEntryStore');
 const { insertWholesalePrice, DsmartConfigError } = require('./dsmartSqlClient');
 
 // processDsmartPriceApplyRow({...}) -> result object y hệt `results[i]` cũ ở POST /apply (xem chú thích
@@ -56,39 +57,25 @@ async function processDsmartPriceApplyRow({ r, schedule, targetStoreIds, today, 
       // Trùng khoá chính CSPRICE (CUST_ID, SKU_ID) -> insertWholesalePrice() đã TỰ GHI ĐÈ dòng cũ trên
       // DSmart thay vì báo lỗi (xem Lần 5, lib/dsmartSqlClient.js). Đánh dấu DELETED MỌI entry mirror
       // ACTIVE cũ cho đúng cặp này.
-      if (wasOverwrite) {
-        const { items: staleList } = await queryDedicatedRecords('dsmartWholesalePriceEntries', {
-          where: { CustId: custId, SkuId: skuId, Status: 'ACTIVE' }
-        });
-        for (const stale of staleList) {
-          await withLockedRecordForCollection('dsmartWholesalePriceEntries', stale.id, async (item) => {
-            if (item.status !== 'ACTIVE') return item;
-            return {
-              ...item, status: 'DELETED', deletedBy: actorUsername, deletedAt: now,
-              history: [...(item.history || []), {
-                action: 'DELETE', mode: 'AUTO_OVERWRITTEN', actor: actorUsername, at: now,
-                oldPrice: item.price, oldFrDate: item.frDate, oldToDate: item.toDate,
-                note: 'Bị ghi đè tự động bởi 1 lượt "Thêm Giá Mới" khác cho cùng Mã Khách B2B/Mã Sản Phẩm (CSPRICE chỉ cho phép 1 dòng/cặp)'
-              }]
-            };
-          });
-        }
-      }
+      await markOverwritten(custId, skuId, {
+        actor: actorUsername, at: now,
+        note: 'Bị ghi đè tự động bởi 1 lượt "Thêm Giá Mới" khác cho cùng Mã Khách B2B/Mã Sản Phẩm (CSPRICE chỉ cho phép 1 dòng/cặp)'
+      });
       const entry = {
         id: Date.now() + Math.floor(Math.random() * 1000),
         dsmartKey, custId, skuId, price, frDate, toDate, status: 'ACTIVE', targetStoreIds,
         createdBy: actorUsername, createdAt: now, sourceFileName,
         history: [{ action: wasOverwrite ? 'INSERT_OVERWRITE' : 'INSERT', mode: sourceAction, actor: actorUsername, at: now, price, frDate, toDate, sourceFileName, storeResults }]
       };
-      await createForCollection('dsmartWholesalePriceEntries', () => entry, { skipExisting: true });
-      return { entryId: entry.id, overwritten: wasOverwrite, storeResults, storeFanOutError };
+      const saved = await saveNewEntry(entry);
+      return { entryId: saved.id, overwritten: wasOverwrite, storeResults, storeFanOutError };
     });
     return { custId, skuId, success: true, entryId, overwritten, price, frDate, toDate, storeResults, storeFanOutError };
   } catch (err) {
     // Lỗi kết nối/cấu hình (DsmartConfigError) sẽ LẶP LẠI y hệt cho mọi dòng còn lại — caller (route /apply
     // hay runApplyQueueDrainLoop()) tự quyết định có dừng sớm hay không dựa vào `err instanceof
     // DsmartConfigError` trên exception — hàm này CHỈ trả result, không tự quyết định dừng vòng lặp.
-    return { custId, skuId, price, frDate, toDate, success: false, error: (writtenToDsmart ? 'Giá ĐÃ ghi vào DSmart Trung Tâm nhưng ứng dụng chưa lưu được để theo dõi, có thể còn siêu thị chưa nhận. Vui lòng up lại dòng này. Chi tiết: ' : '') + (err.message || 'Lỗi không xác định'), isConfigError: err instanceof DsmartConfigError };
+    return { custId, skuId, price, frDate, toDate, success: false, trackingFailed: writtenToDsmart, error: (writtenToDsmart ? 'Giá ĐÃ ghi vào DSmart Trung Tâm nhưng ứng dụng chưa lưu được để theo dõi, có thể còn siêu thị chưa nhận. Vui lòng up lại dòng này. Chi tiết: ' : '') + (err.message || 'Lỗi không xác định'), isConfigError: err instanceof DsmartConfigError };
   }
 }
 

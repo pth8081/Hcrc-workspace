@@ -85,6 +85,7 @@ stubModule('lib/dsmartSqlClient', {
 });
 stubModule('lib/recordStore', {
   getAllForCollection: async (c) => (c === 'dsmartWholesalePriceEntries' ? ENTRIES.slice() : []),
+  queryDedicatedRecords: async (c, { where = {} } = {}) => ({ items: (c === 'dsmartWholesalePriceEntries' ? ENTRIES : []).filter(e => Object.entries(where).every(([k, v]) => e[k.charAt(0).toLowerCase() + k.slice(1)] === v)) }),
   createForCollection: async (c, builderFn) => { const rec = await builderFn(ENTRIES); ENTRIES.unshift(rec); return rec; },
   withLockedRecordForCollection: async (c, id, mutatorFn) => {
     const idx = ENTRIES.findIndex((x) => x.id === Number(id));

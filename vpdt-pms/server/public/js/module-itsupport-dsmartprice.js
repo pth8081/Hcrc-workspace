@@ -4,6 +4,7 @@
 // tự GHI ĐÈ nếu ĐÃ có dòng (không báo lỗi trùng khoá), "Sửa" = UPDATE đúng dòng CHƯA xoá, "Xoá" = DELETE
 // thật, "Dùng Lại" (từ dòng đã xoá) = INSERT (hoặc tự ghi đè nếu lúc này đã có dòng khác).
 let _dsmartPriceEntries = [];
+const _dsmartPriceLoadFailed = { entries: false, history: false };
 let _dsmartPriceUploadRows = null;
 let _dsmartPriceUploadFileName = null;
 let _dsmartPriceAddFormCollapsed = true;
@@ -840,7 +841,8 @@ function dsmartPriceEntryStatusBadge(e) {
 // cùng khuôn onUserFilterChange() (module-admin-userstaging.js).
 function onDsmartPriceEntriesFilterChange() {
   resetListPage('dsmartPriceEntries');
-  renderDsmartPriceEntries();
+  if (_dsmartPriceLoadFailed.entries) return renderDsmartPriceEntries(); // lần trước tải lỗi: tải lại, không hiện "không có dòng nào"
+  drawDsmartPriceEntries();
 }
 async function renderDsmartPriceEntries() {
   try {
@@ -848,10 +850,18 @@ async function renderDsmartPriceEntries() {
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Lỗi không xác định');
     _dsmartPriceEntries = data.items || [];
+    _dsmartPriceLoadFailed.entries = false;
   } catch (err) {
+    _dsmartPriceLoadFailed.entries = true;
     document.getElementById('dsmartPriceEntriesBody').innerHTML = `<tr><td colspan="8" class="p-3 text-center text-red-500">⛔ ${escapeHtml(err.message)}</td></tr>`;
     return;
   }
+  drawDsmartPriceEntries();
+  dsmartPriceSetLastUpdated('dsmartPriceEntriesLastUpdated');
+  dsmartPriceSetLastUpdated('dsmartPriceScheduledLastUpdated'); // cùng 1 lượt fetch, xem chú thích renderDsmartPriceScheduled()
+}
+// Lọc, sang trang: vẽ lại từ dữ liệu đã tải, KHÔNG tải lại (bảng hàng chục nghìn dòng, từng làm nghẽn CSDL).
+function drawDsmartPriceEntries() {
   renderDsmartPriceScheduled();
   const onlyExpired = document.getElementById('dsmartPriceMgOnlyExpired')?.checked;
   const custKw = (document.getElementById('dsmartPriceMgFilterCust')?.value || '').trim().toLowerCase();
@@ -872,8 +882,8 @@ async function renderDsmartPriceEntries() {
   // hiện ở TRANG hiện tại (đúng hành vi chuẩn mọi bảng phân trang khác trong hệ thống — không giữ lựa
   // chọn xuyên trang, khác hẳn renderUserBulkPeoplePicker() vốn CHỦ Ý dùng ô chọn-nhiều-người riêng
   // không phụ thuộc bảng, xem module-admin-permgroups.js).
-  document.getElementById('paginationContainer_dsmartPriceEntries').innerHTML = buildPaginationBoxHTML('dsmartPriceEntries', 'renderDsmartPriceEntries');
-  list = paginateList('dsmartPriceEntries', list, 'renderDsmartPriceEntries', 'dòng giá');
+  document.getElementById('paginationContainer_dsmartPriceEntries').innerHTML = buildPaginationBoxHTML('dsmartPriceEntries', 'drawDsmartPriceEntries');
+  list = paginateList('dsmartPriceEntries', list, 'drawDsmartPriceEntries', 'dòng giá');
 
   document.getElementById('dsmartPriceEntriesBody').innerHTML = list.map(e => {
     const isActive = e.status === 'ACTIVE';
@@ -904,8 +914,6 @@ async function renderDsmartPriceEntries() {
   document.getElementById('dsmartPriceEditForm').classList.add('hidden');
   _dsmartPriceEditingId = null;
   updateDsmartPriceDeleteSelectedButtonState();
-  dsmartPriceSetLastUpdated('dsmartPriceEntriesLastUpdated');
-  dsmartPriceSetLastUpdated('dsmartPriceScheduledLastUpdated'); // cùng 1 lượt fetch, xem chú thích renderDsmartPriceScheduled()
 }
 
 // refreshDsmartPriceEntries() — nút "🔄 Làm Mới" TAY (12/2026, theo yêu cầu người dùng: "trang này cho
@@ -1020,7 +1028,7 @@ async function cancelDsmartPriceSchedule(id) {
     const res = await fetch(`/api/dsmart-price/entries/${id}/cancel-schedule`, { method: 'POST' });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Lỗi không xác định');
-    await renderDsmartPriceEntries();
+    await Promise.all([renderDsmartPriceEntries(), renderDsmartPriceHistory()]);
   } catch (err) { alert('⛔ ' + err.message); }
 }
 
@@ -1281,28 +1289,35 @@ function dsmartPriceHistoryDetail(h) {
 // riêng cho mục "3. Lịch Sử Thao Tác".
 function onDsmartPriceHistoryFilterChange() {
   resetListPage('dsmartPriceHistory');
-  renderDsmartPriceHistory();
+  if (_dsmartPriceLoadFailed.history) return renderDsmartPriceHistory();
+  drawDsmartPriceHistory();
 }
+let _dsmartPriceHistoryItems = [];
 async function renderDsmartPriceHistory() {
-  let items;
   try {
     const res = await fetch('/api/dsmart-price/history');
     const data = await res.json();
     if (!res.ok) throw new Error(data.error);
-    items = data.items || [];
+    _dsmartPriceHistoryItems = data.items || [];
+    _dsmartPriceLoadFailed.history = false;
   } catch (err) {
+    _dsmartPriceLoadFailed.history = true;
     document.getElementById('dsmartPriceHistoryBody').innerHTML = `<tr><td colspan="7" class="p-3 text-center text-red-500">⛔ ${escapeHtml(err.message)}</td></tr>`;
     return;
   }
+  drawDsmartPriceHistory();
+  dsmartPriceSetLastUpdated('dsmartPriceHistoryLastUpdated');
+}
+function drawDsmartPriceHistory() {
   const custKw = (document.getElementById('dsmartPriceHistoryFilterCust')?.value || '').trim().toLowerCase();
   const skuKw = (document.getElementById('dsmartPriceHistoryFilterSku')?.value || '').trim().toLowerCase();
-  let list = items;
+  let list = _dsmartPriceHistoryItems;
   if (custKw) list = list.filter(h => h.custId.toLowerCase().includes(custKw));
   if (skuKw) list = list.filter(h => h.skuId.toLowerCase().includes(skuKw));
 
   // Phân trang (12/2026, theo yêu cầu người dùng) — cùng khuôn renderDsmartPriceEntries() ở trên.
-  document.getElementById('paginationContainer_dsmartPriceHistory').innerHTML = buildPaginationBoxHTML('dsmartPriceHistory', 'renderDsmartPriceHistory');
-  list = paginateList('dsmartPriceHistory', list, 'renderDsmartPriceHistory', 'dòng lịch sử');
+  document.getElementById('paginationContainer_dsmartPriceHistory').innerHTML = buildPaginationBoxHTML('dsmartPriceHistory', 'drawDsmartPriceHistory');
+  list = paginateList('dsmartPriceHistory', list, 'drawDsmartPriceHistory', 'dòng lịch sử');
 
   document.getElementById('dsmartPriceHistoryBody').innerHTML = list.map(h => {
     const canReuse = h.action === 'DELETE';
@@ -1317,7 +1332,6 @@ async function renderDsmartPriceHistory() {
       <td class="p-1.5">${canReuse && entry ? `<button type="button" data-op="startDsmartPriceReuse" data-arg0="${h.entryId}" class="bg-indigo-50 border border-indigo-200 text-indigo-700 text-[10.5px] font-bold px-2 py-0.5 rounded">↩️ Dùng Lại</button>` : ''}</td>
     </tr>`;
   }).join('') || `<tr><td colspan="7" class="p-3 text-center text-gray-400 italic">Không có lịch sử nào khớp</td></tr>`;
-  dsmartPriceSetLastUpdated('dsmartPriceHistoryLastUpdated');
 }
 
 // refreshDsmartPriceHistory() — nút "🔄 Làm Mới" TAY cho mục "3. Lịch Sử Thao Tác" (12/2026, cùng yêu cầu
