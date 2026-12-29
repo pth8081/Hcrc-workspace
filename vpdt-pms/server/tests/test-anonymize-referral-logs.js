@@ -1,0 +1,17 @@
+// tests/test-anonymize-referral-logs.js — v33.54: thay họ tên ứng viên bằng mã trong nhật ký cũ. Chạy script THẬT trên CSDL giả.
+'use strict';
+const path = require('path'), { createRunner, assert, assertEqual } = require('./testHarness'), run = createRunner();
+const stub = (rel, exports) => { const f = require.resolve(path.join(__dirname, '..', rel)); require.cache[f] = { id: f, filename: f, loaded: true, exports, children: [], paths: [] }; };
+const A = 'CREATE_RECRUITMENT_REFERRAL', line = (n, j) => `Giới thiệu ứng viên [${n}] cho vị trí [${j}]`;
+const logs = [[1, A, 'nv1', line('Trần Mẫu', 'Thu ngân')], [2, A, 'nv1', line('Đã Xoá Mẫu', 'Thu ngân')], [3, A, 'nv2', line('Trùng Mẫu', 'Kho [ca đêm]')], [4, A, 'nv1', line('mã 9', 'Thu ngân')], [5, A, 'nv1', 'Dòng lạ'], [6, 'LOGIN_SUCCESS', 'nv1', line('Trần Mẫu', 'Thu ngân')], [7, A, 'nv2', line('Lê [Tí] Mẫu', 'Thu ngân')]].map(([Id, ActionType, Username, Description]) => ({ Id, ActionType, Username, Description }));
+let legacy = [{ id: 1, actionType: A, username: 'nv1', description: line('Trần Mẫu', 'Thu ngân') }, { id: 2, actionType: 'X', description: 'giữ' }], writes = 0;
+const refs = [{ id: 11, candidateName: 'Trần Mẫu', jobTitle: 'Thu ngân', referrerUsername: 'nv1', referralCode: 'GT-2612-0001' }, { id: 12, candidateName: 'Trùng Mẫu', jobTitle: 'Kho [ca đêm]', referrerUsername: 'nv2' }, { id: 13, candidateName: 'Trùng Mẫu', jobTitle: 'Kho [ca đêm]', referrerUsername: 'nv2' }, { id: 14, candidateName: 'Lê [Tí] Mẫu', jobTitle: 'Thu ngân', referrerUsername: 'nv2' }];
+stub('db', { sql: { NVarChar: () => 0, BigInt: 0, MAX: 0 }, getPool: async () => ({ request: () => { const p = {}, r = { input: (k, t, v) => { p[k] = v; return r; }, query: async (q) => { if (/^SELECT/.test(q)) return { recordset: logs.filter(l => l.ActionType === p.a).map(l => ({ ...l })) }; assert(/^UPDATE dbo\.SystemLogs SET Description = @d WHERE Id = @id AND ActionType = @a$/.test(q), q); writes++; const l = logs.find(x => x.Id === p.id && x.ActionType === p.a); l.Description = p.d; return { rowsAffected: [1] }; } }; return r; } }) });
+stub('lib/recordStore', { getAllForCollection: async () => refs }); stub('lib/appData', { getAppDataValue: async () => legacy, withLockedAppDataValue: async (k, fn) => { writes++; legacy = await fn(legacy); } });
+(async () => {
+  const { main } = require('../scripts/anonymize-referral-logs'), said = [], log = (s) => said.push(s), before = JSON.stringify([logs, legacy]);
+  await run.run('Xem trước: không ghi gì, không in họ tên', async () => { const r = await main({ log }); assertEqual([r.wouldChange, writes, JSON.stringify([logs, legacy]) === before].join(), '5,0,true'); assert(!/Mẫu/.test(said.join('\n')), said.join('\n')); assert(said.join('\n').includes('--confirm')); });
+  await run.run('Ghi thật: tên thành mã khi chắc chắn, trùng hoặc không còn hồ sơ thì bỏ tên không đoán; dòng khác giữ nguyên', async () => { await main({ confirm: true, log }); assertEqual(logs.map(l => l.Description).join('|'), [line('mã GT-2612-0001', 'Thu ngân'), line('hồ sơ không còn đối chiếu được', 'Thu ngân'), line('hồ sơ không còn đối chiếu được', 'Kho [ca đêm]'), line('mã 9', 'Thu ngân'), 'Dòng lạ', line('Trần Mẫu', 'Thu ngân'), line('mã 14', 'Thu ngân')].join('|')); assertEqual(legacy.map(l => l.description).join('|'), `${line('mã GT-2612-0001', 'Thu ngân')}|giữ`); });
+  await run.run('Chạy lại lần hai: không còn gì để sửa', async () => { writes = 0; const r = await main({ confirm: true, log }); assertEqual([r.changed, writes].join(), '0,0'); });
+  run.summary();
+})();
