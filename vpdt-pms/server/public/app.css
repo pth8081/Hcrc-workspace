@@ -972,7 +972,7 @@ button:disabled { opacity: .55; filter: grayscale(.25); cursor: not-allowed; }
   .hac-approve td:nth-child(7) { min-width: 145px; overflow-wrap: anywhere; }
 }
 /* Màn đủ rộng thì bảng không cần cuộn ngang, tiêu đề đứng yên theo trang; hẹp hơn thì cuộn ngang trong khung. */
-@media (min-width: 1280px) {
+@media (min-width: 1360px) {
   .hac-grid { overflow: visible; }
   .hac-grid td:nth-child(2) { white-space: nowrap; }
   .hac-grid th { position: sticky; top: 0; z-index: 5; }

@@ -464,6 +464,11 @@ async function partB() {
       leaveRequestId = r.json.item.id;
     });
 
+    await test('v33.48: đúng dữ liệu bảng công gửi khi chọn loại nghỉ cho ngày vắng (đã qua) thì tạo được đơn; nộp lại trùng ngày bị chặn', async () => {
+      const body = { typeId: 'UNPAID', leaveType: 'UNPAID', unit: 'DAY', fromDate: '2026-03-23', toDate: '2026-03-24', reason: 'Việc gia đình' }, r = await call('staff1', 'POST', '/api/create/leaveRequests', body);
+      assert.strictEqual(r.status, 200, JSON.stringify(r.json)); assert.strictEqual(r.json.item.daysCount, 2); assert.strictEqual(r.json.item.status, 'PENDING'); assert.ok(r.json.item.approval);
+      const again = await call('staff1', 'POST', '/api/create/leaveRequests', { ...body, toDate: body.fromDate }); assert.strictEqual(again.status, 409, JSON.stringify(again.json)); STORE.leaveRequests = STORE.leaveRequests.filter(x => x.id !== r.json.item.id);
+    });
     await test('POST /api/create/leaveRequests — vượt quá số ngày phép còn lại bị chặn 400', async () => {
       const r = await call('staff1', 'POST', '/api/create/leaveRequests', { leaveType: 'ANNUAL', fromDate: '2026-04-01', toDate: '2026-04-20', reason: 'x' });
       assert.strictEqual(r.status, 400);

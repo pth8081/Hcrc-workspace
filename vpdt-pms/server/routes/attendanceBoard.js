@@ -299,7 +299,7 @@ async function sendExplain(req, s, workDate, body, fresh = false) {
     const withExplain = (rec) => {
       if (fresh && rec.explain?.status === 'PENDING') throw !rec.explain.plan && rec.explain.type === body.type && rec.explain.reason === body.reason ? NOT_NEEDED('Ngày này đang chờ duyệt rồi') : HELD('Ngày này đang có phiếu chờ duyệt');
       const old = rec.explain?.status === 'PENDING' ? rec.explain : null, open = infoRequest.openOf(old); resumed = open && old.approval ? { by: open.by, approval: old.approval } : null; if (!resumed) s.ready('giải trình công');
-      return { ...rec, explain: { ...build(rec), approval: resumed?.approval || s.approval, ...resent(old) } };
+      return { ...rec, explain: { ...build(rec), approval: resumed?.approval || s.approval, ...resent(old), ...(resumed && old.managerNotes ? { managerNotes: old.managerNotes } : {}) } }; // trả lời bổ sung thì giữ ý kiến của bước đã duyệt
     };
     if (current) await withLockedRecordForCollection('attendanceRecords', current.id, withExplain);
     else { const rec = withExplain(attendance.absentRecord(emp.code, workDate, emp.workModel)); await createForCollection('attendanceRecords', () => rec, { skipExisting: true }); }
@@ -325,7 +325,8 @@ router.post('/explain-draft', async (req, res) => {
   try {
     const workDate = String(req.body?.workDate || ''); if (!isDate(workDate)) throw new HttpError(400, 'Ngày không hợp lệ');
     const { emp } = await myEmployee(req);
-    if (req.body?.clear === true) { await drafts.deleteDraft(emp.code, workDate); return res.json({ ok: true, draft: null }); }
+    if (req.body?.clear === true) { await drafts.deleteDraft(emp.code, workDate, req.body.only && typeof req.body.only === 'object' ? req.body.only : undefined); // only: chỉ xoá đúng bản đã nộp, bản vừa đổi ở cửa sổ khác thì giữ
+      return res.json({ ok: true, draft: null }); }
     await assertPeriodOpen(workDate); const { current, build, flags } = await checkExplain(req, emp, workDate, { ...req.body, flags: undefined }, true);
     if (current?.explain?.status === 'PENDING') throw new HttpError(409, 'Ngày này đã gửi và đang chờ duyệt, vui lòng Làm Mới');
     if (req.body?.type === LEAVE_DRAFT) {
