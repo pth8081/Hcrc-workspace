@@ -12,6 +12,7 @@ const { deleteRecordById, getAllForCollection, createForCollection, withLockedRe
 const { queryRoster } = require('../lib/rosterStore');
 const { queryAttendance, getAttendanceRecord } = require('../lib/attendanceStore');
 const drafts = require('../lib/explainDraftStore');
+const leaveTypes = require('../lib/leaveTypes');
 const { getSourceConfig, sanitizeSourceConfig, buildSourceConfig, saveSourceConfig, fetchPunches } = require('../lib/attendanceSource');
 const { runAttendanceSync, STATE_KEY, buildPlaceByCode } = require('../jobs/attendanceClockSync');
 const { queryPunches, listPunchCodes, getPunchStats, MAX_CODES } = require('../lib/attendancePunchStore');
@@ -122,9 +123,14 @@ router.get('/self', async (req, res) => {
     }
     // Đã điền, chưa gửi: chỉ kèm vào ngày còn gửi được.
     const mine = new Map((await drafts.listDrafts({ employeeCode: profile.employeeCode, from, to })).map(x => [x.workDate, x.draft])); rows.forEach(r => { if (mine.has(r.workDate) && r.explain?.status !== 'PENDING' && (r.result === 'NEED' || r.editable)) { const x = mine.get(r.workDate); if (!board.draftObsolete(x, r.flags)) r[board.draftStale(x, r.flags) ? 'oldDraft' : 'draft'] = x; } });
-    res.json({ rows, summary: board.summarizeBoard(rows), today, until, open: today <= until, locked });
+    res.json({ rows, summary: board.summarizeBoard(rows), today, until, open: today <= until, locked, leaveTypes: (await dayLeaveTypes()).map(x => ({ id: x.id, group: x.group, label: x.label })) });
   } catch (err) { sendCatchError(res, err, 'GET /api/attendance-board/self'); }
 });
+
+// Ngày vắng: ngoài các loại giải trình, chọn được loại nghỉ như ở đơn nghỉ phép. Loại nghỉ thì lúc gửi hệ thống nộp thành đơn nghỉ thật (trình duyệt gọi /api/create/leaveRequests),
+// nên trừ phép, trừ lương, quy trình duyệt giống hệt đơn nộp thường.
+const LEAVE_DRAFT = 'LEAVE';
+const dayLeaveTypes = async () => leaveTypes.resolveTypes(await getAppDataValue(leaveTypes.CONFIG_KEY)).filter(x => x.active && x.units.includes('DAY'));
 
 // Giải trình đang chờ mình duyệt.
 router.get('/pending', async (req, res) => {
@@ -146,6 +152,17 @@ router.get('/pending', async (req, res) => {
     }).filter(Boolean);
     res.json({ rows: list.sort((a, b) => a.workDate.localeCompare(b.workDate)) });
   } catch (err) { sendCatchError(res, err, 'GET /api/attendance-board/pending'); }
+});
+
+// Bảng công cả tháng của một nhân viên, cho người đang có giải trình của tháng đó cần duyệt (v33.48). Không có gì chờ mình thì không xem được.
+router.get('/pending-month', async (req, res) => {
+  try {
+    const { from, to } = monthRange(String(req.query.month || '')), d = await loadDecider(req, String(req.query.employeeCode || ''));
+    const waiting = (await queryAttendance({ from, to, employeeCodes: [d.emp.code], pendingOnly: true })).filter(r => r.explain?.status === 'PENDING' && !r.explain.plan && explainAction(req.freshUser, d.profile.username, r.explain, d.people, d.ctx));
+    if (!waiting.length) throw new HttpError(403, 'Tháng này không còn giải trình nào của nhân viên chờ bạn duyệt, vui lòng Làm Mới');
+    const { rows } = await buildRows([d.emp], from, to, { everyDay: true });
+    res.json({ rows });
+  } catch (err) { sendCatchError(res, err, 'GET /api/attendance-board/pending-month'); }
 });
 
 // Toàn công ty: tổng hợp + 1 trang. format=xlsx: xuất hết dòng khớp bộ lọc, dựng file ngay ở máy chủ.
@@ -282,7 +299,7 @@ async function sendExplain(req, s, workDate, body, fresh = false) {
     const withExplain = (rec) => {
       if (fresh && rec.explain?.status === 'PENDING') throw !rec.explain.plan && rec.explain.type === body.type && rec.explain.reason === body.reason ? NOT_NEEDED('Ngày này đang chờ duyệt rồi') : HELD('Ngày này đang có phiếu chờ duyệt');
       const old = rec.explain?.status === 'PENDING' ? rec.explain : null, open = infoRequest.openOf(old); resumed = open && old.approval ? { by: open.by, approval: old.approval } : null; if (!resumed) s.ready('giải trình công');
-      return { ...rec, explain: { ...build(rec), approval: resumed?.approval || s.approval, ...resent(old) } };
+      return { ...rec, explain: { ...build(rec), approval: resumed?.approval || s.approval, ...resent(old), ...(resumed && old.managerNotes ? { managerNotes: old.managerNotes } : {}) } }; // trả lời bổ sung thì giữ ý kiến của bước đã duyệt
     };
     if (current) await withLockedRecordForCollection('attendanceRecords', current.id, withExplain);
     else { const rec = withExplain(attendance.absentRecord(emp.code, workDate, emp.workModel)); await createForCollection('attendanceRecords', () => rec, { skipExisting: true }); }
@@ -308,10 +325,14 @@ router.post('/explain-draft', async (req, res) => {
   try {
     const workDate = String(req.body?.workDate || ''); if (!isDate(workDate)) throw new HttpError(400, 'Ngày không hợp lệ');
     const { emp } = await myEmployee(req);
-    if (req.body?.clear === true) { await drafts.deleteDraft(emp.code, workDate); return res.json({ ok: true, draft: null }); }
+    if (req.body?.clear === true) { await drafts.deleteDraft(emp.code, workDate, req.body.only && typeof req.body.only === 'object' ? req.body.only : undefined); // only: chỉ xoá đúng bản đã nộp, bản vừa đổi ở cửa sổ khác thì giữ
+      return res.json({ ok: true, draft: null }); }
     await assertPeriodOpen(workDate); const { current, build, flags } = await checkExplain(req, emp, workDate, { ...req.body, flags: undefined }, true);
     if (current?.explain?.status === 'PENDING') throw new HttpError(409, 'Ngày này đã gửi và đang chờ duyệt, vui lòng Làm Mới');
-    build(current || attendance.absentRecord(emp.code, workDate, emp.workModel)); // chỉ để kiểm nội dung
+    if (req.body?.type === LEAVE_DRAFT) {
+      if (!flags.includes('ABSENT')) throw new HttpError(400, 'Ngày này có chấm công. Nghỉ theo giờ thì nộp ở nút Đăng Ký Nghỉ');
+      if (!(await dayLeaveTypes()).some(x => x.id === req.body.leaveTypeId)) throw new HttpError(400, 'Vui lòng chọn loại nghỉ'); if (!String(req.body.reason || '').trim()) throw new HttpError(400, 'Vui lòng nhập Lý Do');
+    } else build(current || attendance.absentRecord(emp.code, workDate, emp.workModel)); // chỉ để kiểm nội dung
     const draft = await drafts.saveDraft(emp.code, workDate, { ...req.body, reason: String(req.body.reason).trim().slice(0, 500) }, flags);
     res.json({ ok: true, draft });
   } catch (err) { sendCatchError(res, err, 'POST /api/attendance-board/explain-draft'); }
@@ -322,7 +343,7 @@ const dayList = (days) => `${days.length} ngày (${days.slice(0, 8).map(shortDay
 router.post('/explain-month', async (req, res) => {
   try {
     const month = String(req.body?.month || ''), range = monthRange(month), s = await loadSender(req);
-    const list = await drafts.listDrafts({ employeeCode: s.emp.code, ...range }); if (!list.length) throw new HttpError(400, 'Tháng này chưa có ngày nào đã điền để gửi');
+    const list = (await drafts.listDrafts({ employeeCode: s.emp.code, ...range })).filter(x => x.draft?.type !== LEAVE_DRAFT); /* loại nghỉ nộp thành đơn nghỉ */ if (!list.length) throw new HttpError(400, 'Tháng này chưa có ngày nào đã điền để gửi');
     assertApprover(req, s); s.ready('giải trình công');
     const sent = [], skipped = [], held = [], failed = [];
     for (const { workDate, draft } of list) {
@@ -428,6 +449,8 @@ async function decideExplainDay(req, d, { workDate, sentAt, approve, reason }) {
       const next = approve && !act.final && rec.explain?.status === 'PENDING'
         ? { ...rec, explain: { ...infoRequest.settle(rec.explain, req.freshUser, attendance.nowVN()), approval } }
         : attendance.decideExplain(approval ? { ...rec, explain: { ...(approve ? infoRequest.settle(rec.explain, req.freshUser, attendance.nowVN()) : rec.explain), approval } } : rec, approve, req.freshUser, reason, d.emp, appData);
+      // Ý kiến người duyệt ghi kèm lúc duyệt, nhân viên và bước sau đọc được. Từ chối thì đã có Lý do từ chối.
+      const note = approve ? String(reason || '').trim().slice(0, 300) : ''; if (note) next.explain = { ...next.explain, managerNotes: [...(next.explain.managerNotes || []), { name: req.freshUser.name, text: note }].slice(-5) };
       after = next.explain;
       return next;
     });

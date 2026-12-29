@@ -68,12 +68,12 @@ const shiftTemplates = [{ id: 1, shiftCode: 'CA1', shiftName: 'Ca Sáng', startT
     w.punches.push({ code: 'BL0203', store: 'HO01', at: '2026-12-19 08:12:00' }, { code: 'BL0203', store: 'HO01', at: '2026-12-19 12:03:00' }); await w.sync();
     await login(ST, 'SELF'); await page.waitForSelector('#hacSelfAttendanceBody tr'); const t = await text('#hacSelfAttendanceBody');
     for (const x of ['06:04 (hôm sau)', '05:55, 15:57', '10:03, 20:02', 'Thiếu giờ về buổi 2']) assert(t.includes(x), x + ' ← ' + t); await shot('5-bang-cong-sieu-thi');
-    await page.click(`[data-op="openHacExplainModal"][data-arg0="'2026-12-24'"]`); assertEqual((await Promise.all(['In', 'Out', 'In2', 'Out2'].map(k => page.inputValue('#hacExplainTime' + k)))).join(), '05:58,10:01,15:55,');
-    await page.fill('#hacExplainReason', 'Quên chấm lúc về'); await page.click('#hacExplainModal button[type=submit]'); await page.waitForTimeout(200); assert(await page.isVisible('#hacExplainModal'), 'thiếu giờ về buổi 2 thì chưa gửi được');
-    await page.fill('#hacExplainTimeOut2', '20:05'); await shot('6-giai-trinh-ca-gay'); await page.click('#hacExplainModal button[type=submit]'); await page.waitForTimeout(300); assert((await text('#hacSelfAttendanceBody')).includes('05:58 – 10:01, 15:55 – 20:05'));
+    const at = '#hacSelfAttendanceBody tr[data-day="2026-12-24"]'; assertEqual((await Promise.all(['In', 'Out', 'In2', 'Out2'].map(k => page.inputValue(`${at} input[data-arg1=time${k}]`)))).join(), '05:58,10:01,15:55,');
+    await page.fill(`${at} input[type=text]`, 'Quên chấm lúc về'); await page.press(`${at} input[type=text]`, 'Tab'); await page.waitForFunction((q) => document.querySelector(q).innerText.includes('cả hai buổi'), at); assertEqual(w.drafts.map.size, 0, 'thiếu giờ về buổi 2 thì chưa lưu');
+    await page.fill(`${at} input[data-arg1=timeOut2]`, '20:05'); await shot('6-giai-trinh-ca-gay'); await page.waitForFunction((q) => document.querySelector(q).innerText.includes('Đã điền, chưa gửi'), at); assertEqual([...w.drafts.map.values()].map(x => [x.timeIn, x.timeOut, x.timeIn2, x.timeOut2].join()).join(), '05:58,10:01,15:55,20:05');
   });
   await run.run('Bảng công nhân viên văn phòng: thứ 7 có trong bảng, xét đi muộn', async () => {
-    await login(KT, 'SELF'); await page.waitForSelector('#hacSelfAttendanceBody tr'); const r = await page.locator('#hacSelfAttendanceBody tr', { hasText: '19/12/2026' }).innerText(); assert(r.includes('T7') && r.includes('Thứ 7 (0,5 công)') && r.includes('Đi muộn 12 phút'), r); await shot('7-bang-cong-van-phong');
+    await login(KT, 'SELF'); await page.waitForSelector('#hacSelfAttendanceBody tr'); const r = await page.locator('#hacSelfAttendanceBody tr', { hasText: '19/12/2026' }).innerText(); assert(r.includes('T7') && r.includes('Thứ 7 (0,5 công)') && r.includes('12 phút') && r.includes('Đi muộn'), r); await shot('7-bang-cong-van-phong');
   });
   await run.run('Không có lỗi JavaScript', async () => assertEqual(pageErrors.join('|'), ''));
   w.server.close(); await browser.close(); server.close(); run.summary(); process.exit(process.exitCode || 0);

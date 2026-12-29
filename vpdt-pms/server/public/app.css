@@ -387,7 +387,7 @@ h1, h2, h3 { font-weight: 800 !important; }
    viền ngang mảnh + hover dòng, ÁP DỤNG TOÀN CỤC cho mọi bảng hiện có. Chọn "td.border, th.border" (class
    + thẻ) để đủ độ đặc hiệu THẮNG bare ".border" ở trên mà KHÔNG đụng tới .border dùng cho card/box khác
    (xem specificity: "td.border" > ".border" do có thêm 1 tag selector, không liên quan !important).
-   table.no-cell-border cho phép 1 vài bảng tự loại trừ nếu cần (không có bảng nào dùng hiện tại). */
+   table.no-cell-border cho phép 1 vài bảng tự loại trừ nếu cần (bảng Nhật Ký Sự Kiện KPI, #kprGridBox). */
 table:not(.no-cell-border) td.border, table:not(.no-cell-border) th.border {
   border-left-width: 0 !important;
   border-right-width: 0 !important;
@@ -445,6 +445,10 @@ select {
    white-space:nowrap để các ô có mô tả dài vẫn xuống dòng bình thường như cũ; chỉ bảng nào thực sự
    rộng hơn khung chứa mới xuất hiện thanh cuộn ngang. */
 table { display: block; overflow-x: auto; max-width: 100%; }
+/* Nhật Ký Sự Kiện KPI: khung ngoài cuộn cả hai chiều, tiêu đề và cột tên đứng yên nên bảng không tự làm khung cuộn. */
+#kprGridBox { scroll-padding: 70px 0 0 160px; } /* ô đang chọn bằng bàn phím không nằm dưới tiêu đề và cột tên */
+@media (min-width: 768px) { #kprGridBox { scroll-padding-right: 100px; } }
+#kprGridBox > table { display: table; overflow: visible; max-width: none; }
 
 /* Khung xem file Word (.docx) qua mammoth.js (renderWordProtected(), xem script cuối trang) — mammoth
    xuất HTML thuần (p/h1-h6/table/ul/img...) không kèm style riêng, cần giới hạn lại trong khung xem
@@ -942,6 +946,53 @@ button:disabled { opacity: .55; filter: grayscale(.25); cursor: not-allowed; }
   body:has(#mobileTopBar:not(.hidden)) { padding-bottom: 28px; }
 }
 
+/* Bảng Công & Giải Trình (v33.48): viền và chữ đậm hơn mức chung, chỉ trong màn này. !important để thắng .border { border-color } chung. */
+.hac-tone-ok { background: #dcfce7; border-color: #4ade80 !important; color: #14532d; }
+.hac-tone-leave { background: #dbeafe; border-color: #60a5fa !important; color: #1e3a8a; }
+.hac-tone-wait { background: #fef3c7; border-color: #f59e0b !important; color: #78350f; }
+.hac-tone-none { background: #fff; border-color: #cbd5e1 !important; color: #475569; }
+.hac-tone-off { background: #e2e8f0; border-color: #cbd5e1 !important; color: #475569; }
+#hacSelfCalBox, .hac-approve { border-color: #cbd5e1 !important; }
+.hac-approve input[type=text] { border-color: #64748b !important; }
+.hac-approve-bar { position: sticky; bottom: 0; z-index: 10; }
+@media (max-width: 767px) { .hac-approve-bar { bottom: 22px; } .hac-approve .hac-grid { padding: 0 8px; } .hac-approve-bar button { flex: 1 1 45%; } }
+.hac-approve tr[data-wait]:hover { background-color: #fef3c7 !important; }
+.hac-approve tr.bg-teal-100, .hac-approve tr.bg-teal-100:hover { background-color: #ccfbf1 !important; }
+@media (min-width: 768px) {
+  .hac-grid > table { display: table; overflow: visible; font-size: 13px; color: #0f172a; border-collapse: separate !important; border-spacing: 0; border-left: 1px solid #cbd5e1; }
+  .hac-grid th { background: #334155; color: #fff; border-right: 1px solid #64748b; padding: 9px 10px; white-space: nowrap; }
+  .hac-grid td { border-right: 1px solid #cbd5e1; border-bottom: 1px solid #cbd5e1; padding: 8px 10px; vertical-align: middle; }
+  .hac-grid td:first-child { font-weight: 600; }
+  .hac-grid td.hac-time { font-weight: 600; font-variant-numeric: tabular-nums; text-align: center; }
+  #hacSelfBoardBox td:nth-child(7) { min-width: 100px; }
+  #hacSelfBoardBox td:nth-child(9) { width: 32%; min-width: 180px; overflow-wrap: anywhere; }
+  #hacSelfBoardBox td:nth-child(10) { min-width: 115px; }
+  .hac-approve td:nth-child(7), .hac-approve td:nth-child(8) { min-width: 100px; }
+  .hac-approve td:nth-child(9) { min-width: 145px; overflow-wrap: anywhere; }
+  .hac-grid td:nth-child(2) { white-space: nowrap; }
+  /* Màn hẹp: bảng cuộn hai chiều trong khung, tiêu đề vẫn đứng yên. */
+  .hac-grid { overflow: auto; max-height: 72vh; }
+  .hac-grid th { position: sticky; top: 0; z-index: 5; }
+  /* Cột Ngày luôn thấy khi cuộn ngang; nền lấy theo màu của dòng. */
+  :where(.hac-grid tbody tr) { background-color: #fff; }
+  .hac-grid td:first-child { position: sticky; left: 0; z-index: 4; background-color: inherit; }
+  .hac-grid th:first-child { left: 0; z-index: 6; }
+}
+/* Màn đủ rộng thì bảng hiện hết, tiêu đề đứng yên theo trang. */
+@media (min-width: 1480px) {
+  .hac-grid { overflow: visible; max-height: none; }
+}
+#hacSelfAttendanceBody .hac-inline input, #hacSelfAttendanceBody .hac-inline select { border-color: #64748b !important; }
+@media (max-width: 767px) { /* điện thoại: ô nhập rộng hết thẻ; chữ 16px để iPhone không tự phóng to */
+  .hws-cards tbody td.hac-inline { padding-left: 0; }
+  .hws-cards tbody td.hac-inline::before { position: static; display: block; width: auto; margin-bottom: 4px; }
+  #hacSelfAttendanceBody .hac-inline input, #hacSelfAttendanceBody .hac-inline select { font-size: 16px; min-height: 40px; }
+  #hacSelfAttendanceBody .hac-inline select, #hacSelfAttendanceBody .hac-inline input[type=text] { width: 100%; flex: 1 1 100%; }
+}
+#hacSelfAttendanceBody tr.hac-row-need:hover { background-color: #fecaca !important; }
+.hac-grid tr.bg-slate-200:hover { background-color: #e2e8f0 !important; }
+#hacSelfAttendanceBody tr.hac-row-draft:hover { background-color: #fef3c7 !important; }
+#hacSelfAttendanceBody tr.bg-yellow-100, #hacSelfAttendanceBody tr.bg-yellow-100:hover { background-color: #fef08a !important; }
 /* v33.26: lịch công và bảng công, ngày cần giải trình viền đỏ đậm (viền chung của trang nhạt màu nên phải đặt riêng). */
 .hac-day-need { border: 2px solid #dc2626 !important; }
 .hac-day-draft { border: 2px dashed #d97706 !important; }
@@ -952,6 +1003,6 @@ button:disabled { opacity: .55; filter: grayscale(.25); cursor: not-allowed; }
 /* Thanh gửi duyệt cả tháng luôn thấy khi cuộn bảng công. */
 #hacSelfSendBar:not(:empty) { position: sticky; bottom: 0; z-index: 20; }
 @media (max-width: 767px) { #hacSelfSendBar:not(:empty) { bottom: 22px; } }
-.hac-day-late { border: 2px dashed #94a3b8 !important; }
+.hac-day-late { border: 2px dashed #475569 !important; }
 #hacSelfAttendanceBody tr.hac-row-need > td:first-child { box-shadow: inset 4px 0 0 #dc2626; }
 @media (max-width: 767px) { #hacExplainMonths button { min-height: 38px; } #hacExplainMonths select, #hacExplainMonths td input { width: 100%; min-height: 38px; font-size: 16px; } } /* v33.29: nút duyệt phiếu tháng đủ to để bấm trên điện thoại */

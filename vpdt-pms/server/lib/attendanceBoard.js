@@ -104,17 +104,18 @@ function buildBoardRow({ emp, workDate, rec, shift, leaves, ctx }) {
         else add('MISSING', `Không chấm${at}`);
         return;
       }
+      if (finished) { if (p.in === null) row.missIn = true; if (p.out === null) row.missOut = true; }
       if ((p.in === null || p.out === null) && finished) add('MISSING', `${p.in === null ? 'Thiếu giờ đến' : 'Thiếu giờ về'}${at}`);
       if (!shift) return;
       if (p.in !== null && p.in > p.startMin + shift.grace) {
         const due = dueIn(p.startMin);
         if (due > p.startMin) row.autoText = hourText;
-        if (p.in > due + shift.grace) { add('LATE', `Đi muộn${at} ${p.in - due} phút`); if (i || planIn === null || p.in > planIn + shift.grace) row.over.push('LATE'); }
+        if (p.in > due + shift.grace) { add('LATE', `Đi muộn${at} ${p.in - due} phút`); row.lateMin = (row.lateMin || 0) + p.in - due; if (i || planIn === null || p.in > planIn + shift.grace) row.over.push('LATE'); }
       }
       if (p.in !== null && p.out !== null && finished && p.out < p.endMin) {
         const due = dueOut(p.endMin);
         if (due < p.endMin) row.autoText = hourText;
-        if (p.out < due) { add('EARLY', `Về sớm${at} ${due - p.out} phút`); if (i < parts.length - 1 || planOut === null || p.out < planOut) row.over.push('EARLY'); }
+        if (p.out < due) { add('EARLY', `Về sớm${at} ${due - p.out} phút`); row.earlyMin = (row.earlyMin || 0) + due - p.out; if (i < parts.length - 1 || planOut === null || p.out < planOut) row.over.push('EARLY'); }
       }
     });
     row.status = row.flags.length ? 'BAD' : 'OK';
