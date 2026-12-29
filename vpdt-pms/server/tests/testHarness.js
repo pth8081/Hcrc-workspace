@@ -1308,6 +1308,7 @@ function createDispatcher(state) {
         }
         const handler = actionHandlers[`${moduleKey}:${action}`];
         if (!handler) return { status: 400, body: { error: `Mock chưa hỗ trợ hành động: ${moduleKey}/${action}` } };
+        const hrTarget = list[idx].targetEndDate; // hrProcesses:edit — route thật trả thêm datesMoved
         const updated = await handler(freshUser, list[idx], body);
         list[idx] = updated;
         // Ticket sinh ra từ 1 task Onboarding/Offboarding (v2, xem hrProcesses:create-it-ticket) vừa
@@ -1324,7 +1325,7 @@ function createDispatcher(state) {
             if (linkedIdx !== -1) linkedList[linkedIdx] = recordActions.applyItTicketCompletionToHrProcessTask(freshUser, linkedList[linkedIdx], updated);
           }
         }
-        return { status: 200, body: { ok: true, item: updated } };
+        return { status: 200, body: { ok: true, item: updated, ...(moduleKey === 'hrProcesses' && action === 'edit' ? { datesMoved: hrTarget !== updated.targetEndDate, contractNote: null } : {}) } };
       }
 
       // ===== "📋 Kiểm Kê" Tab 1 "Kỳ Kiểm Kê" (Phase 1 MVP, 11/2026) — mirror ĐÚNG routes/stocktake.js

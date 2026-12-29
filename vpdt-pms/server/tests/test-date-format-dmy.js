@@ -80,9 +80,9 @@ async function main() {
 
     const listCellText = await page.evaluate(() => {
       const rows = document.querySelectorAll('#hrpListContainer tbody tr');
-      return rows.length ? rows[0].children[5].textContent.trim() : null; // cột "Ngày Dự Kiến"
+      return rows.length ? rows[0].children[6].textContent.trim() : null; // cột "Dự Kiến Hết Thử Việc / Nghỉ Việc"
     });
-    check('Bảng "Danh Sách Quy Trình": cột "Ngày Dự Kiến" hiện "01/12/2026" (KHÔNG còn "2026-12-01" thô)', listCellText === '01/12/2026', listCellText);
+    check('Bảng "Danh Sách Quy Trình": cột "Dự Kiến Hết Thử Việc" hiện "01/12/2026" (KHÔNG còn "2026-12-01" thô)', listCellText === '01/12/2026', listCellText);
 
     // Mở "Xem" chi tiết -> bảng công việc (task) cột "Ngày Dự Kiến"/dueDate phải cũng đúng định dạng.
     await page.evaluate(() => openHrProcessDetail(101));

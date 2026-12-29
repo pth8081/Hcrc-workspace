@@ -118,7 +118,9 @@ function parseDateCell(raw) {
   if (raw instanceof Date && !Number.isNaN(raw.getTime())) {
     return `${raw.getFullYear()}-${String(raw.getMonth() + 1).padStart(2, '0')}-${String(raw.getDate()).padStart(2, '0')}`;
   }
-  return toTrimmedString(raw);
+  // Ô dạng chữ: nhận ngày/tháng/năm kiểu Việt Nam và 2027-1-5, đưa về YYYY-MM-DD.
+  const s = toTrimmedString(raw), dmy = s.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/), ymd = s.match(/^(\d{4})[/.-](\d{1,2})[/.-](\d{1,2})$/), p = (n) => n.padStart(2, '0');
+  return dmy ? `${dmy[3]}-${p(dmy[2])}-${p(dmy[1])}` : ymd ? `${ymd[1]}-${p(ymd[2])}-${p(ymd[3])}` : s;
 }
 function normalizeHeader(s) {
   return String(s || '').replace(/đ/g, 'd').replace(/Đ/g, 'D')
@@ -192,7 +194,7 @@ function rowToPreviewItem(cells, cols, profiles, users, appliedOrgChartVersion) 
   if (!phone) errors.push('Vui lòng nhập Số Điện Thoại');
 
   const startDateRaw = parseDateCell(get('startDate'));
-  if (!startDateRaw || isNaN(new Date(startDateRaw).getTime())) errors.push('Vui lòng nhập Ngày Vào Làm Việc hợp lệ');
+  if (!require('./hrProcessDates').isDay(startDateRaw)) errors.push('Vui lòng nhập Ngày Vào Làm Việc hợp lệ');
 
   const directManagerUsername = toTrimmedString(get('directManagerUsername'));
   if (directManagerUsername && !(users || []).some(u => u.username === directManagerUsername && u.active !== false)) {

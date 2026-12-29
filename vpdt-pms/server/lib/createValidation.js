@@ -4425,13 +4425,13 @@ const CREATE_MODULE_CONFIGS = {
 
         if (!payload.phone || !String(payload.phone).trim()) throw new CreateError(400, 'Vui lòng nhập Số Điện Thoại');
         payload.phone = String(payload.phone).trim().slice(0, 30);
-        if (!payload.startDate || Number.isNaN(new Date(payload.startDate).getTime())) throw new CreateError(400, 'Vui lòng nhập Ngày Vào Làm Việc hợp lệ');
+        if (!require('./hrProcessDates').isDay(payload.startDate)) throw new CreateError(400, 'Vui lòng nhập Ngày Vào Làm Việc hợp lệ');
         payload.startDate = String(payload.startDate).trim();
         anchorDate = payload.startDate;
         // Ước tính ngày kết thúc thử việc mặc định (tối đa 60 ngày theo Bộ luật Lao động cho vị trí
         // chuyên môn — xem mục 10 tài liệu gốc: CẦN HR/pháp chế rà soát lại theo từng loại vị trí, đây
         // chỉ là mốc HIỂN THỊ tham khảo, không phải ràng buộc cứng).
-        payload.targetEndDate = new Date(new Date(anchorDate).getTime() + 60 * 86400000).toISOString().slice(0, 10);
+        payload.targetEndDate = new Date(new Date(anchorDate).getTime() + require('./hrProcessDates').PROBATION_DAYS * 86400000).toISOString().slice(0, 10);
         payload.lastWorkingDate = null;
         payload.employeeUsername = null;
         payload.isManagerialPosition = false;
@@ -4594,7 +4594,7 @@ const CREATE_MODULE_CONFIGS = {
         if (planned) throw new CreateError(409, `Nhân viên này đã có lịch nghỉ việc ngày ${String(planned.endPlan.lastDay).split('-').reverse().join('/')} (quy trình #${planned.id}). ${planned.endPlan.state === 'WAIT_END' ? 'Muốn đổi thì bấm "Rút lịch nghỉ" ở quy trình đó trước' : 'Quy trình đó đang được xử lý nốt, sang ngày hôm sau hãy tạo mới'}`);
 
         const lastWorkingDate = String(payload.lastWorkingDate || '').trim();
-        if (!lastWorkingDate || Number.isNaN(new Date(lastWorkingDate).getTime())) {
+        if (!require('./hrProcessDates').isDay(lastWorkingDate)) {
           throw new CreateError(400, 'Vui lòng nhập Ngày nghỉ việc hợp lệ');
         }
         payload.lastWorkingDate = lastWorkingDate;
@@ -4671,6 +4671,7 @@ const CREATE_MODULE_CONFIGS = {
       // gán đủ lúc tạo (nếu vẫn bật gate đó mà lúc tạo không ép đủ, task sẽ kẹt mãi không hoàn thành được).
       payload.requireTaskAssignment = hasTaskAssignments && processType !== 'OFFBOARDING';
       const anchorTime = new Date(anchorDate).getTime();
+      payload.taskAnchorDate = anchorDate; // ngày gốc của hạn các việc, để sửa ngày thì dời đúng (lib/hrProcessDates.js)
       payload.tasks = templates.map((t, idx) => {
         const assignedUsername = hasTaskAssignments ? String(payload.taskAssignments[t.id] || '').trim() : '';
         const assignedUser = assignedUsername ? (appData?.users || []).find(u => u.username === assignedUsername) : null;
