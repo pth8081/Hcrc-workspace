@@ -16,6 +16,9 @@ const { assertUploadedFileUrl } = require('../lib/createValidation');
 const { assertPayloadFileUrlsOwnedByUser } = require('../lib/uploadedFiles');
 const { getAppDataValueCached, getAppDataValue, setAppDataValueIfMissing, withLockedAppDataValue } = require('../lib/appData');
 const draftReminder = require('../jobs/checklistDraftReminder');
+const deadlineReminder = require('../jobs/checklistDeadlineReminder');
+const { failedItems, storeRecipients, resultMessage } = require('../lib/checklistFollowup');
+const { notifyUsers } = require('../lib/notifications');
 const { hasModuleAccessServer } = require('../lib/recordViewScope');
 const checklist = require('../lib/checklist');
 const { buildQaReportWorkbook, buildDeductionReportWorkbook, buildVsattpDashboardWorkbook } = require('../lib/checklistReportExport');
@@ -269,6 +272,28 @@ router.post('/draft-reminder', requireManage, async (req, res) => {
   } catch (err) { sendCatchError(res, err, 'checklist/draft-reminder'); }
 });
 
+// Nhắc hạn khắc phục mục chưa đạt (v33.43, jobs/checklistDeadlineReminder.js).
+router.get('/deadline-reminder', requireManage, async (req, res) => {
+  try { res.json({ config: deadlineReminder.resolveConfig(await getAppDataValue(deadlineReminder.CONFIG_KEY)) }); } catch (err) { sendCatchError(res, err, 'checklist/deadline-reminder'); }
+});
+router.post('/deadline-reminder', requireManage, async (req, res) => {
+  try {
+    const next = deadlineReminder.cleanConfig(req.body); await setAppDataValueIfMissing(deadlineReminder.CONFIG_KEY, {});
+    await withLockedAppDataValue(deadlineReminder.CONFIG_KEY, () => next);
+    res.json({ ok: true, config: next });
+  } catch (err) { sendCatchError(res, err, 'checklist/deadline-reminder'); }
+});
+
+// v33.43 — bài kiểm soát vừa nộp: báo siêu thị được đánh giá. Bài đã nộp xong rồi nên lỗi ở đây chỉ ghi log.
+async function notifyStoreOfResult(sub, template) {
+  try {
+    if (sub.templateType !== 'CONTROL_AUDIT') return;
+    const [users, flow] = await Promise.all([getAppDataValue('users'), getAppDataValue('attendanceFlow')]);
+    const to = storeRecipients(sub.storeCode, users, flow, u => hasModuleAccessServer(u, 'checklist')).filter(u => u !== sub.submittedByUsername);
+    if (to.length) await notifyUsers(to, 'CHECKLIST', `${sub.storeCode}: có kết quả ${sub.templateName || 'đánh giá checklist'}`, resultMessage(sub, failedItems(sub, template)), '/tab/checklist');
+  } catch (err) { console.error(`⛔ Checklist: không báo được kết quả cho ${sub.storeCode} —`, err.message); }
+}
+
 // ===================== SUBMISSION: bắt đầu 1 bài (Mục 7.1 — điểm bảo mật cốt lõi) =====================
 router.post('/submissions/start', async (req, res) => {
   try {
@@ -501,6 +526,7 @@ router.post('/submissions/:id/finalize', async (req, res) => {
       };
     });
     res.json({ ok: true, item: updated });
+    notifyStoreOfResult(updated, templates.find(t => t.id === updated.templateId));
   } catch (err) { sendCatchError(res, err, `checklistSubmissions/${req.params.id}/finalize`); }
 });
 

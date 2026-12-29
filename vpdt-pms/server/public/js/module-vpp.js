@@ -240,9 +240,14 @@ function collectVppDeptBudgetRates() {
 function vppPeriodIsOpen(p) {
   if (p.status !== 'OPEN') return false;
   if (!p.endDate) return true;
-  const todayStr = new Date().toISOString().slice(0, 10);
-  return todayStr <= p.endDate;
+  return vppTodayStr() <= p.endDate;
 }
+// Ngày hôm nay theo giờ máy người dùng (toISOString() lấy giờ UTC, lệch một ngày trước 07:00 sáng).
+function vppTodayStr() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+function vppPeriodNotStarted(p) { return !!p.startDate && vppTodayStr() < p.startDate; }
 
 // Tab con của "📊 Báo Cáo" — cơ chế dùng chung, xem PANE_GROUPS ở core.js.
 PANE_GROUPS.vppReport = {
@@ -337,7 +342,11 @@ function renderVppRegPeriodOptions() {
     return;
   }
   renderVppRegDeptOptions();
-  const openPeriods = DB.vppPeriods.filter(vppPeriodIsOpen);
+  const openPeriods = DB.vppPeriods.filter(p => vppPeriodIsOpen(p) && !vppPeriodNotStarted(p));
+  const upcoming = DB.vppPeriods.filter(p => vppPeriodIsOpen(p) && vppPeriodNotStarted(p));
+  const upcomingEl = document.getElementById('vppRegUpcomingNote');
+  upcomingEl.classList.toggle('hidden', !upcoming.length);
+  upcomingEl.textContent = upcoming.length ? `📅 Sắp mở: ${upcoming.map(p => `${p.name} (từ ${formatDateVN(p.startDate)})`).join('; ')}.` : '';
   sel.innerHTML = `<option value="">-- Chọn kỳ đăng ký --</option>` +
     openPeriods.map(p => `<option value="${p.id}">${escapeHtml(p.name)}${p.endDate ? ` (hạn ${escapeHtml(formatDateVN(p.endDate))})` : ''}</option>`).join('');
   document.getElementById('vppRegNoPeriodNote').classList.toggle('hidden', openPeriods.length > 0);
@@ -354,7 +363,7 @@ function vppStripAccents(s) {
     .normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
 }
 
-// Tìm hồ sơ đăng ký (khác REJECTED — REJECTED coi như kết thúc, cho đăng ký lại từ đầu) của CHÍNH
+// Tìm hồ sơ đăng ký (khác REJECTED/CANCELLED — coi như kết thúc, cho đăng ký lại từ đầu) của CHÍNH
 // người dùng hiện tại ở 1 kỳ — quyết định form ở trên hiển thị tạo mới trống, sửa tiếp NHÁP đã lưu,
 // hay chỉ xem (đã Gửi/đã duyệt, không sửa qua form này được nữa).
 // dept (12/2026, "đăng ký hộ phòng ban khác") — nay THÊM điều kiện khớp đúng dept đang chọn trên form:
@@ -363,7 +372,7 @@ function vppStripAccents(s) {
 // tìm đúng "DUY NHẤT 1 hồ sơ của mình ở kỳ này" nữa mà phải tìm đúng hồ sơ CỦA PHÒNG đang chọn. Người
 // KHÔNG có quyền này luôn chỉ có 1 dept khả dụng (phòng mình) nên hành vi không đổi.
 function findOwnVppRegForPeriod(periodId, dept) {
-  return DB.vppRegistrations.find(r => r.periodId === periodId && r.creator === currentUser.username && r.dept === dept && r.status !== 'REJECTED');
+  return DB.vppRegistrations.find(r => r.periodId === periodId && r.creator === currentUser.username && r.dept === dept && !['REJECTED', 'CANCELLED'].includes(r.status));
 }
 
 // vppDeptBudgetStatus: cache trạng thái quỹ ngân sách CỦA PHÒNG BAN currentUser cho kỳ đang mở form
@@ -437,7 +446,7 @@ async function onVppRegPeriodChange() {
       <td class="border p-2 text-gray-500">${escapeHtml(it.origin || '')}</td>
       <td class="border p-2 text-gray-500">${escapeHtml(it.unit || '')}</td>
       <td class="border p-2 text-gray-500">${escapeHtml(it.spec || '')}</td>
-      <td class="border p-2 text-right text-gray-500">${it.price != null ? Number(it.price).toLocaleString('vi-VN') : ''}</td>
+      <td class="border p-2 text-right text-gray-500">${it.price != null ? Number(it.price).toLocaleString('vi-VN') : '<span class="text-amber-700 text-[11px]">Chưa có giá</span>'}</td>
       <td class="border p-1"><input type="number" min="0" step="1" id="vppItemQty_${idx}" value="${savedQtyByName.get(it.name) || ''}" data-op-input="updateVppRegTotalDisplay" class="w-full border p-1 rounded text-xs" placeholder="0"></td>
       <td class="border p-1"><input type="text" maxlength="300" id="vppItemNote_${idx}" value="${escapeHtml(savedNoteByName.has(it.name) ? savedNoteByName.get(it.name) : (it.note || ''))}" class="w-full border p-1 rounded text-xs" placeholder="Ghi chú (nếu có)"></td>
     </tr>
@@ -517,9 +526,11 @@ function updateVppRegTotalDisplay() {
   const status = vppDeptBudgetStatus;
   const hasBudget = !!(status && status.totalBudget > 0);
   const overBudget = hasBudget && total > status.remaining;
+  const noPrice = hasBudget ? items.filter(it => it.price == null).length : 0;
   wrap.innerHTML = `Tổng tiền đã chọn: <span class="${overBudget ? 'text-red-600' : 'text-gray-800'}">${total.toLocaleString('vi-VN')} đ</span>` +
     (hasBudget ? ` / Ngân sách phòng ban còn lại: ${status.remaining.toLocaleString('vi-VN')} đ (trên tổng ${status.totalBudget.toLocaleString('vi-VN')} đ)` : '') +
-    (overBudget ? ' <span class="text-red-600">⚠️ Vượt ngân sách còn lại của phòng ban — vui lòng giảm bớt số lượng trước khi gửi phê duyệt.</span>' : '');
+    (overBudget ? ' <span class="text-red-600">⚠️ Vượt ngân sách còn lại của phòng ban — vui lòng giảm bớt số lượng trước khi gửi phê duyệt.</span>' : '') +
+    (noPrice ? ` <span class="text-amber-700">⚠️ ${noPrice} mặt hàng chưa có đơn giá, chưa tính vào tổng. Phòng có mức ngân sách nên cần có đủ đơn giá mới gửi phê duyệt được.</span>` : '');
 }
 
 // "Kết Thúc Chọn (Lưu Nháp)" — tạo hồ sơ NHÁP mới (lần đầu chọn) hoặc cập nhật lại NHÁP đã có (sửa
@@ -874,7 +885,7 @@ function openVppRegModal(regId) {
             <td class="border p-1">${escapeHtml(it.name)}</td>
             <td class="border p-1">${escapeHtml(it.unit)}</td>
             <td class="border p-1 text-center">${it.qty}</td>
-            <td class="border p-1 text-right">${it.price != null ? Number(it.price).toLocaleString('vi-VN') : ''}</td>
+            <td class="border p-1 text-right">${it.price != null ? Number(it.price).toLocaleString('vi-VN') : '<span class="text-amber-700">Chưa có giá</span>'}</td>
             <td class="border p-1 text-right">${it.price != null ? (it.price * it.qty).toLocaleString('vi-VN') : ''}</td>
             <td class="border p-1 text-gray-500">${escapeHtml(it.note || '')}</td>
           </tr>`).join('')}
@@ -1594,9 +1605,9 @@ function renderVppReports() {
     : `<tr><td colspan="8" class="text-center p-4 text-gray-500 italic">Chưa có đăng ký nào ở kỳ này.</td></tr>`;
 
   // Tổng hợp theo mặt hàng — gộp trùng tên (đã đảm bảo tên khớp chính xác vì chọn từ danh mục có sẵn),
-  // cộng dồn số lượng từ TẤT CẢ đăng ký (chờ duyệt + đã duyệt), không tính bản bị từ chối.
+  // cộng dồn số lượng từ TẤT CẢ đăng ký (chờ duyệt + đã duyệt), không tính bản bị từ chối hoặc đã hủy.
   const byItem = {};
-  regs.filter(r => r.status !== 'REJECTED').forEach(r => {
+  regs.filter(r => !['REJECTED', 'CANCELLED'].includes(r.status)).forEach(r => {
     r.items.forEach(it => {
       if (!byItem[it.name]) byItem[it.name] = { unit: it.unit, qty: 0 };
       byItem[it.name].qty += it.qty;

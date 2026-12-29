@@ -266,7 +266,7 @@ function renderMhTermList() {
           ${(t.status === 'ACTIVE' || t.status === 'EXPIRED' || t.status === 'ARCHIVED') && canManageT ? `<button type="button" data-op="cloneMhTerm" data-arg0="${t.id}" class="text-sky-600 hover:underline">📄 Nhân Bản</button>` : ''}
           ${t.status === 'ACTIVE' && canManageT ? `<button type="button" data-op="expireMhTerm" data-arg0="${t.id}" class="text-amber-600 hover:underline">⏳ Hết Hạn</button>` : ''}
           ${(t.status === 'DRAFT' || t.status === 'ACTIVE') && canManageT ? `<button type="button" data-op="archiveMhTerm" data-arg0="${t.id}" class="text-gray-500 hover:underline">🗄️ Lưu Trữ</button>` : ''}
-          ${t.status === 'ACTIVE' && canManageT ? `<button type="button" data-op="calculateMhTerm" data-arg0="${t.id}" class="text-fuchsia-600 hover:underline">🧮 Tính Ước Tính</button>` : ''}
+          ${mhTermCalculable(t) && canManageT ? `<button type="button" data-op="calculateMhTerm" data-arg0="${t.id}" class="text-fuchsia-600 hover:underline">🧮 Tính Ước Tính</button>` : ''}
         </td>
       </tr>`).join('')}
     </tbody></table></div>`;
@@ -462,11 +462,18 @@ async function cloneMhTerm(id) {
 // LỖI ĐÃ VÁ (rà soát chuyên sâu đợt 4, 9/2026): trước đây dùng prompt() nhập tay periodStart/periodEnd —
 // không có picker, dễ gõ sai định dạng (chỉ phát hiện khi server trả lỗi khó hiểu). Nay dùng
 // showConfirmModal() có sẵn với 2 input type="date" (trình duyệt tự ép đúng YYYY-MM-DD).
+// Bản cũ đã được thay (lưu trữ) hoặc hết hạn vẫn tính được cho các kỳ trước đó (khớp calculableWindow() ở lib/vendorRebate.js).
+function mhTermCalculable(t) {
+  if (t.status === 'ACTIVE' || t.status === 'EXPIRED') return true;
+  return t.status === 'ARCHIVED' && mhTerms.some(x => x.vendorId === t.vendorId && x.termCode === t.termCode && (x.version || 1) > (t.version || 1) && x.status !== 'DRAFT');
+}
 function calculateMhTerm(id) {
+  const oldTerm = mhTerms.find(t => String(t.id) === String(id) && t.status !== 'ACTIVE');
   showConfirmModal({
     title: '📊 Tính Ước Tính Chiết Khấu',
     bodyHTML: `
       <div class="space-y-3 text-sm">
+        ${oldTerm ? `<p class="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-1.5">Bản v${oldTerm.version || 1} ${oldTerm.status === 'EXPIRED' ? 'đã hết hạn' : 'đã được thay bằng bản mới'}, chỉ dùng để tính các kỳ trước đó.</p>` : ''}
         <div>
           <label class="block text-xs font-semibold text-gray-600 mb-1">Từ ngày</label>
           <input type="date" id="mhCalcPeriodStart" class="border rounded p-2 w-full">

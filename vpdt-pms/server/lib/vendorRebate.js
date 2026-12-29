@@ -393,13 +393,42 @@ function assertCalcBasisAndTermTypeSupported(calcBasis, termType) {
   return null;
 }
 
+// v33.43 — điều khoản nào tính được, và tính tới ngày nào. Kích hoạt bản mới thì bản cũ bị lưu trữ, nhưng các kỳ trước ngày hiệu
+// lực của bản mới vẫn phải tính theo bản cũ. → { ok, until: 'YYYY-MM-DD' | null, error }
+function calculableWindow(term, allTerms) {
+  const everActive = t => {
+    if (t.status === 'ACTIVE') return true;
+    const h = t.history || [];
+    // Bản nhân bản chép cả lịch sử của bản gốc: chỉ xét từ sau lần nhân bản cuối.
+    return h.slice(h.map(x => x.action).lastIndexOf('CLONED') + 1).some(x => x.action === 'ACTIVATED');
+  };
+  const dayBefore = d => new Date(Date.parse(`${d}T00:00:00Z`) - 24 * 3600 * 1000).toISOString().slice(0, 10);
+  const newer = (allTerms || []).filter(t => t.id !== term.id && t.vendorId === term.vendorId && t.termCode === term.termCode
+    && (t.version || 1) > (term.version || 1) && everActive(t) && t.effectiveFrom);
+  const limits = newer.map(t => dayBefore(t.effectiveFrom));
+  if (term.status === 'ACTIVE') return { ok: true, until: null };
+  if (term.status === 'EXPIRED') {
+    const at = /(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec([...(term.history || [])].reverse().find(x => x.action === 'EXPIRED')?.time || '');
+    if (at) limits.push(`${at[3]}-${at[2].padStart(2, '0')}-${at[1].padStart(2, '0')}`);
+  } else if (term.status !== 'ARCHIVED' || !everActive(term) || !newer.length) {
+    return { ok: false, until: null, error: 'Chỉ tính được cho điều khoản đang Hoạt động, đã Hết hạn, hoặc bản cũ đã được thay bằng bản mới' };
+  }
+  return { ok: true, until: limits.length ? limits.sort()[0] : null };
+}
+
 // Tính kỳ LIỀN TRƯỚC cùng độ dài với [periodStart, periodEnd] (cả 2 dạng YYYY-MM-DD) — dùng CHO
 // GROWTH_REBATE (routes/purchasing.js gọi TRƯỚC khi truy vấn purchaseTransactions, để mở rộng khoảng
-// truy vấn bao trùm luôn kỳ liền trước). VD kỳ 2026-03-01→2026-03-31 (31 ngày) -> kỳ liền trước
-// 2026-01-29→2026-02-28 (31 ngày, kết thúc đúng 1 ngày trước periodStart).
+// truy vấn bao trùm luôn kỳ liền trước). v33.43: kỳ trọn tháng (tháng, quý, năm) thì lùi đúng ngần ấy tháng, VD tháng 3 so
+// với 01/02→28/02 (trước đây so với 29/01→28/02 vì tính theo số ngày). Kỳ lẻ ngày thì lùi cùng số ngày như cũ.
 function computePreviousPeriod(periodStart, periodEnd) {
   const start = new Date(`${periodStart}T00:00:00Z`);
   const end = new Date(`${periodEnd}T00:00:00Z`);
+  const iso = d => d.toISOString().slice(0, 10);
+  const wholeMonths = start.getUTCDate() === 1 && new Date(end.getTime() + 24 * 3600 * 1000).getUTCDate() === 1;
+  if (wholeMonths) {
+    const y = start.getUTCFullYear(), m = start.getUTCMonth(), months = (end.getUTCFullYear() - y) * 12 + end.getUTCMonth() - m + 1;
+    return { previousPeriodStart: iso(new Date(Date.UTC(y, m - months, 1))), previousPeriodEnd: iso(new Date(Date.UTC(y, m, 0))) };
+  }
   const durationMs = end.getTime() - start.getTime();
   const prevEnd = new Date(start.getTime() - 24 * 3600 * 1000);
   const prevStart = new Date(prevEnd.getTime() - durationMs);
@@ -446,6 +475,6 @@ module.exports = {
   defaultVendor, validateVendorPayload,
   defaultRebateTerm, validateTiers, validateScopes, validateRebateTermPayload, checkDuplicateTermCode,
   assertValidTermTransition, cloneTermAsDraft,
-  computeRebateEstimate, findAchievedGrowthRate, allocateFixedAmountByEntity, computePreviousPeriod,
+  computeRebateEstimate, findAchievedGrowthRate, allocateFixedAmountByEntity, computePreviousPeriod, calculableWindow,
   UNSUPPORTED_CALC_BASIS, UNSUPPORTED_TERM_TYPES, assertCalcBasisAndTermTypeSupported, validatePeriodMatchesPeriodType
 };

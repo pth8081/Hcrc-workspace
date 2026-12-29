@@ -4151,6 +4151,13 @@
           <button type="button" data-op="saveChecklistDraftRemind" class="bg-teal-600 text-white px-3 py-1.5 rounded font-bold hover:bg-teal-700">💾 Lưu</button><span id="checklistDraftRemindMsg" role="status" class="font-semibold"></span></div>
         <p class="text-gray-600 mt-1">Người đang giữ bài nhận thông báo ở chuông vào buổi sáng (từ 08:00), cho tới khi nộp hoặc huỷ bài.</p>
       </div>
+      <div id="checklistDeadlineRemindBox" class="hidden border rounded p-3 bg-gray-50 text-xs">
+        <div class="flex flex-wrap items-center gap-3"><b>📅 Nhắc Hạn Khắc Phục</b>
+          <label class="flex items-center gap-2"><input type="checkbox" id="checklistDeadlineRemindOn" class="w-4 h-4"> Bật</label>
+          <label>Nhắc trước hạn <input type="number" id="checklistDeadlineRemindBefore" min="0" max="14" class="border p-1.5 rounded w-16 bg-white"> ngày</label>
+          <button type="button" data-op="saveChecklistDeadlineRemind" class="bg-teal-600 text-white px-3 py-1.5 rounded font-bold hover:bg-teal-700">💾 Lưu</button><span id="checklistDeadlineRemindMsg" role="status" class="font-semibold"></span></div>
+        <p class="text-gray-600 mt-1">Giám đốc siêu thị, cửa hàng trưởng nhận thông báo ở chuông trước hạn và khi quá hạn. Quá hạn thì người đánh giá cũng nhận. Siêu thị đã gửi phản hồi thì không nhắc nữa.</p>
+      </div>
       <div id="checklistTemplateListWrap" class="space-y-2"></div>
 
       <!-- Chọn LOẠI mẫu TRƯỚC KHI mở khung soạn (v21.0) — 2 loại loại trừ lẫn nhau, không đổi được sau

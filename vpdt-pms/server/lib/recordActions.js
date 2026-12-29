@@ -14,7 +14,7 @@ const { HttpError } = require('./httpErrors');
 const esign = require('./esign');
 const { applyPaymentLimit, limitInstallmentsForStart } = require('./paymentRules');
 const { scopeAllows, OFFICE_SUBTYPE_TO_PERM_FLAG, normalizeReportEntryPayload, buildEffectiveContractApprovalWorkflowServer, sanitizeUniformItems, sanitizeBudgetLines, getBudgetTemplateCustomFields, sanitizeBudgetCustomFields, resolveTrainingInstructorUsername, normalizeInviteList, normalizeTrainingCourseFields, normalizeTrainingTestFields, assertTrainingTestGradingStructureUnchanged, normalizeTrainingPlanFields, normalizeOnboardingPathFields, normalizeCareerPathFields, normalizeRecruitmentJobFields, isValidYoutubeUrl, extractYoutubeVideoIdForThumbnail, buildEffectiveSubmissionWorkflowServer, resolveApprovalLevelRule, normalizeSubmissionCoreFields, validateRequiredCustomData, assertUploadedFileUrl, assertUploadedFileUrlList, canManageOperationRecord, HR_ONBOARDING_STAGES, HR_OFFBOARDING_STAGES, normalizeBudgetLineCoreFields, canCreateInternalPostType, prepareExtraApprovalSelectionForCreate, normalizeInternalPostContent, normalizeInternalPostMedia, isInternalPostImageAttachmentUrl, normalizeMeetingMinutesContent, resolveOperationPersonInChargeUsername, validateItPriceCoreFields, validateAndPrepareCreate, CREATE_MODULE_CONFIGS } = require('./createValidation');
-const { validateRegistrationItems: validateVppRegItems, calcItemsTotal: calcVppItemsTotal, resolveVppDeptBudget, computeEligibleUnregisteredUsers: computeVppEligibleUnregisteredUsers } = require('./vppCatalog');
+const { validateRegistrationItems: validateVppRegItems, calcItemsTotal: calcVppItemsTotal, resolveVppDeptBudget, computeEligibleUnregisteredUsers: computeVppEligibleUnregisteredUsers, fillMissingPrices, vppPeriodNotStarted } = require('./vppCatalog');
 const { sanitizePriceFileItems, sanitizeColumnLabels } = require('./priceFileParser');
 const { resolveStepApproverUsernames } = require('./positionApprovers');
 const { materializeReportPeriodPdf, writeMergedPdfFile } = require('./reportPdfMerge');
@@ -4948,6 +4948,7 @@ function submitVppRegistration(user, item, period, siblingRegs, excludedJobTitle
   if (period.status !== 'OPEN' || pastEndDate) {
     throw new HttpError(409, 'Kỳ đăng ký này đã kết thúc, không thể gửi đăng ký nữa');
   }
+  if (vppPeriodNotStarted(period)) throw new HttpError(409, `Kỳ đăng ký này bắt đầu từ ${period.startDate.split('-').reverse().join('/')}, chưa gửi được`);
   if (!Array.isArray(item.items) || !item.items.length) {
     throw new HttpError(400, 'Chưa chọn mặt hàng nào — vui lòng chọn ít nhất 1 mặt hàng trước khi gửi');
   }
@@ -4965,8 +4966,14 @@ function submitVppRegistration(user, item, period, siblingRegs, excludedJobTitle
   if (rateConfiguredButNoHeadcount) {
     throw new HttpError(409, `Kỳ đăng ký chưa cấu hình số nhân sự cho phòng "${item.dept}" (đã có mức/người nhưng chưa có số nhân sự) — vui lòng liên hệ người quản lý Văn phòng phẩm cập nhật lại số nhân sự phòng ban trước khi gửi đăng ký.`);
   }
+  item.items = fillMissingPrices(item.items, period.catalogItems);
   if (totalBudget > 0) {
-    const used = (siblingRegs || []).reduce((sum, r) => sum + calcVppItemsTotal(r.items), 0);
+    // Hàng chưa có đơn giá trước đây tính 0đ nên lọt qua mức ngân sách. Giá 0 khai rõ trong danh mục thì vẫn hợp lệ.
+    const noPrice = item.items.filter(it => it.price === null || it.price === undefined).map(it => it.name);
+    if (noPrice.length) {
+      throw new HttpError(409, `Chưa có đơn giá của: ${noPrice.slice(0, 5).join(', ')}${noPrice.length > 5 ? ` và ${noPrice.length - 5} mặt hàng khác` : ''}. Phòng "${item.dept}" có mức ngân sách nên chưa gửi được — nhờ người quản lý Văn phòng phẩm bổ sung đơn giá vào danh mục của kỳ, hoặc bỏ các mặt hàng này`);
+    }
+    const used = (siblingRegs || []).reduce((sum, r) => sum + calcVppItemsTotal(fillMissingPrices(r.items, period.catalogItems)), 0);
     const total = calcVppItemsTotal(item.items);
     if (used + total > totalBudget) {
       const remaining = Math.max(0, totalBudget - used);
