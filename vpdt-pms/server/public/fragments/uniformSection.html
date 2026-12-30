@@ -20,7 +20,8 @@
       <div id="uniformStoreEmployeesDatalist" class="hidden sdd-dropdown" data-sdd-dropdown></div>
       <div id="uniformAdjEmpEmployeesDatalist" class="hidden sdd-dropdown" data-sdd-dropdown></div>
 
-      <div class="flex items-center gap-2 flex-wrap bg-white p-3 rounded border">
+      <!-- Chỉ giám đốc siêu thị, cửa hàng trưởng (uniformStoreManage); quản lý đồng phục chỉ xem -->
+      <div id="uniformStoreActions" class="flex items-center gap-2 flex-wrap bg-white p-3 rounded border">
         <span class="text-xs font-bold text-gray-700 mr-1">Thao tác kho siêu thị</span>
         <button type="button" data-op="openUniformIssueForm" id="btnUniformIssueNew" class="bg-emerald-600 text-white px-4 py-1.5 rounded text-xs font-bold hover:bg-emerald-700">+ Cấp Đồng Phục</button>
         <button type="button" data-op="openUniformAdjEmpForm" id="btnUniformAdjEmpNew" class="bg-orange-600 text-white px-4 py-1.5 rounded text-xs font-bold hover:bg-orange-700">+ Thu Hồi Đồng Phục</button>
@@ -137,7 +138,7 @@
             <input id="uniformIssuancesStoreFilter" data-sdd-list="uniformIssuancesStoresFilterDatalist" autocomplete="off" data-op-input="renderUniformIssuancesTable" placeholder="Chọn siêu thị (trống = tất cả)" class="border p-1.5 rounded text-xs bg-white">
             <div id="uniformIssuancesStoresFilterDatalist" class="hidden sdd-dropdown" data-sdd-dropdown></div>
           </div>
-          <!-- Nút thu gọn/mở rộng (12/2026, khối dài theo thời gian) — xem toggleCollapsibleCard() ở core.js -->
+          <select id="uniformIssueAck" data-op-change="renderUniformIssuancesTable" aria-label="Lọc theo xác nhận của nhân viên" class="border p-1.5 rounded text-xs bg-white"><option value="">Mọi trạng thái xác nhận</option><option value="WAIT">Chờ nhân viên xác nhận</option><option value="DONE">Đã xác nhận</option></select>
           <button type="button" id="btnUniformIssuanceHistoryCollapse" data-op="toggleCollapsibleCard" data-arg0="uniformIssuanceHistoryCardBody" data-arg1="btnUniformIssuanceHistoryCollapse" class="text-xs text-gray-600 font-bold hover:underline">▾ Thu Gọn</button>
         </div>
         <!-- Tồn kho của siêu thị đang chọn ở ô lọc trên -->
@@ -161,6 +162,11 @@
       <div class="space-y-3" data-pane="HOLDING">
         <div class="flex items-center justify-between gap-2 flex-wrap">
           <h3 class="font-bold text-gray-800 text-sm">🧍 Đồng Phục Nhân Viên Đang Giữ</h3>
+          <div class="flex flex-wrap items-center gap-2">
+          <div id="uniformHoldStoreWrap" class="hidden">
+            <input id="uniformHoldStore" data-sdd-list="uniformHoldStoreList" autocomplete="off" data-op-input="filterUniformHoldings" aria-label="Lọc theo siêu thị" placeholder="Chọn siêu thị (trống = tất cả)" class="border p-1.5 rounded text-xs bg-white">
+            <div id="uniformHoldStoreList" class="hidden sdd-dropdown" data-sdd-dropdown></div>
+          </div></div>
           <!-- Nút thu gọn/mở rộng (12/2026, khối dài theo thời gian) — xem toggleCollapsibleCard() ở core.js -->
           <button type="button" id="btnUniformHoldingsCollapse" data-op="toggleCollapsibleCard" data-arg0="uniformHoldingsCardBody" data-arg1="btnUniformHoldingsCollapse" class="text-xs text-gray-600 font-bold hover:underline">▾ Thu Gọn</button>
         </div>
@@ -169,6 +175,7 @@
           <div class="overflow-x-auto">
             <table class="w-full border-collapse border text-xs bg-white">
               <thead><tr class="bg-gray-100 text-left text-gray-700">
+                <th class="border p-2">Siêu Thị</th>
                 <th class="border p-2">Nhân Viên</th>
                 <th class="border p-2">Mặt Hàng</th>
                 <th class="border p-2">Size</th>
@@ -179,18 +186,25 @@
               <tbody id="uniformHoldingsTableBody"></tbody>
             </table>
           </div>
+          <div id="uniformHoldPage"></div>
         </div>
       </div>
 
       <div class="space-y-3" data-pane="RETURNED">
         <div class="flex items-center justify-between gap-2 flex-wrap">
           <h3 class="font-bold text-gray-800 text-sm">📋 Lịch Sử Hỏng / Hủy / Thu Hồi</h3>
+          <div class="flex flex-wrap items-center gap-2">
+          <div id="uniformAdjStoreWrap" class="hidden">
+            <input id="uniformAdjStore" data-sdd-list="uniformAdjStoreList" autocomplete="off" data-op-input="filterUniformAdjustments" aria-label="Lọc theo siêu thị" placeholder="Chọn siêu thị (trống = tất cả)" class="border p-1.5 rounded text-xs bg-white">
+            <div id="uniformAdjStoreList" class="hidden sdd-dropdown" data-sdd-dropdown></div>
+          </div><select id="uniformAdjAck" data-op-change="filterUniformAdjustments" aria-label="Lọc theo xác nhận của nhân viên" class="border p-1.5 rounded text-xs bg-white"><option value="">Mọi trạng thái xác nhận</option><option value="WAIT">Chờ nhân viên xác nhận</option><option value="DONE">Đã xác nhận</option></select></div>
           <!-- Nút thu gọn/mở rộng (12/2026, khối dài theo thời gian) — xem toggleCollapsibleCard() ở core.js -->
           <button type="button" id="btnUniformAdjustmentsCollapse" data-op="toggleCollapsibleCard" data-arg0="uniformAdjustmentsCardBody" data-arg1="btnUniformAdjustmentsCollapse" class="text-xs text-gray-600 font-bold hover:underline">▾ Thu Gọn</button>
         </div>
         <div id="uniformAdjustmentsCardBody" class="overflow-x-auto">
           <table class="w-full border-collapse border text-xs bg-white">
             <thead><tr class="bg-gray-100 text-left text-gray-700">
+              <th class="border p-2">Siêu Thị</th>
               <th class="border p-2">Mã Phiếu</th>
               <th class="border p-2">Ngày</th>
               <th class="border p-2">Nguồn</th>
@@ -204,6 +218,7 @@
             </tr></thead>
             <tbody id="uniformAdjustmentsTableBody"></tbody>
           </table>
+          <div id="uniformAdjPage"></div>
         </div>
       </div>
 
@@ -388,6 +403,16 @@
         </div>
         <div id="uniformRegProgressCards" class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-2"></div>
         <div id="uniformRegProgressList" class="hidden bg-white border rounded p-2 text-xs text-gray-700" aria-live="polite"></div>
+        <!-- Tình hình từng siêu thị (v33.69) -->
+        <div id="uniformStoreBoardBody" class="bg-white border rounded p-3 space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h4 class="font-bold text-sm text-gray-800">🏬 Tình hình từng siêu thị</h4>
+            <div class="flex flex-wrap items-center gap-2"><input type="search" id="uniformStoreBoardQ" data-op-input="filterUniformStoreBoard" aria-label="Tìm siêu thị" placeholder="Tìm siêu thị" class="border p-1.5 rounded text-xs bg-white"><button type="button" data-op="exportUniformStoreBoard" class="bg-emerald-600 text-white text-xs font-semibold px-3 py-1.5 rounded hover:bg-emerald-700">📥 Xuất Excel</button></div>
+          </div>
+          <div id="uniformStoreBoardTable" class="overflow-x-auto"></div>
+          <div id="uniformStoreBoardPage"></div>
+          <p class="text-xs text-gray-600">Bấm tên siêu thị để xem phiếu đăng ký, phân bổ. Bấm số phiếu để xem từng phiếu cấp, thu hồi. Đã Phân Bổ gồm cả hàng cấp bổ sung nên có thể lớn hơn Đăng Ký.</p>
+        </div>
       </div>
       <div class="flex items-center gap-2 flex-wrap">
         <span class="text-xs font-semibold text-gray-700">Tồn kho</span>
@@ -624,6 +649,7 @@
           <select id="uniformRegisterPeriodSelect" data-op-change="renderUniformRegisterForm" class="w-full md:w-96 border p-1.5 rounded text-xs bg-white"><option value="">-- Chọn kỳ --</option></select>
         </div>
         <div id="uniformRegisterFormBody"></div>
+        <p id="uniformSeeAllRegs" class="hidden text-xs text-gray-700">Bảng dưới chỉ có đăng ký của đơn vị anh/chị. <button type="button" data-op="goUniformRegLog" class="text-teal-800 font-semibold underline">Xem đăng ký của tất cả siêu thị</button></p>
         <div class="pt-2 border-t">
           <div class="flex items-center justify-between gap-2 flex-wrap mb-2">
             <h4 class="font-bold text-sm text-gray-700">Đăng ký của siêu thị tôi (mọi kỳ)</h4>
@@ -649,11 +675,26 @@
         <div id="uniformReconcileBody" class="space-y-3"></div>
       </div>
 
+      <!-- Lịch sử đăng ký, phân bổ, xác nhận nhận của mọi siêu thị (v33.69, Hành Chính) -->
+      <div id="uniformRegLogWrap" data-pane="REGLOG" class="hidden bg-slate-50 p-4 rounded border border-slate-200 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2"><h3 class="font-bold text-gray-800 text-base">📜 Lịch Sử Đăng Ký & Phân Bổ</h3><button type="button" data-op="exportUniformRegLog" class="bg-emerald-600 text-white px-4 py-1.5 rounded text-xs font-bold hover:bg-emerald-700">📥 Xuất Excel</button></div>
+        <div class="flex flex-wrap items-end gap-2 text-xs">
+          <label class="font-semibold text-gray-700">Kỳ<select id="uniformRegLogPeriod" data-op-change="filterUniformRegLog" class="block border p-1.5 rounded mt-1 font-normal bg-white w-full sm:w-72"></select></label>
+          <div><label for="uniformRegLogStore" class="font-semibold text-gray-700">Siêu thị</label><div><input id="uniformRegLogStore" data-sdd-list="uniformRegLogStoreList" autocomplete="off" data-op-input="filterUniformRegLog" placeholder="Trống = tất cả" class="border p-1.5 rounded mt-1 bg-white"><div id="uniformRegLogStoreList" class="hidden sdd-dropdown" data-sdd-dropdown></div></div></div>
+          <label class="font-semibold text-gray-700">Trạng thái<select id="uniformRegLogStatus" data-op-change="filterUniformRegLog" class="border p-1.5 rounded mt-1 font-normal bg-white block"><option value="">Tất cả</option><option value="SUBMITTED">Chờ phân bổ</option><option value="ALLOCATED">Chờ siêu thị xác nhận nhận</option><option value="RECEIVED">Đã nhận</option><option value="ISSUE">Có hàng thiếu, hỏng</option></select></label>
+          <label class="font-semibold text-gray-700">Đăng ký từ ngày<input type="date" id="uniformRegLogFrom" data-op-change="filterUniformRegLog" class="border p-1.5 rounded mt-1 font-normal bg-white block"></label>
+          <label class="font-semibold text-gray-700">Đến ngày<input type="date" id="uniformRegLogTo" data-op-change="filterUniformRegLog" class="border p-1.5 rounded mt-1 font-normal bg-white block"></label>
+          <button type="button" data-op="clearUniformRegLog" class="border px-3 py-1.5 rounded font-bold bg-white hover:bg-gray-50">Bỏ lọc</button>
+        </div>
+        <div id="uniformRegLogBody" class="space-y-2"></div>
+      </div>
+
       <!-- E) Phân Bổ Của Siêu Thị Tôi — Xác Nhận Nhận (uniformStoreManage) -->
       <div id="uniformReceiveWrap" data-pane="RECEIVE" class="hidden bg-slate-50 p-4 rounded border border-slate-200 space-y-3">
         <h3 class="font-bold text-gray-800 text-base flex items-center gap-2">📦 Phân Bổ — Xác Nhận Nhận</h3>
         <div id="uniformNoReceivePendingNote" class="hidden text-xs text-gray-500 italic bg-white p-3 rounded border">Không có đợt phân bổ nào đang chờ xác nhận nhận.</div>
         <div id="uniformReceiveListWrap" class="space-y-2"></div>
+        <p id="uniformSeeAllGets" class="hidden text-xs text-gray-700">Ở đây chỉ có hàng của đơn vị anh/chị. <button type="button" data-op="goUniformRegLog" class="text-teal-800 font-semibold underline">Xem phân bổ, xác nhận nhận của tất cả siêu thị</button></p>
       </div>
 
     </div>

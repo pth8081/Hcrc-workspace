@@ -15836,6 +15836,15 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.69 — Đồng Phục: Hành Chính xem lịch sử phân bổ và tình hình mọi siêu thị
+
+- **📜 Lịch Sử Phân Bổ** (tab con mới ở Đăng Ký & Phân Bổ, cần quyền Hành Chính đồng phục): mỗi phiếu một dòng, có người và giờ đăng ký, phân bổ, siêu thị xác nhận nhận, số đăng ký, số cấp, số nhận tốt. Bấm vào kỳ để xem từng mặt hàng, kể cả hỏng, thiếu. Lọc theo kỳ, siêu thị, trạng thái, ngày đăng ký; in phiếu; xuất Excel. Phiếu cũ hiện ngay.
+- **📈 Tổng Quan → Tình hình từng siêu thị**: đăng ký, phân bổ, nhận theo kỳ đang chọn, tồn kho, phiếu cấp và thu hồi, số phiếu chờ nhân viên xác nhận. Bấm ô tiến độ phía trên để lọc bảng. Bấm tên hoặc số để mở phiếu.
+- **✅ Xác Nhận / Cấp Phát**: Đang Giữ và Hỏng / Thu Hồi trước chỉ hiện đơn vị mình, nay Hành Chính xem mọi siêu thị và lọc theo siêu thị; Lịch Sử Cấp Phát và Hỏng / Thu Hồi lọc được phiếu chờ xác nhận. Quản lý đồng phục chỉ xem: nút Cấp, Thu Hồi, Báo Hỏng, Xác nhận hộ chỉ có ở giám đốc siêu thị, cửa hàng trưởng được cấp quyền "Đồng Phục — Giám Đốc Siêu Thị", và chỉ cho siêu thị mình.
+- Kỳ Đăng Ký: bấm "N siêu thị đã đăng ký" để mở lịch sử của kỳ đó.
+- Giám đốc siêu thị vẫn chỉ thấy siêu thị mình.
+- **Triển khai**: chép code, `pm2 restart`. Không SQL, không `.env`.
+
 ## v33.68 — Giám đốc tự xác nhận khi thu hồi đồng phục
 
 - **+ Thu Hồi Đồng Phục** có ô **Giám đốc tự xác nhận, không cần nhân viên xác nhận**. Tích vào thì phiếu xong ngay, không chờ nhân viên. Không tích thì vẫn chờ nhân viên xác nhận như trước.
