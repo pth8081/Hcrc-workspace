@@ -303,8 +303,8 @@ function setNoMoreAllocation(user, period, registrationsOfPeriod, body) {
   if (!depts.length) throw new HttpError(400, 'Vui lòng chọn ít nhất một siêu thị');
   const has = new Set((resume ? old : openShortfall(period, registrationsOfPeriod)).map(x => x.dept)), wrong = depts.find(d => !has.has(d));
   if (wrong) throw new HttpError(409, `${wrong} ${resume ? 'chưa được chốt không phân bổ thêm' : 'không còn thiếu hàng'}. Vui lòng bấm Làm Mới.`);
-  const lines = [...old.filter(x => !depts.includes(x.dept)), ...(resume ? [] : shortfallOf(registrationsOfPeriod).filter(x => depts.includes(x.dept)).map(x => ({ dept: x.dept, name: x.name, size: x.size, qty: x.missing })))];
-  period.noMore = lines.length ? { lines, note: resume ? period.noMore.note : note, by: user.username, byName: user.name, at: nowVN() } : null;
+  const lines = [...old.filter(x => !depts.includes(x.dept)), ...(resume ? [] : shortfallOf(registrationsOfPeriod).filter(x => depts.includes(x.dept)).map(x => ({ dept: x.dept, name: x.name, size: x.size, qty: x.missing, note, by: user.username, byName: user.name, at: nowVN() })))]; // lý do, người chốt ghi theo từng siêu thị
+  period.noMore = lines.length ? { lines } : null;
   keepHistory(period, user, resume ? 'RESUME_MORE' : 'STOP_MORE', { depts, ...(note && { note }) });
   return period;
 }
