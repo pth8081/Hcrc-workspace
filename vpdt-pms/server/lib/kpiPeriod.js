@@ -1,6 +1,6 @@
 // lib/kpiPeriod.js — Kỳ KPI theo tháng (v33.09), Nhân Sự tạo riêng cho Khối HO và Khối Siêu Thị. Hàm thuần, danh sách lưu ở AppData[CONFIG_KEY].
 // DRAFT (đang chuẩn bị) → OPEN (nhân viên và quản lý làm việc được) → LOCKED (chỉ xem). Nhân Sự mở lại được.
-// Mỗi kỳ giữ bản riêng: flow (ai đánh giá ai) từ lúc tạo; forms, grades, codes (mẫu tiêu chuẩn, mốc xếp loại, bảng mã nhật ký) từ lúc xác nhận mở. Sửa cấu hình chung hay kỳ khác không ảnh hưởng.
+// Mỗi kỳ giữ bản riêng: flow (ai đánh giá ai) từ lúc tạo; forms, grades, codes, eligibility (mẫu tiêu chuẩn, mốc xếp loại, bảng mã nhật ký, điều kiện vào KPI) từ lúc xác nhận mở. Sửa cấu hình chung hay kỳ khác không ảnh hưởng.
 const { HttpError } = require('./httpErrors');
 const flow = require('./attendanceFlow');
 const { isDay } = require('./kpiReview');
@@ -62,7 +62,9 @@ const update = (saved, month, block, input, liveFlow, user, at, known = new Set(
   return mark({ ...p, ...cleanDates(input), ...(input?.depts === undefined ? {} : cleanScope(input.depts, block, new Set([...known, ...(p.depts || [])]))), ...(input?.from ? copyFlow(saved, block, String(input.from), liveFlow) : {}) }, user, 'UPDATE', at);
 });
 // config: cấu hình chung lúc này (lib/kpiReview.js resolveConfig).
-const open = (saved, month, block, config, user, at) => change(saved, month, block, (p) => { if (p.status !== 'DRAFT') throw new HttpError(409, 'Kỳ này đã mở rồi'); return mark({ ...p, status: 'OPEN', forms: config.forms, grades: config.grades, codes: config.codes }, user, 'OPEN', at); });
+const open = (saved, month, block, config, user, at) => change(saved, month, block, (p) => { if (p.status !== 'DRAFT') throw new HttpError(409, 'Kỳ này đã mở rồi'); return mark({ ...p, status: 'OPEN', forms: config.forms, grades: config.grades, codes: config.codes, eligibility: config.eligibility }, user, 'OPEN', at); });
+// Kỳ đã mở vẫn đổi được điều kiện vào KPI theo cấu hình hiện tại; người đã gửi kế hoạch hay phiếu không bị ảnh hưởng.
+const setRule = (saved, month, block, rule, user, at) => change(saved, month, block, (p) => { if (p.status !== 'OPEN') throw new HttpError(409, p.status === 'LOCKED' ? 'Kỳ này đã khoá, muốn sửa thì mở lại trước' : 'Kỳ chưa mở luôn theo điều kiện đang cấu hình'); return mark({ ...p, eligibility: rule }, user, 'RULE', at); });
 const lock = (saved, month, block, user, at) => change(saved, month, block, (p) => { if (p.status !== 'OPEN') throw new HttpError(409, 'Kỳ này không ở trạng thái đang mở'); return mark({ ...p, status: 'LOCKED' }, user, 'LOCK', at); });
 const reopen = (saved, month, block, user, at) => change(saved, month, block, (p) => { if (p.status !== 'LOCKED') throw new HttpError(409, 'Kỳ này không ở trạng thái đã khoá'); return mark({ ...p, status: 'OPEN' }, user, 'REOPEN', at); });
 function remove(saved, month, block) { const p = must(saved, month, block); if (p.status !== 'DRAFT') throw new HttpError(409, 'Kỳ đã mở thì không xoá được'); return listOf(saved).filter(x => x !== p); }
@@ -80,4 +82,4 @@ function changedRules(config, base) {
 const renameIn = (saved, field, from, to, side) => listOf(saved).map(p => ({ ...p, flow: flow.renameInConfig(p.flow, field, from, to, side), ...(field === 'dept' && p.depts ? { depts: [...new Set(p.depts.flatMap(d => (d === from ? (to ? [to] : []) : [d])))] } : {}), ...(field === 'jobTitle' && p.forms ? { forms: p.forms.map(f => ({ ...f, titles: [...new Set((f.titles || []).map(t => (flow.norm(t) === flow.norm(from) ? to : t)))] })) } : {}) }));
 const view = ({ flow: _f, forms: _m, grades: _g, codes: _c, log, ...p }) => ({ ...p, name: BLOCKS[p.block], openedBy: (log || []).filter(l => l.action === 'OPEN').at(-1)?.name || '' });
 
-module.exports = { CONFIG_KEY, LIVE, BLOCKS, blockOf, listOf, keyOf, find, must, nameOf, covers, sameScope, scopeText, assertOpen, cleanDates, create, update, open, lock, reopen, remove, setFlow, changedRules, renameIn, view, vnMonth };
+module.exports = { CONFIG_KEY, LIVE, BLOCKS, blockOf, listOf, keyOf, find, must, nameOf, covers, sameScope, scopeText, assertOpen, cleanDates, create, update, open, lock, reopen, remove, setFlow, setRule, changedRules, renameIn, view, vnMonth };

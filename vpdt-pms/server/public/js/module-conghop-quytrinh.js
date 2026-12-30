@@ -120,7 +120,7 @@ function renderHacFlowRules() {
   const m = hacFlowCur().data.missing, total = m.reduce((s, g) => s + g.people.length, 0);
   hacFlowEl('MissingNote').textContent = total ? `${total} người. ${hacFlowCur().missing}` : hacFlowCur().complete;
   hacFlowEl('HrNote').textContent = hacFlowCur().hrNote(hacFlowCur().data.hrNames);
-  hacFlowEl('Tabs').parentElement.querySelectorAll('[data-op=openHacFlowRule]').forEach(b => { b.classList.toggle('hidden', !hacFlowCur().data.canEdit); });
+  hacFlowEl('Tabs').parentElement.querySelectorAll('[data-op=openHacFlowRule]').forEach(b => { b.classList.toggle('hidden', !hacFlowCur().data.canEdit); }); hacFlowEl('Tabs').parentElement.querySelectorAll('[data-flow-edit]').forEach(b => { b.classList.toggle('hidden', !hacFlowCur().data.canEdit); });
   hacFlowEl('Missing').innerHTML = m.map((g, i) => `<tr class="border-b"><td class="p-2 font-semibold">${escapeHtml(g.dept || '(chưa có đơn vị)')}</td><td class="p-2">${g.people.length}</td><td class="p-2">${escapeHtml(g.reason)}<br><span class="text-gray-600">${escapeHtml(g.people.slice(0, 4).map(p => `${p.name}${p.jobTitle ? ` (${p.jobTitle})` : ''}`).join(', '))}${g.people.length > 4 ? ` và ${g.people.length - 4} người khác` : ''}</span></td><td class="p-2">${hacFlowCur().data.canEdit ? `<button type="button" data-op="fixHacFlowMissing" data-arg0="${i}" class="bg-teal-600 text-white px-2 py-1 rounded font-bold hover:bg-teal-700 whitespace-nowrap">➕ ${hacFlowCur().fix}</button>` : ''}</td></tr>`).join('');
 }
 

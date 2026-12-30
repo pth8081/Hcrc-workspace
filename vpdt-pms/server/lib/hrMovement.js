@@ -117,4 +117,4 @@ function dependentsIn(profile, month) {
   return (profile?.dependents || []).filter(d => (!d.deductionFromMonth || d.deductionFromMonth <= month) && (d.deductionToMonth ? month <= d.deductionToMonth : !d.deductionCutMonth || month < d.deductionCutMonth)).length;
 }
 
-module.exports = { leaverCode, lastLeaveDay, dependentsIn, movements, staysOf, missingOf, isRenewal, withDept, classify, moneyOf, salaryDirection, inRange, dayOf, BLOCKS, UNKNOWN_DEPT };
+module.exports = { closedByCancel, leaverCode, lastLeaveDay, dependentsIn, movements, staysOf, missingOf, isRenewal, withDept, classify, moneyOf, salaryDirection, inRange, dayOf, BLOCKS, UNKNOWN_DEPT };

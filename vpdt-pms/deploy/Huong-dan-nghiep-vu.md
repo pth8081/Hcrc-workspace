@@ -15836,6 +15836,28 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.61 — Tải mẫu, nhập file người đánh giá KPI
+
+- **Đánh Giá KPI → ⚙️ Cấu Hình → Người Đánh Giá Chung**, phần Theo Người của cả Khối Văn Phòng và Siêu Thị, và trong từng Kỳ KPI: thêm **⬇️ Tải Mẫu**, **📤 Nhập File**.
+- **File mẫu** có sẵn mọi nhân viên của khối và người đang đánh giá họ. Điền mã nhân viên của người đánh giá vào Cấp 1, Cấp 2... Nhiều người một cấp thì cách nhau dấu chấm phẩy. Ghi được theo chức danh, ví dụ "Chức danh: Tổng Giám đốc @ Ban Tổng Giám đốc". Tab Hướng dẫn và Danh mục có trong file.
+- **Để trống** thì giữ nguyên người đó. Ghi **Xoá** ở Cấp 1 thì bỏ dòng riêng, trở về theo chức danh hoặc phòng.
+- **Xem trước rồi mới lưu.** Dòng lỗi được báo rõ và bỏ qua, dòng đúng vẫn lưu. Người khác đã đổi một dòng sau khi tải mẫu thì dòng đó báo lỗi, không ghi đè. Không xoá cột trong file mẫu.
+- **Nhập khi phiếu đang chấm dở** (trong kỳ đang mở): bỏ, chèn hay đổi thứ tự cấp thì những người đó được đánh giá lại từ chỗ thay đổi, không ai bị bỏ qua. Cả nhóm cùng thêm cấp cuối hoặc thay người tại chỗ thì giữ các cấp đã chấm; tách riêng một người khỏi nhóm thì người đó được chấm lại từ cấp 1.
+- **Thứ tự xét** không đổi: theo người, rồi theo chức danh, cuối cùng theo phòng hoặc siêu thị. Ai có người đánh giá riêng thì tự ra khỏi danh sách của trưởng phòng.
+- **Triển khai**: copy code, `pm2 restart`. Không cần SQL mới, không đổi `.env`. Nhắc người cấu hình tải lại trang.
+
+## v33.60 — Điều kiện vào đánh giá KPI
+
+- **Đánh Giá KPI → ⚙️ Cấu Hình → Điều Kiện Vào KPI**: chỉ đánh giá nhân viên đã qua thử việc. Mặc định đủ 2 tháng từ ngày vào làm, bắt đầu từ tháng trọn vẹn đầu tiên. Ví dụ vào làm 10/10/2026, đủ 2 tháng ngày 10/12/2026, đánh giá từ kỳ 01/2027. Số tháng, cách tính tháng bắt đầu và cách xử lý khi thiếu ngày vào làm đều đổi được. Quyền sửa: KPI: Quản Lý hoặc KPI: Cấu Hình.
+- **Ký hợp đồng chính thức sớm** (Xác định thời hạn, Vô thời hạn) thì vào KPI sớm, tính từ ngày bắt đầu hợp đồng.
+- **Ngày vào làm** lấy theo thứ tự: Ngày vào HCRC trên hồ sơ, hợp đồng đầu tiên, Ngày bắt đầu của Onboarding. Nghỉ rồi vào lại thì tính lần vào sau. Không có ngày nào thì vẫn đánh giá, kèm cảnh báo.
+- **Ai chưa đủ điều kiện và vì sao**: xem ở màn cấu hình theo từng tháng (xuất được Excel), ở bước mở kỳ, và ở màn Quản Lý của từng trưởng phòng. Gồm cả người vướng hồ sơ: tài khoản chưa gắn hồ sơ, hồ sơ còn nháp, đang tạm nghỉ. Nhân viên chưa đủ điều kiện mở phiếu thì thấy lý do.
+- **Kỳ đang mở** từ trước bản này không có điều kiện, mọi người làm tiếp như cũ. Muốn áp dụng thì vào kỳ, bấm 🔄 Dùng Điều Kiện Hiện Tại Cho Kỳ Này. Ai đã gửi kế hoạch hoặc phiếu thì vẫn đánh giá tới cùng.
+- **Lương KPI**: người chưa đủ điều kiện của kỳ thì không bị trừ và không bị báo thiếu phiếu.
+- **Tạo kỳ KPI** hiện đủ mọi phòng, siêu thị trong danh mục, kể cả nơi chưa có ai vào danh sách.
+- **Dải tiến độ trên phiếu** ghi tên người đã đánh giá thật, không phải người đang giữ chức danh.
+- **Triển khai**: copy code, `pm2 restart`. Không cần SQL mới, không đổi `.env`. Trước khi mở kỳ mới, Nhân Sự vào Điều Kiện Vào KPI xem lại số tháng và danh sách.
+
 ## v33.59 — Người đánh giá KPI, người duyệt công phép theo chức danh ở phòng khác
 
 - **Trước đây** chọn theo chức danh thì chỉ tìm người trong cùng phòng với nhân viên, nên Trưởng phòng do Tổng Giám Đốc đánh giá bị báo "chưa có ai".

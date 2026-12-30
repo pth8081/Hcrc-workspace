@@ -18,7 +18,7 @@ function sheetOf(name, note, head, rows) {
 const codesWorkbook = (codes) => sheetOf('Bảng mã nhật ký', 'Sửa, thêm dòng rồi Nhập File. Nhóm A đến E là nhóm tiêu chuẩn. Tỷ lệ ghi số, ví dụ 40 là 40%. Mã bỏ khỏi file vẫn được giữ; muốn bỏ hẳn thì xoá trên màn hình.', [['Mã', 10], ['Nhóm', 8], ['Nội dung sự kiện', 90], ['Trừ / Cộng', 12], ['Từ (%)', 9], ['Đến (%)', 9]], codes.map(c => [c.code, 'ABCDE'[c.group - 1], c.name, c.sign < 0 ? 'Trừ' : 'Cộng', c.min, c.max]));
 const criteriaWorkbook = (form) => sheetOf('Tiêu chuẩn đánh giá', `Mẫu: ${form.name}. Tổng điểm chuẩn phải đủ 100. Nhóm mã A đến E: mã nhật ký nhóm đó trừ, cộng vào tiêu chuẩn này; để trống nếu không gắn.`, [['TT', 6], ['Tiêu chuẩn', 70], ['Điểm chuẩn (%)', 16], ['Nhóm mã nhật ký', 18]], form.criteria.map((c, i) => [i + 1, c.name, c.weight, c.group ? 'ABCDE'[c.group - 1] : '']));
 
-async function readSheets(buffer) { const sheets = new Map(); let n = 0; await streamAllSheetsRows(buffer, (name, cells, line) => { if (++n > MAX_ROWS) throw new HttpError(400, `File quá dài, tối đa ${MAX_ROWS} dòng`); if (!sheets.has(name)) sheets.set(name, []); sheets.get(name).push([line, [...cells]]); }, { raw: true, percentText: true }); return [...sheets.values()]; }
+async function readSheets(buffer, max = MAX_ROWS) { const sheets = new Map(); let n = 0; await streamAllSheetsRows(buffer, (name, cells, line) => { if (++n > max) throw new HttpError(400, `File quá dài, tối đa ${max} dòng`); if (!sheets.has(name)) sheets.set(name, []); sheets.get(name).push([line, [...cells]]); }, { raw: true, percentText: true }); return [...sheets.values()]; }
 // 40, "40%"; ô định dạng phần trăm đã thành chữ "40%" từ lúc đọc file.
 function percentOf(v) { const raw = cellRaw(v); if (typeof raw === 'number') return round1(raw); const s = plain(v).replace(/\s/g, ''); return s && Number.isFinite(Number(s.replace('%', '').replace(',', '.'))) ? round1(Number(s.replace('%', '').replace(',', '.'))) : null; }
 const groupOf = (t) => { const i = 'ABCDE'.indexOf(String(t).trim().toUpperCase()); return i >= 0 && String(t).trim().length === 1 ? i + 1 : null; };
@@ -57,4 +57,4 @@ async function parseCriteria(buffer) {
   }
   throw new HttpError(400, 'Không thấy bảng tiêu chuẩn trong file. Hãy bấm Xuất File, sửa rồi nhập lại; hoặc dùng phiếu "Bản kế hoạch và đánh giá thực hiện công việc" của công ty');
 }
-module.exports = { codesWorkbook, criteriaWorkbook, parseCodes, parseCriteria, GROUPS };
+module.exports = { sheetOf, readSheets, plain, codesWorkbook, criteriaWorkbook, parseCodes, parseCriteria, GROUPS };
