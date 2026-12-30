@@ -114,8 +114,24 @@ const DEPT_FIELD_COLLECTIONS = [
   // mất" khỏi màn hình nhân viên siêu thị (tên cũ không còn khớp user.dept mới).
   { collection: 'shelfLocations', fields: ['dept'] },
   { collection: 'shelfRecords', fields: ['dept'] },
-  { collection: 'shelfStockThresholds', fields: ['dept'] }
+  { collection: 'shelfStockThresholds', fields: ['dept'] },
+  // Kiểm Kê (v33.72). Quầy kệ và kỳ đổi trước, vì số đếm, xác nhận mới lấy tên siêu thị từ quầy kệ; số đếm đổi sau cùng, theo lô (bảng lớn, đang quét liên tục).
+  // lock: đúng khoá mà màn hình dùng khi ghi. loose: so tên như Kiểm Kê đang so (bỏ khác biệt khoảng trắng, dạng Unicode).
+  { collection: 'kiemKeShelfLocations', fields: ['dept'], loose: true, lock: (from) => `kiemke_shelf_location:${from}` },
+  { collection: 'stocktakeSessions', fields: ['dept'], loose: true, lock: () => 'stocktake_sessions_write' },
+  { collection: 'stocktakeUserAccess', fields: ['dept'], loose: true, lock: () => 'stocktake_user_access_write' },
+  { collection: 'stocktakeShelfConfirmations', fields: ['dept'], loose: true },
+  { collection: 'stocktakeShelfGomMaConfirmations', fields: ['dept'], loose: true },
+  { collection: 'stocktakeShelfKiemSoatConfirmations', fields: ['dept'], loose: true },
+  { collection: 'stocktakeCounts', fields: ['dept'], loose: true, batch: 200 }
 ];
+async function renameDeptField({ collection, fields, loose, lock, batch }, oldValue, newValue) {
+  const same = loose ? require('./stocktakeEngine').sameDept : undefined, opts = { ...(lock && { lock: lock(oldValue) }), ...(batch && { batch, where: { col: 'Dept', value: oldValue } }) };
+  return renameFieldValueInCollection(collection, (item) => renameSimpleFields(item, fields, oldValue, newValue, same), opts);
+}
+const STOCKTAKE_COLLECTIONS = DEPT_FIELD_COLLECTIONS.filter(c => c.loose);
+// Dùng cho scripts/fix-stocktake-old-store-names.js. Trả { collection: số dòng đã đổi }.
+async function renameDeptInStocktake(oldValue, newValue) { const done = {}; for (const c of STOCKTAKE_COLLECTIONS) done[c.collection] = await renameDeptField(c, oldValue, newValue); return done; }
 
 // *DeptWorkflows: nhiều map cấu hình duyệt theo BƯỚC/PHÒNG BAN nằm rải rác ở AppData, mỗi map khoá
 // theo ĐÚNG TÊN phòng ban/siêu thị (dạng {[dept]: <cấu hình bước duyệt>}, xem lib/workflowEngine.js) —
@@ -426,11 +442,11 @@ async function cascadeUserPermsDepts(oldValue, newValue) {
   }));
 }
 
-function renameSimpleFields(item, fields, oldValue, newValue) {
+function renameSimpleFields(item, fields, oldValue, newValue, same = (a, b) => a === b) {
   let changed = false;
   const next = { ...item };
   for (const f of fields) {
-    if (next[f] === oldValue) { next[f] = newValue; changed = true; }
+    if (same(next[f], oldValue) && next[f] !== newValue) { next[f] = newValue; changed = true; }
   }
   return changed ? next : item;
 }
@@ -726,9 +742,7 @@ async function cascadeStoreRename(oldValue, newValue) {
   await cascadeWorkflowParticipatingDepts(oldValue, newValue);
   await cascadeVppParticipatingDepts(oldValue, newValue);
   await cascadePositionPairs('dept', oldValue, newValue);
-  for (const { collection, fields } of DEPT_FIELD_COLLECTIONS) {
-    await renameFieldValueInCollection(collection, (item) => renameSimpleFields(item, fields, oldValue, newValue));
-  }
+  for (const c of DEPT_FIELD_COLLECTIONS) await renameDeptField(c, oldValue, newValue);
   await renameFieldValueInCollection('uniformPeriods', (item) => renameUniformPeriodAllocations(item, oldValue, newValue));
   await renameFieldValueInCollection('uniformRegPeriods', (item) => renameUniformRegPeriodDepts(item, oldValue, newValue));
   await renameFieldValueInCollection('reportPeriods', (item) => renameDeptScopeDepts(item, oldValue, newValue));
@@ -1771,7 +1785,7 @@ async function cascadeEmployeeCodeRename(oldCode, newCode) {
 // không đi qua CATALOG_HANDLERS/renameCatalogEntry() ở trên được (route riêng tự cập nhật mảng lồng
 // trong positionTypes[].locations/jobTitles, chỉ cần chạy PHẦN CASCADE ở đây).
 module.exports = {
-  renameUniformPeriodAllocations, renameUniformRegPeriodDepts,
+  renameUniformPeriodAllocations, renameUniformRegPeriodDepts, renameDeptInStocktake, STOCKTAKE_COLLECTIONS,
   renameCatalogEntry, cascadeMeetingRoomRename, diffMeetingRoomRenames, cascadeStoreRename, cascadeCustomPosTypeJobTitleRename,
   cascadeNganhHangCodeRename, diffNganhHangCatalogRenames,
   cascadeSubmissionTypeRename, diffSubmissionTypeCatalogRenames,

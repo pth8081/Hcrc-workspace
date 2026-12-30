@@ -79,5 +79,5 @@ async function main(argv = process.argv.slice(2), log = console.log) {
   const file = path.resolve(`uniform-doi-ten-${new Date().toISOString().replace(/[:.]/g, '-')}.json`); fs.writeFileSync(file, JSON.stringify({ from, to, ids }, null, 1)); log(`Đã lưu file hoàn tác: ${file}`); // lưu trước khi ghi
   report(log, 'Đã đổi', ids, await apply(ids, from, to)); return file;
 }
-module.exports = { main, findOld, suggest, plan };
+module.exports = { main, findOld, suggest, plan, renameLog };
 if (require.main === module) main().then(() => process.exit(0), err => { console.error('⛔', err.message); process.exit(1); });

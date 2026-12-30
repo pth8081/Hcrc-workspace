@@ -1650,7 +1650,33 @@ async function getAllForCollection(collection) {
 // được vì đây là thao tác ADMIN, không thường xuyên, không cần tối ưu tương tranh cao như các route
 // nghiệp vụ hàng ngày khác.
 // opts.where { col, value }: chỉ đọc + khoá các dòng khớp cột này (bảng quá lớn để đọc hết).
+// opts.lock: tên khoá mà luồng ghi thường ngày của collection đó đang dùng, để hai bên không ghi đè nhau (v33.72).
+// opts.batch (kèm where, dbo.* lớn đang được ghi liên tục, ví dụ StocktakeCounts): mỗi lô một giao dịch ngắn, chỉ khoá các dòng trong lô. Lỗi giữa chừng thì
+// các lô trước đã đổi, chạy lại sẽ đổi nốt. Chỉ cập nhật Payload và đúng cột where.col.
+async function renameInBatches(collection, mutateFn, { where, batch }) {
+  const cfg = DEDICATED_TABLES[collection], table = dedicatedTableName(collection), col = cfg.columns[where.col], pool = await getPool();
+  let last = 0, changed = 0;
+  for (;;) {
+    const tx = new sql.Transaction(pool); await tx.begin();
+    try {
+      const read = new sql.Request(tx); read.input('whereValue', col.sqlType(), where.value); read.input('last', sql.BigInt, last); read.input('take', sql.Int, batch);
+      const rows = (await read.query(`SELECT TOP (@take) Id, Payload, NULL AS Code FROM ${table} WITH (UPDLOCK, ROWLOCK) WHERE ${where.col} = @whereValue AND Id > @last ORDER BY Id`)).recordset;
+      const next = rows.map(r => { const item = toRecord(r), to = mutateFn(item); return to === item ? null : { id: r.Id, to }; }).filter(Boolean);
+      if (next.length) {
+        const write = new sql.Request(tx);
+        next.forEach(({ id, to }, i) => { write.input(`i${i}`, sql.BigInt, id); write.input(`p${i}`, sql.NVarChar(sql.MAX), JSON.stringify(to)); write.input(`c${i}`, col.sqlType(), col.extract(to)); });
+        await write.query(`UPDATE t SET t.Payload = v.Payload, t.${where.col} = v.NewValue FROM ${table} AS t INNER JOIN (VALUES ${next.map((_, i) => `(@i${i}, @p${i}, @c${i})`).join(', ')}) AS v(Id, Payload, NewValue) ON t.Id = v.Id`);
+      }
+      await tx.commit(); changed += next.length;
+      if (rows.length < batch) break; last = rows[rows.length - 1].Id; // đi theo Id nên không đọc lại dòng cũ, kể cả khi tên mới chỉ khác chữ hoa, thường
+    } catch (err) { await tx.rollback().catch(() => {}); if (changed) invalidateCollectionCache(collection); throw err; }
+  }
+  if (changed) invalidateCollectionCache(collection);
+  return changed;
+}
 async function renameFieldValueInCollection(collection, mutateFn, opts = {}) {
+  if (opts.lock) return withAppLock(opts.lock, () => renameFieldValueInCollection(collection, mutateFn, { ...opts, lock: undefined }), { timeoutMs: 30000 });
+  if (opts.batch && opts.where && DEDICATED_TABLES[collection]) return renameInBatches(collection, mutateFn, opts);
   if (DEDICATED_TABLES[collection]) {
     const cfg = DEDICATED_TABLES[collection];
     const table = dedicatedTableName(collection);
