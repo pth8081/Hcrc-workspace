@@ -3,6 +3,7 @@
 'use strict';
 process.env.EMAIL_ENCRYPTION_KEY ||= 'a'.repeat(64);
 const assert = require('assert'), http = require('http'), express = require('express');
+require('../lib/ephemeralStore').consumeToken = async () => null; // chưa ai xác thực
 const RealDate = Date, NOW = new RealDate(2027, 2, 15, 10, 0).getTime();
 global.Date = class extends RealDate { constructor(...a) { super(...(a.length ? a : [NOW])); } static now() { return NOW; } };
 const SD = 'Siêu thị Sài Đồng', CB = 'Cửa hàng Chợ Bưởi';
@@ -211,6 +212,35 @@ const test = async (n, fn) => {
   await test('Hai khối trùng tên chức danh: đổi tên ở danh mục Văn Phòng không đụng dòng của Siêu Thị và ngược lại', async () => {
     const lv = [{ id: 'q', titles: [], usernames: ['gd'] }]; appData.attendanceFlow.titleRules = [{ id: 1, side: 'STORE', jobTitles: ['Nhân viên'], depts: [], levels: lv }, { id: 2, side: 'HO', jobTitles: ['Nhân viên'], depts: [], levels: lv }];
     const names = (s) => flow.renameInConfig(appData.attendanceFlow, 'jobTitle', 'Nhân viên', 'Chuyên viên', s).titleRules.map(r => r.jobTitles.join()); assert.deepStrictEqual([names('HO'), names('STORE'), names()], [['Nhân viên', 'Chuyên viên'], ['Chuyên viên', 'Nhân viên'], ['Chuyên viên', 'Chuyên viên']]);
+  });
+  // ===== v33.74 =====
+  const bulk = (u, items) => api(u, 'POST', '/records/leaveRequests/approve-bulk', { items }), seen = (...rs) => rs.map(r => ({ id: r.id, seen: String(lr(r.id).updatedAt || lr(r.id).createdAt) }));
+  await test('Duyệt nhiều đơn nghỉ: quản lý chuyển Nhân Sự, Nhân Sự duyệt xong mới trừ phép; bước sau chỉ nhận một thông báo; nhân viên nhận từng thông báo', async () => {
+    const a = await leave('nv', '2027-03-22'), b = await leave('nv', '2027-03-24'), c = await leave('pp', '2027-03-23'); notes.length = 0; const one = await bulk('tp', [...seen(a, b, c), ...seen(a)]);
+    assert.deepStrictEqual([one.status, one.body.items.map(x => [x.id, x.nextStep, x.error])], [200, [a, b, c].map(r => [r.id, true, undefined])]); assert.deepStrictEqual(notes.map(n => n.join('|')).sort(), ['hr2|3 đơn nghỉ cần bạn duyệt', 'hr|3 đơn nghỉ cần bạn duyệt']); assert.strictEqual(used('nv'), 0);
+    notes.length = 0; const two = await bulk('hr', seen(a, b, c)); assert.deepStrictEqual(two.body.items.map(x => x.item.status), ['APPROVED', 'APPROVED', 'APPROVED']); assert.deepStrictEqual([used('nv'), used('pp')], [2, 1]); assert.deepStrictEqual(notes.map(n => n[0]).sort(), ['nv', 'nv', 'pp']);
+  });
+  await test('Duyệt nhiều đơn nghỉ: đơn không phải lượt mình, duyệt thay, đơn đã đổi, đang chờ bổ sung, số ngày lệch thì bỏ qua và báo; đơn khác vẫn xong', async () => {
+    const a = await leave('nv', '2027-03-22'), b = await leave('pp', '2027-03-23'), k = await leave('st', '2027-03-24'), q = await leave('nv', '2027-03-25'); await act('tp', q.id, 'request-info', { comment: 'Ai làm thay?' }); const list = [...seen(a), { id: b.id, seen: 'cũ' }, ...seen(k), ...seen(q), { id: 99999, seen: '' }, { id: 'x' }];
+    const r = await bulk('tp', list), err = Object.fromEntries(r.body.items.map(x => [x.id, x.error])); assert.strictEqual(err[a.id], undefined); assert.match(err[b.id], /vừa thay đổi/); assert.match(err[k.id], /không có quyền/); assert.match(err[q.id], /chờ nhân viên bổ sung/); assert.match(err[99999], /Không tìm thấy/); assert.strictEqual(r.body.items.length, 5);
+    assert.match((await bulk('hr', seen(b))).body.items[0].error, /duyệt thay/); assert.strictEqual(lr(b.id).approval.passed.length, 0); lr(a.id).daysCount = 3; assert.match((await bulk('hr', seen(a))).body.items[0].error, /mở riêng/); assert.deepStrictEqual([lr(a.id).status, used('nv')], ['PENDING', 0]);
+    assert.deepStrictEqual([(await bulk('tp', [])).status, (await bulk('tp', Array.from({ length: 51 }, (_, i) => ({ id: i + 1 })))).status, (await bulk('nv', seen(a))).body.items[0].error], [400, 400, 'Bạn không có quyền duyệt đơn nghỉ phép này']);
+    by.tp.perms.approverAuthLevel = 'PASSWORD'; const need = await bulk('tp', seen(b)); delete by.tp.perms.approverAuthLevel; assert.strictEqual(need.status, 403, 'người đặt xác thực trước khi duyệt thì phải xác thực');
+  });
+  await test('Duyệt nhiều đơn làm thêm: đúng lượt mình, đơn không đổi từ lúc xem; đơn lỗi thì bỏ qua', async () => {
+    const reg = (d) => ({ workDate: d, startTime: '18:00', endTime: '20:00', wish: 'PAY', content: 'kiểm kê' }), mk = async (u, d) => (await api(u, 'POST', '/overtime', reg(d))).body.item, go = (u, items) => api(u, 'POST', '/overtime/approve-bulk', { items }); await mk('nv', '2027-03-16'); await mk('pp', '2027-03-16'); await mk('nv', '2027-03-17');
+    const rows = (await api('tp', 'GET', '/overtime/pending')).body.rows; assert.strictEqual(rows.length, 3); assert(rows.every(r => /^[0-9a-f]{16}$/.test(r.stamp))); table.rows.find(r => r.id === rows[2].id).content = 'nội dung khác'; const r = await go('tp', rows.map(x => ({ id: x.id, seen: x.stamp })));
+    assert.deepStrictEqual([r.status, r.body.items.map(x => x.status || x.error)], [200, ['APPROVED', 'APPROVED', 'Đơn vừa thay đổi. Vui lòng Làm Mới rồi xem lại']]); assert.match((await go('hr', [{ id: rows[2].id, seen: '' }])).body.items[0].error, /duyệt thay/); assert.match((await go('gd', [{ id: rows[2].id, seen: '' }])).body.items[0].error, /không phải người đang duyệt/); assert.strictEqual((await go('tp', [])).status, 400);
+  });
+  await test('Tải mẫu, nhập file người duyệt: cột Bước, không có cột Nhân Sự; thêm, sửa, bỏ, lỗi; file KPI không nhập nhầm được; chỉ Quản Lý Công/Phép', async () => {
+    const ExcelJS = require('exceljs'), url = (p) => `http://127.0.0.1:${port}/api/attendance-flow/people/${p}`, load = async (side = 'HO', u = 'hr') => { w.user = by[u]; const r = await fetch(url(`export?side=${side}`)); if (r.status !== 200) return r.status; assert(r.headers.get('content-disposition').includes(`NguoiDuyetCongPhep_${side === 'HO' ? 'HO' : 'SieuThi'}`)); const wb = new ExcelJS.Workbook(); await wb.xlsx.load(Buffer.from(await r.arrayBuffer())); return wb; };
+    const row = (wb, u) => { let x; wb.worksheets[0].eachRow(r => { if (String(r.getCell(1).value) === CODE[u]) x = r; }); return x; }, parse = async (wb, side = 'HO') => { w.user = by.hr; const f = new FormData(); f.append('file', new Blob([await wb.xlsx.writeBuffer()]), 'x.xlsx'); const r = await fetch(url(`parse?side=${side}`), { method: 'POST', body: f }); return { status: r.status, ...(await r.json()) }; };
+    assert.strictEqual(await load('HO', 'nv'), 403); const wb = await load(), head = wb.worksheets[0].getRow(3).values.slice(1).map(String); assert.deepStrictEqual(head.slice(4), ['Đang áp dụng', 'Bước 1', 'Bước 2', 'Bước 3', 'Bước 4', 'Bước 5', 'Bước 6', 'Lúc tải mẫu']); assert.strictEqual(wb.worksheets[0].getColumn(12).hidden, true); assert(!row(wb, 'st'), 'không lẫn siêu thị'); assert.match(String(row(wb, 'tp').getCell(6).value), /Nguyễn Hải Nam/);
+    const text = []; wb.worksheets[1].eachRow(r => text.push(r.values.join())); assert(!/đánh giá|Cấp 1|KPI/.test(text.join()), text.join()); assert.strictEqual((await parse(await load())).items.filter(x => x.action !== 'SAME').length, 0, 'không sửa gì thì không đổi gì');
+    row(wb, 'nv').getCell(6).value = `${CODE.tp} Lê Thu Hà`; row(wb, 'nv').getCell(7).value = CODE.gd; row(wb, 'tp').getCell(6).value = 'Xoá'; row(wb, 'pp').getCell(6).value = 'BL9999'; row(wb, 'kt').getCell(6).value = 'Chức danh: Giám đốc phụ trách @ Ban Giám Đốc'; const p = await parse(wb), by2 = Object.fromEntries(p.items.map(x => [x.person?.username || 'lỗi', x]));
+    assert.deepStrictEqual([by2.nv.action, by2.tp.action, by2.kt.action, by2.pp.action], ['ADD', 'DELETE', 'ADD', 'ERROR']); assert.match(by2.nv.next, /^Bước 1: .*Lê Thu Hà → Bước 2: .*Nguyễn Hải Nam$/); assert.match(by2.pp.error, /Bước 1: Không tìm thấy/); assert.strictEqual(appData.attendanceFlow.personRules.length, 1, 'xem trước chưa ghi');
+    const s = await api('hr', 'POST', '/attendance-flow/people/import', { side: 'HO', rows: p.rows.map(r => ({ ...r, hr: CODE.hr })) }); assert.strictEqual(s.status, 200, JSON.stringify(s.body)); assert.deepStrictEqual([chain('nv'), chain('kt'), chain('tp')], ['tp>gd', 'gd', '']); assert(appData.attendanceFlow.personRules.every(r => !r.hr)); assert.strictEqual((await api('nv', 'POST', '/attendance-flow/people/import', { side: 'HO', rows: [] })).status, 403);
+    const kpi = await load(); kpi.worksheets[0].getRow(3).eachCell(c => { c.value = String(c.value).replace('Bước', 'Cấp'); }); assert.match((await parse(kpi)).error, /Không thấy bảng người duyệt/); assert.strictEqual((await load('STORE')).worksheets[0].getRow(3).getCell(6).value, 'Bước 1');
   });
   console.log(`\n==== ${ok}/${ok + bad} scenario(s) passed ====`); server.close(); process.exit(bad ? 1 : 0);
 })();

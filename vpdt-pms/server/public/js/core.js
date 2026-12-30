@@ -15116,7 +15116,7 @@ bindCspDelegation('muaHangSection');
 // đúng cspDispatchOp() chung khi registry riêng không có entry (xem chú thích đầy đủ tại
 // bindOperationDelegation(), module-vanhanh.js), giữ nguyên tác dụng của dòng cũ mà không double-dispatch.
 bindCspDelegation('hacLeaveRequestModal');
-bindCspDelegation('hacFlowModal');
+bindCspDelegation('hacFlowModal'); bindCspDelegation('hacPeopleModal');
 bindCspDelegation('hacLeaveTypeModal');
 bindCspDelegation('hacSwapRequestModal');
 bindCspDelegation('hacOtManualModal');

@@ -52,7 +52,7 @@ function indexOf(users) {
   return ix;
 }
 // opts: nơi khác dùng chung cách khai theo người/phòng/siêu thị (lib/kpiFlow.js) thì đổi ai được tính là người duyệt, ai là Nhân Sự và cách gọi.
-const WORDS = { step: 'Bước', selfReason: 'Là người duyệt của đơn vị, chưa chọn ai duyệt cho mình', goneReason: 'Người duyệt không còn tài khoản', lockedReason: 'Người duyệt đã khoá tài khoản hoặc bị khoá module Công & Phép', levels: 'bước quản lý', needLevel: 'bước duyệt', who: 'người duyệt', selfError: 'không thể tự duyệt phiếu của mình' };
+const WORDS = { step: 'Bước', selfReason: 'Là người duyệt của đơn vị, chưa chọn ai duyệt cho mình', goneReason: 'Người duyệt không còn tài khoản', lockedReason: 'Người duyệt đã khoá tài khoản hoặc bị khoá module Công & Phép', levels: 'bước quản lý', needLevel: 'bước duyệt', who: 'người duyệt', selfError: 'không thể tự duyệt phiếu của mình', file: { step: 'Bước', hr: false, who: 'người duyệt', act: 'duyệt', sheet: 'Người duyệt', none: 'Chưa có quản lý duyệt, chuyển thẳng Nhân Sự', file: 'NguoiDuyetCongPhep', log: 'người duyệt' } }; // file: chữ trong file mẫu Theo Người (lib/flowPeopleFile.js)
 function context(saved, users, opts = {}) { const config = resolveConfig(saved), all = users || []; return { config, users: all, ix: indexOf(all), can: opts.can || canOpenApprove, hr: opts.hr || isHr, words: opts.words || WORDS }; }
 // Có tên trong Quy Trình Duyệt và vào được module là duyệt được, không cần quyền nào khác (v33.28). Người bị khoá tài khoản hoặc khoá module không tính là người duyệt, để đơn không bị treo.
 function canOpenApprove(u) {

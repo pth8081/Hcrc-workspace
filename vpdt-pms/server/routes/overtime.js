@@ -91,8 +91,10 @@ function compExpiry(day, config) {
 }
 
 // Bản gửi về trình duyệt: kèm tên, người duyệt, hệ số dự kiến.
+// Dấu của đơn lúc người duyệt xem: nội dung hay bước duyệt đổi là dấu đổi, duyệt nhiều đơn dựa vào đó để không duyệt bản chưa xem (v33.74).
+const stampOf = (r) => require('crypto').createHash('sha1').update(JSON.stringify([r.workDate, r.startTime, r.endTime, r.breakMinutes, r.wish, r.content, r.status, r.approval?.passed || [], (r.approval?.log || []).length, r.infoRequests || null])).digest('hex').slice(0, 16);
 function view(r, person, c, extra = {}) {
-  return { ...r, name: person?.name || r.employeeCode, dept: person?.dept || r.dept || '', jobTitle: person?.jobTitle || '', managerName: r.status === 'PENDING' ? waitingFor(person, c, r).text : r.managerName || '', ...extra };
+  return { ...r, ...(r.status === 'PENDING' ? { stamp: stampOf(r) } : {}), name: person?.name || r.employeeCode, dept: person?.dept || r.dept || '', jobTitle: person?.jobTitle || '', managerName: r.status === 'PENDING' ? waitingFor(person, c, r).text : r.managerName || '', ...extra };
 }
 function planned(r, person, roster, c) {
   const ctx = ctxOf(person, roster, c), calc = ot.isHolidayShift(r) ? ot.computeHours(r.workDate, ot.holidayShiftWindows(r.workDate, ctx), ctx, c.config, 0, 'HOLIDAY_SHIFT') : ot.computeHours(r.workDate, [ot.rangeOf(r)], ctx, c.config, r.breakMinutes);
@@ -181,23 +183,44 @@ router.post('/:id/decide', requireApprovalGrant(q => q.body?.approve === true), 
   if (!hasModuleAccessServer(req.freshUser, 'hrAttendanceApproveTab')) throw new HttpError(403, 'Bạn không có quyền duyệt đơn làm thêm');
   const approve = req.body?.approve === true, reason = String(req.body?.reason || '').trim().slice(0, 300);
   if (!approve && !reason) throw new HttpError(400, 'Vui lòng nhập lý do từ chối');
-  const c = await loadContext(req);
+  const c = await loadContext(req), { item, person } = await decideOne(req, c, req.params.id, approve, reason);
+  res.json({ ok: true, item: view(item, person, c) });
+}));
+// Duyệt nhiều đơn làm thêm một lần (v33.74), body { items: [{ id, seen }] }. Cùng quy tắc với duyệt từng đơn; đơn lỗi thì bỏ qua và báo ra.
+const MAX_BULK = 50;
+router.post('/approve-bulk', requireApprovalGrant(), wrap('/approve-bulk', async (req, res) => {
+  if (!hasModuleAccessServer(req.freshUser, 'hrAttendanceApproveTab')) throw new HttpError(403, 'Bạn không có quyền duyệt đơn làm thêm');
+  const items = Array.isArray(req.body?.items) ? req.body.items : []; if (!items.length) throw new HttpError(400, 'Chưa chọn đơn nào'); if (items.length > MAX_BULK) throw new HttpError(400, `Mỗi lần duyệt tối đa ${MAX_BULK} đơn`);
+  const c = await loadContext(req), out = [], done = new Set(), tell = new Map();
+  for (const x of items) {
+    const id = Number(x?.id); if (done.has(id)) continue; done.add(id);
+    try { const { item, person } = await decideOne(req, c, id, true, '', { seen: String(x?.seen ?? ''), tell }); out.push({ id, name: person.name, status: item.status }); } catch (err) { if (!(err instanceof HttpError)) console.error('⛔ Làm thêm: lỗi duyệt nhiều đơn —', err.message); out.push({ id, error: err instanceof HttpError ? err.message : 'Lỗi máy chủ, vui lòng thử lại' }); }
+  }
+  for (const [u, names] of tell) await notify([u], names.length > 1 ? `${names.length} đơn làm thêm cần bạn duyệt` : 'Đơn làm thêm cần bạn duyệt', `${names.slice(0, 5).join(', ')}${names.length > 5 ? ` và ${names.length - 5} người khác` : ''}`);
+  res.json({ items: out });
+}));
+// bulk: { seen, tell }: đơn phải đúng bản đã xem, đúng lượt của mình; thông báo cho bước sau gom vào tell.
+async function decideOne(req, c, rawId, approve, reason, bulk) {
   let person;
-  const item = await updateOvertime(parseId(req.params.id), (r) => {
+  const item = await updateOvertime(parseId(rawId), (r) => {
     person = personOf(r.employeeCode, c);
     const act = decideAction(req.freshUser, person, c, r);
     if (!act && r.status === 'PENDING') throw new HttpError(403, 'Bạn không phải người đang duyệt đơn này');
     if (r.status !== 'PENDING') throw new HttpError(409, 'Đơn này không còn chờ duyệt, vui lòng Làm Mới');
+    if (bulk && act.substitute) throw new HttpError(403, 'Đơn đang chờ người khác duyệt. Muốn duyệt thay thì mở riêng đơn này');
+    if (bulk && infoRequest.openOf(r)) throw new HttpError(409, 'Đơn đang chờ nhân viên bổ sung. Muốn duyệt luôn thì mở riêng đơn này');
+    if (bulk && bulk.seen !== stampOf(r)) throw new HttpError(409, 'Đơn vừa thay đổi. Vui lòng Làm Mới rồi xem lại');
     const approval = approve ? flow.passStep(approvalOf(r), req.freshUser, person.user || null, c.flow, attendance.nowVN(), r) : r.approval;
     const base = approve ? infoRequest.settle(r, req.freshUser, attendance.nowVN()) : r;
     if (approve && !act.managersDone) return { ...base, approval };
     return { ...base, ...(approval ? { approval } : {}), status: approve ? 'APPROVED' : 'REJECTED', managerUsername: req.freshUser.username, managerName: req.freshUser.name || req.freshUser.username, managerAt: attendance.nowVN(), rejectReason: approve ? null : reason, rejectedBy: approve ? null : 'MANAGER' };
   });
-  if (item.status === 'PENDING') await notify(waitingFor(person, c, item).usernames, 'Đơn làm thêm cần bạn duyệt', `${person.name}: ${vnDay(item.workDate)}, ${item.startTime} – ${item.endTime}. ${item.content}`);
+  if (item.status === 'PENDING' && bulk) waitingFor(person, c, item).usernames.forEach(u => bulk.tell.set(u, [...(bulk.tell.get(u) || []), person.name]));
+  else if (item.status === 'PENDING') await notify(waitingFor(person, c, item).usernames, 'Đơn làm thêm cần bạn duyệt', `${person.name}: ${vnDay(item.workDate)}, ${item.startTime} – ${item.endTime}. ${item.content}`);
   else await notify([person.username], approve ? 'Đơn làm thêm đã được duyệt' : 'Đơn làm thêm bị từ chối', `Ngày ${vnDay(item.workDate)}, ${item.startTime} – ${item.endTime}${approve ? '. Nhân Sự sẽ chốt sau khi có giờ chấm công.' : `. Lý do: ${reason}`}`);
-  log(req, approve ? 'OVERTIME_APPROVE' : 'OVERTIME_REJECT', item.id, `${approve ? 'Duyệt' : 'Từ chối'} đơn làm thêm ${item.employeeCode} ngày ${item.workDate}`);
-  res.json({ ok: true, item: view(item, person, c) });
-}));
+  log(req, approve ? 'OVERTIME_APPROVE' : 'OVERTIME_REJECT', item.id, `${approve ? 'Duyệt' : 'Từ chối'} đơn làm thêm ${item.employeeCode} ngày ${item.workDate}${bulk ? ' (duyệt nhiều đơn)' : ''}`);
+  return { item, person };
+}
 
 // Yêu Cầu Bổ Sung (lib/infoRequest.js): quản lý đang tới lượt, hoặc Nhân Sự lúc chờ chốt. Nhân viên trả lời ở Của Tôi, đơn vẫn ở bước đang chờ.
 router.post('/:id/request-info', wrap('/request-info', async (req, res) => {

@@ -135,11 +135,11 @@ function cleanDeadline(value, mustBeFuture) {
   return day;
 }
 const keepHistory = (period, user, action, more) => { period.editHistory = [...(period.editHistory || []), { action, ...more, by: user.username, byName: user.name, at: nowVN() }].slice(-50); };
-function reopenUniformRegPeriod(user, period, newDeadline) {
+function reopenUniformRegPeriod(user, period, newDeadline, allowExtra) {
   if (!canManageUniform(user)) throw new HttpError(403, 'Bạn không có quyền mở lại kỳ đăng ký đồng phục');
   if (!isUniformRegPeriodClosed(period)) throw new HttpError(409, 'Kỳ đăng ký này đang mở, không cần mở lại');
   const day = cleanDeadline(newDeadline, true);
-  Object.assign(period, { regStatus: 'OPEN', regDeadline: day, closedBy: null, closedByName: null, closedAt: null });
+  Object.assign(period, { regStatus: 'OPEN', regDeadline: day, closedBy: null, closedByName: null, closedAt: null, allowExtra: allowExtra === true });
   keepHistory(period, user, 'REOPEN');
   return period;
 }
@@ -157,6 +157,7 @@ function updateUniformRegPeriod(user, period, body, catalog, registrationsOfPeri
   if (!items.length) throw new HttpError(400, 'Vui lòng chọn ít nhất 1 mặt hàng cho kỳ này');
   const used = (registrationsOfPeriod || []).flatMap(r => (r.items || []).map(it => ({ ...it, dept: r.dept }))).find(it => !items.some(x => itemKey(x) === itemKey(it)));
   if (used) throw new HttpError(409, `Không bỏ được "${used.name}" size ${used.size}: ${used.dept} đã đăng ký`);
+  if (typeof body?.allowExtra === 'boolean') period.allowExtra = body.allowExtra;
   Object.assign(period, { name, regDeadline: day, note: String(body?.note || '').trim().slice(0, 1000), catalogItems: items });
   keepHistory(period, user, 'EDIT');
   return period;
@@ -278,17 +279,33 @@ const qtyMap = (items) => { const m = new Map(); for (const it of items || []) m
 // kho trung tâm, siêu thị xác nhận nhận, khai thiếu hỏng và in phiếu đều đi đúng đường của phiếu gốc.
 // Còn thiếu = số đăng ký gốc − số đã cấp. Phiếu đã nhận xong thì tính theo số nhận tốt; hàng thiếu, hỏng đang chờ xử lý thì tạm coi như đã cấp.
 function shortfallOf(registrationsOfPeriod) {
-  const out = [];
-  for (const base of (registrationsOfPeriod || []).filter(r => !r.supplementOf && r.status !== 'SUBMITTED')) {
-    const given = new Map(), all = registrationsOfPeriod.filter(r => r.id === base.id || r.supplementOf === base.id);
+  const out = [], regs = (registrationsOfPeriod || []).filter(r => r.status !== 'SUBMITTED');
+  // Tính gộp theo siêu thị: phiếu gốc và các phiếu đăng ký thêm (v33.74) cộng số đăng ký, mọi phiếu kể cả phân bổ tiếp cộng số đã cấp.
+  for (const dept of new Set(regs.filter(r => !r.supplementOf).map(r => r.dept))) {
+    const given = new Map(), all = regs.filter(r => r.dept === dept);
     for (const r of all) for (const [k, q] of qtyMap(r.status === 'RECEIVED' && r.discrepancyStatus !== 'OPEN' ? receivedItemsOf(r) : r.adjustedItems)) given.set(k, (given.get(k) || 0) + q);
-    for (const it of mergeSameItems(base.items)) {
+    for (const it of mergeSameItems(all.filter(r => !r.supplementOf).flatMap(r => r.items || []))) {
       const done = given.get(itemKey(it)) || 0;
-      if (it.qty > done) out.push({ dept: base.dept, name: it.name, size: it.size || '', registered: it.qty, given: done, missing: it.qty - done });
+      if (it.qty > done) out.push({ dept, name: it.name, size: it.size || '', registered: it.qty, given: done, missing: it.qty - done });
     }
   }
   return out;
 }
+
+// ===== Đăng ký thêm (v33.74) =====
+// Kỳ bật allowExtra: siêu thị đã được phân bổ gửi thêm một phiếu đăng ký riêng (extraRound: 2, 3...) kèm lý do. Phiếu này đi đúng đường của phiếu gốc:
+// chờ phân bổ, đối soát, nhận hàng. Mỗi lúc mỗi siêu thị chỉ có tối đa một phiếu chờ phân bổ trong một kỳ, vì đối soát ghép số theo tên siêu thị.
+// → null nếu là lần đăng ký đầu tiên, hoặc { extraRound, extraReason }.
+const ownRegs = (period, regs, dept) => (regs || []).filter(r => r.periodId === period.id && r.dept === dept && !r.supplementOf);
+function extraRegistrationOf(period, allRegistrations, dept, reason) {
+  const own = ownRegs(period, allRegistrations, dept); if (!own.length) return null;
+  if (own.some(r => r.status === 'SUBMITTED')) throw new HttpError(409, 'Siêu thị của bạn đã có đăng ký cho kỳ này rồi — vui lòng sửa lại đăng ký hiện có thay vì tạo mới');
+  if (period.allowExtra !== true) throw new HttpError(409, 'Siêu thị của bạn đã được phân bổ trong kỳ này và kỳ không cho đăng ký thêm. Vui lòng liên hệ Hành Chính');
+  return { extraRound: Math.max(1, ...own.map(r => r.extraRound || 1)) + 1, extraReason: cleanExtraReason(reason) };
+}
+function cleanExtraReason(value) { const s = String(value || '').trim().slice(0, 500); if (!s) throw new HttpError(400, 'Vui lòng nhập lý do đăng ký thêm'); return s; }
+// Khôi phục từ Thùng Rác: không để siêu thị có hai phiếu cùng đợt, hoặc hai phiếu cùng chờ phân bổ.
+const clashOnRestore = (old, all) => !old.supplementOf && (all || []).some(r => r.periodId === old.periodId && r.dept === old.dept && !r.supplementOf && ((r.extraRound || 1) === (old.extraRound || 1) || (r.status === 'SUBMITTED' && old.status === 'SUBMITTED')));
 // Hành Chính chốt "không phân bổ thêm" (v33.70): period.noMore.lines ghi số thiếu đã chấp nhận của từng siêu thị, mặt hàng. Sau đó thiếu nhiều hơn số đã
 // chốt (ví dụ hàng nhận bị hỏng) thì phần chênh vẫn hiện để xử lý.
 const lineKey = (x) => `${x.dept}|||${itemKey(x)}`;
@@ -327,9 +344,9 @@ function prepareMoreAllocation(user, period, allStockIns, allRegistrations, rows
   if (shortages.length) throw new HttpError(409, formatShortageMessage(shortages));
   const at = nowVN(), id = Date.now();
   return [...byDept].map(([dept, items], i) => {
-    const base = regs.find(r => r.dept === dept && !r.supplementOf);
+    const base = regs.find(r => r.dept === dept && !r.supplementOf && !r.extraRound) || regs.find(r => r.dept === dept && !r.supplementOf);
     return {
-      id: id + i, periodId: period.id, periodName: period.name, dept, supplementOf: base.id, round: 2 + regs.filter(r => r.supplementOf === base.id).length,
+      id: id + i, periodId: period.id, periodName: period.name, dept, supplementOf: base.id, round: 2 + regs.filter(r => r.dept === dept && r.supplementOf).length,
       items: items.map(({ missing, ...it }) => ({ ...it, qty: missing })), adjustedItems: items.map(({ missing, ...it }) => it),
       status: 'ALLOCATED', allocatedBy: user.username, allocatedByName: user.name, allocatedAt: at, receivedBy: null, receivedByName: null, receivedAt: null,
       creator: base.creator, creatorName: base.creatorName, createdAt: at
@@ -337,15 +354,15 @@ function prepareMoreAllocation(user, period, allStockIns, allRegistrations, rows
   });
 }
 // Báo Hành Chính khi có siêu thị đăng ký vào kỳ đã phân bổ một phần: ai đã được phân bổ, ai còn thiếu, ai đang chờ. Kỳ chưa phân bổ lần nào thì không báo.
-function lateRegistrationNotice(period, registrationsOfPeriod, dept, users) {
+function lateRegistrationNotice(period, registrationsOfPeriod, dept, users, record) {
   const done = [...new Set(registrationsOfPeriod.filter(r => r.status !== 'SUBMITTED').map(r => r.dept))];
   if (!done.length) return null;
   const names = (l) => (l.length ? `${l.slice(0, 5).join(', ')}${l.length > 5 ? ` và ${l.length - 5} siêu thị khác` : ''}` : 'không có');
   const active = (users || []).filter(u => u.active !== false), managers = active.filter(u => u.perms?.uniformManage);
   return {
     to: (managers.length ? managers : active.filter(u => u.perms?.admin)).map(u => u.username),
-    title: `${dept} vừa đăng ký đồng phục, chờ phân bổ tiếp`,
-    message: `Kỳ ${period.name}. Đang chờ phân bổ: ${names(registrationsOfPeriod.filter(r => r.status === 'SUBMITTED').map(r => r.dept))}. Đã phân bổ: ${names(done)}. Còn thiếu hàng: ${names([...new Set(openShortfall(period, registrationsOfPeriod).map(x => x.dept))])}.`
+    title: record?.extraRound ? `${dept} đăng ký thêm đồng phục đợt ${record.extraRound}, chờ phân bổ` : `${dept} vừa đăng ký đồng phục, chờ phân bổ tiếp`,
+    message: `Kỳ ${period.name}. ${record?.extraRound ? `Lý do: ${record.extraReason}. ` : ''}Đang chờ phân bổ: ${names(registrationsOfPeriod.filter(r => r.status === 'SUBMITTED').map(r => r.dept))}. Đã phân bổ: ${names(done)}. Còn thiếu hàng: ${names([...new Set(openShortfall(period, registrationsOfPeriod).map(x => x.dept))])}.`
   };
 }
 
@@ -410,8 +427,9 @@ function receiveUniformRegistration(user, registration, payload) {
   return registration;
 }
 
-// Phiếu này đã ghi vào kho siêu thị chưa. Phiếu bổ sung mang regId riêng; phiếu gốc nhận theo tên siêu thị như dữ liệu cũ.
-function isStockedIn(allocations, registration) { return (allocations || []).some(a => (registration.supplementOf ? a.regId === registration.id : a.dept === registration.dept && !a.regId)); }
+// Phiếu này đã ghi vào kho siêu thị chưa. Phiếu phân bổ tiếp và phiếu đăng ký thêm mang regId riêng; phiếu gốc nhận theo tên siêu thị như dữ liệu cũ.
+const hasOwnStockLine = (r) => !!(r.supplementOf || r.extraRound);
+function isStockedIn(allocations, registration) { return (allocations || []).some(a => (hasOwnStockLine(registration) ? a.regId === registration.id : a.dept === registration.dept && !a.regId)); }
 
 // Số thật sự vào kho siêu thị. Đăng ký nhận đủ, hoặc nhận trước v33.44, thì là đúng số đã cấp.
 function receivedItemsOf(registration) { return registration.receivedItems || registration.adjustedItems; }
@@ -454,5 +472,5 @@ module.exports = {
   shortfallOf, openShortfall, setNoMoreAllocation, prepareMoreAllocation, lateRegistrationNotice, isStockedIn,
   sanitizeRegistrationItems, sanitizeAdjustedItems,
   prepareSaveAdjustments, prepareConfirmAllocation, formatShortageMessage,
-  receiveUniformRegistration
+  receiveUniformRegistration, extraRegistrationOf, cleanExtraReason, clashOnRestore, hasOwnStockLine
 };

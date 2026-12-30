@@ -263,3 +263,28 @@ async function checkHacFlow() {
   const bx = (s, t) => `<span class="inline-block border rounded-lg px-3 py-2 bg-white"><span class="block text-gray-600">${escapeHtml(s)}</span><b>${t}</b></span>`;
   box.innerHTML = d.kinds.map(k => `<div class="flex flex-wrap items-center gap-2"><span class="w-36 font-semibold">${escapeHtml(k.label)}</span>${[bx(d.dept, escapeHtml(d.name)), ...k.chain.map(c => bx(c.hr ? `${ui.step} cuối${hrPick ? ': Nhân Sự' : ''}` : `${ui.step} ${c.step}`, c.nobody ? '<span class="text-red-700">Nhân Sự (chưa có ai khác có quyền)</span>' : c.names.map(escapeHtml).join('<br>hoặc ')))].join('<span aria-hidden="true">→</span>')}<span aria-hidden="true">→</span>${hacFlowDone}</div>`).join('') + (d.blocked ? `<p class="text-red-700 font-bold">⛔ Nhân viên chưa gửi được phiếu${ui.p === 'hacFlow' ? ': ' : '. '}${escapeHtml(d.blocked)}.</p>` : d.reason ? `<p class="text-amber-700">${escapeHtml(d.reason)}. ${ui.toHr}</p>` : '');
 }
+
+// ===== Tải mẫu, nhập file người duyệt theo từng người (v33.74), màn Quy Trình Duyệt của Công & Phép. Màn KPI có bản riêng ở module-kpi-ky.js. =====
+let hacPeople = null; // { side, file, busy, rows, items, saved, error }
+const HAC_PEOPLE_ACTION = { ADD: ['bg-green-100 text-green-800', 'Thêm'], EDIT: ['bg-amber-100 text-amber-800', 'Sửa'], DELETE: ['bg-red-100 text-red-800', 'Bỏ dòng riêng'], SAME: ['bg-gray-200 text-gray-700', 'Giữ nguyên'], ERROR: ['bg-red-100 text-red-800', 'Lỗi'] };
+function exportHacPeople(side) { return downloadFileFromServerGet(`${HAC_FLOW_UI.LEAVE.api}/people/export?side=${side}`, `NguoiDuyetCongPhep_${side === 'STORE' ? 'SieuThi' : 'HO'}.xlsx`); }
+async function hacPeopleSend(path, init) { const res = await fetch(`${HAC_FLOW_UI.LEAVE.api}/people/${path}`, { method: 'POST', ...init }); if (res.status === 401) { handleSessionExpired(); throw new Error('Phiên đăng nhập đã hết hạn'); } const d = await res.json().catch(() => ({})); if (!res.ok) throw new Error(d.error || 'Không kết nối được máy chủ'); return d; }
+async function onHacPeopleFile(side, evt) {
+  const file = evt.target.files[0]; evt.target.value = ''; if (!file) return; const st = hacPeople = { side, file: file.name, busy: true, items: [] }, form = new FormData(); form.append('file', file); drawHacPeople(); document.getElementById('hacPeopleModal').classList.remove('hidden');
+  try { const d = await hacPeopleSend(`parse?side=${side}`, { body: form }); st.rows = d.rows; st.items = d.items; } catch (err) { st.error = err.message; }
+  st.busy = false; if (hacPeople === st) drawHacPeople();
+}
+function drawHacPeople() {
+  const st = hacPeople, n = (a) => st.items.filter(x => x.action === a).length, todo = n('ADD') + n('EDIT') + n('DELETE'), b = document.getElementById('hacPeopleSave'), chip = (a, t) => `<span class="inline-block px-2 py-0.5 rounded-full font-bold whitespace-nowrap ${HAC_PEOPLE_ACTION[a][0]}">${t}</span>`, rows = st.items.filter(x => x.action !== 'SAME').sort((x, y) => (y.action === 'ERROR') - (x.action === 'ERROR') || x.line - y.line);
+  b.textContent = `💾 Lưu ${todo} Thay Đổi`; b.disabled = st.busy || !!st.saved || !todo; b.classList.toggle('opacity-50', b.disabled); b.classList.toggle('hidden', !!st.saved);
+  const note = st.saved ? `<p class="mb-2 font-bold text-green-700">✅ Đã lưu ${todo} thay đổi${n('ERROR') ? `, ${n('ERROR')} dòng lỗi chưa lưu. Sửa trong file rồi nhập lại.` : '.'}</p>` : !st.items.length ? '<p class="text-amber-800">File chưa điền người duyệt cho ai.</p>' : n('ERROR') ? '<p class="mb-2 text-amber-800">Dòng lỗi sẽ được bỏ qua, các dòng còn lại vẫn lưu được.</p>' : '';
+  const table = rows.length ? `<table class="w-full"><thead><tr class="border-b bg-gray-50 text-left">${['Dòng', 'Nhân Viên', 'Đơn Vị', 'Việc', 'Đang Khai Riêng', 'Sau Khi Nhập'].map(t => `<th class="p-2">${t}</th>`).join('')}</tr></thead><tbody>${rows.map(x => `<tr class="border-b align-top"><td class="p-2">${x.line}</td><td class="p-2 font-bold">${x.person ? escapeHtml(`${x.person.name}${x.person.code ? ` (${x.person.code})` : ''}`) : ''}</td><td class="p-2">${escapeHtml(x.person?.dept || '')}</td><td class="p-2">${chip(x.action, HAC_PEOPLE_ACTION[x.action][1])}</td><td class="p-2">${escapeHtml(x.old || 'chưa khai riêng')}</td><td class="p-2">${x.error ? `<b class="text-red-700">${escapeHtml(x.error)}</b>` : x.action === 'DELETE' ? 'Theo chức danh hoặc theo đơn vị' : escapeHtml(x.next)}</td></tr>`).join('')}</tbody></table>` : '';
+  document.getElementById('hacPeopleBody').innerHTML = `<p class="mb-2">File <b>${escapeHtml(st.file)}</b>, ${st.side === 'STORE' ? 'siêu thị' : 'khối văn phòng'}</p>${st.error ? `<p class="text-red-700 font-bold">⛔ ${escapeHtml(st.error)}</p>` : st.busy ? '<p>⏳ Đang xử lý...</p>' : `<div class="flex flex-wrap gap-1 mb-2">${Object.keys(HAC_PEOPLE_ACTION).filter(n).map(a => chip(a, `${HAC_PEOPLE_ACTION[a][1]}: ${n(a)}`)).join(' ')}</div>${note}${table}`}`;
+}
+async function saveHacPeople() {
+  const st = hacPeople, ui = HAC_FLOW_UI.LEAVE; if (!st || st.busy || st.saved) return; st.busy = true; drawHacPeople(); let data = null;
+  try { const d = await hacPeopleSend('import', { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ side: st.side, rows: st.rows }) }); st.items = d.items; st.saved = true; data = d.data; } catch (err) { st.error = err.message; }
+  st.busy = false; if (hacPeople === st) drawHacPeople();
+  if (data) { ui.ver = (ui.ver || 0) + 1; withHacFlow(ui, () => { if (hacFlowEl('Tabs')) { showHacFlow(data); setHacFlowMsg(true, ui.saved); } }); }
+}
+function closeHacPeople() { hacPeople = null; document.getElementById('hacPeopleModal').classList.add('hidden'); }

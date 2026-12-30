@@ -139,10 +139,11 @@
           <button type="button" data-op="resetHacApproveFilters" class="bg-gray-200 text-gray-700 px-2 py-1 rounded text-xs font-bold hover:bg-gray-300">Xóa Tìm Kiếm</button>
           <div data-list-find="hacLeave" class="hidden flex flex-wrap items-center gap-2 text-xs"></div>
         </div>
+        <div id="hacPickBarLEAVE" class="hidden flex flex-wrap items-center justify-between gap-2 rounded border border-teal-300 bg-teal-50 p-2 text-xs"></div>
         <div class="overflow-x-auto">
           <table class="w-full text-xs">
             <thead><tr class="border-b bg-gray-50">
-              <th class="p-2 text-left">Nhân Viên</th><th class="p-2 text-left">Loại</th><th class="p-2 text-left">Từ Ngày</th>
+              <th class="p-2 text-left"><input type="checkbox" id="hacPickAllLEAVE" class="w-4 h-4" data-op-change="toggleHacPickAll" data-arg0="LEAVE" data-arg-el="1" aria-label="Chọn tất cả đơn đang hiện"></th><th class="p-2 text-left">Nhân Viên</th><th class="p-2 text-left">Loại</th><th class="p-2 text-left">Từ Ngày</th>
               <th class="p-2 text-left">Đến Ngày</th><th class="p-2 text-left">Số Ngày</th><th class="p-2 text-left">Lý Do</th><th class="p-2 text-left">Tiến Độ</th><th class="p-2 text-left">Thao Tác</th>
             </tr></thead>
             <tbody id="hacApproveLeaveBody"></tbody>
@@ -156,7 +157,7 @@
             <button type="button" data-op="loadHacOtPending" class="border rounded px-3 py-1.5 text-sm bg-white hover:bg-gray-50 font-semibold text-gray-700 whitespace-nowrap">🔄 Làm Mới</button>
           </div>
           <p class="text-[11px] text-gray-600">Người duyệt lấy theo Cấu Hình → Quy Trình Duyệt. Duyệt xong, Nhân Sự chốt giờ sau khi có chấm công.</p>
-          <div data-list-find="hacOt" class="hidden flex flex-wrap items-center gap-2 text-xs mb-2"></div><div class="overflow-x-auto"><table class="w-full text-xs"><thead><tr class="border-b bg-gray-50"><th class="p-2 text-left">Nhân Viên</th><th class="p-2 text-left">Ngày</th><th class="p-2 text-left">Giờ Đăng Ký</th><th class="p-2 text-left">Nội Dung</th><th class="p-2 text-left">Đã Làm Thêm Trong Tháng</th><th class="p-2 text-left">Thao Tác</th></tr></thead><tbody id="hacOtPendingBody"></tbody></table>
+          <div data-list-find="hacOt" class="hidden flex flex-wrap items-center gap-2 text-xs mb-2"></div><div id="hacPickBarOT" class="hidden flex flex-wrap items-center justify-between gap-2 rounded border border-teal-300 bg-teal-50 p-2 text-xs"></div><div class="overflow-x-auto"><table class="w-full text-xs"><thead><tr class="border-b bg-gray-50"><th class="p-2 text-left"><input type="checkbox" id="hacPickAllOT" class="w-4 h-4" data-op-change="toggleHacPickAll" data-arg0="OT" data-arg-el="1" aria-label="Chọn tất cả đơn đang hiện"></th><th class="p-2 text-left">Nhân Viên</th><th class="p-2 text-left">Ngày</th><th class="p-2 text-left">Giờ Đăng Ký</th><th class="p-2 text-left">Nội Dung</th><th class="p-2 text-left">Đã Làm Thêm Trong Tháng</th><th class="p-2 text-left">Thao Tác</th></tr></thead><tbody id="hacOtPendingBody"></tbody></table>
             <p id="hacOtPendingEmpty" class="text-center text-gray-600 text-xs py-4"></p></div>
         </div>
         <div data-pane="EXPLAIN" id="hacApproveExplainWrap" class="space-y-3">
@@ -556,7 +557,7 @@
               <div class="overflow-x-auto"><table class="w-full"><thead><tr class="border-b bg-gray-50"><th class="p-2 text-left">Chức Danh</th><th class="p-2 text-left">Các Bước Duyệt</th><th class="p-2 text-left">Thao Tác</th></tr></thead><tbody id="hacFlowTitlesHO"></tbody></table></div>
             </div>
             <div class="space-y-2">
-              <div class="flex flex-wrap items-center justify-between gap-2"><h3 class="font-bold text-sm text-gray-800">👤 Theo Người</h3><button type="button" data-op="openHacFlowRule" data-arg0="PERSON" data-arg1="HO" class="bg-teal-600 text-white px-3 py-1.5 rounded font-bold hover:bg-teal-700">➕ Thêm Người</button></div>
+              <div class="flex flex-wrap items-center justify-between gap-2"><h3 class="font-bold text-sm text-gray-800">👤 Theo Người</h3><span class="flex flex-wrap gap-2"><span data-flow-edit class="hidden"><span class="flex flex-wrap gap-2"><button type="button" data-op="exportHacPeople" data-arg0="HO" class="border border-gray-300 bg-white px-3 py-1.5 rounded font-bold hover:bg-gray-50">⬇️ Tải Mẫu</button><label class="border border-gray-300 bg-white px-3 py-1.5 rounded font-bold hover:bg-gray-50 cursor-pointer">📤 Nhập File<input type="file" accept=".xlsx" class="hidden" data-op-change="onHacPeopleFile" data-arg0="HO" data-arg-event="1"></label></span></span><button type="button" data-op="openHacFlowRule" data-arg0="PERSON" data-arg1="HO" class="bg-teal-600 text-white px-3 py-1.5 rounded font-bold hover:bg-teal-700">➕ Thêm Người</button></span></div>
               <p class="text-gray-600">Xét trước tiên, ưu tiên hơn theo chức danh và theo phòng. Dùng cho trưởng phòng, phó phòng và các trường hợp riêng.</p>
               <div class="overflow-x-auto"><table class="w-full"><thead><tr class="border-b bg-gray-50"><th class="p-2 text-left">Phiếu Phê Duyệt Của Ai</th><th class="p-2 text-left">Các Bước Duyệt</th><th class="p-2 text-left">Thao Tác</th></tr></thead><tbody id="hacFlowPeopleHO"></tbody></table></div>
             </div>
@@ -573,7 +574,7 @@
               <div class="overflow-x-auto"><table class="w-full"><thead><tr class="border-b bg-gray-50"><th class="p-2 text-left">Chức Danh</th><th class="p-2 text-left">Các Bước Duyệt</th><th class="p-2 text-left">Thao Tác</th></tr></thead><tbody id="hacFlowTitlesSTORE"></tbody></table></div>
             </div>
             <div class="space-y-2">
-              <div class="flex flex-wrap items-center justify-between gap-2"><h3 class="font-bold text-sm text-gray-800">👤 Theo Người</h3><button type="button" data-op="openHacFlowRule" data-arg0="PERSON" data-arg1="STORE" class="bg-teal-600 text-white px-3 py-1.5 rounded font-bold hover:bg-teal-700">➕ Thêm Người</button></div>
+              <div class="flex flex-wrap items-center justify-between gap-2"><h3 class="font-bold text-sm text-gray-800">👤 Theo Người</h3><span class="flex flex-wrap gap-2"><span data-flow-edit class="hidden"><span class="flex flex-wrap gap-2"><button type="button" data-op="exportHacPeople" data-arg0="STORE" class="border border-gray-300 bg-white px-3 py-1.5 rounded font-bold hover:bg-gray-50">⬇️ Tải Mẫu</button><label class="border border-gray-300 bg-white px-3 py-1.5 rounded font-bold hover:bg-gray-50 cursor-pointer">📤 Nhập File<input type="file" accept=".xlsx" class="hidden" data-op-change="onHacPeopleFile" data-arg0="STORE" data-arg-event="1"></label></span></span><button type="button" data-op="openHacFlowRule" data-arg0="PERSON" data-arg1="STORE" class="bg-teal-600 text-white px-3 py-1.5 rounded font-bold hover:bg-teal-700">➕ Thêm Người</button></span></div>
               <p class="text-gray-600">Xét trước tiên, ưu tiên hơn theo chức danh và theo siêu thị. Dùng cho chính giám đốc, cửa hàng trưởng và các trường hợp riêng.</p>
               <div class="overflow-x-auto"><table class="w-full"><thead><tr class="border-b bg-gray-50"><th class="p-2 text-left">Phiếu Phê Duyệt Của Ai</th><th class="p-2 text-left">Các Bước Duyệt</th><th class="p-2 text-left">Thao Tác</th></tr></thead><tbody id="hacFlowPeopleSTORE"></tbody></table></div>
             </div>

@@ -858,7 +858,7 @@ function createDispatcher(state) {
         try {
           if (m[2] === 'no-more') { uniformReg.setNoMoreAllocation(freshUser, period, state.uniformRegistrations.filter(r => r.periodId === period.id), body); return { status: 200, body: { ok: true, item: period } }; }
           if (m[2] === 'allocate-more') { const made = uniformReg.prepareMoreAllocation(freshUser, period, state.uniformStockIns, state.uniformRegistrations, body?.items); state.uniformRegistrations.push(...made); return { status: 200, body: { ok: true, registrations: made } }; }
-          if (m[2] === 'reopen') return { status: 200, body: { ok: true, item: uniformReg.reopenUniformRegPeriod(freshUser, period, body?.newDeadline) } };
+          if (m[2] === 'reopen') return { status: 200, body: { ok: true, item: uniformReg.reopenUniformRegPeriod(freshUser, period, body?.newDeadline, body?.allowExtra) } };
           uniformReg.updateUniformRegPeriod(freshUser, period, body, state.uniformCatalog, regs); regs.forEach(r => { r.periodName = period.name; }); return { status: 200, body: { ok: true, item: period, registrations: regs } };
         } catch (err) { return { status: err.status || 400, body: { error: err.message } }; }
       }
@@ -910,7 +910,7 @@ function createDispatcher(state) {
         if (!period) return { status: 404, body: { error: 'Không tìm thấy kỳ đăng ký của đăng ký này' } };
         if (uniformReg.isUniformRegPeriodClosed(period)) return { status: 409, body: { error: 'Kỳ đăng ký này đã đóng, không thể sửa đăng ký nữa' } };
         const items = uniformReg.sanitizeRegistrationItems(body?.items, state.uniformCatalog, period);
-        state.uniformRegistrations[idx] = { ...reg, items, adjustedItems: items.map(it => ({ ...it })) };
+        state.uniformRegistrations[idx] = { ...reg, items, adjustedItems: items.map(it => ({ ...it })), ...(reg.extraRound && body?.extraReason !== undefined ? { extraReason: uniformReg.cleanExtraReason(body.extraReason) } : {}) };
         return { status: 200, body: { ok: true, item: state.uniformRegistrations[idx] } };
       }
 
@@ -959,7 +959,7 @@ function createDispatcher(state) {
         }
         if (!uniformReg.isStockedIn(shadow.allocations, updated)) {
           shadow.allocations = [...(shadow.allocations || []), {
-            id: Date.now(), dept: updated.dept, ...(updated.supplementOf ? { regId: updated.id } : {}), items: uniformReg.receivedItemsOf(updated),
+            id: Date.now(), dept: updated.dept, ...(uniformReg.hasOwnStockLine(updated) ? { regId: updated.id } : {}), items: uniformReg.receivedItemsOf(updated),
             status: 'CONFIRMED', confirmedBy: freshUser.username, confirmedByName: freshUser.name, confirmedAt: uniformReg.nowVN()
           }];
         }
