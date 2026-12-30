@@ -602,7 +602,7 @@
             <div id="uniformRegPeriodCatalogPicker" class="grid grid-cols-2 md:grid-cols-4 gap-1.5 bg-gray-50 p-2 rounded border max-h-56 overflow-y-auto text-xs"></div>
           </div>
           <div>
-            <button type="button" data-op="submitUniformRegPeriod" class="bg-emerald-600 text-white px-4 py-1.5 rounded text-xs font-bold hover:bg-emerald-700">🚀 Mở Kỳ Đăng Ký</button>
+            <button type="button" data-op="submitUniformRegPeriod" id="btnUniformRegPeriodSubmit" class="bg-emerald-600 text-white px-4 py-1.5 rounded text-xs font-bold hover:bg-emerald-700">🚀 Mở Kỳ Đăng Ký</button>
             <button type="button" data-op="closeUniformRegPeriodForm" class="ml-2 text-gray-600 text-xs font-bold hover:underline">✕ Thu Gọn</button>
           </div>
         </div>
@@ -634,12 +634,12 @@
 
       <!-- D) Đối Soát & Điều Chỉnh (Hành Chính — uniformManage) -->
       <div id="uniformReconcileWrap" data-pane="RECONCILE" class="hidden bg-slate-50 p-4 rounded border border-slate-200 space-y-3">
-        <h3 class="font-bold text-gray-800 text-base flex items-center gap-2">⚖️ Đối Soát Kho & Điều Chỉnh</h3>
+        <h3 class="font-bold text-gray-800 text-base flex items-center gap-2">⚖️ Đối Soát & Phân Bổ</h3>
         <div>
-          <label class="block font-semibold text-gray-600 mb-1 text-xs">Chọn Kỳ Đăng Ký Đã Đóng</label>
+          <label class="block font-semibold text-gray-600 mb-1 text-xs">Chọn Kỳ Đăng Ký (đang mở hoặc đã đóng)</label>
           <select id="uniformReconcilePeriodSelect" data-op-change="renderUniformReconcile" class="w-full md:w-96 border p-1.5 rounded text-xs bg-white"><option value="">-- Chọn kỳ --</option></select>
         </div>
-        <div id="uniformReconcileBody"></div>
+        <div id="uniformReconcileBody" class="space-y-3"></div>
       </div>
 
       <!-- E) Phân Bổ Của Siêu Thị Tôi — Xác Nhận Nhận (uniformStoreManage) -->

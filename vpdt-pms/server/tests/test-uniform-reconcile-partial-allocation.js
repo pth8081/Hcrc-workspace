@@ -138,7 +138,7 @@ async function main() {
     });
 
     // ===== 5) Đợt sau: xác nhận nốt cho Siêu Thị C =====
-    await run.run('Đợt sau: Xác Nhận Cấp Phát cho Siêu Thị C -> ALLOCATED, kỳ không còn hiện ở dropdown nữa', async () => {
+    await run.run('Đợt sau: Xác Nhận Cấp Phát cho Siêu Thị C -> ALLOCATED, kỳ vẫn xem lại được và báo đã phân bổ đủ', async () => {
       const btnText = await page.locator('[data-op="confirmUniformReconcileAllocation"]').innerText();
       assert(btnText.includes('Tất Cả Siêu Thị'), 'Chỉ còn 1 siêu thị -> mặc định chọn hết -> nút phải ghi "Tất Cả Siêu Thị"');
       await page.click(`[data-op="confirmUniformReconcileAllocation"][data-arg0="${periodId}"]`);
@@ -147,7 +147,8 @@ async function main() {
       const c = await page.evaluate((pid) => (DB.uniformRegistrations || []).find(r => r.periodId === pid && r.dept === 'Siêu Thị C'), periodId);
       assertEqual(c.status, 'ALLOCATED', 'Siêu Thị C cuối cùng cũng phải chuyển ALLOCATED ở đợt sau');
       const options = await page.evaluate(() => Array.from(document.querySelectorAll('#uniformReconcilePeriodSelect option')).map(o => o.value));
-      assert(!options.includes(String(periodId)), 'Mọi siêu thị đã ALLOCATED hết -> kỳ không còn hiện ở dropdown đối soát nữa');
+      assert(options.includes(String(periodId)), 'Kỳ đã phân bổ hết vẫn chọn được để xem tình hình (v33.66)');
+      assert((await page.innerText('#uniformReconcileBody')).includes('Đã phân bổ đủ (3)'));
     });
 
     // ===== 6) Siêu Thị C vẫn xác nhận nhận hàng bình thường sau khi được cấp phát ở đợt 2 =====

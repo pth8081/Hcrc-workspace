@@ -111,6 +111,11 @@ router.post('/:id/restore', async (req, res) => {
     assertAdmin(req.freshUser);
     const collection = await getTrashItemCollection(trashId);
     if (collection) assertSensitiveTrashCollectionAllowed(req.freshUser, collection);
+    // v33.66: siêu thị đã đăng ký lại kỳ đó rồi thì không khôi phục đăng ký cũ, mỗi siêu thị chỉ một đăng ký gốc trong một kỳ.
+    if (collection === 'uniformRegistrations') {
+      const old = (await getTrashItems('uniformRegistrations')).find(t => t.trashId === trashId)?.item;
+      if (old && !old.supplementOf && (await getAllForCollection('uniformRegistrations')).some(r => r.periodId === old.periodId && r.dept === old.dept && !r.supplementOf)) throw new HttpError(409, `Không khôi phục được: ${old.dept} đã có đăng ký khác trong kỳ này`);
+    }
     // v33.44: khôi phục dòng hao hụt đồng phục (số âm) mà hàng đã cấp đi rồi thì kho trung tâm thành âm, nên chặn.
     const result = collection === 'uniformStockIns' ? await withAppLock('uniform_central_stock', async () => {
       const row = (await getTrashItems('uniformStockIns')).find(t => t.trashId === trashId)?.item;

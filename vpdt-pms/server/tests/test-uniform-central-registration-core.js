@@ -142,8 +142,8 @@ test('sanitizeAdjustedItems: số 0 bị loại khỏi kết quả (không giữ
 test('prepareSaveAdjustments: chặn không phải uniformManage/admin', () => {
   assert.throws(() => uniformReg.prepareSaveAdjustments(GD_A, { regStatus: 'CLOSED' }, [], {}), /403|quyền/i);
 });
-test('prepareSaveAdjustments: chặn khi kỳ chưa đóng', () => {
-  assert.throws(() => uniformReg.prepareSaveAdjustments(HC, { regStatus: 'OPEN' }, [], {}), /409|chưa đóng/i);
+test('prepareSaveAdjustments: kỳ đang mở vẫn điều chỉnh được (v33.66)', () => {
+  assert.deepStrictEqual(uniformReg.prepareSaveAdjustments(HC, { regStatus: 'OPEN' }, [{ id: 1, dept: 'A', status: 'SUBMITTED', items: [{ name: 'Áo Polo', size: 'L', qty: 10 }] }], { A: [{ name: 'Áo Polo', size: 'L', qty: 4 }] })[0].adjustedItems, [{ name: 'Áo Polo', size: 'L', qty: 4 }]);
 });
 test('prepareSaveAdjustments: chỉ áp dụng cho registration SUBMITTED, bỏ qua ALLOCATED/RECEIVED', () => {
   const period = { regStatus: 'CLOSED' };
@@ -158,8 +158,41 @@ test('prepareSaveAdjustments: chỉ áp dụng cho registration SUBMITTED, bỏ 
 });
 
 // ===== prepareConfirmAllocation — PHẦN RỦI RO NHẤT (chặn vượt tồn kho trung tâm) =====
-test('prepareConfirmAllocation: chặn nếu kỳ chưa đóng', () => {
-  assert.throws(() => uniformReg.prepareConfirmAllocation(HC, { id: 1, regStatus: 'OPEN' }, [], []), /409|chưa đóng/i);
+test('prepareConfirmAllocation: kỳ đang mở vẫn phân bổ được; số siêu thị vừa sửa khác số đang xem thì dừng (v33.66)', () => {
+  const L = { name: 'Áo Polo', size: 'L' }, regs = [{ id: 1, periodId: 1, dept: 'A', status: 'SUBMITTED', items: [{ ...L, qty: 10 }], adjustedItems: [{ ...L, qty: 10 }] }], stock = [{ ...L, qty: 5 }], go = (extra) => uniformReg.prepareConfirmAllocation(HC, { id: 1, regStatus: 'OPEN' }, stock, regs, ['A'], extra);
+  assert.strictEqual(go().shortages.length, 1);
+  const r = go({ adjustments: { A: [{ ...L, qty: 5 }] }, seen: { A: { 'Áo Polo|||L': 10 } } }); assert.strictEqual(r.shortages.length, 0); assert.strictEqual(r.toAllocate[0].adjustedItems[0].qty, 5); assert.strictEqual(regs[0].adjustedItems[0].qty, 10);
+  assert.throws(() => go({ seen: { A: { 'Áo Polo|||L': 8 } } }), /vừa sửa đăng ký/);
+});
+test('Mở lại, sửa kỳ: quyền, trạng thái, hạn mới không được ở quá khứ (v33.66)', () => {
+  const p = { regStatus: 'CLOSED', regDeadline: '2020-01-01', allocatedAt: 'x', closedBy: 'hc' };
+  assert.throws(() => uniformReg.reopenUniformRegPeriod(GD_A, { ...p }), /quyền/); assert.throws(() => uniformReg.reopenUniformRegPeriod(HC, { regStatus: 'OPEN' }), /đang mở/);
+  assert.throws(() => uniformReg.reopenUniformRegPeriod(HC, { ...p }, '2020-01-02'), /hôm nay/); assert.throws(() => uniformReg.reopenUniformRegPeriod(HC, { ...p }, 'abc'), /không hợp lệ/);
+  const r = uniformReg.reopenUniformRegPeriod(HC, p, ''); assert.strictEqual(uniformReg.isUniformRegPeriodClosed(r), false); assert.strictEqual(r.allocatedAt, 'x'); assert.strictEqual(r.editHistory[0].action, 'REOPEN');
+  assert.throws(() => uniformReg.updateUniformRegPeriod(HC, { regStatus: 'CLOSED' }, { name: 'x' }, [], []), /Mở Lại Kỳ/); assert.throws(() => uniformReg.updateUniformRegPeriod(GD_A, { regStatus: 'OPEN' }, { name: 'x' }, [], []), /quyền/);
+});
+test('Phân bổ tiếp: đúng số còn thiếu, không vượt kho, không cấp hai lần (v33.66)', () => {
+  const L = { name: 'Áo Polo', size: 'L' }, P = { id: 1, name: 'K' }, base = (o) => ({ id: 1, periodId: 1, dept: 'A', status: 'ALLOCATED', items: [{ ...L, qty: 10 }], adjustedItems: [{ ...L, qty: 6 }], creator: 'a', ...o }), row = (qty, o) => [{ dept: 'A', ...L, qty, ...o }], stock = [{ ...L, qty: 9 }];
+  const miss = (l) => uniformReg.shortfallOf(l).map(x => x.missing).join();
+  assert.strictEqual(miss([base()]), '4'); assert.strictEqual(miss([base({ status: 'SUBMITTED' })]), ''); assert.strictEqual(miss([base({ adjustedItems: [] })]), '10');
+  assert.strictEqual(miss([base({ status: 'RECEIVED', receivedItems: [{ ...L, qty: 5 }], discrepancyStatus: 'OPEN' })]), '4'); assert.strictEqual(miss([base({ status: 'RECEIVED', receivedItems: [{ ...L, qty: 5 }], discrepancyStatus: 'RESOLVED' })]), '5');
+  const more = (rows, regs = [base()], who = HC) => uniformReg.prepareMoreAllocation(who, P, stock, regs, rows);
+  assert.throws(() => more(row(1), undefined, GD_A), /quyền/); for (const bad of [[], row(0)]) assert.throws(() => more(bad), /ít nhất một/); for (const bad of [-1, 1.5, 'abc']) assert.throws(() => more(row(bad)), /số nguyên/);
+  assert.throws(() => more(row(5)), /chỉ còn thiếu 4/); assert.throws(() => more(row(4)), /vượt tồn kho/); assert.throws(() => more([...row(1), ...row(1)]), /còn thiếu/); assert.throws(() => more(row(1, { dept: 'B' })), /còn thiếu 0/);
+  const [r] = more(row(3)); assert.deepStrictEqual([r.supplementOf, r.round, r.status, r.items[0].qty, r.adjustedItems[0].qty], [1, 2, 'ALLOCATED', 4, 3]);
+  assert.strictEqual(miss([base(), r]), '1'); assert.strictEqual(uniformReg.computeUniformCentralStock(stock, [base(), r]).get('Áo Polo|||L').available, 0); assert.throws(() => more(row(1), [base(), r]), /vượt tồn kho/);
+});
+test('Đăng ký gửi kèm supplementOf, round, status thì bị bỏ; hai dòng trùng được gộp (v33.66)', () => {
+  const { validateAndPrepareCreate } = require('../lib/createValidation'), L = { name: 'Áo Polo', size: 'L' };
+  const r = validateAndPrepareCreate('uniformRegistrations', { periodId: 1, items: [{ ...L, qty: 3 }, { ...L, qty: 4 }], supplementOf: 9, round: 5, status: 'ALLOCATED', allocatedBy: 'x' }, GD_A, [], { uniformRegPeriods: [{ id: 1, name: 'K', regStatus: 'OPEN', catalogItems: [L] }], uniformCatalog: [{ id: 1, name: 'Áo Polo', sizes: ['L'] }], users: [], depts: [], stores: [GD_A.dept] });
+  assert.deepStrictEqual([r.supplementOf, r.round, r.status, r.items.length, r.items[0].qty], [undefined, undefined, 'SUBMITTED', 1, 7]);
+  assert.strictEqual(uniformReg.sanitizeAdjustedItems([{ ...L, qty: 9 }], [{ ...L, qty: 3 }, { ...L, qty: 4 }])[0].qty, 7);
+});
+test('Báo Hành Chính khi có siêu thị đăng ký vào kỳ đã phân bổ một phần (v33.66)', () => {
+  const I = [{ name: 'Áo', size: 'L', qty: 2 }], users = [{ username: 'hc', perms: { uniformManage: true } }, { username: 'off', active: false, perms: { uniformManage: true } }, { username: 'ad', perms: { admin: true } }], B = { dept: 'B', status: 'SUBMITTED', items: I };
+  assert.strictEqual(uniformReg.lateRegistrationNotice({ name: 'K' }, [B], 'B', users), null);
+  const n = uniformReg.lateRegistrationNotice({ name: 'K' }, [{ id: 1, dept: 'A', status: 'ALLOCATED', items: I, adjustedItems: [] }, B], 'B', users); assert.deepStrictEqual(n.to, ['hc']); assert.ok(/chờ phân bổ: B\. Đã phân bổ: A\. Còn thiếu hàng: A/.test(n.message), n.message);
+  assert.deepStrictEqual(uniformReg.lateRegistrationNotice({ name: 'K' }, [{ id: 1, dept: 'A', status: 'RECEIVED', items: I, adjustedItems: I }, B], 'B', users.slice(1)).to, ['ad']);
 });
 test('prepareConfirmAllocation: chặn nếu không còn registration SUBMITTED nào', () => {
   assert.throws(() => uniformReg.prepareConfirmAllocation(HC, { id: 1, regStatus: 'CLOSED' }, [], []), /409|Không có đăng ký/i);

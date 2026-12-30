@@ -517,6 +517,13 @@ router.post('/:module', async (req, res) => {
       await require('../lib/notifications').notifyUsers(to, 'LEAVE', `Yêu cầu đổi ca của ${freshUser.name || freshUser.username} cần bạn duyệt`, roster ? `Ca ngày ${roster.workDate.split('-').reverse().join('/')}` : '', '/hrAttendance').catch(e => console.error('⛔ Đổi Ca: không gửi được thông báo —', e.message));
       return res.json({ ok: true, item: { ...record, waitingUsernames: to } });
     }
+    // Kỳ đồng phục đã phân bổ một phần mà có siêu thị đăng ký thêm thì báo Hành Chính (v33.66).
+    if (moduleKey === 'uniformRegistrations') {
+      try {
+        const uniformReg = require('../lib/uniformCentralRegistration'), note = uniformReg.lateRegistrationNotice(appData.uniformRegPeriods.find(p => p.id === record.periodId), (await getAllForCollection('uniformRegistrations')).filter(r => r.periodId === record.periodId), record.dept, appData.users);
+        if (note) await notifyUsers(note.to, 'UNIFORM', note.title, note.message, '/uniformReconcile');
+      } catch (e) { console.error('⛔ Đồng phục: không gửi được thông báo đăng ký thêm —', e.message); }
+    }
     res.json({ ok: true, item: record });
   } catch (err) {
     await dropUnusedConsents(req);

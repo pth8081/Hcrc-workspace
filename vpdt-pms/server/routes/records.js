@@ -6043,6 +6043,48 @@ router.post('/uniformRegPeriods/:id/close', async (req, res) => {
   }
 });
 
+// Mở lại kỳ đã đóng, body { newDeadline }; sửa kỳ đang mở, body { name, regDeadline, note, catalogItems } (v33.66).
+router.post('/uniformRegPeriods/:id/reopen', async (req, res) => {
+  const itemId = Number(req.params.id);
+  if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
+  try {
+    const { freshUser } = await getFreshUser(req);
+    res.json({ ok: true, item: await withLockedRecordForCollection('uniformRegPeriods', itemId, (item) => uniformReg.reopenUniformRegPeriod(freshUser, item, req.body?.newDeadline)) });
+  } catch (err) { handleError(res, `uniformRegPeriods/${req.params.id}/reopen`, err); }
+});
+router.post('/uniformRegPeriods/:id/update', async (req, res) => {
+  const itemId = Number(req.params.id);
+  if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
+  try {
+    const { freshUser } = await getFreshUser(req);
+    const [catalog, all] = await Promise.all([getAppDataValue('uniformCatalog'), getAllForCollection('uniformRegistrations')]), regs = all.filter(r => r.periodId === itemId);
+    let before = [];
+    let item = await withLockedRecordForCollection('uniformRegPeriods', itemId, (p) => { before = p.catalogItems || []; return uniformReg.updateUniformRegPeriod(freshUser, p, req.body, catalog, regs); });
+    // Siêu thị vừa đăng ký đúng mặt hàng bị bỏ trong lúc đang lưu: đưa mặt hàng đó trở lại kỳ.
+    const has = (l, it) => l.some(x => x.name === it.name && (x.size || '') === (it.size || '')), gone = before.filter(it => !has(item.catalogItems, it));
+    if (gone.length) { const now = (await getAllForCollection('uniformRegistrations')).filter(r => r.periodId === itemId).flatMap(r => r.items || []), back = gone.filter(it => has(now, it)); if (back.length) item = await withLockedRecordForCollection('uniformRegPeriods', itemId, (p) => ({ ...p, catalogItems: [...p.catalogItems, ...back.filter(it => !has(p.catalogItems, it))] })); }
+    const registrations = []; // tên kỳ in trên phiếu của siêu thị đổi theo
+    for (const r of regs) if (r.periodName !== item.name) registrations.push(await withLockedRecordById('uniformRegistrations', r.id, (x) => ({ ...x, periodName: item.name })));
+    res.json({ ok: true, item, registrations });
+  } catch (err) { handleError(res, `uniformRegPeriods/${req.params.id}/update`, err); }
+});
+// Phân bổ tiếp cho siêu thị còn thiếu, body { items: [{dept, name, size, qty}] } (v33.66). Cùng khoá kho trung tâm với xác nhận cấp phát.
+router.post('/uniformRegPeriods/:id/allocate-more', async (req, res) => {
+  const itemId = Number(req.params.id);
+  if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
+  try {
+    const { freshUser } = await getFreshUser(req);
+    const registrations = await withAppLock('uniform_central_stock', async () => {
+      const period = (await getAllForCollection('uniformRegPeriods')).find(p => p.id === itemId);
+      if (!period) throw new HttpError(404, 'Không tìm thấy kỳ đăng ký');
+      const [stockIns, regs] = await Promise.all([getAllForCollection('uniformStockIns'), getAllForCollection('uniformRegistrations')]), out = [];
+      for (const rec of uniformReg.prepareMoreAllocation(freshUser, period, stockIns, regs, req.body?.items)) out.push(await insertRecord('uniformRegistrations', rec));
+      return out;
+    });
+    res.json({ ok: true, registrations });
+  } catch (err) { handleError(res, `uniformRegPeriods/${req.params.id}/allocate-more`, err); }
+});
+
 // Hành Chính lưu lại số lượng đã điều chỉnh (tự động/sửa tay) cho NHIỀU siêu thị cùng lúc của 1 kỳ —
 // body: { adjustments: { [dept]: [{name,size,qty}] } }. Khoá riêng 1 khoá cho cả kỳ (uniform_regperiod:
 // <id>) để không ai VỪA lưu điều chỉnh VỪA xác nhận cấp phát cùng lúc trên CÙNG 1 kỳ.
@@ -6057,11 +6099,12 @@ router.post('/uniformRegPeriods/:id/save-adjustments', async (req, res) => {
       if (!period) throw new HttpError(404, 'Không tìm thấy kỳ đăng ký');
       const allRegs = await getAllForCollection('uniformRegistrations');
       const regsOfPeriod = allRegs.filter(r => r.periodId === itemId);
-      const toSave = uniformReg.prepareSaveAdjustments(freshUser, period, regsOfPeriod, req.body?.adjustments);
+      const toSave = uniformReg.prepareSaveAdjustments(freshUser, period, regsOfPeriod, req.body?.adjustments, req.body?.seen);
       const updated = [];
       for (const { registrationId, adjustedItems } of toSave) {
         const saved = await withLockedRecordById('uniformRegistrations', registrationId, (r) => {
           if (r.status !== 'SUBMITTED') return r; // đã bị xử lý bởi request khác — bỏ qua, không lỗi cả lượt
+          if (JSON.stringify(r.items) !== JSON.stringify(regsOfPeriod.find(x => x.id === r.id).items)) return r; // siêu thị vừa sửa đăng ký đúng lúc này
           r.adjustedItems = adjustedItems;
           return r;
         });
@@ -6097,7 +6140,7 @@ router.post('/uniformRegPeriods/:id/confirm-allocation', async (req, res) => {
         getAllForCollection('uniformRegistrations')
       ]);
       const selectedDepts = Array.isArray(req.body?.depts) ? req.body.depts : undefined;
-      const { toAllocate, shortages } = uniformReg.prepareConfirmAllocation(freshUser, period, allStockIns, allRegs, selectedDepts);
+      const { toAllocate, shortages } = uniformReg.prepareConfirmAllocation(freshUser, period, allStockIns, allRegs, selectedDepts, { adjustments: req.body?.adjustments, seen: req.body?.seen });
       if (shortages.length) throw new HttpError(409, uniformReg.formatShortageMessage(shortages));
       const updatedRegs = [];
       for (const reg of toAllocate) {
@@ -6105,6 +6148,9 @@ router.post('/uniformRegPeriods/:id/confirm-allocation', async (req, res) => {
           if (r.status !== 'SUBMITTED') {
             throw new HttpError(409, `Đăng ký của siêu thị "${r.dept}" đã được xử lý trước đó (có thể do request khác) — vui lòng tải lại trước khi xác nhận tiếp.`);
           }
+          // Kỳ còn mở nên siêu thị có thể sửa đăng ký đúng lúc này: không cấp theo số cũ.
+          if (JSON.stringify(r.items) !== JSON.stringify(reg.items)) throw new HttpError(409, `Siêu thị "${r.dept}" vừa sửa đăng ký. Vui lòng bấm Làm Mới để xem số mới trước khi phân bổ.`);
+          r.adjustedItems = reg.adjustedItems;
           r.status = 'ALLOCATED';
           r.allocatedBy = freshUser.username; r.allocatedByName = freshUser.name; r.allocatedAt = uniformReg.nowVN();
           return r;
@@ -6190,7 +6236,7 @@ router.post('/uniformRegistrations/:id/receive', async (req, res) => {
     const isReceivedButNotStocked = async (reg) => reg.status === 'RECEIVED'
       && uniformReg.canManageUniformStore(freshUser) && reg.dept === freshUser.dept
       && !(await getAllForCollection('uniformPeriods')).some(p => p.source === 'REGISTRATION'
-        && p.regPeriodId === reg.periodId && (p.allocations || []).some(a => a.dept === reg.dept));
+        && p.regPeriodId === reg.periodId && uniformReg.isStockedIn(p.allocations, reg));
     const result = await withLockedRecordById('uniformRegistrations', itemId, async (reg) =>
       (await isReceivedButNotStocked(reg)) ? reg : uniformReg.receiveUniformRegistration(freshUser, reg, req.body));
 
@@ -6212,11 +6258,11 @@ router.post('/uniformRegistrations/:id/receive', async (req, res) => {
           creator: freshUser.username, creatorName: freshUser.name, createdAt: uniformReg.nowVN()
         });
       }
-      if ((shadow.allocations || []).some(a => a.dept === result.dept)) return shadow; // đã vật chất hoá từ trước — idempotent, an toàn khi retry
+      if (uniformReg.isStockedIn(shadow.allocations, result)) return shadow; // đã vật chất hoá từ trước — idempotent, an toàn khi retry
       return withLockedRecordById('uniformPeriods', shadow.id, (p) => {
-        if ((p.allocations || []).some(a => a.dept === result.dept)) return p;
+        if (uniformReg.isStockedIn(p.allocations, result)) return p;
         p.allocations = [...(p.allocations || []), {
-          id: Date.now(), dept: result.dept, items: uniformReg.receivedItemsOf(result), // chỉ cộng số nhận tốt (v33.44)
+          id: Date.now(), dept: result.dept, ...(result.supplementOf ? { regId: result.id } : {}), items: uniformReg.receivedItemsOf(result), // chỉ cộng số nhận tốt (v33.44)
           status: 'CONFIRMED', confirmedBy: freshUser.username, confirmedByName: freshUser.name, confirmedAt: uniformReg.nowVN()
         }];
         return p;

@@ -853,12 +853,21 @@ function createDispatcher(state) {
         return { status: 200, body: { ok: true, item: updated } };
       }
 
+      if ((m = pathName.match(/^\/api\/records\/uniformRegPeriods\/(\d+)\/(reopen|update|allocate-more)$/)) && method === 'POST') {
+        const period = state.uniformRegPeriods.find(p => p.id === Number(m[1])), regs = state.uniformRegistrations.filter(r => r.periodId === Number(m[1]));
+        try {
+          if (m[2] === 'allocate-more') { const made = uniformReg.prepareMoreAllocation(freshUser, period, state.uniformStockIns, state.uniformRegistrations, body?.items); state.uniformRegistrations.push(...made); return { status: 200, body: { ok: true, registrations: made } }; }
+          if (m[2] === 'reopen') return { status: 200, body: { ok: true, item: uniformReg.reopenUniformRegPeriod(freshUser, period, body?.newDeadline) } };
+          uniformReg.updateUniformRegPeriod(freshUser, period, body, state.uniformCatalog, regs); regs.forEach(r => { r.periodName = period.name; }); return { status: 200, body: { ok: true, item: period, registrations: regs } };
+        } catch (err) { return { status: err.status || 400, body: { error: err.message } }; }
+      }
+
       if ((m = pathName.match(/^\/api\/records\/uniformRegPeriods\/(\d+)\/save-adjustments$/)) && method === 'POST') {
         const id = Number(m[1]);
         const period = state.uniformRegPeriods.find(p => p.id === id);
         if (!period) return { status: 404, body: { error: 'Không tìm thấy kỳ đăng ký' } };
         const regsOfPeriod = state.uniformRegistrations.filter(r => r.periodId === id);
-        const toSave = uniformReg.prepareSaveAdjustments(freshUser, period, regsOfPeriod, body?.adjustments);
+        const toSave = uniformReg.prepareSaveAdjustments(freshUser, period, regsOfPeriod, body?.adjustments, body?.seen);
         const updated = [];
         for (const { registrationId, adjustedItems } of toSave) {
           const idx = state.uniformRegistrations.findIndex(r => r.id === registrationId);
@@ -874,7 +883,7 @@ function createDispatcher(state) {
         const period = state.uniformRegPeriods.find(p => p.id === id);
         if (!period) return { status: 404, body: { error: 'Không tìm thấy kỳ đăng ký' } };
         const selectedDepts = Array.isArray(body?.depts) ? body.depts : undefined;
-        const { toAllocate, shortages } = uniformReg.prepareConfirmAllocation(freshUser, period, state.uniformStockIns, state.uniformRegistrations, selectedDepts);
+        const { toAllocate, shortages } = uniformReg.prepareConfirmAllocation(freshUser, period, state.uniformStockIns, state.uniformRegistrations, selectedDepts, { adjustments: body?.adjustments, seen: body?.seen });
         if (shortages.length) return { status: 409, body: { error: uniformReg.formatShortageMessage(shortages) } };
         const updatedRegs = [];
         for (const reg of toAllocate) {
@@ -947,9 +956,9 @@ function createDispatcher(state) {
           };
           state.uniformPeriods.push(shadow);
         }
-        if (!(shadow.allocations || []).some(a => a.dept === updated.dept)) {
+        if (!uniformReg.isStockedIn(shadow.allocations, updated)) {
           shadow.allocations = [...(shadow.allocations || []), {
-            id: Date.now(), dept: updated.dept, items: uniformReg.receivedItemsOf(updated),
+            id: Date.now(), dept: updated.dept, ...(updated.supplementOf ? { regId: updated.id } : {}), items: uniformReg.receivedItemsOf(updated),
             status: 'CONFIRMED', confirmedBy: freshUser.username, confirmedByName: freshUser.name, confirmedAt: uniformReg.nowVN()
           }];
         }
