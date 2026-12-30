@@ -15836,6 +15836,12 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.57 — Tin tuyển dụng hiện ngày đăng
+
+- **Thẻ tin tuyển dụng** ghi thêm ngày đăng cạnh tên người đăng, kể cả tin đã đăng từ trước. Sửa tin sau đó không đổi ngày đăng.
+- **Thời hạn, Đợt tuyển** ghi theo ngày/tháng/năm (06/02/2027, 12/2026), cả ở ô lọc theo đợt.
+- **Triển khai**: copy code, `pm2 restart`. Không cần SQL mới, không đổi `.env`.
+
 ## v33.56 — Sau khi xoá hồ sơ ứng viên chỉ giữ 3 số cuối điện thoại
 
 - **Bằng chứng đã xoá** giữ số điện thoại dạng `*** *** 345`, trước đây là `0912 *** 345`. Áp dụng cho hồ sơ tự ứng tuyển và hồ sơ do nhân viên giới thiệu.
