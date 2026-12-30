@@ -8,3 +8,6 @@ demo-screenshots/
 # xem routes/adminTlsCert.js + lib/tlsCertManager.js.
 certs/*
 !certs/.gitkeep
+
+# File hoàn tác của scripts/fix-uniform-old-store-names.js
+uniform-doi-ten-*.json

@@ -15836,6 +15836,18 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.71 — Đổi tên siêu thị: phiếu đăng ký, phân bổ đồng phục đổi theo
+
+- Đổi tên siêu thị (hoặc phòng ban) ở danh mục thì phiếu đăng ký, phân bổ đồng phục và phần chốt "Không Phân Bổ Thêm" đổi theo tên mới. Trước đây phiếu giữ tên cũ nên siêu thị không thấy phiếu cũ, tổng quan tách thành hai dòng. Số lượng, người ký, ngày giờ trên phiếu giữ nguyên.
+- **Siêu thị đã đổi tên trước bản này**: chạy trong thư mục `server/`
+  - `node scripts/fix-uniform-old-store-names.js` — chỉ đọc, liệt kê phiếu mang tên không còn trong danh mục, gợi ý tên mới theo nhật ký đổi tên.
+  - `node scripts/fix-uniform-old-store-names.js --from "Tên cũ" --to "Tên mới"` — xem trước, chưa ghi. Thêm `--confirm` để ghi. Sao lưu CSDL trước, chạy xong thì `pm2 restart`.
+  - Lệnh lưu file `uniform-doi-ten-<thời gian>.json` để hoàn tác: `node scripts/fix-uniform-old-store-names.js --restore <file> --confirm`.
+  - Kỳ mà siêu thị đã đăng ký lại bằng tên mới thì lệnh bỏ qua và báo ra, không gộp hai phiếu.
+  - Siêu thị từng bị xoá rồi thêm tên mới (không dùng chức năng đổi tên) thì lệnh dừng, không ghi, vì chuyển một phần sẽ sai tồn kho.
+  - Chạy lúc ít người dùng. Hoàn tác chỉ dùng ngay sau khi chạy; đã dùng phần mềm tiếp thì khôi phục từ bản sao lưu CSDL.
+- **Triển khai**: chép code, `pm2 restart`. Không SQL, không `.env`. Lệnh trên chỉ cần khi trước đây đã từng đổi tên siêu thị.
+
 ## v33.70 — Tuyển Dụng mở tab nhanh hơn; Đồng Phục chốt "Không Phân Bổ Thêm"
 
 - **Quản Lý Ứng Viên**: trước mỗi lần bấm tab đều đợi máy chủ. Nay tab đã mở hoặc đã tải sẵn thì hiện ngay dữ liệu lần trước rồi cập nhật ngầm ("Đang cập nhật…"). Lần đầu vào màn, hệ thống tải sẵn các tab Tự Ứng Tuyển, Form, Yêu Cầu. Đang gõ dở thì không vẽ đè, chỉ báo "Có dữ liệu mới. Hiện ngay". Mất mạng thì vẫn xem được dữ liệu lần trước kèm thông báo.

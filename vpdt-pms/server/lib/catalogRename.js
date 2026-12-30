@@ -27,6 +27,10 @@ const DEPT_FIELD_COLLECTIONS = [
   { collection: 'uniformIssuances', fields: ['dept'] },
   { collection: 'uniformStockAdjustments', fields: ['dept'] },
   { collection: 'uniformTransfers', fields: ['sourceDept', 'targetDept'] },
+  // Phiếu đăng ký, phân bổ đồng phục (v33.71): thiếu thì siêu thị mất phiếu cũ của mình, tổng quan tách hai dòng, phiếu đã nhận lại hiện nút xác nhận
+  // (uniformPeriods.allocations đã đổi tên còn phiếu thì chưa). uniformRegPeriods: dept là đơn vị người tạo; phần chốt không phân bổ thêm đổi ở renameUniformRegPeriodDepts().
+  { collection: 'uniformRegistrations', fields: ['dept'] },
+  { collection: 'uniformRegPeriods', fields: ['dept'] },
   { collection: 'recruitmentJobs', fields: ['hiringDept'] },
   { collection: 'trainingPlans', fields: ['targetDept'] },
   // paymentRequests/laborContracts: PHÁT HIỆN THIẾU ở đợt audit chuyên sâu — cả 2 đều lưu field .dept
@@ -438,6 +442,13 @@ function renameUniformPeriodAllocations(item, oldValue, newValue) {
   return { ...item, allocations: item.allocations.map(a => (a?.dept === oldValue ? { ...a, dept: newValue } : a)) };
 }
 
+// uniformRegPeriods: tên siêu thị nằm trong phần chốt không phân bổ thêm và lịch sử sửa kỳ (v33.71).
+function renameUniformRegPeriodDepts(item, oldValue, newValue) {
+  const lines = item.noMore?.lines, history = item.editHistory, inLines = Array.isArray(lines) && lines.some(x => x?.dept === oldValue), inHistory = Array.isArray(history) && history.some(h => h?.depts?.includes(oldValue));
+  if (!inLines && !inHistory) return item;
+  return { ...item, ...(inLines && { noMore: { ...item.noMore, lines: lines.map(x => (x?.dept === oldValue ? { ...x, dept: newValue } : x)) } }), ...(inHistory && { editHistory: history.map(h => (h?.depts?.includes(oldValue) ? { ...h, depts: h.depts.map(d => (d === oldValue ? newValue : d)) } : h)) }) };
+}
+
 // employeeProfiles: collection AppData (KHÔNG phải dbo.Records, khác mọi collection ở DEPT_FIELD_COLLECTIONS
 // — cùng lý do users ở trên phải tự withLockedAppDataValue riêng thay vì renameFieldValueInCollection())
 // — PHÁT HIỆN THIẾU ở đợt audit chuyên sâu lần 2: cascade rename bỏ sót hẳn Hồ Sơ Nhân Sự, để lại
@@ -719,6 +730,7 @@ async function cascadeStoreRename(oldValue, newValue) {
     await renameFieldValueInCollection(collection, (item) => renameSimpleFields(item, fields, oldValue, newValue));
   }
   await renameFieldValueInCollection('uniformPeriods', (item) => renameUniformPeriodAllocations(item, oldValue, newValue));
+  await renameFieldValueInCollection('uniformRegPeriods', (item) => renameUniformRegPeriodDepts(item, oldValue, newValue));
   await renameFieldValueInCollection('reportPeriods', (item) => renameDeptScopeDepts(item, oldValue, newValue));
   await renameFieldValueInCollection('budgetPeriods', (item) => renameDeptScopeDepts(item, oldValue, newValue));
   await renameFieldValueInCollection('vppPeriods', (item) => renameVppPeriodDeptKeyedMaps(item, oldValue, newValue));
@@ -1759,6 +1771,7 @@ async function cascadeEmployeeCodeRename(oldCode, newCode) {
 // không đi qua CATALOG_HANDLERS/renameCatalogEntry() ở trên được (route riêng tự cập nhật mảng lồng
 // trong positionTypes[].locations/jobTitles, chỉ cần chạy PHẦN CASCADE ở đây).
 module.exports = {
+  renameUniformPeriodAllocations, renameUniformRegPeriodDepts,
   renameCatalogEntry, cascadeMeetingRoomRename, diffMeetingRoomRenames, cascadeStoreRename, cascadeCustomPosTypeJobTitleRename,
   cascadeNganhHangCodeRename, diffNganhHangCatalogRenames,
   cascadeSubmissionTypeRename, diffSubmissionTypeCatalogRenames,
