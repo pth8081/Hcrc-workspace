@@ -1076,7 +1076,7 @@ function buildReportDetailColumns(moduleKey, records, config) {
   cols.forEach(c => {
     if (c.type === 'select' && !c.options) {
       const uniq = [...new Set(records.map(r => c.getValue(r)).filter(v => v !== null && v !== undefined && v !== ''))].sort();
-      c.options = uniq.map(v => [v, typeof v === 'boolean' ? (v ? 'Có' : 'Không') : String(v)]);
+      c.options = uniq.map(v => [v, typeof v === 'boolean' ? (v ? 'Có' : 'Không') : reportDateText(c.key, v) ?? String(v)]);
     }
   });
 
@@ -1089,11 +1089,23 @@ function buildReportDetailColumns(moduleKey, records, config) {
   return cols;
 }
 
+const REPORT_DAY_ONLY = /^(expiryDate|deliveryDate|expectedOpenDate)$/; // nhập bằng ô chỉ có ngày nhưng lưu kèm 00:00 giờ quốc tế: không hiện giờ
+// Ngày lưu kiểu năm trước thì ghi ngày/tháng/năm (v33.58). Mốc giờ quốc tế (có Z) đổi sang giờ Việt Nam. Không phải ngày thì trả null.
+function reportDateText(key, v) {
+  if (typeof v !== 'string' || /(code|number|no)$/i.test(key)) return null; // mã, số hiệu có thể trùng dạng ngày
+  const m = /^(\d{4})-(0[1-9]|1[0-2])(?:-(0[1-9]|[12]\d|3[01])(?:T(\d{2}:\d{2})(?::\d{2}(?:\.\d+)?)?(Z)?)?)?$/.exec(v); if (!m) return null;
+  if (!m[3]) return /month/i.test(key) ? `${m[2]}/${m[1]}` : null;
+  if (!m[5]) return `${m[3]}/${m[2]}/${m[1]}${m[4] ? ` ${m[4]}` : ''}`;
+  const t = Date.parse(v); if (Number.isNaN(t)) return null; const s = new Date(t + 7 * 3600e3).toISOString(); return `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}${REPORT_DAY_ONLY.test(key) ? '' : ` ${s.slice(11, 16)}`}`;
+}
+// Ngày để lọc phải trùng ngày đang hiện trên bảng.
+function reportDayOf(key, v) { const d = reportDateText(key, v), m = d && /^(\d{2})\/(\d{2})\/(\d{4})/.exec(d); return m ? `${m[3]}-${m[2]}-${m[1]}` : String(v).slice(0, 10); }
+
 function formatReportDetailValue(col, v) {
   if (v === null || v === undefined || v === '') return '';
   if (typeof v === 'boolean') return v ? 'Có' : 'Không';
   if (col.type === 'number') return Number(v).toLocaleString('vi-VN');
-  return String(v);
+  return reportDateText(col.key, v) ?? String(v);
 }
 
 function applyReportDetailFilters(records, columns, filters) {
@@ -1112,7 +1124,7 @@ function applyReportDetailFilters(records, columns, filters) {
       if (!f || (!f.from && !f.to)) return true;
       const v = col.getValue(r);
       if (!v) return false;
-      const vDate = String(v).slice(0, 10);
+      const vDate = reportDayOf(col.key, v);
       if (f.from && vDate < f.from) return false;
       if (f.to && vDate > f.to) return false;
       return true;
@@ -1120,7 +1132,7 @@ function applyReportDetailFilters(records, columns, filters) {
     if (!f) return true;
     const v = col.getValue(r);
     if (col.type === 'select') return String(v ?? '') === String(f);
-    return String(v ?? '').toLowerCase().includes(String(f).toLowerCase());
+    const q = String(f).toLowerCase(); return String(v ?? '').toLowerCase().includes(q) || formatReportDetailValue(col, v).toLowerCase().includes(q);
   }));
 }
 
