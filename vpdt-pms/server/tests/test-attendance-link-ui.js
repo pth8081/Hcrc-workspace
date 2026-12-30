@@ -10,8 +10,8 @@ const leave = { id: 1, employeeCode: 'BL0001', employeeName: NV.name, leaveType:
 (async () => {
   const state = createMockState({ depts: ['Marketing', 'Nhân Sự'], stores: [ST], users, attendanceHoConfig: hoConfig, leaveRequests: [], shiftRoster: [] });
   const w = require('./_attendanceBoardWorld')({ appData: { users, employeeProfiles: [{ id: 9, employeeCode: 'BL0009', username: 'hr', status: 'ACTIVE' }], stores: [ST], storeExternalCodes: {}, hoLocationCodes: {}, attendanceHoConfig: hoConfig, publicHolidays: [], shiftTemplates: [] }, collections: { leaveRequests: [], shiftRoster: [] } });
-  let down = false, asked = 0;
-  Object.defineProperty(state, '__attendanceBoard', { value: (m, url, b, u) => { if (url.endsWith('/me')) { asked++; if (down) return { status: 500, body: { error: 'lỗi giả lập' } }; } return w.api(u, m, url, b); } });
+  let down = false, asked = 0, hold = null; const askedBy = [];
+  Object.defineProperty(state, '__attendanceBoard', { value: async (m, url, b, u) => { if (url.endsWith('/me')) { asked++; askedBy.push(u.username); if (hold) await hold; if (down) return { status: 500, body: { error: 'lỗi giả lập' } }; } return w.api(u, m, url, b); } });
   await w.start();
   const server = await startStaticServer(PORT), { browser, page } = await launchPage(PORT, state); page.setDefaultTimeout(6000); await page.setViewportSize({ width: 1440, height: 900 });
   if (process.env.SHOT_DIR) await (await page.context().newCDPSession(page)).send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 2, mobile: false });
@@ -33,9 +33,14 @@ const leave = { id: 1, employeeCode: 'BL0001', employeeName: NV.name, leaveType:
   });
   await run.run('Bấm lại Của Tôi cũng nhận; hồ sơ thiếu Mã nhân viên báo đúng lý do; chuyển sang siêu thị thì theo ca; gỡ liên kết thì báo lại', async () => {
     link({ id: 1, username: 'moi', status: 'ACTIVE' }); await login(NV); await page.waitForFunction(() => document.querySelector('#hacSelfNoProfile').innerText.includes('chưa có Mã nhân viên')); await shot('3-thieu-ma');
-    link({ id: 1, employeeCode: 'BL0001', username: 'moi', status: 'ACTIVE' }); state.users = state.users.map(u => (u.username === 'moi' ? { ...u, dept: ST, posType: 'STORE' } : u)); await page.click('#btnHacViewSelf'); await body().waitFor({ state: 'visible' });
-    await page.waitForFunction(() => document.querySelector('#hacSelfWorkModel').textContent.includes('theo ca')); link(null); await go('dashboard'); await go('hrAttendance'); await notice().waitFor({ state: 'visible' }); assert(!(await body().isVisible()));
+    link({ id: 1, employeeCode: 'BL0001', username: 'moi', status: 'ACTIVE' }); state.users = state.users.map(u => (u.username === 'moi' ? { ...u, dept: ST, posType: 'STORE' } : u)); await page.evaluate(() => { window.__nav = []; const f = applyNavVisibility; applyNavVisibility = (x) => { window.__nav.push(x.posType); return f(x); }; }); await page.click('#btnHacViewSelf'); await body().waitFor({ state: 'visible' });
+    await page.waitForFunction(() => document.querySelector('#hacSelfWorkModel').textContent.includes('theo ca')); assertEqual(await page.evaluate(() => window.__nav.at(-1)), 'STORE', 'menu vẽ lại theo khối mới'); link(null); await go('dashboard'); await go('hrAttendance'); await notice().waitFor({ state: 'visible' }); assert(!(await body().isVisible()));
     const mine = await w.api(NV, 'GET', '/api/attendance-board/me'); assertEqual(JSON.stringify(mine.body), '{"employeeCode":null,"hasProfile":false}'); assertEqual(errors.join(), '');
+  });
+  await run.run('Đổi người dùng giữa lúc đang hỏi thì người mới vẫn được kiểm; đang ở tab khác thì không vẽ lại tab đó', async () => {
+    let free; hold = new Promise(r => { free = r; }); askedBy.length = 0; await login(NV); await login(HR); await page.waitForTimeout(200); assertEqual([...new Set(askedBy)].join(), 'moi,hr'); hold = null; free(); await page.waitForTimeout(500);
+    w.appData.employeeProfiles = [{ id: 9, employeeCode: 'BL0019', username: 'hr', status: 'ACTIVE' }]; state.myEmployeeCode = 'BL0019'; await page.evaluate(() => { setHrAttendanceView('MANAGE'); window.__draws = 0; const f = renderHacManageView; renderHacManageView = () => { window.__draws++; return f(); }; });
+    await page.evaluate(() => checkHacLink()); assertEqual(await page.evaluate(() => `${DB.myEmployeeCode}|${window.__draws}`), 'BL0019|0'); await page.click('#btnHacViewSelf'); await body().waitFor({ state: 'visible' }); assertEqual(errors.join(), '');
   });
   run.summary?.(); await browser.close(); server.close(); w.server.close(); process.exit(run.failed ? 1 : process.exitCode || 0);
 })().catch(e => { console.log('FATAL', e.stack); process.exit(1); });

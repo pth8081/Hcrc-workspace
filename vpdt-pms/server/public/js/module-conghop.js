@@ -97,8 +97,11 @@ function hacMyWorkModel() { return currentUser?.posType === 'STORE' ? 'SHIFT_BAS
 // Kiểm lại hồ sơ gắn với tài khoản mỗi lần mở màn (v33.65). Đổi so với lúc đăng nhập thì tải lại dữ liệu rồi vẽ lại; không hỏi được máy chủ thì giữ nguyên như cũ.
 let hacLinkCheck = null;
 function checkHacLink() {
-  return hacLinkCheck ||= (async () => {
-    const who = currentUser?.username, mine = await hacBoardApi('/me');
+  const who = currentUser?.username;
+  if (hacLinkCheck?.who === who) return hacLinkCheck.job;
+  const check = hacLinkCheck = { who };
+  return check.job = (async () => {
+    const mine = await hacBoardApi('/me');
     if (!('employeeCode' in mine) || currentUser?.username !== who) return;
     document.getElementById('hacSelfNoProfile').textContent = mine.hasProfile
       ? 'ℹ️ Hồ sơ nhân sự của bạn chưa có Mã nhân viên. Vui lòng liên hệ Nhân Sự để được bổ sung.'
@@ -110,8 +113,10 @@ function checkHacLink() {
     DB.myEmployeeCode = mine.employeeCode;
     const self = (DB.users || []).find(u => u.username === who); // liên kết hồ sơ có thể đổi phòng ban, chức danh, khối của tài khoản
     if (self) ['dept', 'jobTitle', 'posType'].forEach(k => { if (self[k] !== undefined) currentUser[k] = self[k]; });
-    if (!document.getElementById('hrAttendanceSection').classList.contains('hidden')) renderHrAttendanceModule();
-  })().catch(err => console.warn('Công & Phép: chưa kiểm lại được liên kết hồ sơ —', err.message)).finally(() => { hacLinkCheck = null; });
+    applyNavVisibility(currentUser);
+    // Chỉ vẽ lại Của Tôi: đang ở tab khác thì không đụng vào phần đang gõ, bấm sang Của Tôi sẽ thấy dữ liệu mới.
+    if (activeHrAttendanceView === 'SELF' && !document.getElementById('hrAttendanceSection').classList.contains('hidden')) renderHrAttendanceModule();
+  })().catch(err => console.warn('Công & Phép: chưa kiểm lại được liên kết hồ sơ —', err.message)).finally(() => { if (hacLinkCheck === check) hacLinkCheck = null; });
 }
 
 function renderHrAttendanceModule() {
