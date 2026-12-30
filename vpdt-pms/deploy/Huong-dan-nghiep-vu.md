@@ -15839,7 +15839,8 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 ## v33.64 — Xuất Excel tồn kho đồng phục
 
 - **Đồng Phục → 📊 Kho Đồng Phục**: thêm nút **📥 Xuất Excel**. File ra đúng những siêu thị đang lọc trên màn hình; ô lọc để trống thì ra tất cả. Giám đốc siêu thị xuất được kho của siêu thị mình.
-- **File có 3 trang**: Tồn Kho Theo Siêu Thị (có dòng tổng), Tổng Theo Mặt Hàng, Chi Tiết Đã Nhận (từng kỳ, ai xác nhận, lúc nào). Có thêm cột Thu Hồi Từ NV, Điều Chuyển Đến, Điều Chuyển Đi để cộng trừ ra đúng Tồn Kho.
+- **File có 3 trang**: Tồn Kho Theo Siêu Thị (có dòng tổng), Tổng Theo Mặt Hàng, Chi Tiết Đã Nhận (từng kỳ, ai xác nhận, lúc nào). Có thêm cột Thu Hồi Từ NV, Điều Chuyển Đến, Điều Chuyển Đi để cộng trừ ra đúng Tồn Kho. Hàng đang đi đường đã trừ ở nơi gửi nhưng chưa cộng ở nơi nhận, nên ở dòng tổng Điều Chuyển Đi có thể lớn hơn Điều Chuyển Đến.
+- **Dữ liệu quá lớn** (trên 5 MB): file chỉ có hai trang tồn kho và có thông báo; lọc theo siêu thị để lấy trang Chi Tiết Đã Nhận.
 - **Sửa lỗi**: nút xuất Excel ở bảng Theo Siêu Thị (Tổng Quan) và ở Kho Trung Tâm bấm không ra file, nay đã dùng được.
 - **Triển khai**: copy code, `pm2 restart`. Không cần SQL mới, không đổi `.env`.
 

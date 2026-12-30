@@ -1356,12 +1356,19 @@ async function exportUniformStockExcel() {
   const nums = [['allocated', 'Đã Nhận (Xác Nhận)', 19], ['issued', 'Đã Cấp NV', 12], ['recalled', 'Thu Hồi Từ NV', 15], ['hong', 'Hỏng', 9], ['huy', 'Hủy', 9], ['mat', 'Mất', 9], ['transferIn', 'Điều Chuyển Đến', 17], ['transferOut', 'Điều Chuyển Đi', 16], ['newStock', 'Mới', 10], ['usedStock', 'Đã Sử Dụng', 13], ['stock', 'Tồn Kho', 11]];
   const cols = nums.map(([key, header, width]) => ({ key, header, width })), item = [{ key: 'code', header: 'Mã Hàng', width: 26 }, { key: 'name', header: 'Mặt Hàng', width: 34 }, { key: 'size', header: 'Size', width: 9 }], sum = (list, first) => ({ ...first, ...Object.fromEntries(nums.map(([k]) => [k, list.reduce((s, r) => s + r[k], 0)])) });
   const list = rows.map(r => ({ ...r, code: uniformSkuFor(r.name, r.size) || '' })), byItem = new Map(); list.forEach(r => { const k = `${r.name}|||${r.size}`; byItem.set(k, [...(byItem.get(k) || []), r]); });
-  const items = [...byItem.values()].map(l => sum(l, { code: l[0].code, name: l[0].name, size: l[0].size, stores: l.length })).sort((a, b) => a.name.localeCompare(b.name, 'vi') || a.size.localeCompare(b.size, 'vi', { numeric: true }));
-  await downloadMultiSheetXlsxFromServer(`DongPhuc_TonKho_${uniformFileDate()}.xlsx`, [
+  const items = [...byItem.values()].map(l => sum(l, { code: l[0].code, name: l[0].name, size: l[0].size, stores: l.length })).sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'vi') || String(a.size || '').localeCompare(String(b.size || ''), 'vi', { numeric: true }));
+  const sheets = uniformPackSheets([
     { sheetName: 'Tồn Kho Theo Siêu Thị', columns: [{ key: 'dept', header: 'Siêu Thị', width: 32 }, ...item, ...cols], rows: [...list, sum(list, { dept: 'TỔNG CỘNG' })] },
     { sheetName: 'Tổng Theo Mặt Hàng', columns: [...item, { key: 'stores', header: 'Số Siêu Thị', width: 13 }, ...cols], rows: [...items, sum(items, { code: 'TỔNG CỘNG' })] },
     { sheetName: 'Chi Tiết Đã Nhận', columns: [{ key: 'dept', header: 'Siêu Thị', width: 32 }, ...item, { key: 'periodName', header: 'Kỳ', width: 34 }, { key: 'qty', header: 'Số Lượng', width: 11 }, { key: 'confirmedByName', header: 'Người Xác Nhận', width: 24 }, { key: 'confirmedAt', header: 'Lúc', width: 21 }], rows: list.flatMap(r => uniformPeriodBreakdownFor(r.dept, r.name, r.size).map(b => ({ dept: r.dept, code: r.code, name: r.name, size: r.size, ...b }))) }
   ]);
+  // Máy chủ nhận tối đa 5 MB mỗi lần: quá lớn thì bỏ trang chi tiết và báo rõ, hai trang số liệu vẫn ra đủ.
+  if (new Blob([JSON.stringify(sheets)]).size > 4.8 * 1024 * 1024) { sheets.pop(); alert('Dữ liệu quá lớn nên file chỉ có hai trang tồn kho, không kèm trang Chi Tiết Đã Nhận. Muốn có trang này, hãy lọc theo từng siêu thị rồi xuất.'); }
+  await downloadMultiSheetXlsxFromServer(`DongPhuc_TonKho_${uniformFileDate()}.xlsx`, sheets);
+}
+// Gói gửi đi chỉ giữ giá trị thuộc các cột của trang, tên trường rút ngắn.
+function uniformPackSheets(sheets) {
+  return sheets.map(s => ({ sheetName: s.sheetName, columns: s.columns.map((c, i) => ({ ...c, key: `c${i}` })), rows: s.rows.map(r => Object.fromEntries(s.columns.map((c, i) => [`c${i}`, r[c.key]]).filter(([, v]) => v !== undefined && v !== ''))) }));
 }
 
 function renderUniformStock() {
@@ -2219,7 +2226,7 @@ async function confirmUniformStockInImport() {
 }
 async function exportUniformCentralStockExcel() {
   const stock = Array.from(computeUniformCentralStockClient().values())
-    .sort((a, b) => a.name.localeCompare(b.name, 'vi') || a.size.localeCompare(b.size, 'vi'));
+    .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'vi') || String(a.size || '').localeCompare(String(b.size || ''), 'vi'));
   if (!stock.length) return alert('Kho trung tâm chưa có dữ liệu để xuất.');
   await downloadMultiSheetXlsxFromServer(`DongPhuc_KhoTrungTam_${uniformFileDate()}.xlsx`, [
     { sheetName: 'Tồn Kho', columns: [
