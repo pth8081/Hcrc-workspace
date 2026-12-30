@@ -157,7 +157,7 @@ router.get('/consents', logOnly, wrap('/consents', async (req, res) => {
   const { from, to, kind, form, policy } = req.query, words = plain(req.query.q).split(/\s+/).filter(Boolean), all = req.query.all === '1';
   if ((from && !R.isDay(from)) || (to && !R.isDay(to))) throw new HttpError(400, 'Khoảng ngày không hợp lệ');
   const rows = await store.list('consent', { from: from && `${from}T00:00:00+07:00`, to: to && `${R.addDays(to, 1)}T00:00:00+07:00`, limit: LOG_SCAN + 1 });
-  const hit = rows.slice(0, LOG_SCAN).filter(c => (!kind || c.kind === kind) && (!form || String(c.formId) === form) && (!policy || String(c.policyNo) === policy) && words.every(w => textOf(c).includes(w)));
+  const hit = rows.slice(0, LOG_SCAN).filter(c => (!kind || c.kind === kind) && (!form || String(c.formId) === form) && (!policy || (policy === 'NONE' ? !c.policyNo : String(c.policyNo) === policy)) && words.every(w => textOf(c).includes(w)));
   if (all) audit(req, 'RECRUIT_CONSENT_EXPORT', `${hit.length} dòng`, 'Xuất Excel nhật ký xác nhận ứng tuyển');
   res.json({ rows: (all ? hit : hit.slice(0, LOG_SHOW)).map(R.staffConsent), total: hit.length, capped: rows.length > LOG_SCAN, forms: [...new Map(rows.map(c => [c.formId, c.formName]))], policies: [...new Set(rows.map(c => c.policyNo))].filter(Boolean).sort((a, b) => b - a) });
 }));

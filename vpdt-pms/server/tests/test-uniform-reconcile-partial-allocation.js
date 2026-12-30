@@ -139,6 +139,8 @@ async function main() {
 
     // ===== 5) Đợt sau: xác nhận nốt cho Siêu Thị C =====
     await run.run('Đợt sau: Xác Nhận Cấp Phát cho Siêu Thị C -> ALLOCATED, kỳ vẫn xem lại được và báo đã phân bổ đủ', async () => {
+      assert(await page.isDisabled('[data-op="confirmUniformReconcileAllocation"]'), 'Siêu thị chưa chọn ở lượt trước không tự được chọn (v33.67)');
+      await page.click('[data-op="selectAllUniformReconcileDepts"]');
       const btnText = await page.locator('[data-op="confirmUniformReconcileAllocation"]').innerText();
       assert(btnText.includes('Tất Cả Siêu Thị'), 'Chỉ còn 1 siêu thị -> mặc định chọn hết -> nút phải ghi "Tất Cả Siêu Thị"');
       await page.click(`[data-op="confirmUniformReconcileAllocation"][data-arg0="${periodId}"]`);

@@ -15839,9 +15839,10 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 ## v33.67 — Mở form tuyển dụng không cần văn bản, lịch sử nhập kho đồng phục
 
 - **Form Tuyển Dụng**: có mục **Bắt buộc có văn bản bảo vệ dữ liệu cá nhân mới được mở form**, mặc định **tắt**. Tắt thì mở form và lấy link được ngay cả khi chưa có văn bản.
-- **Chưa có văn bản**: ứng viên tích một câu đồng ý ngắn trước khi gửi. Lần đồng ý này vẫn có trong Nhật Ký Xác Nhận, ghi "Chưa áp dụng văn bản". Đã có văn bản thì ứng viên đọc văn bản như trước.
+- **Chưa có văn bản**: ứng viên tích một câu đồng ý ngắn trước khi gửi. Lần đồng ý này vẫn có trong Nhật Ký Xác Nhận, ghi "Chưa áp dụng văn bản" kèm nguyên câu đã tích. Đã có văn bản thì ứng viên đọc văn bản như trước.
 - **Ai đổi được**: người có quyền Tuyển Dụng: Xem Nhật Ký Xác Nhận. Phải áp dụng văn bản trước rồi mới bật bắt buộc được, để các form đang mở không bị ngừng nhận hồ sơ.
 - **Đồng Phục → Đăng Ký & Phân Bổ → 🧾 Lịch Sử Nhập Kho** (tab mới): mỗi lần nhập một dòng, nhập bằng file thì cả file là một lần. Bấm vào để xem từng mặt hàng. Lọc theo ngày, loại, tìm theo mặt hàng, người nhập, ghi chú. Xuất Excel theo phần đang lọc, có trang Các Lần Nhập, Chi Tiết, Tổng Theo Mặt Hàng.
+- **Đối soát đồng phục**: phân bổ xong một lượt thì các siêu thị còn lại không tự được chọn, Hành Chính chọn cho lượt sau.
 - **Triển khai**: copy code, `pm2 restart`. Không cần SQL mới, không đổi `.env`. Các lần nhập trước đây hiện ngay trong tab mới.
 
 ## v33.66 — Đồng phục: mở lại kỳ, phân bổ khi kỳ đang mở, phân bổ tiếp

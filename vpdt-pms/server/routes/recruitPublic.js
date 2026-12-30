@@ -84,8 +84,8 @@ router.post('/form/:slug/apply', limit(10, 400, 'Mạng này vừa gửi quá nh
     const app = await store.tx(async (t) => {
       const code = await S.numbered(t, 'UV');
       const a = { code, ref: String(f.id), ...lock, formId: f.id, formName: f.name, mode, status: 'NEW', createdAt: at, ...flat(answers), answers, fields: fields.filter(x => mode !== 'cv' || x.cv).map(({ id, label, type }) => ({ id, label, type })), cv, keepForOther: keep, policyNo: policy?.no || null, note: '', log: [] };
-      const who = { ip: req.ip, ua: req.get('user-agent') || '', policy }, c = await S.addConsent(t, a, 'APPLY', { ...who, checks: { agree: true, keep } });
-      if (keep) await S.addConsent(t, a, 'KEEP', { ...who, checks: { keep: true } });
+      const who = { ip: req.ip, ua: req.get('user-agent') || '', policy }, c = await S.addConsent(t, a, 'APPLY', { ...who, checks: { agree: true, keep, ...(policy ? {} : { text: R.SHORT_CONSENT.agree }) } }); // chưa có văn bản thì lưu nguyên câu đã tích
+      if (keep) await S.addConsent(t, a, 'KEEP', { ...who, checks: { keep: true, ...(policy ? {} : { text: R.SHORT_CONSENT.keep }) } });
       a.consentCode = c.code; return t.insert('application', a);
     });
     req.file = null; // đã thuộc về hồ sơ: lỗi sau bước này không được xoá file
