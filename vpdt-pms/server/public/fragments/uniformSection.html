@@ -135,10 +135,10 @@
                (uniformStockStoreFilterWrap/renderUniformStockStoreFilterOptions()), chỉ hiện cho
                canManageUniform(). Để trống = xem TẤT CẢ siêu thị gộp chung. -->
           <div id="uniformIssuancesStoreFilterWrap" class="hidden">
-            <input id="uniformIssuancesStoreFilter" data-sdd-list="uniformIssuancesStoresFilterDatalist" autocomplete="off" data-op-input="renderUniformIssuancesTable" placeholder="Chọn siêu thị (trống = tất cả)" class="border p-1.5 rounded text-xs bg-white">
+            <input id="uniformIssuancesStoreFilter" data-sdd-list="uniformIssuancesStoresFilterDatalist" autocomplete="off" data-op-input="filterUniformIssuances" placeholder="Chọn siêu thị (trống = tất cả)" class="border p-1.5 rounded text-xs bg-white">
             <div id="uniformIssuancesStoresFilterDatalist" class="hidden sdd-dropdown" data-sdd-dropdown></div>
           </div>
-          <select id="uniformIssueAck" data-op-change="renderUniformIssuancesTable" aria-label="Lọc theo xác nhận của nhân viên" class="border p-1.5 rounded text-xs bg-white"><option value="">Mọi trạng thái xác nhận</option><option value="WAIT">Chờ nhân viên xác nhận</option><option value="DONE">Đã xác nhận</option></select>
+          <select id="uniformIssueAck" data-op-change="filterUniformIssuances" aria-label="Lọc theo xác nhận của nhân viên" class="border p-1.5 rounded text-xs bg-white"><option value="">Mọi trạng thái xác nhận</option><option value="WAIT">Chờ nhân viên xác nhận</option><option value="DONE">Đã xác nhận</option></select>
           <button type="button" id="btnUniformIssuanceHistoryCollapse" data-op="toggleCollapsibleCard" data-arg0="uniformIssuanceHistoryCardBody" data-arg1="btnUniformIssuanceHistoryCollapse" class="text-xs text-gray-600 font-bold hover:underline">▾ Thu Gọn</button>
         </div>
         <!-- Tồn kho của siêu thị đang chọn ở ô lọc trên -->
@@ -157,6 +157,7 @@
             <tbody id="uniformIssuancesTableBody"></tbody>
           </table>
         </div>
+        <div id="uniformIssuedPage"></div>
       </div>
 
       <div class="space-y-3" data-pane="HOLDING">
