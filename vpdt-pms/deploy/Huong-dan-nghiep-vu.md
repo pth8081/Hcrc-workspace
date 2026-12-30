@@ -15836,6 +15836,13 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.64 — Xuất Excel tồn kho đồng phục
+
+- **Đồng Phục → 📊 Kho Đồng Phục**: thêm nút **📥 Xuất Excel**. File ra đúng những siêu thị đang lọc trên màn hình; ô lọc để trống thì ra tất cả. Giám đốc siêu thị xuất được kho của siêu thị mình.
+- **File có 3 trang**: Tồn Kho Theo Siêu Thị (có dòng tổng), Tổng Theo Mặt Hàng, Chi Tiết Đã Nhận (từng kỳ, ai xác nhận, lúc nào). Có thêm cột Thu Hồi Từ NV, Điều Chuyển Đến, Điều Chuyển Đi để cộng trừ ra đúng Tồn Kho.
+- **Sửa lỗi**: nút xuất Excel ở bảng Theo Siêu Thị (Tổng Quan) và ở Kho Trung Tâm bấm không ra file, nay đã dùng được.
+- **Triển khai**: copy code, `pm2 restart`. Không cần SQL mới, không đổi `.env`.
+
 ## v33.63 — Xác nhận nhiều phiếu KPI một lần
 
 - **Ở danh sách** của tab Quản Lý Đánh Giá và tab Nhân Sự Đánh Giá & Xác Nhận: tick chọn các phiếu chờ mình rồi bấm **✅ Xác Nhận Phiếu Đã Chọn**, không cần mở từng phiếu. Tick ở dòng tiêu đề là chọn tất cả dòng đang hiện theo bộ lọc.

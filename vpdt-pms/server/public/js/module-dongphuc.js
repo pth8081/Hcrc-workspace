@@ -1333,12 +1333,11 @@ function renderUniformStockStoreFilterOptions() {
 
 // Ô lọc siêu thị là ô nhập-tìm-kiếm (thay dropdown vì danh sách siêu thị có thể rất dài) — khớp
 // SUBSTRING không phân biệt hoa/thường, không cần gõ đúng tuyệt đối như dropdown trước đây.
-function renderUniformStock() {
-  const tbody = document.getElementById('uniformStockTableBody');
-  if (!tbody) return;
-  const canHc = canManageUniform(currentUser);
-  const targetDepts = canHc ? uniformMatchStores(document.getElementById('uniformStockStoreFilter')?.value, uniformStockDepts()) : [currentUser.dept];
-
+// Ngày trong tên file xuất, dạng 30-12-2026.
+const uniformFileDate = () => { const d = new Date(), p = (n) => String(n).padStart(2, '0'); return `${p(d.getDate())}-${p(d.getMonth() + 1)}-${d.getFullYear()}`; };
+// Các dòng tồn kho đang hiện theo ô lọc: bảng trên màn hình và file Excel dùng chung nên luôn khớp nhau.
+function uniformStockRows() {
+  const targetDepts = canManageUniform(currentUser) ? uniformMatchStores(document.getElementById('uniformStockStoreFilter')?.value, uniformStockDepts()) : [currentUser.dept];
   const rows = [];
   for (const dept of targetDepts) {
     const stock = computeUniformStockClient(dept);
@@ -1348,6 +1347,27 @@ function renderUniformStock() {
       rows.push({ dept, ...row, newStock: pool ? pool.newStock : 0, usedStock: pool ? pool.usedStock : 0 });
     }
   }
+  return rows;
+}
+// Xuất báo cáo tồn kho (v33.64) theo đúng siêu thị đang lọc. Ba trang: từng siêu thị, tổng theo mặt hàng, chi tiết các lần nhận.
+// Có đủ Thu Hồi và Điều Chuyển để cộng trừ ra đúng Tồn Kho: Đã Nhận − Đã Cấp + Thu Hồi − Hỏng − Hủy − Mất + Chuyển Đến − Chuyển Đi.
+async function exportUniformStockExcel() {
+  const rows = uniformStockRows(); if (!rows.length) return alert('Chưa có dữ liệu tồn kho để xuất.');
+  const nums = [['allocated', 'Đã Nhận (Xác Nhận)', 19], ['issued', 'Đã Cấp NV', 12], ['recalled', 'Thu Hồi Từ NV', 15], ['hong', 'Hỏng', 9], ['huy', 'Hủy', 9], ['mat', 'Mất', 9], ['transferIn', 'Điều Chuyển Đến', 17], ['transferOut', 'Điều Chuyển Đi', 16], ['newStock', 'Mới', 10], ['usedStock', 'Đã Sử Dụng', 13], ['stock', 'Tồn Kho', 11]];
+  const cols = nums.map(([key, header, width]) => ({ key, header, width })), item = [{ key: 'code', header: 'Mã Hàng', width: 26 }, { key: 'name', header: 'Mặt Hàng', width: 34 }, { key: 'size', header: 'Size', width: 9 }], sum = (list, first) => ({ ...first, ...Object.fromEntries(nums.map(([k]) => [k, list.reduce((s, r) => s + r[k], 0)])) });
+  const list = rows.map(r => ({ ...r, code: uniformSkuFor(r.name, r.size) || '' })), byItem = new Map(); list.forEach(r => { const k = `${r.name}|||${r.size}`; byItem.set(k, [...(byItem.get(k) || []), r]); });
+  const items = [...byItem.values()].map(l => sum(l, { code: l[0].code, name: l[0].name, size: l[0].size, stores: l.length })).sort((a, b) => a.name.localeCompare(b.name, 'vi') || a.size.localeCompare(b.size, 'vi', { numeric: true }));
+  await downloadMultiSheetXlsxFromServer(`DongPhuc_TonKho_${uniformFileDate()}.xlsx`, [
+    { sheetName: 'Tồn Kho Theo Siêu Thị', columns: [{ key: 'dept', header: 'Siêu Thị', width: 32 }, ...item, ...cols], rows: [...list, sum(list, { dept: 'TỔNG CỘNG' })] },
+    { sheetName: 'Tổng Theo Mặt Hàng', columns: [...item, { key: 'stores', header: 'Số Siêu Thị', width: 13 }, ...cols], rows: [...items, sum(items, { code: 'TỔNG CỘNG' })] },
+    { sheetName: 'Chi Tiết Đã Nhận', columns: [{ key: 'dept', header: 'Siêu Thị', width: 32 }, ...item, { key: 'periodName', header: 'Kỳ', width: 34 }, { key: 'qty', header: 'Số Lượng', width: 11 }, { key: 'confirmedByName', header: 'Người Xác Nhận', width: 24 }, { key: 'confirmedAt', header: 'Lúc', width: 21 }], rows: list.flatMap(r => uniformPeriodBreakdownFor(r.dept, r.name, r.size).map(b => ({ dept: r.dept, code: r.code, name: r.name, size: r.size, ...b }))) }
+  ]);
+}
+
+function renderUniformStock() {
+  const tbody = document.getElementById('uniformStockTableBody');
+  if (!tbody) return;
+  const rows = uniformStockRows();
   if (!rows.length) {
     tbody.innerHTML = `<tr><td colspan="11" class="text-center p-6 text-gray-500 italic">Chưa có dữ liệu tồn kho.</td></tr>`;
     return;
@@ -1939,7 +1959,7 @@ async function exportUniformDashByStoreExcel() {
     sieuThi: dept, moi: v.newStock, daSuDung: v.usedStock, tongTonKho: v.stock, daCap: v.issued, hongHuy: v.damaged, mat: v.lost
   }));
   await downloadXlsxFromServer(
-    `DongPhuc_TheoSieuThi_${nowVN().split(' ')[1].replace(/\//g, '-')}.xlsx`,
+    `DongPhuc_TheoSieuThi_${uniformFileDate()}.xlsx`,
     'Đồng Phục Theo Siêu Thị',
     [
       { header: 'Siêu Thị', key: 'sieuThi', width: 24 },
@@ -2201,7 +2221,7 @@ async function exportUniformCentralStockExcel() {
   const stock = Array.from(computeUniformCentralStockClient().values())
     .sort((a, b) => a.name.localeCompare(b.name, 'vi') || a.size.localeCompare(b.size, 'vi'));
   if (!stock.length) return alert('Kho trung tâm chưa có dữ liệu để xuất.');
-  await downloadMultiSheetXlsxFromServer(`DongPhuc_KhoTrungTam_${nowVN().split(' ')[1].replace(/\//g, '-')}.xlsx`, [
+  await downloadMultiSheetXlsxFromServer(`DongPhuc_KhoTrungTam_${uniformFileDate()}.xlsx`, [
     { sheetName: 'Tồn Kho', columns: [
       { key: 'name', header: 'Mặt Hàng' }, { key: 'size', header: 'Size' }, { key: 'stockedIn', header: 'Đã Nhập' },
       { key: 'lost', header: 'Hao Hụt' }, { key: 'allocated', header: 'Đã Cam Kết Cấp' }, { key: 'returned', header: 'Siêu Thị Trả Về' }, { key: 'available', header: 'Còn Lại' }], rows: stock },
