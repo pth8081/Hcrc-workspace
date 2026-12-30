@@ -620,6 +620,7 @@ function renderUniformIssuancesTable() {
 // lib/recordActions.js) đã cho phép canManageUniformStore xác nhận HỘ khi nhân viên đó active:false;
 // nút này chỉ hiện đúng lúc đó (còn hoạt động thì vẫn phải tự nhân viên bấm, không đổi hành vi cũ).
 function uniformAckOnBehalfButtonHTML(r) {
+  if (!currentUser.perms?.admin && r.dept !== currentUser.dept) return ''; // siêu thị khác: máy chủ chỉ cho giám đốc của siêu thị đó xác nhận hộ
   if (r.ackStatus === 'ACKNOWLEDGED' || !canManageUniformStore(currentUser)) return '';
   const employee = (DB.users || []).find(u => u.username === r.employeeUsername);
   if (!employee || employee.active !== false) return '';
@@ -1174,6 +1175,7 @@ function uniformAdjAckCellHTML(r) {
 // nhưng áp dụng cho uniformStockAdjustments: Giám Đốc Siêu Thị xác nhận HỘ khi nhân viên bị thu hồi đã
 // nghỉ việc (active:false) — quyền xác thực lại hoàn toàn ở server (acknowledgeUniformStockAdjustment()).
 function uniformAdjAckOnBehalfButtonHTML(r) {
+  if (!currentUser.perms?.admin && r.dept !== currentUser.dept) return ''; // siêu thị khác: máy chủ chỉ cho giám đốc của siêu thị đó xác nhận hộ
   if (r.ackStatus === 'ACKNOWLEDGED' || !canManageUniformStore(currentUser)) return '';
   const employee = (DB.users || []).find(u => u.username === r.employeeUsername);
   if (!employee || employee.active !== false) return '';
