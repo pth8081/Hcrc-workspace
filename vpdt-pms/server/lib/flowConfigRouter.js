@@ -88,15 +88,15 @@ function buildFlowRouter(o) {
     const people = require('./flowPeopleFile'), { HttpError } = require('./httpErrors'), { receiveUpload, uploadRateLimiter, sendXlsx } = o.file; // sendXlsx(res, tên, wb)
     const sideOf = (req, v) => { const side = v === 'STORE' ? 'STORE' : 'HO'; if (o.block && o.block(req) !== side) throw new HttpError(400, 'Kỳ này không dùng cho khối đã chọn'); return side; };
     router.get('/people/export', editOnly, wrap('/people/export', async (req, res) => {
-      const side = sideOf(req, req.query.side), d = await load(req); await sendXlsx(res, `NguoiDanhGiaKPI_${side === 'STORE' ? 'SieuThi' : 'HO'}`, people.workbook(o.covers ? { ...d, users: d.users.filter(u => o.covers(req, u.dept)), all: d.users } : d, o.context(await read(req), req.allUsers), side, side === 'STORE' ? 'Siêu thị' : 'Khối văn phòng'));
+      const side = sideOf(req, req.query.side), d = await load(req); await sendXlsx(res, `${people.textOf(o.words).file}_${side === 'STORE' ? 'SieuThi' : 'HO'}`, people.workbook(o.covers ? { ...d, users: d.users.filter(u => o.covers(req, u.dept)), all: d.users } : d, o.context(await read(req), req.allUsers), side, side === 'STORE' ? 'Siêu thị' : 'Khối văn phòng', o.words));
     }));
     router.post('/people/parse', editOnly, uploadRateLimiter, async (req, res) => {
       const label = `POST ${o.path}/people/parse`, file = await receiveUpload(req, res, label); if (!file) return; if (file.ext !== '.xlsx') return res.status(400).json({ error: 'Chỉ nhận file Excel (.xlsx)' });
-      try { const side = sideOf(req, req.query.side), rows = await people.parseFile(file.buffer), { items } = people.apply(flow.resolveConfig(await read(req)), rows, await load(req), side, o.words); res.json({ rows: rows.map((r, i) => ({ ...r, was: items[i].old })), items }); } catch (err) { sendCatchError(res, err, label); }
+      try { const side = sideOf(req, req.query.side), rows = await people.parseFile(file.buffer, o.words), { items } = people.apply(flow.resolveConfig(await read(req)), rows, await load(req), side, o.words); res.json({ rows: rows.map((r, i) => ({ ...r, was: items[i].old })), items }); } catch (err) { sendCatchError(res, err, label); }
     });
     router.post('/people/import', editOnly, wrap('/people/import', async (req, res) => {
-      const side = sideOf(req, req.body?.side), rows = people.cleanRows(req.body?.rows), d = await load(req); let items = [];
-      const done = (a) => items.filter(x => x.action === a).length, data = await change(req, (c) => { const r = people.apply(c, rows, d, side, o.words); items = r.items; return r.config; }, 'FLOW_PEOPLE_IMPORT', () => `Nhập file người đánh giá ${side === 'STORE' ? 'siêu thị' : 'khối văn phòng'}: thêm ${done('ADD')}, sửa ${done('EDIT')}, bỏ ${done('DELETE')}, lỗi ${done('ERROR')}. ${items.filter(x => ['ADD', 'EDIT', 'DELETE'].includes(x.action)).map(x => `${x.person.code || x.person.username}: ${x.next || 'bỏ dòng riêng'}`).join('; ')}`);
+      const side = sideOf(req, req.body?.side), rows = people.cleanRows(req.body?.rows, o.words), d = await load(req); let items = [];
+      const done = (a) => items.filter(x => x.action === a).length, data = await change(req, (c) => { const r = people.apply(c, rows, d, side, o.words); items = r.items; return r.config; }, 'FLOW_PEOPLE_IMPORT', () => `Nhập file ${people.textOf(o.words).log} ${side === 'STORE' ? 'siêu thị' : 'khối văn phòng'}: thêm ${done('ADD')}, sửa ${done('EDIT')}, bỏ ${done('DELETE')}, lỗi ${done('ERROR')}. ${items.filter(x => ['ADD', 'EDIT', 'DELETE'].includes(x.action)).map(x => `${x.person.code || x.person.username}: ${x.next || 'bỏ dòng riêng'}`).join('; ')}`);
       res.json({ data, items });
     }));
   }

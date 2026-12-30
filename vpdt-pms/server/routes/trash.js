@@ -111,10 +111,15 @@ router.post('/:id/restore', async (req, res) => {
     assertAdmin(req.freshUser);
     const collection = await getTrashItemCollection(trashId);
     if (collection) assertSensitiveTrashCollectionAllowed(req.freshUser, collection);
+    let restore = () => restoreTrashItemWithFamily(trashId);
     // v33.66: siêu thị đã đăng ký lại kỳ đó rồi thì không khôi phục đăng ký cũ, mỗi siêu thị chỉ một đăng ký gốc trong một kỳ.
     if (collection === 'uniformRegistrations') {
       const old = (await getTrashItems('uniformRegistrations')).find(t => t.trashId === trashId)?.item;
-      if (old && !old.supplementOf && (await getAllForCollection('uniformRegistrations')).some(r => r.periodId === old.periodId && r.dept === old.dept && !r.supplementOf)) throw new HttpError(409, `Không khôi phục được: ${old.dept} đã có đăng ký khác trong kỳ này`);
+      // Cùng khoá với lúc siêu thị gửi đăng ký (createValidation.js uniformRegistrations.getLockKey), để không có hai phiếu cùng chờ phân bổ.
+      if (old) restore = () => withAppLock(`uniform_registration:${old.periodId}:${old.dept}`, async () => {
+        if (require('../lib/uniformCentralRegistration').clashOnRestore(old, await getAllForCollection('uniformRegistrations'))) throw new HttpError(409, `Không khôi phục được: ${old.dept} đã có đăng ký khác trong kỳ này`);
+        return restoreTrashItemWithFamily(trashId);
+      });
     }
     // v33.44: khôi phục dòng hao hụt đồng phục (số âm) mà hàng đã cấp đi rồi thì kho trung tâm thành âm, nên chặn.
     const result = collection === 'uniformStockIns' ? await withAppLock('uniform_central_stock', async () => {
@@ -125,7 +130,7 @@ router.post('/:id/restore', async (req, res) => {
         if (left + row.qty < 0) throw new HttpError(409, `Không khôi phục được: kho trung tâm chỉ còn ${left} "${row.name}", dòng hao hụt này là ${-row.qty}`);
       }
       return restoreTrashItemWithFamily(trashId);
-    }) : await restoreTrashItemWithFamily(trashId);
+    }) : await restore();
     // v33.44: phiên bản cũ của tài liệu được khôi phục mà bản mới hơn đang phát hành thì ngừng phát hành bản cũ.
     if (result.collection === 'docs' && result.item) {
       try {

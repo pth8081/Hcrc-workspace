@@ -58,7 +58,7 @@ const { MODULE_CONFIGS: WORKFLOW_MODULE_CONFIGS } = require('../lib/workflowEngi
 router.use(requireAuth, blockIfMustChangePassword);
 // Bấm Duyệt là ký điện tử: các luồng duyệt không qua routes/workflow.js cũng theo mức xác thực mà người duyệt đã chọn.
 router.post(['/licenses/:id/approve', '/budgetLines/:id/approve-proposal', '/budgetLines/:id/approve', '/uniformTransfers/:id/approve', '/tasks/:id/approve-extension', '/tasks/:id/approve-cancellation',
-  '/trainingRegistrations/:id/approve-cancel', '/internalPosts/:id/approve', '/contracts/:id/approve-payment-type-change', '/leaveRequests/:id/approve', '/shiftSwapRequests/:id/approve',
+  '/trainingRegistrations/:id/approve-cancel', '/internalPosts/:id/approve', '/contracts/:id/approve-payment-type-change', '/leaveRequests/:id/approve', '/leaveRequests/approve-bulk', '/shiftSwapRequests/:id/approve',
   '/itSupportTickets/:id/approve-escalation', '/itPriceApprovals/:id/approve-emergency-reject'], requireApprovalGrant());
 
 // PHÁT HIỆN theo yêu cầu người dùng (10/2026, "dữ liệu nhạy cảm nhân sự"): Hợp Đồng Lao Động trước đây
@@ -6058,7 +6058,7 @@ router.post('/uniformRegPeriods/:id/reopen', async (req, res) => {
   if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
   try {
     const { freshUser } = await getFreshUser(req);
-    res.json({ ok: true, item: await withLockedRecordForCollection('uniformRegPeriods', itemId, (item) => uniformReg.reopenUniformRegPeriod(freshUser, item, req.body?.newDeadline)) });
+    res.json({ ok: true, item: await withLockedRecordForCollection('uniformRegPeriods', itemId, (item) => uniformReg.reopenUniformRegPeriod(freshUser, item, req.body?.newDeadline, req.body?.allowExtra)) });
   } catch (err) { handleError(res, `uniformRegPeriods/${req.params.id}/reopen`, err); }
 });
 router.post('/uniformRegPeriods/:id/update', async (req, res) => {
@@ -6219,6 +6219,7 @@ router.post('/uniformRegistrations/:id/update', async (req, res) => {
       const items = uniformReg.sanitizeRegistrationItems(req.body?.items, catalog, period);
       reg.items = items;
       reg.adjustedItems = items.map(it => ({ ...it }));
+      if (reg.extraRound && req.body?.extraReason !== undefined) reg.extraReason = uniformReg.cleanExtraReason(req.body.extraReason);
       return reg;
     });
     res.json({ ok: true, item: result });
@@ -6285,7 +6286,7 @@ router.post('/uniformRegistrations/:id/receive', async (req, res) => {
       return withLockedRecordById('uniformPeriods', shadow.id, (p) => {
         if (uniformReg.isStockedIn(p.allocations, result)) return p;
         p.allocations = [...(p.allocations || []), {
-          id: Date.now(), dept: result.dept, ...(result.supplementOf ? { regId: result.id } : {}), items: uniformReg.receivedItemsOf(result), // chỉ cộng số nhận tốt (v33.44)
+          id: Date.now(), dept: result.dept, ...(uniformReg.hasOwnStockLine(result) ? { regId: result.id } : {}), items: uniformReg.receivedItemsOf(result), // chỉ cộng số nhận tốt (v33.44)
           status: 'CONFIRMED', confirmedBy: freshUser.username, confirmedByName: freshUser.name, confirmedAt: uniformReg.nowVN()
         }];
         return p;
@@ -7232,12 +7233,10 @@ router.get('/leaveRequests/:id/days', async (req, res) => {
     res.json({ canReview: true, days: attendance.leaveDayPlan(item, await loadLeaveDayData(item)) });
   } catch (err) { handleError(res, `leaveRequests/${req.params.id}/days`, err); }
 });
-router.post('/leaveRequests/:id/approve', async (req, res) => {
-  const itemId = Number(req.params.id);
-  if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
-  try {
+// Duyệt một đơn nghỉ: dùng cho nút Duyệt từng đơn và duyệt nhiều đơn (v33.74). bulk: { seen } thì chỉ duyệt đúng bước của mình, đơn chưa đổi từ lúc xem.
+// → { view, nextStep, owner }
+async function approveOneLeave(req, itemId, body, profileList, flow, bulk) {
     const { freshUser, users } = await getFreshUser(req);
-    const profileList = (await getAppDataValue('employeeProfiles')) || [], flow = await loadLeaveFlow(users, profileList);
     const personOf = (item) => { const p = employeeProfile.findProfile(profileList, item.employeeCode); return p?.username ? users.find(u => u.username === p.username) || null : null; };
     const pass = (item) => (item.approval ? attendanceFlow.passStep(item.approval, freshUser, personOf(item), flow.ctx, attendance.nowVN(), item) : undefined);
     const out = await leaveEffects.withLeaveLock(itemId, async () => {
@@ -7245,6 +7244,16 @@ router.post('/leaveRequests/:id/approve', async (req, res) => {
       if (!pendingItem) throw new HttpError(404, 'Không tìm thấy đơn nghỉ phép');
       const act = assertLeaveApprover(freshUser, pendingItem, flow);
       if (pendingItem.status !== 'PENDING') throw new HttpError(400, 'Đơn nghỉ phép không còn ở trạng thái chờ duyệt');
+      if (bulk) {
+        if (act.substitute) throw new HttpError(403, 'Đơn đang chờ người khác duyệt. Muốn duyệt thay thì mở riêng đơn này');
+        if (infoRequest.openOf(pendingItem)) throw new HttpError(409, 'Đơn đang chờ nhân viên bổ sung. Muốn duyệt luôn thì mở riêng đơn này');
+        if (bulk.seen !== leaveStamp(pendingItem)) throw new HttpError(409, 'Đơn vừa thay đổi. Vui lòng Làm Mới rồi xem lại');
+        // Nhân Sự duyệt cuối: lấy đúng các ngày hệ thống tính sẵn như khi mở từng đơn. Số tính lại khác số trên đơn thì phải mở riêng để xem.
+        if (act.final && freshUser.perms?.hrAttendanceManage && attendance.canReviewLeaveDays(pendingItem)) {
+          const on = attendance.leaveDayPlan(pendingItem, await loadLeaveDayData(pendingItem)).filter(d => d.on), sum = Math.round(on.reduce((s, d) => s + d.credit, 0) * 100) / 100;
+          if (sum !== Number(pendingItem.daysCount)) throw new HttpError(409, `Đơn ghi ${String(pendingItem.daysCount).replace('.', ',')} ngày, hệ thống tính lại là ${String(sum).replace('.', ',')} ngày. Vui lòng mở riêng đơn này để xem`);
+        }
+      }
       if (!act.final) { // còn bước sau: chưa trừ phép, chưa ghi công
         const passed = await withLockedRecordForCollection('leaveRequests', itemId, (item) => {
           if (item.status !== 'PENDING' || assertLeaveApprover(freshUser, item, flow).final) throw new HttpError(409, 'Đơn này vừa thay đổi, vui lòng Làm Mới');
@@ -7254,9 +7263,9 @@ router.post('/leaveRequests/:id/approve', async (req, res) => {
       }
       // Nhân Sự chọn lại ngày nào tính nghỉ (v33.16).
       let review = null;
-      if (Array.isArray(req.body?.days)) {
+      if (Array.isArray(body?.days)) {
         if (!freshUser.perms?.hrAttendanceManage) throw new HttpError(403, 'Chỉ Nhân Sự được đổi ngày tính nghỉ');
-        review = attendance.reviewLeaveDays(pendingItem, req.body.days, req.body.dayReason, freshUser, await loadLeaveDayData(pendingItem));
+        review = attendance.reviewLeaveDays(pendingItem, body.days, body.dayReason, freshUser, await loadLeaveDayData(pendingItem));
         if (review) {
           if (review.compHours > (pendingItem.compHours || 0)) await assertCompEnough(pendingItem, review.compHours);
           pendingItem = { ...pendingItem, ...review };
@@ -7289,12 +7298,41 @@ router.post('/leaveRequests/:id/approve', async (req, res) => {
       return { item: await finishLeave(approved, `leaveRequests/${itemId}/approve`) };
     });
     const view = leaveView(out.item, freshUser, flow), owner = employeeProfile.findProfile(profileList, out.item.employeeCode)?.username;
-    if (out.nextStep) await notifyLeave(view.waitingUsernames, `Đơn nghỉ của ${view.employeeName || view.employeeCode} cần bạn duyệt`, out.item);
-    else if (owner) await notifyLeave([owner], 'Đơn nghỉ đã được duyệt', out.item);
-    res.json({ ok: true, item: view, ...(out.nextStep ? { nextStep: true } : {}) });
+    if (out.nextStep) { if (!bulk) await notifyLeave(view.waitingUsernames, `Đơn nghỉ của ${view.employeeName || view.employeeCode} cần bạn duyệt`, out.item); } else if (owner) await notifyLeave([owner], 'Đơn nghỉ đã được duyệt', out.item);
+    return { view, nextStep: !!out.nextStep };
+}
+const leaveStamp = (r) => String(r.updatedAt || r.createdAt || '');
+router.post('/leaveRequests/:id/approve', async (req, res) => {
+  const itemId = Number(req.params.id);
+  if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
+  try {
+    const profileList = (await getAppDataValue('employeeProfiles')) || [], out = await approveOneLeave(req, itemId, req.body, profileList, await loadLeaveFlow(req.allUsers, profileList));
+    res.json({ ok: true, item: out.view, ...(out.nextStep ? { nextStep: true } : {}) });
   } catch (err) {
     handleError(res, `leaveRequests/${req.params.id}/approve`, err);
   }
+});
+// Duyệt nhiều đơn nghỉ một lần (v33.74), body { items: [{ id, seen }] }. Lần lượt từng đơn theo đúng quy tắc của nút Duyệt; đơn lỗi thì bỏ qua và báo ra. Người duyệt bước sau chỉ nhận một thông báo cho cả lượt.
+const MAX_LEAVE_BULK = 50;
+router.post('/leaveRequests/approve-bulk', async (req, res) => {
+  try {
+    const items = Array.isArray(req.body?.items) ? req.body.items : [];
+    if (!items.length) throw new HttpError(400, 'Chưa chọn đơn nào');
+    if (items.length > MAX_LEAVE_BULK) throw new HttpError(400, `Mỗi lần duyệt tối đa ${MAX_LEAVE_BULK} đơn`);
+    const profileList = (await getAppDataValue('employeeProfiles')) || [], flow = await loadLeaveFlow(req.allUsers, profileList), out = [], tell = new Map(), done = new Set();
+    for (const x of items) {
+      const id = Number(x?.id); if (!Number.isFinite(id) || done.has(id)) continue; done.add(id);
+      try {
+        const r = await approveOneLeave(req, id, {}, profileList, flow, { seen: String(x?.seen ?? '') }); out.push({ id, item: r.view, nextStep: r.nextStep });
+        if (r.nextStep) for (const u of r.view.waitingUsernames || []) tell.set(u, [...(tell.get(u) || []), r.view.employeeName || r.view.employeeCode]);
+      } catch (err) {
+        if (!(err instanceof HttpError)) console.error(`⛔ Nghỉ Phép: lỗi duyệt nhiều đơn, đơn ${id} —`, err.message);
+        out.push({ id, error: err instanceof HttpError ? err.message : 'Lỗi máy chủ, vui lòng thử lại' });
+      }
+    }
+    for (const [u, names] of tell) await notifyUsers([u], 'LEAVE', names.length > 1 ? `${names.length} đơn nghỉ cần bạn duyệt` : `Đơn nghỉ của ${names[0]} cần bạn duyệt`, `${names.slice(0, 5).join(', ')}${names.length > 5 ? ` và ${names.length - 5} người khác` : ''}`, '/hrAttendance').catch(e => console.error('⛔ Nghỉ Phép: không gửi được thông báo —', e.message));
+    res.json({ items: out });
+  } catch (err) { handleError(res, 'leaveRequests/approve-bulk', err); }
 });
 
 router.post('/leaveRequests/:id/reject', async (req, res) => {

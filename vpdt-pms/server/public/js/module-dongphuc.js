@@ -2430,7 +2430,7 @@ function openUniformRegPeriodForm(id) {
   const p = (DB.uniformRegPeriods || []).find(x => x.id === Number(id)) || null; uniformRegPeriodEditId = p ? p.id : null;
   document.getElementById('uniformRegPeriodName').value = p?.name || '';
   document.getElementById('uniformRegPeriodDeadline').value = p?.regDeadline || '';
-  document.getElementById('uniformRegPeriodNote').value = p?.note || '';
+  document.getElementById('uniformRegPeriodNote').value = p?.note || ''; document.getElementById('uniformRegPeriodExtra').checked = !!p?.allowExtra;
   document.getElementById('btnUniformRegPeriodSubmit').textContent = p ? '💾 Lưu Thay Đổi' : '🚀 Mở Kỳ Đăng Ký';
   uniformRegPeriodCatalogSelection = new Set((p?.catalogItems || []).map(it => `${it.name}|||${it.size}`));
   renderUniformRegPeriodCatalogPicker();
@@ -2451,6 +2451,7 @@ async function submitUniformRegPeriod() {
     name,
     note: document.getElementById('uniformRegPeriodNote').value.trim(),
     regDeadline: document.getElementById('uniformRegPeriodDeadline').value || '',
+    allowExtra: document.getElementById('uniformRegPeriodExtra').checked,
     catalogItems
   };
   if (uniformRegPeriodEditId) {
@@ -2486,12 +2487,13 @@ function reopenUniformRegPeriodAction(id) {
   const s = uniformAllocState(p), list = (l) => (l.length ? l.map(escapeHtml).join(', ') : 'không có');
   showConfirmModal({
     title: 'Mở Lại Kỳ Đăng Ký',
-    bodyHTML: `<div class="text-left space-y-2 text-sm"><p>Mở lại kỳ <b>${escapeHtml(p.name)}</b> để siêu thị chưa đăng ký đăng ký tiếp. Siêu thị đã được phân bổ giữ nguyên.</p>
+    bodyHTML: `<div class="text-left space-y-2 text-sm"><p>Mở lại kỳ <b>${escapeHtml(p.name)}</b> để siêu thị chưa đăng ký đăng ký tiếp.</p>
       <p>Đã phân bổ (${s.done.length}): ${list(s.done)}</p><p>Chưa đăng ký (${s.none.length}): ${list(s.none)}</p>
-      <label class="block font-semibold">Hạn đăng ký mới (để trống thì mở tới khi đóng tay)<input type="date" id="uniformReopenDeadline" value="${uniformToday(7)}" min="${uniformToday()}" class="w-full border p-2 rounded mt-1 font-normal"></label></div>`,
+      <label class="block font-semibold">Hạn đăng ký mới (để trống thì mở tới khi đóng tay)<input type="date" id="uniformReopenDeadline" value="${uniformToday(7)}" min="${uniformToday()}" class="w-full border p-2 rounded mt-1 font-normal"></label>
+      <div class="border border-teal-300 bg-teal-50 rounded p-3"><label class="flex gap-2 items-start font-semibold"><input type="checkbox" id="uniformReopenExtra" class="w-4 h-4 mt-0.5"><span>Cho siêu thị đã phân bổ đăng ký thêm mặt hàng</span></label><p class="text-gray-700 mt-1 ml-6">Đăng ký thêm là phiếu riêng (đợt 2, 3...). Phiếu cũ và số đã cấp giữ nguyên.</p>${p.allowExtra ? '<p class="text-amber-900 font-semibold mt-1 ml-6">Lần mở trước kỳ này cho đăng ký thêm. Không tích lại thì mục này tắt.</p>' : ''}</div></div>`,
     confirmLabel: 'Mở Lại Kỳ',
     onConfirm: async () => {
-      let d; try { d = await callRecordAction('uniformRegPeriods', id, 'reopen', { newDeadline: document.getElementById('uniformReopenDeadline')?.value || '' }); } catch (err) { return alert(`⛔ ${err.message}`); }
+      let d; try { d = await callRecordAction('uniformRegPeriods', id, 'reopen', { newDeadline: document.getElementById('uniformReopenDeadline')?.value || '', allowExtra: !!document.getElementById('uniformReopenExtra')?.checked }); } catch (err) { return alert(`⛔ ${err.message}`); }
       putUniformRegPeriod(d.item); logSystemAction('UNIFORM', 'REOPEN_UNIFORM_REG_PERIOD', `Mở lại kỳ đăng ký đồng phục [${p.name}]`, 'SUCCESS', p.name); alert('✅ Đã mở lại kỳ đăng ký!');
     }
   });
@@ -2520,7 +2522,7 @@ function renderUniformRegPeriodsList() {
         <div>
           <div class="font-bold text-teal-800 text-sm">${escapeHtml(p.name)}</div>
           <div class="mt-0.5">${uniformRegPeriodStatusBadge(p)}</div>
-          <div class="text-[11px] text-gray-600 mt-0.5">${regsOfPeriod.length ? `<button type="button" data-op="goUniformRegLog" data-arg0="${p.id}" class="text-teal-800 font-semibold underline">${new Set(regsOfPeriod.map(r => r.dept)).size} siêu thị đã đăng ký</button>` : '0 siêu thị đã đăng ký'}${state.done.length ? `, ${state.done.length} đã phân bổ` : ''}${state.short.length ? `, ${state.short.length} còn thiếu hàng` : ''}${p.note ? ` — ${escapeHtml(p.note)}` : ''}</div>
+          <div class="text-[11px] text-gray-600 mt-0.5">${regsOfPeriod.length ? `<button type="button" data-op="goUniformRegLog" data-arg0="${p.id}" class="text-teal-800 font-semibold underline">${new Set(regsOfPeriod.map(r => r.dept)).size} siêu thị đã đăng ký</button>` : '0 siêu thị đã đăng ký'}${state.done.length ? `, ${state.done.length} đã phân bổ` : ''}${state.short.length ? `, ${state.short.length} còn thiếu hàng` : ''}${p.note ? ` — ${escapeHtml(p.note)}` : ''}</div>${!closedNow && p.allowExtra ? '<div class="text-[11px] text-teal-800 font-semibold mt-0.5">Siêu thị đã phân bổ được đăng ký thêm</div>' : ''}
         </div>
         <div class="flex items-center gap-2 flex-wrap">
           ${!closedNow ? `<button type="button" data-op="closeUniformRegPeriodAction" data-arg0="${p.id}" class="bg-slate-600 text-white px-3 py-1 rounded text-xs font-bold hover:bg-slate-700">🔒 Đóng Sớm</button><button type="button" data-op="editUniformRegPeriodAction" data-arg0="${p.id}" class="border px-3 py-1 rounded text-xs font-bold hover:bg-gray-50">✏️ Sửa</button>` : `<button type="button" data-op="reopenUniformRegPeriodAction" data-arg0="${p.id}" class="bg-teal-700 text-white px-3 py-1 rounded text-xs font-bold hover:bg-teal-800">🔓 Mở Lại Kỳ</button>`}
@@ -2582,28 +2584,38 @@ function renderUniformRegisterForm() {
   if (!periodId) { body.innerHTML = ''; return; }
   const period = (DB.uniformRegPeriods || []).find(p => p.id === periodId);
   if (!period) { body.innerHTML = ''; return; }
-  const existing = (DB.uniformRegistrations || []).find(r => r.periodId === periodId && r.dept === currentUser.dept && !r.supplementOf);
-  if (existing && existing.status !== 'SUBMITTED') {
-    body.innerHTML = `<div class="bg-amber-50 border border-amber-200 text-amber-800 text-xs p-3 rounded">Siêu thị bạn đã được xác nhận cấp phát/nhận hàng cho kỳ này — không sửa lại đăng ký được nữa. <button type="button" data-op="viewUniformRegistrationSlip" data-arg0="${existing.id}" class="underline font-bold">🖨️ Xem Phiếu</button></div>`;
+  const { existing, last, extra } = uniformMyRegOf(period);
+  if (last && !existing && !extra) {
+    body.innerHTML = `<div class="bg-amber-50 border border-amber-200 text-amber-800 text-xs p-3 rounded">Siêu thị bạn đã được xác nhận cấp phát/nhận hàng cho kỳ này — không sửa lại đăng ký được nữa. <button type="button" data-op="viewUniformRegistrationSlip" data-arg0="${last.id}" class="underline font-bold">🖨️ Xem Phiếu</button></div>`;
     return;
   }
   const isEdit = !!existing;
   uniformRegisterDraft = {};
   for (const it of (period.catalogItems || [])) uniformRegisterDraft[`${it.name}|||${it.size}`] = 0;
   if (existing) for (const it of (existing.items || [])) uniformRegisterDraft[`${it.name}|||${it.size}`] = it.qty;
+  // Đăng ký thêm (v33.74): cho thấy số đã đăng ký và đã cấp ở các phiếu trước của kỳ này.
+  const past = extra ? (DB.uniformRegistrations || []).filter(r => r.periodId === periodId && r.dept === currentUser.dept && r.status !== 'SUBMITTED') : [], sumOf = (l, it) => l.filter(x => x.name === it.name && (x.size || '') === (it.size || '')).reduce((t, x) => t + x.qty, 0);
+  const pastCells = (it) => (extra ? [sumOf(past.filter(r => !r.supplementOf).flatMap(r => r.items || []), it), sumOf(past.flatMap(r => r.adjustedItems || []), it)].map(n => `<td class="border p-1.5 text-right">${n || '—'}</td>`).join('') : '');
   body.innerHTML = `
+    ${extra ? `<div class="bg-teal-50 border border-teal-300 text-teal-900 text-xs p-3 rounded mb-2"><b>Siêu thị đã được phân bổ trong kỳ này.</b> Kỳ cho đăng ký thêm: chỉ nhập phần cần thêm ngoài số đã đăng ký, hệ thống gửi thành phiếu đợt ${extra}. Phiếu cũ giữ nguyên, phần còn thiếu của phiếu cũ do Hành Chính phân bổ tiếp. <button type="button" data-op="viewUniformRegistrationSlip" data-arg0="${last.id}" class="underline font-bold">🖨️ Xem Phiếu Trước</button></div>` : ''}
     <table class="w-full border-collapse text-xs bg-white">
-      <thead><tr class="bg-gray-100 text-left"><th class="border p-1.5">Mặt Hàng</th><th class="border p-1.5">Size</th><th class="border p-1.5 w-28">Số Lượng</th></tr></thead>
+      <thead><tr class="bg-gray-100 text-left"><th class="border p-1.5">Mặt Hàng</th><th class="border p-1.5">Size</th>${extra ? '<th class="border p-1.5 text-right">Đã Đăng Ký</th><th class="border p-1.5 text-right">Đã Cấp</th>' : ''}<th class="border p-1.5 w-32">${extra ? 'Đăng Ký Thêm' : 'Số Lượng'}</th></tr></thead>
       <tbody>
         ${(period.catalogItems || []).map(it => {
           const key = `${it.name}|||${it.size}`;
-          return `<tr><td class="border p-1.5">${escapeHtml(it.name)}</td><td class="border p-1.5">${escapeHtml(it.size)}</td>
+          return `<tr><td class="border p-1.5">${escapeHtml(it.name)}</td><td class="border p-1.5">${escapeHtml(it.size)}</td>${pastCells(it)}
             <td class="border p-1.5"><input type="number" min="0" value="${uniformRegisterDraft[key] || 0}" data-op-input="updateUniformRegisterQty" data-arg0="${escapeHtml(key)}" data-arg-value="1" class="w-full border p-1 text-xs"></td></tr>`;
         }).join('')}
       </tbody>
     </table>
-    <button type="button" data-op="submitUniformRegistration" data-arg0="${periodId}" class="mt-2 bg-emerald-600 text-white px-4 py-1.5 rounded text-xs font-bold hover:bg-emerald-700">${isEdit ? '💾 Cập Nhật Đăng Ký' : '✅ Gửi Đăng Ký'}</button>
+    ${extra ? `<label class="block text-xs font-semibold mt-2">Lý do đăng ký thêm *<input type="text" id="uniformExtraReason" maxlength="500" value="${escapeHtml(existing?.extraReason || '')}" class="w-full border p-1.5 rounded mt-1 font-normal"></label>` : ''}
+    <button type="button" data-op="submitUniformRegistration" data-arg0="${periodId}" class="mt-2 bg-emerald-600 text-white px-4 py-1.5 rounded text-xs font-bold hover:bg-emerald-700">${isEdit ? '💾 Cập Nhật Đăng Ký' : extra ? `✅ Gửi Đăng Ký Thêm (đợt ${extra})` : '✅ Gửi Đăng Ký'}</button>
   `;
+}
+// Phiếu của siêu thị tôi trong kỳ: existing = đang chờ phân bổ (sửa được), last = phiếu gần nhất, extra = số đợt nếu đang ở lượt đăng ký thêm.
+function uniformMyRegOf(period) {
+  const own = (DB.uniformRegistrations || []).filter(r => r.periodId === period.id && r.dept === currentUser.dept && !r.supplementOf).sort((a, b) => (a.extraRound || 1) - (b.extraRound || 1)), existing = own.find(r => r.status === 'SUBMITTED'), done = own.filter(r => r.status !== 'SUBMITTED');
+  return { existing, last: done.at(-1), extra: existing ? existing.extraRound || 0 : done.length && period.allowExtra ? (done.at(-1).extraRound || 1) + 1 : 0 };
 }
 function updateUniformRegisterQty(key, value) {
   uniformRegisterDraft[key] = Math.max(0, Math.floor(Number(value) || 0));
@@ -2614,19 +2626,20 @@ async function submitUniformRegistration(periodId) {
     return { name: key.slice(0, sep), size: key.slice(sep + 3), qty };
   });
   if (!items.length) return alert('Vui lòng nhập số lượng ít nhất 1 mặt hàng!');
-  const existing = (DB.uniformRegistrations || []).find(r => r.periodId === periodId && r.dept === currentUser.dept && !r.supplementOf);
+  const { existing, extra } = uniformMyRegOf(DB.uniformRegPeriods.find(p => p.id === periodId)), more = extra ? { extraReason: document.getElementById('uniformExtraReason').value.trim() } : {};
+  if (extra && !more.extraReason) return alert('Vui lòng nhập lý do đăng ký thêm!');
   let result;
   try {
-    if (existing && existing.status === 'SUBMITTED') {
-      result = await callRecordAction('uniformRegistrations', existing.id, 'update', { items });
+    if (existing) {
+      result = await callRecordAction('uniformRegistrations', existing.id, 'update', { items, ...more });
     } else {
-      result = await callCreateAction('uniformRegistrations', { periodId, items });
+      result = await callCreateAction('uniformRegistrations', { periodId, items, ...more });
     }
   } catch (err) { return alert(`⛔ ${err.message}`); }
   const idx = DB.uniformRegistrations.findIndex(x => x.id === result.item.id);
   if (idx >= 0) DB.uniformRegistrations[idx] = result.item; else DB.uniformRegistrations.push(result.item);
-  logSystemAction('UNIFORM', 'SUBMIT_UNIFORM_REGISTRATION', `Đăng ký đồng phục kỳ [${result.item.periodName}]`, 'SUCCESS', result.item.periodName);
-  alert('✅ Đã gửi đăng ký đồng phục!');
+  logSystemAction('UNIFORM', 'SUBMIT_UNIFORM_REGISTRATION', `Đăng ký ${extra ? `thêm đợt ${extra} ` : ''}đồng phục kỳ [${result.item.periodName}]`, 'SUCCESS', result.item.periodName);
+  alert(extra ? `✅ Đã gửi đăng ký thêm đợt ${extra}!` : '✅ Đã gửi đăng ký đồng phục!');
   renderUniformRegisterForm();
   renderUniformMyRegistrations();
   refreshUniformDashboardIfVisible();
@@ -2773,6 +2786,7 @@ function renderUniformReconcile() {
       <button type="button" data-op="resetUniformReconcileAdjust" class="bg-gray-200 text-gray-700 px-3 py-1.5 rounded text-xs font-bold hover:bg-gray-300">↺ Khôi Phục Số Đăng Ký Gốc</button>
     </div>
     <div id="uniformReconcileCheckResult"></div>
+    ${regs.some(r => r.extraRound) ? `<ul class="bg-white p-3 rounded border text-xs space-y-1">${regs.filter(r => r.extraRound).map(r => `<li><b>${escapeHtml(r.dept)}</b> đăng ký thêm đợt ${r.extraRound}. Lý do: ${escapeHtml(r.extraReason || '')}</li>`).join('')}</ul>` : ''}
     <!-- Chọn siêu thị xác nhận cấp phát lượt này (12/2026, theo yêu cầu "phân bổ từng siêu thị hoặc
          toàn siêu thị, siêu thị thiếu hàng để đợt sau") — mặc định chọn hết, bỏ tick siêu thị nào thì
          siêu thị đó giữ nguyên SUBMITTED, không bị xác nhận cấp phát lượt này. -->
@@ -2785,7 +2799,7 @@ function renderUniformReconcile() {
       <table class="w-full border-collapse text-xs">
         <thead><tr class="bg-gray-100 text-left">
           <th class="border p-1.5">Mặt Hàng</th><th class="border p-1.5">Size</th>
-          ${depts.map(d => `<th class="border p-1.5"><label class="flex items-center gap-1 cursor-pointer"><input type="checkbox" ${uniformReconcileSelectedDepts.has(d) ? 'checked' : ''} data-op-change="toggleUniformReconcileDeptSelect" data-arg0="${escapeHtml(d)}"> ${escapeHtml(d)}${uniformReconcileNewDepts.has(d) ? ' <span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px]">Mới</span>' : ''}</label></th>`).join('')}
+          ${depts.map(d => `<th class="border p-1.5"><label class="flex items-center gap-1 cursor-pointer"><input type="checkbox" ${uniformReconcileSelectedDepts.has(d) ? 'checked' : ''} data-op-change="toggleUniformReconcileDeptSelect" data-arg0="${escapeHtml(d)}"> ${escapeHtml(d)}${uniformExtraTag(periodId, d)}${uniformReconcileNewDepts.has(d) ? ' <span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px]">Mới</span>' : ''}</label></th>`).join('')}
           <th class="border p-1.5 text-right">Tổng Đã Chọn</th><th class="border p-1.5 text-right">Kho Còn</th><th class="border p-1.5">Trạng Thái</th>
         </tr></thead>
         <tbody>${rowsHtml}</tbody>
@@ -2929,15 +2943,16 @@ async function confirmUniformReconcileAllocation(periodId) {
 }
 
 // ===== Tình hình phân bổ và phân bổ tiếp cho siêu thị còn thiếu (v33.66) =====
-const uniformRegTitle = (r) => `${r.periodName || ''}${r.supplementOf ? ` — phân bổ tiếp đợt ${r.round}` : ''}`;
+const uniformRegTitle = (r) => `${r.periodName || ''}${r.supplementOf ? ` — phân bổ tiếp đợt ${r.round}` : r.extraRound ? ` — đăng ký thêm đợt ${r.extraRound}` : ''}`;
 // Khớp openShortfall() ở lib/uniformCentralRegistration.js: số đăng ký gốc trừ số đã cấp, phiếu đã nhận xong thì tính số nhận tốt, trừ phần đã chốt không cấp thêm.
 function uniformShortfall(periodId) {
   const waived = new Map(((DB.uniformRegPeriods || []).find(p => p.id === periodId)?.noMore?.lines || []).map(x => [uniformMoreKey(x), x.qty]));
   const regs = (DB.uniformRegistrations || []).filter(r => r.periodId === periodId), key = (it) => `${it.name}|||${it.size || ''}`, out = [];
   const add = (m, items) => { for (const it of items || []) m.set(key(it), (m.get(key(it)) || 0) + it.qty); return m; };
-  for (const base of regs.filter(r => !r.supplementOf && r.status !== 'SUBMITTED')) {
-    const given = new Map(); regs.filter(r => r.id === base.id || r.supplementOf === base.id).forEach(r => add(given, r.status === 'RECEIVED' && r.discrepancyStatus !== 'OPEN' ? (r.receivedItems || r.adjustedItems) : r.adjustedItems));
-    for (const [k, qty] of add(new Map(), base.items)) { const done = given.get(k) || 0, at = k.indexOf('|||'); if (qty > done) out.push({ dept: base.dept, name: k.slice(0, at), size: k.slice(at + 3), registered: qty, given: done, missing: qty - done }); }
+  const allotted = regs.filter(r => r.status !== 'SUBMITTED');
+  for (const dept of new Set(allotted.filter(r => !r.supplementOf).map(r => r.dept))) {
+    const all = allotted.filter(r => r.dept === dept), given = new Map(); all.forEach(r => add(given, r.status === 'RECEIVED' && r.discrepancyStatus !== 'OPEN' ? (r.receivedItems || r.adjustedItems) : r.adjustedItems));
+    for (const [k, qty] of add(new Map(), all.filter(r => !r.supplementOf).flatMap(r => r.items || []))) { const done = given.get(k) || 0, at = k.indexOf('|||'); if (qty > done) out.push({ dept, name: k.slice(0, at), size: k.slice(at + 3), registered: qty, given: done, missing: qty - done }); }
   }
   return out.map(x => ({ ...x, missing: x.missing - (waived.get(uniformMoreKey(x)) || 0) })).filter(x => x.missing > 0).sort((a, b) => a.dept.localeCompare(b.dept, 'vi') || a.name.localeCompare(b.name, 'vi') || a.size.localeCompare(b.size, 'vi', { numeric: true }));
 }
@@ -2947,10 +2962,12 @@ function uniformAllocState(period) {
   const stopped = uniq((period.noMore?.lines || []).map(x => x.dept)).filter(d => done.includes(d) && !short.includes(d));
   return { done, short, stopped, full: done.filter(d => !short.includes(d) && !stopped.includes(d)), wait: uniq(regs.filter(r => r.status === 'SUBMITTED').map(r => r.dept)), none: uniq((DB.stores || []).filter(s => !all.has(s))) };
 }
+// Nhãn cho phiếu đăng ký thêm đang chờ phân bổ của một siêu thị.
+function uniformExtraTag(periodId, dept) { const n = (DB.uniformRegistrations || []).find(r => r.periodId === periodId && r.dept === dept && r.status === 'SUBMITTED')?.extraRound; return n ? ` (đăng ký thêm đợt ${n})` : ''; }
 function uniformAllocStatusHTML(period) {
   const s = uniformAllocState(period), open = !isUniformRegPeriodClosedClient(period), row = (label, cls, l) => `<li class="flex flex-wrap gap-x-2 py-1.5 border-t"><b class="${cls} w-44 shrink-0">${label} (${l.length})</b><span class="min-w-0 flex-1">${l.length ? l.map(escapeHtml).join(', ') : 'không có'}</span></li>`;
   return `<section class="bg-white rounded border p-3 text-xs"><div class="flex flex-wrap items-center justify-between gap-2 mb-2"><div class="flex flex-wrap items-center gap-2"><h4 class="font-bold text-sm text-gray-800">Tình hình phân bổ</h4>${uniformRegPeriodStatusBadge(period)}</div><button type="button" data-op="refreshUniformReconcile" data-arg-el="0" class="border px-3 py-1 rounded font-bold hover:bg-gray-50">🔄 Làm Mới</button></div>
-    <ul>${row('Đã phân bổ đủ', 'text-emerald-800', s.full)}${row('Đã phân bổ, còn thiếu', 'text-red-700', s.short)}${s.stopped.length ? row('Không phân bổ thêm', 'text-gray-700', s.stopped) : ''}${row('Chờ phân bổ', 'text-amber-800', s.wait)}${row('Chưa đăng ký', 'text-gray-700', s.none)}</ul>
+    <ul>${row('Đã phân bổ đủ', 'text-emerald-800', s.full)}${row('Đã phân bổ, còn thiếu', 'text-red-700', s.short)}${s.stopped.length ? row('Không phân bổ thêm', 'text-gray-700', s.stopped) : ''}${row('Chờ phân bổ', 'text-amber-800', s.wait.map(d => `${d}${uniformExtraTag(period.id, d)}`))}${row('Chưa đăng ký', 'text-gray-700', s.none)}</ul>
     ${s.done.length && (s.wait.length || s.short.length) ? `<p class="mt-2 rounded border border-amber-300 bg-amber-50 text-amber-900 px-3 py-2 font-semibold">Kỳ này đã phân bổ cho ${s.done.length} siêu thị. ${s.wait.length ? `Còn ${s.wait.length} siêu thị chờ phân bổ. ` : ''}${s.short.length ? `Còn ${s.short.length} siêu thị chưa đủ hàng. ` : ''}Chọn siêu thị bên dưới nếu muốn phân bổ tiếp.</p>` : ''}
     ${period.noMore?.lines?.length ? `<div class="mt-2 rounded border bg-gray-50 px-3 py-2 text-gray-700"><div class="flex flex-wrap items-center justify-between gap-2"><b>Đã chốt không phân bổ thêm</b><button type="button" data-op="openUniformNoMore" data-arg0="${period.id}" data-arg1="resume" class="border px-3 py-1 rounded font-bold bg-white hover:bg-gray-50">Cho Phân Bổ Lại</button></div><ul class="mt-1 list-disc pl-5">${[...new Map(period.noMore.lines.map(x => [x.dept, x])).values()].map(x => `<li><b>${escapeHtml(x.dept)}</b>: ${escapeHtml(x.byName || '')}, ${escapeHtml(x.at || '')}${x.note ? `. Lý do: ${escapeHtml(x.note)}` : ''}${s.short.includes(x.dept) ? '. Sau đó thiếu thêm hàng, phần thiếu thêm ở bảng bên dưới' : ''}</li>`).join('')}</ul></div>` : ''}
     ${open ? '<p class="mt-2 text-gray-600">Kỳ đang mở: siêu thị khác vẫn đăng ký được và sẽ hiện ở mục Chờ phân bổ.</p>' : ''}</section>`;
@@ -3012,7 +3029,7 @@ function confirmUniformMore(periodId) {
 function isUniformRegistrationAwaitingStock(r) {
   return r.status === 'ALLOCATED' || (r.status === 'RECEIVED'
     && !(DB.uniformPeriods || []).some(p => p.source === 'REGISTRATION' && p.regPeriodId === r.periodId
-      && (p.allocations || []).some(a => (r.supplementOf ? a.regId === r.id : a.dept === r.dept && !a.regId))));
+      && (p.allocations || []).some(a => (r.supplementOf || r.extraRound ? a.regId === r.id : a.dept === r.dept && !a.regId))));
 }
 function renderUniformReceiveQueue() {
   const wrap = document.getElementById('uniformReceiveListWrap');
@@ -3095,6 +3112,7 @@ function buildUniformRegistrationSlipHTML(registration) {
       <tr><td class="as-label">Kỳ đăng ký:</td><td>${escapeHtml(uniformRegTitle(registration))}</td></tr>
       <tr><td class="as-label">Siêu thị:</td><td>${escapeHtml(registration.dept)}</td></tr>
       <tr><td class="as-label">Trạng thái:</td><td>${escapeHtml(statusLabel)}</td></tr>
+      ${registration.extraRound ? `<tr><td class="as-label">Lý do đăng ký thêm:</td><td>${escapeHtml(registration.extraReason || '')}</td></tr>` : ''}
     </table>
     <div class="as-section-title">${registration.supplementOf ? '① Số Còn Thiếu Của Các Đợt Trước — Cấp Đợt Này' : '① Số Lượng Siêu Thị Đăng Ký — Đã Cấp Phát'}</div>
     <table class="as-items-table">
@@ -3289,7 +3307,7 @@ function renderUniformRegLog() {
   document.getElementById('uniformRegLogTable').innerHTML = `<table class="w-full border-collapse text-xs bg-white"><thead><tr class="bg-gray-100 text-left">${['Kỳ Đăng Ký', 'Siêu Thị', 'Đăng Ký', 'Phân Bổ', 'Siêu Thị Xác Nhận', 'SL Đăng Ký', 'SL Cấp', 'SL Nhận Tốt', 'Trạng Thái', 'Phiếu'].map((t, i) => `<th class="${td} ${i > 4 && i < 8 ? 'text-right' : ''}">${t}</th>`).join('')}</tr></thead><tbody>${page.map(r => {
     const open = String(uniformRegLogOpen) === String(r.id), got = uniformGotItems(r);
     return `<tr class="${open ? 'bg-teal-50' : ''}"><td class="${td}"><button type="button" data-op="toggleUniformRegLog" data-arg0="${r.id}" aria-expanded="${open}" class="text-teal-800 font-semibold text-left hover:underline">${open ? '▾' : '▸'} ${escapeHtml(uniformRegTitle(r))}</button></td><td class="${td} font-semibold">${escapeHtml(r.dept)}</td><td class="${td}">${r.supplementOf ? '<span class="text-gray-600">Phiếu cấp bổ sung</span>' : who(r.creatorName, r.createdAt)}</td><td class="${td}">${who(r.allocatedByName, r.allocatedAt)}</td><td class="${td}">${who(r.receivedByName, r.receivedAt)}</td><td class="${td} text-right">${r.supplementOf ? '—' : num(uniformSumQty(r.items))}</td><td class="${td} text-right">${r.status === 'SUBMITTED' ? '—' : num(uniformSumQty(r.adjustedItems))}</td><td class="${td} text-right">${got ? num(uniformSumQty(got)) : '—'}</td><td class="${td}">${uniformRegStatusBadge(r.status)}${r.discrepancies?.length ? `<div class="mt-1 text-amber-900 font-semibold">${r.discrepancyStatus === 'RESOLVED' ? 'Thiếu, hỏng đã xử lý' : '⚠️ Có hàng thiếu, hỏng'}</div>` : ''}${!r.supplementOf && stopped(r) ? '<div class="mt-1 text-gray-700">Không phân bổ thêm</div>' : ''}</td><td class="${td} text-center"><button type="button" data-op="viewUniformRegistrationSlip" data-arg0="${r.id}" class="text-teal-700 hover:underline font-bold">🖨️ Phiếu</button></td></tr>`
-      + (open ? `<tr class="bg-teal-50"><td colspan="10" class="${td}"><table class="w-full border-collapse bg-white"><thead><tr class="text-left">${['Mặt Hàng', 'Size', r.supplementOf ? 'Còn Thiếu' : 'Đăng Ký', 'Đã Cấp', 'Nhận Tốt', 'Hỏng', 'Thiếu'].map((t, i) => `<th class="${td} ${i > 1 ? 'text-right' : ''}">${t}</th>`).join('')}</tr></thead><tbody>${uniformRegLogItems(r).map(x => `<tr><td class="${td}">${escapeHtml(x.name)}</td><td class="${td}">${escapeHtml(x.size || '—')}</td><td class="${td} text-right">${num(x.reg)}</td><td class="${td} text-right ${x.given != null && x.given < x.reg ? 'text-red-700 font-bold' : ''}">${num(x.given)}</td><td class="${td} text-right">${num(x.got)}</td><td class="${td} text-right">${num(x.damaged)}</td><td class="${td} text-right">${num(x.missing)}</td></tr>`).join('')}</tbody></table>${uniformDiscrepancyHTML(r)}</td></tr>` : '');
+      + (open ? `<tr class="bg-teal-50"><td colspan="10" class="${td}"><table class="w-full border-collapse bg-white"><thead><tr class="text-left">${['Mặt Hàng', 'Size', r.supplementOf ? 'Còn Thiếu' : 'Đăng Ký', 'Đã Cấp', 'Nhận Tốt', 'Hỏng', 'Thiếu'].map((t, i) => `<th class="${td} ${i > 1 ? 'text-right' : ''}">${t}</th>`).join('')}</tr></thead><tbody>${uniformRegLogItems(r).map(x => `<tr><td class="${td}">${escapeHtml(x.name)}</td><td class="${td}">${escapeHtml(x.size || '—')}</td><td class="${td} text-right">${num(x.reg)}</td><td class="${td} text-right ${x.given != null && x.given < x.reg ? 'text-red-700 font-bold' : ''}">${num(x.given)}</td><td class="${td} text-right">${num(x.got)}</td><td class="${td} text-right">${num(x.damaged)}</td><td class="${td} text-right">${num(x.missing)}</td></tr>`).join('')}</tbody></table>${r.extraRound ? `<p class="mt-2"><b>Lý do đăng ký thêm:</b> ${escapeHtml(r.extraReason || '')}</p>` : ''}${uniformDiscrepancyHTML(r)}</td></tr>` : '');
   }).join('') || `<tr><td colspan="10" class="text-center p-4 text-gray-600">${all.length ? 'Không có phiếu nào khớp bộ lọc.' : 'Chưa có siêu thị nào đăng ký.'}</td></tr>`}</tbody></table>`;
 }
 async function exportUniformRegLog() {

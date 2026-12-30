@@ -399,6 +399,7 @@ function renderHacApproveView() {
   emptyEl.classList.toggle('hidden', list.length > 0); emptyEl.textContent = total ? 'Không có đơn nào khớp với nội dung đang tìm.' : 'Không có đơn nào đang chờ bạn duyệt.';
   body.innerHTML = list.map(r => `
     <tr class="border-b hover:bg-gray-50">
+      ${hacPickCell('LEAVE', r)}
       <td class="p-2"><b class="font-mono">${escapeHtml(r.employeeCode)}</b> ${escapeHtml(r.employeeName || '')}<br><span class="text-gray-600">${escapeHtml(r.employeeDept || '')}</span></td>
       <td class="p-2">${escapeHtml(hacLeaveName(r))}${r.sameTypeDays ? `<br><span class="text-red-700 font-semibold">⚠️ Trong năm đã đăng ký ${hacNum(r.sameTypeDays)} ngày loại này</span>` : ''}${hacLeaveFiles(r)}</td>
       <td class="p-2">${escapeHtml(formatDateVN(r.fromDate))}</td>
@@ -414,8 +415,61 @@ function renderHacApproveView() {
       </td>
     </tr>
   `).join('');
+  drawHacPickAll('LEAVE');
   moduleRefreshLastUpdatedLabel('hacLeaveLastUpdated', 'attendance');
   renderPaneBar('hrApprove');
+}
+
+// ===== Duyệt nhiều đơn một lần (v33.74): đơn nghỉ và đơn làm thêm =====
+// Chỉ chọn được đơn đang tới lượt mình; duyệt thay, từ chối, yêu cầu bổ sung vẫn làm từng đơn. seen/stamp: máy chủ bỏ qua đơn đã đổi từ lúc mình xem.
+const HAC_PICK_MAX = 50;
+const HAC_PICK = {
+  LEAVE: { ids: new Set(), body: 'hacApproveLeaveBody', name: 'đơn nghỉ', rows: () => (DB.leaveRequests || []).filter(r => r.status === 'PENDING' && r.employeeCode !== DB.myEmployeeCode), draw: () => renderHacApproveView(), url: '/api/records/leaveRequests/approve-bulk', seen: (r) => String(r.updatedAt || r.createdAt || ''), who: (r) => r.employeeName || r.employeeCode,
+    line: (r) => [`${formatDateVN(r.fromDate)}${r.toDate !== r.fromDate ? ` đến ${formatDateVN(r.toDate)}` : ''}`, `${escapeHtml(hacLeaveName(r))}: ${hacLeaveAmount(r)}`], reload: async () => { await initDatabase(currentUser); renderHacApproveView(); } },
+  OT: { ids: new Set(), body: 'hacOtPendingBody', name: 'đơn làm thêm', rows: () => hacOtPending || [], draw: () => renderHacOtPending(), url: '/api/overtime/approve-bulk', seen: (r) => r.stamp || '', who: (r) => r.name,
+    line: (r) => [`${formatDateVN(r.workDate)}, ${hacOtRange(r)}`, `${hacNum(r.planned.hours)} giờ${r.limit.overMonth || r.limit.overYear ? ' <b class="text-red-700">⚠️ Vượt giờ tối đa</b>' : ''}`], reload: () => loadHacOtPending() }
+};
+const hacCanPick = (r) => r.myAction === 'TURN' && !hacInfoOpen(r); // đang chờ nhân viên bổ sung thì không duyệt gộp
+function hacPicked(kind) { const k = HAC_PICK[kind], ok = k.rows().filter(r => hacCanPick(r) && k.ids.has(r.id)); k.ids = new Set(ok.map(r => r.id)); return ok; }
+const hacPickCell = (kind, r) => `<td class="p-2">${hacCanPick(r) ? `<input type="checkbox" class="w-4 h-4" ${HAC_PICK[kind].ids.has(r.id) ? 'checked' : ''} data-op-change="toggleHacPick" data-arg0="${kind}" data-arg1="${r.id}" aria-label="Chọn đơn của ${escapeHtml(HAC_PICK[kind].who(r))}">` : ''}</td>`;
+const hacPickShown = (kind) => [...document.querySelectorAll(`#${HAC_PICK[kind].body} input[data-op-change=toggleHacPick]`)].map(x => Number(x.dataset.arg1));
+function drawHacPickAll(kind) { const all = document.getElementById(`hacPickAll${kind}`), ids = hacPickShown(kind); all.disabled = !ids.length; all.checked = !!ids.length && ids.every(id => HAC_PICK[kind].ids.has(id)); drawHacPickBar(kind); }
+function drawHacPickBar(kind) {
+  const box = document.getElementById(`hacPickBar${kind}`), k = HAC_PICK[kind], n = hacPicked(kind).length, all = k.rows().filter(hacCanPick).length, shown = new Set(hacPickShown(kind)), hidden = [...k.ids].filter(id => !shown.has(id)).length;
+  box.classList.toggle('hidden', !all);
+  box.innerHTML = `<span role="status">${n ? `Đã chọn <b>${n}/${all}</b> ${k.name}.${hidden ? ` <b class="text-amber-800">${hidden} đơn không hiện theo bộ lọc.</b>` : ''}` : `Tick chọn các đơn rồi duyệt một lần, tối đa ${HAC_PICK_MAX} đơn.`}</span><span class="flex flex-wrap gap-2">${n ? `<button type="button" data-op="clearHacPick" data-arg0="${kind}" class="border bg-white px-3 py-1.5 rounded font-bold hover:bg-gray-50">Bỏ Chọn Hết</button><button type="button" data-op="approveHacPicked" data-arg0="${kind}" class="bg-teal-600 text-white px-3 py-1.5 rounded font-bold hover:bg-teal-700">✅ Duyệt ${n} Đơn Đã Chọn</button>` : ''}</span>`;
+}
+function toggleHacPick(kind, id) { const ids = HAC_PICK[kind].ids, n = Number(id); if (ids.has(n)) ids.delete(n); else if (ids.size >= HAC_PICK_MAX) alert(`Mỗi lần duyệt tối đa ${HAC_PICK_MAX} đơn.`); else ids.add(n); HAC_PICK[kind].draw(); }
+function toggleHacPickAll(kind, el) {
+  const on = el.checked, shown = hacPickShown(kind), ids = HAC_PICK[kind].ids; shown.forEach(id => { if (!on) ids.delete(id); else if (ids.size < HAC_PICK_MAX) ids.add(id); });
+  if (on && shown.some(id => !ids.has(id))) alert(`Mỗi lần duyệt tối đa ${HAC_PICK_MAX} đơn, đã chọn ${HAC_PICK_MAX} đơn đầu.`); HAC_PICK[kind].draw();
+}
+function clearHacPick(kind) { HAC_PICK[kind].ids = new Set(); HAC_PICK[kind].draw(); }
+function approveHacPicked(kind) {
+  const k = HAC_PICK[kind], list = hacPicked(kind).map(r => ({ id: r.id, seen: k.seen(r), who: k.who(r), line: k.line(r) })); if (!list.length) return;
+  showConfirmModal({
+    title: `Duyệt ${list.length} ${k.name === 'đơn nghỉ' ? 'Đơn Nghỉ' : 'Đơn Làm Thêm'}`, confirmLabel: `Duyệt ${list.length} Đơn`,
+    bodyHTML: `<div class="text-left text-sm space-y-2"><div class="max-h-72 overflow-y-auto"><table class="w-full text-xs"><tbody>${list.map(x => `<tr class="border-b"><td class="p-1.5 font-bold">${escapeHtml(x.who)}</td><td class="p-1.5">${x.line[0]}</td><td class="p-1.5">${x.line[1]}</td></tr>`).join('')}</tbody></table></div><p class="text-gray-700">${kind === 'LEAVE' ? 'Số ngày nghỉ lấy theo hệ thống tính sẵn. Đơn nào cần đổi ngày tính nghỉ thì mở riêng đơn đó. ' : ''}Từ chối hoặc yêu cầu bổ sung thì làm ở từng đơn.</p></div>`,
+    onConfirm: async () => {
+      if (!(await approvalAuthReady())) return; const user = currentUser; showApprovalToast(`⏳ Đang duyệt ${list.length} đơn...`);
+      try {
+        const res = await fetch(k.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ items: list.map(({ id, seen }) => ({ id, seen })) }) }); if (res.status === 401) return handleSessionExpired();
+        const d = await res.json().catch(() => ({})); if (!res.ok) throw new Error(d.error || `Lỗi máy chủ (HTTP ${res.status})`); if (currentUser !== user) return;
+        const ok = d.items.filter(x => !x.error), bad = d.items.filter(x => x.error), nameOf = new Map(list.map(x => [x.id, x.who])); ok.forEach(x => k.ids.delete(x.id));
+        if (kind === 'LEAVE') emailHacLeaveBulk(ok.filter(x => x.nextStep).map(x => x.item));
+        await k.reload(); showApprovalToast(`✅ Đã duyệt ${ok.length} đơn.`); if (bad.length) alert(`⛔ ${bad.length} đơn chưa duyệt được:\n${bad.map(x => `- ${nameOf.get(x.id)}: ${x.error}`).join('\n')}`);
+      } catch (err) { alert('⛔ ' + err.message); k.reload(); }
+    }
+  });
+}
+// Email cho người duyệt bước sau: mỗi nhóm người nhận một thư liệt kê các đơn, không gửi từng đơn một.
+function emailHacLeaveBulk(items) {
+  const groups = new Map(); for (const it of items) { const to = resolveHacLeaveEmailRecipients(it); if (!to.length) continue; const key = [...to].sort().join(); if (!groups.has(key)) groups.set(key, { to, items: [] }); groups.get(key).items.push(it); }
+  for (const { to, items: l } of groups.values()) {
+    if (l.length === 1) { emailHacLeaveApprovers(l[0], { name: l[0].employeeName || l[0].employeeCode, dept: l[0].employeeDept }, l[0].waitingHr ? 'Nhân Sự duyệt' : `Bước ${l[0].waitingStep}`); continue; }
+    const names = l.map(x => `${x.employeeName || x.employeeCode} (${formatDateVN(x.fromDate)}${x.toDate !== x.fromDate ? ` – ${formatDateVN(x.toDate)}` : ''})`);
+    notifyUsersByEmail('HR_LEAVE', 'NOTIFY_APPROVAL_NEEDED', l[0].id, to, `[VPDT] ${l.length} đơn nghỉ phép cần bạn phê duyệt`, buildApprovalNeededEmailBody({ ticketType: 'Nghỉ Phép', ticketNumber: l.map(x => x.id).join(', '), summary: names.join('; '), creatorName: `${l.length} nhân viên`, creatorDept: [...new Set(l.map(x => x.employeeDept).filter(Boolean))].join(', '), createdAt: l[0].createdAt, stepName: l[0].waitingHr ? 'Nhân Sự duyệt' : `Bước ${l[0].waitingStep}` }));
+  }
 }
 
 // Nút "🔄 Làm Mới" riêng cho màn "Duyệt Nghỉ Phép" (11/2026) — dùng chung
@@ -2029,11 +2083,11 @@ function renderHacOtPending() {
   const body = document.getElementById('hacOtPendingBody'), empty = document.getElementById('hacOtPendingEmpty'), turn = (hacOtPending || []).filter(hacIsMyTurn);
   const rows = listFindFilter('hacOt', turn, { ...HAC_FIND, draw: renderHacOtPending }); listFindSync('hacOt');
   empty.textContent = rows.length ? '' : turn.length ? HAC_NO_MATCH : 'Không có đơn làm thêm nào đang chờ bạn duyệt.';
-  body.innerHTML = rows.map(r => `<tr class="border-b hover:bg-gray-50"><td class="p-2"><b class="font-mono">${escapeHtml(r.employeeCode)}</b> ${escapeHtml(r.name)}<br><span class="text-gray-600">${escapeHtml(r.dept)}</span></td>
+  body.innerHTML = rows.map(r => `<tr class="border-b hover:bg-gray-50">${hacPickCell('OT', r)}<td class="p-2"><b class="font-mono">${escapeHtml(r.employeeCode)}</b> ${escapeHtml(r.name)}<br><span class="text-gray-600">${escapeHtml(r.dept)}</span></td>
       <td class="p-2 whitespace-nowrap">${hacDayLabel(r.workDate)}</td><td class="p-2">${hacOtRange(r)}<br>${hacNum(r.planned.hours)} giờ, ${hacOtRates(r.planned.bands)}</td><td class="p-2">${escapeHtml(r.content)}${hacInfoBlock(r)}</td>
       <td class="p-2">${hacNum(r.limit.month)} / ${hacNum(r.limit.maxMonth)} giờ ${r.limit.overMonth ? hacChip('r', `⚠️ Sẽ vượt ${hacNum(r.limit.maxMonth)} giờ`) : ''} ${r.limit.overYear ? hacChip('r', `⚠️ Sẽ vượt ${hacNum(r.limit.maxYear)} giờ/năm`) : ''}</td>
       <td class="p-2 space-x-1">${hacOtBtn('decideHacOvertime', [r.id, 'yes'], 'bg-teal-600 text-white hover:bg-teal-700', hacApproveLabel(r))} ${hacInfoBtn('OT', r.id, r)} ${hacOtBtn('decideHacOvertime', [r.id, 'no'], 'bg-red-600 text-white hover:bg-red-700', '⛔ Từ Chối')} ${hacOtPrintBtn(r)}</td></tr>`).join('');
-  if (activeHrAttendanceView === 'APPROVE') renderPaneBar('hrApprove');
+  drawHacPickAll('OT'); if (activeHrAttendanceView === 'APPROVE') renderPaneBar('hrApprove');
 }
 async function decideHacOvertime(id, yes) {
   const r = (hacOtPending || []).find(x => x.id === Number(id)), approve = yes === 'yes';

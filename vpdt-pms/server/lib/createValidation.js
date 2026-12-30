@@ -3953,10 +3953,10 @@ const CREATE_MODULE_CONFIGS = {
       payload.regStatus = 'OPEN';
       payload.closedBy = null; payload.closedByName = null; payload.closedAt = null;
       payload.allocatedBy = null; payload.allocatedByName = null; payload.allocatedAt = null;
-      delete payload.noMore; delete payload.editHistory;
+      delete payload.noMore; delete payload.editHistory; payload.allowExtra = payload.allowExtra === true;
     }
   },
-  // Đăng ký của TỪNG siêu thị cho 1 kỳ — 1 đăng ký/siêu thị/kỳ (chặn trùng ở extraValidate, khoá theo
+  // Đăng ký của TỪNG siêu thị cho 1 kỳ — 1 đăng ký/siêu thị/kỳ, trừ phiếu đăng ký thêm (v33.74) (chặn trùng ở extraValidate, khoá theo
   // getLockKey để 2 request gần như đồng thời không cùng tạo trùng, mirror vppRegistrations). Sửa lại
   // (re-submit) khi còn SUBMITTED đi qua route PATCH riêng (uniformRegistrations/:id/update), KHÔNG tạo
   // bản ghi thứ 2 — xem routes/records.js.
@@ -3978,13 +3978,12 @@ const CREATE_MODULE_CONFIGS = {
       if (uniformReg.isUniformRegPeriodClosed(period)) {
         throw new CreateError(409, 'Kỳ đăng ký này đã đóng, không thể đăng ký thêm');
       }
-      const duplicate = (collection || []).some(r => r.periodId === periodId && r.dept === user.dept);
-      if (duplicate) {
-        throw new CreateError(409, 'Siêu thị của bạn đã có đăng ký cho kỳ này rồi — vui lòng sửa lại đăng ký hiện có thay vì tạo mới');
-      }
+      let extra; // đã có đăng ký thì chỉ được gửi thêm khi kỳ cho đăng ký thêm và phiếu trước đã phân bổ (v33.74)
+      try { extra = uniformReg.extraRegistrationOf(period, collection, user.dept, payload.extraReason); } catch (err) { throw err.status ? new CreateError(err.status, err.message) : err; }
       const items = uniformReg.sanitizeRegistrationItems(payload.items, appData?.uniformCatalog, period);
       // Số nhận, hàng thiếu hỏng, cấp phát chỉ do máy chủ ghi ở các bước sau: gửi kèm lúc đăng ký thì bỏ.
-      Object.keys(payload).filter(k => /^(received|discrepanc|allocated|supplementOf$|round$)/.test(k)).forEach(k => delete payload[k]);
+      Object.keys(payload).filter(k => /^(received|discrepanc|allocated|supplementOf$|round$|extra)/.test(k)).forEach(k => delete payload[k]);
+      if (extra) Object.assign(payload, extra);
       payload.items = items;
       payload.adjustedItems = items.map(it => ({ ...it })); // mặc định = số đăng ký gốc, Hành Chính điều chỉnh sau
       payload.periodName = period.name;

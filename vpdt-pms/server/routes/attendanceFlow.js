@@ -6,10 +6,13 @@ const { HttpError } = require('../lib/httpErrors');
 const { buildFlowRouter } = require('../lib/flowConfigRouter');
 const flow = require('../lib/attendanceFlow');
 const gap = require('../lib/flowApproverGap');
+const uploadRateLimiter = require('../lib/uploadRateLimiter');
+const { receiveUpload } = require('./objectCatalogImport');
+const sendXlsx = async (res, name, wb) => { res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'); res.setHeader('Content-Disposition', `attachment; filename="${name}.xlsx"`); await wb.xlsx.write(res); res.end(); };
 
 const canManage = (u) => !!(u?.perms?.admin || u?.perms?.hrAttendanceManage) && hasModuleAccessServer(u, 'hrAttendanceManageTab');
 const { router, wrap, change } = buildFlowRouter({
-  path: '/api/attendance-flow', key: flow.CONFIG_KEY, name: 'Quy Trình Duyệt', logModule: 'ATTENDANCE', words: flow.WORDS, context: flow.context, titleRules: true,
+  path: '/api/attendance-flow', key: flow.CONFIG_KEY, name: 'Quy Trình Duyệt', logModule: 'ATTENDANCE', words: flow.WORDS, context: flow.context, titleRules: true, file: { receiveUpload, uploadRateLimiter, sendXlsx },
   gapText: (steps) => `Bước ${steps} chưa có ai duyệt, nhân viên chưa gửi được phiếu`,
   access: (u) => (hasModuleAccessServer(u, 'hrAttendance') && canManage(u) ? null : 'Cần quyền Quản Lý Công/Phép để xem và sửa quy trình duyệt'), canEdit: canManage
 });

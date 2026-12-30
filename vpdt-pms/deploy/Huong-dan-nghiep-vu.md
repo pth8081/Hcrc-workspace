@@ -15836,6 +15836,18 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.74 — Đồng phục đăng ký thêm; Công & Phép duyệt nhiều đơn, nhập người duyệt bằng file
+
+- **Đồng Phục, đăng ký thêm:** khi mở lại, tạo hoặc sửa kỳ, Hành Chính có ô "Cho siêu thị đã phân bổ đăng ký thêm mặt hàng", mặc định để trống (chạy như trước). Tích thì siêu thị đã được phân bổ gửi thêm phiếu riêng (đợt 2, 3...), bắt buộc ghi lý do; phiếu cũ giữ nguyên.
+  - Không giới hạn số lần, nhưng phiếu trước phải được phân bổ xong. Phiếu đang chờ phân bổ thì siêu thị sửa phiếu đó.
+  - Phiếu đăng ký thêm qua đối soát, phân bổ, nhận hàng, in phiếu như phiếu thường. Số còn thiếu của siêu thị tính gộp mọi phiếu trong kỳ. Người quản lý đồng phục nhận thông báo kèm lý do.
+- **Công & Phép, duyệt nhiều đơn:** tab Đơn Nghỉ Phép và Đơn Làm Thêm có ô chọn, tối đa 50 đơn mỗi lần. Từng đơn vẫn theo đúng quy tắc của nút Duyệt; đơn lỗi được bỏ qua và báo tên, lý do.
+  - Không duyệt gộp: đơn đang chờ người khác (duyệt thay), đơn đang chờ nhân viên bổ sung, đơn đã đổi từ lúc xem.
+  - Nhân Sự duyệt bước cuối lấy số ngày hệ thống tính sẵn; nếu tính lại khác số trên đơn thì phải mở riêng đơn đó.
+  - Tài khoản có đặt xác thực khi duyệt thì xác thực một lần cho cả lượt. Người duyệt bước sau nhận một thông báo cho cả lượt.
+- **Công & Phép, nhập người duyệt bằng file:** Cấu Hình → Quy Trình Duyệt → Theo Người có Tải Mẫu và Nhập File, cho cả văn phòng và siêu thị, cách dùng như file người đánh giá KPI (cột Bước 1 đến Bước 6). Xem trước rồi mới lưu.
+- **Triển khai:** chỉ cập nhật code và khởi động lại. Không có lệnh SQL, không đổi `.env`, không thêm thư viện.
+
 ## v33.73 — Form tuyển dụng báo rõ còn thiếu gì; giám đốc xác nhận phiếu thu hồi đang chờ; chia trang Lịch Sử Cấp Phát
 
 - **Tuyển Dụng → Quản Lý Ứng Viên → Form Tuyển Dụng:** ba danh sách Vị trí, Khu vực, Thời gian làm việc nằm ngay đầu màn thiết kế. Khung phía trên liệt kê các mục còn thiếu trước khi mở form và đổi theo từng lần gõ; đủ rồi thì báo "Đã đủ thông tin, mở form được". Quy tắc mở form ở máy chủ không đổi.

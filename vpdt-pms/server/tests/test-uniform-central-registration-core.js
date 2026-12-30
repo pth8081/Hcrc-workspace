@@ -315,5 +315,24 @@ test('receiveUniformRegistration: ALLOCATED -> RECEIVED thành công, ghi đủ 
   assert.ok(updated.receivedAt);
 });
 
+test('Đăng ký thêm (v33.74): chỉ khi kỳ cho phép và phiếu trước đã phân bổ; bắt buộc lý do; đợt tăng dần; không giả được đợt', () => {
+  const { validateAndPrepareCreate } = require('../lib/createValidation'), X = { name: 'Áo', size: 'L' }, dept = GD_A.dept, cat = [{ name: 'Áo', sizes: ['L'] }], old = (o) => ({ id: 1, periodId: 1, dept, items: [{ ...X, qty: 5 }], adjustedItems: [{ ...X, qty: 5 }], status: 'RECEIVED', ...o });
+  const go = (own, allowExtra, o) => validateAndPrepareCreate('uniformRegistrations', { periodId: 1, items: [{ ...X, qty: 2 }], extraReason: ' Tuyển thêm ', extraRound: 9, ...o }, GD_A, own, { uniformRegPeriods: [{ id: 1, name: 'K', regStatus: 'OPEN', allowExtra, catalogItems: [X] }], uniformCatalog: cat });
+  const first = go([], true); assert.deepStrictEqual([first.extraRound, first.extraReason], [undefined, undefined]);
+  assert.throws(() => go([old()], false), /không cho đăng ký thêm/); assert.throws(() => go([old({ status: 'SUBMITTED' })], true), /đã có đăng ký/); assert.throws(() => go([old()], true, { extraReason: '  ' }), /lý do/);
+  const r = go([old()], true); assert.deepStrictEqual([r.extraRound, r.extraReason, r.status, r.dept], [2, 'Tuyển thêm', 'SUBMITTED', dept]);
+  assert.strictEqual(go([old(), old({ id: 2, extraRound: 2 }), old({ id: 3, supplementOf: 1, round: 2 })], true).extraRound, 3); assert.throws(() => go([old(), old({ id: 2, extraRound: 2, status: 'SUBMITTED' })], true), /đã có đăng ký/);
+  assert.strictEqual(go([old({ dept: 'Khác', status: 'SUBMITTED' })], false).extraRound, undefined, 'siêu thị khác không ảnh hưởng');
+});
+test('Đăng ký thêm (v33.74): số thiếu tính gộp, phân bổ tiếp không tính trùng, kho siêu thị nhận từng phiếu riêng, khôi phục không đụng nhau', () => {
+  const X = { name: 'Áo', size: 'L' }, P = { id: 1, name: 'K' }, r = (id, reg, given, o = {}) => ({ id, periodId: 1, dept: 'A', items: [{ ...X, qty: reg }], adjustedItems: [{ ...X, qty: given }], status: 'ALLOCATED', ...o }), miss = (l) => uniformReg.shortfallOf(l).map(x => `${x.registered}/${x.given}/${x.missing}`).join();
+  const a = r(1, 10, 7), b = r(2, 5, 3, { extraRound: 2 }); assert.strictEqual(miss([a, b]), '15/10/5'); assert.strictEqual(miss([a, { ...b, status: 'SUBMITTED' }]), '10/7/3');
+  const [m] = uniformReg.prepareMoreAllocation(HC, P, [{ ...X, qty: 100 }], [a, b], [{ dept: 'A', ...X, qty: 5 }]); assert.deepStrictEqual([m.supplementOf, m.round, m.adjustedItems[0].qty], [1, 2, 5]); assert.strictEqual(miss([a, b, m]), '');
+  assert.strictEqual(uniformReg.isStockedIn([{ dept: 'A' }], a), true); assert.strictEqual(uniformReg.isStockedIn([{ dept: 'A' }], b), false); assert.strictEqual(uniformReg.isStockedIn([{ dept: 'A', regId: 2 }], b), true); assert.strictEqual(uniformReg.isStockedIn([{ dept: 'A', regId: 2 }], a), false);
+  const w = { status: 'SUBMITTED' }; assert.strictEqual(uniformReg.clashOnRestore(a, [b]), false); assert.strictEqual(uniformReg.clashOnRestore(b, [a, { ...b, id: 5 }]), true); assert.strictEqual(uniformReg.clashOnRestore({ ...a, ...w }, [{ ...b, ...w }]), true); assert.strictEqual(uniformReg.clashOnRestore(m, [a]), false);
+  const p = { regStatus: 'CLOSED' }; uniformReg.reopenUniformRegPeriod(HC, p, ''); assert.strictEqual(p.allowExtra, false); p.regStatus = 'CLOSED'; uniformReg.reopenUniformRegPeriod(HC, p, '', true); assert.strictEqual(p.allowExtra, true);
+  const n = uniformReg.lateRegistrationNotice(P, [a, { ...b, ...w }], 'A', [HC], { extraRound: 2, extraReason: 'Tuyển thêm' }); assert.ok(/đăng ký thêm đồng phục đợt 2/.test(n.title) && /Lý do: Tuyển thêm/.test(n.message));
+});
+
 console.log(`\n==== ${passed}/${passed + failed} scenario(s) passed ====`);
 if (failed > 0) process.exit(1);
