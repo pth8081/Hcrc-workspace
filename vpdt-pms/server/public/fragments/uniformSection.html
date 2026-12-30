@@ -82,6 +82,7 @@
             <label class="block font-semibold text-gray-600 mb-1 text-xs">Lý Do <span class="text-red-500">*</span></label>
             <textarea id="uniformAdjEmpReason" rows="2" class="w-full border p-1.5 rounded text-xs" placeholder="Bắt buộc nhập lý do..."></textarea>
           </div>
+          <label id="uniformAdjEmpSelfWrap" class="hidden flex items-start gap-2 text-xs bg-white border rounded p-2.5"><input type="checkbox" id="uniformAdjEmpSelf" class="mt-0.5 w-4 h-4"><span><b>Giám đốc tự xác nhận, không cần nhân viên xác nhận</b><span id="uniformAdjEmpSelfNote" class="block text-gray-600"></span></span></label>
           <!-- class "contents" — cùng khuôn dynamicFieldsContainer_SUBMISSION, xem chú thích ở đó. -->
           <div id="dynamicFieldsContainer_UNIFORM_ADJUST_EMPLOYEE" class="contents"></div>
           <div class="flex justify-end gap-2">
@@ -562,14 +563,20 @@
             <tbody id="uniformCentralStockTableBody"></tbody>
           </table>
         </div>
-        <details class="text-xs text-gray-500">
-          <summary class="cursor-pointer font-semibold">Lịch sử nhập kho, hao hụt</summary>
-          <table class="w-full border-collapse text-xs bg-white mt-2">
-            <thead><tr class="bg-gray-100 text-left"><th class="border p-1.5">Lúc</th><th class="border p-1.5">Mặt Hàng</th><th class="border p-1.5">Size</th><th class="border p-1.5 text-right">SL</th><th class="border p-1.5">Ghi Chú</th><th class="border p-1.5">Người Nhập</th><th class="border p-1.5"></th></tr></thead>
-            <tbody id="uniformStockInHistoryBody"></tbody>
-          </table>
-        </details>
+        <button type="button" data-op="setPane" data-arg0="uniform" data-arg1="STOCKLOG" class="text-teal-800 underline text-xs font-semibold">🧾 Xem lịch sử các lần nhập kho, hao hụt</button>
         </div>
+      </div>
+
+      <!-- Lịch sử nhập kho trung tâm (v33.67): mỗi lần nhập một dòng, bấm để xem từng mặt hàng -->
+      <div id="uniformStockLogWrap" data-pane="STOCKLOG" class="hidden bg-slate-50 p-4 rounded border border-slate-200 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2"><h3 class="font-bold text-gray-800 text-base">🧾 Lịch Sử Nhập Kho</h3><button type="button" data-op="exportUniformStockLog" class="bg-emerald-600 text-white px-4 py-1.5 rounded text-xs font-bold hover:bg-emerald-700">📥 Xuất Excel</button></div>
+        <div class="flex flex-wrap items-end gap-2 text-xs">
+          <label class="font-semibold text-gray-700">Từ ngày<input type="date" id="uniformLogFrom" data-op-change="filterUniformStockLog" class="block border p-1.5 rounded mt-1 font-normal bg-white"></label>
+          <label class="font-semibold text-gray-700">Đến ngày<input type="date" id="uniformLogTo" data-op-change="filterUniformStockLog" class="block border p-1.5 rounded mt-1 font-normal bg-white"></label>
+          <label class="font-semibold text-gray-700">Loại<select id="uniformLogKind" data-op-change="filterUniformStockLog" class="block border p-1.5 rounded mt-1 font-normal bg-white"><option value="">Tất cả</option><option value="IN">Nhập kho</option><option value="LOSS">Hao hụt</option></select></label>
+          <label class="font-semibold text-gray-700 w-full sm:w-72">Tìm<input type="search" id="uniformLogQ" data-op-input="filterUniformStockLog" placeholder="Mặt hàng, size, người nhập, ghi chú" class="block w-full border p-1.5 rounded mt-1 font-normal bg-white"></label>
+        </div>
+        <div id="uniformStockLogBody" class="space-y-2"></div>
       </div>
 
       <!-- B) Tạo Kỳ Đăng Ký (Hành Chính — uniformManage) -->

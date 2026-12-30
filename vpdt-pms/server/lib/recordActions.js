@@ -8828,6 +8828,13 @@ function buildUniformStockAdjustment(user, payload, allPeriods, allIssuancesOfSt
   // CHỈ áp dụng cho source='EMPLOYEE' (thu hồi từ 1 người cụ thể) — source='STOCK' (báo Hỏng/Hủy thẳng
   // từ kho, không liên quan nhân viên nào) KHÔNG có field này, giữ nguyên không đổi.
   record.ackStatus = 'PENDING_ACK'; record.ackAt = null; record.ackByName = null;
+  // Giám đốc tự xác nhận ngay lúc tạo (v33.68): nhân viên nghỉ việc thường không vào xác nhận nữa. Thu hồi đồ còn tốt thì dùng được cho mọi nhân viên;
+  // báo hỏng, hủy, mất có thể dính tới bồi thường nên chỉ khi tài khoản nhân viên đã khoá.
+  if (payload?.selfConfirm === true) {
+    const target = (usersList || []).find(u => u.username === record.employeeUsername);
+    if (outcome !== 'TON' && target && target.active !== false) throw new HttpError(403, 'Báo hỏng, hủy, mất của nhân viên đang làm việc thì nhân viên phải tự xác nhận');
+    Object.assign(record, { ackStatus: 'ACKNOWLEDGED', ackAt: record.createdAt, ackByName: `${user.name} (giám đốc tự xác nhận)`, selfConfirmed: true });
+  }
   return record;
 }
 
@@ -8859,6 +8866,7 @@ function acknowledgeUniformStockAdjustment(user, item, usersList) {
   item.ackStatus = 'ACKNOWLEDGED';
   item.ackAt = nowVN();
   item.ackByName = isOwner ? user.name : `${user.name} (xác nhận hộ, nhân viên đã nghỉ việc)`;
+  if (!isOwner) item.selfConfirmed = true;
   return item;
 }
 

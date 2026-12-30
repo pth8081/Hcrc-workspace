@@ -69,11 +69,11 @@ function cleanForm(input, old = {}) {
   const modes = { form: input?.modes?.form !== false, cv: !!input?.modes?.cv }; if (!modes.form && !modes.cv) throw new HttpError(400, 'Chọn ít nhất một cách ứng tuyển');
   return { ...old, name, color, deadline, heroUrl: hero, title: line(input.title, 120), intro: clean(input.intro, 600), startText: line(input.startText, 60), jobId: Number.isSafeInteger(Number(input.jobId)) && input.jobId ? Number(input.jobId) : null, modes, fields: cleanFields(input.fields) };
 }
-function openErrors(form, policy, today = vnDay()) {
+function openErrors(form, policy, needPolicy, today = vnDay()) {
   const e = []; if (!form.title) e.push('Chưa có tiêu đề');
   for (const id of LISTS) { const f = fieldsOf(form).find(x => x.id === id); if (!f?.options?.length) e.push(`Chưa có danh sách "${f?.label || id}"`); }
   if (form.deadline && form.deadline < today) e.push('Hạn nộp đã qua');
-  if (!policy) e.push('Chưa có văn bản bảo vệ dữ liệu cá nhân được áp dụng');
+  if (needPolicy && !policy) e.push('Chưa có văn bản bảo vệ dữ liệu cá nhân được áp dụng');
   return e;
 }
 const isAccepting = (form, today = vnDay()) => form?.status === 'OPEN' && (!form.deadline || form.deadline >= today);
@@ -138,5 +138,8 @@ const DRAFT_POLICY = {
   keep: 'Tôi đồng ý cho HCRC giữ hồ sơ để liên hệ khi có vị trí khác phù hợp (không bắt buộc).',
   refer: 'Tôi đã đọc, hiểu nội dung trên và xác nhận ứng viên đã biết, đồng ý để tôi gửi thông tin này cho HCRC.'
 };
-const DEFAULT_CONFIG = { eraseDays: 3 };
-module.exports = { phonesOf, isName, STATUS, CONSENT_KIND, BASE_FIELDS, LISTS, RESERVED_SLUG, DRAFT_POLICY, DEFAULT_CONFIG, clean, line, slugOf, isDay, vnDay, addDays, showDay, showAt, phoneOf, maskPhone, maskEmail, fieldsOf, cleanForm, openErrors, isAccepting, publicForm, cleanAnswers, prefixOf, codeOf, newSecret, splitCode, isOwner, makeConsent, checkConsent, eraseConsent, policyHash, eraseApp, eraseRequest, staffApp, staffConsent };
+// requirePolicy: có bắt buộc áp dụng văn bản bảo vệ dữ liệu cá nhân mới được mở form không (v33.67, mặc định không).
+const DEFAULT_CONFIG = { eraseDays: 3, requirePolicy: false };
+// Chưa có văn bản thì ứng viên vẫn tích một câu đồng ý ngắn, vẫn ghi vào nhật ký xác nhận.
+const SHORT_CONSENT = { no: 0, body: '', agree: 'Tôi đồng ý cho HCRC sử dụng thông tin trong hồ sơ này để tuyển dụng.', keep: DRAFT_POLICY.keep, from: '' };
+module.exports = { phonesOf, isName, STATUS, CONSENT_KIND, BASE_FIELDS, LISTS, RESERVED_SLUG, DRAFT_POLICY, SHORT_CONSENT, DEFAULT_CONFIG, clean, line, slugOf, isDay, vnDay, addDays, showDay, showAt, phoneOf, maskPhone, maskEmail, fieldsOf, cleanForm, openErrors, isAccepting, publicForm, cleanAnswers, prefixOf, codeOf, newSecret, splitCode, isOwner, makeConsent, checkConsent, eraseConsent, policyHash, eraseApp, eraseRequest, staffApp, staffConsent };

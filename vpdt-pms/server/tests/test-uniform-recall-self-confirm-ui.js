@@ -1,0 +1,22 @@
+// tests/test-uniform-recall-self-confirm-ui.js — v33.68: giám đốc tự xác nhận khi thu hồi đồng phục. Bấm THẬT. SHOT_DIR để lưu ảnh.
+'use strict';
+const { startStaticServer, createMockState, launchPage, createRunner, assert, assertEqual } = require('./testHarness');
+const PORT = 9936, A = 'Siêu thị Mẫu 1', GD = { username: 'gd', name: 'Trần Giám Đốc', dept: A, posType: 'STORE', perms: { uniformStoreManage: true }, active: true }, NV = { username: 'nv', name: 'Nguyễn Nhân Viên', dept: A, posType: 'STORE', perms: {}, active: true }, OFF = { username: 'off', name: 'Lê Đã Nghỉ', dept: A, posType: 'STORE', perms: {}, active: false };
+const it = { name: 'Áo đồng phục nam', size: 'L' }, at = '08:00:00 20/12/2026', issue = (id, u) => ({ id, code: `HCRC_CP_${id}`, dept: A, employeeUsername: u.username, employeeName: u.name, items: [{ ...it, qty: 3 }], createdAt: at, creatorName: GD.name, ackStatus: 'ACKNOWLEDGED' });
+const state = createMockState({ depts: [], stores: [A], users: [GD, NV, OFF], uniformCatalog: [{ id: 1, name: it.name, sizes: ['L'] }], uniformPeriods: [{ id: 1, name: 'K', createdAt: at, allocations: [{ dept: A, status: 'CONFIRMED', items: [{ ...it, qty: 20 }] }] }], uniformIssuances: [issue(1, NV), issue(2, OFF)] });
+(async () => {
+  const server = await startStaticServer(PORT), { browser, page } = await launchPage(PORT, state); require('./testHarness').withAutoPane(page); const errors = []; page.on('pageerror', e => errors.push(e.message)); page.setDefaultTimeout(6000); await page.setViewportSize({ width: 1440, height: 900 });
+  if (process.env.SHOT_DIR) await (await page.context().newCDPSession(page)).send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 2, mobile: false });
+  const run = createRunner(), shot = async (n) => { if (process.env.SHOT_DIR) { await page.evaluate(() => document.querySelectorAll('[id*="oast"]').forEach(e => e.replaceChildren())); await page.waitForTimeout(250); await page.screenshot({ path: `${process.env.SHOT_DIR}/${n}.png` }); } };
+  await page.evaluate(async (u) => { window.__resetCapture(); try { localStorage.clear(); } catch { /* không sao */ } await proceedAfterAuth(u); await switchTab('uniform'); setUniformSubTab('STORE'); }, GD);
+  const pick = async (u) => { await page.fill('#uniformAdjEmpEmployee', u); await page.keyboard.press('Escape'); await page.waitForTimeout(80); }, last = () => state.uniformStockAdjustments.at(-1), fillAll = async () => { await page.click('[data-op=fillUniformAdjEmpQty]'); await page.fill('#uniformAdjEmpReason', 'Nhân viên nghỉ việc'); }, box = '#uniformAdjEmpSelf', close = () => page.evaluate(() => document.getElementById('viewDocModal').classList.add('hidden'));
+  await run.run('Nhân viên còn làm: giám đốc tự tích, phiếu xong ngay và ghi tên giám đốc', async () => {
+    await page.click('#btnUniformAdjEmpNew'); assertEqual(await page.isVisible(box), false, 'chưa chọn nhân viên thì chưa hiện'); await pick('nv'); assertEqual(await page.isChecked(box), false); await fillAll(); await page.check(box); await shot('1-form-thu-hoi'); await page.click('#btnUniformAdjEmpSubmit'); await page.waitForTimeout(200);
+    assertEqual([last().ackStatus, last().selfConfirmed, last().ackByName].join('|'), 'ACKNOWLEDGED|true|Trần Giám Đốc (giám đốc tự xác nhận)'); const slip = await page.innerText('#viewModalContent'); assert(slip.toLowerCase().includes('giám đốc xác nhận thay') && slip.includes('không qua nhân viên') && !slip.includes('Nhân viên đã xác nhận'), slip); await shot('2-phieu-thu-hoi'); await close(); assert((await page.innerText('#uniformAdjustmentsTableBody')).includes('Giám đốc xác nhận'));
+  });
+  await run.run('Tài khoản đã khoá thì tích sẵn; không tích thì vẫn chờ nhân viên; báo hỏng của người đang làm thì không có ô này', async () => {
+    await page.click('#btnUniformAdjEmpNew'); await pick('off'); assertEqual(await page.isChecked(box), true); await fillAll(); await page.uncheck(box); await page.click('#btnUniformAdjEmpSubmit'); await page.waitForTimeout(200); assertEqual(last().ackStatus, 'PENDING_ACK'); await close();
+    state.uniformIssuances.push(issue(3, NV)); await page.evaluate((x) => { DB.uniformIssuances.push(x); openUniformAdjStockForm(); }, issue(3, NV)); await pick('nv'); assertEqual(await page.isVisible(box), false); assertEqual(errors.join(), '');
+  });
+  run.summary?.(); await browser.close(); server.close(); process.exit(run.failed ? 1 : process.exitCode || 0);
+})().catch(e => { console.log('FATAL', e.stack); process.exit(1); });

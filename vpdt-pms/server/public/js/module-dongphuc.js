@@ -46,7 +46,7 @@ function previewUniformApprovalWorkflow() {
 PANE_GROUPS.uniform = {
   barId: 'uniformPaneBar', rootId: 'uniformSection', tab: () => activeUniformSubTab,
   panes: {
-    REGISTRATION: [['OVERVIEW', '📈 Tổng Quan'], ['STOCKIN', '🏬 Kho Trung Tâm'], ['PERIOD', '🗓️ Kỳ Đăng Ký'], ['REGISTER', '📝 Đăng Ký'],
+    REGISTRATION: [['OVERVIEW', '📈 Tổng Quan'], ['STOCKIN', '🏬 Kho Trung Tâm'], ['STOCKLOG', '🧾 Lịch Sử Nhập Kho'], ['PERIOD', '🗓️ Kỳ Đăng Ký'], ['REGISTER', '📝 Đăng Ký'],
       ['RECONCILE', '⚖️ Đối Soát & Phân Bổ'], ['RECEIVE', '📦 Xác Nhận Nhận Hàng'], ['CATALOG', '📋 Danh Mục']],
     STORE: [['ISSUED', '📋 Lịch Sử Cấp Phát'], ['HOLDING', '🧍 Đang Giữ'], ['RETURNED', '↩️ Hỏng / Thu Hồi'], ['TRANSFER', '🔁 Điều Chuyển']],
     MINE: [['MINE_GOT', '👕 Đã Nhận'], ['MINE_BACK', '↩️ Bị Thu Hồi'], ['MINE_LOST', '🗑️ Hỏng / Hủy / Mất']]
@@ -157,6 +157,7 @@ function setUniformSubTab(subTab) {
   if (subTab === 'REGISTRATION') {
     document.getElementById('uniformStockInWrap').classList.toggle('hidden', !canHc);
     document.getElementById('uniformRegPeriodWrap').classList.toggle('hidden', !canHc);
+    document.getElementById('uniformStockLogWrap').classList.toggle('hidden', !canHc);
     document.getElementById('uniformReconcileWrap').classList.toggle('hidden', !canHc);
     document.getElementById('uniformRegisterWrap').classList.toggle('hidden', !canRegisterUniformClient(currentUser));
     document.getElementById('uniformReceiveWrap').classList.toggle('hidden', !canStore);
@@ -514,7 +515,7 @@ async function submitUniformIssuance() {
 // Badge trạng thái xác nhận đã nhận (yêu cầu mới) — dùng chung cho bảng lịch sử VÀ bảng đang giữ.
 function uniformAckBadgeHTML(item) {
   return item.ackStatus === 'ACKNOWLEDGED'
-    ? `<span class="inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700 whitespace-nowrap">✅ Đã xác nhận</span>`
+    ? `<span class="inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700 whitespace-nowrap">${item.selfConfirmed ? '✅ Giám đốc xác nhận' : '✅ Đã xác nhận'}</span>`
     : `<span class="inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-700 whitespace-nowrap">⏳ Chờ xác nhận</span>`;
 }
 
@@ -916,8 +917,15 @@ function showUniformAdjEmpForm(isDamage) {
   const btn = document.getElementById('btnUniformAdjEmpSubmit');
   btn.textContent = isDamage ? 'Báo Hỏng / Hủy' : 'Thu Hồi';
   btn.className = `text-white px-5 py-2 rounded text-xs font-bold ${isDamage ? 'bg-rose-600 hover:bg-rose-700' : 'bg-orange-600 hover:bg-orange-700'}`;
+  renderUniformAdjEmpSelf();
 }
 
+// Ô "Giám đốc tự xác nhận": thu hồi thì luôn có; báo hỏng, hủy, mất chỉ khi tài khoản nhân viên đã khoá (máy chủ kiểm lại). Đã khoá thì tích sẵn.
+function renderUniformAdjEmpSelf() {
+  const username = document.getElementById('uniformAdjEmpEmployeeUsername').value, u = (DB.users || []).find(x => x.username === username), gone = !!username && (!u || u.active === false), recall = document.querySelector('input[name="uniformAdjEmpOutcome"]:checked')?.value === 'TON', show = !!username && (recall || gone);
+  document.getElementById('uniformAdjEmpSelfWrap').classList.toggle('hidden', !show); document.getElementById('uniformAdjEmpSelf').checked = show && u?.active === false; // không thấy tài khoản trong danh sách thì không tự tích
+  document.getElementById('uniformAdjEmpSelfNote').textContent = u?.active === false ? 'Tài khoản nhân viên này đã khoá nên đã tích sẵn.' : 'Dùng khi nhân viên nghỉ việc, không vào xác nhận được. Phiếu ghi tên người xác nhận, nhân viên nhận thông báo.';
+}
 // 1 phiếu thu hồi/báo hỏng có thể gồm nhiều món (items); bản ghi cũ chỉ có 1 món ở itemName/size/qty.
 function uniformAdjItems(adj) {
   return Array.isArray(adj.items) && adj.items.length ? adj.items : [{ name: adj.itemName, size: adj.size || '', qty: adj.qty }];
@@ -983,6 +991,7 @@ function onUniformAdjEmpEmployeeInput() {
   uniformAdjEmpQty = {};
   const open = username ? computeUniformSlipHoldingsClient(currentUser.dept, username).filter(s => s.items.some(it => it.held > 0)) : [];
   uniformAdjEmpIssuanceId = open.length === 1 ? open[0].issuance.id : null;
+  renderUniformAdjEmpSelf();
   renderUniformAdjEmpSlips();
 }
 function selectUniformAdjEmpSlip(id) {
@@ -1063,6 +1072,7 @@ async function submitUniformStockAdjustment(source) {
       return { name: key.slice(0, sep), size: key.slice(sep + 3), qty };
     });
     if (!payload.items.length) return alert('Vui lòng nhập số lượng cho ít nhất 1 mặt hàng!');
+    payload.selfConfirm = !document.getElementById('uniformAdjEmpSelfWrap').classList.contains('hidden') && document.getElementById('uniformAdjEmpSelf').checked;
   } else {
     const combo = document.getElementById('uniformAdjStockItemSize').value;
     const sep = combo.indexOf('|||');
@@ -2308,7 +2318,6 @@ function openUniformResolveDiscrepancy(id) {
 function renderUniformCentralStockTable() {
   renderUniformDiscrepancies();
   const tbody = document.getElementById('uniformCentralStockTableBody');
-  const historyBody = document.getElementById('uniformStockInHistoryBody');
   if (!tbody) return;
   const stock = computeUniformCentralStockClient();
   const rows = Array.from(stock.values()).sort((a, b) => a.name.localeCompare(b.name, 'vi') || a.size.localeCompare(b.size, 'vi'));
@@ -2323,20 +2332,46 @@ function renderUniformCentralStockTable() {
       <td class="border p-1.5 text-right font-bold ${r.available <= 0 ? 'text-red-600' : 'text-green-700'}">${r.available.toLocaleString('vi-VN')}</td>
     </tr>
   `).join('') : `<tr><td colspan="7" class="text-center p-4 text-gray-500 italic">Chưa nhập kho trung tâm mặt hàng nào.</td></tr>`;
-  if (historyBody) {
-    const histRows = sortByCreatedAtDesc(DB.uniformStockIns || []);
-    historyBody.innerHTML = histRows.length ? histRows.map(s => `
-      <tr>
-        <td class="border p-1.5">${escapeHtml(s.createdAt || '')}</td>
-        <td class="border p-1.5">${escapeHtml(s.name)}</td>
-        <td class="border p-1.5">${escapeHtml(s.size || '—')}</td>
-        <td class="border p-1.5 text-right ${s.qty < 0 ? 'text-red-700 font-bold' : ''}">${s.qty.toLocaleString('vi-VN')}</td>
-        <td class="border p-1.5">${escapeHtml(uniformStockInNote(s))}</td>
-        <td class="border p-1.5">${escapeHtml(s.creatorName || '')}</td>
-        <td class="border p-1.5 text-center">${currentUser.perms?.admin ? `<button type="button" data-op="deleteUniformStockInAction" data-arg0="${s.id}" class="text-red-600 hover:text-red-800 text-xs font-bold">🗑️</button>` : ''}</td>
-      </tr>
-    `).join('') : `<tr><td colspan="7" class="text-center p-3 text-gray-500 italic">Chưa có lịch sử nhập kho.</td></tr>`;
+  renderUniformStockLog();
+
+}
+// ===== Lịch sử nhập kho trung tâm (v33.67) =====
+// Một lần nhập = một file (cùng importId) hoặc một lần bấm Nhập Kho; ghi hao hụt cũng là một lần, số âm. Trả các lần đang khớp bộ lọc, mới nhất trước.
+let uniformLogOpen = null; // lần nhập đang mở chi tiết
+function uniformStockLogRows() {
+  const val = (id) => document.getElementById(id)?.value || '', from = val('uniformLogFrom'), to = val('uniformLogTo'), kind = val('uniformLogKind'), words = listFindNorm(val('uniformLogQ')).split(/\s+/).filter(Boolean), day = (d) => (d ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` : ''), by = new Map();
+  for (const s of sortByCreatedAtDesc(DB.uniformStockIns || [])) {
+    const at = parseVNDateTime(s.createdAt) || new Date(s.createdAt || NaN), d = day(Number.isNaN(+at) ? null : at); if ((from && (!d || d < from)) || (to && (!d || d > to)) || (kind && (kind === 'LOSS') !== s.qty < 0)) continue;
+    if (!words.every(w => listFindNorm(`${s.name} ${s.size || ''} ${s.creatorName || ''} ${uniformStockInNote(s)}`).includes(w))) continue;
+    const key = s.importId ? `f${s.importId}` : `i${s.id}`; if (!by.has(key)) by.set(key, { key, at: s.createdAt, who: s.creatorName || s.creator || '', way: s.qty < 0 ? 'Hao hụt' : s.importId ? 'Nhập bằng file' : 'Nhập tay', items: [] }); by.get(key).items.push(s);
   }
+  const size = new Map(); (DB.uniformStockIns || []).forEach(s => { if (s.importId) size.set(`f${s.importId}`, (size.get(`f${s.importId}`) || 0) + 1); });
+  return [...by.values()].map(b => ({ ...b, all: size.get(b.key) || b.items.length, items: b.items.sort((x, y) => x.name.localeCompare(y.name, 'vi') || String(x.size || '').localeCompare(String(y.size || ''), 'vi', { numeric: true })), qty: b.items.reduce((t, x) => t + x.qty, 0) }));
+}
+function filterUniformStockLog() { resetListPage('uniformStockLog'); renderUniformStockLog(); }
+function toggleUniformStockLog(key) { uniformLogOpen = uniformLogOpen === key ? null : key; renderUniformStockLog(); }
+function renderUniformStockLog() {
+  const box = document.getElementById('uniformStockLogBody'); if (!box) return;
+  const list = uniformStockLogRows(), lines = list.flatMap(b => b.items), num = (n) => n.toLocaleString('vi-VN'), sum = (f) => lines.filter(f).reduce((t, x) => t + Math.abs(x.qty), 0), admin = currentUser.perms?.admin, td = 'border p-1.5';
+  box.innerHTML = `<p class="text-xs text-gray-700" role="status"><b>${list.filter(b => b.way !== 'Hao hụt').length}</b> lần nhập, tổng <b>${num(sum(x => x.qty > 0))}</b> sản phẩm. Hao hụt <b>${num(sum(x => x.qty < 0))}</b>.</p><div id="uniformStockLogTable" class="overflow-x-auto"></div>` + buildPaginationBoxHTML('uniformStockLog', 'renderUniformStockLog');
+  const page = paginateList('uniformStockLog', list, 'renderUniformStockLog', 'lần');
+  document.getElementById('uniformStockLogTable').innerHTML = `<table class="w-full border-collapse text-xs bg-white"><thead><tr class="bg-gray-100 text-left">${['Lúc', 'Cách Nhập', 'Người Nhập', 'Mặt Hàng', 'Tổng Số Lượng', 'Ghi Chú'].map((t, i) => `<th class="${td} ${i === 4 ? 'text-right' : ''}">${t}</th>`).join('')}</tr></thead><tbody>${page.map(b => {
+    const open = uniformLogOpen === b.key, one = b.items.length === 1 ? b.items[0] : null, notes = [...new Set(b.items.map(uniformStockInNote).filter(Boolean))];
+    return `<tr class="${open ? 'bg-teal-50' : ''}"><td class="${td} whitespace-nowrap">${escapeHtml(b.at || '')}</td><td class="${td}">${b.way}</td><td class="${td}">${escapeHtml(b.who)}</td><td class="${td}"><button type="button" data-op="toggleUniformStockLog" data-arg0="${escapeHtml(b.key)}" aria-expanded="${open}" class="text-teal-800 font-semibold text-left hover:underline">${open ? '▾' : '▸'} ${one ? escapeHtml(`${one.name} size ${one.size || '—'}`) : `${b.items.length} mặt hàng, size`}</button>${b.items.length < b.all ? `<div class="text-amber-800">Đang lọc: ${b.items.length}/${b.all} dòng của lần này</div>` : ''}</td><td class="${td} text-right font-bold ${b.qty < 0 ? 'text-red-700' : 'text-emerald-800'}">${b.qty > 0 ? '+' : ''}${num(b.qty)}</td><td class="${td}">${escapeHtml(notes.slice(0, 2).join('; '))}${notes.length > 2 ? '…' : ''}</td></tr>`
+      + (open ? `<tr class="bg-teal-50"><td colspan="6" class="${td}"><table class="w-full border-collapse bg-white"><thead><tr class="text-left">${['Mặt Hàng', 'Size', 'Số Lượng', 'Ghi Chú', ...(admin ? [''] : [])].map(t => `<th class="${td}">${t}</th>`).join('')}</tr></thead><tbody>${b.items.map(s => `<tr><td class="${td}">${escapeHtml(s.name)}</td><td class="${td}">${escapeHtml(s.size || '—')}</td><td class="${td}">${num(s.qty)}</td><td class="${td}">${escapeHtml(uniformStockInNote(s))}</td>${admin ? `<td class="${td} text-center"><button type="button" data-op="deleteUniformStockInAction" data-arg0="${s.id}" aria-label="Xoá dòng ${escapeHtml(`${s.name} size ${s.size || ''}`)}" class="text-red-600 hover:text-red-800 font-bold">🗑️</button></td>` : ''}</tr>`).join('')}</tbody></table></td></tr>` : '');
+  }).join('') || `<tr><td colspan="6" class="text-center p-4 text-gray-600">${(DB.uniformStockIns || []).length ? 'Không có lần nhập nào khớp bộ lọc.' : 'Chưa có lần nhập kho nào.'}</td></tr>`}</tbody></table>`;
+}
+// Ba trang theo đúng bộ lọc: từng lần nhập, từng dòng, tổng theo mặt hàng.
+async function exportUniformStockLog() {
+  const list = uniformStockLogRows(); if (!list.length) return alert('Không có lần nhập nào để xuất.');
+  const lines = list.flatMap(b => b.items.map(s => ({ at: b.at, way: b.way, who: b.who, name: s.name, size: s.size, qty: s.qty, note: uniformStockInNote(s) }))), total = new Map();
+  for (const x of lines) { const k = `${x.name}|||${x.size || ''}`, t = total.get(k) || { name: x.name, size: x.size, times: 0, in: 0, lost: 0 }; if (x.qty > 0) { t.times++; t.in += x.qty; } else t.lost -= x.qty; total.set(k, t); }
+  const c = (header, key, width) => ({ header, key, width });
+  await downloadMultiSheetXlsxFromServer(`DongPhuc_LichSuNhapKho_${uniformFileDate()}.xlsx`, uniformPackSheets([
+    { sheetName: 'Các Lần Nhập', columns: [c('Lúc', 'at', 21), c('Cách Nhập', 'way', 16), c('Người Nhập', 'who', 26), c('Số Dòng', 'n', 10), c('Số Dòng Cả Lần', 'all', 15), c('Tổng Số Lượng', 'qty', 15)], rows: list.map(b => ({ ...b, n: b.items.length })) },
+    { sheetName: 'Chi Tiết', columns: [c('Lúc', 'at', 21), c('Cách Nhập', 'way', 16), c('Người Nhập', 'who', 26), c('Mặt Hàng', 'name', 34), c('Size', 'size', 9), c('Số Lượng', 'qty', 11), c('Ghi Chú', 'note', 40)], rows: lines },
+    { sheetName: 'Tổng Theo Mặt Hàng', columns: [c('Mặt Hàng', 'name', 34), c('Size', 'size', 9), c('Số Lần Nhập', 'times', 13), c('Đã Nhập', 'in', 11), c('Hao Hụt', 'lost', 11)], rows: [...total.values()].sort((a, b) => a.name.localeCompare(b.name, 'vi') || String(a.size || '').localeCompare(String(b.size || ''), 'vi', { numeric: true })) }
+  ]));
 }
 function deleteUniformStockInAction(id) {
   const s = (DB.uniformStockIns || []).find(x => x.id === id);
@@ -2865,7 +2900,7 @@ async function confirmUniformReconcileAllocation(periodId) {
       }
       logSystemAction('UNIFORM', 'CONFIRM_UNIFORM_REG_ALLOCATION', `Xác nhận cấp phát kỳ đăng ký [${result.period.name}] (${selectedDepts.length}/${allDepts.length} siêu thị)`, 'SUCCESS', result.period.name);
       alert(isPartial ? '✅ Đã xác nhận cấp phát cho các siêu thị đã chọn! Siêu thị chưa chọn sẽ xác nhận ở đợt sau.' : '✅ Đã xác nhận cấp phát! Các siêu thị có thể xác nhận nhận hàng.');
-      uniformReconcileDraft = {};
+      // Siêu thị còn lại giữ số đang chỉnh và chưa được chọn: lượt sau do Hành Chính tự chọn.
       uniformReconcileSelectedDepts = new Set();
       renderUniformCentralStockTable();
       renderUniformRegPeriodsList();
@@ -3143,14 +3178,14 @@ function buildUniformStockAdjustmentSlipHTML(adj) {
   `;
   const signatureColumnsHTML = !fromEmployee ? '' : `
     <div class="as-sign-col">
-      <span class="as-sign-role">${isRecall ? 'Nhân Viên Trả Lại' : 'Nhân Viên Giữ Đồ'}</span>
-      ${adj.ackStatus === 'ACKNOWLEDGED' ? `<span class="as-sign-stamp">ĐÃ XÁC NHẬN</span><div class="as-sign-name">${escapeHtml(adj.employeeName || '')}</div><div class="as-sign-time">${escapeHtml(adj.ackAt || '')}</div>` : `<div class="as-sign-time text-gray-400">⏳ Chưa xác nhận</div>`}
+      <span class="as-sign-role">${adj.selfConfirmed ? 'Giám Đốc Xác Nhận Thay' : isRecall ? 'Nhân Viên Trả Lại' : 'Nhân Viên Giữ Đồ'}</span>
+      ${adj.ackStatus === 'ACKNOWLEDGED' ? `<span class="as-sign-stamp">ĐÃ XÁC NHẬN</span><div class="as-sign-name">${escapeHtml(adj.selfConfirmed ? adj.ackByName : adj.employeeName || '')}</div><div class="as-sign-time">${escapeHtml(adj.ackAt || '')}</div>` : `<div class="as-sign-time text-gray-400">⏳ Chưa xác nhận</div>`}
     </div>
   `;
   return buildApprovalSlipShellHTML({
     formCode: isRecall ? 'Đồng Phục — Thu Hồi Từ Nhân Viên' : 'Đồng Phục — Báo Hỏng / Hủy',
     title: uniformAdjSlipTitle(adj),
-    approvedNote: !fromEmployee ? '✅ Đã ghi nhận, đã trừ kho' : adj.ackStatus === 'ACKNOWLEDGED' ? `✅ Nhân viên đã xác nhận${isRecall ? ' đã trả' : ''}` : '⏳ Đang chờ nhân viên xác nhận',
+    approvedNote: !fromEmployee ? '✅ Đã ghi nhận, đã trừ kho' : adj.selfConfirmed ? '✅ Giám đốc siêu thị xác nhận, không qua nhân viên' : adj.ackStatus === 'ACKNOWLEDGED' ? `✅ Nhân viên đã xác nhận${isRecall ? ' đã trả' : ''}` : '⏳ Đang chờ nhân viên xác nhận',
     bodyHTML,
     requesterRoleLabel: isRecall ? 'Người Thực Hiện Thu Hồi' : 'Người Báo Hỏng / Hủy',
     requesterName: adj.creatorName,

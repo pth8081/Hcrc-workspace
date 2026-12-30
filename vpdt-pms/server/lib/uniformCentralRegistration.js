@@ -194,7 +194,7 @@ function sanitizeAdjustedItems(rawItems, originalItems) {
     if (qty > maxQty) qty = maxQty;
     if (qty > 0) cleaned.push({ name, size, qty });
   }
-  return cleaned;
+  return mergeSameItems(cleaned).map(it => ({ ...it, qty: Math.min(it.qty, origMap.get(itemKey(it))) })); // gửi hai dòng trùng cũng không vượt số đăng ký
 }
 
 // Hành Chính lưu lại số lượng đã điều chỉnh (tự động/sửa tay) cho NHIỀU siêu thị cùng lúc của 1 kỳ —

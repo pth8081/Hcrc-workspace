@@ -46,7 +46,7 @@ async function main() {
   try {
     await run.run('Hành Chính: tab con đúng quyền, mỗi lần chỉ hiện 1 khối, có số việc chờ', async () => {
       await login(HC, 'uniform');
-      eq(await bar('uniformPaneBar'), ['📈 Tổng Quan*', '🏬 Kho Trung Tâm', '🗓️ Kỳ Đăng Ký', '⚖️ Đối Soát & Phân Bổ 1', '📋 Danh Mục']);
+      eq(await bar('uniformPaneBar'), ['📈 Tổng Quan*', '🏬 Kho Trung Tâm', '🧾 Lịch Sử Nhập Kho', '🗓️ Kỳ Đăng Ký', '⚖️ Đối Soát & Phân Bổ 1', '📋 Danh Mục']);
       eq(await shown('uniformSection'), ['OVERVIEW']);
       await shot('#uniformSection', '1-hanh-chinh-tong-quan');
       for (const k of ['STOCKIN', 'PERIOD', 'RECONCILE', 'CATALOG']) { await go('uniform', k); eq(await shown('uniformSection'), [k]); if (k === 'STOCKIN') await shot('#uniformSection', '2-hanh-chinh-kho'); }
