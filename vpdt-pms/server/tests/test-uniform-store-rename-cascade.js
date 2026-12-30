@@ -47,5 +47,12 @@ const run = async (...argv) => { const out = [], r = await script.main(argv, (t)
     await assert.rejects(run('--from', A, '--to', B, '--confirm'), /vẫn đang có trong danh mục/); renamedBefore(); await assert.rejects(run('--from', A, '--to', 'Siêu thị Mơi', '--confirm'), /không có trong danh mục/); await assert.rejects(run('--from', A, '--confirm'), /Cần đủ/); assert.deepStrictEqual(writes, []);
     DB.uniformRegistrations.push(reg(4, N), reg(5, A, { periodId: 2 })); DB.uniformRegPeriods.push({ id: 2, name: 'K2' }); const { t } = await run('--from', A, '--to', N, '--confirm'); assert.ok(t.includes('Bỏ qua 1 kỳ') && t.includes('K1'), t); assert.deepStrictEqual(writes, ['uniformRegistrations:5']);
   });
+  await test('Siêu thị bị xoá rồi thêm tên mới: phiếu cấp còn tên cũ thì cảnh báo và không ghi', async () => {
+    APP.stores = [N, B]; for (const m of [{ uniformIssuances: [{ id: 1, dept: A }] }, { uniformTransfers: [{ id: 1, sourceDept: B, targetDept: A }] }]) { delete DB.uniformIssuances; Object.assign(DB, m); await assert.rejects(run('--from', A, '--to', N, '--confirm'), /sai tồn kho/); assert.ok((await run()).t.includes('lệnh này không sửa được')); } assert.deepStrictEqual(writes, []);
+  });
+  await test('Bản ghi có sẵn cả hai tên thì bỏ qua cả kỳ; hoàn tác không đủ số thì cảnh báo', async () => {
+    renamedBefore(); DB.uniformRegPeriods[0].noMore.lines.push({ dept: N, ...L, qty: 1 }); DB.uniformPeriods.push({ id: 10, name: 'Kỳ cũ', allocations: [{ dept: A }, { dept: N }] }); const { t } = await run('--from', A, '--to', N, '--confirm'); assert.ok(t.includes('Bỏ qua 2 kỳ: ') || (t.includes('K1') && t.includes('Kỳ cũ')), t); assert.deepStrictEqual(writes, []);
+    seed(); renamedBefore(); const { r: file } = await run('--from', A, '--to', N, '--confirm'); DB.uniformRegistrations.forEach(r => { if (r.dept === N) r.dept = 'Tên Ba'; }); const back = await run('--restore', file, '--confirm'); assert.ok(back.t.includes('ít hơn dự kiến') && !back.t.includes('✅'), back.t);
+  });
   process.chdir(home); fs.rmSync(tmp, { recursive: true }); console.log(`\n==== ${ok}/${ok + bad} scenario(s) passed ====`); process.exit(bad ? 1 : 0);
 })();

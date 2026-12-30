@@ -15844,6 +15844,8 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
   - `node scripts/fix-uniform-old-store-names.js --from "Tên cũ" --to "Tên mới"` — xem trước, chưa ghi. Thêm `--confirm` để ghi. Sao lưu CSDL trước, chạy xong thì `pm2 restart`.
   - Lệnh lưu file `uniform-doi-ten-<thời gian>.json` để hoàn tác: `node scripts/fix-uniform-old-store-names.js --restore <file> --confirm`.
   - Kỳ mà siêu thị đã đăng ký lại bằng tên mới thì lệnh bỏ qua và báo ra, không gộp hai phiếu.
+  - Siêu thị từng bị xoá rồi thêm tên mới (không dùng chức năng đổi tên) thì lệnh dừng, không ghi, vì chuyển một phần sẽ sai tồn kho.
+  - Chạy lúc ít người dùng. Hoàn tác chỉ dùng ngay sau khi chạy; đã dùng phần mềm tiếp thì khôi phục từ bản sao lưu CSDL.
 - **Triển khai**: chép code, `pm2 restart`. Không SQL, không `.env`. Lệnh trên chỉ cần khi trước đây đã từng đổi tên siêu thị.
 
 ## v33.70 — Tuyển Dụng mở tab nhanh hơn; Đồng Phục chốt "Không Phân Bổ Thêm"
