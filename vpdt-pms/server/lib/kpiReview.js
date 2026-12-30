@@ -5,6 +5,7 @@
 const crypto = require('crypto');
 const { HttpError } = require('./httpErrors');
 const esign = require('./esign');
+const eligibility = require('./kpiEligibility');
 const flow = require('./attendanceFlow');
 const { hrOf, isHrOf } = require('./kpiFlow');
 const codes = require('./kpiCodes');
@@ -29,7 +30,7 @@ const isDay = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(d
 // ----- Cấu hình -----
 function resolveConfig(saved) {
   const forms = Array.isArray(saved?.forms) && saved.forms.length ? saved.forms : DEFAULT_CONFIG.forms;
-  return { open: saved?.open === true, forms, codes: codes.listOf(saved?.codes), grades: [...(Array.isArray(saved?.grades) ? saved.grades : DEFAULT_GRADES)].sort((a, b) => b.from - a.from) };
+  return { open: saved?.open === true, eligibility: eligibility.resolveRule(saved?.eligibility), forms, codes: codes.listOf(saved?.codes), grades: [...(Array.isArray(saved?.grades) ? saved.grades : DEFAULT_GRADES)].sort((a, b) => b.from - a.from) };
 }
 // Mẫu gắn chức danh được ưu tiên; còn lại dùng mẫu đầu tiên.
 const formFor = (config, jobTitle) => config.forms.slice(1).find(f => f.titles.some(t => flow.norm(t) === flow.norm(jobTitle))) || config.forms[0];
@@ -59,7 +60,7 @@ function cleanConfig(input) {
     const from = number(g.from, `Mốc điểm loại ${grade}`, 100); if (seen.has(grade) || seen.has(from)) throw new HttpError(400, `Xếp loại ${grade} bị trùng tên hoặc trùng mốc điểm`); seen.add(grade); seen.add(from);
     return { grade, from };
   }).sort((a, b) => b.from - a.from);
-  return { open: input?.open === true, forms, grades, codes: codes.cleanCodes(input?.codes) };
+  return { open: input?.open === true, eligibility: eligibility.cleanRule(eligibility.resolveRule(input?.eligibility)), forms, grades, codes: codes.cleanCodes(input?.codes) };
 }
 
 // ----- Nội dung phiếu -----

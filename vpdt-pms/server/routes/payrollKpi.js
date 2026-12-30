@@ -19,8 +19,10 @@ const titlesOf = (users) => new Map((users || []).map(u => [u.username, u]));
 async function monthlyContext(appData, period, users) {
   const config = pk.resolveConfig(appData[pk.CONFIG_KEY]), month = pk.monthOf(period), scores = new Map((await queryScores({ from: month, to: month })).map(s => [s.employeeCode, s])), byName = titlesOf(users), kpiPeriod = require('../lib/kpiPeriod');
   // Kỳ KPI tháng đó không áp dụng cho đơn vị của người này (v33.30).
-  const outOf = (username) => { const u = byName.get(username), p = u && kpiPeriod.find(appData[kpiPeriod.CONFIG_KEY], month, kpiPeriod.blockOf(u)); return !!p && !kpiPeriod.covers(p, u.dept || ''); };
-  return { config, infoOf: (code, username, details) => pk.monthlyInfo(details, scores.get(code), pk.shareOf(config, code, byName.get(username)?.jobTitle), config, outOf(username)) };
+  // Chưa đủ điều kiện vào KPI theo điều kiện của kỳ đó (v33.60) thì cũng không trừ, không tính là thiếu phiếu.
+  const elig = require('../lib/kpiEligibility'), ruled = kpiPeriod.listOf(appData[kpiPeriod.CONFIG_KEY]).some(p => p.month === month && p.eligibility?.enabled), joined = ruled ? elig.indexOf(appData.employeeProfiles, ...await Promise.all(['laborContracts', 'hrProcesses'].map(getAllForCollection))) : null;
+  const outOf = (username, code) => { const u = byName.get(username), p = u && kpiPeriod.find(appData[kpiPeriod.CONFIG_KEY], month, kpiPeriod.blockOf(u)); return !!p && (!kpiPeriod.covers(p, u.dept || '') || (!!p.eligibility?.enabled && !elig.check(p.eligibility, joined.get(code), month).ok)); };
+  return { config, infoOf: (code, username, details) => pk.monthlyInfo(details, scores.get(code), pk.shareOf(config, code, byName.get(username)?.jobTitle), config, outOf(username, code)) };
 }
 async function month13Data(appData, period) {
   const [laborContracts, hrProcesses, payslips, payrollPeriods, scores] = await Promise.all([...['laborContracts', 'hrProcesses', 'payslips', 'payrollPeriods'].map(getAllForCollection), queryScores(yearRange(period))]), config = pk.resolveConfig(appData[pk.CONFIG_KEY]);

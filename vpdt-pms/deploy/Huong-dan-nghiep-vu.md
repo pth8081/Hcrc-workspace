@@ -15836,6 +15836,18 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.60 — Điều kiện vào đánh giá KPI
+
+- **Đánh Giá KPI → ⚙️ Cấu Hình → Điều Kiện Vào KPI**: chỉ đánh giá nhân viên đã qua thử việc. Mặc định đủ 2 tháng từ ngày vào làm, bắt đầu từ tháng trọn vẹn đầu tiên. Ví dụ vào làm 10/10/2026, đủ 2 tháng ngày 10/12/2026, đánh giá từ kỳ 01/2027. Số tháng, cách tính tháng bắt đầu và cách xử lý khi thiếu ngày vào làm đều đổi được. Quyền sửa: KPI: Quản Lý hoặc KPI: Cấu Hình.
+- **Ký hợp đồng chính thức sớm** (Xác định thời hạn, Vô thời hạn) thì vào KPI sớm, tính từ ngày bắt đầu hợp đồng.
+- **Ngày vào làm** lấy theo thứ tự: Ngày vào HCRC trên hồ sơ, hợp đồng đầu tiên, Ngày bắt đầu của Onboarding. Nghỉ rồi vào lại thì tính lần vào sau. Không có ngày nào thì vẫn đánh giá, kèm cảnh báo.
+- **Ai chưa đủ điều kiện và vì sao**: xem ở màn cấu hình theo từng tháng (xuất được Excel), ở bước mở kỳ, và ở màn Quản Lý của từng trưởng phòng. Gồm cả người vướng hồ sơ: tài khoản chưa gắn hồ sơ, hồ sơ còn nháp, đang tạm nghỉ. Nhân viên chưa đủ điều kiện mở phiếu thì thấy lý do.
+- **Kỳ đang mở** từ trước bản này không có điều kiện, mọi người làm tiếp như cũ. Muốn áp dụng thì vào kỳ, bấm 🔄 Dùng Điều Kiện Hiện Tại Cho Kỳ Này. Ai đã gửi kế hoạch hoặc phiếu thì vẫn đánh giá tới cùng.
+- **Lương KPI**: người chưa đủ điều kiện của kỳ thì không bị trừ và không bị báo thiếu phiếu.
+- **Tạo kỳ KPI** hiện đủ mọi phòng, siêu thị trong danh mục, kể cả nơi chưa có ai vào danh sách.
+- **Dải tiến độ trên phiếu** ghi tên người đã đánh giá thật, không phải người đang giữ chức danh.
+- **Triển khai**: copy code, `pm2 restart`. Không cần SQL mới, không đổi `.env`. Trước khi mở kỳ mới, Nhân Sự vào Điều Kiện Vào KPI xem lại số tháng và danh sách.
+
 ## v33.59 — Người đánh giá KPI, người duyệt công phép theo chức danh ở phòng khác
 
 - **Trước đây** chọn theo chức danh thì chỉ tìm người trong cùng phòng với nhân viên, nên Trưởng phòng do Tổng Giám Đốc đánh giá bị báo "chưa có ai".
