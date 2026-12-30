@@ -15836,6 +15836,14 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.62 — Tách riêng tab Nhân Sự Xác Nhận KPI
+
+- **Đánh Giá KPI** có hai tab lớn riêng: **👥 Quản Lý Đánh Giá** (những người mình đánh giá với vai trò quản lý) và **🧾 Nhân Sự Xác Nhận** (bước cuối). Trước đây hai việc nằm chung một danh sách.
+- **Ai thấy tab Nhân Sự Xác Nhận**: người có tên ở bước Nhân Sự trong quy trình của kỳ, kể cả nhân viên chỉ xác nhận cho một siêu thị; họ chỉ thấy những người mình được chọn xác nhận. Người có quyền KPI: Quản Lý hoặc Quản lý Nhân Sự thấy toàn công ty.
+- **Trong tab**: Xác Nhận KPI Tháng (điểm tự đánh giá, điểm quản lý, điểm cuối; bốn ô lọc nhanh, phiếu chờ mình xác nhận xếp trên cùng), Nhật Ký Sự Kiện, KPI 6 Tháng / Năm.
+- **Người vừa là quản lý vừa là Nhân Sự** thấy cả hai tab. Nút và quy tắc xác nhận không đổi.
+- **Triển khai**: copy code, `pm2 restart`. Không cần SQL mới, không đổi `.env`. Nhắc người dùng tải lại trang.
+
 ## v33.61 — Tải mẫu, nhập file người đánh giá KPI
 
 - **Đánh Giá KPI → ⚙️ Cấu Hình → Người Đánh Giá Chung**, phần Theo Người của cả Khối Văn Phòng và Siêu Thị, và trong từng Kỳ KPI: thêm **⬇️ Tải Mẫu**, **📤 Nhập File**.
