@@ -143,6 +143,7 @@ function setUniformSubTab(subTab) {
     initObjectCatalogExcelToolsAll();
   }
   if (subTab === 'STORE') {
+    document.getElementById('uniformStoreActions').classList.toggle('hidden', !canStore); // quản lý đồng phục, người duyệt: chỉ xem
     renderUniformIssueEmployeeOptions(); resetUniformIssueForm(); renderUniformIssuancesStoreFilterOptions(); renderUniformIssuancesTable();
     renderUniformHoldingsTable(); resetUniformAdjustForms(); renderUniformAdjustmentsTable();
     resetUniformTransferForm(); renderUniformTransferApprovalQueue(); renderUniformTransferCancelQueue(); renderUniformTransferReceiveQueue(); renderUniformTransfersTable();
