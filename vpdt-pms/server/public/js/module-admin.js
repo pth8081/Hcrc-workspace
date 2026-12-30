@@ -545,7 +545,7 @@ async function renameCatalogEntryClient(catalogKey, oldValue, catalogLabel) {
     if (!res.ok) throw new Error(body.error || ('HTTP ' + res.status));
     DB[catalogKey] = body.catalog;
     logSystemAction('USER_MGM', 'RENAME_CATALOG_ENTRY', `Đổi tên ${catalogLabel} [${oldValue}] → [${trimmed}]`, 'SUCCESS', trimmed);
-    alert(`✅ Đã đổi tên "${oldValue}" thành "${trimmed}" (đã cập nhật mọi hồ sơ/tài khoản liên quan ở máy chủ).\n\nVui lòng TẢI LẠI TRANG để thấy tên mới hiển thị ở toàn bộ màn hình (các hồ sơ đang mở sẵn trong phiên này vẫn tạm hiện tên cũ cho tới khi tải lại).${body.warnings?.length ? `\n\n⚠️ CẦN XỬ LÝ THÊM:\n${body.warnings.join('\n')}` : ''}`);
+    alert(`✅ Đã đổi tên "${oldValue}" thành "${trimmed}" ${body.warnings?.length ? '(CÒN PHẦN CHƯA ĐỔI, xem bên dưới)' : '(đã cập nhật mọi hồ sơ/tài khoản liên quan ở máy chủ)'}.\n\nVui lòng TẢI LẠI TRANG để thấy tên mới hiển thị ở toàn bộ màn hình (các hồ sơ đang mở sẵn trong phiên này vẫn tạm hiện tên cũ cho tới khi tải lại).${body.warnings?.length ? `\n\n⚠️ CẦN XỬ LÝ THÊM:\n${body.warnings.join('\n')}` : ''}`);
     return true;
   } catch (err) {
     alert(`⛔ Lỗi đổi tên: ${err.message}`);

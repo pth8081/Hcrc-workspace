@@ -15842,7 +15842,7 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 - Quầy kệ, kỳ và phân quyền đổi cùng một lúc; số đếm đổi theo từng lô nhỏ, để hạn chế ảnh hưởng người đang quét. Kiểm Kê bận hoặc lỗi thì hệ thống tự thử lại; vẫn không được thì các phần khác vẫn đổi xong và màn hình báo quản trị lệnh cần chạy. Vẫn nên đổi tên lúc không có kỳ đang kiểm; người đang mở màn hình thì tải lại trang sau khi đổi tên.
 - **Siêu thị đã đổi tên trước bản này**: chạy trong thư mục `server/`, **sao lưu CSDL trước khi ghi** (lệnh này không có hoàn tác)
   - `node scripts/fix-stocktake-old-store-names.js` — chỉ đọc, liệt kê tên cũ và gợi ý tên mới.
-  - Thêm `--from "Tên cũ" --to "Tên mới"` để xem trước, thêm tiếp `--confirm` để ghi. Xong thì `pm2 restart`.
+  - Thêm `--from 'Tên cũ' --to 'Tên mới'` để xem trước, thêm tiếp `--confirm` để ghi. Xong thì `pm2 restart`.
   - Hai tên có quầy kệ trùng mã, phân quyền trùng người và kệ, hoặc cùng có kỳ chưa đóng thì lệnh dừng và báo ra, không gộp.
 - **Triển khai**: chép code, `pm2 restart`. Không SQL, không `.env`.
 

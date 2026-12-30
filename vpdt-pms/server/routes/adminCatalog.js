@@ -73,7 +73,10 @@ router.post('/renameCatalogEntry', async (req, res) => {
       module: 'CONFIG', actionType: 'CATALOG_RENAME', targetObject: catalogKey,
       description: `Đổi tên danh mục "${catalogKey}": "${trimmedOld}" → "${trimmedNew}"`,
       status: 'SUCCESS'
-    }).catch(e => console.error('Lỗi ghi nhật ký hệ thống (đổi tên danh mục):', e.message));
+    }).then(() => warnings.length && insertSystemLog({ // dòng riêng, để dòng đổi tên giữ đúng dạng mà scripts/fix-*-old-store-names.js đọc
+      username: req.freshUser?.username || req.user?.username, fullName: req.freshUser?.name || req.user?.username, ipAddress: req.ip,
+      module: 'CONFIG', actionType: 'CATALOG_RENAME_WARNING', targetObject: catalogKey, description: warnings.join(' '), status: 'FAILED'
+    })).catch(e => console.error('Lỗi ghi nhật ký hệ thống (đổi tên danh mục):', e.message));
 
     res.json({ ok: true, catalog: updatedCatalog, ...(warnings.length && { warnings }) });
   } catch (err) {
