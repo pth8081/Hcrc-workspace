@@ -211,11 +211,13 @@ function drawRcrBuilder() {
 }
 // v33.73: ba danh sách phải có trước khi mở form nằm ngay đầu trang, kèm dòng báo còn thiếu gì (tính lại theo từng lần gõ).
 const rcrListField = (id) => rcr.form.fields.find(f => f.id === id);
-const rcrCount = (f) => (f.options.length ? `${f.options.length} mục` : '<b class="text-red-700">Chưa có danh sách</b>');
+const rcrCount = (f) => (f.options.length > 200 ? `<b class="text-red-700">${f.options.length} mục, chỉ lưu 200 mục đầu</b>` : f.options.length ? `${f.options.length} mục` : '<b class="text-red-700">Chưa có danh sách</b>');
 function rcrMissing() {
   const f = rcr.form, today = new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10), out = [];
   if (!String(f.name || '').trim()) out.push('Tên form'); if (!String(f.title || '').trim()) out.push('Tiêu đề');
   RCR_LISTS.forEach(id => { const x = rcrListField(id); if (!x?.options?.length) out.push(`Danh sách "${x?.label || id}"`); });
+  if (!f.modes.form && !f.modes.cv) out.push('Cách ứng tuyển: chọn ít nhất một cách');
+  f.fields.forEach(x => { if (!String(x.label || '').trim()) out.push('Có ô thông tin chưa đặt tên'); if (x.options && !RCR_LISTS.includes(x.id) && x.options.length < 2) out.push(`Ô "${x.label}" cần ít nhất 2 lựa chọn`); });
   if (f.status !== 'OPEN' && f.deadline && f.deadline < today) out.push('Hạn nộp đã qua, cần chọn ngày khác');
   if (rcr.requirePolicy && !rcr.policy) out.push('Văn bản bảo vệ dữ liệu cá nhân được áp dụng');
   return out;
@@ -229,7 +231,7 @@ function drawRcrLists() {
 }
 const rcrLines = (v) => [...new Set(String(v).split('\n').map(x => x.trim()).filter(Boolean))];
 function setRcrList(id, v) { const f = rcrListField(id), had = !!f.options.length; f.options = rcrLines(v); rcrEl(`rcrCount-${id}`).innerHTML = rcrCount(f); rcrTouched(); if (had !== !!f.options.length) drawRcrFields(); }
-function copyRcrList(id, formId) { const src = rcr.forms.find(x => x.id === Number(formId))?.fields.find(y => y.id === id); if (!src) return; rcrListField(id).options = [...src.options]; rcrTouched(); drawRcrLists(); drawRcrFields(); }
+function copyRcrList(id, formId) { const src = rcr.forms.find(x => x.id === Number(formId))?.fields.find(y => y.id === id); if (!src) return; const n = rcrListField(id).options.length; if (n && !confirm(`Thay ${n} mục đang có bằng danh sách của form đã chọn?`)) return drawRcrLists(); rcrListField(id).options = [...src.options]; rcrTouched(); drawRcrLists(); drawRcrFields(); }
 function drawRcrColors() { const f = rcr.form, own = !RCR_COLORS.some(c => c[0] === f.color); rcrEl('rcrColors').innerHTML = RCR_COLORS.map(([c, t]) => `<button type="button" data-op="setRcrColor" data-arg0="${c}" aria-label="${t}" aria-pressed="${c === f.color}" data-style="background:${c}" class="w-10 h-10 rounded ${c === f.color ? 'ring-4 ring-teal-700 ring-offset-2' : ''}"></button>`).join('') + `<label class="${RCR_BTN} flex items-center gap-2 cursor-pointer ${own ? 'ring-2 ring-teal-700' : ''}">Màu khác<input type="color" value="${f.color}" data-op-input="setRcrColor" data-arg-value="0" class="w-8 h-7 p-0 border-0 bg-transparent"></label>`; applyDataStyles(rcrEl('rcrColors')); }
 function drawRcrHero() { const u = rcr.form.heroUrl; rcrEl('rcrHero').innerHTML = `<div class="flex flex-wrap items-center gap-3">${u ? `<img src="${rcrH(u)}" alt="Ảnh đầu trang đang dùng" class="w-32 h-20 object-cover rounded border">` : '<span class="text-gray-600">Chưa có ảnh, trang dùng tranh kệ hàng theo màu.</span>'}<label class="${RCR_BTN} cursor-pointer">${u ? 'Đổi ảnh' : 'Chọn ảnh'}<input type="file" accept=".jpg,.jpeg,.png" data-op-change="uploadRcrHero" data-arg-el="0" class="sr-only"></label>${u ? `<button type="button" data-op="removeRcrHero" class="${RCR_BTN}">Bỏ ảnh</button>` : ''}<span class="text-gray-600">JPG hoặc PNG, tối đa 5 MB</span></div>`; }
 const RCR_VIEW = { desktop: ['Máy tính', 1280, 760], tablet: ['Máy tính bảng', 820, 900], phone: ['Điện thoại', 390, 760] };

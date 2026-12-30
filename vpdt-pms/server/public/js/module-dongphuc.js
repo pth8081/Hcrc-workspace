@@ -1180,7 +1180,7 @@ function uniformAdjAckCellHTML(r) {
 function uniformAdjAckOnBehalfButtonHTML(r) {
   if (!currentUser.perms?.admin && r.dept !== currentUser.dept) return ''; // siêu thị khác: máy chủ chỉ cho giám đốc của siêu thị đó xác nhận hộ
   if (r.ackStatus === 'ACKNOWLEDGED' || !canManageUniformStore(currentUser)) return '';
-  const off = (DB.users || []).find(u => u.username === r.employeeUsername)?.active === false;
+  const emp = (DB.users || []).find(u => u.username === r.employeeUsername), off = emp ? emp.active === false : !!DB.users?.length; // tài khoản đã xoá hẳn cũng coi như đã nghỉ, đúng như máy chủ
   if (!off && r.outcome !== 'TON') return ''; // v33.73: đồ còn tốt thì giám đốc xác nhận thay được luôn; hỏng, hủy, mất vẫn chờ nhân viên
   return `<button type="button" data-op="acknowledgeUniformStockAdjustmentAction" data-arg0="${r.id}" class="block mx-auto mt-1 bg-gray-600 text-white px-2 py-0.5 rounded text-[10px] font-bold hover:bg-gray-700">✅ ${off ? 'Xác nhận hộ (đã nghỉ việc)' : 'Giám đốc xác nhận'}</button>`;
 }
@@ -1196,7 +1196,7 @@ async function callAcknowledgeUniformStockAdjustment(id) {
 }
 async function acknowledgeUniformStockAdjustmentAction(id) {
   const adj = (DB.uniformStockAdjustments || []).find(x => x.id === Number(id)), forOther = adj && adj.employeeUsername !== currentUser.username;
-  if (!confirm(forOther ? `Xác nhận đã nhận lại đủ đồ của ${adj.employeeName}?\nPhiếu sẽ xong ngay, ghi tên bạn, không chờ nhân viên xác nhận.` : 'Xác nhận đúng mặt hàng và số lượng trên phiếu này?')) return;
+  if (!confirm(forOther && adj.outcome !== 'TON' ? `Xác nhận thay ${adj.employeeName} phiếu báo hỏng, hủy, mất này?\nPhiếu sẽ xong ngay và ghi tên bạn.` : forOther ? `Xác nhận đã nhận lại đủ đồ của ${adj.employeeName}?\nPhiếu sẽ xong ngay, ghi tên bạn, không chờ nhân viên xác nhận.` : 'Xác nhận đúng mặt hàng và số lượng trên phiếu này?')) return;
   let updated;
   try {
     const result = await callAcknowledgeUniformStockAdjustment(id);
