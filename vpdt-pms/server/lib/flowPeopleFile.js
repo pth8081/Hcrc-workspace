@@ -23,10 +23,10 @@ function workbook(d, ctx, side, title) {
   const text = whoText(d), levels = Array.from({ length: flow.MAX_LEVELS }, (_, i) => `Cấp ${i + 1}`), own = new Map(ctx.config.personRules.flatMap(r => r.people.map(p => [p, r])));
   const rows = sideUsers(d, side).map(u => {
     const r = own.get(u.username), plan = flow.planOf(u, ctx), now = plan.steps.filter(s => s.users.length).map(s => s.users.map(x => x.name || x.username).join(', ')).join(' → ');
-    return [d.codeOf.get(u.username)?.employeeCode || u.username, u.name || u.username, u.dept || '', u.jobTitle || '', now ? `${SRC[plan.source] || ''}: ${now}` : 'Chưa có quản lý đánh giá', ...levels.map((_, i) => text(r?.levels[i])), text(r?.hr), chainText(r, text) || NONE];
+    return [d.codeOf.get(u.username)?.employeeCode || u.username, u.name || u.username, u.dept || '', u.jobTitle || '', now ? `${SRC[plan.source] || ''}: ${now}` : 'Chưa có quản lý đánh giá', ...levels.map((_, i) => text(r?.levels[i])), text(r?.hr), `${d.codeOf.get(u.username)?.employeeCode || u.username}|${chainText(r, text) || NONE}`]; // kèm mã để biết dòng có bị xáo khi sắp xếp trong Excel không
   });
   const wb = sheetOf('Người đánh giá', `${title}. Chỉ điền dòng cần khai riêng: ghi mã nhân viên của người đánh giá vào Cấp 1, Cấp 2... Để trống thì giữ như đang áp dụng. Xem tab Hướng dẫn.`, [['Mã NV', 13], ['Họ tên', 26], ['Đơn vị', 28], ['Chức danh', 22], ['Đang áp dụng', 38], ...levels.map(l => [l, 28]), [HR, 28], [BASE, 20]], rows); wb.worksheets[0].getColumn(7 + levels.length).hidden = true;
-  wb.worksheets[0].autoFilter = { from: { row: 3, column: 1 }, to: { row: 3, column: 6 + levels.length } }; wb.worksheets[0].views = [{ state: 'frozen', xSplit: 2, ySplit: 3 }];
+  wb.worksheets[0].autoFilter = { from: { row: 3, column: 1 }, to: { row: 3, column: 7 + levels.length } }; wb.worksheets[0].views = [{ state: 'frozen', xSplit: 2, ySplit: 3 }];
   const help = [['Một người đánh giá', 'BL1001', 'Ghi mã nhân viên. Có thể ghi kèm tên: BL1001 Nguyễn Văn An. Tên phải khớp với mã.'], ['Nhiều người, ai đánh giá cũng được', 'BL1001; BL1002', 'Cách nhau bằng dấu chấm phẩy.'], ['Theo chức danh, cùng phòng hoặc cùng siêu thị', 'Chức danh: Trưởng phòng', 'Đổi người giữ chức danh thì tự lấy người mới.'], ['Theo chức danh ở phòng khác', 'Chức danh: Tổng Giám đốc @ Ban Tổng Giám đốc', 'Sau dấu @ là tên phòng.'], ['Nhiều cấp', 'Cấp 1, Cấp 2...', 'Điền liền nhau, không bỏ trống cấp ở giữa.'], [HR, 'BL1009', 'Người xác nhận bước Nhân Sự. Để trống thì ai có quyền KPI: Quản Lý cũng xác nhận được.'], ['Bỏ dòng riêng của một người', 'Xoá', 'Ghi chữ Xoá vào Cấp 1. Người đó trở về theo chức danh hoặc theo phòng.'], ['Giữ nguyên', '(để trống)', 'Dòng không điền cấp nào thì phần mềm không đổi gì.']];
   const add = (name, note, head, list) => { const x = sheetOf(name, note, head, list).worksheets[0], ws = wb.addWorksheet(name); x.eachRow((row, i) => row.eachCell((c, k) => { const t = ws.getCell(i, k); t.value = c.value; t.style = c.style; })); head.forEach((h, i) => { ws.getColumn(i + 1).width = h[1]; }); };
   add('Hướng dẫn', 'Xét theo người trước, rồi theo chức danh, cuối cùng mới theo phòng hoặc siêu thị.', [['Muốn khai', 42], ['Ghi vào ô', 44], ['Ghi chú', 80]], help);
@@ -70,9 +70,10 @@ function levelOf(text, d, find, isHr) {
 }
 const sigOf = (l) => JSON.stringify([l.titles.map(norm).sort(), [...l.usernames].sort(), norm(l.dept)]);
 // Mã cấp cho chuỗi mới của những người đang ở chuỗi cũ. Phiếu đang chấm dở nhớ cấp đã qua theo mã, nên chỉ giữ mã khi chắc không ai bị bỏ qua:
-// các cấp đầu giống hệt nhau thì giữ; cùng số cấp và chỉ thay người tại chỗ (samePlace) cũng giữ. Bỏ, chèn hay đổi thứ tự cấp thì từ chỗ khác nhau trở đi lấy mã mới.
-function keepIds(old, next, samePlace) {
-  const a = old.map(sigOf), b = next.map(sigOf); let n = 0; while (n < a.length && n < b.length && a[n] === b[n]) n++; const moved = b.some((x, i) => i >= n && a.includes(x) && a[i] !== x), all = samePlace && a.length === b.length && !moved;
+// các cấp đầu giống hệt nhau thì giữ; cùng số cấp và chỉ thay người tại chỗ cũng giữ. Bỏ, chèn, hay có ai chuyển sang cấp khác thì từ chỗ khác nhau trở đi lấy mã mới.
+const whoOf = (l) => [...l.titles.map(t => `T${norm(t)}|${norm(l.dept)}`), ...l.usernames.map(x => `U${x}`)];
+function keepIds(old, next) {
+  const a = old.map(sigOf), b = next.map(sigOf); let n = 0; while (n < a.length && n < b.length && a[n] === b[n]) n++; const was = old.map(whoOf), moved = next.some((l, i) => i >= n && whoOf(l).some(x => !was[i]?.includes(x) && was.some(o => o.includes(x)))), all = a.length === b.length && !moved;
   return next.map((l, i) => ({ ...l, id: i < n || all ? old[i].id : '' }));
 }
 const keyOf = (r) => { return JSON.stringify([r.levels.map(sigOf), r.hr ? sigOf(r.hr) : null]); };
@@ -87,8 +88,9 @@ function apply(config, rows, d, side, words) {
       if (r.code && r.name && norm(r.name) !== norm(u.name)) throw new HttpError(400, `Mã ${r.code} là ${u.name || u.username}, trong file lại ghi "${r.name.slice(0, 60)}"`); if (flow.isStore(u) !== (side === 'STORE')) throw new HttpError(400, `Người này thuộc ${flow.isStore(u) ? 'siêu thị' : 'khối văn phòng'}, vui lòng nhập ở tab ${flow.isStore(u) ? 'Siêu Thị' : 'Khối Văn Phòng'}`);
       if (seen.has(u.username)) throw new HttpError(400, `Trùng với dòng ${seen.get(u.username)}`); seen.set(u.username, r.line); const old = own.get(u.username); x.old = chainText(old, text);
       if (r.was !== undefined && r.was !== x.old) throw new HttpError(409, 'Người khác vừa sửa dòng này, vui lòng nhập lại file để xem bản mới');
-      const typed = [...r.levels.map((v, i) => v && `Cấp ${i + 1}: ${v}`), r.hr && `${HR}: ${r.hr}`].filter(Boolean).join(' → '); if (typed === x.old.normalize('NFC') || typed === r.base) { x.action = 'SAME'; x.next = x.old; continue; } // không sửa gì so với lúc tải
-      if (r.base !== undefined && r.base !== (x.old || NONE).normalize('NFC')) throw new HttpError(409, 'Dòng này đã được người khác đổi sau khi bạn tải mẫu, vui lòng tải mẫu mới rồi sửa lại');
+      let base = r.base; if (base !== undefined) { const at = base.indexOf('|'), whose = base.slice(0, at); if (at < 0 || (r.code && norm(whose) !== norm(r.code))) throw new HttpError(400, 'Cột ẩn của file mẫu bị lệch dòng (thường do sắp xếp hoặc chép dán một phần), vui lòng tải mẫu mới'); base = base.slice(at + 1); }
+      const typed = [...r.levels.map((v, i) => v && `Cấp ${i + 1}: ${v}`), r.hr && `${HR}: ${r.hr}`].filter(Boolean).join(' → '); if (typed === x.old.normalize('NFC') || typed === base) { x.action = 'SAME'; x.next = x.old; continue; } // không sửa gì so với lúc tải
+      if (base !== undefined && base !== (x.old || NONE).normalize('NFC')) throw new HttpError(409, 'Dòng này đã được người khác đổi sau khi bạn tải mẫu, vui lòng tải mẫu mới rồi sửa lại');
       if ([...r.levels, r.hr].some(v => v.length > MAX_CELL)) throw new HttpError(400, 'Ô quá dài, nên khai theo chức danh');
       if (/^xo[áa]$/i.test(r.levels[0]?.normalize('NFC') || '') || norm(r.levels[0]) === 'xóa') { x.action = old ? 'DELETE' : 'SAME'; continue; }
       const last = r.levels.map(Boolean).lastIndexOf(true); if (last < 0) throw new HttpError(400, 'Chưa ghi người đánh giá ở Cấp 1'); const hole = r.levels.slice(0, last).findIndex(v => !v); if (hole >= 0) throw new HttpError(400, `Cấp ${hole + 1} đang để trống, vui lòng điền liền nhau`);
@@ -104,11 +106,10 @@ function apply(config, rows, d, side, words) {
     for (const { rule, people } of move.values()) {
       const set = new Set(people), live = (r) => r.people.filter(p => alive.has(p)), whole = next.personRules.find(r => live(r).length && live(r).every(p => set.has(p))), same = next.personRules.find(r => keyOf(r) === keyOf(rule) && r.people.length + people.length <= flow.MAX_PICK);
       if (same) { next = flow.saveRule(next, 'PERSON', { ...rule, levels: same.levels, people: [...new Set([...same.people, ...people])] }, same.id); continue; }
-      // Cả nhóm cùng tách từ một dòng: giữ mã các cấp đầu còn giống để không phải chấm lại.
-      const from = [...new Set(people.map(p => own.get(p)))], split = from.length === 1 && from[0] ? keepIds(from[0].levels, rule.levels, false) : rule.levels.map(l => ({ ...l, id: '' })), all = whole ? [...people, ...whole.people.filter(p => !alive.has(p))] : people; // tài khoản đang khoá ở dòng cũ đi theo dòng
+      // Tách khỏi dòng chung hoặc sang dòng khác thì luôn dùng mã cấp mới: hai dòng trùng mã mà khác người thì có người bị bỏ qua.
+      const all = whole ? [...people, ...whole.people.filter(p => !alive.has(p))] : people; // tài khoản đang khoá ở dòng cũ đi theo dòng
       for (let i = 0; i < all.length; i += flow.MAX_PICK) {
-        const first = !i && whole, levels = first ? keepIds(whole.levels, rule.levels, true) : split; next = flow.saveRule(next, 'PERSON', { ...rule, people: all.slice(i, i + flow.MAX_PICK), levels }, first ? whole.id : null);
-        if (!first) { const last = next.personRules.at(-1); next = { ...next, personRules: [...next.personRules.slice(0, -1), { ...last, levels: last.levels.map((l, k) => (split[k].id ? { ...l, id: split[k].id } : l)) }] }; }
+        const first = !i && whole; next = flow.saveRule(next, 'PERSON', { ...rule, people: all.slice(i, i + flow.MAX_PICK), levels: first ? keepIds(whole.levels, rule.levels) : rule.levels.map(l => ({ ...l, id: '' })) }, first ? whole.id : null);
       }
     }
   } catch (err) { throw err instanceof HttpError && /^Tối đa \d+ dòng/.test(err.message) ? new HttpError(400, `File có quá nhiều cách đánh giá khác nhau (${move.size}). ${err.message}. Nên khai theo chức danh hoặc theo phòng, chỉ để trong file những người khác biệt`) : err; }
