@@ -3953,6 +3953,7 @@ const CREATE_MODULE_CONFIGS = {
       payload.regStatus = 'OPEN';
       payload.closedBy = null; payload.closedByName = null; payload.closedAt = null;
       payload.allocatedBy = null; payload.allocatedByName = null; payload.allocatedAt = null;
+      delete payload.noMore; delete payload.editHistory;
     }
   },
   // Đăng ký của TỪNG siêu thị cho 1 kỳ — 1 đăng ký/siêu thị/kỳ (chặn trùng ở extraValidate, khoá theo

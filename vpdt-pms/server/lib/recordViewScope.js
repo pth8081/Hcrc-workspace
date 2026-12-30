@@ -1359,8 +1359,11 @@ function filterUniformStockInsForUser(items, user) {
 // uniformRegPeriods (kỳ đăng ký): KHÔNG có nội dung nhạy cảm (chỉ tên/ghi chú/danh mục/hạn đăng ký) —
 // bất kỳ ai còn quyền vào module "Đồng Phục" (đã gác ở MODULE_ACCESS_GATED_COLLECTIONS.uniform/
 // hasModuleAccessServer tại nơi gọi) đều cần thấy ĐẦY ĐỦ danh sách kỳ để biết mà đăng ký.
+// v33.70: số thiếu, lý do chốt không phân bổ thêm và lịch sử sửa kỳ là việc nội bộ của Hành Chính, không gửi cho siêu thị.
 function filterUniformRegPeriodsForUser(items, user) {
-  return user ? (items || []) : [];
+  if (!user) return [];
+  if (user.perms?.admin || user.perms?.uniformManage) return items || [];
+  return (items || []).map(({ noMore, editHistory, ...p }) => p);
 }
 
 // uniformRegistrations: Hành Chính (uniformManage/admin) xem toàn bộ (đối soát mọi siêu thị); người có

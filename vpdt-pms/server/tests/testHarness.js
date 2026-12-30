@@ -853,9 +853,10 @@ function createDispatcher(state) {
         return { status: 200, body: { ok: true, item: updated } };
       }
 
-      if ((m = pathName.match(/^\/api\/records\/uniformRegPeriods\/(\d+)\/(reopen|update|allocate-more)$/)) && method === 'POST') {
+      if ((m = pathName.match(/^\/api\/records\/uniformRegPeriods\/(\d+)\/(reopen|update|allocate-more|no-more)$/)) && method === 'POST') {
         const period = state.uniformRegPeriods.find(p => p.id === Number(m[1])), regs = state.uniformRegistrations.filter(r => r.periodId === Number(m[1]));
         try {
+          if (m[2] === 'no-more') { uniformReg.setNoMoreAllocation(freshUser, period, state.uniformRegistrations.filter(r => r.periodId === period.id), body); return { status: 200, body: { ok: true, item: period } }; }
           if (m[2] === 'allocate-more') { const made = uniformReg.prepareMoreAllocation(freshUser, period, state.uniformStockIns, state.uniformRegistrations, body?.items); state.uniformRegistrations.push(...made); return { status: 200, body: { ok: true, registrations: made } }; }
           if (m[2] === 'reopen') return { status: 200, body: { ok: true, item: uniformReg.reopenUniformRegPeriod(freshUser, period, body?.newDeadline) } };
           uniformReg.updateUniformRegPeriod(freshUser, period, body, state.uniformCatalog, regs); regs.forEach(r => { r.periodName = period.name; }); return { status: 200, body: { ok: true, item: period, registrations: regs } };
