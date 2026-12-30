@@ -27,8 +27,8 @@ function indexOf(profiles, contracts, hrProcesses) {
   const byCode = new Map((profiles || []).filter(Boolean).map(p => [p.employeeCode, p])), official = new Map(); for (const c of contracts || []) if (c && !closedByCancel(c, byCode.get(c.employeeCode) || {}) && OFFICIAL.has(c.contractType) && c.status !== 'DRAFT' && dayOf(c.startDate) && !(c.terminationDate && dayOf(c.terminationDate) < dayOf(c.startDate))) official.set(c.employeeCode, [...(official.get(c.employeeCode) || []), dayOf(c.startDate)]);
   return new Map(movements(profiles, contracts, hrProcesses).map(({ profile, stays }) => {
     const last = stays.at(-1), before = stays.length > 1 ? stays.at(-2).leave || '' : ''; // nghỉ rồi vào lại: chỉ tính hợp đồng của lần vào lại
-    const joined = last?.join >= '1950' ? last.join : '', first = (official.get(profile.employeeCode) || []).filter(d => d > before).sort()[0] || ''; // năm gõ nhầm (0026) coi như chưa có ngày
-    return [profile.employeeCode, { joined, official: first && first < joined ? joined : first }];
+    const joined = last?.join >= '1950' ? last.join : '', first = (official.get(profile.employeeCode) || []).filter(d => d > before && d >= joined).sort()[0] || ''; // năm gõ nhầm (0026) coi như chưa có ngày
+    return [profile.employeeCode, { joined, official: first }];
   }));
 }
 // Đọc toàn bộ hợp đồng và Onboarding khá nặng nên giữ kết quả 60 giây; có nhân viên mới chưa nằm trong bản đang giữ, hoặc fresh, thì đọc lại.

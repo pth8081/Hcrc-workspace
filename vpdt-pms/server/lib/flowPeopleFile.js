@@ -1,12 +1,13 @@
 // lib/flowPeopleFile.js — Tải mẫu, nhập file danh sách "KPI của ai do ai đánh giá" cho các dòng Theo Người (v33.61). THUẦN LOGIC, không ghi CSDL.
 // File có sẵn mọi nhân viên của khối, mỗi người một dòng: Mã NV, Họ tên, Đơn vị, Chức danh, Đang áp dụng, Cấp 1..6, Nhân Sự.
 // Một ô cấp ghi một hoặc nhiều người, cách nhau dấu chấm phẩy: "BL1001 Nguyễn Văn An; BL1002". Hoặc theo chức danh: "Chức danh: Trưởng phòng", ở phòng khác thì "Chức danh: Tổng Giám đốc @ Ban Tổng Giám đốc".
+// Cột ẩn cuối ghi cấu hình lúc tải mẫu: dòng không sửa gì thì bỏ qua, dòng có sửa mà cấu hình đã bị người khác đổi từ lúc tải thì báo lỗi, không ghi đè.
 // Các cấp để trống hết: giữ nguyên người đó. Ghi "Xoá" ở Cấp 1: bỏ dòng riêng của người đó, trở về theo chức danh hoặc phòng.
 'use strict';
 const { HttpError } = require('./httpErrors');
 const flow = require('./attendanceFlow');
 const { sheetOf, readSheets, plain } = require('./kpiConfigFile');
-const { norm } = flow, MAX_ROWS = 3000, HR = 'Nhân Sự', TITLE = /^chức danh\s*:/i;
+const { norm } = flow, MAX_ROWS = 10000, MAX_CELL = 20000, NONE = 'chưa khai riêng', BASE = 'Lúc tải mẫu', HR = 'Nhân Sự', TITLE = /^chức danh\s*:/i;
 const SRC = { PERSON: 'Theo người', TITLE: 'Theo chức danh', DEPT: 'Theo phòng, siêu thị', STORE: 'Mặc định siêu thị' };
 
 // ----- Ghi ra chữ -----
@@ -22,9 +23,9 @@ function workbook(d, ctx, side, title) {
   const text = whoText(d), levels = Array.from({ length: flow.MAX_LEVELS }, (_, i) => `Cấp ${i + 1}`), own = new Map(ctx.config.personRules.flatMap(r => r.people.map(p => [p, r])));
   const rows = sideUsers(d, side).map(u => {
     const r = own.get(u.username), plan = flow.planOf(u, ctx), now = plan.steps.filter(s => s.users.length).map(s => s.users.map(x => x.name || x.username).join(', ')).join(' → ');
-    return [d.codeOf.get(u.username)?.employeeCode || u.username, u.name || u.username, u.dept || '', u.jobTitle || '', now ? `${SRC[plan.source] || ''}: ${now}` : 'Chưa có quản lý đánh giá', ...levels.map((_, i) => text(r?.levels[i])), text(r?.hr)];
+    return [d.codeOf.get(u.username)?.employeeCode || u.username, u.name || u.username, u.dept || '', u.jobTitle || '', now ? `${SRC[plan.source] || ''}: ${now}` : 'Chưa có quản lý đánh giá', ...levels.map((_, i) => text(r?.levels[i])), text(r?.hr), chainText(r, text) || NONE];
   });
-  const wb = sheetOf('Người đánh giá', `${title}. Chỉ điền dòng cần khai riêng: ghi mã nhân viên của người đánh giá vào Cấp 1, Cấp 2... Để trống thì giữ như đang áp dụng. Xem tab Hướng dẫn.`, [['Mã NV', 13], ['Họ tên', 26], ['Đơn vị', 28], ['Chức danh', 22], ['Đang áp dụng', 38], ...levels.map(l => [l, 28]), [HR, 28]], rows);
+  const wb = sheetOf('Người đánh giá', `${title}. Chỉ điền dòng cần khai riêng: ghi mã nhân viên của người đánh giá vào Cấp 1, Cấp 2... Để trống thì giữ như đang áp dụng. Xem tab Hướng dẫn.`, [['Mã NV', 13], ['Họ tên', 26], ['Đơn vị', 28], ['Chức danh', 22], ['Đang áp dụng', 38], ...levels.map(l => [l, 28]), [HR, 28], [BASE, 20]], rows); wb.worksheets[0].getColumn(7 + levels.length).hidden = true;
   wb.worksheets[0].autoFilter = { from: { row: 3, column: 1 }, to: { row: 3, column: 6 + levels.length } }; wb.worksheets[0].views = [{ state: 'frozen', xSplit: 2, ySplit: 3 }];
   const help = [['Một người đánh giá', 'BL1001', 'Ghi mã nhân viên. Có thể ghi kèm tên: BL1001 Nguyễn Văn An. Tên phải khớp với mã.'], ['Nhiều người, ai đánh giá cũng được', 'BL1001; BL1002', 'Cách nhau bằng dấu chấm phẩy.'], ['Theo chức danh, cùng phòng hoặc cùng siêu thị', 'Chức danh: Trưởng phòng', 'Đổi người giữ chức danh thì tự lấy người mới.'], ['Theo chức danh ở phòng khác', 'Chức danh: Tổng Giám đốc @ Ban Tổng Giám đốc', 'Sau dấu @ là tên phòng.'], ['Nhiều cấp', 'Cấp 1, Cấp 2...', 'Điền liền nhau, không bỏ trống cấp ở giữa.'], [HR, 'BL1009', 'Người xác nhận bước Nhân Sự. Để trống thì ai có quyền KPI: Quản Lý cũng xác nhận được.'], ['Bỏ dòng riêng của một người', 'Xoá', 'Ghi chữ Xoá vào Cấp 1. Người đó trở về theo chức danh hoặc theo phòng.'], ['Giữ nguyên', '(để trống)', 'Dòng không điền cấp nào thì phần mềm không đổi gì.']];
   const add = (name, note, head, list) => { const x = sheetOf(name, note, head, list).worksheets[0], ws = wb.addWorksheet(name); x.eachRow((row, i) => row.eachCell((c, k) => { const t = ws.getCell(i, k); t.value = c.value; t.style = c.style; })); head.forEach((h, i) => { ws.getColumn(i + 1).width = h[1]; }); };
@@ -36,25 +37,27 @@ function workbook(d, ctx, side, title) {
 // ----- Đọc file -----
 // → [{ line, code, name, levels: [chữ], hr: chữ }], chỉ những dòng có điền.
 async function parseFile(buffer) {
-  for (const rows of await readSheets(buffer)) {
+  for (const rows of await readSheets(buffer, MAX_ROWS + 1000)) {
     const at = rows.findIndex(([, c]) => { const h = c.map(x => norm(plain(x))); return h.includes('mã nv') && h.includes('cấp 1'); }); if (at < 0) continue;
-    const head = rows[at][1].map(x => norm(plain(x))), code = head.indexOf('mã nv'), name = head.indexOf('họ tên'), hr = head.indexOf(norm(HR)), cols = Array.from({ length: flow.MAX_LEVELS }, (_, i) => head.indexOf(`cấp ${i + 1}`));
+    const head = rows[at][1].map(x => norm(plain(x))), code = head.indexOf('mã nv'), name = head.indexOf('họ tên'), hr = head.indexOf(norm(HR)), base = head.indexOf(norm(BASE)), cols = Array.from({ length: flow.MAX_LEVELS }, (_, i) => head.indexOf(`cấp ${i + 1}`));
     const over = head.find(h => /^cấp \d+$/.test(h) && Number(h.slice(4)) > flow.MAX_LEVELS); if (over) throw new HttpError(400, `Tối đa ${flow.MAX_LEVELS} cấp quản lý, file có cột "${over}"`);
-    return cleanRows(rows.slice(at + 1).map(([line, r]) => ({ line, code: plain(r[code]), name: name < 0 ? '' : plain(r[name]), levels: cols.map(k => (k < 0 ? '' : plain(r[k]))), hr: hr < 0 ? '' : plain(r[hr]) })));
+    const lost = [...cols.map((k, i) => (k < 0 ? `Cấp ${i + 1}` : '')), hr < 0 ? HR : ''].filter(Boolean); if (lost.length) throw new HttpError(400, `File thiếu cột ${lost.join(', ')}. Hãy bấm Tải Mẫu, điền rồi nhập lại, không xoá cột`);
+    return cleanRows(rows.slice(at + 1).map(([line, r]) => ({ line, code: plain(r[code]), name: name < 0 ? '' : plain(r[name]), levels: cols.map(k => (k < 0 ? '' : plain(r[k]))), hr: plain(r[hr]), ...(base < 0 || !plain(r[base]) ? {} : { base: plain(r[base]) }) })));
   }
   throw new HttpError(400, 'Không thấy bảng người đánh giá trong file. Hãy bấm Tải Mẫu, điền rồi nhập lại');
 }
-const cell = (v) => String(v ?? '').trim().slice(0, 1000);
+const cell = (v) => String(v ?? '').normalize('NFC').trim();
 function cleanRows(input) {
-  if (!Array.isArray(input) || input.length > MAX_ROWS) throw new HttpError(400, `Tối đa ${MAX_ROWS} dòng mỗi lần nhập`);
-  return input.map(r => ({ line: Number(r?.line) || 0, code: cell(r?.code), name: cell(r?.name), levels: (Array.isArray(r?.levels) ? r.levels : []).slice(0, flow.MAX_LEVELS).map(cell), hr: cell(r?.hr), ...(typeof r?.was === 'string' ? { was: r.was.slice(0, 8000) } : {}) })).filter(r => r.levels.some(Boolean) || r.hr);
+  if (!Array.isArray(input)) throw new HttpError(400, 'Dữ liệu nhập không hợp lệ');
+  const rows = input.map(r => ({ line: Number(r?.line) || 0, code: cell(r?.code), name: cell(r?.name), levels: (Array.isArray(r?.levels) ? r.levels : []).slice(0, flow.MAX_LEVELS).map(cell), hr: cell(r?.hr), ...(typeof r?.was === 'string' ? { was: r.was } : {}), ...(typeof r?.base === 'string' ? { base: cell(r.base) } : {}) })).filter(r => r.levels.some(Boolean) || r.hr);
+  if (rows.length > MAX_ROWS) throw new HttpError(400, `Tối đa ${MAX_ROWS} dòng mỗi lần nhập`); return rows;
 }
 
 // Tìm người theo mã, tên đăng nhập, hoặc họ tên không trùng.
 function finder(d) {
   const by = new Map(), names = new Map(); for (const u of d.users) { const n = norm(u.name); names.set(n, [...(names.get(n) || []), u]); by.set(norm(u.username), u); } for (const u of d.users) { const c = d.codeOf.get(u.username)?.employeeCode; if (c) by.set(norm(c), u); }
   return (text) => {
-    const t = norm(text), all = by.get(t); if (all) return all; const first = t.split(' ')[0], u = by.get(first), rest = t.slice(first.length).trim();
+    const t = norm(text), all = by.get(t); if (all) return all; const w = t.split(' '); let k = w.length - 1; while (k > 0 && !by.has(w.slice(0, k).join(' '))) k--; /* mã có thể có dấu cách: lấy đoạn đầu dài nhất khớp mã */ const first = w.slice(0, k).join(' '), u = k > 0 && by.get(first), rest = t.slice(first.length).trim();
     if (u && rest) { if (norm(u.name) === rest) return u; if (!names.has(t)) throw new HttpError(400, `Mã ${first.toUpperCase()} là ${u.name || u.username}, trong file lại ghi "${text.slice(first.length).trim().slice(0, 60)}"`); }
     const same = names.get(t) || []; if (same.length === 1) return same[0]; throw new HttpError(400, same.length ? `Có ${same.length} người tên "${text.slice(0, 60)}", vui lòng ghi mã nhân viên` : `Không tìm thấy "${text.slice(0, 60)}" hoặc tài khoản đã khoá`);
   };
@@ -65,7 +68,14 @@ function levelOf(text, d, find, isHr) {
   const titles = [...new Set(list.split(/[;\n]/).map(x => x.trim()).filter(Boolean).map(x => pick(d.known.titles, x, 'chức danh')))], dept = place.join('@').trim(); if (!titles.length) throw new HttpError(400, 'Chưa ghi tên chức danh sau "Chức danh:"');
   if (!dept && isHr) throw new HttpError(400, 'Nhân Sự theo chức danh phải ghi phòng, ví dụ "Chức danh: Chuyên viên @ Phòng Nhân Sự"'); return { titles, usernames: [], ...(dept ? { dept: pick(isHr ? d.known.depts : d.known.hoDepts, dept, 'phòng') } : {}) };
 }
-const keyOf = (r) => { const one = (l) => [[...l.titles].sort(), [...l.usernames].sort(), l.dept || '']; return JSON.stringify([r.levels.map(one), r.hr ? one(r.hr) : null]); };
+const sigOf = (l) => JSON.stringify([l.titles.map(norm).sort(), [...l.usernames].sort(), norm(l.dept)]);
+// Mã cấp cho chuỗi mới của những người đang ở chuỗi cũ. Phiếu đang chấm dở nhớ cấp đã qua theo mã, nên chỉ giữ mã khi chắc không ai bị bỏ qua:
+// các cấp đầu giống hệt nhau thì giữ; cùng số cấp và chỉ thay người tại chỗ (samePlace) cũng giữ. Bỏ, chèn hay đổi thứ tự cấp thì từ chỗ khác nhau trở đi lấy mã mới.
+function keepIds(old, next, samePlace) {
+  const a = old.map(sigOf), b = next.map(sigOf); let n = 0; while (n < a.length && n < b.length && a[n] === b[n]) n++; const moved = b.some((x, i) => i >= n && a.includes(x) && a[i] !== x), all = samePlace && a.length === b.length && !moved;
+  return next.map((l, i) => ({ ...l, id: i < n || all ? old[i].id : '' }));
+}
+const keyOf = (r) => { return JSON.stringify([r.levels.map(sigOf), r.hr ? sigOf(r.hr) : null]); };
 
 // Áp các dòng của file lên cấu hình. → { config, items: [{ line, action: ADD|EDIT|DELETE|SAME|ERROR, person, old, next, error }] }. Dòng lỗi bỏ qua, các dòng khác vẫn áp dụng.
 function apply(config, rows, d, side, words) {
@@ -77,6 +87,9 @@ function apply(config, rows, d, side, words) {
       if (r.code && r.name && norm(r.name) !== norm(u.name)) throw new HttpError(400, `Mã ${r.code} là ${u.name || u.username}, trong file lại ghi "${r.name.slice(0, 60)}"`); if (flow.isStore(u) !== (side === 'STORE')) throw new HttpError(400, `Người này thuộc ${flow.isStore(u) ? 'siêu thị' : 'khối văn phòng'}, vui lòng nhập ở tab ${flow.isStore(u) ? 'Siêu Thị' : 'Khối Văn Phòng'}`);
       if (seen.has(u.username)) throw new HttpError(400, `Trùng với dòng ${seen.get(u.username)}`); seen.set(u.username, r.line); const old = own.get(u.username); x.old = chainText(old, text);
       if (r.was !== undefined && r.was !== x.old) throw new HttpError(409, 'Người khác vừa sửa dòng này, vui lòng nhập lại file để xem bản mới');
+      const typed = [...r.levels.map((v, i) => v && `Cấp ${i + 1}: ${v}`), r.hr && `${HR}: ${r.hr}`].filter(Boolean).join(' → '); if (typed === x.old.normalize('NFC') || typed === r.base) { x.action = 'SAME'; x.next = x.old; continue; } // không sửa gì so với lúc tải
+      if (r.base !== undefined && r.base !== (x.old || NONE).normalize('NFC')) throw new HttpError(409, 'Dòng này đã được người khác đổi sau khi bạn tải mẫu, vui lòng tải mẫu mới rồi sửa lại');
+      if ([...r.levels, r.hr].some(v => v.length > MAX_CELL)) throw new HttpError(400, 'Ô quá dài, nên khai theo chức danh');
       if (/^xo[áa]$/i.test(r.levels[0]?.normalize('NFC') || '') || norm(r.levels[0]) === 'xóa') { x.action = old ? 'DELETE' : 'SAME'; continue; }
       const last = r.levels.map(Boolean).lastIndexOf(true); if (last < 0) throw new HttpError(400, 'Chưa ghi người đánh giá ở Cấp 1'); const hole = r.levels.slice(0, last).findIndex(v => !v); if (hole >= 0) throw new HttpError(400, `Cấp ${hole + 1} đang để trống, vui lòng điền liền nhau`);
       const levels = r.levels.slice(0, last + 1).map((v, i) => { try { const l = levelOf(v, d, find, false); if (!l.titles.length && !l.usernames.length) throw new HttpError(400, 'chưa đọc được người đánh giá'); return l; } catch (err) { throw err instanceof HttpError ? new HttpError(400, `Cấp ${i + 1}: ${err.message}`) : err; } }); let hr; if (r.hr) try { hr = levelOf(r.hr, d, find, true); } catch (err) { throw err instanceof HttpError ? new HttpError(400, `${HR}: ${err.message}`) : err; }
@@ -86,11 +99,19 @@ function apply(config, rows, d, side, words) {
   // Người có cùng chuỗi cấp gộp vào một dòng. Cả dòng cũ cùng đổi sang một chuỗi thì sửa ngay dòng đó, giữ mã từng cấp để phiếu đang đánh giá dở không phải làm lại.
   const gone = new Set(items.filter(x => x.action === 'DELETE').map(x => x.person.username)), move = new Map(); for (const x of items) if (x.rule) { const k = keyOf(x.rule); if (!move.has(k)) move.set(k, { rule: x.rule, people: [] }); move.get(k).people.push(x.person.username); }
   let next = config; if (gone.size) next = { ...next, personRules: next.personRules.map(r => ({ ...r, people: r.people.filter(p => !gone.has(p)) })).filter(r => r.people.length) };
-  for (const { rule, people } of move.values()) {
-    const set = new Set(people), whole = next.personRules.find(r => r.people.every(p => set.has(p))), same = next.personRules.find(r => keyOf(r) === keyOf(rule) && r.people.length + people.length <= flow.MAX_PICK);
-    if (same) { next = flow.saveRule(next, 'PERSON', { ...rule, levels: same.levels, people: [...new Set([...same.people, ...people])] }, same.id); continue; }
-    for (let i = 0; i < people.length; i += flow.MAX_PICK) next = flow.saveRule(next, 'PERSON', { ...rule, people: people.slice(i, i + flow.MAX_PICK), levels: rule.levels.map((l, k) => ({ ...l, id: !i && whole?.levels[k]?.id || '' })) }, !i && whole ? whole.id : null);
-  }
+  const alive = new Set(d.users.map(u => u.username));
+  try {
+    for (const { rule, people } of move.values()) {
+      const set = new Set(people), live = (r) => r.people.filter(p => alive.has(p)), whole = next.personRules.find(r => live(r).length && live(r).every(p => set.has(p))), same = next.personRules.find(r => keyOf(r) === keyOf(rule) && r.people.length + people.length <= flow.MAX_PICK);
+      if (same) { next = flow.saveRule(next, 'PERSON', { ...rule, levels: same.levels, people: [...new Set([...same.people, ...people])] }, same.id); continue; }
+      // Cả nhóm cùng tách từ một dòng: giữ mã các cấp đầu còn giống để không phải chấm lại.
+      const from = [...new Set(people.map(p => own.get(p)))], split = from.length === 1 && from[0] ? keepIds(from[0].levels, rule.levels, false) : rule.levels.map(l => ({ ...l, id: '' })), all = whole ? [...people, ...whole.people.filter(p => !alive.has(p))] : people; // tài khoản đang khoá ở dòng cũ đi theo dòng
+      for (let i = 0; i < all.length; i += flow.MAX_PICK) {
+        const first = !i && whole, levels = first ? keepIds(whole.levels, rule.levels, true) : split; next = flow.saveRule(next, 'PERSON', { ...rule, people: all.slice(i, i + flow.MAX_PICK), levels }, first ? whole.id : null);
+        if (!first) { const last = next.personRules.at(-1); next = { ...next, personRules: [...next.personRules.slice(0, -1), { ...last, levels: last.levels.map((l, k) => (split[k].id ? { ...l, id: split[k].id } : l)) }] }; }
+      }
+    }
+  } catch (err) { throw err instanceof HttpError && /^Tối đa \d+ dòng/.test(err.message) ? new HttpError(400, `File có quá nhiều cách đánh giá khác nhau (${move.size}). ${err.message}. Nên khai theo chức danh hoặc theo phòng, chỉ để trong file những người khác biệt`) : err; }
   return { config: next, items: items.map(({ rule, ...x }) => x) };
 }
 module.exports = { workbook, parseFile, cleanRows, apply };

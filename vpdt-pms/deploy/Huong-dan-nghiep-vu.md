@@ -15841,7 +15841,8 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 - **Đánh Giá KPI → ⚙️ Cấu Hình → Người Đánh Giá Chung**, phần Theo Người của cả Khối Văn Phòng và Siêu Thị, và trong từng Kỳ KPI: thêm **⬇️ Tải Mẫu**, **📤 Nhập File**.
 - **File mẫu** có sẵn mọi nhân viên của khối và người đang đánh giá họ. Điền mã nhân viên của người đánh giá vào Cấp 1, Cấp 2... Nhiều người một cấp thì cách nhau dấu chấm phẩy. Ghi được theo chức danh, ví dụ "Chức danh: Tổng Giám đốc @ Ban Tổng Giám đốc". Tab Hướng dẫn và Danh mục có trong file.
 - **Để trống** thì giữ nguyên người đó. Ghi **Xoá** ở Cấp 1 thì bỏ dòng riêng, trở về theo chức danh hoặc phòng.
-- **Xem trước rồi mới lưu.** Dòng lỗi được báo rõ và bỏ qua, dòng đúng vẫn lưu. Người khác vừa sửa cùng một dòng thì không ghi đè.
+- **Xem trước rồi mới lưu.** Dòng lỗi được báo rõ và bỏ qua, dòng đúng vẫn lưu. Người khác đã đổi một dòng sau khi tải mẫu thì dòng đó báo lỗi, không ghi đè. Không xoá cột trong file mẫu.
+- **Nhập khi phiếu đang chấm dở** (trong kỳ đang mở): bỏ, chèn hay đổi thứ tự cấp thì những người đó được đánh giá lại từ chỗ thay đổi, không ai bị bỏ qua. Thêm cấp cuối hoặc thay người tại chỗ thì giữ các cấp đã chấm.
 - **Thứ tự xét** không đổi: theo người, rồi theo chức danh, cuối cùng theo phòng hoặc siêu thị. Ai có người đánh giá riêng thì tự ra khỏi danh sách của trưởng phòng.
 - **Triển khai**: copy code, `pm2 restart`. Không cần SQL mới, không đổi `.env`. Nhắc người cấu hình tải lại trang.
 
