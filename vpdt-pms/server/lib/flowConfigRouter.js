@@ -1,5 +1,6 @@
 // lib/flowConfigRouter.js — Route xem và sửa cấu hình "ai duyệt/đánh giá ai" theo người, phòng, siêu thị, nhiều bước. Dùng cho routes/attendanceFlow.js (công phép) và routes/kpiFlow.js (KPI).
-//   GET / ; POST /rules {type: DEPT|TITLE|PERSON|STORE, id?, depts|people|side+jobTitles+depts, levels} ; POST /rules/delete {type, id}
+//   GET / ; có o.file thì thêm GET /people/export?side, POST /people/parse?side, POST /people/import {side, rows} cho các dòng theo người (lib/flowPeopleFile.js)
+//   POST /rules {type: DEPT|TITLE|PERSON|STORE, id?, depts|people|side+jobTitles+depts, levels} ; POST /rules/delete {type, id}
 // o: { path, key: khoá lưu cấu hình, name, logModule, words, context(saved, users), gapText(bước), access(user): null hoặc câu báo lỗi, canEdit(user, req) }
 // titleRules: bật dòng theo chức danh (KPI, Công & Phép).
 // hrPick (lib/kpiFlow.js): chọn được người xác nhận bước Nhân Sự cho từng dòng.
@@ -68,7 +69,7 @@ function buildFlowRouter(o) {
     let saved;
     if (o.write) saved = await o.write(req, fn);
     else { await setAppDataValueIfMissing(o.key, flow.DEFAULT_CONFIG); await withLockedAppDataValue(o.key, (cur) => { saved = { ...fn(flow.resolveConfig(cur)), updatedBy: req.freshUser.username, updatedAt: new Date().toISOString() }; return saved; }); }
-    insertSystemLog({ username: req.freshUser.username, fullName: req.freshUser.name || '', ipAddress: req.ip, module: o.logModule, actionType, targetObject: o.nameOf ? o.nameOf(req) : o.name, description: describe.slice(0, 900), status: 'SUCCESS' })
+    insertSystemLog({ username: req.freshUser.username, fullName: req.freshUser.name || '', ipAddress: req.ip, module: o.logModule, actionType, targetObject: o.nameOf ? o.nameOf(req) : o.name, description: (typeof describe === 'function' ? describe() : describe).slice(0, 900), status: 'SUCCESS' })
       .catch(e => console.error(`Lỗi ghi nhật ký hệ thống (${o.name}):`, e.message));
     return payload(req, saved);
   }
@@ -83,6 +84,22 @@ function buildFlowRouter(o) {
     const type = Object.hasOwn(flow.RULE_KEYS, String(req.body?.type)) ? String(req.body.type) : 'DEPT', id = Number(req.body?.id);
     res.json(await change(req, (c) => flow.removeRule(c, type, id), 'FLOW_RULE_DELETE', `Xoá dòng theo ${{ PERSON: 'người', TITLE: 'chức danh' }[type] || 'phòng'} số ${id}`));
   }));
+  if (o.file) {
+    const people = require('./flowPeopleFile'), { HttpError } = require('./httpErrors'), { receiveUpload, uploadRateLimiter, sendXlsx } = o.file; // sendXlsx(res, tên, wb)
+    const sideOf = (req, v) => { const side = v === 'STORE' ? 'STORE' : 'HO'; if (o.block && o.block(req) !== side) throw new HttpError(400, 'Kỳ này không dùng cho khối đã chọn'); return side; };
+    router.get('/people/export', editOnly, wrap('/people/export', async (req, res) => {
+      const side = sideOf(req, req.query.side), d = await load(req); await sendXlsx(res, `NguoiDanhGiaKPI_${side === 'STORE' ? 'SieuThi' : 'HO'}`, people.workbook(o.covers ? { ...d, users: d.users.filter(u => o.covers(req, u.dept)), all: d.users } : d, o.context(await read(req), req.allUsers), side, side === 'STORE' ? 'Siêu thị' : 'Khối văn phòng'));
+    }));
+    router.post('/people/parse', editOnly, uploadRateLimiter, async (req, res) => {
+      const label = `POST ${o.path}/people/parse`, file = await receiveUpload(req, res, label); if (!file) return; if (file.ext !== '.xlsx') return res.status(400).json({ error: 'Chỉ nhận file Excel (.xlsx)' });
+      try { const side = sideOf(req, req.query.side), rows = await people.parseFile(file.buffer), { items } = people.apply(flow.resolveConfig(await read(req)), rows, await load(req), side, o.words); res.json({ rows: rows.map((r, i) => ({ ...r, was: items[i].old })), items }); } catch (err) { sendCatchError(res, err, label); }
+    });
+    router.post('/people/import', editOnly, wrap('/people/import', async (req, res) => {
+      const side = sideOf(req, req.body?.side), rows = people.cleanRows(req.body?.rows), d = await load(req); let items = [];
+      const done = (a) => items.filter(x => x.action === a).length, data = await change(req, (c) => { const r = people.apply(c, rows, d, side, o.words); items = r.items; return r.config; }, 'FLOW_PEOPLE_IMPORT', () => `Nhập file người đánh giá ${side === 'STORE' ? 'siêu thị' : 'khối văn phòng'}: thêm ${done('ADD')}, sửa ${done('EDIT')}, bỏ ${done('DELETE')}, lỗi ${done('ERROR')}. ${items.filter(x => ['ADD', 'EDIT', 'DELETE'].includes(x.action)).map(x => `${x.person.code || x.person.username}: ${x.next || 'bỏ dòng riêng'}`).join('; ')}`);
+      res.json({ data, items });
+    }));
+  }
   return { router, wrap, change };
 }
 

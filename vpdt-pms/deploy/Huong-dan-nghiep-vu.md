@@ -15836,6 +15836,15 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.61 — Tải mẫu, nhập file người đánh giá KPI
+
+- **Đánh Giá KPI → ⚙️ Cấu Hình → Người Đánh Giá Chung**, phần Theo Người của cả Khối Văn Phòng và Siêu Thị, và trong từng Kỳ KPI: thêm **⬇️ Tải Mẫu**, **📤 Nhập File**.
+- **File mẫu** có sẵn mọi nhân viên của khối và người đang đánh giá họ. Điền mã nhân viên của người đánh giá vào Cấp 1, Cấp 2... Nhiều người một cấp thì cách nhau dấu chấm phẩy. Ghi được theo chức danh, ví dụ "Chức danh: Tổng Giám đốc @ Ban Tổng Giám đốc". Tab Hướng dẫn và Danh mục có trong file.
+- **Để trống** thì giữ nguyên người đó. Ghi **Xoá** ở Cấp 1 thì bỏ dòng riêng, trở về theo chức danh hoặc phòng.
+- **Xem trước rồi mới lưu.** Dòng lỗi được báo rõ và bỏ qua, dòng đúng vẫn lưu. Người khác vừa sửa cùng một dòng thì không ghi đè.
+- **Thứ tự xét** không đổi: theo người, rồi theo chức danh, cuối cùng theo phòng hoặc siêu thị. Ai có người đánh giá riêng thì tự ra khỏi danh sách của trưởng phòng.
+- **Triển khai**: copy code, `pm2 restart`. Không cần SQL mới, không đổi `.env`. Nhắc người cấu hình tải lại trang.
+
 ## v33.60 — Điều kiện vào đánh giá KPI
 
 - **Đánh Giá KPI → ⚙️ Cấu Hình → Điều Kiện Vào KPI**: chỉ đánh giá nhân viên đã qua thử việc. Mặc định đủ 2 tháng từ ngày vào làm, bắt đầu từ tháng trọn vẹn đầu tiên. Ví dụ vào làm 10/10/2026, đủ 2 tháng ngày 10/12/2026, đánh giá từ kỳ 01/2027. Số tháng, cách tính tháng bắt đầu và cách xử lý khi thiếu ngày vào làm đều đổi được. Quyền sửa: KPI: Quản Lý hoặc KPI: Cấu Hình.

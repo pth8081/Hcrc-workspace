@@ -21,7 +21,8 @@ async function monthlyContext(appData, period, users) {
   // Kỳ KPI tháng đó không áp dụng cho đơn vị của người này (v33.30).
   // Chưa đủ điều kiện vào KPI theo điều kiện của kỳ đó (v33.60) thì cũng không trừ, không tính là thiếu phiếu.
   const elig = require('../lib/kpiEligibility'), ruled = kpiPeriod.listOf(appData[kpiPeriod.CONFIG_KEY]).some(p => p.month === month && p.eligibility?.enabled), joined = ruled ? elig.indexOf(appData.employeeProfiles, ...await Promise.all(['laborContracts', 'hrProcesses'].map(getAllForCollection))) : null;
-  const outOf = (username, code) => { const u = byName.get(username), p = u && kpiPeriod.find(appData[kpiPeriod.CONFIG_KEY], month, kpiPeriod.blockOf(u)); return !!p && (!kpiPeriod.covers(p, u.dept || '') || (!!p.eligibility?.enabled && !elig.check(p.eligibility, joined.get(code), month).ok)); };
+  const rows = kpiPeriod.listOf(appData[kpiPeriod.CONFIG_KEY]).filter(p => p.month === month), early = (p, code) => !!p.eligibility?.enabled && !elig.check(p.eligibility, joined.get(code), month).ok;
+  const outOf = (username, code) => { const u = byName.get(username); if (!u) return rows.length > 0 && rows.every(p => early(p, code)); /* chưa có tài khoản nên không rõ khối */ const p = kpiPeriod.find(appData[kpiPeriod.CONFIG_KEY], month, kpiPeriod.blockOf(u)); return !!p && (!kpiPeriod.covers(p, u.dept || '') || early(p, code)); };
   return { config, infoOf: (code, username, details) => pk.monthlyInfo(details, scores.get(code), pk.shareOf(config, code, byName.get(username)?.jobTitle), config, outOf(username, code)) };
 }
 async function month13Data(appData, period) {

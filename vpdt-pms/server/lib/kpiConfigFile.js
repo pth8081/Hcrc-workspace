@@ -57,4 +57,4 @@ async function parseCriteria(buffer) {
   }
   throw new HttpError(400, 'Không thấy bảng tiêu chuẩn trong file. Hãy bấm Xuất File, sửa rồi nhập lại; hoặc dùng phiếu "Bản kế hoạch và đánh giá thực hiện công việc" của công ty');
 }
-module.exports = { codesWorkbook, criteriaWorkbook, parseCodes, parseCriteria, GROUPS };
+module.exports = { sheetOf, readSheets, plain, codesWorkbook, criteriaWorkbook, parseCodes, parseCriteria, GROUPS };

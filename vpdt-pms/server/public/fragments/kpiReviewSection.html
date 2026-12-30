@@ -23,6 +23,14 @@
       </div>
     </div>
 
+    <div id="kprPeopleImportModal" class="hidden !mt-0 fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center z-[60] p-3">
+      <div class="bg-white rounded-lg shadow-xl w-full max-w-5xl max-h-[92vh] flex flex-col p-4 text-xs">
+        <div class="flex items-center justify-between mb-2"><h3 class="font-bold text-base text-gray-800">📤 Nhập File Người Đánh Giá</h3><button type="button" data-op="closeKprPeopleImport" aria-label="Đóng" class="text-gray-500 hover:text-gray-700 text-xl leading-none">&times;</button></div>
+        <div id="kprPeopleImportBody" class="overflow-auto min-h-0"></div>
+        <div class="flex justify-end gap-2 mt-3"><button type="button" data-op="closeKprPeopleImport" class="bg-gray-200 text-gray-800 px-4 py-1.5 rounded font-bold hover:bg-gray-300">Đóng</button><button type="button" id="kprPeopleImportSave" data-op="saveKprPeopleImport" class="bg-teal-600 text-white px-4 py-1.5 rounded font-bold hover:bg-teal-700"></button></div>
+      </div>
+    </div>
+
     <div id="kprEvImportModal" class="hidden !mt-0 fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center z-[60] p-3">
       <div class="bg-white rounded-lg shadow-xl w-full max-w-4xl max-h-[92vh] flex flex-col p-4 text-xs">
         <div class="flex items-center justify-between mb-2"><h3 class="font-bold text-base text-gray-800">📤 Nhập File Nhật Ký Sự Kiện</h3><button type="button" data-op="closeKprEvImport" aria-label="Đóng" class="text-gray-500 hover:text-gray-700 text-xl leading-none">&times;</button></div>

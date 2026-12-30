@@ -5,7 +5,7 @@ const clone = (x) => JSON.parse(JSON.stringify(x));
 module.exports = function stubKpiStore() {
   const { HttpError } = require('../lib/httpErrors'), t = { reviews: [], events: [], id: 100 }; let chain = Promise.resolve();
   const lock = (fn) => { const run = chain.then(fn); chain = run.catch(() => {}); return run; };
-  const has = (codes, r) => [...codes].map(String).includes(r.employeeCode);
+  const has = (codes, r) => !codes || [...codes].map(String).includes(r.employeeCode);
   const exports = {
     queryReviews: async ({ from, to = from, employeeCodes }) => clone(t.reviews.filter(r => r.month >= from && r.month <= to && has(employeeCodes, r))),
     queryStatuses: async ({ from, to }) => t.reviews.filter(r => r.month >= from && r.month <= to).map(r => ({ employeeCode: r.employeeCode, month: r.month, status: r.status })),

@@ -201,7 +201,7 @@ function approve(review, person, user, ctx, input, config, at, effect) {
   const { now, ids, done, sendTo } = passed(review, person, user, ctx); next = { ...next, passed: ids };
   if (input?.adjust?.length) { if (!turn.adjust) throw new HttpError(403, 'Chỉ Nhân Sự mới được trừ, cộng điều chỉnh khi hoàn tất phiếu'); next.adjust = cleanAdjust(next, input.adjust, user, at); next.finalScore = finalOf(next); next = stamp(next, user, 'ADJUST', at, { score: next.finalScore, comment: adjustText(next) }); }
   if (done) next = { ...next, status: 'DONE', grade: gradeOf(next.finalScore, config), doneAt: at };
-  return stamp(next, user, 'APPROVE', at, { score: next.finalScore, level: now.hr ? null : now.no, sendTo, ...(comment ? { comment } : {}) });
+  return stamp(next, user, 'APPROVE', at, { score: next.finalScore, level: now.hr ? null : now.no, passed: ids.filter(id => !(review.passed || []).includes(id)), sendTo, ...(comment ? { comment } : {}) });
 }
 // Đưa phiếu về nhân viên. MORE yêu cầu bổ sung: giữ điểm đã tự chấm ; REJECT từ chối: phải tự chấm lại. Phiếu đã hoàn tất thì chỉ Nhân Sự mở lại được.
 function giveBack(review, person, user, ctx, kind, reason, at) {

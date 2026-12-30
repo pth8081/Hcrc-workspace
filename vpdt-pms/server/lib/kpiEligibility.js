@@ -4,7 +4,7 @@
 // Ngày vào làm lấy của lần vào làm gần nhất (lib/hrMovement.js): Ngày vào HCRC, hợp đồng đầu tiên, rồi Ngày bắt đầu của Onboarding.
 'use strict';
 const { HttpError } = require('./httpErrors');
-const { movements, dayOf } = require('./hrMovement');
+const { movements, dayOf, closedByCancel } = require('./hrMovement');
 
 const DEFAULT_RULE = { enabled: true, months: 2, start: 'NEXT', early: true, missing: 'INCLUDE' }, OFF = { ...DEFAULT_RULE, enabled: false }, MAX_MONTHS = 24;
 const OFFICIAL = new Set(['FIXED_TERM', 'INDEFINITE']);
@@ -12,29 +12,32 @@ const vn = (d) => d.split('-').reverse().join('/'), vnMonth = (m) => `${m.slice(
 
 const resolveRule = (saved) => ({ ...DEFAULT_RULE, ...(saved && typeof saved === 'object' ? saved : {}) });
 function cleanRule(input) {
+  if (input?.enabled === false && !(input.months !== '' && input.months !== null && Number.isInteger(Number(input.months)) && Number(input.months) >= 0 && Number(input.months) <= MAX_MONTHS)) input = { ...input, months: DEFAULT_RULE.months }; // đang tắt thì ô số tháng bị ẩn, không bắt nhập
   const months = Number(input?.months); if (input?.months === '' || input?.months === null || !Number.isInteger(months) || months < 0 || months > MAX_MONTHS) throw new HttpError(400, `Số tháng thử việc phải là số nguyên từ 0 đến ${MAX_MONTHS}`);
   return { enabled: input.enabled !== false, months, start: input.start === 'SAME' ? 'SAME' : 'NEXT', early: input.early !== false, missing: input.missing === 'EXCLUDE' ? 'EXCLUDE' : 'INCLUDE' };
 }
 const ruleText = (r) => (!r.enabled ? 'không đặt điều kiện, ai đang làm việc cũng đánh giá' : `đủ ${r.months} tháng từ ngày vào làm, bắt đầu từ ${r.start === 'SAME' ? 'ngay tháng đủ điều kiện' : 'tháng trọn vẹn đầu tiên'}${r.early ? '; ký hợp đồng chính thức sớm thì vào sớm' : ''}; thiếu ngày vào làm thì ${r.missing === 'EXCLUDE' ? 'chưa đánh giá' : 'vẫn đánh giá'}`);
 
 // Ngày 31 cộng sang tháng ngắn thì lấy ngày cuối tháng đó.
-function addMonths(day, n) { const [y, m, d] = day.split('-').map(Number), t = y * 12 + m - 1 + n, Y = Math.floor(t / 12), M = (t % 12) + 1; return `${Y}-${pad(M)}-${pad(Math.min(d, new Date(Date.UTC(Y, M, 0)).getUTCDate()))}`; }
+function addMonths(day, n) { const [y, m, d] = day.split('-').map(Number), t = y * 12 + m - 1 + n, Y = Math.floor(t / 12), M = (t % 12) + 1; return `${String(Y).padStart(4, '0')}-${pad(M)}-${pad(Math.min(d, new Date(Date.UTC(Y, M, 0)).getUTCDate()))}`; }
 const firstMonth = (day, start) => (start === 'SAME' || day.endsWith('-01') ? day : addMonths(`${day.slice(0, 7)}-01`, 1)).slice(0, 7);
 
 // → Map mã NV → { joined, official } ; '' là không biết.
 function indexOf(profiles, contracts, hrProcesses) {
-  const official = new Map(); for (const c of contracts || []) if (OFFICIAL.has(c.contractType) && c.status !== 'DRAFT' && dayOf(c.startDate) && !(c.terminationDate && dayOf(c.terminationDate) < dayOf(c.startDate))) official.set(c.employeeCode, [...(official.get(c.employeeCode) || []), dayOf(c.startDate)]);
+  const byCode = new Map((profiles || []).filter(Boolean).map(p => [p.employeeCode, p])), official = new Map(); for (const c of contracts || []) if (c && !closedByCancel(c, byCode.get(c.employeeCode) || {}) && OFFICIAL.has(c.contractType) && c.status !== 'DRAFT' && dayOf(c.startDate) && !(c.terminationDate && dayOf(c.terminationDate) < dayOf(c.startDate))) official.set(c.employeeCode, [...(official.get(c.employeeCode) || []), dayOf(c.startDate)]);
   return new Map(movements(profiles, contracts, hrProcesses).map(({ profile, stays }) => {
     const last = stays.at(-1), before = stays.length > 1 ? stays.at(-2).leave || '' : ''; // nghỉ rồi vào lại: chỉ tính hợp đồng của lần vào lại
-    return [profile.employeeCode, { joined: last?.join || '', official: (official.get(profile.employeeCode) || []).filter(d => d > before).sort()[0] || '' }];
+    const joined = last?.join >= '1950' ? last.join : '', first = (official.get(profile.employeeCode) || []).filter(d => d > before).sort()[0] || ''; // năm gõ nhầm (0026) coi như chưa có ngày
+    return [profile.employeeCode, { joined, official: first && first < joined ? joined : first }];
   }));
 }
 // Đọc toàn bộ hợp đồng và Onboarding khá nặng nên giữ kết quả 60 giây; có nhân viên mới chưa nằm trong bản đang giữ, hoặc fresh, thì đọc lại.
-const KEEP_MS = 60000; let kept = null;
+const KEEP_MS = 60000; let kept = null, running = null; // running: lượt đang đọc, nhiều người vào cùng lúc thì dùng chung
 async function loadIndex(profiles, read, fresh = false) {
   const known = (p) => !p?.employeeCode || p.status !== 'ACTIVE' || kept.map.has(p.employeeCode);
   if (!fresh && kept && kept.until > Date.now() && (profiles || []).every(known)) return kept.map;
-  const [contracts, hrProcesses] = await Promise.all(['laborContracts', 'hrProcesses'].map(read)), map = indexOf(profiles, contracts, hrProcesses); kept = { map, until: Date.now() + KEEP_MS }; return map;
+  const go = async () => { const [contracts, hrProcesses] = await Promise.all(['laborContracts', 'hrProcesses'].map(read)), map = indexOf(profiles, contracts, hrProcesses); kept = { map, until: Date.now() + KEEP_MS }; return map; };
+  if (fresh) return go(); if (!running) running = go().finally(() => { running = null; }); return running;
 }
 // → { ok, from: 'YYYY-MM' | '', why, warn }
 function check(rule, info, month) {
