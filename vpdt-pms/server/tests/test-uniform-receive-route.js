@@ -17,7 +17,7 @@ function stub(rel, over, keepReal) {
   require.cache[f] = { id: f, filename: f, loaded: true, exports: { ...real, ...over }, children: [], paths: [] };
 }
 const clone = (x) => JSON.parse(JSON.stringify(x));
-let db, app, fail, writes, cur;
+let db, app, fail, writes, cur; const locks = {};
 
 const USERS = {
   A: { username: 'gdA', name: 'GĐ A', dept: 'ST A', perms: { uniformStoreManage: true } },
@@ -28,6 +28,7 @@ const USERS = {
 async function withLocked(c, id, fn) {
   const i = (db[c] || []).findIndex(x => x.id === id);
   if (i < 0) throw new HttpError(404, 'Không tìm thấy hồ sơ');
+  fail.beforeLock?.(c, id);
   const next = await fn(clone(db[c][i]));
   db[c][i] = next; writes.push(c);
   return clone(next);
@@ -45,7 +46,7 @@ stub('lib/recordStore', {
     if (fail.insert) { fail.insert = false; throw new Error('SQL timeout'); }
     db[c].push(clone(r)); writes.push(c); return clone(r);
   },
-  withAppLock: async (k, fn) => fn()
+  withAppLock: (k, fn) => { const run = (locks[k] || Promise.resolve()).then(fn); locks[k] = run.catch(() => {}); return run; } // xếp hàng thật như máy chủ
 }, true);
 stub('lib/appData', {
   getAllAppData: async () => clone(app), getAppDataValue: async k => clone(app[k]),
@@ -114,6 +115,14 @@ const srv = http.createServer(server).listen(0, '127.0.0.1', async () => {
     assert.strictEqual((await post('HC', 'uniformRegPeriods/10/confirm-allocation', { depts: ['ST A'], seen: { 'ST A': { 'Áo sơ mi|||L': 4 } }, adjustments: { 'ST A': [{ ...L, qty: 1 }] } })).body.registrations[0].adjustedItems[0].qty, 1);
     assert.strictEqual((await post('A', 'uniformRegPeriods/10/allocate-more', { items: [{ dept: 'ST A', ...L, qty: 2 }] })).status, 403); const more = await post('HC', 'uniformRegPeriods/10/allocate-more', { items: [{ dept: 'ST A', ...L, qty: 2 }] }); assert.strictEqual(more.status, 200); assert.strictEqual((await post('HC', 'uniformRegPeriods/10/allocate-more', { items: [{ dept: 'ST A', ...L, qty: 2 }] })).status, 409);
     const id = more.body.registrations[0].id; assert.strictEqual((await receive('A', id)).status, 200); assert.strictEqual(stockOf('ST A'), 2); assert.strictEqual((await receive('A', 1)).status, 200); assert.strictEqual(stockOf('ST A'), 3); for (const x of [id, 1]) assert.strictEqual((await receive('A', x)).status, 409); assert.strictEqual(stockOf('ST A'), 3);
+  });
+  await test('Hai lượt phân bổ tiếp cùng lúc chỉ một lượt được; siêu thị sửa đăng ký đúng lúc phân bổ thì dừng; bỏ mặt hàng đúng lúc có người đăng ký thì đưa lại (v33.66)', async () => {
+    const post = async (path, body) => { cur = USERS.HC; const r = await fetch(`http://127.0.0.1:${srv.address().port}/api/records/uniformRegPeriods/10/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); return { status: r.status, body: await r.json() }; };
+    const L = { name: 'Áo sơ mi', size: 'L' }, M = { name: 'Áo sơ mi', size: 'M' }, seed = (o) => { db.uniformStockIns = [{ id: 1, ...L, qty: 9 }]; db.uniformRegPeriods = [{ id: 10, name: 'K1', regStatus: 'OPEN', catalogItems: [L, M] }]; db.uniformRegistrations = [{ id: 1, periodId: 10, periodName: 'K1', dept: 'ST A', status: 'ALLOCATED', items: [{ ...L, qty: 4 }], adjustedItems: [{ ...L, qty: 1 }], ...o }]; };
+    seed(); const two = await Promise.all([1, 2].map(() => post('allocate-more', { items: [{ dept: 'ST A', ...L, qty: 3 }] }))); assert.deepStrictEqual(two.map(x => x.status).sort(), [200, 409]); assert.strictEqual(db.uniformRegistrations.length, 2);
+    seed({ status: 'SUBMITTED', adjustedItems: [{ ...L, qty: 4 }] }); fail.beforeLock = (c) => { if (c === 'uniformRegistrations') { fail.beforeLock = null; db.uniformRegistrations[0].items = [{ ...L, qty: 2 }]; } };
+    const stop = await post('confirm-allocation', { depts: ['ST A'] }); assert.ok(stop.status === 409 && /vừa sửa/.test(stop.body.error)); assert.strictEqual(db.uniformRegistrations[0].status, 'SUBMITTED');
+    seed(); fail.beforeLock = (c) => { if (c === 'uniformRegPeriods') { fail.beforeLock = null; db.uniformRegistrations[0].items.push({ ...M, qty: 1 }); } }; assert.strictEqual((await post('update', { name: 'K1', catalogItems: [L] })).body.item.catalogItems.length, 2);
   });
   await test('Lỗi sinh SKU không chặn việc nhận hàng', async () => {
     fail.sku = true;

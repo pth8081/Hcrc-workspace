@@ -6058,7 +6058,11 @@ router.post('/uniformRegPeriods/:id/update', async (req, res) => {
   try {
     const { freshUser } = await getFreshUser(req);
     const [catalog, all] = await Promise.all([getAppDataValue('uniformCatalog'), getAllForCollection('uniformRegistrations')]), regs = all.filter(r => r.periodId === itemId);
-    const item = await withLockedRecordForCollection('uniformRegPeriods', itemId, (p) => uniformReg.updateUniformRegPeriod(freshUser, p, req.body, catalog, regs));
+    let before = [];
+    let item = await withLockedRecordForCollection('uniformRegPeriods', itemId, (p) => { before = p.catalogItems || []; return uniformReg.updateUniformRegPeriod(freshUser, p, req.body, catalog, regs); });
+    // Siêu thị vừa đăng ký đúng mặt hàng bị bỏ trong lúc đang lưu: đưa mặt hàng đó trở lại kỳ.
+    const has = (l, it) => l.some(x => x.name === it.name && (x.size || '') === (it.size || '')), gone = before.filter(it => !has(item.catalogItems, it));
+    if (gone.length) { const now = (await getAllForCollection('uniformRegistrations')).filter(r => r.periodId === itemId).flatMap(r => r.items || []), back = gone.filter(it => has(now, it)); if (back.length) item = await withLockedRecordForCollection('uniformRegPeriods', itemId, (p) => ({ ...p, catalogItems: [...p.catalogItems, ...back.filter(it => !has(p.catalogItems, it))] })); }
     const registrations = []; // tên kỳ in trên phiếu của siêu thị đổi theo
     for (const r of regs) if (r.periodName !== item.name) registrations.push(await withLockedRecordById('uniformRegistrations', r.id, (x) => ({ ...x, periodName: item.name })));
     res.json({ ok: true, item, registrations });

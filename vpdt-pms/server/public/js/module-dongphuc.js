@@ -2631,6 +2631,7 @@ let uniformReconcileOriginal = {}; // { [dept]: { "name|||size": qtyGốc } } �
 // TẤT CẢ siêu thị của kỳ đều được chọn sẵn (giữ nguyên trải nghiệm cũ "xác nhận hết 1 lượt" làm mặc
 // định) — bỏ tick siêu thị nào thì siêu thị đó giữ nguyên SUBMITTED, tự hiện lại ở đợt đối soát sau.
 let uniformReconcileSelectedDepts = new Set();
+let uniformReconcileNewDepts = new Set(); // siêu thị đăng ký sau khi Hành Chính đã mở kỳ này: chỉ gắn nhãn Mới, không tự chọn
 
 function renderUniformReconcilePeriodOptions() {
   const sel = document.getElementById('uniformReconcilePeriodSelect');
@@ -2658,7 +2659,9 @@ function renderUniformReconcile() {
     uniformReconcileDraft = {};
     return;
   }
-  if (uniformReconcileDraft.__periodId !== periodId) {
+  const firstOpen = uniformReconcileDraft.__periodId !== periodId;
+  if (firstOpen) {
+    uniformReconcileNewDepts = new Set();
     uniformReconcileDraft = { __periodId: periodId };
     uniformReconcileOriginal = {};
     uniformReconcileSelectedDepts = new Set(); // siêu thị mới nạp bên dưới đều được chọn sẵn
@@ -2670,10 +2673,11 @@ function renderUniformReconcile() {
   }
   // Kỳ còn mở: siêu thị đăng ký thêm hoặc sửa đăng ký thì nạp số mới, siêu thị khác giữ số đang chỉnh.
   for (const r of regs) {
-    const now = {}; for (const it of (r.items || [])) now[`${it.name}|||${it.size}`] = it.qty;
+    const now = {}; for (const it of (r.items || [])) { const k = `${it.name}|||${it.size}`; now[k] = (now[k] || 0) + it.qty; } // dữ liệu cũ có thể có hai dòng trùng, cộng dồn như máy chủ
     if (JSON.stringify(uniformReconcileOriginal[r.dept]) === JSON.stringify(now)) continue;
-    if (!uniformReconcileOriginal[r.dept]) uniformReconcileSelectedDepts.add(r.dept);
-    uniformReconcileOriginal[r.dept] = now; uniformReconcileDraft[r.dept] = (r.adjustedItems || []).map(it => ({ ...it }));
+    if (!uniformReconcileOriginal[r.dept]) (firstOpen ? uniformReconcileSelectedDepts : uniformReconcileNewDepts).add(r.dept);
+    const mine = []; for (const it of (r.adjustedItems || [])) { const x = mine.find(y => y.name === it.name && y.size === it.size); if (x) x.qty += it.qty; else mine.push({ ...it }); }
+    uniformReconcileOriginal[r.dept] = now; uniformReconcileDraft[r.dept] = mine;
   }
   const central = computeUniformCentralStockClient();
   const lines = period.catalogItems || [];
@@ -2727,7 +2731,7 @@ function renderUniformReconcile() {
       <table class="w-full border-collapse text-xs">
         <thead><tr class="bg-gray-100 text-left">
           <th class="border p-1.5">Mặt Hàng</th><th class="border p-1.5">Size</th>
-          ${depts.map(d => `<th class="border p-1.5"><label class="flex items-center gap-1 cursor-pointer"><input type="checkbox" ${uniformReconcileSelectedDepts.has(d) ? 'checked' : ''} data-op-change="toggleUniformReconcileDeptSelect" data-arg0="${escapeHtml(d)}"> ${escapeHtml(d)}</label></th>`).join('')}
+          ${depts.map(d => `<th class="border p-1.5"><label class="flex items-center gap-1 cursor-pointer"><input type="checkbox" ${uniformReconcileSelectedDepts.has(d) ? 'checked' : ''} data-op-change="toggleUniformReconcileDeptSelect" data-arg0="${escapeHtml(d)}"> ${escapeHtml(d)}${uniformReconcileNewDepts.has(d) ? ' <span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px]">Mới</span>' : ''}</label></th>`).join('')}
           <th class="border p-1.5 text-right">Tổng Đã Chọn</th><th class="border p-1.5 text-right">Kho Còn</th><th class="border p-1.5">Trạng Thái</th>
         </tr></thead>
         <tbody>${rowsHtml}</tbody>
@@ -2846,6 +2850,7 @@ async function confirmUniformReconcileAllocation(periodId) {
     bodyHTML: (isPartial
       ? `Xác nhận cấp phát theo đúng số lượng đang hiển thị cho <b>${selectedDepts.length}/${allDepts.length} siêu thị đã chọn</b>? Tồn kho trung tâm sẽ bị trừ ngay cho các siêu thị này, siêu thị sẽ thấy phần của mình để xác nhận nhận hàng. ${allDepts.length - selectedDepts.length} siêu thị chưa chọn vẫn giữ nguyên "Chờ đối soát" để xác nhận cấp phát ở đợt sau.`
       : 'Xác nhận cấp phát theo đúng số lượng đang hiển thị cho TẤT CẢ siêu thị của kỳ này? Tồn kho trung tâm sẽ bị trừ ngay, các siêu thị sẽ thấy phần của mình để xác nhận nhận hàng.')
+      + `<p class="mt-2">Phân bổ lượt này: <b>${selectedDepts.map(escapeHtml).join(', ')}</b>.</p>`
       + (before.done.length ? `<p class="mt-2">Đã phân bổ trước đó: ${before.done.map(escapeHtml).join(', ')}.</p>` : ''),
     confirmLabel: 'Xác Nhận Cấp Phát',
     onConfirm: async () => {
@@ -2905,7 +2910,7 @@ function uniformMoreHTML(period) {
     ${rows.map(x => `<tr><td class="border p-1.5 font-semibold">${escapeHtml(x.dept)}</td><td class="border p-1.5">${escapeHtml(x.name)}</td><td class="border p-1.5">${escapeHtml(x.size)}</td><td class="border p-1.5 text-right">${x.registered}</td><td class="border p-1.5 text-right">${x.given}</td><td class="border p-1.5 text-right font-bold text-red-700">${x.missing}</td><td class="border p-1.5 text-right">${left(x)}</td><td class="border p-1 text-right"><input type="number" min="0" max="${x.missing}" value="${uniformMoreQty(period.id, x)}" data-op-input="setUniformMoreQty" data-arg0="${escapeHtml(uniformMoreKey(x))}" data-arg-value="1" aria-label="Cấp thêm ${escapeHtml(`${x.name} size ${x.size} cho ${x.dept}`)}" class="uniform-more w-20 border p-1 text-right"></td></tr>`).join('')}</tbody></table></div>
     <div class="flex flex-wrap gap-2"><button type="button" data-op="fillUniformMore" class="border px-3 py-1.5 rounded text-xs font-bold hover:bg-gray-50">Điền Theo Kho Còn</button><button type="button" data-op="confirmUniformMore" data-arg0="${period.id}" class="bg-emerald-700 text-white px-4 py-1.5 rounded text-xs font-bold hover:bg-emerald-800">✅ Phân Bổ Tiếp</button></div></section>`;
 }
-function setUniformMoreQty(key, v) { const id = Number(document.getElementById('uniformReconcilePeriodSelect').value); if (uniformMoreDraft.__periodId !== id) uniformMoreDraft = { __periodId: id }; uniformMoreDraft[key] = Math.max(0, Math.floor(Number(v) || 0)); }
+function setUniformMoreQty(key, v) { const id = Number(document.getElementById('uniformReconcilePeriodSelect').value); if (uniformMoreDraft.__periodId !== id) uniformMoreDraft = { __periodId: id }; const max = uniformShortfall(id).find(x => uniformMoreKey(x) === key)?.missing || 0, want = Math.max(0, Math.floor(Number(v) || 0)); uniformMoreDraft[key] = Math.min(want, max); if (want > max) { const el = document.activeElement; if (el?.dataset?.arg0 === key) el.value = max; } } // số trên ô luôn là số sẽ gửi
 // Chia số kho còn cho các siêu thị còn thiếu, cùng cách chia với Tự Động Điều Chỉnh.
 function fillUniformMore() {
   const id = Number(document.getElementById('uniformReconcilePeriodSelect').value), rows = uniformShortfall(id), central = computeUniformCentralStockClient(); uniformMoreDraft = { __periodId: id };

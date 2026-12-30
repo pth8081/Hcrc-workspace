@@ -182,6 +182,12 @@ test('Phân bổ tiếp: đúng số còn thiếu, không vượt kho, không c�
   const [r] = more(row(3)); assert.deepStrictEqual([r.supplementOf, r.round, r.status, r.items[0].qty, r.adjustedItems[0].qty], [1, 2, 'ALLOCATED', 4, 3]);
   assert.strictEqual(miss([base(), r]), '1'); assert.strictEqual(uniformReg.computeUniformCentralStock(stock, [base(), r]).get('Áo Polo|||L').available, 0); assert.throws(() => more(row(1), [base(), r]), /vượt tồn kho/);
 });
+test('Đăng ký gửi kèm supplementOf, round, status thì bị bỏ; hai dòng trùng được gộp (v33.66)', () => {
+  const { validateAndPrepareCreate } = require('../lib/createValidation'), L = { name: 'Áo Polo', size: 'L' };
+  const r = validateAndPrepareCreate('uniformRegistrations', { periodId: 1, items: [{ ...L, qty: 3 }, { ...L, qty: 4 }], supplementOf: 9, round: 5, status: 'ALLOCATED', allocatedBy: 'x' }, GD_A, [], { uniformRegPeriods: [{ id: 1, name: 'K', regStatus: 'OPEN', catalogItems: [L] }], uniformCatalog: [{ id: 1, name: 'Áo Polo', sizes: ['L'] }], users: [], depts: [], stores: [GD_A.dept] });
+  assert.deepStrictEqual([r.supplementOf, r.round, r.status, r.items.length, r.items[0].qty], [undefined, undefined, 'SUBMITTED', 1, 7]);
+  assert.strictEqual(uniformReg.sanitizeAdjustedItems([{ ...L, qty: 9 }], [{ ...L, qty: 3 }, { ...L, qty: 4 }])[0].qty, 7);
+});
 test('Báo Hành Chính khi có siêu thị đăng ký vào kỳ đã phân bổ một phần (v33.66)', () => {
   const I = [{ name: 'Áo', size: 'L', qty: 2 }], users = [{ username: 'hc', perms: { uniformManage: true } }, { username: 'off', active: false, perms: { uniformManage: true } }, { username: 'ad', perms: { admin: true } }], B = { dept: 'B', status: 'SUBMITTED', items: I };
   assert.strictEqual(uniformReg.lateRegistrationNotice({ name: 'K' }, [B], 'B', users), null);

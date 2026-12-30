@@ -173,7 +173,7 @@ function sanitizeRegistrationItems(rawItems, catalog, period) {
   if (!filtered.length) {
     throw new HttpError(400, 'Không có dòng mặt hàng hợp lệ nằm trong danh mục được phép đăng ký của kỳ này');
   }
-  return filtered;
+  return mergeSameItems(filtered);
 }
 
 // Điều chỉnh số lượng CỦA HÀNH CHÍNH (đối soát) — CHỈ được GIẢM so với số siêu thị tự đăng ký (không
@@ -181,7 +181,7 @@ function sanitizeRegistrationItems(rawItems, catalog, period) {
 // thật của siêu thị), và CHỈ áp dụng cho đúng những dòng (name,size) nằm trong items GỐC của chính đăng
 // ký đó (không thêm được dòng mới ngoài những gì siêu thị đã đăng ký).
 function sanitizeAdjustedItems(rawItems, originalItems) {
-  const origMap = new Map((originalItems || []).map(it => [`${it.name}|||${it.size || ''}`, it.qty]));
+  const origMap = qtyMap(originalItems);
   const cleaned = [];
   for (const it of Array.isArray(rawItems) ? rawItems : []) {
     const name = String(it?.name || '').trim();
