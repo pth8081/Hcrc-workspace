@@ -15836,6 +15836,13 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.65 — Công & Phép tự nhận hồ sơ vừa liên kết
+
+- **Trước đây**: Nhân Sự liên kết hồ sơ với tài khoản khi nhân viên đang đăng nhập thì màn Công & Phép vẫn báo chưa liên kết, phải bấm F5 hoặc đăng nhập lại.
+- **Nay**: mỗi lần mở Công & Phép (hoặc bấm lại tab Của Tôi) hệ thống kiểm lại liên kết. Vừa liên kết xong là bảng công, đơn nghỉ, lịch ca, làm thêm hiện ngay.
+- **Hồ sơ có gắn tài khoản nhưng chưa có Mã nhân viên** thì báo đúng lý do đó để Nhân Sự bổ sung mã.
+- **Triển khai**: copy code, `pm2 restart`. Không cần SQL mới, không đổi `.env`.
+
 ## v33.64 — Xuất Excel tồn kho đồng phục
 
 - **Đồng Phục → 📊 Kho Đồng Phục**: thêm nút **📥 Xuất Excel**. File ra đúng những siêu thị đang lọc trên màn hình; ô lọc để trống thì ra tất cả. Giám đốc siêu thị xuất được kho của siêu thị mình.
