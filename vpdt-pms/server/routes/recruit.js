@@ -60,13 +60,13 @@ router.post('/referrals/:id/request', wrap('/referrals/request', async (req, res
 
 // ===== Form =====
 const linkOf = (req, f) => `${mail.publicBase(req)}/ung-tuyen/${f.code}`;
-const formView = (req, f, n, policy) => ({ ...f, link: linkOf(req, f), count: n || 0, accepting: R.isAccepting(f), missing: R.openErrors(f, policy) });
+const formView = (req, f, n, policy, need) => ({ ...f, link: linkOf(req, f), count: n || 0, accepting: R.isAccepting(f), missing: R.openErrors(f, policy, need) });
 // Ảnh đầu trang sẽ ra internet: phải đúng là file do chính người này tải lên, không nhận file cũ không rõ chủ.
 const assertHero = async (url, user) => { if (url && (await getFileUrlOwners([url])).get(url) !== user.username) throw new HttpError(403, 'Không xác định được người tải ảnh đầu trang. Vui lòng tải ảnh lên lại.'); };
-const oneForm = async (req, f) => formView(req, f, (await store.countByForm()).get(String(f.id)), await S.activePolicy());
+const oneForm = async (req, f) => formView(req, f, (await store.countByForm()).get(String(f.id)), await S.activePolicy(), (await S.config()).requirePolicy);
 router.get('/forms', wrap('/forms', async (req, res) => {
-  const [rows, counts, policy] = await Promise.all([store.list('form', { limit: 1000 }), store.countByForm(), S.activePolicy()]);
-  res.json({ rows: rows.map(f => formView(req, f, counts.get(String(f.id)), policy)), baseFields: R.BASE_FIELDS, policy: policy && { no: policy.no, appliedAt: policy.appliedAt } });
+  const [rows, counts, policy, { requirePolicy }] = await Promise.all([store.list('form', { limit: 1000 }), store.countByForm(), S.activePolicy(), S.config()]);
+  res.json({ rows: rows.map(f => formView(req, f, counts.get(String(f.id)), policy, requirePolicy)), requirePolicy, canLog: canLog(req.freshUser), baseFields: R.BASE_FIELDS, policy: policy && { no: policy.no, appliedAt: policy.appliedAt } });
 }));
 async function newForm(t, f, u) {
   const base = R.slugOf(f.name); let code = R.RESERVED_SLUG.has(base) ? `${base}-1` : base;
@@ -80,11 +80,11 @@ router.post('/forms', wrap('/forms', async (req, res) => {
 router.put('/forms/:id', wrap('/forms', async (req, res) => {
   const old = await store.getById('form', idOf(req)); if (!old) throw new HttpError(404, 'Không tìm thấy form');
   if (req.body?.heroUrl && req.body.heroUrl !== old.heroUrl) await assertHero(String(req.body.heroUrl), req.freshUser);
-  const policy = await S.activePolicy();
+  const [policy, { requirePolicy }] = await Promise.all([S.activePolicy(), S.config()]);
   const out = await store.tx(async (t) => {
     const cur = await t.get('form', old.id); if (req.body?.rev !== cur.rev) throw new HttpError(409, 'Form này vừa được người khác sửa. Vui lòng tải lại trước khi lưu.');
     const f = { ...R.cleanForm(req.body, cur), rev: cur.rev + 1, updatedAt: S.now(), updatedBy: req.freshUser.name || req.freshUser.username };
-    if (cur.status === 'OPEN') { const e = R.openErrors(f, policy).filter(x => x !== 'Hạn nộp đã qua'); if (e.length) throw new HttpError(400, `Form đang mở nên không lưu được: ${e.join('; ')}`); }
+    if (cur.status === 'OPEN') { const e = R.openErrors(f, policy, requirePolicy).filter(x => x !== 'Hạn nộp đã qua'); if (e.length) throw new HttpError(400, `Form đang mở nên không lưu được: ${e.join('; ')}`); }
     return t.put('form', f);
   });
   audit(req, 'RECRUIT_FORM_EDIT', out.code, `Sửa form tuyển dụng ${out.name}`); res.json({ form: await oneForm(req, out) });
@@ -94,10 +94,10 @@ router.post('/forms/:id/copy', wrap('/forms/copy', async (req, res) => {
   audit(req, 'RECRUIT_FORM_CREATE', out.code, `Nhân bản form tuyển dụng ${out.name}`); res.json({ form: await oneForm(req, out) });
 }));
 router.post('/forms/:id/:act(open|close)', wrap('/forms/open', async (req, res) => {
-  const open = req.params.act === 'open', policy = await S.activePolicy();
+  const open = req.params.act === 'open', [policy, { requirePolicy }] = await Promise.all([S.activePolicy(), S.config()]);
   const out = await store.tx(async (t) => {
     const f = await t.get('form', idOf(req)); if (!f) throw new HttpError(404, 'Không tìm thấy form');
-    if (open) { const e = R.openErrors(f, policy); if (e.length) throw new HttpError(400, `Chưa mở được form: ${e.join('; ')}`); }
+    if (open) { const e = R.openErrors(f, policy, requirePolicy); if (e.length) throw new HttpError(400, `Chưa mở được form: ${e.join('; ')}`); }
     return t.put('form', { ...f, status: open ? 'OPEN' : 'CLOSED', rev: f.rev + 1, ...(open && { openedAt: f.openedAt || S.now() }) });
   });
   audit(req, open ? 'RECRUIT_FORM_OPEN' : 'RECRUIT_FORM_CLOSE', out.code, `${open ? 'Mở' : 'Đóng'} form tuyển dụng ${out.name}`); res.json({ form: await oneForm(req, out) });
@@ -137,10 +137,18 @@ router.post('/requests/:id/reject', wrap('/requests/reject', async (req, res) =>
   const out = await S.rejectRequest(idOf(req), R.clean(req.body?.reason, 500), req.freshUser);
   audit(req, 'RECRUIT_REQUEST_REJECT', out.request.code, `Từ chối yêu cầu ${out.request.code}`); res.json(out);
 }));
+const saveConfig = (patch) => store.tx(async (t) => { const c = await t.getByCode('config', 'config'), value = { ...(c?.value || {}), ...patch }; if (c) await t.put('config', { ...c, value }); else await t.insert('config', { code: 'config', value }); });
 router.put('/config', wrap('/config', async (req, res) => {
   const n = Number(req.body?.eraseDays); if (!Number.isInteger(n) || n < 1 || n > 30) throw new HttpError(400, 'Hạn xử lý từ 1 đến 30 ngày');
-  await store.tx(async (t) => { const c = await t.getByCode('config', 'config'), value = { ...(c?.value || {}), eraseDays: n }; if (c) await t.put('config', { ...c, value }); else await t.insert('config', { code: 'config', value }); });
+  await saveConfig({ eraseDays: n });
   audit(req, 'RECRUIT_CONFIG', 'eraseDays', `Đổi hạn xử lý yêu cầu xoá thành ${n} ngày`); res.json({ config: await S.config() });
+}));
+// Bật khi chưa có văn bản thì mọi form đang mở sẽ ngừng nhận hồ sơ, nên phải áp dụng văn bản trước.
+router.put('/config/policy', logOnly, wrap('/config/policy', async (req, res) => {
+  const on = req.body?.requirePolicy; if (typeof on !== 'boolean') throw new HttpError(400, 'Giá trị không hợp lệ');
+  if (on && !await S.activePolicy()) throw new HttpError(409, 'Vui lòng đưa văn bản lên và áp dụng trước khi bật bắt buộc');
+  await saveConfig({ requirePolicy: on });
+  audit(req, 'RECRUIT_CONFIG', 'requirePolicy', `${on ? 'Bật' : 'Tắt'} bắt buộc có văn bản bảo vệ dữ liệu cá nhân khi mở form`); res.json({ config: await S.config() });
 }));
 
 // ===== Nhật ký xác nhận và văn bản =====

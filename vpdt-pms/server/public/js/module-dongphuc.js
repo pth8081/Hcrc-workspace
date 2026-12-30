@@ -46,7 +46,7 @@ function previewUniformApprovalWorkflow() {
 PANE_GROUPS.uniform = {
   barId: 'uniformPaneBar', rootId: 'uniformSection', tab: () => activeUniformSubTab,
   panes: {
-    REGISTRATION: [['OVERVIEW', '📈 Tổng Quan'], ['STOCKIN', '🏬 Kho Trung Tâm'], ['PERIOD', '🗓️ Kỳ Đăng Ký'], ['REGISTER', '📝 Đăng Ký'],
+    REGISTRATION: [['OVERVIEW', '📈 Tổng Quan'], ['STOCKIN', '🏬 Kho Trung Tâm'], ['STOCKLOG', '🧾 Lịch Sử Nhập Kho'], ['PERIOD', '🗓️ Kỳ Đăng Ký'], ['REGISTER', '📝 Đăng Ký'],
       ['RECONCILE', '⚖️ Đối Soát & Phân Bổ'], ['RECEIVE', '📦 Xác Nhận Nhận Hàng'], ['CATALOG', '📋 Danh Mục']],
     STORE: [['ISSUED', '📋 Lịch Sử Cấp Phát'], ['HOLDING', '🧍 Đang Giữ'], ['RETURNED', '↩️ Hỏng / Thu Hồi'], ['TRANSFER', '🔁 Điều Chuyển']],
     MINE: [['MINE_GOT', '👕 Đã Nhận'], ['MINE_BACK', '↩️ Bị Thu Hồi'], ['MINE_LOST', '🗑️ Hỏng / Hủy / Mất']]
@@ -157,6 +157,7 @@ function setUniformSubTab(subTab) {
   if (subTab === 'REGISTRATION') {
     document.getElementById('uniformStockInWrap').classList.toggle('hidden', !canHc);
     document.getElementById('uniformRegPeriodWrap').classList.toggle('hidden', !canHc);
+    document.getElementById('uniformStockLogWrap').classList.toggle('hidden', !canHc);
     document.getElementById('uniformReconcileWrap').classList.toggle('hidden', !canHc);
     document.getElementById('uniformRegisterWrap').classList.toggle('hidden', !canRegisterUniformClient(currentUser));
     document.getElementById('uniformReceiveWrap').classList.toggle('hidden', !canStore);
@@ -2308,7 +2309,6 @@ function openUniformResolveDiscrepancy(id) {
 function renderUniformCentralStockTable() {
   renderUniformDiscrepancies();
   const tbody = document.getElementById('uniformCentralStockTableBody');
-  const historyBody = document.getElementById('uniformStockInHistoryBody');
   if (!tbody) return;
   const stock = computeUniformCentralStockClient();
   const rows = Array.from(stock.values()).sort((a, b) => a.name.localeCompare(b.name, 'vi') || a.size.localeCompare(b.size, 'vi'));
@@ -2323,20 +2323,45 @@ function renderUniformCentralStockTable() {
       <td class="border p-1.5 text-right font-bold ${r.available <= 0 ? 'text-red-600' : 'text-green-700'}">${r.available.toLocaleString('vi-VN')}</td>
     </tr>
   `).join('') : `<tr><td colspan="7" class="text-center p-4 text-gray-500 italic">Chưa nhập kho trung tâm mặt hàng nào.</td></tr>`;
-  if (historyBody) {
-    const histRows = sortByCreatedAtDesc(DB.uniformStockIns || []);
-    historyBody.innerHTML = histRows.length ? histRows.map(s => `
-      <tr>
-        <td class="border p-1.5">${escapeHtml(s.createdAt || '')}</td>
-        <td class="border p-1.5">${escapeHtml(s.name)}</td>
-        <td class="border p-1.5">${escapeHtml(s.size || '—')}</td>
-        <td class="border p-1.5 text-right ${s.qty < 0 ? 'text-red-700 font-bold' : ''}">${s.qty.toLocaleString('vi-VN')}</td>
-        <td class="border p-1.5">${escapeHtml(uniformStockInNote(s))}</td>
-        <td class="border p-1.5">${escapeHtml(s.creatorName || '')}</td>
-        <td class="border p-1.5 text-center">${currentUser.perms?.admin ? `<button type="button" data-op="deleteUniformStockInAction" data-arg0="${s.id}" class="text-red-600 hover:text-red-800 text-xs font-bold">🗑️</button>` : ''}</td>
-      </tr>
-    `).join('') : `<tr><td colspan="7" class="text-center p-3 text-gray-500 italic">Chưa có lịch sử nhập kho.</td></tr>`;
+  renderUniformStockLog();
+
+}
+// ===== Lịch sử nhập kho trung tâm (v33.67) =====
+// Một lần nhập = một file (cùng importId) hoặc một lần bấm Nhập Kho; ghi hao hụt cũng là một lần, số âm. Trả các lần đang khớp bộ lọc, mới nhất trước.
+let uniformLogOpen = null; // lần nhập đang mở chi tiết
+function uniformStockLogRows() {
+  const val = (id) => document.getElementById(id)?.value || '', from = val('uniformLogFrom'), to = val('uniformLogTo'), kind = val('uniformLogKind'), words = listFindNorm(val('uniformLogQ')).split(/\s+/).filter(Boolean), day = (d) => (d ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` : ''), by = new Map();
+  for (const s of sortByCreatedAtDesc(DB.uniformStockIns || [])) {
+    const at = parseVNDateTime(s.createdAt), d = day(at && !Number.isNaN(+at) ? at : null); if ((from && (!d || d < from)) || (to && (!d || d > to)) || (kind && (kind === 'LOSS') !== s.qty < 0)) continue;
+    if (!words.every(w => listFindNorm(`${s.name} ${s.size || ''} ${s.creatorName || ''} ${uniformStockInNote(s)}`).includes(w))) continue;
+    const key = s.importId ? `f${s.importId}` : `i${s.id}`; if (!by.has(key)) by.set(key, { key, at: s.createdAt, who: s.creatorName || s.creator || '', way: s.qty < 0 ? 'Hao hụt' : s.importId ? 'Nhập bằng file' : 'Nhập tay', items: [] }); by.get(key).items.push(s);
   }
+  return [...by.values()].map(b => ({ ...b, items: b.items.sort((x, y) => x.name.localeCompare(y.name, 'vi') || String(x.size || '').localeCompare(String(y.size || ''), 'vi', { numeric: true })), qty: b.items.reduce((t, x) => t + x.qty, 0) }));
+}
+function filterUniformStockLog() { resetListPage('uniformStockLog'); renderUniformStockLog(); }
+function toggleUniformStockLog(key) { uniformLogOpen = uniformLogOpen === key ? null : key; renderUniformStockLog(); }
+function renderUniformStockLog() {
+  const box = document.getElementById('uniformStockLogBody'); if (!box) return;
+  const list = uniformStockLogRows(), lines = list.flatMap(b => b.items), num = (n) => n.toLocaleString('vi-VN'), sum = (f) => lines.filter(f).reduce((t, x) => t + Math.abs(x.qty), 0), admin = currentUser.perms?.admin, td = 'border p-1.5';
+  box.innerHTML = `<p class="text-xs text-gray-700" role="status"><b>${list.filter(b => b.way !== 'Hao hụt').length}</b> lần nhập, tổng <b>${num(sum(x => x.qty > 0))}</b> sản phẩm. Hao hụt <b>${num(sum(x => x.qty < 0))}</b>.</p><div id="uniformStockLogTable" class="overflow-x-auto"></div>` + buildPaginationBoxHTML('uniformStockLog', 'renderUniformStockLog');
+  const page = paginateList('uniformStockLog', list, 'renderUniformStockLog', 'lần');
+  document.getElementById('uniformStockLogTable').innerHTML = `<table class="w-full border-collapse text-xs bg-white"><thead><tr class="bg-gray-100 text-left">${['Lúc', 'Cách Nhập', 'Người Nhập', 'Mặt Hàng', 'Tổng Số Lượng', 'Ghi Chú'].map((t, i) => `<th class="${td} ${i === 4 ? 'text-right' : ''}">${t}</th>`).join('')}</tr></thead><tbody>${page.map(b => {
+    const open = uniformLogOpen === b.key, one = b.items.length === 1 ? b.items[0] : null, notes = [...new Set(b.items.map(uniformStockInNote).filter(Boolean))];
+    return `<tr class="${open ? 'bg-teal-50' : ''}"><td class="${td} whitespace-nowrap">${escapeHtml(b.at || '')}</td><td class="${td}">${b.way}</td><td class="${td}">${escapeHtml(b.who)}</td><td class="${td}"><button type="button" data-op="toggleUniformStockLog" data-arg0="${escapeHtml(b.key)}" aria-expanded="${open}" class="text-teal-800 font-semibold text-left hover:underline">${open ? '▾' : '▸'} ${one ? escapeHtml(`${one.name} size ${one.size || '—'}`) : `${b.items.length} mặt hàng, size`}</button></td><td class="${td} text-right font-bold ${b.qty < 0 ? 'text-red-700' : 'text-emerald-800'}">${b.qty > 0 ? '+' : ''}${num(b.qty)}</td><td class="${td}">${escapeHtml(notes.slice(0, 2).join('; '))}${notes.length > 2 ? '…' : ''}</td></tr>`
+      + (open ? `<tr class="bg-teal-50"><td colspan="6" class="${td}"><table class="w-full border-collapse bg-white"><thead><tr class="text-left">${['Mặt Hàng', 'Size', 'Số Lượng', 'Ghi Chú', ...(admin ? [''] : [])].map(t => `<th class="${td}">${t}</th>`).join('')}</tr></thead><tbody>${b.items.map(s => `<tr><td class="${td}">${escapeHtml(s.name)}</td><td class="${td}">${escapeHtml(s.size || '—')}</td><td class="${td}">${num(s.qty)}</td><td class="${td}">${escapeHtml(uniformStockInNote(s))}</td>${admin ? `<td class="${td} text-center"><button type="button" data-op="deleteUniformStockInAction" data-arg0="${s.id}" aria-label="Xoá dòng ${escapeHtml(`${s.name} size ${s.size || ''}`)}" class="text-red-600 hover:text-red-800 font-bold">🗑️</button></td>` : ''}</tr>`).join('')}</tbody></table></td></tr>` : '');
+  }).join('') || `<tr><td colspan="6" class="text-center p-4 text-gray-600">${(DB.uniformStockIns || []).length ? 'Không có lần nhập nào khớp bộ lọc.' : 'Chưa có lần nhập kho nào.'}</td></tr>`}</tbody></table>`;
+}
+// Ba trang theo đúng bộ lọc: từng lần nhập, từng dòng, tổng theo mặt hàng.
+async function exportUniformStockLog() {
+  const list = uniformStockLogRows(); if (!list.length) return alert('Không có lần nhập nào để xuất.');
+  const lines = list.flatMap(b => b.items.map(s => ({ at: b.at, way: b.way, who: b.who, name: s.name, size: s.size, qty: s.qty, note: uniformStockInNote(s) }))), total = new Map();
+  for (const x of lines) { const k = `${x.name}|||${x.size || ''}`, t = total.get(k) || { name: x.name, size: x.size, times: 0, in: 0, lost: 0 }; if (x.qty > 0) { t.times++; t.in += x.qty; } else t.lost -= x.qty; total.set(k, t); }
+  const c = (header, key, width) => ({ header, key, width });
+  await downloadMultiSheetXlsxFromServer(`DongPhuc_LichSuNhapKho_${uniformFileDate()}.xlsx`, uniformPackSheets([
+    { sheetName: 'Các Lần Nhập', columns: [c('Lúc', 'at', 21), c('Cách Nhập', 'way', 16), c('Người Nhập', 'who', 26), c('Số Dòng', 'n', 10), c('Tổng Số Lượng', 'qty', 15)], rows: list.map(b => ({ ...b, n: b.items.length })) },
+    { sheetName: 'Chi Tiết', columns: [c('Lúc', 'at', 21), c('Cách Nhập', 'way', 16), c('Người Nhập', 'who', 26), c('Mặt Hàng', 'name', 34), c('Size', 'size', 9), c('Số Lượng', 'qty', 11), c('Ghi Chú', 'note', 40)], rows: lines },
+    { sheetName: 'Tổng Theo Mặt Hàng', columns: [c('Mặt Hàng', 'name', 34), c('Size', 'size', 9), c('Số Lần Nhập', 'times', 13), c('Đã Nhập', 'in', 11), c('Hao Hụt', 'lost', 11)], rows: [...total.values()].sort((a, b) => a.name.localeCompare(b.name, 'vi') || String(a.size || '').localeCompare(String(b.size || ''), 'vi', { numeric: true })) }
+  ]));
 }
 function deleteUniformStockInAction(id) {
   const s = (DB.uniformStockIns || []).find(x => x.id === id);

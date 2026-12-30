@@ -74,7 +74,7 @@
   function closeDialog() { dialog.innerHTML = ''; document.body.style.overflow = ''; lastFocus?.focus?.(); }
   function askConsent() {
     const p = st.policy;
-    openDialog(`<h2>Bảo vệ dữ liệu cá nhân</h2><div class="law" tabindex="0">${h(p.body)}</div><p class="ver">Văn bản số ${p.no}, áp dụng từ ${day(new Date(new Date(p.from).getTime() + 7 * 3600e3).toISOString())}</p>
+    openDialog(`<h2>${p.no ? 'Bảo vệ dữ liệu cá nhân' : 'Xác nhận trước khi gửi'}</h2>${p.no ? `<div class="law" tabindex="0">${h(p.body)}</div><p class="ver">Văn bản số ${p.no}, áp dụng từ ${day(new Date(new Date(p.from).getTime() + 7 * 3600e3).toISOString())}</p>` : ''}
     <label class="ck"><input type="checkbox" id="agree"><span>${h(p.agree)}</span></label><label class="ck"><input type="checkbox" id="keep"><span>${h(p.keep)}</span></label><p class="alert" id="sendErr" role="alert" hidden></p>
     <div class="bt"><button type="button" class="plain" data-do="back">Quay lại</button><button type="button" class="go" id="send" data-do="send" disabled>Đồng ý và gửi</button></div>`, 'Bảo vệ dữ liệu cá nhân');
   }

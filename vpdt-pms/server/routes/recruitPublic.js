@@ -32,9 +32,9 @@ const openForm = async (slug) => { const f = R.RESERVED_SLUG.has(slug) ? null : 
 
 router.get('/form/:slug', wrap('xem form', async (req, res) => {
   const f = await openForm(req.params.slug); if (!f) throw new HttpError(404, 'Không tìm thấy trang ứng tuyển này. Vui lòng kiểm tra lại đường link.');
-  const policy = await S.activePolicy();
-  if (!R.isAccepting(f) || !policy) return res.json({ closed: true, form: { name: f.name, color: f.color, title: f.title } });
-  res.json({ form: R.publicForm(f), policy: { no: policy.no, body: policy.body, agree: policy.agree, keep: policy.keep, from: policy.appliedAt } });
+  const [policy, { requirePolicy }] = await Promise.all([S.activePolicy(), S.config()]);
+  if (!R.isAccepting(f) || (requirePolicy && !policy)) return res.json({ closed: true, form: { name: f.name, color: f.color, title: f.title } });
+  res.json({ form: R.publicForm(f), policy: policy ? { no: policy.no, body: policy.body, agree: policy.agree, keep: policy.keep, from: policy.appliedAt } : R.SHORT_CONSENT });
 }));
 router.get('/form/:slug/hero', async (req, res) => {
   try {
@@ -64,9 +64,9 @@ const flat = (answers) => ({ name: answers.name, phone: answers.phone });
 router.post('/form/:slug/apply', limit(10, 400, 'Mạng này vừa gửi quá nhiều hồ sơ. Vui lòng thử lại sau ít phút.'), wrap('nhận hồ sơ', async (req, res) => {
   try {
     // Kiểm form, hạn mức và chỗ trống trên đĩa trước khi nhận file.
-    const [f, policy] = await Promise.all([openForm(req.params.slug), S.activePolicy()]);
+    const [f, policy, { requirePolicy }] = await Promise.all([openForm(req.params.slug), S.activePolicy(), S.config()]);
     if (!f) throw new HttpError(404, 'Không tìm thấy trang ứng tuyển này');
-    if (!R.isAccepting(f) || !policy) throw new HttpError(409, 'Đợt tuyển này vừa kết thúc nhận hồ sơ');
+    if (!R.isAccepting(f) || (requirePolicy && !policy)) throw new HttpError(409, 'Đợt tuyển này vừa kết thúc nhận hồ sơ');
     // Hỏi mã kiểm tra trước rồi mới đếm: lần bị hỏi mã không tính vào trần. Trần để rộng cho ngày hội tuyển dụng dùng chung một mạng.
     const mine = `recruit-apply:${netOf(req)}`, all = 'recruit-apply'; if (Number(await peekToken(mine)) >= 10 || Number(await peekToken(all)) >= 300) await askHuman(req);
     const [n] = await Promise.all([bumpToken(mine, 10 * MIN), bumpToken(all, 60 * MIN)]); if (n > 150) throw new HttpError(429, 'Mạng này vừa gửi quá nhiều hồ sơ. Vui lòng thử lại sau ít phút.');
@@ -76,14 +76,14 @@ router.post('/form/:slug/apply', limit(10, 400, 'Mạng này vừa gửi quá nh
     const fields = R.fieldsOf(f), answers = R.cleanAnswers(fields, b.answers, mode);
     if (mode === 'cv' && !req.file) throw Object.assign(new HttpError(400, 'Vui lòng chọn file CV'), { fields: { cv: 'Vui lòng chọn file CV' } });
     if (b.agree !== true) throw new HttpError(400, 'Bạn cần đồng ý với nội dung bảo vệ dữ liệu cá nhân');
-    if (Number(b.policyNo) !== policy.no) throw new HttpError(409, 'Nội dung bảo vệ dữ liệu cá nhân vừa được cập nhật. Vui lòng tải lại trang để đọc bản mới.');
+    if (Number(b.policyNo || 0) !== (policy?.no || 0)) throw new HttpError(409, 'Nội dung bảo vệ dữ liệu cá nhân vừa được cập nhật. Vui lòng tải lại trang để đọc bản mới.');
     if (b.website) { drop(req); return res.json({ code: 'UV-0000-0000-0000' }); } // ô bẫy: chỉ máy mới điền
     if (await bumpToken(`recruit-phone:${keyOf(answers.phone)}`, DAY) > 10) await askHuman(req); // không chặn hẳn: người lạ có thể gửi bằng số của người khác
     const cv = mode === 'cv' ? await readCv(req) : null; if (!cv) drop(req);
     const { secret, ...lock } = R.newSecret(), at = S.now(), keep = b.keep === true;
     const app = await store.tx(async (t) => {
       const code = await S.numbered(t, 'UV');
-      const a = { code, ref: String(f.id), ...lock, formId: f.id, formName: f.name, mode, status: 'NEW', createdAt: at, ...flat(answers), answers, fields: fields.filter(x => mode !== 'cv' || x.cv).map(({ id, label, type }) => ({ id, label, type })), cv, keepForOther: keep, policyNo: policy.no, note: '', log: [] };
+      const a = { code, ref: String(f.id), ...lock, formId: f.id, formName: f.name, mode, status: 'NEW', createdAt: at, ...flat(answers), answers, fields: fields.filter(x => mode !== 'cv' || x.cv).map(({ id, label, type }) => ({ id, label, type })), cv, keepForOther: keep, policyNo: policy?.no || null, note: '', log: [] };
       const who = { ip: req.ip, ua: req.get('user-agent') || '', policy }, c = await S.addConsent(t, a, 'APPLY', { ...who, checks: { agree: true, keep } });
       if (keep) await S.addConsent(t, a, 'KEEP', { ...who, checks: { keep: true } });
       a.consentCode = c.code; return t.insert('application', a);
