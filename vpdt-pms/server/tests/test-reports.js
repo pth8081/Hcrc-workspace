@@ -200,6 +200,25 @@ async function main() {
       assertEqual(body.rows.length, 2, 'export should contain the 2 APPROVED contracts still active from the filter above');
     });
 
+    await run('Tra Cứu Chi Tiết ghi ngày/tháng/năm; lọc, tìm theo ngày đang hiện; mã và chữ khác giữ nguyên; Excel giống bảng', async () => {
+      const out = await page.evaluate(() => {
+        const f = (key, v, type = 'text') => formatReportDetailValue({ key, type }, v), keep = [reportDetailContext, reportDetailSelectedCols.zz, reportDetailFilterValues.zz, window.downloadXlsxFromServer];
+        const one = [f('deadline', '2027-02-06'), f('month', '2026-12'), f('startTime', '2026-12-10T08:30'), f('pinnedAt', '2026-12-28T18:05:09.123Z'), f('code', '2026-12-01'), f('docCode', '2026-12'), f('title', '2026-12'), f('createdAt', '08:00:00 10/12/2026'), f('note', '2026-13-40'), f('note', 'Hạn 2026-12-01'), f('month', 'Tết 2027'), f('pinned', true), f('slots', 1200, 'number'), f('deadline', '')];
+        const records = [{ id: 1, title: 'A', deadline: '2027-02-06', month: '2026-12', pinnedAt: '2026-12-28T18:05:09.123Z' }, { id: 2, title: 'B', deadline: '2027-03-01', month: '2026-12', pinnedAt: '2026-12-28T02:00:00.000Z' }, { id: 3, title: 'C', deadline: '', month: '2027-01', pinnedAt: null }];
+        const columns = buildReportDetailColumns('zz', records, {}), by = (k) => columns.find(c => c.key === k), hit = (k, v) => applyReportDetailFilters(records, columns, { [k]: v }).map(r => r.title).join('');
+        reportDetailContext = { moduleKey: 'zz', records, columns, config: { title: 'Thử' } }; reportDetailSelectedCols.zz = ['title', 'deadline', 'month', 'pinnedAt']; reportDetailFilterValues.zz = {};
+        let xlsx = null; downloadXlsxFromServer = (n, sheet, c, rows) => { xlsx = rows; }; exportReportDetailExcel('zz');
+        const res = { one, types: ['deadline', 'month', 'pinnedAt'].map(k => by(k).type), opts: by('month').options, html: buildReportDetailResultsHTML('zz'), preview: buildReportPreviewDocumentHTML('zz').html, xlsx: xlsx[0],
+          hits: [hit('month', '2026-12'), hit('deadline', '06/02/2027'), hit('pinnedAt', { from: '2026-12-29', to: '2026-12-29' }), applyReportDetailFilters(records, [{ key: 'deadline', type: 'text', getValue: r => r.deadline }], { deadline: '06/02/2027' }).length, applyReportDetailFilters(records, [{ key: 'deadline', type: 'text', getValue: r => r.deadline }], { deadline: '2027-02' }).length] };
+        [reportDetailContext, reportDetailSelectedCols.zz, reportDetailFilterValues.zz, downloadXlsxFromServer] = keep; return res;
+      });
+      assertEqual(out.one.join('|'), '06/02/2027|12/2026|10/12/2026 08:30|29/12/2026 01:05|2026-12-01|2026-12|2026-12|08:00:00 10/12/2026|2026-13-40|Hạn 2026-12-01|Tết 2027|Có|1.200|', 'giá trị');
+      assertEqual(out.types.join(), 'text,select,date', 'kiểu cột'); assertEqual(JSON.stringify(out.opts), '[["2026-12","12/2026"],["2027-01","01/2027"]]', 'ô lọc');
+      for (const h of [out.html, out.preview]) assert(h.includes('06/02/2027') && h.includes('29/12/2026 01:05') && !/2027-02|2026-12/.test(h), h.slice(0, 800));
+      assertEqual([out.xlsx.deadline, out.xlsx.month, out.xlsx.pinnedAt].join('|'), '06/02/2027|12/2026|29/12/2026 01:05', 'Excel'); assertEqual(out.hits.join('|'), 'AB|A|A|1|1', 'lọc');
+    });
+
+
     await run('Excel export (Tổng Hợp summary) sends the full administrative metrics sheet', async () => {
       await page.evaluate(() => { selectReportsNavL1('SUMMARY'); window.__xlsxExports.length = 0; });
       await page.evaluate(() => exportReportsSummaryExcel());

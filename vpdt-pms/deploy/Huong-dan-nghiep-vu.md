@@ -15836,6 +15836,13 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.58 — Báo Cáo ghi ngày theo ngày/tháng/năm
+
+- **Báo Cáo → Tra Cứu Chi Tiết**: ngày ở mọi báo cáo ghi dạng 06/02/2027, có giờ thì 06/02/2027 08:30, đợt hoặc tháng thì 12/2026. Áp dụng cho bảng kết quả, ô lọc chọn từ danh sách, bản xem trước, bản in và file Excel.
+- Mốc giờ hệ thống ghi theo giờ quốc tế nay hiện giờ Việt Nam, bộ lọc từ ngày đến ngày cũng tính theo ngày đang hiện trên bảng.
+- Ô tìm chữ nhận cả hai cách gõ: 06/02/2027 hoặc 2027-02-06.
+- **Triển khai**: copy code, `pm2 restart`. Không cần SQL mới, không đổi `.env`.
+
 ## v33.57 — Tin tuyển dụng hiện ngày đăng
 
 - **Thẻ tin tuyển dụng** ghi thêm ngày đăng cạnh tên người đăng, kể cả tin đã đăng từ trước. Sửa tin sau đó không đổi ngày đăng.
