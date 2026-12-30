@@ -999,6 +999,13 @@ function isRecruitmentJobExpiringSoon(j) {
   const msPerDay = 24 * 60 * 60 * 1000;
   return (deadlineMs - Date.now()) <= RECRUITMENT_JOB_EXPIRING_SOON_DAYS * msPerDay;
 }
+// 2027-02-06 -> 06/02/2027; 2026-12 -> 12/2026; chữ khác giữ nguyên.
+function recruitmentDateText(v) { return /^\d{4}-\d{2}(-\d{2})?$/.test(v || '') ? String(v).split('-').reverse().join('/') : v || ''; }
+// Ngày đăng: createdAt do máy chủ ghi, có bản để giờ trước ngày. Tin cũ chưa có createdAt thì lấy theo mã tin (mã là thời điểm tạo).
+function recruitmentPostedDay(j) {
+  const m = /(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(String(j.createdAt || '')); if (m) return `${m[1].padStart(2, '0')}/${m[2].padStart(2, '0')}/${m[3]}`;
+  const id = Number(j.id); if (!(id > 1.5e12 && id < 4e12)) return ''; return recruitmentDateText(new Date(id + 7 * 3600e3).toISOString().slice(0, 10));
+}
 function recruitmentJobStatusBadgeHTML(j) {
   if (j.status === 'FILLED') return `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700">Đã tuyển đủ</span>`;
   if (j.status === 'CLOSED') return `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-gray-200 text-gray-600">Đã đóng tuyển dụng</span>`;
@@ -1178,7 +1185,7 @@ function populateRecruitmentJobsMonthFilter() {
   if (!sel) return;
   const current = sel.value;
   const months = [...new Set((DB.recruitmentJobs || []).map(j => j.month).filter(Boolean))].sort().reverse();
-  sel.innerHTML = '<option value="">-- Tất cả đợt --</option>' + months.map(m => `<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`).join('');
+  sel.innerHTML = '<option value="">-- Tất cả đợt --</option>' + months.map(m => `<option value="${escapeHtml(m)}">${escapeHtml(recruitmentDateText(m))}</option>`).join('');
   if (months.includes(current)) sel.value = current;
 }
 
@@ -1317,13 +1324,13 @@ function renderRecruitmentJobs() {
       ['Thu nhập', j.income || 'Thoả thuận'],
       ['Địa chỉ', addressText || '—'],
       ['Số lượng', j.slots > 0 ? `${j.slots} người` : 'Không giới hạn'],
-      ['Thời hạn', j.deadline || 'Không thời hạn'],
+      ['Thời hạn', recruitmentDateText(j.deadline) || 'Không thời hạn'],
       ['Liên hệ', j.contactInfo || '—']
     ];
     // Thời Gian Làm Việc (10/2026) — chỉ thêm dòng khi có nhập, tránh dư dòng "—" cho dữ liệu cũ trước
     // khi có field này (khớp cách currentHTML xử lý j.month ngay dưới).
     if (j.workTime) fieldRows.push(['Thời gian LV', j.workTime]);
-    if (j.month) fieldRows.push(['Đợt tuyển', j.month]);
+    if (j.month) fieldRows.push(['Đợt tuyển', recruitmentDateText(j.month)]);
     const fieldsHTML = fieldRows.map(([label, value]) => `
             <div class="rj-field flex gap-1.5 text-xs">
               <dt class="rj-field-label text-gray-500 w-20 flex-shrink-0">${escapeHtml(label)}</dt>
@@ -1358,7 +1365,7 @@ function renderRecruitmentJobs() {
           ${j.requirements ? `<div class="text-xs"><div class="font-semibold text-gray-600">Yêu cầu ứng viên</div><p class="text-gray-700 whitespace-pre-wrap">${escapeHtml(j.requirements)}</p></div>` : ''}
         </div>
         <button type="button" data-op="toggleRecruitmentJobDetail" data-arg0="${Number(j.id)}" data-arg-event="1" class="text-xs font-bold text-amber-700 hover:underline">${detailOpen ? 'Thu gọn ▴' : 'Xem chi tiết ▾'}</button>` : ''}
-        <p class="text-[11px] text-gray-400">Đăng bởi ${escapeHtml(j.creatorName || j.creator)} · ${referralCount} lượt giới thiệu</p>
+        <p class="text-[11px] text-gray-400">Đăng bởi ${escapeHtml(j.creatorName || j.creator)}${recruitmentPostedDay(j) ? ` · ${escapeHtml(recruitmentPostedDay(j))}` : ''} · ${referralCount} lượt giới thiệu</p>
         ${suggestFilledHTML}
         <div class="flex gap-2 pt-1 flex-wrap">
           ${isOpen ? `<button data-op="openRecruitmentReferModal" data-arg0="${j.id}" class="bg-amber-600 hover:bg-amber-700 text-white px-3 py-1 rounded text-xs font-bold">🙋 Giới Thiệu Ứng Viên</button>` : ''}
