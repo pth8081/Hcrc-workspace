@@ -52,22 +52,21 @@ async function bulkSetShelfLocationLocked(idSet, locked, user, canManageFn) {
   return withAppLock('kiemke_shelf_locations_bulk_lock', async () => {
     const all = await getAllForCollection('kiemKeShelfLocations');
     const changed = [];
-    all.forEach((loc) => {
-      if (!idSet.has(loc.id)) return;
-      if (!canManageFn(user, loc.dept)) {
-        throw new HttpError(403, `Quầy kệ "${loc.code}" không thuộc phạm vi siêu thị bạn được phép Khoá/Mở Khoá`);
-      }
+    const setLock = (loc) => {
       loc.kiemKeLocked = locked;
       if (locked) {
         loc.kiemKeLockedBy = user.username; loc.kiemKeLockedByName = user.name || user.username; loc.kiemKeLockedAt = new Date().toISOString();
       } else {
         delete loc.kiemKeLockedBy; delete loc.kiemKeLockedByName; delete loc.kiemKeLockedAt;
       }
-      changed.push(loc);
-    });
-    for (const loc of changed) {
-      await withLockedRecordForCollection('kiemKeShelfLocations', loc.id, () => loc);
+      return loc;
+    };
+    const picked = all.filter(loc => idSet.has(loc.id));
+    for (const loc of picked) {
+      if (!canManageFn(user, loc.dept)) throw new HttpError(403, `Quầy kệ "${loc.code}" không thuộc phạm vi siêu thị bạn được phép Khoá/Mở Khoá`);
     }
+    // Sửa trên bản ghi vừa đọc lại, không ghi đè cả bản ghi đọc từ đầu lượt (siêu thị có thể vừa đổi tên, v33.72).
+    for (const loc of picked) changed.push(await withLockedRecordForCollection('kiemKeShelfLocations', loc.id, setLock));
     return changed;
   });
 }

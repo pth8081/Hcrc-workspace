@@ -1650,39 +1650,81 @@ async function getAllForCollection(collection) {
 // được vì đây là thao tác ADMIN, không thường xuyên, không cần tối ưu tương tranh cao như các route
 // nghiệp vụ hàng ngày khác.
 // opts.where { col, value }: chỉ đọc + khoá các dòng khớp cột này (bảng quá lớn để đọc hết).
+// opts.also: các collection khác cùng đổi trong MỘT giao dịch (bảng riêng, cùng mutateFn). opts.onlyCol: mutateFn chỉ đổi đúng một cột trích xuất này.
+// opts.lock: tên khoá (hoặc mảng) mà luồng ghi thường ngày của collection đó đang dùng, để hai bên không ghi đè nhau (v33.72).
+// opts.batch (kèm where, dbo.* lớn đang được ghi liên tục, ví dụ StocktakeCounts): mỗi lô một giao dịch ngắn, chỉ khoá các dòng trong lô. Lỗi giữa chừng thì
+// các lô trước đã đổi, chạy lại sẽ đổi nốt. Chỉ cập nhật Payload và đúng cột where.col.
+// Ghi nhiều dòng trong một câu lệnh: next = [{ id, to }], chỉ Payload và cột colName đổi. Tối đa 600 tham số cho 200 dòng (SQL Server cho phép 2.100).
+async function writeRenamed(tx, table, col, colName, next) {
+  for (let at = 0; at < next.length; at += 200) {
+    const part = next.slice(at, at + 200), write = new sql.Request(tx);
+    part.forEach(({ id, to }, i) => { write.input(`i${i}`, sql.BigInt, id); write.input(`p${i}`, sql.NVarChar(sql.MAX), JSON.stringify(to)); write.input(`c${i}`, col.sqlType(), col.extract(to)); });
+    await write.query(`UPDATE t SET t.Payload = v.Payload, t.${colName} = v.NewValue FROM ${table} AS t INNER JOIN (VALUES ${part.map((_, i) => `(@i${i}, @p${i}, @c${i})`).join(', ')}) AS v(Id, Payload, NewValue) ON t.Id = v.Id`);
+  }
+}
+async function renameInBatches(collection, mutateFn, { where, batch }) {
+  const cfg = DEDICATED_TABLES[collection], table = dedicatedTableName(collection), col = cfg.columns[where.col], pool = await getPool();
+  let changed = 0, names = [where.value];
+  // where.match: tên có thể lệch khoảng trắng, dạng Unicode mà mắt không thấy, nên lấy đúng các cách viết đang có trong bảng.
+  if (where.match) names = (await pool.request().query(`SELECT DISTINCT ${where.col} AS V FROM ${table}`)).recordset.map(r => r.V).filter(v => v && where.match(v));
+  for (const name of names) { let last = 0; for (;;) {
+    const tx = new sql.Transaction(pool); await tx.begin();
+    try {
+      const read = new sql.Request(tx); read.input('whereValue', col.sqlType(), name); read.input('last', sql.BigInt, last); read.input('take', sql.Int, batch);
+      const rows = (await read.query(`SELECT TOP (@take) Id, Payload, NULL AS Code FROM ${table} WITH (UPDLOCK, ROWLOCK) WHERE ${where.col} = @whereValue AND Id > @last ORDER BY Id`)).recordset;
+      const next = rows.map(r => { const item = toRecord(r), to = mutateFn(item); return to === item ? null : { id: r.Id, to }; }).filter(Boolean);
+      await writeRenamed(tx, table, col, where.col, next);
+      await tx.commit(); changed += next.length;
+      if (rows.length < batch) break; last = rows[rows.length - 1].Id; // đi theo Id nên không đọc lại dòng cũ, kể cả khi tên mới chỉ khác chữ hoa, thường
+    } catch (err) { await tx.rollback().catch(() => {}); if (changed) invalidateCollectionCache(collection); throw err; }
+  } }
+  if (changed) invalidateCollectionCache(collection);
+  return changed;
+}
+async function renameDedicatedInTx(tx, collection, mutateFn, opts) {
+  const cfg = DEDICATED_TABLES[collection];
+  const table = dedicatedTableName(collection);
+  const readReq = new sql.Request(tx);
+  if (opts.where) readReq.input('whereValue', sql.NVarChar(100), opts.where.value);
+  const readResult = await readReq.query(`SELECT Id, Payload, ${cfg.hasCode ? 'Code' : 'NULL AS Code'} FROM ${table} WITH (UPDLOCK, HOLDLOCK)${opts.where ? ` WHERE ${opts.where.col} = @whereValue` : ''}`);
+  if (opts.onlyCol) { // chỉ cột này đổi: ghi gộp để giữ khoá ngắn nhất
+    const next = readResult.recordset.map(r => { const item = toRecord(r), to = mutateFn(item); return to === item ? null : { id: r.Id, to }; }).filter(Boolean);
+    await writeRenamed(tx, table, cfg.columns[opts.onlyCol], opts.onlyCol, next); return next.length;
+  }
+  let changedCount = 0;
+  for (const row of readResult.recordset) {
+    const item = toRecord(row);
+    const updated = mutateFn(item);
+    if (updated === item) continue;
+    changedCount++;
+    const writeReq = new sql.Request(tx);
+    writeReq.input('id', sql.BigInt, row.Id);
+    writeReq.input('payload', sql.NVarChar(sql.MAX), JSON.stringify(updated));
+    const setClauses = ['Payload = @payload'];
+    if (cfg.hasCode) {
+      writeReq.input('code', sql.NVarChar(100), updated.code || row.Code || null);
+      setClauses.push('Code = @code');
+    }
+    for (const { col, param } of bindExtractedColumns(writeReq, cfg, updated)) {
+      setClauses.push(`${col} = @${param}`);
+    }
+    await writeReq.query(`UPDATE ${table} SET ${setClauses.join(', ')} WHERE Id = @id`);
+  }
+  return changedCount;
+}
 async function renameFieldValueInCollection(collection, mutateFn, opts = {}) {
+  if (opts.lock) return withAppLock(opts.lock, () => renameFieldValueInCollection(collection, mutateFn, { ...opts, lock: undefined }), { timeoutMs: 10000 }); // dưới requestTimeout của db.js để ra đúng lỗi 409
+  if (opts.batch && opts.where && DEDICATED_TABLES[collection]) return renameInBatches(collection, mutateFn, opts);
   if (DEDICATED_TABLES[collection]) {
-    const cfg = DEDICATED_TABLES[collection];
-    const table = dedicatedTableName(collection);
     const pool = await getPool();
     const tx = new sql.Transaction(pool);
     await tx.begin();
     try {
-      const readReq = new sql.Request(tx);
-      if (opts.where) readReq.input('whereValue', sql.NVarChar(100), opts.where.value);
-      const readResult = await readReq.query(`SELECT Id, Payload, ${cfg.hasCode ? 'Code' : 'NULL AS Code'} FROM ${table} WITH (UPDLOCK, HOLDLOCK)${opts.where ? ` WHERE ${opts.where.col} = @whereValue` : ''}`);
-      let changedCount = 0;
-      for (const row of readResult.recordset) {
-        const item = toRecord(row);
-        const updated = mutateFn(item);
-        if (updated === item) continue;
-        changedCount++;
-        const writeReq = new sql.Request(tx);
-        writeReq.input('id', sql.BigInt, row.Id);
-        writeReq.input('payload', sql.NVarChar(sql.MAX), JSON.stringify(updated));
-        const setClauses = ['Payload = @payload'];
-        if (cfg.hasCode) {
-          writeReq.input('code', sql.NVarChar(100), updated.code || row.Code || null);
-          setClauses.push('Code = @code');
-        }
-        for (const { col, param } of bindExtractedColumns(writeReq, cfg, updated)) {
-          setClauses.push(`${col} = @${param}`);
-        }
-        await writeReq.query(`UPDATE ${table} SET ${setClauses.join(', ')} WHERE Id = @id`);
-      }
+      const all = [collection, ...(opts.also || [])], counts = [];
+      for (const name of all) counts.push(await renameDedicatedInTx(tx, name, mutateFn, opts));
       await tx.commit();
-      if (changedCount) invalidateCollectionCache(collection);
-      return changedCount;
+      all.forEach((name, i) => { if (counts[i]) invalidateCollectionCache(name); });
+      return counts.reduce((a, b) => a + b, 0);
     } catch (err) {
       await tx.rollback().catch(() => {});
       throw err;

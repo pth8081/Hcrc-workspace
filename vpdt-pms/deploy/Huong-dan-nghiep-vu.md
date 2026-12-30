@@ -15836,6 +15836,16 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.72 — Đổi tên siêu thị: dữ liệu Kiểm Kê đổi theo
+
+- Đổi tên siêu thị thì kỳ kiểm kê, quầy kệ, phân quyền quét, xác nhận và số đếm đổi theo tên mới. Trước đây các phần này giữ tên cũ nên siêu thị không thấy kỳ cũ, giám đốc không đóng được kỳ, kỳ mới không quét được, tồn kho lúc chốt bị trống.
+- Quầy kệ, kỳ và phân quyền đổi cùng một lúc; số đếm đổi theo từng lô nhỏ, để hạn chế ảnh hưởng người đang quét. Kiểm Kê bận hoặc lỗi thì hệ thống tự thử lại; vẫn không được thì các phần khác vẫn đổi xong và màn hình báo quản trị lệnh cần chạy. Vẫn nên đổi tên lúc không có kỳ đang kiểm; người đang mở màn hình thì tải lại trang sau khi đổi tên.
+- **Siêu thị đã đổi tên trước bản này**: chạy trong thư mục `server/`, **sao lưu CSDL trước khi ghi** (lệnh này không có hoàn tác)
+  - `node scripts/fix-stocktake-old-store-names.js` — chỉ đọc, liệt kê tên cũ và gợi ý tên mới.
+  - Thêm `--from 'Tên cũ' --to 'Tên mới'` để xem trước, thêm tiếp `--confirm` để ghi. Xong thì `pm2 restart`.
+  - Hai tên có quầy kệ trùng mã, phân quyền trùng người và kệ, hoặc cùng có kỳ chưa đóng thì lệnh dừng và báo ra, không gộp.
+- **Triển khai**: chép code, `pm2 restart`. Không SQL, không `.env`.
+
 ## v33.71 — Đổi tên siêu thị: phiếu đăng ký, phân bổ đồng phục đổi theo
 
 - Đổi tên siêu thị (hoặc phòng ban) ở danh mục thì phiếu đăng ký, phân bổ đồng phục và phần chốt "Không Phân Bổ Thêm" đổi theo tên mới. Trước đây phiếu giữ tên cũ nên siêu thị không thấy phiếu cũ, tổng quan tách thành hai dòng. Số lượng, người ký, ngày giờ trên phiếu giữ nguyên.

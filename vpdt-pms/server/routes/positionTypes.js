@@ -172,9 +172,9 @@ router.post('/:key/locations/rename', async (req, res) => {
       if (locations.includes(newValue)) throw new HttpError(400, `"${newValue}" đã có trong danh sách địa điểm của "${t.label}"`);
       return arr.map(x => (x.key === key ? { ...x, locations: locations.map(v => (v === oldValue ? newValue : v)) } : x));
     });
-    await cascadeStoreRename(oldValue, newValue);
+    const warnings = (await cascadeStoreRename(oldValue, newValue))?.warnings || [];
     logPositionTypeAction(req, 'POSITION_TYPE_LOCATION_RENAME', key, `Vị Trí Làm Việc "${key}": đổi tên địa điểm "${oldValue}" → "${newValue}"`);
-    res.json({ ok: true, positionTypes: updated });
+    res.json({ ok: true, positionTypes: updated, ...(warnings.length && { warnings }) });
   } catch (err) {
     if (err instanceof HttpError) return res.status(err.status).json({ error: err.message });
     sendCatchError(res, err, 'POST /api/admin/position-types/:key/locations/rename');

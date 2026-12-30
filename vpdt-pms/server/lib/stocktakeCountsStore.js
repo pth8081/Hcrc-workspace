@@ -113,6 +113,9 @@ async function deleteCountRowById(id, checkFn, actor) {
 // thì bỏ qua ngay). KHÁC migrateLegacyInventorySnapshot(): KHÔNG xoá key AppData "stocktakeCounts" cũ sau
 // khi di trú xong (dữ liệu nghiệp vụ người dùng nhập tay, không phải cache có thể đồng bộ lại nếu mất —
 // giữ lại làm bản sao lưu, code từ nay không còn đọc/ghi key cũ này nữa nên để nguyên không ảnh hưởng gì).
+// Số dòng đếm theo từng tên siêu thị đang có trong bảng: [{ dept, n }] (v33.72). Không tải nội dung, bảng rất lớn.
+async function countRowsByDept() { return (await (await getPool()).request().query('SELECT Dept AS dept, COUNT(*) AS n FROM dbo.StocktakeCounts GROUP BY Dept')).recordset; }
+
 async function migrateLegacyStocktakeCounts() {
   const pool = await getPool();
 
@@ -160,5 +163,5 @@ async function migrateLegacyStocktakeCounts() {
 
 module.exports = {
   getCountsForSession, getCountsForShelf, getCountsForSessions, getCountById, getSessionIdsWithCounts,
-  upsertScanCountRow, editCountValueRow, deleteCountRowById, migrateLegacyStocktakeCounts
+  upsertScanCountRow, editCountValueRow, deleteCountRowById, countRowsByDept, migrateLegacyStocktakeCounts
 };

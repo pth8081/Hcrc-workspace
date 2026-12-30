@@ -740,6 +740,8 @@ async function cascadeStoreRename(oldValue, newValue) {
     const { renameDepartmentRefInAllVersions } = require('./orgChart'); // require trễ — tránh vòng lặp require
     return renameDepartmentRefInAllVersions(list, oldValue, newValue);
   });
+  // Kiểm Kê làm sau cùng và không ném lỗi (v33.72): đang có người quét nên có thể phải chờ khoá, không được làm dở dang các phần trên.
+  return { warnings: await require('./stocktakeRename').renameStoreInStocktake(oldValue, newValue) };
 }
 
 // jobTitleGradeDefaults ({jobTitle,jobGrade}[], UNIQUE theo jobTitle — "Chức Danh ↔ Cấp Bậc", gợi ý
@@ -857,7 +859,7 @@ async function renameAbbrMapKey(appDataKey, oldValue, newValue) {
 // posType, xem chú thích cascadeStoreRename() ở trên) nên tái dùng NGUYÊN cascadeStoreRename(), chỉ thêm
 // bước dời key deptAbbrs (Siêu Thị không có "viết tắt" riêng nên cascadeStoreRename() không cần bước này).
 async function cascadeDeptRename(oldValue, newValue) {
-  await cascadeStoreRename(oldValue, newValue);
+  const result = await cascadeStoreRename(oldValue, newValue);
   await renameAbbrMapKey('deptAbbrs', oldValue, newValue);
   // deptCodeMap: LỖI ĐÃ VÁ (re-audit lần 5, mức TB — "deptCodeMap + jobTitleGradeDefaults không
   // cascade"). Object {<tên bộ phận> -> <mã bộ phận>} do ensureDeptCode() tự quản lý (lib/employeeProfile.js,
@@ -876,6 +878,7 @@ async function cascadeDeptRename(oldValue, newValue) {
   )));
   // Nhóm làm thứ 7 (Công & Phép) lưu phòng ban theo tên.
   await withLockedAppDataValue('attendanceHoConfig', (cfg) => (!cfg?.saturdayGroups ? cfg : { ...cfg, saturdayGroups: cfg.saturdayGroups.map(g => ((g.depts || []).includes(oldValue) ? { ...g, depts: g.depts.map(d => (d === oldValue ? newValue : d)) } : g)) }));
+  return result;
 }
 
 // cats (Phân Loại Tài Liệu): PHẠM VI HẸP hơn nhiều so với depts/stores — chỉ 1 collection (docs.cat,
@@ -1083,11 +1086,12 @@ const CATALOG_HANDLERS = {
 };
 
 // oldValue/newValue: chuỗi đã trim, khác rỗng, khác nhau (validate ở route trước khi gọi tới đây).
-async function renameCatalogEntry(catalogKey, oldValue, newValue) {
+// onWarning(câu): phần dữ liệu chưa đổi được, cần quản trị xử lý thêm.
+async function renameCatalogEntry(catalogKey, oldValue, newValue, onWarning = () => {}) {
   const handler = CATALOG_HANDLERS[catalogKey];
   if (!handler) throw new HttpError(400, `Danh mục không hợp lệ: ${catalogKey}`);
   const updatedCatalog = await handler.renameInCatalog(oldValue, newValue);
-  await handler.cascade(oldValue, newValue);
+  ((await handler.cascade(oldValue, newValue))?.warnings || []).forEach(w => onWarning(w));
   return updatedCatalog;
 }
 
