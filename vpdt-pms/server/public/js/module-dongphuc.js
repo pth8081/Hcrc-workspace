@@ -515,7 +515,7 @@ async function submitUniformIssuance() {
 // Badge trạng thái xác nhận đã nhận (yêu cầu mới) — dùng chung cho bảng lịch sử VÀ bảng đang giữ.
 function uniformAckBadgeHTML(item) {
   return item.ackStatus === 'ACKNOWLEDGED'
-    ? `<span class="inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700 whitespace-nowrap">✅ Đã xác nhận</span>`
+    ? `<span class="inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700 whitespace-nowrap">${item.selfConfirmed ? '✅ Giám đốc xác nhận' : '✅ Đã xác nhận'}</span>`
     : `<span class="inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-700 whitespace-nowrap">⏳ Chờ xác nhận</span>`;
 }
 
@@ -917,8 +917,15 @@ function showUniformAdjEmpForm(isDamage) {
   const btn = document.getElementById('btnUniformAdjEmpSubmit');
   btn.textContent = isDamage ? 'Báo Hỏng / Hủy' : 'Thu Hồi';
   btn.className = `text-white px-5 py-2 rounded text-xs font-bold ${isDamage ? 'bg-rose-600 hover:bg-rose-700' : 'bg-orange-600 hover:bg-orange-700'}`;
+  renderUniformAdjEmpSelf();
 }
 
+// Ô "Giám đốc tự xác nhận": thu hồi thì luôn có; báo hỏng, hủy, mất chỉ khi tài khoản nhân viên đã khoá (máy chủ kiểm lại). Đã khoá thì tích sẵn.
+function renderUniformAdjEmpSelf() {
+  const username = document.getElementById('uniformAdjEmpEmployeeUsername').value, u = (DB.users || []).find(x => x.username === username), gone = !!username && (!u || u.active === false), recall = document.querySelector('input[name="uniformAdjEmpOutcome"]:checked')?.value === 'TON', show = !!username && (recall || gone);
+  document.getElementById('uniformAdjEmpSelfWrap').classList.toggle('hidden', !show); document.getElementById('uniformAdjEmpSelf').checked = show && u?.active === false; // không thấy tài khoản trong danh sách thì không tự tích
+  document.getElementById('uniformAdjEmpSelfNote').textContent = u?.active === false ? 'Tài khoản nhân viên này đã khoá nên đã tích sẵn.' : 'Dùng khi nhân viên nghỉ việc, không vào xác nhận được. Phiếu ghi tên người xác nhận, nhân viên nhận thông báo.';
+}
 // 1 phiếu thu hồi/báo hỏng có thể gồm nhiều món (items); bản ghi cũ chỉ có 1 món ở itemName/size/qty.
 function uniformAdjItems(adj) {
   return Array.isArray(adj.items) && adj.items.length ? adj.items : [{ name: adj.itemName, size: adj.size || '', qty: adj.qty }];
@@ -984,6 +991,7 @@ function onUniformAdjEmpEmployeeInput() {
   uniformAdjEmpQty = {};
   const open = username ? computeUniformSlipHoldingsClient(currentUser.dept, username).filter(s => s.items.some(it => it.held > 0)) : [];
   uniformAdjEmpIssuanceId = open.length === 1 ? open[0].issuance.id : null;
+  renderUniformAdjEmpSelf();
   renderUniformAdjEmpSlips();
 }
 function selectUniformAdjEmpSlip(id) {
@@ -1064,6 +1072,7 @@ async function submitUniformStockAdjustment(source) {
       return { name: key.slice(0, sep), size: key.slice(sep + 3), qty };
     });
     if (!payload.items.length) return alert('Vui lòng nhập số lượng cho ít nhất 1 mặt hàng!');
+    payload.selfConfirm = !document.getElementById('uniformAdjEmpSelfWrap').classList.contains('hidden') && document.getElementById('uniformAdjEmpSelf').checked;
   } else {
     const combo = document.getElementById('uniformAdjStockItemSize').value;
     const sep = combo.indexOf('|||');
@@ -3169,14 +3178,14 @@ function buildUniformStockAdjustmentSlipHTML(adj) {
   `;
   const signatureColumnsHTML = !fromEmployee ? '' : `
     <div class="as-sign-col">
-      <span class="as-sign-role">${isRecall ? 'Nhân Viên Trả Lại' : 'Nhân Viên Giữ Đồ'}</span>
-      ${adj.ackStatus === 'ACKNOWLEDGED' ? `<span class="as-sign-stamp">ĐÃ XÁC NHẬN</span><div class="as-sign-name">${escapeHtml(adj.employeeName || '')}</div><div class="as-sign-time">${escapeHtml(adj.ackAt || '')}</div>` : `<div class="as-sign-time text-gray-400">⏳ Chưa xác nhận</div>`}
+      <span class="as-sign-role">${adj.selfConfirmed ? 'Giám Đốc Xác Nhận Thay' : isRecall ? 'Nhân Viên Trả Lại' : 'Nhân Viên Giữ Đồ'}</span>
+      ${adj.ackStatus === 'ACKNOWLEDGED' ? `<span class="as-sign-stamp">ĐÃ XÁC NHẬN</span><div class="as-sign-name">${escapeHtml(adj.selfConfirmed ? adj.ackByName : adj.employeeName || '')}</div><div class="as-sign-time">${escapeHtml(adj.ackAt || '')}</div>` : `<div class="as-sign-time text-gray-400">⏳ Chưa xác nhận</div>`}
     </div>
   `;
   return buildApprovalSlipShellHTML({
     formCode: isRecall ? 'Đồng Phục — Thu Hồi Từ Nhân Viên' : 'Đồng Phục — Báo Hỏng / Hủy',
     title: uniformAdjSlipTitle(adj),
-    approvedNote: !fromEmployee ? '✅ Đã ghi nhận, đã trừ kho' : adj.ackStatus === 'ACKNOWLEDGED' ? `✅ Nhân viên đã xác nhận${isRecall ? ' đã trả' : ''}` : '⏳ Đang chờ nhân viên xác nhận',
+    approvedNote: !fromEmployee ? '✅ Đã ghi nhận, đã trừ kho' : adj.selfConfirmed ? '✅ Giám đốc siêu thị xác nhận, không qua nhân viên' : adj.ackStatus === 'ACKNOWLEDGED' ? `✅ Nhân viên đã xác nhận${isRecall ? ' đã trả' : ''}` : '⏳ Đang chờ nhân viên xác nhận',
     bodyHTML,
     requesterRoleLabel: isRecall ? 'Người Thực Hiện Thu Hồi' : 'Người Báo Hỏng / Hủy',
     requesterName: adj.creatorName,

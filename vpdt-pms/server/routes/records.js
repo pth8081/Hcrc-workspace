@@ -5797,6 +5797,11 @@ router.post('/uniformStockAdjustments/create', async (req, res) => {
       record.code = uniformSlip.buildAdjustmentCode({ adjustment: record, issuance: storeIssuances.find(x => x.id === record.issuanceId), ...slip });
       return insertRecord('uniformStockAdjustments', record);
     });
+    // Giám đốc tự xác nhận thay thì báo cho nhân viên biết (v33.68).
+    if (result.selfConfirmed && users.some(u => u.username === result.employeeUsername && u.active !== false)) {
+      await notifyUsers([result.employeeUsername], 'UNIFORM', 'Đồng phục của bạn đã được thu hồi', `${result.creatorName} thu hồi ${result.itemName}${result.size ? ` size ${result.size}` : ''}, số lượng ${result.qty}, và đã tự xác nhận. Mã phiếu ${result.code || result.id}. Nếu không đúng, vui lòng báo lại siêu thị.`, '/tab/uniform')
+        .catch(e => console.error('⛔ Đồng phục: không gửi được thông báo thu hồi —', e.message));
+    }
     res.json({ ok: true, item: result });
   } catch (err) {
     handleError(res, 'uniformStockAdjustments/create', err);

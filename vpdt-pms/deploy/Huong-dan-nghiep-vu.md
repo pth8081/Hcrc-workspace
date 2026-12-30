@@ -15836,6 +15836,14 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.68 — Giám đốc tự xác nhận khi thu hồi đồng phục
+
+- **+ Thu Hồi Đồng Phục** có ô **Giám đốc tự xác nhận, không cần nhân viên xác nhận**. Tích vào thì phiếu xong ngay, không chờ nhân viên. Không tích thì vẫn chờ nhân viên xác nhận như trước.
+- **Tài khoản nhân viên đã khoá**: ô này được tích sẵn. Nhân viên còn làm việc thì giám đốc tự chọn, và nhân viên nhận thông báo kèm mã phiếu.
+- **Báo hỏng, hủy, mất**: chỉ tự xác nhận được khi tài khoản nhân viên đã khoá, vì có thể liên quan tới bồi thường.
+- **Phiếu và lịch sử** ghi rõ "Giám đốc xác nhận" kèm tên người xác nhận, không ghi là nhân viên đã xác nhận.
+- **Triển khai**: copy code, `pm2 restart`. Không cần SQL mới, không đổi `.env`.
+
 ## v33.67 — Mở form tuyển dụng không cần văn bản, lịch sử nhập kho đồng phục
 
 - **Form Tuyển Dụng**: có mục **Bắt buộc có văn bản bảo vệ dữ liệu cá nhân mới được mở form**, mặc định **tắt**. Tắt thì mở form và lấy link được ngay cả khi chưa có văn bản.

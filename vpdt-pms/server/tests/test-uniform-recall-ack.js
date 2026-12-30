@@ -52,6 +52,14 @@ check('buildUniformStockAdjustment() source=EMPLOYEE: mặc định ackStatus = 
   assert.strictEqual(recall.employeeUsername, 'nv1');
 });
 
+check('Giám đốc tự xác nhận lúc tạo (v33.68): thu hồi được với mọi nhân viên; hỏng, hủy, mất chỉ khi tài khoản đã khoá; ghi rõ ai xác nhận', () => {
+  const issuance = freshIssuanceOf(EMP1, 3), go = (o, emp = EMP1) => recordActions.buildUniformStockAdjustment(GD, { source: 'EMPLOYEE', outcome: 'TON', issuanceId: issuance.id, items: [{ name: 'Áo đồng phục nam', size: 'M', qty: 1 }], reason: 'Nghỉ việc', ...o }, [], [issuance], [], [emp, EMP2], []);
+  const r = go({ selfConfirm: true }); assert.deepStrictEqual([r.ackStatus, r.ackAt, r.ackByName, r.selfConfirmed], ['ACKNOWLEDGED', r.createdAt, 'Giám Đốc Siêu Thị (giám đốc tự xác nhận)', true]);
+  assert.throws(() => recordActions.acknowledgeUniformStockAdjustment(EMP1, r, [EMP1]), /xác nhận trước đó/);
+  for (const v of [undefined, false, 'true', 1]) assert.strictEqual(go({ selfConfirm: v }).ackStatus, 'PENDING_ACK');
+  for (const outcome of ['HONG', 'HUY', 'MAT']) { assert.throws(() => go({ selfConfirm: true, outcome }), /phải tự xác nhận/); assert.strictEqual(go({ selfConfirm: true, outcome }, { ...EMP1, active: false }).ackStatus, 'ACKNOWLEDGED'); }
+});
+
 check('buildUniformStockAdjustment() source=STOCK: KHÔNG có field ackStatus (không liên quan nhân viên nào)', () => {
   const stockAdj = recordActions.buildUniformStockAdjustment(
     GD, { source: 'STOCK', outcome: 'HONG', itemName: 'Áo đồng phục nam', size: 'M', qty: 1, reason: 'Ố vàng' },
