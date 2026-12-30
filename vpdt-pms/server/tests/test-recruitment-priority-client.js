@@ -36,12 +36,12 @@ async function main() {
     await run('ngày đăng hiện trên thẻ (kể cả dạng giờ trước ngày, tin cũ lấy theo mã tin); hạn và đợt tuyển ghi ngày/tháng/năm', async () => {
       const got = await page.evaluate(() => {
         const keep = DB.recruitmentJobs, base = { description: 'x', contactInfo: '0901', status: 'OPEN', creator: 'hr1', creatorName: 'Nhân Sự' };
-        DB.recruitmentJobs = [{ ...base, id: 1, title: 'A', createdAt: '08:05:09 28/12/2026', deadline: '2027-02-06', month: '2026-12' }, { ...base, id: 2, title: 'B', createdAt: '5/1/2026, 08:00' }, { ...base, id: Date.UTC(2026, 11, 27, 18, 0), title: 'C' }, { ...base, id: 3, title: 'D', month: 'Tết 2027' }];
+        DB.recruitmentJobs = [{ ...base, id: 1, title: 'A', createdAt: '08:05:09 28/12/2026', deadline: '2027-02-06', month: '2026-12' }, { ...base, id: 2, title: 'B', createdAt: '5/1/2026, 08:00' }, { ...base, id: Date.UTC(2026, 11, 27, 18, 0), title: 'C' }, { ...base, id: 3, title: 'D', month: 'Tết 2027', deadline: ['2027-03-01'] }];
         populateRecruitmentJobsMonthFilter(); renderRecruitmentJobs(); const card = (t) => [...document.querySelectorAll('#recruitmentJobsContainer .rj-card')].find(c => c.querySelector('h4').textContent === t).textContent.replace(/\s+/g, ' '), line = (t) => /Đăng bởi .*? lượt giới thiệu/.exec(card(t))[0];
         const out = { a: line('A'), b: line('B'), c: line('C'), d: line('D'), full: card('A'), other: card('D'), opts: [...document.querySelectorAll('#rjFilterMonth option')].map(o => `${o.value}=${o.textContent}`).join('|') }; DB.recruitmentJobs = keep; populateRecruitmentJobsMonthFilter(); renderRecruitmentJobs(); return out;
       });
       assertEqual([got.a, got.b, got.c, got.d].join('|'), 'Đăng bởi Nhân Sự · 28/12/2026 · 0 lượt giới thiệu|Đăng bởi Nhân Sự · 05/01/2026 · 0 lượt giới thiệu|Đăng bởi Nhân Sự · 28/12/2026 · 0 lượt giới thiệu|Đăng bởi Nhân Sự · 0 lượt giới thiệu', 'ngày đăng');
-      assert(/Thời hạn 06\/02\/2027/.test(got.full) && /Đợt tuyển 12\/2026/.test(got.full) && !got.full.includes('2027-02'), got.full); assert(got.other.includes('Tết 2027') && got.other.includes('Không thời hạn'), got.other); assert(got.opts.includes('2026-12=12/2026'), got.opts);
+      assert(/Thời hạn 06\/02\/2027/.test(got.full) && /Đợt tuyển 12\/2026/.test(got.full) && !got.full.includes('2027-02'), got.full); assert(got.other.includes('Tết 2027') && got.other.includes('01/03/2027'), got.other); assert(got.opts.includes('2026-12=12/2026'), got.opts);
     });
 
     await run('sort mặc định: không có tin ưu tiên -> id giảm dần', async () => {

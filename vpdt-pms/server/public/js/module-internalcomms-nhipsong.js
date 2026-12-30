@@ -1000,7 +1000,7 @@ function isRecruitmentJobExpiringSoon(j) {
   return (deadlineMs - Date.now()) <= RECRUITMENT_JOB_EXPIRING_SOON_DAYS * msPerDay;
 }
 // 2027-02-06 -> 06/02/2027; 2026-12 -> 12/2026; chữ khác giữ nguyên.
-function recruitmentDateText(v) { return /^\d{4}-\d{2}(-\d{2})?$/.test(v || '') ? v.split('-').reverse().join('/') : v || ''; }
+function recruitmentDateText(v) { return /^\d{4}-\d{2}(-\d{2})?$/.test(v || '') ? String(v).split('-').reverse().join('/') : v || ''; }
 // Ngày đăng: createdAt do máy chủ ghi, có bản để giờ trước ngày. Tin cũ chưa có createdAt thì lấy theo mã tin (mã là thời điểm tạo).
 function recruitmentPostedDay(j) {
   const m = /(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(String(j.createdAt || '')); if (m) return `${m[1].padStart(2, '0')}/${m[2].padStart(2, '0')}/${m[3]}`;
