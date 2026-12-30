@@ -134,7 +134,7 @@ function cleanDeadline(value, mustBeFuture) {
   if (mustBeFuture && day < require('./attendance').localDateStr(new Date())) throw new HttpError(400, 'Hạn đăng ký mới phải từ hôm nay trở đi');
   return day;
 }
-const keepHistory = (period, user, action) => { period.editHistory = [...(period.editHistory || []), { action, by: user.username, byName: user.name, at: nowVN() }].slice(-50); };
+const keepHistory = (period, user, action, more) => { period.editHistory = [...(period.editHistory || []), { action, ...more, by: user.username, byName: user.name, at: nowVN() }].slice(-50); };
 function reopenUniformRegPeriod(user, period, newDeadline) {
   if (!canManageUniform(user)) throw new HttpError(403, 'Bạn không có quyền mở lại kỳ đăng ký đồng phục');
   if (!isUniformRegPeriodClosed(period)) throw new HttpError(409, 'Kỳ đăng ký này đang mở, không cần mở lại');
@@ -289,10 +289,29 @@ function shortfallOf(registrationsOfPeriod) {
   }
   return out;
 }
+// Hành Chính chốt "không phân bổ thêm" (v33.70): period.noMore.lines ghi số thiếu đã chấp nhận của từng siêu thị, mặt hàng. Sau đó thiếu nhiều hơn số đã
+// chốt (ví dụ hàng nhận bị hỏng) thì phần chênh vẫn hiện để xử lý.
+const lineKey = (x) => `${x.dept}|||${itemKey(x)}`;
+function openShortfall(period, registrationsOfPeriod) {
+  const waived = new Map((period?.noMore?.lines || []).map(x => [lineKey(x), x.qty]));
+  return shortfallOf(registrationsOfPeriod).map(x => ({ ...x, missing: x.missing - (waived.get(lineKey(x)) || 0) })).filter(x => x.missing > 0);
+}
+// body: { depts, note, resume }. resume = true thì cho phân bổ lại các siêu thị đó.
+function setNoMoreAllocation(user, period, registrationsOfPeriod, body) {
+  if (!canManageUniform(user)) throw new HttpError(403, 'Bạn không có quyền phân bổ đồng phục');
+  const depts = [...new Set((Array.isArray(body?.depts) ? body.depts : []).map(String))], resume = body?.resume === true, note = String(body?.note || '').trim().slice(0, 500), old = period.noMore?.lines || [];
+  if (!depts.length) throw new HttpError(400, 'Vui lòng chọn ít nhất một siêu thị');
+  const has = new Set((resume ? old : openShortfall(period, registrationsOfPeriod)).map(x => x.dept)), wrong = depts.find(d => !has.has(d));
+  if (wrong) throw new HttpError(409, `${wrong} ${resume ? 'chưa được chốt không phân bổ thêm' : 'không còn thiếu hàng'}. Vui lòng bấm Làm Mới.`);
+  const lines = [...old.filter(x => !depts.includes(x.dept)), ...(resume ? [] : shortfallOf(registrationsOfPeriod).filter(x => depts.includes(x.dept)).map(x => ({ dept: x.dept, name: x.name, size: x.size, qty: x.missing })))];
+  period.noMore = lines.length ? { lines, note: resume ? period.noMore.note : note, by: user.username, byName: user.name, at: nowVN() } : null;
+  keepHistory(period, user, resume ? 'RESUME_MORE' : 'STOP_MORE', { depts, ...(note && { note }) });
+  return period;
+}
 // rows: [{dept, name, size, qty}]. Trả các phiếu bổ sung cần tạo, mỗi siêu thị một phiếu.
 function prepareMoreAllocation(user, period, allStockIns, allRegistrations, rows) {
   if (!canManageUniform(user)) throw new HttpError(403, 'Bạn không có quyền phân bổ đồng phục');
-  const regs = (allRegistrations || []).filter(r => r.periodId === period.id), lacking = new Map(shortfallOf(regs).map(x => [`${x.dept}|||${itemKey(x)}`, x]));
+  const regs = (allRegistrations || []).filter(r => r.periodId === period.id), lacking = new Map(openShortfall(period, regs).map(x => [`${x.dept}|||${itemKey(x)}`, x]));
   const byDept = new Map(), need = new Map();
   for (const row of Array.isArray(rows) ? rows : []) {
     const qty = Number(row?.qty || 0); if (qty === 0) continue;
@@ -326,7 +345,7 @@ function lateRegistrationNotice(period, registrationsOfPeriod, dept, users) {
   return {
     to: (managers.length ? managers : active.filter(u => u.perms?.admin)).map(u => u.username),
     title: `${dept} vừa đăng ký đồng phục, chờ phân bổ tiếp`,
-    message: `Kỳ ${period.name}. Đang chờ phân bổ: ${names(registrationsOfPeriod.filter(r => r.status === 'SUBMITTED').map(r => r.dept))}. Đã phân bổ: ${names(done)}. Còn thiếu hàng: ${names([...new Set(shortfallOf(registrationsOfPeriod).map(x => x.dept))])}.`
+    message: `Kỳ ${period.name}. Đang chờ phân bổ: ${names(registrationsOfPeriod.filter(r => r.status === 'SUBMITTED').map(r => r.dept))}. Đã phân bổ: ${names(done)}. Còn thiếu hàng: ${names([...new Set(openShortfall(period, registrationsOfPeriod).map(x => x.dept))])}.`
   };
 }
 
@@ -432,7 +451,7 @@ module.exports = {
   canManageUniform, canManageUniformStore, canRegisterUniform,
   computeUniformCentralStock, assertStockInDeletable,
   sanitizeRegPeriodCatalogItems, isUniformRegPeriodClosed, closeUniformRegPeriod, reopenUniformRegPeriod, updateUniformRegPeriod,
-  shortfallOf, prepareMoreAllocation, lateRegistrationNotice, isStockedIn,
+  shortfallOf, openShortfall, setNoMoreAllocation, prepareMoreAllocation, lateRegistrationNotice, isStockedIn,
   sanitizeRegistrationItems, sanitizeAdjustedItems,
   prepareSaveAdjustments, prepareConfirmAllocation, formatShortageMessage,
   receiveUniformRegistration

@@ -8,14 +8,17 @@ const RCR_COLORS = [['#f58020', 'Cam HCRC'], ['#71ac43', 'Xanh HCRC'], ['#c8322b
 const RCR_LISTS = ['position', 'area', 'worktime'];
 const RCR_IN = 'w-full border border-gray-400 rounded px-2 py-1.5 bg-white text-sm', RCR_BTN = 'border border-gray-300 rounded px-3 py-1.5 bg-white hover:bg-gray-50 font-semibold text-gray-800 whitespace-nowrap', RCR_GO = 'rounded px-3 py-1.5 bg-teal-700 hover:bg-teal-800 text-white font-semibold whitespace-nowrap disabled:opacity-50';
 let rcr = null;
-const rcrNew = () => ({ user: currentUser?.username, tab: 'REF', sum: null, apps: null, capped: false, forms: null, base: null, policy: null, f: {}, open: null, form: null, field: '', view: 'phone', reqs: null, req: null, logTab: 'LIST', log: null, logF: {}, card: null, policies: null, edit: null, msg: null, timer: 0, seq: 0 });
+const rcrNew = () => ({ user: currentUser?.username, tab: 'REF', sum: null, apps: null, capped: false, forms: null, base: null, policy: null, f: {}, open: null, form: null, field: '', view: 'phone', reqs: null, req: null, logTab: 'LIST', log: null, logF: {}, card: null, policies: null, edit: null, msg: null, timer: 0, seq: 0, mut: 0, saves: new Set(), sig: {}, flight: {}, fresh: '', warm: false });
 const rcrEl = (id) => document.getElementById(id), rcrH = (s) => escapeHtml(String(s ?? ''));
 const rcrAt = (x) => { if (!x) return ''; const s = new Date(new Date(x).getTime() + 7 * 3600e3).toISOString(); return `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)} ${s.slice(11, 16)}`; }, rcrDay = (d) => String(d || '').split('-').reverse().join('/');
 const rcrPhone = (p) => (/^\d{10}$/.test(p || '') ? `${p.slice(0, 4)} ${p.slice(4, 7)} ${p.slice(7)}` : String(p || '').replace(/[<>&"']/g, '')); // số do người giới thiệu gõ tự do, có chỗ chèn thẳng vào màn hình
 const rcrPill = ([t, c] = ['', '']) => `<span class="inline-block px-2 py-0.5 rounded-full text-xs font-semibold whitespace-nowrap ${c}">${rcrH(t)}</span>`;
 const rcrSize = (n) => (n > 1048576 ? `${(n / 1048576).toFixed(1).replace('.', ',')} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 async function rcrApi(path, method = 'GET', body) {
-  const res = await fetch(`/api/recruit${path}`, body instanceof FormData ? { method, body } : body ? { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : { method });
+  const me = method === 'GET' ? null : rcr; if (me) me.mut++; // đếm lượt ghi: lượt tải bắt đầu trước đó coi là cũ
+  const sent = fetch(`/api/recruit${path}`, body instanceof FormData ? { method, body } : body ? { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : { method });
+  if (me) { me.saves.add(sent); sent.catch(() => {}).then(() => { me.mut++; me.saves.delete(sent); }); }
+  const res = await sent;
   if (res.status === 401) { handleSessionExpired(); throw new Error('Phiên đăng nhập đã hết hạn'); }
   const d = await res.json().catch(() => ({})); if (!res.ok) throw Object.assign(new Error(d.error || 'Không kết nối được máy chủ'), { status: res.status }); return d;
 }
@@ -26,29 +29,60 @@ const rcrMsgHTML = () => (rcr.msg ? `<p role="${rcr.msg.ok ? 'status' : 'alert'}
 function renderRcr() {
   if (!canManageRecruitmentLocal(currentUser)) return;
   if (!rcr || rcr.user !== currentUser.username) rcr = rcrNew(); // đổi tài khoản thì bỏ dữ liệu cũ
-  drawRcrTabs(); loadRcrSummary(); return loadRcrTab();
+  drawRcrTabs(); loadRcrSummary(); const me = rcr; return loadRcrTab(true).finally(() => rcrWarm(me));
 }
 function drawRcrTabs() {
   const s = rcr.sum, refs = (DB.recruitmentReferrals || []).filter(r => r.status === 'NEW' && !r.stop).length, n = (x) => (x ? ` (${x})` : '');
   const tabs = [['REF', `Ứng Viên Giới Thiệu${n(refs)}`], ['APP', `Ứng Viên Tự Ứng Tuyển${n(s?.newApps)}`], ['FORM', 'Form Tuyển Dụng'], ['REQ', `Yêu Cầu Của Ứng Viên${n(s?.openRequests)}`]]; if (s?.canLog) tabs.push(['LOG', 'Nhật Ký Xác Nhận']);
-  rcrEl('rcrTabs').innerHTML = tabs.map(([k, t]) => `<button type="button" data-op="setRcrTab" data-arg0="${k}" aria-current="${k === rcr.tab ? 'true' : 'false'}" class="px-1 pb-2 text-sm font-semibold whitespace-nowrap border-b-4 ${k === rcr.tab ? 'border-amber-700 text-amber-800' : 'border-transparent text-gray-600 hover:text-gray-900'}">${t}</button>`).join('');
+  rcrEl('rcrTabs').innerHTML = tabs.map(([k, t]) => `<button type="button" data-op="setRcrTab" data-arg0="${k}" aria-current="${k === rcr.tab ? 'true' : 'false'}" class="px-1 pb-2 text-sm font-semibold whitespace-nowrap border-b-4 ${k === rcr.tab ? 'border-amber-700 text-amber-800' : 'border-transparent text-gray-600 hover:text-gray-900'}">${t}</button>`).join('') + `<span id="rcrFresh" role="status" class="text-sm text-gray-600 pb-2">${rcrFreshHTML()}</span>`;
   rcrEl(rcr.tab === 'REF' ? 'rcrBody' : 'rcrReferralErase').innerHTML = ''; // khung bị ẩn vẫn còn ô tích xác minh sẽ bị đọc nhầm
   rcrEl('rcrReferralBox').classList.toggle('hidden', rcr.tab !== 'REF'); rcrEl('rcrBody').classList.toggle('hidden', rcr.tab === 'REF');
 }
 async function loadRcrSummary() { const me = rcr; try { const s = await rcrApi('/summary'); if (rcr !== me) return; me.sum = s; if (me.tab === 'LOG' && !s.canLog) me.tab = 'REF'; drawRcrTabs(); } catch { /* tab đang mở tự báo lỗi */ } }
 function rcrLeaveOk() { return !(rcr.form?.dirty || rcr.edit?.dirty) || confirm(`${rcr.form?.dirty ? 'Form' : 'Văn bản'} đang sửa chưa lưu. Bỏ các thay đổi này?`); }
-function setRcrTab(tab) { if (tab === rcr.tab && !rcr.form && !rcr.edit) return loadRcrTab(); if (!rcrLeaveOk()) return; rcr.tab = tab; rcr.form = null; rcr.open = null; rcr.req = null; rcr.sms = null; rcr.card = null; rcr.edit = null; rcr.msg = null; drawRcrTabs(); return loadRcrTab(); }
+function setRcrTab(tab) { if (tab === rcr.tab && !rcr.form && !rcr.edit) return loadRcrTab(); if (!rcrLeaveOk()) return; rcr.tab = tab; rcr.form = null; rcr.open = null; rcr.req = null; rcr.sms = null; rcr.card = null; rcr.edit = null; rcr.msg = null; drawRcrTabs(); return loadRcrTab(true); }
 const RCR_DRAW = { APP: () => drawRcrApps(), FORM: () => (rcr.form ? drawRcrBuilder() : drawRcrForms()), REQ: () => drawRcrRequests(), LOG: () => drawRcrLog() };
 const drawRcr = () => RCR_DRAW[rcr.tab]?.();
-async function loadRcrTab() {
-  if (rcr.tab === 'REF') return; const me = rcr, seq = ++me.seq, tab = me.tab, body = rcrEl('rcrBody'); if (!body.firstChild || !(tab === 'APP' ? me.apps : tab === 'FORM' ? me.forms : tab === 'REQ' ? me.reqs : me.log)) body.innerHTML = '<p class="p-6 text-gray-600">Đang tải…</p>'; body.setAttribute('aria-busy', 'true');
+// Tải từng tab. Trả { sig, apply }: sig để biết dữ liệu có đổi không, apply đưa vào rcr.
+const RCR_GET = {
+  APP: ['/applications', (me, d) => { me.apps = d.rows; me.capped = d.capped; }], FORM: ['/forms', (me, d) => { me.forms = d.rows; me.base = d.baseFields; me.policy = d.policy; me.requirePolicy = d.requirePolicy; me.canLog = d.canLog; }],
+  REQ: ['/requests', (me, d) => { me.reqs = d; }], LIST: ['/consents', (me, d) => { me.log = d; }], DOC: ['/policies', (me, d) => { me.policies = d; }]
+};
+const rcrKey = (me) => (me.tab === 'LOG' ? me.logTab : me.tab), rcrHas = (me, key) => !!({ APP: me.apps, FORM: me.forms, REQ: me.reqs, LIST: me.log, DOC: me.policies })[key];
+// Lượt tải sẵn đang chạy thì dùng chung, trừ khi vừa có thao tác ghi (mut) làm dữ liệu đó cũ đi.
+function rcrGet(me, key, share) {
+  const f = me.flight[key]; if (share && f?.mut === me.mut) return f.p;
+  const it = { mut: me.mut }; me.flight[key] = it;
+  it.p = rcrApi(RCR_GET[key][0] + (key === 'LIST' ? `?${rcrLogQuery()}` : '')).then(d => ({ sig: JSON.stringify(d), d })).finally(() => { if (me.flight[key] === it) delete me.flight[key]; });
+  return it.p;
+}
+const rcrPut = (me, key, got) => { RCR_GET[key][1](me, got.d); me.sig[key] = got.sig; };
+// Đang gõ, đang tích xác minh, đang mở mã QR: không vẽ đè.
+function rcrBusy() { const b = rcrEl('rcrBody'), el = document.activeElement; return !!((b.contains(el) && el.matches('input,select,textarea')) || b.querySelector('.rcr-check:checked') || rcrEl('rcrEraseBox')?.innerHTML || rcrEl('rcrQr')?.innerHTML || [...b.querySelectorAll('textarea')].some(t => t.value !== t.defaultValue)); }
+function rcrFresh(v) { rcr.fresh = v; const el = rcrEl('rcrFresh'); if (el) el.innerHTML = rcrFreshHTML(); }
+const rcrFreshHTML = () => (rcr.fresh === 'BUSY' ? 'Đang cập nhật…' : rcr.fresh === 'NEW' ? `Có dữ liệu mới. <button type="button" data-op="loadRcrTab" class="text-teal-800 font-semibold underline">Hiện ngay</button>` : '');
+// quick = true (bấm sang tab, mở lại màn): đã có dữ liệu lần trước thì hiện ngay rồi cập nhật ngầm (v33.70). Không có quick: tải lại rồi vẽ, như nút Làm Mới.
+async function loadRcrTab(quick) {
+  if (rcr.tab === 'REF') { ++rcr.seq; return rcrFresh(''); }
+  const me = rcr, seq = ++me.seq, key = rcrKey(me), body = rcrEl('rcrBody'), old = quick === true && rcrHas(me, key), query = rcrLogQuery();
+  if (old) { if (!me.form && !me.edit) drawRcr(); } else if (!body.firstChild || !rcrHas(me, key)) body.innerHTML = '<p class="p-6 text-gray-600">Đang tải…</p>';
+  rcrFresh(old ? 'BUSY' : ''); body.setAttribute('aria-busy', 'true');
   try {
-    if (tab === 'APP') { const d = await rcrApi('/applications'); if (seq !== me.seq) return; me.apps = d.rows; me.capped = d.capped; }
-    if (tab === 'FORM') { const d = await rcrApi('/forms'); if (seq !== me.seq) return; me.forms = d.rows; me.base = d.baseFields; me.policy = d.policy; me.requirePolicy = d.requirePolicy; me.canLog = d.canLog; }
-    if (tab === 'REQ') { const d = await rcrApi('/requests'); if (seq !== me.seq) return; me.reqs = d; }
-    if (tab === 'LOG') { if (me.logTab === 'LIST') { const d = await rcrApi(`/consents?${rcrLogQuery()}`); if (seq !== me.seq) return; me.log = d; } else { const d = await rcrApi('/policies'); if (seq !== me.seq) return; me.policies = d; } }
-    if (rcr === me && !(tab === 'FORM' && me.form)) drawRcr();
-  } catch (err) { if (seq === me.seq && rcr === me) body.innerHTML = `<div class="border border-red-200 bg-red-50 text-red-800 rounded p-4"><p class="font-semibold">${rcrH(err.message)}</p><button type="button" data-op="loadRcrTab" class="${RCR_BTN} mt-3">Tải lại</button></div>`; } finally { if (seq === me.seq) body.removeAttribute('aria-busy'); }
+    let got, mut; do { await Promise.allSettled([...me.saves]); mut = me.mut; got = await rcrGet(me, key, quick === true); if (seq !== me.seq || rcr !== me) return; } while (mut !== me.mut); // đợi phần đang lưu; lưu chen giữa thì tải lại, không để số cũ đè lên
+    if (key === 'LIST' && query !== rcrLogQuery()) return rcrFresh(''); // đang đổi bộ lọc: lượt lọc sẽ tự tải
+    const same = old && me.sig[key] === got.sig; if (old && !same && rcrBusy()) return rcrFresh('NEW');
+    rcrPut(me, key, got); rcrFresh(''); if (!same && !(me.tab === 'FORM' && me.form)) drawRcr();
+  } catch (err) {
+    if (seq !== me.seq || rcr !== me) return; rcrFresh('');
+    if (err.status === 403) Object.assign(me, { apps: null, forms: null, reqs: null, log: null, policies: null }); // mất quyền thì bỏ cả dữ liệu đã tải
+    else if (old) return rcrSay(false, `Đang xem dữ liệu lần trước, chưa cập nhật được: ${err.message}`);
+    body.innerHTML = `<div class="border border-red-200 bg-red-50 text-red-800 rounded p-4"><p class="font-semibold">${rcrH(err.message)}</p><button type="button" data-op="loadRcrTab" class="${RCR_BTN} mt-3">Tải lại</button></div>`;
+  } finally { if (seq === me.seq) body.removeAttribute('aria-busy'); }
+}
+// Tải sẵn các tab hay dùng, lần lượt từng tab, một lần cho mỗi phiên. Lỗi thì thôi, bấm vào tab sẽ tải lại.
+async function rcrWarm(me) {
+  if (me.warm) return; me.warm = true;
+  try { for (const key of ['APP', 'FORM', 'REQ']) { if (rcr !== me) return; if (rcrHas(me, key)) continue; const mut = me.mut, got = await rcrGet(me, key, true); if (rcr === me && !rcrHas(me, key) && mut === me.mut) rcrPut(me, key, got); } } catch { /* bấm vào tab sẽ báo lỗi */ }
 }
 const rcrCard = (title, sub, tools, inner) => `<div id="rcrMsg">${rcrMsgHTML()}</div><section class="bg-white border border-gray-200 rounded-lg p-4 text-sm"><div class="flex flex-wrap items-start justify-between gap-3"><div class="min-w-0"><h3 class="font-bold text-base text-gray-900">${title}</h3>${sub ? `<p class="text-gray-600">${sub}</p>` : ''}</div><div class="flex flex-wrap gap-2">${tools}</div></div>${inner}</section>`;
 const rcrTable = (heads, rows, empty) => `<div class="overflow-x-auto mt-3"><table class="table w-full border-collapse"><thead><tr class="bg-slate-700 text-white text-left">${heads.map(t => `<th class="px-3 py-2 font-semibold whitespace-nowrap">${t || '<span class="sr-only">Thao tác</span>'}</th>`).join('')}</tr></thead><tbody>${rows.join('') || `<tr><td colspan="${heads.length}" class="px-3 py-6 text-center text-gray-600">${empty}</td></tr>`}</tbody></table></div>`;
@@ -260,9 +294,9 @@ async function setRcrDays() { const v = prompt('Tuyển dụng phải xử lý y
 // ===== Nhật ký xác nhận =====
 const rcrLogQuery = (all) => new URLSearchParams(Object.entries({ ...rcr.logF, ...(all && { all: '1' }) }).filter(([, v]) => v)).toString();
 const rcrLogTabs = () => `<div class="flex flex-wrap gap-2 mb-3 text-sm">${[['LIST', 'Các Lần Xác Nhận'], ['DOC', 'Văn Bản Đang Dùng']].map(([k, t]) => `<button type="button" data-op="setRcrLogTab" data-arg0="${k}" aria-pressed="${k === rcr.logTab}" class="px-3 py-1.5 rounded font-semibold ${k === rcr.logTab ? 'bg-amber-700 text-white' : 'bg-gray-200 text-gray-800'}">${t}</button>`).join('')}</div>`;
-function setRcrLogTab(k) { if (!rcrLeaveOk()) return; rcr.logTab = k; rcr.card = null; rcr.edit = null; rcr.msg = null; return loadRcrTab(); }
+function setRcrLogTab(k) { if (!rcrLeaveOk()) return; rcr.logTab = k; rcr.card = null; rcr.edit = null; rcr.msg = null; return loadRcrTab(true); }
 function openRcrPolicies() { rcr.tab = 'LOG'; rcr.logTab = 'DOC'; rcr.msg = null; drawRcrTabs(); return loadRcrTab(); }
-function setRcrLog(key, v) { rcr.logF[key] = String(v ?? ''); clearTimeout(rcr.timer); rcr.card = null; rcr.timer = setTimeout(async () => { const me = rcr, seq = ++me.seq; try { const d = await rcrApi(`/consents?${rcrLogQuery()}`); if (seq !== me.seq || rcr !== me || !rcrEl('rcrLogList')) return; me.log = d; drawRcrLogList(); } catch (err) { if (seq === me.seq) rcrSay(false, err.message); } }, key === 'q' ? 300 : 0); }
+function setRcrLog(key, v) { rcr.logF[key] = String(v ?? ''); clearTimeout(rcr.timer); rcr.card = null; rcr.timer = setTimeout(async () => { const me = rcr, seq = ++me.seq; rcrFresh(''); rcrEl('rcrBody').removeAttribute('aria-busy'); try { const d = await rcrApi(`/consents?${rcrLogQuery()}`); if (seq !== me.seq || rcr !== me || !rcrEl('rcrLogList')) return; me.log = d; drawRcrLogList(); } catch (err) { if (seq === me.seq) rcrSay(false, err.message); } }, key === 'q' ? 300 : 0); }
 function drawRcrLog() {
   if (rcr.logTab === 'DOC') return drawRcrPolicies(); const f = rcr.logF, d = rcr.log, sel = (key, all, opts) => `<select data-op-change="setRcrLog" data-arg0="${key}" data-arg-value="1" aria-label="${all}" class="border border-gray-400 rounded px-2 py-1.5 bg-white max-w-full"><option value="">${all}</option>${opts.map(([k, t]) => `<option value="${rcrH(k)}" ${String(k) === f[key] ? 'selected' : ''}>${rcrH(t)}</option>`).join('')}</select>`, date = (key, t) => `<label class="flex items-center gap-1">${t}<input type="date" value="${f[key] || ''}" data-op-change="setRcrLog" data-arg0="${key}" data-arg-value="1" class="border border-gray-400 rounded px-2 py-1"></label>`;
   rcrEl('rcrBody').innerHTML = rcrLogTabs() + rcrCard('Nhật ký xác nhận dữ liệu cá nhân', 'Mỗi lần xác nhận một dòng. Chỉ xem, không ai sửa hay xoá được.', `<button type="button" data-op="exportRcrLog" class="${RCR_BTN}">Xuất Excel</button>`, `<div class="flex flex-wrap gap-2 mt-3"><input type="search" value="${rcrH(f.q || '')}" data-op-input="setRcrLog" data-arg0="q" data-arg-value="1" placeholder="Tìm mã xác nhận, mã hồ sơ, tên, số điện thoại" aria-label="Tìm mã xác nhận, mã hồ sơ, tên, số điện thoại" class="border border-gray-400 rounded px-2 py-1.5 w-full sm:w-80">${date('from', 'Từ')}${date('to', 'đến')}${sel('kind', 'Tất cả loại', Object.entries(RCR_KIND).map(([k, v]) => [k, v[0]]))}${sel('form', 'Tất cả form', d.forms)}${sel('policy', 'Tất cả văn bản', [['NONE', 'Chưa có văn bản']].concat(d.policies.map(n => [n, `Văn bản số ${n}`])))}</div><div id="rcrLogList"></div>`) + '<div id="rcrLogCard" class="mt-4"></div>'; drawRcrLogList();

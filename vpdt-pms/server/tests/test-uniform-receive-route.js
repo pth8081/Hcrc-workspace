@@ -124,6 +124,13 @@ const srv = http.createServer(server).listen(0, '127.0.0.1', async () => {
     const stop = await post('confirm-allocation', { depts: ['ST A'] }); assert.ok(stop.status === 409 && /vừa sửa/.test(stop.body.error)); assert.strictEqual(db.uniformRegistrations[0].status, 'SUBMITTED');
     seed(); fail.beforeLock = (c) => { if (c === 'uniformRegPeriods') { fail.beforeLock = null; db.uniformRegistrations[0].items.push({ ...M, qty: 1 }); } }; assert.strictEqual((await post('update', { name: 'K1', catalogItems: [L] })).body.item.catalogItems.length, 2);
   });
+  await test('Chốt không phân bổ thêm: chỉ Hành Chính, ghi vào kỳ, sau đó không cấp thêm được; chạy cùng lúc với phân bổ tiếp không lệch (v33.70)', async () => {
+    const post = async (u, path, body, id = 10) => { cur = USERS[u]; const r = await fetch(`http://127.0.0.1:${srv.address().port}/api/records/uniformRegPeriods/${id}/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); return { status: r.status, body: await r.json() }; };
+    const L = { name: 'Áo sơ mi', size: 'L' }, seed = () => { db.uniformStockIns = [{ id: 1, ...L, qty: 9 }]; db.uniformRegPeriods = [{ id: 10, name: 'K1', regStatus: 'CLOSED', catalogItems: [L] }]; db.uniformRegistrations = [{ id: 1, periodId: 10, periodName: 'K1', dept: 'ST A', status: 'ALLOCATED', items: [{ ...L, qty: 4 }], adjustedItems: [{ ...L, qty: 1 }] }]; }, more = { items: [{ dept: 'ST A', ...L, qty: 3 }] };
+    seed(); assert.strictEqual((await post('A', 'no-more', { depts: ['ST A'] })).status, 403); assert.strictEqual((await post('HC', 'no-more', { depts: ['ST B'] })).status, 409); assert.strictEqual((await post('HC', 'no-more', { depts: ['ST A'] }, 99)).status, 404); assert.ok(!db.uniformRegPeriods[0].noMore);
+    assert.strictEqual((await post('HC', 'no-more', { depts: ['ST A'], note: 'Hết' })).body.item.noMore.lines[0].qty, 3); assert.strictEqual((await post('HC', 'allocate-more', more)).status, 409); assert.strictEqual((await post('HC', 'no-more', { depts: ['ST A'], resume: true })).body.item.noMore, null); assert.strictEqual((await post('HC', 'allocate-more', more)).status, 200);
+    seed(); const both = await Promise.all([post('HC', 'no-more', { depts: ['ST A'] }), post('HC', 'allocate-more', more)]); assert.deepStrictEqual(both.map(x => x.status).sort(), [200, 409]);
+  });
   await test('Lỗi sinh SKU không chặn việc nhận hàng', async () => {
     fail.sku = true;
     assert.strictEqual((await receive('A', 1)).status, 200);

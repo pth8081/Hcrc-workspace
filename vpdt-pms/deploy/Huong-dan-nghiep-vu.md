@@ -15836,6 +15836,12 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.70 — Tuyển Dụng mở tab nhanh hơn; Đồng Phục chốt "Không Phân Bổ Thêm"
+
+- **Quản Lý Ứng Viên**: trước mỗi lần bấm tab đều đợi máy chủ. Nay tab đã mở hoặc đã tải sẵn thì hiện ngay dữ liệu lần trước rồi cập nhật ngầm ("Đang cập nhật…"). Lần đầu vào màn, hệ thống tải sẵn các tab Tự Ứng Tuyển, Form, Yêu Cầu. Đang gõ dở thì không vẽ đè, chỉ báo "Có dữ liệu mới. Hiện ngay". Mất mạng thì vẫn xem được dữ liệu lần trước kèm thông báo.
+- **Đồng Phục → Đối Soát & Phân Bổ → Không Phân Bổ Thêm**: chọn siêu thị còn thiếu hàng nhưng không cấp nữa, ghi lý do. Các siêu thị đó hết báo thiếu ở kỳ, số đăng ký và số đã cấp giữ nguyên. Hàng nhận sau đó bị hỏng, thiếu thêm thì phần chênh vẫn hiện. Bấm **Cho Phân Bổ Lại** để mở lại. Cần quyền Hành Chính đồng phục; có ghi người chốt, giờ, lý do.
+- **Triển khai**: chép code, `pm2 restart`. Không SQL, không `.env`.
+
 ## v33.69 — Đồng Phục: Hành Chính xem lịch sử phân bổ và tình hình mọi siêu thị
 
 - **📜 Lịch Sử Phân Bổ** (tab con mới ở Đăng Ký & Phân Bổ, cần quyền Hành Chính đồng phục): mỗi phiếu một dòng, có người và giờ đăng ký, phân bổ, siêu thị xác nhận nhận, số đăng ký, số cấp, số nhận tốt. Bấm vào kỳ để xem từng mặt hàng, kể cả hỏng, thiếu. Lọc theo kỳ, siêu thị, trạng thái, ngày đăng ký; in phiếu; xuất Excel. Phiếu cũ hiện ngay.

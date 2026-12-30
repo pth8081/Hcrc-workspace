@@ -6090,6 +6090,20 @@ router.post('/uniformRegPeriods/:id/allocate-more', async (req, res) => {
   } catch (err) { handleError(res, `uniformRegPeriods/${req.params.id}/allocate-more`, err); }
 });
 
+// Chốt không phân bổ thêm, hoặc cho phân bổ lại, body { depts, note, resume } (v33.70). Cùng khoá với phân bổ để số thiếu không đổi giữa chừng.
+router.post('/uniformRegPeriods/:id/no-more', async (req, res) => {
+  const itemId = Number(req.params.id);
+  if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
+  try {
+    const { freshUser } = await getFreshUser(req);
+    const item = await withAppLock('uniform_central_stock', async () => {
+      const regs = (await getAllForCollection('uniformRegistrations')).filter(r => r.periodId === itemId);
+      return withLockedRecordForCollection('uniformRegPeriods', itemId, (p) => uniformReg.setNoMoreAllocation(freshUser, p, regs, req.body));
+    });
+    res.json({ ok: true, item });
+  } catch (err) { handleError(res, `uniformRegPeriods/${req.params.id}/no-more`, err); }
+});
+
 // Hành Chính lưu lại số lượng đã điều chỉnh (tự động/sửa tay) cho NHIỀU siêu thị cùng lúc của 1 kỳ —
 // body: { adjustments: { [dept]: [{name,size,qty}] } }. Khoá riêng 1 khoá cho cả kỳ (uniform_regperiod:
 // <id>) để không ai VỪA lưu điều chỉnh VỪA xác nhận cấp phát cùng lúc trên CÙNG 1 kỳ.
