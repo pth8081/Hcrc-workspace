@@ -61,7 +61,7 @@ router.post('/renameCatalogEntry', async (req, res) => {
       return res.status(400).json({ error: 'Tên mới phải khác tên cũ' });
     }
 
-    const updatedCatalog = await renameCatalogEntry(catalogKey, trimmedOld, trimmedNew);
+    const warnings = [], updatedCatalog = await renameCatalogEntry(catalogKey, trimmedOld, trimmedNew, w => warnings.push(w));
 
     // LỖI ĐÃ VÁ (re-audit lần 4, mức TB): đổi tên 1 giá trị danh mục CÓ cascade sang hàng loạt collection
     // khác (xem lib/catalogRename.js) nhưng KHÔNG để lại dấu vết nào ở Nhật ký hệ thống — khác hẳn thao
@@ -75,7 +75,7 @@ router.post('/renameCatalogEntry', async (req, res) => {
       status: 'SUCCESS'
     }).catch(e => console.error('Lỗi ghi nhật ký hệ thống (đổi tên danh mục):', e.message));
 
-    res.json({ ok: true, catalog: updatedCatalog });
+    res.json({ ok: true, catalog: updatedCatalog, ...(warnings.length && { warnings }) });
   } catch (err) {
     if (err instanceof HttpError) return res.status(err.status).json({ error: err.message });
     console.error('POST /api/admin/renameCatalogEntry lỗi:', err.message);

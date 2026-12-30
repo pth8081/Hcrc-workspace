@@ -545,7 +545,7 @@ async function renameCatalogEntryClient(catalogKey, oldValue, catalogLabel) {
     if (!res.ok) throw new Error(body.error || ('HTTP ' + res.status));
     DB[catalogKey] = body.catalog;
     logSystemAction('USER_MGM', 'RENAME_CATALOG_ENTRY', `Đổi tên ${catalogLabel} [${oldValue}] → [${trimmed}]`, 'SUCCESS', trimmed);
-    alert(`✅ Đã đổi tên "${oldValue}" thành "${trimmed}" (đã cập nhật mọi hồ sơ/tài khoản liên quan ở máy chủ).\n\nVui lòng TẢI LẠI TRANG để thấy tên mới hiển thị ở toàn bộ màn hình (các hồ sơ đang mở sẵn trong phiên này vẫn tạm hiện tên cũ cho tới khi tải lại).`);
+    alert(`✅ Đã đổi tên "${oldValue}" thành "${trimmed}" (đã cập nhật mọi hồ sơ/tài khoản liên quan ở máy chủ).\n\nVui lòng TẢI LẠI TRANG để thấy tên mới hiển thị ở toàn bộ màn hình (các hồ sơ đang mở sẵn trong phiên này vẫn tạm hiện tên cũ cho tới khi tải lại).${body.warnings?.length ? `\n\n⚠️ CẦN XỬ LÝ THÊM:\n${body.warnings.join('\n')}` : ''}`);
     return true;
   } catch (err) {
     alert(`⛔ Lỗi đổi tên: ${err.message}`);
@@ -1155,6 +1155,7 @@ async function renamePositionTypeEntry(key, field, oldValue) {
     const body = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`);
     DB.positionTypes = body.positionTypes;
+    if (body.warnings?.length) alert(`⚠️ CẦN XỬ LÝ THÊM:\n${body.warnings.join('\n')}`);
     logSystemAction('USER_MGM', 'RENAME_POSITION_TYPE_ENTRY', `Đổi tên ${field === 'locations' ? 'địa điểm' : 'chức danh'} [${oldValue}] → [${newValue}] (Vị Trí Làm Việc [${t?.label || key}])`, 'SUCCESS', newValue);
     renderPositionTypeList();
     populateDropdowns();

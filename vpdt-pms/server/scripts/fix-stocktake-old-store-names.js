@@ -4,23 +4,16 @@
 //   node scripts/fix-stocktake-old-store-names.js --from "Tên cũ" --to "Tên mới"            xem trước, chưa ghi
 //   node scripts/fix-stocktake-old-store-names.js --from "Tên cũ" --to "Tên mới" --confirm  ghi. Lỗi giữa chừng thì chạy lại, phần đã đổi không bị đổi lần nữa
 'use strict';
-const { getAppDataValue } = require('../lib/appData'), { getAllForCollection } = require('../lib/recordStore'), { sameDept } = require('../lib/stocktakeEngine'), { renameDeptInStocktake, STOCKTAKE_COLLECTIONS } = require('../lib/catalogRename'), { suggest, renameLog } = require('./fix-uniform-old-store-names');
-const LABEL = { kiemKeShelfLocations: 'quầy kệ', stocktakeSessions: 'kỳ', stocktakeUserAccess: 'dòng phân quyền', stocktakeShelfConfirmations: 'xác nhận kiểm đếm', stocktakeShelfGomMaConfirmations: 'xác nhận gom mã', stocktakeShelfKiemSoatConfirmations: 'xác nhận kiểm soát', stocktakeCounts: 'dòng số đếm' }, KEYS = STOCKTAKE_COLLECTIONS.map(c => c.collection);
+const { getAppDataValue } = require('../lib/appData'), { getAllForCollection } = require('../lib/recordStore'), { sameDept } = require('../lib/stocktakeEngine'), { ALL: KEYS, COUNTS, renameDeptInStocktake, clashes } = require('../lib/stocktakeRename'), { countRowsByDept } = require('../lib/stocktakeCountsStore'), { suggest, renameLog } = require('./fix-uniform-old-store-names');
+const LABEL = { kiemKeShelfLocations: 'quầy kệ', stocktakeSessions: 'kỳ', stocktakeUserAccess: 'dòng phân quyền', stocktakeShelfConfirmations: 'xác nhận kiểm đếm', stocktakeShelfGomMaConfirmations: 'xác nhận gom mã', stocktakeShelfKiemSoatConfirmations: 'xác nhận kiểm soát', stocktakeCounts: 'dòng số đếm' };
 const show = (n) => KEYS.filter(k => n[k]).map(k => `${n[k]} ${LABEL[k]}`).join(', ') || 'không có gì';
 
 async function load() {
   const lists = await Promise.all(['stores', 'depts', 'positionTypes'].map(k => getAppDataValue(k))), name = (x) => (typeof x === 'string' ? x : x?.name || x?.label || ''), data = {};
-  for (const k of KEYS) data[k] = await getAllForCollection(k);
+  for (const k of KEYS) if (k !== COUNTS) data[k] = await getAllForCollection(k); data[COUNTS] = await countRowsByDept(); // số đếm chỉ lấy tổng theo tên
   return { data, known: new Set([...(lists[0] || []), ...(lists[1] || []), ...(lists[2] || []).flatMap(t => t?.locations || [])].map(name).filter(Boolean)) };
 }
-const countOf = (data, d) => Object.fromEntries(KEYS.map(k => [k, data[k].filter(x => sameDept(x.dept, d)).length]));
-// Lý do không gộp được hai tên.
-function clashes(data, from, to) {
-  const at = (k, d) => data[k].filter(x => sameDept(x.dept, d)), low = (s) => String(s || '').trim().toLowerCase(), codes = new Set(at('kiemKeShelfLocations', to).map(l => low(l.code))), out = [], open = (d) => at('stocktakeSessions', d).filter(s => s.trangThai !== 'DA_CHOT');
-  const dup = at('kiemKeShelfLocations', from).filter(l => codes.has(low(l.code))); if (dup.length) out.push(`${dup.length} quầy kệ trùng mã ở cả hai tên: ${dup.slice(0, 10).map(l => l.code).join(', ')}${dup.length > 10 ? '…' : ''}`);
-  for (const s of open(from)) { const o = open(to).find(x => x.loaiKy === s.loaiKy); if (o) out.push(`cả hai tên đều có kỳ chưa đóng: "${s.tenKy}" và "${o.tenKy}"`); }
-  return out;
-}
+const countOf = (data, d) => Object.fromEntries(KEYS.map(k => [k, data[k].filter(x => sameDept(x.dept, d)).reduce((t, x) => t + (k === COUNTS ? x.n : 1), 0)]));
 async function main(argv = process.argv.slice(2), log = console.log) {
   const val = (k) => { const i = argv.indexOf(k); return i < 0 ? '' : String(argv[i + 1] || '').trim(); }, from = val('--from'), to = val('--to'), { data, known } = await load(), isKnown = (d) => [...known].some(k => sameDept(k, d));
   if (!from && !to) {
@@ -35,8 +28,10 @@ async function main(argv = process.argv.slice(2), log = console.log) {
   const before = countOf(data, from); log(`"${from}" → "${to}": ${show(before)}.`);
   const bad = clashes(data, from, to); if (bad.length) throw new Error(`Không gộp được, chưa ghi gì: ${bad.join('; ')}. Cần xử lý tay các mục này trước`);
   if (!Object.values(before).some(Boolean)) return log('Không có gì để đổi.'); if (!argv.includes('--confirm')) return log('Chưa ghi gì. Sao lưu CSDL rồi thêm --confirm để ghi.');
-  const done = await renameDeptInStocktake(from, to), left = countOf((await load()).data, from);
-  log(Object.values(left).some(Boolean) ? `⚠️ Đã đổi ${show(done)}. Còn lại ${show(left)} mang tên cũ, vui lòng chạy lại.` : `✅ Đã đổi ${show(done)}. Nhớ chạy pm2 restart.`);
+  const { changed, failed } = await renameDeptInStocktake(from, to); failed.forEach(f => log(`⛔ Phần ${f.part}: ${f.error}`));
+  const left = await load().then(x => countOf(x.data, from), () => null); // đã ghi xong, đọc lại lỗi thì không báo thành lỗi ghi
+  if (failed.length || (left && Object.values(left).some(Boolean))) return log(`⚠️ Đã đổi ${changed} dòng, chưa xong${left ? `. Còn ${show(left)} mang tên cũ` : ''}. Vui lòng chạy lại đúng lệnh này.`);
+  log(`✅ Đã đổi ${changed} dòng${left ? '' : ' (chưa kiểm tra lại được, chạy lệnh không tham số để xem)'}. Nhớ chạy pm2 restart.`);
 }
-module.exports = { main, clashes };
+module.exports = { main };
 if (require.main === module) main().then(() => process.exit(0), err => { console.error('⛔', err.message); process.exit(1); });

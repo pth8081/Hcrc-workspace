@@ -114,24 +114,8 @@ const DEPT_FIELD_COLLECTIONS = [
   // mất" khỏi màn hình nhân viên siêu thị (tên cũ không còn khớp user.dept mới).
   { collection: 'shelfLocations', fields: ['dept'] },
   { collection: 'shelfRecords', fields: ['dept'] },
-  { collection: 'shelfStockThresholds', fields: ['dept'] },
-  // Kiểm Kê (v33.72). Quầy kệ và kỳ đổi trước, vì số đếm, xác nhận mới lấy tên siêu thị từ quầy kệ; số đếm đổi sau cùng, theo lô (bảng lớn, đang quét liên tục).
-  // lock: đúng khoá mà màn hình dùng khi ghi. loose: so tên như Kiểm Kê đang so (bỏ khác biệt khoảng trắng, dạng Unicode).
-  { collection: 'kiemKeShelfLocations', fields: ['dept'], loose: true, lock: (from) => `kiemke_shelf_location:${from}` },
-  { collection: 'stocktakeSessions', fields: ['dept'], loose: true, lock: () => 'stocktake_sessions_write' },
-  { collection: 'stocktakeUserAccess', fields: ['dept'], loose: true, lock: () => 'stocktake_user_access_write' },
-  { collection: 'stocktakeShelfConfirmations', fields: ['dept'], loose: true },
-  { collection: 'stocktakeShelfGomMaConfirmations', fields: ['dept'], loose: true },
-  { collection: 'stocktakeShelfKiemSoatConfirmations', fields: ['dept'], loose: true },
-  { collection: 'stocktakeCounts', fields: ['dept'], loose: true, batch: 200 }
+  { collection: 'shelfStockThresholds', fields: ['dept'] }
 ];
-async function renameDeptField({ collection, fields, loose, lock, batch }, oldValue, newValue) {
-  const same = loose ? require('./stocktakeEngine').sameDept : undefined, opts = { ...(lock && { lock: lock(oldValue) }), ...(batch && { batch, where: { col: 'Dept', value: oldValue } }) };
-  return renameFieldValueInCollection(collection, (item) => renameSimpleFields(item, fields, oldValue, newValue, same), opts);
-}
-const STOCKTAKE_COLLECTIONS = DEPT_FIELD_COLLECTIONS.filter(c => c.loose);
-// Dùng cho scripts/fix-stocktake-old-store-names.js. Trả { collection: số dòng đã đổi }.
-async function renameDeptInStocktake(oldValue, newValue) { const done = {}; for (const c of STOCKTAKE_COLLECTIONS) done[c.collection] = await renameDeptField(c, oldValue, newValue); return done; }
 
 // *DeptWorkflows: nhiều map cấu hình duyệt theo BƯỚC/PHÒNG BAN nằm rải rác ở AppData, mỗi map khoá
 // theo ĐÚNG TÊN phòng ban/siêu thị (dạng {[dept]: <cấu hình bước duyệt>}, xem lib/workflowEngine.js) —
@@ -442,11 +426,11 @@ async function cascadeUserPermsDepts(oldValue, newValue) {
   }));
 }
 
-function renameSimpleFields(item, fields, oldValue, newValue, same = (a, b) => a === b) {
+function renameSimpleFields(item, fields, oldValue, newValue) {
   let changed = false;
   const next = { ...item };
   for (const f of fields) {
-    if (same(next[f], oldValue) && next[f] !== newValue) { next[f] = newValue; changed = true; }
+    if (next[f] === oldValue) { next[f] = newValue; changed = true; }
   }
   return changed ? next : item;
 }
@@ -742,7 +726,9 @@ async function cascadeStoreRename(oldValue, newValue) {
   await cascadeWorkflowParticipatingDepts(oldValue, newValue);
   await cascadeVppParticipatingDepts(oldValue, newValue);
   await cascadePositionPairs('dept', oldValue, newValue);
-  for (const c of DEPT_FIELD_COLLECTIONS) await renameDeptField(c, oldValue, newValue);
+  for (const { collection, fields } of DEPT_FIELD_COLLECTIONS) {
+    await renameFieldValueInCollection(collection, (item) => renameSimpleFields(item, fields, oldValue, newValue));
+  }
   await renameFieldValueInCollection('uniformPeriods', (item) => renameUniformPeriodAllocations(item, oldValue, newValue));
   await renameFieldValueInCollection('uniformRegPeriods', (item) => renameUniformRegPeriodDepts(item, oldValue, newValue));
   await renameFieldValueInCollection('reportPeriods', (item) => renameDeptScopeDepts(item, oldValue, newValue));
@@ -754,6 +740,8 @@ async function cascadeStoreRename(oldValue, newValue) {
     const { renameDepartmentRefInAllVersions } = require('./orgChart'); // require trễ — tránh vòng lặp require
     return renameDepartmentRefInAllVersions(list, oldValue, newValue);
   });
+  // Kiểm Kê làm sau cùng và không ném lỗi (v33.72): đang có người quét nên có thể phải chờ khoá, không được làm dở dang các phần trên.
+  return { warnings: await require('./stocktakeRename').renameStoreInStocktake(oldValue, newValue) };
 }
 
 // jobTitleGradeDefaults ({jobTitle,jobGrade}[], UNIQUE theo jobTitle — "Chức Danh ↔ Cấp Bậc", gợi ý
@@ -871,7 +859,7 @@ async function renameAbbrMapKey(appDataKey, oldValue, newValue) {
 // posType, xem chú thích cascadeStoreRename() ở trên) nên tái dùng NGUYÊN cascadeStoreRename(), chỉ thêm
 // bước dời key deptAbbrs (Siêu Thị không có "viết tắt" riêng nên cascadeStoreRename() không cần bước này).
 async function cascadeDeptRename(oldValue, newValue) {
-  await cascadeStoreRename(oldValue, newValue);
+  const result = await cascadeStoreRename(oldValue, newValue);
   await renameAbbrMapKey('deptAbbrs', oldValue, newValue);
   // deptCodeMap: LỖI ĐÃ VÁ (re-audit lần 5, mức TB — "deptCodeMap + jobTitleGradeDefaults không
   // cascade"). Object {<tên bộ phận> -> <mã bộ phận>} do ensureDeptCode() tự quản lý (lib/employeeProfile.js,
@@ -890,6 +878,7 @@ async function cascadeDeptRename(oldValue, newValue) {
   )));
   // Nhóm làm thứ 7 (Công & Phép) lưu phòng ban theo tên.
   await withLockedAppDataValue('attendanceHoConfig', (cfg) => (!cfg?.saturdayGroups ? cfg : { ...cfg, saturdayGroups: cfg.saturdayGroups.map(g => ((g.depts || []).includes(oldValue) ? { ...g, depts: g.depts.map(d => (d === oldValue ? newValue : d)) } : g)) }));
+  return result;
 }
 
 // cats (Phân Loại Tài Liệu): PHẠM VI HẸP hơn nhiều so với depts/stores — chỉ 1 collection (docs.cat,
@@ -1097,11 +1086,12 @@ const CATALOG_HANDLERS = {
 };
 
 // oldValue/newValue: chuỗi đã trim, khác rỗng, khác nhau (validate ở route trước khi gọi tới đây).
-async function renameCatalogEntry(catalogKey, oldValue, newValue) {
+// onWarning(câu): phần dữ liệu chưa đổi được, cần quản trị xử lý thêm.
+async function renameCatalogEntry(catalogKey, oldValue, newValue, onWarning = () => {}) {
   const handler = CATALOG_HANDLERS[catalogKey];
   if (!handler) throw new HttpError(400, `Danh mục không hợp lệ: ${catalogKey}`);
   const updatedCatalog = await handler.renameInCatalog(oldValue, newValue);
-  await handler.cascade(oldValue, newValue);
+  ((await handler.cascade(oldValue, newValue))?.warnings || []).forEach(w => onWarning(w));
   return updatedCatalog;
 }
 
@@ -1785,7 +1775,7 @@ async function cascadeEmployeeCodeRename(oldCode, newCode) {
 // không đi qua CATALOG_HANDLERS/renameCatalogEntry() ở trên được (route riêng tự cập nhật mảng lồng
 // trong positionTypes[].locations/jobTitles, chỉ cần chạy PHẦN CASCADE ở đây).
 module.exports = {
-  renameUniformPeriodAllocations, renameUniformRegPeriodDepts, renameDeptInStocktake, STOCKTAKE_COLLECTIONS,
+  renameUniformPeriodAllocations, renameUniformRegPeriodDepts,
   renameCatalogEntry, cascadeMeetingRoomRename, diffMeetingRoomRenames, cascadeStoreRename, cascadeCustomPosTypeJobTitleRename,
   cascadeNganhHangCodeRename, diffNganhHangCatalogRenames,
   cascadeSubmissionTypeRename, diffSubmissionTypeCatalogRenames,
