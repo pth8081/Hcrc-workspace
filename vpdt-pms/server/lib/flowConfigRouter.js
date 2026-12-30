@@ -25,7 +25,7 @@ function buildFlowRouter(o) {
     const used = (store) => users.filter(u => flow.isStore(u) === store).map(u => u.jobTitle), uniq = (l) => { const seen = new Set(); return l.map(x => String(x || '').trim()).filter(x => x && !seen.has(flow.norm(x)) && seen.add(flow.norm(x))).sort((a, b) => a.localeCompare(b, 'vi')); };
     // Danh mục cộng với tên đang dùng thật trên tài khoản, để chức danh chưa khai danh mục vẫn chọn được.
     const lists = { depts: uniq([...(depts || []).map(labelOf), ...users.filter(u => !flow.isStore(u)).map(u => u.dept)]), stores: uniq([...(stores || []).map(labelOf), ...users.filter(flow.isStore).map(u => u.dept)]), titles: uniq([...(jobTitles || []).map(labelOf), ...used(false)]), storeTitles: uniq([...(storeJobTitles || []).map(labelOf), ...used(true)]) };
-    lists.depts = lists.depts.filter(d => !lists.stores.includes(d));
+    const inCatalog = new Set((depts || []).map(x => flow.norm(labelOf(x)))); lists.depts = lists.depts.filter(d => inCatalog.has(flow.norm(d)) || !lists.stores.includes(d)); // một tài khoản khai nhầm khối không làm mất phòng
     const byName = new Map(users.map(u => [u.username, u]));
     const known = { usernames: new Set(byName.keys()), depts: new Set([...lists.depts, ...lists.stores]), titles: new Set([...lists.titles, ...lists.storeTitles, ...flow.DEFAULT_CONFIG.storeLevels[0].titles]), nameOf: (n) => byName.get(n)?.name || n, hrPick: !!o.hrPick, titleRules: !!o.titleRules, stores: new Set(lists.stores), hoDepts: new Set(lists.depts) };
     return { users, codeOf, lists, known };
@@ -51,7 +51,7 @@ function buildFlowRouter(o) {
     // Bước gắn theo chức danh ở dòng theo phòng: hiện tại là những ai. { [id dòng]: [[{ dept, names }], ...theo bước] }
     for (const r of ctx.config.deptRules) holders[r.id] = r.levels.map(l => (l.titles.length && !l.dept ? r.depts.map(dept => ({ dept, names: flow.holders(dept, l.titles, ctx).map(u => u.name || u.username) })) : []));
     // Bước lấy chức danh ở một phòng cố định: { [id bước]: [tên người đang giữ] }
-    const c = ctx.config, placeHolders = Object.fromEntries([c.storeLevels, ...[c.deptRules, c.titleRules, c.personRules].flatMap(rows => rows.map(r => r.levels))].flat().filter(l => l.dept).map(l => [l.id, flow.levelHolders(l, '', ctx).map(u => u.name || u.username)]));
+    const c = ctx.config, placeHolders = Object.fromEntries([c.storeLevels, ...[c.deptRules, c.titleRules, c.personRules].flatMap(rows => rows.map(r => r.levels))].flat().filter(l => l.dept).map(l => [l.id, flow.levelHolders(l, '', ctx).filter(ctx.can).map(u => u.name || u.username)]));
     // Dòng theo chức danh: xét ở từng đơn vị đang có người giữ chức danh đó. titleCount: số người đang theo dòng này.
     const titleHolders = {}, titleCount = {};
     if (o.titleRules) for (const [r, people] of flow.peopleByTitleRule(d.users, ctx.config)) {

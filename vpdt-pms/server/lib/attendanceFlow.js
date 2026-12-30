@@ -41,8 +41,8 @@ const indexes = new WeakMap(); // danh sách users dùng chung trong một lư�
 function indexOf(users) {
   let ix = indexes.get(users);
   if (!ix) {
-    ix = { byName: new Map(), byDept: new Map() };
-    const add = (dept, title, user) => { if (!dept || !title) return; if (!ix.byDept.has(dept)) ix.byDept.set(dept, []); ix.byDept.get(dept).push({ user, title: norm(title) }); };
+    ix = { byName: new Map(), byDept: new Map(), byPlace: new Map() }; // byPlace: tên phòng bỏ qua hoa thường, khoảng trắng, để tra phòng chọn trong cấu hình
+    const add = (dept, title, user) => { if (!dept || !title) return; if (!ix.byDept.has(dept)) ix.byDept.set(dept, []); ix.byDept.get(dept).push({ user, title: norm(title) }); const p = norm(dept); if (!ix.byPlace.has(p)) ix.byPlace.set(p, []); ix.byPlace.get(p).push({ user, title: norm(title) }); };
     for (const u of users) {
       ix.byName.set(u.username, u); add(u.dept, u.jobTitle, u);
       for (const p of u.secondaryPositions || []) if (p && p.source !== 'HR_PROFILE') add(p.dept, p.jobTitle, u); // kiêm nhiệm
@@ -60,9 +60,10 @@ function canOpenApprove(u) {
   return !!u && u.active !== false && hasModuleAccessServer(u, 'hrAttendance');
 }
 const isHr = (u) => !!u?.perms?.hrAttendanceManage;
-const holders = (dept, titles, ctx) => { const want = new Set(titles.map(norm)); return [...new Set((ctx.ix.byDept.get(dept) || []).filter(x => want.has(x.title)).map(x => x.user))]; };
+const holdIn = (rows, titles) => { const want = new Set(titles.map(norm)); return [...new Set((rows || []).filter(x => want.has(x.title)).map(x => x.user))]; };
+const holders = (dept, titles, ctx) => holdIn(ctx.ix.byDept.get(dept), titles);
 // Người giữ chức danh của một bước, xét cho người nộp ở đơn vị dept.
-const levelHolders = (l, dept, ctx) => holders(l.dept || dept, l.titles, ctx);
+const levelHolders = (l, dept, ctx) => (l.dept ? holdIn(ctx.ix.byPlace.get(norm(l.dept)), l.titles) : holders(dept, l.titles, ctx));
 const atPlace = (l) => `${l.titles.join(', ')}${l.dept ? ` ở ${l.dept}` : ''}`;
 
 // Các bước quản lý của một người. Thứ tự tìm: theo người → theo chức danh (dòng chỉ rõ đơn vị trước, dòng mọi đơn vị sau) → theo phòng/siêu thị → mặc định của siêu thị. → { steps: [{ no, users }], source, reason }
@@ -83,7 +84,7 @@ function planOf(person, ctx) {
   const mine = all.map(us => us.some(u => u.username === person.username)).lastIndexOf(true), steps = all.map((us, i) => ({ id: levels[i].id, no: i + 1, users: i <= mine ? [] : us.filter(ctx.can) }));
   let reason = '';
   if (!steps.some(x => x.users.length)) {
-    const titles = [...new Set(levels.filter(l => l.titles.length).map(atPlace))];
+    const titles = [...new Set(levels.flatMap(l => l.titles.map(t => atPlace({ titles: [t], dept: l.dept }))))];
     reason = !levels.length ? (source === 'STORE' ? 'Siêu thị chưa có cấu hình' : 'Phòng chưa có cấu hình') : mine >= 0 ? ctx.words.selfReason : all.some(us => us.length) ? ctx.words.lockedReason : titles.length ? `Chưa có ai giữ chức danh ${titles.join(', ')}` : ctx.words.goneReason;
   }
   // Bước (sau chỗ của chính người này) không còn ai duyệt: chặn gửi phiếu mới (lib/flowApproverGap.js); phiếu đã gửi thì bỏ qua bước đó.
@@ -143,7 +144,7 @@ function isApprover(user, ctx) {
   if (!user) return false;
   if (isHr(user)) return true;
   const c = ctx.config, named = (levels) => levels.some(l => l.usernames.includes(user.username)), titled = (levels, depts) => levels.some(l => l.titles.length && depts.some(d => within(levelHolders(l, d, ctx), user)));
-  const all = [c.storeLevels, ...[c.deptRules, c.titleRules, c.personRules].flatMap(rows => rows.map(r => r.levels))].flat(); if (all.some(l => l.dept && within(holders(l.dept, l.titles, ctx), user))) return true;
+  const all = [c.storeLevels, ...[c.deptRules, c.titleRules, c.personRules].flatMap(rows => rows.map(r => r.levels))].flat(); if (all.some(l => l.dept && within(levelHolders(l, '', ctx), user))) return true;
   const deptOf = (n) => ctx.ix.byName.get(n)?.dept;
   if (c.personRules.some(r => named(r.levels) || titled(r.levels, r.people.map(deptOf).filter(Boolean))) || c.deptRules.some(r => named(r.levels) || titled(r.levels, r.depts))) return true;
   // Dòng theo chức danh. Bước gắn chức danh chỉ duyệt cho đúng đơn vị mình giữ chức danh đó, nên chỉ cần xét người ở các đơn vị ấy (chạy mỗi lần tải dữ liệu, không quét mọi tài khoản cho từng dòng).
@@ -266,7 +267,7 @@ function dropCovered(list) {
 function renameInConfig(saved, field, from, to, side) {
   if (!saved) return saved;
   const c = resolveConfig(saved), byTitle = (arr) => [...new Set(arr.map(t => (norm(t) === norm(from) ? to : t)))];
-  const level = (l) => (field === 'jobTitle' ? { ...l, titles: byTitle(l.titles) } : field === 'username' ? { ...l, usernames: to || l.usernames.length + l.titles.length > 1 ? swap(l.usernames, from, to) : swap(l.usernames, from, DELETED) } : field === 'dept' && l.dept === from ? { ...l, dept: to || from } : l); // phòng đã xoá: giữ tên để báo thiếu người, không âm thầm thành "cùng phòng"
+  const level = (l) => (field === 'jobTitle' && side === 'STORE' && l.dept ? l /* phòng được chọn luôn thuộc khối văn phòng */ : field === 'jobTitle' ? { ...l, titles: byTitle(l.titles) } : field === 'username' ? { ...l, usernames: to || l.usernames.length + l.titles.length > 1 ? swap(l.usernames, from, to) : swap(l.usernames, from, DELETED) } : field === 'dept' && l.dept === from ? { ...l, dept: to || from } : l); // phòng đã xoá: giữ tên để báo thiếu người, không âm thầm thành "cùng phòng"
   const hrOf = (x) => (x ? { ...(field === 'dept' ? x : level(x)), dept: field === 'dept' && x.dept === from ? to || '' : x.dept } : x);
   const rows = (list, f, key, keepEmpty) => list.map(r => ({ ...r, ...(field === key ? { [f]: swap(r[f], from, to) } : {}), levels: r.levels.map(level), ...(r.hr ? { hr: hrOf(r.hr) } : {}) })).filter(r => keepEmpty || r[f].length);
   return { ...saved, ...c, storeLevels: c.storeLevels.map(level), ...(c.storeHr ? { storeHr: hrOf(c.storeHr) } : {}), deptRules: rows(c.deptRules, 'depts', 'dept'),

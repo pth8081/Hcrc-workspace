@@ -31,7 +31,7 @@ function resignedOf(profiles) {
 // Một bước khai trong cấu hình, xét ở một phòng/siêu thị. → { gone: [câu], left: số người còn duyệt được, locked: [câu] người giữ chức danh nhưng không duyệt được, stuck: [câu] người đã nghỉ việc mà phiếu vẫn chờ, waiting: cả bước chỉ còn những người đó }
 function checkLevel(level, at, ctx, can, resigned = new Set()) {
   const depts = level.dept ? [level.dept] : at;
-  const named = level.usernames.filter(n => whyGone(n, ctx, can)), out = named.map(n => goneText(n, ctx, can)), holders = depts.flatMap(d => flow.holders(d, level.titles, ctx));
+  const named = level.usernames.filter(n => whyGone(n, ctx, can)), out = named.map(n => goneText(n, ctx, can)), holders = depts.flatMap(d => flow.levelHolders(level, d, ctx));
   const valid = [...new Set([...level.usernames.filter(n => !named.includes(n)), ...holders.filter(can).map(u => u.username)])], stuck = valid.filter(n => resigned.has(n));
   return { gone: out, left: valid.length, stuck: stuck.map(n => `${nameOf(ctx.ix.byName.get(n))} ${LEFT_JOB}`), waiting: stuck.length > 0 && stuck.length === valid.length, locked: [...new Set(holders.filter(u => !can(u)).map(u => goneText(u.username, ctx, can)))] };
 }
