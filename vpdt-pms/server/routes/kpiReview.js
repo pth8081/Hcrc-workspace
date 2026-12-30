@@ -187,9 +187,11 @@ const table = (sheetName, columns, rows) => buildMultiSheetWorkbook([{ sheetName
 router.get('/staff', wrap('/staff', async (req, res) => {
   const month = readMonth(req.query.month || thisMonth()), c = await loadContext(req), view = ['mg', 'hr'].includes(req.query.view) ? req.query.view : 'all', staff = await scopeOf(req, c, view, month), have = new Map((await queryReviews({ from: month, employeeCodes: staff.map(p => p.code) })).map(r => [r.employeeCode, r]));
   // Chưa có phiếu mà kỳ không áp dụng cho đơn vị thì không liệt kê, tránh bị hiểu là chưa làm.
+  // Phiếu chờ quản lý chấm: tính sẵn điểm theo nhật ký để xem và xác nhận được ngay ở danh sách.
+  const open = staff.filter(p => { const r = have.get(p.code); return r?.status === 'REVIEW' && !r.scoredBy; }).map(p => p.code), evs = new Map(); if (open.length && view !== 'all') for (const e of await queryEvents({ ...journal.rangeOf(month), employeeCodes: open })) evs.set(e.employeeCode, [...(evs.get(e.employeeCode) || []), e]);
   const rows = staff.filter(p => !outDraft(c, month, p, have.get(p.code))).map(p => {
-    const r = have.get(p.code), e = c.env(month, p, r), v = r && kpi.view(r, p, req.freshUser, e.ctx, e.config, e.closed), stage = kpi.stageOf(r, p, e.ctx);
-    return { ...card(p), block: e.block, id: r?.id || null, stage, stageText: kpi.STAGE[stage], waitingFor: v?.waitingFor || '', myTurn: view === 'hr' ? !!v?.turn?.hr || (!!v?.canDecidePlan && !kpiFlow.evaluatorsOf(p.user, e.ctx).length) : view === 'mg' ? (!!v?.turn && !v.turn.hr) || !!v?.canDecidePlan : !!v?.turn || !!v?.canDecidePlan, mine: view === 'hr' && !!v?.turn && !v.turn.hr, mgrTotal: r?.scoredBy ? netOf(v) : null, hrAdjust: kpi.round1((r?.adjust || []).reduce((s, a) => s + a.percent, 0)), planStatus: r?.plan?.status || null, tasks: r?.tasks.length || 0, selfTotal: r && r.status !== 'DRAFT' ? v.selfTotal : null, score: r?.finalScore ?? null, grade: v?.finalGrade || null };
+    const r = have.get(p.code), e = c.env(month, p, r), v = r && kpi.view(r, p, req.freshUser, e.ctx, e.config, e.closed), stage = kpi.stageOf(r, p, e.ctx), own = evs.get(p.code) || [], eff = r?.status === 'REVIEW' && !r.scoredBy && view !== 'all' ? journal.effectOn(r.criteria, own) : null, wait = eff ? own.filter(x => journal.statusOf(x) === 'PENDING').length : 0;
+    return { ...card(p), block: e.block, id: r?.id || null, rev: r?.rev ?? 0, journalKey: eff ? keyOf(own) : '', sendTo: v?.turn?.sendTo || '', suggest: eff ? kpi.round1(Math.max(0, eff.rows.reduce((s, x) => s + x.suggest, 0) - eff.overflow)) : null, hold: wait ? `Còn ${wait} mã khen thưởng chờ duyệt` : '', stage, stageText: kpi.STAGE[stage], waitingFor: v?.waitingFor || '', myTurn: view === 'hr' ? !!v?.turn?.hr || (!!v?.canDecidePlan && !kpiFlow.evaluatorsOf(p.user, e.ctx).length) : view === 'mg' ? (!!v?.turn && !v.turn.hr) || !!v?.canDecidePlan : !!v?.turn || !!v?.canDecidePlan, mine: view === 'hr' && !!v?.turn && !v.turn.hr, mgrTotal: r?.scoredBy ? netOf(v) : null, hrAdjust: kpi.round1((r?.adjust || []).reduce((s, a) => s + a.percent, 0)), planStatus: r?.plan?.status || null, tasks: r?.tasks.length || 0, selfTotal: r && r.status !== 'DRAFT' ? v.selfTotal : null, score: r?.finalScore ?? null, grade: v?.finalGrade || null };
   });
   if (req.query.format === 'xlsx') return sendXlsx(res, `KPI_${month}`, table('KPI', [['Mã NV', 'code'], ['Họ Tên', 'name', 28], ['Đơn Vị', 'dept', 28], ['Chức Danh', 'jobTitle', 24], ['Số Công Việc', 'tasks'], ['Tự Đánh Giá (%)', 'selfTotal', 16], ...(view === 'hr' ? [['Quản Lý Đánh Giá (%)', 'mgrTotal', 18], ['Nhân Sự Trừ, Cộng (%)', 'hrAdjust', 18]] : []), ['Điểm Cuối (%)', 'score'], ['Xếp Loại', 'grade'], ['Trạng Thái', 'stageText', 24], ['Đang Chờ', 'waitingFor', 30]], rows));
   res.json({ month, rows, waiting: waitingOf(req, c, month, staff, have, view), periods: ['HO', 'STORE'].filter(b => staff.some(p => p.block === b)).map(b => periodInfoFor(c, month, b, staff)) });
@@ -200,16 +202,18 @@ async function loadReview(req, c) {
 }
 router.get('/reviews/:id', wrap('/reviews/:id', async (req, res) => { const c = await loadContext(req); res.json({ review: await show(req, c, await loadReview(req, c)) }); }));
 router.get('/reviews/:id/export', wrap('/reviews/:id/export', async (req, res) => { const c = await loadContext(req), r = await loadReview(req, c), p = whoOf(c, r); await sendXlsx(res, `KPI_${r.employeeCode.replace(/[^\w-]/g, '')}_${r.month}`, excel.buildWorkbook(await show(req, c, r), p)); }));
-async function changeReview(req, fn) {
-  const c = await loadContext(req); await loadReview(req, c); const r = await updateReview(Number(req.params.id), async (cur, tx) => { const p = whoOf(c, cur), e = c.env(cur.month, p, cur); await assertStillOpen(e, false, tx); checkRev(cur, req.body?.rev); return bump(fn(cur, p, e, c)); }); return { c, r, p: whoOf(c, r) };
+async function changeReview(req, fn, c) {
+  c ||= await loadContext(req); await loadReview(req, c); const r = await updateReview(Number(req.params.id), async (cur, tx) => { const p = whoOf(c, cur), e = c.env(cur.month, p, cur); await assertStillOpen(e, false, tx); checkRev(cur, req.body?.rev); return bump(fn(cur, p, e, c)); }); return { c, r, p: whoOf(c, r) };
 }
 router.put('/reviews/:id/score', wrap('/reviews/:id/score', async (req, res) => { const { c, r } = await changeReview(req, (cur, p, x) => kpi.saveManagerScores(cur, p, req.freshUser, x.ctx, req.body?.criteria)); res.json({ review: await show(req, c, r) }); }));
 router.post('/reviews/:id/plan', requireApprovalGrant(q => q.body?.action === 'OK'), wrap('/reviews/:id/plan', async (req, res) => {
   const action = String(req.body?.action || ''), ok = action === 'OK', { c, r, p } = await changeReview(req, (cur, who, x) => kpi.decidePlan(cur, who, req.freshUser, x.ctx, action, req.body?.reason, now())), did = { OK: 'đã được duyệt', RETURN: 'cần bổ sung', REJECT: 'bị từ chối' }[action];
-  if (p.user) notify([p.user.username], `Kế hoạch KPI tháng ${vnMonth(r.month)} ${did}`, ok ? `${r.plan.name} đã duyệt` : `Lý do: ${r.plan.comment}`);
+  tellPlan(r, p, did);
   log(req, `KPI_PLAN_${action}`, r.employeeCode, `Kế hoạch KPI tháng ${vnMonth(r.month)} ${did}${ok ? '' : `: ${r.plan.comment}`}`); res.json({ review: await show(req, c, r) });
 }));
-router.post('/reviews/:id/approve', requireApprovalGrant(), wrap('/reviews/:id/approve', async (req, res) => {
+const tellPlan = (r, p, did) => p.user && notify([p.user.username], `Kế hoạch KPI tháng ${vnMonth(r.month)} ${did}`, r.plan.status === 'OK' ? `${r.plan.name} đã duyệt` : `Lý do: ${r.plan.comment}`);
+// Xác nhận một phiếu. ctx: dùng chung khi xác nhận nhiều phiếu. → { c, r, p, next: cấp kế tiếp, null là hoàn tất }
+async function approveOne(req, ctx) {
   const seen = await getReview(Number(req.params.id)); if (!seen) throw new HttpError(404, 'Không tìm thấy phiếu KPI');
   const { c, r, p } = await journalLock(seen.employeeCode, async () => {
     const events = await eventsOf(seen.employeeCode, seen.month);
@@ -217,11 +221,32 @@ router.post('/reviews/:id/approve', requireApprovalGrant(), wrap('/reviews/:id/a
       if (!cur.scoredBy && kpi.turnOf(cur, who, req.freshUser, x.ctx) && String(req.body?.journalKey ?? '') !== keyOf(events)) throw new HttpError(409, 'Nhật ký sự kiện vừa thay đổi, vui lòng bấm Danh Sách rồi mở lại phiếu để xem');
       const waiting = events.filter(e => journal.statusOf(e) === 'PENDING').length; if (!cur.scoredBy && waiting) throw new HttpError(409, `Còn ${waiting} mã khen thưởng chờ phê duyệt, cần duyệt hoặc từ chối trước khi đánh giá`);
       return kpi.approve(cur, who, req.freshUser, x.ctx, req.body, x.config, now(), journal.effectOn(cur.criteria, events));
-    });
+    }, ctx);
   }), next = r.status === 'REVIEW' ? kpi.nextOf(r, p, c.env(r.month, p, r).ctx) : null;
-  if (next) notify(next.users.map(u => u.username), next.hr ? `Phiếu KPI tháng ${vnMonth(r.month)} của ${p.name} chờ Nhân Sự xác nhận` : `Phiếu KPI tháng ${vnMonth(r.month)} của ${p.name} chờ bạn đánh giá`, next.hr ? 'Các cấp quản lý đã đánh giá xong' : 'Cấp trước đã đánh giá xong'); else if (p.user) notify([p.user.username], `Phiếu KPI tháng ${vnMonth(r.month)} đã hoàn tất`, `Tổng điểm ${excel.pct(r.finalScore)}${r.grade ? `, xếp loại ${r.grade}` : ''}${r.adjust?.length ? `. Nhân Sự điều chỉnh: ${kpi.adjustText(r)}` : ''}`);
+  if (!next && p.user) notify([p.user.username], `Phiếu KPI tháng ${vnMonth(r.month)} đã hoàn tất`, `Tổng điểm ${excel.pct(r.finalScore)}${r.grade ? `, xếp loại ${r.grade}` : ''}${r.adjust?.length ? `. Nhân Sự điều chỉnh: ${kpi.adjustText(r)}` : ''}`);
   if (!next && r.adjust?.length) tellManagers(req, r, p);
-  log(req, 'KPI_APPROVE', r.employeeCode, `Đánh giá phiếu KPI tháng ${vnMonth(r.month)}: ${excel.pct(r.finalScore)}${r.adjust?.length ? `. Nhân Sự điều chỉnh: ${kpi.adjustText(r)}` : ''}`); res.json({ review: await show(req, c, r) });
+  log(req, 'KPI_APPROVE', r.employeeCode, `Đánh giá phiếu KPI tháng ${vnMonth(r.month)}: ${excel.pct(r.finalScore)}${r.adjust?.length ? `. Nhân Sự điều chỉnh: ${kpi.adjustText(r)}` : ''}`); return { c, r, p, next };
+}
+router.post('/reviews/:id/approve', requireApprovalGrant(), wrap('/reviews/:id/approve', async (req, res) => {
+  const { c, r, p, next } = await approveOne(req); if (next) notify(next.users.map(u => u.username), next.hr ? `Phiếu KPI tháng ${vnMonth(r.month)} của ${p.name} chờ Nhân Sự xác nhận` : `Phiếu KPI tháng ${vnMonth(r.month)} của ${p.name} chờ bạn đánh giá`, next.hr ? 'Các cấp quản lý đã đánh giá xong' : 'Cấp trước đã đánh giá xong'); res.json({ review: await show(req, c, r) });
+}));
+// Xác nhận nhiều phiếu ngay ở danh sách (v33.63), không trừ cộng gì thêm. Mỗi phiếu qua đúng các bước kiểm như khi mở từng phiếu; phiếu lỗi thì báo lại, các phiếu khác vẫn xong.
+// items: [{ id, rev, journalKey, plan: true là duyệt kế hoạch }]. Một lần xác thực dùng cho cả lượt.
+const MAX_BULK = 200;
+router.post('/reviews-bulk', requireApprovalGrant(), wrap('/reviews-bulk', async (req, res) => {
+  const items = Array.isArray(req.body?.items) ? req.body.items : []; if (!items.length) throw new HttpError(400, 'Chưa chọn phiếu nào'); if (items.length > MAX_BULK) throw new HttpError(400, `Mỗi lần xác nhận tối đa ${MAX_BULK} phiếu`);
+  const c = await loadContext(req), out = [], tell = new Map(), seen = new Set();
+  for (const x of items) {
+    const id = Number(x?.id), one = Object.assign(Object.create(req), { params: { id }, body: { rev: x?.rev, journalKey: x?.journalKey } }); if (seen.has(id)) continue; seen.add(id);
+    try {
+      if (x?.plan === true) { const { r, p } = await changeReview(one, (cur, who, e) => kpi.decidePlan(cur, who, req.freshUser, e.ctx, 'OK', '', now()), c); tellPlan(r, p, 'đã được duyệt'); log(req, 'KPI_PLAN_OK', r.employeeCode, `Kế hoạch KPI tháng ${vnMonth(r.month)} đã được duyệt (xác nhận nhiều phiếu)`); out.push({ id, name: p.name, result: 'PLAN' }); continue; }
+      const { r, p, next } = await approveOne(one, c); out.push({ id, name: p.name, result: next ? (next.hr ? 'HR' : 'LEVEL') : 'DONE' });
+      if (next) for (const u of next.users) { const k = `${u.username}|${next.hr ? 1 : 0}|${r.month}`; tell.set(k, [...(tell.get(k) || []), p.name]); }
+    } catch (err) { if (!(err instanceof HttpError)) console.error('⛔ KPI: lỗi xác nhận nhiều phiếu —', err); const r = await getReview(id).catch(() => null); out.push({ id, name: r && kpi.canView(r, whoOf(c, r), req.freshUser, c.env(r.month, whoOf(c, r), r).ctx) ? whoOf(c, r).name : '', error: err instanceof HttpError ? err.message : 'Lỗi máy chủ, vui lòng thử lại' }); }
+  }
+  // Người nhận chỉ có một thông báo cho cả lượt.
+  for (const [k, names] of tell) { const [u, hr, m] = k.split('|'); notify([u], `${names.length} phiếu KPI tháng ${vnMonth(m)} chờ ${hr === '1' ? 'Nhân Sự xác nhận' : 'bạn đánh giá'}`, `${names.slice(0, 5).join(', ')}${names.length > 5 ? ` và ${names.length - 5} người khác` : ''}`); }
+  res.json({ items: out });
 }));
 // Báo cho các cấp đã đánh giá phiếu biết Nhân Sự vừa điều chỉnh gì.
 const tellManagers = (req, r, p) => notify([...new Set(r.log.slice(r.log.map(l => l.action).lastIndexOf('SUBMIT') + 1).filter(l => l.action === 'APPROVE' && l.by !== req.freshUser.username).map(l => l.by))], `Nhân Sự điều chỉnh KPI tháng ${vnMonth(r.month)} của ${p.name}`, `${kpi.adjustText(r) || 'Bỏ hết điều chỉnh'}. Điểm cuối ${excel.pct(r.finalScore)}`);

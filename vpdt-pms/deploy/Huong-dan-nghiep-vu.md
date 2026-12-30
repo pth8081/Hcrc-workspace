@@ -15836,6 +15836,15 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.63 — Xác nhận nhiều phiếu KPI một lần
+
+- **Ở danh sách** của tab Quản Lý Đánh Giá và tab Nhân Sự Đánh Giá & Xác Nhận: tick chọn các phiếu chờ mình rồi bấm **✅ Xác Nhận Phiếu Đã Chọn**, không cần mở từng phiếu. Tick ở dòng tiêu đề là chọn tất cả dòng đang hiện theo bộ lọc.
+- **Quản lý**: kế hoạch thì được duyệt, phiếu thì chuyển cấp tiếp theo; quản lý cấp cuối thì gửi luôn Nhân Sự. Danh sách có cột Quản Lý Đánh Giá ghi sẵn điểm tính theo nhật ký sự kiện.
+- **Nhân Sự**: xác nhận hoàn tất nhiều phiếu, giữ nguyên điểm. Phiếu cần trừ, cộng thì mở phiếu đó làm riêng.
+- **Từng phiếu vẫn kiểm đủ quy tắc**: đúng lượt, kỳ đang mở, nhật ký không đổi từ lúc mở danh sách. Phiếu lỗi được báo tên và lý do, các phiếu khác vẫn xong. Phiếu còn mã khen thưởng chờ duyệt thì chưa chọn được.
+- **Một lần xác thực** (mật khẩu, PIN, OTP nếu có đặt) dùng cho cả lượt, tối đa 200 phiếu. Từng phiếu vẫn có chữ ký và lịch sử riêng. Người nhận chỉ có một thông báo gộp.
+- **Triển khai**: copy code, `pm2 restart`. Không cần SQL mới, không đổi `.env`. Nhắc người dùng tải lại trang.
+
 ## v33.62 — Tách riêng tab Nhân Sự Đánh Giá & Xác Nhận KPI
 
 - **Đánh Giá KPI** có hai tab lớn riêng: **👥 Quản Lý Đánh Giá** (những người mình đánh giá với vai trò quản lý) và **🧾 Nhân Sự Đánh Giá & Xác Nhận** (bước cuối). Trước đây hai việc nằm chung một danh sách.
