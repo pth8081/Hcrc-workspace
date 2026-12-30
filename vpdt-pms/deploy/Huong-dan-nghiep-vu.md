@@ -15836,11 +15836,12 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
-## v33.62 — Tách riêng tab Nhân Sự Xác Nhận KPI
+## v33.62 — Tách riêng tab Nhân Sự Đánh Giá & Xác Nhận KPI
 
-- **Đánh Giá KPI** có hai tab lớn riêng: **👥 Quản Lý Đánh Giá** (những người mình đánh giá với vai trò quản lý) và **🧾 Nhân Sự Xác Nhận** (bước cuối). Trước đây hai việc nằm chung một danh sách.
-- **Ai thấy tab Nhân Sự Xác Nhận**: người có tên ở bước Nhân Sự trong quy trình của kỳ, kể cả nhân viên chỉ xác nhận cho một siêu thị; họ chỉ thấy những người mình được chọn xác nhận. Người có quyền KPI: Quản Lý hoặc Quản lý Nhân Sự thấy toàn công ty.
-- **Trong tab**: Xác Nhận KPI Tháng (điểm tự đánh giá, điểm quản lý, điểm cuối; bốn ô lọc nhanh, phiếu chờ mình xác nhận xếp trên cùng), Nhật Ký Sự Kiện, KPI 6 Tháng / Năm.
+- **Đánh Giá KPI** có hai tab lớn riêng: **👥 Quản Lý Đánh Giá** (những người mình đánh giá với vai trò quản lý) và **🧾 Nhân Sự Đánh Giá & Xác Nhận** (bước cuối). Trước đây hai việc nằm chung một danh sách.
+- **Ai thấy tab này**: người có tên ở bước Nhân Sự trong quy trình của kỳ, kể cả nhân viên chỉ xác nhận cho một siêu thị; họ chỉ thấy những người mình được chọn xác nhận. Người có quyền KPI: Quản Lý hoặc Quản lý Nhân Sự thấy toàn công ty.
+- **Trong tab**: Đánh Giá & Xác Nhận Tháng (điểm tự đánh giá, điểm quản lý, phần Nhân Sự trừ hoặc cộng, điểm cuối; bốn ô lọc nhanh, phiếu chờ mình xác nhận xếp trên cùng), Nhật Ký Sự Kiện, KPI 6 Tháng / Năm.
+- **Nhân Sự được trừ, cộng KPI** ở bước này: bấm ➕ Trừ, Cộng KPI (trước là Thêm Điều Chỉnh), chọn tiêu chuẩn, tỷ lệ, ghi lý do rồi xác nhận. Áp dụng cho cả người chỉ được chọn cho một siêu thị. Quản lý và nhân viên đều nhận thông báo.
 - **Người vừa là quản lý vừa là Nhân Sự** thấy cả hai tab. Nút và quy tắc xác nhận không đổi.
 - **Triển khai**: copy code, `pm2 restart`. Không cần SQL mới, không đổi `.env`. Nhắc người dùng tải lại trang.
 
