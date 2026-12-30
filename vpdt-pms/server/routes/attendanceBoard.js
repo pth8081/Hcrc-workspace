@@ -18,6 +18,7 @@ const { runAttendanceSync, STATE_KEY, buildPlaceByCode } = require('../jobs/atte
 const { queryPunches, listPunchCodes, getPunchStats, MAX_CODES } = require('../lib/attendancePunchStore');
 const { ARCHIVE_STATE_KEY } = require('../jobs/attendancePunchArchive');
 const { hasModuleAccessServer } = require('../lib/recordViewScope');
+const { findProfileByUsername } = require('../lib/employeeProfile');
 const { resolveProfileDisplayName } = require('../lib/employeeProfile');
 const { findLockedPayrollPeriodForDate, findLockedPayrollPeriodInRange } = require('../lib/payroll');
 const { touchDays } = require('../lib/leaveEffects');
@@ -105,6 +106,14 @@ function explainAction(user, username, explain, people, ctx) {
 // Thông báo trong ứng dụng; lỗi ở đây không làm hỏng thao tác chính.
 const notify = (names, title, message) => notifyUsers(names, 'EXPLAIN', title, message, '/hrAttendance').catch(e => console.error('⛔ Giải Trình: không gửi được thông báo —', e.message));
 const vnDate = (d) => d.split('-').reverse().join('/');
+
+// Tài khoản đang gắn hồ sơ nào (v33.65): màn Công & Phép hỏi lại mỗi lần mở, nên Nhân Sự vừa liên kết là dùng được ngay, không phải tải lại trang.
+router.get('/me', async (req, res) => {
+  try {
+    const mine = findProfileByUsername(await getAppDataValue('employeeProfiles'), req.freshUser.username);
+    res.json({ employeeCode: mine?.employeeCode || null, hasProfile: !!mine });
+  } catch (err) { sendCatchError(res, err, 'GET /api/attendance-board/me'); }
+});
 
 // Bảng công của chính mình.
 router.get('/self', async (req, res) => {

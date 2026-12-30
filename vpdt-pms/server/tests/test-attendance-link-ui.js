@@ -1,0 +1,41 @@
+// tests/test-attendance-link-ui.js — v33.65: Công & Phép tự nhận hồ sơ vừa liên kết khi người dùng ĐANG đăng nhập, không tải lại trang. Bấm THẬT, gọi routes/attendanceBoard.js THẬT.
+'use strict';
+process.env.EMAIL_ENCRYPTION_KEY ||= 'a'.repeat(64);
+const { startStaticServer, createMockState, launchPage, createRunner, assert, assertEqual } = require('./testHarness');
+const PORT = 9932, ST = 'Siêu thị Mẫu 1', y = new Date().getFullYear();
+const NV = { username: 'moi', name: 'Nguyễn Người Mới', dept: 'Marketing', posType: 'HO', perms: {}, active: true, totpEnabled: true };
+const HR = { username: 'hr', name: 'Nhân Sự', dept: 'Nhân Sự', posType: 'HO', perms: { hrAttendanceManage: true }, active: true, totpEnabled: true };
+const users = [NV, HR], hoConfig = { startTime: '08:00', endTime: '17:30', lateGraceMinutes: 5, explainDays: 3 };
+const leave = { id: 1, employeeCode: 'BL0001', employeeName: NV.name, leaveType: 'ANNUAL', status: 'APPROVED', fromDate: `${y}-01-05`, toDate: `${y}-01-05`, days: 1, reason: 'Việc nhà', createdAt: `08:00:00 02/01/${y}` };
+(async () => {
+  const state = createMockState({ depts: ['Marketing', 'Nhân Sự'], stores: [ST], users, attendanceHoConfig: hoConfig, leaveRequests: [], shiftRoster: [] });
+  const w = require('./_attendanceBoardWorld')({ appData: { users, employeeProfiles: [{ id: 9, employeeCode: 'BL0009', username: 'hr', status: 'ACTIVE' }], stores: [ST], storeExternalCodes: {}, hoLocationCodes: {}, attendanceHoConfig: hoConfig, publicHolidays: [], shiftTemplates: [] }, collections: { leaveRequests: [], shiftRoster: [] } });
+  let down = false, asked = 0;
+  Object.defineProperty(state, '__attendanceBoard', { value: (m, url, b, u) => { if (url.endsWith('/me')) { asked++; if (down) return { status: 500, body: { error: 'lỗi giả lập' } }; } return w.api(u, m, url, b); } });
+  await w.start();
+  const server = await startStaticServer(PORT), { browser, page } = await launchPage(PORT, state); page.setDefaultTimeout(6000); await page.setViewportSize({ width: 1440, height: 900 });
+  if (process.env.SHOT_DIR) await (await page.context().newCDPSession(page)).send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 2, mobile: false });
+  const errors = []; page.on('pageerror', e => errors.push(e.message));
+  await page.evaluate(() => { window.__lazy = 0; const f = window.fetch; window.fetch = (u, o) => { if (String(u).includes('/api/data/lazy/attendance')) window.__lazy++; return f(u, o); }; });
+  const run = createRunner(), shot = async (n) => { if (process.env.SHOT_DIR) { await page.waitForTimeout(300); await page.screenshot({ path: `${process.env.SHOT_DIR}/${n}.png` }); } };
+  const go = (tab) => page.evaluate(t => switchTab(t), tab), notice = () => page.locator('#hacSelfNoProfile'), body = () => page.locator('#hacSelfBody'), lazy = () => page.evaluate(() => window.__lazy);
+  const login = (u) => page.evaluate(async (x) => { window.__resetCapture(); await proceedAfterAuth(x); await switchTab('hrAttendance'); setHrAttendanceView('SELF'); }, u);
+  const link = (profile) => { w.appData.employeeProfiles = [w.appData.employeeProfiles[0], ...(profile ? [profile] : [])]; state.myEmployeeCode = profile?.employeeCode || null; state.leaveRequests = profile?.employeeCode ? [leave] : []; };
+  await run.run('Đang đăng nhập, chưa liên kết thì báo; Nhân Sự liên kết xong, mở lại màn là dùng được ngay', async () => {
+    await login(NV); await notice().waitFor({ state: 'visible' }); await page.waitForFunction(() => document.querySelector('#hacSelfNoProfile').innerText.includes('chưa liên kết hồ sơ nhân sự')); assert(!(await body().isVisible())); await shot('1-chua-lien-ket');
+    link({ id: 1, employeeCode: 'BL0001', username: 'moi', status: 'ACTIVE' }); await go('dashboard'); await go('hrAttendance');
+    await body().waitFor({ state: 'visible' }); assert(!(await notice().isVisible())); assertEqual(await page.evaluate(() => DB.myEmployeeCode), 'BL0001');
+    await page.waitForFunction(() => document.querySelector('#hacSelfLeaveRequestBody').textContent.includes('05/01')); await page.waitForFunction(() => document.querySelector('#hacSelfAttendanceBody').rows.length > 20); await shot('2-da-nhan-ho-so');
+  });
+  await run.run('Đã liên kết thì mở lại màn không tải lại dữ liệu; máy chủ lỗi thì giữ nguyên, không hiện lỗi', async () => {
+    const n = await lazy(), a = asked; await go('dashboard'); await go('hrAttendance'); await page.waitForTimeout(400); assertEqual(await lazy(), n); assertEqual(asked, a + 1, 'mỗi lần mở hỏi đúng một lần');
+    down = true; await page.evaluate(() => { window.__alerts.length = 0; }); await go('dashboard'); await go('hrAttendance'); await page.waitForTimeout(400); assert(await body().isVisible()); assertEqual(await page.evaluate(() => window.__alerts.join()), ''); down = false;
+  });
+  await run.run('Bấm lại Của Tôi cũng nhận; hồ sơ thiếu Mã nhân viên báo đúng lý do; chuyển sang siêu thị thì theo ca; gỡ liên kết thì báo lại', async () => {
+    link({ id: 1, username: 'moi', status: 'ACTIVE' }); await login(NV); await page.waitForFunction(() => document.querySelector('#hacSelfNoProfile').innerText.includes('chưa có Mã nhân viên')); await shot('3-thieu-ma');
+    link({ id: 1, employeeCode: 'BL0001', username: 'moi', status: 'ACTIVE' }); state.users = state.users.map(u => (u.username === 'moi' ? { ...u, dept: ST, posType: 'STORE' } : u)); await page.click('#btnHacViewSelf'); await body().waitFor({ state: 'visible' });
+    await page.waitForFunction(() => document.querySelector('#hacSelfWorkModel').textContent.includes('theo ca')); link(null); await go('dashboard'); await go('hrAttendance'); await notice().waitFor({ state: 'visible' }); assert(!(await body().isVisible()));
+    const mine = await w.api(NV, 'GET', '/api/attendance-board/me'); assertEqual(JSON.stringify(mine.body), '{"employeeCode":null,"hasProfile":false}'); assertEqual(errors.join(), '');
+  });
+  run.summary?.(); await browser.close(); server.close(); w.server.close(); process.exit(run.failed ? 1 : process.exitCode || 0);
+})().catch(e => { console.log('FATAL', e.stack); process.exit(1); });

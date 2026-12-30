@@ -94,8 +94,29 @@ function hacShiftTimes(t) {
 }
 function hacMyWorkModel() { return currentUser?.posType === 'STORE' ? 'SHIFT_BASED' : 'OFFICE_HOURS'; }
 
+// Kiểm lại hồ sơ gắn với tài khoản mỗi lần mở màn (v33.65). Đổi so với lúc đăng nhập thì tải lại dữ liệu rồi vẽ lại; không hỏi được máy chủ thì giữ nguyên như cũ.
+let hacLinkCheck = null;
+function checkHacLink() {
+  return hacLinkCheck ||= (async () => {
+    const who = currentUser?.username, mine = await hacBoardApi('/me');
+    if (!('employeeCode' in mine) || currentUser?.username !== who) return;
+    document.getElementById('hacSelfNoProfile').textContent = mine.hasProfile
+      ? 'ℹ️ Hồ sơ nhân sự của bạn chưa có Mã nhân viên. Vui lòng liên hệ Nhân Sự để được bổ sung.'
+      : 'ℹ️ Tài khoản của bạn chưa liên kết hồ sơ nhân sự nào. Vui lòng liên hệ Nhân Sự để được liên kết, rồi mở lại màn này.';
+    if ((DB.myEmployeeCode || null) === mine.employeeCode) return;
+    delete _loadedDataGroups.attendance; _settledDataGroups.delete('attendance');
+    await Promise.all([initDatabase(currentUser, { silent: true }), loadDataGroup('attendance')]);
+    if (currentUser?.username !== who) return;
+    DB.myEmployeeCode = mine.employeeCode;
+    const self = (DB.users || []).find(u => u.username === who); // liên kết hồ sơ có thể đổi phòng ban, chức danh, khối của tài khoản
+    if (self) ['dept', 'jobTitle', 'posType'].forEach(k => { if (self[k] !== undefined) currentUser[k] = self[k]; });
+    if (!document.getElementById('hrAttendanceSection').classList.contains('hidden')) renderHrAttendanceModule();
+  })().catch(err => console.warn('Công & Phép: chưa kiểm lại được liên kết hồ sơ —', err.message)).finally(() => { hacLinkCheck = null; });
+}
+
 function renderHrAttendanceModule() {
   initHacCards();
+  checkHacLink();
   // Mục 0 (10/2026): AND thêm checkbox hrAttendanceSelf/ApproveTab/RosterTab/ManageTab.
   const canSelf = hasModuleAccess(currentUser, 'hrAttendanceSelf');
   const canApprove = canOpenHacApprove(currentUser);
@@ -206,7 +227,7 @@ function renderHacSelfView() {
   const myCode = DB.myEmployeeCode;
   document.getElementById('hacSelfNoProfile').classList.toggle('hidden', !!myCode);
   document.getElementById('hacSelfBody').classList.toggle('hidden', !myCode);
-  if (!myCode) return;
+  if (!myCode) return void checkHacLink();
 
   const workModel = hacMyWorkModel();
   document.getElementById('hacSelfWorkModel').textContent = workModel === 'SHIFT_BASED' ? '🏬 Siêu Thị (theo ca)' : '🏢 Văn Phòng (giờ hành chính)';
