@@ -15836,6 +15836,17 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.66 — Đồng phục: mở lại kỳ, phân bổ khi kỳ đang mở, phân bổ tiếp
+
+- **Mở lại kỳ**: kỳ đã đóng hoặc hết hạn có nút **🔓 Mở Lại Kỳ**, chọn hạn mới hoặc để trống. Mở lại được cả khi đã phân bổ cho một số siêu thị; các siêu thị đó giữ nguyên, siêu thị chưa đăng ký thì đăng ký tiếp.
+- **Sửa kỳ đang mở**: đổi tên, hạn, ghi chú, thêm mặt hàng. Mặt hàng đã có siêu thị đăng ký thì không bỏ được.
+- **Phân bổ không cần đóng kỳ**: siêu thị nào đã gửi đăng ký là Hành Chính chọn và phân bổ được ngay ở **⚖️ Đối Soát & Phân Bổ**. Siêu thị đăng ký sau hiện vào mục Chờ phân bổ. Siêu thị vừa sửa đăng ký trong lúc Hành Chính đang xem thì hệ thống dừng lại, bấm Làm Mới để thấy số mới.
+- **Tình hình phân bổ** ở đầu màn: đã đủ, còn thiếu, chờ phân bổ, chưa đăng ký. Có siêu thị đăng ký vào kỳ đã phân bổ một phần thì người có quyền quản lý đồng phục nhận thông báo, kèm tên siêu thị đã phân bổ và còn thiếu.
+- **Phân bổ tiếp**: siêu thị được cấp ít hơn số đăng ký thì phần còn thiếu nằm ở bảng riêng. Hành Chính tự nhập số cấp thêm, không vượt số còn thiếu và số kho còn. Mỗi lần cấp thêm là một phiếu mới để siêu thị xác nhận nhận hàng.
+- **Tổng và Tự Động Điều Chỉnh** chỉ tính các siêu thị đang được chọn ở lượt này.
+- **Sửa lỗi**: ô số ở bảng đối soát trước đây gõ một chữ số là mất con trỏ.
+- **Triển khai**: copy code, `pm2 restart`. Không cần SQL mới, không đổi `.env`.
+
 ## v33.65 — Công & Phép tự nhận hồ sơ vừa liên kết
 
 - **Trước đây**: Nhân Sự liên kết hồ sơ với tài khoản khi nhân viên đang đăng nhập thì màn Công & Phép vẫn báo chưa liên kết, phải bấm F5 hoặc đăng nhập lại.

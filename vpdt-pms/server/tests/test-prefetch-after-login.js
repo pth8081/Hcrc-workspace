@@ -157,7 +157,8 @@ async function main() {
 
     // Đợi đủ cho prefetchLazyTabResources() chạy tuần tự xong hết (fire-and-forget, không await được từ
     // ngoài) — không bấm bất kỳ tab nào trong suốt thời gian chờ.
-    await page.waitForTimeout(1200);
+    await page.waitForFunction(() => window.__lazyCalls.length >= 9, null, { timeout: 15000 }).catch(() => {}); // máy tải nặng thì lâu hơn 1,2 giây
+    await page.waitForTimeout(500);
 
     const afterPrefetch = await page.evaluate(() => ({
       calls: window.__lazyCalls.slice(),

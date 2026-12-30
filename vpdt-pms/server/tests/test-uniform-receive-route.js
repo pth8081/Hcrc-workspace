@@ -22,6 +22,7 @@ let db, app, fail, writes, cur;
 const USERS = {
   A: { username: 'gdA', name: 'GĐ A', dept: 'ST A', perms: { uniformStoreManage: true } },
   B: { username: 'gdB', name: 'GĐ B', dept: 'ST B', perms: { uniformStoreManage: true } },
+  HC: { username: 'hc', name: 'HC', dept: 'Hành Chính', perms: { uniformManage: true } },
   REG: { username: 'regA', name: 'Đăng ký A', dept: 'ST A', perms: { uniformRegister: true } }
 };
 async function withLocked(c, id, fn) {
@@ -104,6 +105,16 @@ const srv = http.createServer(server).listen(0, '127.0.0.1', async () => {
       assert.deepStrictEqual(writes, []);
     });
   }
+  await test('Kỳ đang mở: route phân bổ, phân bổ tiếp, mở lại, sửa kỳ; nhận phiếu tiếp cộng thêm vào kho (v33.66)', async () => {
+    const post = async (u, path, body) => { cur = USERS[u]; const r = await fetch(`http://127.0.0.1:${srv.address().port}/api/records/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) }); return { status: r.status, body: await r.json() }; };
+    const L = { name: 'Áo sơ mi', size: 'L' }; db.uniformStockIns = [{ id: 1, ...L, qty: 5 }]; db.uniformRegPeriods = [{ id: 10, name: 'K1', regStatus: 'CLOSED', catalogItems: [L] }]; db.uniformRegistrations = [{ id: 1, periodId: 10, periodName: 'K1', dept: 'ST A', status: 'SUBMITTED', items: [{ ...L, qty: 4 }], adjustedItems: [{ ...L, qty: 4 }] }];
+    assert.strictEqual((await post('A', 'uniformRegPeriods/10/reopen')).status, 403); assert.strictEqual((await post('HC', 'uniformRegPeriods/10/reopen')).body.item.regStatus, 'OPEN'); assert.strictEqual((await post('HC', 'uniformRegPeriods/10/reopen')).status, 409);
+    assert.strictEqual((await post('HC', 'uniformRegPeriods/10/update', { name: 'K1 mới', catalogItems: [L] })).body.registrations[0].periodName, 'K1 mới');
+    assert.strictEqual((await post('HC', 'uniformRegPeriods/10/confirm-allocation', { depts: ['ST A'], seen: { 'ST A': { 'Áo sơ mi|||L': 9 } } })).status, 409); assert.strictEqual(db.uniformRegistrations[0].status, 'SUBMITTED');
+    assert.strictEqual((await post('HC', 'uniformRegPeriods/10/confirm-allocation', { depts: ['ST A'], seen: { 'ST A': { 'Áo sơ mi|||L': 4 } }, adjustments: { 'ST A': [{ ...L, qty: 1 }] } })).body.registrations[0].adjustedItems[0].qty, 1);
+    assert.strictEqual((await post('A', 'uniformRegPeriods/10/allocate-more', { items: [{ dept: 'ST A', ...L, qty: 2 }] })).status, 403); const more = await post('HC', 'uniformRegPeriods/10/allocate-more', { items: [{ dept: 'ST A', ...L, qty: 2 }] }); assert.strictEqual(more.status, 200); assert.strictEqual((await post('HC', 'uniformRegPeriods/10/allocate-more', { items: [{ dept: 'ST A', ...L, qty: 2 }] })).status, 409);
+    const id = more.body.registrations[0].id; assert.strictEqual((await receive('A', id)).status, 200); assert.strictEqual(stockOf('ST A'), 2); assert.strictEqual((await receive('A', 1)).status, 200); assert.strictEqual(stockOf('ST A'), 3); for (const x of [id, 1]) assert.strictEqual((await receive('A', x)).status, 409); assert.strictEqual(stockOf('ST A'), 3);
+  });
   await test('Lỗi sinh SKU không chặn việc nhận hàng', async () => {
     fail.sku = true;
     assert.strictEqual((await receive('A', 1)).status, 200);
