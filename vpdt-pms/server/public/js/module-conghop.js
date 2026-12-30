@@ -425,7 +425,7 @@ function renderHacApproveView() {
 const HAC_PICK_MAX = 50;
 const HAC_PICK = {
   LEAVE: { ids: new Set(), body: 'hacApproveLeaveBody', name: 'đơn nghỉ', rows: () => (DB.leaveRequests || []).filter(r => r.status === 'PENDING' && r.employeeCode !== DB.myEmployeeCode), draw: () => renderHacApproveView(), url: '/api/records/leaveRequests/approve-bulk', seen: (r) => String(r.updatedAt || r.createdAt || ''), who: (r) => r.employeeName || r.employeeCode,
-    line: (r) => [`${formatDateVN(r.fromDate)}${r.toDate !== r.fromDate ? ` đến ${formatDateVN(r.toDate)}` : ''}`, `${hacLeaveName(r)}: ${hacLeaveAmount(r)}`], reload: async () => { await initDatabase(currentUser); renderHacApproveView(); } },
+    line: (r) => [`${formatDateVN(r.fromDate)}${r.toDate !== r.fromDate ? ` đến ${formatDateVN(r.toDate)}` : ''}`, `${escapeHtml(hacLeaveName(r))}: ${hacLeaveAmount(r)}`], reload: async () => { await initDatabase(currentUser); renderHacApproveView(); } },
   OT: { ids: new Set(), body: 'hacOtPendingBody', name: 'đơn làm thêm', rows: () => hacOtPending || [], draw: () => renderHacOtPending(), url: '/api/overtime/approve-bulk', seen: (r) => r.stamp || '', who: (r) => r.name,
     line: (r) => [`${formatDateVN(r.workDate)}, ${hacOtRange(r)}`, `${hacNum(r.planned.hours)} giờ${r.limit.overMonth || r.limit.overYear ? ' <b class="text-red-700">⚠️ Vượt giờ tối đa</b>' : ''}`], reload: () => loadHacOtPending() }
 };
