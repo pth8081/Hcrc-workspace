@@ -47,11 +47,11 @@ PANE_GROUPS.uniform = {
   barId: 'uniformPaneBar', rootId: 'uniformSection', tab: () => activeUniformSubTab,
   panes: {
     REGISTRATION: [['OVERVIEW', '📈 Tổng Quan'], ['STOCKIN', '🏬 Kho Trung Tâm'], ['STOCKLOG', '🧾 Lịch Sử Nhập Kho'], ['PERIOD', '🗓️ Kỳ Đăng Ký'], ['REGISTER', '📝 Đăng Ký'],
-      ['RECONCILE', '⚖️ Đối Soát & Phân Bổ'], ['RECEIVE', '📦 Xác Nhận Nhận Hàng'], ['CATALOG', '📋 Danh Mục']],
+      ['RECONCILE', '⚖️ Đối Soát & Phân Bổ'], ['REGLOG', '📜 Lịch Sử Phân Bổ'], ['RECEIVE', '📦 Xác Nhận Nhận Hàng'], ['CATALOG', '📋 Danh Mục']],
     STORE: [['ISSUED', '📋 Lịch Sử Cấp Phát'], ['HOLDING', '🧍 Đang Giữ'], ['RETURNED', '↩️ Hỏng / Thu Hồi'], ['TRANSFER', '🔁 Điều Chuyển']],
     MINE: [['MINE_GOT', '👕 Đã Nhận'], ['MINE_BACK', '↩️ Bị Thu Hồi'], ['MINE_LOST', '🗑️ Hỏng / Hủy / Mất']]
   },
-  onShow: { OVERVIEW: () => renderUniformDashboard() },
+  onShow: { OVERVIEW: () => renderUniformDashboard(), REGLOG: () => renderUniformRegLog() },
   pending: () => {
     const regs = DB.uniformRegistrations || [], periods = DB.uniformRegPeriods || [], transfers = DB.uniformTransfers || [];
     const isMine = r => r.dept === currentUser.dept, toAck = r => r.employeeUsername === currentUser.username && r.ackStatus !== 'ACKNOWLEDGED', back = (DB.uniformStockAdjustments || []).filter(x => x.source === 'EMPLOYEE' && toAck(x));
@@ -159,6 +159,8 @@ function setUniformSubTab(subTab) {
     document.getElementById('uniformRegPeriodWrap').classList.toggle('hidden', !canHc);
     document.getElementById('uniformStockLogWrap').classList.toggle('hidden', !canHc);
     document.getElementById('uniformReconcileWrap').classList.toggle('hidden', !canHc);
+    document.getElementById('uniformRegLogWrap').classList.toggle('hidden', !canHc);
+    document.getElementById('uniformSeeAllRegs').classList.toggle('hidden', !canHc); document.getElementById('uniformSeeAllGets').classList.toggle('hidden', !canHc);
     document.getElementById('uniformRegisterWrap').classList.toggle('hidden', !canRegisterUniformClient(currentUser));
     document.getElementById('uniformReceiveWrap').classList.toggle('hidden', !canStore);
     if (canHc) {
@@ -588,10 +590,10 @@ function renderUniformIssuancesTable() {
   const filterVal = (document.getElementById('uniformIssuancesStoreFilter')?.value || '').trim();
   const matched = new Set(uniformMatchStores(filterVal, uniformStoreOptions()));
   const rows = canHc
-    ? (DB.uniformIssuances || []).filter(x => !filterVal || matched.has(x.dept))
-    : DB.uniformIssuances.filter(x => x.dept === currentUser.dept);
+    ? (DB.uniformIssuances || []).filter(x => (!filterVal || matched.has(x.dept)) && uniformAckMatch('uniformIssueAck', x))
+    : DB.uniformIssuances.filter(x => x.dept === currentUser.dept && uniformAckMatch('uniformIssueAck', x));
   if (!rows.length) {
-    tbody.innerHTML = `<tr><td colspan="7" class="text-center p-6 text-gray-500 italic">Chưa có phiếu cấp phát nào.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="7" class="text-center p-6 text-gray-500 italic">${filterVal || document.getElementById('uniformIssueAck')?.value ? 'Không có phiếu nào khớp bộ lọc.' : 'Chưa có phiếu cấp phát nào.'}</td></tr>`;
     return;
   }
   tbody.innerHTML = sortByCreatedAtDesc(rows).map(r => `
@@ -728,26 +730,27 @@ async function acknowledgeUniformIssuanceAction(id) {
 // issuanceIds (mới, yêu cầu xác nhận đã nhận): đi kèm mỗi dòng gộp là DANH SÁCH id các phiếu
 // uniformIssuances gốc đã đóng góp vào dòng này — dùng để tính badge ack tổng hợp + gộp xác nhận hàng
 // loạt (acknowledgeUniformHoldingRow() bên dưới). KHÔNG ảnh hưởng cách tính `held` (vẫn nguyên như cũ).
-function computeAllEmployeeUniformHoldingsClient(storeDept) {
+// depts: Set các siêu thị cần xem, null = tất cả. Cùng một người ở hai siêu thị thì tách hai dòng.
+function computeAllEmployeeUniformHoldingsClient(depts) {
   const held = new Map();
-  const keyOf = (empUsername, name, size) => `${empUsername}|||${name}|||${size || ''}`;
-  const bump = (empUsername, empName, name, size, delta) => {
-    const key = keyOf(empUsername, name, size);
-    if (!held.has(key)) held.set(key, { employeeUsername: empUsername, employeeName: empName, name, size: size || '', held: 0, issuanceIds: [] });
+  const keyOf = (dept, empUsername, name, size) => `${dept}|||${empUsername}|||${name}|||${size || ''}`;
+  const bump = (dept, empUsername, empName, name, size, delta) => {
+    const key = keyOf(dept, empUsername, name, size);
+    if (!held.has(key)) held.set(key, { dept, employeeUsername: empUsername, employeeName: empName, name, size: size || '', held: 0, issuanceIds: [] });
     held.get(key).held += delta;
   };
   for (const issuance of DB.uniformIssuances) {
-    if (issuance.dept !== storeDept) continue;
+    if (depts && !depts.has(issuance.dept)) continue;
     for (const it of (issuance.items || [])) {
-      bump(issuance.employeeUsername, issuance.employeeName, it.name, it.size, it.qty);
-      held.get(keyOf(issuance.employeeUsername, it.name, it.size)).issuanceIds.push(issuance.id);
+      bump(issuance.dept, issuance.employeeUsername, issuance.employeeName, it.name, it.size, it.qty);
+      held.get(keyOf(issuance.dept, issuance.employeeUsername, it.name, it.size)).issuanceIds.push(issuance.id);
     }
   }
   for (const adj of (DB.uniformStockAdjustments || [])) {
-    if (adj.dept !== storeDept || adj.source !== 'EMPLOYEE') continue;
-    for (const it of uniformAdjItems(adj)) bump(adj.employeeUsername, adj.employeeName, it.name, it.size, -it.qty);
+    if ((depts && !depts.has(adj.dept)) || adj.source !== 'EMPLOYEE') continue;
+    for (const it of uniformAdjItems(adj)) bump(adj.dept, adj.employeeUsername, adj.employeeName, it.name, it.size, -it.qty);
   }
-  return Array.from(held.values()).filter(r => r.held > 0).sort((a, b) => a.employeeName.localeCompare(b.employeeName, 'vi'));
+  return Array.from(held.values()).filter(r => r.held > 0).sort((a, b) => String(a.dept || '').localeCompare(b.dept || '', 'vi') || String(a.employeeName || '').localeCompare(b.employeeName || '', 'vi'));
 }
 
 // Badge ack tổng hợp cho 1 dòng gộp "Đang giữ" — liệt kê "còn N phiếu chưa xác nhận" nếu gộp từ nhiều
@@ -770,16 +773,20 @@ let uniformHoldingsCache = [];
 function renderUniformHoldingsTable() {
   const tbody = document.getElementById('uniformHoldingsTableBody');
   if (!tbody) return;
-  uniformHoldingsCache = computeAllEmployeeUniformHoldingsClient(currentUser.dept);
+  uniformHoldingsCache = computeAllEmployeeUniformHoldingsClient(uniformPaneDepts('uniformHoldStore'));
+  document.getElementById('uniformHoldPage').innerHTML = buildPaginationBoxHTML('uniformHold', 'renderUniformHoldingsTable');
+  const shown = paginateList('uniformHold', uniformHoldingsCache, 'renderUniformHoldingsTable', 'dòng');
   if (!uniformHoldingsCache.length) {
-    tbody.innerHTML = `<tr><td colspan="6" class="text-center p-6 text-gray-500 italic">Không có nhân viên nào đang giữ đồng phục.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="7" class="text-center p-6 text-gray-500 italic">Không có nhân viên nào đang giữ đồng phục.</td></tr>`;
     return;
   }
-  tbody.innerHTML = uniformHoldingsCache.map((h, idx) => {
+  tbody.innerHTML = shown.map(h => {
+    const idx = uniformHoldingsCache.indexOf(h), mine = h.dept === currentUser.dept && canManageUniformStore(currentUser);
     const ack = uniformHoldingAckSummary(h.issuanceIds);
     const showAckBtn = currentUser.username === h.employeeUsername && ack.pendingIds.length > 0;
     return `
     <tr class="hover:bg-gray-50 border-b">
+      <td class="border p-2 font-semibold">${escapeHtml(h.dept || '')}</td>
       <td class="border p-2">${escapeHtml(h.employeeName)}</td>
       <td class="border p-2">${escapeHtml(h.name)}</td>
       <td class="border p-2">${escapeHtml(h.size || '—')}${uniformSkuFor(h.name, h.size) ? ` <span class="text-[10px] text-cyan-700 font-mono">(${escapeHtml(uniformSkuFor(h.name, h.size))})</span>` : ''}</td>
@@ -789,9 +796,9 @@ function renderUniformHoldingsTable() {
         ${showAckBtn ? `<button type="button" data-op="acknowledgeUniformHoldingRow" data-arg0="${idx}" class="block mx-auto mt-1 bg-teal-600 text-white px-2 py-0.5 rounded text-[10px] font-bold hover:bg-teal-700">✅ Xác nhận đã nhận</button>` : ''}
       </td>
       <td class="border p-2 text-center space-x-1 whitespace-nowrap">
-        <button type="button" data-op="openUniformHoldingActionModal" data-arg0="${idx}" data-arg1="TON" class="bg-emerald-600 text-white px-2 py-1 rounded text-[11px] font-bold hover:bg-emerald-700">↩️ Thu Hồi</button>
+        ${!mine ? '<span class="text-gray-600">Chỉ xem</span>' : `<button type="button" data-op="openUniformHoldingActionModal" data-arg0="${idx}" data-arg1="TON" class="bg-emerald-600 text-white px-2 py-1 rounded text-[11px] font-bold hover:bg-emerald-700">↩️ Thu Hồi</button>
         <button type="button" data-op="openUniformHoldingActionModal" data-arg0="${idx}" data-arg1="HONG" class="bg-rose-600 text-white px-2 py-1 rounded text-[11px] font-bold hover:bg-rose-700">🔴 Báo Hỏng</button>
-        <button type="button" data-op="openUniformHoldingActionModal" data-arg0="${idx}" data-arg1="MAT" class="bg-slate-600 text-white px-2 py-1 rounded text-[11px] font-bold hover:bg-slate-700">❓ Báo Mất</button>
+        <button type="button" data-op="openUniformHoldingActionModal" data-arg0="${idx}" data-arg1="MAT" class="bg-slate-600 text-white px-2 py-1 rounded text-[11px] font-bold hover:bg-slate-700">❓ Báo Mất</button>`}
       </td>
     </tr>
   `; }).join('');
@@ -1103,7 +1110,7 @@ async function submitUniformStockAdjustment(source) {
   }
 
   DB.uniformStockAdjustments.unshift(newAdj);
-  logSystemAction('UNIFORM', 'CREATE_UNIFORM_STOCK_ADJUSTMENT', `${outcome === 'TON' ? 'Thu hồi từ nhân viên' : 'Báo hỏng/hủy/mất'} [${newAdj.itemName}]`, 'SUCCESS', newAdj.code || newAdj.itemName);
+  logSystemAction('UNIFORM', 'CREATE_UNIFORM_STOCK_ADJUSTMENT', `${outcome === 'TON' ? 'Thu hồi từ nhân viên' : 'Báo hỏng/hủy/mất'} [${newAdj.itemName}]${newAdj.selfConfirmed ? ', giám đốc tự xác nhận' : ''}`, 'SUCCESS', newAdj.code || newAdj.itemName);
   alert(`✅ Đã ghi nhận thao tác!\nMã phiếu: ${newAdj.code || ''}`);
   resetUniformAdjustForms();
   closeUniformStoreForms();
@@ -1127,13 +1134,17 @@ function renderUniformAdjustmentsTable() {
   renderUniformIssuancesStoreStock();
   const tbody = document.getElementById('uniformAdjustmentsTableBody');
   if (!tbody) return;
-  const rows = DB.uniformStockAdjustments.filter(x => x.dept === currentUser.dept);
+  const depts = uniformPaneDepts('uniformAdjStore'), ackSel = document.getElementById('uniformAdjAck')?.value;
+  const rows = (DB.uniformStockAdjustments || []).filter(x => (!depts || depts.has(x.dept)) && (!ackSel || (x.source === 'EMPLOYEE' && uniformAckMatch('uniformAdjAck', x))));
+  document.getElementById('uniformAdjPage').innerHTML = buildPaginationBoxHTML('uniformAdj', 'renderUniformAdjustmentsTable');
+  const shown = paginateList('uniformAdj', sortByCreatedAtDesc(rows), 'renderUniformAdjustmentsTable', 'phiếu');
   if (!rows.length) {
-    tbody.innerHTML = `<tr><td colspan="10" class="text-center p-6 text-gray-500 italic">Chưa có thao tác nào.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="11" class="text-center p-6 text-gray-600">${ackSel || document.getElementById('uniformAdjStore')?.value ? 'Không có phiếu nào khớp bộ lọc.' : 'Chưa có thao tác nào.'}</td></tr>`;
     return;
   }
-  tbody.innerHTML = sortByCreatedAtDesc(rows).map(r => `
+  tbody.innerHTML = shown.map(r => `
     <tr class="hover:bg-gray-50 border-b">
+      <td class="border p-2 font-semibold">${escapeHtml(r.dept || '')}</td>
       <td class="border p-2 font-mono text-[11px] break-all">${escapeHtml(r.code || '—')}</td>
       <td class="border p-2">${escapeHtml(r.createdAt || '')}</td>
       <td class="border p-2">${r.source === 'EMPLOYEE' ? 'Từ nhân viên' : 'Từ kho'}</td>
@@ -1869,9 +1880,10 @@ function renderUniformRegProgress() {
   const list = document.getElementById('uniformRegProgressList');
   list.classList.toggle('hidden', !open);
   list.innerHTML = open ? `<b>${open.label}:</b> ${open.depts.length ? open.depts.map(escapeHtml).join(', ') : 'không có siêu thị nào'}` : '';
+  renderUniformStoreBoard();
 }
 function toggleUniformRegProgressCard(key) {
-  uniformRegDashOpenKey = uniformRegDashOpenKey === key ? null : key;
+  uniformRegDashOpenKey = uniformRegDashOpenKey === key ? null : key; resetListPage('uniformStoreBoard');
   renderUniformRegProgress();
 }
 // Gọi sau mỗi thao tác làm đổi đăng ký/tồn kho, vì Tổng Quan nằm cùng màn.
@@ -2484,6 +2496,7 @@ function uniformRegPeriodStatusBadge(period) {
     : `<span class="px-2 py-0.5 bg-green-100 text-green-800 rounded font-bold text-[11px]">🟢 Đang mở${period.regDeadline ? ` (hạn ${escapeHtml(formatDateVN(period.regDeadline))})` : ''}</span>`;
 }
 function renderUniformRegPeriodsList() {
+  renderUniformRegLog();
   const wrap = document.getElementById('uniformRegPeriodsListWrap');
   if (!wrap) return;
   const periods = sortByCreatedAtDesc(DB.uniformRegPeriods || []);
@@ -2501,7 +2514,7 @@ function renderUniformRegPeriodsList() {
         <div>
           <div class="font-bold text-teal-800 text-sm">${escapeHtml(p.name)}</div>
           <div class="mt-0.5">${uniformRegPeriodStatusBadge(p)}</div>
-          <div class="text-[11px] text-gray-500 mt-0.5">${new Set(regsOfPeriod.map(r => r.dept)).size} siêu thị đã đăng ký${state.done.length ? `, ${state.done.length} đã phân bổ` : ''}${state.short.length ? `, ${state.short.length} còn thiếu hàng` : ''}${p.note ? ` — ${escapeHtml(p.note)}` : ''}</div>
+          <div class="text-[11px] text-gray-600 mt-0.5">${regsOfPeriod.length ? `<button type="button" data-op="goUniformRegLog" data-arg0="${p.id}" class="text-teal-800 font-semibold underline">${new Set(regsOfPeriod.map(r => r.dept)).size} siêu thị đã đăng ký</button>` : '0 siêu thị đã đăng ký'}${state.done.length ? `, ${state.done.length} đã phân bổ` : ''}${state.short.length ? `, ${state.short.length} còn thiếu hàng` : ''}${p.note ? ` — ${escapeHtml(p.note)}` : ''}</div>
         </div>
         <div class="flex items-center gap-2 flex-wrap">
           ${!closedNow ? `<button type="button" data-op="closeUniformRegPeriodAction" data-arg0="${p.id}" class="bg-slate-600 text-white px-3 py-1 rounded text-xs font-bold hover:bg-slate-700">🔒 Đóng Sớm</button><button type="button" data-op="editUniformRegPeriodAction" data-arg0="${p.id}" class="border px-3 py-1 rounded text-xs font-bold hover:bg-gray-50">✏️ Sửa</button>` : `<button type="button" data-op="reopenUniformRegPeriodAction" data-arg0="${p.id}" class="bg-teal-700 text-white px-3 py-1 rounded text-xs font-bold hover:bg-teal-800">🔓 Mở Lại Kỳ</button>`}
@@ -3211,3 +3224,103 @@ function viewUniformStockAdjustmentSlip(id) {
   document.getElementById('viewModalContent').innerHTML = buildUniformStockAdjustmentSlipHTML(adj);
   document.getElementById('viewDocModal').classList.remove('hidden');
 }
+
+// ============ Lịch Sử Phân Bổ + tình hình từng siêu thị (v33.69, Hành Chính xem mọi siêu thị) ============
+let uniformRegLogOpen = null;
+const uniformSumQty = (items) => (items || []).reduce((t, x) => t + (x.qty || 0), 0);
+// Nhận đủ thì máy chủ không lưu receivedItems, nên lấy số đã cấp.
+const uniformGotItems = (r) => (r.status !== 'RECEIVED' ? null : r.receivedItems || r.adjustedItems || []);
+function uniformRegLogRows() {
+  const val = (id) => (document.getElementById(id)?.value || '').trim(), period = val('uniformRegLogPeriod'), st = val('uniformRegLogStatus'), from = val('uniformRegLogFrom'), to = val('uniformRegLogTo'), q = val('uniformRegLogStore'), all = DB.uniformRegistrations || [];
+  const depts = q ? new Set(uniformMatchStores(q, [...new Set(all.map(r => r.dept))])) : null;
+  const day = (s) => { const d = parseVNDateTime(s) || new Date(s || NaN), p = (n) => String(n).padStart(2, '0'); return Number.isNaN(+d) ? '' : `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
+  return sortByCreatedAtDesc(all.filter(r => {
+    if ((period && String(r.periodId) !== period) || (depts && !depts.has(r.dept)) || (st && (st === 'ISSUE' ? !r.discrepancies?.length : r.status !== st))) return false;
+    const d = from || to ? day(r.createdAt) : ''; return !((from && (!d || d < from)) || (to && (!d || d > to)));
+  }));
+}
+// Một dòng cho mỗi mặt hàng, size: đăng ký, cấp, nhận tốt, hỏng, thiếu. Gộp dòng trùng.
+function uniformRegLogItems(r) {
+  const m = new Map(), get = (x) => { const k = `${x.name}|||${x.size || ''}`; if (!m.has(k)) m.set(k, { name: x.name, size: x.size || '', reg: 0, given: null, got: null, damaged: 0, missing: 0 }); return m.get(k); }, got = uniformGotItems(r);
+  (r.items || []).forEach(x => { get(x).reg += x.qty; });
+  if (r.status !== 'SUBMITTED') { (r.adjustedItems || []).forEach(x => { const g = get(x); g.given = (g.given || 0) + x.qty; }); m.forEach(g => { g.given ??= 0; }); }
+  if (got) { got.forEach(x => { const g = get(x); g.got = (g.got || 0) + x.qty; }); m.forEach(g => { g.got ??= 0; }); (r.discrepancies || []).forEach(d => { const g = get(d); g.damaged += d.damaged || 0; g.missing += d.missing || 0; }); }
+  return [...m.values()];
+}
+function filterUniformRegLog() { resetListPage('uniformRegLog'); renderUniformRegLog(); }
+function toggleUniformRegLog(id) { uniformRegLogOpen = String(uniformRegLogOpen) === String(id) ? null : id; renderUniformRegLog(); }
+function clearUniformRegLog() { ['Period', 'Store', 'Status', 'From', 'To'].forEach(k => { document.getElementById(`uniformRegLog${k}`).value = ''; }); filterUniformRegLog(); }
+function renderUniformRegLog() {
+  const box = document.getElementById('uniformRegLogBody'); if (!box || !canManageUniform(currentUser)) return;
+  const all = DB.uniformRegistrations || [], sel = document.getElementById('uniformRegLogPeriod'), prev = sel.value, names = new Map();
+  sortByCreatedAtDesc(DB.uniformRegPeriods || []).forEach(p => names.set(p.id, p.name)); all.forEach(r => { if (!names.has(r.periodId)) names.set(r.periodId, `${r.periodName || ''} (kỳ đã xoá)`); });
+  sel.innerHTML = '<option value="">Tất cả kỳ</option>' + [...names].map(([id, n]) => `<option value="${id}">${escapeHtml(n)}</option>`).join(''); if (names.has(Number(prev))) sel.value = prev;
+  sddSetOptions('uniformRegLogStoreList', [...new Set(all.map(r => r.dept))].sort((a, b) => a.localeCompare(b, 'vi')));
+  const list = uniformRegLogRows(), num = (n) => (n == null ? '—' : n.toLocaleString('vi-VN')), td = 'border p-1.5', who = (n, at) => (at ? `${escapeHtml(n || '')}<div class="text-gray-600">${escapeHtml(at)}</div>` : '<span class="text-gray-500">—</span>');
+  const sum = (f) => list.reduce((t, r) => t + (f(r) || 0), 0);
+  box.innerHTML = `<p class="text-xs text-gray-700" role="status"><b>${list.length}</b> phiếu của <b>${new Set(list.map(r => r.dept)).size}</b> siêu thị. Đăng ký <b>${num(sum(r => (r.supplementOf ? 0 : uniformSumQty(r.items))))}</b>, đã cấp <b>${num(sum(r => (r.status === 'SUBMITTED' ? 0 : uniformSumQty(r.adjustedItems))))}</b>, siêu thị nhận tốt <b>${num(sum(r => uniformSumQty(uniformGotItems(r))))}</b>.</p><div id="uniformRegLogTable" class="overflow-x-auto"></div>` + buildPaginationBoxHTML('uniformRegLog', 'renderUniformRegLog');
+  const page = paginateList('uniformRegLog', list, 'renderUniformRegLog', 'phiếu');
+  document.getElementById('uniformRegLogTable').innerHTML = `<table class="w-full border-collapse text-xs bg-white"><thead><tr class="bg-gray-100 text-left">${['Kỳ Đăng Ký', 'Siêu Thị', 'Đăng Ký', 'Phân Bổ', 'Siêu Thị Xác Nhận', 'SL Đăng Ký', 'SL Cấp', 'SL Nhận Tốt', 'Trạng Thái', 'Phiếu'].map((t, i) => `<th class="${td} ${i > 4 && i < 8 ? 'text-right' : ''}">${t}</th>`).join('')}</tr></thead><tbody>${page.map(r => {
+    const open = String(uniformRegLogOpen) === String(r.id), got = uniformGotItems(r);
+    return `<tr class="${open ? 'bg-teal-50' : ''}"><td class="${td}"><button type="button" data-op="toggleUniformRegLog" data-arg0="${r.id}" aria-expanded="${open}" class="text-teal-800 font-semibold text-left hover:underline">${open ? '▾' : '▸'} ${escapeHtml(uniformRegTitle(r))}</button></td><td class="${td} font-semibold">${escapeHtml(r.dept)}</td><td class="${td}">${r.supplementOf ? '<span class="text-gray-600">Phiếu cấp bổ sung</span>' : who(r.creatorName, r.createdAt)}</td><td class="${td}">${who(r.allocatedByName, r.allocatedAt)}</td><td class="${td}">${who(r.receivedByName, r.receivedAt)}</td><td class="${td} text-right">${r.supplementOf ? '—' : num(uniformSumQty(r.items))}</td><td class="${td} text-right">${r.status === 'SUBMITTED' ? '—' : num(uniformSumQty(r.adjustedItems))}</td><td class="${td} text-right">${got ? num(uniformSumQty(got)) : '—'}</td><td class="${td}">${uniformRegStatusBadge(r.status)}${r.discrepancies?.length ? `<div class="mt-1 text-amber-900 font-semibold">${r.discrepancyStatus === 'RESOLVED' ? 'Thiếu, hỏng đã xử lý' : '⚠️ Có hàng thiếu, hỏng'}</div>` : ''}</td><td class="${td} text-center"><button type="button" data-op="viewUniformRegistrationSlip" data-arg0="${r.id}" class="text-teal-700 hover:underline font-bold">🖨️ Phiếu</button></td></tr>`
+      + (open ? `<tr class="bg-teal-50"><td colspan="10" class="${td}"><table class="w-full border-collapse bg-white"><thead><tr class="text-left">${['Mặt Hàng', 'Size', r.supplementOf ? 'Còn Thiếu' : 'Đăng Ký', 'Đã Cấp', 'Nhận Tốt', 'Hỏng', 'Thiếu'].map((t, i) => `<th class="${td} ${i > 1 ? 'text-right' : ''}">${t}</th>`).join('')}</tr></thead><tbody>${uniformRegLogItems(r).map(x => `<tr><td class="${td}">${escapeHtml(x.name)}</td><td class="${td}">${escapeHtml(x.size || '—')}</td><td class="${td} text-right">${num(x.reg)}</td><td class="${td} text-right ${x.given != null && x.given < x.reg ? 'text-red-700 font-bold' : ''}">${num(x.given)}</td><td class="${td} text-right">${num(x.got)}</td><td class="${td} text-right">${num(x.damaged)}</td><td class="${td} text-right">${num(x.missing)}</td></tr>`).join('')}</tbody></table>${uniformDiscrepancyHTML(r)}</td></tr>` : '');
+  }).join('') || `<tr><td colspan="10" class="text-center p-4 text-gray-600">${all.length ? 'Không có phiếu nào khớp bộ lọc.' : 'Chưa có siêu thị nào đăng ký.'}</td></tr>`}</tbody></table>`;
+}
+async function exportUniformRegLog() {
+  const list = uniformRegLogRows(); if (!list.length) return alert('Không có phiếu nào để xuất.');
+  const c = (header, key, width) => ({ header, key, width }), label = { SUBMITTED: 'Chờ phân bổ', ALLOCATED: 'Chờ siêu thị xác nhận nhận', RECEIVED: 'Đã nhận' }, base = (r) => ({ ky: uniformRegTitle(r), st: r.dept, tt: label[r.status] || r.status });
+  await downloadMultiSheetXlsxFromServer(`DongPhuc_LichSuPhanBo_${uniformFileDate()}.xlsx`, uniformPackSheets([
+    { sheetName: 'Các Phiếu', columns: [c('Kỳ Đăng Ký', 'ky', 40), c('Siêu Thị', 'st', 28), c('Trạng Thái', 'tt', 26), c('Người Đăng Ký', 'n1', 24), c('Lúc Đăng Ký', 't1', 21), c('Người Phân Bổ', 'n2', 24), c('Lúc Phân Bổ', 't2', 21), c('Người Nhận', 'n3', 24), c('Lúc Nhận', 't3', 21), c('SL Đăng Ký', 'q1', 12), c('SL Cấp', 'q2', 10), c('SL Nhận Tốt', 'q3', 12)],
+      rows: list.map(r => ({ ...base(r), n1: r.supplementOf ? 'Phiếu cấp bổ sung' : r.creatorName || '', t1: r.supplementOf ? '' : r.createdAt || '', n2: r.allocatedByName || '', t2: r.allocatedAt || '', n3: r.receivedByName || '', t3: r.receivedAt || '', q1: r.supplementOf ? '' : uniformSumQty(r.items), q2: r.status === 'SUBMITTED' ? '' : uniformSumQty(r.adjustedItems), q3: uniformGotItems(r) ? uniformSumQty(uniformGotItems(r)) : '' })) },
+    { sheetName: 'Chi Tiết', columns: [c('Kỳ Đăng Ký', 'ky', 40), c('Siêu Thị', 'st', 28), c('Trạng Thái', 'tt', 26), c('Mặt Hàng', 'name', 34), c('Size', 'size', 9), c('Đăng Ký', 'reg', 10), c('Còn Thiếu Đợt Trước', 'short', 19), c('Đã Cấp', 'given', 10), c('Nhận Tốt', 'got', 10), c('Hỏng', 'damaged', 8), c('Thiếu', 'missing', 8)],
+      rows: list.flatMap(r => uniformRegLogItems(r).map(x => ({ ...base(r), ...x, reg: r.supplementOf ? '' : x.reg, short: r.supplementOf ? x.reg : '', given: x.given ?? '', got: x.got ?? '' }))) }
+  ]));
+}
+// Mở lịch sử với bộ lọc sẵn: từ Kỳ Đăng Ký (theo kỳ) hoặc Tổng Quan (theo siêu thị).
+function goUniformRegLog(periodId, dept) {
+  if (!canManageUniform(currentUser)) return;
+  setPane('uniform', 'REGLOG'); clearUniformRegLog();
+  document.getElementById('uniformRegLogPeriod').value = periodId ? String(periodId) : ''; document.getElementById('uniformRegLogStore').value = dept || ''; filterUniformRegLog();
+}
+// Mở tab Xác Nhận / Cấp Phát của một siêu thị: ISSUED, HOLDING hoặc RETURNED; onlyWait = chỉ phiếu chờ nhân viên xác nhận.
+function goUniformStorePane(pane, dept, onlyWait) {
+  document.getElementById({ ISSUED: 'uniformIssuancesStoreFilter', HOLDING: 'uniformHoldStore', RETURNED: 'uniformAdjStore' }[pane]).value = dept || '';
+  const ack = document.getElementById({ ISSUED: 'uniformIssueAck', RETURNED: 'uniformAdjAck' }[pane]); if (ack) ack.value = onlyWait ? 'WAIT' : '';
+  resetListPage(pane === 'HOLDING' ? 'uniformHold' : 'uniformAdj'); setUniformSubTab('STORE'); setPane('uniform', pane);
+}
+// Tổng Quan: một dòng cho mỗi siêu thị, theo kỳ đang chọn. Bấm ô tiến độ phía trên thì chỉ còn siêu thị trong ô đó.
+let uniformStoreBoardDepts = [];
+function filterUniformStoreBoard() { resetListPage('uniformStoreBoard'); renderUniformStoreBoard(); }
+function uniformStoreBoardRow(dept, periodId) {
+  const regs = (DB.uniformRegistrations || []).filter(r => r.dept === dept && r.periodId === periodId), given = regs.filter(r => r.status !== 'SUBMITTED'), got = given.filter(r => r.status === 'RECEIVED');
+  const wait = (l) => l.filter(x => x.ackStatus !== 'ACKNOWLEDGED').length, issued = (DB.uniformIssuances || []).filter(x => x.dept === dept), back = (DB.uniformStockAdjustments || []).filter(x => x.dept === dept && x.source === 'EMPLOYEE');
+  return { dept, reg: regs.length ? uniformSumQty(regs.filter(r => !r.supplementOf).flatMap(r => r.items || [])) : null, given: given.length ? uniformSumQty(given.flatMap(r => r.adjustedItems || [])) : null, got: got.length ? uniformSumQty(got.flatMap(uniformGotItems)) : null, waitGet: given.length - got.length,
+    stock: [...computeUniformStockClient(dept).values()].reduce((t, x) => t + x.stock, 0), issued: issued.length, waitIssue: wait(issued), back: back.length, waitBack: wait(back) };
+}
+function renderUniformStoreBoard() {
+  const box = document.getElementById('uniformStoreBoardBody'); if (!box || !canManageUniform(currentUser)) return;
+  const periodId = Number(document.getElementById('uniformRegProgressPeriod').value) || null, q = (document.getElementById('uniformStoreBoardQ')?.value || '').trim(), card = computeUniformRegProgress(periodId).find(c => c.key === uniformRegDashOpenKey), base = card ? card.depts : [...new Set([...uniformStoreOptions(), ...(DB.uniformRegistrations || []).filter(r => r.periodId === periodId).map(r => r.dept)])].sort((a, b) => a.localeCompare(b, 'vi')); // kể cả nơi đã đổi tên, gỡ khỏi danh mục
+  uniformStoreBoardDepts = q ? uniformMatchStores(q, base) : base;
+  const toStore = hasModuleAccess(currentUser, 'uniformStore'), num = (n) => (n == null ? '—' : n.toLocaleString('vi-VN')), td = 'border p-1.5';
+  const link = (n, pane, dept, wait, cls) => (n && toStore ? `<button type="button" data-op="goUniformStorePane" data-arg0="${pane}" data-arg1="${escapeHtml(dept)}"${wait ? ' data-arg2="1"' : ''} class="${cls || 'text-teal-800'} font-semibold underline">${num(n)}</button>` : num(n));
+  document.getElementById('uniformStoreBoardTable').innerHTML = '';
+  document.getElementById('uniformStoreBoardPage').innerHTML = buildPaginationBoxHTML('uniformStoreBoard', 'renderUniformStoreBoard');
+  const rows = paginateList('uniformStoreBoard', uniformStoreBoardDepts, 'renderUniformStoreBoard', 'siêu thị').map(d => uniformStoreBoardRow(d, periodId));
+  document.getElementById('uniformStoreBoardTable').innerHTML = `<table class="w-full border-collapse text-xs bg-white"><thead><tr class="bg-gray-100 text-left"><th rowspan="2" class="${td}">Siêu Thị</th><th colspan="3" class="${td} text-center">Kỳ đang chọn (số lượng)</th><th rowspan="2" class="${td} text-right">Tồn Kho</th><th colspan="2" class="${td} text-center">Cấp cho nhân viên (phiếu)</th><th colspan="2" class="${td} text-center">Thu hồi, hỏng, mất (phiếu)</th></tr><tr class="bg-gray-100 text-right">${['Đăng Ký', 'Đã Phân Bổ', 'Đã Nhận', 'Đã Cấp', 'Chờ Xác Nhận', 'Đã Lập', 'Chờ Xác Nhận'].map(t => `<th class="${td}">${t}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr><td class="${td} font-semibold">${r.reg == null ? escapeHtml(r.dept) : `<button type="button" data-op="goUniformRegLog" data-arg0="${periodId}" data-arg1="${escapeHtml(r.dept)}" class="text-teal-800 font-semibold text-left underline">${escapeHtml(r.dept)}</button>`}</td><td class="${td} text-right">${r.reg == null ? '<span class="text-gray-600">Chưa đăng ký</span>' : num(r.reg)}</td><td class="${td} text-right">${r.reg != null && r.given == null ? '<span class="text-amber-800 font-semibold">Chờ</span>' : num(r.given)}</td><td class="${td} text-right">${num(r.got)}${r.waitGet ? '<div class="text-amber-800 font-semibold">Chờ xác nhận</div>' : ''}</td><td class="${td} text-right">${num(r.stock)}</td><td class="${td} text-right">${link(r.issued, 'ISSUED', r.dept)}</td><td class="${td} text-right">${link(r.waitIssue, 'ISSUED', r.dept, true, 'text-amber-800')}</td><td class="${td} text-right">${link(r.back, 'RETURNED', r.dept)}</td><td class="${td} text-right">${link(r.waitBack, 'RETURNED', r.dept, true, 'text-amber-800')}</td></tr>`).join('') || `<tr><td colspan="9" class="text-center p-4 text-gray-600">Không có siêu thị nào khớp.</td></tr>`}</tbody></table>`;
+}
+async function exportUniformStoreBoard() {
+  if (!uniformStoreBoardDepts.length) return alert('Không có siêu thị nào để xuất.');
+  const sel = document.getElementById('uniformRegProgressPeriod'), periodId = Number(sel.value) || null, c = (header, key, width) => ({ header, key, width });
+  await downloadXlsxFromServer(`DongPhuc_TinhHinhSieuThi_${uniformFileDate()}.xlsx`, 'Tình Hình Siêu Thị', [c('Kỳ Đăng Ký', 'ky', 40), c('Siêu Thị', 'dept', 28), c('SL Đăng Ký', 'reg', 12), c('SL Đã Phân Bổ', 'given', 14), c('SL Đã Nhận', 'got', 12), c('Phiếu Chờ Siêu Thị Nhận', 'waitGet', 22), c('Tồn Kho', 'stock', 10), c('Phiếu Cấp Nhân Viên', 'issued', 19), c('Cấp: Chờ Xác Nhận', 'waitIssue', 18), c('Phiếu Thu Hồi, Hỏng, Mất', 'back', 23), c('Thu Hồi: Chờ Xác Nhận', 'waitBack', 21)],
+    uniformStoreBoardDepts.map(d => { const r = uniformStoreBoardRow(d, periodId); return { ...r, ky: periodId ? (DB.uniformRegPeriods || []).find(p => p.id === periodId)?.name || '' : '', reg: r.reg ?? '', given: r.given ?? '', got: r.got ?? '' }; }));
+}
+// Ô lọc siêu thị ở Đang Giữ, Hỏng / Thu Hồi: Hành Chính để trống là xem mọi siêu thị; người khác chỉ siêu thị mình.
+function uniformPaneDepts(inputId) {
+  const canHc = canManageUniform(currentUser); document.getElementById(`${inputId}Wrap`)?.classList.toggle('hidden', !canHc);
+  if (!canHc) return new Set([currentUser.dept]);
+  sddSetOptions(`${inputId}List`, uniformStoreOptions());
+  const q = (document.getElementById(inputId)?.value || '').trim(); return q ? new Set(uniformMatchStores(q, uniformStoreOptions())) : null;
+}
+const uniformAckMatch = (id, r) => { const v = document.getElementById(id)?.value || ''; return !v || (v === 'WAIT') === (r.ackStatus !== 'ACKNOWLEDGED'); };
+function filterUniformHoldings() { resetListPage('uniformHold'); renderUniformHoldingsTable(); }
+function filterUniformAdjustments() { resetListPage('uniformAdj'); renderUniformAdjustmentsTable(); }

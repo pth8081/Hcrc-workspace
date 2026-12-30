@@ -87,7 +87,7 @@ async function main() {
       const c = await page.evaluate(d => {
         const key = 'Quần đồng phục|||L', pool = computeUniformStockBreakdownClient(d).get(key);
         return { stock: computeUniformStockClient(d).get(key).stock, sum: pool.newStock + pool.usedStock, used: pool.usedStock,
-          held: computeAllEmployeeUniformHoldingsClient(d).filter(h => h.employeeUsername === 'BL2625').map(h => `${h.name}:${h.held}`).join() };
+          held: computeAllEmployeeUniformHoldingsClient(new Set([d])).filter(h => h.employeeUsername === 'BL2625').map(h => `${h.name}:${h.held}`).join() };
       }, A);
       assertEqual(JSON.stringify(c), JSON.stringify({ stock: 29, sum: 29, used: 2, held: 'Áo đồng phục nữ:3' }));
     });
