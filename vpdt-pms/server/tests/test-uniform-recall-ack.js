@@ -6,7 +6,7 @@
 //      hồi (nguồn='STOCK' KHÔNG có field này).
 //   2) acknowledgeUniformStockAdjustment(): chỉ đúng employeeUsername mới tự xác nhận được; chặn ack
 //      lần 2; chặn nếu áp dụng cho source='STOCK' (không có nhân viên nào); Giám Đốc Siêu Thị xác nhận
-//      HỘ được khi nhân viên đã nghỉ việc, KHÔNG xác nhận hộ được khi còn đang hoạt động.
+//      HỘ được khi nhân viên đã nghỉ việc, và (v33.73) cả khi còn làm nếu thu hồi đồ còn tốt; hỏng, hủy, mất thì không.
 'use strict';
 const assert = require('assert');
 const recordActions = require('../lib/recordActions');
@@ -96,10 +96,12 @@ check('acknowledgeUniformStockAdjustment(): ack 2 lần bị chặn 409', () => 
   assert.throws(() => recordActions.acknowledgeUniformStockAdjustment(EMP1, recall, [EMP1, EMP2]), /đã được xác nhận trước đó/i);
 });
 
-check('acknowledgeUniformStockAdjustment(): Giám Đốc Siêu Thị xác nhận hộ khi nhân viên VẪN đang hoạt động -> 403 (bắt buộc tự bấm)', () => {
-  const issuance = freshIssuanceOf(EMP1, 1);
-  const recall = freshRecallFrom(EMP1, [issuance], []);
-  assert.throws(() => recordActions.acknowledgeUniformStockAdjustment(GD, recall, [EMP1, EMP2]), /vẫn đang hoạt động/i);
+check('Giám đốc xác nhận phiếu đang chờ khi nhân viên còn làm (v33.73): thu hồi đồ tốt thì được; hỏng, hủy, mất hoặc siêu thị khác thì không', () => {
+  const issuance = freshIssuanceOf(EMP1, 1), recall = freshRecallFrom(EMP1, [issuance], []);
+  for (const outcome of ['HONG', 'HUY', 'MAT', undefined]) assert.throws(() => recordActions.acknowledgeUniformStockAdjustment(GD, { ...recall, outcome }, [EMP1, EMP2]), /vẫn đang hoạt động/i);
+  assert.throws(() => recordActions.acknowledgeUniformStockAdjustment({ ...GD, dept: 'Siêu Thị Khác' }, { ...recall }, [EMP1, EMP2]), /siêu thị mình/);
+  assert.throws(() => recordActions.acknowledgeUniformStockAdjustment({ ...GD, perms: { uniformManage: true } }, { ...recall }, [EMP1, EMP2]), /chính mình/);
+  const r = recordActions.acknowledgeUniformStockAdjustment(GD, recall, [EMP1, EMP2]); assert.deepStrictEqual([r.ackStatus, r.ackByName, r.selfConfirmed], ['ACKNOWLEDGED', 'Giám Đốc Siêu Thị (giám đốc tự xác nhận)', true]);
 });
 
 check('LỖI ĐÃ VÁ: Giám Đốc Siêu Thị xác nhận hộ khi nhân viên đã NGHỈ VIỆC (active:false) -> thành công', () => {

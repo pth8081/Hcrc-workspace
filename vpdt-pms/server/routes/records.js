@@ -5756,6 +5756,12 @@ router.post('/uniformStockAdjustments/:id/delete', (req, res) => deleteAdminOnly
 // Nhân viên tự xác nhận ĐÃ TRẢ đúng mặt hàng bị thu hồi CỦA MÌNH — mirror CHÍNH XÁC
 // uniformIssuances/:id/acknowledge ngay trên (cùng lý do: quyền xác thực lại hoàn toàn ở server qua
 // acknowledgeUniformStockAdjustment(), không tin cờ hiện/ẩn nút ở client).
+// Giám đốc tự xác nhận thay (lúc tạo phiếu v33.68, hoặc với phiếu đang chờ v33.73) thì báo cho nhân viên còn làm việc biết.
+async function notifyUniformRecall(r, byName, users) {
+  if (!r.selfConfirmed || !users.some(u => u.username === r.employeeUsername && u.active !== false)) return;
+  await notifyUsers([r.employeeUsername], 'UNIFORM', 'Đồng phục của bạn đã được thu hồi', `${byName} đã xác nhận thu hồi ${r.itemName}${r.size ? ` size ${r.size}` : ''}, số lượng ${r.qty}, không chờ bạn xác nhận. Mã phiếu ${r.code || r.id}. Nếu không đúng, vui lòng báo lại siêu thị.`, '/tab/uniform')
+    .catch(e => console.error('⛔ Đồng phục: không gửi được thông báo thu hồi —', e.message));
+}
 router.post('/uniformStockAdjustments/:id/acknowledge', async (req, res) => {
   const itemId = Number(req.params.id);
   if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
@@ -5763,6 +5769,7 @@ router.post('/uniformStockAdjustments/:id/acknowledge', async (req, res) => {
     const { freshUser, users } = await getFreshUser(req);
     const result = await withLockedRecordForCollection('uniformStockAdjustments', itemId, (item) =>
       recordActions.acknowledgeUniformStockAdjustment(freshUser, item, users));
+    await notifyUniformRecall(result, freshUser.name, users);
     res.json({ ok: true, item: result });
   } catch (err) {
     handleError(res, `uniformStockAdjustments/${req.params.id}/acknowledge`, err);
@@ -5798,10 +5805,7 @@ router.post('/uniformStockAdjustments/create', async (req, res) => {
       return insertRecord('uniformStockAdjustments', record);
     });
     // Giám đốc tự xác nhận thay thì báo cho nhân viên biết (v33.68).
-    if (result.selfConfirmed && users.some(u => u.username === result.employeeUsername && u.active !== false)) {
-      await notifyUsers([result.employeeUsername], 'UNIFORM', 'Đồng phục của bạn đã được thu hồi', `${result.creatorName} thu hồi ${result.itemName}${result.size ? ` size ${result.size}` : ''}, số lượng ${result.qty}, và đã tự xác nhận. Mã phiếu ${result.code || result.id}. Nếu không đúng, vui lòng báo lại siêu thị.`, '/tab/uniform')
-        .catch(e => console.error('⛔ Đồng phục: không gửi được thông báo thu hồi —', e.message));
-    }
+    await notifyUniformRecall(result, result.creatorName, users);
     res.json({ ok: true, item: result });
   } catch (err) {
     handleError(res, 'uniformStockAdjustments/create', err);

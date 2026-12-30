@@ -8848,6 +8848,7 @@ function acknowledgeUniformStockAdjustment(user, item, usersList) {
   }
   const isOwner = item.employeeUsername === user.username;
   const isStoreManager = canManageUniformStore(user);
+  let working = false;
   if (!isOwner && !isStoreManager) {
     throw new HttpError(403, 'Bạn chỉ xác nhận được phiếu thu hồi của chính mình');
   }
@@ -8855,9 +8856,12 @@ function acknowledgeUniformStockAdjustment(user, item, usersList) {
     if (!user.perms?.admin && item.dept !== user.dept) {
       throw new HttpError(403, 'Bạn chỉ xác nhận hộ được phiếu thu hồi của siêu thị mình');
     }
+    // v33.73: thu hồi đồ còn tốt (TON) thì giám đốc xác nhận thay được cả khi nhân viên còn làm, cùng quy tắc lúc tạo phiếu.
+    // Hỏng, hủy, mất có thể dính tới bồi thường nên vẫn chờ nhân viên, trừ khi tài khoản đã khoá.
     const employee = (usersList || []).find(u => u.username === item.employeeUsername);
-    if (employee && employee.active !== false) {
-      throw new HttpError(403, 'Nhân viên bị thu hồi vẫn đang hoạt động — chỉ chính nhân viên mới tự xác nhận được');
+    working = !!employee && employee.active !== false;
+    if (working && item.outcome !== 'TON') {
+      throw new HttpError(403, 'Nhân viên vẫn đang hoạt động: báo hỏng, hủy, mất thì chỉ chính nhân viên mới xác nhận được');
     }
   }
   if (item.ackStatus === 'ACKNOWLEDGED') {
@@ -8865,7 +8869,7 @@ function acknowledgeUniformStockAdjustment(user, item, usersList) {
   }
   item.ackStatus = 'ACKNOWLEDGED';
   item.ackAt = nowVN();
-  item.ackByName = isOwner ? user.name : `${user.name} (xác nhận hộ, nhân viên đã nghỉ việc)`;
+  item.ackByName = isOwner ? user.name : `${user.name} (${working ? 'giám đốc tự xác nhận' : 'xác nhận hộ, nhân viên đã nghỉ việc'})`;
   if (!isOwner) item.selfConfirmed = true;
   return item;
 }

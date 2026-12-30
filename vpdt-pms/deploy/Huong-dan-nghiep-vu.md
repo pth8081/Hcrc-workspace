@@ -15836,6 +15836,13 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.73 — Form tuyển dụng báo rõ còn thiếu gì; giám đốc xác nhận phiếu thu hồi đang chờ; chia trang Lịch Sử Cấp Phát
+
+- **Tuyển Dụng → Quản Lý Ứng Viên → Form Tuyển Dụng:** ba danh sách Vị trí, Khu vực, Thời gian làm việc nằm ngay đầu màn thiết kế. Khung phía trên liệt kê các mục còn thiếu trước khi mở form và đổi theo từng lần gõ; đủ rồi thì báo "Đã đủ thông tin, mở form được". Quy tắc mở form ở máy chủ không đổi.
+- **Đồng Phục → Xác Nhận / Cấp Phát → Hỏng / Thu Hồi:** phiếu thu hồi đồ còn tốt đang chờ nhân viên xác nhận có nút "Giám đốc xác nhận", dùng được cả khi nhân viên còn làm. Chỉ người quản lý kho của đúng siêu thị đó (và admin) có nút; quản lý đồng phục không xác nhận hộ. Phiếu ghi tên người xác nhận, nhân viên còn làm nhận thông báo. Phiếu báo hỏng, hủy, mất vẫn chờ nhân viên, trừ khi tài khoản đã khoá.
+- **Lịch Sử Cấp Phát Cho Nhân Viên:** chia trang, mặc định 10 phiếu mỗi trang; đổi bộ lọc thì về trang 1.
+- **Triển khai:** chỉ cập nhật code và khởi động lại. Không có lệnh SQL, không đổi `.env`, không thêm thư viện.
+
 ## v33.72 — Đổi tên siêu thị: dữ liệu Kiểm Kê đổi theo
 
 - Đổi tên siêu thị thì kỳ kiểm kê, quầy kệ, phân quyền quét, xác nhận và số đếm đổi theo tên mới. Trước đây các phần này giữ tên cũ nên siêu thị không thấy kỳ cũ, giám đốc không đóng được kỳ, kỳ mới không quét được, tồn kho lúc chốt bị trống.

@@ -283,7 +283,7 @@ function buildActionHandlers(state) {
     'uniformIssuances:acknowledge': (u, item) => recordActions.acknowledgeUniformIssuance(u, item),
     // Nhân viên tự xác nhận đã TRẢ đồng phục bị thu hồi (12/2026, "Phiếu Thu Hồi Đồng Phục Từ Nhân
     // Viên") — mirror ĐÚNG entry uniformIssuances:acknowledge ngay trên.
-    'uniformStockAdjustments:acknowledge': (u, item) => recordActions.acknowledgeUniformStockAdjustment(u, item),
+    'uniformStockAdjustments:acknowledge': (u, item) => recordActions.acknowledgeUniformStockAdjustment(u, item, state.users),
 
     // ===== HỖ TRỢ IT — Phê Duyệt Giá =====
     'itPriceApprovals:apply': (u, item) => recordActions.applyPriceApproval(u, item),

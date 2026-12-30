@@ -49,7 +49,7 @@ const state = createMockState({ depts: ['Hành Chính'], stores: [A, B, C], user
     await page.setViewportSize({ width: 1440, height: 1000 }); await login(KN);
     await page.evaluate(([i, a]) => { DB.uniformIssuances.push(...i); DB.uniformStockAdjustments.push(...a); setUniformSubTab('STORE'); }, [[iss(11, A, OFF[0], 1, 'PENDING_ACK'), iss(12, B, OFF[1], 1, 'PENDING_ACK')], [adj(11, A, OFF[0], 'PENDING_ACK'), adj(12, B, OFF[1], 'PENDING_ACK')]]);
     const ids = (op, body) => page.evaluate(([o, b]) => [...document.querySelectorAll(`${b} [data-op=${o}]`)].map(e => e.dataset.arg0).join(), [op, body]);
-    assertEqual(await ids('acknowledgeUniformIssuanceAction', '#uniformIssuancesTableBody'), '12'); assertEqual(await ids('acknowledgeUniformStockAdjustmentAction', '#uniformAdjustmentsTableBody'), '12'); assertEqual(await count('#uniformAdjustmentsTableBody tr'), 4);
+    assertEqual(await ids('acknowledgeUniformIssuanceAction', '#uniformIssuancesTableBody'), '12'); assertEqual(await ids('acknowledgeUniformStockAdjustmentAction', '#uniformAdjustmentsTableBody'), '12,2', 'v33.73: phiếu 2 cũng của siêu thị mình, thu hồi đồ tốt nên xác nhận được dù nhân viên còn làm'); assertEqual(await count('#uniformAdjustmentsTableBody tr'), 4);
     await page.evaluate(() => setPane('uniform', 'HOLDING')); assertEqual(await count('[data-op=openUniformHoldingActionModal]'), 3, 'chỉ dòng của siêu thị mình'); await page.locator('[data-op=openUniformHoldingActionModal][data-arg1=TON]').first().click(); assert((await page.inputValue('#uniformAdjEmpEmployee')).includes('(n2)')); assertEqual(errors.join(), '');
   });
   run.summary?.(); await browser.close(); server.close(); process.exit(run.failed ? 1 : process.exitCode || 0);

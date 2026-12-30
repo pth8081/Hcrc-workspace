@@ -593,11 +593,13 @@ function renderUniformIssuancesTable() {
   const rows = canHc
     ? (DB.uniformIssuances || []).filter(x => (!filterVal || matched.has(x.dept)) && uniformAckMatch('uniformIssueAck', x))
     : DB.uniformIssuances.filter(x => x.dept === currentUser.dept && uniformAckMatch('uniformIssueAck', x));
+  document.getElementById('uniformIssuedPage').innerHTML = buildPaginationBoxHTML('uniformIssued', 'renderUniformIssuancesTable');
+  const shown = paginateList('uniformIssued', sortByCreatedAtDesc(rows), 'renderUniformIssuancesTable', 'phiếu');
   if (!rows.length) {
     tbody.innerHTML = `<tr><td colspan="7" class="text-center p-6 text-gray-500 italic">${filterVal || document.getElementById('uniformIssueAck')?.value ? 'Không có phiếu nào khớp bộ lọc.' : 'Chưa có phiếu cấp phát nào.'}</td></tr>`;
     return;
   }
-  tbody.innerHTML = sortByCreatedAtDesc(rows).map(r => `
+  tbody.innerHTML = shown.map(r => `
     <tr class="hover:bg-gray-50 border-b">
       <td class="border p-2 font-semibold">${escapeHtml(r.dept || '')}</td>
       <td class="border p-2">${escapeHtml(r.code || '—')}</td>
@@ -1178,9 +1180,9 @@ function uniformAdjAckCellHTML(r) {
 function uniformAdjAckOnBehalfButtonHTML(r) {
   if (!currentUser.perms?.admin && r.dept !== currentUser.dept) return ''; // siêu thị khác: máy chủ chỉ cho giám đốc của siêu thị đó xác nhận hộ
   if (r.ackStatus === 'ACKNOWLEDGED' || !canManageUniformStore(currentUser)) return '';
-  const employee = (DB.users || []).find(u => u.username === r.employeeUsername);
-  if (!employee || employee.active !== false) return '';
-  return `<button type="button" data-op="acknowledgeUniformStockAdjustmentAction" data-arg0="${r.id}" class="block mx-auto mt-1 bg-gray-500 text-white px-2 py-0.5 rounded text-[10px] font-bold hover:bg-gray-600">✅ Xác nhận hộ (đã nghỉ việc)</button>`;
+  const off = (DB.users || []).find(u => u.username === r.employeeUsername)?.active === false;
+  if (!off && r.outcome !== 'TON') return ''; // v33.73: đồ còn tốt thì giám đốc xác nhận thay được luôn; hỏng, hủy, mất vẫn chờ nhân viên
+  return `<button type="button" data-op="acknowledgeUniformStockAdjustmentAction" data-arg0="${r.id}" class="block mx-auto mt-1 bg-gray-600 text-white px-2 py-0.5 rounded text-[10px] font-bold hover:bg-gray-700">✅ ${off ? 'Xác nhận hộ (đã nghỉ việc)' : 'Giám đốc xác nhận'}</button>`;
 }
 async function callAcknowledgeUniformStockAdjustment(id) {
   const res = await fetch(`/api/records/uniformStockAdjustments/${id}/acknowledge`, { method: 'POST' });
@@ -1193,7 +1195,8 @@ async function callAcknowledgeUniformStockAdjustment(id) {
   return body; // { ok, item }
 }
 async function acknowledgeUniformStockAdjustmentAction(id) {
-  if (!confirm('Xác nhận đúng mặt hàng và số lượng trên phiếu này?')) return;
+  const adj = (DB.uniformStockAdjustments || []).find(x => x.id === Number(id)), forOther = adj && adj.employeeUsername !== currentUser.username;
+  if (!confirm(forOther ? `Xác nhận đã nhận lại đủ đồ của ${adj.employeeName}?\nPhiếu sẽ xong ngay, ghi tên bạn, không chờ nhân viên xác nhận.` : 'Xác nhận đúng mặt hàng và số lượng trên phiếu này?')) return;
   let updated;
   try {
     const result = await callAcknowledgeUniformStockAdjustment(id);
@@ -1201,7 +1204,7 @@ async function acknowledgeUniformStockAdjustmentAction(id) {
   } catch (err) { return alert(`⛔ ${err.message}`); }
   const idx = DB.uniformStockAdjustments.findIndex(x => x.id === updated.id);
   if (idx >= 0) DB.uniformStockAdjustments[idx] = updated; else DB.uniformStockAdjustments.push(updated);
-  logSystemAction('UNIFORM', 'ACK_UNIFORM_RECALL', `Xác nhận đã trả đồng phục [${updated.itemName}]`, 'SUCCESS', String(updated.id));
+  logSystemAction('UNIFORM', 'ACK_UNIFORM_RECALL', `Xác nhận đã trả đồng phục [${updated.itemName}]${forOther ? `, giám đốc xác nhận thay ${updated.employeeName}` : ''}`, 'SUCCESS', String(updated.id));
   alert('✅ Đã xác nhận!');
   renderUniformAdjustmentsTable();
   if (typeof renderUniformMineTab === 'function') renderUniformMineTab();
@@ -3309,7 +3312,7 @@ function goUniformRegLog(periodId, dept) {
 function goUniformStorePane(pane, dept, onlyWait) {
   document.getElementById({ ISSUED: 'uniformIssuancesStoreFilter', HOLDING: 'uniformHoldStore', RETURNED: 'uniformAdjStore' }[pane]).value = dept || '';
   const ack = document.getElementById({ ISSUED: 'uniformIssueAck', RETURNED: 'uniformAdjAck' }[pane]); if (ack) ack.value = onlyWait ? 'WAIT' : '';
-  resetListPage(pane === 'HOLDING' ? 'uniformHold' : 'uniformAdj'); setUniformSubTab('STORE'); setPane('uniform', pane);
+  resetListPage({ ISSUED: 'uniformIssued', HOLDING: 'uniformHold' }[pane] || 'uniformAdj'); setUniformSubTab('STORE'); setPane('uniform', pane);
 }
 // Tổng Quan: một dòng cho mỗi siêu thị, theo kỳ đang chọn. Bấm ô tiến độ phía trên thì chỉ còn siêu thị trong ô đó.
 let uniformStoreBoardDepts = [];
@@ -3345,5 +3348,6 @@ function uniformPaneDepts(inputId) {
   const q = (document.getElementById(inputId)?.value || '').trim(); return q ? new Set(uniformMatchStores(q, uniformStoreOptions())) : null;
 }
 const uniformAckMatch = (id, r) => { const v = document.getElementById(id)?.value || ''; return !v || (v === 'WAIT') === (r.ackStatus !== 'ACKNOWLEDGED'); };
+function filterUniformIssuances() { resetListPage('uniformIssued'); renderUniformIssuancesTable(); }
 function filterUniformHoldings() { resetListPage('uniformHold'); renderUniformHoldingsTable(); }
 function filterUniformAdjustments() { resetListPage('uniformAdj'); renderUniformAdjustmentsTable(); }
