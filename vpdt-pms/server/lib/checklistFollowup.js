@@ -25,7 +25,7 @@ function storeRecipients(storeCode, users, appData) {
   if (!deptAutoViewOn(appData, 'checklist', 'DEPT')) return { to: [], canRespond: false };
   const norm = s => String(s || '').normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase();
   const flow = appData?.attendanceFlow, levels = flow?.storeLevels?.length ? flow.storeLevels : FLOW_DEFAULT.storeLevels;
-  const titles = new Set(levels.flatMap(l => l.titles || []).map(norm)), named = new Set(levels.flatMap(l => l.usernames || []));
+  const titles = new Set(levels.filter(l => !l.dept).flatMap(l => l.titles || []).map(norm)), named = new Set(levels.flatMap(l => l.usernames || []));
   const staff = (users || []).filter(u => u.active !== false && u.posType === 'STORE' && u.dept === storeCode && hasModuleAccessServer(u, 'checklist'));
   const managers = staff.filter(u => named.has(u.username) || titles.has(norm(u.jobTitle)));
   const responders = managers.some(hasAnyChecklistPerm) ? [] : staff.filter(hasAnyChecklistPerm);

@@ -15836,6 +15836,15 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.59 — Người đánh giá KPI, người duyệt công phép theo chức danh ở phòng khác
+
+- **Trước đây** chọn theo chức danh thì chỉ tìm người trong cùng phòng với nhân viên, nên Trưởng phòng do Tổng Giám Đốc đánh giá bị báo "chưa có ai".
+- **Ô Lấy người ở**: để Cùng phòng, Cùng siêu thị như trước, hoặc chọn một phòng, ví dụ Ban Tổng Giám đốc. Chọn phòng xong, danh sách chức danh ghi luôn ai đang giữ. Tính cả chức danh kiêm nhiệm.
+- **Dùng cho** Đánh Giá KPI (cấu hình chung và từng kỳ) và Quy Trình Duyệt công phép, ở cả dòng theo phòng, theo chức danh, theo người, theo siêu thị. Giám đốc siêu thị, Cửa hàng trưởng cũng chọn được cấp trên ở văn phòng.
+- **Đổi người giữ chức danh** thì hệ thống tự lấy người mới. Đổi tên phòng thì cấu hình đổi theo. Phòng bị xoá thì báo thiếu người.
+- Cấu hình đang có giữ nguyên. Kỳ KPI đã tạo phải sửa trong chính kỳ đó.
+- **Triển khai**: copy code, `pm2 restart`. Không cần SQL mới, không đổi `.env`. Nhắc người cấu hình tải lại trang trước khi sửa.
+
 ## v33.58 — Báo Cáo ghi ngày theo ngày/tháng/năm
 
 - **Báo Cáo → Tra Cứu Chi Tiết**: ngày ở mọi báo cáo ghi dạng 06/02/2027, có giờ thì 06/02/2027 08:30, đợt hoặc tháng thì 12/2026. Áp dụng cho bảng kết quả, ô lọc chọn từ danh sách, bản xem trước, bản in và file Excel.

@@ -3,7 +3,7 @@
 //   approval: { step1: có phần quản lý, step2: có bước Nhân Sự, passed: [id các bước quản lý đã xong], log: [{ step, by, name, at }] }
 // NGƯỜI duyệt thì luôn tính theo cấu hình hiện tại, nên đổi trưởng phòng là phiếu đang chờ chuyển sang người mới.
 // Dòng theo chức danh (KPI từ v33.25, Công & Phép từ v33.34): { id, side: HO|STORE, jobTitles, depts: [] là mọi đơn vị của khối, levels, hr }.
-// Dòng cấu hình: { id, depts | people, levels: [{ id, titles, usernames }] } ; id của bước giữ nguyên khi sửa người, nên thêm/bớt bước lúc phiếu đang giữa chừng không nhảy nhầm ; bước theo chức danh lấy người trong chính đơn vị của người nộp.
+// Dòng cấu hình: { id, depts | people, levels: [{ id, titles, usernames }] } ; id của bước giữ nguyên khi sửa người, nên thêm/bớt bước lúc phiếu đang giữa chừng không nhảy nhầm ; bước theo chức danh lấy người trong chính đơn vị của người nộp, hoặc trong phòng ghi ở dept của bước (v33.59, cho cấp trên thuộc phòng khác).
 const crypto = require('crypto');
 const { HttpError } = require('./httpErrors');
 const esign = require('./esign');
@@ -19,7 +19,8 @@ const norm = (s) => String(s || '').normalize('NFC').replace(/\s+/g, ' ').trim()
 const list = (v) => (Array.isArray(v) ? [...new Set(v.map(x => String(x ?? '').trim()).filter(Boolean))] : []);
 const isStore = (u) => u?.posType === 'STORE';
 
-const levelsOf = (v, key) => (Array.isArray(v) ? v : []).map((l, i) => ({ id: String(l?.id || `${key}.${i}`), titles: list(l?.titles), usernames: list(l?.usernames) })).filter(l => l.titles.length || l.usernames.length);
+const placeOf = (l, titles) => { const dept = String(l?.dept || '').trim(); return dept && titles.length ? { dept } : {}; };
+const levelsOf = (v, key) => (Array.isArray(v) ? v : []).map((l, i) => { const titles = list(l?.titles); return { id: String(l?.id || `${key}.${i}`), titles, usernames: list(l?.usernames), ...placeOf(l, titles) }; }).filter(l => l.titles.length || l.usernames.length);
 // Người xác nhận bước Nhân Sự của một dòng (chỉ KPI dùng, lib/kpiFlow.js): { dept, titles } người giữ chức danh trong phòng dept, hoặc { usernames }. Không khai thì không có.
 const hrPart = (v, key = 'hr') => { const x = { dept: String(v?.dept || ''), titles: list(v?.titles), usernames: list(v?.usernames) }; return x.titles.length || x.usernames.length ? { [key]: x } : {}; };
 function resolveConfig(saved) {
@@ -60,6 +61,9 @@ function canOpenApprove(u) {
 }
 const isHr = (u) => !!u?.perms?.hrAttendanceManage;
 const holders = (dept, titles, ctx) => { const want = new Set(titles.map(norm)); return [...new Set((ctx.ix.byDept.get(dept) || []).filter(x => want.has(x.title)).map(x => x.user))]; };
+// Người giữ chức danh của một bước, xét cho người nộp ở đơn vị dept.
+const levelHolders = (l, dept, ctx) => holders(l.dept || dept, l.titles, ctx);
+const atPlace = (l) => `${l.titles.join(', ')}${l.dept ? ` ở ${l.dept}` : ''}`;
 
 // Các bước quản lý của một người. Thứ tự tìm: theo người → theo chức danh (dòng chỉ rõ đơn vị trước, dòng mọi đơn vị sau) → theo phòng/siêu thị → mặc định của siêu thị. → { steps: [{ no, users }], source, reason }
 // Bước không có ai duyệt được thì bỏ qua. Người nằm trong một bước (trưởng phòng, giám đốc siêu thị) thì phiếu của họ bắt đầu từ bước sau đó, không để đồng cấp hay cấp dưới duyệt.
@@ -75,11 +79,11 @@ function planOf(person, ctx) {
   if (!person) return { steps: [], source: null, reason: 'Chưa có tài khoản' };
   const c = ctx.config, { own, title, rule } = ruleOf(person, c);
   const levels = rule ? rule.levels : isStore(person) ? c.storeLevels : [], source = own ? 'PERSON' : title ? 'TITLE' : rule ? 'DEPT' : isStore(person) ? 'STORE' : null;
-  const all = levels.map(l => [...new Set([...l.usernames.map(n => ctx.ix.byName.get(n)).filter(Boolean), ...holders(person.dept, l.titles, ctx)])]);
+  const all = levels.map(l => [...new Set([...l.usernames.map(n => ctx.ix.byName.get(n)).filter(Boolean), ...levelHolders(l, person.dept, ctx)])]);
   const mine = all.map(us => us.some(u => u.username === person.username)).lastIndexOf(true), steps = all.map((us, i) => ({ id: levels[i].id, no: i + 1, users: i <= mine ? [] : us.filter(ctx.can) }));
   let reason = '';
   if (!steps.some(x => x.users.length)) {
-    const titles = [...new Set(levels.flatMap(l => l.titles))];
+    const titles = [...new Set(levels.filter(l => l.titles.length).map(atPlace))];
     reason = !levels.length ? (source === 'STORE' ? 'Siêu thị chưa có cấu hình' : 'Phòng chưa có cấu hình') : mine >= 0 ? ctx.words.selfReason : all.some(us => us.length) ? ctx.words.lockedReason : titles.length ? `Chưa có ai giữ chức danh ${titles.join(', ')}` : ctx.words.goneReason;
   }
   // Bước (sau chỗ của chính người này) không còn ai duyệt: chặn gửi phiếu mới (lib/flowApproverGap.js); phiếu đã gửi thì bỏ qua bước đó.
@@ -138,12 +142,13 @@ const positionsOf = (u) => [{ dept: u.dept, jobTitle: u.jobTitle }, ...(u.second
 function isApprover(user, ctx) {
   if (!user) return false;
   if (isHr(user)) return true;
-  const c = ctx.config, named = (levels) => levels.some(l => l.usernames.includes(user.username)), titled = (levels, depts) => levels.some(l => l.titles.length && depts.some(d => within(holders(d, l.titles, ctx), user)));
+  const c = ctx.config, named = (levels) => levels.some(l => l.usernames.includes(user.username)), titled = (levels, depts) => levels.some(l => l.titles.length && depts.some(d => within(levelHolders(l, d, ctx), user)));
+  const all = [c.storeLevels, ...[c.deptRules, c.titleRules, c.personRules].flatMap(rows => rows.map(r => r.levels))].flat(); if (all.some(l => l.dept && within(holders(l.dept, l.titles, ctx), user))) return true;
   const deptOf = (n) => ctx.ix.byName.get(n)?.dept;
   if (c.personRules.some(r => named(r.levels) || titled(r.levels, r.people.map(deptOf).filter(Boolean))) || c.deptRules.some(r => named(r.levels) || titled(r.levels, r.depts))) return true;
   // Dòng theo chức danh. Bước gắn chức danh chỉ duyệt cho đúng đơn vị mình giữ chức danh đó, nên chỉ cần xét người ở các đơn vị ấy (chạy mỗi lần tải dữ liệu, không quét mọi tài khoản cho từng dòng).
   if (c.titleRules.some(r => named(r.levels))) return true;
-  const places = new Map(c.titleRules.map(r => [r, positionsOf(user).filter(p => r.levels.some(l => l.titles.some(t => norm(t) === norm(p.jobTitle)))).map(p => p.dept)]).filter(([, depts]) => depts.length)), near = new Set([...places.values()].flat());
+  const places = new Map(c.titleRules.map(r => [r, positionsOf(user).filter(p => r.levels.some(l => !l.dept && l.titles.some(t => norm(t) === norm(p.jobTitle)))).map(p => p.dept)]).filter(([, depts]) => depts.length)), near = new Set([...places.values()].flat());
   if (near.size && ctx.users.some(u => near.has(u.dept) && places.get(ruleOf(u, c).title)?.includes(u.dept))) return true;
   const mine = [user.dept, ...(user.secondaryPositions || []).map(p => p?.dept)].filter(d => d && (ctx.ix.byDept.get(d) || []).some(x => isStore(x.user)));
   return named(c.storeLevels) || titled(c.storeLevels, mine);
@@ -212,11 +217,11 @@ function cleanRule(type, input, known, words = WORDS) {
     const titles = list(l?.titles), usernames = list(l?.usernames);
     if (!titles.length && !usernames.length) throw new HttpError(400, `${words.step} ${i + 1}: vui lòng chọn ${words.who}`);
     if (titles.length && usernames.length) throw new HttpError(400, `${words.step} ${i + 1}: chọn theo chức danh hoặc chọn người, không chọn cả hai`);
-    if (titles.length) need(titles, 'chức danh', known.titles);
+    const place = placeOf(l, titles); if (titles.length) need(titles, 'chức danh', known.titles); if (place.dept) need([place.dept], 'phòng của chức danh', known.hoDepts || known.depts);
     if (usernames.length) need(usernames, words.who, known.usernames);
     const both = target.people?.find(p => usernames.includes(p));
     if (both) throw new HttpError(400, `${words.step} ${i + 1}: ${known.nameOf(both)} ${words.selfError}`);
-    return { id: String(l?.id || ''), titles, usernames };
+    return { id: String(l?.id || ''), titles, usernames, ...place };
   });
   if (!known.hrPick) return { ...target, levels };
   const { hr } = hrPart(input?.hr); if (!hr) return { ...target, levels }; // không chọn ai: theo quyền như trước
@@ -261,8 +266,8 @@ function dropCovered(list) {
 function renameInConfig(saved, field, from, to, side) {
   if (!saved) return saved;
   const c = resolveConfig(saved), byTitle = (arr) => [...new Set(arr.map(t => (norm(t) === norm(from) ? to : t)))];
-  const level = (l) => (field === 'jobTitle' ? { ...l, titles: byTitle(l.titles) } : field === 'username' ? { ...l, usernames: to || l.usernames.length + l.titles.length > 1 ? swap(l.usernames, from, to) : swap(l.usernames, from, DELETED) } : l);
-  const hrOf = (x) => (x ? { ...level(x), dept: field === 'dept' && x.dept === from ? to || '' : x.dept } : x);
+  const level = (l) => (field === 'jobTitle' ? { ...l, titles: byTitle(l.titles) } : field === 'username' ? { ...l, usernames: to || l.usernames.length + l.titles.length > 1 ? swap(l.usernames, from, to) : swap(l.usernames, from, DELETED) } : field === 'dept' && l.dept === from ? { ...l, dept: to || from } : l); // phòng đã xoá: giữ tên để báo thiếu người, không âm thầm thành "cùng phòng"
+  const hrOf = (x) => (x ? { ...(field === 'dept' ? x : level(x)), dept: field === 'dept' && x.dept === from ? to || '' : x.dept } : x);
   const rows = (list, f, key, keepEmpty) => list.map(r => ({ ...r, ...(field === key ? { [f]: swap(r[f], from, to) } : {}), levels: r.levels.map(level), ...(r.hr ? { hr: hrOf(r.hr) } : {}) })).filter(r => keepEmpty || r[f].length);
   return { ...saved, ...c, storeLevels: c.storeLevels.map(level), ...(c.storeHr ? { storeHr: hrOf(c.storeHr) } : {}), deptRules: rows(c.deptRules, 'depts', 'dept'),
     // Dòng chỉ áp dụng ở vài phòng mà các phòng đó đều đã xoá thì bỏ dòng, không để thành áp dụng cho mọi phòng.
@@ -270,4 +275,4 @@ function renameInConfig(saved, field, from, to, side) {
     personRules: rows(c.personRules, 'people', 'username') };
 }
 
-module.exports = { oldAction, swapManagers, swapApprovers, personByCode, CONFIG_KEY, KINDS, WORDS, DEFAULT_CONFIG, MAX_LEVELS, resolveConfig, context, planOf, ruleOf, titleRuleOf, peopleByTitleRule, RULE_KEYS, holders, hrUsers, newApproval, where, actionFor, waiting, passStep, isApprover, isHr, canOpenApprove, leaveAction, viewLeave, canSeeLeave, cleanMain, cleanRule, saveRule, removeRule, renameInConfig, norm, isStore };
+module.exports = { oldAction, swapManagers, swapApprovers, personByCode, CONFIG_KEY, KINDS, WORDS, DEFAULT_CONFIG, MAX_LEVELS, resolveConfig, context, planOf, ruleOf, titleRuleOf, peopleByTitleRule, RULE_KEYS, holders, levelHolders, atPlace, hrUsers, newApproval, where, actionFor, waiting, passStep, isApprover, isHr, canOpenApprove, leaveAction, viewLeave, canSeeLeave, cleanMain, cleanRule, saveRule, removeRule, renameInConfig, norm, isStore };

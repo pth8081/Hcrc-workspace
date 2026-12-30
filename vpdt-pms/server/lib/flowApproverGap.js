@@ -29,7 +29,8 @@ function resignedOf(profiles) {
   return new Set([...off].filter(n => !on.has(n)));
 }
 // Một bước khai trong cấu hình, xét ở một phòng/siêu thị. → { gone: [câu], left: số người còn duyệt được, locked: [câu] người giữ chức danh nhưng không duyệt được, stuck: [câu] người đã nghỉ việc mà phiếu vẫn chờ, waiting: cả bước chỉ còn những người đó }
-function checkLevel(level, depts, ctx, can, resigned = new Set()) {
+function checkLevel(level, at, ctx, can, resigned = new Set()) {
+  const depts = level.dept ? [level.dept] : at;
   const named = level.usernames.filter(n => whyGone(n, ctx, can)), out = named.map(n => goneText(n, ctx, can)), holders = depts.flatMap(d => flow.holders(d, level.titles, ctx));
   const valid = [...new Set([...level.usernames.filter(n => !named.includes(n)), ...holders.filter(can).map(u => u.username)])], stuck = valid.filter(n => resigned.has(n));
   return { gone: out, left: valid.length, stuck: stuck.map(n => `${nameOf(ctx.ix.byName.get(n))} ${LEFT_JOB}`), waiting: stuck.length > 0 && stuck.length === valid.length, locked: [...new Set(holders.filter(u => !can(u)).map(u => goneText(u.username, ctx, can)))] };
@@ -39,15 +40,15 @@ function scanConfig(out, base, ctx, resigned, block, inScope = () => true) {
   const c = ctx.config, step = base.kpi ? 'Cấp' : 'Bước', apart = new Set(c.personRules.flatMap(r => r.people)), active = ctx.users.filter(u => u.active !== false && u.dept && inScope(u.dept) && !apart.has(u.username) && !flow.titleRuleOf(u, c)), inBlock = (isStore) => !block || (block === 'STORE') === isStore;
   const storeDepts = new Set(active.filter(flow.isStore).map(u => u.dept)), hoDepts = new Set(active.filter(u => !flow.isStore(u)).map(u => u.dept));
   // id: chỗ khai (không gồm tên người áp dụng), để quét lại không coi chỗ thiếu cũ là mới.
-  const add = (id, scope, no, r, titles) => {
+  const add = (id, scope, no, r, titles, l) => {
     const empty = !r.left, gone = [...r.gone, ...(empty ? r.locked : []), ...r.stuck]; if (!empty && !gone.length) return;
-    const why = gone.length ? `${gone.join('; ')}.` : `Chưa có ai giữ chức danh ${titles.join(', ')}.`;
+    const why = gone.length ? `${gone.join('; ')}.` : `Chưa có ai giữ chức danh ${l ? flow.atPlace(l) : titles.join(', ')}.`;
     const f = { id: `${base.key}|${id}|${no}`, scope, module: base.module, moduleLabel: base.label, scopeLabel: `${base.label} — ${scope}`, stepOrder: no === 'HR' ? 99 : no, stepName: no === 'HR' ? 'Nhân Sự' : `${step} ${no}`, severity: empty || r.waiting ? 'CRITICAL' : 'WARNING',
       reason: `${why} ${!empty && !r.waiting ? 'Bước này vẫn còn người khác duyệt.' : 'Nhân viên chưa gửi được phiếu cho tới khi bước này có người.'}`.trim() };
     if (!out.some(x => x.module === f.module && x.scope === f.scope && x.stepName === f.stepName && x.reason === f.reason)) out.push(f); // kỳ KPI thiếu giống hệt cấu hình chung: một dòng là đủ
   };
   const row = (id, scope, depts, r) => {
-    r.levels.forEach((l, i) => (l.titles.length ? depts.forEach(d => add(`${id}:${d}`, depts.length > 1 ? d : scope, i + 1, checkLevel(l, [d], ctx, ctx.can, resigned), l.titles)) : add(id, scope, i + 1, checkLevel(l, [], ctx, ctx.can, resigned), l.titles)));
+    r.levels.forEach((l, i) => (l.titles.length && !l.dept ? depts.forEach(d => add(`${id}:${d}`, depts.length > 1 ? d : scope, i + 1, checkLevel(l, [d], ctx, ctx.can, resigned), l.titles)) : add(id, scope, i + 1, checkLevel(l, [], ctx, ctx.can, resigned), l.titles, l)));
     if (r.hr) add(id, scope, 'HR', checkLevel(r.hr, r.hr.dept ? [r.hr.dept] : [], ctx, canHr(ctx), resigned), r.hr.titles);
   };
   for (const r of c.deptRules) { const depts = r.depts.filter(d => (storeDepts.has(d) && inBlock(true)) || (hoDepts.has(d) && inBlock(false))); if (depts.length) row(`D${r.id}`, depts.join(', '), depts, r); }
@@ -60,7 +61,7 @@ function scanConfig(out, base, ctx, resigned, block, inScope = () => true) {
     row(`P${r.id}`, `Theo người: ${people.map(nameOf).join(', ')}`, [...new Set(people.map(u => u.dept))].filter(Boolean), r);
   }
   const own = new Set(c.deptRules.flatMap(r => r.depts)), stores = inBlock(true) ? [...storeDepts].filter(d => !own.has(d)) : [];
-  if (stores.length) { c.storeLevels.forEach((l, i) => (l.titles.length ? stores.forEach(d => add(`S:${d}`, d, i + 1, checkLevel(l, [d], ctx, ctx.can, resigned), l.titles)) : add('S', 'Mọi siêu thị', i + 1, checkLevel(l, [], ctx, ctx.can, resigned), l.titles))); if (c.storeHr) add('S', 'Mọi siêu thị', 'HR', checkLevel(c.storeHr, c.storeHr.dept ? [c.storeHr.dept] : [], ctx, canHr(ctx), resigned), c.storeHr.titles); }
+  if (stores.length) { c.storeLevels.forEach((l, i) => (l.titles.length && !l.dept ? stores.forEach(d => add(`S:${d}`, d, i + 1, checkLevel(l, [d], ctx, ctx.can, resigned), l.titles)) : add('S', 'Mọi siêu thị', i + 1, checkLevel(l, [], ctx, ctx.can, resigned), l.titles, l))); if (c.storeHr) add('S', 'Mọi siêu thị', 'HR', checkLevel(c.storeHr, c.storeHr.dept ? [c.storeHr.dept] : [], ctx, canHr(ctx), resigned), c.storeHr.titles); }
   const hr = flow.hrUsers(ctx); if (!block && hr.every(u => resigned.has(u.username))) out.push({ id: `${base.key}|HR`, scope: 'Nhân Sự', module: base.module, moduleLabel: base.label, scopeLabel: `${base.label} — Nhân Sự`, stepOrder: 99, stepName: 'Nhân Sự', severity: 'CRITICAL', reason: hr.length ? `${hr.map(u => `${nameOf(u)} ${LEFT_JOB}`).join('; ')}.` : base.kpi ? 'Chưa có ai có quyền KPI: Quản Lý hoặc Quản lý Nhân Sự. Phòng nào chưa chọn người Nhân Sự thì phiếu tới bước này không ai xác nhận.' : 'Chưa có ai có quyền Quản Lý Công/Phép đang dùng được, phiếu tới bước này không ai xử lý.' });
 }
 // Công phép chưa lưu cấu hình thì dùng mặc định của siêu thị, vẫn xét vì thiếu người là nhân viên bị chặn gửi. KPI chưa lưu thì chưa dùng, không báo. Kỳ KPI giữ bản riêng: xét cả kỳ đang chuẩn bị và đang mở.
@@ -83,7 +84,7 @@ const log = (req, label, description) => insertSystemLog({ username: req.freshUs
 function skippedOf(person, ctx, resigned) {
   const plan = flow.planOf(person, ctx), { rule } = flow.ruleOf(person, ctx.config), levels = rule ? rule.levels : flow.isStore(person) ? ctx.config.storeLevels : [];
   const stuck = plan.steps.filter(s => s.users.length).map(s => ({ no: s.no, users: s.users.filter(u => resigned.has(u.username)), all: s.users.length })).filter(s => s.users.length === s.all).map(s => `${ctx.words.step} ${s.no}: ${s.users.map(u => `${nameOf(u)} ${LEFT_JOB}`).join('; ')}`);
-  return [...(plan.gaps || []).map(no => { const l = levels[no - 1], r = checkLevel(l, [person.dept], ctx, ctx.can), who = [...r.gone, ...r.locked]; return `${ctx.words.step} ${no}: ${who.length ? who.join('; ') : `chưa có ai giữ chức danh ${l.titles.join(', ')}`}`; }), ...stuck];
+  return [...(plan.gaps || []).map(no => { const l = levels[no - 1], r = checkLevel(l, [person.dept], ctx, ctx.can), who = [...r.gone, ...r.locked]; return `${ctx.words.step} ${no}: ${who.length ? who.join('; ') : `chưa có ai giữ chức danh ${flow.atPlace(l)}`}`; }), ...stuck];
 }
 // Mỗi chỗ thiếu báo quản trị viên một lần trong ngày. Đã báo rồi thì chỉ đọc, không ghi, để nhiều người gửi cùng lúc không phải chờ nhau.
 async function firstToday(key) {
