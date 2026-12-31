@@ -38,6 +38,15 @@ function buildFlowRouter(o) {
     for (const u of d.users) {
       if (d.codeOf.get(u.username)?.status !== 'ACTIVE') continue;
       const plan = flow.planOf(u, ctx), hrLost = !!o.hrPick && o.hrPick.hrOf(u, ctx).lost;
+      // Cấp duyệt thêm khi nghỉ dài ngày không còn ai: đơn dài ngày đang bị chặn gửi.
+      if (o.longLeave && ctx.config.steps.LEAVE.step1) {
+        const c = ctx.config, long = flow.planOf(u, ctx, true), lost = long.gaps.filter(n => n > long.baseCount).map(n => n - long.baseCount);
+        if (lost.length) {
+          const own = c.longRules.find(r => r.depts.includes(u.dept)), reason = `Nghỉ trên ${c.longDays} ngày: cấp duyệt thêm ${lost.join(', ')} chưa có ai duyệt, nhân viên chưa gửi được đơn dài ngày`, key = `LONG|${u.dept}|${reason}`;
+          if (!groups.has(key)) groups.set(key, { dept: u.dept || '', store: flow.isStore(u), reason, self: false, gap: lost[0], source: 'LONG', ruleId: own ? own.id : null, people: [] });
+          groups.get(key).people.push({ username: u.username, name: u.name || u.username, jobTitle: u.jobTitle || '' });
+        }
+      }
       if (!plan.reason && !plan.gaps.length && !hrLost) continue;
       const reason = plan.reason || (plan.gaps.length ? o.gapText(plan.gaps.join(', ')) : 'Người Nhân Sự đã chọn không xác nhận được, nhân viên chưa gửi được phiếu');
       const ruleId = plan.source === 'PERSON' ? ctx.config.personRules.find(r => r.people.includes(u.username)).id : plan.source === 'TITLE' ? flow.titleRuleOf(u, ctx.config).id : null, key = `${u.dept}|${reason}|${plan.source}|${ruleId}`;

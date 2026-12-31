@@ -85,16 +85,18 @@ const longLevels = (person, c) => (c.longRules.find(r => r.depts.includes(person
 function planOf(person, ctx, long = false) {
   if (!person) return { steps: [], source: null, reason: 'Chưa có tài khoản' };
   const c = ctx.config, { own, title, rule } = ruleOf(person, c);
-  const levels = [...(rule ? rule.levels : isStore(person) ? c.storeLevels : []), ...(long ? longLevels(person, c) : [])], source = own ? 'PERSON' : title ? 'TITLE' : rule ? 'DEPT' : isStore(person) ? 'STORE' : null;
+  const base = rule ? rule.levels : isStore(person) ? c.storeLevels : [], levels = [...base, ...(long ? longLevels(person, c) : [])], source = own ? 'PERSON' : title ? 'TITLE' : rule ? 'DEPT' : isStore(person) ? 'STORE' : null;
   const all = levels.map(l => [...new Set([...l.usernames.map(n => ctx.ix.byName.get(n)).filter(Boolean), ...levelHolders(l, person.dept, ctx)])]);
-  const mine = all.map(us => us.some(u => u.username === person.username)).lastIndexOf(true), steps = all.map((us, i) => ({ id: levels[i].id, no: i + 1, users: i <= mine ? [] : us.filter(ctx.can) }));
+  // Hai phần xét riêng: người đứng ở cấp duyệt thêm vẫn phải qua quản lý của mình ở quy trình thường.
+  const lastMine = (from, to) => { for (let i = to - 1; i >= from; i--) if (all[i].some(u => u.username === person.username)) return i; return -1; }, mineBase = lastMine(0, base.length), mineLong = lastMine(base.length, all.length), mine = Math.max(mineBase, mineLong), skipped = (i) => i <= (i < base.length ? mineBase : mineLong);
+  const steps = all.map((us, i) => ({ id: levels[i].id, no: i + 1, users: skipped(i) ? [] : us.filter(ctx.can) }));
   let reason = '';
   if (!steps.some(x => x.users.length)) {
     const titles = [...new Set(levels.flatMap(l => l.titles.map(t => atPlace({ titles: [t], dept: l.dept }))))];
     reason = !levels.length ? (source === 'STORE' ? 'Siêu thị chưa có cấu hình' : 'Phòng chưa có cấu hình') : mine >= 0 ? ctx.words.selfReason : all.some(us => us.length) ? ctx.words.lockedReason : titles.length ? `Chưa có ai giữ chức danh ${titles.join(', ')}` : ctx.words.goneReason;
   }
   // Bước (sau chỗ của chính người này) không còn ai duyệt: chặn gửi phiếu mới (lib/flowApproverGap.js); phiếu đã gửi thì bỏ qua bước đó.
-  return { steps, levels, source, reason, self: mine >= 0, gaps: steps.filter((x, i) => i > mine && !x.users.length).map(x => x.no) };
+  return { steps, levels, source, reason, self: mine >= 0, gaps: steps.filter((x, i) => !skipped(i) && !x.users.length).map(x => x.no), baseCount: base.length };
 }
 
 // ----- Phiếu đang ở bước nào, người này làm được gì -----

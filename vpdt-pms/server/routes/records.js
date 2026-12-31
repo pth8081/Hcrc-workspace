@@ -7337,6 +7337,12 @@ async function approveOneLeave(req, itemId, body, profileList, flow, bulk) {
         if (!freshUser.perms?.hrAttendanceManage) throw new HttpError(403, 'Chỉ Nhân Sự được đổi ngày tính nghỉ');
         review = attendance.reviewLeaveDays(pendingItem, body.days, body.dayReason, freshUser, await loadLeaveDayData(pendingItem));
         if (review) {
+          // Chọn thêm ngày làm đơn vượt mốc nghỉ dài ngày: đơn phải qua cấp duyệt thêm, không duyệt tắt ở đây.
+          const c = flow.ctx.config, a = pendingItem.approval, who = personOf(pendingItem);
+          if (a && !a.long && a.step1 !== false && who && Number(pendingItem.daysCount) <= c.longDays && Number(review.daysCount) > c.longDays) {
+            const long = attendanceFlow.planOf(who, flow.ctx, true);
+            if (long.steps.slice(long.baseCount).some(x => x.users.length)) throw new HttpError(409, `Chọn thêm ngày thì đơn thành ${String(review.daysCount).replace('.', ',')} ngày, trên ${c.longDays} ngày phải qua cấp duyệt thêm. Vui lòng từ chối để nhân viên nộp lại đơn đủ ngày`);
+          }
           if (review.compHours > (pendingItem.compHours || 0)) await assertCompEnough(pendingItem, review.compHours);
           pendingItem = { ...pendingItem, ...review };
         }

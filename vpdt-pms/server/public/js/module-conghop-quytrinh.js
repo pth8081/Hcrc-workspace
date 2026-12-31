@@ -32,7 +32,7 @@ function setHacFlowTab(tab) {
   renderHacFlowTabs();
 }
 function renderHacFlowTabs() {
-  const ui = hacFlowCur(), bar = hacFlowEl('Tabs'), missing = ui.data ? ui.data.missing.reduce((s, g) => s + g.people.length, 0) : 0;
+  const ui = hacFlowCur(), bar = hacFlowEl('Tabs'), missing = ui.data ? new Set(ui.data.missing.flatMap(g => g.people.map(p => p.username))).size : 0;
   bar.parentElement.querySelectorAll('[data-flow-tab]').forEach(el => { el.classList.toggle('hidden', el.dataset.flowTab !== ui.tab); });
   bar.innerHTML = ui.tabs.map(([k, label]) => `<button type="button" data-op="setHacFlowTab" data-arg0="${k}" ${k === ui.tab ? 'aria-current="true"' : ''} class="px-3 py-1.5 rounded-full border font-bold ${k === ui.tab ? 'bg-teal-50 border-teal-500 text-teal-800' : 'bg-white text-gray-700 hover:bg-gray-50'}">${label}${k === 'CHECK' && missing ? ` <span class="text-red-700">(${missing} người chưa có)</span>` : ''}</button>`).join('');
 }
@@ -138,7 +138,7 @@ function renderHacFlowRules() {
     if (hacFlowEl(`Titles${side}`)) hacFlowEl(`Titles${side}`).innerHTML = pick(c.titleRules || []).map(r => `<tr class="border-b"><td class="p-2">${r.jobTitles.map(t => hacPill(t)).join('')}${diff('titleRules', r.id)}<div class="text-gray-600">${r.depts.length ? `Chỉ ${escapeHtml(r.depts.join(', '))}` : side === 'STORE' ? 'Mọi siêu thị' : 'Mọi phòng'}, đang áp dụng cho ${hacFlowCur().data.titleCount?.[r.id] || 0} người</div></td><td class="p-2">${hacFlowChain(r.levels, hacFlowShortHold(hacFlowCur().data.titleHolders?.[r.id]), r.hr, hrNow(`T${r.id}`))}</td>${act('TITLE', side, r.id)}</tr>`).join('') || blank(c.titleRules || [], 'Chưa có dòng nào.');
     hacFlowEl(`People${side}`).innerHTML = pick(c.personRules).map(r => `<tr class="border-b"><td class="p-2">${r.people.map(hacPersonPill).join('')}${diff('personRules', r.id)}</td><td class="p-2">${hacFlowChain(r.levels, null, r.hr, hrNow(`P${r.id}`))}</td>${act('PERSON', side, r.id)}</tr>`).join('') || blank(c.personRules, 'Chưa có dòng nào.');
   }
-  const m = hacFlowCur().data.missing, total = m.reduce((s, g) => s + g.people.length, 0);
+  const m = hacFlowCur().data.missing, total = new Set(m.flatMap(g => g.people.map(p => p.username))).size;
   hacFlowEl('MissingNote').textContent = total ? `${total} người. ${hacFlowCur().missing}` : hacFlowCur().complete;
   hacFlowEl('HrNote').textContent = hacFlowCur().hrNote(hacFlowCur().data.hrNames);
   hacFlowEl('Tabs').parentElement.querySelectorAll('[data-op=openHacFlowRule]').forEach(b => { b.classList.toggle('hidden', !hacFlowCur().data.canEdit); }); hacFlowEl('Tabs').parentElement.querySelectorAll('[data-flow-edit]').forEach(b => { b.classList.toggle('hidden', !hacFlowCur().data.canEdit); });
@@ -261,6 +261,7 @@ async function deleteHacFlowRule(type, id, side) {
 function fixHacFlowMissing(i) {
   const g = hacFlowCur().data.missing[Number(i)], side = g.store ? 'STORE' : 'HO', people = g.people.map(p => p.username);
   setHacFlowTab(side);
+  if (g.source === 'LONG') { openHacFlowRule(g.ruleId ? 'LONG_DEPT' : 'LONG', side, g.ruleId || ''); return setHacFlowLevel(g.gap - 1); }
   if (g.ruleId && !(g.source === 'TITLE' && g.self)) { openHacFlowRule(g.source === 'TITLE' ? 'TITLE' : 'PERSON', side, g.ruleId); if (g.gap) setHacFlowLevel(g.gap === 'HR' ? 'HR' : g.gap - 1); return; } // đang có dòng riêng nhưng người duyệt không còn: sửa đúng dòng đó
   if (g.self || !g.dept) return openHacFlowRule('PERSON', side, null, people);
   const row = hacFlowCur().data.config.deptRules.find(r => r.depts.includes(g.dept));

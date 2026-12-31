@@ -15843,6 +15843,9 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 - **Mốc số ngày** sửa được, từ 1 đến 60, mặc định 3. Số ngày là số ngày làm việc bị trừ của đơn, không tính ngày nghỉ tuần và ngày lễ. Áp dụng cho mọi loại nghỉ.
 - **Chưa khai cấp thêm thì không có gì thay đổi**: đơn dài ngày vẫn theo quy trình thường.
 - Nhánh được chốt lúc nộp đơn: đổi mốc sau đó không đổi nhánh của đơn đã nộp. Người đã duyệt ở bước trước thì không phải duyệt lại ở cấp thêm.
+- Người đứng ở cấp duyệt thêm khi xin nghỉ dài ngày vẫn phải qua quản lý của mình ở quy trình thường.
+- Nhân Sự duyệt cuối không chọn thêm ngày để đơn vượt mốc được: phải từ chối để nhân viên nộp lại đơn đủ ngày.
+- Khai hoặc sửa cấp thêm áp dụng cho cả đơn trên mốc nộp từ v33.92 đang chờ, kể cả đơn đã tới lượt Nhân Sự. Đơn nộp trước v33.92 đi theo quy trình cũ.
 - Khi đăng ký nghỉ trên mốc, nhân viên thấy ngay tên người phải duyệt thêm. Cấp thêm không còn ai duyệt thì đơn dài ngày bị chặn gửi và báo quản trị, đơn ngắn vẫn gửi được.
 - Mỗi đơn xét riêng, không cộng dồn các đơn liền nhau.
 - **Triển khai**: copy code, `pm2 restart`. Không cần chạy `sql/schema.sql`, không sửa `.env`. Sau đó Nhân Sự vào tab Nghỉ Dài Ngày chọn người duyệt thêm.

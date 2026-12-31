@@ -61,7 +61,7 @@ function scanConfig(out, base, ctx, resigned, block, inScope = () => true) {
     row(`P${r.id}`, `Theo người: ${people.map(nameOf).join(', ')}`, [...new Set(people.map(u => u.dept))].filter(Boolean), r);
   }
   // Cấp duyệt thêm khi nghỉ dài ngày: phòng, siêu thị khai riêng thì xét dòng riêng.
-  if (!base.kpi && [c.longHO, c.longSTORE, ...c.longRules.map(r => r.levels)].some(l => l.length)) {
+  if (!base.kpi && c.steps.LEAVE.step1 && [c.longHO, c.longSTORE, ...c.longRules.map(r => r.levels)].some(l => l.length)) {
     const all = ctx.users.filter(u => u.active !== false && u.dept && inScope(u.dept)), at = (store) => [...new Set(all.filter(u => flow.isStore(u) === store).map(u => u.dept))].filter(d => !c.longRules.some(r => r.depts.includes(d))), name = `Nghỉ trên ${c.longDays} ngày`;
     if (c.longHO.length) row('LHO', `${name}, khối văn phòng`, at(false), { levels: c.longHO }); if (c.longSTORE.length) row('LSTORE', `${name}, siêu thị`, at(true), { levels: c.longSTORE });
     const used = new Set(all.map(u => u.dept)); for (const r of c.longRules) { const depts = r.depts.filter(d => used.has(d)); if (depts.length) row(`L${r.id}`, `${name}: ${depts.join(', ')}`, depts, r); }

@@ -2586,6 +2586,7 @@ function createRunner() {
       console.log('');
       console.log(`==== ${passed}/${total} scenario(s) passed${failed ? `, ${failed} FAILED` : ''} ====`);
       if (failed > 0) process.exitCode = 1;
+      return { total, passed, failed }; // bài nào tự gọi process.exit thì phải dựa vào số này
     }
   };
 }

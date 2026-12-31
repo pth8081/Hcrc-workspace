@@ -65,11 +65,11 @@ async function main() {
       assertEqual(await bar('dsmartPricePaneBar'), 'ADD* SCHEDULED MANAGED HISTORY REPORT');
       assert(!(await page.isVisible('#btnDsmartStoreConnToggle')) && !(await page.isVisible('#btnDsmartRetryQueueToggle')));
     });
-    await run.run('Công & Phép: Quản Lý có đủ tab con, Cấu Hình có 7 tab con, Báo Cáo có 4 tab con, nút tab lớn sáng đúng', async () => {
+    await run.run('Công & Phép: Quản Lý có đủ tab con, Cấu Hình có đủ tab con, Báo Cáo có 4 tab con, nút tab lớn sáng đúng', async () => {
       await login(AD, 'hrAttendance', 'setHrAttendanceView', 'MANAGE');
       await walk('hrAttendance', 'hacManagePaneBar', 'hacViewManage', ['ATTENDANCE', 'OTSETTLE', 'ABSENCE', 'LEAVEREQ', 'LEAVE', 'OTCOMP', 'PUNCH', 'SELFEDIT'], '2-cong');
       await page.click('#btnHacViewConfig');
-      await walk('hrAttendance', 'hacManagePaneBar', 'hacViewManage', ['HOURS', 'SATURDAY', 'HOLIDAYS', 'SHIFT', 'POLICY', 'LEAVETYPE', 'FLOW', 'OTCONFIG', 'DEVICE'], '2-cauhinh');
+      await walk('hrAttendance', 'hacManagePaneBar', 'hacViewManage', ['HOURS', 'HOASSIGN', 'FLEX', 'SATURDAY', 'HOLIDAYS', 'SHIFT', 'POLICY', 'LEAVETYPE', 'FLOW', 'OTCONFIG', 'DEVICE'], '2-cauhinh');
       assertEqual(await page.$$eval('[data-op="setHrAttendanceView"].bg-teal-600', l => l.map(b => b.id).join()), 'btnHacViewConfig');
       await page.click('#btnHacViewReport');
       for (const [k, only] of [['SUMMARY', '#hacRpBody'], ['UNIT', '#hacRpUnitBody'], ['REQUESTS', '#hacRqBody'], ['WORK', '#hacRwBody']]) { await page.click(`[data-op="setPane"][data-arg0="hrReport"][data-arg1="${k}"]`); assertEqual(await page.$$eval('#hacRpBody, #hacRpUnitBody, #hacRqBody, #hacRwBody', l => l.filter(b => b.closest('[data-pane]').style.display !== 'none').map(b => '#' + b.id).join()), only); }
