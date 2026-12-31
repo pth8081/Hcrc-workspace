@@ -84,6 +84,8 @@ const workItemKey = async (req) => { const id = idOf(req), s = id == null ? null
 const periodKey = (req) => (idOf(req) == null ? null : `report_period:${idOf(req)}`);
 const entryPeriodKey = async (req) => { const id = idOf(req), e = id == null ? null : (await queryDedicatedRecords('reportEntries', { where: { Id: id }, unordered: true })).items[0]; return e ? `report_period:${e.periodId}` : null; };
 const executionPeriodKey = async (req) => { const p = (await getAllForCollection('operationExecutionPeriods')).find(x => x.id === idOf(req)); return p ? operationKey(p.sourceType, p.sourceId) : null; };
+// Công & Phép: hồ sơ nhân sự kèm tài khoản chưa liên kết hồ sơ (lib/workIdentity.js).
+const workPeople = async (req) => require('../lib/workIdentity').withAccounts(await getAppDataValue('employeeProfiles'), req.allUsers);
 function getFreshUser(req) {
   return { freshUser: req.freshUser, users: req.allUsers };
 }
@@ -7235,7 +7237,7 @@ router.post('/leaveRequests/:id/cancel', async (req, res) => {
   if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
   try {
     const { freshUser } = await getFreshUser(req);
-    const profileList = (await getAppDataValue('employeeProfiles')) || [];
+    const profileList = await workPeople(req);
     const profile = employeeProfile.findProfileByUsername(profileList, freshUser.username);
     const result = await leaveEffects.withLeaveLock(itemId, async () => finishLeave(await withLockedRecordForCollection('leaveRequests', itemId, (item) => {
       if (!profile || item.employeeCode !== profile.employeeCode) throw new HttpError(403, 'Bạn chỉ được huỷ đơn nghỉ phép của chính mình');
@@ -7280,7 +7282,7 @@ router.get('/leaveRequests/:id/days', async (req, res) => {
   try {
     const { freshUser, users } = await getFreshUser(req), item = (await getAllForCollection('leaveRequests')).find(r => r.id === Number(req.params.id));
     if (!item) throw new HttpError(404, 'Không tìm thấy đơn nghỉ phép');
-    const act = assertLeaveApprover(freshUser, item, await loadLeaveFlow(users, (await getAppDataValue('employeeProfiles')) || []));
+    const act = assertLeaveApprover(freshUser, item, await loadLeaveFlow(users, await workPeople(req)));
     if (!act.final || !freshUser.perms?.hrAttendanceManage || item.status !== 'PENDING' || !attendance.canReviewLeaveDays(item)) return res.json({ canReview: false });
     res.json({ canReview: true, days: attendance.leaveDayPlan(item, await loadLeaveDayData(item)) });
   } catch (err) { handleError(res, `leaveRequests/${req.params.id}/days`, err); }
@@ -7358,7 +7360,7 @@ router.post('/leaveRequests/:id/approve', async (req, res) => {
   const itemId = Number(req.params.id);
   if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
   try {
-    const profileList = (await getAppDataValue('employeeProfiles')) || [], out = await approveOneLeave(req, itemId, req.body, profileList, await loadLeaveFlow(req.allUsers, profileList));
+    const profileList = await workPeople(req), out = await approveOneLeave(req, itemId, req.body, profileList, await loadLeaveFlow(req.allUsers, profileList));
     res.json({ ok: true, item: out.view, ...(out.nextStep ? { nextStep: true } : {}) });
   } catch (err) {
     handleError(res, `leaveRequests/${req.params.id}/approve`, err);
@@ -7371,7 +7373,7 @@ router.post('/leaveRequests/approve-bulk', async (req, res) => {
     const items = Array.isArray(req.body?.items) ? req.body.items : [];
     if (!items.length) throw new HttpError(400, 'Chưa chọn đơn nào');
     if (items.length > MAX_LEAVE_BULK) throw new HttpError(400, `Mỗi lần duyệt tối đa ${MAX_LEAVE_BULK} đơn`);
-    const profileList = (await getAppDataValue('employeeProfiles')) || [], flow = await loadLeaveFlow(req.allUsers, profileList), out = [], tell = new Map(), done = new Set();
+    const profileList = await workPeople(req), flow = await loadLeaveFlow(req.allUsers, profileList), out = [], tell = new Map(), done = new Set();
     for (const x of items) {
       const id = Number(x?.id); if (!Number.isFinite(id) || done.has(id)) continue; done.add(id);
       try {
@@ -7392,7 +7394,7 @@ router.post('/leaveRequests/:id/reject', async (req, res) => {
   if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
   try {
     const { freshUser, users } = await getFreshUser(req);
-    const profileList = (await getAppDataValue('employeeProfiles')) || [], flow = await loadLeaveFlow(users, profileList);
+    const profileList = await workPeople(req), flow = await loadLeaveFlow(users, profileList);
     const result = await leaveEffects.withLeaveLock(itemId, async () => finishLeave(await withLockedRecordForCollection('leaveRequests', itemId, (item) => {
       assertLeaveApprover(freshUser, item, flow);
       return leaveEffects.closePending(attendance.applyRejectLeaveRequest(item, freshUser.username, freshUser.name, req.body?.reason));
@@ -7411,7 +7413,7 @@ router.post('/leaveRequests/:id/request-info', async (req, res) => {
   if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
   try {
     const { freshUser, users } = await getFreshUser(req);
-    const profileList = (await getAppDataValue('employeeProfiles')) || [], flow = await loadLeaveFlow(users, profileList);
+    const profileList = await workPeople(req), flow = await loadLeaveFlow(users, profileList);
     const result = await leaveEffects.withLeaveLock(itemId, () => withLockedRecordForCollection('leaveRequests', itemId, (item) => {
       if (item.status !== 'PENDING') throw new HttpError(409, 'Đơn nghỉ phép không còn ở trạng thái chờ duyệt');
       assertLeaveApprover(freshUser, item, flow);
@@ -7429,7 +7431,7 @@ router.post('/leaveRequests/:id/supplement', async (req, res) => {
   if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
   try {
     const { freshUser, users } = await getFreshUser(req);
-    const profileList = (await getAppDataValue('employeeProfiles')) || [], flow = await loadLeaveFlow(users, profileList), profile = employeeProfile.findProfileByUsername(profileList, freshUser.username);
+    const profileList = await workPeople(req), flow = await loadLeaveFlow(users, profileList), profile = employeeProfile.findProfileByUsername(profileList, freshUser.username);
     const result = await leaveEffects.withLeaveLock(itemId, () => withLockedRecordForCollection('leaveRequests', itemId, (item) => {
       if (!profile || item.employeeCode !== profile.employeeCode) throw new HttpError(403, 'Bạn chỉ được bổ sung đơn của chính mình');
       if (item.status !== 'PENDING') throw new HttpError(409, 'Đơn nghỉ phép không còn ở trạng thái chờ duyệt');
@@ -7457,7 +7459,7 @@ router.post('/attendanceRecords/:id/edit', async (req, res) => {
     const payrollPeriods = await getAllForCollection('payrollPeriods');
     const savedTypes = await getAppDataValue(leaveTypes.CONFIG_KEY);
     const settledOvertime = req.body?.recordType === 'OVERTIME' ? await queryOvertime({ statuses: ['SETTLED'], allowMissing: true }) : [];
-    const profiles = await getAppDataValue('employeeProfiles'); let own = false;
+    const profiles = await workPeople(req); let own = false;
     const result = await withLockedRecordForCollection('attendanceRecords', itemId, (item) => {
       own = attendance.assertMayEditOwn(freshUser, item.employeeCode, profiles);
       attendance.assertNoSettledOvertime(settledOvertime, item.employeeCode, item.workDate);
@@ -7484,7 +7486,7 @@ router.post('/leaveBalances/:id/adjust', async (req, res) => {
     if (!freshUser.perms?.admin && !freshUser.perms?.hrAttendanceManage) throw new HttpError(403, 'Bạn không có quyền điều chỉnh phép năm');
     const totalDays = Number(req.body?.totalDays);
     if (!Number.isFinite(totalDays) || totalDays < 0 || totalDays > 60) throw new HttpError(400, 'Tổng số ngày phép không hợp lệ');
-    const policy = annualLeave.resolvePolicy(await getAppDataValue(annualLeave.CONFIG_KEY)), profiles = await getAppDataValue('employeeProfiles'); let own = false;
+    const policy = annualLeave.resolvePolicy(await getAppDataValue(annualLeave.CONFIG_KEY)), profiles = await workPeople(req); let own = false;
     const result = await withLockedRecordForCollection('leaveBalances', itemId, (item) => {
       own = attendance.assertMayEditOwn(freshUser, item.employeeCode, profiles, 'phép');
       if (item.totalDays !== totalDays) item.baseDays = policy.baseDays; // số mới theo quy định hiện hành: phần vượt phép cơ bản là thâm niên
@@ -7551,7 +7553,7 @@ router.post('/shiftRoster/:id/cancel', async (req, res) => {
     });
     await cleanupShiftSwapRequestsOnRosterRemoved(itemId, freshUser, req, `shiftRoster/${itemId}/cancel`);
     // Bỏ ca đã qua của chính mình là làm mất ngày đi muộn, vắng: vẫn cho, nhưng báo.
-    if (result.workDate <= attendance.localDateStr(new Date()) && resolveEmployeeUsername(result.employeeCode, await getAppDataValue('employeeProfiles')) === freshUser.username) await warnSelfEdit(req, req.allUsers, result.workDate, 'huỷ ca của mình');
+    if (result.workDate <= attendance.localDateStr(new Date()) && resolveEmployeeUsername(result.employeeCode, await workPeople(req)) === freshUser.username) await warnSelfEdit(req, req.allUsers, result.workDate, 'huỷ ca của mình');
     res.json({ ok: true, item: result });
   } catch (err) {
     handleError(res, `shiftRoster/${req.params.id}/cancel`, err);
@@ -7602,7 +7604,7 @@ router.post('/shiftSwapRequests/:id/approve', async (req, res) => {
       // targetEmployeeCode với employeeProfiles — nếu người nhận ca đã NGHỈ VIỆC (offboarding) SAU khi
       // đơn được tạo nhưng TRƯỚC khi được duyệt, ca vẫn bị gán cho mã đó, khiến ca "biến mất" (không ai
       // đứng ca). Đối chiếu lại NGAY LÚC DUYỆT, không chỉ lúc tạo.
-      const employeeProfiles = await getAllForCollection('employeeProfiles');
+      const employeeProfiles = await workPeople(req);
       let updatedRosterId = null, updatedRosterPatch = null;
       const swapResult = await withLockedRecordForCollection('shiftSwapRequests', itemId, (item) => {
         const targetRoster = rosterList.find(r => r.id === item.requesterRosterId);
@@ -7634,7 +7636,7 @@ router.post('/shiftSwapRequests/:id/request-info', async (req, res) => {
   try {
     const { freshUser, users } = await getFreshUser(req), swapCtx = await loadSwapCtx(users);
     const peek = (await getAllForCollection('shiftSwapRequests')).find(s => s.id === itemId);
-    const [rosterList, employeeProfiles] = await Promise.all([queryRoster({ ids: [peek?.requesterRosterId] }), getAllForCollection('employeeProfiles')]);
+    const [rosterList, employeeProfiles] = await Promise.all([queryRoster({ ids: [peek?.requesterRosterId] }), workPeople(req)]);
     const result = await withLockedRecordForCollection('shiftSwapRequests', itemId, (item) => {
       attendance.assertShiftSwapApprover(freshUser, rosterList.find(r => r.id === item.requesterRosterId), item.creator, resolveEmployeeUsername(item.targetEmployeeCode, employeeProfiles), swapManagersOf(item, employeeProfiles, swapCtx));
       if (item.status !== 'PENDING') throw new HttpError(409, 'Yêu cầu đổi ca không còn ở trạng thái chờ duyệt');
@@ -7671,7 +7673,7 @@ router.post('/shiftSwapRequests/:id/reject', async (req, res) => {
     const peek = (await getAllForCollection('shiftSwapRequests')).find(s => s.id === itemId);
     const [rosterList, employeeProfiles] = await Promise.all([
       queryRoster({ ids: [peek?.requesterRosterId] }),
-      getAllForCollection('employeeProfiles')
+      workPeople(req)
     ]);
     const result = await withLockedRecordForCollection('shiftSwapRequests', itemId, (item) => {
       const targetRoster = rosterList.find(r => r.id === item.requesterRosterId);

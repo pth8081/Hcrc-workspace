@@ -20,6 +20,7 @@ const { assertApprovalGroupsSingleApproverCaps, assertApprovalGroupsMembersCanBe
 const { getAllForCollectionCached, getForCollectionByColumnCached, getForCollectionByDeptCached, getForCollectionByUsernameCached, MIGRATED_COLLECTIONS } = require('../lib/recordStore');
 const { flatWorkflowConfigToSteps, resolveItPriceDeptWorkflowConfig, assertDeptOrTierWorkflowMapShape, assertPlainObjectArrayShape, assertPlainObjectShape, assertPlainArrayShape, assertFormTemplatesShape } = require('../lib/workflowEngine');
 const { sendServerError } = require('../lib/errorResponse');
+const { withAccounts, pairsFor, accountCode, taggedCode, adoptAccounts } = require('../lib/workIdentity');
 const { findProfileByUsername, autoLinkUnlinkedProfiles, sanitizeManagerVisibleFields, sanitizeSelfVisibleFields, diffUserRenamesAndDeletions, cascadeUsernameChangesToProfiles, cascadeUsernameChangesToManagerUsername } = require('../lib/employeeProfile');
 const {
   filterDocsForUser, filterSubmissionsForUser, filterInternalPostsForUser, sanitizeReportPeriodsForUser,
@@ -2042,7 +2043,7 @@ router.get('/', async (req, res) => {
     // trò quản lý) — trả đúng 1 field nhỏ đó (myEmployeeCode) thay vì cả mảng, rồi bỏ hẳn field gốc khỏi
     // response chung (cùng tinh thần systemLogs đã bỏ khỏi đây trước đó).
     if (data.employeeProfiles) {
-      const myProfile = findProfileByUsername(data.employeeProfiles, req.freshUser?.username);
+      const myProfile = findProfileByUsername(withAccounts(data.employeeProfiles, data.users), req.freshUser?.username);
       data.myEmployeeCode = myProfile ? myProfile.employeeCode : null;
       delete data.employeeProfiles;
     }
@@ -2303,7 +2304,8 @@ router.get('/lazy/:groupKey', async (req, res) => {
 
   try {
     if (groupKey === 'laborContract' && !(await hrPin.isOpen(req))) return res.json({ laborContracts: [] }); // chưa nhập mã PIN cá nhân (v33.78)
-    const { data: baseAppData } = await getAllAppDataWithVersionsCached();
+    const { data: cachedData } = await getAllAppDataWithVersionsCached();
+    const baseAppData = groupKey === 'attendance' ? { ...cachedData, employeeProfiles: withAccounts(cachedData.employeeProfiles, cachedData.users) } : cachedData;
     const rawResults = await Promise.all(group.collections.map(entry =>
       (entry.loader ? entry.loader(req.freshUser, baseAppData) : getAllForCollectionCached(entry.key))
     ));
@@ -2728,16 +2730,21 @@ router.post('/:key', async (req, res) => {
     // ADMIN_SENSITIVE_KEYS/khối chặn ở đầu file) nên client không giữ bản cache nào để lệch version.
     if (key === 'users') {
       const { renamed, deletedUsernames } = diffUserRenamesAndDeletions(oldUsersForProfileCascade, value);
+      const adopt = []; // dữ liệu công, phép, KPI nhập trước khi tài khoản có hồ sơ (lib/workIdentity.js)
       await withLockedAppDataValue('employeeProfiles', (profiles) => {
-        const arr = profiles || [];
+        const arr = profiles || [], before = new Set(arr.filter(p => p.username).map(p => p.employeeCode));
         // Dời/gỡ liên kết CŨ trước (nếu có) rồi mới tự liên kết MỚI — tránh trường hợp hiếm nhưng có
         // thể xảy ra: username VỪA bị xoá đồng thời là Mã NV của 1 user KHÁC vừa được tạo trong CÙNG
         // lượt lưu này (autoLinkUnlinkedProfiles() cần thấy đúng field username đã gỡ, không phải giá
         // trị cũ còn sót, để không coi nhầm hồ sơ đó là "đã liên kết" rồi bỏ qua).
         cascadeUsernameChangesToProfiles(arr, renamed, deletedUsernames, req.user.username);
         autoLinkUnlinkedProfiles(arr, value, req.user.username);
+        for (const p of arr) if (p.username && !before.has(p.employeeCode)) adopt.push(...pairsFor(p.username, p.employeeCode));
+        const own = new Map(withAccounts([...arr], value).filter(p => p.username).map(p => [p.username, p.employeeCode]));
+        for (const { oldValue, newValue } of renamed) if (own.has(newValue)) for (const from of new Set([accountCode(oldValue), taggedCode(oldValue)])) if (from !== own.get(newValue)) adopt.push({ from, to: own.get(newValue) });
         return arr;
       });
+      await adoptAccounts(adopt, req.freshUser);
       // members[] của 12 "Nhóm Phê Duyệt" (submissionApprovalGroups/contractApprovalGroups/10
       // extraApprovalGroups_<module>) — LỖI ĐÃ VÁ, đợt re-audit lần 3, mức Nghiêm Trọng — xem chú thích
       // đầy đủ tại cascadeUsernameChangesToApprovalGroups() (lib/catalogRename.js).

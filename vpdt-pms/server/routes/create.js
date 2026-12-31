@@ -343,6 +343,8 @@ router.post('/:module', async (req, res) => {
     // (tạo công tay) cần payrollPeriods để chặn tạo công cho ngày rơi vào kỳ lương đã Chốt/Công bố (cùng
     // kiểm tra đã có ở API máy chấm công vật lý — xem findLockedPayrollPeriodForDate() ở lib/payroll.js).
     if (moduleKey === 'attendanceRecords') appData.payrollPeriods = await getAllForCollection('payrollPeriods');
+    // Công & Phép: tài khoản chưa liên kết hồ sơ vẫn nộp đơn được (lib/workIdentity.js).
+    if (['leaveRequests', 'leaveBalances', 'attendanceRecords', 'shiftRoster', 'shiftSwapRequests'].includes(moduleKey)) appData.employeeProfiles = require('../lib/workIdentity').withAccounts(appData.employeeProfiles, appData.users);
     if (moduleKey === 'leaveRequests') {
       appData.leaveBalances = await getAllForCollection('leaveBalances');
       // Ca của chính người nộp: nửa ngày là mấy giờ, thứ 7/chủ nhật có phải đi làm không.

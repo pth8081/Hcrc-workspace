@@ -53,6 +53,8 @@ function log(req, actionType, targetObject, description) {
   insertSystemLog({ username: req.freshUser.username, fullName: req.freshUser.name || '', ipAddress: req.ip, module: 'ATTENDANCE', actionType, targetObject: String(targetObject), description: description.slice(0, 900), status: 'SUCCESS' })
     .catch(e => console.error('Lỗi ghi nhật ký hệ thống (Phép Năm):', e.message));
 }
+// Hồ sơ nhân sự kèm tài khoản chưa liên kết hồ sơ (lib/workIdentity.js).
+const readPeople = async (req) => require('../lib/workIdentity').withAccounts(await getAppDataValue('employeeProfiles'), req.allUsers);
 const isDay = (s) => overtime.isDay(String(s || '')) && Number(String(s).slice(0, 4)) >= 2020 && Number(String(s).slice(0, 4)) <= 2100;
 const today = () => attendance.localDateStr(new Date());
 const vn = (d) => String(d || '').split('-').reverse().join('/');
@@ -90,7 +92,7 @@ router.get('/mine', wrap('/mine', async (req, res) => {
   if (!hasModuleAccessServer(req.freshUser, 'hrAttendanceSelf')) throw new HttpError(403, 'Bạn không có quyền xem mục này');
   const day = String(req.query.day || today());
   if (!isDay(day)) throw new HttpError(400, 'Ngày không hợp lệ');
-  const [profiles, balances, leaves, rules] = await Promise.all([getAppDataValue('employeeProfiles'), getAllForCollection('leaveBalances'), getAllForCollection('leaveRequests'), loadRules()]);
+  const [profiles, balances, leaves, rules] = await Promise.all([readPeople(req), getAllForCollection('leaveBalances'), getAllForCollection('leaveRequests'), loadRules()]);
   const me = (profiles || []).find(p => p.username && p.username === req.freshUser.username), year = Number(day.slice(0, 4));
   const balance = me ? balances.find(b => b.employeeCode === me.employeeCode && b.year === year) : null;
   res.json({ year, accrual: rules.policy.accrual, leave: balance ? leave.summarize(balance, leaves, { ...rules, day, today: today() }) : null });
@@ -101,7 +103,7 @@ const comma = (n) => String(Math.round((n + Number.EPSILON) * 100) / 100).replac
 const selfOnly = guard((u) => hasModuleAccessServer(u, 'hrAttendanceSelf'), 'Bạn không có quyền xem mục này');
 const typeView = (x) => ({ ...x, payText: leaveTypes.PAYS[x.pay], fixed: leaveTypes.FIXED.has(x.id) });
 async function loadMine(req) {
-  const [profiles, saved] = await Promise.all([getAppDataValue('employeeProfiles'), getAppDataValue(leaveTypes.CONFIG_KEY)]), me = (profiles || []).find(p => p.username && p.username === req.freshUser.username);
+  const [profiles, saved] = await Promise.all([readPeople(req), getAppDataValue(leaveTypes.CONFIG_KEY)]), me = (profiles || []).find(p => p.username && p.username === req.freshUser.username);
   if (!me) throw new HttpError(400, 'Không tìm thấy hồ sơ nhân sự liên kết với tài khoản của bạn, vui lòng liên hệ Nhân Sự');
   return { profiles, saved, me };
 }
@@ -207,7 +209,7 @@ router.get('/requests', reportOnly, exportLimiter, wrap('/requests', async (req,
   if (!isDay(from) || !isDay(to) || to < from) throw new HttpError(400, 'Khoảng ngày không hợp lệ');
   if ((Date.parse(to) - Date.parse(from)) / 86400000 > 366) throw new HttpError(400, 'Chọn tối đa một năm mỗi lần xem');
   // Người chỉ có quyền xem báo cáo của đơn vị: không thấy giấy tờ, và đơn ốm, thai sản chỉ hiện tên nhóm, trừ khi chính họ duyệt đơn đó.
-  const view = canManage(req.freshUser) ? null : { users: req.allUsers, employeeProfiles: await getAppDataValue('employeeProfiles'), [flow.CONFIG_KEY]: await getAppDataValue(flow.CONFIG_KEY) }, ctx = view && flow.context(view[flow.CONFIG_KEY], view.users), seen = new Map(), sees = (l) => { if (!view) return true; if (!seen.has(l.id)) seen.set(l.id, canViewLeaveRequest(req.freshUser, l, view, ctx)); return seen.get(l.id); }; // mỗi đơn chỉ xét quyền một lần
+  const view = canManage(req.freshUser) ? null : { users: req.allUsers, employeeProfiles: await readPeople(req), [flow.CONFIG_KEY]: await getAppDataValue(flow.CONFIG_KEY) }, ctx = view && flow.context(view[flow.CONFIG_KEY], view.users), seen = new Map(), sees = (l) => { if (!view) return true; if (!seen.has(l.id)) seen.set(l.id, canViewLeaveRequest(req.freshUser, l, view, ctx)); return seen.get(l.id); }; // mỗi đơn chỉ xét quyền một lần
   const health = (l) => ['SICK', 'MATERNITY'].includes(l.leaveType) && !sees(l), typeOk = (l, t) => !t || (t === 'HEALTH' ? ['SICK', 'MATERNITY'].includes(l.leaveType) : !health(l) && [l.typeId, l.leaveType].includes(t));
   const { staff, depts } = await loadScope(req, req.query.left === '1'), people = new Map(staff.map(e => [e.code, e])), type = String(req.query.type || ''), status = String(req.query.status || '');
   const rows = (await getAllForCollection('leaveRequests')).filter(l => people.has(l.employeeCode) && l.fromDate <= to && (l.toDate || l.fromDate) >= from && typeOk(l, type) && (!status || l.status === status))
@@ -343,7 +345,7 @@ router.post('/parse', manageOnly, uploadRateLimiter, async (req, res) => {
     const year = readYear(req.query.year), [{ staff }, balances, { policy }] = await Promise.all([loadScope({ freshUser: req.freshUser, allUsers: req.allUsers, query: {} }), getAllForCollection('leaveBalances'), loadRules()]);
     const { items, errors } = await parseFile(file.buffer, year, staff.map(e => e.code)), have = new Map(balances.filter(b => b.year === year).map(b => [b.employeeCode, b])), info = new Map(staff.map(e => [e.code, e]));
     const mineOf = byPerson(balances), stamp = await compStamp();
-    const auto = await autoTotals(items.filter(i => !have.has(i.employeeCode)).map(i => i.employeeCode), year, policy), changes = [], profiles = await getAppDataValue('employeeProfiles'); let same = 0;
+    const auto = await autoTotals(items.filter(i => !have.has(i.employeeCode)).map(i => i.employeeCode), year, policy), changes = [], profiles = await readPeople(req); let same = 0;
     for (const item of items) {
       try {
         const plan = planItem(item, have.get(item.employeeCode), auto(item.employeeCode), (mineOf.get(item.employeeCode) || []).filter(b => b.year !== year)), e = info.get(item.employeeCode);
@@ -372,7 +374,7 @@ router.post('/import', manageOnly, wrap('/import', async (req, res) => {
     return { employeeCode, after, before, note: String(it.note || '').trim().slice(0, 200) };
   });
   if (new Set(list.map(x => x.employeeCode)).size !== list.length) throw new HttpError(400, 'Có Mã NV bị trùng, vui lòng chọn lại file');
-  const profiles = await getAppDataValue('employeeProfiles'), skipped = [], done = [], moved = 'số phép vừa có người thay đổi, vui lòng up lại', stamp = await compStamp(), userOf = new Map((profiles || []).map(p => [p.employeeCode, p.username]));
+  const profiles = await readPeople(req), skipped = [], done = [], moved = 'số phép vừa có người thay đổi, vui lòng up lại', stamp = await compStamp(), userOf = new Map((profiles || []).map(p => [p.employeeCode, p.username]));
   // Hạ số giờ còn tồn xuống dưới số nhân viên đã đăng ký nghỉ bù thì không ghi.
   const overused = async (code, own, next) => {
     const [mine, leaves] = await Promise.all([queryOvertime({ employeeCodes: [code], settlement: 'COMP', allowMissing: true }), getAllForCollection('leaveRequests')]);

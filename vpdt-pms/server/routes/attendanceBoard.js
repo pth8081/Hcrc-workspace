@@ -19,6 +19,7 @@ const { queryPunches, listPunchCodes, getPunchStats, MAX_CODES } = require('../l
 const { ARCHIVE_STATE_KEY } = require('../jobs/attendancePunchArchive');
 const { hasModuleAccessServer } = require('../lib/recordViewScope');
 const { findProfileByUsername } = require('../lib/employeeProfile');
+const { withAccounts } = require('../lib/workIdentity');
 const { resolveProfileDisplayName } = require('../lib/employeeProfile');
 const { findLockedPayrollPeriodForDate, findLockedPayrollPeriodInRange } = require('../lib/payroll');
 const { touchDays } = require('../lib/leaveEffects');
@@ -53,7 +54,7 @@ async function loadPeople(req) {
   const users = req.allUsers || [];
   const userByName = new Map(users.map(u => [u.username, u]));
   const processById = new Map(hrProcesses.map(p => [p.id, p]));
-  return { profiles: profiles || [], hrProcesses, users, userByName, processById };
+  return { profiles: withAccounts(profiles || [], users), hrProcesses, users, userByName, processById }; // kèm tài khoản chưa liên kết hồ sơ
 }
 function toEmployee(p, people) {
   const proc = people.processById.get(p.processId);
@@ -119,8 +120,8 @@ const vnDate = (d) => d.split('-').reverse().join('/');
 // Tài khoản đang gắn hồ sơ nào (v33.65): màn Công & Phép hỏi lại mỗi lần mở, nên Nhân Sự vừa liên kết là dùng được ngay, không phải tải lại trang.
 router.get('/me', async (req, res) => {
   try {
-    const mine = findProfileByUsername(await getAppDataValue('employeeProfiles'), req.freshUser.username);
-    res.json({ employeeCode: mine?.employeeCode || null, hasProfile: !!mine });
+    const mine = findProfileByUsername(withAccounts(await getAppDataValue('employeeProfiles'), req.allUsers), req.freshUser.username);
+    res.json({ employeeCode: mine?.employeeCode || null, hasProfile: !!mine, notLinked: !!mine?.notLinked });
   } catch (err) { sendCatchError(res, err, 'GET /api/attendance-board/me'); }
 });
 

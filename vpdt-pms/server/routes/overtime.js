@@ -56,7 +56,7 @@ async function loadContext(req) {
     getAppDataValue('employeeProfiles'), getAllForCollection('hrProcesses'), getAppDataValue('attendanceHoConfig'), getAppDataValue('publicHolidays'), getAppDataValue('shiftTemplates'), getAppDataValue(CONFIG_KEY), getAppDataValue(flow.CONFIG_KEY)
   ]);
   const users = req.allUsers || [];
-  return { profiles: profiles || [], hrProcesses, users, userByName: new Map(users.map(u => [u.username, u])), base: { attendanceHoConfig, publicHolidays, shiftTemplates }, config: ot.resolveConfig(saved), flow: flow.context(flowConfig, users) };
+  return { profiles: require('../lib/workIdentity').withAccounts(profiles || [], users), hrProcesses, users, userByName: new Map(users.map(u => [u.username, u])), base: { attendanceHoConfig, publicHolidays, shiftTemplates }, config: ot.resolveConfig(saved), flow: flow.context(flowConfig, users) };
 }
 function personOf(code, c) {
   const profile = c.profiles.find(p => p.employeeCode === code);

@@ -15836,6 +15836,17 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.84 — Chưa liên kết hồ sơ nhân sự vẫn dùng được Công & Phép và KPI
+
+- **Tài khoản chưa liên kết Hồ Sơ Nhân Sự** vẫn dùng như thường: xem công, đăng ký nghỉ phép, nghỉ bù, làm thêm, đi muộn về sớm, giải trình công, tự đánh giá KPI. Quản lý và Nhân Sự duyệt bình thường. Tài khoản vẫn phải được mở module tương ứng.
+- **Mã nhân viên dùng tạm:** tên đăng nhập có dạng mã nhân viên (ví dụ bl533) thì dùng luôn mã đó (BL533), nên khớp được máy chấm công và file up phép. Tên đăng nhập khác thì mã tạm là `TK-` kèm tên đăng nhập.
+- **Đã có hồ sơ mang đúng mã đó mà chưa ai liên kết** thì hệ thống dùng luôn hồ sơ đó cho Công & Phép và KPI.
+- **Nhân Sự liên kết hồ sơ sau:** công, phép, làm thêm, giải trình, phiếu KPI đã nhập tự chuyển sang mã thật, có ghi Nhật Ký Hệ Thống. Trùng ngày công thì giữ giờ chấm của mã thật và mang phần giải trình sang; trùng quỹ phép cùng năm hoặc phiếu KPI cùng tháng thì giữ bản của mã thật.
+- **Vẫn cần hồ sơ nhân sự** cho Lương, Hợp Đồng và quỹ phép năm tự tính. Chưa có quỹ phép thì đăng ký phép năm sẽ báo liên hệ Nhân Sự; Nhân Sự up phép theo mã tạm được. Các loại nghỉ khác không cần quỹ.
+- **Người có hồ sơ ghi Đã nghỉ việc** vẫn bị chặn như trước.
+- **Màn Điều Kiện Vào KPI** ghi rõ ai chưa có hồ sơ để Nhân Sự bổ sung, nhưng không chặn họ làm KPI. Nếu Nhân Sự đã cấu hình không đánh giá người thiếu ngày vào làm thì quy định đó vẫn áp dụng.
+- **Triển khai:** chỉ cập nhật code và khởi động lại. Không có lệnh SQL, không đổi `.env`, không thêm thư viện.
+
 ## v33.83 — Hỏi đúng người trước khi mở bài test đào tạo
 
 - **Trước khi mở bài** có bước hỏi "Bạn có phải … không?" kèm mã NV, tài khoản, phòng ban/siêu thị, lớp học, tên bài, số câu và thời gian. Áp dụng cho mọi cách mở bài: bấm Vào Làm Bài Test, học xong tự mở bài, quét mã QR hoặc bấm đường dẫn.

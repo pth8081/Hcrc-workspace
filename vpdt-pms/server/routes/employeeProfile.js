@@ -56,6 +56,7 @@ function logHrProfileAction(req, actionType, targetObject, description) {
   }).catch(e => console.error('Lỗi ghi nhật ký hệ thống (Hồ Sơ Nhân Sự):', e.message));
 }
 
+const { pairsFor, adoptAccounts } = require('../lib/workIdentity');
 const router = express.Router();
 
 // LỖI ĐÃ VÁ (đợt rà soát chuyên sâu cụm Nhân Sự, 10/2026, mức Trung bình): Khối 0 (moduleAccess.hrProfile)
@@ -1389,6 +1390,7 @@ router.post('/by-code/:employeeCode/link-account', async (req, res) => {
       ));
     }
     await syncLaborContractsEmployeeUsername(updated.employeeCode, username, `POST /api/hr-profile/by-code/${req.params.employeeCode}/link-account`);
+    await adoptAccounts(pairsFor(username, updated.employeeCode), req.freshUser);
     logHrProfileAction(req, 'LINK_ACCOUNT', req.params.employeeCode, `Liên kết hồ sơ [${req.params.employeeCode}] với tài khoản "${username}"${overNote ? `. ${overNote}` : ''}`);
     res.json({ ok: true, profile: updated });
   } catch (err) { sendCatchError(res, err, `POST /api/hr-profile/by-code/${req.params.employeeCode}/link-account`); }
@@ -1435,6 +1437,7 @@ router.post('/by-code/:employeeCode/relink-account', async (req, res) => {
       ));
     }
     await syncLaborContractsEmployeeUsername(updated.employeeCode, username, `POST /api/hr-profile/by-code/${req.params.employeeCode}/relink-account`);
+    await adoptAccounts(pairsFor(username, updated.employeeCode), req.freshUser);
     logHrProfileAction(req, 'RELINK_ACCOUNT', req.params.employeeCode, `Đổi tài khoản liên kết hồ sơ [${req.params.employeeCode}] sang "${username}"${overNote ? `. ${overNote}` : ''}`);
     res.json({ ok: true, profile: updated });
   } catch (err) { sendCatchError(res, err, `POST /api/hr-profile/by-code/${req.params.employeeCode}/relink-account`); }
@@ -1484,6 +1487,7 @@ router.post('/', requireProfileCreate, async (req, res) => {
       }
       return list;
     });
+    if (created.username) await adoptAccounts(pairsFor(created.username, created.employeeCode), req.freshUser);
     logHrProfileAction(req, 'CREATE', created.employeeCode, `Tạo mới hồ sơ nhân sự [${created.employeeCode}]`);
     res.json({ ok: true, profile: created });
   } catch (err) { sendCatchError(res, err, 'POST /api/hr-profile'); }
@@ -1697,6 +1701,7 @@ router.post('/bulk-import', requireProfileCreate, async (req, res) => {
 
     const canOverwrite = employeeProfile.canEditProfiles(req.freshUser);
     const results = { created: [], updated: [], skipped: [] };
+    const adopt = []; // dữ liệu công, phép, KPI nhập trước khi có hồ sơ
     await withLockedAppDataValue('employeeProfiles', (list) => {
       for (const row of rows) {
         try {
@@ -1726,6 +1731,7 @@ router.post('/bulk-import', requireProfileCreate, async (req, res) => {
               canViewFull: employeeProfile.canFullViewProfiles(req.freshUser) || canOverwrite
             });
             results.created.push(created.employeeCode);
+            if (created.username) adopt.push(...pairsFor(created.username, created.employeeCode));
           }
         } catch (rowErr) {
           results.skipped.push({ employeeCode: row?.employeeCode || '(thiếu Mã NV)', reason: rowErr.message });
@@ -1748,6 +1754,7 @@ router.post('/bulk-import', requireProfileCreate, async (req, res) => {
     // Nhân Sự như trước, KHÔNG còn đụng tới users/chức vụ/phân quyền. Gán chức vụ (và đồng bộ phân quyền
     // đi kèm) vẫn làm được bình thường qua "Gán Chức Vụ"/"Gán Chức Vụ Hàng Loạt" — 2 thao tác CHỦ ĐÍCH,
     // HR tự bấm khi thật sự muốn đổi chức vụ, không còn là tác dụng phụ ẩn của việc nhập hồ sơ.
+    await adoptAccounts(adopt, req.freshUser);
     if (results.created.length || results.updated.length) {
       logHrProfileAction(req, 'BULK_IMPORT', '', `Nhập Excel Hồ Sơ Nhân Sự: tạo mới ${results.created.length}, ghi đè ${results.updated.length}, bỏ qua ${results.skipped.length} hồ sơ`);
     }
