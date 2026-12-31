@@ -15839,6 +15839,7 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 ## v33.75 — Đào Tạo: loại học viên, khoá lớp theo danh sách, tỷ lệ hoàn thành; Tuyển Dụng: Báo Cáo, nối ứng viên với Onboarding
 
 - **Đào Tạo → Lớp Học → Kết Quả:** đầu màn có số người đã đăng ký, số người hoàn thành trên số đăng ký, tỷ lệ hoàn thành, số người đang học. Hoàn thành là kết quả Đạt; người đã huỷ hoặc bị loại không tính. Xuất Excel cũng có các số này.
+- **Danh sách lớp dễ nhận hơn:** ở Lớp Học và Đăng Ký Của Tôi, tên lớp nằm trên cùng, chữ to và đậm; mã lớp chữ nhỏ ở dưới. Các ô chọn lớp cũng ghi tên trước, mã sau.
 - **Loại Khỏi Lớp:** người quản lý đào tạo (quyền trainingManage) loại được học viên đăng ký nhầm, bắt buộc ghi lý do. Giảng viên của lớp không loại được; người đã hoàn thành thì không loại; không tự loại mình. Học viên nhận thông báo kèm lý do, lịch sử vẫn lưu.
   - Ô "Không cho đăng ký lại lớp này" tích sẵn. Muốn cho học lại thì quản lý thêm bằng nút Thêm Học Viên.
 - **Chỉ người trong danh sách mới được đăng ký:** ô mới ở Thêm Học Viên, tự tích khi up file danh sách. Người đang ở trong lớp và người vừa thêm được đưa vào danh sách, người khác bị chặn. Lớp cũ không tự khoá: mở Thêm Học Viên, tích ô này rồi xác nhận, không cần chọn thêm ai. Muốn mở lại cho mọi người thì Sửa lớp và bỏ hết danh sách mời. Danh sách mời nhận tối đa 5.000 người (trước đây 500).

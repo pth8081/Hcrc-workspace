@@ -205,7 +205,7 @@ function collectCheckboxListIds(containerIdOrEl) {
 
 function populateTrainingClassMultiSelects() {
   const opts = DB.trainingClasses.slice().sort((a, b) => b.id - a.id)
-    .map(c => `<option value="${c.id}">${escapeHtml(c.code || '')} - ${escapeHtml(c.title)} (${escapeHtml(c.category)})</option>`).join('');
+    .map(c => `<option value="${c.id}">${escapeHtml(c.title)} (${escapeHtml(c.category)}) - ${escapeHtml(c.code || '')}</option>`).join('');
   // tcDocumentIds re-render MỖI LẦN renderTrainingLms() chạy (đổi tab/vào lại module) — giữ lại tích chọn
   // đang có (nếu người dùng đang gõ dở form Tạo Lớp Mới) bằng cách đọc checkbox đã tích TRƯỚC khi ghi đè,
   // mirror đúng cơ chế "prevSelected" đã có ở populateCpStageCourseSelectOptions() bên dưới — tránh mất
@@ -772,7 +772,7 @@ function renderTrainingClasses() {
     const course = c.courseId != null ? DB.trainingCourses.find(x => x.id === c.courseId) : null;
     return `
       <tr class="hover:bg-gray-50">
-        <td class="border p-2"><span class="font-bold text-emerald-800">${escapeHtml(c.code || '')}</span> <span class="text-xs px-1.5 py-0.5 rounded ${c.mode === 'OFFLINE' ? 'bg-orange-100 text-orange-700' : 'bg-sky-100 text-sky-700'}">${c.mode === 'OFFLINE' ? '🏫 Offline' : '💻 Online'}</span> <span class="text-xs px-1.5 py-0.5 rounded ${sessionBadgeCls}">${TRAINING_SESSION_STATE_LABELS[sessionState]}</span>${c.testId ? ' <span class="text-xs px-1.5 py-0.5 rounded bg-purple-100 text-purple-700">🧪 Có bài test</span>' : ''}${inviteList.length ? ' <span class="text-xs px-1.5 py-0.5 rounded bg-fuchsia-100 text-fuchsia-700">✉️ Có danh sách mời</span>' : ''}<br>${escapeHtml(c.title)}${c.instructor ? `<br><span class="text-gray-400">GV: ${escapeHtml(c.instructor)}</span>` : ''}${course ? `<br><span class="text-gray-400">Chương trình: ${escapeHtml(course.name)}</span>` : ''}</td>
+        <td class="border p-2"><div class="font-bold text-base text-emerald-800 leading-snug">${escapeHtml(c.title)}</div><div class="text-xs text-gray-600 mb-1">Mã lớp: ${escapeHtml(c.code || '')}</div><span class="text-xs px-1.5 py-0.5 rounded ${c.mode === 'OFFLINE' ? 'bg-orange-100 text-orange-700' : 'bg-sky-100 text-sky-700'}">${c.mode === 'OFFLINE' ? '🏫 Offline' : '💻 Online'}</span> <span class="text-xs px-1.5 py-0.5 rounded ${sessionBadgeCls}">${TRAINING_SESSION_STATE_LABELS[sessionState]}</span>${c.testId ? ' <span class="text-xs px-1.5 py-0.5 rounded bg-purple-100 text-purple-700">🧪 Có bài test</span>' : ''}${inviteList.length ? ' <span class="text-xs px-1.5 py-0.5 rounded bg-fuchsia-100 text-fuchsia-700">✉️ Có danh sách mời</span>' : ''}${c.instructor ? `<br><span class="text-gray-400">GV: ${escapeHtml(c.instructor)}</span>` : ''}${course ? `<br><span class="text-gray-400">Chương trình: ${escapeHtml(course.name)}</span>` : ''}</td>
         <td class="border p-2">${escapeHtml(c.category)}</td>
         <td class="border p-2">${escapeHtml((c.startTime || '').replace('T', ' '))}${c.location ? `<br><span class="text-gray-400">${escapeHtml(c.location)}</span>` : ''}</td>
         <td class="border p-2">${regs.length}${c.capacity ? '/' + c.capacity : ''}</td>
@@ -1742,7 +1742,7 @@ function renderTrainingPlanDashboard() {
       <div class="overflow-x-auto">
         <table class="w-full border-collapse text-xs bg-white">
           <thead><tr class="bg-red-50 text-left">
-            <th class="border p-1.5">Mã &amp; Tên Lớp</th>
+            <th class="border p-1.5">Tên Lớp</th>
             <th class="border p-1.5">Giảng Viên</th>
             <th class="border p-1.5">Bắt Đầu</th>
             <th class="border p-1.5">Kết Thúc</th>
@@ -1751,7 +1751,7 @@ function renderTrainingPlanDashboard() {
           </tr></thead>
           <tbody>${abnormalClasses.map(({ cls, hours }) => `
             <tr>
-              <td class="border p-1.5">${escapeHtml(cls.code || '')}${cls.title ? ` — ${escapeHtml(cls.title)}` : ''}</td>
+              <td class="border p-1.5"><b>${escapeHtml(cls.title || '')}</b><div class="text-xs text-gray-600">Mã lớp: ${escapeHtml(cls.code || '')}</div></td>
               <td class="border p-1.5">${cls.instructor ? escapeHtml(cls.instructor) : '<span class="text-gray-400 italic">—</span>'}</td>
               <td class="border p-1.5">${escapeHtml((cls.startTime || '').replace('T', ' '))}</td>
               <td class="border p-1.5">${escapeHtml((cls.endTime || '').replace('T', ' '))}</td>
@@ -2369,7 +2369,7 @@ function approveCancelTrainingRegAction(regId) {
   if (!reg) return;
   showConfirmModal({
     title: 'Xác Nhận Phê Duyệt',
-    bodyHTML: `Bạn có chắc chắn muốn <b>duyệt yêu cầu huỷ đăng ký</b> lớp "${escapeHtml(reg.classCode || '')}" của <b>${escapeHtml(reg.creatorName || '')}</b> không? Học viên sẽ bị huỷ khỏi lớp học.`,
+    bodyHTML: `Bạn có chắc chắn muốn <b>duyệt yêu cầu huỷ đăng ký</b> lớp "${escapeHtml(reg.className || reg.classCode || '')}" của <b>${escapeHtml(reg.creatorName || '')}</b> không? Học viên sẽ bị huỷ khỏi lớp học.`,
     confirmLabel: 'Duyệt',
     onConfirm: () => approveCancelTrainingRegActionConfirmed(regId)
   });
@@ -3398,7 +3398,7 @@ function renderTrainingMyRegs() {
     }
     return `
       <tr class="hover:bg-gray-50">
-        <td class="border p-2">${escapeHtml(r.classCode || '')}<br>${escapeHtml(r.className || '')}</td>
+        <td class="border p-2"><div class="font-bold text-base text-emerald-800 leading-snug">${escapeHtml(r.className || '')}</div><div class="text-xs text-gray-600">Mã lớp: ${escapeHtml(r.classCode || '')}</div></td>
         <td class="border p-2">${escapeHtml(r.category || '')}</td>
         <td class="border p-2">${escapeHtml(r.registeredAt || '')}</td>
         <td class="border p-2">${badge}</td>
@@ -4817,7 +4817,7 @@ function populateOnboardingPathSelects() {
   // trainingCourses — xem chú thích đầy đủ ở internalSection.html, tránh lặp lại lỗi "ngập lựa chọn
   // Nhập từ Excel" vừa vá).
   const classOpts = DB.trainingClasses.slice().sort((a, b) => b.id - a.id)
-    .map(c => `<option value="${c.id}">${escapeHtml(c.code || '')} - ${escapeHtml(c.title)}</option>`).join('');
+    .map(c => `<option value="${c.id}">${escapeHtml(c.title)} - ${escapeHtml(c.code || '')}</option>`).join('');
   const linkedClassSel = document.getElementById('opLinkedClassId');
   if (linkedClassSel) linkedClassSel.innerHTML = `<option value="">-- Không tham chiếu lớp học nào --</option>` + classOpts;
 }
