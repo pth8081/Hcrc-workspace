@@ -1,6 +1,7 @@
 // routes/records.js — Bước 2b (phương án C bảo mật): sửa/xóa/giao hồ sơ đã tồn tại (Hợp đồng, Biên
 // bản họp, Công việc) đi qua đường có xác minh ở server (xem lib/recordActions.js), thay cho ghi thẳng
 // toàn bộ mảng qua POST /api/data/:key như trước đây.
+const { readHoursBatch } = require('../lib/trainingHours');
 const express = require('express');
 const router = express.Router();
 const { requireAuth, blockIfMustChangePassword } = require('../lib/auth');
@@ -2432,6 +2433,23 @@ router.post('/trainingClasses/:id/bulk-register', async (req, res) => {
     res.json({ ok: true, ...result });
   } catch (err) {
     handleError(res, `trainingClasses/${req.params.id}/bulk-register`, err);
+  }
+});
+
+// POST /api/records/trainingClasses/all/actual-hours (v33.77) — khai Giờ Học Thực Tế cho nhiều lớp Online một lần, kể cả lớp đã đóng.
+router.post('/trainingClasses/all/actual-hours', async (req, res) => {
+  try {
+    const { freshUser } = await getFreshUser(req);
+    const hours = readHoursBatch(req.body, freshUser, await getAllForCollection('trainingClasses')), items = [];
+    let lastErr = null;
+    // Từng lớp ghi riêng: một lớp lỗi thì các lớp khác vẫn lưu, màn hình báo số lớp chưa lưu.
+    for (const [id, actualHours] of hours) {
+      try { await withLockedRecordForCollection('trainingClasses', id, (c) => { c.actualHours = actualHours; return c; }); items.push({ id, actualHours }); } catch (err) { lastErr = err; console.error(`trainingClasses/all/actual-hours: lớp ${id} —`, err.message); }
+    }
+    if (!items.length) throw lastErr || new HttpError(404, 'Các lớp này không còn tồn tại. Vui lòng tải lại trang');
+    res.json({ ok: true, items });
+  } catch (err) {
+    handleError(res, 'trainingClasses/all/actual-hours', err);
   }
 });
 

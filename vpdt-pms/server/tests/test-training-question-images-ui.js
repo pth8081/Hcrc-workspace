@@ -83,6 +83,7 @@ async function main() {
         document.getElementById('tcCategory').value = 'Nghiệp vụ';
         document.getElementById('tcTitle').value = 'Lớp Test Có Ảnh';
         document.getElementById('tcStart').value = '2026-01-01T08:00';
+        document.getElementById('tcActualHours').value = '1,5';
         document.getElementById('tcTestId').value = '';
         document.getElementById('tcDocumentIds').innerHTML = '';
       });

@@ -93,6 +93,7 @@ async function main() {
         document.getElementById('tcCategory').value = 'Nghiệp vụ';
         document.getElementById('tcTitle').value = 'Đào tạo Nội quy Công ty Q1';
         document.getElementById('tcStart').value = '2026-09-01T08:00';
+        document.getElementById('tcActualHours').value = '1,5';
         document.getElementById('tcEnd').value = '2026-09-01T10:00';
         document.getElementById('tcMode').value = 'ONLINE';
         document.getElementById('tcCapacity').value = '5';
@@ -136,6 +137,7 @@ async function main() {
         document.getElementById('tcCategory').value = 'Nghiệp vụ';
         document.getElementById('tcTitle').value = 'Lớp thiếu giờ bắt đầu';
         document.getElementById('tcStart').value = '';
+        document.getElementById('tcActualHours').value = '1,5';
         document.getElementById('tcTestId').value = '';
       });
       const countBefore = await page.evaluate(() => DB.trainingClasses.length);
@@ -310,6 +312,7 @@ async function main() {
         document.getElementById('tcCategory').value = 'Kỹ năng mềm';
         document.getElementById('tcTitle').value = 'Đào tạo tại lớp - Kỹ năng giao tiếp';
         document.getElementById('tcStart').value = '2026-10-01T08:00';
+        document.getElementById('tcActualHours').value = '1,5';
         document.getElementById('tcEnd').value = '';
         document.getElementById('tcMode').value = 'OFFLINE';
         document.getElementById('tcTestId').value = String(tid);
@@ -346,6 +349,7 @@ async function main() {
         document.getElementById('tcCategory').value = 'Nghiệp vụ';
         document.getElementById('tcTitle').value = 'Lớp Của Giảng Viên A';
         document.getElementById('tcStart').value = '2026-09-05T08:00';
+        document.getElementById('tcActualHours').value = '1,5';
         document.getElementById('tcEnd').value = '2026-09-05T10:00';
         document.getElementById('tcMode').value = 'OFFLINE';
         document.getElementById('tcTestId').value = '';
@@ -367,6 +371,7 @@ async function main() {
         document.getElementById('tcCategory').value = 'Nghiệp vụ';
         document.getElementById('tcTitle').value = 'Lớp Giảng Viên Không Hợp Lệ';
         document.getElementById('tcStart').value = '2026-09-06T08:00';
+        document.getElementById('tcActualHours').value = '1,5';
         document.getElementById('tcMode').value = 'ONLINE';
         document.getElementById('tcInstructor').value = 'Ai Đó Không Tồn Tại';
         document.getElementById('tcInstructorUsername').value = ''; // chưa từng khớp gợi ý nào
@@ -430,6 +435,7 @@ async function main() {
           document.getElementById('tcCategory').value = 'Nghiệp vụ';
           document.getElementById('tcTitle').value = 'Lớp Giảng Viên Tự Tạo';
           document.getElementById('tcStart').value = '2026-09-08T08:00';
+          document.getElementById('tcActualHours').value = '1,5';
           document.getElementById('tcInstructor').value = '';
           document.getElementById('tcInstructorUsername').value = '';
         });
@@ -514,6 +520,7 @@ async function main() {
         document.getElementById('tcCategory').value = 'Nghiệp vụ';
         document.getElementById('tcTitle').value = 'Lớp Có Danh Sách Mời';
         document.getElementById('tcStart').value = '2026-09-09T08:00';
+        document.getElementById('tcActualHours').value = '1,5';
         document.getElementById('tcEnd').value = '';
         document.getElementById('tcMode').value = 'ONLINE';
         document.getElementById('tcInstructor').value = '';
@@ -611,6 +618,7 @@ async function main() {
         document.getElementById('tcCategory').value = 'Nghiệp vụ';
         document.getElementById('tcTitle').value = 'Lớp Có Gắn Chương Trình';
         document.getElementById('tcStart').value = '2026-09-10T08:00';
+        document.getElementById('tcActualHours').value = '1,5';
         document.getElementById('tcMode').value = 'ONLINE';
         document.getElementById('tcTestId').value = '';
         document.getElementById('tcCourseId').value = String(cid);
@@ -933,6 +941,7 @@ async function main() {
         document.getElementById('tcCategory').value = 'Nghiệp vụ';
         document.getElementById('tcTitle').value = 'Lớp Có Giáo Trình Bắt Buộc';
         document.getElementById('tcStart').value = '2020-01-01T08:00';
+        document.getElementById('tcActualHours').value = '1,5';
         document.getElementById('tcEnd').value = '2020-01-01T10:00'; // đã qua từ lâu -> bài test tự mở NGAY nếu không còn gác nào khác
         document.getElementById('tcMode').value = 'ONLINE';
         document.getElementById('tcTestId').value = String(tid);

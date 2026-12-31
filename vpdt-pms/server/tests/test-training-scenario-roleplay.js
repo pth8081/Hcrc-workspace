@@ -168,6 +168,7 @@ async function main() {
         document.getElementById('tcCourseId').value = String(cid);
         // Đã qua từ lâu -> "Vào Làm Bài Test" (ONLINE) tự mở ngay, không cần chờ thời gian thật trôi qua.
         document.getElementById('tcStart').value = '2020-01-01T08:00';
+        document.getElementById('tcActualHours').value = '1,5';
         document.getElementById('tcEnd').value = '2020-01-01T10:00';
         document.getElementById('tcMode').value = 'ONLINE';
         onTrainingClassModeChange();
@@ -389,6 +390,7 @@ async function main() {
         document.getElementById('tcTitle').value = 'Lớp Đào Tạo Nội Quy & An Toàn Siêu Thị A (Tổ chức lại)';
         document.getElementById('tcCourseId').value = String(cid);
         document.getElementById('tcStart').value = '2020-02-01T08:00';
+        document.getElementById('tcActualHours').value = '1,5';
         document.getElementById('tcEnd').value = '2020-02-01T10:00';
         document.getElementById('tcMode').value = 'ONLINE';
         onTrainingClassModeChange();

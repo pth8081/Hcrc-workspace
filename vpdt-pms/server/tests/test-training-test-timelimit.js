@@ -86,6 +86,7 @@ async function main() {
         document.getElementById('tcCategory').value = 'Nghiệp vụ';
         document.getElementById('tcTitle').value = 'Lớp Có Giới Hạn Giờ Thi';
         document.getElementById('tcStart').value = '2020-01-01T08:00';
+        document.getElementById('tcActualHours').value = '1,5';
         document.getElementById('tcEnd').value = '2020-01-01T10:00';
         document.getElementById('tcMode').value = 'ONLINE';
         onTrainingClassModeChange();

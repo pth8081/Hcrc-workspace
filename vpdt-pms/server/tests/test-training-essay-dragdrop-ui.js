@@ -113,6 +113,7 @@ async function main() {
         document.getElementById('tcCategory').value = 'Kỹ năng mềm';
         document.getElementById('tcTitle').value = 'Lớp Kiểm Thử Đợt 10';
         document.getElementById('tcStart').value = '2026-01-01T08:00';
+        document.getElementById('tcActualHours').value = '1,5';
         document.getElementById('tcEnd').value = '2026-01-01T10:00';
         document.getElementById('tcMode').value = 'ONLINE';
         document.getElementById('tcInstructorUsername').value = 'gv.a'; // gán giảng viên A trực tiếp qua hidden field (mirrors resolveTrainingInstructorInput())
@@ -301,6 +302,7 @@ async function main() {
         document.getElementById('tcCategory').value = 'Kỹ năng mềm';
         document.getElementById('tcTitle').value = 'Lớp Không Nghị Luận';
         document.getElementById('tcStart').value = '2026-01-01T08:00';
+        document.getElementById('tcActualHours').value = '1,5';
         document.getElementById('tcEnd').value = '2026-01-01T10:00';
         document.getElementById('tcMode').value = 'ONLINE';
         document.getElementById('tcTestId').value = String(tid);

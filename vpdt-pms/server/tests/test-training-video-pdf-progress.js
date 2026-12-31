@@ -174,6 +174,7 @@ async function main() {
         document.getElementById('tcCategory').value = 'Nghiệp vụ';
         document.getElementById('tcTitle').value = 'Lớp PDF Bắt Buộc';
         document.getElementById('tcStart').value = '2020-01-01T08:00';
+        document.getElementById('tcActualHours').value = '1,5';
         document.getElementById('tcMode').value = 'ONLINE';
         onTrainingClassModeChange();
         populateTrainingClassMultiSelects();
@@ -274,6 +275,7 @@ async function main() {
         document.getElementById('tcCategory').value = 'Nghiệp vụ';
         document.getElementById('tcTitle').value = 'Lớp Video Bắt Buộc';
         document.getElementById('tcStart').value = '2020-01-01T08:00';
+        document.getElementById('tcActualHours').value = '1,5';
         document.getElementById('tcMode').value = 'ONLINE';
         onTrainingClassModeChange();
         populateTrainingClassMultiSelects();

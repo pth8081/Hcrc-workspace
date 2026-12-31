@@ -495,6 +495,15 @@ async function main() {
       assertEqual(res.status, 403);
       assertEqual(RECORDS.internalPosts.length, 2, 'Bài phải còn nguyên');
     });
+
+    await run.run('v33.77 — Khai giờ nhiều lớp: đúng quyền; một lớp ghi lỗi hoặc đã bị xoá thì lớp khác vẫn lưu', async () => {
+      resetRecords(); const url = '/api/records/trainingClasses/all/actual-hours', two = { items: [{ id: 900, actualHours: 1.5 }, { id: 901, actualHours: '2,25' }] };
+      assertEqual((await api('POST', url, two, NV1)).status, 403); assertEqual(RECORDS.trainingClasses[0].actualHours, undefined);
+      const all = await api('POST', url, two, TRAINER); assertEqual(all.status, 200); assertEqual(RECORDS.trainingClasses.map(c => c.actualHours).join(), '1.5,2.25');
+      Object.defineProperty(RECORDS.trainingClasses[0], 'actualHours', { set() { throw new Error('mất kết nối'); }, get() { return 1.5; } });
+      const part = await api('POST', url, { items: [{ id: 900, actualHours: 9 }, { id: 901, actualHours: 3 }, { id: 5, actualHours: 3 }] }, TRAINER); assertEqual(part.status, 200); assertEqual(JSON.stringify(part.body.items), JSON.stringify([{ id: 901, actualHours: 3 }]));
+      assertEqual((await api('POST', url, { items: [{ id: 5, actualHours: 3 }] }, TRAINER)).status, 404);
+    });
   } finally {
     server.close();
   }

@@ -37,18 +37,18 @@ async function main() {
         DB.trainingTests = [{ id: 501, title: 'Bài Kiểm Tra Hội Nhập CBNV Mới', questions: [] }];
         DB.trainingClasses = [
           // 2 lớp "Tân Binh" tháng 3/2026, cùng tên lớp (gộp sheet Báo cáo theo Tên lớp+Tháng)
-          { id: 901, title: 'Tân Binh', category: 'Tân binh', startTime: '2026-03-05T08:00', endTime: '2026-03-05T17:00',
+          { id: 901, title: 'Tân Binh', category: 'Tân binh', mode: 'OFFLINE', startTime: '2026-03-05T08:00', endTime: '2026-03-05T17:00',
             capacity: 10, participantGroup: 'CBNV mới', instructor: 'Nguyễn Thị Nga', testId: 501 },
-          { id: 902, title: 'Tân Binh', category: 'Tân binh', startTime: '2026-03-20T08:00', endTime: '2026-03-20T17:00',
+          { id: 902, title: 'Tân Binh', category: 'Tân binh', mode: 'OFFLINE', startTime: '2026-03-20T08:00', endTime: '2026-03-20T17:00',
             capacity: 8, participantGroup: 'CBNV mới', instructor: 'Nguyễn Thị Nga', testId: 501 },
           // 1 lớp thường (không Tân Binh) tháng 3/2026
-          { id: 903, title: 'Kỹ Năng Bán Hàng', category: 'Nghiệp vụ', startTime: '2026-03-10T08:00', endTime: '2026-03-10T12:00',
+          { id: 903, title: 'Kỹ Năng Bán Hàng', category: 'Nghiệp vụ', mode: 'OFFLINE', startTime: '2026-03-10T08:00', endTime: '2026-03-10T12:00',
             capacity: 20, participantGroup: '', instructor: 'Trần Văn Bình', testId: null },
           // 1 lớp tháng khác (tháng 5) — không được tính vào tháng 3
-          { id: 904, title: 'Kỹ Năng Bán Hàng', category: 'Nghiệp vụ', startTime: '2026-05-01T08:00', endTime: '2026-05-01T12:00',
+          { id: 904, title: 'Kỹ Năng Bán Hàng', category: 'Nghiệp vụ', mode: 'OFFLINE', startTime: '2026-05-01T08:00', endTime: '2026-05-01T12:00',
             capacity: 15, participantGroup: '', instructor: 'Trần Văn Bình', testId: null },
           // 1 lớp năm KHÁC (2025) — không được tính vào báo cáo năm 2026
-          { id: 905, title: 'Lớp Năm Cũ', category: 'Nghiệp vụ', startTime: '2025-12-01T08:00', endTime: '2025-12-01T12:00',
+          { id: 905, title: 'Lớp Năm Cũ', category: 'Nghiệp vụ', mode: 'OFFLINE', startTime: '2025-12-01T08:00', endTime: '2025-12-01T12:00',
             capacity: 5, participantGroup: '', instructor: 'Trần Văn Bình', testId: null }
         ];
         DB.trainingRegistrations = [
@@ -89,7 +89,7 @@ async function main() {
     await run('v33.22: giờ, tỉ lệ tính trên tổng; một lớp khớp nhiều kế hoạch chỉ đếm một lần', async () => {
       const r = await page.evaluate(() => {
         const keep = {}; for (const k of ['trainingClasses', 'trainingRegistrations', 'trainingPlans']) keep[k] = DB[k];
-        const cls = (id, h, courseId) => ({ id, title: 'Bán Hàng', category: 'Nghiệp vụ', startTime: `2026-11-0${id}T08:00`, endTime: `2026-11-0${id}T${h}:00`, capacity: id === 1 ? 1 : 50, courseId, instructor: 'GV' });
+        const cls = (id, h, courseId) => ({ id, title: 'Bán Hàng', category: 'Nghiệp vụ', mode: 'OFFLINE', startTime: `2026-11-0${id}T08:00`, endTime: `2026-11-0${id}T${h}:00`, capacity: id === 1 ? 1 : 50, courseId, instructor: 'GV' });
         DB.trainingClasses = [cls(1, 10, 7), cls(2, 16, null)];
         DB.trainingRegistrations = [{ id: 1, classId: 1, creator: 'a', result: 'PASSED', dept: 'X' }, ...Array.from({ length: 10 }, (_, i) => ({ id: 10 + i, classId: 2, creator: `b${i}`, result: 'FAILED', dept: 'X' }))];
         DB.trainingPlans = [{ id: 1, month: '2026-11', plannedClasses: 1, instructor: 'GV', targetDept: '', courseId: null }, { id: 2, month: '2026-11', plannedClasses: 3, instructor: 'GV', targetDept: '', courseId: null }];
@@ -188,6 +188,7 @@ async function main() {
         document.getElementById('tcTitle').value = 'Lớp Test Participant Group';
         document.getElementById('tcCategory').value = 'Nghiệp vụ';
         document.getElementById('tcStart').value = '2026-06-01T08:00';
+        document.getElementById('tcActualHours').value = '1,5';
         document.getElementById('tcEnd').value = '2026-06-01T12:00';
         document.getElementById('tcParticipantGroup').value = 'Trưởng Phòng/Phó Phòng';
         const before = DB.trainingClasses.length;

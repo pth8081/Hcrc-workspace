@@ -15836,6 +15836,15 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.77 — Đào Tạo: Giờ Học Thực Tế cho lớp Online
+
+- **Lý do:** báo cáo tính giờ bằng giờ kết thúc trừ giờ bắt đầu. Lớp Online mở nhiều ngày nên bị cộng thành hàng trăm giờ.
+- **Tạo lớp, Sửa lớp:** lớp Online có ô **Giờ Học Thực Tế (giờ)**, bắt buộc. Nhập 1,5 hoặc 1.5 đều được, lớn hơn 0 và không quá 500. Trên 24 giờ thì hỏi lại. Lớp Offline không có ô này.
+- **Báo cáo:** Theo Dõi Thực Hiện (tab Kế Hoạch Đào Tạo) và file Excel Báo Cáo Năm lấy đúng số này cho lớp Online. Lớp Offline vẫn tính theo giờ bắt đầu và kết thúc. Giờ cộng theo lớp, không nhân với số người học.
+- **Lớp Online đã có từ trước, kể cả lớp đã đóng:** tính 0 giờ cho tới khi khai. Hai màn báo cáo trên có dòng nhắc còn bao nhiêu lớp chưa khai; bấm **Khai giờ học** để nhập nhiều lớp rồi Lưu một lần. Cần quyền Quản lý đào tạo (trainingManage); giảng viên khai được từng lớp của mình ở Sửa lớp.
+- Bảng "Lớp Học Có Thời Lượng Bất Thường" chỉ còn xét lớp Offline.
+- **Triển khai:** chỉ cập nhật code và khởi động lại. Không có lệnh SQL, không đổi `.env`, không thêm thư viện. Sau khi cập nhật, người quản lý đào tạo khai giờ cho các lớp Online cũ. Trình duyệt đang mở sẵn cần tải lại trang trước khi tạo lớp mới.
+
 ## v33.76 — Trang chủ: Truy cập nhanh, mỗi người tự chọn chức năng hay dùng
 
 - **Trang chủ → Truy cập nhanh:** hàng lối tắt nằm ngay dưới lời chào, bấm là mở thẳng chức năng. Các thẻ chờ xử lý vẫn ở bên dưới.

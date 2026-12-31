@@ -370,7 +370,7 @@ function renderTrainingLms() {
   if (activeTrainingLmsTab === 'DASHBOARD') renderTrainingDashboard();
   else if (activeTrainingLmsTab === 'CLASSES') renderTrainingClasses();
   else if (activeTrainingLmsTab === 'COURSES') renderTrainingCourses();
-  else if (activeTrainingLmsTab === 'PLANS') { renderTrainingPlans(); renderTrainingPlanDashboard(); populateTrainingReportYearSelect(); }
+  else if (activeTrainingLmsTab === 'PLANS') { renderTrainingPlans(); renderTrainingPlanDashboard(); populateTrainingReportYearSelect(); renderTrainingHoursNotice(); }
   else if (activeTrainingLmsTab === 'MY_REGS') renderTrainingMyRegs();
   else if (activeTrainingLmsTab === 'DOCS') renderTrainingDocuments();
   else if (activeTrainingLmsTab === 'PATHS') renderCareerPaths();
@@ -394,6 +394,7 @@ function onTrainingClassModeChange() {
   const isOnline = mode === 'ONLINE';
   document.getElementById('tcInstructorFieldWrap').classList.toggle('hidden', isOnline);
   document.getElementById('tcLocationFieldWrap').classList.toggle('hidden', isOnline);
+  document.getElementById('tcActualHoursWrap').classList.toggle('hidden', !isOnline);
   if (isOnline) {
     document.getElementById('tcInstructor').value = '';
     document.getElementById('tcInstructorUsername').value = '';
@@ -498,6 +499,7 @@ async function submitTrainingClass(e) {
     participantGroup: document.getElementById('tcParticipantGroup').value.trim(),
     customData
   };
+  if (payload.mode === 'ONLINE') payload.actualHours = document.getElementById('tcActualHours').value.trim();
   if (!payload.category) return alert('Vui lòng chọn Loại Đào Tạo (thêm ở Quản Trị &gt; Quản Lý Danh Mục nếu chưa có)!');
   // Lớp có gán Bài Test thì bắt buộc nhập Điểm Đạt (server tự xác minh lại y hệt ở
   // createValidation.js trainingClasses.extraValidate — đây chỉ là chặn sớm cho trải nghiệm mượt).
@@ -507,7 +509,7 @@ async function submitTrainingClass(e) {
       return alert('⛔ Lớp có gán Bài Test cần nhập Điểm Đạt Yêu Cầu hợp lệ (1-100)!');
     }
   }
-  if (!confirmTrainingClassDurationIfAbnormal(payload.startTime, payload.endTime)) return;
+  if (!(payload.mode === 'ONLINE' ? checkTrainingHoursInput('tcActualHours') : confirmTrainingClassDurationIfAbnormal(payload.startTime, payload.endTime))) return;
   let newClass;
   try {
     const result = await callCreateAction('trainingClasses', payload);
@@ -679,7 +681,7 @@ function renderTrainingDashboardMonthSection() {
   const monthFrom = readMonthFromDateInput('tdPlanMonthFrom') || curMonth;
   const monthTo = readMonthFromDateInput('tdPlanMonthTo') || curMonth;
   const data = computeTrainingPlanDashboard(monthFrom > monthTo ? { monthFrom: monthTo, monthTo: monthFrom } : { monthFrom, monthTo });
-  const fmtHours = (h) => (Math.round(h * 10) / 10).toLocaleString('vi-VN');
+  const fmtHours = (h) => (Math.round(h * 100) / 100).toLocaleString('vi-VN');
   cardsEl.innerHTML = `
     <div class="grid grid-cols-2 md:grid-cols-3 gap-3 text-center">
       <div class="bg-white border border-emerald-200 rounded p-3"><div class="text-xs text-gray-600">Số Lớp (Thực Tế/Kế Hoạch)</div><div class="font-bold text-lg text-emerald-800">${data.totalActualClasses}/${data.totalPlannedClasses}</div></div>
@@ -954,6 +956,8 @@ function openEditTrainingClassModal(classId) {
   const teIsOnline = c.mode === 'ONLINE';
   document.getElementById('teInstructorFieldWrap').classList.toggle('hidden', teIsOnline);
   document.getElementById('teLocationFieldWrap').classList.toggle('hidden', teIsOnline);
+  document.getElementById('teActualHoursWrap').classList.toggle('hidden', !isOnlineTrainingClass(c));
+  document.getElementById('teActualHours').value = fmtTrainingHoursInput(c.actualHours);
   populateSystemUsersDatalist();
   const instructorUser = c.instructorUsername ? DB.users.find(u => u.username === c.instructorUsername) : null;
   document.getElementById('teInstructor').value = instructorUser
@@ -1025,13 +1029,15 @@ async function submitEditTrainingClass(e) {
     courseId: document.getElementById('teCourseId').value,
     participantGroup: document.getElementById('teParticipantGroup').value.trim()
   };
+  const isOnline = isOnlineTrainingClass(DB.trainingClasses.find(x => x.id === classId) || {});
+  if (isOnline) payload.actualHours = document.getElementById('teActualHours').value.trim();
   if (payload.testId) {
     const ps = Number(payload.passScore);
     if (payload.passScore === '' || !Number.isFinite(ps) || ps <= 0 || ps > 100) {
       return alert('⛔ Lớp có gán Bài Test cần nhập Điểm Đạt Yêu Cầu hợp lệ (1-100)!');
     }
   }
-  if (!confirmTrainingClassDurationIfAbnormal(payload.startTime, payload.endTime)) return;
+  if (!(isOnline ? checkTrainingHoursInput('teActualHours') : confirmTrainingClassDurationIfAbnormal(payload.startTime, payload.endTime))) return;
   let updated;
   try {
     const result = await callRecordAction('trainingClasses', classId, 'edit', payload);
@@ -1468,7 +1474,72 @@ function trainingPlanMonthRange(month) {
   if (!y || !m) return { start: NaN, end: NaN };
   return { start: new Date(y, m - 1, 1).getTime(), end: new Date(y, m, 1).getTime() };
 }
+// v33.77: lớp Online mở nhiều ngày nên lấy Giờ Học Thực Tế đã khai, chưa khai thì 0. Lớp Offline lấy giờ kết thúc trừ giờ bắt đầu.
+const isOnlineTrainingClass = (cls) => cls.mode !== 'OFFLINE';
+const fmtTrainingHoursInput = (h) => (h ? String(h).replace('.', ',') : '');
+function parseTrainingHours(raw) {
+  const text = String(raw ?? '').trim().replace(',', '.'), n = /^\d{1,4}(\.\d+)?$/.test(text) ? Math.round(Number(text) * 100) / 100 : NaN;
+  return n > 0 && n <= 500 ? n : null;
+}
+function checkTrainingHoursInput(id) {
+  const el = document.getElementById(id), h = parseTrainingHours(el.value);
+  if (h == null) { el.focus(); alert('⛔ Vui lòng nhập Giờ Học Thực Tế, là số lớn hơn 0 và không quá 500. Ví dụ 1,5 là 1 giờ 30 phút.'); return false; }
+  return h <= TRAINING_CLASS_DURATION_WARN_HOURS || confirm(`Giờ Học Thực Tế đang là ${fmtTrainingHoursInput(h)} giờ. Bạn có chắc đúng không?`);
+}
+const trainingClassesMissingHours = () => (DB.trainingClasses || []).filter(c => isOnlineTrainingClass(c) && !(c.actualHours > 0));
+// Dòng nhắc ở hai màn báo cáo; chỉ người Quản lý đào tạo có nút khai.
+function renderTrainingHoursNotice() {
+  const n = trainingClassesMissingHours().length, btn = canManageTrainingLocal(currentUser) ? `<button type="button" data-op="openTrainingHoursModal" class="${n ? 'bg-blue-700 text-white hover:bg-blue-800' : 'border border-gray-400 bg-white text-gray-800'} px-3 py-1.5 rounded font-bold">Khai giờ học</button>` : '';
+  const html = n || btn ? `<div class="border ${n ? 'border-amber-400 bg-amber-50' : 'border-gray-300 bg-white'} rounded p-3 flex justify-between items-center gap-3 flex-wrap text-sm text-gray-800"><div>${n ? `<b>${n} lớp online chưa khai giờ học thực tế</b><div>Lớp chưa khai được tính 0 giờ trong báo cáo.</div>` : 'Các lớp online đều đã khai giờ học thực tế.'}</div>${btn}</div>` : '';
+  document.querySelectorAll('[data-training-hours-notice]').forEach(el => { el.innerHTML = html; });
+}
+let trainingHoursEdits = null; // id lớp → chữ đang gõ, giữ lại khi tìm hoặc lọc
+function openTrainingHoursModal() {
+  if (!canManageTrainingLocal(currentUser)) return;
+  trainingHoursEdits = new Map();
+  document.getElementById('trainingHoursFind').value = ''; document.getElementById('trainingHoursMsg').textContent = '';
+  document.getElementById('trainingHoursOnlyMissing').checked = trainingClassesMissingHours().length > 0;
+  drawTrainingHoursRows(); document.getElementById('trainingHoursModal').classList.remove('hidden'); document.getElementById('trainingHoursBox').focus();
+}
+function closeTrainingHoursModal() {
+  if (document.getElementById('trainingHoursBox').inert || (changedTrainingHours().length && !confirm('Số giờ vừa nhập chưa lưu. Đóng và bỏ các số này?'))) return;
+  hideTrainingHoursModal();
+}
+function hideTrainingHoursModal() {
+  trainingHoursEdits = null; document.getElementById('trainingHoursModal').classList.add('hidden');
+  [...document.querySelectorAll('[data-op="openTrainingHoursModal"]')].find(b => b.offsetParent)?.focus();
+}
+document.addEventListener('keydown', (e) => { const m = document.getElementById('trainingHoursModal'); if (e.key === 'Escape' && m && !m.classList.contains('hidden')) closeTrainingHoursModal(); });
+function changedTrainingHours() {
+  return [...(trainingHoursEdits || [])].filter(([id, v]) => v.trim() !== fmtTrainingHoursInput(DB.trainingClasses.find(c => c.id === id)?.actualHours));
+}
+function noteTrainingHours(id, value) { trainingHoursEdits.set(id, value); document.getElementById('trainingHoursMsg').textContent = ''; }
+function drawTrainingHoursRows() {
+  const find = stripVnDiacritics(document.getElementById('trainingHoursFind').value.trim().toLowerCase()), missing = new Set(trainingClassesMissingHours().map(c => c.id)), only = document.getElementById('trainingHoursOnlyMissing').checked;
+  const day = (t) => (t ? t.slice(0, 10).split('-').reverse().join('/') : 'Không đặt'), td = 'border p-2';
+  const list = DB.trainingClasses.filter(c => isOnlineTrainingClass(c) && (!only || missing.has(c.id)) && stripVnDiacritics(`${c.title || ''} ${c.code || ''}`.toLowerCase()).includes(find)).sort((a, b) => String(b.startTime || '').localeCompare(String(a.startTime || '')));
+  document.getElementById('trainingHoursMissingLabel').textContent = `Chỉ hiện lớp chưa khai (${missing.size})`;
+  document.getElementById('trainingHoursRows').innerHTML = list.map(c => `<tr><td class="${td}"><b>${escapeHtml(c.title || '')}</b><div class="text-xs text-gray-600">Mã lớp: ${escapeHtml(c.code || '')}</div><div class="sm:hidden text-xs text-gray-600">Mở: ${day(c.startTime)}<br>Đóng: ${day(c.endTime)}</div></td><td class="${td} hidden sm:table-cell">${day(c.startTime)}</td><td class="${td} hidden sm:table-cell">${day(c.endTime)}</td><td class="${td}"><input value="${escapeHtml(trainingHoursEdits.get(c.id) ?? fmtTrainingHoursInput(c.actualHours))}" data-op-input="noteTrainingHours" data-arg0="${c.id}" data-arg-value="1" inputmode="decimal" maxlength="8" autocomplete="off" placeholder="Nhập số giờ" aria-label="Giờ học thực tế: ${escapeHtml(c.title || '')}" class="w-28 border p-1.5 rounded ${missing.has(c.id) ? 'border-amber-500 bg-amber-50' : ''}"></td></tr>`).join('') || `<tr><td colspan="4" class="border p-3 text-center text-gray-600">Không có lớp online nào phù hợp.</td></tr>`;
+}
+async function saveTrainingHours() {
+  const box = document.getElementById('trainingHoursBox'), msg = document.getElementById('trainingHoursMsg'), changed = changedTrainingHours(); msg.textContent = '';
+  if (!changed.length) { msg.textContent = 'Chưa có số giờ nào thay đổi.'; return; }
+  const bad = changed.find(([, v]) => parseTrainingHours(v) == null);
+  if (bad) { msg.textContent = `${DB.trainingClasses.find(c => c.id === bad[0])?.title}: nhập số lớn hơn 0 và không quá 500, ví dụ 1,5.`; return; }
+  const big = changed.filter(([, v]) => parseTrainingHours(v) > TRAINING_CLASS_DURATION_WARN_HOURS).length;
+  if (big && !confirm(`Có ${big} lớp khai trên ${TRAINING_CLASS_DURATION_WARN_HOURS} giờ. Bạn có chắc đúng không?`)) return;
+  box.inert = true;
+  try {
+    const r = await callRecordAction('trainingClasses', 'all', 'actual-hours', { items: changed.map(([id, v]) => ({ id, actualHours: parseTrainingHours(v) })) });
+    r.items.forEach(x => { const c = DB.trainingClasses.find(y => y.id === x.id); if (c) c.actualHours = x.actualHours; });
+    logSystemAction('INTERNAL', 'EDIT_TRAINING_CLASS', `Khai giờ học thực tế cho ${r.items.length} lớp online`, 'SUCCESS');
+    renderTrainingLms(); const left = changed.length - r.items.length;
+    if (left) { drawTrainingHoursRows(); msg.textContent = `Đã lưu ${r.items.length} lớp, còn ${left} lớp chưa lưu được. Bấm Lưu để thử lại; vẫn không được thì lớp có thể đã bị xoá.`; return; }
+    hideTrainingHoursModal(); alert(`✅ Đã lưu giờ học thực tế cho ${r.items.length} lớp.`);
+  } catch (err) { msg.textContent = `Chưa lưu được: ${err.message}`; } finally { box.inert = false; }
+}
 function trainingClassDurationHours(cls) {
+  if (isOnlineTrainingClass(cls)) return cls.actualHours > 0 ? cls.actualHours : 0;
   if (!cls.startTime || !cls.endTime) return 0;
   const ms = new Date(cls.endTime).getTime() - new Date(cls.startTime).getTime();
   return ms > 0 ? ms / 3600000 : 0;
@@ -1516,7 +1587,7 @@ function getTrainingPlanActualStats(plan) {
 const TRAINING_CLASS_DURATION_WARN_HOURS = 24;
 function confirmTrainingClassDurationIfAbnormal(startTime, endTime) {
   if (!startTime || !endTime) return true;
-  const hours = trainingClassDurationHours({ startTime, endTime });
+  const hours = trainingClassDurationHours({ mode: 'OFFLINE', startTime, endTime });
   if (hours <= TRAINING_CLASS_DURATION_WARN_HOURS) return true;
   return confirm(`⚠️ Khoảng thời gian Bắt Đầu → Kết Thúc đang tính ra ${hours.toFixed(1)} giờ — bất thường cho 1 lớp học (thường do chọn nhầm ngày/tháng ở ô Kết Thúc). Số giờ này sẽ cộng vào cột "Giờ TT" ở báo cáo Theo Dõi Kế Hoạch Đào Tạo.\n\nBạn có CHẮC CHẮN đã nhập đúng Bắt Đầu/Kết Thúc không?\n\nBấm OK để vẫn lưu, Hủy để sửa lại.`);
 }
@@ -1528,7 +1599,7 @@ function confirmTrainingClassDurationIfAbnormal(startTime, endTime) {
 // đang lọc) để liệt kê sẵn mọi lớp vượt ngưỡng, giúp BP Đào Tạo tự rà soát + sửa tận gốc 1 lần, không phải
 // dò tay từng lớp trong "🏫 Danh Sách Lớp Học".
 function computeAbnormalTrainingClasses() {
-  return (DB.trainingClasses || [])
+  return (DB.trainingClasses || []).filter(c => !isOnlineTrainingClass(c))
     .map(c => ({ cls: c, hours: trainingClassDurationHours(c) }))
     .filter(x => x.hours > TRAINING_CLASS_DURATION_WARN_HOURS)
     .sort((a, b) => b.hours - a.hours);
@@ -1680,7 +1751,7 @@ function renderTrainingPlanDashboard() {
   const data = computeTrainingPlanDashboard(filters);
   currentTrainingPlanDashboardData = data;
 
-  const fmtHours = (h) => (Math.round(h * 10) / 10).toLocaleString('vi-VN');
+  const fmtHours = (h) => (Math.round(h * 100) / 100).toLocaleString('vi-VN');
   const breakdownTable = (title, rows, keyLabel) => `
     <div class="mt-3">
       <h4 class="font-bold text-xs text-gray-700 mb-1">${escapeHtml(title)}</h4>
@@ -1834,7 +1905,7 @@ function exportTrainingPlanDashboardExcel() {
       dept: plan.targetDept || '', audience: plan.audience || '',
       plannedClasses: plan.plannedClasses || 0, actualClasses: stats.actualClasses,
       plannedTrainees: plan.plannedTrainees || 0, actualTrainees: stats.actualTrainees,
-      plannedHours: plan.plannedHours || 0, actualHours: Math.round(stats.actualHours * 10) / 10,
+      plannedHours: plan.plannedHours || 0, actualHours: Math.round(stats.actualHours * 100) / 100,
       pct: getTrainingPlanCompletionPct(plan) ?? '',
       // Fallback cho kế hoạch cũ chưa từng lưu theo khuôn mới — xem openEditTrainingPlan().
       actualTrainingDateFrom: plan.actualTrainingDateFrom || plan.actualTrainingDate || '',
@@ -1898,7 +1969,7 @@ function computeTrainingReportFull(year) {
       className: c.title,
       startTime: c.startTime, endTime: c.endTime,
       trainingDay: start.getDate(), trainingMonth: start.getMonth() + 1,
-      durationHours: Math.round(trainingClassDurationHours(c) * 10) / 10,
+      durationHours: Math.round(trainingClassDurationHours(c) * 100) / 100,
       participantGroup: c.participantGroup || '', instructor: c.instructor || '',
       expected, participated, passed,
       participationRate: expected ? Math.round((participated / expected) * 1000) / 1000 : '',
@@ -1926,8 +1997,8 @@ function computeTrainingReportFull(year) {
   });
   const summary = [...byClassMonth.values()].sort((a, b) => a.month - b.month || a.className.localeCompare(b.className))
     .map(r => ({
-      className: r.className, classCount: r.classCount, hoursPerClass: Math.round((r.hoursSum / r.classCount) * 10) / 10, // trung bình một lớp
-      totalHours: Math.round(r.hoursSum * 10) / 10,
+      className: r.className, classCount: r.classCount, hoursPerClass: Math.round((r.hoursSum / r.classCount) * 100) / 100, // trung bình một lớp
+      totalHours: Math.round(r.hoursSum * 100) / 100,
       organizedDays: r.days.sort((a, b) => a - b).join(','), month: r.month, participantGroup: r.participantGroup,
       expected: r.expectedSum, participated: r.participatedSum,
       passRate: trainingRate(r.passedSum, r.participatedSum)
@@ -1946,7 +2017,7 @@ function computeTrainingReportFull(year) {
       month: m,
       plannedClasses,
       totalClasses: monthDetail.length,
-      totalHours: Math.round(sum(monthDetail, r => r.durationHours) * 10) / 10,
+      totalHours: Math.round(sum(monthDetail, r => r.durationHours) * 100) / 100,
       expectedExTanBinh: sum(monthDetailExTanBinh, r => r.expected),
       expected: sum(monthDetail, r => r.expected),
       participatedExTanBinh: sum(monthDetailExTanBinh, r => r.participated),
@@ -1960,7 +2031,7 @@ function computeTrainingReportFull(year) {
   const yearTotal = {
     month: `Năm ${year}`,
     plannedClasses: sumField(monthRows, 'plannedClasses'), totalClasses: sumField(monthRows, 'totalClasses'),
-    totalHours: Math.round(sumField(monthRows, 'totalHours') * 10) / 10,
+    totalHours: Math.round(sumField(monthRows, 'totalHours') * 100) / 100,
     expectedExTanBinh: sumField(monthRows, 'expectedExTanBinh'), expected: sumField(monthRows, 'expected'),
     participatedExTanBinh: sumField(monthRows, 'participatedExTanBinh'), participated: sumField(monthRows, 'participated'),
     passedExTanBinh: sumField(monthRows, 'passedExTanBinh'), passed: sumField(monthRows, 'passed'),
@@ -2008,7 +2079,7 @@ function computeTrainingReportFull(year) {
   });
   const instructorRows = [...byInstructorMonth.values()].sort((a, b) => a.instructor.localeCompare(b.instructor) || a.month - b.month)
     .map(r => ({
-      instructor: r.instructor, hours: Math.round([...r.classes].reduce((s, c) => s + trainingClassDurationHours(c), 0) * 10) / 10, month: r.month,
+      instructor: r.instructor, hours: Math.round([...r.classes].reduce((s, c) => s + trainingClassDurationHours(c), 0) * 100) / 100, month: r.month,
       days: [...r.days].sort((a, b) => a - b).join(','),
       rating: r.ratingCount ? Math.round((r.ratingSum / r.ratingCount) * 100) / 100 : '',
       participants: r.participants

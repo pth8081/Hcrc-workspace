@@ -1350,7 +1350,7 @@ const CORE_FIELD_MANIFEST = {
     { id: 'tePassScore', label: 'Điểm Đạt Yêu Cầu (%) — bắt buộc nếu có gán Bài Test', required: false },
     { id: 'teTestId', label: 'Bài Test Gán Cho Lớp', required: false },
     { id: 'teTestSecondsPerQuestion', label: 'Số Giây / Câu Hỏi', required: false },
-    { id: 'teDocumentIds', label: 'Giáo Trình (chọn từ Kho Tài Liệu, giữ Ctrl/Cmd để chọn nhiều)', required: false },
+    { id: 'teDocumentIds', label: 'Giáo Trình (chọn từ Kho Tài Liệu)', required: false },
     { id: 'teDescription', label: 'Mô Tả / Nội Dung', required: false }
   ],
   // Nhân Sự > Onboarding/Offboarding v2 (checklist theo giai đoạn, thay hẳn bản v1 hrOnb*/hrOffb* cũ) —

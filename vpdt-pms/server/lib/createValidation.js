@@ -7,6 +7,7 @@
 //
 // LƯU Ý BẢO TRÌ: scopeAllows() PHẢI giữ giống hệt hàm cùng tên trong index.html (2 cài đặt độc lập,
 // xem lib/workflowEngine.js để biết lý do không import chung được).
+const { isOnlineClass, parseActualHours } = require('./trainingHours');
 const { HttpError: CreateError } = require('./httpErrors');
 // CODE_SEQ_SUFFIX_RE/computeNextSeqForPrefix() — dùng lại ĐÚNG helper "tự sinh mã mới khi trùng"
 // (server tự retry) mà insertRecord() (lib/recordStore.js) dùng, để validateAndPrepareCreate() bên dưới
@@ -3375,6 +3376,7 @@ const CREATE_MODULE_CONFIGS = {
       // startOfflineTrainingClass()/endOfflineTrainingClass() ở lib/recordActions.js) nên khởi tạo
       // SCHEDULED.
       payload.sessionState = payload.mode === 'OFFLINE' ? 'SCHEDULED' : null;
+      try { payload.actualHours = isOnlineClass(payload) ? parseActualHours(payload.actualHours) : null; } catch (err) { throw new CreateError(400, err.message); }
     }
   },
   // Ngân Hàng Câu Hỏi — bài test tạo ĐỘC LẬP với lớp học (tạo trước, gán vào lớp sau qua

@@ -419,9 +419,9 @@ async function main() {
     await run('seed thực tế: 2 lớp Tháng 6 (1 đúng chương trình, 1 khác chương trình) + 1 lớp Tháng 7 để kiểm tra lọc theo tháng/chương trình', async () => {
       await page.evaluate((cid) => {
         DB.trainingClasses.push(
-          { id: 90001, code: 'LOP-A', title: 'Lớp A - Tháng 6 đúng chương trình', category: 'Nghiệp vụ', courseId: cid, mode: 'ONLINE', status: 'OPEN', startTime: '2026-06-05T08:00', endTime: '2026-06-05T12:00', creator: 'gv.linh', creatorName: 'Trần Thị Linh', dept: 'Phòng Nhân Sự' },
-          { id: 90002, code: 'LOP-B', title: 'Lớp B - Tháng 6 khác chương trình', category: 'Nghiệp vụ', courseId: null, mode: 'ONLINE', status: 'OPEN', startTime: '2026-06-10T08:00', endTime: '2026-06-10T10:00', creator: 'gv.linh', creatorName: 'Trần Thị Linh', dept: 'Phòng Nhân Sự' },
-          { id: 90003, code: 'LOP-C', title: 'Lớp C - Tháng 7', category: 'Nghiệp vụ', courseId: cid, mode: 'ONLINE', status: 'OPEN', startTime: '2026-07-05T08:00', endTime: '2026-07-05T12:00', creator: 'gv.linh', creatorName: 'Trần Thị Linh', dept: 'Phòng Nhân Sự' }
+          { id: 90001, code: 'LOP-A', title: 'Lớp A - Tháng 6 đúng chương trình', category: 'Nghiệp vụ', courseId: cid, mode: 'OFFLINE', status: 'OPEN', startTime: '2026-06-05T08:00', endTime: '2026-06-05T12:00', creator: 'gv.linh', creatorName: 'Trần Thị Linh', dept: 'Phòng Nhân Sự' },
+          { id: 90002, code: 'LOP-B', title: 'Lớp B - Tháng 6 khác chương trình', category: 'Nghiệp vụ', courseId: null, mode: 'OFFLINE', status: 'OPEN', startTime: '2026-06-10T08:00', endTime: '2026-06-10T10:00', creator: 'gv.linh', creatorName: 'Trần Thị Linh', dept: 'Phòng Nhân Sự' },
+          { id: 90003, code: 'LOP-C', title: 'Lớp C - Tháng 7', category: 'Nghiệp vụ', courseId: cid, mode: 'OFFLINE', status: 'OPEN', startTime: '2026-07-05T08:00', endTime: '2026-07-05T12:00', creator: 'gv.linh', creatorName: 'Trần Thị Linh', dept: 'Phòng Nhân Sự' }
         );
         DB.trainingRegistrations.push(
           // Lớp A: 2 học viên (1 Phòng CNTT khớp targetDept của kế hoạch, 1 Phòng Kinh Doanh không khớp)
