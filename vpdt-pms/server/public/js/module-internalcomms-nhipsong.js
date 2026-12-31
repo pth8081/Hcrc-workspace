@@ -997,8 +997,10 @@ function isRecruitmentJobExpiringSoon(j) {
   const deadlineMs = new Date(j.deadline + 'T23:59:59').getTime();
   if (isNaN(deadlineMs)) return false;
   const msPerDay = 24 * 60 * 60 * 1000;
-  return (deadlineMs - Date.now()) <= RECRUITMENT_JOB_EXPIRING_SOON_DAYS * msPerDay;
+  return deadlineMs >= Date.now() && (deadlineMs - Date.now()) <= RECRUITMENT_JOB_EXPIRING_SOON_DAYS * msPerDay;
 }
+// Đã qua hết ngày hạn nộp: máy chủ không nhận giới thiệu nữa (v33.75).
+const isRecruitmentJobExpired = (j) => j.status === 'OPEN' && !!j.deadline && new Date(j.deadline + 'T23:59:59').getTime() < Date.now();
 // 2027-02-06 -> 06/02/2027; 2026-12 -> 12/2026; chữ khác giữ nguyên.
 function recruitmentDateText(v) { return /^\d{4}-\d{2}(-\d{2})?$/.test(v || '') ? String(v).split('-').reverse().join('/') : v || ''; }
 // Ngày đăng: createdAt do máy chủ ghi, có bản để giờ trước ngày. Tin cũ chưa có createdAt thì lấy theo mã tin (mã là thời điểm tạo).
@@ -1009,6 +1011,7 @@ function recruitmentPostedDay(j) {
 function recruitmentJobStatusBadgeHTML(j) {
   if (j.status === 'FILLED') return `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700">Đã tuyển đủ</span>`;
   if (j.status === 'CLOSED') return `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-gray-200 text-gray-600">Đã đóng tuyển dụng</span>`;
+  if (isRecruitmentJobExpired(j)) return `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-gray-200 text-gray-700">Hết hạn nộp</span>`;
   if (isRecruitmentJobExpiringSoon(j)) return `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-700">⏳ Sắp hết hạn</span>`;
   return `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">Đang tuyển</span>`;
 }
@@ -1552,7 +1555,7 @@ function renderRecruitmentManage() {
         <select data-op-change="setRecruitmentReferralStatusUi" data-arg0="${r.id}" data-arg-value="1" class="border p-1 rounded bg-white text-xs">
           ${Object.keys(RECRUITMENT_STATUS_LABELS).map(s => `<option value="${s}" ${s === r.status ? 'selected' : ''}>${RECRUITMENT_STATUS_LABELS[s]}</option>`).join('')}
         </select>
-        <button type="button" data-op="askRcrReferralErase" data-arg0="${r.id}" class="mt-1 block mx-auto text-xs font-semibold text-red-700 underline">Xoá theo yêu cầu</button>
+        <button type="button" data-op="askRcrReferralErase" data-arg0="${r.id}" class="mt-1 block mx-auto text-xs font-semibold text-red-700 underline">Xoá theo yêu cầu</button>${typeof rcrOnboardHTML === 'function' ? rcrOnboardHTML('REFERRAL', r.id, r.status === 'HIRED') : ''}
       </td>
     </tr>`).join('');
   moduleRefreshLastUpdatedLabel('recruitmentLastUpdated', 'internalHub');
@@ -1573,7 +1576,7 @@ function setRecruitmentReferralStatusUi(id, status) {
     const idx = DB.recruitmentReferrals.findIndex(r => r.id === id);
     if (idx >= 0) DB.recruitmentReferrals[idx] = result.item;
     logSystemAction('INTERNAL', 'SET_RECRUITMENT_REFERRAL_STATUS', `Cập nhật trạng thái ứng viên [id ${id}] -> ${status}`, 'SUCCESS');
-    renderRecruitmentManage();
+    renderRecruitmentManage(); if (status === 'HIRED' && rcr) loadRcrOnboarding();
   }).catch(err => { alert(`⛔ ${err.message}`); renderRecruitmentManage(); });
 }
 

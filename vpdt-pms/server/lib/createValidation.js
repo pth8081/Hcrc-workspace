@@ -3739,6 +3739,10 @@ const CREATE_MODULE_CONFIGS = {
       if (inviteList.length && !inviteList.includes(user.username) && !user.perms?.admin) {
         throw new CreateError(403, 'Lớp học này giới hạn theo danh sách mời — bạn không có trong danh sách');
       }
+      if (require('./recordActions').isBlockedFromTrainingClass(collection, classId, user.username)) {
+        throw new CreateError(403, 'Quản lý đào tạo đã đưa bạn ra khỏi lớp này. Vui lòng liên hệ bộ phận Đào tạo nếu cần học lại.');
+      }
+      delete payload.removed;
       // Chốt lại theo đúng dữ liệu lớp học tại thời điểm đăng ký (snapshot) — không tin tên/mã lớp
       // client tự gửi.
       payload.className = cls.title;
@@ -5459,10 +5463,11 @@ function normalizeInviteList(rawList) {
     if (!username || seen.has(username)) continue;
     seen.add(username);
     out.push(username);
-    if (out.length >= 500) break;
+    if (out.length >= INVITE_LIST_MAX) break;
   }
   return out;
 }
+const INVITE_LIST_MAX = 5000;
 
 // Chuẩn hoá + kiểm tra các field của 1 dòng Kế Hoạch Đào Tạo (trainingPlans, Đợt 5) — dùng CHUNG cho cả
 // TẠO (extraValidate ở trên) LẪN SỬA (editTrainingPlan(), lib/recordActions.js), cùng lý do tách riêng
@@ -5921,7 +5926,7 @@ module.exports = {
   assertSimpleArrayCatalogNotBlindlyEmptied,
   sanitizeUniformItems,
   BUDGET_TYPE_OPTIONS, BUDGET_FIELD_TYPES, sanitizeBudgetLines, getBudgetTemplateCustomFields, sanitizeBudgetCustomFields,
-  resolveTrainingInstructorUsername, normalizeInviteList,
+  resolveTrainingInstructorUsername, normalizeInviteList, INVITE_LIST_MAX,
   resolveOperationPersonInChargeUsername,
   canManageOperationRecord,
   normalizeTrainingCourseFields,

@@ -725,6 +725,8 @@ function renderTrainingClasses() {
       const joinLabel = c.mode === 'OFFLINE' ? (doneReg ? '📍 Xem Lại Buổi Học' : '📍 Vào Lớp Học') : (doneReg ? '📚 Xem Lại Tài Liệu' : '📚 Vào Lớp Học');
       actionHTML = `<span class="text-xs font-bold ${cls}">📌 ${escapeHtml(disp.label)}${disp.sub ? ` (${escapeHtml(disp.sub)})` : ''}</span><br>
         <button data-op="openTrainingJoinClassModal" data-arg0="${myReg.id}" class="bg-sky-600 text-white px-2 py-1 rounded text-xs font-bold hover:bg-sky-700 mt-1">${joinLabel}</button>`;
+    } else if (myTrainingRemoval(c.id)) {
+      actionHTML = `<span class="text-xs text-gray-700">Bạn đã được đưa ra khỏi lớp này. Lý do: ${escapeHtml(myTrainingRemoval(c.id).reason)}</span>`;
     } else if (!isInvited) {
       actionHTML = `<span class="text-xs text-gray-400 italic">Lớp này giới hạn theo danh sách mời.</span>`;
     } else if (getTrainingClassSessionState(c) === 'ENDED') {
@@ -2215,6 +2217,7 @@ function renderTrainingResultsModalBody() {
   const regs = DB.trainingRegistrations.filter(r => r.classId === trainingResultsModalClassId && r.result !== 'CANCELLED');
   const cls = DB.trainingClasses.find(c => c.id === trainingResultsModalClassId);
   const body = document.getElementById('trainingResultsModalBody');
+  document.getElementById('trainingResultsSummary').innerHTML = trainingResultsSummaryHTML(regs);
   if (!regs.length) { body.innerHTML = `<tr><td colspan="6" class="text-center p-4 text-gray-400 italic">Chưa có ai đăng ký.</td></tr>`; return; }
   // Đợt 8 — lớp ĐÃ gán bài test không còn ô chấm tay nữa (server chặn hẳn set-result khi cls.testId !=
   // null, xem setTrainingRegistrationResult() ở lib/recordActions.js) — kết quả CHỈ đến từ học viên tự
@@ -2270,9 +2273,54 @@ function renderTrainingResultsModalBody() {
       <td class="border p-2"><span class="text-xs font-semibold">${escapeHtml(disp.label)}${disp.sub ? ` (${escapeHtml(disp.sub)})` : ''}</span></td>
       <td class="border p-2">${resultCell}</td>
       <td class="border p-2">${scoreCell}</td>
-      <td class="border p-2 text-center">${actionCell}${cancelReqHTML}</td>
+      <td class="border p-2 text-center">${actionCell}${cancelReqHTML}${trainingRemoveCellHTML(r)}</td>
     </tr>`;
   }).join('');
+}
+
+// Số người và tỷ lệ hoàn thành của lớp (v33.75). Người đã huỷ hoặc bị loại không tính.
+function trainingCompletion(regs) {
+  const total = regs.length, done = regs.filter(r => r.result === 'PASSED').length, failed = regs.filter(r => r.result === 'FAILED').length;
+  return { total, done, failed, studying: total - done - failed, percent: total ? Math.round(done / total * 100) : 0 };
+}
+function trainingResultsSummaryHTML(regs) {
+  const c = trainingCompletion(regs); if (!c.total) return '';
+  const tile = (label, value, cls = 'text-gray-900') => `<div class="border border-gray-200 rounded-lg p-3"><div class="text-xs text-gray-600">${label}</div><div class="text-xl font-bold ${cls}">${value}</div></div>`;
+  return `<div class="grid grid-cols-2 sm:grid-cols-4 gap-2">${tile('Đã đăng ký', c.total)}${tile('Hoàn thành', `${c.done}/${c.total} người`, 'text-emerald-700')}${tile('Tỷ lệ hoàn thành', `${c.percent}%`, 'text-emerald-700')}${tile('Đang học', `${c.studying}${c.failed ? `<span class="block text-xs font-semibold text-red-700">${c.failed} người chưa đạt</span>` : ''}`)}</div>
+    <svg class="mt-2 mb-3 w-full" height="8" role="img" aria-label="Hoàn thành ${c.percent}%"><rect width="100%" height="8" rx="4" fill="#e5e7eb"/><rect width="${c.percent}%" height="8" rx="4" fill="#059669"/></svg>`;
+}
+// Chỉ người quản lý đào tạo loại được học viên; không tự loại mình, không loại người đã hoàn thành.
+function trainingRemoveCellHTML(r) {
+  if (!canDecideTraining(r.creator)) return '';
+  return r.result === 'PASSED' ? '<div class="text-xs text-gray-600 mt-1">Đã hoàn thành</div>'
+    : `<div class="mt-1"><button type="button" data-op="askRemoveTrainingReg" data-arg0="${r.id}" class="border border-red-300 text-red-700 bg-white hover:bg-red-50 px-2 py-1 rounded font-bold whitespace-nowrap">Loại Khỏi Lớp</button></div>`;
+}
+function askRemoveTrainingReg(regId) {
+  const r = DB.trainingRegistrations.find(x => x.id === regId), cls = r && DB.trainingClasses.find(c => c.id === r.classId); if (!r) return;
+  showConfirmModal({
+    title: 'Loại Học Viên Khỏi Lớp',
+    bodyHTML: `<div class="space-y-3 text-sm"><p>Loại <b>${escapeHtml(r.creatorName || r.creator)}</b>${r.dept ? ` (${escapeHtml(r.dept)})` : ''} khỏi lớp <b>${escapeHtml(cls?.title || r.className || '')}</b>?</p>
+      <label class="block font-semibold">Lý do *<input id="trRemoveReason" maxlength="500" value="Đăng ký nhầm lớp" class="mt-1 w-full border border-gray-400 rounded px-2 py-1.5 font-normal"></label>
+      <label class="flex gap-2 items-start"><input id="trRemoveBlock" type="checkbox" checked class="mt-1"><span>Không cho đăng ký lại lớp này</span></label>
+      <p class="text-gray-700">Học viên nhận thông báo kèm lý do. Lịch sử vẫn được lưu.${r.result === 'FAILED' ? ' Kết quả Chưa hoàn thành của học viên sẽ không còn tính vào lớp.' : ''}</p></div>`,
+    confirmLabel: 'Loại Khỏi Lớp',
+    onConfirm: () => removeTrainingReg(regId, document.getElementById('trRemoveReason')?.value || '', !!document.getElementById('trRemoveBlock')?.checked)
+  });
+}
+async function removeTrainingReg(regId, reason, block) {
+  if (!reason.trim()) return alert('⛔ Vui lòng nhập lý do.');
+  let out;
+  try { out = await callRecordAction('trainingRegistrations', regId, 'remove', { reason, block }); } catch (err) { return alert(`⛔ ${err.message}`); }
+  const i = DB.trainingRegistrations.findIndex(x => x.id === regId); if (i !== -1) DB.trainingRegistrations[i] = out.item;
+  if (out.cls) replaceTrainingClass(out.cls);
+  logSystemAction('INTERNAL', 'REMOVE_TRAINING_REG', `Loại ${out.item.creatorName} khỏi lớp [${out.item.classCode}]: ${out.item.removed.reason}`, 'SUCCESS', out.item.classCode);
+  renderTrainingResultsModalBody(); renderTrainingCancelRequestsQueue(); renderTrainingClasses(); renderCareerPaths();
+}
+function replaceTrainingClass(cls) { const i = DB.trainingClasses.findIndex(c => c.id === cls.id); if (i !== -1) DB.trainingClasses[i] = cls; }
+// Mình bị loại khỏi lớp và không được tự đăng ký lại: xét lần đăng ký gần nhất, khớp isBlockedFromTrainingClass() ở máy chủ.
+function myTrainingRemoval(classId) {
+  const last = DB.trainingRegistrations.filter(r => r.classId === classId && r.creator === currentUser.username).reduce((a, b) => (!a || b.id > a.id ? b : a), null);
+  return last?.result === 'CANCELLED' && last.removed?.block ? last.removed : null;
 }
 
 // Bài nộp quá giờ, hoặc không ghi được giờ bắt đầu (v33.24): người quản lý lớp quyết định có công nhận kết quả không.
@@ -2434,6 +2482,8 @@ async function exportTrainingResultsExcel() {
       coKetQuaLuc: r.resultAt || ''
     };
   });
+  const c = trainingCompletion(regs);
+  if (c.total) rows.push({}, { hocVien: 'Đã đăng ký', phongBan: c.total }, { hocVien: 'Hoàn thành', phongBan: `${c.done}/${c.total} người` }, { hocVien: 'Tỷ lệ hoàn thành', phongBan: `${c.percent}%` });
   await downloadXlsxFromServer(
     `KetQuaDaoTao_${cls.code || cls.id}.xlsx`,
     'Kết Quả Đào Tạo',
@@ -2469,6 +2519,11 @@ function openTrainingRosterModal(classId) {
   document.getElementById('trRosterFileAddBtn').classList.add('hidden');
   renderTrainingRosterStagedList();
   renderTrainingRosterSuggestions();
+  const box = document.getElementById('trRosterRestrict'), locked = !!cls.inviteList?.length;
+  box.checked = locked; box.disabled = locked;
+  document.getElementById('trRosterRestrictNote').innerText = locked
+    ? `Lớp đang giới hạn theo danh sách ${cls.inviteList.length} người. Người vừa thêm được đưa vào danh sách. Muốn mở lại cho mọi người thì bấm Sửa lớp và bỏ hết danh sách mời.`
+    : 'Người đã ở trong lớp và người vừa thêm được đưa vào danh sách. Người khác tự đăng ký sẽ bị chặn. Chỉ muốn giới hạn lớp thì tích ô này rồi bấm xác nhận, không cần chọn thêm ai.';
   document.getElementById('trainingRosterModal').classList.remove('hidden');
 }
 
@@ -2615,7 +2670,7 @@ async function onTrainingRosterFileChange(event) {
       <td class="p-1">${it.found ? (it.active === false ? '<span class="text-amber-600">⚠️ Tài khoản đã khoá</span>' : '<span class="text-emerald-600">✅ Hợp lệ</span>') : '<span class="text-red-600">⛔ Không tìm thấy</span>'}</td>
     </tr>`).join('');
     document.getElementById('trRosterFilePreviewWrap').classList.remove('hidden');
-    if (foundCount > 0) document.getElementById('trRosterFileAddBtn').classList.remove('hidden');
+    if (foundCount > 0) { document.getElementById('trRosterFileAddBtn').classList.remove('hidden'); document.getElementById('trRosterRestrict').checked = true; } // lớp có danh sách up lên thì mặc định chỉ người trong danh sách được đăng ký
   } catch (err) {
     statusEl.innerText = `⛔ ${err.message}`;
     event.target.value = '';
@@ -2635,18 +2690,22 @@ const TRAINING_ROSTER_SKIP_REASON_LABELS = {
 };
 
 async function confirmTrainingRosterAdd() {
-  if (!trainingRosterStaged.length) return alert('Vui lòng chọn ít nhất 1 học viên trước khi xác nhận.');
+  const box = document.getElementById('trRosterRestrict'), restrict = box.checked && !box.disabled;
+  if (!trainingRosterStaged.length && trainingRosterFilePreviewItems.some(it => it.found && it.active !== false)) return alert('Danh sách trong file chưa được thêm. Vui lòng bấm "Thêm những người hợp lệ vào danh sách" trước khi xác nhận.');
+  if (!trainingRosterStaged.length && !restrict) return alert('Vui lòng chọn ít nhất 1 học viên trước khi xác nhận.');
   const classId = trainingRosterModalClassId;
   const cls = DB.trainingClasses.find(c => c.id === classId);
   let result;
   try {
-    result = await callRecordAction('trainingClasses', classId, 'bulk-register', { usernames: trainingRosterStaged.map(p => p.username) });
+    result = await callRecordAction('trainingClasses', classId, 'bulk-register', { usernames: trainingRosterStaged.map(p => p.username), restrict });
   } catch (err) { return alert(`⛔ ${err.message}`); }
 
   (result.added || []).forEach(reg => DB.trainingRegistrations.unshift(reg));
+  if (result.cls) replaceTrainingClass(result.cls);
   logSystemAction('INTERNAL', 'BULK_REGISTER_TRAINING_CLASS', `Thêm ${result.added.length} học viên vào lớp [${cls ? cls.code : classId}]`, 'SUCCESS', cls ? cls.code : '');
 
-  let msg = `✅ Đã thêm ${result.added.length}/${trainingRosterStaged.length} học viên vào lớp.`;
+  let msg = trainingRosterStaged.length ? `✅ Đã thêm ${result.added.length}/${trainingRosterStaged.length} học viên vào lớp.` : '';
+  if (restrict && result.cls) msg += `${msg ? '\n' : ''}🔒 Lớp chỉ nhận đăng ký của ${result.cls.inviteList.length} người trong danh sách.`;
   if (result.skipped && result.skipped.length) {
     msg += `\n\n⛔ ${result.skipped.length} người bị bỏ qua:\n` +
       result.skipped.map(s => `- ${s.name || s.username}: ${TRAINING_ROSTER_SKIP_REASON_LABELS[s.reason] || s.reason}`).join('\n');

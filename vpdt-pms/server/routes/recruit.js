@@ -151,6 +151,34 @@ router.put('/config/policy', logOnly, wrap('/config/policy', async (req, res) =>
   audit(req, 'RECRUIT_CONFIG', 'requirePolicy', `${on ? 'Bật' : 'Tắt'} bắt buộc có văn bản bảo vệ dữ liệu cá nhân khi mở form`); res.json({ config: await S.config() });
 }));
 
+// ===== Nối ứng viên với Onboarding, báo cáo (v33.75) =====
+const onboarding = require('../lib/recruitOnboarding'), report = require('../lib/recruitReport'), records = require('../lib/recordStore');
+const canOnboard = (u) => require('../lib/recordActions').canCreateHrProcess(u, 'ONBOARDING') && hasModuleAccessServer(u, 'hrLifecycle');
+const onboardOnly = (req, res, next) => (canOnboard(req.freshUser) ? next() : res.status(403).json({ error: 'Cần quyền tạo Onboarding để ghép ứng viên' }));
+router.get('/onboarding', wrap('/onboarding', async (req, res) => {
+  const [processes, contracts, referrals, hired] = await Promise.all([records.getAllForCollection('hrProcesses'), records.getAllForCollection('laborContracts'), records.getAllForCollection('recruitmentReferrals'), store.list('application', { status: ['HIRED'], limit: APP_LIMIT })]);
+  const can = canOnboard(req.freshUser), links = onboarding.linksOf(processes, contracts);
+  const waiting = can ? [...referrals.filter(r => r.status === 'HIRED' && !r.stop).map(r => ({ source: 'REFERRAL', id: r.id, phones: R.phonesOf(r.candidatePhone) })), ...hired.map(a => ({ source: 'FORM', id: a.id, phones: R.phonesOf(a.phone) }))] : [];
+  res.json({ can, links: Object.fromEntries(links), suggest: onboarding.suggestionsOf(waiting, processes, links) });
+}));
+router.post('/onboarding/link', onboardOnly, wrap('/onboarding/link', async (req, res) => {
+  const p = await onboarding.link(req.body, Number(req.body?.processId)); audit(req, 'RECRUIT_ONBOARD_LINK', p.employeeCode || p.id, `Ghép hồ sơ ứng viên ${p.candidate.code} với Onboarding ${p.employeeCode || p.id}`); res.json({ ok: true });
+}));
+router.post('/onboarding/unlink', onboardOnly, wrap('/onboarding/unlink', async (req, res) => {
+  const p = await onboarding.unlink(Number(req.body?.processId)); audit(req, 'RECRUIT_ONBOARD_UNLINK', p.employeeCode || p.id, `Bỏ ghép ứng viên khỏi Onboarding ${p.employeeCode || p.id}`); res.json({ ok: true });
+}));
+const REPORT_LIMIT = 50000, STOPPED = ['ERASED', 'ERASE_PENDING', 'WITHDRAWN'];
+router.get('/report', wrap('/report', async (req, res) => {
+  const { from, to, job = '' } = req.query; if (!R.isDay(from) || !R.isDay(to) || from > to) throw new HttpError(400, 'Khoảng ngày không hợp lệ'); if (job && job !== 'NONE' && !/^\d{1,16}$/.test(job)) throw new HttpError(400, 'Tin tuyển dụng không hợp lệ');
+  const range = { from: `${from}T00:00:00+07:00`, to: `${R.addDays(to, 1)}T00:00:00+07:00` };
+  const [jobs, referrals, processes, contracts, forms, applications, hiredBefore, requests] = await Promise.all([
+    records.getAllForCollection('recruitmentJobs'), records.getAllForCollection('recruitmentReferrals'), records.getAllForCollection('hrProcesses'), records.getAllForCollection('laborContracts'),
+    store.list('form', { limit: 1000 }), store.list('application', { status: [...Object.keys(R.STATUS), ...STOPPED], ...range, limit: REPORT_LIMIT + 1 }), store.list('application', { status: ['HIRED', ...STOPPED], limit: REPORT_LIMIT }), store.list('request', { ...range, limit: REPORT_LIMIT })
+  ]);
+  const days = (await S.config()).eraseDays, data = report.build({ jobs, referrals, forms, applications, hiredBefore, requests, links: onboarding.linksOf(processes, contracts) }, { from, to, job });
+  res.json({ ...data, capped: applications.length > REPORT_LIMIT, eraseDays: days, jobList: jobs.map(j => ({ id: j.id, title: j.title })).sort((a, b) => b.id - a.id) });
+}));
+
 // ===== Nhật ký xác nhận và văn bản =====
 const LOG_SCAN = 10000, LOG_SHOW = 300;
 router.get('/consents', logOnly, wrap('/consents', async (req, res) => {

@@ -126,7 +126,7 @@ const eraseConsent = (c) => { const { salt, ...x } = c; return { ...x, name: '',
 const policyHash = (p) => sha(JSON.stringify([p.no, p.body, p.agree, p.keep, p.refer]));
 
 // ===== Xoá hồ sơ: chỉ giữ đúng phần làm bằng chứng =====
-const eraseApp = (a, user, at) => ({ id: a.id, code: a.code, ref: a.ref, salt: a.salt, secretHash: a.secretHash, formId: a.formId, formName: a.formName, createdAt: a.createdAt, consentCode: a.consentCode, policyNo: a.policyNo, status: a.status, stop: 'ERASED', phoneMask: maskPhone(a.phone), erasedAt: at, erasedBy: user.username, erasedByName: user.name || user.username });
+const eraseApp = (a, user, at) => ({ id: a.id, code: a.code, ref: a.ref, salt: a.salt, secretHash: a.secretHash, formId: a.formId, formName: a.formName, createdAt: a.createdAt, mode: a.mode, consentCode: a.consentCode, policyNo: a.policyNo, status: a.status, stop: 'ERASED', phoneMask: maskPhone(a.phone), erasedAt: at, erasedBy: user.username, erasedByName: user.name || user.username });
 const eraseRequest = (r, phone) => { const { callNote, reason, again, cleanup, notify, ...x } = r; return { ...x, name: '', phone: maskPhone(phone || r.phone) }; };
 // Bản cho Tuyển dụng: không bao giờ kèm phần để đoán ra 4 ký tự cuối của mã.
 const staffApp = ({ salt, secretHash, ...a }) => a;
