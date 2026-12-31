@@ -16,7 +16,7 @@ const { hasModuleAccessServer, canViewLeaveRequest } = require('../lib/recordVie
 const { insertSystemLog } = require('../lib/systemLogStore');
 const { sendCatchError } = require('../lib/errorResponse');
 const { HttpError } = require('../lib/httpErrors');
-const { buildMultiSheetWorkbook } = require('../lib/adminExport');
+const { buildMultiSheetWorkbook, streamSheetToResponse } = require('../lib/adminExport');
 const attendance = require('../lib/attendance');
 const overtime = require('../lib/overtime');
 const leave = require('../lib/annualLeave');
@@ -27,7 +27,7 @@ const { queryRoster } = require('../lib/rosterStore');
 const { assertPayloadFileUrlsOwnedByUser } = require('../lib/uploadedFiles');
 const { FIELDS, currentOf, applyAfter, warningsOf, buildTemplate, parseFile, planItem } = require('../lib/annualLeaveImport');
 const { receiveUpload } = require('./objectCatalogImport');
-const { loadPeople, toEmployee, buildRows } = require('./attendanceBoard');
+const { loadPeople, toEmployee, buildRows, breathe } = require('./attendanceBoard');
 const board = require('../lib/attendanceBoard');
 const detail = require('../lib/attendanceDetail');
 const { listPunches, getPunchStats } = require('../lib/attendancePunchStore');
@@ -274,19 +274,24 @@ router.get('/attendance-detail', reportOnly, exportLimiter, wrap('/attendance-de
   if (asked < from) throw new HttpError(400, 'Đến ngày phải sau hoặc bằng Từ ngày');
   if (board.daysBetween(from, asked) >= DETAIL_MAX_DAYS) throw new HttpError(400, `Chọn tối đa ${DETAIL_MAX_DAYS} ngày mỗi lần xem`);
   const to = asked < today() ? asked : today(), addDay = (d, n) => { const [y, m, x] = d.split('-').map(Number); return attendance.localDateStr(new Date(y, m - 1, x + n)); };
-  const block = ['HO', 'STORE'].includes(req.query.block) ? req.query.block : '', place = String(req.query.place || ''), status = detail.FILTERS[req.query.status] ? req.query.status : '', xlsx = req.query.format === 'xlsx';
+  const block = ['HO', 'STORE'].includes(req.query.block) ? req.query.block : '', place = String(req.query.place || ''), status = Object.hasOwn(detail.FILTERS, String(req.query.status)) ? String(req.query.status) : '', xlsx = req.query.format === 'xlsx';
   const [stores, storeCodes, hoCodes] = await Promise.all(['stores', 'storeExternalCodes', 'hoLocationCodes'].map(k => getAppDataValue(k)));
   const ctx = { places: buildPlaceByCode(storeCodes, hoCodes), hoNames: new Set(Object.keys(hoCodes || {})) };
-  const attach = async (rows) => { const days = rows.map(r => r.workDate).sort(); return rows.length ? detail.attachPunches(rows, await listPunches({ from: addDay(days[0], -1), toExclusive: addDay(days.at(-1), 2), employeeCodes: [...new Set(rows.map(r => r.employeeCode))] }), ctx) : rows; };
+  // Lấy lượt chấm theo từng nhóm 100 người: không đọc một lúc hàng trăm nghìn lượt.
+  const attach = async (rows) => {
+    const own = [...byPerson(rows)], first = rows.reduce((m, r) => (r.workDate < m ? r.workDate : m), to), last = rows.reduce((m, r) => (r.workDate > m ? r.workDate : m), from);
+    for (let i = 0; i < own.length; i += 100) { const some = own.slice(i, i + 100); detail.attachPunches(some.flatMap(([, l]) => l), await listPunches({ from: addDay(first, -1), toExclusive: addDay(last, 2), employeeCodes: some.map(([c]) => c) }), ctx); await breathe(); }
+    return rows;
+  };
   const key = JSON.stringify([req.freshUser.username, req.freshUser.dept, canManage(req.freshUser), from, to, block, place, status === 'elsewhere', req.query.dept || '', req.query.q || '']);
   let hit = lastDetail?.key === key && String(lastDetail.at) === req.query.cached && Date.now() - lastDetail.at < 60000 ? lastDetail : null;
   if (!hit) {
     const { all, staff, depts } = await loadScope(req, false, leftDuring(from, to)), blockOf = (e) => (e.workModel === 'SHIFT_BASED' ? 'STORE' : 'HO');
-    const people = staff.filter(e => !block || blockOf(e) === block), blocks = new Map(people.map(e => [e.code, blockOf(e)]));
-    let rows = from <= to && people.length ? (await buildRows(people, addDay(from, -1), to)).rows : []; // thêm ngày trước: ca đêm tan sáng ngày đầu tiên
-    rows = detail.markEdges(rows).filter(r => r.workDate >= from); rows.forEach(r => { r.block = blocks.get(r.employeeCode); });
+    const vi = new Intl.Collator('vi'), people = staff.filter(e => !block || blockOf(e) === block).sort((a, b) => vi.compare(a.dept, b.dept) || (a.code < b.code ? -1 : 1)), blocks = new Map(people.map(e => [e.code, blockOf(e)]));
+    let rows = from <= to && people.length ? (await buildRows(people, addDay(from, -1), addDay(to, 1), { gentle: true })).rows : []; // thêm một ngày mỗi đầu: ca đêm tan sáng hôm sau, ca 00:00 đến trước nửa đêm
+    rows = detail.markEdges(rows).filter(r => r.workDate >= from && r.workDate <= to); rows.forEach(r => { r.block = blocks.get(r.employeeCode); });
     if (place || status === 'elsewhere') rows = (await attach(rows)).filter(r => !place || r.punches.some(p => p.place === place) || r.inPlace === place);
-    rows.sort((a, b) => b.workDate.localeCompare(a.workDate) || a.dept.localeCompare(b.dept, 'vi') || a.employeeCode.localeCompare(b.employeeCode));
+    rows.sort((a, b) => (a.workDate === b.workDate ? 0 : a.workDate < b.workDate ? 1 : -1)); // cùng ngày thì giữ thứ tự đơn vị, mã NV đã xếp ở trên
     hit = { key, at: Date.now(), rows, all, depts, summary: detail.summarize(rows), firstDay: (await getPunchStats()).firstDay };
     if (!xlsx) { lastDetail = hit; setTimeout(() => { if (lastDetail === hit) lastDetail = null; }, 61000).unref(); }
   }
@@ -294,7 +299,7 @@ router.get('/attendance-detail', reportOnly, exportLimiter, wrap('/attendance-de
   if (xlsx) {
     if (list.length > MAX_EXPORT) throw new HttpError(400, `Có ${list.length.toLocaleString('vi-VN')} dòng, mỗi file tối đa ${MAX_EXPORT.toLocaleString('vi-VN')}. Vui lòng chọn khoảng ngày ngắn hơn hoặc lọc theo đơn vị.`);
     await attach(list);
-    return sendXlsx(res, `ChiTietChamCong_${from}_${asked}`, [{ sheetName: 'ChiTietChamCong', columns: DETAIL_COLUMNS, rows: list.map(detailView).map(r => ({ ...r, day: vn(r.workDate), blockText: r.block === 'STORE' ? 'Siêu thị' : 'HO', late: r.lateMin, early: r.earlyMin, elsewhere: r.inElse || r.outElse ? 'Có' : '', count: r.punches.length, list: r.punches.map(p => `${p.time} ${p.place}`).join('; ') })) }]);
+    return streamSheetToResponse(res, { fileName: `ChiTietChamCong_${from}_${asked}.xlsx`, sheetName: 'ChiTietChamCong', columns: DETAIL_COLUMNS.map(([header, key, width]) => ({ header, key, width })), rows: list, view: (row) => { const r = detailView(row); return { ...r, day: vn(r.workDate), blockText: r.block === 'STORE' ? 'Siêu thị' : 'HO', late: r.lateMin, early: r.earlyMin, elsewhere: r.inElse || r.outElse ? 'Có' : '', count: r.punches.length, list: r.punches.map(p => `${p.time} ${p.place}`).join('; ') }; } });
   }
   const pages = Math.max(1, Math.ceil(list.length / DETAIL_PAGE)), page = Math.min(pages, Math.max(1, parseInt(req.query.page, 10) || 1)), storeSet = new Set(stores || []);
   const rows = await attach(list.slice((page - 1) * DETAIL_PAGE, page * DETAIL_PAGE));

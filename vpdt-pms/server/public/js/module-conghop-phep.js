@@ -263,7 +263,7 @@ async function loadHacReportWork() {
 function exportHacReportWork() { return downloadFileFromServerGet(hacLeaveUrl('/attendance', { ...hacWorkQuery(), format: 'xlsx' }), `CongThang_${hacVal('hacRwMonth')}.xlsx`); }
 
 // ----- Báo Cáo > Chi Tiết Chấm Công (v33.80): mỗi dòng một nhân viên một ngày; điện thoại hiện thành thẻ -----
-let hacDetailDepts = [], hacDetailCached = 0;
+let hacDetailDepts = [], hacDetailCached = 0, hacDetailShown = null; // hacDetailShown: bộ lọc của lượt Xem gần nhất, lật trang dùng lại nó
 function hacDetailRanges() {
   const now = new Date(), at = (d) => hacLocalDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() + d)), first = (m) => hacLocalDay(new Date(now.getFullYear(), now.getMonth() + m, 1));
   return { TODAY: [at(0), at(0)], YESTERDAY: [at(-1), at(-1)], WEEK: [at(-6), at(0)], MONTH: [first(0), at(0)], LAST_MONTH: [first(-1), hacLocalDay(new Date(now.getFullYear(), now.getMonth(), 0))] };
@@ -286,10 +286,10 @@ function toggleHacDetailPunches(i) {
 }
 function gotoHacDetailPage(page) { return loadHacDetail(Number(page)); }
 async function loadHacDetail(page) {
-  const el = (k) => document.getElementById(`hacRd${k}`), note = el('Note'), last = hacLatest('detail'), clear = () => ['Body', 'Cards', 'Pager', 'Stats'].forEach(k => { el(k).innerHTML = ''; }), turning = typeof page === 'number'; let d;
+  const el = (k) => document.getElementById(`hacRd${k}`), note = el('Note'), last = hacLatest('detail'), clear = () => ['Body', 'Cards', 'Pager', 'Stats'].forEach(k => { el(k).innerHTML = ''; }), turning = typeof page === 'number' && !!hacDetailShown, query = turning ? hacDetailShown : hacDetailQuery(), focusOp = document.activeElement?.dataset?.op === 'gotoHacDetailPage' ? document.activeElement.textContent : ''; let d;
   note.textContent = '⏳ Đang tải...';
-  try { d = await hacLeaveApi('/attendance-detail', { ...hacDetailQuery(), ...(turning ? { page, cached: hacDetailCached } : {}) }); if (!last()) return; } catch (err) { if (last()) { clear(); note.textContent = `⛔ ${err.message}`; } return; }
-  hacDetailCached = d.cached; hacDetailDepts = d.depts; fillHacDetailDepts(); hacFillDepts('hacRdPlace', d.places);
+  try { d = await hacLeaveApi('/attendance-detail', { ...query, ...(turning ? { page, cached: hacDetailCached } : {}) }); if (!last()) return; } catch (err) { if (last()) { clear(); note.textContent = `⛔ ${err.message}`; } return; }
+  hacDetailShown = query; hacDetailCached = d.cached; hacDetailDepts = d.depts; fillHacDetailDepts(); hacFillDepts('hacRdPlace', d.places);
   ['Block', 'Dept'].forEach(k => el(`${k}Wrap`).classList.toggle('hidden', !d.companyWide));
   const s = d.summary, days = (n) => `${n.toLocaleString('vi-VN')} ngày công`;
   el('Stats').innerHTML = hacStat('bg-green-50', 'Đủ công', days(s.ok)) + hacStat('bg-amber-50', 'Đi muộn', days(s.late)) + hacStat('bg-amber-50', 'Về sớm', days(s.early)) + hacStat('bg-red-50', 'Thiếu giờ hoặc vắng', days(s.bad));
@@ -304,6 +304,7 @@ async function loadHacDetail(page) {
   const nav = (p, label, on) => `<button type="button" data-op="gotoHacDetailPage" data-arg0="${p}" ${on ? '' : 'disabled'} class="border rounded px-2 py-1 bg-white font-bold">${label}</button>`;
   el('Pager').innerHTML = d.total ? `<span>${d.total.toLocaleString('vi-VN')} dòng</span>${d.pages > 1 ? `<span class="flex items-center gap-2">${nav(d.page - 1, '‹ Trước', d.page > 1)} Trang ${d.page}/${d.pages} ${nav(d.page + 1, 'Sau ›', d.page < d.pages)}</span>` : ''}` : '';
   note.textContent = !d.total ? 'Không có dòng nào khớp.' : d.placesFrom === 'none' ? 'Hệ thống chưa lưu lượt chấm nào nên chưa có nơi chấm về.' : d.placesFrom ? `Nơi chấm có đủ từ ngày ${formatDateVN(d.placesFrom)}. Ngày trước đó chỉ có nơi chấm đến, nếu có.` : '';
+  if (focusOp) { const l = [...el('Pager').querySelectorAll('button')]; (l.find(b => b.textContent === focusOp && !b.disabled) || l.find(b => !b.disabled))?.focus({ preventScroll: true }); } // các nút vừa vẽ lại: giữ chỗ cho người dùng bàn phím
   if (turning) document.getElementById('hacReportPaneBar').scrollIntoView({ block: 'nearest' });
 }
 function exportHacDetail() { return downloadFileFromServerGet(hacLeaveUrl('/attendance-detail', { ...hacDetailQuery(), format: 'xlsx' }), `ChiTietChamCong_${hacVal('hacRdFrom')}_${hacVal('hacRdTo')}.xlsx`); }

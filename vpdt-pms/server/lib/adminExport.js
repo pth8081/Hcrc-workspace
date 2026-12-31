@@ -152,6 +152,22 @@ function buildMultiSheetWorkbook(sheets) {
   return wb;
 }
 
+// Bảng lớn (hàng chục nghìn dòng): ghi thẳng ra res từng phần, không giữ cả file trong bộ nhớ và không làm người khác phải chờ.
+async function streamSheetToResponse(res, { fileName, sheetName, columns, rows, view = (r) => r }) {
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+  const wb = new ExcelJS.stream.xlsx.WorkbookWriter({ stream: res, useStyles: true, useSharedStrings: false }), sheet = wb.addWorksheet(finalizeSheetName(sanitizeSheetNameBase(sheetName).slice(0, 31)));
+  try {
+    sheet.columns = columns.map(c => ({ header: String(c.header ?? ''), key: String(c.key ?? ''), width: Number(c.width) || 18 }));
+    styleHeaderRow(sheet.getRow(1)); sheet.getRow(1).commit();
+    for (let i = 0; i < rows.length; i++) {
+      sheet.addRow(sanitizeRowForFormulaInjection(view(rows[i]))).commit();
+      if (i % 250 === 249) { await new Promise(r => setImmediate(r)); if (res.destroyed) return; } // người tải đã đóng thì dừng
+    }
+    sheet.commit(); await wb.commit();
+  } catch (err) { if (!res.headersSent) throw err; console.error('⛔ Xuất Excel dở dang:', err.message); res.destroy(); } // đã gửi một phần: ngắt để trình duyệt báo tải lỗi
+}
+
 // ===== Import Người dùng (.xlsx) =====
 // Cột cố định theo ĐÚNG thứ tự file mẫu do chính hệ thống sinh ra (xem downloadUserTemplate() ở
 // index.html) — khác lib/vppCatalog.js (phải dò tiêu đề linh hoạt vì file do từng phòng ban tự làm),
@@ -309,4 +325,4 @@ async function parseGenericSingleColumnXlsx(buffer) {
 // trên; các hàm dựng workbook RIÊNG của module khác (lib/employeeProfileImport.js, lib/vppExport.js) tự
 // gọi sheet.addRow() trực tiếp, không đi qua buildGenericWorkbook() nên KHÔNG được bảo vệ — export ra để
 // những nơi đó gọi lại đúng 1 luật chung thay vì viết trùng.
-module.exports = { buildGenericWorkbook, buildMultiSheetWorkbook, parseUsersImportXlsx, USER_IMPORT_COLUMNS, excelFormulaGuard, sanitizeRowForFormulaInjection, parseGenericSingleColumnXlsx, applyDropdownValidation };
+module.exports = { buildGenericWorkbook, buildMultiSheetWorkbook, streamSheetToResponse, parseUsersImportXlsx, USER_IMPORT_COLUMNS, excelFormulaGuard, sanitizeRowForFormulaInjection, parseGenericSingleColumnXlsx, applyDropdownValidation };

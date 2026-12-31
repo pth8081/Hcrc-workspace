@@ -65,22 +65,31 @@ function toEmployee(p, people) {
     active: p.status === 'ACTIVE' && !!(user || proc), startDate: String(p.joinDateAtHcrc || proc?.startDate || '').slice(0, 10)
   };
 }
-async function buildRows(employees, from, to, opts = {}) {
+// Nhường cho yêu cầu của người khác giữa các phần việc nặng.
+const breathe = () => new Promise(r => setImmediate(r));
+// gentle: khoảng xem lớn thì tính từng nhóm 50 nhân viên, giữa các nhóm nhường cho người khác.
+async function buildRows(employees, from, to, { gentle = false, ...opts } = {}) {
   const codes = employees.map(e => e.code);
   const wanted = new Set(codes);
   const [records, leaves, roster, shiftTemplates, hoConfig, publicHolidays, state] = await Promise.all([
     queryAttendance({ from, to, employeeCodes: codes }), getAllForCollection('leaveRequests'), queryRoster({ from, to, employeeCodes: codes }), getAppDataValue('shiftTemplates'),
     getAppDataValue('attendanceHoConfig'), getAppDataValue('publicHolidays'), getAppDataValue(STATE_KEY)
   ]);
-  const now = new Date();
-  return {
-    hoConfig, state,
-    rows: board.buildBoard({
-      employees, records, leaves: leaves.filter(l => wanted.has(l.employeeCode) && l.fromDate <= to && l.toDate >= from),
+  const now = new Date(), used = leaves.filter(l => wanted.has(l.employeeCode) && l.fromDate <= to && l.toDate >= from);
+  const build = (employees, records, leaves, roster) => board.buildBoard({
+      employees, records, leaves,
       shiftRoster: roster, shiftTemplates, hoConfig, publicHolidays,
       from, to, today: attendance.localDateStr(now), nowMinutes: now.getHours() * 60 + now.getMinutes(), dataDays: state?.dataDays, silentUnits: state?.silentUnits, ...opts
-    })
-  };
+    });
+  if (!gentle) return { hoConfig, state, rows: build(employees, records, used, roster) };
+  const group = (list) => { const m = new Map(); for (const x of list) { const l = m.get(x.employeeCode); if (l) l.push(x); else m.set(x.employeeCode, [x]); } return m; };
+  const parts = [group(records), group(used), group(roster || [])], rows = [];
+  for (let i = 0; i < employees.length; i += 50) {
+    const some = employees.slice(i, i + 50);
+    for (const r of build(some, ...parts.map(m => some.flatMap(e => m.get(e.code) || [])))) rows.push(r);
+    await breathe();
+  }
+  return { hoConfig, state, rows };
 }
 function readRange(q) {
   const from = String(q.from || ''), to = String(q.to || '');
@@ -639,4 +648,4 @@ router.post('/self-edits/:id/seen', async (req, res) => {
   } catch (err) { sendCatchError(res, err, 'POST /api/attendance-board/self-edits/seen'); }
 });
 
-module.exports = Object.assign(router, { loadPeople, toEmployee, buildRows }); // dùng lại ở routes/annualLeave.js
+module.exports = Object.assign(router, { loadPeople, toEmployee, buildRows, breathe }); // dùng lại ở routes/annualLeave.js
