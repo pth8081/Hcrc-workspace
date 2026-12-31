@@ -861,7 +861,8 @@ function leaveRunDays(v, leaves, appData, person) {
   };
   const list = [...(leaves || []).filter(l => ['PENDING', 'APPROVED'].includes(l.status) && l.unit !== 'HOUR' && !['HOURLY', 'COMP_HOURLY'].includes(l.leaveType) && l.fromDate), v].sort((a, b) => a.fromDate.localeCompare(b.fromDate) || String(a.half || '').localeCompare(String(b.half || '')));
   // Nghỉ sáng thì chiều còn làm, nghỉ chiều thì sáng đã làm: không nối qua buổi đó.
-  const joined = (a, b) => { const end = a.toDate || a.fromDate; return end === b.fromDate ? true : a.half !== 'AM' && b.half !== 'PM' && rests(end, b.fromDate); };
+  // Ngày Nhân Sự đã bỏ khỏi đơn (keptDays) là ngày có đi làm: cũng không nối.
+  const joined = (a, b) => { const end = a.toDate || a.fromDate; if (a.keptDays?.includes(end) || b.keptDays?.includes(b.fromDate)) return false; return end === b.fromDate ? true : a.half !== 'AM' && b.half !== 'PM' && rests(end, b.fromDate); };
   let i = list.indexOf(v), j = i; while (i > 0 && joined(list[i - 1], list[i])) i--; while (j < list.length - 1 && joined(list[j], list[j + 1])) j++;
   return Math.round(list.slice(i, j + 1).reduce((s, l) => s + (Number(l.daysCount) || 0), 0) * 1e4) / 1e4;
 }

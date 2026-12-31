@@ -2202,7 +2202,7 @@
       </div>
       <form id="hacHolidayForm" data-op-submit="submitHacHoliday" class="space-y-2 text-xs">
         <div><label for="hacHolidayName" class="block font-semibold text-gray-600 mb-1">Tên Ngày Lễ <span class="text-red-500">*</span></label><input type="text" id="hacHolidayName" required maxlength="100" class="w-full border p-1.5 rounded"></div>
-        <label class="flex items-center gap-2 font-bold text-sm text-gray-800 py-1"><input type="checkbox" id="hacHolidayYearly" data-op-change="syncHacHolidayForm"> Áp dụng hằng năm</label>
+        <label class="flex items-center gap-2 font-bold text-sm text-gray-800 py-1"><input type="checkbox" id="hacHolidayYearly" data-op-change="toggleHacHolidayYearly"> Áp dụng hằng năm</label>
         <div id="hacHolidayOnce"><label for="hacHolidayDate" class="block font-semibold text-gray-600 mb-1">Ngày, tháng, năm <span class="text-red-500">*</span></label><input type="date" id="hacHolidayDate" data-op-change="syncHacHolidayForm" class="w-full border p-1.5 rounded"></div>
         <div id="hacHolidayEvery" class="hidden grid grid-cols-2 gap-2">
           <div><label for="hacHolidayDay" class="block font-semibold text-gray-600 mb-1">Ngày <span class="text-red-500">*</span></label><select id="hacHolidayDay" data-op-change="syncHacHolidayForm" class="w-full border p-1.5 rounded bg-white"></select></div>

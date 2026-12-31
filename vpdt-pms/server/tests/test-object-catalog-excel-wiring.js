@@ -129,7 +129,8 @@ async function runServerTests(run) {
       ['1/5/2026', 'Quốc Tế Lao Động'],
       ['2026-02-30', 'Ngày không tồn tại'],
       ['2026-09-02', 'Trùng ngày'],
-      ['2026-12-25', '']
+      ['2026-12-25', ''],
+      ['2028-02-29', 'Nhuận', 'Có']
     ], (sheet) => { sheet.getCell('A3').numFmt = 'yyyy-mm-dd'; });
     const { items, errors } = await parseObjectCatalogFile('publicHolidays', buf, '.xlsx');
     assert.deepStrictEqual(items, [
@@ -137,7 +138,7 @@ async function runServerTests(run) {
       { date: '2026-04-30', name: 'Giải Phóng Miền Nam', yearly: false },
       { date: '2026-05-01', name: 'Quốc Tế Lao Động', yearly: false }
     ]);
-    assert.deepStrictEqual(errors.map(e => e.row).sort(), [5, 6, 7]);
+    assert.deepStrictEqual(errors.map(e => e.row).sort(), [5, 6, 7, 8]);
     assert.ok(errors.find(e => e.row === 5).message.includes('ngày không tồn tại'));
     assert.ok(errors.find(e => e.row === 6).message.includes('Trùng'));
   });

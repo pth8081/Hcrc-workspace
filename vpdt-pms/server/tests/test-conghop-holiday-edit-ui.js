@@ -194,6 +194,15 @@ async function main() {
       });
       assertEqual(JSON.stringify(r), JSON.stringify([[0, '["2025-04-30","2026-04-30*"]'], [1, '["2025-04-30","2026-04-30*"]'], [0, '["2025-04-30","2026-04-30*","2024-04-30"]'], [0, '["2025-04-30","2024-04-30","2026-04-30"]']]));
     });
+    await run.run('v33.93: chọn ngày trước rồi mới tích hằng năm thì giữ đúng ngày, bỏ tích cũng vậy; 29/02 hằng năm chọn sẵn 28', async () => {
+      await page.evaluate(() => { DB.publicHolidays = [{ date: '2026-04-30', name: 'A' }, { date: '2028-02-29', name: 'N', yearly: true }]; closeHacHolidayModal(); renderHacHolidayTable(2026); });
+      const at = () => page.$$eval('#hacHolidayDate, #hacHolidayDay, #hacHolidayMonth', l => l.map(e => e.value).join(' ')), year = new Date().getFullYear();
+      await page.click('[data-op="openHacHolidayModal"]'); await page.fill('#hacHolidayDate', '2026-09-02'); await page.check('#hacHolidayYearly'); assertEqual(await at(), '2026-09-02 02 09');
+      await page.selectOption('#hacHolidayDay', '03'); await page.uncheck('#hacHolidayYearly'); assertEqual(await at(), '2026-09-03 03 09');
+      await page.click('[data-op="closeHacHolidayModal"]'); await page.click('[data-op="editHacHoliday"][data-arg0="2026-04-30"]'); await page.fill('#hacHolidayDate', '2026-05-01'); await page.check('#hacHolidayYearly'); assertEqual(await at(), '2026-05-01 01 05');
+      await page.click('[data-op="closeHacHolidayModal"]'); await page.click('[data-op="openHacHolidayModal"]'); await page.check('#hacHolidayYearly'); await page.uncheck('#hacHolidayYearly'); assertEqual(await at(), `${year}-01-01 01 01`);
+      assertEqual(await page.evaluate(() => { closeHacHolidayModal(); editHacHoliday('2028-02-29'); const v = document.getElementById('hacHolidayDay').value; closeHacHolidayModal(); const n = (y) => { renderHacHolidayTable(y); return document.querySelectorAll('#hacHolidayBody tr').length; }; return [v, n(2028), n(2029), n(2032)].join(); }), '28,1,0,1');
+    });
     await run.run('v33.93: file Excel cũ chưa có cột Hằng Năm không làm mất dấu hằng năm đang lưu', async () => {
       const r = await page.evaluate(() => { const f = OBJECT_CATALOG_EXCEL_CONFIG.publicHolidays.beforeMerge, old = { date: '2026-01-01', name: 'Tết', yearly: true }; return JSON.stringify([f(old, { date: '2026-01-01', name: 'Tết DL' }), f(old, { date: '2026-01-01', name: 'Tết', yearly: false }), f(null, { date: '2026-09-02', name: 'QK', yearly: true })]); });
       assertEqual(r, JSON.stringify([{ date: '2026-01-01', name: 'Tết DL', yearly: true }, { date: '2026-01-01', name: 'Tết' }, { date: '2026-09-02', name: 'QK', yearly: true }]));
