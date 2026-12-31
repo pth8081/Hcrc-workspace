@@ -102,4 +102,4 @@ async function main() {
   run.summary();
 }
 
-main().then(() => process.exit(0)).catch((e) => { console.error('FATAL:', e && e.stack || e); process.exit(1); });
+main().then(() => process.exit(process.exitCode || 0)).catch((e) => { console.error('FATAL:', e && e.stack || e); process.exit(1); });

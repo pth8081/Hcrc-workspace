@@ -15836,6 +15836,21 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.93 — Ngày lễ hằng năm; cộng các đơn nghỉ liền nhau
+
+- **Ngày lễ hằng năm**: Công & Phép → ⚙️ Cấu Hình → 🎉 Ngày Lễ. Tích **Áp dụng hằng năm** thì chỉ chọn ngày và tháng, ngày đó là ngày lễ của mọi năm. Không tích thì phải chọn đủ ngày, tháng, năm và chỉ nghỉ đúng năm đó, dùng cho lễ âm lịch (Tết, Giỗ Tổ) và ngày nghỉ bổ sung.
+  - Ngày hằng năm tính **từ năm khai trở đi**, công và phép các năm trước không đổi. Sửa ngày đã khai sang hằng năm thì tính từ năm của ngày đó.
+  - Đã khai riêng cùng ngày cho các năm sau thì hệ thống hỏi để gộp. Ngày 29/02 không khai hằng năm được.
+  - Danh sách xem theo từng năm, có thứ trong tuần và số ngày nghỉ lễ của năm.
+  - File Excel có thêm cột **Hằng Năm** (Có, Không). Năm ở cột Ngày là năm bắt đầu áp dụng. File mẫu cũ vẫn nhập được.
+  - Áp dụng cho tính phép, bảng công, ca, làm thêm ngày lễ, xếp ca tự động.
+- **Cộng các đơn nghỉ liền nhau** khi xét mốc nghỉ dài ngày: hai đơn mà giữa chúng không có buổi làm việc nào (kể cả cách nhau bằng cuối tuần, ngày lễ, ngày không có ca) được cộng lại. Ví dụ mốc 3 ngày, đơn thứ tư tới thứ sáu rồi đơn thứ hai tới thứ tư tuần sau là 6 ngày: đơn nộp sau phải qua cấp duyệt thêm.
+  - Tính đơn đang chờ và đã duyệt, mọi loại nghỉ. Không tính đơn bị từ chối, đã huỷ và đơn nghỉ theo giờ.
+  - Đơn nộp trước giữ nguyên đường duyệt. Người nộp và người duyệt đều thấy tổng số ngày liền nhau.
+  - Chưa khai cấp duyệt nghỉ dài ngày thì không có gì thay đổi.
+- Nhân Sự chọn thêm ngày làm đơn vượt mốc: không chặn nữa nếu cấp duyệt thêm chính là người đang duyệt hoặc người đã duyệt đơn này.
+- **Triển khai**: copy code, `pm2 restart`. Không cần chạy `sql/schema.sql`, không sửa `.env`. Nếu quay về bản cũ, ngày hằng năm chỉ còn hiệu lực ở năm khai.
+
 ## v33.92 — Nghỉ dài ngày: thêm cấp duyệt khi đơn nghỉ trên 3 ngày
 
 - **Hai nhánh duyệt đơn nghỉ**: đơn từ 3 ngày trở xuống theo quy trình thường. Đơn trên 3 ngày đi hết các bước quản lý của quy trình thường, qua thêm cấp duyệt nghỉ dài ngày, rồi mới tới Nhân Sự.
@@ -15847,7 +15862,7 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 - Nhân Sự duyệt cuối không chọn thêm ngày để đơn vượt mốc được: phải từ chối để nhân viên nộp lại đơn đủ ngày.
 - Khai hoặc sửa cấp thêm áp dụng cho cả đơn trên mốc nộp từ v33.92 đang chờ, kể cả đơn đã tới lượt Nhân Sự. Đơn nộp trước v33.92 đi theo quy trình cũ.
 - Khi đăng ký nghỉ trên mốc, nhân viên thấy ngay tên người phải duyệt thêm. Cấp thêm không còn ai duyệt thì đơn dài ngày bị chặn gửi và báo quản trị, đơn ngắn vẫn gửi được.
-- Mỗi đơn xét riêng, không cộng dồn các đơn liền nhau.
+- Ở bản này mỗi đơn xét riêng. Từ v33.93 các đơn liền nhau được cộng lại.
 - **Triển khai**: copy code, `pm2 restart`. Không cần chạy `sql/schema.sql`, không sửa `.env`. Sau đó Nhân Sự vào tab Nghỉ Dài Ngày chọn người duyệt thêm.
 
 ## v33.91 — Chọn nghỉ phép, nghỉ bù ngay trong giải trình công; hiện số giờ nghỉ

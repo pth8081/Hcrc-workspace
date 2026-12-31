@@ -356,6 +356,7 @@ function hacStepText(r, plain) {
   const a = r.approval || r.explain?.approval, lines = [];
   (a?.log || []).forEach(x => lines.push(`✅ ${escapeHtml(x.name)} đã duyệt${x.step ? ` bước ${x.step}` : ''}${x.hash ? `, 🔏 ký điện tử lúc ${escapeHtml(x.at)}` : ''}`));
   if (!a?.log?.length) lines.push(...eSignLines(r.explain || r));
+  if (a?.runDays) lines.push(`📅 Cộng các đơn nghỉ liền nhau: ${hacNum(a.runDays)} ngày${a.long ? ', cần duyệt thêm' : ''}`);
   if (r.waitingFor && (r.explain ? r.explain.status : r.status) === 'PENDING') lines.push(`⏳ Chờ ${escapeHtml(r.waitingFor)}`);
   lines.push(...hacInfoLines(r.explain || r));
   if (!lines.length) return '';
@@ -1701,36 +1702,36 @@ async function deleteHacSaturdayGroup(id) {
   await saveHacSaturdayGroups(hacSaturdayGroups().filter(x => x.id !== g.id));
 }
 
-function renderHacHolidayTable() {
-  // Sắp xếp theo ngày để hiển thị (KHÔNG phải thứ tự lưu thật trong DB.publicHolidays) — vì vậy nút
-  // Sửa/Xoá phải định danh theo h.date (ngày là khoá duy nhất, đã chặn trùng khi thêm/sửa ở
-  // submitHacHoliday()), TUYỆT ĐỐI không dùng index của mảng đã sort này để filter/tìm trong
-  // DB.publicHolidays gốc (đã có lỗi index-lệch-thứ-tự trước khi sửa, xoá/sửa nhầm ngày lễ khác khi các
-  // ngày lễ được thêm không theo đúng thứ tự thời gian).
-  const list = [...(DB.publicHolidays || [])].sort((a, b) => (a.date || '').localeCompare(b.date || ''));
-  const body = document.getElementById('hacHolidayBody');
+// Ngày lễ hằng năm (yearly): năm ở date là năm bắt đầu áp dụng, các năm trước giữ như cũ. date là khoá duy nhất của từng dòng.
+const HAC_HOLIDAY_DOW = ['Chủ nhật', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7'];
+const hacHolidayDow = (day) => HAC_HOLIDAY_DOW[new Date(`${day}T00:00:00`).getDay()];
+const hacHolidayIn = (h, year) => (h.yearly ? Number(h.date.slice(0, 4)) <= year && (!h.date.endsWith('-02-29') || new Date(year, 1, 29).getMonth() === 1) : h.date.startsWith(`${year}-`));
+function renderHacHolidayTable(year) {
+  const all = (DB.publicHolidays || []).filter(h => h.date), sel = document.getElementById('hacHolidayYear'), now = new Date().getFullYear(), shown = Number(typeof year === 'number' ? year : sel.value) || now;
+  sel.innerHTML = [...new Set([...all.map(h => Number(h.date.slice(0, 4))), now, now + 1, shown])].sort((a, b) => b - a).map(y => `<option value="${y}">${y}</option>`).join(''); sel.value = String(shown);
+  const list = all.filter(h => hacHolidayIn(h, shown)).map(h => ({ ...h, day: `${shown}${h.date.slice(4)}` })).sort((a, b) => a.day.localeCompare(b.day));
+  document.getElementById('hacHolidayCount').textContent = `${new Set(list.map(h => h.day)).size} ngày nghỉ lễ trong năm`;
   document.getElementById('hacHolidayEmpty').classList.toggle('hidden', list.length > 0);
-  body.innerHTML = list.map(h => `
+  // Sửa, Xoá định danh theo h.date, không dùng vị trí trong danh sách đã lọc và xếp lại.
+  document.getElementById('hacHolidayBody').innerHTML = list.map(h => `
     <tr class="border-b hover:bg-gray-50">
-      <td class="p-2">${escapeHtml(h.date)}</td>
+      <td class="p-2 font-bold whitespace-nowrap">${escapeHtml(h.yearly ? formatDateVN(h.date).slice(0, 5) : formatDateVN(h.date))}</td>
+      <td class="p-2 whitespace-nowrap">${hacHolidayDow(h.day)}</td>
       <td class="p-2">${escapeHtml(h.name)}</td>
+      <td class="p-2 whitespace-nowrap">${h.yearly ? `<span class="bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full text-[11px] font-bold">🔁 Hằng năm</span> <span class="text-gray-600">từ ${escapeHtml(h.date.slice(0, 4))}</span>` : `<span class="bg-blue-100 text-blue-800 px-2 py-0.5 rounded-full text-[11px] font-bold">Chỉ năm ${escapeHtml(h.date.slice(0, 4))}</span>`}</td>
       <td class="p-2 whitespace-nowrap">
-        <button type="button" data-op="editHacHoliday" data-arg0="${escapeHtml(h.date)}" class="text-indigo-600 hover:text-indigo-800 text-[11px] font-bold mr-2">✏️ Sửa</button>
-        <button type="button" data-op="deleteHacHoliday" data-arg0="${escapeHtml(h.date)}" class="bg-gray-200 text-gray-700 px-2 py-1 rounded text-[11px] font-bold hover:bg-gray-300">Xoá</button>
+        <button type="button" data-op="editHacHoliday" data-arg0="${escapeHtml(h.date)}" class="bg-white border px-2 py-1 rounded text-[11px] font-bold hover:bg-gray-50">✏️ Sửa</button>
+        <button type="button" data-op="deleteHacHoliday" data-arg0="${escapeHtml(h.date)}" class="bg-gray-200 text-gray-700 px-2 py-1 rounded text-[11px] font-bold hover:bg-gray-300">🗑️ Xoá</button>
       </td>
-    </tr>
-  `).join('');
+    </tr>`).join('');
 }
 
-// editingHacHolidayDate — ngày (khoá duy nhất) của ngày lễ đang SỬA qua modal dùng chung với "Thêm"
-// (10/2026, thêm nút "✏️ Sửa" — trước đây chỉ có Xoá, gõ sai tên/ngày phải xoá tạo lại từ đầu).
-// null = đang ở chế độ THÊM MỚI (như cũ).
+// Ngày (khoá duy nhất) của ngày lễ đang sửa; null: đang thêm mới.
 let editingHacHolidayDate = null;
-
 function openHacHolidayModal() {
   editingHacHolidayDate = null;
   document.getElementById('hacHolidayForm').reset();
-  document.getElementById('hacHolidayModalTitle').textContent = '📅 Thêm Ngày Lễ';
+  document.getElementById('hacHolidayModalTitle').textContent = '📅 Thêm Ngày Lễ'; syncHacHolidayForm();
   document.getElementById('hacHolidayModal').classList.remove('hidden');
 }
 
@@ -1738,9 +1739,10 @@ function editHacHoliday(date) {
   const h = (DB.publicHolidays || []).find(x => x.date === date);
   if (!h) return;
   editingHacHolidayDate = date;
+  document.getElementById('hacHolidayForm').reset(); document.getElementById('hacHolidayYearly').checked = !!h.yearly; setHacHolidayDay(h.date);
   document.getElementById('hacHolidayDate').value = h.date;
   document.getElementById('hacHolidayName').value = h.name;
-  document.getElementById('hacHolidayModalTitle').textContent = '✏️ Sửa Ngày Lễ';
+  document.getElementById('hacHolidayModalTitle').textContent = '✏️ Sửa Ngày Lễ'; syncHacHolidayForm();
   document.getElementById('hacHolidayModal').classList.remove('hidden');
 }
 
@@ -1749,47 +1751,60 @@ function closeHacHolidayModal() {
   document.getElementById('hacHolidayModal').classList.add('hidden');
 }
 
+// Ngày đang chọn trên form. Hằng năm: năm bắt đầu là năm nay, đang sửa thì giữ năm cũ.
+function hacHolidayPicked() {
+  const val = (id) => document.getElementById(id).value, yearly = document.getElementById('hacHolidayYearly').checked;
+  return { yearly, date: yearly ? `${(editingHacHolidayDate || String(new Date().getFullYear())).slice(0, 4)}-${val('hacHolidayMonth')}-${val('hacHolidayDay')}` : val('hacHolidayDate') };
+}
+// Bật, tắt "hằng năm": mang ngày đang chọn sang ô bên kia. Tắt thì giữ năm của ngày đang sửa, thêm mới thì năm nay.
+function toggleHacHolidayYearly() {
+  const el = (id) => document.getElementById(id);
+  if (el('hacHolidayYearly').checked) setHacHolidayDay(el('hacHolidayDate').value); else el('hacHolidayDate').value = `${(el('hacHolidayDate').value || editingHacHolidayDate || String(new Date().getFullYear())).slice(0, 4)}-${el('hacHolidayMonth').value}-${el('hacHolidayDay').value}`;
+  syncHacHolidayForm();
+}
+// Đặt hai ô Ngày, Tháng. 29/02 không khai hằng năm được: chọn sẵn 28.
+function setHacHolidayDay(date) {
+  if (!date) return; const el = (id) => document.getElementById(id);
+  syncHacHolidayForm(); el('hacHolidayMonth').value = date.slice(5, 7); syncHacHolidayForm(); el('hacHolidayDay').value = date.slice(5) === '02-29' ? '28' : date.slice(8);
+}
+function syncHacHolidayForm() {
+  const el = (id) => document.getElementById(id), two = (n) => String(n).padStart(2, '0'), options = (n) => Array.from({ length: n }, (_, i) => `<option value="${two(i + 1)}">${two(i + 1)}</option>`).join('');
+  if (!el('hacHolidayMonth').options.length) el('hacHolidayMonth').innerHTML = options(12);
+  // Tháng 2 chỉ tới 28: ngày 29/02 không phải năm nào cũng có.
+  const days = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][Number(el('hacHolidayMonth').value || 1) - 1], day = el('hacHolidayDay').value || '01';
+  if (el('hacHolidayDay').options.length !== days) { el('hacHolidayDay').innerHTML = options(days); el('hacHolidayDay').value = Number(day) > days ? two(days) : day; }
+  const { yearly, date } = hacHolidayPicked(), now = new Date().getFullYear();
+  el('hacHolidayDate').required = !yearly; // ô ẩn mà bắt buộc thì trình duyệt chặn nút Lưu
+  el('hacHolidayOnce').classList.toggle('hidden', yearly); el('hacHolidayEvery').classList.toggle('hidden', !yearly);
+  el('hacHolidayHint').textContent = !date ? '' : yearly ? `Nghỉ ngày ${formatDateVN(date).slice(0, 5)} mọi năm, tính từ năm ${date.slice(0, 4)}. Năm ${now + 1} là ${hacHolidayDow(`${now + 1}${date.slice(4)}`)}.` : `Chỉ nghỉ ngày ${formatDateVN(date)} (${hacHolidayDow(date)}), các năm khác không áp dụng.`;
+}
 async function submitHacHoliday(e) {
   e.preventDefault();
-  const date = document.getElementById('hacHolidayDate').value;
-  const name = document.getElementById('hacHolidayName').value.trim();
+  const name = document.getElementById('hacHolidayName').value.trim(), { date, yearly } = hacHolidayPicked(), editing = editingHacHolidayDate, old = (DB.publicHolidays || []).map(h => ({ ...h }));
   if (!date || !name) return alert('⛔ Vui lòng nhập đủ Ngày và Tên ngày lễ.');
-  const isEdit = editingHacHolidayDate != null;
-  // Trùng ngày: chặn khi trùng với ngày lễ KHÁC — riêng đang sửa thì giữ nguyên đúng ngày cũ của chính
-  // nó không tính là trùng (mới cho phép chỉ sửa lại tên mà không phải đổi ngày khác đi).
-  if ((DB.publicHolidays || []).some(h => h.date === date && h.date !== editingHacHolidayDate)) {
-    return alert('⛔ Ngày này đã có trong danh mục.');
+  if (editing != null && !old.some(h => h.date === editing)) {
+    alert('⚠️ Ngày lễ đang sửa không còn tồn tại (có thể vừa bị xoá) — huỷ sửa, vui lòng thêm lại nếu cần.');
+    closeHacHolidayModal(); renderHacHolidayTable();
+    return;
   }
-  // LỖI ĐÃ VÁ (rà soát toàn hệ thống 11/2026, "Item 7" go-live): trước đây KHÔNG chụp snapshot/rollback
-  // khi lưu thất bại + thiếu baseline cho syncStorage() — publicHolidays khoá theo `.date` (KHÔNG phải
-  // `.id`), bắt buộc truyền `arrayKeyFn` riêng, nếu không defaultArrayItemKey() sẽ coi MỌI phần tử cùng
-  // 1 khoá `undefined`, merge sai lệch khi gặp 409.
-  const prevHolidays = (DB.publicHolidays || []).map(h => ({ ...h }));
-  if (isEdit) {
-    const idx = (DB.publicHolidays || []).findIndex(h => h.date === editingHacHolidayDate);
-    if (idx === -1) {
-      alert('⚠️ Ngày lễ đang sửa không còn tồn tại (có thể vừa bị xoá) — huỷ sửa, vui lòng thêm lại nếu cần.');
-      editingHacHolidayDate = null;
-      closeHacHolidayModal();
-      renderHacHolidayTable();
-      return;
-    }
-    const next = [...DB.publicHolidays];
-    next[idx] = { date, name };
-    DB.publicHolidays = next;
-  } else {
-    DB.publicHolidays = [...(DB.publicHolidays || []), { date, name }];
-  }
-  const ok = await syncStorage('publicHolidays', { baseline: prevHolidays, arrayKeyFn: (h) => h.date });
-  if (!ok) { DB.publicHolidays = prevHolidays; return; }
-  editingHacHolidayDate = null; closeHacHolidayModal(); renderHacHolidayTable();
+  const others = old.filter(h => h.date !== editing), sameDay = others.filter(h => h.date.slice(4) === date.slice(4));
+  const clash = sameDay.find(h => h.yearly && (yearly || h.date <= date)) || (!yearly && sameDay.find(h => h.date === date));
+  if (clash) return alert(`⛔ Ngày này đã có trong danh mục: ${clash.name}${clash.yearly ? ' (hằng năm)' : ''}.`);
+  // Chuyển sang hằng năm: các dòng khai lẻ cùng ngày từ năm bắt đầu trở đi không còn cần.
+  const extra = yearly ? sameDay.filter(h => h.date >= date) : [];
+  if (extra.length && !confirm(`Đã khai riêng ${extra.map(h => formatDateVN(h.date)).join(', ')}. Gộp vào ngày hằng năm này?`)) return;
+  DB.publicHolidays = [...others.filter(h => !extra.includes(h)), { date, name, ...(yearly ? { yearly: true } : {}) }];
+  // Danh mục khoá theo ngày, không có id: phải truyền arrayKeyFn, nếu không thì gộp sai khi có người khác vừa lưu.
+  if (!await syncStorage('publicHolidays', { baseline: old, arrayKeyFn: (h) => h.date, extraConflictCheck: (fresh, added) => added.some(x => fresh.some(h => h.date === x.date)) })) { DB.publicHolidays = old; return; }
+  closeHacHolidayModal(); renderHacHolidayTable(yearly ? undefined : Number(date.slice(0, 4)));
 }
 
 async function deleteHacHoliday(date) {
-  if (!confirm('Xoá ngày lễ này?')) return;
-  const prevHolidays = (DB.publicHolidays || []).map(h => ({ ...h }));
-  DB.publicHolidays = (DB.publicHolidays || []).filter(h => h.date !== date);
-  const ok = await syncStorage('publicHolidays', { baseline: prevHolidays, arrayKeyFn: (h) => h.date });
+  const h = (DB.publicHolidays || []).find(x => x.date === date); if (!h) return renderHacHolidayTable();
+  if (!confirm(h.yearly ? `Xoá "${h.name}"? Đây là ngày lễ hằng năm: mọi năm từ ${date.slice(0, 4)}, kể cả các ngày đã qua, sẽ không còn là ngày lễ.` : 'Xoá ngày lễ này?')) return;
+  const prevHolidays = (DB.publicHolidays || []).map(x => ({ ...x }));
+  DB.publicHolidays = prevHolidays.filter(x => x.date !== date);
+  const ok = await syncStorage('publicHolidays', { baseline: prevHolidays, arrayKeyFn: (x) => x.date });
   if (!ok) { DB.publicHolidays = prevHolidays; return; }
   renderHacHolidayTable();
 }

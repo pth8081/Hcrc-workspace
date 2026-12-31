@@ -4998,7 +4998,7 @@ const CREATE_MODULE_CONFIGS = {
       payload.availableAtSubmit = valid.availableAtSubmit ?? null; // phép được đăng ký ngay trước khi nộp, cho báo cáo
       const flow = require('./attendanceFlow');
       const ctx = flow.context(appData?.[flow.CONFIG_KEY], appData?.users);
-      payload.approval = flow.newApproval('LEAVE', ctx.config, valid.daysCount); // luôn do máy chủ ghi
+      payload.approval = flow.newApproval('LEAVE', ctx.config, valid.daysCount, attendance.leaveRunDays(valid, (collection || []).filter(l => l.employeeCode === profile.employeeCode), appData, info)); // luôn do máy chủ ghi
       if (!flow.waiting(user, payload.approval, ctx).usernames.length) throw Object.assign(new CreateError(409, 'Chưa có ai duyệt được phiếu của bạn. Quản trị viên đã được báo để khai người duyệt ở Công & Phép → Cấu Hình → Quy Trình Duyệt'), { noApprover: 'đơn nghỉ' });
       // Các trường máy chủ tự tính hoặc chỉ để hiển thị: không nhận từ trình duyệt.
       for (const k of [...(valid.unit === 'DAY' ? ['hours'] : []), 'note', 'cancelledAt', 'effects', 'tracked', 'keptDays', 'dayReview', 'employeeName', 'employeeDept', 'myAction', 'waitingFor', 'waitingStep', 'waitingHr', 'waitingUsernames']) delete payload[k];

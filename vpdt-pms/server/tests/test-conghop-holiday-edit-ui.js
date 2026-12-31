@@ -41,6 +41,7 @@ async function openManageHolidayView(page) {
   await page.evaluate(async () => {
     await switchTab('hrAttendance');
     setHrAttendanceView('CONFIG');
+    renderHacHolidayTable(2026);
   });
 }
 
@@ -165,6 +166,46 @@ async function main() {
       });
       assert(result.hasNoel, 'Ngày lễ 25/12 (Noel) KHÔNG được bị xoá nhầm');
       assert(!result.hasQuocKhanh, 'Phải xoá ĐÚNG ngày lễ 02/09 (Quốc Khánh) đã yêu cầu, không lệch theo index hiển thị');
+    });
+    await run.run('v33.93: tích "Áp dụng hằng năm" thì chỉ chọn ngày, tháng; không tích thì phải có năm; mọi năm sau đều hiện, năm trước không', async () => {
+      await page.evaluate(() => { DB.publicHolidays = [{ date: '2026-04-30', name: 'Giải Phóng Miền Nam' }, { date: '2027-04-16', name: 'Giỗ Tổ' }, { date: '2025-01-01', name: 'Tết Dương Lịch', yearly: true }]; closeHacHolidayModal(); setPane('hrAttendance', 'HOLIDAYS'); renderHacHolidayTable(2027); window.__alerts = []; });
+      const rows = () => page.$$eval('#hacHolidayBody tr', l => l.map(r => [...r.children].slice(0, 4).map(c => c.textContent.replace(/\s+/g, ' ').trim()).join(' | ')));
+      assertEqual((await rows()).join(' ## '), '01/01 | Thứ 6 | Tết Dương Lịch | 🔁 Hằng năm từ 2025 ## 16/04/2027 | Thứ 6 | Giỗ Tổ | Chỉ năm 2027');
+      const year = new Date().getFullYear(); await page.click('[data-op="openHacHolidayModal"]'); assertEqual(await page.isVisible('#hacHolidayDate'), true); assertEqual(await page.isVisible('#hacHolidayMonth'), false);
+      await page.fill('#hacHolidayName', 'Quốc tế Lao động'); await page.click('#hacHolidayModal button[type=submit]'); assertEqual(await page.$eval('#hacHolidayDate', e => e.validity.valueMissing) && await page.isVisible('#hacHolidayModal'), true, 'không tích thì phải có năm');
+      await page.check('#hacHolidayYearly'); assertEqual(await page.isVisible('#hacHolidayDate'), false);
+      await page.selectOption('#hacHolidayDay', '31'); await page.selectOption('#hacHolidayMonth', '02'); assertEqual(await page.$eval('#hacHolidayDay', e => `${e.value}/${e.options.length}`), '28/28', 'tháng 2 hằng năm chỉ tới 28');
+      await page.selectOption('#hacHolidayMonth', '05'); await page.selectOption('#hacHolidayDay', '01'); assert((await page.textContent('#hacHolidayHint')).includes(`Nghỉ ngày 01/05 mọi năm, tính từ năm ${year}`));
+      if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/2-hang-nam.png` });
+      await page.click('#hacHolidayModal button[type=submit]'); await page.waitForSelector('#hacHolidayModal', { state: 'hidden' });
+      assertEqual(await page.evaluate(() => JSON.stringify(DB.publicHolidays.at(-1))), JSON.stringify({ date: `${year}-05-01`, name: 'Quốc tế Lao động', yearly: true }));
+      await page.selectOption('#hacHolidayYear', String(year + 1)); assert((await rows()).some(r => r.startsWith('01/05 |')), 'năm sau tự có'); await page.evaluate(() => renderHacHolidayTable(2025)); assertEqual((await rows()).length, 1, 'năm trước không bị thêm ngày lễ');
+      if (process.env.SHOT_DIR) { await page.evaluate(() => renderHacHolidayTable(2027)); await page.screenshot({ path: `${process.env.SHOT_DIR}/1-danh-sach.png` }); await page.evaluate(() => editHacHoliday('2027-04-16')); await page.screenshot({ path: `${process.env.SHOT_DIR}/3-mot-nam.png` }); await page.evaluate(() => closeHacHolidayModal()); }
+    });
+    await run.run('v33.93: chuyển ngày cũ sang hằng năm giữ năm bắt đầu, gộp dòng khai lẻ các năm sau; trùng ngày hằng năm bị chặn; bỏ tích thì về một năm', async () => {
+      const r = await page.evaluate(async () => {
+        const save = async (fn) => { window.__alerts = []; fn(); await submitHacHoliday({ preventDefault() {} }); return [window.__alerts.length, JSON.stringify(DB.publicHolidays.map(h => h.date + (h.yearly ? '*' : '')))]; }, el = (id) => document.getElementById(id);
+        DB.publicHolidays = [{ date: '2025-04-30', name: 'cũ' }, { date: '2026-04-30', name: 'A' }, { date: '2027-04-30', name: 'A' }];
+        const up = await save(() => { editHacHoliday('2026-04-30'); el('hacHolidayYearly').checked = true; syncHacHolidayForm(); });
+        const clash = await save(() => { openHacHolidayModal(); el('hacHolidayName').value = 'B'; el('hacHolidayDate').value = '2028-04-30'; });
+        const before = await save(() => { openHacHolidayModal(); el('hacHolidayName').value = 'B'; el('hacHolidayDate').value = '2024-04-30'; });
+        const off = await save(() => { editHacHoliday('2026-04-30'); el('hacHolidayYearly').checked = false; syncHacHolidayForm(); });
+        return [up, clash, before, off];
+      });
+      assertEqual(JSON.stringify(r), JSON.stringify([[0, '["2025-04-30","2026-04-30*"]'], [1, '["2025-04-30","2026-04-30*"]'], [0, '["2025-04-30","2026-04-30*","2024-04-30"]'], [0, '["2025-04-30","2024-04-30","2026-04-30"]']]));
+    });
+    await run.run('v33.93: chọn ngày trước rồi mới tích hằng năm thì giữ đúng ngày, bỏ tích cũng vậy; 29/02 hằng năm chọn sẵn 28', async () => {
+      await page.evaluate(() => { DB.publicHolidays = [{ date: '2026-04-30', name: 'A' }, { date: '2028-02-29', name: 'N', yearly: true }]; closeHacHolidayModal(); renderHacHolidayTable(2026); });
+      const at = () => page.$$eval('#hacHolidayDate, #hacHolidayDay, #hacHolidayMonth', l => l.map(e => e.value).join(' ')), year = new Date().getFullYear();
+      await page.click('[data-op="openHacHolidayModal"]'); await page.fill('#hacHolidayDate', '2026-09-02'); await page.check('#hacHolidayYearly'); assertEqual(await at(), '2026-09-02 02 09');
+      await page.selectOption('#hacHolidayDay', '03'); await page.uncheck('#hacHolidayYearly'); assertEqual(await at(), '2026-09-03 03 09');
+      await page.click('[data-op="closeHacHolidayModal"]'); await page.click('[data-op="editHacHoliday"][data-arg0="2026-04-30"]'); await page.fill('#hacHolidayDate', '2026-05-01'); await page.check('#hacHolidayYearly'); assertEqual(await at(), '2026-05-01 01 05');
+      await page.click('[data-op="closeHacHolidayModal"]'); await page.click('[data-op="openHacHolidayModal"]'); await page.check('#hacHolidayYearly'); await page.uncheck('#hacHolidayYearly'); assertEqual(await at(), `${year}-01-01 01 01`);
+      assertEqual(await page.evaluate(() => { closeHacHolidayModal(); editHacHoliday('2028-02-29'); const v = document.getElementById('hacHolidayDay').value; closeHacHolidayModal(); const n = (y) => { renderHacHolidayTable(y); return document.querySelectorAll('#hacHolidayBody tr').length; }; return [v, n(2028), n(2029), n(2032)].join(); }), '28,1,0,1');
+    });
+    await run.run('v33.93: file Excel cũ chưa có cột Hằng Năm không làm mất dấu hằng năm đang lưu', async () => {
+      const r = await page.evaluate(() => { const f = OBJECT_CATALOG_EXCEL_CONFIG.publicHolidays.beforeMerge, old = { date: '2026-01-01', name: 'Tết', yearly: true }; return JSON.stringify([f(old, { date: '2026-01-01', name: 'Tết DL' }), f(old, { date: '2026-01-01', name: 'Tết', yearly: false }), f(null, { date: '2026-09-02', name: 'QK', yearly: true })]); });
+      assertEqual(r, JSON.stringify([{ date: '2026-01-01', name: 'Tết DL', yearly: true }, { date: '2026-01-01', name: 'Tết' }, { date: '2026-09-02', name: 'QK', yearly: true }]));
     });
   } finally {
     await browser.close();

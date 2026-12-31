@@ -150,19 +150,21 @@ const OBJECT_CATALOG_IMPORT_CONFIG = {
       { name: 'Quần Đồng Phục Nữ', sizes: ['S', 'M', 'L'], note: '' }
     ]
   },
-  // {date:'YYYY-MM-DD', name} (module-conghop.js submitHacHoliday() đã chặn trùng ngày) — matchKey 'date'.
+  // {date:'YYYY-MM-DD', name, yearly?} (module-conghop.js submitHacHoliday() đã chặn trùng ngày) — matchKey 'date'. yearly: hằng năm, năm ở date là năm bắt đầu.
   publicHolidays: {
     label: 'Ngày Lễ',
     dataKey: 'publicHolidays',
     matchKey: 'date',
+    check: (item) => (item.yearly && item.date.endsWith('-02-29') ? 'Ngày 29/02 không có ở mọi năm, không khai hằng năm được' : ''),
     allow: (perms) => !!(perms?.admin || perms?.hrAttendanceManage), // NON_ADMIN_GATED_KEYS['publicHolidays']
     columns: [
       { header: 'Ngày (dd/mm/yyyy)', key: 'date', type: 'date', required: true, width: 20 },
-      { header: 'Tên Ngày Lễ', key: 'name', type: 'text', required: true, maxLength: 100, width: 30 }
+      { header: 'Tên Ngày Lễ', key: 'name', type: 'text', required: true, maxLength: 100, width: 30 },
+      { header: 'Hằng Năm', key: 'yearly', type: 'bool', keepIfNoColumn: true, width: 14, note: 'Có: nghỉ ngày này mọi năm, tính từ năm ghi ở cột Ngày. Không: chỉ nghỉ đúng ngày, đúng năm đó (lễ âm lịch, ngày nghỉ bổ sung). Để trống là Không. Ngày 29/02 không khai hằng năm.' }
     ],
     sampleRows: [
-      { date: '2027-01-01', name: 'Tết Dương Lịch' },
-      { date: '2027-04-30', name: 'Ngày Giải Phóng Miền Nam' }
+      { date: '2027-01-01', name: 'Tết Dương Lịch', yearly: true },
+      { date: '2027-04-16', name: 'Giỗ Tổ Hùng Vương', yearly: false }
     ]
   },
   // {id, shiftCode, shiftName, startTime, endTime, breakMinutes, isNightShift, standardHours, isActive}
@@ -506,6 +508,7 @@ async function parseRowsWithSpec(spec, buffer, ext) {
       if (res.error) rowErrors.push({ row: rowNumber, column: col.header, message: res.error });
       else item[col.key] = res.value;
     }
+    const wrong = !rowErrors.length && spec.check ? spec.check(item) : ''; if (wrong) rowErrors.push({ row: rowNumber, message: wrong });
     if (!rowErrors.length && spec.matchKey && item[spec.matchKey] !== undefined && item[spec.matchKey] !== '') {
       const mk = normalizeText(item[spec.matchKey]);
       if (seenMatch.has(mk)) {
@@ -670,7 +673,7 @@ function buildObjectCatalogTemplateWorkbook(catalogKey, opts = {}) {
 async function parseObjectCatalogFile(catalogKey, buffer, ext, opts = {}) {
   const cfg = requireConfigured(catalogKey);
   const refValues = opts.refValues || await loadRefValuesForColumns(cfg.columns);
-  return parseRowsWithSpec({ columns: cfg.columns, matchKey: cfg.matchKey || 'name', refValues }, buffer, ext);
+  return parseRowsWithSpec({ columns: cfg.columns, matchKey: cfg.matchKey || 'name', check: cfg.check, refValues }, buffer, ext);
 }
 
 module.exports = {

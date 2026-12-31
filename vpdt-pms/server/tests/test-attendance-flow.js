@@ -273,5 +273,25 @@ const test = async (n, fn) => {
     assert.deepStrictEqual([scan(), await miss()], [0, []]); by.kt.active = false;
     try { assert.deepStrictEqual([scan(), await miss()], [1, [['Marketing', 1, appData.attendanceFlow.longRules[0].id, 'nv,pp,tp']]]); appData.attendanceFlow.steps = { ...ctx().config.steps, LEAVE: { step1: false, step2: true } }; assert.deepStrictEqual([scan(), await miss()], [0, []], 'tắt bước quản lý thì đơn thẳng tới Nhân Sự, không báo'); } finally { by.kt.active = true; }
   });
+  await test('v33.93: các đơn nghỉ liền nhau cộng lại để xét mốc dài ngày; qua cuối tuần, ngày lễ vẫn là liền; có buổi đi làm ở giữa, đơn đã từ chối, đơn theo giờ thì không', async () => {
+    const at = require('../lib/attendance'), ho = { workModel: 'OFFICE_HOURS', dept: 'Marketing' }, L = (fromDate, toDate, daysCount, o = {}) => ({ fromDate, toDate, daysCount, unit: 'DAY', status: 'PENDING', ...o }), run = (v, list, o = {}, who = ho) => at.leaveRunDays(v, list, { publicHolidays: [], ...o }, who);
+    const fri = L('2027-03-24', '2027-03-26', 3), mon = L('2027-03-29', '2027-03-31', 3), tue = L('2027-03-30', '2027-03-31', 2);
+    assert.deepStrictEqual([run(mon, [fri]), run(fri, [mon]), run(tue, [fri]), run(tue, [fri], { publicHolidays: [{ date: '2020-03-29', yearly: true }] }), run(mon, [{ ...fri, status: 'REJECTED' }]), run(mon, [{ ...fri, status: 'APPROVED' }]), run(mon, [{ ...fri, daysCount: 2, keptDays: ['2027-03-26'], status: 'APPROVED' }])], [6, 6, 2, 5, 3, 6, 3]);
+    const half = (day, h) => L(day, day, 0.5, { unit: 'HALF', half: h }); assert.deepStrictEqual([run(mon, [half('2027-03-26', 'PM')]), run(mon, [half('2027-03-26', 'AM')]), run(half('2027-03-26', 'PM'), [half('2027-03-26', 'AM'), mon]), run(mon, [L('2027-03-26', '2027-03-26', 0.25, { unit: 'HOUR' })])], [3.5, 3, 4, 3]);
+    // Siêu thị: chủ nhật có ca là ngày làm việc; ngày lễ có ca cũng vậy.
+    const st = { workModel: 'SHIFT_BASED', dept: SD }, ro = (...d) => d.map(workDate => ({ workDate, status: 'SCHEDULED' })); assert.deepStrictEqual([run(mon, [fri], { shiftRoster: ro('2027-03-28') }, st), run(mon, [fri], { shiftRoster: [] }, st), run(tue, [fri], { publicHolidays: [{ date: '2027-03-29' }], shiftRoster: ro('2027-03-29') }, st)], [3, 6, 2]);
+    // Nộp thật: đơn thứ hai thêm cấp duyệt, đơn thứ nhất giữ nguyên; xem trước báo đúng; huỷ đơn thứ nhất thì đơn nộp sau không bị cộng.
+    await api('hr', 'POST', '/attendance-flow/rules', { type: 'LONG', side: 'HO', levels: [{ usernames: ['gd'] }] });
+    const a = await leave('nv', '2027-03-24', { toDate: '2027-03-26' }), pv = (await api('nv', 'POST', '/annual-leave/preview', { typeId: 'ANNUAL', leaveType: 'ANNUAL', unit: 'DAY', fromDate: '2027-03-29', toDate: '2027-03-31' })).body.longBy; assert.deepStrictEqual(pv, { days: 3, run: 6, names: ['Nguyễn Hải Nam'] });
+    const b = await leave('nv', '2027-03-29', { toDate: '2027-03-31', approval: { runDays: 99 } }); assert.deepStrictEqual([a.approval.long, a.approval.runDays, b.approval.long, b.approval.runDays, b.daysCount], [undefined, undefined, true, 6, 3]); assert.strictEqual((await act('tp', b.id)).body.item.waitingFor, 'Nguyễn Hải Nam'); assert.strictEqual(lr(b.id).approval.runDays, 6);
+    lr(a.id).status = lr(b.id).status = 'CANCELLED'; assert.strictEqual((await leave('nv', '2027-03-29', { toDate: '2027-03-31' })).approval.long, undefined);
+  });
+  await test('v33.93: ngày lễ hằng năm tính từ năm khai; Nhân Sự chọn thêm ngày khi cấp thêm chính là mình thì không bị chặn', async () => {
+    const h = (d, list) => require('../lib/attendance').isHolidayDate(d, list), y = [{ date: '2026-05-01', yearly: true }], one = [{ date: '2027-04-16' }];
+    assert.deepStrictEqual([h('2025-05-01', y), h('2026-05-01', y), h('2027-05-01', y), h('2040-05-01', y), h('2027-05-02', y), h('2027-04-16', one), h('2028-04-16', one), h('2027-05-01', [{ yearly: true }]), h('2027-05-01', null)], [false, true, true, true, false, true, false, false, false]);
+    appData.publicHolidays = [{ date: '2026-03-23', name: 'Lễ', yearly: true }]; try { assert.strictEqual((await leave('nv', '2027-03-22', { toDate: '2027-03-24' })).daysCount, 2, 'đơn nghỉ bỏ ngày lễ hằng năm'); } finally { appData.publicHolidays = []; }
+    await api('hr', 'POST', '/attendance-flow/rules', { type: 'LONG', side: 'HO', levels: [{ usernames: ['hr'] }] }); const l = await leave('nv', '2027-04-07', { toDate: '2027-04-10' }); await act('tp', l.id);
+    const r = await act('hr', l.id, 'approve', { days: ['2027-04-07', '2027-04-08', '2027-04-09', '2027-04-10'], dayReason: 'x' }); assert.deepStrictEqual([r.status, r.body.item?.daysCount], [200, 4], r.body.error);
+  });
   console.log(`\n==== ${ok}/${ok + bad} scenario(s) passed ====`); server.close(); process.exit(bad ? 1 : 0);
 })();
