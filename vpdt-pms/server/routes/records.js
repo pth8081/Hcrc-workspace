@@ -7339,9 +7339,10 @@ async function approveOneLeave(req, itemId, body, profileList, flow, bulk) {
         if (review) {
           // Chọn thêm ngày làm đơn vượt mốc nghỉ dài ngày: đơn phải qua cấp duyệt thêm, không duyệt tắt ở đây.
           const c = flow.ctx.config, a = pendingItem.approval, who = personOf(pendingItem);
-          if (a && !a.long && a.step1 !== false && who && Number(pendingItem.daysCount) <= c.longDays && Number(review.daysCount) > c.longDays) {
-            const long = attendanceFlow.planOf(who, flow.ctx, true);
-            if (long.steps.slice(long.baseCount).some(x => x.users.length)) throw new HttpError(409, `Chọn thêm ngày thì đơn thành ${String(review.daysCount).replace('.', ',')} ngày, trên ${c.longDays} ngày phải qua cấp duyệt thêm. Vui lòng từ chối để nhân viên nộp lại đơn đủ ngày`);
+          if (a && !a.long && a.step1 !== false && who && review.daysCount > pendingItem.daysCount && (a.runDays || pendingItem.daysCount) - pendingItem.daysCount + review.daysCount > c.longDays) {
+            const long = attendanceFlow.planOf(who, flow.ctx, true), seen = new Set([freshUser.username, ...(a.log || []).map(x => x.by)]);
+            // Cấp thêm là chính người đang bấm hoặc người đã duyệt đơn này thì không cần duyệt lại.
+            if (long.steps.slice(long.baseCount).some(x => x.users.length && !x.users.some(u => seen.has(u.username)))) throw new HttpError(409, `Chọn thêm ngày thì đơn thành ${String(review.daysCount).replace('.', ',')} ngày, trên ${c.longDays} ngày phải qua cấp duyệt thêm. Vui lòng giữ số ngày cũ và để nhân viên nộp thêm đơn cho ngày còn lại, hoặc từ chối để nộp lại đơn đủ ngày`);
           }
           if (review.compHours > (pendingItem.compHours || 0)) await assertCompEnough(pendingItem, review.compHours);
           pendingItem = { ...pendingItem, ...review };

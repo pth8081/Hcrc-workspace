@@ -100,8 +100,8 @@ function planOf(person, ctx, long = false) {
 }
 
 // ----- Phiếu đang ở bước nào, người này làm được gì -----
-// daysCount: số ngày của đơn nghỉ. Trên mốc thì ghi long: đổi mốc sau này không làm đổi đường đi của đơn đã nộp.
-const newApproval = (kind, config, daysCount) => ({ ...config.steps[kind], passed: [], ...(kind === 'LEAVE' && Number(daysCount) > config.longDays ? { long: true } : {}) });
+// daysCount: số ngày của đơn nghỉ; runDays: cộng cả các đơn nghỉ liền nhau (v33.93). Trên mốc thì ghi long: đổi mốc sau này không làm đổi đường đi của đơn đã nộp.
+const newApproval = (kind, config, daysCount, runDays = daysCount) => ({ ...config.steps[kind], passed: [], ...(kind === 'LEAVE' && Number(runDays) > config.longDays ? { long: true } : {}), ...(kind === 'LEAVE' && Number(runDays) > Number(daysCount) ? { runDays } : {}) });
 const hrUsers = (ctx, except) => ctx.users.filter(u => ctx.hr(u) && u.username !== except && ctx.can(u));
 const within = (users, user) => users.some(u => u.username === user.username);
 // → { no, users } của bước quản lý đang chờ, hoặc { hr: true } khi đã tới Nhân Sự.

@@ -48,7 +48,7 @@ const EXPECTED_HEADERS = {
   carVehicleTypes: ['Tên Loại Xe', 'Là Xe Taxi', 'Biển Số Cố Định'],
   meetingRoomCatalog: ['Tên Phòng Họp Đầy Đủ', 'Tên Gọn'],
   uniformCatalog: ['Tên Mặt Hàng', 'Danh Sách Size', 'Ghi Chú'],
-  publicHolidays: ['Ngày (dd/mm/yyyy)', 'Tên Ngày Lễ'],
+  publicHolidays: ['Ngày (dd/mm/yyyy)', 'Tên Ngày Lễ', 'Hằng Năm'],
   shiftTemplates: ['Mã Ca', 'Tên Ca', 'Giờ Bắt Đầu', 'Giờ Kết Thúc', 'Giờ Bắt Đầu Buổi 2', 'Giờ Kết Thúc Buổi 2', 'Số Lần Chấm (ca gãy)', 'Phút Nghỉ', 'Ca Đêm', 'Giờ Công Chuẩn', 'Đang Dùng']
 };
 
@@ -124,7 +124,7 @@ async function runServerTests(run) {
   await run.run('[Server] publicHolidays: ngày chuẩn hoá YYYY-MM-DD (chuỗi, ô Date thật, dd/mm/yyyy), ngày sai/trùng báo lỗi', async () => {
     const buf = await buildXlsx([
       EXPECTED_HEADERS.publicHolidays,
-      ['2026-09-02', 'Quốc Khánh'],
+      ['2026-09-02', 'Quốc Khánh', 'Có'],
       [new Date(Date.UTC(2026, 3, 30)), 'Giải Phóng Miền Nam'],
       ['1/5/2026', 'Quốc Tế Lao Động'],
       ['2026-02-30', 'Ngày không tồn tại'],
@@ -133,9 +133,9 @@ async function runServerTests(run) {
     ], (sheet) => { sheet.getCell('A3').numFmt = 'yyyy-mm-dd'; });
     const { items, errors } = await parseObjectCatalogFile('publicHolidays', buf, '.xlsx');
     assert.deepStrictEqual(items, [
-      { date: '2026-09-02', name: 'Quốc Khánh' },
-      { date: '2026-04-30', name: 'Giải Phóng Miền Nam' },
-      { date: '2026-05-01', name: 'Quốc Tế Lao Động' }
+      { date: '2026-09-02', name: 'Quốc Khánh', yearly: true },
+      { date: '2026-04-30', name: 'Giải Phóng Miền Nam', yearly: false },
+      { date: '2026-05-01', name: 'Quốc Tế Lao Động', yearly: false }
     ]);
     assert.deepStrictEqual(errors.map(e => e.row).sort(), [5, 6, 7]);
     assert.ok(errors.find(e => e.row === 5).message.includes('ngày không tồn tại'));

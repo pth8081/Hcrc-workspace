@@ -150,7 +150,7 @@ const OBJECT_CATALOG_IMPORT_CONFIG = {
       { name: 'Quần Đồng Phục Nữ', sizes: ['S', 'M', 'L'], note: '' }
     ]
   },
-  // {date:'YYYY-MM-DD', name} (module-conghop.js submitHacHoliday() đã chặn trùng ngày) — matchKey 'date'.
+  // {date:'YYYY-MM-DD', name, yearly?} (module-conghop.js submitHacHoliday() đã chặn trùng ngày) — matchKey 'date'. yearly: hằng năm, năm ở date là năm bắt đầu.
   publicHolidays: {
     label: 'Ngày Lễ',
     dataKey: 'publicHolidays',
@@ -158,11 +158,12 @@ const OBJECT_CATALOG_IMPORT_CONFIG = {
     allow: (perms) => !!(perms?.admin || perms?.hrAttendanceManage), // NON_ADMIN_GATED_KEYS['publicHolidays']
     columns: [
       { header: 'Ngày (dd/mm/yyyy)', key: 'date', type: 'date', required: true, width: 20 },
-      { header: 'Tên Ngày Lễ', key: 'name', type: 'text', required: true, maxLength: 100, width: 30 }
+      { header: 'Tên Ngày Lễ', key: 'name', type: 'text', required: true, maxLength: 100, width: 30 },
+      { header: 'Hằng Năm', key: 'yearly', type: 'bool', keepIfNoColumn: true, width: 14, note: 'Có: nghỉ ngày này mọi năm, tính từ năm ghi ở cột Ngày. Không: chỉ nghỉ đúng ngày, đúng năm đó (lễ âm lịch, ngày nghỉ bổ sung).' }
     ],
     sampleRows: [
-      { date: '2027-01-01', name: 'Tết Dương Lịch' },
-      { date: '2027-04-30', name: 'Ngày Giải Phóng Miền Nam' }
+      { date: '2027-01-01', name: 'Tết Dương Lịch', yearly: true },
+      { date: '2027-04-16', name: 'Giỗ Tổ Hùng Vương', yearly: false }
     ]
   },
   // {id, shiftCode, shiftName, startTime, endTime, breakMinutes, isNightShift, standardHours, isActive}

@@ -261,7 +261,7 @@ async function deleteHacFlowRule(type, id, side) {
 function fixHacFlowMissing(i) {
   const g = hacFlowCur().data.missing[Number(i)], side = g.store ? 'STORE' : 'HO', people = g.people.map(p => p.username);
   setHacFlowTab(side);
-  if (g.source === 'LONG') { openHacFlowRule(g.ruleId ? 'LONG_DEPT' : 'LONG', side, g.ruleId || ''); return setHacFlowLevel(g.gap - 1); }
+  if (g.source === 'LONG') { setHacFlowTab('LONG'); openHacFlowRule(g.ruleId ? 'LONG_DEPT' : 'LONG', side, g.ruleId || ''); return setHacFlowLevel(g.gap - 1); }
   if (g.ruleId && !(g.source === 'TITLE' && g.self)) { openHacFlowRule(g.source === 'TITLE' ? 'TITLE' : 'PERSON', side, g.ruleId); if (g.gap) setHacFlowLevel(g.gap === 'HR' ? 'HR' : g.gap - 1); return; } // đang có dòng riêng nhưng người duyệt không còn: sửa đúng dòng đó
   if (g.self || !g.dept) return openHacFlowRule('PERSON', side, null, people);
   const row = hacFlowCur().data.config.deptRules.find(r => r.depts.includes(g.dept));

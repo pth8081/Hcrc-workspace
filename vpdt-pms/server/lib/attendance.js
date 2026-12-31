@@ -129,8 +129,9 @@ function assertNoSettledOvertime(requests, employeeCode, workDate) {
   const hit = (requests || []).find(r => r.employeeCode === employeeCode && r.status === 'SETTLED' && worksOn(r, workDate));
   if (hit) throw new HttpError(409, `Ngày này đã chốt đơn làm thêm ${hit.startTime} – ${hit.endTime} (${{ PAY: 'tính lương', SPLIT: 'tính lương và nghỉ bù', LEAVE: 'cộng phép' }[hit.settlement] || 'nghỉ bù'}). Ghi thêm "Tăng ca" sẽ tính hai lần, hãy mở lại đơn đó trước`);
 }
+// Ngày lễ khai một năm: đúng ngày đó. Ngày lễ hằng năm (yearly, v33.93): cùng ngày, tháng, từ năm ghi ở date trở đi; các năm trước giữ như cũ.
 function isHolidayDate(dateStr, publicHolidays) {
-  return (publicHolidays || []).some(h => h.date === dateStr);
+  return (publicHolidays || []).some(h => h.date === dateStr || (h.yearly === true && typeof h.date === 'string' && dateStr > h.date && dateStr.slice(4) === h.date.slice(4)));
 }
 function isWeekendDate(dateStr) {
   const d = new Date(dateStr + 'T00:00:00');
@@ -785,9 +786,10 @@ function assertNoLeaveOverlap(leaves, employeeCode, valid) {
     : hit.status === 'APPROVED' ? `Bạn đã có 1 đơn nghỉ phép ĐÃ ĐƯỢC DUYỆT (${when}) trùng khoảng ngày này — huỷ đơn cũ trước nếu muốn nộp lại` : `Bạn đã có 1 đơn nghỉ phép khác đang chờ duyệt trùng khoảng ngày này (${when})`);
 }
 // Thứ hai và chủ nhật của tuần chứa các ngày này: cần đọc ca trọn tuần để biết tuần đó đã xếp lịch chưa.
-function weekRange(fromDate, toDate) {
+// around: lấy rộng thêm bấy nhiêu tuần mỗi bên.
+function weekRange(fromDate, toDate, around = 0) {
   const move = (day, n) => { const d = new Date(`${day}T00:00:00`); d.setDate(d.getDate() + n); return localDateStr(d); }, dow = (day) => (new Date(`${day}T00:00:00`).getDay() + 6) % 7;
-  return { from: move(fromDate, -dow(fromDate)), to: move(toDate, 6 - dow(toDate)) };
+  return { from: move(fromDate, -dow(fromDate) - around * 7), to: move(toDate, 6 - dow(toDate) + around * 7) };
 }
 // Up lịch bằng file ghi ngày nghỉ bằng cách huỷ ca cũ (routes/shiftRosterImport.js): khác với ca bị huỷ tay.
 const ROSTER_OFF_NOTE = 'Nghỉ theo file lịch';
@@ -845,6 +847,23 @@ function assertValidLeaveRequest(payload, appData, person) {
   const saturdayDays = listDatesInRange(fromDate, toDate).filter(d => restCredit(d) && !isHolidayDate(d, appData?.publicHolidays));
   const compHours = leaveType === 'COMP' ? { compHours: Math.round(daysCount * (Number(appData?.attendanceHoConfig?.standardHoursPerDay) || 8) * 100) / 100 } : {};
   return { ...common, fromDate, toDate, daysCount, ...compHours, holidayDays: listDatesInRange(fromDate, toDate).filter(d => isHolidayDate(d, appData?.publicHolidays)), offDays, saturdayDays, saturdayCredits: saturdayDays.map(restCredit), saturdayDept: person?.dept || null };
+}
+
+// Tổng số ngày của đơn này và các đơn nghỉ liền nhau (chờ duyệt, đã duyệt): giữa hai đơn không có buổi làm việc nào. Dùng xét mốc nghỉ dài ngày, để chia nhỏ đơn không né được cấp duyệt thêm.
+// Đơn nghỉ theo giờ không tính. leaves: đơn của chính người này; ngày thường ở siêu thị chưa xếp ca coi là ngày làm việc.
+function leaveRunDays(v, leaves, appData, person) {
+  if (v.unit === 'HOUR') return v.daysCount;
+  const store = person?.workModel === 'SHIFT_BASED', live = new Set((appData?.shiftRoster || []).filter(r => r.status !== 'CANCELLED').map(r => r.workDate)), holiday = (d) => isHolidayDate(d, appData?.publicHolidays);
+  const rests = (from, to) => { // mọi ngày nằm giữa hai đơn đều là ngày nghỉ
+    const days = listDatesInRange(from, to).slice(1, -1); if (days.length > 14) return false; if (!days.length) return true;
+    if (!store) return days.every(d => holiday(d) || (isWeekendDate(d) && !saturdayCredit(person?.dept, d, appData?.attendanceHoConfig)));
+    const off = new Set(storeLeaveDays(days[0], days.at(-1), appData?.shiftRoster || [], appData?.publicHolidays, true).offDays); return days.every(d => !live.has(d) && (holiday(d) || isWeekendDate(d) || off.has(d)));
+  };
+  const list = [...(leaves || []).filter(l => ['PENDING', 'APPROVED'].includes(l.status) && l.unit !== 'HOUR' && !['HOURLY', 'COMP_HOURLY'].includes(l.leaveType) && l.fromDate), v].sort((a, b) => a.fromDate.localeCompare(b.fromDate) || String(a.half || '').localeCompare(String(b.half || '')));
+  // Nghỉ sáng thì chiều còn làm, nghỉ chiều thì sáng đã làm: không nối qua buổi đó.
+  const joined = (a, b) => { const end = a.toDate || a.fromDate; return end === b.fromDate ? true : a.half !== 'AM' && b.half !== 'PM' && rests(end, b.fromDate); };
+  let i = list.indexOf(v), j = i; while (i > 0 && joined(list[i - 1], list[i])) i--; while (j < list.length - 1 && joined(list[j], list[j + 1])) j++;
+  return Math.round(list.slice(i, j + 1).reduce((s, l) => s + (Number(l.daysCount) || 0), 0) * 1e4) / 1e4;
 }
 
 // Đơn này có làm đổi tiền lương không (trừ lương hoặc BHXH trả). Đơn nộp trước v33.03 không lưu ai trả lương: chỉ không lương và việc riêng bị trừ.
@@ -1272,7 +1291,7 @@ module.exports = {
   nowVN,
   WORK_MODELS, ATTENDANCE_RECORD_TYPES, LEAVE_TYPES, LEAVE_STATUSES, ROSTER_STATUSES, SWAP_STATUSES,
   resolveWorkModelForEmployeeCode, findCompletedOffboardingForProfile, isHolidayDate, assertNoSettledOvertime, isWeekendDate, localDateStr, timeStrToMinutes, minutesOfDay,
-  assertMayEditOwn, decideAbsence, absenceHasClock, leaveCovers, canReviewLeaveDays, leaveDayPlan, reviewLeaveDays, MAX_PLAN_DAYS, planText, buildPlan, plannedRecord, approvedPlans, shiftKeyOf: shiftKey, cancelPlan, explainMinutes, ROSTER_OFF_NOTE, resolveDayShift, workBlocks, manualLeavePay, leaveAffectsPay, leaveMinutes, assertNoLeaveOverlap, weekRange, assignPunches, dayParts, relMinutes, emptyClockDay, saturdayGroupOf, saturdayCredit, stampDayCredit, assertStandardDaysChange, cleanSaturdayGroups, assertSplitShifts, applyClockDay, buildExplain, explainCovers, decideExplain, absentRecord,
+  leaveRunDays, assertMayEditOwn, decideAbsence, absenceHasClock, leaveCovers, canReviewLeaveDays, leaveDayPlan, reviewLeaveDays, MAX_PLAN_DAYS, planText, buildPlan, plannedRecord, approvedPlans, shiftKeyOf: shiftKey, cancelPlan, explainMinutes, ROSTER_OFF_NOTE, resolveDayShift, workBlocks, manualLeavePay, leaveAffectsPay, leaveMinutes, assertNoLeaveOverlap, weekRange, assignPunches, dayParts, relMinutes, emptyClockDay, saturdayGroupOf, saturdayCredit, stampDayCredit, assertStandardDaysChange, cleanSaturdayGroups, assertSplitShifts, applyClockDay, buildExplain, explainCovers, decideExplain, absentRecord,
   defaultAttendanceRecord, applyClockPunch, assertValidManualAttendanceEdit, applyManualAttendanceEdit,
   computeAnnualLeaveDays, defaultLeaveBalance, ensureLeaveBalanceForYear, computeLeavePayoutInfo,
   assertValidLeaveRequest, leaveBreakdown, clockOf, isHourlyLeave, countLeaveDaysExcludingRestDays, defaultLeaveRequest,

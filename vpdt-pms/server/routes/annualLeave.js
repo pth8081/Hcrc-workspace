@@ -127,15 +127,15 @@ router.get('/form', selfOnly, wrap('/form', async (req, res) => {
 }));
 // Cho người nộp biết trước đơn này trừ bao nhiêu; cùng cách kiểm với lúc nộp thật (lib/createValidation.js).
 // Đơn trên mốc nghỉ dài ngày: tên những người duyệt thêm, để người nộp biết trước. null: đi quy trình thường.
-async function longApprovers(req, days, once) {
+async function longApprovers(req, own, days, once) {
   const ctx = flow.context(await once('flow', () => getAppDataValue(flow.CONFIG_KEY)), req.allUsers), c = ctx.config, more = c.steps.LEAVE.step1 && days > c.longDays ? flow.longLevels(req.freshUser, c).length : 0; if (!more) return null;
-  return { days: c.longDays, names: flow.planOf(req.freshUser, ctx, true).steps.slice(-more).filter(x => x.users.length).map(x => x.users.map(u => u.name || u.username).join(' hoặc ')) };
+  return { days: c.longDays, ...(days > own ? { run: days } : {}), names: flow.planOf(req.freshUser, ctx, true).steps.slice(-more).filter(x => x.users.length).map(x => x.users.map(u => u.name || u.username).join(' hoặc ')) };
 }
 // extra: các đơn khác đang điền dở (giải trình công cả tháng), tính như đã nộp trước đơn này.
 async function previewLeave(req, body, base, extra = []) {
   const once = (k, fn) => ((base.memo ||= {})[k] ||= fn()), all = (c) => once(c, () => getAllForCollection(c)), { profiles, saved, me } = base, isoDay = (d) => /^\d{4}-\d{2}-\d{2}$/.test(String(d || '')) && isDay(d), from = body?.fromDate, to = body?.unit && body.unit !== 'DAY' ? from : body?.toDate || from;
   if (!isoDay(from) || !isoDay(to)) throw new HttpError(400, 'Ngày nghỉ không hợp lệ');
-  const [hrProcesses, shiftRoster, rules, attendanceHoConfig, shiftTemplates] = await Promise.all([all('hrProcesses'), queryRoster({ employeeCodes: [me.employeeCode], ...attendance.weekRange(from, to) }), once('rules', loadRules), once('ho', () => getAppDataValue('attendanceHoConfig')), once('shifts', () => getAppDataValue('shiftTemplates'))]);
+  const [hrProcesses, shiftRoster, rules, attendanceHoConfig, shiftTemplates] = await Promise.all([all('hrProcesses'), queryRoster({ employeeCodes: [me.employeeCode], ...attendance.weekRange(from, to, 2) }), once('rules', loadRules), once('ho', () => getAppDataValue('attendanceHoConfig')), once('shifts', () => getAppDataValue('shiftTemplates'))]);
   const appData = { users: req.allUsers, employeeProfiles: profiles, hrProcesses, shiftRoster, attendanceHoConfig, shiftTemplates, publicHolidays: rules.publicHolidays, leavePolicy: rules.policy, [leaveTypes.CONFIG_KEY]: saved };
   const person = attendance.resolveWorkModelForEmployeeCode(me.employeeCode, appData), v = attendance.assertValidLeaveRequest(body, appData, person), std = Number(attendanceHoConfig?.standardHoursPerDay) || 8, sum = attendance.leaveBreakdown(v, appData, person), amount = v.unit === 'DAY' ? `${comma(v.daysCount)} ngày` : `${comma(v.hours)} giờ`;
   const allLeaves = [...await all('leaveRequests'), ...extra]; attendance.assertNoLeaveOverlap(allLeaves, me.employeeCode, v);
@@ -154,7 +154,7 @@ async function previewLeave(req, body, base, extra = []) {
     tone = { COMPANY: 'ok', NONE: 'warn', BHXH: 'info' }[v.pay];
     text = `${amount}, ${{ COMPANY: 'hưởng nguyên lương', NONE: 'không hưởng lương', BHXH: 'BHXH chi trả' }[v.pay]}. Không trừ phép năm.`;
   }
-  return { v, me, info: { tone, text, unit: v.unit, daysCount: v.daysCount, startTime: v.startTime || null, endTime: v.endTime || null, sources, leaveType: v.leaveType, typeLabel: v.typeLabel, hours: sum.hours, longBy: await longApprovers(req, v.daysCount, once), compDays: v.leaveType === 'COMP' ? Math.round(sum.hours / std * 1e4) / 1e4 : null, days: sum.list, hoursPerDay: std, before, after } };
+  return { v, me, info: { tone, text, unit: v.unit, daysCount: v.daysCount, startTime: v.startTime || null, endTime: v.endTime || null, sources, leaveType: v.leaveType, typeLabel: v.typeLabel, hours: sum.hours, longBy: await longApprovers(req, v.daysCount, attendance.leaveRunDays(v, allLeaves.filter(l => l.employeeCode === me.employeeCode), appData, person), once), compDays: v.leaveType === 'COMP' ? Math.round(sum.hours / std * 1e4) / 1e4 : null, days: sum.list, hoursPerDay: std, before, after } };
 }
 router.post('/preview', selfOnly, wrap('/preview', async (req, res) => { const late = /^\d{4}-\d{2}-\d{2}$/.test(String(req.body?.fromDate || '')) && require('../lib/attendanceBoard').backdateError(req.body.fromDate, today(), false); if (late) throw new HttpError(400, late); res.json((await previewLeave(req, req.body, await loadMine(req))).info); }));
 // Giải trình công: các ngày chọn loại nghỉ, chưa gửi. Tính lần lượt để biết cả tháng cộng lại có đủ phép, đủ giờ nghỉ bù không. Dòng không hợp lệ báo lỗi riêng.

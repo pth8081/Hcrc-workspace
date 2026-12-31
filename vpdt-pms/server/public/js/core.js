@@ -1475,7 +1475,7 @@ const CORE_FIELD_MANIFEST = {
     { id: 'hacAdjLbUsedDays', label: 'Số Ngày Đã Dùng', required: false }
   ],
   HAC_HOLIDAY: [
-    { id: 'hacHolidayDate', label: 'Ngày', required: true },
+    { id: 'hacHolidayDate', label: 'Ngày, tháng, năm', required: false }, // bắt buộc khi không tích hằng năm: syncHacHolidayForm()
     { id: 'hacHolidayName', label: 'Tên Ngày Lễ', required: true }
   ],
   HAC_SHIFT_TEMPLATE: [
@@ -6501,9 +6501,11 @@ const OBJECT_CATALOG_EXCEL_CONFIG = {
     renderFn: 'renderHacHolidayTable',
     columns: [
       { header: 'Ngày (dd/mm/yyyy)', key: 'date', type: 'date', required: true },
-      { header: 'Tên Ngày Lễ', key: 'name', type: 'text', required: true }
+      { header: 'Tên Ngày Lễ', key: 'name', type: 'text', required: true },
+      { header: 'Hằng Năm', key: 'yearly', type: 'bool' }
     ],
-    beforeMerge: (existingItem, importedItem) => ({ ...(existingItem || {}), date: existingItem?.date ?? importedItem?.date, name: importedItem?.name ?? existingItem?.name })
+    // File mẫu cũ chưa có cột Hằng Năm: giữ như đang lưu.
+    beforeMerge: (existingItem, importedItem) => { const yearly = importedItem?.yearly ?? existingItem?.yearly; return { date: existingItem?.date ?? importedItem?.date, name: importedItem?.name ?? existingItem?.name, ...(yearly ? { yearly: true } : {}) }; }
   },
   shiftTemplates: {
     label: 'Ca Làm Việc Siêu Thị',
