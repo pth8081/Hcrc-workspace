@@ -290,6 +290,8 @@ async function loadHacReportWork() {
   note.textContent = d.rows.length ? hacMore(d.rows.length, Math.min(d.rows.length, HAC_REPORT_PAGE)) : 'Không có nhân viên nào khớp.';
 }
 function exportHacReportWork() { return downloadFileFromServerGet(hacLeaveUrl('/attendance', { ...hacWorkQuery(), format: 'xlsx' }), `CongThang_${hacVal('hacRwMonth')}.xlsx`); }
+// Bảng công cả tháng kèm chi tiết từng ngày của từng người (v33.94).
+function exportHacMonthDetail() { return downloadFileFromServerGet(hacLeaveUrl('/attendance', { ...hacWorkQuery(), format: 'xlsx', detail: 1 }), `BangCongChiTiet_${hacVal('hacRwMonth')}.xlsx`); }
 
 // ----- Báo Cáo > Chi Tiết Chấm Công (v33.80): mỗi dòng một nhân viên một ngày; điện thoại hiện thành thẻ -----
 let hacDetailDepts = [], hacDetailCached = 0, hacDetailShown = null; // hacDetailShown: bộ lọc của lượt Xem gần nhất, lật trang dùng lại nó

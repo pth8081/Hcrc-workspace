@@ -31,6 +31,7 @@ const { receiveUpload } = require('./objectCatalogImport');
 const { loadPeople, toEmployee, buildRows, breathe } = require('./attendanceBoard');
 const board = require('../lib/attendanceBoard');
 const detail = require('../lib/attendanceDetail');
+const monthExcel = require('../lib/attendanceMonthExcel');
 const { listPunches, getPunchStats } = require('../lib/attendancePunchStore');
 const { buildPlaceByCode } = require('../jobs/attendanceClockSync');
 const { warnSelfEdit } = require('../lib/attendanceSelfEdit');
@@ -237,13 +238,18 @@ router.get('/report', reportOnly, exportLimiter, wrap('/report', async (req, res
   ]);
 }));
 
+// Người chỉ có quyền xem báo cáo của đơn vị: không thấy giấy tờ, và đơn ốm, thai sản chỉ hiện tên nhóm, trừ khi chính họ duyệt đơn đó. Mỗi đơn chỉ xét quyền một lần.
+async function leaveSight(req) {
+  if (canManage(req.freshUser)) return { view: null, sees: () => true };
+  const view = { users: req.allUsers, employeeProfiles: await readPeople(req), [flow.CONFIG_KEY]: await getAppDataValue(flow.CONFIG_KEY) }, ctx = flow.context(view[flow.CONFIG_KEY], view.users), seen = new Map();
+  return { view, sees: (l) => { if (!seen.has(l.id)) seen.set(l.id, canViewLeaveRequest(req.freshUser, l, view, ctx)); return seen.get(l.id); } };
+}
 const REQUEST_STATUS = { PENDING: 'Chờ duyệt', APPROVED: 'Đã duyệt', REJECTED: 'Từ chối', CANCELLED: 'Đã huỷ' };
 router.get('/requests', reportOnly, exportLimiter, wrap('/requests', async (req, res) => {
   const from = String(req.query.from || ''), to = String(req.query.to || '');
   if (!isDay(from) || !isDay(to) || to < from) throw new HttpError(400, 'Khoảng ngày không hợp lệ');
   if ((Date.parse(to) - Date.parse(from)) / 86400000 > 366) throw new HttpError(400, 'Chọn tối đa một năm mỗi lần xem');
-  // Người chỉ có quyền xem báo cáo của đơn vị: không thấy giấy tờ, và đơn ốm, thai sản chỉ hiện tên nhóm, trừ khi chính họ duyệt đơn đó.
-  const view = canManage(req.freshUser) ? null : { users: req.allUsers, employeeProfiles: await readPeople(req), [flow.CONFIG_KEY]: await getAppDataValue(flow.CONFIG_KEY) }, ctx = view && flow.context(view[flow.CONFIG_KEY], view.users), seen = new Map(), sees = (l) => { if (!view) return true; if (!seen.has(l.id)) seen.set(l.id, canViewLeaveRequest(req.freshUser, l, view, ctx)); return seen.get(l.id); }; // mỗi đơn chỉ xét quyền một lần
+  const { view, sees } = await leaveSight(req);
   const health = (l) => ['SICK', 'MATERNITY'].includes(l.leaveType) && !sees(l), typeOk = (l, t) => !t || (t === 'HEALTH' ? ['SICK', 'MATERNITY'].includes(l.leaveType) : !health(l) && [l.typeId, l.leaveType].includes(t));
   const { staff, depts } = await loadScope(req, req.query.left === '1'), people = new Map(staff.map(e => [e.code, e])), type = String(req.query.type || ''), status = String(req.query.status || '');
   const rows = (await getAllForCollection('leaveRequests')).filter(l => people.has(l.employeeCode) && l.fromDate <= to && (l.toDate || l.fromDate) >= from && typeOk(l, type) && (!status || l.status === status))
@@ -283,9 +289,10 @@ const WORK_COLUMNS = [['Mã NV', 'code'], ['Họ Tên', 'name', 28], ['Đơn V�
 router.get('/attendance', reportOnly, exportLimiter, wrap('/attendance', async (req, res) => {
   const month = String(req.query.month || ''), from = `${month}-01`;
   if (!isDay(from)) throw new HttpError(400, 'Tháng không hợp lệ');
-  const to = attendance.localDateStr(new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)), { staff, depts } = await loadScope(req, false, leftDuring(from, to));
-  const [board, extra] = staff.length ? await Promise.all([buildRows(staff, from, to), queryOvertime({ from, to, statuses: ['SETTLED'], allowMissing: true })]) : [{ rows: [] }, []];
-  const own = byPerson(board.rows), hoursOf = extra.reduce((m, r) => m.set(r.employeeCode, (m.get(r.employeeCode) || 0) + (r.result?.hours || 0)), new Map());
+  const to = attendance.localDateStr(new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)), { staff, depts, all } = await loadScope(req, false, leftDuring(from, to)), full = req.query.format === 'xlsx' && req.query.detail === '1'; // full: Excel chi tiết, mỗi người đủ mọi ngày trong tháng
+  if (full && staff.length * 31 > MAX_EXPORT) throw new HttpError(400, `Có ${staff.length.toLocaleString('vi-VN')} nhân viên, quá nhiều cho một file. Vui lòng chọn từng đơn vị`);
+  const [board, extra] = staff.length ? await Promise.all([buildRows(staff, from, to, full ? { gentle: true, everyDay: true } : {}), queryOvertime({ from, to, statuses: ['SETTLED'], allowMissing: true })]) : [{ rows: [] }, []];
+  const own = byPerson(board.rows.filter(r => !r.blank)), hoursOf = extra.reduce((m, r) => m.set(r.employeeCode, (m.get(r.employeeCode) || 0) + (r.result?.hours || 0)), new Map());
   const rows = staff.filter(e => !e.gone || e.left || own.has(e.code)).map(e => {
     const list = own.get(e.code) || [], n = (f) => list.filter(f).length, days = (k) => leave.round1(list.reduce((t, r) => t + (r.off?.[k] || 0), 0)), work = list.filter(r => r.in || r.out);
     return {
@@ -293,6 +300,18 @@ router.get('/attendance', reportOnly, exportLimiter, wrap('/attendance', async (
       annual: days('ANNUAL'), comp: days('COMP'), paid: days('PAID'), sick: days('SICK'), unpaid: days('UNPAID'), trip: n(r => r.status === 'TRIP' && r.statusText === 'Công tác'), overtime: overtime.round2(hoursOf.get(e.code) || 0), need: n(r => r.result === 'NEED')
     };
   }).sort((a, b) => a.dept.localeCompare(b.dept, 'vi') || a.code.localeCompare(b.code));
+  if (full) {
+    const { sees } = await leaveSight(req), std = Number(board.hoConfig?.standardHoursPerDay) || 8, daysOf = byPerson(board.rows), byDay = new Map(), wanted = new Set(rows.map(r => r.code));
+    for (const r of extra) { const k = `${r.employeeCode}|${r.workDate}`; byDay.set(k, (byDay.get(k) || 0) + (r.result?.hours || 0)); }
+    const leavesOf = byPerson((await getAllForCollection('leaveRequests')).filter(l => wanted.has(l.employeeCode) && ['PENDING', 'APPROVED'].includes(l.status) && l.fromDate <= to && (l.toDate || l.fromDate) >= from));
+    const people = []; for (const r of rows) {
+      const mine = leavesOf.get(r.code) || [], days = (daysOf.get(r.code) || []).map(d => monthExcel.dayView(d, { leaves: mine.filter(l => attendance.leaveCovers(l, d.workDate)), std, overtime: byDay.get(`${r.code}|${d.workDate}`) || 0, sees, left: isDay(r.left) ? r.left : '' }));
+      people.push({ code: r.code, name: r.name, dept: r.dept, totals: { ...r, compHours: overtime.round2(days.reduce((s, d) => s + d.compHours, 0)) }, days }); if (people.length % 50 === 0) await breathe();
+    }
+    const scope = `Đơn vị: ${req.query.dept ? String(req.query.dept) : all ? 'Toàn công ty' : req.freshUser.dept}${req.query.q ? `. Lọc nhân viên: ${String(req.query.q).slice(0, 60)}` : ''}`;
+    log(req, 'ATTENDANCE_MONTH_EXPORT', month, `Xuất bảng công chi tiết tháng ${month.slice(5)}/${month.slice(0, 4)}: ${people.length} nhân viên. ${scope}`);
+    return monthExcel.streamMonth(res, { month, scope, people });
+  }
   if (req.query.format === 'xlsx') return sendXlsx(res, `CongThang_${month}`, [{ sheetName: 'CongThang', columns: WORK_COLUMNS, rows: rows.map(r => ({ ...r, left: isDay(r.left) ? vn(r.left) : r.left })) }]);
   res.json({ month, rows, depts });
 }));
