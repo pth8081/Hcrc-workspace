@@ -215,6 +215,7 @@ async function partB() {
   const app = express();
   app.use(express.json());
   app.use('/api/records', recordRoutes);
+  app.use('/api/create', require('../routes/create'));
   const server = http.createServer(app);
   const port = await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', () => resolve(server.address().port)); });
   const base = `http://127.0.0.1:${port}`;
@@ -228,6 +229,16 @@ async function partB() {
   }
 
   try {
+    // v33.75: liên kết ứng viên chỉ do máy chủ ghi, không nhận từ trình duyệt hay file.
+    await test('Không giả được liên kết ứng viên qua nhập Excel hoặc tạo tay; tạo từ ứng viên thì máy chủ tự tra và chỉ nối một lần', async () => {
+      const f = (name) => ({ fullName: name, employeePosType: 'HO', employeeDept: 'Phòng Kế Toán', employeeJobTitle: 'Nhân viên Kế Toán', phone: '0988888880', startDate: '2026-11-20', candidate: { source: 'FORM', id: 555 } }), n0 = STORE.hrProcesses.length;
+      const r = await call('hr1', 'POST', '/api/records/hrProcesses/apply-create-import', { items: [{ fullName: 'Giả Một', action: 'add', fields: f('Giả Một') }] }); assert.strictEqual(r.status, 200); assert.strictEqual(STORE.hrProcesses.length, n0 + 1, JSON.stringify(r.json));
+      for (const [k, pt] of ['ONBOARDING', ' ONBOARDING '].entries()) { const c = await call('hr1', 'POST', '/api/create/hrProcesses', { ...f(`Giả Tay ${k}`), processType: pt }); assert.strictEqual(c.status, 200, JSON.stringify(c.json)); }
+      assert.ok(STORE.hrProcesses.every(p => p.candidate === undefined && p.candidateRef === undefined));
+      STORE.recruitmentReferrals = [{ id: 71, jobId: 5, jobTitle: 'Kế toán', candidateName: 'Ứng Viên Thật', candidatePhone: '0988888870', status: 'HIRED' }]; const body = (name) => ({ ...f(name), processType: 'ONBOARDING', candidateRef: { source: 'REFERRAL', id: 71, code: 'GIA' } }), hr = USERS.find(u => u.username === 'hr1');
+      assert.strictEqual((await call('hr1', 'POST', '/api/create/hrProcesses', body('Thật Một'))).status, 403); hr.perms = { ...hr.perms, internalRecruitmentCreate: true };
+      const ok = await call('hr1', 'POST', '/api/create/hrProcesses', body('Thật Một')); assert.strictEqual(ok.status, 200, JSON.stringify(ok.json)); assert.deepStrictEqual(ok.json.item.candidate, { source: 'REFERRAL', id: 71, code: 'GT-71', jobId: 5, jobTitle: 'Kế toán' }); assert.strictEqual((await call('hr1', 'POST', '/api/create/hrProcesses', body('Thật Hai'))).status, 409);
+    });
     await test('apply-create-import: người không có quyền hrOnboardingManage bị chặn 403', async () => {
       const r = await call('emp1', 'POST', '/api/records/hrProcesses/apply-create-import', {
         items: [{ fullName: 'X', action: 'add', fields: { fullName: 'X', employeePosType: 'HO', employeeDept: 'Phòng Kế Toán', employeeJobTitle: 'Nhân viên Kế Toán', phone: '01', startDate: '2026-01-01' } }]

@@ -2235,6 +2235,28 @@ router.post('/trainingRegistrations/:id/approve-cancel', (req, res) =>
   withTrainingRegAction(req, res, 'approve-cancel', recordActions.approveCancelTrainingRegistration));
 router.post('/trainingRegistrations/:id/reject-cancel', (req, res) =>
   withTrainingRegAction(req, res, 'reject-cancel', recordActions.rejectCancelTrainingRegistration));
+// Loại học viên đăng ký nhầm khỏi lớp (v33.75). Cùng khoá lớp với tự đăng ký và thêm hàng loạt.
+router.post('/trainingRegistrations/:id/remove', async (req, res) => {
+  const itemId = Number(req.params.id);
+  if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
+  try {
+    const { freshUser } = await getFreshUser(req);
+    const found = (await getAllForCollection('trainingRegistrations')).find(r => r.id === itemId);
+    if (!found) throw new HttpError(404, 'Không tìm thấy đăng ký');
+    const out = await withAppLock(`training_registration:${found.classId}`, async () => {
+      const item = await withLockedRecordForCollection('trainingRegistrations', itemId, (it) => recordActions.removeTrainingRegistration(req.body, freshUser, it));
+      const cls = (await getAllForCollection('trainingClasses')).find(c => c.id === item.classId);
+      // Danh sách chỉ còn đúng người này thì giữ nguyên: danh sách rỗng nghĩa là mở cho mọi người. Người bị loại vẫn bị chặn theo removed.block.
+      if (!item.removed.block || !cls || !(cls.inviteList || []).some(u => u !== item.creator) || !cls.inviteList.includes(item.creator)) return { item };
+      const updated = await withLockedRecordForCollection('trainingClasses', cls.id, (c) => { const left = (c.inviteList || []).filter(u => u !== item.creator); if (left.length) c.inviteList = left; return c; });
+      return { item, cls: updated };
+    });
+    notifyUsers([out.item.creator], 'TRAINING', 'Bạn được đưa ra khỏi lớp học', `Lớp ${out.item.className || out.item.classCode || ''}. Lý do: ${out.item.removed.reason}. Người thực hiện: ${freshUser.name || freshUser.username}.`, '/tab/internal').catch(e => console.error('⛔ [Đào Tạo] Không gửi được thông báo loại khỏi lớp:', e.message));
+    res.json({ ok: true, ...out });
+  } catch (err) {
+    handleError(res, `trainingRegistrations/${req.params.id}/remove`, err);
+  }
+});
 
 // Đợt 9 — đánh dấu đã xem 1 tài liệu giáo trình bắt buộc (lớp ONLINE) — cần đọc kèm trainingClasses để
 // biết cls.documentIds (danh sách tài liệu bắt buộc thật sự của lớp), không dùng chung được
@@ -2384,7 +2406,8 @@ router.post('/trainingClasses/:id/bulk-register', async (req, res) => {
       if (!cls) throw new HttpError(404, 'Không tìm thấy lớp học');
       const existingRegs = await getAllForCollection('trainingRegistrations');
       const { added, skipped } = recordActions.bulkRegisterTrainingClass(req.body, freshUser, cls, existingRegs, users);
-      const inserted = [];
+      const inviteList = recordActions.inviteListAfterRoster(cls, existingRegs, added, req.body?.restrict === true);
+      const inserted = [], updatedCls = inviteList ? await withLockedRecordForCollection('trainingClasses', classId, (c) => { c.inviteList = inviteList; return c; }) : null;
       for (let i = 0; i < added.length; i++) {
         inserted.push(await insertRecord('trainingRegistrations', { ...added[i], id: Date.now() + i }));
       }
@@ -2404,7 +2427,7 @@ router.post('/trainingClasses/:id/bulk-register', async (req, res) => {
           }
         }
       }
-      return { added: inserted, skipped };
+      return { added: inserted, skipped, ...(updatedCls && { cls: updatedCls }) };
     });
     res.json({ ok: true, ...result });
   } catch (err) {
@@ -2654,16 +2677,17 @@ router.post('/trainingClasses/:classId/submissions/:submissionId/grade-essay', a
       // mới. Tra `tests` sau khi đã khoá đọc được đúng bản ghi nộp bài, dùng ĐÚNG sub.testId.
       const tests = await getAllForCollection('trainingTests');
 
+      const regs = await getAllForCollection('trainingRegistrations'); let reg = null;
       const updatedSubmission = await withLockedRecordForCollection('trainingTestSubmissions', submissionId, (sub) => {
         if (sub.classId !== classId) throw new HttpError(404, 'Bài làm này không thuộc lớp học đang thao tác');
         const test = tests.find(t => t.id === sub.testId);
         if (!test) throw new HttpError(404, 'Không tìm thấy bài test tương ứng với bài làm này (đề có thể đã bị xoá)');
-        return recordActions.gradeTrainingTestEssayAnswers(freshUser, sub, test, cls, req.body?.essayGrades);
+        const graded = recordActions.gradeTrainingTestEssayAnswers(freshUser, sub, test, cls, req.body?.essayGrades);
+        // Không còn đăng ký thì không lưu điểm (v33.75): bài vẫn chờ chấm, học viên được thêm lại thì chấm tiếp được.
+        reg = regs.find(r => r.classId === classId && r.creator === sub.username && r.result !== 'CANCELLED');
+        if (!reg) throw new HttpError(409, 'Học viên này không còn trong lớp nên chưa chấm được. Nếu cần chấm, hãy thêm lại học viên vào lớp trước.');
+        return graded;
       });
-
-      const regs = await getAllForCollection('trainingRegistrations');
-      const reg = regs.find(r => r.classId === classId && r.creator === updatedSubmission.username && r.result !== 'CANCELLED');
-      if (!reg) throw new HttpError(404, 'Không tìm thấy đăng ký tương ứng để ghi kết quả cuối cùng');
       const updatedReg = await withLockedRecordForCollection('trainingRegistrations', reg.id, (item) =>
         recordActions.applyAutoGradedTestResult(item, updatedSubmission, { gradedByEssay: { username: freshUser.username, name: freshUser.name } }));
 

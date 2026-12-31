@@ -17,6 +17,7 @@ const recordActions = require('../lib/recordActions');
 const { createOnboardingProcessRecord } = require('../lib/hrProcessOnboardingCreate');
 const { hasModuleAccessServer, MODULE_ACCESS_GATED_COLLECTIONS, canAccessItPriceApprovalModuleServer } = require('../lib/recordViewScope');
 const { MODULE_CONFIGS: WORKFLOW_MODULE_CONFIGS, findMissingApproverStep } = require('../lib/workflowEngine');
+const { HttpError } = require('../lib/httpErrors');
 const { insertSystemLog } = require('../lib/systemLogStore');
 const { notifyUsers } = require('../lib/notifications');
 const { getShelfEffectiveUserFromReq } = require('../lib/shelfStockEdit');
@@ -253,12 +254,16 @@ router.post('/:module', async (req, res) => {
     // employeeProfiles DRAFT đều nằm trong hàm đó (copy nguyên vẹn từ khối inline cũ từng ở đây, xem
     // lịch sử git nếu cần đối chiếu), KHÔNG đi qua đường chung bên dưới nữa. OFFBOARDING vẫn đi qua
     // đường chung như cũ (không có pre-reservation/hook riêng nào), không đổi gì.
-    if (moduleKey === 'hrProcesses' && req.body?.processType === 'ONBOARDING') {
+    if (moduleKey === 'hrProcesses' && String(req.body?.processType || '').trim() === 'ONBOARDING') {
       try {
-        const record = await createOnboardingProcessRecord(req.body, freshUser, appData);
+        const { candidateRef, ...body } = req.body;
+        if (!candidateRef) return res.json({ ok: true, item: await createOnboardingProcessRecord(body, freshUser, appData) });
+        // Tạo từ hồ sơ ứng viên (v33.75): người tạo phải xem được ứng viên.
+        if (!recordActions.canManageRecruitment(freshUser) || !hasModuleAccessServer(freshUser, 'internalRecruitmentManage')) throw new CreateError(403, 'Bạn không có quyền quản lý ứng viên nên không liên kết được với hồ sơ ứng viên. Bấm Bỏ liên kết rồi tạo lại.');
+        const record = await require('../lib/recruitOnboarding').withCandidate(candidateRef, (candidate) => createOnboardingProcessRecord(body, freshUser, appData, candidate));
         return res.json({ ok: true, item: record });
       } catch (err) {
-        if (err instanceof CreateError) return res.status(err.status).json({ error: err.message });
+        if (err instanceof CreateError || err instanceof HttpError) return res.status(err.status).json({ error: err.message });
         console.error('POST /api/create/hrProcesses (ONBOARDING) lỗi:', err.stack || err.message);
         return res.status(500).json({ error: 'Không thể tạo hồ sơ' });
       }

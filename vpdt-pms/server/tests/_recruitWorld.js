@@ -13,13 +13,13 @@ module.exports = async function world(users) {
   stub('lib/systemLogStore', { insertSystemLog: async (l) => { w.logs.push(l); } });
   stub('lib/uploadedFiles', { getFileUrlOwners: async (l) => new Map(l.filter(x => w.owners[x]).map(x => [x, w.owners[x]])), recordUploadedFile: async () => {} });
   stub('lib/uploadRateLimiter', (q, r, n) => n());
-  stub('lib/recordActions', { canManageRecruitment: (u) => !!(u.perms?.admin || u.perms?.internalRecruitmentCreate) });
+  stub('lib/recordActions', { canCreateHrProcess: (u) => !!u.perms?.hrOnboardingManage, canManageRecruitment: (u) => !!(u.perms?.admin || u.perms?.internalRecruitmentCreate) });
   stub('lib/recordViewScope', { hasModuleAccessServer: (u, k) => u.perms?.moduleAccess?.[k] !== false });
   w.referrals = []; w.unlinked = []; const copy = (x) => JSON.parse(JSON.stringify(x));
   stub('lib/recordStore', {
     withAppLock: (k, fn) => { const run = (w.locks?.[k] || Promise.resolve()).then(fn); (w.locks ||= {})[k] = run.catch(() => {}); return run; },
-    getAllForCollection: async () => copy(w.referrals), collectRecordFileUrls: (x) => new Set(JSON.stringify(x).match(/\/uploads\/[\w.-]+/g) || []), unlinkUnreferencedUploads: async (s) => { const l = [...s]; w.unlinked.push(...l.filter(f => !JSON.stringify(w.referrals).includes(f))); return { removed: l, kept: l.filter(f => JSON.stringify(w.referrals).includes(f)) }; },
-    withLockedRecordForCollection: async (c, id, fn) => { if (w.failReferral) throw new Error('lỗi ghi giả lập'); const i = w.referrals.findIndex(x => x.id === id); w.referrals[i] = copy(await fn(copy(w.referrals[i]))); return copy(w.referrals[i]); }
+    getAllForCollection: async (c) => copy(c === 'recruitmentReferrals' || !c ? w.referrals : (w.rec?.[c] || [])), collectRecordFileUrls: (x) => new Set(JSON.stringify(x).match(/\/uploads\/[\w.-]+/g) || []), unlinkUnreferencedUploads: async (s) => { const l = [...s]; w.unlinked.push(...l.filter(f => !JSON.stringify(w.referrals).includes(f))); return { removed: l, kept: l.filter(f => JSON.stringify(w.referrals).includes(f)) }; },
+    withLockedRecordForCollection: async (c, id, fn) => { if (c === 'hrProcesses') { const l = w.rec.hrProcesses, i = l.findIndex(x => x.id === id); if (i < 0) throw new Error('không có dòng'); l[i] = copy(await fn(copy(l[i]))); return copy(l[i]); } if (w.failReferral) throw new Error('lỗi ghi giả lập'); const i = w.referrals.findIndex(x => x.id === id); w.referrals[i] = copy(await fn(copy(w.referrals[i]))); return copy(w.referrals[i]); }
   });
   stub('lib/auth', { requireAuth: (req, res, next) => { const h = req.get('x-user'), u = h ? users.find(x => x.username === h) : w.user; if (!u) return res.status(401).json({ error: 'Chưa đăng nhập' }); req.freshUser = u; next(); }, blockIfMustChangePassword: (q, r, n) => n() });
   const express = require('express'), app = express(); app.use(express.json({ limit: '5mb' })); app.set('trust proxy', 1);

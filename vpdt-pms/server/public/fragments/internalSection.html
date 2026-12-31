@@ -216,7 +216,7 @@
           <div class="overflow-x-auto">
             <table class="w-full border-collapse border text-xs bg-white">
               <thead><tr class="bg-gray-100 text-left text-gray-700">
-                <th class="border p-2">Mã & Tên Lớp</th><th class="border p-2">Loại</th><th class="border p-2">Thời Gian Bắt Đầu</th><th class="border p-2">Đăng Ký</th><th class="border p-2 text-center min-w-[160px]">Thao Tác</th>
+                <th class="border p-2">Tên Lớp</th><th class="border p-2">Loại</th><th class="border p-2">Thời Gian Bắt Đầu</th><th class="border p-2">Đăng Ký</th><th class="border p-2 text-center min-w-[160px]">Thao Tác</th>
               </tr></thead>
               <tbody id="trainingClassesTableBody"></tbody>
             </table>
@@ -1032,7 +1032,7 @@
 
     <!-- Modal ghi nhận kết quả học viên (chỉ người tạo lớp/Admin thấy nút mở) -->
     <div id="trainingResultsModal" class="hidden fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-      <div class="bg-white rounded-lg shadow-xl max-w-2xl w-full max-h-[85vh] overflow-y-auto">
+      <div class="bg-white rounded-lg shadow-xl max-w-4xl w-full max-h-[85vh] overflow-y-auto">
         <div class="p-4 border-b flex justify-between items-center sticky top-0 bg-white">
           <h3 id="trainingResultsModalTitle" class="font-bold text-gray-800">Kết quả lớp học</h3>
           <div class="flex items-center gap-3">
@@ -1041,10 +1041,11 @@
           </div>
         </div>
         <div class="p-4">
-          <table class="w-full border-collapse border text-xs">
+          <div id="trainingResultsSummary"></div>
+          <div class="overflow-x-auto"><table class="w-full border-collapse border text-xs">
             <thead><tr class="bg-gray-100 text-left"><th class="border p-2">Học Viên</th><th class="border p-2">Đăng Ký Lúc</th><th class="border p-2">Trạng Thái</th><th class="border p-2">Kết Quả</th><th class="border p-2">Điểm</th><th class="border p-2 text-center">Thao Tác</th></tr></thead>
             <tbody id="trainingResultsModalBody"></tbody>
-          </table>
+          </table></div>
         </div>
       </div>
     </div>
@@ -1092,6 +1093,10 @@
             <label class="block font-semibold text-gray-600 mb-1 text-xs">Danh sách tạm (<span id="trRosterStagedCount">0</span> người) — bấm Xác Nhận Thêm bên dưới mới thật sự lưu</label>
             <div id="trRosterStagedList" class="border rounded p-2 min-h-[3rem] flex flex-wrap gap-1.5"></div>
           </div>
+          <label class="flex gap-2 items-start border border-teal-200 bg-teal-50 rounded-lg p-3 text-sm">
+            <input id="trRosterRestrict" type="checkbox" class="mt-1">
+            <span><b class="block">Chỉ người trong danh sách mới được đăng ký lớp này</b><span id="trRosterRestrictNote"></span></span>
+          </label>
           <div class="flex justify-end gap-2 pt-2 border-t">
             <button type="button" data-op="closeTrainingRosterModal" class="px-4 py-2 rounded text-xs font-bold text-gray-600 hover:bg-gray-100">Đóng</button>
             <button type="button" data-op="confirmTrainingRosterAdd" class="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded text-xs font-bold">✅ Xác Nhận Thêm Vào Lớp</button>

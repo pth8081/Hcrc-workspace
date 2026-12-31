@@ -29,11 +29,11 @@ const rcrMsgHTML = () => (rcr.msg ? `<p role="${rcr.msg.ok ? 'status' : 'alert'}
 function renderRcr() {
   if (!canManageRecruitmentLocal(currentUser)) return;
   if (!rcr || rcr.user !== currentUser.username) rcr = rcrNew(); // đổi tài khoản thì bỏ dữ liệu cũ
-  drawRcrTabs(); loadRcrSummary(); const me = rcr; return loadRcrTab(true).finally(() => rcrWarm(me));
+  drawRcrTabs(); loadRcrSummary(); loadRcrOnboarding(); const me = rcr; return loadRcrTab(true).finally(() => rcrWarm(me));
 }
 function drawRcrTabs() {
   const s = rcr.sum, refs = (DB.recruitmentReferrals || []).filter(r => r.status === 'NEW' && !r.stop).length, n = (x) => (x ? ` (${x})` : '');
-  const tabs = [['REF', `Ứng Viên Giới Thiệu${n(refs)}`], ['APP', `Ứng Viên Tự Ứng Tuyển${n(s?.newApps)}`], ['FORM', 'Form Tuyển Dụng'], ['REQ', `Yêu Cầu Của Ứng Viên${n(s?.openRequests)}`]]; if (s?.canLog) tabs.push(['LOG', 'Nhật Ký Xác Nhận']);
+  const tabs = [['REF', `Ứng Viên Giới Thiệu${n(refs)}`], ['APP', `Ứng Viên Tự Ứng Tuyển${n(s?.newApps)}`], ['FORM', 'Form Tuyển Dụng'], ['REQ', `Yêu Cầu Của Ứng Viên${n(s?.openRequests)}`]]; if (s?.canLog) tabs.push(['LOG', 'Nhật Ký Xác Nhận']); tabs.push(['REPORT', 'Báo Cáo']);
   rcrEl('rcrTabs').innerHTML = tabs.map(([k, t]) => `<button type="button" data-op="setRcrTab" data-arg0="${k}" aria-current="${k === rcr.tab ? 'true' : 'false'}" class="px-1 pb-2 text-sm font-semibold whitespace-nowrap border-b-4 ${k === rcr.tab ? 'border-amber-700 text-amber-800' : 'border-transparent text-gray-600 hover:text-gray-900'}">${t}</button>`).join('') + `<span id="rcrFresh" role="status" class="text-sm text-gray-600 pb-2">${rcrFreshHTML()}</span>`;
   rcrEl(rcr.tab === 'REF' ? 'rcrBody' : 'rcrReferralErase').innerHTML = ''; // khung bị ẩn vẫn còn ô tích xác minh sẽ bị đọc nhầm
   rcrEl('rcrReferralBox').classList.toggle('hidden', rcr.tab !== 'REF'); rcrEl('rcrBody').classList.toggle('hidden', rcr.tab === 'REF');
@@ -41,19 +41,22 @@ function drawRcrTabs() {
 async function loadRcrSummary() { const me = rcr; try { const s = await rcrApi('/summary'); if (rcr !== me) return; me.sum = s; if (me.tab === 'LOG' && !s.canLog) me.tab = 'REF'; drawRcrTabs(); } catch { /* tab đang mở tự báo lỗi */ } }
 function rcrLeaveOk() { return !(rcr.form?.dirty || rcr.edit?.dirty) || confirm(`${rcr.form?.dirty ? 'Form' : 'Văn bản'} đang sửa chưa lưu. Bỏ các thay đổi này?`); }
 function setRcrTab(tab) { if (tab === rcr.tab && !rcr.form && !rcr.edit) return loadRcrTab(); if (!rcrLeaveOk()) return; clearTimeout(rcr.timer); rcr.tab = tab; rcr.form = null; rcr.open = null; rcr.req = null; rcr.sms = null; rcr.card = null; rcr.edit = null; rcr.msg = null; drawRcrTabs(); return loadRcrTab(true); }
-const RCR_DRAW = { APP: () => drawRcrApps(), FORM: () => (rcr.form ? drawRcrBuilder() : drawRcrForms()), REQ: () => drawRcrRequests(), LOG: () => drawRcrLog() };
+const RCR_DRAW = { APP: () => drawRcrApps(), FORM: () => (rcr.form ? drawRcrBuilder() : drawRcrForms()), REQ: () => drawRcrRequests(), LOG: () => drawRcrLog(), REPORT: () => drawRcrReport() };
 const drawRcr = () => RCR_DRAW[rcr.tab]?.();
 // Tải từng tab. Trả { sig, apply }: sig để biết dữ liệu có đổi không, apply đưa vào rcr.
 const RCR_GET = {
   APP: ['/applications', (me, d) => { me.apps = d.rows; me.capped = d.capped; }], FORM: ['/forms', (me, d) => { me.forms = d.rows; me.base = d.baseFields; me.policy = d.policy; me.requirePolicy = d.requirePolicy; me.canLog = d.canLog; }],
-  REQ: ['/requests', (me, d) => { me.reqs = d; }], LIST: ['/consents', (me, d) => { me.log = d; }], DOC: ['/policies', (me, d) => { me.policies = d; }]
+  REQ: ['/requests', (me, d) => { me.reqs = d; }], LIST: ['/consents', (me, d) => { me.log = d; }], DOC: ['/policies', (me, d) => { me.policies = d; }],
+  REPORT: ['/report', (me, d) => { me.report = d; }]
 };
-const rcrKey = (me) => (me.tab === 'LOG' ? me.logTab : me.tab), rcrHas = (me, key) => !!({ APP: me.apps, FORM: me.forms, REQ: me.reqs, LIST: me.log, DOC: me.policies })[key];
+const rcrKey = (me) => (me.tab === 'LOG' ? me.logTab : me.tab), rcrHas = (me, key) => !!({ APP: me.apps, FORM: me.forms, REQ: me.reqs, LIST: me.log, DOC: me.policies, REPORT: me.report })[key];
+// Tab có bộ lọc gửi lên máy chủ.
+const rcrQuery = (key) => (key === 'LIST' ? rcrLogQuery() : key === 'REPORT' ? rcrRepQuery() : '');
 // Lượt tải sẵn đang chạy thì dùng chung, trừ khi vừa có thao tác ghi (mut) làm dữ liệu đó cũ đi.
 function rcrGet(me, key, share) {
   const f = me.flight[key]; if (share && f?.mut === me.mut) return f.p;
   const it = { mut: me.mut }; me.flight[key] = it;
-  it.p = rcrApi(RCR_GET[key][0] + (key === 'LIST' ? `?${rcrLogQuery()}` : '')).then(d => ({ sig: JSON.stringify(d), d })).finally(() => { if (me.flight[key] === it) delete me.flight[key]; });
+  it.p = rcrApi(RCR_GET[key][0] + (rcrQuery(key) && `?${rcrQuery(key)}`)).then(d => ({ sig: JSON.stringify(d), d })).finally(() => { if (me.flight[key] === it) delete me.flight[key]; });
   return it.p;
 }
 const rcrPut = (me, key, got) => { RCR_GET[key][1](me, got.d); me.sig[key] = got.sig; };
@@ -64,17 +67,17 @@ const rcrFreshHTML = () => (rcr.fresh === 'BUSY' ? 'Đang cập nhật…' : rcr
 // quick = true (bấm sang tab, mở lại màn): đã có dữ liệu lần trước thì hiện ngay rồi cập nhật ngầm (v33.70). Không có quick: tải lại rồi vẽ, như nút Làm Mới.
 async function loadRcrTab(quick) {
   if (rcr.tab === 'REF') { ++rcr.seq; return rcrFresh(''); }
-  const me = rcr, seq = ++me.seq, key = rcrKey(me), body = rcrEl('rcrBody'), old = quick === true && rcrHas(me, key), query = rcrLogQuery();
+  const me = rcr, seq = ++me.seq, key = rcrKey(me), body = rcrEl('rcrBody'), old = quick === true && rcrHas(me, key), query = rcrQuery(key);
   if (old) { if (!me.form && !me.edit) drawRcr(); } else if (!body.firstChild || !rcrHas(me, key)) body.innerHTML = '<p class="p-6 text-gray-600">Đang tải…</p>';
   rcrFresh(old ? 'BUSY' : ''); body.setAttribute('aria-busy', 'true');
   try {
     let got, mut; do { await Promise.race([Promise.allSettled([...me.saves]), new Promise(r => setTimeout(r, 4000))]); mut = me.mut; got = await rcrGet(me, key, quick === true); if (seq !== me.seq || rcr !== me) return; } while (mut !== me.mut); // đợi phần đang lưu, tối đa 4 giây; lưu chen giữa thì tải lại, không để số cũ đè lên
-    if (key === 'LIST' && query !== rcrLogQuery()) return rcrFresh(''); // đang đổi bộ lọc: lượt lọc sẽ tự tải
+    if (query !== rcrQuery(key)) return rcrFresh(''); // đang đổi bộ lọc: lượt lọc sẽ tự tải
     const same = old && me.sig[key] === got.sig; if (old && !same && rcrBusy()) return rcrFresh('NEW');
     rcrPut(me, key, got); rcrFresh(''); if (!same && !(me.tab === 'FORM' && me.form)) drawRcr();
   } catch (err) {
     if (seq !== me.seq || rcr !== me) return; rcrFresh('');
-    if (err.status === 403) Object.assign(me, { apps: null, forms: null, reqs: null, log: null, policies: null }); // mất quyền thì bỏ cả dữ liệu đã tải
+    if (err.status === 403) Object.assign(me, { apps: null, forms: null, reqs: null, log: null, policies: null, report: null, onb: null }); // mất quyền thì bỏ cả dữ liệu đã tải
     else if (old) return rcrSay(false, `Đang xem dữ liệu lần trước, chưa cập nhật được: ${err.message}`);
     body.innerHTML = `<div class="border border-red-200 bg-red-50 text-red-800 rounded p-4"><p class="font-semibold">${rcrH(err.message)}</p><button type="button" data-op="loadRcrTab" class="${RCR_BTN} mt-3">Tải lại</button></div>`;
   } finally { if (seq === me.seq) body.removeAttribute('aria-busy'); }
@@ -125,8 +128,8 @@ const rcrCvLink = (a) => (a.cv ? `<a href="${rcrH(a.cv.url)}" target="_blank" re
 function drawRcrDetail() {
   const box = rcrEl('rcrDetail'), a = rcr.apps?.find(x => x.id === rcr.open); if (!box) return; if (!a) { box.innerHTML = ''; return; }
   const onb = hasModuleAccess(currentUser, 'hrLifecycle') && hasModuleAccess(currentUser, 'hrLifecycleList');
-  box.innerHTML = `<section class="bg-white border border-teal-300 rounded-lg p-4 text-sm" aria-label="Hồ sơ ${rcrH(a.code)}"><div class="flex flex-wrap items-start justify-between gap-3"><h3 class="font-bold text-base">${rcrH(a.name)}, ${rcrH(a.code)}</h3><div class="flex flex-wrap gap-2"><button type="button" data-op="printRcrApp" data-arg0="${a.id}" class="${RCR_BTN}">In hồ sơ</button>${onb ? `<button type="button" data-op="rcrToOnboarding" data-arg0="${a.id}" class="${RCR_BTN}">Chuyển sang Onboarding</button>` : ''}<button type="button" data-op="askRcrErase" data-arg0="${a.id}" class="${RCR_BTN}">Xoá theo yêu cầu ứng viên</button><button type="button" data-op="openRcrApp" data-arg0="${a.id}" class="${RCR_BTN}">Đóng</button></div></div>
-  <dl class="grid gap-x-6 gap-y-3 mt-3 sm:grid-cols-2 lg:grid-cols-4">${a.cv ? rcrPair('CV', rcrCvLink(a)) : ''}${rcrFacts(a).map(([k, v]) => rcrPair(k, rcrH(v))).join('')}</dl>${a.log?.length ? `<h4 class="font-bold mt-4">Lịch sử xử lý</h4><ul class="mt-1 space-y-1">${[...a.log].reverse().map(l => `<li><span class="text-gray-600">${rcrAt(l.at)}</span> ${rcrH(l.text || `${l.byName}: ${RCR_STATUS[l.to]?.[0] || l.to}${l.note ? `. ${l.note}` : ''}`)}</li>`).join('')}</ul>` : ''}<div id="rcrEraseBox"></div></section>`;
+  box.innerHTML = `<section class="bg-white border border-teal-300 rounded-lg p-4 text-sm" aria-label="Hồ sơ ${rcrH(a.code)}"><div class="flex flex-wrap items-start justify-between gap-3"><h3 class="font-bold text-base">${rcrH(a.name)}, ${rcrH(a.code)}</h3><div class="flex flex-wrap gap-2"><button type="button" data-op="printRcrApp" data-arg0="${a.id}" class="${RCR_BTN}">In hồ sơ</button>${onb && !rcr.onb?.links[`FORM:${a.id}`] ? `<button type="button" data-op="rcrToOnboarding" data-arg0="${a.id}" class="${RCR_BTN}">Chuyển sang Onboarding</button>` : ''}<button type="button" data-op="askRcrErase" data-arg0="${a.id}" class="${RCR_BTN}">Xoá theo yêu cầu ứng viên</button><button type="button" data-op="openRcrApp" data-arg0="${a.id}" class="${RCR_BTN}">Đóng</button></div></div>
+  <dl class="grid gap-x-6 gap-y-3 mt-3 sm:grid-cols-2 lg:grid-cols-4">${a.cv ? rcrPair('CV', rcrCvLink(a)) : ''}${rcrFacts(a).map(([k, v]) => rcrPair(k, rcrH(v))).join('')}</dl>${a.log?.length ? `<h4 class="font-bold mt-4">Lịch sử xử lý</h4><ul class="mt-1 space-y-1">${[...a.log].reverse().map(l => `<li><span class="text-gray-600">${rcrAt(l.at)}</span> ${rcrH(l.text || `${l.byName}: ${RCR_STATUS[l.to]?.[0] || l.to}${l.note ? `. ${l.note}` : ''}`)}</li>`).join('')}</ul>` : ''}${rcrOnboardHTML('FORM', a.id, a.status === 'HIRED', false)}<div id="rcrEraseBox"></div></section>`;
 }
 // Ứng viên gọi điện nhờ xoá: phải xác minh đủ ba mục, giống khi ứng viên mất mã.
 const rcrChecks = (a) => (a.source === 'REFERRAL' ? [`Đọc đúng họ tên: ${a.name}`, `Biết mình được giới thiệu vị trí: ${a.position}`, 'Người nghe xác nhận muốn thực hiện yêu cầu này'] : a.mode === 'cv' ? ['Đọc đúng họ tên và nơi làm gần nhất ghi trong CV', `Đúng vị trí và khu vực: ${a.answers.position}, ${a.answers.area}`, 'Người nghe xác nhận muốn thực hiện yêu cầu này'] : [a.answers.birthday ? `Đọc đúng ngày sinh: ${rcrDay(a.answers.birthday)}` : 'Đọc đúng họ tên đã khai', `Đọc đúng vị trí và khu vực: ${a.answers.position}, ${a.answers.area}`, 'Người nghe xác nhận muốn thực hiện yêu cầu này']);
@@ -161,10 +164,9 @@ function rcrShowSlip(title, sub, sections) {
   rcrEl('viewModalContent').innerHTML = `<div class="approval-slip"><div class="as-content"><div class="as-header"><div class="as-title">${rcrH(title)}</div><div>${rcrH(sub)}</div></div>${sections.map(([t, rows]) => `<div class="as-section-title" data-style="margin-top:12px;">${rcrH(t)}</div><table class="as-field-table"><tbody>${rows.map(row).join('')}</tbody></table>`).join('')}<div class="as-footer-note">In từ hệ thống HCRC Workspace.</div></div></div>`; rcrEl('viewDocModal').classList.remove('hidden');
 }
 function printRcrApp(id) { const a = rcr.apps.find(x => x.id === id); rcrShowSlip('Hồ sơ ứng tuyển', `${a.name}, ${a.code}`, [['Thông tin ứng viên', [['Họ và tên', a.name], ...rcrFacts(a), ...(a.cv ? [['File CV', a.cv.name]] : [])]], ['Xử lý', [['Form', a.formName], ['Trạng thái', RCR_STATUS[a.status][0]], ['Ghi chú', a.note]]]]); }
-async function rcrToOnboarding(id) {
-  const a = rcr.apps.find(x => x.id === id), v = a.answers; await switchTab('hrLifecycle'); if (typeof showHrCreateForm !== 'function') return; setHrLifecycleView('LIST'); if (rcrEl('btnHrpCreateOnboarding')?.classList.contains('hidden')) return alert('Bạn chưa có quyền tạo Onboarding. Vui lòng nhờ Nhân Sự tạo từ hồ sơ này.');
-  await showHrCreateForm('ONBOARDING'); const set = { hrpOnbFullName: a.name, hrpOnbPhone: a.phone, hrpOnbEmail: v.email, hrpOnbAddress: v.address, hrpOnbGender: v.gender, hrpOnbDateOfBirth: v.birthday }; for (const [k, x] of Object.entries(set)) if (x && rcrEl(k)) rcrEl(k).value = x;
-  if (rcrEl('hrpOnbNote')) rcrEl('hrpOnbNote').value = `Ứng viên tự ứng tuyển, mã hồ sơ ${a.code}, vị trí ${v.position}`; if (v.birthday) rcrEl('hrpOnbExtraPanel')?.classList.remove('hidden'); rcrEl('hrpOnbFullName').scrollIntoView({ block: 'center' });
+function rcrToOnboarding(id) {
+  const a = rcr.apps.find(x => x.id === id), v = a.answers;
+  return rcrOpenOnboarding({ source: 'FORM', id, name: a.name, phone: a.phone, note: `hồ sơ ${a.code}, vị trí ${v.position}` }, { hrpOnbFullName: a.name, hrpOnbPhone: a.phone, hrpOnbEmail: v.email, hrpOnbAddress: v.address, hrpOnbGender: v.gender, hrpOnbDateOfBirth: v.birthday, hrpOnbNote: `Ứng viên tự ứng tuyển, mã hồ sơ ${a.code}, vị trí ${v.position}` }, !!v.birthday);
 }
 
 // ===== Form tuyển dụng: danh sách =====

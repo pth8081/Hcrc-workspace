@@ -28,7 +28,8 @@ const { lastLeaveDay } = require('./hrMovement');
 // payload: req.body gốc (hoặc 1 object tương đương dựng từ 1 dòng Excel) — HÀM NÀY MUTATE payload.employeeCode
 // nếu để trống (giống hệt hành vi cũ ở routes/create.js), nên caller không nên tái sử dụng object này cho
 // việc khác sau khi gọi. freshUser/appData: lấy từ req.freshUser / await getAllAppData() như route gốc.
-async function createOnboardingProcessRecord(payload, freshUser, appData) {
+// candidate: ứng viên tuyển dụng do máy chủ tra ra (lib/recruitOnboarding.js); trường cùng tên trong payload luôn bị bỏ (hrProcesses.extraValidate).
+async function createOnboardingProcessRecord(payload, freshUser, appData, candidate = null) {
   const config = CREATE_MODULE_CONFIGS.hrProcesses;
   const trashedItems = await getTrashItems(config.dbKey);
 
@@ -244,6 +245,7 @@ async function createOnboardingProcessRecord(payload, freshUser, appData) {
     const builderFn = async (hrList) => {
       const rec = validateAndPrepareCreate('hrProcesses', payload, freshUser, hrList, freshAppData, trashedItems);
       await assertPayloadFileUrlsOwnedByUser(rec, freshUser);
+      if (candidate) rec.candidate = candidate;
       return rec;
     };
     record = config.getLockKey

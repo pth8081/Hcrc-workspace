@@ -3739,6 +3739,11 @@ const CREATE_MODULE_CONFIGS = {
       if (inviteList.length && !inviteList.includes(user.username) && !user.perms?.admin) {
         throw new CreateError(403, 'Lớp học này giới hạn theo danh sách mời — bạn không có trong danh sách');
       }
+      if (require('./recordActions').isBlockedFromTrainingClass(collection, classId, user.username)) {
+        throw new CreateError(403, 'Quản lý đào tạo đã đưa bạn ra khỏi lớp này. Vui lòng liên hệ bộ phận Đào tạo nếu cần học lại.');
+      }
+      delete payload.removed;
+      const kept = require('./recordActions').keptFailedResult(collection, cls, user.username);
       // Chốt lại theo đúng dữ liệu lớp học tại thời điểm đăng ký (snapshot) — không tin tên/mã lớp
       // client tự gửi.
       payload.className = cls.title;
@@ -3766,6 +3771,7 @@ const CREATE_MODULE_CONFIGS = {
       // (POST /api/records/trainingClasses/:id/start-test).
       payload.testStartedAt = null;
       payload.testStartedAtVN = null;
+      Object.assign(payload, kept);
     }
   },
   // Lộ trình thăng tiến (Đợt 7) — GỒM NHIỀU CẤP BẬC TUẦN TỰ (payload.stages, thứ tự trong mảng CHÍNH LÀ
@@ -4368,6 +4374,7 @@ const CREATE_MODULE_CONFIGS = {
       const processType = String(payload.processType || '').trim();
       if (!['ONBOARDING', 'OFFBOARDING'].includes(processType)) throw new CreateError(400, 'Loại quy trình không hợp lệ');
       payload.processType = processType;
+      delete payload.candidate; delete payload.candidateRef; // liên kết ứng viên chỉ do máy chủ ghi (v33.75)
       // LỖI ĐÃ VÁ (11/2026, rà soát bảo mật chuyên sâu): nhánh `!user.perms?.admin &&` ở đây còn SÓT lại
       // từ đợt bỏ admin bypass nhóm Nhân Sự — canCreateHrProcess() (lib/recordActions.js) đã được vá
       // đúng (không còn admin bypass) và dùng ở luồng Nhập Excel hàng loạt (routes/hrProcessImport.js,
@@ -5459,10 +5466,11 @@ function normalizeInviteList(rawList) {
     if (!username || seen.has(username)) continue;
     seen.add(username);
     out.push(username);
-    if (out.length >= 500) break;
+    if (out.length >= INVITE_LIST_MAX) break;
   }
   return out;
 }
+const INVITE_LIST_MAX = 5000;
 
 // Chuẩn hoá + kiểm tra các field của 1 dòng Kế Hoạch Đào Tạo (trainingPlans, Đợt 5) — dùng CHUNG cho cả
 // TẠO (extraValidate ở trên) LẪN SỬA (editTrainingPlan(), lib/recordActions.js), cùng lý do tách riêng
@@ -5921,7 +5929,7 @@ module.exports = {
   assertSimpleArrayCatalogNotBlindlyEmptied,
   sanitizeUniformItems,
   BUDGET_TYPE_OPTIONS, BUDGET_FIELD_TYPES, sanitizeBudgetLines, getBudgetTemplateCustomFields, sanitizeBudgetCustomFields,
-  resolveTrainingInstructorUsername, normalizeInviteList,
+  resolveTrainingInstructorUsername, normalizeInviteList, INVITE_LIST_MAX,
   resolveOperationPersonInChargeUsername,
   canManageOperationRecord,
   normalizeTrainingCourseFields,

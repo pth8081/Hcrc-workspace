@@ -13,7 +13,7 @@ const docPublish = require('./docPublish');
 const { HttpError } = require('./httpErrors');
 const esign = require('./esign');
 const { applyPaymentLimit, limitInstallmentsForStart } = require('./paymentRules');
-const { scopeAllows, OFFICE_SUBTYPE_TO_PERM_FLAG, normalizeReportEntryPayload, buildEffectiveContractApprovalWorkflowServer, sanitizeUniformItems, sanitizeBudgetLines, getBudgetTemplateCustomFields, sanitizeBudgetCustomFields, resolveTrainingInstructorUsername, normalizeInviteList, normalizeTrainingCourseFields, normalizeTrainingTestFields, assertTrainingTestGradingStructureUnchanged, normalizeTrainingPlanFields, normalizeOnboardingPathFields, normalizeCareerPathFields, normalizeRecruitmentJobFields, isValidYoutubeUrl, extractYoutubeVideoIdForThumbnail, buildEffectiveSubmissionWorkflowServer, resolveApprovalLevelRule, normalizeSubmissionCoreFields, validateRequiredCustomData, assertUploadedFileUrl, assertUploadedFileUrlList, canManageOperationRecord, HR_ONBOARDING_STAGES, HR_OFFBOARDING_STAGES, normalizeBudgetLineCoreFields, canCreateInternalPostType, prepareExtraApprovalSelectionForCreate, normalizeInternalPostContent, normalizeInternalPostMedia, isInternalPostImageAttachmentUrl, normalizeMeetingMinutesContent, resolveOperationPersonInChargeUsername, validateItPriceCoreFields, validateAndPrepareCreate, CREATE_MODULE_CONFIGS } = require('./createValidation');
+const { scopeAllows, OFFICE_SUBTYPE_TO_PERM_FLAG, normalizeReportEntryPayload, buildEffectiveContractApprovalWorkflowServer, sanitizeUniformItems, sanitizeBudgetLines, getBudgetTemplateCustomFields, sanitizeBudgetCustomFields, resolveTrainingInstructorUsername, normalizeInviteList, INVITE_LIST_MAX, normalizeTrainingCourseFields, normalizeTrainingTestFields, assertTrainingTestGradingStructureUnchanged, normalizeTrainingPlanFields, normalizeOnboardingPathFields, normalizeCareerPathFields, normalizeRecruitmentJobFields, isValidYoutubeUrl, extractYoutubeVideoIdForThumbnail, buildEffectiveSubmissionWorkflowServer, resolveApprovalLevelRule, normalizeSubmissionCoreFields, validateRequiredCustomData, assertUploadedFileUrl, assertUploadedFileUrlList, canManageOperationRecord, HR_ONBOARDING_STAGES, HR_OFFBOARDING_STAGES, normalizeBudgetLineCoreFields, canCreateInternalPostType, prepareExtraApprovalSelectionForCreate, normalizeInternalPostContent, normalizeInternalPostMedia, isInternalPostImageAttachmentUrl, normalizeMeetingMinutesContent, resolveOperationPersonInChargeUsername, validateItPriceCoreFields, validateAndPrepareCreate, CREATE_MODULE_CONFIGS } = require('./createValidation');
 const { validateRegistrationItems: validateVppRegItems, calcItemsTotal: calcVppItemsTotal, resolveVppDeptBudget, computeEligibleUnregisteredUsers: computeVppEligibleUnregisteredUsers, fillMissingPrices, vppPeriodNotStarted, missingPriceError } = require('./vppCatalog');
 const { pastStartError } = require('./bookingTime');
 const { sanitizePriceFileItems, sanitizeColumnLabels } = require('./priceFileParser');
@@ -5858,6 +5858,31 @@ function approveCancelTrainingRegistration(payload, user, reg) {
   reg.pendingCancellation = null;
   return esign.put(reg, user, 'Duyệt huỷ đăng ký lớp', reg.resultAt);
 }
+// Người quản lý đào tạo đưa học viên đăng ký nhầm ra khỏi lớp (v33.75). Người đã hoàn thành thì không loại; kết quả cũ (nếu trượt) giữ lại trong removed.
+// block: không cho tự đăng ký lại lớp này; quản lý vẫn thêm lại được bằng Thêm Học Viên.
+function removeTrainingRegistration(payload, user, reg) {
+  if (!canManageTraining(user)) throw new HttpError(403, 'Bạn không có quyền loại học viên khỏi lớp');
+  assertNotSelfInTrainingAction(user, reg.creator, 'loại khỏi lớp');
+  if (reg.result === 'CANCELLED') throw new HttpError(409, 'Học viên này không còn trong lớp, vui lòng tải lại');
+  if (reg.result === 'PASSED') throw new HttpError(409, 'Học viên đã hoàn thành lớp này nên không loại được');
+  const reason = String(payload?.reason || '').trim().slice(0, 500);
+  if (!reason) throw new HttpError(400, 'Vui lòng nhập lý do');
+  const at = nowVN();
+  reg.removed = { reason, block: payload?.block === true, by: user.username, byName: user.name, at, prevResult: reg.result, prevScore: reg.score ?? null };
+  Object.assign(reg, { result: 'CANCELLED', resultBy: user.username, resultByName: user.name, resultAt: at, pendingCancellation: null });
+  return reg;
+}
+// Lần đăng ký gần nhất của người này ở lớp bị loại kèm "không đăng ký lại".
+function isBlockedFromTrainingClass(regs, classId, username) {
+  const last = (regs || []).filter(r => r.classId === classId && r.creator === username).reduce((a, b) => (!a || b.id > a.id ? b : a), null);
+  return last?.result === 'CANCELLED' && last.removed?.block === true;
+}
+// Lớp có bài test chỉ thi một lần. Người đã thi trượt, bị loại rồi vào lại thì giữ kết quả trượt, không để kẹt ở "Đang học".
+function keptFailedResult(regs, cls, username) {
+  if (cls.testId == null) return {};
+  const last = (regs || []).filter(r => r.classId === cls.id && r.creator === username).reduce((a, b) => (!a || b.id > a.id ? b : a), null), was = last?.result === 'CANCELLED' && last.removed;
+  return was && was.prevResult === 'FAILED' ? { result: 'FAILED', score: was.prevScore ?? null, resultBy: was.by, resultByName: was.byName, resultAt: was.at } : {};
+}
 // 11/2026: đã bỏ `!user.perms?.admin &&` — admin phải có đúng trainingManage mới từ chối được.
 function assertCanDecideCancelTraining(user, reg) { if (!user.perms?.trainingManage) throw new HttpError(403, 'Bạn không có quyền xử lý yêu cầu huỷ đăng ký lớp học'); assertNotSelfInTrainingAction(user, reg.creator, 'xử lý yêu cầu huỷ đăng ký'); }
 function rejectCancelTrainingRegistration(payload, user, reg) {
@@ -6079,14 +6104,30 @@ function bulkRegisterTrainingClass(payload, user, cls, existingRegs, users) {
       skipped.push({ username, name: targetUser.name, reason: 'CAPACITY_FULL' });
       continue;
     }
+    // Quản lý đào tạo đã loại và không cho đăng ký lại thì giảng viên không thêm lại được.
+    if (!canManageTraining(user) && isBlockedFromTrainingClass(existingRegs, cls.id, username)) {
+      skipped.push({ username, name: targetUser.name, reason: 'REMOVED' });
+      continue;
+    }
     activeCount++;
     added.push({
       classId: cls.id, className: cls.title, classCode: cls.code, category: cls.category, classCreator: cls.creator,
       result: 'REGISTERED', score: null, resultNote: '', resultBy: null, resultByName: null, resultAt: null,
-      creator: targetUser.username, creatorName: targetUser.name, dept: targetUser.dept
+      creator: targetUser.username, creatorName: targetUser.name, dept: targetUser.dept, ...keptFailedResult(existingRegs, cls, username)
     });
   }
   return { added, skipped };
+}
+// Danh sách được đăng ký sau khi thêm học viên (v33.75): restrict = khoá lớp theo danh sách. Lớp đã có danh sách thì người vừa thêm luôn vào danh sách.
+// Trả null khi không phải đổi gì.
+function inviteListAfterRoster(cls, existingRegs, added, restrict) {
+  const cur = Array.isArray(cls.inviteList) ? cls.inviteList : [];
+  if (!cur.length && !restrict) return null;
+  const inClass = (existingRegs || []).filter(r => r.classId === cls.id && r.result !== 'CANCELLED').map(r => r.creator);
+  const next = [...new Set([...cur, ...(restrict ? inClass : []), ...added.map(r => r.creator)])];
+  if (restrict && !next.length) throw new HttpError(400, 'Lớp chưa có học viên nào nên chưa giới hạn theo danh sách được');
+  if (next.length > INVITE_LIST_MAX) throw new HttpError(400, `Danh sách được đăng ký tối đa ${INVITE_LIST_MAX} người`);
+  return next.length === cur.length ? null : next;
 }
 
 // Tự động "Phân Công" Lộ Trình Tân Binh ngay khi 1 học viên được ghi danh vào 1 trainingClasses (12/2026,
@@ -6231,6 +6272,9 @@ function editTrainingClass(payload, user, cls, tests, users, courses, existingRe
     cls.instructor = instructorUser ? instructorUser.name : (payload.instructor ? String(payload.instructor).trim() : '');
   }
   if (payload.inviteList !== undefined) {
+    // inviteListBase: danh sách lúc mở form. Người khác vừa đổi (vd khoá lớp ở Thêm Học Viên) thì không ghi đè, tránh lớp bị mở lại (v33.75).
+    const key = (l) => [...normalizeInviteList(l)].sort().join('\n');
+    if (payload.inviteListBase !== undefined && key(payload.inviteListBase) !== key(cls.inviteList)) throw new HttpError(409, 'Danh sách mời của lớp vừa được người khác thay đổi. Vui lòng bấm Làm Mới rồi sửa lại.');
     cls.inviteList = normalizeInviteList(payload.inviteList);
   }
   return cls;
@@ -10461,7 +10505,7 @@ module.exports = {
   mergeReportPeriod, mergeReportPeriodByTasks, updateReportCompilation, publishReportPeriod, unpublishReportPeriod,
   mergeReportPeriodPdf, publishReportPeriodPdf, unpublishReportPeriodPdf,
   canManageTraining, canManageTrainingClass, cancelTrainingRegistration, approveCancelTrainingRegistration,
-  rejectCancelTrainingRegistration, markTrainingDocumentViewed, setTrainingRegistrationResult, confirmCareerPathForEmployee,
+  rejectCancelTrainingRegistration, removeTrainingRegistration, isBlockedFromTrainingClass, keptFailedResult, inviteListAfterRoster, markTrainingDocumentViewed, setTrainingRegistrationResult, confirmCareerPathForEmployee,
   assertCanRevokeCareerPathConfirmation, editCareerPath,
   isTrainingVideoProgressComplete, isTrainingPdfProgressComplete, computeTrainingDocumentProgressUpdate,
   bulkRegisterTrainingClass, autoAssignOnboardingProgressForClassRegistration, editTrainingClass, startOfflineTrainingClass, endOfflineTrainingClass, editTrainingPlan,

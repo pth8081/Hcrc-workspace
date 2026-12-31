@@ -421,6 +421,16 @@ function onHrpOnbPlannedContractTypeChange() {
   if (type === 'INDEFINITE') document.getElementById('hrpOnbPlannedContractEndDate').value = '';
 }
 
+// Ứng viên mà form Onboarding đang tạo từ đó (v33.75), mở từ màn Quản Lý Ứng Viên.
+let hrpOnbCandidate = null;
+function setHrpOnbCandidate(c) {
+  hrpOnbCandidate = c ? { ...c, user: currentUser?.username } : null; const box = document.getElementById('hrpOnbCandidate'); if (!box) return;
+  box.classList.toggle('hidden', !c);
+  box.innerHTML = c ? `<span><b>Từ ứng viên:</b> ${escapeHtml(c.name)}, ${escapeHtml(c.note)}. Thông tin đã khai được điền sẵn.</span><button type="button" data-op="clearHrpOnbCandidate" class="border border-gray-300 rounded px-3 py-1 bg-white font-semibold">Bỏ liên kết</button>` : '';
+}
+
+function clearHrpOnbCandidate() { setHrpOnbCandidate(null); }
+
 async function submitHrpOnboarding(e) {
   e.preventDefault();
   const posType = document.getElementById('hrpOnbPosType').value;
@@ -482,10 +492,14 @@ async function submitHrpOnboarding(e) {
   // nút NGAY TỪ LÚC bắt đầu gửi tới khi có kết quả (thành công/lỗi đều mở lại ở `finally`) — chặn đứng
   // nguồn double-submit phổ biến nhất, bổ sung cho chặn trùng phía server (createOnboardingProcessRecord()).
   if (!hrpConfirmStartDate(payload.startDate)) return;
+  // Form còn liên kết ứng viên cũ mà đã gõ sang người khác thì hỏi lại, tránh nối nhầm.
+  const from = hrpOnbCandidate, plain = (v) => String(v || '').trim().toLowerCase().replace(/\s+/g, ' '), digits = (v) => String(v || '').replace(/\D/g, '').replace(/^84/, '0');
+  if (from && (plain(from.name) !== plain(payload.fullName) || !digits(from.phone).includes(digits(payload.phone))) && !confirm(`Họ tên hoặc số điện thoại khác với ứng viên đang liên kết: ${from.name}, ${from.phone}.\n\nVẫn liên kết Onboarding này với ứng viên đó? Bấm Huỷ để quay lại, rồi bấm Bỏ liên kết nếu đây là người khác.`)) return;
   const submitBtn = document.getElementById('btnSubmitHrpOnboarding');
   if (submitBtn) submitBtn.disabled = true;
   let newItem;
   try {
+    if (hrpOnbCandidate?.user === currentUser.username) payload.candidateRef = { source: hrpOnbCandidate.source, id: hrpOnbCandidate.id };
     const result = await callCreateAction('hrProcesses', payload);
     newItem = result.item;
   } catch (err) {
@@ -509,7 +523,7 @@ async function submitHrpOnboarding(e) {
 function resetHrpOnboardingForm() {
   const formEl = document.getElementById('hrpOnboardingForm');
   if (!formEl) return;
-  formEl.reset();
+  formEl.reset(); setHrpOnbCandidate(null);
   document.getElementById('hrpOnbPosType').value = 'HO';
   document.getElementById('hrpOnbDirectManagerUsername').value = '';
   document.getElementById('hrpOnbExtraPanel')?.classList.add('hidden');
