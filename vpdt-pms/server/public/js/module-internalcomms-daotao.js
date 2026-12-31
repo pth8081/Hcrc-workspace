@@ -681,7 +681,7 @@ function renderTrainingDashboardMonthSection() {
   const monthFrom = readMonthFromDateInput('tdPlanMonthFrom') || curMonth;
   const monthTo = readMonthFromDateInput('tdPlanMonthTo') || curMonth;
   const data = computeTrainingPlanDashboard(monthFrom > monthTo ? { monthFrom: monthTo, monthTo: monthFrom } : { monthFrom, monthTo });
-  const fmtHours = (h) => (Math.round(h * 10) / 10).toLocaleString('vi-VN');
+  const fmtHours = (h) => (Math.round(h * 100) / 100).toLocaleString('vi-VN');
   cardsEl.innerHTML = `
     <div class="grid grid-cols-2 md:grid-cols-3 gap-3 text-center">
       <div class="bg-white border border-emerald-200 rounded p-3"><div class="text-xs text-gray-600">Số Lớp (Thực Tế/Kế Hoạch)</div><div class="font-bold text-lg text-emerald-800">${data.totalActualClasses}/${data.totalPlannedClasses}</div></div>
@@ -1503,8 +1503,13 @@ function openTrainingHoursModal() {
 }
 function closeTrainingHoursModal() {
   if (document.getElementById('trainingHoursBox').inert || (changedTrainingHours().length && !confirm('Số giờ vừa nhập chưa lưu. Đóng và bỏ các số này?'))) return;
-  trainingHoursEdits = null; document.getElementById('trainingHoursModal').classList.add('hidden');
+  hideTrainingHoursModal();
 }
+function hideTrainingHoursModal() {
+  trainingHoursEdits = null; document.getElementById('trainingHoursModal').classList.add('hidden');
+  [...document.querySelectorAll('[data-op="openTrainingHoursModal"]')].find(b => b.offsetParent)?.focus();
+}
+document.addEventListener('keydown', (e) => { const m = document.getElementById('trainingHoursModal'); if (e.key === 'Escape' && m && !m.classList.contains('hidden')) closeTrainingHoursModal(); });
 function changedTrainingHours() {
   return [...(trainingHoursEdits || [])].filter(([id, v]) => v.trim() !== fmtTrainingHoursInput(DB.trainingClasses.find(c => c.id === id)?.actualHours));
 }
@@ -1528,7 +1533,9 @@ async function saveTrainingHours() {
     const r = await callRecordAction('trainingClasses', 'all', 'actual-hours', { items: changed.map(([id, v]) => ({ id, actualHours: parseTrainingHours(v) })) });
     r.items.forEach(x => { const c = DB.trainingClasses.find(y => y.id === x.id); if (c) c.actualHours = x.actualHours; });
     logSystemAction('INTERNAL', 'EDIT_TRAINING_CLASS', `Khai giờ học thực tế cho ${r.items.length} lớp online`, 'SUCCESS');
-    trainingHoursEdits = null; document.getElementById('trainingHoursModal').classList.add('hidden'); renderTrainingLms(); alert(`✅ Đã lưu giờ học thực tế cho ${r.items.length} lớp.`);
+    renderTrainingLms(); const left = changed.length - r.items.length;
+    if (left) { drawTrainingHoursRows(); msg.textContent = `Đã lưu ${r.items.length} lớp, còn ${left} lớp chưa lưu được. Bấm Lưu để thử lại; vẫn không được thì lớp có thể đã bị xoá.`; return; }
+    hideTrainingHoursModal(); alert(`✅ Đã lưu giờ học thực tế cho ${r.items.length} lớp.`);
   } catch (err) { msg.textContent = `Chưa lưu được: ${err.message}`; } finally { box.inert = false; }
 }
 function trainingClassDurationHours(cls) {
@@ -1898,7 +1905,7 @@ function exportTrainingPlanDashboardExcel() {
       dept: plan.targetDept || '', audience: plan.audience || '',
       plannedClasses: plan.plannedClasses || 0, actualClasses: stats.actualClasses,
       plannedTrainees: plan.plannedTrainees || 0, actualTrainees: stats.actualTrainees,
-      plannedHours: plan.plannedHours || 0, actualHours: Math.round(stats.actualHours * 10) / 10,
+      plannedHours: plan.plannedHours || 0, actualHours: Math.round(stats.actualHours * 100) / 100,
       pct: getTrainingPlanCompletionPct(plan) ?? '',
       // Fallback cho kế hoạch cũ chưa từng lưu theo khuôn mới — xem openEditTrainingPlan().
       actualTrainingDateFrom: plan.actualTrainingDateFrom || plan.actualTrainingDate || '',
@@ -2072,7 +2079,7 @@ function computeTrainingReportFull(year) {
   });
   const instructorRows = [...byInstructorMonth.values()].sort((a, b) => a.instructor.localeCompare(b.instructor) || a.month - b.month)
     .map(r => ({
-      instructor: r.instructor, hours: Math.round([...r.classes].reduce((s, c) => s + trainingClassDurationHours(c), 0) * 10) / 10, month: r.month,
+      instructor: r.instructor, hours: Math.round([...r.classes].reduce((s, c) => s + trainingClassDurationHours(c), 0) * 100) / 100, month: r.month,
       days: [...r.days].sort((a, b) => a - b).join(','),
       rating: r.ratingCount ? Math.round((r.ratingSum / r.ratingCount) * 100) / 100 : '',
       participants: r.participants

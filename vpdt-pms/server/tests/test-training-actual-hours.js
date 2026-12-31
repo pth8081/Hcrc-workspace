@@ -22,8 +22,8 @@ const cls = (o) => ({ id: 1, title: 'Lớp', category: 'Kỹ năng', mode: 'ONLI
   await run.run('Khai nhiều lớp: chỉ Quản lý đào tạo; một lớp sai thì không ghi lớp nào', async () => {
     const all = [cls(), cls({ id: 2, title: 'Lớp hai', status: 'CLOSED' }), cls({ id: 3, title: 'Tại lớp', mode: 'OFFLINE' })], b = (...items) => ({ items });
     assertEqual([...H.readHoursBatch(b({ id: 1, actualHours: 1.5 }, { id: 2, actualHours: '2,25' }), QL, all)].join('|'), '1,1.5|2,2.25');
-    assert(fail(() => H.readHoursBatch(b({ id: 1, actualHours: 1 }), GV, all)).startsWith('403')); assert(fail(() => H.readHoursBatch(b({ id: 9, actualHours: 1 }), QL, all)).startsWith('404')); assert(fail(() => H.readHoursBatch(b({ id: 3, actualHours: 1 }), QL, all)).includes('Offline')); assert(fail(() => H.readHoursBatch(b({ id: 1, actualHours: 1 }, { id: 2, actualHours: '' }), QL, all)).includes('Lớp hai'));
-    for (const x of [null, {}, { items: [] }, { items: 'x' }, { items: [null] }]) assert(/^40[04]/.test(fail(() => H.readHoursBatch(x, QL, all))));
+    assert(fail(() => H.readHoursBatch(b({ id: 1, actualHours: 1 }), GV, all)).startsWith('403')); assertEqual([...H.readHoursBatch(b({ id: 9, actualHours: 1 }, { id: 1, actualHours: 2 }), QL, all)].join('|'), '1,2'); assert(fail(() => H.readHoursBatch(b({ id: 3, actualHours: 1 }), QL, all)).includes('Offline')); assert(fail(() => H.readHoursBatch(b({ id: 1, actualHours: 1 }, { id: 2, actualHours: '' }), QL, all)).includes('Lớp hai'));
+    for (const x of [null, {}, { items: [] }, { items: 'x' }]) assert(/^400/.test(fail(() => H.readHoursBatch(x, QL, all))));
   });
   run.summary();
 })().catch(e => { console.error('FATAL', e); process.exit(1); });

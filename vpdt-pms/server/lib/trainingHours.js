@@ -9,14 +9,14 @@ function parseActualHours(raw) {
   if (!(n > 0 && n <= MAX_HOURS)) throw new HttpError(400, `Lớp Online cần nhập Giờ Học Thực Tế, là số lớn hơn 0 và không quá ${MAX_HOURS}. Ví dụ 1,5 là 1 giờ 30 phút`);
   return n;
 }
-// Khai một lần cho nhiều lớp: kiểm hết rồi mới ghi.
+// Khai một lần cho nhiều lớp: kiểm hết rồi mới ghi. Lớp vừa bị xoá thì bỏ qua, không chặn các lớp khác.
 function readHoursBatch(body, user, classes) {
   if (!user.perms?.admin && !user.perms?.trainingManage) throw new HttpError(403, 'Bạn không có quyền khai giờ học của lớp');
   const items = body?.items, byId = new Map(classes.map(c => [c.id, c])), out = new Map();
   if (!Array.isArray(items) || !items.length || items.length > 1000) throw new HttpError(400, 'Chưa có lớp nào để lưu, hoặc quá 1000 lớp một lần');
   for (const it of items) {
     const cls = byId.get(Number(it?.id));
-    if (!cls) throw new HttpError(404, 'Có lớp không còn tồn tại. Vui lòng tải lại trang');
+    if (!cls) continue;
     if (!isOnlineClass(cls)) throw new HttpError(400, `Lớp ${cls.title} là lớp Offline, giờ học tính theo giờ bắt đầu và kết thúc`);
     try { out.set(cls.id, parseActualHours(it.actualHours)); } catch (err) { throw new HttpError(400, `${cls.title}: ${err.message}`); }
   }

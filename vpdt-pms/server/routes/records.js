@@ -2441,8 +2441,13 @@ router.post('/trainingClasses/all/actual-hours', async (req, res) => {
   try {
     const { freshUser } = await getFreshUser(req);
     const hours = readHoursBatch(req.body, freshUser, await getAllForCollection('trainingClasses')), items = [];
-    for (const [id, actualHours] of hours) items.push(await withLockedRecordForCollection('trainingClasses', id, (c) => { c.actualHours = actualHours; return c; }));
-    res.json({ ok: true, items: items.map(c => ({ id: c.id, actualHours: c.actualHours })) });
+    let lastErr = null;
+    // Từng lớp ghi riêng: một lớp lỗi thì các lớp khác vẫn lưu, màn hình báo số lớp chưa lưu.
+    for (const [id, actualHours] of hours) {
+      try { await withLockedRecordForCollection('trainingClasses', id, (c) => { c.actualHours = actualHours; return c; }); items.push({ id, actualHours }); } catch (err) { lastErr = err; console.error(`trainingClasses/all/actual-hours: lớp ${id} —`, err.message); }
+    }
+    if (!items.length) throw lastErr || new HttpError(404, 'Các lớp này không còn tồn tại. Vui lòng tải lại trang');
+    res.json({ ok: true, items });
   } catch (err) {
     handleError(res, 'trainingClasses/all/actual-hours', err);
   }
