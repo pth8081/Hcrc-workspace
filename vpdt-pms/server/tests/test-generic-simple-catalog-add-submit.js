@@ -60,7 +60,7 @@ function record(name, pass, detail) {
 }
 
 async function main() {
-  const PORT = 9800 + Math.floor(Math.random() * 400);
+  const PORT = 9800 + Math.floor(Math.random() * 280);
   const server = await startStaticServer(PORT);
   const { chromium } = require('/opt/node22/lib/node_modules/playwright');
   const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', headless: true });
@@ -114,6 +114,8 @@ async function main() {
   });
 
   await page.evaluate(() => { switchTab('system'); });
+  // Tệp của màn Quản Trị tải khi mở tab: chờ tải xong, không chờ cứng (máy bận sẽ trượt oan).
+  await page.waitForFunction(() => typeof setSystemSubTab === 'function' && typeof setAdminSubTab === 'function');
   await page.waitForTimeout(200);
   await page.evaluate(() => { setSystemSubTab('ADMIN'); setAdminSubTab('CATALOG'); });
   await page.waitForTimeout(300);

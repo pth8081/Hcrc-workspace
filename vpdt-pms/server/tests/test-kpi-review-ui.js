@@ -7,10 +7,13 @@ const PORT = 9893, u = (username, name, dept, jobTitle, perms = {}) => ({ userna
 const IT = 'Phòng Công Nghệ Thông Tin', HR = u('hr', 'Nguyễn Thu Trang', 'Phòng Nhân Sự', 'Chuyên viên', { nhanSuManage: true, orgChartManage: true }), TP = u('tp', 'Nguyễn Văn An', IT, 'Trưởng phòng'), NV = u('nv', 'Trần Thị Bình', IT, 'Chuyên viên'), GD = u('gd', 'Hoàng Minh Đức', 'Ban Giám Đốc', 'Giám đốc');
 const users = [HR, TP, NV, u('nv2', 'Lê Văn Cường', IT, 'Chuyên viên'), u('nv3', 'Phạm Thu Dung', IT, 'Nhân viên'), u('nv4', 'Vũ Thị Hoa', IT, 'Nhân viên'), GD];
 const employeeProfiles = users.map((x, i) => ({ id: i + 1, employeeCode: `BL01${String(i + 1).padStart(2, '0')}`, username: x.username, status: 'ACTIVE', fullName: x.name })), code = (x) => employeeProfiles.find(p => p.username === x).employeeCode;
-const pad = (n) => String(n).padStart(2, '0'), D = new Date(), month = `${D.getFullYear()}-${pad(D.getMonth() + 1)}`, today = `${month}-${pad(D.getDate())}`;
+// Đồng hồ cố định 10:00 ngày 29/12/2026 cho cả máy chủ và trình duyệt: bài này ghi sự kiện ngày 05, 10 của tháng, chạy đầu tháng theo giờ thật thì là ngày chưa tới.
+const RealDate = Date, NOW = new RealDate(2026, 11, 29, 10, 0).getTime(), offset = NOW - RealDate.now();
+const pad = (n) => String(n).padStart(2, '0'), D = new RealDate(NOW), month = `${D.getFullYear()}-${pad(D.getMonth() + 1)}`, today = `${month}-${pad(D.getDate())}`;
 (async () => {
   const state = createMockState({ depts: [IT, 'Phòng Nhân Sự', 'Ban Giám Đốc'], stores: [], users, employeeProfiles });
   const server = await startStaticServer(PORT), { browser, page } = await launchPage(PORT, state); page.setDefaultTimeout(6000); const pageErrors = []; page.on('pageerror', e => pageErrors.push(e.message)); await page.setViewportSize({ width: 1440, height: 900 });
+  await page.clock.setFixedTime(new RealDate(NOW)); global.Date = class extends RealDate { constructor(...a) { super(...(a.length ? a : [RealDate.now() + offset])); } static now() { return RealDate.now() + offset; } };
   if (process.env.SHOT_DIR) await (await page.context().newCDPSession(page)).send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 2, mobile: false });
   const lv = (id, titles, usernames = []) => ({ id, titles, usernames });
   const w = require('./_attendanceBoardWorld')({ appData: { users, employeeProfiles, stores: [], jobTitles: ['Nhân viên', 'Chuyên viên', 'Trưởng nhóm', 'Phó phòng', 'Trưởng phòng', 'Giám đốc'], storeJobTitles: [{ label: 'Giám Đốc Siêu Thị' }], notifications: [] }, collections: {} }), t = require('./_kpiReviewStoreStub')();

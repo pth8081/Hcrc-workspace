@@ -80,7 +80,7 @@ const VSATTP_TEMPLATE = {
 const VSATTP_SUBMISSION = { id: 2, templateId: 2, storeCode: 'Siêu Thị A', status: 'IN_PROGRESS', deductions: [] };
 
 async function main() {
-  const PORT = 9710 + Math.floor(Math.random() * 400);
+  const PORT = 9710 + Math.floor(Math.random() * 370);
   const server = await startStaticServer(PORT);
   const { chromium } = require('/opt/node22/lib/node_modules/playwright');
   const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', headless: true });
