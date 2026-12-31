@@ -15838,9 +15838,10 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 ## v33.82 — Màn làm bài đào tạo ghi rõ đang làm bài với tên ai
 
-- **Đầu màn làm bài test của lớp học** có dòng: đang làm bài với tên, mã nhân viên, phòng ban/siêu thị nào. Dòng này luôn hiện khi chuyển câu.
+- **Đầu màn làm bài test của lớp học** có dòng: đang làm bài với tên, mã nhân viên, phòng ban/siêu thị nào. Dòng này nằm ngay trên câu hỏi, có ở mọi câu.
 - **Không phải mình** thì bấm **Thoát** rồi đăng nhập đúng tài khoản. Bài luôn ghi cho tài khoản đang đăng nhập và mỗi người chỉ nộp được một lần. Thoát thì chưa tính là đã nộp.
-- **Mã NV** lấy từ Hồ Sơ Nhân Sự; tài khoản chưa gắn hồ sơ thì hiện tên đăng nhập.
+- **Mã NV** lấy từ Hồ Sơ Nhân Sự; tài khoản chưa gắn hồ sơ thì chỉ ghi tài khoản, không ghi mã NV. Thông báo sau khi nộp bài cũng vậy.
+- **Thời gian làm bài** tính từ lần đầu mở bài của tài khoản đó. Người khác mở nhầm rồi thoát thì sau này chủ tài khoản có thể bị đánh dấu quá giờ; quản lý đào tạo xem xét khi duyệt, việc này không chặn nộp bài.
 - **Triển khai:** chỉ cập nhật code và khởi động lại. Không có lệnh SQL, không đổi `.env`, không thêm thư viện.
 
 ## v33.81 — Đặt lại mật khẩu hàng loạt theo mã nhân viên

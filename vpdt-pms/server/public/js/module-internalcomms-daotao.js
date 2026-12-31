@@ -3696,8 +3696,8 @@ function shuffleArrayCopy(arr) {
 
 // Dòng đầu bài: đang làm bài với tên ai (v33.82). Bài ghi cho tài khoản đang đăng nhập và mỗi người chỉ nộp được một lần, nên phải thấy trước khi làm.
 function showTakeTestPerson(employeeCode) {
-  const u = currentUser, account = employeeCode && employeeCode !== u.username ? `, tài khoản ${escapeHtml(u.username)}` : '';
-  document.getElementById('ttTakePerson').innerHTML = `Bạn đang làm bài với tên <b>${escapeHtml(u.name || u.username)}</b>, mã NV <b>${escapeHtml(employeeCode || u.username)}</b>${account}${u.dept ? ` (${escapeHtml(u.dept)})` : ''}. Không phải bạn thì bấm <b>Thoát</b> và đăng nhập đúng tài khoản của mình.`;
+  const u = currentUser, same = employeeCode && employeeCode.toLowerCase() === u.username.toLowerCase(), who = [employeeCode ? `mã NV <b>${escapeHtml(employeeCode)}</b>` : '', same ? '' : `tài khoản <b>${escapeHtml(u.username)}</b>`, escapeHtml(u.dept || '')].filter(Boolean).join(', ');
+  document.getElementById('ttTakePerson').innerHTML = `Bạn đang làm bài với tên <b>${escapeHtml(u.name || u.username)}</b>, ${who}. Không phải bạn thì bấm <b>Thoát</b>.`;
 }
 function openTakeTestModal(classId) {
   const cls = DB.trainingClasses.find(c => c.id === classId);
@@ -3953,8 +3953,8 @@ async function ttTakeGoNext() {
 
 // Thông báo sau khi nộp bài: ghi rõ bài thuộc về ai, theo bản ghi máy chủ vừa lưu (v33.79).
 function ttTakeSubmittedText(sub, employeeCode) {
-  const code = employeeCode || sub.username, account = employeeCode && employeeCode !== sub.username ? `\nTài khoản: ${sub.username}` : '';
-  const who = `Nhân viên: ${sub.name || sub.username}\nMã NV: ${code}${account}\nPhòng ban/Siêu thị: ${sub.dept || '(chưa có)'}\nLớp học: ${sub.className}\nNộp lúc: ${sub.submittedAt}`;
+  const same = employeeCode && employeeCode.toLowerCase() === sub.username.toLowerCase(), ids = `${employeeCode ? `\nMã NV: ${employeeCode}` : ''}${same ? '' : `\nTài khoản: ${sub.username}`}`;
+  const who = `Nhân viên: ${sub.name || sub.username}${ids}\nPhòng ban/Siêu thị: ${sub.dept || '(chưa có)'}\nLớp học: ${sub.className}\nNộp lúc: ${sub.submittedAt}`;
   // Đợt 10 — bài có câu Nghị Luận chưa chấm: Đạt/Không Đạt CHƯA CÓ, không được báo như đã có kết quả.
   const result = sub.gradingStatus === 'PENDING_ESSAY_GRADING'
     ? '⏳ Đang chờ chấm câu nghị luận — kết quả Đạt/Không Đạt sẽ có sau khi giảng viên chấm xong phần này.'
