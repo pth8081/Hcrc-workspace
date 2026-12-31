@@ -90,7 +90,7 @@ router.post('/form/:slug/apply', limit(10, 400, 'Mạng này vừa gửi quá nh
     });
     req.file = null; // đã thuộc về hồ sơ: lỗi sau bước này không được xoá file
     const full = `${app.code}-${secret}`, mailed = !!answers.email && await bumpToken(`recruit-mail:${keyOf(answers.email.toLowerCase())}`, DAY).catch(() => 99) <= 3; // không để ai mượn form dội email vào người khác
-    if (mailed) mail.send(answers.email, 'HCRC đã nhận hồ sơ ứng tuyển của bạn', `Chào bạn,\n\nHCRC đã nhận hồ sơ của bạn.\nVị trí: ${answers.position}, khu vực ${answers.area}. Gửi lúc ${R.showAt(at)}.\n\nMã hồ sơ của bạn: ${full}\n\nKhông chia sẻ mã này cho người khác. Dùng mã và số điện thoại để xem, sửa hoặc xoá hồ sơ.`, { badge: 'ĐÃ NHẬN HỒ SƠ', status: 'success', url: mail.publicBase() ? `${mail.publicBase()}/ung-tuyen/ho-so` : '', button: 'Mở hồ sơ của tôi' });
+    if (mailed) mail.send(answers.email, 'BRGMart đã nhận hồ sơ ứng tuyển của bạn', `Chào bạn,\n\nBRGMart đã nhận hồ sơ của bạn.\nVị trí: ${answers.position}, khu vực ${answers.area}. Gửi lúc ${R.showAt(at)}.\n\nMã hồ sơ của bạn: ${full}\n\nKhông chia sẻ mã này cho người khác. Dùng mã và số điện thoại để xem, sửa hoặc xoá hồ sơ.`, { badge: 'ĐÃ NHẬN HỒ SƠ', status: 'success', url: mail.publicBase() ? `${mail.publicBase()}/ung-tuyen/ho-so` : '', button: 'Mở hồ sơ của tôi' });
     const out = { code: full, email: mailed ? R.maskEmail(answers.email) : '' }; if (tryKey) await setToken(tryKey, out, 10 * MIN).catch(() => {}); res.json(out);
   } catch (err) { req.resume(); drop(req); if (req.busy) await deleteToken(req.busy).catch(() => {}); throw err; }
 }));

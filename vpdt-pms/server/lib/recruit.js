@@ -18,7 +18,7 @@ const BASE_FIELDS = [
   { id: 'worktime', label: 'Thời gian làm việc', type: 'choice', required: true, locked: true, wide: true, options: [] },
   { id: 'brgmart', label: 'Bạn đã từng làm việc tại BRGMart chưa?', type: 'choice', required: true, wide: true, options: ['Chưa từng', 'Đã từng'] },
   { id: 'experience', label: 'Kinh nghiệm làm việc', type: 'textarea', required: true, wide: true, hint: 'Chưa có kinh nghiệm thì điền "Không".' },
-  { id: 'email', label: 'Email', type: 'email', required: false, locked: true, cv: true, wide: true, hint: 'Không bắt buộc. HCRC gửi mã hồ sơ và kết quả xử lý tới địa chỉ này.' }
+  { id: 'email', label: 'Email', type: 'email', required: false, locked: true, cv: true, wide: true, hint: 'Không bắt buộc. BRGMart gửi mã hồ sơ và kết quả xử lý tới địa chỉ này.' }
 ];
 const LISTS = ['position', 'area', 'worktime'];
 
@@ -133,13 +133,13 @@ const staffApp = ({ salt, secretHash, ...a }) => a;
 const staffConsent = ({ salt, piiHash, ...c }) => c;
 
 const DRAFT_POLICY = {
-  body: 'NỘI DUNG MẪU, cần thay bằng văn bản chính thức trước khi áp dụng.\n\nThông tin thu thập: họ tên, giới tính, ngày sinh, số điện thoại, email, địa chỉ, vị trí và khu vực mong muốn, kinh nghiệm làm việc, CV. Khi bạn xác nhận, hệ thống ghi lại thời điểm, địa chỉ mạng (IP) và loại thiết bị.\n\nMục đích: xét tuyển và liên hệ về vị trí bạn ứng tuyển.\n\nNgười được xem: bộ phận Tuyển dụng và quản lý nơi bạn ứng tuyển.\n\nThời gian lưu: theo quy định của HCRC.\n\nQuyền của bạn: xem, sửa, yêu cầu xoá thông tin hoặc rút lại đồng ý bất cứ lúc nào.',
-  agree: 'Tôi đã đọc, hiểu và đồng ý cho HCRC sử dụng thông tin của tôi để tuyển dụng.',
-  keep: 'Tôi đồng ý cho HCRC giữ hồ sơ để liên hệ khi có vị trí khác phù hợp (không bắt buộc).',
-  refer: 'Tôi đã đọc, hiểu nội dung trên và xác nhận ứng viên đã biết, đồng ý để tôi gửi thông tin này cho HCRC.'
+  body: 'NỘI DUNG MẪU, cần thay bằng văn bản chính thức trước khi áp dụng.\n\nThông tin thu thập: họ tên, giới tính, ngày sinh, số điện thoại, email, địa chỉ, vị trí và khu vực mong muốn, kinh nghiệm làm việc, CV. Khi bạn xác nhận, hệ thống ghi lại thời điểm, địa chỉ mạng (IP) và loại thiết bị.\n\nMục đích: xét tuyển và liên hệ về vị trí bạn ứng tuyển.\n\nNgười được xem: bộ phận Tuyển dụng và quản lý nơi bạn ứng tuyển.\n\nThời gian lưu: theo quy định của BRGMart.\n\nQuyền của bạn: xem, sửa, yêu cầu xoá thông tin hoặc rút lại đồng ý bất cứ lúc nào.',
+  agree: 'Tôi đã đọc, hiểu và đồng ý cho BRGMart sử dụng thông tin của tôi để tuyển dụng.',
+  keep: 'Tôi đồng ý cho BRGMart giữ hồ sơ để liên hệ khi có vị trí khác phù hợp (không bắt buộc).',
+  refer: 'Tôi đã đọc, hiểu nội dung trên và xác nhận ứng viên đã biết, đồng ý để tôi gửi thông tin này cho BRGMart.'
 };
 // requirePolicy: có bắt buộc áp dụng văn bản bảo vệ dữ liệu cá nhân mới được mở form không (v33.67, mặc định không).
 const DEFAULT_CONFIG = { eraseDays: 3, requirePolicy: false };
 // Chưa có văn bản thì ứng viên vẫn tích một câu đồng ý ngắn, vẫn ghi vào nhật ký xác nhận.
-const SHORT_CONSENT = { no: 0, body: '', agree: 'Tôi đồng ý cho HCRC sử dụng thông tin trong hồ sơ này để tuyển dụng.', keep: DRAFT_POLICY.keep, from: '' };
+const SHORT_CONSENT = { no: 0, body: '', agree: 'Tôi đồng ý cho BRGMart sử dụng thông tin trong hồ sơ này để tuyển dụng.', keep: DRAFT_POLICY.keep, from: '' };
 module.exports = { phonesOf, isName, STATUS, CONSENT_KIND, BASE_FIELDS, LISTS, RESERVED_SLUG, DRAFT_POLICY, SHORT_CONSENT, DEFAULT_CONFIG, clean, line, slugOf, isDay, vnDay, addDays, showDay, showAt, phoneOf, maskPhone, maskEmail, fieldsOf, cleanForm, openErrors, isAccepting, publicForm, cleanAnswers, prefixOf, codeOf, newSecret, splitCode, isOwner, makeConsent, checkConsent, eraseConsent, policyHash, eraseApp, eraseRequest, staffApp, staffConsent };

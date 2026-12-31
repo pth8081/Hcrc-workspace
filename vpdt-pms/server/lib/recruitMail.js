@@ -7,13 +7,14 @@ const { notifyUsers } = require('./notifications');
 
 // Email gửi ra ngoài chỉ dùng APP_BASE_URL, không lấy tên máy từ yêu cầu của trình duyệt (giả được).
 const publicBase = (req) => String(process.env.APP_BASE_URL || '').trim().replace(/\/+$/, '') || (req ? `${req.protocol}://${req.get('host')}` : '');
+const CANDIDATE_BRAND = { name: 'BRGMart', sign: 'Bộ phận Tuyển dụng BRGMart' }; // email gửi ứng viên; email nội bộ vẫn là HCRC Workspace
 const mailOptions = () => require('../jobs/eventInviteMail').mailOptions();
 // Trả về 'SENT' | 'FAILED' | 'NONE' (không có địa chỉ, chưa cấu hình hoặc đang tắt email).
 async function send(to, subject, text, { status = 'info', badge = 'TUYỂN DỤNG', url = '', button = '', privateRecipient = true } = {}) {
   const list = [].concat(to).filter(Boolean); if (!list.length) return 'NONE';
   try {
     const options = await mailOptions(); if (!options) return 'NONE';
-    const r = await sendMail({ ...options, privateRecipient, to: list, subject, text: url ? `${text}\n\n${button}: ${url}` : text, html: buildNotificationEmailHtml({ status, badge, bodyText: text, ctaUrl: url || undefined, ctaText: button || undefined }) });
+    const r = await sendMail({ ...options, privateRecipient, to: list, subject, text: url ? `${text}\n\n${button}: ${url}` : text, html: buildNotificationEmailHtml({ status, badge, bodyText: text, ctaUrl: url || undefined, ctaText: button || undefined, brand: privateRecipient ? CANDIDATE_BRAND : null }) });
     return r.simulated ? 'NONE' : r.failed?.length ? 'FAILED' : 'SENT';
   } catch (err) { console.error('⛔ [Tuyển dụng] Gửi email thất bại:', String(err.code || err.responseCode || 'lỗi gửi')); return 'FAILED'; }
 }

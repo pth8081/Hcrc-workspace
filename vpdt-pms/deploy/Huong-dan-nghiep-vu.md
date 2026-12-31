@@ -15836,6 +15836,14 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.87 — Form tuyển dụng dùng tên BRGMart
+
+- **Trang ứng tuyển, tiêu đề khi chia sẻ đường dẫn, câu đồng ý, trang xem và xoá hồ sơ, email và tin nhắn gửi ứng viên** đều ghi BRGMart thay cho HCRC. Email gửi ứng viên ký "Bộ phận Tuyển dụng BRGMart".
+- **Màn hình và email nội bộ** vẫn là HCRC Workspace.
+- **Văn bản bảo vệ dữ liệu cá nhân đã lưu trên hệ thống** không tự đổi. Văn bản đang áp dụng còn ghi HCRC thì Tuyển dụng tạo văn bản mới rồi áp dụng.
+- **Nhật ký xác nhận cũ** giữ nguyên câu ứng viên đã đồng ý lúc đó.
+- **Triển khai:** chỉ cập nhật code và khởi động lại. Không có lệnh SQL, không đổi `.env`, không thêm thư viện.
+
 ## v33.86 — Tái tuyển: chọn công ty và cách tính thâm niên
 
 - **Tái tuyển bắt buộc trả lời hai câu**, ở cả Hồ Sơ Nhân Sự và form Onboarding, không chọn sẵn câu nào: tái tuyển vào công ty nào, và thâm niên tính thế nào.
