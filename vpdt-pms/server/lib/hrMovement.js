@@ -59,8 +59,11 @@ function movements(profiles, contracts, hrProcesses) {
   const byCode = group(contracts || [], 'employeeCode'), done = (hrProcesses || []).filter(h => h.status === 'COMPLETED' || h.status === 'IN_PROGRESS');
   const left = done.filter(h => h.processType === 'OFFBOARDING' && h.status === 'COMPLETED' && dayOf(h.lastWorkingDate)), coded = group(left.filter(leaverCode).map(h => ({ h, code: leaverCode(h) })), 'code'), off = group(left.filter(h => !leaverCode(h)), 'employeeUsername'), on = group(done.filter(h => h.processType === 'ONBOARDING'), 'employeeCode');
   // Tài khoản cũ của hồ sơ chỉ tính tới ngày đổi: sau đó có thể đã cấp cho người khác, và người đó không nhận lần nghỉ của chủ cũ.
-  const oldOf = (p) => (p.accountRelinkHistory || []).flatMap(r => (off.get(r.oldUsername) || []).filter(h => r.oldUsername !== p.username && dayOf(h.lastWorkingDate) <= (vnToIso(r.relinkedAt) || '9999')));
-  const owner = new Map(); for (const p of profiles || []) if (p) for (const h of oldOf(p)) owner.set(h, p);
+// Nhiều người lần lượt dùng một tài khoản: lần nghỉ thuộc người trả tài khoản đó sớm nhất sau ngày nghỉ.
+  const owner = new Map();
+  for (const p of profiles || []) for (const r of p?.accountRelinkHistory || []) if (r.oldUsername !== p.username) for (const h of off.get(r.oldUsername) || []) { const at = vnToIso(r.relinkedAt) || '9999'; if (dayOf(h.lastWorkingDate) <= at && !(owner.get(h)?.at <= at)) owner.set(h, { p, at }); }
+  const olds = new Map(); for (const [h, { p }] of owner) olds.set(p, [...(olds.get(p) || []), h]);
+  const oldOf = (p) => olds.get(p) || [];
   return (profiles || []).filter(p => p?.employeeCode && WORKED.has(p.status)).map(profile => ({
     profile, stays: staysOf(profile, byCode.get(profile.employeeCode) || [], [...(coded.get(profile.employeeCode) || []).map(x => x.h), ...(off.get(profile.username) || []).filter(h => !owner.has(h)), ...oldOf(profile)], on.get(profile.employeeCode) || [])
   }));

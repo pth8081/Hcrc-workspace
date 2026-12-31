@@ -15846,7 +15846,7 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 - **Tài khoản đăng nhập cũ** chuyển sang mã mới. Tài khoản đang khoá thì Quản Trị tự mở lại và kiểm tra quyền.
 - **Phiếu lương:** nhân viên tự xem được cả phiếu ở mã cũ, mỗi dòng ghi rõ mã.
 - **Tái tuyển qua Onboarding:** lựa chọn chỉ có hiệu lực khi hồ sơ được kích hoạt hoặc quy trình hoàn tất, theo ngày vào làm ghi trên quy trình. Huỷ quy trình thì hồ sơ cũ như chưa có gì. Quy trình tái tuyển không đổi Mã Nhân Viên được; cần mã khác thì huỷ và lập lại. Đang chọn tái tuyển mà sửa form sang người khác thì hệ thống bỏ lựa chọn đó.
-- **Số giấy tờ đã đổi** (ví dụ từ CMND sang CCCD) thì họ tên và ngày sinh phải khớp hồ sơ cũ mới tái tuyển được qua Onboarding.
+- **Số giấy tờ đã đổi** (ví dụ từ CMND sang CCCD) thì họ tên và ngày sinh phải khớp hồ sơ cũ mới tái tuyển được qua Onboarding. Tên đang ghi khác (ví dụ có thêm chữ) thì sửa số giấy tờ trên hồ sơ cũ trước rồi tái tuyển.
 - **Đã có mã khác đang làm việc cùng CCCD** thì không tái tuyển được.
 - **Phép năm của người tái tuyển:** phép cơ bản tính từ tháng vào làm lại, ngày phép thâm niên tính theo lựa chọn ở trên. Năm đó đã có sẵn quỹ phép của đúng mã này thì hệ thống không tính lại, Nhân Sự kiểm tra và sửa tay nếu cần.
 - **Nhập Excel Onboarding** không nhận tái tuyển, vì phải trả lời hai câu trên cho từng người.

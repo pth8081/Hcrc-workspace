@@ -177,9 +177,9 @@ async function stampLeaver(item, profiles) {
   return withLockedRecordForCollection('hrProcesses', item.id, (cur) => ({ ...cur, offboardCode: code, ...(cur.endPlan ? { endPlan: { ...cur.endPlan, employeeCode: code } } : {}) }));
 }
 
-// Trước khi tái tuyển: Offboarding cũ của người này phải ghi mã cũ, vì tài khoản sắp chuyển sang mã mới.
+// Trước khi tái tuyển: Offboarding còn dở của người này phải ghi mã cũ, vì tài khoản sắp chuyển sang mã mới. Bản đã xong thì lib/hrMovement.js tự nhận theo lịch sử đổi tài khoản.
 async function stampLeaverOf(profile, processes) {
-  if (profile?.username) for (const h of processes) if (h.processType === 'OFFBOARDING' && h.employeeUsername === profile.username && h.status !== 'CANCELLED' && !leaverCode(h)) await stampLeaver(h, [profile]);
+  if (profile?.username) for (const h of processes) if (h.processType === 'OFFBOARDING' && h.employeeUsername === profile.username && h.status === 'IN_PROGRESS' && !leaverCode(h)) await stampLeaver(h, [profile]);
 }
 
 // ===== Phần tới hạn (jobs/employmentEnd.js, 10 phút một lần). Chạy lại không làm hai lần. =====

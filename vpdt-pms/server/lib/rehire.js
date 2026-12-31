@@ -45,10 +45,10 @@ function tenureBase(profile, { contracts, processes, users }) {
 }
 const nidOf = (v) => String(v || '').replace(/[\s.\-]/g, '').trim(), plain = (v) => String(v || '').normalize('NFC').trim().toLowerCase().replace(/\s+/g, ' ');
 const sameId = (list, profile) => { const nid = nidOf(profile.nationalId); return nid ? (list || []).find(p => p !== profile && ['ACTIVE', 'ON_LEAVE'].includes(p.status) && nidOf(p.nationalId) === nid) : null; };
-// Người trên form có đúng là chủ hồ sơ cũ không. Số giấy tờ khớp là đúng. Số khác (đổi từ CMND sang CCCD) thì phải khớp cả ngày sinh và họ tên; một bên chưa có số thì khớp ngày sinh, và họ tên nếu biết.
+// Người trên form có đúng là chủ hồ sơ cũ không. Số giấy tờ khớp là đúng. Số khác vì đổi từ CMND sang CCCD thì phải khớp cả ngày sinh và họ tên; hai số CCCD 12 số khác nhau là hai người; một bên chưa có số thì khớp ngày sinh, và họ tên nếu biết.
 function isSamePersonForm(form, profile, oldName) {
   const a = nidOf(form?.nationalId), b = nidOf(profile.nationalId), dob = !!form?.dateOfBirth && form.dateOfBirth === profile.dateOfBirth, name = !!plain(oldName) && plain(oldName) === plain(form?.fullName);
-  if (a && b) return a === b || (dob && name);
+  if (a && b) return a === b || (dob && name && !(/^\d{12}$/.test(a) && /^\d{12}$/.test(b)));
   return dob && (name || !plain(oldName));
 }
 // Những gì hộp thoại tái tuyển cần. ctx: { list, contracts, processes, users, codes, entities }
@@ -127,6 +127,7 @@ function renameCode(list, oldCode, newCode) {
 }
 function apply(profile, record, actor) {
   const r = { ...record, at: nowVN(), by: actor?.username || 'system', byName: actor?.name || actor?.username || 'system' };
+  if (profile.leftIdentity) profile.leftIdentity = { name: profile.leftIdentity.name }; // làm lại với mã này: đơn vị lúc nghỉ không còn đúng
   profile.rehire = r; profile.tenureBaseDate = r.tenureBaseDate; if (r.legalEntity && (r.company === 'OTHER' || !profile.legalEntity)) profile.legalEntity = r.legalEntity; if (!profile.joinDateAtHcrc && r.code !== r.fromCode) profile.joinDateAtHcrc = r.startDate;
   profile.rehireLog = [...(profile.rehireLog || []), r]; return r;
 }

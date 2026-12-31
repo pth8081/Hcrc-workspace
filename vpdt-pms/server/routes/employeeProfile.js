@@ -155,10 +155,10 @@ async function startRehire(profile, list, user) {
   if (!profile.pendingRehire) return null;
   return rehire.activate(list, profile, (await getAllForCollection('hrProcesses')).find(h => h.id === profile.processId)?.startDate, user, await getAppDataValue('users'));
 }
-// Hồ sơ đã nghỉ mà quy trình tái tuyển của nó đã huỷ (huỷ trước v33.86): không còn gì để kích hoạt.
+// Hồ sơ đã nghỉ mà quy trình Onboarding của nó đã huỷ hoặc đã xong từ trước khi nghỉ: không còn gì để kích hoạt.
 async function isDeadRehire(profile) {
   if (profile.status !== 'INACTIVE' || profile.pendingRehire) return false;
-  const h = (await getAllForCollection('hrProcesses')).find(x => x.id === profile.processId); return !h || h.status === 'CANCELLED';
+  const h = (await getAllForCollection('hrProcesses')).find(x => x.id === profile.processId); return !h || h.status !== 'IN_PROGRESS';
 }
 
 async function syncLaborContractsEmployeeUsername(employeeCode, username, routeLabel) {
@@ -234,7 +234,7 @@ function stripForList(profile) {
     // nhạy cảm (đã hiện sẵn ở Chi Tiết hồ sơ cho mọi vai trò xem được hồ sơ), bổ sung vào đây để màn
     // Quản Lý Hồ Sơ xuất được NGAY từ danh sách đã tải, không cần round-trip thêm.
     jobGrade: profile.jobGrade || null,
-    processId: profile.processId,
+    processId: profile.processId, leftIdentity: profile.leftIdentity || null,
     onboardingQueueStatus: profile.onboardingQueueStatus || null,
     dependentsPending: !!profile.dependentsPending,
     onboardingQueueCancelReason: profile.onboardingQueueCancelReason || null,
@@ -399,13 +399,14 @@ router.get('/onboarding-queue', async (req, res) => {
 router.post('/by-code/:employeeCode/onboarding-queue/cancel', async (req, res) => {
   try {
     if (!req.freshUser?.perms?.hrOnboardingManage) return res.status(403).json({ error: 'Bạn không có quyền quản lý Onboarding' });
-    let updated;
+    let updated, processId = null;
     await withLockedAppDataValue('employeeProfiles', (list) => {
+      processId = employeeProfile.findProfile(list, req.params.employeeCode)?.processId ?? null;
       updated = employeeProfile.cancelOnboardingQueueProfile(list, req.params.employeeCode, req.body?.reason, req.freshUser.username, req.freshUser.name);
       return list;
     });
-    if (updated.processId != null) {
-      await withLockedRecordForCollection('hrProcesses', updated.processId, (item) => {
+    if (processId != null) {
+      await withLockedRecordForCollection('hrProcesses', processId, (item) => {
         if (item.status === 'IN_PROGRESS') {
           cancelHrProcess(req.freshUser, item, { reason: `Không tuyển ứng viên (Hủy ở tab Hồ Sơ Onboarding) — ${updated.onboardingQueueCancelReason}` });
         }
@@ -1617,7 +1618,7 @@ router.get('/rehire-options', async (req, res) => {
     const known = profile && ((nid && employeeProfile.normalizeNationalIdForMatch(profile.nationalId) === nid) || (dob && profile.dateOfBirth === dob && (hr || !profile.nationalId))); // chỉ có quyền Onboarding: phải đúng số giấy tờ
     if (!known || profile.status !== 'INACTIVE' || rehire.isMoved(list, profile)) throw new HttpError(404, 'Không tìm thấy hồ sơ đã nghỉ việc khớp với CCCD/CMND hoặc Ngày sinh này');
     const users = (await getAppDataValue('users')) || [], ctx = await rehireContext(list), account = users.find(u => u.username && u.username === profile.username);
-    res.json({ ...rehire.optionsOf(profile, ctx), fullName: employeeProfile.resolveProfileDisplayName(profile, users, []), dept: profile.dept || '', jobTitle: profile.jobTitle || '', nationalId: profile.nationalId || '', dateOfBirth: profile.dateOfBirth || '', account: account ? { username: account.username, locked: account.active === false } : null, canSetCodes: employeeProfile.canEditProfiles(req.freshUser) });
+    res.json({ ...rehire.optionsOf(profile, ctx), fullName: employeeProfile.resolveProfileDisplayName(profile, users, ctx.processes), dept: profile.dept || '', jobTitle: profile.jobTitle || '', nationalId: profile.nationalId || '', dateOfBirth: profile.dateOfBirth || '', account: account ? { username: account.username, locked: account.active === false } : null, canSetCodes: employeeProfile.canEditProfiles(req.freshUser) });
   } catch (err) { sendCatchError(res, err, 'GET /api/hr-profile/rehire-options'); }
 });
 // Chữ đầu mã nhân viên của từng công ty.

@@ -304,7 +304,7 @@ async function main() {
 
     resetAppData(); resetRecords();
     APP_DATA_STORE.employeeProfiles.push({
-      employeeCode: 'NV780', nationalId: '079099007780', dateOfBirth: '1993-08-23', status: 'INACTIVE', leftIdentity: { name: 'Người Cũ 780' }
+      employeeCode: 'NV780', nationalId: '079007780', dateOfBirth: '1993-08-23', status: 'INACTIVE', leftIdentity: { name: 'Người Cũ 780' }
     });
     const rRehireDobMatch = await api(server, onboardingPayload({
       rehire: { company: 'OLD', tenure: 'RESET' }, startDate: '2027-01-05', fullName: 'người cũ  780', employeeCode: 'NV780', nationalId: '079099999999', dateOfBirth: '1993-08-23'

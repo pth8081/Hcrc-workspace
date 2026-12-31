@@ -685,7 +685,7 @@ function cancelOnboardingQueueProfile(list, employeeCode, reason, actorUsername,
   }
   const trimmedReason = String(reason || '').trim();
   if (!trimmedReason) throw new HttpError(400, 'Vui lòng nhập lý do hủy');
-  rehire.cancelPending(arr, profile);
+  const reused = profile.status === 'INACTIVE', wait = profile.pendingRehire; rehire.cancelPending(arr, profile);
   profile.onboardingQueueStatus = 'CANCELLED';
   profile.onboardingQueueCancelReason = trimmedReason.slice(0, 500);
   profile.onboardingQueueCancelledAt = nowVN();
@@ -697,6 +697,8 @@ function cancelOnboardingQueueProfile(list, employeeCode, reason, actorUsername,
     detail: `Hủy hồ sơ Onboarding (không tuyển) — Lý do: ${profile.onboardingQueueCancelReason}`,
     createdAt: nowVN()
   });
+  // Hồ sơ cũ dùng lại để tái tuyển: về đúng như trước khi lập quy trình, vẫn là hồ sơ đã nghỉ trong Quản Lý Hồ Sơ.
+  if (reused) { profile.onboardingQueueStatus = null; if (wait) profile.processId = wait.prevProcessId ?? null; }
   profile.updatedAt = nowVN(); profile.updatedBy = actorUsername || 'system';
   return profile;
 }
@@ -948,7 +950,7 @@ function reactivateForRehire(list, employeeCode, newStartDate, actorUsername, ac
   }
   const left = typeof leftOn === 'function' ? leftOn(profile) : leftOn;
   if (left && startDate.slice(0, 10) < left) throw new HttpError(400, `Ngày vào làm lại không được trước ngày nghỉ việc ${left.split('-').reverse().join('/')}`);
-  profile.status = 'ACTIVE';
+  profile.status = 'ACTIVE'; if (profile.onboardingQueueStatus === 'CANCELLED') profile.onboardingQueueStatus = null;
   profile.rehireHistory = profile.rehireHistory || [];
   profile.rehireHistory.push({
     id: randomUUID(), newStartDate: startDate,

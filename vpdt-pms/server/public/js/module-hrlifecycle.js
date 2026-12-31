@@ -379,7 +379,7 @@ function setHrpOnbRehire(v) {
 function checkHrpOnbRehire() {
   const r = hrpOnbRehire; if (!r) return true; const val = (id) => document.getElementById(id).value, id = (v) => String(v || '').replace(/[\s.\-]/g, ''), plain = (v) => String(v || '').normalize('NFC').trim().toLowerCase().replace(/\s+/g, ' ');
   const a = id(val('hrpOnbNationalId')), b = id(r.o.nationalId), dob = val('hrpOnbDateOfBirth') === (r.o.dateOfBirth || ''), name = plain(val('hrpOnbFullName')) === plain(r.o.fullName) || !plain(r.o.fullName);
-  if (a && b ? a !== b && !(dob && name) : !(dob && name)) { setHrpOnbRehire(null); alert(`Thông tin trên form không còn khớp với ${r.o.fullName || r.code} nên đã bỏ lựa chọn tái tuyển ${r.code}. Nếu vẫn là người này, vui lòng nhập đúng CCCD rồi chọn lại.`); return false; }
+  if (a && b ? a !== b && (!(dob && name) || (/^\d{12}$/.test(a) && /^\d{12}$/.test(b))) : !(dob && name)) { setHrpOnbRehire(null); alert(`Thông tin trên form không còn khớp với ${r.o.fullName || r.code} nên đã bỏ lựa chọn tái tuyển ${r.code}. Nếu vẫn là người này, vui lòng nhập đúng CCCD rồi chọn lại.`); return false; }
   const day = val('hrpOnbStartDate'); if (day && day !== r.choice.startDate) { r.choice.startDate = day; r.choice.lines = ttLines(r.o, r.choice, r.o.companies.find(c => c.name === r.choice.legalEntity)); setHrpOnbRehire(r); }
   return true;
 }

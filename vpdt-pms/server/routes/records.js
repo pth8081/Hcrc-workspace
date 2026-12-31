@@ -5121,7 +5121,7 @@ async function cleanupDraftProfileOnOnboardingClosed(hrProcessItem, actorUser, r
       const prev = profile.pendingRehire?.prevProcessId ?? null;
       if (profile.pendingRehire && profile.processId === hrProcessItem.id) rehire.cancelPending(arr, profile);
       // Hồ sơ cũ dùng lại để tái tuyển: về đúng như trước khi lập quy trình, không còn chờ kích hoạt.
-      if (profile.status === 'INACTIVE' && profile.processId === hrProcessItem.id) { profile.processId = prev; profile.onboardingQueueStatus = null; }
+      if (profile.status === 'INACTIVE' && profile.processId === hrProcessItem.id) { if (hrProcessItem.rehire) profile.processId = prev; profile.onboardingQueueStatus = null; }
       if (profile.status !== 'DRAFT') return arr;
       if (profile.processId != null && profile.processId !== hrProcessItem.id) return arr;
       removed = profile;

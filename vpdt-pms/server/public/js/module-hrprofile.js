@@ -95,6 +95,8 @@ function hrpfIdentitySnapshot(profile) {
     const u = (DB.users || []).find(x => x.username === profile.username);
     if (u) return { fullName: u.name, dept: profile.dept || u.dept || proc?.employeeDept || '', jobTitle: profile.jobTitle || proc?.employeeJobTitle || '', email: u.email || '', phone: u.phone || '' };
   }
+  const left = profile.leftIdentity; // tài khoản đã chuyển sang mã khác khi tái tuyển
+  if (left?.name) return { fullName: left.name, dept: profile.dept || left.dept || proc?.employeeDept || '', jobTitle: profile.jobTitle || left.jobTitle || proc?.employeeJobTitle || '', email: proc?.email || '', phone: proc?.phone || '' };
   if (proc) return { fullName: proc.fullName || '', dept: profile.dept || proc.employeeDept || '', jobTitle: profile.jobTitle || proc.employeeJobTitle || '', email: proc.email || '', phone: proc.phone || '' };
   return { fullName: '', dept: profile.dept || '', jobTitle: profile.jobTitle || '', email: '', phone: '' };
 }
