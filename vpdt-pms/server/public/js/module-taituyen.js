@@ -15,6 +15,7 @@ async function openRehire({ code, nationalId, dateOfBirth, startDate, intro, onD
   } catch (err) { alert('⛔ ' + err.message); }
 }
 function closeRehire() { document.getElementById('rehireModal').classList.add('hidden'); ttState = null; }
+function ttCancel() { if (!ttState?.busy) closeRehire(); }
 function ttStart() { ttState.intro = false; ttRender(); }
 function ttPick(kind, value) { if (!ttState || ttState.busy) return; ttState[kind] = value; ttRender(); document.querySelector(`#rehireBody [data-arg0="${kind}"][data-arg1="${value}"]`)?.focus(); }
 function ttEntity(value) { ttState.legalEntity = value; ttRender(); document.getElementById('ttEntity')?.focus(); }
@@ -25,19 +26,23 @@ function ttResult() {
   const s = ttState, o = s.o, need = [!s.startDate && 'ngày vào làm lại', (!s.company || (s.company === 'OTHER' && !ttTarget())) && (s.company ? 'công ty' : 'mục 1'), !s.tenure && 'mục 2'].filter(Boolean);
   if (s.startDate && o.left && s.startDate < o.left) return { missing: `Ngày vào làm lại không được trước ngày nghỉ việc ${ttDate(o.left)}.` };
   if (need.length) return { missing: `Chọn đủ ${need.join(', ')} để tiếp tục.` };
-  const t = ttTarget(), base = s.tenure === 'CONTINUE' ? o.tenureBase : s.startDate;
-  return { ok: true, lines: t ? [`${t.back ? 'Lấy lại mã cũ' : 'Mã mới'} ${t.code}, ${t.name}. Thâm niên tính từ ${ttDate(base)}.`, `Hồ sơ ${o.code} giữ nguyên trạng thái đã nghỉ, cùng hợp đồng và phiếu lương cũ.`] : [`Giữ mã ${o.code}${o.company ? `, ${o.company}` : ''}. Thâm niên tính từ ${ttDate(base)}.`, 'Lịch sử làm việc trước đây vẫn xem được trong hồ sơ.'] };
+  return { ok: true, lines: ttLines(o, s, ttTarget()) };
+}
+// t: công ty chuyển sang, null khi về công ty cũ.
+function ttLines(o, s, t) {
+  const base = s.tenure === 'CONTINUE' ? o.tenureBase : s.startDate;
+  return t ? [`${t.back ? 'Lấy lại mã cũ' : 'Mã mới'} ${t.code}, ${t.name}. Thâm niên tính từ ${ttDate(base)}.`, `Hồ sơ ${o.code} giữ nguyên trạng thái đã nghỉ, cùng hợp đồng và phiếu lương cũ.`] : [`Giữ mã ${o.code}${o.company ? `, ${o.company}` : ''}. Thâm niên tính từ ${ttDate(base)}.`, 'Lịch sử làm việc trước đây vẫn xem được trong hồ sơ.'];
 }
 function ttFoot() {
   const r = ttResult(), box = document.getElementById('ttSummary'), btn = document.getElementById('ttNext'); if (!box) return;
   box.className = `mt-4 rounded-lg border p-3 ${r.ok ? 'border-teal-700 bg-teal-50' : 'border-amber-700 bg-amber-50'}`;
   box.innerHTML = r.ok ? `<b>Kết quả</b>${r.lines.map(l => `<br>${escapeHtml(l)}`).join('')}` : escapeHtml(r.missing);
-  btn.disabled = !r.ok || ttState.busy; btn.textContent = ttState.busy ? 'Đang xử lý...' : 'Tiếp tục';
+  document.getElementById('ttCancel').disabled = ttState.busy; btn.disabled = !r.ok || ttState.busy; btn.textContent = ttState.busy ? 'Đang xử lý...' : 'Tiếp tục';
 }
 function ttRender() {
   const s = ttState, o = s.o, e = escapeHtml, btn = 'px-4 py-2 rounded font-bold text-sm', star = '<span class="text-red-700">*</span>';
   const who = `<div class="rounded-lg border border-gray-300 bg-gray-100 p-3 mb-4"><b>${e(o.fullName || '(chưa rõ tên)')}</b>, mã cũ <b>${e(o.code)}</b><br>${e([o.company, [o.jobTitle, o.dept].filter(Boolean).join(', ')].filter(Boolean).join(' · ') || 'Chưa rõ công ty')}<br>Vào làm ${o.joined ? ttDate(o.joined) : 'chưa rõ'} · Nghỉ việc ${o.left ? ttDate(o.left) : 'chưa rõ'}</div>`;
-  const close = `<button type="button" data-op="closeRehire" class="${btn} border border-gray-500 bg-white text-gray-900 hover:bg-gray-100">${s.intro ? 'Đóng' : 'Hủy'}</button>`;
+  const close = `<button type="button" data-op="ttCancel" id="ttCancel" class="${btn} border border-gray-500 bg-white text-gray-900 hover:bg-gray-100">${s.intro ? 'Đóng' : 'Hủy'}</button>`;
   document.getElementById('rehireTitle').textContent = s.intro ? 'Người này đã từng làm việc' : 'Tái tuyển nhân viên';
   if (s.intro) {
     document.getElementById('rehireBody').innerHTML = `<p class="mb-3">CCCD vừa nhập trùng với một hồ sơ đã nghỉ việc. Mỗi người chỉ có một hồ sơ đang làm việc, nên cần tái tuyển thay vì tạo mới.</p>${who}`;

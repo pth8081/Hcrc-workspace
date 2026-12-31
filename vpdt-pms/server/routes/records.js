@@ -4901,9 +4901,9 @@ async function syncEmployeeProfileOnHrCompletion(hrProcessItem, routeLabel) {
   try {
     // Đọc phụ lỗi thì chỉ bỏ qua việc gán bù chức vụ, không cản việc đổi trạng thái hồ sơ.
     const orgChartVersions = hrProcessItem.processType === 'ONBOARDING' ? await getAppDataValue('orgChartVersions').catch(() => null) : null;
-    let moved = null;
+    let moved = null; const users = hrProcessItem.rehire ? await getAppDataValue('users') : null;
     await withLockedAppDataValue('employeeProfiles', (list) => {
-      const arr = employeeProfile.applyProcessCompletion(list, hrProcessItem);
+      const arr = employeeProfile.applyProcessCompletion(list, hrProcessItem, users);
       if (orgChartVersions) {
         const { warning } = employeeProfile.fillMissingPositionFromOnboarding(arr.find(p => p.employeeCode === hrProcessItem.employeeCode), hrProcessItem, orgChartVersions, arr, 'system', 'Hệ thống');
         if (warning) console.error(`⚠️ ${routeLabel}: hồ sơ ${hrProcessItem.employeeCode} — ${warning}`);
@@ -5118,7 +5118,10 @@ async function cleanupDraftProfileOnOnboardingClosed(hrProcessItem, actorUser, r
       const idx = arr.findIndex(p => p.employeeCode === hrProcessItem.employeeCode);
       if (idx === -1) return arr;
       const profile = arr[idx];
+      const prev = profile.pendingRehire?.prevProcessId ?? null;
       if (profile.pendingRehire && profile.processId === hrProcessItem.id) rehire.cancelPending(arr, profile);
+      // Hồ sơ cũ dùng lại để tái tuyển: về đúng như trước khi lập quy trình, không còn chờ kích hoạt.
+      if (profile.status === 'INACTIVE' && profile.processId === hrProcessItem.id) { profile.processId = prev; profile.onboardingQueueStatus = null; }
       if (profile.status !== 'DRAFT') return arr;
       if (profile.processId != null && profile.processId !== hrProcessItem.id) return arr;
       removed = profile;
@@ -5266,7 +5269,7 @@ async function syncDraftProfileOnOnboardingEdited(hrProcessItem, actorUser, rout
         profile = employeeProfile.createDraftProfileForOnboarding(hrProcessItem.employeeCode, actorUser.username, actorUser.name);
         arr.push(profile);
       }
-      profile.processId = hrProcessItem.id;
+      profile.processId = hrProcessItem.id; rehire.redate(profile, hrProcessItem);
       if (profile.status === 'DRAFT') {
         profile.onboardingQueueStatus = 'PENDING';
         profile.onboardingQueueCancelReason = null; profile.onboardingQueueCancelledAt = null; profile.onboardingQueueCancelledBy = null;

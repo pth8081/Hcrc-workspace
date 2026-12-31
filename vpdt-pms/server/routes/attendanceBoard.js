@@ -60,10 +60,11 @@ async function loadPeople(req) {
 function toEmployee(p, people, own = false) {
   const proc = people.processById.get(p.processId);
   const user = people.userByName.get(p.username);
-  const posType = user ? user.posType : proc?.employeePosType;
+  const left = user ? null : p.leftIdentity; // đã tái tuyển sang mã khác
+  const posType = user ? user.posType : left?.posType || proc?.employeePosType;
   return {
     code: p.employeeCode, username: p.username || null, name: resolveProfileDisplayName(p, user ? [user] : [], proc ? [proc] : []),
-    dept: user?.dept || proc?.employeeDept || '', workModel: posType === 'STORE' ? 'SHIFT_BASED' : 'OFFICE_HOURS',
+    dept: user?.dept || left?.dept || proc?.employeeDept || '', workModel: posType === 'STORE' ? 'SHIFT_BASED' : 'OFFICE_HOURS',
     active: p.status === 'ACTIVE' && !!(user || proc) && (own || hasClockCode(p)), startDate: String(p.joinDateAtHcrc || proc?.startDate || '').slice(0, 10)
   };
 }

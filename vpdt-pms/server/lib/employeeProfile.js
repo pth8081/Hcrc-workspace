@@ -576,14 +576,14 @@ function ensureDraftProfile(list, employeeCode, processId, actorUsername) {
 // tay 1 lần (thường ngay sau khi hoàn thành task "Tạo email công ty & tài khoản VPDT"). Sau khi liên
 // kết, hồ sơ mới thực sự "self-service xem được" (chính chủ đăng nhập vào xem/sửa) và mới xét được vào
 // diện "quản lý trực tiếp xem giới hạn" (isManagerOf cần 1 username thật để đi ngược cây quản lý).
-function linkAccount(list, employeeCode, username, actorUsername) {
+function linkAccount(list, employeeCode, username, actorUsername, users) {
   const arr = list || [];
   const profile = findProfile(arr, employeeCode);
   if (!profile) throw new HttpError(404, 'Không tìm thấy hồ sơ nhân sự ứng với Mã Nhân Viên này');
   if (profile.username) throw new HttpError(400, 'Hồ sơ này đã liên kết tài khoản VPDT rồi');
   const holder = findProfileByUsername(arr, username);
   if (holder && !(holder.status === 'INACTIVE' && profile.status !== 'INACTIVE' && rehire.samePerson(holder, profile))) throw new HttpError(400, 'Tài khoản VPDT này đã được liên kết với 1 hồ sơ nhân sự khác');
-  if (holder) rehire.release(holder, { username: actorUsername }); // tái tuyển sang mã khác: dùng lại tài khoản của chính người này
+  if (holder) rehire.release(holder, { username: actorUsername }, users); // tái tuyển sang mã khác: dùng lại tài khoản của chính người này
   profile.username = username;
   profile.updatedAt = nowVN(); profile.updatedBy = actorUsername || 'system';
   return profile;
@@ -631,7 +631,7 @@ function renameEmployeeCode(list, oldCode, newCode, actorUsername) {
   if (!profile) throw new HttpError(404, `Không tìm thấy hồ sơ ứng với Mã Nhân Viên "${oldCode}"`);
   if (profile.employeeCode === next) throw new HttpError(400, 'Mã Nhân Viên mới giống hệt mã hiện tại — chưa đổi gì');
   if (findProfile(arr, next)) throw new HttpError(400, `Mã Nhân Viên "${next}" đã có hồ sơ khác — không thể đổi trùng`);
-  profile.employeeCode = next;
+  profile.employeeCode = next; rehire.renameCode(arr, oldCode, next);
   profile.updatedAt = nowVN(); profile.updatedBy = actorUsername || 'system';
   return profile;
 }
@@ -643,10 +643,10 @@ function renameEmployeeCode(list, oldCode, newCode, actorUsername) {
 // Quy trình Onboarding đã chọn "Chấm dứt sau thử việc".
 const probationFailed = (item) => (item?.tasks || []).some(t => t.templateId === 15 && t.status === 'DONE' && t.decision === 'TERMINATE');
 // Chuyển hồ sơ sang "Đã nghỉ" theo quyết định đó, kể cả khi hồ sơ còn Nháp (chưa bấm Kích Hoạt). null: không có gì để đổi.
-function endAfterProbation(list, employeeCode, actorUsername, actorName) {
+function endAfterProbation(list, employeeCode, actorUsername, actorName, users) {
   const profile = findProfile(list || [], employeeCode);
   if (!profile || (profile.status === 'INACTIVE' && !profile.pendingRehire)) return null;
-  rehire.activate(list, profile, null, { username: actorUsername, name: actorName });
+  rehire.activate(list, profile, null, { username: actorUsername, name: actorName }, users);
   profile.status = 'INACTIVE'; profile.workStatusAutoSetLeave = false;
   if (profile.onboardingQueueStatus === 'PENDING') profile.onboardingQueueStatus = 'CONFIRMED';
   profile.profileEditHistory = [...(profile.profileEditHistory || []), { id: randomUUID(), type: 'PROBATION_TERMINATED', changedFields: ['status'], by: actorUsername || 'system', byName: actorName || actorUsername || 'system', detail: 'Quyết định chấm dứt sau thử việc (chuyển "Đã nghỉ")', createdAt: nowVN() }];
@@ -655,14 +655,14 @@ function endAfterProbation(list, employeeCode, actorUsername, actorName) {
 }
 // Offboarding hoàn tất và đã tới ngày làm cuối (lib/employmentEnd.js).
 function markLeft(profile) { profile.status = 'INACTIVE'; profile.workStatusAutoSetLeave = false; profile.updatedAt = nowVN(); profile.updatedBy = 'system'; }
-function applyProcessCompletion(list, hrProcessItem) {
+function applyProcessCompletion(list, hrProcessItem, users) {
   const arr = list || [];
   const profile = hrProcessItem.processType === 'ONBOARDING'
     ? findProfile(arr, hrProcessItem.employeeCode)
     : findProfileByUsername(arr, hrProcessItem.employeeUsername);
   if (!profile) return arr; // hồ sơ có thể chưa tồn tại nếu quy trình tạo trước khi tính năng này ra đời
   if (hrProcessItem.processType === 'ONBOARDING' && probationFailed(hrProcessItem)) return arr; // hồ sơ đã chuyển "Đã nghỉ" lúc ra quyết định
-  if (hrProcessItem.processType === 'ONBOARDING') rehire.activate(arr, profile, hrProcessItem.startDate, null);
+  if (hrProcessItem.processType === 'ONBOARDING') { rehire.activate(arr, profile, hrProcessItem.startDate, null, users); rehire.redate(profile, hrProcessItem); }
   profile.status = hrProcessItem.processType === 'ONBOARDING' ? 'ACTIVE' : 'INACTIVE';
   profile.updatedAt = nowVN(); profile.updatedBy = 'system';
   return arr;
@@ -1296,6 +1296,7 @@ function resolveProfileDisplayName(profile, users, hrProcesses) {
     const u = (users || []).find(x => x.username === profile.username);
     if (u) return u.name || '';
   }
+  if (profile.leftIdentity?.name) return profile.leftIdentity.name; // tài khoản đã chuyển sang mã khác khi tái tuyển
   const proc = (hrProcesses || []).find(p => p.id === profile.processId);
   return proc?.fullName || '';
 }

@@ -1,6 +1,6 @@
 // tests/test-rehire-company.js — v33.86: tái tuyển phải chọn công ty (giữ mã cũ hoặc cấp mã tiếp theo của công ty khác) và cách tính thâm niên, ở cả Hồ Sơ Nhân Sự và Onboarding. Route THẬT, CSDL giả.
 'use strict';
-process.env.EMAIL_ENCRYPTION_KEY ||= 'a'.repeat(64);
+process.env.EMAIL_ENCRYPTION_KEY ||= 'a'.repeat(64); require('./_hrPinOpen');
 const assert = require('assert'), http = require('http'), express = require('express');
 const RealDate = Date; let now = new RealDate(2027, 2, 15, 10, 0).getTime();
 global.Date = class extends RealDate { constructor(...a) { super(...(a.length ? a : [now])); } static now() { return now; } };
@@ -19,7 +19,7 @@ data.getAllAppData = async () => structuredClone(appData);
 let writes = []; const locked = data.withLockedAppDataValue; let fail = null, before = null; data.withLockedAppDataValue = async (k, fn) => { writes.push(k); if (fail?.(k)) throw new Error('mất kết nối'); return locked(k, fn); };
 const lockedRec = store.withLockedRecordForCollection; store.withLockedRecordForCollection = async (c, id, fn) => { if (fail?.(c)) throw new Error('mất kết nối'); const r = await lockedRec(c, id, fn); await before?.(c, id); return r; };
 const ot = require('./_overtimeStoreStub')([]), end = require('../lib/employmentEnd'), ep = require('../lib/employeeProfile'), payroll = require('../lib/payroll');
-const app = express(); app.use(express.json()); app.use('/api/create', require('../routes/create')); app.use('/api/records', require('../routes/records')); app.use('/api/hr-profile', require('../routes/employeeProfile'));
+const app = express(); app.use(express.json()); app.use('/api/create', require('../routes/create')); app.use('/api/records', require('../routes/records')); app.use('/api/hr-profile', require('../routes/employeeProfile')); app.use('/api/payroll', require('../routes/payroll'));
 let port; const api = async (u, method, url, body) => { w.user = structuredClone(appData.users.find(x => x.username === u)); const r = await fetch(`http://127.0.0.1:${port}/api${url}`, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }); return { status: r.status, body: await r.json().catch(() => ({})) }; };
 const good = (r) => { assert.strictEqual(r.status, 200, JSON.stringify(r.body)); return r.body; };
 const task = (taskId, o = {}) => ({ taskId, templateId: 100 + taskId, taskName: `Việc ${taskId}`, department: 'HR', stage: 'HANDOVER', isRequired: true, status: 'PENDING', ...o });
@@ -51,7 +51,8 @@ const eq = assert.deepStrictEqual;
   const server = http.createServer(app); await new Promise(r => server.listen(0, '127.0.0.1', r)); port = server.address().port;
   await test('Mã tiếp theo: theo mã lớn nhất của đúng công ty, tránh mã ở Onboarding và tên đăng nhập, giữ số chữ số', () => {
     eq(rh.nextCode('BL', ['BL1', 'BL0009', 'HPR999', 'bl12', 'BLX5']), { code: 'BL0013', max: 'BL0012' }); eq(rh.nextCode('HPR', ['HPR099', 'HPR7']), { code: 'HPR100', max: 'HPR099' }); eq(rh.nextCode('ABC', []), { code: 'ABC0001', max: '' });
-    eq(rh.usedCodes([{ employeeCode: 'a' }], [{ employeeCode: 'b' }], [{ username: 'c' }]), ['a', 'b', 'c']);
+    eq(rh.usedCodes([{ employeeCode: 'a' }], [{ employeeCode: 'b' }]), ['a', 'b']);
+    eq(rh.nextCode('BL', ['BL0009'], ['bl0010', 'BL0011', 'bl202612']).code, 'BL0012'); // tên đăng nhập chỉ để tránh trùng, không làm nhảy số
   });
   await test('Khai chữ đầu mã: kiểm định dạng, không trùng, đúng quyền; đổi tên công ty thì đi theo; không lộ qua dữ liệu chung', async () => {
     world(); const put = (codes, u = 'hr') => api(u, 'PUT', '/hr-profile/company-codes', { codes });
@@ -123,6 +124,37 @@ const eq = assert.deepStrictEqual;
     const at = require('../lib/attendance'), days = (p, f, y) => { const b = rh.leaveBasis(p, f); return at.computeAnnualLeaveDays(b.start, y, {}, b.senior); };
     const p = (tenureBaseDate) => ({ tenureBaseDate, rehire: { startDate: '2027-04-01' } });
     eq([days(p('2015-03-01'), null, 2027), days(p('2027-04-01'), null, 2027), days(p('2015-03-01'), null, 2028)], [11, 9, 14]); eq([days({}, '2015-03-01', 2027), at.computeAnnualLeaveDays('2015-03-01', 2027)], [14, 14]); eq(rh.leaveBasis({}, null), { start: null, senior: null });
+  });
+  // ----- Rà soát 33.86 -----
+  await test('Form Onboarding đổi sang người khác mà còn lựa chọn cũ: chặn; đổi số giấy tờ của chính người đó (đúng tên và ngày sinh) thì được', async () => {
+    world(); user('cu').name = 'Người Cũ'; await assert.rejects(lap({ ...OTHER, tenure: 'RESET' }, { ...FORM, fullName: 'Người Mới', nationalId: '001099000999' }), e => e.status === 403); await assert.rejects(lap({ ...OLD, tenure: 'RESET' }, { ...FORM, fullName: 'Người Mới', nationalId: '' }), e => e.status === 403); eq(prof('HPR137').nationalId, '001099000137');
+    const rec = await lap({ ...OTHER, tenure: 'RESET' }, { ...FORM, fullName: 'người  cũ', nationalId: '001099000999' }); eq(prof(rec.employeeCode).nationalId, '001099000999');
+  });
+  await test('Huỷ quy trình tái tuyển: hồ sơ cũ không còn chờ kích hoạt, sửa hồ sơ không thành đang làm; dữ liệu huỷ từ trước cũng vậy', async () => {
+    world({ processId: 3 }); const rec = await lap({ ...OLD, tenure: 'RESET' }, FORM); eq(prof('HPR137').onboardingQueueStatus, 'PENDING'); good(await api('hr', 'POST', `/records/hrProcesses/${rec.id}/cancel`, { reason: 'x' })); eq([prof('HPR137').onboardingQueueStatus, prof('HPR137').processId], [null, 3]);
+    good(await api('hr', 'PATCH', '/hr-profile/by-code/HPR137', { currentAddress: 'HN' })); eq(prof('HPR137').status, 'INACTIVE');
+    world({ onboardingQueueStatus: 'PENDING', processId: 77 }); col.hrProcesses.push({ id: 77, processType: 'ONBOARDING', status: 'CANCELLED', employeeCode: 'HPR137', history: [], tasks: [] }); eq((await api('hr', 'POST', '/hr-profile/by-code/HPR137/activate-onboarding', {})).status, 400); good(await api('hr', 'PATCH', '/hr-profile/by-code/HPR137', { currentAddress: 'HN' })); eq(prof('HPR137').status, 'INACTIVE');
+    world({ onboardingQueueStatus: 'PENDING', processId: 78 }); col.hrProcesses.push({ id: 78, processType: 'ONBOARDING', status: 'IN_PROGRESS', employeeCode: 'HPR137', history: [], tasks: [] }); good(await api('hr', 'POST', '/hr-profile/by-code/HPR137/activate-onboarding', {})); eq(prof('HPR137').status, 'ACTIVE'); // lập trước v33.86, đang chạy dở
+  });
+  await test('Tài khoản đã sang mã mới: hồ sơ cũ vẫn giữ họ tên, đơn vị lúc nghỉ; Offboarding cũ ghi đúng mã cũ', async () => {
+    world({ dept: null }); delete col.hrProcesses[0].offboardCode; Object.assign(user('cu'), { name: 'Người Cũ', dept: 'Siêu thị 1', posType: 'STORE' }); good(await again({ ...OTHER, tenure: 'RESET' })); user('cu').dept = 'Phòng IT';
+    const o = prof('HPR137'); eq(o.leftIdentity, { name: 'Người Cũ', dept: 'Siêu thị 1', posType: 'STORE', jobTitle: 'Nhân viên' }); eq(ep.resolveProfileDisplayName(o, appData.users, []), 'Người Cũ'); eq(require('../lib/hrMovement').withDept([o], appData.users, [])[0].dept, 'Siêu thị 1'); eq(col.hrProcesses[0].offboardCode, 'HPR137');
+  });
+  await test('Pháp nhân đã khai khác chữ đầu của mã: theo pháp nhân, giữ mã cũ thì không đổi pháp nhân', async () => {
+    world({ employeeCode: 'BL0500', legalEntity: A }); col.hrProcesses = []; col.laborContracts = []; const o = good(await api('hr', 'GET', '/hr-profile/rehire-options?code=BL0500&nationalId=001099000137')); eq([o.company, o.companies.map(c => c.name)], [A, [B, C]]);
+    good(await again({ ...OLD, tenure: 'RESET' }, 'BL0500')); eq(prof('BL0500').legalEntity, A);
+  });
+  await test('Sửa ngày vào làm sau khi đã kích hoạt: ngày vào, thâm niên đổi theo; đã có mã đang làm cùng CCCD thì chặn; đổi mã nhân viên thì hồ sơ cũ trỏ theo', async () => {
+    world(); const rec = await lap({ ...OTHER, tenure: 'RESET' }, FORM); good(await api('hr', 'POST', '/hr-profile/by-code/BL0004/activate-onboarding', {})); good(await api('hr', 'POST', `/records/hrProcesses/${rec.id}/edit`, { startDate: '2027-07-01' })); let n = prof('BL0004'); eq([n.rehire.startDate, n.tenureBaseDate, n.joinDateAtHcrc, n.rehireLog.map(x => x.startDate)], ['2027-07-01', '2027-07-01', '2027-07-01', ['2027-07-01']]);
+    ep.renameEmployeeCode(appData.employeeProfiles, 'BL0004', 'BL0044', 'hr'); eq([prof('HPR137').movedTo, prof('BL0044').rehire.code], ['BL0044', 'BL0044']);
+    world(); prof('BL2').nationalId = '001099000137'; assert.match((await again({ ...OTHER, tenure: 'RESET' })).body.error, /đang làm việc với mã BL2/);
+  });
+  await test('Chỉ có quyền Onboarding: mở được hộp thoại khi đúng CCCD, không theo ngày sinh; không xem được bảng mã công ty', async () => {
+    world(); appData.users.push(U('td', { hrOnboardingManage: true })); const get = (q) => api('td', 'GET', `/hr-profile/rehire-options?code=HPR137&${q}`); assert.strictEqual((await get('dateOfBirth=1990-01-01')).status, 404); eq(good(await get('nationalId=001099000137')).canSetCodes, false); eq((await api('td', 'GET', '/hr-profile/company-codes')).status, 403);
+  });
+  await test('Phiếu lương: tái tuyển sang mã mới vẫn tự xem được phiếu ở mã cũ; người khác không xem được', async () => {
+    world(); good(await again({ ...OTHER, tenure: 'RESET' })); user('cu').active = true; col.payrollPeriods = [{ id: 1, status: 'PUBLISHED', periodName: 'T3', periodMonth: 3, periodYear: 2027 }]; col.payslips = [{ id: 1, periodId: 1, employeeCode: 'HPR137', periodMonth: 3, periodYear: 2027, netPay: 10, viewedByEmployeeAt: 'x', details: [] }, { id: 2, periodId: 1, employeeCode: 'BL0004', periodMonth: 3, periodYear: 2027, netPay: 20, viewedByEmployeeAt: 'x', details: [] }, { id: 3, periodId: 1, employeeCode: 'BL1', periodMonth: 3, periodYear: 2027, netPay: 30, viewedByEmployeeAt: 'x', details: [] }];
+    eq(good(await api('cu', 'GET', '/payroll/my-payslips')).payslips.map(p => [p.employeeCode, p.netPay]), [['HPR137', 10], ['BL0004', 20]]); for (const [q, v] of [['', 20], ['?code=HPR137', 10], ['?code=BL1', 20]]) eq(good(await api('cu', 'GET', `/payroll/my-payslips/1${q}`)).payslip.netPay, v); eq(good(await api('nv', 'GET', '/payroll/my-payslips')).payslips, [{ id: 3, periodId: 1, periodMonth: 3, periodYear: 2027, netPay: 30, viewedByEmployeeAt: 'x' }]);
   });
   server.close(); console.log(`==== ${ok} passed, ${bad} failed ====`); process.exit(bad ? 1 : 0);
 })();

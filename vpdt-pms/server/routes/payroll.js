@@ -19,6 +19,7 @@ const { queryAttendance } = require('../lib/attendanceStore');
 const { findProfileByUsername } = require('../lib/employeeProfile');
 const { dependentsIn } = require('../lib/hrMovement');
 const { notifyUsers } = require('../lib/notifications');
+const rehire = require('../lib/rehire');
 const { queryOvertime } = require('../lib/overtimeStore');
 const payroll = require('../lib/payroll');
 const payrollKpi = require('../lib/payrollKpi');
@@ -391,7 +392,8 @@ router.post('/periods/:id/publish', requireViewAll, async (req, res) => {
       payroll.applyPublish(period, req.freshUser.username, req.freshUser.name)
     );
     const payslips = (await getAllForCollection('payslips')).filter(p => p.periodId === periodId);
-    const usernames = payslips.map(p => p.employeeUsername).filter(Boolean);
+    const profiles = (await getAppDataValue('employeeProfiles')) || [], byCode = new Map(profiles.map(p => [p.employeeCode, p]));
+    const usernames = [...new Set(payslips.map(p => p.employeeUsername || byCode.get(byCode.get(p.employeeCode)?.movedTo)?.username).filter(Boolean))];
     await notifyUsers(usernames, 'PAYSLIP_PUBLISHED', 'Có phiếu lương mới',
       `${payrollKpi.isMonth13(updated) ? '' : 'Phiếu lương '}${updated.periodName} đã được công bố — bấm để xem chi tiết.`, `/payroll/my-payslips/${periodId}`);
     logPayrollAction(req, 'PUBLISH', String(periodId), `Công bố kỳ lương #${periodId} — thông báo ${usernames.length} nhân viên`);
@@ -401,11 +403,12 @@ router.post('/periods/:id/publish', requireViewAll, async (req, res) => {
 
 // ===== Tự xem — IDOR-safe: employeeCode LUÔN suy ra từ req.freshUser.username qua employeeProfiles,
 // KHÔNG BAO GIỜ nhận từ query/param client gửi. =====
-async function resolveOwnEmployeeCode(username) {
+// Mọi mã của người này: tái tuyển sang công ty khác thì phiếu lương ở mã cũ vẫn tự xem được.
+async function resolveOwnEmployeeCodes(username) {
   const appData = await getAllAppData();
   const profile = findProfileByUsername(appData.employeeProfiles, username);
   if (!profile) throw new HttpError(404, 'Không tìm thấy hồ sơ nhân sự liên kết với tài khoản của bạn');
-  return profile.employeeCode;
+  return new Set([profile.employeeCode, ...rehire.allOf(appData.employeeProfiles, profile).filter(p => !p.username).map(p => p.employeeCode)]);
 }
 
 router.get('/my-payslips', requireHrPin, async (req, res) => {
@@ -416,12 +419,12 @@ router.get('/my-payslips', requireHrPin, async (req, res) => {
     if (!hasModuleAccessServer(req.freshUser, 'hrPayroll')) {
       return res.status(403).json({ error: 'Bạn không có quyền truy cập module này' });
     }
-    const employeeCode = await resolveOwnEmployeeCode(req.freshUser.username);
+    const codes = await resolveOwnEmployeeCodes(req.freshUser.username);
     const [payslips, periods] = await Promise.all([getAllForCollection('payslips'), getAllForCollection('payrollPeriods')]);
     const publishedPeriodIds = new Set(periods.filter(p => p.status === 'PUBLISHED').map(p => p.id));
     const mine = payslips
-      .filter(p => p.employeeCode === employeeCode && publishedPeriodIds.has(p.periodId))
-      .map(p => ({ id: p.id, periodId: p.periodId, periodMonth: p.periodMonth, periodYear: p.periodYear, netPay: p.netPay, viewedByEmployeeAt: p.viewedByEmployeeAt }))
+      .filter(p => codes.has(p.employeeCode) && publishedPeriodIds.has(p.periodId))
+      .map(p => ({ id: p.id, periodId: p.periodId, periodMonth: p.periodMonth, periodYear: p.periodYear, netPay: p.netPay, viewedByEmployeeAt: p.viewedByEmployeeAt, ...(codes.size > 1 ? { employeeCode: p.employeeCode } : {}) }))
       .sort((a, b) => (b.periodYear - a.periodYear) || (b.periodMonth - a.periodMonth));
     res.json({ payslips: mine });
   } catch (err) { sendCatchError(res, err, 'GET /api/payroll/my-payslips'); }
@@ -434,10 +437,10 @@ router.get('/my-payslips/:periodId', requireHrPin, async (req, res) => {
     if (!hasModuleAccessServer(req.freshUser, 'hrPayroll')) {
       return res.status(403).json({ error: 'Bạn không có quyền truy cập module này' });
     }
-    const employeeCode = await resolveOwnEmployeeCode(req.freshUser.username);
+    const codes = await resolveOwnEmployeeCodes(req.freshUser.username);
     const [payslips, periods] = await Promise.all([getAllForCollection('payslips'), getAllForCollection('payrollPeriods')]);
     const period = periods.find(p => p.id === periodId);
-    const payslip = payslips.find(p => p.periodId === periodId && p.employeeCode === employeeCode);
+    const own = payslips.filter(p => p.periodId === periodId && codes.has(p.employeeCode)), payslip = own.find(p => p.employeeCode === String(req.query?.code || '')) || own.at(-1); // chuyển công ty giữa tháng thì một kỳ có hai phiếu
     if (!period || period.status !== 'PUBLISHED' || !payslip) return res.status(404).json({ error: 'Không tìm thấy phiếu lương' });
     if (!payslip.viewedByEmployeeAt) {
       await withLockedRecordById('payslips', payslip.id, (item) => {

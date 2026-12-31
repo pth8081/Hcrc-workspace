@@ -15844,7 +15844,10 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 - **Nhập CCCD trùng với người đã nghỉ** thì hiện luôn hồ sơ cũ và nút **Tái tuyển người này**.
 - **Sang mã mới:** hồ sơ mới có sẵn thông tin cá nhân; chức vụ và hợp đồng phải lập mới. Hồ sơ cũ vẫn là đã nghỉ, giữ nguyên hợp đồng, phiếu lương, công, phép cũ. Chi tiết hồ sơ mới ghi mã trước đây, bấm vào là mở được.
 - **Tài khoản đăng nhập cũ** chuyển sang mã mới. Tài khoản đang khoá thì Quản Trị tự mở lại và kiểm tra quyền.
-- **Tái tuyển qua Onboarding:** lựa chọn chỉ có hiệu lực khi hồ sơ được kích hoạt hoặc quy trình hoàn tất, theo ngày vào làm ghi trên quy trình. Huỷ quy trình thì hồ sơ cũ như chưa có gì. Quy trình tái tuyển không đổi Mã Nhân Viên được; cần mã khác thì huỷ và lập lại.
+- **Phiếu lương:** nhân viên tự xem được cả phiếu ở mã cũ, mỗi dòng ghi rõ mã.
+- **Tái tuyển qua Onboarding:** lựa chọn chỉ có hiệu lực khi hồ sơ được kích hoạt hoặc quy trình hoàn tất, theo ngày vào làm ghi trên quy trình. Huỷ quy trình thì hồ sơ cũ như chưa có gì. Quy trình tái tuyển không đổi Mã Nhân Viên được; cần mã khác thì huỷ và lập lại. Đang chọn tái tuyển mà sửa form sang người khác thì hệ thống bỏ lựa chọn đó.
+- **Số giấy tờ đã đổi** (ví dụ từ CMND sang CCCD) thì họ tên và ngày sinh phải khớp hồ sơ cũ mới tái tuyển được qua Onboarding.
+- **Đã có mã khác đang làm việc cùng CCCD** thì không tái tuyển được.
 - **Phép năm của người tái tuyển:** phép cơ bản tính từ tháng vào làm lại, ngày phép thâm niên tính theo lựa chọn ở trên. Năm đó đã có sẵn quỹ phép của đúng mã này thì hệ thống không tính lại, Nhân Sự kiểm tra và sửa tay nếu cần.
 - **Nhập Excel Onboarding** không nhận tái tuyển, vì phải trả lời hai câu trên cho từng người.
 - **Việc cần làm một lần:** Hồ Sơ Nhân Sự → Quản Lý Hồ Sơ → **Mã Theo Công Ty** (hoặc Danh Mục Đơn Vị (Pháp Nhân)), khai chữ đầu của mã cho từng công ty, ví dụ HPR, BL. Công ty chưa khai thì không chọn được khi tái tuyển.

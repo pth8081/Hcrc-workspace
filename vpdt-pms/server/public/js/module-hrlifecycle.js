@@ -364,7 +364,7 @@ function pickHrpOnbRehireCandidate(employeeCode) {
 function askHrpOnbRehire(code, nationalId, dateOfBirth, intro) {
   const get = (id) => document.getElementById(id);
   return openRehire({ code, nationalId, dateOfBirth, intro, startDate: get('hrpOnbStartDate').value, onDone: (c, o) => {
-    setHrpOnbRehire({ code: o.code, choice: c });
+    setHrpOnbRehire({ code: o.code, choice: c, o });
     get('hrpOnbStartDate').value = c.startDate; get('hrpOnbNationalId').value = o.nationalId || get('hrpOnbNationalId').value; get('hrpOnbDateOfBirth').value = o.dateOfBirth || get('hrpOnbDateOfBirth').value; if (!get('hrpOnbFullName').value.trim()) get('hrpOnbFullName').value = o.fullName || '';
     get('hrpOnbRehirePanel')?.classList.add('hidden');
   } });
@@ -374,6 +374,14 @@ function setHrpOnbRehire(v) {
   if (v) input.value = v.choice.code; else if (had) input.value = '';
   input.readOnly = !!v; input.classList.toggle('bg-gray-100', !!v); box.classList.toggle('hidden', !v);
   box.innerHTML = v ? `<b>Tái tuyển ${escapeHtml(v.code)}</b><br>${v.choice.lines.map(escapeHtml).join('<br>')}<div class="mt-2 flex gap-4"><button type="button" data-op="changeHrpOnbRehire" class="font-bold text-teal-800 underline">Chọn lại</button><button type="button" data-op="setHrpOnbRehire" class="font-bold text-teal-800 underline">Bỏ tái tuyển</button></div>` : '';
+}
+// Sửa giấy tờ, ngày sinh, họ tên sang người khác thì bỏ lựa chọn tái tuyển, tránh lẫn hai người vào một hồ sơ. Đổi ngày vào làm thì câu tóm tắt đổi theo. → false khi vừa bỏ.
+function checkHrpOnbRehire() {
+  const r = hrpOnbRehire; if (!r) return true; const val = (id) => document.getElementById(id).value, id = (v) => String(v || '').replace(/[\s.\-]/g, ''), plain = (v) => String(v || '').normalize('NFC').trim().toLowerCase().replace(/\s+/g, ' ');
+  const a = id(val('hrpOnbNationalId')), b = id(r.o.nationalId), dob = val('hrpOnbDateOfBirth') === (r.o.dateOfBirth || ''), name = plain(val('hrpOnbFullName')) === plain(r.o.fullName) || !plain(r.o.fullName);
+  if (a && b ? a !== b && !(dob && name) : !(dob && name)) { setHrpOnbRehire(null); alert(`Thông tin trên form không còn khớp với ${r.o.fullName || r.code} nên đã bỏ lựa chọn tái tuyển ${r.code}. Nếu vẫn là người này, vui lòng nhập đúng CCCD rồi chọn lại.`); return false; }
+  const day = val('hrpOnbStartDate'); if (day && day !== r.choice.startDate) { r.choice.startDate = day; r.choice.lines = ttLines(r.o, r.choice, r.o.companies.find(c => c.name === r.choice.legalEntity)); setHrpOnbRehire(r); }
+  return true;
 }
 function changeHrpOnbRehire() { askHrpOnbRehire(hrpOnbRehire.code, document.getElementById('hrpOnbNationalId').value.trim(), document.getElementById('hrpOnbDateOfBirth').value); }
 
@@ -506,6 +514,7 @@ async function submitHrpOnboarding(e) {
   // di động/mạng chập chờn, đúng bối cảnh ảnh chụp người dùng gửi) gửi 2 request gần như đồng thời. Khoá
   // nút NGAY TỪ LÚC bắt đầu gửi tới khi có kết quả (thành công/lỗi đều mở lại ở `finally`) — chặn đứng
   // nguồn double-submit phổ biến nhất, bổ sung cho chặn trùng phía server (createOnboardingProcessRecord()).
+  if (!checkHrpOnbRehire()) return;
   if (hrpOnbRehire) { const { company, legalEntity, tenure } = hrpOnbRehire.choice; payload.employeeCode = hrpOnbRehire.code; payload.rehire = { company, legalEntity, tenure }; }
   if (!hrpConfirmStartDate(payload.startDate)) return;
   // Form còn liên kết ứng viên cũ mà đã gõ sang người khác thì hỏi lại, tránh nối nhầm.

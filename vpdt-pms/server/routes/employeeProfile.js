@@ -153,7 +153,12 @@ async function rehireContext(list) {
 // Kích hoạt hồ sơ Onboarding: lựa chọn tái tuyển bắt đầu có hiệu lực, theo ngày vào làm đang ghi trên quy trình. → tài khoản vừa chuyển từ mã cũ sang.
 async function startRehire(profile, list, user) {
   if (!profile.pendingRehire) return null;
-  return rehire.activate(list, profile, (await getAllForCollection('hrProcesses')).find(h => h.id === profile.processId)?.startDate, user);
+  return rehire.activate(list, profile, (await getAllForCollection('hrProcesses')).find(h => h.id === profile.processId)?.startDate, user, await getAppDataValue('users'));
+}
+// Hồ sơ đã nghỉ mà quy trình tái tuyển của nó đã huỷ (huỷ trước v33.86): không còn gì để kích hoạt.
+async function isDeadRehire(profile) {
+  if (profile.status !== 'INACTIVE' || profile.pendingRehire) return false;
+  const h = (await getAllForCollection('hrProcesses')).find(x => x.id === profile.processId); return !h || h.status === 'CANCELLED';
 }
 
 async function syncLaborContractsEmployeeUsername(employeeCode, username, routeLabel) {
@@ -1101,7 +1106,7 @@ router.get('/by-code/:employeeCode', requireHrPin, async (req, res) => {
       viewMode, appData.hrProfileManagerVisibleFields, appData.hrProfileSelfVisibleFields
     );
     const deptCode = await ensureDeptCode(profile.dept, appData.deptCodeMap);
-    const previousCodes = viewMode === 'FULL' && !onboardingReadBypassTier ? rehire.historyOf(profile, await rehireContext(list)) : [];
+    const previousCodes = viewMode === 'FULL' && !onboardingReadBypassTier && profile.personKey ? rehire.historyOf(profile, await rehireContext(list)) : [];
     res.json({ previousCodes, profile: Object.assign({}, viewable, wiredFields, { deptCode }), viewMode, managerVisibleFields: employeeProfile.sanitizeManagerVisibleFields(appData.hrProfileManagerVisibleFields) });
   } catch (err) { sendCatchError(res, err, `GET /api/hr-profile/by-code/${req.params.employeeCode}`); }
 });
@@ -1133,7 +1138,7 @@ router.get('/by-username/:username', requireHrPin, async (req, res) => {
       viewMode, appData.hrProfileManagerVisibleFields, appData.hrProfileSelfVisibleFields
     );
     const deptCode = await ensureDeptCode(profile.dept, appData.deptCodeMap);
-    const previousCodes = viewMode === 'FULL' && !onboardingReadBypassTier ? rehire.historyOf(profile, await rehireContext(list)) : [];
+    const previousCodes = viewMode === 'FULL' && !onboardingReadBypassTier && profile.personKey ? rehire.historyOf(profile, await rehireContext(list)) : [];
     res.json({ previousCodes, profile: Object.assign({}, viewable, wiredFields, { deptCode }), viewMode, managerVisibleFields: employeeProfile.sanitizeManagerVisibleFields(appData.hrProfileManagerVisibleFields) });
   } catch (err) { sendCatchError(res, err, `GET /api/hr-profile/by-username/${req.params.username}`); }
 });
@@ -1260,6 +1265,7 @@ router.patch('/by-code/:employeeCode', requireHrPin, async (req, res) => {
       // CHƯA cập nhật) vẫn giữ NGUYÊN hành vi cũ = activate luôn, tương thích ngược hoàn toàn. Field này
       // KHÔNG nằm trong bất kỳ allowed-list nào ở trên nên applyProfileEdit() tự bỏ qua, không lưu nhầm
       // vào hồ sơ.
+      if (profile.onboardingQueueStatus === 'PENDING' && await isDeadRehire(profile)) profile.onboardingQueueStatus = null;
       if (profile.onboardingQueueStatus === 'PENDING' && req.body?.activateOnboarding !== false) {
         profile.onboardingQueueStatus = 'CONFIRMED';
         movedAccount = await startRehire(profile, list, req.freshUser);
@@ -1317,7 +1323,7 @@ router.post('/by-code/:employeeCode/activate-onboarding', async (req, res) => {
     await withLockedAppDataValue('employeeProfiles', async (list) => {
       const profile = employeeProfile.findProfile(list, req.params.employeeCode);
       if (!profile) throw new HttpError(404, 'Không tìm thấy hồ sơ');
-      if (profile.onboardingQueueStatus !== 'PENDING') {
+      if (profile.onboardingQueueStatus !== 'PENDING' || await isDeadRehire(profile)) {
         throw new HttpError(400, 'Hồ sơ không ở trạng thái chờ kích hoạt (chỉ áp dụng cho hồ sơ Onboarding đang PENDING)');
       }
       profile.onboardingQueueStatus = 'CONFIRMED';
@@ -1372,7 +1378,7 @@ router.post('/by-code/:employeeCode/link-account', async (req, res) => {
     if (!account) return res.status(400).json({ error: 'Không tìm thấy tài khoản VPDT này (hoặc đã bị khoá)' });
     let updated, overNote = '';
     await withLockedAppDataValue('employeeProfiles', (list) => {
-      updated = employeeProfile.linkAccount(list, req.params.employeeCode, username, req.freshUser.username);
+      updated = employeeProfile.linkAccount(list, req.params.employeeCode, username, req.freshUser.username, appData.users);
       employeeProfile.assertOwnLinkKeepsPosition(updated, account, req.freshUser.username);
       if (username === req.freshUser.username) { const levels = levelsOf({ ...appData, employeeProfiles: list }), held = new Set((account.secondaryPositions || []).filter(Boolean).map(p => `${p.jobTitle}|${p.dept || ''}`)); overNote = assertSelfAssign(req.freshUser, (updated.secondaryPositions || []).filter(p => !held.has(`${p.jobTitle}|${p.dept || ''}`)).map(p => ({ label: p.jobTitle, grade: levels.ofKey(p.positionKey) })), levels); } // hồ sơ mang sẵn kiêm nhiệm
       return list;
@@ -1601,12 +1607,14 @@ router.get('/released-codes', requireProfileCreateOrEdit, async (req, res) => {
 });
 
 // Tái tuyển (v33.86, lib/rehire.js): bắt buộc chọn công ty cũ hay công ty khác, và tính tiếp hay tính lại thâm niên.
-router.get('/rehire-options', requireProfileCreateOrEdit, async (req, res) => {
+router.get('/rehire-options', async (req, res) => {
   try {
+    const hr = employeeProfile.canCreateProfiles(req.freshUser) || employeeProfile.canEditProfiles(req.freshUser), onb = req.freshUser.perms?.hrOnboardingManage || req.freshUser.perms?.hrOnboardingProcessManage;
+    if (!hr && !onb) throw new HttpError(403, 'Bạn không có quyền tái tuyển nhân sự');
     const list = (await getAppDataValue('employeeProfiles')) || [], profile = employeeProfile.findProfile(list, String(req.query?.code || ''));
     const nid = employeeProfile.normalizeNationalIdForMatch(req.query?.nationalId), dob = String(req.query?.dateOfBirth || '').trim();
     // Phải biết đúng số giấy tờ hoặc ngày sinh, như "Kiểm Tra Nhân Sự Cũ": không dò được hồ sơ người đã nghỉ bằng cách thử mã.
-    const known = profile && ((nid && employeeProfile.normalizeNationalIdForMatch(profile.nationalId) === nid) || (dob && profile.dateOfBirth === dob));
+    const known = profile && ((nid && employeeProfile.normalizeNationalIdForMatch(profile.nationalId) === nid) || (dob && profile.dateOfBirth === dob && (hr || !profile.nationalId))); // chỉ có quyền Onboarding: phải đúng số giấy tờ
     if (!known || profile.status !== 'INACTIVE' || rehire.isMoved(list, profile)) throw new HttpError(404, 'Không tìm thấy hồ sơ đã nghỉ việc khớp với CCCD/CMND hoặc Ngày sinh này');
     const users = (await getAppDataValue('users')) || [], ctx = await rehireContext(list), account = users.find(u => u.username && u.username === profile.username);
     res.json({ ...rehire.optionsOf(profile, ctx), fullName: employeeProfile.resolveProfileDisplayName(profile, users, []), dept: profile.dept || '', jobTitle: profile.jobTitle || '', nationalId: profile.nationalId || '', dateOfBirth: profile.dateOfBirth || '', account: account ? { username: account.username, locked: account.active === false } : null, canSetCodes: employeeProfile.canEditProfiles(req.freshUser) });
@@ -1614,8 +1622,8 @@ router.get('/rehire-options', requireProfileCreateOrEdit, async (req, res) => {
 });
 // Chữ đầu mã nhân viên của từng công ty.
 async function companyCodesView() {
-  const [entities, codes, list] = await Promise.all(['legalEntities', rehire.CODES_KEY, 'employeeProfiles'].map(k => getAppDataValue(k))), ctx = await rehireContext(list || []), used = rehire.usedCodes(ctx.list, ctx.processes, ctx.users);
-  return (entities || []).map(name => { const prefix = codes?.[name] || '', next = prefix ? rehire.nextCode(prefix, used) : { code: '', max: '' }; return { name, prefix, max: next.max, next: next.code, count: prefix ? (list || []).filter(p => rehire.prefixOf(p.employeeCode) === prefix).length : 0 }; });
+  const [entities, codes, list] = await Promise.all(['legalEntities', rehire.CODES_KEY, 'employeeProfiles'].map(k => getAppDataValue(k))), ctx = await rehireContext(list || []), used = rehire.usedCodes(ctx.list, ctx.processes), names = rehire.namesOf(ctx.users);
+  return (entities || []).map(name => { const prefix = codes?.[name] || '', next = prefix ? rehire.nextCode(prefix, used, names) : { code: '', max: '' }; return { name, prefix, max: next.max, next: next.code, count: prefix ? (list || []).filter(p => rehire.prefixOf(p.employeeCode) === prefix).length : 0 }; });
 }
 router.get('/company-codes', requireProfileCreateOrEdit, async (req, res) => {
   try { res.json({ companies: await companyCodesView(), canEdit: employeeProfile.canEditProfiles(req.freshUser) }); } catch (err) { sendCatchError(res, err, 'GET /api/hr-profile/company-codes'); }
@@ -1632,15 +1640,16 @@ router.put('/company-codes', requireProfileEdit, async (req, res) => {
 router.post('/by-code/:employeeCode/rehire', requireProfileCreateOrEdit, async (req, res) => {
   try {
     const { newStartDate, company, legalEntity, tenure } = req.body || {}, me = req.freshUser; let updated, record, moved = null;
+    await require('../lib/employmentEnd').stampLeaverOf(employeeProfile.findProfile((await getAppDataValue('employeeProfiles')) || [], req.params.employeeCode), await getAllForCollection('hrProcesses'));
     await withLockedAppDataValue('employeeProfiles', async (list) => {
       const from = employeeProfile.findProfile(list, req.params.employeeCode); if (!from) throw new HttpError(404, 'Không tìm thấy hồ sơ nhân sự');
       if (rehire.isMoved(list, from)) throw new HttpError(409, `Người này đã chuyển sang mã ${from.movedTo}. Vui lòng tái tuyển từ hồ sơ đó`);
-      const plan = rehire.planRehire(from, { company, legalEntity, tenure }, String(newStartDate || '').trim(), await rehireContext(list));
+      const ctx = await rehireContext(list), plan = rehire.planRehire(from, { company, legalEntity, tenure }, String(newStartDate || '').trim(), ctx);
       let target = plan.target;
       if (target) { employeeProfile.reactivateForRehire(list, plan.code, plan.record.startDate, me.username, me.name); target.rehireHistory.at(-1).rehireId = plan.record.id; }
       else { target = employeeProfile.createDraftProfileForOnboarding(plan.code, me.username, me.name); rehire.carryOver(from, target); target.status = 'ACTIVE'; list.push(target); }
       target.pendingRehire = null; if (target !== from) rehire.link(from, target);
-      record = rehire.apply(target, plan.record, me); moved = rehire.settle(list, target, me); updated = target;
+      record = rehire.apply(target, plan.record, me); moved = rehire.settle(list, target, me, ctx.users); updated = target;
       return list;
     });
     await rehire.syncContracts(updated.employeeCode, moved);

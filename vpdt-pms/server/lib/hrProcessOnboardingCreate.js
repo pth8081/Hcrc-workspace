@@ -65,6 +65,7 @@ async function createOnboardingProcessRecord(payload, freshUser, appData, candid
   // mình xong, lọt cả 2 qua chặn trùng. Chuyển NGUYÊN khối kiểm tra này vào BÊN TRONG cùng
   // `withLockedAppDataValue('employeeProfiles', ...)` DUY NHẤT bên dưới — so khớp trên `arr` (bản mới
   // nhất ngay trong khoá), không phải `appData.employeeProfiles` (snapshot đọc từ đầu request).
+  if (choice && clientProvidedEmployeeCode) await require('./employmentEnd').stampLeaverOf((appData.employeeProfiles || []).find(p => p.employeeCode === clientProvidedEmployeeCode), await getAllForCollection(config.dbKey));
   let record;
   await withLockedAppDataValue('employeeProfiles', async (list) => {
     const arr = Array.isArray(list) ? list : [];
@@ -141,12 +142,8 @@ async function createOnboardingProcessRecord(payload, freshUser, appData, candid
       // đường tạo Onboarding trực tiếp này — không khớp field nào (thiếu cả 2, hoặc có nhập nhưng SAI cả 2)
       // thì chặn 403, buộc dùng đúng "Kiểm Tra Nhân Sự Cũ" để tra cứu trước.
       if (existing.status === 'INACTIVE') {
-        const payloadNid = String(payload?.nationalId || '').trim();
-        const payloadDob = String(payload?.dateOfBirth || '').trim();
-        const nidMatches = !!payloadNid && !!existing.nationalId && payloadNid === existing.nationalId;
-        const dobMatches = !!payloadDob && !!existing.dateOfBirth && payloadDob === existing.dateOfBirth;
-        if (!nidMatches && !dobMatches) {
-          throw new CreateError(403, `Không thể Tái Tuyển hồ sơ "${clientProvidedEmployeeCode}" — CCCD/CMND hoặc Ngày sinh trong form không khớp hồ sơ cũ. Vui lòng dùng "Kiểm Tra Nhân Sự Cũ" trong form Onboarding để tra đúng hồ sơ trước khi Tái Tuyển.`);
+        if (!rehire.isSamePersonForm(payload, existing, employeeProfile.resolveProfileDisplayName(existing, appData.users || [], await getAllForCollection(config.dbKey)))) {
+          throw new CreateError(403, `Không thể Tái Tuyển hồ sơ "${clientProvidedEmployeeCode}" — CCCD/CMND hoặc Ngày sinh trong form không khớp hồ sơ cũ (số giấy tờ khác thì phải đúng cả Họ tên và Ngày sinh). Vui lòng dùng "Kiểm Tra Nhân Sự Cũ" trong form Onboarding để tra đúng hồ sơ trước khi Tái Tuyển.`);
         }
         plan = rehire.planRehire(existing, choice, String(payload?.startDate || '').slice(0, 10), { list: arr, contracts: await getAllForCollection('laborContracts'), processes: await getAllForCollection('hrProcesses'), users: appData.users, codes: appData.legalEntityCodes, entities: appData.legalEntities });
         payload.employeeCode = plan.code;
@@ -247,7 +244,7 @@ async function createOnboardingProcessRecord(payload, freshUser, appData, candid
       const from = arr.find(p => p.employeeCode === clientProvidedEmployeeCode && p.status === 'INACTIVE'); let target = plan.target;
       if (!target) { target = employeeProfile.createDraftProfileForOnboarding(plan.code, freshUser.username, freshUser.name); rehire.carryOver(from, target); target.legalEntity = plan.record.legalEntity; arr.push(target); }
       if (target !== from) rehire.link(from, target);
-      target.pendingRehire = plan.record;
+      target.pendingRehire = { ...plan.record, prevProcessId: target.processId ?? null };
     }
 
     const freshAppData = { ...appData, employeeProfiles: arr };

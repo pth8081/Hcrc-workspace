@@ -85,7 +85,7 @@ function isRenewal(contract, own, stays) {
 // Đơn vị: hồ sơ chưa gán vị trí thì lấy theo tài khoản, rồi theo quy trình Onboarding.
 function withDept(profiles, users, hrProcesses) {
   const byName = new Map((users || []).map(u => [u.username, u])), byId = new Map((hrProcesses || []).map(h => [h.id, h]));
-  return (profiles || []).map(p => (!p || p.dept ? p : { ...p, dept: byName.get(p.username)?.dept || byId.get(p.processId)?.employeeDept || null }));
+  return (profiles || []).map(p => (!p || p.dept ? p : { ...p, dept: byName.get(p.username)?.dept || p.leftIdentity?.dept || byId.get(p.processId)?.employeeDept || null }));
 }
 
 // Khối: HO, STCH (siêu thị, cửa hàng), WH (kho), NONE (chưa có đơn vị). Siêu thị chưa khai loại vẫn là siêu thị vì có trong Danh Mục Siêu Thị.

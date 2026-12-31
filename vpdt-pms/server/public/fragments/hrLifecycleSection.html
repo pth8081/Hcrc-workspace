@@ -222,7 +222,7 @@
             </div>
             <div>
               <label class="block text-xs font-semibold text-gray-600 mb-1">Ngày Vào Làm Việc</label>
-              <input id="hrpOnbStartDate" type="date" class="w-full border p-1.5 rounded text-xs" required>
+              <input id="hrpOnbStartDate" type="date" data-op-change="checkHrpOnbRehire" class="w-full border p-1.5 rounded text-xs" required>
             </div>
             <!-- Địa Chỉ/CCCD (10/2026, theo yêu cầu người dùng) — 2 field ĐÃ có sẵn trong Hồ Sơ Nhân Sự
                  (currentAddress/nationalId, lib/employeeProfile.js) nhưng trước đây form Onboarding không
@@ -234,7 +234,7 @@
             </div>
             <div>
               <label class="block text-xs font-semibold text-gray-600 mb-1">Số CCCD (tuỳ chọn)</label>
-              <input id="hrpOnbNationalId" placeholder="Đúng 12 số" maxlength="12" inputmode="numeric" class="w-full border p-1.5 rounded text-xs">
+              <input id="hrpOnbNationalId" data-op-change="checkHrpOnbRehire" placeholder="Đúng 12 số" maxlength="12" inputmode="numeric" class="w-full border p-1.5 rounded text-xs">
             </div>
             <!-- Giới Tính (11/2026, theo phản hồi khối Nhân Sự đợt test PM — ĐÃ CÓ SẴN từ trước nhưng nằm
                  trong khung "Thông Tin Bổ Sung" thu gọn mặc định bên dưới (#hrpOnbExtraPanel) nên HR
@@ -266,7 +266,7 @@
             <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
               <div>
                 <label class="block text-xs font-semibold text-gray-600 mb-1">Ngày Sinh (tuỳ chọn)</label>
-                <input type="date" id="hrpOnbDateOfBirth" class="w-full border p-1.5 rounded text-xs">
+                <input type="date" id="hrpOnbDateOfBirth" data-op-change="checkHrpOnbRehire" class="w-full border p-1.5 rounded text-xs">
               </div>
               <div>
                 <label class="block text-xs font-semibold text-gray-600 mb-1">Hộ Khẩu Thường Trú (tuỳ chọn)</label>
