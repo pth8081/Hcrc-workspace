@@ -259,6 +259,12 @@ async function main() {
       assertEqual(saved.perms.admin, true, 'perms.admin của tài khoản admin gốc phải bị ép lại true');
     });
 
+    await run.run('v33.76: quản trị lưu danh sách người dùng không đè lối tắt trang chủ của ai; danh sách trả về không kèm lối tắt', async () => {
+      resetData(); APP_DATA.users[1].dashboardShortcuts = ['switchTab(doc)']; const id = APP_DATA.users[1].id;
+      const list = (await api('GET', '/api/data/users', undefined, ADMIN)).body; assertEqual(JSON.stringify(list).includes('dashboardShortcuts'), false);
+      for (const extra of [{}, { dashboardShortcuts: ['cũ'] }]) { const res = await api('POST', '/api/data/users', list.map(u => (u.id === id ? { ...u, name: 'Tên Mới', ...extra } : u)), ADMIN); assertEqual(res.status, 200, JSON.stringify(res.body)); const u = APP_DATA.users.find(x => x.id === id); assertEqual([u.name, u.dashboardShortcuts.join()].join(), 'Tên Mới,switchTab(doc)'); }
+    });
+
     await run.run('#1 (Cao) Tài khoản THƯỜNG tự đổi username thành "admin" KHÔNG được tự phong toàn quyền', async () => {
       resetData();
       // Tài khoản gốc đã đổi tên trước đó (mô phỏng hệ thống đã bị đổi tên hợp lệ qua CSDL)

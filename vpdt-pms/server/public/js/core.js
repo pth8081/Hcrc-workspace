@@ -11099,6 +11099,7 @@ function applyNavVisibility(user) {
   document.getElementById('btnKpiReviewNav').classList.toggle('hidden', !canAccessKpiReviewModule(user));
   updateHrNavVisibility();
   document.getElementById('btnNghiepVuTab').classList.toggle('hidden', !canAccessNghiepVuModule(user));
+  if (currentUser && !document.getElementById('dashboardSection')?.classList.contains('hidden')) renderDashboardShortcuts(); // quyền vừa đổi thì lối tắt đổi theo
 }
 
 // TAB_PREFETCH_ACCESS (đợt "tải trước nền sau đăng nhập", 10/2026 — xem prefetchLazyTabResources() ngay
