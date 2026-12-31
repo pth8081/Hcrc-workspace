@@ -5869,7 +5869,7 @@ function removeTrainingRegistration(payload, user, reg) {
   const reason = String(payload?.reason || '').trim().slice(0, 500);
   if (!reason) throw new HttpError(400, 'Vui lòng nhập lý do');
   const at = nowVN();
-  reg.removed = { reason, block: payload?.block === true, by: user.username, byName: user.name, at, prevResult: reg.result, prevScore: reg.score ?? null };
+  reg.removed = { reason, block: payload?.block === true, by: user.username, byName: user.name, at, prevResult: reg.result, prevScore: reg.score ?? null, prevAttempt: reg.resultAttempt ?? null };
   Object.assign(reg, { result: 'CANCELLED', resultBy: user.username, resultByName: user.name, resultAt: at, pendingCancellation: null });
   return reg;
 }
@@ -5878,11 +5878,11 @@ function isBlockedFromTrainingClass(regs, classId, username) {
   const last = (regs || []).filter(r => r.classId === classId && r.creator === username).reduce((a, b) => (!a || b.id > a.id ? b : a), null);
   return last?.result === 'CANCELLED' && last.removed?.block === true;
 }
-// Lớp có bài test chỉ thi một lần. Người đã thi trượt, bị loại rồi vào lại thì giữ kết quả trượt, không để kẹt ở "Đang học".
+// Người đã thi trượt, bị loại rồi vào lại thì giữ kết quả trượt (vẫn làm lại bài test được), không để kẹt ở "Đang học".
 function keptFailedResult(regs, cls, username) {
   if (cls.testId == null) return {};
   const last = (regs || []).filter(r => r.classId === cls.id && r.creator === username).reduce((a, b) => (!a || b.id > a.id ? b : a), null), was = last?.result === 'CANCELLED' && last.removed;
-  return was && was.prevResult === 'FAILED' ? { result: 'FAILED', score: was.prevScore ?? null, resultBy: was.by, resultByName: was.byName, resultAt: was.at } : {};
+  return was && was.prevResult === 'FAILED' ? { result: 'FAILED', score: was.prevScore ?? null, ...(was.prevAttempt ? { resultAttempt: was.prevAttempt } : {}), resultBy: was.by, resultByName: was.byName, resultAt: was.at } : {};
 }
 // 11/2026: đã bỏ `!user.perms?.admin &&` — admin phải có đúng trainingManage mới từ chối được.
 function assertCanDecideCancelTraining(user, reg) { if (!user.perms?.trainingManage) throw new HttpError(403, 'Bạn không có quyền xử lý yêu cầu huỷ đăng ký lớp học'); assertNotSelfInTrainingAction(user, reg.creator, 'xử lý yêu cầu huỷ đăng ký'); }
@@ -6542,12 +6542,49 @@ function gradeTrainingTestSubmission(rawAnswers, test, classPassScore) {
 // nếu không thì chính người muốn gian lận chỉ cần gọi lại start-test ngay trước khi nộp là xoá sạch dấu
 // vết. testStartedAt lưu dạng ISO (parse được chính xác để trừ ra số giây), kèm testStartedAtVN chỉ để
 // hiển thị cho đồng bộ với các mốc thời gian khác của module (nowVN()).
-function startTrainingTestAttempt(user, reg) {
+// ===== Làm lại bài test (v33.88): không đạt thì làm lại đến khi đạt, không phải xem lại tài liệu; kết quả ghi theo lần gần nhất =====
+// Mỗi học viên một lớp vẫn một bản ghi bài nộp (chỉ mục duy nhất ở CSDL); các lần trước nằm trong attempts[] của bản ghi đó.
+const attemptNo = (sub) => (sub ? sub.attempt || (sub.attempts || []).length + 1 : 0);
+// '' khi được làm lại, ngược lại là lý do.
+function trainingRetakeBlock(sub, reg) {
+  if (sub.gradingStatus === 'PENDING_ESSAY_GRADING') return 'Bài bạn đã nộp đang chờ chấm phần nghị luận. Có kết quả không đạt thì mới làm lại được';
+  if (reg.result === 'FAILED' || (reg.result === 'REGISTERED' && sub.passed === false)) return '';
+  return reg.result === 'PASSED' ? 'Bạn đã làm bài test của lớp học này và đã đạt nên không cần làm lại' : 'Bạn đã làm bài test của lớp học này rồi';
+}
+// Mốc bắt đầu trên đăng ký không phải của lần sắp nộp: lần này chưa ghi được mốc. Đăng ký cũ chưa ghi mốc thuộc lần nào thì coi là của lần trước.
+const staleStart = (sub, reg) => !!sub && reg.testStartedAttempt !== attemptNo(sub) + 1;
+// Đăng ký chưa mang kết quả của bài nộp gần nhất (lỗi giữa lúc ghi bài và ghi đăng ký). Đăng ký cũ đã có kết quả thì là của lần 1. Đã đạt hoặc giảng viên ghi tay thì không động vào.
+const resultBehind = (reg, sub) => !!sub && !reg.gradedManually && ['REGISTERED', 'FAILED'].includes(reg.result) && (reg.result === 'REGISTERED' ? 0 : reg.resultAttempt ?? 1) < attemptNo(sub);
+// Ghi kết quả của bài nộp gần nhất lên đăng ký; bài còn chờ chấm nghị luận thì đăng ký ở trạng thái chưa có kết quả.
+function applySubmissionResult(reg, sub, opts) {
+  if (!resultBehind(reg, sub)) throw new HttpError(409, 'Đăng ký này đã có kết quả từ trước, không thể ghi đè bằng kết quả bài test');
+  if (reg.result !== 'REGISTERED') reopenForRetake(reg);
+  const flag = sub.elapsedSeconds === undefined ? reg.timeFlag || null : trainingTimeFlag(sub.elapsedSeconds === null ? null : { overTimeLimit: sub.overTimeLimit, elapsedSeconds: sub.elapsedSeconds, limitSeconds: sub.timeLimitSeconds });
+  if (flag) reg.timeFlag = flag; else if (reg.timeFlag) reg.timeFlag = null;
+  if (sub.gradingStatus === 'PENDING_ESSAY_GRADING') return reg;
+  applyAutoGradedTestResult(reg, sub, opts); reg.resultAttempt = attemptNo(sub); return reg;
+}
+// Bài gửi cho chính người làm: không kèm câu nào đúng, câu nào sai, vì còn làm lại được.
+const ownSubmissionView = (s) => ({ ...s, answers: (s.answers || []).map(({ isCorrect, ...a }) => a), ...(s.attempts ? { attempts: s.attempts.map(({ answers, ...a }) => a) } : {}) });
+const KEEP_ANSWERS = 10; // giữ câu trả lời của 10 lần trước gần nhất, cũ hơn chỉ giữ điểm và giờ làm
+function nextTrainingAttempt(old, next, reg) {
+  const { id, attempts, answers, testId, testTitle, score, totalPoints, percentage, passed, passScoreAtSubmit, startedAt, elapsedSeconds, overTimeLimit, submittedAt, essayGradedBy, essayGradedByName, essayGradedAt } = old;
+  const was = { no: attemptNo(old), testId, testTitle, score, totalPoints, percentage, passed, passScoreAtSubmit, startedAt, elapsedSeconds, overTimeLimit, submittedAt, essayGradedBy, essayGradedByName, essayGradedAt, timeFlag: reg.timeFlag || null, result: reg.result, answers }, list = [...(attempts || []), was];
+  return { ...next, id, attempt: attemptNo(old) + 1, attempts: list.map((a, i) => { if (i >= list.length - KEEP_ANSWERS) return a; const { answers: drop, ...rest } = a; return rest; }) };
+}
+// Mở lại đăng ký để ghi kết quả của lần làm mới. Bài có nghị luận thì đăng ký ở trạng thái chưa có kết quả tới khi chấm xong.
+function reopenForRetake(reg) {
+  if (!['FAILED', 'REGISTERED'].includes(reg.result)) throw new HttpError(409, 'Đăng ký này không còn làm lại bài test được, vui lòng tải lại trang');
+  Object.assign(reg, { result: 'REGISTERED', score: null, resultNote: '', resultBy: null, resultByName: null, resultAt: null, timeFlag: null }); return reg;
+}
+
+function startTrainingTestAttempt(user, reg, sub) {
   // Route đã tìm reg theo classId + creator, kiểm lại ngay tại mutator theo đúng nguyên tắc "không tin,
   // kiểm tra lại" của mọi hàm ghi state ở file này.
   if (reg.creator !== user.username) throw new HttpError(403, 'Bạn chỉ có thể bắt đầu bài test của chính mình');
   if (reg.result === 'CANCELLED') throw new HttpError(409, 'Đăng ký lớp học này đã bị huỷ');
-  if (!reg.testStartedAt) {
+  if (!reg.testStartedAt || (staleStart(sub, reg) && !trainingRetakeBlock(sub, reg))) {
+    reg.testStartedAttempt = attemptNo(sub) + 1;
     reg.testStartedAt = new Date().toISOString();
     reg.testStartedAtVN = nowVN();
   }
@@ -10515,7 +10552,7 @@ module.exports = {
   editTrainingCourse, editTrainingDocument, editTrainingTest,
   closeTrainingClassRegistration, reopenTrainingClassRegistration,
   gradeTrainingTestSubmission, trainingTimeFlag, reviewTrainingTime, applyAutoGradedTestResult, gradeTrainingTestEssayAnswers,
-  startTrainingTestAttempt, evaluateTrainingTestTiming,
+  startTrainingTestAttempt, evaluateTrainingTestTiming, attemptNo, trainingRetakeBlock, staleStart, nextTrainingAttempt, resultBehind, applySubmissionResult, ownSubmissionView,
   editOnboardingPath, confirmOnboardingStage, canEvaluateOnboardingStage3, evaluateOnboardingStage3,
   reevaluateOnboardingStage3, issueOnboardingCertificate,
   canManageRecruitment, closeRecruitmentJob, editRecruitmentJob, confirmRecruitmentJobFilled, pinRecruitmentJob, unpinRecruitmentJob, setRecruitmentReferralStatus,

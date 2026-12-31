@@ -15836,6 +15836,17 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.88 — Đào Tạo: không đạt bài test thì làm lại được đến khi đạt
+
+- **Học viên:** Đào Tạo → Đăng Ký Của Tôi, lớp có kết quả Không đạt hiện nút **Làm Lại Bài Test**. Bấm là làm ngay, không phải xem lại tài liệu, không giới hạn số lần. Đạt rồi thì hết nút. Danh sách Lớp Học cũng có nút này.
+- **Người đã không đạt từ trước** cũng thấy nút ngay sau khi cập nhật.
+- **Lớp Offline:** lần đầu vẫn quét mã QR tại lớp; làm lại thì bấm nút, không cần quét.
+- **Kết quả và báo cáo** ghi điểm của lần làm gần nhất. Màn Kết Quả của lớp và file Excel có thêm số lần làm và điểm từng lần.
+- **Bài có câu nghị luận:** phải chấm xong lần trước, có kết quả không đạt thì mới làm lại được.
+- **Bấm Nộp hai lần hoặc mở bài ở hai nơi** chỉ tính một lần.
+- **Lớp giảng viên ghi tay kết quả** (không có bài test) thì không có nút này.
+- **Triển khai:** chỉ cập nhật code và khởi động lại. Không có lệnh SQL, không đổi `.env`, không thêm thư viện.
+
 ## v33.87 — Form tuyển dụng dùng tên BRGMart
 
 - **Trang ứng tuyển, tiêu đề khi chia sẻ đường dẫn, câu đồng ý, trang xem và xoá hồ sơ, email và tin nhắn gửi ứng viên** đều ghi BRGMart thay cho HCRC. Email gửi ứng viên ký "Bộ phận Tuyển dụng BRGMart".

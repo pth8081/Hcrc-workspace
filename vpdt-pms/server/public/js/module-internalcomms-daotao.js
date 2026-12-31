@@ -726,7 +726,7 @@ function renderTrainingClasses() {
       const doneReg = myReg.result !== 'REGISTERED';
       const joinLabel = c.mode === 'OFFLINE' ? (doneReg ? '📍 Xem Lại Buổi Học' : '📍 Vào Lớp Học') : (doneReg ? '📚 Xem Lại Tài Liệu' : '📚 Vào Lớp Học');
       actionHTML = `<span class="text-xs font-bold ${cls}">📌 ${escapeHtml(disp.label)}${disp.sub ? ` (${escapeHtml(disp.sub)})` : ''}</span><br>
-        <button data-op="openTrainingJoinClassModal" data-arg0="${myReg.id}" class="bg-sky-600 text-white px-2 py-1 rounded text-xs font-bold hover:bg-sky-700 mt-1">${joinLabel}</button>`;
+        <button data-op="openTrainingJoinClassModal" data-arg0="${myReg.id}" class="bg-sky-600 text-white px-2 py-1 rounded text-xs font-bold hover:bg-sky-700 mt-1">${joinLabel}</button>${retakeTrainingBtn(c, myReg)}`;
     } else if (myTrainingRemoval(c.id)) {
       actionHTML = `<span class="text-xs text-gray-700">Bạn đã được đưa ra khỏi lớp này. Lý do: ${escapeHtml(myTrainingRemoval(c.id).reason)}</span>`;
     } else if (!isInvited) {
@@ -2313,7 +2313,7 @@ function renderTrainingResultsModalBody() {
           ? `<span class="text-xs font-bold text-emerald-700">✅ Hoàn thành</span>`
           : r.result === 'FAILED'
             ? `<span class="text-xs font-bold text-red-600">❌ Chưa hoàn thành</span>`
-            : `<span class="text-xs italic text-gray-400">🧪 Chưa làm bài test (tự động chấm khi nộp bài)</span>`) + trainingTimeFlagHTML(r, cls)
+            : `<span class="text-xs italic text-gray-400">🧪 Chưa làm bài test (tự động chấm khi nộp bài)</span>`) + (trainingAttemptsText(r.classId, r.creator) ? `<div class="text-xs text-gray-700 mt-1">${escapeHtml(trainingAttemptsText(r.classId, r.creator)).replace(/\n/g, '<br>')}</div>` : '') + trainingTimeFlagHTML(r, cls)
       : `<select id="trResult_${r.id}" class="border rounded p-1">
           <option value="REGISTERED" ${r.result === 'REGISTERED' ? 'selected' : ''}>Đang học</option>
           <option value="PASSED" ${r.result === 'PASSED' ? 'selected' : ''}>✅ Hoàn thành</option>
@@ -2552,6 +2552,8 @@ async function exportTrainingResultsExcel() {
       phongBan: r.dept || '',
       trangThai: disp.label + (disp.sub ? ` (${disp.sub})` : '') + (r.timeFlag ? (r.timeFlag.kind === 'OVER' ? ' - Quá giờ' : ' - Không rõ giờ bắt đầu') + (r.timeFlag.review ? (r.timeFlag.review.accept ? ', đã công nhận' : ', không công nhận') : '') : ''),
       diem: r.score != null ? r.score : '',
+      soLan: trainingAttemptNo((DB.trainingTestSubmissions || []).find(s => s.classId === r.classId && s.username === r.creator)) || '',
+      cacLan: trainingAttemptsText(r.classId, r.creator).replace(/\n/g, '; '),
       dangKyLuc: r.registeredAt || '',
       coKetQuaLuc: r.resultAt || ''
     };
@@ -2568,7 +2570,9 @@ async function exportTrainingResultsExcel() {
       { header: 'Trạng Thái', key: 'trangThai', width: 20 },
       { header: 'Điểm', key: 'diem', width: 10 },
       { header: 'Thời Gian Đăng Ký', key: 'dangKyLuc', width: 20 },
-      { header: 'Thời Gian Có Kết Quả', key: 'coKetQuaLuc', width: 20 }
+      { header: 'Thời Gian Có Kết Quả', key: 'coKetQuaLuc', width: 20 },
+      { header: 'Số Lần Làm Bài', key: 'soLan', width: 14 },
+      { header: 'Điểm Từng Lần', key: 'cacLan', width: 50 }
     ],
     rows
   );
@@ -3412,13 +3416,14 @@ function renderTrainingMyRegs() {
     // khi gradingStatus 'COMPLETE') — mySubmission/pendingEssay ở đây là lớp phủ hiển thị RIÊNG cho đúng
     // tình huống này, KHÔNG đụng gì tới getTrainingRegDisplayStatus()/testHTML gốc khi không rơi vào đây.
     const mySubmission = cls ? (DB.trainingTestSubmissions || []).find(s => s.classId === cls.id && s.username === currentUser.username) : null;
+    fixTrainingResult(r, mySubmission);
     const pendingEssay = !!(mySubmission && mySubmission.gradingStatus === 'PENDING_ESSAY_GRADING' && r.result === 'REGISTERED');
     // Đợt 3: badge dùng lớp phủ Chờ/Đang học/Hoàn thành (getTrainingRegDisplayStatus()) thay cho suy
     // trực tiếp từ result — KHÔNG đổi ý nghĩa result gốc, chỉ đổi CÁCH HIỂN THỊ (xem baseline).
     const disp = pendingEssay ? { key: 'PENDING_ESSAY', label: 'Chờ chấm nghị luận' } : getTrainingRegDisplayStatus(r, cls);
     const badgeCls = pendingEssay ? 'text-amber-600' : (disp.key === 'DONE' ? (r.result === 'PASSED' ? 'text-emerald-600' : 'text-red-600') : 'text-indigo-600');
     const badgeIcon = pendingEssay ? '⏳' : (disp.key === 'DONE' ? (r.result === 'PASSED' ? '✅' : '❌') : disp.key === 'WAITING' ? '⏳' : '📌');
-    const badge = `<span class="${badgeCls} font-bold">${badgeIcon} ${escapeHtml(disp.label)}${disp.sub ? ` (${escapeHtml(disp.sub)})` : ''}${disp.key === 'DONE' && r.score != null ? ` — ${r.score} điểm` : ''}</span>`;
+    const badge = `<span class="${badgeCls} font-bold">${badgeIcon} ${escapeHtml(disp.label)}${disp.sub ? ` (${escapeHtml(disp.sub)})` : ''}${disp.key === 'DONE' && r.score != null ? ` — ${r.score} điểm` : ''}${trainingAttemptNo(mySubmission) > 1 ? ` (lần ${trainingAttemptNo(mySubmission)})` : ''}</span>`;
     // Đợt 9 — yêu cầu huỷ giờ phải chờ trainingManage/admin duyệt (xem cancelTrainingRegistration(),
     // lib/recordActions.js) — học viên chỉ gửi được 1 yêu cầu, không huỷ lại được lần 2 khi đang chờ.
     const cancelHTML = r.pendingCancellation
@@ -3450,7 +3455,7 @@ function renderTrainingMyRegs() {
         // Đợt 10 — đã nộp bài rồi (bài test có câu Nghị Luận) nhưng reg.result CHƯA chuyển PASSED/FAILED
         // (chờ chấm tay, xem pendingEssay ở trên) — KHÔNG được hiện lại nút "Vào Làm Bài Test" (server dù
         // sao cũng chặn nộp lần 2, nhưng để nút đó hiện ra là gây hiểu lầm đã có thể làm lại).
-        testHTML += `<div class="text-xs text-amber-600 mt-1">⏳ Đã nộp bài — kết quả sẽ có sau khi giảng viên chấm xong phần nghị luận</div>`;
+        testHTML += `<div class="text-xs text-amber-600 mt-1">⏳ Đã nộp bài — ${pendingEssay ? 'kết quả sẽ có sau khi giảng viên chấm xong phần nghị luận' : 'đang cập nhật kết quả'}</div>`;
       } else if (cls.mode === 'OFFLINE') {
         testHTML += `<button data-op="openTrainingJoinClassModal" data-arg0="${r.id}" class="bg-sky-600 text-white px-2 py-1 rounded text-xs font-bold hover:bg-sky-700 mt-1 mr-1">📍 ${done ? 'Xem Lại Buổi Học' : 'Vào Lớp Học'}</button>`;
         if (!done && cls.testId != null) {
@@ -3475,11 +3480,11 @@ function renderTrainingMyRegs() {
     }
     return `
       <tr class="hover:bg-gray-50">
-        <td class="border p-2"><div class="font-bold text-base text-emerald-800 leading-snug">${escapeHtml(r.className || '')}</div><div class="text-xs text-gray-600">Mã lớp: ${escapeHtml(r.classCode || '')}</div></td>
+        <td class="border p-2"><div class="font-bold text-base text-emerald-800 leading-snug">${escapeHtml(r.className || '')}</div><div class="text-xs text-gray-600">Mã lớp: ${escapeHtml(r.classCode || '')}</div>${canRetakeTraining(cls, r) ? `<div class="sm:hidden">${retakeTrainingBtn(cls, r)}</div>` : ''}</td>
         <td class="border p-2">${escapeHtml(r.category || '')}</td>
         <td class="border p-2">${escapeHtml(r.registeredAt || '')}</td>
         <td class="border p-2">${badge}</td>
-        <td class="border p-2 text-center">${cancelHTML}${testHTML}</td>
+        <td class="border p-2 text-center">${cancelHTML}${canRetakeTraining(cls, r) ? `<div class="hidden sm:block">${retakeTrainingBtn(cls, r)}</div>` : ''}${testHTML}</td>
       </tr>`;
   }).join('');
 }
@@ -3662,6 +3667,7 @@ async function markTrainingDocumentViewedAction(documentId) {
 
 // ---------- LÀM BÀI TEST (đếm ngược theo từng câu, không cho quay lại câu trước) ----------
 let ttTakeClassId = null;
+let ttTakeAttempt = 1; // đang làm lần thứ mấy
 let ttTakeQuestions = [];
 let ttTakeAnswers = {}; // questionId -> [selectedOptionIds]
 let ttTakeIndex = 0;
@@ -3694,16 +3700,34 @@ function shuffleArrayCopy(arr) {
   return copy;
 }
 
+// Làm lại bài test (v33.88): không đạt thì làm lại được đến khi đạt.
+const trainingAttemptNo = (s) => (s ? s.attempt || (s.attempts || []).length + 1 : 0);
+const myTrainingSubmission = (classId) => (DB.trainingTestSubmissions || []).find(s => s.classId === classId && s.username === currentUser.username);
+function canRetakeTraining(cls, reg) { const s = cls && myTrainingSubmission(cls.id); return !!(s && cls.testId != null && reg?.result === 'FAILED' && s.gradingStatus !== 'PENDING_ESSAY_GRADING'); }
+const retakeTrainingBtn = (cls, reg) => (canRetakeTraining(cls, reg) ? `<button data-op="askTakeTest" data-arg0="${cls.id}" class="bg-purple-700 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-purple-800 mt-1 whitespace-nowrap">📝 Làm Lại Bài Test</button>` : '');
+// Bài đã chấm mà đăng ký chưa có kết quả đó (mất kết nối giữa chừng): nhờ máy chủ ghi bù, mỗi bài hỏi một lần.
+const trainingFixAsked = new Set();
+function fixTrainingResult(reg, sub) {
+  const no = trainingAttemptNo(sub), key = `${sub?.id}:${no}`;
+  if (!sub || reg.gradedManually || !['REGISTERED', 'FAILED'].includes(reg.result) || sub.gradingStatus === 'PENDING_ESSAY_GRADING' || (reg.result === 'REGISTERED' ? 0 : reg.resultAttempt ?? 1) >= no || trainingFixAsked.has(key)) return;
+  trainingFixAsked.add(key); callRecordAction('trainingClasses', reg.classId, 'start-test', { fixOnly: true }).then(({ item }) => { const i = DB.trainingRegistrations.findIndex(r => r.id === item?.id); if (i !== -1) { DB.trainingRegistrations[i] = item; renderTrainingMyRegs(); } }).catch(err => console.warn('Chưa ghi bù được kết quả bài test:', err.message));
+}
+// Điểm từng lần, cho người quản lý lớp và học viên. Trống khi mới làm một lần.
+function trainingAttemptsText(classId, username) {
+  const s = (DB.trainingTestSubmissions || []).find(x => x.classId === classId && x.username === username); if (!s?.attempts?.length) return '';
+  return [...s.attempts, { no: trainingAttemptNo(s), percentage: s.percentage, submittedAt: s.submittedAt }].map(a => `Lần ${a.no}: ${a.percentage == null ? 'chờ chấm' : `${a.percentage} điểm`} (${a.submittedAt})`).join('\n');
+}
 // Bước hỏi đúng người trước khi mở bài (v33.83): mọi đường mở bài đều qua đây, bấm "Đúng là tôi" mới gọi openTakeTestModal() và tính giờ.
 let ttAsk = null; // { classId, username, fromLink: mở từ mã QR hoặc đường dẫn, back: nơi đang bấm }
 function askTakeTest(classId, fromLink = false) {
   const cls = DB.trainingClasses.find(c => c.id === Number(classId)), test = cls && DB.trainingTests.find(t => t.id === cls.testId), u = currentUser;
   if (!test?.questions?.length) return openTakeTestModal(Number(classId)); // chưa gán bài hoặc bài trống: hàm đó tự báo lý do
   // Báo ngay thay vì để làm hết bài rồi mới bị từ chối lúc nộp.
-  if ((DB.trainingTestSubmissions || []).some(s => s.classId === cls.id && s.username === u.username)) return alert(`Bạn đã nộp bài test của lớp "${cls.title}" rồi. Mỗi người chỉ được làm một lần.`);
+  const last = myTrainingSubmission(cls.id), mine = (DB.trainingRegistrations || []).find(r => r.classId === cls.id && r.creator === u.username && r.result !== 'CANCELLED');
+  if (last && mine && !canRetakeTraining(cls, mine)) return alert(mine.result === 'PASSED' ? `Bạn đã đạt bài test của lớp "${cls.title}" nên không cần làm lại.` : `Bạn đã nộp bài test của lớp "${cls.title}", đang chờ kết quả.`);
   if (!(DB.trainingRegistrations || []).some(r => r.classId === cls.id && r.creator === u.username && r.result !== 'CANCELLED')) return alert(`${u.name || u.username} chưa đăng ký lớp "${cls.title}" nên chưa làm bài test được. Nếu vừa được thêm vào lớp, vui lòng tải lại trang.`);
   const ask = ttAsk = { classId: cls.id, username: u.username, fromLink: fromLink === true, back: document.activeElement }, row = (label, value) => (value ? `<div class="flex gap-2"><span class="w-28 shrink-0 text-gray-600">${label}</span><b>${escapeHtml(String(value))}</b></div>` : '');
-  const draw = (code) => { document.getElementById('ttAskInfo').innerHTML = row('Mã NV', code) + row('Tài khoản', code && code.toLowerCase() === u.username.toLowerCase() ? '' : u.username) + row('Phòng ban', u.dept) + row('Lớp học', cls.title) + row('Bài test', `${test.title} (${test.questions.length} câu${test.timeLimitMinutes > 0 ? `, ${test.timeLimitMinutes} phút` : ''})`); };
+  const draw = (code) => { document.getElementById('ttAskInfo').innerHTML = row('Mã NV', code) + row('Tài khoản', code && code.toLowerCase() === u.username.toLowerCase() ? '' : u.username) + row('Phòng ban', u.dept) + row('Lớp học', cls.title) + row('Bài test', `${test.title} (${test.questions.length} câu${test.timeLimitMinutes > 0 ? `, ${test.timeLimitMinutes} phút` : ''})`) + row('Lần làm', last ? `Lần ${trainingAttemptNo(last) + 1} (lần trước ${last.percentage} điểm, không đạt)` : ''); };
   document.getElementById('ttAskTitle').textContent = `Bạn có phải ${u.name || u.username} không?`; draw('');
   closeTrainingJoinClassModal(); // học xong thì cửa sổ Vào Lớp Học còn mở, che mất hộp này
   const box = document.getElementById('ttAskBox'); box.onkeydown = onTakeTestAskKey; document.getElementById('trainingTestAskModal').classList.remove('hidden'); box.focus({ preventScroll: true }); // không đặt vào nút: đang bấm phím cách dừng video thì không lỡ tay bắt đầu bài
@@ -3723,7 +3747,7 @@ function leaveTakeTest() {
   logout();
 }
 
-// Dòng đầu bài: đang làm bài với tên ai (v33.82). Bài ghi cho tài khoản đang đăng nhập và mỗi người chỉ nộp được một lần, nên phải thấy trước khi làm.
+// Dòng đầu bài: đang làm bài với tên ai (v33.82). Bài ghi cho tài khoản đang đăng nhập nên phải thấy trước khi làm.
 function showTakeTestPerson(employeeCode) {
   const u = currentUser, same = employeeCode && employeeCode.toLowerCase() === u.username.toLowerCase(), who = [employeeCode ? `mã NV <b>${escapeHtml(employeeCode)}</b>` : '', same ? '' : `tài khoản <b>${escapeHtml(u.username)}</b>`, escapeHtml(u.dept || '')].filter(Boolean).join(', ');
   document.getElementById('ttTakePerson').innerHTML = `Bạn đang làm bài với tên <b>${escapeHtml(u.name || u.username)}</b>, ${who}. Không phải bạn thì bấm <b>Thoát</b>.`;
@@ -3744,10 +3768,11 @@ function openTakeTestModal(classId) {
       if (started.employeeCode && ttTakeClassId === classId && currentUser?.username === who) showTakeTestPerson(started.employeeCode);
       const rIdx = DB.trainingRegistrations.findIndex(r => r.id === started.item?.id);
       if (rIdx !== -1) DB.trainingRegistrations[rIdx] = started.item;
+      if (started.item?.result === 'PASSED' && ttTakeClassId === classId && currentUser?.username === who) { closeTakeTestNow(); renderTrainingMyRegs(); alert('✅ Bạn đã đạt bài test này nên không cần làm lại.'); }
     })
     .catch(err => console.warn('Không ghi được mốc bắt đầu bài test:', err.message));
   clearInterval(ttTakeTimerHandle);
-  ttTakeClassId = classId;
+  ttTakeClassId = classId; ttTakeAttempt = trainingAttemptNo(myTrainingSubmission(classId)) + 1;
   // Đảo cả thứ tự câu hỏi lẫn thứ tự đáp án trong từng câu — mỗi lượt mở modal (kể cả làm lại) xáo trộn
   // lại từ đầu, dùng ĐÚNG bản sao (test.questions ở DB.trainingTests không bị đụng tới). Vẫn giữ nguyên
   // id thật của câu hỏi/đáp án nên bài nộp (ttTakeSubmit() gửi theo q.id/o.id) và chấm điểm
@@ -3798,8 +3823,10 @@ function ttTakeUpdateOverallTimerDisplay() {
   if (el) el.innerText = h > 0 ? `${h}:${m}:${s}` : `${m}:${s}`;
 }
 
+// Đóng bài đang mở, không hỏi.
+function closeTakeTestNow() { clearInterval(ttTakeTimerHandle); clearInterval(ttTakeOverallTimerHandle); document.getElementById('trainingTakeTestModal').classList.add('hidden'); }
 function ttTakeExit() {
-  if (!confirm('Thoát khỏi bài test? Câu trả lời chưa nộp sẽ không được lưu — bạn có thể vào làm lại từ đầu (miễn là chưa nộp bài lần nào cho lớp này).')) return;
+  if (!confirm('Thoát khỏi bài test? Câu trả lời chưa nộp sẽ không được lưu — bạn có thể vào làm lại từ đầu.')) return;
   clearInterval(ttTakeTimerHandle);
   clearInterval(ttTakeOverallTimerHandle);
   ttTakeOverallTimerHandle = null;
@@ -3987,7 +4014,7 @@ function ttTakeSubmittedText(sub, employeeCode) {
   // Đợt 10 — bài có câu Nghị Luận chưa chấm: Đạt/Không Đạt CHƯA CÓ, không được báo như đã có kết quả.
   const result = sub.gradingStatus === 'PENDING_ESSAY_GRADING'
     ? '⏳ Đang chờ chấm câu nghị luận — kết quả Đạt/Không Đạt sẽ có sau khi giảng viên chấm xong phần này.'
-    : `Điểm: ${sub.score}/${sub.totalPoints} (${sub.percentage}%)\nKết quả: ${sub.passed ? 'ĐẠT' : 'KHÔNG ĐẠT'}`;
+    : `Điểm: ${sub.score}/${sub.totalPoints} (${sub.percentage}%)\nKết quả: ${sub.passed ? 'ĐẠT' : 'KHÔNG ĐẠT'}${sub.passed ? '' : '\n\nBạn có thể làm lại đến khi đạt: vào Đăng Ký Của Tôi, bấm Làm Lại Bài Test.'}`;
   return `✅ Đã nộp bài!\n\n${who}\n\n${result}`;
 }
 async function ttTakeSubmit() {
@@ -3998,7 +4025,7 @@ async function ttTakeSubmit() {
     : { questionId: q.id, selectedOptionIds: ttTakeAnswers[q.id] || [] });
   let result;
   try {
-    result = await callRecordAction('trainingClasses', ttTakeClassId, 'submit-test', { answers });
+    result = await callRecordAction('trainingClasses', ttTakeClassId, 'submit-test', { answers, attempt: ttTakeAttempt });
   } catch (err) {
     document.getElementById('trainingTakeTestModal').classList.add('hidden');
     return alert(`⛔ ${err.message}`);
