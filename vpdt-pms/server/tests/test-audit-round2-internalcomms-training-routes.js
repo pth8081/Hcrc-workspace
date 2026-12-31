@@ -81,8 +81,10 @@ const { HttpError } = require('../lib/httpErrors');
 stubModule('lib/appData', {
   getAppDataValue: async (key) => (key === 'sensitiveKeywords' ? [] : null),
   getAllAppData: async () => ({ users: USERS, depts: ['Kinh Doanh', 'Hành Chính', 'Ban Giám Đốc'], stores: [] }),
+  getAppDataValueCached: async (key) => { if (key === 'employeeProfiles' && PROFILES === 'lỗi') throw new Error('CSDL bận'); return key === 'employeeProfiles' ? PROFILES : null; },
   withLockedAppDataValue: async (key, fn) => fn(null)
 });
+let PROFILES = [];
 
 const DELETED = [];
 stubModule('lib/recordStore', {
@@ -203,6 +205,12 @@ async function main() {
       const res = await api('POST', '/api/records/trainingClasses/900/submit-test', { answers: { 1: 0 } }, NV1);
       assertEqual(res.status, 200, `Phải nộp bài được ngay dù endTime tương lai: ${JSON.stringify(res.body)}`);
       assertEqual(RECORDS.trainingTestSubmissions.length, 1);
+    });
+
+    await run.run('v33.79 — nộp bài trả về mã nhân viên của người nộp; chưa gắn hồ sơ hoặc tra lỗi thì bài vẫn lưu, mã để trống', async () => {
+      const submit = async (profiles) => { resetRecords(); PROFILES = profiles; const r = await api('POST', '/api/records/trainingClasses/900/submit-test', { answers: { 1: 0 } }, NV1); PROFILES = []; assertEqual(r.status, 200, JSON.stringify(r.body)); assertEqual(RECORDS.trainingTestSubmissions.length, 1); assertEqual(r.body.submission.name, NV1.name); return r.body.employeeCode; };
+      assertEqual(await submit([{ username: 'khac', employeeCode: 'BL000' }, { username: 'nv1', employeeCode: 'BL001' }]), 'BL001');
+      assertEqual(await submit([{ username: 'khac', employeeCode: 'BL000' }]), null); assertEqual(await submit(null), null); assertEqual(await submit('lỗi'), null);
     });
 
     await run.run('#1 — Lớp ONLINE KHÔNG có endTime (rỗng), KHÔNG có giáo trình bắt buộc: submit-test vẫn thành công bình thường', async () => {

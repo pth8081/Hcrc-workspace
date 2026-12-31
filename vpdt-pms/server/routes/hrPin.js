@@ -26,8 +26,21 @@ router.get('/status', wrap(async (req, res) => {
   const s = await hrPin.stateOf(req);
   res.json({ exempt: s.exempt, hasPin: s.hasPin, open: s.open, idleMinutes: await hrPin.idleMinutes() });
 }));
+// Xác nhận bằng mật khẩu đăng nhập; sai thì tính vào số lần sai mật khẩu của tài khoản như lúc đăng nhập.
+async function assertPassword(req) {
+  const username = req.freshUser.username, password = req.body?.password, find = (list) => (list || []).find(u => u.username === username);
+  if (typeof password !== 'string' || !password) throw new HttpError(400, 'Vui lòng nhập mật khẩu đăng nhập');
+  const user = find(await getAppDataValue('users')), wait = getLockoutRemainingMinutes(user || {});
+  if (wait !== null) throw new HttpError(429, `Tài khoản tạm khoá do nhập sai quá nhiều lần. Vui lòng thử lại sau ${wait} phút.`);
+  const ok = await verifyPassword(password, user?.pass || user?.password);
+  if (!ok || user.failedLoginAttempts) await withLockedAppDataValue('users', (list) => { const u = find(list); if (u) (ok ? resetLoginAttempts : recordFailedLogin)(u); return list; });
+  if (!ok) throw new HttpError(400, 'Mật khẩu đăng nhập không đúng');
+}
+// Tạo mã lần đầu cũng phải có mật khẩu (v33.79): người ngồi nhờ máy đang đăng nhập không tự tạo mã để xem lương được.
 router.post('/setup', limiter, wrap(async (req, res) => {
-  notExempt(req);
+  notExempt(req); hrPin.checkNewPin(req.body?.pin);
+  if ((await hrPin.stateOf(req)).hasPin) throw new HttpError(409, 'Tài khoản đã có mã PIN cá nhân. Vui lòng nhập mã đó, hoặc bấm Quên mã PIN');
+  await assertPassword(req);
   const entry = await hrPin.savePin(req.freshUser.username, req.body?.pin, { onlyIfEmpty: true });
   log(req, 'CREATE_HR_PIN', 'Tạo mã PIN cá nhân'); await opened(req, res, entry);
 }));
@@ -50,17 +63,10 @@ router.post('/change', limiter, wrap(async (req, res) => {
   const entry = await hrPin.savePin(req.freshUser.username, req.body.newPin, { expected: current.hash });
   log(req, 'CHANGE_HR_PIN', 'Đổi mã PIN cá nhân'); await opened(req, res, entry);
 }));
-// Quên mã: xác nhận bằng mật khẩu đăng nhập, sai thì tính vào số lần sai mật khẩu của tài khoản như lúc đăng nhập.
+// Quên mã: xác nhận bằng mật khẩu đăng nhập rồi đặt mã mới.
 router.post('/reset', limiter, wrap(async (req, res) => {
-  notExempt(req); hrPin.checkNewPin(req.body?.newPin);
-  const username = req.freshUser.username, password = req.body?.password, find = (list) => (list || []).find(u => u.username === username);
-  if (typeof password !== 'string' || !password) throw new HttpError(400, 'Vui lòng nhập mật khẩu đăng nhập');
-  const user = find(await getAppDataValue('users')), wait = getLockoutRemainingMinutes(user || {});
-  if (wait !== null) throw new HttpError(429, `Tài khoản tạm khoá do nhập sai quá nhiều lần. Vui lòng thử lại sau ${wait} phút.`);
-  const ok = await verifyPassword(password, user?.pass || user?.password);
-  if (!ok || user.failedLoginAttempts) await withLockedAppDataValue('users', (list) => { const u = find(list); if (u) (ok ? resetLoginAttempts : recordFailedLogin)(u); return list; });
-  if (!ok) throw new HttpError(400, 'Mật khẩu đăng nhập không đúng');
-  const entry = await hrPin.savePin(username, req.body.newPin);
+  notExempt(req); hrPin.checkNewPin(req.body?.newPin); await assertPassword(req);
+  const entry = await hrPin.savePin(req.freshUser.username, req.body.newPin);
   log(req, 'RESET_HR_PIN', 'Đặt lại mã PIN cá nhân bằng mật khẩu đăng nhập'); await opened(req, res, entry);
 }));
 // Người dùng còn thao tác trên màn: gia hạn. Đã hết hạn thì không mở lại được.

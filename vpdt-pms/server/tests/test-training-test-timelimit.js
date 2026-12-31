@@ -137,6 +137,13 @@ async function main() {
       assert(reg.result === 'PASSED' || reg.result === 'FAILED', `phải có kết quả Đạt/Không Đạt sau khi auto-submit, thực tế: ${reg.result}`);
     });
 
+    await run('v33.79 — thông báo nộp bài ghi rõ nhân viên, mã NV, siêu thị, lớp, giờ nộp', async () => {
+      const last = await page.evaluate(() => window.__alerts[window.__alerts.length - 1]), who = await page.evaluate(() => ({ name: currentUser.name, user: currentUser.username, dept: currentUser.dept }));
+      for (const x of ['Đã nộp bài!', `Nhân viên: ${who.name}`, `Mã NV: ${who.user}`, `Phòng ban/Siêu thị: ${who.dept}`, 'Lớp học: ', 'Nộp lúc: ', 'Điểm: ', 'Kết quả: ']) assert(last.includes(x), `thiếu "${x}" trong: ${last}`); assert(!last.includes('Tài khoản:') && !last.includes('undefined'), last);
+      const t = await page.evaluate(() => { const s = { name: 'Mẫu A', username: 'maua', dept: 'Siêu thị Mẫu', className: 'Lớp Mẫu', submittedAt: '10:00 31/12/2026', score: 27, totalPoints: 30, percentage: 90, passed: true }; return [ttTakeSubmittedText(s, 'BL001'), ttTakeSubmittedText(s, 'maua'), ttTakeSubmittedText({ ...s, gradingStatus: 'PENDING_ESSAY_GRADING', score: null }, 'BL001')]; });
+      assert(t[0].includes('Mã NV: BL001\nTài khoản: maua') && t[0].includes('27/30 (90%)') && t[0].includes('ĐẠT'), t[0]); assert(!t[1].includes('Tài khoản:'), t[1]); assert(t[2].includes('Mã NV: BL001') && t[2].includes('chờ chấm') && !t[2].includes('Điểm:'), t[2]);
+    });
+
     await run('bài test KHÔNG đặt giới hạn giờ -> ẩn hẳn khối đồng hồ tổng (hành vi cũ, không đổi)', async () => {
       // Gán lại bài test "không giới hạn" (testId2) cho lớp đã có + học viên đã đăng ký, mở lại modal làm bài.
       const test2 = await page.evaluate(() => {
