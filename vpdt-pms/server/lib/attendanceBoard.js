@@ -37,16 +37,30 @@ function backdateError(fromDate, today, fromExplain, hoConfig) {
 const flagsNow = (row) => row.openFlags || row.flags;
 // Ngày đã qua mà bảng công không kết luận được (chưa có dữ liệu máy chấm, siêu thị chưa xếp ca): không đòi giải trình, nhưng nhân viên tự khai nghỉ được vì không làm đơn lùi ngày nữa.
 const OFF_OPEN = ['Chưa có dữ liệu chấm công', 'Không có ca', 'Chưa có giờ chấm công'];
-const offOpen = (row, today, hoConfig) => !row.flags.length && !row.in && !row.out && !row.explain && OFF_OPEN.includes(row.statusText) && row.workDate < today && canExplain(row.workDate, today, hoConfig);
-// Một ngày có được chọn loại nghỉ trong giải trình không (v33.91). → câu báo lỗi, rỗng nếu được. Có giải trình đang chờ hoặc đã duyệt thì không, để một ngày không vừa tính công vừa trừ phép.
-function leaveDayError(row, today, hoConfig) {
-  const day = `Ngày ${vnDay(row.workDate)}`;
+const noPunch = (row) => !row.in && !row.out;
+// Đã đăng ký trước đi muộn, về sớm rồi nghỉ luôn: vẫn khai nghỉ được, lúc gửi thì đăng ký đang chờ tự đóng.
+const planOnly = (row) => !!row.explain?.plan && noPunch(row) && (row.flags.includes('ABSENT') ? row.explain.status === 'PENDING' : !row.flags.length && row.statusText.startsWith('Đăng ký'));
+const offOpen = (row, today, hoConfig) => row.workDate < today && canExplain(row.workDate, today, hoConfig) && !row.absence && (planOnly(row) || (!row.flags.length && noPunch(row) && !row.explain && OFF_OPEN.includes(row.statusText)));
+const minutesOf = (t) => attendance.timeStrToMinutes(t);
+// Khoảng nghỉ có chạm vào khoảng đang thiếu không (ca đêm: giờ có thể thuộc sáng hôm sau).
+function touches(from, to, slot) { const at = (a, b) => { const x = minutesOf(a), y = minutesOf(b); return [x, y <= x ? y + 1440 : y]; }, [a, b] = at(from, to), [c, d] = at(...slot); return [-1440, 0, 1440].some(k => a + k < d && c < b + k); }
+// Một ngày có được chọn loại nghỉ trong giải trình không (v33.91). → câu báo lỗi, rỗng nếu được. body: { unit, half, startTime, endTime } để so với phần đang thiếu của ngày đó.
+// Có giải trình đang chờ hoặc đã duyệt, hoặc đăng ký trước đã duyệt lo đủ thì không, để một ngày không vừa tính công vừa trừ phép.
+function leaveDayError(row, today, hoConfig, body = {}) {
+  const day = `Ngày ${vnDay(row.workDate)}`, unit = body.unit || 'DAY', now = flagsNow(row);
   if (row.workDate >= today) return `${day} chưa qua, vui lòng dùng nút Đăng Ký Nghỉ`;
   if (row.blank && ['Ngày nghỉ', 'Nghỉ lễ'].includes(row.statusText)) return '';
+  if (offOpen(row, today, hoConfig)) return '';
   if (row.explain?.status === 'PENDING') return `${day} đang có giải trình chờ duyệt`;
   if (row.absence) return `${day} Nhân Sự đã quyết định`;
-  return row.result === 'NEED' || (row.editable && row.flags.length) || offOpen(row, today, hoConfig) ? '' : row.result === 'EXPIRED' ? `${day} đã quá hạn giải trình` : `${day} không còn cần giải trình, vui lòng Làm Mới`;
+  if (row.result !== 'NEED') return row.result === 'EXPIRED' ? `${day} đã quá hạn giải trình` : `${day} không còn cần giải trình, vui lòng Làm Mới`;
+  if (now.includes('ABSENT')) return '';
+  if (unit === 'DAY') return row.leaveSlots?.full ? '' : `${day} có giờ chấm công nên không nghỉ cả ngày được, vui lòng chọn khoảng giờ nghỉ`;
+  const hit = unit === 'HALF' ? now.includes(body.half === 'AM' ? 'LATE' : 'EARLY') : ['LATE', 'EARLY'].some(f => now.includes(f) && row.leaveSlots?.[f] && minutesOf(body.startTime) !== null && minutesOf(body.endTime) !== null && touches(body.startTime, body.endTime, row.leaveSlots[f]));
+  return hit ? '' : `${day}: khoảng nghỉ không trùng với phần đi muộn, về sớm`;
 }
+// Duyệt phần nghỉ cả ngày từ giải trình: lúc khai chưa có dữ liệu mà nay máy chấm đã báo có đi làm thì không duyệt, để không mất ngày công.
+function workedDayError(row) { return row.id && !row.flags.includes('ABSENT') && !noPunch(row) && !row.leaveSlots?.full && row.status !== 'LEAVE' ? `Ngày ${vnDay(row.workDate)} nay đã có giờ chấm công (${row.in || '—'} – ${row.out || '—'}). Vui lòng Từ Chối để nhân viên giải trình lại` : ''; }
 // Ngày công sớm nhất còn giải trình được.
 function explainFrom(today, hoConfig) { const [y, m] = today.split('-').map(Number), prev = attendance.localDateStr(new Date(y, m - 2, 1)); return canExplain(attendance.localDateStr(new Date(y, m - 1, 0)), today, hoConfig) ? prev : `${today.slice(0, 7)}-01`; }
 // Đơn vị để xét máy chấm công có gửi dữ liệu không: từng siêu thị; khối văn phòng tính chung.
@@ -144,6 +158,8 @@ function buildBoardRow({ emp, workDate, rec, shift, leaves, ctx }) {
         if (p.out < due) { add('EARLY', `Về sớm${at} ${due - p.out} phút`); row.earlyMin = (row.earlyMin || 0) + due - p.out; suggest('EARLY', p.out, due); if (i < parts.length - 1 || planOut === null || p.out < planOut) row.over.push('EARLY'); }
       }
     });
+    // Hai khoảng gợi ý chạm nhau (làm rất ít giữa ca): tính cả ngày, không để hai đơn trùng giờ.
+    if (row.leaveSlots?.LATE && row.leaveSlots.EARLY && !row.leaveSlots.full && touches(...row.leaveSlots.LATE, row.leaveSlots.EARLY)) row.leaveSlots = { LATE: [attendance.clockOf(shift.startMin), attendance.clockOf(shift.endMin)], full: 'LATE' };
     row.status = row.flags.length ? 'BAD' : 'OK';
     row.statusText = texts.join(', ') || (!shift ? (emp.workModel === 'OFFICE_HOURS' ? 'Đi làm ngày nghỉ' : 'Chưa phân ca') : open ? 'Đang trong ca' : 'Đủ công');
   }
@@ -224,4 +240,4 @@ function summarizeBoard(rows) {
 const draftStale = (draft, flags) => Array.isArray(draft?.flags) && !['FORGOT', 'BUSINESS'].includes(draft.type) && flags.some(f => !draft.flags.includes(f));
 // Lúc điền ngày này cần giải trình, nay hết (ví dụ đơn nghỉ đã duyệt): phần đã điền bỏ đi.
 const draftObsolete = (draft, flags) => !!draft?.flags?.length && !flags.length;
-module.exports = { flagsNow, offOpen, leaveDayError, backdateError, draftStale, draftObsolete, EXPLAIN_TYPES, RESULT_LABELS, DEFAULT_EXPLAIN_DAYS, explainDays, explainUntil, canExplain, explainFrom, daysBetween, unitOf, buildBoard, buildBoardRow, summarizeBoard };
+module.exports = { flagsNow, offOpen, planOnly, leaveDayError, workedDayError, backdateError, draftStale, draftObsolete, EXPLAIN_TYPES, RESULT_LABELS, DEFAULT_EXPLAIN_DAYS, explainDays, explainUntil, canExplain, explainFrom, daysBetween, unitOf, buildBoard, buildBoardRow, summarizeBoard };

@@ -5,14 +5,17 @@ const hacCharge = (group) => ({ ANNUAL: 'Trừ phép năm', COMP: 'Trừ quỹ n
 const hacFromExplain = (r) => (r.source === 'EXPLAIN' ? `<div class="mt-0.5">${hacChip('b', 'Từ giải trình công')}</div>` : '');
 const hacIsLeaveType = (t) => String(t || '').startsWith('LEAVE:');
 const hacOpenFlags = (r) => r.openFlags || r.flags;
-const hacWholeDay = (r) => r.flags.includes('ABSENT') || !!r.offOpen; // vắng, hoặc ngày đã qua chưa có dữ liệu: nghỉ cả ngày
+// Vắng nửa còn lại của ngày đã có đơn nghỉ theo giờ: chỉ xin nghỉ nửa ngày.
+const hacHalfAbsent = (r) => r.flags.includes('ABSENT') && !r.offOpen && (r.leaveReqs || []).some(l => l.startTime && l.status !== 'REJECTED');
+const hacWholeDay = (r) => (r.flags.includes('ABSENT') && !hacHalfAbsent(r)) || !!r.offOpen; // vắng, hoặc ngày đã qua chưa có dữ liệu: nghỉ cả ngày
 const HAC_LEAVE_TIMES = ['startTime', 'endTime', 'startTime2', 'endTime2'];
 // Ngày đi muộn có một khoảng nghỉ đầu ca, về sớm có một khoảng cuối ca; ngày vắng nghỉ cả ngày.
 const hacLeavePairs = (r) => (hacWholeDay(r) ? [] : [['LATE', 'startTime', 'endTime', 'Đi muộn'], ['EARLY', 'startTime2', 'endTime2', 'Về sớm']].filter(([f]) => hacOpenFlags(r).includes(f)));
-const hacLeaveUnit = (r) => (hacWholeDay(r) ? 'DAY' : hacLeavePairs(r).length ? 'HOUR' : '');
+const hacLeaveUnit = (r) => (hacWholeDay(r) ? 'DAY' : hacHalfAbsent(r) ? 'HALF' : hacLeavePairs(r).length ? 'HOUR' : '');
 // Loại không cho nghỉ theo giờ (ốm, con ốm...) ở ngày đi muộn, về sớm: nghỉ nửa ngày, chọn buổi.
 const hacTypeUnits = (id) => (hacSelfData?.leaveTypes || []).find(x => x.id === id)?.units || ['DAY'];
-const hacIsHalf = (r, type) => hacIsLeaveType(type) && hacLeaveUnit(r) === 'HOUR' && !hacTypeUnits(type.slice(6)).includes('HOUR');
+const hacIsHalf = (r, type) => hacIsLeaveType(type) && (hacLeaveUnit(r) === 'HALF' || (hacLeaveUnit(r) === 'HOUR' && !hacTypeUnits(type.slice(6)).includes('HOUR')));
+const hacHalves = (r) => [['AM', 'Sáng', 'LATE'], ['PM', 'Chiều', 'EARLY']].filter(([, , f]) => hacHalfAbsent(r) || hacOpenFlags(r).includes(f)); // chỉ buổi đang thiếu
 const hacShortDay = (d) => formatDateVN(d).slice(0, 5);
 
 // Màn rộng: bảng hiện hết theo trang (app.css). Nội dung dài hơn khung thì cho cuộn ngang trong khung, không tràn ra ngoài.
@@ -35,7 +38,7 @@ const hacReqBtns = (r) => hacReqsOf(r).filter(l => l.status === 'PENDING' && hac
 function hacSpanHTML(r) {
   const sent = hacReqLines(r, l => `<div class="whitespace-nowrap">${hacReqSpan(l)}</div>`); if (!hacCanInline(r) || !hacIsLeaveType(hacInlineOf(r).type)) return sent;
   const s = hacInlineOf(r), day = `'${r.workDate}'`, off = hacMonthSending ? 'disabled' : '', input = (k, name) => `<input type="time" step="1800" value="${escapeHtml(s[k] || '')}" data-op-input="setHacInline" data-op-change="commitHacInline" data-arg0="${day}" data-arg1="${k}" data-arg-value="2" aria-label="${name} ngày ${formatDateVN(r.workDate)}" ${off} class="${HAC_INLINE_BOX}">`, pairs = hacLeavePairs(r);
-  if (hacIsHalf(r, s.type)) return `${sent}<label class="flex items-center gap-1 text-slate-700 whitespace-nowrap">Nửa ngày<select data-op-change="setHacInline" data-arg0="${day}" data-arg1="half" data-arg-value="2" aria-label="Buổi nghỉ ngày ${formatDateVN(r.workDate)}" ${off} class="${HAC_INLINE_BOX}"><option value="AM" ${s.half === 'AM' ? 'selected' : ''}>Sáng</option><option value="PM" ${s.half === 'PM' ? 'selected' : ''}>Chiều</option></select></label>`;
+  if (hacIsHalf(r, s.type)) return `${sent}<label class="flex items-center gap-1 text-slate-700 whitespace-nowrap">Nửa ngày<select data-op-change="setHacInline" data-arg0="${day}" data-arg1="half" data-arg-value="2" aria-label="Buổi nghỉ ngày ${formatDateVN(r.workDate)}" ${off} class="${HAC_INLINE_BOX}">${hacHalves(r).map(([v, t]) => `<option value="${v}" ${s.half === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`;
   if (pairs.length) return sent + pairs.map(([, a, b, name]) => `<div class="space-y-1 ${pairs.length > 1 ? 'mb-2' : ''}">${pairs.length > 1 ? `<div class="font-semibold text-slate-700">${name}</div>` : ''}<label class="flex items-center gap-1 text-slate-700"><span class="w-7">Từ</span>${input(a, `Nghỉ từ, ${name.toLowerCase()}`)}</label><label class="flex items-center gap-1 text-slate-700"><span class="w-7">Đến</span>${input(b, `Nghỉ đến, ${name.toLowerCase()}`)}</label></div>`).join('');
   // Vắng nhiều ngày liền: điền một lần, chọn nghỉ đến hết ngày nào.
   const run = hacAbsentRun(r.workDate), group = hacPreviewJobs().find(j => j.rows.some(x => x.workDate === r.workDate)), first = group?.rows[0].workDate || r.workDate, last = group?.rows.at(-1).workDate || r.workDate;

@@ -1023,7 +1023,7 @@ const hacSelfRowClass = (r) => `border-b ${r.result === 'NEED' && !r.draft ? 'bg
 let hacInline = new Map(), hacInlineOwner = '', hacInlineOpen = new Set();
 function hacInlineReset() { const me = currentUser?.username || ''; if (hacInlineOwner === me) return; hacInline.forEach(s => clearTimeout(s.timer)); hacInline = new Map(); hacInlineOpen = new Set(); hacInlineOwner = me; }
 // Ngày đã gửi, đang chờ duyệt thì sửa ở hộp thoại vì bấm là gửi thẳng tới người duyệt.
-const hacCanInline = (r) => r.explain?.status !== 'PENDING' && (r.result === 'NEED' || !!r.draft || ((r.editable || r.offOpen) && hacInlineOpen.has(r.workDate)));
+const hacCanInline = (r) => (r.explain?.status !== 'PENDING' || r.offOpen) && (r.result === 'NEED' || !!r.draft || ((r.editable || r.offOpen) && hacInlineOpen.has(r.workDate)));
 function hacExplainTypesOf(r) {
   if (r.offOpen) return []; // chưa có dữ liệu chấm công: chỉ khai nghỉ được
   const canForget = r.flags.includes('MISSING') || r.flags.includes('ABSENT');
@@ -1031,11 +1031,11 @@ function hacExplainTypesOf(r) {
 }
 // Ngày vắng chọn thêm được loại nghỉ như ở đơn nghỉ phép: 'LEAVE:<mã loại>'. Bấm Gửi Duyệt thì hệ thống nộp đơn nghỉ cho ngày đó.
 // Ngày đi muộn, về sớm (v33.91): loại nghỉ theo giờ. Xem module-conghop-nghigt.js.
-const hacLeaveOptions = (r) => { const unit = hacLeaveUnit(r); return unit ? (hacSelfData?.leaveTypes || []).filter(x => { const u = x.units || ['DAY']; return u.includes(unit) || (unit === 'HOUR' && u.includes('HALF')); }).map(x => [`LEAVE:${x.id}`, x.label]) : []; };
+const hacLeaveOptions = (r) => { const unit = r.result === 'DONE' ? '' : hacLeaveUnit(r); /* đăng ký trước đã duyệt lo đủ thì không trừ phép nữa */ return unit ? (hacSelfData?.leaveTypes || []).filter(x => { const u = x.units || ['DAY']; return u.includes(unit) || (unit === 'HOUR' && u.includes('HALF')); }).map(x => [`LEAVE:${x.id}`, x.label]) : []; };
 const hacDraftType = (d) => (d?.type === 'LEAVE' ? `LEAVE:${d.leaveTypeId}` : d?.type);
 function hacInlineOf(r) {
   if (!hacInline.has(r.workDate)) {
-    const leaves = hacLeaveOptions(r).map(([k]) => k), types = [...hacExplainTypesOf(r), ...leaves], old = r.draft || r.oldDraft, from = old || (r.explain?.plan ? null : r.explain), s = { type: types.includes(hacDraftType(from)) ? hacDraftType(from) : leaves.length && hacWholeDay(r) ? '' : types[0] || '', reason: old?.reason || '', half: old?.half || (hacOpenFlags(r).includes('LATE') ? 'AM' : 'PM'), msg: '' };
+    const leaves = hacLeaveOptions(r).map(([k]) => k), types = [...hacExplainTypesOf(r), ...leaves], old = r.draft || r.oldDraft, from = old || (r.explain?.plan ? null : r.explain), s = { type: types.includes(hacDraftType(from)) ? hacDraftType(from) : leaves.length && hacWholeDay(r) ? '' : types[0] || '', reason: old?.reason || '', half: hacHalves(r).some(([v]) => v === old?.half) ? old.half : hacHalfAbsent(r) ? (r.leaveReqs.some(l => l.startTime && l.startTime < '12:00') ? 'PM' : 'AM') : hacOpenFlags(r).includes('LATE') ? 'AM' : 'PM', msg: '' };
     HAC_EXPLAIN_TIMES.forEach(([key], i) => { s[key] = from?.[key] || r.slots[i < 2 ? 0 : 1]?.[i % 2 ? 'out' : 'in'] || ''; });
     HAC_LEAVE_TIMES.forEach((key, i) => { s[key] = old?.type === 'LEAVE' ? old[key] || '' : r.leaveSlots?.[i < 2 ? 'LATE' : 'EARLY']?.[i % 2] || ''; });
     hacInline.set(r.workDate, s);
@@ -1070,7 +1070,7 @@ function hacSelfStatusHTML(r) {
     return `<span data-chip>${chip}</span> <span data-btns>${r.oldDraft ? btn('resaveHacInline', '💾 Lưu Lại', 'bg-teal-600 text-white hover:bg-teal-700') : ''} ${r.draft || r.oldDraft ? btn('clearHacDraft', '🗑️ Bỏ') : r.result !== 'NEED' ? btn('closeHacInline', 'Thôi') : ''}</span>${hacReqBtns(r)}`;
   }
   const planOnly = r.explain?.plan && r.explain.status === 'PENDING' && !r.flags.length, sent = r.explain?.status === 'PENDING', auto = r.autoText && !sent && !r.draft && !['EXPIRED', 'PENDING'].includes(r.result);
-  return `${auto ? (hacExplained(r) ? hacChip('g', '✅ Đã duyệt') : hacChip('b', '🔄 Tự động theo đơn')) : hacResultChip(r)}${hacStepText(r)} ${planOnly ? '' : sent ? btn('openHacExplainModal', hacInfoOpen(r.explain) ? '✍️ Bổ Sung' : '✍️ Sửa') : r.editable ? btn('openHacInline', '✍️ Sửa Giải Trình') : r.offOpen ? btn('openHacInline', '🌴 Khai Nghỉ') : ''}${hacReqBtns(r)}`;
+  return `${auto ? (hacExplained(r) ? hacChip('g', '✅ Đã duyệt') : hacChip('b', '🔄 Tự động theo đơn')) : hacResultChip(r)}${hacStepText(r)} ${r.offOpen ? btn('openHacInline', '🌴 Khai Nghỉ') : planOnly ? '' : sent ? btn('openHacExplainModal', hacInfoOpen(r.explain) ? '✍️ Bổ Sung' : '✍️ Sửa') : r.editable ? btn('openHacInline', '✍️ Sửa Giải Trình') : ''}${hacReqBtns(r)}`;
 }
 const hacSelfRowEl = (day) => document.querySelector(`#hacSelfAttendanceBody tr[data-day="${day}"]`);
 function openHacInline(day) { hacInlineOpen.add(day); drawHacSelfTable(); focusHacInline(day); }

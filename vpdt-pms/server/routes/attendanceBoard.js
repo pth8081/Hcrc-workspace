@@ -145,7 +145,7 @@ router.get('/self', async (req, res) => {
     const ctx = await loadFlow(people), flowBase = flowData(req, people, ctx), own = (await getAllForCollection('leaveRequests')).filter(l => l.employeeCode === profile.employeeCode).map(l => flow.viewLeave(l, req.freshUser, flowBase, ctx)); rows.forEach(r => { const l = leavesOfDay(own, r.workDate); if (l.length) r.leaveReqs = l.map(leaveBrief); });
     rows.forEach(r => { r.offOpen = board.offOpen(r, today, hoConfig) && !(r.leaveReqs || []).some(l => l.status !== 'REJECTED') && !findLockedPayrollPeriodForDate(periods, r.workDate); if (!r.offOpen) delete r.offOpen; });
     // Đã điền, chưa gửi: chỉ kèm vào ngày còn gửi được.
-    const mine = new Map((await drafts.listDrafts({ employeeCode: profile.employeeCode, from, to })).map(x => [x.workDate, x.draft])); rows.forEach(r => { if (mine.has(r.workDate) && r.explain?.status !== 'PENDING' && (r.result === 'NEED' || r.editable || r.offOpen)) { const x = mine.get(r.workDate); if (!board.draftObsolete(x, r.flags)) r[board.draftStale(x, board.flagsNow(r)) ? 'oldDraft' : 'draft'] = x; } });
+    const mine = new Map((await drafts.listDrafts({ employeeCode: profile.employeeCode, from, to })).map(x => [x.workDate, x.draft])); rows.forEach(r => { if (mine.has(r.workDate) && (r.explain?.status !== 'PENDING' || r.offOpen) && (r.result === 'NEED' || r.editable || r.offOpen)) { const x = mine.get(r.workDate); if (!board.draftObsolete(x, r.flags)) r[board.draftStale(x, board.flagsNow(r)) ? 'oldDraft' : 'draft'] = x; } });
     res.json({ rows, summary: board.summarizeBoard(rows), today, until, open: today <= until, locked, hoursPerDay: Number(hoConfig?.standardHoursPerDay) || 8, leaveTypes: (await dayLeaveTypes()).map(x => ({ id: x.id, group: x.group, label: x.label, units: x.units })) });
   } catch (err) { sendCatchError(res, err, 'GET /api/attendance-board/self'); }
 });
@@ -364,20 +364,29 @@ router.post('/explain', async (req, res) => {
 const isTime = (t) => /^([01]\d|2[0-3]):[0-5]\d$/.test(String(t || ''));
 // Loại nghỉ: ngày vắng, ngày chưa có dữ liệu thì nghỉ cả ngày; ngày đi muộn, về sớm thì theo giờ, loại không cho theo giờ (ốm...) thì nửa ngày.
 async function saveLeaveDraft(emp, workDate, body) {
-  const { rows, hoConfig } = await buildRows([emp], workDate, workDate, { everyDay: true }), row = rows[0], today = attendance.localDateStr(new Date()), bad = board.leaveDayError(row, today, hoConfig); if (bad) throw new HttpError(409, bad);
-  const flags = board.flagsNow(row), whole = !flags.length || flags.includes('ABSENT'), type = (await dayLeaveTypes()).find(x => x.id === body.leaveTypeId), pair = (k) => isTime(body[`startTime${k}`]) && isTime(body[`endTime${k}`]);
-  if (!whole && !flags.includes('LATE') && !flags.includes('EARLY')) throw new HttpError(400, 'Ngày này thiếu giờ chấm công. Vui lòng chọn Quên chấm công');
+  const { rows, hoConfig } = await buildRows([emp], workDate, workDate, { everyDay: true }), row = rows[0], today = attendance.localDateStr(new Date()), flags = board.flagsNow(row), whole = board.offOpen(row, today, hoConfig) || (flags.includes('ABSENT') && !body.half), type = (await dayLeaveTypes()).find(x => x.id === body.leaveTypeId), pair = (k) => isTime(body[`startTime${k}`]) && isTime(body[`endTime${k}`]), byHour = !!type?.units.includes('HOUR') && !flags.includes('ABSENT');
+  // Chỉ kiểm ngày này còn khai được không; khoảng giờ cụ thể kiểm lúc gửi, tính trước ở /api/annual-leave/preview-many.
+  const bad = board.leaveDayError(row, today, hoConfig, { unit: 'HALF', half: flags.includes('LATE') ? 'AM' : 'PM' }); if (bad && (whole || flags.includes('LATE') || flags.includes('EARLY') || row.result !== 'NEED')) throw new HttpError(409, bad);
+  if (!whole && !['LATE', 'EARLY', 'ABSENT'].some(f => flags.includes(f))) throw new HttpError(400, 'Ngày này thiếu giờ chấm công. Vui lòng chọn Quên chấm công');
   if (!type || !(whole ? type.units.includes('DAY') : type.units.includes('HOUR') || type.units.includes('HALF'))) throw new HttpError(400, 'Vui lòng chọn loại nghỉ');
-  if (!whole && (type.units.includes('HOUR') ? !['LATE', 'EARLY'].some((f, i) => flags.includes(f) && pair(i ? '2' : '')) : !['AM', 'PM'].includes(body.half))) throw new HttpError(400, type.units.includes('HOUR') ? 'Vui lòng nhập Nghỉ Từ, Nghỉ Đến' : 'Vui lòng chọn buổi nghỉ');
+  if (!whole && (byHour ? !['LATE', 'EARLY'].some((f, i) => flags.includes(f) && pair(i ? '2' : '')) : !['AM', 'PM'].includes(body.half))) throw new HttpError(400, byHour ? 'Vui lòng nhập Nghỉ Từ, Nghỉ Đến' : 'Vui lòng chọn buổi nghỉ');
   if (!String(body.reason || '').trim()) throw new HttpError(400, 'Vui lòng nhập Lý Do');
   return drafts.saveDraft(emp.code, workDate, { ...body, reason: String(body.reason).trim().slice(0, 500) }, flags);
+}
+// Dùng lúc duyệt (routes/records.js).
+async function assertNotWorked(req, leave) {
+  const people = await loadPeople(req), profile = people.profiles.find(p => p.employeeCode === leave.employeeCode); if (!profile) return; const { rows } = await buildRows([toEmployee(profile, people, true)], leave.fromDate, leave.toDate);
+  for (const r of rows) { const bad = attendance.leaveCovers(leave, r.workDate) && board.workedDayError(r); if (bad) throw new HttpError(409, bad); }
 }
 // Trước khi ghi phần nghỉ chọn trong giải trình (routes/create.js): kiểm lại từng ngày trên dữ liệu mới nhất, giữ khoá ngày công tới lúc ghi xong để không chen với việc gửi giải trình.
 async function withLeaveDays(req, body, fn) {
   const { emp } = await myEmployee(req), from = String(body.fromDate || ''), to = body.unit && body.unit !== 'DAY' ? from : String(body.toDate || from); if (!isDate(from) || !isDate(to) || to < from || board.daysBetween(from, to) > 62) throw new HttpError(400, 'Ngày nghỉ không hợp lệ');
   return withAppLock(attendance.listDatesInRange(from, to).map(d => `attendanceRecords:${emp.code}:${d}`), async () => {
     const { rows, hoConfig } = await buildRows([emp], from, to, { everyDay: true }), today = attendance.localDateStr(new Date()), late = board.backdateError(from, today, true, hoConfig); if (late) throw new HttpError(400, late);
-    for (const r of rows) { const bad = board.leaveDayError(r, today, hoConfig); if (bad) throw new HttpError(409, bad); } return fn();
+    for (const r of rows) { const bad = board.leaveDayError(r, today, hoConfig, body); if (bad) throw new HttpError(409, bad); }
+    const saved = await fn();
+    for (const r of rows) if (r.id && r.explain?.status === 'PENDING' && board.planOnly(r)) await withLockedRecordForCollection('attendanceRecords', r.id, (rec) => (rec.explain?.plan && rec.explain.status === 'PENDING' ? { ...rec, explain: attendance.cancelPlan(rec.explain) } : rec)); // đã nghỉ luôn: đóng đăng ký đi muộn đang chờ
+    return saved;
   });
 }
 router.post('/explain-draft', async (req, res) => {
@@ -698,4 +707,4 @@ router.post('/self-edits/:id/seen', async (req, res) => {
   } catch (err) { sendCatchError(res, err, 'POST /api/attendance-board/self-edits/seen'); }
 });
 
-module.exports = Object.assign(router, { loadPeople, toEmployee, buildRows, breathe, withLeaveDays }); // dùng lại ở routes/annualLeave.js
+module.exports = Object.assign(router, { loadPeople, toEmployee, buildRows, breathe, withLeaveDays, assertNotWorked }); // dùng lại ở routes/annualLeave.js

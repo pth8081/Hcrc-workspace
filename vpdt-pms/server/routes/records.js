@@ -7312,6 +7312,8 @@ async function approveOneLeave(req, itemId, body, profileList, flow, bulk) {
       if (!pendingItem) throw new HttpError(404, 'Không tìm thấy đơn nghỉ phép');
       const act = assertLeaveApprover(freshUser, pendingItem, flow);
       if (pendingItem.status !== 'PENDING') throw new HttpError(400, 'Đơn nghỉ phép không còn ở trạng thái chờ duyệt');
+      // Phần nghỉ cả ngày từ giải trình công: máy chấm nay báo có đi làm thì không duyệt.
+      if (pendingItem.source === 'EXPLAIN' && pendingItem.unit === 'DAY') await require('./attendanceBoard').assertNotWorked(req, pendingItem);
       if (bulk) {
         if (act.substitute && !bulk.open) throw new HttpError(403, 'Đơn đang chờ người khác duyệt. Muốn duyệt thay thì mở riêng đơn này');
         if (infoRequest.openOf(pendingItem) && !bulk.open) throw new HttpError(409, 'Đơn đang chờ nhân viên bổ sung. Muốn duyệt luôn thì mở riêng đơn này');
