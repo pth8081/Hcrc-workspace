@@ -446,12 +446,14 @@ function openDashboardCustomizeModal() {
   }
   startShortcutEdit();
   document.getElementById('dashboardCustomizeModal').classList.remove('hidden');
+  document.getElementById('dashCustomBox').focus();
 }
 
 async function closeDashboardCustomizeModal() {
   if (!(await saveShortcutEdit())) return;
   document.getElementById('dashboardCustomizeModal').classList.add('hidden');
   renderDashboard();
+  document.querySelector('#dashboardSection [data-op="openDashboardCustomizeModal"]')?.focus();
 }
 
 // Mảng key đang thao tác dở trong modal — mutate trực tiếp thay vì đọc lại currentUser.
@@ -491,7 +493,7 @@ async function openHacSelfPane(pane) {
 }
 async function openMyKpi() {
   await switchTab('kpiReview'); if (typeof kpr === 'undefined' || !kpr) return; if (kpr.group === 'me') return setKprPane('plan');
-  kpr.pane.me = 'plan'; return setKprGroup('me');
+  if (!kprLeave()) return; kpr.dirty = false; kpr.pane.me = 'plan'; return setKprGroup('me');
 }
 const shortcutText = (el) => (el?.textContent || '').replace(/\s+/g, ' ').replace(/\s*\(\d+\+?\)\s*$/, '').trim(); // bỏ số việc chờ ở cuối nhãn
 // Mọi chức năng người này đang mở được: [{ key, group, icon, label, run }].
@@ -577,14 +579,21 @@ function toggleShortcut(key, el) {
   if (el.checked && shortcutShown().length >= SHORTCUT_MAX) { el.checked = false; msg.textContent = `Chọn tối đa ${SHORTCUT_MAX} chức năng. Bỏ bớt một mục rồi chọn lại.`; return; }
   shortcutEdit.keys = shortcutEdit.keys.filter(k => k !== key); if (el.checked) shortcutEdit.keys.push(key); drawShortcutPicked();
 }
-function removeShortcut(key) { shortcutEdit.keys = shortcutEdit.keys.filter(k => k !== key); drawShortcutPicked(); drawShortcutChoices(); }
+function removeShortcut(key) {
+  const at = shortcutShown().indexOf(key); shortcutEdit.keys = shortcutEdit.keys.filter(k => k !== key); drawShortcutPicked(); drawShortcutChoices();
+  const left = document.querySelectorAll('#shortcutPicked [data-op="removeShortcut"]'); (left[Math.min(at, left.length - 1)] || document.getElementById('dashCustomBox')).focus();
+}
 function clearShortcuts() { shortcutEdit.keys = []; drawShortcutPicked(); drawShortcutChoices(); }
 // Đổi chỗ trong phần đang thấy; khoá của chức năng đang bị thu quyền giữ nguyên ở cuối để có quyền lại thì hiện lại.
 function placeShortcut(key, to) {
   const shown = shortcutShown(), from = shown.indexOf(key); if (from < 0 || to < 0 || to >= shown.length || from === to) return;
   shown.splice(to, 0, shown.splice(from, 1)[0]); shortcutEdit.keys = [...shown, ...shortcutEdit.keys.filter(k => !shown.includes(k))]; drawShortcutPicked();
 }
-function moveShortcut(key, step) { placeShortcut(key, shortcutShown().indexOf(key) + Number(step)); }
+// Danh sách vẽ lại nên trả con trỏ về đúng nút vừa bấm; nút đó hết tác dụng (đã ở đầu hoặc cuối) thì sang nút ngược chiều.
+function moveShortcut(key, step) {
+  placeShortcut(key, shortcutShown().indexOf(key) + Number(step));
+  const row = [...document.querySelectorAll('#shortcutPicked [data-key]')].find(r => r.dataset.key === key), btn = (s) => row?.querySelector(`[data-op="moveShortcut"][data-arg1="${s}"]`), b = btn(step); (b && !b.disabled ? b : btn(-step))?.focus();
+}
 {
   const list = document.getElementById('shortcutPicked'), rowOf = (e) => e.target.closest?.('[data-key]'); let drag = null;
   list?.addEventListener('dragstart', (e) => { drag = rowOf(e)?.dataset.key || null; if (drag) { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', drag); } });
@@ -594,8 +603,12 @@ function moveShortcut(key, step) { placeShortcut(key, shortcutShown().indexOf(ke
 }
 // Lưu khi đóng. Lưu lỗi thì giữ cửa sổ để không mất lựa chọn.
 async function saveShortcutEdit() {
-  if (!shortcutEdit) return true; const { keys, first } = shortcutEdit, msg = document.getElementById('shortcutMsg');
-  if (keys.join('\n') !== first) { try { await saveShortcuts(keys); } catch (err) { setDashboardCustomizeTab('QUICK'); msg.textContent = `Chưa lưu được: ${err.message}`; return false; } }
+  if (!shortcutEdit) return true; const { first } = shortcutEdit, shown = shortcutShown(), keys = [...shown, ...shortcutEdit.keys.filter(k => !shown.includes(k))], msg = document.getElementById('shortcutMsg'), box = document.getElementById('dashCustomBox'); // mục đang thấy lên đầu, máy chủ có cắt bớt thì cắt mục đang ẩn
+  if (shortcutEdit.keys.join('\n') !== first) {
+    box.inert = true; msg.textContent = ''; // đang lưu thì khoá cả cửa sổ, không để chọn thêm rồi mất
+    try { await saveShortcuts(keys); } catch (err) { setDashboardCustomizeTab('QUICK'); msg.textContent = `Chưa lưu được: ${err.message}`; return false; } finally { box.inert = false; }
+  }
   shortcutEdit = null; return true;
 }
-function discardDashboardCustomize() { shortcutEdit = null; closeDashboardCustomizeModal(); }
+function discardDashboardCustomize() { if (document.getElementById('dashCustomBox').inert) return; shortcutEdit = null; return closeDashboardCustomizeModal(); }
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !document.getElementById('dashboardCustomizeModal').classList.contains('hidden')) discardDashboardCustomize(); });
