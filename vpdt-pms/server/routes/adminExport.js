@@ -16,8 +16,10 @@ const { rateLimit, ipKeyGenerator } = require('express-rate-limit');
 const { requireAuth, blockIfMustChangePassword } = require('../lib/auth');
 const { buildGenericWorkbook, buildMultiSheetWorkbook, parseUsersImportXlsx, parseGenericSingleColumnXlsx } = require('../lib/adminExport');
 const { parseGenericMultiSheetMatrixXlsx } = require('../lib/permMatrixExcel');
-const { buildPasswordResetTemplateWorkbook, parsePasswordResetImportBuffer } = require('../lib/userPasswordResetImport');
-const { getAppDataValue } = require('../lib/appData');
+const { buildPasswordResetTemplateWorkbook, parsePasswordResetImportBuffer, applyPasswordResets } = require('../lib/userPasswordResetImport');
+const { getAppDataValue, withLockedAppDataValue } = require('../lib/appData');
+const { getAllForCollection } = require('../lib/recordStore');
+const { insertSystemLog } = require('../lib/systemLogStore');
 const { verifyFileSignature } = require('../lib/fileSignature');
 const { HttpError } = require('../lib/httpErrors');
 const { sendCatchError } = require('../lib/errorResponse');
@@ -118,13 +120,10 @@ router.post('/users/import-xlsx', (req, res) => {
   });
 });
 
-// GET /api/admin/users/password-reset-template, POST /api/admin/users/password-reset-parse-import
-// (11/2026, theo yêu cầu người dùng: vừa Nhập Excel 500+ tài khoản xong cần đặt lại mật khẩu hàng loạt
-// cho các tài khoản ĐÃ CÓ, không phải mở "Sửa" từng người) — CHỈ đọc/trả về JSON xem trước (KHÔNG tự
-// ghi gì), client vẫn tự gán "pass" lên đúng user khớp trong DB.users rồi gọi lại NGUYÊN
-// syncStorage('users') -> POST /api/data/users -> prepareUsersForSave() như mọi lượt lưu users khác —
-// không viết lại logic hash/mustChangePassword/sessionVersion nào mới. Cùng quyền admin-only như
-// /users/import-xlsx (đặt lại mật khẩu NHẠY CẢM hơn cả tạo mới, không nới lỏng hơn).
+// Đặt lại mật khẩu hàng loạt (lib/userPasswordResetImport.js), chỉ Quản Trị Viên:
+//   GET  /users/password-reset-template      -> file mẫu
+//   POST /users/password-reset-parse-import  -> đọc file, trả về xem trước, không ghi gì
+//   POST /users/password-reset-apply         -> đặt lại thật (v33.81), mật khẩu tự tạo chỉ trả về một lần, không lưu và không ghi vào nhật ký
 router.get('/users/password-reset-template', async (req, res) => {
   if (!req.freshUser.perms?.admin) {
     return res.status(403).json({ error: 'Chỉ Quản Trị Viên mới được đặt lại mật khẩu hàng loạt' });
@@ -157,13 +156,21 @@ router.post('/users/password-reset-parse-import', (req, res) => {
       const check = await verifyFileSignature(req.file.buffer, '.xlsx');
       if (!check.ok) return res.status(400).json({ error: check.reason });
 
-      const users = (await getAppDataValue('users')) || [];
-      const items = await parsePasswordResetImportBuffer(req.file.buffer, users);
-      res.json({ items });
+      const [users, profiles, hrProcesses] = await Promise.all([getAppDataValue('users'), getAppDataValue('employeeProfiles'), getAllForCollection('hrProcesses')]);
+      res.json({ items: await parsePasswordResetImportBuffer(req.file.buffer, { users: users || [], profiles, hrProcesses, me: req.freshUser }) });
     } catch (parseErr) {
       sendCatchError(res, parseErr, 'POST /api/admin/users/password-reset-parse-import');
     }
   });
+});
+
+router.post('/users/password-reset-apply', async (req, res) => {
+  if (!req.freshUser.perms?.admin) return res.status(403).json({ error: 'Chỉ Quản Trị Viên mới được đặt lại mật khẩu hàng loạt' });
+  try {
+    const results = await applyPasswordResets(req.body?.items, req.freshUser, (fn) => withLockedAppDataValue('users', fn)), done = results.filter(r => r.ok).map(r => r.username);
+    if (done.length) insertSystemLog({ username: req.freshUser.username, fullName: req.freshUser.name || '', ipAddress: req.ip, module: 'SYSTEM', actionType: 'BULK_RESET_PASSWORD', targetObject: `${done.length} tài khoản`, description: `Đặt lại mật khẩu theo file cho ${done.length} tài khoản: ${done.join(', ')}`, status: 'SUCCESS' }).catch(e => console.error('Lỗi ghi nhật ký (đặt lại mật khẩu hàng loạt):', e.message));
+    res.setHeader('Cache-Control', 'no-store'); res.json({ ok: true, results });
+  } catch (err) { sendCatchError(res, err, 'POST /api/admin/users/password-reset-apply'); }
 });
 
 // POST /api/admin/catalog/import-xlsx — "registry chung" Nhập Excel cho MỌI danh mục đơn giản dạng mảng

@@ -6186,6 +6186,7 @@ async function downloadXlsxFromServer(fileName, sheetName, columns, rows) {
     link.download = fileName;
     link.click();
     URL.revokeObjectURL(url);
+    return true; // đã tải về
   } catch (e) {
     alert('⛔ Không thể kết nối tới máy chủ: ' + e.message);
   }
@@ -11592,6 +11593,7 @@ function logout() {
   logoutConfirmed = false;
   sendLogoutRequest();
   resetHrPin();
+  if (typeof resetUserPasswordReset === 'function') resetUserPasswordReset(); // xoá mật khẩu tạm vừa tạo (module nạp lười)
   currentUser = null;
   dataReady = false;
   dataFresh = false;

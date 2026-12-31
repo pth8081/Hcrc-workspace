@@ -15836,6 +15836,16 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.81 — Đặt lại mật khẩu hàng loạt theo mã nhân viên
+
+- **Vị trí:** Hệ Thống → Quản Trị → Phân Quyền → tab con **Đặt Lại Mật Khẩu Hàng Loạt**. Mục cũ trong nút "⋯" ở tab Người Dùng đã bỏ. Chỉ Quản Trị Viên dùng được.
+- **File:** chỉ cần cột Mã Nhân Viên, tối đa 2.000 dòng. Để trống cột Mật Khẩu Mới thì hệ thống tự tạo cho mỗi người một mật khẩu tạm khác nhau. File cũ theo Tên Đăng Nhập vẫn dùng được.
+- **Khớp người:** theo tài khoản gắn trên Hồ Sơ Nhân Sự. Hồ sơ chưa gắn tài khoản mà có tên đăng nhập trùng mã nhân viên thì khớp theo tên đăng nhập và có ghi chú.
+- **Xem trước:** hiện họ tên, tên đăng nhập, phòng ban/siêu thị. Mã sai, trùng dòng, chưa gắn tài khoản, mật khẩu yếu thì báo lý do và bỏ qua. Tài khoản quản trị viên không chọn sẵn. Không đặt lại được cho chính mình ở đây.
+- **Xác nhận xong:** người được đặt lại bị đăng xuất khỏi mọi máy, phải tự đổi mật khẩu ở lần đăng nhập tới, và được gỡ tạm khoá do nhập sai.
+- **Mật khẩu tạm** chỉ hiện một lần: tải Excel ngay để gửi cho từng người. Tải lại trang hoặc đăng xuất thì không xem lại được. Hệ thống không lưu và không ghi mật khẩu vào nhật ký; nhật ký chỉ ghi ai đặt lại cho những tài khoản nào.
+- **Triển khai:** chỉ cập nhật code và khởi động lại. Không có lệnh SQL, không đổi `.env`, không thêm thư viện.
+
 ## v33.80 — Báo cáo Chi Tiết Chấm Công
 
 - **Vị trí:** Công & Phép → Báo Cáo → **Chi Tiết Chấm Công**. Mỗi dòng là một nhân viên trong một ngày.

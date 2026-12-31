@@ -3744,36 +3744,12 @@
             <label class="action-menu-item cursor-pointer" data-op-seq="closeActionMenu(userListActionsMenu)">
               📥 Import Excel <input id="uImportExcelInput" type="file" accept=".xlsx" data-op-change="onUsersImportFileChange" data-arg-event="0" class="hidden">
             </label>
-            <button type="button" data-op-seq="closeActionMenu(userListActionsMenu)|toggleUserPasswordResetWrap()" class="action-menu-item">🔑 Đặt Lại Mật Khẩu Hàng Loạt</button>
           </div>
         </div>
       </div>
 
-      <!-- Đặt Lại Mật Khẩu Hàng Loạt (11/2026, theo yêu cầu người dùng: vừa Nhập Excel 500+ tài khoản,
-           cần sửa mật khẩu hàng loạt cho tài khoản ĐÃ CÓ sẵn) — CÙNG KHUÔN uImportPreviewWrap/
-           permMatrixImportPreviewWrap ngay trên: 1 khối "wrap" nằm NGUYÊN TRONG #systemSection (đã
-           bindCspDelegation() sẵn), KHÔNG tách modal riêng ngoài DOM — tránh đúng lỗi "quên đăng ký gốc
-           CSP riêng cho modal mới" đã gặp ở #hrpfPositionAssignImportModal (xem VERSION.md v25.91). -->
-      <div data-pane="USERS" id="upwResetWrap" class="hidden border rounded p-3 mb-2 bg-amber-50 space-y-2">
-        <p class="text-[11px] text-amber-800">Đặt lại mật khẩu cho tài khoản VPDT ĐÃ CÓ SẴN (khớp theo Tên Đăng Nhập) — KHÔNG tạo tài khoản mới. Mật khẩu mới chỉ có giá trị cho lần đăng nhập đầu, hệ thống tự bắt đổi lại ngay sau đó.</p>
-        <div class="flex flex-wrap items-center gap-3 text-xs">
-          <a href="/api/admin/users/password-reset-template" class="text-amber-700 font-bold hover:underline">⬇️ Tải Mẫu Excel</a>
-          <input id="upwResetFileInput" type="file" accept=".xlsx,.xls" data-op-change="onUserPasswordResetFileChange" data-arg-event="0" class="text-xs">
-        </div>
-        <p id="upwResetStatus" class="text-xs text-gray-500"></p>
-        <div id="upwResetPreviewWrap" class="hidden border rounded max-h-72 overflow-y-auto bg-white">
-          <table class="w-full text-xs">
-            <thead class="bg-gray-100 text-left sticky top-0"><tr>
-              <th class="p-1.5 w-10">Áp dụng?</th><th class="p-1.5">Tên Đăng Nhập</th><th class="p-1.5">Mật Khẩu Mới</th><th class="p-1.5">Trạng Thái</th>
-            </tr></thead>
-            <tbody id="upwResetPreviewBody"></tbody>
-          </table>
-        </div>
-        <div class="flex gap-2">
-          <button type="button" id="upwResetConfirmBtn" data-op="confirmUserPasswordReset" class="hidden bg-amber-600 hover:bg-amber-700 text-white px-3 py-1.5 rounded text-xs font-bold">✅ Xác Nhận Đặt Lại Mật Khẩu Các Dòng Hợp Lệ</button>
-          <button type="button" data-op="toggleUserPasswordResetWrap" class="bg-gray-400 hover:bg-gray-500 text-white px-3 py-1.5 rounded text-xs font-bold">Đóng</button>
-        </div>
-      </div>
+      <!-- Đặt Lại Mật Khẩu Hàng Loạt: tab con riêng (v33.81), nội dung do renderUserPasswordReset() vẽ. -->
+      <div data-pane="RESETPW" id="upwResetWrap" class="space-y-3 text-sm text-gray-800"><h3 class="font-bold text-base text-gray-900">Đặt lại mật khẩu theo file mã nhân viên</h3><div id="upwResetBody" class="space-y-3"></div></div>
 
       <!-- Xem trước Import Excel Người Dùng — cảnh báo + để tự chọn ghi đè/bỏ qua từng dòng trùng
            (đợt 10/2026, theo yêu cầu chống trùng lặp dữ liệu import). Ẩn sẵn tới khi có file được đọc. -->

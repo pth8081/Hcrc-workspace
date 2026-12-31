@@ -26,9 +26,9 @@ async function main() {
   const shot = async (sel, name) => { if (!SHOT) return; await page.evaluate(() => { document.getElementById('approvalToastContainer')?.replaceChildren(); window.scrollTo(0, 0); ['systemSubTabBar', 'adminSubTabBar'].forEach(id => { document.getElementById(id).style.position = 'static'; }); }); await page.locator(sel).screenshot({ path: `${SHOT}/${name}.png` }); };
   const overflow = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
-  await run.run('Phân Quyền: 3 tab con, mở vào Người Dùng', async () => {
+  await run.run('Phân Quyền: 4 tab con, mở vào Người Dùng', async () => {
     await admin('PERMS');
-    assertEqual(await bar('adminPermsPaneBar'), 'USERS* GROUPS MATRIX', 'tab con');
+    assertEqual(await bar('adminPermsPaneBar'), 'USERS* GROUPS MATRIX RESETPW', 'tab con');
     assert(await vis('#userTableBody') && !await vis('#permGroupsTableBody') && !await vis('#userBulkPeoplePicker'), 'chỉ hiện danh sách người dùng');
     await shot('#adminSubPerms', '01-phan-quyen-nguoi-dung');
     await go('adminPerms', 'MATRIX'); assert(await vis('#userBulkPeoplePicker') && !await vis('#userTableBody'), 'ma trận');
@@ -38,32 +38,32 @@ async function main() {
   });
   await run.run('Sửa nhóm: sang tab form, Hủy thì về lại tab Nhóm', async () => {
     await page.click('#permGroupsTableBody [data-op="editPermGroup"]');
-    assertEqual(await bar('adminPermsPaneBar'), 'USERS GROUPS MATRIX FORM*', 'có tab form');
+    assertEqual(await bar('adminPermsPaneBar'), 'USERS GROUPS MATRIX RESETPW FORM*', 'có tab form');
     assert(await vis('#gGroupName') && await vis('#permDeptKhoiBanFilter') && !await vis('#permGroupsTableBody'), 'chỉ hiện form');
     await page.fill('#gGroupDesc', 'đang gõ dở');
     await go('adminPerms', 'USERS'); await go('adminPerms', 'FORM');
     assertEqual(await page.inputValue('#gGroupDesc'), 'đang gõ dở', 'giữ nội dung đang gõ');
     await go('adminPerms', 'GROUPS'); await go('adminPerms', 'FORM');
     await page.click('#userPermFormWrap [data-op="cancelPermFormEdit"]');
-    assertEqual(await bar('adminPermsPaneBar'), 'USERS GROUPS* MATRIX', 'về tab Nhóm');
+    assertEqual(await bar('adminPermsPaneBar'), 'USERS GROUPS* MATRIX RESETPW', 'về tab Nhóm');
   });
   await run.run('Lưu nhóm thật: báo thành công, về lại tab Nhóm', async () => {
     await page.click('#permGroupsTableBody [data-op="editPermGroup"]');
     await page.fill('#gGroupDesc', 'Mô tả mới');
     await page.click('#userPermSaveBar button[type="submit"]:visible, #userPermSaveBar [data-op="savePermGroup"]:visible');
     await page.waitForFunction(() => document.getElementById('userPermFormWrap').classList.contains('hidden'));
-    assertEqual(await bar('adminPermsPaneBar'), 'USERS GROUPS* MATRIX', 'về tab Nhóm');
+    assertEqual(await bar('adminPermsPaneBar'), 'USERS GROUPS* MATRIX RESETPW', 'về tab Nhóm');
     assert((await page.textContent('#permGroupsTableBody')).includes('Mô tả mới'), 'đã lưu');
   });
   await run.run('Sửa + lưu người dùng thật: về danh sách, tô sáng đúng dòng', async () => {
     await go('adminPerms', 'USERS');
     await page.click('#userRow_2 [data-op="editUser"]');
-    assertEqual(await bar('adminPermsPaneBar'), 'USERS GROUPS MATRIX FORM*', 'có tab form');
+    assertEqual(await bar('adminPermsPaneBar'), 'USERS GROUPS MATRIX RESETPW FORM*', 'có tab form');
     await shot('#adminSubPerms > [data-pane="FORM"] #userBasicInfoFieldsWrap', '04-phan-quyen-form');
     await page.fill('#uFullName', 'Nguyễn Văn An');
     await page.click('#userPermSaveBar button[type="submit"]:visible');
     await page.waitForFunction(() => document.getElementById('userPermFormWrap').classList.contains('hidden'));
-    assertEqual(await bar('adminPermsPaneBar'), 'USERS* GROUPS MATRIX', 'về danh sách');
+    assertEqual(await bar('adminPermsPaneBar'), 'USERS* GROUPS MATRIX RESETPW', 'về danh sách');
     assert((await page.textContent('#userRow_2')).includes('Nguyễn Văn An'), 'đã lưu');
     assert(await page.$eval('#userRow_2', e => e.classList.contains('admin-row-saved-highlight')), 'tô sáng');
   });

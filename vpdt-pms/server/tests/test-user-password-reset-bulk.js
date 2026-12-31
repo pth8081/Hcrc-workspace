@@ -60,23 +60,22 @@ async function partA() {
     const sheet = wb.getWorksheet('Đặt Lại Mật Khẩu');
     assert.ok(sheet, 'phải có sheet Đặt Lại Mật Khẩu');
     const headers = sheet.getRow(1).values.filter(Boolean);
-    assert.ok(headers.some(h => /Tên Đăng Nhập/.test(h)));
+    assert.ok(headers.some(h => /Mã Nhân Viên/.test(h)));
     assert.ok(headers.some(h => /Mật Khẩu Mới/.test(h)));
   });
 
   async function buildBufferWithRows(rows) {
     const wb = importLib.buildPasswordResetTemplateWorkbook();
     const sheet = wb.getWorksheet('Đặt Lại Mật Khẩu');
-    sheet.spliceRows(2, 1); // bỏ dòng ví dụ in nghiêng — LUÔN dùng spliceRows(2, 1), không phải
-    // spliceRows(2, sheet.rowCount - 1) (rowCount có thể bị Excel dropdown validation thổi phồng tới
-    // 500, xem ghi chú đã có ở các test import khác cùng đợt).
-    rows.forEach(r => sheet.addRow(r));
+    // File mẫu cũ (trước v33.81) có cột Tên Đăng Nhập: vẫn phải dùng được.
+    if (rows.some(r => r.username)) sheet.getCell('A1').value = 'Tên Đăng Nhập (*)';
+    rows.forEach(r => sheet.addRow([r.code || r.username, r.pass]));
     return wb.xlsx.writeBuffer();
   }
 
   await test('parsePasswordResetImportBuffer(): username khớp tài khoản thật + mật khẩu đủ mạnh -> valid', async () => {
     const buffer = await buildBufferWithRows([{ username: 'nv.ketoan1', pass: 'MatKhauMoi@2026' }]);
-    const items = await importLib.parsePasswordResetImportBuffer(buffer, users);
+    const items = await importLib.parsePasswordResetImportBuffer(buffer, { users });
     assert.strictEqual(items.length, 1);
     assert.strictEqual(items[0].valid, true, JSON.stringify(items[0].errors));
     assert.strictEqual(items[0].username, 'nv.ketoan1');
@@ -85,37 +84,45 @@ async function partA() {
 
   await test('parsePasswordResetImportBuffer(): username KHÔNG có trong hệ thống -> báo lỗi dòng đó', async () => {
     const buffer = await buildBufferWithRows([{ username: 'khong-ton-tai', pass: 'MatKhauMoi@2026' }]);
-    const items = await importLib.parsePasswordResetImportBuffer(buffer, users);
+    const items = await importLib.parsePasswordResetImportBuffer(buffer, { users });
     assert.strictEqual(items[0].valid, false);
-    assert.ok(items[0].errors.some(e => /không có trong hệ thống/.test(e)), JSON.stringify(items[0].errors));
+    assert.ok(items[0].errors.some(e => /Không có tên đăng nhập này/.test(e)), JSON.stringify(items[0].errors));
   });
 
-  await test('parsePasswordResetImportBuffer(): mật khẩu yếu/rỗng -> báo lỗi dòng đó', async () => {
+  await test('parsePasswordResetImportBuffer(): mật khẩu yếu -> báo lỗi dòng đó; để trống -> hệ thống tự tạo', async () => {
     const buffer = await buildBufferWithRows([
       { username: 'nv.ketoan1', pass: '123' },
       { username: 'admin', pass: '' }
     ]);
-    const items = await importLib.parsePasswordResetImportBuffer(buffer, users);
+    const items = await importLib.parsePasswordResetImportBuffer(buffer, { users });
     assert.strictEqual(items[0].valid, false);
-    assert.strictEqual(items[1].valid, false);
-    assert.ok(items[1].errors.some(e => /Mật Khẩu Mới/.test(e)));
+    assert.deepStrictEqual([items[1].valid, items[1].auto, items[1].notes.join()], [true, true, 'Quản trị viên']);
   });
 
-  await test('parsePasswordResetImportBuffer(): 2 dòng cùng username -> dòng 2 bị đánh dấu duplicateInFile', async () => {
+  await test('parsePasswordResetImportBuffer(): 2 dòng cùng username -> dòng 2 bị bỏ qua, ghi rõ trùng dòng nào', async () => {
     const buffer = await buildBufferWithRows([
       { username: 'nv.ketoan1', pass: 'MatKhauMoi@2026' },
       { username: 'NV.KETOAN1', pass: 'MatKhauKhac@2026' }
     ]);
-    const items = await importLib.parsePasswordResetImportBuffer(buffer, users);
-    assert.strictEqual(items[0].duplicateInFile, false);
-    assert.strictEqual(items[1].duplicateInFile, true, 'không phân biệt hoa/thường khi so trùng trong file');
+    const items = await importLib.parsePasswordResetImportBuffer(buffer, { users });
+    assert.deepStrictEqual([items[0].valid, items[1].valid, items[1].errors.join()], [true, false, 'Trùng với dòng 2, bỏ qua']);
   });
 
   await test('parsePasswordResetImportBuffer(): username không phân biệt hoa/thường vẫn khớp đúng tài khoản', async () => {
     const buffer = await buildBufferWithRows([{ username: 'NV.Ketoan1', pass: 'MatKhauMoi@2026' }]);
-    const items = await importLib.parsePasswordResetImportBuffer(buffer, users);
+    const items = await importLib.parsePasswordResetImportBuffer(buffer, { users });
     assert.strictEqual(items[0].valid, true, JSON.stringify(items[0].errors));
     assert.strictEqual(items[0].username, 'nv.ketoan1', 'phải trả về username CANONICAL đã lưu (giữ nguyên hoa/thường gốc)');
+  });
+
+  await test('Theo mã nhân viên: hồ sơ gắn tài khoản, chưa gắn, chưa có hồ sơ mà tên đăng nhập trùng mã, mã lạ, chính mình', async () => {
+    const people = { me: ADMIN, users: [ADMIN, EMP, { username: 'BL009', name: 'Chín', dept: 'ST 9', perms: {}, active: false }], profiles: [{ employeeCode: 'BL002', username: 'nv.ketoan1' }, { employeeCode: 'BL005', username: null, processId: 7 }, { employeeCode: 'BL001', username: 'admin' }], hrProcesses: [{ id: 7, fullName: 'Người Năm', employeeDept: 'Kế Toán' }] };
+    const it = await importLib.parsePasswordResetImportBuffer(await buildBufferWithRows(['bl002', 'BL005', 'BL009', 'BL999', 'BL001', 'BL002'].map(code => ({ code }))), people);
+    assert.deepStrictEqual(it.map(x => [x.row, x.code, x.username, x.name, x.valid, x.errors.concat(x.notes).join('; ')]), [[2, 'BL002', 'nv.ketoan1', 'Phạm Thị Viên', true, ''], [3, 'BL005', '', 'Người Năm', false, 'Có hồ sơ nhưng chưa gắn tài khoản'], [4, 'BL009', 'BL009', 'Chín', true, 'Khớp theo tên đăng nhập, chưa gắn hồ sơ; Tài khoản đang bị khoá'], [5, 'BL999', '', '', false, 'Không có mã nhân viên này'], [6, 'BL001', 'admin', 'Quản Trị Viên', false, 'Tài khoản của chính bạn: đổi ở Cá Nhân Hóa → Đổi Mật Khẩu; Quản trị viên'], [7, 'BL002', 'nv.ketoan1', 'Phạm Thị Viên', false, 'Trùng với dòng 2, bỏ qua']]);
+  });
+  await test('File sai cột, file trống, mã và tên đăng nhập không cùng một người: báo rõ', async () => {
+    const X = require('exceljs'), make = async (...rows) => { const wb = new X.Workbook(), s = wb.addWorksheet('x'); rows.forEach(r => s.addRow(r)); return wb.xlsx.writeBuffer(); }, go = async (...rows) => importLib.parsePasswordResetImportBuffer(await make(...rows), { users, profiles: [{ employeeCode: 'BL002', username: 'nv.ketoan1' }] });
+    await assert.rejects(go(['Họ Tên'], ['A']), /Mã Nhân Viên/); await assert.rejects(go(['Mã NV']), /không có dòng nào/); assert.match((await go(['Mã NV', 'Tên Đăng Nhập'], ['BL002', 'admin']))[0].errors[0], /thuộc tài khoản "nv.ketoan1"/); assert.strictEqual((await go(['Mã Nhân Viên', 'Mật Khẩu Mới'], ['', 'Abc@12345']))[0].errors[0], 'Thiếu mã nhân viên');
   });
 }
 
@@ -124,7 +131,7 @@ async function partBC() {
 
   let APP_DATA;
   function resetData() {
-    APP_DATA = { users: JSON.parse(JSON.stringify([ADMIN, EMP, NON_ADMIN])), permGroups: [] };
+    APP_DATA = { users: JSON.parse(JSON.stringify([ADMIN, EMP, NON_ADMIN])), permGroups: [], employeeProfiles: [{ employeeCode: 'BL002', username: 'nv.ketoan1' }] };
   }
   resetData();
 
@@ -142,8 +149,8 @@ async function partBC() {
   // 'users' có đổi tên/xoá username — không liên quan tới bài test này, no-op để không vỡ route thật.
   stubModule('lib/taskStore', { getAllTasksCached: async () => [], cascadeUsernameChangesToTaskAssignedBy: async () => 0 });
   stubModule('lib/operationWorkItemStore', { getAllWorkItemsCached: async () => [], cascadeUsernameChangesToWorkItemAssignment: async () => 0 });
-  stubModule('lib/recordStore', { MIGRATED_COLLECTIONS: new Set(), getAllForCollectionCached: async () => [], getForCollectionByDeptCached: async () => [], getForCollectionByUsernameCached: async () => [], getForCollectionByColumnCached: async () => [] });
-  stubModule('lib/systemLogStore', { insertSystemLog: async () => {} });
+  stubModule('lib/recordStore', { MIGRATED_COLLECTIONS: new Set(), getAllForCollection: async () => [], getAllForCollectionCached: async () => [], getForCollectionByDeptCached: async () => [], getForCollectionByUsernameCached: async () => [], getForCollectionByColumnCached: async () => [] });
+  const LOGS = []; stubModule('lib/systemLogStore', { insertSystemLog: async (l) => { LOGS.push(l); } });
 
   let CURRENT_USERNAME = 'admin';
   const realAuth = require('../lib/auth');
@@ -197,8 +204,7 @@ async function partBC() {
       const importLib = require('../lib/userPasswordResetImport');
       const wb = importLib.buildPasswordResetTemplateWorkbook();
       const sheet = wb.getWorksheet('Đặt Lại Mật Khẩu');
-      sheet.spliceRows(2, 1);
-      sheet.addRow({ username: 'nv.ketoan1', pass: 'MatKhauMoi@2026' });
+      sheet.addRow(['BL002', 'MatKhauMoi@2026']);
       const buffer = await wb.xlsx.writeBuffer();
       const r = await uploadXlsx('/api/admin/users/password-reset-parse-import', 'thuong1', buffer);
       assert.strictEqual(r.status, 403, JSON.stringify(r.json));
@@ -208,8 +214,7 @@ async function partBC() {
       const importLib = require('../lib/userPasswordResetImport');
       const wb = importLib.buildPasswordResetTemplateWorkbook();
       const sheet = wb.getWorksheet('Đặt Lại Mật Khẩu');
-      sheet.spliceRows(2, 1);
-      sheet.addRow({ username: 'nv.ketoan1', pass: 'MatKhauMoi@2026' });
+      sheet.addRow(['BL002', 'MatKhauMoi@2026']);
       const buffer = await wb.xlsx.writeBuffer();
       const r = await uploadXlsx('/api/admin/users/password-reset-parse-import', 'admin', buffer);
       assert.strictEqual(r.status, 200, JSON.stringify(r.json));
@@ -217,42 +222,23 @@ async function partBC() {
       assert.strictEqual(r.json.items[0].valid, true, JSON.stringify(r.json.items[0]));
     });
 
-    await test('Đặt lại mật khẩu (mirror confirmUserPasswordReset() thật): đăng nhập được bằng mật khẩu MỚI, mật khẩu CŨ không còn dùng được', async () => {
-      resetData();
-      CURRENT_USERNAME = 'admin';
-      // Bước 1: EMP có pass=null (chưa có mật khẩu nào) — gán mật khẩu CŨ trước để mô phỏng tài khoản
-      // đã hoạt động bình thường từ trước (không liên quan tới bug "tài khoản ma" đã vá riêng).
-      const seedPayload = APP_DATA.users.map(u => u.username === 'nv.ketoan1' ? { ...u, pass: 'MatKhauCu@2024' } : { ...u, pass: undefined });
-      let res = await fetch(`${base}/api/data/users`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(seedPayload) });
-      assert.strictEqual(res.status, 200, await res.text());
+    const post = async (as, url, body) => { CURRENT_USERNAME = as; const r = await fetch(`${base}${url}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); return { status: r.status, cache: r.headers.get('cache-control'), json: await r.json().catch(() => null) }; };
+    const apply = (items, as = 'admin') => post(as, '/api/admin/users/password-reset-apply', { items }), login = async (username, password) => (await post(CURRENT_USERNAME, '/api/auth/login', { username, password })).status, find = (n) => APP_DATA.users.find(u => u.username === n);
 
-      // Bước 2: mirror ĐÚNG confirmUserPasswordReset() — gán "pass" MỚI (thô) lên đúng user khớp username
-      // trong mảng rồi POST NGUYÊN mảng (các user khác pass:undefined vì GET đã bị stripPasswords() lọc).
-      const current = await fetch(`${base}/api/data/users`).then(r => r.json());
-      const resetPayload = current.map(u => u.username === 'nv.ketoan1' ? { ...u, pass: 'MatKhauMoi@2026' } : { ...u, pass: undefined });
-      res = await fetch(`${base}/api/data/users`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(resetPayload) });
-      assert.strictEqual(res.status, 200, await res.text());
-
-      const loginNew = await fetch(`${base}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'nv.ketoan1', password: 'MatKhauMoi@2026' }) });
-      assert.strictEqual(loginNew.status, 200, `Đăng nhập bằng mật khẩu MỚI vừa đặt lại phải thành công: ${await loginNew.text()}`);
-
-      const loginOld = await fetch(`${base}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'nv.ketoan1', password: 'MatKhauCu@2024' }) });
-      assert.strictEqual(loginOld.status, 401, 'Mật khẩu CŨ phải không còn dùng được sau khi đặt lại');
+    await test('Đặt lại theo file: vào được bằng mật khẩu mới, mật khẩu cũ hết dùng, phải đổi lại, mọi phiên cũ bị đăng xuất, hết khoá do nhập sai', async () => {
+      resetData(); Object.assign(find('nv.ketoan1'), { pass: await realAuth.hashPassword('MatKhauCu@2024'), sessionVersion: 3, failedLoginAttempts: 5, lockedUntil: new Date(Date.now() + 60000).toISOString() });
+      const r = await apply([{ username: 'nv.ketoan1', pass: 'MatKhauMoi@2026' }]); assert.strictEqual(r.status, 200, JSON.stringify(r.json)); assert.deepStrictEqual(r.json.results, [{ username: 'nv.ketoan1', ok: true }], 'mật khẩu theo file không trả ngược lại'); assert.strictEqual(r.cache, 'no-store');
+      const u = find('nv.ketoan1'); assert.deepStrictEqual([u.mustChangePassword, u.sessionVersion, u.failedLoginAttempts, u.lockedUntil], [true, 4, undefined, undefined]); assert.strictEqual(await login('nv.ketoan1', 'MatKhauCu@2024'), 401); assert.strictEqual(await login('nv.ketoan1', 'MatKhauMoi@2026'), 200);
     });
-
-    await test('Sau khi đặt lại mật khẩu, tài khoản có mustChangePassword=true', async () => {
-      resetData();
-      CURRENT_USERNAME = 'admin';
-      const seedPayload = APP_DATA.users.map(u => u.username === 'nv.ketoan1' ? { ...u, pass: 'MatKhauCu@2024' } : { ...u, pass: undefined });
-      await fetch(`${base}/api/data/users`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(seedPayload) });
-
-      const current = await fetch(`${base}/api/data/users`).then(r => r.json());
-      const resetPayload = current.map(u => u.username === 'nv.ketoan1' ? { ...u, pass: 'MatKhauMoi@2026' } : { ...u, pass: undefined });
-      await fetch(`${base}/api/data/users`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(resetPayload) });
-
-      const after = await fetch(`${base}/api/data/users`).then(r => r.json());
-      const emp = after.find(u => u.username === 'nv.ketoan1');
-      assert.strictEqual(emp.mustChangePassword, true, 'phải bắt đổi mật khẩu lại ngay lần đăng nhập đầu, giống hệt admin sửa tay');
+    await test('Để trống mật khẩu: tự tạo, mỗi người một mã khác nhau, đủ mạnh, trả về một lần; CSDL và nhật ký không có mật khẩu', async () => {
+      resetData(); LOGS.length = 0; const r = await apply([{ username: 'nv.ketoan1', pass: '' }, { username: 'THUONG1' }]), [a, b] = r.json.results; const { validatePasswordStrength } = require('../lib/passwordPolicy'); assert(a.pass && b.pass && a.pass !== b.pass); for (const x of [a, b]) assert.strictEqual(validatePasswordStrength(x.pass), null); assert.strictEqual(b.username, 'thuong1'); assert.strictEqual(await login('thuong1', b.pass), 200);
+      assert(!JSON.stringify(APP_DATA).includes(a.pass)); assert.strictEqual(LOGS.filter(l => l.actionType === 'BULK_RESET_PASSWORD').length, 1); assert(!JSON.stringify(LOGS).includes(a.pass) && LOGS[0].description.includes('nv.ketoan1, thuong1'));
+      const { generateTempPassword } = require('../lib/userPasswordResetImport'), many = new Set(Array.from({ length: 2000 }, generateTempPassword)); assert(many.size > 1990); for (const p of many) assert.strictEqual(validatePasswordStrength(p), null, p);
+    });
+    await test('Chặn: không phải Quản Trị Viên, tự đặt lại cho mình, mật khẩu yếu, trùng, quá 100 người, dữ liệu lạ; không ai bị đổi', async () => {
+      resetData(); const before = JSON.stringify(APP_DATA.users); assert.strictEqual((await apply([{ username: 'nv.ketoan1' }], 'thuong1')).status, 403);
+      for (const items of [[{ username: 'admin' }], [{ username: 'ADMIN' }], [{ username: 'nv.ketoan1', pass: '123' }], [{ username: 'nv.ketoan1' }, { username: 'NV.ketoan1' }], [], null, 'x', [null], [{ username: { a: 1 } }], Array.from({ length: 101 }, (_, i) => ({ username: `u${i}` }))]) assert.strictEqual((await apply(items)).status, 400, JSON.stringify(items)?.slice(0, 80)); assert.strictEqual(JSON.stringify(APP_DATA.users), before);
+      const r = await apply([{ username: 'khong-co' }, { username: 'nv.ketoan1' }]); assert.deepStrictEqual(r.json.results.map(x => x.ok), [false, true]); assert(!r.json.results[0].pass);
     });
   } finally {
     server.close();
