@@ -15839,6 +15839,7 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 ## v33.87 — Form tuyển dụng dùng tên BRGMart
 
 - **Trang ứng tuyển, tiêu đề khi chia sẻ đường dẫn, câu đồng ý, trang xem và xoá hồ sơ, email và tin nhắn gửi ứng viên** đều ghi BRGMart thay cho HCRC. Email gửi ứng viên ký "Bộ phận Tuyển dụng BRGMart".
+- **Form đã tạo từ trước:** câu gợi ý mặc định dưới ô Email tự đổi. Tiêu đề, lời giới thiệu và câu do Tuyển dụng tự gõ thì không tự đổi, cần rà lại các form đang mở.
 - **Màn hình và email nội bộ** vẫn là HCRC Workspace.
 - **Văn bản bảo vệ dữ liệu cá nhân đã lưu trên hệ thống** không tự đổi. Văn bản đang áp dụng còn ghi HCRC thì Tuyển dụng tạo văn bản mới rồi áp dụng.
 - **Nhật ký xác nhận cũ** giữ nguyên câu ứng viên đã đồng ý lúc đó.

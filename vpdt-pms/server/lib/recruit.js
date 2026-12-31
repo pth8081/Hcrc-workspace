@@ -43,11 +43,14 @@ const isName = (v) => /^[\p{L}\p{M}][\p{L}\p{M} '’.-]{1,99}$/u.test(v) && !/\.
 const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
 
 // ===== Form =====
-function fieldsOf(form) { return (form?.fields?.length ? form.fields : BASE_FIELDS); }
+// Form tạo trước v33.87 lưu sẵn câu gợi ý mặc định ghi HCRC: đổi đúng câu đó, câu Tuyển dụng tự viết thì giữ.
+const EMAIL_HINT = BASE_FIELDS.find(f => f.id === 'email').hint, OLD_EMAIL_HINT = EMAIL_HINT.replace('BRGMart', 'HCRC');
+const newHint = (f) => (f?.id === 'email' && f.hint === OLD_EMAIL_HINT ? { ...f, hint: EMAIL_HINT } : f);
+function fieldsOf(form) { return (form?.fields?.length ? form.fields.map(newHint) : BASE_FIELDS); }
 function cleanOptions(list) { return [...new Set((Array.isArray(list) ? list : []).map(x => line(x, 100)).filter(Boolean))].slice(0, 200); }
 function cleanFields(input) {
   const out = [], seen = new Set();
-  for (const f of (Array.isArray(input) ? input : []).slice(0, 40)) {
+  for (const f of (Array.isArray(input) ? input : []).slice(0, 40).map(newHint)) {
     const base = BASE_FIELDS.find(b => b.id === f?.id), id = base ? base.id : /^x[a-z0-9]{4,12}$/.test(f?.id || '') ? f.id : '';
     if (!id || seen.has(id)) continue; seen.add(id);
     const type = base ? base.type : f.type, label = line(f.label, 120); if (!base && !FIELD_TYPE.includes(type)) throw new HttpError(400, 'Loại ô thông tin không hợp lệ');
