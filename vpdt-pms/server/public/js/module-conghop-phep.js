@@ -214,14 +214,14 @@ function exportHacSelfEdits() { return downloadFileFromServerGet(`/api/attendanc
 // ----- Báo Cáo -----
 PANE_GROUPS.hrReport = {
   barId: 'hacReportPaneBar', rootId: 'hacViewReport', tab: () => activeHrAttendanceView,
-  panes: { REPORT: [['SUMMARY', '🌴 Tổng Hợp Phép & Nghỉ Bù'], ['UNIT', '🏬 Theo Đơn Vị'], ['REQUESTS', '📝 Đơn Đã Đăng Ký'], ['WORK', '🕐 Công Trong Tháng']] },
-  onShow: { SUMMARY: () => loadHacReport(), UNIT: () => loadHacReport(), REQUESTS: () => loadHacReportRequests(), WORK: () => loadHacReportWork() }
+  panes: { REPORT: [['SUMMARY', '🌴 Tổng Hợp Phép & Nghỉ Bù'], ['UNIT', '🏬 Theo Đơn Vị'], ['REQUESTS', '📝 Đơn Đã Đăng Ký'], ['WORK', '🕐 Công Trong Tháng'], ['DETAIL', '🧾 Chi Tiết Chấm Công']] },
+  onShow: { DETAIL: () => loadHacDetail(), SUMMARY: () => loadHacReport(), UNIT: () => loadHacReport(), REQUESTS: () => loadHacReportRequests(), WORK: () => loadHacReportWork() }
 };
 const HAC_REPORT_PAGE = 200; // mỗi lần vẽ chừng này dòng, xuất Excel thì đủ
 const hacMore = (total, shown) => (total > shown ? `Đang hiện ${shown.toLocaleString('vi-VN')} trên ${total.toLocaleString('vi-VN')} dòng. Lọc thêm hoặc bấm Excel để lấy đủ.` : '');
 function renderHacReportView() {
   const now = new Date(), day = hacLocalDay(now), set = (id, v) => { const el = document.getElementById(id); if (!el.value) el.value = v; };
-  set('hacRpDay', day); set('hacRqFrom', `${day.slice(0, 7)}-01`); set('hacRqTo', hacLocalDay(new Date(now.getFullYear(), now.getMonth() + 1, 0))); set('hacRwMonth', day.slice(0, 7));
+  set('hacRpDay', day); set('hacRqFrom', `${day.slice(0, 7)}-01`); set('hacRqTo', hacLocalDay(new Date(now.getFullYear(), now.getMonth() + 1, 0))); set('hacRwMonth', day.slice(0, 7)); set('hacRdFrom', `${day.slice(0, 7)}-01`); set('hacRdTo', day); markHacDetailRange();
   renderPaneBar('hrReport');
   PANE_GROUPS.hrReport.onShow[document.querySelector('#hacReportPaneBar [aria-current]')?.dataset.arg1]?.();
 }
@@ -261,6 +261,53 @@ async function loadHacReportWork() {
   note.textContent = d.rows.length ? hacMore(d.rows.length, Math.min(d.rows.length, HAC_REPORT_PAGE)) : 'Không có nhân viên nào khớp.';
 }
 function exportHacReportWork() { return downloadFileFromServerGet(hacLeaveUrl('/attendance', { ...hacWorkQuery(), format: 'xlsx' }), `CongThang_${hacVal('hacRwMonth')}.xlsx`); }
+
+// ----- Báo Cáo > Chi Tiết Chấm Công (v33.80): mỗi dòng một nhân viên một ngày; điện thoại hiện thành thẻ -----
+let hacDetailDepts = [], hacDetailCached = 0, hacDetailShown = null; // hacDetailShown: bộ lọc của lượt Xem gần nhất, lật trang dùng lại nó
+function hacDetailRanges() {
+  const now = new Date(), at = (d) => hacLocalDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() + d)), first = (m) => hacLocalDay(new Date(now.getFullYear(), now.getMonth() + m, 1));
+  return { TODAY: [at(0), at(0)], YESTERDAY: [at(-1), at(-1)], WEEK: [at(-6), at(0)], MONTH: [first(0), at(0)], LAST_MONTH: [first(-1), hacLocalDay(new Date(now.getFullYear(), now.getMonth(), 0))] };
+}
+function markHacDetailRange() {
+  const cur = `${hacVal('hacRdFrom')}|${hacVal('hacRdTo')}`, on = Object.entries(hacDetailRanges()).find(([, r]) => r.join('|') === cur)?.[0];
+  document.querySelectorAll('.hac-rd-quick').forEach(b => { const x = b.dataset.arg0 === on; b.classList.toggle('bg-teal-600', x); b.classList.toggle('text-white', x); b.classList.toggle('bg-white', !x); b.classList.toggle('hover:bg-gray-50', !x); b.setAttribute('aria-pressed', x); });
+}
+function setHacDetailRange(k) { [document.getElementById('hacRdFrom').value, document.getElementById('hacRdTo').value] = hacDetailRanges()[k]; markHacDetailRange(); return loadHacDetail(); }
+// Chọn khối thì danh sách đơn vị chỉ còn đơn vị của khối đó.
+function fillHacDetailDepts() {
+  const block = hacVal('hacRdBlock'), el = document.getElementById('hacRdDept'), list = hacDetailDepts.filter(d => !block || d.block === block).map(d => d.name);
+  if (el.value && block && !list.includes(el.value)) el.value = '';
+  hacFillDepts('hacRdDept', list);
+}
+const hacDetailQuery = () => Object.fromEntries(['From', 'To', 'Block', 'Dept', 'Place', 'Status', 'Q'].map(k => [k.toLowerCase(), hacVal(`hacRd${k}`)]));
+function toggleHacDetailPunches(i) {
+  document.querySelectorAll(`[data-hac-punches="${i}"]`).forEach(el => el.classList.toggle('hidden'));
+  document.querySelectorAll(`[data-op="toggleHacDetailPunches"][data-arg0="${i}"]`).forEach(b => { const open = b.getAttribute('aria-expanded') !== 'true'; b.setAttribute('aria-expanded', open); const mark = b.querySelector('i'); if (mark) mark.textContent = open ? '▾' : '▸'; });
+}
+function gotoHacDetailPage(page) { return loadHacDetail(Number(page)); }
+async function loadHacDetail(page) {
+  const el = (k) => document.getElementById(`hacRd${k}`), note = el('Note'), last = hacLatest('detail'), clear = () => ['Body', 'Cards', 'Pager', 'Stats'].forEach(k => { el(k).innerHTML = ''; }), turning = typeof page === 'number' && !!hacDetailShown, query = turning ? hacDetailShown : hacDetailQuery(), focusOp = document.activeElement?.dataset?.op === 'gotoHacDetailPage' ? document.activeElement.textContent : ''; let d;
+  note.textContent = '⏳ Đang tải...';
+  try { d = await hacLeaveApi('/attendance-detail', { ...query, ...(turning ? { page, cached: hacDetailCached } : {}) }); if (!last()) return; } catch (err) { if (last()) { clear(); note.textContent = `⛔ ${err.message}`; } return; }
+  hacDetailShown = query; hacDetailCached = d.cached; hacDetailDepts = d.depts; fillHacDetailDepts(); hacFillDepts('hacRdPlace', d.places);
+  ['Block', 'Dept'].forEach(k => el(`${k}Wrap`).classList.toggle('hidden', !d.companyWide));
+  const s = d.summary, days = (n) => `${n.toLocaleString('vi-VN')} ngày công`;
+  el('Stats').innerHTML = hacStat('bg-green-50', 'Đủ công', days(s.ok)) + hacStat('bg-amber-50', 'Đi muộn', days(s.late)) + hacStat('bg-amber-50', 'Về sớm', days(s.early)) + hacStat('bg-red-50', 'Thiếu giờ hoặc vắng', days(s.bad));
+  // Cột Địa điểm: đến và về cùng nơi thì ghi một lần.
+  const other = '<span class="block text-amber-800 font-semibold">Khác nơi làm việc</span>', spot = (r) => { if (!r.inPlace && !r.outPlace) return '—'; if (r.inPlace === r.outPlace) return escapeHtml(r.inPlace) + (r.inElse ? other : ''); return [['Đến', r.inPlace, r.inElse], ['Về', r.outPlace, r.outElse]].filter(x => x[1]).map(([t, p, e]) => `<div>${t}: ${escapeHtml(p)}${e ? other : ''}</div>`).join(''); };
+  const where = (t, place, other) => (t ? `<b>${escapeHtml(t)}</b>${place ? `<br>${escapeHtml(place)}` : ''}${other ? '<br><span class="text-amber-800 font-semibold">Khác nơi làm việc</span>' : ''}` : '—'), min = (n) => (n ? `<b class="text-red-700 whitespace-nowrap">${n} phút</b>` : '—');
+  const blockText = (r) => (r.block === 'STORE' ? 'Siêu thị' : 'HO'), state = (r) => hacStatusBrief(r) + (r.resultText ? `<div class="text-gray-600 mt-1">${escapeHtml(r.resultText === 'Đã duyệt' ? 'Giải trình đã duyệt' : r.resultText)}</div>` : '');
+  const times = (r) => `<b>${r.punches.length} lượt chấm:</b> ${r.punches.map(p => `${escapeHtml(p.time)} ${escapeHtml(p.place)}`).join(' · ')}`;
+  el('Body').innerHTML = d.rows.map((r, i) => `<tr class="border-b hover:bg-gray-50 align-top">${hacTd([r.punches.length ? `<button type="button" data-op="toggleHacDetailPunches" data-arg0="${i}" aria-expanded="false" aria-label="Xem các lượt chấm của ${escapeHtml(r.name)} ngày ${formatDateVN(r.workDate)}" class="px-1 text-gray-700"><i class="not-italic">▸</i></button>` : '', `<span class="whitespace-nowrap">${formatDateVN(r.workDate)}</span><br><span class="text-gray-600">${r.weekday}</span>`, `<b>${escapeHtml(r.name)}</b><br><span class="font-mono text-gray-600">${escapeHtml(r.code)}</span>`, blockText(r), escapeHtml(r.dept), escapeHtml(r.shift || '—'), r.in ? `<b>${escapeHtml(r.in)}</b>` : '—', r.out ? `<b>${escapeHtml(r.out)}</b>` : '—', spot(r), min(r.lateMin), min(r.earlyMin), state(r)])}</tr>${r.punches.length ? `<tr class="hidden border-b bg-gray-50" data-hac-punches="${i}"><td></td><td colspan="11" class="p-2">${times(r)}</td></tr>` : ''}`).join('');
+  const half = (label, t, place, other, warn) => `<div class="bg-gray-50 rounded p-2"><div class="text-xs text-gray-600">${label}</div>${where(t, place, other)}${warn ? `<div class="text-red-700 font-semibold">${warn}</div>` : ''}</div>`;
+  el('Cards').innerHTML = d.rows.map((r, i) => `<div class="border border-gray-300 rounded p-3 text-sm"><div class="flex justify-between items-start gap-2"><div><b>${escapeHtml(r.name)}</b><div class="text-gray-600">${escapeHtml(r.code)} · ${blockText(r)} · ${escapeHtml(r.dept)}</div></div><div class="text-right text-xs">${state(r)}</div></div><div class="mt-2 text-gray-700">${formatDateVN(r.workDate)}, ${r.weekday}${r.shift ? ` · ${escapeHtml(r.shift)}` : ''}</div><div class="grid grid-cols-2 gap-2 mt-2">${half('Giờ đến', r.in, r.inPlace, r.inElse, r.lateMin && `Muộn ${r.lateMin} phút`)}${half('Giờ về', r.out, r.outPlace, r.outElse, r.earlyMin && `Sớm ${r.earlyMin} phút`)}</div>${r.punches.length ? `<button type="button" data-op="toggleHacDetailPunches" data-arg0="${i}" aria-expanded="false" class="mt-2 text-blue-700 font-semibold underline">Các lượt chấm (${r.punches.length})</button><div class="hidden mt-1 text-gray-700" data-hac-punches="${i}">${times(r)}</div>` : ''}</div>`).join('');
+  const nav = (p, label, on) => `<button type="button" data-op="gotoHacDetailPage" data-arg0="${p}" ${on ? '' : 'disabled'} class="border rounded px-2 py-1 bg-white font-bold">${label}</button>`;
+  el('Pager').innerHTML = d.total ? `<span>${d.total.toLocaleString('vi-VN')} dòng</span>${d.pages > 1 ? `<span class="flex items-center gap-2">${nav(d.page - 1, '‹ Trước', d.page > 1)} Trang ${d.page}/${d.pages} ${nav(d.page + 1, 'Sau ›', d.page < d.pages)}</span>` : ''}` : '';
+  note.textContent = !d.total ? 'Không có dòng nào khớp.' : d.placesFrom === 'none' ? 'Hệ thống chưa lưu lượt chấm nào nên chưa có nơi chấm về.' : d.placesFrom ? `Nơi chấm có đủ từ ngày ${formatDateVN(d.placesFrom)}. Ngày trước đó chỉ có nơi chấm đến, nếu có.` : '';
+  if (focusOp) { const l = [...el('Pager').querySelectorAll('button')]; (l.find(b => b.textContent === focusOp && !b.disabled) || l.find(b => !b.disabled))?.focus({ preventScroll: true }); } // các nút vừa vẽ lại: giữ chỗ cho người dùng bàn phím
+  if (turning) document.getElementById('hacReportPaneBar').scrollIntoView({ block: 'nearest' });
+}
+function exportHacDetail() { return downloadFileFromServerGet(hacLeaveUrl('/attendance-detail', { ...hacDetailQuery(), format: 'xlsx' }), `ChiTietChamCong_${hacVal('hacRdFrom')}_${hacVal('hacRdTo')}.xlsx`); }
 
 // ----- Quản Lý > Đơn Nghỉ: Nhân Sự tìm đơn đã duyệt, in phiếu có chữ ký để lưu hồ sơ -----
 const HAC_SLIP_MAX = 100; // mỗi lần in, khớp MAX_SLIPS ở routes/annualLeave.js
