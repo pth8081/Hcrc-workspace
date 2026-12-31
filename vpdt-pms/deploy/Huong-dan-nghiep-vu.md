@@ -15836,6 +15836,19 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.91 — Chọn nghỉ phép, nghỉ bù ngay trong giải trình công; hiện số giờ nghỉ
+
+- **Giải trình thay đơn nghỉ**: ngày đi muộn, về sớm mà chưa đăng ký trước thì ở cột Lý Do chọn được Phép năm, Nghỉ bù, Không lương và các loại nghỉ cho nghỉ theo giờ. Ngày vắng vẫn chọn được loại nghỉ cả ngày như trước. Giải trình được duyệt là hợp lệ, nhân viên không phải làm đơn nghỉ.
+- **Không làm đơn nghỉ lùi ngày**: form Đăng Ký Nghỉ chỉ nhận từ hôm nay trở đi. Ngày đã qua thì chọn lý do nghỉ ở Bảng Công & Giải Trình, trong hạn giải trình của tháng. Quá hạn thì báo Nhân Sự.
+- **Màn hình cũ giữ nguyên, thêm hai cột**:
+  - **Nghỉ Từ – Đến**: điền sẵn theo giờ máy chấm, làm tròn 30 phút, ít nhất 1 giờ làm việc, sửa được. Ngày vừa đi muộn vừa về sớm có hai khoảng. Vắng nhiều ngày liền thì điền ngày đầu rồi chọn "Đến hết" ngày nào.
+  - **Số Giờ Nghỉ**: số giờ, tính ra ngày, trừ vào phép năm hay quỹ nghỉ bù. Thiếu phép hoặc thiếu giờ nghỉ bù báo ngay ở dòng đó. Dưới bảng có tổng cả tháng và số còn lại.
+- **Duyệt**: quản lý và Nhân Sự duyệt giải trình và đơn nghỉ trên cùng bảng công của nhân viên, thấy số giờ, tính ra ngày, phép và giờ nghỉ bù còn lại, tổng đang chọn. Mỗi mục có ô tích riêng để Phê Duyệt, Yêu Cầu Bổ Sung hoặc Từ Chối. Đơn đi theo Quy Trình Duyệt của nghỉ phép; xong bước cuối mới trừ quỹ và ghi vào bảng công. Bị từ chối một nửa thì chỉ giải trình lại nửa đó.
+- **Nguồn**: hệ thống vẫn lưu phần nghỉ này trong danh sách Đơn Nghỉ Phép để trừ quỹ và báo cáo; danh sách, phiếu in, báo cáo và file Excel ghi "Từ giải trình công". Báo cáo Excel thêm cột Tính Ra Ngày.
+- **Form Đăng Ký Nghỉ**: chọn xong ngày là hiện tổng giờ nghỉ, trừ bao nhiêu ngày, còn lại bao nhiêu và bảng tính từng ngày. Chỉ tính giờ làm việc: bỏ thứ 7, chủ nhật, ngày lễ, nghỉ trưa, ngày không có ca. Số ngày hiện tới 3 chữ số lẻ (3 giờ = 0,375 ngày).
+- **Sửa kèm phần ca của v33.90**: đổi ca sau khi đã có đơn nghỉ nửa ngày hoặc đăng ký đi muộn thì đơn vẫn đúng; nghỉ nửa ngày vào buổi không phải làm thì báo, không trừ phép; chia giờ nghỉ bù bỏ ngày lễ; không nhắc hạn của người đã nghỉ việc. Bảng công tính theo phòng hiện tại: nhân viên chuyển phòng mà hai phòng khác ca thì nên gán ca theo người cho các ngày trước khi chuyển. Tái tuyển sang mã mới thì khai lại gán ca và trường hợp nuôi con nhỏ.
+- **Triển khai**: copy code, `pm2 restart`. Không cần chạy `sql/schema.sql`, không sửa `.env`.
+
 ## v33.90 — Nhiều ca cho khối văn phòng, gán ca, trường hợp được đi muộn về sớm
 
 - **Cấu Hình → 🏢 Giờ Hành Chính**: khối văn phòng có nhiều ca, mỗi ca có giờ vào, giờ ra, nghỉ trưa, trễ được phép. Một ca là mặc định. Giờ đang dùng tự thành ca mặc định "Hành chính", nên cập nhật xong không ai bị đổi giờ. Ca còn nhóm đang gán hoặc đang là mặc định thì không ngừng dùng được.

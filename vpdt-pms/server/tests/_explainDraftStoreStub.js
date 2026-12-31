@@ -3,7 +3,7 @@
 const path = require('path'), full = require.resolve(path.join(__dirname, '../lib/explainDraftStore'));
 module.exports = function stubExplainDraftStore() {
   const { HttpError } = require('../lib/httpErrors'), t = { map: new Map(), missing: false }, key = (c, d) => `${c}|${d}`, copy = (x) => JSON.parse(JSON.stringify(x));
-  const pick = (x) => Object.fromEntries(['type', 'leaveTypeId', 'reason', 'timeIn', 'timeOut', 'timeIn2', 'timeOut2'].filter(k => x?.[k]).map(k => [k, String(x[k])]));
+  const pick = (x) => Object.fromEntries(['type', 'leaveTypeId', 'reason', 'timeIn', 'timeOut', 'timeIn2', 'timeOut2', 'startTime', 'endTime', 'startTime2', 'endTime2'].filter(k => x?.[k]).map(k => [k, String(x[k])]));
   const exports = {
     pick,
     listDrafts: async ({ employeeCode, from, to }) => (t.missing ? [] : [...t.map].map(([k, draft]) => ({ employeeCode: k.split('|')[0], workDate: k.split('|')[1], draft: copy(draft) })).filter(x => (!employeeCode || x.employeeCode === employeeCode) && x.workDate >= from && x.workDate <= to).sort((a, b) => a.workDate.localeCompare(b.workDate))),

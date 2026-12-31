@@ -110,7 +110,7 @@ router.get('/monthly', wrap('/monthly', async (req, res) => {
 }));
 
 // ===== Form Đăng Ký Nghỉ =====
-const comma = (n) => String(Math.round((n + Number.EPSILON) * 100) / 100).replace('.', ',');
+const comma = (n) => String(Math.round((n + Number.EPSILON) * 1000) / 1000).replace('.', ',');
 const selfOnly = guard((u) => hasModuleAccessServer(u, 'hrAttendanceSelf'), 'Bạn không có quyền xem mục này');
 const typeView = (x) => ({ ...x, payText: leaveTypes.PAYS[x.pay], fixed: leaveTypes.FIXED.has(x.id) });
 async function loadMine(req) {
@@ -125,28 +125,43 @@ router.get('/form', selfOnly, wrap('/form', async (req, res) => {
   res.json({ groups: leaveTypes.GROUPS, units: leaveTypes.UNITS, maxFiles: MAX_FILES, types: leaveTypes.resolveTypes(saved).filter(x => x.active).map(typeView), annual: balance ? leave.summarize(balance, leaves, { ...rules, day, today: day }).available : null, compLeft: overtime.compBalance(comp.credits, comp.debits, day).left });
 }));
 // Cho người nộp biết trước đơn này trừ bao nhiêu; cùng cách kiểm với lúc nộp thật (lib/createValidation.js).
-router.post('/preview', selfOnly, wrap('/preview', async (req, res) => {
-  const { profiles, saved, me } = await loadMine(req), isoDay = (d) => /^\d{4}-\d{2}-\d{2}$/.test(String(d || '')) && isDay(d), from = req.body?.fromDate, to = req.body?.unit && req.body.unit !== 'DAY' ? from : req.body?.toDate || from;
+// extra: các đơn khác đang điền dở (giải trình công cả tháng), tính như đã nộp trước đơn này.
+async function previewLeave(req, body, base, extra = []) {
+  const once = (k, fn) => ((base.memo ||= {})[k] ||= fn()), all = (c) => once(c, () => getAllForCollection(c)), { profiles, saved, me } = base, isoDay = (d) => /^\d{4}-\d{2}-\d{2}$/.test(String(d || '')) && isDay(d), from = body?.fromDate, to = body?.unit && body.unit !== 'DAY' ? from : body?.toDate || from;
   if (!isoDay(from) || !isoDay(to)) throw new HttpError(400, 'Ngày nghỉ không hợp lệ');
-  const [hrProcesses, shiftRoster, rules, attendanceHoConfig, shiftTemplates] = await Promise.all([getAllForCollection('hrProcesses'), queryRoster({ employeeCodes: [me.employeeCode], ...attendance.weekRange(from, to) }), loadRules(), getAppDataValue('attendanceHoConfig'), getAppDataValue('shiftTemplates')]);
+  const [hrProcesses, shiftRoster, rules, attendanceHoConfig, shiftTemplates] = await Promise.all([all('hrProcesses'), queryRoster({ employeeCodes: [me.employeeCode], ...attendance.weekRange(from, to) }), once('rules', loadRules), once('ho', () => getAppDataValue('attendanceHoConfig')), once('shifts', () => getAppDataValue('shiftTemplates'))]);
   const appData = { users: req.allUsers, employeeProfiles: profiles, hrProcesses, shiftRoster, attendanceHoConfig, shiftTemplates, publicHolidays: rules.publicHolidays, leavePolicy: rules.policy, [leaveTypes.CONFIG_KEY]: saved };
-  const v = attendance.assertValidLeaveRequest(req.body, appData, attendance.resolveWorkModelForEmployeeCode(me.employeeCode, appData)), amount = v.unit === 'DAY' ? `${comma(v.daysCount)} ngày` : `${comma(v.hours)} giờ`;
-  const allLeaves = await getAllForCollection('leaveRequests'); attendance.assertNoLeaveOverlap(allLeaves, me.employeeCode, v);
-  let tone = 'ok', text, sources = null;
+  const person = attendance.resolveWorkModelForEmployeeCode(me.employeeCode, appData), v = attendance.assertValidLeaveRequest(body, appData, person), std = Number(attendanceHoConfig?.standardHoursPerDay) || 8, sum = attendance.leaveBreakdown(v, appData, person), amount = v.unit === 'DAY' ? `${comma(v.daysCount)} ngày` : `${comma(v.hours)} giờ`;
+  const allLeaves = [...await all('leaveRequests'), ...extra]; attendance.assertNoLeaveOverlap(allLeaves, me.employeeCode, v);
+  let tone = 'ok', text, sources = null, before = null, after = null;
   if (v.leaveType === 'ANNUAL') {
-    const year = Number(v.fromDate.slice(0, 4)), balance = (await getAllForCollection('leaveBalances')).find(b => b.employeeCode === me.employeeCode && b.year === year);
+    const year = Number(v.fromDate.slice(0, 4)), balance = (await all('leaveBalances')).find(b => b.employeeCode === me.employeeCode && b.year === year);
     if (!balance) throw new HttpError(400, `Bạn chưa có quỹ phép năm ${year}, vui lòng liên hệ Nhân Sự`);
     const available = leave.assertCanRequest(balance, allLeaves, v, { ...rules, today: today() });
+    before = available; after = Math.round((available - v.daysCount) * 1e4) / 1e4;
     text = `${v.unit === 'HOUR' ? `${amount}, trừ` : 'Trừ'} ${comma(v.daysCount)} ngày phép. Còn lại ${comma(available - v.daysCount)} ngày.`;
   } else if (v.leaveType === 'COMP') {
-    const { credits, debits } = await compOf(me, allLeaves), debit = { id: Infinity, day: v.fromDate, until: v.toDate, hours: v.compHours, days: overtime.leaveDays(v) }, now = overtime.compBalance(credits, debits, today()), after = overtime.compBalance(credits, [...debits, debit], today());
-    if (after.shortfall > now.shortfall) throw new HttpError(400, `Quỹ nghỉ bù không đủ: cần ${comma(v.compHours)} giờ, còn ${comma(now.left)} giờ`);
-    text = `Trừ ${comma(v.compHours)} giờ nghỉ bù. Còn lại ${comma(overtime.round2(now.left - v.compHours))} giờ.`; sources = overtime.compPlan(credits, debits, debit);
+    const { credits } = await once('comp', () => compOf(me, [])), debits = overtime.debitsOf(allLeaves.filter(l => l.employeeCode === me.employeeCode)), debit = { id: Infinity, day: v.fromDate, until: v.toDate, hours: v.compHours, days: overtime.leaveDays(v) }, now = overtime.compBalance(credits, debits, today());
+    if (overtime.compBalance(credits, [...debits, debit], today()).shortfall > now.shortfall) throw new HttpError(400, `Quỹ nghỉ bù không đủ: cần ${comma(v.compHours)} giờ, còn ${comma(now.left)} giờ`);
+    text = `Trừ ${comma(v.compHours)} giờ nghỉ bù. Còn lại ${comma(overtime.round2(now.left - v.compHours))} giờ.`; sources = overtime.compPlan(credits, debits, debit); before = now.left; after = overtime.round2(now.left - v.compHours);
   } else {
     tone = { COMPANY: 'ok', NONE: 'warn', BHXH: 'info' }[v.pay];
     text = `${amount}, ${{ COMPANY: 'hưởng nguyên lương', NONE: 'không hưởng lương', BHXH: 'BHXH chi trả' }[v.pay]}. Không trừ phép năm.`;
   }
-  res.json({ tone, text, unit: v.unit, daysCount: v.daysCount, startTime: v.startTime || null, endTime: v.endTime || null, sources });
+  return { v, me, info: { tone, text, unit: v.unit, daysCount: v.daysCount, startTime: v.startTime || null, endTime: v.endTime || null, sources, leaveType: v.leaveType, typeLabel: v.typeLabel, hours: sum.hours, compDays: v.leaveType === 'COMP' ? Math.round(sum.hours / std * 1e4) / 1e4 : null, days: sum.list, hoursPerDay: std, before, after } };
+}
+router.post('/preview', selfOnly, wrap('/preview', async (req, res) => { const late = /^\d{4}-\d{2}-\d{2}$/.test(String(req.body?.fromDate || '')) && require('../lib/attendanceBoard').backdateError(req.body.fromDate, today(), false); if (late) throw new HttpError(400, late); res.json((await previewLeave(req, req.body, await loadMine(req))).info); }));
+// Giải trình công: các ngày chọn loại nghỉ, chưa gửi. Tính lần lượt để biết cả tháng cộng lại có đủ phép, đủ giờ nghỉ bù không. Dòng không hợp lệ báo lỗi riêng.
+router.post('/preview-many', selfOnly, wrap('/preview-many', async (req, res) => {
+  const items = Array.isArray(req.body?.items) ? req.body.items : []; if (!items.length || items.length > 62) throw new HttpError(400, 'Số ngày không hợp lệ');
+  const base = await loadMine(req), extra = [], out = [], totals = {};
+  for (const x of items) {
+    try {
+      const { v, info } = await previewLeave(req, x, base, extra), t = (totals[v.leaveType] ||= { hours: 0, days: 0, after: null }); extra.push({ ...v, id: 1e15 + extra.length, employeeCode: base.me.employeeCode, status: 'PENDING' });
+      t.hours = overtime.round2(t.hours + info.hours); t.days = Math.round((t.days + (info.compDays ?? info.daysCount)) * 1e4) / 1e4; t.after = info.after; t.label = v.leaveType === 'PERSONAL' ? 'Việc riêng' : info.typeLabel; out.push({ key: String(x.key || ''), ...info });
+    } catch (err) { if (!(err instanceof HttpError)) throw err; out.push({ key: String(x.key || ''), error: err.message }); }
+  }
+  res.json({ items: out, totals });
 }));
 // Bổ sung giấy tờ sau khi nộp: chỉ đơn của chính mình, còn chờ hoặc đã duyệt.
 router.post('/leaves/:id/files', selfOnly, wrap('/leaves/files', async (req, res) => {
@@ -229,11 +244,11 @@ router.get('/requests', reportOnly, exportLimiter, wrap('/requests', async (req,
     .sort((a, b) => b.fromDate.localeCompare(a.fromDate) || a.employeeCode.localeCompare(b.employeeCode))
     .map(l => {
       const e = people.get(l.employeeCode), hours = attendance.isHourlyLeave(l) ? l.hours ?? leave.round1((attendance.timeStrToMinutes(l.endTime) - attendance.timeStrToMinutes(l.startTime)) / 60) : null;
-      return { id: l.id, code: e.code, name: e.name, dept: e.dept, type: health(l) ? 'Nghỉ theo chế độ' : leaveTypes.labelOf(l), files: sees(l) ? l.files || [] : [], from: l.fromDate, to: l.toDate || l.fromDate, time: hours !== null ? `${l.startTime} – ${l.endTime}` : '', amount: hours !== null ? `${String(hours).replace('.', ',')} giờ` : `${String(l.daysCount).replace('.', ',')} ngày`, status: l.status, statusText: REQUEST_STATUS[l.status] || l.status, approver: l.approverName || '', decidedAt: l.decidedAt || '', reason: health(l) ? '' : l.reason || '', submittedAt: l.createdAt || '', available: l.availableAtSubmit ?? null };
+      return { id: l.id, code: e.code, name: e.name, dept: e.dept, type: health(l) ? 'Nghỉ theo chế độ' : leaveTypes.labelOf(l), files: sees(l) ? l.files || [] : [], from: l.fromDate, to: l.toDate || l.fromDate, time: hours !== null ? `${l.startTime} – ${l.endTime}` : '', amount: hours !== null ? `${String(hours).replace('.', ',')} giờ` : `${String(l.daysCount).replace('.', ',')} ngày`, days: health(l) ? null : Number(l.daysCount) || 0, source: l.source === 'EXPLAIN' ? 'Từ giải trình công' : 'Đơn đăng ký', status: l.status, statusText: REQUEST_STATUS[l.status] || l.status, approver: l.approverName || '', decidedAt: l.decidedAt || '', reason: health(l) ? '' : l.reason || '', submittedAt: l.createdAt || '', available: l.availableAtSubmit ?? null };
     });
   if (req.query.format === 'xlsx') {
     if (rows.length > MAX_EXPORT) throw new HttpError(400, 'Có quá nhiều đơn, vui lòng chọn khoảng ngày ngắn hơn');
-    return sendXlsx(res, `DonNghi_${from}_${to}`, [{ sheetName: 'DonNghi', columns: [['Mã NV', 'code'], ['Họ Tên', 'name', 28], ['Đơn Vị', 'dept', 28], ['Loại Nghỉ', 'type', 20], ['Từ Ngày', 'from'], ['Đến Ngày', 'to'], ['Giờ', 'time', 16], ['Số Ngày/Giờ', 'amount'], ['Tình Trạng', 'statusText'], ['Người Duyệt', 'approver', 24], ['Duyệt Lúc', 'decidedAt', 20], ['Lý Do', 'reason', 36], ['Nộp Lúc', 'submittedAt', 20], ['Được Đăng Ký Lúc Nộp', 'available', 22]], rows: rows.map(r => ({ ...r, from: vn(r.from), to: vn(r.to) })) }]);
+    return sendXlsx(res, `DonNghi_${from}_${to}`, [{ sheetName: 'DonNghi', columns: [['Mã NV', 'code'], ['Họ Tên', 'name', 28], ['Đơn Vị', 'dept', 28], ['Loại Nghỉ', 'type', 20], ['Từ Ngày', 'from'], ['Đến Ngày', 'to'], ['Giờ', 'time', 16], ['Số Ngày/Giờ', 'amount'], ['Tính Ra Ngày', 'days'], ['Nguồn', 'source', 20], ['Tình Trạng', 'statusText'], ['Người Duyệt', 'approver', 24], ['Duyệt Lúc', 'decidedAt', 20], ['Lý Do', 'reason', 36], ['Nộp Lúc', 'submittedAt', 20], ['Được Đăng Ký Lúc Nộp', 'available', 22]], rows: rows.map(r => ({ ...r, from: vn(r.from), to: vn(r.to) })) }]);
   }
   res.json({ rows: rows.slice(0, MAX_LIST), total: rows.length, depts, types: { ...Object.fromEntries(leaveTypes.resolveTypes(await getAppDataValue(leaveTypes.CONFIG_KEY)).filter(x => !view || !['SICK', 'MATERNITY'].includes(x.group)).map(x => [x.id, x.label])), ...(view ? { HEALTH: 'Nghỉ theo chế độ' } : {}), PERSONAL: 'Việc riêng (tất cả)', HOURLY: 'Nghỉ theo giờ (đơn cũ)' }, statuses: REQUEST_STATUS });
 }));

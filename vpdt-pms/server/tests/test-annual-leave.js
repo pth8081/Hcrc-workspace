@@ -71,7 +71,7 @@ const avail = (b, l, day, o) => al.summarize(b, l, { ...ctx(o), day }).available
     }
   });
   await test('Phép năm trước đã chuyển thì không nộp lùi được; còn đơn chờ duyệt thì chưa chuyển; phép còn lại lúc nghỉ việc', () => {
-    const cfg = require('../lib/createValidation').CREATE_MODULE_CONFIGS.leaveRequests, go = (carryDays) => cfg.extraValidate({ leaveType: 'ANNUAL', fromDate: '2026-12-21', toDate: '2026-12-22', reason: 'x' }, [], NV, { ...w.appData, hrProcesses: [], leaveBalances: [bal({ year: 2026 }), bal({ id: 2, carryDays })] }); assert.throws(() => go(5), /đã chuyển sang năm 2027/); go(undefined); go(0);
+    const cfg = require('../lib/createValidation').CREATE_MODULE_CONFIGS.leaveRequests, keep = NOW, go = (carryDays) => cfg.extraValidate({ leaveType: 'ANNUAL', fromDate: '2026-12-21', toDate: '2026-12-22', reason: 'x', fromExplain: true }, [], NV, { ...w.appData, hrProcesses: [], leaveBalances: [bal({ year: 2026 }), bal({ id: 2, carryDays })] }); NOW = new RealDate(2027, 0, 2, 10, 0).getTime(); assert.throws(() => go(5), /đã chuyển sang năm 2027/); go(undefined); go(0); NOW = keep;
     assert.strictEqual(al.carryFrom(bal(), [lv('2027-12-01', '2027-12-03', 3, 'PENDING')], ctx()), null); assert.strictEqual(al.carryFrom(bal({ usedDays: 3 }), [lv('2027-12-01', '2027-12-03', 3)], ctx()), 9);
     const end = { ...ctx(), day: '2027-06-30' }; assert.strictEqual(al.leftAtLeaving(bal({ usedDays: 6 }), [lv('2027-03-01', '2027-03-01', 1), lv('2027-08-02', '2027-08-06', 5), lv('2027-06-10', '2027-06-11', 2, 'PENDING')], end), 5);
   });

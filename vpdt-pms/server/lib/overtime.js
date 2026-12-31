@@ -282,7 +282,7 @@ const creditsOf = (requests, opening = []) => [...opening, ...requests.filter(r 
 // Giờ nghỉ bù của một đơn chia đều theo từng ngày phải làm: đơn vắt qua cuối tháng vẫn dùng được phần hết hạn cuối tháng đó cho các ngày trong hạn.
 function leaveDays(l) {
   const to = l.toDate || l.fromDate, sat = new Map((l.saturdayDays || []).map((d, i) => [d, Number(l.saturdayCredits?.[i]) || 1])), out = [];
-  for (const day of attendance.listDatesInRange(l.fromDate, to)) { const dow = new Date(`${day}T00:00:00`).getDay(), weekend = dow === 0 || dow === 6; if ((weekend ? sat.has(day) : !(l.offDays || []).includes(day)) && !(l.keptDays || []).includes(day)) out.push([day, weekend ? sat.get(day) : 1]); }
+  for (const day of attendance.listDatesInRange(l.fromDate, to)) { const dow = new Date(`${day}T00:00:00`).getDay(), weekend = dow === 0 || dow === 6; if ((weekend ? sat.has(day) : !(l.offDays || []).includes(day)) && !(l.holidayDays || []).includes(day) && !(l.keptDays || []).includes(day)) out.push([day, weekend ? sat.get(day) : 1]); }
   return out;
 }
 const debitsOf = (leaves) => leaves.filter(l => COMP_LEAVES.has(l.leaveType) && ['PENDING', 'APPROVED'].includes(l.status)).map(l => ({ id: l.id, day: l.fromDate, until: l.toDate || l.fromDate, hours: l.compHours || 0, status: l.status, days: leaveDays(l) }));

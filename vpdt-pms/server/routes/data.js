@@ -2390,6 +2390,7 @@ router.get('/:key', async (req, res) => {
     const { value, version } = await getAppDataValueWithVersion(key);
     if (version) res.set('ETag', version);
     if (value === null) return res.json(DEFAULTS[key]);
+    if (key === hoShifts.CONFIG_KEY) return res.json(hoShifts.publicView(value)); // như GET /api/data: không lộ người nuôi con nhỏ, mang thai
     if (key === 'users') return res.json(sanitizeUsersPermsForViewer(stripPasswords(value), req.freshUser?.username, !!req.freshUser?.perms?.admin));
     if (key === 'permGroups') return res.json(sanitizePermGroupsForViewer(value, !!req.freshUser?.perms?.admin));
     if (key === 'emailConfig') return res.json(sanitizeEmailConfig(value));

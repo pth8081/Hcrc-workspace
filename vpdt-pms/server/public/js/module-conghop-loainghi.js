@@ -9,7 +9,8 @@ const hacLeaveFiles = (r, own) => (r.files || []).map(f => `<span class="block w
 let hacLr = null, hacLrSeq = 0, hacLrTimer = null; // { form: dữ liệu /form, group, typeId, unit, half }
 async function openHacLeaveRequestModal() {
   document.getElementById('hacLeaveRequestForm').reset();
-  hacLr = null; hacLrMsg('', '⏳ Đang tải...'); document.getElementById('hacLrGroups').innerHTML = ''; document.getElementById('hacLrDetail').classList.add('hidden');
+  hacLr = null; ['hacLrFromDate', 'hacLrToDate'].forEach(id => { document.getElementById(id).min = hacLocalDay(new Date()); }); // ngày đã qua thì giải trình ở bảng công
+  hacLrMsg('', '⏳ Đang tải...'); document.getElementById('hacLrGroups').innerHTML = ''; document.getElementById('hacLrDetail').classList.add('hidden');
   renderDynamicInputsForModule('HAC_LEAVE_REQUEST', 'dynamicFieldsContainer_HAC_LEAVE_REQUEST');
   document.getElementById('hacLeaveRequestModal').classList.remove('hidden');
   try { const form = await hacLeaveApi('/form'); hacLr = { form, unit: 'DAY', half: 'AM' }; pickHacLrGroup('ANNUAL'); } catch (err) { hacLrMsg('err', `⛔ ${err.message}`); }
@@ -67,13 +68,13 @@ function hacLrPayload() {
 }
 const hacLrReady = (p) => p.fromDate && p.toDate && (p.unit !== 'HOUR' || (p.startTime && p.endTime));
 function previewHacLr() {
-  const seq = ++hacLrSeq; clearTimeout(hacLrTimer);
-  if (!hacLr) return;
+  const seq = ++hacLrSeq; clearTimeout(hacLrTimer); drawHacLrSources(null);
+  if (!hacLr) return drawHacLrTotals(null);
   const p = hacLrPayload();
-  if (!hacLrReady(p)) return hacLrMsg('', 'Chọn ngày để xem đơn này trừ bao nhiêu.');
+  if (!hacLrReady(p)) { drawHacLrTotals(null); return hacLrMsg('', 'Chọn ngày để xem đơn này trừ bao nhiêu.'); }
   hacLrTimer = setTimeout(async () => {
-    try { const d = await hacLeaveApi('/preview', {}, 'POST', p); if (seq === hacLrSeq) { hacLrMsg(d.tone, `${d.unit === 'HALF' ? `${d.startTime} – ${d.endTime}. ` : ''}${d.text}`); drawHacLrSources(d.sources); } }
-    catch (err) { if (seq === hacLrSeq) hacLrMsg('err', `⛔ ${err.message}`); }
+    try { const d = await hacLeaveApi('/preview', {}, 'POST', p); if (seq === hacLrSeq) { hacLrMsg(d.tone, `${d.unit === 'HALF' ? `${d.startTime} – ${d.endTime}. ` : ''}${d.text}`); drawHacLrTotals(d); drawHacLrSources(d.sources); } }
+    catch (err) { if (seq === hacLrSeq) { drawHacLrTotals(null); hacLrMsg('err', `⛔ ${err.message}`); } }
   }, 250);
 }
 // Nghỉ bù: đơn này lấy từ những lần làm thêm nào, phần hết hạn sớm lấy trước.

@@ -48,6 +48,7 @@ module.exports = function createWorld({ appData, collections }) {
   } });
   w.punchTable = require('./_attendancePunchStoreStub')();
   w.drafts = require('./_explainDraftStoreStub')();
+  if (!require.cache[require.resolve('../lib/overtimeStore')]) w.overtime = require('./_overtimeStoreStub')();
   w.sync = require('../jobs/attendanceClockSync').runAttendanceSync;
   const router = require('../routes/attendanceBoard');
   w.start = async () => {

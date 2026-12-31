@@ -27,6 +27,12 @@ function explainUntil(workDate, hoConfig) {
   return limit > next ? limit : next;
 }
 const canExplain = (workDate, today, hoConfig) => today <= explainUntil(workDate, hoConfig);
+// Đơn nghỉ không làm lùi ngày (v33.91): ngày đã qua thì giải trình ở bảng công, trong hạn giải trình; được duyệt là hợp lệ. → câu báo lỗi, rỗng nếu được.
+function backdateError(fromDate, today, fromExplain, hoConfig) {
+  if (fromDate >= today) return '';
+  if (!fromExplain) return 'Ngày nghỉ đã qua nên không làm đơn được. Vui lòng chọn lý do nghỉ ở Bảng Công & Giải Trình, giải trình được duyệt là hợp lệ';
+  return canExplain(fromDate, today, hoConfig) ? '' : `Đã quá hạn giải trình ngày ${vnDay(fromDate)} (hết ngày ${vnDay(explainUntil(fromDate, hoConfig))}). Vui lòng liên hệ Nhân Sự`;
+}
 // Ngày công sớm nhất còn giải trình được.
 function explainFrom(today, hoConfig) { const [y, m] = today.split('-').map(Number), prev = attendance.localDateStr(new Date(y, m - 2, 1)); return canExplain(attendance.localDateStr(new Date(y, m - 1, 0)), today, hoConfig) ? prev : `${today.slice(0, 7)}-01`; }
 // Đơn vị để xét máy chấm công có gửi dữ liệu không: từng siêu thị; khối văn phòng tính chung.
@@ -51,10 +57,15 @@ function buildBoardRow({ emp, workDate, rec, shift, leaves, ctx }) {
   const leaveText = approvedLeave ? `Tự động: đơn ${boardLabel(approvedLeave).toLowerCase()} ${approvedLeave.fromDate === approvedLeave.toDate ? '' : `${vnDay(approvedLeave.fromDate)} – `}${vnDay(approvedLeave.toDate)}, đã duyệt` : '';
   // Các khoảng nghỉ theo giờ nối nhau: từ mấy giờ thật sự phải có mặt, tới mấy giờ được về. Nghỉ hết buổi sáng thì tính sang đầu giờ chiều.
   const night = shift && shift.endMin >= 1440, leaveMin = (t) => { const m = attendance.timeStrToMinutes(t); return night && m < shift.startMin ? m + 1440 : m === 1439 ? 1440 : m; }; // ca tan 00:00: đơn chỉ nhập được tới 23:59
-  const off = hourly.map(l => { const a = leaveMin(l.startTime), b = leaveMin(l.endTime); return [a, b <= a ? b + 1440 : b]; }), blocks = shift && off.length ? attendance.workBlocks(shift, ctx.hoConfig, emp.workModel) : [];
+  const blocks = shift && hourly.length ? attendance.workBlocks(shift, ctx.hoConfig, emp.workModel) : [];
+  // Nghỉ nửa ngày: lấy đúng buổi theo ca hiện tại, vì ca có thể đã đổi sau lúc nộp đơn. Đơn cũ không ghi buổi thì suy từ giờ.
+  const off = hourly.map(l => { const a = leaveMin(l.startTime), z = leaveMin(l.endTime), b = z <= a ? z + 1440 : z; if (l.unit !== 'HALF' || blocks.length !== 2) return [a, b]; const pm = l.half ? l.half === 'PM' : a + b > shift.startMin + shift.endMin; return pm ? [Math.min(blocks[1][0], shift.endMin), shift.endMin] : [shift.startMin, Math.max(blocks[0][1], shift.startMin)]; });
   const gap = blocks.length === 2 && shift.punches !== 4 ? [blocks[0][1], blocks[1][0]] : null;
   const dueIn = (m) => { let t = m; for (let i = 0; i <= off.length; i++) { for (const [a, b] of off) if (a <= t && b > t) t = b; if (gap && t > m && t >= gap[0] && t < gap[1]) t = gap[1]; } return t; };
   const dueOut = (m) => { let t = m; for (let i = 0; i <= off.length; i++) { for (const [a, b] of off) if (b >= t && a < t) t = a; if (gap && t < m && t > gap[0] && t <= gap[1]) t = gap[0]; } return t; };
+  // Gợi ý khoảng nghỉ thay cho phần đi muộn, về sớm: nấc 30 phút, ít nhất 1 giờ làm việc (lib/attendance.js partDayLeave).
+  const allBlocks = shift ? attendance.workBlocks(shift, ctx.hoConfig, emp.workModel) : [], workMin = (a, b) => allBlocks.reduce((s, [x, y]) => s + Math.max(0, Math.min(y, b) - Math.max(x, a)), 0);
+  const suggest = (key, from, to) => { if (row.leaveSlots?.[key]) return; if (key === 'LATE') { const end = to; to = from; do to += 30; while ((to < end || workMin(from, to) < 60) && to < shift.endMin); } else { const start = from; from = to; do from -= 30; while ((from > start || workMin(from, to) < 60) && from > shift.startMin); } (row.leaveSlots ||= {})[key] = [attendance.clockOf(from), attendance.clockOf(to)]; };
   const hourText = `Tự động: đơn nghỉ theo giờ đã duyệt${hourly[0]?.typeLabel ? ` (${[...new Set(hourly.map(boardLabel))].join(', ')})` : ''}`;
   const parts = attendance.dayParts(rec || { workDate }, shift), split = parts.length === 2;
   const empty = parts.every(p => p.in === null && p.out === null);
@@ -110,12 +121,12 @@ function buildBoardRow({ emp, workDate, rec, shift, leaves, ctx }) {
       if (p.in !== null && p.in > p.startMin + shift.grace) {
         const due = dueIn(p.startMin);
         if (due > p.startMin) row.autoText = hourText;
-        if (p.in > due + shift.grace) { add('LATE', `Đi muộn${at} ${p.in - due} phút`); row.lateMin = (row.lateMin || 0) + p.in - due; if (i || planIn === null || p.in > planIn + shift.grace) row.over.push('LATE'); }
+        if (p.in > due + shift.grace) { add('LATE', `Đi muộn${at} ${p.in - due} phút`); row.lateMin = (row.lateMin || 0) + p.in - due; suggest('LATE', due, p.in); if (i || planIn === null || p.in > planIn + shift.grace) row.over.push('LATE'); }
       }
       if (p.in !== null && p.out !== null && finished && p.out < p.endMin) {
         const due = dueOut(p.endMin);
         if (due < p.endMin) row.autoText = hourText;
-        if (p.out < due) { add('EARLY', `Về sớm${at} ${due - p.out} phút`); row.earlyMin = (row.earlyMin || 0) + due - p.out; if (i < parts.length - 1 || planOut === null || p.out < planOut) row.over.push('EARLY'); }
+        if (p.out < due) { add('EARLY', `Về sớm${at} ${due - p.out} phút`); row.earlyMin = (row.earlyMin || 0) + due - p.out; suggest('EARLY', p.out, due); if (i < parts.length - 1 || planOut === null || p.out < planOut) row.over.push('EARLY'); }
       }
     });
     row.status = row.flags.length ? 'BAD' : 'OK';
@@ -136,6 +147,12 @@ function buildBoardRow({ emp, workDate, rec, shift, leaves, ctx }) {
     else if (st === 'PENDING') row.result = 'PENDING';
     else if (pendingLeave && row.flags.includes('ABSENT')) { row.result = 'PENDING'; row.autoText = 'Đơn nghỉ phép đang chờ duyệt'; }
     else row.result = !row.absence && canExplain(workDate, ctx.today, ctx.hoConfig) ? 'NEED' : 'EXPIRED'; // Nhân Sự đã quyết định ngày vắng thì không đòi giải trình nữa
+    // Đơn nghỉ theo giờ đang chờ duyệt: thử coi như đã duyệt, hết vấn đề thì không đòi giải trình nữa; còn một phần thì chỉ đòi phần đó (openFlags).
+    const waits = ctx.probe ? [] : leaves.filter(l => l.status === 'PENDING' && attendance.isHourlyLeave(l));
+    if (waits.length && row.result === 'NEED') {
+      const sim = buildBoardRow({ emp, workDate, rec, shift, leaves: leaves.map(l => (waits.includes(l) ? { ...l, status: 'APPROVED' } : l)), ctx: { ...ctx, probe: true } });
+      if (!sim || !sim.flags.length || sim.result === 'DONE') { row.result = 'PENDING'; row.autoText = 'Đơn nghỉ theo giờ đang chờ duyệt'; } else { row.openFlags = sim.flags; row.leaveSlots = sim.leaveSlots; }
+    }
   } else if (st === 'APPROVED') row.result = 'DONE';
   else if (st === 'PENDING' && (row.autoText || row.explain.plan)) row.result = 'PENDING';
   // Phần tự điền (đơn nghỉ, đăng ký trước) vẫn sửa bằng tay được trong hạn giải trình.
@@ -192,4 +209,4 @@ function summarizeBoard(rows) {
 const draftStale = (draft, flags) => Array.isArray(draft?.flags) && !['FORGOT', 'BUSINESS'].includes(draft.type) && flags.some(f => !draft.flags.includes(f));
 // Lúc điền ngày này cần giải trình, nay hết (ví dụ đơn nghỉ đã duyệt): phần đã điền bỏ đi.
 const draftObsolete = (draft, flags) => !!draft?.flags?.length && !flags.length;
-module.exports = { draftStale, draftObsolete, EXPLAIN_TYPES, RESULT_LABELS, DEFAULT_EXPLAIN_DAYS, explainDays, explainUntil, canExplain, explainFrom, daysBetween, unitOf, buildBoard, buildBoardRow, summarizeBoard };
+module.exports = { backdateError, draftStale, draftObsolete, EXPLAIN_TYPES, RESULT_LABELS, DEFAULT_EXPLAIN_DAYS, explainDays, explainUntil, canExplain, explainFrom, daysBetween, unitOf, buildBoard, buildBoardRow, summarizeBoard };

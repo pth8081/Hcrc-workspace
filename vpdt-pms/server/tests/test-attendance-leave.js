@@ -12,6 +12,9 @@
 // Chạy: node server/tests/test-attendance-leave.js
 'use strict';
 
+// Đồng hồ giả: đơn nghỉ không làm lùi ngày (v33.91) nên test phải đứng trước các ngày nghỉ dùng bên dưới.
+const RealDate = Date; const REAL0 = RealDate.now(); let NOW = new RealDate(2026, 1, 10, 10, 0).getTime(); const clock = () => NOW + RealDate.now() - REAL0; // vẫn chạy tiếp để mã phiếu không trùng
+global.Date = class extends RealDate { constructor(...a) { super(...(a.length ? a : [clock()])); } static now() { return clock(); } };
 const assert = require('assert');
 let passed = 0, failed = 0;
 async function test(name, fn) {
@@ -465,9 +468,9 @@ async function partB() {
     });
 
     await test('v33.48: đúng dữ liệu bảng công gửi khi chọn loại nghỉ cho ngày vắng (đã qua) thì tạo được đơn; nộp lại trùng ngày bị chặn', async () => {
-      const body = { typeId: 'UNPAID', leaveType: 'UNPAID', unit: 'DAY', fromDate: '2026-03-23', toDate: '2026-03-24', reason: 'Việc gia đình' }, r = await call('staff1', 'POST', '/api/create/leaveRequests', body);
+      const body = { typeId: 'UNPAID', leaveType: 'UNPAID', unit: 'DAY', fromDate: '2026-03-23', toDate: '2026-03-24', reason: 'Việc gia đình', fromExplain: true }, before = NOW; NOW = new RealDate(2026, 2, 26, 10, 0).getTime(); const plain = await call('staff1', 'POST', '/api/create/leaveRequests', { ...body, fromExplain: undefined }); assert.strictEqual(plain.status, 400, 'đơn thường không lùi ngày'); const r = await call('staff1', 'POST', '/api/create/leaveRequests', body);
       assert.strictEqual(r.status, 200, JSON.stringify(r.json)); assert.strictEqual(r.json.item.daysCount, 2); assert.strictEqual(r.json.item.status, 'PENDING'); assert.ok(r.json.item.approval);
-      const again = await call('staff1', 'POST', '/api/create/leaveRequests', { ...body, toDate: body.fromDate }); assert.strictEqual(again.status, 409, JSON.stringify(again.json)); STORE.leaveRequests = STORE.leaveRequests.filter(x => x.id !== r.json.item.id);
+      const again = await call('staff1', 'POST', '/api/create/leaveRequests', { ...body, toDate: body.fromDate }); assert.strictEqual(again.status, 409, JSON.stringify(again.json)); STORE.leaveRequests = STORE.leaveRequests.filter(x => x.id !== r.json.item.id); NOW = before;
     });
     await test('POST /api/create/leaveRequests — vượt quá số ngày phép còn lại bị chặn 400', async () => {
       const r = await call('staff1', 'POST', '/api/create/leaveRequests', { leaveType: 'ANNUAL', fromDate: '2026-04-01', toDate: '2026-04-20', reason: 'x' });

@@ -484,7 +484,7 @@ function keptApprovals(prev) {
   return [...(previous || []), prev.plan ? own : { type: prev.type, reason: prev.reason, decidedByName: prev.decidedByName, decidedAt: prev.decidedAt, flags: prev.flags }];
 }
 // Đăng ký trước đang có hiệu lực: giờ đến và giờ về lấy riêng từ bản duyệt sau cùng có khai giờ đó. Ca đã đổi so với lúc đăng ký thì không tính nữa.
-const shiftKey = (shift) => (shift ? `${shift.startMin}-${shift.endMin}` : '');
+const shiftKey = (shift) => { const s = shift?.full || shift; return s ? `${s.startMin}-${s.endMin}` : ''; }; // theo ca gốc: thêm trường hợp được đi muộn thì đăng ký cũ vẫn còn hiệu lực
 function approvedPlans(explain, shift) {
   const list = approvedOf(explain).filter(e => e.plan && (!shift || !e.plan.shift || e.plan.shift === shiftKey(shift))), last = (k) => list.filter(e => e.plan[k]).at(-1);
   return { used: [...new Set([last('in'), last('out')].filter(Boolean))], in: last('in')?.plan.in, out: last('out')?.plan.out };
@@ -719,6 +719,18 @@ function workBlocks(shift, hoConfig, workModel) {
 const clockOf = (m) => { const x = ((Math.round(m) % 1440) + 1440) % 1440; return `${String(Math.floor(x / 60)).padStart(2, '0')}:${String(x % 60).padStart(2, '0')}`; };
 const round2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
 const round4 = (n) => Math.round((n + Number.EPSILON) * 10000) / 10000; // số ngày phép lưu 4 số lẻ (1 giờ = 0,125 ngày) để cộng nhiều đơn không lệch
+// Tổng giờ, tổng ngày nghỉ của một đơn đã kiểm (assertValidLeaveRequest) và phần tính từng ngày, chỉ giờ làm việc: bỏ ngày nghỉ, ngày lễ, giờ nghỉ trưa. 1 ngày = số giờ chuẩn.
+function leaveBreakdown(v, appData, person) {
+  const ho = appData?.attendanceHoConfig, std = Number(ho?.standardHoursPerDay) || 8, model = person?.workModel || 'OFFICE_HOURS', code = person?.profile?.employeeCode || person?.employeeCode;
+  const blocksOf = (day) => { const s = resolveDayShift(model, day, (appData?.shiftRoster || []).find(r => r.workDate === day && r.status !== 'CANCELLED' && (!code || !r.employeeCode || r.employeeCode === code)), appData || {}, person?.dept, code); return s ? workBlocks(s, ho, model) : []; }, text = (list) => list.map(([a, b]) => `${clockOf(a)} – ${clockOf(b)}`).join(', ');
+  if (v.unit !== 'DAY') { const cut = blocksOf(v.fromDate).map(([a, b]) => [Math.max(a, v.startMin), Math.min(b, v.endMin)]).filter(([a, b]) => b > a); return { hours: v.hours, days: v.daysCount, list: [{ day: v.fromDate, work: text(cut) || `${v.startTime} – ${v.endTime}`, hours: v.hours, days: v.daysCount }] }; }
+  const sat = new Map((v.saturdayDays || []).map((d, i) => [d, Number(v.saturdayCredits?.[i]) || 1]));
+  const list = listDatesInRange(v.fromDate, v.toDate).map(day => {
+    const off = isHolidayDate(day, appData?.publicHolidays) ? 'Nghỉ lễ' : isWeekendDate(day) && !sat.has(day) ? 'Ngày nghỉ' : (v.offDays || []).includes(day) ? 'Không có ca' : '', days = off ? 0 : isWeekendDate(day) ? sat.get(day) : 1;
+    return { day, off, work: off || text(blocksOf(day)) || 'Chưa phân ca', hours: round2(days * std), days };
+  });
+  return { hours: round2(v.daysCount * std), days: v.daysCount, list };
+}
 // Nghỉ nửa ngày hoặc vài giờ trong một ngày.
 function partDayLeave(payload, type, unit, appData, person, common) {
   const day = String(payload.fromDate || '').trim(), hoConfig = appData?.attendanceHoConfig, workModel = person?.workModel || 'OFFICE_HOURS', std = Number(hoConfig?.standardHoursPerDay) || 8;
@@ -732,6 +744,7 @@ function partDayLeave(payload, type, unit, appData, person, common) {
     if (shift.credit === 0.5) throw new HttpError(400, 'Ngày này bạn chỉ làm nửa ngày, vui lòng chọn Cả ngày');
     if (!['AM', 'PM'].includes(payload.half)) throw new HttpError(400, 'Vui lòng chọn buổi nghỉ');
     [from, to] = blocks[payload.half === 'AM' ? 0 : 1]; minutes = to - from; daysCount = 0.5;
+    if (minutes < 1) throw new HttpError(400, 'Buổi này bạn không phải làm việc nên không cần xin nghỉ');
   } else {
     from = timeStrToMinutes(String(payload.startTime || '').trim()); to = timeStrToMinutes(String(payload.endTime || '').trim());
     if (from == null || to == null) throw new HttpError(400, 'Vui lòng nhập đúng Từ giờ, Đến giờ');
@@ -747,7 +760,7 @@ function partDayLeave(payload, type, unit, appData, person, common) {
   }
   if (type.maxDays !== null && daysCount > type.maxDays) throw new HttpError(400, `"${type.label}" tối đa ${String(type.maxDays).replace('.', ',')} ngày`);
   const hours = round2(minutes / 60);
-  return { ...common, fromDate: day, toDate: day, daysCount, startTime: clockOf(from), endTime: clockOf(to), startMin: Math.round(from), endMin: Math.round(to), hours, ...(type.group === 'COMP' ? { compHours: hours } : {}) };
+  return { ...common, ...(unit === 'HALF' ? { half: payload.half } : {}), fromDate: day, toDate: day, daysCount, startTime: clockOf(from), endTime: clockOf(to), startMin: Math.round(from), endMin: Math.round(to), hours, ...(type.group === 'COMP' ? { compHours: hours } : {}) };
 }
 // Phút bắt đầu, kết thúc tính từ 00:00 của ngày công; ca đêm vượt quá 1440. Đơn cũ không lưu sẵn thì suy từ giờ.
 function leaveMinutes(leave) {
@@ -831,7 +844,7 @@ function assertValidLeaveRequest(payload, appData, person) {
   if (type.maxDays !== null && daysCount > type.maxDays) throw new HttpError(400, `"${type.label}" tối đa ${String(type.maxDays).replace('.', ',')} ngày, đơn này ${String(daysCount).replace('.', ',')} ngày. Muốn nghỉ thêm thì nộp đơn khác bằng phép năm hoặc không lương`);
   const saturdayDays = listDatesInRange(fromDate, toDate).filter(d => restCredit(d) && !isHolidayDate(d, appData?.publicHolidays));
   const compHours = leaveType === 'COMP' ? { compHours: Math.round(daysCount * (Number(appData?.attendanceHoConfig?.standardHoursPerDay) || 8) * 100) / 100 } : {};
-  return { ...common, fromDate, toDate, daysCount, ...compHours, offDays, saturdayDays, saturdayCredits: saturdayDays.map(restCredit), saturdayDept: person?.dept || null };
+  return { ...common, fromDate, toDate, daysCount, ...compHours, holidayDays: listDatesInRange(fromDate, toDate).filter(d => isHolidayDate(d, appData?.publicHolidays)), offDays, saturdayDays, saturdayCredits: saturdayDays.map(restCredit), saturdayDept: person?.dept || null };
 }
 
 // Đơn này có làm đổi tiền lương không (trừ lương hoặc BHXH trả). Đơn nộp trước v33.03 không lưu ai trả lương: chỉ không lương và việc riêng bị trừ.
@@ -1259,10 +1272,10 @@ module.exports = {
   nowVN,
   WORK_MODELS, ATTENDANCE_RECORD_TYPES, LEAVE_TYPES, LEAVE_STATUSES, ROSTER_STATUSES, SWAP_STATUSES,
   resolveWorkModelForEmployeeCode, findCompletedOffboardingForProfile, isHolidayDate, assertNoSettledOvertime, isWeekendDate, localDateStr, timeStrToMinutes, minutesOfDay,
-  assertMayEditOwn, decideAbsence, absenceHasClock, leaveCovers, canReviewLeaveDays, leaveDayPlan, reviewLeaveDays, MAX_PLAN_DAYS, planText, buildPlan, plannedRecord, approvedPlans, cancelPlan, explainMinutes, ROSTER_OFF_NOTE, resolveDayShift, workBlocks, manualLeavePay, leaveAffectsPay, leaveMinutes, assertNoLeaveOverlap, weekRange, assignPunches, dayParts, relMinutes, emptyClockDay, saturdayGroupOf, saturdayCredit, stampDayCredit, assertStandardDaysChange, cleanSaturdayGroups, assertSplitShifts, applyClockDay, buildExplain, explainCovers, decideExplain, absentRecord,
+  assertMayEditOwn, decideAbsence, absenceHasClock, leaveCovers, canReviewLeaveDays, leaveDayPlan, reviewLeaveDays, MAX_PLAN_DAYS, planText, buildPlan, plannedRecord, approvedPlans, shiftKeyOf: shiftKey, cancelPlan, explainMinutes, ROSTER_OFF_NOTE, resolveDayShift, workBlocks, manualLeavePay, leaveAffectsPay, leaveMinutes, assertNoLeaveOverlap, weekRange, assignPunches, dayParts, relMinutes, emptyClockDay, saturdayGroupOf, saturdayCredit, stampDayCredit, assertStandardDaysChange, cleanSaturdayGroups, assertSplitShifts, applyClockDay, buildExplain, explainCovers, decideExplain, absentRecord,
   defaultAttendanceRecord, applyClockPunch, assertValidManualAttendanceEdit, applyManualAttendanceEdit,
   computeAnnualLeaveDays, defaultLeaveBalance, ensureLeaveBalanceForYear, computeLeavePayoutInfo,
-  assertValidLeaveRequest, isHourlyLeave, countLeaveDaysExcludingRestDays, defaultLeaveRequest,
+  assertValidLeaveRequest, leaveBreakdown, clockOf, isHourlyLeave, countLeaveDaysExcludingRestDays, defaultLeaveRequest,
   applyApproveLeaveRequest, applyRejectLeaveRequest, applyCancelLeaveRequest, deductLeaveBalance,
   refundLeaveBalance, buildLeaveAttendanceRecords, buildLeaveCancelAttendanceReverts, listDatesInRange,
   assertValidShiftTemplate, assertValidRosterAssignment, defaultShiftRoster, assertNoRosterConflict, applyCancelRoster,

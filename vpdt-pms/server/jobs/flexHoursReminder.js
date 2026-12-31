@@ -10,7 +10,8 @@ async function runFlexReminder(now = new Date()) {
   if (now.getHours() < FROM_HOUR) return { skipped: 'chưa tới giờ' };
   const today = attendance.localDateStr(now), limit = attendance.localDateStr(new Date(now.getFullYear(), now.getMonth(), now.getDate() + AHEAD)), key = (f) => `${f.id}|${f.to}`;
   if ((await getAppDataValue(STATE_KEY))?.lastDay === today) return { skipped: 'đã xét hôm nay' };
-  const live = ((await getAppDataValue(ho.CONFIG_KEY))?.flexCases || []).filter(f => f.to >= today), near = live.filter(f => f.from <= today && f.to <= limit);
+  const gone = new Set(((await getAppDataValue('employeeProfiles')) || []).filter(p => p.status && p.status !== 'ACTIVE').map(p => p.employeeCode)); // đã nghỉ việc thì không nhắc
+  const live = ((await getAppDataValue(ho.CONFIG_KEY))?.flexCases || []).filter(f => f.to >= today && !gone.has(f.employeeCode)), near = live.filter(f => f.from <= today && f.to <= limit);
   await setAppDataValueIfMissing(STATE_KEY, {}); let due = null;
   await withLockedAppDataValue(STATE_KEY, (cur) => { if (cur?.lastDay === today) return cur; const sent = cur?.sent || {}; due = near.filter(f => !sent[key(f)]); return { lastDay: today, sent: Object.fromEntries(live.filter(f => sent[key(f)] || near.includes(f)).map(f => [key(f), 1])) }; });
   if (!due?.length) return { sent: 0 };
