@@ -147,7 +147,7 @@ async function runAttendanceSync({ force = false } = {}) {
       const model = attendance.resolveWorkModelForEmployeeCode(code, { employeeProfiles: [profile], users, hrProcesses });
       if (!model) { miss(rawCode, list, profile.status === 'INACTIVE' ? 'Nhân viên đã nghỉ việc' : 'Hồ sơ chưa liên kết tài khoản'); continue; }
       miss(rawCode, list.filter(p => !places.has(p.storeCode)), 'Mã Điểm chưa khai báo ở Danh Mục (vẫn tính công)');
-      const byDay = attendance.assignPunches(list.map(p => p.at), (day) => attendance.resolveDayShift(model.workModel, day, rosterByKey.get(`${code}|${day}`), appData, model.dept));
+      const byDay = attendance.assignPunches(list.map(p => p.at), (day) => attendance.resolveDayShift(model.workModel, day, rosterByKey.get(`${code}|${day}`), appData, model.dept, code));
       const storeAt = new Map(list.map(p => [p.at, p.storeCode]));
       const dayOf = new Map(); // lượt chấm → ngày công
       for (const [workDate, times] of byDay) {

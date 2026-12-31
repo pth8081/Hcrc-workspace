@@ -298,7 +298,7 @@ const NOT_NEEDED = (message) => Object.assign(new HttpError(400, message), { not
 const HELD = (message) => Object.assign(new HttpError(409, message), { held: true });
 async function checkExplain(req, emp, workDate, body, fresh = false) {
   const { rows, hoConfig } = await buildRows([emp], workDate, workDate), dayData = await shiftData(emp.code, workDate), row = rows[0];
-  const shift = attendance.resolveDayShift(emp.workModel, workDate, dayData.shiftRoster.find(r => r.status !== 'CANCELLED'), dayData, emp.dept);
+  const shift = attendance.resolveDayShift(emp.workModel, workDate, dayData.shiftRoster.find(r => r.status !== 'CANCELLED'), dayData, emp.dept, emp.code);
   if (!row || !(row.flags.length || row.editable || (row.autoText && row.explain?.status === 'PENDING'))) throw NOT_NEEDED('Ngày này không có gì cần giải trình');
   const current = await getAttendanceRecord(emp.code, workDate);
   const asked = current?.explain?.status === 'PENDING' ? current.explain : null; // người duyệt yêu cầu bổ sung thì gửi lại được cả khi đã quá hạn
@@ -399,7 +399,7 @@ router.post('/plan', async (req, res) => {
     if (!flow.waiting(req.freshUser, fresh, ctx).usernames.length) throw gap.noApprover(new HttpError(409, 'Chưa có ai duyệt được đăng ký của bạn. Quản trị viên đã được báo để khai người duyệt ở Cấu Hình → Quy Trình Duyệt'), 'đăng ký đi muộn, về sớm');
     await assertPeriodOpen(workDate); const ready = readyCheck(req, ctx, people); let saved, asker = null;
     await withAppLock(`attendanceRecords:${emp.code}:${workDate}`, async () => {
-      const day = await shiftData(emp.code, workDate), shift = attendance.resolveDayShift(emp.workModel, workDate, day.shiftRoster.find(r => r.status !== 'CANCELLED'), day, emp.dept), d = new Date(), now = { today: attendance.localDateStr(d), minutes: d.getHours() * 60 + d.getMinutes() };
+      const day = await shiftData(emp.code, workDate), shift = attendance.resolveDayShift(emp.workModel, workDate, day.shiftRoster.find(r => r.status !== 'CANCELLED'), day, emp.dept, emp.code), d = new Date(), now = { today: attendance.localDateStr(d), minutes: d.getHours() * 60 + d.getMinutes() };
       const off = (await getAllForCollection('leaveRequests')).find(l => l.employeeCode === emp.code && ['APPROVED', 'PENDING'].includes(l.status) && attendance.leaveCovers(l, workDate) && !attendance.isHourlyLeave(l)); if (off) throw new HttpError(409, `Ngày này bạn đã có đơn nghỉ ${off.status === 'APPROVED' ? 'được duyệt' : 'đang chờ duyệt'}`);
       const withPlan = (rec) => { const old = rec.explain?.plan && rec.explain.status === 'PENDING' ? rec.explain : null, open = infoRequest.openOf(old); asker = open && old.approval ? open.by : null; if (!asker) ready('đăng ký đi muộn, về sớm'); saved = { ...attendance.buildPlan(req.body, rec, req.freshUser, shift, now), approval: asker ? old.approval : fresh, ...resent(old, 'Đã gửi lại đăng ký') }; return { ...rec, explain: saved }; };
       const current = await getAttendanceRecord(emp.code, workDate);

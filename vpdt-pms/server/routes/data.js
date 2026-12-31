@@ -11,6 +11,7 @@ const { requireAuth, blockIfMustChangePassword, hashPassword, isBcryptHash, vali
 const { encryptSecret } = require('../lib/emailCrypto');
 const { validatePasswordStrength } = require('../lib/passwordPolicy');
 const { HttpError } = require('../lib/httpErrors');
+const hoShifts = require('../lib/hoShifts');
 const { isCurrentlyAdmin, isCurrentlyAdminOrUniformManage } = require('../lib/adminAuth');
 const { getAllTasksCached, cascadeUsernameChangesToTaskAssignedBy } = require('../lib/taskStore');
 const { getAllWorkItemsCached, cascadeUsernameChangesToWorkItemAssignment } = require('../lib/operationWorkItemStore');
@@ -1795,6 +1796,7 @@ router.get('/', async (req, res) => {
     delete data.checklistDeadlineRemindConfig; delete data.checklistDeadlineReminder; // nhắc hạn khắc phục: cấu hình đọc qua /api/checklist/deadline-reminder
     delete data.checklistDraftRemindConfig; delete data.checklistDraftReminder; // nhắc bài VSATTP để nháp: cấu hình đọc qua /api/checklist/draft-reminder
     delete data[require('../lib/payrollAllowance').CONFIG_KEY]; // phụ cấp trong lương: chỉ đọc qua /api/payroll/allowance-config
+    if (data.attendanceHoConfig) data.attendanceHoConfig = hoShifts.publicView(data.attendanceHoConfig); // gán ca, trường hợp nuôi con nhỏ: chỉ đọc qua /api/ho-shifts
     delete data[require('../lib/payrollKpi').CONFIG_KEY]; // mức trừ lương theo KPI: chỉ đọc qua /api/payroll/kpi-config
     // tasks (Bước 6b) và mọi collection trong MIGRATED_COLLECTIONS (Bước 6c trở đi — hiện tại:
     // submissions) không còn trong dbo.AppData — nguồn riêng từ bảng của chúng. Không có
@@ -2520,6 +2522,7 @@ router.post('/:key', async (req, res) => {
       if (hoCodes && Object.keys(hoCodes).length) cleanHoLocationCodes(hoCodes, value);
     }
     if (key === 'attendanceHoConfig' && value && !Array.isArray(value) && typeof value === 'object' && 'saturdayGroups' in value) value = { ...value, saturdayGroups: cleanSaturdayGroups(value.saturdayGroups) };
+    if (key === 'attendanceHoConfig' && value && typeof value === 'object' && !Array.isArray(value)) value = hoShifts.keepManaged(value, await getAppDataValue('attendanceHoConfig'));
     if (key === 'attendanceHoConfig') assertStandardDaysChange((await getAppDataValue('attendanceHoConfig'))?.saturdayGroups, value?.saturdayGroups, canManagePayroll(req.freshUser));
     if (key === 'shiftTemplates' && Array.isArray(value)) {
       assertSplitShifts(value);

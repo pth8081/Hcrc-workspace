@@ -115,6 +115,7 @@ const { syncTodaySalesQuantity } = require('./jobs/salesQuantitySync');
 const { syncDailySalesHistory } = require('./jobs/salesQuantityDailySync');
 const { runAttendanceSync } = require('./jobs/attendanceClockSync');
 const { runExplainReminder } = require('./jobs/attendanceExplainReminder');
+const { runFlexReminder } = require('./jobs/flexHoursReminder');
 const { archiveOldPunches } = require('./jobs/attendancePunchArchive');
 const { resumePriceSyncs } = require('./jobs/priceSync');
 const { runShelfAutoSoldOutIfNewSales } = require('./jobs/shelfAutoSoldOut');
@@ -293,6 +294,7 @@ app.use('/api/shift-roster', shiftRosterImportRoutes);
 app.use('/api/overtime', require('./routes/overtime'));
 app.use('/api/annual-leave', require('./routes/annualLeave'));
 app.use('/api/attendance-flow', require('./routes/attendanceFlow'));
+app.use('/api/ho-shifts', require('./routes/hoShifts'));
 app.use('/api/kpi-review', require('./routes/kpiReview'));
 app.use('/api/public/recruit', require('./routes/recruitPublic')); // trang ứng tuyển công khai, không đăng nhập (v33.52)
 app.use('/api/recruit', require('./routes/recruit'));
@@ -640,6 +642,8 @@ async function start() {
       // Máy chấm công: 10 phút/lần, tự bỏ qua nếu chưa bật ở Công & Phép — xem jobs/attendanceClockSync.js.
       // Lấy xong thì nhắc giải trình (mỗi ngày một lần từ 08:00) — xem jobs/attendanceExplainReminder.js.
       setInterval(() => { runAttendanceSync().then(() => runExplainReminder().catch(err => console.error('⛔ attendanceExplainReminder lỗi:', err.message))).then(() => archiveOldPunches()).catch(err => console.error('⛔ attendanceClockSync lỗi:', err.message)); }, 10 * 60 * 1000);
+      // Trường hợp được đi muộn, về sớm sắp hết hạn: báo Nhân Sự trước 7 ngày — xem jobs/flexHoursReminder.js.
+      setInterval(() => { runFlexReminder().catch(err => console.error('⛔ flexHoursReminder lỗi:', err.message)); }, 10 * 60 * 1000);
       // Số bán từng ngày đã qua: lấy bù 30 ngày lần đầu, sau đó mỗi ngày 1 lượt — xem jobs/salesQuantityDailySync.js.
       setInterval(() => { syncDailySalesHistory().catch(err => console.error('⛔ salesQuantityDailySync lỗi:', err.message)); }, 5 * 60 * 1000);
       // "🔁 Tự động xoá khi hết hạn" (Hỗ Trợ IT > Cài Đặt Giá Bán Buôn, 12/2026) — 10 phút/lần đủ sát giờ

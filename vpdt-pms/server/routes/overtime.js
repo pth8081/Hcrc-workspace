@@ -77,7 +77,7 @@ function decideAction(user, person, c, r) {
   const act = flow.actionFor(user, person.user || null, approvalOf(r), c.flow);
   return act && ((act.step && !act.substitute) || canSettle(user) ? act : null);
 }
-const ctxOf = (person, roster, c) => ({ ...c.base, workModel: person.workModel, dept: person.dept, roster: roster.filter(r => r.employeeCode === person.code) });
+const ctxOf = (person, roster, c) => ({ ...c.base, workModel: person.workModel, dept: person.dept, employeeCode: person.code, roster: roster.filter(r => r.employeeCode === person.code) });
 async function rosterFor(people, from, to) {
   const codes = people.filter(p => p?.workModel === 'SHIFT_BASED').map(p => p.code);
   return codes.length ? queryRoster({ from: ot.addDays(from, -8), to: ot.addDays(to, 8), employeeCodes: codes }) : [];

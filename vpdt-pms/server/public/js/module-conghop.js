@@ -146,9 +146,9 @@ PANE_GROUPS.hrAttendance = {
   barId: 'hacManagePaneBar', rootId: 'hacViewManage', tab: () => activeHrAttendanceView,
   panes: {
     MANAGE: [['ATTENDANCE', '🕐 Bảng Công'], ['OTSETTLE', '⏱️ Chốt Làm Thêm'], ['ABSENCE', '🚫 Vắng Không Đơn'], ['LEAVEREQ', '📄 Đơn Nghỉ'], ['LEAVE', '🌴 Nghỉ Phép & Nghỉ Bù'], ['OTCOMP', '🌙 Quỹ Nghỉ Bù'], ['PUNCH', '🧾 Lượt Chấm Gốc'], ['SELFEDIT', '⚠️ Cảnh Báo Sửa Công']],
-    CONFIG: [['HOURS', '🏢 Giờ Hành Chính'], ['SATURDAY', '📅 Làm Thứ 7'], ['HOLIDAYS', '🎉 Ngày Lễ'], ['SHIFT', '🕒 Mẫu Ca'], ['POLICY', '🌴 Quy Định Phép'], ['LEAVETYPE', '🗂️ Loại Nghỉ'], ['FLOW', '✅ Quy Trình Duyệt'], ['OTCONFIG', '📐 Hệ Số Làm Thêm'], ['DEVICE', '🔗 Máy Chấm Công']]
+    CONFIG: [['HOURS', '🏢 Giờ Hành Chính'], ['HOASSIGN', '👥 Gán Ca'], ['FLEX', '🍼 Đi Muộn, Về Sớm'], ['SATURDAY', '📅 Làm Thứ 7'], ['HOLIDAYS', '🎉 Ngày Lễ'], ['SHIFT', '🕒 Mẫu Ca'], ['POLICY', '🌴 Quy Định Phép'], ['LEAVETYPE', '🗂️ Loại Nghỉ'], ['FLOW', '✅ Quy Trình Duyệt'], ['OTCONFIG', '📐 Hệ Số Làm Thêm'], ['DEVICE', '🔗 Máy Chấm Công']]
   },
-  onShow: { ABSENCE: () => loadHacAbsences(), SELFEDIT: () => loadHacSelfEdits(), LEAVEREQ: () => loadHacLeaveFiling(), LEAVE: () => loadHacMgrLeave(), POLICY: () => loadHacPolicy(), LEAVETYPE: () => loadHacLeaveTypes(), FLOW: () => loadHacFlow(), OTSETTLE: () => loadHacOtSettle(), OTCOMP: () => loadHacOtComp(), OTCONFIG: () => loadHacOtConfig() }
+  onShow: { ABSENCE: () => loadHacAbsences(), SELFEDIT: () => loadHacSelfEdits(), LEAVEREQ: () => loadHacLeaveFiling(), LEAVE: () => loadHacMgrLeave(), POLICY: () => loadHacPolicy(), LEAVETYPE: () => loadHacLeaveTypes(), HOURS: () => loadHacShifts(), HOASSIGN: () => loadHacShifts(), FLEX: () => loadHacShifts(), FLOW: () => loadHacFlow(), OTSETTLE: () => loadHacOtSettle(), OTCOMP: () => loadHacOtComp(), OTCONFIG: () => loadHacOtConfig() }
 };
 // Điện thoại: mỗi dòng của các bảng này hiện thành một thẻ, nút bấm nằm ngay trong thẻ (kiểu .hws-cards ở app.css). Nhãn từng dòng lấy từ tiêu đề cột.
 const HAC_CARD_TABLES = ['hacSelfAttendanceBody', 'hacSelfLeaveRequestBody', 'hacPlanBody', 'hacOtSelfBody', 'hacSelfRosterBody', 'hacApproveLeaveBody', 'hacExplainBody', 'hacOtPendingBody', 'hacSwapBody'];
@@ -1609,10 +1609,6 @@ async function submitHacLeaveBalance(e) {
 
 function renderHacHoConfigForm() {
   const cfg = DB.attendanceHoConfig || {};
-  document.getElementById('hacCfgStartTime').value = cfg.startTime || '08:00';
-  document.getElementById('hacCfgEndTime').value = cfg.endTime || '17:00';
-  document.getElementById('hacCfgBreakMinutes').value = cfg.breakMinutes ?? 60;
-  document.getElementById('hacCfgLateGrace').value = cfg.lateGraceMinutes ?? 0;
   document.getElementById('hacCfgExplainDays').value = cfg.explainDays ?? 3;
   document.getElementById('hacCfgExplainRemind').checked = cfg.explainRemind !== false;
   renderHacSaturdayGroups();
@@ -1625,17 +1621,13 @@ async function submitHacHoConfig(e) {
   const prevConfig = { ...(DB.attendanceHoConfig || {}) };
   DB.attendanceHoConfig = {
     ...prevConfig, // giữ nhóm làm thứ 7
-    startTime: document.getElementById('hacCfgStartTime').value || '08:00',
-    endTime: document.getElementById('hacCfgEndTime').value || '17:00',
-    breakMinutes: Number(document.getElementById('hacCfgBreakMinutes').value) || 0,
-    standardHoursPerDay: DB.attendanceHoConfig?.standardHoursPerDay || 8,
-    lateGraceMinutes: Number(document.getElementById('hacCfgLateGrace').value) || 0,
+    standardHoursPerDay: DB.attendanceHoConfig?.standardHoursPerDay || 8, // giờ của các ca sửa ở module-conghop-ca.js
     explainDays: document.getElementById('hacCfgExplainDays').value === '' ? 3 : Number(document.getElementById('hacCfgExplainDays').value),
     explainRemind: document.getElementById('hacCfgExplainRemind').checked
   };
   const ok = await syncStorage('attendanceHoConfig', { baseline: prevConfig });
   if (!ok) { DB.attendanceHoConfig = prevConfig; return; }
-  alert('✅ Đã lưu cấu hình giờ hành chính.');
+  alert('✅ Đã lưu hạn giải trình.');
 }
 
 // ===== Nhóm làm thứ 7 của khối HO (v32.95) — attendanceHoConfig.saturdayGroups, máy chủ kiểm ở lib/attendance.js cleanSaturdayGroups() =====
@@ -2247,7 +2239,7 @@ function drawHacOtComp() {
   const day = (n) => `${hacNum(n)} giờ<br><span class="font-normal text-gray-600">${hacNum(n / d.hoursPerDay)} ngày</span>`, cell = (n, cls = '') => `<td class="p-2 whitespace-nowrap ${n ? `font-bold ${cls}` : 'text-gray-600'}">${n ? day(n) : '0 giờ'}</td>`, other = d.rows.some(r => r.buckets.other), KEYS = ['thisMonth', 'nextMonth', 'stocktake', ...(other ? ['other'] : [])], sum = (f) => rows.reduce((s, r) => s + f(r), 0);
   document.getElementById('hacOtCompHead').innerHTML = ['Nhân Viên', `Hạn Trong Tháng Này<br>(đến ${formatDateVN(d.ends.thisMonth)})`, `Hạn Đến Tháng Sau<br>(đến ${formatDateVN(d.ends.nextMonth)})`, `Hạn Đến Tháng ${d.stocktakeMonth}<br>(kiểm kê)`, ...(other ? ['Hạn Khác'] : []), 'Tổng Còn Lại', 'Đã Cộng', 'Đã Nghỉ', 'Hết Hạn', 'Chi Tiết'].map(t => `<th class="p-2 text-left">${t}</th>`).join('');
   empty.textContent = rows.length ? '' : d.rows.length ? HAC_NO_MATCH : 'Chưa có ai có giờ nghỉ bù.';
-  body.innerHTML = rows.map(r => `<tr class="border-b align-top"><td class="p-2"><b class="font-mono">${escapeHtml(r.employeeCode)}</b> ${escapeHtml(r.name)}<br><span class="text-gray-600">${escapeHtml(r.dept)}</span></td>${KEYS.map(k => cell(r.buckets[k], k === 'thisMonth' ? 'text-amber-700' : '')).join('')}
+  body.innerHTML = rows.map(r => `<tr class="border-b align-top"><td class="p-2"><b class="font-mono">${escapeHtml(r.employeeCode)}</b> ${escapeHtml(r.name)}<br><span class="text-gray-600">${escapeHtml(r.dept)}</span></td>${KEYS.map(k => (k === 'stocktake' && r.buckets.dues?.length > 1 ? `<td class="p-2 whitespace-nowrap">${r.buckets.dues.map(x => `<b>${hacNum(x.hours)} giờ</b> <span class="text-gray-600">đến ${formatDateVN(x.expiresOn)}</span>`).join('<br>')}</td>` : cell(r.buckets[k], k === 'thisMonth' ? 'text-amber-700' : ''))).join('')}
       <td class="p-2 font-bold">${day(r.left)}${r.shortfall ? ` ${hacChip('r', `Nghỉ quá ${hacNum(r.shortfall)} giờ`)}` : ''}</td><td class="p-2">${hacNum(r.credited)} giờ</td><td class="p-2">${hacNum(r.used)} giờ</td><td class="p-2">${hacNum(r.expired)} giờ</td>
       <td class="p-2"><details><summary class="cursor-pointer font-bold text-teal-700">Xem ${r.lines.length} dòng</summary><ul class="mt-1 space-y-1">${r.lines.map(l => `<li>${formatDateVN(l.day)}: ${escapeHtml(l.text)} <b class="${l.hours < 0 ? 'text-red-700' : 'text-green-700'}">${l.hours < 0 ? '−' : '+'} ${hacNum(Math.abs(l.hours))} giờ</b>${l.expiresOn ? ` <span class="text-gray-600">hạn ${formatDateVN(l.expiresOn)}</span>` : ''}</li>`).join('')}</ul></details></td></tr>`).join('');
   document.getElementById('hacOtCompFoot').innerHTML = (rows.length > 1 ? `<tr class="bg-gray-50 font-bold"><td class="p-2">Tổng ${rows.length} người</td>${KEYS.map(k => cell(sum(r => r.buckets[k]))).join('')}<td class="p-2">${day(sum(r => r.left))}</td><td class="p-2">${hacNum(sum(r => r.credited))} giờ</td><td class="p-2">${hacNum(sum(r => r.used))} giờ</td><td class="p-2">${hacNum(sum(r => r.expired))} giờ</td><td></td></tr>` : '');

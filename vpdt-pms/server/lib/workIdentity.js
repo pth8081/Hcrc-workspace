@@ -75,7 +75,7 @@ async function moveOne(from, to) {
   if (mine.length) await renameFieldValueInCollection('attendanceRecords', swap(['employeeCode'], r => have.has(r.workDate)), where);
   // Mã đích đã có giờ chấm ngày đó: chỉ mang phần giải trình sang.
   for (const r of mine) { const own = have.get(r.workDate); if (own && r.explain && !own.explain) await withLockedRecordForCollection('attendanceRecords', own.id, cur => (cur.explain ? cur : { ...cur, explain: r.explain })); }
-  await require('./overtimeStore').renameOvertimeEmployee(from, to); await require('./explainDraftStore').renameDraftEmployee(from, to); await require('./kpiReviewStore').renameReviewEmployee(from, to);
+  await require('./overtimeStore').renameOvertimeEmployee(from, to); await require('./explainDraftStore').renameDraftEmployee(from, to); await require('./kpiReviewStore').renameReviewEmployee(from, to); await require('./hoShifts').renameEmployee(from, to);
 }
 // Gọi SAU khi liên kết đã ghi xong. Lỗi ở đây không làm hỏng việc liên kết: ghi lại để retryMoves() (server.js, 10 phút một lần) làm tiếp.
 // Việc còn dở: [{ id, steps }], mỗi nhóm giữ nguyên thứ tự các bước còn lại.

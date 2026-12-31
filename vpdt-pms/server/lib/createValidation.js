@@ -5003,7 +5003,7 @@ const CREATE_MODULE_CONFIGS = {
       if (valid.compHours) { // nghỉ bù: quỹ phải còn đủ vào ngày nghỉ, tính cả các đơn đang chờ duyệt
         const ot = require('./overtime');
         const debits = ot.debitsOf((collection || []).filter(r => r.employeeCode === profile.employeeCode)), credits = ot.creditsOf(appData.overtimeCredits || [], ot.openingOf(appData.leaveBalances, profile.employeeCode)), day = attendance.localDateStr(new Date());
-        const now = ot.compBalance(credits, debits, day), after = ot.compBalance(credits, [...debits, { id: Infinity, day: valid.fromDate, until: valid.toDate, hours: valid.compHours }], day);
+        const now = ot.compBalance(credits, debits, day), after = ot.compBalance(credits, [...debits, { id: Infinity, day: valid.fromDate, until: valid.toDate, hours: valid.compHours, days: ot.leaveDays(valid) }], day);
         if (after.shortfall > now.shortfall) throw new CreateError(400, `Quỹ nghỉ bù không đủ cho đơn này: cần ${valid.compHours} giờ, còn ${now.left} giờ${now.nextExpiry ? ` (hết hạn gần nhất ${now.nextExpiry.split('-').reverse().join('/')})` : ''}`);
         payload.compHours = valid.compHours;
       }

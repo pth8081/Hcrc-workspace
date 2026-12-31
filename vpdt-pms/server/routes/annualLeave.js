@@ -139,7 +139,7 @@ router.post('/preview', selfOnly, wrap('/preview', async (req, res) => {
     const available = leave.assertCanRequest(balance, allLeaves, v, { ...rules, today: today() });
     text = `${v.unit === 'HOUR' ? `${amount}, trừ` : 'Trừ'} ${comma(v.daysCount)} ngày phép. Còn lại ${comma(available - v.daysCount)} ngày.`;
   } else if (v.leaveType === 'COMP') {
-    const { credits, debits } = await compOf(me, allLeaves), debit = { id: Infinity, day: v.fromDate, until: v.toDate, hours: v.compHours }, now = overtime.compBalance(credits, debits, today()), after = overtime.compBalance(credits, [...debits, debit], today());
+    const { credits, debits } = await compOf(me, allLeaves), debit = { id: Infinity, day: v.fromDate, until: v.toDate, hours: v.compHours, days: overtime.leaveDays(v) }, now = overtime.compBalance(credits, debits, today()), after = overtime.compBalance(credits, [...debits, debit], today());
     if (after.shortfall > now.shortfall) throw new HttpError(400, `Quỹ nghỉ bù không đủ: cần ${comma(v.compHours)} giờ, còn ${comma(now.left)} giờ`);
     text = `Trừ ${comma(v.compHours)} giờ nghỉ bù. Còn lại ${comma(overtime.round2(now.left - v.compHours))} giờ.`; sources = overtime.compPlan(credits, debits, debit);
   } else {
@@ -204,7 +204,7 @@ async function buildReport(req) {
   const units = [...rows.reduce((m, r) => m.set(r.dept, [...(m.get(r.dept) || []), r]), new Map())].map(([dept, list]) => ({ dept, ...add(list) }));
   return { day, year, rows, units, summary: add(rows), depts: scope.depts, companyWide: scope.all, dept: scope.all ? '' : req.freshUser.dept, hoursPerDay: Number(hoConfig?.standardHoursPerDay) || 8, carryUntilMonth: rules.policy.carryUntilMonth };
 }
-const COMP_DUE_COLUMNS = [['Còn Hạn Trong Tháng Này (giờ)', 'thisMonth', 28], ['Còn Hạn Đến Tháng Sau (giờ)', 'nextMonth', 28], ['Còn Hạn Đến Tháng 3 Năm Sau, Kiểm Kê (giờ)', 'stocktake', 40], ['Còn Hạn Khác (giờ)', 'other', 20]];
+const COMP_DUE_COLUMNS = [['Còn Hạn Trong Tháng Này (giờ)', 'thisMonth', 28], ['Còn Hạn Đến Tháng Sau (giờ)', 'nextMonth', 28], ['Còn Hạn Kiểm Kê (giờ)', 'stocktake', 24], ['Còn Hạn Khác (giờ)', 'other', 20]];
 const REPORT_COLUMNS = [['Mã NV', 'code'], ['Họ Tên', 'name', 28], ['Đơn Vị', 'dept', 28], ['Phép Năm', 'base'], ['Thâm Niên', 'senior'], ['Cộng Thêm', 'extra'], ['Năm Trước Chuyển', 'carry', 18], ['Năm Trước Còn Dùng Được', 'carryLeft', 24], ['Đã Nghỉ', 'taken'], ['Trong Đó Trước Phần Mềm', 'prior', 24], ['Đã Duyệt, Chưa Tới Ngày', 'upcoming', 22], ['Chờ Duyệt', 'pending'], ['Còn Được Đăng Ký', 'available', 18], ['Còn Cả Năm', 'yearLeft'], ['Nghỉ Bù Được Cộng (giờ)', 'credited', 22], ['Nghỉ Bù Đã Đăng Ký (giờ)', 'compUsed', 24], ['Nghỉ Bù Còn Lại (giờ)', 'compLeft', 22], ...COMP_DUE_COLUMNS, ['Nghỉ Bù Hết Hạn (giờ)', 'compExpired', 22]];
 const UNIT_COLUMNS = [['Đơn Vị', 'dept', 30], ['Số Người', 'people'], ['Phép Cả Năm + Chuyển', 'entitled', 22], ['Đã Nghỉ', 'taken'], ['Đã Duyệt, Chưa Tới Ngày', 'upcoming', 22], ['Chờ Duyệt', 'pending'], ['Còn Được Đăng Ký', 'available', 18], ['Còn Cả Năm', 'yearLeft'], ['Nghỉ Bù Đã Đăng Ký (giờ)', 'compUsed', 24], ['Nghỉ Bù Còn Lại (giờ)', 'compLeft', 22], ...COMP_DUE_COLUMNS];
 router.get('/report', reportOnly, exportLimiter, wrap('/report', async (req, res) => {

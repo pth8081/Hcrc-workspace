@@ -169,7 +169,7 @@ function buildBoard({ employees, records, leaves, shiftRoster, shiftTemplates, h
     const own = leavesByCode.get(emp.code) || [];
     for (const workDate of dates) {
       const key = `${emp.code}|${workDate}`;
-      const shift = attendance.resolveDayShift(emp.workModel, workDate, rosterByKey.get(key), { attendanceHoConfig: hoConfig, shiftTemplates, publicHolidays }, emp.dept);
+      const shift = attendance.resolveDayShift(emp.workModel, workDate, rosterByKey.get(key), { attendanceHoConfig: hoConfig, shiftTemplates, publicHolidays }, emp.dept, emp.code);
       const saved = byKey.get(key) || null, rec = saved?.planned && saved.emptied && saved.recordType === 'ABSENT' && !saved.explain ? null : saved; // đăng ký đi muộn đã huỷ: coi như chưa có gì
       if (!rec && !shift) { if (everyDay) rows.push(blankRow(emp, workDate, null, ctx, publicHolidays)); continue; }
       const row = buildBoardRow({ emp, workDate, rec, shift, leaves: own.filter(l => attendance.leaveCovers(l, workDate)), ctx });

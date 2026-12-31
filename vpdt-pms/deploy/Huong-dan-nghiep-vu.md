@@ -15836,6 +15836,18 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.90 — Nhiều ca cho khối văn phòng, gán ca, trường hợp được đi muộn về sớm
+
+- **Cấu Hình → 🏢 Giờ Hành Chính**: khối văn phòng có nhiều ca, mỗi ca có giờ vào, giờ ra, nghỉ trưa, trễ được phép. Một ca là mặc định. Giờ đang dùng tự thành ca mặc định "Hành chính", nên cập nhật xong không ai bị đổi giờ. Ca còn nhóm đang gán hoặc đang là mặc định thì không ngừng dùng được.
+- **Cấu Hình → 👥 Gán Ca**: gán ca cho nhiều phòng hoặc nhiều người, có từ ngày, đến ngày. Ưu tiên theo người, rồi theo phòng, cuối cùng là ca mặc định. Cùng một người (hoặc phòng) không gán hai ca trùng ngày.
+- **Cấu Hình → 🍼 Đi Muộn, Về Sớm**: khai nhân viên được đi muộn, về sớm trên ca của chính họ, cả văn phòng và siêu thị. Nuôi con nhỏ: nhập ngày sinh con và số tháng (mặc định 12 tháng, 30 + 30 phút), ngày hết hạn tự tính. Lý do khác thì nhập từ ngày, đến ngày. Hết hạn tự về giờ của ca, Nhân Sự được nhắc trước 7 ngày.
+- **Tự áp dụng** ở bảng công, giải trình, nghỉ nửa ngày, nghỉ theo giờ, đăng ký đi muộn về sớm. Làm thêm tính từ giờ tan ca gốc, không tính từ giờ được về sớm.
+- **Sửa giờ của một ca** hoặc đổi ca mặc định áp dụng cho cả các ngày trước khi xem lại bảng công. Muốn đổi từ một ngày cụ thể thì thêm ca mới rồi gán kèm Từ Ngày.
+- **Riêng tư**: danh sách gán ca và nuôi con nhỏ chỉ Nhân Sự và Quản Trị đọc được. Ngày thứ 7 vẫn theo Cấu Hình → Làm Thứ 7.
+- **Quyền**: dùng quyền Quản Lý Công/Phép đang có, không thêm quyền mới.
+- **Đơn nghỉ bù vắt qua cuối tháng**: giờ chia theo từng ngày nghỉ, ngày còn trong hạn dùng được phần sắp hết hạn. Trước đây cả đơn bị báo thiếu dù quỹ còn đủ.
+- **Triển khai**: copy code, `pm2 restart`. Không cần chạy `sql/schema.sql`, không sửa `.env`.
+
 ## v33.89 — Nghỉ bù theo tháng gối, làm thêm kiểm kê, chốt Lương + Nghỉ bù
 
 - **Hạn nghỉ bù của làm thêm thường**: tính theo tháng, gồm cả tháng làm thêm. Khai 2 tháng thì làm ngày 03/01 hay 30/01/2027 đều dùng đến hết 28/02/2027. Trước đây cộng tròn số tháng từ ngày làm. Mặc định đổi từ 3 thành 2 tháng; nơi đã lưu cấu hình thì giữ số đã lưu, Nhân Sự kiểm lại ở Cấu Hình → 📐 Hệ Số Làm Thêm.
