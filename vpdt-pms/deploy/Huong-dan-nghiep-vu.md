@@ -15841,10 +15841,10 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 - **Công & Phép → 📊 Báo Cáo → Công Trong Tháng** có thêm nút **📥 Excel Chi Tiết Từng Ngày**, dùng bộ lọc tháng, đơn vị, nhân viên đang chọn. Nút Excel cũ đổi tên thành **📥 Excel Tổng Hợp**, nội dung giữ nguyên.
 - **Trang Bảng Công Tháng**: mỗi nhân viên một dòng, đủ các ngày trong tháng theo ký hiệu (X đủ công, M đi muộn, S về sớm, T thiếu giờ chấm, V vắng, P phép năm, B nghỉ bù, R việc riêng có lương, Ô ốm và chế độ, KL không lương, X+P đi làm một phần và nghỉ một phần, CT công tác, L nghỉ lễ, - ngày nghỉ, ? chưa có dữ liệu). Cuối dòng là số cộng, khớp với màn hình.
 - **Trang Chi Tiết Từng Ngày**: mỗi người mỗi ngày một dòng, đủ cả ngày nghỉ và ngày chưa tới. Có ca, giờ đến, giờ về, phút muộn, sớm, giờ công, giờ làm thêm, tình trạng, lý do, nghỉ từ – đến, số giờ nghỉ, tính ra ngày, giải thích chi tiết, nguồn (đơn đăng ký, giải trình công, đăng ký trước), trạng thái duyệt, người duyệt.
-  - Số giờ nghỉ chỉ tính phần đã duyệt. Đơn chờ duyệt vẫn hiện kèm trạng thái, đơn bị từ chối hoặc đã huỷ không hiện.
+  - Số giờ nghỉ chỉ tính phần đã duyệt. Đơn nghỉ theo giờ của ngày chưa tới có hiện nhưng chưa cộng, như trên màn hình. Đơn chờ duyệt vẫn hiện kèm trạng thái, đơn bị từ chối hoặc đã huỷ không hiện.
   - Giờ làm thêm là giờ Nhân Sự đã chốt, ghi ở ngày làm.
   - Màu: vàng là còn phải giải trình hoặc chờ duyệt, đỏ là vắng chưa giải quyết, xanh là có nghỉ hoặc đã giải trình xong.
-- **Quyền** như báo cáo hiện có: Nhân Sự và Quản Trị xuất toàn công ty, người có quyền Xem Báo Cáo chỉ xuất đơn vị mình. Đơn ốm, thai sản hiện "Nghỉ theo chế độ", không có lý do, trừ người duyệt đơn và Nhân Sự. Mỗi lần xuất có ghi nhật ký hệ thống.
+- **Quyền** như báo cáo hiện có: Nhân Sự và Quản Trị xuất toàn công ty, người có quyền Xem Báo Cáo chỉ xuất đơn vị mình. Đơn ốm, thai sản hiện "Nghỉ theo chế độ", không có lý do, trừ người duyệt đơn và Nhân Sự. Nội dung giải trình cũng chỉ hiện với Nhân Sự, chính người đó và người duyệt của nhân viên đó; người khác chỉ thấy loại và trạng thái. Mỗi lần xuất có ghi nhật ký hệ thống.
 - **Triển khai**: copy code, `pm2 restart`. Không cần chạy `sql/schema.sql`, không sửa `.env`.
 
 ## v33.93 — Ngày lễ hằng năm; cộng các đơn nghỉ liền nhau

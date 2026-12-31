@@ -240,9 +240,11 @@ router.get('/report', reportOnly, exportLimiter, wrap('/report', async (req, res
 
 // Người chỉ có quyền xem báo cáo của đơn vị: không thấy giấy tờ, và đơn ốm, thai sản chỉ hiện tên nhóm, trừ khi chính họ duyệt đơn đó. Mỗi đơn chỉ xét quyền một lần.
 async function leaveSight(req) {
-  if (canManage(req.freshUser)) return { view: null, sees: () => true };
+  if (canManage(req.freshUser)) return { view: null, sees: () => true, seesNote: () => true };
   const view = { users: req.allUsers, employeeProfiles: await readPeople(req), [flow.CONFIG_KEY]: await getAppDataValue(flow.CONFIG_KEY) }, ctx = flow.context(view[flow.CONFIG_KEY], view.users), seen = new Map();
-  return { view, sees: (l) => { if (!seen.has(l.id)) seen.set(l.id, canViewLeaveRequest(req.freshUser, l, view, ctx)); return seen.get(l.id); } };
+  // Nội dung giải trình: của chính mình, hoặc mình là người duyệt của nhân viên đó, hoặc đã duyệt phiếu đó.
+  const me = req.freshUser.username, mine = new Map(), approves = (code) => { if (!mine.has(code)) { const p = view.employeeProfiles.find(x => x.employeeCode === code), user = p?.username && ctx.ix.byName.get(p.username); mine.set(code, !!p?.username && (p.username === me || flow.planOf(user, ctx).steps.some(s => s.users.some(u => u.username === me)))); } return mine.get(code); };
+  return { view, seesNote: (code, explain) => approves(code) || (explain?.approval?.log || []).some(x => x.by === me), sees: (l) => { if (!seen.has(l.id)) seen.set(l.id, canViewLeaveRequest(req.freshUser, l, view, ctx)); return seen.get(l.id); } };
 }
 const REQUEST_STATUS = { PENDING: 'Chờ duyệt', APPROVED: 'Đã duyệt', REJECTED: 'Từ chối', CANCELLED: 'Đã huỷ' };
 router.get('/requests', reportOnly, exportLimiter, wrap('/requests', async (req, res) => {
@@ -301,11 +303,11 @@ router.get('/attendance', reportOnly, exportLimiter, wrap('/attendance', async (
     };
   }).sort((a, b) => a.dept.localeCompare(b.dept, 'vi') || a.code.localeCompare(b.code));
   if (full) {
-    const { sees } = await leaveSight(req), std = Number(board.hoConfig?.standardHoursPerDay) || 8, daysOf = byPerson(board.rows), byDay = new Map(), wanted = new Set(rows.map(r => r.code));
+    const { sees, seesNote } = await leaveSight(req), std = Number(board.hoConfig?.standardHoursPerDay) || 8, daysOf = byPerson(board.rows), byDay = new Map(), wanted = new Set(rows.map(r => r.code));
     for (const r of extra) { const k = `${r.employeeCode}|${r.workDate}`; byDay.set(k, (byDay.get(k) || 0) + (r.result?.hours || 0)); }
     const leavesOf = byPerson((await getAllForCollection('leaveRequests')).filter(l => wanted.has(l.employeeCode) && ['PENDING', 'APPROVED'].includes(l.status) && l.fromDate <= to && (l.toDate || l.fromDate) >= from));
     const people = []; for (const r of rows) {
-      const mine = leavesOf.get(r.code) || [], days = (daysOf.get(r.code) || []).map(d => monthExcel.dayView(d, { leaves: mine.filter(l => attendance.leaveCovers(l, d.workDate)), std, overtime: byDay.get(`${r.code}|${d.workDate}`) || 0, sees, left: isDay(r.left) ? r.left : '' }));
+      const mine = leavesOf.get(r.code) || [], days = (daysOf.get(r.code) || []).map(d => monthExcel.dayView(d, { leaves: mine.filter(l => attendance.leaveCovers(l, d.workDate)), std, overtime: byDay.get(`${r.code}|${d.workDate}`) || 0, sees, seesNote: seesNote(r.code, d.explain), left: isDay(r.left) ? r.left : '' }));
       people.push({ code: r.code, name: r.name, dept: r.dept, totals: { ...r, compHours: overtime.round2(days.reduce((s, d) => s + d.compHours, 0)) }, days }); if (people.length % 50 === 0) await breathe();
     }
     const scope = `Đơn vị: ${req.query.dept ? String(req.query.dept) : all ? 'Toàn công ty' : req.freshUser.dept}${req.query.q ? `. Lọc nhân viên: ${String(req.query.q).slice(0, 60)}` : ''}`;

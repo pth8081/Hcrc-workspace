@@ -28,19 +28,20 @@ function toneOf(row, code) {
   if (row.flags.length) return row.result === 'DONE' ? 'leave' : row.flags.includes('ABSENT') && row.result !== 'PENDING' ? 'bad' : 'warn';
   return code === 'CT' || code === 'TC' ? 'trip' : code === 'X' || code === '?' || !code ? '' : 'leave';
 }
-// row: một dòng bảng công. leaves: đơn chờ duyệt, đã duyệt phủ ngày này. sees(l): được xem chi tiết đơn ốm, thai sản. left: ngày làm cuối.
-function dayView(row, { leaves = [], std = 8, overtime = 0, sees = () => true, left = '' }) {
+// row: một dòng bảng công. leaves: đơn chờ duyệt, đã duyệt phủ ngày này. sees(l): được xem chi tiết đơn ốm, thai sản. seesNote: được đọc nội dung giải trình (có thể nói về sức khoẻ). left: ngày làm cuối.
+function dayView(row, { leaves = [], std = 8, overtime = 0, sees = () => true, seesNote = true, left = '' }) {
   if (left && row.workDate > left && row.blank) row = { ...row, gone: true, statusText: 'Đã nghỉ việc' };
   const e = row.explain && STATUS[row.explain.status] ? row.explain : null, plan = e?.plan && e.plan.status !== 'CANCELLED' ? e.plan : null, hidden = (l) => ['SICK', 'MATERNITY'].includes(l.leaveType) && !sees(l), hourly = (l) => attendance.isHourlyLeave(l);
-  const mine = row.blank ? leaves.filter(l => !['Ngày nghỉ', 'Nghỉ lễ', 'Không có ca', 'Đã nghỉ việc'].includes(row.statusText) || hourly(l)) : leaves, done = mine.filter(l => l.status === 'APPROVED'), kinds = Object.entries(row.off || {}).filter(([, n]) => n > 0).map(([k]) => k);
-  // Giờ nghỉ chỉ tính đơn đã duyệt: nghỉ theo giờ lấy đúng số giờ của đơn, nghỉ cả ngày theo số công của ngày.
-  const byHour = done.length > 0 && done.every(hourly), days = byHour ? done.reduce((s, l) => s + (Number(l.daysCount) || 0), 0) : Object.values(row.off || {}).reduce((s, n) => s + n, 0), hours = byHour ? done.reduce((s, l) => s + (Number(l.hours) || (Number(l.daysCount) || 0) * std), 0) : days * std;
+  // Ngày không phải làm, hoặc đi làm vào ngày nghỉ, nằm giữa một đơn nghỉ dài: đơn không tính ngày này.
+  const mine = leaves.filter(l => hourly(l) || !['Ngày nghỉ', 'Nghỉ lễ', 'Không có ca', 'Đã nghỉ việc', 'Đi làm ngày nghỉ'].includes(row.statusText)), done = mine.filter(l => l.status === 'APPROVED'), kinds = Object.entries(row.off || {}).filter(([, n]) => n > 0).map(([k]) => k);
+  // Giờ nghỉ chỉ tính đơn đã duyệt của ngày bảng công đã tính (khớp số cộng trên màn hình): nghỉ theo giờ lấy đúng số giờ của đơn, nghỉ cả ngày theo số công của ngày.
+  const byHour = !row.blank && done.length > 0 && done.every(hourly), days = byHour ? done.reduce((s, l) => s + (Number(l.daysCount) || 0), 0) : Object.values(row.off || {}).reduce((s, n) => s + n, 0), hours = byHour ? done.reduce((s, l) => s + (Number(l.hours) || (Number(l.daysCount) || 0) * std), 0) : days * std;
   const compHours = byHour ? done.filter(l => l.leaveType.startsWith('COMP')).reduce((s, l) => s + (Number(l.hours) || (Number(l.daysCount) || 0) * std), 0) : (row.off?.COMP || 0) * std;
-  const reasons = uniq([...mine.map(l => (hidden(l) ? 'Nghỉ theo chế độ' : labelOf(l))), e && (board.EXPLAIN_TYPES[e.type] || ''), plan && `Đăng ký ${attendance.planText(plan)}`]), code = codeOf(row, kinds);
+  const reasons = uniq([...mine.map(l => (hidden(l) ? 'Nghỉ theo chế độ' : labelOf(l))), e && !plan && (board.EXPLAIN_TYPES[e.type] || ''), plan && `Đăng ký ${attendance.planText(plan)}`]), code = codeOf(row, kinds);
   return {
     code, tone: toneOf(row, code), day: row.workDate, name: row.name, dept: row.dept, employeeCode: row.employeeCode, shift: row.shift && Number.isInteger(row.startMin) && Number.isInteger(row.endMin) ? `${row.shift} ${hhmm(row.startMin)} – ${hhmm(row.endMin)}` : row.shift || '', in: row.in, out: row.out, late: row.lateMin || null, early: row.earlyMin || null,
     hours: row.in || row.out ? Number(row.hours) || null : null, statusText: row.statusText, reason: reasons.join('; '), from: mine.map(l => (hourly(l) ? l.startTime : dm(l.fromDate))).join('; '), to: mine.map(l => (hourly(l) ? l.endTime : dm(l.toDate || l.fromDate))).join('; '), leaveHours: round(hours) || null, leaveDays: round(days) || null, compHours,
-    note: uniq([...mine.map(l => (hidden(l) ? '' : l.reason)), e?.reason, plan?.reason, row.absence?.reason]).join('; '), source: uniq([...mine.map(l => (l.source === 'EXPLAIN' ? 'Giải trình công' : 'Đơn đăng ký')), e && (e.type ? 'Giải trình công' : plan ? 'Đăng ký trước' : '')]).join('; '),
+    note: uniq([...mine.map(l => (hidden(l) ? '' : l.reason)), ...(seesNote ? [e?.reason, plan?.reason, row.absence?.reason] : [])]).join('; '), source: uniq([...mine.map(l => (l.source === 'EXPLAIN' ? 'Giải trình công' : 'Đơn đăng ký')), e && (plan ? 'Đăng ký trước' : 'Giải trình công')]).join('; '),
     state: uniq([...mine.map(l => STATUS[l.status]), e && STATUS[e.status]]).join('; ') || (['NEED', 'EXPIRED'].includes(row.result) ? board.RESULT_LABELS[row.result] : ''),
     by: uniq([...mine, e].filter(Boolean).flatMap(x => [...(x.approval?.log || []).map(s => s.name), x.approverName, x.decidedByName])).join(', '), overtime: round(overtime, 100) || null
   };
