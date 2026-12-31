@@ -3709,8 +3709,8 @@ const retakeTrainingBtn = (cls, reg) => (canRetakeTraining(cls, reg) ? `<button 
 const trainingFixAsked = new Set();
 function fixTrainingResult(reg, sub) {
   const no = trainingAttemptNo(sub), key = `${sub?.id}:${no}`;
-  if (!sub || sub.gradingStatus === 'PENDING_ESSAY_GRADING' || (reg.result === 'REGISTERED' ? 0 : reg.resultAttempt ?? 1) >= no || trainingFixAsked.has(key)) return;
-  trainingFixAsked.add(key); callRecordAction('trainingClasses', reg.classId, 'start-test', {}).then(({ item }) => { const i = DB.trainingRegistrations.findIndex(r => r.id === item?.id); if (i !== -1) { DB.trainingRegistrations[i] = item; renderTrainingMyRegs(); } }).catch(err => console.warn('Chưa ghi bù được kết quả bài test:', err.message));
+  if (!sub || reg.gradedManually || !['REGISTERED', 'FAILED'].includes(reg.result) || sub.gradingStatus === 'PENDING_ESSAY_GRADING' || (reg.result === 'REGISTERED' ? 0 : reg.resultAttempt ?? 1) >= no || trainingFixAsked.has(key)) return;
+  trainingFixAsked.add(key); callRecordAction('trainingClasses', reg.classId, 'start-test', { fixOnly: true }).then(({ item }) => { const i = DB.trainingRegistrations.findIndex(r => r.id === item?.id); if (i !== -1) { DB.trainingRegistrations[i] = item; renderTrainingMyRegs(); } }).catch(err => console.warn('Chưa ghi bù được kết quả bài test:', err.message));
 }
 // Điểm từng lần, cho người quản lý lớp và học viên. Trống khi mới làm một lần.
 function trainingAttemptsText(classId, username) {
@@ -3768,6 +3768,7 @@ function openTakeTestModal(classId) {
       if (started.employeeCode && ttTakeClassId === classId && currentUser?.username === who) showTakeTestPerson(started.employeeCode);
       const rIdx = DB.trainingRegistrations.findIndex(r => r.id === started.item?.id);
       if (rIdx !== -1) DB.trainingRegistrations[rIdx] = started.item;
+      if (started.item?.result === 'PASSED' && ttTakeClassId === classId && currentUser?.username === who) { closeTakeTestNow(); renderTrainingMyRegs(); alert('✅ Bạn đã đạt bài test này nên không cần làm lại.'); }
     })
     .catch(err => console.warn('Không ghi được mốc bắt đầu bài test:', err.message));
   clearInterval(ttTakeTimerHandle);
@@ -3822,6 +3823,8 @@ function ttTakeUpdateOverallTimerDisplay() {
   if (el) el.innerText = h > 0 ? `${h}:${m}:${s}` : `${m}:${s}`;
 }
 
+// Đóng bài đang mở, không hỏi.
+function closeTakeTestNow() { clearInterval(ttTakeTimerHandle); clearInterval(ttTakeOverallTimerHandle); document.getElementById('trainingTakeTestModal').classList.add('hidden'); }
 function ttTakeExit() {
   if (!confirm('Thoát khỏi bài test? Câu trả lời chưa nộp sẽ không được lưu — bạn có thể vào làm lại từ đầu.')) return;
   clearInterval(ttTakeTimerHandle);

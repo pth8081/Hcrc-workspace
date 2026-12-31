@@ -6553,8 +6553,8 @@ function trainingRetakeBlock(sub, reg) {
 }
 // Mốc bắt đầu trên đăng ký không phải của lần sắp nộp: lần này chưa ghi được mốc. Đăng ký cũ chưa ghi mốc thuộc lần nào thì coi là của lần trước.
 const staleStart = (sub, reg) => !!sub && reg.testStartedAttempt !== attemptNo(sub) + 1;
-// Đăng ký chưa mang kết quả của bài nộp gần nhất (lỗi giữa lúc ghi bài và ghi đăng ký). Đăng ký cũ đã có kết quả thì là của lần 1.
-const resultBehind = (reg, sub) => !!sub && ['REGISTERED', 'FAILED', 'PASSED'].includes(reg.result) && (reg.result === 'REGISTERED' ? 0 : reg.resultAttempt ?? 1) < attemptNo(sub);
+// Đăng ký chưa mang kết quả của bài nộp gần nhất (lỗi giữa lúc ghi bài và ghi đăng ký). Đăng ký cũ đã có kết quả thì là của lần 1. Đã đạt hoặc giảng viên ghi tay thì không động vào.
+const resultBehind = (reg, sub) => !!sub && !reg.gradedManually && ['REGISTERED', 'FAILED'].includes(reg.result) && (reg.result === 'REGISTERED' ? 0 : reg.resultAttempt ?? 1) < attemptNo(sub);
 // Ghi kết quả của bài nộp gần nhất lên đăng ký; bài còn chờ chấm nghị luận thì đăng ký ở trạng thái chưa có kết quả.
 function applySubmissionResult(reg, sub, opts) {
   if (!resultBehind(reg, sub)) throw new HttpError(409, 'Đăng ký này đã có kết quả từ trước, không thể ghi đè bằng kết quả bài test');
@@ -6574,7 +6574,7 @@ function nextTrainingAttempt(old, next, reg) {
 }
 // Mở lại đăng ký để ghi kết quả của lần làm mới. Bài có nghị luận thì đăng ký ở trạng thái chưa có kết quả tới khi chấm xong.
 function reopenForRetake(reg) {
-  if (!['FAILED', 'PASSED', 'REGISTERED'].includes(reg.result)) throw new HttpError(409, 'Đăng ký này không còn làm lại bài test được, vui lòng tải lại trang');
+  if (!['FAILED', 'REGISTERED'].includes(reg.result)) throw new HttpError(409, 'Đăng ký này không còn làm lại bài test được, vui lòng tải lại trang');
   Object.assign(reg, { result: 'REGISTERED', score: null, resultNote: '', resultBy: null, resultByName: null, resultAt: null, timeFlag: null }); return reg;
 }
 

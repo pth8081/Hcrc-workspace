@@ -2554,9 +2554,11 @@ router.post('/trainingClasses/:id/start-test', async (req, res) => {
     if (!reg) throw new HttpError(403, 'Bạn chưa đăng ký lớp học này nên không thể làm bài test');
 
     const last = (await getAllForCollection('trainingTestSubmissions')).find(s => s.classId === classId && s.username === freshUser.username);
-    // Bài đã nộp mà kết quả chưa vào đăng ký thì ghi bù, không tính là bắt đầu lần mới.
-    const result = await withLockedRecordForCollection('trainingRegistrations', reg.id, (item) =>
-      (last?.gradingStatus !== 'PENDING_ESSAY_GRADING' && recordActions.resultBehind(item, last) ? recordActions.applySubmissionResult(item, last) : recordActions.startTrainingTestAttempt(freshUser, item, last)));
+    // Bài đã nộp mà kết quả chưa vào đăng ký thì ghi bù trước. fixOnly: màn hình chỉ nhờ ghi bù, học viên chưa bấm làm bài nên không ghi giờ.
+    const result = await withLockedRecordForCollection('trainingRegistrations', reg.id, (item) => {
+      if (last && last.gradingStatus !== 'PENDING_ESSAY_GRADING' && recordActions.resultBehind(item, last)) recordActions.applySubmissionResult(item, last);
+      return req.body?.fixOnly === true ? item : recordActions.startTrainingTestAttempt(freshUser, item, last);
+    });
     res.json({ ok: true, item: result, employeeCode: await trainingEmployeeCode(freshUser.username) });
   } catch (err) {
     handleError(res, `trainingClasses/${req.params.id}/start-test`, err);
