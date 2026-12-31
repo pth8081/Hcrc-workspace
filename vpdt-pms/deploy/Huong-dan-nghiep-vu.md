@@ -15838,7 +15838,7 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 ## v33.95 — Excel chi tiết công: cột Lý Do ở ngày đi làm vào ngày nghỉ
 
-- File **Excel Chi Tiết Từng Ngày**: nhân viên đi làm vào ngày nghỉ nằm giữa một đơn nghỉ dài mà quên chấm về, hoặc siêu thị đi làm ngày không có ca, thì cột Lý Do không còn ghi "Phép năm". Số công, số giờ nghỉ không đổi.
+- File **Excel Chi Tiết Từng Ngày**: nhân viên đi làm vào ngày nghỉ nằm giữa một đơn nghỉ dài mà quên chấm về, hoặc siêu thị đi làm ngày không có ca, thì cột Lý Do không còn ghi "Phép năm". Đơn có tính đúng ngày đó (ví dụ siêu thị chưa xếp ca, đơn đang chờ duyệt mà vẫn đi làm) thì vẫn hiện. Số công, số giờ nghỉ không đổi.
 - **Triển khai**: copy code, `pm2 restart`. Không cần chạy `sql/schema.sql`, không sửa `.env`.
 
 ## v33.94 — Báo cáo chi tiết công cả tháng, xuất Excel

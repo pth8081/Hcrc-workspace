@@ -63,10 +63,10 @@ const test = async (name, fn) => { try { await fn(); passed++; console.log(`PASS
     } finally { L.length = n[0]; R.length = n[1]; }
   });
   await test('v33.95: đi làm ngày nghỉ giữa đơn dài mà quên chấm về, siêu thị đi làm ngày không có ca: không ghi Phép năm; ngày có ca vẫn hiện đơn', async () => {
-    const L = w.collections.leaveRequests, R = w.collections.attendanceRecords, n = [L.length, R.length]; L.push(lv(30, 'BL1', 18, 21, { daysCount: 2 }), lv(31, 'BL2', 1, 3, { daysCount: 2, offDays: [D(2)] })); R.push(rec(50, 'BL1', 19, '08:00', null), rec(51, 'BL2', 2, '06:00', '14:00'));
+    const L = w.collections.leaveRequests, R = w.collections.attendanceRecords, n = [L.length, R.length]; L.push(lv(30, 'BL1', 18, 21, { daysCount: 2 }), lv(31, 'BL2', 1, 3, { daysCount: 2, offDays: [D(2)] }), lv(32, 'BL2', 8, 8, { status: 'PENDING' })); R.push(rec(50, 'BL1', 19, '08:00', null), rec(51, 'BL2', 2, '06:00', '14:00'), rec(52, 'BL2', 8, '06:00', '14:00'));
     try {
       const { b } = await book(HR), g = (c, d) => ['Lý Do', 'Nghỉ Từ', 'Giải Thích Chi Tiết', 'Nguồn', 'Trạng Thái Duyệt', 'Số Giờ Nghỉ'].map(k => day(b, c, d)[k]); assert.strictEqual(day(b, 'BL1', 19)['Tình Trạng'], 'Thiếu giờ về'); assert.strictEqual(day(b, 'BL2', 2)['Tình Trạng'], 'Chưa phân ca');
-      assert.deepStrictEqual([g('BL1', 19).slice(0, 4), g('BL2', 2)], [['', '', '', ''], ['', '', '', '', '', '']]); assert.deepStrictEqual([g('BL1', 18)[0], g('BL1', 21)[5], g('BL2', 1)[0]], ['Phép năm', 8, 'Phép năm']);
+      assert.deepStrictEqual([g('BL1', 19).slice(0, 4), g('BL2', 2)], [['', '', '', ''], ['', '', '', '', '', '']]); assert.deepStrictEqual([day(b, 'BL2', 8)['Tình Trạng'], g('BL2', 8)[0], g('BL2', 8)[4]], ['Chưa phân ca', 'Phép năm', 'Chờ duyệt'], 'chưa xếp ca mà đơn tính đúng ngày này thì vẫn hiện'); assert.deepStrictEqual([g('BL1', 18)[0], g('BL1', 21)[5], g('BL2', 1)[0]], ['Phép năm', 8, 'Phép năm']);
     } finally { L.length = n[0]; R.length = n[1]; }
   });
   await test('Người nghỉ việc giữa tháng: có trong file, sau ngày làm cuối ghi Đã nghỉ việc; 600 người xuất trong vài giây', async () => {

@@ -303,11 +303,11 @@ router.get('/attendance', reportOnly, exportLimiter, wrap('/attendance', async (
     };
   }).sort((a, b) => a.dept.localeCompare(b.dept, 'vi') || a.code.localeCompare(b.code));
   if (full) {
-    const { sees, seesNote } = await leaveSight(req), std = Number(board.hoConfig?.standardHoursPerDay) || 8, daysOf = byPerson(board.rows), byDay = new Map(), wanted = new Set(rows.map(r => r.code));
+    const { sees, seesNote } = await leaveSight(req), publicHolidays = (await getAppDataValue('publicHolidays')) || [], std = Number(board.hoConfig?.standardHoursPerDay) || 8, daysOf = byPerson(board.rows), byDay = new Map(), wanted = new Set(rows.map(r => r.code));
     for (const r of extra) { const k = `${r.employeeCode}|${r.workDate}`; byDay.set(k, (byDay.get(k) || 0) + (r.result?.hours || 0)); }
     const leavesOf = byPerson((await getAllForCollection('leaveRequests')).filter(l => wanted.has(l.employeeCode) && ['PENDING', 'APPROVED'].includes(l.status) && l.fromDate <= to && (l.toDate || l.fromDate) >= from));
     const people = []; for (const r of rows) {
-      const mine = leavesOf.get(r.code) || [], days = (daysOf.get(r.code) || []).map(d => monthExcel.dayView(d, { leaves: mine.filter(l => attendance.leaveCovers(l, d.workDate)), std, overtime: byDay.get(`${r.code}|${d.workDate}`) || 0, sees, seesNote: seesNote(r.code, d.explain), left: isDay(r.left) ? r.left : '' }));
+      const mine = leavesOf.get(r.code) || [], days = (daysOf.get(r.code) || []).map(d => monthExcel.dayView(d, { leaves: mine.filter(l => attendance.leaveCovers(l, d.workDate)), std, overtime: byDay.get(`${r.code}|${d.workDate}`) || 0, sees, seesNote: seesNote(r.code, d.explain), publicHolidays, left: isDay(r.left) ? r.left : '' }));
       people.push({ code: r.code, name: r.name, dept: r.dept, totals: { ...r, compHours: overtime.round2(days.reduce((s, d) => s + d.compHours, 0)) }, days }); if (people.length % 50 === 0) await breathe();
     }
     const scope = `Đơn vị: ${req.query.dept ? String(req.query.dept) : all ? 'Toàn công ty' : req.freshUser.dept}${req.query.q ? `. Lọc nhân viên: ${String(req.query.q).slice(0, 60)}` : ''}`;
