@@ -15841,7 +15841,7 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 **Mã PIN cá nhân**
 
 - **Tạo mã lần đầu** phải nhập thêm mật khẩu đăng nhập, cả ở màn Lương, Hồ Sơ, Hợp Đồng và ở Cá Nhân Hóa. Người khác ngồi vào máy đang đăng nhập không tự tạo mã được.
-- Nhập sai mật khẩu tính vào số lần sai của tài khoản như khi đăng nhập. Trình duyệt không tự điền mật khẩu đã lưu vào ô này.
+- Nhập sai mật khẩu tính vào số lần sai của tài khoản như khi đăng nhập (sai 5 lần thì tạm khoá), và ghi vào Nhật ký hệ thống. Trình duyệt không tự điền mật khẩu đã lưu vào ô này.
 - Người đã có mã không phải làm lại. Mở bằng mã, đổi mã, quên mã như cũ.
 
 **Thông báo nộp bài đào tạo**

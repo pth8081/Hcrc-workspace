@@ -80,7 +80,7 @@ async function submitHrPinCard(e) {
   } catch (ex) {
     if (currentUser?.username !== who) return;
     if (ex.status === 409) { card.remove(); return reload(); } // mã vừa được tạo hoặc xoá ở nơi khác: hỏi lại trạng thái
-    fail(ex.message, mode !== 'open' ? (/[Mm]ật khẩu/.test(ex.message) ? 'pass' : 'pin') : 'pin');
+    fail(ex.message, mode === 'open' ? 'pin' : ex.status !== 400 ? null : /[Mm]ật khẩu/.test(ex.message) ? 'pass' : 'pin'); // tài khoản tạm khoá, lỗi máy chủ: chỉ báo, giữ phần đã gõ
   } finally { hrPin.busy = false; btn.disabled = false; }
 }
 

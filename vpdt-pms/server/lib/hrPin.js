@@ -138,4 +138,4 @@ async function cascadeUsernameChangesToHrPins(renamed, deletedUsernames) {
   await withLockedAppDataValue(KEY, (map) => { const next = { ...map }, take = moved.map(([a, b]) => [b, own(map, a)]); [...gone, ...moved.map(([a]) => a)].forEach(u => { delete next[u]; }); return take.reduce((m, [b, e]) => (e ? put(m, b, e) : m), next); });
 }
 
-module.exports = { KEY, CONFIG_KEY, COOKIE, MAX_FAILS, LOCK_MINUTES, isExempt, checkNewPin, idleMinutes, saveIdleMinutes, stateOf, isOpen, requireHrPin, setCookie, clearCookie, tryPin, savePin, lockAll, cascadeUsernameChangesToHrPins };
+module.exports = { KEY, CONFIG_KEY, COOKIE, MAX_FAILS, LOCK_MINUTES, isExempt, checkNewPin, idleMinutes, saveIdleMinutes, stateOf, isOpen, requireHrPin, setCookie, clearCookie, tryPin, savePin, oneByOne, lockAll, cascadeUsernameChangesToHrPins };
