@@ -1,5 +1,6 @@
 // Dựng dữ liệu giả cho lương theo KPI và tháng 13 (v33.11): AppData, bản ghi, phiếu KPI trong bộ nhớ; route THẬT.
 'use strict';
+require('./_hrPinOpen'); // mã PIN cá nhân (v33.78) có test riêng
 process.env.EMAIL_ENCRYPTION_KEY ||= 'a'.repeat(64);
 const path = require('path'), http = require('http'), clone = (x) => (x === undefined ? x : JSON.parse(JSON.stringify(x)));
 const stub = (rel, exports) => { const full = require.resolve(path.join(__dirname, '..', rel)); require.cache[full] = { id: full, filename: full, path: path.dirname(full), loaded: true, exports, children: [], paths: [] }; };
