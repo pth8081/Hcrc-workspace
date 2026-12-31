@@ -15131,7 +15131,7 @@ bindCspDelegation('hacExplainModal');
 bindCspDelegation('hacPlanModal');
 bindCspDelegation('hacEditAttendanceModal');
 bindCspDelegation('hacLeaveBalanceModal');
-bindCspDelegation('hacAdjustLeaveBalanceModal');
+bindCspDelegation('hacAdjustLeaveBalanceModal'); bindCspDelegation('hacMonthsModal');
 bindCspDelegation('hacHolidayModal');
 bindCspDelegation('hacSaturdayModal');
 bindCspDelegation('hacShiftTemplateModal');

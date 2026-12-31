@@ -2112,6 +2112,15 @@
     </form>
   </div>
 
+  <div id="hacMonthsModal" class="hidden !mt-0 fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center z-[60] p-4">
+    <div class="bg-white rounded-lg shadow-xl w-full max-w-3xl p-4 max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between mb-2">
+        <h3 id="hacMonthsTitle" class="font-bold text-base text-gray-800"></h3>
+        <button type="button" data-op="closeHacMonths" aria-label="Đóng" class="text-gray-500 hover:text-gray-700 text-xl leading-none">✕</button>
+      </div>
+      <div id="hacMonthsBody" class="text-xs"></div>
+    </div>
+  </div>
   <div id="hacAdjustLeaveBalanceModal" class="hidden fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center z-[60] p-4">
     <div class="bg-white rounded-lg shadow-xl w-full max-w-sm p-4">
       <div class="flex items-center justify-between mb-2">

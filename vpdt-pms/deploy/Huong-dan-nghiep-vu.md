@@ -15836,6 +15836,14 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.85 — Phép và nghỉ bù theo từng tháng; logo BRGMart trên form tuyển dụng
+
+- **Công & Phép → Của Tôi → Nghỉ Phép** có bảng **Phép Và Nghỉ Bù Theo Tháng**: phép còn lại, nghỉ bù còn lại (giờ và quy ra ngày), từng tháng đã nghỉ bao nhiêu ngày phép, bao nhiêu giờ nghỉ bù, đang chờ duyệt bao nhiêu, nghỉ những ngày nào. Chọn được năm trước, năm nay, năm sau.
+- **Nhân Sự: Quản Lý → Nghỉ Phép & Nghỉ Bù**, bấm **Theo tháng** ở dòng nhân viên để xem đúng bảng đó của người đó, theo năm đang chọn.
+- **Đơn vắt qua hai tháng** thì chia theo số ngày của mỗi tháng. Phép đã nghỉ trước khi dùng phần mềm và phép đã trừ mà đơn không còn trên hệ thống ghi thành dòng riêng, vì không biết thuộc tháng nào.
+- **Trang ứng tuyển, xem trước form và ảnh khi chia sẻ đường dẫn** dùng logo BRGMart. Form đã có ảnh bìa riêng thì khi chia sẻ vẫn hiện ảnh bìa đó. Tên HCRC trong lời văn và email giữ nguyên.
+- **Triển khai:** chỉ cập nhật code và khởi động lại. Không có lệnh SQL, không đổi `.env`, không thêm thư viện.
+
 ## v33.84 — Chưa liên kết hồ sơ nhân sự vẫn dùng được Công & Phép và KPI
 
 - **Tài khoản chưa liên kết Hồ Sơ Nhân Sự** vẫn dùng như thường: xem công, đăng ký nghỉ phép, nghỉ bù, làm thêm, đi muộn về sớm, giải trình công, tự đánh giá KPI. Quản lý và Nhân Sự duyệt bình thường. Tài khoản vẫn phải được mở module tương ứng.

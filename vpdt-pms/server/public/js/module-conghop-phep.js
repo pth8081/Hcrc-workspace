@@ -20,6 +20,7 @@ const hacLatest = (key) => { const n = hacLeaveTurn[key] = (hacLeaveTurn[key] ||
 // ----- Của Tôi -----
 let hacMyLeave = null; // { year, leave, accrual } tính đến hôm nay
 async function loadHacMyLeave() {
+  loadHacMyMonths();
   const box = document.getElementById('hacSelfLeaveCards'), last = hacLatest('mine');
   try { const d = await hacLeaveApi('/mine'); if (!last()) return; hacMyLeave = d; } catch (err) { if (last()) { hacMyLeave = null; box.innerHTML = `<p class="text-red-700 text-xs col-span-full">⛔ ${escapeHtml(err.message)}</p>`; } return; }
   const l = hacMyLeave.leave, card = (cls, title, value, note) => `<div class="${cls} border rounded p-3"><div class="text-[11px] font-semibold text-gray-700">${title}</div><div class="text-sm font-bold mt-1">${value}</div><div class="text-[11px] text-gray-600 mt-0.5">${note}</div></div>`;
@@ -29,6 +30,32 @@ async function loadHacMyLeave() {
     + card('bg-amber-50 border-amber-200', 'Phép năm trước còn dùng được', hacDays(l.carryLeft), l.carryExpired > 0 ? `Đã hết hạn ${hacDays(l.carryExpired)} từ ${formatDateVN(l.carryUntil)}` : l.carry > 0 ? `Có ${hacNum(l.carry)}, hạn dùng ${formatDateVN(l.carryUntil)}` : 'Không có phép chuyển sang')
     + card('bg-blue-50 border-blue-200', 'Phép còn nếu tính cả năm', hacDays(l.yearLeft), `Cả năm ${hacDays(l.total)}${plus ? `, gồm ${plus}` : ''}`);
 }
+// ----- Phép và nghỉ bù theo từng tháng (dùng chung cho Của Tôi và Quản Lý) -----
+function hacMonthsHtml(d) {
+  const now = new Date(), later = (m) => d.year > now.getFullYear() || (d.year === now.getFullYear() && m > now.getMonth() + 1), l = d.leave, num = (n, unit) => (n > 0 ? `<b>${hacNum(n)}</b> ${unit}` : '—');
+  const date = (x) => `${formatDateVN(x.from).slice(0, 5)}${x.to !== x.from ? ` đến ${formatDateVN(x.to).slice(0, 5)}` : ''}`, one = (x) => `<div>${date(x)}: ${x.kind === 'COMP' ? `nghỉ bù ${hacNum(x.hours)} giờ` : `phép ${hacNum(x.days)} ngày`}${x.status === 'PENDING' ? ' <span class="text-amber-800 font-semibold">(chờ duyệt)</span>' : ''}</div>`;
+  const wait = (m) => [[m.annualPending, 'ngày phép'], [m.compPending, 'giờ bù']].filter(([n]) => n > 0).map(([n, t]) => `${hacNum(n)} ${t}`).join(', ') || '—';
+  const box = (cls, title, value, note) => `<div class="${cls} border rounded p-3"><div class="font-semibold text-gray-700">${title}</div><div class="text-base font-bold mt-1">${value}</div><div class="text-gray-700 mt-0.5">${note}</div></div>`;
+  const row = (name, a, c, w, dates, cls = '') => `<tr class="border-b ${cls}"><td class="p-2 whitespace-nowrap">${name}</td><td class="p-2">${a}</td><td class="p-2">${c}</td><td class="p-2">${w}</td><td class="p-2">${dates}</td></tr>`;
+  const extra = [[d.prior, 'Trước khi dùng phần mềm'], [d.noLeave, 'Đã trừ, không còn đơn']].filter(([n]) => n > 0);
+  return `<div class="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-2">${l ? box('bg-green-50 border-green-300', `Phép còn lại năm ${d.year}`, hacDays(l.yearLeft), `Đã nghỉ ${hacNum(l.used)} trên ${hacNum(l.total)} ngày. Đăng ký được ${l.month === now.getMonth() + 1 && d.year === now.getFullYear() ? 'bây giờ' : `đến tháng ${l.month}`}: ${hacDays(l.available)}`) : box('bg-amber-50 border-amber-300', `Phép còn lại năm ${d.year}`, 'Chưa có quỹ phép', 'Vui lòng liên hệ Nhân Sự')}
+    ${box('bg-blue-50 border-blue-300', 'Nghỉ bù còn lại (tính đến hôm nay)', `${hacNum(d.comp.left)} giờ`, `Khoảng ${hacNum(d.comp.left / d.hoursPerDay)} ngày${d.comp.nextExpiry ? `, hết hạn gần nhất ${formatDateVN(d.comp.nextExpiry)}` : ''}. Năm ${d.year} đã nghỉ bù ${hacNum(d.sums.comp)} giờ`)}</div>
+    <div class="overflow-x-auto"><table class="w-full"><thead><tr class="border-b bg-gray-100 text-left"><th class="p-2">Tháng</th><th class="p-2">Phép Đã Nghỉ</th><th class="p-2">Nghỉ Bù Đã Nghỉ</th><th class="p-2">Chờ Duyệt</th><th class="p-2">Ngày Nghỉ</th></tr></thead><tbody>
+    ${extra.map(([n, t]) => row(t, num(n, 'ngày'), '—', '—', 'Không rõ tháng')).join('')}
+    ${d.months.map(m => row(`Tháng ${m.month}`, num(m.annual, 'ngày'), num(m.comp, 'giờ'), wait(m), m.dates.map(one).join('') || (later(m.month) ? 'Chưa tới' : '—'), later(m.month) && !m.dates.length ? 'text-gray-500' : '')).join('')}
+    ${row('<b>Cộng</b>', num(d.sums.annual + d.prior + d.noLeave, 'ngày'), num(d.sums.comp, 'giờ'), wait(d.sums), '', 'bg-gray-50')}</tbody></table></div>`;
+}
+async function loadHacMyMonths() {
+  const sel = document.getElementById('hacSelfMonthYear'), box = document.getElementById('hacSelfMonths'), last = hacLatest('months'), y = new Date().getFullYear();
+  if (!sel.value) sel.innerHTML = [y + 1, y, y - 1].map(v => `<option value="${v}"${v === y ? ' selected' : ''}>${v}</option>`).join('');
+  try { const d = await hacLeaveApi('/monthly', { year: sel.value }); if (last()) box.innerHTML = hacMonthsHtml(d); } catch (err) { if (last()) box.innerHTML = `<p class="text-red-700">⛔ ${escapeHtml(err.message)}</p>`; }
+}
+async function openHacMonths(code) {
+  const body = document.getElementById('hacMonthsBody'), title = document.getElementById('hacMonthsTitle'), last = hacLatest('monthsOf'); title.textContent = '📊 Phép và nghỉ bù theo tháng'; body.textContent = '⏳ Đang tải...'; document.getElementById('hacMonthsModal').classList.remove('hidden');
+  try { const d = await hacLeaveApi('/monthly', { code, year: hacMgrLeaveYear() }); if (!last()) return; title.textContent = `📊 ${d.code} ${d.name}: phép và nghỉ bù theo tháng, năm ${d.year}`; body.innerHTML = hacMonthsHtml(d); } catch (err) { if (last()) body.innerHTML = `<p class="text-red-700">⛔ ${escapeHtml(err.message)}</p>`; }
+}
+function closeHacMonths() { hacLatest('monthsOf'); document.getElementById('hacMonthsModal').classList.add('hidden'); }
+
 // ----- Quản Lý: bảng phép và nghỉ bù -----
 let hacMgrLeave = null;
 const hacMgrLeaveYear = () => Number(hacVal('hacMgrLeaveYear')) || new Date().getFullYear();
@@ -51,7 +78,7 @@ async function loadHacMgrLeave() {
   body.innerHTML = hacMgrLeave.rows.map(r => {
     const l = r.leave, comp = `${hacNum(r.comp.left)} giờ`;
     return `<tr class="border-b hover:bg-gray-50">${hacTd([hacPerson(r), escapeHtml(r.dept), ...(l ? [hacNum(l.base), hacNum(l.senior), hacNum(l.extra), hacNum(l.carry), `${hacNum(l.used)}${l.prior > 0 ? `<div class="text-[10px] text-gray-600">trước phần mềm ${hacNum(l.prior)}</div>` : ''}`, hacNum(l.pending), hacAvail(l.available), `<b>${hacDays(l.yearLeft)}</b>`] : ['<span class="text-red-700">Chưa có quỹ</span>', '', '', '', '', '', '—', '—']), comp,
-      l ? `<button type="button" data-op="openHacAdjustLeaveBalanceModal" data-arg0="${cspArgLiteral(r.code)}" class="bg-slate-600 text-white px-2 py-1 rounded text-[11px] font-bold hover:bg-slate-700">Sửa</button>` : ''])}</tr>`;
+      `<button type="button" data-op="openHacMonths" data-arg0="${cspArgLiteral(r.code)}" class="bg-teal-700 text-white px-2 py-1 rounded text-[11px] font-bold hover:bg-teal-800 mr-1 whitespace-nowrap">Theo tháng</button>` + (l ? `<button type="button" data-op="openHacAdjustLeaveBalanceModal" data-arg0="${cspArgLiteral(r.code)}" class="bg-slate-600 text-white px-2 py-1 rounded text-[11px] font-bold hover:bg-slate-700">Sửa</button>` : '')])}</tr>`;
   }).join('');
 }
 function openHacAdjustLeaveBalanceModal(code) {

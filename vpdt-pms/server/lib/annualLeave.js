@@ -115,6 +115,19 @@ function assertCanRequest(balance, leaves, request, { policy, publicHolidays, to
   return available;
 }
 // Phép còn lại lúc nghỉ việc: phần được hưởng đến tháng nghỉ, chỉ trừ đơn đã duyệt bắt đầu trước hoặc đúng ngày làm cuối.
+// Phép năm và nghỉ bù đã nghỉ, đang chờ duyệt theo từng tháng trong năm. Đơn vắt hai tháng thì chia theo ngày; nghỉ bù tính bằng giờ. → { months: [12 dòng], prior, noLeave, sums }
+// prior: đã nghỉ trước khi dùng phần mềm; noLeave: đã trừ quỹ mà đơn không còn trên hệ thống. Hai số này không biết thuộc tháng nào.
+function monthlyUse(balance, leaves, code, year, publicHolidays) {
+  const months = Array.from({ length: 12 }, (_, i) => ({ month: i + 1, annual: 0, annualPending: 0, comp: 0, compPending: 0, dates: [] }));
+  for (const l of (leaves || []).filter(l => ['ANNUAL', 'COMP'].includes(l.leaveType) && l.employeeCode === code && ['PENDING', 'APPROVED'].includes(l.status) && Number(String(l.fromDate).slice(0, 4)) === year).sort((a, b) => a.fromDate.localeCompare(b.fromDate) || a.id - b.id)) {
+    const comp = l.leaveType === 'COMP', days = Number(l.daysCount) || 0, key = `${comp ? 'comp' : 'annual'}${l.status === 'PENDING' ? 'Pending' : ''}`;
+    monthsOf(l, publicHolidays).forEach((n, m) => { if (m && n) months[m - 1][key] += comp ? (days ? (n / days) * (Number(l.compHours) || 0) : 0) : n; });
+    months[Number(l.fromDate.slice(5, 7)) - 1].dates.push({ kind: l.leaveType, from: l.fromDate, to: l.toDate || l.fromDate, days, hours: comp ? Number(l.compHours) || 0 : null, status: l.status });
+  }
+  const KEYS = ['annual', 'annualPending', 'comp', 'compPending']; for (const m of months) for (const k of KEYS) m[k] = Math.round((m[k] + Number.EPSILON) * 100) / 100;
+  const sum = (k) => round1(months.reduce((s, m) => s + m[k], 0)), approved = yearLeaves(leaves, code, year).filter(l => l.status === 'APPROVED').reduce((s, l) => s + (Number(l.daysCount) || 0), 0), prior = priorOf(balance);
+  return { months, prior: round1(prior), noLeave: balance ? round1(Math.max(0, (Number(balance.usedDays) || 0) - approved)) : 0, sums: Object.fromEntries(KEYS.map(k => [k, sum(k)])) };
+}
 function leftAtLeaving(balance, leaves, { policy, publicHolidays, day }) {
   const approved = yearLeaves(leaves, balance.employeeCode, balance.year).filter(l => l.status === 'APPROVED'), later = approved.filter(l => l.fromDate > day).reduce((s, l) => s + (Number(l.daysCount) || 0), 0);
   return summarize({ ...balance, usedDays: Math.max(0, (Number(balance.usedDays) || 0) - later) }, approved.filter(l => l.fromDate <= day), { policy, publicHolidays, day }).available;
@@ -128,4 +141,4 @@ function carryFrom(previous, leaves, { policy, publicHolidays }) {
   return policy.carryMax === null ? left : Math.min(left, policy.carryMax);
 }
 
-module.exports = { otDaysOf, priorOf, blocksWeekend, CONFIG_KEY, DEFAULT_POLICY, FIRST_AUTO_CARRY_YEAR, resolvePolicy, cleanPolicy, partsOf, accruedAt, monthsOf, usage, summarize, assertCanRequest, leftAtLeaving, carryFrom, round1 };
+module.exports = { otDaysOf, priorOf, blocksWeekend, CONFIG_KEY, DEFAULT_POLICY, FIRST_AUTO_CARRY_YEAR, resolvePolicy, cleanPolicy, partsOf, accruedAt, monthsOf, usage, summarize, assertCanRequest, monthlyUse, leftAtLeaving, carryFrom, round1 };

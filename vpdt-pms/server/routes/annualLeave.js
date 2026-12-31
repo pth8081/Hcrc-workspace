@@ -98,6 +98,16 @@ router.get('/mine', wrap('/mine', async (req, res) => {
   res.json({ year, accrual: rules.policy.accrual, leave: balance ? leave.summarize(balance, leaves, { ...rules, day, today: today() }) : null });
 }));
 
+// Phép và nghỉ bù theo từng tháng: của mình, hoặc của một người (code) với Nhân Sự và người xem báo cáo của đơn vị.
+router.get('/monthly', wrap('/monthly', async (req, res) => {
+  const code = String(req.query.code || ''), day = today(), year = req.query.year ? readYear(req.query.year) : Number(day.slice(0, 4)); let who = null;
+  if (code) { if (!canReport(req.freshUser)) throw new HttpError(403, 'Bạn không có quyền xem mục này'); const e = (await loadScope({ freshUser: req.freshUser, allUsers: req.allUsers, query: {} })).staff.find(x => x.code === code); if (!e) throw new HttpError(404, 'Không tìm thấy nhân viên trong phạm vi bạn được xem'); who = { employeeCode: e.code, name: e.name, dept: e.dept }; }
+  else { if (!hasModuleAccessServer(req.freshUser, 'hrAttendanceSelf')) throw new HttpError(403, 'Bạn không có quyền xem mục này'); who = (await loadMine(req)).me; }
+  const [balances, leaves, rules, hoConfig] = await Promise.all([getAllForCollection('leaveBalances'), getAllForCollection('leaveRequests'), loadRules(), getAppDataValue('attendanceHoConfig')]);
+  const balance = balances.find(b => b.employeeCode === who.employeeCode && b.year === year) || null, comp = await compOf(who, leaves), at = year === Number(day.slice(0, 4)) ? day : year > Number(day.slice(0, 4)) ? `${year}-01-01` : `${year}-12-31`, hoursPerDay = Number(hoConfig?.standardHoursPerDay) || 8;
+  res.json({ year, code: who.employeeCode, name: code ? who.name : '', hoursPerDay, ...leave.monthlyUse(balance, leaves, who.employeeCode, year, rules.publicHolidays), leave: balance ? leave.summarize(balance, leaves, { ...rules, day: at, today: day }) : null, comp: overtime.compBalance(comp.credits, comp.debits, day) });
+}));
+
 // ===== Form Đăng Ký Nghỉ =====
 const comma = (n) => String(Math.round((n + Number.EPSILON) * 100) / 100).replace('.', ',');
 const selfOnly = guard((u) => hasModuleAccessServer(u, 'hrAttendanceSelf'), 'Bạn không có quyền xem mục này');
