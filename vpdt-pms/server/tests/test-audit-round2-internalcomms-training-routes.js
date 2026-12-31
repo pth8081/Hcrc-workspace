@@ -213,6 +213,11 @@ async function main() {
       assertEqual(await submit([{ username: 'khac', employeeCode: 'BL000' }]), null); assertEqual(await submit(null), null); assertEqual(await submit('lỗi'), null);
     });
 
+    await run.run('v33.82 — bắt đầu làm bài trả về mã nhân viên của người đang đăng nhập; tra lỗi thì vẫn làm bài được', async () => {
+      const start = async (profiles) => { resetRecords(); PROFILES = profiles; const r = await api('POST', '/api/records/trainingClasses/900/start-test', {}, NV1); PROFILES = []; assertEqual(r.status, 200, JSON.stringify(r.body)); assert(RECORDS.trainingRegistrations[0].testStartedAt, 'vẫn ghi mốc bắt đầu'); return r.body.employeeCode; };
+      assertEqual(await start([{ username: 'khac', employeeCode: 'BL000' }, { username: 'nv1', employeeCode: 'BL001' }]), 'BL001'); assertEqual(await start([]), null); assertEqual(await start('lỗi'), null);
+    });
+
     await run.run('#1 — Lớp ONLINE KHÔNG có endTime (rỗng), KHÔNG có giáo trình bắt buộc: submit-test vẫn thành công bình thường', async () => {
       resetRecords();
       RECORDS.trainingClasses[0].endTime = '';
