@@ -47,13 +47,14 @@ function hacMonthsHtml(d) {
 }
 async function loadHacMyMonths() {
   const sel = document.getElementById('hacSelfMonthYear'), box = document.getElementById('hacSelfMonths'), last = hacLatest('months'), y = new Date().getFullYear();
-  if (!sel.value) sel.innerHTML = [y + 1, y, y - 1].map(v => `<option value="${v}"${v === y ? ' selected' : ''}>${v}</option>`).join('');
+  if (!sel.value || sel.dataset.who !== currentUser?.username) { sel.dataset.who = currentUser?.username || ''; sel.innerHTML = [y + 1, y, y - 1].map(v => `<option value="${v}"${v === y ? ' selected' : ''}>${v}</option>`).join(''); } // đổi người đăng nhập thì về năm nay
   try { const d = await hacLeaveApi('/monthly', { year: sel.value }); if (last()) box.innerHTML = hacMonthsHtml(d); } catch (err) { if (last()) box.innerHTML = `<p class="text-red-700">⛔ ${escapeHtml(err.message)}</p>`; }
 }
 async function openHacMonths(code) {
   const body = document.getElementById('hacMonthsBody'), title = document.getElementById('hacMonthsTitle'), last = hacLatest('monthsOf'); title.textContent = '📊 Phép và nghỉ bù theo tháng'; body.textContent = '⏳ Đang tải...'; document.getElementById('hacMonthsModal').classList.remove('hidden');
   try { const d = await hacLeaveApi('/monthly', { code, year: hacMgrLeaveYear() }); if (!last()) return; title.textContent = `📊 ${d.code} ${d.name}: phép và nghỉ bù theo tháng, năm ${d.year}`; body.innerHTML = hacMonthsHtml(d); } catch (err) { if (last()) body.innerHTML = `<p class="text-red-700">⛔ ${escapeHtml(err.message)}</p>`; }
 }
+document.addEventListener('keydown', (e) => { const m = document.getElementById('hacMonthsModal'); if (e.key === 'Escape' && m && !m.classList.contains('hidden')) closeHacMonths(); });
 function closeHacMonths() { hacLatest('monthsOf'); document.getElementById('hacMonthsModal').classList.add('hidden'); }
 
 // ----- Quản Lý: bảng phép và nghỉ bù -----

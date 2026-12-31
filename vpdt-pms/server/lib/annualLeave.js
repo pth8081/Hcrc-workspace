@@ -119,14 +119,17 @@ function assertCanRequest(balance, leaves, request, { policy, publicHolidays, to
 // prior: đã nghỉ trước khi dùng phần mềm; noLeave: đã trừ quỹ mà đơn không còn trên hệ thống. Hai số này không biết thuộc tháng nào.
 function monthlyUse(balance, leaves, code, year, publicHolidays) {
   const months = Array.from({ length: 12 }, (_, i) => ({ month: i + 1, annual: 0, annualPending: 0, comp: 0, compPending: 0, dates: [] }));
-  for (const l of (leaves || []).filter(l => ['ANNUAL', 'COMP'].includes(l.leaveType) && l.employeeCode === code && ['PENDING', 'APPROVED'].includes(l.status) && Number(String(l.fromDate).slice(0, 4)) === year).sort((a, b) => a.fromDate.localeCompare(b.fromDate) || a.id - b.id)) {
-    const comp = l.leaveType === 'COMP', days = Number(l.daysCount) || 0, key = `${comp ? 'comp' : 'annual'}${l.status === 'PENDING' ? 'Pending' : ''}`;
-    monthsOf(l, publicHolidays).forEach((n, m) => { if (m && n) months[m - 1][key] += comp ? (days ? (n / days) * (Number(l.compHours) || 0) : 0) : n; });
-    months[Number(l.fromDate.slice(5, 7)) - 1].dates.push({ kind: l.leaveType, from: l.fromDate, to: l.toDate || l.fromDate, days, hours: comp ? Number(l.compHours) || 0 : null, status: l.status });
+  for (const l of (leaves || []).filter(l => ['ANNUAL', 'COMP', 'COMP_HOURLY'].includes(l.leaveType) && l.employeeCode === code && ['PENDING', 'APPROVED'].includes(l.status) && Number(String(l.fromDate).slice(0, 4)) === year).sort((a, b) => a.fromDate.localeCompare(b.fromDate) || a.id - b.id)) {
+    const comp = l.leaveType !== 'ANNUAL', days = Number(l.daysCount) || 0, key = `${comp ? 'comp' : 'annual'}${l.status === 'PENDING' ? 'Pending' : ''}`;
+    const share = monthsOf(l, publicHolidays); for (let m = 1; m < 12; m++) if (share[m] < 0) { share[m + 1] += share[m]; share[m] = 0; } // danh mục ngày lễ đổi sau khi nộp: không để tháng âm
+    share.forEach((n, m) => { if (m && n) months[m - 1][key] += comp ? (days ? (n / days) * (Number(l.compHours) || 0) : 0) : n; });
+    if (comp && !days) months[Number(l.fromDate.slice(5, 7)) - 1][key] += Number(l.compHours) || 0; // đơn nghỉ bù theo giờ kiểu cũ không ghi số ngày
+    months[Number(l.fromDate.slice(5, 7)) - 1].dates.push({ kind: comp ? 'COMP' : 'ANNUAL', from: l.fromDate, to: l.toDate || l.fromDate, days, hours: comp ? Number(l.compHours) || 0 : null, status: l.status });
   }
-  const KEYS = ['annual', 'annualPending', 'comp', 'compPending']; for (const m of months) for (const k of KEYS) m[k] = Math.round((m[k] + Number.EPSILON) * 100) / 100;
-  const sum = (k) => round1(months.reduce((s, m) => s + m[k], 0)), approved = yearLeaves(leaves, code, year).filter(l => l.status === 'APPROVED').reduce((s, l) => s + (Number(l.daysCount) || 0), 0), prior = priorOf(balance);
-  return { months, prior: round1(prior), noLeave: balance ? round1(Math.max(0, (Number(balance.usedDays) || 0) - approved)) : 0, sums: Object.fromEntries(KEYS.map(k => [k, sum(k)])) };
+  const KEYS = ['annual', 'annualPending', 'comp', 'compPending'], sums = Object.fromEntries(KEYS.map(k => [k, round1(months.reduce((s, m) => s + m[k], 0))])); // cộng số chưa làm tròn
+  for (const m of months) for (const k of KEYS) m[k] = Math.round((m[k] + Number.EPSILON) * 100) / 100;
+  const approved = yearLeaves(leaves, code, year).filter(l => l.status === 'APPROVED').reduce((s, l) => s + (Number(l.daysCount) || 0), 0), prior = priorOf(balance);
+  return { months, prior: round1(prior), noLeave: balance ? round1(Math.max(0, (Number(balance.usedDays) || 0) - approved)) : 0, sums };
 }
 function leftAtLeaving(balance, leaves, { policy, publicHolidays, day }) {
   const approved = yearLeaves(leaves, balance.employeeCode, balance.year).filter(l => l.status === 'APPROVED'), later = approved.filter(l => l.fromDate > day).reduce((s, l) => s + (Number(l.daysCount) || 0), 0);

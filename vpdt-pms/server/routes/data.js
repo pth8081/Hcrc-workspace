@@ -2743,7 +2743,7 @@ router.post('/:key', async (req, res) => {
         for (const p of arr) if (p.username && !before.has(p.employeeCode)) adopt.push(...pairsFor(p.username, p.employeeCode));
         const own = new Map(withAccounts([...arr], value).filter(p => p.username).map(p => [p.username, p.employeeCode]));
         for (const { oldValue, newValue } of renamed) if (own.has(newValue)) for (const from of new Set([accountCode(oldValue), taggedCode(oldValue)])) if (from !== own.get(newValue)) adopt.push({ from, to: own.get(newValue) });
-        for (const name of deletedUsernames) adopt.push(archiveMove(name, localDateStr(new Date()).replace(/-/g, '')));
+        for (const name of deletedUsernames) adopt.push(archiveMove(name));
         return arr;
       });
       await adoptAccounts(adopt, req.freshUser);

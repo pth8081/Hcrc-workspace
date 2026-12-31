@@ -40,22 +40,28 @@ const hasClockCode = (p) => !p?.standIn || !String(p.employeeCode).startsWith(TA
 const RANGE = { from: '2020-01-01', to: '2100-12-31' };
 const pairsFor = (username, code) => [...new Set([accountCode(username), taggedCode(username)])].filter(from => code && from !== code).map(from => ({ from, to: code }));
 
-// moves: [{ from, to }]. Mã nguồn đang là mã của một hồ sơ thật thì bỏ qua. Trùng ngày, trùng năm, trùng tháng thì giữ bản của mã đích.
-async function moveCodes(moves) {
-  const { getAppDataValue } = require('./appData'), { getAllForCollection } = require('./recordStore'), { queryAttendance } = require('./attendanceStore'), { queryRoster } = require('./rosterStore');
+// moves: [{ from, to }] → các bước chạy lần lượt. Mã nguồn đang là mã của một hồ sơ thật, hoặc không có dữ liệu, thì bỏ qua. Trùng ngày, trùng năm, trùng tháng thì giữ bản của mã đích.
+// Mã đích cũng là mã nguồn (hai người đổi mã cho nhau, đổi nối tiếp): mọi mã qua mã trung gian trước để dữ liệu không nhập làm một.
+const isReal = async () => { const { getAppDataValue } = require('./appData'); return new Set(((await getAppDataValue('employeeProfiles')) || []).map(p => p?.employeeCode)); };
+async function planMoves(moves) {
+  const { getAllForCollection } = require('./recordStore'), { queryAttendance } = require('./attendanceStore'), { queryRoster } = require('./rosterStore');
   const { queryOvertime } = require('./overtimeStore'), { listDrafts } = require('./explainDraftStore'), { queryReviews, queryEvents } = require('./kpiReviewStore');
-  const real = new Set(((await getAppDataValue('employeeProfiles')) || []).map(p => p?.employeeCode)), todo = new Map(moves.filter(m => m.from && m.to && m.from !== m.to && !real.has(m.from)).map(m => [m.from, m.to]));
-  if (!todo.size) return [];
+  const real = await isReal(), todo = new Map(moves.filter(m => m.from && m.to && m.from !== m.to && !real.has(m.from)).map(m => [m.from, m.to]));
+  if (!todo.size) return { steps: [], moved: [] };
   const codes = [...todo.keys()], lists = await Promise.all([
     getAllForCollection('leaveRequests'), getAllForCollection('leaveBalances'), getAllForCollection('shiftSwapRequests'), queryAttendance({ ...RANGE, employeeCodes: codes }), queryRoster({ ...RANGE, employeeCodes: codes }),
     queryOvertime({ employeeCodes: codes, allowMissing: true }), listDrafts(RANGE), queryReviews({ employeeCodes: codes, allowMissing: true }), queryEvents({ ...RANGE, employeeCodes: codes, allowMissing: true })
   ]);
-  const used = new Set(lists.flat().flatMap(r => [r.employeeCode, r.requesterEmployeeCode, r.targetEmployeeCode])), busy = codes.filter(c => used.has(c)), cross = new Set(busy.filter(c => used.has(todo.get(c)) && todo.has(todo.get(c))));
-  // Hai người đổi mã cho nhau: đi qua mã trung gian để dữ liệu không nhập làm một.
-  for (const c of cross) await moveOne(c, `${c}~`.slice(0, 50));
-  for (const c of busy) await moveOne(cross.has(c) ? `${c}~`.slice(0, 50) : c, todo.get(c));
-  return busy.map(from => ({ from, to: todo.get(from) }));
+  const used = new Set(lists.flat().flatMap(r => [r.employeeCode, r.requesterEmployeeCode, r.targetEmployeeCode])), busy = codes.filter(c => used.has(c)), moved = busy.map(from => ({ from, to: todo.get(from) }));
+  if (!moved.some(m => busy.includes(m.to))) return { steps: moved, moved };
+  const tag = Date.now().toString(36), mid = new Map(busy.map((c, i) => [c, `~${tag}-${i}`]));
+  return { steps: [...busy.map(from => ({ from, to: mid.get(from) })), ...moved.map(m => ({ from: mid.get(m.from), to: m.to }))], moved };
 }
+// Chạy từng bước theo đúng thứ tự; lỗi thì err.left là các bước còn lại, tính cả bước đang dở (chạy lại bước đó không hại gì).
+async function runSteps(steps) {
+  for (let i = 0; i < steps.length; i++) { try { await moveOne(steps[i].from, steps[i].to); } catch (err) { err.left = steps.slice(i); throw err; } }
+}
+async function moveCodes(moves) { const { steps, moved } = await planMoves(moves); await runSteps(steps); return moved; }
 // Từng mã một, đọc lại phần trùng mỗi lần: hai mã nguồn cùng về một mã đích không tạo hai dòng trùng nhau. Chạy lại được khi lỗi giữa chừng.
 async function moveOne(from, to) {
   const { getAllForCollection, renameFieldValueInCollection, withLockedRecordForCollection } = require('./recordStore'), { queryAttendance } = require('./attendanceStore');
@@ -72,19 +78,25 @@ async function moveOne(from, to) {
   await require('./overtimeStore').renameOvertimeEmployee(from, to); await require('./explainDraftStore').renameDraftEmployee(from, to); await require('./kpiReviewStore').renameReviewEmployee(from, to);
 }
 // Gọi SAU khi liên kết đã ghi xong. Lỗi ở đây không làm hỏng việc liên kết: ghi lại để retryMoves() (server.js, 10 phút một lần) làm tiếp.
-const PENDING_KEY = 'accountMovesPending', sameMove = (a, b) => a.from === b.from && a.to === b.to;
+// Việc còn dở: [{ id, steps }], mỗi nhóm giữ nguyên thứ tự các bước còn lại.
+const PENDING_KEY = 'accountMovesPending';
 async function adoptAccounts(moves, actor) {
   if (!moves.length) return [];
-  const { insertSystemLog } = require('./systemLogStore'), { setAppDataValueIfMissing, withLockedAppDataValue } = require('./appData');
+  const { insertSystemLog } = require('./systemLogStore'), { getAppDataValue, setAppDataValueIfMissing, withLockedAppDataValue } = require('./appData');
   const log = (targetObject, description, status) => insertSystemLog({ username: actor?.username || 'system', fullName: actor?.name || 'Hệ thống', ipAddress: '', module: 'HR', actionType: 'ADOPT_ACCOUNT_DATA', targetObject, description: description.slice(0, 900), status }).catch(e => console.error('Lỗi ghi nhật ký hệ thống (chuyển mã tạm):', e.message));
+  let steps = moves;
   try {
-    const moved = await moveCodes(moves);
-    for (const m of moved) log(m.to, `Chuyển công, phép, làm thêm, KPI đã nhập khi chưa có hồ sơ từ mã tạm "${m.from}" sang mã "${m.to}"`, 'SUCCESS');
-    return moved;
+    // Tài khoản vừa liên kết sang mã khác: việc cũ còn chờ của đúng mã tạm này không còn đúng nữa.
+    const from = new Set(moves.map(m => m.from)), stale = (g) => { const l = g.moves || g.steps; return l.length === 1 && from.has(l[0].from); };
+    if (((await getAppDataValue(PENDING_KEY)) || []).some(stale)) await withLockedAppDataValue(PENDING_KEY, (cur) => (cur || []).filter(g => !stale(g)));
+    const plan = await planMoves(moves); steps = plan.steps; await runSteps(steps);
+    for (const m of plan.moved) log(m.to, `Chuyển công, phép, làm thêm, KPI đã nhập khi chưa có hồ sơ từ mã tạm "${m.from}" sang mã "${m.to}"`, 'SUCCESS');
+    return plan.moved;
   } catch (err) {
     console.error('⛔ Chuyển dữ liệu sang mã nhân viên thật bị lỗi, sẽ tự thử lại:', err.stack || err.message);
-    if (actor) log(moves.map(m => m.to).join(', ').slice(0, 200), `Chưa chuyển xong dữ liệu công, phép, KPI từ mã tạm sang mã thật: ${err.message}. Hệ thống tự thử lại 10 phút một lần`, 'FAILURE');
-    try { await setAppDataValueIfMissing(PENDING_KEY, []); await withLockedAppDataValue(PENDING_KEY, (cur) => [...(cur || []), ...moves.filter(m => !(cur || []).some(x => sameMove(x, m)))]); } catch (e) { console.error('⛔ Không ghi được việc chuyển mã còn dở:', e.message); }
+    log(moves.map(m => m.to).join(', ').slice(0, 200), `Chưa chuyển xong dữ liệu công, phép, KPI từ mã tạm sang mã thật: ${err.message}. Hệ thống tự thử lại 10 phút một lần`, 'FAILURE');
+    const group = { id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, ...(err.left ? { steps: err.left } : { moves, steps: [] }) }; // chưa kịp lập kế hoạch thì giữ cả nhóm để lập lại
+    try { await setAppDataValueIfMissing(PENDING_KEY, []); await withLockedAppDataValue(PENDING_KEY, (cur) => [...(cur || []), group]); } catch (e) { console.error('⛔ Không ghi được việc chuyển mã còn dở:', JSON.stringify(group), e.message); }
     return [];
   }
 }
@@ -97,14 +109,19 @@ async function retryMoves() {
     if (!left.length) return 0;
     return await withAppLock('account_moves_retry', async () => {
       let done = 0;
-      for (const m of (await getAppDataValue(PENDING_KEY)) || []) {
-        try { await moveCodes([m]); await withLockedAppDataValue(PENDING_KEY, (cur) => (cur || []).filter(x => !sameMove(x, m))); done++; } catch (err) { console.error(`⛔ Chuyển dữ liệu mã "${m.from}" sang "${m.to}" chưa được, sẽ thử lại —`, err.message); }
+      for (const g of (await getAppDataValue(PENDING_KEY)) || []) {
+        const keep = (next) => withLockedAppDataValue(PENDING_KEY, (cur) => (cur || []).flatMap(x => (x.id !== g.id ? [x] : next ? [next] : [])));
+        try {
+          const real = await isReal(), steps = (g.moves ? (await planMoves(g.moves)).steps : g.steps).filter(m => !real.has(m.from));
+          if (g.moves) await keep({ id: g.id, steps }); // chốt mã trung gian trước khi chạy
+          await runSteps(steps); await keep(null); done++;
+        } catch (err) { if (err.left) await keep({ id: g.id, steps: err.left }); console.error('⛔ Chuyển dữ liệu mã tạm chưa được, sẽ thử lại —', err.message); }
       }
       return done;
     });
   } catch (err) { console.error('⛔ Chuyển dữ liệu mã tạm:', err.message); return 0; } finally { retrying = false; }
 }
 // Xoá tài khoản: cất dữ liệu của mã tạm sang tên khác, để người mới trùng tên đăng nhập không thấy dữ liệu người cũ.
-const archiveMove = (username, day) => ({ from: taggedCode(username), to: `${taggedCode(username).slice(0, 38)}#${day}` });
+const archiveMove = (username, stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`) => ({ from: taggedCode(username), to: `${taggedCode(username).slice(0, 34)}#${stamp}` });
 
 module.exports = { PENDING_KEY, accountCode, taggedCode, withAccounts, hasClockCode, pairsFor, archiveMove, moveCodes, adoptAccounts, retryMoves };

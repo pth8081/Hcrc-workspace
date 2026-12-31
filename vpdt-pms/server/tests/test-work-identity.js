@@ -73,7 +73,23 @@ const test = async (n, fn) => {
   });
   await test('Hai người đổi tên đăng nhập cho nhau thì dữ liệu không lẫn; xoá tài khoản thì người mới trùng tên không thấy dữ liệu cũ', async () => {
     table.rows = [{ id: 1, employeeCode: 'TK-a', workDate: '2027-03-05' }, { id: 2, employeeCode: 'TK-b', workDate: '2027-03-05' }]; col.leaveRequests = [{ id: 1, employeeCode: 'TK-a' }, { id: 2, employeeCode: 'TK-b' }]; await W.moveCodes([{ from: 'TK-a', to: 'TK-b' }, { from: 'TK-b', to: 'TK-a' }]); eq(table.rows.map(r => r.employeeCode).join(), 'TK-b,TK-a'); eq(col.leaveRequests.map(r => r.employeeCode).join(), 'TK-b,TK-a');
-    const m = W.archiveMove('a', '20270315'); eq(m.to, 'TK-a#20270315'); await W.moveCodes([m]); eq(table.rows.map(r => r.employeeCode).join(), 'TK-b,TK-a#20270315');
+    const m = W.archiveMove('a', '20270315'), long = 'x'.repeat(45); eq(m.to, 'TK-a#20270315'); assert.notStrictEqual(W.archiveMove(`${long}1`).to, W.archiveMove(`${long}2`).to); assert(W.archiveMove(long).to.length <= 50); await W.moveCodes([m]); eq(table.rows.map(r => r.employeeCode).join(), 'TK-b,TK-a#20270315');
+  });
+  await test('Đổi tên cho nhau hoặc nối tiếp mà lỗi ở bất kỳ lần ghi nào: tự thử lại xong thì dữ liệu ai vẫn của người đó, không sót mã trung gian', async () => {
+    const R = store.renameFieldValueInCollection, err = console.error, ot = require('../lib/overtimeStore'), O = ot.renameOvertimeEmployee, K = require('../lib/kpiReviewStore'), KR = K.renameReviewEmployee; console.error = () => {};
+    const chains = [[{ from: 'TK-a', to: 'TK-b' }, { from: 'TK-b', to: 'TK-a' }], [{ from: 'TK-a', to: 'TK-b' }, { from: 'TK-b', to: 'TK-c' }]]; let cases = 0;
+    try {
+      for (const moves of chains) for (let at = 1; at < 60; at++) {
+        let n = 0; const trip = () => { if (++n === at || n === at + 3) throw new Error('mất kết nối'); }; delete appData[W.PENDING_KEY]; // lỗi hai lần, lượt thử lại đầu cũng có thể lỗi
+        const seed = (o) => ['TK-a', 'TK-b'].map((c, i) => ({ id: i + 1, employeeCode: c, own: c, ...o })); col.leaveRequests = seed(); col.leaveBalances = seed({ year: 2027 }); col.attendanceRecords = seed({ workDate: '2027-03-03' }); col.shiftRoster = seed({ workDate: '2027-03-03' }); table.rows = seed({ workDate: '2027-03-05' }); kpi.reviews = seed({ month: '2027-02' });
+        store.renameFieldValueInCollection = async (...a) => { trip(); return R(...a); }; ot.renameOvertimeEmployee = async (...a) => { trip(); return O(...a); }; K.renameReviewEmployee = async (...a) => { trip(); return KR(...a); };
+        await W.adoptAccounts(moves, by.hr); for (let k = 0; k < 4; k++) await W.retryMoves(); const want = Object.fromEntries(moves.map(m => [m.from, m.to]));
+        for (const [name, rows] of Object.entries({ don: col.leaveRequests, quy: col.leaveBalances, cong: col.attendanceRecords, ca: col.shiftRoster, ot: table.rows, kpi: kpi.reviews })) for (const r of rows) eq(r.employeeCode, want[r.own], `${name} của ${r.own}, lỗi ở lần ghi ${at}`);
+        eq((appData[W.PENDING_KEY] || []).length, 0); cases++; if (n < at) break;
+      }
+    } finally { store.renameFieldValueInCollection = R; ot.renameOvertimeEmployee = O; K.renameReviewEmployee = KR; console.error = err; }
+    assert(cases > 40, `mới thử ${cases} ca`);
+    appData[W.PENDING_KEY] = [{ id: 'cu', steps: [{ from: 'TK-a', to: 'BL2' }] }]; await W.adoptAccounts([{ from: 'TK-a', to: 'BL700' }], by.hr); eq(appData[W.PENDING_KEY].length, 0, 'liên kết sang mã khác thì bỏ việc cũ');
   });
   await test('Mã tạm TK- không có trên máy chấm công: danh sách chung không ghi vắng oan; màn của chính mình vẫn giải trình được; tài khoản admin gốc không tính là nhân viên', async () => {
     const B = require('../routes/attendanceBoard'), people = await B.loadPeople({ allUsers: users }), of = (u) => people.profiles.find(p => p.username === u); eq(B.toEmployee(of('tuan'), people).active, false); eq(B.toEmployee(of('tuan'), people, true).active, true); eq(B.toEmployee(of('bl533'), people).active, true); eq(B.toEmployee(of('ql'), people).active, true, 'người đã liên kết giữ nguyên');
