@@ -414,12 +414,13 @@ function computeEmployeePayslip(employeeCode, period, appData, rateConfig) {
     false);
 
   let ot150 = 0, ot200 = 0, ot300 = 0;
+  const otLineText = (x) => `${x.hours.toLocaleString('vi-VN')} giờ × ${x.rate.toLocaleString('vi-VN')}${x.rate < x.base ? ` (hệ số ${x.base.toLocaleString('vi-VN')}, phần còn lại đã cộng nghỉ bù)` : ''}`;
   // Đơn làm thêm Nhân Sự đã chốt "Tính lương" cho kỳ này (routes/overtime.js), hệ số đã ghi trên đơn lúc chốt.
   const allOt = (appData.overtimeRequests || []).filter(r => r.employeeCode === employeeCode), otRequests = allOt.filter(r => !overtime.isHolidayShift(r));
   const otNotes = { 150: [], 200: [], 300: [] };
   for (const line of overtime.payLines(otRequests, hourlyRate)) {
-    if (line.rate >= 3) ot300 += line.amount; else if (line.rate >= 2) ot200 += line.amount; else ot150 += line.amount;
-    otNotes[line.rate >= 3 ? 300 : line.rate >= 2 ? 200 : 150].push(`${line.hours.toLocaleString('vi-VN')} giờ × ${line.rate.toLocaleString('vi-VN')}`);
+    if (line.base >= 3) ot300 += line.amount; else if (line.base >= 2) ot200 += line.amount; else ot150 += line.amount;
+    otNotes[line.base >= 3 ? 300 : line.base >= 2 ? 200 : 150].push(otLineText(line));
   }
   for (const r of records) {
     if (r.recordType !== 'OVERTIME' || !r.hoursWorked) continue;
@@ -435,7 +436,7 @@ function computeEmployeePayslip(employeeCode, period, appData, rateConfig) {
 
   // Ca ngày lễ ở siêu thị (v33.16): theo đơn Nhân Sự đã chốt Tính Lương, hệ số khai ở Hệ Số Làm Thêm, trả thêm ngoài lương tháng.
   const shiftLines = overtime.payLines(allOt.filter(overtime.isHolidayShift), hourlyRate);
-  addDetail(details, 'HOLIDAY_SHIFT', shiftLines.reduce((sum, x) => sum + x.amount, 0), `Ca ngày lễ: ${shiftLines.map(x => `${x.hours.toLocaleString('vi-VN')} giờ × ${x.rate.toLocaleString('vi-VN')}`).join(', ')}, ngoài lương tháng`, false);
+  addDetail(details, 'HOLIDAY_SHIFT', shiftLines.reduce((sum, x) => sum + x.amount, 0), `Ca ngày lễ: ${shiftLines.map(otLineText).join(', ')}, ngoài lương tháng`, false);
 
   if (unpaidDays + bhxhDays > 0) {
     const off = [[unpaidDays, 'ngày nghỉ không lương'], [bhxhDays, 'ngày nghỉ hưởng BHXH']].filter(([n]) => n > 0).map(([n, t]) => `${n.toLocaleString('vi-VN')} ${t}`).join(' + ');

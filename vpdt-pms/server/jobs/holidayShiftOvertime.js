@@ -36,7 +36,7 @@ async function addHolidayShifts(now = new Date()) {
       const user = (users || []).find(u => u.username === profile.username);
       await withAppLock(`overtime:${r.employeeCode}`, async () => { // nhiều tiến trình cùng chạy: đọc lại trong khoá
         if ((await have([r.employeeCode])).has(key)) return;
-        await insertOvertime({ kind: 'HOLIDAY_SHIFT', workDate: r.workDate, startTime: clock(shift.startMin), endTime: clock(shift.endMin), breakMinutes: 0, wish: null, content: `Làm ca ngày lễ: ${shift.label}`, employeeCode: r.employeeCode, dept: user?.dept || r.storeCode || '', status: 'APPROVED', creator: 'system', creatorName: 'Hệ thống', createdAt: attendance.nowVN() });
+        await insertOvertime({ kind: 'HOLIDAY_SHIFT', workDate: r.workDate, startTime: clock(shift.startMin), endTime: clock(shift.endMin), breakMinutes: 0, content: `Làm ca ngày lễ: ${shift.label}`, employeeCode: r.employeeCode, dept: user?.dept || r.storeCode || '', status: 'APPROVED', creator: 'system', creatorName: 'Hệ thống', createdAt: attendance.nowVN() });
         added++;
       });
     }

@@ -132,21 +132,21 @@ router.post('/preview', selfOnly, wrap('/preview', async (req, res) => {
   const appData = { users: req.allUsers, employeeProfiles: profiles, hrProcesses, shiftRoster, attendanceHoConfig, shiftTemplates, publicHolidays: rules.publicHolidays, leavePolicy: rules.policy, [leaveTypes.CONFIG_KEY]: saved };
   const v = attendance.assertValidLeaveRequest(req.body, appData, attendance.resolveWorkModelForEmployeeCode(me.employeeCode, appData)), amount = v.unit === 'DAY' ? `${comma(v.daysCount)} ngày` : `${comma(v.hours)} giờ`;
   const allLeaves = await getAllForCollection('leaveRequests'); attendance.assertNoLeaveOverlap(allLeaves, me.employeeCode, v);
-  let tone = 'ok', text;
+  let tone = 'ok', text, sources = null;
   if (v.leaveType === 'ANNUAL') {
     const year = Number(v.fromDate.slice(0, 4)), balance = (await getAllForCollection('leaveBalances')).find(b => b.employeeCode === me.employeeCode && b.year === year);
     if (!balance) throw new HttpError(400, `Bạn chưa có quỹ phép năm ${year}, vui lòng liên hệ Nhân Sự`);
     const available = leave.assertCanRequest(balance, allLeaves, v, { ...rules, today: today() });
     text = `${v.unit === 'HOUR' ? `${amount}, trừ` : 'Trừ'} ${comma(v.daysCount)} ngày phép. Còn lại ${comma(available - v.daysCount)} ngày.`;
   } else if (v.leaveType === 'COMP') {
-    const { credits, debits } = await compOf(me, allLeaves), now = overtime.compBalance(credits, debits, today()), after = overtime.compBalance(credits, [...debits, { id: Infinity, day: v.fromDate, until: v.toDate, hours: v.compHours }], today());
+    const { credits, debits } = await compOf(me, allLeaves), debit = { id: Infinity, day: v.fromDate, until: v.toDate, hours: v.compHours }, now = overtime.compBalance(credits, debits, today()), after = overtime.compBalance(credits, [...debits, debit], today());
     if (after.shortfall > now.shortfall) throw new HttpError(400, `Quỹ nghỉ bù không đủ: cần ${comma(v.compHours)} giờ, còn ${comma(now.left)} giờ`);
-    text = `Trừ ${comma(v.compHours)} giờ nghỉ bù. Còn lại ${comma(now.left - v.compHours)} giờ.`;
+    text = `Trừ ${comma(v.compHours)} giờ nghỉ bù. Còn lại ${comma(overtime.round2(now.left - v.compHours))} giờ.`; sources = overtime.compPlan(credits, debits, debit);
   } else {
     tone = { COMPANY: 'ok', NONE: 'warn', BHXH: 'info' }[v.pay];
     text = `${amount}, ${{ COMPANY: 'hưởng nguyên lương', NONE: 'không hưởng lương', BHXH: 'BHXH chi trả' }[v.pay]}. Không trừ phép năm.`;
   }
-  res.json({ tone, text, unit: v.unit, daysCount: v.daysCount, startTime: v.startTime || null, endTime: v.endTime || null });
+  res.json({ tone, text, unit: v.unit, daysCount: v.daysCount, startTime: v.startTime || null, endTime: v.endTime || null, sources });
 }));
 // Bổ sung giấy tờ sau khi nộp: chỉ đơn của chính mình, còn chờ hoặc đã duyệt.
 router.post('/leaves/:id/files', selfOnly, wrap('/leaves/files', async (req, res) => {
@@ -184,6 +184,7 @@ function withUpcoming(l, own, year) {
   const upcoming = leave.round1(own.filter(x => x.leaveType === 'ANNUAL' && x.status === 'APPROVED' && Number(String(x.fromDate).slice(0, 4)) === year && x.fromDate > today()).reduce((s, x) => s + (Number(x.daysCount) || 0), 0));
   return { ...l, upcoming, taken: leave.round1(Math.max(0, l.used - upcoming)) };
 }
+const COMP_BUCKETS = ['thisMonth', 'nextMonth', 'stocktake', 'other']; // giờ nghỉ bù còn lại theo hạn (lib/overtime.js bucketsOf)
 async function buildReport(req) {
   const day = String(req.query.day || today());
   if (!isDay(day)) throw new HttpError(400, 'Ngày không hợp lệ');
@@ -192,24 +193,25 @@ async function buildReport(req) {
   const balOf = new Map(balances.filter(b => b.year === year).map(b => [b.employeeCode, b])), leavesOf = byPerson(leaves), creditOf = byPerson(credits), quotasOf = byPerson(balances);
   let rows = scope.staff.map(e => {
     const b = balOf.get(e.code), own = leavesOf.get(e.code) || [], comp = overtime.compBalance(overtime.creditsOf(creditOf.get(e.code) || [], overtime.openingOf(quotasOf.get(e.code), e.code)), overtime.debitsOf(own), today());
-    return { code: e.code, name: e.name, dept: e.dept, balanceId: b?.id || null, leave: b ? withUpcoming(leave.summarize(b, own, { ...rules, day, today: today() }), own, year) : null, comp: { credited: comp.credited, used: comp.used, left: comp.left, expired: comp.expired } };
+    return { code: e.code, name: e.name, dept: e.dept, balanceId: b?.id || null, leave: b ? withUpcoming(leave.summarize(b, own, { ...rules, day, today: today() }), own, year) : null, comp: { credited: comp.credited, used: comp.used, left: comp.left, expired: comp.expired, ...comp.buckets } };
   });
   if (STATUS[req.query.status]) rows = rows.filter(STATUS[req.query.status]);
   rows.sort((a, b) => a.dept.localeCompare(b.dept, 'vi') || a.code.localeCompare(b.code));
   const add = (list) => {
     const sum = (f) => leave.round1(list.reduce((s, r) => s + (f(r) || 0), 0)), l = (k) => sum(r => r.leave?.[k]);
-    return { people: list.length, entitled: leave.round1(l('total') + l('carry')), used: l('used'), taken: l('taken'), upcoming: l('upcoming'), pending: l('pending'), available: l('available'), yearLeft: l('yearLeft'), compCredited: sum(r => r.comp.credited), compUsed: sum(r => r.comp.used), compLeft: sum(r => r.comp.left) };
+    return { people: list.length, entitled: leave.round1(l('total') + l('carry')), used: l('used'), taken: l('taken'), upcoming: l('upcoming'), pending: l('pending'), available: l('available'), yearLeft: l('yearLeft'), compCredited: sum(r => r.comp.credited), compUsed: sum(r => r.comp.used), compLeft: sum(r => r.comp.left), ...Object.fromEntries(COMP_BUCKETS.map(k => [k, sum(r => r.comp[k])])) };
   };
   const units = [...rows.reduce((m, r) => m.set(r.dept, [...(m.get(r.dept) || []), r]), new Map())].map(([dept, list]) => ({ dept, ...add(list) }));
   return { day, year, rows, units, summary: add(rows), depts: scope.depts, companyWide: scope.all, dept: scope.all ? '' : req.freshUser.dept, hoursPerDay: Number(hoConfig?.standardHoursPerDay) || 8, carryUntilMonth: rules.policy.carryUntilMonth };
 }
-const REPORT_COLUMNS = [['Mã NV', 'code'], ['Họ Tên', 'name', 28], ['Đơn Vị', 'dept', 28], ['Phép Năm', 'base'], ['Thâm Niên', 'senior'], ['Cộng Thêm', 'extra'], ['Năm Trước Chuyển', 'carry', 18], ['Năm Trước Còn Dùng Được', 'carryLeft', 24], ['Đã Nghỉ', 'taken'], ['Trong Đó Trước Phần Mềm', 'prior', 24], ['Đã Duyệt, Chưa Tới Ngày', 'upcoming', 22], ['Chờ Duyệt', 'pending'], ['Còn Được Đăng Ký', 'available', 18], ['Còn Cả Năm', 'yearLeft'], ['Nghỉ Bù Được Cộng (giờ)', 'credited', 22], ['Nghỉ Bù Đã Đăng Ký (giờ)', 'compUsed', 24], ['Nghỉ Bù Còn Lại (giờ)', 'compLeft', 22], ['Nghỉ Bù Hết Hạn (giờ)', 'compExpired', 22]];
-const UNIT_COLUMNS = [['Đơn Vị', 'dept', 30], ['Số Người', 'people'], ['Phép Cả Năm + Chuyển', 'entitled', 22], ['Đã Nghỉ', 'taken'], ['Đã Duyệt, Chưa Tới Ngày', 'upcoming', 22], ['Chờ Duyệt', 'pending'], ['Còn Được Đăng Ký', 'available', 18], ['Còn Cả Năm', 'yearLeft'], ['Nghỉ Bù Đã Đăng Ký (giờ)', 'compUsed', 24], ['Nghỉ Bù Còn Lại (giờ)', 'compLeft', 22]];
+const COMP_DUE_COLUMNS = [['Còn Hạn Trong Tháng Này (giờ)', 'thisMonth', 28], ['Còn Hạn Đến Tháng Sau (giờ)', 'nextMonth', 28], ['Còn Hạn Đến Tháng 3 Năm Sau, Kiểm Kê (giờ)', 'stocktake', 40], ['Còn Hạn Khác (giờ)', 'other', 20]];
+const REPORT_COLUMNS = [['Mã NV', 'code'], ['Họ Tên', 'name', 28], ['Đơn Vị', 'dept', 28], ['Phép Năm', 'base'], ['Thâm Niên', 'senior'], ['Cộng Thêm', 'extra'], ['Năm Trước Chuyển', 'carry', 18], ['Năm Trước Còn Dùng Được', 'carryLeft', 24], ['Đã Nghỉ', 'taken'], ['Trong Đó Trước Phần Mềm', 'prior', 24], ['Đã Duyệt, Chưa Tới Ngày', 'upcoming', 22], ['Chờ Duyệt', 'pending'], ['Còn Được Đăng Ký', 'available', 18], ['Còn Cả Năm', 'yearLeft'], ['Nghỉ Bù Được Cộng (giờ)', 'credited', 22], ['Nghỉ Bù Đã Đăng Ký (giờ)', 'compUsed', 24], ['Nghỉ Bù Còn Lại (giờ)', 'compLeft', 22], ...COMP_DUE_COLUMNS, ['Nghỉ Bù Hết Hạn (giờ)', 'compExpired', 22]];
+const UNIT_COLUMNS = [['Đơn Vị', 'dept', 30], ['Số Người', 'people'], ['Phép Cả Năm + Chuyển', 'entitled', 22], ['Đã Nghỉ', 'taken'], ['Đã Duyệt, Chưa Tới Ngày', 'upcoming', 22], ['Chờ Duyệt', 'pending'], ['Còn Được Đăng Ký', 'available', 18], ['Còn Cả Năm', 'yearLeft'], ['Nghỉ Bù Đã Đăng Ký (giờ)', 'compUsed', 24], ['Nghỉ Bù Còn Lại (giờ)', 'compLeft', 22], ...COMP_DUE_COLUMNS];
 router.get('/report', reportOnly, exportLimiter, wrap('/report', async (req, res) => {
   const d = await buildReport(req);
   if (req.query.format !== 'xlsx') return res.json(d);
   await sendXlsx(res, `BaoCaoPhep_${d.day}`, [
-    { sheetName: 'TongHop', columns: REPORT_COLUMNS, rows: d.rows.map(r => ({ code: r.code, name: r.name, dept: r.dept, ...(r.leave || { base: 'Chưa có quỹ' }), credited: r.comp.credited, compUsed: r.comp.used, compLeft: r.comp.left, compExpired: r.comp.expired })) },
+    { sheetName: 'TongHop', columns: REPORT_COLUMNS, rows: d.rows.map(r => ({ code: r.code, name: r.name, dept: r.dept, ...(r.leave || { base: 'Chưa có quỹ' }), credited: r.comp.credited, compUsed: r.comp.used, compLeft: r.comp.left, ...Object.fromEntries(COMP_BUCKETS.map(k => [k, r.comp[k]])), compExpired: r.comp.expired })) },
     { sheetName: 'TheoDonVi', columns: UNIT_COLUMNS, rows: [...d.units, { ...d.summary, dept: 'Tổng cộng' }] }
   ]);
 }));
@@ -348,7 +350,7 @@ router.get('/template', manageOnly, wrap('/template', async (req, res) => {
   await wb.xlsx.write(res); res.end();
 }));
 // Ngày khai và hạn dùng của giờ nghỉ bù còn tồn khai lần đầu.
-async function compStamp() { const day = today(), months = overtime.resolveConfig(await getAppDataValue('overtimeConfig')).compMonths; return { day, expiresOn: months > 0 ? overtime.addMonths(day, months) : null }; }
+async function compStamp() { const day = today(); return { day, expiresOn: overtime.compExpiry(day, overtime.resolveConfig(await getAppDataValue('overtimeConfig')), day) }; }
 router.post('/parse', manageOnly, uploadRateLimiter, async (req, res) => {
   const label = 'POST /api/annual-leave/parse', file = await receiveUpload(req, res, label);
   if (!file) return;

@@ -17,7 +17,7 @@ async function queryOvertime({ from, to, employeeCodes, statuses, settlement, pa
   const req = (await getPool()).request(), where = [];
   if (from) { req.input('from', sql.NVarChar(10), from); where.push('WorkDate >= CONVERT(date, @from, 23)'); }
   if (to) { req.input('to', sql.NVarChar(10), to); where.push('WorkDate <= CONVERT(date, @to, 23)'); }
-  if (settlement) { req.input('settlement', sql.NVarChar(10), settlement); where.push('Settlement = @settlement'); }
+  if (settlement) { req.input('settlement', sql.NVarChar(10), settlement); where.push(['PAY', 'COMP'].includes(settlement) ? "Settlement IN (@settlement, 'SPLIT')" : 'Settlement = @settlement'); } // SPLIT (v33.89) vừa vào lương vừa vào nghỉ bù
   if (payMonth) { req.input('payMonth', sql.NVarChar(7), payMonth); where.push('PayMonth = @payMonth'); }
   if (statuses) where.push(`Status IN (${statuses.map((s, i) => { req.input(`s${i}`, sql.NVarChar(20), s); return `@s${i}`; }).join(',')})`);
   if (codes && codes.length <= MAX_CODES) where.push(`EmployeeCode IN (${codes.map((c, i) => { req.input(`c${i}`, sql.NVarChar(50), c); return `@c${i}`; }).join(',')})`);

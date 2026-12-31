@@ -126,7 +126,7 @@ function findCompletedOffboardingForProfile(profile, hrProcesses) {
 function assertNoSettledOvertime(requests, employeeCode, workDate) {
   const { worksOn } = require('./overtime');
   const hit = (requests || []).find(r => r.employeeCode === employeeCode && r.status === 'SETTLED' && worksOn(r, workDate));
-  if (hit) throw new HttpError(409, `Ngày này đã chốt đơn làm thêm ${hit.startTime} – ${hit.endTime} (${hit.settlement === 'PAY' ? 'tính lương' : 'nghỉ bù'}). Ghi thêm "Tăng ca" sẽ tính hai lần, hãy mở lại đơn đó trước`);
+  if (hit) throw new HttpError(409, `Ngày này đã chốt đơn làm thêm ${hit.startTime} – ${hit.endTime} (${{ PAY: 'tính lương', SPLIT: 'tính lương và nghỉ bù', LEAVE: 'cộng phép' }[hit.settlement] || 'nghỉ bù'}). Ghi thêm "Tăng ca" sẽ tính hai lần, hãy mở lại đơn đó trước`);
 }
 function isHolidayDate(dateStr, publicHolidays) {
   return (publicHolidays || []).some(h => h.date === dateStr);

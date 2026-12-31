@@ -155,9 +155,9 @@ const avail = (b, l, day, o) => al.summarize(b, l, { ...ctx(o), day }).available
   });
   await test('v33.47: up hai cột mới, ghi lịch sử, up lại không cộng dồn, ô trống giữ nguyên, ghi 0 thì xoá', async () => {
     col.leaveBalances = [bal({ usedDays: 1 }), bal({ id: 2, employeeCode: 'BL2' })]; const { d, r } = await up([['BL1', '', '', '', '', '', 2, 16, 'Trước phần mềm'], ['BL2', '', '', '', '', '', '0,5', '7,5']]);
-    assert.deepStrictEqual([d.errors, r.changed, r.skipped], [[], 2, []]); const q = quota('BL1'); assert.deepStrictEqual([q.totalDays, q.usedDays, q.priorUsed, q.compOpening], [12, 1, 2, { hours: 16, day: '2027-03-15', expiresOn: '2027-06-15' }]); assert.deepStrictEqual([quota('BL2').priorUsed, quota('BL2').compOpening.hours], [0.5, 7.5]); assert.strictEqual(q.changes.length, 1);
+    assert.deepStrictEqual([d.errors, r.changed, r.skipped], [[], 2, []]); const q = quota('BL1'); assert.deepStrictEqual([q.totalDays, q.usedDays, q.priorUsed, q.compOpening], [12, 1, 2, { hours: 16, day: '2027-03-15', expiresOn: '2027-04-30' }]); assert.deepStrictEqual([quota('BL2').priorUsed, quota('BL2').compOpening.hours], [0.5, 7.5]); assert.strictEqual(q.changes.length, 1);
     const same = await up([['BL1', '', '', '', '', '', 2, 16]]); assert.deepStrictEqual([same.d.changes.length, same.d.same], [0, 1]);
-    const real = NOW; try { NOW = new RealDate(2027, 3, 20, 10, 0).getTime(); assert.strictEqual((await up([['BL1', '', '', '', '', '', '', 12]])).r.changed, 1); } finally { NOW = real; } assert.deepStrictEqual([quota('BL1').priorUsed, quota('BL1').compOpening], [2, { hours: 12, day: '2027-03-15', expiresOn: '2027-06-15' }], 'giữ hạn cũ');
+    const real = NOW; try { NOW = new RealDate(2027, 3, 20, 10, 0).getTime(); assert.strictEqual((await up([['BL1', '', '', '', '', '', '', 12]])).r.changed, 1); } finally { NOW = real; } assert.deepStrictEqual([quota('BL1').priorUsed, quota('BL1').compOpening], [2, { hours: 12, day: '2027-03-15', expiresOn: '2027-04-30' }], 'giữ hạn cũ');
     assert.strictEqual((await up([['BL1', '', '', '', '', '', 0, 0]])).r.changed, 1); assert.deepStrictEqual([quota('BL1').priorUsed, 'compOpening' in quota('BL1')], [0, false]);
   });
   await test('v33.47: không hết hạn khi cấu hình 0 tháng; giới hạn từng cột; mẫu cũ vẫn nhận; mẫu tải về up lại được', async () => {

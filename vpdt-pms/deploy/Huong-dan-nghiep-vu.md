@@ -15836,6 +15836,22 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.89 — Nghỉ bù theo tháng gối, làm thêm kiểm kê, chốt Lương + Nghỉ bù
+
+- **Hạn nghỉ bù của làm thêm thường**: tính theo tháng, gồm cả tháng làm thêm. Khai 2 tháng thì làm ngày 03/01 hay 30/01/2027 đều dùng đến hết 28/02/2027. Trước đây cộng tròn số tháng từ ngày làm. Mặc định đổi từ 3 thành 2 tháng; nơi đã lưu cấu hình thì giữ số đã lưu, Nhân Sự kiểm lại ở Cấu Hình → 📐 Hệ Số Làm Thêm.
+- **Làm thêm kiểm kê**: loại mới trên đơn làm thêm. Giờ nghỉ bù dùng đến hết tháng 3 năm sau (năm sau của năm làm thêm), đổi được tháng. Nhân viên chọn khi đăng ký, Nhân Sự sửa được lúc chốt.
+- **Chốt quá muộn, đã qua hạn**: hạn tính lại từ ngày chốt như làm thêm thường để nhân viên không mất giờ. Giờ đã cộng từ trước giữ nguyên hạn cũ.
+- **Bỏ ô Mong Muốn** trên đơn làm thêm, chỉ còn Lý Do Làm Thêm.
+- **Chốt Lương + Nghỉ bù** (mặc định mới): phần hệ số 1 vào lương, phần hệ số còn lại cộng quỹ nghỉ bù theo giờ.
+  - Ngày lễ ×3, 8 giờ: lương 8 giờ, nghỉ bù 16 giờ. Buổi đêm ×2, 4 giờ: lương 4, nghỉ bù 4. Sau giờ làm ×1,5, 4 giờ: lương 4, nghỉ bù 2.
+  - Áp dụng cả ca ngày lễ ở siêu thị. Nhân viên đã nghỉ việc mặc định Chỉ tính lương.
+  - Nhân Sự đổi cách chốt cho từng đơn hoặc nhiều đơn đã tick: Lương + Nghỉ bù, Chỉ tính lương, Chỉ nghỉ bù, Cộng phép.
+  - Phiếu lương ghi rõ "hệ số 3, phần còn lại đã cộng nghỉ bù". Mở lại đơn thì thu hồi cả hai phần.
+  - **Nhân Sự hoặc pháp chế cần xác nhận** cách trả này với quy định tiền làm thêm của Bộ luật Lao động trước khi áp dụng. Muốn trả đủ bằng tiền thì đặt Cách Chốt Mặc Định là Chỉ tính lương.
+- **Đăng ký nghỉ bù**: có bảng ghi đơn lấy từ lần làm thêm nào, phần hết hạn sớm nhất lấy trước.
+- **Quỹ Nghỉ Bù**: số còn lại chia theo hạn trong tháng này, hạn đến tháng sau, hạn đến tháng 3 (kiểm kê); hạn khác hoặc không hạn nằm ở cột riêng. Có dòng tổng và Xuất Excel. Báo Cáo Công & Phép và file Excel có cùng các cột này.
+- **Triển khai**: copy code, `pm2 restart`. Không cần chạy `sql/schema.sql`, không sửa `.env`. Không quay lại bản cũ khi đã có đơn chốt Lương + Nghỉ bù, vì bản cũ không đọc được cách chốt này.
+
 ## v33.88 — Đào Tạo: không đạt bài test thì làm lại được đến khi đạt
 
 - **Học viên:** Đào Tạo → Đăng Ký Của Tôi, lớp có kết quả Không đạt hiện nút **Làm Lại Bài Test**. Bấm là làm ngay, không phải xem lại tài liệu, không giới hạn số lần. Đạt rồi thì hết nút. Danh sách Lớp Học cũng có nút này.
