@@ -65,5 +65,19 @@ const test = async (n, fn) => {
     appData.employeeProfiles.push({ employeeCode: 'BL801', username: null, status: 'ACTIVE' }); col.leaveRequests = [{ id: 1, employeeCode: 'TK-tuan' }]; const real = store.renameFieldValueInCollection, err = console.error; store.renameFieldValueInCollection = async () => { throw new Error('mất kết nối'); }; console.error = () => {};
     try { await must('hr', 'POST', '/hr-profile/by-code/BL801/link-account', { username: 'tuan' }); } finally { store.renameFieldValueInCollection = real; console.error = err; } assert(w.logs.some(l => l.actionType === 'ADOPT_ACCOUNT_DATA' && l.status === 'FAILURE')); eq(appData.employeeProfiles.at(-1).username, 'tuan');
   });
+  await test('Lỗi giữa chừng thì tự chạy lại tới khi xong; hai mã nguồn cùng có quỹ phép không tạo dòng trùng', async () => {
+    delete appData[W.PENDING_KEY]; const T = 'TK-tuan', real = store.renameFieldValueInCollection, err = console.error; col.leaveRequests = [{ id: 1, employeeCode: T }]; table.rows = [{ id: 1, employeeCode: T, workDate: '2027-03-05' }]; console.error = () => {};
+    store.renameFieldValueInCollection = async (c, ...a) => { if (c === 'leaveBalances') throw new Error('mất kết nối'); return real(c, ...a); }; await W.adoptAccounts([{ from: T, to: 'BL700' }], by.hr); eq(col.leaveRequests[0].employeeCode, 'BL700'); eq(table.rows[0].employeeCode, T, 'dở dang'); eq(appData[W.PENDING_KEY].length, 1); eq(await W.retryMoves(), 0); eq(appData[W.PENDING_KEY].length, 1, 'chưa được thì giữ lại');
+    store.renameFieldValueInCollection = real; console.error = err; eq(await W.retryMoves(), 1); eq(table.rows[0].employeeCode, 'BL700'); eq(appData[W.PENDING_KEY].length, 0); eq(await W.retryMoves(), 0);
+    col.leaveBalances = [{ id: 1, employeeCode: 'BL533', year: 2027 }, { id: 2, employeeCode: 'TK-bl533', year: 2027 }]; await W.moveCodes(W.pairsFor('bl533', 'BL900')); eq(col.leaveBalances.filter(b => b.employeeCode === 'BL900').length, 1);
+  });
+  await test('Hai người đổi tên đăng nhập cho nhau thì dữ liệu không lẫn; xoá tài khoản thì người mới trùng tên không thấy dữ liệu cũ', async () => {
+    table.rows = [{ id: 1, employeeCode: 'TK-a', workDate: '2027-03-05' }, { id: 2, employeeCode: 'TK-b', workDate: '2027-03-05' }]; col.leaveRequests = [{ id: 1, employeeCode: 'TK-a' }, { id: 2, employeeCode: 'TK-b' }]; await W.moveCodes([{ from: 'TK-a', to: 'TK-b' }, { from: 'TK-b', to: 'TK-a' }]); eq(table.rows.map(r => r.employeeCode).join(), 'TK-b,TK-a'); eq(col.leaveRequests.map(r => r.employeeCode).join(), 'TK-b,TK-a');
+    const m = W.archiveMove('a', '20270315'); eq(m.to, 'TK-a#20270315'); await W.moveCodes([m]); eq(table.rows.map(r => r.employeeCode).join(), 'TK-b,TK-a#20270315');
+  });
+  await test('Mã tạm TK- không có trên máy chấm công: danh sách chung không ghi vắng oan; màn của chính mình vẫn giải trình được; tài khoản admin gốc không tính là nhân viên', async () => {
+    const B = require('../routes/attendanceBoard'), people = await B.loadPeople({ allUsers: users }), of = (u) => people.profiles.find(p => p.username === u); eq(B.toEmployee(of('tuan'), people).active, false); eq(B.toEmployee(of('tuan'), people, true).active, true); eq(B.toEmployee(of('bl533'), people).active, true); eq(B.toEmployee(of('ql'), people).active, true, 'người đã liên kết giữ nguyên');
+    eq(W.withAccounts([], [U('admin', { perms: { admin: true } })]).length, 0);
+  });
   server.close(); console.log(`==== ${ok}/${ok + bad} passed, ${bad} FAILED ====`); process.exit(bad ? 1 : 0);
 })();

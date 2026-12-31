@@ -15842,6 +15842,9 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 - **Mã nhân viên dùng tạm:** tên đăng nhập có dạng mã nhân viên (ví dụ bl533) thì dùng luôn mã đó (BL533), nên khớp được máy chấm công và file up phép. Tên đăng nhập khác thì mã tạm là `TK-` kèm tên đăng nhập.
 - **Đã có hồ sơ mang đúng mã đó mà chưa ai liên kết** thì hệ thống dùng luôn hồ sơ đó cho Công & Phép và KPI.
 - **Nhân Sự liên kết hồ sơ sau:** công, phép, làm thêm, giải trình, phiếu KPI đã nhập tự chuyển sang mã thật, có ghi Nhật Ký Hệ Thống. Trùng ngày công thì giữ giờ chấm của mã thật và mang phần giải trình sang; trùng quỹ phép cùng năm hoặc phiếu KPI cùng tháng thì giữ bản của mã thật.
+- **Chuyển chưa xong vì lỗi kết nối** thì hệ thống tự thử lại 10 phút một lần, không phải bấm lại.
+- **Mã tạm `TK-` không có trên máy chấm công:** danh sách chung và màn Vắng Không Đơn không ghi người này là vắng. Trong màn Của Tôi họ vẫn tự giải trình từng ngày được.
+- **Tài khoản dùng chung, không phải nhân viên** (quầy, kiosk) sẽ hiện trong danh sách công phép và KPI: tắt module Công & Phép và KPI của tài khoản đó là không hiện nữa. Tài khoản quản trị gốc `admin` tự động bỏ qua.
 - **Vẫn cần hồ sơ nhân sự** cho Lương, Hợp Đồng và quỹ phép năm tự tính. Chưa có quỹ phép thì đăng ký phép năm sẽ báo liên hệ Nhân Sự; Nhân Sự up phép theo mã tạm được. Các loại nghỉ khác không cần quỹ.
 - **Người có hồ sơ ghi Đã nghỉ việc** vẫn bị chặn như trước.
 - **Màn Điều Kiện Vào KPI** ghi rõ ai chưa có hồ sơ để Nhân Sự bổ sung, nhưng không chặn họ làm KPI. Nếu Nhân Sự đã cấu hình không đánh giá người thiếu ngày vào làm thì quy định đó vẫn áp dụng.

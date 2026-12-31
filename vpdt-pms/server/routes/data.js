@@ -20,7 +20,7 @@ const { assertApprovalGroupsSingleApproverCaps, assertApprovalGroupsMembersCanBe
 const { getAllForCollectionCached, getForCollectionByColumnCached, getForCollectionByDeptCached, getForCollectionByUsernameCached, MIGRATED_COLLECTIONS } = require('../lib/recordStore');
 const { flatWorkflowConfigToSteps, resolveItPriceDeptWorkflowConfig, assertDeptOrTierWorkflowMapShape, assertPlainObjectArrayShape, assertPlainObjectShape, assertPlainArrayShape, assertFormTemplatesShape } = require('../lib/workflowEngine');
 const { sendServerError } = require('../lib/errorResponse');
-const { withAccounts, pairsFor, accountCode, taggedCode, adoptAccounts } = require('../lib/workIdentity');
+const { PENDING_KEY: ACCOUNT_MOVES_KEY, withAccounts, pairsFor, archiveMove, accountCode, taggedCode, adoptAccounts } = require('../lib/workIdentity');
 const { findProfileByUsername, autoLinkUnlinkedProfiles, sanitizeManagerVisibleFields, sanitizeSelfVisibleFields, diffUserRenamesAndDeletions, cascadeUsernameChangesToProfiles, cascadeUsernameChangesToManagerUsername } = require('../lib/employeeProfile');
 const {
   filterDocsForUser, filterSubmissionsForUser, filterInternalPostsForUser, sanitizeReportPeriodsForUser,
@@ -1788,6 +1788,7 @@ router.get('/', async (req, res) => {
     delete data.rosterFileIds;
     delete data.employmentEndState; // mốc tự khoá tài khoản người nghỉ việc, chỉ máy chủ dùng
     delete data[shiftScope.CONFIG_KEY]; delete data[shiftScope.DRAFT_KEY]; // phân ca tự động: chỉ đọc qua /api/shift-roster/auto
+    delete data[ACCOUNT_MOVES_KEY]; // việc chuyển mã tạm còn dở, chỉ máy chủ dùng
     delete data[require('../lib/flowApproverGap').STATE_KEY]; // sổ các lần đã báo thiếu người duyệt, chỉ máy chủ dùng
     delete data.taskDeadlineReminder; // sổ nhắc hạn công việc (jobs/taskDeadlineReminder.js)
     delete data.checklistDeadlineRemindConfig; delete data.checklistDeadlineReminder; // nhắc hạn khắc phục: cấu hình đọc qua /api/checklist/deadline-reminder
@@ -2742,6 +2743,7 @@ router.post('/:key', async (req, res) => {
         for (const p of arr) if (p.username && !before.has(p.employeeCode)) adopt.push(...pairsFor(p.username, p.employeeCode));
         const own = new Map(withAccounts([...arr], value).filter(p => p.username).map(p => [p.username, p.employeeCode]));
         for (const { oldValue, newValue } of renamed) if (own.has(newValue)) for (const from of new Set([accountCode(oldValue), taggedCode(oldValue)])) if (from !== own.get(newValue)) adopt.push({ from, to: own.get(newValue) });
+        for (const name of deletedUsernames) adopt.push(archiveMove(name, localDateStr(new Date()).replace(/-/g, '')));
         return arr;
       });
       await adoptAccounts(adopt, req.freshUser);

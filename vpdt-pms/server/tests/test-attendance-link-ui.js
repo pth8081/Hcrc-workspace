@@ -21,21 +21,21 @@ const leave = { id: 1, employeeCode: 'BL0001', employeeName: NV.name, leaveType:
   const go = (tab) => page.evaluate(t => switchTab(t), tab), notice = () => page.locator('#hacSelfNoProfile'), body = () => page.locator('#hacSelfBody'), lazy = () => page.evaluate(() => window.__lazy);
   const login = (u) => page.evaluate(async (x) => { window.__resetCapture(); await proceedAfterAuth(x); await switchTab('hrAttendance'); setHrAttendanceView('SELF'); }, u);
   const link = (profile) => { w.appData.employeeProfiles = [w.appData.employeeProfiles[0], ...(profile ? [profile] : [])]; state.myEmployeeCode = profile?.employeeCode || null; state.leaveRequests = profile?.employeeCode ? [leave] : []; };
-  await run.run('Đang đăng nhập, chưa liên kết thì báo; Nhân Sự liên kết xong, mở lại màn là dùng được ngay', async () => {
-    await login(NV); await notice().waitFor({ state: 'visible' }); await page.waitForFunction(() => document.querySelector('#hacSelfNoProfile').innerText.includes('chưa liên kết hồ sơ nhân sự')); assert(!(await body().isVisible())); await shot('1-chua-lien-ket');
+  await run.run('Đang đăng nhập, chưa liên kết vẫn dùng được với mã tạm (v33.84); Nhân Sự liên kết xong, mở lại màn là dùng được ngay', async () => {
+    await login(NV); await body().waitFor({ state: 'visible' }); await page.waitForFunction(() => DB.myEmployeeCode === 'TK-moi'); assert(!(await notice().isVisible())); await page.waitForFunction(() => document.querySelector('#hacSelfAttendanceBody').rows.length > 20); await shot('1-chua-lien-ket');
     link({ id: 1, employeeCode: 'BL0001', username: 'moi', status: 'ACTIVE' }); await go('dashboard'); await go('hrAttendance');
-    await body().waitFor({ state: 'visible' }); assert(!(await notice().isVisible())); assertEqual(await page.evaluate(() => DB.myEmployeeCode), 'BL0001');
+    await page.waitForFunction(() => DB.myEmployeeCode === 'BL0001'); assert(await body().isVisible()); assert(!(await notice().isVisible()));
     await page.waitForFunction(() => document.querySelector('#hacSelfLeaveRequestBody').textContent.includes('05/01')); await page.waitForFunction(() => document.querySelector('#hacSelfAttendanceBody').rows.length > 20); await shot('2-da-nhan-ho-so');
   });
   await run.run('Đã liên kết thì mở lại màn không tải lại dữ liệu; máy chủ lỗi thì giữ nguyên, không hiện lỗi', async () => {
     const n = await lazy(), a = asked; await go('dashboard'); await go('hrAttendance'); await page.waitForTimeout(400); assertEqual(await lazy(), n); assertEqual(asked, a + 1, 'mỗi lần mở hỏi đúng một lần');
     down = true; await page.evaluate(() => { window.__alerts.length = 0; }); await go('dashboard'); await go('hrAttendance'); await page.waitForTimeout(400); assert(await body().isVisible()); assertEqual(await page.evaluate(() => window.__alerts.join()), ''); down = false;
   });
-  await run.run('Bấm lại Của Tôi cũng nhận; hồ sơ thiếu Mã nhân viên báo đúng lý do; chuyển sang siêu thị thì theo ca; gỡ liên kết thì báo lại', async () => {
+  await run.run('Bấm lại Của Tôi cũng nhận; hồ sơ thiếu Mã nhân viên báo đúng lý do; chuyển sang siêu thị thì theo ca; gỡ liên kết thì về mã tạm', async () => {
     link({ id: 1, username: 'moi', status: 'ACTIVE' }); await login(NV); await page.waitForFunction(() => document.querySelector('#hacSelfNoProfile').innerText.includes('chưa có Mã nhân viên')); await shot('3-thieu-ma');
     link({ id: 1, employeeCode: 'BL0001', username: 'moi', status: 'ACTIVE' }); state.users = state.users.map(u => (u.username === 'moi' ? { ...u, dept: ST, posType: 'STORE' } : u)); await page.evaluate(() => { window.__nav = []; const f = applyNavVisibility; applyNavVisibility = (x) => { window.__nav.push(x.posType); return f(x); }; }); await page.click('#btnHacViewSelf'); await body().waitFor({ state: 'visible' });
-    await page.waitForFunction(() => document.querySelector('#hacSelfWorkModel').textContent.includes('theo ca')); assertEqual(await page.evaluate(() => window.__nav.at(-1)), 'STORE', 'menu vẽ lại theo khối mới'); link(null); await go('dashboard'); await go('hrAttendance'); await notice().waitFor({ state: 'visible' }); assert(!(await body().isVisible()));
-    const mine = await w.api(NV, 'GET', '/api/attendance-board/me'); assertEqual(JSON.stringify(mine.body), '{"employeeCode":null,"hasProfile":false}'); assertEqual(errors.join(), '');
+    await page.waitForFunction(() => document.querySelector('#hacSelfWorkModel').textContent.includes('theo ca')); assertEqual(await page.evaluate(() => window.__nav.at(-1)), 'STORE', 'menu vẽ lại theo khối mới'); link(null); await go('dashboard'); await go('hrAttendance'); await page.waitForFunction(() => DB.myEmployeeCode === 'TK-moi'); assert(await body().isVisible());
+    const mine = await w.api(NV, 'GET', '/api/attendance-board/me'); assertEqual(JSON.stringify(mine.body), '{"employeeCode":"TK-moi","hasProfile":true,"notLinked":true}'); assertEqual(errors.join(), '');
   });
   await run.run('Đổi người dùng giữa lúc đang hỏi thì người mới vẫn được kiểm; đang ở tab khác thì không vẽ lại tab đó', async () => {
     let free; hold = new Promise(r => { free = r; }); askedBy.length = 0; await login(NV); await login(HR); await page.waitForTimeout(200); assertEqual([...new Set(askedBy)].join(), 'moi,hr'); hold = null; free(); await page.waitForTimeout(500);

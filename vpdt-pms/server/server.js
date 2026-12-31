@@ -682,6 +682,7 @@ async function start() {
       ensureLeaveBalancesForCurrentYear();
       setInterval(ensureLeaveBalancesForCurrentYear, 24 * 60 * 60 * 1000);
       setInterval(retryLeaveEffects, 10 * 60 * 1000);
+      setInterval(require('./lib/workIdentity').retryMoves, 10 * 60 * 1000); // dữ liệu mã tạm chưa chuyển xong sang mã thật
       // Ca ngày lễ ở siêu thị vào danh sách Chốt Làm Thêm; phụ lục đổi lương tới tháng hiệu lực (v33.16).
       addHolidayShifts(); setInterval(addHolidayShifts, 30 * 60 * 1000);
       runSalaryChanges(); setInterval(runSalaryChanges, 60 * 60 * 1000);

@@ -9,7 +9,7 @@ const taggedCode = (username) => `${TAG}${username}`.slice(0, 50);
 function accountCode(username) { const up = String(username || '').trim().toUpperCase(); return LOOKS_LIKE_CODE.test(up) ? up : taggedCode(username); }
 
 const memo = new WeakMap(); // danh sách hồ sơ → { users, byModule }
-// moduleKey: chỉ thêm tài khoản được vào module đó (tài khoản dùng chung thì tắt module là không hiện trong danh sách).
+// Tài khoản quản trị gốc "admin" không phải nhân viên nên bỏ qua. moduleKey: chỉ thêm tài khoản được vào module đó (tài khoản dùng chung thì tắt module là không hiện trong danh sách).
 function withAccounts(profiles, users, moduleKey = 'hrAttendance') {
   const list = Array.isArray(profiles) ? profiles : [], everyone = Array.isArray(users) ? users : [];
   let kept = memo.get(list);
@@ -20,7 +20,7 @@ function withAccounts(profiles, users, moduleKey = 'hrAttendance') {
   list.forEach((p, i) => { if (!p) return; if (p.username) linked.add(p.username); if (p.employeeCode && !at.has(lower(p.employeeCode))) at.set(lower(p.employeeCode), i); });
   const out = [...list], taken = new Set(at.keys());
   for (const u of everyone) {
-    if (!u?.username || u.active === false || linked.has(u.username) || !hasModuleAccessServer(u, moduleKey)) continue;
+    if (!u?.username || u.username === 'admin' || u.active === false || linked.has(u.username) || !hasModuleAccessServer(u, moduleKey)) continue;
     let code = accountCode(u.username);
     const i = at.get(lower(code)), own = i === undefined ? null : out[i];
     // Đã có hồ sơ mang đúng mã này mà chưa ai liên kết: coi là hồ sơ của tài khoản này.
@@ -40,47 +40,71 @@ const hasClockCode = (p) => !p?.standIn || !String(p.employeeCode).startsWith(TA
 const RANGE = { from: '2020-01-01', to: '2100-12-31' };
 const pairsFor = (username, code) => [...new Set([accountCode(username), taggedCode(username)])].filter(from => code && from !== code).map(from => ({ from, to: code }));
 
-// moves: [{ from, to }]. Mã nguồn đang là mã của một hồ sơ thật thì bỏ qua. Trùng ngày hoặc trùng năm thì giữ bản của mã thật.
+// moves: [{ from, to }]. Mã nguồn đang là mã của một hồ sơ thật thì bỏ qua. Trùng ngày, trùng năm, trùng tháng thì giữ bản của mã đích.
 async function moveCodes(moves) {
-  const { getAppDataValue } = require('./appData'), { getAllForCollection, renameFieldValueInCollection, withLockedRecordForCollection } = require('./recordStore');
-  const { queryAttendance } = require('./attendanceStore'), { queryRoster } = require('./rosterStore'), { queryOvertime, renameOvertimeEmployee } = require('./overtimeStore');
-  const { listDrafts, renameDraftEmployee } = require('./explainDraftStore'), { queryReviews, queryEvents, renameReviewEmployee } = require('./kpiReviewStore');
+  const { getAppDataValue } = require('./appData'), { getAllForCollection } = require('./recordStore'), { queryAttendance } = require('./attendanceStore'), { queryRoster } = require('./rosterStore');
+  const { queryOvertime } = require('./overtimeStore'), { listDrafts } = require('./explainDraftStore'), { queryReviews, queryEvents } = require('./kpiReviewStore');
   const real = new Set(((await getAppDataValue('employeeProfiles')) || []).map(p => p?.employeeCode)), todo = new Map(moves.filter(m => m.from && m.to && m.from !== m.to && !real.has(m.from)).map(m => [m.from, m.to]));
   if (!todo.size) return [];
-  const codes = [...todo.keys()], done = new Set(), pick = (rows, ...fields) => rows.filter(r => fields.some(f => todo.has(r[f])));
-  const [leaves, balances, swaps, attendance, roster, overtime, drafts, reviews, events] = await Promise.all([
+  const codes = [...todo.keys()], lists = await Promise.all([
     getAllForCollection('leaveRequests'), getAllForCollection('leaveBalances'), getAllForCollection('shiftSwapRequests'), queryAttendance({ ...RANGE, employeeCodes: codes }), queryRoster({ ...RANGE, employeeCodes: codes }),
     queryOvertime({ employeeCodes: codes, allowMissing: true }), listDrafts(RANGE), queryReviews({ employeeCodes: codes, allowMissing: true }), queryEvents({ ...RANGE, employeeCodes: codes, allowMissing: true })
   ]);
-  const swap = (fields, skip = () => false) => (item) => { if (!fields.some(f => todo.has(item[f])) || skip(item)) return item; const next = { ...item }; for (const f of fields) if (todo.has(next[f])) { done.add(next[f]); next[f] = todo.get(next[f]); } return next; };
-  if (pick(leaves, 'employeeCode').length) await renameFieldValueInCollection('leaveRequests', swap(['employeeCode']));
-  if (pick(swaps, 'requesterEmployeeCode', 'targetEmployeeCode').length) await renameFieldValueInCollection('shiftSwapRequests', swap(['requesterEmployeeCode', 'targetEmployeeCode']));
-  const years = new Set(balances.map(b => `${b.employeeCode}|${b.year}`));
-  if (pick(balances, 'employeeCode').length) await renameFieldValueInCollection('leaveBalances', swap(['employeeCode'], b => years.has(`${todo.get(b.employeeCode)}|${b.year}`)));
-  for (const code of new Set(roster.map(r => r.employeeCode))) await renameFieldValueInCollection('shiftRoster', swap(['employeeCode']), { where: { col: 'EmployeeCode', value: code } });
-  if (attendance.length) {
-    const have = new Map((await queryAttendance({ ...RANGE, employeeCodes: [...new Set(attendance.map(r => todo.get(r.employeeCode)))] })).map(r => [`${r.employeeCode}|${r.workDate}`, r])), clash = (r) => have.get(`${todo.get(r.employeeCode)}|${r.workDate}`);
-    for (const code of new Set(attendance.map(r => r.employeeCode))) await renameFieldValueInCollection('attendanceRecords', swap(['employeeCode'], clash), { where: { col: 'EmployeeCode', value: code } });
-    // Mã thật đã có giờ chấm ngày đó: chỉ mang phần giải trình sang.
-    for (const r of attendance) { const own = clash(r); if (own && r.explain && !own.explain) { done.add(r.employeeCode); await withLockedRecordForCollection('attendanceRecords', own.id, cur => (cur.explain ? cur : { ...cur, explain: r.explain })); } }
-  }
-  for (const [rows, rename] of [[overtime, renameOvertimeEmployee], [drafts, renameDraftEmployee], [[...reviews, ...events], renameReviewEmployee]]) for (const code of new Set(pick(rows, 'employeeCode').map(r => r.employeeCode))) { await rename(code, todo.get(code)); done.add(code); }
-  return [...done].map(from => ({ from, to: todo.get(from) }));
+  const used = new Set(lists.flat().flatMap(r => [r.employeeCode, r.requesterEmployeeCode, r.targetEmployeeCode])), busy = codes.filter(c => used.has(c)), cross = new Set(busy.filter(c => used.has(todo.get(c)) && todo.has(todo.get(c))));
+  // Hai người đổi mã cho nhau: đi qua mã trung gian để dữ liệu không nhập làm một.
+  for (const c of cross) await moveOne(c, `${c}~`.slice(0, 50));
+  for (const c of busy) await moveOne(cross.has(c) ? `${c}~`.slice(0, 50) : c, todo.get(c));
+  return busy.map(from => ({ from, to: todo.get(from) }));
 }
-// Gọi SAU khi liên kết đã ghi xong. Lỗi ở đây không làm hỏng việc liên kết: ghi nhật ký để Nhân Sự biết.
+// Từng mã một, đọc lại phần trùng mỗi lần: hai mã nguồn cùng về một mã đích không tạo hai dòng trùng nhau. Chạy lại được khi lỗi giữa chừng.
+async function moveOne(from, to) {
+  const { getAllForCollection, renameFieldValueInCollection, withLockedRecordForCollection } = require('./recordStore'), { queryAttendance } = require('./attendanceStore');
+  const swap = (fields, skip = () => false) => (item) => { if (!fields.some(f => item[f] === from) || skip(item)) return item; const next = { ...item }; for (const f of fields) if (next[f] === from) next[f] = to; return next; }, where = { where: { col: 'EmployeeCode', value: from } };
+  await renameFieldValueInCollection('leaveRequests', swap(['employeeCode']));
+  await renameFieldValueInCollection('shiftSwapRequests', swap(['requesterEmployeeCode', 'targetEmployeeCode']));
+  const years = new Set((await getAllForCollection('leaveBalances')).filter(b => b.employeeCode === to).map(b => b.year));
+  await renameFieldValueInCollection('leaveBalances', swap(['employeeCode'], b => years.has(b.year)));
+  await renameFieldValueInCollection('shiftRoster', swap(['employeeCode']), where);
+  const rows = await queryAttendance({ ...RANGE, employeeCodes: [from, to] }), have = new Map(rows.filter(r => r.employeeCode === to).map(r => [r.workDate, r])), mine = rows.filter(r => r.employeeCode === from);
+  if (mine.length) await renameFieldValueInCollection('attendanceRecords', swap(['employeeCode'], r => have.has(r.workDate)), where);
+  // Mã đích đã có giờ chấm ngày đó: chỉ mang phần giải trình sang.
+  for (const r of mine) { const own = have.get(r.workDate); if (own && r.explain && !own.explain) await withLockedRecordForCollection('attendanceRecords', own.id, cur => (cur.explain ? cur : { ...cur, explain: r.explain })); }
+  await require('./overtimeStore').renameOvertimeEmployee(from, to); await require('./explainDraftStore').renameDraftEmployee(from, to); await require('./kpiReviewStore').renameReviewEmployee(from, to);
+}
+// Gọi SAU khi liên kết đã ghi xong. Lỗi ở đây không làm hỏng việc liên kết: ghi lại để retryMoves() (server.js, 10 phút một lần) làm tiếp.
+const PENDING_KEY = 'accountMovesPending', sameMove = (a, b) => a.from === b.from && a.to === b.to;
 async function adoptAccounts(moves, actor) {
-  const { insertSystemLog } = require('./systemLogStore');
-  const log = (actionType, targetObject, description, status) => insertSystemLog({ username: actor?.username || 'system', fullName: actor?.name || 'Hệ thống', ipAddress: '', module: 'HR', actionType, targetObject, description: description.slice(0, 900), status }).catch(e => console.error('Lỗi ghi nhật ký hệ thống (chuyển mã tạm):', e.message));
   if (!moves.length) return [];
+  const { insertSystemLog } = require('./systemLogStore'), { setAppDataValueIfMissing, withLockedAppDataValue } = require('./appData');
+  const log = (targetObject, description, status) => insertSystemLog({ username: actor?.username || 'system', fullName: actor?.name || 'Hệ thống', ipAddress: '', module: 'HR', actionType: 'ADOPT_ACCOUNT_DATA', targetObject, description: description.slice(0, 900), status }).catch(e => console.error('Lỗi ghi nhật ký hệ thống (chuyển mã tạm):', e.message));
   try {
     const moved = await moveCodes(moves);
-    for (const m of moved) log('ADOPT_ACCOUNT_DATA', m.to, `Chuyển công, phép, làm thêm, KPI đã nhập khi chưa có hồ sơ từ mã tạm "${m.from}" sang mã "${m.to}"`, 'SUCCESS');
+    for (const m of moved) log(m.to, `Chuyển công, phép, làm thêm, KPI đã nhập khi chưa có hồ sơ từ mã tạm "${m.from}" sang mã "${m.to}"`, 'SUCCESS');
     return moved;
   } catch (err) {
-    console.error('⛔ Chuyển dữ liệu sang mã nhân viên thật bị lỗi:', err.stack || err.message);
-    log('ADOPT_ACCOUNT_DATA', moves.map(m => m.to).join(', ').slice(0, 200), `Chưa chuyển xong dữ liệu công, phép, KPI từ mã tạm sang mã thật: ${err.message}. Bấm liên kết lại hoặc báo Quản Trị`, 'FAILURE');
+    console.error('⛔ Chuyển dữ liệu sang mã nhân viên thật bị lỗi, sẽ tự thử lại:', err.stack || err.message);
+    if (actor) log(moves.map(m => m.to).join(', ').slice(0, 200), `Chưa chuyển xong dữ liệu công, phép, KPI từ mã tạm sang mã thật: ${err.message}. Hệ thống tự thử lại 10 phút một lần`, 'FAILURE');
+    try { await setAppDataValueIfMissing(PENDING_KEY, []); await withLockedAppDataValue(PENDING_KEY, (cur) => [...(cur || []), ...moves.filter(m => !(cur || []).some(x => sameMove(x, m)))]); } catch (e) { console.error('⛔ Không ghi được việc chuyển mã còn dở:', e.message); }
     return [];
   }
 }
+let retrying = false;
+async function retryMoves() {
+  if (retrying) return 0;
+  retrying = true;
+  try {
+    const { getAppDataValue, withLockedAppDataValue } = require('./appData'), { withAppLock } = require('./recordStore'), left = (await getAppDataValue(PENDING_KEY)) || [];
+    if (!left.length) return 0;
+    return await withAppLock('account_moves_retry', async () => {
+      let done = 0;
+      for (const m of (await getAppDataValue(PENDING_KEY)) || []) {
+        try { await moveCodes([m]); await withLockedAppDataValue(PENDING_KEY, (cur) => (cur || []).filter(x => !sameMove(x, m))); done++; } catch (err) { console.error(`⛔ Chuyển dữ liệu mã "${m.from}" sang "${m.to}" chưa được, sẽ thử lại —`, err.message); }
+      }
+      return done;
+    });
+  } catch (err) { console.error('⛔ Chuyển dữ liệu mã tạm:', err.message); return 0; } finally { retrying = false; }
+}
+// Xoá tài khoản: cất dữ liệu của mã tạm sang tên khác, để người mới trùng tên đăng nhập không thấy dữ liệu người cũ.
+const archiveMove = (username, day) => ({ from: taggedCode(username), to: `${taggedCode(username).slice(0, 38)}#${day}` });
 
-module.exports = { accountCode, taggedCode, withAccounts, hasClockCode, pairsFor, moveCodes, adoptAccounts };
+module.exports = { PENDING_KEY, accountCode, taggedCode, withAccounts, hasClockCode, pairsFor, archiveMove, moveCodes, adoptAccounts, retryMoves };
