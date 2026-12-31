@@ -11224,7 +11224,7 @@ async function openTakeTestFromQueryParam() {
     await ensureFnReady('setTrainingLmsTab');
     setTrainingLmsTab('MY_REGS');
     await ensureFnReady('askTakeTest');
-    setTimeout(() => askTakeTest(classId), 200);
+    setTimeout(() => askTakeTest(classId, true), 200);
   } catch (err) {
     console.error('openTakeTestFromQueryParam: không tải được mô-đun Đào Tạo', err);
     alert('⛔ Không tải được màn làm bài test. Vui lòng tải lại trang và thử lại.');

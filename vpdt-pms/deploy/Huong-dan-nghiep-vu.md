@@ -15839,7 +15839,9 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 ## v33.83 — Hỏi đúng người trước khi mở bài test đào tạo
 
 - **Trước khi mở bài** có bước hỏi "Bạn có phải … không?" kèm mã NV, tài khoản, phòng ban/siêu thị, lớp học, tên bài, số câu và thời gian. Áp dụng cho mọi cách mở bài: bấm Vào Làm Bài Test, học xong tự mở bài, quét mã QR hoặc bấm đường dẫn.
-- **Đúng là tôi, bắt đầu làm bài:** mở bài và bắt đầu tính giờ. **Không phải tôi, đăng xuất:** về màn đăng nhập. **Để sau:** đóng lại, chưa tính giờ, mở lại bất cứ lúc nào.
+- **Đúng là tôi, bắt đầu làm bài:** mở bài và bắt đầu tính giờ. **Không phải tôi, đăng xuất:** về màn đăng nhập. **Để sau** (hoặc phím Esc): đóng lại, chưa tính giờ, mở lại bất cứ lúc nào.
+- **Quét mã QR rồi bấm Không phải tôi:** đăng nhập đúng người xong thì tự vào lại lớp đó, không cần quét lại.
+- **Chưa đăng ký lớp hoặc đã nộp bài** thì báo ngay, không mở bài.
 - **Quá giờ oan:** người khác mở nhầm rồi thoát ở bước này không làm chủ tài khoản bị đánh dấu quá giờ. Chỉ khi đã bấm bắt đầu rồi mới thoát thì giờ vẫn tính từ lần đầu, như trước.
 - **Triển khai:** chỉ cập nhật code và khởi động lại. Không có lệnh SQL, không đổi `.env`, không thêm thư viện.
 

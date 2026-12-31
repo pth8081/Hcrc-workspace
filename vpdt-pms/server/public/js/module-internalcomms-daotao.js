@@ -3695,19 +3695,33 @@ function shuffleArrayCopy(arr) {
 }
 
 // Bước hỏi đúng người trước khi mở bài (v33.83): mọi đường mở bài đều qua đây, bấm "Đúng là tôi" mới gọi openTakeTestModal() và tính giờ.
-let ttAsk = null; // { classId, username }
-function askTakeTest(classId) {
+let ttAsk = null; // { classId, username, fromLink: mở từ mã QR hoặc đường dẫn, back: nơi đang bấm }
+function askTakeTest(classId, fromLink = false) {
   const cls = DB.trainingClasses.find(c => c.id === Number(classId)), test = cls && DB.trainingTests.find(t => t.id === cls.testId), u = currentUser;
   if (!test?.questions?.length) return openTakeTestModal(Number(classId)); // chưa gán bài hoặc bài trống: hàm đó tự báo lý do
-  const ask = ttAsk = { classId: cls.id, username: u.username }, row = (label, value) => (value ? `<div class="flex gap-2"><span class="w-28 shrink-0 text-gray-600">${label}</span><b>${escapeHtml(String(value))}</b></div>` : '');
+  // Báo ngay thay vì để làm hết bài rồi mới bị từ chối lúc nộp.
+  if ((DB.trainingTestSubmissions || []).some(s => s.classId === cls.id && s.username === u.username)) return alert(`Bạn đã nộp bài test của lớp "${cls.title}" rồi. Mỗi người chỉ được làm một lần.`);
+  if (!(DB.trainingRegistrations || []).some(r => r.classId === cls.id && r.creator === u.username && r.result !== 'CANCELLED')) return alert(`${u.name || u.username} chưa đăng ký lớp "${cls.title}" nên chưa làm bài test được. Nếu vừa được thêm vào lớp, vui lòng tải lại trang.`);
+  const ask = ttAsk = { classId: cls.id, username: u.username, fromLink: fromLink === true, back: document.activeElement }, row = (label, value) => (value ? `<div class="flex gap-2"><span class="w-28 shrink-0 text-gray-600">${label}</span><b>${escapeHtml(String(value))}</b></div>` : '');
   const draw = (code) => { document.getElementById('ttAskInfo').innerHTML = row('Mã NV', code) + row('Tài khoản', code && code.toLowerCase() === u.username.toLowerCase() ? '' : u.username) + row('Phòng ban', u.dept) + row('Lớp học', cls.title) + row('Bài test', `${test.title} (${test.questions.length} câu${test.timeLimitMinutes > 0 ? `, ${test.timeLimitMinutes} phút` : ''})`); };
   document.getElementById('ttAskTitle').textContent = `Bạn có phải ${u.name || u.username} không?`; draw('');
-  document.getElementById('trainingTestAskModal').classList.remove('hidden'); document.getElementById('ttAskYes').focus({ preventScroll: true });
+  closeTrainingJoinClassModal(); // học xong thì cửa sổ Vào Lớp Học còn mở, che mất hộp này
+  const box = document.getElementById('ttAskBox'); box.onkeydown = onTakeTestAskKey; document.getElementById('trainingTestAskModal').classList.remove('hidden'); box.focus({ preventScroll: true }); // không đặt vào nút: đang bấm phím cách dừng video thì không lỡ tay bắt đầu bài
   fetch('/api/records/trainingClasses/all/my-code').then(r => (r.ok ? r.json() : null)).then(d => { if (d?.employeeCode && ttAsk === ask) draw(d.employeeCode); }).catch(() => {}); // không lấy được mã thì vẫn còn tên và tài khoản
 }
-function closeTakeTestAsk() { ttAsk = null; document.getElementById('trainingTestAskModal').classList.add('hidden'); }
+function onTakeTestAskKey(e) {
+  if (e.key === 'Escape') { e.stopPropagation(); return closeTakeTestAsk(); }
+  if (e.key !== 'Tab') return;
+  const l = [...e.currentTarget.querySelectorAll('button')], at = l.indexOf(document.activeElement), next = at < 0 ? (e.shiftKey ? l.length - 1 : 0) : (at + (e.shiftKey ? -1 : 1) + l.length) % l.length;
+  e.preventDefault(); l[next].focus(); // giữ phím Tab trong hộp
+}
+function closeTakeTestAsk() { const back = ttAsk?.back; ttAsk = null; document.getElementById('trainingTestAskModal').classList.add('hidden'); if (back?.isConnected && back.offsetParent) back.focus({ preventScroll: true }); }
 function confirmTakeTest() { const ask = ttAsk; closeTakeTestAsk(); if (ask && ask.username === currentUser?.username) openTakeTestModal(ask.classId); }
-function leaveTakeTest() { closeTakeTestAsk(); logout(); }
+function leaveTakeTest() {
+  const ask = ttAsk; closeTakeTestAsk();
+  if (ask?.fromLink) history.replaceState(null, '', `${location.pathname}?takeTest=${ask.classId}`); // đăng nhập đúng người xong thì vào thẳng lớp này, khỏi quét lại mã QR
+  logout();
+}
 
 // Dòng đầu bài: đang làm bài với tên ai (v33.82). Bài ghi cho tài khoản đang đăng nhập và mỗi người chỉ nộp được một lần, nên phải thấy trước khi làm.
 function showTakeTestPerson(employeeCode) {
