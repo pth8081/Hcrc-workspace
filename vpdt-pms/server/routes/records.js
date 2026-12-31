@@ -1,6 +1,7 @@
 // routes/records.js — Bước 2b (phương án C bảo mật): sửa/xóa/giao hồ sơ đã tồn tại (Hợp đồng, Biên
 // bản họp, Công việc) đi qua đường có xác minh ở server (xem lib/recordActions.js), thay cho ghi thẳng
 // toàn bộ mảng qua POST /api/data/:key như trước đây.
+const { readHoursBatch } = require('../lib/trainingHours');
 const express = require('express');
 const router = express.Router();
 const { requireAuth, blockIfMustChangePassword } = require('../lib/auth');
@@ -2432,6 +2433,18 @@ router.post('/trainingClasses/:id/bulk-register', async (req, res) => {
     res.json({ ok: true, ...result });
   } catch (err) {
     handleError(res, `trainingClasses/${req.params.id}/bulk-register`, err);
+  }
+});
+
+// POST /api/records/trainingClasses/all/actual-hours (v33.77) — khai Giờ Học Thực Tế cho nhiều lớp Online một lần, kể cả lớp đã đóng.
+router.post('/trainingClasses/all/actual-hours', async (req, res) => {
+  try {
+    const { freshUser } = await getFreshUser(req);
+    const hours = readHoursBatch(req.body, freshUser, await getAllForCollection('trainingClasses')), items = [];
+    for (const [id, actualHours] of hours) items.push(await withLockedRecordForCollection('trainingClasses', id, (c) => { c.actualHours = actualHours; return c; }));
+    res.json({ ok: true, items: items.map(c => ({ id: c.id, actualHours: c.actualHours })) });
+  } catch (err) {
+    handleError(res, 'trainingClasses/all/actual-hours', err);
   }
 });
 

@@ -115,7 +115,7 @@ async function main() {
         const courseB = (await callCreateAction('trainingCourses', { name: 'Quản Lý Đội Nhóm', category: 'Nghiệp vụ' })).item;
         DB.trainingCourses.push(courseA, courseB);
         const mkClass = (title, courseId) => callCreateAction('trainingClasses', {
-          category: 'Nghiệp vụ', title, startTime: '2026-01-10T08:00', courseId, testId: test.id, passScore: 60
+          category: 'Nghiệp vụ', title, startTime: '2026-01-10T08:00', actualHours: 1, courseId, testId: test.id, passScore: 60
         });
         const a1 = (await mkClass('Giao Tiếp - Lớp 1', courseA.id)).item;
         const a2 = (await mkClass('Giao Tiếp - Lớp 2', courseA.id)).item;

@@ -8,6 +8,7 @@
 // khác nhau nên không gộp vào 1 engine chung được: Hợp đồng chỉ theo "người tạo hoặc admin"; Biên bản
 // họp thêm cờ minutesEdit (toàn công ty, không theo phòng ban) cho SỬA — riêng XÓA là quyền tối cao,
 // chỉ Admin; Công việc theo NGƯỜI (assignedBy/assignee), hoàn toàn không có khái niệm phòng ban.
+const { isOnlineClass, parseActualHours } = require('./trainingHours');
 const { randomUUID } = require('crypto');
 const docPublish = require('./docPublish');
 const { HttpError } = require('./httpErrors');
@@ -6262,6 +6263,7 @@ function editTrainingClass(payload, user, cls, tests, users, courses, existingRe
     throw new HttpError(400, 'Chương trình được chọn không hợp lệ');
   }
   cls.courseId = courseId;
+  if (payload.actualHours !== undefined && isOnlineClass(cls)) cls.actualHours = parseActualHours(payload.actualHours);
 
   // Giảng viên + Danh Sách Được Mời — cùng luật resolve/chuẩn hoá với lúc TẠO lớp (xem
   // createValidation.js), chỉ áp dụng khi client thật sự gửi field tương ứng (không ép về rỗng nếu
