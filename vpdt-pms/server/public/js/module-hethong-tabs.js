@@ -130,9 +130,10 @@ function setLogSubTab(subTab) {
 // Tab con của các màn quản trị dài (v32.74) — cơ chế dùng chung, xem PANE_GROUPS ở core.js.
 const ADMIN_PANE_BY_TAB = { PERMS: 'adminPerms', EMAIL: 'adminEmail', CATALOG: 'adminCatalog', SHELFDIGEST: 'adminShelfDigest', APPREMAIL: 'adminApprovalEmail' };
 PANE_GROUPS.adminPerms = {
-  barId: 'adminPermsPaneBar', rootId: 'adminSubPerms', tab: () => activeAdminSubTab, noRemember: ['FORM'],
+  barId: 'adminPermsPaneBar', rootId: 'adminSubPerms', tab: () => activeAdminSubTab, noRemember: ['FORM', 'RESETPW'],
   // FORM chỉ có mặt khi form Thêm/Sửa đang mở (#userPermFormWrap không "hidden").
-  panes: { PERMS: [['USERS', '👤 Người Dùng'], ['GROUPS', '🗂️ Nhóm Phân Quyền'], ['MATRIX', '🧮 Ma Trận & Gán Hàng Loạt'], ['FORM', '✏️ Đang Thêm / Sửa']] }
+  panes: { PERMS: [['USERS', '👤 Người Dùng'], ['GROUPS', '🗂️ Nhóm Phân Quyền'], ['MATRIX', '🧮 Ma Trận & Gán Hàng Loạt'], ['RESETPW', '🔑 Đặt Lại Mật Khẩu Hàng Loạt'], ['FORM', '✏️ Đang Thêm / Sửa']] },
+  onShow: { RESETPW: () => renderUserPasswordReset() }
 };
 PANE_GROUPS.adminEmail = {
   barId: 'adminEmailPaneBar', rootId: 'adminSubEmail', tab: () => activeAdminSubTab,
