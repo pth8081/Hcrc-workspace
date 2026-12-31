@@ -131,11 +131,12 @@ async function finish(collection, id) {
 
   let changed = null, still = false;
   if (profile) {
+    const users = profile.pendingRehire ? await getAppDataValue('users') : null;
     await withLockedAppDataValue('employeeProfiles', (list) => {
       const cur = employeeProfile.findProfile(list, code), before = cur?.status; changed = null;
       if (cur && before !== 'INACTIVE') {
         if (offboarding) employeeProfile.markLeft(cur);
-        else if (collection === 'hrProcesses') employeeProfile.endAfterProbation(list, code, plan.by, plan.byName);
+        else if (collection === 'hrProcesses') employeeProfile.endAfterProbation(list, code, plan.by, plan.byName, users);
         else employeeProfile.terminateProfileOnContractEnd(list, code, `Hợp đồng [${item.code || id}] ${item.status === 'EXPIRED' ? 'hết hạn' : 'chấm dứt'}, ngày làm việc cuối ${vn(lastDay)} — tự chuyển hồ sơ sang "Đã nghỉ"`, plan.by, plan.byName);
         if (cur.status === 'INACTIVE') changed = structuredClone(cur);
       }
@@ -174,6 +175,11 @@ async function stampLeaver(item, profiles) {
   const code = employeeProfile.findProfileByUsername(profiles, item.employeeUsername)?.employeeCode;
   if (!code || leaverCode(item)) return item;
   return withLockedRecordForCollection('hrProcesses', item.id, (cur) => ({ ...cur, offboardCode: code, ...(cur.endPlan ? { endPlan: { ...cur.endPlan, employeeCode: code } } : {}) }));
+}
+
+// Trước khi tái tuyển: Offboarding còn dở của người này phải ghi mã cũ, vì tài khoản sắp chuyển sang mã mới. Bản đã xong thì lib/hrMovement.js tự nhận theo lịch sử đổi tài khoản.
+async function stampLeaverOf(profile, processes) {
+  if (profile?.username) for (const h of processes) if (h.processType === 'OFFBOARDING' && h.employeeUsername === profile.username && h.status === 'IN_PROGRESS' && !leaverCode(h)) await stampLeaver(h, [profile]);
 }
 
 // ===== Phần tới hạn (jobs/employmentEnd.js, 10 phút một lần). Chạy lại không làm hai lần. =====
@@ -232,4 +238,4 @@ function renameCode(item, oldCode, newCode) {
   return { ...item, ...(item.offboardCode === oldCode ? { offboardCode: newCode } : {}), ...(item.endPlan?.employeeCode === oldCode ? { endPlan: { ...item.endPlan, employeeCode: newCode } } : {}) };
 }
 
-module.exports = { STATE_KEY, today, vn, planFor, withPlan, planContractEnd, moveEndDate, isWaiting, dropPlan, advance, reopenIfLocked, runDue, renameCode, leaverOf };
+module.exports = { STATE_KEY, today, vn, planFor, withPlan, planContractEnd, moveEndDate, isWaiting, dropPlan, advance, reopenIfLocked, runDue, renameCode, leaverOf, stampLeaverOf };

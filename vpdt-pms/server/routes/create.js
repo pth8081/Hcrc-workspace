@@ -263,7 +263,7 @@ router.post('/:module', async (req, res) => {
         const record = await require('../lib/recruitOnboarding').withCandidate(candidateRef, (candidate) => createOnboardingProcessRecord(body, freshUser, appData, candidate));
         return res.json({ ok: true, item: record });
       } catch (err) {
-        if (err instanceof CreateError || err instanceof HttpError) return res.status(err.status).json({ error: err.message });
+        if (err instanceof CreateError || err instanceof HttpError) return res.status(err.status).json({ error: err.message, ...(err.rehireCode ? { rehireCode: err.rehireCode } : {}) });
         console.error('POST /api/create/hrProcesses (ONBOARDING) lỗi:', err.stack || err.message);
         return res.status(500).json({ error: 'Không thể tạo hồ sơ' });
       }

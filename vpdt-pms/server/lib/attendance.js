@@ -639,11 +639,12 @@ const SENIORITY_YEARS_PER_EXTRA_DAY = 5;
 // startDate: ngày vào làm (ISO); year: năm cần tính. Nếu vào làm giữa năm -> pro-rate theo số tháng
 // còn lại trong năm đó; nếu đã làm đủ từ đầu năm -> đủ 12 (+ thâm niên).
 // policy: quy định phép ở Cấu Hình (lib/annualLeave.js); không truyền thì 12 ngày, 5 năm cộng 1 ngày.
-function computeAnnualLeaveDays(startDateStr, year, policy = {}) {
+// seniorFrom: ngày tính thâm niên khi khác ngày vào làm (người tái tuyển tính tiếp thâm niên).
+function computeAnnualLeaveDays(startDateStr, year, policy = {}, seniorFrom = null) {
   const baseDays = Number(policy.baseDays) || BASE_ANNUAL_DAYS, perExtra = policy.seniorityYears ?? SENIORITY_YEARS_PER_EXTRA_DAY;
   const start = new Date(startDateStr + 'T00:00:00');
   const yearStart = new Date(`${year}-01-01T00:00:00`);
-  const seniorityYears = Math.max(0, Math.floor((new Date(`${year}-12-31`) - start) / (365.25 * 86400000)));
+  const seniorityYears = Math.max(0, Math.floor((new Date(`${year}-12-31`) - (seniorFrom ? new Date(seniorFrom + 'T00:00:00') : start)) / (365.25 * 86400000)));
   const seniorityBonus = perExtra > 0 ? Math.floor(seniorityYears / perExtra) : 0;
   if (start <= yearStart) {
     return Math.round((baseDays + seniorityBonus) * 10) / 10;
@@ -679,11 +680,11 @@ function defaultLeaveBalance(employeeCode, year, totalDays) {
 
 // Gọi lúc HR_Process (ONBOARDING) Stage=COMPLETED — idempotent (không tạo trùng nếu đã có balance năm
 // hiện tại cho employeeCode này, VD Onboarding hoàn tất lại lần 2 do sửa quy trình trước đó).
-function ensureLeaveBalanceForYear(list, employeeCode, startDateStr, year, policy = {}) {
+function ensureLeaveBalanceForYear(list, employeeCode, startDateStr, year, policy = {}, seniorFrom = null) {
   const arr = list || [];
   const existing = arr.find(b => b.employeeCode === employeeCode && b.year === year);
   if (existing) return { list: arr, created: null };
-  const totalDays = computeAnnualLeaveDays(startDateStr, year, policy);
+  const totalDays = computeAnnualLeaveDays(startDateStr, year, policy, seniorFrom);
   const created = { ...defaultLeaveBalance(employeeCode, year, totalDays), baseDays: Number(policy.baseDays) || BASE_ANNUAL_DAYS };
   return { list: [...arr, created], created };
 }

@@ -23,7 +23,7 @@ function sendServerError(res, status, err, logContext, publicMessage) {
 // chỉ xảy ra khi có lỗi thật sự ngoài dự tính) không đi qua cơ chế NODE_ENV-aware đã có sẵn.
 function sendCatchError(res, err, logContext, fallbackStatus = 500) {
   const { HttpError } = require('./httpErrors');
-  if (err instanceof HttpError) return res.status(err.status).json({ error: err.message });
+  if (err instanceof HttpError) return res.status(err.status).json({ error: err.message, ...(err.rehireCode ? { rehireCode: err.rehireCode } : {}) });
   return sendServerError(res, fallbackStatus, err, logContext);
 }
 

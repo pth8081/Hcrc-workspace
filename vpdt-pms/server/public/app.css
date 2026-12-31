@@ -449,6 +449,7 @@ table { display: block; overflow-x: auto; max-width: 100%; }
 #kprGridBox { scroll-padding: 70px 0 0 160px; } /* ô đang chọn bằng bàn phím không nằm dưới tiêu đề và cột tên */
 @media (min-width: 768px) { #kprGridBox { scroll-padding-right: 100px; } }
 #hacSelfMonths .overflow-x-auto > table, #hacMonthsBody .overflow-x-auto > table { display: table; max-width: none; }
+#companyCodesBody .cc-table { display: table; max-width: none; }
 #kprGridBox > table { display: table; overflow: visible; max-width: none; }
 
 /* Khung xem file Word (.docx) qua mammoth.js (renderWordProtected(), xem script cuối trang) — mammoth

@@ -25,6 +25,7 @@
 const { getAllForCollection, createForCollection, withLockedRecordForCollection } = require('../lib/recordStore');
 const { getAppDataValue } = require('../lib/appData');
 const attendance = require('../lib/attendance');
+const rehire = require('../lib/rehire');
 const annualLeave = require('../lib/annualLeave');
 const { insertSystemLog } = require('../lib/systemLogStore');
 
@@ -70,10 +71,10 @@ async function ensureLeaveBalancesForCurrentYear() {
     let balanceList = balances || [];
     let createdCount = 0;
     for (const profile of activeProfiles) {
-      const startDate = earliestContractStartDate(contractsByEmployee.get(profile.employeeCode));
+      const { start: startDate, senior } = rehire.leaveBasis(profile, earliestContractStartDate(contractsByEmployee.get(profile.employeeCode)));
       if (!startDate) continue;
       for (const y of years) {
-        const { list, created } = attendance.ensureLeaveBalanceForYear(balanceList, profile.employeeCode, startDate, y, policy);
+        const { list, created } = attendance.ensureLeaveBalanceForYear(balanceList, profile.employeeCode, startDate, y, policy, senior);
         balanceList = list;
         if (created) {
           // Lỗi ở một người (VD Nhân Sự vừa tạo tay đúng lúc này) không làm dừng những người còn lại.

@@ -30,6 +30,7 @@
 //      là chuỗi tự gõ tự do, không đảm bảo trùng khớp bất kỳ quy ước username nào.
 const { randomUUID } = require('crypto');
 const { HttpError } = require('./httpErrors');
+const rehire = require('./rehire');
 const { isManagerOf, hasModuleAccessServer } = require('./recordViewScope');
 const { localDateStr } = require('./attendance');
 const move = require('./hrMovement');
@@ -575,12 +576,14 @@ function ensureDraftProfile(list, employeeCode, processId, actorUsername) {
 // tay 1 lần (thường ngay sau khi hoàn thành task "Tạo email công ty & tài khoản VPDT"). Sau khi liên
 // kết, hồ sơ mới thực sự "self-service xem được" (chính chủ đăng nhập vào xem/sửa) và mới xét được vào
 // diện "quản lý trực tiếp xem giới hạn" (isManagerOf cần 1 username thật để đi ngược cây quản lý).
-function linkAccount(list, employeeCode, username, actorUsername) {
+function linkAccount(list, employeeCode, username, actorUsername, users) {
   const arr = list || [];
   const profile = findProfile(arr, employeeCode);
   if (!profile) throw new HttpError(404, 'Không tìm thấy hồ sơ nhân sự ứng với Mã Nhân Viên này');
   if (profile.username) throw new HttpError(400, 'Hồ sơ này đã liên kết tài khoản VPDT rồi');
-  if (findProfileByUsername(arr, username)) throw new HttpError(400, 'Tài khoản VPDT này đã được liên kết với 1 hồ sơ nhân sự khác');
+  const holder = findProfileByUsername(arr, username);
+  if (holder && !(holder.status === 'INACTIVE' && profile.status !== 'INACTIVE' && rehire.samePerson(holder, profile))) throw new HttpError(400, 'Tài khoản VPDT này đã được liên kết với 1 hồ sơ nhân sự khác');
+  if (holder) rehire.release(holder, { username: actorUsername }, users); // tái tuyển sang mã khác: dùng lại tài khoản của chính người này
   profile.username = username;
   profile.updatedAt = nowVN(); profile.updatedBy = actorUsername || 'system';
   return profile;
@@ -628,7 +631,7 @@ function renameEmployeeCode(list, oldCode, newCode, actorUsername) {
   if (!profile) throw new HttpError(404, `Không tìm thấy hồ sơ ứng với Mã Nhân Viên "${oldCode}"`);
   if (profile.employeeCode === next) throw new HttpError(400, 'Mã Nhân Viên mới giống hệt mã hiện tại — chưa đổi gì');
   if (findProfile(arr, next)) throw new HttpError(400, `Mã Nhân Viên "${next}" đã có hồ sơ khác — không thể đổi trùng`);
-  profile.employeeCode = next;
+  profile.employeeCode = next; rehire.renameCode(arr, oldCode, next);
   profile.updatedAt = nowVN(); profile.updatedBy = actorUsername || 'system';
   return profile;
 }
@@ -640,9 +643,10 @@ function renameEmployeeCode(list, oldCode, newCode, actorUsername) {
 // Quy trình Onboarding đã chọn "Chấm dứt sau thử việc".
 const probationFailed = (item) => (item?.tasks || []).some(t => t.templateId === 15 && t.status === 'DONE' && t.decision === 'TERMINATE');
 // Chuyển hồ sơ sang "Đã nghỉ" theo quyết định đó, kể cả khi hồ sơ còn Nháp (chưa bấm Kích Hoạt). null: không có gì để đổi.
-function endAfterProbation(list, employeeCode, actorUsername, actorName) {
+function endAfterProbation(list, employeeCode, actorUsername, actorName, users) {
   const profile = findProfile(list || [], employeeCode);
-  if (!profile || profile.status === 'INACTIVE') return null;
+  if (!profile || (profile.status === 'INACTIVE' && !profile.pendingRehire)) return null;
+  rehire.activate(list, profile, null, { username: actorUsername, name: actorName }, users);
   profile.status = 'INACTIVE'; profile.workStatusAutoSetLeave = false;
   if (profile.onboardingQueueStatus === 'PENDING') profile.onboardingQueueStatus = 'CONFIRMED';
   profile.profileEditHistory = [...(profile.profileEditHistory || []), { id: randomUUID(), type: 'PROBATION_TERMINATED', changedFields: ['status'], by: actorUsername || 'system', byName: actorName || actorUsername || 'system', detail: 'Quyết định chấm dứt sau thử việc (chuyển "Đã nghỉ")', createdAt: nowVN() }];
@@ -651,13 +655,14 @@ function endAfterProbation(list, employeeCode, actorUsername, actorName) {
 }
 // Offboarding hoàn tất và đã tới ngày làm cuối (lib/employmentEnd.js).
 function markLeft(profile) { profile.status = 'INACTIVE'; profile.workStatusAutoSetLeave = false; profile.updatedAt = nowVN(); profile.updatedBy = 'system'; }
-function applyProcessCompletion(list, hrProcessItem) {
+function applyProcessCompletion(list, hrProcessItem, users) {
   const arr = list || [];
   const profile = hrProcessItem.processType === 'ONBOARDING'
     ? findProfile(arr, hrProcessItem.employeeCode)
     : findProfileByUsername(arr, hrProcessItem.employeeUsername);
   if (!profile) return arr; // hồ sơ có thể chưa tồn tại nếu quy trình tạo trước khi tính năng này ra đời
   if (hrProcessItem.processType === 'ONBOARDING' && probationFailed(hrProcessItem)) return arr; // hồ sơ đã chuyển "Đã nghỉ" lúc ra quyết định
+  if (hrProcessItem.processType === 'ONBOARDING') { rehire.activate(arr, profile, hrProcessItem.startDate, null, users); rehire.redate(profile, hrProcessItem); }
   profile.status = hrProcessItem.processType === 'ONBOARDING' ? 'ACTIVE' : 'INACTIVE';
   profile.updatedAt = nowVN(); profile.updatedBy = 'system';
   return arr;
@@ -680,6 +685,7 @@ function cancelOnboardingQueueProfile(list, employeeCode, reason, actorUsername,
   }
   const trimmedReason = String(reason || '').trim();
   if (!trimmedReason) throw new HttpError(400, 'Vui lòng nhập lý do hủy');
+  const reused = profile.status === 'INACTIVE', wait = profile.pendingRehire; rehire.cancelPending(arr, profile);
   profile.onboardingQueueStatus = 'CANCELLED';
   profile.onboardingQueueCancelReason = trimmedReason.slice(0, 500);
   profile.onboardingQueueCancelledAt = nowVN();
@@ -691,6 +697,8 @@ function cancelOnboardingQueueProfile(list, employeeCode, reason, actorUsername,
     detail: `Hủy hồ sơ Onboarding (không tuyển) — Lý do: ${profile.onboardingQueueCancelReason}`,
     createdAt: nowVN()
   });
+  // Hồ sơ cũ dùng lại để tái tuyển: về đúng như trước khi lập quy trình, vẫn là hồ sơ đã nghỉ trong Quản Lý Hồ Sơ.
+  if (reused) { profile.onboardingQueueStatus = null; if (wait) profile.processId = wait.prevProcessId ?? null; }
   profile.updatedAt = nowVN(); profile.updatedBy = actorUsername || 'system';
   return profile;
 }
@@ -817,12 +825,14 @@ function assertNationalIdNotDuplicated(list, rawNationalId, exceptEmployeeCode, 
   const nationalId = String(rawNationalId || '').trim();
   if (!nationalId) return;
   const normalizedTarget = normalizeNationalIdForMatch(nationalId);
-  const dup = (list || []).find(p => normalizeNationalIdForMatch(p.nationalId) === normalizedTarget && p.employeeCode !== exceptEmployeeCode);
+  const self = exceptEmployeeCode ? findProfile(list || [], exceptEmployeeCode) : null; // các mã khác của chính người này (tái tuyển sang công ty khác) thì không phải trùng
+  const dups = (list || []).filter(p => normalizeNationalIdForMatch(p.nationalId) === normalizedTarget && p.employeeCode !== exceptEmployeeCode && !rehire.samePerson(p, self));
+  const dup = dups.find(p => ['ACTIVE', 'ON_LEAVE'].includes(p.status)) || dups.find(p => p.status === 'INACTIVE' && !rehire.isMoved(list, p)) || dups[0];
   if (!dup) return;
   if (!canViewFull && dup.status !== 'INACTIVE') {
     throw new HttpError(409, `CCCD/CMND "${nationalId}" đã tồn tại trong hệ thống — vui lòng liên hệ bộ phận Nhân Sự có quyền xem hồ sơ để xác minh trước khi tạo mới.`);
   }
-  throw new HttpError(409, `CCCD/CMND "${nationalId}" đã có hồ sơ [${dup.employeeCode}]${dup.status === 'INACTIVE' ? ' (ĐÃ NGHỈ VIỆC — dùng chức năng "Kiểm Tra Nhân Sự Cũ"/Tái Tuyển thay vì tạo mới)' : ''} — vui lòng kiểm tra lại, mỗi người chỉ được có 1 hồ sơ nhân sự duy nhất`);
+  throw Object.assign(new HttpError(409, `CCCD/CMND "${nationalId}" đã có hồ sơ [${dup.employeeCode}]${dup.status === 'INACTIVE' ? ' (ĐÃ NGHỈ VIỆC — dùng chức năng "Kiểm Tra Nhân Sự Cũ"/Tái Tuyển thay vì tạo mới)' : ''} — vui lòng kiểm tra lại, mỗi người chỉ được có 1 hồ sơ nhân sự duy nhất`), dup.status === 'INACTIVE' ? { rehireCode: dup.employeeCode } : {});
 }
 
 function createManualProfile(list, payload, actorUsername, actorName, options) {
@@ -912,7 +922,7 @@ function searchInactiveProfilesForRehire(list, nationalId, dateOfBirth) {
   const dob = String(dateOfBirth || '').trim();
   if (!nid && !dob) return [];
   return (list || []).filter(p => {
-    if (p.status !== 'INACTIVE') return false;
+    if (p.status !== 'INACTIVE' || rehire.isMoved(list, p)) return false;
     if (nid && normalizeNationalIdForMatch(p.nationalId) !== nid) return false;
     if (dob && p.dateOfBirth !== dob) return false;
     return true;
@@ -940,7 +950,7 @@ function reactivateForRehire(list, employeeCode, newStartDate, actorUsername, ac
   }
   const left = typeof leftOn === 'function' ? leftOn(profile) : leftOn;
   if (left && startDate.slice(0, 10) < left) throw new HttpError(400, `Ngày vào làm lại không được trước ngày nghỉ việc ${left.split('-').reverse().join('/')}`);
-  profile.status = 'ACTIVE';
+  profile.status = 'ACTIVE'; if (profile.onboardingQueueStatus === 'CANCELLED') profile.onboardingQueueStatus = null;
   profile.rehireHistory = profile.rehireHistory || [];
   profile.rehireHistory.push({
     id: randomUUID(), newStartDate: startDate,
@@ -1288,6 +1298,7 @@ function resolveProfileDisplayName(profile, users, hrProcesses) {
     const u = (users || []).find(x => x.username === profile.username);
     if (u) return u.name || '';
   }
+  if (profile.leftIdentity?.name) return profile.leftIdentity.name; // tài khoản đã chuyển sang mã khác khi tái tuyển
   const proc = (hrProcesses || []).find(p => p.id === profile.processId);
   return proc?.fullName || '';
 }
@@ -1315,7 +1326,7 @@ function getProfileForViewer(profile, viewer, allUsers, managerVisibleFields, se
     const visible = new Set(sanitizeManagerVisibleFields(managerVisibleFields));
     const limited = Object.assign({}, profile);
     for (const f of SENSITIVE_FIELDS) { if (!visible.has(f)) delete limited[f]; }
-    delete limited.dependentsPending; delete limited.dependentsRejected;
+    for (const f of ['dependentsPending', 'dependentsRejected', 'rehire', 'pendingRehire', 'rehireLog', 'personKey', 'movedTo']) delete limited[f];
     return limited;
   }
   return null;
@@ -1441,7 +1452,7 @@ const ONBOARDING_QUEUE_RESTRICTED_FIELDS = [
   'bankAccountNo', 'bankName', 'bankAccountHolderName',
   // Lịch sử nội bộ — không cần cho nghiệp vụ "Xác Nhận" ứng viên, có thể gián tiếp lộ lịch sử làm việc
   // trước đó của hồ sơ TÁI TUYỂN (sửa/tái tuyển trước đây).
-  'profileEditHistory', 'rehireHistory'
+  'profileEditHistory', 'rehireHistory', 'rehire', 'pendingRehire', 'rehireLog', 'personKey', 'movedTo'
 ];
 const ONBOARDING_QUEUE_RESTRICTED_FIELDS_SET = new Set(ONBOARDING_QUEUE_RESTRICTED_FIELDS);
 // allowed-list CHO RIÊNG actor chỉ có hrOnboardingManage (không có quyền Hồ Sơ Nhân Sự thật) — bớt đúng
@@ -1459,7 +1470,7 @@ const ONBOARDING_QUEUE_EDITABLE_FIELDS = [...SELF_EDITABLE_FIELDS, ...HR_ONLY_ED
 // sơ TÁI TUYỂN — không cần cho nghiệp vụ nhập liệu onboarding).
 const ONBOARDING_QUEUE_RESTRICTED_FIELDS_PROCESS_MANAGER = [
   'disciplinaryActions', 'transfers', 'secondaryPositions',
-  'profileEditHistory', 'rehireHistory'
+  'profileEditHistory', 'rehireHistory', 'rehire', 'pendingRehire', 'rehireLog', 'personKey', 'movedTo'
 ];
 const ONBOARDING_QUEUE_RESTRICTED_FIELDS_PROCESS_MANAGER_SET = new Set(ONBOARDING_QUEUE_RESTRICTED_FIELDS_PROCESS_MANAGER);
 const ONBOARDING_QUEUE_EDITABLE_FIELDS_PROCESS_MANAGER = [...SELF_EDITABLE_FIELDS, ...HR_ONLY_EDITABLE_FIELDS]
@@ -2297,7 +2308,7 @@ module.exports = {
   findProfile, findProfileByUsername, findAutoLinkableAccount, autoLinkUnlinkedProfiles, defaultProfile, createDraftProfileForOnboarding, ensureDraftProfile, linkAccount, relinkAccount, renameEmployeeCode, createManualProfile, updateProfileFromImport, applyProcessCompletion,
   diffUserRenamesAndDeletions, cascadeUsernameChangesToProfiles, cascadeUsernameChangesToManagerUsername,
   cancelOnboardingQueueProfile, markLeft, probationFailed, endAfterProbation, submitDependents, reviewDependents, terminateProbationProfile, terminateProfileOnContractEnd, isCancelledQueuePlaceholder,
-  assertNationalIdNotDuplicated,
+  assertNationalIdNotDuplicated, normalizeNationalIdForMatch,
   canViewFullProfile, hasAdminProfileAccess, canViewLimitedProfile, canManageProfiles, getProfileForViewer, resolveWiredReadOnlyFields, filterWiredFieldsForViewer,
   canCreateProfiles, canEditProfiles, canFullViewProfiles,
   applyProfileEdit, applyPositionAssignment, clearPositionAssignmentForce, assertValidManualStatusTransition, resolveProfileDisplayName,

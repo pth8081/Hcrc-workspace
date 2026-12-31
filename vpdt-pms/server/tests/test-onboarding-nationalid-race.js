@@ -297,17 +297,17 @@ async function main() {
       employeeCode: 'NV779', nationalId: '079099007779', dateOfBirth: '1992-07-22', status: 'INACTIVE', fullName: 'Người Cũ 779'
     });
     const rRehireNidMatch = await api(server, onboardingPayload({
-      fullName: 'Người Cũ 779 Tái Tuyển', employeeCode: 'NV779', nationalId: '079099007779', dateOfBirth: '2000-01-01'
+      rehire: { company: 'OLD', tenure: 'RESET' }, startDate: '2027-01-05', fullName: 'Người Cũ 779 Tái Tuyển', employeeCode: 'NV779', nationalId: '079099007779', dateOfBirth: '2000-01-01'
     }), HR1);
     check('đối chứng: CCCD khớp (dù Ngày sinh KHÔNG khớp) -> vẫn tái tuyển được bình thường (không chặn oan)',
       rRehireNidMatch.status === 200, rRehireNidMatch.body);
 
     resetAppData(); resetRecords();
     APP_DATA_STORE.employeeProfiles.push({
-      employeeCode: 'NV780', nationalId: '079099007780', dateOfBirth: '1993-08-23', status: 'INACTIVE', fullName: 'Người Cũ 780'
+      employeeCode: 'NV780', nationalId: '079007780', dateOfBirth: '1993-08-23', status: 'INACTIVE', leftIdentity: { name: 'Người Cũ 780' }
     });
     const rRehireDobMatch = await api(server, onboardingPayload({
-      fullName: 'Người Cũ 780 Tái Tuyển', employeeCode: 'NV780', nationalId: '079099999999', dateOfBirth: '1993-08-23'
+      rehire: { company: 'OLD', tenure: 'RESET' }, startDate: '2027-01-05', fullName: 'người cũ  780', employeeCode: 'NV780', nationalId: '079099999999', dateOfBirth: '1993-08-23'
     }), HR1);
     check('đối chứng: Ngày sinh khớp (dù CCCD KHÔNG khớp) -> vẫn tái tuyển được bình thường (không chặn oan)',
       rRehireDobMatch.status === 200, rRehireDobMatch.body);

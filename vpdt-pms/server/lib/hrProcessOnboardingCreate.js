@@ -23,7 +23,7 @@ const { withLockedAppDataValue } = require('./appData');
 const { assertPayloadFileUrlsOwnedByUser } = require('./uploadedFiles');
 const { insertSystemLog } = require('./systemLogStore');
 const employeeProfile = require('./employeeProfile');
-const { lastLeaveDay } = require('./hrMovement');
+const rehire = require('./rehire');
 
 // payload: req.body gốc (hoặc 1 object tương đương dựng từ 1 dòng Excel) — HÀM NÀY MUTATE payload.employeeCode
 // nếu để trống (giống hệt hành vi cũ ở routes/create.js), nên caller không nên tái sử dụng object này cho
@@ -33,6 +33,7 @@ async function createOnboardingProcessRecord(payload, freshUser, appData, candid
   const config = CREATE_MODULE_CONFIGS.hrProcesses;
   const trashedItems = await getTrashItems(config.dbKey);
 
+  const choice = payload?.rehire || null; if (payload) delete payload.rehire; // lựa chọn tái tuyển (v33.86)
   const clientProvidedEmployeeCode = payload?.employeeCode ? String(payload.employeeCode).trim() : '';
 
   // PHÁT HIỆN mức Cao (re-audit lần 4): assertNationalIdNotDuplicated() (gọi bên trong extraValidate()
@@ -64,6 +65,7 @@ async function createOnboardingProcessRecord(payload, freshUser, appData, candid
   // mình xong, lọt cả 2 qua chặn trùng. Chuyển NGUYÊN khối kiểm tra này vào BÊN TRONG cùng
   // `withLockedAppDataValue('employeeProfiles', ...)` DUY NHẤT bên dưới — so khớp trên `arr` (bản mới
   // nhất ngay trong khoá), không phải `appData.employeeProfiles` (snapshot đọc từ đầu request).
+  if (choice && clientProvidedEmployeeCode) await require('./employmentEnd').stampLeaverOf((appData.employeeProfiles || []).find(p => p.employeeCode === clientProvidedEmployeeCode), await getAllForCollection(config.dbKey));
   let record;
   await withLockedAppDataValue('employeeProfiles', async (list) => {
     const arr = Array.isArray(list) ? list : [];
@@ -83,7 +85,7 @@ async function createOnboardingProcessRecord(payload, freshUser, appData, candid
     // dùng 1 định nghĩa DUY NHẤT thay vì khai báo trùng lặp, tránh lệch pha giữa các nơi kiểm tra.
     const isCancelledQueuePlaceholder = employeeProfile.isCancelledQueuePlaceholder;
 
-    let releasedCodeReuse = false;
+    let releasedCodeReuse = false, plan = null;
     if (clientProvidedEmployeeCode) {
       const existing = arr.find(p => p.employeeCode === clientProvidedEmployeeCode && !isCancelledQueuePlaceholder(p));
       if (!existing) {
@@ -140,15 +142,11 @@ async function createOnboardingProcessRecord(payload, freshUser, appData, candid
       // đường tạo Onboarding trực tiếp này — không khớp field nào (thiếu cả 2, hoặc có nhập nhưng SAI cả 2)
       // thì chặn 403, buộc dùng đúng "Kiểm Tra Nhân Sự Cũ" để tra cứu trước.
       if (existing.status === 'INACTIVE') {
-        const payloadNid = String(payload?.nationalId || '').trim();
-        const payloadDob = String(payload?.dateOfBirth || '').trim();
-        const nidMatches = !!payloadNid && !!existing.nationalId && payloadNid === existing.nationalId;
-        const dobMatches = !!payloadDob && !!existing.dateOfBirth && payloadDob === existing.dateOfBirth;
-        const left = lastLeaveDay(existing, await getAllForCollection('laborContracts'), await getAllForCollection('hrProcesses')), start = String(payload?.startDate || '').slice(0, 10);
-        if ((nidMatches || dobMatches) && left && start && start < left) throw new CreateError(400, `Ngày vào làm lại không được trước ngày nghỉ việc ${left.split('-').reverse().join('/')}`);
-        if (!nidMatches && !dobMatches) {
-          throw new CreateError(403, `Không thể Tái Tuyển hồ sơ "${clientProvidedEmployeeCode}" — CCCD/CMND hoặc Ngày sinh trong form không khớp hồ sơ cũ. Vui lòng dùng "Kiểm Tra Nhân Sự Cũ" trong form Onboarding để tra đúng hồ sơ trước khi Tái Tuyển.`);
+        if (!rehire.isSamePersonForm(payload, existing, employeeProfile.resolveProfileDisplayName(existing, appData.users || [], await getAllForCollection(config.dbKey)))) {
+          throw new CreateError(403, `Không thể Tái Tuyển hồ sơ "${clientProvidedEmployeeCode}" — CCCD/CMND hoặc Ngày sinh trong form không khớp hồ sơ cũ (số giấy tờ khác thì phải đúng cả Họ tên và Ngày sinh). Vui lòng dùng "Kiểm Tra Nhân Sự Cũ" trong form Onboarding để tra đúng hồ sơ trước khi Tái Tuyển.`);
         }
+        plan = rehire.planRehire(existing, choice, String(payload?.startDate || '').slice(0, 10), { list: arr, contracts: await getAllForCollection('laborContracts'), processes: await getAllForCollection('hrProcesses'), users: appData.users, codes: appData.legalEntityCodes, entities: appData.legalEntities });
+        payload.employeeCode = plan.code;
       }
       }
     }
@@ -241,11 +239,20 @@ async function createOnboardingProcessRecord(payload, freshUser, appData, candid
       arr.push(employeeProfile.createDraftProfileForOnboarding(code, freshUser.username, freshUser.name));
     }
 
+    // Tái tuyển: hồ sơ dùng lại giữ nguyên; sang công ty khác thì lập hồ sơ Nháp mã mới, chép thông tin cá nhân. Lựa chọn có hiệu lực khi hồ sơ được kích hoạt.
+    if (plan) {
+      const from = arr.find(p => p.employeeCode === clientProvidedEmployeeCode && p.status === 'INACTIVE'); let target = plan.target;
+      if (!target) { target = employeeProfile.createDraftProfileForOnboarding(plan.code, freshUser.username, freshUser.name); rehire.carryOver(from, target); target.legalEntity = plan.record.legalEntity; arr.push(target); }
+      if (target !== from) rehire.link(from, target);
+      target.pendingRehire = { ...plan.record, prevProcessId: target.processId ?? null };
+    }
+
     const freshAppData = { ...appData, employeeProfiles: arr };
     const builderFn = async (hrList) => {
       const rec = validateAndPrepareCreate('hrProcesses', payload, freshUser, hrList, freshAppData, trashedItems);
       await assertPayloadFileUrlsOwnedByUser(rec, freshUser);
       if (candidate) rec.candidate = candidate;
+      if (plan) rec.rehire = plan.record;
       return rec;
     };
     record = config.getLockKey

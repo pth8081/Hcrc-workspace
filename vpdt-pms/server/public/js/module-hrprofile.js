@@ -61,7 +61,7 @@ async function hrProfileApiCall(method, path, body) {
   }
   if (res.status === 401) { handleSessionExpired(); throw new Error('Phiên đăng nhập đã hết hạn'); }
   const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw hrPinLockedError(res, json, stamp) || new Error(json.error || 'Có lỗi xảy ra');
+  if (!res.ok) throw hrPinLockedError(res, json, stamp) || Object.assign(new Error(json.error || 'Có lỗi xảy ra'), { rehireCode: json.rehireCode });
   return json;
 }
 
@@ -95,6 +95,8 @@ function hrpfIdentitySnapshot(profile) {
     const u = (DB.users || []).find(x => x.username === profile.username);
     if (u) return { fullName: u.name, dept: profile.dept || u.dept || proc?.employeeDept || '', jobTitle: profile.jobTitle || proc?.employeeJobTitle || '', email: u.email || '', phone: u.phone || '' };
   }
+  const left = profile.leftIdentity; // tài khoản đã chuyển sang mã khác khi tái tuyển
+  if (left?.name) return { fullName: left.name, dept: profile.dept || left.dept || proc?.employeeDept || '', jobTitle: profile.jobTitle || left.jobTitle || proc?.employeeJobTitle || '', email: proc?.email || '', phone: proc?.phone || '' };
   if (proc) return { fullName: proc.fullName || '', dept: profile.dept || proc.employeeDept || '', jobTitle: profile.jobTitle || proc.employeeJobTitle || '', email: proc.email || '', phone: proc.phone || '' };
   return { fullName: '', dept: profile.dept || '', jobTitle: profile.jobTitle || '', email: '', phone: '' };
 }
@@ -397,6 +399,7 @@ function setHrProfileView(view) {
   // MANAGE: nút Tạo/Nhập Excel cần hrProfileCreate; Xuất Excel + xem DANH SÁCH cần hrProfileFullView (hoặc
   // Edit/Manage/admin, xem hrpfCanFullView()) — người CHỈ có hrProfileCreate không gọi GET / được (403).
   document.getElementById('hrpfManageCreateBtn').classList.toggle('hidden', !hrpfCanCreate());
+  document.getElementById('hrpfCompanyCodesBtn')?.classList.toggle('hidden', !hrpfCanEdit());
   document.getElementById('hrpfManageImportBtn').classList.toggle('hidden', !hrpfCanCreate());
   document.getElementById('hrpfManageExportBtn').classList.toggle('hidden', !hrpfCanFullView());
   // Gán Chức Vụ Hàng Loạt (10/2026) — cùng quyền "🏷️ Gán/Đổi Chức Vụ" tay ở Chi Tiết hồ sơ
@@ -689,6 +692,12 @@ function renderHrProfileManageList() {
   }).join('');
 }
 
+let _hrpfPreviousCodes = { code: '', list: [] };
+// Các mã trước đây của người này và lần tái tuyển gần nhất (v33.86).
+function hrpfRehireBlock(profile) {
+  const list = _hrpfPreviousCodes.code === profile.employeeCode ? _hrpfPreviousCodes.list : [], r = profile.pendingRehire || profile.rehire, e = escapeHtml, d = (x) => (x ? formatDateVN(x) : 'chưa rõ'); if (!list.length && !r && !profile.movedTo) return '';
+  return `<div class="rounded-lg border border-teal-700 bg-teal-50 p-3 my-3 text-sm text-gray-900" id="hrpfRehireBlock">${profile.movedTo ? `<div>Người này nay làm việc với mã <button type="button" data-op="openHrpfDetailModal" data-arg0="${e(profile.movedTo)}" data-arg1="true" class="font-bold text-teal-800 underline">${e(profile.movedTo)}</button></div>` : ''}${r ? `<div><b>${profile.pendingRehire ? 'Đang chờ tái tuyển' : 'Tái tuyển'}</b>: vào làm lại ${d(r.startDate)}${r.legalEntity ? `, ${e(r.legalEntity)}` : ''}, ${r.tenure === 'CONTINUE' ? 'tính tiếp thâm niên' : 'tính lại thâm niên'} từ ${d(profile.pendingRehire ? r.tenureBaseDate : profile.tenureBaseDate || r.tenureBaseDate)}</div>` : ''}${list.map(x => `<div>Mã nhân viên trước đây: <button type="button" data-op="openHrpfDetailModal" data-arg0="${e(x.code)}" data-arg1="true" class="font-bold text-teal-800 underline">${e(x.code)}</button>${x.company ? `, ${e(x.company)}` : ''}, từ ${d(x.from)} đến ${d(x.to)}</div>`).join('')}</div>`;
+}
 async function openHrpfDetailModal(employeeCode, readOnlyArg) {
   // employeeCode là chuỗi HR tự gõ tự do (xem lib/employeeProfile.js đầu file) — ÉP KIỂU String() ngay
   // đây vì cspCoerceArg() (core.js) tự chuyển data-arg toàn số thành kiểu Number (VD mã "1001"), nếu
@@ -702,7 +711,7 @@ async function openHrpfDetailModal(employeeCode, readOnlyArg) {
   _hrpfManageDetailReadOnly = (readOnlyArg === true || readOnlyArg === 'true');
   try {
     const data = await hrProfileApiCall('GET', `/api/hr-profile/by-code/${encodeURIComponent(employeeCode)}`);
-    _hrpfManageDetailProfile = data.profile;
+    _hrpfManageDetailProfile = data.profile; _hrpfPreviousCodes = { code: data.profile.employeeCode, list: data.previousCodes || [] };
     document.getElementById('hrpfDetailBody').innerHTML = renderHrpfProfileForm(data.profile, { scope: 'MANAGE', readOnly: _hrpfManageDetailReadOnly });
     hrpfPopulateDisciplinaryTypeDatalists();
     document.getElementById('hrpfDetailModalTitle').textContent = _hrpfManageDetailReadOnly ? '👁️ Hồ Sơ Nhân Sự (chỉ xem)' : '✏️ Hồ Sơ Nhân Sự (đang sửa)';
@@ -880,14 +889,12 @@ function toggleHrpfRehirePanel() {
 function closeHrpfRehirePanel() {
   document.getElementById('hrpfRehirePanel')?.classList.add('hidden');
   document.getElementById('hrpfRehireResultsWrap')?.classList.add('hidden');
-  document.getElementById('hrpfRehireConfirmWrap')?.classList.add('hidden');
   _hrpfRehireCandidates = [];
 }
 async function searchHrpfInactiveForRehire() {
   const nationalId = (document.getElementById('hrpfRehireNationalId')?.value || '').trim();
   const dateOfBirth = document.getElementById('hrpfRehireDateOfBirth')?.value || '';
   if (!nationalId && !dateOfBirth) return alert('⛔ Vui lòng nhập Số CCCD/CMND hoặc Ngày sinh để tìm.');
-  document.getElementById('hrpfRehireConfirmWrap')?.classList.add('hidden');
   const qs = new URLSearchParams();
   if (nationalId) qs.set('nationalId', nationalId);
   if (dateOfBirth) qs.set('dateOfBirth', dateOfBirth);
@@ -917,24 +924,15 @@ function renderHrpfRehireResults() {
   wrap.classList.remove('hidden');
 }
 function startHrpfRehire(employeeCode) {
-  document.getElementById('hrpfRehireConfirmCode').value = employeeCode;
-  document.getElementById('hrpfRehireConfirmLabel').innerText = employeeCode;
-  document.getElementById('hrpfRehireNewStartDate').value = '';
-  document.getElementById('hrpfRehireConfirmWrap').classList.remove('hidden');
+  hrpfRehire(String(employeeCode), document.getElementById('hrpfRehireNationalId').value.trim(), document.getElementById('hrpfRehireDateOfBirth').value);
 }
-async function confirmHrpfRehire() {
-  const employeeCode = document.getElementById('hrpfRehireConfirmCode').value;
-  const newStartDate = document.getElementById('hrpfRehireNewStartDate').value;
-  if (!newStartDate) return alert('⛔ Vui lòng nhập Ngày bắt đầu làm việc lại.');
-  try {
-    const { accountNote } = await hrProfileApiCall('POST', `/api/hr-profile/by-code/${encodeURIComponent(employeeCode)}/rehire`, { newStartDate });
-    if (accountNote) alert(`🔒 ${accountNote}`);
-    alert(`✅ Đã tái tuyển hồ sơ ${employeeCode} — chuyển lại "Đang làm việc", giữ nguyên Mã NV + lịch sử cũ.\n\nNhớ vào Hợp Đồng Lao Động tạo hợp đồng MỚI (Thử việc) với đúng Ngày hiệu lực = ${newStartDate} để thâm niên/mốc tăng lương tính đúng từ đợt làm việc mới.`);
-    closeHrpfCreateModal();
-    loadHrProfileManageList();
-  } catch (err) {
-    alert('⛔ ' + err.message);
-  }
+// Hai câu hỏi bắt buộc nằm ở hộp thoại chung (module-taituyen.js); chọn xong thì tái tuyển ngay.
+function hrpfRehire(code, nationalId, dateOfBirth, intro) {
+  return openRehire({ code, nationalId, dateOfBirth, intro, onDone: async (c) => {
+    const { accountNote, profile } = await hrProfileApiCall('POST', `/api/hr-profile/by-code/${encodeURIComponent(code)}/rehire`, { newStartDate: c.startDate, company: c.company, legalEntity: c.legalEntity, tenure: c.tenure });
+    closeRehire(); closeHrpfCreateModal(); loadHrProfileManageList();
+    alert(`✅ Đã tái tuyển ${code}${profile.employeeCode !== code ? `, mã mới ${profile.employeeCode}` : ''}.${accountNote ? `\n\n${accountNote}` : ''}\n\nNhớ lập hợp đồng lao động mới với ngày hiệu lực ${formatDateVN(c.startDate)}.`);
+  } });
 }
 // Cùng khuôn resolveHrpfLinkAccountInput() ở trên — dùng chung #systemUsersDatalist.
 function resolveHrpfCreateUsernameInput(rawValue) {
@@ -966,6 +964,7 @@ async function submitHrpfCreateProfile() {
     closeHrpfCreateModal();
     loadHrProfileManageList();
   } catch (err) {
+    if (err.rehireCode) return hrpfRehire(err.rehireCode, payload.nationalId, payload.dateOfBirth, true);
     alert('⛔ ' + err.message);
   }
 }
@@ -2045,7 +2044,7 @@ function renderHrpfProfileForm(profile, { scope, readOnly, selfVisibleFields } =
     hàng, BHXH, MST, người phụ thuộc, học vấn...) chỉ hiển thị khi HR/Admin đã cấu hình mở ở
     "🛠️ Trường Xem Của Tôi". Liên hệ HR nếu bạn cần xem/bổ sung trường chưa hiển thị.</p>`;
 
-  return `${selfHiddenNote}${identityBlock}${adminInfoBlock}${adminInfoBlock2}${adminInfoBlock3}${manageActionsBlock}${positionAssignBlock}<div class="pt-3">${personalBlock}${hrOnlyBlock}${hrNoteBlock}${dependentsBlock}${educationBlock}${disciplinaryBlock}${transfersBlock}${secondaryPositionsBlock}</div>
+  return `${selfHiddenNote}${identityBlock}${scope === 'MANAGE' ? hrpfRehireBlock(profile) : ''}${adminInfoBlock}${adminInfoBlock2}${adminInfoBlock3}${manageActionsBlock}${positionAssignBlock}<div class="pt-3">${personalBlock}${hrOnlyBlock}${hrNoteBlock}${dependentsBlock}${educationBlock}${disciplinaryBlock}${transfersBlock}${secondaryPositionsBlock}</div>
     <div class="pt-3 mt-1 flex justify-end">${saveBtn}</div>${contractBlock}${historyBlock}`;
 }
 

@@ -1009,7 +1009,16 @@ const CATALOG_HANDLERS = {
   jobGrades: simpleArrayCatalogHandler('jobGrades', 'Danh Mục Cấp Bậc'),
   resignationReasons: simpleArrayCatalogHandler('resignationReasons', 'Danh Mục Lý Do Nghỉ Việc'),
   disciplinaryTypes: simpleArrayCatalogHandler('disciplinaryTypes', 'Danh Mục Loại Kỷ Luật'),
-  legalEntities: simpleArrayCatalogHandler('legalEntities', 'Danh Mục Đơn Vị (Pháp Nhân)'),
+  legalEntities: {
+    ...simpleArrayCatalogHandler('legalEntities', 'Danh Mục Đơn Vị (Pháp Nhân)'),
+    // Chữ đầu mã nhân viên khai theo tên công ty (lib/rehire.js) đi theo tên mới.
+    cascade: async (oldValue, newValue) => {
+      const { CODES_KEY } = require('./rehire');
+      try {
+        if ((await getAppDataValue(CODES_KEY))?.[oldValue]) await withLockedAppDataValue(CODES_KEY, (cur) => { const { [oldValue]: code, ...rest } = cur || {}; return code ? { ...rest, [newValue]: code } : rest; });
+      } catch (err) { console.error('⛔ Đổi tên công ty: chưa chuyển được chữ đầu mã nhân viên —', err.message); return { warnings: ['Chữ đầu mã nhân viên của công ty này chưa chuyển sang tên mới. Vui lòng khai lại ở Mã Theo Công Ty.'] }; }
+    }
+  },
   specialLaborStatuses: simpleArrayCatalogHandler('specialLaborStatuses', 'Danh Mục Đối Tượng Lao Động Đặc Biệt'),
   currentWorkStatusDetails: simpleArrayCatalogHandler('currentWorkStatusDetails', 'Danh Mục Tình Trạng Làm Việc Hiện Tại'),
   nationalIdIssuePlaces: simpleArrayCatalogHandler('nationalIdIssuePlaces', 'Danh Mục Nơi Cấp CCCD/CMND'),

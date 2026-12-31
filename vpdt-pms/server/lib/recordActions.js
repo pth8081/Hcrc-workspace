@@ -8134,6 +8134,7 @@ function editHrProcess(user, item, body, appData) {
       const newCode = String(body.employeeCode || '').trim().slice(0, 50);
       if (!newCode) throw new HttpError(400, 'Vui lòng nhập Mã Nhân Viên');
       if (newCode !== item.employeeCode) {
+        if (item.rehire) throw new HttpError(400, 'Đây là quy trình tái tuyển nên không đổi Mã Nhân Viên được. Cần mã khác thì huỷ quy trình và lập lại');
         const profiles = appData.employeeProfiles || [];
         const conflictProfile = profiles.find(p => p.employeeCode === newCode && p.processId !== item.id
           && p.status !== 'DRAFT' && p.status !== 'INACTIVE');

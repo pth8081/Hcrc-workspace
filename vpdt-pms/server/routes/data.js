@@ -1788,6 +1788,7 @@ router.get('/', async (req, res) => {
     delete data.rosterFileIds;
     delete data.employmentEndState; // mốc tự khoá tài khoản người nghỉ việc, chỉ máy chủ dùng
     delete data[shiftScope.CONFIG_KEY]; delete data[shiftScope.DRAFT_KEY]; // phân ca tự động: chỉ đọc qua /api/shift-roster/auto
+    delete data[require('../lib/rehire').CODES_KEY]; // chữ đầu mã nhân viên của từng công ty: chỉ đọc qua /api/hr-profile/company-codes
     delete data[ACCOUNT_MOVES_KEY]; // việc chuyển mã tạm còn dở, chỉ máy chủ dùng
     delete data[require('../lib/flowApproverGap').STATE_KEY]; // sổ các lần đã báo thiếu người duyệt, chỉ máy chủ dùng
     delete data.taskDeadlineReminder; // sổ nhắc hạn công việc (jobs/taskDeadlineReminder.js)

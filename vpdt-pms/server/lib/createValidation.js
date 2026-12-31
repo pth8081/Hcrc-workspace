@@ -4376,7 +4376,7 @@ const CREATE_MODULE_CONFIGS = {
       const processType = String(payload.processType || '').trim();
       if (!['ONBOARDING', 'OFFBOARDING'].includes(processType)) throw new CreateError(400, 'Loại quy trình không hợp lệ');
       payload.processType = processType;
-      delete payload.candidate; delete payload.candidateRef; // liên kết ứng viên chỉ do máy chủ ghi (v33.75)
+      delete payload.rehire; delete payload.candidate; delete payload.candidateRef; // liên kết ứng viên chỉ do máy chủ ghi (v33.75)
       // LỖI ĐÃ VÁ (11/2026, rà soát bảo mật chuyên sâu): nhánh `!user.perms?.admin &&` ở đây còn SÓT lại
       // từ đợt bỏ admin bypass nhóm Nhân Sự — canCreateHrProcess() (lib/recordActions.js) đã được vá
       // đúng (không còn admin bypass) và dùng ở luồng Nhập Excel hàng loạt (routes/hrProcessImport.js,
@@ -4483,7 +4483,7 @@ const CREATE_MODULE_CONFIGS = {
           if (canSeeProfileDetail) {
             assertNationalIdNotDuplicated(appData?.employeeProfiles, payload.nationalId, payload.employeeCode, true);
           } else {
-            const dup = (appData?.employeeProfiles || []).find(p => p.nationalId === payload.nationalId && p.employeeCode !== payload.employeeCode);
+            const own = (appData?.employeeProfiles || []).find(p => p.employeeCode === payload.employeeCode), dup = (appData?.employeeProfiles || []).find(p => p.nationalId === payload.nationalId && p.employeeCode !== payload.employeeCode && !require('./rehire').samePerson(p, own));
             if (dup) throw new CreateError(409, `CCCD/CMND "${payload.nationalId}" đã tồn tại trong hệ thống — vui lòng liên hệ bộ phận Nhân Sự có quyền xem hồ sơ để xác minh trước khi tạo mới.`);
           }
         }
