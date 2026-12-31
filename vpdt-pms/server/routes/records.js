@@ -2677,16 +2677,17 @@ router.post('/trainingClasses/:classId/submissions/:submissionId/grade-essay', a
       // mới. Tra `tests` sau khi đã khoá đọc được đúng bản ghi nộp bài, dùng ĐÚNG sub.testId.
       const tests = await getAllForCollection('trainingTests');
 
+      const regs = await getAllForCollection('trainingRegistrations'); let reg = null;
       const updatedSubmission = await withLockedRecordForCollection('trainingTestSubmissions', submissionId, (sub) => {
         if (sub.classId !== classId) throw new HttpError(404, 'Bài làm này không thuộc lớp học đang thao tác');
         const test = tests.find(t => t.id === sub.testId);
         if (!test) throw new HttpError(404, 'Không tìm thấy bài test tương ứng với bài làm này (đề có thể đã bị xoá)');
-        return recordActions.gradeTrainingTestEssayAnswers(freshUser, sub, test, cls, req.body?.essayGrades);
+        const graded = recordActions.gradeTrainingTestEssayAnswers(freshUser, sub, test, cls, req.body?.essayGrades);
+        // Không còn đăng ký thì không lưu điểm (v33.75): bài vẫn chờ chấm, học viên được thêm lại thì chấm tiếp được.
+        reg = regs.find(r => r.classId === classId && r.creator === sub.username && r.result !== 'CANCELLED');
+        if (!reg) throw new HttpError(409, 'Học viên này không còn trong lớp nên chưa chấm được. Nếu cần chấm, hãy thêm lại học viên vào lớp trước.');
+        return graded;
       });
-
-      const regs = await getAllForCollection('trainingRegistrations');
-      const reg = regs.find(r => r.classId === classId && r.creator === updatedSubmission.username && r.result !== 'CANCELLED');
-      if (!reg) throw new HttpError(404, 'Không tìm thấy đăng ký tương ứng để ghi kết quả cuối cùng');
       const updatedReg = await withLockedRecordForCollection('trainingRegistrations', reg.id, (item) =>
         recordActions.applyAutoGradedTestResult(item, updatedSubmission, { gradedByEssay: { username: freshUser.username, name: freshUser.name } }));
 

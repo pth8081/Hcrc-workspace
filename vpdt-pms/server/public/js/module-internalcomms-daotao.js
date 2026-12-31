@@ -1058,7 +1058,7 @@ async function registerForTrainingClass(classId) {
   } catch (err) { return alert(`⛔ ${err.message}`); }
   DB.trainingRegistrations.unshift(newReg);
   logSystemAction('INTERNAL', 'REGISTER_TRAINING_CLASS', `Đăng ký lớp học [${cls.code} - ${cls.title}]`, 'SUCCESS', cls.code);
-  alert('✅ Đã đăng ký lớp học thành công!');
+  alert(`✅ Đã đăng ký lớp học thành công!${newReg.result === 'FAILED' ? '\n\nBạn đã thi trượt bài test của lớp này trước đó nên kết quả Chưa hoàn thành được giữ nguyên.' : ''}`);
   renderTrainingClasses();
   renderTrainingMyRegs();
 }
