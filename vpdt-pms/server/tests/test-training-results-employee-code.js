@@ -105,7 +105,7 @@ async function main() {
   const call = calls[0] || {};
   check('Cột đầu tiên là "Mã Nhân Viên" (key maNV)', call.columns?.[0]?.header === 'Mã Nhân Viên' && call.columns?.[0]?.key === 'maNV', call.columns);
   check('Giữ nguyên đủ 6 cột cũ theo ĐÚNG thứ tự sau cột Mã Nhân Viên',
-    JSON.stringify((call.columns || []).slice(1).map(c => c.header)) === JSON.stringify(['Tên Học Viên', 'Phòng Ban', 'Trạng Thái', 'Điểm', 'Thời Gian Đăng Ký', 'Thời Gian Có Kết Quả']),
+    JSON.stringify((call.columns || []).slice(1, 7).map(c => c.header)) === JSON.stringify(['Tên Học Viên', 'Phòng Ban', 'Trạng Thái', 'Điểm', 'Thời Gian Đăng Ký', 'Thời Gian Có Kết Quả']),
     call.columns);
   // v33.75: sau danh sách học viên có thêm các dòng tổng kết (không có Thời Gian Đăng Ký).
   const learners = (rows) => (rows || []).filter(r => r.dangKyLuc !== undefined), sums = (rows) => (rows || []).filter(r => r.hocVien && r.dangKyLuc === undefined).map(r => `${r.hocVien}: ${r.phongBan}`).join(', ');

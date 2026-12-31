@@ -1997,7 +1997,7 @@ router.post('/trainingTests/:id/edit', async (req, res) => {
     if (referencingClasses.length) {
       throw new HttpError(409, `Không thể sửa bài test này vì còn ${referencingClasses.length} lớp học đang gán nó. Vui lòng gỡ bài test khỏi các lớp đó trước (sửa lớp).`);
     }
-    const hasSubmissions = trainingTestSubmissions.some(s => s.testId === itemId);
+    const hasSubmissions = trainingTestSubmissions.some(s => s.testId === itemId || (s.attempts || []).some(a => a.testId === itemId));
     const result = await withLockedRecordForCollection('trainingTests', itemId, (item) =>
       recordActions.editTrainingTest(req.body, freshUser, item, appData, hasSubmissions));
     res.json({ ok: true, item: result });
@@ -2553,8 +2553,9 @@ router.post('/trainingClasses/:id/start-test', async (req, res) => {
     const reg = regs.find(r => r.classId === classId && r.creator === freshUser.username && r.result !== 'CANCELLED');
     if (!reg) throw new HttpError(403, 'Bạn chưa đăng ký lớp học này nên không thể làm bài test');
 
+    const last = (await getAllForCollection('trainingTestSubmissions')).find(s => s.classId === classId && s.username === freshUser.username);
     const result = await withLockedRecordForCollection('trainingRegistrations', reg.id, (item) =>
-      recordActions.startTrainingTestAttempt(freshUser, item));
+      recordActions.startTrainingTestAttempt(freshUser, item, last));
     res.json({ ok: true, item: result, employeeCode: await trainingEmployeeCode(freshUser.username) });
   } catch (err) {
     handleError(res, `trainingClasses/${req.params.id}/start-test`, err);
@@ -2592,13 +2593,16 @@ router.post('/trainingClasses/:id/submit-test', async (req, res) => {
       if (!test) throw new HttpError(404, 'Không tìm thấy bài test được gán cho lớp học này');
 
       const existingSubs = await getAllForCollection('trainingTestSubmissions');
-      if (existingSubs.some(s => s.classId === classId && s.username === freshUser.username)) {
-        throw new HttpError(409, 'Bạn đã làm bài test của lớp học này rồi — mỗi người chỉ được làm 1 lần duy nhất');
-      }
+      const existing = existingSubs.find(s => s.classId === classId && s.username === freshUser.username);
 
       const regs = await getAllForCollection('trainingRegistrations');
       const reg = regs.find(r => r.classId === classId && r.creator === freshUser.username && r.result !== 'CANCELLED');
       if (!reg) throw new HttpError(403, 'Bạn chưa đăng ký lớp học này nên không thể làm bài test');
+      // Làm lại (v33.88). attempt: lần thứ mấy theo màn hình; lệch nghĩa là bấm Nộp hai lần hoặc mở ở hai nơi, không được tính thành một lần làm nữa.
+      if (existing) {
+        const why = recordActions.trainingRetakeBlock(existing, reg); if (why) throw new HttpError(409, why);
+        if (Number(req.body?.attempt) !== recordActions.attemptNo(existing) + 1) throw new HttpError(409, 'Bài này đã được nộp trước đó. Vui lòng tải lại trang để xem kết quả');
+      } else if (reg.result !== 'REGISTERED') throw new HttpError(409, 'Lớp học này đã có kết quả do giảng viên ghi nên không làm bài test nữa');
 
       // Đợt 9 — "học xong mới thi", áp dụng khác nhau theo kiểu lớp: OFFLINE phải chờ giảng viên bấm
       // "Kết Thúc Lớp" (cls.sessionState chuyển ENDED, xem endOfflineTrainingClass()). ONLINE phải xem hết
@@ -2611,7 +2615,7 @@ router.post('/trainingClasses/:id/submit-test', async (req, res) => {
       // mới mở ra, không liên quan gì tới việc đã học xong hay chưa. Bỏ hẳn điều kiện endTime này — nhánh
       // ONLINE giờ CHỈ còn đúng 1 điều kiện: xem hết giáo trình bắt buộc (nếu có) là được thi ngay, không
       // cần đợi tới giờ/ngày nào trong cấu hình lớp.
-      if (cls.mode === 'OFFLINE') {
+      if (existing) { /* làm lại: đã học xong từ lần đầu */ } else if (cls.mode === 'OFFLINE') {
         if (cls.sessionState !== 'ENDED') {
           throw new HttpError(409, 'Buổi học chưa kết thúc — giảng viên cần bấm "Kết Thúc Lớp" trước khi học viên làm bài test');
         }
@@ -2630,7 +2634,7 @@ router.post('/trainingClasses/:id/submit-test', async (req, res) => {
       // evaluateTrainingTestTiming() (lib/recordActions.js) — luồng hợp lệ hiện tại cho phép thoát giữa
       // chừng rồi vào làm lại từ đầu nên chặn cứng sẽ khoá oan học viên làm thật. Bản ghi nộp bài từ nay
       // luôn kèm số giây thực tế để người quản lý đào tạo tự rà.
-      const timing = recordActions.evaluateTrainingTestTiming(reg, cls, test);
+      const timing = recordActions.evaluateTrainingTestTiming(recordActions.staleStart(existing, reg) ? null : reg, cls, test);
       if (timing?.overTimeLimit) {
         console.warn(`[training-test] Nộp bài QUÁ GIỜ: lớp ${cls.code || cls.id}, người nộp ${freshUser.username}, ` +
           `làm ${timing.elapsedSeconds}s / giới hạn ${timing.limitSeconds}s (+${timing.graceSeconds}s biên)`);
@@ -2661,14 +2665,17 @@ router.post('/trainingClasses/:id/submit-test', async (req, res) => {
         overTimeLimit: timing ? timing.overTimeLimit : null,
         submittedAt: new Date().toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })
       };
-      const insertedSubmission = await insertRecord('trainingTestSubmissions', submission);
+      const insertedSubmission = existing
+        ? await withLockedRecordForCollection('trainingTestSubmissions', existing.id, (cur) => recordActions.nextTrainingAttempt(cur, submission, reg))
+        : await insertRecord('trainingTestSubmissions', submission);
       // Đợt 10 — CHỈ ghi kết quả Đạt/Không Đạt của LỚP HỌC ngay khi bài test KHÔNG có câu Nghị Luận nào
       // (gradingStatus 'COMPLETE', hành vi giữ NGUYÊN 100% như trước tính năng này). Có câu Nghị Luận thì
       // đăng ký (reg) GIỮ NGUYÊN 'REGISTERED' — chưa có kết quả — cho tới khi chấm tay xong (xem route
       // .../submissions/:id/grade-essay bên dưới, gọi applyAutoGradedTestResult() lúc đó).
       const timeFlag = recordActions.trainingTimeFlag(timing);
-      const updatedReg = graded.gradingStatus === 'COMPLETE' || timeFlag
+      const updatedReg = graded.gradingStatus === 'COMPLETE' || timeFlag || existing
         ? await withLockedRecordForCollection('trainingRegistrations', reg.id, (item) => {
+            if (existing) recordActions.reopenForRetake(item);
             if (timeFlag) item.timeFlag = timeFlag;
             return graded.gradingStatus === 'COMPLETE' ? recordActions.applyAutoGradedTestResult(item, graded) : item;
           })
