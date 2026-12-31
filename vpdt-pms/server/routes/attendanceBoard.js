@@ -19,6 +19,7 @@ const { queryPunches, listPunchCodes, getPunchStats, MAX_CODES } = require('../l
 const { ARCHIVE_STATE_KEY } = require('../jobs/attendancePunchArchive');
 const { hasModuleAccessServer } = require('../lib/recordViewScope');
 const { findProfileByUsername } = require('../lib/employeeProfile');
+const { withAccounts, hasClockCode } = require('../lib/workIdentity');
 const { resolveProfileDisplayName } = require('../lib/employeeProfile');
 const { findLockedPayrollPeriodForDate, findLockedPayrollPeriodInRange } = require('../lib/payroll');
 const { touchDays } = require('../lib/leaveEffects');
@@ -53,16 +54,17 @@ async function loadPeople(req) {
   const users = req.allUsers || [];
   const userByName = new Map(users.map(u => [u.username, u]));
   const processById = new Map(hrProcesses.map(p => [p.id, p]));
-  return { profiles: profiles || [], hrProcesses, users, userByName, processById };
+  return { profiles: withAccounts(profiles || [], users), hrProcesses, users, userByName, processById }; // kèm tài khoản chưa liên kết hồ sơ
 }
-function toEmployee(p, people) {
+// own: màn của chính người đó hoặc đơn họ đã gửi. Danh sách chung thì người dùng mã tạm TK- (không có trên máy chấm công) không bị tính vắng.
+function toEmployee(p, people, own = false) {
   const proc = people.processById.get(p.processId);
   const user = people.userByName.get(p.username);
   const posType = user ? user.posType : proc?.employeePosType;
   return {
     code: p.employeeCode, username: p.username || null, name: resolveProfileDisplayName(p, user ? [user] : [], proc ? [proc] : []),
     dept: user?.dept || proc?.employeeDept || '', workModel: posType === 'STORE' ? 'SHIFT_BASED' : 'OFFICE_HOURS',
-    active: p.status === 'ACTIVE' && !!(user || proc), startDate: String(p.joinDateAtHcrc || proc?.startDate || '').slice(0, 10)
+    active: p.status === 'ACTIVE' && !!(user || proc) && (own || hasClockCode(p)), startDate: String(p.joinDateAtHcrc || proc?.startDate || '').slice(0, 10)
   };
 }
 // Nhường cho yêu cầu của người khác giữa các phần việc nặng.
@@ -119,8 +121,8 @@ const vnDate = (d) => d.split('-').reverse().join('/');
 // Tài khoản đang gắn hồ sơ nào (v33.65): màn Công & Phép hỏi lại mỗi lần mở, nên Nhân Sự vừa liên kết là dùng được ngay, không phải tải lại trang.
 router.get('/me', async (req, res) => {
   try {
-    const mine = findProfileByUsername(await getAppDataValue('employeeProfiles'), req.freshUser.username);
-    res.json({ employeeCode: mine?.employeeCode || null, hasProfile: !!mine });
+    const mine = findProfileByUsername(withAccounts(await getAppDataValue('employeeProfiles'), req.allUsers), req.freshUser.username);
+    res.json({ employeeCode: mine?.employeeCode || null, hasProfile: !!mine, notLinked: !!mine?.notLinked });
   } catch (err) { sendCatchError(res, err, 'GET /api/attendance-board/me'); }
 });
 
@@ -132,7 +134,7 @@ router.get('/self', async (req, res) => {
     const people = await loadPeople(req);
     const profile = people.profiles.find(p => p.username && p.username === req.freshUser.username);
     if (!profile) return res.json({ rows: [], summary: board.summarizeBoard([]), noProfile: true });
-    const { rows, hoConfig } = await buildRows([toEmployee(profile, people)], from, to, { everyDay: true }), today = attendance.localDateStr(new Date()), until = board.explainUntil(to, hoConfig), periods = await getAllForCollection('payrollPeriods');
+    const { rows, hoConfig } = await buildRows([toEmployee(profile, people, true)], from, to, { everyDay: true }), today = attendance.localDateStr(new Date()), until = board.explainUntil(to, hoConfig), periods = await getAllForCollection('payrollPeriods');
     // Kỳ lương đã chốt thì không gửi giải trình được nữa (assertPeriodOpen), nên không báo đỏ.
     let locked = ''; for (const r of rows) if (r.result === 'NEED' || r.editable) { const p = findLockedPayrollPeriodForDate(periods, r.workDate); if (p) { locked = p.periodName || 'đã chốt'; r.editable = false; if (r.result === 'NEED') r.result = 'EXPIRED'; } }
     if (rows.some(r => r.explain?.status === 'PENDING')) {
@@ -157,7 +159,7 @@ router.get('/pending', async (req, res) => {
     const people = await loadPeople(req);
     const ctx = await loadFlow(people), hr = flow.isHr(req.freshUser);
     // Người có thể đang chờ mình: Nhân Sự xem hết; người khác thì lọc theo quy trình.
-    const mine = people.profiles.filter(p => p.username && p.username !== req.freshUser.username && (hr || flow.planOf(people.userByName.get(p.username), ctx).steps.some(x => x.users.some(u => u.username === req.freshUser.username)))).map(p => toEmployee(p, people));
+    const mine = people.profiles.filter(p => p.username && p.username !== req.freshUser.username && (hr || flow.planOf(people.userByName.get(p.username), ctx).steps.some(x => x.users.some(u => u.username === req.freshUser.username)))).map(p => toEmployee(p, people, true));
     const start = new Date(); start.setDate(start.getDate() - (MAX_DAYS - 1));
     // Lọc sẵn bản ghi chờ duyệt rồi mới dựng dòng: người duyệt toàn công ty không phải dựng cả nghìn nhân viên.
     const waiting = (await queryAttendance({ from: attendance.localDateStr(start), to: addDays(attendance.MAX_PLAN_DAYS), employeeCodes: mine.map(e => e.code), pendingOnly: true })).filter(r => r.explain?.status === 'PENDING');
@@ -379,7 +381,7 @@ const nameOf = (e) => (e?.plan ? 'Đăng ký đi muộn, về sớm' : 'Giải t
 async function myEmployee(req) {
   if (!hasModuleAccessServer(req.freshUser, 'hrAttendanceSelf')) throw new HttpError(403, 'Bạn không có quyền dùng mục này');
   const people = await loadPeople(req), profile = people.profiles.find(p => p.username && p.username === req.freshUser.username); if (!profile) throw new HttpError(400, 'Tài khoản của bạn chưa liên kết Hồ Sơ Nhân Sự');
-  return { people, emp: toEmployee(profile, people) };
+  return { people, emp: toEmployee(profile, people, true) };
 }
 const addDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return attendance.localDateStr(d); };
 router.get('/plans', async (req, res) => {
@@ -430,7 +432,7 @@ async function loadDecider(req, employeeCode) {
   if (!hasModuleAccessServer(req.freshUser, 'hrAttendanceApproveTab')) throw new HttpError(403, 'Bạn không có quyền duyệt giải trình');
   const people = await loadPeople(req), profile = people.profiles.find(p => p.employeeCode === employeeCode);
   if (!profile?.username || profile.username === req.freshUser.username) throw new HttpError(403, DENIED);
-  return { people, profile, ctx: await loadFlow(people), emp: toEmployee(profile, people), person: people.userByName.get(profile.username) || null };
+  return { people, profile, ctx: await loadFlow(people), emp: toEmployee(profile, people, true), person: people.userByName.get(profile.username) || null };
 }
 const DENIED = 'Bạn không có quyền duyệt giải trình của nhân viên này';
 async function askExplain(req, d, { workDate, sentAt, comment }) {

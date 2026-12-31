@@ -97,7 +97,7 @@ async function runAttendanceSync({ force = false } = {}) {
     const rosterByKey = new Map(shiftRoster.map(r => [`${r.employeeCode}|${r.workDate}`, r]));
     const appData = { attendanceHoConfig: hoConfig, publicHolidays, shiftTemplates, shiftRoster, restamp: force };
     const places = buildPlaceByCode(storeExternalCodes, hoLocationCodes);
-    const profileByCode = new Map((profiles || []).map(p => [String(p.employeeCode || '').toUpperCase(), p]));
+    const profileByCode = new Map(require('../lib/workIdentity').withAccounts(profiles || [], users || []).map(p => [String(p.employeeCode || '').toUpperCase(), p]));
     const existing = new Map(existingList.map(r => [`${r.employeeCode}|${r.workDate}`, r]));
     const existingByCode = new Map();
     existingList.forEach(r => { if (!existingByCode.has(r.employeeCode)) existingByCode.set(r.employeeCode, []); existingByCode.get(r.employeeCode).push(r); });

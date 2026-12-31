@@ -132,7 +132,7 @@ async function partShiftSwap() {
     blockIfMustChangePassword: (req, res, next) => next()
   });
   stubModule('lib/appData', {
-    getAppDataValue: async () => null,
+    getAppDataValue: async (k) => (k === 'employeeProfiles' ? EMPLOYEE_PROFILES : null),
     getAllAppData: async () => ({ users: USERS }),
     withLockedAppDataValue: async (key, fn) => fn(null)
   });

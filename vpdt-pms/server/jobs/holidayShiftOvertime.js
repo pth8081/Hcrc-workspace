@@ -26,13 +26,13 @@ async function addHolidayShifts(now = new Date()) {
     if (!roster.length) return 0;
     const codes = [...new Set(roster.map(r => r.employeeCode))], records = await queryAttendance({ from: days[0], to: days.at(-1), employeeCodes: codes }), worked = new Set(records.filter(r => r.recordType === 'WORK' && !r.emptied && (r.checkInTime || r.checkOutTime)).map(r => `${r.employeeCode}|${r.workDate}`));
     const have = async (list) => new Set((await queryOvertime({ from: days[0], to: days.at(-1), employeeCodes: list, allowMissing: true })).filter(r => r.kind === 'HOLIDAY_SHIFT').map(r => `${r.employeeCode}|${r.workDate}`));
-    const done = await have(codes);
+    const done = await have(codes), staff = require('../lib/workIdentity').withAccounts(profiles, users); // kèm tài khoản chưa liên kết hồ sơ
     for (const r of roster) {
       const key = `${r.employeeCode}|${r.workDate}`;
       if (!worked.has(key) || done.has(key)) continue;
       const shift = attendance.resolveDayShift('SHIFT_BASED', r.workDate, r, ctx), clock = (m) => `${String(Math.floor((m % 1440) / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
       if (now.getTime() < new Date(`${r.workDate}T00:00:00`).getTime() + (shift.endMin + 60) * 60000) continue; // ca chưa xong
-      const profile = (profiles || []).find(p => p.employeeCode === r.employeeCode); if (!profile) continue;
+      const profile = staff.find(p => p.employeeCode === r.employeeCode); if (!profile) continue;
       const user = (users || []).find(u => u.username === profile.username);
       await withAppLock(`overtime:${r.employeeCode}`, async () => { // nhiều tiến trình cùng chạy: đọc lại trong khoá
         if ((await have([r.employeeCode])).has(key)) return;

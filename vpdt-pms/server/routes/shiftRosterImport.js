@@ -53,8 +53,8 @@ async function resolveStore(req, requested) {
 }
 // Nhân viên đang làm theo ca ở siêu thị này (kể cả người mới đang Onboarding).
 async function loadStoreEmployees(req, store) {
-  const [profiles, hrProcesses] = await Promise.all([getAppDataValue('employeeProfiles'), getAllForCollection('hrProcesses')]);
-  const users = req.allUsers || [];
+  const [linkedProfiles, hrProcesses] = await Promise.all([getAppDataValue('employeeProfiles'), getAllForCollection('hrProcesses')]);
+  const users = req.allUsers || [], profiles = require('../lib/workIdentity').withAccounts(linkedProfiles, users);
   const names = (p) => resolveProfileDisplayName(p, users.filter(u => u.username === p.username), hrProcesses.filter(x => x.id === p.processId));
   const employees = (profiles || []).filter(p => {
     if (!p.employeeCode || isCancelledQueuePlaceholder(p)) return false;

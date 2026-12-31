@@ -80,8 +80,8 @@ async function updateReview(id, mutate) {
 }
 // Đổi Mã Nhân Viên: chuyển phiếu sang mã mới.
 async function renameReviewEmployee(oldCode, newCode) {
-  const rows = await queryReviews({ employeeCodes: [oldCode], allowMissing: true });
-  for (const r of rows) await updateReview(r.id, (cur) => ({ ...cur, employeeCode: newCode }));
+  const rows = await queryReviews({ employeeCodes: [oldCode], allowMissing: true }), have = new Set(rows.length ? (await queryReviews({ employeeCodes: [newCode], allowMissing: true })).map(r => r.month) : []); // mã mới đã có phiếu tháng đó thì giữ phiếu của mã mới
+  for (const r of rows) if (!have.has(r.month)) await updateReview(r.id, (cur) => ({ ...cur, employeeCode: newCode }));
   for (const ev of await queryEvents({ from: '2020-01-01', to: '2100-12-31', employeeCodes: [oldCode], allowMissing: true })) await (await getPool()).request().input('id', sql.BigInt, ev.id).input('code', sql.NVarChar(50), newCode).input('payload', sql.NVarChar(sql.MAX), JSON.stringify({ ...ev, employeeCode: newCode })).query('UPDATE dbo.KpiEvents SET EmployeeCode = @code, Payload = @payload WHERE Id = @id');
   return rows.length;
 }

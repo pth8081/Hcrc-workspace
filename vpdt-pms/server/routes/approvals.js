@@ -112,6 +112,7 @@ router.get('/pending-signature', async (req, res) => {
     // Chỉ các ca đang có yêu cầu đổi chờ duyệt: bảng phân ca rất lớn, xem lib/rosterStore.js.
     appData.shiftRoster = await queryRoster({ ids: (appData.shiftSwapRequests || []).filter(s => s.status === 'PENDING').map(s => s.requesterRosterId) });
 
+    appData.employeeProfiles = require('../lib/workIdentity').withAccounts(appData.employeeProfiles, appData.users);
     const keys = computeMyPendingApprovalKeys(req.freshUser, appData);
     const budgetSignature = computeMyPendingBudgetSignature(req.freshUser, budgetLines);
     const itSupportSignature = computeMyPendingItTicketSignature(req.freshUser, itSupportTickets);

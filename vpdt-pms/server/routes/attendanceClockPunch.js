@@ -116,7 +116,7 @@ router.post('/clock-punch', async (req, res) => {
       getAppDataValue('employeeProfiles'), getAppDataValue('users'), getAllForCollection('hrProcesses'),
       getAppDataValue('attendanceHoConfig'), getAppDataValue('publicHolidays')
     ]);
-    const workModelInfo = attendance.resolveWorkModelForEmployeeCode(employeeCode, { employeeProfiles, users, hrProcesses });
+    const workModelInfo = attendance.resolveWorkModelForEmployeeCode(employeeCode, { employeeProfiles: require('../lib/workIdentity').withAccounts(employeeProfiles, users), users, hrProcesses });
     if (!workModelInfo) {
       logClockAuth(req, { apiKeyName: req.attendanceClockApiKey.name, employeeCode, actionType: 'CLOCK_PUNCH_UNKNOWN_EMPLOYEE', description: `Không xác định được nhân viên/mô hình chấm công cho employeeCode "${employeeCode}"`, status: 'FAILURE' });
       return res.status(400).json({ error: 'Không tìm thấy nhân viên hoặc chưa xác định được mô hình chấm công (hồ sơ chưa liên kết tài khoản)' });

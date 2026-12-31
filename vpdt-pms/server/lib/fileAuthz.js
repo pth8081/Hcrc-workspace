@@ -603,13 +603,15 @@ async function authorizeFileAccess(user, fileUrl, mode, hrPinOpen = null) {
   // ngược dòng roster liên quan để xét quyền Quản Lý Siêu Thị) — KHÔNG có sẵn trong getAllAppData()
   // (shiftRoster là collection dbo.Records, không phải dbo.AppData), mirror đúng cách routes/create.js
   // tự gắn thêm field này trước khi gọi canViewShiftSwapRequest().
-  if (owning.leaveRequest) return canViewLeaveRequest(user, owning.item, await getAllAppData());
-  if (owning.shiftRoster) return canViewShiftRoster(user, owning.item, await getAllAppData());
+  // Kèm tài khoản chưa liên kết hồ sơ (lib/workIdentity.js).
+  const workAppData = async () => { const d = await getAllAppData(); return { ...d, employeeProfiles: require('./workIdentity').withAccounts(d.employeeProfiles, d.users) }; };
+  if (owning.leaveRequest) return canViewLeaveRequest(user, owning.item, await workAppData());
+  if (owning.shiftRoster) return canViewShiftRoster(user, owning.item, await workAppData());
   if (owning.shiftSwapRequest) {
-    const appData = await getAllAppData();
+    const appData = await workAppData();
     return canViewShiftSwapRequest(user, owning.item, { ...appData, shiftRoster: await queryRoster({ ids: [owning.item.requesterRosterId] }) });
   }
-  if (owning.attendanceRecord) return canViewEmployeeAttendanceRecord(user, owning.item, await getAllAppData());
+  if (owning.attendanceRecord) return canViewEmployeeAttendanceRecord(user, owning.item, await workAppData());
   // operationWorkItem — cần thêm operationStoreOpenings/operationRepairs/operationWorkItems (KHÔNG có
   // trong getAllAppData(), đều là collection dbo.Records/store riêng) để canViewOperationWorkItem() tra
   // đúng hồ sơ nguồn + hasOwnWorkItemInSource(), mirror cách shiftSwapRequest tự gắn thêm shiftRoster ở
