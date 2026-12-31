@@ -15836,6 +15836,13 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.82 — Màn làm bài đào tạo ghi rõ đang làm bài với tên ai
+
+- **Đầu màn làm bài test của lớp học** có dòng: đang làm bài với tên, mã nhân viên, phòng ban/siêu thị nào. Dòng này luôn hiện khi chuyển câu.
+- **Không phải mình** thì bấm **Thoát** rồi đăng nhập đúng tài khoản. Bài luôn ghi cho tài khoản đang đăng nhập và mỗi người chỉ nộp được một lần. Thoát thì chưa tính là đã nộp.
+- **Mã NV** lấy từ Hồ Sơ Nhân Sự; tài khoản chưa gắn hồ sơ thì hiện tên đăng nhập.
+- **Triển khai:** chỉ cập nhật code và khởi động lại. Không có lệnh SQL, không đổi `.env`, không thêm thư viện.
+
 ## v33.81 — Đặt lại mật khẩu hàng loạt theo mã nhân viên
 
 - **Vị trí:** Hệ Thống → Quản Trị → Phân Quyền → tab con **Đặt Lại Mật Khẩu Hàng Loạt**. Mục cũ trong nút "⋯" ở tab Người Dùng đã bỏ. Chỉ Quản Trị Viên dùng được.

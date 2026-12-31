@@ -3694,6 +3694,11 @@ function shuffleArrayCopy(arr) {
   return copy;
 }
 
+// Dòng đầu bài: đang làm bài với tên ai (v33.82). Bài ghi cho tài khoản đang đăng nhập và mỗi người chỉ nộp được một lần, nên phải thấy trước khi làm.
+function showTakeTestPerson(employeeCode) {
+  const u = currentUser, account = employeeCode && employeeCode !== u.username ? `, tài khoản ${escapeHtml(u.username)}` : '';
+  document.getElementById('ttTakePerson').innerHTML = `Bạn đang làm bài với tên <b>${escapeHtml(u.name || u.username)}</b>, mã NV <b>${escapeHtml(employeeCode || u.username)}</b>${account}${u.dept ? ` (${escapeHtml(u.dept)})` : ''}. Không phải bạn thì bấm <b>Thoát</b> và đăng nhập đúng tài khoản của mình.`;
+}
 function openTakeTestModal(classId) {
   const cls = DB.trainingClasses.find(c => c.id === classId);
   if (!cls || cls.testId == null) return alert('Lớp học này chưa được gán bài test.');
@@ -3704,8 +3709,10 @@ function openTakeTestModal(classId) {
   // được gì (xem evaluateTrainingTestTiming() ở lib/recordActions.js). CỐ Ý không await: hàm này vẫn
   // phải là hàm ĐỒNG BỘ (mở đề ra ngay, không bắt học viên chờ 1 lượt mạng) và lỗi ở đây KHÔNG được
   // chặn người đang làm bài — mất dấu thời gian còn hơn chặn oan.
+  const who = currentUser?.username; showTakeTestPerson('');
   callRecordAction('trainingClasses', classId, 'start-test', {})
     .then(started => {
+      if (started.employeeCode && ttTakeClassId === classId && currentUser?.username === who) showTakeTestPerson(started.employeeCode);
       const rIdx = DB.trainingRegistrations.findIndex(r => r.id === started.item?.id);
       if (rIdx !== -1) DB.trainingRegistrations[rIdx] = started.item;
     })

@@ -2552,11 +2552,16 @@ router.post('/trainingClasses/:id/start-test', async (req, res) => {
 
     const result = await withLockedRecordForCollection('trainingRegistrations', reg.id, (item) =>
       recordActions.startTrainingTestAttempt(freshUser, item));
-    res.json({ ok: true, item: result });
+    res.json({ ok: true, item: result, employeeCode: await trainingEmployeeCode(freshUser.username) });
   } catch (err) {
     handleError(res, `trainingClasses/${req.params.id}/start-test`, err);
   }
 });
+
+// Mã nhân viên để ghi rõ đang làm bài, đã nộp bài với tên ai. Không tra được thì bỏ trống, không làm hỏng việc làm bài, nộp bài.
+async function trainingEmployeeCode(username) {
+  try { return (await getAppDataValueCached('employeeProfiles')).find(p => p.username === username)?.employeeCode || null; } catch (err) { console.warn('[training-test] Không tra được mã nhân viên:', err.message); return null; }
+}
 
 // POST /api/records/trainingClasses/:id/submit-test — nộp bài test của lớp học (đăng nhập bắt buộc qua
 // requireAuth ở đầu file, đúng yêu cầu "cần đăng nhập để tránh làm hộ"). Khoá theo classId+username
@@ -2663,10 +2668,7 @@ router.post('/trainingClasses/:id/submit-test', async (req, res) => {
 
       return { submission: insertedSubmission, registration: updatedReg };
     });
-    // Mã nhân viên để báo rõ bài ghi cho ai (v33.79). Bài đã lưu xong: không tra được mã thì chỉ bỏ trống, không báo lỗi.
-    let employeeCode = null;
-    try { employeeCode = (await getAppDataValueCached('employeeProfiles')).find(p => p.username === result.submission.username)?.employeeCode || null; } catch (err) { console.warn('[training-test] Không tra được mã nhân viên:', err.message); }
-    res.json({ ok: true, ...result, employeeCode });
+    res.json({ ok: true, ...result, employeeCode: await trainingEmployeeCode(result.submission.username) });
   } catch (err) {
     handleError(res, `trainingClasses/${req.params.id}/submit-test`, err);
   }
