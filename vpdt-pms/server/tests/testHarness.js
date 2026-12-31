@@ -636,6 +636,8 @@ function createDispatcher(state) {
       if (method === 'GET' && pathName.startsWith('/api/data/lazy/')) {
         return { status: 200, body: buildDataPayload(username) };
       }
+      // Mã PIN cá nhân (v33.78): mặc định như người được miễn; test riêng tự giả lập trong tests/test-hr-pin-ui.js.
+      if (pathName.startsWith('/api/hr-pin/')) return { status: 200, body: { ok: true, exempt: true, hasPin: false, open: true, idleMinutes: 10 } };
       if (method === 'GET' && pathName === '/api/auth/me') {
         return { status: 200, body: { ok: true } };
       }

@@ -1,5 +1,6 @@
 // tests/test-employment-end.js — v33.23: kết thúc làm việc theo ngày làm việc cuối (Offboarding, hợp đồng, thử việc), người phụ thuộc tự khai, vị trí kiêm nhiệm. Route THẬT, CSDL giả.
 'use strict';
+require('./_hrPinOpen'); // mã PIN cá nhân (v33.78) có test riêng
 process.env.EMAIL_ENCRYPTION_KEY ||= 'a'.repeat(64);
 const assert = require('assert'), http = require('http'), express = require('express');
 const RealDate = Date; let now = new RealDate(2027, 2, 15, 10, 0).getTime();

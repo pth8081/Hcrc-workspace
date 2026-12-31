@@ -11,6 +11,7 @@
 //
 // Chạy: node server/tests/test-hr-profile-wired-fields-route.js
 'use strict';
+require('./_hrPinOpen'); // mã PIN cá nhân (v33.78) có test riêng
 
 const http = require('http');
 const express = require('express');

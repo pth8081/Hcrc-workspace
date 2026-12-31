@@ -1637,6 +1637,7 @@ window.fetch = async function (url, opts) {
       return { ok: true, status: 200, blob: async () => new Blob(['mock-xlsx'], { type: 'application/octet-stream' }) };
     }
 
+    if (u.startsWith('/api/hr-pin/')) return __mockOkRes({ ok: true, exempt: true, hasPin: false, open: true, idleMinutes: 10 }); // mã PIN cá nhân (v33.78): như người được miễn
     // Anything else (session keep-alive /api/auth/me, /api/log, email notify...) — harmless no-op.
     return __mockOkRes({});
   } catch (e) {

@@ -25,6 +25,7 @@
 // Các module có khuôn quyền PHẲNG/riêng (Góc Chia Sẻ, bảng giá IT, Báo Cáo Định Kỳ, CV ứng viên, Giấy
 // Phép, Gia Hạn Dịch Vụ CNTT) dùng CHUNG một phép kiểm canView* cho cả 2 mode — vì bản thân các module
 // đó không có khái niệm quyền "tải riêng", ai xem được thì tải được.
+const { isExempt: isHrPinExempt, isOpen: isHrPinOpen } = require('./hrPin');
 const { canManageRecruitment } = require('./recordActions');
 const { getAllForCollection, getAllForCollectionCached, getAllTrashItemsCached } = require('./recordStore');
 const { getAttendanceWithFiles } = require('./attendanceStore');
@@ -457,7 +458,9 @@ function parseUploadsFileUrl(fileUrl) {
 // chính mình), nên KHÔNG đổi trong phạm vi lần sửa này — vá lỗ hổng "ai đăng nhập cũng đọc được file
 // của module đã rà quyền" trước, còn việc phủ nốt các collection còn lại cần rà từng module một
 // (mỗi module một khuôn canView* khác nhau) và nên làm ở một lần sửa riêng, có test riêng cho từng cái.
-async function authorizeFileAccess(user, fileUrl, mode) {
+// hrPinOpen (v33.78): hàm trả về đã nhập mã PIN cá nhân chưa; không truyền thì coi như chưa. Chỉ xét với tệp hợp đồng lao động và hồ sơ nhân sự.
+async function authorizeFileAccess(user, fileUrl, mode, hrPinOpen = null) {
+  const pinOk = async () => isHrPinExempt(user) || !!(hrPinOpen && await hrPinOpen());
   // CV ứng viên gửi qua form tuyển dụng (v33.52, routes/recruitPublic.js): chỉ Tuyển dụng, kể cả khi hồ sơ không còn.
   if (/^\/uploads\/rcv-/i.test(fileUrl)) return canManageRecruitment(user) && hasModuleAccessServer(user, 'internalRecruitmentManage');
   const owning = await findOwningRecord(fileUrl);
@@ -570,7 +573,7 @@ async function authorizeFileAccess(user, fileUrl, mode) {
     ]);
     return canViewTrainingTestQuestionImage(user, owning.item, { trainingClasses, trainingRegistrations });
   }
-  if (owning.laborContract) return canViewLaborContract(user, owning.item);
+  if (owning.laborContract) return canViewLaborContract(user, owning.item) && await pinOk();
   // LỖI ĐÃ VÁ (đợt rà soát chuyên sâu 10/2026): canViewPaymentRequest() giờ cần appData (nhánh approver
   // theo paymentDeptWorkflows mới thêm, xem lib/recordViewScope.js) — trước đây gọi thiếu appData nên
   // nhánh đó (nếu có) sẽ luôn coi như rỗng.
@@ -634,7 +637,7 @@ async function authorizeFileAccess(user, fileUrl, mode) {
   // cùng khuôn canViewFullProfile() dùng cho chính màn Hồ Sơ Nhân Sự (không dùng canViewLimitedProfile,
   // vốn còn mở cho quản lý trực tiếp xem — Quyết định lương/chức vụ là dữ liệu nhạy cảm hơn, giới hạn
   // chặt hơn cả thông tin hồ sơ thông thường).
-  if (owning.employeeProfile) return canViewFullProfile(user, owning.item);
+  if (owning.employeeProfile) return canViewFullProfile(user, owning.item) && await pinOk();
 
   // ——— Nhóm 5 module "theo phòng ban" (doc/submission/contract/car/office) ———
   if (mode === 'download') {
@@ -689,7 +692,7 @@ async function uploadsAuthz(req, res, next) {
     // %XX hỏng, nên bọc trong try/catch chung ở dưới.
     const fileUrl = '/uploads' + decodeURIComponent(req.path);
     if (!parseUploadsFileUrl(fileUrl)) return res.status(400).send('Đường dẫn tệp không hợp lệ');
-    if (!(await authorizeFileAccess(req.freshUser, fileUrl, 'view'))) {
+    if (!(await authorizeFileAccess(req.freshUser, fileUrl, 'view', () => isHrPinOpen(req)))) {
       return res.status(403).send('Bạn không có quyền xem tệp này');
     }
     return next();

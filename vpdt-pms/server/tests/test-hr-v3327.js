@@ -1,5 +1,6 @@
 // tests/test-hr-v3327.js — v33.27: không tự đổi Chức Vụ của mình, gỡ kích hoạt nhầm hợp đồng, nhân viên xem hợp đồng của mình. Route THẬT, CSDL giả.
 'use strict';
+require('./_hrPinOpen'); // mã PIN cá nhân (v33.78) có test riêng
 process.env.EMAIL_ENCRYPTION_KEY ||= 'a'.repeat(64);
 const assert = require('assert'), http = require('http'), express = require('express'), eq = assert.strictEqual;
 const U = (username, perms = {}, o = {}) => ({ username, name: username.toUpperCase(), dept: 'Phòng IT', posType: 'HO', jobTitle: 'Nhân viên', perms, active: true, sessionVersion: 1, ...o }), appData = {};

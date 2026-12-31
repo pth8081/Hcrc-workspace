@@ -40,6 +40,7 @@
 //    12. assertValidManualStatusTransition(): DRAFT/INACTIVE không chuyển tay được; ACTIVE<->ON_LEAVE OK.
 //
 // Chạy: node server/tests/test-hr-profile.js
+require('./_hrPinOpen'); // mã PIN cá nhân (v33.78) có test riêng
 const http = require('http');
 const path = require('path');
 

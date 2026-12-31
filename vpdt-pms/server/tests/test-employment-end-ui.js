@@ -1,6 +1,7 @@
 // tests/test-employment-end-ui.js — v33.23 trên trình duyệt: ngày làm việc cuối khi chấm dứt hợp đồng, quyết định sau thử việc, lịch nghỉ Offboarding, người phụ thuộc chờ xác nhận.
 // Bấm THẬT, route THẬT, CSDL giả. SHOT_DIR: thư mục lưu ảnh. Đồng hồ: 10:00 thứ Hai 15/03/2027.
 'use strict';
+require('./_hrPinOpen'); // mã PIN cá nhân (v33.78) có test riêng
 process.env.EMAIL_ENCRYPTION_KEY ||= 'a'.repeat(64);
 const http = require('http'), { startStaticServer, createMockState, launchPage, createRunner, assert, assertEqual } = require('./testHarness');
 const RealDate = Date, NOW = new RealDate(2027, 2, 15, 10, 0).getTime(), offset = NOW - RealDate.now(), PORT = 9894, IT = 'Phòng IT';
@@ -22,7 +23,7 @@ const task = (taskId, taskName, o = {}) => ({ taskId, templateId: 100 + taskId, 
   const w = require('./_attendanceBoardWorld')({ appData, collections: { hrProcesses: processes, laborContracts: contracts, leaveRequests: [], leaveBalances: [], shiftRoster: [], attendanceRecords: [], itSupportTickets: [], payrollPeriods: [] } }), col = w.collections, store = require('../lib/recordStore'), data = require('../lib/appData');
   store.MIGRATED_COLLECTIONS = new Set(Object.keys(col)); store.getTrashItems = async () => []; store.getAllForCollectionCached = store.getAllForCollection; data.getAllAppData = async () => structuredClone(appData);
   store.createForCollection = store.createForCollectionSerialized = async (c, a, b) => { const rec = await (b || a)(structuredClone(col[c])); rec.id = 1 + Math.max(0, ...col[c].map(r => r.id)); col[c].push(rec); return structuredClone(rec); }; require('./_overtimeStoreStub')([]);
-  const express = require('express'), app = express(); app.use(express.json()); app.use('/api/records', require('../routes/records')); app.use('/api/hr-profile', require('../routes/employeeProfile')); const api = http.createServer(app); await new Promise(r => api.listen(0, '127.0.0.1', r));
+  const express = require('express'), app = express(); app.use(express.json()); app.use('/api/hr-pin', require('./_hrPinOpen').routes); app.use('/api/records', require('../routes/records')); app.use('/api/hr-profile', require('../routes/employeeProfile')); const api = http.createServer(app); await new Promise(r => api.listen(0, '127.0.0.1', r));
   await page.exposeFunction('__api', async (method, url, body) => { const r = await fetch(`http://127.0.0.1:${api.address().port}${url}`, { method, headers: { 'Content-Type': 'application/json' }, body: body || undefined }); return { status: r.status, text: await r.text() }; });
   await page.evaluate(() => { const prev = window.fetch; window.fetch = async (url, opt = {}) => { if (!/^\/api\/(hr-profile|records\/(laborContracts|hrProcesses))/.test(String(url))) return prev(url, opt); const r = await window.__api(opt.method || 'GET', String(url), opt.body); return new Response(r.text, { status: r.status, headers: { 'Content-Type': 'application/json' } }); }; });
   const run = createRunner(), text = (s) => page.evaluate(q => document.querySelector(q)?.innerText || '', s), alertText = () => page.evaluate(() => window.__lastAlert || ''), prof = (i) => appData.employeeProfiles.find(p => p.employeeCode === `BL010${i}`);

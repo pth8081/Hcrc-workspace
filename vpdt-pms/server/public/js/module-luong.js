@@ -23,7 +23,7 @@ async function hrpApiCall(method, path, body) {
   });
   if (res.status === 401) { handleSessionExpired(); throw new Error('Phiên đăng nhập đã hết hạn'); }
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || `Lỗi máy chủ (HTTP ${res.status})`);
+  if (!res.ok) throw hrPinLockedError(res, data) || new Error(data.error || `Lỗi máy chủ (HTTP ${res.status})`);
   return data;
 }
 
@@ -98,7 +98,12 @@ function setHrPayrollView(view) {
 }
 
 // ===== "Phiếu Lương Của Tôi" =====
+// Khoá mã PIN cá nhân (core-hrpin.js): xoá số lương khỏi trang.
+function wipeHrpMyPayslips() {
+  hrpMyPayslipsCache = []; hrpCurrentPayslipView = null; document.getElementById('hrpSelfTableBody').innerHTML = ''; document.getElementById('hrpPvContent').innerHTML = ''; closeHrpPayslipViewModal();
+}
 async function loadHrpMyPayslips() {
+  if (!(await ensureHrPin('hrpViewSelf', 'Phiếu lương của tôi', loadHrpMyPayslips, wipeHrpMyPayslips))) return;
   const tbody = document.getElementById('hrpSelfTableBody');
   try {
     const data = await hrpApiCall('GET', '/api/payroll/my-payslips');
@@ -114,6 +119,7 @@ async function loadHrpMyPayslips() {
       </tr>
     `).join('');
   } catch (err) {
+    if (err.code === 'HR_PIN') return;
     if (/hồ sơ nhân sự/i.test(err.message)) {
       document.getElementById('hrpSelfNoProfile').classList.remove('hidden');
       document.getElementById('hrpSelfEmpty').classList.add('hidden');
@@ -125,6 +131,7 @@ async function loadHrpMyPayslips() {
 }
 
 async function openHrpPayslipViewModal(periodId) {
+  if (!(await ensureHrPin('hrpViewSelf', 'Phiếu lương của tôi', async () => { await loadHrpMyPayslips(); await openHrpPayslipViewModal(periodId); }, wipeHrpMyPayslips))) return;
   try {
     const data = await hrpApiCall('GET', `/api/payroll/my-payslips/${periodId}`);
     hrpCurrentPayslipView = data;
@@ -148,7 +155,7 @@ async function openHrpPayslipViewModal(periodId) {
       <div class="flex justify-between py-2 mt-2 border-t-2 border-gray-800 font-bold text-sm"><span>${payslip.bonus13 ? 'Tổng cộng (trước thuế TNCN)' : 'Thực Lĩnh'}</span><span>${fmtMoney(payslip.netPay)}</span></div>
     `;
     document.getElementById('hrpPayslipViewModal').classList.remove('hidden');
-  } catch (err) { alert('⛔ ' + err.message); }
+  } catch (err) { if (err.code !== 'HR_PIN') alert('⛔ ' + err.message); }
 }
 function closeHrpPayslipViewModal() { document.getElementById('hrpPayslipViewModal').classList.add('hidden'); }
 

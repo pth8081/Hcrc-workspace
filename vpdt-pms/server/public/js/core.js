@@ -10088,11 +10088,11 @@ async function saveContractExpiryDeptContacts() {
 // Tab đang hiện trong #profileModal — 4 tab tách riêng (xem setProfileSubTab()), nút Mã PIN/Vân Tay chỉ
 // hiện khi áp dụng cho tài khoản đang đăng nhập (openProfileModal() bật/tắt).
 function setProfileSubTab(tab) {
-  const panels = { INFO: 'profileSubInfo', PASSWORD: 'profileSubPassword', PIN: 'pfPinSection', WEBAUTHN: 'pfWebauthnSection', TOTP: 'pfTotpSection', UNIFORM: 'pfUniformSection', NOTIFYEMAIL: 'pfNotifyEmailSection' };
+  const panels = { HRPIN: 'pfHrPinSection', INFO: 'profileSubInfo', PASSWORD: 'profileSubPassword', PIN: 'pfPinSection', WEBAUTHN: 'pfWebauthnSection', TOTP: 'pfTotpSection', UNIFORM: 'pfUniformSection', NOTIFYEMAIL: 'pfNotifyEmailSection' };
   Object.entries(panels).forEach(([key, id]) => {
     document.getElementById(id)?.classList.toggle('hidden', key !== tab);
   });
-  const buttons = { INFO: 'btnProfileSubInfo', PASSWORD: 'btnProfileSubPassword', PIN: 'btnProfileSubPin', WEBAUTHN: 'btnProfileSubWebauthn', TOTP: 'btnProfileSubTotp', UNIFORM: 'btnProfileSubUniform', NOTIFYEMAIL: 'btnProfileSubNotifyEmail' };
+  const buttons = { HRPIN: 'btnProfileSubHrPin', INFO: 'btnProfileSubInfo', PASSWORD: 'btnProfileSubPassword', PIN: 'btnProfileSubPin', WEBAUTHN: 'btnProfileSubWebauthn', TOTP: 'btnProfileSubTotp', UNIFORM: 'btnProfileSubUniform', NOTIFYEMAIL: 'btnProfileSubNotifyEmail' };
   Object.entries(buttons).forEach(([key, id]) => {
     const btn = document.getElementById(id);
     if (!btn) return;
@@ -10166,6 +10166,7 @@ function openProfileModal() {
 
   initPwaInstallUI();
   renderNotifyEmailModulesForm();
+  prepareHrPinProfileTab();
 
   setProfileSubTab('INFO');
   document.getElementById('profileModal').classList.remove('hidden');
@@ -11590,6 +11591,7 @@ function logout() {
   stopNotifBadgePolling();
   logoutConfirmed = false;
   sendLogoutRequest();
+  resetHrPin();
   currentUser = null;
   dataReady = false;
   dataFresh = false;

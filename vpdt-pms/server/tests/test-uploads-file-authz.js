@@ -24,6 +24,7 @@
 // canView* thật) vẫn được nạp và chạy như production code, không phải bản chép lại.
 //
 // Chạy: node server/tests/test-uploads-file-authz.js
+require('./_hrPinOpen'); // mã PIN cá nhân (v33.78) có test riêng
 const path = require('path');
 const express = require('express');
 const assert = require('assert');
