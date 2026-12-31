@@ -114,6 +114,8 @@ async function main() {
   });
 
   await page.evaluate(() => { switchTab('system'); });
+  // Tệp của màn Quản Trị tải khi mở tab: chờ tải xong, không chờ cứng (máy bận sẽ trượt oan).
+  await page.waitForFunction(() => typeof setSystemSubTab === 'function' && typeof setAdminSubTab === 'function');
   await page.waitForTimeout(200);
   await page.evaluate(() => { setSystemSubTab('ADMIN'); setAdminSubTab('CATALOG'); });
   await page.waitForTimeout(300);
