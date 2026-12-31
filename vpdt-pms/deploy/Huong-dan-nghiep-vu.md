@@ -15836,6 +15836,11 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.95 — Excel chi tiết công: cột Lý Do ở ngày đi làm vào ngày nghỉ
+
+- File **Excel Chi Tiết Từng Ngày**: nhân viên đi làm vào ngày nghỉ nằm giữa một đơn nghỉ dài mà quên chấm về, hoặc siêu thị đi làm ngày không có ca, thì cột Lý Do không còn ghi "Phép năm". Số công, số giờ nghỉ không đổi.
+- **Triển khai**: copy code, `pm2 restart`. Không cần chạy `sql/schema.sql`, không sửa `.env`.
+
 ## v33.94 — Báo cáo chi tiết công cả tháng, xuất Excel
 
 - **Công & Phép → 📊 Báo Cáo → Công Trong Tháng** có thêm nút **📥 Excel Chi Tiết Từng Ngày**, dùng bộ lọc tháng, đơn vị, nhân viên đang chọn. Nút Excel cũ đổi tên thành **📥 Excel Tổng Hợp**, nội dung giữ nguyên.

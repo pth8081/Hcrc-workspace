@@ -33,7 +33,8 @@ function dayView(row, { leaves = [], std = 8, overtime = 0, sees = () => true, s
   if (left && row.workDate > left && row.blank) row = { ...row, gone: true, statusText: 'Đã nghỉ việc' };
   const e = row.explain && STATUS[row.explain.status] ? row.explain : null, plan = e?.plan && e.plan.status !== 'CANCELLED' ? e.plan : null, hidden = (l) => ['SICK', 'MATERNITY'].includes(l.leaveType) && !sees(l), hourly = (l) => attendance.isHourlyLeave(l);
   // Ngày không phải làm, hoặc đi làm vào ngày nghỉ, nằm giữa một đơn nghỉ dài: đơn không tính ngày này.
-  const mine = leaves.filter(l => hourly(l) || !['Ngày nghỉ', 'Nghỉ lễ', 'Không có ca', 'Đã nghỉ việc', 'Đi làm ngày nghỉ'].includes(row.statusText)), done = mine.filter(l => l.status === 'APPROVED'), kinds = Object.entries(row.off || {}).filter(([, n]) => n > 0).map(([k]) => k);
+  const restDay = row.blank ? ['Ngày nghỉ', 'Nghỉ lễ', 'Không có ca', 'Đã nghỉ việc'].includes(row.statusText) : !row.shift && !!(row.in || row.out) && !Object.values(row.off || {}).some(n => n > 0);
+  const mine = leaves.filter(l => hourly(l) || !restDay), done = mine.filter(l => l.status === 'APPROVED'), kinds = Object.entries(row.off || {}).filter(([, n]) => n > 0).map(([k]) => k);
   // Giờ nghỉ chỉ tính đơn đã duyệt của ngày bảng công đã tính (khớp số cộng trên màn hình): nghỉ theo giờ lấy đúng số giờ của đơn, nghỉ cả ngày theo số công của ngày.
   const byHour = !row.blank && done.length > 0 && done.every(hourly), days = byHour ? done.reduce((s, l) => s + (Number(l.daysCount) || 0), 0) : Object.values(row.off || {}).reduce((s, n) => s + n, 0), hours = byHour ? done.reduce((s, l) => s + (Number(l.hours) || (Number(l.daysCount) || 0) * std), 0) : days * std;
   const compHours = byHour ? done.filter(l => l.leaveType.startsWith('COMP')).reduce((s, l) => s + (Number(l.hours) || (Number(l.daysCount) || 0) * std), 0) : (row.off?.COMP || 0) * std;
