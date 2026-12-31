@@ -2794,6 +2794,7 @@ router.post('/:key', async (req, res) => {
       await cascadeUsernameChangesToShelfReconExtraRecipients(renamed, deletedUsernames);
       await cascadeUsernameChangesToShelfThresholdExtraRecipients(renamed, deletedUsernames);
       await cascadeUsernameChangesToAttendanceFlow(renamed, deletedUsernames);
+      await hrPin.cascadeUsernameChangesToHrPins(renamed, deletedUsernames);
     }
 
     // meetingRooms — cascade cho từng cặp (tên cũ -> tên mới) phát hiện được ở trên, CHỈ SAU KHI ghi

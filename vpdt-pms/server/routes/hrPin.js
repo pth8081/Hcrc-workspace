@@ -20,7 +20,7 @@ const wrap = (fn) => async (req, res) => {
 };
 const log = (req, actionType, description, status = 'SUCCESS') => insertSystemLog({ username: req.freshUser.username, fullName: req.freshUser.name || req.freshUser.username, ipAddress: req.ip, module: 'HR', actionType, targetObject: req.freshUser.username, description, status }).catch(e => console.error('Lỗi ghi nhật ký (mã PIN cá nhân):', e.message));
 const notExempt = (req) => { if (hrPin.isExempt(req.freshUser)) throw new HttpError(409, 'Tài khoản của bạn không cần mã PIN cá nhân'); };
-const opened = async (req, res, hash) => { const idle = await hrPin.idleMinutes(); hrPin.setCookie(req, res, hash, idle); res.json({ ok: true, idleMinutes: idle }); };
+const opened = async (req, res, entry) => { const idle = await hrPin.idleMinutes(); hrPin.setCookie(req, res, entry, idle); res.json({ ok: true, idleMinutes: idle }); };
 
 router.get('/status', wrap(async (req, res) => {
   const s = await hrPin.stateOf(req);
@@ -28,27 +28,27 @@ router.get('/status', wrap(async (req, res) => {
 }));
 router.post('/setup', limiter, wrap(async (req, res) => {
   notExempt(req);
-  const hash = await hrPin.savePin(req.freshUser.username, req.body?.pin, { onlyIfEmpty: true });
-  log(req, 'CREATE_HR_PIN', 'Tạo mã PIN cá nhân'); await opened(req, res, hash);
+  const entry = await hrPin.savePin(req.freshUser.username, req.body?.pin, { onlyIfEmpty: true });
+  log(req, 'CREATE_HR_PIN', 'Tạo mã PIN cá nhân'); await opened(req, res, entry);
 }));
 async function check(req, res, pin) {
   const r = await hrPin.tryPin(req.freshUser.username, pin);
-  if (r.ok) return r.hash;
+  if (r.ok) return r.entry;
   if (r.locked) log(req, 'HR_PIN_LOCKED', `Nhập sai mã PIN cá nhân ${hrPin.MAX_FAILS} lần, khoá ${hrPin.LOCK_MINUTES} phút`, 'FAILURE');
   res.status(r.locked ? 429 : 400).json({ error: r.error });
   return null;
 }
 router.post('/open', limiter, wrap(async (req, res) => {
   notExempt(req);
-  const hash = await check(req, res, req.body?.pin);
-  if (hash) await opened(req, res, hash);
+  const entry = await check(req, res, req.body?.pin);
+  if (entry) await opened(req, res, entry);
 }));
 router.post('/change', limiter, wrap(async (req, res) => {
   notExempt(req); hrPin.checkNewPin(req.body?.newPin);
   const current = await check(req, res, req.body?.currentPin);
   if (!current) return;
-  const hash = await hrPin.savePin(req.freshUser.username, req.body.newPin, { expected: current });
-  log(req, 'CHANGE_HR_PIN', 'Đổi mã PIN cá nhân'); await opened(req, res, hash);
+  const entry = await hrPin.savePin(req.freshUser.username, req.body.newPin, { expected: current.hash });
+  log(req, 'CHANGE_HR_PIN', 'Đổi mã PIN cá nhân'); await opened(req, res, entry);
 }));
 // Quên mã: xác nhận bằng mật khẩu đăng nhập, sai thì tính vào số lần sai mật khẩu của tài khoản như lúc đăng nhập.
 router.post('/reset', limiter, wrap(async (req, res) => {
@@ -60,17 +60,17 @@ router.post('/reset', limiter, wrap(async (req, res) => {
   const ok = await verifyPassword(password, user?.pass || user?.password);
   if (!ok || user.failedLoginAttempts) await withLockedAppDataValue('users', (list) => { const u = find(list); if (u) (ok ? resetLoginAttempts : recordFailedLogin)(u); return list; });
   if (!ok) throw new HttpError(400, 'Mật khẩu đăng nhập không đúng');
-  const hash = await hrPin.savePin(username, req.body.newPin);
-  log(req, 'RESET_HR_PIN', 'Đặt lại mã PIN cá nhân bằng mật khẩu đăng nhập'); await opened(req, res, hash);
+  const entry = await hrPin.savePin(username, req.body.newPin);
+  log(req, 'RESET_HR_PIN', 'Đặt lại mã PIN cá nhân bằng mật khẩu đăng nhập'); await opened(req, res, entry);
 }));
 // Người dùng còn thao tác trên màn: gia hạn. Đã hết hạn thì không mở lại được.
 router.post('/touch', wrap(async (req, res) => {
   const s = await hrPin.stateOf(req);
   if (s.exempt) return res.json({ ok: true });
   if (!s.open) return res.status(423).json({ error: 'Đã tự khoá, vui lòng nhập lại mã PIN', code: 'HR_PIN_REQUIRED' });
-  await opened(req, res, s.entry.hash);
+  await opened(req, res, s.entry);
 }));
-router.post('/lock', wrap(async (req, res) => { hrPin.clearCookie(res); res.json({ ok: true }); }));
+router.post('/lock', wrap(async (req, res) => { await hrPin.lockAll(req); hrPin.clearCookie(res); res.json({ ok: true }); }));
 router.put('/config', wrap(async (req, res) => {
   if (!req.freshUser?.perms?.hrProfileManage) throw new HttpError(403, 'Chỉ Nhân Sự có quyền Quản Lý Hồ Sơ mới đổi được số phút tự khoá');
   const n = await hrPin.saveIdleMinutes(req.body?.idleMinutes);

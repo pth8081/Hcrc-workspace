@@ -15841,11 +15841,13 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 - **Áp dụng:** Phiếu Lương Của Tôi, Hồ Sơ Của Tôi, Hợp Đồng Của Tôi, và hồ sơ nhân viên dưới quyền mà quản lý trực tiếp xem. Nhập đúng một lần là mở tất cả.
 - **Lần đầu vào:** tạo mã đúng 4 số và nhập lại. Không nhận 4 số giống nhau hoặc dãy liền nhau (0000, 1234, 4321). Đã có mã thì chỉ cần nhập.
 - **Khác mã PIN phê duyệt:** hai mã lưu riêng, đổi mã này không ảnh hưởng mã kia. Tab cũ "Đổi Mã PIN" ở Cá Nhân Hóa đổi tên thành **Mã PIN Phê Duyệt**; tab mới là **Mã PIN Cá Nhân** (tạo, đổi, quên mã).
-- **Tự khoá:** sau 10 phút không thao tác trên các màn này, khi bấm **Khoá lại ngay**, đăng xuất, đăng nhập lại, hoặc đổi mã. Khi khoá, dữ liệu bị xoá khỏi trang; phần đang gõ dở ở Hồ Sơ Của Tôi mà chưa lưu cũng mất.
+- **Tự khoá:** sau 10 phút không thao tác trên các màn này, khi bấm **Khoá lại ngay**, đăng xuất, đăng nhập lại, hoặc đổi mã. Khi khoá, dữ liệu bị xoá khỏi trang; phần đang gõ dở ở Hồ Sơ Của Tôi mà chưa bấm Lưu cũng mất. Bấm Lưu đúng lúc vừa bị khoá thì nhập mã xong phần mềm lưu tiếp.
+- **Khoá lại ngay** có hiệu lực ở mọi tab và mọi máy đang mở của người đó. Tự khoá tính chung các tab cùng trình duyệt: còn dùng ở một tab thì tab kia chưa khoá.
 - **Số phút tự khoá:** Nhân Sự có quyền Quản Lý Hồ Sơ (hrProfileManage) chỉnh từ 1 đến 120 phút ở Hồ Sơ Nhân Sự → Quản Lý Hồ Sơ → **Trường Xem Của Tôi**.
 - **Nhập sai 5 lần:** khoá riêng mã này 15 phút, tài khoản vẫn dùng bình thường. **Quên mã:** nhập mật khẩu đăng nhập để tạo mã mới; sai mật khẩu tính vào số lần sai như khi đăng nhập.
 - **Không cần mã:** quản trị hệ thống và người có quyền hồ sơ (tạo, sửa, xem toàn bộ, quản lý), hợp đồng lao động, lương (lập hoặc duyệt), Onboarding. Trưởng phòng, giám đốc siêu thị chỉ có quyền xem hồ sơ nhân viên của mình thì vẫn cần mã.
 - **Chặn ở máy chủ:** chưa nhập mã thì máy chủ không trả lương, hồ sơ, hợp đồng và tệp đính kèm của hồ sơ, hợp đồng lao động. Báo Cáo Nhân Sự vẫn theo quyền Xem Báo Cáo như trước, không hỏi mã.
+- **Đổi tên đăng nhập:** mã đi theo tài khoản; xoá tài khoản thì xoá mã.
 - **Nhật ký hệ thống** ghi việc tạo, đổi, đặt lại mã và nhập sai bị khoá; không ghi mã.
 - **Triển khai:** chỉ cập nhật code và khởi động lại. Không có lệnh SQL, không đổi `.env`, không thêm thư viện. Báo trước cho nhân viên là lần đầu vào sẽ được yêu cầu tạo mã.
 

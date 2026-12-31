@@ -460,7 +460,7 @@ function parseUploadsFileUrl(fileUrl) {
 // (mỗi module một khuôn canView* khác nhau) và nên làm ở một lần sửa riêng, có test riêng cho từng cái.
 // hrPinOpen (v33.78): hàm trả về đã nhập mã PIN cá nhân chưa; không truyền thì coi như chưa. Chỉ xét với tệp hợp đồng lao động và hồ sơ nhân sự.
 async function authorizeFileAccess(user, fileUrl, mode, hrPinOpen = null) {
-  const pinOk = async () => isHrPinExempt(user) || !!(hrPinOpen && await hrPinOpen());
+  const pinOk = async () => { const ok = isHrPinExempt(user) || !!(hrPinOpen && await hrPinOpen()); if (!ok && hrPinOpen) hrPinOpen.needed = true; return ok; }; // needed: có quyền, chỉ thiếu mã
   // CV ứng viên gửi qua form tuyển dụng (v33.52, routes/recruitPublic.js): chỉ Tuyển dụng, kể cả khi hồ sơ không còn.
   if (/^\/uploads\/rcv-/i.test(fileUrl)) return canManageRecruitment(user) && hasModuleAccessServer(user, 'internalRecruitmentManage');
   const owning = await findOwningRecord(fileUrl);
@@ -679,6 +679,7 @@ async function authorizeFileAccess(user, fileUrl, mode, hrPinOpen = null) {
   }
 }
 
+const NEED_PIN = 'Vui lòng nhập lại mã PIN cá nhân ở Hồ Sơ Của Tôi rồi mở tệp này';
 // Middleware gác express.static('/uploads') ở server.js. Để Ở ĐÂY (thay vì viết thẳng trong server.js)
 // vì server.js lắng nghe cổng ngay khi require -> không test trực tiếp được; tách ra đây thì bộ test
 // gọi được ĐÚNG middleware đang chạy thật, không phải một bản chép lại gần giống.
@@ -692,8 +693,9 @@ async function uploadsAuthz(req, res, next) {
     // %XX hỏng, nên bọc trong try/catch chung ở dưới.
     const fileUrl = '/uploads' + decodeURIComponent(req.path);
     if (!parseUploadsFileUrl(fileUrl)) return res.status(400).send('Đường dẫn tệp không hợp lệ');
-    if (!(await authorizeFileAccess(req.freshUser, fileUrl, 'view', () => isHrPinOpen(req)))) {
-      return res.status(403).send('Bạn không có quyền xem tệp này');
+    const pinOpen = () => isHrPinOpen(req);
+    if (!(await authorizeFileAccess(req.freshUser, fileUrl, 'view', pinOpen))) {
+      return res.status(403).send(pinOpen.needed ? NEED_PIN : 'Bạn không có quyền xem tệp này');
     }
     return next();
   } catch (err) {
@@ -702,4 +704,4 @@ async function uploadsAuthz(req, res, next) {
   }
 }
 
-module.exports = { findOwningRecord, findOwningTrashItem, parseUploadsFileUrl, authorizeFileAccess, uploadsAuthz };
+module.exports = { NEED_PIN, findOwningRecord, findOwningTrashItem, parseUploadsFileUrl, authorizeFileAccess, uploadsAuthz };

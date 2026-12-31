@@ -1,6 +1,6 @@
 // core-hrpin.js — v33.78: mã PIN cá nhân 4 số để mở Phiếu lương, Hồ sơ của tôi, Hợp đồng của tôi. Khác mã PIN phê duyệt.
 // Máy chủ mới là nơi chặn (lib/hrPin.js trả 423 khi chưa nhập mã); file này lo ô nhập, tự khoá và xoá dữ liệu khỏi màn hình khi khoá.
-const hrPin = { roots: new Map(), idle: 10, lastUse: 0, renewed: 0, open: false, busy: false }; // roots: id khung → { label, reload, wipe }
+const hrPin = { roots: new Map(), idle: 10, lastUse: 0, renewed: 0, open: false, busy: false, epoch: 0 }; // epoch tăng mỗi lần khoá hoặc đăng xuất: phản hồi của lượt trước về trễ thì bỏ. roots: id khung → { label, reload, wipe }
 
 async function hrPinCall(path, body, method = body ? 'POST' : 'GET') {
   const res = await fetch(`/api/hr-pin/${path}`, { method, headers: body ? { 'Content-Type': 'application/json' } : undefined, body: body ? JSON.stringify(body) : undefined });
@@ -18,10 +18,10 @@ function hrPinLockedError(res, data) {
 
 // Gọi trước khi tải dữ liệu của một khung. true: được xem. false: khung đang hiện ô nhập mã, mở được thì tự gọi reload().
 async function ensureHrPin(rootId, label, reload, wipe) {
-  const who = currentUser?.username; hrPin.roots.set(rootId, { label, reload, wipe });
+  const who = currentUser?.username, epoch = hrPin.epoch; hrPin.roots.set(rootId, { label, reload, wipe });
   let st;
-  try { st = await hrPinCall('status'); } catch (err) { if (currentUser?.username === who) drawHrPinCard(rootId, 'error', err.message); return false; }
-  if (!who || currentUser?.username !== who) return false;
+  try { st = await hrPinCall('status'); } catch (err) { if (currentUser?.username === who && epoch === hrPin.epoch) drawHrPinCard(rootId, 'error', err.message); return false; }
+  if (!who || currentUser?.username !== who || epoch !== hrPin.epoch) return false; // vừa khoá hoặc đăng xuất trong lúc hỏi: lượt này bỏ
   hrPin.idle = st.idleMinutes;
   if (!st.exempt && !st.open) { drawHrPinCard(rootId, st.hasPin ? 'open' : 'setup'); return false; }
   showHrPinContent(rootId, st.exempt); return true;
@@ -30,7 +30,7 @@ function showHrPinContent(rootId, exempt) {
   const root = document.getElementById(rootId); root.classList.remove('hr-pin-locked'); root.querySelector(':scope > .hr-pin-card')?.remove();
   const bar = root.querySelector(':scope > .hr-pin-bar');
   if (exempt) { bar?.remove(); return; }
-  if (!hrPin.open) { hrPin.open = true; hrPin.lastUse = hrPin.renewed = Date.now(); }
+  if (!hrPin.open) { hrPin.open = true; hrPin.lastUse = hrPin.renewed = Date.now(); shareHrPin('use', hrPin.lastUse); }
   const html = `<span>Đã mở bằng mã PIN. Tự khoá sau ${hrPin.idle} phút không thao tác.</span><button type="button" data-op="lockHrPinNow" class="border border-gray-400 bg-white px-3 py-1.5 rounded font-bold hover:bg-gray-100">Khoá lại ngay</button>`;
   if (bar) bar.innerHTML = html; else root.insertAdjacentHTML('afterbegin', `<div class="hr-pin-bar flex flex-wrap justify-between items-center gap-2 border border-gray-300 bg-gray-50 rounded p-3 text-sm text-gray-800">${html}</div>`);
 }
@@ -68,10 +68,10 @@ async function submitHrPinCard(e) {
   if (!/^\d{4}$/.test(pin)) return fail('Mã PIN phải gồm đúng 4 số.', 'pin');
   if (mode !== 'open' && pin !== val('pin2')) return fail('Hai lần nhập mã PIN không giống nhau.', 'pin2');
   if (mode === 'forgot' && !val('pass')) return fail('Vui lòng nhập mật khẩu đăng nhập.', 'pass');
-  hrPin.busy = true; err.textContent = ''; const who = currentUser?.username, btn = card.querySelector('[type=submit]'); btn.disabled = true;
+  hrPin.busy = true; err.textContent = ''; const who = currentUser?.username, epoch = hrPin.epoch, btn = card.querySelector('[type=submit]'); btn.disabled = true;
   try {
     const r = await hrPinCall(mode === 'forgot' ? 'reset' : mode, mode === 'forgot' ? { password: val('pass'), newPin: pin } : { pin });
-    if (currentUser?.username !== who) return;
+    if (currentUser?.username !== who || epoch !== hrPin.epoch) return;
     hrPin.idle = r.idleMinutes; hrPin.open = false; card.remove(); showHrPinContent(rootId, false);
     if (mode !== 'open') alert(mode === 'setup' ? '✅ Đã tạo mã PIN cá nhân. Lần sau chỉ cần nhập mã này.' : '✅ Đã đặt lại mã PIN cá nhân.');
     await reload();
@@ -84,24 +84,29 @@ async function submitHrPinCard(e) {
 
 // Khoá: xoá dữ liệu khỏi trang rồi hiện ô nhập. msg: lý do, hiện ngay trên ô nhập.
 function lockHrPinScreens(msg = '') {
-  hrPin.open = false;
+  hrPin.open = false; hrPin.epoch++;
   for (const [rootId, r] of hrPin.roots) { r.wipe?.(); drawHrPinCard(rootId, 'open', msg); }
 }
-async function lockHrPinNow() { lockHrPinScreens(); try { await hrPinCall('lock', {}); } catch (err) { alert(`⛔ Chưa khoá được trên máy chủ: ${err.message}`); } }
+async function lockHrPinNow() { lockHrPinScreens(); shareHrPin('lock', Date.now()); try { await hrPinCall('lock', {}); } catch (err) { alert(`⛔ Chưa khoá được trên máy chủ: ${err.message}`); } }
 // Đăng xuất: xoá hết, người sau trên cùng máy không thấy gì của người trước.
 function resetHrPin() {
   for (const [rootId, r] of hrPin.roots) { r.wipe?.(); const root = document.getElementById(rootId); root.classList.add('hr-pin-locked'); root.querySelectorAll(':scope > .hr-pin-card, :scope > .hr-pin-bar').forEach(e => e.remove()); }
-  hrPin.roots.clear(); hrPin.open = false; document.getElementById('pfHrPinSection').innerHTML = '';
+  hrPin.roots.clear(); hrPin.open = false; hrPin.epoch++; document.getElementById('pfHrPinSection').innerHTML = '';
 }
 
 const hrPinWatching = () => [...hrPin.roots.keys()].some(id => document.getElementById(id)?.offsetParent);
-const hrPinExpired = () => Date.now() - hrPin.lastUse >= hrPin.idle * 60000;
+// Nhiều tab cùng trình duyệt dùng chung một lượt mở: tab này để yên nhưng tab kia đang dùng thì chưa khoá; bấm Khoá ở một tab thì tab kia khoá theo.
+const hrPinShareKey = (what) => `hws_hrpin_${what}_${currentUser?.username}`;
+function shareHrPin(what, value) { try { localStorage.setItem(hrPinShareKey(what), String(value)); } catch (err) { /* không lưu được thì mỗi tab tự tính */ } }
+function sharedHrPinUse() { try { const t = Number(localStorage.getItem(hrPinShareKey('use'))); return t <= Date.now() ? t : 0; } catch (err) { return 0; } }
+window.addEventListener('storage', (e) => { if (currentUser && hrPin.open && e.key === hrPinShareKey('lock') && e.newValue) lockHrPinScreens(); });
+const hrPinExpired = () => Date.now() - Math.max(hrPin.lastUse, sharedHrPinUse()) >= hrPin.idle * 60000;
 function lockHrPinIdle() { const m = `Đã tự khoá sau ${hrPin.idle} phút không thao tác.`; lockHrPinScreens(m); hrPinCall('lock', {}).catch(() => {}); }
-function noteHrPinUse() { if (!hrPin.open) return; if (hrPinExpired()) lockHrPinIdle(); else if (hrPinWatching()) hrPin.lastUse = Date.now(); }
+function noteHrPinUse() { if (!hrPin.open) return; if (hrPinExpired()) lockHrPinIdle(); else if (hrPinWatching()) { const now = Date.now(); if (now - hrPin.lastUse > 2000) shareHrPin('use', now); hrPin.lastUse = now; } }
 async function tickHrPin() {
   if (!hrPin.open || !currentUser) return;
   if (hrPinExpired()) return lockHrPinIdle();
-  if (hrPin.lastUse <= hrPin.renewed || Date.now() - hrPin.renewed < hrPin.idle * 20000) return; // còn thao tác thì gia hạn trên máy chủ
+  if (hrPin.lastUse <= hrPin.renewed || Date.now() - hrPin.renewed < Math.min(60000, hrPin.idle * 20000)) return; // còn thao tác thì gia hạn trên máy chủ
   hrPin.renewed = Date.now();
   try { await hrPinCall('touch', {}); } catch (err) { if (err.status === 423 && hrPin.open) lockHrPinScreens('Đã khoá. Vui lòng nhập lại mã PIN.'); }
 }

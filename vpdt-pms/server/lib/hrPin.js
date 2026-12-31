@@ -29,16 +29,18 @@ async function saveIdleMinutes(raw) {
   return n;
 }
 
-const sign = (req, exp, hash) => crypto.createHmac('sha256', `hr-pin|${getJwtSecret()}`).update(JSON.stringify([req.freshUser.username, req.sessionJti || '', exp, hash])).digest('hex');
-function cookieExpiry(req, hash) {
+const stamp = (e) => (e?.hash ? `${e.hash}|${e.n || ''}` : ''); // cookie gắn với mã hiện tại và lượt khoá gần nhất
+const sign = (req, exp, key) => crypto.createHmac('sha256', `hr-pin|${getJwtSecret()}`).update(JSON.stringify([req.freshUser.username, req.sessionJti || '', exp, key])).digest('hex');
+function cookieExpiry(req, entry) {
+  const key = stamp(entry);
   const [exp, sig] = String(req.cookies?.[COOKIE] || '').split('.');
-  if (!hash || !/^\d{13}$/.test(exp) || Number(exp) <= Date.now() || !/^[0-9a-f]{64}$/.test(sig || '')) return 0;
-  return crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(sign(req, exp, hash))) ? Number(exp) : 0;
+  if (!key || !/^\d{13}$/.test(exp) || Number(exp) <= Date.now() || !/^[0-9a-f]{64}$/.test(sig || '')) return 0;
+  return crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(sign(req, exp, key))) ? Number(exp) : 0;
 }
 const cookieOptions = () => ({ httpOnly: true, secure: process.env.COOKIE_SECURE !== 'false', sameSite: 'strict' });
-function setCookie(req, res, hash, idle) {
+function setCookie(req, res, entry, idle) {
   const exp = String(Date.now() + idle * 60000);
-  res.cookie(COOKIE, `${exp}.${sign(req, exp, hash)}`, { ...cookieOptions(), maxAge: idle * 60000 });
+  res.cookie(COOKIE, `${exp}.${sign(req, exp, stamp(entry))}`, { ...cookieOptions(), maxAge: idle * 60000 });
 }
 const clearCookie = (res) => res.clearCookie(COOKIE, cookieOptions());
 
@@ -47,8 +49,8 @@ const own = (map, username) => (map && Object.prototype.hasOwnProperty.call(map,
 async function stateOf(req) {
   const user = req.freshUser;
   if (isExempt(user)) return { exempt: true, hasPin: false, open: true, exp: 0, entry: null };
-  let entry = own(await getAppDataValueCached(KEY), user.username), exp = cookieExpiry(req, entry?.hash);
-  if (!exp) { entry = own(await getAppDataValue(KEY), user.username); exp = cookieExpiry(req, entry?.hash); }
+  let entry = own(await getAppDataValueCached(KEY), user.username), exp = cookieExpiry(req, entry);
+  if (!exp) { entry = own(await getAppDataValue(KEY), user.username); exp = cookieExpiry(req, entry); }
   return { exempt: false, hasPin: !!entry?.hash, open: !!exp, exp, entry };
 }
 const isOpen = async (req) => (await stateOf(req)).open;
@@ -56,7 +58,7 @@ async function requireHrPin(req, res, next) {
   try {
     const s = await stateOf(req);
     if (!s.open) return res.status(423).json({ error: 'Vui lòng nhập mã PIN cá nhân để xem thông tin này', code: 'HR_PIN_REQUIRED' });
-    if (!s.exempt) { const idle = await idleMinutes(); if (s.exp - Date.now() < idle * 30000) setCookie(req, res, s.entry.hash, idle); }
+    if (!s.exempt) { const idle = await idleMinutes(); if (s.exp - Date.now() < idle * 30000) setCookie(req, res, s.entry, idle); }
     next();
   } catch (err) {
     console.error('⛔ Mã PIN cá nhân: không kiểm được —', err.message);
@@ -64,43 +66,46 @@ async function requireHrPin(req, res, next) {
   }
 }
 
+const minutesLeft = (t) => Math.max(1, Math.ceil((new Date(t).getTime() - Date.now()) / 60000));
+const put = (map, username, entry) => Object.defineProperty({ ...map }, username, { value: entry, enumerable: true, configurable: true, writable: true });
+// fn(entry) trả bản ghi mới, hoặc null khi không có gì để lưu: huỷ giao dịch, khỏi ghi và khỏi làm mới bộ nhớ đệm của mọi tiến trình.
+const NOTHING = new Error('không có gì để lưu');
 async function editEntry(username, fn) {
-  await setAppDataValueIfMissing(KEY, {});
+  if (!(await getAppDataValueCached(KEY))) await setAppDataValueIfMissing(KEY, {});
+  await withLockedAppDataValue(KEY, async (cur) => { const next = await fn(own(cur, username) || {}); if (!next) throw NOTHING; return put(cur, username, next); }).catch(err => { if (err !== NOTHING) throw err; });
+}
+// So mã ngay trong lúc giữ khoá ghi, nên gửi nhiều lượt cùng lúc cũng không dò quá 5 lần. Nhập đúng từ lần đầu thì không ghi gì.
+async function tryPin(username, pin) {
   let out;
-  await withLockedAppDataValue(KEY, (cur) => {
-    const map = { ...(cur || {}) }, r = fn(own(map, username) || {});
-    out = r.out;
-    if (r.entry) Object.defineProperty(map, username, { value: r.entry, enumerable: true, configurable: true, writable: true });
-    return map;
+  await editEntry(username, async (e) => {
+    if (!e.hash) throw new HttpError(409, 'Bạn chưa tạo mã PIN cá nhân. Vui lòng tải lại trang');
+    const { fails: old, lockedUntil, ...clean } = e, until = lockedUntil ? new Date(lockedUntil).getTime() : 0;
+    if (until > Date.now()) throw new HttpError(429, `Nhập sai quá ${MAX_FAILS} lần. Vui lòng thử lại sau ${minutesLeft(lockedUntil)} phút, hoặc bấm Quên mã PIN`);
+    if (await verifyPassword(typeof pin === 'string' ? pin : '', e.hash)) { out = { ok: true, entry: clean }; return old || until ? clean : null; }
+    const fails = (until ? 0 : old || 0) + 1, left = MAX_FAILS - fails;
+    out = { ok: false, locked: left <= 0, error: left > 0 ? `Mã PIN không đúng. Còn ${left} lần thử.` : `Mã PIN không đúng. Đã khoá ${LOCK_MINUTES} phút, hoặc bấm Quên mã PIN để tạo mã mới.` };
+    return { ...clean, fails, ...(left <= 0 && { lockedUntil: new Date(Date.now() + LOCK_MINUTES * 60000).toISOString() }) };
   });
   return out;
-}
-const minutesLeft = (t) => Math.max(1, Math.ceil((new Date(t).getTime() - Date.now()) / 60000));
-// Trừ lượt trước rồi mới so mã, nên gửi nhiều lượt cùng lúc cũng không dò quá 5 lần.
-async function tryPin(username, pin) {
-  const got = await editEntry(username, (e) => {
-    if (!e.hash) throw new HttpError(409, 'Bạn chưa tạo mã PIN cá nhân. Vui lòng tải lại trang');
-    const until = e.lockedUntil ? new Date(e.lockedUntil).getTime() : 0;
-    if (until > Date.now()) throw new HttpError(429, `Nhập sai quá ${MAX_FAILS} lần. Vui lòng thử lại sau ${minutesLeft(e.lockedUntil)} phút, hoặc bấm Quên mã PIN`);
-    const fails = (until ? 0 : e.fails || 0) + 1;
-    return { entry: { hash: e.hash, fails, ...(fails >= MAX_FAILS && { lockedUntil: new Date(Date.now() + LOCK_MINUTES * 60000).toISOString() }) }, out: { hash: e.hash, fails } };
-  });
-  if (!(await verifyPassword(typeof pin === 'string' ? pin : '', got.hash))) {
-    const left = MAX_FAILS - got.fails;
-    return { ok: false, locked: left <= 0, error: left > 0 ? `Mã PIN không đúng. Còn ${left} lần thử.` : `Mã PIN không đúng. Đã khoá ${LOCK_MINUTES} phút, hoặc bấm Quên mã PIN để tạo mã mới.` };
-  }
-  await editEntry(username, (e) => (e.hash === got.hash ? { entry: { hash: e.hash } } : {}));
-  return { ok: true, hash: got.hash };
 }
 // onlyIfEmpty: tạo lần đầu, không được ghi đè mã đã có. expected: đổi mã, mã cũ phải còn đúng lúc ghi.
 async function savePin(username, pin, { onlyIfEmpty = false, expected = null } = {}) {
   const hash = await hashPassword(checkNewPin(pin));
+  let entry;
   await editEntry(username, (e) => {
     if (onlyIfEmpty && e.hash) throw new HttpError(409, 'Tài khoản đã có mã PIN cá nhân. Vui lòng nhập mã đó, hoặc bấm Quên mã PIN');
     if (expected && e.hash !== expected) throw new HttpError(409, 'Mã PIN vừa được đổi ở nơi khác. Vui lòng thử lại');
-    return { entry: { hash } };
+    return (entry = { hash });
   });
-  return hash;
+  return entry;
+}
+// Bấm Khoá lại ngay: đổi số n nên mọi cookie đã phát, kể cả lượt gia hạn về trễ, đều hết dùng được.
+async function lockAll(req) { if ((await stateOf(req)).entry) await editEntry(req.freshUser.username, (e) => (e.hash ? { ...e, n: crypto.randomBytes(6).toString('hex') } : null)); }
+// Đổi tên đăng nhập thì mã đi theo; xoá tài khoản thì xoá mã, người dùng lại tên đó không bị hỏi mã của người trước.
+async function cascadeUsernameChangesToHrPins(renamed, deletedUsernames) {
+  const cur = await getAppDataValue(KEY), gone = [...(deletedUsernames || [])], moved = (renamed || []).map(r => [r.oldValue, r.newValue]);
+  if (!cur || ![...gone, ...moved.map(([a]) => a)].some(u => own(cur, u))) return;
+  await withLockedAppDataValue(KEY, (map) => { const next = { ...map }, take = moved.map(([a, b]) => [b, own(map, a)]); [...gone, ...moved.map(([a]) => a)].forEach(u => { delete next[u]; }); return take.reduce((m, [b, e]) => (e ? put(m, b, e) : m), next); });
 }
 
-module.exports = { KEY, CONFIG_KEY, COOKIE, MAX_FAILS, LOCK_MINUTES, isExempt, checkNewPin, idleMinutes, saveIdleMinutes, stateOf, isOpen, requireHrPin, setCookie, clearCookie, tryPin, savePin };
+module.exports = { KEY, CONFIG_KEY, COOKIE, MAX_FAILS, LOCK_MINUTES, isExempt, checkNewPin, idleMinutes, saveIdleMinutes, stateOf, isOpen, requireHrPin, setCookie, clearCookie, tryPin, savePin, lockAll, cascadeUsernameChangesToHrPins };

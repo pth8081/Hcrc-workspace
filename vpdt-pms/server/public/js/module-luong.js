@@ -104,9 +104,10 @@ function wipeHrpMyPayslips() {
 }
 async function loadHrpMyPayslips() {
   if (!(await ensureHrPin('hrpViewSelf', 'Phiếu lương của tôi', loadHrpMyPayslips, wipeHrpMyPayslips))) return;
-  const tbody = document.getElementById('hrpSelfTableBody');
+  const epoch = hrPin.epoch, tbody = document.getElementById('hrpSelfTableBody');
   try {
     const data = await hrpApiCall('GET', '/api/payroll/my-payslips');
+    if (epoch !== hrPin.epoch) return; // đã khoá trong lúc chờ
     hrpMyPayslipsCache = data.payslips || [];
     document.getElementById('hrpSelfNoProfile').classList.add('hidden');
     document.getElementById('hrpSelfEmpty').classList.toggle('hidden', hrpMyPayslipsCache.length > 0);
@@ -119,7 +120,7 @@ async function loadHrpMyPayslips() {
       </tr>
     `).join('');
   } catch (err) {
-    if (err.code === 'HR_PIN') return;
+    if (err.code === 'HR_PIN' || epoch !== hrPin.epoch) return;
     if (/hồ sơ nhân sự/i.test(err.message)) {
       document.getElementById('hrpSelfNoProfile').classList.remove('hidden');
       document.getElementById('hrpSelfEmpty').classList.add('hidden');
@@ -132,8 +133,10 @@ async function loadHrpMyPayslips() {
 
 async function openHrpPayslipViewModal(periodId) {
   if (!(await ensureHrPin('hrpViewSelf', 'Phiếu lương của tôi', async () => { await loadHrpMyPayslips(); await openHrpPayslipViewModal(periodId); }, wipeHrpMyPayslips))) return;
+  const epoch = hrPin.epoch;
   try {
     const data = await hrpApiCall('GET', `/api/payroll/my-payslips/${periodId}`);
+    if (epoch !== hrPin.epoch) return;
     hrpCurrentPayslipView = data;
     const { payslip, period } = data;
     document.getElementById('hrpPvTitle').textContent = `${payslip.bonus13 ? '🎁' : 'Phiếu Lương —'} ${period.periodName}`;
@@ -155,7 +158,7 @@ async function openHrpPayslipViewModal(periodId) {
       <div class="flex justify-between py-2 mt-2 border-t-2 border-gray-800 font-bold text-sm"><span>${payslip.bonus13 ? 'Tổng cộng (trước thuế TNCN)' : 'Thực Lĩnh'}</span><span>${fmtMoney(payslip.netPay)}</span></div>
     `;
     document.getElementById('hrpPayslipViewModal').classList.remove('hidden');
-  } catch (err) { if (err.code !== 'HR_PIN') alert('⛔ ' + err.message); }
+  } catch (err) { if (err.code !== 'HR_PIN' && epoch === hrPin.epoch) alert('⛔ ' + err.message); }
 }
 function closeHrpPayslipViewModal() { document.getElementById('hrpPayslipViewModal').classList.add('hidden'); }
 

@@ -5,11 +5,11 @@ const http = require('http'), path = require('path'), { createRunner, assert, as
 const stub = (rel, exports) => { const f = require.resolve(path.join(__dirname, '..', rel)); require.cache[f] = { id: f, filename: f, path: path.dirname(f), loaded: true, exports, children: [], paths: [] }; };
 const loose = (known) => new Proxy(known, { get: (t, k) => (k in t ? t[k] : async () => []) });
 const bcrypt = require('bcryptjs'), PASS = bcrypt.hashSync('matkhau1', 4), u = (username, perms = {}, o = {}) => ({ username, name: `Mẫu ${username}`, dept: 'Phòng A', perms, active: true, pass: PASS, sessionVersion: 1, activeSessions: [{ jti: `j-${username}` }, { jti: `k-${username}` }], ...o });
-let DATA, stale = null; const LOGS = [], clone = (x) => (x === undefined ? null : JSON.parse(JSON.stringify(x))); let chain = Promise.resolve();
+let DATA, stale = null, writes = 0; const LOGS = [], clone = (x) => (x === undefined ? null : JSON.parse(JSON.stringify(x))); let chain = Promise.resolve();
 const reset = () => { stale = null; DATA = { users: [u('nv'), u('nv2'), u('tp', { hrProfileView: true }), u('hr', { hrProfileManage: true }), u('ad', { admin: true }, { totpEnabled: true }), u('kt', { hrPayrollApprove: true })], employeeProfiles: [{ employeeCode: 'BL1', username: 'nv', status: 'ACTIVE', nationalId: '0123' }, { employeeCode: 'BL2', username: 'nv2', status: 'ACTIVE' }] }; };
 reset();
 stub('lib/appData', loose({ getAppDataValue: async (k) => clone(DATA[k]), getAppDataValueCached: async (k) => clone(stale && k in stale ? stale[k] : DATA[k]), getAllAppData: async () => clone(DATA), getAllAppDataWithVersionsCached: async () => ({ data: clone(DATA), versions: {} }), setAppDataValueIfMissing: async (k, v) => { if (DATA[k] === undefined) DATA[k] = v; },
-  withLockedAppDataValue: (k, fn) => { const run = chain.then(async () => { DATA[k] = clone(await fn(clone(DATA[k]))); return DATA[k]; }); chain = run.catch(() => {}); return run; } }));
+  withLockedAppDataValue: (k, fn) => { const run = chain.then(async () => { DATA[k] = clone(await fn(clone(DATA[k]))); writes++; return DATA[k]; }); chain = run.catch(() => {}); return run; } }));
 const CONTRACT = { id: 7, code: 'HD1', employeeCode: 'BL1', employeeUsername: 'nv', status: 'ACTIVE', fileUrl: '/uploads/hd1.pdf', amendments: [] }, SLIPS = [{ id: 1, periodId: 5, employeeCode: 'BL1', netPay: 12345000, periodMonth: 12, periodYear: 2026, viewedByEmployeeAt: 'x' }], PERIODS = [{ id: 5, status: 'PUBLISHED', periodName: 'Tháng 12/2026' }];
 const rows = async (c) => clone({ laborContracts: [CONTRACT], payslips: SLIPS, payrollPeriods: PERIODS }[c] || []);
 stub('lib/recordStore', loose({ MIGRATED_COLLECTIONS: new Set(), getAllForCollection: rows, getAllForCollectionCached: rows }));
@@ -52,7 +52,7 @@ const { authorizeFileAccess } = require('../lib/fileAuthz');
   await run.run('Tự khoá: hết số phút thì khoá, gia hạn không mở lại được; còn hạn thì gia hạn; Khoá lại ngay', async () => {
     const b = browser('nv'), now = Date.now; await b('POST', '/api/hr-pin/open', { pin: '8520' }); const c1 = b.jar.hr_pin;
     try { Date.now = () => now() + 6 * 60000; assertEqual((await b('POST', '/api/hr-pin/touch', {})).status, 200); assert(b.jar.hr_pin !== c1); Date.now = () => now() + 15 * 60000; assertEqual((await b('GET', SECRET[0])).status, 200); assertEqual((await b('GET', SECRET[0])).status, 200); Date.now = () => now() + 26 * 60000; assertEqual((await b('GET', SECRET[0])).status, 423); assertEqual((await b('POST', '/api/hr-pin/touch', {})).status, 423); } finally { Date.now = now; }
-    await b('POST', '/api/hr-pin/open', { pin: '8520' }); await b('POST', '/api/hr-pin/lock', {}); assertEqual(b.jar.hr_pin, undefined); assertEqual((await b('GET', SECRET[0])).status, 423);
+    await b('POST', '/api/hr-pin/open', { pin: '8520' }); const kept = b.jar.hr_pin; await b('POST', '/api/hr-pin/lock', {}); assertEqual(b.jar.hr_pin, undefined); assertEqual((await b('GET', SECRET[0])).status, 423); b.jar.hr_pin = kept; assertEqual((await b('GET', SECRET[0])).status, 423, 'cookie giữ lại từ trước lúc khoá không dùng được'); assertEqual((await b('POST', '/api/hr-pin/open', { pin: '8520' })).status, 200); assertEqual((await b('GET', SECRET[0])).status, 200);
   });
   await run.run('Được miễn: Nhân Sự, kế toán lương, quản trị; trưởng phòng chỉ có quyền xem nhân viên thì vẫn cần mã', async () => {
     for (const x of ['hr', 'ad', 'kt']) { const b = browser(x); assertEqual((await b('GET', '/api/hr-pin/status')).body.exempt, true, x); assert((await b('GET', SECRET[2])).status !== 423, x); assertEqual((await b('POST', '/api/hr-pin/setup', { pin: '1357' })).status, 409); }
@@ -67,6 +67,11 @@ const { authorizeFileAccess } = require('../lib/fileAuthz');
   await run.run('Tiến trình khác còn giữ dữ liệu cũ: vừa tạo mã xong không bị hỏi lại', async () => {
     delete DATA.hrPins.nv2; stale = { hrPins: {} }; const b = browser('nv2'); assertEqual((await b('POST', '/api/hr-pin/setup', { pin: '2580' })).status, 200); assertEqual((await b('GET', SECRET[2])).status, 200); assertEqual((await b('GET', '/api/hr-pin/status')).body.hasPin, true); stale = null;
   });
+  await run.run('Nhập đúng từ lần đầu thì không ghi CSDL; đổi tên đăng nhập thì mã đi theo, xoá tài khoản thì xoá mã', async () => {
+    const b = browser('nv'), before = writes; assertEqual((await b('POST', '/api/hr-pin/open', { pin: '8520' })).status, 200); assertEqual(writes, before); const { cascadeUsernameChangesToHrPins: go } = require('../lib/hrPin'), h = DATA.hrPins.nv.hash;
+    await go([{ oldValue: 'nv', newValue: 'nv.moi' }], ['nv2']); assertEqual([DATA.hrPins['nv.moi'].hash === h, 'nv' in DATA.hrPins, 'nv2' in DATA.hrPins].join(), 'true,false,false'); await go([{ oldValue: 'nv.moi', newValue: 'nv' }], []); assertEqual(DATA.hrPins.nv.hash, h); const w = writes; await go([], ['khong-co']); assertEqual(writes, w);
+  });
+  await run.run('Tệp: thiếu mã thì báo cần nhập mã, không báo thiếu quyền', async () => { const pin = async () => false; await authorizeFileAccess(DATA.users[0], '/uploads/hd1.pdf', 'view', pin); assertEqual(pin.needed, true); const other = async () => false; await authorizeFileAccess(DATA.users[1], '/uploads/hd1.pdf', 'view', other); assertEqual(other.needed, undefined); });
   await run.run('Dữ liệu chung không trả mã PIN; không đọc, ghi được qua đường dữ liệu chung', async () => {
     const b = browser('nv'), r = await b('GET', '/api/data'); assertEqual(r.status, 200); assert(DATA.hrPins.nv.hash && !JSON.stringify(r.body).includes('hrPin') && !JSON.stringify(r.body).includes(DATA.hrPins.nv.hash)); for (const k of ['hrPins', 'hrPinConfig']) { assert((await browser('ad')('GET', `/api/data/${k}`)).status >= 400); assert((await browser('ad')('POST', `/api/data/${k}`, {})).status >= 400); }
   });
