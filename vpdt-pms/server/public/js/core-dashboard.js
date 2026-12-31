@@ -293,6 +293,7 @@ function renderDashboard() {
     </div>`;
   }).join('');
 
+  renderDashboardShortcuts();
   renderDashboardNews();
 }
 
@@ -443,12 +444,16 @@ function openDashboardCustomizeModal() {
       </label>
     `).join('');
   }
+  startShortcutEdit();
   document.getElementById('dashboardCustomizeModal').classList.remove('hidden');
+  document.getElementById('dashCustomBox').focus();
 }
 
-function closeDashboardCustomizeModal() {
+async function closeDashboardCustomizeModal() {
+  if (!(await saveShortcutEdit())) return;
   document.getElementById('dashboardCustomizeModal').classList.add('hidden');
   renderDashboard();
+  document.querySelector('#dashboardSection [data-op="openDashboardCustomizeModal"]')?.focus();
 }
 
 // Mảng key đang thao tác dở trong modal — mutate trực tiếp thay vì đọc lại currentUser.
@@ -466,3 +471,144 @@ function onDashboardCustomizeToggle(key, checked) {
 function onDashboardCustomizeToggleFromCheckbox(key, checkboxEl) {
   onDashboardCustomizeToggle(key, checkboxEl.checked);
 }
+
+// ============================================================
+// TRUY CẬP NHANH (v33.76) — mỗi người tự chọn chức năng hay dùng để mở từ trang chủ.
+// Danh sách chức năng lấy từ chính menu trái: mục nào menu đang ẩn vì thiếu quyền thì ở đây cũng không có, không phải khai quyền thêm.
+// Máy chủ chỉ lưu khoá (user.dashboardShortcuts); lệnh mở luôn lấy từ menu hoặc QUICK_TASKS, không chạy chuỗi đã lưu.
+// ============================================================
+const SHORTCUT_MAX = 12, SHORTCUT_SUGGEST = 4;
+const QUICK_TASKS = [
+  { key: 'task:leave', icon: '🏖️', label: 'Xin nghỉ phép, nghỉ bù', can: (u) => canAccessHrAttendanceModule(u) && hasModuleAccess(u, 'hrAttendanceSelf'), run: async () => { if (await openHacSelfPane('LEAVE')) return openHacLeaveRequestModal(); } },
+  { key: 'task:explain', icon: '🕘', label: 'Giải trình công', can: (u) => canAccessHrAttendanceModule(u) && hasModuleAccess(u, 'hrAttendanceSelf'), run: () => openHacSelfPane('BOARD') },
+  { key: 'task:overtime', icon: '⏰', label: 'Đăng ký làm thêm', can: (u) => canAccessHrAttendanceModule(u) && hasModuleAccess(u, 'hrAttendanceSelf'), run: () => openHacSelfPane('OVERTIME') },
+  { key: 'task:kpi', icon: '🎯', label: 'Tự đánh giá KPI', can: (u) => canAccessKpiReviewModule(u), run: openMyKpi },
+  { key: 'task:training', icon: '🎓', label: 'Lớp học của tôi', can: (u) => canAccessInternalModule(u) && canAccessInternalSubTab(u, 'TRAINING') && canAccessTrainingLmsTab(u, 'MY_REGS'), run: async () => { await switchTab('internal'); await setInternalSubTab('TRAINING'); await ensureFnReady('setTrainingLmsTab'); return setTrainingLmsTab('MY_REGS'); } }
+];
+// Trả true khi tài khoản có hồ sơ nhân sự và đã vào đúng tab; chưa liên kết hồ sơ thì màn Công & Phép tự báo.
+async function openHacSelfPane(pane) {
+  await switchTab('hrAttendance'); await ensureFnReady('setHrAttendanceView');
+  setHrAttendanceView('SELF'); if (!DB.myEmployeeCode) return false;
+  setPane('hrSelf', pane); return true;
+}
+async function openMyKpi() {
+  await switchTab('kpiReview'); if (typeof kpr === 'undefined' || !kpr) return; if (kpr.group === 'me') return setKprPane('plan');
+  if (!kprLeave()) return; kpr.dirty = false; kpr.pane.me = 'plan'; return setKprGroup('me');
+}
+const shortcutText = (el) => (el?.textContent || '').replace(/\s+/g, ' ').replace(/\s*\(\d+\+?\)\s*$/, '').trim(); // bỏ số việc chờ ở cuối nhãn
+// Mọi chức năng người này đang mở được: [{ key, group, icon, label, run }].
+function buildShortcutCatalog() {
+  const items = [], names = new Map();
+  document.querySelectorAll('nav .sidebar-item[data-op="switchTab"], nav .sidebar-subitem[data-op-seq]').forEach((el) => {
+    const wrap = el.closest('[id$="NavWrap"]'), seq = el.dataset.opSeq ? el.dataset.opSeq.split('|').filter(p => !/^close\w+Dropdown\(\)$/.test(p)).join('|') : `switchTab(${el.dataset.arg0})`;
+    if (seq === 'switchTab(dashboard)') return;
+    const group = wrap ? shortcutText(wrap.querySelector('.sidebar-item .sidebar-label')) : 'Chung', all = shortcutText(el), at = all.search(/\p{L}/u);
+    const icon = all.slice(0, at).trim(), label = all.slice(at), name = label.toLowerCase(), sub = /setInternalSubTab\((\w+)\)/.exec(seq);
+    names.set(name, (names.get(name) || 0) + 1); // đếm cả mục đang ẩn, để tên không đổi theo quyền
+    const open = !el.classList.contains('hidden') && !wrap?.classList.contains('hidden') && (!sub || canAccessInternalSubTab(currentUser, sub[1]));
+    items.push({ key: seq, group, icon, label, open, run: () => cspRunSeq(seq) });
+  });
+  items.forEach(x => { if (x.group !== 'Chung' && names.get(x.label.toLowerCase()) > 1) x.label += ` (${x.group})`; }); // "Phê Duyệt", "Báo Cáo" có ở nhiều nhóm
+  return [...QUICK_TASKS.filter(t => t.can(currentUser)).map(t => ({ ...t, group: 'Mở thẳng việc hay làm' })), ...items.filter(x => x.open)];
+}
+const getShortcutKeys = () => (Array.isArray(currentUser?.dashboardShortcuts) ? currentUser.dashboardShortcuts : []);
+async function saveShortcuts(keys) {
+  const who = currentUser.username, res = await fetch('/api/auth/me', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dashboardShortcuts: keys }) });
+  if (res.status === 401) { handleSessionExpired(); throw new Error('Phiên đăng nhập đã hết hạn'); }
+  const d = await res.json().catch(() => ({})); if (!res.ok) throw new Error(d.error || 'Không lưu được, vui lòng thử lại');
+  if (currentUser?.username === who) currentUser.dashboardShortcuts = d.dashboardShortcuts || [];
+}
+
+// Đếm mục hay mở để gợi ý: chỉ nằm trên trình duyệt này, theo từng tài khoản, không gửi lên máy chủ.
+const shortcutCountKey = () => `hws_nav_count_${currentUser?.username || ''}`;
+function getShortcutCounts() { try { const c = JSON.parse(localStorage.getItem(shortcutCountKey())); return c && typeof c === 'object' ? c : {}; } catch (e) { return {}; } }
+function countShortcutUse(key) { if (!currentUser) return; const c = getShortcutCounts(); c[key] = (Number(c[key]) || 0) + 1; try { localStorage.setItem(shortcutCountKey(), JSON.stringify(c)); } catch (e) { /* chỉ mất phần gợi ý */ } }
+document.querySelector('nav')?.addEventListener('click', (e) => {
+  const el = e.target.closest('.sidebar-item[data-op="switchTab"], .sidebar-subitem[data-op-seq]'); if (!el) return;
+  countShortcutUse(el.dataset.opSeq ? el.dataset.opSeq.split('|').filter(p => !/^close\w+Dropdown\(\)$/.test(p)).join('|') : `switchTab(${el.dataset.arg0})`);
+}, true);
+function suggestShortcuts(catalog) {
+  const c = getShortcutCounts(), used = catalog.filter(x => c[x.key] > 0).sort((a, b) => c[b.key] - c[a.key]).slice(0, SHORTCUT_SUGGEST);
+  return used.length ? { used: true, items: used } : { used: false, items: catalog.filter(x => x.key.startsWith('task:')).slice(0, SHORTCUT_SUGGEST) };
+}
+
+function renderDashboardShortcuts() {
+  const box = document.getElementById('dashboardShortcuts'); if (!box || !currentUser) return;
+  const catalog = buildShortcutCatalog(), byKey = new Map(catalog.map(x => [x.key, x])), list = getShortcutKeys().map(k => byKey.get(k)).filter(Boolean);
+  if (!list.length) {
+    const s = suggestShortcuts(catalog);
+    box.innerHTML = `<div class="bg-white border border-gray-200 rounded-xl p-4 text-sm"><p class="text-gray-900 font-semibold">Chọn các chức năng bạn hay dùng để mở ngay từ trang chủ.</p>${s.items.length ? `<p class="text-gray-600 mt-1">${s.used ? 'Gợi ý theo những mục bạn mở nhiều nhất trên máy này:' : 'Gợi ý:'}</p>` : ''}<div class="flex flex-wrap gap-2 mt-3">${s.items.map(x => `<button type="button" data-op="addDashboardShortcut" data-arg0="${escapeHtml(x.key)}" class="border border-gray-300 rounded-full px-3 py-1.5 font-semibold text-gray-800 bg-white hover:bg-gray-50">+ ${x.icon} ${escapeHtml(x.label)}</button>`).join('')}<button type="button" data-op="openDashboardCustomizeModal" class="bg-blue-600 hover:bg-blue-700 text-white rounded-full px-3 py-1.5 font-bold">Chọn chức năng</button></div></div>`;
+    return;
+  }
+  box.innerHTML = `<div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">${list.map(x => `<button type="button" data-op="openDashboardShortcut" data-arg0="${escapeHtml(x.key)}" class="shortcut-tile"><span class="shortcut-icon" aria-hidden="true">${x.icon}</span><span class="min-w-0">${escapeHtml(x.label)}</span></button>`).join('')}${list.length < SHORTCUT_MAX ? '<button type="button" data-op="openDashboardCustomizeModal" class="shortcut-tile shortcut-add">+ Thêm lối tắt</button>' : ''}</div>`;
+}
+function openDashboardShortcut(key) {
+  const x = buildShortcutCatalog().find(i => i.key === key);
+  if (!x) { alert('Bạn không còn quyền mở chức năng này.'); return renderDashboardShortcuts(); }
+  countShortcutUse(key); return x.run();
+}
+async function addDashboardShortcut(key) {
+  const keys = getShortcutKeys(); if (keys.includes(key)) return;
+  try { await saveShortcuts([...keys, key]); } catch (err) { return alert(`⛔ ${err.message}`); } renderDashboardShortcuts();
+}
+
+// ===== Cửa sổ Tuỳ chỉnh: tab Truy cập nhanh. Thay đổi giữ trong shortcutEdit, bấm Xong mới lưu một lần. =====
+let shortcutEdit = null; // { keys, first, q }
+const shortcutShown = () => { const ok = new Set(shortcutEdit.catalog.map(x => x.key)); return shortcutEdit.keys.filter(k => ok.has(k)); };
+function setDashboardCustomizeTab(tab) {
+  for (const [k, id] of [['QUICK', 'dashCustomQuick'], ['CARDS', 'dashCustomCards']]) document.getElementById(id).classList.toggle('hidden', k !== tab);
+  document.querySelectorAll('#dashCustomTabs button').forEach(b => { const on = b.dataset.arg0 === tab; b.setAttribute('aria-current', on ? 'true' : 'false'); b.className = `pb-2 border-b-4 ${on ? 'font-bold border-blue-600 text-blue-700' : 'font-semibold border-transparent text-gray-600 hover:text-gray-900'}`; });
+}
+function startShortcutEdit() {
+  shortcutEdit = { catalog: buildShortcutCatalog(), keys: [...getShortcutKeys()], first: getShortcutKeys().join('\n'), q: '' };
+  document.getElementById('shortcutFind').value = ''; document.getElementById('shortcutMsg').textContent = ''; setDashboardCustomizeTab('QUICK'); drawShortcutChoices(); drawShortcutPicked();
+}
+function drawShortcutChoices() {
+  const words = listFindNorm(shortcutEdit.q).split(/\s+/).filter(Boolean), groups = new Map();
+  shortcutEdit.catalog.filter(x => { const t = listFindNorm(`${x.group} ${x.label}`); return words.every(w => t.includes(w)); }).forEach(x => groups.set(x.group, [...(groups.get(x.group) || []), x]));
+  document.getElementById('shortcutChoices').innerHTML = [...groups].map(([g, l]) => `<div><div class="font-bold text-gray-900 mb-1">${escapeHtml(g)}</div><div class="grid grid-cols-1 sm:grid-cols-2 gap-x-3">${l.map(x => `<label class="flex items-center gap-2 py-1 cursor-pointer"><input type="checkbox" class="w-4 h-4 shrink-0" ${shortcutEdit.keys.includes(x.key) ? 'checked' : ''} data-op-change="toggleShortcut" data-arg0="${escapeHtml(x.key)}" data-arg-el="1"><span>${x.icon} ${escapeHtml(x.label)}</span></label>`).join('')}</div></div>`).join('') || '<p class="text-gray-600">Không có chức năng nào khớp.</p>';
+}
+function drawShortcutPicked() {
+  const shown = shortcutShown(), byKey = new Map(shortcutEdit.catalog.map(x => [x.key, x])), btn = 'border border-gray-300 rounded w-8 h-8 bg-white disabled:opacity-40 shrink-0';
+  document.getElementById('shortcutCount').textContent = `Đang hiện (${shown.length}/${SHORTCUT_MAX})`;
+  document.getElementById('shortcutPicked').innerHTML = shown.map((k, i) => { const x = byKey.get(k), name = escapeHtml(x.label), arg = `data-arg0="${escapeHtml(k)}"`; return `<div draggable="true" data-key="${escapeHtml(k)}" class="flex items-center gap-1.5 border border-gray-200 rounded px-2 py-1 bg-gray-50"><span class="text-gray-500 cursor-move" aria-hidden="true">⠿</span><span class="flex-1 min-w-0 font-semibold text-gray-800">${x.icon} ${name}</span><button type="button" data-op="moveShortcut" ${arg} data-arg1="-1" ${i ? '' : 'disabled'} aria-label="Đưa ${name} lên" class="${btn}">↑</button><button type="button" data-op="moveShortcut" ${arg} data-arg1="1" ${i < shown.length - 1 ? '' : 'disabled'} aria-label="Đưa ${name} xuống" class="${btn}">↓</button><button type="button" data-op="removeShortcut" ${arg} aria-label="Bỏ ${name}" class="w-8 h-8 text-red-700 font-bold shrink-0">✕</button></div>`; }).join('') || '<p class="text-gray-600">Chưa chọn chức năng nào.</p>';
+}
+function findShortcut(q) { shortcutEdit.q = q; drawShortcutChoices(); }
+function toggleShortcut(key, el) {
+  const msg = document.getElementById('shortcutMsg'); msg.textContent = '';
+  if (el.checked && shortcutShown().length >= SHORTCUT_MAX) { el.checked = false; msg.textContent = `Chọn tối đa ${SHORTCUT_MAX} chức năng. Bỏ bớt một mục rồi chọn lại.`; return; }
+  shortcutEdit.keys = shortcutEdit.keys.filter(k => k !== key); if (el.checked) shortcutEdit.keys.push(key); drawShortcutPicked();
+}
+function removeShortcut(key) {
+  const at = shortcutShown().indexOf(key); shortcutEdit.keys = shortcutEdit.keys.filter(k => k !== key); drawShortcutPicked(); drawShortcutChoices();
+  const left = document.querySelectorAll('#shortcutPicked [data-op="removeShortcut"]'); (left[Math.min(at, left.length - 1)] || document.getElementById('dashCustomBox')).focus();
+}
+function clearShortcuts() { shortcutEdit.keys = []; drawShortcutPicked(); drawShortcutChoices(); }
+// Đổi chỗ trong phần đang thấy; khoá của chức năng đang bị thu quyền giữ nguyên ở cuối để có quyền lại thì hiện lại.
+function placeShortcut(key, to) {
+  const shown = shortcutShown(), from = shown.indexOf(key); if (from < 0 || to < 0 || to >= shown.length || from === to) return;
+  shown.splice(to, 0, shown.splice(from, 1)[0]); shortcutEdit.keys = [...shown, ...shortcutEdit.keys.filter(k => !shown.includes(k))]; drawShortcutPicked();
+}
+// Danh sách vẽ lại nên trả con trỏ về đúng nút vừa bấm; nút đó hết tác dụng (đã ở đầu hoặc cuối) thì sang nút ngược chiều.
+function moveShortcut(key, step) {
+  placeShortcut(key, shortcutShown().indexOf(key) + Number(step));
+  const row = [...document.querySelectorAll('#shortcutPicked [data-key]')].find(r => r.dataset.key === key), btn = (s) => row?.querySelector(`[data-op="moveShortcut"][data-arg1="${s}"]`), b = btn(step); (b && !b.disabled ? b : btn(-step))?.focus();
+}
+{
+  const list = document.getElementById('shortcutPicked'), rowOf = (e) => e.target.closest?.('[data-key]'); let drag = null;
+  list?.addEventListener('dragstart', (e) => { drag = rowOf(e)?.dataset.key || null; if (drag) { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', drag); } });
+  list?.addEventListener('dragover', (e) => { if (drag) e.preventDefault(); });
+  list?.addEventListener('drop', (e) => { const to = rowOf(e)?.dataset.key; if (!drag) return; e.preventDefault(); if (to) placeShortcut(drag, shortcutShown().indexOf(to)); drag = null; });
+  list?.addEventListener('dragend', () => { drag = null; });
+}
+// Lưu khi đóng. Lưu lỗi thì giữ cửa sổ để không mất lựa chọn.
+async function saveShortcutEdit() {
+  if (!shortcutEdit) return true; const { first } = shortcutEdit, shown = shortcutShown(), keys = [...shown, ...shortcutEdit.keys.filter(k => !shown.includes(k))], msg = document.getElementById('shortcutMsg'), box = document.getElementById('dashCustomBox'); // mục đang thấy lên đầu, máy chủ có cắt bớt thì cắt mục đang ẩn
+  if (shortcutEdit.keys.join('\n') !== first) {
+    box.inert = true; msg.textContent = ''; // đang lưu thì khoá cả cửa sổ, không để chọn thêm rồi mất
+    try { await saveShortcuts(keys); } catch (err) { setDashboardCustomizeTab('QUICK'); msg.textContent = `Chưa lưu được: ${err.message}`; return false; } finally { box.inert = false; }
+  }
+  shortcutEdit = null; return true;
+}
+function discardDashboardCustomize() { if (document.getElementById('dashCustomBox').inert) return; shortcutEdit = null; return closeDashboardCustomizeModal(); }
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !document.getElementById('dashboardCustomizeModal').classList.contains('hidden')) discardDashboardCustomize(); });

@@ -697,7 +697,7 @@ router.post('/change-pin', loginRateLimiter, requireAuth, async (req, res) => {
 // trong body — nên không thể dùng route này để sửa hồ sơ người khác hay tự cấp quyền/đổi phòng ban
 // (chỉ nhận đúng 4 field liệt kê dưới, bỏ qua mọi field khác kể cả nếu client cố gửi kèm perms/admin).
 router.patch('/me', requireAuth, async (req, res) => {
-  const { name, email, phone, password, currentPassword, dashboardHiddenCards, notifyEmailModules } = req.body || {};
+  const { name, email, phone, password, currentPassword, dashboardHiddenCards, dashboardShortcuts, notifyEmailModules } = req.body || {};
 
   // Danh sách configModule hợp lệ cho notifyEmailModules bên dưới — dùng LẠI đúng key của
   // DB.approvalEmailConfig (defaults.js) thay vì tự liệt kê riêng, tránh lệch khi thêm module mới.
@@ -770,6 +770,10 @@ router.patch('/me', requireAuth, async (req, res) => {
       // có chưa tới 15, nên trần 30 phần tử/50 ký tự vẫn dư thừa an toàn cho mọi lựa chọn hợp lệ.
       if (Array.isArray(dashboardHiddenCards) && dashboardHiddenCards.every(k => typeof k === 'string')) {
         updated.dashboardHiddenCards = dashboardHiddenCards.slice(0, 30).map(k => k.slice(0, 50));
+      }
+      // Lối tắt trang chủ (v33.76): chỉ là khoá để tra lại trong menu của chính người đó, không cấp quyền gì.
+      if (Array.isArray(dashboardShortcuts) && dashboardShortcuts.every(k => typeof k === 'string')) {
+        updated.dashboardShortcuts = [...new Set(dashboardShortcuts.map(k => k.slice(0, 100)))].slice(0, 30);
       }
       // notifyEmailModules: tự bật/tắt NHẬN EMAIL "Cần phê duyệt" riêng của từng người (Hồ Sơ Cá Nhân >
       // "🔔 Thông Báo Email", 10/2026) — KHÔNG phải quyền, chỉ là tuỳ chọn cá nhân, nên không cần đối

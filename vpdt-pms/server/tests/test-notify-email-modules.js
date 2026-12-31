@@ -240,6 +240,15 @@ async function runServerScenarios(run) {
       const after = await call('PATCH', '/api/auth/me', { name: 'Tên Mới Không Đổi Gì Khác' });
       assertEqual(after.body.notifyEmailModules.CAR, false, 'Field notifyEmailModules phải giữ nguyên khi request khác không gửi field này');
     });
+
+    await run.run('PATCH /api/auth/me dashboardShortcuts (v33.76): bỏ trùng, giới hạn số lượng và độ dài; sai kiểu thì bỏ qua; đăng nhập lại vẫn còn; không đổi được quyền', async () => {
+      const a = await call('PATCH', '/api/auth/me', { dashboardShortcuts: ['switchTab(doc)', 'task:leave', 'switchTab(doc)'], perms: { admin: true } });
+      assertEqual(a.body.dashboardShortcuts.join(), 'switchTab(doc),task:leave'); assertEqual(!!a.body.perms.admin, false);
+      assertEqual((await call('PATCH', '/api/auth/me', { dashboardShortcuts: ['x', 5] })).body.dashboardShortcuts.length, 2); assertEqual((await call('PATCH', '/api/auth/me', { dashboardShortcuts: 'x' })).body.dashboardShortcuts.length, 2);
+      assertEqual((await call('GET', '/api/auth/me')).body.dashboardShortcuts.length, 2);
+      const big = await call('PATCH', '/api/auth/me', { dashboardShortcuts: Array.from({ length: 80 }, (_, i) => `${i}-${'x'.repeat(300)}`) }); assertEqual(big.body.dashboardShortcuts.length, 30); assertEqual(Math.max(...big.body.dashboardShortcuts.map(k => k.length)), 100);
+      assertEqual((await call('PATCH', '/api/auth/me', { dashboardShortcuts: [] })).body.dashboardShortcuts.length, 0, 'bỏ hết được');
+    });
   } finally {
     server.close();
   }

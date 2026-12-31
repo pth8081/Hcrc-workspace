@@ -554,7 +554,7 @@ router.use(requireAuth, blockIfMustChangePassword);
 // thiết bị khác.
 function stripPasswords(users) {
   if (!Array.isArray(users)) return users;
-  return users.map(({ pass, password, pinHash, failedLoginAttempts, lockedUntil, webauthnCredentials, webauthnUserId, totpSecretEnc, totpBackupCodeHashes, sessionVersion, activeSessions, ...rest }) => rest);
+  return users.map(({ pass, password, pinHash, failedLoginAttempts, lockedUntil, webauthnCredentials, webauthnUserId, totpSecretEnc, totpBackupCodeHashes, sessionVersion, activeSessions, dashboardShortcuts, ...rest }) => rest);
 }
 
 // Không bao giờ trả mật khẩu SMTP đã mã hoá (smtpPassEnc, xem lib/emailCrypto.js) ra ngoài — kể cả
@@ -776,6 +776,7 @@ async function prepareUsersForSave(incomingUsers, currentUsername) {
     // cần lo client gửi lên vì đã bị stripPasswords() lọc khỏi GET /api/data, chỉ phòng hờ 1 request tự
     // soạn cố tình gửi kèm).
     record.activeSessions = prior ? prior.activeSessions : undefined;
+    record.dashboardShortcuts = prior ? prior.dashboardShortcuts : undefined; // lối tắt trang chủ (v33.76) chỉ chính người đó sửa qua PATCH /me, quản trị lưu danh sách không đè
     // maxConcurrentSessions (11/2026, theo yêu cầu người dùng "cho phép có cái box cho phép user được
     // login bao nhiêu phiên trên bao nhiêu máy tại một thời điểm") — KHÁC activeSessions/sessionVersion ở
     // trên, field này DO ADMIN TỰ GÁN qua form Sửa Người Dùng nên được phép ghi từ "u" bình thường, chỉ

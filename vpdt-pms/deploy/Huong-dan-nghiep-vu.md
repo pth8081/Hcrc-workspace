@@ -15836,6 +15836,16 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.76 — Trang chủ: Truy cập nhanh, mỗi người tự chọn chức năng hay dùng
+
+- **Trang chủ → Truy cập nhanh:** hàng lối tắt nằm ngay dưới lời chào, bấm là mở thẳng chức năng. Các thẻ chờ xử lý vẫn ở bên dưới.
+- **Nút Tuỳ chỉnh** mở cửa sổ có hai tab. *Truy cập nhanh:* tìm, tích chọn tối đa 12 chức năng, đổi thứ tự bằng kéo thả hoặc mũi tên, bấm Xong để lưu (bấm ✕ thì bỏ thay đổi). *Thẻ chờ xử lý:* ẩn, hiện thẻ như trước, tích là lưu ngay.
+- Danh sách gồm các mục ở menu trái và 5 việc mở thẳng: xin nghỉ phép, nghỉ bù; giải trình công; đăng ký làm thêm; tự đánh giá KPI; lớp học của tôi.
+- **Quyền:** chỉ hiện chức năng người đó đang vào được, không cần phân quyền thêm. Bị thu quyền thì lối tắt tự ẩn, có quyền lại thì hiện lại.
+- **Lưu theo tài khoản:** đổi máy hoặc dùng điện thoại vẫn còn. Quản trị lưu danh sách người dùng không làm thay đổi lối tắt của người khác.
+- **Lần đầu chưa chọn:** gợi ý các mục mở nhiều nhất trên máy đó. Số lần mở chỉ nằm trên trình duyệt, không gửi về máy chủ.
+- **Triển khai:** chỉ cập nhật code và khởi động lại. Không có lệnh SQL, không đổi `.env`, không thêm thư viện.
+
 ## v33.75 — Đào Tạo: loại học viên, khoá lớp theo danh sách, tỷ lệ hoàn thành; Tuyển Dụng: Báo Cáo, nối ứng viên với Onboarding
 
 - **Đào Tạo → Lớp Học → Kết Quả:** đầu màn có số người đã đăng ký, số người hoàn thành trên số đăng ký, tỷ lệ hoàn thành, số người đang học. Hoàn thành là kết quả Đạt; người đã huỷ hoặc bị loại không tính. Xuất Excel cũng có các số này.
