@@ -18,7 +18,7 @@ const BASE_FIELDS = [
   { id: 'worktime', label: 'Thời gian làm việc', type: 'choice', required: true, locked: true, wide: true, options: [] },
   { id: 'brgmart', label: 'Bạn đã từng làm việc tại BRGMart chưa?', type: 'choice', required: true, wide: true, options: ['Chưa từng', 'Đã từng'] },
   { id: 'experience', label: 'Kinh nghiệm làm việc', type: 'textarea', required: true, wide: true, hint: 'Chưa có kinh nghiệm thì điền "Không".' },
-  { id: 'email', label: 'Email', type: 'email', required: false, locked: true, cv: true, wide: true, hint: 'Không bắt buộc. HCRC gửi mã hồ sơ và kết quả xử lý tới địa chỉ này.' }
+  { id: 'email', label: 'Email', type: 'email', required: false, locked: true, cv: true, wide: true, hint: 'Không bắt buộc. BRGMart gửi mã hồ sơ và kết quả xử lý tới địa chỉ này.' }
 ];
 const LISTS = ['position', 'area', 'worktime'];
 
@@ -43,11 +43,14 @@ const isName = (v) => /^[\p{L}\p{M}][\p{L}\p{M} '’.-]{1,99}$/u.test(v) && !/\.
 const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
 
 // ===== Form =====
-function fieldsOf(form) { return (form?.fields?.length ? form.fields : BASE_FIELDS); }
+// Form tạo trước v33.87 lưu sẵn câu gợi ý mặc định ghi HCRC: đổi đúng câu đó, câu Tuyển dụng tự viết thì giữ.
+const EMAIL_HINT = BASE_FIELDS.find(f => f.id === 'email').hint, OLD_EMAIL_HINT = EMAIL_HINT.replace('BRGMart', 'HCRC');
+const newHint = (f) => (f?.id === 'email' && f.hint === OLD_EMAIL_HINT ? { ...f, hint: EMAIL_HINT } : f);
+function fieldsOf(form) { return (form?.fields?.length ? form.fields.map(newHint) : BASE_FIELDS); }
 function cleanOptions(list) { return [...new Set((Array.isArray(list) ? list : []).map(x => line(x, 100)).filter(Boolean))].slice(0, 200); }
 function cleanFields(input) {
   const out = [], seen = new Set();
-  for (const f of (Array.isArray(input) ? input : []).slice(0, 40)) {
+  for (const f of (Array.isArray(input) ? input : []).slice(0, 40).map(newHint)) {
     const base = BASE_FIELDS.find(b => b.id === f?.id), id = base ? base.id : /^x[a-z0-9]{4,12}$/.test(f?.id || '') ? f.id : '';
     if (!id || seen.has(id)) continue; seen.add(id);
     const type = base ? base.type : f.type, label = line(f.label, 120); if (!base && !FIELD_TYPE.includes(type)) throw new HttpError(400, 'Loại ô thông tin không hợp lệ');
@@ -133,13 +136,13 @@ const staffApp = ({ salt, secretHash, ...a }) => a;
 const staffConsent = ({ salt, piiHash, ...c }) => c;
 
 const DRAFT_POLICY = {
-  body: 'NỘI DUNG MẪU, cần thay bằng văn bản chính thức trước khi áp dụng.\n\nThông tin thu thập: họ tên, giới tính, ngày sinh, số điện thoại, email, địa chỉ, vị trí và khu vực mong muốn, kinh nghiệm làm việc, CV. Khi bạn xác nhận, hệ thống ghi lại thời điểm, địa chỉ mạng (IP) và loại thiết bị.\n\nMục đích: xét tuyển và liên hệ về vị trí bạn ứng tuyển.\n\nNgười được xem: bộ phận Tuyển dụng và quản lý nơi bạn ứng tuyển.\n\nThời gian lưu: theo quy định của HCRC.\n\nQuyền của bạn: xem, sửa, yêu cầu xoá thông tin hoặc rút lại đồng ý bất cứ lúc nào.',
-  agree: 'Tôi đã đọc, hiểu và đồng ý cho HCRC sử dụng thông tin của tôi để tuyển dụng.',
-  keep: 'Tôi đồng ý cho HCRC giữ hồ sơ để liên hệ khi có vị trí khác phù hợp (không bắt buộc).',
-  refer: 'Tôi đã đọc, hiểu nội dung trên và xác nhận ứng viên đã biết, đồng ý để tôi gửi thông tin này cho HCRC.'
+  body: 'NỘI DUNG MẪU, cần thay bằng văn bản chính thức trước khi áp dụng.\n\nThông tin thu thập: họ tên, giới tính, ngày sinh, số điện thoại, email, địa chỉ, vị trí và khu vực mong muốn, kinh nghiệm làm việc, CV. Khi bạn xác nhận, hệ thống ghi lại thời điểm, địa chỉ mạng (IP) và loại thiết bị.\n\nMục đích: xét tuyển và liên hệ về vị trí bạn ứng tuyển.\n\nNgười được xem: bộ phận Tuyển dụng và quản lý nơi bạn ứng tuyển.\n\nThời gian lưu: theo quy định của BRGMart.\n\nQuyền của bạn: xem, sửa, yêu cầu xoá thông tin hoặc rút lại đồng ý bất cứ lúc nào.',
+  agree: 'Tôi đã đọc, hiểu và đồng ý cho BRGMart sử dụng thông tin của tôi để tuyển dụng.',
+  keep: 'Tôi đồng ý cho BRGMart giữ hồ sơ để liên hệ khi có vị trí khác phù hợp (không bắt buộc).',
+  refer: 'Tôi đã đọc, hiểu nội dung trên và xác nhận ứng viên đã biết, đồng ý để tôi gửi thông tin này cho BRGMart.'
 };
 // requirePolicy: có bắt buộc áp dụng văn bản bảo vệ dữ liệu cá nhân mới được mở form không (v33.67, mặc định không).
 const DEFAULT_CONFIG = { eraseDays: 3, requirePolicy: false };
 // Chưa có văn bản thì ứng viên vẫn tích một câu đồng ý ngắn, vẫn ghi vào nhật ký xác nhận.
-const SHORT_CONSENT = { no: 0, body: '', agree: 'Tôi đồng ý cho HCRC sử dụng thông tin trong hồ sơ này để tuyển dụng.', keep: DRAFT_POLICY.keep, from: '' };
+const SHORT_CONSENT = { no: 0, body: '', agree: 'Tôi đồng ý cho BRGMart sử dụng thông tin trong hồ sơ này để tuyển dụng.', keep: DRAFT_POLICY.keep, from: '' };
 module.exports = { phonesOf, isName, STATUS, CONSENT_KIND, BASE_FIELDS, LISTS, RESERVED_SLUG, DRAFT_POLICY, SHORT_CONSENT, DEFAULT_CONFIG, clean, line, slugOf, isDay, vnDay, addDays, showDay, showAt, phoneOf, maskPhone, maskEmail, fieldsOf, cleanForm, openErrors, isAccepting, publicForm, cleanAnswers, prefixOf, codeOf, newSecret, splitCode, isOwner, makeConsent, checkConsent, eraseConsent, policyHash, eraseApp, eraseRequest, staffApp, staffConsent };

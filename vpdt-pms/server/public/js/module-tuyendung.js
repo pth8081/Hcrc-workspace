@@ -4,7 +4,7 @@ const RCR_STATUS = { NEW: ['Chưa xử lý', 'bg-gray-200 text-gray-800'], NO_AN
 const RCR_KIND = { APPLY: ['Đồng ý ứng tuyển', 'bg-green-100 text-green-800'], KEEP: ['Đồng ý giữ hồ sơ', 'bg-blue-100 text-blue-800'], WITHDRAW: ['Rút lại đồng ý', 'bg-amber-100 text-amber-800'], ERASE: ['Yêu cầu xoá thông tin', 'bg-red-100 text-red-800'], REFER: ['Đồng ý khi giới thiệu', 'bg-gray-200 text-gray-800'] };
 const RCR_REQ = { ERASE: ['Xoá hồ sơ', 'bg-red-100 text-red-800'], WITHDRAW: ['Rút lại đồng ý', 'bg-amber-100 text-amber-800'] };
 const RCR_TYPE = { text: 'Chữ', textarea: 'Đoạn văn', date: 'Ngày', choice: 'Chọn một', list: 'Danh sách chọn', phone: 'Số điện thoại', email: 'Email' };
-const RCR_COLORS = [['#f58020', 'Cam HCRC'], ['#71ac43', 'Xanh HCRC'], ['#c8322b', 'Đỏ'], ['#1f5fa8', 'Xanh dương']];
+const RCR_COLORS = [['#f58020', 'Cam'], ['#71ac43', 'Xanh lá'], ['#c8322b', 'Đỏ'], ['#1f5fa8', 'Xanh dương']];
 const RCR_LISTS = ['position', 'area', 'worktime'];
 const RCR_IN = 'w-full border border-gray-400 rounded px-2 py-1.5 bg-white text-sm', RCR_BTN = 'border border-gray-300 rounded px-3 py-1.5 bg-white hover:bg-gray-50 font-semibold text-gray-800 whitespace-nowrap', RCR_GO = 'rounded px-3 py-1.5 bg-teal-700 hover:bg-teal-800 text-white font-semibold whitespace-nowrap disabled:opacity-50';
 let rcr = null;

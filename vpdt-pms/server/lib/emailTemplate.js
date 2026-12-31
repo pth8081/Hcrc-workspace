@@ -41,7 +41,8 @@ function renderPlainEmailBodyHtml(text) {
 // buildNotificationEmailHtml({status, badge, bodyText, ctaUrl, ctaText}) — status mặc định 'warning'
 // (mọi job nhắc hạn/quá hạn đều mang tính "cần chú ý", khớp mẫu "Nhắc Hạn" trong bản thiết kế đã duyệt).
 // ctaUrl rỗng (chưa cấu hình APP_BASE_URL, xem buildReminderEmailUrl() ở lib/mailer.js) -> ẩn hẳn nút.
-function buildNotificationEmailHtml({ status, badge, bodyText, ctaUrl, ctaText }) {
+// brand: tên và chữ ký khác cho email gửi ra ngoài (ứng viên); không truyền thì như email nội bộ.
+function buildNotificationEmailHtml({ status, badge, bodyText, ctaUrl, ctaText, brand = null }) {
   const theme = EMAIL_STATUS_THEME[status] || EMAIL_STATUS_THEME.warning;
   const bodyRowsHtml = renderPlainEmailBodyHtml(bodyText);
   const ctaHtml = ctaUrl ? `
@@ -57,7 +58,7 @@ function buildNotificationEmailHtml({ status, badge, bodyText, ctaUrl, ctaText }
   <tr><td style="background:#152a5c;padding:18px 28px;" align="left">
     <table role="presentation" cellpadding="0" cellspacing="0"><tr>
       <td style="padding-right:8px;">${buildEmailHeaderBarsHtml()}</td>
-      <td style="font:700 16px/1 -apple-system,Segoe UI,Arial,sans-serif;color:#ffffff;letter-spacing:.02em;">HCRC WORKSPACE</td>
+      <td style="font:700 16px/1 -apple-system,Segoe UI,Arial,sans-serif;color:#ffffff;letter-spacing:.02em;">${escapeHtml(brand?.name || 'HCRC WORKSPACE')}</td>
     </tr></table>
   </td></tr>
   <tr><td style="height:4px;background:${theme.accent};font-size:0;line-height:0;">&nbsp;</td></tr>
@@ -70,7 +71,7 @@ function buildNotificationEmailHtml({ status, badge, bodyText, ctaUrl, ctaText }
   ${ctaHtml}
   <tr><td style="padding:28px 28px 24px;">
     <div style="border-top:1px solid #e2e8f0;padding-top:18px;font:400 12px/1.7 -apple-system,Segoe UI,Arial,sans-serif;color:#94a3b8;">
-      Trân trọng,<br><b style="color:#64748b;">Hệ thống Văn phòng số – Công ty HCRC</b><br>
+      Trân trọng,<br><b style="color:#64748b;">${escapeHtml(brand?.sign || 'Hệ thống Văn phòng số – Công ty HCRC')}</b><br>
       Đây là email tự động, vui lòng không trả lời trực tiếp email này.
     </div>
   </td></tr>

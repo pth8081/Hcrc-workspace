@@ -47,10 +47,10 @@ async function closeLost(t, phones, mine, user, at) {
 // r.notify: địa chỉ email và file còn phải dọn, chỉ giữ tới khi báo xong. Máy chủ tắt giữa chừng thì jobs/recruitRequestReminder.js làm nốt.
 async function finishErase(r) {
   const { email = '', cv, hadCv } = r.notify || {}, cvLeft = cv === undefined ? !!r.notify?.cvLeft : !(await dropCv(cv));
-  const sent = await mail.send(email, 'HCRC đã xoá hồ sơ ứng tuyển của bạn', `Chào bạn,\n\nTheo yêu cầu ${r.code}, HCRC đã xoá hồ sơ ${r.ref}${hadCv && !cvLeft ? ' và file CV' : ''} vào lúc ${R.showAt(r.doneAt)}.${hadCv && cvLeft ? ' Riêng file CV chưa xoá xong, chúng tôi đang xử lý tiếp.' : ''}\n\nChúng tôi chỉ giữ mã hồ sơ, thời điểm xác nhận và số điện thoại che bớt để chứng minh đã thực hiện yêu cầu.\n\nĐây là email cuối cùng về hồ sơ này. Địa chỉ email của bạn cũng đã được xoá.\n\nBộ phận Tuyển dụng HCRC`, { status: 'success', badge: 'ĐÃ XOÁ HỒ SƠ' });
+  const sent = await mail.send(email, 'BRGMart đã xoá hồ sơ ứng tuyển của bạn', `Chào bạn,\n\nTheo yêu cầu ${r.code}, BRGMart đã xoá hồ sơ ${r.ref}${hadCv && !cvLeft ? ' và file CV' : ''} vào lúc ${R.showAt(r.doneAt)}.${hadCv && cvLeft ? ' Riêng file CV chưa xoá xong, chúng tôi đang xử lý tiếp.' : ''}\n\nChúng tôi chỉ giữ mã hồ sơ, thời điểm xác nhận và số điện thoại che bớt để chứng minh đã thực hiện yêu cầu.\n\nĐây là email cuối cùng về hồ sơ này. Địa chỉ email của bạn cũng đã được xoá.\n\nBộ phận Tuyển dụng BRGMart`, { status: 'success', badge: 'ĐÃ XOÁ HỒ SƠ' });
   const saved = await store.tx(async (t) => { const { notify, ...x } = await t.get('request', r.id); return t.put('request', { ...x, mail: sent, cvLeft }); });
   // Tin nhắn mẫu cho Tuyển dụng gửi Zalo/SMS: chỉ trả về lần này, không lưu tên.
-  return { request: saved, message: sent === 'SENT' ? '' : `HCRC đã xoá hồ sơ ứng tuyển ${r.ref} của bạn lúc ${R.showAt(r.doneAt)} theo yêu cầu ${r.code}. Bộ phận Tuyển dụng HCRC.` };
+  return { request: saved, message: sent === 'SENT' ? '' : `BRGMart đã xoá hồ sơ ứng tuyển ${r.ref} của bạn lúc ${R.showAt(r.doneAt)} theo yêu cầu ${r.code}. Bộ phận Tuyển dụng BRGMart.` };
 }
 
 // Xoá hẳn. Lấy email ra trước, xoá xong trong CSDL rồi mới gửi báo; gửi lỗi thì Tuyển dụng nhắn thay.
@@ -106,8 +106,8 @@ async function rejectRequest(requestId, reason, user) {
     const cur = await store.getById('request', requestId); if (cur.status !== 'WAIT') throw new HttpError(409, 'Yêu cầu này đã xử lý xong'); if (cur.cleanup) throw new HttpError(409, 'Hồ sơ này đang xoá dở, vui lòng bấm Xoá hồ sơ để làm nốt');
     email = g.emailOf(await g.one(first.referralId)); await g.restore(cur); return work();
   });
-  const sent = await mail.send(email, 'Về yêu cầu xoá hồ sơ ứng tuyển của bạn', `Chào bạn,\n\nHCRC chưa thực hiện yêu cầu ${r.code} về hồ sơ ${r.ref}.\n\nLý do: ${reason}\n\n${fromReferral ? 'Bạn có thể liên hệ Tuyển dụng HCRC nếu cần trao đổi thêm.' : 'Bạn có thể gửi lại yêu cầu bất cứ lúc nào bằng mã hồ sơ của mình.'}\n\nBộ phận Tuyển dụng HCRC`, { badge: 'YÊU CẦU CHƯA THỰC HIỆN' });
+  const sent = await mail.send(email, 'Về yêu cầu xoá hồ sơ ứng tuyển của bạn', `Chào bạn,\n\nBRGMart chưa thực hiện yêu cầu ${r.code} về hồ sơ ${r.ref}.\n\nLý do: ${reason}\n\n${fromReferral ? 'Bạn có thể liên hệ Tuyển dụng BRGMart nếu cần trao đổi thêm.' : 'Bạn có thể gửi lại yêu cầu bất cứ lúc nào bằng mã hồ sơ của mình.'}\n\nBộ phận Tuyển dụng BRGMart`, { badge: 'YÊU CẦU CHƯA THỰC HIỆN' });
   const saved = await store.tx(async (t) => t.put('request', { ...(await t.get('request', requestId)), mail: sent }));
-  return { request: saved, message: sent === 'SENT' || !r.ref ? '' : `HCRC chưa thực hiện yêu cầu ${r.code} về hồ sơ ${r.ref}. Lý do: ${reason}. Bộ phận Tuyển dụng HCRC.` };
+  return { request: saved, message: sent === 'SENT' || !r.ref ? '' : `BRGMart chưa thực hiện yêu cầu ${r.code} về hồ sơ ${r.ref}. Lý do: ${reason}. Bộ phận Tuyển dụng BRGMart.` };
 }
 module.exports = { UPLOAD_DIR, dropCv, now, activePolicy, config, numbered, addConsent, openRequest, eraseNow, rejectRequest, referralPolicy, addReferralConsent, closeLost, finishErase, finishLeftovers, dropReferralConsents };
