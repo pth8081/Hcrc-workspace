@@ -58,7 +58,7 @@ async function scenario(name, fn) {
 }
 
 (async () => {
-  const PORT = 9800 + Math.floor(Math.random() * 400);
+  const PORT = 9800 + Math.floor(Math.random() * 280);
   const server = await startServer(PORT);
   const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
   const page = await browser.newPage();

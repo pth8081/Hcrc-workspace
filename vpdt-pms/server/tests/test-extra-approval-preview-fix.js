@@ -79,7 +79,7 @@ const MODULE_KEYS = [
 ];
 
 async function main() {
-  const PORT = 9700 + Math.floor(Math.random() * 400);
+  const PORT = 9700 + Math.floor(Math.random() * 380);
   const server = await startStaticServer(PORT);
   const { chromium } = require('/opt/node22/lib/node_modules/playwright');
   const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', headless: true });

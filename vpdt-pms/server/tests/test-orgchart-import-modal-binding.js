@@ -74,7 +74,7 @@ async function buildSampleXlsx(filePath) {
 }
 
 async function main() {
-  const PORT = 9800 + Math.floor(Math.random() * 400);
+  const PORT = 9800 + Math.floor(Math.random() * 280);
   const server = await startStaticServer(PORT);
   const sampleFile = path.join(os.tmpdir(), `orgchart-import-test-${Date.now()}.xlsx`);
   await buildSampleXlsx(sampleFile);

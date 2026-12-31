@@ -76,7 +76,7 @@ async function buildFixtureXlsx(fixtureDir) {
 }
 
 async function main() {
-  const PORT = 9800 + Math.floor(Math.random() * 400);
+  const PORT = 9800 + Math.floor(Math.random() * 280);
   const fixtureDir = fs.mkdtempSync(path.join(os.tmpdir(), 'itprice-numfmt-'));
   await buildFixtureXlsx(fixtureDir);
   const server = await startStaticServer(PORT, fixtureDir);

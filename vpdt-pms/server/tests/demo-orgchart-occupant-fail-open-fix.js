@@ -72,7 +72,7 @@ STORE_CODES.forEach((code, i) => {
 async function run(label, { beforeFix }) {
   const outDir = path.join(OUT_DIR, label);
   fs.mkdirSync(outDir, { recursive: true });
-  const PORT = 9800 + Math.floor(Math.random() * 400);
+  const PORT = 9800 + Math.floor(Math.random() * 280);
   const server = await startStaticServer(PORT);
   const { chromium } = require('/opt/node22/lib/node_modules/playwright');
   const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', headless: true });
