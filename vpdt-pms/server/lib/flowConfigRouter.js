@@ -28,7 +28,7 @@ function buildFlowRouter(o) {
     const lists = { depts: uniq([...(depts || []).map(labelOf), ...users.filter(u => !flow.isStore(u)).map(u => u.dept)]), stores: uniq([...(stores || []).map(labelOf), ...users.filter(flow.isStore).map(u => u.dept)]), titles: uniq([...(jobTitles || []).map(labelOf), ...used(false)]), storeTitles: uniq([...(storeJobTitles || []).map(labelOf), ...used(true)]) };
     const inCatalog = new Set((depts || []).map(x => flow.norm(labelOf(x)))), storeCatalog = new Set((stores || []).map(x => flow.norm(labelOf(x)))); lists.stores = lists.stores.filter(d => storeCatalog.has(flow.norm(d)) || !inCatalog.has(flow.norm(d))); lists.depts = lists.depts.filter(d => inCatalog.has(flow.norm(d)) || !lists.stores.includes(d)); // một tài khoản khai nhầm khối không làm mất phòng
     const byName = new Map(users.map(u => [u.username, u]));
-    const known = { usernames: new Set(byName.keys()), depts: new Set([...lists.depts, ...lists.stores]), titles: new Set([...lists.titles, ...lists.storeTitles, ...flow.DEFAULT_CONFIG.storeLevels[0].titles]), nameOf: (n) => byName.get(n)?.name || n, hrPick: !!o.hrPick, titleRules: !!o.titleRules, stores: new Set(lists.stores), hoDepts: new Set(lists.depts) };
+    const known = { usernames: new Set(byName.keys()), depts: new Set([...lists.depts, ...lists.stores]), titles: new Set([...lists.titles, ...lists.storeTitles, ...flow.DEFAULT_CONFIG.storeLevels[0].titles]), nameOf: (n) => byName.get(n)?.name || n, hrPick: !!o.hrPick, titleRules: !!o.titleRules, longLeave: !!o.longLeave, stores: new Set(lists.stores), hoDepts: new Set(lists.depts) };
     return { users, codeOf, lists, known };
   }
   const code = (d, u) => d.codeOf.get(u.username)?.employeeCode || '';
@@ -38,6 +38,15 @@ function buildFlowRouter(o) {
     for (const u of d.users) {
       if (d.codeOf.get(u.username)?.status !== 'ACTIVE') continue;
       const plan = flow.planOf(u, ctx), hrLost = !!o.hrPick && o.hrPick.hrOf(u, ctx).lost;
+      // Cấp duyệt thêm khi nghỉ dài ngày không còn ai: đơn dài ngày đang bị chặn gửi.
+      if (o.longLeave && ctx.config.steps.LEAVE.step1) {
+        const c = ctx.config, long = flow.planOf(u, ctx, true), lost = long.gaps.filter(n => n > long.baseCount).map(n => n - long.baseCount);
+        if (lost.length) {
+          const own = c.longRules.find(r => r.depts.includes(u.dept)), reason = `Nghỉ trên ${c.longDays} ngày: cấp duyệt thêm ${lost.join(', ')} chưa có ai duyệt, nhân viên chưa gửi được đơn dài ngày`, key = `LONG|${u.dept}|${reason}`;
+          if (!groups.has(key)) groups.set(key, { dept: u.dept || '', store: flow.isStore(u), reason, self: false, gap: lost[0], source: 'LONG', ruleId: own ? own.id : null, people: [] });
+          groups.get(key).people.push({ username: u.username, name: u.name || u.username, jobTitle: u.jobTitle || '' });
+        }
+      }
       if (!plan.reason && !plan.gaps.length && !hrLost) continue;
       const reason = plan.reason || (plan.gaps.length ? o.gapText(plan.gaps.join(', ')) : 'Người Nhân Sự đã chọn không xác nhận được, nhân viên chưa gửi được phiếu');
       const ruleId = plan.source === 'PERSON' ? ctx.config.personRules.find(r => r.people.includes(u.username)).id : plan.source === 'TITLE' ? flow.titleRuleOf(u, ctx.config).id : null, key = `${u.dept}|${reason}|${plan.source}|${ruleId}`;
@@ -52,7 +61,7 @@ function buildFlowRouter(o) {
     // Bước gắn theo chức danh ở dòng theo phòng: hiện tại là những ai. { [id dòng]: [[{ dept, names }], ...theo bước] }
     for (const r of ctx.config.deptRules) holders[r.id] = r.levels.map(l => (l.titles.length && !l.dept ? r.depts.map(dept => ({ dept, names: flow.holders(dept, l.titles, ctx).map(u => u.name || u.username) })) : []));
     // Bước lấy chức danh ở một phòng cố định: { [id bước]: [tên người đang giữ] }
-    const c = ctx.config, placeHolders = Object.fromEntries([c.storeLevels, ...[c.deptRules, c.titleRules, c.personRules].flatMap(rows => rows.map(r => r.levels))].flat().filter(l => l.dept).map(l => [l.id, flow.levelHolders(l, '', ctx).filter(ctx.can).map(u => u.name || u.username)]));
+    const c = ctx.config, placeHolders = Object.fromEntries([c.storeLevels, c.longHO, c.longSTORE, ...[c.deptRules, c.titleRules, c.personRules, c.longRules].flatMap(rows => rows.map(r => r.levels))].flat().filter(l => l.dept).map(l => [l.id, flow.levelHolders(l, '', ctx).filter(ctx.can).map(u => u.name || u.username)]));
     // Dòng theo chức danh: xét ở từng đơn vị đang có người giữ chức danh đó. titleCount: số người đang theo dòng này.
     const titleHolders = {}, titleCount = {};
     if (o.titleRules) for (const [r, people] of flow.peopleByTitleRule(d.users, ctx.config)) {
@@ -77,12 +86,12 @@ function buildFlowRouter(o) {
   router.get('/', wrap('', async (req, res) => { res.json(await payload(req)); }));
   router.post('/rules', editOnly, wrap('/rules', async (req, res) => {
     const { known } = await load(req), type = String(req.body?.type || ''), id = req.body?.id ? Number(req.body.id) : null, rule = flow.cleanRule(type, req.body, known, o.words), names = (l) => l.map(known.nameOf).join(', ');
-    const target = type === 'PERSON' ? names(rule.people) : type === 'DEPT' ? rule.depts.join(', ') : type === 'TITLE' ? `Chức danh ${rule.jobTitles.join(', ')} (${rule.depts.length ? rule.depts.join(', ') : rule.side === 'STORE' ? 'mọi siêu thị' : 'mọi phòng'})` : 'Mọi siêu thị', chain = rule.levels.map((l, i) => `${o.words.step.toLowerCase()} ${i + 1}: ${[l.titles.length ? flow.atPlace(l) : '', names(l.usernames)].filter(Boolean).join(', ')}`).join('; ') + (rule.hr ? `; Nhân Sự: ${rule.hr.titles.length ? `${rule.hr.titles.join(', ')} của ${rule.hr.dept}` : names(rule.hr.usernames)}` : '');
+    const target = type === 'PERSON' ? names(rule.people) : type === 'DEPT' ? rule.depts.join(', ') : type === 'LONG' ? `Nghỉ dài ngày, ${rule.side === 'STORE' ? 'mọi siêu thị' : 'khối văn phòng'}` : type === 'LONG_DEPT' ? `Nghỉ dài ngày, ${rule.depts.join(', ')}` : type === 'TITLE' ? `Chức danh ${rule.jobTitles.join(', ')} (${rule.depts.length ? rule.depts.join(', ') : rule.side === 'STORE' ? 'mọi siêu thị' : 'mọi phòng'})` : 'Mọi siêu thị', chain = rule.levels.map((l, i) => `${o.words.step.toLowerCase()} ${i + 1}: ${[l.titles.length ? flow.atPlace(l) : '', names(l.usernames)].filter(Boolean).join(', ')}`).join('; ') + (rule.hr ? `; Nhân Sự: ${rule.hr.titles.length ? `${rule.hr.titles.join(', ')} của ${rule.hr.dept}` : names(rule.hr.usernames)}` : '');
     res.json(await change(req, (c) => flow.saveRule(c, type, rule, id), 'FLOW_RULE_SAVE', `${target}: ${chain}`));
   }));
   router.post('/rules/delete', editOnly, wrap('/rules/delete', async (req, res) => {
-    const type = Object.hasOwn(flow.RULE_KEYS, String(req.body?.type)) ? String(req.body.type) : 'DEPT', id = Number(req.body?.id);
-    res.json(await change(req, (c) => flow.removeRule(c, type, id), 'FLOW_RULE_DELETE', `Xoá dòng theo ${{ PERSON: 'người', TITLE: 'chức danh' }[type] || 'phòng'} số ${id}`));
+    const type = Object.hasOwn(flow.RULE_KEYS, String(req.body?.type)) || (o.longLeave && req.body?.type === 'LONG') ? String(req.body.type) : 'DEPT', id = Number(req.body?.id), side = req.body?.side === 'STORE' ? 'STORE' : 'HO';
+    res.json(await change(req, (c) => flow.removeRule(c, type, id, side), 'FLOW_RULE_DELETE', type === 'LONG' ? `Bỏ cấp duyệt thêm khi nghỉ dài ngày của ${side === 'STORE' ? 'siêu thị' : 'khối văn phòng'}` : `Xoá dòng ${type === 'LONG_DEPT' ? 'nghỉ dài ngày ' : ''}theo ${{ PERSON: 'người', TITLE: 'chức danh' }[type] || 'phòng'} số ${id}`));
   }));
   if (o.file) {
     const people = require('./flowPeopleFile'), { HttpError } = require('./httpErrors'), { receiveUpload, uploadRateLimiter, sendXlsx } = o.file; // sendXlsx(res, tên, wb)

@@ -385,7 +385,7 @@ router.post('/:module', async (req, res) => {
       }
       if (moduleKey === 'leaveRequests') { // có bước không còn ai duyệt thì chặn gửi
         const flow = require('../lib/attendanceFlow'), gap = require('../lib/flowApproverGap'), ctx = flow.context(appData[flow.CONFIG_KEY], appData.users);
-        gap.assertReady(ctx.ix.byName.get(freshUser.username), ctx, 'đơn nghỉ', (m) => new CreateError(409, m), { managers: record.approval.step1 !== false, hr: record.approval.step2 !== false, resigned: gap.resignedOf(appData.employeeProfiles) });
+        gap.assertReady(ctx.ix.byName.get(freshUser.username), ctx, 'đơn nghỉ', (m) => new CreateError(409, m), { managers: record.approval.step1 !== false, hr: record.approval.step2 !== false, long: record.approval.long === true, resigned: gap.resignedOf(appData.employeeProfiles) });
       }
       await assertPayloadFileUrlsOwnedByUser(record, freshUser);
       if (moduleKey === 'recruitmentReferrals' && appData.recruitPolicy) Object.assign(record, await require('../lib/recruitService').addReferralConsent(record, appData.recruitPolicy, freshUser, { ip: req.ip, ua: req.get('user-agent') || '' })), (req.newConsents ||= []).push(record.consentCode);

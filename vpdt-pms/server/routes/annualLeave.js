@@ -86,8 +86,9 @@ router.get('/approvers', wrap('/approvers', async (req, res) => {
   const ctx = flow.context(await getAppDataValue(flow.CONFIG_KEY), req.allUsers);
   if (req.query.kind === 'SWAP') return res.json({ usernames: flow.swapApprovers(ctx.users.find(u => u.username === req.freshUser.username) || req.freshUser, '', ctx) });
   const steps = flow.newApproval('LEAVE', ctx.config), w = flow.waiting(req.freshUser, steps, ctx);
-  const chain = (steps.step1 ? flow.planOf(req.freshUser, ctx).steps : []).filter(x => x.users.length).map(x => x.users.map(u => u.name || u.username).join(' hoặc '));
-  res.json({ chain: steps.step2 || !chain.length ? [...chain, 'Nhân Sự'] : chain, usernames: w.usernames });
+  const chainOf = (long) => { const chain = (steps.step1 ? flow.planOf(req.freshUser, ctx, long).steps : []).filter(x => x.users.length).map(x => x.users.map(u => u.name || u.username).join(' hoặc ')); return steps.step2 || !chain.length ? [...chain, 'Nhân Sự'] : chain; };
+  const extra = steps.step1 && flow.longLevels(req.freshUser, ctx.config).length;
+  res.json({ chain: chainOf(false), usernames: w.usernames, ...(extra ? { longDays: ctx.config.longDays, longChain: chainOf(true) } : {}) });
 }));
 router.get('/mine', wrap('/mine', async (req, res) => {
   if (!hasModuleAccessServer(req.freshUser, 'hrAttendanceSelf')) throw new HttpError(403, 'Bạn không có quyền xem mục này');
@@ -125,6 +126,11 @@ router.get('/form', selfOnly, wrap('/form', async (req, res) => {
   res.json({ groups: leaveTypes.GROUPS, units: leaveTypes.UNITS, maxFiles: MAX_FILES, types: leaveTypes.resolveTypes(saved).filter(x => x.active).map(typeView), annual: balance ? leave.summarize(balance, leaves, { ...rules, day, today: day }).available : null, compLeft: overtime.compBalance(comp.credits, comp.debits, day).left });
 }));
 // Cho người nộp biết trước đơn này trừ bao nhiêu; cùng cách kiểm với lúc nộp thật (lib/createValidation.js).
+// Đơn trên mốc nghỉ dài ngày: tên những người duyệt thêm, để người nộp biết trước. null: đi quy trình thường.
+async function longApprovers(req, days, once) {
+  const ctx = flow.context(await once('flow', () => getAppDataValue(flow.CONFIG_KEY)), req.allUsers), c = ctx.config, more = c.steps.LEAVE.step1 && days > c.longDays ? flow.longLevels(req.freshUser, c).length : 0; if (!more) return null;
+  return { days: c.longDays, names: flow.planOf(req.freshUser, ctx, true).steps.slice(-more).filter(x => x.users.length).map(x => x.users.map(u => u.name || u.username).join(' hoặc ')) };
+}
 // extra: các đơn khác đang điền dở (giải trình công cả tháng), tính như đã nộp trước đơn này.
 async function previewLeave(req, body, base, extra = []) {
   const once = (k, fn) => ((base.memo ||= {})[k] ||= fn()), all = (c) => once(c, () => getAllForCollection(c)), { profiles, saved, me } = base, isoDay = (d) => /^\d{4}-\d{2}-\d{2}$/.test(String(d || '')) && isDay(d), from = body?.fromDate, to = body?.unit && body.unit !== 'DAY' ? from : body?.toDate || from;
@@ -148,7 +154,7 @@ async function previewLeave(req, body, base, extra = []) {
     tone = { COMPANY: 'ok', NONE: 'warn', BHXH: 'info' }[v.pay];
     text = `${amount}, ${{ COMPANY: 'hưởng nguyên lương', NONE: 'không hưởng lương', BHXH: 'BHXH chi trả' }[v.pay]}. Không trừ phép năm.`;
   }
-  return { v, me, info: { tone, text, unit: v.unit, daysCount: v.daysCount, startTime: v.startTime || null, endTime: v.endTime || null, sources, leaveType: v.leaveType, typeLabel: v.typeLabel, hours: sum.hours, compDays: v.leaveType === 'COMP' ? Math.round(sum.hours / std * 1e4) / 1e4 : null, days: sum.list, hoursPerDay: std, before, after } };
+  return { v, me, info: { tone, text, unit: v.unit, daysCount: v.daysCount, startTime: v.startTime || null, endTime: v.endTime || null, sources, leaveType: v.leaveType, typeLabel: v.typeLabel, hours: sum.hours, longBy: await longApprovers(req, v.daysCount, once), compDays: v.leaveType === 'COMP' ? Math.round(sum.hours / std * 1e4) / 1e4 : null, days: sum.list, hoursPerDay: std, before, after } };
 }
 router.post('/preview', selfOnly, wrap('/preview', async (req, res) => { const late = /^\d{4}-\d{2}-\d{2}$/.test(String(req.body?.fromDate || '')) && require('../lib/attendanceBoard').backdateError(req.body.fromDate, today(), false); if (late) throw new HttpError(400, late); res.json((await previewLeave(req, req.body, await loadMine(req))).info); }));
 // Giải trình công: các ngày chọn loại nghỉ, chưa gửi. Tính lần lượt để biết cả tháng cộng lại có đủ phép, đủ giờ nghỉ bù không. Dòng không hợp lệ báo lỗi riêng.

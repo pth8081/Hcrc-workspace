@@ -101,6 +101,6 @@ async function main() {
     });
     await run.run('Không lỗi JS', async () => assertEqual(errors.join('|'), ''));
   } finally { await browser.close(); await server.close(); }
-  process.exitCode = run.summary ? (run.summary() ? 1 : 0) : 0;
+  process.exitCode = run.summary().failed ? 1 : 0;
 }
 main().catch(e => { console.error('FATAL', e); process.exit(1); });

@@ -77,7 +77,8 @@ function resolveHacSwapEmailRecipients(item) {
 async function previewHacLeaveWorkflow() {
   let d;
   try { d = await hacLeaveApi('/approvers'); } catch (err) { return alert('⛔ ' + err.message); }
-  openSimpleApproverPreviewModal('🔍 Người Duyệt Nghỉ Phép', d.chain.map((x, i) => `Bước ${i + 1}: ${x}`).join(' → '),
+  const line = (l) => l.map((x, i) => `Bước ${i + 1}: ${x}`).join(' → ');
+  openSimpleApproverPreviewModal('🔍 Người Duyệt Nghỉ Phép', d.longChain ? `Nghỉ từ ${d.longDays} ngày trở xuống: ${line(d.chain)}. Nghỉ trên ${d.longDays} ngày: ${line(d.longChain)}` : line(d.chain),
     d.usernames, 'Chưa có ai duyệt được phiếu của bạn, vui lòng liên hệ Nhân Sự.');
 }
 async function previewHacSwapWorkflow() {
