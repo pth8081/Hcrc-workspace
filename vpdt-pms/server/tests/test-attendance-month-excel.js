@@ -31,6 +31,7 @@ const test = async (name, fn) => { try { await fn(); passed++; console.log(`PASS
     assert.strictEqual(codes.join(' '), ['X', 'M', 'M/S', 'T', '-', '-', 'X', 'P', 'P', 'X+B', 'P', '-', '-', 'Ô', 'V', 'V', 'V', 'V', '-', '-', 'V', 'V', 'V', 'L', '?', '', '', '', '', '', ''].join(' '));
     const d = await (await raw(HR, {})).json(), s = d.rows.find(y => y.code === 'BL1'), h = x.a.getRow(4).values.slice(35), tot = Object.fromEntries(h.map((k, i) => [k, r.getCell(35 + i).value]));
     assert.deepStrictEqual([tot['Ngày Đi Làm'], tot['Giờ Công'], tot['Đi Muộn (lần)'], tot['Về Sớm (lần)'], tot['Thiếu Giờ Chấm'], tot['Vắng Chưa Có Đơn'], tot['Phép Năm (ngày)'], tot['Ốm, Chế Độ (ngày)'], tot['Giờ Làm Thêm']], [s.worked, s.hours, s.late, s.early, s.missing, s.absent, s.annual, s.sick, s.overtime]); assert.deepStrictEqual([tot['Phép Năm (ngày)'], tot['Nghỉ Bù (giờ)'], tot['Giờ Làm Thêm']], [3, 2, 2.5]);
+    const tone = (d) => r.getCell(3 + d).fill?.fgColor?.argb; assert.deepStrictEqual([tone(2) === tone(8), tone(3) === tone(15), tone(16) === tone(17), new Set([2, 3, 16, 5, 1].map(tone)).size], [true, true, true, 5], 'xanh: xong hoặc có nghỉ; vàng: còn vướng, chờ duyệt; đỏ: vắng');
     assert.strictEqual(x.a.getRow(5).getCell(4).value, 'T3', '01/12/2026 là thứ 3');
   });
   await test('Trang 2: đủ mọi ngày của mọi người; ngày nghỉ, giải trình, chờ duyệt, bị từ chối đều ghi đúng', async () => {

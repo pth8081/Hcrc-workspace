@@ -25,7 +25,7 @@ function codeOf(row, kinds) {
 // Màu theo việc còn phải làm: đỏ là vắng chưa xong, vàng là còn vướng, xanh là có nghỉ hoặc đã giải trình xong.
 function toneOf(row, code) {
   if (code === '-' || code === 'L') return 'off';
-  if (row.flags.length) return row.result === 'DONE' ? 'leave' : row.flags.includes('ABSENT') ? 'bad' : 'warn';
+  if (row.flags.length) return row.result === 'DONE' ? 'leave' : row.flags.includes('ABSENT') && row.result !== 'PENDING' ? 'bad' : 'warn';
   return code === 'CT' || code === 'TC' ? 'trip' : code === 'X' || code === '?' || !code ? '' : 'leave';
 }
 // row: một dòng bảng công. leaves: đơn chờ duyệt, đã duyệt phủ ngày này. sees(l): được xem chi tiết đơn ốm, thai sản. left: ngày làm cuối.
