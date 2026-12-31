@@ -7288,7 +7288,7 @@ async function loadLeaveDayData(leave) {
 }
 // Tăng số giờ nghỉ bù của đơn: quỹ phải còn đủ vào ngày nghỉ, như lúc nộp (lib/createValidation.js leaveRequests).
 async function assertCompEnough(leave, hours) {
-  const ot = require('../lib/overtime'), credits = ot.creditsOf(await queryOvertime({ employeeCodes: [leave.employeeCode], settlement: 'COMP', allowMissing: true }), ot.openingOf(await getAllForCollection('leaveBalances'), leave.employeeCode)), debits = ot.debitsOf((await getAllForCollection('leaveRequests')).filter(l => l.employeeCode === leave.employeeCode)), day = attendance.localDateStr(new Date());
+  const ot = require('../lib/overtime'), credits = ot.creditsOf(await queryOvertime({ employeeCodes: [leave.employeeCode], settlement: 'COMP', allowMissing: true }), ot.openingOf(await getAllForCollection('leaveBalances'), leave.employeeCode)), debits = ot.debitsOf((await getAllForCollection('leaveRequests')).filter(l => l.employeeCode === leave.employeeCode), await getAppDataValue('publicHolidays')), day = attendance.localDateStr(new Date());
   if (ot.compBalance(credits, debits.map(d => (d.id === leave.id ? { ...d, hours } : d)), day).shortfall > ot.compBalance(credits, debits, day).shortfall) throw new HttpError(409, `Quỹ nghỉ bù không đủ ${String(hours).replace('.', ',')} giờ cho đơn này`);
 }
 // Các ngày của đơn để Nhân Sự xem và chọn lại trước khi duyệt.
@@ -7312,9 +7312,11 @@ async function approveOneLeave(req, itemId, body, profileList, flow, bulk) {
       if (!pendingItem) throw new HttpError(404, 'Không tìm thấy đơn nghỉ phép');
       const act = assertLeaveApprover(freshUser, pendingItem, flow);
       if (pendingItem.status !== 'PENDING') throw new HttpError(400, 'Đơn nghỉ phép không còn ở trạng thái chờ duyệt');
+      // Phần nghỉ cả ngày từ giải trình công: máy chấm nay báo có đi làm thì không duyệt.
+      if (pendingItem.source === 'EXPLAIN' && pendingItem.unit === 'DAY') await require('./attendanceBoard').assertNotWorked(req, pendingItem);
       if (bulk) {
-        if (act.substitute) throw new HttpError(403, 'Đơn đang chờ người khác duyệt. Muốn duyệt thay thì mở riêng đơn này');
-        if (infoRequest.openOf(pendingItem)) throw new HttpError(409, 'Đơn đang chờ nhân viên bổ sung. Muốn duyệt luôn thì mở riêng đơn này');
+        if (act.substitute && !bulk.open) throw new HttpError(403, 'Đơn đang chờ người khác duyệt. Muốn duyệt thay thì mở riêng đơn này');
+        if (infoRequest.openOf(pendingItem) && !bulk.open) throw new HttpError(409, 'Đơn đang chờ nhân viên bổ sung. Muốn duyệt luôn thì mở riêng đơn này');
         if (bulk.seen !== leaveStamp(pendingItem)) throw new HttpError(409, 'Đơn vừa thay đổi. Vui lòng Làm Mới rồi xem lại');
         // Nhân Sự duyệt cuối: lấy đúng các ngày hệ thống tính sẵn như khi mở từng đơn. Số tính lại khác số trên đơn thì phải mở riêng để xem.
         if (act.final && freshUser.perms?.hrAttendanceManage && attendance.canReviewLeaveDays(pendingItem)) {
@@ -7366,7 +7368,7 @@ async function approveOneLeave(req, itemId, body, profileList, flow, bulk) {
       return { item: await finishLeave(approved, `leaveRequests/${itemId}/approve`) };
     });
     const view = leaveView(out.item, freshUser, flow), owner = employeeProfile.findProfile(profileList, out.item.employeeCode)?.username;
-    if (out.nextStep) { if (!bulk) await notifyLeave(view.waitingUsernames, `Đơn nghỉ của ${view.employeeName || view.employeeCode} cần bạn duyệt`, out.item); } else if (owner) await notifyLeave([owner], 'Đơn nghỉ đã được duyệt', out.item);
+    if (out.nextStep) { if (!bulk || bulk.open) await notifyLeave(view.waitingUsernames, `Đơn nghỉ của ${view.employeeName || view.employeeCode} cần bạn duyệt`, out.item); } else if (owner) await notifyLeave([owner], 'Đơn nghỉ đã được duyệt', out.item);
     return { view, nextStep: !!out.nextStep };
 }
 const leaveStamp = (r) => String(r.updatedAt || r.createdAt || '');
@@ -7403,19 +7405,36 @@ router.post('/leaveRequests/approve-bulk', async (req, res) => {
   } catch (err) { handleError(res, 'leaveRequests/approve-bulk', err); }
 });
 
+// seen: dấu của đơn lúc người duyệt xem (leaveStamp), đơn đã đổi thì không xử lý.
+const assertSeen = (item, seen) => { if (seen !== undefined && seen !== leaveStamp(item)) throw new HttpError(409, 'Đơn vừa thay đổi. Vui lòng Làm Mới rồi xem lại'); };
+async function rejectOneLeave(req, itemId, reason, seen) {
+  const { freshUser, users } = await getFreshUser(req);
+  const profileList = await workPeople(req), flow = await loadLeaveFlow(users, profileList);
+  const result = await leaveEffects.withLeaveLock(itemId, async () => finishLeave(await withLockedRecordForCollection('leaveRequests', itemId, (item) => {
+    assertLeaveApprover(freshUser, item, flow); assertSeen(item, seen);
+    return leaveEffects.closePending(attendance.applyRejectLeaveRequest(item, freshUser.username, freshUser.name, reason));
+  }), `leaveRequests/${itemId}/reject`));
+  const owner = employeeProfile.findProfile(profileList, result.employeeCode)?.username;
+  if (owner) await notifyLeave([owner], 'Đơn nghỉ bị từ chối', result);
+  return leaveView(result, freshUser, flow);
+}
+async function askOneLeave(req, itemId, comment, seen) {
+  const { freshUser, users } = await getFreshUser(req);
+  const profileList = await workPeople(req), flow = await loadLeaveFlow(users, profileList);
+  const result = await leaveEffects.withLeaveLock(itemId, () => withLockedRecordForCollection('leaveRequests', itemId, (item) => {
+    if (item.status !== 'PENDING') throw new HttpError(409, 'Đơn nghỉ phép không còn ở trạng thái chờ duyệt');
+    assertLeaveApprover(freshUser, item, flow); assertSeen(item, seen);
+    return { ...infoRequest.ask(item, freshUser, comment, attendance.nowVN()), updatedAt: attendance.nowVN() };
+  }));
+  const owner = employeeProfile.findProfile(profileList, result.employeeCode)?.username;
+  if (owner) await notifyLeave([owner], `Đơn nghỉ cần bổ sung: ${infoRequest.openOf(result).comment}`.slice(0, 200), result);
+  return leaveView(result, freshUser, flow);
+}
 router.post('/leaveRequests/:id/reject', async (req, res) => {
   const itemId = Number(req.params.id);
   if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
   try {
-    const { freshUser, users } = await getFreshUser(req);
-    const profileList = await workPeople(req), flow = await loadLeaveFlow(users, profileList);
-    const result = await leaveEffects.withLeaveLock(itemId, async () => finishLeave(await withLockedRecordForCollection('leaveRequests', itemId, (item) => {
-      assertLeaveApprover(freshUser, item, flow);
-      return leaveEffects.closePending(attendance.applyRejectLeaveRequest(item, freshUser.username, freshUser.name, req.body?.reason));
-    }), `leaveRequests/${itemId}/reject`));
-    const owner = employeeProfile.findProfile(profileList, result.employeeCode)?.username;
-    if (owner) await notifyLeave([owner], 'Đơn nghỉ bị từ chối', result);
-    res.json({ ok: true, item: leaveView(result, freshUser, flow) });
+    res.json({ ok: true, item: await rejectOneLeave(req, itemId, req.body?.reason) });
   } catch (err) {
     handleError(res, `leaveRequests/${req.params.id}/reject`, err);
   }
@@ -7426,16 +7445,7 @@ router.post('/leaveRequests/:id/request-info', async (req, res) => {
   const itemId = Number(req.params.id);
   if (!Number.isFinite(itemId)) return res.status(400).json({ error: 'id không hợp lệ' });
   try {
-    const { freshUser, users } = await getFreshUser(req);
-    const profileList = await workPeople(req), flow = await loadLeaveFlow(users, profileList);
-    const result = await leaveEffects.withLeaveLock(itemId, () => withLockedRecordForCollection('leaveRequests', itemId, (item) => {
-      if (item.status !== 'PENDING') throw new HttpError(409, 'Đơn nghỉ phép không còn ở trạng thái chờ duyệt');
-      assertLeaveApprover(freshUser, item, flow);
-      return { ...infoRequest.ask(item, freshUser, req.body?.comment, attendance.nowVN()), updatedAt: attendance.nowVN() };
-    }));
-    const owner = employeeProfile.findProfile(profileList, result.employeeCode)?.username;
-    if (owner) await notifyLeave([owner], `Đơn nghỉ cần bổ sung: ${infoRequest.openOf(result).comment}`.slice(0, 200), result);
-    res.json({ ok: true, item: leaveView(result, freshUser, flow) });
+    res.json({ ok: true, item: await askOneLeave(req, itemId, req.body?.comment) });
   } catch (err) {
     handleError(res, `leaveRequests/${req.params.id}/request-info`, err);
   }
@@ -7707,5 +7717,10 @@ router.post('/shiftSwapRequests/:id/delete', (req, res) => deleteAdminOnly(req, 
 module.exports = router;
 // Export riêng cho test (tests/test-operation-danhmuc-dautu-units.js) — xác nhận route xoá
 // operationStoreOpenings/operationRepairs LUÔN từ chối, không phụ thuộc quyền/trạng thái người gọi.
+// Duyệt đơn nghỉ sinh từ giải trình công ngay trên bảng công (routes/attendanceBoard.js decide-month): cùng một đường xử lý với màn Đơn Nghỉ Phép.
+module.exports.leaveDesk = {
+  stamp: leaveStamp, reject: rejectOneLeave, ask: askOneLeave,
+  approve: async (req, id, seen) => { const profileList = await workPeople(req); return approveOneLeave(req, id, {}, profileList, await loadLeaveFlow(req.allUsers, profileList), { seen, open: true }); }
+};
 module.exports.rejectOperationDelete = rejectOperationDelete;
 module.exports.assertHrProcessDeletePermission = assertHrProcessDeletePermission;

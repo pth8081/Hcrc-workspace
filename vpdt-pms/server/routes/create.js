@@ -379,6 +379,10 @@ router.post('/:module', async (req, res) => {
         appData.overtimeCredits = own ? await queryOvertime({ employeeCodes: [own.employeeCode], settlement: 'COMP' }) : [];
       }
       const record = validateAndPrepareCreate(moduleKey, req.body, effectiveUser, list, appData, trashedItems);
+      if (moduleKey === 'leaveRequests' && record.source === 'EXPLAIN') { // kỳ lương đã chốt, đã duyệt thì sau này không duyệt được (routes/records.js), chặn từ lúc gửi
+        const periods = await getAllForCollection('payrollPeriods'), { findLockedPayrollPeriodInRange } = require('../lib/payroll'), hit = findLockedPayrollPeriodInRange(periods, record.fromDate, record.toDate) || (require('../lib/attendance').leaveAffectsPay(record) && findLockedPayrollPeriodInRange(periods, record.fromDate, record.toDate, new Set(['APPROVED'])));
+        if (hit) throw new CreateError(409, `Kỳ lương "${hit.periodName}" đã ${hit.status === 'APPROVED' ? 'được duyệt' : 'chốt'} nên không gửi được phần nghỉ này. Vui lòng liên hệ Nhân Sự`);
+      }
       if (moduleKey === 'leaveRequests') { // có bước không còn ai duyệt thì chặn gửi
         const flow = require('../lib/attendanceFlow'), gap = require('../lib/flowApproverGap'), ctx = flow.context(appData[flow.CONFIG_KEY], appData.users);
         gap.assertReady(ctx.ix.byName.get(freshUser.username), ctx, 'đơn nghỉ', (m) => new CreateError(409, m), { managers: record.approval.step1 !== false, hr: record.approval.step2 !== false, resigned: gap.resignedOf(appData.employeeProfiles) });
@@ -472,11 +476,14 @@ router.post('/:module', async (req, res) => {
     // hrProcesses/ONBOARDING: xử lý riêng đã tách sang createOnboardingProcessRecord() (xem nhánh early-
     // return ngay sau khối kiểm tra moduleAccessOk ở trên) — nhánh này KHÔNG BAO GIỜ chạy tới đây nữa cho
     // ONBOARDING (đã return sớm). OFFBOARDING (processType khác) vẫn đi tiếp đường chung bên dưới như cũ.
-    const record = config.getLockKey
+    const save = async () => (config.getLockKey
       ? await createForCollectionSerialized(config.dbKey, config.getLockKey(req.body, freshUser), builderFn, { where: config.getExistingWhere?.(req.body) })
       : familyLockKey
       ? await withAppLock(familyLockKey, () => createForCollection(config.dbKey, builderFn))
-      : await createForCollection(config.dbKey, builderFn);
+      : await createForCollection(config.dbKey, builderFn));
+    // Phần nghỉ chọn trong giải trình công cho ngày đã qua: kiểm từng ngày của bảng công trong khoá ngày công.
+    const explained = moduleKey === 'leaveRequests' && req.body?.fromExplain === true && String(req.body.fromDate || '') < require('../lib/attendance').localDateStr(new Date());
+    const record = explained ? await require('./attendanceBoard').withLeaveDays(req, req.body, save) : await save();
     if (req.newConsents?.length > 1) await dropUnusedConsents(req); // trùng số thì hồ sơ được dựng lại, lần ghi trước còn thừa một dòng đồng ý
     if (moduleKey === 'attendanceRecords') await rememberAttendanceFile(record); // Id có thể bị cấp lại khi trùng
     if (moduleKey === 'attendanceRecords' && (appData.employeeProfiles || []).some(p => p.employeeCode === record.employeeCode && p.username === freshUser.username)) await warnSelfEdit(req, req.allUsers, record.workDate, 'bổ sung công tay');

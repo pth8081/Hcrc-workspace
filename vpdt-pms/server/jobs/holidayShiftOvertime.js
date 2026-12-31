@@ -30,13 +30,13 @@ async function addHolidayShifts(now = new Date()) {
     for (const r of roster) {
       const key = `${r.employeeCode}|${r.workDate}`;
       if (!worked.has(key) || done.has(key)) continue;
-      const shift = attendance.resolveDayShift('SHIFT_BASED', r.workDate, r, ctx), clock = (m) => `${String(Math.floor((m % 1440) / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+      const shift = attendance.resolveDayShift('SHIFT_BASED', r.workDate, r, { ...ctx, attendanceHoConfig: null }), clock = (m) => `${String(Math.floor((m % 1440) / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
       if (now.getTime() < new Date(`${r.workDate}T00:00:00`).getTime() + (shift.endMin + 60) * 60000) continue; // ca chưa xong
       const profile = staff.find(p => p.employeeCode === r.employeeCode); if (!profile) continue;
       const user = (users || []).find(u => u.username === profile.username);
       await withAppLock(`overtime:${r.employeeCode}`, async () => { // nhiều tiến trình cùng chạy: đọc lại trong khoá
         if ((await have([r.employeeCode])).has(key)) return;
-        await insertOvertime({ kind: 'HOLIDAY_SHIFT', workDate: r.workDate, startTime: clock(shift.startMin), endTime: clock(shift.endMin), breakMinutes: 0, wish: null, content: `Làm ca ngày lễ: ${shift.label}`, employeeCode: r.employeeCode, dept: user?.dept || r.storeCode || '', status: 'APPROVED', creator: 'system', creatorName: 'Hệ thống', createdAt: attendance.nowVN() });
+        await insertOvertime({ kind: 'HOLIDAY_SHIFT', workDate: r.workDate, startTime: clock(shift.startMin), endTime: clock(shift.endMin), breakMinutes: 0, content: `Làm ca ngày lễ: ${shift.label}`, employeeCode: r.employeeCode, dept: user?.dept || r.storeCode || '', status: 'APPROVED', creator: 'system', creatorName: 'Hệ thống', createdAt: attendance.nowVN() });
         added++;
       });
     }

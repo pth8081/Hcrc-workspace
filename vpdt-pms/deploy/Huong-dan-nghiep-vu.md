@@ -15836,6 +15836,50 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.91 — Chọn nghỉ phép, nghỉ bù ngay trong giải trình công; hiện số giờ nghỉ
+
+- **Giải trình thay đơn nghỉ**: ngày đi muộn, về sớm mà chưa đăng ký trước thì ở cột Lý Do chọn được Phép năm, Nghỉ bù, Không lương và các loại nghỉ cho nghỉ theo giờ. Ngày vắng vẫn chọn được loại nghỉ cả ngày như trước. Giải trình được duyệt là hợp lệ, nhân viên không phải làm đơn nghỉ.
+- **Không làm đơn nghỉ lùi ngày**: form Đăng Ký Nghỉ chỉ nhận từ hôm nay trở đi. Ngày đã qua thì chọn lý do nghỉ ở Bảng Công & Giải Trình, trong hạn giải trình của tháng. Quá hạn thì báo Nhân Sự.
+  - Ngày đã qua chưa có dữ liệu máy chấm công, hoặc siêu thị chưa xếp ca: ngày đó có nút **🌴 Khai Nghỉ**.
+  - Loại không cho nghỉ theo giờ (ốm, con ốm) ở ngày đi muộn, về sớm: chọn nghỉ nửa ngày, buổi sáng hoặc chiều.
+- **Một ngày không vừa tính công vừa trừ phép**: ngày đang có giải trình chờ duyệt hoặc đã duyệt thì không nhận phần nghỉ, và ngược lại. Ngày có giờ chấm công thì chỉ nghỉ theo khoảng giờ đang thiếu, trừ khi gần như không làm. Khai nghỉ xong mà máy chấm công mới báo có đi làm thì không duyệt được, quản lý từ chối để nhân viên giải trình lại. Đã đăng ký trước đi muộn rồi nghỉ luôn thì vẫn khai nghỉ được, đăng ký đang chờ tự đóng. Kỳ lương đã chốt thì không gửi được; kỳ đã duyệt thì không gửi được loại nghỉ làm đổi lương.
+- **Màn hình cũ giữ nguyên, thêm hai cột**:
+  - **Nghỉ Từ – Đến**: điền sẵn theo giờ máy chấm, làm tròn 30 phút, ít nhất 1 giờ làm việc, sửa được. Ngày vừa đi muộn vừa về sớm có hai khoảng. Vắng nhiều ngày liền thì điền ngày đầu rồi chọn "Đến hết" ngày nào.
+  - **Số Giờ Nghỉ**: số giờ, tính ra ngày, trừ vào phép năm hay quỹ nghỉ bù. Thiếu phép hoặc thiếu giờ nghỉ bù báo ngay ở dòng đó. Dưới bảng có tổng cả tháng và số còn lại.
+- **Duyệt**: quản lý và Nhân Sự duyệt giải trình và đơn nghỉ trên cùng bảng công của nhân viên, thấy số giờ, tính ra ngày, phép và giờ nghỉ bù còn lại, tổng đang chọn. Mỗi mục có ô tích riêng để Phê Duyệt, Yêu Cầu Bổ Sung hoặc Từ Chối. Đơn đi theo Quy Trình Duyệt của nghỉ phép; xong bước cuối mới trừ quỹ và ghi vào bảng công. Bị từ chối một nửa thì chỉ giải trình lại nửa đó.
+- **Nguồn**: hệ thống vẫn lưu phần nghỉ này trong danh sách Đơn Nghỉ Phép để trừ quỹ và báo cáo; danh sách, phiếu in, báo cáo và file Excel ghi "Từ giải trình công". Báo cáo Excel thêm cột Tính Ra Ngày.
+- **Form Đăng Ký Nghỉ**: chọn xong ngày là hiện tổng giờ nghỉ, trừ bao nhiêu ngày, còn lại bao nhiêu và bảng tính từng ngày. Chỉ tính giờ làm việc: bỏ thứ 7, chủ nhật, ngày lễ, nghỉ trưa, ngày không có ca. Số ngày hiện tới 3 chữ số lẻ (3 giờ = 0,375 ngày).
+- **Sửa kèm phần ca của v33.90**: đổi ca sau khi đã có đơn nghỉ nửa ngày hoặc đăng ký đi muộn thì đơn vẫn đúng; nghỉ nửa ngày vào buổi không phải làm thì báo, không trừ phép; chia giờ nghỉ bù bỏ ngày lễ; không nhắc hạn của người đã nghỉ việc. Bảng công tính theo phòng hiện tại: nhân viên chuyển phòng mà hai phòng khác ca thì nên gán ca theo người cho các ngày trước khi chuyển. Tái tuyển sang mã mới thì khai lại gán ca và trường hợp nuôi con nhỏ.
+- **Triển khai**: copy code, `pm2 restart`. Không cần chạy `sql/schema.sql`, không sửa `.env`.
+
+## v33.90 — Nhiều ca cho khối văn phòng, gán ca, trường hợp được đi muộn về sớm
+
+- **Cấu Hình → 🏢 Giờ Hành Chính**: khối văn phòng có nhiều ca, mỗi ca có giờ vào, giờ ra, nghỉ trưa, trễ được phép. Một ca là mặc định. Giờ đang dùng tự thành ca mặc định "Hành chính", nên cập nhật xong không ai bị đổi giờ. Ca còn nhóm đang gán hoặc đang là mặc định thì không ngừng dùng được.
+- **Cấu Hình → 👥 Gán Ca**: gán ca cho nhiều phòng hoặc nhiều người, có từ ngày, đến ngày. Ưu tiên theo người, rồi theo phòng, cuối cùng là ca mặc định. Cùng một người (hoặc phòng) không gán hai ca trùng ngày.
+- **Cấu Hình → 🍼 Đi Muộn, Về Sớm**: khai nhân viên được đi muộn, về sớm trên ca của chính họ, cả văn phòng và siêu thị. Nuôi con nhỏ: nhập ngày sinh con và số tháng (mặc định 12 tháng, 30 + 30 phút), ngày hết hạn tự tính. Lý do khác thì nhập từ ngày, đến ngày. Hết hạn tự về giờ của ca, Nhân Sự được nhắc trước 7 ngày.
+- **Tự áp dụng** ở bảng công, giải trình, nghỉ nửa ngày, nghỉ theo giờ, đăng ký đi muộn về sớm. Làm thêm tính từ giờ tan ca gốc, không tính từ giờ được về sớm.
+- **Sửa giờ của một ca** hoặc đổi ca mặc định áp dụng cho cả các ngày trước khi xem lại bảng công. Muốn đổi từ một ngày cụ thể thì thêm ca mới rồi gán kèm Từ Ngày.
+- **Riêng tư**: danh sách gán ca và nuôi con nhỏ chỉ Nhân Sự và Quản Trị đọc được. Ngày thứ 7 vẫn theo Cấu Hình → Làm Thứ 7.
+- **Quyền**: dùng quyền Quản Lý Công/Phép đang có, không thêm quyền mới.
+- **Đơn nghỉ bù vắt qua cuối tháng**: giờ chia theo từng ngày nghỉ, ngày còn trong hạn dùng được phần sắp hết hạn. Trước đây cả đơn bị báo thiếu dù quỹ còn đủ.
+- **Triển khai**: copy code, `pm2 restart`. Không cần chạy `sql/schema.sql`, không sửa `.env`.
+
+## v33.89 — Nghỉ bù theo tháng gối, làm thêm kiểm kê, chốt Lương + Nghỉ bù
+
+- **Hạn nghỉ bù của làm thêm thường**: tính theo tháng, gồm cả tháng làm thêm. Khai 2 tháng thì làm ngày 03/01 hay 30/01/2027 đều dùng đến hết 28/02/2027. Trước đây cộng tròn số tháng từ ngày làm. Mặc định đổi từ 3 thành 2 tháng; nơi đã lưu cấu hình thì giữ số đã lưu, Nhân Sự kiểm lại ở Cấu Hình → 📐 Hệ Số Làm Thêm.
+- **Làm thêm kiểm kê**: loại mới trên đơn làm thêm. Giờ nghỉ bù dùng đến hết tháng 3 năm sau (năm sau của năm làm thêm), đổi được tháng. Nhân viên chọn khi đăng ký, Nhân Sự sửa được lúc chốt.
+- **Chốt quá muộn, đã qua hạn**: hạn tính lại từ ngày chốt như làm thêm thường để nhân viên không mất giờ. Giờ đã cộng từ trước giữ nguyên hạn cũ.
+- **Bỏ ô Mong Muốn** trên đơn làm thêm, chỉ còn Lý Do Làm Thêm.
+- **Chốt Lương + Nghỉ bù** (mặc định mới): phần hệ số 1 vào lương, phần hệ số còn lại cộng quỹ nghỉ bù theo giờ.
+  - Ngày lễ ×3, 8 giờ: lương 8 giờ, nghỉ bù 16 giờ. Buổi đêm ×2, 4 giờ: lương 4, nghỉ bù 4. Sau giờ làm ×1,5, 4 giờ: lương 4, nghỉ bù 2.
+  - Áp dụng cả ca ngày lễ ở siêu thị. Nhân viên đã nghỉ việc mặc định Chỉ tính lương.
+  - Nhân Sự đổi cách chốt cho từng đơn hoặc nhiều đơn đã tick: Lương + Nghỉ bù, Chỉ tính lương, Chỉ nghỉ bù, Cộng phép.
+  - Phiếu lương ghi rõ "hệ số 3, phần còn lại đã cộng nghỉ bù". Mở lại đơn thì thu hồi cả hai phần.
+  - **Nhân Sự hoặc pháp chế cần xác nhận** cách trả này với quy định tiền làm thêm của Bộ luật Lao động trước khi áp dụng. Muốn trả đủ bằng tiền thì đặt Cách Chốt Mặc Định là Chỉ tính lương.
+- **Đăng ký nghỉ bù**: có bảng ghi đơn lấy từ lần làm thêm nào, phần hết hạn sớm nhất lấy trước.
+- **Quỹ Nghỉ Bù**: số còn lại chia theo hạn trong tháng này, hạn đến tháng sau, hạn đến tháng 3 (kiểm kê); hạn khác hoặc không hạn nằm ở cột riêng. Có dòng tổng và Xuất Excel. Báo Cáo Công & Phép và file Excel có cùng các cột này.
+- **Triển khai**: copy code, `pm2 restart`. Không cần chạy `sql/schema.sql`, không sửa `.env`. Không quay lại bản cũ khi đã có đơn chốt Lương + Nghỉ bù, vì bản cũ không đọc được cách chốt này.
+
 ## v33.88 — Đào Tạo: không đạt bài test thì làm lại được đến khi đạt
 
 - **Học viên:** Đào Tạo → Đăng Ký Của Tôi, lớp có kết quả Không đạt hiện nút **Làm Lại Bài Test**. Bấm là làm ngay, không phải xem lại tài liệu, không giới hạn số lần. Đạt rồi thì hết nút. Danh sách Lớp Học cũng có nút này.

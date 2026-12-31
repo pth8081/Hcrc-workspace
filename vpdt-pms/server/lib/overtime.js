@@ -11,8 +11,12 @@ const DEFAULT_CONFIG = {
     { id: 1, dayType: 'HOLIDAY', from: '00:00', to: '24:00', rate: 3 }, { id: 2, dayType: 'SATURDAY', from: '00:00', to: '24:00', rate: 2 }, { id: 3, dayType: 'REST', from: '00:00', to: '24:00', rate: 2 },
     { id: 4, dayType: 'WORKDAY', from: '06:00', to: '18:00', rate: 1.5 }, { id: 5, dayType: 'WORKDAY', from: '18:00', to: '22:00', rate: 1.5 }, { id: 6, dayType: 'WORKDAY', from: '22:00', to: '06:00', rate: 2 }, { id: 7, dayType: 'HOLIDAY_SHIFT', from: '00:00', to: '24:00', rate: 3 }
   ].map(r => ({ ...r, effectiveFrom: '' })),
-  maxHoursMonth: 40, maxHoursYear: 200, minMinutes: 30, lateDays: 1, compMonths: 3, compBy: 'WEIGHTED', storeRest: 'NO_SHIFT'
+  maxHoursMonth: 40, maxHoursYear: 200, minMinutes: 30, lateDays: 1, compMonths: 2, stocktakeMonth: 3, compBy: 'WEIGHTED', settleDefault: 'SPLIT', payRate: 1, storeRest: 'NO_SHIFT'
 };
+// Cách chốt (v33.89). SPLIT: phần hệ số tới payRate vào lương, phần vượt cộng quỹ nghỉ bù theo giờ.
+const SETTLE = { SPLIT: 'Lương + Nghỉ bù', PAY: 'Chỉ tính lương', COMP: 'Chỉ nghỉ bù', LEAVE: 'Cộng phép' };
+const CATEGORIES = { NORMAL: 'Làm thêm thường', STOCKTAKE: 'Làm thêm kiểm kê' };
+const categoryOf = (r) => (r?.category === 'STOCKTAKE' ? 'STOCKTAKE' : 'NORMAL');
 const round2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
 const isDay = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s) && attendance.localDateStr(new Date(`${s}T00:00:00`)) === s;
 const addDays = (day, n) => { const [y, m, d] = day.split('-').map(Number); return attendance.localDateStr(new Date(y, m - 1, d + n)); };
@@ -20,6 +24,15 @@ const addDays = (day, n) => { const [y, m, d] = day.split('-').map(Number); retu
 function addMonths(day, n) {
   const [y, m, d] = day.split('-').map(Number), last = new Date(y, m + n, 0).getDate();
   return attendance.localDateStr(new Date(y, m - 1 + n, Math.min(d, last)));
+}
+const monthEnd = (year, month) => attendance.localDateStr(new Date(year, month, 0)); // month 1–12, vượt 12 thì sang năm sau
+// Hạn dùng giờ nghỉ bù (v33.89). Thường: compMonths tháng tính cả tháng làm thêm, tới hết ngày cuối tháng (2 = tháng này và tháng sau). Kiểm kê: hết tháng stocktakeMonth năm sau.
+// Chốt quá muộn (đã qua hạn) thì tính như làm thêm thường từ ngày chốt để nhân viên không mất giờ.
+function compExpiry(day, config, today, category) {
+  const months = Number(config.compMonths) || 0, normal = (d) => { const [y, m] = d.split('-').map(Number); return monthEnd(y, m + months - 1); };
+  if (category === 'STOCKTAKE') { const limit = monthEnd(Number(day.slice(0, 4)) + 1, Number(config.stocktakeMonth) || 3); if (limit >= today) return limit; }
+  if (!(months > 0)) return null;
+  const limit = normal(day); return limit >= today ? limit : normal(today);
 }
 const toMin = (t) => (t === '24:00' ? DAY : attendance.timeStrToMinutes(t));
 const isTime = (t) => /^([01]\d|2[0-3]):[0-5]\d$/.test(t);
@@ -29,7 +42,8 @@ function resolveConfig(saved) {
   const c = { ...DEFAULT_CONFIG, ...(saved || {}) };
   return c.rules.some(r => r.dayType === 'HOLIDAY_SHIFT') ? c : { ...c, rules: [...c.rules, { ...DEFAULT_CONFIG.rules.at(-1), id: c.rules.length + 1 }] };
 }
-function cleanConfig(body, actor) {
+function cleanConfig(input, actor, before = DEFAULT_CONFIG) {
+  const body = { ...Object.fromEntries(['stocktakeMonth', 'settleDefault', 'payRate'].map(k => [k, before[k] ?? DEFAULT_CONFIG[k]])), ...(input || {}) };
   const num = (v, label, min, max) => { const n = Number(v); if (v === '' || v === null || !Number.isFinite(n) || n < min || n > max) throw new HttpError(400, `${label} phải từ ${min} đến ${max}`); return n; };
   if (!Array.isArray(body?.rules) || !body.rules.length || body.rules.length > 60) throw new HttpError(400, 'Cần ít nhất một quy tắc hệ số');
   if (!body.rules.some(r => r?.dayType === 'HOLIDAY_SHIFT')) throw new HttpError(400, 'Cần ít nhất một dòng hệ số cho "Ngày lễ, làm theo ca (siêu thị)"');
@@ -47,9 +61,12 @@ function cleanConfig(body, actor) {
   if (!['WEIGHTED', 'ACTUAL'].includes(body.compBy)) throw new HttpError(400, 'Chọn cách cộng giờ nghỉ bù');
   // storeRest: nhân viên siêu thị làm thêm vào thứ 7, chủ nhật CÓ ca thì tính ngày thường (NO_SHIFT) hay vẫn tính thứ 7/ngày nghỉ (WEEKEND).
   if (!['NO_SHIFT', 'WEEKEND'].includes(body.storeRest)) throw new HttpError(400, 'Chọn cách tính ngày nghỉ của siêu thị');
+  if (!Object.hasOwn(SETTLE, String(body.settleDefault))) throw new HttpError(400, 'Chọn cách chốt mặc định');
+  const stocktakeMonth = num(body.stocktakeMonth, 'Tháng hết hạn nghỉ bù của làm thêm kiểm kê', 1, 12), compMonths = num(body.compMonths, 'Nghỉ bù dùng trong (0 = không hết hạn)', 0, 60);
+  if (!Number.isInteger(stocktakeMonth) || !Number.isInteger(compMonths)) throw new HttpError(400, 'Số tháng phải là số nguyên');
   return {
-    rules, compBy: body.compBy, storeRest: body.storeRest, maxHoursMonth: num(body.maxHoursMonth, 'Tối đa mỗi tháng', 0, 300), maxHoursYear: num(body.maxHoursYear, 'Tối đa mỗi năm', 0, 3000),
-    minMinutes: num(body.minMinutes, 'Tính tối thiểu', 0, 240), lateDays: num(body.lateDays, 'Nộp đơn muộn nhất', 0, 60), compMonths: num(body.compMonths, 'Nghỉ bù hết hạn sau (0 = không hết hạn)', 0, 60),
+    rules, stocktakeMonth, settleDefault: body.settleDefault, payRate: num(body.payRate, 'Hệ số tính vào lương', 1, 10), compBy: body.compBy, storeRest: body.storeRest, maxHoursMonth: num(body.maxHoursMonth, 'Tối đa mỗi tháng', 0, 300), maxHoursYear: num(body.maxHoursYear, 'Tối đa mỗi năm', 0, 3000),
+    minMinutes: num(body.minMinutes, 'Tính tối thiểu', 0, 240), lateDays: num(body.lateDays, 'Nộp đơn muộn nhất', 0, 60), compMonths,
     updatedBy: actor, updatedAt: attendance.nowVN()
   };
 }
@@ -61,7 +78,9 @@ function rangeOf(r) {
   return { start, end };
 }
 // ctx: { workModel, dept, attendanceHoConfig, publicHolidays, shiftTemplates, roster (các dòng phân ca chưa huỷ của người này quanh ngày đó) }
-const shiftOf = (day, ctx) => attendance.resolveDayShift(ctx.workModel, day, (ctx.roster || []).find(r => r.workDate === day && r.status !== 'CANCELLED'), ctx, ctx.dept);
+const shiftOf = (day, ctx) => attendance.resolveDayShift(ctx.workModel, day, (ctx.roster || []).find(r => r.workDate === day && r.status !== 'CANCELLED'), ctx, ctx.dept, ctx.employeeCode);
+// Người được đi muộn, về sớm (nuôi con nhỏ): làm thêm vẫn tính ngoài giờ của ca gốc.
+const fullOf = (shift) => shift?.full || shift;
 function dayTypeOf(day, ctx, config) {
   if (attendance.isHolidayDate(day, ctx.publicHolidays)) return 'HOLIDAY';
   const dow = new Date(`${day}T00:00:00`).getDay(), weekendCounts = ctx.workModel === 'SHIFT_BASED' && config?.storeRest === 'WEEKEND' && (dow === 0 || dow === 6);
@@ -76,7 +95,7 @@ function rosterMissing(day, ctx) {
 }
 // Các khoảng giờ làm việc theo ca/giờ hành chính quanh workDate (kể cả ca đêm hôm trước, ca sáng hôm sau), theo phút của workDate.
 function shiftWindows(workDate, ctx) {
-  return [-1, 0, 1].flatMap(k => (shiftOf(addDays(workDate, k), ctx)?.segments || []).map(s => ({ start: s.startMin + k * DAY, end: s.endMin + k * DAY })));
+  return [-1, 0, 1].flatMap(k => (fullOf(shiftOf(addDays(workDate, k), ctx))?.segments || []).map(s => ({ start: s.startMin + k * DAY, end: s.endMin + k * DAY })));
 }
 const overlaps = (r, windows) => windows.some(w => r.start < w.end && r.end > w.start);
 function subtract(ranges, windows) {
@@ -126,7 +145,7 @@ function computeHours(workDate, ranges, ctx, config, breakMinutes = 0, fixedType
 }
 // Phần của ca ngày này nằm trong ngày lễ (ca đêm lấn sang ngày lễ thì chỉ phần sau 0 giờ, và ngược lại).
 function holidayShiftWindows(workDate, ctx) {
-  return (shiftOf(workDate, ctx)?.segments || []).flatMap(s => [0, 1].filter(k => attendance.isHolidayDate(addDays(workDate, k), ctx.publicHolidays)).map(k => ({ start: Math.max(s.startMin, k * DAY), end: Math.min(s.endMin, (k + 1) * DAY) }))).filter(x => x.end > x.start);
+  return (fullOf(shiftOf(workDate, ctx))?.segments || []).flatMap(s => [0, 1].filter(k => attendance.isHolidayDate(addDays(workDate, k), ctx.publicHolidays)).map(k => ({ start: Math.max(s.startMin, k * DAY), end: Math.min(s.endMin, (k + 1) * DAY) }))).filter(x => x.end > x.start);
 }
 const intersect = (ranges, windows) => ranges.flatMap(r => windows.map(w => ({ start: Math.max(r.start, w.start), end: Math.min(r.end, w.end) }))).filter(x => x.end > x.start);
 const isHolidayShift = (r) => r.kind === 'HOLIDAY_SHIFT';
@@ -227,14 +246,14 @@ function computeManual(request, manual, { ctx, config }) {
   return { ...calc, slots: slotsOf(ranges), manual: { startTime, endTime, reason } };
 }
 
-// Đơn mới: { workDate, startTime, endTime, breakMinutes, wish, content }.
+// Đơn mới: { workDate, startTime, endTime, breakMinutes, category, content }.
 function validateRequest(body, { ctx, config, today, mine }) {
   const workDate = String(body?.workDate || ''), startTime = String(body?.startTime || ''), endTime = String(body?.endTime || '');
   if (!isDay(workDate)) throw new HttpError(400, 'Vui lòng chọn ngày làm thêm');
   if (!isTime(startTime) || !isTime(endTime) || startTime === endTime) throw new HttpError(400, 'Vui lòng nhập đúng Từ Giờ và Đến Giờ');
   const content = String(body?.content || '').trim().slice(0, 500);
-  if (!content) throw new HttpError(400, 'Vui lòng nhập Nội Dung Công Việc');
-  if (!['PAY', 'COMP'].includes(body?.wish)) throw new HttpError(400, 'Vui lòng chọn Mong Muốn');
+  if (!content) throw new HttpError(400, 'Vui lòng nhập Lý Do Làm Thêm');
+  if (body?.category !== undefined && !Object.hasOwn(CATEGORIES, String(body.category))) throw new HttpError(400, 'Vui lòng chọn Loại Làm Thêm');
   if (workDate < addDays(today, -config.lateDays)) throw new HttpError(400, `Chỉ được nộp đơn muộn nhất ${config.lateDays} ngày sau ngày làm thêm`);
   if (workDate > addDays(today, 92)) throw new HttpError(400, 'Chỉ đăng ký trước tối đa 3 tháng');
   const range = rangeOf({ startTime, endTime }), breakMinutes = Number(body?.breakMinutes || 0);
@@ -244,7 +263,7 @@ function validateRequest(body, { ctx, config, today, mine }) {
   const clash = (mine || []).find(r => !isHolidayShift(r) && ['PENDING', 'APPROVED', 'SETTLED'].includes(r.status) && Math.abs(Date.parse(r.workDate) - Date.parse(workDate)) <= 86400000
     && overlaps(range, [rangeOf(r)].map(x => { const k = Math.round((Date.parse(r.workDate) - Date.parse(workDate)) / 86400000) * DAY; return { start: x.start + k, end: x.end + k }; })));
   if (clash) throw new HttpError(409, `Trùng giờ với đơn làm thêm ngày ${clash.workDate.split('-').reverse().join('/')} (${clash.startTime} – ${clash.endTime})`);
-  return { workDate, startTime, endTime, breakMinutes, wish: body.wish, content };
+  return { workDate, startTime, endTime, breakMinutes, category: categoryOf(body), content };
 }
 // Số giờ đã làm thêm: đơn đã chốt lấy giờ thực tế, đơn còn chờ lấy giờ đăng ký.
 function usedHours(requests, prefix, exceptId) {
@@ -259,34 +278,65 @@ function usedHours(requests, prefix, exceptId) {
 const COMP_LEAVES = new Set(['COMP', 'COMP_HOURLY']);
 // Giờ nghỉ bù còn tồn từ trước khi dùng phần mềm (v33.47), Nhân Sự khai bằng file phép, lưu ở quỹ phép: compOpening { hours, expiresOn, day }.
 const openingOf = (balances, code) => (balances || []).filter(b => b.employeeCode === code && b.compOpening?.hours > 0).map(b => ({ id: `ton-${b.year}`, day: b.compOpening.day, hours: b.compOpening.hours, expiresOn: b.compOpening.expiresOn || null }));
-const creditsOf = (requests, opening = []) => [...opening, ...requests.filter(r => r.status === 'SETTLED' && r.settlement === 'COMP' && r.compHours > 0).map(r => ({ id: r.id, workDate: r.workDate, day: r.settledDay, hours: r.compHours, expiresOn: r.compExpiresOn || null }))];
-const debitsOf = (leaves) => leaves.filter(l => COMP_LEAVES.has(l.leaveType) && ['PENDING', 'APPROVED'].includes(l.status)).map(l => ({ id: l.id, day: l.fromDate, until: l.toDate || l.fromDate, hours: l.compHours || 0, status: l.status }));
+const creditsOf = (requests, opening = []) => [...opening, ...requests.filter(r => r.status === 'SETTLED' && ['COMP', 'SPLIT'].includes(r.settlement) && r.compHours > 0).map(r => ({ id: r.id, workDate: r.workDate, category: categoryOf(r), day: r.settledDay, hours: r.compHours, expiresOn: r.compExpiresOn || null }))];
+// Giờ nghỉ bù của một đơn chia đều theo từng ngày phải làm: đơn vắt qua cuối tháng vẫn dùng được phần hết hạn cuối tháng đó cho các ngày trong hạn.
+// Đơn trước v33.91 không lưu holidayDays thì tính theo danh mục ngày lễ (publicHolidays).
+function leaveDays(l, publicHolidays) {
+  const to = l.toDate || l.fromDate, sat = new Map((l.saturdayDays || []).map((d, i) => [d, Number(l.saturdayCredits?.[i]) || 1])), out = [];
+  for (const day of attendance.listDatesInRange(l.fromDate, to)) { const dow = new Date(`${day}T00:00:00`).getDay(), weekend = dow === 0 || dow === 6; if ((weekend ? sat.has(day) : !(l.offDays || []).includes(day)) && !(l.holidayDays ? l.holidayDays.includes(day) : l.holidayDays === undefined && attendance.isHolidayDate(day, publicHolidays)) && !(l.keptDays || []).includes(day)) out.push([day, weekend ? sat.get(day) : 1]); }
+  return out;
+}
+const debitsOf = (leaves, publicHolidays) => leaves.filter(l => COMP_LEAVES.has(l.leaveType) && ['PENDING', 'APPROVED'].includes(l.status)).map(l => ({ id: l.id, day: l.fromDate, until: l.toDate || l.fromDate, hours: l.compHours || 0, status: l.status, days: leaveDays(l, publicHolidays) }));
 // Trừ đơn nghỉ theo thứ tự ngày, dùng phần sắp hết hạn trước. shortfall > 0: quỹ không đủ.
-function compBalance(credits, debits, today) {
-  const pools = credits.map(c => ({ ...c, left: c.hours })).sort((a, b) => (a.expiresOn || '9999').localeCompare(b.expiresOn || '9999'));
+function allocate(credits, debits) {
+  const pools = credits.map(c => ({ ...c, left: c.hours, takes: [] })).sort((a, b) => (a.expiresOn || '9999').localeCompare(b.expiresOn || '9999'));
   let shortfall = 0;
   for (const d of [...debits].sort((a, b) => a.day.localeCompare(b.day) || a.id - b.id)) {
-    let need = d.hours;
-    for (const p of pools) {
-      if (need <= 0.001) break;
-      if (p.left <= 0 || (p.expiresOn && p.expiresOn < (d.until || d.day))) continue; // còn hạn tới hết ngày nghỉ cuối cùng
-      const take = Math.min(p.left, need); p.left = round2(p.left - take); need = round2(need - take);
-    }
-    if (need > 0.001) shortfall = round2(shortfall + need);
+    const parts = d.days?.length ? d.days : [[d.until || d.day, 1]], weight = parts.reduce((s, x) => s + x[1], 0); let rest = d.hours;
+    parts.forEach(([day, w], i) => {
+      let need = i === parts.length - 1 ? rest : round2(d.hours * w / weight); rest = round2(rest - need);
+      for (const p of pools) {
+        if (need <= 0.001) break;
+        if (p.left <= 0 || (p.expiresOn && p.expiresOn < day)) continue; // còn hạn tới đúng ngày nghỉ
+        const take = Math.min(p.left, need); p.left = round2(p.left - take); need = round2(need - take); p.takes.push({ id: d.id, hours: take });
+      }
+      if (need > 0.001) shortfall = round2(shortfall + need);
+    });
   }
+  return { pools, shortfall };
+}
+// Giờ còn lại chia theo hạn: hết tháng này, hết tháng sau, kiểm kê có hạn xa hơn (tháng 3 năm sau), còn lại là hạn khác hoặc không hạn. Bốn phần cộng lại bằng số còn lại.
+function bucketsOf(live, today) {
+  const [y, m] = today.split('-').map(Number), ends = [monthEnd(y, m), monthEnd(y, m + 1)], out = { thisMonth: 0, nextMonth: 0, stocktake: 0, other: 0 }, dues = new Map(); // dues: kiểm kê hai năm liền nhau thì ghi rõ từng hạn
+  for (const p of live) { const k = p.expiresOn && p.expiresOn <= ends[0] ? 'thisMonth' : p.expiresOn && p.expiresOn <= ends[1] ? 'nextMonth' : p.expiresOn && p.category === 'STOCKTAKE' ? 'stocktake' : 'other'; out[k] = round2(out[k] + p.left); if (k === 'stocktake') dues.set(p.expiresOn, round2((dues.get(p.expiresOn) || 0) + p.left)); }
+  return { ...out, dues: [...dues].sort().map(([expiresOn, hours]) => ({ expiresOn, hours })) };
+}
+function compBalance(credits, debits, today) {
+  const { pools, shortfall } = allocate(credits, debits);
   const live = pools.filter(p => p.left > 0 && (!p.expiresOn || p.expiresOn >= today)), sum = (l, k) => round2(l.reduce((s, x) => s + x[k], 0));
-  return { credited: sum(credits, 'hours'), used: sum(debits, 'hours'), expired: sum(pools.filter(p => p.left > 0 && p.expiresOn && p.expiresOn < today), 'left'), left: sum(live, 'left'), nextExpiry: live.find(p => p.expiresOn)?.expiresOn || null, shortfall };
+  return { credited: sum(credits, 'hours'), used: sum(debits, 'hours'), expired: sum(pools.filter(p => p.left > 0 && p.expiresOn && p.expiresOn < today), 'left'), left: sum(live, 'left'), nextExpiry: live.find(p => p.expiresOn)?.expiresOn || null, shortfall, buckets: bucketsOf(live, today) };
+}
+// Đơn nghỉ bù đang nhập sẽ lấy từ phần nào: [{ day, category, expiresOn, have, take, left }], phần hết hạn sớm đứng trước.
+function compPlan(credits, debits, debit) {
+  const { pools } = allocate(credits, [...debits, debit]);
+  return pools.map(p => ({ id: p.id, workDate: p.workDate || null, day: p.day, category: p.category || null, expiresOn: p.expiresOn, take: round2(p.takes.filter(t => t.id === debit.id).reduce((s, t) => s + t.hours, 0)), left: p.left }))
+    .filter(p => p.take > 0 || (p.left > 0 && (!p.expiresOn || p.expiresOn >= debit.day))).map(p => ({ ...p, have: round2(p.take + p.left) }));
 }
 
 // Đơn có làm vào ngày này không (đơn qua đêm tính cả ngày hôm sau). Dùng để không trả hai lần với ngày công ghi tay "Tăng ca".
 const worksOn = (r, day) => r.workDate === day || (addDays(r.workDate, 1) === day && rangeOf(r).end > DAY);
-// Lương làm thêm của một người trong một kỳ: gộp theo hệ số. hourlyRate: đồng/giờ.
+// Chia theo cách chốt: hệ số vào lương của từng khung giờ, và số giờ cộng nghỉ bù.
+const payRateOf = (band, r) => (r.settlement === 'SPLIT' ? Math.min(band.rate, Number(r.payRate) || 1) : band.rate);
+const restHours = (bands, payRate) => round2((bands || []).reduce((s, b) => s + b.minutes * Math.max(0, b.rate - payRate), 0) / 60);
+// Lương làm thêm của một người trong một kỳ: gộp theo hệ số trả lương và hệ số gốc (base: để vào đúng dòng 150/200/300). hourlyRate: đồng/giờ.
 function payLines(requests, hourlyRate) {
   const byRate = new Map();
-  for (const r of requests) for (const b of r.result?.bands || []) byRate.set(b.rate, (byRate.get(b.rate) || 0) + b.minutes);
-  return [...byRate].sort((a, b) => a[0] - b[0]).map(([rate, minutes]) => ({ rate, hours: round2(minutes / 60), amount: (minutes / 60) * rate * hourlyRate }));
+  for (const r of requests) for (const b of r.result?.bands || []) { const rate = payRateOf(b, r), k = `${b.rate}|${rate}`, x = byRate.get(k) || { rate, base: b.rate, minutes: 0 }; x.minutes += b.minutes; byRate.set(k, x); }
+  return [...byRate.values()].sort((a, b) => a.base - b.base || a.rate - b.rate).map(({ rate, base, minutes }) => ({ rate, base, hours: round2(minutes / 60), amount: (minutes / 60) * rate * hourlyRate }));
 }
 
 module.exports = {
+  leaveDays,
+  SETTLE, CATEGORIES, categoryOf, compExpiry, compPlan, payRateOf, restHours, monthEnd,
   openingOf, holidayShiftWindows, isHolidayShift, doubleCounted, DAY_TYPES, DEFAULT_CONFIG, COMP_LEAVES, resolveConfig, cleanConfig, rangeOf, dayTypeOf, computeHours, computeActual, computeManual, validateRequest, usedHours, creditsOf, debitsOf, compBalance, payLines, worksOn, addDays, addMonths, round2, isDay
 };

@@ -4962,7 +4962,8 @@ const CREATE_MODULE_CONFIGS = {
       if (!profile || profile.status !== 'ACTIVE') throw new CreateError(400, 'Không tìm thấy hồ sơ nhân sự đang hoạt động liên kết với tài khoản của bạn — vui lòng liên hệ HR');
       const info = attendance.resolveWorkModelForEmployeeCode(profile.employeeCode, appData);
       if (!info) throw new CreateError(400, 'Không xác định được mô hình chấm công áp dụng cho bạn — vui lòng liên hệ HR');
-      const valid = attendance.assertValidLeaveRequest(payload, appData, info);
+      const valid = attendance.assertValidLeaveRequest(payload, appData, info), today = attendance.localDateStr(new Date()), late = require('./attendanceBoard').backdateError(valid.fromDate, today, payload.fromExplain === true, appData?.attendanceHoConfig);
+      if (late) throw new CreateError(400, late);
       if (valid.leaveType === 'ANNUAL') {
         const year = new Date(valid.fromDate).getFullYear();
         const balance = (appData.leaveBalances || []).find(b => b.employeeCode === profile.employeeCode && b.year === year);
@@ -4984,13 +4985,15 @@ const CREATE_MODULE_CONFIGS = {
       // Số công thứ 7 quyết định tiền lương: luôn do máy chủ tính, bỏ giá trị trình duyệt gửi lên.
       payload.saturdayCredits = valid.saturdayDays?.length ? valid.saturdayCredits : null;
       payload.saturdayDept = valid.saturdayDays?.length ? valid.saturdayDept : null;
-      payload.typeId = valid.typeId; payload.typeLabel = valid.typeLabel; payload.pay = valid.pay; payload.unit = valid.unit; payload.half = undefined; // ai trả lương luôn theo danh mục, không nhận từ trình duyệt
+      payload.typeId = valid.typeId; payload.typeLabel = valid.typeLabel; payload.pay = valid.pay; payload.unit = valid.unit; payload.half = valid.half; payload.holidayDays = valid.holidayDays?.length ? valid.holidayDays : null; // ai trả lương luôn theo danh mục, không nhận từ trình duyệt
       payload.offDays = valid.offDays?.length ? valid.offDays : null; payload.startMin = valid.startMin ?? null; payload.endMin = valid.endMin ?? null;
       if (valid.unit !== 'DAY') payload.hours = valid.hours;
       // Loại có hạn mức (kết hôn, tang...): cho người duyệt biết trong năm đã đăng ký bao nhiêu ngày cùng loại.
       const sameType = (collection || []).filter(l => l.employeeCode === profile.employeeCode && l.typeId === valid.typeId && ['PENDING', 'APPROVED'].includes(l.status) && l.fromDate.slice(0, 4) === valid.fromDate.slice(0, 4)).reduce((sum, l) => sum + (Number(l.daysCount) || 0), 0);
       payload.sameTypeDays = valid.leaveType === 'PERSONAL' && sameType ? sameType : null;
       payload.files = require('./leaveFiles').cleanFiles(payload.files);
+      // Đơn sinh từ giải trình công (v33.91): chỉ đánh dấu nguồn, kiểm và duyệt như đơn thường. Ngày chưa tới thì không phải giải trình.
+      payload.source = payload.fromExplain === true && valid.fromDate < today ? 'EXPLAIN' : null; delete payload.fromExplain;
       payload.daysCount = valid.daysCount; payload.reason = valid.reason; payload.workModel = info.workModel;
       payload.availableAtSubmit = valid.availableAtSubmit ?? null; // phép được đăng ký ngay trước khi nộp, cho báo cáo
       const flow = require('./attendanceFlow');
@@ -5002,8 +5005,8 @@ const CREATE_MODULE_CONFIGS = {
       delete payload.compHours;
       if (valid.compHours) { // nghỉ bù: quỹ phải còn đủ vào ngày nghỉ, tính cả các đơn đang chờ duyệt
         const ot = require('./overtime');
-        const debits = ot.debitsOf((collection || []).filter(r => r.employeeCode === profile.employeeCode)), credits = ot.creditsOf(appData.overtimeCredits || [], ot.openingOf(appData.leaveBalances, profile.employeeCode)), day = attendance.localDateStr(new Date());
-        const now = ot.compBalance(credits, debits, day), after = ot.compBalance(credits, [...debits, { id: Infinity, day: valid.fromDate, until: valid.toDate, hours: valid.compHours }], day);
+        const debits = ot.debitsOf((collection || []).filter(r => r.employeeCode === profile.employeeCode), appData.publicHolidays), credits = ot.creditsOf(appData.overtimeCredits || [], ot.openingOf(appData.leaveBalances, profile.employeeCode)), day = attendance.localDateStr(new Date());
+        const now = ot.compBalance(credits, debits, day), after = ot.compBalance(credits, [...debits, { id: Infinity, day: valid.fromDate, until: valid.toDate, hours: valid.compHours, days: ot.leaveDays(valid) }], day);
         if (after.shortfall > now.shortfall) throw new CreateError(400, `Quỹ nghỉ bù không đủ cho đơn này: cần ${valid.compHours} giờ, còn ${now.left} giờ${now.nextExpiry ? ` (hết hạn gần nhất ${now.nextExpiry.split('-').reverse().join('/')})` : ''}`);
         payload.compHours = valid.compHours;
       }
@@ -5011,7 +5014,7 @@ const CREATE_MODULE_CONFIGS = {
       payload.status = 'PENDING';
       payload.approverUsername = null; payload.approverName = null; payload.decidedAt = null; payload.rejectReason = null;
       payload.affectedRosterIds = [];
-      validateRequiredCustomData(payload.customData, appData?.formTemplates, 'HAC_LEAVE_REQUEST');
+      if (payload.source !== 'EXPLAIN') validateRequiredCustomData(payload.customData, appData?.formTemplates, 'HAC_LEAVE_REQUEST'); // giải trình công không có các ô thêm của form Đăng Ký Nghỉ
     }
   },
   // shiftRoster: Quản Lý Siêu Thị/HR lập lịch phân ca cho nhân viên mô hình SHIFT_BASED — KHÔNG có bước

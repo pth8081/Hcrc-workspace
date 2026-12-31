@@ -7,7 +7,7 @@ const HR = u('hr', 'Nhân Sự Mẫu', 'Nhân Sự', 'Chuyên viên', { hrAttend
 const employeeProfiles = users.map((x, i) => ({ id: i + 1, employeeCode: `BL010${i + 1}`, username: x.username, status: 'ACTIVE', fullName: x.name })), code = (n) => employeeProfiles.find(p => p.username === n).employeeCode;
 const lr = (id, i, from, o = {}) => ({ id, employeeCode: code(`nv${i}`), leaveType: 'ANNUAL', fromDate: from, toDate: from, daysCount: 1, reason: 'Việc gia đình', status: 'PENDING', createdAt: '09:00:00 10/03/2027', approval: { step1: true, step2: true }, workModel: 'OFFICE_HOURS', ...o });
 const raw = [lr(1, 0, '2027-03-22'), lr(2, 1, '2027-03-23'), lr(3, 2, '2027-03-24'), lr(4, 3, '2027-03-25', { infoRequests: [{ by: 'tp', name: TP.name, at: '10:00:00 10/03/2027', comment: 'Ai làm thay?' }] })];
-const ot = (id, i) => ({ id, employeeCode: code(`nv${i}`), workDate: '2027-03-16', startTime: '18:00', endTime: '20:00', breakMinutes: 0, wish: 'PAY', content: 'Kiểm kê', status: 'PENDING' });
+const ot = (id, i) => ({ id, employeeCode: code(`nv${i}`), workDate: '2027-03-16', startTime: '18:00', endTime: '20:00', breakMinutes: 0, content: 'Kiểm kê', status: 'PENDING' });
 (async () => {
   const state = createMockState({ depts: [MK, 'Nhân Sự', 'Ban Giám Đốc'], stores: [], users, employeeProfiles, leaveRequests: raw }), server = await startStaticServer(PORT), { browser, page } = await launchPage(PORT, state); page.setDefaultTimeout(6000); const errors = []; page.on('pageerror', e => errors.push(e.message)); await page.setViewportSize({ width: 1500, height: 900 });
   if (process.env.SHOT_DIR) await (await page.context().newCDPSession(page)).send('Emulation.setDeviceMetricsOverride', { width: 1500, height: 900, deviceScaleFactor: 2, mobile: false });

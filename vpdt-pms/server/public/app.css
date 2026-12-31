@@ -971,16 +971,19 @@ button:disabled { opacity: .55; filter: grayscale(.25); cursor: not-allowed; }
 .hac-approve tr.bg-teal-100, .hac-approve tr.bg-teal-100:hover { background-color: #ccfbf1 !important; }
 @media (min-width: 768px) {
   .hac-grid > table { display: table; overflow: visible; font-size: 13px; color: #0f172a; border-collapse: separate !important; border-spacing: 0; border-left: 1px solid #cbd5e1; }
-  .hac-grid th { background: #334155; color: #fff; border-right: 1px solid #64748b; padding: 9px 10px; white-space: nowrap; }
-  .hac-grid td { border-right: 1px solid #cbd5e1; border-bottom: 1px solid #cbd5e1; padding: 8px 10px; vertical-align: middle; }
+  .hac-grid th { background: #334155; color: #fff; border-right: 1px solid #64748b; padding: 8px 7px; }
+  .hac-grid td { border-right: 1px solid #cbd5e1; border-bottom: 1px solid #cbd5e1; padding: 8px 7px; vertical-align: middle; }
   .hac-grid td:first-child { font-weight: 600; }
   .hac-grid td.hac-time { font-weight: 600; font-variant-numeric: tabular-nums; text-align: center; }
-  #hacSelfBoardBox td:nth-child(7) { min-width: 100px; }
-  #hacSelfBoardBox td:nth-child(9) { width: 32%; min-width: 180px; overflow-wrap: anywhere; }
-  #hacSelfBoardBox td:nth-child(10) { min-width: 115px; }
-  .hac-approve td:nth-child(7), .hac-approve td:nth-child(8) { min-width: 100px; }
-  .hac-approve td:nth-child(9) { min-width: 145px; overflow-wrap: anywhere; }
+  #hacSelfBoardBox td:nth-child(7) { min-width: 90px; }
+  #hacSelfBoardBox td:nth-child(9) { min-width: 80px; } #hacSelfBoardBox td:nth-child(10) { min-width: 84px; }
+  #hacSelfBoardBox td:nth-child(11) { width: 24%; min-width: 136px; overflow-wrap: anywhere; }
+  #hacSelfBoardBox td:nth-child(12) { min-width: 106px; }
+  .hac-approve td:nth-child(7), .hac-approve td:nth-child(8) { min-width: 84px; }
+  .hac-approve td:nth-child(10) { min-width: 84px; }
+  .hac-approve td:nth-child(11) { min-width: 128px; overflow-wrap: anywhere; }
   .hac-grid td:nth-child(2) { white-space: nowrap; }
+  .hac-span input[type=time] { width: 104px; padding-left: 5px; padding-right: 3px; }
   /* Màn hẹp: bảng cuộn hai chiều trong khung, tiêu đề vẫn đứng yên. */
   .hac-grid { overflow: auto; max-height: 72vh; }
   .hac-grid th { position: sticky; top: 0; z-index: 5; }
@@ -991,7 +994,7 @@ button:disabled { opacity: .55; filter: grayscale(.25); cursor: not-allowed; }
 }
 /* Màn đủ rộng thì bảng hiện hết, tiêu đề đứng yên theo trang. */
 @media (min-width: 1480px) {
-  .hac-grid { overflow: visible; max-height: none; }
+  .hac-grid:not(.hac-scroll) { overflow: visible; max-height: none; }
 }
 #hacSelfAttendanceBody .hac-inline input, #hacSelfAttendanceBody .hac-inline select { border-color: #64748b !important; }
 @media (max-width: 767px) { /* điện thoại: ô nhập rộng hết thẻ; chữ 16px để iPhone không tự phóng to */

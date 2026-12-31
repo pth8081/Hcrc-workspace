@@ -253,6 +253,7 @@ function renderHacReportView() {
   renderPaneBar('hrReport');
   PANE_GROUPS.hrReport.onShow[document.querySelector('#hacReportPaneBar [aria-current]')?.dataset.arg1]?.();
 }
+const hacDueCells = (x) => ['thisMonth', 'nextMonth', 'stocktake', 'other'].map(k => `${hacNum(x[k])} giờ`); // giờ nghỉ bù còn lại theo hạn
 const hacReportQuery = () => ({ day: hacVal('hacRpDay'), dept: hacVal('hacRpDept'), status: hacVal('hacRpStatus'), q: hacVal('hacRpQ') });
 async function loadHacReport() {
   const note = document.getElementById('hacRpNote'), last = hacLatest('report'), body = document.getElementById('hacRpBody'), units = document.getElementById('hacRpUnitBody');
@@ -261,8 +262,8 @@ async function loadHacReport() {
   hacFillDepts('hacRpDept', d.depts); document.getElementById('hacRpDeptWrap').classList.toggle('hidden', !d.companyWide);
   const s = d.summary;
   document.getElementById('hacRpStats').innerHTML = hacStat('bg-green-50', `Phép được đăng ký (${s.people} người)`, hacDays(s.available)) + hacStat('bg-blue-50', 'Phép còn nếu tính cả năm', hacDays(s.yearLeft)) + hacStat('bg-gray-50', 'Đã nghỉ / duyệt chưa tới ngày / chờ duyệt', `${hacNum(s.taken)} / ${hacNum(s.upcoming)} / ${hacDays(s.pending)}`) + hacStat('bg-amber-50', 'Nghỉ bù còn lại / đã đăng ký', `${hacNum(s.compLeft)} / ${hacNum(s.compUsed)} giờ`);
-  body.innerHTML = d.rows.slice(0, HAC_REPORT_PAGE).map(r => { const l = r.leave; return `<tr class="border-b hover:bg-gray-50">${hacTd([hacPerson(r), escapeHtml(r.dept), ...(l ? [hacNum(l.total), hacNum(l.carry), hacNum(l.taken), hacNum(l.upcoming), hacNum(l.pending), hacAvail(l.available), `<b>${hacDays(l.yearLeft)}</b>`] : ['<span class="text-red-700">Chưa có quỹ</span>', '', '', '', '', '—', '—']), `${hacNum(r.comp.credited)} giờ`, `${hacNum(r.comp.used)} giờ`, `<b>${hacNum(r.comp.left)} giờ</b>`])}</tr>`; }).join('');
-  const line = (u, b) => `<tr class="border-b ${b ? 'font-bold bg-gray-50' : 'hover:bg-gray-50'}">${hacTd([escapeHtml(u.dept || '(chưa có đơn vị)'), u.people, hacNum(u.entitled), hacNum(u.taken), hacNum(u.upcoming), hacNum(u.pending), hacDays(u.available), hacDays(u.yearLeft), u.entitled > 0 ? `${Math.round((u.taken / u.entitled) * 100)}%` : '—', `${hacNum(u.compLeft)} giờ`])}</tr>`;
+  body.innerHTML = d.rows.slice(0, HAC_REPORT_PAGE).map(r => { const l = r.leave; return `<tr class="border-b hover:bg-gray-50">${hacTd([hacPerson(r), escapeHtml(r.dept), ...(l ? [hacNum(l.total), hacNum(l.carry), hacNum(l.taken), hacNum(l.upcoming), hacNum(l.pending), hacAvail(l.available), `<b>${hacDays(l.yearLeft)}</b>`] : ['<span class="text-red-700">Chưa có quỹ</span>', '', '', '', '', '—', '—']), `${hacNum(r.comp.credited)} giờ`, `${hacNum(r.comp.used)} giờ`, `<b>${hacNum(r.comp.left)} giờ</b>`, ...hacDueCells(r.comp)])}</tr>`; }).join('');
+  const line = (u, b) => `<tr class="border-b ${b ? 'font-bold bg-gray-50' : 'hover:bg-gray-50'}">${hacTd([escapeHtml(u.dept || '(chưa có đơn vị)'), u.people, hacNum(u.entitled), hacNum(u.taken), hacNum(u.upcoming), hacNum(u.pending), hacDays(u.available), hacDays(u.yearLeft), u.entitled > 0 ? `${Math.round((u.taken / u.entitled) * 100)}%` : '—', `${hacNum(u.compLeft)} giờ`, ...hacDueCells(u)])}</tr>`;
   units.innerHTML = d.units.map(u => line(u)).join('') + (d.units.length ? line({ ...s, dept: 'Tổng cộng' }, true) : '');
   note.textContent = d.rows.length ? hacMore(d.rows.length, Math.min(d.rows.length, HAC_REPORT_PAGE)) : 'Không có nhân viên nào khớp.';
 }
@@ -274,7 +275,7 @@ async function loadHacReportRequests() {
   try { d = await hacLeaveApi('/requests', hacRequestQuery()); if (!last()) return; } catch (err) { if (last()) { body.innerHTML = ''; note.textContent = `⛔ ${err.message}`; } return; }
   hacFillDepts('hacRqDept', d.depts); document.getElementById('hacRqDeptWrap').classList.toggle('hidden', d.depts.length < 2 && !hacVal('hacRqDept'));
   const sel = document.getElementById('hacRqType'), cur = sel.value; sel.innerHTML = `<option value="">-- Tất cả --</option>${Object.entries(d.types).map(([k, t]) => `<option value="${escapeHtml(k)}">${escapeHtml(t)}</option>`).join('')}`; sel.value = cur;
-  body.innerHTML = d.rows.slice(0, HAC_REPORT_PAGE).map(r => `<tr class="border-b hover:bg-gray-50">${hacTd([hacPerson(r), escapeHtml(r.dept), escapeHtml(r.type) + hacLeaveFiles(r), `${formatDateVN(r.from)}${r.to !== r.from ? ` – ${formatDateVN(r.to)}` : ''}${r.time ? `<br>${escapeHtml(r.time)}` : ''}`, escapeHtml(r.amount), hacChip({ PENDING: 'a', APPROVED: 'g', REJECTED: 'r' }[r.status] || 'x', escapeHtml(r.statusText)), escapeHtml(r.approver), r.available === null ? '—' : hacDays(r.available)])}</tr>`).join('');
+  body.innerHTML = d.rows.slice(0, HAC_REPORT_PAGE).map(r => `<tr class="border-b hover:bg-gray-50">${hacTd([hacPerson(r), escapeHtml(r.dept), escapeHtml(r.type) + hacLeaveFiles(r), `${formatDateVN(r.from)}${r.to !== r.from ? ` – ${formatDateVN(r.to)}` : ''}${r.time ? `<br>${escapeHtml(r.time)}` : ''}`, escapeHtml(r.amount), escapeHtml(r.source || ''), hacChip({ PENDING: 'a', APPROVED: 'g', REJECTED: 'r' }[r.status] || 'x', escapeHtml(r.statusText)), escapeHtml(r.approver), r.available === null ? '—' : hacDays(r.available)])}</tr>`).join('');
   note.textContent = d.total ? hacMore(d.total, Math.min(d.total, HAC_REPORT_PAGE)) : 'Không có đơn nào trong khoảng ngày này.';
 }
 function exportHacReportRequests() { return downloadFileFromServerGet(hacLeaveUrl('/requests', { ...hacRequestQuery(), format: 'xlsx' }), `DonNghi_${hacVal('hacRqFrom')}_${hacVal('hacRqTo')}.xlsx`); }

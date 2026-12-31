@@ -40,6 +40,7 @@
 'use strict';
 
 const { HttpError } = require('./httpErrors');
+const hoShifts = require('./hoShifts');
 const esign = require('./esign');
 
 function nowVN() {
@@ -126,7 +127,7 @@ function findCompletedOffboardingForProfile(profile, hrProcesses) {
 function assertNoSettledOvertime(requests, employeeCode, workDate) {
   const { worksOn } = require('./overtime');
   const hit = (requests || []).find(r => r.employeeCode === employeeCode && r.status === 'SETTLED' && worksOn(r, workDate));
-  if (hit) throw new HttpError(409, `Ngày này đã chốt đơn làm thêm ${hit.startTime} – ${hit.endTime} (${hit.settlement === 'PAY' ? 'tính lương' : 'nghỉ bù'}). Ghi thêm "Tăng ca" sẽ tính hai lần, hãy mở lại đơn đó trước`);
+  if (hit) throw new HttpError(409, `Ngày này đã chốt đơn làm thêm ${hit.startTime} – ${hit.endTime} (${{ PAY: 'tính lương', SPLIT: 'tính lương và nghỉ bù', LEAVE: 'cộng phép' }[hit.settlement] || 'nghỉ bù'}). Ghi thêm "Tăng ca" sẽ tính hai lần, hãy mở lại đơn đó trước`);
 }
 function isHolidayDate(dateStr, publicHolidays) {
   return (publicHolidays || []).some(h => h.date === dateStr);
@@ -194,10 +195,9 @@ function applyClockPunch(existingList, employeeCode, timestampISO, workModelInfo
   record.isWeekendWork = workModel === 'OFFICE_HOURS' && isWeekendDate(workDate);
 
   if (workModel === 'OFFICE_HOURS') {
-    const cfg = appData?.attendanceHoConfig || {};
-    const startMin = timeStrToMinutes(cfg.startTime) ?? 8 * 60;
-    const endMin = timeStrToMinutes(cfg.endTime) ?? 17 * 60;
-    const grace = Number(cfg.lateGraceMinutes) || 0;
+    // Ngày nghỉ (không có ca): vẫn so với giờ của ca mặc định như trước.
+    const day = resolveDayShift(workModel, workDate, null, appData || {}, dept, employeeCode), base = hoShifts.shiftFor(appData?.attendanceHoConfig, employeeCode, dept, workDate);
+    const startMin = day?.startMin ?? timeStrToMinutes(base.startTime), endMin = day?.endMin ?? timeStrToMinutes(base.endTime), grace = day?.grace ?? base.lateGraceMinutes;
     const checkInMin = minutesOfDay(record.checkInTime);
     const checkOutMin = minutesOfDay(record.checkOutTime);
     record.isLate = checkInMin > startMin + grace;
@@ -208,8 +208,8 @@ function applyClockPunch(existingList, employeeCode, timestampISO, workModelInfo
       record.shiftRosterId = roster.id;
       const template = (appData?.shiftTemplates || []).find(t => t.id === roster.shiftTemplateId);
       if (template) {
-        const startMin = timeStrToMinutes(template.startTime);
-        const endMin = timeStrToMinutes(template.endTime);
+        const flex = hoShifts.flexFor(appData?.attendanceHoConfig, employeeCode, workDate), s = timeStrToMinutes(template.startTime), e = timeStrToMinutes(template.endTime);
+        const startMin = s == null ? s : s + (flex?.lateMin || 0), endMin = e == null ? e : e - (flex?.earlyMin || 0);
         const checkInMin = minutesOfDay(record.checkInTime);
         const checkOutMin = minutesOfDay(record.checkOutTime);
         if (startMin != null) record.isLate = checkInMin > startMin;
@@ -317,16 +317,18 @@ function assertSplitShifts(templates) {
   }
 }
 // Ca phải làm trong ngày: { label, startMin, endMin, grace, segments, punches: 2|4, credit }, hoặc null nếu không phải ngày làm/chưa phân ca.
-function resolveDayShift(workModel, workDate, roster, { attendanceHoConfig, shiftTemplates, publicHolidays } = {}, dept = null) {
-  const build = (label, segments, grace, punches = 2, credit = 1) => ({ label, startMin: segments[0].startMin, endMin: segments.at(-1).endMin, grace, segments, punches, credit });
+// employeeCode: để biết ca riêng của người đó và trường hợp được đi muộn, về sớm (lib/hoShifts.js).
+function resolveDayShift(workModel, workDate, roster, { attendanceHoConfig, shiftTemplates, publicHolidays } = {}, dept = null, employeeCode = null) {
+  const flex = hoShifts.flexFor(attendanceHoConfig, employeeCode, workDate);
+  const build = (label, segments, grace, punches = 2, credit = 1, breakMinutes = undefined) => hoShifts.applyFlex({ label, startMin: segments[0].startMin, endMin: segments.at(-1).endMin, grace, segments, punches, credit, ...(breakMinutes === undefined ? {} : { breakMinutes }) }, flex);
   if (workModel === 'OFFICE_HOURS') {
     if (isHolidayDate(workDate, publicHolidays)) return null;
-    const grace = Number(attendanceHoConfig?.lateGraceMinutes) || 0;
+    const mine = hoShifts.shiftFor(attendanceHoConfig, employeeCode, dept, workDate), grace = mine.lateGraceMinutes;
     if (isWeekendDate(workDate)) {
       const g = workingSaturdayGroup(dept, workDate, attendanceHoConfig);
       return g ? build(g.credit === 0.5 ? 'Thứ 7 (0,5 công)' : 'Thứ 7', [{ startMin: timeStrToMinutes(g.startTime), endMin: timeStrToMinutes(g.endTime) }], grace, 2, g.credit) : null;
     }
-    return build('Hành chính', [{ startMin: timeStrToMinutes(attendanceHoConfig?.startTime) ?? 8 * 60, endMin: timeStrToMinutes(attendanceHoConfig?.endTime) ?? 17 * 60 }], grace);
+    return build(mine.name, [{ startMin: timeStrToMinutes(mine.startTime) ?? 8 * 60, endMin: timeStrToMinutes(mine.endTime) ?? 17 * 60 }], grace, 2, 1, mine.breakMinutes);
   }
   const template = roster && (shiftTemplates || []).find(t => t.id === roster.shiftTemplateId);
   const segments = template && shiftSegments(template);
@@ -386,7 +388,7 @@ function dayParts(rec, shift) {
 function recomputeWorkFields(record, dept, appData) {
   const roster = record.workModel === 'OFFICE_HOURS' ? null
     : (appData?.shiftRoster || []).find(r => r.employeeCode === record.employeeCode && r.workDate === record.workDate && r.status !== 'CANCELLED');
-  const shift = resolveDayShift(record.workModel, record.workDate, roster, appData, dept);
+  const shift = resolveDayShift(record.workModel, record.workDate, roster, appData, dept, record.employeeCode);
   const parts = dayParts(record, shift);
   const worked = parts.filter(p => p.in !== null && p.out !== null);
   record.shiftRosterId = roster ? roster.id : null;
@@ -411,7 +413,7 @@ function applyClockDay(existing, punch, workModelInfo, appData) {
   let dates = punch.times.map(t => new Date(t.replace(' ', 'T'))).filter(d => !isNaN(d.getTime()));
   if (!dates.length) return null;
   const roster = (appData?.shiftRoster || []).find(r => r.employeeCode === punch.employeeCode && r.workDate === punch.workDate && r.status !== 'CANCELLED');
-  const shift = resolveDayShift(workModelInfo.workModel, punch.workDate, roster, appData, workModelInfo.dept);
+  const shift = resolveDayShift(workModelInfo.workModel, punch.workDate, roster, appData, workModelInfo.dept, punch.employeeCode);
   if (shift) { const main = dates.filter(d => !isStrayMorning(shift, relMinutes(punch.workDate, d))); if (main.length) dates = main; }
   const all = punchRange(dates);
   const clock = { clockIn: all.in, clockOut: all.out, clockStore: punch.storeCode, clockPlace: punch.place, clockPunches: dates.length };
@@ -482,7 +484,7 @@ function keptApprovals(prev) {
   return [...(previous || []), prev.plan ? own : { type: prev.type, reason: prev.reason, decidedByName: prev.decidedByName, decidedAt: prev.decidedAt, flags: prev.flags }];
 }
 // Đăng ký trước đang có hiệu lực: giờ đến và giờ về lấy riêng từ bản duyệt sau cùng có khai giờ đó. Ca đã đổi so với lúc đăng ký thì không tính nữa.
-const shiftKey = (shift) => (shift ? `${shift.startMin}-${shift.endMin}` : '');
+const shiftKey = (shift) => { const s = shift?.full || shift; return s ? `${s.startMin}-${s.endMin}` : ''; }; // theo ca gốc: thêm trường hợp được đi muộn thì đăng ký cũ vẫn còn hiệu lực
 function approvedPlans(explain, shift) {
   const list = approvedOf(explain).filter(e => e.plan && (!shift || !e.plan.shift || e.plan.shift === shiftKey(shift))), last = (k) => list.filter(e => e.plan[k]).at(-1);
   return { used: [...new Set([last('in'), last('out')].filter(Boolean))], in: last('in')?.plan.in, out: last('out')?.plan.out };
@@ -542,7 +544,7 @@ function decideExplain(record, approve, actor, rejectReason, { workModel, dept }
   const e = record.explain, type = e.type;
   if (type === 'FORGOT') {
     const roster = (appData?.shiftRoster || []).find(r => r.employeeCode === record.employeeCode && r.workDate === record.workDate && r.status !== 'CANCELLED');
-    const shift = resolveDayShift(workModel, record.workDate, roster, appData, dept);
+    const shift = resolveDayShift(workModel, record.workDate, roster, appData, dept, record.employeeCode);
     const at = e.at || [e.timeIn, e.timeOut, ...(e.timeOut2 ? [e.timeIn2, e.timeOut2] : [])].map(t => isoAt(record.workDate, explainMinutes(t, shift)));
     if (at.some((t, i) => i && t <= at[i - 1])) throw new HttpError(409, 'Phân ca ngày này đã đổi nên giờ giải trình không còn khớp. Vui lòng từ chối để nhân viên gửi lại.');
     Object.assign(next, { recordType: 'WORK', workModel, checkInTime: at[0], checkOutTime: at.at(-1), segments: at.length === 4 ? [{ in: at[0], out: at[1] }, { in: at[2], out: at[3] }] : null, manualTimes: true, emptied: false });
@@ -706,20 +708,34 @@ function computeLeavePayoutInfo(baseSalary, remainingDays, workModel) {
 // person ({ workModel, dept }): để biết thứ 7 có phải ngày làm của nhân viên khối HO không.
 const isRealDate = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(new Date(`${d}T00:00:00`).getTime()) && localDateStr(new Date(`${d}T00:00:00`)) === d; // ngày có thật, đúng YYYY-MM-DD
 // Hai khối giờ làm trong ngày, bỏ giờ nghỉ giữa giờ (phút tính từ 00:00). Ca gãy là hai buổi; ca liền thì nghỉ giữa giờ coi như nằm giữa ca.
+// Người được đi muộn, về sớm: chia theo ca gốc rồi cắt phần không phải làm.
 function workBlocks(shift, hoConfig, workModel) {
+  if (shift.full) return workBlocks({ ...shift, ...shift.full, full: null }, hoConfig, workModel).map(([a, b], i) => { const lo = shift.segments[i]?.startMin ?? shift.startMin, hi = shift.segments[i]?.endMin ?? shift.endMin, two = shift.segments.length === 2; return [Math.max(a, two ? lo : shift.startMin), Math.min(b, two ? hi : shift.endMin)]; }).map(([a, b]) => [a, Math.max(a, b)]);
   if (shift.segments.length === 2) return shift.segments.map(x => [x.startMin, x.endMin]);
   const len = shift.endMin - shift.startMin, std = (Number(hoConfig?.standardHoursPerDay) || 8) * 60;
-  const rest = workModel === 'OFFICE_HOURS' ? (len > 300 ? Math.max(Number(hoConfig?.breakMinutes ?? 60) || 0, len - std) : 0) : Math.max(0, len - std), half = (len - Math.min(rest, len / 2)) / 2;
+  const rest = workModel === 'OFFICE_HOURS' ? (len > 300 ? Math.max(Number(shift.breakMinutes ?? hoConfig?.breakMinutes ?? 60) || 0, len - std) : 0) : Math.max(0, len - std), half = (len - Math.min(rest, len / 2)) / 2;
   return [[shift.startMin, shift.startMin + half], [shift.endMin - half, shift.endMin]];
 }
 const clockOf = (m) => { const x = ((Math.round(m) % 1440) + 1440) % 1440; return `${String(Math.floor(x / 60)).padStart(2, '0')}:${String(x % 60).padStart(2, '0')}`; };
 const round2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
 const round4 = (n) => Math.round((n + Number.EPSILON) * 10000) / 10000; // số ngày phép lưu 4 số lẻ (1 giờ = 0,125 ngày) để cộng nhiều đơn không lệch
+// Tổng giờ, tổng ngày nghỉ của một đơn đã kiểm (assertValidLeaveRequest) và phần tính từng ngày, chỉ giờ làm việc: bỏ ngày nghỉ, ngày lễ, giờ nghỉ trưa. 1 ngày = số giờ chuẩn.
+function leaveBreakdown(v, appData, person) {
+  const ho = appData?.attendanceHoConfig, std = Number(ho?.standardHoursPerDay) || 8, model = person?.workModel || 'OFFICE_HOURS', code = person?.profile?.employeeCode || person?.employeeCode;
+  const blocksOf = (day) => { const s = resolveDayShift(model, day, (appData?.shiftRoster || []).find(r => r.workDate === day && r.status !== 'CANCELLED' && (!code || !r.employeeCode || r.employeeCode === code)), appData || {}, person?.dept, code); return s ? workBlocks(s, ho, model) : []; }, text = (list) => list.map(([a, b]) => `${clockOf(a)} – ${clockOf(b)}`).join(', ');
+  if (v.unit !== 'DAY') { const cut = blocksOf(v.fromDate).map(([a, b]) => [Math.max(a, v.startMin), Math.min(b, v.endMin)]).filter(([a, b]) => b > a); return { hours: v.hours, days: v.daysCount, list: [{ day: v.fromDate, work: text(cut) || `${v.startTime} – ${v.endTime}`, hours: v.hours, days: v.daysCount }] }; }
+  const sat = new Map((v.saturdayDays || []).map((d, i) => [d, Number(v.saturdayCredits?.[i]) || 1]));
+  const list = listDatesInRange(v.fromDate, v.toDate).map(day => {
+    const off = isHolidayDate(day, appData?.publicHolidays) ? 'Nghỉ lễ' : isWeekendDate(day) && !sat.has(day) ? 'Ngày nghỉ' : (v.offDays || []).includes(day) ? 'Không có ca' : '', days = off ? 0 : isWeekendDate(day) ? sat.get(day) : 1;
+    return { day, off, work: off || text(blocksOf(day)) || 'Chưa phân ca', hours: round2(days * std), days };
+  });
+  return { hours: round2(v.daysCount * std), days: v.daysCount, list };
+}
 // Nghỉ nửa ngày hoặc vài giờ trong một ngày.
 function partDayLeave(payload, type, unit, appData, person, common) {
   const day = String(payload.fromDate || '').trim(), hoConfig = appData?.attendanceHoConfig, workModel = person?.workModel || 'OFFICE_HOURS', std = Number(hoConfig?.standardHoursPerDay) || 8;
   if (!isRealDate(day)) throw new HttpError(400, 'Ngày nghỉ không hợp lệ');
-  const shift = resolveDayShift(workModel, day, (appData?.shiftRoster || []).find(r => r.workDate === day && r.status !== 'CANCELLED'), appData || {}, person?.dept);
+  const shift = resolveDayShift(workModel, day, (appData?.shiftRoster || []).find(r => r.workDate === day && r.status !== 'CANCELLED'), appData || {}, person?.dept, person?.profile?.employeeCode || person?.employeeCode);
   if (!shift && workModel === 'OFFICE_HOURS') throw new HttpError(400, 'Ngày này không phải ngày làm việc của bạn');
   if (!shift && unit === 'HALF') throw new HttpError(400, 'Ngày này chưa có ca nên chưa biết nửa ngày là mấy giờ. Vui lòng chọn Theo giờ');
   const blocks = shift ? workBlocks(shift, hoConfig, workModel) : null, total = blocks ? blocks.reduce((s, [a, b]) => s + b - a, 0) : std * 60;
@@ -728,6 +744,7 @@ function partDayLeave(payload, type, unit, appData, person, common) {
     if (shift.credit === 0.5) throw new HttpError(400, 'Ngày này bạn chỉ làm nửa ngày, vui lòng chọn Cả ngày');
     if (!['AM', 'PM'].includes(payload.half)) throw new HttpError(400, 'Vui lòng chọn buổi nghỉ');
     [from, to] = blocks[payload.half === 'AM' ? 0 : 1]; minutes = to - from; daysCount = 0.5;
+    if (minutes < 1) throw new HttpError(400, 'Buổi này bạn không phải làm việc nên không cần xin nghỉ');
   } else {
     from = timeStrToMinutes(String(payload.startTime || '').trim()); to = timeStrToMinutes(String(payload.endTime || '').trim());
     if (from == null || to == null) throw new HttpError(400, 'Vui lòng nhập đúng Từ giờ, Đến giờ');
@@ -743,7 +760,7 @@ function partDayLeave(payload, type, unit, appData, person, common) {
   }
   if (type.maxDays !== null && daysCount > type.maxDays) throw new HttpError(400, `"${type.label}" tối đa ${String(type.maxDays).replace('.', ',')} ngày`);
   const hours = round2(minutes / 60);
-  return { ...common, fromDate: day, toDate: day, daysCount, startTime: clockOf(from), endTime: clockOf(to), startMin: Math.round(from), endMin: Math.round(to), hours, ...(type.group === 'COMP' ? { compHours: hours } : {}) };
+  return { ...common, ...(unit === 'HALF' ? { half: payload.half } : {}), fromDate: day, toDate: day, daysCount, startTime: clockOf(from), endTime: clockOf(to), startMin: Math.round(from), endMin: Math.round(to), hours, ...(type.group === 'COMP' ? { compHours: hours } : {}) };
 }
 // Phút bắt đầu, kết thúc tính từ 00:00 của ngày công; ca đêm vượt quá 1440. Đơn cũ không lưu sẵn thì suy từ giờ.
 function leaveMinutes(leave) {
@@ -827,7 +844,7 @@ function assertValidLeaveRequest(payload, appData, person) {
   if (type.maxDays !== null && daysCount > type.maxDays) throw new HttpError(400, `"${type.label}" tối đa ${String(type.maxDays).replace('.', ',')} ngày, đơn này ${String(daysCount).replace('.', ',')} ngày. Muốn nghỉ thêm thì nộp đơn khác bằng phép năm hoặc không lương`);
   const saturdayDays = listDatesInRange(fromDate, toDate).filter(d => restCredit(d) && !isHolidayDate(d, appData?.publicHolidays));
   const compHours = leaveType === 'COMP' ? { compHours: Math.round(daysCount * (Number(appData?.attendanceHoConfig?.standardHoursPerDay) || 8) * 100) / 100 } : {};
-  return { ...common, fromDate, toDate, daysCount, ...compHours, offDays, saturdayDays, saturdayCredits: saturdayDays.map(restCredit), saturdayDept: person?.dept || null };
+  return { ...common, fromDate, toDate, daysCount, ...compHours, holidayDays: listDatesInRange(fromDate, toDate).filter(d => isHolidayDate(d, appData?.publicHolidays)), offDays, saturdayDays, saturdayCredits: saturdayDays.map(restCredit), saturdayDept: person?.dept || null };
 }
 
 // Đơn này có làm đổi tiền lương không (trừ lương hoặc BHXH trả). Đơn nộp trước v33.03 không lưu ai trả lương: chỉ không lương và việc riêng bị trừ.
@@ -1255,10 +1272,10 @@ module.exports = {
   nowVN,
   WORK_MODELS, ATTENDANCE_RECORD_TYPES, LEAVE_TYPES, LEAVE_STATUSES, ROSTER_STATUSES, SWAP_STATUSES,
   resolveWorkModelForEmployeeCode, findCompletedOffboardingForProfile, isHolidayDate, assertNoSettledOvertime, isWeekendDate, localDateStr, timeStrToMinutes, minutesOfDay,
-  assertMayEditOwn, decideAbsence, absenceHasClock, leaveCovers, canReviewLeaveDays, leaveDayPlan, reviewLeaveDays, MAX_PLAN_DAYS, planText, buildPlan, plannedRecord, approvedPlans, cancelPlan, explainMinutes, ROSTER_OFF_NOTE, resolveDayShift, workBlocks, manualLeavePay, leaveAffectsPay, leaveMinutes, assertNoLeaveOverlap, weekRange, assignPunches, dayParts, relMinutes, emptyClockDay, saturdayGroupOf, saturdayCredit, stampDayCredit, assertStandardDaysChange, cleanSaturdayGroups, assertSplitShifts, applyClockDay, buildExplain, explainCovers, decideExplain, absentRecord,
+  assertMayEditOwn, decideAbsence, absenceHasClock, leaveCovers, canReviewLeaveDays, leaveDayPlan, reviewLeaveDays, MAX_PLAN_DAYS, planText, buildPlan, plannedRecord, approvedPlans, shiftKeyOf: shiftKey, cancelPlan, explainMinutes, ROSTER_OFF_NOTE, resolveDayShift, workBlocks, manualLeavePay, leaveAffectsPay, leaveMinutes, assertNoLeaveOverlap, weekRange, assignPunches, dayParts, relMinutes, emptyClockDay, saturdayGroupOf, saturdayCredit, stampDayCredit, assertStandardDaysChange, cleanSaturdayGroups, assertSplitShifts, applyClockDay, buildExplain, explainCovers, decideExplain, absentRecord,
   defaultAttendanceRecord, applyClockPunch, assertValidManualAttendanceEdit, applyManualAttendanceEdit,
   computeAnnualLeaveDays, defaultLeaveBalance, ensureLeaveBalanceForYear, computeLeavePayoutInfo,
-  assertValidLeaveRequest, isHourlyLeave, countLeaveDaysExcludingRestDays, defaultLeaveRequest,
+  assertValidLeaveRequest, leaveBreakdown, clockOf, isHourlyLeave, countLeaveDaysExcludingRestDays, defaultLeaveRequest,
   applyApproveLeaveRequest, applyRejectLeaveRequest, applyCancelLeaveRequest, deductLeaveBalance,
   refundLeaveBalance, buildLeaveAttendanceRecords, buildLeaveCancelAttendanceReverts, listDatesInRange,
   assertValidShiftTemplate, assertValidRosterAssignment, defaultShiftRoster, assertNoRosterConflict, applyCancelRoster,

@@ -877,7 +877,7 @@ async function cascadeDeptRename(oldValue, newValue) {
     (g.depts || []).includes(oldValue) ? { ...g, depts: g.depts.map(d => (d === oldValue ? newValue : d)) } : g
   )));
   // Nhóm làm thứ 7 (Công & Phép) lưu phòng ban theo tên.
-  await withLockedAppDataValue('attendanceHoConfig', (cfg) => (!cfg?.saturdayGroups ? cfg : { ...cfg, saturdayGroups: cfg.saturdayGroups.map(g => ((g.depts || []).includes(oldValue) ? { ...g, depts: g.depts.map(d => (d === oldValue ? newValue : d)) } : g)) }));
+  await withLockedAppDataValue('attendanceHoConfig', (saved) => { const cfg = require('./hoShifts').renameDept(saved, oldValue, newValue); return !cfg?.saturdayGroups ? cfg : { ...cfg, saturdayGroups: cfg.saturdayGroups.map(g => ((g.depts || []).includes(oldValue) ? { ...g, depts: g.depts.map(d => (d === oldValue ? newValue : d)) } : g)) }; });
   return result;
 }
 
@@ -1776,6 +1776,7 @@ async function cascadeEmployeeCodeRename(oldCode, newCode) {
   await require('./explainDraftStore').renameDraftEmployee(oldCode, newCode); // giải trình công đã điền, chưa gửi
   await require('./kpiReviewStore').renameReviewEmployee(oldCode, newCode); // phiếu KPI ở bảng riêng
   await renameInPayrollKpi('PERSON', oldCode, newCode);
+  await require('./hoShifts').renameEmployee(oldCode, newCode); // gán ca, trường hợp được đi muộn về sớm
 }
 
 // cascadeStoreRename/cascadeCustomPosTypeJobTitleRename export riêng (ngoài renameCatalogEntry()) cho

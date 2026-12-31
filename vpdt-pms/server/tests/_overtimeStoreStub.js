@@ -10,7 +10,7 @@ module.exports = function stubOvertimeStore(rows = []) {
     queryOvertime: async ({ from, to, employeeCodes, statuses, settlement, payMonth, allowMissing } = {}) => {
       if (!from && !employeeCodes && !statuses && !payMonth) throw new Error('queryOvertime(): phải có ít nhất một điều kiện');
       check(allowMissing); if (t.missing) return [];
-      return t.rows.filter(r => (!from || r.workDate >= from) && (!to || r.workDate <= to) && (!employeeCodes || employeeCodes.includes(r.employeeCode)) && (!statuses || statuses.includes(r.status)) && (!settlement || r.settlement === settlement) && (!payMonth || r.payMonth === payMonth)).map(clone).sort((a, b) => b.workDate.localeCompare(a.workDate) || b.id - a.id);
+      return t.rows.filter(r => (!from || r.workDate >= from) && (!to || r.workDate <= to) && (!employeeCodes || employeeCodes.includes(r.employeeCode)) && (!statuses || statuses.includes(r.status)) && (!settlement || r.settlement === settlement || (r.settlement === 'SPLIT' && ['PAY', 'COMP'].includes(settlement))) && (!payMonth || r.payMonth === payMonth)).map(clone).sort((a, b) => b.workDate.localeCompare(a.workDate) || b.id - a.id);
     },
     getOvertime: async (id) => { check(); const r = t.rows.find(x => x.id === id); return r ? clone(r) : null; },
     insertOvertime: async (r) => { check(); r.id = ++seq; t.rows.push(clone(r)); return r; },
