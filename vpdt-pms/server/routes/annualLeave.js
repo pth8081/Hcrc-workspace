@@ -1,6 +1,6 @@
 // routes/annualLeave.js — Phép năm cộng dần theo tháng, quy định phép, up phép bằng Excel và Báo Cáo Công & Phép. Mount tại /api/annual-leave.
 //   GET  /mine?day                     -> phép của chính mình
-//   GET  /report | /requests | /attendance (format=xlsx: xuất) -> báo cáo
+//   GET  /report | /requests | /attendance | /attendance-detail (format=xlsx: xuất) -> báo cáo
 //   GET  /form ; POST /preview ; POST /leaves/:id/files -> form Đăng Ký Nghỉ, bổ sung giấy tờ
 //   GET/PUT /types             -> danh mục loại nghỉ (lib/leaveTypes.js)
 //   GET/PUT /policy ; GET /template?year ; POST /parse?year ; POST /import
@@ -28,6 +28,10 @@ const { assertPayloadFileUrlsOwnedByUser } = require('../lib/uploadedFiles');
 const { FIELDS, currentOf, applyAfter, warningsOf, buildTemplate, parseFile, planItem } = require('../lib/annualLeaveImport');
 const { receiveUpload } = require('./objectCatalogImport');
 const { loadPeople, toEmployee, buildRows } = require('./attendanceBoard');
+const board = require('../lib/attendanceBoard');
+const detail = require('../lib/attendanceDetail');
+const { listPunches, getPunchStats } = require('../lib/attendancePunchStore');
+const { buildPlaceByCode } = require('../jobs/attendanceClockSync');
 const { warnSelfEdit } = require('../lib/attendanceSelfEdit');
 
 const { movements } = require('../lib/hrMovement');
@@ -255,6 +259,46 @@ router.get('/attendance', reportOnly, exportLimiter, wrap('/attendance', async (
   }).sort((a, b) => a.dept.localeCompare(b.dept, 'vi') || a.code.localeCompare(b.code));
   if (req.query.format === 'xlsx') return sendXlsx(res, `CongThang_${month}`, [{ sheetName: 'CongThang', columns: WORK_COLUMNS, rows: rows.map(r => ({ ...r, left: isDay(r.left) ? vn(r.left) : r.left })) }]);
   res.json({ month, rows, depts });
+}));
+
+// ----- Chi Tiết Chấm Công: mỗi dòng một nhân viên một ngày, kèm nơi chấm đến và về -----
+const DETAIL_MAX_DAYS = 62, DETAIL_PAGE = 50;
+const DETAIL_COLUMNS = [['Ngày', 'day', 12], ['Thứ', 'weekday', 10], ['Mã NV', 'code', 12], ['Họ Tên', 'name', 28], ['Khối', 'blockText', 10], ['Phòng Ban / Siêu Thị', 'dept', 28], ['Ca Làm', 'shift', 26], ['Giờ Đến', 'in', 12], ['Địa Điểm Chấm Đến', 'inPlace', 26], ['Giờ Về', 'out', 16], ['Địa Điểm Chấm Về', 'outPlace', 26], ['Đi Muộn (phút)', 'late', 14], ['Về Sớm (phút)', 'early', 14], ['Tình Trạng', 'statusText', 30], ['Giải Trình', 'resultText', 20], ['Khác Nơi Làm Việc', 'elsewhere', 18], ['Số Lượt Chấm', 'count', 14], ['Các Lượt Chấm', 'list', 60]];
+const weekday = (d) => ['Chủ nhật', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7'][new Date(`${d}T00:00:00`).getDay()];
+const hhmm = (m) => `${String(Math.floor((m % 1440) / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+const detailView = (r) => ({ code: r.employeeCode, name: r.name, dept: r.dept, block: r.block, workDate: r.workDate, weekday: weekday(r.workDate), shift: r.shift && Number.isInteger(r.startMin) && Number.isInteger(r.endMin) ? `${r.shift} ${hhmm(r.startMin)} – ${hhmm(r.endMin)}` : r.shift, in: r.in, out: r.out, inPlace: r.inPlace, outPlace: r.outPlace, inElse: r.inElse, outElse: r.outElse, lateMin: r.lateMin || 0, earlyMin: r.earlyMin || 0, flags: r.flags, status: r.status, statusText: r.statusText, resultText: board.RESULT_LABELS[r.result] || '', punches: r.punches });
+let lastDetail = null; // giữ kết quả lượt xem gần nhất 1 phút để lật trang không phải tính lại
+router.get('/attendance-detail', reportOnly, exportLimiter, wrap('/attendance-detail', async (req, res) => {
+  const from = String(req.query.from || ''), asked = String(req.query.to || '');
+  if (!isDay(from) || !isDay(asked)) throw new HttpError(400, 'Khoảng ngày không hợp lệ');
+  if (asked < from) throw new HttpError(400, 'Đến ngày phải sau hoặc bằng Từ ngày');
+  if (board.daysBetween(from, asked) >= DETAIL_MAX_DAYS) throw new HttpError(400, `Chọn tối đa ${DETAIL_MAX_DAYS} ngày mỗi lần xem`);
+  const to = asked < today() ? asked : today(), addDay = (d, n) => { const [y, m, x] = d.split('-').map(Number); return attendance.localDateStr(new Date(y, m - 1, x + n)); };
+  const block = ['HO', 'STORE'].includes(req.query.block) ? req.query.block : '', place = String(req.query.place || ''), status = detail.FILTERS[req.query.status] ? req.query.status : '', xlsx = req.query.format === 'xlsx';
+  const [stores, storeCodes, hoCodes] = await Promise.all(['stores', 'storeExternalCodes', 'hoLocationCodes'].map(k => getAppDataValue(k)));
+  const ctx = { places: buildPlaceByCode(storeCodes, hoCodes), hoNames: new Set(Object.keys(hoCodes || {})) };
+  const attach = async (rows) => { const days = rows.map(r => r.workDate).sort(); return rows.length ? detail.attachPunches(rows, await listPunches({ from: addDay(days[0], -1), toExclusive: addDay(days.at(-1), 2), employeeCodes: [...new Set(rows.map(r => r.employeeCode))] }), ctx) : rows; };
+  const key = JSON.stringify([req.freshUser.username, req.freshUser.dept, canManage(req.freshUser), from, to, block, place, status === 'elsewhere', req.query.dept || '', req.query.q || '']);
+  let hit = lastDetail?.key === key && String(lastDetail.at) === req.query.cached && Date.now() - lastDetail.at < 60000 ? lastDetail : null;
+  if (!hit) {
+    const { all, staff, depts } = await loadScope(req, false, leftDuring(from, to)), blockOf = (e) => (e.workModel === 'SHIFT_BASED' ? 'STORE' : 'HO');
+    const people = staff.filter(e => !block || blockOf(e) === block), blocks = new Map(people.map(e => [e.code, blockOf(e)]));
+    let rows = from <= to && people.length ? (await buildRows(people, addDay(from, -1), to)).rows : []; // thêm ngày trước: ca đêm tan sáng ngày đầu tiên
+    rows = detail.markEdges(rows).filter(r => r.workDate >= from); rows.forEach(r => { r.block = blocks.get(r.employeeCode); });
+    if (place || status === 'elsewhere') rows = (await attach(rows)).filter(r => !place || r.punches.some(p => p.place === place) || r.inPlace === place);
+    rows.sort((a, b) => b.workDate.localeCompare(a.workDate) || a.dept.localeCompare(b.dept, 'vi') || a.employeeCode.localeCompare(b.employeeCode));
+    hit = { key, at: Date.now(), rows, all, depts, summary: detail.summarize(rows), firstDay: (await getPunchStats()).firstDay };
+    if (!xlsx) { lastDetail = hit; setTimeout(() => { if (lastDetail === hit) lastDetail = null; }, 61000).unref(); }
+  }
+  const list = status ? hit.rows.filter(detail.FILTERS[status]) : hit.rows;
+  if (xlsx) {
+    if (list.length > MAX_EXPORT) throw new HttpError(400, `Có ${list.length.toLocaleString('vi-VN')} dòng, mỗi file tối đa ${MAX_EXPORT.toLocaleString('vi-VN')}. Vui lòng chọn khoảng ngày ngắn hơn hoặc lọc theo đơn vị.`);
+    await attach(list);
+    return sendXlsx(res, `ChiTietChamCong_${from}_${asked}`, [{ sheetName: 'ChiTietChamCong', columns: DETAIL_COLUMNS, rows: list.map(detailView).map(r => ({ ...r, day: vn(r.workDate), blockText: r.block === 'STORE' ? 'Siêu thị' : 'HO', late: r.lateMin, early: r.earlyMin, elsewhere: r.inElse || r.outElse ? 'Có' : '', count: r.punches.length, list: r.punches.map(p => `${p.time} ${p.place}`).join('; ') })) }]);
+  }
+  const pages = Math.max(1, Math.ceil(list.length / DETAIL_PAGE)), page = Math.min(pages, Math.max(1, parseInt(req.query.page, 10) || 1)), storeSet = new Set(stores || []);
+  const rows = await attach(list.slice((page - 1) * DETAIL_PAGE, page * DETAIL_PAGE));
+  res.json({ rows: rows.map(detailView), total: list.length, page, pages, cached: hit.at, summary: hit.summary, companyWide: hit.all, depts: hit.depts.map(d => ({ name: d, block: storeSet.has(d) ? 'STORE' : 'HO' })), places: [...new Set(ctx.places.values())].sort((a, b) => a.localeCompare(b, 'vi')), placesFrom: !hit.firstDay || hit.firstDay > from ? hit.firstDay || 'none' : null });
 }));
 
 // ===== Quy định phép =====

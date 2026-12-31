@@ -78,10 +78,20 @@ async function queryPunches({ from, toExclusive, employeeCodes, storeCodes, anyO
   return { rows, total: count ? result.recordsets[0][0].N : null };
 }
 
+// Mọi lượt chấm của các nhân viên này, cho báo cáo chi tiết. Đông người quá thì lấy cả khoảng ngày rồi lọc ở đây, khỏi vượt số tham số của SQL Server.
+async function listPunches({ from, toExclusive, employeeCodes }) {
+  const wanted = new Set(employeeCodes.map(c => String(c).toUpperCase()));
+  if (!wanted.size) return [];
+  const pool = await getPool(), req = withRange(pool.request(), from, toExclusive), codes = [...wanted];
+  const only = codes.length <= MAX_CODES ? ` AND EmployeeCode IN (${codes.map((c, i) => { req.input(`c${i}`, sql.NVarChar(50), c); return `@c${i}`; }).join(',')})` : '';
+  const rows = (await req.query(`SELECT CONVERT(varchar(19), PunchAt, 120) AS PunchAt, EmployeeCode, StoreCode FROM dbo.AttendancePunches WHERE ${RANGE_SQL}${only}`)).recordset;
+  return rows.map(normalizePunch).filter(r => wanted.has(r.employeeCode));
+}
+
 async function getPunchStats() {
   const pool = await getPool();
   const r = (await pool.request().query('SELECT CONVERT(varchar(10), MIN(PunchAt), 120) AS FirstDay, CONVERT(varchar(10), MAX(PunchAt), 120) AS LastDay FROM dbo.AttendancePunches')).recordset[0];
   return { firstDay: r?.FirstDay || null, lastDay: r?.LastDay || null };
 }
 
-module.exports = { savePunches, listPunchCodes, queryPunches, getPunchStats, MAX_CODES };
+module.exports = { savePunches, listPunchCodes, queryPunches, listPunches, getPunchStats, MAX_CODES };

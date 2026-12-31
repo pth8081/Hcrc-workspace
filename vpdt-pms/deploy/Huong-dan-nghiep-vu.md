@@ -15836,6 +15836,17 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.80 — Báo cáo Chi Tiết Chấm Công
+
+- **Vị trí:** Công & Phép → Báo Cáo → **Chi Tiết Chấm Công**. Mỗi dòng là một nhân viên trong một ngày.
+- **Có gì:** mã NV, họ tên, khối HO hay siêu thị, phòng ban/siêu thị, ca làm; giờ đến, giờ về; **địa điểm chấm công** (đến và về khác nơi thì ghi cả hai); số phút đi muộn, về sớm; tình trạng và kết quả giải trình. Bấm mũi tên ở đầu dòng để xem mọi lượt chấm trong ngày.
+- **Khác nơi làm việc:** nhân viên siêu thị chấm ở điểm khác siêu thị của mình, hoặc nhân viên HO chấm ở siêu thị. Đây là thông tin để kiểm tra, không trừ công. Mã điểm chưa khai tên ở Danh Mục thì hiện mã và không xét.
+- **Lọc:** khoảng ngày (tối đa 62 ngày, có nút Hôm nay, Hôm qua, 7 ngày, Tháng này, Tháng trước), khối, phòng ban/siêu thị, nơi chấm, mã NV hoặc họ tên, tình trạng. Bốn ô số liệu đếm theo bộ lọc, trừ ô tình trạng. **Excel** xuất đúng các dòng đang lọc.
+- **Số phút đi muộn, về sớm** lấy từ Bảng Công, tính theo ca đã phân. Siêu thị chưa phân ca thì có giờ và nơi chấm nhưng không có số phút.
+- **Nơi chấm về** chỉ có từ ngày hệ thống bắt đầu lưu lượt chấm. Giờ do Nhân Sự sửa tay thì không có nơi chấm.
+- **Ai xem:** như các báo cáo khác ở tab này. Nhân Sự và Quản Trị xem toàn công ty; người có quyền Xem Báo Cáo Công & Phép chỉ xem đơn vị mình.
+- **Triển khai:** chỉ cập nhật code và khởi động lại. Không có lệnh SQL, không đổi `.env`, không thêm thư viện.
+
 ## v33.79 — Tạo mã PIN phải có mật khẩu đăng nhập, thông báo nộp bài ghi rõ nhân viên
 
 **Mã PIN cá nhân**
