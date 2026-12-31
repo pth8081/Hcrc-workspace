@@ -118,7 +118,7 @@ async function loadMine(req) {
   if (!me) throw new HttpError(400, 'Không tìm thấy hồ sơ nhân sự liên kết với tài khoản của bạn, vui lòng liên hệ Nhân Sự');
   return { profiles, saved, me };
 }
-async function compOf(me, leaves) { return { credits: overtime.creditsOf(await queryOvertime({ employeeCodes: [me.employeeCode], settlement: 'COMP', allowMissing: true }), overtime.openingOf(await getAllForCollection('leaveBalances'), me.employeeCode)), debits: overtime.debitsOf(leaves.filter(l => l.employeeCode === me.employeeCode)) }; }
+async function compOf(me, leaves) { return { credits: overtime.creditsOf(await queryOvertime({ employeeCodes: [me.employeeCode], settlement: 'COMP', allowMissing: true }), overtime.openingOf(await getAllForCollection('leaveBalances'), me.employeeCode)), debits: overtime.debitsOf(leaves.filter(l => l.employeeCode === me.employeeCode), await getAppDataValue('publicHolidays')) }; }
 router.get('/form', selfOnly, wrap('/form', async (req, res) => {
   const { saved, me } = await loadMine(req), [balances, leaves, rules] = await Promise.all([getAllForCollection('leaveBalances'), getAllForCollection('leaveRequests'), loadRules()]);
   const day = today(), balance = balances.find(b => b.employeeCode === me.employeeCode && b.year === Number(day.slice(0, 4))), comp = await compOf(me, leaves);
@@ -141,9 +141,9 @@ async function previewLeave(req, body, base, extra = []) {
     before = available; after = Math.round((available - v.daysCount) * 1e4) / 1e4;
     text = `${v.unit === 'HOUR' ? `${amount}, trừ` : 'Trừ'} ${comma(v.daysCount)} ngày phép. Còn lại ${comma(available - v.daysCount)} ngày.`;
   } else if (v.leaveType === 'COMP') {
-    const { credits } = await once('comp', () => compOf(me, [])), debits = overtime.debitsOf(allLeaves.filter(l => l.employeeCode === me.employeeCode)), debit = { id: Infinity, day: v.fromDate, until: v.toDate, hours: v.compHours, days: overtime.leaveDays(v) }, now = overtime.compBalance(credits, debits, today());
-    if (overtime.compBalance(credits, [...debits, debit], today()).shortfall > now.shortfall) throw new HttpError(400, `Quỹ nghỉ bù không đủ: cần ${comma(v.compHours)} giờ, còn ${comma(now.left)} giờ`);
-    text = `Trừ ${comma(v.compHours)} giờ nghỉ bù. Còn lại ${comma(overtime.round2(now.left - v.compHours))} giờ.`; sources = overtime.compPlan(credits, debits, debit); before = now.left; after = overtime.round2(now.left - v.compHours);
+    const { credits } = await once('comp', () => compOf(me, [])), debits = overtime.debitsOf(allLeaves.filter(l => l.employeeCode === me.employeeCode), rules.publicHolidays), debit = { id: Infinity, day: v.fromDate, until: v.toDate, hours: v.compHours, days: overtime.leaveDays(v) }, now = overtime.compBalance(credits, debits, today());
+    const later = overtime.compBalance(credits, [...debits, debit], today()); if (later.shortfall > now.shortfall) throw new HttpError(400, `Quỹ nghỉ bù không đủ: cần ${comma(v.compHours)} giờ, còn ${comma(now.left)} giờ`);
+    text = `Trừ ${comma(v.compHours)} giờ nghỉ bù. Còn lại ${comma(later.left)} giờ.`; sources = overtime.compPlan(credits, debits, debit); before = overtime.round2(later.left + v.compHours); after = later.left; // giải trình đầu tháng sau vẫn dùng được giờ hết hạn cuối tháng trước
   } else {
     tone = { COMPANY: 'ok', NONE: 'warn', BHXH: 'info' }[v.pay];
     text = `${amount}, ${{ COMPANY: 'hưởng nguyên lương', NONE: 'không hưởng lương', BHXH: 'BHXH chi trả' }[v.pay]}. Không trừ phép năm.`;
@@ -207,7 +207,7 @@ async function buildReport(req) {
   const [balances, leaves, credits, rules, hoConfig] = await Promise.all([getAllForCollection('leaveBalances'), getAllForCollection('leaveRequests'), queryOvertime({ statuses: ['SETTLED'], settlement: 'COMP', allowMissing: true }), loadRules(), getAppDataValue('attendanceHoConfig')]);
   const balOf = new Map(balances.filter(b => b.year === year).map(b => [b.employeeCode, b])), leavesOf = byPerson(leaves), creditOf = byPerson(credits), quotasOf = byPerson(balances);
   let rows = scope.staff.map(e => {
-    const b = balOf.get(e.code), own = leavesOf.get(e.code) || [], comp = overtime.compBalance(overtime.creditsOf(creditOf.get(e.code) || [], overtime.openingOf(quotasOf.get(e.code), e.code)), overtime.debitsOf(own), today());
+    const b = balOf.get(e.code), own = leavesOf.get(e.code) || [], comp = overtime.compBalance(overtime.creditsOf(creditOf.get(e.code) || [], overtime.openingOf(quotasOf.get(e.code), e.code)), overtime.debitsOf(own, rules.publicHolidays), today());
     return { code: e.code, name: e.name, dept: e.dept, balanceId: b?.id || null, leave: b ? withUpcoming(leave.summarize(b, own, { ...rules, day, today: today() }), own, year) : null, comp: { credited: comp.credited, used: comp.used, left: comp.left, expired: comp.expired, ...comp.buckets } };
   });
   if (STATUS[req.query.status]) rows = rows.filter(STATUS[req.query.status]);
@@ -406,8 +406,8 @@ router.post('/import', manageOnly, wrap('/import', async (req, res) => {
   const profiles = await readPeople(req), skipped = [], done = [], moved = 'số phép vừa có người thay đổi, vui lòng up lại', stamp = await compStamp(), userOf = new Map((profiles || []).map(p => [p.employeeCode, p.username]));
   // Hạ số giờ còn tồn xuống dưới số nhân viên đã đăng ký nghỉ bù thì không ghi.
   const overused = async (code, own, next) => {
-    const [mine, leaves] = await Promise.all([queryOvertime({ employeeCodes: [code], settlement: 'COMP', allowMissing: true }), getAllForCollection('leaveRequests')]);
-    const debits = overtime.debitsOf(leaves.filter(l => l.employeeCode === code)), short = (bs) => overtime.compBalance(overtime.creditsOf(mine, overtime.openingOf(bs, code)), debits, stamp.day).shortfall;
+    const [mine, leaves, holidays] = await Promise.all([queryOvertime({ employeeCodes: [code], settlement: 'COMP', allowMissing: true }), getAllForCollection('leaveRequests'), getAppDataValue('publicHolidays')]);
+    const debits = overtime.debitsOf(leaves.filter(l => l.employeeCode === code), holidays), short = (bs) => overtime.compBalance(overtime.creditsOf(mine, overtime.openingOf(bs, code)), debits, stamp.day).shortfall;
     return short([...own.filter(b => b.year !== year), next]) > short(own);
   };
   for (const it of list) {

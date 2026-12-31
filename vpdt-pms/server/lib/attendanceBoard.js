@@ -33,6 +33,20 @@ function backdateError(fromDate, today, fromExplain, hoConfig) {
   if (!fromExplain) return 'Ngày nghỉ đã qua nên không làm đơn được. Vui lòng chọn lý do nghỉ ở Bảng Công & Giải Trình, giải trình được duyệt là hợp lệ';
   return canExplain(fromDate, today, hoConfig) ? '' : `Đã quá hạn giải trình ngày ${vnDay(fromDate)} (hết ngày ${vnDay(explainUntil(fromDate, hoConfig))}). Vui lòng liên hệ Nhân Sự`;
 }
+// Phần còn phải giải trình: đơn nghỉ theo giờ đang chờ lo một phần thì chỉ còn phần kia.
+const flagsNow = (row) => row.openFlags || row.flags;
+// Ngày đã qua mà bảng công không kết luận được (chưa có dữ liệu máy chấm, siêu thị chưa xếp ca): không đòi giải trình, nhưng nhân viên tự khai nghỉ được vì không làm đơn lùi ngày nữa.
+const OFF_OPEN = ['Chưa có dữ liệu chấm công', 'Không có ca', 'Chưa có giờ chấm công'];
+const offOpen = (row, today, hoConfig) => !row.flags.length && !row.in && !row.out && !row.explain && OFF_OPEN.includes(row.statusText) && row.workDate < today && canExplain(row.workDate, today, hoConfig);
+// Một ngày có được chọn loại nghỉ trong giải trình không (v33.91). → câu báo lỗi, rỗng nếu được. Có giải trình đang chờ hoặc đã duyệt thì không, để một ngày không vừa tính công vừa trừ phép.
+function leaveDayError(row, today, hoConfig) {
+  const day = `Ngày ${vnDay(row.workDate)}`;
+  if (row.workDate >= today) return `${day} chưa qua, vui lòng dùng nút Đăng Ký Nghỉ`;
+  if (row.blank && ['Ngày nghỉ', 'Nghỉ lễ'].includes(row.statusText)) return '';
+  if (row.explain?.status === 'PENDING') return `${day} đang có giải trình chờ duyệt`;
+  if (row.absence) return `${day} Nhân Sự đã quyết định`;
+  return row.result === 'NEED' || (row.editable && row.flags.length) || offOpen(row, today, hoConfig) ? '' : row.result === 'EXPIRED' ? `${day} đã quá hạn giải trình` : `${day} không còn cần giải trình, vui lòng Làm Mới`;
+}
 // Ngày công sớm nhất còn giải trình được.
 function explainFrom(today, hoConfig) { const [y, m] = today.split('-').map(Number), prev = attendance.localDateStr(new Date(y, m - 2, 1)); return canExplain(attendance.localDateStr(new Date(y, m - 1, 0)), today, hoConfig) ? prev : `${today.slice(0, 7)}-01`; }
 // Đơn vị để xét máy chấm công có gửi dữ liệu không: từng siêu thị; khối văn phòng tính chung.
@@ -54,7 +68,8 @@ function buildBoardRow({ emp, workDate, rec, shift, leaves, ctx }) {
   };
   // Đăng ký trước đi muộn, về sớm đã duyệt (lib/attendance.js buildPlan).
   const planned = attendance.approvedPlans(row.explain, shift), planMin = (t) => (t ? attendance.explainMinutes(t, shift) : null), planIn = planMin(planned.in), planOut = planMin(planned.out);
-  const leaveText = approvedLeave ? `Tự động: đơn ${boardLabel(approvedLeave).toLowerCase()} ${approvedLeave.fromDate === approvedLeave.toDate ? '' : `${vnDay(approvedLeave.fromDate)} – `}${vnDay(approvedLeave.toDate)}, đã duyệt` : '';
+  // Phần nghỉ chọn trong giải trình (source EXPLAIN): nhân viên không làm đơn nên ghi là giải trình.
+  const leaveText = approvedLeave ? `${approvedLeave.source === 'EXPLAIN' ? 'Giải trình' : 'Tự động: đơn'} ${boardLabel(approvedLeave).toLowerCase()} ${approvedLeave.fromDate === approvedLeave.toDate ? '' : `${vnDay(approvedLeave.fromDate)} – `}${vnDay(approvedLeave.toDate)}, đã duyệt` : '';
   // Các khoảng nghỉ theo giờ nối nhau: từ mấy giờ thật sự phải có mặt, tới mấy giờ được về. Nghỉ hết buổi sáng thì tính sang đầu giờ chiều.
   const night = shift && shift.endMin >= 1440, leaveMin = (t) => { const m = attendance.timeStrToMinutes(t); return night && m < shift.startMin ? m + 1440 : m === 1439 ? 1440 : m; }; // ca tan 00:00: đơn chỉ nhập được tới 23:59
   const blocks = shift && hourly.length ? attendance.workBlocks(shift, ctx.hoConfig, emp.workModel) : [];
@@ -65,8 +80,8 @@ function buildBoardRow({ emp, workDate, rec, shift, leaves, ctx }) {
   const dueOut = (m) => { let t = m; for (let i = 0; i <= off.length; i++) { for (const [a, b] of off) if (b >= t && a < t) t = a; if (gap && t < m && t > gap[0] && t <= gap[1]) t = gap[0]; } return t; };
   // Gợi ý khoảng nghỉ thay cho phần đi muộn, về sớm: nấc 30 phút, ít nhất 1 giờ làm việc (lib/attendance.js partDayLeave).
   const allBlocks = shift ? attendance.workBlocks(shift, ctx.hoConfig, emp.workModel) : [], workMin = (a, b) => allBlocks.reduce((s, [x, y]) => s + Math.max(0, Math.min(y, b) - Math.max(x, a)), 0);
-  const suggest = (key, from, to) => { if (row.leaveSlots?.[key]) return; if (key === 'LATE') { const end = to; to = from; do to += 30; while ((to < end || workMin(from, to) < 60) && to < shift.endMin); } else { const start = from; from = to; do from -= 30; while ((from > start || workMin(from, to) < 60) && from > shift.startMin); } (row.leaveSlots ||= {})[key] = [attendance.clockOf(from), attendance.clockOf(to)]; };
-  const hourText = `Tự động: đơn nghỉ theo giờ đã duyệt${hourly[0]?.typeLabel ? ` (${[...new Set(hourly.map(boardLabel))].join(', ')})` : ''}`;
+  const suggest = (key, from, to) => { if (row.leaveSlots?.[key]) return; if (key === 'LATE') { const end = to; to = from; do to += 30; while ((to < end || workMin(from, to) < 60) && to < shift.endMin); } else { const start = from; from = to; do from -= 30; while ((from > start || workMin(from, to) < 60) && from > shift.startMin); } (row.leaveSlots ||= {})[key] = [attendance.clockOf(from), attendance.clockOf(to)]; if (workMin(from, to) >= workMin(shift.startMin, shift.endMin)) row.leaveSlots.full = key; }; // full: gần như không làm, nghỉ theo giờ không được thì tính cả ngày
+  const hourText = `${hourly.length && hourly.every(l => l.source === 'EXPLAIN') ? 'Giải trình' : 'Tự động: đơn'} nghỉ theo giờ đã duyệt${hourly[0]?.typeLabel ? ` (${[...new Set(hourly.map(boardLabel))].join(', ')})` : ''}`;
   const parts = attendance.dayParts(rec || { workDate }, shift), split = parts.length === 2;
   const empty = parts.every(p => p.in === null && p.out === null);
   const clock = (m) => { const x = ((m % 1440) + 1440) % 1440; return `${String(Math.floor(x / 60)).padStart(2, '0')}:${String(x % 60).padStart(2, '0')}`; };
@@ -145,13 +160,13 @@ function buildBoardRow({ emp, workDate, rec, shift, leaves, ctx }) {
   if (row.flags.length) {
     if (attendance.explainCovers(row.explain, row.flags, row.over)) row.result = 'DONE';
     else if (st === 'PENDING') row.result = 'PENDING';
-    else if (pendingLeave && row.flags.includes('ABSENT')) { row.result = 'PENDING'; row.autoText = 'Đơn nghỉ phép đang chờ duyệt'; }
+    else if (leaves.some(l => l.status === 'PENDING' && !attendance.isHourlyLeave(l)) || (pendingLeave && row.flags.includes('ABSENT'))) { row.result = 'PENDING'; row.autoText = (pendingLeave.source === 'EXPLAIN' ? 'Giải trình đang chờ duyệt' : 'Đơn nghỉ phép đang chờ duyệt'); }
     else row.result = !row.absence && canExplain(workDate, ctx.today, ctx.hoConfig) ? 'NEED' : 'EXPIRED'; // Nhân Sự đã quyết định ngày vắng thì không đòi giải trình nữa
     // Đơn nghỉ theo giờ đang chờ duyệt: thử coi như đã duyệt, hết vấn đề thì không đòi giải trình nữa; còn một phần thì chỉ đòi phần đó (openFlags).
     const waits = ctx.probe ? [] : leaves.filter(l => l.status === 'PENDING' && attendance.isHourlyLeave(l));
     if (waits.length && row.result === 'NEED') {
       const sim = buildBoardRow({ emp, workDate, rec, shift, leaves: leaves.map(l => (waits.includes(l) ? { ...l, status: 'APPROVED' } : l)), ctx: { ...ctx, probe: true } });
-      if (!sim || !sim.flags.length || sim.result === 'DONE') { row.result = 'PENDING'; row.autoText = 'Đơn nghỉ theo giờ đang chờ duyệt'; } else { row.openFlags = sim.flags; row.leaveSlots = sim.leaveSlots; }
+      if (!sim || !sim.flags.length || sim.result === 'DONE') { row.result = 'PENDING'; row.autoText = waits.every(l => l.source === 'EXPLAIN') ? 'Giải trình đang chờ duyệt' : 'Đơn nghỉ theo giờ đang chờ duyệt'; } else { row.openFlags = sim.flags; row.leaveSlots = sim.leaveSlots; }
     }
   } else if (st === 'APPROVED') row.result = 'DONE';
   else if (st === 'PENDING' && (row.autoText || row.explain.plan)) row.result = 'PENDING';
@@ -209,4 +224,4 @@ function summarizeBoard(rows) {
 const draftStale = (draft, flags) => Array.isArray(draft?.flags) && !['FORGOT', 'BUSINESS'].includes(draft.type) && flags.some(f => !draft.flags.includes(f));
 // Lúc điền ngày này cần giải trình, nay hết (ví dụ đơn nghỉ đã duyệt): phần đã điền bỏ đi.
 const draftObsolete = (draft, flags) => !!draft?.flags?.length && !flags.length;
-module.exports = { backdateError, draftStale, draftObsolete, EXPLAIN_TYPES, RESULT_LABELS, DEFAULT_EXPLAIN_DAYS, explainDays, explainUntil, canExplain, explainFrom, daysBetween, unitOf, buildBoard, buildBoardRow, summarizeBoard };
+module.exports = { flagsNow, offOpen, leaveDayError, backdateError, draftStale, draftObsolete, EXPLAIN_TYPES, RESULT_LABELS, DEFAULT_EXPLAIN_DAYS, explainDays, explainUntil, canExplain, explainFrom, daysBetween, unitOf, buildBoard, buildBoardRow, summarizeBoard };

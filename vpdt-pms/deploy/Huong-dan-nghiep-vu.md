@@ -15840,6 +15840,9 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 - **Giải trình thay đơn nghỉ**: ngày đi muộn, về sớm mà chưa đăng ký trước thì ở cột Lý Do chọn được Phép năm, Nghỉ bù, Không lương và các loại nghỉ cho nghỉ theo giờ. Ngày vắng vẫn chọn được loại nghỉ cả ngày như trước. Giải trình được duyệt là hợp lệ, nhân viên không phải làm đơn nghỉ.
 - **Không làm đơn nghỉ lùi ngày**: form Đăng Ký Nghỉ chỉ nhận từ hôm nay trở đi. Ngày đã qua thì chọn lý do nghỉ ở Bảng Công & Giải Trình, trong hạn giải trình của tháng. Quá hạn thì báo Nhân Sự.
+  - Ngày đã qua chưa có dữ liệu máy chấm công, hoặc siêu thị chưa xếp ca: ngày đó có nút **🌴 Khai Nghỉ**.
+  - Loại không cho nghỉ theo giờ (ốm, con ốm) ở ngày đi muộn, về sớm: chọn nghỉ nửa ngày, buổi sáng hoặc chiều.
+- **Một ngày không vừa tính công vừa trừ phép**: ngày đang có giải trình chờ duyệt hoặc đã duyệt thì không nhận phần nghỉ, và ngược lại. Kỳ lương đã chốt thì không gửi được; kỳ đã duyệt thì không gửi được loại nghỉ làm đổi lương.
 - **Màn hình cũ giữ nguyên, thêm hai cột**:
   - **Nghỉ Từ – Đến**: điền sẵn theo giờ máy chấm, làm tròn 30 phút, ít nhất 1 giờ làm việc, sửa được. Ngày vừa đi muộn vừa về sớm có hai khoảng. Vắng nhiều ngày liền thì điền ngày đầu rồi chọn "Đến hết" ngày nào.
   - **Số Giờ Nghỉ**: số giờ, tính ra ngày, trừ vào phép năm hay quỹ nghỉ bù. Thiếu phép hoặc thiếu giờ nghỉ bù báo ngay ở dòng đó. Dưới bảng có tổng cả tháng và số còn lại.

@@ -280,12 +280,13 @@ const COMP_LEAVES = new Set(['COMP', 'COMP_HOURLY']);
 const openingOf = (balances, code) => (balances || []).filter(b => b.employeeCode === code && b.compOpening?.hours > 0).map(b => ({ id: `ton-${b.year}`, day: b.compOpening.day, hours: b.compOpening.hours, expiresOn: b.compOpening.expiresOn || null }));
 const creditsOf = (requests, opening = []) => [...opening, ...requests.filter(r => r.status === 'SETTLED' && ['COMP', 'SPLIT'].includes(r.settlement) && r.compHours > 0).map(r => ({ id: r.id, workDate: r.workDate, category: categoryOf(r), day: r.settledDay, hours: r.compHours, expiresOn: r.compExpiresOn || null }))];
 // Giờ nghỉ bù của một đơn chia đều theo từng ngày phải làm: đơn vắt qua cuối tháng vẫn dùng được phần hết hạn cuối tháng đó cho các ngày trong hạn.
-function leaveDays(l) {
+// Đơn trước v33.91 không lưu holidayDays thì tính theo danh mục ngày lễ (publicHolidays).
+function leaveDays(l, publicHolidays) {
   const to = l.toDate || l.fromDate, sat = new Map((l.saturdayDays || []).map((d, i) => [d, Number(l.saturdayCredits?.[i]) || 1])), out = [];
-  for (const day of attendance.listDatesInRange(l.fromDate, to)) { const dow = new Date(`${day}T00:00:00`).getDay(), weekend = dow === 0 || dow === 6; if ((weekend ? sat.has(day) : !(l.offDays || []).includes(day)) && !(l.holidayDays || []).includes(day) && !(l.keptDays || []).includes(day)) out.push([day, weekend ? sat.get(day) : 1]); }
+  for (const day of attendance.listDatesInRange(l.fromDate, to)) { const dow = new Date(`${day}T00:00:00`).getDay(), weekend = dow === 0 || dow === 6; if ((weekend ? sat.has(day) : !(l.offDays || []).includes(day)) && !(l.holidayDays ? l.holidayDays.includes(day) : l.holidayDays === undefined && attendance.isHolidayDate(day, publicHolidays)) && !(l.keptDays || []).includes(day)) out.push([day, weekend ? sat.get(day) : 1]); }
   return out;
 }
-const debitsOf = (leaves) => leaves.filter(l => COMP_LEAVES.has(l.leaveType) && ['PENDING', 'APPROVED'].includes(l.status)).map(l => ({ id: l.id, day: l.fromDate, until: l.toDate || l.fromDate, hours: l.compHours || 0, status: l.status, days: leaveDays(l) }));
+const debitsOf = (leaves, publicHolidays) => leaves.filter(l => COMP_LEAVES.has(l.leaveType) && ['PENDING', 'APPROVED'].includes(l.status)).map(l => ({ id: l.id, day: l.fromDate, until: l.toDate || l.fromDate, hours: l.compHours || 0, status: l.status, days: leaveDays(l, publicHolidays) }));
 // Trừ đơn nghỉ theo thứ tự ngày, dùng phần sắp hết hạn trước. shortfall > 0: quỹ không đủ.
 function allocate(credits, debits) {
   const pools = credits.map(c => ({ ...c, left: c.hours, takes: [] })).sort((a, b) => (a.expiresOn || '9999').localeCompare(b.expiresOn || '9999'));
