@@ -69,8 +69,24 @@ const no = async (p, re) => { const r = await p; eq(r.status, 409, JSON.stringif
     world(); await start(); good(await send([2, 2], 1)); col.trainingClasses[0].testId = 2; await start(); good(await send([1, 1], 2)); eq([sub().testId, sub().attempts[0].testId], [2, 1]); const src = require('fs').readFileSync(require.resolve('../routes/records'), 'utf8'); assert(src.includes('(s.attempts || []).some(a => a.testId === itemId)'));
   });
   await test('Dữ liệu gửi xuống màn hình không kèm câu trả lời các lần trước; giữ câu trả lời 10 lần gần nhất', async () => {
-    const { filterTrainingTestSubmissionsForUser: f } = require('../lib/recordViewScope'), ra = require('../lib/recordActions'); let s = { id: 1, username: 'nv', classId: 1, percentage: 1, answers: [1] }; for (let i = 0; i < 12; i++) s = ra.nextTrainingAttempt(s, { username: 'nv', classId: 1, percentage: i, answers: [i] }, { result: 'FAILED' });
-    eq([s.attempt, s.attempts.length, s.attempts.filter(a => a.answers).length, s.attempts[0].no], [13, 12, 10, 1]); for (const u of [U('nv'), U('gv', { trainingManage: true })]) { const x = f([s], u, { trainingClasses: [] })[0]; eq([x.attempts.length, x.attempts.some(a => a.answers), x.answers], [12, false, [11]]); } assert(s.attempts[11].answers); eq(f([s], U('la'), { trainingClasses: [] }), []);
+    const { filterTrainingTestSubmissionsForUser: f } = require('../lib/recordViewScope'), ra = require('../lib/recordActions'); let s = { id: 1, username: 'nv', classId: 1, percentage: 1, answers: [1] }; for (let i = 0; i < 12; i++) s = ra.nextTrainingAttempt(s, { username: 'nv', classId: 1, percentage: i, answers: [{ questionId: i, isCorrect: true }] }, { result: 'FAILED' });
+    eq([s.attempt, s.attempts.length, s.attempts.filter(a => a.answers).length, s.attempts[0].no], [13, 12, 10, 1]); for (const u of [U('nv'), U('gv', { trainingManage: true })]) { const x = f([s], u, { trainingClasses: [] })[0]; eq([x.attempts.length, x.attempts.some(a => a.answers), x.answers[0].questionId], [12, false, 11]); } assert(s.attempts[11].answers); eq(f([s], U('la'), { trainingClasses: [] }), []);
+  });
+  await test('Học viên không nhận được câu nào đúng, câu nào sai; người quản lý lớp vẫn thấy', async () => {
+    const { filterTrainingTestSubmissionsForUser: f } = require('../lib/recordViewScope'); world(); await start(); let r = good(await send([1, 2], 1)); assert(!JSON.stringify(r).includes('isCorrect')); await start(); r = good(await send([1, 2], 2)); assert(!JSON.stringify(r).includes('isCorrect')); assert(!r.submission.attempts[0].answers);
+    assert(sub().answers.every(a => 'isCorrect' in a)); assert(!JSON.stringify(f(col.trainingTestSubmissions, U('nv'), { trainingClasses: [] })).includes('isCorrect')); assert(JSON.stringify(f(col.trainingTestSubmissions, U('gv', { trainingManage: true }), { trainingClasses: [] })).includes('isCorrect'));
+  });
+  await test('Lỗi giữa lúc ghi bài và ghi đăng ký: mở lại là ghi bù đúng kết quả, không mất bài đạt', async () => {
+    const broken = async (p) => { fail = (k) => k === 'trainingRegistrations'; try { eq((await p()).status, 500); } finally { fail = null; } };
+    world(); await start(); await broken(() => send([1, 1], 1)); eq(reg().result, 'REGISTERED'); good(await start()); eq([reg().result, reg().score, reg().resultAttempt], ['PASSED', 100, 1]);
+    world(); await start(); good(await send([2, 2], 1)); await start(); await broken(() => send([1, 1], 2)); eq(reg().result, 'FAILED'); await no(send([1, 1], 3), /đã đạt/); eq([reg().result, reg().score], ['PASSED', 100]);
+    world({}, [Q(1), Q(2), ESSAY]); const es = [{ questionId: 9, essayText: 'x' }], grade = (p) => api('gv', 'POST', `/records/trainingClasses/1/submissions/${sub().id}/grade-essay`, { essayGrades: [{ questionId: 9, pointsAwarded: p }] });
+    await start(); good(await send([1, 1], 1, es)); good(await grade(0)); await start(); await broken(() => send([1, 1], 2, es)); eq(reg().result, 'FAILED'); good(await grade(2)); eq([reg().result, reg().score, reg().resultAttempt], ['PASSED', 100, 2]);
+    world(); await start(); tick(60); good(await send([1, 1], 1)); good(await api('gv', 'POST', '/records/trainingRegistrations/1/review-time', { accept: false, reason: 'x' })); good(await start()); eq(reg().result, 'FAILED', 'quyết định không công nhận không bị ghi đè');
+  });
+  await test('Một lần không ghi được giờ, hoặc bài cũ không có giờ: lần sau không bị báo quá giờ oan', async () => {
+    world(); await start(); tick(1); good(await send([2, 2], 1)); tick(5); good(await send([2, 2], 2)); eq(reg().timeFlag.kind, 'NO_START'); tick(60 * 48); good(await start()); tick(2); good(await send([1, 1], 3)); eq([reg().result, reg().timeFlag], ['PASSED', null]);
+    world(); Object.assign(reg(), { result: 'FAILED', score: 50, testStartedAt: new Date(now - 864e5).toISOString() }); col.trainingTestSubmissions = [{ id: 5, testId: 1, classId: 1, username: 'nv', percentage: 50, passed: false, gradingStatus: 'COMPLETE', answers: [] }]; good(await start()); tick(2); good(await send([1, 1], 2)); eq([reg().result, reg().timeFlag], ['PASSED', null]);
   });
   server.close(); console.log(`==== ${ok} passed, ${bad} failed ====`); process.exit(bad ? 1 : 0);
 })();

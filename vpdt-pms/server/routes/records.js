@@ -2554,8 +2554,9 @@ router.post('/trainingClasses/:id/start-test', async (req, res) => {
     if (!reg) throw new HttpError(403, 'Bạn chưa đăng ký lớp học này nên không thể làm bài test');
 
     const last = (await getAllForCollection('trainingTestSubmissions')).find(s => s.classId === classId && s.username === freshUser.username);
+    // Bài đã nộp mà kết quả chưa vào đăng ký thì ghi bù, không tính là bắt đầu lần mới.
     const result = await withLockedRecordForCollection('trainingRegistrations', reg.id, (item) =>
-      recordActions.startTrainingTestAttempt(freshUser, item, last));
+      (last?.gradingStatus !== 'PENDING_ESSAY_GRADING' && recordActions.resultBehind(item, last) ? recordActions.applySubmissionResult(item, last) : recordActions.startTrainingTestAttempt(freshUser, item, last)));
     res.json({ ok: true, item: result, employeeCode: await trainingEmployeeCode(freshUser.username) });
   } catch (err) {
     handleError(res, `trainingClasses/${req.params.id}/start-test`, err);
@@ -2596,8 +2597,9 @@ router.post('/trainingClasses/:id/submit-test', async (req, res) => {
       const existing = existingSubs.find(s => s.classId === classId && s.username === freshUser.username);
 
       const regs = await getAllForCollection('trainingRegistrations');
-      const reg = regs.find(r => r.classId === classId && r.creator === freshUser.username && r.result !== 'CANCELLED');
+      let reg = regs.find(r => r.classId === classId && r.creator === freshUser.username && r.result !== 'CANCELLED');
       if (!reg) throw new HttpError(403, 'Bạn chưa đăng ký lớp học này nên không thể làm bài test');
+      if (existing && existing.gradingStatus !== 'PENDING_ESSAY_GRADING' && recordActions.resultBehind(reg, existing)) reg = await withLockedRecordForCollection('trainingRegistrations', reg.id, (item) => recordActions.applySubmissionResult(item, existing));
       // Làm lại (v33.88). attempt: lần thứ mấy theo màn hình; lệch nghĩa là bấm Nộp hai lần hoặc mở ở hai nơi, không được tính thành một lần làm nữa.
       if (existing) {
         const why = recordActions.trainingRetakeBlock(existing, reg); if (why) throw new HttpError(409, why);
@@ -2672,16 +2674,9 @@ router.post('/trainingClasses/:id/submit-test', async (req, res) => {
       // (gradingStatus 'COMPLETE', hành vi giữ NGUYÊN 100% như trước tính năng này). Có câu Nghị Luận thì
       // đăng ký (reg) GIỮ NGUYÊN 'REGISTERED' — chưa có kết quả — cho tới khi chấm tay xong (xem route
       // .../submissions/:id/grade-essay bên dưới, gọi applyAutoGradedTestResult() lúc đó).
-      const timeFlag = recordActions.trainingTimeFlag(timing);
-      const updatedReg = graded.gradingStatus === 'COMPLETE' || timeFlag || existing
-        ? await withLockedRecordForCollection('trainingRegistrations', reg.id, (item) => {
-            if (existing) recordActions.reopenForRetake(item);
-            if (timeFlag) item.timeFlag = timeFlag;
-            return graded.gradingStatus === 'COMPLETE' ? recordActions.applyAutoGradedTestResult(item, graded) : item;
-          })
-        : reg;
+      const updatedReg = await withLockedRecordForCollection('trainingRegistrations', reg.id, (item) => recordActions.applySubmissionResult(item, insertedSubmission));
 
-      return { submission: insertedSubmission, registration: updatedReg };
+      return { submission: recordActions.ownSubmissionView(insertedSubmission), registration: updatedReg };
     });
     res.json({ ok: true, ...result, employeeCode: await trainingEmployeeCode(result.submission.username) });
   } catch (err) {
@@ -2724,10 +2719,11 @@ router.post('/trainingClasses/:classId/submissions/:submissionId/grade-essay', a
         // Không còn đăng ký thì không lưu điểm (v33.75): bài vẫn chờ chấm, học viên được thêm lại thì chấm tiếp được.
         reg = regs.find(r => r.classId === classId && r.creator === sub.username && r.result !== 'CANCELLED');
         if (!reg) throw new HttpError(409, 'Học viên này không còn trong lớp nên chưa chấm được. Nếu cần chấm, hãy thêm lại học viên vào lớp trước.');
+        if (!recordActions.resultBehind(reg, sub)) throw new HttpError(409, 'Học viên này đã có kết quả từ trước nên không chấm nữa');
         return graded;
       });
       const updatedReg = await withLockedRecordForCollection('trainingRegistrations', reg.id, (item) =>
-        recordActions.applyAutoGradedTestResult(item, updatedSubmission, { gradedByEssay: { username: freshUser.username, name: freshUser.name } }));
+        recordActions.applySubmissionResult(item, updatedSubmission, { gradedByEssay: { username: freshUser.username, name: freshUser.name } }));
 
       return { submission: updatedSubmission, registration: updatedReg };
     });

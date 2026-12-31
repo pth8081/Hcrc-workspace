@@ -3416,6 +3416,7 @@ function renderTrainingMyRegs() {
     // khi gradingStatus 'COMPLETE') — mySubmission/pendingEssay ở đây là lớp phủ hiển thị RIÊNG cho đúng
     // tình huống này, KHÔNG đụng gì tới getTrainingRegDisplayStatus()/testHTML gốc khi không rơi vào đây.
     const mySubmission = cls ? (DB.trainingTestSubmissions || []).find(s => s.classId === cls.id && s.username === currentUser.username) : null;
+    fixTrainingResult(r, mySubmission);
     const pendingEssay = !!(mySubmission && mySubmission.gradingStatus === 'PENDING_ESSAY_GRADING' && r.result === 'REGISTERED');
     // Đợt 3: badge dùng lớp phủ Chờ/Đang học/Hoàn thành (getTrainingRegDisplayStatus()) thay cho suy
     // trực tiếp từ result — KHÔNG đổi ý nghĩa result gốc, chỉ đổi CÁCH HIỂN THỊ (xem baseline).
@@ -3454,7 +3455,7 @@ function renderTrainingMyRegs() {
         // Đợt 10 — đã nộp bài rồi (bài test có câu Nghị Luận) nhưng reg.result CHƯA chuyển PASSED/FAILED
         // (chờ chấm tay, xem pendingEssay ở trên) — KHÔNG được hiện lại nút "Vào Làm Bài Test" (server dù
         // sao cũng chặn nộp lần 2, nhưng để nút đó hiện ra là gây hiểu lầm đã có thể làm lại).
-        testHTML += `<div class="text-xs text-amber-600 mt-1">⏳ Đã nộp bài — kết quả sẽ có sau khi giảng viên chấm xong phần nghị luận</div>`;
+        testHTML += `<div class="text-xs text-amber-600 mt-1">⏳ Đã nộp bài — ${pendingEssay ? 'kết quả sẽ có sau khi giảng viên chấm xong phần nghị luận' : 'đang cập nhật kết quả'}</div>`;
       } else if (cls.mode === 'OFFLINE') {
         testHTML += `<button data-op="openTrainingJoinClassModal" data-arg0="${r.id}" class="bg-sky-600 text-white px-2 py-1 rounded text-xs font-bold hover:bg-sky-700 mt-1 mr-1">📍 ${done ? 'Xem Lại Buổi Học' : 'Vào Lớp Học'}</button>`;
         if (!done && cls.testId != null) {
@@ -3704,6 +3705,13 @@ const trainingAttemptNo = (s) => (s ? s.attempt || (s.attempts || []).length + 1
 const myTrainingSubmission = (classId) => (DB.trainingTestSubmissions || []).find(s => s.classId === classId && s.username === currentUser.username);
 function canRetakeTraining(cls, reg) { const s = cls && myTrainingSubmission(cls.id); return !!(s && cls.testId != null && reg?.result === 'FAILED' && s.gradingStatus !== 'PENDING_ESSAY_GRADING'); }
 const retakeTrainingBtn = (cls, reg) => (canRetakeTraining(cls, reg) ? `<button data-op="askTakeTest" data-arg0="${cls.id}" class="bg-purple-700 text-white px-3 py-1.5 rounded text-xs font-bold hover:bg-purple-800 mt-1 whitespace-nowrap">📝 Làm Lại Bài Test</button>` : '');
+// Bài đã chấm mà đăng ký chưa có kết quả đó (mất kết nối giữa chừng): nhờ máy chủ ghi bù, mỗi bài hỏi một lần.
+const trainingFixAsked = new Set();
+function fixTrainingResult(reg, sub) {
+  const no = trainingAttemptNo(sub), key = `${sub?.id}:${no}`;
+  if (!sub || sub.gradingStatus === 'PENDING_ESSAY_GRADING' || (reg.result === 'REGISTERED' ? 0 : reg.resultAttempt ?? 1) >= no || trainingFixAsked.has(key)) return;
+  trainingFixAsked.add(key); callRecordAction('trainingClasses', reg.classId, 'start-test', {}).then(({ item }) => { const i = DB.trainingRegistrations.findIndex(r => r.id === item?.id); if (i !== -1) { DB.trainingRegistrations[i] = item; renderTrainingMyRegs(); } }).catch(err => console.warn('Chưa ghi bù được kết quả bài test:', err.message));
+}
 // Điểm từng lần, cho người quản lý lớp và học viên. Trống khi mới làm một lần.
 function trainingAttemptsText(classId, username) {
   const s = (DB.trainingTestSubmissions || []).find(x => x.classId === classId && x.username === username); if (!s?.attempts?.length) return '';

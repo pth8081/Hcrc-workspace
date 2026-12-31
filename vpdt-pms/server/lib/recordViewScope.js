@@ -390,8 +390,8 @@ function sanitizeTrainingTestsForUser(tests, user) {
 function filterTrainingTestSubmissionsForUser(submissions, user, appData) {
   // 11/2026: xem ghi chú ở sanitizeTrainingTestsForUser() phía trên — vẫn giữ `user?.perms?.admin`
   // riêng cho quyền XEM dù canManageTraining() đã bỏ bypass admin cho hành vi quyết định.
-  // Các lần làm trước (v33.88): chỉ gửi điểm và giờ, câu trả lời để ở máy chủ cho nhẹ.
-  const light = (s) => (s.attempts?.length ? { ...s, attempts: s.attempts.map(({ answers, ...a }) => a) } : s);
+  // Các lần làm trước (v33.88): chỉ gửi điểm và giờ, câu trả lời để ở máy chủ cho nhẹ. Bài của chính mình không kèm câu đúng, câu sai.
+  const light = (s) => (s.username === user.username ? require('./recordActions').ownSubmissionView(s) : s.attempts?.length ? { ...s, attempts: s.attempts.map(({ answers, ...a }) => a) } : s);
   if (user?.perms?.admin || canManageTraining(user)) return (submissions || []).map(light);
   const classes = appData?.trainingClasses || [];
   return (submissions || []).filter(s => s.username === user.username
