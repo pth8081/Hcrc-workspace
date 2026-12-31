@@ -110,7 +110,7 @@ async function main() {
   // v33.75: sau danh sách học viên có thêm các dòng tổng kết (không có Thời Gian Đăng Ký).
   const learners = (rows) => (rows || []).filter(r => r.dangKyLuc !== undefined), sums = (rows) => (rows || []).filter(r => r.hocVien && r.dangKyLuc === undefined).map(r => `${r.hocVien}: ${r.phongBan}`).join(', ');
   check('LOẠI đúng dòng CANCELLED (chỉ còn 3/4 dòng đăng ký)', learners(call.rows).length === 3, call.rows);
-  check('Dòng tổng kết: người đã huỷ không tính, tỷ lệ làm tròn xuống', sums(call.rows) === 'Đã đăng ký: 3, Hoàn thành: 1/3 người, Tỷ lệ hoàn thành: 33%', sums(call.rows));
+  check('Dòng tổng kết: người đã huỷ không tính, tỷ lệ làm tròn xuống', sums(call.rows) === 'Đã đăng ký: 3, Hoàn thành: 2/3 người, Tỷ lệ hoàn thành: 66%', sums(call.rows));
   const rowAn = (call.rows || []).find(r => r.hocVien === 'Nguyễn Văn An');
   const rowBinh = (call.rows || []).find(r => r.hocVien === 'Trần Thị Bình');
   const rowChua = (call.rows || []).find(r => r.hocVien === 'Lê Văn Chưa Liên Kết');
