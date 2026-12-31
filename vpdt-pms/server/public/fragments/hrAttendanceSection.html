@@ -588,6 +588,13 @@
             <div class="overflow-x-auto"><table class="w-full"><thead><tr class="border-b bg-gray-50"><th class="p-2 text-left">Loại Phiếu</th><th class="p-2 text-left">Phần Quản Lý (một hoặc nhiều bước)</th><th class="p-2 text-left">Bước Cuối: Nhân Sự</th></tr></thead><tbody id="hacFlowSteps"></tbody></table></div>
             <label class="flex items-center gap-2 font-semibold text-gray-700"><input type="checkbox" id="hacFlowSubstitute" class="w-4 h-4"> Nhân Sự được duyệt thay khi quản lý vắng (duyệt thay từng bước đang chờ)</label>
           </form>
+          <div data-flow-tab="LONG" class="space-y-4 hidden">
+            <form data-op-submit="saveHacFlowLong" class="flex flex-wrap items-center gap-2"><label for="hacFlowLongDays" class="font-semibold text-gray-700">Đơn nghỉ trên</label><input type="number" id="hacFlowLongDays" min="1" max="60" step="1" required class="w-20 border p-1.5 rounded bg-white"><span class="font-semibold text-gray-700">ngày thì thêm cấp duyệt</span><button type="submit" data-flow-edit class="bg-teal-600 text-white px-4 py-1.5 rounded font-bold hover:bg-teal-700">💾 Lưu</button></form>
+            <p class="text-gray-700">Đơn từ <span class="hacFlowLongN"></span> ngày trở xuống theo quy trình thường. Đơn trên <span class="hacFlowLongN"></span> ngày đi hết quy trình thường, rồi qua cấp duyệt thêm dưới đây, cuối cùng mới tới Nhân Sự. Số ngày là số ngày làm việc bị trừ. Phòng hoặc siêu thị có dòng riêng thì theo dòng riêng.</p>
+            <div id="hacFlowLongNote"></div>
+            <div class="flex flex-wrap items-center justify-between gap-2"><h3 class="font-bold text-sm text-gray-800">📅 Cấp Duyệt Thêm</h3><div class="flex flex-wrap gap-2"><button type="button" data-flow-edit data-op="openHacFlowRule" data-arg0="LONG_DEPT" data-arg1="HO" class="bg-teal-600 text-white px-3 py-1.5 rounded font-bold hover:bg-teal-700">➕ Phòng Riêng</button><button type="button" data-flow-edit data-op="openHacFlowRule" data-arg0="LONG_DEPT" data-arg1="STORE" class="bg-teal-600 text-white px-3 py-1.5 rounded font-bold hover:bg-teal-700">➕ Siêu Thị Riêng</button></div></div>
+            <div class="overflow-x-auto"><table class="w-full"><thead><tr class="border-b bg-gray-50"><th class="p-2 text-left">Áp Dụng Cho</th><th class="p-2 text-left">Đường Đi Của Đơn</th><th class="p-2 text-left">Thao Tác</th></tr></thead><tbody id="hacFlowLongBody"></tbody></table></div>
+          </div>
           <div data-flow-tab="HO" class="space-y-5">
             <div data-list-find="hacFlow-HO" class="hidden flex flex-wrap items-center gap-2 text-xs"></div>
             <div class="space-y-2">

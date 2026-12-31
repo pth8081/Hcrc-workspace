@@ -60,6 +60,12 @@ function scanConfig(out, base, ctx, resigned, block, inScope = () => true) {
     const people = r.people.map(n => ctx.ix.byName.get(n)).filter(u => u && u.active !== false && inBlock(flow.isStore(u)) && inScope(u.dept)); if (!people.length) continue;
     row(`P${r.id}`, `Theo người: ${people.map(nameOf).join(', ')}`, [...new Set(people.map(u => u.dept))].filter(Boolean), r);
   }
+  // Cấp duyệt thêm khi nghỉ dài ngày: phòng, siêu thị khai riêng thì xét dòng riêng.
+  if (!base.kpi && [c.longHO, c.longSTORE, ...c.longRules.map(r => r.levels)].some(l => l.length)) {
+    const all = ctx.users.filter(u => u.active !== false && u.dept && inScope(u.dept)), at = (store) => [...new Set(all.filter(u => flow.isStore(u) === store).map(u => u.dept))].filter(d => !c.longRules.some(r => r.depts.includes(d))), name = `Nghỉ trên ${c.longDays} ngày`;
+    if (c.longHO.length) row('LHO', `${name}, khối văn phòng`, at(false), { levels: c.longHO }); if (c.longSTORE.length) row('LSTORE', `${name}, siêu thị`, at(true), { levels: c.longSTORE });
+    const used = new Set(all.map(u => u.dept)); for (const r of c.longRules) { const depts = r.depts.filter(d => used.has(d)); if (depts.length) row(`L${r.id}`, `${name}: ${depts.join(', ')}`, depts, r); }
+  }
   const own = new Set(c.deptRules.flatMap(r => r.depts)), stores = inBlock(true) ? [...storeDepts].filter(d => !own.has(d)) : [];
   if (stores.length) { c.storeLevels.forEach((l, i) => (l.titles.length && !l.dept ? stores.forEach(d => add(`S:${d}`, d, i + 1, checkLevel(l, [d], ctx, ctx.can, resigned), l.titles)) : add('S', 'Mọi siêu thị', i + 1, checkLevel(l, [], ctx, ctx.can, resigned), l.titles, l))); if (c.storeHr) add('S', 'Mọi siêu thị', 'HR', checkLevel(c.storeHr, c.storeHr.dept ? [c.storeHr.dept] : [], ctx, canHr(ctx), resigned), c.storeHr.titles); }
   const hr = flow.hrUsers(ctx); if (!block && hr.every(u => resigned.has(u.username))) out.push({ id: `${base.key}|HR`, scope: 'Nhân Sự', module: base.module, moduleLabel: base.label, scopeLabel: `${base.label} — Nhân Sự`, stepOrder: 99, stepName: 'Nhân Sự', severity: 'CRITICAL', reason: hr.length ? `${hr.map(u => `${nameOf(u)} ${LEFT_JOB}`).join('; ')}.` : base.kpi ? 'Chưa có ai có quyền KPI: Quản Lý hoặc Quản lý Nhân Sự. Phòng nào chưa chọn người Nhân Sự thì phiếu tới bước này không ai xác nhận.' : 'Chưa có ai có quyền Quản Lý Công/Phép đang dùng được, phiếu tới bước này không ai xử lý.' });
@@ -81,8 +87,8 @@ async function tellAdmins(users, title, message) {
 const log = (req, label, description) => insertSystemLog({ username: req.freshUser.username, fullName: req.freshUser.name || '', ipAddress: req.ip || '', module: 'SYSTEM', actionType: 'FLOW_NO_APPROVER', targetObject: label, description: description.slice(0, 900), status: 'WARNING' }).catch(e => console.error('Lỗi ghi nhật ký hệ thống (thiếu người duyệt):', e.message));
 
 // Các bước đã khai mà phiếu của người này phải bỏ qua. → [câu]
-function skippedOf(person, ctx, resigned) {
-  const plan = flow.planOf(person, ctx), { rule } = flow.ruleOf(person, ctx.config), levels = rule ? rule.levels : flow.isStore(person) ? ctx.config.storeLevels : [];
+function skippedOf(person, ctx, resigned, long) {
+  const plan = flow.planOf(person, ctx, long), { levels } = plan;
   const stuck = plan.steps.filter(s => s.users.length).map(s => ({ no: s.no, users: s.users.filter(u => resigned.has(u.username)), all: s.users.length })).filter(s => s.users.length === s.all).map(s => `${ctx.words.step} ${s.no}: ${s.users.map(u => `${nameOf(u)} ${LEFT_JOB}`).join('; ')}`);
   return [...(plan.gaps || []).map(no => { const l = levels[no - 1], r = checkLevel(l, [person.dept], ctx, ctx.can), who = [...r.gone, ...r.locked]; return `${ctx.words.step} ${no}: ${who.length ? who.join('; ') : `chưa có ai giữ chức danh ${flow.atPlace(l)}`}`; }), ...stuck];
 }
@@ -95,9 +101,9 @@ async function firstToday(key) {
 }
 // Mọi bước mà phiếu của người này không còn ai duyệt. → [câu], rỗng là đủ người.
 // kpi: xét thêm người Nhân Sự được chọn ; managers=false: phiếu này không qua quản lý ; hr=false: phiếu này không qua Nhân Sự.
-function gapsOf(person, ctx, { kpi = false, managers = true, hr = true, resigned = new Set() } = {}) {
+function gapsOf(person, ctx, { kpi = false, managers = true, hr = true, long = false, resigned = new Set() } = {}) {
   if (!person) return [];
-  const gaps = managers ? skippedOf(person, ctx, resigned) : []; if (!hr) return gaps;
+  const gaps = managers ? skippedOf(person, ctx, resigned, long) : []; if (!hr) return gaps;
   // Người Nhân Sự duy nhất lại chính là người gửi thì không phải bước đó hết người: không tính.
   const { rule } = flow.ruleOf(person, ctx.config), chosen = !kpi ? null : rule ? rule.hr : flow.isStore(person) ? ctx.config.storeHr : null;
   if (kpi && kpiFlow.hrOf(person, ctx).lost) { const x = chosen, r = checkLevel(x, x.dept ? [x.dept] : [], ctx, canHr(ctx)), who = [...r.gone, ...r.locked]; gaps.push(`Nhân Sự: ${who.length ? who.join('; ') : `chưa có ai giữ chức danh ${x.titles.join(', ')}`}`); }

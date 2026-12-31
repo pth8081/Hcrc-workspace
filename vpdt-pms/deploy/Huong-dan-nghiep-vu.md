@@ -15836,6 +15836,17 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.92 — Nghỉ dài ngày: thêm cấp duyệt khi đơn nghỉ trên 3 ngày
+
+- **Hai nhánh duyệt đơn nghỉ**: đơn từ 3 ngày trở xuống theo quy trình thường. Đơn trên 3 ngày đi hết các bước quản lý của quy trình thường, qua thêm cấp duyệt nghỉ dài ngày, rồi mới tới Nhân Sự.
+- **Cấu hình**: Công & Phép → ⚙️ Cấu Hình → ✅ Quy Trình Duyệt → tab **📅 Nghỉ Dài Ngày**. Khai chung cho khối văn phòng, chung cho mọi siêu thị, hoặc riêng từng phòng, siêu thị. Dòng riêng thay cho phần chung. Người duyệt chọn theo chức danh hoặc theo người, một hay nhiều cấp.
+- **Mốc số ngày** sửa được, từ 1 đến 60, mặc định 3. Số ngày là số ngày làm việc bị trừ của đơn, không tính ngày nghỉ tuần và ngày lễ. Áp dụng cho mọi loại nghỉ.
+- **Chưa khai cấp thêm thì không có gì thay đổi**: đơn dài ngày vẫn theo quy trình thường.
+- Nhánh được chốt lúc nộp đơn: đổi mốc sau đó không đổi nhánh của đơn đã nộp. Người đã duyệt ở bước trước thì không phải duyệt lại ở cấp thêm.
+- Khi đăng ký nghỉ trên mốc, nhân viên thấy ngay tên người phải duyệt thêm. Cấp thêm không còn ai duyệt thì đơn dài ngày bị chặn gửi và báo quản trị, đơn ngắn vẫn gửi được.
+- Mỗi đơn xét riêng, không cộng dồn các đơn liền nhau.
+- **Triển khai**: copy code, `pm2 restart`. Không cần chạy `sql/schema.sql`, không sửa `.env`. Sau đó Nhân Sự vào tab Nghỉ Dài Ngày chọn người duyệt thêm.
+
 ## v33.91 — Chọn nghỉ phép, nghỉ bù ngay trong giải trình công; hiện số giờ nghỉ
 
 - **Giải trình thay đơn nghỉ**: ngày đi muộn, về sớm mà chưa đăng ký trước thì ở cột Lý Do chọn được Phép năm, Nghỉ bù, Không lương và các loại nghỉ cho nghỉ theo giờ. Ngày vắng vẫn chọn được loại nghỉ cả ngày như trước. Giải trình được duyệt là hợp lệ, nhân viên không phải làm đơn nghỉ.
