@@ -1237,21 +1237,22 @@ function renderUserPasswordReset() {
   const btn = (op, t, cls) => `<button type="button" data-op="${op}" class="${cls} px-4 py-2 rounded text-sm font-bold">${t}</button>`, plainBtn = 'border border-gray-400 bg-white hover:bg-gray-50', msg = `<p id="upwResetMsg" role="status" class="font-semibold ${upw.msg.startsWith('⛔') ? 'text-red-700' : 'text-gray-900'}">${escapeHtml(upw.msg)}</p>`;
   if (upw.step === 'pick') {
     box.innerHTML = `<h4 class="font-bold text-gray-900">1. Chuẩn bị file Excel</h4><p>Chỉ cần một cột <b>Mã Nhân Viên</b>. Cột <b>Mật Khẩu Mới</b> có thể để trống, hệ thống tự tạo cho mỗi người một mật khẩu tạm khác nhau.</p><p><a href="/api/admin/users/password-reset-template" class="text-blue-700 font-bold underline">⬇️ Tải file mẫu</a></p><h4 class="font-bold text-gray-900">2. Chọn file để xem trước</h4><input id="upwResetFileInput" type="file" accept=".xlsx" aria-label="File Excel mã nhân viên" data-op-change="onUserPasswordResetFileChange" data-arg-event="0" class="text-sm">${msg}`;
-  } else if (upw.step === 'preview' || upw.step === 'running') {
+  } else if (upw.step === 'running' && !upw.items.length) box.innerHTML = msg; // đang thử lại
+  else if (upw.step === 'preview' || upw.step === 'running') {
     const ok = upw.items.filter(x => x.valid), n = ok.filter(x => x.include).length, busy = upw.step === 'running';
     box.innerHTML = `<p class="font-semibold">Đọc được ${upw.items.length} dòng: ${ok.length} dòng hợp lệ${upw.items.length > ok.length ? `, ${upw.items.length - ok.length} dòng bị bỏ qua` : ''}.</p>` + table(['Áp dụng', 'Dòng', 'Mã NV', 'Họ Tên', 'Tên Đăng Nhập', 'Phòng Ban / Siêu Thị', 'Mật Khẩu Mới', 'Kiểm Tra'], upw.items.map((x, i) => `<tr class="border-t ${x.valid ? '' : 'bg-red-50'}">${td([x.valid ? `<input type="checkbox" aria-label="Đặt lại cho ${escapeHtml(x.username)}" data-op-change="toggleUserPasswordResetRow" data-arg0="${i}" data-arg-el="1" ${x.include ? 'checked' : ''} ${busy ? 'disabled' : ''}>` : '', x.row, e(x.code), e(x.name), e(x.username), e(x.dept), !x.valid ? '—' : x.auto ? 'Hệ thống tự tạo' : 'Theo file', x.valid ? `✅ Hợp lệ${x.notes.length ? `<br><span class="text-amber-800 font-semibold">${escapeHtml(x.notes.join('. '))}</span>` : ''}` : `⛔ ${escapeHtml(x.errors.join('; '))}`])}</tr>`).join('')) +
       `<p>Khi xác nhận, các tài khoản được chọn bị đăng xuất khỏi mọi máy và phải tự đổi mật khẩu ở lần đăng nhập tới.</p>${msg}<div class="flex flex-wrap gap-2">${busy ? '' : `${ok.length ? btn('confirmUserPasswordReset', `Đặt lại mật khẩu cho ${n} người`, `bg-amber-700 hover:bg-amber-800 text-white ${n ? '' : 'opacity-50'}`).replace('<button', n ? '<button' : '<button disabled') : ''}${btn('restartUserPasswordReset', 'Chọn file khác', plainBtn)}`}</div>`;
   } else {
     const ok = upw.results.filter(r => r.ok), bad = upw.results.filter(r => !r.ok), auto = ok.some(r => r.pass);
     box.innerHTML = `<div class="border rounded p-3 ${bad.length ? 'border-amber-600 bg-amber-50' : 'border-green-600 bg-green-50'}"><p class="font-bold">${ok.length ? `✅ Đã đặt lại mật khẩu cho ${ok.length} người.` : '⛔ Chưa đặt lại được cho ai.'}${bad.length ? ` Còn ${bad.length} người chưa đặt được, xem lý do bên dưới.` : ''}</p>${auto ? `<p class="mt-1">Tải ngay danh sách mật khẩu tạm để gửi cho từng người. Tải lại trang hoặc đăng xuất rồi thì không xem lại được, vì hệ thống không lưu mật khẩu.</p><div class="mt-3">${btn('downloadUserPasswordResetResult', '📥 Tải danh sách mật khẩu tạm (Excel)', 'bg-blue-700 hover:bg-blue-800 text-white')}</div>` : ''}</div>${msg}` +
-      table(['Mã NV', 'Họ Tên', 'Tên Đăng Nhập', 'Phòng Ban / Siêu Thị', 'Mật Khẩu Tạm'], upw.results.map(r => `<tr class="border-t ${r.ok ? '' : 'bg-red-50'}">${td([e(r.code), e(r.name), e(r.username), e(r.dept), r.ok ? (r.pass ? `<span class="font-mono">${escapeHtml(r.pass)}</span>` : '(theo file)') : `⛔ ${escapeHtml(r.error)}`])}</tr>`).join('')) + `<div>${btn('restartUserPasswordReset', 'Đặt lại cho file khác', plainBtn)}</div>`;
+      table(['Mã NV', 'Họ Tên', 'Tên Đăng Nhập', 'Phòng Ban / Siêu Thị', 'Mật Khẩu Tạm'], upw.results.map(r => `<tr class="border-t ${r.ok ? '' : 'bg-red-50'}">${td([e(r.code), e(r.name), e(r.username), e(r.dept), r.ok ? (r.pass ? `<span class="font-mono">${escapeHtml(r.pass)}</span>` : '(theo file)') : `⛔ ${escapeHtml(r.error)}`])}</tr>`).join('')) + `<div class="flex flex-wrap gap-2">${bad.length ? btn('retryUserPasswordReset', `Thử lại ${bad.length} người chưa đặt được`, 'bg-amber-700 hover:bg-amber-800 text-white') : ''}${btn('restartUserPasswordReset', 'Đặt lại cho file khác', plainBtn)}</div>`;
   }
 }
 // Xoá mật khẩu tạm khỏi trang: gọi cả khi đăng xuất (core.js).
 function resetUserPasswordReset() { upw = { step: 'pick', items: [], results: [], msg: '', owner: currentUser?.username || '', saved: false }; renderUserPasswordReset(); }
 function restartUserPasswordReset() {
   if (upw.step === 'running') return;
-  if (upw.step === 'done' && !upw.saved && upw.results.some(r => r.pass) && !confirm('Bạn chưa tải danh sách mật khẩu tạm. Bỏ qua thì không xem lại được. Tiếp tục?')) return;
+  if (upwUnsaved() && !confirm('Bạn chưa tải danh sách mật khẩu tạm. Bỏ qua thì không xem lại được. Tiếp tục?')) return;
   resetUserPasswordReset();
 }
 async function onUserPasswordResetFileChange(evt) {
@@ -1260,36 +1261,43 @@ async function onUserPasswordResetFileChange(evt) {
   try {
     const res = await fetch('/api/admin/users/password-reset-parse-import', { method: 'POST', body: form }); if (res.status === 401) return handleSessionExpired();
     const body = await res.json().catch(() => ({})); if (!res.ok) throw new Error(body.error || 'Không đọc được file Excel'); if (currentUser?.username !== who) return;
-    // Quản trị viên không chọn sẵn: phải tự tick để khỏi đặt lại nhầm.
-    upw = { step: 'preview', items: body.items.map(x => ({ ...x, include: x.valid && !x.notes.includes('Quản trị viên') })), results: [], msg: '', owner: who, saved: false };
+    // Quản trị viên, người đã nghỉ việc không chọn sẵn: phải tự tick để khỏi đặt lại nhầm.
+    upw = { step: 'preview', items: body.items.map(x => ({ ...x, include: x.valid && !x.notes.some(n => ['Quản trị viên', 'Hồ sơ đã nghỉ việc'].includes(n)) })), results: [], msg: '', owner: who, saved: false };
   } catch (err) { if (currentUser?.username !== who) return; upw.step = 'pick'; upw.msg = `⛔ ${err.message}`; }
   renderUserPasswordReset();
 }
 function toggleUserPasswordResetRow(i, el) { // chỉ sửa nút, không vẽ lại cả nghìn dòng
   upw.items[Number(i)].include = !!el.checked; const n = upw.items.filter(x => x.valid && x.include).length, b = document.querySelector('#upwResetBody [data-op="confirmUserPasswordReset"]'); b.textContent = `Đặt lại mật khẩu cho ${n} người`; b.disabled = !n; b.classList.toggle('opacity-50', !n);
 }
-async function confirmUserPasswordReset() {
-  const list = upw.items.filter(x => x.valid && x.include), who = currentUser?.username; if (upw.step !== 'preview' || !list.length) return;
-  if (!confirm(`Đặt lại mật khẩu cho ${list.length} người? Những người này bị đăng xuất khỏi mọi máy và phải đổi mật khẩu ở lần đăng nhập tới.`)) return;
-  const run = upw, results = []; let stop = ''; run.step = 'running';
+function confirmUserPasswordReset() {
+  const list = upw.items.filter(x => x.valid && x.include), admins = list.filter(x => x.notes.includes('Quản trị viên')).map(x => x.username); if (upw.step !== 'preview' || !list.length) return;
+  if (!confirm(`Đặt lại mật khẩu cho ${list.length} người? Những người này bị đăng xuất khỏi mọi máy và phải đổi mật khẩu ở lần đăng nhập tới.${admins.length ? `\n\nTrong đó có quản trị viên: ${admins.join(', ')}` : ''}`)) return;
+  return runUserPasswordReset(list, []);
+}
+// Chỉ làm những người chưa đặt được, mật khẩu tạm của người đã xong giữ nguyên.
+function retryUserPasswordReset() { if (upw.step === 'done') return runUserPasswordReset(upw.results.filter(r => !r.ok), upw.results.filter(r => r.ok)); }
+async function runUserPasswordReset(list, kept) {
+  const run = { step: 'running', items: upw.items, total: list.length, results: kept, msg: '', owner: currentUser.username, saved: false }, results = [...kept]; upw = run; let stop = '';
+  const info = ({ code, name, username, dept, given, pass, auto, ok }) => ({ code, name, username, dept, given: ok === undefined ? (auto ? '' : pass) : given }), gone = () => upw !== run || currentUser?.username !== run.owner; // given: mật khẩu trong file, để thử lại đúng như file
   for (let i = 0; i < list.length; i += UPW_BATCH) {
-    const part = list.slice(i, i + UPW_BATCH), info = ({ code, name, username, dept }) => ({ code, name, username, dept });
-    if (!stop) {
-      run.msg = `⏳ Đang đặt lại ${i} / ${list.length} người. Vui lòng không đóng trang.`; renderUserPasswordReset();
-      try {
-        const res = await fetch('/api/admin/users/password-reset-apply', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ items: part.map(x => ({ username: x.username, pass: x.pass })) }) }), body = await res.json().catch(() => ({}));
-        if (currentUser?.username !== who || upw !== run) return; // đã đăng xuất
-        if (!res.ok) throw new Error(body.error || `Lỗi máy chủ (HTTP ${res.status})`);
-        const by = new Map(body.results.map(r => [r.username, r])); part.forEach(x => results.push({ ...info(x), ...(by.get(x.username) || { ok: false, error: 'Máy chủ không trả kết quả' }) })); continue;
-      } catch (err) { if (currentUser?.username !== who || upw !== run) return; stop = err.message; part.forEach(x => results.push({ ...info(x), ok: false, error: `Chưa rõ kết quả (${stop}). Vui lòng đặt lại cho người này` })); continue; }
-    }
-    part.forEach(x => results.push({ ...info(x), ok: false, error: 'Chưa thực hiện vì nhóm trước bị lỗi' }));
+    const part = list.slice(i, i + UPW_BATCH).map(info), fail = (error) => part.forEach(x => results.push({ ...x, ok: false, error }));
+    if (stop) { fail(`Chưa đặt: ${stop}`); continue; }
+    run.msg = `⏳ Đang đặt lại ${i} / ${list.length} người. Vui lòng không đóng trang.`; renderUserPasswordReset();
+    let status = 0;
+    try {
+      const res = await fetch('/api/admin/users/password-reset-apply', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ items: part.map(x => ({ username: x.username, pass: x.given })) }) }); status = res.status;
+      const body = await res.json().catch(() => ({})); if (gone()) return; // đã đăng xuất
+      if (!res.ok) throw new Error(body.error || `Lỗi máy chủ (HTTP ${res.status})`);
+      const by = new Map(body.results.map(r => [r.username, r])); part.forEach(x => results.push({ ...x, ...(by.get(x.username) || { ok: false, error: 'Tài khoản đã đổi tên' }) }));
+    } catch (err) { if (gone()) return; stop = err.message; fail(status >= 400 && status < 500 ? `Chưa đặt: ${stop}` : `Chưa rõ đã đặt hay chưa (${stop}). Bấm Thử lại để đặt mật khẩu mới`); }
   }
   const done = new Set(results.filter(r => r.ok).map(r => r.username)); DB.users.forEach(u => { if (done.has(u.username)) u.mustChangePassword = true; });
-  upw = { ...run, step: 'done', items: [], results, msg: '' }; renderUserPasswordReset(); renderUsers();
+  upw = { ...run, step: 'done', items: [], results }; upw.msg = ''; renderUserPasswordReset(); renderUsers();
 }
+const upwUnsaved = () => upw.step === 'running' || (upw.step === 'done' && !upw.saved && upw.results.some(r => r.pass));
+window.addEventListener('beforeunload', (e) => { if (currentUser && upwUnsaved()) { e.preventDefault(); e.returnValue = ''; } }); // chưa tải danh sách mà đóng trang thì hỏi lại
 async function downloadUserPasswordResetResult() {
-  const rows = upw.results.filter(r => r.ok).map(r => ({ code: r.code, name: r.name, username: r.username, dept: r.dept, pass: r.pass || '(theo file)' }));
-  if (await downloadXlsxFromServer('MatKhauTam.xlsx', 'MatKhauTam', [{ header: 'Mã NV', key: 'code', width: 12 }, { header: 'Họ Tên', key: 'name', width: 28 }, { header: 'Tên Đăng Nhập', key: 'username', width: 18 }, { header: 'Phòng Ban / Siêu Thị', key: 'dept', width: 30 }, { header: 'Mật Khẩu Tạm', key: 'pass', width: 18 }], rows) === true) upw.saved = true;
+  const shown = upw, rows = upw.results.map(r => ({ code: r.code, name: r.name, username: r.username, dept: r.dept, pass: r.ok ? r.pass || '(theo file)' : '', note: r.ok ? '' : r.error }));
+  if (await downloadXlsxFromServer('MatKhauTam.xlsx', 'MatKhauTam', [{ header: 'Mã NV', key: 'code', width: 12 }, { header: 'Họ Tên', key: 'name', width: 28 }, { header: 'Tên Đăng Nhập', key: 'username', width: 18 }, { header: 'Phòng Ban / Siêu Thị', key: 'dept', width: 30 }, { header: 'Mật Khẩu Tạm', key: 'pass', width: 18 }, { header: 'Ghi Chú', key: 'note', width: 50 }], rows) === true) shown.saved = true;
 }
 

@@ -35,9 +35,12 @@ const adminExportRateLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Bạn đang xuất/nhập dữ liệu quá nhiều, vui lòng thử lại sau ít phút.' },
+  skip: (req) => req.path === '/users/password-reset-apply', // có giới hạn riêng bên dưới
   keyGenerator: (req) => req.freshUser?.username || ipKeyGenerator(req.ip)
 });
 router.use(adminExportRateLimiter);
+// Đặt lại mật khẩu gửi từng nhóm 50 người: file 2.000 dòng cần 40 lượt.
+const passwordResetLimiter = rateLimit({ windowMs: 5 * 60 * 1000, limit: 200, standardHeaders: true, legacyHeaders: false, message: { error: 'Bạn đặt lại mật khẩu quá nhiều lượt, vui lòng thử lại sau 5 phút' }, keyGenerator: (req) => req.freshUser?.username || ipKeyGenerator(req.ip) });
 
 const MAX_ROWS = 50000; // chặn payload export vô lý lớn (vượt xa quy mô dữ liệu thực tế của app)
 
@@ -157,14 +160,14 @@ router.post('/users/password-reset-parse-import', (req, res) => {
       if (!check.ok) return res.status(400).json({ error: check.reason });
 
       const [users, profiles, hrProcesses] = await Promise.all([getAppDataValue('users'), getAppDataValue('employeeProfiles'), getAllForCollection('hrProcesses')]);
-      res.json({ items: await parsePasswordResetImportBuffer(req.file.buffer, { users: users || [], profiles, hrProcesses, me: req.freshUser }) });
+      res.setHeader('Cache-Control', 'no-store'); res.json({ items: await parsePasswordResetImportBuffer(req.file.buffer, { users: users || [], profiles, hrProcesses, me: req.freshUser }) });
     } catch (parseErr) {
       sendCatchError(res, parseErr, 'POST /api/admin/users/password-reset-parse-import');
     }
   });
 });
 
-router.post('/users/password-reset-apply', async (req, res) => {
+router.post('/users/password-reset-apply', passwordResetLimiter, async (req, res) => {
   if (!req.freshUser.perms?.admin) return res.status(403).json({ error: 'Chỉ Quản Trị Viên mới được đặt lại mật khẩu hàng loạt' });
   try {
     const results = await applyPasswordResets(req.body?.items, req.freshUser, (fn) => withLockedAppDataValue('users', fn)), done = results.filter(r => r.ok).map(r => r.username);

@@ -4,7 +4,7 @@
 
 const crypto = require('crypto');
 const ExcelJS = require('exceljs');
-const { streamFirstSheetRows } = require('./xlsxSafeRead');
+const { streamFirstSheetRows, cellToText } = require('./xlsxSafeRead');
 const { hashPassword } = require('./auth');
 const { validatePasswordStrength } = require('./passwordPolicy');
 const { resetLoginAttempts } = require('./loginAttempts');
@@ -34,26 +34,33 @@ const plain = (s) => text(s).replace(/đ/gi, 'd').normalize('NFD').replace(/[̀-
 const HEADER_HINTS = { code: ['ma nhan vien', 'ma nv'], username: ['ten dang nhap', 'username'], pass: ['mat khau'] };
 function detectColumns(cells) {
   const cols = {};
-  (cells || []).forEach((raw, i) => { const h = plain(raw); for (const [field, hints] of Object.entries(HEADER_HINTS)) if (h && cols[field] === undefined && hints.some(x => h.startsWith(x))) cols[field] = i; });
+  (cells || []).forEach((raw, i) => { const h = plain(cellToText(raw)); for (const [field, hints] of Object.entries(HEADER_HINTS)) if (h && cols[field] === undefined && hints.some(x => h.startsWith(x))) cols[field] = i; });
   return cols;
 }
 
-// people: { users, profiles, hrProcesses, me: người đang thao tác }
-function buildMatcher({ users, profiles = [], hrProcesses = [], me }) {
-  const low = (s) => text(s).toLowerCase(), byName = new Map((users || []).map(u => [low(u.username), u])), byCode = new Map((profiles || []).filter(p => p.employeeCode).map(p => [low(p.employeeCode), p])), codeOf = new Map((profiles || []).filter(p => p.username && p.employeeCode).map(p => [low(p.username), p.employeeCode]));
+// people: { users, profiles, hrProcesses, me: người đang thao tác }. Không chắc đúng người thì báo lỗi, không đoán: đặt nhầm là đưa mật khẩu của người này cho người khác.
+function buildMatcher({ users, profiles, hrProcesses, me }) {
+  const low = (s) => text(s).toLowerCase(), group = (list, key) => list.reduce((m, x) => { const k = low(x[key]); if (k) m.set(k, [...(m.get(k) || []), x]); return m; }, new Map());
+  const all = (profiles || []).filter(p => p.employeeCode), byCode = group(all, 'employeeCode'), byAccount = group(all, 'username'), byName = new Map((users || []).map(u => [low(u.username), u])), gone = (p) => p.status === 'INACTIVE';
+  // Hồ sơ đang dùng tài khoản này; người đi làm lại có thể còn hồ sơ cũ đã nghỉ.
+  const ownersOf = (username) => { const l = byAccount.get(low(username)) || [], working = l.filter(p => !gone(p)); return working.length ? working : l; };
   return ({ code, username }) => {
-    const profile = code ? byCode.get(low(code)) : null, errors = [], notes = [];
+    const errors = [], notes = [], same = code ? byCode.get(low(code)) || [] : [], profile = same[0] || null;
+    if (same.length > 1) errors.push('Mã này có ở nhiều hồ sơ, vui lòng kiểm tra Hồ Sơ Nhân Sự');
     // Hồ sơ chưa gắn tài khoản, hoặc chưa có hồ sơ: nhiều tài khoản đặt tên đăng nhập trùng mã nhân viên nên khớp được theo tên đăng nhập.
-    const user = profile?.username ? byName.get(low(profile.username)) : byName.get(low(code || username));
-    if (code && username && user && low(username) !== low(user.username)) errors.push(`Mã nhân viên này thuộc tài khoản "${user.username}", không phải "${username}"`);
-    if (!user) errors.push(!code ? 'Không có tên đăng nhập này' : profile ? 'Có hồ sơ nhưng chưa gắn tài khoản' : 'Không có mã nhân viên này');
+    const user = profile?.username ? byName.get(low(profile.username)) : byName.get(low(code || username)), owners = user ? ownersOf(user.username) : [];
+    if (!user) errors.push(!code ? 'Không có tên đăng nhập này' : profile ? (profile.username ? `Tài khoản "${profile.username}" trên hồ sơ không còn tồn tại` : 'Có hồ sơ nhưng chưa gắn tài khoản') : 'Không có mã nhân viên này');
     else {
+      if (code && username && low(username) !== low(user.username)) errors.push(`Mã nhân viên này thuộc tài khoản "${user.username}", không phải "${username}"`);
+      const other = code ? owners.filter(p => low(p.employeeCode) !== low(code)) : owners.slice(1);
+      if (other.length) errors.push(`Tài khoản "${user.username}" đang gắn với mã ${other.map(p => p.employeeCode).join(', ')}`);
       if (me && user.username === me.username) errors.push('Tài khoản của chính bạn: đổi ở Cá Nhân Hóa → Đổi Mật Khẩu');
       if (code && !profile?.username) notes.push('Khớp theo tên đăng nhập, chưa gắn hồ sơ');
+      if (owners.length && gone(owners[0])) notes.push('Hồ sơ đã nghỉ việc');
       if (user.perms?.admin) notes.push('Quản trị viên');
       if (user.active === false) notes.push('Tài khoản đang bị khoá');
     }
-    return { user, code: profile?.employeeCode || (user && codeOf.get(low(user.username))) || code || '', name: user?.name || (profile ? resolveProfileDisplayName(profile, users, hrProcesses) : ''), dept: user?.dept || (hrProcesses || []).find(p => p.id === profile?.processId)?.employeeDept || '', errors, notes };
+    return { user, code: profile?.employeeCode || code || owners[0]?.employeeCode || '', name: profile && !profile.username ? resolveProfileDisplayName(profile, users, hrProcesses) || user?.name || '' : user?.name || '', dept: user?.dept || (hrProcesses || []).find(p => p.id === profile?.processId)?.employeeDept || '', errors, notes };
   };
 }
 
@@ -67,7 +74,7 @@ async function parsePasswordResetImportBuffer(buffer, people) {
       if (cols.code === undefined && cols.username === undefined) throw new HttpError(400, 'Không tìm thấy cột "Mã Nhân Viên" (hoặc "Tên Đăng Nhập") trong file, vui lòng dùng đúng mẫu tải xuống');
       return true;
     }
-    const get = (k) => (cols[k] === undefined ? '' : text(cells[cols[k]])), code = get('code'), username = get('username'), pass = get('pass');
+    const get = (k) => (cols[k] === undefined ? '' : text(cellToText(cells[cols[k]]))), code = get('code'), username = get('username'), pass = get('pass');
     if (!code && !username) { if (pass) items.push({ row: line, code: '', username: '', name: '', dept: '', pass: '', auto: false, errors: ['Thiếu mã nhân viên'], notes: [], valid: false }); return true; }
     const m = match({ code, username }), weak = pass ? validatePasswordStrength(pass) : null; if (weak) m.errors.push(weak);
     if (m.user && !m.errors.length) { const first = seen.get(m.user.username); if (first) m.errors.push(`Trùng với dòng ${first}, bỏ qua`); else seen.set(m.user.username, line); }
