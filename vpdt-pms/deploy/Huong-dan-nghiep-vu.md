@@ -15836,6 +15836,21 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.79 — Tạo mã PIN phải có mật khẩu đăng nhập, thông báo nộp bài ghi rõ nhân viên
+
+**Mã PIN cá nhân**
+
+- **Tạo mã lần đầu** phải nhập thêm mật khẩu đăng nhập, cả ở màn Lương, Hồ Sơ, Hợp Đồng và ở Cá Nhân Hóa. Người khác ngồi vào máy đang đăng nhập không tự tạo mã được.
+- Nhập sai mật khẩu tính vào số lần sai của tài khoản như khi đăng nhập (sai 5 lần thì tạm khoá), và ghi vào Nhật ký hệ thống. Trình duyệt không tự điền mật khẩu đã lưu vào ô này.
+- Người đã có mã không phải làm lại. Mở bằng mã, đổi mã, quên mã như cũ.
+
+**Thông báo nộp bài đào tạo**
+
+- **Sau khi nộp bài test của lớp học**, thông báo hiện thêm: họ tên, mã nhân viên, phòng ban/siêu thị, lớp học, giờ nộp; rồi mới đến điểm và kết quả. Bài có câu nghị luận chờ chấm cũng hiện như vậy.
+- **Mã NV** lấy từ Hồ Sơ Nhân Sự. Tài khoản chưa gắn hồ sơ thì hiện tên đăng nhập. Mã NV khác tên đăng nhập thì hiện thêm dòng Tài khoản.
+- **Dùng để:** nhận ra ngay khi làm bài bằng tài khoản của người khác, vì bài luôn được ghi cho tài khoản đang đăng nhập.
+- **Triển khai:** chỉ cập nhật code và khởi động lại. Không có lệnh SQL, không đổi `.env`, không thêm thư viện.
+
 ## v33.78 — Mã PIN cá nhân để xem lương, hồ sơ, hợp đồng
 
 - **Áp dụng:** Phiếu Lương Của Tôi, Hồ Sơ Của Tôi, Hợp Đồng Của Tôi, và hồ sơ nhân viên dưới quyền mà quản lý trực tiếp xem. Nhập đúng một lần là mở tất cả.

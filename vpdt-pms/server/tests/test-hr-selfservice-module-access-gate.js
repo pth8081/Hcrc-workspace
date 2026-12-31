@@ -12,6 +12,7 @@
 //
 // Chạy: node server/tests/test-hr-selfservice-module-access-gate.js
 'use strict';
+require('./_hrPinOpen'); // mã PIN cá nhân (v33.78) có test riêng
 const http = require('http');
 const path = require('path');
 const express = require('express');
@@ -147,4 +148,4 @@ async function main() {
   }
 }
 
-main().then(() => process.exit(0)).catch(err => { console.error(err); process.exit(1); });
+main().then(() => process.exit(process.exitCode || 0)).catch(err => { console.error(err); process.exit(1); });

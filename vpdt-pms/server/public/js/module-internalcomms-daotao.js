@@ -3944,6 +3944,16 @@ async function ttTakeGoNext() {
   }
 }
 
+// Thông báo sau khi nộp bài: ghi rõ bài thuộc về ai, theo bản ghi máy chủ vừa lưu (v33.79).
+function ttTakeSubmittedText(sub, employeeCode) {
+  const code = employeeCode || sub.username, account = employeeCode && employeeCode !== sub.username ? `\nTài khoản: ${sub.username}` : '';
+  const who = `Nhân viên: ${sub.name || sub.username}\nMã NV: ${code}${account}\nPhòng ban/Siêu thị: ${sub.dept || '(chưa có)'}\nLớp học: ${sub.className}\nNộp lúc: ${sub.submittedAt}`;
+  // Đợt 10 — bài có câu Nghị Luận chưa chấm: Đạt/Không Đạt CHƯA CÓ, không được báo như đã có kết quả.
+  const result = sub.gradingStatus === 'PENDING_ESSAY_GRADING'
+    ? '⏳ Đang chờ chấm câu nghị luận — kết quả Đạt/Không Đạt sẽ có sau khi giảng viên chấm xong phần này.'
+    : `Điểm: ${sub.score}/${sub.totalPoints} (${sub.percentage}%)\nKết quả: ${sub.passed ? 'ĐẠT' : 'KHÔNG ĐẠT'}`;
+  return `✅ Đã nộp bài!\n\n${who}\n\n${result}`;
+}
 async function ttTakeSubmit() {
   // Đợt 10 — ESSAY gửi { questionId, essayText } thay vì { questionId, selectedOptionIds } (server phân
   // biệt theo ĐÚNG q.type đã lưu của test, xem gradeTrainingTestSubmission()/lib/recordActions.js).
@@ -3966,13 +3976,7 @@ async function ttTakeSubmit() {
   DB.trainingTestSubmissions = DB.trainingTestSubmissions || [];
   const subIdx = DB.trainingTestSubmissions.findIndex(s => s.id === sub.id);
   if (subIdx !== -1) DB.trainingTestSubmissions[subIdx] = sub; else DB.trainingTestSubmissions.push(sub);
-  // Đợt 10 — bài test có câu Nghị Luận chưa chấm (gradingStatus 'PENDING_ESSAY_GRADING'): Đạt/Không Đạt
-  // CHƯA CÓ, không được nói dối là đã có kết quả — báo rõ đang chờ giảng viên chấm tay phần này.
-  if (sub.gradingStatus === 'PENDING_ESSAY_GRADING') {
-    alert('✅ Đã nộp bài!\n\n⏳ Đang chờ chấm câu nghị luận — kết quả Đạt/Không Đạt sẽ có sau khi giảng viên chấm xong phần này.');
-  } else {
-    alert(`✅ Đã nộp bài!\n\nĐiểm: ${sub.score}/${sub.totalPoints} (${sub.percentage}%)\nKết quả: ${sub.passed ? 'ĐẠT' : 'KHÔNG ĐẠT'}`);
-  }
+  alert(ttTakeSubmittedText(sub, result.employeeCode));
   renderTrainingMyRegs();
   renderTrainingClasses();
 }

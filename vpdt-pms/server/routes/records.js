@@ -37,7 +37,7 @@ const { isSourceFullyPaid } = require('../lib/paymentRules');
 const { createForCollection, createForCollectionSerialized, insertRecord, withLockedRecordForCollection, withLockedRecordById, withLockedDedicatedRecordsByIds, deleteRecordForCollection, getAllForCollection, queryDedicatedRecords, getTrashItems, withAppLock, isUniqueConstraintViolation } = require('../lib/recordStore');
 const uniformSlip = require('../lib/uniformSlip');
 const { saveUniformSlipCode, getTrashedSlipCodes } = require('../jobs/uniformSlipCodeBackfill');
-const { getAllAppData, getAppDataValue, withLockedAppDataValue } = require('../lib/appData');
+const { getAllAppData, getAppDataValue, getAppDataValueCached, withLockedAppDataValue } = require('../lib/appData');
 const { assertPayloadFileUrlsOwnedByUser, collectFileUrlsDeep } = require('../lib/uploadedFiles');
 // PDFDocument/fs/path/parseUploadsFileUrl/UPLOAD_DIR — CHỈ dùng cho 1 việc: tính lại SỐ TRANG THẬT của
 // PDF mới khi "🔄 Thay Thế Tệp" tài liệu đào tạo (xem POST /trainingDocuments/:id/edit bên dưới), mirror
@@ -2663,7 +2663,10 @@ router.post('/trainingClasses/:id/submit-test', async (req, res) => {
 
       return { submission: insertedSubmission, registration: updatedReg };
     });
-    res.json({ ok: true, ...result });
+    // Mã nhân viên để báo rõ bài ghi cho ai (v33.79). Bài đã lưu xong: không tra được mã thì chỉ bỏ trống, không báo lỗi.
+    let employeeCode = null;
+    try { employeeCode = (await getAppDataValueCached('employeeProfiles')).find(p => p.username === result.submission.username)?.employeeCode || null; } catch (err) { console.warn('[training-test] Không tra được mã nhân viên:', err.message); }
+    res.json({ ok: true, ...result, employeeCode });
   } catch (err) {
     handleError(res, `trainingClasses/${req.params.id}/submit-test`, err);
   }
