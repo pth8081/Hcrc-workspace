@@ -25,6 +25,7 @@
 //
 // Chạy: node server/tests/test-hr-profile-contract-full-edit-perm.js
 'use strict';
+require('./_hrPinOpen'); // mã PIN cá nhân (v33.78) có test riêng
 
 const assert = require('assert');
 const path = require('path');

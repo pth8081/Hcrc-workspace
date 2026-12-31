@@ -354,6 +354,7 @@ function blockIfMustChangePassword(req, res, next) {
 }
 
 module.exports = {
+  getJwtSecret,
   COOKIE_NAME,
   TOKEN_TTL_MS,
   getMaxConcurrentSessions,

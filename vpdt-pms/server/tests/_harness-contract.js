@@ -98,6 +98,7 @@ async function startHarness({ port } = {}) {
       // /api/upload dùng multipart FormData (tệp đính kèm) — trả lời NGAY tại trình duyệt, không cần
       // round-trip Node: chỉ cần phản hồi hợp lệ {fileName, fileType, fileUrl} như routes/upload.js,
       // nội dung tệp không ảnh hưởng tới bất kỳ luật nghiệp vụ nào bộ test này kiểm chứng.
+      if (typeof url === 'string' && url.indexOf('/api/hr-pin/') !== -1) return new Response(JSON.stringify({ ok: true, exempt: true, hasPin: false, open: true, idleMinutes: 10 }), { status: 200 }); // mã PIN cá nhân (v33.78): như người được miễn
       if (typeof url === 'string' && url.indexOf('/api/upload') !== -1) {
         let fileName = 'test-file.pdf', fileType = 'application/pdf';
         try {

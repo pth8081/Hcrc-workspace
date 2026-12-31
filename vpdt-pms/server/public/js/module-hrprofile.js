@@ -48,6 +48,7 @@ const HRPF_STATUS_BADGES = {
 };
 
 async function hrProfileApiCall(method, path, body) {
+  const stamp = hrPinStamp();
   let res;
   try {
     res = await fetch(path, {
@@ -60,7 +61,7 @@ async function hrProfileApiCall(method, path, body) {
   }
   if (res.status === 401) { handleSessionExpired(); throw new Error('Phiên đăng nhập đã hết hạn'); }
   const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(json.error || 'Có lỗi xảy ra');
+  if (!res.ok) throw hrPinLockedError(res, json, stamp) || new Error(json.error || 'Có lỗi xảy ra');
   return json;
 }
 
@@ -318,13 +319,15 @@ function resolveHrpfSubordinateInput(rawValue) {
 }
 async function viewHrpfSubordinateProfile() {
   const username = document.getElementById('hrpfSubordinateUsername')?.value || '';
-  const resultBox = document.getElementById('hrpfSubordinateResult');
+  const resultBox = document.getElementById('hrpfSubordinateResult'), epoch = hrPin.epoch;
   if (!username) return alert('⛔ Vui lòng gõ và chọn đúng 1 nhân viên từ gợi ý.');
   try {
     const data = await hrProfileApiCall('GET', `/api/hr-profile/by-username/${encodeURIComponent(username)}`);
+    if (epoch !== hrPin.epoch) return;
     resultBox.innerHTML = renderHrpfProfileReadOnly(data.profile, data.managerVisibleFields || []);
     resultBox.classList.remove('hidden');
   } catch (err) {
+    if (err.code === 'HR_PIN' || epoch !== hrPin.epoch) return;
     resultBox.innerHTML = `<p class="text-xs text-red-600">⛔ ${escapeHtml(err.message)}</p>`;
     resultBox.classList.remove('hidden');
   }
@@ -515,8 +518,16 @@ PANE_GROUPS.hrpfMe = {
   showing: () => (document.querySelector('#hrpfViewMe > [data-pane="CONTRACT"]').style.display === 'none' ? 'INFO' : 'CONTRACT'), onShow: { CONTRACT: () => loadHrpfMyContracts() }
 };
 // 📄 Hợp Đồng Của Tôi (v33.27): chỉ xem, máy chủ trả bản gọn (GET /api/hr-profile/my-contracts).
+// Khoá mã PIN cá nhân (core-hrpin.js) cho cả khung Hồ Sơ Của Tôi: thông tin, hợp đồng, hồ sơ nhân viên dưới quyền.
+let hrpfUnsavedMe = null; // bấm Lưu đúng lúc bị khoá: giữ lại, nhập mã xong thì gửi tiếp
+function wipeHrpfMe() {
+  hrpfUnsavedMe = null; _hrpfMyProfile = null; hrpfMyContractsSeq++;
+  for (const id of ['hrpfMeContainer', 'hrpfMyContracts', 'hrpfSubordinateResult']) document.getElementById(id).innerHTML = '';
+}
+const ensureHrpfPin = () => ensureHrPin('hrpfViewMe', 'Hồ sơ của tôi', () => { loadHrpfMyProfile(); if (PANE_GROUPS.hrpfMe.showing() === 'CONTRACT') loadHrpfMyContracts(); }, wipeHrpfMe);
 let hrpfMyContractsSeq = 0;
 async function loadHrpfMyContracts() {
+  if (!(await ensureHrpfPin())) return;
   const seq = ++hrpfMyContractsSeq, el = document.getElementById('hrpfMyContracts'); el.innerHTML = '<p class="text-gray-600">⏳ Đang tải...</p>';
   try { const { contracts } = await hrProfileApiCall('GET', '/api/hr-profile/my-contracts'); if (seq === hrpfMyContractsSeq) el.innerHTML = hrpfMyContractsHTML(contracts); } catch (err) { if (seq === hrpfMyContractsSeq) el.innerHTML = `<p class="text-red-700 font-semibold">⛔ ${escapeHtml(err.message)}</p>`; }
 }
@@ -531,32 +542,44 @@ function hrpfMyContractsHTML(list) {
   return `${now.map(card).join('') || '<p class="text-gray-700">Hiện không có hợp đồng nào đang hiệu lực.</p>'}${old.length ? `<div class="space-y-2"><h4 class="font-bold">Hợp đồng trước đây</h4>${old.map(card).join('')}</div>` : ''}<p class="bg-blue-50 border border-blue-200 text-blue-900 rounded p-2">Chỉ xem. Thông tin sai thì báo Nhân Sự.</p>`;
 }
 async function loadHrpfMyProfile() {
-  const notFoundBox = document.getElementById('hrpfMeNotFound');
+  if (!(await ensureHrpfPin())) return;
+  const unsaved = hrpfUnsavedMe; hrpfUnsavedMe = null;
+  if (unsaved && Date.now() - unsaved.at < 5 * 60000) return saveHrpfMyProfile(unsaved.payload);
+  if (unsaved) alert('⚠️ Phần sửa hồ sơ lúc trước chưa được lưu vì đã khoá quá lâu. Vui lòng nhập lại.');
+  const epoch = hrPin.epoch, notFoundBox = document.getElementById('hrpfMeNotFound');
   const container = document.getElementById('hrpfMeContainer');
   notFoundBox.classList.add('hidden');
   container.classList.add('hidden');
   try {
     const data = await hrProfileApiCall('GET', '/api/hr-profile/me');
+    if (epoch !== hrPin.epoch) return; // đã khoá trong lúc chờ
     _hrpfMyProfile = data.profile;
     _hrpfMySelfVisibleFields = data.selfVisibleFields || [];
     container.innerHTML = renderHrpfProfileForm(_hrpfMyProfile, { scope: 'ME', selfVisibleFields: _hrpfMySelfVisibleFields });
     container.classList.remove('hidden');
   } catch (err) {
+    if (err.code === 'HR_PIN' || epoch !== hrPin.epoch) return;
     notFoundBox.textContent = '⛔ ' + err.message;
     notFoundBox.classList.remove('hidden');
   }
 }
 
-async function saveHrpfMyProfile() {
-  const payload = collectHrpfProfileFormValues('ME');
+async function saveHrpfMyProfile(unsaved) {
+  const again = unsaved && typeof unsaved === 'object', payload = again ? unsaved : collectHrpfProfileFormValues('ME'), epoch = hrPin.epoch, who = currentUser.username;
   try {
     const data = await hrProfileApiCall('PATCH', '/api/hr-profile/me', payload);
+    if (currentUser?.username !== who) return;
+    const said = data.dependentsSent ? '✅ Đã lưu. Danh sách người phụ thuộc đã gửi Nhân Sự xác nhận.' : '✅ Đã lưu Hồ Sơ Nhân Sự của bạn.';
+    if (epoch !== hrPin.epoch) return alert(said); // khoá trong lúc chờ: báo đã lưu, không vẽ lại hồ sơ
     _hrpfMyProfile = data.profile;
     _hrpfMySelfVisibleFields = data.selfVisibleFields || [];
-    alert(data.dependentsSent ? '✅ Đã lưu. Danh sách người phụ thuộc đã gửi Nhân Sự xác nhận.' : '✅ Đã lưu Hồ Sơ Nhân Sự của bạn.');
+    alert(said);
     document.getElementById('hrpfMeContainer').innerHTML = renderHrpfProfileForm(_hrpfMyProfile, { scope: 'ME', selfVisibleFields: _hrpfMySelfVisibleFields });
   } catch (err) {
+    if (err.code === 'HR_PIN') { if (currentUser?.username === who) hrpfUnsavedMe = { payload, at: Date.now() }; return; }
+    if (currentUser?.username !== who) return;
     alert('⛔ ' + err.message);
+    if (again && epoch === hrPin.epoch) { await loadHrpfMyProfile(); }
   }
 }
 
@@ -998,6 +1021,7 @@ async function saveHrpfFieldConfig() {
 // chủ tự xem hồ sơ mình CŨNG bị giới hạn opt-in y hệt "quản lý trực tiếp", CHỈ HR/admin (hrProfileManage)
 // mới cấu hình được (nút/modal này KHÔNG dành cho người dùng thường tự mở rộng quyền xem của chính họ).
 async function openHrpfSelfFieldConfigModal() {
+  loadHrPinIdleConfig();
   const listEl = document.getElementById('hrpfSelfFieldConfigList');
   listEl.innerHTML = '<p class="text-xs text-gray-400">Đang tải...</p>';
   document.getElementById('hrpfSelfFieldConfigModal').classList.remove('hidden');

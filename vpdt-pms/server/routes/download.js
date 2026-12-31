@@ -101,8 +101,9 @@ async function downloadHandler(req, res) {
   // mode 'download': giữ NGUYÊN khuôn quyền cũ theo cờ "<moduleKey>Download" (canDownloadRecordFile) —
   // ĐÚNG bộ luật mà middleware /uploads/ ở server.js dùng khi gọi mode 'view', chỉ khác mode. 1 nguồn
   // sự thật duy nhất (lib/fileAuthz.js) cho câu hỏi "người này có được lấy tệp này không".
-  if (!(await authorizeFileAccess(req.freshUser, fileUrl, 'download'))) {
-    return res.status(403).json({ error: 'Bạn không có quyền tải tệp này' });
+  const pinOpen = () => require('../lib/hrPin').isOpen(req);
+  if (!(await authorizeFileAccess(req.freshUser, fileUrl, 'download', pinOpen))) {
+    return res.status(403).json({ error: pinOpen.needed ? require('../lib/fileAuthz').NEED_PIN : 'Bạn không có quyền tải tệp này' });
   }
 
   const downloadName = String(req.query.name || fileName).replace(/[\r\n"]/g, '');

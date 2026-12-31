@@ -296,6 +296,7 @@ app.use('/api/attendance-flow', require('./routes/attendanceFlow'));
 app.use('/api/kpi-review', require('./routes/kpiReview'));
 app.use('/api/public/recruit', require('./routes/recruitPublic')); // trang ứng tuyển công khai, không đăng nhập (v33.52)
 app.use('/api/recruit', require('./routes/recruit'));
+app.use('/api/hr-pin', require('./routes/hrPin')); // mã PIN cá nhân xem lương, hồ sơ, hợp đồng (v33.78)
 app.use('/api/doc-report', require('./routes/docReport'));
 // Nhân Sự > Lương (Module Lương) + Thông báo trong app dùng chung — xem lib/payroll.js/lib/notifications.js.
 app.use('/api/notifications', notificationsRoutes);

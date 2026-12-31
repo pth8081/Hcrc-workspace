@@ -6,6 +6,7 @@
 // nhận employeeCode/periodId đối tượng từ query/param để tự ý tra người khác (nguyên tắc IDOR-safe nêu
 // rõ ở Mục 10 tài liệu gốc). KHÔNG có endpoint PDF server-side — xuất PDF làm ở CLIENT bằng jsPDF+
 // html2canvas (đúng pattern đã dùng cho các phiếu/báo cáo khác trong hệ thống, xem module-luong.js).
+const { requireHrPin } = require('../lib/hrPin');
 const express = require('express');
 const router = express.Router();
 const { requireAuth, blockIfMustChangePassword } = require('../lib/auth');
@@ -407,7 +408,7 @@ async function resolveOwnEmployeeCode(username) {
   return profile.employeeCode;
 }
 
-router.get('/my-payslips', async (req, res) => {
+router.get('/my-payslips', requireHrPin, async (req, res) => {
   try {
     // Khối 0: payslips không qua GET /api/data chung (dữ liệu lương nhạy cảm) nên phải tự chặn ở đây —
     // đợt test chuyên sâu 9/2026 (PQ, mục Phân Quyền) phát hiện trước đây route này bỏ qua Khối 0 hoàn
@@ -426,7 +427,7 @@ router.get('/my-payslips', async (req, res) => {
   } catch (err) { sendCatchError(res, err, 'GET /api/payroll/my-payslips'); }
 });
 
-router.get('/my-payslips/:periodId', async (req, res) => {
+router.get('/my-payslips/:periodId', requireHrPin, async (req, res) => {
   const periodId = Number(req.params.periodId);
   if (!Number.isFinite(periodId)) return res.status(400).json({ error: 'id không hợp lệ' });
   try {

@@ -1,5 +1,6 @@
 // tests/test-payroll-kpi.js — v33.11: trừ lương tháng theo KPI và thưởng tháng 13. Route THẬT, dữ liệu trong bộ nhớ (_payrollKpiWorld.js).
 'use strict';
+require('./_hrPinOpen'); // mã PIN cá nhân (v33.78) có test riêng
 const assert = require('assert'), eq = assert.strictEqual, w = require('./_payrollKpiWorld')(), pk = require('../lib/payrollKpi'), payroll = require('../lib/payroll');
 let bad = 0, ok = 0; const run = async (name, fn) => { try { await fn(); ok++; console.log('  ✅', name); } catch (e) { bad++; console.log('  FAIL', name, '\n   ->', e.stack.split('\n').slice(0, 4).join('\n')); } };
 const put = (patch, who = 'luong') => w.api(who, 'PUT', '/kpi-config', w.config(patch)), calc = (p) => w.api('luong', 'POST', `/periods/${p.id}/calculate`), M = '2026-12';

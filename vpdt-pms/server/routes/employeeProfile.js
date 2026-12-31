@@ -2,6 +2,7 @@
 // Onboarding-Offboarding đã build). Route RIÊNG (không qua GET /api/data chung) vì cần strip field nhạy
 // cảm THEO TỪNG VAI TRÒ NGƯỜI XEM (xem lib/employeeProfile.js::getProfileForViewer()) — routes/data.js
 // chỉ lọc theo ITEM (ẩn/hiện cả bản ghi), không strip field bên trong 1 bản ghi được phép xem.
+const { requireHrPin } = require('../lib/hrPin');
 const express = require('express');
 const multer = require('multer');
 const crypto = require('crypto');
@@ -245,7 +246,7 @@ function stripForList(profile) {
 // mà KHÔNG cần đoán qua việc field đó có mặt hay không trong `profile` (hồ sơ CŨ tạo trước khi có tính
 // năng Người phụ thuộc/Học vấn cũng thiếu tự nhiên 2 key này — lẫn lộn 2 nguyên nhân sẽ sai, xem chú
 // thích dài ở renderHrpfProfileForm()/module-hrprofile.js).
-router.get('/me', async (req, res) => {
+router.get('/me', requireHrPin, async (req, res) => {
   try {
     // Khối 0: employeeProfiles không qua GET /api/data chung (field nhạy cảm, xem đầu file) nên
     // hasModuleAccessServer() không tự mirror được — phải tự chặn ở đây. Đợt test chuyên sâu 9/2026
@@ -264,7 +265,7 @@ router.get('/me', async (req, res) => {
 });
 
 // GET /api/hr-profile/my-contracts — nhân viên xem hợp đồng của chính mình (v33.27), chỉ cần vào được Hồ Sơ Nhân Sự. Bản gọn: không có bản Nháp, ghi chú, lịch sử, lịch hẹn chấm dứt.
-router.get('/my-contracts', async (req, res) => {
+router.get('/my-contracts', requireHrPin, async (req, res) => {
   try {
     if (!hasModuleAccessServer(req.freshUser, 'hrProfile') || !hasModuleAccessServer(req.freshUser, 'hrProfileMe')) return res.status(403).json({ error: 'Bạn không có quyền truy cập module này' });
     const labels = new Map(((await getAppDataValue('laborContractTypes')) || []).map(t => [t.id, t.label]));
@@ -275,7 +276,7 @@ router.get('/my-contracts', async (req, res) => {
 // PATCH /api/hr-profile/me — tự sửa trường tự phục vụ (SELF_EDITABLE_FIELDS) — field đang bị ẩn
 // (selfVisibleFields) cũng KHÔNG tự sửa được qua đường này (đối xứng đúng phần không xem được ở GET
 // /me — phòng request tự soạn/DevTools sửa tay gửi kèm field đã bị ẩn khỏi UI).
-router.patch('/me', async (req, res) => {
+router.patch('/me', requireHrPin, async (req, res) => {
   try {
     if (!hasModuleAccessServer(req.freshUser, 'hrProfile')) {
       return res.status(403).json({ error: 'Bạn không có quyền truy cập module này' });
@@ -1048,7 +1049,7 @@ router.get('/reports/secondary-positions', hrReportsRateLimiter, async (req, res
 // GET /api/hr-profile/by-code/:employeeCode — HR/admin (đủ) hoặc quản lý trực tiếp (giới hạn, xem
 // getProfileForViewer()). Không cho tra cứu tự do — trả 404 luôn nếu không đủ quyền (không phân biệt
 // "hồ sơ không tồn tại" với "không có quyền xem" để tránh dò quét employeeCode).
-router.get('/by-code/:employeeCode', async (req, res) => {
+router.get('/by-code/:employeeCode', requireHrPin, async (req, res) => {
   try {
     const appData = await getAllAppData();
     const list = appData.employeeProfiles || [];
@@ -1093,7 +1094,7 @@ router.get('/by-code/:employeeCode', async (req, res) => {
 // được GET / (403, chỉ HR/admin) nên không có employeeCode trong tay — họ chỉ biết username của nhân viên
 // (đã có sẵn từ DB.users, danh sách người mình quản lý). Tra theo username qua route riêng này thay vì bắt
 // họ tự dò employeeCode. Cùng quy tắc 404 mơ hồ (không phân biệt "không tồn tại" với "không có quyền").
-router.get('/by-username/:username', async (req, res) => {
+router.get('/by-username/:username', requireHrPin, async (req, res) => {
   try {
     const appData = await getAllAppData();
     const list = appData.employeeProfiles || [];
@@ -1120,7 +1121,7 @@ router.get('/by-username/:username', async (req, res) => {
 });
 
 // PATCH /api/hr-profile/by-code/:employeeCode — HR/admin sửa TOÀN BỘ trường (kể cả HR_ONLY_EDITABLE_FIELDS).
-router.patch('/by-code/:employeeCode', async (req, res) => {
+router.patch('/by-code/:employeeCode', requireHrPin, async (req, res) => {
   try {
     // employmentTypes/workSchedules: đọc trước ĐỂ NGOÀI khối khoá (employeeProfiles là collection khác,
     // withLockedAppDataValue chỉ khoá đúng 1 collection truyền vào) — truyền vào applyProfileEdit() để

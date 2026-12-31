@@ -11,6 +11,7 @@
 // từ màn admin có tác động THẬT xuống cả "Hồ Sơ Của Tôi" (chính chủ) lẫn "Xem Hồ Sơ Nhân Viên (Quản Lý
 // Trực Tiếp)" (renderHrpfProfileReadOnly() — trước đây NGÓ LƠ hoàn toàn cấu hình này, xem chú thích tại đó).
 'use strict';
+require('./_hrPinOpen'); // mã PIN cá nhân (v33.78) có test riêng
 
 const http = require('http');
 const express = require('express');

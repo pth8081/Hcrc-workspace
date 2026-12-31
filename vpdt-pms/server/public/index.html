@@ -2427,6 +2427,10 @@
       </div>
       <p class="text-xs text-gray-500 mb-3">Mặc định, nhân viên tự xem hồ sơ mình ở "Hồ Sơ Của Tôi" KHÔNG thấy các trường nhạy cảm dưới đây. Tick chọn trường nào muốn MỞ THÊM cho họ tự xem.</p>
       <div id="hrpfSelfFieldConfigList" class="space-y-1.5 max-h-72 overflow-y-auto"></div>
+      <div class="mt-3 pt-3 border-t text-sm text-gray-800">
+        <label for="hrPinIdleInput" class="block font-semibold mb-1">Mã PIN cá nhân tự khoá sau (phút không thao tác)</label>
+        <div class="flex gap-2"><input id="hrPinIdleInput" type="number" min="1" max="120" class="w-24 border p-1.5 rounded"><button type="button" data-op="saveHrPinIdleConfig" class="px-3 py-1.5 rounded font-bold border border-gray-400 bg-white hover:bg-gray-100">Lưu số phút</button></div>
+      </div>
       <div class="flex justify-end gap-2 mt-3 pt-2 border-t">
         <button type="button" data-op="closeHrpfSelfFieldConfigModal" class="px-3 py-1.5 rounded text-xs font-bold bg-gray-200 text-gray-700 hover:bg-gray-300">Huỷ</button>
         <button type="button" data-op="saveHrpfSelfFieldConfig" class="px-3 py-1.5 rounded text-xs font-bold bg-teal-700 text-white hover:bg-teal-800">💾 Lưu</button>
@@ -3512,7 +3516,8 @@
     <div id="profileSubTabBar" class="flex flex-wrap gap-1.5 text-xs">
       <button type="button" id="btnProfileSubInfo" data-op="setProfileSubTab" data-arg0="INFO" class="px-3 py-1.5 rounded font-bold">👤 Thông Tin</button>
       <button type="button" id="btnProfileSubPassword" data-op="setProfileSubTab" data-arg0="PASSWORD" class="px-3 py-1.5 rounded font-bold">🔒 Đổi Mật Khẩu</button>
-      <button type="button" id="btnProfileSubPin" data-op="setProfileSubTab" data-arg0="PIN" class="hidden px-3 py-1.5 rounded font-bold">🔑 Đổi Mã PIN</button>
+      <button type="button" id="btnProfileSubHrPin" data-op="setProfileSubTab" data-arg0="HRPIN" class="hidden px-3 py-1.5 rounded font-bold">🔐 Mã PIN Cá Nhân</button>
+      <button type="button" id="btnProfileSubPin" data-op="setProfileSubTab" data-arg0="PIN" class="hidden px-3 py-1.5 rounded font-bold">🔑 Mã PIN Phê Duyệt</button>
       <button type="button" id="btnProfileSubWebauthn" data-op="setProfileSubTab" data-arg0="WEBAUTHN" class="hidden px-3 py-1.5 rounded font-bold">🖐️ Vân Tay/Face ID</button>
       <button type="button" id="btnProfileSubTotp" data-op="setProfileSubTab" data-arg0="TOTP" class="hidden px-3 py-1.5 rounded font-bold">🔐 Xác Thực 2 Lớp</button>
       <button type="button" id="btnProfileSubUniform" data-op="setProfileSubTab" data-arg0="UNIFORM" class="px-3 py-1.5 rounded font-bold">👕 Đồng Phục Của Tôi</button>
@@ -3543,6 +3548,9 @@
         </div>
       </form>
     </div>
+
+    <!-- v33.78: mã PIN cá nhân xem lương, hồ sơ, hợp đồng (core-hrpin.js), khác mã PIN phê duyệt bên dưới. -->
+    <div id="pfHrPinSection" class="hidden"></div>
 
     <div id="profileSubPassword" class="hidden text-xs">
       <form data-op-submit="changeMyPassword" class="space-y-3">
@@ -3707,6 +3715,7 @@
 <script src="/js/core-pwa.js"></script>
 <script src="/js/core-devicesecurity.js"></script>
 <script src="/js/core-dashboard.js"></script>
+<script src="/js/core-hrpin.js"></script>
 <script src="/js/core-approvalhub.js"></script>
 
 <!-- PDF.js (window.pdfjsLib/window.renderPdfProtected) — CHUYỂN sang public/js/core.js (Task hiệu

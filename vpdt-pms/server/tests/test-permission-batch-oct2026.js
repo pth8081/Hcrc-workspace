@@ -242,6 +242,8 @@ async function main() {
 
     // ===== F) Rà soát toàn hệ thống (10/2026, theo yêu cầu người dùng) phát hiện thêm: Lương — cùng
     // lớp lỗi "stuck-fallback" như setHrAttendanceView(), setContractSubTab() đã vá trước đó =====
+    // Phiếu lương hỏi mã PIN trước rồi mới tải (v33.78): máy chủ giả không biết tài khoản mẫu thì 401 về trễ, đăng xuất nhầm người của bài sau.
+    await page.evaluate(() => { const prev = window.fetch; window.fetch = (url, opt) => (String(url).startsWith('/api/payroll/my-payslips') ? Promise.resolve(new Response('{"ok":true,"payslips":[]}', { status: 200, headers: { 'Content-Type': 'application/json' } })) : prev(url, opt)); });
     await run.run('F1) setHrPayrollView("MANAGE") gọi TRỰC TIẾP (bỏ qua renderHrPayrollModule()) cho user KHÔNG có quyền Quản Lý -> fallback về SELF, không vẽ dữ liệu lương company-wide', async () => {
       const result = await page.evaluate(async (u) => {
         await proceedAfterAuth(u);

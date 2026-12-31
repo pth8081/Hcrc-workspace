@@ -2,6 +2,7 @@
 // Trước đây router này KHÔNG có xác thực gì — ai gọi cũng đọc/ghi được toàn bộ dữ liệu công ty (kể
 // cả mật khẩu người dùng dạng plaintext). Giờ bắt buộc đăng nhập (requireAuth) cho MỌI route, và các
 // collection nhạy cảm (users, cấu hình quy trình, nhóm phân quyền...) chỉ admin mới được GHI.
+const hrPin = require('../lib/hrPin');
 const express = require('express');
 const router = express.Router();
 const { DEFAULTS } = require('../defaults');
@@ -1779,6 +1780,7 @@ router.get('/', async (req, res) => {
     delete data.attendanceSyncState;
     delete data.holidayShiftState;
     delete data.attendanceSelfEditAlerts; // chỉ Nhân Sự xem qua /api/attendance-board/self-edits
+    delete data.hrPins; delete data.hrPinConfig; // mã PIN cá nhân (lib/hrPin.js), chỉ máy chủ dùng
     delete data.attendanceExplainReminder;
     delete data.attendancePunchArchiveState;
     delete data.attendanceFileIds;
@@ -2300,6 +2302,7 @@ router.get('/lazy/:groupKey', async (req, res) => {
   if (!group) return res.status(400).json({ error: `Nhóm dữ liệu lười không hợp lệ: ${groupKey}` });
 
   try {
+    if (groupKey === 'laborContract' && !(await hrPin.isOpen(req))) return res.json({ laborContracts: [] }); // chưa nhập mã PIN cá nhân (v33.78)
     const { data: baseAppData } = await getAllAppDataWithVersionsCached();
     const rawResults = await Promise.all(group.collections.map(entry =>
       (entry.loader ? entry.loader(req.freshUser, baseAppData) : getAllForCollectionCached(entry.key))
@@ -2791,6 +2794,7 @@ router.post('/:key', async (req, res) => {
       await cascadeUsernameChangesToShelfReconExtraRecipients(renamed, deletedUsernames);
       await cascadeUsernameChangesToShelfThresholdExtraRecipients(renamed, deletedUsernames);
       await cascadeUsernameChangesToAttendanceFlow(renamed, deletedUsernames);
+      await hrPin.cascadeUsernameChangesToHrPins(renamed, deletedUsernames);
     }
 
     // meetingRooms — cascade cho từng cặp (tên cũ -> tên mới) phát hiện được ở trên, CHỈ SAU KHI ghi
