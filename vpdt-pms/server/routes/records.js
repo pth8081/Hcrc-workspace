@@ -10,6 +10,7 @@ const { HttpError } = require('../lib/httpErrors');
 const recordActions = require('../lib/recordActions');
 const docPublish = require('../lib/docPublish');
 const employeeProfile = require('../lib/employeeProfile');
+const rehire = require('../lib/rehire');
 const laborContract = require('../lib/laborContract');
 const laborContractImport = require('../lib/laborContractImport');
 const laborContractCreateImport = require('../lib/laborContractCreateImport');
@@ -4900,14 +4901,17 @@ async function syncEmployeeProfileOnHrCompletion(hrProcessItem, routeLabel) {
   try {
     // Đọc phụ lỗi thì chỉ bỏ qua việc gán bù chức vụ, không cản việc đổi trạng thái hồ sơ.
     const orgChartVersions = hrProcessItem.processType === 'ONBOARDING' ? await getAppDataValue('orgChartVersions').catch(() => null) : null;
+    let moved = null;
     await withLockedAppDataValue('employeeProfiles', (list) => {
       const arr = employeeProfile.applyProcessCompletion(list, hrProcessItem);
       if (orgChartVersions) {
         const { warning } = employeeProfile.fillMissingPositionFromOnboarding(arr.find(p => p.employeeCode === hrProcessItem.employeeCode), hrProcessItem, orgChartVersions, arr, 'system', 'Hệ thống');
         if (warning) console.error(`⚠️ ${routeLabel}: hồ sơ ${hrProcessItem.employeeCode} — ${warning}`);
       }
+      moved = employeeProfile.findProfile(arr, hrProcessItem.employeeCode)?.username || null;
       return arr;
     });
+    if (hrProcessItem.rehire) await rehire.syncContracts(hrProcessItem.employeeCode, moved);
   } catch (err) {
     console.error(`${routeLabel}: lỗi cập nhật trạng thái Hồ Sơ Nhân Sự khi hoàn tất quy trình:`, err.message);
   }
@@ -4975,7 +4979,8 @@ async function syncLeaveBalanceOnOnboardingCompletion(hrProcessItem, routeLabel)
     // ensureLeaveBalanceForYear() trả created=null nếu năm đó nhân viên đã có sẵn LeaveBalance).
     const year = new Date().getFullYear();
     const balanceList = await getAllForCollection('leaveBalances');
-    const { created } = attendance.ensureLeaveBalanceForYear(balanceList, hrProcessItem.employeeCode, hrProcessItem.startDate, year, annualLeave.resolvePolicy(await getAppDataValue(annualLeave.CONFIG_KEY)));
+    const basis = rehire.leaveBasis(employeeProfile.findProfile((await getAppDataValue('employeeProfiles')) || [], hrProcessItem.employeeCode), hrProcessItem.startDate);
+    const { created } = attendance.ensureLeaveBalanceForYear(balanceList, hrProcessItem.employeeCode, basis.start, year, annualLeave.resolvePolicy(await getAppDataValue(annualLeave.CONFIG_KEY)), basis.senior);
     if (created) await createForCollection('leaveBalances', () => created);
   } catch (err) {
     console.error(`${routeLabel}: lỗi tạo Phép Năm khi Onboarding hoàn tất:`, err.message);
@@ -5113,6 +5118,7 @@ async function cleanupDraftProfileOnOnboardingClosed(hrProcessItem, actorUser, r
       const idx = arr.findIndex(p => p.employeeCode === hrProcessItem.employeeCode);
       if (idx === -1) return arr;
       const profile = arr[idx];
+      if (profile.pendingRehire && profile.processId === hrProcessItem.id) rehire.cancelPending(arr, profile);
       if (profile.status !== 'DRAFT') return arr;
       if (profile.processId != null && profile.processId !== hrProcessItem.id) return arr;
       removed = profile;

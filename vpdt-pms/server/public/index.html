@@ -2112,6 +2112,20 @@
     </form>
   </div>
 
+  <div id="rehireModal" role="dialog" aria-modal="true" aria-labelledby="rehireTitle" class="hidden !mt-0 fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center z-[70] p-4">
+    <div class="bg-white rounded-lg shadow-xl w-full max-w-2xl max-h-[92vh] flex flex-col overflow-hidden">
+      <h3 id="rehireTitle" class="bg-teal-700 text-white font-bold text-base px-5 py-3"></h3>
+      <div id="rehireBody" class="p-5 text-sm text-gray-900 overflow-y-auto"></div>
+      <div id="rehireFoot" class="flex justify-end gap-2 px-5 py-3 border-t border-gray-300"></div>
+    </div>
+  </div>
+  <div id="companyCodesModal" role="dialog" aria-modal="true" aria-labelledby="companyCodesTitle" class="hidden !mt-0 fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center z-[80] p-4">
+    <div class="bg-white rounded-lg shadow-xl w-full max-w-3xl max-h-[92vh] flex flex-col overflow-hidden">
+      <h3 id="companyCodesTitle" class="bg-teal-700 text-white font-bold text-base px-5 py-3">Mã nhân viên theo công ty</h3>
+      <div class="p-5 text-sm text-gray-900 overflow-y-auto"><p class="mb-3">Khai chữ đầu của mã nhân viên cho từng công ty. Công ty chưa khai thì không chọn được khi tái tuyển.</p><div id="companyCodesBody"></div></div>
+      <div class="flex justify-end gap-2 px-5 py-3 border-t border-gray-300"><button type="button" data-op="closeCompanyCodes" class="px-4 py-2 rounded font-bold text-sm border border-gray-500 bg-white text-gray-900 hover:bg-gray-100">Đóng</button><button type="button" id="companyCodesSave" data-op="saveCompanyCodes" class="px-4 py-2 rounded font-bold text-sm bg-teal-700 text-white hover:bg-teal-800">Lưu</button></div>
+    </div>
+  </div>
   <div id="hacMonthsModal" class="hidden !mt-0 fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center z-[60] p-4">
     <div class="bg-white rounded-lg shadow-xl w-full max-w-3xl p-4 max-h-[90vh] overflow-y-auto">
       <div class="flex items-center justify-between mb-2">
@@ -2266,14 +2280,6 @@
         </div>
         <button type="button" data-op="searchHrpfInactiveForRehire" class="bg-sky-700 text-white text-xs font-bold px-3 py-1.5 rounded hover:bg-sky-800">Tìm kiếm</button>
         <div id="hrpfRehireResultsWrap" class="hidden space-y-1.5 mt-1"></div>
-        <div id="hrpfRehireConfirmWrap" class="hidden border-2 border-dashed border-teal-400 rounded-lg p-3 mt-2 bg-white">
-          <div class="text-sm font-bold text-teal-800 mb-1">↩️ Tái tuyển — <span id="hrpfRehireConfirmLabel"></span></div>
-          <p class="text-[11px] text-gray-500 mb-2">Mã Nhân Viên, thông tin cá nhân, lịch sử hợp đồng cũ đều được <b>giữ nguyên</b> — chỉ cần xác nhận mốc làm việc lại.</p>
-          <input type="hidden" id="hrpfRehireConfirmCode">
-          <label class="block text-[11px] font-semibold text-gray-500 mb-0.5">Ngày bắt đầu làm việc lại <span class="text-red-500">*</span></label>
-          <input type="date" id="hrpfRehireNewStartDate" class="w-full border p-1.5 rounded text-sm mb-2">
-          <button type="button" data-op="confirmHrpfRehire" class="w-full bg-teal-700 text-white text-sm font-bold py-2 rounded hover:bg-teal-800">✅ Xác Nhận Tái Tuyển</button>
-        </div>
       </div>
 
       <div class="grid grid-cols-2 gap-3">

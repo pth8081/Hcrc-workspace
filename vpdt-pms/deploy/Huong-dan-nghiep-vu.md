@@ -15836,6 +15836,20 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.86 — Tái tuyển: chọn công ty và cách tính thâm niên
+
+- **Tái tuyển bắt buộc trả lời hai câu**, ở cả Hồ Sơ Nhân Sự và form Onboarding, không chọn sẵn câu nào: tái tuyển vào công ty nào, và thâm niên tính thế nào.
+- **Công ty cũ** thì giữ đúng mã nhân viên cũ. **Công ty khác** thì hệ thống cấp mã tiếp theo của công ty đó; người này từng làm ở công ty đó rồi thì lấy lại đúng mã cũ ở đó.
+- **Tính tiếp thâm niên:** tính từ ngày tính thâm niên của hồ sơ cũ, không trừ thời gian đã nghỉ. **Tính lại từ đầu:** tính từ ngày vào làm lại.
+- **Nhập CCCD trùng với người đã nghỉ** thì hiện luôn hồ sơ cũ và nút **Tái tuyển người này**.
+- **Sang mã mới:** hồ sơ mới có sẵn thông tin cá nhân; chức vụ và hợp đồng phải lập mới. Hồ sơ cũ vẫn là đã nghỉ, giữ nguyên hợp đồng, phiếu lương, công, phép cũ. Chi tiết hồ sơ mới ghi mã trước đây, bấm vào là mở được.
+- **Tài khoản đăng nhập cũ** chuyển sang mã mới. Tài khoản đang khoá thì Quản Trị tự mở lại và kiểm tra quyền.
+- **Tái tuyển qua Onboarding:** lựa chọn chỉ có hiệu lực khi hồ sơ được kích hoạt hoặc quy trình hoàn tất, theo ngày vào làm ghi trên quy trình. Huỷ quy trình thì hồ sơ cũ như chưa có gì. Quy trình tái tuyển không đổi Mã Nhân Viên được; cần mã khác thì huỷ và lập lại.
+- **Phép năm của người tái tuyển:** phép cơ bản tính từ tháng vào làm lại, ngày phép thâm niên tính theo lựa chọn ở trên. Năm đó đã có sẵn quỹ phép của đúng mã này thì hệ thống không tính lại, Nhân Sự kiểm tra và sửa tay nếu cần.
+- **Nhập Excel Onboarding** không nhận tái tuyển, vì phải trả lời hai câu trên cho từng người.
+- **Việc cần làm một lần:** Hồ Sơ Nhân Sự → Quản Lý Hồ Sơ → **Mã Theo Công Ty** (hoặc Danh Mục Đơn Vị (Pháp Nhân)), khai chữ đầu của mã cho từng công ty, ví dụ HPR, BL. Công ty chưa khai thì không chọn được khi tái tuyển.
+- **Triển khai:** chỉ cập nhật code và khởi động lại. Không có lệnh SQL, không đổi `.env`, không thêm thư viện.
+
 ## v33.85 — Phép và nghỉ bù theo từng tháng; logo BRGMart trên form tuyển dụng
 
 - **Công & Phép → Của Tôi → Nghỉ Phép** có bảng **Phép Và Nghỉ Bù Theo Tháng**: phép còn lại, nghỉ bù còn lại (giờ và quy ra ngày), từng tháng đã nghỉ bao nhiêu ngày phép, bao nhiêu giờ nghỉ bù, đang chờ duyệt bao nhiêu, nghỉ những ngày nào. Chọn được năm trước, năm nay, năm sau.

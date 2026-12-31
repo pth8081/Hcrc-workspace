@@ -208,7 +208,7 @@ async function main() {
       APP_DATA.employeeProfiles = [
         { employeeCode: 'BL0002', username: null, status: 'INACTIVE', processId: 77, nationalId: '001090000002', positionHistory: [], profileEditHistory: [] }
       ];
-      const r = await call('onb1', 'POST', '/api/create/hrProcesses', onboardingPayload({ employeeCode: 'BL0002', nationalId: '001090000002' }));
+      const r = await call('onb1', 'POST', '/api/create/hrProcesses', onboardingPayload({ rehire: { company: 'OLD', tenure: 'RESET' }, employeeCode: 'BL0002', nationalId: '001090000002' }));
       assert.strictEqual(r.status, 200, JSON.stringify(r.json));
       assert.strictEqual(r.json.item.employeeCode, 'BL0002');
       assert.strictEqual(APP_DATA.employeeProfiles[0].processId, r.json.item.id, 'Hồ sơ cũ phải trỏ sang quy trình Onboarding MỚI');
@@ -365,7 +365,7 @@ async function main() {
       APP_DATA.employeeProfiles = [
         { employeeCode: 'BL0002', username: 'nv.a', status: 'INACTIVE', processId: null, nationalId: '001090000002', positionHistory: [], profileEditHistory: [] }
       ];
-      const created = await call('onb1', 'POST', '/api/create/hrProcesses', onboardingPayload({ employeeCode: 'BL0002', nationalId: '001090000002' }));
+      const created = await call('onb1', 'POST', '/api/create/hrProcesses', onboardingPayload({ rehire: { company: 'OLD', tenure: 'RESET' }, employeeCode: 'BL0002', nationalId: '001090000002' }));
       assert.strictEqual(created.status, 200, JSON.stringify(created.json));
       APP_DATA.employeeProfiles[0].status = 'ACTIVE'; // hồ sơ đã được tái kích hoạt
       await call('onb1', 'POST', `/api/records/hrProcesses/${created.json.item.id}/cancel`, { reason: 'Huỷ nhầm' });

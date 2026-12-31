@@ -18,6 +18,7 @@ const { sendCatchError } = require('../lib/errorResponse');
 const { HttpError } = require('../lib/httpErrors');
 const { buildMultiSheetWorkbook, streamSheetToResponse } = require('../lib/adminExport');
 const attendance = require('../lib/attendance');
+const { leaveBasis } = require('../lib/rehire');
 const overtime = require('../lib/overtime');
 const leave = require('../lib/annualLeave');
 const flow = require('../lib/attendanceFlow');
@@ -335,7 +336,8 @@ router.put('/policy', manageOnly, wrap('/policy', async (req, res) => {
 async function autoTotals(codes, year, policy) {
   const first = new Map(), wanted = new Set(codes);
   if (codes.length) for (const c of await getAllForCollection('laborContracts')) if (c.startDate && wanted.has(c.employeeCode) && !(first.get(c.employeeCode) <= c.startDate)) first.set(c.employeeCode, c.startDate);
-  return (code) => (first.has(code) ? attendance.computeAnnualLeaveDays(first.get(code), year, policy) : null);
+  const again = new Map(codes.length ? ((await getAppDataValue('employeeProfiles')) || []).filter(p => p?.rehire && wanted.has(p.employeeCode)).map(p => [p.employeeCode, p]) : []);
+  return (code) => { const b = leaveBasis(again.get(code), first.get(code)); return b.start ? attendance.computeAnnualLeaveDays(b.start, year, policy, b.senior) : null; };
 }
 router.get('/template', manageOnly, wrap('/template', async (req, res) => {
   const year = readYear(req.query.year), [{ staff }, balances, { policy }] = await Promise.all([loadScope(req), getAllForCollection('leaveBalances'), loadRules()]);

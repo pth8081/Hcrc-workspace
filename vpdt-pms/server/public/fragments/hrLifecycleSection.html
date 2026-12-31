@@ -117,7 +117,7 @@
           <button type="button" data-op="toggleHrpOnbRehirePanel" class="w-full bg-sky-50 border border-sky-300 text-sky-800 rounded-lg py-2 text-xs font-bold hover:bg-sky-100">
             🔍 Kiểm Tra Nhân Sự Cũ (nhân viên tái tuyển?)</button>
           <div id="hrpOnbRehirePanel" class="hidden border border-sky-200 bg-sky-50 rounded-lg p-3 space-y-2">
-            <p class="text-[11px] text-sky-800">Nhập đúng 1 trong 2 để tra cứu hồ sơ nhân viên <b>đã nghỉ việc</b> trong hệ thống — chọn đúng người sẽ tự điền lại Mã Nhân Viên cũ (giữ nguyên lịch sử/hợp đồng) thay vì tạo hồ sơ trùng.</p>
+            <p class="text-[11px] text-sky-800">Nhập đúng 1 trong 2 để tra cứu hồ sơ nhân viên <b>đã nghỉ việc</b> trong hệ thống — chọn đúng người rồi chọn công ty và cách tính thâm niên.</p>
             <div class="grid grid-cols-2 gap-2">
               <div><label class="block text-[11px] font-semibold text-gray-500 mb-0.5">Số CCCD/CMND</label>
                 <input id="hrpOnbRehireNationalId" class="w-full border p-1.5 rounded text-xs"></div>
@@ -127,6 +127,7 @@
             <button type="button" data-op="searchHrpOnbInactiveForRehire" class="bg-sky-700 text-white text-[11px] font-bold px-3 py-1.5 rounded hover:bg-sky-800">Tìm kiếm</button>
             <div id="hrpOnbRehireResultsWrap" class="hidden space-y-1.5 mt-1"></div>
           </div>
+          <div id="hrpOnbRehireInfo" class="hidden rounded-lg border border-teal-700 bg-teal-50 p-3 text-sm text-gray-900"></div>
 
           <!-- "♻️ Mã Đã Giải Phóng" (12/2026, theo yêu cầu người dùng — "khi nhập OB bạn cho gợi ý các
                mã đã không nhận việc và có thể tái sử dụng nhé, như vậy sẽ tốt hơn cho người dùng"): KHÁC
@@ -149,7 +150,7 @@
             <div>
               <label class="block text-xs font-semibold text-gray-600 mb-1">Mã Nhân Viên</label>
               <input id="hrpOnbEmployeeCode" placeholder="Để trống để tự sinh (BL0001, BL0002...)" class="w-full border p-1.5 rounded text-xs">
-              <p class="text-[10px] text-gray-400 mt-0.5">Bình thường để trống — hệ thống tự sinh. Chỉ điền tay khi Tái Tuyển (giữ nguyên mã cũ, xem "🔍 Kiểm Tra Nhân Sự Cũ").</p>
+              <p class="text-[10px] text-gray-400 mt-0.5">Bình thường để trống — hệ thống tự sinh. Người từng làm việc thì dùng "🔍 Kiểm Tra Nhân Sự Cũ" ở trên.</p>
             </div>
             <!-- LỖI ĐÃ VÁ (11/2026, người dùng báo "ấn Tab không theo thứ tự trái qua phải, trên xuống
                  dưới"): Email/Quản Lý Trực Tiếp KHÔNG có trong CORE_FIELD_MANIFEST.HR_ONBOARDING nên

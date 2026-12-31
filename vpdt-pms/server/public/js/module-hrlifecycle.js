@@ -356,12 +356,26 @@ async function searchHrpOnbInactiveForRehire() {
     alert('⛔ ' + err.message);
   }
 }
-function pickHrpOnbRehireCandidate(employeeCode, fullName) {
-  document.getElementById('hrpOnbEmployeeCode').value = employeeCode;
-  const fullNameInput = document.getElementById('hrpOnbFullName');
-  if (fullNameInput && !fullNameInput.value.trim() && fullName) fullNameInput.value = fullName;
-  document.getElementById('hrpOnbRehirePanel')?.classList.add('hidden');
+// Tái tuyển qua Onboarding (v33.86): hai câu hỏi bắt buộc nằm ở hộp thoại chung (module-taituyen.js). Lựa chọn giữ ở đây tới khi bấm Tạo Quy Trình.
+let hrpOnbRehire = null; // { code: mã cũ, choice }
+function pickHrpOnbRehireCandidate(employeeCode) {
+  askHrpOnbRehire(String(employeeCode), document.getElementById('hrpOnbRehireNationalId').value.trim(), document.getElementById('hrpOnbRehireDateOfBirth').value);
 }
+function askHrpOnbRehire(code, nationalId, dateOfBirth, intro) {
+  const get = (id) => document.getElementById(id);
+  return openRehire({ code, nationalId, dateOfBirth, intro, startDate: get('hrpOnbStartDate').value, onDone: (c, o) => {
+    setHrpOnbRehire({ code: o.code, choice: c });
+    get('hrpOnbStartDate').value = c.startDate; get('hrpOnbNationalId').value = o.nationalId || get('hrpOnbNationalId').value; get('hrpOnbDateOfBirth').value = o.dateOfBirth || get('hrpOnbDateOfBirth').value; if (!get('hrpOnbFullName').value.trim()) get('hrpOnbFullName').value = o.fullName || '';
+    get('hrpOnbRehirePanel')?.classList.add('hidden');
+  } });
+}
+function setHrpOnbRehire(v) {
+  const input = document.getElementById('hrpOnbEmployeeCode'), box = document.getElementById('hrpOnbRehireInfo'), had = hrpOnbRehire; hrpOnbRehire = v; if (!input || !box) return;
+  if (v) input.value = v.choice.code; else if (had) input.value = '';
+  input.readOnly = !!v; input.classList.toggle('bg-gray-100', !!v); box.classList.toggle('hidden', !v);
+  box.innerHTML = v ? `<b>Tái tuyển ${escapeHtml(v.code)}</b><br>${v.choice.lines.map(escapeHtml).join('<br>')}<div class="mt-2 flex gap-4"><button type="button" data-op="changeHrpOnbRehire" class="font-bold text-teal-800 underline">Chọn lại</button><button type="button" data-op="setHrpOnbRehire" class="font-bold text-teal-800 underline">Bỏ tái tuyển</button></div>` : '';
+}
+function changeHrpOnbRehire() { askHrpOnbRehire(hrpOnbRehire.code, document.getElementById('hrpOnbNationalId').value.trim(), document.getElementById('hrpOnbDateOfBirth').value); }
 
 // ===== "♻️ Mã Đã Giải Phóng" ở form Tạo Onboarding (12/2026, theo yêu cầu người dùng) — xem chú thích
 // đầy đủ ở hrLifecycleSection.html. Khác "🔍 Kiểm Tra Nhân Sự Cũ" ở trên: KHÔNG cần ô nhập gì (không tra
@@ -400,6 +414,7 @@ async function loadHrpOnbReleasedCodes() {
   }
 }
 function pickHrpOnbReleasedCode(employeeCode) {
+  setHrpOnbRehire(null);
   document.getElementById('hrpOnbEmployeeCode').value = employeeCode;
   document.getElementById('hrpOnbReleasedCodesPanel')?.classList.add('hidden');
 }
@@ -491,6 +506,7 @@ async function submitHrpOnboarding(e) {
   // di động/mạng chập chờn, đúng bối cảnh ảnh chụp người dùng gửi) gửi 2 request gần như đồng thời. Khoá
   // nút NGAY TỪ LÚC bắt đầu gửi tới khi có kết quả (thành công/lỗi đều mở lại ở `finally`) — chặn đứng
   // nguồn double-submit phổ biến nhất, bổ sung cho chặn trùng phía server (createOnboardingProcessRecord()).
+  if (hrpOnbRehire) { const { company, legalEntity, tenure } = hrpOnbRehire.choice; payload.employeeCode = hrpOnbRehire.code; payload.rehire = { company, legalEntity, tenure }; }
   if (!hrpConfirmStartDate(payload.startDate)) return;
   // Form còn liên kết ứng viên cũ mà đã gõ sang người khác thì hỏi lại, tránh nối nhầm.
   const from = hrpOnbCandidate, plain = (v) => String(v || '').trim().toLowerCase().replace(/\s+/g, ' '), digits = (v) => String(v || '').replace(/\D/g, '').replace(/^84/, '0');
@@ -503,6 +519,7 @@ async function submitHrpOnboarding(e) {
     const result = await callCreateAction('hrProcesses', payload);
     newItem = result.item;
   } catch (err) {
+    if (err.rehireCode) return askHrpOnbRehire(err.rehireCode, payload.nationalId, payload.dateOfBirth, !hrpOnbRehire);
     return alert(`⛔ ${err.message}`);
   } finally {
     if (submitBtn) submitBtn.disabled = false;
@@ -523,7 +540,7 @@ async function submitHrpOnboarding(e) {
 function resetHrpOnboardingForm() {
   const formEl = document.getElementById('hrpOnboardingForm');
   if (!formEl) return;
-  formEl.reset(); setHrpOnbCandidate(null);
+  formEl.reset(); setHrpOnbCandidate(null); setHrpOnbRehire(null);
   document.getElementById('hrpOnbPosType').value = 'HO';
   document.getElementById('hrpOnbDirectManagerUsername').value = '';
   document.getElementById('hrpOnbExtraPanel')?.classList.add('hidden');

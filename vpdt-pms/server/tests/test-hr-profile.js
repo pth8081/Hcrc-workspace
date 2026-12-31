@@ -453,10 +453,10 @@ async function main() {
       const notInactive = await api('POST', '/api/hr-profile/by-code/NV701/rehire', { newStartDate: '2026-09-16' }, HR_MGR);
       assertEqual(notInactive.status, 400, 'Hồ sơ không ở trạng thái INACTIVE phải bị chặn tái tuyển');
 
-      const missingDate = await api('POST', '/api/hr-profile/by-code/NV700/rehire', {}, HR_MGR);
+      const missingDate = await api('POST', '/api/hr-profile/by-code/NV700/rehire', { company: 'OLD', tenure: 'RESET' }, HR_MGR);
       assertEqual(missingDate.status, 400, 'Thiếu Ngày bắt đầu làm việc lại phải bị chặn');
 
-      const rehired = await api('POST', '/api/hr-profile/by-code/NV700/rehire', { newStartDate: '2026-09-16' }, HR_MGR);
+      const rehired = await api('POST', '/api/hr-profile/by-code/NV700/rehire', { newStartDate: '2026-09-16', company: 'OLD', tenure: 'RESET' }, HR_MGR);
       assertEqual(rehired.status, 200, 'Tái tuyển hợp lệ phải thành công');
       assertEqual(rehired.body.profile.status, 'ACTIVE', 'Trạng thái phải chuyển lại ACTIVE');
       assertEqual(rehired.body.profile.employeeCode, 'NV700', 'Mã Nhân Viên phải GIỮ NGUYÊN (không cấp mã mới)');
