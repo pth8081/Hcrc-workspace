@@ -46,7 +46,7 @@ function rcrMonthChart(d, src) {
   return `<div class="flex flex-wrap gap-x-4 gap-y-1 text-gray-700">${src.map(([, n, c]) => `<span class="flex items-center gap-1.5"><svg width="12" height="12" aria-hidden="true"><rect width="12" height="12" rx="3" fill="${c}"/></svg>${n}</span>`).join('')}</div><svg viewBox="0 0 ${W} ${H}" class="w-full mt-2" role="img" aria-label="Ứng viên theo tháng: ${M.map((m, i) => `${m.month} có ${tot[i]}`).join(', ')}">${s}</svg>${d.months.length > 12 ? '<p class="text-gray-600">Đang hiện 12 tháng gần nhất.</p>' : ''}`;
 }
 function exportRcrReport() {
-  const d = rcr.report, f = rcrRepRange(), src = rcrSources(d), job = f.job === 'NONE' ? 'Form không gắn tin' : f.job ? d.jobList.find(j => String(j.id) === f.job)?.title || f.job : 'Tất cả tin';
+  const d = rcr.report, f = d.query, src = rcrSources(d), job = f.job === 'NONE' ? 'Form không gắn tin' : f.job ? d.jobList.find(j => String(j.id) === f.job)?.title || f.job : 'Tất cả tin';
   const sheet = (sheetName, heads, rows) => ({ sheetName, columns: heads.map((header, i) => ({ header, key: `c${i}`, width: i ? 16 : 34 })), rows: rows.map(r => Object.fromEntries(r.map((v, i) => [`c${i}`, v ?? '']))) });
   const line = (o) => [...src.map(([k]) => o[k]), rcrSum(o)], names = src.map(x => x[1]);
   return downloadMultiSheetXlsxFromServer(`Bao_cao_tuyen_dung_${f.from}_${f.to}.xlsx`, [
@@ -65,7 +65,7 @@ async function loadRcrOnboarding() {
 // Dòng Onboarding của một ứng viên: đã chuyển, có thể ghép, hoặc nút chuyển. button = false: chỗ gọi đã có nút chuyển riêng.
 function rcrOnboardHTML(source, id, hired, button = true) {
   const o = rcr?.onb, key = `${source}:${id}`, l = o?.links[key], g = o?.suggest[key]; if (!o) return '';
-  if (l) return `<div class="mt-1 text-xs text-green-800 font-semibold">Đã chuyển Onboarding (${rcrH(l.employeeCode)})${l.probation === null ? '' : `<br>Đã ký HĐ thử việc${l.probation ? ` ${rcrDay(l.probation)}` : ''}`}${l.official === null ? '' : `<br>Đã ký HĐ chính thức${l.official ? ` ${rcrDay(l.official)}` : ''}`}${o.can ? `<br><button type="button" data-op="unlinkRcrOnboarding" data-arg0="${l.processId}" class="underline font-normal text-gray-700">Bỏ ghép</button>` : ''}</div>`;
+  if (l) return `<div class="mt-1 text-xs text-green-800 font-semibold">Đã chuyển Onboarding (${rcrH(l.employeeCode)})${l.probation === null ? '' : `<br>Đã ký HĐ thử việc${l.probation ? `, hiệu lực ${rcrDay(l.probation)}` : ''}`}${l.official === null ? '' : `<br>Đã ký HĐ chính thức${l.official ? `, hiệu lực ${rcrDay(l.official)}` : ''}`}${o.can ? `<br><button type="button" data-op="unlinkRcrOnboarding" data-arg0="${l.processId}" class="underline font-normal text-gray-700">Bỏ ghép</button>` : ''}</div>`;
   if (!o.can || !hired) return '';
   return `${g ? `<div class="mt-1 text-xs text-gray-800 border border-amber-300 bg-amber-50 rounded p-1.5">Có Onboarding ${rcrH(g.employeeCode)}, ${rcrH(g.name)}, cùng số điện thoại.<br><button type="button" data-op="linkRcrOnboarding" data-arg0="${source}" data-arg1="${id}" class="underline font-bold text-teal-800">Ghép với ứng viên này</button></div>` : ''}${button ? `<button type="button" data-op="rcrReferralToOnboarding" data-arg0="${id}" class="mt-1 block mx-auto bg-teal-700 hover:bg-teal-800 text-white rounded px-2 py-1 text-xs font-bold whitespace-nowrap">Chuyển Sang Onboarding</button>` : ''}`;
 }
@@ -85,5 +85,5 @@ async function rcrOpenOnboarding(from, fields, extra) {
 }
 function rcrReferralToOnboarding(id) {
   const r = (DB.recruitmentReferrals || []).find(x => x.id === id); if (!r) return;
-  return rcrOpenOnboarding({ source: 'REFERRAL', id, name: r.candidateName, note: `tin ${r.jobTitle}, được giới thiệu` }, { hrpOnbFullName: r.candidateName, hrpOnbPhone: r.candidatePhone, hrpOnbEmail: r.candidateEmail, hrpOnbNote: `Ứng viên được giới thiệu, vị trí ${r.jobTitle}` });
+  return rcrOpenOnboarding({ source: 'REFERRAL', id, name: r.candidateName, phone: r.candidatePhone, note: `tin ${r.jobTitle}, được giới thiệu` }, { hrpOnbFullName: r.candidateName, hrpOnbPhone: r.candidatePhone, hrpOnbEmail: r.candidateEmail, hrpOnbNote: `Ứng viên được giới thiệu, vị trí ${r.jobTitle}` });
 }

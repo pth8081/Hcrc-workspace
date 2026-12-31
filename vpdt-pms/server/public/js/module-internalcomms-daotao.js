@@ -982,6 +982,7 @@ function openEditTrainingClassModal(classId) {
     const u = DB.users.find(x => x.username === username);
     return { username, name: u ? u.name : username, dept: u ? u.dept : '' };
   });
+  teInviteListBase = teInviteListStaged.map(p => p.username);
   renderTrainingEditInviteListStagedList();
   teInviteFilePreviewItems = [];
   document.getElementById('teInviteFileInput').value = '';
@@ -994,6 +995,7 @@ function closeEditTrainingClassModal() {
   document.getElementById('trainingEditClassModal').classList.add('hidden');
 }
 
+let teInviteListBase = []; // danh sách mời lúc mở form sửa
 async function submitEditTrainingClass(e) {
   e.preventDefault();
   const classId = Number(document.getElementById('teClassId').value);
@@ -1018,7 +1020,8 @@ async function submitEditTrainingClass(e) {
     testSecondsPerQuestion: document.getElementById('teTestSecondsPerQuestion').value,
     documentIds,
     description: document.getElementById('teDescription').value.trim(),
-    inviteList: teInviteListStaged.map(p => p.username),
+    // Chỉ gửi danh sách mời khi có sửa, để không ghi đè danh sách người khác vừa khoá.
+    ...(teInviteListStaged.map(p => p.username).sort().join('\n') !== [...teInviteListBase].sort().join('\n') && { inviteList: teInviteListStaged.map(p => p.username), inviteListBase: teInviteListBase }),
     courseId: document.getElementById('teCourseId').value,
     participantGroup: document.getElementById('teParticipantGroup').value.trim()
   };
@@ -2281,7 +2284,7 @@ function renderTrainingResultsModalBody() {
 // Số người và tỷ lệ hoàn thành của lớp (v33.75). Người đã huỷ hoặc bị loại không tính.
 function trainingCompletion(regs) {
   const total = regs.length, done = regs.filter(r => r.result === 'PASSED').length, failed = regs.filter(r => r.result === 'FAILED').length;
-  return { total, done, failed, studying: total - done - failed, percent: total ? Math.round(done / total * 100) : 0 };
+  return { total, done, failed, studying: total - done - failed, percent: total ? Math.floor(done / total * 100) : 0 }; // làm tròn xuống: chưa đủ người thì không hiện 100%
 }
 function trainingResultsSummaryHTML(regs) {
   const c = trainingCompletion(regs); if (!c.total) return '';
@@ -2686,7 +2689,8 @@ function addTrainingRosterFileFound() {
 const TRAINING_ROSTER_SKIP_REASON_LABELS = {
   NOT_FOUND: 'Không tìm thấy tài khoản / tài khoản đã khoá',
   ALREADY_REGISTERED: 'Đã đăng ký lớp này rồi',
-  CAPACITY_FULL: 'Lớp đã đủ số lượng'
+  CAPACITY_FULL: 'Lớp đã đủ số lượng',
+  REMOVED: 'Quản lý đào tạo đã đưa ra khỏi lớp, chỉ quản lý đào tạo thêm lại được'
 };
 
 async function confirmTrainingRosterAdd() {
@@ -2705,6 +2709,8 @@ async function confirmTrainingRosterAdd() {
   logSystemAction('INTERNAL', 'BULK_REGISTER_TRAINING_CLASS', `Thêm ${result.added.length} học viên vào lớp [${cls ? cls.code : classId}]`, 'SUCCESS', cls ? cls.code : '');
 
   let msg = trainingRosterStaged.length ? `✅ Đã thêm ${result.added.length}/${trainingRosterStaged.length} học viên vào lớp.` : '';
+  const failed = (result.added || []).filter(r => r.result === 'FAILED').length;
+  if (failed) msg += `\n\n${failed} người đã thi trượt bài test của lớp này trước đó nên vẫn giữ kết quả Chưa hoàn thành.`;
   if (restrict && result.cls) msg += `${msg ? '\n' : ''}🔒 Lớp chỉ nhận đăng ký của ${result.cls.inviteList.length} người trong danh sách.`;
   if (result.skipped && result.skipped.length) {
     msg += `\n\n⛔ ${result.skipped.length} người bị bỏ qua:\n` +

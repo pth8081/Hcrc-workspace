@@ -12,17 +12,22 @@ const signedDay = (c) => R.isDay(String(c.startDate || '').slice(0, 10)) ? Strin
 const isSigned = (c) => !['DRAFT', 'PENDING_APPROVAL'].includes(c.status);
 
 // Hợp đồng của một quy trình: nối theo quy trình; hợp đồng Nhân Sự tạo tay thì theo mã nhân viên và có hiệu lực từ ngày vào làm trở đi.
-function contractsOf(process, contracts) {
-  const code = codeText(process.employeeCode);
-  const mine = contracts.filter(c => isSigned(c) && (c.hrProcessId === process.id || (!c.hrProcessId && code && codeText(c.employeeCode) === code && signedDay(c) >= String(process.startDate || '9999'))));
+// index: hợp đồng đã ký gom theo quy trình (P:id) và theo mã nhân viên (C:mã) để không dò cả danh sách cho từng người.
+function indexContracts(contracts) {
+  const index = new Map(), put = (k, c) => { if (!index.has(k)) index.set(k, []); index.get(k).push(c); };
+  for (const c of contracts) if (isSigned(c)) { if (c.hrProcessId) put(`P:${c.hrProcessId}`, c); else if (codeText(c.employeeCode)) put(`C:${codeText(c.employeeCode)}`, c); }
+  return index;
+}
+function contractsOf(process, index) {
+  const mine = [...(index.get(`P:${process.id}`) || []), ...(index.get(`C:${codeText(process.employeeCode)}`) || []).filter(c => signedDay(c) >= String(process.startDate || '9999'))];
   const first = (ok) => mine.filter(ok).map(signedDay).sort()[0];
   const probation = first(c => c.contractType === 'PROBATION'), official = first(c => c.contractType !== 'PROBATION');
   return { probation: probation === undefined ? null : probation || '', official: official === undefined ? null : official || '' };
 }
-// Map "nguồn:id" -> quy trình mới nhất đang nối, kèm ngày hợp đồng. null = chưa ký; '' = đã ký nhưng không rõ ngày.
+// Map "nguồn:id" -> quy trình mới nhất đang nối, kèm ngày hiệu lực hợp đồng. null = chưa ký; '' = đã ký nhưng không rõ ngày.
 function linksOf(processes, contracts) {
-  const out = new Map();
-  for (const p of [...processes].filter(x => isLive(x) && x.candidate && SOURCES.includes(x.candidate.source)).sort((a, b) => a.id - b.id)) out.set(keyOf(p.candidate), { processId: p.id, employeeCode: p.employeeCode || '', ...contractsOf(p, contracts) });
+  const out = new Map(), index = indexContracts(contracts);
+  for (const p of [...processes].filter(x => isLive(x) && x.candidate && SOURCES.includes(x.candidate.source)).sort((a, b) => a.id - b.id)) out.set(keyOf(p.candidate), { processId: p.id, employeeCode: p.employeeCode || '', ...contractsOf(p, index) });
   return out;
 }
 // Onboarding chưa nối ai mà trùng số điện thoại với ứng viên: gợi ý để Nhân Sự xác nhận, không tự nối.

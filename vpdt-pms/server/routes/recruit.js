@@ -175,8 +175,10 @@ router.get('/report', wrap('/report', async (req, res) => {
     records.getAllForCollection('recruitmentJobs'), records.getAllForCollection('recruitmentReferrals'), records.getAllForCollection('hrProcesses'), records.getAllForCollection('laborContracts'),
     store.list('form', { limit: 1000 }), store.list('application', { status: [...Object.keys(R.STATUS), ...STOPPED], ...range, limit: REPORT_LIMIT + 1 }), store.list('application', { status: ['HIRED', ...STOPPED], limit: REPORT_LIMIT }), store.list('request', { ...range, limit: REPORT_LIMIT })
   ]);
+  // Lọc theo tin: yêu cầu bị từ chối của hồ sơ nộp ngoài kỳ thì tra riêng để biết thuộc tin nào.
+  if (job) { const known = new Set([...applications, ...hiredBefore].map(a => a.code)), lost = [...new Set(requests.filter(r => r.status === 'REJECTED' && r.source !== 'REFERRAL' && r.ref && !known.has(r.ref)).map(r => r.ref))].slice(0, 500); for (const code of lost) { const a = await store.getByCode('application', code); if (a) hiredBefore.push(a); } }
   const days = (await S.config()).eraseDays, data = report.build({ jobs, referrals, forms, applications, hiredBefore, requests, links: onboarding.linksOf(processes, contracts) }, { from, to, job });
-  res.json({ ...data, capped: applications.length > REPORT_LIMIT, eraseDays: days, jobList: jobs.map(j => ({ id: j.id, title: j.title })).sort((a, b) => b.id - a.id) });
+  res.json({ ...data, query: { from, to, job }, capped: applications.length > REPORT_LIMIT, eraseDays: days, jobList: jobs.map(j => ({ id: j.id, title: j.title })).sort((a, b) => b.id - a.id) });
 }));
 
 // ===== Nhật ký xác nhận và văn bản =====

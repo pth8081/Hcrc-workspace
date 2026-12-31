@@ -43,7 +43,7 @@ function build(d, q, today = R.vnDay()) {
   const first = [...months.keys()].sort()[0], last = [...months.keys()].sort().at(-1); // tháng ở giữa không có hồ sơ vẫn hiện số 0
   if (first) for (let [y, m] = first.split('-').map(Number); ; m === 12 ? (y++, m = 1) : m++) { const k = `${y}-${String(m).padStart(2, '0')}`; if (!months.has(k)) months.set(k, zero()); if (k >= last) break; }
 
-  const jobByCode = new Map([...refs, ...apps, ...d.hiredBefore.map(fromApp)].map(c => [c.code, c.jobId])), isErase = (r) => (r.kind || r.want) === 'ERASE';
+  const jobByCode = new Map([...refs, ...apps, ...d.hiredBefore.map(fromApp)].map(c => [c.code, c.jobId])), isErase = (r) => (r.kind === 'LOST' ? r.want : r.kind) === 'ERASE';
   const reqs = d.requests.filter(r => isErase(r) && inRange(dayOf(r)) && (!q.job || (r.ref && jobByCode.has(r.ref) && ofJob(jobByCode.get(r.ref))))), open = reqs.filter(r => ['WAIT', 'VERIFY'].includes(r.status));
   const made = d.forms.filter(f => ofJob(f.jobId || null) && inRange(dayOf(f))), sum = (l, k) => l.reduce((n, x) => n + (x[k] || 0), 0);
   const table = [...rows.values()].sort((a, b) => (a.id === null) - (b.id === null) || b.total - a.total || String(a.title).localeCompare(String(b.title), 'vi'));

@@ -166,7 +166,7 @@ function rcrShowSlip(title, sub, sections) {
 function printRcrApp(id) { const a = rcr.apps.find(x => x.id === id); rcrShowSlip('Hồ sơ ứng tuyển', `${a.name}, ${a.code}`, [['Thông tin ứng viên', [['Họ và tên', a.name], ...rcrFacts(a), ...(a.cv ? [['File CV', a.cv.name]] : [])]], ['Xử lý', [['Form', a.formName], ['Trạng thái', RCR_STATUS[a.status][0]], ['Ghi chú', a.note]]]]); }
 function rcrToOnboarding(id) {
   const a = rcr.apps.find(x => x.id === id), v = a.answers;
-  return rcrOpenOnboarding({ source: 'FORM', id, name: a.name, note: `hồ sơ ${a.code}, vị trí ${v.position}` }, { hrpOnbFullName: a.name, hrpOnbPhone: a.phone, hrpOnbEmail: v.email, hrpOnbAddress: v.address, hrpOnbGender: v.gender, hrpOnbDateOfBirth: v.birthday, hrpOnbNote: `Ứng viên tự ứng tuyển, mã hồ sơ ${a.code}, vị trí ${v.position}` }, !!v.birthday);
+  return rcrOpenOnboarding({ source: 'FORM', id, name: a.name, phone: a.phone, note: `hồ sơ ${a.code}, vị trí ${v.position}` }, { hrpOnbFullName: a.name, hrpOnbPhone: a.phone, hrpOnbEmail: v.email, hrpOnbAddress: v.address, hrpOnbGender: v.gender, hrpOnbDateOfBirth: v.birthday, hrpOnbNote: `Ứng viên tự ứng tuyển, mã hồ sơ ${a.code}, vị trí ${v.position}` }, !!v.birthday);
 }
 
 // ===== Form tuyển dụng: danh sách =====

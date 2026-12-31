@@ -44,6 +44,17 @@ const U = [u('ql', 'Quản Lý', { trainingManage: true }), u('gv', 'Giảng Vi�
     assertEqual(r.cls.inviteList.join(), 'n1,n2,n3,n4'); U.push(u('n5', 'Năm')); assertEqual(selfReg('n5').status, 403); r = await post('gv', '/trainingClasses/1/bulk-register', { usernames: ['n5'] }); assert(r.cls.inviteList.includes('n5'), 'lớp đã có danh sách thì người thêm sau vào luôn');
     reset(); r = await post('ql', '/trainingClasses/1/bulk-register', { usernames: [], restrict: true }); assertEqual([r.added.length, r.cls.inviteList.join('-')].join(), '0,n1-n2-n3', 'lớp cũ: chỉ khoá, không thêm ai'); DB.trainingRegistrations = []; DB.trainingClasses[0].inviteList = []; assertEqual((await post('ql', '/trainingClasses/1/bulk-register', { usernames: [], restrict: true })).status, 400); assertEqual((await post('n1', '/trainingClasses/1/bulk-register', { usernames: [], restrict: true })).status, 403);
   });
+  await run.run('Giảng viên không thêm lại được người bị quản lý chặn; quản lý thì được', async () => {
+    reset(); await post('ql', '/trainingRegistrations/2/remove', { reason: 'x', block: true }); const r = await post('gv', '/trainingClasses/1/bulk-register', { usernames: ['n2'] }); assertEqual([r.added.length, r.skipped[0].reason].join(), '0,REMOVED'); assertEqual((await post('ql', '/trainingClasses/1/bulk-register', { usernames: ['n2'] })).added.length, 1);
+  });
+  await run.run('Đã thi trượt, bị loại rồi vào lại: giữ kết quả trượt, không kẹt Đang học; lớp không có bài test thì học lại từ đầu', async () => {
+    reset({ testId: 9 }, { n2: { result: 'FAILED', score: 20 } }); await post('ql', '/trainingRegistrations/2/remove', { reason: 'x' }); const s = selfReg('n2'); assertEqual([s.result, s.score].join(), 'FAILED,20'); const r = await post('ql', '/trainingClasses/1/bulk-register', { usernames: ['n2'] }); assertEqual([r.added[0].result, r.added[0].score].join(), 'FAILED,20');
+    reset({}, { n2: { result: 'FAILED', score: 20 } }); await post('ql', '/trainingRegistrations/2/remove', { reason: 'x' }); assertEqual((await post('ql', '/trainingClasses/1/bulk-register', { usernames: ['n2'] })).added[0].result, 'REGISTERED');
+  });
+  await run.run('Sửa lớp mở từ trước không ghi đè danh sách người khác vừa khoá', async () => {
+    const { editTrainingClass } = require('../lib/recordActions'), c = () => ({ id: 1, category: 'x', title: 'T', mode: 'ONLINE', startTime: '2026-12-01T08:00', inviteList: ['n1', 'n2'], creator: 'ql' }), edit = (b) => { try { return editTrainingClass({ category: 'x', title: 'T2', startTime: '2026-12-01T08:00', ...b }, U[0], c(), [], U, []); } catch (e) { return { status: e.status, error: e.message }; } };
+    assertEqual((edit({}).inviteList || []).join(), 'n1,n2', JSON.stringify(edit({}))); assertEqual(edit({ inviteList: [], inviteListBase: [] }).status, 409); assertEqual(edit({ inviteList: ['n1'], inviteListBase: ['n2', 'n1'] }).inviteList.join(), 'n1');
+  });
   await run.run('Danh sách mời hơn 500 người không bị cắt', async () => { const l = Array.from({ length: 900 }, (_, i) => `x${i}`); assertEqual(require('../lib/createValidation').normalizeInviteList(l).length, 900); });
   run.summary?.(); server.close(); process.exit(run.failed ? 1 : process.exitCode || 0);
 })().catch(e => { console.error('FATAL', e); process.exit(1); });

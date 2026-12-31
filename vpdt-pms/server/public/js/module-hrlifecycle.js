@@ -492,6 +492,9 @@ async function submitHrpOnboarding(e) {
   // nút NGAY TỪ LÚC bắt đầu gửi tới khi có kết quả (thành công/lỗi đều mở lại ở `finally`) — chặn đứng
   // nguồn double-submit phổ biến nhất, bổ sung cho chặn trùng phía server (createOnboardingProcessRecord()).
   if (!hrpConfirmStartDate(payload.startDate)) return;
+  // Form còn liên kết ứng viên cũ mà đã gõ sang người khác thì hỏi lại, tránh nối nhầm.
+  const from = hrpOnbCandidate, plain = (v) => String(v || '').trim().toLowerCase().replace(/\s+/g, ' '), digits = (v) => String(v || '').replace(/\D/g, '').replace(/^84/, '0');
+  if (from && (plain(from.name) !== plain(payload.fullName) || !digits(from.phone).includes(digits(payload.phone))) && !confirm(`Họ tên hoặc số điện thoại khác với ứng viên đang liên kết: ${from.name}, ${from.phone}.\n\nVẫn liên kết Onboarding này với ứng viên đó? Bấm Huỷ để quay lại, rồi bấm Bỏ liên kết nếu đây là người khác.`)) return;
   const submitBtn = document.getElementById('btnSubmitHrpOnboarding');
   if (submitBtn) submitBtn.disabled = true;
   let newItem;

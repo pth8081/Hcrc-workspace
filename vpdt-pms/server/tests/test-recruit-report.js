@@ -28,7 +28,7 @@ const p = (username, perms) => ({ username, name: username, active: true, perms 
   });
   await run.run('Yêu cầu xoá: đếm tổng, đã xoá, đang chờ, quá hạn; rút đồng ý không tính; lọc theo tin vẫn tìm được hồ sơ đã xoá', async () => {
     const code = (id) => w.db.rows.find(r => r.data.id === id).data.code, q = (o, day) => add('request', { at: iso(day), kind: 'ERASE', due: R.addDays(day, 3), ...o }, day);
-    q({ ref: code(A4), status: 'DONE' }, back(3)); q({ ref: code(A3), status: 'WAIT' }, back(10)); q({ status: 'VERIFY', want: 'ERASE', kind: undefined }, back(1)); q({ status: 'REJECTED' }, back(8)); q({ kind: 'WITHDRAW', status: 'DONE' }, back(2)); q({ status: 'DONE' }, back(99));
+    q({ ref: code(A4), status: 'DONE' }, back(3)); q({ ref: code(A3), status: 'WAIT' }, back(10)); q({ status: 'VERIFY', want: 'ERASE', kind: 'LOST' }, back(1)); q({ status: 'VERIFY', want: 'WITHDRAW', kind: 'LOST' }, back(1)); w.db.rows.find(r => r.data.id === OLD).data.status = 'NEW'; const w0 = (await rep({ job: '1' })).erase.asked; q({ ref: code(OLD), status: 'REJECTED' }, back(8)); assertEqual((await rep({ job: '1' })).erase.asked, w0 + 1, 'hồ sơ nộp ngoài kỳ'); w.db.rows.pop(); w.db.rows.find(r => r.data.id === OLD).data.status = 'HIRED'; q({ status: 'REJECTED' }, back(8)); q({ kind: 'WITHDRAW', status: 'DONE' }, back(2)); q({ status: 'DONE' }, back(99));
     const e = (await rep()).erase; assertEqual([e.asked, e.done, e.waiting, e.late, e.rejected].join(), '4,1,2,1,1'); assertEqual((await rep({ job: '1' })).erase.asked, 1); assertEqual((await rep({ job: 'NONE' })).erase.asked, 1);
   });
   await run.run('Gợi ý ghép theo số điện thoại: chỉ người có quyền Onboarding; bỏ quy trình đã huỷ', async () => {

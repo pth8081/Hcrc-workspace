@@ -5877,6 +5877,12 @@ function isBlockedFromTrainingClass(regs, classId, username) {
   const last = (regs || []).filter(r => r.classId === classId && r.creator === username).reduce((a, b) => (!a || b.id > a.id ? b : a), null);
   return last?.result === 'CANCELLED' && last.removed?.block === true;
 }
+// Lớp có bài test chỉ thi một lần. Người đã thi trượt, bị loại rồi vào lại thì giữ kết quả trượt, không để kẹt ở "Đang học".
+function keptFailedResult(regs, cls, username) {
+  if (cls.testId == null) return {};
+  const last = (regs || []).filter(r => r.classId === cls.id && r.creator === username).reduce((a, b) => (!a || b.id > a.id ? b : a), null), was = last?.result === 'CANCELLED' && last.removed;
+  return was && was.prevResult === 'FAILED' ? { result: 'FAILED', score: was.prevScore ?? null, resultBy: was.by, resultByName: was.byName, resultAt: was.at } : {};
+}
 // 11/2026: đã bỏ `!user.perms?.admin &&` — admin phải có đúng trainingManage mới từ chối được.
 function assertCanDecideCancelTraining(user, reg) { if (!user.perms?.trainingManage) throw new HttpError(403, 'Bạn không có quyền xử lý yêu cầu huỷ đăng ký lớp học'); assertNotSelfInTrainingAction(user, reg.creator, 'xử lý yêu cầu huỷ đăng ký'); }
 function rejectCancelTrainingRegistration(payload, user, reg) {
@@ -6098,11 +6104,16 @@ function bulkRegisterTrainingClass(payload, user, cls, existingRegs, users) {
       skipped.push({ username, name: targetUser.name, reason: 'CAPACITY_FULL' });
       continue;
     }
+    // Quản lý đào tạo đã loại và không cho đăng ký lại thì giảng viên không thêm lại được.
+    if (!canManageTraining(user) && isBlockedFromTrainingClass(existingRegs, cls.id, username)) {
+      skipped.push({ username, name: targetUser.name, reason: 'REMOVED' });
+      continue;
+    }
     activeCount++;
     added.push({
       classId: cls.id, className: cls.title, classCode: cls.code, category: cls.category, classCreator: cls.creator,
       result: 'REGISTERED', score: null, resultNote: '', resultBy: null, resultByName: null, resultAt: null,
-      creator: targetUser.username, creatorName: targetUser.name, dept: targetUser.dept
+      creator: targetUser.username, creatorName: targetUser.name, dept: targetUser.dept, ...keptFailedResult(existingRegs, cls, username)
     });
   }
   return { added, skipped };
@@ -6261,6 +6272,9 @@ function editTrainingClass(payload, user, cls, tests, users, courses, existingRe
     cls.instructor = instructorUser ? instructorUser.name : (payload.instructor ? String(payload.instructor).trim() : '');
   }
   if (payload.inviteList !== undefined) {
+    // inviteListBase: danh sách lúc mở form. Người khác vừa đổi (vd khoá lớp ở Thêm Học Viên) thì không ghi đè, tránh lớp bị mở lại (v33.75).
+    const key = (l) => [...normalizeInviteList(l)].sort().join('\n');
+    if (payload.inviteListBase !== undefined && key(payload.inviteListBase) !== key(cls.inviteList)) throw new HttpError(409, 'Danh sách mời của lớp vừa được người khác thay đổi. Vui lòng bấm Làm Mới rồi sửa lại.');
     cls.inviteList = normalizeInviteList(payload.inviteList);
   }
   return cls;
@@ -10491,7 +10505,7 @@ module.exports = {
   mergeReportPeriod, mergeReportPeriodByTasks, updateReportCompilation, publishReportPeriod, unpublishReportPeriod,
   mergeReportPeriodPdf, publishReportPeriodPdf, unpublishReportPeriodPdf,
   canManageTraining, canManageTrainingClass, cancelTrainingRegistration, approveCancelTrainingRegistration,
-  rejectCancelTrainingRegistration, removeTrainingRegistration, isBlockedFromTrainingClass, inviteListAfterRoster, markTrainingDocumentViewed, setTrainingRegistrationResult, confirmCareerPathForEmployee,
+  rejectCancelTrainingRegistration, removeTrainingRegistration, isBlockedFromTrainingClass, keptFailedResult, inviteListAfterRoster, markTrainingDocumentViewed, setTrainingRegistrationResult, confirmCareerPathForEmployee,
   assertCanRevokeCareerPathConfirmation, editCareerPath,
   isTrainingVideoProgressComplete, isTrainingPdfProgressComplete, computeTrainingDocumentProgressUpdate,
   bulkRegisterTrainingClass, autoAssignOnboardingProgressForClassRegistration, editTrainingClass, startOfflineTrainingClass, endOfflineTrainingClass, editTrainingPlan,
