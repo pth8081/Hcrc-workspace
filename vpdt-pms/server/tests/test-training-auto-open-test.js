@@ -85,7 +85,16 @@ async function main() {
     });
 
     await run('xem NỐT video còn lại (đủ 2/2) -> modal bài test TỰ ĐỘNG mở, đúng bài test của lớp', async () => {
+      // Như thật: đang học trong cửa sổ Vào Lớp Học.
+      await page.evaluate((cid) => openTrainingJoinClassModal(DB.trainingRegistrations.find((r) => r.classId === cid && r.creator === 'nv1').id), classId);
       await page.evaluate((docId) => trackTrainingDocumentProgress(docId, { kind: 'VIDEO', furthestSeconds: 195, durationSeconds: 200 }), docBId);
+      // v33.83: hỏi đúng người trước, bấm xác nhận mới mở bài và tính giờ.
+      await page.waitForFunction(() => !document.getElementById('trainingTestAskModal').classList.contains('hidden'), null, { timeout: 5000 });
+      const before = await page.evaluate((cid) => [document.getElementById('trainingTakeTestModal').classList.contains('hidden'), DB.trainingRegistrations.find((r) => r.classId === cid && r.creator === 'nv1').testStartedAt || null, document.getElementById('ttAskTitle').innerText], classId);
+      assertEqual(before[0], true, 'chưa mở bài'); assertEqual(before[1], null, 'chưa tính giờ'); assert.ok(before[2].startsWith('Bạn có phải '), before[2]);
+      const top = (id) => page.evaluate((x) => { const b = document.getElementById(x).getBoundingClientRect(); return document.getElementById(x).contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)); }, id);
+      assert.ok(await top('ttAskYes'), 'hộp hỏi không bị cửa sổ Vào Lớp Học che'); await page.keyboard.press('Space'); await page.keyboard.press('Enter'); assertEqual(await page.evaluate(() => document.getElementById('trainingTakeTestModal').classList.contains('hidden')), true, 'phím cách, Enter lỡ tay không bắt đầu bài');
+      await page.click('#ttAskYes');
       await page.waitForFunction(() => !document.getElementById('trainingTakeTestModal').classList.contains('hidden'), null, { timeout: 5000 });
       const modalTitle = await page.evaluate(() => document.getElementById('ttTakeModalTitle').innerText);
       assert.ok(modalTitle.includes('Bài Test ATLĐ Tự Mở'), `expected the auto-opened modal to show the class's assigned test, got: ${modalTitle}`);

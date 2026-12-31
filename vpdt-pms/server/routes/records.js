@@ -2563,6 +2563,11 @@ async function trainingEmployeeCode(username) {
   try { return (await getAppDataValueCached('employeeProfiles')).find(p => p.username === username)?.employeeCode || null; } catch (err) { console.warn('[training-test] Không tra được mã nhân viên:', err.message); return null; }
 }
 
+// Mã nhân viên của chính người đang đăng nhập, cho bước hỏi đúng người trước khi mở bài test (v33.83). Không ghi gì, chưa tính giờ làm bài.
+router.get('/trainingClasses/all/my-code', async (req, res) => {
+  try { const { freshUser } = await getFreshUser(req); res.json({ employeeCode: await trainingEmployeeCode(freshUser.username) }); } catch (err) { handleError(res, 'trainingClasses/all/my-code', err); }
+});
+
 // POST /api/records/trainingClasses/:id/submit-test — nộp bài test của lớp học (đăng nhập bắt buộc qua
 // requireAuth ở đầu file, đúng yêu cầu "cần đăng nhập để tránh làm hộ"). Khoá theo classId+username
 // TRONG SUỐT lúc đọc-kiểm tra-chấm-ghi (đọc trainingTestSubmissions để chặn nộp lần 2, đọc/khoá riêng
