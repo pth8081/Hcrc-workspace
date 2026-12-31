@@ -59,7 +59,7 @@ function exportRcrReport() {
 
 // ===== Nối ứng viên với Onboarding =====
 async function loadRcrOnboarding() {
-  const me = rcr; try { const d = await rcrApi('/onboarding'); if (rcr !== me) return; me.onb = d; } catch { return; } // lỗi thì chỉ thiếu dòng trạng thái Onboarding
+  const me = rcr; try { const d = await rcrApi('/onboarding'); if (rcr !== me || !d.links || !d.suggest) return; me.onb = d; } catch { return; } // lỗi thì chỉ thiếu dòng trạng thái Onboarding
   if (me.tab === 'REF' && !rcrEl('rcrReferralErase')?.innerHTML) renderRecruitmentManage(); else if (me.tab === 'APP' && me.apps && me.open && !rcrEl('rcrEraseBox')?.innerHTML) drawRcrDetail();
 }
 // Dòng Onboarding của một ứng viên: đã chuyển, có thể ghép, hoặc nút chuyển. button = false: chỗ gọi đã có nút chuyển riêng.

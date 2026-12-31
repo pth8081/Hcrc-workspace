@@ -107,7 +107,10 @@ async function main() {
   check('Giữ nguyên đủ 6 cột cũ theo ĐÚNG thứ tự sau cột Mã Nhân Viên',
     JSON.stringify((call.columns || []).slice(1).map(c => c.header)) === JSON.stringify(['Tên Học Viên', 'Phòng Ban', 'Trạng Thái', 'Điểm', 'Thời Gian Đăng Ký', 'Thời Gian Có Kết Quả']),
     call.columns);
-  check('LOẠI đúng dòng CANCELLED (chỉ còn 3/4 dòng đăng ký)', call.rows?.length === 3, call.rows);
+  // v33.75: sau danh sách học viên có thêm các dòng tổng kết (không có Thời Gian Đăng Ký).
+  const learners = (rows) => (rows || []).filter(r => r.dangKyLuc !== undefined), sums = (rows) => (rows || []).filter(r => r.hocVien && r.dangKyLuc === undefined).map(r => `${r.hocVien}: ${r.phongBan}`).join(', ');
+  check('LOẠI đúng dòng CANCELLED (chỉ còn 3/4 dòng đăng ký)', learners(call.rows).length === 3, call.rows);
+  check('Dòng tổng kết: người đã huỷ không tính, tỷ lệ làm tròn xuống', sums(call.rows) === 'Đã đăng ký: 3, Hoàn thành: 1/3 người, Tỷ lệ hoàn thành: 33%', sums(call.rows));
   const rowAn = (call.rows || []).find(r => r.hocVien === 'Nguyễn Văn An');
   const rowBinh = (call.rows || []).find(r => r.hocVien === 'Trần Thị Bình');
   const rowChua = (call.rows || []).find(r => r.hocVien === 'Lê Văn Chưa Liên Kết');
@@ -134,8 +137,8 @@ async function main() {
   await page.evaluate(() => exportTrainingResultsExcel());
   await page.waitForTimeout(100);
   const callsAfterDenied = await page.evaluate(() => window.__exportXlsxCalls);
-  check('Route employee-directory bị 403 -> vẫn xuất Excel đủ 3 dòng, không chặn/crash', callsAfterDenied.length === 1 && callsAfterDenied[0].rows?.length === 3, callsAfterDenied);
-  check('Mọi dòng đều để trống Mã Nhân Viên khi không tra được danh bạ', (callsAfterDenied[0]?.rows || []).every(r => r.maNV === ''), callsAfterDenied[0]?.rows);
+  check('Route employee-directory bị 403 -> vẫn xuất Excel đủ 3 dòng, không chặn/crash', callsAfterDenied.length === 1 && learners(callsAfterDenied[0].rows).length === 3, callsAfterDenied);
+  check('Mọi dòng đều để trống Mã Nhân Viên khi không tra được danh bạ', learners(callsAfterDenied[0]?.rows).every(r => r.maNV === ''), callsAfterDenied[0]?.rows);
   check('Không có pageerror nào phát sinh ở kịch bản lỗi quyền', pageErrors.length === 0, pageErrors.join('\n'));
 
   await browser.close();
