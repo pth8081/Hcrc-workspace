@@ -16,6 +16,7 @@ const HRP_STATUS_LABELS = {
 };
 
 async function hrpApiCall(method, path, body) {
+  const stamp = hrPinStamp();
   const res = await fetch(path, {
     method, credentials: 'include',
     headers: body ? { 'Content-Type': 'application/json' } : undefined,
@@ -23,7 +24,7 @@ async function hrpApiCall(method, path, body) {
   });
   if (res.status === 401) { handleSessionExpired(); throw new Error('Phiên đăng nhập đã hết hạn'); }
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw hrPinLockedError(res, data) || new Error(data.error || `Lỗi máy chủ (HTTP ${res.status})`);
+  if (!res.ok) throw hrPinLockedError(res, data, stamp) || new Error(data.error || `Lỗi máy chủ (HTTP ${res.status})`);
   return data;
 }
 

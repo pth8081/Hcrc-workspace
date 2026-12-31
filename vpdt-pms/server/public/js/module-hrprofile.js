@@ -48,6 +48,7 @@ const HRPF_STATUS_BADGES = {
 };
 
 async function hrProfileApiCall(method, path, body) {
+  const stamp = hrPinStamp();
   let res;
   try {
     res = await fetch(path, {
@@ -60,7 +61,7 @@ async function hrProfileApiCall(method, path, body) {
   }
   if (res.status === 401) { handleSessionExpired(); throw new Error('Phiên đăng nhập đã hết hạn'); }
   const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw hrPinLockedError(res, json) || new Error(json.error || 'Có lỗi xảy ra');
+  if (!res.ok) throw hrPinLockedError(res, json, stamp) || new Error(json.error || 'Có lỗi xảy ra');
   return json;
 }
 
@@ -543,7 +544,8 @@ function hrpfMyContractsHTML(list) {
 async function loadHrpfMyProfile() {
   if (!(await ensureHrpfPin())) return;
   const unsaved = hrpfUnsavedMe; hrpfUnsavedMe = null;
-  if (unsaved) return saveHrpfMyProfile(unsaved);
+  if (unsaved && Date.now() - unsaved.at < 5 * 60000) return saveHrpfMyProfile(unsaved.payload);
+  if (unsaved) alert('⚠️ Phần sửa hồ sơ lúc trước chưa được lưu vì đã khoá quá lâu. Vui lòng nhập lại.');
   const epoch = hrPin.epoch, notFoundBox = document.getElementById('hrpfMeNotFound');
   const container = document.getElementById('hrpfMeContainer');
   notFoundBox.classList.add('hidden');
@@ -566,16 +568,18 @@ async function saveHrpfMyProfile(unsaved) {
   const again = unsaved && typeof unsaved === 'object', payload = again ? unsaved : collectHrpfProfileFormValues('ME'), epoch = hrPin.epoch, who = currentUser.username;
   try {
     const data = await hrProfileApiCall('PATCH', '/api/hr-profile/me', payload);
-    if (epoch !== hrPin.epoch) return;
+    if (currentUser?.username !== who) return;
+    const said = data.dependentsSent ? '✅ Đã lưu. Danh sách người phụ thuộc đã gửi Nhân Sự xác nhận.' : '✅ Đã lưu Hồ Sơ Nhân Sự của bạn.';
+    if (epoch !== hrPin.epoch) return alert(said); // khoá trong lúc chờ: báo đã lưu, không vẽ lại hồ sơ
     _hrpfMyProfile = data.profile;
     _hrpfMySelfVisibleFields = data.selfVisibleFields || [];
-    alert(data.dependentsSent ? '✅ Đã lưu. Danh sách người phụ thuộc đã gửi Nhân Sự xác nhận.' : '✅ Đã lưu Hồ Sơ Nhân Sự của bạn.');
+    alert(said);
     document.getElementById('hrpfMeContainer').innerHTML = renderHrpfProfileForm(_hrpfMyProfile, { scope: 'ME', selfVisibleFields: _hrpfMySelfVisibleFields });
   } catch (err) {
-    if (err.code === 'HR_PIN') { if (currentUser?.username === who) hrpfUnsavedMe = payload; return; }
-    if (epoch !== hrPin.epoch) return;
+    if (err.code === 'HR_PIN') { if (currentUser?.username === who) hrpfUnsavedMe = { payload, at: Date.now() }; return; }
+    if (currentUser?.username !== who) return;
     alert('⛔ ' + err.message);
-    if (again) { await loadHrpfMyProfile(); }
+    if (again && epoch === hrPin.epoch) { await loadHrpfMyProfile(); }
   }
 }
 

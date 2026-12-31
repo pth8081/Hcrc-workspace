@@ -70,7 +70,7 @@ router.post('/touch', wrap(async (req, res) => {
   if (!s.open) return res.status(423).json({ error: 'Đã tự khoá, vui lòng nhập lại mã PIN', code: 'HR_PIN_REQUIRED' });
   await opened(req, res, s.entry);
 }));
-router.post('/lock', wrap(async (req, res) => { await hrPin.lockAll(req); hrPin.clearCookie(res); res.json({ ok: true }); }));
+router.post('/lock', wrap(async (req, res) => { if (req.body?.all === true) await hrPin.lockAll(req); hrPin.clearCookie(res); /* hết giờ: chỉ trình duyệt này; bấm Khoá lại ngay (all): mọi máy của người đó */ res.json({ ok: true }); }));
 router.put('/config', wrap(async (req, res) => {
   if (!req.freshUser?.perms?.hrProfileManage) throw new HttpError(403, 'Chỉ Nhân Sự có quyền Quản Lý Hồ Sơ mới đổi được số phút tự khoá');
   const n = await hrPin.saveIdleMinutes(req.body?.idleMinutes);

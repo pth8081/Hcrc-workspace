@@ -74,20 +74,35 @@ async function editEntry(username, fn) {
   if (!(await getAppDataValueCached(KEY))) await setAppDataValueIfMissing(KEY, {});
   await withLockedAppDataValue(KEY, async (cur) => { const next = await fn(own(cur, username) || {}); if (!next) throw NOTHING; return put(cur, username, next); }).catch(err => { if (err !== NOTHING) throw err; });
 }
-// So mã ngay trong lúc giữ khoá ghi, nên gửi nhiều lượt cùng lúc cũng không dò quá 5 lần. Nhập đúng từ lần đầu thì không ghi gì.
-async function tryPin(username, pin) {
+// Mỗi người một hàng đợi trong tiến trình: gửi nhiều lượt cùng lúc cũng phải lần lượt, không dò quá 5 lần. So mã (khoảng 0,1 giây) nằm NGOÀI giao dịch:
+// hrPins là một dòng chung, giữ khoá lúc so mã thì hàng trăm người mở lương cùng lúc sẽ chờ nhau và chiếm hết kết nối CSDL.
+const queues = new Map();
+function oneByOne(username, fn) {
+  const run = (queues.get(username) || Promise.resolve()).then(fn), tail = run.catch(() => {});
+  queues.set(username, tail); tail.then(() => { if (queues.get(username) === tail) queues.delete(username); });
+  return run;
+}
+const lockedTill = (e) => (e.lockedUntil ? new Date(e.lockedUntil).getTime() : 0);
+function assertCanTry(e) {
+  if (!e.hash) throw new HttpError(409, 'Bạn chưa tạo mã PIN cá nhân. Vui lòng tải lại trang');
+  if (lockedTill(e) > Date.now()) throw new HttpError(429, `Nhập sai quá ${MAX_FAILS} lần. Vui lòng thử lại sau ${minutesLeft(e.lockedUntil)} phút, hoặc bấm Quên mã PIN`);
+}
+const cleanOf = ({ fails, lockedUntil, ...e }) => e;
+const tryPin = (username, pin) => oneByOne(username, async () => {
+  const seen = own(await getAppDataValue(KEY), username) || {}; assertCanTry(seen);
+  const ok = await verifyPassword(typeof pin === 'string' ? pin : '', seen.hash);
+  if (ok && !seen.fails && !seen.lockedUntil) return { ok: true, entry: seen }; // thường gặp nhất: không ghi gì
   let out;
-  await editEntry(username, async (e) => {
-    if (!e.hash) throw new HttpError(409, 'Bạn chưa tạo mã PIN cá nhân. Vui lòng tải lại trang');
-    const { fails: old, lockedUntil, ...clean } = e, until = lockedUntil ? new Date(lockedUntil).getTime() : 0;
-    if (until > Date.now()) throw new HttpError(429, `Nhập sai quá ${MAX_FAILS} lần. Vui lòng thử lại sau ${minutesLeft(lockedUntil)} phút, hoặc bấm Quên mã PIN`);
-    if (await verifyPassword(typeof pin === 'string' ? pin : '', e.hash)) { out = { ok: true, entry: clean }; return old || until ? clean : null; }
-    const fails = (until ? 0 : old || 0) + 1, left = MAX_FAILS - fails;
+  await editEntry(username, (e) => {
+    assertCanTry(e); // tiến trình khác có thể vừa khoá
+    if (e.hash !== seen.hash) throw new HttpError(409, 'Mã PIN vừa được đổi ở nơi khác. Vui lòng thử lại');
+    if (ok) { out = { ok: true, entry: cleanOf(e) }; return out.entry; }
+    const fails = (lockedTill(e) ? 0 : e.fails || 0) + 1, left = MAX_FAILS - fails;
     out = { ok: false, locked: left <= 0, error: left > 0 ? `Mã PIN không đúng. Còn ${left} lần thử.` : `Mã PIN không đúng. Đã khoá ${LOCK_MINUTES} phút, hoặc bấm Quên mã PIN để tạo mã mới.` };
-    return { ...clean, fails, ...(left <= 0 && { lockedUntil: new Date(Date.now() + LOCK_MINUTES * 60000).toISOString() }) };
+    return { ...cleanOf(e), fails, ...(left <= 0 && { lockedUntil: new Date(Date.now() + LOCK_MINUTES * 60000).toISOString() }) };
   });
   return out;
-}
+});
 // onlyIfEmpty: tạo lần đầu, không được ghi đè mã đã có. expected: đổi mã, mã cũ phải còn đúng lúc ghi.
 async function savePin(username, pin, { onlyIfEmpty = false, expected = null } = {}) {
   const hash = await hashPassword(checkNewPin(pin));
@@ -100,7 +115,7 @@ async function savePin(username, pin, { onlyIfEmpty = false, expected = null } =
   return entry;
 }
 // Bấm Khoá lại ngay: đổi số n nên mọi cookie đã phát, kể cả lượt gia hạn về trễ, đều hết dùng được.
-async function lockAll(req) { if ((await stateOf(req)).entry) await editEntry(req.freshUser.username, (e) => (e.hash ? { ...e, n: crypto.randomBytes(6).toString('hex') } : null)); }
+async function lockAll(req) { const st = await stateOf(req); if (st.open && !st.exempt) await editEntry(req.freshUser.username, (e) => (e.hash ? { ...e, n: crypto.randomBytes(6).toString('hex') } : null)); }
 // Đổi tên đăng nhập thì mã đi theo; xoá tài khoản thì xoá mã, người dùng lại tên đó không bị hỏi mã của người trước.
 async function cascadeUsernameChangesToHrPins(renamed, deletedUsernames) {
   const cur = await getAppDataValue(KEY), gone = [...(deletedUsernames || [])], moved = (renamed || []).map(r => [r.oldValue, r.newValue]);
