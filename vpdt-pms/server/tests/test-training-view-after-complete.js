@@ -68,6 +68,7 @@ async function main() {
 
     await run('[ONLINE] xem xong video -> test tự mở -> nộp bài ĐẠT', async () => {
       await page.evaluate((id) => trackTrainingDocumentProgress(id, { kind: 'VIDEO', furthestSeconds: 195, durationSeconds: 200 }), docId);
+      await page.waitForSelector('#ttAskYes', { state: 'visible' }); await page.click('#ttAskYes'); // v33.83: hỏi đúng người trước
       await page.waitForFunction(() => !document.getElementById('trainingTakeTestModal').classList.contains('hidden'), null, { timeout: 5000 });
       await page.evaluate(async () => {
         const total = ttTakeQuestions.length;

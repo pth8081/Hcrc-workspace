@@ -3468,7 +3468,7 @@ function renderTrainingMyRegs() {
           if (!allViewed) {
             testHTML += `<div class="text-xs text-amber-600 mt-1">📖 Cần xem hết tài liệu giáo trình trước khi thi</div>`;
           } else {
-            testHTML += `<button data-op="openTakeTestModal" data-arg0="${cls.id}" class="bg-purple-600 text-white px-2 py-1 rounded text-xs font-bold hover:bg-purple-700 mt-1">📝 Vào Làm Bài Test</button>`;
+            testHTML += `<button data-op="askTakeTest" data-arg0="${cls.id}" class="bg-purple-600 text-white px-2 py-1 rounded text-xs font-bold hover:bg-purple-700 mt-1">📝 Vào Làm Bài Test</button>`;
           }
         }
       }
@@ -3693,6 +3693,21 @@ function shuffleArrayCopy(arr) {
   }
   return copy;
 }
+
+// Bước hỏi đúng người trước khi mở bài (v33.83): mọi đường mở bài đều qua đây, bấm "Đúng là tôi" mới gọi openTakeTestModal() và tính giờ.
+let ttAsk = null; // { classId, username }
+function askTakeTest(classId) {
+  const cls = DB.trainingClasses.find(c => c.id === Number(classId)), test = cls && DB.trainingTests.find(t => t.id === cls.testId), u = currentUser;
+  if (!test?.questions?.length) return openTakeTestModal(Number(classId)); // chưa gán bài hoặc bài trống: hàm đó tự báo lý do
+  const ask = ttAsk = { classId: cls.id, username: u.username }, row = (label, value) => (value ? `<div class="flex gap-2"><span class="w-28 shrink-0 text-gray-600">${label}</span><b>${escapeHtml(String(value))}</b></div>` : '');
+  const draw = (code) => { document.getElementById('ttAskInfo').innerHTML = row('Mã NV', code) + row('Tài khoản', code && code.toLowerCase() === u.username.toLowerCase() ? '' : u.username) + row('Phòng ban', u.dept) + row('Lớp học', cls.title) + row('Bài test', `${test.title} (${test.questions.length} câu${test.timeLimitMinutes > 0 ? `, ${test.timeLimitMinutes} phút` : ''})`); };
+  document.getElementById('ttAskTitle').textContent = `Bạn có phải ${u.name || u.username} không?`; draw('');
+  document.getElementById('trainingTestAskModal').classList.remove('hidden'); document.getElementById('ttAskYes').focus({ preventScroll: true });
+  fetch('/api/records/trainingClasses/all/my-code').then(r => (r.ok ? r.json() : null)).then(d => { if (d?.employeeCode && ttAsk === ask) draw(d.employeeCode); }).catch(() => {}); // không lấy được mã thì vẫn còn tên và tài khoản
+}
+function closeTakeTestAsk() { ttAsk = null; document.getElementById('trainingTestAskModal').classList.add('hidden'); }
+function confirmTakeTest() { const ask = ttAsk; closeTakeTestAsk(); if (ask && ask.username === currentUser?.username) openTakeTestModal(ask.classId); }
+function leaveTakeTest() { closeTakeTestAsk(); logout(); }
 
 // Dòng đầu bài: đang làm bài với tên ai (v33.82). Bài ghi cho tài khoản đang đăng nhập và mỗi người chỉ nộp được một lần, nên phải thấy trước khi làm.
 function showTakeTestPerson(employeeCode) {
@@ -4411,7 +4426,7 @@ const autoOpenedTestForClassIds = new Set();
 // xem trackTrainingDocumentProgress() ở trên) — kiểm từng lớp liên quan: nếu đã xem HẾT toàn bộ tài liệu
 // bắt buộc (cls.documentIds so với reg.viewedDocumentIds MỚI NHẤT vừa cập nhật) VÀ lớp có gán bài test
 // (cls.testId) VÀ học viên CHƯA có bài nộp nào (mySubmission) VÀ CHƯA từng tự mở lớp này trong phiên này
-// — tự động gọi openTakeTestModal() thay vì bắt học viên tự bấm nút. Chỉ tự mở TỐI ĐA 1 bài/lượt gọi
+// — tự động gọi askTakeTest() thay vì bắt học viên tự bấm nút. Chỉ tự mở TỐI ĐA 1 bài/lượt gọi
 // (đóng gói cho hiếm khi 1 tài liệu dùng chung nhiều lớp cùng hoàn thành 1 lúc, tránh dồn nhiều modal).
 // KHÔNG còn điều kiện cls.endTime (bỏ từ 10/2026, xem routes/records.js submit-test) — học xong là mở
 // ngay, không cần đợi tới giờ kết thúc lịch của lớp.
@@ -4436,7 +4451,7 @@ function maybeAutoOpenTrainingTestAfterDocsCompleted(updatedRegistrations) {
     if (document.getElementById('viewDocModal') && !document.getElementById('viewDocModal').classList.contains('hidden') && typeof closeViewDocModal === 'function') {
       closeViewDocModal();
     }
-    openTakeTestModal(cls.id);
+    askTakeTest(cls.id);
     break;
   }
 }
