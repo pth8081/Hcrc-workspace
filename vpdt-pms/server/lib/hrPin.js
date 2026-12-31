@@ -3,7 +3,7 @@
 // Mở khoá = cookie ký, gắn với tài khoản + phiên đăng nhập + mã PIN hiện tại, hết hạn sau số phút không thao tác. Đổi mã hoặc đăng nhập lại là phải nhập lại.
 const crypto = require('crypto');
 const { getAppDataValue, getAppDataValueCached, setAppDataValueIfMissing, withLockedAppDataValue } = require('./appData');
-const { hashPassword, verifyPassword, getJwtSecret } = require('./auth');
+const { getJwtSecret } = require('./auth');
 const { HttpError } = require('./httpErrors');
 
 const KEY = 'hrPins', CONFIG_KEY = 'hrPinConfig', COOKIE = 'hr_pin';
@@ -74,7 +74,22 @@ async function editEntry(username, fn) {
   if (!(await getAppDataValueCached(KEY))) await setAppDataValueIfMissing(KEY, {});
   await withLockedAppDataValue(KEY, async (cur) => { const next = await fn(own(cur, username) || {}); if (!next) throw NOTHING; return put(cur, username, next); }).catch(err => { if (err !== NOTHING) throw err; });
 }
-// Mỗi người một hàng đợi trong tiến trình: gửi nhiều lượt cùng lúc cũng phải lần lượt, không dò quá 5 lần. So mã (khoảng 0,1 giây) nằm NGOÀI giao dịch:
+// Băm mã bằng scrypt bản bất đồng bộ: chạy ở luồng phụ, không làm đứng tiến trình như bcryptjs. Tối đa 2 lượt cùng lúc để chừa luồng phụ cho đọc ghi tệp.
+let lane = 0;
+function scrypt(pin, salt) {
+  lane = (lane + 1) % 2;
+  return oneByOne(`scrypt lane ${lane}`, () => new Promise((resolve, reject) => crypto.scrypt(pin, salt, 32, { N: 16384, r: 8, p: 1 }, (err, key) => (err ? reject(err) : resolve(key)))));
+}
+async function hashPin(pin) {
+  const salt = crypto.randomBytes(16), key = await scrypt(pin, salt);
+  return ['scrypt', salt.toString('hex'), key.toString('hex')].join('$');
+}
+async function verifyPin(pin, hash) {
+  const [kind, salt, key] = String(hash || '').split('$');
+  if (kind !== 'scrypt' || !/^[0-9a-f]{64}$/.test(key || '') || !/^[0-9]{4}$/.test(pin)) return false;
+  return crypto.timingSafeEqual(await scrypt(pin, Buffer.from(salt, 'hex')), Buffer.from(key, 'hex'));
+}
+// Mỗi người một hàng đợi trong tiến trình: gửi nhiều lượt cùng lúc cũng phải lần lượt, không dò quá 5 lần. So mã nằm NGOÀI giao dịch:
 // hrPins là một dòng chung, giữ khoá lúc so mã thì hàng trăm người mở lương cùng lúc sẽ chờ nhau và chiếm hết kết nối CSDL.
 const queues = new Map();
 function oneByOne(username, fn) {
@@ -90,7 +105,7 @@ function assertCanTry(e) {
 const cleanOf = ({ fails, lockedUntil, ...e }) => e;
 const tryPin = (username, pin) => oneByOne(username, async () => {
   const seen = own(await getAppDataValue(KEY), username) || {}; assertCanTry(seen);
-  const ok = await verifyPassword(typeof pin === 'string' ? pin : '', seen.hash);
+  const ok = await verifyPin(typeof pin === 'string' ? pin : '', seen.hash);
   if (ok && !seen.fails && !seen.lockedUntil) return { ok: true, entry: seen }; // thường gặp nhất: không ghi gì
   let out;
   await editEntry(username, (e) => {
@@ -105,7 +120,7 @@ const tryPin = (username, pin) => oneByOne(username, async () => {
 });
 // onlyIfEmpty: tạo lần đầu, không được ghi đè mã đã có. expected: đổi mã, mã cũ phải còn đúng lúc ghi.
 async function savePin(username, pin, { onlyIfEmpty = false, expected = null } = {}) {
-  const hash = await hashPassword(checkNewPin(pin));
+  const hash = await hashPin(checkNewPin(pin));
   let entry;
   await editEntry(username, (e) => {
     if (onlyIfEmpty && e.hash) throw new HttpError(409, 'Tài khoản đã có mã PIN cá nhân. Vui lòng nhập mã đó, hoặc bấm Quên mã PIN');
