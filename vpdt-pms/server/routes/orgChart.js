@@ -32,6 +32,8 @@ const { fixUploadedFilename } = require('../lib/uploadFilename');
 const { getAllForCollection } = require('../lib/recordStore');
 const { hasModuleAccessServer } = require('../lib/recordViewScope');
 
+const { loadSpelling } = require('../lib/catalogSpelling');
+
 const router = express.Router();
 
 // LỖI ĐÃ VÁ (re-audit lần 4, mức Cao): module này là router RIÊNG (không qua routes/records.js chung)
@@ -263,10 +265,10 @@ router.patch('/versions/:id', async (req, res) => {
 router.post('/versions/:id/nodes', async (req, res) => {
   if (!requireManageTree(req, res)) return;
   try {
-    let created;
+    let created; const body = orgChart.spellNode(req.body || {}, await loadSpelling());
     await withLockedAppDataValue('orgChartVersions', (list) => {
       const version = orgChart.requireVersion(list, Number(req.params.id));
-      created = orgChart.addNode(version, req.body || {});
+      created = orgChart.addNode(version, body);
       return list;
     });
     res.json({ ok: true, node: created });
@@ -280,10 +282,10 @@ router.post('/versions/:id/nodes', async (req, res) => {
 router.patch('/versions/:id/nodes/:nodeId', async (req, res) => {
   if (!requireManageTree(req, res)) return;
   try {
-    let updated;
+    let updated; const body = orgChart.spellNode(req.body || {}, await loadSpelling());
     await withLockedAppDataValue('orgChartVersions', (list) => {
       const version = orgChart.requireVersion(list, Number(req.params.id));
-      updated = orgChart.editNode(version, Number(req.params.nodeId), req.body || {});
+      updated = orgChart.editNode(version, Number(req.params.nodeId), body);
       return list;
     });
     res.json({ ok: true, node: updated });
@@ -506,9 +508,9 @@ router.post('/parse-import', uploadRateLimiter, (req, res) => {
 router.post('/import-confirm', async (req, res) => {
   if (!requireManageTree(req, res)) return;
   try {
-    let created;
+    let created; const sp = await loadSpelling(), items = Array.isArray(req.body?.items) ? req.body.items.map(x => (x && typeof x === 'object' ? orgChart.spellNode(x, sp) : x)) : req.body?.items;
     await withLockedAppDataValue('orgChartVersions', (list) => {
-      created = orgChartImport.buildDraftVersionFromRows(list, req.body?.items, req.body?.versionName, req.freshUser.username);
+      created = orgChartImport.buildDraftVersionFromRows(list, items, req.body?.versionName, req.freshUser.username);
       return [...list, created];
     });
     insertSystemLog({

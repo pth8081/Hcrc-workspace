@@ -913,8 +913,15 @@ function renameJobTitleInAllVersions(versions, oldValue, newValue, isStore) {
   }));
 }
 
+// Tên phòng ban, chức danh nhập ở phiếu Onboarding chỉ khác chữ hoa, chữ thường so với vị trí khớp được thì lấy đúng chữ của vị trí đó.
+function spellAsNode(version, node, { employeeDept, employeeJobTitle }) {
+  const { keyOf } = require('./catalogSpelling'), d = findNearestDeptAncestor(version, node), as = (v, ...l) => (l.includes(v) ? v : l.find(x => x && keyOf(x) === keyOf(v)) || v); return { employeeDept: as(employeeDept, d?.departmentRef, d?.nodeName), employeeJobTitle: as(employeeJobTitle, node.jobTitle) };
+}
+// Chữ của chức danh, phòng ban theo danh mục, dùng khi thêm, sửa, nhập Excel cây.
+const spellNode = (body, sp) => ({ ...body, ...(typeof body?.jobTitle === 'string' && body.jobTitle ? { jobTitle: sp.title(body.jobTitle, body.posType) } : {}), ...(typeof body?.departmentRef === 'string' && body.departmentRef ? { departmentRef: sp.dept(body.departmentRef) } : {}) });
+
 module.exports = {
-  findVersion, getAppliedVersion, requireVersion, requireDraft,
+  spellAsNode, spellNode, findVersion, getAppliedVersion, requireVersion, requireDraft,
   buildNodeDisplayName, buildNodeDisplayNameWithDept, findNearestDeptAncestor, resolvePositionOccupants, resolvePositionOccupantsDetailed, findPositionNodeForUser, findAllPositionNodesForDeptJobTitle, diagnosePositionMismatch, listOnboardingPositionOptions,
   normalizeHeadcountQuota,
   addNode, editNode, deleteNodeCascade, collectCascadeNodeIds, planForceDeleteNodeCascade, planForceApplyUnassignOccupiedPositions,

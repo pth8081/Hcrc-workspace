@@ -1146,8 +1146,9 @@ function readUserFormState() {
   const email = document.getElementById('uEmail').value.trim();
   const phone = document.getElementById('uPhone').value.trim();
   const posType = document.getElementById('uPosType').value;
-  const dept = posType === 'STORE' ? document.getElementById('uStore').value
-    : posType === 'HO' ? document.getElementById('uDept').value
+  const title0 = document.getElementById('uJobTitle'); if (title0.value) title0.value = spellName(title0.value, getPosTypeJobTitles(posType)); // gõ sai chữ hoa, chữ thường thì lấy đúng chữ trong danh mục
+  const dept = posType === 'STORE' ? spellName(document.getElementById('uStore').value, DB.stores)
+    : posType === 'HO' ? spellName(document.getElementById('uDept').value, DB.depts)
     : document.getElementById('uCustomLocation')?.value || '';
   // Khối/Ban + Phòng Ban (10/2026, xác nhận người dùng): CẢ HAI được phép để trống ở Vị Trí HO — khác
   // Siêu Thị/Địa Điểm (Vị Trí tự thêm) vẫn giữ nguyên bắt buộc như trước.

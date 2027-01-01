@@ -30,8 +30,8 @@ function confirmCatalogValueDeletion(kindLabel, value, extraNote) {
 // deptGroups.
 async function saveDept(e) {
   e.preventDefault();
-  const name = document.getElementById('txtDeptName').value.trim();
-  if (DB.depts.includes(name)) return alert('Phòng ban đã tồn tại!');
+  const name = spellName(document.getElementById('txtDeptName').value);
+  if (catalogNameTaken(name, DB.depts, 'Phòng ban')) return;
   const prevDepts = [...DB.depts];
   DB.depts.push(name);
   const saved = await syncStorage('depts', { baseline: prevDepts });
@@ -308,7 +308,7 @@ function renderLaborContractTypeList() {
 // khuôn setStoreType() (đã làm đúng từ đầu) áp dụng cho cả add/xoá bên dưới.
 async function addStoreToCatalog(name) {
   if (!name) return false;
-  if (DB.stores.includes(name)) { alert('Siêu thị đã tồn tại!'); return false; }
+  name = spellName(name); if (catalogNameTaken(name, DB.stores, 'Siêu thị')) return false;
   const prevStores = [...DB.stores];
   DB.stores.push(name);
   const saved = await syncStorage('stores', { baseline: prevStores });
@@ -694,8 +694,8 @@ async function moveDeptToStore(name) {
 // sách sau này, không phá vỡ dữ liệu cũ.
 async function saveJobTitle(e) {
   e.preventDefault();
-  const name = document.getElementById('txtJobTitleName').value.trim();
-  if (DB.jobTitles.includes(name)) return alert('Chức danh đã tồn tại!');
+  const name = spellName(document.getElementById('txtJobTitleName').value, DB.jobTitles, DB.storeJobTitles); // cùng một cách viết với danh mục bên siêu thị
+  if (catalogNameTaken(name, DB.jobTitles, 'Chức danh')) return;
   const prevJobTitlesAdd = [...DB.jobTitles];
   DB.jobTitles.push(name);
   const saved = await syncStorage('jobTitles', { baseline: prevJobTitlesAdd });
@@ -880,9 +880,9 @@ function renderWorkScheduleList() { renderGenericSimpleCatalogList('workSchedule
 // {label}. =====
 async function saveStoreJobTitle(e) {
   e.preventDefault();
-  const label = document.getElementById('txtStoreJobTitleName').value.trim();
+  const label = spellName(document.getElementById('txtStoreJobTitleName').value, DB.storeJobTitles, DB.jobTitles);
   if (!label) return;
-  if (DB.storeJobTitles.some(t => t.label === label)) return alert('Chức danh đã tồn tại!');
+  if (catalogNameTaken(label, DB.storeJobTitles, 'Chức danh')) return;
   const prevStoreJobTitlesAdd = DB.storeJobTitles.map(t => ({ ...t }));
   DB.storeJobTitles.push({ label });
   const saved = await syncStorage('storeJobTitles', { baseline: prevStoreJobTitlesAdd, arrayKeyFn: (t) => t.label });

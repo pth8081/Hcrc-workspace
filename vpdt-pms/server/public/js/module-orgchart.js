@@ -1141,7 +1141,7 @@ async function saveOrgChartNodeClick() {
   const nodeType = document.getElementById('orgChartNodeTypeSelect').value;
   const payload = { nodeType };
   if (nodeType === 'POSITION') {
-    payload.jobTitle = document.getElementById('orgChartNodeJobTitleInput').value.trim();
+    payload.jobTitle = spellName(document.getElementById('orgChartNodeJobTitleInput').value, DB.jobTitles, DB.storeJobTitles);
     payload.requiresDept = document.getElementById('orgChartNodeRequiresDeptCheckbox').checked;
     payload.posType = document.getElementById('orgChartNodePosTypeSelect').value || null;
     payload.jobGrade = document.getElementById('orgChartNodeJobGradeInput').value.trim() || null;
@@ -1151,7 +1151,7 @@ async function saveOrgChartNodeClick() {
     if (quotaRaw !== '' && (!Number.isFinite(payload.headcountQuota) || payload.headcountQuota < 0)) return alert('⛔ Định biên phải là số nguyên không âm.');
   } else {
     payload.nodeName = document.getElementById('orgChartNodeNameInput').value.trim();
-    payload.departmentRef = document.getElementById('orgChartNodeDeptRefSelect').value.trim() || null;
+    payload.departmentRef = spellName(document.getElementById('orgChartNodeDeptRefSelect').value, DB.depts, DB.stores) || null;
     payload.headcountSelfOnly = document.getElementById('orgChartNodeHeadcountSelfOnlyCheckbox').checked;
     if (!payload.nodeName) return alert('⛔ Vui lòng nhập Tên Hiển Thị.');
     if (payload.departmentRef && ![...(DB.depts || []), ...(DB.stores || [])].includes(payload.departmentRef)) {

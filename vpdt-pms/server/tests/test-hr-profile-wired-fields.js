@@ -169,19 +169,13 @@ async function main() {
     assertEqual(result.resignationReason, null);
   });
 
-  // ===== generateDeptCode() — "Mã bộ phận" tự sinh (10/2026, báo cáo rà soát mẫu Excel mới) =====
-  await run.run('generateDeptCode(): map rỗng -> sinh mã đầu tiên PH0001', () => {
-    assertEqual(employeeProfile.generateDeptCode({}), 'PH0001');
+  // ===== Mã bộ phận (v33.98): viết tắt của phòng ban =====
+  await run.run('deptCodeOf(): viết tắt đã đặt → Mã Điểm siêu thị → chữ cái đầu; không phân biệt chữ hoa, chữ thường', () => {
+    const app = { deptAbbrs: { 'Phòng Hành Chính': 'HCTH' }, storeExternalCodes: { 'Siêu thị Mẫu 1': '234' } };
+    assertEqual(['Phòng Hành Chính', 'phòng hành chính', 'Siêu thị Mẫu 1', 'Phòng Công Nghệ Thông Tin', ''].map(d => employeeProfile.deptCodeOf(d, app)).join('|'), 'HCTH|HCTH|234|CNTT|');
   });
-
-  await run.run('generateDeptCode(): lấy đúng số LỚN NHẤT đã dùng +1 (không phụ thuộc thứ tự chèn)', () => {
-    const map = { 'Phòng A': 'PH0001', 'Phòng B': 'PH0005', 'Phòng C': 'PH0003' };
-    assertEqual(employeeProfile.generateDeptCode(map), 'PH0006');
-  });
-
-  await run.run('generateDeptCode(): bỏ qua mã KHÔNG đúng định dạng PHxxxx (dữ liệu lạ không làm lệch số)', () => {
-    const map = { 'Phòng A': 'PH0002', 'Phòng Lạ': 'ABC123' };
-    assertEqual(employeeProfile.generateDeptCode(map), 'PH0003');
+  await run.run('Khối/Ban: hiện tên thay cho id; hồ sơ chưa liên kết tài khoản thì lấy theo phòng ban', () => {
+    const groups = [{ id: 7, name: 'Khối Kinh Doanh', depts: ['Phòng A'] }]; assertEqual(employeeProfile.resolveWiredReadOnlyFields({ username: 'a', dept: 'X' }, [{ username: 'a', khoiBan: '7' }], [], groups).khoiBan, 'Khối Kinh Doanh'); assertEqual(employeeProfile.resolveWiredReadOnlyFields({ dept: 'Phòng A' }, [], [], groups).khoiBan, 'Khối Kinh Doanh');
   });
 
   run.summary();

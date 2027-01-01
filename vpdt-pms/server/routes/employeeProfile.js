@@ -209,27 +209,11 @@ const upload = multer({
 // hàng đợi Onboarding (GET .../onboarding-queue bên dưới, luôn username=null vì chưa qua Onboarding) đây
 // là đường DUY NHẤT có tên hiển thị — bổ sung để tính năng mới hoạt động, đồng thời khớp đúng ý định ban
 // đầu của hrpfIdentitySnapshot() cho cả danh sách "Quản Lý Hồ Sơ" cũ.
-// ensureDeptCode() (10/2026, báo cáo rà soát mẫu Excel mới — "Mã bộ phận") — trả về mã CÓ SẴN trong
-// appData.deptCodeMap nếu đã gán, hoặc TỰ SINH + LƯU mã mới (generateDeptCode(), lib/employeeProfile.js)
-// ngay lần đầu gặp đúng tên bộ phận đó, rồi mới trả về — đúng yêu cầu "tự gán lần đầu dùng đến, không
-// cần HR tự đặt". deptName rỗng (hồ sơ DRAFT chưa gán chức vụ) -> null, không tạo mã "rác".
-async function ensureDeptCode(deptName, deptCodeMap) {
-  if (!deptName) return null;
-  const existing = (deptCodeMap || {})[deptName];
-  if (existing) return existing;
-  const updatedMap = await withLockedAppDataValue('deptCodeMap', (map) => {
-    const m = map || {};
-    if (!m[deptName]) m[deptName] = employeeProfile.generateDeptCode(m);
-    return m;
-  });
-  return updatedMap[deptName];
-}
-
 function stripForList(profile) {
   return {
     employeeCode: profile.employeeCode, username: profile.username, status: profile.status,
     createdAt: profile.createdAt, updatedAt: profile.updatedAt,
-    dept: profile.dept, jobTitle: profile.jobTitle, positionLabel: profile.positionLabel,
+    dept: profile.dept, jobTitle: profile.jobTitle, positionLabel: profile.positionLabel, fullName: profile.fullName || null,
     // jobGrade (10/2026, phục vụ "Xuất Excel" của Gán Chức Vụ Hàng Loạt — module-hrprofile.js) — KHÔNG
     // nhạy cảm (đã hiện sẵn ở Chi Tiết hồ sơ cho mọi vai trò xem được hồ sơ), bổ sung vào đây để màn
     // Quản Lý Hồ Sơ xuất được NGAY từ danh sách đã tải, không cần round-trip thêm.
@@ -374,6 +358,13 @@ router.get('/', async (req, res) => {
 // CŨNG mở được — người CHỈ có quyền mới (không kèm hrOnboardingManage) vẫn cần thấy hàng đợi để mở hồ sơ
 // ra sửa (xem classifyOnboardingQueueBypassActor()/PATCH /by-code bên dưới), mirror đúng
 // hrpfCanManageOnboarding() (module-hrprofile.js).
+// Hồ sơ chưa liên kết tài khoản (v33.98): danh sách kèm lý do, và nút liên kết ngay những hồ sơ khớp chắc chắn (lib/profileLink.js).
+router.get('/link-check', async (req, res) => {
+  try { if (!employeeProfile.canEditProfiles(req.freshUser)) return res.status(403).json({ error: 'Chỉ Nhân Sự được xem danh sách này' }); const link = require('../lib/profileLink'); res.json(link.plan(await link.load())); } catch (err) { sendCatchError(res, err, 'GET /api/hr-profile/link-check'); }
+});
+router.post('/link-check', async (req, res) => {
+  try { if (!employeeProfile.canEditProfiles(req.freshUser)) return res.status(403).json({ error: 'Chỉ Nhân Sự được liên kết hồ sơ' }); res.json(await require('../lib/profileLink').run(req.freshUser)); } catch (err) { sendCatchError(res, err, 'POST /api/hr-profile/link-check'); }
+});
 router.get('/onboarding-queue', async (req, res) => {
   try {
     if (!req.freshUser?.perms?.hrOnboardingManage && !req.freshUser?.perms?.hrOnboardingProcessManage) {
@@ -1103,10 +1094,10 @@ router.get('/by-code/:employeeCode', requireHrPin, async (req, res) => {
     // managerVisibleFields cho 6/8 field nhạy cảm trong wiredFields (trước đây merge thẳng, luôn hiện
     // bất kể viewMode — xem chú thích đầy đủ tại lib/employeeProfile.js).
     const wiredFields = employeeProfile.filterWiredFieldsForViewer(
-      employeeProfile.resolveWiredReadOnlyFields(profile, appData.users || [], appData.hrProcesses || []),
+      employeeProfile.resolveWiredReadOnlyFields(profile, appData.users || [], appData.hrProcesses || [], appData.deptGroups),
       viewMode, appData.hrProfileManagerVisibleFields, appData.hrProfileSelfVisibleFields
     );
-    const deptCode = await ensureDeptCode(profile.dept, appData.deptCodeMap);
+    const deptCode = employeeProfile.deptCodeOf(profile.dept || (viewMode === 'FULL' ? (appData.hrProcesses || []).find(p => p.id === profile.processId)?.employeeDept : ''), appData);
     const previousCodes = viewMode === 'FULL' && !onboardingReadBypassTier && profile.personKey ? rehire.historyOf(profile, await rehireContext(list)) : [];
     res.json({ previousCodes, profile: Object.assign({}, viewable, wiredFields, { deptCode }), viewMode, managerVisibleFields: employeeProfile.sanitizeManagerVisibleFields(appData.hrProfileManagerVisibleFields) });
   } catch (err) { sendCatchError(res, err, `GET /api/hr-profile/by-code/${req.params.employeeCode}`); }
@@ -1135,10 +1126,10 @@ router.get('/by-username/:username', requireHrPin, async (req, res) => {
     }
     // LỖI ĐÃ VÁ (đợt rà soát v25.1→v25.70) — xem chú thích đầy đủ ở route /by-code phía trên.
     const wiredFields = employeeProfile.filterWiredFieldsForViewer(
-      employeeProfile.resolveWiredReadOnlyFields(profile, appData.users || [], appData.hrProcesses || []),
+      employeeProfile.resolveWiredReadOnlyFields(profile, appData.users || [], appData.hrProcesses || [], appData.deptGroups),
       viewMode, appData.hrProfileManagerVisibleFields, appData.hrProfileSelfVisibleFields
     );
-    const deptCode = await ensureDeptCode(profile.dept, appData.deptCodeMap);
+    const deptCode = employeeProfile.deptCodeOf(profile.dept || (viewMode === 'FULL' ? (appData.hrProcesses || []).find(p => p.id === profile.processId)?.employeeDept : ''), appData);
     const previousCodes = viewMode === 'FULL' && !onboardingReadBypassTier && profile.personKey ? rehire.historyOf(profile, await rehireContext(list)) : [];
     res.json({ previousCodes, profile: Object.assign({}, viewable, wiredFields, { deptCode }), viewMode, managerVisibleFields: employeeProfile.sanitizeManagerVisibleFields(appData.hrProfileManagerVisibleFields) });
   } catch (err) { sendCatchError(res, err, `GET /api/hr-profile/by-username/${req.params.username}`); }
@@ -1857,7 +1848,8 @@ router.get('/export-xlsx', hrExportRateLimiter, requireProfileFullView, async (r
     // (đòi CẢ hrProfileManage LẪN hrContractManage). Truyền đúng cờ canManageContracts() để ẩn 2 nhóm
     // cột đó nếu thiếu quyền, KHÔNG chặn hẳn cả route (vẫn xuất đầy đủ dữ liệu Hồ Sơ Nhân Sự thuần).
     const canIncludeContractData = canManageContracts(req.freshUser);
-    const wb = await employeeProfileImport.buildExportWorkbook(appData.employeeProfiles || [], appData.users || [], appData.hrProcesses || [], appData.laborContracts || [], appData.deptCodeMap || {}, canIncludeContractData);
+    const deptCodes = {}; for (const d of [...(appData.users || []).map(u => u.dept), ...(appData.employeeProfiles || []).map(p => p.dept), ...(appData.hrProcesses || []).map(p => p.employeeDept)]) if (d && !(d in deptCodes)) deptCodes[d] = employeeProfile.deptCodeOf(d, appData);
+    const wb = await employeeProfileImport.buildExportWorkbook(appData.employeeProfiles || [], appData.users || [], appData.hrProcesses || [], appData.laborContracts || [], deptCodes, canIncludeContractData, appData.deptGroups);
     logHrProfileAction(req, 'EXPORT_XLSX', '', `Xuất Excel toàn bộ Hồ Sơ Nhân Sự (${(appData.employeeProfiles || []).length} hồ sơ, gồm CCCD/BHXH/MST/tài khoản ngân hàng${canIncludeContractData ? '/Lương' : ''})`);
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', 'attachment; filename="Ho_So_Nhan_Su.xlsx"');

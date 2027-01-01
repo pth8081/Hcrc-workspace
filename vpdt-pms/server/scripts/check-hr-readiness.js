@@ -29,7 +29,7 @@ function check({ users, profiles, balances, leaveFlow, kpiFlowConfig, kpiConfig,
     if (!att) add('Module Công & Phép đang tắt ở Phân Quyền', u);
     if (!rev) add('Module Đánh Giá KPI đang tắt ở Phân Quyền', u);
     if (!att && !rev) continue;
-    if (!p) { add('Tài khoản chưa gắn hồ sơ nhân viên: không nộp đơn, không làm phiếu KPI được', u); continue; }
+    if (!p) { add('Tài khoản chưa gắn hồ sơ nhân viên: vào Hồ Sơ Nhân Sự, bấm Hồ Sơ Chưa Liên Kết', u); continue; }
     if (!['ACTIVE', 'ON_LEAVE'].includes(p.status)) add('Hồ sơ nhân viên chưa ở trạng thái đang làm việc', u, `${p.employeeCode} ${p.status || ''}`);
     if (att && !hasBalance.has(p.employeeCode)) add(`Chưa có quỹ phép năm ${year}: không đăng ký phép năm được`, u, p.employeeCode);
     if (att && !flow.waiting(u, steps, ctx).usernames.length) add('Đơn Công & Phép chưa có ai duyệt', u, p.employeeCode);
