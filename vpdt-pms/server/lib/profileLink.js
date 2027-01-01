@@ -13,7 +13,7 @@ function plan({ employeeProfiles, users, hrProcesses }) {
     const name = resolveProfileDisplayName(p, all, hrProcesses), u = byKey.get(codeKey(p.employeeCode)), row = (why, username = u?.username || '') => hold.push({ code: p.employeeCode, name, dept: p.dept || '', username, why });
     if (p.username) { row(`Tài khoản ${p.username} đã liên kết không còn tồn tại`, p.username); continue; } if (!u) { noAccount++; continue; } seen.add(u.username);
     if (u.active === false) row(`Tài khoản ${u.username} đang bị khoá`); else if (owner.has(u.username)) row(`Tài khoản ${u.username} đang gắn với hồ sơ ${owner.get(u.username).employeeCode}`);
-    else if (!findAutoLinkableAccount(p.employeeCode, all, profiles)) row('Có nhiều hồ sơ cùng mã này, chỉ khác chữ hoa, chữ thường hoặc dấu cách');
+    else if (!findAutoLinkableAccount(p.employeeCode, all, profiles)) row('Có nhiều hồ sơ hoặc tài khoản cùng mã này, chỉ khác chữ hoa, chữ thường hoặc dấu cách');
     else if (!same(name, u.name)) row(`Họ tên khác nhau: hồ sơ "${name}", tài khoản "${u.name}"`);
     else if (p.positionKey && (!same(p.jobTitle, u.jobTitle) || !same(p.dept, u.dept))) row(`Chức vụ khác nhau: hồ sơ "${[p.jobTitle, p.dept].filter(Boolean).join(', ')}", tài khoản "${[u.jobTitle, u.dept].filter(Boolean).join(', ')}"`);
     else link.push({ code: p.employeeCode, username: u.username, name: name || u.name || '' });
