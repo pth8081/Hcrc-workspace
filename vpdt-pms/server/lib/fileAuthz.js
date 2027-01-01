@@ -463,6 +463,7 @@ async function authorizeFileAccess(user, fileUrl, mode, hrPinOpen = null) {
   const pinOk = async () => { const ok = isHrPinExempt(user) || !!(hrPinOpen && await hrPinOpen()); if (!ok && hrPinOpen) hrPinOpen.needed = true; return ok; }; // needed: có quyền, chỉ thiếu mã
   // CV ứng viên gửi qua form tuyển dụng (v33.52, routes/recruitPublic.js): chỉ Tuyển dụng, kể cả khi hồ sơ không còn.
   if (/^\/uploads\/rcv-/i.test(fileUrl)) return canManageRecruitment(user) && hasModuleAccessServer(user, 'internalRecruitmentManage');
+  if (/^\/uploads\/kky-/i.test(fileUrl)) return false; // bản KPI đã ký trên giấy (v33.96): chỉ tải qua /api/kpi-review, nơi kiểm quyền xem phiếu (lib/kpiSignedFile.js)
   const owning = await findOwningRecord(fileUrl);
   if (!owning) {
     // Không khớp bản ghi ĐANG SỐNG nào -> trước khi cho qua theo FAIL-OPEN, phải xét tiếp Thùng Rác:

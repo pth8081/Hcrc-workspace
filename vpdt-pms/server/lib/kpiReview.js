@@ -7,7 +7,7 @@ const { HttpError } = require('./httpErrors');
 const esign = require('./esign');
 const eligibility = require('./kpiEligibility');
 const flow = require('./attendanceFlow');
-const { hrOf, isHrOf } = require('./kpiFlow');
+const { hrOf, isHrOf, careStoresOf } = require('./kpiFlow');
 const codes = require('./kpiCodes');
 
 const CONFIG_KEY = 'kpiReviewConfig';
@@ -142,17 +142,21 @@ const canAdjustDone = (review, person, user, ctx) => review?.status === 'DONE' &
 function adjustDone(review, person, user, ctx, list, config, at) {
   if (!canAdjustDone(review, person, user, ctx)) throw new HttpError(403, 'Chỉ Nhân Sự mới điều chỉnh được phiếu đã hoàn tất');
   const next = { ...review, adjust: cleanAdjust(review, list, user, at) }; if (signature(next.adjust) === signature(review.adjust)) throw new HttpError(400, 'Chưa có thay đổi nào');
-  next.finalScore = finalOf(next); next.grade = gradeOf(next.finalScore, config);
+  next.finalScore = finalOf(next); next.grade = gradeOf(next.finalScore, config); if (next.outside) next.outside = next.outside.map(({ signed, ...x }) => x); // điểm đổi thì bản đã ký trên giấy không còn đúng
   return stamp(next, user, 'ADJUST', at, { score: next.finalScore, comment: adjustText(next) || 'Bỏ hết điều chỉnh' });
 }
 
 // ----- Đang chờ ai -----
-// → { no, id, users } cấp quản lý ; { hr: true, users } ; null: không còn ai khác đánh giá.
+// → { no, id, users } cấp quản lý ; { ..., care: true, pending: [{ store, users }] } các siêu thị phụ trách chưa đánh giá ; { hr: true, users } ; null: không còn ai khác đánh giá.
+// Siêu thị đã đánh giá ghi trong passed là "<mã cấp>@<siêu thị>", đủ mọi siêu thị thì ghi thêm mã cấp. Siêu thị mất người đánh giá giữa chừng thì phiếu đứng chờ, không bỏ qua. Cấp ký bên ngoài không dừng ở đây.
 function nextOf(review, person, ctx) {
   const steps = flow.planOf(person.user, ctx).steps, done = steps.map(s => (review.passed || []).includes(s.id)).lastIndexOf(true);
-  const step = steps.find((s, i) => i > done && s.users.length); if (step) return step;
+  const pendingOf = (s) => (s.care ? s.parts.filter(p => !(review.passed || []).includes(`${s.id}@${p.store}`)) : []);
+  const step = steps.find((s, i) => i > done && (s.care ? pendingOf(s).length : s.users.length)); if (step?.care) { const pending = pendingOf(step); return { ...step, pending, users: [...new Set(pending.flatMap(p => p.users))] }; } if (step) return step;
   const { users } = hrOf(person.user, ctx); return users.length ? { hr: true, users } : null;
 }
+// Ai duyệt kế hoạch đầu kỳ: cấp quản lý đầu tiên trên hệ thống, không gồm siêu thị phụ trách ; không có thì Nhân Sự.
+const planUsersOf = (person, ctx) => flow.planOf(person.user, ctx).steps.find(s => !s.care && s.users.length)?.users || hrOf(person.user, ctx).users;
 const isIn = (users, user) => users.some(u => u.username === user.username);
 // Tên người xác nhận bước Nhân Sự khi có chọn đích danh; theo quyền thì để trống, màn hình chỉ ghi "Nhân Sự".
 const hrNames = (person, ctx) => { const hr = hrOf(person.user, ctx); return hr.picked ? hr.users.map(u => u.name || u.username).join(', ') : ''; };
@@ -160,16 +164,20 @@ function turnOf(review, person, user, ctx) {
   if (review?.status !== 'REVIEW' || person.user?.username === user.username) return null;
   const next = nextOf(review, person, ctx);
   if (!next || !isIn(next.users, user)) return null;
+  if (next.care) { // một siêu thị phụ trách: chỉ xác nhận phần của siêu thị mình, chưa chốt điểm
+    const stores = next.pending.filter(p => isIn(p.users, user)).map(p => p.store), rest = next.pending.filter(p => !stores.includes(p.store)), after = rest.length ? null : nextOf({ ...review, passed: [...(review.passed || []), next.id] }, person, ctx);
+    return { hr: false, care: true, stores, needScore: false, adjust: false, sendTo: 'STORE', restStores: rest.map(p => p.store), nextNames: !after ? '' : after.hr ? `Nhân Sự${hrNames(person, ctx) ? `: ${hrNames(person, ctx)}` : ''}` : after.users.map(u => u.name || u.username).join(', ') };
+  }
   const p = passed(review, person, user, ctx); return { hr: !!next.hr, needScore: !review.scoredBy, adjust: isHrOf(person.user, user, ctx) && p.done, sendTo: p.sendTo, hrNames: hrNames(person, ctx), nextNames: p.after && !p.after.hr ? p.after.users.map(u => u.name || u.username).join(', ') : '' }; // adjust: bấm xong là hoàn tất phiếu và là Nhân Sự
 }
 // sendTo: LEVEL còn cấp quản lý sau, chỉ xác nhận đánh giá xong ; HR là cấp quản lý cuối, xác nhận và gửi Nhân Sự ; DONE Nhân Sự xác nhận, hoàn tất phiếu ; BOTH quản lý cấp cuối cũng là Nhân Sự, một lần bấm là hoàn tất ; END không còn Nhân Sự nào khác để xác nhận.
 // Người này duyệt cấp đang chờ thì phiếu tới đâu. Cấp liền sau cũng do chính người này đánh giá thì qua luôn, không bắt bấm lại.
 function passed(review, person, user, ctx) {
   const now = nextOf(review, person, ctx), ids = [...(review.passed || []), ...(now.hr ? [] : [now.id])], at = () => nextOf({ ...review, passed: ids }, person, ctx);
-  let w = now.hr ? null : at(); while (w && !w.hr && isIn(w.users, user)) { ids.push(w.id); w = at(); }
+  let w = now.hr ? null : at(); while (w && !w.hr && !w.care && isIn(w.users, user)) { ids.push(w.id); w = at(); }
   const done = !w || (w.hr && isIn(w.users, user)); return { now, ids, done, after: done ? null : w, sendTo: !done ? (w.hr ? 'HR' : 'LEVEL') : now.hr ? 'DONE' : w ? 'BOTH' : 'END' };
 }
-const SIGNED = new Set(['PLAN_SEND', 'PLAN_OK', 'SUBMIT', 'APPROVE', 'ADJUST']); // các lượt có chữ ký điện tử (lib/esign.js)
+const SIGNED = new Set(['PLAN_SEND', 'PLAN_OK', 'SUBMIT', 'STORE', 'APPROVE', 'ADJUST']); // các lượt có chữ ký điện tử (lib/esign.js)
 const stamp = (review, user, action, at, more = {}) => ({ ...review, log: [...(review.log || []), { action, by: user.username, name: user.name || user.username, at, ...more, ...(SIGNED.has(action) ? { hash: esign.hashOf(review, action, user.username, at) } : {}) }].slice(-200) });
 function submit(review, person, user, ctx, at) {
   if (review.status !== 'DRAFT') throw new HttpError(409, 'Phiếu này đã gửi rồi');
@@ -190,44 +198,59 @@ function saveManagerScores(review, person, user, ctx, list) {
 }
 // Quản lý chỉ ghi chú từng tiêu chuẩn.
 const applyNotes = (review, list) => { const by = new Map((Array.isArray(list) ? list : []).map(x => [String(x?.id), x])); return { ...review, criteria: review.criteria.map(c => (by.has(c.id) ? { ...c, mgrNote: text(by.get(c.id).mgrNote, 1000) } : c)) }; };
+// Các cấp ký bên ngoài của phiếu: [{ id, no, signers: [{ name, title }], signed?: { on, by, name, at, fileUrl, fileName } }]. Phiếu hoàn tất thì giữ bản lúc đó, sửa cấu hình sau này không đổi chân ký.
+const outsideOf = (person, ctx) => flow.planOf(person.user, ctx).steps.filter(s => s.paper).map(({ id, no, signers }) => ({ id, no, signers }));
+// Nhân Sự ghi nhận đã có chữ ký giấy. input null: bỏ ghi nhận.
+function markSigned(review, person, user, ctx, id, input, today, at) {
+  if (!canMarkSigned(review, person, user, ctx)) throw new HttpError(403, 'Chỉ Nhân Sự ghi nhận được, sau khi phiếu đã hoàn tất');
+  const row = (review.outside || []).find(x => x.id === id); if (!row) throw new HttpError(404, 'Phiếu này không có chân ký bên ngoài đó'); const on = String(input?.on || '');
+  if (input && (!isDay(on) || on > today)) throw new HttpError(400, 'Vui lòng chọn ngày ký, không sau hôm nay');
+  const signed = input ? { on, ...(input.fileUrl ? { fileUrl: input.fileUrl, fileName: text(input.fileName, 200) || 'Bản đã ký' } : {}), by: user.username, name: user.name || user.username, at } : undefined;
+  return stamp({ ...review, outside: review.outside.map(x => (x === row ? { ...x, signed } : x)) }, user, input ? 'SIGNED' : 'UNSIGNED', at);
+}
+const canMarkSigned = (review, person, user, ctx) => review?.status === 'DONE' && !!review.outside?.length && isHrOf(person.user, user, ctx) && person.user?.username !== user.username;
 // input: { criteria (ghi chú của cấp đầu), comment, adjust (Nhân Sự) } ; effect: kết quả effectOn của nhật ký kỳ đó { rows: [{ suggest }], overflow } ; overflow là phần trừ vượt điểm chuẩn, trừ thẳng vào tổng điểm.
 function approve(review, person, user, ctx, input, config, at, effect) {
   const turn = turnOf(review, person, user, ctx); if (!turn) throw new HttpError(403, 'Phiếu này không chờ bạn đánh giá');
   let next = review; const comment = text(input?.comment, 1000);
+  if (turn.care) {
+    const now = nextOf(review, person, ctx), passed = [...(review.passed || []), ...turn.stores.map(s => `${now.id}@${s}`), ...(turn.restStores.length ? [] : [now.id])], done = { ...review, passed };
+    if (!nextOf(done, person, ctx)) throw new HttpError(409, 'Chưa có Nhân Sự nào xác nhận được phiếu này, vui lòng báo quản trị viên'); return stamp(done, user, 'STORE', at, { stores: turn.stores, ...(comment ? { comment } : {}) });
+  }
   if (turn.needScore) {
     const { overflow } = effect; next = applyNotes(review, input?.criteria); next = { ...next, criteria: next.criteria.map((c, i) => ({ ...c, mgr: effect.rows[i].suggest })) };
     next = { ...next, scoredBy: user.username, scoredByName: user.name || user.username, overflow, finalScore: round1(Math.max(0, total(next.criteria, 'mgr') - overflow)), ...(review.plan?.status === 'OK' ? {} : { plan: { status: 'OK', by: user.username, name: user.name || user.username, at, late: true } }) };
   }
   const { now, ids, done, sendTo } = passed(review, person, user, ctx); next = { ...next, passed: ids };
   if (input?.adjust?.length) { if (!turn.adjust) throw new HttpError(403, 'Chỉ Nhân Sự mới được trừ, cộng điều chỉnh khi hoàn tất phiếu'); next.adjust = cleanAdjust(next, input.adjust, user, at); next.finalScore = finalOf(next); next = stamp(next, user, 'ADJUST', at, { score: next.finalScore, comment: adjustText(next) }); }
-  if (done) next = { ...next, status: 'DONE', grade: gradeOf(next.finalScore, config), doneAt: at };
+  if (done) next = { ...next, status: 'DONE', grade: gradeOf(next.finalScore, config), doneAt: at, outside: outsideOf(person, ctx) };
   return stamp(next, user, 'APPROVE', at, { score: next.finalScore, level: now.hr ? null : now.no, passed: ids.filter(id => !(review.passed || []).includes(id)), sendTo, ...(comment ? { comment } : {}) });
 }
 // Đưa phiếu về nhân viên. MORE yêu cầu bổ sung: giữ điểm đã tự chấm ; REJECT từ chối: phải tự chấm lại. Phiếu đã hoàn tất thì chỉ Nhân Sự mở lại được.
 function giveBack(review, person, user, ctx, kind, reason, at) {
   if (!['MORE', 'REJECT'].includes(kind)) throw new HttpError(400, 'Chưa chọn cách xử lý'); const why = text(reason, 1000), reject = kind === 'REJECT'; if (!why) throw new HttpError(400, reject ? 'Vui lòng nhập lý do từ chối' : 'Vui lòng ghi rõ cần bổ sung gì');
   if (!(turnOf(review, person, user, ctx) || (review.status === 'DONE' && isHrOf(person.user, user, ctx) && person.user?.username !== user.username))) throw new HttpError(403, 'Bạn không xử lý được phiếu này');
-  return stamp({ ...review, ...(reject ? { criteria: review.criteria.map(c => ({ ...c, self: null })) } : {}), returned: { kind, by: user.username, name: user.name || user.username, at, comment: why }, status: 'DRAFT', passed: [], scoredBy: null, scoredByName: null, overflow: 0, finalScore: null, grade: null, doneAt: null, adjust: [], unit: null }, user, reject ? 'REJECT' : 'RETURN', at, { comment: why });
+  return stamp({ ...review, ...(reject ? { criteria: review.criteria.map(c => ({ ...c, self: null })) } : {}), returned: { kind, by: user.username, name: user.name || user.username, at, comment: why }, status: 'DRAFT', passed: [], scoredBy: null, scoredByName: null, overflow: 0, finalScore: null, grade: null, doneAt: null, adjust: [], outside: null, unit: null }, user, reject ? 'REJECT' : 'RETURN', at, { comment: why });
 }
 
 // ----- Ai xem được, xem gì -----
-// Cấp mấy trong chuỗi đánh giá người này: 1 = quản lý trực tiếp, từ 2 = cấp trên, 0 = không phải.
-function levelOf(person, user, ctx) { const steps = flow.planOf(person.user, ctx).steps.filter(s => s.users.length), i = steps.findIndex(s => isIn(s.users, user)); return i + 1; }
-const canView = (review, person, user, ctx) => person.user?.username === user.username || ctx.hr(user) || isHrOf(person.user, user, ctx) || levelOf(person, user, ctx) > 0 || (review?.log || []).some(l => l.by === user.username && l.action !== 'IMPORT');
-const STAGE = { NONE: 'Chưa lập kế hoạch', PLAN: 'Đang lập kế hoạch', PLAN_WAIT: 'Chờ duyệt kế hoạch', PLANNED: 'Đã duyệt kế hoạch', MORE: 'Cần bổ sung', REJECTED: 'Bị từ chối', SELF: 'Đang tự đánh giá', LEVEL1: 'Chờ quản lý trực tiếp', UPPER: 'Chờ quản lý cấp trên', HR: 'Chờ Nhân Sự', STUCK: 'Chưa có người đánh giá', DONE: 'Hoàn tất' };
+// Cấp mấy trong chuỗi đánh giá người này: 1 = quản lý trực tiếp, từ 2 = cấp trên, 0 = không phải. Siêu thị phụ trách không tính vào đây (careStoresOf).
+function levelOf(person, user, ctx) { const steps = flow.planOf(person.user, ctx).steps.filter(s => s.users.length && !s.care), i = steps.findIndex(s => isIn(s.users, user)); return i + 1; }
+const canView = (review, person, user, ctx) => person.user?.username === user.username || ctx.hr(user) || isHrOf(person.user, user, ctx) || levelOf(person, user, ctx) > 0 || careStoresOf(person.user, user, ctx).length > 0 || (review?.log || []).some(l => l.by === user.username && l.action !== 'IMPORT');
+const STAGE = { NONE: 'Chưa lập kế hoạch', PLAN: 'Đang lập kế hoạch', PLAN_WAIT: 'Chờ duyệt kế hoạch', PLANNED: 'Đã duyệt kế hoạch', MORE: 'Cần bổ sung', REJECTED: 'Bị từ chối', SELF: 'Đang tự đánh giá', STORES: 'Chờ các siêu thị', LEVEL1: 'Chờ quản lý trực tiếp', UPPER: 'Chờ quản lý cấp trên', HR: 'Chờ Nhân Sự', STUCK: 'Chưa có người đánh giá', DONE: 'Hoàn tất' };
 function stageOf(review, person, ctx) {
   if (!review) return 'NONE';
   if (review.status === 'DONE') return 'DONE';
   if (review.status === 'DRAFT') return review.plan?.status === 'SENT' ? 'PLAN_WAIT' : review.returned ? (review.returned.kind === 'REJECT' ? 'REJECTED' : 'MORE') : review.plan?.status === 'REJECT' ? 'REJECTED' : review.plan?.status === 'RETURN' ? 'MORE' : review.criteria.some(c => c.self !== null) ? 'SELF' : review.plan?.status === 'OK' ? 'PLANNED' : 'PLAN';
-  const next = nextOf(review, person, ctx); return !next ? 'STUCK' : next.hr ? 'HR' : review.scoredBy ? 'UPPER' : 'LEVEL1';
+  const next = nextOf(review, person, ctx); return !next || (next.care && next.pending.some(p => !p.users.length)) ? 'STUCK' : next.care ? 'STORES' : next.hr ? 'HR' : review.scoredBy ? 'UPPER' : 'LEVEL1';
 }
 // Nhân viên chỉ thấy điểm quản lý khi quản lý đã chấm xong, không thấy bản chấm dở.
 // closed: kỳ chưa mở hoặc đã khoá, chỉ xem.
 function view(review, person, user, ctx, config, closed = false) {
   const own = person.user?.username === user.username, hide = own && !review.scoredBy, next = review.status === 'REVIEW' ? nextOf(review, person, ctx) : null, turn = closed ? null : turnOf(review, person, user, ctx), stage = stageOf(review, person, ctx), adjusted = !!review.adjust?.length;
   const criteria = (hide ? review.criteria.map(c => ({ ...c, mgr: null, mgrNote: '' })) : review.criteria).map(c => (adjusted ? { ...c, hr: round1(c.mgr + adjustOf(review, c.id)) } : c)), selfTotal = total(criteria, 'self'), mgrTotal = total(criteria, 'mgr'), done = review.status === 'DONE';
-  return { ...review, criteria, stage, stageText: STAGE[stage], selfTotal, mgrTotal, selfGrade: gradeOf(selfTotal, config), finalGrade: done ? review.grade : gradeOf(review.finalScore, config), waitingFor: next ? (next.hr ? ['Nhân Sự', hrNames(person, ctx)].filter(Boolean).join(': ') : next.users.map(u => u.name || u.username).join(', ')) : '', turn, own, closed, adjustText: adjustText(review), canDecidePlan: !closed && canDecidePlan(review, person, user, ctx), canAdjust: !closed && canAdjustDone(review, person, user, ctx),
-    canRecall: !closed && own && review.status === 'REVIEW' && !review.scoredBy && !review.passed?.length, canReturn: !!turn || (!closed && done && isHrOf(person.user, user, ctx) && !own), canOpinion: !closed && own && !!review.scoredBy };
+  return { ...review, criteria, stage, stageText: STAGE[stage], selfTotal, mgrTotal, selfGrade: gradeOf(selfTotal, config), finalGrade: done ? review.grade : gradeOf(review.finalScore, config), waitingFor: next ? (next.care ? next.pending.map(p => `${p.store} (${p.users.map(u => u.name || u.username).join(', ') || 'chưa có người đánh giá'})`).join('; ') : next.hr ? ['Nhân Sự', hrNames(person, ctx)].filter(Boolean).join(': ') : next.users.map(u => u.name || u.username).join(', ')) : '', turn, own, closed, adjustText: adjustText(review), canDecidePlan: !closed && canDecidePlan(review, person, user, ctx), canAdjust: !closed && canAdjustDone(review, person, user, ctx),
+    canRecall: !closed && own && review.status === 'REVIEW' && !review.scoredBy && !review.passed?.length, canReturn: !!turn || (!closed && done && isHrOf(person.user, user, ctx) && !own), canOpinion: !closed && own && !!review.scoredBy, outside: review.status === 'DONE' ? review.outside || [] : outsideOf(person, ctx), canMarkSigned: canMarkSigned(review, person, user, ctx) };
 }
 // Trung bình các tháng đã hoàn tất trong kỳ (tháng chưa hoàn tất không tính vào mẫu số).
 function average(reviews, months) {
@@ -237,4 +260,4 @@ function average(reviews, months) {
 }
 const periodMonths = (year, part) => Array.from({ length: part === 'YEAR' ? 12 : 6 }, (_, i) => `${year}-${String(i + 1 + (part === 'H2' ? 6 : 0)).padStart(2, '0')}`);
 
-module.exports = { groupsOf, CONFIG_KEY, DEFAULT_CONFIG, STAGE, MAX_TASKS, round1, isMonth, isDay, addMonths, resolveConfig, cleanConfig, formFor, gradeOf, cleanTasks, total, newReview, syncForm, applyScores, applyDraft, nextOf, turnOf, stamp, submit, sendPlan, canDecidePlan, decidePlan, hrNames, recall, saveManagerScores, approve, adjustDone, adjustOf, adjustText, giveBack, levelOf, canView, stageOf, view, average, periodMonths, text };
+module.exports = { groupsOf, CONFIG_KEY, DEFAULT_CONFIG, STAGE, MAX_TASKS, round1, isMonth, isDay, addMonths, resolveConfig, cleanConfig, formFor, gradeOf, cleanTasks, total, newReview, syncForm, applyScores, applyDraft, nextOf, turnOf, planUsersOf, markSigned, stamp, submit, sendPlan, canDecidePlan, decidePlan, hrNames, recall, saveManagerScores, approve, adjustDone, adjustOf, adjustText, giveBack, levelOf, canView, stageOf, view, average, periodMonths, text };

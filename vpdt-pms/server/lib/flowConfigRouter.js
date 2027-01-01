@@ -4,6 +4,7 @@
 // o: { path, key: khoá lưu cấu hình, name, logModule, words, context(saved, users), gapText(bước), access(user): null hoặc câu báo lỗi, canEdit(user, req) }
 // titleRules: bật dòng theo chức danh (KPI, Công & Phép).
 // hrPick (lib/kpiFlow.js): chọn được người xác nhận bước Nhân Sự cho từng dòng.
+// context nhận thêm req để KPI lấy Siêu Thị Phụ Trách theo kỳ. gapText(bước, kế hoạch).
 // Cấu hình không nằm ở khoá riêng (kỳ KPI, routes/kpiReview.js) thì đưa thêm read(req) và write(req, fn) trả cấu hình đã lưu ; extra(req, config): phần gửi kèm ; block: chỉ xét còn thiếu của khối HO hoặc STORE ; covers(req, dept): chỉ xét những đơn vị này.
 const express = require('express');
 const { requireAuth, blockIfMustChangePassword } = require('./auth');
@@ -48,7 +49,7 @@ function buildFlowRouter(o) {
         }
       }
       if (!plan.reason && !plan.gaps.length && !hrLost) continue;
-      const reason = plan.reason || (plan.gaps.length ? o.gapText(plan.gaps.join(', ')) : 'Người Nhân Sự đã chọn không xác nhận được, nhân viên chưa gửi được phiếu');
+      const reason = plan.reason || (plan.gaps.length ? o.gapText(plan.gaps.join(', '), plan) : 'Người Nhân Sự đã chọn không xác nhận được, nhân viên chưa gửi được phiếu');
       const ruleId = plan.source === 'PERSON' ? ctx.config.personRules.find(r => r.people.includes(u.username)).id : plan.source === 'TITLE' ? flow.titleRuleOf(u, ctx.config).id : null, key = `${u.dept}|${reason}|${plan.source}|${ruleId}`;
       if (!groups.has(key)) groups.set(key, { dept: u.dept || '', store: flow.isStore(u), reason, self: !!plan.reason && plan.self, gap: plan.reason ? null : plan.gaps[0] || 'HR', source: plan.source, ruleId, people: [] });
       groups.get(key).people.push({ username: u.username, name: u.name || u.username, jobTitle: u.jobTitle || '' });
@@ -57,16 +58,16 @@ function buildFlowRouter(o) {
   }
   const read = o.read || (() => getAppDataValue(o.key));
   async function payload(req, saved) {
-    const d = await load(req), ctx = o.context(saved === undefined ? await read(req) : saved, req.allUsers), holders = {};
+    const d = await load(req), ctx = o.context(saved === undefined ? await read(req) : saved, req.allUsers, req), holders = {};
     // Bước gắn theo chức danh ở dòng theo phòng: hiện tại là những ai. { [id dòng]: [[{ dept, names }], ...theo bước] }
-    for (const r of ctx.config.deptRules) holders[r.id] = r.levels.map(l => (l.titles.length && !l.dept ? r.depts.map(dept => ({ dept, names: flow.holders(dept, l.titles, ctx).map(u => u.name || u.username) })) : []));
+    for (const r of ctx.config.deptRules) holders[r.id] = r.levels.map(l => (l.titles.length && !l.dept && !l.care ? r.depts.map(dept => ({ dept, names: flow.holders(dept, l.titles, ctx).map(u => u.name || u.username) })) : []));
     // Bước lấy chức danh ở một phòng cố định: { [id bước]: [tên người đang giữ] }
     const c = ctx.config, placeHolders = Object.fromEntries([c.storeLevels, c.longHO, c.longSTORE, ...[c.deptRules, c.titleRules, c.personRules, c.longRules].flatMap(rows => rows.map(r => r.levels))].flat().filter(l => l.dept).map(l => [l.id, flow.levelHolders(l, '', ctx).filter(ctx.can).map(u => u.name || u.username)]));
     // Dòng theo chức danh: xét ở từng đơn vị đang có người giữ chức danh đó. titleCount: số người đang theo dòng này.
     const titleHolders = {}, titleCount = {};
     if (o.titleRules) for (const [r, people] of flow.peopleByTitleRule(d.users, ctx.config)) {
       const at = [...new Set(people.map(u => u.dept).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'vi')); titleCount[r.id] = people.length;
-      titleHolders[r.id] = r.levels.map(l => (l.titles.length && !l.dept ? at.map(dept => ({ dept, names: flow.holders(dept, l.titles, ctx).map(u => u.name || u.username) })) : []));
+      titleHolders[r.id] = r.levels.map(l => (l.titles.length && !l.dept && !l.care ? at.map(dept => ({ dept, names: flow.holders(dept, l.titles, ctx).map(u => u.name || u.username) })) : []));
     }
     const hr = d.users.filter(u => ctx.hr(u) && ctx.can(u)), hrNow = o.hrPick ? { hrPick: true, hrHolders: Object.fromEntries([...ctx.config.deptRules.map(r => [`D${r.id}`, r.hr]), ...ctx.config.titleRules.map(r => [`T${r.id}`, r.hr]), ...ctx.config.personRules.map(r => [`P${r.id}`, r.hr]), ['STORE', ctx.config.storeHr]].filter(([, x]) => x).map(([k, x]) => [k, o.hrPick.namedHr(x, ctx).map(u => u.name || u.username)])) } : {};
     return {
@@ -86,7 +87,7 @@ function buildFlowRouter(o) {
   router.get('/', wrap('', async (req, res) => { res.json(await payload(req)); }));
   router.post('/rules', editOnly, wrap('/rules', async (req, res) => {
     const { known } = await load(req), type = String(req.body?.type || ''), id = req.body?.id ? Number(req.body.id) : null, rule = flow.cleanRule(type, req.body, known, o.words), names = (l) => l.map(known.nameOf).join(', ');
-    const target = type === 'PERSON' ? names(rule.people) : type === 'DEPT' ? rule.depts.join(', ') : type === 'LONG' ? `Nghỉ dài ngày, ${rule.side === 'STORE' ? 'mọi siêu thị' : 'khối văn phòng'}` : type === 'LONG_DEPT' ? `Nghỉ dài ngày, ${rule.depts.join(', ')}` : type === 'TITLE' ? `Chức danh ${rule.jobTitles.join(', ')} (${rule.depts.length ? rule.depts.join(', ') : rule.side === 'STORE' ? 'mọi siêu thị' : 'mọi phòng'})` : 'Mọi siêu thị', chain = rule.levels.map((l, i) => `${o.words.step.toLowerCase()} ${i + 1}: ${[l.titles.length ? flow.atPlace(l) : '', names(l.usernames)].filter(Boolean).join(', ')}`).join('; ') + (rule.hr ? `; Nhân Sự: ${rule.hr.titles.length ? `${rule.hr.titles.join(', ')} của ${rule.hr.dept}` : names(rule.hr.usernames)}` : '');
+    const target = type === 'PERSON' ? names(rule.people) : type === 'DEPT' ? rule.depts.join(', ') : type === 'LONG' ? `Nghỉ dài ngày, ${rule.side === 'STORE' ? 'mọi siêu thị' : 'khối văn phòng'}` : type === 'LONG_DEPT' ? `Nghỉ dài ngày, ${rule.depts.join(', ')}` : type === 'TITLE' ? `Chức danh ${rule.jobTitles.join(', ')} (${rule.depts.length ? rule.depts.join(', ') : rule.side === 'STORE' ? 'mọi siêu thị' : 'mọi phòng'})` : 'Mọi siêu thị', chain = rule.levels.map((l, i) => `${o.words.step.toLowerCase()} ${i + 1}: ${[l.signer ? [l.signer.name, l.signer.title].filter(Boolean).join(', ') : '', l.titles.length ? flow.atPlace(l) : '', names(l.usernames)].filter(Boolean).join(', ')}${l.care ? ' ở các siêu thị phụ trách' : ''}${l.paper ? ' (ký bên ngoài)' : ''}`).join('; ') + (rule.hr ? `; Nhân Sự: ${rule.hr.titles.length ? `${rule.hr.titles.join(', ')} của ${rule.hr.dept}` : names(rule.hr.usernames)}` : '');
     res.json(await change(req, (c) => flow.saveRule(c, type, rule, id), 'FLOW_RULE_SAVE', `${target}: ${chain}`));
   }));
   router.post('/rules/delete', editOnly, wrap('/rules/delete', async (req, res) => {
@@ -97,7 +98,7 @@ function buildFlowRouter(o) {
     const people = require('./flowPeopleFile'), { HttpError } = require('./httpErrors'), { receiveUpload, uploadRateLimiter, sendXlsx } = o.file; // sendXlsx(res, tên, wb)
     const sideOf = (req, v) => { const side = v === 'STORE' ? 'STORE' : 'HO'; if (o.block && o.block(req) !== side) throw new HttpError(400, 'Kỳ này không dùng cho khối đã chọn'); return side; };
     router.get('/people/export', editOnly, wrap('/people/export', async (req, res) => {
-      const side = sideOf(req, req.query.side), d = await load(req); await sendXlsx(res, `${people.textOf(o.words).file}_${side === 'STORE' ? 'SieuThi' : 'HO'}`, people.workbook(o.covers ? { ...d, users: d.users.filter(u => o.covers(req, u.dept)), all: d.users } : d, o.context(await read(req), req.allUsers), side, side === 'STORE' ? 'Siêu thị' : 'Khối văn phòng', o.words));
+      const side = sideOf(req, req.query.side), d = await load(req); await sendXlsx(res, `${people.textOf(o.words).file}_${side === 'STORE' ? 'SieuThi' : 'HO'}`, people.workbook(o.covers ? { ...d, users: d.users.filter(u => o.covers(req, u.dept)), all: d.users } : d, o.context(await read(req), req.allUsers, req), side, side === 'STORE' ? 'Siêu thị' : 'Khối văn phòng', o.words));
     }));
     router.post('/people/parse', editOnly, uploadRateLimiter, async (req, res) => {
       const label = `POST ${o.path}/people/parse`, file = await receiveUpload(req, res, label); if (!file) return; if (file.ext !== '.xlsx') return res.status(400).json({ error: 'Chỉ nhận file Excel (.xlsx)' });

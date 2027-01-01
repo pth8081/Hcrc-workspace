@@ -680,6 +680,7 @@ async function renameFlowConfigs(field, oldValue, newValue, side) {
     }
     await withLockedAppDataValue(key, (cfg) => renameInConfig(cfg, field, oldValue, newValue, side));
   }
+  const care = require('./kpiStoreCare'); if (field !== 'jobTitle' && await getAppDataValue(care.CONFIG_KEY)) await withLockedAppDataValue(care.CONFIG_KEY, (cur) => care.rename(cur, field, oldValue, newValue)); // siêu thị phụ trách (v33.96)
   const period = require('./kpiPeriod'); if ((await getAppDataValue(period.CONFIG_KEY))?.length) await withLockedAppDataValue(period.CONFIG_KEY, (list) => period.renameIn(list, field, oldValue, newValue, side)); else return; // mỗi kỳ KPI giữ bản riêng
   if (field !== 'username') await require('./kpiReviewStore').renameUnits(field, oldValue, newValue); // chưa có kỳ nào thì chưa phiếu nào ghi đơn vị lúc gửi
 }
