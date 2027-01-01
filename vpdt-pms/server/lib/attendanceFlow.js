@@ -97,7 +97,7 @@ function planOf(person, ctx, long = false) {
   const lastMine = (from, to) => { for (let i = to - 1; i >= from; i--) if (all[i].some(u => u.username === person.username)) return i; return -1; }, mineBase = lastMine(0, base.length), mineLong = lastMine(base.length, all.length), mine = Math.max(mineBase, mineLong), skipped = (i) => i <= (i < base.length ? mineBase : mineLong);
   const steps = all.map((us, i) => {
     const base = { id: levels[i].id, no: i + 1 }; if (levels[i].paper) return { ...base, users: [], ...(skipped(i) ? {} : { paper: true, signers: levels[i].signer ? [levels[i].signer] : us.filter(u => u.active !== false).map(u => ({ name: u.name || u.username, title: levels[i].titles.length ? levels[i].titles.find(t => norm(t) === norm(u.jobTitle)) || levels[i].titles[0] : u.jobTitle || '' })) }) };
-    if (parts[i]) return { ...base, care: true, parts: skipped(i) ? [] : parts[i], users: skipped(i) ? [] : [...new Set(parts[i].flatMap(p => p.users))] };
+    if (parts[i] && !skipped(i)) return { ...base, care: true, parts: parts[i], users: [...new Set(parts[i].flatMap(p => p.users))] };
     return { ...base, users: skipped(i) ? [] : us.filter(ctx.can) };
   }), lacking = (x) => (x.care ? !x.parts.length || x.parts.some(p => !p.users.length) : !x.paper && !x.users.length);
   let reason = '';
@@ -247,6 +247,8 @@ function cleanRule(type, input, known, words = WORDS) {
     if (both) throw new HttpError(400, `${words.step} ${i + 1}: ${known.nameOf(both)} ${words.selfError}`);
     return { id: String(l?.id || ''), titles, usernames, ...place, ...kpi };
   });
+  // Quản lý chấm xong là khoá nhật ký, nên các siêu thị phụ trách phải đánh giá trước.
+  const lastCare = levels.findLastIndex(l => l.care), early = levels.findIndex(l => !l.care && !l.paper); if (early >= 0 && early < lastCare) throw new HttpError(400, `${words.step} ${lastCare + 1}: các siêu thị phụ trách phải đánh giá trước, vui lòng xếp lên trên ${words.step.toLowerCase()} ${early + 1}`);
   if (!known.hrPick) return { ...target, levels };
   const { hr } = hrPart(input?.hr); if (!hr) return { ...target, levels }; // không chọn ai: theo quyền như trước
   if (hr.titles.length && hr.usernames.length) throw new HttpError(400, 'Nhân Sự: chọn theo chức danh hoặc chọn người, không chọn cả hai');

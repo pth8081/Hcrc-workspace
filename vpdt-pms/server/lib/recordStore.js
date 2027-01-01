@@ -1511,6 +1511,7 @@ async function isFileUrlStillReferenced(pool, fileUrl) {
     // CV ứng viên và ảnh đầu trang form tuyển dụng (v33.52); bảng có thể chưa tạo nếu chưa chạy schema.sql.
     // Bản đã ký trên giấy của phiếu KPI (v33.96).
     "IF OBJECT_ID('dbo.KpiReviews', 'U') IS NOT NULL SELECT TOP 1 1 AS c FROM dbo.KpiReviews WHERE Payload LIKE @pat",
+    "IF OBJECT_ID('dbo.KpiSummaries', 'U') IS NOT NULL SELECT TOP 1 1 AS c FROM dbo.KpiSummaries WHERE Payload LIKE @pat",
     "IF OBJECT_ID('dbo.RecruitItems', 'U') IS NOT NULL SELECT TOP 1 1 AS c FROM dbo.RecruitItems WHERE Kind IN (N'application', N'form') AND Payload LIKE @pat"
   ];
   const results = await Promise.all(queries.map(q => pool.request().input('pat', sql.NVarChar(sql.MAX), pattern).query(q)));

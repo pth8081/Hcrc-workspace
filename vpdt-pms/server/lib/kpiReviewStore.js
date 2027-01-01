@@ -52,6 +52,17 @@ async function renameUnits(field, from, to) {
     for (const id of ids) await updateReview(id, (cur) => (cur.unit?.[field] === from ? { ...cur, unit: { ...cur.unit, [field]: to } } : cur));
   } catch (err) { if (!isMissingTable(err) && err.statusCode !== 503 && err.status !== 503) throw err; }
 }
+// Đổi tên siêu thị phụ trách trong phiếu (siêu thị đã đánh giá) và trong nhật ký sự kiện (v33.96).
+async function renameStores(from, to) {
+  const like = (t) => `%${t.replace(/[\\%_[]/g, '\\$&')}%`, text = JSON.stringify(from);
+  try {
+    const pool = await getPool(), ids = (await pool.request().input('a', sql.NVarChar(1000), like(`@${text.slice(1)}`)).input('b', sql.NVarChar(1000), `%"stores":\\[%${text.replace(/[\\%_[]/g, '\\$&')}%`).query("SELECT Id FROM dbo.KpiReviews WHERE Payload LIKE @a ESCAPE N'\\' OR Payload LIKE @b ESCAPE N'\\'")).recordset.map(r => Number(r.Id));
+    for (const id of ids) await updateReview(id, (cur) => renameStoreIn(cur, from, to));
+    const events = (await pool.request().input('a', sql.NVarChar(1000), like(`"store":${text}`)).query("SELECT Id FROM dbo.KpiEvents WHERE Payload LIKE @a ESCAPE N'\\'")).recordset.map(r => Number(r.Id));
+    for (const id of events) await updateEvent(id, (ev) => (ev.store === from ? { ...ev, store: to } : ev));
+  } catch (err) { if (!isMissingTable(err) && err.statusCode !== 503 && err.status !== 503) throw err; }
+}
+const renameStoreIn = (r, from, to) => ({ ...r, passed: r.passed?.map(id => { const i = id.indexOf('@'); return i >= 0 && id.slice(i + 1) === from ? `${id.slice(0, i)}@${to}` : id; }), log: r.log?.map(l => (l.stores?.includes(from) ? { ...l, stores: l.stores.map(s => (s === from ? to : s)) } : l)) });
 async function getReview(id) {
   if (!Number.isSafeInteger(id)) return null;
   try { const r = (await (await getPool()).request().input('id', sql.BigInt, id).query('SELECT Payload FROM dbo.KpiReviews WHERE Id = @id')).recordset[0]; return r ? JSON.parse(r.Payload) : null; } catch (err) { throw explain(err); }
@@ -119,4 +130,4 @@ async function updateEvent(id, mutate) {
 }
 async function deleteEvent(id) { try { return (await (await getPool()).request().input('id', sql.BigInt, id).query('DELETE FROM dbo.KpiEvents WHERE Id = @id')).rowsAffected[0] > 0; } catch (err) { throw explain(err); } }
 
-module.exports = { queryReviews, queryStatuses, queryScores, queryUnits, renameUnits, getReview, insertReview, updateReview, renameReviewEmployee, queryEvents, getEvent, insertEvent, updateEvent, deleteEvent };
+module.exports = { queryReviews, queryStatuses, queryScores, queryUnits, renameUnits, renameStores, renameStoreIn, getReview, insertReview, updateReview, renameReviewEmployee, queryEvents, getEvent, insertEvent, updateEvent, deleteEvent };

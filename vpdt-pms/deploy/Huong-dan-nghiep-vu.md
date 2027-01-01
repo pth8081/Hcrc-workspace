@@ -15836,6 +15836,30 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.97 — KPI: Bảng Tổng Hợp của phòng, siêu thị
+
+**1. Bảng tổng hợp KPI tháng**
+
+- Nơi dùng: **Đánh Giá KPI → 📑 Bảng Tổng Hợp → Lập & Theo Dõi**. Mỗi phòng hoặc siêu thị mỗi tháng một bảng, gồm mọi nhân viên có phiếu KPI: tự đánh giá, quản lý, Nhân Sự trừ cộng, KPI cuối, xếp loại, lý do (kèm tên siêu thị nếu siêu thị phụ trách ghi), điểm trung bình và số người từng loại.
+- Nhân Sự bấm **📑 Lập Bảng** khi đơn vị đủ phiếu hoàn tất, chọn nhiều đơn vị để lập một lần. Còn người chưa xong thì phải ghi lý do không tính từng người; tên và lý do in trong bảng.
+- Ba bước: **Trưởng đơn vị → Nhân Sự → phê duyệt cuối** (mặc định Tổng giám đốc). Mỗi bước xác nhận trong bảng hoặc chọn nhiều bảng ở danh sách. Một người giữ nhiều bước liền nhau thì bấm một lần, có hỏi lại. Bước nào cũng có Yêu Cầu Bổ Sung và Từ Chối.
+- Bảng đã lập thì điểm của người trong bảng được khoá: Nhân Sự không điều chỉnh, không mở lại phiếu KPI được. Cần sửa thì trả lại bảng, sửa phiếu, rồi **🔄 Lập Lại**. Bảng đã hợp lệ mà lập lại thì bản in ghi rõ "Lập lại lần ..., thay bản trước".
+- Xuất Excel một bảng hoặc cả tháng. In A4 ngang, in nhiều bảng một lần; bảng chưa hợp lệ in ra có chữ BẢN NHÁP.
+
+**2. Cấu hình người xác nhận**
+
+- Tab **Cấu Hình Người Xác Nhận**: dòng mặc định cho mọi đơn vị, thêm dòng riêng cho tất cả phòng HO, tất cả siêu thị, hoặc từng phòng, siêu thị. Dòng của đúng đơn vị được dùng trước, rồi dòng của cả khối, rồi dòng mặc định. Áp dụng ngay cho bảng chưa xác nhận xong.
+- Mỗi bước chọn theo chức danh (trong chính đơn vị, ở một phòng khác, hoặc bất kỳ đâu) hoặc chọn đích danh. Siêu thị chưa có giám đốc, cửa hàng trưởng thì chọn đích danh một người; thiếu người ở bước nào thì không lập được bảng và màn hình ghi rõ.
+- Bước cuối có **Hình thức ký**: phê duyệt trên phần mềm (mặc định), hoặc ký trực tiếp trên giấy. Ký giấy thì đủ hai bước trên là bảng hợp lệ, in ra có chân ký. Ghi nhận ngày ký và bản chụp không bắt buộc.
+- Ai thấy gì: Nhân Sự quản lý KPI và người có quyền xem báo cáo KPI toàn công ty thấy mọi bảng; người có tên ở một bước chỉ thấy bảng của mình. Không cần cấp thêm quyền cho người xác nhận.
+
+**3. Liên quan**
+
+- Lương: màn xem KPI của kỳ lương nhắc nếu còn bảng tổng hợp chưa xác nhận xong. Chỉ nhắc, vẫn tính lương được.
+- KPI siêu thị phụ trách (v33.96): nhân viên đổi siêu thị giữa tháng thì điểm siêu thị cũ đã ghi vẫn tính và hiện thành dòng "Đã thôi phụ trách". Nhân viên bị bỏ hết siêu thị phụ trách sau khi gửi thì phiếu đứng chờ. Các siêu thị phải xếp trước cấp quản lý trong quy trình. Quản lý, Nhân Sự đồng thời đánh giá thay siêu thị thì chọn ghi nhật ký cho siêu thị hay ghi chung.
+
+- **Triển khai**: chạy `sql/schema.sql` (thêm bảng `dbo.KpiSummaries`, chạy lại nhiều lần không sao), copy code, `pm2 restart`. Không sửa `.env`. Chưa chạy schema thì chỉ tab Bảng Tổng Hợp báo chưa sẵn sàng, phần KPI khác chạy bình thường.
+
 ## v33.96 — KPI: người phụ trách nhiều siêu thị, cấp ký bên ngoài
 
 **1. Kỹ thuật, IT phụ trách nhiều siêu thị do chính các siêu thị đó đánh giá**

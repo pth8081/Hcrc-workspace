@@ -39,6 +39,14 @@
       </form>
     </div>
 
+    <div id="kprSumModal" class="hidden !mt-0 fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center z-[60] p-3">
+      <form data-op-submit="saveKprSum" class="bg-white rounded-lg shadow-xl w-full max-w-3xl max-h-[92vh] flex flex-col p-4 text-xs">
+        <div class="flex items-center justify-between mb-2"><h3 id="kprSumTitle" class="font-bold text-base text-gray-800"></h3><button type="button" data-op="closeKprSum" aria-label="Đóng" class="text-gray-500 hover:text-gray-700 text-xl leading-none">&times;</button></div>
+        <div id="kprSumBody" class="overflow-y-auto min-h-0 space-y-3"></div><p id="kprSumMsg" role="alert" class="text-red-700 font-semibold mt-2 empty:hidden"></p>
+        <div class="flex justify-end gap-2 mt-3"><button type="button" data-op="closeKprSum" class="bg-gray-200 text-gray-800 px-4 py-1.5 rounded font-bold hover:bg-gray-300">Đóng</button><button type="submit" id="kprSumSave" class="bg-teal-600 text-white px-4 py-1.5 rounded font-bold hover:bg-teal-700"></button></div>
+      </form>
+    </div>
+
     <div id="kprCareImportModal" class="hidden !mt-0 fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center z-[60] p-3">
       <div class="bg-white rounded-lg shadow-xl w-full max-w-3xl max-h-[92vh] flex flex-col p-4 text-xs">
         <div class="flex items-center justify-between mb-2"><h3 class="font-bold text-base text-gray-800">📤 Nhập File Siêu Thị Phụ Trách</h3><button type="button" data-op="closeKprCareImport" aria-label="Đóng" class="text-gray-500 hover:text-gray-700 text-xl leading-none">&times;</button></div>

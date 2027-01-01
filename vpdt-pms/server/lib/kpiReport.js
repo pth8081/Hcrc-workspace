@@ -12,7 +12,7 @@ const signed = (n) => `${n < 0 ? '−' : '+'}${String(Math.abs(n)).replace('.', 
 function rowOf({ person, unit, review, v, mgrNet, stage, stageText, events, criteria, month }) {
   const done = review?.status === 'DONE', nameAt = (i) => (criteria[i] ? `${i + 1}. ${criteria[i].name}` : 'Trừ vào tổng điểm');
   const reasons = [
-    ...events.filter(e => journal.statusOf(e) === 'OK').map(e => { const x = journal.view(e); return { kind: 'EVENT', date: e.date, code: e.code, percent: round1(x.sign * e.percent), note: e.note, by: e.byName, criterion: nameAt(criteria.findIndex(c => c.group === x.group)) }; }),
+    ...events.filter(e => journal.statusOf(e) === 'OK').map(e => { const x = journal.view(e); return { kind: 'EVENT', date: e.date, code: e.code, percent: round1(x.sign * e.percent), note: e.note, by: e.byName, ...(e.store ? { store: e.store } : {}), criterion: nameAt(criteria.findIndex(c => c.group === x.group)) }; }),
     ...(done ? review.adjust || [] : []).map(a => ({ kind: 'HR', date: '', at: a.at, code: 'Nhân Sự', percent: a.percent, note: a.note, by: a.name, criterion: nameAt(criteria.findIndex(c => c.id === a.criterion)) }))
   ];
   const sum = (sign) => round1(reasons.filter(r => Math.sign(r.percent) === sign).reduce((s, r) => s + r.percent, 0));
