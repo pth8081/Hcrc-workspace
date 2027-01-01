@@ -115,9 +115,10 @@ async function onOrgChartVersionSelectChange() {
   setOrgChartSubTab(activeOrgChartSubTab);
 }
 
+let _ocDeptCodes = {}; // mã bộ phận theo nodeId: { code, auto }
 async function loadOrgChartCurrentVersion(id) {
   try {
-    _ocCurrentVersion = (await orgChartApiCall('GET', `/api/org-chart/versions/${id}`)).version;
+    const loaded = await orgChartApiCall('GET', `/api/org-chart/versions/${id}`); _ocCurrentVersion = loaded.version; _ocDeptCodes = loaded.deptCodes || {};
   } catch (err) {
     alert(`⛔ ${err.message}`);
     return;
@@ -238,6 +239,8 @@ function renderOrgChartTree() {
   if (!roots.length) { container.innerHTML = '<p class="text-xs text-gray-400 italic">Cây trống.</p>'; return; }
   container.innerHTML = roots.map(n => ocBuildTreeNodeHtml(nodes, n, 0, canEdit, version)).join('');
 }
+function ocDeptCodeHtml(node) { const c = _ocDeptCodes[node.nodeId]; return node.nodeType !== 'DEPARTMENT' || !c ? '' : ` <span class="text-[10px] font-bold px-1.5 py-0.5 rounded ${c.auto ? 'bg-gray-100 text-gray-600' : 'bg-teal-100 text-teal-800'}">${escapeHtml(c.code)}${c.auto ? ' (tự đặt)' : ''}</span>`; }
+function ocSetDeptCodeInput(node) { const el = document.getElementById('orgChartNodeDeptCodeInput'), c = node && _ocDeptCodes[node.nodeId]; el.value = node?.deptCode || ''; el.placeholder = c?.auto ? `Đang tự đặt: ${c.code}` : 'Để trống thì hệ thống tự đặt'; }
 function ocBuildTreeNodeHtml(nodes, node, depth, canEdit, version) {
   const indent = '&nbsp;'.repeat(depth * 4) + (depth > 0 ? '↳ ' : '');
   const icon = node.nodeType === 'COMPANY' ? '🏢' : node.nodeType === 'DEPARTMENT' ? '📁' : '💺';
@@ -254,7 +257,7 @@ function ocBuildTreeNodeHtml(nodes, node, depth, canEdit, version) {
     <button type="button" data-op="openOrgChartEditNodeModal" data-arg0="${node.nodeId}" class="text-[11px] px-1.5 py-0.5 bg-blue-100 text-blue-800 rounded font-bold hover:bg-blue-200 ml-1">✏️ Sửa</button>
     <button type="button" data-op="deleteOrgChartNodeClick" data-arg0="${node.nodeId}" class="text-[11px] px-1.5 py-0.5 bg-red-100 text-red-700 rounded font-bold hover:bg-red-200 ml-1">🗑️ Xoá</button>` : '';
   let html = `<div class="py-1 border-b border-gray-100 flex items-center flex-wrap gap-1">
-    <span>${indent}${icon} <strong>${escapeHtml(label)}</strong>${occupantsHtml}</span>
+    <span>${indent}${icon} <strong>${escapeHtml(label)}</strong>${ocDeptCodeHtml(node)}${occupantsHtml}</span>
     ${actions}
   </div>`;
   const children = nodes.filter(n => n.parentNodeId === node.nodeId).sort((a, b) => (a.displayOrder || 0) - (b.displayOrder || 0));
@@ -1092,7 +1095,7 @@ function openOrgChartAddNodeModal(parentNodeId) {
   document.getElementById('orgChartNodeModalParentInfo').innerText = `Thêm vào: ${parentNode ? ocBuildNodeDisplayName(_ocCurrentVersion.nodes, parentNode) : ''}`;
   document.getElementById('orgChartNodeTypeWrap').classList.remove('hidden');
   document.getElementById('orgChartNodeTypeSelect').value = 'DEPARTMENT';
-  document.getElementById('orgChartNodeNameInput').value = '';
+  document.getElementById('orgChartNodeNameInput').value = ''; ocSetDeptCodeInput(null);
   document.getElementById('orgChartNodeJobTitleInput').value = '';
   document.getElementById('orgChartNodeRequiresDeptCheckbox').checked = true;
   document.getElementById('orgChartNodePosTypeSelect').value = '';
@@ -1125,7 +1128,7 @@ function openOrgChartEditNodeModal(nodeId) {
     ocPopulateJobGradeDatalist();
   } else {
     ocPopulateJobTitleDatalist();
-    document.getElementById('orgChartNodeNameInput').value = node.nodeName || '';
+    document.getElementById('orgChartNodeNameInput').value = node.nodeName || ''; ocSetDeptCodeInput(node);
     document.getElementById('orgChartNodeHeadcountSelfOnlyCheckbox').checked = !!node.headcountSelfOnly;
     ocPopulateNodeDeptRefSelect(node.departmentRef || '');
   }
@@ -1152,6 +1155,7 @@ async function saveOrgChartNodeClick() {
   } else {
     payload.nodeName = document.getElementById('orgChartNodeNameInput').value.trim();
     payload.departmentRef = spellName(document.getElementById('orgChartNodeDeptRefSelect').value, DB.depts, DB.stores) || null;
+    payload.deptCode = document.getElementById('orgChartNodeDeptCodeInput').value.trim().toUpperCase() || null;
     payload.headcountSelfOnly = document.getElementById('orgChartNodeHeadcountSelfOnlyCheckbox').checked;
     if (!payload.nodeName) return alert('⛔ Vui lòng nhập Tên Hiển Thị.');
     if (payload.departmentRef && ![...(DB.depts || []), ...(DB.stores || [])].includes(payload.departmentRef)) {

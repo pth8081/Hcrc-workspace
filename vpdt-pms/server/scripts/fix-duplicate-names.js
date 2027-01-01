@@ -6,12 +6,12 @@
 //   node scripts/fix-duplicate-names.js --confirm                            gộp tất cả theo tên đề xuất
 // Không đổi họ tên, số liệu hay người duyệt. Phòng ban, siêu thị mà hai cách viết đều có phiếu riêng trong cùng một kỳ thì bỏ qua và nêu ra để xử lý tay.
 'use strict';
-const { getAppDataValue } = require('../lib/appData'), { getAllForCollection } = require('../lib/recordStore'), { mergeName, DEPT_FIELD_COLLECTIONS, KEYED_MAPS } = require('../lib/catalogRename'), { keyOf, names } = require('../lib/catalogSpelling');
+const { getAppDataValue } = require('../lib/appData'), { getAllForCollection } = require('../lib/recordStore'), { mergeName, sharedRules, DEPT_FIELD_COLLECTIONS, KEYED_MAPS } = require('../lib/catalogRename'), { keyOf, names } = require('../lib/catalogSpelling');
 const KIND = { dept: 'Phòng ban, siêu thị', title: 'Chức danh' };
 
 async function load() {
-  const keys = ['users', 'employeeProfiles', 'orgChartVersions', 'depts', 'stores', 'jobTitles', 'storeJobTitles', 'positionTypes', ...KEYED_MAPS], app = Object.fromEntries(await Promise.all(keys.map(async k => [k, await getAppDataValue(k)]))), records = {};
-  for (const { collection } of DEPT_FIELD_COLLECTIONS) records[collection] = await getAllForCollection(collection); return { app, records };
+  const keys = ['users', 'employeeProfiles', 'orgChartVersions', 'depts', 'stores', 'jobTitles', 'storeJobTitles', 'positionTypes', ...KEYED_MAPS, ...sharedRules('', '').map(x => x[0])], app = Object.fromEntries(await Promise.all(keys.map(async k => [k, await getAppDataValue(k)]))), records = {};
+  for (const c of new Set([...DEPT_FIELD_COLLECTIONS.map(x => x.collection), 'uniformPeriods'])) records[c] = await getAllForCollection(c); return { app, records };
 }
 // → { dept: Map(tên → số nơi dùng), title: ... } và tên đang có trong danh mục.
 function collect({ app, records }) {
@@ -27,7 +27,7 @@ function plan(data, keep = []) {
   const { use, cat } = collect(data), groups = []; for (const kind of ['dept', 'title']) {
     const by = new Map(); for (const [name, n] of use[kind]) by.set(keyOf(name), [...(by.get(keyOf(name)) || []), { name, used: n, inCatalog: cat[kind].includes(name) }]);
     for (const [key, l] of by) {
-      if (l.length < 2) continue; const asked = keep.find(k => keyOf(k) === key), right = asked || [...l].sort((a, b) => b.inCatalog - a.inCatalog || b.used - a.used || a.name.localeCompare(b.name, 'vi'))[0].name; groups.push({ kind, right, asked: !!asked, names: l, block: kind === 'dept' ? clash(data, l.map(x => x.name)) : [], lost: kind === 'dept' ? KEYED_MAPS.filter(k => l.filter(x => data.app[k] && x.name in data.app[k]).length > 1) : [] });
+      if (l.length < 2) continue; const asked = keep.find(k => keyOf(k) === key), right = asked || [...l].sort((a, b) => b.inCatalog - a.inCatalog || b.used - a.used || a.name.localeCompare(b.name, 'vi'))[0].name; groups.push({ kind, right, asked: !!asked, names: l, block: kind === 'dept' ? clash(data, l.map(x => x.name)) : [], lost: kind === 'dept' ? [...KEYED_MAPS.filter(k => l.filter(x => data.app[k] && x.name in data.app[k]).length > 1), ...new Set(l.filter(x => x.name !== right).flatMap(x => sharedRules(x.name, right).filter(([k, , fix]) => data.app[k] && fix(data.app[k]) !== data.app[k]).map(r => r[1])))] : [] });
     }
   }
   return groups.sort((a, b) => a.kind.localeCompare(b.kind) || a.right.localeCompare(b.right, 'vi'));
@@ -36,6 +36,8 @@ function plan(data, keep = []) {
 function clash({ app, records }, variants) {
   const out = [], inD = names(app.depts).some(n => variants.includes(n)), inS = names(app.stores).some(n => variants.includes(n)); if (inD && inS) out.push('có ở cả danh mục Phòng Ban và Siêu Thị');
   for (const k of ['uniformRegistrations', 'vppRegistrations', 'budgetEntries']) { const at = new Map(); for (const r of records[k] || []) if (r.periodId && variants.includes(r.dept)) at.set(r.periodId, new Set([...(at.get(r.periodId) || []), r.dept])); const n = [...at.values()].filter(s => s.size > 1).length; if (n) out.push(`${n} kỳ có phiếu ở cả hai cách viết (${{ uniformRegistrations: 'đồng phục', vppRegistrations: 'văn phòng phẩm', budgetEntries: 'ngân sách' }[k]})`); }
+  const twice = (l) => new Set((l || []).filter(x => variants.includes(x?.dept)).map(x => x.dept)).size > 1, split = (records.uniformPeriods || []).filter(p => twice(p.allocations)).length; if (split) out.push(`${split} kỳ đồng phục đã phân bổ cho cả hai cách viết`);
+  const goods = new Map(); for (const t of records.shelfStockThresholds || []) if (variants.includes(t.dept)) { const k = [t.maHang, t.maVach, t.category].map(x => x || '').join('|'); goods.set(k, new Set([...(goods.get(k) || []), t.dept])); } const same = [...goods.values()].filter(s => s.size > 1).length; if (same) out.push(`${same} mặt hàng có ngưỡng tồn ở cả hai cách viết`);
   return out;
 }
 // Vị trí giống hệt nhau trong cùng một phòng của cây đang áp dụng (sau khi quy tên): cần gộp tay ở Cơ Cấu Tổ Chức.
@@ -46,6 +48,7 @@ function twins({ app }) {
 }
 
 async function main(argv = process.argv.slice(2), log = console.log) {
+  for (const f of ['--giu', '--chi']) argv.forEach((a, i) => { if (a === f && (!String(argv[i + 1] || '').trim() || String(argv[i + 1]).startsWith('--'))) throw new Error(`${f} phải kèm một tên đặt trong dấu ngoặc kép`); });
   const all = (flag) => argv.flatMap((a, i) => (a === flag && argv[i + 1] ? [String(argv[i + 1]).trim()] : [])), confirm = argv.includes('--confirm'), keep = all('--giu'), only = all('--chi'), data = await load(), known = collect(data).use;
   const bad = [...keep, ...only].filter(k => !['dept', 'title'].some(x => [...known[x].keys()].some(n => keyOf(n) === keyOf(k)))); if (bad.length) throw new Error(`Không tìm thấy tên nào giống: ${bad.map(b => `"${b}"`).join(', ')}`);
   const groups = plan(data, keep), want = (g) => !only.length || only.some(o => keyOf(o) === keyOf(g.right)), same = twins(data); if (!groups.length) log('✅ Không có phòng ban, siêu thị, chức danh nào bị viết nhiều cách.'); else log(`Có ${groups.length} tên bị viết nhiều cách:`);

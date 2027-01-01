@@ -15847,6 +15847,7 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **2. Họ và Tên**
 
+- Tài khoản có ô Họ và Tên chỉ ghi mã nhân viên (ví dụ BL3879) được coi là chưa có họ tên. Hệ thống lấy họ tên từ Onboarding hoặc hồ sơ điền vào tài khoản, và sửa luôn các quy trình Offboarding đã lập đang hiện mã. Không tìm được thì liệt kê ở **🔗 Hồ Sơ Chưa Liên Kết** để Nhân Sự nhập.
 - Hồ sơ chưa có tài khoản lấy tên từ quy trình Onboarding, không có thì lấy ô **Họ và Tên** mới trong hồ sơ (tạo tay, sửa, nhập Excel). Liên kết rồi thì theo tên của tài khoản.
 
 **3. Phòng ban, siêu thị, chức danh: một cách viết**
@@ -15856,7 +15857,8 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **4. Mã bộ phận trong hồ sơ**
 
-- Là **viết tắt** của phòng ban, không còn mã PHxxxx tự sinh. Sửa ở Hệ Thống → Quản Lý Danh Mục → Phòng Ban. Siêu thị chưa đặt viết tắt thì dùng Mã Điểm.
+- Lấy ở **Cơ Cấu Tổ Chức**, không còn mã PHxxxx. Nhân Sự sửa phòng ban trên cây, nhập ô **Mã Bộ Phận** (hoặc cột Mã Bộ Phận khi nhập Excel), rồi áp dụng phiên bản. Hai bộ phận không dùng chung một mã.
+- Để trống thì hệ thống tự đặt: viết tắt đã khai trong danh mục Phòng Ban, rồi Mã Điểm của siêu thị, rồi chữ cái đầu của tên. Trùng thì thêm số. Trên cây, mã tự đặt có ghi "(tự đặt)".
 - Khối/Ban và quản lý trực tiếp lấy từ tài khoản, sửa ở Hệ Thống → Người Dùng. Lý do và ngày nghỉ việc lấy từ Offboarding.
 
 - **Triển khai**: copy code, `pm2 restart`. Không chạy SQL, không sửa `.env`. Nên chạy script ở mục 3 (chỉ liệt kê) để xem tên trùng.

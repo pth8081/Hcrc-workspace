@@ -4582,7 +4582,7 @@ const CREATE_MODULE_CONFIGS = {
           throw new CreateError(403, 'Không thể tự tạo quy trình Offboarding cho chính mình');
         }
         payload.employeeUsername = employee.username;
-        payload.fullName = employee.name || '';
+        { const { personName, resolveProfileDisplayName } = require('./employeeProfile'), own = (appData?.employeeProfiles || []).find(p => p.username === employee.username); payload.fullName = personName(employee.name, employee.username, own?.employeeCode) || (own && resolveProfileDisplayName(own, appData.users, collection)) || employee.name || ''; } // tài khoản họ tên chỉ là mã thì lấy tên ở hồ sơ
         payload.employeeDept = employee.dept || '';
         payload.employeeJobTitle = employee.jobTitle || '';
         payload.email = employee.email || '';

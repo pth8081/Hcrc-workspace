@@ -113,7 +113,8 @@ router.get('/versions/:id', async (req, res) => {
     const list = (await getAppDataValue('orgChartVersions')) || [];
     const version = orgChart.findVersion(list, Number(req.params.id));
     if (!version) return res.status(404).json({ error: 'Không tìm thấy phiên bản' });
-    res.json({ version });
+    const [deptAbbrs, storeExternalCodes] = await Promise.all([getAppDataValue('deptAbbrs'), getAppDataValue('storeExternalCodes')]);
+    res.json({ version, deptCodes: Object.fromEntries(orgChart.deptCodesOf(version, { deptAbbrs, storeExternalCodes })) });
   } catch (err) { sendCatchError(res, err, 'GET /api/org-chart/versions/:id'); }
 });
 

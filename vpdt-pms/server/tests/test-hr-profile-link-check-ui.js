@@ -67,10 +67,10 @@ async function main() {
   const shot = async (name) => { if (OUT) await page.screenshot({ path: `${OUT}/${name}.png` }); };
   const HR = { username: 'hr1', name: 'Nhân Sự Một', dept: 'Phòng Nhân Sự', perms: { hrProfileManage: true, hrContractManage: true }, active: true };
   const U = (username, name, dept, jobTitle) => ({ username, name, dept, jobTitle, perms: {}, active: true });
-  const users = [HR, U('bl901', 'Nhân viên mẫu A', 'Phòng Công nghệ thông tin', 'Nhân viên'), U('bl902', 'Nhân viên mẫu B', 'Siêu thị Mẫu 1', 'Nhân viên bán hàng'), U('BL 902', 'Nhân viên mẫu C', 'Siêu thị Mẫu 1', 'Nhân viên bán hàng')];
+  const users = [HR, U('bl901', 'Nhân viên mẫu A', 'Phòng Công nghệ thông tin', 'Nhân viên'), U('bl902', 'Nhân viên mẫu B', 'Siêu thị Mẫu 1', 'Nhân viên bán hàng'), U('BL904', 'BL904', 'Siêu thị Mẫu 1', 'Nhân viên bán hàng'), U('BL 902', 'Nhân viên mẫu C', 'Siêu thị Mẫu 1', 'Nhân viên bán hàng')];
   try {
     const lib = require('../lib/employeeProfile'), P = (code, o) => Object.assign(lib.defaultProfile(code), { status: 'ACTIVE' }, o);
-    const profiles = [P('BL901', { dept: 'Phòng Công nghệ thông tin' }), P('BL902', { dept: 'Siêu thị Mẫu 1' }), P('BL903', { fullName: 'Nhân viên mẫu D', dept: 'Siêu thị Mẫu 1' })];
+    const profiles = [P('BL901', { dept: 'Phòng Công nghệ thông tin' }), P('BL902', { dept: 'Siêu thị Mẫu 1' }), P('BL904', { username: 'BL904', dept: 'Siêu thị Mẫu 1' }), P('BL903', { fullName: 'Nhân viên mẫu D', dept: 'Siêu thị Mẫu 1' })];
     const depts = ['Phòng Nhân Sự', 'Phòng Công nghệ thông tin'], deptAbbrs = { 'Phòng Công nghệ thông tin': 'CNTT' };
     ep = await startEmployeeProfileServer(users, profiles, [], { depts, stores: ['Siêu thị Mẫu 1'], deptAbbrs, storeExternalCodes: { 'Siêu thị Mẫu 1': '001' }, jobTitles: ['Nhân viên'], storeJobTitles: ['Nhân viên bán hàng'], legalEntities: [] });
     for (const u of users) { const i = h.state.users.findIndex(x => x.username === u.username); if (i >= 0) h.state.users[i] = u; else h.state.users.push(u); }
@@ -91,6 +91,7 @@ async function main() {
     await page.click('#hrpfLinkCheckBtn'); await page.waitForFunction(() => !document.getElementById('hrpfLinkBody').innerText.includes('Đang kiểm tra'));
     let t = await page.evaluate(() => document.getElementById('hrpfLinkBody').innerText);
     check('Bảng kiểm: BL901 khớp, BL902 giữ lại vì hai tài khoản trùng mã', t.includes('BL901') && t.includes('Khớp, sẽ tự liên kết') && t.includes('BL902'), t);
+    check('Tài khoản họ tên chỉ là mã được liệt kê để nhập họ tên', /BL904[\s\S]*chưa có họ tên/.test(t), t);
     await shot('2-ho-so-chua-lien-ket-danh-sach');
     await page.click('#hrpfLinkRun'); await page.waitForFunction(() => document.getElementById('hrpfLinkBody').innerText.includes('Đã liên kết'), null, { timeout: 8000 });
     const by = (c) => ep.APP_DATA.employeeProfiles.find(p => p.employeeCode === c);
@@ -106,6 +107,23 @@ async function main() {
 
     alerts.length = 0; const dup = await page.evaluate(() => { DB.jobTitles = ['Nhân viên bán hàng']; const said = [], old = window.alert; window.alert = (m) => said.push(String(m)); const r = [catalogNameTaken('nhân  viên Bán Hàng', DB.jobTitles, 'Chức danh'), spellName('  Nhân   viên  kho '), said.join()]; window.alert = old; return r; });
     check('Thêm chức danh chỉ khác chữ hoa, dấu cách thì bị báo trùng', dup[0] && dup[1] === 'Nhân viên kho' && /bán hàng/i.test(dup[2]), dup);
+    // Người đã nghỉ việc, tài khoản chỉ có mã (BL3855): sửa được họ tên ngay trong hồ sơ, tài khoản đổi theo
+    by('BL904').status = 'INACTIVE'; await page.evaluate(() => openHrpfDetailModal('BL904', false)); await page.waitForTimeout(400); const hasBox = await page.evaluate(() => !!document.getElementById('hrpfF_fullName')); check('Hồ sơ đã nghỉ việc, tài khoản chỉ có mã: có ô Họ và Tên để sửa', hasBox);
+    if (hasBox) { await page.fill('#hrpfF_fullName', 'Trần Mẫu E'); await page.click('[data-op="saveHrpfManageProfile"]'); await page.waitForTimeout(500); } const acc = ep.APP_DATA.users.find(u => u.username === 'BL904'); check('Lưu xong tài khoản nhận họ tên', acc.name === 'Trần Mẫu E', acc.name); await shot('6-sua-ho-ten-nguoi-nghi-viec');
+    await page.evaluate(() => { DB.users.find(u => u.username === 'BL904').name = 'BL904'; document.getElementById('hrpfDetailModal').classList.add('hidden'); });
+    // Danh sách Offboarding: quy trình lập khi tài khoản chỉ có mã
+    await page.evaluate(() => { switchTab('hrLifecycle'); }); await page.waitForFunction(() => typeof hrpLeaverLabel === 'function', null, { timeout: 8000 });
+    const labels = await page.evaluate(() => { const p = { processType: 'OFFBOARDING', fullName: 'BL904', employeeUsername: 'BL904' }, a = hrpLeaverLabel(p); DB.users.find(u => u.username === 'BL904').name = 'Trần Mẫu E'; return [a, hrpLeaverLabel(p), hrpLeaverLabel({ fullName: 'Tên Cũ', employeeUsername: 'bl1' })].join('|'); });
+    check('Offboarding: không hiện "BL904 (BL904)"; sửa họ tên tài khoản là danh sách hiện theo', labels === 'BL904 (chưa có họ tên)|Trần Mẫu E (BL904)|Tên Cũ (bl1)', labels);
+    // Cơ Cấu Tổ Chức: ô Mã Bộ Phận
+    await page.evaluate(() => { currentUser.perms.orgChartManage = true; switchTab('orgChart'); }); await page.waitForFunction(() => typeof openOrgChartEditNodeModal === 'function' && document.getElementById('orgChartTreeContainer'), null, { timeout: 8000 }); await page.waitForTimeout(500);
+    const oc = await page.evaluate(() => {
+      const D = (nodeId, nodeName, o = {}) => ({ nodeId, parentNodeId: 1, nodeType: 'DEPARTMENT', nodeName, departmentRef: null, displayOrder: nodeId, ...o }); _ocCurrentVersion = { id: 7, status: 'DRAFT', versionName: 'Nháp', nodes: [{ nodeId: 1, parentNodeId: null, nodeType: 'COMPANY', nodeName: 'Công Ty' }, D(2, 'Phòng Công nghệ thông tin', { deptCode: 'CNTT' }), D(3, 'Phòng Kế toán'), D(4, 'Siêu thị Mẫu 1')] }; _ocDeptCodes = { 2: { code: 'CNTT', auto: false }, 3: { code: 'KT', auto: true }, 4: { code: '001', auto: true } };
+      renderOrgChartTree(); const tree = document.getElementById('orgChartTreeContainer').innerText; openOrgChartEditNodeModal(3); return { tree, holder: document.getElementById('orgChartNodeDeptCodeInput').placeholder };
+    });
+    check('Cây hiện mã bộ phận, ghi rõ mã tự đặt; ô nhập gợi ý mã đang tự đặt', oc.tree.includes('CNTT') && oc.tree.includes('KT (tự đặt)') && oc.holder === 'Đang tự đặt: KT', oc); await shot('5-co-cau-to-chuc-ma-bo-phan');
+    const sentBody = await page.evaluate(async () => { const old = orgChartApiCall; let got = null; orgChartApiCall = async (m, u, b) => { if (m === 'PATCH') { got = b; throw new Error('dừng ở đây'); } return old(m, u, b); }; const al = window.alert; window.alert = () => {}; document.getElementById('orgChartNodeDeptCodeInput').value = 'ktoan'; await saveOrgChartNodeClick(); orgChartApiCall = old; window.alert = al; return got; });
+    check('Lưu gửi mã viết hoa', sentBody?.deptCode === 'KTOAN', sentBody);
     check('Không có lỗi JS', !errors.length, errors);
   } finally { if (ep) ep.server.close(); await stop(); }
   console.log(failed ? `\n${failed} FAILED` : `\nAll ${n} passed`); process.exit(failed ? 1 : 0);

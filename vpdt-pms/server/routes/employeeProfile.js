@@ -360,7 +360,7 @@ router.get('/', async (req, res) => {
 // hrpfCanManageOnboarding() (module-hrprofile.js).
 // Hồ sơ chưa liên kết tài khoản (v33.98): danh sách kèm lý do, và nút liên kết ngay những hồ sơ khớp chắc chắn (lib/profileLink.js).
 router.get('/link-check', async (req, res) => {
-  try { if (!employeeProfile.canEditProfiles(req.freshUser)) return res.status(403).json({ error: 'Chỉ Nhân Sự được xem danh sách này' }); const link = require('../lib/profileLink'); res.json(link.plan(await link.load())); } catch (err) { sendCatchError(res, err, 'GET /api/hr-profile/link-check'); }
+  try { if (!employeeProfile.canEditProfiles(req.freshUser)) return res.status(403).json({ error: 'Chỉ Nhân Sự được xem danh sách này' }); const link = require('../lib/profileLink'); res.json(link.review(await link.load(), req.freshUser.username)); } catch (err) { sendCatchError(res, err, 'GET /api/hr-profile/link-check'); }
 });
 router.post('/link-check', async (req, res) => {
   try { if (!employeeProfile.canEditProfiles(req.freshUser)) return res.status(403).json({ error: 'Chỉ Nhân Sự được liên kết hồ sơ' }); res.json(await require('../lib/profileLink').run(req.freshUser)); } catch (err) { sendCatchError(res, err, 'POST /api/hr-profile/link-check'); }
@@ -1267,6 +1267,8 @@ router.patch('/by-code/:employeeCode', requireHrPin, async (req, res) => {
       updated = profile;
       return list;
     });
+    // Tài khoản đang chỉ có mã thì nhận họ tên vừa nhập, quy trình Offboarding đã lập cũng đổi theo (v33.98).
+    if (req.body?.fullName && employeeProfile.canEditProfiles(req.freshUser)) await require('../lib/profileLink').fillNames().catch(err => console.error('⛔ Điền họ tên cho tài khoản:', err.message));
     if (syncSecondaryPositions) {
       await withLockedAppDataValue('users', (list) => (list || []).map(u =>
         u.username === syncSecondaryPositions.username

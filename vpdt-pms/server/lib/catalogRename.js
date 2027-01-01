@@ -1111,15 +1111,25 @@ async function renameCatalogEntry(catalogKey, oldValue, newValue, onWarning = ()
 }
 
 // ----- Gộp hai cách viết của cùng một tên (v33.98, scripts/fix-duplicate-names.js) -----
-const KEYED_MAPS = [...DEPT_WORKFLOW_MAP_KEYS, ...DEPT_KEYED_APPDATA_MAP_KEYS, 'deptAbbrs', 'deptCodeMap'];
+const KEYED_MAPS = [...DEPT_WORKFLOW_MAP_KEYS, ...DEPT_KEYED_APPDATA_MAP_KEYS, 'deptAbbrs', 'deptCodeMap', 'rosterAutoConfig', 'rosterAutoDrafts'];
 // Cấu hình khai riêng cho cả hai cách viết: giữ bản của tên đúng, bỏ bản kia. → tên các cấu hình đã bỏ.
 async function dropShadowed(from, to) {
   const out = [], cut = (m) => { const { [from]: gone, ...rest } = m; return rest; }, both = (m) => !!m && typeof m === 'object' && from in m && to in m;
   for (const k of KEYED_MAPS) if (both(await getAppDataValue(k))) { await withLockedAppDataValue(k, (m) => (both(m) ? cut(m) : m)); out.push(k); }
   for (const k of NESTED_DEPT_WORKFLOW_MAP_KEYS) if (Object.values((await getAppDataValue(k)) || {}).some(both)) { await withLockedAppDataValue(k, (o) => Object.fromEntries(Object.entries(o || {}).map(([t, m]) => [t, both(m) ? cut(m) : m]))); out.push(k); }
+  // Quy trình duyệt, KPI, ca: mỗi đơn vị chỉ nằm trong một dòng. Cả hai cách viết đều có dòng riêng thì giữ dòng của tên đúng, rút tên kia khỏi dòng của nó.
+  for (const [k, label, fix] of sharedRules(from, to)) { const cur = await getAppDataValue(k); if (!cur || fix(cur) === cur) continue; await withLockedAppDataValue(k, fix); out.push(label); }
   // Kỳ văn phòng phẩm: số người của hai cách viết là của cùng một đơn vị nên cộng lại.
   await renameFieldValueInCollection('vppPeriods', (x) => { const h = both(x.deptHeadcounts), b = both(x.deptBudgetRates); return !h && !b ? x : { ...x, ...(h ? { deptHeadcounts: { ...cut(x.deptHeadcounts), [to]: (Number(x.deptHeadcounts[to]) || 0) + (Number(x.deptHeadcounts[from]) || 0) } } : {}), ...(b ? { deptBudgetRates: cut(x.deptBudgetRates) } : {}) }; });
   return out;
+}
+// → [[khoá AppData, tên hiện cho người chạy, hàm sửa]]; hàm sửa trả lại đúng đối tượng cũ nếu không có gì phải bỏ.
+function sharedRules(from, to) {
+  const list = (v) => (Array.isArray(v) ? v : []), yieldRows = (rows, clash = () => true) => { const mine = list(rows).filter(r => r?.depts?.includes(to)), hit = (r) => r?.depts?.includes(from) && !r.depts.includes(to) && mine.some(m => clash(m, r)); return list(rows).some(hit) ? rows.map(r => (hit(r) ? { ...r, depts: r.depts.filter(d => d !== from) } : r)).filter(r => r.depts.length) : rows; };
+  const each = (...keys) => (c) => { let next = c; for (const k of keys) { const rows = yieldRows(c?.[k]); if (rows !== c?.[k]) next = { ...next, [k]: rows }; } return next; }, flow = each('deptRules', 'longRules'), during = (a, b) => (a.from || '') <= (b.to || '9999') && (b.from || '') <= (a.to || '9999');
+  const care = (c) => { const ev = c?.evaluators, both = ev && from in ev && to in ev, dup = (p) => list(p?.stores).some(s => s.store === from && p.stores.some(t => t.store === to && during(s, t))), people = list(c?.people).some(dup); if (!both && !people) return c; const { [from]: gone, ...kept } = ev || {}; return { ...c, ...(both ? { evaluators: kept } : {}), ...(people ? { people: c.people.map(p => (dup(p) ? { ...p, stores: p.stores.filter(s => s.store !== from || !p.stores.some(t => t.store === to && during(s, t))) } : p)) } : {}) }; };
+  const periods = (l) => { const next = list(l).map(p => { const f = p?.flow && flow(p.flow); return f && f !== p.flow ? { ...p, flow: f } : p; }); return next.some((p, i) => p !== l[i]) ? next : l; };
+  return [[require('./attendanceFlow').CONFIG_KEY, 'Quy Trình Duyệt Công & Phép', flow], [require('./kpiFlow').CONFIG_KEY, 'người đánh giá KPI', flow], [require('./kpiPeriod').CONFIG_KEY, 'người đánh giá KPI của từng kỳ', periods], [require('./kpiSummary').CONFIG_KEY, 'người xác nhận bảng tổng hợp KPI', each('rules')], [require('./kpiStoreCare').CONFIG_KEY, 'siêu thị phụ trách, người đánh giá thay', care], [require('./hoShifts').CONFIG_KEY, 'gán ca văn phòng', (c) => { const rows = yieldRows(c?.assignments, during); return rows === c?.assignments ? c : { ...c, assignments: rows }; }]];
 }
 const dropName = (list, from, to) => { const has = spell.names(list).includes(to); return (list || []).flatMap(x => (spell.labelOf(x) !== from ? [x] : has ? [] : [typeof x === 'string' ? to : { ...x, ...(x.label !== undefined ? { label: to } : { name: to }) }])); };
 // kind: 'dept' phòng ban, siêu thị, địa điểm | 'title' chức danh. → { warnings, dropped }
@@ -1813,7 +1823,7 @@ async function cascadeEmployeeCodeRename(oldCode, newCode) {
 // không đi qua CATALOG_HANDLERS/renameCatalogEntry() ở trên được (route riêng tự cập nhật mảng lồng
 // trong positionTypes[].locations/jobTitles, chỉ cần chạy PHẦN CASCADE ở đây).
 module.exports = {
-  mergeName, DEPT_FIELD_COLLECTIONS, KEYED_MAPS,
+  mergeName, sharedRules, DEPT_FIELD_COLLECTIONS, KEYED_MAPS,
   renameUniformPeriodAllocations, renameUniformRegPeriodDepts,
   renameCatalogEntry, cascadeMeetingRoomRename, diffMeetingRoomRenames, cascadeStoreRename, cascadeCustomPosTypeJobTitleRename,
   cascadeNganhHangCodeRename, diffNganhHangCatalogRenames,

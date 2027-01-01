@@ -2738,6 +2738,7 @@ router.post('/:key', async (req, res) => {
     // ADMIN_SENSITIVE_KEYS/khối chặn ở đầu file) nên client không giữ bản cache nào để lệch version.
     if (key === 'users') {
       const { renamed, deletedUsernames } = diffUserRenamesAndDeletions(oldUsersForProfileCascade, value);
+      const hrProcessesForNames = await getAllForCollectionCached('hrProcesses'); // họ tên của hồ sơ chưa có tài khoản nằm ở Onboarding
       const adopt = []; // dữ liệu công, phép, KPI nhập trước khi tài khoản có hồ sơ (lib/workIdentity.js)
       await withLockedAppDataValue('employeeProfiles', (profiles) => {
         const arr = profiles || [], before = new Set(arr.filter(p => p.username).map(p => p.employeeCode));
@@ -2746,7 +2747,7 @@ router.post('/:key', async (req, res) => {
         // lượt lưu này (autoLinkUnlinkedProfiles() cần thấy đúng field username đã gỡ, không phải giá
         // trị cũ còn sót, để không coi nhầm hồ sơ đó là "đã liên kết" rồi bỏ qua).
         cascadeUsernameChangesToProfiles(arr, renamed, deletedUsernames, req.user.username);
-        autoLinkUnlinkedProfiles(arr, value, req.user.username);
+        autoLinkUnlinkedProfiles(arr, value, req.user.username, hrProcessesForNames);
         for (const p of arr) if (p.username && !before.has(p.employeeCode)) adopt.push(...pairsFor(p.username, p.employeeCode));
         const own = new Map(withAccounts([...arr], value).filter(p => p.username).map(p => [p.username, p.employeeCode]));
         for (const { oldValue, newValue } of renamed) if (own.has(newValue)) for (const from of new Set([accountCode(oldValue), taggedCode(oldValue)])) if (from !== own.get(newValue)) adopt.push({ from, to: own.get(newValue) });

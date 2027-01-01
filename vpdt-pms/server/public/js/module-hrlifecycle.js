@@ -561,6 +561,8 @@ function resetHrpOnboardingForm() {
   renderHrpCreateTaskAssignments('ONBOARDING');
 }
 
+// Người nghỉ việc: quy trình lập khi tài khoản chưa có họ tên (chỉ ghi mã) thì lấy họ tên hiện tại của tài khoản.
+function hrpLeaverLabel(p) { const name = personName(p.fullName, p.employeeUsername, p.employeeCode) || personName((DB.users || []).find(u => u.username === p.employeeUsername)?.name, p.employeeUsername, p.employeeCode); return name ? `${name} (${p.employeeUsername})` : `${p.employeeUsername} (chưa có họ tên)`; }
 async function submitHrpOffboarding(e) {
   e.preventDefault();
   const employeeUsername = document.getElementById('hrpOffbEmployeeUsername').value;
@@ -888,7 +890,7 @@ function renderHrProcessList() {
         </tr></thead>
         <tbody>
           ${visible.map(p => {
-            const employeeLabel = p.processType === 'ONBOARDING' ? `${p.fullName} (${p.employeeCode})` : `${p.fullName} (${p.employeeUsername})`;
+            const employeeLabel = p.processType === 'ONBOARDING' ? `${p.fullName} (${p.employeeCode})` : hrpLeaverLabel(p);
             // employeeCodeReleased (LỖI ĐÃ VÁ 12/2026 — xem cleanupDraftProfileOnOnboardingClosed() ở
             // routes/records.js): quy trình ONBOARDING này đã bị Hủy VÀ Mã Nhân Viên của nó đã được giải
             // phóng, có thể đang gắn với 1 hồ sơ MỚI khác trong danh sách — cảnh báo rõ để không nhầm là
@@ -949,7 +951,7 @@ async function openHrProfileFromProcess(employeeCode) {
 }
 
 function renderHrProcessDetailBody(item) {
-  const employeeLabel = item.processType === 'ONBOARDING' ? `${item.fullName} (${item.employeeCode})` : `${item.fullName} (${item.employeeUsername})`;
+  const employeeLabel = item.processType === 'ONBOARDING' ? `${item.fullName} (${item.employeeCode})` : hrpLeaverLabel(item);
   const stages = item.processType === 'ONBOARDING'
     ? ['PRE_BOARDING', 'FIRST_DAY', 'TRAINING', 'PROBATION_REVIEW']
     : ['NOTICE', 'HANDOVER', 'ASSET_REVOKE', 'SETTLEMENT', 'EXIT_INTERVIEW'];
@@ -1072,7 +1074,7 @@ function renderHrProcessDetailBody(item) {
   document.getElementById('hrpDetailBody').innerHTML = `
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div>
-        <div class="font-bold text-base">${escapeHtml(employeeLabel)}${releasedBadgeDetail}</div>
+        <div class="font-bold text-base">${escapeHtml(employeeLabel)}${releasedBadgeDetail}</div>${employeeLabel.endsWith('(chưa có họ tên)') ? '<div class="text-xs text-amber-700 font-semibold">Nhập họ tên ở Nhân Sự → Hồ Sơ Nhân Sự → Sửa → ô Họ và Tên.</div>' : ''}
         <div class="text-xs text-gray-500">${escapeHtml(item.employeeDept || '')}${item.employeeJobTitle ? ' — ' + escapeHtml(item.employeeJobTitle) : ''} — ${item.processType === 'ONBOARDING' ? '🆕 Onboarding' : '🚪 Offboarding'}</div>
       </div>
       <div class="flex items-center gap-2">
@@ -1554,7 +1556,7 @@ function renderHrMyTasksList() {
     return;
   }
   container.innerHTML = rows.map(({ p, t }) => {
-    const employeeLabel = p.processType === 'ONBOARDING' ? `${p.fullName} (${p.employeeCode})` : `${p.fullName} (${p.employeeUsername})`;
+    const employeeLabel = p.processType === 'ONBOARDING' ? `${p.fullName} (${p.employeeCode})` : hrpLeaverLabel(p);
     const overdue = t.dueDate < today;
     return `
       <div class="bg-white rounded border p-3 ${overdue ? 'border-red-300' : ''}">

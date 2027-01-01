@@ -255,11 +255,13 @@ function generateEmployeeCode(list) {
   return code;
 }
 
-// Mã bộ phận (v33.98): viết tắt của phòng ban ở Quản Lý Danh Mục → Phòng Ban, chưa đặt thì lấy chữ cái đầu của tên như khi sinh mã tài liệu.
-// Siêu thị chưa đặt viết tắt thì dùng Mã Điểm. Tính tại chỗ, không lưu (trước đây sinh PH0001, PH0002... không mang nghĩa gì).
+// Mã bộ phận (v33.98): lấy ở Cơ Cấu Tổ Chức đang áp dụng (lib/orgChart.js deptCodesOf), phòng chưa có trên cây thì tự đặt theo cùng quy tắc.
+// Tính tại chỗ, không lưu (trước đây sinh PH0001, PH0002... không mang nghĩa gì).
+const deptCodeMemo = new WeakMap();
 function deptCodeOf(dept, appData) {
-  if (!dept) return null; const key = require('./catalogSpelling').keyOf, at = (map) => { const m = map || {}; return m[dept] || m[Object.keys(m).find(k => key(k) === key(dept))]; };
-  return at(appData?.deptAbbrs) || at(appData?.storeExternalCodes) || require('./recordCodeGen').getDeptAbbr({}, dept) || null;
+  if (!dept) return null; const orgChart = require('./orgChart'), { keyOf } = require('./catalogSpelling'); const v = orgChart.getAppliedVersion(appData?.orgChartVersions || []), kept = appData && deptCodeMemo.get(appData); let map = kept?.v === v ? kept.map : null;
+  if (!map) { const codes = orgChart.deptCodesOf(v, appData); map = new Map(); for (const field of ['departmentRef', 'nodeName']) for (const n of v?.nodes || []) { const k = codes.has(n.nodeId) && n[field] && keyOf(n[field]); if (k && !map.has(k)) map.set(k, codes.get(n.nodeId).code); } if (appData) deptCodeMemo.set(appData, { v, map }); }
+  return map.get(keyOf(dept)) || orgChart.autoDeptCode(dept, appData) || null;
 }
 
 // LỖI ĐÃ VÁ (đợt rà soát chuyên sâu 10/2026, mức Thấp): employeeCode đa số tự sinh in hoa (generateEmployeeCode(),
@@ -303,14 +305,13 @@ function findAutoLinkableAccount(employeeCode, existingUsers, existingProfiles) 
 // 1 luật khớp: username === Mã NV, tài khoản đang hoạt động, hồ sơ/tài khoản chưa bị chiếm bởi bên khác)
 // — không viết lại rule khớp lần thứ 3. Sửa TRỰC TIẾP từng profile trong mảng truyền vào (gọi trong
 // withLockedAppDataValue('employeeProfiles', ...) ở nơi gọi), trả về số hồ sơ vừa được liên kết.
-function autoLinkUnlinkedProfiles(profiles, users, actorUsername) {
-  const arr = profiles || [];
+// v33.98: chỉ liên kết những hồ sơ khớp chắc chắn theo lib/profileLink.js (cùng luật với lượt quét hằng ngày): hồ sơ đã nghỉ việc, khác họ tên, khác chức vụ thì để Nhân Sự xem.
+function autoLinkUnlinkedProfiles(profiles, users, actorUsername, hrProcesses) {
+  const arr = profiles || [], sure = new Map(require('./profileLink').plan({ employeeProfiles: arr, users, hrProcesses }, actorUsername).link.map(x => [x.code, x.username]));
   let linkedCount = 0;
   for (const profile of arr) {
-    if (profile.username) continue;
-    const matchUsername = findAutoLinkableAccount(profile.employeeCode, users, arr);
+    const matchUsername = profile && !profile.username ? sure.get(profile.employeeCode) : null;
     if (!matchUsername) continue;
-    if (matchUsername === actorUsername) { try { assertOwnLinkKeepsPosition(profile, (users || []).find(u => u.username === matchUsername), actorUsername); } catch (e) { continue; } } // để người khác trong Nhân Sự liên kết
     profile.username = matchUsername;
     profile.updatedAt = nowVN();
     profile.updatedBy = actorUsername || 'system';
@@ -884,6 +885,7 @@ function updateProfileFromImport(list, employeeCode, payload, actorUsername, act
   // options (10/2026, mẫu Excel 90 trường) — CALLER (routes/employeeProfile.js) truyền đúng danh mục
   // THẬT (employmentTypes/workSchedules/legalEntities/specialLaborStatuses/currentWorkStatusDetails/
   // nationalIdIssuePlaces) để applyProfileEdit() đối chiếu enum ĐÚNG, không rơi về fallback Set cứng.
+  if (payload && !payload.fullName) { const { fullName, ...rest } = payload; payload = rest; } // mẫu cũ không có cột Họ Và Tên, hoặc để trống: giữ họ tên đang có
   applyProfileEdit(profile, payload, [...SELF_EDITABLE_FIELDS, ...HR_ONLY_EDITABLE_FIELDS], actorUsername, actorName, options || {});
   return profile;
 }
@@ -1270,14 +1272,14 @@ function clearPositionAssignmentForce(profile, actorUsername, actorName, reason)
 // (module-hrprofile.js), dùng cho các route/module KHÁC cần hiển thị "Tên (Mã NV)" mà không tải cả object
 // profile đầy đủ (VD picker chọn nhân viên ở module Hợp Đồng Lao Động).
 function resolveProfileDisplayName(profile, users, hrProcesses) {
-  if (profile.username) {
-    const u = (users || []).find(x => x.username === profile.username);
-    if (u?.name) return u.name; // tài khoản để trống họ tên thì lấy tên ở Onboarding hoặc trên hồ sơ
-  }
-  if (profile.leftIdentity?.name) return profile.leftIdentity.name; // tài khoản đã chuyển sang mã khác khi tái tuyển
+  const u = profile.username ? (users || []).find(x => x.username === profile.username) : null, real = (n) => personName(n, profile.employeeCode, profile.username);
+  if (real(u?.name)) return u.name; // tài khoản để trống họ tên, hoặc họ tên chỉ là mã, thì lấy tên ở Onboarding hoặc trên hồ sơ
+  if (real(profile.leftIdentity?.name)) return profile.leftIdentity.name; // tài khoản đã chuyển sang mã khác khi tái tuyển
   const proc = (hrProcesses || []).find(p => p.id === profile.processId);
-  return proc?.fullName || profile.fullName || '';
+  return real(proc?.fullName) || real(profile.fullName) || u?.name || '';
 }
+// Họ tên thật, hoặc rỗng nếu ô họ tên chỉ chứa mã nhân viên, tên đăng nhập (tài khoản "BL3879" có họ tên "BL3879").
+function personName(name, ...codes) { const key = (v) => String(v || '').replace(/\s+/g, '').toLowerCase(), n = String(name || '').trim(); return n && !codes.some(c => c && key(c) === key(n)) ? n : ''; }
 
 // Trả về đúng bản hồ sơ theo vai trò người xem — KHÔNG bao giờ trả nguyên object gốc cho vai trò
 // "quản lý trực tiếp xem giới hạn" (xem SENSITIVE_FIELDS ở trên). managerVisibleFields: mảng field
@@ -2276,6 +2278,7 @@ function computeHrDashboardSummary(profiles, contracts, hrProcesses, storeTypes,
 }
 
 module.exports = {
+  personName,
   assertNotOwnPosition, assertOwnLinkKeepsPosition, OWN_POSITION_ERROR,
   STATUSES, GENDERS, EMPLOYMENT_TYPES, WORK_SCHEDULES, MARITAL_STATUSES, SENSITIVE_FIELDS, SENSITIVE_FIELD_LABELS, SELF_EDITABLE_FIELDS, HR_ONLY_EDITABLE_FIELDS, PROFILE_FIELD_LABELS,
   ONBOARDING_QUEUE_EDITABLE_FIELDS, ONBOARDING_QUEUE_EDITABLE_FIELDS_PROCESS_MANAGER, redactFieldsForOnboardingQueueActor,
