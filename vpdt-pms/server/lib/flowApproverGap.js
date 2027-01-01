@@ -8,6 +8,8 @@ const { insertSystemLog } = require('./systemLogStore');
 const flow = require('./attendanceFlow');
 const kpiFlow = require('./kpiFlow');
 const period = require('./kpiPeriod');
+const care = require('./kpiStoreCare');
+const { rangeOf } = require('./kpiEvents');
 
 const STATE_KEY = 'flowApproverGapState'; // { told: { [chỗ thiếu]: ngày đã báo lúc gửi phiếu }, gone: [chỗ thiếu đã báo khi quét] }
 const localDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -29,7 +31,9 @@ function resignedOf(profiles) {
   return new Set([...off].filter(n => !on.has(n)));
 }
 // Một bước khai trong cấu hình, xét ở một phòng/siêu thị. → { gone: [câu], left: số người còn duyệt được, locked: [câu] người giữ chức danh nhưng không duyệt được, stuck: [câu] người đã nghỉ việc mà phiếu vẫn chờ, waiting: cả bước chỉ còn những người đó }
+const OK_LEVEL = { gone: [], left: 1, stuck: [], waiting: false, locked: [] };
 function checkLevel(level, at, ctx, can, resigned = new Set()) {
+  if (level.paper || level.care) return OK_LEVEL; // ký trên giấy thì không cần ai trên hệ thống ; siêu thị phụ trách xét riêng ở careGaps
   const depts = level.dept ? [level.dept] : at;
   const named = level.usernames.filter(n => whyGone(n, ctx, can)), out = named.map(n => goneText(n, ctx, can)), holders = depts.flatMap(d => flow.levelHolders(level, d, ctx));
   const valid = [...new Set([...level.usernames.filter(n => !named.includes(n)), ...holders.filter(can).map(u => u.username)])], stuck = valid.filter(n => resigned.has(n));
@@ -51,6 +55,18 @@ function scanConfig(out, base, ctx, resigned, block, inScope = () => true) {
     r.levels.forEach((l, i) => (l.titles.length && !l.dept ? depts.forEach(d => add(`${id}:${d}`, depts.length > 1 ? d : scope, i + 1, checkLevel(l, [d], ctx, ctx.can, resigned), l.titles)) : add(id, scope, i + 1, checkLevel(l, [], ctx, ctx.can, resigned), l.titles, l)));
     if (r.hr) add(id, scope, 'HR', checkLevel(r.hr, r.hr.dept ? [r.hr.dept] : [], ctx, canHr(ctx), resigned), r.hr.titles);
   };
+  // Cấp siêu thị phụ trách (v33.96): siêu thị nào chưa có ai đánh giá, và những người chưa khai siêu thị nào.
+  const careGaps = () => {
+    const stores = new Map(), none = new Map();
+    for (const u of ctx.users) {
+      if (u.active === false || !u.dept || !inScope(u.dept) || !inBlock(flow.isStore(u)) || resigned.has(u.username)) continue;
+      for (const s of flow.planOf(u, ctx).steps.filter(x => x.care && (x.parts.length || !x.users.length))) { if (!s.parts.length) { if (flow.planOf(u, ctx).gaps.includes(s.no)) none.set(s.no, [...(none.get(s.no) || []), nameOf(u)]); continue; } for (const p of s.parts) if (!p.users.length) stores.set(p.store, { no: s.no, people: [...(stores.get(p.store)?.people || []), nameOf(u)] }); }
+    }
+    const push = (id, scope, no, why) => { const f = { id: `${base.key}|CARE|${id}|${no}`, scope, module: base.module, moduleLabel: base.label, scopeLabel: `${base.label} — ${scope}`, stepOrder: no, stepName: `${step} ${no}`, severity: 'CRITICAL', reason: `${why} Nhân viên chưa gửi được phiếu cho tới khi bổ sung.` }; if (!out.some(x => x.scope === f.scope && x.reason === f.reason)) out.push(f); }, few = (l) => `${l.slice(0, 5).join(', ')}${l.length > 5 ? ` và ${l.length - 5} người khác` : ''}`;
+    for (const [store, x] of stores) push(store, `Siêu thị phụ trách: ${store}`, x.no, `Chưa có Giám đốc siêu thị, Cửa hàng trưởng hay người đánh giá thay, đang cần đánh giá ${few(x.people)}.`);
+    for (const [no, people] of none) push('NONE', 'Siêu thị phụ trách', no, `Chưa khai siêu thị phụ trách cho ${few(people)}.`);
+  };
+  if (base.kpi && [c.storeLevels, ...[c.deptRules, c.titleRules, c.personRules].flatMap(rows => rows.map(r => r.levels))].flat().some(l => l.care)) careGaps();
   for (const r of c.deptRules) { const depts = r.depts.filter(d => (storeDepts.has(d) && inBlock(true)) || (hoDepts.has(d) && inBlock(false))); if (depts.length) row(`D${r.id}`, depts.join(', '), depts, r); }
   for (const [r, people] of flow.peopleByTitleRule(ctx.users.filter(u => u.active !== false && u.dept && inScope(u.dept)), c)) {
     if (!inBlock(r.side === 'STORE')) continue; const depts = [...new Set(people.map(u => u.dept))];
@@ -74,8 +90,8 @@ function scanConfig(out, base, ctx, resigned, block, inScope = () => true) {
 function scan(appData) {
   const out = [], users = appData.users || [], resigned = resignedOf(appData.employeeProfiles), att = appData[flow.CONFIG_KEY], kpi = appData[kpiFlow.CONFIG_KEY];
   scanConfig(out, { key: 'ATT', module: 'attendanceFlow', label: '🗓️ Công & Phép, Làm Thêm' }, flow.context(att, users), resigned);
-  if (kpi) scanConfig(out, { key: 'KPI', module: 'kpiFlow', label: '🎯 Đánh Giá KPI', kpi: true }, kpiFlow.context(kpi, users), resigned);
-  for (const p of period.listOf(appData[period.CONFIG_KEY])) if (p.status !== 'LOCKED') scanConfig(out, { key: `KPI ${period.keyOf(p)}`, module: 'kpiFlow', label: `🎯 KPI tháng ${period.vnMonth(p.month)} ${period.BLOCKS[p.block]}`, kpi: true }, kpiFlow.context(p.flow, users), resigned, p.block, (d) => period.covers(p, d));
+  if (kpi) scanConfig(out, { key: 'KPI', module: 'kpiFlow', label: '🎯 Đánh Giá KPI', kpi: true }, kpiFlow.context(kpi, users, { saved: appData[care.CONFIG_KEY] }), resigned);
+  for (const p of period.listOf(appData[period.CONFIG_KEY])) if (p.status !== 'LOCKED') scanConfig(out, { key: `KPI ${period.keyOf(p)}`, module: 'kpiFlow', label: `🎯 KPI tháng ${period.vnMonth(p.month)} ${period.BLOCKS[p.block]}`, kpi: true }, kpiFlow.context(p.flow, users, { saved: appData[care.CONFIG_KEY], at: rangeOf(p.month).to }), resigned, p.block, (d) => period.covers(p, d));
   return out.map(({ scope, ...f }) => f);
 }
 const keyOf = (f) => `${f.id}|${f.severity}|${f.reason}`;
@@ -90,7 +106,7 @@ const log = (req, label, description) => insertSystemLog({ username: req.freshUs
 function skippedOf(person, ctx, resigned, long) {
   const plan = flow.planOf(person, ctx, long), { levels } = plan;
   const stuck = plan.steps.filter(s => s.users.length).map(s => ({ no: s.no, users: s.users.filter(u => resigned.has(u.username)), all: s.users.length })).filter(s => s.users.length === s.all).map(s => `${ctx.words.step} ${s.no}: ${s.users.map(u => `${nameOf(u)} ${LEFT_JOB}`).join('; ')}`);
-  return [...(plan.gaps || []).map(no => { const l = levels[no - 1], r = checkLevel(l, [person.dept], ctx, ctx.can), who = [...r.gone, ...r.locked]; return `${ctx.words.step} ${no}: ${who.length ? who.join('; ') : `chưa có ai giữ chức danh ${flow.atPlace(l)}`}`; }), ...stuck];
+  return [...(plan.gaps || []).map(no => { const l = levels[no - 1]; if (l.care) return `${ctx.words.step} ${no}: ${flow.careWhy(plan.steps[no - 1])}`; const r = checkLevel(l, [person.dept], ctx, ctx.can), who = [...r.gone, ...r.locked]; return `${ctx.words.step} ${no}: ${who.length ? who.join('; ') : `chưa có ai giữ chức danh ${flow.atPlace(l)}`}`; }), ...stuck];
 }
 // Mỗi chỗ thiếu báo quản trị viên một lần trong ngày. Đã báo rồi thì chỉ đọc, không ghi, để nhiều người gửi cùng lúc không phải chờ nhau.
 async function firstToday(key) {

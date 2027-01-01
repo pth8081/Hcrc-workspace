@@ -11,7 +11,7 @@ async function checkFlowApproverGone() {
   if (running) return 0;
   running = true;
   try {
-    const keys = ['users', 'employeeProfiles', flow.CONFIG_KEY, kpiFlow.CONFIG_KEY, period.CONFIG_KEY], values = await Promise.all(keys.map(k => getAppDataValue(k))), appData = Object.fromEntries(keys.map((k, i) => [k, values[i]]));
+    const keys = ['users', 'employeeProfiles', flow.CONFIG_KEY, kpiFlow.CONFIG_KEY, period.CONFIG_KEY, require('../lib/kpiStoreCare').CONFIG_KEY], values = await Promise.all(keys.map(k => getAppDataValue(k))), appData = Object.fromEntries(keys.map((k, i) => [k, values[i]]));
     const found = gap.scan(appData), now = found.map(gap.keyOf); let fresh = [];
     const known = (await getAppDataValue(gap.STATE_KEY))?.gone || [];
     if (known.length === now.length && now.every(k => known.includes(k))) return 0;

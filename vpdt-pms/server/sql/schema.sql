@@ -2191,6 +2191,22 @@ BEGIN
 END
 GO
 
+/* KpiSummaries (v33.97) — bảng tổng hợp KPI tháng của một phòng hoặc siêu thị (lib/kpiSummaryStore.js), mỗi đơn vị mỗi tháng một bảng. */
+IF OBJECT_ID('dbo.KpiSummaries', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.KpiSummaries (
+        Id            BIGINT         NOT NULL CONSTRAINT PK_KpiSummaries PRIMARY KEY,
+        CreatedAt     DATETIME2(3)   NOT NULL DEFAULT SYSUTCDATETIME(),
+        ReviewMonth   NVARCHAR(7)    NOT NULL,
+        Block         NVARCHAR(10)   NOT NULL,
+        Dept          NVARCHAR(300)  NOT NULL,
+        Status        NVARCHAR(20)   NOT NULL,
+        Payload       NVARCHAR(MAX)  NOT NULL,
+        CONSTRAINT UQ_KpiSummaries_MonthUnit UNIQUE (ReviewMonth, Block, Dept)
+    );
+END
+GO
+
 /* RecruitItems (v33.52) — Form Tuyển Dụng công khai (lib/recruitStore.js): form, hồ sơ ứng viên, nhật ký xác nhận dữ liệu cá nhân, yêu cầu xoá, văn bản theo số.
    Phone chỉ để tìm hồ sơ cùng số điện thoại; hồ sơ đã xoá theo yêu cầu thì cột này là NULL. */
 IF OBJECT_ID('dbo.RecruitItems', 'U') IS NULL

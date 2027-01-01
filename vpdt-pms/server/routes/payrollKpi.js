@@ -91,7 +91,8 @@ function mount(router, { requireManage, requireViewAll, buildComputationAppData,
     } else rows = slips.filter(s => s.kpi).map(s => ({ ...who(s.employeeCode, s.dept), ...s.kpi }));
     rows.sort((a, b) => a.code.localeCompare(b.code)); skipped = skipped.map(s => ({ ...who(s.employeeCode), reason: s.reason }));
     if (req.query.format === 'xlsx') { log(req, 'KPI_PAY_EXPORT', period.periodName, `Xuất bảng KPI của ${period.periodName}, ${rows.length} người`); return sendFile(res, period, is13, rows, skipped); }
-    res.json({ period: { id, name: period.periodName, month: period.periodMonth, year: period.periodYear, status: period.status, calculated: !!period.employeeCount }, month13: is13, draft, applies: is13 ? config.month13.enabled : pk.applies(config, period), from: config.monthly.from, enabled: is13 ? config.month13.enabled : config.monthly.enabled, prorate: config.month13.prorate, rows, skipped });
+    const summaryNote = is13 || !config.monthly.enabled ? '' : await require('./kpiSummary').payrollNote(pk.monthOf(period)).catch((err) => { console.error('Lỗi đọc bảng tổng hợp KPI:', err.message); return ''; }); // chỉ là lời nhắc, lỗi thì vẫn xem lương được
+    res.json({ summaryNote, period: { id, name: period.periodName, month: period.periodMonth, year: period.periodYear, status: period.status, calculated: !!period.employeeCount }, month13: is13, draft, applies: is13 ? config.month13.enabled : pk.applies(config, period), from: config.monthly.from, enabled: is13 ? config.month13.enabled : config.monthly.enabled, prorate: config.month13.prorate, rows, skipped });
   }));
 }
 

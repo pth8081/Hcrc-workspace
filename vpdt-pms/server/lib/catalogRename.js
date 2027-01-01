@@ -680,7 +680,10 @@ async function renameFlowConfigs(field, oldValue, newValue, side) {
     }
     await withLockedAppDataValue(key, (cfg) => renameInConfig(cfg, field, oldValue, newValue, side));
   }
+  const care = require('./kpiStoreCare'); if (field !== 'jobTitle' && await getAppDataValue(care.CONFIG_KEY)) { await withLockedAppDataValue(care.CONFIG_KEY, (cur) => care.rename(cur, field, oldValue, newValue)); if (field === 'dept' && newValue) await require('./kpiReviewStore').renameStores(oldValue, newValue); } // siêu thị phụ trách (v33.96)
+  const summary = require('./kpiSummary'); if (await getAppDataValue(summary.CONFIG_KEY)) await withLockedAppDataValue(summary.CONFIG_KEY, (cur) => summary.rename(cur, field, oldValue, newValue)); // bảng tổng hợp KPI (v33.97)
   const period = require('./kpiPeriod'); if ((await getAppDataValue(period.CONFIG_KEY))?.length) await withLockedAppDataValue(period.CONFIG_KEY, (list) => period.renameIn(list, field, oldValue, newValue, side)); else return; // mỗi kỳ KPI giữ bản riêng
+  if (field === 'dept' && newValue) await require('./kpiSummaryStore').renameDept(oldValue, newValue);
   if (field !== 'username') await require('./kpiReviewStore').renameUnits(field, oldValue, newValue); // chưa có kỳ nào thì chưa phiếu nào ghi đơn vị lúc gửi
 }
 // Mẫu ca theo siêu thị, cấu hình và bản nháp phân ca tự động (v33.32).
@@ -1774,7 +1777,7 @@ async function cascadeEmployeeCodeRename(oldCode, newCode) {
   }
   await require('./overtimeStore').renameOvertimeEmployee(oldCode, newCode); // đơn làm thêm ở bảng riêng
   await require('./explainDraftStore').renameDraftEmployee(oldCode, newCode); // giải trình công đã điền, chưa gửi
-  await require('./kpiReviewStore').renameReviewEmployee(oldCode, newCode); // phiếu KPI ở bảng riêng
+  await require('./kpiReviewStore').renameReviewEmployee(oldCode, newCode); await require('./kpiSummaryStore').renameEmployee(oldCode, newCode); // phiếu và bảng tổng hợp KPI ở bảng riêng
   await renameInPayrollKpi('PERSON', oldCode, newCode);
   await require('./hoShifts').renameEmployee(oldCode, newCode); // gán ca, trường hợp được đi muộn về sớm
 }
