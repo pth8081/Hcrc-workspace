@@ -5,6 +5,13 @@ const missing = (err) => err?.number === 208 || /Invalid object name/i.test(err?
 const bind = (req, x) => req.input('id', sql.BigInt, x.id).input('month', sql.NVarChar(7), x.month).input('block', sql.NVarChar(10), x.block).input('dept', sql.NVarChar(300), x.dept).input('status', sql.NVarChar(20), x.status).input('payload', sql.NVarChar(sql.MAX), JSON.stringify(x));
 async function rowsOf(month, where = '', add = (q) => q) { return (await add((await getPool()).request().input('month', sql.NVarChar(7), month)).query(`SELECT Payload FROM dbo.KpiSummaries WHERE ReviewMonth = @month${where} ORDER BY Block, Dept`)).recordset.map(r => JSON.parse(r.Payload)); }
 async function query(month, { allowMissing = false } = {}) { try { return await rowsOf(month); } catch (err) { if (allowMissing && missing(err)) return []; throw explain(err); } }
+// Các bảng đang chờ xác nhận của mọi tháng.
+async function queryOpen() { try { return (await (await getPool()).request().query("SELECT Payload FROM dbo.KpiSummaries WHERE Status = N'OPEN'")).recordset.map(r => JSON.parse(r.Payload)); } catch (err) { if (missing(err)) return []; throw err; } }
+// Đổi mã nhân viên: bảng đã lập đi theo mã mới để phiếu vẫn được khoá điểm.
+const renameIn = (x, from, to) => { const swap = (l) => l.map(r => (r.code === from ? { ...r, code: to } : r)); return { ...x, rows: swap(x.rows), excluded: swap(x.excluded) }; };
+async function renameEmployee(from, to) {
+  try { const like = `%"code":${JSON.stringify(from)}%`.replace(/[\\_[]/g, '\\$&'), ids = (await (await getPool()).request().input('like', sql.NVarChar(400), like).query("SELECT Id FROM dbo.KpiSummaries WHERE Payload LIKE @like ESCAPE '\\'")).recordset.map(r => Number(r.Id)); for (const id of ids) await update(id, (x) => renameIn(x, from, to)); } catch (err) { if (!missing(err) && err.statusCode !== 503 && err.status !== 503) throw err; }
+}
 // Chỉ đơn vị và trạng thái, cho phần cảnh báo ở Lương. Chưa có bảng SQL thì trả null.
 async function statuses(month) { try { return (await (await getPool()).request().input('month', sql.NVarChar(7), month).query('SELECT Block, Dept, Status FROM dbo.KpiSummaries WHERE ReviewMonth = @month')).recordset.map(r => ({ block: r.Block, dept: r.Dept, status: r.Status })); } catch (err) { if (missing(err)) return null; throw err; } }
 // Bảng đang giữ phiếu của một người trong tháng (đang chờ xác nhận hoặc đã hợp lệ).
@@ -26,4 +33,4 @@ async function update(id, mutate) {
 }
 // Đổi tên phòng, siêu thị. Trùng tên với đơn vị đã có bảng cùng tháng thì giữ tên cũ.
 async function renameDept(from, to) { try { const ids = (await (await getPool()).request().input('from', sql.NVarChar(300), from).query('SELECT Id FROM dbo.KpiSummaries WHERE Dept = @from')).recordset.map(r => Number(r.Id)); for (const id of ids) try { await update(id, (x) => ({ ...x, dept: to })); } catch (err) { if (err?.number !== 2627 && err?.number !== 2601) throw err; } } catch (err) { if (!missing(err) && err.statusCode !== 503 && err.status !== 503) throw err; } }
-module.exports = { query, statuses, holding, get, insert, update, renameDept };
+module.exports = { queryOpen, renameIn, renameEmployee, query, statuses, holding, get, insert, update, renameDept };

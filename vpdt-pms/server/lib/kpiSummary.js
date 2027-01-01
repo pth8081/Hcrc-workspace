@@ -65,6 +65,8 @@ function approve(x, steps, user, at, comment) {
   const turn = turnOf(x, steps, user); if (!turn) throw new HttpError(403, 'Bảng này không chờ bạn xác nhận'); const note = text(comment, 1000), next = stamp({ ...x, passed: [...x.passed, ...turn.ids] }, user, 'APPROVE', at, { steps: turn.ids, ...(note ? { comment: note } : {}) });
   return turn.done ? { ...next, status: 'DONE', doneAt: at, outside: steps.filter(s => s.paper).map(s => ({ id: s.id, signers: s.signers })) } : next;
 }
+// Cấu hình vừa đổi làm bảng đang chờ không còn bước nào trên phần mềm (ví dụ bước cuối chuyển sang ký giấy khi Nhân Sự đã xác nhận): bảng hợp lệ luôn. → bảng mới, hoặc null nếu không phải trường hợp này.
+function settle(x, steps, user, at) { if (x.status !== 'OPEN' || nextOf(x, steps) || !x.passed.includes('FIRST') || !x.passed.includes('HR')) return null; return { ...stamp(x, user, 'CLOSE', at), status: 'DONE', doneAt: at, outside: steps.filter(s => s.paper).map(s => ({ id: s.id, signers: s.signers })) }; }
 const canReturn = (x, steps, user) => ['OPEN', 'DONE'].includes(x.status) && (!!turnOf(x, steps, user) || isManager(user) || (x.status === 'DONE' && isIn(steps.find(s => s.id === 'HR').users, user)));
 function giveBack(x, steps, user, kind, reason, at) {
   if (!['MORE', 'REJECT'].includes(kind)) throw new HttpError(400, 'Chưa chọn cách xử lý'); const why = text(reason, 1000); if (!why) throw new HttpError(400, kind === 'REJECT' ? 'Vui lòng nhập lý do từ chối' : 'Vui lòng ghi rõ cần bổ sung gì'); if (!canReturn(x, steps, user)) throw new HttpError(403, 'Bạn không xử lý được bảng này');
@@ -75,8 +77,8 @@ function markSigned(x, steps, user, id, input, today, at) {
   if (!canMark(x, steps, user)) throw new HttpError(403, 'Chỉ Nhân Sự ghi nhận được, sau khi bảng đã hợp lệ'); const row = x.outside.find(o => o.id === id), on = String(input?.on || ''); if (!row) throw new HttpError(404, 'Bảng này không có chân ký bên ngoài đó'); if (input && (!isDay(on) || on > today)) throw new HttpError(400, 'Vui lòng chọn ngày ký, không sau hôm nay');
   const s = input ? { on, ...(input.fileUrl ? { fileUrl: input.fileUrl, fileName: text(input.fileName, 200) || 'Bản đã ký' } : {}), by: user.username, name: user.name || user.username, at } : undefined; return stamp({ ...x, outside: x.outside.map(o => (o === row ? { ...o, signed: s } : o)) }, user, input ? 'SIGNED' : 'UNSIGNED', at);
 }
-// Ai xem được: Nhân Sự, người có tên ở một bước, người đã xác nhận, người có quyền xem báo cáo toàn công ty (route thêm vào).
-const canView = (x, steps, user) => isManager(user) || steps.some(s => isIn(s.users, user)) || (x.log || []).some(l => l.by === user.username);
+// Ai xem được: Nhân Sự, người có tên ở một bước, người đã xác nhận chính bản này (lập lại sau khi họ rời chức thì không xem được bản mới), người có quyền xem báo cáo toàn công ty (route thêm vào).
+const canView = (x, steps, user) => isManager(user) || steps.some(s => isIn(s.users, user)) || (x.log || []).slice((x.log || []).map(l => l.action).lastIndexOf('CREATE') + 1).some(l => l.action === 'APPROVE' && l.by === user.username);
 const STATE = { OPEN: 'Đang chờ xác nhận', DONE: 'Hợp lệ', RETURNED: 'Cần lập lại' };
 function view(x, steps, user) {
   const now = nextOf(x, steps), from = (x.log || []).map(l => l.action).lastIndexOf('CREATE'), signedBy = (id) => (x.passed.includes(id) ? x.log.slice(from + 1).findLast(l => l.action === 'APPROVE' && l.steps.includes(id)) : null), paper = x.status === 'DONE' ? x.outside || [] : steps.filter(s => s.paper);
@@ -109,4 +111,4 @@ function rename(saved, field, from, to) {
   if (!saved) return saved; const c = resolve(saved), swap = (l, same = (x) => x === from) => [...new Set(l.flatMap(x => (same(x) ? (to ? [to] : []) : [x])))], step = (s) => (field === 'username' ? { ...s, usernames: swap(s.usernames) } : field === 'jobTitle' ? { ...s, titles: swap(s.titles, x => norm(x) === norm(from)) } : s.dept === from && to ? { ...s, dept: to } : s), chain = (r) => ({ ...r, first: step(r.first), hr: step(r.hr), last: step(r.last) });
   return { ...c, base: chain(c.base), rules: c.rules.map(r => ({ ...chain(r), ...(field === 'dept' && to ? { depts: swap(r.depts) } : {}) })) };
 }
-module.exports = { CONFIG_KEY, DEFAULT, resolve, ruleFor, stepsFor, lackOf, nextOf, turnOf, build, create, approve, giveBack, canRemove, canView, markSigned, view, cleanChain, saveRule, removeRule, involved, rename, LABEL };
+module.exports = { settle, CONFIG_KEY, DEFAULT, resolve, ruleFor, stepsFor, lackOf, nextOf, turnOf, build, create, approve, giveBack, canRemove, canView, markSigned, view, cleanChain, saveRule, removeRule, involved, rename, LABEL };

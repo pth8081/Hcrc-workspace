@@ -1776,7 +1776,7 @@ async function cascadeEmployeeCodeRename(oldCode, newCode) {
   }
   await require('./overtimeStore').renameOvertimeEmployee(oldCode, newCode); // đơn làm thêm ở bảng riêng
   await require('./explainDraftStore').renameDraftEmployee(oldCode, newCode); // giải trình công đã điền, chưa gửi
-  await require('./kpiReviewStore').renameReviewEmployee(oldCode, newCode); // phiếu KPI ở bảng riêng
+  await require('./kpiReviewStore').renameReviewEmployee(oldCode, newCode); await require('./kpiSummaryStore').renameEmployee(oldCode, newCode); // phiếu và bảng tổng hợp KPI ở bảng riêng
   await renameInPayrollKpi('PERSON', oldCode, newCode);
   await require('./hoShifts').renameEmployee(oldCode, newCode); // gán ca, trường hợp được đi muộn về sớm
 }

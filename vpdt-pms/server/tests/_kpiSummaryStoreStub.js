@@ -10,8 +10,10 @@ module.exports = function stubSummaryStore() {
     get: async (id) => clone(t.rows.find(x => x.id === id) || null),
     insert: (x) => lock(async () => { if (t.rows.some(r => r.month === x.month && r.block === x.block && r.dept === x.dept)) throw new HttpError(409, 'trùng'); x.id = ++t.id; t.rows.push(clone(x)); return x; }),
     update: (id, fn) => lock(async () => { const i = t.rows.findIndex(x => x.id === id); if (i < 0) throw new HttpError(404, 'không có'); const next = await fn(clone(t.rows[i])); if (next) t.rows[i] = clone({ ...next, id }); else t.rows.splice(i, 1); return next; }),
+    queryOpen: async () => clone(t.ready ? t.rows.filter(x => x.status === 'OPEN') : []),
+    renameEmployee: async (a, b) => { t.rows = t.rows.map(x => real.renameIn(x, a, b)); },
     renameDept: async (from, to) => { t.rows.forEach(x => { if (x.dept === from) x.dept = to; }); }
   };
-  const full = require.resolve(path.join(__dirname, '../lib/kpiSummaryStore.js')); require.cache[full] = { id: full, filename: full, path: path.dirname(full), loaded: true, exports, children: [], paths: [] };
+  const full = require.resolve(path.join(__dirname, '../lib/kpiSummaryStore.js')); delete require.cache[full]; const real = require(full); require.cache[full] = { id: full, filename: full, path: path.dirname(full), loaded: true, exports, children: [], paths: [] };
   return t;
 };

@@ -12,6 +12,7 @@ const kpiFlow = require('../lib/kpiFlow');
 const sum = require('../lib/kpiSummary');
 const store = require('../lib/kpiSummaryStore');
 const signedFile = require('../lib/kpiSignedFile');
+const { queryUnits } = require('../lib/kpiReviewStore');
 
 const labelOf = (x) => String(typeof x === 'string' ? x : x?.label || x?.name || '').trim(), vnMonth = (m) => `${m.slice(5)}/${m.slice(0, 4)}`, BLOCK = { HO: 'Khối HO', STORE: 'Khối Siêu Thị' };
 // Khoá chung của một tháng: lập bảng và sửa phiếu đã hoàn tất không chạy chen nhau.
@@ -33,9 +34,9 @@ function buildRouter({ loadContext, reportRows, isHr, canReportAll, canConfig, r
     const month = readMonth(req.query.month || thisMonth()), hr = isHr(req.freshUser), all = await store.query(month), rows = []; for (const x of all) if (sees(req, x, await stepsOf(req, x))) rows.push({ ...brief(await show(req, x)) });
     if (hr) {
       // Đơn vị chưa có bảng, và bảng cần lập lại: kèm danh sách người để Nhân Sự ghi ai không tính.
-      const have = new Map(rows.map(x => [`${x.block}|${x.dept}`, x])); for (const u of await unitsOf(req, month)) {
+      const have = new Map(rows.map(x => [`${x.block}|${x.dept}`, x])), within = new Map(all.map(x => [x.id, new Set(x.rows.map(r => r.code))])); for (const u of await unitsOf(req, month)) {
         const x = have.get(`${u.block}|${u.dept}`), open = u.people.filter(p => p.final === null), info = { people: u.people.length, done: u.people.length - open.length, open: open.map(p => ({ code: p.code, name: p.name, jobTitle: p.jobTitle, stageText: p.stageText })) };
-        if (x) { x.now = info; continue; } rows.push({ block: u.block, dept: u.dept, month, status: open.length ? 'WAIT' : 'READY', stateText: open.length ? 'Chưa đủ phiếu' : 'Sẵn sàng lập bảng', lack: sum.lackOf(await stepsOf(req, u)), now: info });
+        if (x) { x.now = { ...info, late: x.status === 'RETURNED' ? 0 : u.people.filter(p => p.final !== null && !within.get(x.id).has(p.code)).length }; continue; } rows.push({ block: u.block, dept: u.dept, month, status: open.length ? 'WAIT' : 'READY', stateText: open.length ? 'Chưa đủ phiếu' : 'Sẵn sàng lập bảng', lack: sum.lackOf(await stepsOf(req, u)), now: info });
       }
     }
     res.json({ month, summary: true, hr, canConfig: canConfig(req.freshUser), rows: rows.sort((a, b) => a.block.localeCompare(b.block) || a.dept.localeCompare(b.dept, 'vi')) });
@@ -47,8 +48,8 @@ function buildRouter({ loadContext, reportRows, isHr, canReportAll, canConfig, r
       const units = new Map((await unitsOf(req, month)).map(u => [`${u.block}|${u.dept}`, u])), old = new Map((await store.query(month)).map(x => [`${x.block}|${x.dept}`, x]));
       for (const w of want) {
         const k = `${w?.block}|${w?.dept}`, u = units.get(k), had = old.get(k); try {
-          if (!u) throw new HttpError(404, 'Không tìm thấy đơn vị này trong kỳ KPI'); const unit = { month, block: u.block, dept: u.dept }, steps = await stepsOf(req, unit), skip = w.skip && typeof w.skip === 'object' ? w.skip : {}, content = sum.build(u.people, skip), x = had ? await store.update(had.id, (cur) => { if (w.rev !== undefined) checkRev(cur, w.rev); return sum.create(unit, content, steps, req.freshUser, now(), cur); }) : await store.insert(sum.create(unit, content, steps, req.freshUser, now()));
-          log(req, 'KPI_SUMMARY_CREATE', u.dept, `${had ? 'Lập lại' : 'Lập'} bảng tổng hợp KPI tháng ${vnMonth(month)}: ${x.totals.people} người, trung bình ${x.totals.final}%${x.excluded.length ? `, không tính ${x.excluded.length} người` : ''}`); tellNext(tell, x, steps); out.push({ dept: u.dept, ok: true });
+          if (!u) throw new HttpError(404, 'Không tìm thấy đơn vị này trong kỳ KPI'); const unit = { month, block: u.block, dept: u.dept }, steps = await stepsOf(req, unit), skip = w.skip && typeof w.skip === 'object' ? w.skip : {}, content = sum.build(u.people, skip), twice = [...old.values()].filter(x => x.status !== 'RETURNED' && x.id !== had?.id).flatMap(x => x.rows.filter(r => content.rows.some(c => c.code === r.code)).map(r => `${r.name} đã nằm trong bảng của ${x.dept}`)); if (twice.length) throw new HttpError(409, twice.slice(0, 3).join('; ')); const x = had ? await store.update(had.id, (cur) => { if (w.rev !== undefined) checkRev(cur, w.rev); return sum.create(unit, content, steps, req.freshUser, now(), cur); }) : await store.insert(sum.create(unit, content, steps, req.freshUser, now()));
+          old.set(k, x); log(req, 'KPI_SUMMARY_CREATE', u.dept, `${had ? 'Lập lại' : 'Lập'} bảng tổng hợp KPI tháng ${vnMonth(month)}: ${x.totals.people} người, trung bình ${x.totals.final}%${x.excluded.length ? `, không tính ${x.excluded.length} người` : ''}`); tellNext(tell, x, steps); out.push({ dept: u.dept, ok: true });
         } catch (err) { if (!(err instanceof HttpError)) throw err; out.push({ dept: String(w?.dept || '').slice(0, 200), error: err.message }); }
       }
     });
@@ -83,7 +84,13 @@ function buildRouter({ loadContext, reportRows, isHr, canReportAll, canConfig, r
     const units = [...l.depts.map(d => ['HO', d]), ...l.stores.map(d => ['STORE', d])], busy = new Set((req.allUsers || []).filter(u => u.active !== false).map(u => u.dept)), lack = units.filter(([, d]) => busy.has(d)).map(([block, dept]) => ({ block, dept, lack: sum.lackOf(sum.stepsFor(config, { block, dept }, ctx)) })).filter(x => x.lack.length);
     return { config, who: { BASE: names(config.base, ''), ...Object.fromEntries(config.rules.map(r => [r.id, names(r, r.depts.length === 1 ? r.depts[0] : '')])) }, lack, ...l, hrNames: ctx.users.filter(u => kpiFlow.isManager(u) && ctx.can(u)).map(u => u.name || u.username) };
   }
-  async function changeConfig(req, fn) { await setAppDataValueIfMissing(sum.CONFIG_KEY, sum.DEFAULT); let saved; await withLockedAppDataValue(sum.CONFIG_KEY, (cur) => { saved = { ...fn(cur), updatedBy: req.freshUser.username, updatedAt: new Date().toISOString() }; return saved; }); return configView(req, saved); }
+  async function changeConfig(req, fn) { await setAppDataValueIfMissing(sum.CONFIG_KEY, sum.DEFAULT); let saved; await withLockedAppDataValue(sum.CONFIG_KEY, (cur) => { saved = { ...fn(cur), updatedBy: req.freshUser.username, updatedAt: new Date().toISOString() }; return saved; }); req.kpiSumConfig = sum.resolve(saved); await settleOpen(req); return configView(req, saved); }
+  async function settleOpen(req) {
+    for (const seen of await store.queryOpen()) {
+      let done = false; if (!sum.settle(seen, await stepsOf(req, seen), req.freshUser, now())) continue; const x = await store.update(seen.id, async (cur) => { const next = sum.settle(cur, await stepsOf(req, cur), req.freshUser, now()); done = !!next; return next || cur; });
+      if (done) { log(req, 'KPI_SUMMARY_CLOSE', x.dept, `Bảng tổng hợp KPI tháng ${vnMonth(x.month)} hợp lệ vì bước cuối chuyển sang ký bên ngoài`); notify(managers(x), `Bảng tổng hợp KPI tháng ${vnMonth(x.month)} của ${x.dept} đã hợp lệ`, 'Bước cuối chuyển sang ký bên ngoài, in ra để ký'); }
+    }
+  }
   router.get('/config', configOnly, wrap('/summary/config', async (req, res) => { res.json(await configView(req, await getAppDataValue(sum.CONFIG_KEY))); }));
   router.post('/config/rules', configOnly, wrap('/summary/config/rules', async (req, res) => {
     const l = await lists(req), known = { usernames: new Set(l.people.map(p => p.username)), titles: new Set(l.titles), depts: new Set(l.depts), stores: new Set(l.stores) }, chain = sum.cleanChain(req.body, known), d = await changeConfig(req, (cur) => sum.saveRule(cur, req.body, chain, known)), last = chain.last;
@@ -117,7 +124,7 @@ function workbook(list) {
 }
 // Cảnh báo ở Lương: KPI tháng này còn đơn vị nào chưa có bảng hợp lệ. Chỉ nhắc, không chặn. → câu, hoặc ''.
 async function payrollNote(month) {
-  const rows = await store.statuses(month); if (!rows) return ''; if (!rows.length) return `KPI tháng ${vnMonth(month)} chưa lập bảng tổng hợp nào. Vẫn tính lương được.`; const wait = rows.filter(r => r.status !== 'DONE');
-  return wait.length ? `Còn ${wait.length} bảng tổng hợp KPI tháng ${vnMonth(month)} chưa xác nhận xong: ${wait.slice(0, 5).map(r => r.dept).join(', ')}${wait.length > 5 ? ` và ${wait.length - 5} đơn vị khác` : ''}. Vẫn tính lương được.` : '';
+  const rows = await store.statuses(month); if (!rows) return ''; if (!rows.length) return `KPI tháng ${vnMonth(month)} chưa lập bảng tổng hợp nào. Vẫn tính lương được.`; const wait = rows.filter(r => r.status !== 'DONE'), have = new Set(rows.map(r => `${r.block}|${r.dept}`)), none = [...new Map([...(await queryUnits(month)).values()].filter(u => u.dept && u.block && !have.has(`${u.block}|${u.dept}`)).map(u => [`${u.block}|${u.dept}`, u.dept])).values()];
+  const few = (l) => `${l.slice(0, 5).join(', ')}${l.length > 5 ? ` và ${l.length - 5} đơn vị khác` : ''}`, parts = [wait.length && `${wait.length} bảng chưa xác nhận xong (${few(wait.map(r => r.dept))})`, none.length && `${none.length} đơn vị chưa lập bảng (${few(none)})`].filter(Boolean); return parts.length ? `Bảng tổng hợp KPI tháng ${vnMonth(month)}: còn ${parts.join(', ')}. Vẫn tính lương được.` : '';
 }
 module.exports = { buildRouter, lockMonth, assertFree, payrollNote };
