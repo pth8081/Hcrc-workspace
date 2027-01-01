@@ -332,7 +332,8 @@ function listOnboardingPositionOptions(version) {
 const DEPT_CODE_MAX = 20, unitName = (n) => n.departmentRef || n.nodeName || '', sameUnit = (a, b) => { const { keyOf } = require('./catalogSpelling'); return keyOf(a) === keyOf(b); };
 function autoDeptCode(name, appData) {
   const { keyOf } = require('./catalogSpelling'), at = (map) => { const m = map || {}; return Object.hasOwn(m, name) ? m[name] : m[Object.keys(m).find(k => keyOf(k) === keyOf(name))]; };
-  return String(at(appData?.deptAbbrs) || at(appData?.storeExternalCodes) || require('./recordCodeGen').getDeptAbbr({}, name) || '');
+  const { getDeptAbbr, stripVnDiacritics } = require('./recordCodeGen'), plain = (v) => stripVnDiacritics(String(v || '').split(/[,;]/)[0]).toUpperCase().replace(/[^A-Z0-9._&/-]/g, '').replace(/^[^A-Z0-9]+/, '').slice(0, DEPT_CODE_MAX - 3);
+  return plain(at(appData?.deptAbbrs)) || plain(at(appData?.storeExternalCodes)) || plain(getDeptAbbr({}, name));
 }
 // → Map(nodeId → { code, auto }) cho mọi phòng ban của một phiên bản.
 function deptCodesOf(version, appData) {
@@ -341,8 +342,11 @@ function deptCodesOf(version, appData) {
   for (const n of [...nodes].sort((a, b) => a.nodeId - b.nodeId)) { const k = keyOf(unitName(n)); if (!byUnit.has(k)) { const base = autoDeptCode(unitName(n), appData); if (!base) continue; let code = base, i = 2; while (owner.has(code.toUpperCase()) && owner.get(code.toUpperCase()) !== k) code = `${base}${i++}`; owner.set(code.toUpperCase(), k); byUnit.set(k, { code, auto: true }); } out.set(n.nodeId, byUnit.get(k)); }
   return out;
 }
+// Áp dụng phiên bản: ghi cố định các mã đang tự đặt, để về sau đổi thứ tự cây hay thêm phòng mới thì mã không đổi.
+function freezeDeptCodes(version, appData) { const codes = deptCodesOf(version, appData); for (const n of version?.nodes || []) if (n.nodeType === 'DEPARTMENT' && !n.deptCode && codes.has(n.nodeId)) n.deptCode = codes.get(n.nodeId).code; }
 function cleanDeptCode(version, node, value) {
-  const code = String(value || '').trim().toUpperCase(); if (!code) return null; if (code.length > DEPT_CODE_MAX || !/^[A-Z0-9][A-Z0-9._-]*$/.test(code)) throw new HttpError(400, `Mã bộ phận tối đa ${DEPT_CODE_MAX} ký tự, chỉ gồm chữ không dấu, số, dấu chấm, gạch ngang`);
+  const code = String(value || '').trim().toUpperCase(); if (!code) return null; if (code === node.deptCode) return code; if (code.length > DEPT_CODE_MAX || !/^[A-Z0-9][A-Z0-9._&/-]*$/.test(code)) throw new HttpError(400, `Mã bộ phận tối đa ${DEPT_CODE_MAX} ký tự, chỉ gồm chữ không dấu, số và các dấu . - _ & /`);
+  const twin = (version.nodes || []).find(n => n.nodeType === 'DEPARTMENT' && n.nodeId !== node.nodeId && n.deptCode && n.deptCode !== code && sameUnit(unitName(n), unitName(node))); if (twin) throw new HttpError(400, `"${unitName(node)}" đã có mã "${twin.deptCode}" ở dòng khác trên cây, vui lòng dùng cùng một mã`);
   const other = (version.nodes || []).find(n => n.nodeType === 'DEPARTMENT' && n.nodeId !== node.nodeId && n.deptCode === code && !sameUnit(unitName(n), unitName(node))); if (other) throw new HttpError(400, `Mã bộ phận "${code}" đang dùng cho "${unitName(other)}"`); return code;
 }
 
@@ -942,7 +946,7 @@ function spellAsNode(version, node, { employeeDept, employeeJobTitle }) {
 const spellNode = (body, sp) => ({ ...body, ...(typeof body?.jobTitle === 'string' && body.jobTitle ? { jobTitle: sp.title(body.jobTitle, body.posType) } : {}), ...(typeof body?.departmentRef === 'string' && body.departmentRef ? { departmentRef: sp.dept(body.departmentRef) } : {}) });
 
 module.exports = {
-  deptCodesOf, autoDeptCode, cleanDeptCode,
+  deptCodesOf, autoDeptCode, cleanDeptCode, freezeDeptCodes,
   spellAsNode, spellNode, findVersion, getAppliedVersion, requireVersion, requireDraft,
   buildNodeDisplayName, buildNodeDisplayNameWithDept, findNearestDeptAncestor, resolvePositionOccupants, resolvePositionOccupantsDetailed, findPositionNodeForUser, findAllPositionNodesForDeptJobTitle, diagnosePositionMismatch, listOnboardingPositionOptions,
   normalizeHeadcountQuota,

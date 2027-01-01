@@ -721,8 +721,10 @@ router.post('/versions/:id/apply', async (req, res) => {
       });
       employeeProfilesSnapshot = (await getAppDataValue('employeeProfiles')) || []; // đọc lại bản VỪA gỡ xong ở trên
     }
+    const [deptAbbrs, storeExternalCodes] = await Promise.all([getAppDataValue('deptAbbrs'), getAppDataValue('storeExternalCodes')]);
     await withLockedAppDataValue('orgChartVersions', (list) => {
       appliedVersion = orgChart.applyVersionInPlace(list, Number(req.params.id), usersSnapshot, req.freshUser.username, employeeProfilesSnapshot, { keepEffectiveDate, forceUnassignOccupied });
+      orgChart.freezeDeptCodes(appliedVersion, { deptAbbrs, storeExternalCodes });
       return list;
     });
   } catch (err) {

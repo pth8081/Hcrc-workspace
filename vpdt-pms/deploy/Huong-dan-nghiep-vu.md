@@ -15858,7 +15858,7 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 **4. Mã bộ phận trong hồ sơ**
 
 - Lấy ở **Cơ Cấu Tổ Chức**, không còn mã PHxxxx. Nhân Sự sửa phòng ban trên cây, nhập ô **Mã Bộ Phận** (hoặc cột Mã Bộ Phận khi nhập Excel), rồi áp dụng phiên bản. Hai bộ phận không dùng chung một mã.
-- Để trống thì hệ thống tự đặt: viết tắt đã khai trong danh mục Phòng Ban, rồi Mã Điểm của siêu thị, rồi chữ cái đầu của tên. Trùng thì thêm số. Trên cây, mã tự đặt có ghi "(tự đặt)".
+- Để trống thì hệ thống tự đặt: viết tắt đã khai trong danh mục Phòng Ban, rồi Mã Điểm của siêu thị, rồi chữ cái đầu của tên. Trùng thì thêm số. Trên cây, mã tự đặt có ghi "(tự đặt)"; khi áp dụng phiên bản, mã đó được ghi cố định để về sau không đổi.
 - Khối/Ban và quản lý trực tiếp lấy từ tài khoản, sửa ở Hệ Thống → Người Dùng. Lý do và ngày nghỉ việc lấy từ Offboarding.
 
 - **Triển khai**: copy code, `pm2 restart`. Không chạy SQL, không sửa `.env`. Nên chạy script ở mục 3 (chỉ liệt kê) để xem tên trùng.

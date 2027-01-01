@@ -12,6 +12,7 @@ async function runProfileAutoLink(now = new Date()) {
     const r = await profileLink.run(null), keys = r.hold.map(x => `${x.code}|${x.why}`); let fresh = []; await withLockedAppDataValue(profileLink.STATE_KEY, (cur) => { const told = new Set(cur?.told || []); fresh = r.hold.filter((x, i) => !told.has(keys[i])); return { ...cur, told: keys }; });
     const to = ((await getAppDataValue('users')) || []).filter(u => u.active !== false && u.perms?.hrProfileManage && hasModuleAccessServer(u, 'hrProfile')).map(u => u.username), title = [r.linked.length && `Đã tự liên kết ${r.linked.length} hồ sơ với tài khoản`, fresh.length && `${fresh.length} hồ sơ cần Nhân Sự xem`].filter(Boolean).join(', ');
     if (title) await notifyUsers(to, 'PROFILE_LINK', title, `${[...r.linked.map(x => `${x.code} ${x.name}${x.position ? ` (${x.position})` : ''}`), ...fresh.map(x => `${x.code} ${x.name}: ${x.why}`)].slice(0, 4).join(' • ')}. Xem đủ ở Hồ Sơ Nhân Sự → Quản Lý Hồ Sơ → Hồ Sơ Chưa Liên Kết.`, '/hrProfile'); return r;
-  } catch (err) { console.error('⛔ jobs/profileAutoLink:', err.message); await withLockedAppDataValue(profileLink.STATE_KEY, (cur) => ({ ...cur, day: '' })).catch(() => {}); return null; } // lỗi thì lượt sau chạy lại trong ngày finally { running = false; }
+    // Lỗi thì xoá dấu ngày để lượt sau chạy lại trong ngày.
+  } catch (err) { console.error('⛔ jobs/profileAutoLink:', err.message); await withLockedAppDataValue(profileLink.STATE_KEY, (cur) => ({ ...cur, day: '' })).catch(() => {}); return null; } finally { running = false; }
 }
 module.exports = { runProfileAutoLink };

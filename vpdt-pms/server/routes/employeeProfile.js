@@ -1268,7 +1268,7 @@ router.patch('/by-code/:employeeCode', requireHrPin, async (req, res) => {
       return list;
     });
     // Tài khoản đang chỉ có mã thì nhận họ tên vừa nhập, quy trình Offboarding đã lập cũng đổi theo (v33.98).
-    if (req.body?.fullName && employeeProfile.canEditProfiles(req.freshUser)) await require('../lib/profileLink').fillNames().catch(err => console.error('⛔ Điền họ tên cho tài khoản:', err.message));
+    if (req.body?.fullName && employeeProfile.canEditProfiles(req.freshUser)) await require('../lib/profileLink').fillNames(updated?.employeeCode || req.params.employeeCode).catch(err => console.error('⛔ Điền họ tên cho tài khoản:', err.message));
     if (syncSecondaryPositions) {
       await withLockedAppDataValue('users', (list) => (list || []).map(u =>
         u.username === syncSecondaryPositions.username

@@ -562,7 +562,8 @@ function resetHrpOnboardingForm() {
 }
 
 // Người nghỉ việc: quy trình lập khi tài khoản chưa có họ tên (chỉ ghi mã) thì lấy họ tên hiện tại của tài khoản.
-function hrpLeaverLabel(p) { const name = personName(p.fullName, p.employeeUsername, p.employeeCode) || personName((DB.users || []).find(u => u.username === p.employeeUsername)?.name, p.employeeUsername, p.employeeCode); return name ? `${name} (${p.employeeUsername})` : `${p.employeeUsername} (chưa có họ tên)`; }
+function hrpLeaverLabel(p) { const name = personName(p.fullName, p.employeeUsername, p.employeeCode) || (p.status === 'IN_PROGRESS' ? personName((DB.users || []).find(u => u.username === p.employeeUsername)?.name, p.employeeUsername, p.employeeCode) : ''); // quy trình đã xong thì tài khoản có thể đã cấp cho người khác
+  return name ? `${name} (${p.employeeUsername})` : `${p.employeeUsername} (chưa có họ tên)`; }
 async function submitHrpOffboarding(e) {
   e.preventDefault();
   const employeeUsername = document.getElementById('hrpOffbEmployeeUsername').value;

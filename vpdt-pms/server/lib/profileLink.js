@@ -28,18 +28,31 @@ function plan({ employeeProfiles, users, hrProcesses }, actor) {
   for (const [k, l] of freeUsers) { const p = freeProfiles.get(k); if (l.length !== 1 || p?.length !== 1) continue; noAccount--; hold.push({ code: p[0].employeeCode, name: l[0].name, dept: p[0].dept || l[0].dept || '', username: l[0].username, why: `Cùng họ tên với tài khoản ${l[0].username} nhưng tên đăng nhập không phải mã nhân viên` }); }
   return { link, hold: hold.sort((a, b) => a.code.localeCompare(b.code)), noAccount };
 }
-// Người có hồ sơ mà tài khoản để trống họ tên hoặc họ tên chỉ là mã. → { fix: Map(tên đăng nhập → họ tên lấy được), ask: [dòng cần Nhân Sự nhập] }
-function nameGaps({ employeeProfiles, users, hrProcesses }) {
-  const by = new Map((users || []).map(u => [u?.username, u])), fix = new Map(), ask = [], leaving = new Set((hrProcesses || []).filter(h => h?.processType === 'OFFBOARDING' && h.status === 'IN_PROGRESS').map(h => h.employeeUsername));
-  for (const p of employeeProfiles || []) { const u = p?.username && by.get(p.username); if (!u || personName(u.name, u.username, p.employeeCode)) continue; const name = personName(resolveProfileDisplayName(p, users, hrProcesses), p.employeeCode, p.username); if (name) fix.set(u.username, name); else if (leaving.has(u.username) || u.active !== false && LIVE.has(p.status || 'ACTIVE')) ask.push({ code: p.employeeCode, name: '', dept: p.dept || u.dept || '', username: u.username, why: 'Tài khoản chưa có họ tên. Mở hồ sơ, nhập ô Họ và Tên' }); }
+// Tài khoản để trống họ tên hoặc họ tên chỉ là mã. → { fix: Map(tên đăng nhập → họ tên lấy được), ask: [dòng cần Nhân Sự nhập] }
+// Chỉ lấy tên ở hồ sơ của người đang giữ tài khoản: hồ sơ đang làm; hồ sơ đã nghỉ chỉ dùng khi tài khoản đã khoá, đang làm thủ tục nghỉ, hoặc Nhân Sự vừa nhập họ tên ở chính hồ sơ đó (savedCode).
+const isLive = (p) => LIVE.has(p.status || 'ACTIVE'), leftCode = (h) => h.employeeCode || require('./hrMovement').leaverCode(h);
+function holderOf(u, list, hrProcesses, savedCode) {
+  const live = list.filter(isLive), pool = live.length ? live : list; if (pool.length !== 1) return { many: pool.length > 1 }; const p = pool[0];
+  const leaving = (hrProcesses || []).some(h => h?.processType === 'OFFBOARDING' && h.status === 'IN_PROGRESS' && h.employeeUsername === u.username && (!leftCode(h) || leftCode(h) === p.employeeCode));
+  return live.length || u.active === false || leaving || p.employeeCode === savedCode ? { p, leaving } : {};
+}
+function nameGaps({ employeeProfiles, users, hrProcesses }, savedCode) {
+  const mine = new Map(), fix = new Map(), ask = []; for (const p of employeeProfiles || []) if (p?.username) mine.set(p.username, [...(mine.get(p.username) || []), p]);
+  for (const u of users || []) {
+    const list = mine.get(u?.username); if (!list || personName(u.name, u.username, ...list.map(p => p.employeeCode))) continue; const { p, leaving, many } = holderOf(u, list, hrProcesses, savedCode), line = (x, why) => ask.push({ code: x.employeeCode, name: '', dept: x.dept || u.dept || '', username: u.username, why });
+    if (many) { line(list.find(isLive) || list[0], `Tài khoản chưa có họ tên và đang gắn với ${list.length} hồ sơ: ${list.map(x => x.employeeCode).join(', ')}`); continue; } if (!p) continue;
+    const name = personName(resolveProfileDisplayName(p, users, hrProcesses), p.employeeCode, p.username); if (name) fix.set(u.username, name); else if (leaving || u.active !== false) line(p, 'Tài khoản chưa có họ tên. Mở hồ sơ, nhập ô Họ và Tên');
+  }
   return { fix, ask };
 }
-// Điền họ tên lấy được vào tài khoản, rồi vào quy trình Offboarding đã lập khi tài khoản chưa có họ tên. → số tài khoản đã điền
-async function fillNames() {
-  const { withLockedAppDataValue } = require('./appData'), { renameFieldValueInCollection } = require('./recordStore'), data = await load(), { fix } = nameGaps(data), blank = (u) => !personName(u.name, u.username);
+// Điền họ tên lấy được vào tài khoản, rồi vào quy trình Offboarding của đúng người đó đã lập khi tài khoản chưa có họ tên. → số tài khoản đã điền
+async function fillNames(savedCode) {
+  const { withLockedAppDataValue } = require('./appData'), { renameFieldValueInCollection } = require('./recordStore'), data = await load(), { fix } = nameGaps(data, savedCode), blank = (u) => !personName(u.name, u.username);
   let n = 0; if (fix.size) await withLockedAppDataValue('users', (list) => { n = 0; return (list || []).map(u => (fix.has(u.username) && blank(u) ? (n++, { ...u, name: fix.get(u.username) }) : u)); });
-  const nameOf = new Map((data.users || []).map(u => [u.username, fix.get(u.username) || personName(u.name, u.username)])), lacks = (h) => h.processType === 'OFFBOARDING' && !personName(h.fullName, h.employeeUsername, h.employeeCode) && nameOf.get(h.employeeUsername);
-  if ((data.hrProcesses || []).some(lacks)) await renameFieldValueInCollection('hrProcesses', (h) => (lacks(h) ? { ...h, fullName: nameOf.get(h.employeeUsername) } : h));
+  const users = (data.users || []).map(u => (fix.has(u.username) ? { ...u, name: fix.get(u.username) } : u)), byCode = new Map((data.employeeProfiles || []).filter(Boolean).map(p => [p.employeeCode, p])), mine = new Map(); for (const p of byCode.values()) if (p.username) mine.set(p.username, [...(mine.get(p.username) || []), p]);
+  // Quy trình có mã nhân viên thì lấy tên ở đúng hồ sơ mã đó. Quy trình cũ không ghi mã: chỉ khi đang làm, hoặc tài khoản chỉ gắn một hồ sơ và người đó đã nghỉ.
+  const nameFor = (h) => { if (h?.processType !== 'OFFBOARDING' || personName(h.fullName, h.employeeUsername, leftCode(h))) return ''; const own = mine.get(h.employeeUsername) || [], p = leftCode(h) ? byCode.get(leftCode(h)) : own.length === 1 && (h.status === 'IN_PROGRESS' || !isLive(own[0])) ? own[0] : null; const shared = p?.username && !isLive(p) && (mine.get(p.username) || []).length > 1; /* tài khoản đã sang người khác: không lấy tên của tài khoản */ return p ? personName(resolveProfileDisplayName(shared ? { ...p, username: null } : p, users, data.hrProcesses), p.employeeCode, p.username) : ''; };
+  const names = new Map((data.hrProcesses || []).map(h => [h?.id, nameFor(h)]).filter(x => x[1])); if (names.size) await renameFieldValueInCollection('hrProcesses', (h) => (names.has(h.id) && nameFor(h) ? { ...h, fullName: names.get(h.id) } : h));
   return n;
 }
 // Danh sách cho màn hình: như plan, thêm người chưa có họ tên.

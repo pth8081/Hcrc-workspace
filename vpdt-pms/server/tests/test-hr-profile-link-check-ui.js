@@ -113,7 +113,7 @@ async function main() {
     await page.evaluate(() => { DB.users.find(u => u.username === 'BL904').name = 'BL904'; document.getElementById('hrpfDetailModal').classList.add('hidden'); });
     // Danh sách Offboarding: quy trình lập khi tài khoản chỉ có mã
     await page.evaluate(() => { switchTab('hrLifecycle'); }); await page.waitForFunction(() => typeof hrpLeaverLabel === 'function', null, { timeout: 8000 });
-    const labels = await page.evaluate(() => { const p = { processType: 'OFFBOARDING', fullName: 'BL904', employeeUsername: 'BL904' }, a = hrpLeaverLabel(p); DB.users.find(u => u.username === 'BL904').name = 'Trần Mẫu E'; return [a, hrpLeaverLabel(p), hrpLeaverLabel({ fullName: 'Tên Cũ', employeeUsername: 'bl1' })].join('|'); });
+    const labels = await page.evaluate(() => { const p = { processType: 'OFFBOARDING', status: 'IN_PROGRESS', fullName: 'BL904', employeeUsername: 'BL904' }, a = hrpLeaverLabel(p); DB.users.find(u => u.username === 'BL904').name = 'Trần Mẫu E'; return [a, hrpLeaverLabel(p), hrpLeaverLabel({ fullName: 'Tên Cũ', employeeUsername: 'bl1' })].join('|'); });
     check('Offboarding: không hiện "BL904 (BL904)"; sửa họ tên tài khoản là danh sách hiện theo', labels === 'BL904 (chưa có họ tên)|Trần Mẫu E (BL904)|Tên Cũ (bl1)', labels);
     // Cơ Cấu Tổ Chức: ô Mã Bộ Phận
     await page.evaluate(() => { currentUser.perms.orgChartManage = true; switchTab('orgChart'); }); await page.waitForFunction(() => typeof openOrgChartEditNodeModal === 'function' && document.getElementById('orgChartTreeContainer'), null, { timeout: 8000 }); await page.waitForTimeout(500);

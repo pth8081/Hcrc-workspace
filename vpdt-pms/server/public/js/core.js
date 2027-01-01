@@ -15501,7 +15501,7 @@ function listFindHTML(key) { return `<div data-list-find="${key}" class="flex fl
 // Tên phòng ban, siêu thị, chức danh không phân biệt chữ hoa, chữ thường, dấu cách: trả đúng chữ đang có trong danh mục (giống pick() ở lib/catalogSpelling.js).
 const spellKey = (v) => String(v ?? '').normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase();
 // Họ tên thật, hoặc rỗng nếu ô họ tên chỉ chứa mã nhân viên, tên đăng nhập. Mirror lib/employeeProfile.js.
-function personName(name, ...codes) { const key = (v) => String(v || '').replace(/\s+/g, '').toLowerCase(), n = String(name || '').trim(); return n && !codes.some(c => c && key(c) === key(n)) ? n : ''; }
+function personName(name, ...codes) { const key = (v) => String(v || '').replace(/\s+/g, '').toLowerCase(), n = String(name || '').trim(); return n && !(/\d/.test(n) && codes.some(c => c && key(c) === key(n))) ? n : ''; }
 function spellName(value, ...lists) { const all = lists.flatMap(l => (Array.isArray(l) ? l : []).map(x => (typeof x === 'string' ? x : x?.label || x?.name || ''))).filter(Boolean); if (all.includes(value)) return value; const key = spellKey(value); return (key && all.find(x => spellKey(x) === key)) || String(value ?? '').normalize('NFC').replace(/\s+/g, ' ').trim(); }
 // Tên mới đã có trong danh mục (chỉ khác chữ hoa, chữ thường): báo rồi trả true.
 function catalogNameTaken(name, list, what) { const had = spellName(name, list), all = (list || []).map(x => (typeof x === 'string' ? x : x?.label)); if (!all.includes(had)) return false; alert(`${what} đã có trong danh mục, đang viết là "${had}".`); return true; }

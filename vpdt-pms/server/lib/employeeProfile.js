@@ -1278,8 +1278,8 @@ function resolveProfileDisplayName(profile, users, hrProcesses) {
   const proc = (hrProcesses || []).find(p => p.id === profile.processId);
   return real(proc?.fullName) || real(profile.fullName) || u?.name || '';
 }
-// Họ tên thật, hoặc rỗng nếu ô họ tên chỉ chứa mã nhân viên, tên đăng nhập (tài khoản "BL3879" có họ tên "BL3879").
-function personName(name, ...codes) { const key = (v) => String(v || '').replace(/\s+/g, '').toLowerCase(), n = String(name || '').trim(); return n && !codes.some(c => c && key(c) === key(n)) ? n : ''; }
+// Họ tên thật, hoặc rỗng nếu ô họ tên chỉ chứa mã nhân viên, tên đăng nhập có chữ số (tài khoản "BL3879" có họ tên "BL3879"). Tài khoản "lan" tên "Lan" vẫn là tên thật.
+function personName(name, ...codes) { const key = (v) => String(v || '').replace(/\s+/g, '').toLowerCase(), n = String(name || '').trim(); return n && !(/\d/.test(n) && codes.some(c => c && key(c) === key(n))) ? n : ''; }
 
 // Trả về đúng bản hồ sơ theo vai trò người xem — KHÔNG bao giờ trả nguyên object gốc cho vai trò
 // "quản lý trực tiếp xem giới hạn" (xem SENSITIVE_FIELDS ở trên). managerVisibleFields: mảng field
