@@ -15836,6 +15836,27 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.96 — KPI: người phụ trách nhiều siêu thị, cấp ký bên ngoài
+
+**1. Kỹ thuật, IT phụ trách nhiều siêu thị do chính các siêu thị đó đánh giá**
+
+- Khai ai phụ trách siêu thị nào: **Đánh Giá KPI → ⚙️ Cấu Hình → 🏬 Siêu Thị Phụ Trách → Theo Nhân Viên**, khai từng người hoặc **⬇️ Tải Mẫu** rồi **📤 Nhập File**. Mỗi siêu thị có Từ ngày, Đến ngày, để trống là không giới hạn. Nhập file thì người có trong file được thay bằng đúng các siêu thị trong file, người không có trong file giữ nguyên.
+- Khai cấp đánh giá: **Người Đánh Giá Chung → ➕ Thêm Chức Danh** (Kỹ thuật siêu thị, IT siêu thị...), Cấp 1 chọn Giám đốc siêu thị, Cửa hàng trưởng, ô **Lấy người ở** chọn **Các siêu thị nhân viên phụ trách**, Cấp 2 là Trưởng phòng. Kỳ đã tạo giữ bản riêng: muốn áp dụng cho kỳ đang mở thì sửa thêm trong 🗓️ Kỳ KPI của tháng đó.
+- Hệ thống tự tìm người giữ chức danh ở từng siêu thị. Siêu thị chưa có ai thì chọn đích danh ở tab **Người Đánh Giá Từng Siêu Thị**; có giám đốc mới thì mặc định tự chuyển sang giám đốc, muốn giữ người đã chọn thì chọn "Vẫn để người được chọn đánh giá". Siêu thị chưa có ai cả thì nhân viên chưa gửi được phiếu, quản trị viên được báo.
+- Các siêu thị đánh giá cùng lúc, **bắt buộc đủ mọi siêu thị** phiếu mới sang cấp sau. Siêu thị mất giám đốc giữa chừng thì phiếu đứng chờ đến khi có người mới hoặc người thay. Một người đứng đầu hai siêu thị thì xác nhận một lần cho cả hai.
+- Phần trừ của các siêu thị được **cộng hết**. Giám đốc siêu thị ghi vào Nhật Ký Sự Kiện, hệ thống tự gắn tên siêu thị. Siêu thị đã xác nhận thì không sửa nhật ký của mình nữa.
+- Đổi siêu thị giữa tháng: chỉ siêu thị đang phụ trách vào **ngày 24** (ngày cuối kỳ nhật ký) đánh giá.
+- Giám đốc siêu thị có tab **👥 Quản Lý Đánh Giá → 🛠️ Kỹ Thuật, IT Phụ Trách Siêu Thị**, chỉ thấy nhật ký và nhận xét của siêu thị mình, không thấy điểm chung. Trưởng phòng, Nhân Sự và chính nhân viên thấy đủ từng siêu thị.
+
+**2. Cấp ký bên ngoài, trên giấy**
+
+- Ở hộp chọn cấp đánh giá, mỗi cấp có **Hình thức ký**: Ký trên hệ thống (mặc định) hoặc **Ký bên ngoài (trên giấy)**. Người ký chọn theo chức danh, chọn người, hoặc nhập tên nếu không có tài khoản. Cấp Nhân Sự luôn ký trên hệ thống.
+- Cấp ký bên ngoài không giữ phiếu lại: phiếu đi tiếp, điểm tính theo nhật ký sự kiện. Người ký có ý kiến trừ, cộng thì Nhân Sự nhập ở phần Trừ, Cộng KPI kèm lý do.
+- Nhân Sự xác nhận xong là phiếu hợp lệ. Tab **🧾 Nhân Sự → 🖊️ Ký Bên Ngoài** để in một hoặc nhiều phiếu, bản in có chân ký sẵn tên. Chức danh có nhiều người giữ thì chọn tên trước khi in. Phiếu chưa hoàn tất mà in thì có chữ BẢN NHÁP.
+- **Ghi Nhận Đã Ký** không bắt buộc: nhập ngày ký, đính kèm bản chụp (PDF, JPG, PNG). Làm được cả khi kỳ đã khoá. Nhân Sự điều chỉnh điểm sau đó thì ghi nhận cũ bị bỏ, phải ký lại.
+
+- **Triển khai**: copy code, `pm2 restart`. Không cần chạy `sql/schema.sql`, không sửa `.env`. Chưa khai gì mới thì KPI chạy như cũ. Đã khai cấp siêu thị phụ trách hoặc ký bên ngoài thì không nên quay về bản cũ: bản cũ không hiểu hai loại cấp này.
+
 ## v33.95 — Excel chi tiết công: cột Lý Do ở ngày đi làm vào ngày nghỉ
 
 - File **Excel Chi Tiết Từng Ngày**: nhân viên đi làm vào ngày nghỉ nằm giữa một đơn nghỉ dài mà quên chấm về, hoặc siêu thị đi làm ngày không có ca, thì cột Lý Do không còn ghi "Phép năm". Đơn có tính đúng ngày đó (ví dụ siêu thị chưa xếp ca, đơn đang chờ duyệt mà vẫn đi làm) thì vẫn hiện. Số công, số giờ nghỉ không đổi.
