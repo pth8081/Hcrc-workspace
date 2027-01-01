@@ -327,7 +327,30 @@ function listOnboardingPositionOptions(version) {
 
 // ===== CRUD node (chỉ khi version.status==='DRAFT') =====
 
-function addNode(version, { parentNodeId, nodeType, nodeName, departmentRef, jobTitle, requiresDept, posType, jobGrade, headcountQuota, headcountSelfOnly, displayOrder }) {
+// ----- Mã bộ phận (v33.98) -----
+// Nhân Sự nhập ở phòng ban trên cây; để trống thì hệ thống tự đặt: viết tắt đã khai trong danh mục → Mã Điểm của siêu thị → chữ cái đầu của tên. Mã tự đặt bị trùng thì thêm số.
+const DEPT_CODE_MAX = 20, unitName = (n) => n.departmentRef || n.nodeName || '', sameUnit = (a, b) => { const { keyOf } = require('./catalogSpelling'); return keyOf(a) === keyOf(b); };
+function autoDeptCode(name, appData) {
+  const { keyOf } = require('./catalogSpelling'), at = (map) => { const m = map || {}; return Object.hasOwn(m, name) ? m[name] : m[Object.keys(m).find(k => keyOf(k) === keyOf(name))]; };
+  const { getDeptAbbr, stripVnDiacritics } = require('./recordCodeGen'), plain = (v) => stripVnDiacritics(String(v || '').split(/[,;]/)[0]).toUpperCase().replace(/[^A-Z0-9._&/-]/g, '').replace(/^[^A-Z0-9]+/, '').slice(0, DEPT_CODE_MAX - 3);
+  return plain(at(appData?.deptAbbrs)) || plain(at(appData?.storeExternalCodes)) || plain(getDeptAbbr({}, name));
+}
+// → Map(nodeId → { code, auto }) cho mọi phòng ban của một phiên bản.
+function deptCodesOf(version, appData) {
+  const { keyOf } = require('./catalogSpelling'), out = new Map(), nodes = (version?.nodes || []).filter(n => n.nodeType === 'DEPARTMENT' && unitName(n)), owner = new Map(), byUnit = new Map();
+  for (const n of nodes) if (n.deptCode) { owner.set(n.deptCode.toUpperCase(), keyOf(unitName(n))); if (!byUnit.has(keyOf(unitName(n)))) byUnit.set(keyOf(unitName(n)), { code: n.deptCode, auto: false }); }
+  for (const n of [...nodes].sort((a, b) => a.nodeId - b.nodeId)) { const k = keyOf(unitName(n)); if (!byUnit.has(k)) { const base = autoDeptCode(unitName(n), appData); if (!base) continue; let code = base, i = 2; while (owner.has(code.toUpperCase()) && owner.get(code.toUpperCase()) !== k) code = `${base}${i++}`; owner.set(code.toUpperCase(), k); byUnit.set(k, { code, auto: true }); } out.set(n.nodeId, byUnit.get(k)); }
+  return out;
+}
+// Áp dụng phiên bản: ghi cố định các mã đang tự đặt, để về sau đổi thứ tự cây hay thêm phòng mới thì mã không đổi.
+function freezeDeptCodes(version, appData) { const codes = deptCodesOf(version, appData); for (const n of version?.nodes || []) if (n.nodeType === 'DEPARTMENT' && !n.deptCode && codes.has(n.nodeId)) n.deptCode = codes.get(n.nodeId).code; }
+function cleanDeptCode(version, node, value) {
+  const code = String(value || '').trim().toUpperCase(); if (!code) return null; if (code === node.deptCode) return code; if (code.length > DEPT_CODE_MAX || !/^[A-Z0-9][A-Z0-9._&/-]*$/.test(code)) throw new HttpError(400, `Mã bộ phận tối đa ${DEPT_CODE_MAX} ký tự, chỉ gồm chữ không dấu, số và các dấu . - _ & /`);
+  const twin = (version.nodes || []).find(n => n.nodeType === 'DEPARTMENT' && n.nodeId !== node.nodeId && n.deptCode && n.deptCode !== code && sameUnit(unitName(n), unitName(node))); if (twin) throw new HttpError(400, `"${unitName(node)}" đã có mã "${twin.deptCode}" ở dòng khác trên cây, vui lòng dùng cùng một mã`);
+  const other = (version.nodes || []).find(n => n.nodeType === 'DEPARTMENT' && n.nodeId !== node.nodeId && n.deptCode === code && !sameUnit(unitName(n), unitName(node))); if (other) throw new HttpError(400, `Mã bộ phận "${code}" đang dùng cho "${unitName(other)}"`); return code;
+}
+
+function addNode(version, { parentNodeId, nodeType, nodeName, deptCode, departmentRef, jobTitle, requiresDept, posType, jobGrade, headcountQuota, headcountSelfOnly, displayOrder }) {
   requireDraft(version);
   if (!NODE_TYPES.has(nodeType)) throw new HttpError(400, 'Loại node không hợp lệ');
   const isRoot = parentNodeId == null;
@@ -348,6 +371,7 @@ function addNode(version, { parentNodeId, nodeType, nodeName, departmentRef, job
     parentNodeId: isRoot ? null : parentNodeId,
     nodeType,
     departmentRef: nodeType === 'DEPARTMENT' ? (departmentRef || null) : null,
+    ...(nodeType === 'DEPARTMENT' && deptCode ? { deptCode: cleanDeptCode(version, { nodeName, departmentRef }, deptCode) } : {}),
     // headcountSelfOnly (10/2026, theo yêu cầu người dùng — "Ban Tổng Giám Đốc tính Định Biên/Thực Tế
     // theo số sheet riêng, không cộng dồn các Ban khác nằm dưới nó"): TUỲ CHỌN, CHỈ áp dụng node
     // DEPARTMENT, mặc định false (giữ nguyên hành vi cộng dồn đệ quy cũ cho MỌI Ban/Phòng). Khi bật,
@@ -427,6 +451,7 @@ function editNode(version, nodeId, patch) {
   if (node.nodeType === 'DEPARTMENT' && patch.departmentRef !== undefined) {
     node.departmentRef = patch.departmentRef || null;
   }
+  if (node.nodeType === 'DEPARTMENT' && patch.deptCode !== undefined) node.deptCode = cleanDeptCode(version, node, patch.deptCode);
   if (node.nodeType === 'DEPARTMENT' && patch.headcountSelfOnly !== undefined) {
     node.headcountSelfOnly = !!patch.headcountSelfOnly;
   }
@@ -913,8 +938,16 @@ function renameJobTitleInAllVersions(versions, oldValue, newValue, isStore) {
   }));
 }
 
+// Tên phòng ban, chức danh nhập ở phiếu Onboarding chỉ khác chữ hoa, chữ thường so với vị trí khớp được thì lấy đúng chữ của vị trí đó.
+function spellAsNode(version, node, { employeeDept, employeeJobTitle }) {
+  const { keyOf } = require('./catalogSpelling'), d = findNearestDeptAncestor(version, node), as = (v, ...l) => (l.includes(v) ? v : l.find(x => x && keyOf(x) === keyOf(v)) || v); return { employeeDept: as(employeeDept, d?.departmentRef, d?.nodeName), employeeJobTitle: as(employeeJobTitle, node.jobTitle) };
+}
+// Chữ của chức danh, phòng ban theo danh mục, dùng khi thêm, sửa, nhập Excel cây.
+const spellNode = (body, sp) => ({ ...body, ...(typeof body?.jobTitle === 'string' && body.jobTitle ? { jobTitle: sp.title(body.jobTitle, body.posType) } : {}), ...(typeof body?.departmentRef === 'string' && body.departmentRef ? { departmentRef: sp.dept(body.departmentRef) } : {}) });
+
 module.exports = {
-  findVersion, getAppliedVersion, requireVersion, requireDraft,
+  deptCodesOf, autoDeptCode, cleanDeptCode, freezeDeptCodes,
+  spellAsNode, spellNode, findVersion, getAppliedVersion, requireVersion, requireDraft,
   buildNodeDisplayName, buildNodeDisplayNameWithDept, findNearestDeptAncestor, resolvePositionOccupants, resolvePositionOccupantsDetailed, findPositionNodeForUser, findAllPositionNodesForDeptJobTitle, diagnosePositionMismatch, listOnboardingPositionOptions,
   normalizeHeadcountQuota,
   addNode, editNode, deleteNodeCascade, collectCascadeNodeIds, planForceDeleteNodeCascade, planForceApplyUnassignOccupiedPositions,

@@ -222,6 +222,7 @@ function buildFlatChildrenMap(nodes) {
   return byParent;
 }
 function abbrForNode(node, deptAbbrs) {
+  if (node.deptCode) return node.deptCode; // mã bộ phận nhập ở Cơ Cấu Tổ Chức (v33.98)
   if (!node.departmentRef) return '';
   return (deptAbbrs || {})[node.departmentRef] || '';
 }

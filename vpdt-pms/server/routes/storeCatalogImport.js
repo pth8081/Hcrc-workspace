@@ -105,10 +105,8 @@ router.post('/parse-import', uploadRateLimiter, (req, res) => {
 
       const parsedItems = await parseStoreFile(buffer, ext);
       const existingStores = (await getAppDataValue('stores')) || [];
-      const existingSet = new Set(existingStores);
-      const items = parsedItems.map(it => ({
-        name: it.name, type: it.type, externalCode: it.externalCode, isNew: !existingSet.has(it.name)
-      }));
+      const { pick } = require('../lib/catalogSpelling'), seen = new Set(existingStores), items = []; // tên chỉ khác chữ hoa, chữ thường thì là siêu thị đã có
+      for (const it of parsedItems) { const name = pick(it.name, [...seen]); items.push({ name, type: it.type, externalCode: it.externalCode, isNew: !seen.has(name) }); seen.add(name); }
       res.json({ items, fileName: req.file.originalname });
     } catch (parseErr) {
       sendCatchError(res, parseErr, 'POST /api/stores/parse-import');

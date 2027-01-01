@@ -98,6 +98,7 @@ const { checkItServiceRenewalReminders } = require('./jobs/itServiceRenewalRemin
 const { checkDiskSpace } = require('./jobs/diskSpaceMonitor');
 const { checkWorkflowApproverGaps } = require('./jobs/workflowApproverGapAudit');
 const { checkFlowApproverGone } = require('./jobs/flowApproverGone');
+const { runProfileAutoLink } = require('./jobs/profileAutoLink');
 const { runEventInviteMail } = require('./jobs/eventInviteMail');
 const { runEmploymentEnd } = require('./jobs/employmentEnd');
 const { runChecklistDraftReminder } = require('./jobs/checklistDraftReminder');
@@ -722,6 +723,7 @@ async function start() {
       setInterval(checkWorkflowApproverGaps, 24 * 60 * 60 * 1000);
       // Người duyệt công phép, làm thêm, KPI vừa nghỉ hoặc bị khoá tài khoản: báo quản trị viên trong ứng dụng (v33.19).
       checkFlowApproverGone(); setInterval(checkFlowApproverGone, 10 * 60 * 1000);
+      runProfileAutoLink(); setInterval(() => runProfileAutoLink(), 30 * 60 * 1000); // mỗi ngày một lượt (v33.98)
       // Email lịch họp, lịch xe cho người đặt và người tham gia (v33.31): mỗi phút, xem jobs/eventInviteMail.js.
       runEventInviteMail(); setInterval(runEventInviteMail, 60 * 1000);
       runEmploymentEnd(); setInterval(runEmploymentEnd, 10 * 60 * 1000);

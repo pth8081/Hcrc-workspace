@@ -728,8 +728,9 @@ async function prepareUsersForSave(incomingUsers, currentUsername) {
   // dept RỖNG ("để trống nếu không chọn", xem placeholder #uDept) vẫn luôn hợp lệ, không bắt buộc.
   const validDeptValues = new Set([...(await getAppDataValue('depts') || []), ...(await getAppDataValue('stores') || [])]);
 
-  const prepared = await Promise.all(incomingUsers.map(async (u) => {
-    const prior = existingById.get(u.id);
+  const sp = await require('../lib/catalogSpelling').loadSpelling(); // tên phòng ban, chức danh theo đúng chữ trong danh mục (v33.98)
+  const prepared = await Promise.all(incomingUsers.map(async (raw) => {
+    const prior = existingById.get(raw.id), u = require('../lib/catalogSpelling').fixUser(raw, prior, sp);
     if (u.dept && u.dept !== prior?.dept && !validDeptValues.has(u.dept)) {
       throw new HttpError(400, `Phòng Ban/Siêu Thị "${u.dept}" (tài khoản "${u.username}") không có trong danh mục — vui lòng chọn đúng tên đã có hoặc thêm mới vào danh mục Phòng Ban/Siêu Thị trước.`);
     }
@@ -1762,7 +1763,7 @@ router.get('/', async (req, res) => {
       const flowUser = data.users.find(u => u.username === req.freshUser?.username);
       data.myAttendanceApprover = !!flowUser && attendanceFlow.isApprover(flowUser, attendanceFlow.context(data[attendanceFlow.CONFIG_KEY], data.users));
       delete data[attendanceFlow.CONFIG_KEY]; delete data[require('../lib/kpiFlow').CONFIG_KEY];
-      const kpiReviewKey = require('../lib/kpiReview').CONFIG_KEY; data.kpiReviewOpen = data[kpiReviewKey]?.open === true; delete data[kpiReviewKey]; delete data[require('../lib/kpiPeriod').CONFIG_KEY]; delete data[require('../lib/kpiStoreCare').CONFIG_KEY]; delete data[require('../lib/kpiSummary').CONFIG_KEY]; // chỉ báo đã mở cho nhân viên chưa, cấu hình đọc qua /api/kpi-review
+      const kpiReviewKey = require('../lib/kpiReview').CONFIG_KEY; data.kpiReviewOpen = data[kpiReviewKey]?.open === true; delete data[kpiReviewKey]; delete data[require('../lib/kpiPeriod').CONFIG_KEY]; delete data[require('../lib/kpiStoreCare').CONFIG_KEY]; delete data[require('../lib/kpiSummary').CONFIG_KEY]; delete data[require('../lib/profileLink').STATE_KEY]; // chỉ báo đã mở cho nhân viên chưa, cấu hình đọc qua /api/kpi-review
       data.users = sanitizeUsersPermsForViewer(stripPasswords(data.users), req.freshUser?.username, !!req.freshUser?.perms?.admin);
     }
     // permGroups: ma trận quyền đầy đủ của từng Nhóm Phân Quyền — chỉ admin cần (xem
@@ -2507,6 +2508,7 @@ router.post('/:key', async (req, res) => {
     // positionTypes: LỖI ĐÃ VÁ (re-audit lần 5, mức TB — "positionTypes ghi qua /api/data né check
     // 'đang dùng'") — xem chú thích đầy đủ tại assertPositionTypesSafeToSave() ở lib/createValidation.js.
     // Đọc "positionTypes"/"users" NGAY TRƯỚC khi ghi đè, cùng khuôn oldSubmissionTypes ngay trên.
+    if (['depts', 'stores', 'jobTitles', 'storeJobTitles'].includes(key)) value = require('../lib/catalogSpelling').cleanCatalog(key, value, await getAppDataValue(key), key === 'jobTitles' ? await getAppDataValue('storeJobTitles') : key === 'storeJobTitles' ? await getAppDataValue('jobTitles') : []);
     if (key === 'positionTypes' && Array.isArray(value)) {
       const [oldPositionTypes, allUsersForPositionTypes] = await Promise.all([
         getAppDataValue('positionTypes'), getAppDataValue('users')
@@ -2736,6 +2738,7 @@ router.post('/:key', async (req, res) => {
     // ADMIN_SENSITIVE_KEYS/khối chặn ở đầu file) nên client không giữ bản cache nào để lệch version.
     if (key === 'users') {
       const { renamed, deletedUsernames } = diffUserRenamesAndDeletions(oldUsersForProfileCascade, value);
+      const hrProcessesForNames = await getAllForCollectionCached('hrProcesses'); // họ tên của hồ sơ chưa có tài khoản nằm ở Onboarding
       const adopt = []; // dữ liệu công, phép, KPI nhập trước khi tài khoản có hồ sơ (lib/workIdentity.js)
       await withLockedAppDataValue('employeeProfiles', (profiles) => {
         const arr = profiles || [], before = new Set(arr.filter(p => p.username).map(p => p.employeeCode));
@@ -2744,7 +2747,7 @@ router.post('/:key', async (req, res) => {
         // lượt lưu này (autoLinkUnlinkedProfiles() cần thấy đúng field username đã gỡ, không phải giá
         // trị cũ còn sót, để không coi nhầm hồ sơ đó là "đã liên kết" rồi bỏ qua).
         cascadeUsernameChangesToProfiles(arr, renamed, deletedUsernames, req.user.username);
-        autoLinkUnlinkedProfiles(arr, value, req.user.username);
+        autoLinkUnlinkedProfiles(arr, value, req.user.username, hrProcessesForNames);
         for (const p of arr) if (p.username && !before.has(p.employeeCode)) adopt.push(...pairsFor(p.username, p.employeeCode));
         const own = new Map(withAccounts([...arr], value).filter(p => p.username).map(p => [p.username, p.employeeCode]));
         for (const { oldValue, newValue } of renamed) if (own.has(newValue)) for (const from of new Set([accountCode(oldValue), taggedCode(oldValue)])) if (from !== own.get(newValue)) adopt.push({ from, to: own.get(newValue) });

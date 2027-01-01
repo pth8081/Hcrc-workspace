@@ -255,32 +255,13 @@ function generateEmployeeCode(list) {
   return code;
 }
 
-// generateDeptCode()/ensureDeptCode() (10/2026, báo cáo rà soát mẫu Excel mới — câu trả lời người dùng
-// cho "Mã bộ phận": "sẽ được định nghĩa kiểu như mã tự sinh đang có của mã phòng" = cùng khuôn
-// generateEmployeeCode() ngay trên — tiền tố + số tuần tự 4 chữ số) — KHÁC employeeCode ở chỗ 1 mã gắn
-// với 1 TÊN BỘ PHẬN (không phải 1 nhân viên): mọi nhân viên cùng Phòng Ban/Siêu Thị dùng CHUNG 1 mã, lưu
-// ở appData riêng "deptCodeMap" (object {<tên bộ phận>: <mã>}), KHÔNG lồng vào employeeProfiles — tự gán
-// mã MỚI (nếu tên bộ phận đó chưa từng có mã) ngay lần đầu được truy vấn (xem ensureDeptCode() ở
-// routes/employeeProfile.js GET /by-code, /by-username), không cần HR tự đặt tay.
-const DEPT_CODE_PREFIX = 'PH';
-const DEPT_CODE_RE = /^PH(\d+)$/;
-function generateDeptCode(deptCodeMap) {
-  const used = new Set(Object.values(deptCodeMap || {}));
-  let maxSeq = 0;
-  for (const code of used) {
-    const m = DEPT_CODE_RE.exec(String(code || ''));
-    if (m) {
-      const n = parseInt(m[1], 10);
-      if (Number.isFinite(n) && n > maxSeq) maxSeq = n;
-    }
-  }
-  let seq = maxSeq + 1;
-  let code = `${DEPT_CODE_PREFIX}${String(seq).padStart(4, '0')}`;
-  while (used.has(code)) {
-    seq += 1;
-    code = `${DEPT_CODE_PREFIX}${String(seq).padStart(4, '0')}`;
-  }
-  return code;
+// Mã bộ phận (v33.98): lấy ở Cơ Cấu Tổ Chức đang áp dụng (lib/orgChart.js deptCodesOf), phòng chưa có trên cây thì tự đặt theo cùng quy tắc.
+// Tính tại chỗ, không lưu (trước đây sinh PH0001, PH0002... không mang nghĩa gì).
+const deptCodeMemo = new WeakMap();
+function deptCodeOf(dept, appData) {
+  if (!dept) return null; const orgChart = require('./orgChart'), { keyOf } = require('./catalogSpelling'); const v = orgChart.getAppliedVersion(appData?.orgChartVersions || []), kept = appData && deptCodeMemo.get(appData); let map = kept?.v === v ? kept.map : null;
+  if (!map) { const codes = orgChart.deptCodesOf(v, appData); map = new Map(); for (const field of ['departmentRef', 'nodeName']) for (const n of v?.nodes || []) { const k = codes.has(n.nodeId) && n[field] && keyOf(n[field]); if (k && !map.has(k)) map.set(k, codes.get(n.nodeId).code); } if (appData) deptCodeMemo.set(appData, { v, map }); }
+  return map.get(keyOf(dept)) || orgChart.autoDeptCode(dept, appData) || null;
 }
 
 // LỖI ĐÃ VÁ (đợt rà soát chuyên sâu 10/2026, mức Thấp): employeeCode đa số tự sinh in hoa (generateEmployeeCode(),
@@ -304,20 +285,16 @@ function findProfileByUsername(list, username) {
 // khoản VPDT lúc Nhập Excel Hồ Sơ Nhân Sự (10/2026, rowToPreviewItem() ở lib/employeeProfileImport.js)
 // để DÙNG CHUNG cho cả tạo hồ sơ tay ("➕ Tạo Hồ Sơ Mới") lẫn gợi ý liên kết hồ sơ ĐÃ CÓ sẵn chưa liên
 // kết (11/2026, theo yêu cầu người dùng: "mở rộng cho cả 2 trường hợp" — tạo tay + hồ sơ cũ) — chỉ 1
-// nguồn logic khớp duy nhất, tránh lệch nhau giữa 3 nơi dùng. Khớp CHÍNH XÁC username === Mã Nhân Viên
-// (case-sensitive) + tài khoản đang hoạt động + CHƯA liên kết hồ sơ nào khác — hồ sơ đang xét (nếu đã
-// tồn tại, trường hợp gợi ý cho hồ sơ cũ) luôn UNLINKED theo định nghĩa gọi hàm này nên không bao giờ tự
-// khớp nhầm chính nó, không cần loại trừ riêng. Trả về username khớp được, hoặc null nếu không khớp/
-// không áp dụng — KHÔNG ném lỗi, gọi ở đâu cũng chỉ là gợi ý, không chặn luồng chính.
+// nguồn logic khớp duy nhất, tránh lệch nhau giữa 3 nơi dùng. Khớp username === Mã Nhân Viên, KHÔNG phân biệt
+// chữ hoa, chữ thường và dấu cách (v33.98: tài khoản "bl533" là của hồ sơ "BL533"; tên đăng nhập vốn không được trùng nhau kiểu này)
+// + tài khoản đang hoạt động + chưa liên kết hồ sơ nào khác + không có hồ sơ thứ hai cùng mã. Trả về username, hoặc null — KHÔNG ném lỗi.
 function findAutoLinkableAccount(employeeCode, existingUsers, existingProfiles) {
-  const code = String(employeeCode || '').trim();
+  const key = (v) => String(v || '').replace(/\s+/g, '').toLowerCase(), code = key(employeeCode), own = String(employeeCode || '').trim();
   if (!code) return null;
-  const autoMatch = (existingUsers || []).find(u => u.username === code && u.active !== false);
-  if (!autoMatch) return null;
-  const clashesWithOtherProfile = (existingProfiles || []).some(p =>
-    p.username === autoMatch.username && p.employeeCode !== code);
-  if (clashesWithOtherProfile) return null;
-  return autoMatch.username;
+  const hits = (existingUsers || []).filter(u => u && u.active !== false && key(u.username) === code), match = hits.find(u => u.username === own) || (hits.length === 1 ? hits[0] : null);
+  if (!match) return null;
+  if ((existingProfiles || []).some(p => p && String(p.employeeCode || '').trim() !== own && (p.username === match.username || key(p.employeeCode) === code))) return null;
+  return match.username;
 }
 
 // autoLinkUnlinkedProfiles() — chiều NGƯỢC LẠI findAutoLinkableAccount() ở trên: gọi SAU KHI "users" vừa
@@ -328,14 +305,13 @@ function findAutoLinkableAccount(employeeCode, existingUsers, existingProfiles) 
 // 1 luật khớp: username === Mã NV, tài khoản đang hoạt động, hồ sơ/tài khoản chưa bị chiếm bởi bên khác)
 // — không viết lại rule khớp lần thứ 3. Sửa TRỰC TIẾP từng profile trong mảng truyền vào (gọi trong
 // withLockedAppDataValue('employeeProfiles', ...) ở nơi gọi), trả về số hồ sơ vừa được liên kết.
-function autoLinkUnlinkedProfiles(profiles, users, actorUsername) {
-  const arr = profiles || [];
+// v33.98: chỉ liên kết những hồ sơ khớp chắc chắn theo lib/profileLink.js (cùng luật với lượt quét hằng ngày): hồ sơ đã nghỉ việc, khác họ tên, khác chức vụ thì để Nhân Sự xem.
+function autoLinkUnlinkedProfiles(profiles, users, actorUsername, hrProcesses) {
+  const arr = profiles || [], sure = new Map(require('./profileLink').plan({ employeeProfiles: arr, users, hrProcesses }, actorUsername).link.map(x => [x.code, x.username]));
   let linkedCount = 0;
   for (const profile of arr) {
-    if (profile.username) continue;
-    const matchUsername = findAutoLinkableAccount(profile.employeeCode, users, arr);
+    const matchUsername = profile && !profile.username ? sure.get(profile.employeeCode) : null;
     if (!matchUsername) continue;
-    if (matchUsername === actorUsername) { try { assertOwnLinkKeepsPosition(profile, (users || []).find(u => u.username === matchUsername), actorUsername); } catch (e) { continue; } } // để người khác trong Nhân Sự liên kết
     profile.username = matchUsername;
     profile.updatedAt = nowVN();
     profile.updatedBy = actorUsername || 'system';
@@ -433,6 +409,7 @@ function defaultProfile(employeeCode) {
   return {
     employeeCode,
     username: null, // liên kết sau — xem linkAccount()
+    fullName: null, // họ tên nhập tay hoặc từ Excel (v33.98), dùng khi không có tên ở tài khoản và Onboarding
     status: 'DRAFT',
     dateOfBirth: null, gender: null,
     nationalId: null, permanentAddress: null, currentAddress: null,
@@ -908,6 +885,7 @@ function updateProfileFromImport(list, employeeCode, payload, actorUsername, act
   // options (10/2026, mẫu Excel 90 trường) — CALLER (routes/employeeProfile.js) truyền đúng danh mục
   // THẬT (employmentTypes/workSchedules/legalEntities/specialLaborStatuses/currentWorkStatusDetails/
   // nationalIdIssuePlaces) để applyProfileEdit() đối chiếu enum ĐÚNG, không rơi về fallback Set cứng.
+  if (payload && !payload.fullName) { const { fullName, ...rest } = payload; payload = rest; } // mẫu cũ không có cột Họ Và Tên, hoặc để trống: giữ họ tên đang có
   applyProfileEdit(profile, payload, [...SELF_EDITABLE_FIELDS, ...HR_ONLY_EDITABLE_FIELDS], actorUsername, actorName, options || {});
   return profile;
 }
@@ -1294,14 +1272,14 @@ function clearPositionAssignmentForce(profile, actorUsername, actorName, reason)
 // (module-hrprofile.js), dùng cho các route/module KHÁC cần hiển thị "Tên (Mã NV)" mà không tải cả object
 // profile đầy đủ (VD picker chọn nhân viên ở module Hợp Đồng Lao Động).
 function resolveProfileDisplayName(profile, users, hrProcesses) {
-  if (profile.username) {
-    const u = (users || []).find(x => x.username === profile.username);
-    if (u) return u.name || '';
-  }
-  if (profile.leftIdentity?.name) return profile.leftIdentity.name; // tài khoản đã chuyển sang mã khác khi tái tuyển
+  const u = profile.username ? (users || []).find(x => x.username === profile.username) : null, real = (n) => personName(n, profile.employeeCode, profile.username);
+  if (real(u?.name)) return u.name; // tài khoản để trống họ tên, hoặc họ tên chỉ là mã, thì lấy tên ở Onboarding hoặc trên hồ sơ
+  if (real(profile.leftIdentity?.name)) return profile.leftIdentity.name; // tài khoản đã chuyển sang mã khác khi tái tuyển
   const proc = (hrProcesses || []).find(p => p.id === profile.processId);
-  return proc?.fullName || '';
+  return real(proc?.fullName) || real(profile.fullName) || u?.name || '';
 }
+// Họ tên thật, hoặc rỗng nếu ô họ tên chỉ chứa mã nhân viên, tên đăng nhập có chữ số (tài khoản "BL3879" có họ tên "BL3879"). Tài khoản "lan" tên "Lan" vẫn là tên thật.
+function personName(name, ...codes) { const key = (v) => String(v || '').replace(/\s+/g, '').toLowerCase(), n = String(name || '').trim(); return n && !(/\d/.test(n) && codes.some(c => c && key(c) === key(n))) ? n : ''; }
 
 // Trả về đúng bản hồ sơ theo vai trò người xem — KHÔNG bao giờ trả nguyên object gốc cho vai trò
 // "quản lý trực tiếp xem giới hạn" (xem SENSITIVE_FIELDS ở trên). managerVisibleFields: mảng field
@@ -1345,17 +1323,19 @@ function getProfileForViewer(profile, viewer, allUsers, managerVisibleFields, se
 //   khớp employeeUsername (có thể có NHIỀU lần nghỉ/tái tuyển — searchInactiveProfilesForRehire()/
 //   reactivateForRehire() ở trên) — sort theo createdAt, lấy mới nhất. null nếu nhân viên chưa từng có
 //   quy trình Offboarding (đang làm việc bình thường).
-function resolveWiredReadOnlyFields(profile, allUsers, allHrProcesses) {
+// deptGroups: để hiện tên Khối/Ban (tài khoản lưu id), và lấy theo phòng ban khi hồ sơ chưa liên kết tài khoản.
+function resolveWiredReadOnlyFields(profile, allUsers, allHrProcesses, deptGroups) {
   const result = {
     khoiBan: null,
     managerUsername: null, managerName: null,
     managerManagerUsername: null, managerManagerName: null,
     resignationReason: null, actualEndDate: null, lastWorkingDate: null
   };
-  if (!profile) return result;
+  if (!profile) return result; const groupOf = (id) => (deptGroups || []).find(g => g && String(g.id) === String(id))?.name;
+  result.khoiBan = (deptGroups || []).find(g => profile.dept && (g?.depts || []).includes(profile.dept))?.name || null;
   const account = profile.username ? (allUsers || []).find(u => u.username === profile.username) : null;
   if (account) {
-    result.khoiBan = account.khoiBan || null;
+    if (account.khoiBan) result.khoiBan = groupOf(account.khoiBan) || account.khoiBan;
     if (account.managerUsername) {
       const mgr = (allUsers || []).find(u => u.username === account.managerUsername);
       result.managerUsername = account.managerUsername;
@@ -1414,6 +1394,7 @@ const SELF_EDITABLE_FIELDS = [
 ];
 // HR (hrProfileManage/admin) sửa thêm được cả trường định danh pháp lý + trường hành chính (GĐ1).
 const HR_ONLY_EDITABLE_FIELDS = [
+  'fullName',
   'nationalId', 'socialInsuranceNo', 'taxCode',
   'nationalIdIssueDate', 'nationalIdIssuePlace', 'deskLocation', 'retirementDate', 'socialInsuranceAtThisUnit',
   'employmentType', 'workSchedule',
@@ -1490,6 +1471,7 @@ function redactFieldsForOnboardingQueueActor(profile, tier) {
 // Nhãn tiếng Việt cho MỌI field sửa được (SELF_EDITABLE_FIELDS + HR_ONLY_EDITABLE_FIELDS) — dùng để ghi
 // "đã đổi trường nào" dễ đọc vào profileEditHistory[] (xem applyProfileEdit()).
 const PROFILE_FIELD_LABELS = {
+  fullName: 'Họ và tên',
   dateOfBirth: 'Ngày sinh', gender: 'Giới tính', permanentAddress: 'Địa chỉ thường trú',
   currentAddress: 'Địa chỉ hiện tại', personalEmail: 'Email cá nhân',
   emergencyContactName: 'Người liên hệ khẩn cấp', emergencyContactPhone: 'SĐT liên hệ khẩn cấp',
@@ -2296,6 +2278,7 @@ function computeHrDashboardSummary(profiles, contracts, hrProcesses, storeTypes,
 }
 
 module.exports = {
+  personName,
   assertNotOwnPosition, assertOwnLinkKeepsPosition, OWN_POSITION_ERROR,
   STATUSES, GENDERS, EMPLOYMENT_TYPES, WORK_SCHEDULES, MARITAL_STATUSES, SENSITIVE_FIELDS, SENSITIVE_FIELD_LABELS, SELF_EDITABLE_FIELDS, HR_ONLY_EDITABLE_FIELDS, PROFILE_FIELD_LABELS,
   ONBOARDING_QUEUE_EDITABLE_FIELDS, ONBOARDING_QUEUE_EDITABLE_FIELDS_PROCESS_MANAGER, redactFieldsForOnboardingQueueActor,
@@ -2304,7 +2287,7 @@ module.exports = {
   computeMonthlyHrReport, computeWeeklyHeadcountFlow, computeSalaryAdjustmentHistory, computeTransfersReport, computeDependentsReport, computeSecondaryPositionsReport, computeHrDashboardSummary,
   CURRENT_WORK_STATUS_DETAILS, NATIONAL_ID_ISSUE_PLACES, LEGAL_ENTITIES,
   sanitizeManagerVisibleFields, sanitizeSelfVisibleFields, stripSelfHiddenFields,
-  generateEmployeeCode, generateDeptCode, searchInactiveProfilesForRehire, reactivateForRehire,
+  generateEmployeeCode, deptCodeOf, searchInactiveProfilesForRehire, reactivateForRehire,
   findProfile, findProfileByUsername, findAutoLinkableAccount, autoLinkUnlinkedProfiles, defaultProfile, createDraftProfileForOnboarding, ensureDraftProfile, linkAccount, relinkAccount, renameEmployeeCode, createManualProfile, updateProfileFromImport, applyProcessCompletion,
   diffUserRenamesAndDeletions, cascadeUsernameChangesToProfiles, cascadeUsernameChangesToManagerUsername,
   cancelOnboardingQueueProfile, markLeft, probationFailed, endAfterProbation, submitDependents, reviewDependents, terminateProbationProfile, terminateProfileOnContractEnd, isCancelledQueuePlaceholder,

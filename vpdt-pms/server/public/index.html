@@ -2302,6 +2302,9 @@
         <div><label class="block text-[11px] font-semibold text-gray-500 mb-0.5">Mã Nhân Viên</label>
           <input id="hrpfCF_employeeCode" placeholder="Để trống để tự sinh (BL0001, BL0002...)" class="w-full border p-1.5 rounded text-sm">
           <p class="text-[10px] text-gray-400 mt-0.5">Chỉ gõ tay nếu nhân viên đã có mã theo hệ thống cũ (VD dữ liệu chuyển từ HR khác) — bình thường để trống, hệ thống tự sinh.</p></div>
+        <div><label class="block text-[11px] font-semibold text-gray-500 mb-0.5" for="hrpfCF_fullName">Họ và Tên</label>
+          <input id="hrpfCF_fullName" maxlength="200" class="w-full border p-1.5 rounded text-sm">
+          <p class="text-[10px] text-gray-500 mt-0.5">Đã liên kết tài khoản thì hiện theo tên của tài khoản.</p></div>
         <div><label class="block text-[11px] font-semibold text-gray-500 mb-0.5">Liên Kết Tài Khoản VPDT (tuỳ chọn — chỉ để liên hệ đăng nhập/tra cứu chéo module)</label>
           <input id="hrpfCF_usernameInput" data-sdd-list="systemUsersDatalist" autocomplete="off" data-op-input="resolveHrpfCreateUsernameInput" data-arg-value="0" placeholder="Gõ tên/tài khoản..." class="w-full border p-1.5 rounded text-sm">
           <input type="hidden" id="hrpfCF_username"></div>
@@ -2491,6 +2494,11 @@
           <div>
             <label class="block text-xs font-semibold text-gray-600 mb-1">Tên Hiển Thị <span class="text-red-500">*</span></label>
             <input id="orgChartNodeNameInput" placeholder="VD: Khối Kinh Doanh / Phòng CNTT" class="w-full border p-1.5 rounded text-sm">
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-gray-600 mb-1" for="orgChartNodeDeptCodeInput">Mã Bộ Phận</label>
+            <input id="orgChartNodeDeptCodeInput" maxlength="20" class="w-full border p-1.5 rounded text-sm uppercase placeholder:normal-case">
+            <p class="text-[11px] text-gray-500 mt-1">Nên dùng viết tắt của bộ phận, VD: CNTT. Để trống thì hệ thống tự đặt. Mã này hiện ở Hồ Sơ Nhân Sự sau khi áp dụng phiên bản.</p>
           </div>
           <div>
             <label class="block text-xs font-semibold text-gray-600 mb-1">Liên kết Phòng Ban thật (tuỳ chọn)</label>

@@ -12747,6 +12747,7 @@ async function onClickNotifItem(id, linkTo) {
     if (tabMatch) { await switchTab(tabMatch[1]); if (tabMatch[1] === 'internal') setInternalSubTab('TRAINING'); return; }
     if (linkTo === '/recruitRequests') { await switchTab('internal'); setInternalSubTab('RECRUITMENT'); setRecruitmentTab('MANAGE'); setRcrTab('REQ'); return; }
     if (linkTo === '/uniformReconcile') { await switchTab('uniform'); setUniformSubTab('REGISTRATION'); setPane('uniform', 'RECONCILE'); return; }
+    if (linkTo === '/hrProfile') { await switchTab('hrProfile'); return; }
     if (linkTo === '/kpiReview') { await switchTab('kpiReview'); return; }
     if (linkTo === '/meeting' || linkTo === '/car') { await switchTab(linkTo.slice(1)); return; }
     const selfBoard = /^\/hrAttendance\/self(?:\?m=(\d{4}-\d{2}))?$/.exec(linkTo || ''); // nhắc giải trình: mở Bảng Công đúng tháng của ngày cần giải trình
@@ -15497,6 +15498,13 @@ function listFindInner(key) {
 }
 const listFindHidden = (s) => s.all < 2 && !listFindOn(s); // chưa có hoặc chỉ một dòng thì khỏi hiện
 function listFindHTML(key) { return `<div data-list-find="${key}" class="flex flex-wrap items-center gap-2 text-xs ${listFindHidden(listFindOf(key)) ? 'hidden' : ''}">${listFindInner(key)}</div>`; }
+// Tên phòng ban, siêu thị, chức danh không phân biệt chữ hoa, chữ thường, dấu cách: trả đúng chữ đang có trong danh mục (giống pick() ở lib/catalogSpelling.js).
+const spellKey = (v) => String(v ?? '').normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase();
+// Họ tên thật, hoặc rỗng nếu ô họ tên chỉ chứa mã nhân viên, tên đăng nhập. Mirror lib/employeeProfile.js.
+function personName(name, ...codes) { const key = (v) => String(v || '').replace(/\s+/g, '').toLowerCase(), n = String(name || '').trim(); return n && !(/\d/.test(n) && codes.some(c => c && key(c) === key(n))) ? n : ''; }
+function spellName(value, ...lists) { const all = lists.flatMap(l => (Array.isArray(l) ? l : []).map(x => (typeof x === 'string' ? x : x?.label || x?.name || ''))).filter(Boolean); if (all.includes(value)) return value; const key = spellKey(value); return (key && all.find(x => spellKey(x) === key)) || String(value ?? '').normalize('NFC').replace(/\s+/g, ' ').trim(); }
+// Tên mới đã có trong danh mục (chỉ khác chữ hoa, chữ thường): báo rồi trả true.
+function catalogNameTaken(name, list, what) { const had = spellName(name, list), all = (list || []).map(x => (typeof x === 'string' ? x : x?.label)); if (!all.includes(had)) return false; alert(`${what} đã có trong danh mục, đang viết là "${had}".`); return true; }
 const listFindHost = (key) => document.querySelector(`[data-list-find="${key}"]`);
 function listFindSync(key) {
   const host = listFindHost(key), s = listFindOf(key); if (!host) return;

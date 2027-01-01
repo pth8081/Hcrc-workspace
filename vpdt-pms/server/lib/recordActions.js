@@ -8118,9 +8118,9 @@ function editHrProcess(user, item, body, appData) {
     if ('employeePosType' in body || 'employeeDept' in body || 'employeeJobTitle' in body) {
       const employeePosType = String(body.employeePosType || item.employeePosType || '').trim();
       if (!['HO', 'STORE'].includes(employeePosType)) throw new HttpError(400, 'Vui lòng chọn Vị Trí (HO/Siêu Thị) hợp lệ');
-      const employeeDept = String(body.employeeDept ?? item.employeeDept ?? '').trim();
+      let employeeDept = String(body.employeeDept ?? item.employeeDept ?? '').trim();
       if (!employeeDept) throw new HttpError(400, employeePosType === 'STORE' ? 'Vui lòng chọn Siêu Thị' : 'Vui lòng chọn Phòng Ban');
-      const employeeJobTitle = String(body.employeeJobTitle ?? item.employeeJobTitle ?? '').trim();
+      let employeeJobTitle = String(body.employeeJobTitle ?? item.employeeJobTitle ?? '').trim();
       if (!employeeJobTitle) throw new HttpError(400, 'Vui lòng chọn Chức Danh');
       const isChangingPosition = employeePosType !== item.employeePosType || employeeDept !== item.employeeDept || employeeJobTitle !== item.employeeJobTitle;
       // ĐỒNG BỘ createValidation.js (tạo mới ONBOARDING) — xác nhận khớp 1 Vị Trí có thật trong Cơ Cấu
@@ -8146,6 +8146,7 @@ function editHrProcess(user, item, body, appData) {
           const hint = appliedOrgChartVersion ? orgChart.diagnosePositionMismatch(appliedOrgChartVersion, { dept: employeeDept, jobTitle: employeeJobTitle }) : null;
           throw new HttpError(400, hint ? hint.message : `Không tìm thấy Vị Trí "${employeeJobTitle}" tại "${employeeDept}" trong Cơ Cấu Tổ Chức — vui lòng liên hệ bộ phận C&B (Nhân Sự) để bổ sung vị trí này trước khi sửa hồ sơ.`);
         }
+        ({ employeeDept, employeeJobTitle } = orgChart.spellAsNode(appliedOrgChartVersion, matchedPositionNode, { employeeDept, employeeJobTitle }));
       }
       if (employeePosType !== item.employeePosType) { item.employeePosType = employeePosType; changedFields.push('employeePosType'); }
       if (employeeDept !== item.employeeDept) { item.employeeDept = employeeDept; changedFields.push('employeeDept'); }

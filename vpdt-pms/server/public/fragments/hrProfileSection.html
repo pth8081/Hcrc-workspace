@@ -44,6 +44,7 @@
         </div>
         <div class="flex flex-wrap items-center gap-2">
           <button type="button" id="hrpfManageCreateBtn" data-op="openHrpfCreateModal" class="px-2.5 py-1.5 rounded text-xs font-bold bg-teal-700 text-white hover:bg-teal-800">➕ Tạo Hồ Sơ Mới</button>
+          <button type="button" id="hrpfLinkCheckBtn" data-op="openHrpfLinkCheck" class="px-2.5 py-1.5 rounded text-xs font-bold bg-teal-700 text-white hover:bg-teal-800">🔗 Hồ Sơ Chưa Liên Kết</button>
           <button type="button" id="hrpfCompanyCodesBtn" data-op="openCompanyCodes" class="px-2.5 py-1.5 rounded text-xs font-bold bg-gray-600 text-white hover:bg-gray-700">🏢 Mã Theo Công Ty</button>
           <button type="button" id="hrpfManageImportBtn" data-op="openHrpfImportModal" class="px-2.5 py-1.5 rounded text-xs font-bold bg-blue-600 text-white hover:bg-blue-700">📤 Nhập Excel</button>
           <a id="hrpfManageExportBtn" href="/api/hr-profile/export-xlsx" class="px-2.5 py-1.5 rounded text-xs font-bold bg-gray-600 text-white hover:bg-gray-700 inline-block">📊 Xuất Excel</a>
@@ -153,4 +154,11 @@
         </table>
         <p id="hrpfOnboardingQueueEmpty" class="hidden text-center text-gray-400 text-xs py-4">Không có hồ sơ nào trong hàng đợi Onboarding.</p>
       </div>
+    </div>
+    <div id="hrpfLinkModal" class="hidden !mt-0 fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center z-[60] p-3">
+    <div class="bg-white rounded-lg shadow-xl w-full max-w-4xl max-h-[92vh] flex flex-col p-4 text-xs">
+      <div class="flex items-center justify-between mb-2"><h3 class="font-bold text-base text-gray-800">🔗 Hồ Sơ Chưa Liên Kết Tài Khoản</h3><button type="button" data-op="closeHrpfLinkCheck" aria-label="Đóng" class="text-gray-500 hover:text-gray-700 text-xl leading-none">&times;</button></div>
+      <div id="hrpfLinkBody" class="overflow-auto min-h-0"></div>
+      <div class="flex justify-end gap-2 mt-3"><button type="button" data-op="closeHrpfLinkCheck" class="bg-gray-200 text-gray-800 px-4 py-1.5 rounded font-bold hover:bg-gray-300">Đóng</button><button type="button" id="hrpfLinkRun" data-op="runHrpfLink" class="hidden bg-teal-700 text-white px-4 py-1.5 rounded font-bold hover:bg-teal-800"></button></div>
+    </div>
     </div>

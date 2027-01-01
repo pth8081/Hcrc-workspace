@@ -93,12 +93,12 @@ function hrpfIdentitySnapshot(profile) {
   const proc = (DB.hrProcesses || []).find(p => p.id === profile.processId);
   if (profile.username) {
     const u = (DB.users || []).find(x => x.username === profile.username);
-    if (u) return { fullName: u.name, dept: profile.dept || u.dept || proc?.employeeDept || '', jobTitle: profile.jobTitle || proc?.employeeJobTitle || '', email: u.email || '', phone: u.phone || '' };
+    if (u) return { fullName: personName(u.name, u.username, profile.employeeCode) || personName(proc?.fullName, profile.employeeCode) || personName(profile.fullName, profile.employeeCode) || u.name || '', dept: profile.dept || u.dept || proc?.employeeDept || '', jobTitle: profile.jobTitle || proc?.employeeJobTitle || '', email: u.email || '', phone: u.phone || '' };
   }
   const left = profile.leftIdentity; // tài khoản đã chuyển sang mã khác khi tái tuyển
-  if (left?.name) return { fullName: left.name, dept: profile.dept || left.dept || proc?.employeeDept || '', jobTitle: profile.jobTitle || left.jobTitle || proc?.employeeJobTitle || '', email: proc?.email || '', phone: proc?.phone || '' };
-  if (proc) return { fullName: proc.fullName || '', dept: profile.dept || proc.employeeDept || '', jobTitle: profile.jobTitle || proc.employeeJobTitle || '', email: proc.email || '', phone: proc.phone || '' };
-  return { fullName: '', dept: profile.dept || '', jobTitle: profile.jobTitle || '', email: '', phone: '' };
+  if (personName(left?.name, profile.employeeCode)) return { fullName: left.name, dept: profile.dept || left.dept || proc?.employeeDept || '', jobTitle: profile.jobTitle || left.jobTitle || proc?.employeeJobTitle || '', email: proc?.email || '', phone: proc?.phone || '' };
+  if (proc) return { fullName: proc.fullName || profile.fullName || '', dept: profile.dept || proc.employeeDept || '', jobTitle: profile.jobTitle || proc.employeeJobTitle || '', email: proc.email || '', phone: proc.phone || '' };
+  return { fullName: profile.fullName || '', dept: profile.dept || '', jobTitle: profile.jobTitle || '', email: '', phone: '' };
 }
 
 // hrpfFindAutoLinkableAccount() — Mirror CHÍNH XÁC lib/employeeProfile.js::findAutoLinkableAccount()
@@ -110,9 +110,9 @@ function hrpfIdentitySnapshot(profile) {
 // hoạt động + CHƯA liên kết hồ sơ nào khác (_hrpfManageList đã có đủ field username của mọi hồ sơ, xem
 // stripForList() phía server).
 function hrpfFindAutoLinkableAccount(employeeCode) {
-  const code = String(employeeCode || '').trim();
+  const key = (v) => String(v || '').replace(/\s+/g, '').toLowerCase(), code = String(employeeCode || '').trim(); // không phân biệt chữ hoa, chữ thường
   if (!code) return null;
-  const autoMatch = (DB.users || []).find(u => u.username === code && u.active !== false);
+  const autoMatch = (DB.users || []).find(u => key(u.username) === key(code) && u.active !== false);
   if (!autoMatch) return null;
   const clashesWithOtherProfile = (_hrpfManageList || []).some(p => p.username === autoMatch.username && p.employeeCode !== code);
   if (clashesWithOtherProfile) return null;
@@ -405,6 +405,7 @@ function setHrProfileView(view) {
   // Gán Chức Vụ Hàng Loạt (10/2026) — cùng quyền "🏷️ Gán/Đổi Chức Vụ" tay ở Chi Tiết hồ sơ
   // (requireProfileEdit phía server, xem hrpfCanEdit()).
   document.getElementById('hrpfManagePositionAssignBtn').classList.toggle('hidden', !hrpfCanEdit());
+  document.getElementById('hrpfLinkCheckBtn').classList.toggle('hidden', !hrpfCanEdit());
   document.getElementById('hrpfManagePositionAssignExportBtn').classList.toggle('hidden', !hrpfCanFullView());
   document.getElementById('hrpfManageFieldConfigBtn').classList.toggle('hidden', !currentUser.perms?.hrProfileManage);
   document.getElementById('hrpfSelfFieldConfigBtn').classList.toggle('hidden', !currentUser.perms?.hrProfileManage);
@@ -751,6 +752,7 @@ async function saveHrpfManageProfile() {
     const data = await hrProfileApiCall('PATCH', `/api/hr-profile/by-code/${encodeURIComponent(_hrpfManageDetailCode)}`, payload);
     alert('✅ Đã lưu Hồ Sơ Nhân Sự.' + (data?.positionWarning ? `\n⚠️ ${data.positionWarning}` : ''));
     _hrpfManageDetailProfile = data.profile;
+    if (payload.fullName) { const u = (DB.users || []).find(x => x.username === data.profile?.username); if (u && !personName(u.name, u.username, data.profile.employeeCode)) u.name = payload.fullName; }
     document.getElementById('hrpfDetailBody').innerHTML = renderHrpfProfileForm(data.profile, { scope: 'MANAGE', readOnly: _hrpfManageDetailReadOnly });
     hrpfPopulateDisciplinaryTypeDatalists();
     // Ảnh 2: lưu thành công có thể chính là hành động "Xác Nhận" (hồ sơ vừa tốt nghiệp khỏi hàng đợi
@@ -946,7 +948,7 @@ async function submitHrpfCreateProfile() {
   // gõ tay vẫn được (hồ sơ nhân viên đã có mã theo hệ thống cũ) — không còn chặn ở client nữa.
   const employeeCode = (val('hrpfCF_employeeCode') || '').trim() || null;
   const payload = {
-    employeeCode, username: val('hrpfCF_username'), positionKey: val('hrpfCF_positionKey'),
+    employeeCode, fullName: (val('hrpfCF_fullName') || '').trim() || null, username: val('hrpfCF_username'), positionKey: val('hrpfCF_positionKey'),
     dateOfBirth: val('hrpfCF_dateOfBirth'), gender: val('hrpfCF_gender'),
     nationalId: val('hrpfCF_nationalId'), permanentAddress: val('hrpfCF_permanentAddress'),
     nationalIdIssueDate: val('hrpfCF_nationalIdIssueDate'), nationalIdIssuePlace: val('hrpfCF_nationalIdIssuePlace'),
@@ -967,6 +969,23 @@ async function submitHrpfCreateProfile() {
     if (err.rehireCode) return hrpfRehire(err.rehireCode, payload.nationalId, payload.dateOfBirth, true);
     alert('⛔ ' + err.message);
   }
+}
+
+// ===================== Hồ sơ chưa liên kết tài khoản (v33.98) =====================
+let hrpfLink = null;
+async function openHrpfLinkCheck() { hrpfLink = { busy: true }; drawHrpfLink(); document.getElementById('hrpfLinkModal').classList.remove('hidden'); const st = hrpfLink; try { Object.assign(st, await hrProfileApiCall('GET', '/api/hr-profile/link-check')); } catch (err) { st.error = err.message; } st.busy = false; if (hrpfLink === st) drawHrpfLink(); }
+function closeHrpfLinkCheck() { hrpfLink = null; document.getElementById('hrpfLinkModal').classList.add('hidden'); }
+function drawHrpfLink() {
+  const d = hrpfLink, row = (x, why, act) => `<tr class="border-b align-top"><td class="p-2 font-bold">${escapeHtml(x.code)}</td><td class="p-2">${escapeHtml(x.name || '(chưa có tên)')}</td><td class="p-2">${escapeHtml(x.username || '')}</td><td class="p-2">${why}</td><td class="p-2 text-right">${act}</td></tr>`, n = d.link?.length || 0, btn = document.getElementById('hrpfLinkRun');
+  btn.classList.toggle('hidden', !n || d.busy); btn.textContent = `🔗 Liên Kết ${n} Hồ Sơ Khớp`;
+  document.getElementById('hrpfLinkBody').innerHTML = d.busy ? '<p class="p-4 text-center text-gray-600">⏳ Đang kiểm tra...</p>' : d.error ? `<p class="text-red-700 font-bold">⛔ ${escapeHtml(d.error)}</p>` : `${d.done ? `<p class="mb-2 rounded border border-green-200 bg-green-50 p-2 font-bold text-green-800">✅ Đã liên kết ${d.done} hồ sơ${d.named ? `, điền họ tên cho ${d.named} tài khoản` : ''}.</p>` : ''}<p class="mb-2 text-gray-700">Hệ thống mỗi ngày tự liên kết hồ sơ có mã trùng tên đăng nhập. Những dòng dưới đây cần người kiểm tra. ${d.noAccount > 0 ? `Ngoài ra có ${d.noAccount} hồ sơ chưa có tài khoản nào.` : ''}</p>
+    <div class="overflow-x-auto"><table class="w-full text-left"><thead><tr class="bg-gray-50 border-b">${['Mã NV', 'Họ Tên', 'Tài Khoản', 'Tình Trạng', ''].map(t => `<th class="p-2">${t}</th>`).join('')}</tr></thead><tbody>${d.link.map(x => row(x, '<span class="text-green-700 font-bold">Khớp, sẽ tự liên kết</span>', '')).join('') + d.hold.map(x => row(x, escapeHtml(x.why), `<button type="button" data-op="openHrpfFromLink" data-arg0="'${escapeHtml(x.code)}'" class="px-2 py-1 rounded font-bold bg-teal-700 text-white hover:bg-teal-800 whitespace-nowrap">Mở Hồ Sơ</button>`)).join('') || '<tr><td colspan="5" class="p-4 text-center text-gray-600">Không có hồ sơ nào cần xử lý.</td></tr>'}</tbody></table></div>`;
+}
+// personName(): core.js
+function openHrpfFromLink(code) { closeHrpfLinkCheck(); return openHrpfDetailModal(String(code), false); }
+async function runHrpfLink() {
+  const st = hrpfLink; if (!st || st.busy || !confirm(`Liên kết ${st.link.length} hồ sơ với tài khoản có tên đăng nhập trùng mã nhân viên?`)) return; st.busy = true; drawHrpfLink();
+  try { const d = await hrProfileApiCall('POST', '/api/hr-profile/link-check', {}); Object.assign(st, { link: [], hold: d.hold, noAccount: d.noAccount, done: d.linked.length, named: d.named }); loadHrProfileManageList(); } catch (err) { st.error = err.message; } st.busy = false; if (hrpfLink === st) drawHrpfLink();
 }
 
 // ===================== Nhập Hồ Sơ Nhân Sự Từ Excel (hàng loạt) =====================
@@ -1721,7 +1740,7 @@ function renderHrpfProfileForm(profile, { scope, readOnly, selfVisibleFields } =
 
   const identityBlock = `<div class="grid grid-cols-2 md:grid-cols-3 gap-3 pb-3 border-b">
     ${roField('Mã Nhân Viên', profile.employeeCode)}
-    ${roField('Họ và Tên', idn.fullName)}
+    ${editableHrOnly && !personName((DB.users || []).find(u => u.username === profile.username)?.name, profile.username, profile.employeeCode) && !personName((DB.hrProcesses || []).find(p => p.id === profile.processId)?.fullName, profile.employeeCode) ? `<div><label class="block text-[11px] font-semibold text-gray-500 mb-0.5" for="hrpfF_fullName">Họ và Tên</label>${textInput('hrpfF_fullName', profile.fullName)}</div>` : roField('Họ và Tên', idn.fullName)}
     ${roField('Phòng Ban / Chức Danh', (idn.dept || '') + (idn.jobTitle ? ' — ' + idn.jobTitle : ''))}
     ${roField('Email công ty', idn.email)}
     ${roField('Số điện thoại', idn.phone)}
@@ -1820,7 +1839,7 @@ function renderHrpfProfileForm(profile, { scope, readOnly, selfVisibleFields } =
     ${roField('Mã/Họ Tên QL cấp trên', managerManagerChainText)}
     ${roField('Lý do nghỉ việc/chuyển việc', profile.resignationReason)}
     ${roField('Ngày nghỉ việc thực tế', (profile.actualEndDate || profile.lastWorkingDate || '').slice(0, 10))}
-  </div>`;
+  </div>${editableHrOnly ? `<div class="text-[11px] text-gray-600 pb-3 border-b"><b>Các ô chỉ xem ở trên sửa ở đâu:</b> Mã bộ phận lấy ở Cơ Cấu Tổ Chức (sửa phòng ban, ô Mã Bộ Phận; để trống thì tự đặt theo viết tắt của tên). Khối/Ban và quản lý trực tiếp lấy từ tài khoản, sửa ở Hệ Thống → Người Dùng${profile.username ? '' : ' (<b class="text-amber-700">hồ sơ này chưa liên kết tài khoản nên đang trống</b>)'}. Lý do và ngày nghỉ việc lấy từ quy trình Offboarding.</div>` : ''}`;
 
   const manageActionsBlock = (scope !== 'MANAGE' || isReadOnly) ? '' : `<div class="flex flex-wrap items-center gap-2 pb-3 border-b">
     <button type="button" data-op="toggleHrpfManualStatus" class="px-2.5 py-1.5 rounded text-xs font-bold bg-amber-600 text-white hover:bg-amber-700">
@@ -2370,6 +2389,7 @@ function collectHrpfProfileFormValues(scope) {
         note: row.querySelector('.hrpf-secpos-note').value.trim() || null
       })).filter(it => it.positionKey);
     }
+    if (document.getElementById('hrpfF_fullName')) payload.fullName = (val('hrpfF_fullName') || '').trim() || null;
     if (document.getElementById('hrpfF_nationalId')) payload.nationalId = val('hrpfF_nationalId') || null;
     if (document.getElementById('hrpfF_socialInsuranceNo')) payload.socialInsuranceNo = val('hrpfF_socialInsuranceNo') || null;
     if (document.getElementById('hrpfF_taxCode')) payload.taxCode = val('hrpfF_taxCode') || null;

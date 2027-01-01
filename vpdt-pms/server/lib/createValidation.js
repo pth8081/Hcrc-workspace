@@ -4429,6 +4429,8 @@ const CREATE_MODULE_CONFIGS = {
           throw new CreateError(400, hint ? hint.message : `Không tìm thấy Vị Trí "${employeeJobTitle}" tại "${employeeDept}" trong Cơ Cấu Tổ Chức — vui lòng liên hệ bộ phận C&B (Nhân Sự) để bổ sung vị trí này trước khi tạo hồ sơ.`);
         }
 
+        Object.assign(payload, orgChart.spellAsNode(appliedOrgChartVersion, matchedPositionNode, { employeeDept, employeeJobTitle })); // viết đúng chữ như ở Cơ Cấu Tổ Chức
+
         // Email — để trống hợp lệ NẾU đợi IT cấp mới (mặc định), NHƯNG bắt buộc với nhân viên Siêu Thị
         // (đúng yêu cầu nghiệp vụ đã xác nhận trước đây: "đối với nhân viên siêu thị thì phải nhập email").
         const email = String(payload.email || '').trim();
@@ -4580,7 +4582,7 @@ const CREATE_MODULE_CONFIGS = {
           throw new CreateError(403, 'Không thể tự tạo quy trình Offboarding cho chính mình');
         }
         payload.employeeUsername = employee.username;
-        payload.fullName = employee.name || '';
+        { const { personName, resolveProfileDisplayName } = require('./employeeProfile'), own = (appData?.employeeProfiles || []).find(p => p.username === employee.username); payload.fullName = personName(employee.name, employee.username, own?.employeeCode) || (own && resolveProfileDisplayName(own, appData.users, collection)) || employee.name || ''; } // tài khoản họ tên chỉ là mã thì lấy tên ở hồ sơ
         payload.employeeDept = employee.dept || '';
         payload.employeeJobTitle = employee.jobTitle || '';
         payload.email = employee.email || '';

@@ -46,7 +46,8 @@ const COLUMNS = [
   { header: 'Vị Trí Làm Việc (Vị Trí, HO/STORE, tuỳ chọn)', key: 'posType', width: 24 },
   { header: 'Cấp Bậc (Vị Trí, tuỳ chọn)', key: 'jobGrade', width: 16 },
   { header: 'Định Biên Nhân Sự (Vị Trí, tuỳ chọn)', key: 'headcountQuota', width: 22 },
-  { header: 'Thứ Tự Hiển Thị (tuỳ chọn)', key: 'displayOrder', width: 14 }
+  { header: 'Thứ Tự Hiển Thị (tuỳ chọn)', key: 'displayOrder', width: 14 },
+  { header: 'Mã Bộ Phận (Phòng Ban, để trống thì tự đặt)', key: 'deptCode', width: 24 }
 ];
 
 function styleHeaderRow(row) {
@@ -111,7 +112,8 @@ const HEADER_HINTS = {
   posType: ['vi tri lam viec'],
   jobGrade: ['cap bac'],
   headcountQuota: ['dinh bien nhan su', 'dinh bien'],
-  displayOrder: ['thu tu hien thi']
+  displayOrder: ['thu tu hien thi'],
+  deptCode: ['ma bo phan']
 };
 
 function detectColumns(headerCells) {
@@ -164,7 +166,7 @@ function rowToPreviewItem(cells, cols, rowNumber) {
   // Cầu Phòng Ban/Vị Trí Làm Việc/Cấp Bậc/Định Biên/Thứ Tự Hiển Thị) nhưng KHÔNG xác định được đây là
   // Phòng Ban hay Vị Trí (thiếu cả Cấp 1 lẫn Chức Danh) thì KHÔNG được âm thầm bỏ qua — phải báo lỗi rõ
   // ràng bên dưới (tránh HR tưởng đã nhập nhưng dữ liệu bị lẳng lặng mất).
-  const hasOtherData = ['departmentRef', 'requiresDeptLabel', 'posType', 'jobGrade', 'headcountQuota', 'displayOrder']
+  const hasOtherData = ['deptCode', 'departmentRef', 'requiresDeptLabel', 'posType', 'jobGrade', 'headcountQuota', 'displayOrder']
     .some(f => { const v = get(f); return v !== '' && v != null; });
   if (!hasAnyLevel && !jobTitle && !hasOtherData) return null;
 
@@ -175,6 +177,7 @@ function rowToPreviewItem(cells, cols, rowNumber) {
   const pathKey = pathKeyOf(levels, depth);
 
   const departmentRef = String(get('departmentRef') || '').trim() || null;
+  const deptCode = String(get('deptCode') || '').trim().toUpperCase() || null;
   const requiresDeptLabelRaw = String(get('requiresDeptLabel') || '').trim();
   const requiresDeptLabel = normalizeHeader(requiresDeptLabelRaw);
   let requiresDept = true;
@@ -196,7 +199,8 @@ function rowToPreviewItem(cells, cols, rowNumber) {
 
   const isPosition = !!jobTitle;
   if (isPosition) {
-    // không có ràng buộc thêm — Vị Trí được phép có depth=0 (nằm thẳng dưới Công Ty).
+    // Vị Trí được phép có depth=0 (nằm thẳng dưới Công Ty).
+    if (deptCode) errors.push('"Mã Bộ Phận" chỉ áp dụng cho dòng Phòng Ban');
   } else {
     if (depth === 0) errors.push('Dòng Phòng Ban phải điền ít nhất "Cấp 1" (hoặc điền "Chức Danh" nếu dòng này là 1 Vị Trí)');
     if (requiresDeptLabelRaw) errors.push('"Yêu Cầu Phòng Ban" chỉ áp dụng cho Vị Trí (dòng có "Chức Danh")');
@@ -207,7 +211,7 @@ function rowToPreviewItem(cells, cols, rowNumber) {
 
   return {
     rowNumber, levels, depth, pathKey, isPosition,
-    jobTitle, departmentRef, requiresDept, posType, jobGrade, headcountQuota, displayOrder,
+    jobTitle, departmentRef, deptCode, requiresDept, posType, jobGrade, headcountQuota, displayOrder,
     valid: errors.length === 0, errors
   };
 }
@@ -226,6 +230,7 @@ function normalizeEchoedItem(it) {
     levels, depth, pathKey, isPosition,
     jobTitle: isPosition ? jobTitle : null,
     departmentRef: it && it.departmentRef ? String(it.departmentRef).trim() || null : null,
+    deptCode: !isPosition && it && it.deptCode ? String(it.deptCode).trim() || null : null,
     requiresDept: !(it && it.requiresDept === false),
     posType: it && (it.posType === 'HO' || it.posType === 'STORE') ? it.posType : null,
     jobGrade: it && it.jobGrade ? String(it.jobGrade).trim() || null : null,
@@ -332,7 +337,7 @@ function buildDraftVersionFromRows(list, rows, versionName, actorUsername) {
   const deptMetaByPath = new Map();
   for (const it of items) {
     if (it.isPosition) continue;
-    deptMetaByPath.set(it.pathKey, { departmentRef: it.departmentRef, displayOrder: it.displayOrder, levels: it.levels.slice(0, it.depth) });
+    deptMetaByPath.set(it.pathKey, { departmentRef: it.departmentRef, deptCode: it.deptCode, displayOrder: it.displayOrder, levels: it.levels.slice(0, it.depth) });
   }
   // Mọi path CHA (prefix) của BẤT KỲ path nào (Phòng Ban hay Vị Trí) đều cần 1 node Phòng Ban — thêm
   // entry mặc định (không departmentRef/displayOrder) nếu chưa có dòng khai báo riêng. Dùng Set (giữ
@@ -358,7 +363,7 @@ function buildDraftVersionFromRows(list, rows, versionName, actorUsername) {
     const parentNodeId = parts.length > 1 ? nodeIdByPath.get(parentPathKey) : root.nodeId;
     const node = orgChart.addNode(version, {
       parentNodeId, nodeType: 'DEPARTMENT', nodeName: parts[parts.length - 1],
-      departmentRef: meta.departmentRef, displayOrder: meta.displayOrder
+      departmentRef: meta.departmentRef, deptCode: meta.deptCode, displayOrder: meta.displayOrder
     });
     nodeIdByPath.set(pathKey, node.nodeId);
   }
@@ -404,7 +409,7 @@ function buildExportWorkbook(version) {
         if (levels.length > MAX_LEVELS) {
           throw new HttpError(400, `Phòng Ban "${child.nodeName}" sâu quá ${MAX_LEVELS} cấp — không xuất được theo mẫu đơn giản (tối đa ${MAX_LEVELS} cấp)`);
         }
-        pushRow(levels, { departmentRef: child.departmentRef || '', displayOrder: Number.isFinite(child.displayOrder) ? child.displayOrder : '' });
+        pushRow(levels, { departmentRef: child.departmentRef || '', deptCode: child.deptCode || '', displayOrder: Number.isFinite(child.displayOrder) ? child.displayOrder : '' });
         visit(child, levels);
       } else if (child.nodeType === 'POSITION') {
         if (ancestorDeptNames.length > MAX_LEVELS) {

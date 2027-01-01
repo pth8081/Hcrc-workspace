@@ -40,6 +40,8 @@ function logPositionTypeAction(req, actionType, targetObject, description) {
   }).catch(e => console.error('Lỗi ghi nhật ký hệ thống (Vị Trí Làm Việc):', e.message));
 }
 
+const { assertRenameFree } = require('../lib/catalogSpelling');
+
 const router = express.Router();
 router.use(requireAuth, blockIfMustChangePassword);
 
@@ -169,7 +171,7 @@ router.post('/:key/locations/rename', async (req, res) => {
       const t = findCustomType(arr, key);
       const locations = Array.isArray(t.locations) ? t.locations : [];
       if (!locations.includes(oldValue)) throw new HttpError(404, `Không tìm thấy "${oldValue}" trong danh sách địa điểm của "${t.label}"`);
-      if (locations.includes(newValue)) throw new HttpError(400, `"${newValue}" đã có trong danh sách địa điểm của "${t.label}"`);
+      if (locations.includes(newValue)) throw new HttpError(400, `"${newValue}" đã có trong danh sách địa điểm của "${t.label}"`); assertRenameFree(locations, oldValue, newValue);
       return arr.map(x => (x.key === key ? { ...x, locations: locations.map(v => (v === oldValue ? newValue : v)) } : x));
     });
     const warnings = (await cascadeStoreRename(oldValue, newValue))?.warnings || [];
@@ -196,7 +198,7 @@ router.post('/:key/job-titles/rename', async (req, res) => {
       const t = findCustomType(arr, key);
       const jobTitles = Array.isArray(t.jobTitles) ? t.jobTitles : [];
       if (!jobTitles.includes(oldValue)) throw new HttpError(404, `Không tìm thấy "${oldValue}" trong danh sách chức danh của "${t.label}"`);
-      if (jobTitles.includes(newValue)) throw new HttpError(400, `"${newValue}" đã có trong danh sách chức danh của "${t.label}"`);
+      if (jobTitles.includes(newValue)) throw new HttpError(400, `"${newValue}" đã có trong danh sách chức danh của "${t.label}"`); assertRenameFree(jobTitles, oldValue, newValue);
       return arr.map(x => (x.key === key ? { ...x, jobTitles: jobTitles.map(v => (v === oldValue ? newValue : v)) } : x));
     });
     await cascadeCustomPosTypeJobTitleRename(key, oldValue, newValue);

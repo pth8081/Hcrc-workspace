@@ -15836,6 +15836,33 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v33.98 — Liên kết hồ sơ với tài khoản, tên phòng ban và chức danh một cách viết
+
+**1. Tự liên kết hồ sơ với tài khoản**
+
+- Mã nhân viên và tên đăng nhập khớp không phân biệt chữ hoa, chữ thường, dấu cách (BL533 và bl533 là một người). Trước đây phải giống y từng chữ nên nhiều hồ sơ đã có mà Công & Phép vẫn báo chưa liên kết.
+- Mỗi ngày hệ thống quét hồ sơ cũ một lượt. Khớp chắc chắn thì tự liên kết và ghi nhật ký. Trường hợp không chắc (hai tài khoản trùng mã, tài khoản đã gắn hồ sơ khác...) thì giữ nguyên và báo Nhân Sự kèm lý do.
+- Nhân Sự xem và chạy ngay ở **Hồ Sơ Nhân Sự → Quản Lý Hồ Sơ → 🔗 Hồ Sơ Chưa Liên Kết**.
+- Công, phép, KPI đã khai khi chưa có hồ sơ (mã tạm) được chuyển sang mã nhân viên khi liên kết.
+
+**2. Họ và Tên**
+
+- Tài khoản có ô Họ và Tên chỉ ghi mã nhân viên (ví dụ BL3879) được coi là chưa có họ tên. Hệ thống lấy họ tên từ Onboarding hoặc hồ sơ điền vào tài khoản, và sửa luôn các quy trình Offboarding đã lập đang hiện mã. Không tìm được thì liệt kê ở **🔗 Hồ Sơ Chưa Liên Kết** để Nhân Sự nhập.
+- Hồ sơ chưa có tài khoản lấy tên từ quy trình Onboarding, không có thì lấy ô **Họ và Tên** mới trong hồ sơ (tạo tay, sửa, nhập Excel). Liên kết rồi thì theo tên của tài khoản.
+
+**3. Phòng ban, siêu thị, chức danh: một cách viết**
+
+- Nhập khác chữ hoa, chữ thường, dấu cách thì hệ thống tự chỉnh về cách viết trong danh mục. Thêm mục mới trùng kiểu này thì bị chặn.
+- Gộp tên trùng đã có: `node scripts/fix-duplicate-names.js` (chỉ liệt kê, không sửa). Xem xong mới chạy với `--confirm`. Chọn cách viết muốn giữ: `--giu "Nhân viên bán hàng"`. Chỉ gộp một tên: `--chi "Nhân viên bán hàng"`. Sao lưu CSDL trước khi `--confirm`.
+
+**4. Mã bộ phận trong hồ sơ**
+
+- Lấy ở **Cơ Cấu Tổ Chức**, không còn mã PHxxxx. Nhân Sự sửa phòng ban trên cây, nhập ô **Mã Bộ Phận** (hoặc cột Mã Bộ Phận khi nhập Excel), rồi áp dụng phiên bản. Hai bộ phận không dùng chung một mã.
+- Để trống thì hệ thống tự đặt: viết tắt đã khai trong danh mục Phòng Ban, rồi Mã Điểm của siêu thị, rồi chữ cái đầu của tên. Trùng thì thêm số. Trên cây, mã tự đặt có ghi "(tự đặt)"; khi áp dụng phiên bản, mã đó được ghi cố định để về sau không đổi.
+- Khối/Ban và quản lý trực tiếp lấy từ tài khoản, sửa ở Hệ Thống → Người Dùng. Lý do và ngày nghỉ việc lấy từ Offboarding.
+
+- **Triển khai**: copy code, `pm2 restart`. Không chạy SQL, không sửa `.env`. Nên chạy script ở mục 3 (chỉ liệt kê) để xem tên trùng.
+
 ## v33.97 — KPI: Bảng Tổng Hợp của phòng, siêu thị
 
 **1. Bảng tổng hợp KPI tháng**

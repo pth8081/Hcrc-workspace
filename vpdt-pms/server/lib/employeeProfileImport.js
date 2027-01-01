@@ -45,6 +45,7 @@ function styleHeaderRow(row) {
 const COLUMNS = [
   { header: 'Mã Nhân Viên (*)', key: 'employeeCode', width: 16 },
   { header: 'Tài Khoản VPDT (nếu có)', key: 'username', width: 16 },
+  { header: 'Họ Và Tên', key: 'fullName', width: 24 },
   { header: 'Ngày Sinh (YYYY-MM-DD)', key: 'dateOfBirth', width: 18 },
   { header: 'Giới Tính (Nam/Nữ/Khác)', key: 'gender', width: 14 },
   { header: 'Số CCCD/CMND', key: 'nationalId', width: 16 },
@@ -178,7 +179,7 @@ async function buildImportTemplateWorkbook() {
   sheet.columns = COLUMNS;
   styleHeaderRow(sheet.getRow(1));
   sheet.addRow({
-    employeeCode: 'NV1001', username: '', dateOfBirth: '1995-05-20', gender: 'Nam',
+    employeeCode: 'NV1001', username: '', fullName: 'Nguyễn Văn A', dateOfBirth: '1995-05-20', gender: 'Nam',
     nationalId: '079095001234', permanentAddress: '123 Đường ABC, Q.1, TP.HCM', currentAddress: '',
     personalEmail: 'nguyenvana@gmail.com', contactPhone: '0901234567',
     emergencyContactName: 'Nguyễn Thị B', emergencyContactPhone: '0909123456',
@@ -242,6 +243,7 @@ function normalizeHeader(s) {
 const HEADER_HINTS = {
   employeeCode: ['ma nhan vien (*)', 'ma nhan vien', 'ma nv'],
   username: ['tai khoan vpdt (neu co)', 'tai khoan vpdt', 'tai khoan', 'username'],
+  fullName: ['ho va ten', 'ho ten', 'ho va ten nhan vien'],
   dateOfBirth: ['ngay sinh (yyyy-mm-dd)', 'ngay sinh'],
   gender: ['gioi tinh (nam/nu/khac)', 'gioi tinh'],
   nationalId: ['so cccd/cmnd', 'cccd', 'cmnd', 'so cccd', 'so cmnd'],
@@ -397,6 +399,7 @@ function rowToPreviewItem(cells, cols, existingProfiles, existingUsers, seenCode
 
   return {
     employeeCode, username, dateOfBirth, gender,
+    fullName: String(get('fullName') || '').replace(/\s+/g, ' ').trim().slice(0, 200) || null,
     nationalId: String(get('nationalId') || '').trim() || null,
     permanentAddress: String(get('permanentAddress') || '').trim() || null,
     currentAddress: String(get('currentAddress') || '').trim() || null,
@@ -477,15 +480,16 @@ async function parseImportExcelBuffer(buffer, existingProfiles, existingUsers) {
 // DB.hrProcesses giống hrpfIdentitySnapshot() phía client, vì phục vụ xuất báo cáo nên cần đủ ngữ cảnh,
 // không chỉ employeeCode trần.
 function identitySnapshot(profile, usersByUsername, processesById) {
+  const proc = processesById.get(profile.processId), spare = proc?.fullName || profile.fullName || ''; // tên khi tài khoản để trống họ tên
   if (profile.username && usersByUsername.has(profile.username)) {
     const u = usersByUsername.get(profile.username);
-    return { fullName: u.name || '', dept: u.dept || '', jobTitle: u.jobTitle || '', email: u.email || '', phone: u.phone || '' };
+    return { fullName: u.name || spare, dept: u.dept || '', jobTitle: u.jobTitle || '', email: u.email || '', phone: u.phone || '' };
   }
   if (profile.processId && processesById.has(profile.processId)) {
     const p = processesById.get(profile.processId);
-    return { fullName: p.fullName || '', dept: p.employeeDept || '', jobTitle: p.employeeJobTitle || '', email: p.email || '', phone: p.phone || '' };
+    return { fullName: p.fullName || spare, dept: p.employeeDept || '', jobTitle: p.employeeJobTitle || '', email: p.email || '', phone: p.phone || '' };
   }
-  return { fullName: '', dept: '', jobTitle: '', email: '', phone: '' };
+  return { fullName: spare, dept: profile.dept || '', jobTitle: profile.jobTitle || '', email: '', phone: '' };
 }
 
 const STATUS_LABELS = { DRAFT: 'Chuẩn bị (chưa hoàn tất Onboarding)', ACTIVE: 'Đang làm việc', ON_LEAVE: 'Nghỉ dài hạn', INACTIVE: 'Đã nghỉ việc' };
@@ -531,7 +535,7 @@ function oldestAmendmentsOfContract(contract, limit) {
 // `sheet.columns`, các cột Hồ Sơ Nhân Sự thuần (CCCD/địa chỉ/ngân hàng/BHXH/MST...) vẫn xuất bình
 // thường cho người chỉ có hrProfileManage/hrProfileFullView/hrProfileEdit — không đánh đổi mất hẳn tính
 // năng của họ chỉ vì thiếu đúng 1 quyền không liên quan tới phần dữ liệu họ cần.
-async function buildExportWorkbook(profiles, users, hrProcesses, contracts, deptCodeMap, includeContractData = true) {
+async function buildExportWorkbook(profiles, users, hrProcesses, contracts, deptCodeMap, includeContractData = true, deptGroups = []) {
   const employeeProfile = require('./employeeProfile');
   const usersByUsername = new Map((users || []).map(u => [u.username, u]));
   const processesById = new Map((hrProcesses || []).map(p => [p.id, p]));
@@ -620,7 +624,7 @@ async function buildExportWorkbook(profiles, users, hrProcesses, contracts, dept
   for (const p of profiles || []) {
     const idn = identitySnapshot(p, usersByUsername, processesById);
     const c = findActiveContract(contracts, p.employeeCode);
-    const wired = employeeProfile.resolveWiredReadOnlyFields(p, users, hrProcesses);
+    const wired = employeeProfile.resolveWiredReadOnlyFields(p, users, hrProcesses, deptGroups);
     const histContracts = oldestContractsForEmployee(contracts, p.employeeCode, 3);
     const histAmendments = oldestAmendmentsOfContract(c, 3);
     const historyRow = {};
