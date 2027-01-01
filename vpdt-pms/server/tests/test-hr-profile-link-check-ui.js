@@ -109,7 +109,7 @@ async function main() {
     check('Thêm chức danh chỉ khác chữ hoa, dấu cách thì bị báo trùng', dup[0] && dup[1] === 'Nhân viên kho' && /bán hàng/i.test(dup[2]), dup);
     // Người đã nghỉ việc, tài khoản chỉ có mã (BL3855): sửa được họ tên ngay trong hồ sơ, tài khoản đổi theo
     by('BL904').status = 'INACTIVE'; await page.evaluate(() => openHrpfDetailModal('BL904', false)); await page.waitForTimeout(400); const hasBox = await page.evaluate(() => !!document.getElementById('hrpfF_fullName')); check('Hồ sơ đã nghỉ việc, tài khoản chỉ có mã: có ô Họ và Tên để sửa', hasBox);
-    if (hasBox) { await page.fill('#hrpfF_fullName', 'Trần Mẫu E'); await page.click('[data-op="saveHrpfManageProfile"]'); await page.waitForTimeout(500); } const acc = ep.APP_DATA.users.find(u => u.username === 'BL904'); check('Lưu xong tài khoản nhận họ tên', acc.name === 'Trần Mẫu E', acc.name); await shot('6-sua-ho-ten-nguoi-nghi-viec');
+    if (hasBox) { await page.fill('#hrpfF_fullName', 'Trần Mẫu E'); await page.evaluate(() => document.getElementById('hrpfF_fullName').scrollIntoView({ block: 'center' })); await shot('6-sua-ho-ten-nguoi-nghi-viec'); await page.click('[data-op="saveHrpfManageProfile"]'); await page.waitForTimeout(500); } const acc = ep.APP_DATA.users.find(u => u.username === 'BL904'); check('Lưu xong tài khoản nhận họ tên', acc.name === 'Trần Mẫu E', acc.name);
     await page.evaluate(() => { DB.users.find(u => u.username === 'BL904').name = 'BL904'; document.getElementById('hrpfDetailModal').classList.add('hidden'); });
     // Danh sách Offboarding: quy trình lập khi tài khoản chỉ có mã
     await page.evaluate(() => { switchTab('hrLifecycle'); }); await page.waitForFunction(() => typeof hrpLeaverLabel === 'function', null, { timeout: 8000 });
