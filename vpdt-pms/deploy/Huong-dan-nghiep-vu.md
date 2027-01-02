@@ -15836,35 +15836,40 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
-## v33.99 — KPI ký trên giấy: có bản ký mới chốt điểm cuối cùng
+## v33.99 — KPI ký trên giấy: phải có bản scan, Nhân Sự xác nhận mới kết thúc
 
-Áp dụng khi cấp cuối chọn **ký bên ngoài (trên giấy)**, cho cả phiếu KPI cá nhân và Bảng Tổng Hợp. Duyệt hoàn toàn trên hệ thống thì các bước giữ nguyên như trước.
+Áp dụng khi có cấp chọn **ký bên ngoài (trên giấy)**. Duyệt hoàn toàn trên hệ thống thì các bước giữ nguyên như trước.
 
-**Thứ tự các bước**
-1. Nhân viên tự đánh giá, các cấp trên hệ thống đánh giá, Nhân Sự xác nhận như cũ.
-2. Phiếu hoặc bảng chuyển sang **⏳ Chờ bản ký, chưa kết thúc**. Điểm lúc này là **tạm tính**, chưa có xếp loại, chưa vào báo cáo và lương.
-3. Nhân Sự in ra, trình Tổng giám đốc (hoặc người được chọn) ký trên giấy.
-4. Nhân Sự bấm **🖊️ Nhập Bản Ký & Chốt**: chọn ngày ký, tải bản đã ký lên (bắt buộc, PDF, JPG hoặc PNG, tối đa 15 MB), giữ nguyên điểm hoặc trừ, cộng theo ý kiến người ký, có lý do.
-5. Bấm **✅ Xác Nhận KPI Cuối Cùng**: KPI kết thúc, có xếp loại, nhân viên nhận thông báo, điểm vào báo cáo và lương.
+**1. Phiếu cá nhân** (ví dụ trưởng phòng, quản lý trực tiếp là Tổng giám đốc)
 
-**Phiếu cá nhân**: tab **🧾 Nhân Sự Đánh Giá & Xác Nhận → 🖊️ Chờ Ký & Chốt KPI**. Trừ, cộng vào từng tiêu chuẩn hoặc thẳng vào tổng điểm.
+Các bước giữ như luồng thường, chỉ khác Tổng giám đốc ký trên phiếu in thay vì bấm duyệt. Nhân Sự xác nhận một lần, ở cuối.
+1. Trưởng phòng tự đánh giá, gửi phiếu. Còn cấp nào duyệt trên hệ thống thì cấp đó duyệt như cũ.
+2. Phiếu chuyển sang **⏳ Chờ ký giấy, chưa kết thúc**. Trưởng phòng hoặc Nhân Sự bấm **🖨️ In Phiếu Trình Ký**, trình ký. Điểm trên bản in lấy theo nhật ký sự kiện, xếp loại ghi "dự kiến".
+3. Nhân Sự vào **🧾 Nhân Sự Đánh Giá & Xác Nhận → 🖊️ Chờ Ký Giấy**, bấm **🖊️ Nhập Bản Ký & Xác Nhận**: chọn ngày ký, tải bản scan lên (bắt buộc, PDF, JPG hoặc PNG, tối đa 15 MB), giữ nguyên điểm hoặc trừ, cộng theo người ký, có lý do. Trừ, cộng vào từng tiêu chuẩn hoặc thẳng vào tổng điểm.
+4. Bấm **✅ Nhân Sự Xác Nhận Hoàn Tất**: KPI kết thúc, có xếp loại, nhân viên nhận thông báo.
 
-**Bảng Tổng Hợp**: thêm cột **4. Chốt**. Trừ, cộng cho từng người; điểm mới tự ghi về phiếu KPI của người đó kèm lý do. Nhân Sự không tự trừ, cộng điểm của chính mình, cần thì nhờ người khác trong Nhân Sự chốt.
+Phiếu ký giấy không xác nhận hàng loạt được vì mỗi phiếu cần bản scan riêng. Kỳ KPI phải còn mở; còn mã khen thưởng chờ duyệt thì phải duyệt xong trước, như xác nhận thường.
+
+**2. Bảng Tổng Hợp có bước cuối ký giấy**
+1. Trưởng đơn vị, Nhân Sự xác nhận trên hệ thống như cũ. Bảng chuyển sang **⏳ Chờ bản ký**, điểm là tạm tính.
+2. In bảng, người phê duyệt cuối (mặc định Tổng giám đốc) ký.
+3. Nhân Sự bấm **🖊️ Nhập Bản Ký & Chốt** ở cột **4. Chốt**: ngày ký, bản scan bắt buộc, trừ, cộng từng người kèm lý do. Điểm mới tự ghi về phiếu KPI của người đó.
+4. Bấm **✅ Xác Nhận KPI Cuối Cùng** thì KPI của cả bảng mới kết thúc. Kỳ KPI đã khoá vẫn chốt được.
+
 - Người trong bảng, dù phiếu riêng đã xong, vẫn là chưa kết thúc cho tới khi bảng được chốt.
-- Phiếu riêng của trưởng đơn vị còn chờ bản ký vẫn vào được bảng. Chốt bảng thì phiếu đó kết thúc luôn, không phải chốt hai lần.
-- Bảng bị trả lại sau khi chốt: phần trừ, cộng của bước chốt được gỡ khỏi phiếu. Người trong bảng vẫn là chưa kết thúc cho tới khi lập lại và chốt, hoặc bỏ bảng.
+- Phiếu riêng của mọi người, kể cả phiếu ký giấy của trưởng đơn vị, phải kết thúc trước thì mới lập được bảng.
+- Nhân Sự không tự trừ, cộng điểm của chính mình, cần thì nhờ người khác trong Nhân Sự chốt.
+- Bảng bị trả lại sau khi chốt: phần trừ, cộng theo bản ký được gỡ khỏi phiếu. Người trong bảng vẫn là chưa kết thúc cho tới khi lập lại và chốt, hoặc bỏ bảng.
 
-**Chốt nhầm**: bấm **🔓 Mở Lại** (phiếu) hoặc **🔓 Mở Lại Bước Chốt** (bảng). Bản ký và phần trừ, cộng của bước chốt bị bỏ, điểm về như trước khi chốt. Chỉ mở lại, hoặc trả lại bảng đã chốt, khi kỳ KPI còn mở; nhân viên trong bảng nhận thông báo. Người có phần trừ, cộng của chính mình trong bảng thì không tự mở lại hay trả lại được, phải nhờ người khác trong Nhân Sự.
+**Nhập nhầm**: bấm **🔓 Mở Lại** (phiếu) hoặc **🔓 Mở Lại Bước Chốt** (bảng). Bản ký và phần trừ, cộng theo bản ký bị bỏ, điểm về như trước khi ký, rồi nhập lại. Chỉ mở lại, hoặc trả lại bảng đã chốt, khi kỳ KPI còn mở; nhân viên nhận thông báo. Người có phần trừ, cộng của chính mình trong bảng thì không tự mở lại hay trả lại được.
 
-**Nhân viên** thấy điểm tạm tính, có ghi rõ chưa phải kết quả cuối cùng; chốt xong thì thấy lý do trừ, cộng và nút **📎 Xem Bản Đã Ký**. Người có phiếu chốt theo bảng thì không thấy file của bảng, vì trong đó có điểm của người khác.
+**Nhân viên** thấy rõ KPI chưa kết thúc và đang chờ ai ký; xong thì thấy lý do trừ, cộng và nút **📎 Xem Bản Đã Ký** của phiếu mình. File scan của Bảng Tổng Hợp thì nhân viên không xem được, vì có điểm của người khác.
 
-**Báo cáo KPI**: thêm số người đã kết thúc và số người chờ bản ký, cột **Phê Duyệt Cuối Trừ, Cộng**, lựa chọn lọc **Chờ bản ký**. Bình quân chỉ tính người đã kết thúc. KPI 6 tháng, năm, lương theo KPI và thưởng tháng 13 cũng chỉ lấy điểm đã kết thúc; màn KPI của kỳ lương ghi rõ ai còn chờ bản ký.
-
-**Kỳ đã khoá** vẫn nhập bản ký và chốt được, vì phiếu đã đủ xác nhận từ trước.
+**Báo cáo KPI**: thêm số người đã kết thúc và số người chờ bản ký, cột **Phê Duyệt Cuối Trừ, Cộng**, lựa chọn lọc **Chờ bản ký**. Bình quân chỉ tính người đã kết thúc. KPI 6 tháng, năm, lương theo KPI và thưởng tháng 13 cũng chỉ lấy điểm đã kết thúc.
 
 **Dữ liệu cũ**: phiếu và bảng đã hợp lệ trước bản này giữ nguyên là đã kết thúc, không phải làm lại. Phiếu, bảng đang chờ xác nhận lúc cập nhật thì đi theo cách mới.
 
-- **Triển khai**: copy code, `pm2 restart`. Không cần SQL mới, không sửa `.env`. Máy đang ở bản trước 33.97 thì vẫn phải chạy `sql/schema.sql` một lần như hướng dẫn của 33.97. Đã có phiếu hoặc bảng chờ bản ký thì không nên quay về bản cũ: bản cũ không hiểu trạng thái này.
+- **Triển khai**: copy code, `pm2 restart`. Không cần SQL mới, không sửa `.env`. Máy đang ở bản trước 33.97 thì vẫn phải chạy `sql/schema.sql` một lần như hướng dẫn của 33.97. Đã có bảng chờ bản ký, hoặc phiếu, bảng đã kết thúc theo bản ký thì không nên quay về bản cũ.
 
 ## v33.98 — Liên kết hồ sơ với tài khoản, tên phòng ban và chức danh một cách viết
 
@@ -15932,8 +15937,8 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 **2. Cấp ký bên ngoài, trên giấy**
 
 - Ở hộp chọn cấp đánh giá, mỗi cấp có **Hình thức ký**: Ký trên hệ thống (mặc định) hoặc **Ký bên ngoài (trên giấy)**. Người ký chọn theo chức danh, chọn người, hoặc nhập tên nếu không có tài khoản. Cấp Nhân Sự luôn ký trên hệ thống.
-- Cấp ký bên ngoài không giữ phiếu lại: phiếu đi tiếp, điểm tính theo nhật ký sự kiện. Người ký có ý kiến trừ, cộng thì Nhân Sự nhập kèm lý do lúc nhập bản ký và chốt (từ 33.99).
-- **Từ 33.99**: Nhân Sự xác nhận xong thì phiếu chờ bản ký, chưa kết thúc; nhập bản ký và chốt mới xong. Tab **🧾 Nhân Sự → 🖊️ Chờ Ký & Chốt KPI** để in một hoặc nhiều phiếu, bản in có chân ký sẵn tên. Chức danh có nhiều người giữ thì chọn tên trước khi in. Phiếu chưa hoàn tất mà in thì có chữ BẢN NHÁP.
+- Cấp ký bên ngoài không giữ phiếu lại: phiếu đi tiếp, điểm tính theo nhật ký sự kiện. Người ký có ý kiến trừ, cộng thì Nhân Sự nhập kèm lý do lúc nhập bản ký (từ 33.99).
+- **Từ 33.99**: ký xong, Nhân Sự nhập bản scan và xác nhận thì phiếu mới kết thúc. Tab **🧾 Nhân Sự → 🖊️ Chờ Ký Giấy** để in một hoặc nhiều phiếu, bản in có chân ký sẵn tên. Chức danh có nhiều người giữ thì chọn tên trước khi in. Phiếu chưa hoàn tất mà in thì có chữ BẢN NHÁP.
 - **Ghi Nhận Đã Ký** (từ 33.99 chỉ còn cho phiếu đã hợp lệ từ trước) không bắt buộc: nhập ngày ký, đính kèm bản chụp (PDF, JPG, PNG). Làm được cả khi kỳ đã khoá. Nhân Sự điều chỉnh điểm sau đó thì ghi nhận cũ bị bỏ, phải ký lại.
 
 - **Triển khai**: copy code, `pm2 restart`. Không cần chạy `sql/schema.sql`, không sửa `.env`. Chưa khai gì mới thì KPI chạy như cũ. Đã khai cấp siêu thị phụ trách hoặc ký bên ngoài thì không nên quay về bản cũ: bản cũ không hiểu hai loại cấp này.

@@ -49,13 +49,13 @@ function turnOf(x, steps, user) {
 const mean = (l) => { const x = l.filter(v => v !== null && v !== undefined); return x.length ? round1(x.reduce((a, b) => a + b, 0) / x.length) : null; };
 const signed = (n) => `${n < 0 ? '−' : '+'}${String(Math.abs(n)).replace('.', ',')}%`;
 const totalsOf = (rows) => { const grades = {}; for (const r of rows) if (r.grade) grades[r.grade] = (grades[r.grade] || 0) + 1; return { people: rows.length, self: mean(rows.map(r => r.self)), mgr: mean(rows.map(r => r.mgr)), final: mean(rows.map(r => r.final)), grades }; };
-// Phiếu riêng đã đủ để vào bảng chưa. Phiếu còn chờ bản ký chỉ vào được bảng có bước cuối ký giấy: chốt bảng thì phiếu đó cũng kết thúc.
-const isReady = (p, paper) => p.slip === 'DONE' || (paper && p.slip === 'SIGN');
-// people: các dòng của lib/kpiReport.js rowOf ; skip: { mã: lý do không tính } ; paper: bước cuối ký giấy.
-function build(people, skip = {}, paper = false) {
-  const left = people.filter(p => skip[p.code] !== undefined), use = people.filter(p => skip[p.code] === undefined), open = use.filter(p => !isReady(p, paper)); if (open.length) throw new HttpError(409, `Còn ${open.length} người chưa hoàn tất phiếu KPI: ${open.slice(0, 5).map(p => p.name).join(', ')}${open.length > 5 ? '...' : ''}. Chờ hoàn tất, hoặc ghi lý do không tính`);
+// Phiếu riêng đã kết thúc thì mới vào bảng được, kể cả phiếu ký giấy của trưởng đơn vị.
+const isReady = (p) => p.slip === 'DONE';
+// people: các dòng của lib/kpiReport.js rowOf ; skip: { mã: lý do không tính }
+function build(people, skip = {}) {
+  const left = people.filter(p => skip[p.code] !== undefined), use = people.filter(p => skip[p.code] === undefined), open = use.filter(p => !isReady(p)); if (open.length) throw new HttpError(409, `Còn ${open.length} người chưa hoàn tất phiếu KPI: ${open.slice(0, 5).map(p => p.name).join(', ')}${open.length > 5 ? '...' : ''}. Chờ hoàn tất, hoặc ghi lý do không tính`);
   if (!use.length) throw new HttpError(400, 'Đơn vị này chưa có ai hoàn tất phiếu KPI'); const why = (p) => { const v = text(skip[p.code], 200); if (!v) throw new HttpError(400, `Vui lòng ghi lý do không tính ${p.name}`); return v; };
-  const rows = use.map(p => ({ code: p.code, name: p.name, jobTitle: p.jobTitle, self: p.self, mgr: p.mgr, adjust: p.adjust || 0, final: p.draft, grade: p.draftGrade || '', ...(p.slip === 'SIGN' ? { pending: true } : {}), reasons: p.reasons.map(r => `${r.code} ${signed(r.percent)}: ${r.note}${r.store ? ` (${r.store})` : ''}`) }));
+  const rows = use.map(p => ({ code: p.code, name: p.name, jobTitle: p.jobTitle, self: p.self, mgr: p.mgr, adjust: p.adjust || 0, final: p.draft, grade: p.draftGrade || '', reasons: p.reasons.map(r => `${r.code} ${signed(r.percent)}: ${r.note}${r.store ? ` (${r.store})` : ''}`) }));
   return { rows, excluded: left.map(p => ({ code: p.code, name: p.name, jobTitle: p.jobTitle, note: why(p) })), totals: totalsOf(rows) };
 }
 const SIGNED = new Set(['CREATE', 'APPROVE', 'FINAL']), stamp = (x, user, action, at, more = {}) => ({ ...x, rev: (x.rev || 0) + 1, log: [...(x.log || []), { action, by: user.username, name: user.name || user.username, title: user.jobTitle || '', at, ...more, ...(SIGNED.has(action) ? { hash: esign.hashOf({ month: x.month, dept: x.dept, rows: x.rows, excluded: x.excluded }, action, user.username, at) } : {}) }].slice(-100) });
@@ -67,7 +67,7 @@ function create(unit, content, steps, user, at, old) {
 // Đủ các bước trên phần mềm: còn chân ký giấy thì chờ bản ký, không thì kết thúc.
 function finish(x, steps, at) {
   const outside = steps.filter(s => s.paper).map(s => ({ id: s.id, signers: s.signers })); if (outside.length) return { ...x, status: 'SIGN', sign: true, outside };
-  if (x.rows.some(r => r.pending)) throw new HttpError(409, 'Bảng này có phiếu còn chờ bản ký, mà bước cuối vừa đổi sang phê duyệt trên phần mềm. Trả lại bảng, chốt phiếu đó rồi lập lại'); return { ...x, status: 'DONE', doneAt: at, outside, sign: undefined };
+  return { ...x, status: 'DONE', doneAt: at, outside, sign: undefined };
 }
 function approve(x, steps, user, at, comment) {
   const turn = turnOf(x, steps, user); if (!turn) throw new HttpError(403, 'Bảng này không chờ bạn xác nhận'); const note = text(comment, 1000), next = stamp({ ...x, passed: [...x.passed, ...turn.ids] }, user, 'APPROVE', at, { steps: turn.ids, ...(note ? { comment: note } : {}) });
@@ -90,7 +90,7 @@ function cleanChanges(x, input, ownCode) {
 function checkClose(x, steps, user, input, today) { if (x.status === 'DONE') throw new HttpError(409, 'Bảng này đã kết thúc'); if (!canClose(x, steps, user)) throw new HttpError(403, 'Chỉ Nhân Sự chốt được, sau khi bảng đã đủ xác nhận trên hệ thống'); const on = String(input?.on || ''); if (!isDay(on) || on > today) throw new HttpError(400, 'Vui lòng chọn ngày ký, không sau hôm nay'); if (!input.fileUrl) throw new HttpError(400, 'Vui lòng tải lên bản đã ký (PDF hoặc ảnh)'); return on; }
 // got: Map(mã → { final, grade }) lấy từ phiếu sau khi đã ghi.
 function close(x, steps, user, input, changes, got, today, at) {
-  const on = checkClose(x, steps, user, input, today), by = new Map(changes.map(c => [c.code, c])), rows = x.rows.map(r => { const c = by.get(r.code), g = got.get(r.code), { pending, ...rest } = r; return { ...rest, was: { final: r.final, grade: r.grade, reasons: r.reasons, ...(pending ? { pending } : {}) }, ...(c ? { last: c.percent } : {}), final: g.final, grade: g.grade || '', reasons: c ? [...r.reasons, `Phê duyệt cuối ${signed(c.percent)}: ${c.note}`] : r.reasons }; });
+  const on = checkClose(x, steps, user, input, today), by = new Map(changes.map(c => [c.code, c])), rows = x.rows.map(r => { const c = by.get(r.code), g = got.get(r.code); return { ...r, was: { final: r.final, grade: r.grade, reasons: r.reasons }, ...(c ? { last: c.percent } : {}), final: g.final, grade: g.grade || '', reasons: c ? [...r.reasons, `Phê duyệt cuối ${signed(c.percent)}: ${c.note}`] : r.reasons }; });
   return stamp({ ...x, rows, totals: totalsOf(rows), status: 'DONE', doneAt: at, outside: x.outside.map(o => ({ ...o, signed: { on, fileUrl: input.fileUrl, fileName: text(input.fileName, 200) || 'Bản đã ký', by: user.username, name: user.name || user.username, at } })) }, user, 'FINAL', at, { on, changed: changes.length });
 }
 // Người đang bị phê duyệt cuối trừ hoặc cộng thì không tự bỏ kết quả đó được, phải nhờ người khác.
