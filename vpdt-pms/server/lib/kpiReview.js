@@ -151,8 +151,8 @@ const canFinalize = (review, person, user, ctx) => (review?.status === 'SIGN' &&
 function finalize(review, person, user, ctx, input, config, today, at, effect) {
   if (review?.status === 'DONE') throw new HttpError(409, 'Phiếu này đã kết thúc'); if (!canFinalize(review, person, user, ctx)) throw new HttpError(403, 'Phiếu này không chờ bạn nhập bản ký'); const on = String(input?.on || '');
   if (!isDay(on) || on > today) throw new HttpError(400, 'Vui lòng chọn ngày ký, không sau hôm nay'); if (!input.fileUrl) throw new HttpError(400, 'Vui lòng tải lên bản đã ký (PDF hoặc ảnh)');
-  const who = { by: user.username, name: user.name || user.username, at }, signed = { on, fileUrl: input.fileUrl, fileName: text(input.fileName, 200) || 'Bản đã ký', ...who }, first = review.status === 'REVIEW', from = first ? approve(review, person, user, ctx, {}, config, at, effect, true) : review, next = { ...from, status: 'DONE', doneAt: at, adjust: [...(from.adjust || []), ...cleanLast(from, input.adjust, user, at)], outside: from.outside.map(o => ({ ...o, signed })), ended: { on, ...who } };
-  next.finalScore = finalOf(next); next.grade = gradeOf(next.finalScore, config); return stamp(next, user, first ? 'APPROVE' : 'FINAL', at, { score: next.finalScore, on, ...(first ? { level: null, sendTo: 'DONE' } : {}), ...(next.adjust.some(isLast) ? { comment: adjustText({ ...next, adjust: next.adjust.filter(isLast) }) } : {}) });
+  const who = { by: user.username, name: user.name || user.username, at }, signed = { on, fileUrl: input.fileUrl, fileName: text(input.fileName, 200) || 'Bản đã ký', ...who }, first = review.status === 'REVIEW', step = first ? nextOf(review, person, ctx) : null, from = first ? approve(review, person, user, ctx, {}, config, at, effect, true) : review, next = { ...from, status: 'DONE', doneAt: at, adjust: [...(from.adjust || []), ...cleanLast(from, input.adjust, user, at)], outside: from.outside.map(o => ({ ...o, signed })), ended: { on, ...who } };
+  next.finalScore = finalOf(next); next.grade = gradeOf(next.finalScore, config); return stamp(next, user, first ? 'APPROVE' : 'FINAL', at, { score: next.finalScore, on, ...(first ? (step.hr ? { level: null, sendTo: 'DONE' } : { level: step.no, passed: from.passed.filter(id => !(review.passed || []).includes(id)), sendTo: 'END' }) : {}), ...(next.adjust.some(isLast) ? { comment: adjustText({ ...next, adjust: next.adjust.filter(isLast) }) } : {}) });
 }
 // Bỏ chốt: về lại chờ bản ký, bỏ bản đã ký và các dòng trừ cộng của bước chốt.
 const unclose = (review) => { const { ended, ...x } = review, next = { ...x, status: 'SIGN', grade: null, doneAt: null, adjust: (x.adjust || []).filter(a => !isLast(a)), outside: (x.outside || []).map(({ signed, ...o }) => o) }; next.finalScore = finalOf(next); return next; };
@@ -223,7 +223,7 @@ function submit(review, person, user, ctx, at) {
   if (review.status !== 'DRAFT') throw new HttpError(409, 'Phiếu này đã gửi rồi');
   checkPlan(review); assertRedone(review);
   const miss = review.criteria.find(c => c.self === null); if (miss) throw new HttpError(400, `Vui lòng tự chấm điểm "${miss.name}"`);
-  const next = { ...review, status: 'REVIEW', returned: null, passed: [], scoredBy: null, finalScore: null, adjust: [], unit: { dept: person.dept, jobTitle: person.jobTitle, block: person.block } }; // unit: đơn vị lúc gửi, dùng cho báo cáo và kỳ KPI dù sau này chuyển nơi khác
+  const next = { ...review, status: 'REVIEW', returned: null, passed: [], scoredBy: null, finalScore: null, inkScore: null, adjust: [], unit: { dept: person.dept, jobTitle: person.jobTitle, block: person.block } }; // unit: đơn vị lúc gửi, dùng cho báo cáo và kỳ KPI dù sau này chuyển nơi khác
   if (!nextOf(next, person, ctx)) throw Object.assign(new HttpError(400, 'Chưa có ai đánh giá KPI cho bạn. Quản trị viên đã được báo để khai ở Cấu Hình Đánh Giá KPI'), { noApprover: 'phiếu KPI' });
   return stamp(next, user, 'SUBMIT', at);
 }
@@ -284,7 +284,7 @@ function stageOf(review, person, ctx) {
   if (!review) return 'NONE';
   if (review.status === 'DONE' || review.status === 'SIGN') return review.status;
   if (review.status === 'DRAFT') return review.plan?.status === 'SENT' ? 'PLAN_WAIT' : review.returned ? (review.returned.kind === 'REJECT' ? 'REJECTED' : 'MORE') : review.plan?.status === 'REJECT' ? 'REJECTED' : review.plan?.status === 'RETURN' ? 'MORE' : review.criteria.some(c => c.self !== null) ? 'SELF' : review.plan?.status === 'OK' ? 'PLANNED' : 'PLAN';
-  const next = nextOf(review, person, ctx), ink = outsideOf(person, ctx).length > 0; if (ink && next && !next.hr && !next.care && !nextOf({ ...review, passed: [...(review.passed || []), next.id] }, person, ctx)) return 'SIGN'; // không có Nhân Sự nào khác: quản lý cấp cuối nhập bản ký
+  const next = nextOf(review, person, ctx), ink = outsideOf(person, ctx).length > 0; if (ink && next && !next.hr && !next.care && next.users.some(u => isInkTurn(review, person, u, ctx))) return 'SIGN'; // không có Nhân Sự nào khác: quản lý cấp cuối nhập bản ký
   return !next || (next.care && (!next.pending.length || next.pending.some(p => !p.users.length))) ? 'STUCK' : next.care ? 'STORES' : next.hr ? (ink ? 'SIGN' : 'HR') : review.scoredBy ? 'UPPER' : 'LEVEL1';
 }
 // Nhân viên chỉ thấy điểm quản lý khi quản lý đã chấm xong, không thấy bản chấm dở.
@@ -296,6 +296,8 @@ function view(review, person, user, ctx, config, closed = false) {
     canRecall: !closed && own && review.status === 'REVIEW' && !review.scoredBy && !review.passed?.length, canReturn: !!turn || (!closed && (done || sign) && isHrOf(person.user, user, ctx) && !own), canOpinion: !closed && own && !!review.scoredBy, outside: done || sign ? review.outside || [] : outsideOf(person, ctx), canMarkSigned: canMarkSigned(review, person, user, ctx) };
 }
 // Sự kiện ghi, sửa hoặc được duyệt sau khi phiếu đã sẵn sàng in trình ký: điểm có thể khác bản giấy. events: nhật ký đang có hiệu lực của kỳ.
+// inkScore: điểm theo nhật ký lúc phiếu bắt đầu chờ ký, để biết có lệch với lúc nhập bản ký không (kể cả khi sự kiện bị xoá).
+const markInk = (review, person, ctx, effect) => (review.status === 'REVIEW' && !review.scoredBy && stageOf(review, person, ctx) === 'SIGN' ? { ...review, inkScore: round1(Math.max(0, effect.rows.reduce((s, x) => s + x.suggest, 0) - effect.overflow)) } : review);
 const timeOf = (t) => { const m = /(\d{1,2}):(\d{2}):(\d{2}),? (\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(t || ''); return m ? `${m[6]}${m[5].padStart(2, '0')}${m[4].padStart(2, '0')}${m[1].padStart(2, '0')}${m[2]}${m[3]}` : ''; };
 function lateEvents(review, events) { if (review.status !== 'REVIEW' || review.scoredBy) return []; const since = timeOf((review.log || []).filter(l => ['SUBMIT', 'STORE', 'APPROVE'].includes(l.action)).at(-1)?.at); return !since ? [] : events.filter(e => [e.at, e.editedAt, e.approval?.at].some(t => timeOf(t) > since)); }
 // Trung bình các tháng đã hoàn tất trong kỳ (tháng chưa hoàn tất không tính vào mẫu số).
@@ -306,4 +308,4 @@ function average(reviews, months) {
 }
 const periodMonths = (year, part) => Array.from({ length: part === 'YEAR' ? 12 : 6 }, (_, i) => `${year}-${String(i + 1 + (part === 'H2' ? 6 : 0)).padStart(2, '0')}`);
 
-module.exports = { lateEvents, groupsOf, CONFIG_KEY, DEFAULT_CONFIG, STAGE, MAX_TASKS, round1, isMonth, isDay, addMonths, resolveConfig, cleanConfig, formFor, gradeOf, cleanTasks, total, newReview, syncForm, applyScores, applyDraft, nextOf, turnOf, planUsersOf, markSigned, isLast, lastOf, canFinalize, finalize, reopen, applySheet, undoSheet, stamp, submit, sendPlan, canDecidePlan, decidePlan, hrNames, recall, saveManagerScores, approve, adjustDone, adjustOf, adjustText, giveBack, levelOf, canView, stageOf, view, average, periodMonths, text };
+module.exports = { markInk, lateEvents, groupsOf, CONFIG_KEY, DEFAULT_CONFIG, STAGE, MAX_TASKS, round1, isMonth, isDay, addMonths, resolveConfig, cleanConfig, formFor, gradeOf, cleanTasks, total, newReview, syncForm, applyScores, applyDraft, nextOf, turnOf, planUsersOf, markSigned, isLast, lastOf, canFinalize, finalize, reopen, applySheet, undoSheet, stamp, submit, sendPlan, canDecidePlan, decidePlan, hrNames, recall, saveManagerScores, approve, adjustDone, adjustOf, adjustText, giveBack, levelOf, canView, stageOf, view, average, periodMonths, text };
