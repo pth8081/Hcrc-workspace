@@ -15842,7 +15842,8 @@ Công chuẩn siêu thị = số ngày của tháng − 4 ngày nghỉ tuần: t
 
 - Ví dụ tháng 31 ngày: làm 26 công và nghỉ không lương 1 ngày là 26/27, trừ 1 công. Làm đủ 27 công thì nhận đủ lương tháng.
 - Ô **Ngày công chuẩn Siêu Thị** ở Cấu Hình Lương là số của tháng 30 ngày. Khai 26 tức là nghỉ tuần 4 ngày, khai 25 tức là nghỉ 5 ngày.
-- **Tự Động Phân Ca** lấy cùng số này làm công mục tiêu, nên xếp đủ lịch là đủ công. Lịch đã xếp trước theo 26 công cho tháng 31 ngày cần xếp thêm 1 ca cho mỗi người, nếu không mỗi người thiếu 1 công. Cách chắc nhất là chạy lại Tự Động Phân Ca cho các ngày còn lại.
+- **Tự Động Phân Ca** lấy cùng số này làm công mục tiêu, nên xếp đủ lịch là đủ công. Lịch đã xếp trước theo 26 công cho tháng 31 ngày cần xếp thêm 1 ca cho mỗi người, nếu không mỗi người thiếu 1 công. Chạy lại Tự Động Phân Ca và chọn **Xếp lại từ đầu**; chọn Giữ ca đã phân thì nhiều người không thêm được ca nào mà không làm quá 6 ngày liền.
+- Tháng 31 ngày mỗi người chỉ có 4 ngày nghỉ nên ngày nghỉ dồn vào một số hôm, các hôm đó có thể báo thiếu người. Giảm số người cần, hoặc nới số ngày làm liền tối đa.
 - Bộ xếp ca dời được cả chuỗi ngày nghỉ nên 27 ca vẫn không ai làm quá 6 ngày liền. Ca cố định nghỉ một thứ trong tuần mà thiếu công (tháng có 5 Chủ Nhật) thì màn Kiểm Tra báo. Nên xếp từng tháng một để đúng công của từng tháng.
 - Ô Ngày công chuẩn Siêu Thị nhận số từ 20 đến 30.
 - Kỳ lương tạo trước v34.02 giữ cách tính cũ. Kỳ tạo ở v34.02 đã xác nhận công mà chưa duyệt thì phải xác nhận lại.
