@@ -34,10 +34,11 @@ const taxStale = (slip, rateConfig, dependentCount) => slip.kind !== 'MONTH13' &
 const basisOf = (slip) => slip.payBasis || { base: (slip.details || []).filter(d => d.componentCode === 'BASIC_SALARY').reduce((s, d) => s + (Number(d.amount) || 0), 0) };
 // appData: không cần dữ liệu chấm công, làm thêm, đơn nghỉ. profiles: những người thuộc kỳ. → [{ employeeCode, items: [{ label, from, to }], added: chưa có phiếu mà nay tính được lương, removed: lý do nay không tính được dù đang có phiếu }]
 // removed chỉ để báo, KHÔNG chặn: tính lại là người đó mất phiếu (VD nghỉ việc đầu tháng sau), kế toán tự quyết.
+const NO_WORK = { std: 1, credit: 1, short: 0, unpaid: 0, bhxh: 0 }; // người chưa có phiếu: chỉ cần biết nay có tính được lương không
 function contractChanges(period, slips, profiles, appData, currentConfig) {
   const rateConfig = { ...currentConfig, ...period.calcRates }; // tính bằng bộ số cũ để phần chung (rateChanges) không bị kể lại ở từng người
   if (Number(period.periodMonth) > 12) return []; // thưởng tháng 13 đã so riêng ở routes/payrollKpi.js
-  const light = { ...appData, attendanceRecords: [], overtimeRequests: [], leaveRequests: [] }, have = new Map(slips.map(s => [s.employeeCode, s])), out = [];
+  const light = { ...appData, ...(period.payByWork ? { payWork: new Map([...profiles.map(p => [p.employeeCode, NO_WORK]), ...slips.filter(s => s.work).map(s => [s.employeeCode, s.work])]) } : {}), attendanceRecords: [], overtimeRequests: [], leaveRequests: [] }, have = new Map(slips.map(s => [s.employeeCode, s])), out = [];
   for (const p of profiles) {
     const now = payroll.computeEmployeePayslip(p.employeeCode, period, light, rateConfig), slip = have.get(p.employeeCode);
     have.delete(p.employeeCode);
@@ -45,7 +46,7 @@ function contractChanges(period, slips, profiles, appData, currentConfig) {
     if (!slip) { out.push({ employeeCode: p.employeeCode, added: true, items: [{ label: LABELS.base, from: 0, to: now.payBasis.base }] }); continue; }
     const was = basisOf(slip), keys = slip.payBasis ? [...new Set([...Object.keys(was), ...Object.keys(now.payBasis)])] : ['base', 'noInsurance'];
     // Tháng đó nghỉ đủ ngày nên vốn không trích bảo hiểm: miễn trích hay không cũng ra cùng số.
-    const offLimit = Number(rateConfig.insuranceOffDays ?? 14) || 0, noneAnyway = offLimit > 0 && (Number(slip.unpaidDays) || 0) + (Number(slip.bhxhDays) || 0) >= offLimit;
+    const offLimit = Number(rateConfig.insuranceOffDays ?? 14) || 0, noneAnyway = offLimit > 0 && (slip.work ? slip.work.short : (Number(slip.unpaidDays) || 0) + (Number(slip.bhxhDays) || 0)) >= offLimit;
     const items = keys.filter(k => !(k === 'noInsurance' && noneAnyway) && k !== 'dependents' && (was[k] || 0) !== (now.payBasis[k] || 0)).map(k => ({ label: LABELS[k] || k, from: was[k] || 0, to: now.payBasis[k] || 0, ...(k === 'noInsurance' ? { text: now.payBasis[k] ? 'có trích thành không trích' : 'không trích thành có trích' } : {}) }));
     if (items.some(i => i.label === LABELS.noInsurance)) for (const i of items) if (i.label === LABELS.insured) i.hidden = true; // đã nói có trích hay không thì thôi kê mức đóng; vẫn giữ để signOf nhận ra khi đổi tiếp
     // Số người phụ thuộc: chỉ báo khi làm thuế khác đi. Công chuẩn (VD nhóm làm thứ 7, chuyển khối): chỉ báo khi phiếu có khoản tính theo ngày, giờ; nghỉ trọn tháng thì đằng nào cũng trừ hết lương.

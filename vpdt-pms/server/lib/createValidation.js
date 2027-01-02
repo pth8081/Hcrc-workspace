@@ -5130,7 +5130,8 @@ const CREATE_MODULE_CONFIGS = {
       const payroll = require('./payroll');
       if (!payroll.canManagePayroll(user)) throw new CreateError(403, 'Bạn không có quyền tạo kỳ lương');
       const valid = payroll.assertValidNewPeriod(payload, collection);
-      Object.assign(payload, payroll.defaultPeriod(valid, user.username, user.name));
+      for (const k of Object.keys(payload)) if (!['periodMonth', 'periodYear', 'periodName', 'id', 'creator', 'creatorName', 'createdAt'].includes(k)) delete payload[k]; // không nhận trường lạ từ trình duyệt (VD số công nhập sẵn)
+      Object.assign(payload, payroll.defaultPeriod(valid, user.username, user.name), valid.periodMonth <= 12 ? { payByWork: true } : {}); // v34.02: tính theo Tổng Công, Nhân Sự xác nhận công trước (lib/payrollWork.js)
     }
   }
 };

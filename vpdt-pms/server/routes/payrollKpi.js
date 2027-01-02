@@ -87,7 +87,7 @@ function mount(router, { requireManage, requireViewAll, buildComputationAppData,
     const who = (code, dept) => { const p = names.get(code), u = users.get(p?.username); return { code, name: u?.name || p?.fullName || code, jobTitle: u?.jobTitle || '', dept: u?.dept || dept || '' }; };
     let rows, skipped = [];
     if (is13) { if (draft) { const r = await month13Data(appData, period); rows = r.rows.map(x => ({ ...who(x.employeeCode, x.dept), ...x.bonus })); skipped = r.skipped; } else rows = slips.filter(s => s.bonus13).map(s => ({ ...who(s.employeeCode, s.dept), ...s.bonus13 })); } else if (draft) {
-      const { appData: full, rateConfig } = await buildComputationAppData(req, period), ctx = await monthlyContext(appData, period, req.allUsers); rows = [];
+      const { appData: full, rateConfig } = await buildComputationAppData(req, period), ctx = await monthlyContext(appData, period, req.allUsers); rows = []; if (period.payByWork) full.payWork = await require('./payrollWork').previewWork(req, period, full, rateConfig, profilesOf(full, period)); // xem trước theo bảng công hiện tại, kể cả khi chưa xác nhận
       for (const p of profilesOf(full, period)) { const r = payroll.computeEmployeePayslip(p.employeeCode, period, full, rateConfig); if (r.skipped) skipped.push({ employeeCode: p.employeeCode, reason: r.reason }); else rows.push({ ...who(p.employeeCode, r.dept), ...ctx.infoOf(r.employeeCode, r.employeeUsername, r.details) }); }
     } else rows = slips.filter(s => s.kpi).map(s => ({ ...who(s.employeeCode, s.dept), ...s.kpi }));
     rows.sort((a, b) => a.code.localeCompare(b.code)); skipped = skipped.map(s => ({ ...who(s.employeeCode), reason: s.reason }));

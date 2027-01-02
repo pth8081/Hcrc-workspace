@@ -1586,12 +1586,14 @@ const NGHIEP_VU_DOCS = {
     icon: '💰', title: 'Lương', badge: 'Nhân Sự — Dữ liệu nhạy cảm',
     desc: 'Tính lương theo tháng dựa trên Hợp Đồng Lao Động (lương cơ bản) và dữ liệu Công/Phép (ngày công, nghỉ không lương, làm thêm giờ) — đi qua 5 trạng thái từ Nháp tới Công Bố, lưu phiếu lương từng kỳ để tra cứu.',
     flow: { ariaLabel: 'Quy trình Lương', chain: [
-      { label: 'Tính Lương (Nháp)', sub: 'Tự động, có thể bấm tính lại nhiều lần' },
+      { label: 'Rà Soát Công', sub: 'Nhân Sự kiểm tra, xác nhận công cả công ty' },
+      { label: 'Tính Lương (Nháp)', sub: 'Tự chạy ngay sau khi xác nhận công' },
       { label: 'Gửi Duyệt', sub: '', kind: 'decision' },
       { label: 'Duyệt → Chốt', sub: 'Chốt xong khoá sửa hoàn toàn' },
       { label: 'Công Bố', sub: 'Thông báo trong app cho từng nhân viên', kind: 'approved' },
-    ], decision: { atIndex: 1, rejectBox: { label: 'Từ chối', sub: 'Quay về Nháp để sửa lại' }, loopBackToIndex: 0 } },
+    ], decision: { atIndex: 2, rejectBox: { label: 'Từ chối', sub: 'Quay về Nháp để sửa lại' }, loopBackToIndex: 0 } },
     steps: [
+      { role: 'Nhân Sự', text: '(từ v34.02) <b>"+ Tạo Kỳ Lương"</b> → <b>"🧾 Rà Soát Công"</b>: xem tổng công, công thiếu, việc chưa xử lý của từng người. Công sai thì sửa ở Công &amp; Phép rồi Tải Lại; người không chấm công thì bấm <b>"✏️ Nhập Công"</b>, ghi lý do. Hết việc đỏ thì tick đã kiểm tra, bấm <b>"✅ Xác Nhận Công &amp; Tính Lương"</b>. Hệ thống tính lương và mở <b>"📊 Bảng Lương"</b>.' },
       { role: 'Nhân viên', text: 'vào <b>💼 Nhân Sự → 💰 Lương</b> (sidebar) → tab <b>"🙋 Phiếu Lương Của Tôi"</b> để xem phiếu lương từng kỳ.' },
       { role: 'Nhân viên', text: '(33.78) phải nhập <b>mã PIN cá nhân</b> 4 số mới xem được phiếu lương, lần đầu thì nhập mật khẩu đăng nhập và tạo mã. Mã này dùng chung với Hồ Sơ Của Tôi, khác mã PIN phê duyệt.' },
       { role: 'Quản trị', text: 'nhân viên không thấy mục Lương: tích <b>Lương</b> ở Phân Quyền → nhóm quyền → 0. Quyền Truy Cập Module → Nhân Sự. Không cần quyền nào khác để xem phiếu lương của chính mình.' },
@@ -1604,6 +1606,9 @@ const NGHIEP_VU_DOCS = {
       { role: 'Người quản lý lương', text: 'thưởng tháng 13: bật ở <b>"⚙️ Cấu Hình Lương KPI" → 🎁 Thưởng Tháng 13</b> → <b>"+ Tạo Kỳ Lương"</b>, chọn <b>Thưởng Tháng 13</b> và năm → <b>"🏆 Xem KPI"</b> → <b>"Tính Thưởng"</b> → gửi duyệt, chốt, công bố như kỳ lương.' },
     ],
     footer: { left: [
+      { label: 'Xác nhận công trước khi tính lương (từ v34.02)', text: 'áp dụng cho kỳ lương tạo từ bản này. Chưa xác nhận công thì không tính lương được. Chặn xác nhận khi còn ngày vắng chưa xử lý, giải trình hoặc đơn nghỉ chờ duyệt, ngày chưa có dữ liệu chấm công, hoặc tháng chưa hết. Công đổi sau khi xác nhận thì phải xác nhận lại mới gửi duyệt, duyệt được. Kỳ tạo trước đó giữ cách tính cũ; kỳ cũ chưa tính lương có thể xoá rồi tạo lại.' },
+      { label: 'Lương theo công (từ v34.02)', text: 'lương tháng − công thiếu × (lương tháng ÷ công chuẩn). Đủ công thì nhận đủ lương tháng. <b>Công chuẩn</b>: văn phòng là số ngày làm việc thật của tháng, kể cả ngày lễ và thứ 7 làm theo nhóm (tháng 01/2027 là 21); siêu thị là số ở Cấu Hình Lương, mặc định 26, tháng 28 ngày là 24. Công thiếu gồm nghỉ không lương, hưởng BHXH, vắng, ngày trước khi vào làm và sau khi nghỉ việc. Đi muộn, về sớm không trừ. Công thiếu từ 14 (đổi được) thì không trích bảo hiểm tháng đó.' },
+      { label: 'Bảng Lương và Excel (từ v34.02)', text: 'ở kỳ lương bấm <b>"📊 Bảng Lương"</b>: có họ tên, công, từng khoản và thực lĩnh, lọc theo đơn vị, xuất Excel. Bấm <b>Xem</b> ở một người để xem từ công ra lương, mở bảng công đối chiếu hoặc Điều Chỉnh.' },
       { label: 'Phụ cấp và lương đóng BHXH (từ v33.36)', text: 'tab <b>"🧾 Phụ Cấp &amp; BHXH"</b>, mặc định tắt. Bật rồi thì Tính Lương tự lấy phụ cấp trên hợp đồng lao động đưa vào phiếu lương. Từng khoản chọn: có đưa vào lương không, có trừ theo ngày nghỉ không lương không, có tính đóng BHXH không, phần miễn thuế TNCN mỗi tháng. Lương đóng BHXH lấy ô "Mức lương đóng BHXH" trên hợp đồng; để trống thì lương cơ bản cộng các khoản được tick. Xem ở <b>👁️ Xem Thử</b> trước khi bật. Phụ cấp ăn trưa, điện thoại, chức vụ đã nhập tay thì bỏ dòng nhập tay, nếu không sẽ trả hai lần (hệ thống có cảnh báo). Vào làm hoặc nghỉ giữa tháng thì kế toán chỉnh tay như lương cơ bản.' },
       { label: 'Trừ lương theo KPI (từ v33.11)', text: 'mặc định tắt. Lương KPI = (lương cơ bản − ngày nghỉ không lương) × phần lương KPI, mặc định 30%. Tiền trừ = lương KPI × mức trừ của loại A, B, C, D. Ví dụ lương 10 triệu, loại B trừ 10% của 3 triệu là 300.000đ. Lấy phiếu KPI đã hoàn tất của đúng tháng lương; chưa có KPI thì trả đủ và có cảnh báo. Bảo hiểm vẫn tính trên lương cơ bản.' },
       { label: 'Bảo hiểm người thử việc (từ v33.38)', text: 'mặc định vẫn trích BHXH, BHYT, BHTN. Muốn thôi trích: <b>"⚙️ Cấu Hình Lương"</b> → bỏ tick <b>Trích bảo hiểm người thử việc</b> và chọn tháng lương bắt đầu. Áp dụng cho người có hợp đồng loại Thử việc trong kỳ; đã chuyển hợp đồng chính thức trong tháng, hoặc hợp đồng thử việc quá hạn từ tháng trước mà chưa ký tiếp, thì trích như bình thường.' },

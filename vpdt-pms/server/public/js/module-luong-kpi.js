@@ -68,10 +68,10 @@ async function saveHrpKpiConfig() {
 // ===== Bảng KPI của một kỳ lương =====
 async function openHrpKpiPanel(id) {
   try { hrpKpiView = { data: await hrpApiCall('GET', `/api/payroll/periods/${id}/kpi`), q: '', only: '', user: currentUser.username }; } catch (err) { return alert('⛔ ' + err.message); }
-  document.getElementById('hrpPeriodDetailModal').classList.add('hidden'); showHrpKpiPanel(true); renderHrpKpiPanel();
+  hrpPanelSeq++; hrpWork = hrpSheet = null; document.getElementById('hrpPeriodDetailModal').classList.add('hidden'); showHrpKpiPanel(true); renderHrpKpiPanel();
 }
 function showHrpKpiPanel(on) { document.getElementById('hrpKpiPanel').classList.toggle('hidden', !on); document.getElementById('hrpPeriodsPanel').classList.toggle('hidden', on); }
-function closeHrpKpiPanel() { hrpKpiView = null; showHrpKpiPanel(false); renderHrpPeriodsTable(); }
+function closeHrpKpiPanel() { hrpPanelSeq++; hrpKpiView = hrpWork = hrpSheet = null; showHrpKpiPanel(false); renderHrpPeriodsTable(); }
 function setHrpKpiFilter(key, value) { hrpKpiView[key] = value; document.getElementById('hrpKpiRows').innerHTML = hrpKpiRowsHtml(); }
 function hrpKpiRowsHtml() {
   const d = hrpKpiView.data, q = hrpKpiView.q.trim().toLowerCase(), only = hrpKpiView.only, hit = (r) => (!q || `${r.code} ${r.name} ${r.dept}`.toLowerCase().includes(q)), list = d.rows.filter(r => hit(r) && (!only || (only === 'MISSING' ? r.missing && !r.off : only === 'OFF' ? r.off : only === 'CHECK' ? r.check : only === 'CUT' ? r.amount > 0 : r.grade === only))), LIMIT = 300;

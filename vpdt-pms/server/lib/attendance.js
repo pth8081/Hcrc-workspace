@@ -425,6 +425,7 @@ function applyClockDay(existing, punch, workModelInfo, appData) {
   if (record.recordType === 'ABSENT' && !record.manualType) record.recordType = 'WORK';
   if (record.recordType === 'WORK') delete record.absence; // có giờ chấm: không còn là ngày vắng
   if (record.recordType === 'WORK') {
+    if (existing?.workModel && existing.workModel !== workModelInfo.workModel) record.workModelWas = existing.workModel; // đã chuyển khối: giữ dấu để lúc tính lương Nhân Sự xem lại (lib/payrollWork.js)
     record.workModel = workModelInfo.workModel;
     if (record.emptied) record.emptied = false;
     if (!record.manualTimes) {
@@ -549,6 +550,7 @@ function decideExplain(record, approve, actor, rejectReason, { workModel, dept }
     const shift = resolveDayShift(workModel, record.workDate, roster, appData, dept, record.employeeCode);
     const at = e.at || [e.timeIn, e.timeOut, ...(e.timeOut2 ? [e.timeIn2, e.timeOut2] : [])].map(t => isoAt(record.workDate, explainMinutes(t, shift)));
     if (at.some((t, i) => i && t <= at[i - 1])) throw new HttpError(409, 'Phân ca ngày này đã đổi nên giờ giải trình không còn khớp. Vui lòng từ chối để nhân viên gửi lại.');
+    if (record.workModel && record.workModel !== workModel) next.workModelWas = record.workModel; // như applyClockDay
     Object.assign(next, { recordType: 'WORK', workModel, checkInTime: at[0], checkOutTime: at.at(-1), segments: at.length === 4 ? [{ in: at[0], out: at[1] }, { in: at[2], out: at[3] }] : null, manualTimes: true, emptied: false });
     recomputeWorkFields(next, dept, appData);
   } else if (type === 'BUSINESS' && record.recordType === 'ABSENT') { next.recordType = 'BUSINESS_TRIP'; stampDayCredit(next, dept, appData); }
