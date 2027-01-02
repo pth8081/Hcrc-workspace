@@ -67,7 +67,7 @@ function create(unit, content, steps, user, at, old) {
 // Đủ các bước trên phần mềm: còn chân ký giấy thì chờ bản ký, không thì kết thúc.
 function finish(x, steps, at) {
   const outside = steps.filter(s => s.paper).map(s => ({ id: s.id, signers: s.signers })); if (outside.length) return { ...x, status: 'SIGN', sign: true, outside };
-  if (x.rows.some(r => r.pending)) throw new HttpError(409, 'Bảng này có phiếu còn chờ bản ký, mà bước cuối vừa đổi sang phê duyệt trên phần mềm. Trả lại bảng, chốt phiếu đó rồi lập lại'); return { ...x, status: 'DONE', doneAt: at, outside };
+  if (x.rows.some(r => r.pending)) throw new HttpError(409, 'Bảng này có phiếu còn chờ bản ký, mà bước cuối vừa đổi sang phê duyệt trên phần mềm. Trả lại bảng, chốt phiếu đó rồi lập lại'); return { ...x, status: 'DONE', doneAt: at, outside, sign: undefined };
 }
 function approve(x, steps, user, at, comment) {
   const turn = turnOf(x, steps, user); if (!turn) throw new HttpError(403, 'Bảng này không chờ bạn xác nhận'); const note = text(comment, 1000), next = stamp({ ...x, passed: [...x.passed, ...turn.ids] }, user, 'APPROVE', at, { steps: turn.ids, ...(note ? { comment: note } : {}) });
@@ -93,12 +93,16 @@ function close(x, steps, user, input, changes, got, today, at) {
   const on = checkClose(x, steps, user, input, today), by = new Map(changes.map(c => [c.code, c])), rows = x.rows.map(r => { const c = by.get(r.code), g = got.get(r.code), { pending, ...rest } = r; return { ...rest, was: { final: r.final, grade: r.grade, reasons: r.reasons, ...(pending ? { pending } : {}) }, ...(c ? { last: c.percent } : {}), final: g.final, grade: g.grade || '', reasons: c ? [...r.reasons, `Phê duyệt cuối ${signed(c.percent)}: ${c.note}`] : r.reasons }; });
   return stamp({ ...x, rows, totals: totalsOf(rows), status: 'DONE', doneAt: at, outside: x.outside.map(o => ({ ...o, signed: { on, fileUrl: input.fileUrl, fileName: text(input.fileName, 200) || 'Bản đã ký', by: user.username, name: user.name || user.username, at } })) }, user, 'FINAL', at, { on, changed: changes.length });
 }
-function reopen(x, steps, user, at) {
-  if (!canReopen(x, steps, user)) throw new HttpError(403, 'Bảng này không mở lại bước chốt được'); const rows = x.rows.map(({ was, last, ...r }) => ({ ...r, ...(was || {}) })); return stamp({ ...x, rows, totals: totalsOf(rows), status: 'SIGN', doneAt: null, outside: x.outside.map(({ signed: s, ...o }) => o) }, user, 'REOPEN', at);
+// Người đang bị phê duyệt cuối trừ hoặc cộng thì không tự bỏ kết quả đó được, phải nhờ người khác.
+function assertNotOwn(x, ownCode) { if (x.status === 'DONE' && ownCode && x.rows.some(r => r.code === ownCode && r.last)) throw new HttpError(403, 'Bảng này có phần trừ, cộng điểm của chính bạn theo bản ký, nhờ người khác trong Nhân Sự mở lại hoặc trả lại'); }
+// Các dòng như trước khi chốt.
+const before = (x) => { const rows = x.rows.map(({ was, last, ...r }) => ({ ...r, ...(was || {}) })); return { rows, totals: totalsOf(rows) }; };
+function reopen(x, steps, user, at, ownCode) {
+  if (!canReopen(x, steps, user)) throw new HttpError(403, 'Bảng này không mở lại bước chốt được'); assertNotOwn(x, ownCode); return stamp({ ...x, ...before(x), status: 'SIGN', doneAt: null, outside: x.outside.map(({ signed: s, ...o }) => o) }, user, 'REOPEN', at);
 }
-function giveBack(x, steps, user, kind, reason, at) {
-  if (!['MORE', 'REJECT'].includes(kind)) throw new HttpError(400, 'Chưa chọn cách xử lý'); const why = text(reason, 1000); if (!why) throw new HttpError(400, kind === 'REJECT' ? 'Vui lòng nhập lý do từ chối' : 'Vui lòng ghi rõ cần bổ sung gì'); if (!canReturn(x, steps, user)) throw new HttpError(403, 'Bạn không xử lý được bảng này');
-  return stamp({ ...x, status: 'RETURNED', passed: [], outside: null, doneAt: null, edition: (x.edition || 1) + (x.status === 'OPEN' ? 0 : 1), returned: { kind, by: user.username, name: user.name || user.username, at, comment: why } }, user, kind === 'REJECT' ? 'REJECT' : 'RETURN', at, { comment: why });
+function giveBack(x, steps, user, kind, reason, at, ownCode) {
+  if (!['MORE', 'REJECT'].includes(kind)) throw new HttpError(400, 'Chưa chọn cách xử lý'); const why = text(reason, 1000); if (!why) throw new HttpError(400, kind === 'REJECT' ? 'Vui lòng nhập lý do từ chối' : 'Vui lòng ghi rõ cần bổ sung gì'); if (!canReturn(x, steps, user)) throw new HttpError(403, 'Bạn không xử lý được bảng này'); assertNotOwn(x, ownCode);
+  return stamp({ ...x, ...before(x), status: 'RETURNED', passed: [], outside: null, doneAt: null, edition: (x.edition || 1) + (x.status === 'OPEN' ? 0 : 1), returned: { kind, by: user.username, name: user.name || user.username, at, comment: why } }, user, kind === 'REJECT' ? 'REJECT' : 'RETURN', at, { comment: why });
 }
 const canRemove = (x, user) => isManager(user) && (x.status === 'RETURNED' || (x.status === 'OPEN' && !x.passed.length)), /* bảng hợp lệ trước 33.99: ghi nhận bản ký để lưu */ canMark = (x, steps, user) => x.status === 'DONE' && !x.sign && !!x.outside?.length && (isManager(user) || isIn(steps.find(s => s.id === 'HR').users, user));
 function markSigned(x, steps, user, id, input, today, at) {

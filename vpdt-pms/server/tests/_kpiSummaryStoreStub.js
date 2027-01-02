@@ -3,7 +3,7 @@
 const path = require('path'), clone = (x) => JSON.parse(JSON.stringify(x));
 module.exports = function stubSummaryStore() {
   const { HttpError } = require('../lib/httpErrors'), t = { rows: [], id: 500, ready: true }; let chain = Promise.resolve(); const lock = (fn) => { const run = chain.then(fn); chain = run.catch(() => {}); return run; };
-  const exports = {
+  const exports = { heldIn: (rows) => real.heldIn(rows),
     query: async (month) => { if (!t.ready) throw new HttpError(503, 'chưa có bảng'); return clone(t.rows.filter(x => x.month === month)); },
     statuses: async (month) => (t.ready ? t.rows.filter(x => x.month === month).map(x => ({ block: x.block, dept: x.dept, status: x.status })) : null),
     holding: async (month, code) => clone(t.rows.find(x => x.month === month && ['OPEN', 'SIGN', 'DONE'].includes(x.status) && x.rows.some(r => r.code === code)) || null),

@@ -14,11 +14,15 @@ async function renameEmployee(from, to) {
 }
 // Chỉ đơn vị và trạng thái, cho phần cảnh báo ở Lương. Chưa có bảng SQL thì trả null.
 async function statuses(month) { try { return (await (await getPool()).request().input('month', sql.NVarChar(7), month).query('SELECT Block, Dept, Status FROM dbo.KpiSummaries WHERE ReviewMonth = @month')).recordset.map(r => ({ block: r.Block, dept: r.Dept, status: r.Status })); } catch (err) { if (missing(err)) return null; throw err; } }
-// Ai đã xong phiếu riêng nhưng bảng của đơn vị còn chờ bản ký nên KPI chưa kết thúc (v33.99). → Map('tháng|mã' → tên đơn vị). Bảng bị trả lại vẫn giữ tới khi lập lại và chốt, hoặc bỏ bảng.
+// Ai đã xong phiếu riêng nhưng bảng của đơn vị còn chờ bản ký nên KPI chưa kết thúc (v33.99). → Map('tháng|mã' → tên đơn vị). Bảng bị trả lại vẫn giữ tới khi lập lại và chốt, hoặc bỏ bảng; ai đã sang bảng khác cùng tháng thì theo bảng đó.
 async function held({ from, to = from }) {
-  try { const rows = (await (await getPool()).request().input('from', sql.NVarChar(7), from).input('to', sql.NVarChar(7), to).query(`SELECT Payload FROM dbo.KpiSummaries WHERE ReviewMonth >= @from AND ReviewMonth <= @to AND Status <> N'DONE' AND Payload LIKE N'%"sign":true%'`)).recordset.map(r => JSON.parse(r.Payload)); return heldIn(rows); } catch (err) { if (missing(err)) return new Map(); throw err; }
+  const read = async (where) => (await (await getPool()).request().input('from', sql.NVarChar(7), from).input('to', sql.NVarChar(7), to).query(`SELECT Payload FROM dbo.KpiSummaries WHERE ReviewMonth >= @from AND ReviewMonth <= @to AND ${where}`)).recordset.map(r => JSON.parse(r.Payload));
+  try { const rows = await read(`Status <> N'DONE' AND Payload LIKE N'%"sign":true%'`); return heldIn(rows.some(x => x.status === 'RETURNED') ? await read('1 = 1') : rows); } catch (err) { if (missing(err)) return new Map(); throw err; }
 }
-const heldIn = (rows) => new Map(rows.filter(x => x.sign && x.status !== 'DONE').flatMap(x => x.rows.map(r => [`${x.month}|${r.code}`, x.dept])));
+function heldIn(rows) {
+  const keys = (x) => x.rows.map(r => `${x.month}|${r.code}`), live = new Set(rows.filter(x => x.status !== 'RETURNED').flatMap(keys));
+  return new Map(rows.filter(x => x.sign && x.status !== 'DONE').flatMap(x => keys(x).filter(k => x.status !== 'RETURNED' || !live.has(k)).map(k => [k, x.dept])));
+}
 // Bảng đang giữ phiếu của một người trong tháng (đang chờ xác nhận, chờ bản ký hoặc đã hợp lệ).
 async function holding(month, code) {
   try { const like = `%"code":${JSON.stringify(code)}%`.replace(/[\\_[]/g, '\\$&'); return (await rowsOf(month, " AND Status IN (N'OPEN', N'SIGN', N'DONE') AND Payload LIKE @like ESCAPE '\\'", (q) => q.input('like', sql.NVarChar(400), like))).find(x => x.rows.some(r => r.code === code)) || null; } catch (err) { if (missing(err)) return null; throw err; }

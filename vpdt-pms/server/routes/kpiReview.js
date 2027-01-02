@@ -126,7 +126,7 @@ function careOnly(req, p, ctx, review) {
   return log.some(l => l.by === me.username && !l.stores && l.action !== 'IMPORT') ? null : (([...s]) => (s.length ? s : null))(new Set(log.filter(l => l.by === me.username && l.stores).flatMap(l => l.stores)));
 }
 const careEvents = (req, stores, events) => (stores ? events.filter(e => stores.includes(e.store) || e.by === req.freshUser.username) : events);
-const onlyStores = (v, stores) => (!stores ? v : { ...v, criteria: v.criteria.map(c => ({ ...c, mgr: null, mgrNote: '', hr: undefined })), log: v.log.filter(l => l.action === 'SUBMIT' || l.stores?.some(s => stores.includes(s))), mgrTotal: null, finalScore: null, finalGrade: null, grade: null, adjust: [], adjustText: '', opinion: '', outside: [] });
+const onlyStores = (v, stores) => (!stores ? v : { ...v, criteria: v.criteria.map(c => ({ ...c, mgr: null, mgrNote: '', hr: undefined })), log: v.log.filter(l => l.action === 'SUBMIT' || l.stores?.some(s => stores.includes(s))), mgrTotal: null, finalScore: null, finalGrade: null, draftGrade: null, grade: null, adjust: [], adjustText: '', opinion: '', outside: [] });
 // Kết quả của từng siêu thị phụ trách: [{ store, state: DONE | NOW | '' | OLD (thôi phụ trách trong kỳ, nhật ký đã ghi vẫn tính điểm), names, at, comment, hash, by, net, notes }]. Siêu thị đã đánh giá lấy theo lịch sử phiếu.
 function storeMarks(ctx, p, review, events) {
   const log = review?.log || [], got = new Map(), next = review?.status === 'REVIEW' ? kpi.nextOf(review, p, ctx) : null; for (const l of log.slice(log.map(l => l.action).lastIndexOf('SUBMIT') + 1)) if (review.status !== 'DRAFT' && l.action === 'STORE') for (const s of l.stores) got.set(s, l);
@@ -632,7 +632,9 @@ const slips = {
     for (const row of x.rows) { let r = reviews.get(row.code); if (run(r) !== r) r = await updateReview(r.id, (cur) => bump(run(cur))); got.set(row.code, { final: r.finalScore, grade: r.grade }); ended.push([r, whoOf(c, r)]); } return { got, tell: () => ended.forEach(([r, p]) => tellEnd(r, p)) };
   },
   async undo(req, x) { const { reviews, configOf } = await this.load(req, x), at = now(), run = (r) => kpi.undoSheet(r, x.id, req.freshUser, configOf(r), at); for (const r of reviews.values()) if (run(r) !== r) await updateReview(r.id, (cur) => bump(run(cur))); },
-  async info(req, x) { const c = await loadContext(req); return { ownCode: c.mine?.code || '', gradeList: c.env(x.month, { block: x.block, dept: x.dept }).config.grades }; }
+  async info(req, x) { const c = await loadContext(req); return { ownCode: c.mine?.code || '', gradeList: c.env(x.month, { block: x.block, dept: x.dept }).config.grades }; },
+  async assertOpen(req, x) { const p = period.find(await getAppDataValue(period.CONFIG_KEY), x.month, x.block); if (p?.status === 'LOCKED') throw new HttpError(409, `Kỳ KPI tháng ${vnMonth(x.month)} đã khoá, mở lại kỳ trước rồi mới đổi được kết quả đã kết thúc`); },
+  async tellReopen(req, x) { const c = await loadContext(req); for (const r of x.rows) { const p = c.people.get(r.code); if (p?.user) notify([p.user.username], `KPI tháng ${vnMonth(x.month)} được mở lại`, `Nhân Sự đang làm lại Bảng Tổng Hợp của ${x.dept}, KPI tháng này chưa kết thúc`); } }
 };
 router.use('/summary', summary.buildRouter({ slips, loadContext, reportRows, isHr, canReportAll, canConfig, readMonth, thisMonth, wrap, log, notify, now, today, sendXlsx, uploadRateLimiter }));
 const many = (v) => [v ?? []].flat().map(String).filter(Boolean).slice(0, 500);

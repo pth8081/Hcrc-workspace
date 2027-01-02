@@ -15,5 +15,9 @@ let ok = 0, bad = 0; const test = async (n, fn) => { asked.length = 0; try { awa
     await store.queryReviews({ from: '2026-07', to: '2027-01', employeeCodes: codes(150) }); await store.queryReviews({ employeeCodes: codes(150) }); await store.queryEvents({ from: '2020-01-01', to: '2100-12-31', employeeCodes: codes(150) }); assert(asked.every(a => a.text.includes('EmployeeCode IN')));
     assert.deepStrictEqual(await store.queryReviews({ from: '2027-01', employeeCodes: [] }), []); assert.strictEqual(asked.length, 3);
   });
+  await test('Bảng tổng hợp chờ bản ký (33.99): bình thường đọc một câu, có bảng bị trả lại mới đọc thêm các bảng khác cùng tháng', async () => {
+    const sums = require('../lib/kpiSummaryStore'), keep = rows.splice(0), sheet = (dept, status, sign, ...c) => ({ month: '2027-01', dept, status, sign, rows: c.map(code => ({ code })) }); rows.push(sheet('A', 'SIGN', true, 'x')); assert.deepStrictEqual([...await sums.held({ from: '2027-01' })], [['2027-01|x', 'A']]); assert.strictEqual(asked.length, 1); assert(asked[0].text.includes(`"sign":true`) && asked[0].params === 2);
+    rows.splice(0, 1, sheet('A', 'RETURNED', true, 'x', 'y'), sheet('B', 'DONE', true, 'x')); assert.deepStrictEqual([...await sums.held({ from: '2027-01' })], [['2027-01|y', 'A']]); assert.strictEqual(asked.length, 3); assert(JSON.stringify(sheet('A', 'SIGN', true)).includes('"sign":true')); rows.splice(0, rows.length, ...keep);
+  });
   console.log(`\n==== ${ok}/${ok + bad} scenario(s) passed ====`); process.exit(bad ? 1 : 0);
 })();

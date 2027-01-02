@@ -15854,7 +15854,7 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 - Phiếu riêng của trưởng đơn vị còn chờ bản ký vẫn vào được bảng. Chốt bảng thì phiếu đó kết thúc luôn, không phải chốt hai lần.
 - Bảng bị trả lại sau khi chốt: phần trừ, cộng của bước chốt được gỡ khỏi phiếu. Người trong bảng vẫn là chưa kết thúc cho tới khi lập lại và chốt, hoặc bỏ bảng.
 
-**Chốt nhầm**: bấm **🔓 Mở Lại** (phiếu) hoặc **🔓 Mở Lại Bước Chốt** (bảng). Bản ký và phần trừ, cộng của bước chốt bị bỏ, điểm về như trước khi chốt. Phiếu cá nhân chỉ mở lại được khi kỳ KPI còn mở.
+**Chốt nhầm**: bấm **🔓 Mở Lại** (phiếu) hoặc **🔓 Mở Lại Bước Chốt** (bảng). Bản ký và phần trừ, cộng của bước chốt bị bỏ, điểm về như trước khi chốt. Chỉ mở lại, hoặc trả lại bảng đã chốt, khi kỳ KPI còn mở; nhân viên trong bảng nhận thông báo. Người có phần trừ, cộng của chính mình trong bảng thì không tự mở lại hay trả lại được, phải nhờ người khác trong Nhân Sự.
 
 **Nhân viên** thấy điểm tạm tính, có ghi rõ chưa phải kết quả cuối cùng; chốt xong thì thấy lý do trừ, cộng và nút **📎 Xem Bản Đã Ký**. Người có phiếu chốt theo bảng thì không thấy file của bảng, vì trong đó có điểm của người khác.
 
