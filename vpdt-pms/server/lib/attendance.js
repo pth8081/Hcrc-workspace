@@ -334,7 +334,8 @@ function resolveDayShift(workModel, workDate, roster, { attendanceHoConfig, shif
   const template = roster && (shiftTemplates || []).find(t => t.id === roster.shiftTemplateId);
   const segments = template && shiftSegments(template);
   if (!segments) return null;
-  return build(template.shiftName || template.shiftCode, segments, 0, segments.length === 2 && Number(template.punches) !== 2 ? 4 : 2);
+  const out = build(template.shiftName || template.shiftCode, segments, 0, segments.length === 2 && Number(template.punches) !== 2 ? 4 : 2);
+  return Number(template.breakMinutes) > 0 ? { ...out, restMinutes: Number(template.breakMinutes) } : out;
 }
 // Ca đêm, hoặc ca tan sát nửa đêm (từ 21:00): lượt chấm trước phút trả về của sáng hôm sau vẫn là giờ về của ca đó. nextStart: giờ vào ca kế tiếp.
 function morningLimit(shift, nextStart = shift.startMin) {

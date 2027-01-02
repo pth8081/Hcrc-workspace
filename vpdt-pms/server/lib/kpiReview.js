@@ -296,6 +296,8 @@ function view(review, person, user, ctx, config, closed = false) {
     canRecall: !closed && own && review.status === 'REVIEW' && !review.scoredBy && !review.passed?.length, canReturn: !!turn || (!closed && (done || sign) && isHrOf(person.user, user, ctx) && !own), canOpinion: !closed && own && !!review.scoredBy, outside: done || sign ? review.outside || [] : outsideOf(person, ctx), canMarkSigned: canMarkSigned(review, person, user, ctx) };
 }
 // Sự kiện ghi, sửa hoặc được duyệt sau khi phiếu đã sẵn sàng in trình ký: điểm có thể khác bản giấy. events: nhật ký đang có hiệu lực của kỳ.
+// Phiếu gửi lần thứ mấy, lúc nào: in lên phiếu trình ký, để không nhận nhầm bản giấy của lần gửi trước.
+const sentOf = (review) => { const l = (review.log || []).filter(x => x.action === 'SUBMIT'); return { times: l.length, at: l.at(-1)?.at || '' }; };
 // inkScore: điểm theo nhật ký lúc phiếu bắt đầu chờ ký, để biết có lệch với lúc nhập bản ký không (kể cả khi sự kiện bị xoá).
 const markInk = (review, person, ctx, effect) => (review.status === 'REVIEW' && !review.scoredBy && stageOf(review, person, ctx) === 'SIGN' ? { ...review, inkScore: round1(Math.max(0, effect.rows.reduce((s, x) => s + x.suggest, 0) - effect.overflow)) } : review);
 const timeOf = (t) => { const m = /(\d{1,2}):(\d{2}):(\d{2}),? (\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(t || ''); return m ? `${m[6]}${m[5].padStart(2, '0')}${m[4].padStart(2, '0')}${m[1].padStart(2, '0')}${m[2]}${m[3]}` : ''; };
@@ -308,4 +310,4 @@ function average(reviews, months) {
 }
 const periodMonths = (year, part) => Array.from({ length: part === 'YEAR' ? 12 : 6 }, (_, i) => `${year}-${String(i + 1 + (part === 'H2' ? 6 : 0)).padStart(2, '0')}`);
 
-module.exports = { markInk, lateEvents, groupsOf, CONFIG_KEY, DEFAULT_CONFIG, STAGE, MAX_TASKS, round1, isMonth, isDay, addMonths, resolveConfig, cleanConfig, formFor, gradeOf, cleanTasks, total, newReview, syncForm, applyScores, applyDraft, nextOf, turnOf, planUsersOf, markSigned, isLast, lastOf, canFinalize, finalize, reopen, applySheet, undoSheet, stamp, submit, sendPlan, canDecidePlan, decidePlan, hrNames, recall, saveManagerScores, approve, adjustDone, adjustOf, adjustText, giveBack, levelOf, canView, stageOf, view, average, periodMonths, text };
+module.exports = { sentOf, markInk, lateEvents, groupsOf, CONFIG_KEY, DEFAULT_CONFIG, STAGE, MAX_TASKS, round1, isMonth, isDay, addMonths, resolveConfig, cleanConfig, formFor, gradeOf, cleanTasks, total, newReview, syncForm, applyScores, applyDraft, nextOf, turnOf, planUsersOf, markSigned, isLast, lastOf, canFinalize, finalize, reopen, applySheet, undoSheet, stamp, submit, sendPlan, canDecidePlan, decidePlan, hrNames, recall, saveManagerScores, approve, adjustDone, adjustOf, adjustText, giveBack, levelOf, canView, stageOf, view, average, periodMonths, text };

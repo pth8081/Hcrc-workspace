@@ -57,6 +57,11 @@ async function loadPeople(req) {
   return { profiles: withAccounts(profiles || [], users), hrProcesses, users, userByName, processById }; // kèm tài khoản chưa liên kết hồ sơ
 }
 // own: màn của chính người đó hoặc đơn họ đã gửi. Danh sách chung thì người dùng mã tạm TK- (không có trên máy chấm công) không bị tính vắng.
+// Đợt nghỉ dài ngày ghi trên hồ sơ. Ngày gõ sai dạng, hoặc đợt cũ đã qua mà hồ sơ vẫn đang nghỉ: coi như chưa biết từ ngày nào.
+function leaveSpan(p) {
+  const [from, to] = [p.currentWorkStatusFrom, p.currentWorkStatusTo].map(v => String(v || '').trim().slice(0, 10)), ok = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d);
+  return ok(from) && (!to || (ok(to) && to >= attendance.localDateStr(new Date()))) ? { from, to } : {};
+}
 function toEmployee(p, people, own = false) {
   const proc = people.processById.get(p.processId);
   const user = people.userByName.get(p.username);
@@ -65,7 +70,7 @@ function toEmployee(p, people, own = false) {
   return {
     code: p.employeeCode, username: p.username || null, name: resolveProfileDisplayName(p, user ? [user] : [], proc ? [proc] : []),
     dept: user?.dept || left?.dept || proc?.employeeDept || '', workModel: posType === 'STORE' ? 'SHIFT_BASED' : 'OFFICE_HOURS',
-    active: p.status === 'ACTIVE' && !!(user || proc) && (own || hasClockCode(p)), startDate: String(p.joinDateAtHcrc || proc?.startDate || '').slice(0, 10)
+    ...(p.status === 'ON_LEAVE' ? { onLeave: leaveSpan(p) } : {}), active: p.status === 'ACTIVE' && !!(user || proc) && (own || hasClockCode(p)), startDate: String(p.joinDateAtHcrc || proc?.startDate || '').slice(0, 10)
   };
 }
 // Nhường cho yêu cầu của người khác giữa các phần việc nặng.
