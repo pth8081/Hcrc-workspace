@@ -129,7 +129,7 @@ const PAYROLL_COMPONENTS = {
   PERSONAL_INCOME_TAX: { label: 'Thuế TNCN', type: 'DEDUCTION', autoCalculated: true },
   ADVANCE_DEDUCT: { label: 'Khấu trừ tạm ứng', type: 'DEDUCTION', autoCalculated: false },
   PENALTY_DEDUCT: { label: 'Khấu trừ vi phạm/phạt', type: 'DEDUCTION', autoCalculated: false },
-  UNPAID_LEAVE_DEDUCT: { label: 'Trừ ngày nghỉ không lương', type: 'DEDUCTION', autoCalculated: true },
+  UNPAID_LEAVE_DEDUCT: { label: 'Trừ công thiếu, nghỉ không lương', type: 'DEDUCTION', autoCalculated: true },
   KPI_DEDUCT: { label: 'Trừ theo KPI', type: 'DEDUCTION', autoCalculated: true }, // lib/payrollKpi.js
   BONUS_13: { label: 'Thưởng tháng 13', type: 'INCOME', autoCalculated: true },
   // Phụ cấp tự lấy từ hợp đồng (lib/payrollAllowance.js)
@@ -241,6 +241,7 @@ function lastContractOf(profile, { laborContracts, hrProcesses }, period) {
 }
 // Tính 1 payslip cho 1 nhân viên — TRẢ VỀ null nếu bỏ qua (không có hợp đồng ACTIVE/không xác định được
 // mô hình chấm công), caller (calculatePayrollPeriod) tự quyết định có báo cho HR biết ai bị bỏ qua.
+const vnDay = (d) => String(d).split('-').reverse().join('/');
 function computeEmployeePayslip(employeeCode, period, appData, rateConfig) {
   // Tra Offboarding ĐÃ HOÀN TẤT của đúng nhân viên này với lastWorkingDate rơi trong kỳ TRƯỚC, dùng
   // chung cho CẢ 2 nhánh dự phòng bên dưới (hợp đồng lẫn mô hình chấm công) — xem 2 chú thích PHÁT HIỆN
@@ -342,6 +343,9 @@ function computeEmployeePayslip(employeeCode, period, appData, rateConfig) {
   const { start, end: periodEnd } = periodDateRange(period);
   const end = offboardingLastWorkingDate && offboardingLastWorkingDate < periodEnd ? offboardingLastWorkingDate : periodEnd;
   const records = (appData.attendanceRecords || []).filter(r => r.employeeCode === employeeCode && r.workDate >= start && r.workDate <= end);
+  // v34.02: kỳ tính theo Tổng Công. work là số công Nhân Sự đã xác nhận (routes/payrollWork.js).
+  const work = period.payByWork ? appData.payWork?.get(employeeCode) : null;
+  if (period.payByWork && !work) return { skipped: true, reason: 'Không có trong bảng công đã xác nhận của kỳ này' };
   const rawBaseSalary = salaryForPeriod(contract, periodEnd), salaryChange = (contract.salaryChanges || []).filter(c => c.effectiveDate >= start && c.effectiveDate <= periodEnd).at(-1);
   // LỖI ĐÃ VÁ (re-audit lần 9, mức Cao — "computeEmployeePayslip() bỏ qua probationSalaryRate"):
   // contract.probationSalaryRate ("Tỷ lệ hưởng lương trong thời gian thử việc", 85 hoặc 100 — xem
@@ -355,7 +359,7 @@ function computeEmployeePayslip(employeeCode, period, appData, rateConfig) {
     ? Number(contract.probationSalaryRate) : null;
   const probationRateApplies = probationRate != null && Number.isFinite(probationRate) && probationRate > 0 && probationRate !== 100;
   const baseSalary = probationRateApplies ? rawBaseSalary * probationRate / 100 : rawBaseSalary;
-  const standardDays = workModelInfo.workModel === 'SHIFT_BASED' ? Number(rateConfig.standardWorkDaysStore) || 26
+  const standardDays = work ? work.std : workModelInfo.workModel === 'SHIFT_BASED' ? Number(rateConfig.standardWorkDaysStore) || 26
     // Nhóm làm thứ 7 có thể có công chuẩn riêng (VD 24) thay cho mức chung của khối HO.
     : Number(attendance.saturdayGroupOf(workModelInfo.dept, end, appData.attendanceHoConfig)?.standardDays) || Number(rateConfig.standardWorkDaysHo) || 22;
   const dailyRate = standardDays > 0 ? baseSalary / standardDays : 0;
@@ -371,10 +375,10 @@ function computeEmployeePayslip(employeeCode, period, appData, rateConfig) {
   const hoursPerDay = Number(rateConfig.standardHoursPerDay) || 8, partDays = (l) => (l.unit === 'HOUR' ? (Number(l.hours) || 0) / hoursPerDay : 0.5);
   const partOf = (pay) => partLeaves.filter(l => l.pay === pay).reduce((sum, l) => sum + partDays(l), 0);
   const partWorked = partLeaves.filter(l => records.some(r => r.workDate === l.fromDate && ['WORK', 'BUSINESS_TRIP'].includes(r.recordType))).reduce((sum, l) => sum + partDays(l), 0);
-  const unpaidRaw = sumDays(isUnpaid) + partOf('NONE'), bhxhRaw = sumDays(isBhxh) + partOf('BHXH'), unpaidDays = days2(unpaidRaw), bhxhDays = days2(bhxhRaw);
+  const unpaidRaw = sumDays(isUnpaid) + partOf('NONE'), bhxhRaw = sumDays(isBhxh) + partOf('BHXH'), unpaidDays = days2(work ? work.unpaid : unpaidRaw), bhxhDays = days2(work ? work.bhxh : bhxhRaw), offRaw = work ? work.short : unpaidRaw + bhxhRaw; // offRaw: số công không trả lương
   // Nghỉ không hưởng lương từ 14 ngày làm việc trong tháng (cấu hình được): người lao động không đóng bảo hiểm tháng đó.
-  const offLimit = Number(rateConfig.insuranceOffDays ?? 14) || 0, skipInsurance = offLimit > 0 && unpaidRaw + bhxhRaw >= offLimit;
-  const workDays = days2(Math.max(0, sumDays(r => ['WORK', 'LEAVE_PAID', 'SICK_LEAVE', 'BUSINESS_TRIP'].includes(r.recordType) && !isBhxh(r) && !isUnpaid(r)) - partWorked));
+  const offLimit = Number(rateConfig.insuranceOffDays ?? 14) || 0, skipInsurance = offLimit > 0 && offRaw >= offLimit;
+  const workDays = work ? work.credit : days2(Math.max(0, sumDays(r => ['WORK', 'LEAVE_PAID', 'SICK_LEAVE', 'BUSINESS_TRIP'].includes(r.recordType) && !isBhxh(r) && !isUnpaid(r)) - partWorked));
 
   // LỖI ĐÃ VÁ (rà soát chuyên sâu cụm Nhân Sự vòng 2, mức Trung bình — #8): hợp đồng ACTIVE đã qua
   // endDate (hết hạn Xác định thời hạn/Thử việc) KHÔNG có cơ chế tự chuyển EXPIRED (jobs/laborContractExpiryReminder.js
@@ -396,7 +400,11 @@ function computeEmployeePayslip(employeeCode, period, appData, rateConfig) {
   const contractChangedInPeriod = !!contract.startDate && contract.startDate > start && contract.startDate <= periodEnd && findContractsByEmployeeCode(appData.laborContracts, employeeCode).some(c => c.id !== contract.id && c.status === 'SUPERSEDED' && c.startDate && c.startDate < contract.startDate && Number(c.baseSalary) !== rawBaseSalary);
   const details = [];
   addDetail(details, 'BASIC_SALARY', baseSalary,
-    (offboardingLastWorkingDate
+    (work && offboardingLastWorkingDate
+      ? `Theo hợp đồng lao động, làm đến ngày ${vnDay(offboardingLastWorkingDate)}. Phần chưa làm trừ ở dòng công thiếu`
+      : work && hireDateInPeriod
+      ? `Theo hợp đồng lao động, vào làm ngày ${vnDay(hireDateInPeriod)}. Phần chưa làm trừ ở dòng công thiếu`
+      : offboardingLastWorkingDate
       ? `Theo hợp đồng lao động — nghỉ việc ngày ${offboardingLastWorkingDate} giữa kỳ, CHƯA trừ tương ứng số ngày không làm việc, kế toán cần rà soát + Điều chỉnh dòng lương`
       : hireDateInPeriod
         ? `Theo hợp đồng lao động — vào làm ngày ${hireDateInPeriod} giữa kỳ, CHƯA trừ tương ứng số ngày chưa vào làm trước đó, kế toán cần rà soát + Điều chỉnh dòng lương`
@@ -438,14 +446,17 @@ function computeEmployeePayslip(employeeCode, period, appData, rateConfig) {
   const shiftLines = overtime.payLines(allOt.filter(overtime.isHolidayShift), hourlyRate);
   addDetail(details, 'HOLIDAY_SHIFT', shiftLines.reduce((sum, x) => sum + x.amount, 0), `Ca ngày lễ: ${shiftLines.map(otLineText).join(', ')}, ngoài lương tháng`, false);
 
-  if (unpaidDays + bhxhDays > 0) {
+  if (work && offRaw > 0) {
+    const n = (x) => x.toLocaleString('vi-VN', { maximumFractionDigits: 4 }), rest = Math.round((offRaw - work.unpaid - work.bhxh) * 1e4) / 1e4, why = work.edited ? '' : [[work.unpaid, 'nghỉ không lương'], [work.bhxh, 'hưởng BHXH'], [rest, work.joined ? `trước ngày vào làm ${vnDay(work.joined)} hoặc vắng` : work.lastDay ? `sau ngày làm cuối ${vnDay(work.lastDay)} hoặc vắng` : 'khác']].filter(([x]) => x > 0).map(([x, t]) => `${n(x)} ${t}`).join(', ');
+    addDetail(details, 'UNPAID_LEAVE_DEDUCT', Math.min(baseSalary, offRaw * dailyRate), `Tổng công ${n(work.credit)}/${n(work.std)}, thiếu ${n(offRaw)} công${why ? ` (${why})` : ''} × ${Math.round(dailyRate).toLocaleString('vi-VN')}đ/công${skipInsurance ? `. Từ ${offLimit.toLocaleString('vi-VN')} công không hưởng lương nên không trích bảo hiểm tháng này, kế toán kiểm tra lại` : ''}`, false);
+  } else if (!work && unpaidDays + bhxhDays > 0) {
     const off = [[unpaidDays, 'ngày nghỉ không lương'], [bhxhDays, 'ngày nghỉ hưởng BHXH']].filter(([n]) => n > 0).map(([n, t]) => `${n.toLocaleString('vi-VN')} ${t}`).join(' + ');
     // Nghỉ cả tháng có thể nhiều ngày hơn công chuẩn: không trừ quá lương cơ bản.
     addDetail(details, 'UNPAID_LEAVE_DEDUCT', Math.min(baseSalary, (unpaidRaw + bhxhRaw) * dailyRate), `${off} × ${Math.round(dailyRate).toLocaleString('vi-VN')}đ/ngày${skipInsurance ? `. Từ ${offLimit.toLocaleString('vi-VN')} ngày làm việc trong tháng nên không trích bảo hiểm tháng này, kế toán kiểm tra lại` : ''}`, false);
   }
 
   const allowanceConfig = allowance.resolveConfig(appData[allowance.CONFIG_KEY]), allowanceOn = allowance.applies(allowanceConfig, period);
-  if (allowanceOn) for (const line of allowance.linesOf(contract, allowanceConfig, { offDays: unpaidRaw + bhxhRaw, standardDays, partial: !!(offboardingLastWorkingDate || hireDateInPeriod) })) details.push({ ...line, isManualAdjustment: false, createdAt: nowVN() });
+  if (allowanceOn) for (const line of allowance.linesOf(contract, allowanceConfig, { offDays: offRaw, standardDays, partial: !work && !!(offboardingLastWorkingDate || hireDateInPeriod) })) details.push({ ...line, isManualAdjustment: false, createdAt: nowVN() });
 
   const grossSoFar = sumDetails(details, 'INCOME');
   const insured = allowanceOn ? allowance.insuredSalary(contract, baseSalary, allowanceConfig) : { amount: baseSalary, note: '' };
@@ -472,8 +483,8 @@ function computeEmployeePayslip(employeeCode, period, appData, rateConfig) {
     contractId: contract.id, dept: contract.dept || workModelInfo.dept || null, workModel: workModelInfo.workModel,
     workDays, standardDays, unpaidDays, bhxhDays, insuranceSalary: Math.round(insuranceSalary), payBasis: { base: Math.round(baseSalary), dependents: dependentCount, ...(allowanceOn ? allowance.basisOf(contract, allowanceConfig) : {}), ...(probationFree ? { insured: 0, noInsurance: 1 } : {}) }, lowInsured: allowanceOn && !skipInsurance && !probationFree && allowance.isLowInsured(contract, baseSalary, allowanceConfig),
     // Hồ sơ "Nghỉ dài hạn" mà đơn nghỉ không trừ đủ tháng: lương vẫn tính phần còn lại, kế toán phải xác nhận trước khi gửi duyệt (v33.24).
-    ...(profile?.status === 'ON_LEAVE' && unpaidDays + bhxhDays < standardDays ? { longLeave: { from: profile.currentWorkStatusFrom || '', to: profile.currentWorkStatusTo || '', offDays: unpaidDays + bhxhDays, standardDays } } : {}),
-    details, grossIncome: Math.round(grossIncome), totalDeduction: Math.round(totalDeduction),
+    ...(profile?.status === 'ON_LEAVE' && days2(offRaw) < standardDays ? { longLeave: { from: profile.currentWorkStatusFrom || '', to: profile.currentWorkStatusTo || '', offDays: days2(offRaw), standardDays } } : {}),
+    ...(work ? { work } : {}), details, grossIncome: Math.round(grossIncome), totalDeduction: Math.round(totalDeduction),
     netPay: Math.round(grossIncome - totalDeduction)
   };
 }
@@ -486,7 +497,7 @@ function defaultPayslip(period, computed) {
     dept: computed.dept, workModel: computed.workModel,
     workDays: computed.workDays, standardDays: computed.standardDays, unpaidDays: computed.unpaidDays, bhxhDays: computed.bhxhDays || 0,
     details: computed.details, grossIncome: computed.grossIncome, totalDeduction: computed.totalDeduction, netPay: computed.netPay,
-    ...(computed.longLeave ? { longLeave: computed.longLeave } : {}), ...(computed.payBasis ? { payBasis: computed.payBasis } : {}),
+    ...(computed.work ? { work: computed.work } : {}), ...(computed.longLeave ? { longLeave: computed.longLeave } : {}), ...(computed.payBasis ? { payBasis: computed.payBasis } : {}),
     viewedByEmployeeAt: null,
     createdAt: nowVN(), updatedAt: nowVN()
   };
@@ -551,7 +562,7 @@ function assertLeaveCalculated(period, todo) {
 }
 function applySubmitForApproval(period, actorUsername, actorName, payslips, confirmLongLeave) {
   assertTransition(period, ['DRAFT'], 'Gửi duyệt');
-  if (!period.employeeCount) throw new HttpError(400, 'Vui lòng tính lương trước khi gửi duyệt');
+  if (!period.employeeCount) throw new HttpError(400, period.payByWork && !period.workConfirm ? 'Vui lòng rà soát và xác nhận công trước, hệ thống sẽ tính lương rồi mới gửi duyệt được' : 'Vui lòng tính lương trước khi gửi duyệt');
   if (period.overtimeChangedAtMs && !(period.calculatedAtMs > period.overtimeChangedAtMs)) throw new HttpError(409, 'Nhân Sự vừa chốt hoặc mở lại đơn làm thêm của kỳ này — vui lòng bấm Tính Lương lại trước khi gửi duyệt');
   assertLeaveCalculated(period, 'vui lòng bấm Tính Lương lại trước khi gửi duyệt');
   const negativeSlips = (payslips || []).filter(s => Number(s.netPay) < 0);
@@ -744,7 +755,7 @@ function mergeManualAdjustmentsIntoPayslip(record, manualDetails, taxContext) {
 }
 
 module.exports = {
-  lastContractOf, MONTH_13, nowVN, PERIOD_STATUSES, LOCKED_PAYROLL_STATUSES, PAYROLL_COMPONENTS, MANUAL_COMPONENT_CODES, findLockedPayrollPeriodForDate, findLockedPayrollPeriodInRange,
+  lastContractOf, MONTH_13, nowVN, pushHistory, PERIOD_STATUSES, LOCKED_PAYROLL_STATUSES, PAYROLL_COMPONENTS, MANUAL_COMPONENT_CODES, findLockedPayrollPeriodForDate, findLockedPayrollPeriodInRange,
   defaultRateConfig, canManagePayroll, canApprovePayroll, canViewAllPayroll,
   computeTaxFromBrackets, periodDateRange, computeEmployeePayslip, defaultPayslip,
   assertValidNewPeriod, defaultPeriod, assertCanDeletePeriod,

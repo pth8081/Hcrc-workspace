@@ -150,7 +150,7 @@ async function openHrpPayslipViewModal(periodId, code) {
     // đó. Hiển thị đúng khuôn màn kế toán (escapeHtml() cho cả 2 phần).
     const rowHtml = (label, amount, note) => `<div class="flex justify-between py-1 border-b text-xs"><span>${escapeHtml(label)}${note ? ' — ' + escapeHtml(note) : ''}</span><span>${fmtMoney(amount)}</span></div>`;
     document.getElementById('hrpPvContent').innerHTML = `
-      ${payslip.bonus13 ? '' : `<div class="text-xs text-gray-500 mb-2">Ngày công thực tế: ${payslip.workDays}/${payslip.standardDays}</div>`}
+      ${payslip.bonus13 ? '' : `<div class="text-xs text-gray-500 mb-2">${payslip.work ? 'Tổng công' : 'Ngày công thực tế'}: ${Number(payslip.workDays).toLocaleString('vi-VN')}/${Number(payslip.standardDays).toLocaleString('vi-VN')}</div>`}
       ${hrpPayslipKpiBox(payslip)}
       <div class="font-bold text-xs text-gray-700 mt-2 mb-1">Thu Nhập</div>
       ${incomeRows.map(d => rowHtml(HRP_COMPONENT_LABELS[d.componentCode] || d.componentCode, d.amount, d.note)).join('') || '<p class="text-[11px] text-gray-400">Không có dòng thu nhập.</p>'}
@@ -187,7 +187,7 @@ const HRP_COMPONENT_LABELS = {
   OT_150: 'Làm thêm giờ 150%', OT_200: 'Làm thêm giờ 200%', OT_300: 'Làm thêm giờ 300%', HOLIDAY_SHIFT: 'Làm ca ngày lễ',
   KPI_BONUS: 'Thưởng KPI', BONUS_OTHER: 'Thưởng khác', SOCIAL_INSURANCE: 'BHXH', HEALTH_INSURANCE: 'BHYT',
   UNEMPLOYMENT_INSURANCE: 'BHTN', PERSONAL_INCOME_TAX: 'Thuế TNCN', ADVANCE_DEDUCT: 'Khấu trừ tạm ứng',
-  PENALTY_DEDUCT: 'Khấu trừ phạt', UNPAID_LEAVE_DEDUCT: 'Trừ nghỉ không lương',
+  PENALTY_DEDUCT: 'Khấu trừ phạt', UNPAID_LEAVE_DEDUCT: 'Trừ công thiếu, nghỉ không lương',
   KPI_DEDUCT: 'Trừ theo KPI', BONUS_13: 'Thưởng tháng 13',
   ALW_RESPONSIBILITY: 'Phụ cấp trách nhiệm', ALW_CONCURRENT: 'Phụ cấp kiêm nhiệm', ALW_HAZARD: 'Phụ cấp độc hại nặng nhọc', ALW_LUNCH: 'Phụ cấp ăn trưa (hợp đồng)',
   ALW_TRANSPORT: 'Hỗ trợ đi lại', ALW_PHONE: 'Hỗ trợ điện thoại (hợp đồng)', ALW_OTHER: 'Phụ cấp, hỗ trợ khác'
@@ -209,7 +209,9 @@ function hrpPeriodActionButtons(p) {
   const canApprove = !!currentUser?.perms?.hrPayrollApprove;
   const btns = [`<button type="button" data-op="openHrpPeriodDetailModal" data-arg0="${p.id}" class="bg-blue-600 text-white px-2 py-1 rounded text-[11px] hover:bg-blue-700">Chi Tiết</button>`];
   btns.push(`<button type="button" data-op="openHrpKpiPanel" data-arg0="${p.id}" class="bg-teal-600 text-white px-2 py-1 rounded text-[11px] hover:bg-teal-700">🏆 Xem KPI</button>`);
-  if (canManage && p.status === 'DRAFT') btns.push(`<button type="button" data-op="hrpCalculate" data-arg0="${p.id}" class="bg-emerald-600 text-white px-2 py-1 rounded text-[11px] hover:bg-emerald-700">${hrpIsMonth13(p) ? 'Tính Thưởng' : 'Tính Lương'}</button>`);
+  if (p.payByWork) btns.push(`<button type="button" data-op="openHrpWork" data-arg0="${p.id}" class="${p.status === 'DRAFT' && !p.workConfirm ? 'bg-emerald-600 text-white hover:bg-emerald-700' : 'border border-gray-300 bg-white hover:bg-gray-50'} px-2 py-1 rounded text-[11px] font-bold">🧾 Rà Soát Công</button>`); // kỳ tạo từ v34.02: xác nhận công rồi mới tính lương
+  if (p.employeeCount > 0 && !hrpIsMonth13(p)) btns.push(`<button type="button" data-op="openHrpSheet" data-arg0="${p.id}" class="bg-blue-600 text-white px-2 py-1 rounded text-[11px] font-bold hover:bg-blue-700">📊 Bảng Lương</button>`);
+  if (canManage && p.status === 'DRAFT' && !(p.payByWork && !p.workConfirm)) btns.push(`<button type="button" data-op="hrpCalculate" data-arg0="${p.id}" class="bg-emerald-600 text-white px-2 py-1 rounded text-[11px] hover:bg-emerald-700">${hrpIsMonth13(p) ? 'Tính Thưởng' : p.payByWork ? 'Tính Lại' : 'Tính Lương'}</button>`);
   // LỖI ĐÃ VÁ (rà soát chuyên sâu đợt 4, 9/2026): kỳ tạo nhầm (sai tháng/năm/tên) trước đây không có
   // cách nào xoá — CHỈ hiện khi còn Nháp và CHƯA từng tính lương (khớp assertCanDeletePeriod() server).
   if (canManage && p.status === 'DRAFT' && !p.employeeCount) btns.push(`<button type="button" data-op="hrpDeletePeriod" data-arg0="${p.id}" class="bg-red-100 text-red-700 px-2 py-1 rounded text-[11px] font-bold hover:bg-red-200">🗑️ Xoá</button>`);
@@ -263,6 +265,16 @@ async function submitHrpCreatePeriod(e) {
   } catch (err) { alert('⛔ ' + err.message); }
 }
 
+// Câu báo sau khi tính lương, dùng cả ở module-luong-bang.js.
+function hrpCalcMessage(result) {
+  let msg = `✅ Đã tính ${hrpIsMonth13(result.item) ? 'thưởng' : 'lương'} cho ${result.item.employeeCount} nhân viên.`;
+  if (result.kpiOn) msg += result.kpiMissing ? `\n⚠️ Đã trừ theo KPI, riêng ${result.kpiMissing} người chưa có KPI nên chưa trừ.` : '\nĐã trừ theo KPI.';
+  if (result.allowanceDoubled?.length) msg += `\n⚠️ ${result.allowanceDoubled.length} người vừa có phụ cấp tự tính theo hợp đồng, vừa có phụ cấp cùng loại nhập tay, có thể trả hai lần: ${result.allowanceDoubled.slice(0, 20).join(', ')}${result.allowanceDoubled.length > 20 ? '...' : ''}. Bỏ dòng nhập tay ở Điều Chỉnh nếu trùng.`;
+  if (result.lowInsured?.length) msg += `\n⚠️ ${result.lowInsured.length} người có "Mức lương đóng BHXH" trên hợp đồng thấp hơn lương cơ bản, kiểm tra xem có quên sửa sau khi tăng lương không: ${result.lowInsured.slice(0, 20).join(', ')}${result.lowInsured.length > 20 ? '...' : ''}.`;
+  if (result.longLeave?.length) msg += `\n⚠️ ${result.longLeave.length} người đang "Nghỉ dài hạn" vẫn được tính lương, cần kiểm tra trước khi gửi duyệt:\n${hrpLongLeaveLines(result.longLeave)}`;
+  if (result.skipped?.length) msg += `\n⚠️ Bỏ qua ${result.skipped.length} người:\n` + result.skipped.slice(0, 30).map(s => `- ${s.employeeCode}: ${s.reason}`).join('\n') + (result.skipped.length > 30 ? `\n... và ${result.skipped.length - 30} người khác` : '');
+  return msg;
+}
 async function hrpCalculate(id) {
   const period = (DB.payrollPeriods || []).find(p => p.id === Number(id));
   // LỖI ĐÃ VÁ (rà soát chuyên sâu cụm Nhân Sự vòng 2, mức Thấp — #11): câu cảnh báo cũ ("GHI ĐÈ toàn
@@ -276,13 +288,7 @@ async function hrpCalculate(id) {
     const result = await hrpApiCall('POST', `/api/payroll/periods/${id}/calculate`);
     hrpApplyPeriodUpdate(result.item);
     renderHrpPeriodsTable();
-    let msg = `✅ Đã tính ${hrpIsMonth13(result.item) ? 'thưởng' : 'lương'} cho ${result.item.employeeCount} nhân viên.`;
-    if (result.kpiOn) msg += result.kpiMissing ? `\n⚠️ Đã trừ theo KPI, riêng ${result.kpiMissing} người chưa có KPI nên chưa trừ.` : '\nĐã trừ theo KPI.';
-    if (result.allowanceDoubled?.length) msg += `\n⚠️ ${result.allowanceDoubled.length} người vừa có phụ cấp tự tính theo hợp đồng, vừa có phụ cấp cùng loại nhập tay, có thể trả hai lần: ${result.allowanceDoubled.slice(0, 20).join(', ')}${result.allowanceDoubled.length > 20 ? '...' : ''}. Bỏ dòng nhập tay ở Điều Chỉnh nếu trùng.`;
-    if (result.lowInsured?.length) msg += `\n⚠️ ${result.lowInsured.length} người có "Mức lương đóng BHXH" trên hợp đồng thấp hơn lương cơ bản, kiểm tra xem có quên sửa sau khi tăng lương không: ${result.lowInsured.slice(0, 20).join(', ')}${result.lowInsured.length > 20 ? '...' : ''}.`;
-    if (result.longLeave?.length) msg += `\n⚠️ ${result.longLeave.length} người đang "Nghỉ dài hạn" vẫn được tính lương, cần kiểm tra trước khi gửi duyệt:\n${hrpLongLeaveLines(result.longLeave)}`;
-    if (result.skipped?.length) msg += `\n⚠️ Bỏ qua ${result.skipped.length} người:\n` + result.skipped.slice(0, 30).map(s => `- ${s.employeeCode}: ${s.reason}`).join('\n') + (result.skipped.length > 30 ? `\n... và ${result.skipped.length - 30} người khác` : '');
-    alert(msg);
+    alert(hrpCalcMessage(result));
     return true;
   } catch (err) { alert('⛔ ' + err.message); }
 }
@@ -454,7 +460,7 @@ async function submitHrpAdjustDetail() {
     const note = document.getElementById('hrpAdjNote').value.trim();
     await hrpApiCall('PATCH', `/api/payroll/payslips/${hrpAdjustTargetPayslipId}/details`, { componentCode, amount, note });
     closeHrpAdjustDetailModal();
-    await hrpRenderPeriodDetailTable();
+    await hrpRenderPeriodDetailTable(); if (hrpSheet?.data.period.id === hrpCurrentPeriodDetail) await openHrpSheet(hrpCurrentPeriodDetail); // mở từ Bảng Lương
   } catch (err) { alert('⛔ ' + err.message); }
 }
 

@@ -465,4 +465,4 @@ router.post('/import', manageOnly, wrap('/import', async (req, res) => {
   res.json({ ok: true, changed: done.length, skipped });
 }));
 
-module.exports = router;
+module.exports = Object.assign(router, { leftDuring }); // dùng lại ở routes/payrollWork.js
