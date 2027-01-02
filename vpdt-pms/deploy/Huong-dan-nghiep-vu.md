@@ -15836,6 +15836,19 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Triển khai**: copy code, `pm2 restart`. Không phải chạy SQL. Sau đó cấp quyền "Xem Báo Cáo Công & Phép" cho giám đốc siêu thị và up phép 2027 bằng file.
 
+## v34.01 — Công & Phép: thêm Tổng Công, giờ công trừ giờ nghỉ giữa giờ
+
+Xem ở **Công & Phép → 📊 Báo Cáo → Công Trong Tháng**, cả trên màn hình và hai file Excel.
+
+- **Tổng Công** (cột mới): ngày đi làm + nghỉ có lương + công tác + ngày lễ, mỗi ngày tối đa một công. Ngày làm một phần, nghỉ phép hoặc nghỉ bù phần còn lại là 1 công. Nghỉ không lương 2 giờ trong ngày thì còn 0,75 công. Thứ 7 theo số công của nhóm (0,5 hoặc 1).
+- **Không tính công**: vắng chưa có đơn, nghỉ không lương, nghỉ hưởng BHXH, tăng ca, văn phòng đi làm ngày nghỉ (tính ở đơn làm thêm). Ngày vắng mà Nhân Sự đã quyết định không trừ thì có công.
+- **Ngày lễ**: văn phòng 1 công nếu rơi vào ngày làm việc; siêu thị 1 công dù có ca hay không, có ca mà vắng thì 0. Lễ nằm giữa đợt nghỉ không lương hoặc BHXH, trước ngày vào làm, sau ngày nghỉ việc, hoặc chưa tới thì không tính.
+- Đi muộn, về sớm, thiếu giờ chấm vẫn đủ công, giống bảng lương; số lần có ở cột riêng.
+- **Giờ Công, Tổng Giờ, Số Giờ** trong các báo cáo bảng công nay trừ giờ nghỉ giữa giờ. Ví dụ 07:55 – 17:04 là 8,15 giờ, trước đây là 9,15. Siêu thị trừ theo **Phút Nghỉ** khai ở mẫu ca; ca không khai và không dài hơn giờ chuẩn thì không trừ.
+- Trang 2 của **Excel Chi Tiết Từng Ngày** có cột **Công** của từng ngày, cộng lại bằng Tổng Công.
+- Chỉ đổi báo cáo: bảng lương, phép năm, nghỉ bù, đi muộn về sớm giữ nguyên. Số "ngày công thực tế" trên phiếu lương không cộng ngày lễ nên có thể thấp hơn Tổng Công.
+- **Triển khai**: copy code, `pm2 restart`. Không cần SQL mới, không sửa `.env`. Xem lại tháng cũ thì số giờ cũng tính theo cách mới.
+
 ## v34.00 — KPI: khoá nhật ký sự kiện khi phiếu đang chờ ký giấy
 
 - Phiếu KPI cá nhân chuyển sang **Chờ ký giấy** thì nhật ký sự kiện của người đó trong kỳ bị khoá: không ghi thêm, không sửa, không xoá, kể cả khi nhập từ Excel. Nhờ vậy điểm trên bản in và trên hệ thống luôn khớp. Áp dụng cho quản lý, Nhân Sự và siêu thị phụ trách.

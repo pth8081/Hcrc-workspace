@@ -32,7 +32,8 @@ const test = async (name, fn) => { try { await fn(); passed++; console.log(`PASS
     const d = await (await raw(HR, {})).json(), s = d.rows.find(y => y.code === 'BL1'), h = x.a.getRow(4).values.slice(35), tot = Object.fromEntries(h.map((k, i) => [k, r.getCell(35 + i).value]));
     assert.deepStrictEqual([tot['Ngày Đi Làm'], tot['Giờ Công'], tot['Đi Muộn (lần)'], tot['Về Sớm (lần)'], tot['Thiếu Giờ Chấm'], tot['Vắng Chưa Có Đơn'], tot['Phép Năm (ngày)'], tot['Ốm, Chế Độ (ngày)'], tot['Giờ Làm Thêm']], [s.worked, s.hours, s.late, s.early, s.missing, s.absent, s.annual, s.sick, s.overtime]); assert.deepStrictEqual([tot['Phép Năm (ngày)'], tot['Nghỉ Bù (giờ)'], tot['Giờ Làm Thêm']], [3, 2, 2.5]);
     const tone = (d) => r.getCell(3 + d).fill?.fgColor?.argb; assert.deepStrictEqual([tone(2) === tone(8), tone(3) === tone(15), tone(16) === tone(17), new Set([2, 3, 16, 5, 1].map(tone)).size], [true, true, true, 5], 'xanh: xong hoặc có nghỉ; vàng: còn vướng, chờ duyệt; đỏ: vắng');
-    assert.strictEqual(x.a.getRow(5).getCell(4).value, 'T3', '01/12/2026 là thứ 3');
+    assert.strictEqual(x.a.getRow(5).getCell(4).value, 'T3', '01/12/2026 là thứ 3'); assert.deepStrictEqual([tot['Tổng Công'], s.credit], [10, 10], '6 ngày đi làm, 3 ngày phép, 1 ngày lễ; nghỉ ốm hưởng BHXH và ngày vắng không tính');
+    const sum = Array.from({ length: 31 }, (_, i) => Number(day(x.b, 'BL1', i + 1)['Công']) || 0).reduce((m, n) => m + n, 0); assert.strictEqual(sum, 10, 'cộng từng ngày ở trang 2 bằng Tổng Công ở trang 1');
   });
   await test('Trang 2: đủ mọi ngày của mọi người; ngày nghỉ, giải trình, chờ duyệt, bị từ chối đều ghi đúng', async () => {
     const { b } = await book(HR); assert.strictEqual(b.rowCount, 4 + 4 * 31); const v = (d, ...k) => { const r = day(b, 'BL1', d); return k.map(x => r[x]); };

@@ -287,18 +287,18 @@ const leftDuring = (from, to) => async (people) => new Map(movements(people.prof
   if (known.length) return [[profile.employeeCode, { gone: true, active: true, startDate: '', left: known.at(-1).leave, spans: known.map(s => [s.join, s.leave]) }]];
   return unclear ? [[profile.employeeCode, { gone: true, active: false, left: '' }]] : [];
 }));
-const WORK_COLUMNS = [['Mã NV', 'code'], ['Họ Tên', 'name', 28], ['Đơn Vị', 'dept', 28], ['Ngày Nghỉ Việc', 'left', 16], ['Ngày Đi Làm', 'worked'], ['Tổng Giờ', 'hours'], ['Đi Muộn', 'late'], ['Về Sớm', 'early'], ['Thiếu Giờ Chấm', 'missing', 16], ['Vắng', 'absent'], ['Phép Năm', 'annual'], ['Nghỉ Bù', 'comp'], ['Việc Riêng Có Lương', 'paid', 20], ['Ốm, Chế Độ BHXH', 'sick', 18], ['Không Lương', 'unpaid'], ['Công Tác', 'trip'], ['Giờ Làm Thêm Đã Chốt', 'overtime', 22], ['Chờ Giải Trình', 'need', 16]];
+const WORK_COLUMNS = [['Mã NV', 'code'], ['Họ Tên', 'name', 28], ['Đơn Vị', 'dept', 28], ['Ngày Nghỉ Việc', 'left', 16], ['Tổng Công', 'credit'], ['Ngày Đi Làm', 'worked'], ['Tổng Giờ', 'hours'], ['Đi Muộn', 'late'], ['Về Sớm', 'early'], ['Thiếu Giờ Chấm', 'missing', 16], ['Vắng', 'absent'], ['Phép Năm', 'annual'], ['Nghỉ Bù', 'comp'], ['Việc Riêng Có Lương', 'paid', 20], ['Ốm, Chế Độ BHXH', 'sick', 18], ['Không Lương', 'unpaid'], ['Công Tác', 'trip'], ['Giờ Làm Thêm Đã Chốt', 'overtime', 22], ['Chờ Giải Trình', 'need', 16]];
 router.get('/attendance', reportOnly, exportLimiter, wrap('/attendance', async (req, res) => {
   const month = String(req.query.month || ''), from = `${month}-01`;
   if (!isDay(from)) throw new HttpError(400, 'Tháng không hợp lệ');
   const to = attendance.localDateStr(new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)), { staff, depts, all } = await loadScope(req, false, leftDuring(from, to)), full = req.query.format === 'xlsx' && req.query.detail === '1'; // full: Excel chi tiết, mỗi người đủ mọi ngày trong tháng
   if (full && staff.length * 31 > MAX_EXPORT) throw new HttpError(400, `Có ${staff.length.toLocaleString('vi-VN')} nhân viên, quá nhiều cho một file. Vui lòng chọn từng đơn vị`);
-  const [board, extra] = staff.length ? await Promise.all([buildRows(staff, from, to, full ? { gentle: true, everyDay: true } : {}), queryOvertime({ from, to, statuses: ['SETTLED'], allowMissing: true })]) : [{ rows: [] }, []];
-  const own = byPerson(board.rows.filter(r => !r.blank)), hoursOf = extra.reduce((m, r) => m.set(r.employeeCode, (m.get(r.employeeCode) || 0) + (r.result?.hours || 0)), new Map());
+  const [board, extra] = staff.length ? await Promise.all([buildRows(staff, from, to, { gentle: true, everyDay: true }), queryOvertime({ from, to, statuses: ['SETTLED'], allowMissing: true })]) : [{ rows: [] }, []];
+  const credit = board.rows.reduce((m, r) => m.set(r.employeeCode, (m.get(r.employeeCode) || 0) + (r.credit || 0)), new Map()), own = byPerson(board.rows.filter(r => !r.blank)), hoursOf = extra.reduce((m, r) => m.set(r.employeeCode, (m.get(r.employeeCode) || 0) + (r.result?.hours || 0)), new Map());
   const rows = staff.filter(e => !e.gone || e.left || own.has(e.code)).map(e => {
     const list = own.get(e.code) || [], n = (f) => list.filter(f).length, days = (k) => leave.round1(list.reduce((t, r) => t + (r.off?.[k] || 0), 0)), work = list.filter(r => r.in || r.out);
     return {
-      code: e.code, name: e.name, dept: e.dept, left: e.gone ? e.left || 'chưa rõ ngày' : '', worked: work.length, hours: overtime.round2(work.reduce((s, r) => s + (Number(r.hours) || 0), 0)), late: n(r => r.flags.includes('LATE')), early: n(r => r.flags.includes('EARLY')), missing: n(r => r.flags.includes('MISSING')), absent: n(r => r.flags.includes('ABSENT')),
+      code: e.code, name: e.name, dept: e.dept, left: e.gone ? e.left || 'chưa rõ ngày' : '', credit: overtime.round2(credit.get(e.code) || 0), worked: work.length, hours: overtime.round2(work.reduce((s, r) => s + (Number(r.hours) || 0), 0)), late: n(r => r.flags.includes('LATE')), early: n(r => r.flags.includes('EARLY')), missing: n(r => r.flags.includes('MISSING')), absent: n(r => r.flags.includes('ABSENT')),
       annual: days('ANNUAL'), comp: days('COMP'), paid: days('PAID'), sick: days('SICK'), unpaid: days('UNPAID'), trip: n(r => r.status === 'TRIP' && r.statusText === 'Công tác'), overtime: overtime.round2(hoursOf.get(e.code) || 0), need: n(r => r.result === 'NEED')
     };
   }).sort((a, b) => a.dept.localeCompare(b.dept, 'vi') || a.code.localeCompare(b.code));

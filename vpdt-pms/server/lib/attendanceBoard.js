@@ -68,6 +68,34 @@ const unitOf = (workModel, dept) => (workModel === 'OFFICE_HOURS' ? 'HO' : dept 
 function daysBetween(a, b) { return Math.round((new Date(`${b}T00:00:00`) - new Date(`${a}T00:00:00`)) / 86400000); }
 function vnDay(day) { return day.split('-').reverse().join('/'); }
 
+// Giờ nghỉ giữa giờ nằm trong khoảng đã chấm (v34.01): không tính vào giờ công. Ca gãy đã trừ khoảng giữa hai buổi lúc ghi công.
+function restMinutes(shift, hoConfig, workModel, from, to) {
+  if (!shift || shift.segments.length !== 1 || from === null || to === null) return 0;
+  const [a, b] = attendance.workBlocks(shift.full ? { ...shift, ...shift.full, full: null } : shift, hoConfig, workModel);
+  const mid = (a[1] + b[0]) / 2, half = Math.max(b[0] - a[1], workModel === 'OFFICE_HOURS' ? 0 : Number(shift.restMinutes) || 0) / 2;
+  return Math.max(0, Math.min(to, mid + half) - Math.max(from, mid - half));
+}
+// Số công của một ngày (v34.01) = đi làm + nghỉ có lương + ngày lễ, tối đa một ngày công. Nghỉ không lương, nghỉ hưởng BHXH, vắng, tăng ca ngày nghỉ: không tính.
+const PAID = (l) => (l.pay ? l.pay === 'COMPANY' : !['UNPAID', 'PERSONAL'].includes(l.leaveType));
+function creditOf({ skipHoliday, emp, workDate, rec, shift, leaves, row, hoConfig, publicHolidays }) {
+  const ho = emp.workModel === 'OFFICE_HOURS', holiday = attendance.isHolidayDate(workDate, publicHolidays), full = ho ? ([0.5, 1].includes(rec?.dayCredit) ? rec.dayCredit : shift?.credit ?? 1) : 1;
+  const done = leaves.filter(l => l.status === 'APPROVED'), hourly = done.filter(attendance.isHourlyLeave), sum = (list) => list.reduce((s, l) => s + (Number(l.daysCount) || 0), 0), cut = (n) => Math.round(Math.min(full, Math.max(0, n)) * 1e4) / 1e4;
+  if (holiday && (ho || row.status === 'NONE' || row.recordType === 'OVERTIME')) {
+    if (emp.onLeave || (emp.startDate && workDate < emp.startDate) || (emp.spans && !emp.spans.some(([a, b]) => workDate >= a && workDate <= b)) || skipHoliday) return 0;
+    return ho && attendance.isWeekendDate(workDate) ? attendance.saturdayCredit(emp.dept, workDate, hoConfig) ?? 0 : 1;
+  }
+  if (row.status === 'NONE') return 0;
+  if (row.status === 'TRIP') return row.recordType === 'OVERTIME' ? 0 : full;
+  if (row.status === 'LEAVE') {
+    if (rec && !['WORK', 'ABSENT'].includes(rec.recordType)) return rec.recordType === 'LEAVE_PAID' || (rec.recordType === 'SICK_LEAVE' && (!rec.leavePay || rec.leavePay === 'COMPANY')) ? full : 0;
+    const day = done.find(l => !attendance.isHourlyLeave(l));
+    return day ? (PAID(day) ? full : 0) : cut(sum(hourly.filter(PAID)));
+  }
+  if (row.flags.includes('ABSENT')) return rec?.absence?.action === 'KEEP' ? full : 0; // Nhân Sự đã quyết định không trừ
+  if (!row.in && !row.out) return 0;
+  return ho && !shift && !rec?.dayCredit ? 0 : cut(full - sum(hourly.filter(l => !PAID(l)))); // HO đi làm ngày nghỉ: tính ở đơn làm thêm. Thứ 7 đã ghi số công thì giữ, dù nhóm làm thứ 7 đã bỏ
+}
+
 // 1 dòng của bảng công. rec có thể null (không có bản ghi). Trả null nếu ngày đó không có gì để hiện.
 // ctx: { today, nowMinutes, hoConfig, dataDays (Set ngày đã lấy trọn dữ liệu máy chấm công) }
 function buildBoardRow({ emp, workDate, rec, shift, leaves, ctx }) {
@@ -110,6 +138,7 @@ function buildBoardRow({ emp, workDate, rec, shift, leaves, ctx }) {
     if (split) [row.inAt, row.outAt] = [rec.checkInTime, rec.checkOutTime].map(t => (t ? local(attendance.relMinutes(workDate, t)) : '')); // đúng giờ đang lưu, để chỉ sửa ghi chú thì không bị tính là đổi giờ
     if (row.inAt === row.outAt) row.outAt = '';
   }
+  if (row.hours && !split) row.hours = Math.round(Math.max(0, row.hours - restMinutes(shift, ctx.hoConfig, emp.workModel, parts[0].in, parts[0].out) / 60) * 100) / 100;
   // Ô nhập của form giải trình Quên chấm công: điền sẵn giờ đã có. Ca gãy chấm 4 lần thì 2 cặp ô.
   row.slots = (empty && shift?.punches === 4 ? shift.segments.map(() => ({ in: null, out: null })) : parts).map(p => ({ in: p.in === null ? '' : clock(p.in), out: p.out === null ? '' : clock(p.out) }));
   // Số phút đã trôi qua tính từ 00:00 của ngày công: ca đêm chưa tan thì chưa kết luận.
@@ -198,7 +227,9 @@ function blankRow(emp, workDate, shift, ctx, publicHolidays) {
   return { employeeCode: emp.code, name: emp.name, dept: emp.dept, workDate, id: null, blank: true, shift: working && shift ? shift.label : '', in: '', out: '', slots: [], flags: [], status: 'NONE', statusText, explain: null, autoText: '', over: [], result: '', off: {}, editable: false };
 }
 
-// employees: [{ code, name, dept, workModel, active, startDate, spans }]. spans (người đã nghỉ việc): các lần làm việc [ngày vào, ngày làm cuối], ngoài các khoảng đó không kết luận vắng. dataDays: các ngày đã lấy trọn dữ liệu máy chấm công
+// Ngày lễ nằm giữa một đợt nghỉ không lương, nghỉ hưởng BHXH: không tính công ngày lễ.
+const unpaidHoliday = (own, day) => own.some(l => l.status === 'APPROVED' && !attendance.isHourlyLeave(l) && !PAID(l) && l.fromDate < day && (l.toDate || l.fromDate) > day);
+// employees: [{ code, name, dept, workModel, active, startDate, spans, onLeave }]. spans (người đã nghỉ việc): các lần làm việc [ngày vào, ngày làm cuối], ngoài các khoảng đó không kết luận vắng. dataDays: các ngày đã lấy trọn dữ liệu máy chấm công
 // (jobs/attendanceClockSync.js); ngày khác không kết luận ai vắng. silentUnits: { ngày: [đơn vị không có lượt chấm nào] } — nhiều khả năng máy
 // ở đó mất mạng, cũng không kết luận. everyDay: ngày không có gì để ghép vẫn trả một dòng (blank) để lịch tháng hiện đủ ngày.
 function buildBoard({ employees, records, leaves, shiftRoster, shiftTemplates, hoConfig, publicHolidays, from, to, today, nowMinutes, dataDays, silentUnits, everyDay = false }) {
@@ -219,9 +250,10 @@ function buildBoard({ employees, records, leaves, shiftRoster, shiftTemplates, h
       const key = `${emp.code}|${workDate}`;
       const shift = attendance.resolveDayShift(emp.workModel, workDate, rosterByKey.get(key), { attendanceHoConfig: hoConfig, shiftTemplates, publicHolidays }, emp.dept, emp.code);
       const saved = byKey.get(key) || null, rec = saved?.planned && saved.emptied && saved.recordType === 'ABSENT' && !saved.explain ? null : saved; // đăng ký đi muộn đã huỷ: coi như chưa có gì
-      if (!rec && !shift) { if (everyDay) rows.push(blankRow(emp, workDate, null, ctx, publicHolidays)); continue; }
-      const row = buildBoardRow({ emp, workDate, rec, shift, leaves: own.filter(l => attendance.leaveCovers(l, workDate)), ctx });
-      if (row) rows.push(row); else if (everyDay) rows.push(blankRow(emp, workDate, shift, ctx, publicHolidays));
+      const leaves = own.filter(l => attendance.leaveCovers(l, workDate)), add = (row) => { if (workDate <= today) row.credit = creditOf({ skipHoliday: unpaidHoliday(own, workDate), emp, workDate, rec, shift, leaves, row, hoConfig, publicHolidays }); rows.push(row); };
+      if (!rec && !shift) { if (everyDay) add(blankRow(emp, workDate, null, ctx, publicHolidays)); continue; }
+      const row = buildBoardRow({ emp, workDate, rec, shift, leaves, ctx });
+      if (row) add(row); else if (everyDay) add(blankRow(emp, workDate, shift, ctx, publicHolidays));
     }
   }
   return rows;

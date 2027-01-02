@@ -65,7 +65,7 @@ function toEmployee(p, people, own = false) {
   return {
     code: p.employeeCode, username: p.username || null, name: resolveProfileDisplayName(p, user ? [user] : [], proc ? [proc] : []),
     dept: user?.dept || left?.dept || proc?.employeeDept || '', workModel: posType === 'STORE' ? 'SHIFT_BASED' : 'OFFICE_HOURS',
-    active: p.status === 'ACTIVE' && !!(user || proc) && (own || hasClockCode(p)), startDate: String(p.joinDateAtHcrc || proc?.startDate || '').slice(0, 10)
+    ...(p.status === 'ON_LEAVE' ? { onLeave: true } : {}), active: p.status === 'ACTIVE' && !!(user || proc) && (own || hasClockCode(p)), startDate: String(p.joinDateAtHcrc || proc?.startDate || '').slice(0, 10)
   };
 }
 // Nhường cho yêu cầu của người khác giữa các phần việc nặng.

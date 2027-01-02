@@ -31,7 +31,7 @@ function toneOf(row, code) {
 }
 // row: một dòng bảng công. leaves: đơn chờ duyệt, đã duyệt phủ ngày này. sees(l): được xem chi tiết đơn ốm, thai sản. seesNote: được đọc nội dung giải trình (có thể nói về sức khoẻ). left: ngày làm cuối.
 function dayView(row, { leaves = [], std = 8, overtime = 0, sees = () => true, seesNote = true, left = '', publicHolidays = [] }) {
-  if (left && row.workDate > left && row.blank) row = { ...row, gone: true, statusText: 'Đã nghỉ việc' };
+  if (left && row.workDate > left && row.blank) row = { ...row, gone: true, credit: 0, statusText: 'Đã nghỉ việc' };
   const e = row.explain && STATUS[row.explain.status] ? row.explain : null, plan = e?.plan && e.plan.status !== 'CANCELLED' ? e.plan : null, hidden = (l) => ['SICK', 'MATERNITY'].includes(l.leaveType) && !sees(l), hourly = (l) => attendance.isHourlyLeave(l);
   // Ngày không phải làm, hoặc đi làm vào ngày nghỉ, nằm giữa một đơn nghỉ dài: đơn không tính ngày này. Có giờ chấm mà không có ca (siêu thị chưa xếp lịch) thì hỏi chính đơn đó có trừ ngày này không.
   const restDay = row.blank ? ['Ngày nghỉ', 'Nghỉ lễ', 'Không có ca', 'Đã nghỉ việc'].includes(row.statusText) : !row.shift && !!(row.in || row.out) && !Object.values(row.off || {}).some(n => n > 0);
@@ -42,7 +42,7 @@ function dayView(row, { leaves = [], std = 8, overtime = 0, sees = () => true, s
   const reasons = uniq([...mine.map(l => (hidden(l) ? 'Nghỉ theo chế độ' : labelOf(l))), e && !plan && (board.EXPLAIN_TYPES[e.type] || ''), plan && `Đăng ký ${attendance.planText(plan)}`]), code = codeOf(row, kinds);
   return {
     code, tone: toneOf(row, code), day: row.workDate, name: row.name, dept: row.dept, employeeCode: row.employeeCode, shift: row.shift && Number.isInteger(row.startMin) && Number.isInteger(row.endMin) ? `${row.shift} ${hhmm(row.startMin)} – ${hhmm(row.endMin)}` : row.shift || '', in: row.in, out: row.out, late: row.lateMin || null, early: row.earlyMin || null,
-    hours: row.in || row.out ? Number(row.hours) || null : null, statusText: row.statusText, reason: reasons.join('; '), from: mine.map(l => (hourly(l) ? l.startTime : dm(l.fromDate))).join('; '), to: mine.map(l => (hourly(l) ? l.endTime : dm(l.toDate || l.fromDate))).join('; '), leaveHours: round(hours) || null, leaveDays: round(days) || null, compHours,
+    credit: round(row.credit || 0) || null, hours: row.in || row.out ? Number(row.hours) || null : null, statusText: row.statusText, reason: reasons.join('; '), from: mine.map(l => (hourly(l) ? l.startTime : dm(l.fromDate))).join('; '), to: mine.map(l => (hourly(l) ? l.endTime : dm(l.toDate || l.fromDate))).join('; '), leaveHours: round(hours) || null, leaveDays: round(days) || null, compHours,
     note: uniq([...mine.map(l => (hidden(l) ? '' : l.reason)), ...(seesNote ? [e?.reason, plan?.reason, row.absence?.reason] : [])]).join('; '), source: uniq([...mine.map(l => (l.source === 'EXPLAIN' ? 'Giải trình công' : 'Đơn đăng ký')), e && (plan ? 'Đăng ký trước' : 'Giải trình công')]).join('; '),
     state: uniq([...mine.map(l => STATUS[l.status]), e && STATUS[e.status]]).join('; ') || (['NEED', 'EXPIRED'].includes(row.result) ? board.RESULT_LABELS[row.result] : ''),
     by: uniq([...mine, e].filter(Boolean).flatMap(x => [...(x.approval?.log || []).map(s => s.name), x.approverName, x.decidedByName])).join(', '), overtime: round(overtime, 100) || null
@@ -52,8 +52,8 @@ function dayView(row, { leaves = [], std = 8, overtime = 0, sees = () => true, s
 const COLOR = { head: 'FF1E3A5F', total: 'FF0F766E', rest: 'FF64748B', sum: 'FFE8EEF5', off: 'FFE2E8F0', bad: 'FFFDE2E2', warn: 'FFFFF4CC', leave: 'FFD9F2E6', trip: 'FFDCEBFB' };
 const fill = (argb) => ({ type: 'pattern', pattern: 'solid', fgColor: { argb } }), edge = { style: 'thin', color: { argb: 'FFCBD5E1' } }, border = { top: edge, left: edge, right: edge, bottom: edge };
 const FONT = { name: 'Arial', size: 10 }, WHITE = { ...FONT, bold: true, color: { argb: 'FFFFFFFF' } }, mid = { vertical: 'middle', horizontal: 'center', wrapText: true }, side = { vertical: 'middle', horizontal: 'left', wrapText: true };
-const TOTALS = [['Ngày Đi Làm', 'worked'], ['Giờ Công', 'hours'], ['Đi Muộn (lần)', 'late'], ['Về Sớm (lần)', 'early'], ['Thiếu Giờ Chấm', 'missing'], ['Vắng Chưa Có Đơn', 'absent'], ['Phép Năm (ngày)', 'annual'], ['Nghỉ Bù (giờ)', 'compHours'], ['Việc Riêng Có Lương (ngày)', 'paid'], ['Ốm, Chế Độ (ngày)', 'sick'], ['Không Lương (ngày)', 'unpaid'], ['Công Tác (ngày)', 'trip'], ['Giờ Làm Thêm', 'overtime']];
-const DETAIL = [['Mã NV', 'employeeCode', 10], ['Họ Tên', 'name', 24], ['Phòng Ban / Siêu Thị', 'dept', 24], ['Ngày', 'day', 12, 1], ['Thứ', 'dow', 6, 1], ['Ca Làm', 'shift', 26], ['Giờ Đến', 'in', 9, 1], ['Giờ Về', 'out', 9, 1], ['Đi Muộn (phút)', 'late', 9, 1], ['Về Sớm (phút)', 'early', 9, 1], ['Giờ Công', 'hours', 8, 1], ['Giờ Làm Thêm', 'overtime', 9, 1], ['Tình Trạng', 'statusText', 24], ['Lý Do', 'reason', 22], ['Nghỉ Từ', 'from', 10, 1], ['Nghỉ Đến', 'to', 10, 1], ['Số Giờ Nghỉ', 'leaveHours', 9, 1], ['Tính Ra Ngày', 'leaveDays', 9, 1], ['Giải Thích Chi Tiết', 'note', 32], ['Nguồn', 'source', 17], ['Trạng Thái Duyệt', 'state', 16], ['Người Duyệt', 'by', 28]];
+const TOTALS = [['Tổng Công', 'credit'], ['Ngày Đi Làm', 'worked'], ['Giờ Công', 'hours'], ['Đi Muộn (lần)', 'late'], ['Về Sớm (lần)', 'early'], ['Thiếu Giờ Chấm', 'missing'], ['Vắng Chưa Có Đơn', 'absent'], ['Phép Năm (ngày)', 'annual'], ['Nghỉ Bù (giờ)', 'compHours'], ['Việc Riêng Có Lương (ngày)', 'paid'], ['Ốm, Chế Độ (ngày)', 'sick'], ['Không Lương (ngày)', 'unpaid'], ['Công Tác (ngày)', 'trip'], ['Giờ Làm Thêm', 'overtime']];
+const DETAIL = [['Mã NV', 'employeeCode', 10], ['Họ Tên', 'name', 24], ['Phòng Ban / Siêu Thị', 'dept', 24], ['Ngày', 'day', 12, 1], ['Thứ', 'dow', 6, 1], ['Ca Làm', 'shift', 26], ['Giờ Đến', 'in', 9, 1], ['Giờ Về', 'out', 9, 1], ['Đi Muộn (phút)', 'late', 9, 1], ['Về Sớm (phút)', 'early', 9, 1], ['Công', 'credit', 7, 1], ['Giờ Công', 'hours', 8, 1], ['Giờ Làm Thêm', 'overtime', 9, 1], ['Tình Trạng', 'statusText', 24], ['Lý Do', 'reason', 22], ['Nghỉ Từ', 'from', 10, 1], ['Nghỉ Đến', 'to', 10, 1], ['Số Giờ Nghỉ', 'leaveHours', 9, 1], ['Tính Ra Ngày', 'leaveDays', 9, 1], ['Giải Thích Chi Tiết', 'note', 32], ['Nguồn', 'source', 17], ['Trạng Thái Duyệt', 'state', 16], ['Người Duyệt', 'by', 28]];
 
 // people: [{ code, name, dept, totals, days: [dayView] }], đủ các ngày trong tháng. Ghi thẳng ra res từng phần như streamSheetToResponse().
 async function streamMonth(res, { month, scope, people }) {
@@ -67,7 +67,7 @@ async function streamMonth(res, { month, scope, people }) {
   try {
     const a = wb.addWorksheet('Bảng Công Tháng', { views: [{ state: 'frozen', xSplit: 3, ySplit: 5 }], pageSetup: page }), t0 = 4 + last;
     [10, 24, 24, ...Array(last).fill(5.5), ...TOTALS.map(() => 9.5)].forEach((width, i) => { a.getColumn(i + 1).width = width; });
-    top(a, `BẢNG CÔNG THÁNG ${title}`, `${scope}. ${people.length} nhân viên. Ý nghĩa ký hiệu ở cuối trang.`);
+    top(a, `BẢNG CÔNG THÁNG ${title}`, `${scope}. ${people.length} nhân viên. Tổng Công gồm đi làm, nghỉ có lương và ngày lễ. Ý nghĩa ký hiệu ở cuối trang.`);
     ['Mã NV', 'Họ Tên', 'Phòng Ban / Siêu Thị'].forEach((h, i) => { put(a.getCell(4, i + 1), h, { font: WHITE, fill: COLOR.head, align: mid }); put(a.getCell(5, i + 1), '', { fill: COLOR.head }); });
     for (let d = 1; d <= last; d++) { const w = dowOf(`${month}-${String(d).padStart(2, '0')}`), f = w === 0 || w === 6 ? COLOR.rest : COLOR.head; put(a.getCell(4, 3 + d), d, { font: WHITE, fill: f, align: mid }); put(a.getCell(5, 3 + d), DOW[w], { font: WHITE, fill: f, align: mid }); }
     TOTALS.forEach(([h], i) => { put(a.getCell(4, t0 + i), h, { font: WHITE, fill: COLOR.total, align: mid }); put(a.getCell(5, t0 + i), '', { fill: COLOR.total }); });
@@ -85,7 +85,7 @@ async function streamMonth(res, { month, scope, people }) {
 
     const b = wb.addWorksheet('Chi Tiết Từng Ngày', { views: [{ state: 'frozen', xSplit: 4, ySplit: 4 }], pageSetup: { ...page, printTitlesRow: '4:4' } }), total = people.reduce((s, p) => s + p.days.length, 0);
     DETAIL.forEach(([, , width], i) => { b.getColumn(i + 1).width = width; });
-    top(b, `CHI TIẾT CÔNG THÁNG ${title}`, `${scope}. Mỗi dòng một nhân viên, một ngày. Số giờ nghỉ chỉ tính đơn đã duyệt.`);
+    top(b, `CHI TIẾT CÔNG THÁNG ${title}`, `${scope}. Mỗi dòng một nhân viên, một ngày. Số giờ nghỉ chỉ tính đơn đã duyệt. Công gồm đi làm, nghỉ có lương và ngày lễ. Giờ công đã trừ giờ nghỉ giữa giờ.`);
     DETAIL.forEach(([h], i) => put(b.getCell(4, i + 1), h, { font: WHITE, fill: COLOR.head, align: mid })); b.getRow(4).height = 34;
     b.autoFilter = { from: { row: 4, column: 1 }, to: { row: 4 + total, column: DETAIL.length } }; for (let r = 1; r <= 4; r++) b.getRow(r).commit();
     let n = 0;
