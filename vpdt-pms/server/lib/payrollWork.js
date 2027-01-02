@@ -1,5 +1,5 @@
 // lib/payrollWork.js — v34.02: từ bảng công ra số công tính lương của từng người trong kỳ. Hàm thuần. Dữ liệu: routes/payrollWork.js. Tính tiền: lib/payroll.js computeEmployeePayslip().
-// Công chuẩn: văn phòng = số ngày làm việc thật của tháng, kể cả ngày lễ và thứ 7 làm việc theo nhóm. Siêu thị = số khai ở Cấu Hình Lương, tháng ngắn thì không quá (số ngày của tháng − 4 ngày nghỉ tuần).
+// Công chuẩn: văn phòng = số ngày làm việc thật của tháng, kể cả ngày lễ và thứ 7 làm việc theo nhóm. Siêu thị = số ngày của tháng trừ ngày nghỉ tuần (v34.03): tháng 31 ngày là 27, 30 ngày là 26, 28 ngày là 24.
 // Công thiếu = công chuẩn − Tổng Công (lib/attendanceBoard.js creditOf). Lương theo công = lương tháng − công thiếu × (lương tháng ÷ công chuẩn).
 'use strict';
 const crypto = require('crypto');
@@ -8,9 +8,11 @@ const { HttpError } = require('./httpErrors');
 
 const round = (n) => Math.round(((Number(n) || 0) + Number.EPSILON) * 1e4) / 1e4;
 const inSpan = (e, day) => !(e.startDate && day < e.startDate) && !(e.spans && !e.spans.some(([a, b]) => day >= a && day <= b));
+// Công chuẩn siêu thị của tháng có inMonth ngày. Cấu Hình Lương khai cho tháng 30 ngày: 26 tức là nghỉ tuần 4 ngày.
+const storeStandard = (inMonth, rateConfig) => round(inMonth - 30 + Math.min(30, Math.max(20, Number(rateConfig?.standardWorkDaysStore) || 26)));
 // Công chuẩn của một phần tháng (days) với khối và phòng ban cho trước.
 function standardOf(e, days, hoConfig, rateConfig) {
-  if (e.workModel !== 'OFFICE_HOURS') return Math.min(Number(rateConfig.standardWorkDaysStore) || 26, days.length - 4);
+  if (e.workModel !== 'OFFICE_HOURS') return storeStandard(days.length, rateConfig);
   return round(days.reduce((s, d) => s + (attendance.isWeekendDate(d) ? attendance.saturdayCredit(e.dept, d, hoConfig) || 0 : 1), 0));
 }
 // Những nơi người này từng làm trong tháng hoặc ngay sau đó: theo bản ghi công và lịch sử vị trí trên hồ sơ. Công chuẩn các nơi khác nhau thì hệ thống không tự đoán, Nhân Sự chọn.
@@ -79,4 +81,4 @@ function cleanEdit(body) {
   if (mode === 'SET' && !(body.credit !== '' && body.credit !== null && Number.isFinite(credit) && credit >= 0 && credit <= 31)) throw new HttpError(400, 'Số công phải từ 0 đến công chuẩn');
   return { mode, codes, reason, credit: round(credit), std };
 }
-module.exports = { standardOf, summarize, forSlip, signOf, changedSince, assertReady, cleanEdit };
+module.exports = { storeStandard, standardOf, summarize, forSlip, signOf, changedSince, assertReady, cleanEdit };
