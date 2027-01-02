@@ -15847,7 +15847,7 @@ Chỉ sửa nội dung ở mục **📘 Hướng Dẫn → Nghiệp Vụ**, khô
 
 **Chặn xác nhận** khi còn ngày vắng chưa xử lý, giải trình hoặc đơn nghỉ chờ duyệt, ngày chưa có dữ liệu chấm công, hoặc chưa tới ngày cuối tháng. Người chưa có hợp đồng thì không tính lương và không chặn. Thiếu công chưa rõ lý do (ví dụ siêu thị chưa xếp ca) chỉ cảnh báo, kể cả người mới vào làm giữa tháng.
 
-**Nhân viên chuyển khối**: tháng cũ tính theo nơi làm lúc đó, dù nay đã chuyển. Chuyển giữa tháng giữa hai nơi có công chuẩn khác nhau thì hệ thống chặn, Nhân Sự nhập công cho người đó.
+**Nhân viên chuyển khối hoặc phòng ban** trong tháng, hoặc sau đó mà trước lúc tính lương: nếu công chuẩn hai nơi khác nhau thì hệ thống chặn, không tự đoán. Nhân Sự bấm Nhập Công, chọn công chuẩn theo nơi làm trong tháng và nhập số công.
 
 **Công đổi sau khi xác nhận** thì không gửi duyệt, không duyệt được; màn Rà Soát Công báo và phải xác nhận lại. Ghi lịch sử người xác nhận, người nhập công.
 

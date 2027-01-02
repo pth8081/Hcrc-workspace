@@ -76,6 +76,7 @@
       <div class="bg-white rounded-lg shadow-xl w-full max-w-lg p-4 text-xs space-y-3">
         <div class="flex items-center justify-between"><h3 class="font-bold text-base text-gray-800">✏️ Nhập Công Tính Lương</h3><button type="button" data-op="closeHrpWorkEdit" aria-label="Đóng" class="text-gray-500 hover:text-gray-700 text-xl leading-none">&times;</button></div>
         <p id="hrpWorkEditWho"></p>
+        <label id="hrpWorkEditStdWrap" class="hidden block font-bold">Công chuẩn *<select id="hrpWorkEditStd" class="w-full border border-gray-300 rounded px-2 py-1.5 mt-1 font-normal bg-white"></select><span class="block font-normal text-amber-800 mt-1">Người này có chuyển khối hoặc phòng ban. Chọn công chuẩn theo nơi làm trong tháng; làm cả hai nơi thì chọn nơi làm lâu hơn rồi nhập số công cho đúng tỷ lệ.</span></label>
         <label class="flex items-center gap-2"><input type="radio" name="hrpWorkMode" value="FULL" data-op-change="syncHrpWorkEdit"> <b>Tính đủ công</b> theo công chuẩn</label>
         <label class="flex items-center gap-2"><input type="radio" name="hrpWorkMode" value="SET" data-op-change="syncHrpWorkEdit"> <b>Nhập số công</b> <input type="text" inputmode="decimal" id="hrpWorkEditCredit" aria-label="Số công" class="w-20 border border-gray-300 rounded px-2 py-1 text-right disabled:bg-gray-100"></label>
         <label class="block font-bold">Lý do *<input type="text" id="hrpWorkEditReason" maxlength="300" placeholder="Ví dụ: không dùng máy chấm công" class="w-full border border-gray-300 rounded px-2 py-1.5 mt-1 font-normal"></label>

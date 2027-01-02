@@ -425,6 +425,7 @@ function applyClockDay(existing, punch, workModelInfo, appData) {
   if (record.recordType === 'ABSENT' && !record.manualType) record.recordType = 'WORK';
   if (record.recordType === 'WORK') delete record.absence; // có giờ chấm: không còn là ngày vắng
   if (record.recordType === 'WORK') {
+    if (existing?.workModel && existing.workModel !== workModelInfo.workModel) record.workModelWas = existing.workModel; // đã chuyển khối: giữ dấu để lúc tính lương Nhân Sự xem lại (lib/payrollWork.js)
     record.workModel = workModelInfo.workModel;
     if (record.emptied) record.emptied = false;
     if (!record.manualTimes) {

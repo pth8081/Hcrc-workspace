@@ -25,7 +25,7 @@ function hrpWorkTags(r) {
   if (r.skip) return `${hrpTag('x', 'Không tính lương')}<span class="block text-gray-600">${hrpKh(r.skip)}</span>`;
   const t = [];
   if (r.edit) t.push(`${hrpTag('b', `Nhập tay, bảng công là ${hrpN(r.auto)}`)}<span class="block text-gray-600">${hrpKh(r.edit.reason)} (${hrpKh(r.edit.byName)})</span>`);
-  else { if (r.moved) t.push(hrpTag('r', 'Chuyển khối hoặc phòng ban giữa tháng, cần nhập công')); if (r.absent.length) t.push(hrpTag('r', `Vắng chưa xử lý: ${hrpDays(r.absent)}`)); if (r.pending.length) t.push(hrpTag('r', `Chờ duyệt: ${hrpDays(r.pending)}`)); if (r.noData.length) t.push(hrpTag('r', `Chưa có dữ liệu chấm công: ${hrpDays(r.noData)}`)); if (r.unclear) t.push(hrpTag('a', `Thiếu ${hrpN(r.unclear)} công, chưa rõ lý do`)); if (r.missing.length) t.push(hrpTag('a', `Thiếu giờ chấm: ${hrpDays(r.missing)}`)); if (r.over) t.push(hrpTag('a', `Dư ${hrpN(r.over)} công so với công chuẩn`)); }
+  else { if (r.moved) t.push(hrpTag('r', 'Có chuyển khối, phòng ban: cần chọn công chuẩn và nhập công')); if (r.absent.length) t.push(hrpTag('r', `Vắng chưa xử lý: ${hrpDays(r.absent)}`)); if (r.pending.length) t.push(hrpTag('r', `Chờ duyệt: ${hrpDays(r.pending)}`)); if (r.noData.length) t.push(hrpTag('r', `Chưa có dữ liệu chấm công: ${hrpDays(r.noData)}`)); if (r.unclear) t.push(hrpTag('a', `Thiếu ${hrpN(r.unclear)} công, chưa rõ lý do`)); if (r.missing.length) t.push(hrpTag('a', `Thiếu giờ chấm: ${hrpDays(r.missing)}`)); if (r.over) t.push(hrpTag('a', `Dư ${hrpN(r.over)} công so với công chuẩn`)); }
   if (r.joined) t.push(hrpTag('x', `Vào làm ${formatDateVN(r.joined)}`)); if (r.lastDay) t.push(hrpTag('x', `Làm đến ${formatDateVN(r.lastDay)}`)); if (r.onLeave) t.push(hrpTag('x', 'Nghỉ dài ngày'));
   if (!r.edit && r.unpaid) t.push(hrpTag('x', `Nghỉ không lương ${hrpN(r.unpaid)} công`)); if (!r.edit && r.bhxh) t.push(hrpTag('x', `Hưởng BHXH ${hrpN(r.bhxh)} công`));
   return t.join('') || (r.short ? hrpTag('a', `Thiếu ${hrpN(r.short)} công`) : hrpTag('g', 'Đủ công'));
@@ -63,14 +63,16 @@ function openHrpWorkEdit(code) {
   const rows = hrpWork.data.rows.filter(r => codes.includes(r.code)), one = rows.length === 1 ? rows[0] : null; hrpWorkEditCodes = codes;
   document.getElementById('hrpWorkEditWho').innerHTML = one ? `<b>${hrpKh(one.name)}</b> (${hrpKh(one.code)}). Bảng công: ${hrpN(one.auto)} / ${hrpN(one.std)}` : `<b>${rows.length} người</b>: ${hrpKh(rows.slice(0, 6).map(r => r.name || r.code).join(', '))}${rows.length > 6 ? '...' : ''}`;
   document.querySelector(`#hrpWorkEditModal input[value="${one?.edit && !one.edit.full ? 'SET' : 'FULL'}"]`).checked = true; document.getElementById('hrpWorkEditCredit').value = one ? String(one.credit).replace('.', ',') : ''; document.getElementById('hrpWorkEditReason').value = one?.edit?.reason || '';
+  const moved = !!one?.moved; document.getElementById('hrpWorkEditStdWrap').classList.toggle('hidden', !moved); document.getElementById('hrpWorkEditStd').innerHTML = moved ? `<option value="">Chọn công chuẩn</option>${one.places.map(x => `<option value="${x.std}" ${one.edit?.std === x.std ? 'selected' : ''}>${hrpKh(x.label)}: ${hrpN(x.std)} công</option>`).join('')}` : '';
   document.getElementById('hrpWorkEditClear').classList.toggle('hidden', !rows.some(r => r.edit)); syncHrpWorkEdit(); document.getElementById('hrpWorkEditModal').classList.remove('hidden');
 }
 function closeHrpWorkEdit() { document.getElementById('hrpWorkEditModal').classList.add('hidden'); }
 function syncHrpWorkEdit() { document.getElementById('hrpWorkEditCredit').disabled = document.querySelector('#hrpWorkEditModal input[name=hrpWorkMode]:checked').value !== 'SET'; }
 async function saveHrpWorkEdit(mode) {
   const m = mode === 'CLEAR' ? 'CLEAR' : document.querySelector('#hrpWorkEditModal input[name=hrpWorkMode]:checked').value, reason = document.getElementById('hrpWorkEditReason').value.trim(), credit = document.getElementById('hrpWorkEditCredit').value.trim().replace(',', '.');
-  if (m !== 'CLEAR' && !reason) return alert('Vui lòng ghi lý do.'); if (m === 'SET' && (credit === '' || !Number.isFinite(Number(credit)))) return alert('Vui lòng nhập số công.');
-  try { await hrpApiCall('POST', `/api/payroll/periods/${hrpWork.data.period.id}/work/edit`, { codes: hrpWorkEditCodes, mode: m, credit: m === 'SET' ? Number(credit) : null, reason }); closeHrpWorkEdit(); await openHrpWork(hrpWork.data.period.id); } catch (err) { alert('⛔ ' + err.message); }
+  const std = document.getElementById('hrpWorkEditStd').value, needStd = !document.getElementById('hrpWorkEditStdWrap').classList.contains('hidden');
+  if (m !== 'CLEAR' && needStd && !std) return alert('Vui lòng chọn công chuẩn.'); if (m !== 'CLEAR' && !reason) return alert('Vui lòng ghi lý do.'); if (m === 'SET' && (credit === '' || !Number.isFinite(Number(credit)))) return alert('Vui lòng nhập số công.');
+  try { await hrpApiCall('POST', `/api/payroll/periods/${hrpWork.data.period.id}/work/edit`, { codes: hrpWorkEditCodes, mode: m, credit: m === 'SET' ? Number(credit) : null, std: needStd && m !== 'CLEAR' ? Number(std) : null, reason }); closeHrpWorkEdit(); await openHrpWork(hrpWork.data.period.id); } catch (err) { alert('⛔ ' + err.message); }
 }
 // Mở Công & Phép → Báo Cáo → Chi Tiết Chấm Công của đúng người, đúng tháng.
 const hrpCanBoard = () => hasModuleAccess(currentUser, 'hrAttendance') && !!currentUser?.perms?.hrAttendanceManage && hasModuleAccess(currentUser, 'hrAttendanceManageTab');

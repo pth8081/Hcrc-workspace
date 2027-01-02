@@ -17,10 +17,10 @@ const find = async (id) => { const p = (await getAllForCollection('payrollPeriod
 async function workRows(req, period, appData, rateConfig, profiles) {
   const { loadPeople, toEmployee, buildRows } = require('./attendanceBoard'), { leftDuring } = require('./annualLeave'); // nạp khi cần: hai route này kéo theo cả phần chấm công
   const { start, end } = payroll.periodDateRange(period), people = await loadPeople(req), left = await leftDuring(start, end)(people), codes = new Set(profiles.map(p => p.employeeCode)), byCode = new Map();
-  const staff = people.profiles.filter(p => codes.has(p.employeeCode)).map(p => ({ ...toEmployee(p, people), ...(p.status === 'INACTIVE' ? left.get(p.employeeCode) || { gone: true, active: false } : {}) }));
+  const staff = people.profiles.filter(p => codes.has(p.employeeCode)).map(p => ({ ...toEmployee(p, people), positionHistory: p.positionHistory || [], ...(p.status === 'INACTIVE' ? left.get(p.employeeCode) || { gone: true, active: false } : {}) }));
   const board = staff.length ? await buildRows(staff, start, end, { gentle: true, everyDay: true }) : { rows: [], hoConfig: null };
   for (const r of board.rows) { if (!byCode.has(r.employeeCode)) byCode.set(r.employeeCode, []); byCode.get(r.employeeCode).push(r); }
-  const ctx = { days: attendance.listDatesInRange(start, end), hoConfig: board.hoConfig, rateConfig, publicHolidays: appData.publicHolidays || [] }, edits = period.workEdits || {};
+  const ctx = { days: attendance.listDatesInRange(start, end), hoConfig: board.hoConfig, rateConfig, publicHolidays: appData.publicHolidays || [], depts: [...(appData.depts || []), ...(appData.stores || [])].map(d => (typeof d === 'string' ? d : d?.name)).filter(Boolean) }, edits = period.workEdits || {};
   const rows = staff.map(e => pw.summarize(e, byCode.get(e.code) || [], { ...ctx, edit: edits[e.code] || null })).sort((a, b) => a.dept.localeCompare(b.dept, 'vi') || a.code.localeCompare(b.code));
   const light = { ...appData, attendanceRecords: [], overtimeRequests: [], leaveRequests: [], payWork: new Map(rows.map(r => [r.code, pw.forSlip(r)])) };
   for (const [i, r] of rows.entries()) { if (i % 50 === 49) await new Promise(f => setImmediate(f)); const x = payroll.computeEmployeePayslip(r.code, period, light, rateConfig); if (x.skipped) { r.skip = x.reason; r.stuck = false; } }
@@ -71,13 +71,16 @@ function mount(router, { requireManage, requireViewAll, buildComputationAppData,
     for (const code of edit.codes) {
       const r = byCode.get(code); if (!r) throw new HttpError(404, `Không tìm thấy nhân viên ${code} trong kỳ lương này`);
       attendance.assertMayEditOwn(req.freshUser, code, profiles, 'số công');
-      if (edit.mode === 'SET' && edit.credit > r.std) throw new HttpError(400, `Số công của ${code} không được quá công chuẩn ${num(r.std)}`);
+      if (edit.mode === 'CLEAR') continue;
+      if (r.moved && !r.places.some(x => x.std === edit.std)) throw new HttpError(400, `${code} có chuyển khối hoặc phòng ban, công chuẩn mỗi nơi khác nhau. Vui lòng nhập riêng cho người này và chọn công chuẩn`);
+      if (!r.moved && edit.std !== null) throw new HttpError(400, `${code} không chuyển khối nên không chọn công chuẩn khác`);
+      const std = edit.std || r.std; if (edit.mode === 'SET' && edit.credit > std) throw new HttpError(400, `Số công của ${code} không được quá công chuẩn ${num(std)}`);
     }
     const stamp = { reason: edit.reason, by: req.freshUser.username, byName: req.freshUser.name, at: payroll.nowVN() };
     await withLockedRecordForCollection('payrollPeriods', Number(req.params.id), (p) => {
       if (p.status !== 'DRAFT') throw new HttpError(409, 'Chỉ sửa công được khi kỳ lương còn Nháp');
-      const all = { ...(p.workEdits || {}) }; for (const code of edit.codes) { if (edit.mode === 'CLEAR') delete all[code]; else all[code] = { ...(edit.mode === 'FULL' || edit.credit === byCode.get(code).std ? { full: true } : { credit: edit.credit }), ...stamp }; }
-      payroll.pushHistory(p, 'WORK_EDITED', req.freshUser.username, req.freshUser.name, `${{ FULL: 'Tính đủ công', SET: `Nhập ${num(edit.credit)} công`, CLEAR: 'Bỏ số công nhập tay, lấy lại theo bảng công' }[edit.mode]} cho ${edit.codes.length} người: ${describe(edit.codes)}${edit.reason ? `. Lý do: ${edit.reason}` : ''}`);
+      const all = { ...(p.workEdits || {}) }; for (const code of edit.codes) { if (edit.mode === 'CLEAR') delete all[code]; else all[code] = { ...(edit.mode === 'FULL' || edit.credit === (edit.std || byCode.get(code).std) ? { full: true } : { credit: edit.credit }), ...(edit.std ? { std: edit.std } : {}), ...stamp }; }
+      payroll.pushHistory(p, 'WORK_EDITED', req.freshUser.username, req.freshUser.name, `${{ FULL: 'Tính đủ công', SET: `Nhập ${num(edit.credit)}${edit.std ? `/${num(edit.std)}` : ''} công`, CLEAR: 'Bỏ số công nhập tay, lấy lại theo bảng công' }[edit.mode]} cho ${edit.codes.length} người: ${describe(edit.codes)}${edit.reason ? `. Lý do: ${edit.reason}` : ''}`);
       return { ...p, workEdits: all };
     });
     log(req, 'WORK_EDIT', String(req.params.id), `Sửa công tính lương (${edit.mode}) cho ${edit.codes.length} người: ${edit.codes.slice(0, 60).join(', ')}${edit.reason ? `. Lý do: ${edit.reason}` : ''}`.slice(0, 900));
