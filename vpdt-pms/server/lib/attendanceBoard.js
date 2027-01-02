@@ -68,32 +68,45 @@ const unitOf = (workModel, dept) => (workModel === 'OFFICE_HOURS' ? 'HO' : dept 
 function daysBetween(a, b) { return Math.round((new Date(`${b}T00:00:00`) - new Date(`${a}T00:00:00`)) / 86400000); }
 function vnDay(day) { return day.split('-').reverse().join('/'); }
 
-// Giờ nghỉ giữa giờ nằm trong khoảng đã chấm (v34.01): không tính vào giờ công. Ca gãy đã trừ khoảng giữa hai buổi lúc ghi công.
-function restMinutes(shift, hoConfig, workModel, from, to) {
-  if (!shift || shift.segments.length !== 1 || from === null || to === null) return 0;
-  const [a, b] = attendance.workBlocks(shift.full ? { ...shift, ...shift.full, full: null } : shift, hoConfig, workModel);
-  const mid = (a[1] + b[0]) / 2, half = Math.max(b[0] - a[1], workModel === 'OFFICE_HOURS' ? 0 : Number(shift.restMinutes) || 0) / 2;
-  return Math.max(0, Math.min(to, mid + half) - Math.max(from, mid - half));
+// Giờ nghỉ giữa giờ nằm trong khoảng đã chấm (v34.01), để giờ công không tính phần này. Ca liền: đúng số phút nghỉ đã khai, coi như nằm giữa ca. Ca gãy: khoảng giữa hai buổi,
+// chỉ trừ khi giờ đã lưu còn là giờ thô (Nhân Sự nhập tay); đồng bộ máy chấm công đã trừ sẵn.
+function restMinutes(shift, hoConfig, workModel, parts, hours) {
+  const from = parts[0].in, to = parts.at(-1).out;
+  if (!shift || from === null || to === null) return 0;
+  const cut = (a, b) => Math.max(0, Math.min(to, b) - Math.max(from, a));
+  if (shift.segments.length === 2) {
+    if (Math.abs(hours * 60 - (to - from)) > 1.5) return 0;
+    return parts.length === 2 ? (parts[0].out !== null && parts[1].in !== null ? Math.max(0, parts[1].in - parts[0].out) : 0) : cut(shift.segments[0].endMin, shift.segments[1].startMin);
+  }
+  const base = shift.full || shift, len = base.endMin - base.startMin, mid = (base.startMin + base.endMin) / 2;
+  const rest = workModel === 'OFFICE_HOURS' ? (len > 300 ? Number(shift.breakMinutes ?? hoConfig?.breakMinutes ?? 60) || 0 : 0) : Number(shift.restMinutes) || 0, half = Math.min(rest, len / 2) / 2;
+  return cut(mid - half, mid + half);
 }
 // Số công của một ngày (v34.01) = đi làm + nghỉ có lương + ngày lễ, tối đa một ngày công. Nghỉ không lương, nghỉ hưởng BHXH, vắng, tăng ca ngày nghỉ: không tính.
 const PAID = (l) => (l.pay ? l.pay === 'COMPANY' : !['UNPAID', 'PERSONAL'].includes(l.leaveType));
 function creditOf({ skipHoliday, emp, workDate, rec, shift, leaves, row, hoConfig, publicHolidays }) {
-  const ho = emp.workModel === 'OFFICE_HOURS', holiday = attendance.isHolidayDate(workDate, publicHolidays), full = ho ? ([0.5, 1].includes(rec?.dayCredit) ? rec.dayCredit : shift?.credit ?? 1) : 1;
+  const ho = (rec?.workModel || emp.workModel) === 'OFFICE_HOURS', full = ho ? ([0.5, 1].includes(rec?.dayCredit) ? rec.dayCredit : shift?.credit ?? 1) : 1; // người đã chuyển khối: ngày cũ tính theo khối lúc đó
   const done = leaves.filter(l => l.status === 'APPROVED'), hourly = done.filter(attendance.isHourlyLeave), sum = (list) => list.reduce((s, l) => s + (Number(l.daysCount) || 0), 0), cut = (n) => Math.round(Math.min(full, Math.max(0, n)) * 1e4) / 1e4;
-  if (holiday && (ho || row.status === 'NONE' || row.recordType === 'OVERTIME')) {
-    if (emp.onLeave || (emp.startDate && workDate < emp.startDate) || (emp.spans && !emp.spans.some(([a, b]) => workDate >= a && workDate <= b)) || skipHoliday) return 0;
+  const paidPart = cut(sum(hourly.filter(PAID))), lessUnpaid = cut(full - sum(hourly.filter(l => !PAID(l))));
+  if (attendance.isHolidayDate(workDate, publicHolidays) && (ho || row.status === 'NONE' || row.recordType === 'OVERTIME' || (row.status === 'OK' && !shift && !row.in && !row.out))) {
+    if (skipHoliday || (emp.startDate && workDate < emp.startDate) || (emp.spans && !emp.spans.some(([a, b]) => workDate >= a && workDate <= b))) return 0;
     return ho && attendance.isWeekendDate(workDate) ? attendance.saturdayCredit(emp.dept, workDate, hoConfig) ?? 0 : 1;
   }
   if (row.status === 'NONE') return 0;
-  if (row.status === 'TRIP') return row.recordType === 'OVERTIME' ? 0 : full;
+  if (row.status === 'TRIP') return row.recordType === 'OVERTIME' ? 0 : lessUnpaid;
   if (row.status === 'LEAVE') {
     if (rec && !['WORK', 'ABSENT'].includes(rec.recordType)) return rec.recordType === 'LEAVE_PAID' || (rec.recordType === 'SICK_LEAVE' && (!rec.leavePay || rec.leavePay === 'COMPANY')) ? full : 0;
     const day = done.find(l => !attendance.isHourlyLeave(l));
-    return day ? (PAID(day) ? full : 0) : cut(sum(hourly.filter(PAID)));
+    return day ? (PAID(day) ? full : 0) : paidPart;
   }
-  if (row.flags.includes('ABSENT')) return rec?.absence?.action === 'KEEP' ? full : 0; // Nhân Sự đã quyết định không trừ
-  if (!row.in && !row.out) return 0;
-  return ho && !shift && !rec?.dayCredit ? 0 : cut(full - sum(hourly.filter(l => !PAID(l)))); // HO đi làm ngày nghỉ: tính ở đơn làm thêm. Thứ 7 đã ghi số công thì giữ, dù nhóm làm thứ 7 đã bỏ
+  if (row.flags.includes('ABSENT')) return rec?.absence?.action === 'KEEP' ? full : paidPart; // KEEP: Nhân Sự đã quyết định không trừ. Nghỉ nửa ngày có lương, nửa còn lại vắng: còn nửa công
+  if (!row.in && !row.out) return paidPart;
+  return ho && !shift && !rec?.dayCredit ? 0 : lessUnpaid; // HO đi làm ngày nghỉ: tính ở đơn làm thêm. Thứ 7 đã ghi số công thì giữ, dù nhóm làm thứ 7 đã bỏ
+}
+// Đang nghỉ dài ngày, hoặc nghỉ việc mà chưa rõ ngày: ngày lễ chỉ có công khi trong 7 ngày trước hoặc sau có ngày được tính công.
+function dropStrayHolidays(rows, publicHolidays) {
+  const isHoliday = (r) => attendance.isHolidayDate(r.workDate, publicHolidays), paid = rows.filter(r => r.credit > 0 && !isHoliday(r));
+  for (const r of rows) if (r.credit > 0 && !r.in && !r.out && isHoliday(r) && !paid.some(x => Math.abs(daysBetween(x.workDate, r.workDate)) <= 7)) r.credit = 0;
 }
 
 // 1 dòng của bảng công. rec có thể null (không có bản ghi). Trả null nếu ngày đó không có gì để hiện.
@@ -138,7 +151,7 @@ function buildBoardRow({ emp, workDate, rec, shift, leaves, ctx }) {
     if (split) [row.inAt, row.outAt] = [rec.checkInTime, rec.checkOutTime].map(t => (t ? local(attendance.relMinutes(workDate, t)) : '')); // đúng giờ đang lưu, để chỉ sửa ghi chú thì không bị tính là đổi giờ
     if (row.inAt === row.outAt) row.outAt = '';
   }
-  if (row.hours && !split) row.hours = Math.round(Math.max(0, row.hours - restMinutes(shift, ctx.hoConfig, emp.workModel, parts[0].in, parts[0].out) / 60) * 100) / 100;
+  if (row.hours) row.hours = Math.round(Math.max(0, row.hours - restMinutes(shift, ctx.hoConfig, emp.workModel, parts, row.hours) / 60) * 100) / 100;
   // Ô nhập của form giải trình Quên chấm công: điền sẵn giờ đã có. Ca gãy chấm 4 lần thì 2 cặp ô.
   row.slots = (empty && shift?.punches === 4 ? shift.segments.map(() => ({ in: null, out: null })) : parts).map(p => ({ in: p.in === null ? '' : clock(p.in), out: p.out === null ? '' : clock(p.out) }));
   // Số phút đã trôi qua tính từ 00:00 của ngày công: ca đêm chưa tan thì chưa kết luận.
@@ -245,7 +258,7 @@ function buildBoard({ employees, records, leaves, shiftRoster, shiftTemplates, h
   const ctx = { today, nowMinutes, hoConfig, dataDays: new Set(dataDays || []), silentUnits: silentUnits || {} };
   const rows = [];
   for (const emp of employees) {
-    const own = leavesByCode.get(emp.code) || [];
+    const own = leavesByCode.get(emp.code) || [], first = rows.length;
     for (const workDate of dates) {
       const key = `${emp.code}|${workDate}`;
       const shift = attendance.resolveDayShift(emp.workModel, workDate, rosterByKey.get(key), { attendanceHoConfig: hoConfig, shiftTemplates, publicHolidays }, emp.dept, emp.code);
@@ -255,6 +268,7 @@ function buildBoard({ employees, records, leaves, shiftRoster, shiftTemplates, h
       const row = buildBoardRow({ emp, workDate, rec, shift, leaves, ctx });
       if (row) add(row); else if (everyDay) add(blankRow(emp, workDate, shift, ctx, publicHolidays));
     }
+    if (emp.onLeave || (emp.gone && !emp.spans)) dropStrayHolidays(rows.slice(first), publicHolidays);
   }
   return rows;
 }

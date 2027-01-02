@@ -298,7 +298,7 @@ router.get('/attendance', reportOnly, exportLimiter, wrap('/attendance', async (
   const rows = staff.filter(e => !e.gone || e.left || own.has(e.code)).map(e => {
     const list = own.get(e.code) || [], n = (f) => list.filter(f).length, days = (k) => leave.round1(list.reduce((t, r) => t + (r.off?.[k] || 0), 0)), work = list.filter(r => r.in || r.out);
     return {
-      code: e.code, name: e.name, dept: e.dept, left: e.gone ? e.left || 'chưa rõ ngày' : '', credit: overtime.round2(credit.get(e.code) || 0), worked: work.length, hours: overtime.round2(work.reduce((s, r) => s + (Number(r.hours) || 0), 0)), late: n(r => r.flags.includes('LATE')), early: n(r => r.flags.includes('EARLY')), missing: n(r => r.flags.includes('MISSING')), absent: n(r => r.flags.includes('ABSENT')),
+      code: e.code, name: e.name, dept: e.dept, left: e.gone ? e.left || 'chưa rõ ngày' : '', credit: Math.round((credit.get(e.code) || 0) * 1e4) / 1e4, worked: work.length, hours: overtime.round2(work.reduce((s, r) => s + (Number(r.hours) || 0), 0)), late: n(r => r.flags.includes('LATE')), early: n(r => r.flags.includes('EARLY')), missing: n(r => r.flags.includes('MISSING')), absent: n(r => r.flags.includes('ABSENT')),
       annual: days('ANNUAL'), comp: days('COMP'), paid: days('PAID'), sick: days('SICK'), unpaid: days('UNPAID'), trip: n(r => r.status === 'TRIP' && r.statusText === 'Công tác'), overtime: overtime.round2(hoursOf.get(e.code) || 0), need: n(r => r.result === 'NEED')
     };
   }).sort((a, b) => a.dept.localeCompare(b.dept, 'vi') || a.code.localeCompare(b.code));
